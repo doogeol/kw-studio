@@ -18,6 +18,10 @@ extern "C" {
 #define KW_EISR     (-4)   /* blocking call not allowed from an ISR */
 #define KW_EPERM    (-5)   /* caller does not own the object */
 #define KW_ENOMEM   (-6)   /* pool exhausted */
+#define KW_EBUSY    (-7)   /* object is in use */
+#define KW_EEXIST   (-8)   /* already exists */
+#define KW_ENOEXEC  (-9)   /* not a valid module image */
+#define KW_EVERSION (-10)  /* module built for a different kernel image */
 
 /* ---- time -------------------------------------------------------------- */
 typedef uint64_t kw_tick_t;
@@ -72,6 +76,10 @@ typedef struct kw_thread {
     uint8_t wait_opt;
     uint8_t suspend_req;
     uint8_t last_cpu;
+    uint8_t sched_lock;          /* kw_sched_lock() nesting */
+    void *user_data;             /* kw_thread_set_data() */
+    void *poll_ev;               /* events registered by kw_poll() */
+    uint32_t poll_n;
     kw_list_t joinq;             /* threads waiting in kw_thread_join() */
     kw_node_t all_node;          /* link in the list of all threads */
     uint32_t switches;           /* times scheduled in */
@@ -119,6 +127,31 @@ void kw_kernel_init(void);
 void kw_kernel_start(void);
 
 kw_tick_t kw_tick_get(void);
+uint64_t kw_uptime_ms(void);
+/* Tickless support, for ports that stop the periodic tick: ticks until the
+ * earliest timeout (KW_FOREVER if none), and "n ticks have passed" (call on
+ * the tick core instead of kw_tick_isr()). */
+uint32_t kw_tick_next_timeout(void);
+void kw_tick_advance(uint32_t n);
+/* Busy-wait without giving up the CPU. Approximate (calibrated loop). */
+void kw_busy_wait(uint32_t usec);
+
+/* ---- interrupts and spinlocks ------------------------------------------ */
+/* Mask interrupts on the CALLING core only. Does not exclude other cores:
+ * use a spinlock for data shared across cores. */
+uint32_t kw_irq_lock(void);
+void kw_irq_unlock(uint32_t key);
+int kw_is_in_isr(void);
+/* Spinlock: masks local interrupts and excludes other cores. Hold it only
+ * for a few instructions; never block while holding it. */
+typedef struct kw_spinlock { uint32_t locked; } kw_spinlock_t;
+uint32_t kw_spin_lock(kw_spinlock_t *l);
+void kw_spin_unlock(kw_spinlock_t *l, uint32_t key);
+/* Scheduler lock: the calling thread is not preempted on its core until the
+ * matching unlock (nestable). Interrupts stay enabled; other cores keep
+ * scheduling. */
+void kw_sched_lock(void);
+void kw_sched_unlock(void);
 /* Tick interrupt entry; the port calls this on every core. */
 void kw_tick_isr(void);
 /* Inter-processor interrupt entry; the board IPI handler calls this. */
@@ -151,6 +184,13 @@ int kw_thread_set_priority(kw_thread_t *t, uint8_t prio);
  * ISR-safe for other threads. Do not suspend a thread that holds a mutex. */
 int kw_thread_suspend(kw_thread_t *t);
 int kw_thread_resume(kw_thread_t *t);           /* ISR-safe */
+/* Terminate another thread (or the caller). Mutexes it holds are NOT
+ * released. Follow with kw_thread_join() before reusing its stack. ISR-safe. */
+int kw_thread_abort(kw_thread_t *t);
+/* End a kw_thread_sleep() early. ISR-safe. */
+int kw_thread_wakeup(kw_thread_t *t);
+void kw_thread_set_data(kw_thread_t *t, void *data);
+void *kw_thread_get_data(const kw_thread_t *t);
 /* Wait until a thread has exited and its stack and TCB can be reused. */
 int kw_thread_join(kw_thread_t *t, uint32_t timeout);
 /* Core migration: change the set of cores a thread may run on. Takes effect
@@ -172,7 +212,7 @@ uint32_t kw_core_id(void);
 
 /* ---- semaphore --------------------------------------------------------- */
 typedef struct kw_sem {
-    kw_list_t waitq;
+    kw_list_t waitq, pollq;
     uint32_t count, max;
 } kw_sem_t;
 void kw_sem_init(kw_sem_t *s, uint32_t initial, uint32_t max);
@@ -190,12 +230,23 @@ void kw_mutex_init(kw_mutex_t *m);
 int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout);
 int kw_mutex_unlock(kw_mutex_t *m);
 
+/* ---- condition variable ------------------------------------------------ */
+typedef struct kw_cond {
+    kw_list_t waitq;
+} kw_cond_t;
+void kw_cond_init(kw_cond_t *c);
+/* Atomically release m and wait; m is held again on return (also after a
+ * timeout). The caller must own m. */
+int kw_cond_wait(kw_cond_t *c, kw_mutex_t *m, uint32_t timeout);
+int kw_cond_signal(kw_cond_t *c);               /* wake one; ISR-safe */
+int kw_cond_broadcast(kw_cond_t *c);            /* wake all; ISR-safe */
+
 /* ---- event flags ------------------------------------------------------- */
 #define KW_EVT_ANY   0x00u   /* wake when any requested bit is set */
 #define KW_EVT_ALL   0x01u   /* wake when all requested bits are set */
 #define KW_EVT_CLEAR 0x02u   /* consume the bits that satisfied the wait */
 typedef struct kw_evt {
-    kw_list_t waitq;
+    kw_list_t waitq, pollq;
     uint32_t bits;
 } kw_evt_t;
 void kw_evt_init(kw_evt_t *e);
@@ -206,7 +257,7 @@ int kw_evt_wait(kw_evt_t *e, uint32_t bits, uint8_t opt, uint32_t timeout,
 
 /* ---- message queue (fixed-size items, copied) -------------------------- */
 typedef struct kw_msgq {
-    kw_list_t rq, sq;
+    kw_list_t rq, sq, pollq;
     uint8_t *buf;
     uint32_t item, cap, count, head, tail;
 } kw_msgq_t;
@@ -214,6 +265,8 @@ void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap);
 int kw_msgq_send(kw_msgq_t *q, const void *item, uint32_t timeout); /* ISR-safe with KW_NO_WAIT */
 int kw_msgq_recv(kw_msgq_t *q, void *item, uint32_t timeout);       /* ISR-safe with KW_NO_WAIT */
 uint32_t kw_msgq_count(kw_msgq_t *q);
+int kw_msgq_peek(kw_msgq_t *q, void *item);     /* copy oldest, keep it */
+void kw_msgq_purge(kw_msgq_t *q);   /* drop all; blocked senders get KW_EAGAIN */
 
 /* ---- fixed-block memory pool ------------------------------------------- */
 typedef struct kw_pool {
@@ -228,6 +281,8 @@ void kw_pool_free(kw_pool_t *p, void *blk);   /* ISR-safe */
 /* ---- software timer (callback runs in tick ISR context) ---------------- */
 typedef struct kw_timer {
     struct kw_timeout to;
+    kw_list_t waitq;
+    uint32_t status;             /* expirations since last status read */
     void (*cb)(void *);
     void *arg;
     uint32_t period;
@@ -236,6 +291,122 @@ void kw_timer_init(kw_timer_t *t, void (*cb)(void *), void *arg);
 /* delay: ticks until first expiry. period: 0 = one-shot. ISR-safe. */
 int kw_timer_start(kw_timer_t *t, uint32_t delay, uint32_t period);
 int kw_timer_stop(kw_timer_t *t);
+/* Expirations since the last call (resets the count). */
+uint32_t kw_timer_status_get(kw_timer_t *t);
+/* Block until the timer expires at least once (or is stopped); returns the
+ * expiration count. cb may be NULL for timers used only this way. */
+uint32_t kw_timer_status_sync(kw_timer_t *t);
+
+/* ---- queue / FIFO / LIFO (pointer passing, unbounded) ------------------ */
+/* Items are application buffers whose FIRST WORD is reserved for the kernel
+ * (it links the items). Nothing is copied. */
+typedef struct kw_queue {
+    kw_list_t waitq, pollq;
+    void *head, *tail;
+} kw_queue_t;
+void kw_queue_init(kw_queue_t *q);
+void kw_queue_append(kw_queue_t *q, void *item);    /* ISR-safe */
+void kw_queue_prepend(kw_queue_t *q, void *item);   /* ISR-safe */
+void *kw_queue_get(kw_queue_t *q, uint32_t timeout); /* NULL on timeout */
+void *kw_queue_peek(kw_queue_t *q);
+int kw_queue_remove(kw_queue_t *q, void *item);     /* KW_EINVAL if absent */
+int kw_queue_is_empty(kw_queue_t *q);
+typedef kw_queue_t kw_fifo_t;
+typedef kw_queue_t kw_lifo_t;
+#define kw_fifo_init(f)        kw_queue_init(f)
+#define kw_fifo_put(f, item)   kw_queue_append(f, item)
+#define kw_fifo_get(f, to)     kw_queue_get(f, to)
+#define kw_lifo_init(l)        kw_queue_init(l)
+#define kw_lifo_put(l, item)   kw_queue_prepend(l, item)
+#define kw_lifo_get(l, to)     kw_queue_get(l, to)
+
+/* ---- stack (LIFO of word-sized values, bounded) ------------------------ */
+typedef struct kw_stack {
+    kw_list_t waitq;
+    uintptr_t *base;
+    uint32_t cap, top;
+} kw_stack_t;
+void kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap);
+int kw_stack_push(kw_stack_t *s, uintptr_t value);  /* ISR-safe; KW_ENOMEM if full */
+int kw_stack_pop(kw_stack_t *s, uintptr_t *value, uint32_t timeout);
+
+/* ---- pipe (byte stream) ------------------------------------------------ */
+typedef struct kw_pipe {
+    kw_list_t rq, wq;
+    uint8_t *buf;
+    uint32_t size, count, head, tail;
+} kw_pipe_t;
+void kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size);
+/* Writes all `len` bytes, blocking while the pipe is full. Returns the
+ * number of bytes written (less than len only on timeout), or a negative
+ * error if none could be written. ISR-safe with KW_NO_WAIT. */
+int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout);
+/* Blocks until at least one byte is available; returns bytes read (<= len)
+ * or a negative error. ISR-safe with KW_NO_WAIT. */
+int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout);
+
+/* ---- mailbox (synchronous, variable-size, addressed) ------------------- */
+typedef struct kw_mbox {
+    kw_list_t txq, rxq;
+} kw_mbox_t;
+typedef struct kw_mbox_msg {
+    void *data;          /* put: data to send.   get: receive buffer */
+    uint32_t size;       /* put: bytes to send.  get: buffer size in, bytes received out */
+    uint32_t info;       /* application word carried with the message */
+    kw_thread_t *peer;   /* put: receiver wanted (NULL = any).
+                          * get: sender wanted (NULL = any); actual sender out */
+} kw_mbox_msg_t;
+void kw_mbox_init(kw_mbox_t *mb);
+/* Returns once a receiver has taken the message (rendezvous). On return
+ * msg->size is the number of bytes the receiver accepted. Threads only. */
+int kw_mbox_put(kw_mbox_t *mb, kw_mbox_msg_t *msg, uint32_t timeout);
+int kw_mbox_get(kw_mbox_t *mb, kw_mbox_msg_t *msg, uint32_t timeout);
+
+/* ---- poll: wait for any of several objects ----------------------------- */
+enum { KW_POLL_SEM = 1, KW_POLL_MSGQ, KW_POLL_EVT, KW_POLL_QUEUE, KW_POLL_SIGNAL };
+typedef struct kw_poll_signal {
+    kw_list_t pollq;
+    uint32_t signaled;
+    int result;
+} kw_poll_signal_t;
+typedef struct kw_poll_event {
+    kw_node_t node;
+    kw_thread_t *poller; /* kernel use */
+    void *obj;
+    uint32_t arg;        /* KW_POLL_EVT: bits of interest (any) */
+    uint8_t type;
+    uint8_t ready;       /* out: the object can be taken without blocking */
+} kw_poll_event_t;
+void kw_poll_event_init(kw_poll_event_t *ev, uint8_t type, void *obj, uint32_t arg);
+/* Wait until at least one event is ready. Does not consume anything: take
+ * from the ready objects with KW_NO_WAIT afterwards. */
+int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout);
+void kw_poll_signal_init(kw_poll_signal_t *s);
+int kw_poll_signal_raise(kw_poll_signal_t *s, int result);  /* ISR-safe */
+void kw_poll_signal_reset(kw_poll_signal_t *s);
+
+/* ---- ring buffer (lock-free, one producer + one consumer) -------------- */
+typedef struct kw_ring {
+    uint8_t *buf;
+    uint32_t size;       /* power of two */
+    uint32_t head, tail;
+} kw_ring_t;
+int kw_ring_init(kw_ring_t *r, void *buf, uint32_t size);
+uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len);
+uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len);
+uint32_t kw_ring_used(const kw_ring_t *r);
+
+/* ---- heap (variable-size blocks) --------------------------------------- */
+typedef struct kw_heap {
+    kw_list_t waitq;
+    void *free_list;
+    uint32_t free_bytes;
+} kw_heap_t;
+int kw_heap_init(kw_heap_t *h, void *mem, uint32_t size);
+/* Blocks while memory is short. NULL on failure. ISR-safe with KW_NO_WAIT.
+ * Runs with the kernel locked for a time proportional to fragmentation. */
+void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout);
+void kw_heap_free(kw_heap_t *h, void *ptr);
 
 #ifdef __cplusplus
 }

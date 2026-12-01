@@ -118,6 +118,7 @@ void kw_port_ipi(uint32_t core)
 }
 
 void kw_port_cpu_relax(void) { sched_yield(); }
+void kw_port_busy_wait(uint32_t usec) { usleep(usec); }
 
 void kw_port_idle(void)
 {

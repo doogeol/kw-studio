@@ -1,0 +1,522 @@
+/* kw-rtos data passing: queue (FIFO/LIFO), stack, pipe, mailbox, poll,
+ * ring buffer. */
+#include <string.h>
+#include "kw_internal.h"
+
+/* Deadline helper for calls that may have to wait more than once. */
+struct deadline {
+    int timed;
+    kw_tick_t at;
+};
+
+static void deadline_set(struct deadline *d, uint32_t timeout)
+{
+    d->timed = timeout != KW_FOREVER;
+    d->at = kw_now_locked() + timeout;
+}
+
+static int deadline_passed(const struct deadline *d)
+{
+    return d->timed && d->at <= kw_now_locked();
+}
+
+/* ---- queue ------------------------------------------------------------- */
+#define LINK(item) (*(void **)(item))
+
+void kw_queue_init(kw_queue_t *q)
+{
+    kw_list_init(&q->waitq);
+    kw_list_init(&q->pollq);
+    q->head = q->tail = NULL;
+}
+
+static void queue_insert(kw_queue_t *q, void *item, int at_head)
+{
+    kw_key_t key = kw_lock();
+    kw_thread_t *w = kw_waitq_first(&q->waitq);
+
+    if (w) {                            /* hand over to a waiting getter */
+        w->wait_data = item;
+        kw_unblock(w, KW_OK);
+    } else {
+        if (!q->head) {
+            LINK(item) = NULL;
+            q->head = q->tail = item;
+        } else if (at_head) {
+            LINK(item) = q->head;
+            q->head = item;
+        } else {
+            LINK(item) = NULL;
+            LINK(q->tail) = item;
+            q->tail = item;
+        }
+        kw_poll_notify(&q->pollq);
+    }
+    kw_unlock(key);
+}
+
+void kw_queue_append(kw_queue_t *q, void *item) { queue_insert(q, item, 0); }
+void kw_queue_prepend(kw_queue_t *q, void *item) { queue_insert(q, item, 1); }
+
+void *kw_queue_get(kw_queue_t *q, uint32_t timeout)
+{
+    kw_key_t key = kw_lock();
+    void *item = q->head;
+    kw_thread_t *cur;
+
+    if (item) {
+        q->head = LINK(item);
+        if (!q->head)
+            q->tail = NULL;
+        kw_unlock(key);
+        return item;
+    }
+    if (timeout == KW_NO_WAIT || kw_port_in_isr()) {
+        kw_unlock(key);
+        return NULL;
+    }
+    cur = kw_current();
+    cur->wait_data = NULL;
+    kw_wait_prepare(&q->waitq, timeout);
+    return kw_wait_commit(key) == KW_OK ? cur->wait_data : NULL;
+}
+
+void *kw_queue_peek(kw_queue_t *q)
+{
+    kw_key_t key = kw_lock();
+    void *item = q->head;
+    kw_unlock(key);
+    return item;
+}
+
+int kw_queue_is_empty(kw_queue_t *q) { return kw_queue_peek(q) == NULL; }
+
+int kw_queue_remove(kw_queue_t *q, void *item)
+{
+    kw_key_t key = kw_lock();
+    void *prev = NULL, *it;
+    int r = KW_EINVAL;
+
+    for (it = q->head; it; prev = it, it = LINK(it)) {
+        if (it != item)
+            continue;
+        if (prev)
+            LINK(prev) = LINK(it);
+        else
+            q->head = LINK(it);
+        if (q->tail == it)
+            q->tail = prev;
+        r = KW_OK;
+        break;
+    }
+    kw_unlock(key);
+    return r;
+}
+
+/* ---- stack ------------------------------------------------------------- */
+void kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap)
+{
+    kw_list_init(&s->waitq);
+    s->base = buf;
+    s->cap = cap;
+    s->top = 0;
+}
+
+int kw_stack_push(kw_stack_t *s, uintptr_t value)
+{
+    kw_key_t key = kw_lock();
+    kw_thread_t *w = kw_waitq_first(&s->waitq);
+    int r = KW_OK;
+
+    if (w) {
+        w->wait_data = (void *)value;
+        kw_unblock(w, KW_OK);
+    } else if (s->top < s->cap) {
+        s->base[s->top++] = value;
+    } else {
+        r = KW_ENOMEM;
+    }
+    kw_unlock(key);
+    return r;
+}
+
+int kw_stack_pop(kw_stack_t *s, uintptr_t *value, uint32_t timeout)
+{
+    kw_key_t key = kw_lock();
+    kw_thread_t *cur;
+    int r;
+
+    if (s->top) {
+        *value = s->base[--s->top];
+        kw_unlock(key);
+        return KW_OK;
+    }
+    if (timeout == KW_NO_WAIT) {
+        kw_unlock(key);
+        return KW_EAGAIN;
+    }
+    if (kw_port_in_isr()) {
+        kw_unlock(key);
+        return KW_EISR;
+    }
+    cur = kw_current();
+    kw_wait_prepare(&s->waitq, timeout);
+    r = kw_wait_commit(key);
+    if (r == KW_OK)
+        *value = (uintptr_t)cur->wait_data;
+    return r;
+}
+
+/* ---- pipe -------------------------------------------------------------- */
+void kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size)
+{
+    kw_list_init(&p->rq);
+    kw_list_init(&p->wq);
+    p->buf = (uint8_t *)buf;
+    p->size = size;
+    p->count = p->head = p->tail = 0;
+}
+
+static void wake_all(kw_list_t *q)
+{
+    while (!kw_list_empty(q))
+        kw_unblock(kw_waitq_first(q), KW_OK);
+}
+
+int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout)
+{
+    const uint8_t *src = (const uint8_t *)data;
+    uint32_t done = 0;
+    struct deadline dl;
+    kw_key_t key = kw_lock();
+
+    deadline_set(&dl, timeout);
+    for (;;) {
+        uint32_t n = p->size - p->count;
+        if (n > len - done)
+            n = len - done;
+        if (n) {
+            uint32_t first = p->size - p->tail;
+            if (first > n)
+                first = n;
+            memcpy(p->buf + p->tail, src + done, first);
+            memcpy(p->buf, src + done + first, n - first);
+            p->tail = (p->tail + n) % p->size;
+            p->count += n;
+            done += n;
+            wake_all(&p->rq);
+        }
+        if (done == len || timeout == KW_NO_WAIT || kw_port_in_isr() ||
+            deadline_passed(&dl))
+            break;
+        kw_wait_prepare_abs(&p->wq, dl.timed, dl.at);
+        (void)kw_wait_commit(key);
+        key = kw_lock();
+    }
+    kw_unlock(key);
+    if (done || !len)
+        return (int)done;
+    return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_ETIMEOUT;
+}
+
+int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
+{
+    uint8_t *dst = (uint8_t *)data;
+    uint32_t n = 0;
+    struct deadline dl;
+    kw_key_t key = kw_lock();
+
+    deadline_set(&dl, timeout);
+    for (;;) {
+        n = p->count < len ? p->count : len;
+        if (n) {
+            uint32_t first = p->size - p->head;
+            if (first > n)
+                first = n;
+            memcpy(dst, p->buf + p->head, first);
+            memcpy(dst + first, p->buf, n - first);
+            p->head = (p->head + n) % p->size;
+            p->count -= n;
+            wake_all(&p->wq);
+            break;
+        }
+        if (!len || timeout == KW_NO_WAIT || kw_port_in_isr() ||
+            deadline_passed(&dl))
+            break;
+        kw_wait_prepare_abs(&p->rq, dl.timed, dl.at);
+        (void)kw_wait_commit(key);
+        key = kw_lock();
+    }
+    kw_unlock(key);
+    if (n || !len)
+        return (int)n;
+    return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_ETIMEOUT;
+}
+
+/* ---- mailbox ----------------------------------------------------------- */
+void kw_mbox_init(kw_mbox_t *mb)
+{
+    kw_list_init(&mb->txq);
+    kw_list_init(&mb->rxq);
+}
+
+/* Copy from the sender's message to the receiver's and report back. */
+static void mbox_transfer(kw_mbox_msg_t *tx, kw_thread_t *sender,
+                          kw_mbox_msg_t *rx)
+{
+    uint32_t n = tx->size < rx->size ? tx->size : rx->size;
+    if (n)
+        memcpy(rx->data, tx->data, n);
+    rx->size = n;
+    rx->info = tx->info;
+    rx->peer = sender;
+    tx->size = n;
+}
+
+int kw_mbox_put(kw_mbox_t *mb, kw_mbox_msg_t *msg, uint32_t timeout)
+{
+    kw_key_t key;
+    kw_thread_t *cur;
+    kw_node_t *n;
+
+    if (kw_port_in_isr())
+        return KW_EISR;
+    key = kw_lock();
+    cur = kw_current();
+    for (n = mb->rxq.next; n != &mb->rxq; n = n->next) {
+        kw_thread_t *r = KW_CONTAINER(n, kw_thread_t, node);
+        kw_mbox_msg_t *rx = (kw_mbox_msg_t *)r->wait_data;
+        if ((msg->peer && msg->peer != r) || (rx->peer && rx->peer != cur))
+            continue;
+        mbox_transfer(msg, cur, rx);
+        kw_unblock(r, KW_OK);
+        kw_unlock(key);
+        return KW_OK;
+    }
+    if (timeout == KW_NO_WAIT) {
+        kw_unlock(key);
+        return KW_EAGAIN;
+    }
+    cur->wait_data = msg;
+    kw_wait_prepare(&mb->txq, timeout);
+    return kw_wait_commit(key);
+}
+
+int kw_mbox_get(kw_mbox_t *mb, kw_mbox_msg_t *msg, uint32_t timeout)
+{
+    kw_key_t key;
+    kw_thread_t *cur;
+    kw_node_t *n;
+
+    if (kw_port_in_isr())
+        return KW_EISR;
+    key = kw_lock();
+    cur = kw_current();
+    for (n = mb->txq.next; n != &mb->txq; n = n->next) {
+        kw_thread_t *s = KW_CONTAINER(n, kw_thread_t, node);
+        kw_mbox_msg_t *tx = (kw_mbox_msg_t *)s->wait_data;
+        if ((tx->peer && tx->peer != cur) || (msg->peer && msg->peer != s))
+            continue;
+        mbox_transfer(tx, s, msg);
+        kw_unblock(s, KW_OK);
+        kw_unlock(key);
+        return KW_OK;
+    }
+    if (timeout == KW_NO_WAIT) {
+        kw_unlock(key);
+        return KW_EAGAIN;
+    }
+    cur->wait_data = msg;
+    kw_wait_prepare(&mb->rxq, timeout);
+    return kw_wait_commit(key);
+}
+
+/* ---- poll -------------------------------------------------------------- */
+void kw_poll_event_init(kw_poll_event_t *ev, uint8_t type, void *obj, uint32_t arg)
+{
+    kw_list_init(&ev->node);
+    ev->type = type;
+    ev->obj = obj;
+    ev->arg = arg;
+    ev->ready = 0;
+}
+
+static kw_list_t *poll_list(const kw_poll_event_t *ev)
+{
+    switch (ev->type) {
+    case KW_POLL_SEM:    return &((kw_sem_t *)ev->obj)->pollq;
+    case KW_POLL_MSGQ:   return &((kw_msgq_t *)ev->obj)->pollq;
+    case KW_POLL_EVT:    return &((kw_evt_t *)ev->obj)->pollq;
+    case KW_POLL_QUEUE:  return &((kw_queue_t *)ev->obj)->pollq;
+    case KW_POLL_SIGNAL: return &((kw_poll_signal_t *)ev->obj)->pollq;
+    }
+    return NULL;
+}
+
+static int poll_cond(const kw_poll_event_t *ev)
+{
+    switch (ev->type) {
+    case KW_POLL_SEM:    return ((kw_sem_t *)ev->obj)->count != 0;
+    case KW_POLL_MSGQ:   return ((kw_msgq_t *)ev->obj)->count != 0;
+    case KW_POLL_EVT:    return (((kw_evt_t *)ev->obj)->bits & ev->arg) != 0;
+    case KW_POLL_QUEUE:  return ((kw_queue_t *)ev->obj)->head != NULL;
+    case KW_POLL_SIGNAL: return ((kw_poll_signal_t *)ev->obj)->signaled != 0;
+    }
+    return 0;
+}
+
+void kw_poll_notify(kw_list_t *pollq)
+{
+    kw_node_t *n;
+    for (n = pollq->next; n != pollq; n = n->next) {
+        kw_poll_event_t *ev = KW_CONTAINER(n, kw_poll_event_t, node);
+        kw_thread_t *t = ev->poller;
+        /* A registered poller that is still blocked is blocked in kw_poll():
+         * it unregisters before it can wait on anything else. */
+        if (poll_cond(ev) && t->state == KW_ST_BLOCKED)
+            kw_unblock(t, KW_OK);
+    }
+}
+
+static void poll_unregister(kw_thread_t *t)
+{
+    kw_poll_event_t *ev = (kw_poll_event_t *)t->poll_ev;
+    uint32_t i;
+    for (i = 0; i < t->poll_n; i++)
+        kw_list_remove(&ev[i].node);
+    t->poll_ev = NULL;
+    t->poll_n = 0;
+}
+
+void kw_poll_cancel(kw_thread_t *t)
+{
+    if (t->poll_n)
+        poll_unregister(t);
+}
+
+int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout)
+{
+    struct deadline dl;
+    kw_thread_t *cur;
+    kw_key_t key;
+    uint32_t i;
+
+    if (!ev || !n)
+        return KW_EINVAL;
+    for (i = 0; i < n; i++)
+        if (!poll_list(&ev[i]))
+            return KW_EINVAL;
+    key = kw_lock();
+    deadline_set(&dl, timeout);
+    for (;;) {
+        int any = 0;
+        for (i = 0; i < n; i++) {
+            ev[i].ready = (uint8_t)poll_cond(&ev[i]);
+            any |= ev[i].ready;
+        }
+        if (any) {
+            kw_unlock(key);
+            return KW_OK;
+        }
+        if (timeout == KW_NO_WAIT) {
+            kw_unlock(key);
+            return KW_EAGAIN;
+        }
+        if (kw_port_in_isr()) {
+            kw_unlock(key);
+            return KW_EISR;
+        }
+        if (deadline_passed(&dl)) {
+            kw_unlock(key);
+            return KW_ETIMEOUT;
+        }
+        cur = kw_current();
+        for (i = 0; i < n; i++) {
+            ev[i].poller = cur;
+            kw_list_insert_before(poll_list(&ev[i]), &ev[i].node);
+        }
+        cur->poll_ev = ev;
+        cur->poll_n = n;
+        kw_wait_prepare_abs(NULL, dl.timed, dl.at);
+        (void)kw_wait_commit(key);
+        key = kw_lock();
+        poll_unregister(cur);
+    }
+}
+
+void kw_poll_signal_init(kw_poll_signal_t *s)
+{
+    kw_list_init(&s->pollq);
+    s->signaled = 0;
+    s->result = 0;
+}
+
+int kw_poll_signal_raise(kw_poll_signal_t *s, int result)
+{
+    kw_key_t key = kw_lock();
+    s->result = result;
+    s->signaled = 1;
+    kw_poll_notify(&s->pollq);
+    kw_unlock(key);
+    return KW_OK;
+}
+
+void kw_poll_signal_reset(kw_poll_signal_t *s)
+{
+    kw_key_t key = kw_lock();
+    s->signaled = 0;
+    kw_unlock(key);
+}
+
+/* ---- ring buffer ------------------------------------------------------- */
+/* head and tail are free-running counters; only the producer writes head
+ * and only the consumer writes tail, so no lock is needed for one of each. */
+int kw_ring_init(kw_ring_t *r, void *buf, uint32_t size)
+{
+    if (!r || !buf || !size || (size & (size - 1)))
+        return KW_EINVAL;
+    r->buf = (uint8_t *)buf;
+    r->size = size;
+    r->head = r->tail = 0;
+    return KW_OK;
+}
+
+uint32_t kw_ring_used(const kw_ring_t *r)
+{
+    return __atomic_load_n(&r->head, __ATOMIC_ACQUIRE) -
+           __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE);
+}
+
+uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len)
+{
+    uint32_t head = r->head;
+    uint32_t space = r->size - (head - __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE));
+    uint32_t off = head & (r->size - 1), first;
+
+    if (len > space)
+        len = space;
+    first = r->size - off;
+    if (first > len)
+        first = len;
+    memcpy(r->buf + off, data, first);
+    memcpy(r->buf, (const uint8_t *)data + first, len - first);
+    __atomic_store_n(&r->head, head + len, __ATOMIC_RELEASE);
+    return len;
+}
+
+uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len)
+{
+    uint32_t tail = r->tail;
+    uint32_t used = __atomic_load_n(&r->head, __ATOMIC_ACQUIRE) - tail;
+    uint32_t off = tail & (r->size - 1), first;
+
+    if (len > used)
+        len = used;
+    first = r->size - off;
+    if (first > len)
+        first = len;
+    memcpy(data, r->buf + off, first);
+    memcpy((uint8_t *)data + first, r->buf, len - first);
+    __atomic_store_n(&r->tail, tail + len, __ATOMIC_RELEASE);
+    return len;
+}

@@ -23,6 +23,7 @@ void kw_port_pend_switch(void);
 void kw_port_ipi(uint32_t core);
 void kw_port_cpu_relax(void);
 void kw_port_idle(void);
+void kw_port_busy_wait(uint32_t usec);
 void *kw_port_stack_init(struct kw_thread *t, void *stack_top);
 void kw_port_start(struct kw_thread *idle);
 

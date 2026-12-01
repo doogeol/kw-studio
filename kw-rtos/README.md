@@ -33,8 +33,16 @@
 include/kw/kw.h         커널 API
 include/kw/kw_fw.h      이벤트 프레임워크 API
 include/kw/kw_config.h  설정 기본값
-kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출
-fw/                     이벤트 프레임워크
+kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출,
+                        데이터 패싱(kw_ipc.c), 힙(kw_heap.c)
+fw/                     이벤트 프레임워크, 워크큐
+mod/                    동적 모듈 로더
+shell/                  마이크로 쉘
+fs/                     파일 시스템 연결 계층, SPI NOR 드라이버, 파일 쉘 명령
+third_party/littlefs/   littlefs v2.11.3 (외부 코드, BSD-3-Clause)
+tools/                  모듈 변환 도구 (kwmod.py), 모듈 링커 스크립트
+examples/modhost/       모듈을 받는 펌웨어 예제
+examples/modules/       예제 모듈 (드라이버, 앱)
 port/armv7m/            Cortex-M3 포트 (문맥 전환, 틱, 코어 시작)
 port/sim/               PC 시뮬레이션 포트 (pthread)
 tests/                  호스트 테스트
@@ -86,6 +94,44 @@ void secondary_main(void) {      /* 나머지 코어 */
 | 코어 이동 | `kw_thread_set_affinity` `get_affinity` `migrate` | 가능 (다른 스레드 대상) |
 | 상태 조회 | `kw_thread_state` `get_info` `list`, `kw_cores_online` `kw_core_get_info` | 가능 |
 | 코어 간 호출 | `kw_smp_call` | 불가 |
+| 스레드 추가 제어 | `kw_thread_abort` `wakeup` `set_data` `get_data`, `kw_sched_lock` `unlock` | `abort` `wakeup` 가능 |
+| 조건 변수 | `kw_cond_init` `wait` `signal` `broadcast` | `signal` `broadcast` 가능 |
+| 여러 객체 대기 | `kw_poll`, `kw_poll_signal_raise` `reset` | `raise` 가능 |
+| 스핀락, 인터럽트 | `kw_spin_lock` `unlock`, `kw_irq_lock` `unlock`, `kw_is_in_isr` | 가능 |
+| 원자 연산 | `kw_atomic_*` (`kw/kw_atomic.h`) | 가능 |
+| 시간 | `kw_uptime_ms` `kw_busy_wait`, `kw_timer_status_get` `status_sync`, `kw_tick_next_timeout` `kw_tick_advance` | `status_sync` 제외 가능 |
+| 힙 | `kw_heap_init` `alloc` `free` | `KW_NO_WAIT`일 때 가능 |
+| 워크큐 | `kw_work_submit` `cancel`, `kw_dwork_schedule`, `kw_workq_flush`, `kw_sys_workq` (`kw/kw_work.h`) | `submit` `schedule` 가능 |
+
+## 데이터 패싱
+
+| 객체 | 전달 방식 | 특징 | ISR에서 넣기 |
+|------|-----------|------|--------------|
+| 메시지 큐 `kw_msgq` | 고정 크기 복사 | 꽉 차면 송신자 대기. `peek`, `purge` | `KW_NO_WAIT`일 때 가능 |
+| 큐 / FIFO / LIFO `kw_queue` `kw_fifo` `kw_lifo` | 포인터 (복사 없음) | 크기 제한 없음. 항목의 첫 워드를 커널이 연결용으로 씀 | 가능 |
+| 스택 `kw_stack` | 워드 값 | 고정 크기, 후입선출 | 가능 |
+| 파이프 `kw_pipe` | 바이트 스트림 | 부분 읽기/쓰기, 쓰는 쪽은 다 쓸 때까지 대기 | `KW_NO_WAIT`일 때 가능 |
+| 메일박스 `kw_mbox` | 가변 크기, 동기 | 수신자가 받아야 송신이 끝남. 상대 스레드 지정 가능 | 불가 |
+| 링 버퍼 `kw_ring` | 바이트 | 락 없음. 생산자 하나, 소비자 하나 전용. 대기 없음 | 가능 |
+| 액터 이벤트 | 풀 이벤트 포인터 | 발행/구독, 참조 계수 자동 반환 | 가능 |
+
+`kw_poll`은 세마포어, 메시지 큐, 큐, 이벤트 플래그, poll 신호 중 하나라도 준비되면 깨어난다. 값을 가져가지는 않으므로 깨어난 뒤 `KW_NO_WAIT`로 꺼낸다.
+
+```c
+kw_poll_event_t ev[2];
+kw_poll_event_init(&ev[0], KW_POLL_MSGQ, &rx_queue, 0);
+kw_poll_event_init(&ev[1], KW_POLL_SEM, &stop_sem, 0);
+kw_poll(ev, 2, KW_FOREVER);
+if (ev[0].ready) kw_msgq_recv(&rx_queue, &msg, KW_NO_WAIT);
+```
+
+ISR에서 긴 작업을 미룰 때는 워크큐를 쓴다.
+
+```c
+static kw_work_t rx_work;
+static void rx_handler(kw_work_t *w) { /* 스레드 문맥에서 실행 */ }
+void UART_IRQHandler(void) { kw_work_submit(&kw_sys_workq, &rx_work); }
+```
 | 세마포어 | `kw_sem_init` `take` `give` | `give` 가능 |
 | 뮤텍스 | `kw_mutex_init` `lock` `unlock` (재귀, 우선순위 상속) | 불가 |
 | 이벤트 플래그 | `kw_evt_init` `set` `clear` `wait` (ANY/ALL, CLEAR) | `set` `clear` 가능 |
@@ -194,7 +240,218 @@ static int st_running(kw_actor_t *a, const kw_event_t *e) {
 - **스택 넘침 감지**: 문맥 전환 때 스택 바닥 표식을 확인하고 `kw_fatal_hook(1, thread)`를 부른다.
 - **인터럽트 차단 방식**: 기본은 PRIMASK. `KW_CFG_KERNEL_IRQ_PRIO`를 주면 BASEPRI로 바꿔, 그보다 급한 인터럽트는 커널이 막지 않는다 (그 인터럽트에서는 kw API 호출 금지).
 
+## 동적 모듈 (insmod / rmmod / lsmod)
+
+펌웨어 이미지는 그대로 두고, 따로 빌드한 모듈을 실행 중에 RAM에 올려 실행한다. 모듈 파일(`.kwm`)은 ELF가 아니라 다음만 담은 작은 바이너리다.
+
+| 구성 | 크기 | 내용 |
+|------|------|------|
+| 헤더 | 32바이트 | 매직, 커널 빌드 ID, 이미지/BSS 크기, 재배치 개수, CRC32 |
+| 이미지 | 가변 | 코드, 상수, 초기값 있는 데이터 |
+| 재배치 표 | 항목당 2바이트 | 로드 주소를 더해야 하는 워드의 위치 |
+
+예제 드라이버는 ELF 11,648바이트가 `.kwm` 428바이트가 된다.
+
+**동작 원리**
+
+- 모듈은 주소 0 기준으로 링크한다. 모듈 내부 참조는 PC 상대 주소이거나 재배치 표에 오른 32비트 워드라서 **어느 주소에 올려도 실행된다.**
+- 커널 함수는 펌웨어 ELF의 주소로 직접 호출한다 (`--just-symbols`). 심볼 이름을 싣지 않으므로 파일이 작다.
+- 대신 모듈은 **그 펌웨어 이미지 전용**이다. 빌드 ID는 펌웨어의 모든 전역 심볼 이름과 주소의 CRC라서, 함수 하나라도 주소가 바뀌면 ID가 달라지고 로더가 `KW_EVERSION`으로 거부한다.
+- 로더는 CRC, 크기, 재배치 범위, 진입 함수 주소를 검사한 뒤에만 실행한다.
+
+**두 종류**
+
+| 종류 | 선언 | 수명 |
+|------|------|------|
+| 상주 모듈 (드라이버) | `KW_MODULE(name, version, init, exit)` | 로드 시 `init()`, `kw_mod_unload` 시 `exit()`. 그 사이 계속 상주 |
+| 앱 | `KW_APP(name, version, main, stack, prio)` | `main()`이 자기 스레드에서 실행되고, 반환하면 메모리 회수 |
+
+```c
+/* 모듈 소스 */
+static int my_init(void) { return demo_dev_register(&ops); }
+static void my_exit(void) { demo_dev_unregister(&ops); }
+KW_MODULE("mydrv", 1, my_init, my_exit);
+```
+
+```c
+/* 펌웨어 쪽 */
+kw_mod_init(arena, sizeof(arena), build_id);
+kw_mod_load(file, size, NULL);          /* insmod, 또는 앱 실행 */
+kw_mod_list(status, 8);                 /* lsmod */
+kw_mod_unload("mydrv");                 /* rmmod */
+```
+
+UART처럼 조각으로 들어오는 경우 `kw_mod_load_begin` / `write` / `end`를 쓴다. 파일을 따로 저장하지 않고 받은 바이트를 바로 최종 위치에 쓴다.
+
+**빌드**
+
+```
+make modules                     # 펌웨어(modhost)와 예제 모듈 빌드
+make test-modules PYTHON=...     # Cortex-M3 에뮬레이터에서 로드/실행 (pip install unicorn 필요)
+python3 tools/kwmod.py info build/mod/hello_drv.kwm
+```
+
+모듈 컴파일 옵션은 `-mlong-calls -mword-relocations`가 필수다. 펌웨어는 `--gc-sections` 없이 링크해야 모듈이 쓸 커널 함수가 빠지지 않는다. 전체 옵션은 `Makefile`의 `MOD_FLAGS`, `HOST_LINK`를 참고한다.
+
+**검증 범위**
+
+- 에뮬레이터(Unicorn)에서 실제 ARM 기계어로 확인: 서로 다른 5개 주소에 로드, 데이터/BSS/포인터 표/함수 포인터 표, 모듈에서 커널 호출, insmod/rmmod/lsmod, 참조 중 rmmod 거부, 조각 로드, 메모리 반환, 손상되거나 다른 커널용 이미지 거부.
+- 확인하지 못한 것: 에뮬레이터에는 인터럽트가 없어 스케줄러가 돌지 않는다. 앱 스레드는 테스트 스크립트가 대신 실행했다. **앱 종료 후 자동 회수와 실행 중인 앱의 rmmod는 실기에서 확인이 필요하다.**
+
+**제한**
+
+- 모듈은 RAM에서 실행된다. 모듈 영역(`kw_mod_init`에 준 메모리)이 실행 가능해야 한다.
+- 모듈끼리 심볼을 직접 주고받을 수 없다. 펌웨어가 제공하는 등록 함수를 거친다 (`examples/modhost`).
+- 모듈 이미지는 256KB까지.
+- 서명 검증은 없다. CRC는 손상만 잡는다. 신뢰할 수 없는 경로로 받는 모듈은 실행 전에 서명을 따로 확인해야 한다.
+- C++ 전역 생성자(`.init_array`)는 지원하지 않는다.
+
+## 마이크로 쉘
+
+UART 같은 문자 스트림 위에서 도는 작은 명령줄이다 (`kw/kw_shell.h`, 코드 약 4.9KB).
+
+```
+kw> ps
+ID       NAME         STATE     PRI CPU AFFINITY STACK-FREE SWITCHES TICKS
+20000a10 worker       running    20   3 0000ffff        412     1840 5210
+20000b58 shell        running     6   0 0000ffff       2104      312 4
+kw> taskset worker 0x3
+ok
+kw> insmod 428
+send 428 bytes
+ok
+kw> lsmod
+NAME            VER TYPE   STATE   REFS ADDRESS  SIZE
+hello             3 driver live       0 20002308 408
+```
+
+| 명령 | 내용 |
+|------|------|
+| `help` | 명령 목록 (등록된 명령 포함) |
+| `ps` | 스레드 목록: 상태, 우선순위, 코어, 허용 코어, 스택 여유, 전환 횟수, 실행 틱 |
+| `cores` | 코어별 상태, 실행 중인 스레드, 전환 횟수, 유휴 비율 |
+| `kill` `suspend` `resume` `<스레드>` | 스레드 종료, 정지, 재개 |
+| `prio <스레드> <n>` | 우선순위 변경 |
+| `taskset <스레드> <마스크>` | 허용 코어 변경 (코어 이동) |
+| `uptime` | 가동 시간 |
+| `lsmod` | 로드된 모듈과 남은 모듈 메모리 |
+| `insmod <크기> [인자]` | 모듈 로드 또는 앱 실행. 명령 뒤에 `.kwm` 파일을 그대로 보낸다 |
+| `rmmod <모듈>` | 모듈 언로드, 실행 중인 앱 중단 |
+| `echo` | 인자 출력 |
+
+`<스레드>`는 이름이나 `ps`가 보여 주는 ID다. 커널이 현재 목록에 가진 스레드만 대상이 되므로 잘못된 ID는 거부된다.
+
+**붙이는 방법**: 입출력 함수 두 개만 준다.
+
+```c
+static int uart_getc(void *ctx, uint32_t timeout) { /* 한 바이트, 시간 초과면 음수 */ }
+static void uart_putc(void *ctx, char c) { /* 한 바이트 송신 */ }
+
+static kw_shell_t shell;
+static uint32_t shell_stack[512];
+kw_shell_io_t io = { uart_getc, uart_putc, NULL };
+kw_shell_init(&shell, &io);
+kw_shell_start(&shell, shell_stack, sizeof(shell_stack), 6);
+```
+
+스레드 없이 쓰려면 `kw_shell_feed(&shell, c)`로 받은 바이트를 직접 넣는다.
+
+**명령 추가**: 펌웨어와 모듈 모두 가능하다. 모듈은 `exit()`에서 반드시 해제한다 (`examples/modules/shellcmd_drv.c`).
+
+```c
+static int cmd_led(kw_shell_t *sh, int argc, char **argv) {
+    kw_shell_printf(sh, "led %s\n", argc > 1 ? argv[1] : "?");
+    return KW_OK;
+}
+static kw_shell_cmd_t led = { "led", "<on|off>  LED 제어", cmd_led, 0 };
+kw_shell_register(&led);
+```
+
+**편집 기능**: 백스페이스, Ctrl-C(줄 취소), 위/아래 화살표(최근 4줄). 탭 완성, 줄 중간 편집, 파이프, 따옴표는 없다.
+
+**insmod 전송**: `insmod <크기>` 뒤의 바이트는 모두 파일로 취급한다. 3초간 입력이 없으면 전송을 취소하고 명령 모드로 돌아온다. PC 쪽에서는 명령 한 줄을 보낸 뒤 `.kwm` 파일을 그대로 쓰면 된다.
+
+**주의**: 쉘에는 인증이 없다. `kill`, `insmod`를 누구나 쓸 수 있으므로 양산 제품의 외부 포트에 그대로 노출하면 안 된다.
+
+## 파일 시스템 (littlefs)
+
+SPI 플래시 등에 파일을 저장한다. 파일 시스템 본체는 [littlefs](https://github.com/littlefs-project/littlefs) v2.11.3을 `third_party/littlefs`에 그대로 넣었고 (BSD-3-Clause, 수정 없음), kw-rtos 쪽은 연결 계층이다 (`kw/kw_fs.h`).
+
+- **전원 차단 안전**: 파일을 쓰다 전원이 끊겨도 재부팅하면 이전 내용이나 새 내용 중 하나가 온전히 남는다.
+- **마모 평준화**, 디렉터리, 임의 위치 읽기/쓰기.
+- **동적 할당 없음**: 버퍼는 `kw_fs_t`, `kw_file_t` 안에 있다.
+- **스레드 안전**: 파일 시스템마다 뮤텍스 하나로 보호한다.
+
+```c
+static kw_spinor_t nor = { .select = spi_cs, .xfer = spi_xfer, .ctx = &spi1 };
+static kw_fs_t fs;
+
+kw_spinor_init(&nor, 0);                    /* JEDEC ID로 용량 인식 */
+kw_fs_mount(&fs, &nor.dev, 1);              /* 포맷 안 된 칩이면 포맷 */
+kw_fs_write_file(&fs, "/cfg", &cfg, sizeof(cfg));
+kw_fs_load_modules(&fs, "/mod");            /* 부팅 시 /mod/*.kwm 자동 로드 */
+kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
+```
+
+| 구성 | 내용 |
+|------|------|
+| 파일 API | `kw_fs_open` `read` `write` `seek` `size` `sync` `close`, `kw_fs_read_file` `write_file` |
+| 이름 API | `kw_fs_remove` `rename` `mkdir` `stat` `opendir` `readdir` `closedir` `usage` |
+| SPI NOR 드라이버 | `kw_spinor_init`: 표준 JEDEC 명령(읽기 03h, 페이지 쓰기 02h, 4KB 섹터 지우기 20h), 3바이트 주소, 16MB까지. SPI 전송 함수와 칩 선택 함수만 주면 된다 |
+| RAM 디스크 | `kw_ramdisk_init`: 테스트용 |
+| 다른 저장 장치 | `kw_blockdev_t`에 읽기, 쓰기, 지우기 함수를 채우면 된다 (내장 플래시 등) |
+| 모듈 연동 | `kw_fs_load_module(fs, path, arg)`, `kw_fs_load_modules(fs, dir)` |
+
+쉘 명령 (`kw_fs_shell_init` 호출 시 추가):
+
+| 명령 | 내용 |
+|------|------|
+| `ls [dir]` `cat <file>` `rm <path>` `mv <a> <b>` `mkdir <dir>` `df` | 일반 파일 조작 |
+| `put <file> <size>` | 파일 받기. 명령 뒤에 내용을 그대로 보낸다 |
+| `load <file.kwm> [arg]` | 파일에서 모듈 로드 또는 앱 실행 |
+
+```
+kw> put /mod/hello.kwm 428
+send 428 bytes
+ok
+kw> load /mod/hello.kwm
+ok
+```
+
+**빌드**: `lfs.c`와 `kw/kw_fs.h`를 포함하는 모든 파일에 `Makefile`의 `LFS_DEFS`를 똑같이 줘야 한다. 다르면 구조체 크기가 어긋난다.
+
+**크기** (Cortex-M3, `-Os`): littlefs 약 16.1KB, 연결 계층과 드라이버 약 2.0KB, 쉘 명령 약 2.0KB. RAM은 파일 시스템당 약 0.4KB, 열린 파일당 약 0.2KB.
+
+**검증**
+
+- 호스트: RAM 디스크와 **SPI NOR 칩 모델** 위에서 파일/디렉터리 조작, 20KB 파일, 재마운트, 디스크 가득 참과 복구, 4개 스레드 동시 사용. 칩 모델은 "쓰기 허용 없이 쓰기", "지우지 않은 곳에 쓰기", "페이지 경계 넘기"를 위반으로 세는데 0건이었다.
+- 전원 차단: 파일을 교체하는 도중 플래시 동작 17개 지점마다 전원을 끊고 재부팅했다. 매번 포맷 없이 마운트되고, 파일은 이전 내용 그대로였으며, 다른 파일도 온전했다.
+- 에뮬레이터: 쉘로 파일 올리기, `ls`/`cat`/`mv`/`rm`, 파일에서 모듈 로드, 재부팅 후 자동 로드, 디스크 가득 참.
+- **확인하지 못한 것**: 실제 SPI 플래시 칩. 칩 모델은 바쁨 상태(지우기 약 50ms)를 흉내 내지 않고, 칩마다 다른 보호 비트나 4바이트 주소 모드도 다루지 않는다.
+
+**제한**
+
+- 파일을 닫거나 `kw_fs_sync`를 해야 내용이 플래시에 확정된다.
+- 닫은 파일 핸들을 다시 쓰거나 같은 핸들을 두 번 여는 실수는 막아 주지 않는다 (littlefs의 검사를 크기 때문에 껐다).
+- 파일 이름은 63자까지.
+- littlefs는 스택을 많이 쓴다. 파일 시스템을 부르는 스레드(쉘 포함)는 스택을 2KB 이상 잡는다. 정확한 필요량은 실기에서 `ps`의 STACK-FREE로 확인한다.
+- 지우기를 기다리는 동안 기본 동작은 `kw_thread_yield` 반복이라 우선순위가 낮은 스레드는 그동안 못 돈다. `wait` 함수에 `kw_thread_sleep(1)`을 넣으면 해결된다.
+
+## Zephyr 대비 구현하지 않은 것
+
+| 항목 | 이유 |
+|------|------|
+| 사용자 모드, 시스템 콜, 메모리 도메인 | MPU 설정이 SoC마다 달라 보드 없이 검증할 수 없다 |
+| 틱리스의 포트 연결 | 커널 API(`kw_tick_next_timeout`, `kw_tick_advance`)만 있다. Cortex-M3 포트는 여전히 주기 틱이다 |
+| 전원 관리 | 하드웨어 의존 |
+| 협력형 우선순위, EDF, 메타 IRQ | 선점형 우선순위와 `kw_sched_lock`으로 대체 |
+| futex, 스레드 로컬 저장소, errno, `SYS_INIT`, 트레이싱 | 필요할 때 추가 |
+
 ## 알려진 한계
+- 64비트 나눗셈을 쓰므로 링크 시 `libgcc`가 필요하다 (`-lgcc`).
+- 힙은 커널 락을 잡은 채 빈 블록 목록을 훑는다. 단편화가 심하면 인터럽트 지연이 늘어난다. 실시간 경로에서는 메모리 풀(`kw_pool`)을 쓴다.
+- `kw_thread_abort`는 대상이 쥔 뮤텍스를 풀어 주지 않는다.
+- `kw_busy_wait`는 보정된 루프라 정확하지 않다.
 
 - 실기 미검증 (위 표 참조).
 - 준비 큐 탐색과 타임아웃 삽입은 스레드 수에 비례하는 시간이 든다. 스레드가 수백 개면 개선이 필요하다.

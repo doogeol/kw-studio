@@ -51,6 +51,14 @@ static inline void kw_port_ipi(uint32_t core) { kw_board_ipi_send(core); }
 static inline void kw_port_cpu_relax(void) { __asm volatile("nop"); }
 static inline void kw_port_idle(void) { __asm volatile("wfi"); }
 
+/* Roughly 4 CPU cycles per iteration; not a precise delay. */
+static inline void kw_port_busy_wait(uint32_t usec)
+{
+    volatile uint32_t n = (uint32_t)(((uint64_t)usec * KW_CFG_CPU_HZ) / 4000000u);
+    while (n--)
+        __asm volatile("nop");
+}
+
 void *kw_port_stack_init(struct kw_thread *t, void *stack_top);
 void kw_port_start(struct kw_thread *idle);
 

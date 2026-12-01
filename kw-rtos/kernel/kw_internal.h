@@ -15,6 +15,7 @@
  *                                          calls kw_ipi_isr()
  *   void     kw_port_cpu_relax(void);
  *   void     kw_port_idle(void);
+ *   void     kw_port_busy_wait(uint32_t usec);
  *   void    *kw_port_stack_init(kw_thread_t *t, void *stack_top);
  *   void     kw_port_start(kw_thread_t *idle);   never returns
  * The port's switch handler saves the context and calls kw_sched_swap(). */
@@ -97,6 +98,15 @@ static inline kw_thread_t *kw_waitq_first(kw_list_t *q)
 void kw_wait_prepare(kw_list_t *q, uint32_t timeout);
 /* Release the kernel lock, switch away, return the wake-up result. */
 int kw_wait_commit(kw_key_t key);
+/* Same, with an absolute deadline (timed == 0: wait forever). */
+void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline);
+kw_tick_t kw_now_locked(void);
+/* Wake pollers of an object whose pollq this is. */
+void kw_poll_notify(kw_list_t *pollq);
+/* Unlink the poll events of a thread that is being aborted. */
+void kw_poll_cancel(kw_thread_t *t);
+/* Fully release a mutex owned by `cur` (nest already handled). */
+void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur);
 /* Wake a blocked thread with the given result. */
 void kw_unblock(kw_thread_t *t, int result);
 /* Recompute a thread's effective priority from its base priority and the

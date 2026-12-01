@@ -89,7 +89,8 @@ static void request_preempt(kw_thread_t *t)
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
         struct kw_cpu *cpu = &kw_cpus[c];
         uint32_t p;
-        if (!cpu->online || cpu->resched || !(t->affinity & (1u << c)))
+        if (!cpu->online || cpu->resched || !(t->affinity & (1u << c)) ||
+            cpu->current->sched_lock)
             continue;
         p = cpu->current->prio;
         if (p > best_prio || (best >= 0 && p == best_prio && c == self)) {
@@ -114,7 +115,8 @@ static void place_waiting(void)
     /* Priority value of the least urgent core still free to be signalled. */
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
         struct kw_cpu *cpu = &kw_cpus[c];
-        if (cpu->online && !cpu->resched && cpu->current->prio > least)
+        if (cpu->online && !cpu->resched && !cpu->current->sched_lock &&
+            cpu->current->prio > least)
             least = cpu->current->prio;
     }
     while (map) {
@@ -211,7 +213,9 @@ static void timeout_cancel(struct kw_timeout *to)
 }
 
 /* ---- blocking ---------------------------------------------------------- */
-static void wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
+kw_tick_t kw_now_locked(void) { return kw_now; }
+
+void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
 {
     kw_thread_t *cur = kw_current();
 
@@ -231,7 +235,7 @@ static void wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
 
 void kw_wait_prepare(kw_list_t *q, uint32_t timeout)
 {
-    wait_prepare_abs(q, timeout != KW_FOREVER, kw_now + timeout);
+    kw_wait_prepare_abs(q, timeout != KW_FOREVER, kw_now + timeout);
 }
 
 int kw_wait_commit(kw_key_t key)
@@ -251,6 +255,14 @@ void kw_unblock(kw_thread_t *t, int result)
     t->blocked_on = NULL;
     t->wait_result = result;
     make_ready(t);
+}
+
+/* A dead thread is off every CPU: forget it and release its joiners. */
+static void thread_reap(kw_thread_t *t)
+{
+    kw_list_remove(&t->all_node);
+    while (!kw_list_empty(&t->joinq))
+        kw_unblock(kw_waitq_first(&t->joinq), KW_OK);
 }
 
 /* ---- context switch ---------------------------------------------------- */
@@ -281,7 +293,7 @@ void *kw_sched_swap(void *sp)
         if (!next)
             next = cur;
         else if (cur != idle &&
-                 (next->prio > cur->prio ||
+                 (cur->sched_lock || next->prio > cur->prio ||
                   (next->prio == cur->prio && !cur->yield_req)))
             next = cur;
     } else if (!next) {
@@ -313,12 +325,8 @@ void *kw_sched_swap(void *sp)
         }
         cpu->current = next;
         cpu->switches++;
-        if (cur->state == KW_ST_DEAD) {
-            /* Its context is no longer in use: release joiners. */
-            kw_list_remove(&cur->all_node);
-            while (!kw_list_empty(&cur->joinq))
-                kw_unblock(kw_waitq_first(&cur->joinq), KW_OK);
-        }
+        if (cur->state == KW_ST_DEAD)
+            thread_reap(cur);   /* its context is no longer in use */
     }
     cur->yield_req = 0;
     place_waiting();
@@ -328,35 +336,121 @@ void *kw_sched_swap(void *sp)
 }
 
 /* ---- tick -------------------------------------------------------------- */
-void kw_tick_isr(void)
+/* Move time forward by n ticks, expiring timeouts in deadline order. */
+static kw_key_t advance_locked(kw_key_t key, uint32_t n)
 {
-    kw_key_t key = kw_lock();
-    uint32_t core = kw_port_core_id();
-    kw_thread_t *cur;
+    kw_tick_t target = kw_now + n;
 
-    if (core == KW_CFG_TICK_CORE) {
-        kw_now++;
-        while (!kw_list_empty(&timeouts)) {
-            struct kw_timeout *to =
-                KW_CONTAINER(timeouts.next, struct kw_timeout, node);
-            if (to->deadline > kw_now)
-                break;
-            kw_list_remove(&to->node);
-            to->active = 0;
-            if (to->kind == KW_TO_THREAD) {
-                kw_unblock(KW_CONTAINER(to, kw_thread_t, timeout), KW_ETIMEOUT);
-            } else {
-                kw_timer_t *tm = KW_CONTAINER(to, kw_timer_t, to);
-                void (*cb)(void *) = tm->cb;
-                void *arg = tm->arg;
-                if (tm->period)
-                    timeout_add(to, to->deadline + tm->period);
+    while (!kw_list_empty(&timeouts)) {
+        struct kw_timeout *to =
+            KW_CONTAINER(timeouts.next, struct kw_timeout, node);
+        if (to->deadline > target)
+            break;
+        if (to->deadline > kw_now)
+            kw_now = to->deadline;
+        kw_list_remove(&to->node);
+        to->active = 0;
+        if (to->kind == KW_TO_THREAD) {
+            kw_unblock(KW_CONTAINER(to, kw_thread_t, timeout), KW_ETIMEOUT);
+        } else {
+            kw_timer_t *tm = KW_CONTAINER(to, kw_timer_t, to);
+            void (*cb)(void *) = tm->cb;
+            void *arg = tm->arg;
+            tm->status++;
+            while (!kw_list_empty(&tm->waitq))
+                kw_unblock(kw_waitq_first(&tm->waitq), KW_OK);
+            if (tm->period)
+                timeout_add(to, to->deadline + tm->period);
+            if (cb) {
                 kw_unlock(key);
                 cb(arg);                /* callbacks run without the lock */
                 key = kw_lock();
             }
         }
     }
+    kw_now = target;
+    return key;
+}
+
+void kw_tick_advance(uint32_t n)
+{
+    kw_key_t key = kw_lock();
+    key = advance_locked(key, n);
+    kw_unlock(key);
+}
+
+uint32_t kw_tick_next_timeout(void)
+{
+    kw_key_t key = kw_lock();
+    uint32_t r = KW_FOREVER;
+    if (!kw_list_empty(&timeouts)) {
+        kw_tick_t d = KW_CONTAINER(timeouts.next, struct kw_timeout, node)->deadline;
+        kw_tick_t diff = d > kw_now ? d - kw_now : 0;
+        r = diff >= KW_FOREVER ? KW_FOREVER - 1u : (uint32_t)diff;
+    }
+    kw_unlock(key);
+    return r;
+}
+
+uint64_t kw_uptime_ms(void)
+{
+    return kw_tick_get() * 1000u / KW_CFG_TICK_HZ;
+}
+
+void kw_busy_wait(uint32_t usec) { kw_port_busy_wait(usec); }
+
+/* ---- interrupts, spinlocks, scheduler lock ----------------------------- */
+uint32_t kw_irq_lock(void) { return (uint32_t)kw_port_irq_save(); }
+void kw_irq_unlock(uint32_t key) { kw_port_irq_restore((kw_key_t)key); }
+int kw_is_in_isr(void) { return kw_port_in_isr(); }
+
+uint32_t kw_spin_lock(kw_spinlock_t *l)
+{
+    kw_key_t key = kw_port_irq_save();
+    while (__atomic_exchange_n(&l->locked, 1u, __ATOMIC_ACQUIRE)) {
+        while (__atomic_load_n(&l->locked, __ATOMIC_RELAXED))
+            kw_port_cpu_relax();
+    }
+    return (uint32_t)key;
+}
+
+void kw_spin_unlock(kw_spinlock_t *l, uint32_t key)
+{
+    __atomic_store_n(&l->locked, 0u, __ATOMIC_RELEASE);
+    kw_port_irq_restore((kw_key_t)key);
+}
+
+void kw_sched_lock(void)
+{
+    kw_key_t key;
+    if (kw_port_in_isr())
+        return;
+    key = kw_lock();
+    kw_current()->sched_lock++;
+    kw_unlock(key);
+}
+
+void kw_sched_unlock(void)
+{
+    kw_key_t key;
+    kw_thread_t *cur;
+    if (kw_port_in_isr())
+        return;
+    key = kw_lock();
+    cur = kw_current();
+    if (cur->sched_lock && --cur->sched_lock == 0)
+        resched_core(kw_port_core_id());    /* take any deferred preemption */
+    kw_unlock(key);
+}
+
+void kw_tick_isr(void)
+{
+    kw_key_t key = kw_lock();
+    uint32_t core = kw_port_core_id();
+    kw_thread_t *cur;
+
+    if (core == KW_CFG_TICK_CORE)
+        key = advance_locked(key, 1);
 
     cur = kw_cpus[core].current;
     cur->run_ticks++;
@@ -405,6 +499,10 @@ void kw_kernel_init(void)
         cpu->switches = 0;
         cpu->current = idle;
         idle->suspend_req = 0;
+        idle->sched_lock = 0;
+        idle->user_data = NULL;
+        idle->poll_ev = NULL;
+        idle->poll_n = 0;
         idle->last_cpu = (uint8_t)i;
         idle->switches = 0;
         idle->migrations = 0;
@@ -491,6 +589,10 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     t->timeout.active = 0;
     t->timeout.kind = KW_TO_THREAD;
     t->suspend_req = 0;
+    t->sched_lock = 0;
+    t->user_data = NULL;
+    t->poll_ev = NULL;
+    t->poll_n = 0;
     t->last_cpu = KW_CPU_NONE;
     t->switches = 0;
     t->migrations = 0;
@@ -560,7 +662,7 @@ int kw_thread_sleep_until(kw_tick_t deadline)
         kw_unlock(key);
         return KW_OK;
     }
-    wait_prepare_abs(NULL, 1, deadline);
+    kw_wait_prepare_abs(NULL, 1, deadline);
     (void)kw_wait_commit(key);
     return KW_OK;
 }
@@ -659,6 +761,62 @@ int kw_thread_join(kw_thread_t *t, uint32_t timeout)
     return kw_wait_commit(key);
 }
 
+int kw_thread_abort(kw_thread_t *t)
+{
+    kw_key_t key;
+    kw_mutex_t *m;
+
+    if (!t)
+        return KW_EINVAL;
+    key = kw_lock();
+    if (!kw_port_in_isr() && t == kw_current()) {
+        kw_unlock(key);
+        kw_thread_exit();
+    }
+    if (t->prio == KW_PRIO_IDLE || t->state == KW_THREAD_INACTIVE) {
+        kw_unlock(key);
+        return KW_EINVAL;
+    }
+    if (t->state == KW_ST_DEAD) {
+        kw_unlock(key);
+        return KW_OK;
+    }
+    if (t->state == KW_ST_READY)
+        ready_remove(t);
+    if (t->waitq) {
+        kw_list_remove(&t->node);
+        t->waitq = NULL;
+    }
+    timeout_cancel(&t->timeout);
+    kw_poll_cancel(t);
+    m = t->blocked_on;
+    t->blocked_on = NULL;
+    t->state = KW_ST_DEAD;
+    if (m && m->owner)
+        kw_prio_update(m->owner);   /* it no longer lends its priority */
+    if (t->cpu != KW_CPU_NONE)
+        resched_core(t->cpu);       /* its core drops and reaps it */
+    else
+        thread_reap(t);
+    kw_unlock(key);
+    return KW_OK;
+}
+
+int kw_thread_wakeup(kw_thread_t *t)
+{
+    kw_key_t key;
+    if (!t)
+        return KW_EINVAL;
+    key = kw_lock();
+    if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n)
+        kw_unblock(t, KW_OK);
+    kw_unlock(key);
+    return KW_OK;
+}
+
+void kw_thread_set_data(kw_thread_t *t, void *data) { t->user_data = data; }
+void *kw_thread_get_data(const kw_thread_t *t) { return t->user_data; }
+
 /* ---- core migration ---------------------------------------------------- */
 int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity)
 {
@@ -704,7 +862,7 @@ static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
     info->thread = t;
     info->name = t->name;
     info->state = t->state;
-    if (t->state == KW_ST_BLOCKED && !t->waitq)
+    if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n)
         info->state = KW_THREAD_SLEEPING;
     info->prio = t->prio;
     info->base_prio = t->base_prio;
@@ -800,6 +958,8 @@ void kw_timer_init(kw_timer_t *t, void (*cb)(void *), void *arg)
     t->cb = cb;
     t->arg = arg;
     t->period = 0;
+    t->status = 0;
+    kw_list_init(&t->waitq);
     t->to.active = 0;
     t->to.kind = KW_TO_TIMER;
     kw_list_init(&t->to.node);
@@ -808,10 +968,11 @@ void kw_timer_init(kw_timer_t *t, void (*cb)(void *), void *arg)
 int kw_timer_start(kw_timer_t *t, uint32_t delay, uint32_t period)
 {
     kw_key_t key;
-    if (!t || !t->cb)
+    if (!t)
         return KW_EINVAL;
     key = kw_lock();
     timeout_cancel(&t->to);
+    t->status = 0;
     t->period = period;
     timeout_add(&t->to, kw_now + (delay ? delay : 1u));
     kw_unlock(key);
@@ -826,6 +987,32 @@ int kw_timer_stop(kw_timer_t *t)
     key = kw_lock();
     timeout_cancel(&t->to);
     t->period = 0;
+    while (!kw_list_empty(&t->waitq))
+        kw_unblock(kw_waitq_first(&t->waitq), KW_OK);
     kw_unlock(key);
     return KW_OK;
+}
+
+uint32_t kw_timer_status_get(kw_timer_t *t)
+{
+    kw_key_t key = kw_lock();
+    uint32_t s = t->status;
+    t->status = 0;
+    kw_unlock(key);
+    return s;
+}
+
+uint32_t kw_timer_status_sync(kw_timer_t *t)
+{
+    kw_key_t key = kw_lock();
+    uint32_t s;
+    if (!t->status && t->to.active && !kw_port_in_isr()) {
+        kw_wait_prepare(&t->waitq, KW_FOREVER);
+        (void)kw_wait_commit(key);
+        key = kw_lock();
+    }
+    s = t->status;
+    t->status = 0;
+    kw_unlock(key);
+    return s;
 }

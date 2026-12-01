@@ -7,6 +7,7 @@
 void kw_sem_init(kw_sem_t *s, uint32_t initial, uint32_t max)
 {
     kw_list_init(&s->waitq);
+    kw_list_init(&s->pollq);
     s->max = max ? max : 0xFFFFFFFFu;
     s->count = initial > s->max ? s->max : initial;
 }
@@ -38,9 +39,10 @@ int kw_sem_give(kw_sem_t *s)
     int r = KW_OK;
     if (w)
         kw_unblock(w, KW_OK);
-    else if (s->count < s->max)
+    else if (s->count < s->max) {
         s->count++;
-    else
+        kw_poll_notify(&s->pollq);
+    } else
         r = KW_EAGAIN;
     kw_unlock(key);
     return r;
@@ -114,7 +116,7 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
 int kw_mutex_unlock(kw_mutex_t *m)
 {
     kw_key_t key;
-    kw_thread_t *cur, *w;
+    kw_thread_t *cur;
 
     if (kw_port_in_isr())
         return KW_EISR;
@@ -128,6 +130,15 @@ int kw_mutex_unlock(kw_mutex_t *m)
         kw_unlock(key);
         return KW_OK;
     }
+    kw_mutex_release_locked(m, cur);
+    kw_unlock(key);
+    return KW_OK;
+}
+
+void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur)
+{
+    kw_thread_t *w;
+
     mutex_disown(m, cur);
     w = kw_waitq_first(&m->waitq);
     if (w) {
@@ -137,8 +148,62 @@ int kw_mutex_unlock(kw_mutex_t *m)
         kw_prio_update(w);
     } else {
         m->owner = NULL;
+        m->nest = 0;
     }
     kw_prio_update(cur);                /* drop inherited priority */
+}
+
+/* ---- condition variable ------------------------------------------------ */
+void kw_cond_init(kw_cond_t *c)
+{
+    kw_list_init(&c->waitq);
+}
+
+int kw_cond_wait(kw_cond_t *c, kw_mutex_t *m, uint32_t timeout)
+{
+    kw_key_t key;
+    kw_thread_t *cur;
+    uint32_t nest;
+    int r;
+
+    if (kw_port_in_isr())
+        return KW_EISR;
+    key = kw_lock();
+    cur = kw_current();
+    if (m->owner != cur) {
+        kw_unlock(key);
+        return KW_EPERM;
+    }
+    if (timeout == KW_NO_WAIT) {
+        kw_unlock(key);
+        return KW_EAGAIN;
+    }
+    nest = m->nest;
+    /* Release and start waiting under one kernel lock hold: a signal sent
+     * after the mutex is free cannot be missed. */
+    kw_mutex_release_locked(m, cur);
+    kw_wait_prepare(&c->waitq, timeout);
+    r = kw_wait_commit(key);
+    (void)kw_mutex_lock(m, KW_FOREVER);
+    m->nest = nest;
+    return r;
+}
+
+int kw_cond_signal(kw_cond_t *c)
+{
+    kw_key_t key = kw_lock();
+    kw_thread_t *w = kw_waitq_first(&c->waitq);
+    if (w)
+        kw_unblock(w, KW_OK);
+    kw_unlock(key);
+    return KW_OK;
+}
+
+int kw_cond_broadcast(kw_cond_t *c)
+{
+    kw_key_t key = kw_lock();
+    while (!kw_list_empty(&c->waitq))
+        kw_unblock(kw_waitq_first(&c->waitq), KW_OK);
     kw_unlock(key);
     return KW_OK;
 }
@@ -147,6 +212,7 @@ int kw_mutex_unlock(kw_mutex_t *m)
 void kw_evt_init(kw_evt_t *e)
 {
     kw_list_init(&e->waitq);
+    kw_list_init(&e->pollq);
     e->bits = 0;
 }
 
@@ -175,6 +241,7 @@ int kw_evt_set(kw_evt_t *e, uint32_t bits)
         }
     }
     e->bits &= ~consumed;
+    kw_poll_notify(&e->pollq);
     kw_unlock(key);
     return KW_OK;
 }
@@ -229,6 +296,7 @@ void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap)
 {
     kw_list_init(&q->rq);
     kw_list_init(&q->sq);
+    kw_list_init(&q->pollq);
     q->buf = (uint8_t *)buf;
     q->item = item_size;
     q->cap = cap;
@@ -255,6 +323,7 @@ int kw_msgq_send(kw_msgq_t *q, const void *item, uint32_t timeout)
     }
     if (q->count < q->cap) {
         msgq_put(q, item);
+        kw_poll_notify(&q->pollq);
         kw_unlock(key);
         return KW_OK;
     }
@@ -299,6 +368,27 @@ int kw_msgq_recv(kw_msgq_t *q, void *item, uint32_t timeout)
     kw_current()->wait_data = item;
     kw_wait_prepare(&q->rq, timeout);
     return kw_wait_commit(key);
+}
+
+int kw_msgq_peek(kw_msgq_t *q, void *item)
+{
+    kw_key_t key = kw_lock();
+    int r = KW_EAGAIN;
+    if (q->count) {
+        memcpy(item, q->buf + q->head * q->item, q->item);
+        r = KW_OK;
+    }
+    kw_unlock(key);
+    return r;
+}
+
+void kw_msgq_purge(kw_msgq_t *q)
+{
+    kw_key_t key = kw_lock();
+    q->count = q->head = q->tail = 0;
+    while (!kw_list_empty(&q->sq))
+        kw_unblock(kw_waitq_first(&q->sq), KW_EAGAIN);
+    kw_unlock(key);
 }
 
 uint32_t kw_msgq_count(kw_msgq_t *q)
