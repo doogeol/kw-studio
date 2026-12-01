@@ -1,0 +1,114 @@
+/* kw-rtos kernel internals shared by kernel sources and ports. */
+#ifndef KW_INTERNAL_H
+#define KW_INTERNAL_H
+
+#include "kw/kw.h"
+#include "kw_port.h"
+
+/* Port interface (see port/<arch>/kw_port.h):
+ *   kw_key_t kw_port_irq_save(void);
+ *   void     kw_port_irq_restore(kw_key_t key);
+ *   uint32_t kw_port_core_id(void);        valid with interrupts masked
+ *   int      kw_port_in_isr(void);
+ *   void     kw_port_pend_switch(void);    request context switch on this core
+ *   void     kw_port_ipi(uint32_t core);   interrupt `core`; its handler
+ *                                          calls kw_ipi_isr()
+ *   void     kw_port_cpu_relax(void);
+ *   void     kw_port_idle(void);
+ *   void    *kw_port_stack_init(kw_thread_t *t, void *stack_top);
+ *   void     kw_port_start(kw_thread_t *idle);   never returns
+ * The port's switch handler saves the context and calls kw_sched_swap(). */
+
+#define KW_ST_READY     KW_THREAD_READY
+#define KW_ST_RUNNING   KW_THREAD_RUNNING
+#define KW_ST_BLOCKED   KW_THREAD_BLOCKED
+#define KW_ST_SUSPENDED KW_THREAD_SUSPENDED
+#define KW_ST_DEAD      KW_THREAD_DEAD
+
+/* Reasons carried by an inter-processor interrupt. */
+#define KW_IPI_RESCHED 1u      /* run the scheduler on the target core */
+#define KW_IPI_CALL    2u      /* run the pending cross-core call */
+enum { KW_TO_THREAD = 0, KW_TO_TIMER };
+
+#define KW_CPU_NONE    0xFFu
+#define KW_PRIO_IDLE   KW_CFG_PRIO_LEVELS
+#define KW_STACK_MAGIC 0xC0DEFACEu
+#define KW_STACK_FILL  0xA5A5A5A5u
+
+#define KW_CONTAINER(ptr, type, member) \
+    ((type *)((char *)(ptr) - offsetof(type, member)))
+
+struct kw_cpu {
+    kw_thread_t *current;
+    kw_thread_t idle;
+    uint32_t switches;
+    uint8_t online;
+    uint8_t resched;
+};
+
+extern struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
+extern uint32_t kw_klock;
+
+/* ---- kernel lock: interrupts masked + global spinlock ------------------ */
+static inline kw_key_t kw_lock(void)
+{
+    kw_key_t key = kw_port_irq_save();
+    while (__atomic_exchange_n(&kw_klock, 1u, __ATOMIC_ACQUIRE)) {
+        while (__atomic_load_n(&kw_klock, __ATOMIC_RELAXED))
+            kw_port_cpu_relax();
+    }
+    return key;
+}
+
+static inline void kw_unlock(kw_key_t key)
+{
+    __atomic_store_n(&kw_klock, 0u, __ATOMIC_RELEASE);
+    kw_port_irq_restore(key);
+}
+
+/* ---- lists ------------------------------------------------------------- */
+static inline void kw_list_init(kw_list_t *l) { l->next = l->prev = l; }
+static inline int kw_list_empty(const kw_list_t *l) { return l->next == l; }
+static inline void kw_list_insert_before(kw_node_t *pos, kw_node_t *n)
+{
+    n->prev = pos->prev;
+    n->next = pos;
+    pos->prev->next = n;
+    pos->prev = n;
+}
+static inline void kw_list_remove(kw_node_t *n)
+{
+    n->prev->next = n->next;
+    n->next->prev = n->prev;
+    n->next = n->prev = n;
+}
+
+/* ---- scheduler services (kernel lock must be held) --------------------- */
+static inline kw_thread_t *kw_current(void)
+{
+    return kw_cpus[kw_port_core_id()].current;
+}
+/* First (highest priority, longest waiting) thread of a wait queue or NULL. */
+static inline kw_thread_t *kw_waitq_first(kw_list_t *q)
+{
+    return kw_list_empty(q) ? NULL : KW_CONTAINER(q->next, kw_thread_t, node);
+}
+/* Mark the calling thread blocked on q (may be NULL) with a timeout. */
+void kw_wait_prepare(kw_list_t *q, uint32_t timeout);
+/* Release the kernel lock, switch away, return the wake-up result. */
+int kw_wait_commit(kw_key_t key);
+/* Wake a blocked thread with the given result. */
+void kw_unblock(kw_thread_t *t, int result);
+/* Recompute a thread's effective priority from its base priority and the
+ * waiters of the mutexes it owns, then propagate along the blocking chain. */
+void kw_prio_update(kw_thread_t *t);
+
+/* Post `reason` to a core and interrupt it. */
+void kw_ipi_raise(uint32_t core, uint32_t reason);
+void kw_smp_init(void);
+
+void *kw_sched_swap(void *sp);
+void kw_thread_trampoline(kw_thread_t *t);
+void kw_idle_loop(void);
+
+#endif /* KW_INTERNAL_H */
