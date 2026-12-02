@@ -28,6 +28,8 @@ int kw_heap_init(kw_heap_t *h, void *mem, uint32_t size)
     if (!h || !mem || end <= start || end - start < MIN_BLOCK)
         return KW_EINVAL;
     kw_list_init(&h->waitq);
+    h->nwait = 0;
+    h->lock.locked = 0;
     b = (struct free_blk *)start;
     b->h.size = (uint32_t)(end - start);
     b->h.tag = HEAP_FREE;
@@ -62,11 +64,25 @@ static void *alloc_locked(kw_heap_t *h, uint32_t need)
     return NULL;
 }
 
+static void *alloc_guarded(kw_heap_t *h, uint32_t need)
+{
+    uint32_t key = kw_spin_lock(&h->lock);
+    void *p = alloc_locked(h, need);
+    kw_spin_unlock(&h->lock, key);
+    return p;
+}
+
+/* The block lists are searched under the heap's own lock, so a long search
+ * does not hold up the scheduler on other cores. The kernel lock is taken
+ * only to wait for memory. A waiter counts itself in nwait before its last
+ * attempt and a free looks at nwait after releasing, so neither misses the
+ * other. */
 void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
 {
     uint32_t need;
     int timed = timeout != KW_FOREVER;
     kw_tick_t deadline;
+    kw_thread_t *cur;
     kw_key_t key;
     void *p;
 
@@ -76,16 +92,28 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
     if (need < MIN_BLOCK)
         need = MIN_BLOCK;
 
+    p = alloc_guarded(h, need);
+    if (p || timeout == KW_NO_WAIT || kw_port_in_isr())
+        return p;
+
     key = kw_lock();
+    cur = kw_current();
     deadline = kw_now_locked() + timeout;
     for (;;) {
-        p = alloc_locked(h, need);
-        if (p || timeout == KW_NO_WAIT || kw_port_in_isr() ||
-            (timed && deadline <= kw_now_locked()))
+        (void)__atomic_add_fetch(&h->nwait, 1u, __ATOMIC_SEQ_CST);
+        p = alloc_guarded(h, need);
+        if (p || (timed && deadline <= kw_now_locked())) {
+            (void)__atomic_sub_fetch(&h->nwait, 1u, __ATOMIC_SEQ_CST);
             break;
+        }
+        cur->wait_counter = &h->nwait;
         kw_wait_prepare_abs(&h->waitq, timed, deadline);
         (void)kw_wait_commit(key);
         key = kw_lock();
+        if (cur->wait_counter) {
+            (void)__atomic_sub_fetch(&h->nwait, 1u, __ATOMIC_SEQ_CST);
+            cur->wait_counter = NULL;
+        }
     }
     kw_unlock(key);
     return p;
@@ -94,14 +122,15 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
 void kw_heap_free(kw_heap_t *h, void *ptr)
 {
     struct free_blk *b, *prev = NULL, *next;
+    uint32_t skey;
     kw_key_t key;
 
     if (!ptr)
         return;
     b = (struct free_blk *)((uint8_t *)ptr - sizeof(struct hdr));
-    key = kw_lock();
+    skey = kw_spin_lock(&h->lock);
     if (b->h.tag != HEAP_USED) {        /* double free or corruption */
-        kw_unlock(key);
+        kw_spin_unlock(&h->lock, skey);
         kw_fatal_hook(3, NULL);
         return;
     }
@@ -122,7 +151,12 @@ void kw_heap_free(kw_heap_t *h, void *ptr)
     } else {
         h->free_list = b;
     }
+    kw_spin_unlock(&h->lock, skey);
+
+    if (!__atomic_load_n(&h->nwait, __ATOMIC_SEQ_CST))
+        return;
     /* Any waiter may fit now: let them all retry. */
+    key = kw_lock();
     while (!kw_list_empty(&h->waitq))
         kw_unblock(kw_waitq_first(&h->waitq), KW_OK);
     kw_unlock(key);

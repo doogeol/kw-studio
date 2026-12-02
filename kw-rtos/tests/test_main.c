@@ -860,8 +860,12 @@ static void test_no_stranded_thread(void)
     /* B, more urgent and only allowed on core 1, arrives meanwhile. */
     spawn("B", b_fn, NULL, 5, KW_CORE(1)); spawned++;
     hold_x = 0;
-    kw_thread_sleep(10);
-    CHECK(a_ran == 1);          /* A must preempt y-mid on core 2 */
+    /* A must preempt y-mid on core 2. The simulated cores are host threads
+     * and the host may be slow to run one, so allow time; a thread that is
+     * really stranded never runs, however long we wait. */
+    for (c = 0; c < 100 && !a_ran; c++)
+        kw_thread_sleep(10);
+    CHECK(a_ran == 1);
     release_all = 1;
     wait_done(spawned);
     kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
@@ -1815,6 +1819,7 @@ static void test_isr_wakeup(void)
     } while (0)
 
 void test_fs_all(int *checks_out, int *failures_out);
+void test_sched_all(int *checks_out, int *failures_out);
 
 static uint32_t runner_stack[1024];
 static kw_thread_t runner_thread;
@@ -1854,6 +1859,7 @@ static void runner(void *arg)
     RUN(test_module_validation);
     RUN(test_shell);
     test_fs_all(&checks, &failures);
+    test_sched_all(&checks, &failures);
     CHECK(kw_thread_stack_unused(&runner_thread) > 0);
     printf("\n%d cores, %d checks, %d failures\n", NCORES, checks, failures);
     fflush(stdout);

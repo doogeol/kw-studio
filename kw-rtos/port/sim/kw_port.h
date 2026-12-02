@@ -24,6 +24,18 @@ void kw_port_ipi(uint32_t core);
 void kw_port_cpu_relax(void);
 void kw_port_idle(void);
 void kw_port_busy_wait(uint32_t usec);
+/* The simulation takes pending interrupts only where kernel code unmasks
+ * them. Kernel paths that never mask (lock-free ones) call this instead, so
+ * that a simulated thread can still be preempted there. Hardware ports do
+ * not define it: real interrupts need no such hint. */
+#define KW_PORT_POLL() kw_port_irq_restore(kw_port_irq_save())
+uint32_t kw_port_cycles_local(void);            /* host microseconds */
+static inline uint64_t kw_port_cycles_to_us(uint64_t cycles) { return cycles; }
+uint64_t kw_port_time_us(void);
+/* Tickless: a virtual clock shared by all simulated cores. */
+uint64_t kw_port_clock_ticks(void);
+void kw_port_alarm_set(uint64_t tick);
+void kw_port_clock_skip(uint32_t ticks);
 void *kw_port_stack_init(struct kw_thread *t, void *stack_top);
 void kw_port_start(struct kw_thread *idle);
 

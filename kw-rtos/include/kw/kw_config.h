@@ -33,6 +33,31 @@
 #define KW_CFG_TIME_SLICE_TICKS 10
 #endif
 
+/* Tickless idle. 0: every core takes a periodic tick; the tick core keeps
+ * time. 1: time comes from a clock shared by all cores, idle cores stop
+ * their tick, and a one-shot alarm wakes the system for the next timeout.
+ * Needs kw_port_clock_ticks() and kw_port_alarm_set() from the port (on
+ * ARM: kw_board_clock_cycles() and kw_board_alarm_set() from the board). */
+#ifndef KW_CFG_TICKLESS
+#define KW_CFG_TICKLESS 0
+#endif
+
+/* Frequency of the board's shared clock (ARM port, tickless only). */
+#ifndef KW_CFG_CLOCK_HZ
+#define KW_CFG_CLOCK_HZ 1000000u
+#endif
+
+/* ARM port: protect the lowest 32 bytes of every thread stack with the MPU
+ * so that an overflow faults at once. Needs an MPU with a free region 0. */
+#ifndef KW_CFG_MPU_STACK_GUARD
+#define KW_CFG_MPU_STACK_GUARD 0
+#endif
+
+/* Count kernel lock acquisitions in kw_lock_stat (tests, tuning). */
+#ifndef KW_CFG_LOCK_STATS
+#define KW_CFG_LOCK_STATS 0
+#endif
+
 /* Core clock feeding SysTick (ARM port only). */
 #ifndef KW_CFG_CPU_HZ
 #define KW_CFG_CPU_HZ 100000000u

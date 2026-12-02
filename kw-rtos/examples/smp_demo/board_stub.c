@@ -60,6 +60,10 @@ extern uint32_t _core_stack_size;
 int main(void);
 void secondary_main(void);
 void PendSV_Handler(void);
+void HardFault_Handler(void);
+void MemManage_Handler(void);
+void BusFault_Handler(void);
+void UsageFault_Handler(void);
 void SysTick_Handler(void);
 void Reset_Handler(void);
 
@@ -103,10 +107,10 @@ static void (*const vectors[])(void) = {
     (void (*)(void))(uintptr_t)&_estack,
     Reset_Handler,
     Default_Handler,            /* NMI */
-    Default_Handler,            /* HardFault */
-    Default_Handler,            /* MemManage */
-    Default_Handler,            /* BusFault */
-    Default_Handler,            /* UsageFault */
+    HardFault_Handler,          /* fault handlers come from the port */
+    MemManage_Handler,
+    BusFault_Handler,
+    UsageFault_Handler,
     0, 0, 0, 0,
     Default_Handler,            /* SVCall */
     Default_Handler,            /* DebugMon */

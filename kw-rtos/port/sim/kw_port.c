@@ -3,6 +3,7 @@
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 #include "kw_internal.h"
 
@@ -21,6 +22,27 @@ static __thread int tls_boot_core = -1;
 static uint8_t pend[KW_CFG_NUM_CORES];      /* PendSV pending, per core */
 static uint8_t ipi_line[KW_CFG_NUM_CORES];  /* IPI interrupt line, per core */
 static uint32_t sim_ncores;
+
+/* Virtual hardware for tickless mode. */
+static uint64_t sim_clock;                  /* shared tick counter */
+static uint64_t sim_alarm = ~(uint64_t)0;   /* one-shot alarm, in ticks */
+#if KW_CFG_TICKLESS
+static uint8_t tick_stopped[KW_CFG_NUM_CORES];  /* core is idle: no periodic tick */
+#endif
+static uint64_t sim_boot_us;
+
+static uint64_t host_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+uint32_t kw_port_cycles_local(void) { return (uint32_t)host_us(); }
+uint64_t kw_port_time_us(void) { return host_us() - sim_boot_us; }
+uint64_t kw_port_clock_ticks(void) { return __atomic_load_n(&sim_clock, __ATOMIC_SEQ_CST); }
+void kw_port_alarm_set(uint64_t tick) { __atomic_store_n(&sim_alarm, tick, __ATOMIC_SEQ_CST); }
+void kw_port_clock_skip(uint32_t ticks) { (void)__atomic_add_fetch(&sim_clock, ticks, __ATOMIC_SEQ_CST); }
 
 static struct sim_ctx *ctx_new(kw_thread_t *t)
 {
@@ -122,7 +144,16 @@ void kw_port_busy_wait(uint32_t usec) { usleep(usec); }
 
 void kw_port_idle(void)
 {
+#if KW_CFG_TICKLESS
+    /* Like the hardware port: an idle core stops its periodic tick and
+     * sleeps until an interrupt (IPI, alarm) arrives. */
+    uint32_t core = tls_ctx->t->cpu;
+    __atomic_store_n(&tick_stopped[core], 1, __ATOMIC_SEQ_CST);
     usleep(100);
+    __atomic_store_n(&tick_stopped[core], 0, __ATOMIC_SEQ_CST);
+#else
+    usleep(100);
+#endif
     kw_port_irq_restore(kw_port_irq_save());
 }
 
@@ -166,6 +197,7 @@ void kw_sim_boot(uint32_t ncores)
 {
     uint32_t i;
     sim_ncores = ncores;
+    sim_boot_us = host_us();
     for (i = 0; i < ncores; i++) {
         pthread_t pt;
         if (pthread_create(&pt, NULL, core_main, (void *)(intptr_t)i) != 0)
@@ -199,11 +231,31 @@ static void tick_fn(void *arg)
     kw_tick_isr();
 }
 
+#if KW_CFG_TICKLESS
+static void alarm_fn(void *arg)
+{
+    (void)arg;
+    kw_alarm_isr();
+}
+#endif
+
 void kw_sim_tick(void)
 {
     uint32_t i;
+#if KW_CFG_TICKLESS
+    uint64_t now = __atomic_add_fetch(&sim_clock, 1, __ATOMIC_SEQ_CST);
+    /* One-shot alarm: fires once, on core 0, even if every core sleeps. */
+    if (__atomic_load_n(&sim_alarm, __ATOMIC_SEQ_CST) <= now) {
+        __atomic_store_n(&sim_alarm, ~(uint64_t)0, __ATOMIC_SEQ_CST);
+        kw_sim_isr(0, alarm_fn, NULL);
+    }
+    for (i = 0; i < sim_ncores; i++)
+        if (!__atomic_load_n(&tick_stopped[i], __ATOMIC_SEQ_CST))
+            kw_sim_isr(i, tick_fn, NULL);
+#else
     for (i = 0; i < sim_ncores; i++)
         kw_sim_isr(i, tick_fn, NULL);
+#endif
 }
 
 static void *ticker_main(void *arg)

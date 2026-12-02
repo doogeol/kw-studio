@@ -356,7 +356,8 @@ static kw_list_t *poll_list(const kw_poll_event_t *ev)
 static int poll_cond(const kw_poll_event_t *ev)
 {
     switch (ev->type) {
-    case KW_POLL_SEM:    return ((kw_sem_t *)ev->obj)->count != 0;
+    case KW_POLL_SEM:
+        return __atomic_load_n(&((kw_sem_t *)ev->obj)->count, __ATOMIC_SEQ_CST) != 0;
     case KW_POLL_MSGQ:   return ((kw_msgq_t *)ev->obj)->count != 0;
     case KW_POLL_EVT:    return (((kw_evt_t *)ev->obj)->bits & ev->arg) != 0;
     case KW_POLL_QUEUE:  return ((kw_queue_t *)ev->obj)->head != NULL;
@@ -382,8 +383,12 @@ static void poll_unregister(kw_thread_t *t)
 {
     kw_poll_event_t *ev = (kw_poll_event_t *)t->poll_ev;
     uint32_t i;
-    for (i = 0; i < t->poll_n; i++)
+    for (i = 0; i < t->poll_n; i++) {
         kw_list_remove(&ev[i].node);
+        if (ev[i].type == KW_POLL_SEM)
+            (void)__atomic_sub_fetch(&((kw_sem_t *)ev[i].obj)->nwait, 1u,
+                                     __ATOMIC_SEQ_CST);
+    }
     t->poll_ev = NULL;
     t->poll_n = 0;
 }
@@ -434,9 +439,21 @@ int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout)
         for (i = 0; i < n; i++) {
             ev[i].poller = cur;
             kw_list_insert_before(poll_list(&ev[i]), &ev[i].node);
+            /* Semaphores are given without the kernel lock when nobody
+             * waits: count ourselves in, then look once more below. */
+            if (ev[i].type == KW_POLL_SEM)
+                (void)__atomic_add_fetch(&((kw_sem_t *)ev[i].obj)->nwait, 1u,
+                                         __ATOMIC_SEQ_CST);
         }
         cur->poll_ev = ev;
         cur->poll_n = n;
+        for (i = 0; i < n; i++)
+            if (poll_cond(&ev[i]))
+                break;
+        if (i < n) {            /* became ready while we were registering */
+            poll_unregister(cur);
+            continue;
+        }
         kw_wait_prepare_abs(NULL, dl.timed, dl.at);
         (void)kw_wait_commit(key);
         key = kw_lock();

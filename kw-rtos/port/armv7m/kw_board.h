@@ -17,4 +17,14 @@ uint32_t kw_board_core_id(void);
  * Its priority must be maskable by the kernel (see KW_CFG_KERNEL_IRQ_PRIO). */
 void kw_board_ipi_send(uint32_t core);
 
+/* ---- only with KW_CFG_TICKLESS ----------------------------------------- */
+/* A free-running counter that every core reads the same value from, at
+ * KW_CFG_CLOCK_HZ. It must keep running while cores sleep. */
+uint64_t kw_board_clock_cycles(void);
+
+/* Arrange for an interrupt when the counter reaches `cycles` (all ones:
+ * cancel). Setting a time already past must interrupt at once. The handler
+ * calls kw_alarm_isr(); it must be able to wake a sleeping core. */
+void kw_board_alarm_set(uint64_t cycles);
+
 #endif /* KW_BOARD_H */

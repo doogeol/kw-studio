@@ -16,11 +16,45 @@
 struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
 uint32_t kw_klock;
 
-static kw_list_t ready_q[KW_CFG_PRIO_LEVELS];
-static uint32_t ready_map;
 static kw_list_t timeouts;
 static kw_list_t all_threads;
-static kw_tick_t kw_now;
+uint32_t kw_lock_stat;
+
+/* Time. kw_now is the tick up to which timeouts have been processed. It is
+ * written only under the kernel lock, through set_now(), and may be read
+ * without the lock using the sequence counter. */
+static volatile kw_tick_t kw_now;
+static uint32_t now_seq;
+#if KW_CFG_TICKLESS
+static uint32_t expire_hint;    /* low 32 bits of the earliest deadline */
+#endif
+
+static void set_now(kw_tick_t v)
+{
+    (void)__atomic_add_fetch(&now_seq, 1u, __ATOMIC_SEQ_CST);  /* odd: changing */
+    kw_now = v;
+    (void)__atomic_add_fetch(&now_seq, 1u, __ATOMIC_SEQ_CST);
+}
+
+/* Current time, kernel lock held. With a shared clock (tickless) time moves
+ * on by itself; kw_now only follows when timeouts are processed. */
+static kw_tick_t cur_time(void)
+{
+#if KW_CFG_TICKLESS
+    kw_tick_t t = kw_port_clock_ticks();
+    return t > kw_now ? t : kw_now;
+#else
+    return kw_now;
+#endif
+}
+
+/* Charge the CPU time since the last call on this core to `t`. */
+static void account(struct kw_cpu *cpu, kw_thread_t *t)
+{
+    uint32_t now = kw_port_cycles_local();
+    t->run_cycles += (uint32_t)(now - cpu->stamp);
+    cpu->stamp = now;
+}
 
 __attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
 {
@@ -31,36 +65,43 @@ __attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
         kw_port_cpu_relax();
 }
 
-/* ---- ready queue ------------------------------------------------------- */
-static void ready_add(kw_thread_t *t, int at_head)
+/* ---- per-core run queues ----------------------------------------------- */
+/* Every core has its own run queue. A ready thread sits in exactly one of
+ * them (thread->rq). Two rules keep the global guarantee "no ready thread
+ * waits while a core it may use runs something less urgent or idles":
+ *   push: whenever a thread becomes ready, and whenever a core reschedules,
+ *         waiting threads are moved to a core that can run them right now;
+ *   pull: whenever a core picks what to run, it takes a more urgent thread
+ *         from another core's queue if there is one.
+ * A thread prefers the core it last ran on, so it normally stays put. */
+static void rq_add(uint32_t core, kw_thread_t *t, int at_head)
 {
-    kw_list_t *q = &ready_q[t->prio];
+    struct kw_cpu *cpu = &kw_cpus[core];
+    kw_list_t *q = &cpu->ready_q[t->prio];
+
     kw_list_insert_before(at_head ? q->next : q, &t->node);
-    ready_map |= 1u << t->prio;
+    cpu->ready_map |= 1u << t->prio;
+    cpu->nr_ready++;
+    t->rq = (uint8_t)core;
 }
 
 static void ready_remove(kw_thread_t *t)
 {
+    struct kw_cpu *cpu = &kw_cpus[t->rq];
+
     kw_list_remove(&t->node);
-    if (kw_list_empty(&ready_q[t->prio]))
-        ready_map &= ~(1u << t->prio);
+    if (kw_list_empty(&cpu->ready_q[t->prio]))
+        cpu->ready_map &= ~(1u << t->prio);
+    cpu->nr_ready--;
 }
 
-/* Best ready thread allowed to run on `core`, or NULL. */
-static kw_thread_t *pick_next(uint32_t core)
+/* Most urgent thread in a core's own queue, or NULL. */
+static kw_thread_t *rq_best(const struct kw_cpu *cpu)
 {
-    uint32_t map = ready_map;
-    while (map) {
-        uint32_t p = (uint32_t)__builtin_ctz(map);
-        kw_node_t *n;
-        for (n = ready_q[p].next; n != &ready_q[p]; n = n->next) {
-            kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, node);
-            if (t->affinity & (1u << core))
-                return t;
-        }
-        map &= ~(1u << p);
-    }
-    return NULL;
+    if (!cpu->ready_map)
+        return NULL;
+    return KW_CONTAINER(cpu->ready_q[__builtin_ctz(cpu->ready_map)].next,
+                        kw_thread_t, node);
 }
 
 static void resched_core(uint32_t core)
@@ -75,22 +116,33 @@ static void resched_core(uint32_t core)
         kw_ipi_raise(core, KW_IPI_RESCHED);
 }
 
-/* A thread became ready: find the core that should run it, if any. Chooses
- * an allowed core running the least urgent thread (idle first). Cores that
- * already have a reschedule pending are skipped: they will pick the best
- * ready thread on their own. */
-static void request_preempt(kw_thread_t *t)
+/* Would this core switch to a thread of priority `prio` right away? Cores
+ * with a reschedule already pending are left alone: they are about to pick
+ * for themselves. */
+static int core_can_take(const struct kw_cpu *cpu, uint32_t prio)
+{
+    return cpu->online && !cpu->resched && !cpu->current->sched_lock &&
+           cpu->current->prio > prio;
+}
+
+/* A core that can run `t` now: the one it last ran on if possible, else an
+ * idle one, else the one running the least urgent thread. -1 if none.
+ * `exclude` is a core not to consider (KW_CPU_NONE for no exclusion). */
+static int find_target(const kw_thread_t *t, uint32_t exclude)
 {
     uint32_t self = kw_port_core_id();
-    uint32_t best_prio = t->prio;
+    uint32_t best_prio = t->prio, c;
     int best = -1;
-    uint32_t c;
 
+    c = t->last_cpu;
+    if (c != KW_CPU_NONE && c != exclude && (t->affinity & (1u << c)) &&
+        core_can_take(&kw_cpus[c], t->prio))
+        return (int)c;
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
-        struct kw_cpu *cpu = &kw_cpus[c];
+        const struct kw_cpu *cpu = &kw_cpus[c];
         uint32_t p;
-        if (!cpu->online || cpu->resched || !(t->affinity & (1u << c)) ||
-            cpu->current->sched_lock)
+        if (c == exclude || !(t->affinity & (1u << c)) ||
+            !core_can_take(cpu, t->prio))
             continue;
         p = cpu->current->prio;
         if (p > best_prio || (best >= 0 && p == best_prio && c == self)) {
@@ -98,37 +150,146 @@ static void request_preempt(kw_thread_t *t)
             best_prio = p;
         }
     }
-    if (best >= 0)
-        resched_core((uint32_t)best);
+    return best;
 }
 
-/* A core only takes the one best thread when it reschedules. Anything it
- * passed over (including the thread it displaced) may still outrank what
- * another core is running: offer every such thread to the other cores.
- * Without this, a thread whose chosen core was taken by a more urgent one
- * would wait while a less urgent thread keeps running elsewhere. */
-static void place_waiting(void)
+/* Add `t` to a core's queue. If that core has a reschedule pending, the
+ * thread at the front of its queue was promised that core; when `t` takes
+ * the front instead, the displaced thread is offered to another core right
+ * away rather than after this core has rescheduled. */
+static void rq_add_fair(uint32_t core, kw_thread_t *t, int at_head)
 {
-    uint32_t map = ready_map;
-    uint32_t least = 0, c;
+    struct kw_cpu *cpu = &kw_cpus[core];
+    kw_thread_t *front = cpu->resched ? rq_best(cpu) : NULL;
 
-    /* Priority value of the least urgent core still free to be signalled. */
-    for (c = 0; c < KW_CFG_NUM_CORES; c++) {
-        struct kw_cpu *cpu = &kw_cpus[c];
-        if (cpu->online && !cpu->resched && !cpu->current->sched_lock &&
-            cpu->current->prio > least)
-            least = cpu->current->prio;
+    rq_add(core, t, at_head);
+    if (front && rq_best(cpu) != front) {
+        int target = find_target(front, core);
+        if (target >= 0) {
+            ready_remove(front);
+            rq_add((uint32_t)target, front, 0);
+            resched_core((uint32_t)target);
+        }
     }
-    while (map) {
+}
+
+/* Put a ready thread on a run queue. */
+static void enqueue_ready(kw_thread_t *t, int at_head)
+{
+    int target = find_target(t, KW_CPU_NONE);
+    uint32_t c, home = KW_CPU_NONE, best_load = 0xFFFFFFFFu;
+
+    if (target >= 0) {
+        rq_add((uint32_t)target, t, at_head);
+        resched_core((uint32_t)target);
+        return;
+    }
+    /* Nobody can run it now. Wait on the core it last used (warm cache),
+     * else on the allowed core with the shortest queue. */
+    c = t->last_cpu;
+    if (c != KW_CPU_NONE && (t->affinity & (1u << c)) && kw_cpus[c].online) {
+        home = c;
+    } else {
+        for (c = 0; c < KW_CFG_NUM_CORES; c++) {
+            uint32_t load;
+            if (!(t->affinity & (1u << c)))
+                continue;
+            load = kw_cpus[c].nr_ready + (kw_cpus[c].online ? 0u : 0x10000u);
+            if (load < best_load) {
+                best_load = load;
+                home = c;
+            }
+        }
+    }
+    rq_add_fair(home, t, at_head);
+}
+
+/* Pull: the most urgent thread in another core's queue that `core` may run
+ * and whose priority beats `limit` (or equals it, if equal_ok). */
+static kw_thread_t *steal(uint32_t core, uint32_t limit, int equal_ok)
+{
+    kw_thread_t *best = NULL;
+    uint32_t c;
+
+    for (c = 0; c < KW_CFG_NUM_CORES; c++) {
+        const struct kw_cpu *cpu = &kw_cpus[c];
+        uint32_t map = cpu->ready_map;
+        kw_thread_t *top;
+        int found = 0;
+
+        if (c == core)
+            continue;
+        top = rq_best(cpu);
+        while (map && !found) {
+            uint32_t p = (uint32_t)__builtin_ctz(map);
+            const kw_node_t *n;
+            if (p > limit || (p == limit && !equal_ok) ||
+                (best && p >= best->prio))
+                break;
+            for (n = cpu->ready_q[p].next; n != &cpu->ready_q[p]; n = n->next) {
+                kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, node);
+                if (!(t->affinity & (1u << core)))
+                    continue;
+                /* Its own core was already told to run it: leave it. */
+                if (t == top && cpu->online && cpu->resched &&
+                    (cpu->current->state != KW_ST_RUNNING ||
+                     cpu->current->prio > p))
+                    continue;
+                best = t;
+                found = 1;
+                break;
+            }
+            map &= ~(1u << p);
+        }
+    }
+    return best;
+}
+
+/* Push: threads left waiting in this core's queue move to any other core
+ * that can run them now. Bounded work per call. */
+static void push_waiting(uint32_t core)
+{
+    struct kw_cpu *cpu = &kw_cpus[core];
+    uint32_t map = cpu->ready_map;
+    uint32_t tries = KW_CFG_NUM_CORES;
+
+    while (map && tries) {
         uint32_t p = (uint32_t)__builtin_ctz(map);
-        kw_node_t *n;
-        if (p >= least)
-            break;          /* nothing from here on can preempt anyone */
-        for (n = ready_q[p].next; n != &ready_q[p]; n = n->next)
-            request_preempt(KW_CONTAINER(n, kw_thread_t, node));
+        kw_node_t *n = cpu->ready_q[p].next;
+        while (n != &cpu->ready_q[p] && tries) {
+            kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, node);
+            int target;
+            n = n->next;
+            tries--;
+            target = find_target(t, core);
+            if (target < 0)
+                continue;
+            ready_remove(t);
+            rq_add((uint32_t)target, t, 0);
+            resched_core((uint32_t)target);
+        }
         map &= ~(1u << p);
     }
 }
+
+#if KW_CFG_TIME_SLICE_TICKS > 0
+/* Is a thread of exactly this priority, runnable on `core`, waiting in
+ * some other core's queue? Used to share time across cores fairly. */
+static int equal_waiter_elsewhere(uint32_t core, uint32_t prio)
+{
+    uint32_t c;
+    for (c = 0; c < KW_CFG_NUM_CORES; c++) {
+        const struct kw_cpu *cpu = &kw_cpus[c];
+        const kw_node_t *n;
+        if (c == core || !(cpu->ready_map & (1u << prio)))
+            continue;
+        for (n = cpu->ready_q[prio].next; n != &cpu->ready_q[prio]; n = n->next)
+            if (KW_CONTAINER(n, kw_thread_t, node)->affinity & (1u << core))
+                return 1;
+    }
+    return 0;
+}
+#endif
 
 static void make_ready(kw_thread_t *t)
 {
@@ -143,8 +304,7 @@ static void make_ready(kw_thread_t *t)
         return;
     }
     t->state = KW_ST_READY;
-    ready_add(t, 0);
-    request_preempt(t);
+    enqueue_ready(t, 0);
 }
 
 static void set_eff_prio(kw_thread_t *t, uint8_t prio)
@@ -155,8 +315,7 @@ static void set_eff_prio(kw_thread_t *t, uint8_t prio)
     if (t->state == KW_ST_READY) {
         ready_remove(t);
         t->prio = prio;
-        ready_add(t, 0);
-        request_preempt(t);
+        enqueue_ready(t, 0);
         return;
     }
     t->prio = prio;
@@ -193,6 +352,22 @@ void kw_prio_update(kw_thread_t *t)
 }
 
 /* ---- timeouts ---------------------------------------------------------- */
+/* The earliest deadline changed: tell the tick fast path and the alarm. */
+static void alarm_update(void)
+{
+#if KW_CFG_TICKLESS
+    kw_tick_t d = KW_TICK_NEVER;
+    uint32_t hint = (uint32_t)cur_time() + 0x7FFFFFFFu;     /* "not soon" */
+
+    if (!kw_list_empty(&timeouts)) {
+        d = KW_CONTAINER(timeouts.next, struct kw_timeout, node)->deadline;
+        hint = (uint32_t)d;
+    }
+    __atomic_store_n(&expire_hint, hint, __ATOMIC_RELEASE);
+    kw_port_alarm_set(d);
+#endif
+}
+
 static void timeout_add(struct kw_timeout *to, kw_tick_t deadline)
 {
     kw_node_t *n;
@@ -202,18 +377,23 @@ static void timeout_add(struct kw_timeout *to, kw_tick_t deadline)
         if (KW_CONTAINER(n, struct kw_timeout, node)->deadline > deadline)
             break;
     kw_list_insert_before(n, &to->node);
+    if (timeouts.next == &to->node)
+        alarm_update();
 }
 
 static void timeout_cancel(struct kw_timeout *to)
 {
     if (to->active) {
+        int was_first = (timeouts.next == &to->node);
         kw_list_remove(&to->node);
         to->active = 0;
+        if (was_first)
+            alarm_update();
     }
 }
 
 /* ---- blocking ---------------------------------------------------------- */
-kw_tick_t kw_now_locked(void) { return kw_now; }
+kw_tick_t kw_now_locked(void) { return cur_time(); }
 
 void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
 {
@@ -235,7 +415,7 @@ void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
 
 void kw_wait_prepare(kw_list_t *q, uint32_t timeout)
 {
-    kw_wait_prepare_abs(q, timeout != KW_FOREVER, kw_now + timeout);
+    kw_wait_prepare_abs(q, timeout != KW_FOREVER, cur_time() + timeout);
 }
 
 int kw_wait_commit(kw_key_t key)
@@ -281,35 +461,45 @@ void *kw_sched_swap(void *sp)
 
     cur->sp = sp;
     cpu->resched = 0;
+    account(cpu, cur);
     if (cur->stack_base && cur->stack_base[0] != KW_STACK_MAGIC)
         kw_fatal_hook(1, cur);
 
-    next = pick_next(core);
     /* May the current thread keep this core? Not if it stopped running or
      * was migrated away from this core. */
     cur_ok = cur->state == KW_ST_RUNNING &&
              (cur == idle || (cur->affinity & (1u << core)));
-    if (cur_ok) {
-        if (!next)
+    if (cur_ok && cur != idle && cur->sched_lock) {
+        next = cur;                     /* preemption is locked out */
+    } else {
+        kw_thread_t *own = rq_best(cpu), *pulled;
+
+        /* First choose between the current thread and this core's queue. */
+        if (!cur_ok)
+            next = own ? own : idle;
+        else if (!own)
             next = cur;
         else if (cur != idle &&
-                 (cur->sched_lock || next->prio > cur->prio ||
-                  (next->prio == cur->prio && !cur->yield_req)))
+                 (own->prio > cur->prio ||
+                  (own->prio == cur->prio && !cur->yield_req)))
             next = cur;
-    } else if (!next) {
-        next = idle;
+        else
+            next = own;
+        /* Then pull anything more urgent from the other cores. A thread
+         * whose time slice ended also gives way to an equal waiting there. */
+        pulled = steal(core, next->prio,
+                       next == cur && cur != idle && cur->yield_req);
+        if (pulled)
+            next = pulled;
     }
 
     if (next != cur) {
         int requeue = (cur != idle && cur->state == KW_ST_RUNNING);
-        if (requeue) {
-            cur->state = KW_ST_READY;
-            if (cur->yield_req) {       /* slice used up or yielded */
-                cur->slice_left = KW_CFG_TIME_SLICE_TICKS;
-                ready_add(cur, 0);
-            } else {                    /* preempted: keeps its turn */
-                ready_add(cur, 1);
-            }
+        int at_head = 1;                /* preempted: keeps its turn */
+
+        if (requeue && cur->yield_req) { /* slice used up or yielded */
+            cur->slice_left = KW_CFG_TIME_SLICE_TICKS;
+            at_head = 0;
         }
         if (cur != idle)
             cur->cpu = KW_CPU_NONE;
@@ -325,11 +515,20 @@ void *kw_sched_swap(void *sp)
         }
         cpu->current = next;
         cpu->switches++;
+#ifdef KW_PORT_SWITCH_HOOK
+        KW_PORT_SWITCH_HOOK(next);      /* e.g. move the MPU stack guard */
+#endif
+        if (requeue) {
+            /* Queued only now that this core shows what it runs next, so
+             * the displaced thread can go straight to a core that is free. */
+            cur->state = KW_ST_READY;
+            enqueue_ready(cur, at_head);
+        }
         if (cur->state == KW_ST_DEAD)
             thread_reap(cur);   /* its context is no longer in use */
     }
     cur->yield_req = 0;
-    place_waiting();
+    push_waiting(core);
     ret = next->sp;
     kw_unlock(key);
     return ret;
@@ -347,7 +546,7 @@ static kw_key_t advance_locked(kw_key_t key, uint32_t n)
         if (to->deadline > target)
             break;
         if (to->deadline > kw_now)
-            kw_now = to->deadline;
+            set_now(to->deadline);
         kw_list_remove(&to->node);
         to->active = 0;
         if (to->kind == KW_TO_THREAD) {
@@ -368,16 +567,48 @@ static kw_key_t advance_locked(kw_key_t key, uint32_t n)
             }
         }
     }
-    kw_now = target;
+    set_now(target);
+    alarm_update();
     return key;
 }
 
+#if KW_CFG_TICKLESS
+/* Process every timeout that is due according to the shared clock. */
+static kw_key_t expire_locked(kw_key_t key)
+{
+    kw_tick_t t = kw_port_clock_ticks();
+    while (t > kw_now) {
+        kw_tick_t d = t - kw_now;
+        key = advance_locked(key, d > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)d);
+    }
+    return key;
+}
+#endif
+
 void kw_tick_advance(uint32_t n)
 {
-    kw_key_t key = kw_lock();
+    kw_key_t key;
+#if KW_CFG_TICKLESS
+    kw_port_clock_skip(n);      /* time is the clock's: move the clock */
+    key = kw_lock();
+    key = expire_locked(key);
+#else
+    key = kw_lock();
     key = advance_locked(key, n);
+#endif
     kw_unlock(key);
 }
+
+void kw_alarm_isr(void)
+{
+#if KW_CFG_TICKLESS
+    kw_key_t key = kw_lock();
+    key = expire_locked(key);
+    kw_unlock(key);
+#endif
+}
+
+uint64_t kw_time_us(void) { return kw_port_time_us(); }
 
 uint32_t kw_tick_next_timeout(void)
 {
@@ -385,7 +616,8 @@ uint32_t kw_tick_next_timeout(void)
     uint32_t r = KW_FOREVER;
     if (!kw_list_empty(&timeouts)) {
         kw_tick_t d = KW_CONTAINER(timeouts.next, struct kw_timeout, node)->deadline;
-        kw_tick_t diff = d > kw_now ? d - kw_now : 0;
+        kw_tick_t now = cur_time();
+        kw_tick_t diff = d > now ? d - now : 0;
         r = diff >= KW_FOREVER ? KW_FOREVER - 1u : (uint32_t)diff;
     }
     kw_unlock(key);
@@ -443,39 +675,71 @@ void kw_sched_unlock(void)
     kw_unlock(key);
 }
 
+/* Periodic tick, on every core that is running a thread. Written to stay
+ * off the kernel lock: per-core counters are touched only by this core
+ * (the scheduler cannot run on it while this handler does), and the lock is
+ * taken only when a timeout is due or a time slice has ended. */
 void kw_tick_isr(void)
 {
-    kw_key_t key = kw_lock();
     uint32_t core = kw_port_core_id();
+    struct kw_cpu *cpu = &kw_cpus[core];
     kw_thread_t *cur;
+    kw_key_t key;
 
-    if (core == KW_CFG_TICK_CORE)
+#if KW_CFG_TICKLESS
+    if ((int32_t)((uint32_t)kw_port_clock_ticks() -
+                  __atomic_load_n(&expire_hint, __ATOMIC_ACQUIRE)) >= 0) {
+        key = kw_lock();
+        key = expire_locked(key);
+        kw_unlock(key);
+    }
+#else
+    if (core == KW_CFG_TICK_CORE) {
+        key = kw_lock();
         key = advance_locked(key, 1);
+        kw_unlock(key);
+    }
+#endif
 
-    cur = kw_cpus[core].current;
+    cur = cpu->current;
     cur->run_ticks++;
+    if (cur == &cpu->idle)
+        return;
+    cpu->busy_ticks++;
 #if KW_CFG_TIME_SLICE_TICKS > 0
-    if (cur != &kw_cpus[core].idle && cur->state == KW_ST_RUNNING) {
-        if (cur->slice_left)
-            cur->slice_left--;
-        if (cur->slice_left == 0) {
+    if (cur->slice_left)
+        cur->slice_left--;
+    if (cur->slice_left == 0) {
+        key = kw_lock();
+        if (cpu->current == cur && cur->state == KW_ST_RUNNING) {
+            account(cpu, cur);
             cur->slice_left = KW_CFG_TIME_SLICE_TICKS;
-            if (!kw_list_empty(&ready_q[cur->prio])) {
+            if (!kw_list_empty(&cpu->ready_q[cur->prio]) ||
+                equal_waiter_elsewhere(core, cur->prio)) {
                 cur->yield_req = 1;
                 resched_core(core);
             }
         }
+        kw_unlock(key);
     }
 #endif
-    kw_unlock(key);
 }
 
+/* Lock-free: safe from any context, on any core. */
 kw_tick_t kw_tick_get(void)
 {
-    kw_key_t key = kw_lock();
-    kw_tick_t now = kw_now;
-    kw_unlock(key);
+    KW_PORT_POLL();
+#if KW_CFG_TICKLESS
+    return kw_port_clock_ticks();
+#else
+    kw_tick_t now;
+    uint32_t seq;
+    do {
+        seq = __atomic_load_n(&now_seq, __ATOMIC_SEQ_CST);
+        now = kw_now;
+    } while ((seq & 1u) || seq != __atomic_load_n(&now_seq, __ATOMIC_SEQ_CST));
     return now;
+#endif
 }
 
 /* ---- kernel start ------------------------------------------------------ */
@@ -484,16 +748,25 @@ void kw_kernel_init(void)
     uint32_t i;
 
     kw_klock = 0;
-    ready_map = 0;
+    kw_lock_stat = 0;
     kw_now = 0;
+    now_seq = 0;
     kw_list_init(&timeouts);
     kw_list_init(&all_threads);
     kw_smp_init();
-    for (i = 0; i < KW_CFG_PRIO_LEVELS; i++)
-        kw_list_init(&ready_q[i]);
     for (i = 0; i < KW_CFG_NUM_CORES; i++) {
         struct kw_cpu *cpu = &kw_cpus[i];
         kw_thread_t *idle = &cpu->idle;
+        uint32_t p;
+        for (p = 0; p < KW_CFG_PRIO_LEVELS; p++)
+            kw_list_init(&cpu->ready_q[p]);
+        cpu->ready_map = 0;
+        cpu->nr_ready = 0;
+        cpu->busy_ticks = 0;
+        cpu->stamp = 0;
+        idle->run_cycles = 0;
+        idle->wait_counter = NULL;
+        idle->notify_wait = 0;
         cpu->online = 0;
         cpu->resched = 0;
         cpu->switches = 0;
@@ -589,6 +862,10 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     t->timeout.active = 0;
     t->timeout.kind = KW_TO_THREAD;
     t->suspend_req = 0;
+    t->wait_counter = NULL;
+    t->run_cycles = 0;
+    t->notify_wait = 0;
+    t->notify_bits = 0;
     t->sched_lock = 0;
     t->user_data = NULL;
     t->poll_ev = NULL;
@@ -658,7 +935,7 @@ int kw_thread_sleep_until(kw_tick_t deadline)
     if (kw_port_in_isr())
         return KW_EISR;
     key = kw_lock();
-    if (deadline <= kw_now) {
+    if (deadline <= cur_time()) {
         kw_unlock(key);
         return KW_OK;
     }
@@ -789,6 +1066,10 @@ int kw_thread_abort(kw_thread_t *t)
     }
     timeout_cancel(&t->timeout);
     kw_poll_cancel(t);
+    if (t->wait_counter) {      /* it will never leave the wait itself */
+        (void)__atomic_sub_fetch(t->wait_counter, 1u, __ATOMIC_SEQ_CST);
+        t->wait_counter = NULL;
+    }
     m = t->blocked_on;
     t->blocked_on = NULL;
     t->state = KW_ST_DEAD;
@@ -808,10 +1089,58 @@ int kw_thread_wakeup(kw_thread_t *t)
     if (!t)
         return KW_EINVAL;
     key = kw_lock();
-    if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n)
+    if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n && !t->notify_wait)
         kw_unblock(t, KW_OK);
     kw_unlock(key);
     return KW_OK;
+}
+
+/* ---- direct notifications ---------------------------------------------- */
+int kw_thread_notify(kw_thread_t *t, uint32_t bits)
+{
+    kw_key_t key;
+    if (!t)
+        return KW_EINVAL;
+    key = kw_lock();
+    t->notify_bits |= bits;
+    if (t->notify_wait && t->state == KW_ST_BLOCKED &&
+        (t->notify_bits & t->wait_bits))
+        kw_unblock(t, KW_OK);
+    kw_unlock(key);
+    return KW_OK;
+}
+
+int kw_thread_notify_wait(uint32_t mask, uint32_t timeout, uint32_t *out)
+{
+    kw_key_t key;
+    kw_thread_t *cur;
+    uint32_t got;
+    int r = KW_OK;
+
+    if (!mask)
+        return KW_EINVAL;
+    if (kw_port_in_isr())
+        return KW_EISR;
+    key = kw_lock();
+    cur = kw_current();
+    if (!(cur->notify_bits & mask)) {
+        if (timeout == KW_NO_WAIT) {
+            kw_unlock(key);
+            return KW_EAGAIN;
+        }
+        cur->wait_bits = mask;
+        cur->notify_wait = 1;
+        kw_wait_prepare(NULL, timeout);
+        r = kw_wait_commit(key);
+        key = kw_lock();
+        cur->notify_wait = 0;
+    }
+    got = cur->notify_bits & mask;
+    cur->notify_bits &= ~got;
+    kw_unlock(key);
+    if (out)
+        *out = got;
+    return got ? KW_OK : r;
 }
 
 void kw_thread_set_data(kw_thread_t *t, void *data) { t->user_data = data; }
@@ -836,8 +1165,10 @@ int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity)
         return KW_EINVAL;
     }
     t->affinity = affinity;
-    if (t->state == KW_ST_READY)
-        request_preempt(t);     /* a newly allowed core may run it now */
+    if (t->state == KW_ST_READY) {
+        ready_remove(t);        /* choose its run queue again */
+        enqueue_ready(t, 0);
+    }
     else if (t->cpu != KW_CPU_NONE && !(affinity & (1u << t->cpu)))
         resched_core(t->cpu);   /* evict it from the core it is on */
     kw_unlock(key);             /* a self-migration switches cores here */
@@ -862,7 +1193,7 @@ static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
     info->thread = t;
     info->name = t->name;
     info->state = t->state;
-    if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n)
+    if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n && !t->notify_wait)
         info->state = KW_THREAD_SLEEPING;
     info->prio = t->prio;
     info->base_prio = t->base_prio;
@@ -874,6 +1205,7 @@ static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
     info->switches = t->switches;
     info->migrations = t->migrations;
     info->run_ticks = t->run_ticks;
+    info->run_us = kw_port_cycles_to_us(t->run_cycles);
 }
 
 int kw_thread_state(const kw_thread_t *t)
@@ -938,7 +1270,11 @@ int kw_core_get_info(uint32_t core, kw_core_info_t *info)
     info->current = cpu->current == &cpu->idle ? NULL : cpu->current;
     info->current_name = cpu->current->name;
     info->switches = cpu->switches;
-    info->idle_ticks = cpu->idle.run_ticks;
+    info->ready = cpu->nr_ready;
+    {
+        kw_tick_t now = cur_time();
+        info->idle_ticks = now > cpu->busy_ticks ? now - cpu->busy_ticks : 0;
+    }
     kw_unlock(key);
     return KW_OK;
 }
@@ -974,7 +1310,7 @@ int kw_timer_start(kw_timer_t *t, uint32_t delay, uint32_t period)
     timeout_cancel(&t->to);
     t->status = 0;
     t->period = period;
-    timeout_add(&t->to, kw_now + (delay ? delay : 1u));
+    timeout_add(&t->to, cur_time() + (delay ? delay : 1u));
     kw_unlock(key);
     return KW_OK;
 }

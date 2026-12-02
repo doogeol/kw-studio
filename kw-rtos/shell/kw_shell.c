@@ -206,7 +206,7 @@ static int cmd_ps(kw_shell_t *sh, int argc, char **argv)
 
     (void)argc;
     (void)argv;
-    kw_shell_puts(sh, "ID       NAME         STATE     PRI CPU AFFINITY STACK-FREE SWITCHES TICKS\n");
+    kw_shell_puts(sh, "ID       NAME         STATE     PRI CPU AFFINITY STACK-FREE SWITCHES CPU-MS\n");
     for (i = 0; i < n; i++) {
         const kw_thread_info_t *t = &sh->threads[i];
         kw_shell_printf(sh, "%p %-12s %-9s %3u ", (void *)(uintptr_t)t->thread,
@@ -217,7 +217,7 @@ static int cmd_ps(kw_shell_t *sh, int argc, char **argv)
         else
             kw_shell_printf(sh, "%3u", t->cpu);
         kw_shell_printf(sh, " %08x %10u %8u %u\n", t->affinity, t->stack_unused,
-                        t->switches, (uint32_t)t->run_ticks);
+                        t->switches, (uint32_t)(t->run_us / 1000u));
     }
     return KW_OK;
 }
@@ -228,13 +228,13 @@ static int cmd_cores(kw_shell_t *sh, int argc, char **argv)
 
     (void)argc;
     (void)argv;
-    kw_shell_puts(sh, "CPU STATE   RUNNING      SWITCHES IDLE%\n");
+    kw_shell_puts(sh, "CPU STATE   RUNNING      WAITING SWITCHES IDLE%\n");
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
         kw_core_info_t ci;
         (void)kw_core_get_info(c, &ci);
-        kw_shell_printf(sh, "%3u %-7s %-12s %8u %5u\n", c,
+        kw_shell_printf(sh, "%3u %-7s %-12s %7u %8u %5u\n", c,
                         ci.online ? "online" : "offline", ci.current_name,
-                        ci.switches,
+                        ci.ready, ci.switches,
                         now ? (uint32_t)(ci.idle_ticks * 100u / now) : 0u);
     }
     return KW_OK;

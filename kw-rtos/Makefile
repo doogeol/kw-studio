@@ -11,6 +11,7 @@ ARM_CC    ?= arm-none-eabi-gcc
 BUILD     ?= build
 
 KERNEL_SRC = kernel/kw_kernel.c kernel/kw_sync.c kernel/kw_smp.c kernel/kw_ipc.c kernel/kw_heap.c \
+             kernel/kw_fault.c \
              fw/kw_fw.c fw/kw_work.c
 WARN       = -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes
 
@@ -21,13 +22,15 @@ LFS_DEFS   = -DLFS_NO_MALLOC -DLFS_THREADSAFE -DLFS_NO_ASSERT -DLFS_NO_DEBUG \
              -DLFS_NO_WARN -DLFS_NO_ERROR -DLFS_NAME_MAX=63 -I$(LFS_DIR)
 FS_SRC     = fs/kw_fs.c fs/kw_fs_shell.c
 
-HOST_FLAGS = -std=c11 -O2 -g $(WARN) -D_DEFAULT_SOURCE -pthread \
+HOST_FLAGS = -std=c11 -O2 -g $(WARN) -D_DEFAULT_SOURCE -pthread -DKW_CFG_LOCK_STATS=1 \
              -Iinclude -Ikernel -Iport/sim $(LFS_DEFS)
 ARM_FLAGS  = -std=c11 -Os -g $(WARN) -mcpu=cortex-m3 -mthumb -ffreestanding \
              -ffunction-sections -fdata-sections \
              -Iinclude -Ikernel -Iport/armv7m
 
 TEST_CORES = 1 2 4 16
+# The same suite again with tickless idle (shared clock + alarm).
+TICKLESS_CORES = 1 4 16
 
 .PHONY: all test arm modules test-modules clean
 all: test arm
@@ -44,8 +47,14 @@ test: $(BUILD)/lfs_host.o
 	@for n in $(TEST_CORES); do \
 	  $(HOST_CC) $(HOST_FLAGS) -DKW_CFG_NUM_CORES=$$n $(KERNEL_SRC) $(FS_SRC) \
 	    mod/kw_module.c shell/kw_shell.c port/sim/kw_port.c tests/test_main.c \
-	    tests/test_fs.c $(BUILD)/lfs_host.o -o $(BUILD)/test_$$n || exit 1; \
+	    tests/test_fs.c tests/test_sched.c $(BUILD)/lfs_host.o -o $(BUILD)/test_$$n || exit 1; \
 	  echo "== $$n core(s) =="; $(BUILD)/test_$$n || exit 1; \
+	done
+	@for n in $(TICKLESS_CORES); do \
+	  $(HOST_CC) $(HOST_FLAGS) -DKW_CFG_NUM_CORES=$$n -DKW_CFG_TICKLESS=1 $(KERNEL_SRC) $(FS_SRC) \
+	    mod/kw_module.c shell/kw_shell.c port/sim/kw_port.c tests/test_main.c \
+	    tests/test_fs.c tests/test_sched.c $(BUILD)/lfs_host.o -o $(BUILD)/test_tl_$$n || exit 1; \
+	  echo "== $$n core(s), tickless =="; $(BUILD)/test_tl_$$n || exit 1; \
 	done
 
 arm:

@@ -16,6 +16,14 @@
  *   void     kw_port_cpu_relax(void);
  *   void     kw_port_idle(void);
  *   void     kw_port_busy_wait(uint32_t usec);
+ *   uint32_t kw_port_cycles_local(void);   free-running, this core's own
+ *   uint64_t kw_port_cycles_to_us(uint64_t cycles);
+ *   uint64_t kw_port_time_us(void);        time since boot
+ * and, with KW_CFG_TICKLESS:
+ *   kw_tick_t kw_port_clock_ticks(void);   ticks since boot, same on all cores
+ *   void     kw_port_alarm_set(kw_tick_t tick);  interrupt at that tick
+ *                                          (KW_TICK_NEVER: none)
+ *   void     kw_port_clock_skip(uint32_t ticks); test hook
  *   void    *kw_port_stack_init(kw_thread_t *t, void *stack_top);
  *   void     kw_port_start(kw_thread_t *idle);   never returns
  * The port's switch handler saves the context and calls kw_sched_swap(). */
@@ -31,7 +39,12 @@
 #define KW_IPI_CALL    2u      /* run the pending cross-core call */
 enum { KW_TO_THREAD = 0, KW_TO_TIMER };
 
+#ifndef KW_PORT_POLL
+#define KW_PORT_POLL() ((void)0)
+#endif
+
 #define KW_CPU_NONE    0xFFu
+#define KW_TICK_NEVER  (~(kw_tick_t)0)
 #define KW_PRIO_IDLE   KW_CFG_PRIO_LEVELS
 #define KW_STACK_MAGIC 0xC0DEFACEu
 #define KW_STACK_FILL  0xA5A5A5A5u
@@ -42,13 +55,20 @@ enum { KW_TO_THREAD = 0, KW_TO_TIMER };
 struct kw_cpu {
     kw_thread_t *current;
     kw_thread_t idle;
+    /* This core's run queue: ready threads waiting for THIS core. */
+    kw_list_t ready_q[KW_CFG_PRIO_LEVELS];
+    uint32_t ready_map;         /* bit p set: ready_q[p] is not empty */
+    uint32_t nr_ready;
     uint32_t switches;
+    uint32_t busy_ticks;        /* ticks seen running a thread (not idle) */
+    uint32_t stamp;             /* port cycle counter at the last accounting */
     uint8_t online;
     uint8_t resched;
 };
 
 extern struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
 extern uint32_t kw_klock;
+extern uint32_t kw_lock_stat;   /* kernel lock acquisitions (KW_CFG_LOCK_STATS) */
 
 /* ---- kernel lock: interrupts masked + global spinlock ------------------ */
 static inline kw_key_t kw_lock(void)
@@ -58,6 +78,9 @@ static inline kw_key_t kw_lock(void)
         while (__atomic_load_n(&kw_klock, __ATOMIC_RELAXED))
             kw_port_cpu_relax();
     }
+#if KW_CFG_LOCK_STATS
+    kw_lock_stat++;
+#endif
     return key;
 }
 

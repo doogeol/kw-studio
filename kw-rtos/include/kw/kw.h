@@ -76,6 +76,11 @@ typedef struct kw_thread {
     uint8_t wait_opt;
     uint8_t suspend_req;
     uint8_t last_cpu;
+    uint8_t rq;                  /* core whose run queue holds it while ready */
+    uint8_t notify_wait;         /* blocked in kw_thread_notify_wait() */
+    uint32_t *wait_counter;      /* waiter count to drop if it is aborted */
+    uint64_t run_cycles;         /* CPU time, in port cycle units */
+    uint32_t notify_bits;        /* pending direct notifications */
     uint8_t sched_lock;          /* kw_sched_lock() nesting */
     void *user_data;             /* kw_thread_set_data() */
     void *poll_ev;               /* events registered by kw_poll() */
@@ -84,7 +89,7 @@ typedef struct kw_thread {
     kw_node_t all_node;          /* link in the list of all threads */
     uint32_t switches;           /* times scheduled in */
     uint32_t migrations;         /* times resumed on a different core */
-    kw_tick_t run_ticks;         /* ticks observed running (CPU time) */
+    uint32_t run_ticks;          /* ticks observed running (coarse CPU time) */
 } kw_thread_t;
 
 /* Thread states as reported by kw_thread_state() / kw_thread_get_info(). */
@@ -109,6 +114,8 @@ typedef struct kw_thread_info {
     uint32_t stack_size, stack_unused;
     uint32_t switches, migrations;
     kw_tick_t run_ticks;
+    uint64_t run_us;             /* CPU time in microseconds, as of its last
+                                  * context switch */
 } kw_thread_info_t;
 
 typedef struct kw_core_info {
@@ -116,6 +123,7 @@ typedef struct kw_core_info {
     const kw_thread_t *current;  /* NULL when idle */
     const char *current_name;
     uint32_t switches;           /* context switches performed on this core */
+    uint32_t ready;              /* threads waiting in this core's run queue */
     kw_tick_t idle_ticks;        /* ticks spent in the idle thread */
 } kw_core_info_t;
 
@@ -128,6 +136,11 @@ void kw_kernel_start(void);
 
 kw_tick_t kw_tick_get(void);
 uint64_t kw_uptime_ms(void);
+/* Time since boot in microseconds. Resolution is what the port's clock
+ * gives: a tick unless the board has a shared high-resolution clock. */
+uint64_t kw_time_us(void);
+/* Tickless only: the board's alarm interrupt calls this. */
+void kw_alarm_isr(void);
 /* Tickless support, for ports that stop the periodic tick: ticks until the
  * earliest timeout (KW_FOREVER if none), and "n ticks have passed" (call on
  * the tick core instead of kw_tick_isr()). */
@@ -191,6 +204,12 @@ int kw_thread_abort(kw_thread_t *t);
 int kw_thread_wakeup(kw_thread_t *t);
 void kw_thread_set_data(kw_thread_t *t, void *data);
 void *kw_thread_get_data(const kw_thread_t *t);
+/* Direct notification: every thread has 32 private notification bits, so
+ * an ISR or another thread can signal it without a semaphore or event
+ * object. kw_thread_notify() sets bits (ISR-safe). The owner waits for any
+ * of `mask`; the bits it receives are returned in *out and cleared. */
+int kw_thread_notify(kw_thread_t *t, uint32_t bits);
+int kw_thread_notify_wait(uint32_t mask, uint32_t timeout, uint32_t *out);
 /* Wait until a thread has exited and its stack and TCB can be reused. */
 int kw_thread_join(kw_thread_t *t, uint32_t timeout);
 /* Core migration: change the set of cores a thread may run on. Takes effect
@@ -214,6 +233,8 @@ uint32_t kw_core_id(void);
 typedef struct kw_sem {
     kw_list_t waitq, pollq;
     uint32_t count, max;
+    uint32_t nwait;              /* threads waiting or polling: when 0, give
+                                  * and take do not need the kernel lock */
 } kw_sem_t;
 void kw_sem_init(kw_sem_t *s, uint32_t initial, uint32_t max);
 int kw_sem_take(kw_sem_t *s, uint32_t timeout);
@@ -229,6 +250,19 @@ typedef struct kw_mutex {
 void kw_mutex_init(kw_mutex_t *m);
 int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout);
 int kw_mutex_unlock(kw_mutex_t *m);
+
+/* ---- read-write lock --------------------------------------------------- */
+/* Many readers or one writer. Waiting writers go first, so a stream of
+ * readers cannot starve them. Not recursive; no priority inheritance. */
+typedef struct kw_rwlock {
+    kw_list_t rq, wq;
+    uint32_t readers;
+    kw_thread_t *writer;
+} kw_rwlock_t;
+void kw_rwlock_init(kw_rwlock_t *l);
+int kw_rwlock_read_lock(kw_rwlock_t *l, uint32_t timeout);
+int kw_rwlock_write_lock(kw_rwlock_t *l, uint32_t timeout);
+int kw_rwlock_unlock(kw_rwlock_t *l);
 
 /* ---- condition variable ------------------------------------------------ */
 typedef struct kw_cond {
@@ -272,6 +306,7 @@ void kw_msgq_purge(kw_msgq_t *q);   /* drop all; blocked senders get KW_EAGAIN *
 typedef struct kw_pool {
     void *free;
     uint32_t blk, nfree;
+    kw_spinlock_t lock;          /* own lock: never the kernel lock */
 } kw_pool_t;
 /* blk_size >= sizeof(void*) and pointer-aligned. */
 int kw_pool_init(kw_pool_t *p, void *mem, uint32_t blk_size, uint32_t nblk);
@@ -401,10 +436,13 @@ typedef struct kw_heap {
     kw_list_t waitq;
     void *free_list;
     uint32_t free_bytes;
+    uint32_t nwait;
+    kw_spinlock_t lock;          /* own lock for the block lists */
 } kw_heap_t;
 int kw_heap_init(kw_heap_t *h, void *mem, uint32_t size);
 /* Blocks while memory is short. NULL on failure. ISR-safe with KW_NO_WAIT.
- * Runs with the kernel locked for a time proportional to fragmentation. */
+ * Searches under the heap's own lock (not the kernel lock), with local
+ * interrupts masked, for a time proportional to fragmentation. */
 void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout);
 void kw_heap_free(kw_heap_t *h, void *ptr);
 

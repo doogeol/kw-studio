@@ -8,44 +8,83 @@ void kw_sem_init(kw_sem_t *s, uint32_t initial, uint32_t max)
 {
     kw_list_init(&s->waitq);
     kw_list_init(&s->pollq);
+    s->nwait = 0;
     s->max = max ? max : 0xFFFFFFFFu;
     s->count = initial > s->max ? s->max : initial;
 }
 
+/* Fast paths use only atomic operations on the count. The kernel lock is
+ * needed just to block and to wake. The two sides cannot miss each other:
+ * a taker announces itself in nwait BEFORE its last look at the count, and
+ * a giver raises the count BEFORE it looks at nwait, so at least one of
+ * them sees the other. A taker arriving while tokens are free may get one
+ * ahead of threads already queued. */
+static int sem_try_take(kw_sem_t *s)
+{
+    uint32_t c = __atomic_load_n(&s->count, __ATOMIC_SEQ_CST);
+    while (c)
+        if (__atomic_compare_exchange_n(&s->count, &c, c - 1u, 0,
+                                        __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+            return 1;
+    return 0;
+}
+
 int kw_sem_take(kw_sem_t *s, uint32_t timeout)
 {
-    kw_key_t key = kw_lock();
-    if (s->count) {
-        s->count--;
+    kw_thread_t *cur;
+    kw_key_t key;
+    int r;
+
+    KW_PORT_POLL();
+    if (sem_try_take(s))
+        return KW_OK;
+    if (timeout == KW_NO_WAIT)
+        return KW_EAGAIN;
+    if (kw_port_in_isr())
+        return KW_EISR;
+
+    key = kw_lock();
+    (void)__atomic_add_fetch(&s->nwait, 1u, __ATOMIC_SEQ_CST);
+    if (sem_try_take(s)) {
+        (void)__atomic_sub_fetch(&s->nwait, 1u, __ATOMIC_SEQ_CST);
         kw_unlock(key);
         return KW_OK;
     }
-    if (timeout == KW_NO_WAIT) {
-        kw_unlock(key);
-        return KW_EAGAIN;
-    }
-    if (kw_port_in_isr()) {
-        kw_unlock(key);
-        return KW_EISR;
-    }
+    cur = kw_current();
+    cur->wait_counter = &s->nwait;
     kw_wait_prepare(&s->waitq, timeout);
-    return kw_wait_commit(key);
+    r = kw_wait_commit(key);    /* KW_OK: a giver took a token for us */
+    key = kw_lock();
+    if (cur->wait_counter) {
+        (void)__atomic_sub_fetch(&s->nwait, 1u, __ATOMIC_SEQ_CST);
+        cur->wait_counter = NULL;
+    }
+    kw_unlock(key);
+    return r;
 }
 
 int kw_sem_give(kw_sem_t *s)
 {
-    kw_key_t key = kw_lock();
-    kw_thread_t *w = kw_waitq_first(&s->waitq);
-    int r = KW_OK;
-    if (w)
+    uint32_t c = __atomic_load_n(&s->count, __ATOMIC_SEQ_CST);
+    kw_thread_t *w;
+    kw_key_t key;
+
+    do {
+        if (c >= s->max)
+            return KW_EAGAIN;
+    } while (!__atomic_compare_exchange_n(&s->count, &c, c + 1u, 0,
+                                          __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+    if (!__atomic_load_n(&s->nwait, __ATOMIC_SEQ_CST)) {
+        KW_PORT_POLL();
+        return KW_OK;           /* nobody to wake */
+    }
+
+    key = kw_lock();
+    while ((w = kw_waitq_first(&s->waitq)) != NULL && sem_try_take(s))
         kw_unblock(w, KW_OK);
-    else if (s->count < s->max) {
-        s->count++;
-        kw_poll_notify(&s->pollq);
-    } else
-        r = KW_EAGAIN;
+    kw_poll_notify(&s->pollq);
     kw_unlock(key);
-    return r;
+    return KW_OK;
 }
 
 /* ---- mutex ------------------------------------------------------------- */
@@ -151,6 +190,102 @@ void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur)
         m->nest = 0;
     }
     kw_prio_update(cur);                /* drop inherited priority */
+}
+
+/* ---- read-write lock --------------------------------------------------- */
+void kw_rwlock_init(kw_rwlock_t *l)
+{
+    kw_list_init(&l->rq);
+    kw_list_init(&l->wq);
+    l->readers = 0;
+    l->writer = NULL;
+}
+
+/* The lock is free of writers: let every waiting reader in. */
+static void rw_admit_readers(kw_rwlock_t *l)
+{
+    while (!kw_list_empty(&l->rq)) {
+        l->readers++;
+        kw_unblock(kw_waitq_first(&l->rq), KW_OK);
+    }
+}
+
+int kw_rwlock_read_lock(kw_rwlock_t *l, uint32_t timeout)
+{
+    kw_key_t key;
+
+    if (kw_port_in_isr())
+        return KW_EISR;
+    key = kw_lock();
+    if (!l->writer && kw_list_empty(&l->wq)) {     /* waiting writers go first */
+        l->readers++;
+        kw_unlock(key);
+        return KW_OK;
+    }
+    if (timeout == KW_NO_WAIT) {
+        kw_unlock(key);
+        return KW_EAGAIN;
+    }
+    kw_wait_prepare(&l->rq, timeout);
+    return kw_wait_commit(key);         /* the releaser counted us in */
+}
+
+int kw_rwlock_write_lock(kw_rwlock_t *l, uint32_t timeout)
+{
+    kw_key_t key;
+    int r;
+
+    if (kw_port_in_isr())
+        return KW_EISR;
+    key = kw_lock();
+    if (!l->writer && !l->readers) {
+        l->writer = kw_current();
+        kw_unlock(key);
+        return KW_OK;
+    }
+    if (timeout == KW_NO_WAIT) {
+        kw_unlock(key);
+        return KW_EAGAIN;
+    }
+    kw_wait_prepare(&l->wq, timeout);
+    r = kw_wait_commit(key);            /* on success the releaser made us writer */
+    if (r != KW_OK) {
+        /* We gave up. Readers that queued behind us may enter now. */
+        key = kw_lock();
+        if (!l->writer && kw_list_empty(&l->wq))
+            rw_admit_readers(l);
+        kw_unlock(key);
+    }
+    return r;
+}
+
+int kw_rwlock_unlock(kw_rwlock_t *l)
+{
+    kw_key_t key;
+    kw_thread_t *w;
+
+    if (kw_port_in_isr())
+        return KW_EISR;
+    key = kw_lock();
+    if (l->writer == kw_current()) {
+        l->writer = NULL;
+    } else if (!l->writer && l->readers) {
+        l->readers--;
+    } else {
+        kw_unlock(key);
+        return KW_EPERM;
+    }
+    if (!l->readers) {
+        w = kw_waitq_first(&l->wq);
+        if (w) {
+            l->writer = w;              /* hand over to the next writer */
+            kw_unblock(w, KW_OK);
+        } else {
+            rw_admit_readers(l);
+        }
+    }
+    kw_unlock(key);
+    return KW_OK;
 }
 
 /* ---- condition variable ------------------------------------------------ */
@@ -409,6 +544,7 @@ int kw_pool_init(kw_pool_t *p, void *mem, uint32_t blk_size, uint32_t nblk)
         (blk_size & (sizeof(void *) - 1)) ||
         ((uintptr_t)mem & (sizeof(void *) - 1)))
         return KW_EINVAL;
+    p->lock.locked = 0;
     p->free = NULL;
     p->blk = blk_size;
     p->nfree = nblk;
@@ -419,26 +555,27 @@ int kw_pool_init(kw_pool_t *p, void *mem, uint32_t blk_size, uint32_t nblk)
     return KW_OK;
 }
 
+/* The pool has its own lock: allocating never contends with the scheduler. */
 void *kw_pool_alloc(kw_pool_t *p)
 {
-    kw_key_t key = kw_lock();
+    uint32_t key = kw_spin_lock(&p->lock);
     void *blk = p->free;
     if (blk) {
         p->free = *(void **)blk;
         p->nfree--;
     }
-    kw_unlock(key);
+    kw_spin_unlock(&p->lock, key);
     return blk;
 }
 
 void kw_pool_free(kw_pool_t *p, void *blk)
 {
-    kw_key_t key;
+    uint32_t key;
     if (!blk)
         return;
-    key = kw_lock();
+    key = kw_spin_lock(&p->lock);
     *(void **)blk = p->free;
     p->free = blk;
     p->nfree++;
-    kw_unlock(key);
+    kw_spin_unlock(&p->lock, key);
 }

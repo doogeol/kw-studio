@@ -1,0 +1,704 @@
+/* kw-rtos scheduler tests for the per-core run queues: the global priority
+ * guarantee, core affinity of a thread at rest (locality), and fair sharing
+ * of time between equal threads on different cores. Looks inside the
+ * kernel, so it includes the internal header. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "kw_internal.h"
+#include "kw/kw_fault.h"
+
+#define NC KW_CFG_NUM_CORES
+
+static int *g_checks, *g_failures;
+#define CHECK(cond) do { \
+        (*g_checks)++; \
+        if (!(cond)) { \
+            (*g_failures)++; \
+            printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        } \
+    } while (0)
+
+#define MAX_T 56
+static kw_thread_t thr[MAX_T];
+static uint32_t stk[MAX_T][256];
+static uint32_t nthr;
+static kw_sem_t done;
+static volatile int stop;
+
+static kw_thread_t *start(void (*fn)(void *), void *arg, uint8_t prio, uint32_t aff)
+{
+    kw_thread_t *t = &thr[nthr];
+    if (kw_thread_create(t, "sched", fn, arg, stk[nthr], sizeof(stk[0]), prio, aff) != KW_OK)
+        return NULL;
+    nthr++;
+    return t;
+}
+
+static void join_all(void)
+{
+    uint32_t i;
+    for (i = 0; i < nthr; i++)
+        CHECK(kw_thread_join(&thr[i], 20000) == KW_OK);
+    nthr = 0;
+}
+
+/* ---- the guarantee ----------------------------------------------------- */
+/* Under the kernel lock: is some ready thread waiting although a core it
+ * may use could run it right now? Cores with a reschedule pending are in
+ * the middle of fixing things and do not count. Returns such threads. */
+static uint32_t count_stranded(void)
+{
+    kw_key_t key = kw_lock();
+    uint32_t bad = 0, c, c2, p;
+
+    for (c = 0; c < NC; c++) {
+        struct kw_cpu *home = &kw_cpus[c];
+        kw_thread_t *top = NULL;
+        if (home->ready_map)
+            top = KW_CONTAINER(home->ready_q[__builtin_ctz(home->ready_map)].next,
+                               kw_thread_t, node);
+        for (p = 0; p < KW_CFG_PRIO_LEVELS; p++) {
+            kw_node_t *n;
+            for (n = home->ready_q[p].next; n != &home->ready_q[p]; n = n->next) {
+                kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, node);
+                if (t == top && home->resched)
+                    continue;           /* its own core is about to take it */
+                for (c2 = 0; c2 < NC; c2++) {
+                    struct kw_cpu *o = &kw_cpus[c2];
+                    if (o->online && !o->resched && (t->affinity & (1u << c2)) &&
+                        !o->current->sched_lock && o->current->prio > t->prio) {
+                        bad++;
+                        if (getenv("KW_SCHED_DEBUG"))
+                            printf("\n   stranded: prio %u state %u aff %08x last %u home %u(top=%d resched=%u cur prio %u lock %u st %u nr %u) -> core %u cur prio %u st %u",
+                                   t->prio, t->state, t->affinity, t->last_cpu, c, t == top, home->resched,
+                                   home->current->prio, home->current->sched_lock, home->current->state, home->nr_ready,
+                                   c2, o->current->prio, o->current->state);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    kw_unlock(key);
+    return bad;
+}
+
+static kw_sem_t churn_sem;
+static kw_mutex_t churn_mtx;
+
+/* Threads that keep changing what is runnable where. */
+static void churner(void *arg)
+{
+    uint32_t seed = (uint32_t)(uintptr_t)arg * 2654435761u + 1u;
+    while (!stop) {
+        uint32_t r = (seed = seed * 1103515245u + 12345u) >> 16;
+        switch (r % 9) {
+        case 0: kw_thread_sleep(1 + r % 3); break;
+        case 1: kw_thread_yield(); break;
+        case 2: (void)kw_sem_take(&churn_sem, 2); break;
+        case 3: (void)kw_sem_give(&churn_sem); break;
+        case 4:
+            if (kw_mutex_lock(&churn_mtx, 3) == KW_OK) {
+                (void)kw_tick_get();
+                kw_mutex_unlock(&churn_mtx);
+            }
+            break;
+        case 5: kw_thread_set_priority(kw_thread_self(), (uint8_t)(8 + r % 16)); break;
+        case 6: kw_thread_set_affinity(NULL, (r >> 4) % 3 ? KW_AFFINITY_ANY
+                                              : (1u << ((r >> 6) % NC))); break;
+        case 7: kw_sched_lock(); (void)kw_tick_get(); kw_sched_unlock(); break;
+        default: { int k; for (k = 0; k < 20; k++) (void)kw_tick_get(); } break;
+        }
+    }
+    kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
+    kw_sem_give(&done);
+}
+
+static void test_guarantee(void)
+{
+    uint32_t n = 3 * NC < MAX_T ? 3 * NC : MAX_T, i, samples = 0, stranded = 0, worst = 0;
+    uint8_t my_prio = kw_thread_self()->base_prio;
+
+    if (n < 6)
+        n = 6;
+    stop = 0;
+    kw_sem_init(&churn_sem, 0, 4);
+    kw_mutex_init(&churn_mtx);
+    kw_thread_set_priority(kw_thread_self(), 0);    /* the observer preempts all */
+    for (i = 0; i < n; i++)
+        CHECK(start(churner, (void *)(uintptr_t)(i + 1), (uint8_t)(8 + i % 16),
+                    KW_AFFINITY_ANY) != NULL);
+    for (i = 0; i < 400; i++) {
+        uint32_t bad;
+        kw_thread_sleep(1);
+        bad = count_stranded();
+        samples++;
+        stranded += bad;
+        if (bad > worst)
+            worst = bad;
+    }
+    stop = 1;
+    for (i = 0; i < n; i++)
+        (void)kw_sem_give(&churn_sem);
+    for (i = 0; i < n; i++)
+        CHECK(kw_sem_take(&done, 20000) == KW_OK);
+    kw_thread_set_priority(kw_thread_self(), my_prio);
+    join_all();
+    printf("(%u samples, %u stranded) ", (unsigned)samples, (unsigned)stranded);
+    CHECK(stranded == 0);
+    (void)worst;
+}
+
+/* ---- locality ---------------------------------------------------------- */
+static void sleeper(void *arg)
+{
+    int i;
+    (void)arg;
+    for (i = 0; i < 200; i++)
+        kw_thread_sleep(1);
+    kw_sem_give(&done);
+}
+
+static void test_locality(void)
+{
+    kw_thread_t *t = start(sleeper, NULL, 12, KW_AFFINITY_ANY);
+    kw_thread_info_t info;
+
+    CHECK(t != NULL);
+    CHECK(kw_sem_take(&done, 20000) == KW_OK);
+    kw_thread_get_info(t, &info);
+    /* It blocked and woke 200 times with other cores free the whole time:
+     * it should have kept coming back to the same core. */
+    CHECK(info.switches >= 200);
+    CHECK(info.migrations <= 2);
+    printf("(%u switches, %u migrations) ", (unsigned)info.switches,
+           (unsigned)info.migrations);
+    join_all();
+}
+
+/* ---- fairness across cores --------------------------------------------- */
+static void spinner(void *arg)
+{
+    (void)arg;
+    while (!stop)
+        (void)kw_tick_get();
+    kw_sem_give(&done);
+}
+
+static void test_fair_share(void)
+{
+    /* Three equal threads on two cores (one core if that is all there is):
+     * each should get about 2/3 (1/3) of a core. */
+    uint32_t mask = NC >= 3 ? (KW_CORE(NC - 1) | KW_CORE(NC - 2)) : KW_CORE(NC - 1);
+    uint32_t window = 600, share = NC >= 3 ? window * 2 / 3 : window / 3, i;
+    kw_thread_info_t info[3];
+
+    stop = 0;
+    for (i = 0; i < 3; i++)
+        CHECK(start(spinner, NULL, 18, mask) != NULL);
+    kw_thread_sleep(window);
+    stop = 1;
+    for (i = 0; i < 3; i++)
+        CHECK(kw_sem_take(&done, 20000) == KW_OK);
+    printf("(ticks");
+    for (i = 0; i < 3; i++) {
+        kw_thread_get_info(&thr[i], &info[i]);
+        printf(" %u", (unsigned)info[i].run_ticks);
+        /* Within half of the ideal share: nobody starves, nobody hogs. */
+        CHECK(info[i].run_ticks >= share / 2);
+        CHECK(info[i].run_ticks <= share + share / 2);
+    }
+    printf(" of ideal %u) ", (unsigned)share);
+    join_all();
+}
+
+/* ---- run queue bookkeeping --------------------------------------------- */
+static void test_queue_accounting(void)
+{
+    kw_core_info_t ci;
+    uint32_t c, waiting = 0, n = NC + 3, i;
+
+    /* More busy threads than cores, all less urgent than this test thread:
+     * NC run... minus the core this thread is using; the rest wait. */
+    stop = 0;
+    for (i = 0; i < n; i++)
+        CHECK(start(spinner, NULL, 22, KW_AFFINITY_ANY) != NULL);
+    kw_thread_sleep(30);
+    {
+        kw_key_t key = kw_lock();       /* a consistent snapshot */
+        for (c = 0; c < NC; c++)
+            waiting += kw_cpus[c].nr_ready;
+        kw_unlock(key);
+    }
+    CHECK(waiting == n - (NC - 1));     /* this thread holds one core */
+    CHECK(kw_core_get_info(0, &ci) == KW_OK && ci.ready <= n);
+    stop = 1;
+    for (i = 0; i < n; i++)
+        CHECK(kw_sem_take(&done, 20000) == KW_OK);
+    join_all();
+    {
+        kw_key_t key = kw_lock();
+        waiting = 0;
+        for (c = 0; c < NC; c++)
+            waiting += kw_cpus[c].nr_ready;
+        kw_unlock(key);
+    }
+    CHECK(waiting == 0);
+}
+
+/* ---- direct notifications ---------------------------------------------- */
+static volatile uint32_t note_got, note_rounds;
+static kw_thread_t *note_thread;
+
+static void note_waiter(void *arg)
+{
+    uint32_t bits;
+    (void)arg;
+    while (kw_thread_notify_wait(0x0F, KW_FOREVER, &bits) == KW_OK) {
+        note_got |= bits;
+        note_rounds++;
+        if (bits & 0x8)
+            break;
+    }
+    kw_sem_give(&done);
+}
+
+static void note_isr(void *arg)
+{
+    (void)arg;
+    kw_thread_notify(note_thread, 0x2);
+}
+
+static void test_notify(void)
+{
+    uint32_t bits = 0;
+    kw_tick_t t0;
+
+    /* On myself: nothing pending, then bits collected and cleared. */
+    CHECK(kw_thread_notify_wait(0xFF, KW_NO_WAIT, &bits) == KW_EAGAIN);
+    t0 = kw_tick_get();
+    CHECK(kw_thread_notify_wait(0xFF, 10, &bits) == KW_ETIMEOUT && kw_tick_get() - t0 >= 10);
+    kw_thread_notify(kw_thread_self(), 0x5);
+    kw_thread_notify(kw_thread_self(), 0x100);
+    CHECK(kw_thread_notify_wait(0xFF, KW_NO_WAIT, &bits) == KW_OK && bits == 0x5);
+    CHECK(kw_thread_notify_wait(0xFF, KW_NO_WAIT, &bits) == KW_EAGAIN);     /* consumed */
+    CHECK(kw_thread_notify_wait(0x100, KW_NO_WAIT, &bits) == KW_OK && bits == 0x100);
+
+    note_got = note_rounds = 0;
+    note_thread = start(note_waiter, NULL, 9, KW_AFFINITY_ANY);
+    kw_thread_sleep(3);
+    CHECK(kw_thread_state(note_thread) == KW_THREAD_BLOCKED);
+    kw_thread_notify(note_thread, 0x10);            /* a bit it is not waiting for */
+    kw_thread_sleep(3);
+    CHECK(note_rounds == 0);
+    kw_thread_notify(note_thread, 0x1);             /* from a thread */
+    kw_thread_sleep(3);
+    CHECK(note_rounds == 1 && note_got == 0x1);
+    kw_sim_isr(0, note_isr, NULL);                  /* from an interrupt */
+    kw_thread_sleep(3);
+    CHECK(note_rounds == 2 && note_got == 0x3);
+    CHECK(kw_thread_wakeup(note_thread) == KW_OK);  /* not a sleeper: no effect */
+    kw_thread_sleep(3);
+    CHECK(note_rounds == 2);
+    kw_thread_notify(note_thread, 0x8);
+    CHECK(kw_sem_take(&done, 20000) == KW_OK);
+    CHECK(note_got == 0xB);
+    join_all();
+}
+
+/* ---- read-write lock --------------------------------------------------- */
+static kw_rwlock_t rwl;
+static volatile int rw_inside_r, rw_inside_w, rw_max_r, rw_bad;
+static volatile uint32_t rw_a, rw_b;                /* always equal when unlocked */
+
+static void rw_reader(void *arg)
+{
+    int i;
+    (void)arg;
+    for (i = 0; i < 300; i++) {
+        int n;
+        kw_rwlock_read_lock(&rwl, KW_FOREVER);
+        n = __atomic_add_fetch(&rw_inside_r, 1, __ATOMIC_SEQ_CST);
+        if (n > rw_max_r)
+            rw_max_r = n;
+        if (rw_inside_w || rw_a != rw_b)
+            rw_bad = 1;                             /* a writer is in, or half-written data */
+        (void)kw_tick_get();
+        if ((i & 15) == 0)
+            kw_thread_sleep(1);                     /* hold it for a while */
+        __atomic_sub_fetch(&rw_inside_r, 1, __ATOMIC_SEQ_CST);
+        kw_rwlock_unlock(&rwl);
+    }
+    kw_sem_give(&done);
+}
+
+static void rw_writer(void *arg)
+{
+    int i;
+    (void)arg;
+    for (i = 0; i < 100; i++) {
+        kw_rwlock_write_lock(&rwl, KW_FOREVER);
+        if (__atomic_add_fetch(&rw_inside_w, 1, __ATOMIC_SEQ_CST) != 1 || rw_inside_r)
+            rw_bad = 1;                             /* not alone */
+        rw_a++;
+        (void)kw_tick_get();
+        rw_b++;
+        __atomic_sub_fetch(&rw_inside_w, 1, __ATOMIC_SEQ_CST);
+        kw_rwlock_unlock(&rwl);
+        kw_thread_yield();
+    }
+    kw_sem_give(&done);
+}
+
+static void rw_hold_read(void *arg)
+{
+    (void)arg;
+    kw_rwlock_read_lock(&rwl, KW_FOREVER);
+    kw_sem_give(&done);
+    kw_thread_sleep(30);
+    kw_rwlock_unlock(&rwl);
+    kw_sem_give(&done);
+}
+
+static void test_rwlock(void)
+{
+    int i;
+
+    kw_rwlock_init(&rwl);
+    CHECK(kw_rwlock_unlock(&rwl) == KW_EPERM);
+    CHECK(kw_rwlock_read_lock(&rwl, KW_NO_WAIT) == KW_OK);
+    CHECK(kw_rwlock_read_lock(&rwl, KW_NO_WAIT) == KW_OK);      /* readers share */
+    CHECK(kw_rwlock_write_lock(&rwl, KW_NO_WAIT) == KW_EAGAIN);
+    CHECK(kw_rwlock_write_lock(&rwl, 5) == KW_ETIMEOUT);
+    CHECK(kw_rwlock_unlock(&rwl) == KW_OK && kw_rwlock_unlock(&rwl) == KW_OK);
+    CHECK(kw_rwlock_write_lock(&rwl, KW_NO_WAIT) == KW_OK);
+    CHECK(kw_rwlock_read_lock(&rwl, KW_NO_WAIT) == KW_EAGAIN);  /* writer excludes */
+    CHECK(kw_rwlock_read_lock(&rwl, 5) == KW_ETIMEOUT);
+    CHECK(kw_rwlock_unlock(&rwl) == KW_OK);
+
+    /* A writer that gives up must not leave later readers stuck behind it. */
+    CHECK(start(rw_hold_read, NULL, 9, KW_AFFINITY_ANY) != NULL);
+    CHECK(kw_sem_take(&done, 20000) == KW_OK);                  /* it holds a read lock */
+    CHECK(kw_rwlock_write_lock(&rwl, 5) == KW_ETIMEOUT);
+    CHECK(kw_rwlock_read_lock(&rwl, 5) == KW_OK);               /* still available to readers */
+    CHECK(kw_rwlock_unlock(&rwl) == KW_OK);
+    CHECK(kw_sem_take(&done, 20000) == KW_OK);
+    join_all();
+
+    rw_inside_r = rw_inside_w = rw_max_r = rw_bad = 0;
+    rw_a = rw_b = 0;
+    for (i = 0; i < 6; i++)
+        CHECK(start(rw_reader, NULL, 12, KW_AFFINITY_ANY) != NULL);
+    for (i = 0; i < 2; i++)
+        CHECK(start(rw_writer, NULL, 12, KW_AFFINITY_ANY) != NULL);
+    for (i = 0; i < 8; i++)
+        CHECK(kw_sem_take(&done, 60000) == KW_OK);
+    CHECK(rw_bad == 0);
+    CHECK(rw_a == 200 && rw_b == 200);                          /* writers were not starved */
+    CHECK(rw_max_r >= 2);                                       /* readers really overlapped */
+    CHECK(rwl.readers == 0 && rwl.writer == NULL);
+    join_all();
+}
+
+/* ---- operations that must not need the kernel lock --------------------- */
+static uint32_t locks_for(void (*fn)(void), uint32_t *ops)
+{
+    uint32_t before, after;
+    kw_key_t key = kw_lock();
+    before = kw_lock_stat;
+    kw_unlock(key);
+    *ops = 0;
+    fn();
+    key = kw_lock();
+    after = kw_lock_stat;
+    kw_unlock(key);
+    return after - before - 1u;         /* minus our own closing lock */
+}
+
+static kw_sem_t lf_sem;
+static kw_pool_t lf_pool;
+static void *lf_pool_mem[32][2];
+static kw_heap_t lf_heap;
+static uint8_t lf_heap_mem[2048] __attribute__((aligned(8)));
+static kw_mutex_t lf_mtx;
+static uint32_t lf_ops;
+
+static void lf_fast(void)
+{
+    uint32_t i;
+    for (i = 0; i < 2000; i++) {
+        void *a, *b;
+        (void)kw_sem_give(&lf_sem);
+        (void)kw_sem_take(&lf_sem, KW_FOREVER);
+        (void)kw_sem_take(&lf_sem, KW_NO_WAIT);     /* empty: fails, no lock */
+        a = kw_pool_alloc(&lf_pool);
+        kw_pool_free(&lf_pool, a);
+        b = kw_heap_alloc(&lf_heap, 100, KW_NO_WAIT);
+        kw_heap_free(&lf_heap, b);
+        (void)kw_tick_get();
+        (void)kw_time_us();
+        (void)kw_thread_self();
+        lf_ops += 10;
+    }
+}
+
+static void lf_slow(void)
+{
+    uint32_t i;
+    for (i = 0; i < 2000; i++) {
+        kw_mutex_lock(&lf_mtx, KW_FOREVER);
+        kw_mutex_unlock(&lf_mtx);
+        lf_ops += 2;
+    }
+}
+
+static void test_lock_free_paths(void)
+{
+    uint32_t ops, fast, slow;
+
+    kw_sem_init(&lf_sem, 0, 10);
+    kw_mutex_init(&lf_mtx);
+    CHECK(kw_pool_init(&lf_pool, lf_pool_mem, sizeof(lf_pool_mem[0]), 32) == KW_OK);
+    CHECK(kw_heap_init(&lf_heap, lf_heap_mem, sizeof(lf_heap_mem)) == KW_OK);
+    lf_ops = 0;
+    fast = locks_for(lf_fast, &ops);
+    slow = locks_for(lf_slow, &ops);
+    /* 20000 fast operations: the only kernel lock use should be background
+     * ticks. 4000 mutex operations: one lock each. */
+    printf("(kernel lock taken %u times for 20000 fast ops, %u for 4000 mutex ops) ",
+           (unsigned)fast, (unsigned)slow);
+    CHECK(fast < 2000);
+    CHECK(slow >= 4000);
+    CHECK(lf_sem.count == 0 && lf_pool.nfree == 32);
+}
+
+/* ---- semaphore fast paths under contention ----------------------------- */
+#define SEM_N 4
+#define SEM_K 4000
+static kw_sem_t hot_sem;
+static volatile uint32_t hot_taken;
+
+static void hot_giver(void *arg)
+{
+    uint32_t i;
+    (void)arg;
+    for (i = 0; i < SEM_K; i++)
+        while (kw_sem_give(&hot_sem) != KW_OK)
+            kw_thread_sleep(1);             /* full: let takers of any priority run */
+    kw_sem_give(&done);
+}
+
+static void hot_taker(void *arg)
+{
+    uint32_t i;
+    (void)arg;
+    for (i = 0; i < SEM_K; i++) {
+        if (kw_sem_take(&hot_sem, 20000) != KW_OK)
+            break;                          /* a lost wake-up would end up here */
+        __atomic_add_fetch(&hot_taken, 1, __ATOMIC_SEQ_CST);
+    }
+    kw_sem_give(&done);
+}
+
+static void hot_poller(void *arg)
+{
+    kw_poll_event_t ev;
+    uint32_t i;
+    (void)arg;
+    kw_poll_event_init(&ev, KW_POLL_SEM, &hot_sem, 0);
+    for (i = 0; i < SEM_K; ) {
+        if (kw_poll(&ev, 1, 20000) != KW_OK)
+            break;
+        if (kw_sem_take(&hot_sem, KW_NO_WAIT) == KW_OK) {
+            __atomic_add_fetch(&hot_taken, 1, __ATOMIC_SEQ_CST);
+            i++;
+        }
+    }
+    kw_sem_give(&done);
+}
+
+static void test_sem_contention(void)
+{
+    uint32_t i;
+    kw_sem_init(&hot_sem, 0, 3);
+    hot_taken = 0;
+    for (i = 0; i < SEM_N; i++)
+        CHECK(start(hot_giver, NULL, 12, KW_AFFINITY_ANY) != NULL);
+    for (i = 0; i < SEM_N - 1; i++)
+        CHECK(start(hot_taker, NULL, (uint8_t)(11 + i % 3), KW_AFFINITY_ANY) != NULL);
+    CHECK(start(hot_poller, NULL, 12, KW_AFFINITY_ANY) != NULL);
+    for (i = 0; i < 2 * SEM_N; i++)
+        CHECK(kw_sem_take(&done, 120000) == KW_OK);
+    CHECK(hot_taken == SEM_N * SEM_K);      /* every token given was taken once */
+    CHECK(hot_sem.count == 0 && hot_sem.nwait == 0);
+    join_all();
+}
+
+/* ---- time and CPU accounting ------------------------------------------- */
+static void test_time_accounting(void)
+{
+    kw_thread_info_t busy, lazy;
+    kw_thread_t *b, *l;
+    uint64_t t0 = kw_time_us(), t1;
+    kw_tick_t k0 = kw_tick_get();
+
+    stop = 0;
+    b = start(spinner, NULL, 18, KW_AFFINITY_ANY);
+    l = start(sleeper, NULL, 12, KW_AFFINITY_ANY);
+    kw_thread_sleep(100);
+    t1 = kw_time_us();
+    CHECK(t1 > t0);                         /* moves forward */
+    CHECK(kw_tick_get() - k0 >= 100);
+    stop = 1;
+    CHECK(kw_sem_take(&done, 20000) == KW_OK);
+    CHECK(kw_sem_take(&done, 20000) == KW_OK);
+    kw_thread_get_info(b, &busy);
+    kw_thread_get_info(l, &lazy);
+    /* The spinner had a core to itself; the sleeper barely ran. */
+    printf("(spinner %u us, sleeper %u us of %u) ", (unsigned)busy.run_us,
+           (unsigned)lazy.run_us, (unsigned)(t1 - t0));
+    CHECK(busy.run_us > 0);
+    CHECK(lazy.run_us < busy.run_us);
+    join_all();
+}
+
+#if KW_CFG_TICKLESS
+/* ---- tickless ---------------------------------------------------------- */
+static void test_tickless(void)
+{
+    uint32_t far = NC - 1, before, after;
+    kw_tick_t t0;
+
+    /* Everything is quiet: this thread sleeps, so every core is idle with
+     * its periodic tick stopped. The one-shot alarm must wake us on time. */
+    before = kw_cpus[far].idle.run_ticks;
+    t0 = kw_tick_get();
+    kw_thread_sleep(300);
+    after = kw_cpus[far].idle.run_ticks;
+    CHECK(kw_tick_get() - t0 >= 300 && kw_tick_get() - t0 < 320);
+    printf("(idle core took %u of 300 ticks) ", (unsigned)(after - before));
+    CHECK(after - before < 150);            /* periodic mode would take ~300 */
+}
+#endif
+
+/* ---- fault reports ----------------------------------------------------- */
+static int fault_action;
+int kw_fault_hook(const kw_fault_info_t *info)     /* overrides the weak default */
+{
+    (void)info;
+    return fault_action;
+}
+
+static char fault_text[600];
+static uint32_t fault_len;
+static void fault_putc(void *ctx, char c)
+{
+    (void)ctx;
+    if (fault_len < sizeof(fault_text) - 1)
+        fault_text[fault_len++] = c;
+}
+
+static void test_fault_report(void)
+{
+    static kw_thread_t fake;
+    static uint32_t fake_stack[64];
+    kw_fault_info_t f;
+    uint32_t base = (uint32_t)(uintptr_t)fake_stack, n0 = kw_fault_count;
+
+    memset(&fake, 0, sizeof(fake));
+    fake.name = "worker";
+    fake.stack_base = fake_stack;
+    fake.stack_size = sizeof(fake_stack);
+
+    /* A wild pointer in thread code, stack fine. */
+    memset(&f, 0, sizeof(f));
+    f.thread = &fake;
+    f.vector = KW_FAULT_MEM;
+    f.core = 3;
+    f.from_thread = 1;
+    f.frame_valid = 1;
+    f.pc = 0x00001234;
+    f.sp = base + 128;
+    f.cfsr = (1u << 1) | (1u << 7);         /* data access violation, address valid */
+    f.mmfar = 0xDEAD0000;
+    fault_action = KW_FAULT_KILL_THREAD;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD);
+    CHECK(f.recoverable && !f.stack_overflow);
+    CHECK(strcmp(kw_fault_reason(&f), "data access violation") == 0);
+    fault_len = 0;
+    kw_fault_print(&f, fault_putc, NULL);
+    fault_text[fault_len] = 0;
+    CHECK(strstr(fault_text, "MemManage: data access violation"));
+    CHECK(strstr(fault_text, "thread worker  core 03"));
+    CHECK(strstr(fault_text, "pc 00001234") && strstr(fault_text, "address dead0000"));
+    CHECK(kw_last_fault.pc == 0x1234 && kw_fault_count == n0 + 1);
+
+    /* Same fault inside a kernel critical section: must not be "recovered". */
+    CHECK(kw_fault_handle(&f, 1) == KW_FAULT_HALT && !f.recoverable);
+    /* The application asked to halt. */
+    fault_action = KW_FAULT_HALT;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_HALT && f.recoverable);
+
+    /* Stack overflow caught by the guard: registers could not be saved. */
+    memset(&f, 0, sizeof(f));
+    f.thread = &fake;
+    f.vector = KW_FAULT_MEM;
+    f.from_thread = 1;
+    f.sp = base + 40;                       /* inside the guard */
+    f.cfsr = (1u << 4) | (1u << 7);         /* fault while stacking */
+    f.mmfar = base + 36;
+    fault_action = KW_FAULT_KILL_THREAD;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD);
+    CHECK(f.stack_overflow);
+    CHECK(strcmp(kw_fault_reason(&f), "stack overflow") == 0);
+    fault_len = 0;
+    kw_fault_print(&f, fault_putc, NULL);
+    fault_text[fault_len] = 0;
+    CHECK(strstr(fault_text, "stack overflow") && strstr(fault_text, "registers not saved"));
+
+    /* In an interrupt handler: nothing to kill. */
+    memset(&f, 0, sizeof(f));
+    f.thread = &fake;
+    f.vector = KW_FAULT_USAGE;
+    f.frame_valid = 1;
+    f.cfsr = 1u << 25;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_HALT && !f.recoverable);
+    CHECK(strcmp(kw_fault_reason(&f), "division by zero") == 0);
+    fault_len = 0;
+    kw_fault_print(&f, fault_putc, NULL);
+    fault_text[fault_len] = 0;
+    CHECK(strstr(fault_text, "UsageFault") && strstr(fault_text, "not recoverable"));
+}
+
+void test_sched_all(int *checks, int *failures);
+void test_sched_all(int *checks, int *failures)
+{
+    static const struct { const char *name; void (*fn)(void); } tests[] = {
+        { "test_sched_guarantee", test_guarantee },
+        { "test_sched_locality", test_locality },
+        { "test_sched_fair_share", test_fair_share },
+        { "test_sched_accounting", test_queue_accounting },
+        { "test_notify", test_notify },
+        { "test_rwlock", test_rwlock },
+        { "test_lock_free_paths", test_lock_free_paths },
+        { "test_sem_contention", test_sem_contention },
+        { "test_time_accounting", test_time_accounting },
+#if KW_CFG_TICKLESS
+        { "test_tickless", test_tickless },
+#endif
+        { "test_fault_report", test_fault_report },
+    };
+    unsigned i;
+
+    g_checks = checks;
+    g_failures = failures;
+    kw_sem_init(&done, 0, 0);
+    for (i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        int f0 = *failures;
+        printf("%-28s", tests[i].name);
+        fflush(stdout);
+        tests[i].fn();
+        printf("%s\n", *failures == f0 ? "ok" : "FAILED");
+    }
+}

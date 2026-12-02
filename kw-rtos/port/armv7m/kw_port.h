@@ -49,7 +49,7 @@ static inline void kw_port_pend_switch(void)
 
 static inline void kw_port_ipi(uint32_t core) { kw_board_ipi_send(core); }
 static inline void kw_port_cpu_relax(void) { __asm volatile("nop"); }
-static inline void kw_port_idle(void) { __asm volatile("wfi"); }
+void kw_port_idle(void);
 
 /* Roughly 4 CPU cycles per iteration; not a precise delay. */
 static inline void kw_port_busy_wait(uint32_t usec)
@@ -58,6 +58,39 @@ static inline void kw_port_busy_wait(uint32_t usec)
     while (n--)
         __asm volatile("nop");
 }
+
+/* This core's own cycle counter (DWT CYCCNT; reads 0 if the SoC has none). */
+static inline uint32_t kw_port_cycles_local(void)
+{
+    return *(volatile uint32_t *)0xE0001004u;
+}
+
+static inline uint64_t kw_port_cycles_to_us(uint64_t cycles)
+{
+    return cycles / (KW_CFG_CPU_HZ / 1000000u);
+}
+
+uint64_t kw_port_time_us(void);
+
+#if KW_CFG_TICKLESS
+/* The board supplies a counter all cores share and a one-shot alarm. */
+static inline uint64_t kw_port_clock_ticks(void)
+{
+    return kw_board_clock_cycles() / (KW_CFG_CLOCK_HZ / KW_CFG_TICK_HZ);
+}
+static inline void kw_port_alarm_set(uint64_t tick)
+{
+    kw_board_alarm_set(tick == ~(uint64_t)0
+                       ? ~(uint64_t)0
+                       : tick * (KW_CFG_CLOCK_HZ / KW_CFG_TICK_HZ));
+}
+static inline void kw_port_clock_skip(uint32_t ticks) { (void)ticks; }
+#endif
+
+#if KW_CFG_MPU_STACK_GUARD
+void kw_port_mpu_guard(struct kw_thread *t);
+#define KW_PORT_SWITCH_HOOK(next) kw_port_mpu_guard(next)
+#endif
 
 void *kw_port_stack_init(struct kw_thread *t, void *stack_top);
 void kw_port_start(struct kw_thread *idle);
