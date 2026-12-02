@@ -88,65 +88,101 @@ int kw_sem_give(kw_sem_t *s)
 }
 
 /* ---- mutex ------------------------------------------------------------- */
+/* Uncontended lock and unlock use only the mutex's own lock. Priority
+ * inheritance needs the kernel lock, and runs only when a thread actually
+ * waits. A thread's `owned` list holds just the mutexes that have waiters
+ * (m->linked), so the uncontended path never touches it. */
 void kw_mutex_init(kw_mutex_t *m)
 {
     kw_list_init(&m->waitq);
     m->owner = NULL;
     m->nest = 0;
     m->next_owned = NULL;
+    m->lock.locked = 0;
+    m->nwait = 0;
+    m->linked = 0;
 }
 
-static void mutex_own(kw_mutex_t *m, kw_thread_t *t)
+static void mutex_link(kw_mutex_t *m, kw_thread_t *t)
 {
-    m->owner = t;
-    m->nest = 1;
-    m->next_owned = t->owned;
-    t->owned = m;
+    if (!m->linked) {
+        m->next_owned = t->owned;
+        t->owned = m;
+        m->linked = 1;
+    }
 }
 
-static void mutex_disown(kw_mutex_t *m, kw_thread_t *t)
+static void mutex_unlink(kw_mutex_t *m, kw_thread_t *t)
 {
     kw_mutex_t **pp = &t->owned;
+    if (!m->linked)
+        return;
     while (*pp && *pp != m)
         pp = &(*pp)->next_owned;
     if (*pp)
         *pp = m->next_owned;
     m->next_owned = NULL;
+    m->linked = 0;
 }
 
 int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
 {
-    kw_key_t key;
     kw_thread_t *cur;
+    kw_key_t key;
+    uint32_t skey;
     int r;
 
     if (kw_port_in_isr())
         return KW_EISR;
-    key = kw_lock();
+
+    skey = kw_spin_lock(&m->lock);
     cur = kw_current();
-    if (!m->owner) {
-        mutex_own(m, cur);
-        kw_unlock(key);
-        return KW_OK;
-    }
     if (m->owner == cur) {
         m->nest++;
+        kw_spin_unlock(&m->lock, skey);
+        return KW_OK;
+    }
+    if (!kw_nwait(&m->nwait)) {
+        if (!m->owner) {
+            m->owner = cur;
+            m->nest = 1;
+            kw_spin_unlock(&m->lock, skey);
+            return KW_OK;
+        }
+        if (timeout == KW_NO_WAIT) {
+            kw_spin_unlock(&m->lock, skey);
+            return KW_EAGAIN;
+        }
+    }
+    kw_spin_unlock(&m->lock, skey);
+
+    key = kw_lock();
+    cur = kw_current();
+    kw_slow_enter(&m->lock, &m->nwait);
+    if (!m->owner) {                    /* released in the meantime */
+        m->owner = cur;
+        m->nest = 1;
+        kw_slow_leave(&m->lock, &m->nwait);
         kw_unlock(key);
         return KW_OK;
     }
     if (timeout == KW_NO_WAIT) {
+        kw_slow_leave(&m->lock, &m->nwait);
         kw_unlock(key);
         return KW_EAGAIN;
     }
     kw_wait_prepare(&m->waitq, timeout);
     cur->blocked_on = m;
+    mutex_link(m, m->owner);
     kw_prio_update(m->owner);           /* priority inheritance */
-    r = kw_wait_commit(key);
+    r = kw_wait_finish(key, &m->lock, &m->nwait);
     if (r != KW_OK) {
         /* Gave up: the owner may no longer need the boosted priority. */
         key = kw_lock();
+        kw_slow_enter(&m->lock, &m->nwait);
         if (m->owner)
             kw_prio_update(m->owner);
+        kw_slow_leave(&m->lock, &m->nwait);
         kw_unlock(key);
     }
     return r;
@@ -154,22 +190,37 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
 
 int kw_mutex_unlock(kw_mutex_t *m)
 {
-    kw_key_t key;
     kw_thread_t *cur;
+    kw_key_t key;
+    uint32_t skey;
 
     if (kw_port_in_isr())
         return KW_EISR;
-    key = kw_lock();
+
+    skey = kw_spin_lock(&m->lock);
     cur = kw_current();
     if (m->owner != cur) {
-        kw_unlock(key);
+        kw_spin_unlock(&m->lock, skey);
         return KW_EPERM;
     }
-    if (--m->nest) {
-        kw_unlock(key);
+    if (m->nest > 1) {
+        m->nest--;
+        kw_spin_unlock(&m->lock, skey);
         return KW_OK;
     }
+    if (!kw_nwait(&m->nwait) && !m->linked) {   /* nobody waits, no boost */
+        m->owner = NULL;
+        m->nest = 0;
+        kw_spin_unlock(&m->lock, skey);
+        return KW_OK;
+    }
+    kw_spin_unlock(&m->lock, skey);
+
+    key = kw_lock();
+    cur = kw_current();
+    kw_slow_enter(&m->lock, &m->nwait);
     kw_mutex_release_locked(m, cur);
+    kw_slow_leave(&m->lock, &m->nwait);
     kw_unlock(key);
     return KW_OK;
 }
@@ -178,12 +229,15 @@ void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur)
 {
     kw_thread_t *w;
 
-    mutex_disown(m, cur);
+    mutex_unlink(m, cur);
     w = kw_waitq_first(&m->waitq);
     if (w) {
         /* Hand the mutex directly to the most urgent waiter. */
         kw_unblock(w, KW_OK);
-        mutex_own(m, w);
+        m->owner = w;
+        m->nest = 1;
+        if (!kw_list_empty(&m->waitq))
+            mutex_link(m, w);
         kw_prio_update(w);
     } else {
         m->owner = NULL;
@@ -199,6 +253,8 @@ void kw_rwlock_init(kw_rwlock_t *l)
     kw_list_init(&l->wq);
     l->readers = 0;
     l->writer = NULL;
+    l->lock.locked = 0;
+    l->nwait = 0;
 }
 
 /* The lock is free of writers: let every waiting reader in. */
@@ -213,69 +269,123 @@ static void rw_admit_readers(kw_rwlock_t *l)
 int kw_rwlock_read_lock(kw_rwlock_t *l, uint32_t timeout)
 {
     kw_key_t key;
+    uint32_t skey;
 
     if (kw_port_in_isr())
         return KW_EISR;
+    skey = kw_spin_lock(&l->lock);
+    if (!kw_nwait(&l->nwait)) {
+        if (!l->writer) {
+            l->readers++;
+            kw_spin_unlock(&l->lock, skey);
+            return KW_OK;
+        }
+        if (timeout == KW_NO_WAIT) {
+            kw_spin_unlock(&l->lock, skey);
+            return KW_EAGAIN;
+        }
+    }
+    kw_spin_unlock(&l->lock, skey);
+
     key = kw_lock();
+    kw_slow_enter(&l->lock, &l->nwait);
     if (!l->writer && kw_list_empty(&l->wq)) {     /* waiting writers go first */
         l->readers++;
+        kw_slow_leave(&l->lock, &l->nwait);
         kw_unlock(key);
         return KW_OK;
     }
     if (timeout == KW_NO_WAIT) {
+        kw_slow_leave(&l->lock, &l->nwait);
         kw_unlock(key);
         return KW_EAGAIN;
     }
     kw_wait_prepare(&l->rq, timeout);
-    return kw_wait_commit(key);         /* the releaser counted us in */
+    return kw_wait_finish(key, &l->lock, &l->nwait);    /* the releaser counted us in */
 }
 
 int kw_rwlock_write_lock(kw_rwlock_t *l, uint32_t timeout)
 {
     kw_key_t key;
+    uint32_t skey;
     int r;
 
     if (kw_port_in_isr())
         return KW_EISR;
+    skey = kw_spin_lock(&l->lock);
+    if (!kw_nwait(&l->nwait)) {
+        if (!l->writer && !l->readers) {
+            l->writer = kw_current();
+            kw_spin_unlock(&l->lock, skey);
+            return KW_OK;
+        }
+        if (timeout == KW_NO_WAIT) {
+            kw_spin_unlock(&l->lock, skey);
+            return KW_EAGAIN;
+        }
+    }
+    kw_spin_unlock(&l->lock, skey);
+
     key = kw_lock();
+    kw_slow_enter(&l->lock, &l->nwait);
     if (!l->writer && !l->readers) {
         l->writer = kw_current();
+        kw_slow_leave(&l->lock, &l->nwait);
         kw_unlock(key);
         return KW_OK;
     }
     if (timeout == KW_NO_WAIT) {
+        kw_slow_leave(&l->lock, &l->nwait);
         kw_unlock(key);
         return KW_EAGAIN;
     }
     kw_wait_prepare(&l->wq, timeout);
-    r = kw_wait_commit(key);            /* on success the releaser made us writer */
+    r = kw_wait_finish(key, &l->lock, &l->nwait);   /* on success we are the writer */
     if (r != KW_OK) {
         /* We gave up. Readers that queued behind us may enter now. */
         key = kw_lock();
+        kw_slow_enter(&l->lock, &l->nwait);
         if (!l->writer && kw_list_empty(&l->wq))
             rw_admit_readers(l);
+        kw_slow_leave(&l->lock, &l->nwait);
         kw_unlock(key);
     }
     return r;
 }
 
+/* Give the lock up; the caller holds l->lock. Returns 0 or KW_EPERM. */
+static int rw_drop(kw_rwlock_t *l)
+{
+    if (l->writer == kw_current())
+        l->writer = NULL;
+    else if (!l->writer && l->readers)
+        l->readers--;
+    else
+        return KW_EPERM;
+    return KW_OK;
+}
+
 int kw_rwlock_unlock(kw_rwlock_t *l)
 {
-    kw_key_t key;
     kw_thread_t *w;
+    kw_key_t key;
+    uint32_t skey;
+    int r;
 
     if (kw_port_in_isr())
         return KW_EISR;
-    key = kw_lock();
-    if (l->writer == kw_current()) {
-        l->writer = NULL;
-    } else if (!l->writer && l->readers) {
-        l->readers--;
-    } else {
-        kw_unlock(key);
-        return KW_EPERM;
+    skey = kw_spin_lock(&l->lock);
+    if (!kw_nwait(&l->nwait)) {         /* nobody to hand over to */
+        r = rw_drop(l);
+        kw_spin_unlock(&l->lock, skey);
+        return r;
     }
-    if (!l->readers) {
+    kw_spin_unlock(&l->lock, skey);
+
+    key = kw_lock();
+    kw_slow_enter(&l->lock, &l->nwait);
+    r = rw_drop(l);
+    if (r == KW_OK && !l->readers && !l->writer) {
         w = kw_waitq_first(&l->wq);
         if (w) {
             l->writer = w;              /* hand over to the next writer */
@@ -284,50 +394,63 @@ int kw_rwlock_unlock(kw_rwlock_t *l)
             rw_admit_readers(l);
         }
     }
+    kw_slow_leave(&l->lock, &l->nwait);
     kw_unlock(key);
-    return KW_OK;
+    return r;
 }
 
 /* ---- condition variable ------------------------------------------------ */
 void kw_cond_init(kw_cond_t *c)
 {
     kw_list_init(&c->waitq);
+    c->nwait = 0;
 }
 
 int kw_cond_wait(kw_cond_t *c, kw_mutex_t *m, uint32_t timeout)
 {
     kw_key_t key;
     kw_thread_t *cur;
-    uint32_t nest;
+    uint32_t nest, skey;
     int r;
 
     if (kw_port_in_isr())
         return KW_EISR;
     key = kw_lock();
     cur = kw_current();
-    if (m->owner != cur) {
+    kw_slow_enter(&m->lock, &m->nwait);
+    if (m->owner != cur || timeout == KW_NO_WAIT) {
+        r = m->owner != cur ? KW_EPERM : KW_EAGAIN;
+        kw_slow_leave(&m->lock, &m->nwait);
         kw_unlock(key);
-        return KW_EPERM;
-    }
-    if (timeout == KW_NO_WAIT) {
-        kw_unlock(key);
-        return KW_EAGAIN;
+        return r;
     }
     nest = m->nest;
-    /* Release and start waiting under one kernel lock hold: a signal sent
-     * after the mutex is free cannot be missed. */
+    /* Announce ourselves while we still hold the mutex, then release it and
+     * start waiting, all under one kernel lock hold: a thread that changes
+     * the condition under the mutex and then signals cannot miss us. */
+    (void)__atomic_add_fetch(&c->nwait, 1u, __ATOMIC_SEQ_CST);
     kw_mutex_release_locked(m, cur);
+    kw_slow_leave(&m->lock, &m->nwait);
     kw_wait_prepare(&c->waitq, timeout);
-    r = kw_wait_commit(key);
+    r = kw_wait_finish(key, NULL, &c->nwait);
     (void)kw_mutex_lock(m, KW_FOREVER);
+    skey = kw_spin_lock(&m->lock);
     m->nest = nest;
+    kw_spin_unlock(&m->lock, skey);
     return r;
 }
 
 int kw_cond_signal(kw_cond_t *c)
 {
-    kw_key_t key = kw_lock();
-    kw_thread_t *w = kw_waitq_first(&c->waitq);
+    kw_key_t key;
+    kw_thread_t *w;
+
+    if (!kw_nwait(&c->nwait)) {
+        KW_PORT_POLL();
+        return KW_OK;                   /* nobody is waiting */
+    }
+    key = kw_lock();
+    w = kw_waitq_first(&c->waitq);
     if (w)
         kw_unblock(w, KW_OK);
     kw_unlock(key);
@@ -336,7 +459,13 @@ int kw_cond_signal(kw_cond_t *c)
 
 int kw_cond_broadcast(kw_cond_t *c)
 {
-    kw_key_t key = kw_lock();
+    kw_key_t key;
+
+    if (!kw_nwait(&c->nwait)) {
+        KW_PORT_POLL();
+        return KW_OK;
+    }
+    key = kw_lock();
     while (!kw_list_empty(&c->waitq))
         kw_unblock(kw_waitq_first(&c->waitq), KW_OK);
     kw_unlock(key);
@@ -349,6 +478,8 @@ void kw_evt_init(kw_evt_t *e)
     kw_list_init(&e->waitq);
     kw_list_init(&e->pollq);
     e->bits = 0;
+    e->lock.locked = 0;
+    e->nwait = 0;
 }
 
 static int evt_match(uint32_t have, uint32_t want, uint8_t opt)
@@ -359,11 +490,21 @@ static int evt_match(uint32_t have, uint32_t want, uint8_t opt)
 
 int kw_evt_set(kw_evt_t *e, uint32_t bits)
 {
-    kw_key_t key = kw_lock();
+    uint32_t skey = kw_spin_lock(&e->lock);
     uint32_t consumed = 0;
-    kw_node_t *n = e->waitq.next;
+    kw_node_t *n;
+    kw_key_t key;
 
     e->bits |= bits;
+    if (!kw_nwait(&e->nwait)) {         /* nobody to wake */
+        kw_spin_unlock(&e->lock, skey);
+        return KW_OK;
+    }
+    kw_spin_unlock(&e->lock, skey);
+
+    key = kw_lock();
+    kw_slow_enter(&e->lock, &e->nwait);
+    n = e->waitq.next;
     while (n != &e->waitq) {
         kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, node);
         n = n->next;
@@ -377,50 +518,65 @@ int kw_evt_set(kw_evt_t *e, uint32_t bits)
     }
     e->bits &= ~consumed;
     kw_poll_notify(&e->pollq);
+    kw_slow_leave(&e->lock, &e->nwait);
     kw_unlock(key);
     return KW_OK;
 }
 
 int kw_evt_clear(kw_evt_t *e, uint32_t bits)
 {
-    kw_key_t key = kw_lock();
+    uint32_t skey = kw_spin_lock(&e->lock);
     e->bits &= ~bits;
-    kw_unlock(key);
+    kw_spin_unlock(&e->lock, skey);
     return KW_OK;
+}
+
+/* Take the bits if the wait is already satisfied. e->lock held. */
+static int evt_try(kw_evt_t *e, uint32_t bits, uint8_t opt, uint32_t *out)
+{
+    uint32_t got;
+    if (!evt_match(e->bits, bits, opt))
+        return 0;
+    got = e->bits & bits;
+    if (opt & KW_EVT_CLEAR)
+        e->bits &= ~got;
+    if (out)
+        *out = got;
+    return 1;
 }
 
 int kw_evt_wait(kw_evt_t *e, uint32_t bits, uint8_t opt, uint32_t timeout,
                 uint32_t *out)
 {
-    kw_key_t key;
     kw_thread_t *cur;
+    kw_key_t key;
+    uint32_t skey;
     int r;
 
     if (!bits)
         return KW_EINVAL;
-    key = kw_lock();
-    if (evt_match(e->bits, bits, opt)) {
-        uint32_t got = e->bits & bits;
-        if (opt & KW_EVT_CLEAR)
-            e->bits &= ~got;
-        kw_unlock(key);
-        if (out)
-            *out = got;
+    skey = kw_spin_lock(&e->lock);
+    r = evt_try(e, bits, opt, out);
+    kw_spin_unlock(&e->lock, skey);
+    if (r)
         return KW_OK;
-    }
-    if (timeout == KW_NO_WAIT) {
-        kw_unlock(key);
+    if (timeout == KW_NO_WAIT)
         return KW_EAGAIN;
-    }
-    if (kw_port_in_isr()) {
-        kw_unlock(key);
+    if (kw_port_in_isr())
         return KW_EISR;
+
+    key = kw_lock();
+    kw_slow_enter(&e->lock, &e->nwait);
+    if (evt_try(e, bits, opt, out)) {   /* set in the meantime */
+        kw_slow_leave(&e->lock, &e->nwait);
+        kw_unlock(key);
+        return KW_OK;
     }
     cur = kw_current();
     cur->wait_bits = bits;
     cur->wait_opt = opt;
     kw_wait_prepare(&e->waitq, timeout);
-    r = kw_wait_commit(key);
+    r = kw_wait_finish(key, &e->lock, &e->nwait);
     if (r == KW_OK && out)
         *out = cur->wait_bits;
     return r;
@@ -436,6 +592,8 @@ void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap)
     q->item = item_size;
     q->cap = cap;
     q->count = q->head = q->tail = 0;
+    q->lock.locked = 0;
+    q->nwait = 0;
 }
 
 static void msgq_put(kw_msgq_t *q, const void *item)
@@ -445,92 +603,129 @@ static void msgq_put(kw_msgq_t *q, const void *item)
     q->count++;
 }
 
+static void msgq_get(kw_msgq_t *q, void *item)
+{
+    memcpy(item, q->buf + q->head * q->item, q->item);
+    q->head = (q->head + 1 == q->cap) ? 0 : q->head + 1;
+    q->count--;
+}
+
 int kw_msgq_send(kw_msgq_t *q, const void *item, uint32_t timeout)
 {
-    kw_key_t key = kw_lock();
-    kw_thread_t *r = kw_waitq_first(&q->rq);
+    uint32_t skey = kw_spin_lock(&q->lock);
+    kw_thread_t *r;
+    kw_key_t key;
 
+    if (!kw_nwait(&q->nwait)) {         /* no receiver or poller to wake */
+        int res = KW_OK;
+        if (q->count < q->cap)
+            msgq_put(q, item);
+        else if (timeout == KW_NO_WAIT)
+            res = KW_EAGAIN;
+        else
+            res = 1;                    /* full: have to wait */
+        if (res <= 0) {
+            kw_spin_unlock(&q->lock, skey);
+            return res;
+        }
+    }
+    kw_spin_unlock(&q->lock, skey);
+
+    key = kw_lock();
+    kw_slow_enter(&q->lock, &q->nwait);
+    r = kw_waitq_first(&q->rq);
     if (r) {                            /* hand over to a waiting receiver */
         memcpy(r->wait_data, item, q->item);
         kw_unblock(r, KW_OK);
-        kw_unlock(key);
-        return KW_OK;
-    }
-    if (q->count < q->cap) {
+    } else if (q->count < q->cap) {
         msgq_put(q, item);
         kw_poll_notify(&q->pollq);
+    } else if (timeout == KW_NO_WAIT || kw_port_in_isr()) {
+        kw_slow_leave(&q->lock, &q->nwait);
         kw_unlock(key);
-        return KW_OK;
+        return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
+    } else {
+        kw_current()->wait_data = (void *)(uintptr_t)item;
+        kw_wait_prepare(&q->sq, timeout);
+        return kw_wait_finish(key, &q->lock, &q->nwait);
     }
-    if (timeout == KW_NO_WAIT) {
-        kw_unlock(key);
-        return KW_EAGAIN;
-    }
-    if (kw_port_in_isr()) {
-        kw_unlock(key);
-        return KW_EISR;
-    }
-    kw_current()->wait_data = (void *)(uintptr_t)item;
-    kw_wait_prepare(&q->sq, timeout);
-    return kw_wait_commit(key);
+    kw_slow_leave(&q->lock, &q->nwait);
+    kw_unlock(key);
+    return KW_OK;
 }
 
 int kw_msgq_recv(kw_msgq_t *q, void *item, uint32_t timeout)
 {
-    kw_key_t key = kw_lock();
+    uint32_t skey = kw_spin_lock(&q->lock);
+    kw_thread_t *s;
+    kw_key_t key;
 
+    if (!kw_nwait(&q->nwait)) {         /* no blocked sender to admit */
+        int res = KW_OK;
+        if (q->count)
+            msgq_get(q, item);
+        else if (timeout == KW_NO_WAIT)
+            res = KW_EAGAIN;
+        else
+            res = 1;                    /* empty: have to wait */
+        if (res <= 0) {
+            kw_spin_unlock(&q->lock, skey);
+            return res;
+        }
+    }
+    kw_spin_unlock(&q->lock, skey);
+
+    key = kw_lock();
+    kw_slow_enter(&q->lock, &q->nwait);
     if (q->count) {
-        kw_thread_t *s;
-        memcpy(item, q->buf + q->head * q->item, q->item);
-        q->head = (q->head + 1 == q->cap) ? 0 : q->head + 1;
-        q->count--;
+        msgq_get(q, item);
         s = kw_waitq_first(&q->sq);
         if (s) {                        /* room now: admit a blocked sender */
             msgq_put(q, s->wait_data);
             kw_unblock(s, KW_OK);
         }
+    } else if (timeout == KW_NO_WAIT || kw_port_in_isr()) {
+        kw_slow_leave(&q->lock, &q->nwait);
         kw_unlock(key);
-        return KW_OK;
+        return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
+    } else {
+        kw_current()->wait_data = item;
+        kw_wait_prepare(&q->rq, timeout);
+        return kw_wait_finish(key, &q->lock, &q->nwait);
     }
-    if (timeout == KW_NO_WAIT) {
-        kw_unlock(key);
-        return KW_EAGAIN;
-    }
-    if (kw_port_in_isr()) {
-        kw_unlock(key);
-        return KW_EISR;
-    }
-    kw_current()->wait_data = item;
-    kw_wait_prepare(&q->rq, timeout);
-    return kw_wait_commit(key);
+    kw_slow_leave(&q->lock, &q->nwait);
+    kw_unlock(key);
+    return KW_OK;
 }
 
 int kw_msgq_peek(kw_msgq_t *q, void *item)
 {
-    kw_key_t key = kw_lock();
+    uint32_t skey = kw_spin_lock(&q->lock);
     int r = KW_EAGAIN;
     if (q->count) {
         memcpy(item, q->buf + q->head * q->item, q->item);
         r = KW_OK;
     }
-    kw_unlock(key);
+    kw_spin_unlock(&q->lock, skey);
     return r;
 }
 
 void kw_msgq_purge(kw_msgq_t *q)
 {
     kw_key_t key = kw_lock();
+    kw_slow_enter(&q->lock, &q->nwait);
     q->count = q->head = q->tail = 0;
     while (!kw_list_empty(&q->sq))
         kw_unblock(kw_waitq_first(&q->sq), KW_EAGAIN);
+    kw_slow_leave(&q->lock, &q->nwait);
     kw_unlock(key);
 }
 
 uint32_t kw_msgq_count(kw_msgq_t *q)
 {
-    kw_key_t key = kw_lock();
+    uint32_t skey = kw_spin_lock(&q->lock);
     uint32_t n = q->count;
-    kw_unlock(key);
+    kw_spin_unlock(&q->lock, skey);
     return n;
 }
 

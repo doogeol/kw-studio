@@ -28,30 +28,60 @@ void kw_queue_init(kw_queue_t *q)
     kw_list_init(&q->waitq);
     kw_list_init(&q->pollq);
     q->head = q->tail = NULL;
+    q->lock.locked = 0;
+    q->nwait = 0;
+}
+
+static void queue_link(kw_queue_t *q, void *item, int at_head)
+{
+    if (!q->head) {
+        LINK(item) = NULL;
+        q->head = q->tail = item;
+    } else if (at_head) {
+        LINK(item) = q->head;
+        q->head = item;
+    } else {
+        LINK(item) = NULL;
+        LINK(q->tail) = item;
+        q->tail = item;
+    }
+}
+
+static void *queue_pop(kw_queue_t *q)
+{
+    void *item = q->head;
+    if (item) {
+        q->head = LINK(item);
+        if (!q->head)
+            q->tail = NULL;
+    }
+    return item;
 }
 
 static void queue_insert(kw_queue_t *q, void *item, int at_head)
 {
-    kw_key_t key = kw_lock();
-    kw_thread_t *w = kw_waitq_first(&q->waitq);
+    uint32_t skey = kw_spin_lock(&q->lock);
+    kw_thread_t *w;
+    kw_key_t key;
 
+    if (!kw_nwait(&q->nwait)) {         /* no getter or poller to wake */
+        queue_link(q, item, at_head);
+        kw_spin_unlock(&q->lock, skey);
+        return;
+    }
+    kw_spin_unlock(&q->lock, skey);
+
+    key = kw_lock();
+    kw_slow_enter(&q->lock, &q->nwait);
+    w = kw_waitq_first(&q->waitq);
     if (w) {                            /* hand over to a waiting getter */
         w->wait_data = item;
         kw_unblock(w, KW_OK);
     } else {
-        if (!q->head) {
-            LINK(item) = NULL;
-            q->head = q->tail = item;
-        } else if (at_head) {
-            LINK(item) = q->head;
-            q->head = item;
-        } else {
-            LINK(item) = NULL;
-            LINK(q->tail) = item;
-            q->tail = item;
-        }
+        queue_link(q, item, at_head);
         kw_poll_notify(&q->pollq);
     }
+    kw_slow_leave(&q->lock, &q->nwait);
     kw_unlock(key);
 }
 
@@ -60,32 +90,34 @@ void kw_queue_prepend(kw_queue_t *q, void *item) { queue_insert(q, item, 1); }
 
 void *kw_queue_get(kw_queue_t *q, uint32_t timeout)
 {
-    kw_key_t key = kw_lock();
-    void *item = q->head;
+    uint32_t skey = kw_spin_lock(&q->lock);
+    void *item = queue_pop(q);          /* taking never needs to wake anyone */
     kw_thread_t *cur;
+    kw_key_t key;
 
+    kw_spin_unlock(&q->lock, skey);
+    if (item || timeout == KW_NO_WAIT || kw_port_in_isr())
+        return item;
+
+    key = kw_lock();
+    kw_slow_enter(&q->lock, &q->nwait);
+    item = queue_pop(q);                /* appended in the meantime? */
     if (item) {
-        q->head = LINK(item);
-        if (!q->head)
-            q->tail = NULL;
+        kw_slow_leave(&q->lock, &q->nwait);
         kw_unlock(key);
         return item;
-    }
-    if (timeout == KW_NO_WAIT || kw_port_in_isr()) {
-        kw_unlock(key);
-        return NULL;
     }
     cur = kw_current();
     cur->wait_data = NULL;
     kw_wait_prepare(&q->waitq, timeout);
-    return kw_wait_commit(key) == KW_OK ? cur->wait_data : NULL;
+    return kw_wait_finish(key, &q->lock, &q->nwait) == KW_OK ? cur->wait_data : NULL;
 }
 
 void *kw_queue_peek(kw_queue_t *q)
 {
-    kw_key_t key = kw_lock();
+    uint32_t skey = kw_spin_lock(&q->lock);
     void *item = q->head;
-    kw_unlock(key);
+    kw_spin_unlock(&q->lock, skey);
     return item;
 }
 
@@ -93,7 +125,7 @@ int kw_queue_is_empty(kw_queue_t *q) { return kw_queue_peek(q) == NULL; }
 
 int kw_queue_remove(kw_queue_t *q, void *item)
 {
-    kw_key_t key = kw_lock();
+    uint32_t skey = kw_spin_lock(&q->lock);
     void *prev = NULL, *it;
     int r = KW_EINVAL;
 
@@ -109,7 +141,7 @@ int kw_queue_remove(kw_queue_t *q, void *item)
         r = KW_OK;
         break;
     }
-    kw_unlock(key);
+    kw_spin_unlock(&q->lock, skey);
     return r;
 }
 
@@ -120,14 +152,30 @@ void kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap)
     s->base = buf;
     s->cap = cap;
     s->top = 0;
+    s->lock.locked = 0;
+    s->nwait = 0;
 }
 
 int kw_stack_push(kw_stack_t *s, uintptr_t value)
 {
-    kw_key_t key = kw_lock();
-    kw_thread_t *w = kw_waitq_first(&s->waitq);
+    uint32_t skey = kw_spin_lock(&s->lock);
+    kw_thread_t *w;
+    kw_key_t key;
     int r = KW_OK;
 
+    if (!kw_nwait(&s->nwait)) {         /* nobody waiting to pop */
+        if (s->top < s->cap)
+            s->base[s->top++] = value;
+        else
+            r = KW_ENOMEM;
+        kw_spin_unlock(&s->lock, skey);
+        return r;
+    }
+    kw_spin_unlock(&s->lock, skey);
+
+    key = kw_lock();
+    kw_slow_enter(&s->lock, &s->nwait);
+    w = kw_waitq_first(&s->waitq);
     if (w) {
         w->wait_data = (void *)value;
         kw_unblock(w, KW_OK);
@@ -136,32 +184,41 @@ int kw_stack_push(kw_stack_t *s, uintptr_t value)
     } else {
         r = KW_ENOMEM;
     }
+    kw_slow_leave(&s->lock, &s->nwait);
     kw_unlock(key);
     return r;
 }
 
 int kw_stack_pop(kw_stack_t *s, uintptr_t *value, uint32_t timeout)
 {
-    kw_key_t key = kw_lock();
+    uint32_t skey = kw_spin_lock(&s->lock);
     kw_thread_t *cur;
-    int r;
+    kw_key_t key;
+    int r, got = 0;
 
     if (s->top) {
         *value = s->base[--s->top];
+        got = 1;
+    }
+    kw_spin_unlock(&s->lock, skey);
+    if (got)
+        return KW_OK;
+    if (timeout == KW_NO_WAIT)
+        return KW_EAGAIN;
+    if (kw_port_in_isr())
+        return KW_EISR;
+
+    key = kw_lock();
+    kw_slow_enter(&s->lock, &s->nwait);
+    if (s->top) {                       /* pushed in the meantime */
+        *value = s->base[--s->top];
+        kw_slow_leave(&s->lock, &s->nwait);
         kw_unlock(key);
         return KW_OK;
     }
-    if (timeout == KW_NO_WAIT) {
-        kw_unlock(key);
-        return KW_EAGAIN;
-    }
-    if (kw_port_in_isr()) {
-        kw_unlock(key);
-        return KW_EISR;
-    }
     cur = kw_current();
     kw_wait_prepare(&s->waitq, timeout);
-    r = kw_wait_commit(key);
+    r = kw_wait_finish(key, &s->lock, &s->nwait);
     if (r == KW_OK)
         *value = (uintptr_t)cur->wait_data;
     return r;
@@ -175,6 +232,8 @@ void kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size)
     p->buf = (uint8_t *)buf;
     p->size = size;
     p->count = p->head = p->tail = 0;
+    p->lock.locked = 0;
+    p->nwait = 0;
 }
 
 static void wake_all(kw_list_t *q)
@@ -183,26 +242,57 @@ static void wake_all(kw_list_t *q)
         kw_unblock(kw_waitq_first(q), KW_OK);
 }
 
+/* Copy in / out as much as fits. p->lock held. Return the byte count. */
+static uint32_t pipe_put(kw_pipe_t *p, const uint8_t *src, uint32_t len)
+{
+    uint32_t n = p->size - p->count, first;
+    if (n > len)
+        n = len;
+    first = p->size - p->tail;
+    if (first > n)
+        first = n;
+    memcpy(p->buf + p->tail, src, first);
+    memcpy(p->buf, src + first, n - first);
+    p->tail = (p->tail + n) % p->size;
+    p->count += n;
+    return n;
+}
+
+static uint32_t pipe_take(kw_pipe_t *p, uint8_t *dst, uint32_t len)
+{
+    uint32_t n = p->count < len ? p->count : len, first;
+    first = p->size - p->head;
+    if (first > n)
+        first = n;
+    memcpy(dst, p->buf + p->head, first);
+    memcpy(dst + first, p->buf, n - first);
+    p->head = (p->head + n) % p->size;
+    p->count -= n;
+    return n;
+}
+
 int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout)
 {
     const uint8_t *src = (const uint8_t *)data;
-    uint32_t done = 0;
+    uint32_t done = 0, skey;
     struct deadline dl;
-    kw_key_t key = kw_lock();
+    kw_key_t key;
 
+    /* All of it fits and nobody is waiting to read: no kernel lock. */
+    skey = kw_spin_lock(&p->lock);
+    if (!kw_nwait(&p->nwait) && p->size - p->count >= len) {
+        (void)pipe_put(p, src, len);
+        kw_spin_unlock(&p->lock, skey);
+        return (int)len;
+    }
+    kw_spin_unlock(&p->lock, skey);
+
+    key = kw_lock();
+    kw_slow_enter(&p->lock, &p->nwait);
     deadline_set(&dl, timeout);
     for (;;) {
-        uint32_t n = p->size - p->count;
-        if (n > len - done)
-            n = len - done;
+        uint32_t n = pipe_put(p, src + done, len - done);
         if (n) {
-            uint32_t first = p->size - p->tail;
-            if (first > n)
-                first = n;
-            memcpy(p->buf + p->tail, src + done, first);
-            memcpy(p->buf, src + done + first, n - first);
-            p->tail = (p->tail + n) % p->size;
-            p->count += n;
             done += n;
             wake_all(&p->rq);
         }
@@ -210,9 +300,11 @@ int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->wq, dl.timed, dl.at);
-        (void)kw_wait_commit(key);
+        (void)kw_wait_finish(key, &p->lock, &p->nwait);
         key = kw_lock();
+        kw_slow_enter(&p->lock, &p->nwait);
     }
+    kw_slow_leave(&p->lock, &p->nwait);
     kw_unlock(key);
     if (done || !len)
         return (int)done;
@@ -222,21 +314,25 @@ int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout
 int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
 {
     uint8_t *dst = (uint8_t *)data;
-    uint32_t n = 0;
+    uint32_t n = 0, skey;
     struct deadline dl;
-    kw_key_t key = kw_lock();
+    kw_key_t key;
 
+    /* Data is there and no writer is blocked: no kernel lock. */
+    skey = kw_spin_lock(&p->lock);
+    if (!kw_nwait(&p->nwait) && (p->count || !len)) {
+        n = pipe_take(p, dst, len);
+        kw_spin_unlock(&p->lock, skey);
+        return (int)n;
+    }
+    kw_spin_unlock(&p->lock, skey);
+
+    key = kw_lock();
+    kw_slow_enter(&p->lock, &p->nwait);
     deadline_set(&dl, timeout);
     for (;;) {
-        n = p->count < len ? p->count : len;
+        n = pipe_take(p, dst, len);
         if (n) {
-            uint32_t first = p->size - p->head;
-            if (first > n)
-                first = n;
-            memcpy(dst, p->buf + p->head, first);
-            memcpy(dst + first, p->buf, n - first);
-            p->head = (p->head + n) % p->size;
-            p->count -= n;
             wake_all(&p->wq);
             break;
         }
@@ -244,9 +340,11 @@ int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->rq, dl.timed, dl.at);
-        (void)kw_wait_commit(key);
+        (void)kw_wait_finish(key, &p->lock, &p->nwait);
         key = kw_lock();
+        kw_slow_enter(&p->lock, &p->nwait);
     }
+    kw_slow_leave(&p->lock, &p->nwait);
     kw_unlock(key);
     if (n || !len)
         return (int)n;
@@ -353,6 +451,20 @@ static kw_list_t *poll_list(const kw_poll_event_t *ev)
     return NULL;
 }
 
+/* Waiter counter of the object behind an event (NULL: always slow path). */
+static uint32_t *poll_nwait(const kw_poll_event_t *ev)
+{
+    switch (ev->type) {
+    case KW_POLL_SEM:   return &((kw_sem_t *)ev->obj)->nwait;
+    case KW_POLL_MSGQ:  return &((kw_msgq_t *)ev->obj)->nwait;
+    case KW_POLL_EVT:   return &((kw_evt_t *)ev->obj)->nwait;
+    case KW_POLL_QUEUE: return &((kw_queue_t *)ev->obj)->nwait;
+    }
+    return NULL;
+}
+
+/* Word-sized reads without the object lock: good enough to decide whether
+ * to sleep, because kw_poll() looks again after counting itself in. */
 static int poll_cond(const kw_poll_event_t *ev)
 {
     switch (ev->type) {
@@ -384,10 +496,10 @@ static void poll_unregister(kw_thread_t *t)
     kw_poll_event_t *ev = (kw_poll_event_t *)t->poll_ev;
     uint32_t i;
     for (i = 0; i < t->poll_n; i++) {
+        uint32_t *nw = poll_nwait(&ev[i]);
         kw_list_remove(&ev[i].node);
-        if (ev[i].type == KW_POLL_SEM)
-            (void)__atomic_sub_fetch(&((kw_sem_t *)ev[i].obj)->nwait, 1u,
-                                     __ATOMIC_SEQ_CST);
+        if (nw)
+            (void)__atomic_sub_fetch(nw, 1u, __ATOMIC_SEQ_CST);
     }
     t->poll_ev = NULL;
     t->poll_n = 0;
@@ -439,11 +551,10 @@ int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout)
         for (i = 0; i < n; i++) {
             ev[i].poller = cur;
             kw_list_insert_before(poll_list(&ev[i]), &ev[i].node);
-            /* Semaphores are given without the kernel lock when nobody
+            /* Objects are changed without the kernel lock while nobody
              * waits: count ourselves in, then look once more below. */
-            if (ev[i].type == KW_POLL_SEM)
-                (void)__atomic_add_fetch(&((kw_sem_t *)ev[i].obj)->nwait, 1u,
-                                         __ATOMIC_SEQ_CST);
+            if (poll_nwait(&ev[i]))
+                (void)__atomic_add_fetch(poll_nwait(&ev[i]), 1u, __ATOMIC_SEQ_CST);
         }
         cur->poll_ev = ev;
         cur->poll_n = n;

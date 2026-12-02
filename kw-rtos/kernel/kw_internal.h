@@ -90,6 +90,56 @@ static inline void kw_unlock(kw_key_t key)
     kw_port_irq_restore(key);
 }
 
+/* ---- object locks ------------------------------------------------------ */
+/* Every kernel object has its own spinlock for its own state (count,
+ * owner, buffer...). The kernel lock is needed only to make a thread wait
+ * or to wake one.
+ *
+ *   fast path  object lock only. Allowed when nobody waits on the object
+ *              (nwait == 0) and the operation completes immediately.
+ *   slow path  kernel lock, then nwait++, then object lock. Wait queues
+ *              are touched only here, under the kernel lock.
+ *
+ * Lock order is kernel -> object; a fast path never takes the kernel lock
+ * while it holds an object lock. A fast path reads nwait under the object
+ * lock, and a slow path raises nwait before taking that lock and looking at
+ * the state, so the two cannot both miss each other. */
+static inline void kw_raw_lock(kw_spinlock_t *l)    /* interrupts already masked */
+{
+    while (__atomic_exchange_n(&l->locked, 1u, __ATOMIC_ACQUIRE)) {
+        while (__atomic_load_n(&l->locked, __ATOMIC_RELAXED))
+            kw_port_cpu_relax();
+    }
+}
+
+static inline void kw_raw_unlock(kw_spinlock_t *l)
+{
+    __atomic_store_n(&l->locked, 0u, __ATOMIC_RELEASE);
+}
+
+static inline uint32_t kw_nwait(const uint32_t *nwait)
+{
+    return __atomic_load_n(nwait, __ATOMIC_SEQ_CST);
+}
+
+/* Slow path entry / exit; the kernel lock is held around both. */
+static inline void kw_slow_enter(kw_spinlock_t *l, uint32_t *nwait)
+{
+    (void)__atomic_add_fetch(nwait, 1u, __ATOMIC_SEQ_CST);
+    kw_raw_lock(l);
+}
+
+static inline void kw_slow_leave(kw_spinlock_t *l, uint32_t *nwait)
+{
+    kw_raw_unlock(l);
+    (void)__atomic_sub_fetch(nwait, 1u, __ATOMIC_SEQ_CST);
+}
+
+/* Slow path exit by blocking, after kw_wait_prepare(). Releases the object
+ * lock (l may be NULL) and the kernel lock, waits, and takes the thread out
+ * of nwait again. Returns the wake-up result with no lock held. */
+int kw_wait_finish(kw_key_t key, kw_spinlock_t *l, uint32_t *nwait);
+
 /* ---- lists ------------------------------------------------------------- */
 static inline void kw_list_init(kw_list_t *l) { l->next = l->prev = l; }
 static inline int kw_list_empty(const kw_list_t *l) { return l->next == l; }
@@ -128,7 +178,7 @@ kw_tick_t kw_now_locked(void);
 void kw_poll_notify(kw_list_t *pollq);
 /* Unlink the poll events of a thread that is being aborted. */
 void kw_poll_cancel(kw_thread_t *t);
-/* Fully release a mutex owned by `cur` (nest already handled). */
+/* Fully release a mutex owned by `cur`. Kernel lock and m->lock held. */
 void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur);
 /* Wake a blocked thread with the given result. */
 void kw_unblock(kw_thread_t *t, int result);

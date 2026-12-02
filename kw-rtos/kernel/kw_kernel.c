@@ -425,6 +425,24 @@ int kw_wait_commit(kw_key_t key)
     return cur->wait_result;
 }
 
+int kw_wait_finish(kw_key_t key, kw_spinlock_t *l, uint32_t *nwait)
+{
+    kw_thread_t *cur = kw_current();
+    int r;
+
+    cur->wait_counter = nwait;  /* so an abort can take us out of nwait */
+    if (l)
+        kw_raw_unlock(l);
+    r = kw_wait_commit(key);
+    key = kw_lock();
+    if (cur->wait_counter) {
+        (void)__atomic_sub_fetch(nwait, 1u, __ATOMIC_SEQ_CST);
+        cur->wait_counter = NULL;
+    }
+    kw_unlock(key);
+    return r;
+}
+
 void kw_unblock(kw_thread_t *t, int result)
 {
     if (t->waitq) {

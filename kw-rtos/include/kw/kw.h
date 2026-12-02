@@ -245,7 +245,10 @@ typedef struct kw_mutex {
     kw_list_t waitq;
     kw_thread_t *owner;
     uint32_t nest;
-    struct kw_mutex *next_owned;
+    struct kw_mutex *next_owned;  /* owner's list of mutexes with waiters */
+    kw_spinlock_t lock;          /* protects this object's own state */
+    uint32_t nwait;              /* threads waiting or polling here */
+    uint8_t linked;              /* on the owner's list */
 } kw_mutex_t;
 void kw_mutex_init(kw_mutex_t *m);
 int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout);
@@ -258,6 +261,8 @@ typedef struct kw_rwlock {
     kw_list_t rq, wq;
     uint32_t readers;
     kw_thread_t *writer;
+    kw_spinlock_t lock;          /* protects this object's own state */
+    uint32_t nwait;              /* threads waiting or polling here */
 } kw_rwlock_t;
 void kw_rwlock_init(kw_rwlock_t *l);
 int kw_rwlock_read_lock(kw_rwlock_t *l, uint32_t timeout);
@@ -267,6 +272,7 @@ int kw_rwlock_unlock(kw_rwlock_t *l);
 /* ---- condition variable ------------------------------------------------ */
 typedef struct kw_cond {
     kw_list_t waitq;
+    uint32_t nwait;
 } kw_cond_t;
 void kw_cond_init(kw_cond_t *c);
 /* Atomically release m and wait; m is held again on return (also after a
@@ -282,6 +288,8 @@ int kw_cond_broadcast(kw_cond_t *c);            /* wake all; ISR-safe */
 typedef struct kw_evt {
     kw_list_t waitq, pollq;
     uint32_t bits;
+    kw_spinlock_t lock;          /* protects this object's own state */
+    uint32_t nwait;              /* threads waiting or polling here */
 } kw_evt_t;
 void kw_evt_init(kw_evt_t *e);
 int kw_evt_set(kw_evt_t *e, uint32_t bits);   /* ISR-safe */
@@ -294,6 +302,8 @@ typedef struct kw_msgq {
     kw_list_t rq, sq, pollq;
     uint8_t *buf;
     uint32_t item, cap, count, head, tail;
+    kw_spinlock_t lock;          /* protects this object's own state */
+    uint32_t nwait;              /* threads waiting or polling here */
 } kw_msgq_t;
 void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap);
 int kw_msgq_send(kw_msgq_t *q, const void *item, uint32_t timeout); /* ISR-safe with KW_NO_WAIT */
@@ -338,6 +348,8 @@ uint32_t kw_timer_status_sync(kw_timer_t *t);
 typedef struct kw_queue {
     kw_list_t waitq, pollq;
     void *head, *tail;
+    kw_spinlock_t lock;          /* protects this object's own state */
+    uint32_t nwait;              /* threads waiting or polling here */
 } kw_queue_t;
 void kw_queue_init(kw_queue_t *q);
 void kw_queue_append(kw_queue_t *q, void *item);    /* ISR-safe */
@@ -360,6 +372,8 @@ typedef struct kw_stack {
     kw_list_t waitq;
     uintptr_t *base;
     uint32_t cap, top;
+    kw_spinlock_t lock;          /* protects this object's own state */
+    uint32_t nwait;              /* threads waiting or polling here */
 } kw_stack_t;
 void kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap);
 int kw_stack_push(kw_stack_t *s, uintptr_t value);  /* ISR-safe; KW_ENOMEM if full */
@@ -370,6 +384,8 @@ typedef struct kw_pipe {
     kw_list_t rq, wq;
     uint8_t *buf;
     uint32_t size, count, head, tail;
+    kw_spinlock_t lock;          /* protects this object's own state */
+    uint32_t nwait;              /* threads waiting or polling here */
 } kw_pipe_t;
 void kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size);
 /* Writes all `len` bytes, blocking while the pipe is full. Returns the

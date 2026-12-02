@@ -443,34 +443,91 @@ static void lf_fast(void)
     }
 }
 
+static kw_msgq_t lf_mq;
+static uint32_t lf_mq_buf[4];
+static kw_evt_t lf_evt;
+static kw_queue_t lf_q;
+static kw_stack_t lf_stack;
+static uintptr_t lf_stack_buf[4];
+static kw_pipe_t lf_pipe;
+static uint8_t lf_pipe_buf[32];
+static kw_rwlock_t lf_rw;
+static kw_cond_t lf_cond;
+
+/* Objects nobody is waiting on. */
+static void lf_objects(void)
+{
+    static struct { void *link; } item;
+    uint32_t i, v = 7, bits;
+    uintptr_t w;
+    uint8_t b[8] = { 0 };
+
+    for (i = 0; i < 2000; i++) {
+        kw_mutex_lock(&lf_mtx, KW_FOREVER);
+        kw_mutex_lock(&lf_mtx, KW_FOREVER);         /* recursive */
+        kw_mutex_unlock(&lf_mtx);
+        kw_mutex_unlock(&lf_mtx);
+        (void)kw_msgq_send(&lf_mq, &v, KW_NO_WAIT);
+        (void)kw_msgq_recv(&lf_mq, &v, KW_FOREVER);
+        (void)kw_evt_set(&lf_evt, 0x3);
+        (void)kw_evt_wait(&lf_evt, 0x1, KW_EVT_CLEAR, KW_FOREVER, &bits);
+        kw_queue_append(&lf_q, &item);
+        (void)kw_queue_get(&lf_q, KW_FOREVER);
+        (void)kw_stack_push(&lf_stack, 5);
+        (void)kw_stack_pop(&lf_stack, &w, KW_FOREVER);
+        (void)kw_pipe_write(&lf_pipe, b, 8, KW_FOREVER);
+        (void)kw_pipe_read(&lf_pipe, b, 8, KW_FOREVER);
+        (void)kw_rwlock_read_lock(&lf_rw, KW_FOREVER);
+        (void)kw_rwlock_unlock(&lf_rw);
+        (void)kw_rwlock_write_lock(&lf_rw, KW_FOREVER);
+        (void)kw_rwlock_unlock(&lf_rw);
+        (void)kw_cond_signal(&lf_cond);
+        (void)kw_cond_broadcast(&lf_cond);
+        lf_ops += 20;
+    }
+}
+
+/* For contrast: something that really needs the scheduler. */
 static void lf_slow(void)
 {
     uint32_t i;
     for (i = 0; i < 2000; i++) {
-        kw_mutex_lock(&lf_mtx, KW_FOREVER);
-        kw_mutex_unlock(&lf_mtx);
-        lf_ops += 2;
+        kw_thread_yield();
+        lf_ops++;
     }
 }
 
 static void test_lock_free_paths(void)
 {
-    uint32_t ops, fast, slow;
+    uint32_t ops, fast, objs, slow;
 
     kw_sem_init(&lf_sem, 0, 10);
     kw_mutex_init(&lf_mtx);
+    kw_msgq_init(&lf_mq, lf_mq_buf, sizeof(lf_mq_buf[0]), 4);
+    kw_evt_init(&lf_evt);
+    kw_queue_init(&lf_q);
+    kw_stack_init(&lf_stack, lf_stack_buf, 4);
+    kw_pipe_init(&lf_pipe, lf_pipe_buf, sizeof(lf_pipe_buf));
+    kw_rwlock_init(&lf_rw);
+    kw_cond_init(&lf_cond);
     CHECK(kw_pool_init(&lf_pool, lf_pool_mem, sizeof(lf_pool_mem[0]), 32) == KW_OK);
     CHECK(kw_heap_init(&lf_heap, lf_heap_mem, sizeof(lf_heap_mem)) == KW_OK);
     lf_ops = 0;
     fast = locks_for(lf_fast, &ops);
+    objs = locks_for(lf_objects, &ops);
     slow = locks_for(lf_slow, &ops);
-    /* 20000 fast operations: the only kernel lock use should be background
-     * ticks. 4000 mutex operations: one lock each. */
-    printf("(kernel lock taken %u times for 20000 fast ops, %u for 4000 mutex ops) ",
-           (unsigned)fast, (unsigned)slow);
+    /* Operations on objects nobody waits on should leave the kernel lock
+     * alone (background ticks may take it a few times). A yield needs it. */
+    printf("(kernel lock: %u for 20000 basic ops, %u for 40000 object ops, %u for 2000 yields) ",
+           (unsigned)fast, (unsigned)objs, (unsigned)slow);
     CHECK(fast < 2000);
-    CHECK(slow >= 4000);
+    CHECK(objs < 2000);
+    CHECK(slow >= 2000);
     CHECK(lf_sem.count == 0 && lf_pool.nfree == 32);
+    CHECK(lf_mtx.owner == NULL && lf_mq.count == 0 && lf_q.head == NULL);
+    CHECK(lf_stack.top == 0 && lf_pipe.count == 0 && lf_rw.readers == 0);
+    CHECK(lf_mtx.nwait == 0 && lf_mq.nwait == 0 && lf_evt.nwait == 0 &&
+          lf_q.nwait == 0 && lf_pipe.nwait == 0 && lf_rw.nwait == 0);
 }
 
 /* ---- semaphore fast paths under contention ----------------------------- */
@@ -532,6 +589,173 @@ static void test_sem_contention(void)
         CHECK(kw_sem_take(&done, 120000) == KW_OK);
     CHECK(hot_taken == SEM_N * SEM_K);      /* every token given was taken once */
     CHECK(hot_sem.count == 0 && hot_sem.nwait == 0);
+    join_all();
+}
+
+/* ---- every object, fast and slow paths racing ------------------------- */
+#define OC_ROUNDS 2500
+typedef struct { void *link; volatile uint32_t seen; } oc_item_t;
+static oc_item_t oc_items[4][OC_ROUNDS];
+static kw_fifo_t oc_fifo;
+static kw_stack_t oc_stack;
+static uintptr_t oc_stack_buf[3];
+static kw_msgq_t oc_mq;
+static uint32_t oc_mq_buf[2];
+static kw_evt_t oc_evt[2];
+static kw_mutex_t oc_mtx;
+static volatile uint32_t oc_fifo_got, oc_stack_sum, oc_mq_sum, oc_counter, oc_locked_ok, oc_bad;
+
+static void oc_fifo_put(void *arg)
+{
+    uint32_t id = (uint32_t)(uintptr_t)arg, i;
+    for (i = 0; i < OC_ROUNDS; i++)
+        kw_fifo_put(&oc_fifo, &oc_items[id][i]);
+    kw_sem_give(&done);
+}
+
+static void oc_fifo_get(void *arg)
+{
+    uint32_t i;
+    (void)arg;
+    for (i = 0; i < OC_ROUNDS; i++) {
+        oc_item_t *it = (oc_item_t *)kw_fifo_get(&oc_fifo, 20000);
+        if (!it || __atomic_add_fetch(&it->seen, 1, __ATOMIC_SEQ_CST) != 1)
+            oc_bad = 1;                     /* lost, or delivered twice */
+        else
+            __atomic_add_fetch(&oc_fifo_got, 1, __ATOMIC_SEQ_CST);
+    }
+    kw_sem_give(&done);
+}
+
+static void oc_stack_push(void *arg)
+{
+    uint32_t i;
+    (void)arg;
+    for (i = 1; i <= OC_ROUNDS; i++)
+        while (kw_stack_push(&oc_stack, i) != KW_OK)
+            kw_thread_sleep(1);             /* full */
+    kw_sem_give(&done);
+}
+
+static void oc_stack_pop(void *arg)
+{
+    uint32_t i, sum = 0;
+    uintptr_t v;
+    (void)arg;
+    for (i = 0; i < OC_ROUNDS; i++) {
+        if (kw_stack_pop(&oc_stack, &v, 20000) != KW_OK) {
+            oc_bad = 1;
+            break;
+        }
+        sum += (uint32_t)v;
+    }
+    __atomic_add_fetch(&oc_stack_sum, sum, __ATOMIC_SEQ_CST);
+    kw_sem_give(&done);
+}
+
+static void oc_mq_send(void *arg)
+{
+    uint32_t i;
+    (void)arg;
+    for (i = 1; i <= OC_ROUNDS; i++)
+        /* A short timeout mixes give-ups into the blocking sends. */
+        while (kw_msgq_send(&oc_mq, &i, 2) != KW_OK) { }
+    kw_sem_give(&done);
+}
+
+static void oc_mq_recv(void *arg)
+{
+    uint32_t i, v, sum = 0;
+    (void)arg;
+    for (i = 0; i < OC_ROUNDS; i++) {
+        while (kw_msgq_recv(&oc_mq, &v, 2) != KW_OK) { }
+        sum += v;
+    }
+    __atomic_add_fetch(&oc_mq_sum, sum, __ATOMIC_SEQ_CST);
+    kw_sem_give(&done);
+}
+
+/* Two threads hand a turn back and forth through event flags. */
+static void oc_evt_player(void *arg)
+{
+    uint32_t me = (uint32_t)(uintptr_t)arg, i, got;
+    for (i = 0; i < OC_ROUNDS; i++) {
+        if (kw_evt_wait(&oc_evt[me], 1, KW_EVT_CLEAR, 20000, &got) != KW_OK) {
+            oc_bad = 1;                     /* a lost wake-up ends up here */
+            break;
+        }
+        kw_evt_set(&oc_evt[!me], 1);
+    }
+    kw_sem_give(&done);
+}
+
+static void oc_mutex_user(void *arg)
+{
+    uint32_t seed = (uint32_t)(uintptr_t)arg * 7919u, i;
+    for (i = 0; i < OC_ROUNDS; i++) {
+        uint32_t r = (seed = seed * 1103515245u + 12345u) >> 16;
+        uint32_t timeout = (r & 3) == 0 ? KW_NO_WAIT : (r & 3) == 1 ? 1u : KW_FOREVER;
+        if (kw_mutex_lock(&oc_mtx, timeout) != KW_OK)
+            continue;                       /* gave up: fine */
+        {
+            uint32_t v = oc_counter;
+            if ((r & 0x3F) == 0)
+                kw_thread_yield();          /* hold it across a switch */
+            oc_counter = v + 1;
+        }
+        __atomic_add_fetch(&oc_locked_ok, 1, __ATOMIC_SEQ_CST);
+        if (kw_mutex_unlock(&oc_mtx) != KW_OK)
+            oc_bad = 1;
+    }
+    kw_sem_give(&done);
+}
+
+static void test_object_contention(void)
+{
+    uint32_t i, n = 0, first = nthr;
+
+    memset(oc_items, 0, sizeof(oc_items));
+    kw_fifo_init(&oc_fifo);
+    kw_stack_init(&oc_stack, oc_stack_buf, 3);
+    kw_msgq_init(&oc_mq, oc_mq_buf, sizeof(oc_mq_buf[0]), 2);
+    kw_evt_init(&oc_evt[0]);
+    kw_evt_init(&oc_evt[1]);
+    kw_mutex_init(&oc_mtx);
+    oc_fifo_got = oc_stack_sum = oc_mq_sum = oc_counter = oc_locked_ok = oc_bad = 0;
+
+    for (i = 0; i < 4; i++) {
+        CHECK(start(oc_fifo_put, (void *)(uintptr_t)i, 12, KW_AFFINITY_ANY) != NULL);
+        CHECK(start(oc_fifo_get, NULL, (uint8_t)(11 + i % 3), KW_AFFINITY_ANY) != NULL);
+        n += 2;
+    }
+    for (i = 0; i < 2; i++) {
+        CHECK(start(oc_stack_push, NULL, 12, KW_AFFINITY_ANY) != NULL);
+        CHECK(start(oc_stack_pop, NULL, 12, KW_AFFINITY_ANY) != NULL);
+        CHECK(start(oc_mq_send, NULL, 12, KW_AFFINITY_ANY) != NULL);
+        CHECK(start(oc_mq_recv, NULL, (uint8_t)(11 + i), KW_AFFINITY_ANY) != NULL);
+        CHECK(start(oc_evt_player, (void *)(uintptr_t)i, 12, KW_AFFINITY_ANY) != NULL);
+        n += 5;
+    }
+    for (i = 0; i < 6; i++) {
+        CHECK(start(oc_mutex_user, (void *)(uintptr_t)(i + 1), (uint8_t)(10 + i % 4),
+                    KW_AFFINITY_ANY) != NULL);
+        n++;
+    }
+    kw_evt_set(&oc_evt[0], 1);              /* serve */
+    for (i = 0; i < n; i++)
+        CHECK(kw_sem_take(&done, 120000) == KW_OK);
+
+    CHECK(oc_bad == 0);
+    CHECK(oc_fifo_got == 4 * OC_ROUNDS && kw_queue_is_empty(&oc_fifo));
+    CHECK(oc_stack_sum == 2u * (OC_ROUNDS * (OC_ROUNDS + 1u) / 2u) && oc_stack.top == 0);
+    CHECK(oc_mq_sum == 2u * (OC_ROUNDS * (OC_ROUNDS + 1u) / 2u) && oc_mq.count == 0);
+    CHECK(oc_counter == oc_locked_ok && oc_locked_ok > 0);  /* mutual exclusion held */
+    /* Nothing left behind: no owner, no waiter counts, no stuck boost. */
+    CHECK(oc_mtx.owner == NULL && oc_mtx.nwait == 0 && !oc_mtx.linked);
+    CHECK(oc_fifo.nwait == 0 && oc_stack.nwait == 0 && oc_mq.nwait == 0);
+    CHECK(oc_evt[0].nwait == 0 && oc_evt[1].nwait == 0);
+    for (i = first; i < nthr; i++)
+        CHECK(thr[i].prio == thr[i].base_prio && thr[i].owned == NULL);
     join_all();
 }
 
@@ -683,6 +907,7 @@ void test_sched_all(int *checks, int *failures)
         { "test_rwlock", test_rwlock },
         { "test_lock_free_paths", test_lock_free_paths },
         { "test_sem_contention", test_sem_contention },
+        { "test_object_contention", test_object_contention },
         { "test_time_accounting", test_time_accounting },
 #if KW_CFG_TICKLESS
         { "test_tickless", test_tickless },
