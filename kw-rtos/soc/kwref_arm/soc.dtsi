@@ -278,3 +278,21 @@
 		};
 	};
 };
+
+#ifdef KWREF_CPU_M0
+/* PLACEHOLDER: the chip with the Cortex-M0 has another DMA controller. Its context memory lies behind the data RAM. */
+/delete-node/ &dma0;
+/ {
+	soc {
+		dma0: dma-controller@40010000 {
+			compatible = "arm,dma-250";
+			reg = <0x40010000 0x4000>, <0x20010000 0x200>;
+			reg-names = "regs", "context";
+			interrupts = <7 2>;		/* the combined line */
+			clocks = <&clkc KWREF_CLK_DMA>;
+			#dma-cells = <2>;		/* channel, priority */
+			status = "disabled";
+		};
+	};
+};
+#endif

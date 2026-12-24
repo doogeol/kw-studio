@@ -1,0 +1,36 @@
+/*
+ * A chip with another integration of the DMA-250, behind dma250.overlay.dts: the context memory is tied off, each channel has
+ * its own line, its clock has a gate, and nobody vouches for the size of a trigger block.
+ */
+/ {
+	osc: clock-48000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <48000000>;
+	};
+};
+
+&bus {
+	clk0: clock-controller@1000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x1000 0x100>;
+		clocks = <&osc>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {
+			reg = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <3>;
+		};
+	};
+};
+
+&dma0 {
+	reg = <0x20000 0x4000>;
+	clocks = <&clk0 0>;
+	reg-names = "regs";
+	interrupts = <41 2>, <42 2>, <43 2>, <44 2>, <45 2>, <46 2>, <47 2>, <48 2>;
+	/delete-property/ kw,trigger-blocks;
+};

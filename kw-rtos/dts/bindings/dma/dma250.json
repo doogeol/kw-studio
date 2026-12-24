@@ -1,0 +1,17 @@
+{
+  "compatible": "arm,dma-250",
+  "driver": "dma250",
+  "class": "dma",
+  "cells": {"dma": 2},
+  "sources": ["dma/dma250.c"],
+  "header": "dma/dma250.h",
+  "data": "struct dma250_data",
+  "isr": true,
+  "fields": [
+    {"name": "res",      "type": "res", "reg": "regs", "optional": true},
+    {"name": "ctx_base", "type": "addr", "reg": "context", "optional": true},
+    {"name": "ctx_size", "type": "u32", "reg": "context", "part": "size", "default": 0},
+    {"name": "flags",    "type": "flags", "width": "u8", "bits": [["kw,trigger-blocks", "TRIG_BLOCKS"]]}
+  ],
+  "doc": "Arm CoreLink DMA-250, build without TrustZone. The compatible string is this project's own: there is no upstream binding. reg-names = \"regs\" (16 KiB) and, unless the SoC ties off the context base AND its clear pin, \"context\": the context memory as the context port of the DMAC addresses it, at least 64 bytes per channel of the hardware, outside every memory that /chosen gives to an image (never cleared, tested or allocated by software; a derived chip with another RAM size moves it together with the RAM). dmas = <&node CHANNEL PRIORITY>: a channel owns its source and destination trigger input; PRIORITY 0..15, 15 most urgent. interrupts: the channel lines, or the combined line, not both. kw,trigger-blocks: a request moves a block of `burst` units (the BLKSIZE encoding 'units - 1' is not confirmed); without it one unit per request, and kw_dma_burst() returns 1."
+}

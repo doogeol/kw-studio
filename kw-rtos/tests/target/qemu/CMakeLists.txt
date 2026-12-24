@@ -209,6 +209,9 @@ if(EXISTS ${KW_ROOT}/drivers/serial/cmsdk_uart.c)       # their console is the U
   include(${CMAKE_CURRENT_SOURCE_DIR}/native.cmake)
 endif()
 
+# ---- drivers of controllers that these machines do not have: built for this CPU, linted and measured, run by nobody
+add_subdirectory(../dma250 dma250)
+
 # ---- planted defects: the programs above must find them
 if(KW_QEMU_ARM)
   add_test(NAME qemu.planted

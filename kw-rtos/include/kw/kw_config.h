@@ -637,7 +637,7 @@
  * PL080: needs list items, one per block of the ring. DMA-330: restarted by the interrupt
  * handler. DMA-250: auto-restart, at most 65,280 units; the timing of its DONE flag is not verified.
  * Cost when 1 (bytes of code, Cortex-M0 / M3): class 22 / 28, PL080 152 / 142 (54 / 28 without list
- * items), DMA-330 82 / 86, DMA-250 44 / 20. 0: the flag is answered with KW_ENOTSUP, 0 bytes. */
+ * items), DMA-330 82 / 86, DMA-250 72 / 54. 0: the flag is answered with KW_ENOTSUP, 0 bytes. */
 #ifndef KW_CFG_DMA_CYCLIC
 #define KW_CFG_DMA_CYCLIC 0
 #endif

@@ -1,0 +1,13 @@
+/* TEMPORARY: addresses and the interrupt line are placeholders; the context memory lies in none of the memories of the image. */
+/ {
+	soc {
+		test_dma250: dma@50000000 {
+			compatible = "arm,dma-250";
+			reg = <0x50000000 0x4000>, <0x2fff0000 0x800>;
+			reg-names = "regs", "context";
+			interrupts = <12 2>;			/* the combined line */
+			#dma-cells = <2>;			/* channel, priority */
+			kw,trigger-blocks;
+		};
+	};
+};
