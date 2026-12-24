@@ -184,6 +184,20 @@ int  kw_serial_write(const struct kw_device *dev, const void *buf, uint32_t len)
  * port. Bytes of a plain kw_serial_write(), of a handler and of the fault output may still fall in between. A caller that
  * cannot block gets a plain kw_serial_write(). Parameters, results and contexts of that call. Not for modules. */
 int  kw_serial_write_atomic(const struct kw_device *dev, const void *buf, uint32_t len);
+/* kw_serial_write() of text: every '\n' leaves as CR LF. Returns `len` when all of it is sent or queued, or the first negative
+ * result of kw_serial_write(); a part of the text may be out then. Blocking, contexts and mixing are those of
+ * kw_serial_write(); no line lock is taken. Formatted text: kw_serial_printf() in kw/fmt.h. */
+int  kw_serial_write_text(const struct kw_device *dev, const char *buf, uint32_t len);
+#ifndef KW_MODULE_BUILD
+/* The mutex of kw_serial_write_atomic(), for a function of the firmware that writes one line in several pieces. lock: 1, it is
+ * held; 0: the caller cannot block (handler, boot, interrupts masked) and writes without it. unlock: `held` is that result.
+ * In between only writes to serial devices: every thread that prints waits. */
+int  kw_serial_line_lock(void);
+void kw_serial_line_unlock(int held);
+#endif
+/* The device of /chosen/stdout-path, or NULL: the board has none. The way of a module to the console, which has no
+ * KW_DT_CONSOLE; the same source built into the firmware may use it, too. Any context. */
+const struct kw_device *kw_console_dev(void);
 /* Sends `len` bytes past the transmit ring and never blocks: spins while the FIFO is full, at most 20 ms without progress.
  * The bytes may fall between those of a thread that writes with kw_serial_write(). Returns the number of bytes sent, 0 to
  * `len`; 0 on a port that is not ready. Any context except a fault handler. */

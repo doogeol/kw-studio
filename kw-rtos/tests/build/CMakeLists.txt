@@ -1,7 +1,7 @@
 # Compile-only sets: configurations that broke the build before. Part of all, never linked. DTS none: the
 # rule "not more cores than cpu nodes" is about images. Every set pins its own backend: the one of the board may
 # be right for its number of cores only.
-set(portable kernel work fw fs littlefs module shell fmt arch_common libc)
+set(portable kernel work fw fs littlefs module shell fmt err arch_common libc)
 # Off by default: without these values the sets would compile the kernel alone.
 set(on KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1 KW_CFG_DRIVER_MODULES=1)
 set(up ${KW_PINS_ONE_CORE} ${on})

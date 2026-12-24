@@ -1,0 +1,2 @@
+/* For its register base: the program measures with it, and no driver takes it. */
+&timer0 { status = "okay"; };

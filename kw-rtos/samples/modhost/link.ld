@@ -17,6 +17,9 @@ SECTIONS
         *(.text*)
         *(.rodata*)
         . = ALIGN(4);
+        __kw_apps_start = .;                /* kernel/kw_app.c; this image has no KW_APP() */
+        KEEP(*(.kw_apps))
+        __kw_apps_end = .;
     } > FLASH
 
     _sidata = LOADADDR(.data);

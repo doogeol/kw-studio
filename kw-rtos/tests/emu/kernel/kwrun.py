@@ -9,6 +9,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, '..', '..', '..', 'scripts'), os.path.join(HERE, '..')]
+import cmsdk                                                                    # noqa: E402
 from kwemu import EmuError, Machine, bootstub, devices                          # noqa: E402,F401
 from kwemu.elf import Elf                                                       # noqa: E402,F401
 
@@ -18,7 +19,18 @@ CONSOLE, SMP, LOCK_CELL = 0x40000000, 0x40001000, 0x40002000                    
 TEST_LINE = 3                                                                   # tests/target/kernel/test_image.h
 FILL = 0xA5                                                                     # of RAM before the start
 NO_TABLE = 0xFFFFFF00                                                           # in VTOR: shows who writes it
+STKALIGN = 0x200                                                                # in the register CCR of ARMv7-M
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')                                    # handler and idle stacks, one per core
+
+
+def cpu_of(facts, options):
+    """The arguments of Machine() that describe the CPU: that of the devicetree, with what the image was built for. An ARMv6-M
+    interrupt controller has 2 priority bits, one of ARMv7-M at least 3."""
+    if facts['KW_DT_IRQ_PRIO_BITS'] == 2:
+        return {'mpu': bool(options['MPU_STACK_GUARD']), 'vtor': options['VECTOR_MODE'] == 'KW_VECTOR_VTOR'}
+    return {'cpu': 'cortex-m3', 'irqs': facts['KW_DT_IRQ_LINES'], 'prio_bits': facts['KW_DT_IRQ_PRIO_BITS'], 'mpu': True,
+            # Only for an image that needs it: with every other lock the image works on a bus without.
+            'global_monitor': options['ATOMIC_BACKEND'] == 'KW_ATOMIC_NATIVE' and options['NUM_CORES'] > 1}
 
 
 class Image:
@@ -62,13 +74,14 @@ class LockCell:
 
 
 class Board(Machine):
-    """The chip of soc/emu_m0 with the stub at address 0 and the firmware in code RAM, ready to run from reset."""
+    """The chip of soc/emu_m0, or of a board derived from it, with the stub at address 0 and the firmware in code RAM, ready
+    to run from reset."""
 
-    def __init__(self, stub, image, cores=None, schedule='lockstep', seed=1, direct=False):
-        """cores: of the chip; default: as many as the devicetree has. direct: no stub, every core starts at the image."""
+    def __init__(self, stub, image, cores=None, schedule='lockstep', seed=1, direct=False, **cpu):
+        """cores: of the chip; default: as many as the devicetree has. direct: no stub, every core starts at the image. cpu:
+        arguments of Machine() that differ from those of cpu_of()."""
         o, f = image.options, image.facts
-        super().__init__(cores or f['KW_DT_NUM_CPUS'], schedule=schedule, seed=seed, mpu=bool(o['MPU_STACK_GUARD']),
-                         vtor=o['VECTOR_MODE'] == 'KW_VECTOR_VTOR')
+        super().__init__(cores or f['KW_DT_NUM_CPUS'], schedule=schedule, seed=seed, **{**cpu_of(f, o), **cpu})
         self.image, self.share, self.direct = image, f['KW_DT_DATA_RAM_BASE'], direct
         self.map_rom(f['KW_DT_ROM_BASE'], f['KW_DT_ROM_SIZE'])
         self.map_ram(f['KW_DT_CODE_RAM_BASE'], f['KW_DT_CODE_RAM_SIZE'], fill=FILL)
@@ -85,6 +98,9 @@ class Board(Machine):
     def start(self, reason):
         """Every core leaves reset; RAM stays. The stub or, without one, bootstub.py writes the information block."""
         self.reset(vector_table=self.fw.symbol('kw_vectors') if self.direct else 0)
+        if self.cpu == 'cortex-m3':
+            for core in self.cores:
+                core.ccr &= ~STKALIGN                                           # clear after a reset before revision r2p0
         if self.direct:
             if self.image.options['VECTOR_MODE'] == 'KW_VECTOR_VTOR':
                 for core in self.cores:
@@ -93,6 +109,7 @@ class Board(Machine):
 
     def map_more(self, facts):
         """For a runner that needs more memory or devices."""
+        cmsdk.attach(self, facts)
 
     def var(self, name, index=0, offset=0):
         """A 32-bit variable of the firmware, or None: the image has no such symbol."""
@@ -126,7 +143,8 @@ class Board(Machine):
 
     def problems(self, started):
         """What must hold for every core at the end of a run. started: mask of the cores that the firmware has. Such a core
-        has its handler stack and, with VTOR, the vector table of the image; any other core has not left its loop."""
+        has its handler stack, aligned to 8 bytes in every handler, and with VTOR the vector table of the image; any other
+        core has not left its loop."""
         out, table = [], self.fw.symbol('kw_vectors')
         size = self.image.options['HANDLER_STACK_SIZE']
         for i, core in enumerate(self.cores):
@@ -136,6 +154,8 @@ class Board(Machine):
                     out.append(f'core {i}: MSP {core.msp:#x} is not in its handler stack {top - size:#x}..{top:#x}')
                 if self.image.options['VECTOR_MODE'] == 'KW_VECTOR_VTOR' and core.vtor != table:
                     out.append(f'core {i}: VTOR {core.vtor:#x}, expected {table:#x}')
+                if self.cpu == 'cortex-m3' and not core.ccr & STKALIGN:
+                    out.append(f'core {i}: CCR.STKALIGN is clear: the stack pointer of a handler may be no multiple of 8')
             elif not core.halted:
                 where = self.symbolize(core.pc)
                 if not where.startswith(('park', 'kw_arch_park')):

@@ -32,10 +32,11 @@ def seconds(text):
 
 class Arg:
     """names: '-x', '--long' of an option, or the one word of a positional argument. count: '' once, '?' may be left out,
-    '*' any number, '+' at least one; for an option '*' means it may repeat. meta: its value; none: a switch."""
+    '*' any number, '+' at least one; for an option '*' means it may repeat. meta: its value; none: a switch.
+    default: of a positional argument with '?'."""
 
-    def __init__(self, names, text, meta=None, count='', kind=str, choices=None, required=False):
-        self.names, self.text, self.count, self.kind = names.split(), text, count, kind
+    def __init__(self, names, text, meta=None, count='', kind=str, choices=None, required=False, default=None):
+        self.names, self.text, self.count, self.kind, self.default = names.split(), text, count, kind, default
         self.option = names.startswith('-')
         self.meta = meta if self.option else names.upper()
         self.choices, self.required = choices, required
@@ -54,7 +55,8 @@ class Arg:
     def add(self, parser):
         if not self.option:
             parser.add_argument(self.dest, metavar=self.meta, type=self.kind, choices=self.choices,
-                                **({'nargs': self.count} if self.count else {}))
+                                **({'nargs': self.count} if self.count else {}),
+                                **({'default': self.default} if self.default else {}))
         elif not self.meta:
             parser.add_argument(*self.names, dest=self.dest, action='store_true')
         else:
@@ -88,6 +90,7 @@ class Command:
 
 # ---- arguments that several commands have
 
+DEFAULT_BOARD = 'ref_m3'                            # as KW_CROSS_BOARD of the host tree (cmake/nested.cmake)
 BOARD = Arg('board', 'board')
 BOARDS = Arg('board', 'boards; none: all of them', count='*')
 IMAGE = Arg('image', 'image; may be left out where the board has one', count='?')
@@ -132,7 +135,8 @@ COMMANDS = (
     Command('list tests', 'the areas of the host tests; their tests are called <area>.<variant>',
             runs='nothing', handler='boards:list_tests'),
     Command('show board', 'every effective option, fact, device, budget, the identity and the runners, with the file each comes from',
-            (Arg('name', 'board'), OF_IMAGE, JSON), runs='cmake (configure)', writes='build/<board>',
+            (Arg('name', f'board; default {DEFAULT_BOARD}', count='?', default=DEFAULT_BOARD), OF_IMAGE, JSON),
+            runs='cmake (configure)', writes='build/<board>',
             bad='the board cannot be configured', handler='boards:show_board'),
     Command('diff board', 'the values in which two boards differ, with the files they come from',
             (Arg('a', 'board'), Arg('b', 'board'), JSON), runs='cmake (configure), once per board', writes='build/<board> of both',
@@ -164,8 +168,9 @@ COMMANDS = (
     Command('config', 'effective values of options, with range, layer and file',
             (BOARD, Arg('name', 'options; none: all of them', count='*'), OF_IMAGE, JSON), runs='cmake (configure)',
             writes='build/<board>', bad='no such option (the nearest name is printed)', handler='boards:config'),
-    Command('compdb', 'the compile commands of a board for an editor', (BOARD,), runs='cmake -E copy; cmake (configure) where the tree has none',
-            writes='compile_commands.json', handler='build:compdb'),
+    Command('compdb', 'the compile commands of a board for an editor',
+            (Arg('board', f'board; default {DEFAULT_BOARD}', count='?', default=DEFAULT_BOARD),),
+            runs='cmake -E copy; cmake (configure) where the tree has none', writes='compile_commands.json', handler='build:compdb'),
     Command('clean', 'remove build trees that were configured from this source directory',
             (Arg('board', 'boards', count='*'), Arg('--all', 'every tree below build/')), runs='cmake -E rm -rf', writes='removes build/<board>',
             bad='a tree is in use', handler='build:clean'),

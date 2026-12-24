@@ -37,6 +37,8 @@ KW_USED uint32_t *kw_arm_start_prepare(void)
     kw_soc_core_init();
     SCB_SHPR3 |= 0xFFFF0000u;           /* PendSV, SysTick: lowest urgency, before either can fire */
 #if !KW_ARM_V6M
+    SCB_CCR |= 1u << 9;                 /* STKALIGN: SP is a multiple of 8 in every handler. An early Cortex-M3 leaves
+                                         * reset without it */
     SCB_SHCSR |= 7u << 16;              /* MemManage, BusFault, UsageFault: exceptions of their own */
     DEMCR |= 1u << 24;                  /* TRCENA */
     if (!(DWT_CTRL & (1u << 25)))       /* NOCYCCNT clear: there is a cycle counter */

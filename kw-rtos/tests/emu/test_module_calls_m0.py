@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Calls of a loadable module into its firmware as real Cortex-M0 machine code on scripts/kwemu.
+"""Calls of a loadable module into its firmware as real Cortex-M3 and Cortex-M0 machine code on scripts/kwemu.
 
   test_module_calls_m0.py [--out DIR]
 
@@ -29,7 +29,7 @@ import kwmod                                                                    
 from kwemu import Machine, devices                                              # noqa: E402
 
 CC = 'arm-none-eabi-gcc'
-CPU = ['-mcpu=cortex-m0', '-mthumb']
+CPUS = ('cortex-m3', 'cortex-m0')
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes'.split()
 SOURCES = os.path.join(HERE, 'modcall')
 PLACES = {'code RAM': 0x10010000, 'data RAM': 0x20004000}
@@ -62,12 +62,13 @@ def tool(*args):
     return run(sys.executable, '-B', os.path.join(SCRIPTS, 'kwmod.py'), *args)
 
 
-def firmware(out, name, optimize, gap=0, without=''):
+def firmware(cpu, out, name, optimize, gap=0, without=''):
     """The firmware stub: (ELF file, key file). gap: bytes in front of its functions."""
     def at(file):
         return os.path.join(out, name + file)
 
-    flags = [*CPU, *WARN, optimize, '-ffreestanding', '-ffunction-sections', '-I' + os.path.join(ROOT, 'include'), '-I' + SOURCES]
+    flags = ['-mcpu=' + cpu, '-mthumb', *WARN, optimize, '-ffreestanding', '-ffunction-sections',
+             '-I' + os.path.join(ROOT, 'include'), '-I' + SOURCES]
     source = os.path.join(SOURCES, 'fw.c')
     if without:                                                 # the same firmware without one line
         with open(source, encoding='utf-8') as f:
@@ -79,7 +80,7 @@ def firmware(out, name, optimize, gap=0, without=''):
     for file, text in (('.flags', '\n'.join(flags)), ('.sources', source), ('.gap.S', f'.section .vectors.z, "a"\n.space {gap}\n')):
         with open(at(file), 'w', encoding='utf-8') as f:
             f.write(text + '\n')
-    tool('exports', '--cpu', 'cortex-m0', '--json', at('.json'), '--keys', at('.keys'), '--cc', CC, '--cflags-file', at('.flags'),
+    tool('exports', '--cpu', cpu, '--json', at('.json'), '--keys', at('.keys'), '--cc', CC, '--cflags-file', at('.flags'),
          '--sources', at('.sources'))
     tool('table', '--json', at('.json'), '--groups', 'ALL', '-o', at('.exports.c'))
     files = [source, at('.exports.c'), *(os.path.join(SOURCES, f) for f in ('calls.c', 'more.c'))]
@@ -88,29 +89,30 @@ def firmware(out, name, optimize, gap=0, without=''):
     return at('.elf'), at('.keys')
 
 
-def module(out, name, keys, *options):
+def module(cpu, out, name, keys, *options):
     """The module in one of its forms: (parsed file, its ELF file, what kwmod.py stubs said)."""
     def at(file):
         return os.path.join(out, name + file)
 
-    flags = [*CPU, *WARN, '-Os', '-ffreestanding', '-I' + SOURCES, '-DKW_MODULE_BUILD=1', '-mword-relocations', '-fno-common', '-fno-pic', *options]
+    core = ['-mcpu=' + cpu, '-mthumb']
+    flags = [*core, *WARN, '-Os', '-ffreestanding', '-I' + SOURCES, '-DKW_MODULE_BUILD=1', '-mword-relocations', '-fno-common', '-fno-pic', *options]
     objects = []
     for file in ('calls', 'more', 'main'):
         objects.append(at(f'.{file}.o'))
         run(CC, *flags, '-c', os.path.join(SOURCES, file + '.c'), '-o', objects[-1])
-    libgcc = run(CC, *CPU, '-print-libgcc-file-name').strip()
-    said = tool('stubs', '--cpu', 'cortex-m0', '--keys', keys, '--libgcc', libgcc, '-o', at('.S'), *objects)
-    run(CC, *CPU, '-nostdlib', '-nostartfiles', '-Wl,-q', '-Wl,-e,0', '-Wl,-T' + os.path.join(SCRIPTS, 'kwmod.ld'),
+    libgcc = run(CC, *core, '-print-libgcc-file-name').strip()
+    said = tool('stubs', '--cpu', cpu, '--keys', keys, '--libgcc', libgcc, '-o', at('.S'), *objects)
+    run(CC, *core, '-nostdlib', '-nostartfiles', '-Wl,-q', '-Wl,-e,0', '-Wl,-T' + os.path.join(SCRIPTS, 'kwmod.ld'),
         '-Wl,--no-warn-rwx-segments', '-Wl,--fatal-warnings', *objects, at('.S'), '-lgcc', '-o', at('.elf'))
-    tool('pack', '--cpu', 'cortex-m0', '--type', 'app', '--name', name, '--stack', '256', '-o', at('.kwm'), at('.elf'))
+    tool('pack', '--cpu', cpu, '--type', 'app', '--name', name, '--stack', '256', '-o', at('.kwm'), at('.elf'))
     return kwmod.Kwm(at('.kwm')), kwelf.Elf(at('.elf')), said.strip()
 
 
 class Board:
     """A machine that runs one firmware."""
 
-    def __init__(self, elf):
-        self.machine, self.elf = Machine(schedule='cycles'), kwelf.Elf(elf)
+    def __init__(self, elf, cpu):
+        self.machine, self.elf = Machine(schedule='cycles', cpu=cpu), kwelf.Elf(elf)
         self.machine.map_rom(0, 0x40000)                        # crt/link.ld
         self.machine.map_ram(0x20000000, 0x40000, fill=0xA5)
         self.machine.map_ram(0x10000000, 0x20000, fill=0xA5)
@@ -169,41 +171,48 @@ def main():
         print('no ' + CC)
         return 77
     with tempfile.TemporaryDirectory(prefix='kwcalls-') as temporary:
-        out = a.out or temporary
-        os.makedirs(out, exist_ok=True)
-        first, keys = firmware(out, 'first', '-Os')
-        moved, moved_keys = firmware(out, 'moved', '-O2', gap=1000)
-        lacking, _ = firmware(out, 'lacking', '-Os', without='fw_5')
-        with open(keys, encoding='utf-8') as f, open(moved_keys, encoding='utf-8') as g:
-            check('keys of the two firmwares', f.read() == g.read(), True)
-        forms = {'literal': module(out, 'literal', keys, '-mlong-calls'), 'veneer': module(out, 'veneer', keys)}
-        direct = None
-        for name, elf in (('first firmware', first), ('second firmware', moved)):
-            board = Board(elf)
-            own = exercise(board, board.elf.symbol, name)
-            direct = direct or own
-            for form, (m, module_elf, _) in forms.items():
-                for place, base in PLACES.items():
-                    where = f'{name}, {form}, {place}'
-                    check(f'{where}: load', board.load(m, base), 0)
-                    cycles = exercise(board, lambda n, base=base, module_elf=module_elf: base + module_elf.symbol(n), where)
-                    if name == 'first firmware':
-                        extra = {n: cycles[n] - own[n] for n in ('call1', 'call3', 'call5', 'three_calls')}
-                        print(f'{form:8s} {place}: ' + ', '.join(f'{n} {cycles[n]} ({extra[n]:+d})' for n in extra))
-                        calls = {n: 3 if n == 'three_calls' else 1 for n in extra}
-                        check(f'{where}: calls that cost more than {LIMIT} cycles too much',
-                              [n for n in extra if extra[n] > LIMIT * calls[n]], [] if form == 'literal' else list(extra))
-            check(f'{name}: no fault', board.stopped, None)
-        board = Board(lacking)
-        missing = {n: k for n, (k, _, _) in kwmod.Keys(keys).names.items()}['fw_5']
-        for form, (m, _, _) in forms.items():
-            check(f'firmware without fw_5, {form}', board.load(m, PLACES['code RAM']), missing)
-        print('direct   in the firmware: ' + ', '.join(f'{n} {direct[n]}' for n in ('call1', 'call3', 'call5', 'three_calls')))
-        for form, (m, _, said) in forms.items():
-            print(f'{form:8s} image {m.image}, {len(m.imports)} imports, {(len(m.data) - 44 - m.image) // 2} fix-ups; ' + said.split('\n')[-1])
-        check('a module with literals is smaller', forms['literal'][0].image < forms['veneer'][0].image, True)
+        for cpu in CPUS:
+            print(cpu)
+            exercise_cpu(cpu, os.path.join(a.out or temporary, cpu))
     print('FAILED' if bad else 'ok')
     return 1 if bad else 0
+
+
+def exercise_cpu(cpu, out):
+    """Both forms of the module in every firmware, on one CPU."""
+    os.makedirs(out, exist_ok=True)
+    first, keys = firmware(cpu, out, 'first', '-Os')
+    moved, moved_keys = firmware(cpu, out, 'moved', '-O2', gap=1000)
+    lacking, _ = firmware(cpu, out, 'lacking', '-Os', without='fw_5')
+    with open(keys, encoding='utf-8') as f, open(moved_keys, encoding='utf-8') as g:
+        check(f'{cpu}: keys of the two firmwares', f.read() == g.read(), True)
+    forms = {'literal': module(cpu, out, 'literal', keys, '-mlong-calls'), 'veneer': module(cpu, out, 'veneer', keys)}
+    direct = None
+    for name, elf in ((f'{cpu}, first firmware', first), (f'{cpu}, second firmware', moved)):
+        board = Board(elf, cpu)
+        own = exercise(board, board.elf.symbol, name)
+        direct = direct or own
+        for form, (m, module_elf, _) in forms.items():
+            for place, base in PLACES.items():
+                where = f'{name}, {form}, {place}'
+                check(f'{where}: load', board.load(m, base), 0)
+                cycles = exercise(board, lambda n, base=base, module_elf=module_elf: base + module_elf.symbol(n), where)
+                if elf == first:
+                    extra = {n: cycles[n] - own[n] for n in ('call1', 'call3', 'call5', 'three_calls')}
+                    print(f'  {form:8s} {place}: ' + ', '.join(f'{n} {cycles[n]} ({extra[n]:+d})' for n in extra))
+                    calls = {n: 3 if n == 'three_calls' else 1 for n in extra}
+                    check(f'{where}: calls that cost more than {LIMIT} cycles too much',
+                          [n for n in extra if extra[n] > LIMIT * calls[n]], [] if form == 'literal' else list(extra))
+        check(f'{name}: no fault', board.stopped, None)
+    board = Board(lacking, cpu)
+    missing = {n: k for n, (k, _, _) in kwmod.Keys(keys).names.items()}['fw_5']
+    for form, (m, _, _) in forms.items():
+        check(f'{cpu}: firmware without fw_5, {form}', board.load(m, PLACES['code RAM']), missing)
+    print('  direct   in the firmware: ' + ', '.join(f'{n} {direct[n]}' for n in ('call1', 'call3', 'call5', 'three_calls')))
+    for form, (m, _, said) in forms.items():
+        print(f'  {form:8s} image {m.image}, {len(m.imports)} imports, {(len(m.data) - 44 - m.image) // 2} fix-ups; ' +
+              said.split('\n')[-1])
+    check(f'{cpu}: a module with literals is smaller', forms['literal'][0].image < forms['veneer'][0].image, True)
 
 
 if __name__ == '__main__':

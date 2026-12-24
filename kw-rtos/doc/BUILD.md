@@ -46,6 +46,8 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | 보드 | 칩 | CPU 종류 | 코어 | 상태 |
 |------|----|----------|------|------|
 | `sim` | `sim` | `host` | 테스트마다 다름 | 호스트 테스트 |
+| `emu_m3` | `emu_m3` | `cortex-m3` | 2 | `scripts/kwemu`에서 실행: 예제와 커널 시험. 칩은 코어만 다른 `emu_m0` |
+| `emu_m3_s` | `emu_m3_s` | `cortex-m3` | 1 | 코어와 RAM이 적은 `emu_m3`. 한 코어의 시험과 ARMv7-M에만 있는 것의 시험 |
 | `emu_m0` | `emu_m0` | `cortex-m0` | 2 | `scripts/kwemu`에서 실행: 예제와 커널 시험 |
 | `emu_m0_s` | `emu_m0_s` | `cortex-m0` | 1 | 파생 예: 코어와 RAM이 적은 `emu_m0` |
 | `emu_m0p` | `emu_m0p` | `cortex-m0plus` | 2 | 파생 예: `VTOR`와 MPU가 있는 `emu_m0`. 스택 가드 시험 |
@@ -112,7 +114,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `check` | 호스트 테스트를 빌드하고 하나씩 실행 |
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어(UP), 소프트웨어 락, 락 IP |
 | `check-tools` | Python 도구, 소스 규칙, 테스트 목록, 빌드 시스템의 테스트 |
-| `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 모듈 로더 시험(`module.emu_m0`, `module.emu_m3`), 문자열 서식 시험(`emu.fmt`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m0`과 파생 보드의 `check-emu` |
+| `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 모듈 로더 시험(`module.emu_m0`, `module.emu_m3`), 문자열 서식 시험(`emu.fmt`, `emu.print`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m3`, `emu_m0`과 파생 보드의 `check-emu` |
 | `check-qemu` | `qemu_m3`, `qemu_m4f`, `qemu_m7f`의 `check-qemu`. QEMU가 없으면 빌드만 한다 |
 | `arm`, `modules` | `KW_CROSS_BOARD`의 이미지 전체와 크기 표, 예제 모듈 |
 | `test-modules-unicorn` | 예제 모듈을 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |
@@ -132,7 +134,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `export-report` | `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트. 모듈만을 위해 남은 코드의 크기는 빈 표로 한 번 더 링크해서 잰다 |
 | `<이미지>.sdk` | 모듈을 만드는 데 필요한 모든 것 (`EXPORTS`가 있는 이미지) |
 | `modules`, `test-modules-unicorn` | `modhost`를 빌드하는 보드에만 있다 |
-| `check-emu` | `emu_m0`과 파생 보드에만 있다. 시험 펌웨어를 시뮬레이터에서 실행 |
+| `check-emu` | `emu_m3`, `emu_m0`과 파생 보드에만 있다. 시험 펌웨어를 시뮬레이터에서 실행 |
 | `check-qemu`, `check-qemu-quick` | `qemu_*` 보드에만 있다. 시험 펌웨어를 QEMU에서 실행. 뒤의 것은 종류마다 하나씩 |
 
 `boards`의 결과는 보드마다 한 줄이다.
@@ -170,8 +172,8 @@ ctest --test-dir build/host-ubsan -R '^ipc\.c02$'
 보드 트리의 시험 펌웨어는 다음과 같이 돌린다.
 
 ```sh
-cmake --preset emu_m0-make
-cmake --build build/emu_m0-make --target check-emu
+cmake --preset emu_m3-make
+cmake --build build/emu_m3-make --target check-emu
 ```
 
 `emu.layout`과 `emu.layout_lto`는 같은 프로그램을 LTO 없이, 그리고 LTO로 링크해서, 링커 스크립트와 시작 규약이 약속한 것(`.data` 복사, `.bss` 지움, 스택 위치, 빈 메모리의 처음과 끝, 건드리면 안 되는 메모리)을 프로그램 안에서 확인한다. 밖에서는 다른 코어가 스택도 `VTOR`도 건드리지 않고 기다리는지 본다.
@@ -179,8 +181,18 @@ cmake --build build/emu_m0-make --target check-emu
 `emu.kern_*`는 커널 전체를 기계어로 돌린다 (`tests/target/kernel/`, 실행 스크립트는 `tests/emu/kernel/`). 펌웨어 앞에서 도는 코드는 작은 대역 `stub.S`가 맡는다. 부트 규약대로 다른 코어를 붙잡아 두고, 정보 블록을 쓰고, 예외를 넘겨 준다. 로더가 아니며 아무것도 읽어 오지 않는다. 0번지에 프로그램이 없는 실행에서는 `scripts/kwemu/bootstub.py`가 정보 블록을 써 준다 (`start=direct`). 블록이 없으면 펌웨어는 한 코어로만 돈다. `emu.smp_demo`는 예제를 리셋부터 돌린다. 하나만 돌리려면 다음과 같이 한다.
 
 ```sh
-ctest --test-dir build/emu_m0-make -R '^emu\.kern_app_2_SWLOCK_lockstep$' -V
+ctest --test-dir build/emu_m3-make -R '^emu\.kern_app_2_SWLOCK_lockstep$' -V
 ```
+
+보드마다 도는 시험이 다르다.
+
+| 보드 | 시험 |
+|------|------|
+| `emu_m3`, `emu_m0` | 1~4코어의 커널 전체를 락 방식마다, 코어 시작, 락 포화, 인터럽트 동기화, 모듈 메모리 정리. `emu_m3`에서는 `LDREX`/`STREX`(`NATIVE`), `BASEPRI`로 막는 커널, MPU 스택 가드도 |
+| `emu_m3_s`, `emu_m0_s` | 한 코어의 커널. `emu_m3_s`에서는 `tests/target/qemu/`의 ARMv7-M 시험(폴트 종류마다의 기록, 막는 범위, 우선순위, 한 코어의 `LDREX`/`STREX`)도 (`tests/target/kernel/v7m.cmake`) |
+| `emu_m0p` | `VTOR`, MPU 스택 가드 |
+
+버스에 전역 배타 모니터가 있을 때만 `NATIVE`를 쓸 수 있으므로, 실행 스크립트는 그 이미지에만 모니터를 붙인다. 다른 이미지는 모니터 없이 통과해야 한다.
 
 ## 설정
 
@@ -325,12 +337,12 @@ kw_add_image(hello
 kw_component(ring SOURCES ring.c INCLUDES include)
 ```
 
-지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board boot libc libgcc crc fmt posix_headers`다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `boot`는 시작 코드가 부르는 정보 블록 읽기이고 `crc`를 쓴다. 이미지에는 둘 다 적는다 (`KW_CFG_BOOT=0`이면 `boot`는 빠진다). `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. `posix_headers`는 사용자 프로그램의 표준 헤더(`lib/posix/include`)와 그 내보내기 줄이고, `KW_CFG_POSIX=1`인 이미지에만 들어간다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
+지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board boot libc libgcc crc fmt err print posix_headers`다. `shell`에는 `fmt`와 `err`가, `print`(`kw_printf()`)에는 `fmt`와 직렬 장치가 있어야 한다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `boot`는 시작 코드가 부르는 정보 블록 읽기이고 `crc`를 쓴다. 이미지에는 둘 다 적는다 (`KW_CFG_BOOT=0`이면 `boot`는 빠진다). `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. `posix_headers`는 사용자 프로그램의 표준 헤더(`lib/posix/include`)와 그 내보내기 줄이고, `KW_CFG_POSIX=1`인 이미지에만 들어간다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
 
 덧붙는 기능은 기본으로 꺼져 있다: `KW_CFG_FW`, `KW_CFG_SHELL`, `KW_CFG_FS`, `KW_CFG_MODULES`, `KW_CFG_DRIVER_MODULES`. 꺼진 기능의 컴포넌트는 목록에 적어도 컴파일하지 않는다. 쓰는 이미지가 `CONFIG`에 켠다. `shell`은 아직 `KW_CFG_MODULES=1`도 있어야 하고, 모듈로 오는 드라이버를 받으려면 `KW_CFG_DRIVER_MODULES=1`도 준다.
 
 ```cmake
-kw_add_image(console COMPONENTS ... fw fs littlefs module shell fmt SOURCES main.c
+kw_add_image(console COMPONENTS ... fw fs littlefs module shell fmt err SOURCES main.c
   CONFIG KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1)
 ```
 
@@ -377,6 +389,7 @@ kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 
 - `ALL`은 이미지에 코드가 있는 모든 묶음이다. 64비트 나눗셈(`libgcc64`, `libgcc64s`)만은 커서 이름을 함께 적어야 한다. 묶음 이름을 나열하면 그 묶음만 싣는다.
 - `EXPORTS_FOR`는 적은 모듈이 실제로 쓰는 이름만 표에 넣는다. 다른 모듈은 `KW_ENOSYM`으로 거절되고, 아무도 쓰지 않는 함수는 이미지에서 빠진다.
+- 모듈은 SDK의 헤더와 컴파일러 자체 헤더(`<stdint.h>` 등)만 본다 (`-nostdinc`). 도구에 딸린 C 라이브러리의 `<stdio.h>`는 찾지 못한다. 프로그램은 `kw_printf()`를 쓴다 ([애플리케이션 안내서](applications.md)).
 - `build/<트리>/images/<이미지>/sdk/`를 복사하면 이 트리 없이도 모듈을 빌드한다(`include(sdk/module.cmake)`, `kw_add_module(... SDK sdk ...)`).
 
 모듈 파일은 이름 대신 키를 갖는다. 키는 이름, 함수의 선언, 선언이 쓰는 구조체로 만든 해시다. 그래서 펌웨어를 다시 빌드해도 모듈 파일은 그대로 쓰고, 선언이나 구조체가 바뀐 함수를 쓰는 모듈만 거절된다. 출시한 펌웨어의 키를 `boards/<보드>/abi/<이미지>.keys`에 넣어 두면, 나가 있는 모듈을 깨뜨리는 변경에서 빌드가 멈춘다.

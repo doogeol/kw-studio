@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""kw_vfmt() (lib/utils/kw_fmt.c) as real Cortex-M0 machine code on scripts/kwemu: its texts, and what it costs.
+"""kw_vfmt() (lib/utils/kw_fmt.c) as real Cortex-M3 and Cortex-M0 machine code on scripts/kwemu: its texts, and what it
+costs.
 
   test_fmt_m0.py [--out DIR]
 
 The host tests (tests/lib/fmt) cover the conversions. Here are the points where the target differs: 32-bit pointers and
-arguments, 64-bit arguments at even word positions, the division of libgcc; and the limits of cycles (zero wait states),
-stack, code size and calls of flush(), each a little above the present value.
+arguments, 64-bit arguments at even word positions, on the Cortex-M0 the division of libgcc; and the limits of cycles
+(zero wait states), stack, code size and calls of flush(), each a little above the present value.
 
 The negative controls put a wrong expectation into each of these checks: the test fails if one of them is not noticed.
 
 Exit status: 0 good, 1 bad, 77 a compiler is missing."""
 import argparse
+import itertools
 import os
 import shutil
 import struct
@@ -21,10 +23,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [os.path.join(ROOT, 'scripts'), os.path.join(ROOT, 'tests', 'devicetree')]
 import dt_run                                                                   # noqa: E402
+from kwelf import Elf as KwElf                                                  # noqa: E402
 from kwemu import Machine, devices                                              # noqa: E402
 
 ARM_CC = 'arm-none-eabi-gcc'
-CFLAGS = ('-mcpu=cortex-m0 -mthumb -Os -std=c11 -ffreestanding -ffunction-sections -fdata-sections -nostdlib '
+CFLAGS = ('-mthumb -Os -std=c11 -ffreestanding -ffunction-sections -fdata-sections -nostdlib '
           '-Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef').split()
 RAM, SP, OUT, FMT, ARGS, STRINGS, BUFFER = (0x20000000 + n for n in (0, 0x20000, 0x30000, 0x30100, 0x30200, 0x30300, 0x31000))
 CAP = 32                                        # the buffer of printf() and of kw_shell_printf()
@@ -37,36 +40,44 @@ class AtTheEnd(bytes):
     """A string without a NUL whose last character is the last byte of RAM: reading on is a fault."""
 
 
-# format, arguments (int: a word, bytes: a string, tuple: one 64-bit number), text; limits: cycles, calls of flush()
+# format, arguments (int: a word, bytes: a string, tuple: one 64-bit number), text; limits: cycles on a Cortex-M3 and on a
+# Cortex-M0, calls of flush()
 CASES = [
-    ('%d', (12345,), '12345', 660, 1),
-    ('%d\n', (12345,), '12345\n', 760, 1),
-    ('%s %u %08x %s\n', (b'thread', 42, 0xBEEF, b'running'), 'thread 42 0000beef running\n', 2350, 1),
-    ('[%d|%s|%5d|%-5u|%04x|%c|%%]\n', (3, b'y', -42, 7, 0xAB, ord('z')), '[3|y|  -42|7    |00ab|z|%]\n', 3600, 1),
-    ('%-70s', (b'x',), 'x' + ' ' * 69, 1500, 3),
-    ('%05d %.*s %p', (-42, 2, b'abc', 0x20001234), '-0042 ab 20001234', 1900, 1),
-    ('%.3s|%.*s', (AtTheEnd(b'abc'), 2, AtTheEnd(b'bc')), 'abc|bc', 900, 1),
-    ('%d %q %d', (1, 2), '1 %q %d', 880, 1),
-    ('%d', (-2147483648,), '-2147483648', 1000, 1),
+    ('%d', (12345,), '12345', (530, 660), 1),
+    ('%d\n', (12345,), '12345\n', (610, 760), 1),
+    ('%s %u %08x %s\n', (b'thread', 42, 0xBEEF, b'running'), 'thread 42 0000beef running\n', (1850, 2350), 1),
+    ('[%d|%s|%5d|%-5u|%04x|%c|%%]\n', (3, b'y', -42, 7, 0xAB, ord('z')), '[3|y|  -42|7    |00ab|z|%]\n', (2830, 3600), 1),
+    ('%-70s', (b'x',), 'x' + ' ' * 69, (1170, 1500), 3),
+    ('%05d %.*s %p', (-42, 2, b'abc', 0x20001234), '-0042 ab 20001234', (1460, 1900), 1),
+    ('%.3s|%.*s', (AtTheEnd(b'abc'), 2, AtTheEnd(b'bc')), 'abc|bc', (740, 900), 1),
+    ('%d %q %d', (1, 2), '1 %q %d', (700, 880), 1),
+    ('%d', (-2147483648,), '-2147483648', (790, 1000), 1),
 ]
 CASES_LL = [
-    ('%d %lld %u', (1, (-2 ** 63,), 7), '1 -9223372036854775808 7', 4700, 1),
-    ('%llu %llX', ((2 ** 64 - 1,), (0x123456789ABCDEF0,)), '18446744073709551615 123456789ABCDEF0', 5200, 2),
-    ('%d', (-5,), '-5', 590, 1),
+    ('%d %lld %u', (1, (-2 ** 63,), 7), '1 -9223372036854775808 7', (2370, 4700), 1),
+    ('%llu %llX', ((2 ** 64 - 1,), (0x123456789ABCDEF0,)), '18446744073709551615 123456789ABCDEF0', (2660, 5200), 2),
+    ('%d', (-5,), '-5', (380, 590), 1),
 ]
-LIMITS = {0: {'bytes': 830, 'stack': 104}, 1: {'bytes': 1070, 'stack': 176}}
+CPUS = ('cortex-m3', 'cortex-m0')               # in the order of the limits
+LIMITS = {'cortex-m3': {0: {'bytes': 800, 'stack': 96}, 1: {'bytes': 930, 'stack': 104}},
+          'cortex-m0': {0: {'bytes': 830, 'stack': 104}, 1: {'bytes': 1070, 'stack': 176}}}
 
 
-def build(out, wide):
+# The functions above the formatter in the same file: test_print.py has their limits.
+ABOVE = ('kw_vsnprintf', 'kw_snprintf', 'kw_vprint', 'print_flush')
+
+
+def build(out, cpu, wide):
     """Returns the ELF file and the bytes of code and constants of kw_fmt.c."""
     objects = []
     for source in ('tests/emu/crt/start.S', 'tests/emu/fmt/fmt_m0.c', 'lib/utils/kw_fmt.c'):
         objects.append(os.path.join(out, f'{os.path.basename(source)}.{wide}.o'))
-        dt_run.must([ARM_CC, *CFLAGS, '-DKW_CFG_FMT_LL=%d' % wide, '-I' + os.path.join(ROOT, 'include'),
+        dt_run.must([ARM_CC, '-mcpu=' + cpu, *CFLAGS, '-DKW_CFG_FMT_LL=%d' % wide, '-I' + os.path.join(ROOT, 'include'),
                      '-c', os.path.join(ROOT, source), '-o', objects[-1]])
     elf = os.path.join(out, f'fmt_m0.{wide}.elf')
-    dt_run.must([ARM_CC, *CFLAGS, '-Wl,-T,' + os.path.join(ROOT, 'tests', 'emu', 'crt', 'link.ld'), *objects, '-lgcc', '-o', elf])
-    return elf, sum(section_sizes(objects[-1]))
+    dt_run.must([ARM_CC, '-mcpu=' + cpu, *CFLAGS, '-Wl,-T,' + os.path.join(ROOT, 'tests', 'emu', 'crt', 'link.ld'), *objects,
+                 '-lgcc', '-o', elf])
+    return elf, sum(section_sizes(objects[-1])) - sum(s.size for s in KwElf(objects[-1]).symbols if s.name in ABOVE)
 
 
 def section_sizes(path):
@@ -82,8 +93,8 @@ def section_sizes(path):
 
 
 class Formatter:
-    def __init__(self, elf):
-        self.machine = Machine(1, schedule='cycles')
+    def __init__(self, elf, cpu):
+        self.machine = Machine(1, schedule='cycles', cpu=cpu)
         self.machine.map_rom(0, 0x40000)        # tests/emu/crt/link.ld
         self.machine.map_ram(RAM, 0x40000, fill=0xA5)
         devices.Console(0x40000000).attach(self.machine)
@@ -160,22 +171,24 @@ def main():
     with tempfile.TemporaryDirectory(prefix='kwfmt-') as temporary:
         out = a.out or temporary
         os.makedirs(out, exist_ok=True)
-        for wide, cases in ((0, CASES), (1, CASES_LL)):
-            limit, deepest = LIMITS[wide], 0
-            elf, size = build(out, wide)
-            formatter = Formatter(elf)
-            for fmt, args, want, most, calls in cases:
-                measured = formatter.run(fmt, args)
+        for (at, cpu), (wide, cases) in itertools.product(enumerate(CPUS), ((0, CASES), (1, CASES_LL))):
+            limit, deepest = LIMITS[cpu][wide], 0
+            folder = os.path.join(out, cpu)
+            os.makedirs(folder, exist_ok=True)
+            elf, size = build(folder, cpu, wide)
+            formatter = Formatter(elf, cpu)
+            for fmt, args, want, cycles, calls in cases:
+                measured, most = formatter.run(fmt, args), cycles[at]
                 deepest = max(deepest, measured[3])
                 wrong = judge(measured, (want, most, calls, limit['stack']))
-                print(f'{fmt!r}: {measured[2]} cycles' + ''.join(f'\n  FAIL {w}' for w in wrong))
+                print(f'{cpu}: {fmt!r}: {measured[2]} cycles' + ''.join(f'\n  FAIL {w}' for w in wrong))
                 bad += len(wrong)
                 for control in ((want + '!', most, calls, 1024), (want, measured[2] - 1, calls, 1024),
                                 (want, None, calls + 1, 1024), (want, None, calls, measured[3] - 1)):
                     if not judge(measured, control):
                         print('  FAIL a negative control was not noticed')
                         bad += 1
-            print(f'KW_CFG_FMT_LL={wide}: {size} bytes, limit {limit["bytes"]}; {deepest} bytes of stack with take(), '
+            print(f'{cpu}, KW_CFG_FMT_LL={wide}: {size} bytes, limit {limit["bytes"]}; {deepest} bytes of stack with take(), '
                   f'limit {limit["stack"]}')
             bad += size > limit['bytes']
     print('FAILED' if bad else 'ok')

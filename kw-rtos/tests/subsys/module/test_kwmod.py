@@ -1079,7 +1079,8 @@ class Samples(ModuleCase):
         """They compile and name declared functions for every kind; the samples find all their imports among them."""
         for cpu in FLAGS:
             have = self.lines_of_the_tree(cpu, 't')
-            self.assertLess({'kw_thread_notify', 'kw_timer_start', 'kw_atomic_rmw', 'kw_heap_alloc', 'memcpy', 'kw_shell_printf', 'demo_report', 'kw_mod_load', 'exit'}, set(have))
+            self.assertLess({'kw_thread_notify', 'kw_timer_start', 'kw_atomic_rmw', 'kw_heap_alloc', 'memcpy', 'kw_shell_printf', 'demo_report', 'kw_mod_load', 'kw_app_exit'}, set(have))
+            self.assertNotIn('exit', have)
             self.assertEqual('__aeabi_uidiv' in have, cpu.startswith('cortex-m0'))
             for name in self.NAMES:
                 self.sample(cpu, name, self.path('t.keys'))

@@ -12,7 +12,7 @@ set(KW_TEST_BACKEND_VARIANTS
 set(KW_TEST_POOL ${KW_ROOT}/tests/harness/kw_test_pool.c)      # for areas that include kw_test_pool.h
 # For areas without the component kernel: the calls that drivers use, on one host thread (kw_stub_kernel.h).
 set(KW_TEST_STUB_KERNEL ${KW_ROOT}/tests/harness/kw_stub_kernel.c)
-set(KW_TEST_COMPONENTS kernel work fw fs littlefs module crc shell fmt arch arch_kernel arch_common soc)
+set(KW_TEST_COMPONENTS kernel work fw fs littlefs module crc shell fmt err arch arch_kernel arch_common soc)
 set(KW_TEST_LOCK "" CACHE FILEPATH "Lock file of the host tests; empty: one per user in the temporary directory")
 
 # kw_add_host_test(<area> SOURCES <file>... [VARIANTS <name>...] [EXPECT FAIL|TIMEOUT]

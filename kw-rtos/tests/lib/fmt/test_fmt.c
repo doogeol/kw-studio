@@ -2,11 +2,12 @@
  * (a buffer that is emptied, a buffer that ends), and what must not be read or written. */
 #include <limits.h>
 #include <kw/fmt.h>
+#include <kw/kw_err.h>
 #include "kw_test.h"
 
 #define GUARD 0x5A
 
-/* As vsnprintf() of the POSIX layer does it: no flush(), one byte kept back for the NUL. */
+/* As kw_vsnprintf() does it: no flush(), one byte kept back for the NUL. */
 static int to_string(char *buf, uint32_t size, const char *fmt, ...)
 {
     uint32_t cap = size - 1 < 65535u ? size - 1 : 65535u;
@@ -22,7 +23,7 @@ static int to_string(char *buf, uint32_t size, const char *fmt, ...)
     return n;
 }
 
-/* As printf() of the POSIX layer does it: pieces of at most `cap` characters to a writer that can fail. */
+/* As kw_vprint() does it: pieces of at most `cap` characters to a writer that can fail. */
 struct sink {
     struct kw_fmt_out o;
     char buf[32];
@@ -77,58 +78,49 @@ static int to_sink(struct sink *k, uint32_t cap, uint32_t fail_at, const char *f
     return k->err ? -1 : n;
 }
 
-/* The text and the returned length, through both kinds of output. */
+/* The two calls above kw_vfmt(). Without the attribute of kw_snprintf(): the texts hold formats that the compiler warns of. */
+static int (*text_of)(char *buf, size_t size, const char *fmt, ...) = kw_snprintf;
+
+static char printed[600];
+static uint32_t printed_len, print_calls, print_fail;           /* print_fail: number of the call that fails, from 1; 0: none */
+
+static int print_piece(void *ctx, const char *buf, uint32_t len)
+{
+    CHECK(ctx == printed && len >= 1u && len <= 32u);
+    if (++print_calls == print_fail)
+        return KW_EIO;
+    CHECK(print_fail == 0u || print_calls < print_fail);        /* no piece behind the one that failed */
+    if (printed_len + len <= sizeof(printed))
+        memcpy(printed + printed_len, buf, len);
+    printed_len += len;
+    return (int)len;                                            /* a positive result is no error */
+}
+
+static int print_text(const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    printed_len = print_calls = 0;
+    va_start(ap, fmt);
+    n = kw_vprint(print_piece, printed, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+/* The text and the returned length, through both kinds of output and through the two calls above them. */
 #define EXPECT_TEXT(want, ...) do { \
         char b_[128]; \
         struct sink k_; \
         CHECK(to_string(b_, sizeof(b_), __VA_ARGS__) == (int)strlen(want) && strcmp(b_, want) == 0); \
         CHECK(to_sink(&k_, 7, 0, __VA_ARGS__) == (int)strlen(want) && strcmp(k_.text, want) == 0); \
+        CHECK(text_of(b_, sizeof(b_), __VA_ARGS__) == (int)strlen(want) && strcmp(b_, want) == 0); \
+        CHECK(print_text(__VA_ARGS__) == (int)strlen(want) && printed_len == strlen(want) && memcmp(printed, want, printed_len) == 0); \
     } while (0)
 
 static void test_fmt_conversions(void)
 {
-    static const char open_end[3] = { 'a', 'b', 'c' };          /* no NUL */
-
-    EXPECT_TEXT("[3|y|  -42|7    |00ab|z|%]", "[%d|%s|%5d|%-5u|%04x|%c|%%]", 3, "y", -42, 7u, 0xabu, 'z');
-    EXPECT_TEXT("", "%s", "");
-    EXPECT_TEXT("plain", "plain");
-    EXPECT_TEXT("0", "%d", 0);
-    EXPECT_TEXT("-1", "%i", -1);
-    EXPECT_TEXT("2147483647 -2147483648", "%d %d", INT_MAX, INT_MIN);
-    EXPECT_TEXT("4294967295", "%u", UINT_MAX);
-    EXPECT_TEXT("0 ffffffff", "%x %x", 0u, UINT_MAX);
-    EXPECT_TEXT("deadbeef DEADBEEF", "%x %X", 0xdeadbeefu, 0xdeadbeefu);
-    EXPECT_TEXT("9 a f 10 9 A F 10", "%x %x %x %x %X %X %X %X", 9u, 10u, 15u, 16u, 9u, 10u, 15u, 16u);
-    /* zeros: the sign first */
-    EXPECT_TEXT("-0042", "%05d", -42);
-    EXPECT_TEXT("00042", "%05d", 42);
-    EXPECT_TEXT("-42", "%03d", -42);
-    EXPECT_TEXT("-42", "%02d", -42);
-    EXPECT_TEXT("-42", "%0d", -42);
-    EXPECT_TEXT("-2147483648", "%011d", INT_MIN);
-    EXPECT_TEXT("-02147483648", "%012d", INT_MIN);
-    EXPECT_TEXT("0000BEEF", "%08X", 0xbeefu);
-    /* width and alignment */
-    EXPECT_TEXT("[  -42][-42  ]", "[%5d][%-5d]", -42, -42);
-    EXPECT_TEXT("[-42  ][-42  ]", "[%-05d][%0-5d]", -42, -42);
-    EXPECT_TEXT("[   ab][ab   ][ab]", "[%5s][%-5s][%1s]", "ab", "ab", "ab");
-    EXPECT_TEXT("[   ab]", "[%05s]", "ab");
-    EXPECT_TEXT("[  z][z  ][  z]", "[%3c][%-3c][%03c]", 'z', 'z', 'z');
-    EXPECT_TEXT("[        42]", "[%10u]", 42u);
-    EXPECT_TEXT("[   7][7   ][7   ]", "[%*d][%*d][%-*d]", 4, 7, -4, 7, 4, 7);
-    /* precision */
-    EXPECT_TEXT("[abc][ab][][]", "[%.3s][%.3s][%.0s][%.s]", "abcdef", "ab", "abc", "abc");
-    EXPECT_TEXT("[  abc][abc  ]", "[%5.3s][%-5.3s]", "abcdef", "abcdef");
-    EXPECT_TEXT("[ab][abcdef]", "[%.*s][%.*s]", 2, "abcdef", -1, "abcdef");
-    EXPECT_TEXT("[    ab]", "[%*.*s]", 6, 2, "abcdef");
-    EXPECT_TEXT("abc", "%.3s", open_end);
-    EXPECT_TEXT("[(null)][(nu]", "[%s][%.3s]", (const char *)NULL, (const char *)NULL);
-    EXPECT_TEXT("[   42]", "[%5.3d]", 42);                      /* no meaning for a number here */
-    /* lengths, pointer */
-    EXPECT_TEXT("-5 6 7 8 9", "%ld %lu %zu %hu %hhu", (long)-5, 6ul, (size_t)7, 8u, 9u);
-    EXPECT_TEXT("0000beef", "%p", (void *)0xbeef);
-    EXPECT_TEXT("00000000 12345678", "%p %-12p", NULL, (void *)0x12345678);
-    EXPECT_TEXT("100%", "%d%%", 100);
+#include "fmt_texts.h"
 }
 
 static void test_fmt_unknown(void)
@@ -314,6 +306,32 @@ static void test_fmt_random(void)
     CHECK(bad == 0);
 }
 
+/* kw_vsnprintf() for every size against the host, kw_vprint() at the borders of its buffer, and the first error of put(). */
+static void test_text_calls(void)
+{
+    static const char *const formats[] = { "%s", "x%d", "%-10s|", "%s%%" };
+    char have[64], want[64];
+    size_t size;
+    uint32_t i, n;
+
+    for (size = 0; size < 24; size++) {
+        memset(have, GUARD, sizeof(have));
+        memset(want, GUARD, sizeof(want));
+        CHECK(kw_snprintf(have, size, "%s=%d/%04x", "level", -17, 0xabu) == snprintf(want, size, "%s=%d/%04x", "level", -17, 0xabu));
+        CHECK(memcmp(have, want, sizeof(have)) == 0);
+    }
+    CHECK(kw_snprintf(NULL, 0, "%s", formats[2]) == 6);
+    CHECK(text_of(have, 70000, "%s", "whole") == 5 && strcmp(have, "whole") == 0);      /* larger than the formatter counts */
+    for (n = 0; n <= 100u; n++) {
+        CHECK(print_text("%*s", (int)n, "") == (int)n && printed_len == n && print_calls == (n + 31u) / 32u);
+        for (i = 0; i < n; i++)
+            CHECK(printed[i] == ' ');
+    }
+    for (print_fail = 1; print_fail <= 4u; print_fail++)
+        CHECK(print_text("%100s", "") == KW_EIO && print_calls == print_fail && printed_len == 32u * (print_fail - 1u));
+    print_fail = 0;
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_fmt_conversions)
     KW_TEST(test_fmt_unknown)
@@ -324,4 +342,5 @@ KW_TESTS_BEGIN
     KW_TEST(test_fmt_flush)
     KW_TEST(test_fmt_stuck)
     KW_TEST(test_fmt_random)
+    KW_TEST(test_text_calls)
 KW_TESTS_END

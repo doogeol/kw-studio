@@ -1,8 +1,9 @@
 # The kernel and the start code as machine code on scripts/kwemu. stub.S stands for whatever runs before a firmware: it
 # parks the other cores, writes the information block and enters the image. Runners: tests/emu/kernel/.
 #
-# Every test runs on the board that describes its machine: emu_m0 has everything that needs several cores, a board with
-# one core the kernel on that one, a board with the stack guard the guard and the start through VTOR.
+# Every test runs on the board that describes its machine: emu_m0 and emu_m3 have everything that needs several cores, a
+# board with one core the kernel on that one, a board whose cores have an MPU the guard and the start through VTOR. What
+# only ARMv7-M has: ../v7m.
 set(stub ${CMAKE_CURRENT_BINARY_DIR}/stub.elf)
 add_custom_command(OUTPUT ${stub}
   COMMAND ${CMAKE_C_COMPILER} -mcpu=cortex-m0 -mthumb -nostdlib -Wl,-Ttext=0,--entry=0,--fatal-warnings
@@ -54,33 +55,53 @@ endfunction()
 kern_image(kern_app_1 app.c 1)
 kern_test(kern_app_1 run_kernel.py kern_app_1)
 
-if(KW_BOARD STREQUAL "emu_m0p")
-  # Cortex-M0+: VTOR, MPU.
+# ---- how deep the handlers of the kernel and of three priorities of device lines go; the rule for the size of the handler
+# stack in drivers/core/kw_irq.c rests on it
+set(hstack DT_OVERLAYS lines.overlay.dts CONFIG KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_CPU_HZ=24000000)
+kern_image(kern_hstack_1 hstack.c 1 ${hstack})
+set(deepest --limit line=184 --limit one-level=512)       # the numbers of that rule
+kern_test(kern_hstack_1 run_stack.py kern_hstack_1 ${deepest})
+
+if(KW_BOARD MATCHES "^emu_m(0p|3)$")
+  # Cortex-M0+ and M3: VTOR, MPU. The board emu_m0p has the guard in every image.
+  set(guard CONFIG KW_CFG_MPU_STACK_GUARD=1 KW_CFG_IDLE_STACK_SIZE=192)
   foreach(cores 1 2)
     foreach(frame 1 2 3 5)
-      kern_image(kern_guard_${cores}_${frame} guard.c ${cores})
+      kern_image(kern_guard_${cores}_${frame} guard.c ${cores} ${guard})
       kern_defines(kern_guard_${cores}_${frame} FRAME_WORDS=${frame})
       kern_test(kern_guard_${cores}_${frame} run_guard.py kern_guard_${cores}_${frame})
     endforeach()
   endforeach()
   # A thread with too little stack for a switch goes, not the system: every room between the stack pointer and the guard.
-  kern_image(kern_edge edge.c 1)
+  kern_image(kern_edge edge.c 1 ${guard})
   kern_test(kern_edge run_checks.py kern_edge expect=failed_at:0,survived:392,removed:128)
   # The complete kernel with a guard that moves at every switch; the cores wait in the stub or in the image itself.
-  kern_image(kern_app_2 app.c 2)
+  kern_image(kern_app_2 app.c 2 ${guard})
   foreach(scenario plain direct)
     kern_test(kern_app_2_${scenario} run_kernel.py kern_app_2 --scenario ${scenario})
   endforeach()
   # The second core belongs to no image: it stays in the kw_arch_park of this one.
   kern_test(kern_app_1_direct run_kernel.py kern_app_1 --scenario direct)
 endif()
-if(NOT KW_BOARD STREQUAL "emu_m0")
+if(KW_CPU_ISA STREQUAL "v7m")
+  include(v7m.cmake)
+endif()
+if(NOT KW_BOARD MATCHES "^emu_m[03]$")
   return()
 endif()
 
-# ---- the whole kernel on 2 to 4 cores, with both locks; what core 0 may find when it starts the others
+kern_image(kern_hstack_2 hstack.c 2 ${hstack})
+kern_test(kern_hstack_2 run_stack.py kern_hstack_2 ${deepest})
+
+# What the cores may share a word with. LDREX and STREX: the runner gives the bus a global exclusive monitor.
+set(backends SWLOCK SYNCLOCK)
+if(KW_CPU_ISA STREQUAL "v7m")
+  list(APPEND backends NATIVE)
+endif()
+
+# ---- the whole kernel on 2 to 4 cores, with every lock; what core 0 may find when it starts the others
 foreach(cores 2 3 4)
-  foreach(backend SWLOCK SYNCLOCK)
+  foreach(backend ${backends})
     set(app kern_app_${cores}_${backend})
     kern_image(${app} app.c ${cores} CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})
     foreach(schedule lockstep cycles random)
@@ -94,6 +115,14 @@ foreach(cores 2 3 4)
   foreach(schedule lockstep cycles)
     kern_test(kern_sat_${cores}_${schedule} run_sat.py kern_sat_${cores} --schedule ${schedule} --pauses 8)
   endforeach()
+  if(NATIVE IN_LIST backends)
+    # With the ticket lock, which is not the default here: a test-and-set word starves the third core.
+    kern_image(kern_sat_native_${cores} sat.c ${cores}
+               CONFIG KW_CFG_ARM_SYSTICK=0 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE KW_CFG_KLOCK_FAIR=1)
+    foreach(schedule lockstep cycles)
+      kern_test(kern_sat_native_${cores}_${schedule} run_sat.py kern_sat_native_${cores} --schedule ${schedule} --pauses 8)
+    endforeach()
+  endif()
   # The compiled lock against the model: its words lie in a region of their own, which the test watches.
   kern_image(kern_conf_${cores} sat.c ${cores} CONFIG KW_CFG_ARM_SYSTICK=0 DT_OVERLAYS shared.overlay.dts)
   kern_test(kern_conform_${cores} test_conform.py kern_conf_${cores})
@@ -176,7 +205,7 @@ foreach(gap 300 350 400 600)                             # 300: the interrupt co
             expect=v_start:0,v_end:0,v_late:0,v_alone:0,rounds:3000,served:+)
 endforeach()
 # A blocking call while the inter-processor interrupt of another core is still on its way.
-foreach(backend SWLOCK SYNCLOCK)
+foreach(backend ${backends})
   kern_image(kern_ipi_${backend} ipi.c 2 CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})
   foreach(late 0 300 1000)
     kern_test(kern_ipi_${backend}_${late} run_checks.py kern_ipi_${backend} ipi=${late} expect=rounds:3000,woken:+)
@@ -199,6 +228,10 @@ kern_test(kern_range_2_ipi300 run_checks.py kern_range_2 ipi=300
 # ---- kw_atomic_set() against kw_atomic_add() of the other core, and the control that shows what a plain store does
 kern_image(kern_setrace setrace.c 2 CONFIG KW_CFG_ARM_SYSTICK=0)
 kern_test(kern_setrace run_checks.py kern_setrace expect=sets:2000,lost:0 steps=20000000)
+if(NATIVE IN_LIST backends)                              # here a plain store is enough
+  kern_image(kern_setrace_native setrace.c 2 CONFIG KW_CFG_ARM_SYSTICK=0 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE)
+  kern_test(kern_setrace_native run_checks.py kern_setrace_native expect=sets:2000,lost:0 steps=20000000)
+endif()
 kern_image(kern_setrace_control setrace.c 2 CONFIG KW_CFG_ARM_SYSTICK=0)
 kern_defines(kern_setrace_control PLAIN_SET)
 kern_test(kern_setrace_control run_checks.py kern_setrace_control expect=sets:2000,lost:+ steps=20000000)
@@ -207,3 +240,6 @@ kern_test(kern_setrace_control run_checks.py kern_setrace_control expect=sets:20
 kern_image(kern_selftest first.c 2 CONFIG KW_CFG_ATOMIC_SELFTEST=1 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SYNCLOCK)
 kern_test(kern_selftest run_checks.py kern_selftest expect=r_first:0)
 kern_test(kern_selftest_control run_checks.py kern_selftest cell=open exit=0xF005)
+if(NATIVE IN_LIST backends)                              # and a bus without the monitor that LDREX and STREX need
+  kern_test(kern_selftest_native run_checks.py kern_app_2_NATIVE monitor=no exit=0xF005)
+endif()

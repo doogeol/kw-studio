@@ -223,6 +223,9 @@ static void check_lines(void)
 #if KW_CFG_NUM_CORES > 1
     if (kw_arch_irq_enable(KW_DT_IPI_IRQ, 1) != KW_EINVAL)
         finish(0xE00B);
+    /* The inter-processor interrupt must not preempt a device handler: kw_arch_irq_sync() relies on it. */
+    if (kw_arch_irq_enable(TEST_LINE, KW_DT_IPI_IRQ_PRIO + 1u) != KW_EINVAL)
+        finish(0xE013);
 #endif
     if (KW_ARCH_NUM_IRQS <= TEST_LINE) {                /* one core, no device in the devicetree: no vector for it */
         if (kw_arch_irq_enable(TEST_LINE, 1) != KW_EINVAL)

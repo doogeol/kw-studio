@@ -112,10 +112,11 @@ class Check(ToolTest):
                  'subsys/s.c': ('#ifdef KW_CFG_TICKLESS', 'option-form'), 'include/kw/kw_shell.h': ('#define KW_CFG_SHELL_LINE 80', 'option-place'),
                  'drivers/dma/d.c': ('#ifdef KW_SOC_KWREF_ARM_R1', 'chip-name'), 'subsys/b.c': ('if (!strcmp(name, "ref-x"))', None),
                  'lib/l.c': ('#if defined(BOARD_REF_M3)', 'chip-name'), 'kernel/CMakeLists.txt': ('if(KW_ARCH STREQUAL "ref_m3")', 'chip-name'),
-                 'subsys/x/x.cmake': ('if(KW_SOC MATCHES "x")', 'chip-name'), 'soc/kwref_arm/soc.c': ('#include "kw_soc.h"', 'soc-include')}
+                 'subsys/x/x.cmake': ('if(KW_SOC MATCHES "x")', 'chip-name'), 'samples/a/a.c': ('#include <stdio.h>', 'native-first'), 'soc/kwref_arm/soc.c': ('#include "kw_soc.h"', 'soc-include')}
         clean = {'arch/arm/a.c': '__atomic_load_n', 'include/kw/kw_atomic.h': '__atomic_load_n(a, 0) kw_atomic_t', 'include/kw/kw_config.h': '#ifndef KW_CFG_A\n#define KW_CFG_A 1\n', 'kernel/b.c': '#if KW_CFG_TICKLESS',
                  'drivers/dma/e.c': '#if KW_SOC_HAS_GLOBAL_MONITOR', 'subsys/sim.c': 'kw_sim_boot(1); pref_m30 = 1;', 'soc/kwref_arm/soc.c': '#include <kw_soc.h>',
-                 'boards/ref_m3/board.cmake': '# ref_m3', 'soc/ref_m3/x': ''}
+                 'boards/ref_m3/board.cmake': '# ref_m3', 'soc/ref_m3/x': '', 'samples/a/b.c': '#include <string.h>\n#include <kw/app.h>',
+                 'tests/t.c': '#include <stdio.h>'}
         cases['boards/ref_m3/board.cmake'] = ('#', None)
         cases['kernel/c.h'] = ('_Atomic uint32_t a;', 'atomic-builtin')
         cases['subsys/x/d.c'] = ('#include <stdatomic.h>', 'atomic-builtin')
@@ -129,12 +130,21 @@ class Check(ToolTest):
         for name, (_, rule) in cases.items():
             if rule:
                 self.assertIn(f'{name}:2: {rule}:', r.stderr)
-        self.assertEqual(len(r.stderr.strip().split('\n')), 11)
+        self.assertEqual(len(r.stderr.strip().split('\n')), 12)
         for rule in {rule for _, rule in cases.values() if rule}:       # a rule alone finds its own cases only
             r = self.run_tool('kwcheck.py', 'sources', self.path('u'), '--rule', rule)
             self.expect(r, 1)
             self.assertEqual({line.split(': ')[3] for line in r.stderr.strip().split('\n')}, {rule})
         self.expect(self.run_tool('kwcheck.py', 'sources', self.path('nowhere')), 2, 'nowhere: none of the directories')
+
+    def test_native_first(self):
+        """No header of a system that kw-rtos is not, in any form of the line."""
+        headers = ('stdio.h', 'unistd.h', 'pthread.h', 'errno.h', 'fcntl.h', 'semaphore.h', 'time.h', 'sys/stat.h', 'sys/types.h')
+        for i, header in enumerate(headers):
+            self.write(f'n/samples/s{i}/a.c', f'# include "{header}"\n#include <{header}>\n')
+        r = self.run_tool('kwcheck.py', 'sources', self.path('n'), '--rule', 'native-first')
+        self.expect(r, 1)
+        self.assertEqual(r.stderr.count('native-first:'), 2 * len(headers))
 
     def removed(self, *args):
         return self.run_tool('kwcheck.py', 'sources', self.path('r'), *args)

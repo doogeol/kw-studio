@@ -1,5 +1,6 @@
-/* kw-rtos: text formatting (kw/fmt.h). */
+/* kw-rtos: formatted text without a device (kw/fmt.h). The device part is kw_print.c. */
 #include <kw/fmt.h>
+#include <kw/kw_export.h>
 
 #if KW_CFG_FMT_LL
 typedef uint64_t num_t;
@@ -203,3 +204,78 @@ int kw_vfmt(struct kw_fmt_out *o, const char *fmt, va_list ap)
         (void)o->flush(o);
     return (int)total;
 }
+
+int kw_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap)
+{
+    struct kw_fmt_out o;
+    int n;
+
+    o.buf = buf;
+    o.len = 0;
+    o.cap = (uint16_t)(size == 0 ? 0u : size - 1u > 65535u ? 65535u : size - 1u);
+    o.flush = NULL;
+    o.ctx = NULL;
+    n = kw_vfmt(&o, fmt, ap);
+    if (size != 0)
+        buf[o.len] = '\0';
+    return n;
+}
+
+int kw_snprintf(char *buf, size_t size, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = kw_vsnprintf(buf, size, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+#define PRINT_BUF 32u                   /* kw_print_fn promises it */
+
+struct print_out {
+    struct kw_fmt_out o;
+    kw_print_fn put;
+    void *ctx;
+    int err;                            /* first negative result of put(), or 0 */
+    char buf[PRINT_BUF];
+};
+
+static int print_flush(struct kw_fmt_out *o)
+{
+    struct print_out *p = o->ctx;
+
+    if (o->len != 0 && p->err == 0) {
+        int r = p->put(p->ctx, o->buf, o->len);
+
+        if (r < 0)
+            p->err = r;
+    }
+    o->len = 0;
+    return 0;
+}
+
+int kw_vprint(kw_print_fn put_text, void *ctx, const char *fmt, va_list ap)
+{
+    struct print_out p;                 /* set field by field: buf needs no value */
+    int n;
+
+    p.o.buf = p.buf;
+    p.o.len = 0;
+    p.o.cap = PRINT_BUF;
+    p.o.flush = print_flush;
+    p.o.ctx = &p;
+    p.put = put_text;
+    p.ctx = ctx;
+    p.err = 0;
+    n = kw_vfmt(&p.o, fmt, ap);
+    return p.err < 0 ? p.err : n;
+}
+
+/* ---- exports for loadable modules ------------------------------------------------------------------ */
+KW_EXPORT_HEADER(text, "kw/fmt.h");
+KW_EXPORT_ATTR(text, kw_vfmt, kw_vfmt, "nodecl");               /* a va_list has no declaration that a key can cover */
+KW_EXPORT_ATTR(text, kw_vsnprintf, kw_vsnprintf, "nodecl");
+KW_EXPORT(text, kw_snprintf);
+KW_EXPORT_ATTR(text, kw_vprint, kw_vprint, "nodecl");

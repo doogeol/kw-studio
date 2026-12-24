@@ -77,9 +77,7 @@ int atoi(const char *s)
     return (int)strtol(s, NULL, 10);
 }
 
-#if KW_CFG_POSIX_TIER2                          /* a program reaches them with the POSIX layer only */
 KW_EXPORT_HEADER(libc, "stdlib.h");
 KW_EXPORT(libc, strtoul);
 KW_EXPORT(libc, strtol);
 KW_EXPORT(libc, atoi);
-#endif

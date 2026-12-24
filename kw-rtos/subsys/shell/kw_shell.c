@@ -55,36 +55,12 @@ void kw_shell_printf(kw_shell_t *sh, const char *fmt, ...)
 KW_EXPORT(shell, kw_shell_printf);
 
 /* ---- helpers ----------------------------------------------------------- */
-const char *kw_shell_strerror(int r)
-{
-    switch (r) {
-    case KW_OK:       return "ok";
-    case KW_ETIMEOUT: return "timeout";
-    case KW_EAGAIN:   return "would block";
-    case KW_EINVAL:   return "invalid argument";
-    case KW_EISR:     return "not allowed here";
-    case KW_EPERM:    return "not permitted";
-    case KW_ENOMEM:   return "out of memory";
-    case KW_EBUSY:    return "busy";
-    case KW_EEXIST:   return "already exists";
-    case KW_ENOEXEC:  return "not a valid module";
-    case KW_EVERSION: return "built for another CPU or module ABI";
-    case KW_ENOENT:   return "no such file or directory";
-    case KW_ENOSPC:   return "no space left";
-    case KW_EIO:      return "I/O error";
-    case KW_ENODEV:   return "no such device";
-    case KW_ENOTSUP:  return "not supported";
-    case KW_ENOSYM:   return "module needs a symbol this firmware does not have";
-    }
-    return "failed";
-}
-
 static int report(kw_shell_t *sh, int r)
 {
     if (r == KW_OK)
         kw_shell_puts(sh, "ok\n");
     else
-        kw_shell_printf(sh, "error: %s (%d)\n", kw_shell_strerror(r), r);
+        kw_shell_printf(sh, "error: %s (%d)\n", kw_err_text(r), r);
     return r;
 }
 

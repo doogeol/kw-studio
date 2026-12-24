@@ -22,7 +22,7 @@ function(kw_add_module_v1 name firmware)
   target_link_libraries(${name}_elf PRIVATE ${sdk} -lgcc)
   # Every reference is PC-relative or a plain 32-bit word.
   target_compile_options(${name}_elf PRIVATE
-    -mlong-calls -mword-relocations -fno-common
+    -DKW_MODULE_BUILD=1 -mlong-calls -mword-relocations -fno-common
     -fno-unwind-tables -fno-asynchronous-unwind-tables)
   target_link_options(${name}_elf PRIVATE
     -nostdlib -nostartfiles -Wl,-q -Wl,-T${script}

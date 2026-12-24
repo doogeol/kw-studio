@@ -1,0 +1,73 @@
+/* kw-rtos: formatted text to a serial device and to the console (kw/fmt.h). Component print. */
+#include "devicetree_generated.h"
+#include <kw/fmt.h>
+#include <kw/kw_config.h>
+#include <kw/kw_err.h>
+#include <kw/kw_export.h>
+
+KW_EXPORT_HEADER(text, "kw/fmt.h");
+
+#if KW_CFG_DRIVER_MODEL
+#include <kw/drivers/serial.h>
+#ifdef KW_DT_CLASS_SERIAL
+#define HAVE_SERIAL (KW_DT_CLASS_SERIAL > 0)
+#endif
+#endif
+#ifndef HAVE_SERIAL
+#define HAVE_SERIAL 0
+#endif
+
+#if HAVE_SERIAL
+
+static int put_serial(void *ctx, const char *buf, uint32_t len)
+{
+    return kw_serial_write_text(ctx, buf, len);
+}
+
+int kw_serial_vprintf(const struct kw_device *dev, const char *fmt, va_list ap)
+{
+    int held = kw_serial_line_lock();
+    int n = kw_vprint(put_serial, (void *)(uintptr_t)dev, fmt, ap);
+
+    kw_serial_line_unlock(held);
+    return n;
+}
+KW_EXPORT_ATTR(text, kw_serial_vprintf, kw_serial_vprintf, "nodecl");       /* va_list */
+
+int kw_serial_printf(const struct kw_device *dev, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = kw_serial_vprintf(dev, fmt, ap);
+    va_end(ap);
+    return n;
+}
+KW_EXPORT(text, kw_serial_printf);
+
+#elif KW_CFG_DRIVER_MODEL
+/* No serial device, so the serial class is not in the image and no program file can use one: only an application of the
+ * firmware that asks for the console links with this. */
+const struct kw_device *kw_console_dev(void)
+{
+    return NULL;
+}
+#endif
+
+int kw_printf(const char *fmt, ...)
+{
+#if HAVE_SERIAL && defined(KW_DT_CONSOLE)
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = kw_serial_vprintf(KW_DT_CONSOLE, fmt, ap);
+    va_end(ap);
+    return n;
+#else
+    (void)fmt;
+    return KW_ENODEV;
+#endif
+}
+KW_EXPORT(text, kw_printf);

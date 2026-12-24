@@ -86,7 +86,7 @@ static int result(kw_shell_t *sh, int r, uint32_t key)
     if (r == KW_OK)
         kw_shell_puts(sh, "ok\n");
     else
-        kw_shell_printf(sh, "error: %s (%d)", kw_shell_strerror(r), r);
+        kw_shell_printf(sh, "error: %s (%d)", kw_err_text(r), r);
     if (r == KW_ENOSYM)
         kw_shell_printf(sh, " import 0x%08x", key);
     if (r != KW_OK)

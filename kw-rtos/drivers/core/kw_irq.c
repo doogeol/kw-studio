@@ -7,8 +7,11 @@
 
 /* The handler stack holds the handlers of the kernel and of one priority level of device lines (184 B). A line of another
  * level preempts, so each further level needs its own 184 B and an exception frame of 32 B, 104 B with the FPU. With the
- * time of the kernel from a device ("kw,system-timer") a handler of that device nests, too. The numbers are estimates until
- * the high-water marks have been measured. Not on RISC-V, where handlers do not nest, and not on the host. */
+ * time of the kernel from a device ("kw,system-timer") a handler of that device nests, too. Not on RISC-V, where handlers do
+ * not nest, and not on the host.
+ * Measured by tests/emu/kernel/run_stack.py, whose limits are these numbers: 424 B on a Cortex-M3 and 460 B on a Cortex-M0
+ * for the kernel on two cores with one level, 128 and 176 B for a line that calls the kernel four times. Estimates still: the
+ * FPU and the time from a device. */
 #if defined(__arm__) && !KW_CFG_SIM_BUS
 #ifdef KW_DT_SYSTEM_TIMER
 #define IRQ_STACK_BASE 640u

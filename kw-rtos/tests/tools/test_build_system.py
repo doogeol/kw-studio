@@ -317,7 +317,7 @@ class ConfigureRefused(BuildSystem):
     def test_budgets(self):
         name = 'boards/emu_m0/budgets.conf'
         with self.edit(name, swap=[('image:*', '# image:*')]):
-            self.refuse(r'no line for smp_demo or image:\*', 'emu_m0')
+            self.refuse(r'no line for native or image:\*', 'emu_m0')
         with self.edit(name, 'layouts load=100\n'):
             self.refuse(r"budgets\.conf:\d+: no image or module 'layouts'", 'emu_m0')
         with self.edit(name, 'modhost load=100\n'):                     # in KW_BOARD_SKIP_IMAGES
@@ -357,7 +357,7 @@ class ConfigureAccepted(BuildSystem):
         self.expect(self.cmake(tree, '-DKW_BOARD=sim', f'-DKW_EXTRA_ROOTS={far}'), 0)
         name = 'build.ninja' if self.generator == NINJA else 'CMakeFiles/check-emu.dir/build.make'
         lists = {frozenset(x.split(',')) for x in re.findall(r'--boards (\S+) --keep-going --target check-emu', self.read(tree, name))}
-        self.assertEqual(lists, {frozenset(('emu_m0', 'emu_m0_s', 'emu_m0p', 'tiny'))})
+        self.assertEqual(lists, {frozenset(('emu_m0', 'emu_m0_s', 'emu_m0p', 'emu_m3', 'emu_m3_s', 'tiny'))})
         self.assertIn(f'--root {far}', self.read(tree, name))
 
     def test_shell_environment_is_ignored(self):
@@ -437,7 +437,7 @@ class ConfigureAccepted(BuildSystem):
 
 class BuildRefused(BuildSystem):
     """Mistakes that the compiler, the linker or a gate must find. No load image may be left after any of them."""
-    boards = ('emu_m0', 'emu_m0_s', 'emu_m0p', 'ref_m3')
+    boards = ('emu_m0', 'emu_m0_s', 'emu_m0p', 'emu_m3', 'ref_m3')
 
     def attempt(self, status, *patterns, target='layout', tree='emu_m0'):
         r = self.build(self.at(tree), target)
@@ -548,7 +548,13 @@ class BuildRefused(BuildSystem):
                 ('emu_m0p', 'kern_app_2', 'kern_app_2_direct', (
                     (start, vtor, '    dsb\n'),
                     (start, '    adds  r2, r0, #1\n', '    movs  r2, #1\n'),                                 # every core on the stack of core 0
-                    (reset, '    ldr   r2, [r1, #8]\n', '    ldr   r2, [r1, #4]\n')))):
+                    (reset, '    ldr   r2, [r1, #8]\n', '    ldr   r2, [r1, #4]\n'))),
+                ('emu_m3', 'kern_app_2', 'kern_app_2_direct', (
+                    (start, vtor, '    dsb\n'),
+                    ('arch/arm/kw_arm_v7m.S', '    stmdb r0!, {r4-r11}         @', '    stmdb r0!, {r4-r10, r12}    @'),
+                    ('arch/arm/kw_arm_port.c', 'SCB_SHCSR |= 7u << 16;', ''),
+                    ('arch/arm/kw_arm_port.c', 'SCB_CCR |= 1u << 9;', ''),
+                    ('arch/arm/kw_arm_irq.c', ' || prio > KW_DT_IPI_IRQ_PRIO)', ')')))):
             self.configure(board)
             for name, old, new in defects:
                 with self.subTest(old), self.edit(name, swap=[(old, new)]):
@@ -561,7 +567,7 @@ class BuildRefused(BuildSystem):
                      ('#ifndef KW_DT_SHARED_RAM_BASE\n    __kw_data_free_start = .;\n#endif\n', '')):
             with self.subTest(swap[0]), self.edit('arch/common/image.ld.in', swap=[swap]):
                 self.expect(self.build(self.at('emu_m0_s'), 'check-emu'), 1, r'emu\.layout [ .]*\*\*\*Failed')
-        self.expect(self.build(self.at('emu_m0_s'), 'check-emu'), 0, '0 tests failed out of 3')
+        self.expect(self.build(self.at('emu_m0_s'), 'check-emu'), 0, r'\b0 tests failed out of \d+')
 
     def test_image_that_leaves_the_fpu_off(self):
         """KW_CFG_FPU=0 on a CPU with an FPU: one FPU instruction in the image is a fault at run time."""
@@ -607,12 +613,12 @@ class Rebuilt(BuildSystem):
     def test_counts(self):
         self.expect(self.cmake(self.at('t'), '-DKW_BOARD=emu_m0_s', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'), 0)
         everything = self.compiled('t')
-        images, one = self.compiled('t', '(layout|smp_demo|kern_app_1)'), self.compiled('t', 'layout(?!_)')
+        images, one = self.compiled('t', '(layout|smp_demo|kern_app_1|native)'), self.compiled('t', 'layout(?!_)')
         string_c = sum(e['file'].endswith('lib/libc/string.c') for e in json.loads(self.read('t/compile_commands.json')))
         self.assertTrue(0 < one < images < everything)
-        # Five images, each with the five assembly sources of arch/arm: layout, smp_demo, both with _lto, kern_app_1
-        gates, every = {'size': 2, 'lint': 2}, {'script': 5, 'link': 5, 'size': 5, 'lint': 5}
-        self.again('first build', C=everything, asm=25, **every)
+        # Six images, each with the five assembly sources of arch/arm: layout, smp_demo, both with _lto, kern_app_1, native
+        gates, every = {'size': 2, 'lint': 2}, {'script': 6, 'link': 6, 'size': 6, 'lint': 6}
+        self.again('first build', C=everything, asm=30, **every)
         self.again('nothing changed')
         self.configure_again()
         self.again('configured again')
@@ -623,16 +629,16 @@ class Rebuilt(BuildSystem):
         self.again('an option that the linker script reads', C=one, asm=10, script=1, link=2, **gates)
         self.layout_runs()
         self.swap('include/kw/kw_config.h', '#define KW_CFG_HANDLER_STACK_SIZE 1024', '#define KW_CFG_HANDLER_STACK_SIZE 1032')
-        self.again('a default of the option table', C=everything, asm=25, **every)
+        self.again('a default of the option table', C=everything, asm=30, **every)
         self.swap('soc/emu_m0_s/soc.dtsi', 'reg = <0x20000000 0xc000>;', 'reg = <0x20000000 0xD000>;')
-        self.again('a fact of the board', C=images, asm=25, **every)
+        self.again('a fact of the board', C=images, asm=30, **every)
         self.layout_runs()
         self.swap('boards/emu_m0/budgets.conf', 'image:*', '# a comment\nimage:*')
-        self.again('budgets.conf', size=5)
+        self.again('budgets.conf', size=6)
         self.swap('arch/common/image.ld.in', 'MEMORY\n{', '/* a comment */\nMEMORY\n{')
         self.again('the template of the linker script', **every)
         self.touch('scripts/kwlint.py')
-        self.again('a tool', lint=5)
+        self.again('a tool', lint=6)
         self.touch('lib/libc/string.c')
         self.again('one source', C=string_c, **{**every, 'script': 0})
         self.touch('boards/emu_m0/board.cmake')

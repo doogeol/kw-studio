@@ -83,18 +83,22 @@ typedef struct kw_mod_info {
     __attribute__((used, section(".kwm.info"))) = { \
         name_, version_, KW_MOD_DRIVER, 0, 0, init_, exit_, 0 }
 
-/* KW_APP("name", version, main, stack_size, prio); at file scope, once: this module is a program.
+/* KW_APP("name", version, main, stack_size, prio); at file scope, once: this module is a program. The same line in a source
+ * that includes kw/app.h also makes an application of the firmware.
  *   int main(int argc, char **argv)   its thread; argv[0] is the name of the module, argv[argc] is NULL. The return value,
- *                      or that of exit(), is the exit code. When it ends, the other threads of the program are ended.
+ *                      or that of kw_app_exit(), is the exit code. When it ends, the other threads of the program are ended.
  *   stack_size         bytes, a multiple of 16, at least KW_MOD_MIN_STACK
  *   prio               a constant below KW_CFG_PRIO_LEVELS, or KW_MOD_PRIO_DEFAULT
  * A program can do without it: with a plain main() these values are arguments of kw_add_module(). */
+#ifdef KW_MODULE_BUILD
 #define KW_APP(name_, version_, main_, stack_size_, prio_) \
+    _Static_assert(sizeof(name_) > 1 && sizeof(name_) <= KW_MOD_NAME_LEN, "KW_APP: a name has 1 to 15 characters"); \
     _Static_assert((prio_) == KW_MOD_PRIO_DEFAULT || ((prio_) >= 0 && (prio_) < KW_CFG_PRIO_LEVELS), \
                    "KW_APP: the firmware has no such priority"); \
     const kw_mod_info_t kwm_info \
     __attribute__((used, section(".kwm.info"))) = { \
         name_, version_, KW_MOD_APP, prio_, stack_size_, 0, 0, main_ }
+#endif
 
 /* KW_IMPORTED(fn): non-zero if the firmware provides the function fn, which the module declares with
  * __attribute__((weak)): it then loads without it, too. The portable form of `if (fn)`. */
@@ -125,7 +129,7 @@ typedef struct kw_mod_info {
  *   BUSY     a thread is loading or unloading it right now */
 enum { KW_MOD_STATE_LIVE = 1, KW_MOD_STATE_EXITED = 2, KW_MOD_STATE_STUCK = 3, KW_MOD_STATE_BUSY = 4 };
 
-/* Exit code of a program whose main thread ended without returning from main() or calling exit(). */
+/* Exit code of a program whose main thread ended without returning from main() or calling kw_app_exit(). */
 #define KW_MOD_KILLED       (-128)
 
 /* One module in the list of kw_mod_list(). */
@@ -133,7 +137,7 @@ typedef struct kw_mod_status {
     char name[KW_MOD_NAME_LEN];
     void *base;             /* address of the image */
     uint32_t size;          /* bytes of its block: registry entry, image, bss; of a program also thread and stack */
-    int32_t exit_code;      /* program: result of main() or exit(); KW_MOD_KILLED until then */
+    int32_t exit_code;      /* program: result of main() or kw_app_exit(); KW_MOD_KILLED until then */
     uint16_t version;       /* of the file */
     uint16_t refs;          /* pins: kw_mod_ref(), threads in kw_mod_wait() */
     uint8_t type;           /* KW_MOD_DRIVER or KW_MOD_APP */
@@ -239,8 +243,9 @@ int kw_mod_ref(const void *addr, int delta);
  * whatever the state of the module. Any context. */
 const void *kw_mod_base(const void *addr);
 
-/* End the calling thread and record `code` as the exit code of its program. Modules call it by the name exit(). A program
- * ends with its main thread: called in another thread of it, only that thread ends. Does not return. Thread context. */
+/* End the calling thread and record `code` as the exit code of its program. Modules call it by the name kw_app_exit()
+ * (kw/app.h). A program ends with its main thread: called in another thread of it, only that thread ends. Does not return.
+ * Thread context. */
 void kw_mod_exit(int code);
 
 /* Bytes that are free for modules; one block may get less. Any context. */

@@ -1,6 +1,6 @@
 /* What a firmware finds and what it may do before its first thread runs:
- *   - the information block and the request are as the code before it has left them, and the relay word names this
- *     image's vector table (kw/boot_share.h);
+ *   - the information block and the request are as the code before it has left them, and on a CPU without VTOR the relay
+ *     word names this image's vector table (kw/boot_share.h);
  *   - kw_arch_irq_enable() works in boot context, before and after kw_arch_start_secondaries(), and from a thread;
  *   - no core is online before kw_kernel_start(). */
 #include "test_image.h"
@@ -30,7 +30,8 @@ int main(void)
 
     info_ok = b->info.version == KW_BOOT_SHARE_VERSION && b->info.crc == kw_crc32(0, &b->info, 28) &&
               b->info.fw_how == KW_BOOT_HOW_STREAM && b->info.reset == KW_BOOT_RESET_POWER &&
-              b->info.medium == KW_BOOT_MEDIUM_STREAM && b->req.magic == 0 && b->vectors == (uint32_t)(uintptr_t)kw_vectors;
+              b->info.medium == KW_BOOT_MEDIUM_STREAM && b->req.magic == 0 &&
+              (KW_CFG_VECTOR_MODE != KW_VECTOR_RELAY || b->vectors == (uint32_t)(uintptr_t)kw_vectors);
     cores = b->info.cores;
     kw_kernel_init();
     (void)kw_thread_create(&t, "t", thread, NULL, s, sizeof(s), 5, KW_AFFINITY_ANY);

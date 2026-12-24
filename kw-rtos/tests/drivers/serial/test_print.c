@@ -1,0 +1,254 @@
+/* Host test: kw_serial_write_text(), kw_serial_printf(), kw_printf() and kw_console_dev() on the real kernel and the model
+ * UART: line ends, results, whole lines from several threads, and callers that cannot wait. */
+#include <limits.h>
+#include "serial_bench.h"
+#include <kw/fmt.h>
+
+const void *kw_mod_base(const void *addr);
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+
+#define UART0 (&kw_dev_uart0)
+#define UART1 (&kw_dev_uart1)
+
+static struct xuart_model m0, m1, m2, m3, mp;
+static char got[60000];
+
+/* Without the attribute of the prototypes: the texts of the formatter hold formats that the compiler warns of. */
+static int (*print)(const char *fmt, ...) = kw_printf;
+
+/* What the far end has got since the last call, as a string. */
+static const char *text_at(struct xuart_model *m)
+{
+    CHECK(kw_serial_flush(m == &m0 ? UART0 : UART1, 5000) == KW_OK);
+    got[take_all(m, got, 1000)] = '\0';
+    return got;
+}
+
+void kw_test_boot(void)
+{
+    static struct kw_sim_region r[5];
+    struct { struct xuart_model *m; uintptr_t base; uint32_t irq; const char *name; } u[] = {
+        { &m0, KW_DT_UART0_REG_BASE, KW_DT_UART0_IRQ, "uart0" }, { &m1, KW_DT_UART1_REG_BASE, KW_DT_UART1_IRQ, "uart1" },
+        { &m2, KW_DT_UART2_REG_BASE, KW_DT_UART2_IRQ, "uart2" }, { &m3, KW_DT_UART3_REG_BASE, KW_DT_UART3_IRQ, "uart3" } };
+    uint32_t i, n;
+
+    kw_sim_bus_reset();
+    for (i = 0; i < 4u; i++)
+        place(u[i].m, &r[i], &kw_sim_host_env, u[i].base, (struct kw_sim_model_cfg){ .irq = { u[i].irq }, .param = { 16, 0, i },
+              .link = { &uclk_on } }, u[i].name);
+    place(&mp, &r[4], &kw_sim_host_env, KW_DT_PUART0_REG_BASE, (struct kw_sim_model_cfg){ .irq = { 40 } }, "puart0");
+
+    CHECK(kw_console_dev() == UART0);
+    CHECK(kw_printf("%d\n", 1) == KW_ENODEV && kw_serial_write_text(UART0, "a\n", 2) == KW_ENODEV);
+    CHECK(kw_dev_init(0) == 0);
+    /* Nothing schedules yet: polled, without the lock, and longer than the FIFO. */
+    CHECK(kw_serial_line_lock() == 0);
+    CHECK(kw_printf("boot %d %40s|\n", 5, "") == 49);
+    kw_sim_time_advance(20000);
+    n = xuart_model_take(&m0, (uint8_t *)got, 100);
+    CHECK(n == (TX > 0 ? n : 50u) && memcmp(got, "boot 5 ", 7) == 0);
+    if (n < 50u) {                      /* the last bytes wait in the ring for the interrupts */
+        CHECK(n >= 50u - (uint32_t)TX);
+    }
+}
+
+static void test_devices(void)
+{
+    CHECK(kw_dev_init(1) == 2);         /* badclk and uart3, as the overlay says */
+    (void)text_at(&m0);
+}
+
+static void test_write_text(void)
+{
+    static const struct { const char *in, *out; } t[] = {
+        { "", "" }, { "abc", "abc" }, { "\n", "\r\n" }, { "\nab", "\r\nab" }, { "ab\n", "ab\r\n" }, { "a\n\nb", "a\r\n\r\nb" },
+        { "\n\n\n", "\r\n\r\n\r\n" }, { "a\r\nb", "a\r\r\nb" }, { "a line that is longer than the FIFO\nand another one\n",
+        "a line that is longer than the FIFO\r\nand another one\r\n" } };
+    uint32_t i;
+
+    for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+        CHECK(kw_serial_write_text(UART1, t[i].in, (uint32_t)strlen(t[i].in)) == (int)strlen(t[i].in));
+        CHECK(strcmp(text_at(&m1), t[i].out) == 0);
+    }
+    CHECK(kw_serial_write_text(UART1, "ab\ncd", 3) == 3 && strcmp(text_at(&m1), "ab\r\n") == 0);
+    CHECK(kw_serial_write(UART1, "\n", 1) == 1 && strcmp(text_at(&m1), "\n") == 0);     /* the plain call changes nothing */
+}
+
+static void test_errors(void)
+{
+    CHECK(kw_serial_write_text(&kw_dev_uart2, "a\nb", 3) == KW_ENODEV && kw_serial_write_text(&kw_dev_uart2, "\n", 1) == KW_ENODEV);
+    CHECK(kw_serial_printf(&kw_dev_uart3, "%d", 1) == KW_ENODEV);
+    /* An error does not keep the lock: the next one gets it. */
+    CHECK(kw_serial_printf(UART1, "%s", "after") == 5 && strcmp(text_at(&m1), "after") == 0);
+#if TX == 0
+    /* The transmitter stops in the middle of a text: the call says so, although a part is out. */
+    freeze(&m1, 1);
+    CHECK(kw_serial_write_text(UART1, "0123456789012345678901234567890123456789\n", 41) == KW_ETIMEOUT);
+    CHECK(kw_serial_printf(UART1, "%80s\n", "") == KW_ETIMEOUT);
+    freeze(&m1, 0);
+    (void)text_at(&m1);
+#endif
+}
+
+static void test_console(void)
+{
+    CHECK(kw_printf("%s: %lu\n", "up", 12ul) == 7 && strcmp(text_at(&m0), "up: 12\r\n") == 0);
+    CHECK(print("%5d|%-5s|\n%c", -42, "ab", 'z') == 14 && strcmp(text_at(&m0), "  -42|ab   |\r\nz") == 0);
+    CHECK(kw_printf("%s", "") == 0 && strcmp(text_at(&m0), "") == 0);
+}
+
+/* ---- two threads at once ---------------------------------------------------------------------------- */
+/* Every line is longer than the pieces of kw_vprint(). */
+#define FRONT "0123456789 0123456789 0123456789 0123456789 "
+
+static const char *expected[100];
+static uint32_t nexpected;
+
+static void list_texts(void)
+{
+#define EXPECT_TEXT(want, ...) expected[nexpected++] = (want)
+#include "../../lib/fmt/fmt_texts.h"
+#undef EXPECT_TEXT
+}
+
+#ifdef PRINT_WITHOUT_LOCK
+static int put_unlocked(void *ctx, const char *buf, uint32_t len) { return kw_serial_write_text(ctx, buf, len); }
+static int print_unlocked(const struct kw_device *dev, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = kw_vprint(put_unlocked, (void *)(uintptr_t)dev, fmt, ap);
+    va_end(ap);
+    return n;
+}
+#define PRINT print_unlocked
+#else
+static int (*print_to)(const struct kw_device *dev, const char *fmt, ...) = kw_serial_printf;
+#define PRINT print_to
+#endif
+
+/* The argument behind the last one is for a format without any: it is never read. */
+#define ONE_LINE(want, format, ...) do { \
+        int n_ = who == 0u ? PRINT(UART1, FRONT "A" format "\n", __VA_ARGS__) : PRINT(UART1, FRONT "B" format "\n", __VA_ARGS__); \
+        CHECK(n_ == (int)(sizeof FRONT + 1u + strlen(want))); \
+        kw_thread_yield();              /* one core, no ring: nothing else would change the thread */ \
+    } while (0)
+
+static void print_texts(void *arg)
+{
+    uint32_t who = (uint32_t)(uintptr_t)arg;
+
+#define EXPECT_TEXT(want, ...) ONE_LINE(want, __VA_ARGS__, 0)
+#include "../../lib/fmt/fmt_texts.h"
+#undef EXPECT_TEXT
+    (void)kw_sem_give(&done);
+}
+
+static uint32_t finished;
+
+static void collect(void *arg)          /* the far end takes everything all the time */
+{
+    uint32_t *n = arg, quiet = 0;
+
+    while (quiet < 50u) {
+        uint32_t r = take(&m1, got + *n, (uint32_t)sizeof got - 1u - *n);
+
+        *n += r;
+        quiet = r != 0u || value(&finished) == 0u ? 0u : quiet + 1u;
+        (void)kw_thread_sleep(1);
+    }
+    (void)kw_sem_give(&done);
+}
+
+static void test_two_threads(void)
+{
+    static uint32_t n;
+    uint32_t next[2] = { 0, 0 }, broken = 0, lines = 0, changes = 0, last = 2;
+    char *p, *end;
+
+    list_texts();
+    CHECK(nexpected > 30u);
+    spawn("far end", collect, &n, 5, KW_AFFINITY_ANY);
+    spawn("A", print_texts, (void *)0, 12, KW_AFFINITY_ANY);
+    spawn("B", print_texts, (void *)1, 12, KW_AFFINITY_ANY);
+    wait_done(2);
+    CHECK(kw_serial_flush(UART1, 10000) == KW_OK);
+    set(&finished, 1);
+    wait_done(1);
+    got[n] = '\0';
+    for (p = got; *p != '\0'; p = end + 2) {
+        uint32_t who;
+
+        end = strstr(p, "\r\n");
+        if (end == NULL) {
+            broken++;
+            break;
+        }
+        *end = '\0';
+        lines++;
+        who = strncmp(p, FRONT, sizeof FRONT - 1u) == 0 ? (uint32_t)(p[sizeof FRONT - 1u] - 'A') : 2u;
+        if (who > 1u || next[who] >= nexpected || strcmp(p + sizeof FRONT, expected[next[who]]) != 0) {
+            broken++;
+            continue;
+        }
+        next[who]++;
+        changes += who != last;
+        last = who;
+    }
+    CHECK(broken == 0u && lines == 2u * nexpected);
+    CHECK(next[0] == nexpected && next[1] == nexpected);
+    CHECK(changes > 2u);                /* they did run at the same time */
+}
+
+/* ---- callers that cannot wait ------------------------------------------------------------------------ */
+static uint32_t in_handler;
+static int handler_lock, handler_result;
+
+static void in_tick(void *arg)
+{
+    (void)arg;
+    handler_lock = kw_serial_line_lock();
+    handler_result = kw_printf("handler %d\n", 7);
+    set(&in_handler, 1);
+}
+
+/* A thread holds the line: the handler prints all the same, and at once. */
+static void test_handler(void)
+{
+    kw_timer_t t;
+    uint32_t key;
+    int held = kw_serial_line_lock();
+
+    CHECK(held == 1);
+    kw_timer_init(&t, in_tick, NULL);
+    CHECK(kw_timer_start(&t, 2, 0) == KW_OK);
+    UNTIL(value(&in_handler) == 1u);
+    CHECK(handler_lock == 0 && handler_result == 10);
+    kw_serial_line_unlock(held);
+    CHECK(strcmp(text_at(&m0), "handler 7\r\n") == 0);
+    held = kw_serial_line_lock();                       /* nobody has left it closed */
+    CHECK(held == 1);
+    kw_serial_line_unlock(held);
+
+    key = kw_irq_lock();
+    CHECK(kw_serial_line_lock() == 0 && kw_printf("masked\n") == 7);
+    kw_irq_unlock(key);
+    CHECK(strcmp(text_at(&m0), "masked\r\n") == 0);
+}
+
+static void test_no_violation(void)
+{
+    CHECK(kw_sim_violations == 0u && kw_irq_spurious == 0u && m0.out_lost + m1.out_lost == 0u);
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_devices)
+    KW_TEST(test_write_text)
+    KW_TEST(test_errors)
+    KW_TEST(test_console)
+    KW_TEST(test_two_threads)
+    KW_TEST(test_handler)
+    KW_TEST(test_no_violation)
+KW_TESTS_END

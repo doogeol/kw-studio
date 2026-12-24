@@ -140,7 +140,7 @@ int emu_fs_init(int fresh)
 /* Boot-time autoload of every module stored in /mod. Prints the files that are refused and returns their number. */
 static void refused(void *ctx, const char *path, int error, uint32_t key)
 {
-    kw_shell_printf((kw_shell_t *)ctx, "%s: %s", path, kw_shell_strerror(error));
+    kw_shell_printf((kw_shell_t *)ctx, "%s: %s", path, kw_err_text(error));
     if (key)
         kw_shell_printf((kw_shell_t *)ctx, " 0x%08x", key);
     kw_shell_puts((kw_shell_t *)ctx, "\n");

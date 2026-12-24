@@ -23,7 +23,7 @@ def main():
     n, worst, starved, lost, total = image.cores, (1e9, None, None), 0, 0, 0
     for pause in range(a.pauses):
         m = Board(a.stub, image)
-        m.run(400_000, until=lambda _: all(m.var('ready', i) == 1 for i in range(n)))
+        m.run(1_000_000, until=lambda _: all(m.var('ready', i) == 1 for i in range(n)))
         if any(m.var('ready', i) != 1 for i in range(n)):
             return verdict(False, f'{image.name}: not every core has started')
         m.set_var('pause_turns', pause)

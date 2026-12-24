@@ -5,6 +5,8 @@
 #include <kw/kw_export.h>
 
 KW_EXPORT_HEADER(libc, "string.h");
+KW_EXPORT_HEADER(libc, "ctype.h");           /* inline functions, compiled into the module */
+KW_EXPORT_HEADER(libc, "inttypes.h");        /* PRIu32 and its like */
 
 /* A word of whatever the memory holds: may_alias, because the callers' objects have types of their own. */
 typedef uint32_t __attribute__((may_alias)) word_t;
@@ -124,9 +126,7 @@ void *memchr(const void *s, int c, size_t n)
             return (void *)(size_t)p;
     return NULL;
 }
-#if KW_CFG_POSIX
 KW_EXPORT(libc, memchr);
-#endif
 
 size_t strlen(const char *s)
 {
@@ -146,9 +146,7 @@ size_t strnlen(const char *s, size_t n)
         i++;
     return i;
 }
-#if KW_CFG_POSIX_TIER2
 KW_EXPORT(libc, strnlen);
-#endif
 
 int strncmp(const char *a, const char *b, size_t n)
 {
@@ -175,9 +173,7 @@ char *strcpy(char *restrict d, const char *restrict s)
     while ((*p++ = *s++) != 0) { }
     return d;
 }
-#if KW_CFG_POSIX
 KW_EXPORT(libc, strcpy);
-#endif
 
 char *strncpy(char *restrict d, const char *restrict s, size_t n)
 {
@@ -189,9 +185,7 @@ char *strncpy(char *restrict d, const char *restrict s, size_t n)
         *p++ = 0;
     return d;
 }
-#if KW_CFG_POSIX
 KW_EXPORT(libc, strncpy);
-#endif
 
 char *strchr(const char *s, int c)
 {
@@ -202,9 +196,7 @@ char *strchr(const char *s, int c)
             return NULL;
     }
 }
-#if KW_CFG_POSIX
 KW_EXPORT(libc, strchr);
-#endif
 
 char *strrchr(const char *s, int c)
 {
@@ -216,9 +208,7 @@ char *strrchr(const char *s, int c)
     } while (*s++);
     return (char *)(size_t)found;
 }
-#if KW_CFG_POSIX_TIER2
 KW_EXPORT(libc, strrchr);
-#endif
 
 /* Length of the start of s in which strchr(set, character) finds something exactly when want is 1. */
 static size_t span(const char *s, const char *set, int want)

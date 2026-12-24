@@ -8,7 +8,8 @@
 
 /* Enables external interrupt `line` with priority `prio`: a level as in the devicetree, 0 = most urgent ..
  * KW_DT_IRQ_PRIO_LEVELS - 1. On return it is enabled on core KW_CFG_IRQ_CORE, whichever core called. KW_OK, or
- * KW_EINVAL: no such line, the line of the inter-processor interrupt, or a priority that cannot be represented.
+ * KW_EINVAL: no such line, the line of the inter-processor interrupt, a priority that cannot be represented, or on Arm with
+ * several cores one that is less urgent than the inter-processor interrupt.
  * Thread or boot. */
 int  kw_arch_irq_enable(uint32_t line, uint32_t prio);
 /* Masks the line and does not wait. In effect on return when called on the interrupt core, from another core at the

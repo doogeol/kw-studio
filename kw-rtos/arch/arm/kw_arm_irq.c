@@ -37,8 +37,8 @@ int kw_arch_irq_enable(uint32_t line, uint32_t prio)
         return KW_EINVAL;               /* the kernel could not mask it */
 #endif
 #if KW_CFG_NUM_CORES > 1
-    if (line == KW_DT_IPI_IRQ)
-        return KW_EINVAL;
+    if (line == KW_DT_IPI_IRQ || prio > KW_DT_IPI_IRQ_PRIO)
+        return KW_EINVAL;               /* a less urgent handler could be preempted by it: see kw_arch_irq_sync() */
     if (kw_cores_online()) {            /* threads run: core 0 is online (kw_kernel_start()) */
 #if KW_CFG_IRQ_CORE != 0
         uint32_t n;                     /* the interrupt core answered at start and is about to arrive */

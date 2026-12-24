@@ -1,0 +1,8 @@
+/* emu_m0 with Cortex-M3 cores. Only the differences. */
+#define EMU_CPU "arm,cortex-m3"
+#include <emu_m0/soc.dtsi>
+
+&nvic {
+	compatible = "arm,v7m-nvic";
+	arm,num-irq-priority-bits = <3>;	/* the fewest that the architecture allows; prio_bits of scripts/kwemu */
+};

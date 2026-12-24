@@ -15,6 +15,9 @@ UART를 쓰는 응용, 콘솔로 출력하는 코드, UART 드라이버를 쓰�
 |---|---|
 | 어디서나(부팅 중, 처리기, 스레드) 콘솔에 글자 내보내기 | `kw_console_puts()`, `kw_console_write()` (`kw/console.h`) |
 | 오류 처리기에서 콘솔에 기록 내보내기 | `kw_fault_print(info, kw_console_fault_putc, NULL)`, 끝나면 `kw_console_fault_end()` |
+| 서식 있는 글 (줄이 섞이지 않는다) | `kw_printf()`, `kw_serial_printf()` (`kw/fmt.h`, [애플리케이션 안내서](applications.md#글자-출력)) |
+| 서식 없는 글, `\n`을 CR LF로 | `kw_serial_write_text()` (`kw/drivers/serial.h`) |
+| 콘솔 장치 (모듈에서도) | `kw_console_dev()` (`kw/drivers/serial.h`) |
 | 다른 스레드의 줄과 섞이지 않는 한 줄 | `kw_serial_write_atomic()` (`kw/drivers/serial.h`) |
 | 포트에 쓰기, 읽기 | `kw_serial_write()`, `kw_serial_read()` |
 | 바이트가 올 때마다 처리기에서 받기 | `kw_serial_set_rx_callback()` |

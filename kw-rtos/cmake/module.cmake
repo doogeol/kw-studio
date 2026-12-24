@@ -201,6 +201,19 @@ function(kw_add_module name)
   else()
     list(APPEND compile -mlong-calls -mword-relocations)       # the address of an import is a literal of its caller
   endif()
+  # Headers come from the SDK and, for <stdint.h> and its like, from the compiler. Those of a C library that lies beside the
+  # compiler describe functions and types that the firmware does not have.
+  set(own)
+  foreach(dir include include-fixed)
+    execute_process(COMMAND ${CMAKE_C_COMPILER} ${flags} -print-file-name=${dir}
+                    OUTPUT_VARIABLE dir OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(IS_ABSOLUTE "${dir}" AND IS_DIRECTORY "${dir}")
+      list(APPEND own "SHELL:-isystem \"${dir}\"")
+    endif()
+  endforeach()
+  if(own)
+    list(APPEND compile -nostdinc ${own})
+  endif()
   add_library(${name}.obj OBJECT ${A_SOURCES})
   target_compile_options(${name}.obj PRIVATE ${flags} ${compile} "SHELL:-include \"${sdk}/kw_autoconf.h\"")
   target_include_directories(${name}.obj PRIVATE ${sdk}/include ${sdk})

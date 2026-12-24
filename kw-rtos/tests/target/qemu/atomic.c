@@ -5,7 +5,9 @@
 #include "../kernel/test_image.h"
 #include <kw/drv_arch.h>
 
-#define ADDS     60000u
+#ifndef ADDS
+#define ADDS     60000u         /* of each thread; fewer on a slow machine */
+#endif
 #define THREADS  3u
 #define TIMER0   ((volatile uint32_t *)KW_DT_TIMER0_REG_BASE)      /* CTRL, VALUE, RELOAD, INTCLEAR */
 

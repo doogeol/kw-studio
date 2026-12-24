@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""strtol(), strtoul(), atoi(), strrchr() and strnlen() of lib/libc and the heap of a program (kw/heap_impl.h) as Cortex-M0
-code on scripts/kwemu, where a long has 32 bits: against a reference in Python.
+"""strtol(), strtoul(), atoi(), strrchr() and strnlen() of lib/libc and the heap of a program (kw/heap_impl.h) as Cortex-M3
+and Cortex-M0 code on scripts/kwemu, where a long has 32 bits: against a reference in Python.
 
   test_libc_m0.py [--out DIR]
 
@@ -115,8 +115,8 @@ def reference(text, base):
 
 
 class Code:
-    def __init__(self, elf):
-        self.machine = Machine(schedule='cycles')
+    def __init__(self, elf, cpu):
+        self.machine = Machine(schedule='cycles', cpu=cpu)
         self.machine.map_rom(0, 0x4000)
         self.machine.map_ram(RAM, 0x4000)
         self.elf, self.core = self.machine.load_elf(elf), self.machine.cores[0]
@@ -240,12 +240,12 @@ def heap(code):
         yield 'the heap is not whole again'
 
 
-def failures(elf, parts=(conversions, strings, heap)):
+def failures(elf, cpu, parts=(conversions, strings, heap)):
     """The first findings as text; a fault of the code is one, too."""
     out = []
     for part in parts:
         try:
-            for finding in part(Code(elf)):
+            for finding in part(Code(elf, cpu)):
                 out.append(finding)
                 if len(out) > 5:
                     break
@@ -261,18 +261,19 @@ def main():
     if not shutil.which(ARM_CC):
         print('no ' + ARM_CC)
         return 77
-    resource.setrlimit(resource.RLIMIT_CPU, (60, 60))           # seconds; a run needs 4. A planted defect may loop
+    resource.setrlimit(resource.RLIMIT_CPU, (60, 60))           # seconds; a run needs 8. A planted defect may loop
     with tempfile.TemporaryDirectory(prefix='kwlibc-') as temporary:
         out = a.out or temporary
-        elf = build(out)
-        bad = failures(elf)
-        for cpu, limits in (('cortex-m0', LIMITS), ('cortex-m3', LIMITS_M3)):
-            have = sizes(build(os.path.join(out, cpu), cpu=cpu))
+        bad = []
+        for cpu, limits in (('cortex-m3', LIMITS_M3), ('cortex-m0', LIMITS)):
+            elf = build(os.path.join(out, cpu), cpu=cpu)
+            bad += [f'{cpu}: {finding}' for finding in failures(elf, cpu)]
+            have = sizes(elf)
             print(f'  bytes on a {cpu}: ' + ', '.join(f'{n} {have[n]}' for n in limits))
-            bad += [f'{n}: {have[n]} bytes, limit {limits[n]}' for n in limits if have[n] > limits[n]]
+            bad += [f'{cpu}: {n}: {have[n]} bytes, limit {limits[n]}' for n in limits if have[n] > limits[n]]
         for defect in DEFECTS:
             part = heap if defect[1] == 'heap_impl.h' else strings if defect[1] == 'string.c' else conversions
-            found = failures(build(os.path.join(out, 'defect'), defect), (part,))
+            found = failures(build(os.path.join(out, 'defect'), defect), 'cortex-m0', (part,))
             print(f'  planted: {defect[0]}: ' + (found[0].split('\n')[0] if found else 'NOT FOUND'))
             if not found:
                 bad.append('planted defect not found: ' + defect[0])

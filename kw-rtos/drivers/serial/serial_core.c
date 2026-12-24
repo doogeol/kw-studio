@@ -351,16 +351,69 @@ int kw_serial_write(const struct kw_device *dev, const void *buf, uint32_t len)
 }
 KW_EXPORT(serial, kw_serial_write);
 
+/* 0, or the first negative result: a write that stops early says why when the rest is written. */
+static int write_whole(const struct kw_device *dev, const char *s, uint32_t n)
+{
+    while (n != 0u) {
+        int r = kw_serial_write(dev, s, n);
+
+        if (r <= 0)
+            return r < 0 ? r : KW_ETIMEOUT;
+        s += r;
+        n -= (uint32_t)r;
+    }
+    return 0;
+}
+
+int kw_serial_write_text(const struct kw_device *dev, const char *buf, uint32_t len)
+{
+    uint32_t i, from = 0;
+    int r = 0;
+
+    for (i = 0; i < len && r == 0; i++) {
+        if (buf[i] != '\n')
+            continue;
+        r = write_whole(dev, buf + from, i - from);
+        if (r == 0)
+            r = write_whole(dev, "\r\n", 2);
+        from = i + 1u;
+    }
+    if (r == 0)
+        r = write_whole(dev, buf + from, len - from);
+    return r < 0 ? r : (int)len;
+}
+KW_EXPORT(serial, kw_serial_write_text);
+
+const struct kw_device *kw_console_dev(void)
+{
+#if defined(KW_DT_CONSOLE)
+    return KW_DT_CONSOLE;
+#else
+    return NULL;
+#endif
+}
+KW_EXPORT(serial, kw_console_dev);
+
 /* One for all ports. The initial value is what kw_mutex_init() makes. */
 static kw_drv_mutex_t serial_line = { .waitq = { &serial_line.waitq, &serial_line.waitq } };
 
-int kw_serial_write_atomic(const struct kw_device *dev, const void *buf, uint32_t len)
+int kw_serial_line_lock(void)
 {
-    int held = kw_drv_can_block() && kw_drv_mutex_lock(&serial_line) == KW_OK;
-    int n = kw_serial_write(dev, buf, len);
+    return kw_drv_can_block() && kw_drv_mutex_lock(&serial_line) == KW_OK;
+}
 
+void kw_serial_line_unlock(int held)
+{
     if (held)
         kw_drv_mutex_unlock(&serial_line);
+}
+
+int kw_serial_write_atomic(const struct kw_device *dev, const void *buf, uint32_t len)
+{
+    int held = kw_serial_line_lock();
+    int n = kw_serial_write(dev, buf, len);
+
+    kw_serial_line_unlock(held);
     return n;
 }
 

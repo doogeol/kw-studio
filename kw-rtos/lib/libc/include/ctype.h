@@ -1,7 +1,7 @@
 /* <ctype.h> for programs, compiled into the program. ASCII only, no locale, no table. c is the value of an unsigned char, or
  * EOF, which belongs to no class. Any context. */
-#ifndef KW_POSIX_CTYPE_H
-#define KW_POSIX_CTYPE_H
+#ifndef KW_LIBC_CTYPE_H
+#define KW_LIBC_CTYPE_H
 
 /* '0'..'9' */
 static inline int isdigit(int c)
@@ -63,4 +63,4 @@ static inline int tolower(int c)
     return isupper(c) ? c + 32 : c;
 }
 
-#endif /* KW_POSIX_CTYPE_H */
+#endif /* KW_LIBC_CTYPE_H */

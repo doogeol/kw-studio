@@ -94,6 +94,7 @@ class Table(ToolTest):
         self.assertEqual((a.image, a.rest), (None, ['-x', 'y']))
         self.assertEqual(commands.parse(['affected', '--', '-file']).file, ['-file'])
         self.assertEqual(commands.parse(['new', 'soc', 's', '--from', 'b']).from_, 'b')
+        self.assertEqual((commands.parse(['show', 'board']).name, commands.parse(['compdb']).board), ('ref_m3', 'ref_m3'))
 
     def test_wrong_calls(self):
         for args in WRONG:

@@ -9,6 +9,9 @@
 #include <kw/drv_arch.h>
 #include "../test_host.h"
 
+#ifndef BENCH_LINE_CYCLES
+#define BENCH_LINE_CYCLES 700u  /* from one request of timer 0 to the next */
+#endif
 #ifndef BENCH_LIMIT_MS
 #define BENCH_LIMIT_MS 20000u
 #endif
@@ -35,7 +38,7 @@ static void start(uint32_t base, uint32_t cycles)
 void kw_soc_early_init(void);
 void kw_soc_early_init(void)
 {
-    start(KW_DT_TIMER0_REG_BASE, 700);
+    start(KW_DT_TIMER0_REG_BASE, BENCH_LINE_CYCLES);
     start(KW_DT_TIMER1_REG_BASE, CLOCK_HZ / 1000u * BENCH_LIMIT_MS);
     (void)kw_arch_irq_enable(KW_DT_TIMER1_IRQ, KW_DT_TIMER1_IRQ_PRIO);
 }

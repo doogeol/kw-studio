@@ -12,6 +12,7 @@
     absent=<core>   that core never leaves reset
     slow=<core>     that core answers at start, but then stands still for 50000 steps on its way into the kernel
     cell=open       the hardware lock lets everybody in
+    monitor=no      the bus has no global exclusive monitor (Cortex-M3), although the image is built for one
     block=<field>:<value>[,...]     the information block that the image finds differs from that of the stub in these
                     fields: version, cores, flags, bl1_how, fw_how, clk_hz; the CRC fits, unless crc is among them
     resets=<n>      the firmware asks for n resets; each one starts the chip again as the first time, the RAM stays
@@ -27,7 +28,8 @@ import sys
 
 from kwrun import EmuError, GATES, GATE_SIZE, GO, TEST_LINE, Board, Image, bootstub, verdict
 
-NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'start', 'absent', 'slow', 'cell', 'block', 'resets', 'exit', 'expect', 'steps')
+NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'start', 'absent', 'slow', 'cell', 'monitor', 'block', 'resets', 'exit',
+         'expect', 'steps')
 
 
 def signed(value):
@@ -43,7 +45,7 @@ def main(args):
               (('seed', '1'), ('cores', '0'), ('ipi', '0'), ('line', '0'), ('steps', '60000000'))}
     image = Image(args[1])
     m = Board(args[0], image, number['cores'] or None, options.get('schedule', 'lockstep'), number['seed'],
-              direct=options.get('start') == 'direct')
+              direct=options.get('start') == 'direct', **({'global_monitor': False} if options.get('monitor') == 'no' else {}))
     rnd, delay, gap = random.Random(number['seed']), number['ipi'], number['line']
     if delay:
         for cpu in m.cores:

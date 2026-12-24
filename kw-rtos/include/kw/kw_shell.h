@@ -83,9 +83,6 @@ int kw_shell_unregister(kw_shell_cmd_t *cmd);
 void kw_shell_purge(uintptr_t lo, uintptr_t hi);
 #endif
 
-/* Text for a KW_E... value (KW_OK: "ok"), never NULL. Any context. */
-const char *kw_shell_strerror(int r);
-
 /* Output for command handlers, in the thread of the shell; a line feed is sent as CR LF. kw_shell_printf() takes the
  * conversions of kw_vfmt() (kw/fmt.h), hands every character to io->putc() before it returns and needs about 200 bytes
  * of stack besides putc(). kw_shell_puts() sends `s` as it is. */

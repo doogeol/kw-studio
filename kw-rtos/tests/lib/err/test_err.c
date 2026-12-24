@@ -1,0 +1,30 @@
+/* kw_err_text(): every code of kw/kw_err.h has a text of its own, everything else is "failed". */
+#include <limits.h>
+#include "kw_test.h"
+
+static void test_err_text(void)
+{
+    static const struct { int code; const char *text; } known[] = {
+        { KW_OK, "ok" }, { KW_ETIMEOUT, "timeout" }, { KW_EAGAIN, "would block" }, { KW_EINVAL, "invalid argument" },
+        { KW_EISR, "not allowed here" }, { KW_EPERM, "not permitted" }, { KW_ENOMEM, "out of memory" }, { KW_EBUSY, "busy" },
+        { KW_EEXIST, "already exists" }, { KW_ENOEXEC, "not a valid module" },
+        { KW_EVERSION, "built for another CPU or module ABI" }, { KW_ENOENT, "no such file or directory" },
+        { KW_ENOSPC, "no space left" }, { KW_EIO, "I/O error" }, { KW_ENODEV, "no such device" },
+        { KW_ENOTSUP, "not supported" }, { KW_ENOSYM, "module needs a symbol this firmware does not have" },
+        { KW_EPROT, "write-protected" }, { KW_ERANGE, "not possible exactly as asked" },
+    };
+    const int n = (int)(sizeof known / sizeof known[0]);
+    int i;
+
+    for (i = 0; i < n; i++) {
+        CHECK(known[i].code == -i);
+        CHECK(strcmp(kw_err_text(known[i].code), known[i].text) == 0);
+    }
+    CHECK(strcmp(kw_err_text(-n), "failed") == 0);      /* a new code has no text yet: kw_err.c */
+    CHECK(strcmp(kw_err_text(1), "failed") == 0 && strcmp(kw_err_text(INT_MAX), "failed") == 0);
+    CHECK(strcmp(kw_err_text(INT_MIN), "failed") == 0 && strcmp(kw_err_text(-1000), "failed") == 0);
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_err_text)
+KW_TESTS_END

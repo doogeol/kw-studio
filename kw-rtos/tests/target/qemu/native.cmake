@@ -1,0 +1,41 @@
+# Applications (kw/app.h) on the first UART of the machine: the same sources in the firmware and as program
+# files, and what the print functions cost. Runner: tests/emu/qemu/native_apps.py.
+set(parts ${components} fmt err print)
+set(console DT_OVERLAYS native/console.overlay.dts PIN ${KW_PINS_ONE_CORE})
+set(hello ${KW_ROOT}/samples/native/hello.c)
+
+kw_add_image(native_builtin COMPONENTS ${parts} SOURCES native/builtin.c ${hello} native/quitter.c ${console}
+  CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_CPU_HZ=25000000)
+kw_add_image(native_loader COMPONENTS ${parts} module fs littlefs libgcc SOURCES native/loader.c ${console}
+  CONFIG KW_CFG_MODULES=1 KW_CFG_FS=1 KW_CFG_CPU_HZ=25000000 EXPORTS kernel ipc libc device serial text module fs)
+kw_add_image(native_cost COMPONENTS ${parts} SOURCES native/cost.c PIN ${KW_PINS_ONE_CORE}
+  DT_OVERLAYS native/console.overlay.dts native/timer0.overlay.dts CONFIG KW_CFG_CPU_HZ=25000000 KW_CFG_HANDLER_STACK_SIZE=1024)
+kw_add_module(native_hello   FIRMWARE native_loader SOURCES ${hello})
+kw_add_module(native_quitter FIRMWARE native_loader SOURCES native/quitter.c)
+kw_add_module(native_holder  FIRMWARE native_loader SOURCES native/holder.c)
+set(modules)
+foreach(name hello quitter holder)
+  list(APPEND modules $<TARGET_PROPERTY:native_${name},KW_MODULE_FILE>)
+endforeach()
+
+# The options of a program file, for the sources that the test compiles itself.
+set(flags ${CMAKE_CURRENT_BINARY_DIR}/native_hello.flags)
+set(options "$<TARGET_PROPERTY:native_hello.obj,COMPILE_OPTIONS>")
+set(folders "$<TARGET_PROPERTY:native_hello.obj,INCLUDE_DIRECTORIES>")
+file(GENERATE OUTPUT ${flags} CONTENT "$<JOIN:${options},\n>\n-I$<JOIN:${folders},\n-I>\n")
+
+# names: no POSIX name in images, export table, SDK and program files. Needs no QEMU.
+foreach(kind names builtin loader cost)
+  set(more --kind ${kind})
+  if(NOT kind STREQUAL "names")
+    list(APPEND more --machine ${machine})
+    if(NOT KW_QEMU_ARM)
+      continue()
+    endif()
+  endif()
+  add_test(NAME qemu.native_${kind}
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/qemu/native_apps.py ${more} --images ${CMAKE_BINARY_DIR}/images
+            --cc ${CMAKE_C_COMPILER} --cpu ${KW_CPU} --flags ${flags} --modules ${modules})
+  set_tests_properties(qemu.native_${kind} PROPERTIES LABELS qemu TIMEOUT 1200 SKIP_RETURN_CODE 77 RESOURCE_LOCK kw_qemu)
+endforeach()
+set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES native_builtin native_loader native_cost native_hello native_quitter native_holder)

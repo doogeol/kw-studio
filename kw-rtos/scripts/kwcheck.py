@@ -225,6 +225,9 @@ RULES = {
     'chip-name': (r'^(kernel|drivers|subsys|lib|include/kw)/.*(\.(c|h|S|inc|cmake)|CMakeLists\.txt)$', r'^$',
                   r'\bKW_(SOC|BOARD)(_(?!HAS_)\w+)?\b|@NAMES@',
                   'shared code does not know chips or boards: ask for a devicetree property, driver match data or KW_SOC_HAS_*'),
+    'native-first': (r'^samples/.*\.(c|h)$', r'^$',
+                     r'#\s*include\s*[<"](?:(?:assert|dirent|errno|fcntl|pthread|sched|semaphore|stdio|time|unistd)\.h|sys/)',
+                     'the firmware has no such functions: a sample shows its own calls (kw/app.h, kw/fmt.h)'),
     'soc-include': (r'\.(c|h|S|inc)$', r'^$', r'#\s*include\s*"kw_soc\w*\.',
                     'write #include <kw_soc.h>: a quoted include finds the file beside the source before the one of the derived SoC'),
 }

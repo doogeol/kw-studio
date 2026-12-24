@@ -44,6 +44,9 @@ SECTIONS
         *(.srodata .srodata.*)
 #endif
         . = ALIGN(4);
+        __kw_apps_start = .;
+        KEEP(*(.kw_apps))                          /* records of KW_APP(), kw/app.h */
+        __kw_apps_end = .;
     } > LOAD
     /* Empty sections that only name what is not supported: start code runs no constructor and no resolver. */
     .kw_ctors : { KEEP(*(.preinit_array .preinit_array.* .init_array .init_array.* .fini_array .fini_array.* .ctors .ctors.* .dtors .dtors.*)) } > LOAD

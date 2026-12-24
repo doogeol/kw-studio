@@ -14,8 +14,9 @@
 | 커널, 동기화 객체, 프레임워크 로직 | PC 시뮬레이션 포트에서 1/2/4/16코어 테스트 통과 (`check` 타깃) |
 | 소프트웨어 락, 락 IP를 쓰는 커널 | PC 시뮬레이션에서 1/2/3/4/16코어 통과 (`check-backends` 타깃). 소프트웨어 락의 규칙은 2~4코어의 모든 상태를 모델로 확인했다 (`tests/emu/kwlockmc.py`). 락 IP는 레지스터 사양이 없어 모델뿐이다 |
 | 드라이버 코어 | 합성 하드웨어로 호스트에서 시험하고(스레드 하나, 여러 스레드의 경쟁), 같은 소스를 Cortex-M3과 Cortex-M0의 기계어로 `scripts/kwemu`에서 돌려 통과 (`check`, `check-emu` 타깃). 이 시험들은 커널 대신 대역을 쓴다. 실제 커널 위에서는 호스트의 `drivers_kernel`이 1~4코어로 시험한다 |
-| Cortex-M0, M0+ 포트 | 커널 전체를 기계어로 시뮬레이터(`scripts/kwemu`)에서 돌려 통과 (`check-emu` 타깃): 1~4코어, 소프트웨어 락과 락 셀, 실행 순서 세 가지, 코어 시작의 여러 상황(이전 부팅의 찌꺼기, 늦게 오는 코어, 없는 코어), 락 포화, 인터럽트 선, 폴트 난 스레드 제거, M0+의 스택 가드. `smp_demo`도 리셋부터 돈다 |
-| Cortex-M3, M4F, M7F 포트 | 한 코어로 QEMU(`mps2-an385`, `an386`, `an500`)에서 돌려 통과 (`check-qemu` 타깃): 호스트의 커널 스위트와 커널 전체, 폴트 기록, `BASEPRI`, FPU 문맥, MPU 스택 가드, `LDREX`/`STREX`, 드라이버 코어. 결함을 심어 시험이 찾아내는지도 본다. **QEMU로 알 수 없는 것**: 캐시, 장벽, 사이클 수, 여러 코어 ([doc/qemu.md](doc/qemu.md)) |
+| Cortex-M3 포트 (주 사용 CPU) | 커널 전체를 기계어로 시뮬레이터(`scripts/kwemu`)에서 돌려 통과 (`check-emu` 타깃, 보드 `emu_m3`, `emu_m3_s`): 1~4코어, 소프트웨어 락과 락 셀, 전역 배타 모니터가 있는 버스의 `LDREX`/`STREX`, 실행 순서 세 가지, 코어 시작의 여러 상황(이전 부팅의 찌꺼기, 늦게 오는 코어, 없는 코어), 락 포화, 인터럽트 선, `PRIMASK`와 `BASEPRI`, 폴트 기록과 스레드 제거, MPU 스택 가드, 스레드 CPU 시간. 실제 칩과는 아직 견주지 않았다 |
+| Cortex-M0, M0+ 포트 | 같은 시험을 보드 `emu_m0`, `emu_m0_s`, `emu_m0p`에서 통과 (`LDREX`/`STREX`, `BASEPRI`처럼 ARMv6-M에 없는 것은 빼고). `smp_demo`도 리셋부터 돈다 |
+| Cortex-M3, M4F, M7F를 QEMU에서 | 한 코어로 QEMU(`mps2-an385`, `an386`, `an500`)에서 돌려 통과 (`check-qemu` 타깃): 호스트의 커널 스위트와 커널 전체, 폴트 기록, `BASEPRI`, FPU 문맥, MPU 스택 가드, `LDREX`/`STREX`, 드라이버 코어. 결함을 심어 시험이 찾아내는지도 본다. **QEMU로 알 수 없는 것**: 캐시, 장벽, 사이클 수, 여러 코어 ([doc/qemu.md](doc/qemu.md)) |
 | 링커 스크립트와 시작 코드 | 시뮬레이터에서 통과 (`check-emu` 타깃). 시작 코드는 모든 Cortex-M이 같은 소스를 쓴다. 벡터 표는 이미지마다 빌드할 때 검사한다 |
 | RISC-V 포트 (`arch/riscv/`, `soc/kwref_rv32/`, `boards/ref_rv32/`) | **코드만 있다. 한 번도 어셈블하지 못했고 CPU에서 돌려 보지도 못했다.** RISC-V 컴파일러가 없어서 C 파일은 clang으로 문법과 타입만 검사하고, 시작 코드와 트랩 코드는 해석기로 돌려 본다 (`tests/emu/test_riscv.py`). 타이머, 인터럽트 컨트롤러, 폴트 처리의 C 코드는 실행해 본 적이 없다. 이 보드는 `boards` 타깃과 `kwbuild.py --boards all`에 들어가지 않는다 |
 | 실제 하드웨어 동작 | **미검증.** 보드가 없어 실기에서 돌려 보지 못했다 |
@@ -77,14 +78,15 @@ lib/libc/               이미지에 들어가는 문자열 함수와 숫자 변
 lib/libgcc/             모듈이 펌웨어와 함께 쓰는 컴파일러 도움 함수의 내보내기 줄
 lib/posix/              사용자 프로그램이 쓰는 표준 헤더(include/). 호출 자체는 아직 구현하지 않았다
 lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h), 문자열 서식 (kw/fmt.h)
+samples/native/         첫 애플리케이션: 같은 소스를 펌웨어에 넣기도, 프로그램 파일로 만들기도 한다
 samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제
 samples/i2c_target/     I2C 타깃(슬레이브) 예제: 서브 어드레스로 레지스터, 스레드, 인터럽트 처리기 안의 동작을 다룬다
 samples/modhost/        모듈을 받는 펌웨어 예제
 samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
-scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), DMA-330 프로그램 해석(kwpl330.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M0 시뮬레이터(kwemu)
+scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), DMA-330 프로그램 해석(kwpl330.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M3, M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
-doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), serial.md(직렬 포트와 콘솔), heap.md(힙과 `kw_malloc`), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), serial.md(직렬 포트와 콘솔), heap.md(힙과 `kw_malloc`), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
 CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
@@ -108,7 +110,7 @@ cmake --build build/host-make --target arm
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어, 소프트웨어 락, 락 IP |
 | `arm` | `ref_m3` 보드의 이미지와 예제 모듈을 빌드하고 크기 표를 출력 (`arm-none-eabi-gcc` 필요) |
 | `boards` | 모든 보드를 빌드하고 결과를 한 표로 출력 (한 번도 돌려 보지 못한 `ref_rv32`는 뺀다) |
-| `check-emu` | Cortex-M0 시뮬레이터의 자체 테스트와, 그 위에서 도는 드라이버 코어 시험과 시험 펌웨어 |
+| `check-emu` | Cortex-M3, M0 시뮬레이터의 자체 테스트와, 그 위에서 도는 드라이버 코어 시험과 시험 펌웨어 |
 | `check-qemu` | Cortex-M3, M4F, M7F 기계어 시험을 QEMU에서 실행 (`qemu-system-arm` 필요) |
 | `check-all` | 모든 테스트, 모든 보드, 크기 표 (몇 분 걸린다) |
 
@@ -384,7 +386,7 @@ static int st_running(kw_actor_t *a, const kw_event_t *e) {
 | 종류 | 선언 | 수명 |
 |------|------|------|
 | 상주 모듈 (드라이버) | `KW_MODULE(name, version, init, exit)` | 로드 시 `init()`, 언로드 시 `exit()`. 그 사이 계속 상주 |
-| 프로그램 | `int main(int argc, char **argv)` 또는 `KW_APP(name, version, main, stack, prio)` | 자기 스레드에서 실행된다. `main()`의 반환값이나 `exit(n)`이 종료 코드다 |
+| 프로그램 | `int main(int argc, char **argv)` 또는 `KW_APP(name, version, main, stack, prio)` | 자기 스레드에서 실행된다. `main()`의 반환값이나 `kw_app_exit(n)`이 종료 코드다. 같은 소스를 펌웨어에 넣을 수도 있다 ([애플리케이션 안내서](doc/applications.md)) |
 
 ```c
 /* 모듈 소스 */
@@ -628,4 +630,4 @@ int kw_fault_hook(const kw_fault_info_t *info) {       /* 재정의 */
 - 코어를 실행 중에 끄거나 켜는 기능(hotplug)은 없다.
 - 틱 없는 저전력 모드(tickless)는 없다. 유휴 코어는 `WFI`로 대기하지만 틱마다 깬다.
 - MPU 보호, 사용자/특권 모드 분리는 없다.
-- PC 시뮬레이션에서는 문맥 전환이 커널 호출 지점에서만 일어난다. 임의 명령어 지점에서의 선점은 Cortex-M0 기계어를 돌리는 `scripts/kwemu`에서 확인한다.
+- PC 시뮬레이션에서는 문맥 전환이 커널 호출 지점에서만 일어난다. 임의 명령어 지점에서의 선점은 Cortex-M3와 M0 기계어를 돌리는 `scripts/kwemu`에서 확인한다.

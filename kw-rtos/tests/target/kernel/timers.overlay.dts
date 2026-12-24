@@ -1,0 +1,16 @@
+/* The two timers that the programs of ../qemu expect, on the simulated chip: tests/emu/kernel/cmsdk.py. */
+/ {
+	soc {
+		timer0: timer@40010000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40010000 0x1000>;
+			interrupts = <8 3>;
+		};
+
+		timer1: timer@40011000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40011000 0x1000>;
+			interrupts = <9 3>;
+		};
+	};
+};

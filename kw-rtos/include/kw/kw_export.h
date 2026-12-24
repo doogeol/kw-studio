@@ -76,6 +76,7 @@ enum kw_export_group {
     KW_XG_hwlock_drv,       /* bus-class */
     KW_XG_storage,          /* bus-class */
     KW_XG_fs,               /* file system */
+    KW_XG_text,             /* native-apps */
     KW_XG_shell,            /* shell */
     KW_XG_module,           /* modules-symbols */
     KW_XG_boot,             /* boot-firmware */

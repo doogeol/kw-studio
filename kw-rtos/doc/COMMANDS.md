@@ -145,14 +145,14 @@ The areas of the host tests; their tests are called &lt;area>.&lt;variant>.
 ## kw show board
 
 ```
-kw show board NAME [--image NAME] [--json]
+kw show board [NAME] [--image NAME] [--json]
 ```
 
 Every effective option, fact, device, budget, the identity and the runners, with the file each comes from.
 
 | Argument | Meaning |
 |---|---|
-| `NAME` | board |
+| `NAME` | board; default ref_m3 |
 | `--image NAME` | this image or object set; default: the one that changes the fewest values of the board |
 | `--json` | for programs: JSON |
 
@@ -309,14 +309,14 @@ Effective values of options, with range, layer and file.
 ## kw compdb
 
 ```
-kw compdb BOARD
+kw compdb [BOARD]
 ```
 
 The compile commands of a board for an editor.
 
 | Argument | Meaning |
 |---|---|
-| `BOARD` | board |
+| `BOARD` | board; default ref_m3 |
 
 - Runs: cmake -E copy; cmake (configure) where the tree has none
 - Writes: compile_commands.json

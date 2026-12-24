@@ -172,8 +172,9 @@ static inline uint32_t kw_arch_start_secondaries(void) { return 1u; }
 
 /* Sets the priority of a line of the interrupt controller, then enables it, on core KW_CFG_IRQ_CORE. `prio`: level as
  * in the devicetree, 0 is the most urgent. KW_OK, or KW_EINVAL: no such line, the line of the inter-processor
- * interrupt, a level that this chip does not have or that the kernel cannot mask, or an interrupt core that is not
- * online (at boot: every core but 0). Thread or boot. */
+ * interrupt, a level that this chip does not have or that the kernel cannot mask, on Arm with several cores one less
+ * urgent than the inter-processor interrupt, or an interrupt core that is not online (at boot: every core but 0). Thread
+ * or boot. */
 int      kw_arch_irq_enable(uint32_t line, uint32_t prio);
 /* Masks a line. In effect on return on the interrupt core; from another core at the latest when kw_arch_irq_sync()
  * returns. Enable the line again only after that. Any context. */

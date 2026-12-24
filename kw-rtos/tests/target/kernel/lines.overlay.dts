@@ -1,0 +1,23 @@
+/* Three lines of hardware without a driver, one of each priority above that of the inter-processor interrupt: hstack.c
+ * serves them in kw_soc_irq(). Nothing answers at the addresses. */
+/ {
+	soc {
+		line0: timer@40010000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40010000 0x1000>;
+			interrupts = <8 0>;
+		};
+
+		line1: timer@40011000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40011000 0x1000>;
+			interrupts = <9 1>;
+		};
+
+		line2: timer@40012000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40012000 0x1000>;
+			interrupts = <10 2>;
+		};
+	};
+};

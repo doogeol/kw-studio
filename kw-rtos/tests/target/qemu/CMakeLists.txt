@@ -204,6 +204,11 @@ kw_add_image(kern_drv COMPONENTS ${components} SOURCES drv.c CONFIG ${small} KW_
              DT_OVERLAYS drv.overlay.dts)
 qemu_test(kern_drv kern_drv shift=5,6 expect=failed_at:0,runs[0]:100,runs[1]:100,others:+)
 
+# ---- applications
+if(EXISTS ${KW_ROOT}/drivers/serial/cmsdk_uart.c)       # their console is the UART of the machine
+  include(${CMAKE_CURRENT_SOURCE_DIR}/native.cmake)
+endif()
+
 # ---- planted defects: the programs above must find them
 if(KW_QEMU_ARM)
   add_test(NAME qemu.planted

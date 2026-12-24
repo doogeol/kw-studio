@@ -230,7 +230,7 @@ class Built(Exports):
 class Keys(Exports):
     def test_chip_and_its_derivative(self):
         """Two cores with a software lock, one core with inline locks: a module file of one board loads on the other."""
-        text = f'''kw_add_image(k COMPONENTS {PARTS} fs littlefs shell fmt SOURCES main.c {HOST} KW_CFG_FS=1 KW_CFG_SHELL=1 EXPORTS ALL)
+        text = f'''kw_add_image(k COMPONENTS {PARTS} fs littlefs shell fmt err SOURCES main.c {HOST} KW_CFG_FS=1 KW_CFG_SHELL=1 EXPORTS ALL)
 kw_add_module(prog FIRMWARE k SOURCES prog.c KIND app STACK 512)
 '''
         self.put(os.path.join(self.src, 'tests/target/layout/prog.c'), '''#include <kw/kw.h>
@@ -264,7 +264,7 @@ int main(void)
                              self.at(made, 'tests/target/layout/prog.kwm')]), 0, 'prog.kwm: ok')
 
     def test_image_with_the_loader(self):
-        """The loader, its shell commands and the whole table link for a target; a program that ends with exit() fits it."""
+        """The loader, its shell commands and the whole table link for a target; a program that ends with kw_app_exit() fits it."""
         folder = 'tests/target/layout'
         self.put(os.path.join(self.src, folder, 'loader.c'), '''#include <kw/kw.h>
 #include <kw/kw_module.h>
@@ -285,19 +285,18 @@ int main(void)
     return 0;
 }
 ''')
-        self.put(os.path.join(self.src, folder, 'ends.c'), '''#include <stdlib.h>
-#include <kw/device.h>
+        self.put(os.path.join(self.src, folder, 'ends.c'), '''#include <kw/app.h>
 int last(const struct kw_device *dev);
 int last(const struct kw_device *dev) { return kw_dev_get(dev); }
 int main(int argc, char **argv)
 {
     (void)argv;
     if (last(kw_dev_find("console")) == KW_OK)
-        exit(argc);
+        kw_app_exit(argc);
     return 0;
 }
 ''')
-        text = f'''kw_add_image(l COMPONENTS {PARTS} fs littlefs shell fmt module SOURCES loader.c {HOST} KW_CFG_FS=1 KW_CFG_SHELL=1 EXPORTS ALL)
+        text = f'''kw_add_image(l COMPONENTS {PARTS} fs littlefs shell fmt err module SOURCES loader.c {HOST} KW_CFG_FS=1 KW_CFG_SHELL=1 EXPORTS ALL)
 kw_add_module(ends FIRMWARE l SOURCES ends.c KIND app STACK 512)
 '''
         with self.edit(LAYOUT, text):
@@ -305,16 +304,17 @@ kw_add_module(ends FIRMWARE l SOURCES ends.c KIND app STACK 512)
             r = self.build(self.at('l'), 'l', 'ends')
             self.expect(r, 0)
         self.assertNotIn('abi-', r.text)                                    # the lines of the loader answer every note
-        self.assertLess({'exit', 'kw_mod_exit', 'kw_mod_unload', 'kw_shell_register', 'kw_fs_open', 'kw_dev_get_from',
+        self.assertLess({'kw_app_exit', 'kw_mod_exit', 'kw_mod_unload', 'kw_shell_register', 'kw_fs_open', 'kw_dev_get_from',
                          'kw_dev_is_ready'}, self.table('l', 'l'))
         self.assertNotIn('kw_mod_init', self.table('l', 'l'))
+        self.assertNotIn('exit', self.table('l', 'l'))                      # a standard name comes with the POSIX layer only
         self.assertNotIn('kw_dev_get', self.table('l', 'l'))
         # kw_dev_get() of a module passes the start of the module, so it may be the last thing that a function does
         r = run(['arm-none-eabi-nm', self.at('l', folder, 'ends.elf')])
         self.assertRegex(r.text, r'(?m)^00000000 \w __kwm_self$')
         kwmod = os.path.join(SCRIPTS, 'kwmod.py')
         r = run([sys.executable, '-B', kwmod, 'info', self.at('l', folder, 'ends.kwm'), '--keys', self.at('l', 'images/l/sdk/exports.keys')])
-        self.expect(r, 0, r'\bexit\b', 'kw_dev_get_from')
+        self.expect(r, 0, r'\bkw_app_exit\b', 'kw_dev_get_from')
 
     def test_same_bytes_in_two_directories(self):
         """Nothing of the build machine is in a file that is compared, loaded or committed."""

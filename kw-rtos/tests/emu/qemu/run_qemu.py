@@ -14,6 +14,8 @@
                     may be an array element, a[1]; the value + means "not 0", <n and >n a comparison
     text=<text>     what the firmware must have written to the console of the host, \\n for a line end
     stack=no        do not judge how much of the handler and idle stacks was used
+    files=<path>[,...]  each into the PSRAM of the machine, 64 KB apart: a word with its size, then the file
+    output=<path>   writes what the UART and the host console got into this file
     limit=<s>       seconds of CPU that QEMU may take, default 20 (a run takes less than 1)
 
 Time in the machine is counted in instructions (-icount), not in seconds: a run gives the same result on a slow or a paused
@@ -36,7 +38,8 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'scripts'))
 from kwemu.elf import Elf                                                       # noqa: E402
 
 QEMU = 'qemu-system-arm'
-NAMES = ('shift', 'ram', 'block', 'entry', 'exit', 'expect', 'text', 'stack', 'limit')
+NAMES = ('shift', 'ram', 'block', 'entry', 'exit', 'expect', 'text', 'stack', 'files', 'output', 'limit')
+PSRAM = 0x21000000                                                              # 16 MB: Arm DAI 0385D, table 3-1
 FILL = 0xA5                                                                     # of RAM before the start
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')
 INFO = 4                                                                        # information block: kw/boot_share.h
@@ -130,7 +133,14 @@ def one_run(machine, image, options, shift):
             more += ['-device', f'loader,file=before,addr={base:#x},force-raw=on']
         if options.get('entry') == 'reset':
             more += ['-device', f'loader,addr={image.elf.symbol("kw_reset") | 1:#x},cpu-num=0']
+        for i, path in enumerate(filter(None, options.get('files', '').split(','))):
+            at = PSRAM + 0x10000 * i
+            more += ['-device', f'loader,addr={at:#x},data={os.path.getsize(path)},data-len=4',
+                     '-device', f'loader,file={os.path.abspath(path)},addr={at + 4:#x},force-raw=on']
         status, text = qemu(machine, shift, folder, more, int(options.get('limit', '20')))
+        if 'output' in options:
+            with open(options['output'], 'w', encoding='utf-8', newline='') as f:
+                f.write(text)
         try:
             with open(os.path.join(folder, 'ram'), 'rb') as f:
                 ram = f.read()

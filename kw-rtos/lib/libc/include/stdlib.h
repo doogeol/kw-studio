@@ -1,6 +1,7 @@
 /* The part of <stdlib.h> that kw-rtos has.
  *
- * strtol(), strtoul() and atoi() are in lib/libc/stdlib.c. exit() and abort() are exports of the firmware. malloc() and its
+ * strtol(), strtoul() and atoi() are in lib/libc/stdlib.c. exit() and abort() are exports of the POSIX layer: a program that
+ * does without it ends with kw_app_exit() of kw/app.h. malloc() and its
  * companions belong to the program that wants a heap: kw/heap_impl.h, included in one of its sources, defines them. */
 #ifndef KW_LIBC_STDLIB_H
 #define KW_LIBC_STDLIB_H
@@ -10,8 +11,8 @@
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 
-/* End the calling program with that exit code: kw_posix_exit() of kw/posix.h, or kw_mod_exit() of kw/kw_module.h in a firmware
- * without the POSIX layer. abort() is exit(134), and exists with the POSIX layer only. No return. Threads only. */
+/* End the calling program with that exit code: kw_posix_exit() of kw/posix.h. abort() is exit(134). Both exist with the POSIX
+ * layer only. No return. Threads only. */
 void exit(int code) __attribute__((noreturn));
 void abort(void) __attribute__((noreturn));
 

@@ -20,20 +20,24 @@ set_tests_properties(emu.kwsim PROPERTIES LABELS emu TIMEOUT 120 SKIP_RETURN_COD
 add_test(NAME emu.riscv COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_riscv.py)
 set_tests_properties(emu.riscv PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
 
-# memcpy(), memmove() and memset() against a reference, as Cortex-M0 code with its cycles and as code of the host.
-foreach(kind m0 host)
+# memcpy(), memmove() and memset() against a reference, as code of both CPUs with its cycles and as code of the host.
+foreach(kind m3 m0 host)
   add_test(NAME emu.string_${kind} COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_string.py --on ${kind}
            --out ${CMAKE_BINARY_DIR}/emu-string-${kind})
   set_tests_properties(emu.string_${kind} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 endforeach()
-set_tests_properties(emu.string_m0 PROPERTIES LABELS emu)
+set_tests_properties(emu.string_m3 emu.string_m0 PROPERTIES LABELS emu)
 set_tests_properties(emu.string_host PROPERTIES LABELS tool)
 
-# The formatter of the shell and of printf() as Cortex-M0 code: texts, cycles, stack, size.
+# The formatter of the shell and of printf() as Cortex-M3 and Cortex-M0 code: texts, cycles, stack, size.
 add_test(NAME emu.fmt COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_fmt_m0.py --out ${CMAKE_BINARY_DIR}/emu-fmt)
 set_tests_properties(emu.fmt PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
 
-# strtol() and its like, the string functions without a test of their own and the heap of a program as Cortex-M0 code.
+# kw_printf() and kw_snprintf() as Cortex-M3 and Cortex-M0 code: texts, cycles, stack, size.
+add_test(NAME emu.print COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_print.py --out ${CMAKE_BINARY_DIR}/emu-print)
+set_tests_properties(emu.print PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
+
+# strtol() and its like, the string functions without a test of their own and the heap of a program as code of both CPUs.
 add_test(NAME emu.libc COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_libc_m0.py --out ${CMAKE_BINARY_DIR}/emu-libc)
 set_tests_properties(emu.libc PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
 
@@ -46,7 +50,7 @@ add_test(NAME emu.arm_cache COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/
          --out ${CMAKE_BINARY_DIR}/emu-arm-cache)
 set_tests_properties(emu.arm_cache PROPERTIES LABELS emu TIMEOUT 120 SKIP_RETURN_CODE 77)
 
-# Calls of a module into a firmware through literals, as Cortex-M0 code in code RAM and in data RAM, with their cycles.
+# Calls of a module into a firmware through literals, as code of both CPUs in code RAM and in data RAM, with their cycles.
 add_test(NAME emu.module_calls COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_module_calls_m0.py
          --out ${CMAKE_BINARY_DIR}/emu-module-calls)
 set_tests_properties(emu.module_calls PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)

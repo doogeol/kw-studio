@@ -2,18 +2,21 @@
 """memcpy(), memmove() and memset() of lib/libc/string.c against a reference that works byte by byte (Python's slices),
 and their price in cycles.
 
-  test_string.py --on m0 | host [--out DIR]
+  test_string.py --on m3 | m0 | host [--out DIR]
 
 Every length to 80 with every pair of places inside a word, every overlap in both directions, and the bytes around the
 target: none may change.
   m0    the Cortex-M0 machine code, built with the options of lib/libc/CMakeLists.txt, on scripts/kwemu. An access across
         a word border faults there as it does on the chip. Prints the cycles of a call and compares them with LIMITS.
+  m3    the same as Cortex-M3 code. That CPU could do such an access; the test makes it a fault (CCR.UNALIGN_TRP), because
+        the functions also work on devices and on memory where it is one.
   host  the same source for this computer in a shared library, where such an access ends the program (sanitizer trap).
 Both run two planted defects as well, which the comparison has to find.
 
 Exit status: 0 good, 1 bad, 77 a compiler is missing."""
 import argparse
 import ctypes
+import functools
 import os
 import re
 import shutil
@@ -35,8 +38,8 @@ LONGEST = 80
 SIZE = 512                                      # bytes of the memory that a call works in
 MIDDLE = 256
 
-# Cycles of one Cortex-M0 call, first to last instruction of the function, memory without wait states, for these numbers
-# of bytes: what the loops of single bytes took, and what a change of string.c may take at most.
+# Cycles of one call, first to last instruction of the function, memory without wait states, for these numbers of bytes:
+# what the loops of single bytes took on a Cortex-M0, and what a change of string.c may take at most.
 LENGTHS = (1, 4, 16, 64, 512)
 BYTE_LOOPS = {
     'memcpy, aligned':          (24, 60, 204, 780, 6156),
@@ -48,7 +51,7 @@ BYTE_LOOPS = {
     'memset, aligned':          (17, 47, 167, 647, 5127),
     'memset, place 1':          (17, 47, 167, 647, 5127),
 }
-LIMITS = {
+LIMITS_M0 = {
     'memcpy, aligned':          (18, 36, 74, 180, 1200),
     'memcpy, places 0 and 1':   (18, 50, 150, 540, 4200),
     'memmove, up by 4':         (26, 45, 75, 185, 1200),
@@ -58,6 +61,18 @@ LIMITS = {
     'memset, aligned':          (17, 36, 65, 145, 940),
     'memset, place 1':          (17, 54, 75, 165, 960),
 }
+LIMITS_M3 = {
+    'memcpy, aligned':          (17, 33, 61, 171, 1200),
+    'memcpy, places 0 and 1':   (17, 46, 144, 536, 4192),
+    'memmove, up by 4':         (20, 36, 64, 174, 1202),
+    'memmove, down by 4':       (20, 36, 56, 166, 1194),
+    'memmove, no overlap':      (20, 36, 64, 174, 1202),
+    'memmove, down by 1':       (20, 52, 150, 542, 4198),
+    'memset, aligned':          (16, 31, 53, 138, 938),
+    'memset, place 1':          (16, 50, 72, 158, 957),
+}
+LIMITS = {'m0': LIMITS_M0, 'm3': LIMITS_M3}
+CPUS = {'m0': 'cortex-m0', 'm3': 'cortex-m3'}
 CALLS = {                                       # target, source or value: offsets in the memory of the calls
     'memcpy, aligned':          ('memcpy', 0, 2048),
     'memcpy, places 0 and 1':   ('memcpy', 0, 2049),
@@ -96,21 +111,24 @@ def source_of(out, name, defect):
     return path
 
 
-class M0:
-    """The functions as Cortex-M0 code. Memory of the calls: SIZE bytes, seen as offsets."""
+class Arm:
+    """The functions as code of a Cortex-M. Memory of the calls: SIZE bytes, seen as offsets."""
     BASE = 0x20000000
+    UNALIGN_TRP = 8                             # in the register CCR of a Cortex-M3
 
-    def __init__(self, out, name, defect=None):
+    def __init__(self, cpu, out, name, defect=None):
         with open(os.path.join(LIBC, 'CMakeLists.txt'), encoding='utf-8') as f:
             options = re.findall(r'-f[\w-]+', re.sub(r'#.*', '', f.read()))
         elf = os.path.join(out, name + '.elf')
-        must([ARM_CC, '-mcpu=cortex-m0', '-mthumb', '-Os', '-ffreestanding', '-ffunction-sections', '-nostdlib', *WARN,
+        must([ARM_CC, '-mcpu=' + cpu, '-mthumb', '-Os', '-ffreestanding', '-ffunction-sections', '-nostdlib', *WARN,
               *options, '-I' + os.path.join(LIBC, 'include'), '-I' + KW_INCLUDE, '-Wl,-Ttext=0,-e,memcpy', source_of(out, name, defect), '-o', elf])
-        self.machine = Machine(schedule='cycles')
+        self.machine = Machine(schedule='cycles', cpu=cpu)
         self.machine.map_rom(0, 0x1000)
         self.machine.map_ram(self.BASE, 0x4000)
         self.elf, self.core = self.machine.load_elf(elf), self.machine.cores[0]
         self.core.sp = self.BASE + 0x4000
+        if cpu == 'cortex-m3':
+            self.core.ccr |= self.UNALIGN_TRP
         sizes = (line.split() for line in must(['arm-none-eabi-nm', '-S', elf]).splitlines())
         self.sizes = {s[3]: int(s[1], 16) for s in sizes if len(s) == 4 and s[3] in FUNCTIONS}
 
@@ -197,14 +215,15 @@ def compare(code, stop_at_first=False):
     return count, bad
 
 
-def price(code):
+def price(code, limits, before):
     print('bytes of code: ' + ', '.join(f'{f} {code.sizes[f]}' for f in FUNCTIONS))
-    print(f'cycles {"":24}' + ''.join(f'{f"{n} B":>14}' for n in LENGTHS) + '   (byte loops, now)')
+    print(f'cycles {"":24}' + ''.join(f'{f"{n} B":>14}' for n in LENGTHS) + ('   (byte loops, now)' if before else ''))
     bad = []
     for name, (function, target, source) in CALLS.items():
         now = [code.cycles(function, target, 0 if source is None else source, n) for n in LENGTHS]
-        print(f'  {name:29}' + ''.join(f'{f"{old} {new}":>14}' for old, new in zip(BYTE_LOOPS[name], now)))
-        bad += [f'{name}, {n} bytes: {c} cycles, limit {limit}' for n, c, limit in zip(LENGTHS, now, LIMITS[name]) if c > limit]
+        texts = [f'{old} {new}' for old, new in zip(before[name], now)] if before else now
+        print(f'  {name:29}' + ''.join(f'{text:>14}' for text in texts))
+        bad += [f'{name}, {n} bytes: {c} cycles, limit {limit}' for n, c, limit in zip(LENGTHS, now, limits[name]) if c > limit]
     return bad
 
 
@@ -218,14 +237,14 @@ def finds(kind, number, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    p.add_argument('--on', required=True, choices=('m0', 'host'))
+    p.add_argument('--on', required=True, choices=(*CPUS, 'host'))
     p.add_argument('--out', help='directory for the files that are built; default: a temporary one')
     p.add_argument('--defect', type=int, choices=range(len(DEFECTS)), help=argparse.SUPPRESS)
     a = p.parse_args()
-    if not (shutil.which(ARM_CC) if a.on == 'm0' else host_cc()):
-        print('no ' + (ARM_CC if a.on == 'm0' else 'C compiler of the host'))
+    if not (shutil.which(ARM_CC) if a.on in CPUS else host_cc()):
+        print('no ' + (ARM_CC if a.on in CPUS else 'C compiler of the host'))
         return 77
-    build = M0 if a.on == 'm0' else Host
+    build = functools.partial(Arm, CPUS[a.on]) if a.on in CPUS else Host
     with tempfile.TemporaryDirectory(prefix='kwstring-') as temporary:
         out = a.out or temporary
         os.makedirs(out, exist_ok=True)
@@ -233,8 +252,8 @@ def main():
             return 3 if compare(build(out, f'defect{a.defect}_{a.on}', DEFECTS[a.defect]), True)[1] else 0
         code = build(out, 'string_' + a.on)
         count, bad = compare(code)
-        if a.on == 'm0':
-            bad += price(code)
+        if a.on in CPUS:
+            bad += price(code, LIMITS[a.on], BYTE_LOOPS if a.on == 'm0' else None)
         for number, defect in enumerate(DEFECTS):
             if not finds(a.on, number, out):
                 bad.append('planted defect not found: ' + defect[0])

@@ -1,7 +1,7 @@
-/* emu_m0 with four cores. */
+/* emu_m0 or emu_m3 with four cores. */
 / {
 	cpus {
-		cpu@2 { compatible = "arm,cortex-m0"; reg = <2>; };
-		cpu@3 { compatible = "arm,cortex-m0"; reg = <3>; };
+		cpu@2 { compatible = EMU_CPU; reg = <2>; };
+		cpu@3 { compatible = EMU_CPU; reg = <3>; };
 	};
 };

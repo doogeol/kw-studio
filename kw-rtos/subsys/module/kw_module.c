@@ -768,7 +768,5 @@ KW_EXPORT(module, kw_mod_ref);
 KW_EXPORT(module, kw_mod_base);
 KW_EXPORT(module, kw_mod_exit);
 KW_EXPORT(module, kw_mod_free_bytes);
-#if !KW_CFG_POSIX                       /* else the POSIX layer closes the files of the program first */
-KW_EXPORT_HEADER(module, "stdlib.h");
-KW_EXPORT_AS(module, exit, kw_mod_exit);
-#endif
+KW_EXPORT_HEADER(module, "kw/app.h");
+KW_EXPORT_AS(module, kw_app_exit, kw_mod_exit);
