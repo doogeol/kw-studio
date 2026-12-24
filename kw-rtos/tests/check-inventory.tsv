@@ -1211,3 +1211,161 @@ test_spi.c	400	test_life	kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_OK
 test_spi.c	401	test_life	kw_drv_xspi.suspend(&kw_dev_spi0) == KW_OK && kw_sim_violations == 0
 test_spi.c	403	test_life	kw_sim_violations == 0 && is_free(&kw_dev_spi0)
 test_spi.c	404	test_life	sizeof(struct kw_spi_config) == 8u && sizeof(struct kw_spi_mem_op) <= 24u
+test_block.c	43	kw_test_boot	kw_dev_init(0) == 0
+test_block.c	48	test_before_probe	kw_block_read(RAM0, 0, buf, 1) == KW_ENODEV && kw_block_write(RAM0, 0, buf, 1) == KW_ENODEV
+test_block.c	49	test_before_probe	kw_block_geometry(RAM0, &g) == KW_ENODEV
+test_block.c	50	test_before_probe	kw_dev_init(1) == 0 && kw_dev_is_ready(RAM0) && kw_dev_is_ready(RAM1) && kw_dev_find("ram0") == RAM0
+test_block.c	55	test_contents	kw_block_geometry(RAM0, &g) == KW_OK && g.unit == B && g.count == N && g.erase_units == 0 && g.flags == 0
+test_block.c	57	test_contents	kw_block_read(RAM0, 0, back, N) == KW_OK && count_of(back, N * B, 0) == N * B
+test_block.c	58	test_contents	count_of(back + N * B, 3, 0x5A) == 3
+test_block.c	60	test_contents	kw_block_write(RAM0, 5, buf, 3) == KW_OK && kw_block_sync(RAM0) == KW_OK
+test_block.c	61	test_contents	kw_block_read(RAM0, 5, back, 3) == KW_OK && memcmp(back, buf, 3 * B) == 0
+test_block.c	62	test_contents	kw_block_read(RAM0, 0, back, N) == KW_OK && memcmp(back + 5 * B, buf, 3 * B) == 0
+test_block.c	63	test_contents	count_of(back, 5 * B, 0) == 5 * B && count_of(back + 8 * B, (N - 8) * B, 0) == (N - 8) * B
+test_block.c	64	test_contents	kw_block_read(RAM1, 0, back, N) == KW_OK && count_of(back, N * B, 0) == N * B
+test_block.c	66	test_contents	kw_block_write(RAM0, 6, buf + 1, 2) == KW_OK && kw_block_read(RAM0, 6, back + 3, 2) == KW_OK
+test_block.c	67	test_contents	memcmp(back + 3, buf + 1, 2 * B) == 0
+test_block.c	76	test_bounds	kw_block_write(RAM0, N - 1, buf, 1) == KW_OK && kw_block_read(RAM0, N - 1, back, 1) == KW_OK
+test_block.c	77	test_bounds	kw_block_read(RAM0, 0, buf, N) == KW_OK
+test_block.c	79	test_bounds	kw_block_read(RAM0, bad[i][0], back, bad[i][1]) == KW_EINVAL
+test_block.c	80	test_bounds	kw_block_write(RAM0, bad[i][0], back, bad[i][1]) == KW_EINVAL
+test_block.c	82	test_bounds	kw_block_read(RAM0, 0, NULL, 1) == KW_EINVAL && kw_block_write(RAM0, 0, NULL, 1) == KW_EINVAL
+test_block.c	83	test_bounds	kw_block_read(RAM0, N, back, 0) == KW_OK && kw_block_write(RAM0, 0, back, 0) == KW_OK
+test_block.c	84	test_bounds	kw_block_read(RAM0, 0, back, N) == KW_OK && memcmp(back, buf, N * B) == 0
+test_block.c	89	test_suspend	kw_block_read(RAM0, 0, buf, N) == KW_OK
+test_block.c	90	test_suspend	kw_pm_suspend() == KW_OK
+test_block.c	91	test_suspend	kw_block_read(RAM0, 0, back, 1) == KW_ENODEV && kw_block_write(RAM0, 0, back, 1) == KW_ENODEV
+test_block.c	92	test_suspend	kw_block_geometry(RAM0, &g) == KW_ENODEV
+test_block.c	93	test_suspend	kw_pm_resume() == 0 && kw_block_read(RAM0, 0, back, N) == KW_OK && memcmp(back, buf, N * B) == 0
+test_block.c	118	test_threads	wrong == 0
+test_block.c	128	test_loadable	kw_block_read(LATE, 0, buf, 1) == KW_ENODEV && kw_block_write(LATE, 0, buf, 1) == KW_ENODEV
+test_block.c	129	test_loadable	kw_block_geometry(LATE, &g) == KW_ENODEV && kw_block_sync(LATE) == KW_ENODEV
+test_block.c	132	test_loadable	kw_block_driver_register(&drv, KW_DT_COMPAT_TBLK) == KW_EINVAL
+test_block.c	136	test_loadable	kw_block_driver_register(&drv, KW_DT_COMPAT_TBLK) == KW_EINVAL
+test_block.c	137	test_loadable	kw_block_driver_register(&kw_drv_tblk, KW_DT_COMPAT_TBLK) == KW_OK && kw_dev_get(LATE) == KW_OK
+test_block.c	138	test_loadable	kw_block_read(LATE, 3, back, 2) == KW_OK && count_of(back, B, 3) == B && count_of(back + B, B, 4) == B
+test_block.c	140	test_loadable	kw_block_sync(LATE) == KW_EIO && d->syncs == 1 && d->reads == 1
+test_block.c	141	test_loadable	kw_driver_unregister(&kw_drv_tblk) == KW_EBUSY
+test_block.c	143	test_loadable	kw_driver_unregister(&kw_drv_tblk) == KW_OK && kw_block_read(LATE, 0, buf, 1) == KW_ENODEV
+test_block.c	144	test_loadable	kw_sim_violations == 0u && kw_sim_dma_live() == 0u
+test_storage.c	47	kw_test_boot	kw_dev_init(0) == 0
+test_storage.c	61	test_not_ready	kw_part_read(b, 0, buf, 1) == KW_ENODEV && kw_part_geometry(b, &g) == KW_ENODEV && kw_part_geometry(ram, &g) == KW_ENODEV
+test_storage.c	62	test_not_ready	kw_blockdev_from_partition(b, &pb, 0) == KW_ENODEV
+test_storage.c	63	test_not_ready	kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_nor0) && kw_dev_is_ready(&kw_dev_nor1) && kw_dev_is_ready(&kw_dev_ramdisk0)
+test_storage.c	68	test_find	kw_part_find(3) == b && kw_part_find(1) == a && kw_part_find(7) == ram
+test_storage.c	69	test_find	kw_part_find(9) == NULL && kw_part_find(0) == NULL && kw_part_find(0xFFFFFFFFu) == NULL && kw_part_find(259) == NULL
+test_storage.c	79	test_window	kw_part_read(b, 0, buf, 16) == KW_OK && memcmp(buf, array0 + 65536, 16) == 0
+test_storage.c	81	test_window	kw_part_read(b, 0x1FFFF, buf, 1) == KW_OK && buf[0] == 0x77
+test_storage.c	84	test_window	kw_part_read(b, bad[i][0], buf, bad[i][1]) == KW_EINVAL && kw_part_write(b, bad[i][0], buf, bad[i][1]) == KW_EINVAL
+test_storage.c	85	test_window	kw_part_erase(b, bad[i][0], bad[i][1]) == KW_EINVAL
+test_storage.c	87	test_window	kw_part_write(a, 0, buf, 1) == KW_EPERM && kw_part_erase(a, 0, 4096) == KW_EPERM
+test_storage.c	88	test_window	kw_part_write(ram_head, 0, buf, 1) == KW_EPERM && kw_part_erase(ram_head, 0, 1) == KW_EPERM
+test_storage.c	89	test_window	hw0.cycles == cycles
+test_storage.c	90	test_window	kw_part_read(a, 0, buf, 1) == KW_OK && kw_part_sync(a) == KW_OK && kw_part_sync(b) == KW_OK
+test_storage.c	96	test_flash	kw_part_erase(b, 0x1F000, 0x1000) == KW_OK
+test_storage.c	97	test_flash	count_of(array0, 0x60000, 0xFF) == 4096 && count_of(array0 + 192512, 4096, 0xFF) == 4096
+test_storage.c	99	test_flash	kw_part_write(b, 0x1F0FF, buf, 300) == KW_OK
+test_storage.c	100	test_flash	array0[192512 + 0xFE] == 0xFF && count_of(array0 + 192512 + 0xFF, 300, 0x3C) == 300 && array0[192512 + 0xFF + 300] == 0xFF
+test_storage.c	102	test_flash	kw_part_write(b, 0x1F0FF, buf, 1) == KW_OK && array0[192512 + 0xFF] == (0x3C & 0xC5)
+test_storage.c	103	test_flash	kw_part_erase(b, 0x1F800, 0x800) == KW_EINVAL && kw_part_erase(b, 0x1F000, 0x800) == KW_EINVAL
+test_storage.c	104	test_flash	kw_part_write(b, 0, buf, 0) == KW_EINVAL
+test_storage.c	109	test_geometry	kw_part_geometry(a, &g) == KW_OK && g.unit == 1 && g.count == 65536 && g.erase_units == 4096 && g.flags == (KW_STORAGE_F_AND_WRITE | KW_STORAGE_F_READ_ONLY)
+test_storage.c	111	test_geometry	kw_part_geometry(b, &g) == KW_OK && g.count == 0x20000 && g.flags == KW_STORAGE_F_AND_WRITE
+test_storage.c	112	test_geometry	kw_part_geometry(ram, &g) == KW_OK && g.unit == 512 && g.count == 32 && g.erase_units == 0 && g.flags == 0
+test_storage.c	113	test_geometry	kw_part_geometry(ram_head, &g) == KW_OK && g.count == 8 && g.flags == KW_STORAGE_F_READ_ONLY
+test_storage.c	118	test_blockdev	kw_blockdev_from_partition(b, &pb, 0) == KW_OK && pb.bd.read_size == 1 && pb.bd.prog_size == 1
+test_storage.c	119	test_blockdev	pb.bd.block_size == 4096 && pb.bd.block_count == 32
+test_storage.c	121	test_blockdev	pb.bd.erase(pb.bd.ctx, 31) == 0
+test_storage.c	122	test_blockdev	count_of(array0, 0x60000, 0xFF) == 4096 && count_of(array0 + 192512, 4096, 0xFF) == 4096
+test_storage.c	124	test_blockdev	pb.bd.prog(pb.bd.ctx, 31, 100, buf, 700) == 0 && count_of(array0 + 192512 + 100, 700, 0x18) == 700
+test_storage.c	125	test_blockdev	pb.bd.read(pb.bd.ctx, 31, 99, back, 702) == 0 && back[0] == 0xFF && back[1] == 0x18 && back[700] == 0x18 && back[701] == 0xFF
+test_storage.c	126	test_blockdev	pb.bd.sync(pb.bd.ctx) == 0 && pb.bd.erase(pb.bd.ctx, 32) == KW_EINVAL
+test_storage.c	128	test_blockdev	kw_blockdev_from_partition(b, &pb, 8192) == KW_OK && pb.bd.block_size == 8192 && pb.bd.block_count == 16
+test_storage.c	129	test_blockdev	kw_blockdev_from_partition(b, &pb, 0x20000) == KW_OK && pb.bd.block_count == 1
+test_storage.c	130	test_blockdev	kw_blockdev_from_partition(b, &pb, 0x21000) == KW_EINVAL
+test_storage.c	131	test_blockdev	kw_blockdev_from_partition(b, &pb, 6000) == KW_EINVAL && kw_blockdev_from_partition(b, &pb, 512) == KW_EINVAL
+test_storage.c	132	test_blockdev	kw_blockdev_from_partition(&kw_partitions[KW_PART_ODD], &pb, 0) == KW_EINVAL
+test_storage.c	133	test_blockdev	kw_blockdev_from_partition(&kw_partitions[KW_PART_BIG], &pb, 0) == KW_EINVAL
+test_storage.c	134	test_blockdev	kw_blockdev_from_partition(&kw_partitions[KW_PART_OFF], &pb, 0) == KW_EINVAL
+test_storage.c	136	test_blockdev	kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && pb.bd.read_size == 512 && pb.bd.prog_size == 512
+test_storage.c	137	test_blockdev	pb.bd.block_size == 4096 && pb.bd.block_count == 4
+test_storage.c	138	test_blockdev	kw_blockdev_from_partition(ram, &pb, 512) == KW_OK && pb.bd.block_count == 32
+test_storage.c	139	test_blockdev	kw_blockdev_from_partition(ram, &pb, 1000) == KW_EINVAL && kw_blockdev_from_partition(ram, &pb, 256) == KW_EINVAL
+test_storage.c	148	test_ram_disk	kw_part_write(ram, 30, buf, 2) == KW_OK && kw_part_sync(ram) == KW_OK
+test_storage.c	149	test_ram_disk	kw_part_erase(ram, 0, 32) == KW_OK
+test_storage.c	150	test_ram_disk	kw_part_read(ram, 30, back, 2) == KW_OK && memcmp(back, buf, 1024) == 0
+test_storage.c	151	test_ram_disk	kw_part_write(ram, 0, buf, 1) == KW_OK && kw_part_read(ram_head, 0, back, 8) == KW_OK && count_of(back, 4096, 0) == 4096
+test_storage.c	152	test_ram_disk	kw_part_read(ram, 31, buf, 2) == KW_EINVAL && kw_part_write(ram, 32, buf, 1) == KW_EINVAL
+test_storage.c	183	test_fs_on_flash	kw_blockdev_from_partition(b, &pb, 0) == KW_OK && round_trip(&fs, &pb, buf, back, 8000, 1)
+test_storage.c	186	test_fs_on_flash	beside == 0
+test_storage.c	187	test_fs_on_flash	kw_blockdev_from_partition(b, &pb, 8192) == KW_OK && round_trip(&fs, &pb, buf, back, 8000, 2)
+test_storage.c	188	test_fs_on_flash	kw_blockdev_from_partition(a, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) != KW_OK && count_of(array0, 0x10000, 0xA7) == 0x10000
+test_storage.c	194	test_fs_on_ram_disk	kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) == KW_OK
+test_storage.c	195	test_fs_on_ram_disk	kw_fs_write_file(&fs, "/s", "small", 5) == KW_OK && kw_fs_unmount(&fs) == KW_OK
+test_storage.c	196	test_fs_on_ram_disk	kw_fs_mount(&fs, &pb.bd, 0) == KW_OK && kw_fs_read_file(&fs, "/s", back, 8) == 5 && memcmp(back, "small", 5) == 0
+test_storage.c	197	test_fs_on_ram_disk	kw_fs_unmount(&fs) == KW_OK
+test_storage.c	198	test_fs_on_ram_disk	kw_blockdev_from_partition(ram, &pb, 512) == KW_OK && round_trip(&fs, &pb, buf, back, 5000, 4)
+test_storage.c	199	test_fs_on_ram_disk	kw_part_read(ram_head, 0, back, 8) == KW_OK && count_of(back, 4096, 0) == 4096
+test_storage.c	201	test_fs_on_ram_disk	kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && kw_fs_mount(&fs, &pb.bd, 1) == KW_EINVAL
+test_storage.c	218	test_two_file_systems	kw_blockdev_from_partition(b, &pb, 0) == KW_OK && kw_blockdev_from_partition(c, &pb2, 0) == KW_OK
+test_storage.c	219	test_two_file_systems	kw_fs_format(&fs, &pb.bd) == KW_OK && kw_fs_format(&fs2, &pb2.bd) == KW_OK
+test_storage.c	223	test_two_file_systems	trips[0] == 4 && trips[1] == 4
+test_storage.c	252	test_power_cut	kw_blockdev_from_partition(&kw_partitions[KW_PART_CUT], &pb, 0) == KW_OK && pb.bd.block_count == 8
+test_storage.c	253	test_power_cut	kw_fs_mount(&fs, &pb.bd, 1) == KW_OK && kw_fs_write_file(&fs, "/cfg", old_text, CUT_LEN) == KW_OK
+test_storage.c	254	test_power_cut	kw_fs_unmount(&fs) == KW_OK
+test_storage.c	257	test_power_cut	kw_fs_mount(&fs, &pb.bd, 0) == KW_OK
+test_storage.c	259	test_power_cut	kw_fs_write_file(&fs, "/cfg", new_text, CUT_LEN) == KW_OK
+test_storage.c	262	test_power_cut	holds(new_text) && total > 8u * CUT_LEN
+test_storage.c	287	test_power_cut	bad == 0 && runs > 200 && kept > 0 && replaced > 0
+test_storage.c	288	test_power_cut	count_of(array1 + 0x8000, 0x38000, 0xFF) == 0x38000
+test_storage.c	289	test_power_cut	kw_fs_unmount(&fs) == KW_OK
+test_storage.c	294	test_clean	kw_storage_sync_all() == KW_OK
+test_storage.c	295	test_clean	kw_sim_violations == 0u && kw_sim_dma_live() == 0u && hw0.violations == 0u
+test_storage_mmc.c	61	test_calls	kw_part_read(user, 3, buf, 2) == KW_OK && LAST('r', KW_EMMC_AREA_USER, 0x803u, 2) && last.buf == buf
+test_storage_mmc.c	62	test_calls	kw_part_write(user, 0x3FFF, buf, 1) == KW_OK && LAST('w', KW_EMMC_AREA_USER, 0x47FFu, 1) && last.buf == buf
+test_storage_mmc.c	63	test_calls	kw_part_read(bl1, 0, buf, 1) == KW_OK && LAST('r', KW_EMMC_AREA_BOOT1, 0u, 1)
+test_storage_mmc.c	64	test_calls	kw_part_write(fw_a, 1, buf, 1) == KW_OK && LAST('w', KW_EMMC_AREA_BOOT1, 0x81u, 1)
+test_storage_mmc.c	65	test_calls	kw_part_read(fw_b, 2, buf, 2) == KW_OK && LAST('r', KW_EMMC_AREA_BOOT2, 0x82u, 2)
+test_storage_mmc.c	66	test_calls	kw_part_sync(fw_b) == KW_OK && LAST('s', 0, 0, 0)
+test_storage_mmc.c	68	test_calls	kw_part_write(bl1, 0, buf, 1) == KW_EPERM && kw_part_erase(bl1, 0, 1) == KW_EPERM
+test_storage_mmc.c	69	test_calls	kw_part_read(user, 0x4000, buf, 1) == KW_EINVAL && kw_part_write(user, 0xFFFFFFF0u, buf, 0x20) == KW_EINVAL
+test_storage_mmc.c	70	test_calls	kw_part_erase(user, 0x4000, 1) == KW_EINVAL && kw_part_erase(user, 0, 0x4000) == KW_OK
+test_storage_mmc.c	71	test_calls	calls == 0
+test_storage_mmc.c	73	test_calls	kw_part_read(user, 0, buf, 1) == KW_EIO && kw_part_write(user, 0, buf, 1) == KW_EIO && kw_part_sync(user) == KW_EIO
+test_storage_mmc.c	82	test_geometry	kw_part_geometry(user, &g) == KW_OK && g.unit == 512 && g.count == 0x4000 && g.erase_units == 0 && g.flags == 0
+test_storage_mmc.c	83	test_geometry	kw_part_geometry(bl1, &g) == KW_OK && g.count == 0x80 && g.flags == KW_STORAGE_F_READ_ONLY
+test_storage_mmc.c	84	test_geometry	kw_blockdev_from_partition(user, &pb, 0) == KW_OK && pb.bd.block_size == 4096 && pb.bd.block_count == 0x800
+test_storage_mmc.c	85	test_geometry	pb.bd.read_size == 512 && pb.bd.prog_size == 512
+test_storage_mmc.c	86	test_geometry	pb.bd.read(pb.bd.ctx, 5, 1024, buf, 1024) == KW_OK && LAST('r', KW_EMMC_AREA_USER, 0x82Au, 2)
+test_storage_mmc.c	87	test_geometry	pb.bd.prog(pb.bd.ctx, 0x7FF, 3584, buf, 512) == KW_OK && LAST('w', KW_EMMC_AREA_USER, 0x47FFu, 1)
+test_storage_mmc.c	89	test_geometry	pb.bd.erase(pb.bd.ctx, 1) == KW_OK && calls == 0 && pb.bd.sync(pb.bd.ctx) == KW_OK && last.what == 's'
+test_storage_mmc.c	92	test_geometry	kw_blockdev_from_partition(fw_a, &pb, 0) == KW_EINVAL && kw_blockdev_from_partition(bl1, &pb, 0) == KW_OK
+test_storage_mmc.c	93	test_geometry	kw_blockdev_from_partition(user, &pb, 0) == KW_OK
+test_storage_mmc.c	95	test_geometry	kw_part_geometry(fw_b, &g) == KW_EINVAL && kw_part_geometry(user, &g) == KW_OK
+test_storage_mmc.c	98	test_geometry	kw_blockdev_from_partition(user, &pb, 0) == KW_EINVAL && kw_blockdev_from_partition(fw_b, &pb, 0) == KW_OK
+test_storage_mmc.c	101	test_geometry	kw_part_geometry(user, &g) == KW_ENODEV && kw_blockdev_from_partition(user, &pb, 0) == KW_ENODEV
+test_storage_mmc.c	109	test_sync_all	kw_storage_sync_all() == KW_OK && quiesced == 3 && t->syncs == 1
+test_storage_mmc.c	111	test_sync_all	kw_storage_sync_all() == KW_OK && t->syncs == 2
+test_storage_mmc.c	115	test_sync_all	kw_storage_sync_all() == KW_EIO && quiesced == 3 && t->syncs == 3
+test_storage_mmc.c	123	main	kw_dev_init(0) == 0 && kw_dev_init(1) == 0
+test_storage_mmc.c	124	main	kw_part_find(4) == fw_b && kw_part_find(8) == user && kw_part_find(9) == NULL
+test_storage_sync.c	42	test_block_devices	kw_dev_state(&kw_dev_t1) == KW_DEV_FAILED && kw_dev_is_ready(&kw_dev_t0) && kw_dev_is_ready(&kw_dev_t2)
+test_storage_sync.c	43	test_block_devices	kw_storage_sync_all() == KW_OK
+test_storage_sync.c	44	test_block_devices	T0->syncs == KW_CFG_STORAGE && T1->syncs == 0 && T2->syncs == KW_CFG_STORAGE
+test_storage_sync.c	45	test_block_devices	NOR_CYCLES == before
+test_storage_sync.c	48	test_block_devices	kw_storage_sync_all() == KW_EIO && T0->syncs == 2 && T2->syncs == 2
+test_storage_sync.c	50	test_block_devices	kw_storage_sync_all() == KW_EIO && T0->syncs == 3 && T2->syncs == 3
+test_storage_sync.c	52	test_block_devices	kw_storage_sync_all() == KW_ETIMEOUT && T2->syncs == 4
+test_storage_sync.c	55	test_block_devices	kw_storage_sync_all() == KW_OK
+test_storage_sync.c	56	test_block_devices	kw_dev_t0.state->refs == 0 && T1->syncs == 0
+test_storage_sync.c	57	test_block_devices	kw_pm_suspend() == KW_OK && kw_storage_sync_all() == KW_OK && T0->syncs == 304
+test_storage_sync.c	58	test_block_devices	kw_pm_resume() == 0
+test_storage_sync.c	74	test_no_partitions	kw_part_find(0) == NULL && kw_part_find(1) == NULL
+test_storage_sync.c	75	test_no_partitions	kw_part_read(&none, 0, b, 1) == KW_EINVAL && kw_part_write(&none, 0, b, 1) == KW_EINVAL && b[0] == 1
+test_storage_sync.c	76	test_no_partitions	kw_part_erase(&none, 0, 1) == KW_EINVAL && kw_part_sync(&none) == KW_EINVAL
+test_storage_sync.c	77	test_no_partitions	kw_part_geometry(&none, &g) == KW_EINVAL && kw_blockdev_from_partition(&none, &pb, 0) == KW_EINVAL
+test_storage_sync.c	90	main	kw_dev_init(0) == 0
+test_storage_sync.c	92	main	kw_storage_sync_all() == KW_OK
+test_storage_sync.c	93	main	kw_dev_init(1) == (KW_DT_CLASS_BLOCK > 0)
+test_storage_sync.c	94	main	kw_storage_sync_all() == KW_OK
+test_storage_sync.c	102	main	kw_sim_violations == 0u && kw_sim_dma_live() == 0u

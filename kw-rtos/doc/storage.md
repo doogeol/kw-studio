@@ -1,0 +1,115 @@
+# 저장 장치와 파티션
+
+보드의 저장 장치를 파티션으로 나누고, 프로그램에서 번호나 이름으로 찾아 읽고 쓰고, 그 위에 파일 시스템을 올리는 방법을 다룬다. NOR 플래시, eMMC, RAM 디스크가 같은 함수로 보인다. 함수 하나하나의 계약(인자, 결과, 부를 수 있는 곳)은 `include/kw/storage.h`와 `include/kw/drivers/block.h`의 주석에 있다.
+
+- [파티션을 읽고 쓰기](#파티션을-읽고-쓰기)
+- [장치마다 다른 것](#장치마다-다른-것)
+- [파일 시스템 올리기](#파일-시스템-올리기)
+- [RAM 디스크](#ram-디스크)
+- [리셋하기 전에](#리셋하기-전에)
+- [어느 층을 쓸까](#어느-층을-쓸까)
+- [블록 장치 드라이버 만들기](#블록-장치-드라이버-만들기)
+
+## 파티션을 읽고 쓰기
+
+파티션은 보드의 디바이스트리에 적는다 ([쓰는 법](devicetree.md#파티션)). 이미지는 컴포넌트 `storage`를 넣고 `KW_CFG_STORAGE=1`로 켠다.
+
+```c
+#include <devicetree_generated.h>
+#include <kw/storage.h>
+
+int save(const void *data, uint32_t len)
+{
+    const struct kw_partition *p = &kw_partitions[KW_PART_CONFIG];  /* label = "config" */
+    int r = kw_part_erase(p, 0, 4096);
+
+    if (r == KW_OK)
+        r = kw_part_write(p, 0, data, len);
+    return r;
+}
+```
+
+- 펌웨어 안에서는 라벨로 만든 이름(`KW_PART_<라벨>`)을 쓴다. 모듈은 `kw_part_find(번호)`로 찾는다. 번호는 `kw,index`이고, 없으면 `NULL`이 온다.
+- 파티션은 창이다. 0번 단위가 창의 처음이고, 창을 벗어나는 호출은 장치에 닿기 전에 `KW_EINVAL`로 끝난다.
+- `read-only` 파티션에 쓰거나 지우면 `KW_EPERM`이다.
+- 다른 오류는 장치의 클래스가 준 값 그대로다. 플래시의 쓰기 보호에 걸리면 `KW_EPROT`이다.
+
+`KW_PART_<라벨>`은 그 이미지 안에서만 뜻이 있다. 다른 이미지나 저장된 자료에는 `kw,index`를 쓴다.
+
+## 장치마다 다른 것
+
+| | SPI NOR | eMMC | RAM 디스크 |
+|---|---|---|---|
+| 단위 | 1바이트 | 512바이트 | 512바이트 |
+| 쓰기 전에 지우기 | 필요하다. 안 지우면 옛 값 AND 새 값 | 필요 없다 | 필요 없다 |
+| `kw_part_erase()` | 4096바이트의 배수를 지운다 | 하는 일 없이 `KW_OK` | 하는 일 없이 `KW_OK` |
+| `kw_part_sync()` | 하는 일 없다 | 장치의 캐시를 비운다 | 하는 일 없다 |
+| 스케줄러 시작 전 | 된다 | 안 된다 | 된다 |
+
+장치에 맞춰 도는 코드는 `kw_part_geometry()`로 단위와 지우기 블록을 묻는다. `erase_units`가 0이면 지울 필요가 없다.
+
+## 파일 시스템 올리기
+
+```c
+#include <devicetree_generated.h>
+#include <kw/kw_fs.h>
+#include <kw/storage.h>
+
+static struct kw_part_blockdev pb;          /* 마운트되어 있는 동안 있어야 한다 */
+static kw_fs_t fs;
+
+int mount(void)
+{
+    int r = kw_blockdev_from_partition(&kw_partitions[KW_PART_FS], &pb, 0);
+
+    return r == KW_OK ? kw_fs_mount(&fs, &pb.bd, 1) : r;
+}
+```
+
+- 마지막 인자는 파일 시스템 블록의 크기(바이트)다. 0이면 장치의 지우기 블록, 지울 필요가 없는 장치면 4096이다. 파티션에 블록이 4개는 들어가야 한다. 작은 RAM 디스크에는 512를 준다.
+- eMMC와 RAM 디스크는 512바이트씩 읽고 쓴다. `KW_CFG_FS_CACHE=512`가 필요하고, 더 작으면 `kw_fs_mount()`가 `KW_EINVAL`을 준다.
+- NOR에서는 파티션이 지우기 블록의 경계에서 시작해야 한다. 디바이스트리에 칩의 `size`가 없으면 파티션이 칩보다 큰지는 여기서야 드러난다. 둘 다 `KW_EINVAL`이다.
+- 칩 하나의 두 파티션에 파일 시스템 둘을 올려도 된다. 칩은 드라이버의 잠금이 지킨다.
+
+파티션이 있는 장치의 드라이버는 펌웨어에 들어 있어야 한다. 모듈로 돌리면 구성 단계가 멈춘다.
+
+## RAM 디스크
+
+```dts
+/ {
+	ramdisk0: ramdisk {
+		compatible = "kw,ramdisk";
+	};
+};
+```
+
+크기는 `KW_CFG_RAMDISK_BYTES`(512의 배수, 기본 8192)이고 노드마다 그만큼의 데이터 RAM을 쓴다. 리셋하면 내용이 사라진다. 512바이트 블록이라 eMMC용 코드를 카드 없이 시험할 때 좋다. 파티션도 나눌 수 있다. 메모리를 직접 주고 싶거나 드라이버 모델이 없는 이미지라면 `kw/blockdev.h`의 `kw_ramdisk_init()`을 쓴다.
+
+같은 블록을 두 스레드가 동시에 쓰면 섞일 수 있다. 부르는 쪽이 잠근다. 파일 시스템은 스스로 잠근다.
+
+## 리셋하기 전에
+
+`kw_storage_sync_all()`이 모든 블록 장치의 버퍼를 비우고 eMMC를 멈춘다. `kw_boot_reset()`이 대신 불러 준다. 다른 길로 전원을 끄거나 리셋하는 코드는 직접 부른다. 그 뒤로 eMMC 호출은 `KW_ENODEV`다. 장치 하나가 실패해도 나머지는 처리하고 첫 오류를 돌려준다. 열린 파일은 먼저 닫는다.
+
+## 어느 층을 쓸까
+
+| 하고 싶은 것 | 쓸 것 |
+|---|---|
+| 파일 | `kw/kw_fs.h`를 `kw_blockdev_from_partition()` 위에 |
+| 정해진 자리의 자료, 장치가 무엇이든 | `kw/storage.h` |
+| NOR의 물리 주소, 쓰기 보호, 보안 레지스터 | `kw/drivers/flash.h` ([설명](spi-flash.md)) |
+| eMMC의 모든 영역 | `kw/emmc.h` |
+| 블록 장치 하나를 통째로 | `kw/drivers/block.h` |
+
+파티션 함수는 창을 검사하고 클래스를 한 번 고른 뒤 그 클래스의 함수를 부른다. 따로 표를 두지 않으므로, 드라이버까지 포인터로 뛰는 것은 아래층을 직접 부를 때와 같이 한 번이다.
+
+## 블록 장치 드라이버 만들기
+
+지우지 않고 덮어쓸 수 있는, 크기가 같은 블록의 장치면 클래스 `block`이다. `drivers/block/ramdev.c`와 `dts/bindings/block/ramdev.json`을 본으로 삼는다.
+
+1. 바인딩에 `"class": "block"`과 `"partition-unit"`(블록의 바이트 수)을 적는다.
+2. `const struct kw_block_ops <드라이버>_api`에 `read`, `write`, `geometry`를 채운다. 셋은 필수다. 쓴 것이 버퍼에 남을 수 있으면 `sync`도 채운다.
+3. 함수마다 먼저 `kw_dev_is_ready()`를 묻고 범위를 검사한다. `block + count`는 넘칠 수 있으니 `count > 전체 - block`으로 비교한다.
+4. 하드웨어를 쓰는 드라이버는 뮤텍스로 자기 상태를 지킨다. 규칙은 [drivers.md](drivers.md)에 있다.
+
+모듈에 든 드라이버는 `kw_block_driver_register()`로 등록한다.

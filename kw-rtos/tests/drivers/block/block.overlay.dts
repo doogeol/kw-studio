@@ -1,0 +1,21 @@
+/*
+ * Two RAM disks, and a device whose driver arrives at run time. An overlay of boards/sim/board.dts.
+ */
+/ {
+	aliases {
+		ram0 = &ramdisk0;
+		late0 = &late0;
+	};
+
+	ramdisk0: ramdisk0 {
+		compatible = "kw,ramdisk";
+	};
+
+	ramdisk1: ramdisk1 {
+		compatible = "kw,ramdisk";
+	};
+
+	late0: late0 {
+		compatible = "kw,sim-tblk";
+	};
+};

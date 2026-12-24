@@ -10,7 +10,7 @@
   "mmc":      {"id": 8,  "mandatory-ops": 3, "sources": ["mmc/mmc_core.c", "../subsys/emmc/kw_emmc.c",
                                                     "../subsys/emmc/kw_emmc_storage.c", "../subsys/emmc/kw_emmc_erase.c"]},
   "flash":    {"id": 9,  "mandatory-ops": 3, "sources": ["flash/flash_core.c"]},
-  "block":    {"id": 10, "mandatory-ops": 1, "sources": ["block/block_core.c"]},
+  "block":    {"id": 10, "mandatory-ops": 3, "sources": ["block/block_core.c"]},
   "watchdog": {"id": 11, "mandatory-ops": 3, "sources": ["watchdog/watchdog_core.c"]},
   "hwlock":   {"id": 12, "mandatory-ops": 2, "sources": ["hwlock/hwlock_core.c"]},
   "test":     {"id": 250, "mandatory-ops": 1, "doc": "host tests only"}

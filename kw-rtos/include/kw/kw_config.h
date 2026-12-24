@@ -573,8 +573,9 @@
 #endif
 
 /* @kwopt KW_CFG_STORAGE bool
- * Partition layer (component storage): kw_part_*(), kw_blockdev_from_partition(). About 600 B of code
- * (Cortex-M0; 550 on Cortex-M3); on a devicetree without partitions only functions that refuse. */
+ * Partition layer (component storage): kw_part_*(), kw_blockdev_from_partition(), and kw_storage_sync_all() before a
+ * reset. 680 to 950 B of code (Cortex-M0; 620 to 910 on Cortex-M3), by the number of storage classes in the image; on a
+ * devicetree without partitions 140 B: functions that refuse, and kw_storage_sync_all(). */
 #ifndef KW_CFG_STORAGE
 #define KW_CFG_STORAGE 0
 #endif

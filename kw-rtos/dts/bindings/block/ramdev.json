@@ -1,0 +1,11 @@
+{
+  "doc": "RAM disk: blocks of 512 bytes in the data RAM of the firmware. The size of every such device is the option KW_CFG_RAMDISK_BYTES. The contents are lost at a reset",
+  "compatible": "kw,ramdisk",
+  "driver": "ramdev",
+  "class": "block",
+  "sources": ["block/ramdev.c"],
+  "header": "block/ramdev.h",
+  "data": "struct ramdev_data",
+  "partition-unit": 512,
+  "fields": []
+}

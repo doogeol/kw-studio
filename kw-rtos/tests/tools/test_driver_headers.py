@@ -20,7 +20,7 @@ CLANG = shutil.which('clang')
 STUB = os.path.join(ROOT, 'tests', 'drivers', 'example', 'stub')
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
 HEADERS = ('kw/device.h', 'kw/partition.h', 'kw/drv_arch.h', 'kw/reg.h', 'kw/drv_os.h', 'kw/dma_map.h', 'kw/spinor.h',
-           'kw/dt-bindings/spi_nor.h')
+           'kw/dt-bindings/spi_nor.h', 'kw/storage.h')
 
 
 def read(*path):

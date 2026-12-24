@@ -1,0 +1,55 @@
+/*
+ * Partitions on two NOR chips and on a RAM disk. Behind boards/sim/board.dts and tests/drivers/spi/spi.overlay.dts.
+ */
+/ {
+	ramdisk0: ramdisk {
+		compatible = "kw,ramdisk";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "ram-head"; kw,index = <6>; reg = <0x0000 0x1000>; read-only; };
+			partition@1000 { label = "ram"; kw,index = <7>; reg = <0x1000 0x4000>; };
+		};
+	};
+};
+
+&spi0 {
+	nor0: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		size = <0x400000>;
+		spi-max-frequency = <50000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "a"; kw,index = <1>; reg = <0x00000 0x10000>; read-only; };
+			partition@10000 { label = "b"; kw,index = <3>; reg = <0x10000 0x20000>; };
+			partition@30000 { label = "c"; kw,index = <5>; reg = <0x30000 0x20000>; };
+		};
+	};
+
+	nor1: flash@1 {			/* its node does not know the size: 256 KiB */
+		compatible = "jedec,spi-nor";
+		reg = <1>;
+		spi-max-frequency = <50000000>;
+		kw,program-timeout-ms = <40>;	/* long enough for a busy host, short: each power cut waits for it */
+		kw,erase-timeout-ms = <40>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "cut"; kw,index = <10>; reg = <0x0 0x8000>; };
+			partition@83e8 { label = "odd"; kw,index = <11>; reg = <0x83E8 0x4000>; };	/* 33768: 1000 bytes behind a border */
+			partition@30000 { label = "big"; kw,index = <12>; reg = <0x30000 0x11000>; };	/* ends 4 KiB behind the chip */
+			partition@80000 { label = "off"; kw,index = <13>; reg = <0x80000 0x1000>; };	/* behind the chip */
+		};
+	};
+};

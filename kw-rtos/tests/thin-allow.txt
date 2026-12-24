@@ -34,3 +34,10 @@ xi2c_remove             # callback: remove() is suspend() without a result
 kw_spmi_bus_unlock      # as in class i2c
 kw_spmi_driver_register # as in class i2c
 xspmi_remove            # as in class i2c
+
+# Class block and the partition layer.
+kw_block_read           # real copy for modules of a call that built-in code has in place; the next two likewise
+kw_block_write
+kw_block_geometry
+kw_block_driver_register # as in class i2c
+pb_sync                 # callback of a block device: another type

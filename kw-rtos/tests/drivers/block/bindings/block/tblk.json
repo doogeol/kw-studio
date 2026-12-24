@@ -1,0 +1,12 @@
+{
+  "doc": "test driver of class block that counts its calls; built in, or loaded at run time",
+  "compatible": "kw,sim-tblk",
+  "driver": "tblk",
+  "class": "block",
+  "sources": ["../tests/drivers/block/tblk.c"],
+  "header": "../tests/drivers/block/tblk.h",
+  "data": "struct tblk_data",
+  "data-words": 8,
+  "partition-unit": 512,
+  "fields": []
+}

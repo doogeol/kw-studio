@@ -1,0 +1,9 @@
+{
+  "doc": "test host of class mmc that holds partitions: no controller, and no operation is ever called",
+  "compatible": "kw,sim-mmcpart",
+  "driver": "mmcpart",
+  "class": "mmc",
+  "bus": "mmc",
+  "sources": ["../tests/subsys/storage/mmcpart.c"],
+  "partition-unit": 512
+}

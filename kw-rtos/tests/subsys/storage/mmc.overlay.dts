@@ -1,0 +1,49 @@
+/*
+ * Two eMMC hosts, a block device between them, and partitions in all three areas. An overlay of boards/sim/board.dts. The
+ * hosts have no controller; the eMMC calls are those of the test.
+ */
+/ {
+	host0: host0 {
+		compatible = "kw,sim-mmcpart";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		card@0 {
+			compatible = "mmc-card";
+			reg = <0>;
+
+			partitions {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@100000 { label = "user"; kw,index = <8>; reg = <0x100000 0x800000>; };
+			};
+
+			partitions-boot1 {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@0 { label = "bl1-a"; kw,index = <1>; reg = <0x0 0x10000>; read-only; };
+				partition@10000 { label = "fw-a"; kw,index = <3>; reg = <0x10000 0x70000>; };
+			};
+
+			partitions-boot2 {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@10000 { label = "fw-b"; kw,index = <4>; reg = <0x10000 0x70000>; };
+			};
+		};
+	};
+
+	t0: t0 {
+		compatible = "kw,sim-tblk";
+	};
+
+	host1: host1 {
+		compatible = "kw,sim-mmcpart";
+	};
+};

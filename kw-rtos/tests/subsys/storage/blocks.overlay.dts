@@ -1,0 +1,16 @@
+/*
+ * Three block devices that count their calls, without a partition. An overlay of boards/sim/board.dts.
+ */
+/ {
+	t0: t0 {
+		compatible = "kw,sim-tblk";
+	};
+
+	t1: t1 {
+		compatible = "kw,sim-tblk";
+	};
+
+	t2: t2 {
+		compatible = "kw,sim-tblk";
+	};
+};

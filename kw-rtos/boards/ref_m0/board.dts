@@ -44,14 +44,12 @@
 				label = "bl1-a";
 				kw,index = <1>;
 				reg = <0x00000000 KB(64)>;
-				read-only;
 			};
 
 			partition@10000 {
 				label = "bl1-b";
 				kw,index = <2>;
 				reg = <0x00010000 KB(64)>;
-				read-only;
 			};
 
 			partition@20000 {
