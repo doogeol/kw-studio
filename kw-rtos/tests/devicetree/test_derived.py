@@ -205,8 +205,8 @@ class Derived(unittest.TestCase):
                                 '--source-dir', root, '--name', os.path.join(root, 'boards/ref_m3/board.dts'), '--modules', 'xspmi', '-o', made],
                                cwd=self.dir if i else ROOT, env={**os.environ, 'PYTHONHASHSEED': str(i)}, capture_output=True, text=True, timeout=60)
             self.assertEqual((r.returncode, r.stderr), (0, ''))
-            outs.append({name: read(made, name) for name in sorted(os.listdir(made))})
-        self.assertEqual(len(outs[0]), 6)
+            outs.append({os.path.relpath(os.path.join(d, name), made): read(d, name) for d, _, names in os.walk(made) for name in names})
+        self.assertEqual(len(outs[0]), 7)                       # one is kw/dtcfg/clk_reg.h, with the longest table of the image
         self.assertEqual(outs[0], outs[1])
         self.assertEqual(outs[0], outs[2])
 

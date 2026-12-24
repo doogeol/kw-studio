@@ -1,0 +1,11 @@
+{
+  "doc": "test device whose only business is its clock",
+  "compatible": "kw,sim-clkuser",
+  "driver": "clkuser",
+  "class": "none",
+  "sources": ["../tests/drivers/clock/clkuser.c"],
+  "isr": true,
+  "fields": [
+    {"name": "clk", "type": "clk", "clock": 0}
+  ]
+}

@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'devicetree'))
 import dt_run
 
 GOLDEN = os.path.join(HERE, 'golden', 'ref_m3_firmware')
+OF_IMAGE = 'kw/dtcfg/clk_reg.h'                   # the header of a driver with a table: this image has its own, with the size
 FROM_BINDINGS = ('kw/class.h', 'kw/dtcfg/dw_mshc.h', 'kw/dtcfg/xspmi.h')      # with and without a data area for modules
 
 
@@ -23,9 +24,10 @@ def made():
     with tempfile.TemporaryDirectory(prefix='kwdt-') as d:
         dt_run.generate(d, [os.path.join(dt_run.ROOT, 'boards', 'ref_m3', 'board.dts')], dt_run.search_path(['kwref_arm']),
                         '--modules', 'xspmi')
-        dt_run.headers(d)
-        names = [n for n in os.listdir(d) if n.startswith('devicetree_')] + list(FROM_BINDINGS)
-        return {name: read(os.path.join(d, name)) for name in names}
+        common = dt_run.headers(os.path.join(d, 'common'))
+        names = [n for n in os.listdir(d) if n.startswith('devicetree_')] + [OF_IMAGE]
+        return {**{name: read(os.path.join(d, name)) for name in names},
+                **{name: read(os.path.join(common, name)) for name in FROM_BINDINGS}}
 
 
 def read(path):

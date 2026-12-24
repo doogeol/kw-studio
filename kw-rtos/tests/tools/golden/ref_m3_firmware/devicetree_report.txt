@@ -1,7 +1,7 @@
 devicetree report for boards/ref_m3/board.dts  (image 'firmware')
 
 devices, in probe order:
-   0  clkc      /soc/clock-controller@40000000       clkc      class clock      early  always on
+   0  clkc      /soc/clock-controller@40000000       clk_reg   class clock      early  always on
    1  uart0     /soc/serial@40001000                 xuart     class serial     irq 1  early  alias uart0
    2  i2c0      /soc/i2c@40003000                    xi2c      class i2c        irq 3  alias i2c0
    3  pmic      /soc/i2c@40003000/pmic@2d            xpmic     class none

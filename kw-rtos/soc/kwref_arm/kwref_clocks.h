@@ -2,7 +2,7 @@
 #ifndef KWREF_CLOCKS_H
 #define KWREF_CLOCKS_H
 
-#define KWREF_CLK_CPU      0
+#define KWREF_CLK_BUS      0
 #define KWREF_CLK_UART0    1
 #define KWREF_CLK_UART1    2
 #define KWREF_CLK_I2C0     3

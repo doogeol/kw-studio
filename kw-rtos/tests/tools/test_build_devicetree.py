@@ -63,7 +63,7 @@ class Refused(BuildSystem):
         with self.edit(BUILD, append='kw_chain_file(BOARD board.dts dts)\nkw_dts_generate(dt_one BOARD_DTS ${dts} MODULES xspmi)\n'
                        + show % 'one' + 'kw_dts_generate(dt_two)\n' + show % 'two'):
             r = self.configure('ref_m3')
-            self.expect(r, 0, r'one: \[4\] \[arm,cortex-m3\] \[0x00020000\] \[clkc;xuart;.*\] \[clock/clkc\.c;.*\] \[1\]')
+            self.expect(r, 0, r'one: \[4\] \[arm,cortex-m3\] \[0x00020000\] \[clk_reg;xuart;.*\] \[clock/clk_reg\.c;.*\] \[1\]')
             self.assertIn('two: [0] [] [] [] [] [0]', r.text)
         with self.edit(BUILD, append='kw_dts_generate(dt_bad ROOTS uart0)\n'):
             self.refuse(r'kw_dts_generate\(dt_bad\): unknown argument: ROOTS;uart0', 'ref_m3')
@@ -160,7 +160,7 @@ class Derived(BuildSystem):
         self.expect(self.build(tree, 'smp_demo'), 0)
         drivers = [s for s in self.read('plain/images/smp_demo/sources.txt').split('\n') if '/drivers/' in s]
         self.assertEqual([s for s in drivers if not s.endswith('/block/ramdisk.c')], [])
-        self.assertTrue([s for s in self.read('plain/images/smp_demo_lto/sources.txt').split('\n') if s.endswith('/drivers/clock/clkc.c')])
+        self.assertTrue([s for s in self.read('plain/images/smp_demo_lto/sources.txt').split('\n') if s.endswith('/drivers/clock/clk_reg.c')])
 
 
 for _generator in base.GENERATORS:

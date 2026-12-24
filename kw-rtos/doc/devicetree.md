@@ -333,6 +333,59 @@ osc: clock-24000000 {
 
 클록 컨트롤러는 클래스 `clock`의 장치다. `clocks = <&clkc 5>;`는 그 장치의 5번 출력이다.
 
+게이트, 분주기, 먹스가 평범한 레지스터 필드인 컨트롤러는 드라이버를 새로 쓰지 않고 `kw,reg-clocks`로 적는다. 자식 노드 하나가 클록 하나이고, 자식의 `@번호`가 그 클록의 번호다.
+
+```dts
+clkc: clock-controller@40000000 {
+	compatible = "kw,reg-clocks";
+	reg = <0x40000000 0x100>;
+	clocks = <&osc>;		/* 입력 0. 둘째 항목이 있으면 입력 1 */
+	#clock-cells = <1>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	clock@0 {			/* 버스 클록: 입력을 나눈다. 끄지 않는다 */
+		reg = <0>;
+		kw,div-reg = <0x04>;
+		kw,div-width = <4>;
+		kw,critical;
+	};
+	clock@4 {			/* SPI: 버스 클록이나 입력을 고르고, 나누고, 켜고 끈다 */
+		reg = <4>;
+		kw,parent = <0>;
+		kw,parent1 = <255>;
+		kw,mux-reg = <0x08>;
+		kw,mux-shift = <4>;
+		kw,mux-width = <1>;
+		kw,div-reg = <0x08>;
+		kw,div-width = <3>;
+		kw,div-power-of-two;
+		kw,gate-reg = <0x10>;
+		kw,gate-bit = <4>;
+	};
+};
+```
+
+신호는 먹스, 분주기, 게이트 순으로 지나간다. 없는 부분은 적지 않는다. 레지스터는 32비트이고 `reg`의 시작부터 센 바이트 오프셋이다.
+
+| 속성 | 뜻 | 기본 |
+|------|------|------|
+| `kw,parent` | 부모 클록의 번호. `255`는 컨트롤러의 `clocks` 0번 항목, `254`는 1번 항목 | 255 |
+| `kw,parent1` ~ `kw,parent3` | 먹스 필드 값이 1, 2, 3일 때의 부모 | 255 |
+| `kw,mux-reg`, `kw,mux-shift`, `kw,mux-width` | 부모를 고르는 필드 (폭 최대 2) | 없음 |
+| `kw,mux-select` | 시작할 때 먹스에 쓸 값. 없으면 있는 그대로 둔다 | 없음 |
+| `kw,div-reg`, `kw,div-shift`, `kw,div-width` | 분주 필드 (폭 최대 16). 부모 / (값 + 1) | 없음 |
+| `kw,div-power-of-two;` | 부모 / 2^값 (폭 최대 5) | |
+| `kw,div-one-based;` | 부모 / 값 (0도 1로 나눈 것) | |
+| `kw,gate-reg`, `kw,gate-bit` | 게이트 비트. 1이 켜짐 | 없음 |
+| `kw,gate-active-low;` | 0이 켜짐 | |
+| `kw,critical;` | 칩이 이 클록 없이는 돌지 못한다. 이 클록과 입력까지의 모든 게이트를 시작할 때 열고 다시 닫지 않는다 | |
+
+- 부모를 따라 올라가는 길은 8개까지다. 없는 클록을 부모로 적으면 컨트롤러가 켜질 때 `KW_EINVAL`로 실패하고, 그 클록을 쓰는 장치도 켜지지 않는다.
+- 파생 칩은 다른 것만 적는다. 없는 클록은 `&clkc { /delete-node/ clock@5; };`로 지운다. 나머지 클록의 번호는 그대로이고, 지운 번호를 켜면 `KW_EINVAL`이다.
+- 갱신 비트, 표로 된 분주 값, PLL이 있는 컨트롤러는 자기 드라이버가 있어야 한다. 쓰는 쪽은 `<&clkc 번호>` 그대로다.
+- PLL과 발진기는 보드의 `kw_board_clock_init()`(`kw/board_clock.h`)이 맞춘다. 디바이스트리에는 **그 함수가 끝난 뒤의** 클록을 적는다. PLL 출력은 그 주파수의 `fixed-clock`이다. 함수가 쓰는 배수와 이 값을 함께 고친다. 예제는 `tests/drivers/clock/test_clock_hook.c`와 `hook.overlay.dts`다.
+
 ### C에서 쓰는 이름
 
 장치의 C 이름은 첫 라벨이고, 라벨이 없으면 노드 이름에서 글자, 숫자가 아닌 것을 `_`로 바꾼 것이다. `uart0:`은 `kw_dev_uart0`과 `KW_DT_UART0_...`가 된다. 매크로는 대문자이므로 대소문자만 다른 라벨 둘은 오류다. 켜는 장치에는 라벨을 붙인다.

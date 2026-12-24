@@ -1,0 +1,36 @@
+/*
+ * Changes of a derived chip that cannot be right, and one that can: on top of clock.overlay.dts.
+ */
+&clk0 {
+	/delete-node/ clock@3;			/* still the parent of clocks 6 and 8 */
+};
+
+&clk1 {
+	clock@1 {
+		kw,div-reg = <0x20>;
+		kw,div-width = <6>;
+		kw,div-power-of-two;		/* would shift by up to 63 */
+	};
+};
+
+&bus {
+	clk3: clock-controller@4000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x4000 0x100>;
+		clocks = <&osc24>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {
+			reg = <0>;
+			kw,gate-reg = <0x00>;
+		};
+		clock@c8 {			/* more clocks than any other controller */
+			reg = <200>;
+			kw,parent = <0>;
+			kw,gate-reg = <0xfc>;
+			kw,gate-bit = <31>;
+		};
+	};
+};

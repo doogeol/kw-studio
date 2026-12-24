@@ -13,6 +13,10 @@
 
 /delete-node/ &uart1;			/* not on this chip; no board of the family names it */
 
+&clkc {
+	/delete-node/ clock@2;		/* nor is its clock: the other clocks keep their numbers */
+};
+
 /* Moved. A node is named after its address, so it is deleted and written again under the same
  * label: whatever refers to &i2c0, before or after this point, means the new node. */
 /delete-node/ &i2c0;

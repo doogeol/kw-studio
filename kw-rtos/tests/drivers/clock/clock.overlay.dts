@@ -1,0 +1,164 @@
+/*
+ * Clock controllers of the tests in clock_cases.c: an overlay of boards/sim/board.dts.
+ */
+/ {
+	osc24: clock-24000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+
+	osc32k: clock-32768 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+	};
+};
+
+&bus {
+	clk0: clock-controller@1000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x1000 0x100>;
+		clocks = <&osc24>, <&osc32k>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {			/* the bus clock: a divider on the input */
+			reg = <0>;
+			kw,div-reg = <0x04>;
+			kw,div-width = <4>;
+			kw,critical;
+		};
+		clock@1 {
+			reg = <1>;
+			kw,parent = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <1>;
+		};
+		clock@2 {
+			reg = <2>;
+			kw,parent = <0>;
+			kw,gate-reg = <0x14>;
+			kw,gate-bit = <2>;
+			kw,gate-active-low;
+		};
+		clock@3 {
+			reg = <3>;
+			kw,parent = <0>;
+			kw,parent1 = <255>;
+			kw,mux-reg = <0x08>;
+			kw,mux-shift = <4>;
+			kw,mux-width = <1>;
+			kw,div-reg = <0x08>;
+			kw,div-width = <3>;
+			kw,div-power-of-two;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <3>;
+		};
+		clock@4 {			/* no gate */
+			reg = <4>;
+			kw,parent = <0>;
+			kw,div-reg = <0x0c>;
+			kw,div-shift = <8>;
+			kw,div-width = <4>;
+			kw,div-one-based;
+		};
+		/* 5: the chip does not have it */
+		clock@6 {
+			reg = <6>;
+			kw,parent = <3>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <6>;
+		};
+		clock@7 {			/* behind the second input */
+			reg = <7>;
+			kw,parent = <254>;
+			kw,gate-reg = <0x18>;
+			kw,gate-bit = <31>;
+		};
+		clock@8 {			/* its gate lies in the register of the divider of clock 3 */
+			reg = <8>;
+			kw,parent = <3>;
+			kw,gate-reg = <0x08>;
+			kw,gate-bit = <8>;
+		};
+	};
+
+	/* A critical clock and another one behind the same gate. */
+	clk1: clock-controller@2000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x2000 0x100>;
+		clocks = <&osc24>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {
+			reg = <0>;
+			kw,parent = <2>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <0>;
+			kw,critical;
+		};
+		clock@1 {
+			reg = <1>;
+			kw,parent = <2>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <1>;
+		};
+		clock@2 {
+			reg = <2>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <2>;
+		};
+	};
+
+	/* A controller that is fed by a clock of another one, with a mux of four parents that is set at start. */
+	clk2: clock-controller@3000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x3000 0x100>;
+		clocks = <&clk0 6>, <&osc32k>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {
+			reg = <0>;
+			kw,gate-reg = <0x00>;
+			kw,gate-bit = <0>;
+		};
+		clock@1 {
+			reg = <1>;
+			kw,parent = <255>;
+			kw,parent1 = <0>;
+			kw,parent2 = <254>;
+			kw,parent3 = <2>;
+			kw,mux-reg = <0x20>;
+			kw,mux-shift = <30>;
+			kw,mux-width = <2>;
+			kw,mux-select = <2>;
+			kw,gate-reg = <0x00>;
+			kw,gate-bit = <1>;
+		};
+		clock@2 {
+			reg = <2>;
+			kw,parent = <0>;
+			kw,div-reg = <0x24>;
+			kw,div-shift = <16>;
+			kw,div-width = <16>;
+		};
+	};
+
+	user0: user0 {
+		compatible = "kw,sim-clkuser";
+		clocks = <&clk2 0>;
+		interrupts = <4 1>;
+	};
+
+	user1: user1 {
+		compatible = "kw,sim-clkuser";
+		clocks = <&osc24>;
+		interrupts = <5 1>;
+	};
+};

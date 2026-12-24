@@ -1,0 +1,9 @@
+{
+  "doc": "test controller whose driver is loaded at run time",
+  "compatible": "kw,sim-clkmod",
+  "driver": "clkmod",
+  "class": "clock",
+  "cells": {"clock": 1},
+  "data-words": 1,
+  "fields": []
+}

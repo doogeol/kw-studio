@@ -562,7 +562,7 @@ class Boards(unittest.TestCase):
         """<DRIVER>_<MEMBER>_MAX in the kw/dtcfg/<driver>.h of the image: a driver sizes its data with it."""
         def largest(*parts, **kw):
             outs = generate(('', '', ' '.join(parts)), **kw)[1]
-            return {name: re.findall(r'#define (\w+_MAX) (\d+)u\n', text) for name, text in outs.items() if name.startswith('kw/dtcfg/')}
+            return {name: re.findall(r'#define (\w+_MAX) (\d+)u\n', text) for name, text in outs.items() if name.startswith('kw/dtcfg/tst_')}
         two = 's2: sparse2 { compatible = "kw,test-sparse"; #address-cells = <1>; #size-cells = <0>; %s };'
         row = 'g@%d { reg = <%d>; kw,bit = <1>; };'
         self.assertEqual(largest(SPARSE % (row % (1, 1)), two % (row % (4, 4)), TAB % 'kw,weights = <1 2 3>;'),     # empty rows count

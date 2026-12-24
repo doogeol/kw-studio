@@ -70,11 +70,49 @@
 			riscv,max-priority = <7>;
 		};
 
+		/* PLACEHOLDER: which clocks there are, their registers and bits are invented. */
 		clkc: clock-controller@40000000 {
-			compatible = "kw,placeholder-clkc";
-			reg = <0x40000000 0x1000>;
-			#clock-cells = <1>;
+			compatible = "kw,reg-clocks";
+			reg = <0x40000000 0x100>;
 			clocks = <&osc>;
+			#clock-cells = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			clock@0 {				/* the bus and the cores: a divider on the oscillator, no gate */
+				reg = <0>;
+				kw,div-reg = <0x04>;
+				kw,div-width = <4>;
+				kw,critical;
+			};
+
+			clock@1 {				/* a gate on the bus clock */
+				reg = <1>;
+				kw,parent = <0>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <1>;
+			};
+
+			clock@4 {				/* mux (bus clock or oscillator), divider, gate */
+				reg = <4>;
+				kw,parent = <0>;
+				kw,parent1 = <255>;
+				kw,mux-reg = <0x08>;
+				kw,mux-shift = <4>;
+				kw,mux-width = <1>;
+				kw,div-reg = <0x08>;
+				kw,div-width = <3>;
+				kw,div-power-of-two;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <4>;
+			};
+
+			clock@8 {
+				reg = <8>;
+				kw,parent = <0>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <8>;
+			};
 		};
 
 		uart0: serial@40001000 {

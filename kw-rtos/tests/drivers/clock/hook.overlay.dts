@@ -1,0 +1,62 @@
+/*
+ * A board with a clock hook: the devicetree describes the clocks as the firmware runs, after kw_board_clock_init().
+ * Everything here is invented for test_clock_hook.c, which has the registers of the PLL.
+ */
+/ {
+	osc: clock-12000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <12000000>;
+	};
+
+	pll: clock-48000000 {
+		compatible = "fixed-clock";		/* what the hook programs: change both together */
+		#clock-cells = <0>;
+		clock-frequency = <48000000>;
+	};
+};
+
+&bus {
+	clkc: clock-controller@5000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x5000 0x100>;
+		clocks = <&osc>, <&pll>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {				/* CPU: oscillator or PLL */
+			reg = <0>;
+			kw,parent = <255>;
+			kw,parent1 = <254>;
+			kw,mux-reg = <0x00>;
+			kw,mux-width = <1>;
+			kw,critical;
+		};
+		clock@1 {				/* bus */
+			reg = <1>;
+			kw,parent = <0>;
+			kw,div-reg = <0x04>;
+			kw,div-width = <4>;
+			kw,critical;
+		};
+		clock@2 {				/* UART: bus or oscillator */
+			reg = <2>;
+			kw,parent = <1>;
+			kw,parent1 = <255>;
+			kw,mux-reg = <0x08>;
+			kw,mux-shift = <4>;
+			kw,mux-width = <1>;
+			kw,div-reg = <0x08>;
+			kw,div-width = <4>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <2>;
+		};
+	};
+
+	user0: user0 {
+		compatible = "kw,sim-clkuser";
+		clocks = <&clkc 2>;
+		interrupts = <4 1>;
+	};
+};

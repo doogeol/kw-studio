@@ -1,9 +1,8 @@
 {
-  "doc": "PLACEHOLDER clock controller: the real IP is not known",
+  "doc": "tests of the generator: a clock controller without rows. Its name marks it as a stand-in for unknown hardware",
   "compatible": "kw,placeholder-clkc",
   "driver": "clkc",
   "class": "clock",
-  "sources": ["clock/clkc.c"],
   "cells": {"clock": 1},
   "fields": [
     {"name": "res", "type": "res"}

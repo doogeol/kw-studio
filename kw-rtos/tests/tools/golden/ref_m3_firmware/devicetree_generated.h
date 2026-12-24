@@ -8,7 +8,7 @@
 /* Register blocks and interrupt lines, for tests, tools and a firmware without the driver model.
  * Drivers use their configuration. */
 #define KW_DT_CLKC_REG_BASE    0x40000000u
-#define KW_DT_CLKC_REG_SIZE    0x00001000u
+#define KW_DT_CLKC_REG_SIZE    0x00000100u
 #define KW_DT_UART0_REG_BASE   0x40001000u
 #define KW_DT_UART0_REG_SIZE   0x00001000u
 #define KW_DT_UART0_IRQ        1

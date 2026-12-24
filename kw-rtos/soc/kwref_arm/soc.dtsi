@@ -79,11 +79,96 @@
 		#size-cells = <1>;
 		ranges;
 
+		/* PLACEHOLDER: which clocks there are, their registers and bits are invented. */
 		clkc: clock-controller@40000000 {
-			compatible = "kw,placeholder-clkc";
-			reg = <0x40000000 0x1000>;
-			#clock-cells = <1>;
+			compatible = "kw,reg-clocks";
+			reg = <0x40000000 0x100>;
 			clocks = <&osc>;
+			#clock-cells = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			clock@0 {				/* the bus and the cores: a divider on the oscillator, no gate */
+				reg = <KWREF_CLK_BUS>;
+				kw,div-reg = <0x04>;
+				kw,div-width = <4>;
+				kw,critical;
+			};
+
+			clock@1 {				/* a gate on the bus clock */
+				reg = <KWREF_CLK_UART0>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <1>;
+			};
+
+			clock@2 {
+				reg = <KWREF_CLK_UART1>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <2>;
+			};
+
+			clock@3 {
+				reg = <KWREF_CLK_I2C0>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <3>;
+			};
+
+			clock@4 {				/* mux (bus clock or oscillator), divider, gate */
+				reg = <KWREF_CLK_SPI0>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,parent1 = <255>;
+				kw,mux-reg = <0x08>;
+				kw,mux-shift = <4>;
+				kw,mux-width = <1>;
+				kw,div-reg = <0x08>;
+				kw,div-width = <3>;
+				kw,div-power-of-two;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <4>;
+			};
+
+			clock@5 {
+				reg = <KWREF_CLK_MMC_BIU>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <5>;
+			};
+
+			clock@6 {
+				reg = <KWREF_CLK_MMC_CIU>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <6>;
+			};
+
+			clock@7 {
+				reg = <KWREF_CLK_DMA>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <7>;
+			};
+
+			clock@8 {
+				reg = <KWREF_CLK_WDT>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <8>;
+			};
+
+			clock@9 {
+				reg = <KWREF_CLK_SPMI>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <9>;
+			};
+
+			clock@a {				/* a gate on the oscillator: no change of the bus clock reaches it */
+				reg = <KWREF_CLK_TIMER>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <10>;
+			};
 		};
 
 		uart0: serial@40001000 {
