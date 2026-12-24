@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""kwsize: how many bytes an image takes, against the memory regions and the budgets of the board.
+
+  kwsize.py check   ELF --image NAME --kind bl0|bl1|firmware --board NAME --cpu NAME --facts devicetree_facts.h
+                    [--map FILE] --budgets FILE... -o size.json
+  kwsize.py module  FILE.kwm --name NAME --board NAME --budgets FILE... -o size.json
+  kwsize.py limits  NAME SELECTOR FILE...           (the merged limits of an image; status 2 if no line matches)
+  kwsize.py unused  --names NAME[,NAME]... FILE...  (status 1 if a line names an image or module that is not among NAME)
+  kwsize.py suggest SIZE.json...                    (budget lines: measured + 3 %, rounded up to 64)
+  kwsize.py report  [--md] [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py)
+
+FILE of limits, unused and --budgets: the budgets.conf files of the board and its bases, base first.
+Exit status: 0 ok, 1 a limit is exceeded or a line names nothing, 2 bad input.  size.json is written only when
+every limit holds.
+"""
+import argparse
+import difflib
+import glob
+import json
+import os
+import re
+import struct
+import sys
+
+from kwelf import Elf, ElfError, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, remove_report, write_report
+
+CATEGORIES = ('code', 'rodata', 'data', 'bss', 'stacks', 'noinit', 'shared')
+IMAGE_KEYS = ('load', 'ram') + CATEGORIES[:-1]
+MODULE_KEYS = ('file', 'ram')
+MODULE_FORMAT = 2                       # byte 2 of a .kwm file
+FACTS = ('KW_DT_ROM_BASE', 'KW_DT_ROM_SIZE', 'KW_DT_CODE_RAM_BASE', 'KW_DT_CODE_RAM_SIZE', 'KW_DT_BL1_RAM_SIZE',
+         'KW_DT_DATA_RAM_BASE', 'KW_DT_DATA_RAM_SIZE', 'KW_DT_NUM_CPUS')
+BY_NAME = {'.kw_hstack': 'stacks', '.kw_noinit': 'noinit', '.kw_shared': 'shared', '.kw_boot_share': 'boot_share'}
+
+
+def read_text(path):
+    with open(path, encoding='utf-8') as f:
+        try:
+            return f.read()
+        except UnicodeDecodeError as e:
+            raise ElfError(f'{path}: byte {e.start} is not UTF-8 text: is this the right file?') from None
+
+
+def read_json(path):
+    try:
+        return json.loads(read_text(path))
+    except ValueError as e:
+        raise ElfError(f'{path}: not a JSON file ({e}): build the image again') from None
+
+
+def read_elf(path):
+    """Elf(path); a file whose tables lead outside of it is bad input like any other."""
+    try:
+        return Elf(path)
+    except (struct.error, IndexError, ValueError, OverflowError) as e:
+        raise ElfError(f'{path}: damaged ELF file ({e}): link it again') from None
+
+
+def category(s):
+    if s.name in BY_NAME:
+        return BY_NAME[s.name]
+    if s.type == SHT_NOBITS:
+        return 'bss'
+    if s.flags & SHF_WRITE:
+        return 'data'
+    return 'code' if s.flags & SHF_EXECINSTR else 'rodata'
+
+
+def read_facts(path):
+    """The numeric #defines of devicetree_facts.h."""
+    facts = {}
+    for number, line in enumerate(read_text(path).split('\n'), 1):
+        m = re.match(r'#define (KW_DT_\w+)\s+([0-9]\w*)', line)
+        if not m:
+            continue
+        try:
+            facts[m.group(1)] = int(m.group(2).rstrip('uU'), 0)
+        except ValueError:
+            raise ElfError(f'{path}:{number}: {m.group(1)}: "{m.group(2)}" is not a decimal or 0x number') from None
+    needed = FACTS + (('KW_DT_SHARED_RAM_SIZE',) if 'KW_DT_SHARED_RAM_BASE' in facts else ())
+    missing = [name for name in needed if name not in facts]
+    if missing:
+        raise ElfError(f'{path}: missing fact {", ".join(missing)}: the memory map of the board must define it')
+    return facts
+
+
+def budget_lines(path):
+    """(number, selector, [(key, bytes)]) of every line of a budgets.conf; the first malformed line is an error."""
+    seen = {}
+    for number, line in enumerate(read_text(path).split('\n'), 1):
+        words = line.split('#', 1)[0].split()
+        if not words:
+            continue
+        where, who, pairs, limits = f'{path}:{number}', words[0], words[1:], []
+        keys = MODULE_KEYS if who.startswith('module:') else IMAGE_KEYS
+        if not pairs or not re.fullmatch(r'kind:(bl0|bl1|firmware)|module:(\*|\w+)|[^:=]+', who):
+            raise ElfError(f'{where}: expected NAME, kind:<bl0|bl1|firmware> or module:<name|*>, then KEY=BYTES...')
+        for pair in pairs:
+            key, _, value = pair.partition('=')
+            if key not in keys or not re.fullmatch(r'0x[0-9a-fA-F]+|0|[1-9][0-9]*', value):
+                raise ElfError(f'{where}: "{pair}": expected KEY=BYTES with KEY one of {", ".join(keys)} and BYTES '
+                               'decimal or 0x')
+            if (who, key) in seen:
+                raise ElfError(f'{where}: {who} {key} is set twice (also {seen[who, key]}): remove one of them')
+            seen[who, key] = where
+            limits.append((key, int(value, 0)))
+        yield number, who, limits
+
+
+def read_budgets(paths, name, selector):
+    """{key: (limit, 'file:line')} of one image.  paths: the files of the board and its bases, base first: a later
+    file wins, key by key; within one file a line that names the image wins over the kind line."""
+    module = selector == 'module'
+    own, kind = (f'module:{name}', 'module:*') if module else (name, selector)
+    limits = {}
+    for path in paths:
+        found = {own: {}, kind: {}}
+        for number, who, pairs in budget_lines(path):
+            if who in found:
+                found[who].update((key, (limit, f'{path}:{number}')) for key, limit in pairs)
+        limits.update({**found[kind], **found[own]})
+    if not limits:
+        raise ElfError(f'{" ".join(paths) or "no budgets.conf"}: no line for {own} or {kind}: every linked image and '
+                       f'module needs a budget, add "{kind} {"file" if module else "load"}=BYTES ram=BYTES"')
+    return limits
+
+
+def region_errors(elf, kind, facts):
+    """The memory map: what must hold whatever the budgets say."""
+    code, code_end = facts['KW_DT_CODE_RAM_BASE'], facts['KW_DT_CODE_RAM_BASE'] + facts['KW_DT_CODE_RAM_SIZE']
+    bl1 = code_end - facts['KW_DT_BL1_RAM_SIZE']
+    rom = facts['KW_DT_ROM_BASE']
+    load = {'bl0': (rom, rom + facts['KW_DT_ROM_SIZE'], 'the ROM'), 'bl1': (bl1, code_end, 'the BL1 area'),
+            'firmware': (code, bl1, 'code RAM below the BL1 area')}[kind]
+    data, cpus = facts['KW_DT_DATA_RAM_BASE'], facts['KW_DT_NUM_CPUS']
+    share = 48 if cpus == 1 else (48 + 12 * (cpus - 1) + 7) // 8 * 8
+    ram = [(data + share, data + facts['KW_DT_DATA_RAM_SIZE'])]
+    if 'KW_DT_SHARED_RAM_BASE' in facts:
+        ram.append((facts['KW_DT_SHARED_RAM_BASE'], facts['KW_DT_SHARED_RAM_BASE'] + facts['KW_DT_SHARED_RAM_SIZE']))
+    errors = []
+    start, end = elf.load_range()
+    if not load[0] <= start or not end <= load[1]:
+        errors.append(f'the load image {start:#x}..{end:#x} is not inside {load[2]} ({load[0]:#x}..{load[1]:#x})')
+    for s in elf.sections:
+        if not s.flags & SHF_ALLOC or not s.size or (s.stored and s.lma == s.addr):
+            continue
+        if s.name == '.kw_boot_share':
+            if (s.addr, s.size) != (data, share):
+                errors.append(f'the boot share block is at {s.addr:#x} with {s.size} bytes, not at {data:#x} with {share}')
+        elif not any(a <= s.addr and s.addr + s.size <= b for a, b in ram):
+            errors.append(f'section {s.name} at {s.addr:#x}..{s.addr + s.size:#x} is not inside data RAM '
+                          f'({ram[0][0]:#x}..{ram[0][1]:#x} behind the boot share block)')
+    room = {'load': load[1] - load[0], 'ram': ram[0][1] - ram[0][0]}
+    return errors, room
+
+
+def objects_of(path, sizes):
+    """Bytes per object file from the linker map, or a text that says why there is no table."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        lines = f.read().split('\n')
+    if 'Linker script and memory map' not in lines:
+        raise ElfError(f'{path}: not a GNU ld map file: link the image with -Wl,-Map')
+    if any('.ltrans' in line for line in lines):
+        return 'link-time optimisation: the map has no object files'
+    out, table, total, pending = None, {}, {}, ''
+    for line in lines[lines.index('Linker script and memory map'):]:
+        line, pending = (pending + ' ' + line.strip() if pending else line), ''
+        if re.fullmatch(r' ?[.\w][^\s*()]*', line):         # a long name stands alone on its line
+            pending = line
+            continue
+        m = re.match(r'(\.[\w.]+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)', line)
+        if m:
+            out = m.group(1)
+            continue
+        m = re.match(r' (\*fill\*|[.\w][^\s*()]*)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s*(\S.*)?$', line)
+        if m and out in sizes and (m.group(3) or m.group(1) == '*fill*'):
+            size = int(m.group(2), 16)
+            total[out] = total.get(out, 0) + size
+            if size and m.group(3):
+                name = re.sub(r'^.*/([^/]+)$', r'\1', m.group(3))
+                row = table.setdefault(name, dict.fromkeys(CATEGORIES, 0))
+                kind = sizes[out][0]
+                if kind in row:
+                    row[kind] += size
+    for name, (kind, size) in sizes.items():
+        # merged strings are listed at their size before merging: the inputs may be larger, never smaller
+        if total.get(name, 0) < size and kind != 'boot_share':
+            return f'the map does not account for {name}: {total.get(name, 0)} of {size} bytes'
+    return [dict(object=k, **v) for k, v in sorted(table.items(), key=lambda i: -sum(i[1].values()))]
+
+
+def judge(name, sizes, limits, errors, extra, output):
+    rows = []
+    for key, (limit, where) in sorted(limits.items()):
+        rows.append({'key': key, 'limit': limit, 'used': sizes[key], 'where': where})
+        if sizes[key] > limit:
+            errors.append(f'{key} is {sizes[key]} bytes, budget {limit} ({where}): {sizes[key] - limit} bytes over: '
+                          'make it smaller or raise the budget')
+    if errors:
+        for e in errors:
+            print(f'kwsize: error: {name}: {e}', file=sys.stderr)
+        return 1
+    write_report(output, {'format': 1, **extra, 'sizes': sizes, 'limits': rows})
+    return 0
+
+
+def cmd_check(a):
+    remove_report(a.output)
+    facts, elf = read_facts(a.facts), read_elf(a.elf)
+    sizes, sections = dict.fromkeys(CATEGORIES + ('boot_share',), 0), {}
+    for s in elf.sections:
+        if s.flags & SHF_ALLOC and s.size:
+            sections[s.name] = (category(s), s.size)
+            sizes[category(s)] += s.size
+    start, end = elf.load_range()
+    sizes['load'] = end - start                             # padding between the stored sections counts
+    sizes['ram'] = sum(sizes[k] for k in ('data', 'bss', 'stacks', 'noinit', 'shared'))
+    limits = read_budgets(a.budgets, a.image, f'kind:{a.kind}')
+    errors, room = region_errors(elf, a.kind, facts)
+    placeholder = bool(facts.get('KW_DT_PLACEHOLDER'))
+    print(f'kwsize: {a.image} ({a.kind}, {a.cpu}, {a.board}{", PLACEHOLDER hardware" if placeholder else ""}): ' +
+          '  '.join(f'{k} {sizes[k]}' for k in CATEGORIES if sizes[k]) +
+          f'  | load {sizes["load"]} of {room["load"]}, ram {sizes["ram"]} of {room["ram"]}')
+    extra = {'image': a.image, 'kind': a.kind, 'board': a.board, 'cpu': a.cpu, 'placeholder': placeholder, 'room': room,
+             'load_range': [start, end],
+             'sections': [{'name': s.name, 'category': category(s), 'vma': s.addr, 'lma': s.lma, 'size': s.size}
+                          for s in elf.sections if s.flags & SHF_ALLOC and s.size],
+             'objects': objects_of(a.map, sections) if a.map else 'no map'}
+    return judge(a.image, sizes, limits, errors, extra, a.output)
+
+
+def cmd_module(a):
+    """Header fields of a .kwm file: offset 2 format, 3 CPU kind, 4 image words, 8 bss words, 16 stack words."""
+    remove_report(a.output)
+    with open(a.elf, 'rb') as f:
+        d = f.read()
+    if len(d) < 44 or d[:2] != b'KW' or d[2] != MODULE_FORMAT:
+        raise ElfError(f'{a.elf}: not a module file of format {MODULE_FORMAT}: build the module again with '
+                       'kw_add_module()')
+    image, bss, stack = (4 * struct.unpack_from('<H', d, at)[0] for at in (4, 8, 16))
+    sizes = {'file': len(d), 'ram': image + bss + stack, 'image': image, 'bss': bss, 'stack': stack}
+    print(f'kwsize: module {a.name} ({a.board}): file {len(d)}  ram {sizes["ram"]} (image {image}, bss {bss}, stack {stack})')
+    return judge(a.name, sizes, read_budgets(a.budgets, a.name, 'module'), [],
+                 {'module': a.name, 'board': a.board, 'cpu_kind': d[3]}, a.output)
+
+
+def cmd_limits(a):
+    for key, (limit, where) in sorted(read_budgets(a.budgets, a.name, a.selector).items()):
+        print(f'{key}={limit}  {where}')
+    return 0
+
+
+def cmd_unused(a):
+    """A name line that names nothing would never be applied, and the kind line would hide it."""
+    names, bad = [n for n in a.names.split(',') if n], 0
+    for path in a.budgets:
+        for number, who, _ in budget_lines(path):
+            if who in names or who == 'module:*' or who.startswith('kind:'):
+                continue
+            close = difflib.get_close_matches(who, names, 1, 0.6)
+            print(f"kwsize: error: {path}:{number}: no image or module '{who}'"
+                  f'{f" (did you mean {close[0]}?)" if close else ""}: correct the name or remove the line', file=sys.stderr)
+            bad += 1
+    return 1 if bad else 0
+
+
+def read_size(path):
+    """A size.json with the fields that suggest and report use."""
+    r = read_json(path)
+    try:
+        if 'module' in r:
+            wanted = [r['module'], r['board'], *(r['sizes'][k] + 0 for k in MODULE_KEYS)]
+        else:
+            wanted = [r['image'], r['kind'], r['board'], r['cpu'], r['placeholder'], r['room']['load'] + r['room']['ram'],
+                      *(r['sizes'][k] + 0 for k in IMAGE_KEYS + ('shared',)),
+                      *(row['key'] + str(row['used'] + row['limit']) for row in r['limits'])]
+        if r['format'] == 1 and wanted and r['limits']:
+            return r
+    except (KeyError, TypeError, IndexError):
+        pass
+    raise ElfError(f'{path}: not a size.json of this kwsize.py: build the image again')
+
+
+def cmd_suggest(a):
+    for path in a.files:
+        r = read_size(path)
+        name, keys = (f'module:{r["module"]}', MODULE_KEYS) if 'module' in r else (r['image'], ('load', 'ram'))
+        print(name, ' '.join(f'{k}={(r["sizes"][k] * 103 // 100 + 64) // 64 * 64}' for k in keys))
+    return 0
+
+
+def cmd_report(a):
+    rows, notes = [], []
+    for path in a.files:
+        r = read_json(path)
+        if not isinstance(r, dict) or 'boards' not in r:
+            rows.append(read_size(path))
+            continue
+        try:
+            boards = [(b['board'], b['state'], b['detail'], os.path.join(b['tree'], 'images', '*', 'size.json'))
+                      for b in r['boards']]
+        except (KeyError, TypeError):
+            raise ElfError(f'{path}: not a summary.json of kwbuild.py: run kwbuild.py again') from None
+        for board, state, detail, found in boards:
+            if state != 'PASS':
+                notes.append(f'{board}: {state} {detail}'.rstrip())
+            rows += map(read_size, sorted(glob.glob(found)))
+    order = {'bl0': 0, 'bl1': 1, 'firmware': 2}
+    rows.sort(key=lambda r: (r['board'], order.get(r.get('kind'), 3), r.get('image') or r['module']))
+    head = ('board', 'cpu', 'image', 'kind') + CATEGORIES + ('load', 'ram', 'tightest limit')
+    table = []
+    for r in (r for r in rows if 'image' in r):
+        used, key = max((row['used'] / max(row['limit'], 1), row['key']) for row in r['limits'])
+        table.append([r['board'] + (' (placeholder)' if r['placeholder'] else ''), r['cpu'], r['image'], r['kind'],
+                      *(str(r['sizes'][k]) for k in CATEGORIES), f'{r["sizes"]["load"]} / {r["room"]["load"]}',
+                      f'{r["sizes"]["ram"]} / {r["room"]["ram"]}', f'{key} {100 * used:.0f} %'])
+    if a.md:
+        out = ['<!-- Generated: scripts/kwsize.py report --md (target doc-sizes). Do not edit. -->', '# Image sizes', '',
+               'Bytes. load: stored image against its region. ram: data RAM against the part behind the boot share block.', '',
+               '| ' + ' | '.join(head) + ' |', '|' + '---|' * 4 + '---:|' * (len(head) - 4)]
+        out += ['| ' + ' | '.join(row) + ' |' for row in table] + [''] + [f'- {n}' for n in notes]
+    else:
+        width = [max(len(row[i]) for row in [list(head)] + table) for i in range(len(head))]
+        out = ['  '.join(c.ljust(w) if i < 4 else c.rjust(w) for i, (c, w) in enumerate(zip(row, width))).rstrip()
+               for row in [list(head)] + table] + notes
+    text = '\n'.join(out).rstrip() + '\n'
+    if a.output:
+        write_report(a.output, text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(prog='kwsize.py', description=__doc__.split('\n')[0])
+    sub = p.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('check')
+    s.add_argument('elf')
+    s.add_argument('--kind', required=True, choices=('bl0', 'bl1', 'firmware'))
+    for name in ('image', 'board', 'cpu', 'facts'):
+        s.add_argument('--' + name, required=True)
+    s.add_argument('--budgets', nargs='+', required=True)
+    s.add_argument('--map')
+    s.add_argument('-o', dest='output', required=True)
+    s = sub.add_parser('module')
+    s.add_argument('elf', metavar='FILE.kwm')
+    for name in ('name', 'board'):
+        s.add_argument('--' + name, required=True)
+    s.add_argument('--budgets', nargs='+', required=True)
+    s.add_argument('-o', dest='output', required=True)
+    s = sub.add_parser('limits')
+    s.add_argument('name')
+    s.add_argument('selector')
+    s.add_argument('budgets', nargs='*')
+    s = sub.add_parser('unused')
+    s.add_argument('--names', required=True)
+    s.add_argument('budgets', nargs='*')
+    s = sub.add_parser('suggest')
+    s.add_argument('files', nargs='+')
+    s = sub.add_parser('report')
+    s.add_argument('--md', action='store_true')
+    s.add_argument('-o', dest='output')
+    s.add_argument('files', nargs='+')
+    a = p.parse_args()
+    try:
+        return globals()['cmd_' + a.cmd](a)
+    except (ElfError, OSError) as e:
+        print(f'kwsize: error: {e}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

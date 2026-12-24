@@ -11,17 +11,19 @@
 
 | 항목 | 상태 |
 |------|------|
-| 커널, 동기화 객체, 프레임워크 로직 | PC 시뮬레이션 포트에서 1/2/4/16코어 테스트 통과 (`make test`) |
-| Cortex-M3 포트 | `arm-none-eabi-gcc`로 컴파일과 링크만 확인 (`make arm`) |
+| 커널, 동기화 객체, 프레임워크 로직 | PC 시뮬레이션 포트에서 1/2/4/16코어 테스트 통과 (`check` 타깃) |
+| Cortex-M3 포트 | `arm-none-eabi-gcc`로 컴파일과 링크만 확인 (`arm` 타깃). M4, M7은 FPU 문맥 저장 없이 같은 포트로 빌드만 확인 |
+| 링커 스크립트와 시작 규약 | Cortex-M0용 작은 시험 프로그램이 명령어 시뮬레이터(`scripts/kwemu`)에서 통과 (`check-emu` 타깃). Cortex-M3 시작 코드(`arch/arm/kw_arm_start.c`)는 같은 소스를 ARMv6-M으로 컴파일해서 돌린다. 벡터 표는 이미지마다 빌드할 때 검사한다 |
+| Cortex-M0, RISC-V 커널 포트 | **아직 없다.** 두 CPU용으로는 공통 소스를 컴파일해 보기만 한다 (RISC-V는 컴파일러가 없으면 문법 검사만) |
 | 실제 하드웨어 동작 | **미검증.** 보드가 없어 실기에서 돌려 보지 못했다 |
-| 보드 연결부 (`examples/smp_demo/board_stub.c`, `link.ld`) | **틀(template).** 레지스터 주소는 임시 값이다 |
+| 보드 연결부 (`soc/kwref_arm/`, `boards/ref_m3/`) | **틀(template).** 레지스터 주소는 임시 값이다 |
 
 실기 투입 전에 아래 "하드웨어 전제"를 SoC 설계와 반드시 대조해야 한다.
 
 ## 하드웨어 전제
 
 1. 모든 코어가 같은 코드 이미지와 같은 RAM을 공유한다.
-2. **전역 배타 모니터**: 커널 스핀락은 `LDREX/STREX`를 쓴다. 코어 간 상호 배제가 되려면 SoC 버스가 공유 RAM에 대해 전역 배타 모니터를 구현해야 한다. 없다면 하드웨어 락 레지스터 등으로 `kw_lock()`의 스핀락 부분을 바꿔야 한다 (`kernel/kw_internal.h`).
+2. **전역 배타 모니터**: 커널 스핀락은 `LDREX/STREX`를 쓴다. 코어 간 상호 배제가 되려면 SoC 버스가 공유 RAM에 대해 전역 배타 모니터를 구현해야 한다. 없다면 하드웨어 락 레지스터 등으로 `kw_lock()`의 스핀락 부분을 바꿔야 한다 (`kernel/kw_internal.h`). 이를 고르는 옵션 `KW_CFG_ATOMIC_BACKEND`는 **아직 효과가 없다.** 무엇을 골라도 이미지는 `LDREX/STREX`를 쓴다.
 3. 코어마다 자기 NVIC와 SysTick이 있다. 모든 코어가 SysTick을 켠다. 시간 진행과 타이머는 `KW_CFG_TICK_CORE`(기본 0번)만 처리하고, 나머지 코어의 틱은 라운드로빈 계산에만 쓴다.
 4. 코어 간 인터럽트(IPI): 다른 코어에 인터럽트를 거는 수단이 있어야 한다. 코어당 인터럽트 선 하나면 충분하다 (사유는 커널이 메모리로 전달).
 5. 자기 코어 번호를 빠르게 읽을 수 있어야 한다 (레지스터 한 번 읽기 수준).
@@ -32,33 +34,76 @@
 ```
 include/kw/kw.h         커널 API
 include/kw/kw_fw.h      이벤트 프레임워크 API
-include/kw/kw_config.h  설정 기본값
+include/kw/kw_config.h  설정 옵션 표: 기본값, 범위, 설명
 kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출,
-                        데이터 패싱(kw_ipc.c), 힙(kw_heap.c)
-fw/                     이벤트 프레임워크, 워크큐
-mod/                    동적 모듈 로더
-shell/                  마이크로 쉘
-fs/                     파일 시스템 연결 계층, SPI NOR 드라이버, 파일 쉘 명령
+                        데이터 패싱(kw_ipc.c), 힙(kw_heap.c), 워크큐(kw_work.c)
+arch/arm/               Cortex-M3 포트 (문맥 전환, 틱, 코어 시작)
+arch/sim/               PC 시뮬레이션 포트 (pthread)
+subsys/fw/              이벤트 프레임워크
+subsys/module/          동적 모듈 로더
+subsys/shell/           마이크로 쉘
+subsys/fs/              파일 시스템 연결 계층, SPI NOR 드라이버, 파일 쉘 명령
 third_party/littlefs/   littlefs v2.11.3 (외부 코드, BSD-3-Clause)
-tools/                  모듈 변환 도구 (kwmod.py), 모듈 링커 스크립트
-examples/modhost/       모듈을 받는 펌웨어 예제
-examples/modules/       예제 모듈 (드라이버, 앱)
-port/armv7m/            Cortex-M3 포트 (문맥 전환, 틱, 코어 시작)
-port/sim/               PC 시뮬레이션 포트 (pthread)
-tests/                  호스트 테스트
-examples/smp_demo/      Cortex-M3 예제와 보드 연결부 틀
+arch/common/            모든 이미지가 쓰는 링커 스크립트 틀 (image.ld.in)
+arch/riscv/             RISC-V 자리 (문법 검사용 선언만 있다)
+soc/<칩>/               칩: soc.cmake, 레지스터 정의(kw_soc.h), soc.c
+boards/<보드>/          보드: board.cmake, 크기 한도(budgets.conf)
+lib/libc/               이미지에 들어가는 문자열 함수
+samples/smp_demo/       Cortex-M3 예제
+samples/modhost/        모듈을 받는 펌웨어 예제
+samples/modules/        예제 모듈 (드라이버, 앱)
+boot/                   부트 이미지 자리 (지금은 넣으면 안 되는 심볼 목록만 있다)
+tests/                  호스트 테스트, 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
+scripts/                설정, 크기, 명령어 검사, 보드 일괄 빌드, 모듈 변환 도구, Cortex-M0 시뮬레이터(kwemu)
+cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
+doc/                    BUILD.md(빌드 설명서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
+CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
 
 ## 빌드
 
+CMake 3.21 이상, Python 3.12 이상, 호스트 C 컴파일러가 필요하다. 보드용 이미지에는 `arm-none-eabi-gcc`가 더 필요하다. Python 패키지는 필요 없다. 결과물은 모두 `build/` 아래에 생긴다. 자세한 설명은 [doc/BUILD.md](doc/BUILD.md)에 있다.
+
+```sh
+export CMAKE_BUILD_PARALLEL_LEVEL=2
+cmake --preset host-make
+cmake --build build/host-make --target check
+cmake --build build/host-make --target arm
 ```
-make test    # PC에서 1/2/4/16코어 테스트
-make arm     # Cortex-M3 크로스 컴파일 (arm-none-eabi-gcc 필요)
+
+첫 줄은 동시에 돌릴 컴파일 수를, 둘째 줄은 호스트(PC 시뮬레이션) 빌드 트리 `build/host-make`를 정한다. 호스트 트리의 주요 타깃은 다음과 같다.
+
+| 타깃 | 하는 일 |
+|------|---------|
+| `check` | 호스트 테스트 49개를 하나씩 실행: 1/2/4/16코어, 틱리스 1/4/16코어 |
+| `arm` | `ref_m3` 보드의 이미지와 예제 모듈을 빌드하고 크기 표를 출력 (`arm-none-eabi-gcc` 필요) |
+| `boards` | 모든 보드를 빌드하고 결과를 한 표로 출력 |
+| `check-emu` | Cortex-M0 시뮬레이터의 자체 테스트와, 그 위에서 도는 시험 펌웨어 |
+| `check-all` | 모든 테스트, 모든 보드, 크기 표 (몇 분 걸린다) |
+
+보드 하나만 직접 빌드할 때는 다음과 같이 한다.
+
+```sh
+cmake --preset ref_m3-make
+cmake --build build/ref_m3-make
+cmake --build build/ref_m3-make --target size-report
 ```
+
+- **Ninja**: Ninja가 있으면 이름에서 `-make`를 뺀 프리셋과 빌드 트리(`host`, `build/host`)를 쓴다. 더 빠르다.
+- **빌드 트리 하나는 보드 하나**: 보드는 `KW_BOARD`, CPU 종류는 `KW_CPU`로 고르며, 만든 뒤에는 바꿀 수 없다. 바꾸려고 하면 오류로 멈추고 트리는 그대로 쓸 수 있다.
+- **`arm`, `modules`, `boards`**: 호스트 트리에서 부르지만 결과는 `build/<보드>-make`에 생긴다. 직접 만든 보드 트리와 같은 곳이다. `arm`과 `modules`의 보드는 `KW_CROSS_BOARD`로 바꾼다 (기본 `ref_m3`).
+- **설정**: 옵션은 `-DKW_CFG_이름=값`으로 준다. 이미지 하나에만 줄 때는 `-D<이미지>_KW_CFG_이름=값`이다. 이름이나 값이 틀리면 오류로 멈춘다. `CMAKE_C_FLAGS`로 옵션을 주면 거부한다. 모든 옵션은 [doc/OPTIONS.md](doc/OPTIONS.md)에 있다.
+- **컴파일러 플래그**: 셸의 `CFLAGS`, `LDFLAGS`, `CMAKE_TOOLCHAIN_FILE`은 무시한다. 더할 플래그는 `-DCMAKE_C_FLAGS=...`로 준다.
+- **ARM 툴체인**: `PATH`에서 찾는다. 없으면 트리를 처음 만들 때 `-DKW_CROSS_COMPILE=/path/to/bin/arm-none-eabi-`를 준다.
+- **검사**: 보드용 이미지는 링크한 뒤 크기 한도, CPU에 없는 명령어, 링커가 버린 섹션을 검사한다. 하나라도 걸리면 빌드가 실패하고 `.bin`을 만들지 않는다.
+- **크기**: 보드마다 잰 값은 [doc/SIZES.md](doc/SIZES.md)에 있다.
 
 ## 내 SoC에 올리기
 
-`port/armv7m/kw_board.h`의 함수 두 개와 시작 코드를 구현한다. `examples/smp_demo/board_stub.c`가 틀이다.
+칩은 `soc/<칩>/`, 보드는 `boards/<보드>/`에 넣는다. 있는 칩과 거의 같으면 차이만 적은 파생 칩을 만들고, 이 소스 트리 밖에 두어도 된다 ([doc/BUILD.md](doc/BUILD.md)의 "파생 칩과 보드").
+
+`arch/arm/include/kw_board.h`의 함수 두 개를 구현한다. `soc/kwref_arm/soc.c`가 틀이다. 시작 코드는 `arch/arm/kw_arm_start.c`, 링커 스크립트는 `arch/common/image.ld.in`에 있다.
 
 | 구현할 것 | 내용 |
 |-----------|------|
@@ -311,13 +356,17 @@ UART처럼 조각으로 들어오는 경우 `kw_mod_load_begin` / `write` / `end
 
 **빌드**
 
-```
-make modules                     # 펌웨어(modhost)와 예제 모듈 빌드
-make test-modules PYTHON=...     # Cortex-M3 에뮬레이터에서 로드/실행 (pip install unicorn 필요)
-python3 tools/kwmod.py info build/mod/hello_drv.kwm
+```sh
+cmake --build build/host-make --target modules
+python3 scripts/kwmod.py info build/ref_m3-make/samples/modules/hello_drv.kwm
+cmake --build build/host-make --target test-modules-unicorn
 ```
 
-모듈 컴파일 옵션은 `-mlong-calls -mword-relocations`가 필수다. 펌웨어는 `--gc-sections` 없이 링크해야 모듈이 쓸 커널 함수가 빠지지 않는다. 전체 옵션은 `Makefile`의 `MOD_FLAGS`, `HOST_LINK`를 참고한다.
+`modules`는 펌웨어(`modhost`)와 예제 모듈을 `build/ref_m3-make/samples/`에 만든다. `test-modules-unicorn`은 그것을 Cortex-M3 에뮬레이터에서 로드하고 실행하며, Python 패키지 `unicorn`이 필요하다 (`pip install unicorn`).
+
+모듈 도구(`kwmod.py`)와 `test-modules-unicorn`를 돌릴 파이썬은 `KW_PYTHON`으로 정한다 (예: `-DKW_PYTHON=/home/me/venv/bin/python`). 프로그램 이름이나 절대 경로를 준다.
+
+모듈 컴파일 옵션은 `-mlong-calls -mword-relocations`가 필수다. 펌웨어는 `--gc-sections` 없이 링크해야 모듈이 쓸 커널 함수가 빠지지 않는다. 전체 옵션은 `cmake/module.cmake`(모듈)와 `samples/modhost/CMakeLists.txt`(펌웨어)를 참고한다.
 
 **검증 범위**
 
@@ -327,7 +376,7 @@ python3 tools/kwmod.py info build/mod/hello_drv.kwm
 **제한**
 
 - 모듈은 RAM에서 실행된다. 모듈 영역(`kw_mod_init`에 준 메모리)이 실행 가능해야 한다.
-- 모듈끼리 심볼을 직접 주고받을 수 없다. 펌웨어가 제공하는 등록 함수를 거친다 (`examples/modhost`).
+- 모듈끼리 심볼을 직접 주고받을 수 없다. 펌웨어가 제공하는 등록 함수를 거친다 (`samples/modhost`).
 - 모듈 이미지는 256KB까지.
 - 서명 검증은 없다. CRC는 손상만 잡는다. 신뢰할 수 없는 경로로 받는 모듈은 실행 전에 서명을 따로 확인해야 한다.
 - C++ 전역 생성자(`.init_array`)는 지원하지 않는다.
@@ -382,7 +431,7 @@ kw_shell_start(&shell, shell_stack, sizeof(shell_stack), 6);
 
 스레드 없이 쓰려면 `kw_shell_feed(&shell, c)`로 받은 바이트를 직접 넣는다.
 
-**명령 추가**: 펌웨어와 모듈 모두 가능하다. 모듈은 `exit()`에서 반드시 해제한다 (`examples/modules/shellcmd_drv.c`).
+**명령 추가**: 펌웨어와 모듈 모두 가능하다. 모듈은 `exit()`에서 반드시 해제한다 (`samples/modules/shellcmd_drv.c`).
 
 ```c
 static int cmd_led(kw_shell_t *sh, int argc, char **argv) {
@@ -444,7 +493,7 @@ kw> load /mod/hello.kwm
 ok
 ```
 
-**빌드**: `lfs.c`와 `kw/kw_fs.h`를 포함하는 모든 파일에 `Makefile`의 `LFS_DEFS`를 똑같이 줘야 한다. 다르면 구조체 크기가 어긋난다.
+**빌드**: `lfs.c`와 `kw/kw_fs.h`를 포함하는 모든 파일에 같은 littlefs 옵션을 줘야 한다. 다르면 구조체 크기가 어긋난다. 옵션은 `include/kw/kw_config.h`에만 있다. CMake 빌드는 그 헤더를 모든 파일(`lfs.c` 포함)에 강제로 포함시키고, 옵션이 빠지면 `kw/kw_fs.h`가 컴파일을 멈춘다.
 
 **크기** (Cortex-M3, `-Os`): littlefs 약 16.1KB, 연결 계층과 드라이버 약 2.0KB, 쉘 명령 약 2.0KB. RAM은 파일 시스템당 약 0.4KB, 열린 파일당 약 0.2KB.
 
@@ -470,7 +519,7 @@ ok
 - 시간은 모든 코어가 공유하는 시계에서 읽는다. 할 일이 없는 코어는 주기 틱을 끄고 잔다.
 - 가장 가까운 타임아웃 시각에 일회성 알람을 걸어 둔다. 모든 코어가 자고 있어도 알람이 깨운다.
 - 스레드를 돌리는 코어만 주기 틱을 받는다 (타임 슬라이스용).
-- **보드가 두 가지를 제공해야 한다** (`port/armv7m/kw_board.h`): 모든 코어가 같은 값을 읽는 카운터 `kw_board_clock_cycles()`와 일회성 알람 `kw_board_alarm_set()`. 코어마다 따로 있는 SysTick만으로는 코어 간 시간을 맞출 수 없어서 틱리스를 쓸 수 없다. 기본값은 꺼짐이다.
+- **보드가 두 가지를 제공해야 한다** (`arch/arm/include/kw_board.h`): 모든 코어가 같은 값을 읽는 카운터 `kw_board_clock_cycles()`와 일회성 알람 `kw_board_alarm_set()`. 코어마다 따로 있는 SysTick만으로는 코어 간 시간을 맞출 수 없어서 틱리스를 쓸 수 없다. 기본값은 꺼짐이다.
 
 **시간**: `kw_time_us()`는 부팅 후 마이크로초를 돌려준다. 해상도는 보드 시계를 따른다. 공유 시계가 없으면 틱 단위(기본 1ms)다.
 

@@ -12,6 +12,7 @@
  *    core can resume a context that is still live.
  */
 #include "kw_internal.h"
+#include "kw/linker.h"
 
 struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
 uint32_t kw_klock;
@@ -41,7 +42,7 @@ static void set_now(kw_tick_t v)
 static kw_tick_t cur_time(void)
 {
 #if KW_CFG_TICKLESS
-    kw_tick_t t = kw_port_clock_ticks();
+    kw_tick_t t = kw_arch_clock_ticks();
     return t > kw_now ? t : kw_now;
 #else
     return kw_now;
@@ -51,7 +52,7 @@ static kw_tick_t cur_time(void)
 /* Charge the CPU time since the last call on this core to `t`. */
 static void account(struct kw_cpu *cpu, kw_thread_t *t)
 {
-    uint32_t now = kw_port_cycles_local();
+    uint32_t now = kw_arch_cycles_local();
     t->run_cycles += (uint32_t)(now - cpu->stamp);
     cpu->stamp = now;
 }
@@ -60,9 +61,9 @@ __attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
 {
     (void)code;
     (void)thread;
-    (void)kw_port_irq_save();
+    (void)kw_arch_irq_save();
     for (;;)
-        kw_port_cpu_relax();
+        kw_arch_cpu_relax();
 }
 
 /* ---- per-core run queues ----------------------------------------------- */
@@ -76,7 +77,7 @@ __attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
  * A thread prefers the core it last ran on, so it normally stays put. */
 static void rq_add(uint32_t core, kw_thread_t *t, int at_head)
 {
-    struct kw_cpu *cpu = &kw_cpus[core];
+    struct kw_cpu *cpu = kw_cpu_ptr(core);
     kw_list_t *q = &cpu->ready_q[t->prio];
 
     kw_list_insert_before(at_head ? q->next : q, &t->node);
@@ -87,7 +88,7 @@ static void rq_add(uint32_t core, kw_thread_t *t, int at_head)
 
 static void ready_remove(kw_thread_t *t)
 {
-    struct kw_cpu *cpu = &kw_cpus[t->rq];
+    struct kw_cpu *cpu = kw_cpu_ptr(t->rq);
 
     kw_list_remove(&t->node);
     if (kw_list_empty(&cpu->ready_q[t->prio]))
@@ -106,12 +107,12 @@ static kw_thread_t *rq_best(const struct kw_cpu *cpu)
 
 static void resched_core(uint32_t core)
 {
-    struct kw_cpu *cpu = &kw_cpus[core];
+    struct kw_cpu *cpu = kw_cpu_ptr(core);
     if (cpu->resched)
         return;
     cpu->resched = 1;
-    if (core == kw_port_core_id())
-        kw_port_pend_switch();
+    if (core == kw_arch_core_id())
+        kw_arch_pend_switch();
     else
         kw_ipi_raise(core, KW_IPI_RESCHED);
 }
@@ -130,16 +131,16 @@ static int core_can_take(const struct kw_cpu *cpu, uint32_t prio)
  * `exclude` is a core not to consider (KW_CPU_NONE for no exclusion). */
 static int find_target(const kw_thread_t *t, uint32_t exclude)
 {
-    uint32_t self = kw_port_core_id();
+    uint32_t self = kw_arch_core_id();
     uint32_t best_prio = t->prio, c;
     int best = -1;
 
     c = t->last_cpu;
     if (c != KW_CPU_NONE && c != exclude && (t->affinity & (1u << c)) &&
-        core_can_take(&kw_cpus[c], t->prio))
+        core_can_take(kw_cpu_ptr(c), t->prio))
         return (int)c;
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
-        const struct kw_cpu *cpu = &kw_cpus[c];
+        const struct kw_cpu *cpu = kw_cpu_ptr(c);
         uint32_t p;
         if (c == exclude || !(t->affinity & (1u << c)) ||
             !core_can_take(cpu, t->prio))
@@ -159,7 +160,7 @@ static int find_target(const kw_thread_t *t, uint32_t exclude)
  * away rather than after this core has rescheduled. */
 static void rq_add_fair(uint32_t core, kw_thread_t *t, int at_head)
 {
-    struct kw_cpu *cpu = &kw_cpus[core];
+    struct kw_cpu *cpu = kw_cpu_ptr(core);
     kw_thread_t *front = cpu->resched ? rq_best(cpu) : NULL;
 
     rq_add(core, t, at_head);
@@ -212,7 +213,7 @@ static kw_thread_t *steal(uint32_t core, uint32_t limit, int equal_ok)
     uint32_t c;
 
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
-        const struct kw_cpu *cpu = &kw_cpus[c];
+        const struct kw_cpu *cpu = kw_cpu_ptr(c);
         uint32_t map = cpu->ready_map;
         kw_thread_t *top;
         int found = 0;
@@ -249,7 +250,7 @@ static kw_thread_t *steal(uint32_t core, uint32_t limit, int equal_ok)
  * that can run them now. Bounded work per call. */
 static void push_waiting(uint32_t core)
 {
-    struct kw_cpu *cpu = &kw_cpus[core];
+    struct kw_cpu *cpu = kw_cpu_ptr(core);
     uint32_t map = cpu->ready_map;
     uint32_t tries = KW_CFG_NUM_CORES;
 
@@ -279,7 +280,7 @@ static int equal_waiter_elsewhere(uint32_t core, uint32_t prio)
 {
     uint32_t c;
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
-        const struct kw_cpu *cpu = &kw_cpus[c];
+        const struct kw_cpu *cpu = kw_cpu_ptr(c);
         const kw_node_t *n;
         if (c == core || !(cpu->ready_map & (1u << prio)))
             continue;
@@ -364,7 +365,7 @@ static void alarm_update(void)
         hint = (uint32_t)d;
     }
     __atomic_store_n(&expire_hint, hint, __ATOMIC_RELEASE);
-    kw_port_alarm_set(d);
+    kw_arch_alarm_set(d);
 #endif
 }
 
@@ -410,7 +411,7 @@ void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
     }
     if (timed)
         timeout_add(&cur->timeout, deadline);
-    resched_core(kw_port_core_id());
+    resched_core(kw_arch_core_id());
 }
 
 void kw_wait_prepare(kw_list_t *q, uint32_t timeout)
@@ -466,11 +467,11 @@ static void thread_reap(kw_thread_t *t)
 /* ---- context switch ---------------------------------------------------- */
 /* Called by the port with the outgoing context fully saved at `sp`.
  * Returns the context to resume on this core. */
-void *kw_sched_swap(void *sp)
+KW_USED void *kw_sched_swap(void *sp)
 {
     kw_key_t key = kw_lock();
-    uint32_t core = kw_port_core_id();
-    struct kw_cpu *cpu = &kw_cpus[core];
+    uint32_t core = kw_arch_core_id();
+    struct kw_cpu *cpu = kw_cpu_ptr(core);
     kw_thread_t *cur = cpu->current;
     kw_thread_t *idle = &cpu->idle;
     kw_thread_t *next;
@@ -533,8 +534,8 @@ void *kw_sched_swap(void *sp)
         }
         cpu->current = next;
         cpu->switches++;
-#ifdef KW_PORT_SWITCH_HOOK
-        KW_PORT_SWITCH_HOOK(next);      /* e.g. move the MPU stack guard */
+#ifdef KW_ARCH_SWITCH_HOOK
+        KW_ARCH_SWITCH_HOOK(next);      /* e.g. move the MPU stack guard */
 #endif
         if (requeue) {
             /* Queued only now that this core shows what it runs next, so
@@ -594,7 +595,7 @@ static kw_key_t advance_locked(kw_key_t key, uint32_t n)
 /* Process every timeout that is due according to the shared clock. */
 static kw_key_t expire_locked(kw_key_t key)
 {
-    kw_tick_t t = kw_port_clock_ticks();
+    kw_tick_t t = kw_arch_clock_ticks();
     while (t > kw_now) {
         kw_tick_t d = t - kw_now;
         key = advance_locked(key, d > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)d);
@@ -607,7 +608,7 @@ void kw_tick_advance(uint32_t n)
 {
     kw_key_t key;
 #if KW_CFG_TICKLESS
-    kw_port_clock_skip(n);      /* time is the clock's: move the clock */
+    kw_arch_clock_skip(n);      /* time is the clock's: move the clock */
     key = kw_lock();
     key = expire_locked(key);
 #else
@@ -626,7 +627,7 @@ void kw_alarm_isr(void)
 #endif
 }
 
-uint64_t kw_time_us(void) { return kw_port_time_us(); }
+uint64_t kw_time_us(void) { return kw_arch_time_us(); }
 
 uint32_t kw_tick_next_timeout(void)
 {
@@ -647,19 +648,19 @@ uint64_t kw_uptime_ms(void)
     return kw_tick_get() * 1000u / KW_CFG_TICK_HZ;
 }
 
-void kw_busy_wait(uint32_t usec) { kw_port_busy_wait(usec); }
+void kw_busy_wait(uint32_t usec) { kw_arch_busy_wait(usec); }
 
 /* ---- interrupts, spinlocks, scheduler lock ----------------------------- */
-uint32_t kw_irq_lock(void) { return (uint32_t)kw_port_irq_save(); }
-void kw_irq_unlock(uint32_t key) { kw_port_irq_restore((kw_key_t)key); }
-int kw_is_in_isr(void) { return kw_port_in_isr(); }
+uint32_t kw_irq_lock(void) { return (uint32_t)kw_arch_irq_save(); }
+void kw_irq_unlock(uint32_t key) { kw_arch_irq_restore((kw_key_t)key); }
+int kw_is_in_isr(void) { return kw_arch_in_isr(); }
 
 uint32_t kw_spin_lock(kw_spinlock_t *l)
 {
-    kw_key_t key = kw_port_irq_save();
+    kw_key_t key = kw_arch_irq_save();
     while (__atomic_exchange_n(&l->locked, 1u, __ATOMIC_ACQUIRE)) {
         while (__atomic_load_n(&l->locked, __ATOMIC_RELAXED))
-            kw_port_cpu_relax();
+            kw_arch_cpu_relax();
     }
     return (uint32_t)key;
 }
@@ -667,13 +668,13 @@ uint32_t kw_spin_lock(kw_spinlock_t *l)
 void kw_spin_unlock(kw_spinlock_t *l, uint32_t key)
 {
     __atomic_store_n(&l->locked, 0u, __ATOMIC_RELEASE);
-    kw_port_irq_restore((kw_key_t)key);
+    kw_arch_irq_restore((kw_key_t)key);
 }
 
 void kw_sched_lock(void)
 {
     kw_key_t key;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return;
     key = kw_lock();
     kw_current()->sched_lock++;
@@ -684,12 +685,12 @@ void kw_sched_unlock(void)
 {
     kw_key_t key;
     kw_thread_t *cur;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return;
     key = kw_lock();
     cur = kw_current();
     if (cur->sched_lock && --cur->sched_lock == 0)
-        resched_core(kw_port_core_id());    /* take any deferred preemption */
+        resched_core(kw_arch_core_id());    /* take any deferred preemption */
     kw_unlock(key);
 }
 
@@ -699,13 +700,13 @@ void kw_sched_unlock(void)
  * taken only when a timeout is due or a time slice has ended. */
 void kw_tick_isr(void)
 {
-    uint32_t core = kw_port_core_id();
-    struct kw_cpu *cpu = &kw_cpus[core];
+    uint32_t core = kw_arch_core_id();
+    struct kw_cpu *cpu = kw_cpu_ptr(core);
     kw_thread_t *cur;
     kw_key_t key;
 
 #if KW_CFG_TICKLESS
-    if ((int32_t)((uint32_t)kw_port_clock_ticks() -
+    if ((int32_t)((uint32_t)kw_arch_clock_ticks() -
                   __atomic_load_n(&expire_hint, __ATOMIC_ACQUIRE)) >= 0) {
         key = kw_lock();
         key = expire_locked(key);
@@ -746,9 +747,9 @@ void kw_tick_isr(void)
 /* Lock-free: safe from any context, on any core. */
 kw_tick_t kw_tick_get(void)
 {
-    KW_PORT_POLL();
+    KW_ARCH_POLL();
 #if KW_CFG_TICKLESS
-    return kw_port_clock_ticks();
+    return kw_arch_clock_ticks();
 #else
     kw_tick_t now;
     uint32_t seq;
@@ -773,7 +774,7 @@ void kw_kernel_init(void)
     kw_list_init(&all_threads);
     kw_smp_init();
     for (i = 0; i < KW_CFG_NUM_CORES; i++) {
-        struct kw_cpu *cpu = &kw_cpus[i];
+        struct kw_cpu *cpu = kw_cpu_ptr(i);
         kw_thread_t *idle = &cpu->idle;
         uint32_t p;
         for (p = 0; p < KW_CFG_PRIO_LEVELS; p++)
@@ -821,20 +822,20 @@ void kw_kernel_start(void)
 
     /* Interrupts stay masked until the port has set up the idle context. */
     (void)kw_lock();
-    cpu = &kw_cpus[kw_port_core_id()];
+    cpu = kw_cpu_ptr(kw_arch_core_id());
     cpu->current = &cpu->idle;
     cpu->online = 1;
     cpu->resched = 1;
-    kw_port_pend_switch();      /* pick up ready threads right after start */
+    kw_arch_pend_switch();      /* pick up ready threads right after start */
     __atomic_store_n(&kw_klock, 0u, __ATOMIC_RELEASE);
-    kw_port_start(&cpu->idle);
+    kw_arch_start(&cpu->idle);
     for (;;) { }
 }
 
-void kw_idle_loop(void)
+KW_USED void kw_idle_loop(void)
 {
     for (;;)
-        kw_port_idle();
+        kw_arch_idle();
 }
 
 /* ---- threads ----------------------------------------------------------- */
@@ -855,8 +856,7 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     if (!t || !entry || !stack || words < 32 || prio >= KW_CFG_PRIO_LEVELS ||
         ((uintptr_t)stack & (sizeof(uint32_t) - 1)))
         return KW_EINVAL;
-    if (KW_CFG_NUM_CORES < 32)
-        affinity &= (1u << KW_CFG_NUM_CORES) - 1u;
+    affinity &= KW_CORE_MASK_ALL;
     if (!affinity)
         return KW_EINVAL;
 
@@ -896,7 +896,7 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     kw_list_init(&t->node);
     kw_list_init(&t->timeout.node);
     kw_list_init(&t->joinq);
-    t->sp = kw_port_stack_init(t, t->stack_base + words);
+    t->sp = kw_arch_stack_init(t, t->stack_base + words);
 
     key = kw_lock();
     kw_list_insert_before(&all_threads, &t->all_node);
@@ -907,35 +907,35 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
 
 kw_thread_t *kw_thread_self(void)
 {
-    kw_key_t key = kw_port_irq_save();
+    kw_key_t key = kw_arch_irq_save();
     kw_thread_t *t = kw_current();
-    kw_port_irq_restore(key);
+    kw_arch_irq_restore(key);
     return t;
 }
 
 uint32_t kw_core_id(void)
 {
-    kw_key_t key = kw_port_irq_save();
-    uint32_t core = kw_port_core_id();
-    kw_port_irq_restore(key);
+    kw_key_t key = kw_arch_irq_save();
+    uint32_t core = kw_arch_core_id();
+    kw_arch_irq_restore(key);
     return core;
 }
 
 void kw_thread_yield(void)
 {
     kw_key_t key;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return;
     key = kw_lock();
     kw_current()->yield_req = 1;
-    resched_core(kw_port_core_id());
+    resched_core(kw_arch_core_id());
     kw_unlock(key);
 }
 
 int kw_thread_sleep(uint32_t ticks)
 {
     kw_key_t key;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     if (ticks == 0) {
         kw_thread_yield();
@@ -950,7 +950,7 @@ int kw_thread_sleep(uint32_t ticks)
 int kw_thread_sleep_until(kw_tick_t deadline)
 {
     kw_key_t key;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
     if (deadline <= cur_time()) {
@@ -969,10 +969,10 @@ void kw_thread_exit(void)
     if (cur->owned)
         kw_fatal_hook(2, cur);  /* exiting while holding a mutex */
     cur->state = KW_ST_DEAD;
-    resched_core(kw_port_core_id());
+    resched_core(kw_arch_core_id());
     kw_unlock(key);
     for (;;)
-        kw_port_cpu_relax();
+        kw_arch_cpu_relax();
 }
 
 int kw_thread_set_priority(kw_thread_t *t, uint8_t prio)
@@ -992,7 +992,7 @@ int kw_thread_suspend(kw_thread_t *t)
 {
     kw_key_t key;
 
-    if (!t && kw_port_in_isr())
+    if (!t && kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
     if (!t)
@@ -1037,7 +1037,7 @@ int kw_thread_join(kw_thread_t *t, uint32_t timeout)
 
     if (!t)
         return KW_EINVAL;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
     if (t == kw_current() || t->state == KW_THREAD_INACTIVE) {
@@ -1064,7 +1064,7 @@ int kw_thread_abort(kw_thread_t *t)
     if (!t)
         return KW_EINVAL;
     key = kw_lock();
-    if (!kw_port_in_isr() && t == kw_current()) {
+    if (!kw_arch_in_isr() && t == kw_current()) {
         kw_unlock(key);
         kw_thread_exit();
     }
@@ -1137,7 +1137,7 @@ int kw_thread_notify_wait(uint32_t mask, uint32_t timeout, uint32_t *out)
 
     if (!mask)
         return KW_EINVAL;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
     cur = kw_current();
@@ -1169,11 +1169,10 @@ int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity)
 {
     kw_key_t key;
 
-    if (KW_CFG_NUM_CORES < 32)
-        affinity &= (1u << KW_CFG_NUM_CORES) - 1u;
+    affinity &= KW_CORE_MASK_ALL;
     if (!affinity)
         return KW_EINVAL;
-    if (!t && kw_port_in_isr())
+    if (!t && kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
     if (!t)
@@ -1223,7 +1222,7 @@ static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
     info->switches = t->switches;
     info->migrations = t->migrations;
     info->run_ticks = t->run_ticks;
-    info->run_us = kw_port_cycles_to_us(t->run_cycles);
+    info->run_us = kw_arch_cycles_to_us(t->run_cycles);
 }
 
 int kw_thread_state(const kw_thread_t *t)
@@ -1283,7 +1282,7 @@ int kw_core_get_info(uint32_t core, kw_core_info_t *info)
     if (core >= KW_CFG_NUM_CORES || !info)
         return KW_EINVAL;
     key = kw_lock();
-    cpu = &kw_cpus[core];
+    cpu = kw_cpu_ptr(core);
     info->online = cpu->online;
     info->current = cpu->current == &cpu->idle ? NULL : cpu->current;
     info->current_name = cpu->current->name;
@@ -1360,7 +1359,7 @@ uint32_t kw_timer_status_sync(kw_timer_t *t)
 {
     kw_key_t key = kw_lock();
     uint32_t s;
-    if (!t->status && t->to.active && !kw_port_in_isr()) {
+    if (!t->status && t->to.active && !kw_arch_in_isr()) {
         kw_wait_prepare(&t->waitq, KW_FOREVER);
         (void)kw_wait_commit(key);
         key = kw_lock();

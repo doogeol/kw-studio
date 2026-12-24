@@ -3,29 +3,29 @@
 #define KW_INTERNAL_H
 
 #include "kw/kw.h"
-#include "kw_port.h"
+#include "kw/kw_arch.h"
 
-/* Port interface (see port/<arch>/kw_port.h):
- *   kw_key_t kw_port_irq_save(void);
- *   void     kw_port_irq_restore(kw_key_t key);
- *   uint32_t kw_port_core_id(void);        valid with interrupts masked
- *   int      kw_port_in_isr(void);
- *   void     kw_port_pend_switch(void);    request context switch on this core
- *   void     kw_port_ipi(uint32_t core);   interrupt `core`; its handler
+/* Port interface (see arch/<arch>/include/kw_arch_cpu.h):
+ *   kw_key_t kw_arch_irq_save(void);
+ *   void     kw_arch_irq_restore(kw_key_t key);
+ *   uint32_t kw_arch_core_id(void);        valid with interrupts masked
+ *   int      kw_arch_in_isr(void);
+ *   void     kw_arch_pend_switch(void);    request context switch on this core
+ *   void     kw_arch_ipi(uint32_t core);   interrupt `core`; its handler
  *                                          calls kw_ipi_isr()
- *   void     kw_port_cpu_relax(void);
- *   void     kw_port_idle(void);
- *   void     kw_port_busy_wait(uint32_t usec);
- *   uint32_t kw_port_cycles_local(void);   free-running, this core's own
- *   uint64_t kw_port_cycles_to_us(uint64_t cycles);
- *   uint64_t kw_port_time_us(void);        time since boot
+ *   void     kw_arch_cpu_relax(void);
+ *   void     kw_arch_idle(void);
+ *   void     kw_arch_busy_wait(uint32_t usec);
+ *   uint32_t kw_arch_cycles_local(void);   free-running, this core's own
+ *   uint64_t kw_arch_cycles_to_us(uint64_t cycles);
+ *   uint64_t kw_arch_time_us(void);        time since boot
  * and, with KW_CFG_TICKLESS:
- *   kw_tick_t kw_port_clock_ticks(void);   ticks since boot, same on all cores
- *   void     kw_port_alarm_set(kw_tick_t tick);  interrupt at that tick
+ *   kw_tick_t kw_arch_clock_ticks(void);   ticks since boot, same on all cores
+ *   void     kw_arch_alarm_set(kw_tick_t tick);  interrupt at that tick
  *                                          (KW_TICK_NEVER: none)
- *   void     kw_port_clock_skip(uint32_t ticks); test hook
- *   void    *kw_port_stack_init(kw_thread_t *t, void *stack_top);
- *   void     kw_port_start(kw_thread_t *idle);   never returns
+ *   void     kw_arch_clock_skip(uint32_t ticks); test hook
+ *   void    *kw_arch_stack_init(kw_thread_t *t, void *stack_top);
+ *   void     kw_arch_start(kw_thread_t *idle);   never returns
  * The port's switch handler saves the context and calls kw_sched_swap(). */
 
 #define KW_ST_READY     KW_THREAD_READY
@@ -39,8 +39,8 @@
 #define KW_IPI_CALL    2u      /* run the pending cross-core call */
 enum { KW_TO_THREAD = 0, KW_TO_TIMER };
 
-#ifndef KW_PORT_POLL
-#define KW_PORT_POLL() ((void)0)
+#ifndef KW_ARCH_POLL
+#define KW_ARCH_POLL() ((void)0)
 #endif
 
 #define KW_CPU_NONE    0xFFu
@@ -67,16 +67,32 @@ struct kw_cpu {
 };
 
 extern struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
+
+/* One bit per core. Written as a right shift because 1u << 32 is undefined with 32 cores. */
+#define KW_CORE_MASK_ALL (0xFFFFFFFFu >> (32 - KW_CFG_NUM_CORES))
+
+/* Use this instead of &kw_cpus[core]. With one core the result is a constant: smaller code, and
+ * the compiler knows that no other element exists (-Warray-bounds at -O2). */
+static inline struct kw_cpu *kw_cpu_ptr(uint32_t core)
+{
+#if KW_CFG_NUM_CORES == 1
+    (void)core;
+    return &kw_cpus[0];
+#else
+    return &kw_cpus[core];
+#endif
+}
+
 extern uint32_t kw_klock;
 extern uint32_t kw_lock_stat;   /* kernel lock acquisitions (KW_CFG_LOCK_STATS) */
 
 /* ---- kernel lock: interrupts masked + global spinlock ------------------ */
 static inline kw_key_t kw_lock(void)
 {
-    kw_key_t key = kw_port_irq_save();
+    kw_key_t key = kw_arch_irq_save();
     while (__atomic_exchange_n(&kw_klock, 1u, __ATOMIC_ACQUIRE)) {
         while (__atomic_load_n(&kw_klock, __ATOMIC_RELAXED))
-            kw_port_cpu_relax();
+            kw_arch_cpu_relax();
     }
 #if KW_CFG_LOCK_STATS
     kw_lock_stat++;
@@ -87,7 +103,7 @@ static inline kw_key_t kw_lock(void)
 static inline void kw_unlock(kw_key_t key)
 {
     __atomic_store_n(&kw_klock, 0u, __ATOMIC_RELEASE);
-    kw_port_irq_restore(key);
+    kw_arch_irq_restore(key);
 }
 
 /* ---- object locks ------------------------------------------------------ */
@@ -108,7 +124,7 @@ static inline void kw_raw_lock(kw_spinlock_t *l)    /* interrupts already masked
 {
     while (__atomic_exchange_n(&l->locked, 1u, __ATOMIC_ACQUIRE)) {
         while (__atomic_load_n(&l->locked, __ATOMIC_RELAXED))
-            kw_port_cpu_relax();
+            kw_arch_cpu_relax();
     }
 }
 
@@ -160,7 +176,7 @@ static inline void kw_list_remove(kw_node_t *n)
 /* ---- scheduler services (kernel lock must be held) --------------------- */
 static inline kw_thread_t *kw_current(void)
 {
-    return kw_cpus[kw_port_core_id()].current;
+    return kw_cpus[kw_arch_core_id()].current;
 }
 /* First (highest priority, longest waiting) thread of a wait queue or NULL. */
 static inline kw_thread_t *kw_waitq_first(kw_list_t *q)

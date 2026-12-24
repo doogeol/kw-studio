@@ -1,0 +1,22 @@
+# Unit tests of scripts/ and the cases of the build system. Label tool: target check-tools. A case that needs arm-none-eabi-gcc is skipped when there
+# is none; a file that can do nothing without it ends with exit status 77.
+file(GLOB kw_files RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_*.py)
+foreach(file ${kw_files})
+  string(REGEX REPLACE "^test_(.*)[.]py$" "\\1" name ${file})
+  add_test(NAME tool.${name} COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/${file})
+  set_tests_properties(tool.${name} PROPERTIES LABELS tool TIMEOUT 600 SKIP_RETURN_CODE 77)
+endforeach()
+# It configures and builds copies of the tree with two jobs, once per generator: a few minutes each.
+set_tests_properties(tool.build_system PROPERTIES TIMEOUT 1800 PROCESSORS 2)
+
+# Source rules on the real tree. Not atomic-builtin: kernel/ and subsys/ use compiler atomics until kw/kw_atomic.h exists.
+add_test(NAME tool.sources COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwcheck.py sources ${KW_ROOT}
+         --rule module-flag --rule option-form --rule option-place --rule chip-name --rule soc-include)
+
+# No CHECK() of the baseline may get lost.
+file(GLOB_RECURSE kw_files CONFIGURE_DEPENDS ${KW_ROOT}/tests/harness/*.c ${KW_ROOT}/tests/kernel/*.c
+     ${KW_ROOT}/tests/subsys/*.c ${KW_ROOT}/tests/drivers/*.c ${KW_ROOT}/tests/boot/*.c ${KW_ROOT}/tests/lib/*.c)
+add_test(NAME tool.check_inventory COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwcheck.py inventory
+         --baseline ${KW_ROOT}/tests/check-inventory.tsv --renames ${KW_ROOT}/tests/check-inventory.renames
+         --removed ${KW_ROOT}/tests/check-inventory.removed ${kw_files})
+set_tests_properties(tool.sources tool.check_inventory PROPERTIES LABELS tool)

@@ -35,12 +35,12 @@ int kw_sem_take(kw_sem_t *s, uint32_t timeout)
     kw_key_t key;
     int r;
 
-    KW_PORT_POLL();
+    KW_ARCH_POLL();
     if (sem_try_take(s))
         return KW_OK;
     if (timeout == KW_NO_WAIT)
         return KW_EAGAIN;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
 
     key = kw_lock();
@@ -75,7 +75,7 @@ int kw_sem_give(kw_sem_t *s)
     } while (!__atomic_compare_exchange_n(&s->count, &c, c + 1u, 0,
                                           __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
     if (!__atomic_load_n(&s->nwait, __ATOMIC_SEQ_CST)) {
-        KW_PORT_POLL();
+        KW_ARCH_POLL();
         return KW_OK;           /* nobody to wake */
     }
 
@@ -132,7 +132,7 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
     uint32_t skey;
     int r;
 
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
 
     skey = kw_spin_lock(&m->lock);
@@ -194,7 +194,7 @@ int kw_mutex_unlock(kw_mutex_t *m)
     kw_key_t key;
     uint32_t skey;
 
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
 
     skey = kw_spin_lock(&m->lock);
@@ -271,7 +271,7 @@ int kw_rwlock_read_lock(kw_rwlock_t *l, uint32_t timeout)
     kw_key_t key;
     uint32_t skey;
 
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     skey = kw_spin_lock(&l->lock);
     if (!kw_nwait(&l->nwait)) {
@@ -310,7 +310,7 @@ int kw_rwlock_write_lock(kw_rwlock_t *l, uint32_t timeout)
     uint32_t skey;
     int r;
 
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     skey = kw_spin_lock(&l->lock);
     if (!kw_nwait(&l->nwait)) {
@@ -372,7 +372,7 @@ int kw_rwlock_unlock(kw_rwlock_t *l)
     uint32_t skey;
     int r;
 
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     skey = kw_spin_lock(&l->lock);
     if (!kw_nwait(&l->nwait)) {         /* nobody to hand over to */
@@ -413,7 +413,7 @@ int kw_cond_wait(kw_cond_t *c, kw_mutex_t *m, uint32_t timeout)
     uint32_t nest, skey;
     int r;
 
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
     cur = kw_current();
@@ -446,7 +446,7 @@ int kw_cond_signal(kw_cond_t *c)
     kw_thread_t *w;
 
     if (!kw_nwait(&c->nwait)) {
-        KW_PORT_POLL();
+        KW_ARCH_POLL();
         return KW_OK;                   /* nobody is waiting */
     }
     key = kw_lock();
@@ -462,7 +462,7 @@ int kw_cond_broadcast(kw_cond_t *c)
     kw_key_t key;
 
     if (!kw_nwait(&c->nwait)) {
-        KW_PORT_POLL();
+        KW_ARCH_POLL();
         return KW_OK;
     }
     key = kw_lock();
@@ -562,7 +562,7 @@ int kw_evt_wait(kw_evt_t *e, uint32_t bits, uint8_t opt, uint32_t timeout,
         return KW_OK;
     if (timeout == KW_NO_WAIT)
         return KW_EAGAIN;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
 
     key = kw_lock();
@@ -640,7 +640,7 @@ int kw_msgq_send(kw_msgq_t *q, const void *item, uint32_t timeout)
     } else if (q->count < q->cap) {
         msgq_put(q, item);
         kw_poll_notify(&q->pollq);
-    } else if (timeout == KW_NO_WAIT || kw_port_in_isr()) {
+    } else if (timeout == KW_NO_WAIT || kw_arch_in_isr()) {
         kw_slow_leave(&q->lock, &q->nwait);
         kw_unlock(key);
         return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
@@ -684,7 +684,7 @@ int kw_msgq_recv(kw_msgq_t *q, void *item, uint32_t timeout)
             msgq_put(q, s->wait_data);
             kw_unblock(s, KW_OK);
         }
-    } else if (timeout == KW_NO_WAIT || kw_port_in_isr()) {
+    } else if (timeout == KW_NO_WAIT || kw_arch_in_isr()) {
         kw_slow_leave(&q->lock, &q->nwait);
         kw_unlock(key);
         return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;

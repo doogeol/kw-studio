@@ -1,0 +1,474 @@
+file	line	function	condition
+test_main.c	54	wait_done	kw_sem_take(&done, 20000) == KW_OK
+test_main.c	64	test_sem_timeout	kw_sem_take(&s, KW_NO_WAIT) == KW_EAGAIN
+test_main.c	66	test_sem_timeout	kw_sem_take(&s, 20) == KW_ETIMEOUT
+test_main.c	67	test_sem_timeout	kw_tick_get() - t0 >= 20
+test_main.c	68	test_sem_timeout	kw_sem_give(&s) == KW_OK
+test_main.c	69	test_sem_timeout	kw_sem_give(&s) == KW_EAGAIN
+test_main.c	70	test_sem_timeout	kw_sem_take(&s, 20) == KW_OK
+test_main.c	73	test_sem_timeout	kw_thread_sleep(10) == KW_OK
+test_main.c	74	test_sem_timeout	kw_tick_get() - t0 >= 10
+test_main.c	76	test_sem_timeout	kw_thread_sleep_until(t0 + 7) == KW_OK
+test_main.c	77	test_sem_timeout	kw_tick_get() >= t0 + 7
+test_main.c	109	test_parallel	max_active == NCORES
+test_main.c	110	test_parallel	cores_seen == (NCORES == 32 ? 0xFFFFFFFFu : (1u << NCORES) - 1u)
+test_main.c	146	test_mutex	shared_counter == MUTEX_THREADS * MUTEX_ITERS
+test_main.c	147	test_mutex	kw_mutex_unlock(&mtx) == KW_EPERM
+test_main.c	148	test_mutex	mtx.owner == NULL
+test_main.c	162	producer	kw_msgq_send(&mq, &v, KW_FOREVER) == KW_OK
+test_main.c	172	consumer	kw_msgq_recv(&mq, &v, KW_FOREVER) == KW_OK
+test_main.c	185	test_msgq	kw_msgq_recv(&mq, &v, KW_NO_WAIT) == KW_EAGAIN
+test_main.c	186	test_msgq	kw_msgq_recv(&mq, &v, 5) == KW_ETIMEOUT
+test_main.c	197	test_msgq	mq_sum == expect
+test_main.c	198	test_msgq	kw_msgq_count(&mq) == 0
+test_main.c	209	evt_waiter	kw_evt_wait(&evt, 0x3, KW_EVT_ALL | KW_EVT_CLEAR, KW_FOREVER, &evt_got) == KW_OK
+test_main.c	224	test_evt	evt_woke == 0
+test_main.c	227	test_evt	evt_woke == 1 && evt_got == 0x3
+test_main.c	228	test_evt	evt.bits == 0x10
+test_main.c	229	test_evt	kw_evt_wait(&evt, 0x30, KW_EVT_ANY, KW_NO_WAIT, &got) == KW_OK
+test_main.c	230	test_evt	got == 0x10
+test_main.c	231	test_evt	kw_evt_wait(&evt, 0x30, KW_EVT_ALL, 5, &got) == KW_ETIMEOUT
+test_main.c	275	test_priority	p0 > 0
+test_main.c	278	test_priority	high_ran && high_ok
+test_main.c	308	test_round_robin	rr_count[i] > 0
+test_main.c	332	pi_high_fn	kw_mutex_lock(&pi_mtx, KW_FOREVER) == KW_OK
+test_main.c	345	test_priority_inheritance	kw_sem_take(&pi_locked, 2000) == KW_OK
+test_main.c	350	test_priority_inheritance	pi_high_got == 1
+test_main.c	351	test_priority_inheritance	pi_low->prio == 20
+test_main.c	371	test_timers	periodic_hits == 5
+test_main.c	372	test_timers	oneshot_hits == 1
+test_main.c	374	test_timers	periodic_hits == 5
+test_main.c	403	test_affinity	affinity_bad == 0
+test_main.c	474	test_framework	kw_fw_pool_add(evt_pool_mem, sizeof(evt_pool_mem[0]), 16) == KW_OK
+test_main.c	477	test_framework	kw_actor_start(&ping_ao.super, "ping", 8, KW_AFFINITY_ANY, ao_stack[0], sizeof(ao_stack[0]), ping_q, 8, st_waiting) == KW_OK
+test_main.c	480	test_framework	kw_actor_start(&pong_ao.super, "pong", 8, KW_AFFINITY_ANY, ao_stack[1], sizeof(ao_stack[1]), pong_q, 8, st_waiting) == KW_OK
+test_main.c	486	test_framework	kw_publish(&news) == 0
+test_main.c	493	test_framework	b != NULL
+test_main.c	498	test_framework	kw_sem_take(&rally_done, 20000) == KW_OK
+test_main.c	503	test_framework	ping_ao.hits + pong_ao.hits == RALLY
+test_main.c	504	test_framework	ping_ao.news == 1 && pong_ao.news == 1
+test_main.c	505	test_framework	ping_ao.entries == 2 && ping_ao.exits == 1
+test_main.c	506	test_framework	ping_ao.ticks >= 5
+test_main.c	513	test_framework	n == 16
+test_main.c	514	test_framework	kw_event_new(sizeof(ball_evt_t), SIG_PING) == NULL
+test_main.c	545	susp_self	kw_thread_suspend(NULL) == KW_OK
+test_main.c	561	test_suspend_resume	susp_count > 0
+test_main.c	562	test_suspend_resume	kw_thread_suspend(t) == KW_OK
+test_main.c	564	test_suspend_resume	kw_thread_state(t) == KW_THREAD_SUSPENDED
+test_main.c	567	test_suspend_resume	susp_count == c0
+test_main.c	568	test_suspend_resume	kw_thread_resume(t) == KW_OK
+test_main.c	570	test_suspend_resume	susp_count > c0
+test_main.c	579	test_suspend_resume	kw_thread_state(t) == KW_THREAD_BLOCKED
+test_main.c	580	test_suspend_resume	kw_thread_suspend(t) == KW_OK
+test_main.c	582	test_suspend_resume	info.state == KW_THREAD_BLOCKED && info.suspend_pending
+test_main.c	585	test_suspend_resume	susp_woke == 0
+test_main.c	586	test_suspend_resume	kw_thread_state(t) == KW_THREAD_SUSPENDED
+test_main.c	587	test_suspend_resume	susp_sem.count == 0
+test_main.c	590	test_suspend_resume	susp_woke == 1
+test_main.c	595	test_suspend_resume	kw_thread_state(t) == KW_THREAD_SUSPENDED && susp_woke == 1
+test_main.c	598	test_suspend_resume	susp_woke == 2
+test_main.c	599	test_suspend_resume	kw_thread_suspend(t) == KW_OK || kw_thread_state(t) == KW_THREAD_DEAD
+test_main.c	628	test_join_states	kw_thread_state(t) == KW_THREAD_BLOCKED
+test_main.c	629	test_join_states	kw_thread_state(s) == KW_THREAD_SLEEPING
+test_main.c	630	test_join_states	kw_thread_state(kw_thread_self()) == KW_THREAD_RUNNING
+test_main.c	631	test_join_states	kw_thread_join(t, KW_NO_WAIT) == KW_EAGAIN
+test_main.c	632	test_join_states	kw_thread_join(t, 5) == KW_ETIMEOUT
+test_main.c	633	test_join_states	kw_thread_join(kw_thread_self(), 5) == KW_EINVAL
+test_main.c	639	test_join_states	list[i].state == KW_THREAD_BLOCKED
+test_main.c	640	test_join_states	list[i].prio == 9 && list[i].switches >= 1
+test_main.c	641	test_join_states	list[i].stack_unused < list[i].stack_size
+test_main.c	643	test_join_states	found
+test_main.c	646	test_join_states	kw_thread_join(t, 2000) == KW_OK
+test_main.c	647	test_join_states	kw_thread_state(t) == KW_THREAD_DEAD
+test_main.c	648	test_join_states	kw_thread_join(t, KW_NO_WAIT) == KW_OK
+test_main.c	649	test_join_states	kw_thread_join(s, 2000) == KW_OK
+test_main.c	652	test_join_states	list[i].thread != t && list[i].thread != s
+test_main.c	665	self_migrator	kw_thread_migrate(NULL, c) == KW_OK
+test_main.c	691	test_migration	mig_bad == 0
+test_main.c	694	test_migration	info.migrations >= 20u * (NCORES - 1)
+test_main.c	695	test_migration	kw_thread_migrate(t, NCORES) == KW_EINVAL
+test_main.c	696	test_migration	kw_thread_set_affinity(t, 0) == KW_EINVAL
+test_main.c	702	test_migration	kw_thread_migrate(t, c) == KW_OK
+test_main.c	704	test_migration	mig_core_seen == c
+test_main.c	706	test_migration	info.cpu == c && info.affinity == KW_CORE(c)
+test_main.c	709	test_migration	kw_thread_set_affinity(t, KW_AFFINITY_ANY) == KW_OK
+test_main.c	710	test_migration	kw_thread_get_affinity(t) == (NCORES == 32 ? 0xFFFFFFFFu : (1u << NCORES) - 1u)
+test_main.c	731	call_storm	kw_smp_call(KW_AFFINITY_ANY, call_fn_record, (void *)(uintptr_t)1) == KW_OK
+test_main.c	742	test_ipi_call	kw_cores_online() == all
+test_main.c	744	test_ipi_call	kw_smp_call(KW_AFFINITY_ANY, call_fn_record, (void *)(uintptr_t)1) == KW_OK
+test_main.c	746	test_ipi_call	call_cores == all && call_count == NCORES
+test_main.c	749	test_ipi_call	kw_smp_call(KW_CORE(NCORES - 1), call_fn_record, (void *)(uintptr_t)7) == KW_OK
+test_main.c	751	test_ipi_call	call_cores == KW_CORE(NCORES - 1) && call_count == 7
+test_main.c	758	test_ipi_call	call_count == 4u * 50u * NCORES
+test_main.c	761	test_ipi_call	kw_core_get_info(c, &ci) == KW_OK
+test_main.c	762	test_ipi_call	ci.online == 1 && ci.switches > 0
+test_main.c	764	test_ipi_call	kw_core_get_info(NCORES, &ci) == KW_EINVAL
+test_main.c	801	test_event_preempt	pre_hits == i
+test_main.c	868	test_no_stranded_thread	a_ran == 1
+test_main.c	923	test_condvar	kw_cond_wait(&bb_not_empty, &bb_mtx, 5) == KW_EPERM
+test_main.c	925	test_condvar	kw_cond_wait(&bb_not_empty, &bb_mtx, 5) == KW_ETIMEOUT
+test_main.c	926	test_condvar	bb_mtx.owner == kw_thread_self()
+test_main.c	933	test_condvar	bb_sum == 2u * (BB_ITEMS * (BB_ITEMS + 1u) / 2u)
+test_main.c	934	test_condvar	bb_count == 0
+test_main.c	964	test_queue_stack	kw_fifo_get(&fifo, KW_NO_WAIT) == NULL
+test_main.c	965	test_queue_stack	kw_fifo_get(&fifo, 5) == NULL
+test_main.c	968	test_queue_stack	kw_queue_peek(&fifo) == &items[0]
+test_main.c	969	test_queue_stack	kw_queue_remove(&fifo, &items[2]) == KW_OK
+test_main.c	970	test_queue_stack	kw_queue_remove(&fifo, &items[2]) == KW_EINVAL
+test_main.c	971	test_queue_stack	((qitem_t *)kw_fifo_get(&fifo, KW_NO_WAIT))->v == 1
+test_main.c	972	test_queue_stack	((qitem_t *)kw_fifo_get(&fifo, KW_NO_WAIT))->v == 2
+test_main.c	973	test_queue_stack	((qitem_t *)kw_fifo_get(&fifo, KW_NO_WAIT))->v == 4
+test_main.c	974	test_queue_stack	kw_queue_is_empty(&fifo)
+test_main.c	981	test_queue_stack	fifo_got == 5
+test_main.c	985	test_queue_stack	((qitem_t *)kw_lifo_get(&lifo, KW_NO_WAIT))->v == 3
+test_main.c	986	test_queue_stack	((qitem_t *)kw_lifo_get(&lifo, KW_NO_WAIT))->v == 2
+test_main.c	987	test_queue_stack	((qitem_t *)kw_lifo_get(&lifo, KW_NO_WAIT))->v == 1
+test_main.c	990	test_queue_stack	kw_stack_pop(&st, &v, KW_NO_WAIT) == KW_EAGAIN
+test_main.c	991	test_queue_stack	kw_stack_pop(&st, &v, 5) == KW_ETIMEOUT
+test_main.c	992	test_queue_stack	kw_stack_push(&st, 10) == KW_OK
+test_main.c	993	test_queue_stack	kw_stack_push(&st, 20) == KW_OK
+test_main.c	994	test_queue_stack	kw_stack_push(&st, 30) == KW_OK
+test_main.c	995	test_queue_stack	kw_stack_push(&st, 40) == KW_ENOMEM
+test_main.c	996	test_queue_stack	kw_stack_pop(&st, &v, KW_NO_WAIT) == KW_OK && v == 30
+test_main.c	997	test_queue_stack	kw_stack_pop(&st, &v, KW_NO_WAIT) == KW_OK && v == 20
+test_main.c	998	test_queue_stack	kw_stack_pop(&st, &v, KW_NO_WAIT) == KW_OK && v == 10
+test_main.c	1049	test_pipe	kw_pipe_read(&pipe_obj, tmp, 10, KW_NO_WAIT) == KW_EAGAIN
+test_main.c	1050	test_pipe	kw_pipe_read(&pipe_obj, tmp, 10, 5) == KW_ETIMEOUT
+test_main.c	1051	test_pipe	kw_pipe_write(&pipe_obj, tmp, 100, KW_NO_WAIT) == 64
+test_main.c	1052	test_pipe	kw_pipe_write(&pipe_obj, tmp, 10, KW_NO_WAIT) == KW_EAGAIN
+test_main.c	1053	test_pipe	kw_pipe_write(&pipe_obj, tmp, 10, 5) == KW_ETIMEOUT
+test_main.c	1054	test_pipe	kw_pipe_read(&pipe_obj, tmp, 100, KW_NO_WAIT) == 64
+test_main.c	1058	test_pipe	pipe_bad == 0
+test_main.c	1059	test_pipe	pipe_obj.count == 0
+test_main.c	1073	mb_receiver_a	kw_mbox_get(&mbox, &m, KW_FOREVER) == KW_OK
+test_main.c	1084	mb_receiver_b	kw_mbox_get(&mbox, &m, KW_FOREVER) == KW_OK
+test_main.c	1095	test_mailbox	kw_mbox_get(&mbox, &m, KW_NO_WAIT) == KW_EAGAIN
+test_main.c	1097	test_mailbox	kw_mbox_put(&mbox, &m, 5) == KW_ETIMEOUT
+test_main.c	1104	test_mailbox	kw_mbox_put(&mbox, &m, 100) == KW_OK
+test_main.c	1106	test_mailbox	mb_text_b[0] == 't' && mb_text_b[3] == 'b' && mb_text_a[0] == 0
+test_main.c	1108	test_mailbox	kw_mbox_put(&mbox, &m, 100) == KW_OK
+test_main.c	1109	test_mailbox	m.size == 4
+test_main.c	1111	test_mailbox	mb_info_a == 11 && mb_size_a == 4 && mb_text_a[0] == 'h'
+test_main.c	1112	test_mailbox	mb_from_a == kw_thread_self()
+test_main.c	1172	test_poll	kw_poll(ev, 2, KW_NO_WAIT) == KW_EAGAIN
+test_main.c	1173	test_poll	kw_poll(ev, 2, 5) == KW_ETIMEOUT
+test_main.c	1175	test_poll	kw_poll(ev, 2, 5) == KW_OK && ev[0].ready && !ev[1].ready
+test_main.c	1180	test_poll	poll_seen == 0
+test_main.c	1181	test_poll	poll_seen == 1
+test_main.c	1182	test_poll	poll_seen == 3
+test_main.c	1183	test_poll	poll_seen == 7
+test_main.c	1184	test_poll	poll_seen == 7
+test_main.c	1185	test_poll	poll_seen == 15
+test_main.c	1186	test_poll	poll_rounds == 4
+test_main.c	1189	test_poll	poll_seen == 31 && p_sig.result == 7
+test_main.c	1191	test_poll	p_sig.signaled == 0
+test_main.c	1245	test_heap	kw_heap_init(&heap, heap_mem, sizeof(heap_mem)) == KW_OK
+test_main.c	1251	test_heap	a && b && c && a != b && b != c
+test_main.c	1252	test_heap	kw_heap_alloc(&heap, 2000, KW_NO_WAIT) == NULL
+test_main.c	1253	test_heap	kw_heap_alloc(&heap, 2000, 5) == NULL
+test_main.c	1255	test_heap	kw_heap_alloc(&heap, 1500, KW_NO_WAIT) == NULL
+test_main.c	1259	test_heap	heap_late == NULL
+test_main.c	1262	test_heap	heap_late == NULL
+test_main.c	1265	test_heap	heap_late != NULL
+test_main.c	1267	test_heap	heap.free_bytes == total
+test_main.c	1273	test_heap	heap_bad == 0
+test_main.c	1274	test_heap	heap.free_bytes == total
+test_main.c	1276	test_heap	a != NULL
+test_main.c	1308	test_workq	kw_workq_start(&wq, "wq", wq_stack, sizeof(wq_stack), 7, KW_AFFINITY_ANY) == KW_OK
+test_main.c	1310	test_workq	kw_sys_workq_start() == KW_OK
+test_main.c	1323	test_workq	kw_workq_flush(&wq, 2000) == KW_OK
+test_main.c	1325	test_workq	cw[i].runs == 1
+test_main.c	1330	test_workq	kw_work_submit(&wq, &cw[0].work) == 1
+test_main.c	1331	test_workq	kw_work_submit(&wq, &cw[0].work) == 0
+test_main.c	1332	test_workq	kw_work_submit(&wq, &cw[1].work) == 1
+test_main.c	1333	test_workq	kw_work_cancel(&wq, &cw[1].work) == 1
+test_main.c	1334	test_workq	kw_work_cancel(&wq, &cw[1].work) == 0
+test_main.c	1336	test_workq	kw_workq_flush(&wq, 2000) == KW_OK
+test_main.c	1337	test_workq	cw[0].runs == 2 && cw[1].runs == 1 && slow_work.runs == 1
+test_main.c	1341	test_workq	self_work.runs == 5
+test_main.c	1349	test_workq	dwork_runs == 0
+test_main.c	1351	test_workq	dwork_runs == 1 && dwork_at >= t0 + 15
+test_main.c	1355	test_workq	dwork_runs == 1
+test_main.c	1395	test_sched_lock	kw_sem_take(&sl_locked, 2000) == KW_OK
+test_main.c	1398	test_sched_lock	sl_ok == 1
+test_main.c	1442	test_abort_wakeup	kw_thread_abort(b) == KW_OK
+test_main.c	1443	test_abort_wakeup	kw_thread_abort(p) == KW_OK
+test_main.c	1444	test_abort_wakeup	kw_thread_abort(s) == KW_OK
+test_main.c	1445	test_abort_wakeup	kw_thread_abort(r) == KW_OK
+test_main.c	1446	test_abort_wakeup	kw_thread_join(b, 2000) == KW_OK
+test_main.c	1447	test_abort_wakeup	kw_thread_join(p, 2000) == KW_OK
+test_main.c	1448	test_abort_wakeup	kw_thread_join(s, 2000) == KW_OK
+test_main.c	1449	test_abort_wakeup	kw_thread_join(r, 2000) == KW_OK
+test_main.c	1450	test_abort_wakeup	kw_thread_state(s) == KW_THREAD_DEAD
+test_main.c	1451	test_abort_wakeup	kw_thread_abort(s) == KW_OK
+test_main.c	1454	test_abort_wakeup	ab_reached == 0 && never.count == 1
+test_main.c	1458	test_abort_wakeup	kw_thread_wakeup(z) == KW_OK
+test_main.c	1460	test_abort_wakeup	ab_reached == 2
+test_main.c	1463	test_abort_wakeup	kw_thread_get_data(kw_thread_self()) == &tag
+test_main.c	1541	test_timer_time_misc	kw_timer_status_sync(&t) == 0
+test_main.c	1544	test_timer_time_misc	kw_timer_status_sync(&t) >= 1
+test_main.c	1545	test_timer_time_misc	kw_tick_get() - t0 >= 4
+test_main.c	1547	test_timer_time_misc	kw_timer_status_get(&t) >= 2
+test_main.c	1553	test_timer_time_misc	kw_tick_next_timeout() <= 50000
+test_main.c	1557	test_timer_time_misc	kw_tick_get() - t0 >= 50000
+test_main.c	1558	test_timer_time_misc	kw_uptime_ms() == kw_tick_get() * 1000u / KW_CFG_TICK_HZ || kw_uptime_ms() > 0
+test_main.c	1563	test_timer_time_misc	kw_msgq_peek(&q, &v) == KW_EAGAIN
+test_main.c	1567	test_timer_time_misc	kw_msgq_peek(&q, &v) == KW_OK && v == 77 && kw_msgq_count(&q) == 2
+test_main.c	1569	test_timer_time_misc	kw_msgq_count(&q) == 0
+test_main.c	1578	test_timer_time_misc	spin_counter == 80000 && kw_atomic_get(&atom) == 80000
+test_main.c	1579	test_timer_time_misc	kw_atomic_cas(&atom, 80000, 5) == 1 && kw_atomic_cas(&atom, 80000, 6) == 0
+test_main.c	1580	test_timer_time_misc	kw_atomic_test_and_set_bit(bits, 40) == 0
+test_main.c	1581	test_timer_time_misc	kw_atomic_test_bit(bits, 40) == 1 && bits[1] == (1u << 8)
+test_main.c	1582	test_timer_time_misc	kw_atomic_test_and_clear_bit(bits, 40) == 1 && bits[1] == 0
+test_main.c	1585	test_timer_time_misc	kw_is_in_isr() == 0
+test_main.c	1590	test_timer_time_misc	kw_ring_init(&ring, ring_buf, 30) == KW_EINVAL
+test_main.c	1591	test_timer_time_misc	kw_ring_init(&ring, ring_buf, sizeof(ring_buf)) == KW_OK
+test_main.c	1596	test_timer_time_misc	ring_bad == 0 && kw_ring_used(&ring) == 0
+test_main.c	1621	test_module_validation	kw_mod_init(arena, sizeof(arena), 0x1234) == KW_OK
+test_main.c	1630	test_module_validation	kw_mod_load(file, sizeof(file), NULL) == KW_ENOEXEC
+test_main.c	1631	test_module_validation	kw_mod_load(file, sizeof(file) - 1, NULL) == KW_ENOEXEC
+test_main.c	1632	test_module_validation	kw_mod_load(file, 10, NULL) == KW_ENOEXEC
+test_main.c	1634	test_module_validation	kw_mod_load(file, sizeof(file), NULL) == KW_ENOEXEC
+test_main.c	1637	test_module_validation	kw_mod_load(file, sizeof(file), NULL) == KW_EVERSION
+test_main.c	1640	test_module_validation	kw_mod_load(file, sizeof(file), NULL) == KW_ENOEXEC
+test_main.c	1645	test_module_validation	ld.got == sizeof(file) && ld.error == KW_OK
+test_main.c	1646	test_module_validation	kw_mod_load_end(&ld, 0, NULL) == KW_EINVAL
+test_main.c	1647	test_module_validation	kw_mod_free_bytes() == free0
+test_main.c	1648	test_module_validation	kw_mod_list(st, 2) == 0
+test_main.c	1649	test_module_validation	kw_mod_unload("nope") == KW_EINVAL
+test_main.c	1709	test_shell	kw_shell_start(&shell, shell_stack, sizeof(shell_stack), 6) == KW_OK
+test_main.c	1714	test_shell	strstr(o, "ps") && strstr(o, "insmod") && strstr(o, "taskset") && strstr(o, "kw> ")
+test_main.c	1716	test_shell	strstr(o, "victim") && strstr(o, "sleeping") && strstr(o, "runner") && strstr(o, "shell")
+test_main.c	1717	test_shell	strstr(strstr(o, "kw> ") + 1, "kw> ") == NULL
+test_main.c	1719	test_shell	strstr(o, "online") && !strstr(o, "offline")
+test_main.c	1721	test_shell	strstr(o, " ticks)")
+test_main.c	1723	test_shell	strstr(o, "\r\none two\r\n")
+test_main.c	1725	test_shell	strstr(o, "command not found")
+test_main.c	1727	test_shell	strstr(o, "\r\nfixed\r\n")
+test_main.c	1729	test_shell	strstr(o, "\r\nclean\r\n") && !strstr(o, "not found")
+test_main.c	1731	test_shell	strstr(o, "\r\nclean\r\n")
+test_main.c	1733	test_shell	strstr(o, "\r\nclean\r\n")
+test_main.c	1735	test_shell	strstr(o, "too many arguments")
+test_main.c	1739	test_shell	strstr(o, "ok")
+test_main.c	1741	test_shell	kw_thread_get_info(v, &shell.threads[0]) == KW_OK && v->suspend_req
+test_main.c	1743	test_shell	strstr(o, "ok") && !v->suspend_req
+test_main.c	1745	test_shell	strstr(o, "ok") && v->base_prio == 9
+test_main.c	1747	test_shell	strstr(o, "ok") && kw_thread_get_affinity(v) == 1
+test_main.c	1749	test_shell	strstr(o, "error: invalid argument")
+test_main.c	1751	test_shell	strstr(o, "usage: prio")
+test_main.c	1753	test_shell	strstr(o, "no such thread: nobody")
+test_main.c	1758	test_shell	strstr(o, "ok")
+test_main.c	1760	test_shell	kw_thread_join(v, 2000) == KW_OK
+test_main.c	1762	test_shell	!strstr(o, "victim")
+test_main.c	1764	test_shell	strstr(o, "no such thread")
+test_main.c	1767	test_shell	kw_shell_register(&extra) == KW_OK
+test_main.c	1769	test_shell	strstr(o, "[3|y| -42|7 |00ab|z|%]")
+test_main.c	1771	test_shell	strstr(o, "mine") && strstr(o, "test command")
+test_main.c	1772	test_shell	kw_shell_unregister(&extra) == KW_OK
+test_main.c	1773	test_shell	kw_shell_unregister(&extra) == KW_EINVAL
+test_main.c	1775	test_shell	strstr(o, "command not found")
+test_main.c	1779	test_shell	strstr(o, "bytes free for modules")
+test_main.c	1781	test_shell	strstr(o, "error: invalid argument")
+test_main.c	1783	test_shell	strstr(o, "usage: insmod")
+test_main.c	1785	test_shell	strstr(o, "send 40 bytes") && !strstr(o, "kw> ")
+test_main.c	1787	test_shell	strstr(o, "error: not a valid module") && strstr(o, "kw> ") && !strstr(o, "taskset")
+test_main.c	1789	test_shell	strstr(o, "\r\nback\r\n")
+test_main.c	1791	test_shell	strstr(o, "send 64 bytes")
+test_main.c	1796	test_shell	strstr(sh_out, "transfer timed out")
+test_main.c	1798	test_shell	strstr(o, "\r\nalive\r\n")
+test_main.c	1799	test_shell	kw_thread_abort(&shell.thread) == KW_OK && kw_thread_join(&shell.thread, 2000) == KW_OK
+test_main.c	1810	test_isr_wakeup	kw_sem_take(&s, 100) == KW_OK
+test_main.c	1863	runner	kw_thread_stack_unused(&runner_thread) > 0
+test_fs.c	161	exercise	kw_fs_mount(fs, dev, 0) != KW_OK
+test_fs.c	162	exercise	kw_fs_open(fs, &f, "/x", KW_O_RDONLY) == KW_EINVAL
+test_fs.c	163	exercise	kw_fs_mount(fs, dev, 1) == KW_OK
+test_fs.c	164	exercise	kw_fs_usage(fs, &used0, &total) == KW_OK && total == dev->block_count
+test_fs.c	166	exercise	kw_fs_read_file(fs, "/hello.txt", buf, sizeof(buf)) == KW_ENOENT
+test_fs.c	167	exercise	kw_fs_write_file(fs, "/hello.txt", "hello world", 11) == KW_OK
+test_fs.c	169	exercise	kw_fs_read_file(fs, "/hello.txt", buf, sizeof(buf)) == 11
+test_fs.c	170	exercise	strcmp(buf, "hello world") == 0
+test_fs.c	173	exercise	kw_fs_open(fs, &f, "/hello.txt", KW_O_WRONLY | KW_O_APPEND) == KW_OK
+test_fs.c	174	exercise	kw_fs_write(&f, "!!", 2) == 2
+test_fs.c	175	exercise	kw_fs_close(&f) == KW_OK
+test_fs.c	176	exercise	kw_fs_open(fs, &f, "/hello.txt", KW_O_RDONLY) == KW_OK
+test_fs.c	177	exercise	kw_fs_size(&f) == 13
+test_fs.c	178	exercise	kw_fs_seek(&f, 6, KW_SEEK_SET) == 6
+test_fs.c	179	exercise	kw_fs_read(&f, buf, 5) == 5 && memcmp(buf, "world", 5) == 0
+test_fs.c	180	exercise	kw_fs_seek(&f, -2, KW_SEEK_END) == 11
+test_fs.c	181	exercise	kw_fs_read(&f, buf, 10) == 2 && memcmp(buf, "!!", 2) == 0
+test_fs.c	182	exercise	kw_fs_read(&f, buf, 10) == 0
+test_fs.c	183	exercise	kw_fs_write(&f, "x", 1) == KW_EPERM
+test_fs.c	184	exercise	kw_fs_close(&f) == KW_OK
+test_fs.c	185	exercise	kw_fs_open(fs, &f, "/hello.txt", KW_O_WRONLY | KW_O_CREAT | KW_O_EXCL) == KW_EEXIST
+test_fs.c	188	exercise	kw_fs_mkdir(fs, "/mod") == KW_OK
+test_fs.c	189	exercise	kw_fs_mkdir(fs, "/mod") == KW_EEXIST
+test_fs.c	190	exercise	kw_fs_mkdir(fs, "/a/b") == KW_ENOENT
+test_fs.c	191	exercise	kw_fs_write_file(fs, "/mod/one.bin", "1", 1) == KW_OK
+test_fs.c	192	exercise	kw_fs_write_file(fs, "/mod/two.bin", "22", 2) == KW_OK
+test_fs.c	193	exercise	kw_fs_remove(fs, "/mod") == KW_EBUSY
+test_fs.c	194	exercise	kw_fs_stat(fs, "/mod", &e) == KW_OK && e.is_dir
+test_fs.c	195	exercise	kw_fs_stat(fs, "/mod/two.bin", &e) == KW_OK && !e.is_dir && e.size == 2
+test_fs.c	196	exercise	kw_fs_stat(fs, "/nope", &e) == KW_ENOENT
+test_fs.c	197	exercise	kw_fs_opendir(fs, &d, "/nope") == KW_ENOENT
+test_fs.c	198	exercise	kw_fs_opendir(fs, &d, "/") == KW_OK
+test_fs.c	205	exercise	n == 0 && dirs == 1 && files == 1
+test_fs.c	206	exercise	kw_fs_closedir(&d) == KW_OK
+test_fs.c	207	exercise	kw_fs_rename(fs, "/mod/one.bin", "/moved.bin") == KW_OK
+test_fs.c	208	exercise	kw_fs_stat(fs, "/mod/one.bin", &e) == KW_ENOENT
+test_fs.c	209	exercise	kw_fs_read_file(fs, "/moved.bin", buf, 8) == 1 && buf[0] == '1'
+test_fs.c	210	exercise	kw_fs_remove(fs, "/mod/two.bin") == KW_OK
+test_fs.c	211	exercise	kw_fs_remove(fs, "/mod") == KW_OK
+test_fs.c	212	exercise	kw_fs_remove(fs, "/mod") == KW_ENOENT
+test_fs.c	217	exercise	kw_fs_write_file(fs, "/big.dat", big, sizeof(big)) == KW_OK
+test_fs.c	218	exercise	kw_fs_usage(fs, &used1, NULL) == KW_OK && used1 > used0
+test_fs.c	219	exercise	kw_fs_unmount(fs) == KW_OK
+test_fs.c	220	exercise	kw_fs_unmount(fs) == KW_EINVAL
+test_fs.c	221	exercise	kw_fs_mount(fs, dev, 0) == KW_OK
+test_fs.c	223	exercise	kw_fs_read_file(fs, "/big.dat", back, sizeof(back)) == (int)sizeof(back)
+test_fs.c	224	exercise	memcmp(big, back, sizeof(big)) == 0
+test_fs.c	225	exercise	kw_fs_read_file(fs, "/hello.txt", buf, sizeof(buf)) == 13
+test_fs.c	234	exercise	n == KW_ENOSPC && i > 0
+test_fs.c	236	exercise	kw_fs_remove(fs, "/fill0") == KW_OK
+test_fs.c	237	exercise	kw_fs_write_file(fs, "/again", big, 4000) == KW_OK
+test_fs.c	239	exercise	kw_fs_read_file(fs, "/again", back, 4000) == 4000 && memcmp(big, back, 4000) == 0
+test_fs.c	240	exercise	kw_fs_read_file(fs, "/big.dat", back, sizeof(back)) == (int)sizeof(back) && memcmp(big, back, sizeof(big)) == 0
+test_fs.c	255	test_ramdisk	kw_fs_unmount(&fs) == KW_OK
+test_fs.c	258	test_ramdisk	kw_fs_mount(&fs, &bad, 1) == KW_EINVAL
+test_fs.c	280	test_spinor	kw_spinor_init(&chip, 0) == KW_EIO
+test_fs.c	284	test_spinor	kw_spinor_init(&chip, 0) == KW_OK
+test_fs.c	285	test_spinor	chip.size == NOR_SIZE && chip.id[0] == 0xEF
+test_fs.c	286	test_spinor	chip.dev.block_size == 4096 && chip.dev.block_count == 64
+test_fs.c	288	test_spinor	kw_fs_unmount(&fs) == KW_OK
+test_fs.c	289	test_spinor	nor.violations == 0
+test_fs.c	290	test_spinor	nor.programs > 100 && nor.erases > 10
+test_fs.c	291	test_spinor	nor.max_page_run <= 256
+test_fs.c	307	test_power_loss	kw_spinor_init(&chip, 0) == KW_OK
+test_fs.c	308	test_power_loss	kw_fs_mount(&fs, &chip.dev, 1) == KW_OK
+test_fs.c	309	test_power_loss	kw_fs_write_file(&fs, "/cfg", va, sizeof(va)) == KW_OK
+test_fs.c	310	test_power_loss	kw_fs_write_file(&fs, "/keep", "do not lose me", 14) == KW_OK
+test_fs.c	311	test_power_loss	kw_fs_unmount(&fs) == KW_OK
+test_fs.c	324	test_power_loss	kw_fs_mount(&fs, &chip.dev, 0) == KW_OK
+test_fs.c	336	test_power_loss	!"mount after power loss"
+test_fs.c	345	test_power_loss	!"file is neither the old nor the new version"
+test_fs.c	346	test_power_loss	kw_fs_read_file(&fs, "/keep", got, sizeof(got)) == 14 && memcmp(got, "do not lose me", 14) == 0
+test_fs.c	348	test_power_loss	kw_fs_write_file(&fs, "/after", "ok", 2) == KW_OK
+test_fs.c	349	test_power_loss	kw_fs_read_file(&fs, "/after", got, 4) == 2
+test_fs.c	350	test_power_loss	kw_fs_unmount(&fs) == KW_OK
+test_fs.c	352	test_power_loss	finished
+test_fs.c	353	test_power_loss	cuts >= 3 && saw_old >= 1 && saw_new >= 1
+test_fs.c	393	test_fs_threads	kw_fs_mount(&shared_fs, &rd.dev, 1) == KW_OK
+test_fs.c	395	test_fs_threads	kw_thread_create(&fs_thr[i], "fs", fs_worker, (void *)(uintptr_t)i, fs_stk[i], sizeof(fs_stk[i]), 12, KW_AFFINITY_ANY) == KW_OK
+test_fs.c	398	test_fs_threads	kw_sem_take(&fs_done, 60000) == KW_OK
+test_fs.c	399	test_fs_threads	fs_bad == 0
+test_fs.c	401	test_fs_threads	kw_thread_join(&fs_thr[i], 2000) == KW_OK
+test_fs.c	402	test_fs_threads	kw_fs_unmount(&shared_fs) == KW_OK
+test_sched.c	42	join_all	kw_thread_join(&thr[i], 20000) == KW_OK
+test_sched.c	130	test_guarantee	start(churner, (void *)(uintptr_t)(i + 1), (uint8_t)(8 + i % 16), KW_AFFINITY_ANY) != NULL
+test_sched.c	145	test_guarantee	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	149	test_guarantee	stranded == 0
+test_sched.c	168	test_locality	t != NULL
+test_sched.c	169	test_locality	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	173	test_locality	info.switches >= 200
+test_sched.c	174	test_locality	info.migrations <= 2
+test_sched.c	199	test_fair_share	start(spinner, NULL, 18, mask) != NULL
+test_sched.c	203	test_fair_share	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	209	test_fair_share	info[i].run_ticks >= share / 2
+test_sched.c	210	test_fair_share	info[i].run_ticks <= share + share / 2
+test_sched.c	226	test_queue_accounting	start(spinner, NULL, 22, KW_AFFINITY_ANY) != NULL
+test_sched.c	234	test_queue_accounting	waiting == n - (NC - 1)
+test_sched.c	235	test_queue_accounting	kw_core_get_info(0, &ci) == KW_OK && ci.ready <= n
+test_sched.c	238	test_queue_accounting	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	247	test_queue_accounting	waiting == 0
+test_sched.c	279	test_notify	kw_thread_notify_wait(0xFF, KW_NO_WAIT, &bits) == KW_EAGAIN
+test_sched.c	281	test_notify	kw_thread_notify_wait(0xFF, 10, &bits) == KW_ETIMEOUT && kw_tick_get() - t0 >= 10
+test_sched.c	284	test_notify	kw_thread_notify_wait(0xFF, KW_NO_WAIT, &bits) == KW_OK && bits == 0x5
+test_sched.c	285	test_notify	kw_thread_notify_wait(0xFF, KW_NO_WAIT, &bits) == KW_EAGAIN
+test_sched.c	286	test_notify	kw_thread_notify_wait(0x100, KW_NO_WAIT, &bits) == KW_OK && bits == 0x100
+test_sched.c	291	test_notify	kw_thread_state(note_thread) == KW_THREAD_BLOCKED
+test_sched.c	294	test_notify	note_rounds == 0
+test_sched.c	297	test_notify	note_rounds == 1 && note_got == 0x1
+test_sched.c	300	test_notify	note_rounds == 2 && note_got == 0x3
+test_sched.c	301	test_notify	kw_thread_wakeup(note_thread) == KW_OK
+test_sched.c	303	test_notify	note_rounds == 2
+test_sched.c	305	test_notify	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	306	test_notify	note_got == 0xB
+test_sched.c	369	test_rwlock	kw_rwlock_unlock(&rwl) == KW_EPERM
+test_sched.c	370	test_rwlock	kw_rwlock_read_lock(&rwl, KW_NO_WAIT) == KW_OK
+test_sched.c	371	test_rwlock	kw_rwlock_read_lock(&rwl, KW_NO_WAIT) == KW_OK
+test_sched.c	372	test_rwlock	kw_rwlock_write_lock(&rwl, KW_NO_WAIT) == KW_EAGAIN
+test_sched.c	373	test_rwlock	kw_rwlock_write_lock(&rwl, 5) == KW_ETIMEOUT
+test_sched.c	374	test_rwlock	kw_rwlock_unlock(&rwl) == KW_OK && kw_rwlock_unlock(&rwl) == KW_OK
+test_sched.c	375	test_rwlock	kw_rwlock_write_lock(&rwl, KW_NO_WAIT) == KW_OK
+test_sched.c	376	test_rwlock	kw_rwlock_read_lock(&rwl, KW_NO_WAIT) == KW_EAGAIN
+test_sched.c	377	test_rwlock	kw_rwlock_read_lock(&rwl, 5) == KW_ETIMEOUT
+test_sched.c	378	test_rwlock	kw_rwlock_unlock(&rwl) == KW_OK
+test_sched.c	381	test_rwlock	start(rw_hold_read, NULL, 9, KW_AFFINITY_ANY) != NULL
+test_sched.c	382	test_rwlock	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	383	test_rwlock	kw_rwlock_write_lock(&rwl, 5) == KW_ETIMEOUT
+test_sched.c	384	test_rwlock	kw_rwlock_read_lock(&rwl, 5) == KW_OK
+test_sched.c	385	test_rwlock	kw_rwlock_unlock(&rwl) == KW_OK
+test_sched.c	386	test_rwlock	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	392	test_rwlock	start(rw_reader, NULL, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	394	test_rwlock	start(rw_writer, NULL, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	396	test_rwlock	kw_sem_take(&done, 60000) == KW_OK
+test_sched.c	397	test_rwlock	rw_bad == 0
+test_sched.c	398	test_rwlock	rw_a == 200 && rw_b == 200
+test_sched.c	399	test_rwlock	rw_max_r >= 2
+test_sched.c	400	test_rwlock	rwl.readers == 0 && rwl.writer == NULL
+test_sched.c	513	test_lock_free_paths	kw_pool_init(&lf_pool, lf_pool_mem, sizeof(lf_pool_mem[0]), 32) == KW_OK
+test_sched.c	514	test_lock_free_paths	kw_heap_init(&lf_heap, lf_heap_mem, sizeof(lf_heap_mem)) == KW_OK
+test_sched.c	523	test_lock_free_paths	fast < 2000
+test_sched.c	524	test_lock_free_paths	objs < 2000
+test_sched.c	525	test_lock_free_paths	slow >= 2000
+test_sched.c	526	test_lock_free_paths	lf_sem.count == 0 && lf_pool.nfree == 32
+test_sched.c	527	test_lock_free_paths	lf_mtx.owner == NULL && lf_mq.count == 0 && lf_q.head == NULL
+test_sched.c	528	test_lock_free_paths	lf_stack.top == 0 && lf_pipe.count == 0 && lf_rw.readers == 0
+test_sched.c	529	test_lock_free_paths	lf_mtx.nwait == 0 && lf_mq.nwait == 0 && lf_evt.nwait == 0 && lf_q.nwait == 0 && lf_pipe.nwait == 0 && lf_rw.nwait == 0
+test_sched.c	584	test_sem_contention	start(hot_giver, NULL, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	586	test_sem_contention	start(hot_taker, NULL, (uint8_t)(11 + i % 3), KW_AFFINITY_ANY) != NULL
+test_sched.c	587	test_sem_contention	start(hot_poller, NULL, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	589	test_sem_contention	kw_sem_take(&done, 120000) == KW_OK
+test_sched.c	590	test_sem_contention	hot_taken == SEM_N * SEM_K
+test_sched.c	591	test_sem_contention	hot_sem.count == 0 && hot_sem.nwait == 0
+test_sched.c	727	test_object_contention	start(oc_fifo_put, (void *)(uintptr_t)i, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	728	test_object_contention	start(oc_fifo_get, NULL, (uint8_t)(11 + i % 3), KW_AFFINITY_ANY) != NULL
+test_sched.c	732	test_object_contention	start(oc_stack_push, NULL, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	733	test_object_contention	start(oc_stack_pop, NULL, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	734	test_object_contention	start(oc_mq_send, NULL, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	735	test_object_contention	start(oc_mq_recv, NULL, (uint8_t)(11 + i), KW_AFFINITY_ANY) != NULL
+test_sched.c	736	test_object_contention	start(oc_evt_player, (void *)(uintptr_t)i, 12, KW_AFFINITY_ANY) != NULL
+test_sched.c	740	test_object_contention	start(oc_mutex_user, (void *)(uintptr_t)(i + 1), (uint8_t)(10 + i % 4), KW_AFFINITY_ANY) != NULL
+test_sched.c	746	test_object_contention	kw_sem_take(&done, 120000) == KW_OK
+test_sched.c	748	test_object_contention	oc_bad == 0
+test_sched.c	749	test_object_contention	oc_fifo_got == 4 * OC_ROUNDS && kw_queue_is_empty(&oc_fifo)
+test_sched.c	750	test_object_contention	oc_stack_sum == 2u * (OC_ROUNDS * (OC_ROUNDS + 1u) / 2u) && oc_stack.top == 0
+test_sched.c	751	test_object_contention	oc_mq_sum == 2u * (OC_ROUNDS * (OC_ROUNDS + 1u) / 2u) && oc_mq.count == 0
+test_sched.c	752	test_object_contention	oc_counter == oc_locked_ok && oc_locked_ok > 0
+test_sched.c	754	test_object_contention	oc_mtx.owner == NULL && oc_mtx.nwait == 0 && !oc_mtx.linked
+test_sched.c	755	test_object_contention	oc_fifo.nwait == 0 && oc_stack.nwait == 0 && oc_mq.nwait == 0
+test_sched.c	756	test_object_contention	oc_evt[0].nwait == 0 && oc_evt[1].nwait == 0
+test_sched.c	758	test_object_contention	thr[i].prio == thr[i].base_prio && thr[i].owned == NULL
+test_sched.c	775	test_time_accounting	t1 > t0
+test_sched.c	776	test_time_accounting	kw_tick_get() - k0 >= 100
+test_sched.c	778	test_time_accounting	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	779	test_time_accounting	kw_sem_take(&done, 20000) == KW_OK
+test_sched.c	785	test_time_accounting	busy.run_us > 0
+test_sched.c	786	test_time_accounting	lazy.run_us < busy.run_us
+test_sched.c	803	test_tickless	kw_tick_get() - t0 >= 300 && kw_tick_get() - t0 < 320
+test_sched.c	805	test_tickless	after - before < 150
+test_sched.c	850	test_fault_report	kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD
+test_sched.c	851	test_fault_report	f.recoverable && !f.stack_overflow
+test_sched.c	852	test_fault_report	strcmp(kw_fault_reason(&f), "data access violation") == 0
+test_sched.c	856	test_fault_report	strstr(fault_text, "MemManage: data access violation")
+test_sched.c	857	test_fault_report	strstr(fault_text, "thread worker core 03")
+test_sched.c	858	test_fault_report	strstr(fault_text, "pc 00001234") && strstr(fault_text, "address dead0000")
+test_sched.c	859	test_fault_report	kw_last_fault.pc == 0x1234 && kw_fault_count == n0 + 1
+test_sched.c	862	test_fault_report	kw_fault_handle(&f, 1) == KW_FAULT_HALT && !f.recoverable
+test_sched.c	865	test_fault_report	kw_fault_handle(&f, 0) == KW_FAULT_HALT && f.recoverable
+test_sched.c	876	test_fault_report	kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD
+test_sched.c	877	test_fault_report	f.stack_overflow
+test_sched.c	878	test_fault_report	strcmp(kw_fault_reason(&f), "stack overflow") == 0
+test_sched.c	882	test_fault_report	strstr(fault_text, "stack overflow") && strstr(fault_text, "registers not saved")
+test_sched.c	890	test_fault_report	kw_fault_handle(&f, 0) == KW_FAULT_HALT && !f.recoverable
+test_sched.c	891	test_fault_report	strcmp(kw_fault_reason(&f), "division by zero") == 0
+test_sched.c	895	test_fault_report	strstr(fault_text, "UsageFault") && strstr(fault_text, "not recoverable")

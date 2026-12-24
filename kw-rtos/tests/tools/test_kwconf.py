@@ -1,0 +1,131 @@
+import os
+import re
+import shutil
+import unittest
+
+from tooltest import ROOT, ToolTest
+
+HEADER = os.path.join(ROOT, 'include', 'kw', 'kw_config.h')
+SOC = 'soc x:KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SWLOCK'
+
+
+class Conf(ToolTest):
+    def resolve(self, *layers, header=HEADER, facts='', kind='firmware', cpu='cortex-m3', more=()):
+        self.write('flags.txt', f'-std=c11\n-Wundef\n-Werror\n-I{os.path.join(ROOT, "include")}\n')
+        self.write('devicetree_facts.h', facts)
+        args = [x for layer in layers for x in ('--layer', layer)]
+        return self.run_tool('kwconf.py', 'resolve', '--header', header, '--set', 'app', '--kind', kind, '--cpu-kind', cpu,
+                             '--facts', self.path('devicetree_facts.h'), *args, '-o', self.path('kw_autoconf.h'),
+                             '--cmake', self.path('a.cmake'), '--cc', shutil.which('cc'), '--cflags-file', self.path('flags.txt'), *more)
+
+    def test_one_spelling_of_integers(self):
+        """The linker script and the assembler read the header: no suffix but for an option that is unsigned in C."""
+        for given, written in (('KW_CFG_HANDLER_STACK_SIZE=1024u', 'KW_CFG_HANDLER_STACK_SIZE 1024'),
+                               ('KW_CFG_IDLE_STACK_SIZE=0x200', 'KW_CFG_IDLE_STACK_SIZE 512'),
+                               ('KW_CFG_IDLE_STACK_SIZE=0X200U', 'KW_CFG_IDLE_STACK_SIZE 512'),
+                               ('KW_CFG_CPU_HZ=48000000', 'KW_CFG_CPU_HZ 48000000u'),
+                               ('KW_CFG_CPU_HZ=0x2DC6C00u', 'KW_CFG_CPU_HZ 48000000u')):
+            self.expect(self.resolve(SOC, 'board b:' + given), 0)
+            self.assertIn(f'#define {written} /* board b */', self.text('kw_autoconf.h'))
+
+    def test_uses(self):
+        """The files that a set takes from a chain are part of the text: another choice compiles the set again."""
+        uses = ('--uses', 'kw_soc.h=soc/x/kw_soc.h', '--uses', 'board.dts=boards/b/board.dts')
+        self.expect(self.resolve(SOC, more=uses), 0)
+        self.assertRegex(self.text('kw_autoconf.h'), r'^/\* Generated .*\n/\* uses kw_soc.h: soc/x/kw_soc.h \*/\n'
+                                                     r'/\* uses board.dts: boards/b/board.dts \*/\n#ifndef KW_AUTOCONF_H\n')
+        self.expect(self.resolve(SOC, more=('--uses', 'kw_soc.h')), 1, 'expected NAME=FILE')
+
+    def text(self, name):
+        with open(self.path(name)) as f:
+            return f.read()
+
+    def test_layers_and_origin(self):
+        order = [SOC, 'board b:KW_CFG_NUM_CORES=2', 'image app:KW_CFG_NUM_CORES=3', 'cache:KW_CFG_NUM_CORES=4',
+                 'image-cache:KW_CFG_NUM_CORES=5']
+        for n in range(2, 6):
+            self.expect(self.resolve(*order[:n]), 0)
+            self.assertIn(f'#define KW_CFG_NUM_CORES {n} /* {order[n - 1].split(":")[0]} */', self.text('kw_autoconf.h'))
+            self.assertIn(f'set(CFG_NUM_CORES "{n}")', self.text('a.cmake'))
+
+    def test_pins(self):
+        pin = 'pin bl0:KW_CFG_NUM_CORES=1,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP'
+        self.expect(self.resolve(SOC, 'cache:KW_CFG_NUM_CORES=2', pin), 0,
+                    'app: KW_CFG_NUM_CORES pinned to 1, command line value 2 not applied')
+        self.expect(self.resolve(SOC, 'image-cache:KW_CFG_NUM_CORES=2', pin), 1, 'pinned to 1 in app, but set on the command line to 2')
+        self.expect(self.resolve(SOC, 'image app:KW_CFG_NUM_CORES=2', pin), 1, 'set by CONFIG to 2')
+        self.expect(self.resolve(SOC, pin, 'pin app:KW_CFG_NUM_CORES=2'), 1, 'but pinned to 1')
+
+    def test_values(self):
+        for value, text in (('KW_CFG_NUM_CORES=64', 'must be 1..32'), ('KW_CFG_NUM_CORES=0', 'must be 1..32'),
+                            ('KW_CFG_NUM_CORES=two', 'must be'), ('KW_CFG_TICKLESS=2', 'must be 0 or 1'),
+                            ('KW_CFG_ATOMIC_BACKEND=FAST', 'must be KW_ATOMIC_NATIVE'), ('KW_CFG_NUM_CORE=2', 'did you mean KW_CFG_NUM_CORES'),
+                            ('KW_CFG_NUM_CORES', 'not NAME=VALUE')):
+            self.expect(self.resolve(SOC, 'board b:' + value), 1, text)
+            self.assertFalse(os.path.exists(self.path('kw_autoconf.h')))
+
+    def test_dependent_default_and_rules(self):
+        self.expect(self.resolve('board b:KW_CFG_NUM_CORES=1'), 0)
+        self.assertIn('set(CFG_ATOMIC_BACKEND "KW_ATOMIC_UP")', self.text('a.cmake'))
+        self.expect(self.resolve('board b:KW_CFG_NUM_CORES=2'), 1, 'KW_CFG_ATOMIC_BACKEND: choose')
+        self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=3', facts='#define KW_DT_NUM_CPUS 2\n'), 1, 'number of cpu nodes')
+        self.expect(self.resolve(SOC, 'board b:KW_CFG_IDLE_STACK_SIZE=128,KW_CFG_MPU_STACK_GUARD=1'), 1, 'KW_CFG_IDLE_STACK_SIZE >= 192')
+
+    def test_cpu_kind(self):
+        """The number of the row of cpu_kind.h, not of any other row."""
+        with open(os.path.join(ROOT, 'include', 'kw', 'cpu_kind.h')) as f:
+            rows = re.findall(r'^#define KW_CPU_KIND_\w+\s+(\S+)\s+/\* (\S+) ', f.read(), re.M)
+        self.assertGreater(len(rows), 5)
+        self.assertEqual(len({number for number, _ in rows}), len(rows))
+        for number, kind in rows:
+            self.expect(self.resolve(SOC, cpu=kind), 0)
+            self.assertIn(f'#define KW_CPU_KIND {number} /* {kind} */', self.text('kw_autoconf.h'))
+        self.expect(self.resolve(SOC, cpu='cortex-m33'), 1, 'cortex-m33: not in kw/cpu_kind.h')
+
+    def test_default_outside_its_range(self):
+        """A default is an expression of the compiler: what it comes to is checked like a given value."""
+        block = '/* @kwopt %s\n * Help. */\n#ifndef KW_CFG_A\n%s\n#endif\n'
+        for kind, default, value in (('KW_CFG_A int 0..9', '#define KW_CFG_A 12', '12'), ('KW_CFG_A bool', '#define KW_CFG_A 2', '2'),
+                                     ('KW_CFG_A enum FAST,SMALL', '#define KW_CFG_A OTHER', 'OTHER')):
+            with self.subTest(kind):
+                self.expect(self.resolve(header=self.table(block % (kind, default))), 1, f'KW_CFG_A={value} \\(default\\): must be')
+                self.assertFalse(os.path.exists(self.path('kw_autoconf.h')))
+
+    def test_generated_document_is_current(self):
+        self.expect(self.run_tool('kwconf.py', 'doc', '--header', HEADER, '-o', self.path('o.md')), 0)
+        with open(os.path.join(ROOT, 'doc', 'OPTIONS.md'), encoding='utf-8') as f:
+            self.assertEqual(f.read(), self.text('o.md'), 'doc/OPTIONS.md is out of date: build the target doc-options')
+
+    def test_not_rewritten(self):
+        self.expect(self.resolve(SOC), 0)
+        before = os.stat(self.path('kw_autoconf.h')).st_mtime_ns
+        self.expect(self.resolve(SOC), 0)
+        self.assertEqual(before, os.stat(self.path('kw_autoconf.h')).st_mtime_ns)
+
+    def table(self, block):
+        os.makedirs(self.path('kw'), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, 'include', 'kw', 'cpu_kind.h'), self.path('kw/cpu_kind.h'))
+        return self.write('kw/kw_config.h', '#ifndef H\n#define H\n' + block + '\n#endif\n')
+
+    def test_malformed_table(self):
+        good = '/* @kwopt KW_CFG_A int 0..9\n * Help. */\n#ifndef KW_CFG_A\n#define KW_CFG_A 1\n#endif'
+        for block, text in ((good.replace('int 0..9', 'str'), ':3: malformed option'), (good.replace('0..9', '9..0'), 'bad range'),
+                            (good + '\n' + good, 'declared twice'), (good.replace('#ifndef KW_CFG_A', '#if 1'), 'must follow the comment'),
+                            (good.replace('#define KW_CFG_A 1', '#define KW_CFG_B 1'), 'default block holds'),
+                            (good.replace('#define KW_CFG_A 1\n', ''), 'defines nothing'),
+                            (good.replace('KW_CFG_A 1', 'KW_CFG_A 1u'), ':3: KW_CFG_A: default 1u'),
+                            (good.replace('0..9', '0..4000000000'), ':3: KW_CFG_A: default 1:')):
+            self.expect(self.run_tool('kwconf.py', 'vars', '--header', self.table(block), '-o', self.path('o')), 1, text)
+
+    def test_vars_doc_check(self):
+        self.expect(self.run_tool('kwconf.py', 'vars', '--header', HEADER, '-o', self.path('o.cmake')), 0)
+        self.expect(self.run_tool('kwconf.py', 'doc', '--header', HEADER, '-o', self.path('o.md')), 0)
+        n = self.text('o.cmake').count(' CACHE STRING ')
+        self.assertEqual(n, self.text('o.md').count('| `KW_CFG_'))
+        self.assertGreater(n, 30)
+        self.expect(self.run_tool('kwconf.py', 'check', '--header', HEADER, 'KW_CFG_NUM_CORES'), 0)
+        self.expect(self.run_tool('kwconf.py', 'check', '--header', HEADER, 'KW_CFG_TICKLES'), 1, 'did you mean KW_CFG_TICKLESS')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""kwcheck: small checks of linker maps and sources.
+
+  kwcheck.py discarded MAP [--sources LIST] [-o map.ok]
+        fails when the linker threw away a section .kw_* or a symbol that a source of LIST marks KW_USED
+  kwcheck.py inventory --baseline FILE.tsv [--renames FILE] [--removed FILE] FILE.c...
+        fails when a CHECK() condition of the baseline is missing in the test sources
+  kwcheck.py inventory --list FILE.c...           prints the inventory (file, line, function, condition)
+  kwcheck.py sources ROOT [--rule NAME]...        source rules, see RULES
+  kwcheck.py chain ROOT --soc-variables A,B --board-variables C,D [--soc DIR]... [--board DIR]...
+        mistakes in the files of a derived chip or board that would silently give it what its base has.  DIR: the
+        directories of the chain, derivative first.  Prints "<name>=<file>" for every file that a source of the
+        chains may include, <file> being the one that the include path finds
+
+Exit status: 0 ok, 1 findings, 2 bad input.
+"""
+import argparse
+import collections
+import difflib
+import os
+import re
+import sys
+
+from kwelf import remove_report, write_report
+
+# Section names of arch/common/image.ld.in (kw/linker.h). .kw_noinit holds ordinary objects: ld may collect
+# them like any other object.
+COLLECTED = re.compile(r'\.kw_noinit(\..*)?$')
+USED = re.compile(r'^(?:static\s+)?KW_USED\b((?:[^;{=(\[]*\(\s*\*)?[^;{=(\[]*)[;{=(\[]', re.M)      # (*name[]): a table of functions
+ATTRIBUTE = re.compile(r'__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)')     # may stand between KW_USED and the name
+
+
+class CheckError(Exception):
+    pass
+
+
+def read_text(path):
+    with open(path, encoding='utf-8') as f:
+        try:
+            return f.read()
+        except UnicodeDecodeError as e:
+            raise CheckError(f'{path}: byte {e.start} is not UTF-8 text: is this the right file?') from None
+
+
+def strip_comments(text):
+    """C text whose comments are blanks; line numbers, strings and character literals stay."""
+    def blank(m):
+        return m.group() if m.group()[0] in '"\'' else re.sub(r'[^\n]', ' ', m.group())
+    return re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', blank, text, flags=re.S)
+
+
+def blank_strings(text):
+    """C text without comments: the contents of its string literals are blanks, every place stays."""
+    return re.sub(r'"(?:\\.|[^"\\\n])*"', lambda m: '"' + ' ' * (len(m.group()) - 2) + '"', text)
+
+
+def discarded(a):
+    remove_report(a.output)
+    with open(a.map, encoding='utf-8', errors='replace') as f:
+        text = f.read()
+    start, end = text.find('Discarded input sections'), text.find('Memory Configuration')
+    if end < 0:
+        raise CheckError(f'{a.map}: not a GNU ld map file: link the image with -Wl,-Map')
+    used = set()
+    if a.sources:
+        for path in filter(None, read_text(a.sources).split('\n')):
+            marked = USED.findall(ATTRIBUTE.sub('', read_text(path)))
+            used |= {words[-1] for words in (re.findall(r'\w+', m) for m in marked) if words}
+    findings, count = [], 0
+    # " <section> <address> <size> <object>"; a long name stands alone and the rest follows on the next line
+    entries = re.findall(r'^ (\S+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S.*)$', text[start:end], re.M) if start >= 0 else []
+    for section, size, where in entries:
+        if not int(size, 16):
+            continue
+        count += 1
+        name = section.rsplit('.', 1)[-1]
+        if section.startswith('.kw_') and not COLLECTED.match(section):
+            findings.append(f'section {section} of {where} was thrown away: nothing refers to it and image.ld.in does '
+                            'not keep that name: correct the name or refer to the object')
+        elif name in used:
+            findings.append(f'{name} is marked KW_USED, but the linker threw it away ({where}): refer to it '
+                            'or drop the mark')
+    for line in findings:
+        print(f'kwcheck: error: {a.map}: {line}', file=sys.stderr)
+    if findings:
+        return 1
+    if a.output:
+        write_report(a.output, f'{a.map}: {count} sections discarded, none that must stay; '
+                               f'KW_USED: {" ".join(sorted(used)) or "-"}\n')
+    return 0
+
+
+FUNCTION = re.compile(r'^(?:static\s+)?(?:const\s+)?[A-Za-z_][\w\s\*]*?\b(\w+)\s*\([^;]*$')
+
+
+# "if (0)" or "while (0 && ...)": the statement behind it is compiled but never runs
+NEVER = re.compile(r'\b(?:if|while)\s*\(\s*(?:0|false)\s*(?:&&[^;{}]*?)?\)\s*')
+
+
+def active(text):
+    """The text with blanks for what "#if 0" (or the #else of "#if 1") and "if (0)" switch off. Every other condition
+    counts as true: it depends on the variant of the test."""
+    out, levels = [], []                        # per open #if: [this branch is hidden, the next #else or #elif is hidden]
+    for line in text.split('\n'):
+        m = re.match(r'\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b\s*(.*)', line)
+        word, condition = m.groups() if m else ('', '')
+        never, always = re.fullmatch(r'\(?\s*0\s*\)?', condition.strip()), re.fullmatch(r'\(?\s*1\s*\)?', condition.strip())
+        if word in ('if', 'ifdef', 'ifndef'):
+            levels.append([word == 'if' and bool(never), word == 'if' and bool(always)])
+        elif word in ('elif', 'else') and levels:
+            levels[-1] = [levels[-1][1] or (word == 'elif' and bool(never)), levels[-1][1] or (word == 'elif' and bool(always))]
+        elif word == 'endif' and levels:
+            levels.pop()
+        out.append('' if any(hidden for hidden, _ in levels) else line)
+    text = '\n'.join(out)
+    plain = blank_strings(text)
+    for m in NEVER.finditer(plain):
+        end, depth = m.end(), 0
+        while end < len(plain):                 # to the end of the statement or of the block
+            depth += (plain[end] == '{') - (plain[end] == '}')
+            end += 1
+            if depth <= 0 and plain[end - 1] in ';}':
+                break
+        text = text[:m.end()] + re.sub(r'[^\n]', ' ', text[m.end():end]) + text[end:]
+    return text
+
+
+def check_sites(path):
+    """(file, line, enclosing function, condition) of every CHECK() that is compiled and can run; white space runs
+    become one blank."""
+    text = active(strip_comments(read_text(path)))
+    lines, function, function_at = text.split('\n'), '', []
+    for line in lines:
+        if line and not line[0].isspace() and line[0] not in '#/}{':
+            m = FUNCTION.match(line)
+            if m and m.group(1) not in ('if', 'while', 'for', 'switch'):
+                function = m.group(1)
+        function_at.append(function)
+    for m in re.finditer(r'\bCHECK\(', blank_strings(text)):
+        number = text.count('\n', 0, m.start())
+        if re.match(r'\s*#\s*define\b', lines[number]):
+            continue
+        i, depth = m.end(), 1
+        try:
+            while depth:
+                c = text[i]
+                if c in '"\'':                              # skip a string or character literal
+                    i += 1
+                    while text[i] != c:
+                        i += 2 if text[i] == '\\' else 1
+                depth += (c == '(') - (c == ')')
+                i += 1
+        except IndexError:
+            raise CheckError(f'{path}:{number + 1}: the parenthesis of this CHECK( is never closed: close it') from None
+        yield os.path.basename(path), number + 1, function_at[number], re.sub(r'\s+', ' ', text[m.end():i - 1]).strip()
+
+
+def read_table(path, columns):
+    """(line number, columns) of a file with tab-separated columns; empty lines and # comments are skipped."""
+    rows = []
+    for number, line in enumerate(read_text(path).split('\n') if path else (), 1):
+        if not line.strip() or line.startswith('#'):
+            continue
+        row = line.split('\t')
+        if len(row) != len(columns) or not all(cell.strip() for cell in (row[0], row[-1])):
+            raise CheckError(f'{path}:{number}: expected {len(columns)} columns separated by tabs ({", ".join(columns)}): "{line}"')
+        rows.append((number, row))
+    return rows
+
+
+INVENTORY = ('file', 'line', 'function', 'condition')
+
+
+def inventory(a):
+    sites = [s for path in a.files for s in check_sites(path)]
+    if a.list:
+        print('\t'.join(INVENTORY))
+        for site in sites:
+            print('%s\t%d\t%s\t%s' % site)
+        return 0
+    rows = read_table(a.baseline, INVENTORY)
+    if not rows or rows[0][1] != list(INVENTORY):
+        raise CheckError(f'{a.baseline}:1: no header line "{" ".join(INVENTORY)}": make the file with kwcheck.py inventory --list')
+    renames, where = read_table(a.renames, ('old identifier', 'new identifier')), {}
+    want = collections.Counter()
+    for _, (file, line, function, condition) in rows[1:]:
+        for _, (old, new) in renames:
+            condition = re.sub(rf'\b{re.escape(old)}\b', new, condition)
+        want[condition] += 1
+        where.setdefault(condition, f'{file}:{line} ({function})')
+    baseline = sum(want.values())
+    bad = 0
+    for number, (condition, _reason) in read_table(a.removed, ('condition', 'reason')):
+        if want[condition] <= 0:
+            print(f'kwcheck: error: {a.removed}:{number}: not in the baseline: {condition}: remove the line', file=sys.stderr)
+            bad += 1
+        want[condition] -= 1
+    have = collections.Counter(s[3] for s in sites)
+    missing = want - have
+    for condition, n in sorted(missing.items()):
+        print(f'kwcheck: error: lost check, {n} x: CHECK({condition}), baseline {where[condition]}: '
+              f'restore it, or give the reason in the list of removed checks', file=sys.stderr)
+    print(f'kwcheck: inventory: {baseline} baseline checks, {len(sites)} now, {sum(missing.values())} missing')
+    return 1 if missing or bad else 0
+
+
+TOPS = ('arch', 'boards', 'boot', 'cmake', 'drivers', 'include', 'kernel', 'lib', 'samples', 'soc', 'subsys', 'tests')
+# name: (files, exceptions, forbidden text, message)
+RULES = {
+    'atomic-builtin': (r'\.(c|h)$', r'^(arch/|tests/|include/kw/kw_atomic\.h$)', r'__atomic_\w+|__sync_\w+',
+                       'compiler atomics belong to kw/kw_atomic.h and arch/'),
+    'module-flag': (r'\.(c|h|S|cmake)$', r'^$', r'#\s*if(def|ndef)\s+KW_MODULE\b|defined\s*\(?\s*KW_MODULE\b',
+                    'a module build is recognised by KW_MODULE_BUILD (KW_MODULE() is a macro of kw/kw_module.h)'),
+    'option-form': (r'\.(c|h|S|inc|in)$', r'^include/kw/kw_config\.h$', r'#\s*if(def|ndef)\s+KW_CFG_|defined\s*\(?\s*KW_CFG_',
+                    'options are always defined: write #if KW_CFG_X, so that -Wundef finds a misspelt name'),
+    'option-place': (r'\.(c|h|S|inc|in)$', r'^include/kw/kw_config\.h$', r'^\s*#\s*define\s+KW_CFG_\w+',
+                     'options are declared in include/kw/kw_config.h only'),
+    'chip-name': (r'^(kernel|drivers|subsys|lib|boot/common|include/kw)/.*(\.(c|h|S|inc|cmake)|CMakeLists\.txt)$', r'^$',
+                  r'\bKW_(SOC|BOARD)(_(?!HAS_)\w+)?\b|@NAMES@',
+                  'shared code does not know chips or boards: ask for a devicetree property, driver match data or KW_SOC_HAS_*'),
+    'soc-include': (r'\.(c|h|S|inc)$', r'^$', r'#\s*include\s*"kw_soc\w*\.',
+                    'write #include <kw_soc.h>: a quoted include finds the file beside the source before the one of the derived SoC'),
+}
+
+
+def tree_files(root):
+    """Path below root of every file that the source rules look at, sorted."""
+    for top in TOPS:
+        for folder, folders, files in os.walk(os.path.join(root, top)):
+            folders.sort()
+            for file in sorted(files):
+                yield os.path.relpath(os.path.join(folder, file), root)
+
+
+def sources(a):
+    if not any(os.path.isdir(os.path.join(a.root, top)) for top in TOPS):       # else nothing would be a clean result
+        raise CheckError(f'{a.root}: none of the directories {", ".join(TOPS)}: give the root directory of a tree')
+    chips = {name for kind in ('soc', 'boards') for name in (os.listdir(os.path.join(a.root, kind))
+                                                             if os.path.isdir(os.path.join(a.root, kind)) else ())
+             if os.path.isdir(os.path.join(a.root, kind, name))}
+    chips = '|'.join(sorted(re.escape(n) for n in chips - {'sim'})) or '(?!)'         # sim: also arch/sim, kw_sim_*
+    findings, texts = [], {}
+    for name in a.rule or RULES:
+        files, exceptions, pattern, message = RULES[name]
+        pattern = re.compile(pattern.replace('@NAMES@', rf'(?i:(?<![a-z0-9])({chips})(?![a-z0-9]))'))
+        for path in tree_files(a.root):
+            if not re.search(files, path) or re.search(exceptions, path):
+                continue
+            if path not in texts:
+                with open(os.path.join(a.root, path), encoding='utf-8', errors='replace') as f:
+                    texts[path] = f.read().split('\n')
+            findings += [f'{path}:{n}: {name}: {message}' for n, line in enumerate(texts[path], 1) if pattern.search(line)]
+    for line in findings:
+        print(f'kwcheck: error: {line}', file=sys.stderr)
+    return 1 if findings else 0
+
+
+# Names in the directory of a chip or board that no source includes. Any other name counts: a file with an unusual
+# ending is rather compiled once too often than missed.
+NOT_INCLUDED = re.compile(r'(^|/)[.]|(^|/)README$|~$|[.](c|S|cmake|conf|keys|md|txt|orig|rej|bak|swp)$')
+SET = re.compile(r'^[ \t]*set[ \t\n]*\([ \t\n]*(kw_\w*)', re.M | re.I)
+QUOTED = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', re.M)
+DEFINE = re.compile(r'^[ \t]*#[ \t]*define[ \t]+(\w+)', re.M)
+UNDEF = re.compile(r'^[ \t]*#[ \t]*undef[ \t]+(KW_(?:SOC|BOARD)_\w+)', re.M)
+ERRATUM = re.compile(r'\bKW_SOC_ERRATUM_\w+')
+
+
+def nearest(name, names):
+    close = difflib.get_close_matches(name, sorted(names), 1, 0.6)
+    return f' (did you mean {close[0]}?)' if close else ''
+
+
+def chain(a):
+    findings, owner = [], {}
+
+    def short(path):
+        return path[len(a.root) + 1:] if path.startswith(a.root + '/') else path
+
+    def finding(path, text, at, message):
+        findings.append(f'{short(path)}:{text.count(chr(10), 0, at) + 1}: {message}')
+
+    trees = []                                  # per chain: [(directory, {name below it: text without comments})]
+    for kind, folders, variables in (('soc', a.soc, a.soc_variables), ('board', a.board, a.board_variables)):
+        names, tree = variables.split(','), []
+        for folder in folders:
+            path, texts = os.path.join(folder, kind + '.cmake'), {}
+            text = re.sub(r'#[^\n]*', '', read_text(path))
+            for m in SET.finditer(text):
+                if m.group(1) not in names:
+                    finding(path, text, m.start(1), f'{kind}.cmake sets no variable {m.group(1)}{nearest(m.group(1), names)}: '
+                                                    f'it would have no effect. There are: {" ".join(names)}')
+            for top, below, files in os.walk(folder):
+                below.sort()
+                for file in sorted(files):
+                    path = os.path.join(top, file)
+                    name = os.path.relpath(path, folder).replace(os.sep, '/')
+                    if name.endswith(('.c', '.S', '.h', '.inc')) and not file.startswith('.'):
+                        texts[name] = strip_comments(read_text(path))
+                    if NOT_INCLUDED.search(name):
+                        continue
+                    other = owner.setdefault(name, (kind, path))
+                    if other[0] != kind:
+                        findings.append(f'{short(path)}: {short(other[1])} has the same name: a chip and its board need '
+                                        'different names, else the include path finds only the one of the chip')
+            tree.append((folder, texts))
+        trees.append(tree)
+
+    def headers(files):
+        return [t for n, t in files.items() if n.endswith(('.h', '.inc'))]
+
+    for tree in trees:
+        oldest = {d for t in headers(tree[-1][1]) for d in DEFINE.findall(t)} if tree else set()
+        for i, (folder, texts) in enumerate(tree):
+            before = {d for _, files in tree[i + 1:] for t in headers(files) for d in DEFINE.findall(t)}
+            for name, text in texts.items():
+                path = os.path.join(folder, name)
+                for m in QUOTED.finditer(text):
+                    beside = os.path.normpath(os.path.join(os.path.dirname(name), m.group(1)))
+                    hit = next((n for n in (beside, m.group(1)) if n in owner), None)
+                    if hit:
+                        finding(path, text, m.start(1), f'write #include <{hit}>: a quoted include finds the file beside this '
+                                                        'one before that of a derived chip or board')
+                if not name.endswith(('.h', '.inc')) or i == len(tree) - 1:
+                    continue
+                told = set()
+                for m in ERRATUM.finditer(text):
+                    if m.group() not in oldest | told:
+                        told.add(m.group())
+                        finding(path, text, m.start(), f'the oldest chip, {short(tree[-1][0])}, does not define {m.group()}'
+                                f'{nearest(m.group(), oldest)}: no code would read the flag. Define it there, as 0 or 1')
+                for m in UNDEF.finditer(text):
+                    here = DEFINE.findall(text, 0, m.start())
+                    if m.group(1) not in before | {*here} and not ERRATUM.match(m.group(1)):
+                        finding(path, text, m.start(1), f'no base defines {m.group(1)}{nearest(m.group(1), before)}: '
+                                                        'nothing would change')
+    for line in findings:
+        print(f'kwcheck: error: {line}', file=sys.stderr)
+    if findings:
+        return 1
+    for name, (_, path) in owner.items():
+        print(f'{name}={short(path)}')
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(prog='kwcheck.py', description=__doc__.split('\n')[0])
+    sub = p.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('discarded')
+    s.set_defaults(fn=discarded)
+    s.add_argument('map')
+    s.add_argument('--sources')
+    s.add_argument('-o', dest='output')
+    s = sub.add_parser('inventory')
+    s.set_defaults(fn=inventory)
+    s.add_argument('--list', action='store_true')
+    for name in ('baseline', 'renames', 'removed'):
+        s.add_argument('--' + name)
+    s.add_argument('files', nargs='+')
+    s = sub.add_parser('sources')
+    s.set_defaults(fn=sources)
+    s.add_argument('root')
+    s.add_argument('--rule', action='append', choices=sorted(RULES))
+    s = sub.add_parser('chain')
+    s.set_defaults(fn=chain)
+    s.add_argument('root')
+    for name in ('soc', 'board'):
+        s.add_argument('--' + name, action='append', default=[], metavar='DIR')
+        s.add_argument(f'--{name}-variables', required=True)
+    a = p.parse_args()
+    if a.cmd == 'inventory' and a.list == bool(a.baseline):
+        p.error('inventory needs either --list or --baseline FILE.tsv')
+    try:
+        return a.fn(a)
+    except (CheckError, OSError) as e:
+        print(f'kwcheck: error: {e}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -12,7 +12,7 @@
  *   KW_MOD_APP     application: main() runs in its own thread; the module
  *                  is released after main() returns.
  *
- * Build modules with tools/kwmod.py (see README). */
+ * Build modules with scripts/kwmod.py (see README). */
 #ifndef KW_MODULE_H
 #define KW_MODULE_H
 
@@ -65,7 +65,9 @@ typedef struct kw_mod_info {
     __attribute__((used, section(".kwm.info"))) = { \
         name_, version_, KW_MOD_DRIVER, 0, 0, init_, exit_, 0 }
 
+/* prio_: priority of the thread that runs main_, a constant below KW_CFG_PRIO_LEVELS of the firmware. */
 #define KW_APP(name_, version_, main_, stack_size_, prio_) \
+    _Static_assert((prio_) >= 0 && (prio_) < KW_CFG_PRIO_LEVELS, "KW_APP: the firmware has no such priority"); \
     const kw_mod_info_t kwm_info \
     __attribute__((used, section(".kwm.info"))) = { \
         name_, version_, KW_MOD_APP, prio_, stack_size_, 0, 0, main_ }

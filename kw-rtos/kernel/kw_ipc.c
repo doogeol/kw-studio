@@ -96,7 +96,7 @@ void *kw_queue_get(kw_queue_t *q, uint32_t timeout)
     kw_key_t key;
 
     kw_spin_unlock(&q->lock, skey);
-    if (item || timeout == KW_NO_WAIT || kw_port_in_isr())
+    if (item || timeout == KW_NO_WAIT || kw_arch_in_isr())
         return item;
 
     key = kw_lock();
@@ -205,7 +205,7 @@ int kw_stack_pop(kw_stack_t *s, uintptr_t *value, uint32_t timeout)
         return KW_OK;
     if (timeout == KW_NO_WAIT)
         return KW_EAGAIN;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
 
     key = kw_lock();
@@ -296,7 +296,7 @@ int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout
             done += n;
             wake_all(&p->rq);
         }
-        if (done == len || timeout == KW_NO_WAIT || kw_port_in_isr() ||
+        if (done == len || timeout == KW_NO_WAIT || kw_arch_in_isr() ||
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->wq, dl.timed, dl.at);
@@ -336,7 +336,7 @@ int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
             wake_all(&p->wq);
             break;
         }
-        if (!len || timeout == KW_NO_WAIT || kw_port_in_isr() ||
+        if (!len || timeout == KW_NO_WAIT || kw_arch_in_isr() ||
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->rq, dl.timed, dl.at);
@@ -377,7 +377,7 @@ int kw_mbox_put(kw_mbox_t *mb, kw_mbox_msg_t *msg, uint32_t timeout)
     kw_thread_t *cur;
     kw_node_t *n;
 
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
     cur = kw_current();
@@ -406,7 +406,7 @@ int kw_mbox_get(kw_mbox_t *mb, kw_mbox_msg_t *msg, uint32_t timeout)
     kw_thread_t *cur;
     kw_node_t *n;
 
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
     cur = kw_current();
@@ -539,7 +539,7 @@ int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout)
             kw_unlock(key);
             return KW_EAGAIN;
         }
-        if (kw_port_in_isr()) {
+        if (kw_arch_in_isr()) {
             kw_unlock(key);
             return KW_EISR;
         }

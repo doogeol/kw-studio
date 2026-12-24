@@ -1,0 +1,185 @@
+import shutil
+import unittest
+
+from tooltest import ToolTest
+
+MAP = '''Archive member included
+
+Discarded input sections
+
+ .text          0x00000000        0x0 a.o
+ .text.unused   0x00000000       0x10 a.o
+ .kw_noinit     0x00000000       0x40 work.o
+%s
+Memory Configuration
+
+Name             Origin
+'''
+
+
+class Check(ToolTest):
+    def discarded(self, line, source=''):
+        self.write('x.map', MAP % line)
+        self.write('a.c', source)
+        self.write('list', self.path('a.c') + '\n')
+        return self.run_tool('kwcheck.py', 'discarded', self.path('x.map'), '--sources', self.path('list'), '-o', self.path('map.ok'))
+
+    def test_discarded(self):
+        self.expect(self.discarded(''), 0)
+        with open(self.path('map.ok')) as f:
+            self.assertIn('2 sections discarded', f.read())
+        self.expect(self.discarded(' .kw_vectorz    0x00000000       0x04 a.o'), 1, r'\.kw_vectorz of a.o was thrown away')
+        self.expect(self.discarded(' .kw_a_very_long_section_name\n                0x00000000       0x04 a.o'), 1, 'very_long')
+        self.expect(self.discarded(' .kw_empty      0x00000000       0x00 a.o'), 0)
+        source = 'KW_USED void *kw_sched_swap(void *sp)\n{\n}\nKW_USED char shell_out[4096];\nstatic KW_USED int x = 1;\n'
+        self.expect(self.discarded(' .bss.shell_out 0x00000000     0x1000 a.o', source), 1, 'shell_out is marked KW_USED')
+        self.expect(self.discarded(' .text.kw_sched_swap\n                0x00000000       0x04 a.o', source), 1, 'kw_sched_swap is marked')
+        self.expect(self.discarded(' .bss.x         0x00000000        0x4 a.o', source), 1, 'x is marked')
+        source = 'KW_USED __attribute__((section(".kw_noinit"), aligned(8)))\nunsigned char pool[2][64];\nKW_USED void (*const table[2])(void) = { 0 };\n'
+        self.expect(self.discarded(' .kw_noinit     0x00000000       0x80 a.o', source), 0)
+        with open(self.path('map.ok')) as f:
+            self.assertIn('KW_USED: pool table\n', f.read())
+        self.expect(self.discarded(' .bss.pool      0x00000000       0x80 a.o', source), 1, 'pool is marked KW_USED')
+        self.write('x.map', 'no map')
+        self.expect(self.run_tool('kwcheck.py', 'discarded', self.path('x.map')), 2, 'not a GNU ld map')
+        self.expect(self.discarded('', b'\xff'), 2, 'a.c: byte 0 is not UTF-8')
+        self.write('x.map', MAP % '')
+        self.write('list', self.path('none.c') + '\n')
+        self.expect(self.run_tool('kwcheck.py', 'discarded', self.path('x.map'), '--sources', self.path('list')), 2, 'none.c')
+
+    def inventory(self, new, renames='', removed=''):
+        old = 'static void test_a(void)\n{\n    CHECK(kw_port_x() == 1);\n    CHECK(strcmp(s, ")") == 0 &&\n          n == 5);\n    CHECK(n > 0);\n    CHECK(n > 0);\n}\n'
+        base = self.run_tool('kwcheck.py', 'inventory', '--list', self.write('old.c', old))
+        self.write('base.tsv', base.stdout)
+        self.write('renames', renames)
+        self.write('removed', removed)
+        return self.run_tool('kwcheck.py', 'inventory', '--baseline', self.path('base.tsv'), '--renames', self.path('renames'), '--removed',
+                             self.path('removed'), self.write('new.c', new if new is not None else old))
+
+    def test_inventory(self):
+        body = 'CHECK(%s() == 1); CHECK(strcmp(s, ")") == 0 && n == 5); CHECK(n > 0);'
+        self.expect(self.inventory(None), 0, '4 baseline checks, 4 now, 0 missing')
+        self.expect(self.inventory(body % 'kw_port_x'), 1, r'lost check, 1 x: CHECK\(n > 0\), baseline old.c:6 \(test_a\)')
+        self.expect(self.inventory(body % 'kw_port_x', removed='n > 0\ttested twice\n'), 0)
+        self.expect(self.inventory(body % 'kw_arch_x' + 'CHECK(n > 0);'), 1, 'kw_port_x')
+        self.expect(self.inventory(body % 'kw_arch_x' + 'CHECK(n > 0);', renames='kw_port_x\tkw_arch_x\n'), 0)
+        self.expect(self.inventory((body % 'kw_port_x').replace('n == 5', 'n >= 5') + 'CHECK(n > 0);'), 1, 'n == 5')
+        self.expect(self.inventory(None, removed='n > 1\tno such check\n'), 1, 'not in the baseline')
+        self.expect(self.inventory(None, removed='n > 0\n'), 2, r'removed:1: expected 2 columns separated by tabs \(condition, reason\)')
+        self.expect(self.inventory(None, renames='# old\tnew\n\na\tb\tc\n'), 2, 'renames:3: expected 2 columns')
+        self.expect(self.inventory('static void t(void)\n{\n    CHECK((n > 0);\n}\n'), 2, r'new.c:3: the parenthesis')
+
+    def test_inventory_of_checks_that_are_switched_off(self):
+        body = '    CHECK(a == 1);\n    CHECK(b == 2);\n'
+        old = self.write('old.c', 'static void t(void)\n{\n' + body + '}\n')
+        self.write('base.tsv', self.run_tool('kwcheck.py', 'inventory', '--list', old).stdout)
+
+        def against(text):
+            return self.run_tool('kwcheck.py', 'inventory', '--baseline', self.path('base.tsv'),
+                                 self.write('new.c', 'static void t(void)\n{\n' + text + '}\n'))
+
+        for text in ('    // CHECK(a == 1);\n', '    /* CHECK(a == 1); */\n', '    x(); /* one\n    CHECK(a == 1);\n    */\n', '#if 0\n    CHECK(a == 1);\n#endif\n',
+                     '#if 0\n#ifdef X\n#endif\n    CHECK(a == 1);\n#endif\n', '#if 1\n#else\n    CHECK(a == 1);\n#endif\n', '    if (0) CHECK(a == 1);\n',
+                     '    if (0 && f(x))\n        CHECK(a == 1);\n', '    if (0) {\n        g("}");\n        CHECK(a == 1);\n    }\n', '    while (0) CHECK(a == 1);\n',
+                     '    f("CHECK(a == 1)"); // no check\n    /* CHECK(a == 1) */\n'):
+            with self.subTest(text):
+                self.expect(against(text + '    CHECK(b == 2);\n'), 1, r'lost check, 1 x: CHECK\(a == 1\)')
+        for text in ('    CHECK(a == 1); // why\n', '#if N > 1\n    CHECK(a == 1);\n#endif\n', '#if 0\n    x();\n#else\n    CHECK(a == 1);\n#endif\n',
+                     '    if (x) CHECK(a == 1);\n', '    do { f("//"); } while (0);\n    CHECK(a == 1);\n', '    f("/*"); CHECK(a /* c */ == 1);\n',
+                     '    if (0) f();\n    CHECK(a == 1);\n', '    if (0) { f(); }\n    CHECK(a == 1);\n'):
+            with self.subTest(text):
+                self.expect(against(text + '    CHECK(b == 2);\n'), 0, '0 missing')
+
+    def test_inventory_files(self):
+        new = self.write('new.c', 'static void t(void)\n{\n    CHECK(n);\n}\n')
+        head = 'file\tline\tfunction\tcondition\n'
+
+        def against(text, *more):
+            return self.run_tool('kwcheck.py', 'inventory', '--baseline', self.write('base.tsv', text), *more, new)
+
+        self.expect(against('# a comment\n' + head + '# another\n\na.c\t1\tt\tn\n'), 0, '1 baseline checks, 1 now, 0 missing')
+        self.expect(against(head + 'a.c\t1\tn\n'), 2, 'base.tsv:2: expected 4 columns')
+        for text in ('', 'a.c\t1\tt\tn\n'):                          # without the header line the first check would be lost
+            self.expect(against(text), 2, 'base.tsv:1: no header line')
+        self.expect(self.run_tool('kwcheck.py', 'inventory', new), 2, 'needs either --list or --baseline')
+        self.expect(against(head, '--list'), 2, 'needs either --list or --baseline')
+
+    def test_sources(self):
+        cases = {'kernel/a.c': ('x = __atomic_load_n(&a, 0);', 'atomic-builtin'), 'samples/m.c': ('#ifdef KW_MODULE', 'module-flag'),
+                 'subsys/s.c': ('#ifdef KW_CFG_TICKLESS', 'option-form'), 'include/kw/kw_shell.h': ('#define KW_CFG_SHELL_LINE 80', 'option-place'),
+                 'drivers/dma/d.c': ('#ifdef KW_SOC_KWREF_ARM_R1', 'chip-name'), 'subsys/b.c': ('if (!strcmp(name, "ref-x"))', None),
+                 'lib/l.c': ('#if defined(BOARD_REF_M3)', 'chip-name'), 'kernel/CMakeLists.txt': ('if(KW_ARCH STREQUAL "ref_m3")', 'chip-name'),
+                 'subsys/x/x.cmake': ('if(KW_SOC MATCHES "x")', 'chip-name'), 'soc/kwref_arm/soc.c': ('#include "kw_soc.h"', 'soc-include')}
+        clean = {'arch/arm/a.c': '__atomic_load_n', 'include/kw/kw_config.h': '#ifndef KW_CFG_A\n#define KW_CFG_A 1\n', 'kernel/b.c': '#if KW_CFG_TICKLESS',
+                 'drivers/dma/e.c': '#if KW_SOC_HAS_GLOBAL_MONITOR', 'subsys/sim.c': 'kw_sim_boot(1); pref_m30 = 1;', 'soc/kwref_arm/soc.c': '#include <kw_soc.h>',
+                 'boards/ref_m3/board.cmake': '# ref_m3', 'soc/ref_m3/x': ''}
+        cases['boards/ref_m3/board.cmake'] = ('#', None)
+        for name, text in clean.items():
+            self.write('t/' + name, text + '\n')
+        self.expect(self.run_tool('kwcheck.py', 'sources', self.path('t')), 0)
+        for name, (text, rule) in cases.items():
+            self.write('u/' + name, '\n' + text + '\n')
+        r = self.run_tool('kwcheck.py', 'sources', self.path('u'))
+        self.expect(r, 1)
+        for name, (_, rule) in cases.items():
+            if rule:
+                self.assertIn(f'{name}:2: {rule}:', r.stderr)
+        self.assertEqual(len(r.stderr.strip().split('\n')), 9)
+        for rule in {rule for _, rule in cases.values() if rule}:       # a rule alone finds its own cases only
+            r = self.run_tool('kwcheck.py', 'sources', self.path('u'), '--rule', rule)
+            self.expect(r, 1)
+            self.assertEqual({line.split(': ')[3] for line in r.stderr.strip().split('\n')}, {rule})
+        self.expect(self.run_tool('kwcheck.py', 'sources', self.path('nowhere')), 2, 'nowhere: none of the directories')
+
+
+    def chain(self, files, soc=('d', 'b'), board=('e',)):
+        """The tool on a chain of chips and of boards, derivative first."""
+        base = {'soc/b/soc.cmake': '', 'soc/d/soc.cmake': 'set(KW_SOC_BASE b)\n', 'boards/e/board.cmake': '# set(KW_X 1)\nset(KW_SOC d)\nset(mine 1)\n',
+                'soc/b/kw_soc.h': '#define KW_SOC_A 1\n#define KW_SOC_ERRATUM_X 0\n'}
+        shutil.rmtree(self.path('t'), True)
+        for name, text in {**base, **files}.items():
+            self.write('t/' + name, text)
+        args = [x for kind, folder, names in (('soc', 'soc', soc), ('board', 'boards', board)) for n in names for x in (f'--{kind}', self.path(f't/{folder}/{n}'))]
+        return self.run_tool('kwcheck.py', 'chain', self.path('t'), '--soc-variables', 'KW_SOC_BASE,KW_SOC_CONFIG',
+                             '--board-variables', 'KW_BOARD_BASE,KW_SOC,KW_BOARD_MEMORY', *args)
+
+    def test_chain_uses(self):
+        r = self.chain({'soc/d/kw_soc.h': '#include <b/kw_soc.h>\n', 'soc/b/clk/clk.h': '', 'soc/b/clk/pll.h': '', 'soc/d/clk/pll.h': '', 'soc/b/odd.def': '',
+                        'boards/e/board.dts': '', 'boards/e/pins.h': '', 'soc/b/soc.c': '', 'soc/b/.DS_Store': b'\xff', 'soc/b/._kw_soc.h': b'\xff', 'soc/d/clk/x.h~': '',
+                        'soc/d/README.md': '', 'boards/e/budgets.conf': ''})
+        self.expect(r, 0)
+        self.assertEqual(sorted(r.stdout.split()), ['board.dts=boards/e/board.dts', 'clk/clk.h=soc/b/clk/clk.h', 'clk/pll.h=soc/d/clk/pll.h',
+                                                    'kw_soc.h=soc/d/kw_soc.h', 'odd.def=soc/b/odd.def', 'pins.h=boards/e/pins.h'])
+
+    def test_chain_mistakes(self):
+        for files, text in (
+                ({'boards/e/board.cmake': '\n  SET (  KW_BOARD_MEMROY 1)\n'}, r'boards/e/board\.cmake:2: board\.cmake sets no variable KW_BOARD_MEMROY \(did you mean KW_BOARD_MEMORY'),
+                ({'boards/e/board.cmake': 'set(KW_SOC_CONFIG 1)\n'}, 'board.cmake sets no variable KW_SOC_CONFIG'),
+                ({'soc/b/soc.cmake': 'set(\n KW_BOARD_BASE x)\n'}, r'soc/b/soc\.cmake:2: soc\.cmake sets no variable KW_BOARD_BASE'),
+                ({'soc/b/soc.c': '/* x */\n# include "kw_soc.h"\n'}, r'soc/b/soc\.c:2: write #include <kw_soc\.h>'),
+                ({'soc/b/soc.c': '#include "timing.h"\n', 'soc/b/timing.h': ''}, r'write #include <timing\.h>'),
+                ({'soc/b/clk/clk.c': '#include "clk.h"\n', 'soc/b/clk/clk.h': ''}, r'write #include <clk/clk\.h>'),
+                ({'soc/b/a.h': '#include "clk/clk.h"\n', 'soc/b/clk/clk.h': ''}, r'soc/b/a\.h:1: write #include <clk/clk\.h>'),
+                ({'soc/b/start.S': '#include "regs.inc"\n', 'soc/b/regs.inc': ''}, r'write #include <regs\.inc>'),
+                ({'boards/e/board.c': '#include "pins.h"\n', 'boards/e/pins.h': ''}, r'boards/e/board\.c:1: write #include <pins\.h>'),
+                ({'boards/e/kw_soc.h': ''}, r'boards/e/kw_soc\.h: soc/b/kw_soc\.h has the same name'),
+                ({'soc/d/kw_soc.h': '#undef KW_SOC_ERRATUM_Y\n#define KW_SOC_ERRATUM_Y 1\n'}, r'soc/d/kw_soc\.h:1: the oldest chip, soc/b, does not define KW_SOC_ERRATUM_Y \(did you mean KW_SOC_ERRATUM_X'),
+                ({'soc/d/kw_soc.h': '#undef KW_SOC_B\n#define KW_SOC_B 1\n'}, r'soc/d/kw_soc\.h:1: no base defines KW_SOC_B')):
+            with self.subTest(text):
+                r = self.chain(files)
+                self.expect(r, 1, text)
+                self.assertEqual(len(r.stderr.strip().split('\n')), 1, r.stderr)
+                self.assertEqual(r.stdout, '')
+        # an erratum that only the middle of the chain defines
+        self.expect(self.chain({'soc/m/soc.cmake': '', 'soc/m/kw_soc.h': '#define KW_SOC_ERRATUM_Z 0\n', 'soc/d/kw_soc.h': '#undef KW_SOC_ERRATUM_Z\n'},
+                               soc=('d', 'm', 'b')), 1, r'soc/d/kw_soc\.h:1: the oldest chip.*soc/m/kw_soc\.h:1: the oldest chip')
+
+    def test_chain_accepted(self):
+        self.expect(self.chain({'soc/d/kw_soc.h': '#include <b/kw_soc.h>\n#undef KW_SOC_A\n#define KW_SOC_A 2\n#undef KW_SOC_ERRATUM_X\n#define KW_SOC_ERRATUM_X 1\n'
+                                                  '#define KW_SOC_NEW 1\n#undef KW_SOC_NEW\n/* KW_SOC_ERRATUM_Q "kw_soc.h" */\n',
+                                'soc/b/soc.c': '#include "kw/kw.h"\n#include "kw_board.h"\n#include <kw_soc.h>\n// #include "kw_soc.h"\n',
+                                'boards/e/board.dts': '#include "soc.dtsi"\n', 'soc/b/soc.dtsi': ''}), 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

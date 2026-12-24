@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""kwlint: may this ELF file run on its CPU?
+
+  kwlint.py ELF --isa v6m|v7m|v7m-fp|none --cpu NAME [--attrs TAG=VALUE,!TAG,...] [--objects LIST --nm PROGRAM]
+            [--vectors SYMBOL] [--deny FILE]... [--max N] [-o lint.txt]
+
+Findings: Thumb instructions that the CPU does not have; ARM-state code; addresses of system registers that
+ARMv6-M reserves (in literal pools); build attributes of another CPU or float ABI; undefined weak symbols of the
+objects; symbols on a deny list; with --vectors, words of the vector table at SYMBOL that do not lead to the handler
+of their exception (VECTORS below).  LIST is a text file with the object files of the image, one per line; only the
+line ends separate them.  PROGRAM is the gcc-nm of the compiler, which also reads objects built with LTO.  With
+--isa none only the weak references and the deny lists are checked.
+Exit status: 0 clean (the report is written), 1 findings, 2 bad input.
+"""
+import argparse
+import bisect
+import fnmatch
+import re
+import struct
+import subprocess
+import sys
+
+from kwelf import Elf, ElfError, EM_ARM, ET_REL, SHF_ALLOC, SHF_EXECINSTR, SHT_NOBITS, STT_FUNC, remove_report, write_report
+
+# special register numbers of MSR / MRS: xPSR views, MSP, PSP, PRIMASK, CONTROL; ARMv7-M adds BASEPRI,
+# BASEPRI_MAX, FAULTMASK
+V6M_SYSM = frozenset((0, 1, 2, 3, 5, 6, 7, 8, 9, 16, 20))
+V7M_SYSM = V6M_SYSM | {17, 18, 19}
+# System control space addresses that ARMv6-M reserves; VTOR and the MPU only on Cortex-M0 (SoC options on M0+)
+V6M_RESERVED = {0xE000ED18: 'SHPR1', 0xE000ED28: 'CFSR', 0xE000ED2C: 'HFSR', 0xE000ED34: 'MMFAR', 0xE000ED38: 'BFAR',
+                0xE000ED3C: 'AFSR', 0xE000ED88: 'CPACR', 0xE000EF00: 'STIR', 0xE000EDFC: 'DEMCR'}
+CM0_ABSENT = {0xE000ED08: 'VTOR', 0xE000ED90: 'MPU_TYPE', 0xE000ED94: 'MPU_CTRL', 0xE000ED98: 'MPU_RNR',
+              0xE000ED9C: 'MPU_RBAR', 0xE000EDA0: 'MPU_RASR'}
+
+
+# Handler of every exception of the architecture. An image that has the function must have it in the word of its number.
+VECTORS = {1: 'kw_reset', 2: 'NMI_Handler', 3: 'HardFault_Handler', 4: 'MemManage_Handler', 5: 'BusFault_Handler',
+           6: 'UsageFault_Handler', 11: 'SVC_Handler', 12: 'DebugMon_Handler', 14: 'PendSV_Handler', 15: 'SysTick_Handler'}
+
+
+def reserved(word, cpu):
+    if word in V6M_RESERVED:
+        return V6M_RESERVED[word]
+    if word in CM0_ABSENT and cpu == 'cortex-m0':
+        return CM0_ABSENT[word]
+    if 0xE0001000 <= word <= 0xE0001FFF:
+        return 'the DWT cycle counter block'
+    return 'ARMv7-M ID register' if 0xE000ED40 <= word <= 0xE000ED7F else None
+
+
+def read_text(path):
+    with open(path, encoding='utf-8') as f:
+        try:
+            return f.read()
+        except UnicodeDecodeError as e:
+            raise ElfError(f'{path}: byte {e.start} is not UTF-8 text: is this the right file?') from None
+
+
+def intact(path, read, *args):
+    """read(*args); a file whose tables lead outside of it is bad input like any other."""
+    try:
+        return read(*args)
+    except (struct.error, IndexError, ValueError, OverflowError) as e:
+        raise ElfError(f'{path}: damaged ELF file ({e}): link it again') from None
+
+
+def wide(hw1):
+    return hw1 >> 11 in (0b11101, 0b11110, 0b11111)
+
+
+def check16(hw, isa):
+    """Reason why a 16-bit instruction is refused, or None.  UDF (0xDExx) is the deliberate trap."""
+    if isa != 'v6m':
+        return None
+    if hw >> 10 == 0x11:                                    # 0x4400-0x47FF: high registers, BX, BLX
+        kind, hm, hd = hw >> 8 & 3, hw >> 3 & 15, hw >> 4 & 8 | hw & 7
+        if kind == 3 and hw & 7:
+            return 'BX/BLX with non-zero low bits (UNPREDICTABLE)'
+        if kind == 3 and hm == 15:
+            return 'BX PC or BLX PC (leaves Thumb state, or UNPREDICTABLE)'
+        if kind == 1 and ((hd < 8 and hm < 8) or hd == 15 or hm == 15):
+            return 'CMP with two low registers or with PC (UNPREDICTABLE)'
+        return 'ADD PC, PC (UNPREDICTABLE)' if kind == 0 and hd == 15 and hm == 15 else None
+    if hw >> 12 == 0xB:                                     # miscellaneous
+        kind = hw >> 8 & 15
+        if kind in (0, 2, 14):                              # ADD/SUB SP, extend, BKPT
+            return None
+        if kind in (4, 5, 12, 13):
+            return None if hw & 0x1FF else 'PUSH/POP of no register (UNPREDICTABLE)'
+        if kind == 6:
+            if hw & 0xFFEF == 0xB662:
+                return None                                 # CPSIE i, CPSID i
+            return 'CPS that changes A or F' if hw & 0xFFE0 == 0xB660 else 'undefined instruction'
+        if kind == 10:
+            return 'undefined instruction' if hw >> 6 & 3 == 2 else None
+        if kind == 15:
+            return 'IT (ARMv7-M only)' if hw & 0xF else None
+        return 'CBZ/CBNZ (ARMv7-M only)' if kind in (1, 3, 9, 11) else 'undefined instruction'
+    return 'STM/LDM of no register (UNPREDICTABLE)' if hw >> 12 == 0xC and not hw & 0xFF else None
+
+
+def check32(hw1, hw2, isa):
+    """Reason why a 32-bit instruction is refused, or None."""
+    sysm = hw2 & 0xFF
+    if isa == 'v6m':
+        if hw1 & 0xF800 == 0xF000 and hw2 & 0xD000 == 0xD000:       # BL
+            return None
+        if hw1 & 0xFFF0 == 0xF380 and hw2 & 0xFF00 == 0x8800:
+            if sysm not in V6M_SYSM:
+                return f'MSR to special register {sysm}, which ARMv6-M does not have'
+            return 'MSR from SP or PC (UNPREDICTABLE)' if hw1 & 15 in (13, 15) else None
+        if hw1 == 0xF3EF and hw2 & 0xF000 == 0x8000:
+            if sysm not in V6M_SYSM:
+                return f'MRS from special register {sysm}, which ARMv6-M does not have'
+            return 'MRS to SP or PC (UNPREDICTABLE)' if hw2 >> 8 & 15 in (13, 15) else None
+        if hw1 == 0xF3BF and hw2 & 0xFF00 == 0x8F00 and 4 <= hw2 >> 4 & 15 <= 6:    # DSB, DMB, ISB
+            return None
+        if hw1 & 0xFFF0 == 0xF7F0 and hw2 & 0xF000 == 0xA000:       # UDF.W
+            return None
+        return '32-bit instruction that ARMv6-M does not have'
+    if hw1 & 0xFFF0 == 0xF380 and hw2 & 0xD000 == 0x8000 and sysm not in V7M_SYSM:
+        return f'MSR to special register {sysm}, which ARMv7-M does not have'
+    if hw1 == 0xF3EF and hw2 & 0xD000 == 0x8000 and sysm not in V7M_SYSM:
+        return f'MRS from special register {sysm}, which ARMv7-M does not have'
+    if isa == 'v7m' and hw1 & 0xEC00 == 0xEC00:
+        return 'coprocessor or floating-point instruction in an image that never enables the FPU'
+    return None
+
+
+def lint_code(elf, isa, cpu):
+    """(address, text) per finding, and the number of instructions."""
+    found, count = [], 0
+    for sec in elf.sections:
+        if not (sec.flags & SHF_ALLOC and sec.flags & SHF_EXECINSTR and sec.size) or sec.type == SHT_NOBITS:
+            continue
+        base = 0 if elf.type == ET_REL else sec.addr
+        marks = sorted((y.value & ~1, y.name[:2]) for y in elf.symbols
+                       if y.shndx == sec.index and y.name[:2] in ('$t', '$d', '$a') and y.name[2:3] in ('', '.'))
+        if not marks or marks[0][0] > base:
+            found.append((base, f'section {sec.name}: no mapping symbol at its start, cannot tell code from data'))
+            continue
+        if marks[0][0] < base or marks[-1][0] > base + sec.size:
+            raise ElfError(f'{elf.path}: section {sec.name}: a mapping symbol lies outside of it '
+                           f'({marks[0][0]:#x}..{marks[-1][0]:#x}): damaged ELF file, link it again')
+        data = elf.contents(sec)
+        for (start, kind), (end, _) in zip(marks, marks[1:] + [(base + sec.size, '')]):
+            if kind == '$a' and end > start:
+                found.append((start, 'ARM-state code: M-profile cores execute Thumb only'))
+            elif kind == '$d' and isa == 'v6m':
+                for at in range((start + 3) & ~3, end - 3, 4):
+                    name = reserved(int.from_bytes(data[at - base:at - base + 4], 'little'), cpu)
+                    if name:
+                        found.append((at, f'literal {int.from_bytes(data[at - base:at - base + 4], "little"):#x}: '
+                                          f'{name} does not exist on this CPU'))
+            elif kind == '$t':
+                pc = start
+                while pc < end:
+                    at = pc - base
+                    if pc + 2 > end:
+                        found.append((pc, 'half an instruction at the end of its code range'))
+                        break
+                    hw1 = data[at] | data[at + 1] << 8
+                    count += 1
+                    if not wide(hw1):
+                        why = check16(hw1, isa)
+                        text, size = f'{hw1:04x}', 2
+                    elif pc + 4 > end:
+                        why, text, size = 'cut by the end of its code range', f'{hw1:04x}', 4
+                    else:
+                        hw2 = data[at + 2] | data[at + 3] << 8
+                        why = check32(hw1, hw2, isa)
+                        text, size = f'{hw1:04x} {hw2:04x}', 4
+                    if why:
+                        found.append((pc, f'{text}: {why}'))
+                    pc += size
+    return found, count
+
+
+def lint_attributes(elf, want):
+    """The merged build attributes of the ELF against the row of cmake/kw_cpu.cmake.  The linker merges those of every
+    input, so a libgcc of another CPU shows here as well."""
+    have = intact(elf.path, elf.attributes)
+    if have is None:
+        return ['no build attributes: cannot check the CPU and the float ABI; the linker script must keep .ARM.attributes']
+    bad, other = [], 'an input was built for another CPU or float ABI'
+    for item in want:
+        tag, _, value = item.lstrip('!').partition('=')
+        value_now = have.get(int(tag))
+        if item.startswith('!') and value_now is not None:
+            bad.append(f'build attribute {tag} is {value_now}, must be absent: {other}')
+        elif not item.startswith('!') and value_now != int(value):
+            bad.append(f'build attribute {tag} is {"absent" if value_now is None else value_now}, must be {value}: {other}')
+    hard = '28=1' in want
+    if elf.type != ET_REL and bool(elf.flags & 0x400) != hard:
+        bad.append(f'e_flags {elf.flags:#x}: {"soft" if hard else "hard"}-float file in a {"hard" if hard else "soft"}-float '
+                   f'build: {other}')
+    return bad
+
+
+def lint_vectors(elf, symbol):
+    """The 16 words of the architecture at the base of the vector table: a stack in the handler stacks, then handlers.
+    A wrong word shows only when the exception comes, so no other check of the build would notice it."""
+    base = {y.value for y in elf.symbols if y.name == symbol and y.shndx}
+    if len(base) != 1:
+        raise ElfError(f'{elf.path}: --vectors {symbol}: no such symbol: link the image with arch/common/image.ld.in')
+    base = base.pop()
+    data = next((elf.contents(s)[base - s.addr:base - s.addr + 64] for s in elf.sections
+                 if s.flags & SHF_ALLOC and s.type != SHT_NOBITS and s.addr <= base < s.addr + s.size), b'')
+    if len(data) < 64:
+        return [f'{base:#010x}: no vector table of 16 words at {symbol}: which object has the section .kw_vectors?']
+    words = struct.unpack('<16I', data)
+    # LTO may give a function a suffix: name.lto_priv.0
+    functions = {}
+    for y in elf.symbols:
+        if y.type == STT_FUNC and y.shndx:
+            functions.setdefault(y.name.split('.')[0], set()).add(y.value | 1)
+    entries = {value for values in functions.values() for value in values}
+    names = {y.name: y.value for y in elf.symbols if y.shndx}
+    low, high = names.get('__kw_hstack_start', 0), names.get('__kw_hstack_end', 0)
+    out = []
+    if not low < words[0] <= high or words[0] % 8:
+        out.append(f'vector 0 is {words[0]:#x}: not the end of a handler stack ({low:#x}..{high:#x}, 8 byte aligned)')
+    for n in range(1, 16):
+        want = functions.get(VECTORS.get(n))
+        if want and words[n] not in want:
+            out.append(f'vector {n} is {words[n]:#x}: not {VECTORS[n]}, which this image contains')
+        elif n == 1 and not want:
+            out.append('vector 1: this image has no function kw_reset')
+        elif words[n] and words[n] not in entries:
+            out.append(f'vector {n} is {words[n]:#x}: no function starts there')
+    return out
+
+
+def object_symbols(path, program):
+    """(object, letter, name) for every symbol of the objects in the file path, as PROGRAM prints them."""
+    objects = [line for line in read_text(path).split('\n') if line.strip()]
+    if not objects:
+        raise ElfError(f'{path}: names no object file: write the objects of the image into it, one per line')
+    try:
+        r = subprocess.run([program, *objects], capture_output=True, text=True, errors='replace')
+    except OSError as e:
+        raise ElfError(f'--nm {program}: {e.strerror}: give the gcc-nm of the compiler') from None
+    if r.returncode:
+        raise ElfError(f'{path}: {(r.stderr.strip() or f"{program} failed").splitlines()[0]}')
+    one, out, headers = objects[0], [], {f'{name}:': name for name in objects}
+    for line in r.stdout.split('\n'):
+        m = re.fullmatch(r'(?:[0-9a-fA-F]+| +) ([A-Za-z?-]) (\S.*)', line)
+        if line in headers:
+            one = headers[line]
+        elif m:
+            out.append((one, m.group(1), m.group(2)))
+    if any(name.startswith('__gnu_lto_') for _, _, name in out):
+        # without the plugin an LTO object shows nothing but this marker, and the check would find nothing
+        raise ElfError(f'--nm {program}: cannot read objects built with LTO: give the gcc-nm of the compiler')
+    return out
+
+
+def lint_weak(elf, symbols):
+    """GNU ld drops an undefined weak symbol from the ELF and turns the call into a branch over it: only the objects
+    tell.  A symbol of the linker script or of an archive is defined in the ELF; a local one satisfies nobody."""
+    defined = {y.name for y in elf.symbols if y.shndx and y.bind}
+    defined |= {name for _, letter, name in symbols if letter in 'uiVW' or (letter.isupper() and letter != 'U')}
+    return [f'undefined weak symbol {name} in {one}: the call does nothing or jumps to address 0; define it or drop the call'
+            for one, letter, name in symbols if letter in 'wv' and name not in defined]
+
+
+def lint_deny(elf, path):
+    """Defined symbols that a pattern of the deny list forbids."""
+    patterns = [(n, line.split('#')[0].strip()) for n, line in enumerate(read_text(path).split('\n'), 1)]
+    return [f'{name}: on the deny list {path}:{n} ({pattern}): this image must not contain it'
+            for name in sorted({y.name for y in elf.symbols if y.shndx and y.name})
+            for n, pattern in patterns if pattern and fnmatch.fnmatchcase(name, pattern)]
+
+
+def lint(a):
+    """The findings and the line of the report."""
+    elf, out, summary = intact(a.elf, Elf, a.elf), [], f'{a.elf}: no instruction check for {a.cpu}'
+    if a.isa != 'none':
+        if elf.machine != EM_ARM:
+            raise ElfError(f'{a.elf}: not an ARM file (e_machine {elf.machine}): --isa {a.isa} is for ARM images')
+        found, count = lint_code(elf, a.isa, a.cpu)
+        functions = sorted((y.value & ~1, y.name) for y in elf.symbols if y.type == STT_FUNC and y.shndx)
+        addresses = [f[0] for f in functions]
+        for at, text in found:
+            i = bisect.bisect_right(addresses, at) - 1
+            where = f' <{functions[i][1]}+{at - functions[i][0]:#x}>' if i >= 0 and elf.type != ET_REL else ''
+            out.append(f'{at:#010x}{where}: {text}')
+        want = [w for w in a.attrs.split(',') if w]
+        if want:
+            out += lint_attributes(elf, want)
+        if a.vectors:
+            out += intact(a.elf, lint_vectors, elf, a.vectors)
+        summary = f'{a.elf}: {count} instructions, all in {a.isa}' + (f'; attributes {a.attrs}' if want else '')
+    if a.objects:
+        out += lint_weak(elf, object_symbols(a.objects, a.nm))
+    for path in a.deny:
+        out += lint_deny(elf, path)
+    return out, summary
+
+
+def main():
+    p = argparse.ArgumentParser(prog='kwlint.py', description=__doc__.split('\n')[0])
+    p.add_argument('elf')
+    p.add_argument('--isa', required=True, choices=('v6m', 'v7m', 'v7m-fp', 'none'))
+    p.add_argument('--cpu', required=True)
+    p.add_argument('--attrs', default='')
+    p.add_argument('--objects', metavar='LIST')
+    p.add_argument('--nm', metavar='PROGRAM')
+    p.add_argument('--vectors', metavar='SYMBOL')
+    p.add_argument('--deny', action='append', default=[])
+    p.add_argument('--max', type=int, default=10)
+    p.add_argument('-o', dest='output')
+    a = p.parse_args()
+    for item in filter(None, a.attrs.split(',')):
+        if not re.fullmatch(r'[0-9]+=[0-9]+|![0-9]+', item):
+            p.error(f'--attrs: "{item}" is neither TAG=VALUE nor !TAG')
+    if bool(a.objects) != bool(a.nm):
+        p.error('--objects and --nm belong together: the symbols of the objects are read with the gcc-nm of the compiler')
+    try:
+        remove_report(a.output)
+        findings, summary = lint(a)
+    except (ElfError, OSError) as e:
+        print(f'kwlint: error: {e}', file=sys.stderr)
+        return 2
+    for line in findings[:a.max]:
+        print(f'kwlint: {a.elf}: {line}', file=sys.stderr)
+    if findings:
+        print(f'kwlint: error: {a.elf}: {len(findings)} findings, {min(a.max, len(findings))} shown (--max)', file=sys.stderr)
+        return 1
+    if a.output:
+        write_report(a.output, summary + '\n')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

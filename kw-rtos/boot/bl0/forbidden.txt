@@ -1,0 +1,11 @@
+# Symbols that the boot ROM image must not contain, one pattern per line (scripts/kwlint.py --deny). The kernel and the
+# subsystems need threads and interrupts, which a boot image does not have, and they do not fit into its memory.
+kw_thread_*
+kw_kernel_*
+kw_heap_*
+kw_shell_*
+kw_mod_*
+lfs_*
+*printf*
+malloc
+free

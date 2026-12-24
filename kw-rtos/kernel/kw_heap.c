@@ -93,7 +93,7 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
         need = MIN_BLOCK;
 
     p = alloc_guarded(h, need);
-    if (p || timeout == KW_NO_WAIT || kw_port_in_isr())
+    if (p || timeout == KW_NO_WAIT || kw_arch_in_isr())
         return p;
 
     key = kw_lock();

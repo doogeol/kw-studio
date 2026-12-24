@@ -1,0 +1,25 @@
+# GNU Arm Embedded toolchain (bare metal). The CPU flags come from cmake/kw_cpu.cmake.
+set(CMAKE_SYSTEM_NAME      Generic)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+
+# KW_CROSS_COMPILE chooses the installation; -DCMAKE_C_COMPILER=... works as
+# well. CMake finds the other tools beside the compiler.
+set(KW_CROSS_COMPILE arm-none-eabi- CACHE STRING
+    "Prefix of the cross tools, with their directory if it is not in PATH")
+find_program(CMAKE_C_COMPILER "${KW_CROSS_COMPILE}gcc")
+if(NOT CMAKE_C_COMPILER)
+  message(STATUS "KW_NOT_BUILT: no ${KW_CROSS_COMPILE}gcc")      # one line, read by scripts/kwbuild.py
+  message(FATAL_ERROR
+    "${KW_CROSS_COMPILE}gcc not found. If the tools are not in PATH, give the "
+    "prefix with an absolute directory: "
+    "-DKW_CROSS_COMPILE=/path/to/bin/arm-none-eabi-")
+endif()
+set(CMAKE_ASM_COMPILER ${CMAKE_C_COMPILER})
+# <prefix>gcc-nm: it reads objects made for link-time optimisation, too (scripts/kwlint.py --nm).
+string(REGEX REPLACE "gcc([^/]*)$" "gcc-nm\\1" KW_GCC_NM "${CMAKE_C_COMPILER}")
+
+# CMake checks the compiler with small projects that read this file again. They
+# take the compiler found above, and they stop at a static library, because a
+# bare-metal program does not link without a board.
+set(CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CMAKE_C_COMPILER)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)

@@ -1,0 +1,65 @@
+# Targets of the host tree that build the trees of the boards, all of them through scripts/kwbuild.py. Those trees
+# are <root>/build/<board>, <root>/build/<board>-make with Unix Makefiles: the same that the presets use, and one
+# host tree shares them with every other.
+#
+# How many jobs a board gets: environment variable CMAKE_BUILD_PARALLEL_LEVEL, else one per CPU. A -j of this
+# tree does not reach them.
+set(KW_CROSS_BOARD ref_m3 CACHE STRING "Board that the targets arm, modules and test-modules-unicorn build")
+# The name is also that of a directory that kwbuild.py may clear: a path here could point anywhere.
+kw_find_dir(board "${KW_CROSS_BOARD}" kw_dir KW_CROSS_BOARD)
+set(KW_CROSS_COMPILE "" CACHE STRING
+    "Prefix of the cross tools for KW_CROSS_BOARD (empty: the board's default)")
+
+set(kwbuild ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwbuild.py --generator ${CMAKE_GENERATOR}
+            -D KW_PYTHON=${KW_PYTHON} -D CMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM})
+foreach(kw_dir ${KW_EXTRA_ROOTS})
+  list(APPEND kwbuild --root ${kw_dir})
+endforeach()
+set(cross ${kwbuild} --boards ${KW_CROSS_BOARD})
+if(KW_CROSS_COMPILE)
+  list(APPEND cross -D KW_CROSS_COMPILE=${KW_CROSS_COMPILE})
+endif()
+kw_boards_of_soc(emu_m0 kw_boards)                     # every board that runs on scripts/kwemu
+list(JOIN kw_boards "," kw_boards)
+set(emu ${kwbuild} --boards ${kw_boards} --keep-going)
+set(all ${kwbuild} --boards all --keep-going)
+set(sizes ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py report)
+set(ctest ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} --no-tests=error --output-on-failure)
+
+# One board.
+add_custom_target(arm     COMMAND ${cross} --target all --target size-report USES_TERMINAL VERBATIM)
+add_custom_target(modules COMMAND ${cross} --target modules USES_TERMINAL VERBATIM)
+add_custom_target(test-modules-unicorn COMMAND ${cross} --target test-modules-unicorn USES_TERMINAL VERBATIM)
+
+# Every board.
+add_custom_target(boards  COMMAND ${all} USES_TERMINAL VERBATIM)
+add_custom_target(size-report
+  COMMAND ${all}
+  COMMAND ${sizes} ${KW_ROOT}/build/summary.json
+  USES_TERMINAL VERBATIM)
+add_custom_target(check-emu                            # the simulator itself first, then the test firmware on it
+  COMMAND ${ctest} -L "^emu-self$"
+  COMMAND ${emu} --target check-emu
+  USES_TERMINAL VERBATIM)
+
+# The generated documents, which are committed.
+add_custom_target(doc-sizes
+  COMMAND ${all}
+  COMMAND ${sizes} --md -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
+  USES_TERMINAL VERBATIM)
+add_custom_target(doc-options
+  COMMAND ${KW_CONF} doc --header ${KW_OPTION_TABLE} -o ${KW_ROOT}/doc/OPTIONS.md
+  VERBATIM)
+
+# check-all: one step after another, stops at the first that fails. The tests are built before the first step:
+# nothing here builds in this tree while its own build tool runs. The run over all boards is the last one: the size
+# table reads the summary.json that it leaves.
+add_custom_target(check-all
+  COMMAND ${ctest}
+  COMMAND ${emu} --target check-emu
+  COMMAND ${all}
+  COMMAND ${sizes} ${KW_ROOT}/build/summary.json
+  USES_TERMINAL VERBATIM)
+get_property(kw_tests GLOBAL PROPERTY KW_HOST_TESTS)
+get_property(kw_more GLOBAL PROPERTY KW_BACKEND_TESTS)
+add_dependencies(check-all ${kw_tests} ${kw_more})

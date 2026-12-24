@@ -32,13 +32,13 @@ void kw_smp_init(void)
 void kw_ipi_raise(uint32_t core, uint32_t reason)
 {
     (void)__atomic_or_fetch(&ipi_pending[core], reason, __ATOMIC_SEQ_CST);
-    kw_port_ipi(core);
+    kw_arch_ipi(core);
 }
 
 /* IPI interrupt entry, on the target core. */
 void kw_ipi_isr(void)
 {
-    uint32_t core = kw_port_core_id();
+    uint32_t core = kw_arch_core_id();
     uint32_t reasons = __atomic_exchange_n(&ipi_pending[core], 0u,
                                            __ATOMIC_SEQ_CST);
 
@@ -49,7 +49,7 @@ void kw_ipi_isr(void)
                                  __ATOMIC_SEQ_CST);
     }
     if (reasons & KW_IPI_RESCHED)
-        kw_port_pend_switch();
+        kw_arch_pend_switch();
 }
 
 int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg)
@@ -60,7 +60,7 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg)
 
     if (!fn)
         return KW_EINVAL;
-    if (kw_port_in_isr())
+    if (kw_arch_in_isr())
         return KW_EISR;
     r = kw_mutex_lock(&call_mutex, KW_FOREVER);
     if (r != KW_OK)
@@ -73,8 +73,8 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg)
 
     /* Our own core runs it directly; the others get an IPI. Interrupts are
      * masked so we cannot migrate between reading the core id and using it. */
-    key = kw_port_irq_save();
-    self = kw_port_core_id();
+    key = kw_arch_irq_save();
+    self = kw_arch_core_id();
     for (c = 0; c < KW_CFG_NUM_CORES; c++)
         if ((core_mask & (1u << c)) && c != self)
             kw_ipi_raise(c, KW_IPI_CALL);
@@ -83,12 +83,12 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg)
         (void)__atomic_and_fetch(&call_remaining, ~(1u << self),
                                  __ATOMIC_SEQ_CST);
     }
-    kw_port_irq_restore(key);
+    kw_arch_irq_restore(key);
 
     /* Wait with interrupts enabled, so this core keeps serving IPIs. */
     while (__atomic_load_n(&call_remaining, __ATOMIC_SEQ_CST)) {
-        kw_port_irq_restore(kw_port_irq_save());
-        kw_port_cpu_relax();
+        kw_arch_irq_restore(kw_arch_irq_save());
+        kw_arch_cpu_relax();
     }
     return kw_mutex_unlock(&call_mutex);
 }

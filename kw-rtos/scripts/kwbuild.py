@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""kwbuild: configure and build the trees of several boards, one after another, and print one table.
+
+  kwbuild.py [--boards A,B|all] [--root DIR]... [--generator NAME] [--target T]... [--keep-going] [--require-all]
+             [-j N] [-D NAME=VALUE]...
+
+Tree of a board: build/<board>, or build/<board>-make with Unix Makefiles; its log is kwbuild.log in there.  An option,
+a CPU kind or a C flag that an earlier configure run left in its cache and that no -D of this call names is an error:
+the result would not be that of the board.
+all: every directory of boards/ except sim, derived boards included; --root adds those of DIR/boards/
+(KW_EXTRA_ROOTS).  Default: every board, Ninja when it is in PATH, target all, and as many jobs as the environment
+variable CMAKE_BUILD_PARALLEL_LEVEL says, else one per CPU.
+States: PASS, FAIL (with the first CMake error or the last error line), NOT BUILT (no toolchain), FRONT END ONLY
+(RISC-V sources parsed by the host clang), SKIPPED (an earlier board failed and --keep-going is not given).
+Writes build/summary.json.  Exit status 0 ok, 1 on any FAIL, or on NOT BUILT / FRONT END ONLY with --require-all,
+2 bad usage.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UNSET = ('CMAKE_TOOLCHAIN_FILE', 'CMAKE_GENERATOR', 'CFLAGS', 'ASMFLAGS', 'LDFLAGS')
+ERROR = re.compile(r'\berror\b|\bError\b|Assertion|undefined reference|FAILED')
+KEEP = ('.kwbuild.lock', 'kwbuild.log')         # open while a tree is emptied
+# Entries of CMakeCache.txt that change what is built; an empty value means "not set"
+CHOICE = re.compile(r'^((?:\w+_)?KW_CFG_\w+|KW_CPU|CMAKE_(?:C|ASM)_FLAGS):\w+=(.+)$', re.M)
+# Programs that run the build and leave no trace in the result: another one is no reason to start from scratch.
+# The targets of the host tree name them, a call by hand does not, and both share the trees.
+PROGRAMS = ('KW_PYTHON', 'CMAKE_MAKE_PROGRAM')
+RV32 = ['--target=riscv32-unknown-elf', '-march=rv32imc_zicsr_zifencei', '-mabi=ilp32', '-fsyntax-only']
+
+
+class Failed(Exception):
+    pass
+
+
+class NotBuilt(Exception):
+    pass
+
+
+class OtherTree(Failed):
+    """The tree was made for another compiler (cmake/fixed_setting.cmake)."""
+
+
+def run(cmd, log):
+    """Runs a command, shows and keeps its output; raises Failed with the first error line."""
+    log.write('$ ' + shlex.join(cmd) + '\n')
+    env = {k: v for k, v in os.environ.items() if k not in UNSET}
+    try:
+        child = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', env=env)
+    except OSError as e:
+        raise Failed(f'cannot run {cmd[0]}: {e.strerror}') from None
+    lines = []
+    for line in child.stdout:
+        lines.append(line.rstrip('\n'))
+        log.write(line)
+        print('  ' + line, end='', flush=True)
+    if child.wait():
+        reason = [line for line in lines if 'KW_NOT_BUILT:' in line]
+        if reason:
+            raise NotBuilt(reason[0].split('KW_NOT_BUILT:')[1].strip())
+        # CMake breaks a message over lines: join from "CMake Error" to the next empty line pair
+        for i, line in enumerate(lines):
+            if line.startswith('CMake Error'):
+                text = ' '.join(part.strip() for part in lines[i + 1:i + 12] if part.strip())
+                kind = OtherTree if any('KW_OTHER_TREE:' in line for line in lines) else Failed
+                raise kind(re.sub(r' (Call Stack|-- Configuring incomplete).*', '', text)[:200] or line)
+        errors = [line for line in lines if ERROR.search(line) and not re.match(r'g?make', line)]
+        raise Failed((errors or lines or ['no output'])[-1].strip()[:200])
+
+
+def host_clang_parses_riscv():
+    clang = shutil.which('clang')
+    return bool(clang) and not subprocess.run([clang, *RV32, '-x', 'c', os.devnull], capture_output=True).returncode
+
+
+def parse_only(tree, log):
+    """Every C source of compile_commands.json through the front end; returns how many."""
+    path, done = os.path.join(tree, 'compile_commands.json'), 0
+    try:
+        with open(path, encoding='utf-8') as f:
+            commands = [(e['file'], shlex.split(e['command']), e['directory']) for e in json.load(f)]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise Failed(f'{path}: no usable list of compile commands ({e}): remove the tree and build again') from None
+    for file, words, folder in commands:
+        if not file.endswith('.c') or not os.path.exists(file):             # not: a source that the build makes
+            continue
+        words = [w for w in words if w != '-c' and not w.startswith(('-fno-tree-loop', '-flto'))]
+        if '-o' in words:
+            del words[words.index('-o'):words.index('-o') + 2]
+        r = subprocess.run([*words, '-fsyntax-only'], cwd=folder, capture_output=True, text=True, errors='replace')
+        log.write(r.stderr)
+        if r.returncode:
+            print(r.stderr, end='')
+            errors = [line for line in r.stderr.split('\n') if ' error: ' in line]
+            raise Failed((errors or [file])[0][:200])
+        done += 1
+    return done
+
+
+def empty(tree):
+    for name in os.listdir(tree):
+        if name not in KEEP:
+            path = os.path.join(tree, name)
+            shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
+
+
+def configure(board, tree, a, log, extra=()):
+    """A tree that kwbuild configured with other arguments starts from scratch: an existing build tree would
+    keep its compiler.  A tree that somebody else configured is only configured again."""
+    args = ['-S', ROOT, '-B', tree, '-G', a.generator, f'-DKW_BOARD={board}', *(f'-D{d}' for d in a.define), *extra]
+    if a.root:
+        args.append('-DKW_EXTRA_ROOTS=' + ';'.join(a.root))
+    record, cache = os.path.join(tree, '.kwbuild.args'), os.path.join(tree, 'CMakeCache.txt')
+    text = '\n'.join(d for d in args if re.split('[:=]', d[2:])[0] not in PROGRAMS) + '\n'
+    if os.path.exists(record):
+        with open(record, encoding='utf-8') as f:
+            same = f.read() == text
+        if not same:
+            empty(tree)
+    mine = os.path.exists(record) or not os.path.exists(cache)
+    if mine:
+        with open(record, 'w', encoding='utf-8') as f:
+            f.write(text)
+    if os.path.exists(cache):
+        given = {re.split('[:=]', d)[0] for d in a.define}
+        with open(cache, encoding='utf-8', errors='replace') as f:
+            left = [(name, value) for name, value in CHOICE.findall(f.read()) if name not in given]
+        if left:
+            raise Failed(f'this tree holds {" ".join("=".join(x) for x in left)} of an earlier configure run: give it with '
+                         f'-D, or clear it: cmake {" ".join(f"-U{name}" for name, _ in left)} {tree}')
+    try:
+        run(['cmake', *args], log)
+    except OtherTree:
+        if not mine:
+            raise
+        empty(tree)                                 # board.cmake chooses another compiler now
+        with open(record, 'w', encoding='utf-8') as f:
+            f.write(text)
+        run(['cmake', *args], log)
+
+
+def build(board, a):
+    tree = os.path.join(ROOT, 'build', board + ('-make' if a.generator == 'Unix Makefiles' else ''))
+    os.makedirs(tree, exist_ok=True)
+    row = {'board': board, 'tree': tree, 'state': 'PASS', 'detail': '', 'seconds': 0.0}
+    start = time.monotonic()
+    with open(os.path.join(tree, '.kwbuild.lock'), 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            row.update(state='FAIL', detail=f'{tree} is in use by another kwbuild.py')
+            return row
+        with open(os.path.join(tree, 'kwbuild.log'), 'w', encoding='utf-8') as log:
+            print(f'kwbuild: {board}: {tree}', flush=True)
+            try:
+                try:
+                    configure(board, tree, a, log)
+                except NotBuilt as e:
+                    if 'RISC-V' not in str(e) or not host_clang_parses_riscv():
+                        raise
+                    configure(board, tree, a, log, ('-DKW_FRONT_END_ONLY=ON',))
+                    row.update(state='FRONT END ONLY', detail=f'{parse_only(tree, log)} sources parsed; {e}')
+                    return row
+                for target in a.target or ['all']:
+                    run(['cmake', '--build', tree, '--target', target, '-j', str(a.jobs)], log)
+            except NotBuilt as e:
+                row.update(state='NOT BUILT', detail=str(e))
+            except Failed as e:
+                row.update(state='FAIL', detail=str(e))
+            finally:
+                row['seconds'] = round(time.monotonic() - start, 1)
+    return row
+
+
+def positive(text):
+    if int(text) < 1:
+        raise ValueError(text)
+    return int(text)
+
+
+def main():
+    p = argparse.ArgumentParser(prog='kwbuild.py', description=__doc__.split('\n')[0])
+    p.add_argument('--boards', default='all')
+    p.add_argument('--root', action='append', default=[], type=os.path.abspath)
+    p.add_argument('--generator', default='Ninja' if shutil.which('ninja') else 'Unix Makefiles',
+                   choices=('Ninja', 'Unix Makefiles'))
+    p.add_argument('--target', action='append')
+    p.add_argument('--keep-going', action='store_true')
+    p.add_argument('--require-all', action='store_true')
+    p.add_argument('-j', dest='jobs', type=positive, default=os.environ.get('CMAKE_BUILD_PARALLEL_LEVEL') or os.cpu_count())
+    p.add_argument('-D', dest='define', action='append', default=[], metavar='NAME=VALUE')
+    a = p.parse_args()
+    for d in a.define:
+        if not re.match(r'\w+(:\w+)?=', d):
+            p.error(f'-D {d}: expected NAME=VALUE')
+    for root in a.root:
+        if not os.path.isdir(root):
+            p.error(f'--root {root}: no such directory')
+    folders = [os.path.join(root, 'boards') for root in [ROOT] + a.root]
+    known = sorted(d for folder in folders if os.path.isdir(folder) for d in os.listdir(folder)
+                   if os.path.exists(os.path.join(folder, d, 'board.cmake')))
+    boards = [b for b in known if b != 'sim'] if a.boards == 'all' else list(dict.fromkeys(a.boards.split(',')))
+    for b in boards:                                # the name becomes a directory that configure() may clear
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', b) or b not in known:
+            p.error(f'no board "{b}" (boards/{b}/board.cmake); boards: {" ".join(known)}')
+    rows, stop = [], False
+    for b in boards:
+        if stop:
+            rows.append({'board': b, 'tree': '', 'state': 'SKIPPED', 'detail': '', 'seconds': 0.0})
+            continue
+        rows.append(build(b, a))
+        stop = rows[-1]['state'] == 'FAIL' and not a.keep_going
+    os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
+    path = os.path.join(ROOT, 'build', 'summary.json')
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump({'format': 1, 'generator': a.generator, 'targets': a.target or ['all'], 'boards': rows}, f, indent=1)
+    os.replace(path + '.tmp', path)
+    print(f'kwbuild: {a.generator}, targets {" ".join(a.target or ["all"])}')
+    for r in rows:
+        print(f'kwbuild: {r["board"]:<10} {r["state"]:<15} {r["seconds"]:6.1f} s  {r["detail"]}'.rstrip())
+    states = {r['state'] for r in rows}
+    return 1 if 'FAIL' in states or (a.require_all and states & {'NOT BUILT', 'FRONT END ONLY'}) else 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:                       # the build got the same signal from the terminal
+        print('kwbuild: interrupted', file=sys.stderr)
+        sys.exit(130)
+    except OSError as e:
+        print(f'kwbuild: error: {e}: is build/ writable?', file=sys.stderr)
+        sys.exit(2)

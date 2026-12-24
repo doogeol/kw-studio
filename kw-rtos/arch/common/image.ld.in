@@ -1,0 +1,137 @@
+/* The linker script of every image, preprocessed with the compile line of the image (cmake/kw_image.cmake):
+ * kw_autoconf.h supplies KW_IMAGE_<KIND>, the options and the KW_DT_ facts of the board.
+ *
+ * Every section name that code may use is listed here. Any other name stops the link (--orphan-handling=error), or
+ * the map check (scripts/kwcheck.py) when nothing refers to it. include/kw/linker.h declares the symbols.
+ *
+ * Load image: .text, .rodata and the initial values of .data, without a gap, in region LOAD.
+ * Data RAM, ascending: boot share block, handler stacks, .data, .bss, .kw_noinit, free memory. */
+
+/* Block at the base of data RAM that BL0, BL1 and firmware share: 48 bytes, and 12 for every secondary core. */
+#define KW_ROUND_UP(x, a) (((x) + (a) - 1) / (a) * (a))
+#if KW_DT_NUM_CPUS > 1
+#define KW_BOOT_SHARE_SIZE KW_ROUND_UP(48 + 12 * (KW_DT_NUM_CPUS - 1), 8)
+#else
+#define KW_BOOT_SHARE_SIZE 48
+#endif
+/* BL1 runs in the last bytes of code RAM while it loads the firmware into the rest. */
+#define KW_BL1_BASE (KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE - KW_DT_BL1_RAM_SIZE)
+MEMORY
+{
+#if defined(KW_IMAGE_BL0)
+    LOAD (rx)   : ORIGIN = KW_DT_ROM_BASE, LENGTH = KW_DT_ROM_SIZE
+#elif defined(KW_IMAGE_BL1)
+    LOAD (rwx)  : ORIGIN = KW_BL1_BASE, LENGTH = KW_DT_BL1_RAM_SIZE
+#else
+    LOAD (rwx)  : ORIGIN = KW_DT_CODE_RAM_BASE, LENGTH = KW_DT_CODE_RAM_SIZE
+#endif
+    DATA (rw)   : ORIGIN = KW_DT_DATA_RAM_BASE, LENGTH = KW_DT_DATA_RAM_SIZE
+#ifdef KW_DT_SHARED_RAM_BASE
+    SHARED (rw) : ORIGIN = KW_DT_SHARED_RAM_BASE, LENGTH = KW_DT_SHARED_RAM_SIZE
+#endif
+}
+#ifndef KW_DT_SHARED_RAM_BASE            /* no uncached region: .kw_shared follows .kw_noinit */
+REGION_ALIAS("SHARED", DATA)
+#endif
+ENTRY(kw_reset)
+SECTIONS
+{
+    .text :
+    {
+        __kw_image_start = .;
+        KEEP(*(.kw_vectors))                       /* the base of the image is the address of the vector table */
+        *(.text .text.*)
+        *(.glue_7 .glue_7t .vfp11_veneer .v4_bx)   /* linker stubs (empty on Cortex-M) */
+        . = ALIGN(4);
+    } > LOAD
+    .rodata :
+    {
+        *(.rodata .rodata.*)
+#ifdef __riscv
+        *(.srodata .srodata.*)
+#endif
+        . = ALIGN(4);
+    } > LOAD
+    /* Empty sections that only name what is not supported: start code runs no constructor and no resolver. */
+    .kw_ctors : { KEEP(*(.preinit_array .preinit_array.* .init_array .init_array.* .fini_array .fini_array.* .ctors .ctors.* .dtors .dtors.*)) } > LOAD
+    ASSERT(SIZEOF(.kw_ctors) == 0, "constructors and destructors are not supported")
+    .iplt     : { *(.iplt) }     > LOAD
+    .rel.iplt : { *(.rel.iplt) } > LOAD
+    .igot.plt : { *(.igot.plt) } > LOAD
+    ASSERT(SIZEOF(.iplt) + SIZEOF(.rel.iplt) + SIZEOF(.igot.plt) == 0, "indirect functions are not supported")
+    /* No input section: the block is addressed by its constant address, and no start code clears it. */
+    .kw_boot_share (NOLOAD) :
+    {
+        __kw_boot_share = .;
+        . += KW_BOOT_SHARE_SIZE;
+    } > DATA
+    /* Directly behind the block: an overflow never reaches kernel data. */
+    .kw_hstack (NOLOAD) : ALIGN(8)
+    {
+        __kw_hstack_start = .;
+        KEEP(*(.kw_hstack))
+        . = ALIGN(8);
+        __kw_hstack_end = .;
+    } > DATA
+    .data : ALIGN(4)
+    {
+        __kw_data_start = .;
+        *(.data .data.*)
+#ifdef __riscv
+        *(.sdata .sdata.*)
+#endif
+        . = ALIGN(4);
+        __kw_data_end = .;
+    } > DATA AT > LOAD
+    __kw_data_load = LOADADDR(.data);
+    __kw_image_end = LOADADDR(.data) + SIZEOF(.data);
+    .bss (NOLOAD) : ALIGN(4)
+    {
+        __kw_bss_start = .;
+        *(.bss .bss.*)
+#ifdef __riscv
+        *(.sbss .sbss.*)
+#endif
+        *(COMMON)
+        . = ALIGN(4);
+        __kw_bss_end = .;
+    } > DATA
+    .kw_noinit (NOLOAD) : ALIGN(8)
+    {
+        *(.kw_noinit .kw_noinit.*)
+        . = ALIGN(8);
+    } > DATA
+    __kw_data_free_start = .;
+    __kw_data_free_end = ORIGIN(DATA) + LENGTH(DATA);
+    .kw_shared (NOLOAD) : ALIGN(4)
+    {
+        __kw_shared_start = .;
+        *(.kw_shared .kw_shared.*)
+        . = ALIGN(4);
+        __kw_shared_end = .;
+    } > SHARED
+#ifndef KW_DT_SHARED_RAM_BASE
+    __kw_data_free_start = .;
+#endif
+    __kw_code_free_start = ALIGN(__kw_image_end, 8);
+#if defined(KW_IMAGE_FIRMWARE)
+    __kw_code_free_end = KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE;
+    ASSERT(__kw_image_end <= KW_BL1_BASE, "firmware load image reaches the BL1 area")
+#else
+    __kw_code_free_end = __kw_code_free_start;
+#endif
+    ASSERT(__kw_hstack_end - __kw_hstack_start == KW_CFG_NUM_CORES * KW_CFG_HANDLER_STACK_SIZE, "handler stack array does not match the configuration")
+    ASSERT(__kw_boot_share == KW_DT_DATA_RAM_BASE, "boot share block must be the first bytes of data RAM")
+    /* Unwind tables and compiler notes. The build attributes stay, not loaded: scripts/kwlint.py reads them. */
+    /DISCARD/ : { *(.ARM.exidx* .ARM.extab* .comment .note.GNU-stack .eh_frame*) }
+    .ARM.attributes 0 : { KEEP(*(.ARM.attributes)) }
+#ifdef __riscv
+    .riscv.attributes 0 : { KEEP(*(.riscv.attributes)) }
+#endif
+    .debug_info 0 : { *(.debug_info .gnu.linkonce.wi.*) }  .debug_abbrev 0 : { *(.debug_abbrev) }
+    .debug_line 0 : { *(.debug_line .debug_line.* .debug_line_end) }  .debug_frame 0 : { *(.debug_frame) }
+    .debug_str 0 : { *(.debug_str) }  .debug_loc 0 : { *(.debug_loc) }  .debug_aranges 0 : { *(.debug_aranges) }
+    .debug_ranges 0 : { *(.debug_ranges) }  .debug_line_str 0 : { *(.debug_line_str) }
+    .debug_loclists 0 : { *(.debug_loclists) }  .debug_rnglists 0 : { *(.debug_rnglists) }
+    .symtab 0 : { *(.symtab) }  .strtab 0 : { *(.strtab) }  .shstrtab 0 : { *(.shstrtab) }
+}

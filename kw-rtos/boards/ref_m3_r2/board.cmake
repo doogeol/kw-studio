@@ -1,0 +1,3 @@
+# TEMPORARY, an example: board revision r2 of ref_m3, fitted with chip revision r1.
+set(KW_BOARD_BASE ref_m3)
+set(KW_SOC        kwref_arm_r1)

@@ -1,0 +1,42 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {"name": "host", "generator": "Ninja", "binaryDir": "${sourceDir}/build/host", "cacheVariables": {"KW_BOARD": "sim"}},
+    {"name": "host-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/host-make", "cacheVariables": {"KW_BOARD": "sim"}},
+    {"name": "emu_m0", "generator": "Ninja", "binaryDir": "${sourceDir}/build/emu_m0", "cacheVariables": {"KW_BOARD": "emu_m0"}},
+    {"name": "emu_m0-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/emu_m0-make", "cacheVariables": {"KW_BOARD": "emu_m0"}},
+    {"name": "ref_m0", "generator": "Ninja", "binaryDir": "${sourceDir}/build/ref_m0", "cacheVariables": {"KW_BOARD": "ref_m0"}},
+    {"name": "ref_m0-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/ref_m0-make", "cacheVariables": {"KW_BOARD": "ref_m0"}},
+    {"name": "ref_m3", "generator": "Ninja", "binaryDir": "${sourceDir}/build/ref_m3", "cacheVariables": {"KW_BOARD": "ref_m3"}},
+    {"name": "ref_m3-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/ref_m3-make", "cacheVariables": {"KW_BOARD": "ref_m3"}},
+    {"name": "ref_m4f", "generator": "Ninja", "binaryDir": "${sourceDir}/build/ref_m4f", "cacheVariables": {"KW_BOARD": "ref_m4f"}},
+    {"name": "ref_m4f-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/ref_m4f-make", "cacheVariables": {"KW_BOARD": "ref_m4f"}},
+    {"name": "ref_m7f", "generator": "Ninja", "binaryDir": "${sourceDir}/build/ref_m7f", "cacheVariables": {"KW_BOARD": "ref_m7f"}},
+    {"name": "ref_m7f-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/ref_m7f-make", "cacheVariables": {"KW_BOARD": "ref_m7f"}},
+    {"name": "ref_rv32", "generator": "Ninja", "binaryDir": "${sourceDir}/build/ref_rv32", "cacheVariables": {"KW_BOARD": "ref_rv32"}},
+    {"name": "ref_rv32-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/ref_rv32-make", "cacheVariables": {"KW_BOARD": "ref_rv32"}}
+  ],
+  "buildPresets": [
+    {"name": "host", "configurePreset": "host"},
+    {"name": "host-make", "configurePreset": "host-make"},
+    {"name": "emu_m0", "configurePreset": "emu_m0"},
+    {"name": "emu_m0-make", "configurePreset": "emu_m0-make"},
+    {"name": "ref_m0", "configurePreset": "ref_m0"},
+    {"name": "ref_m0-make", "configurePreset": "ref_m0-make"},
+    {"name": "ref_m3", "configurePreset": "ref_m3"},
+    {"name": "ref_m3-make", "configurePreset": "ref_m3-make"},
+    {"name": "ref_m4f", "configurePreset": "ref_m4f"},
+    {"name": "ref_m4f-make", "configurePreset": "ref_m4f-make"},
+    {"name": "ref_m7f", "configurePreset": "ref_m7f"},
+    {"name": "ref_m7f-make", "configurePreset": "ref_m7f-make"},
+    {"name": "ref_rv32", "configurePreset": "ref_rv32"},
+    {"name": "ref_rv32-make", "configurePreset": "ref_rv32-make"},
+    {"name": "check", "configurePreset": "host", "targets": "check"},
+    {"name": "check-make", "configurePreset": "host-make", "targets": "check"}
+  ],
+  "testPresets": [
+    {"name": "check", "configurePreset": "host", "output": {"outputOnFailure": true}, "filter": {"include": {"label": "^area-"}, "exclude": {"label": "^backend-"}}, "execution": {"noTestsAction": "error"}},
+    {"name": "check-make", "configurePreset": "host-make", "output": {"outputOnFailure": true}, "filter": {"include": {"label": "^area-"}, "exclude": {"label": "^backend-"}}, "execution": {"noTestsAction": "error"}}
+  ]
+}
