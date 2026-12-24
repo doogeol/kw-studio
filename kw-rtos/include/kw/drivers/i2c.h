@@ -208,7 +208,8 @@ void kw_i2c_target_init(const struct kw_device *dev, uint32_t tcaps, uint32_t sl
  * start and rx return KW_I2C_T_ACK, KW_I2C_T_NACK or KW_I2C_T_HOLD. After a hold the driver keeps the clock low, switches the
  * interrupt of the cause off and goes on in target_resume(). When one interrupt brings an end and the next address, the end
  * comes first. A FIFO or a DMA may move bytes straight from and to t.buf + t.pos of the class part, up to t.len, and advance
- * t.pos; the last byte of a written block goes through rx. */
+ * t.pos; the last byte of a written block goes through rx. A driver fetches at most one byte beyond the present block ahead of
+ * the wire: tx reports a block as sent when it asks for the next one, and unsent takes back bytes of the present block only. */
 int  kw_i2c_target_start(const struct kw_device *dev, uint32_t slot, uint32_t addr, uint32_t flags);
 void kw_i2c_target_end(const struct kw_device *dev, int status, uint32_t unsent);
 #define KW_I2C_TX_HOLD 0x100        /* no byte yet: hold the clock */

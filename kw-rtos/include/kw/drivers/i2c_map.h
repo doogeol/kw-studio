@@ -40,7 +40,9 @@
 #define KW_I2C_L_RW     0x0003u
 #define KW_I2C_L_VAR    0x0004u     /* write: 1 to len bytes; the end of the exchange ends the value */
 #define KW_I2C_L_COUNT  0x0008u     /* a count byte (0 to len) stands in front of the data, in both directions */
-#define KW_I2C_L_NOW    0x0010u     /* command (len 0): act at the sub-address byte, before its ACK; else at STOP */
+#define KW_I2C_L_NOW    0x0010u     /* command (len 0): act at the sub-address byte, before its ACK; else at STOP. One with check
+                                     * bytes acts at the last of them, if they are right, with this flag or without. In a map
+                                     * without sub-addresses "at the sub-address byte" is at the address of the system */
 #define KW_I2C_L_AT_END 0x0020u     /* store and act when the exchange has ended without an error. A longer frame is dropped */
 #define KW_I2C_L_NOINC  0x0040u     /* the sub-address stays after a value: a stream, a FIFO */
 #define KW_I2C_L_HOLD   0x0080u     /* the ready-made actions answer KW_I2C_T_HOLD: a thread calls kw_i2c_map_reply() */
@@ -143,17 +145,18 @@ struct kw_i2c_map {
 /* ---- ports --------------------------------------------------------------------------------------------------- */
 /* One own address with a map: 68 bytes with KW_CFG_I2C_MAP_SUB_MAX 4. It has to live from bind to unbind. */
 struct kw_i2c_port {
-    const struct kw_i2c_map *map;
+    const struct kw_i2c_map *map;   /* first: a new bind clears what is behind it */
     const struct kw_device *bus;
     const struct kw_i2c_line *cur;  /* the line of sub, or NULL */
     uint8_t *stage;
     uint32_t sub;                   /* the sub-address: where the next value goes to or comes from */
-    uint32_t tok;                   /* token of a hold that begins now, or has begun */
+    uint32_t tok;                   /* token of a hold that begins now, or has begun; 0 when an exchange ends */
     uint16_t stage_len;
     uint16_t n;                     /* bytes of the value in the stage */
     uint8_t  ph;                    /* PH_* in i2c_map.c */
     uint8_t  held;                  /* an action has answered KW_I2C_T_HOLD */
     uint8_t  addr;                  /* the address byte of the exchange: address << 1 | read */
+    uint8_t  stale;                 /* a line was added: cur has to be looked up again */
     uint8_t  key[KW_CFG_I2C_MAP_SUB_MAX];           /* the sub-address as it came */
     uint16_t stat[KW_I2C_FAIL_N];   /* counters; they stop at 65535. Any context may read them, and set them to 0 */
     struct kw_i2c_port *next;
@@ -181,12 +184,14 @@ int kw_i2c_map_unbind(struct kw_i2c_port *p);
 int kw_i2c_map_event(void *port, uint32_t event, struct kw_i2c_txn *x);
 
 /* ---- lines that come and go ---------------------------------------------------------------------------------- */
-/* Adds a line: from now on it wins over the table for its sub-addresses. dl has to live until it is removed. A value that is
- * too long for the stage of a port is refused there. KW_OK; KW_EINVAL: a count byte cannot say len. Any context but an
+/* Adds a line: it wins over the table, and over lines added before, for its sub-addresses, in an exchange that is in progress
+ * from the next value or sub-address on. dl has to live until it is removed. A value that is too long for the stage of a port
+ * is refused there. KW_OK; KW_EINVAL: a count byte cannot say len; KW_EBUSY: dl is in this map already. Any context but an
  * action. */
 int kw_i2c_map_add(const struct kw_i2c_map *m, struct kw_i2c_dline *dl);
 /* Removes it. On return neither the line nor what it refers to is used any more, and its function does not run; an exchange
- * that was on it is refused to its end. KW_OK; KW_ENOENT. Thread. */
+ * that was on it is refused to its end. (A write that the action holds is complete: its hold goes on until it is answered or
+ * its time is up.) KW_OK; KW_ENOENT. Thread. */
 int kw_i2c_map_remove(const struct kw_i2c_map *m, struct kw_i2c_dline *dl);
 
 /* ---- for threads --------------------------------------------------------------------------------------------- */
@@ -223,7 +228,8 @@ int kw_i2c_act_work(const struct kw_i2c_line *l, struct kw_i2c_acc *a);
 int kw_i2c_act_msgq(const struct kw_i2c_line *l, struct kw_i2c_acc *a);
 struct kw_i2c_rec {
     struct kw_i2c_port *port;
-    uint32_t token;                 /* for kw_i2c_map_reply(), on a line with KW_I2C_L_HOLD */
+    uint32_t token;                 /* for kw_i2c_map_reply(), on a line with KW_I2C_L_HOLD; 0: nobody waits for an answer (the
+                                     * exchange was over when the value was complete) */
     uint32_t sub;
     uint16_t len;                   /* bytes in data; KW_I2C_OP_READ: the longest value, and data is empty */
     uint8_t  op;                    /* KW_I2C_OP_* */

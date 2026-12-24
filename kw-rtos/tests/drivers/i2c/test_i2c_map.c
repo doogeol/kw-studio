@@ -191,6 +191,7 @@ static const struct kw_i2c_line checked[] = {
     { .sub = 0x02, .len = 4, .flags = KW_I2C_L_RW | KW_I2C_L_COUNT, .mem = cnt },
     { .sub = 0x03, .flags = KW_I2C_L_W | KW_I2C_L_COUNT, .fn = note },
     { .sub = 0x04, .flags = KW_I2C_L_W | KW_I2C_L_NOW | KW_I2C_L_NOCHK, .fn = note },
+    { .sub = 0x05, .flags = KW_I2C_L_W, .fn = note },
 };
 KW_I2C_MAP_DEFINE(sum_map, checked, 1, KW_I2C_MAP_NOINC, .check = kw_i2c_check_sum8, .chk_len = 1, .fail = on_fail);
 KW_I2C_MAP_DEFINE(pec_map, checked, 1, KW_I2C_MAP_NOINC, .check = kw_i2c_check_pec, .chk_len = 1);
@@ -222,6 +223,9 @@ static void test_checks(void)
     CHECK(put("\x03\x00\xFE", 3) == 2 && st(KW_I2C_FAIL_CHECK) == 1u);
     CHECK(put("\x04", 1) == 1 && acted(1, KW_I2C_OP_CMD, 4, 0));
     CHECK(put("\x01\x10\x20", 3) == 3 && st(KW_I2C_FAIL_LENGTH) == 1u);             /* without its check byte */
+    CHECK(put("\x05\xFB", 2) == 2 && acted(1, KW_I2C_OP_CMD, 5, 0));               /* a command with one */
+    CHECK(put("\x05\xFC", 2) == 1 && st(KW_I2C_FAIL_CHECK) == 1u && acted(0, 0, 0, 0));
+    CHECK(put("\x05", 1) == 1 && st(KW_I2C_FAIL_LENGTH) == 1u && acted(0, 0, 0, 0));    /* it does not act, and says so */
     done_with();
 
     fresh(&pec_map, 6);
@@ -259,6 +263,11 @@ KW_I2C_MAP_DEFINE(be_map, wide, 3, 0);
 KW_I2C_MAP_DEFINE(le_map, wide, 2, KW_I2C_MAP_SUB_LE);
 static const struct kw_i2c_line bare[] = { { .sub = 0, .len = 4, .flags = KW_I2C_L_RW | KW_I2C_L_VAR, .mem = var, .fn = note } };
 KW_I2C_MAP_DEFINE(bare_map, bare, 0, 0);
+/* The address alone is the command (SMBus: quick command): at STOP, or before the address is acknowledged. */
+static const struct kw_i2c_line quick[] = { { .sub = 0, .flags = KW_I2C_L_W, .fn = note } };
+static const struct kw_i2c_line quick_now[] = { { .sub = 0, .flags = KW_I2C_L_W | KW_I2C_L_NOW, .fn = note } };
+KW_I2C_MAP_DEFINE(quick_map, quick, 0, 0);
+KW_I2C_MAP_DEFINE(quick_now_map, quick_now, 0, 0);
 
 static void test_sub_addresses(void)
 {
@@ -282,6 +291,20 @@ static void test_sub_addresses(void)
     CHECK(put("\x03", 1) == 1 && var[0] == 3 && bench_get(OUR, b, 2) == 2 && b[0] == 3 && b[1] == 2);
     nacts = 0;
     done_with();
+    fresh(&quick_map, 0);
+    CHECK(bench_start(OUR, 0) == 1 && nacts == 0);
+    bench_stop_condition();
+    CHECK(acted(1, KW_I2C_OP_CMD, 0, 0));
+    CHECK(put("\x01", 1) == 0 && st(KW_I2C_FAIL_LENGTH) == 1u && acted(0, 0, 0, 0));
+    done_with();
+    fresh(&quick_now_map, 0);
+    CHECK(bench_start(OUR, 0) == 1 && acted(1, KW_I2C_OP_CMD, 0, 0));
+    bench_stop_condition();
+    CHECK(acted(0, 0, 0, 0));
+    act_answer = KW_EPERM;
+    CHECK(bench_start(OUR, 0) == 0 && acted(1, KW_I2C_OP_CMD, 0, 0) && st(KW_I2C_FAIL_REFUSED) == 1u);
+    bench_stop_condition();
+    done_with();
 }
 
 /* ---- the ready-made actions ----------------------------------------------------------------------------------------------- */
@@ -300,6 +323,7 @@ static const struct kw_i2c_line ready[] = {
     { .sub = 8, .flags = KW_I2C_L_W, .fn = kw_i2c_act_notify, .obj = NULL, .aux = 1 },
     { .sub = 9, .flags = KW_I2C_L_W | KW_I2C_L_NOW | KW_I2C_L_HOLD, .fn = kw_i2c_act_sem, .obj = &sem },
     { .sub = 10, .span = 1, .len = 2, .flags = KW_I2C_L_W | KW_I2C_L_HOLD, .mem = pair, .fn = kw_i2c_act_sem, .obj = &sem },
+    { .sub = 12, .len = 3, .flags = KW_I2C_L_W | KW_I2C_L_HOLD | KW_I2C_L_VAR, .fn = kw_i2c_act_msgq, .obj = &msgq },
 };
 KW_I2C_MAP_DEFINE(ready_map, ready, 1, 0);
 
@@ -321,6 +345,18 @@ static void too_late(void)
     stale = kw_i2c_map_held(&P);
     bench_pass_ms(KW_CFG_I2C_TARGET_HOLD_MS + 3u);
     CHECK(kw_i2c_map_held(&P) == 0u && kw_i2c_map_reply(&P, stale, KW_OK, "zz", 2) == KW_ENOENT);
+    q_n = 0;
+}
+
+/* A thread that answers every message, with the token that the message has. */
+static uint32_t early;
+static void answer_both(void)
+{
+    uint32_t token = kw_i2c_map_held(&P);
+
+    CHECK(token != 0u && early != token && q.rec.token == token);
+    CHECK(kw_i2c_map_reply(&P, early, KW_OK, "zz", 2) == KW_ENOENT && kw_i2c_map_held(&P) == token);
+    CHECK(kw_i2c_map_reply(&P, token, KW_OK, "ab", 2) == KW_OK);
     q_n = 0;
 }
 
@@ -362,6 +398,14 @@ static void test_actions(void)
     CHECK(get(7, b, 3) == 3 && b[1] == 'a' && q.rec.token == stale);
     bench_on_hold = bench_error;
     CHECK(put("\x06\x01\x02", 3) == 2 && st(KW_I2C_FAIL_ABORT) == 1u && kw_i2c_map_held(&P) == 0u);
+    /* a value that is complete only at STOP has nobody who waits: its message cannot answer the next question */
+    CHECK(put("\x0C\x01", 2) == 2 && q_n == 1 && q.rec.sub == 12u && q.rec.len == 1u && q.rec.token == 0u);
+    early = q.rec.token;
+    q_n = 0;
+    bench_on_hold = answer_both;
+    CHECK(get(7, b, 3) == 3 && b[1] == 'a' && b[2] == 'b');
+    CHECK(put("\x04\x0A\x0B\x0C", 4) == 4 && q.rec.token == 0u);                   /* a line without KW_I2C_L_HOLD */
+    q_n = 0;
     /* a controller that cannot hold */
     DATA->bus.tcaps &= (uint8_t)~KW_I2C_TCAP_HOLD;
     CHECK(get(6, b, 2) == 0 && kw_i2c_map_reply(&P, P.tok, KW_OK, "ab", 2) == KW_ENOENT);
@@ -410,12 +454,19 @@ static void test_threads(void)
     extra.line = (struct kw_i2c_line){ .sub = 0x02, .len = 1, .flags = KW_I2C_L_RW, .mem = &one };
     one = 0x99;
     CHECK(put("\x02", 1) == 1 && kw_i2c_map_add(&plain_map, &extra) == KW_OK);
+    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_EBUSY && extra.next == NULL);
     CHECK(bench_get(OUR, b, 2) == 2 && b[0] == 0x99 && b[1] == 0x11);
     CHECK(put("\x01\x71\x72\x73", 4) == 4 && one == 0x72 && cells[1] == 0x71 && cells[2] == 0x11 && cells[3] == 0x73);
     nacts = 0;
     CHECK(put("\x02", 1) == 1 && kw_i2c_map_remove(&plain_map, &extra) == KW_OK &&
           kw_i2c_map_remove(&plain_map, &extra) == KW_ENOENT);
     CHECK(bench_get(OUR, b, 1) == 1 && b[0] == 0x11);
+    /* a controller that asks again and again until the line is there: a refused address has no END */
+    extra.line.sub = 0x90;
+    CHECK(put("\x90", 1) == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u && bench_get(OUR, b, 1) == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
+    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_OK && bench_get(OUR, b, 1) == 1 && b[0] == one);
+    CHECK(kw_i2c_map_remove(&plain_map, &extra) == KW_OK);
+    extra.line.sub = 0x02;
     /* removed in the middle of a write to it: the memory is not touched again */
     extra.line.span = 3;
     extra.line.mem = b;

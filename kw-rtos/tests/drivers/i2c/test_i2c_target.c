@@ -204,6 +204,14 @@ static void test_addresses(void)
     CHECK(kw_i2c_target_unregister(BUS, &T1) == KW_OK);
     T1.flags = KW_I2C_TGT_GENCALL;                  /* two would answer to it */
     CHECK(kw_i2c_target_register(BUS, &T1) == KW_EBUSY);
+    T1.flags = 0;                                   /* also when address 0 is an own address of one */
+    T1.addr = 0;
+    CHECK(kw_i2c_target_register(BUS, &T1) == KW_EBUSY);
+    T1.addr = 0x02;
+    T1.mask = 0x03;
+    CHECK(kw_i2c_target_register(BUS, &T1) == KW_EBUSY);
+    T1.addr = A1;
+    T1.mask = 0;
     T1.flags = 0x80;
     CHECK(kw_i2c_target_register(BUS, &T1) == KW_EINVAL);
     CHECK(kw_i2c_target_unregister(BUS, &t3) == KW_OK);
@@ -364,6 +372,25 @@ static void test_hold_limit(void)
 }
 
 /* The bus breaks off and the answer comes before the handler has seen it: it goes nowhere, least of all to the next address. */
+/* The token that comes with END names no hold: a handler that passes it on all the same does not answer the next exchange. */
+static uint32_t end_token;
+static void answer_with_end_token(void)
+{
+    CHECK(S1.token != end_token && kw_i2c_target_reply(BUS, end_token, KW_I2C_T_ACK, NULL, 0) == KW_ENOENT);
+    CHECK(DATA->held != 0u && kw_i2c_target_reply(BUS, S1.token, KW_I2C_T_ACK, S1.out, 1) == KW_OK);
+}
+static void test_end_token(void)
+{
+    two_targets();
+    CHECK(bench_put(A1, "\5", 1, 1) == 1);
+    end_token = S1.token;
+    S1.start = KW_I2C_T_HOLD;
+    bench_on_hold = answer_with_end_token;
+    CHECK(bench_start(A1, 1) == 1 && bench_read(0) == 0xD0);
+    bench_stop_condition();
+    quiet();
+}
+
 static void answer_behind_error(void)
 {
     uint32_t key = kw_irq_lock();
@@ -829,6 +856,7 @@ int main(void)
     test_holds();
     test_hold_limit();
     test_answer_behind_error();
+    test_end_token();
     test_errors();
     test_both_roles();
     test_power();

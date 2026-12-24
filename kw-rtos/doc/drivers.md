@@ -620,7 +620,9 @@ r = kw_i2c_map_bind(&port, &my_map, bus, 0x48, stage, sizeof stage);
 - 길이가 변하는 값은 `KW_I2C_L_VAR`, 개수 바이트가 앞에 오면 `KW_I2C_L_COUNT`, 교환이 끝난 뒤에만 받아들이려면 `KW_I2C_L_AT_END`다. 검사 바이트는 맵의 `.check`에 준다. `kw_i2c_check_sum8`(합)과 `kw_i2c_check_pec`(SMBus PEC)가 있다.
 - 서브 어드레스가 4바이트보다 길거나 규칙이 다르면 `.find`에 자기 해석 함수를 준다.
 - 조용히 버리는 것은 없다. 모르는 서브 어드레스, 권한 없음, 길이 오류, 거절, 검사 오류, 끊긴 교환을 `port.stat[]`가 센다. `.fail`에 함수를 주면 그때마다 불린다.
-- 맵 하나를 여러 주소와 여러 컨트롤러가 함께 써도 된다. 처리 함수의 자기 코드를 앞에 두려면 `kw_i2c_map_bind_target()`을 쓴다.
+- 검사 바이트가 있는 맵에서 명령(`len` 0)은 그 검사 바이트가 맞을 때 동작한다. 검사 바이트 없이 끝나면 길이 오류로 센다. 서브 어드레스가 0바이트인 맵에서는 주소만 오는 교환이 명령이다(SMBus quick command).
+- 메시지의 `token`이 0이면 답을 기다리는 쪽이 없다. STOP에서야 끝난 값(`KW_I2C_L_VAR` 등)이 그렇다. 모든 메시지에 `kw_i2c_map_reply()`를 불러도 다음 교환의 답이 되지 않는다.
+- 맵 하나를 여러 주소와 여러 컨트롤러가 함께 써도 된다. 처리 함수의 자기 코드를 앞에 두려면 `kw_i2c_map_bind_target()`을 쓴다. 서브 어드레스의 길이가 변하는 프로토콜, SMBus block process call, 페이지가 도는 직렬 EEPROM을 공개 헤더만으로 만든 예가 `tests/drivers/i2c/test_i2c_custom.c`에 있다.
 
 ### 이벤트로 직접
 

@@ -243,7 +243,8 @@ static int w_done(struct kw_i2c_port *p, struct kw_i2c_txn *x, uint32_t n, int l
         memcpy(mem, data, n);
         data = mem;
     }
-    r = m_verdict(p, m_act(p, KW_I2C_OP_WRITE, data, n));
+    r = m_verdict(p, l->len != 0u || (l->flags & KW_I2C_L_COUNT) ? m_act(p, KW_I2C_OP_WRITE, data, n) :
+                                                                  m_act(p, KW_I2C_OP_CMD, NULL, 0u));
     if (r < 0) {
         w_scratch(p, x, PH_REFUSE);
         return r;
@@ -267,6 +268,22 @@ static int w_run(struct kw_i2c_port *p, struct kw_i2c_txn *x, uint32_t n)
     return r;
 }
 
+/* The sub-address is complete and p->cur its line: what follows is for it. */
+static int w_named(struct kw_i2c_port *p, struct kw_i2c_txn *x)
+{
+    int r = KW_I2C_T_ACK;
+
+    w_begin(p, x);
+    p->n = 1;
+    if (p->ph == PH_CMD && (p->cur->flags & KW_I2C_L_NOW)) {
+        p->n = 0;
+        r = m_verdict(p, m_act(p, KW_I2C_OP_CMD, NULL, 0u));
+        if (r < 0)
+            w_scratch(p, x, PH_REFUSE);
+    }
+    return r;
+}
+
 static int ev_rx(struct kw_i2c_port *p, struct kw_i2c_txn *x)
 {
     const struct kw_i2c_map *m = p->map;
@@ -281,17 +298,7 @@ static int ev_rx(struct kw_i2c_port *p, struct kw_i2c_txn *x)
             m_fail(p, KW_I2C_FAIL_UNKNOWN);
             break;
         }
-        w_begin(p, x);
-        if (p->ph != PH_CMD)
-            return KW_I2C_T_ACK;
-        p->n = 1;
-        if (!(p->cur->flags & KW_I2C_L_NOW))
-            return KW_I2C_T_ACK;
-        p->n = 0;
-        r = m_verdict(p, m_act(p, KW_I2C_OP_CMD, NULL, 0u));
-        if (r < 0)
-            break;
-        return r;
+        return w_named(p, x);
     case PH_CNT:
         n = p->stage[0];
         if (n > l->len) {
@@ -349,7 +356,8 @@ static void w_end(struct kw_i2c_port *p, struct kw_i2c_txn *x, uint32_t n)
         chk = m_chk(p->map, l);
         if ((l->flags & (KW_I2C_L_VAR | KW_I2C_L_COUNT)) == KW_I2C_L_VAR && n > chk)
             (void)w_done(p, x, n - chk, 1);
-        else if (n != 0u || (l->flags & KW_I2C_L_COUNT))        /* also a count byte without all its data */
+        else if (n != 0u || (l->flags & KW_I2C_L_COUNT) ||      /* also a count byte without all its data, */
+                 (l->len == 0u && p->n != 0u && x->status == KW_I2C_END_STOP))  /* a command without its check bytes */
             m_fail(p, KW_I2C_FAIL_LENGTH);
         break;
     case PH_PEND:
@@ -456,6 +464,10 @@ static int ev_start(struct kw_i2c_port *p, struct kw_i2c_txn *x)
     const struct kw_i2c_map *m = p->map;
 
     p->addr = (uint8_t)(x->addr << 1 | read);
+    if (p->stale) {
+        p->stale = 0;
+        m_seek(p);
+    }
     if (m->sub_len == 0u)
         m_decode(p);
     if (read)
@@ -464,10 +476,9 @@ static int ev_start(struct kw_i2c_port *p, struct kw_i2c_txn *x)
         p->ph = PH_SUB;
         x->buf = p->key;
         x->len = m->sub_len;
-    } else {
-        w_begin(p, x);
+        return KW_I2C_T_ACK;
     }
-    return KW_I2C_T_ACK;
+    return w_named(p, x);
 }
 
 static void ev_end(struct kw_i2c_port *p, struct kw_i2c_txn *x)
@@ -506,6 +517,7 @@ int kw_i2c_map_event(void *port, uint32_t event, struct kw_i2c_txn *x)
         r = r_begin(p, x, 0);
         break;
     default:
+        p->tok = 0;                             /* nothing can be held any more: who gets it has nobody to answer */
         ev_end(p, x);
         break;
     }
@@ -518,6 +530,7 @@ KW_EXPORT(i2c_map, kw_i2c_map_event);
 int kw_i2c_map_reply(struct kw_i2c_port *p, uint32_t token, int verdict, const void *data, uint32_t len)
 {
     const struct kw_i2c_map *m = p->map;
+    const struct kw_device *bus;
     const struct kw_i2c_line *l;
     uint32_t key = kw_spin_lock(&m->d->lock);
     int r = verdict < 0 ? KW_I2C_T_NACK : KW_I2C_T_ACK;
@@ -548,18 +561,20 @@ int kw_i2c_map_reply(struct kw_i2c_port *p, uint32_t token, int verdict, const v
         buf = p->key;                           /* what follows goes nowhere */
         n = 1;
     }
+    bus = p->bus;                               /* behind the lock the port may be bound anew */
     kw_spin_unlock(&m->d->lock, key);
     /* Between the two locks the hold may have run out: then END has come, and this token is refused. */
-    return kw_i2c_target_reply(p->bus, token, r, buf, n);
+    return kw_i2c_target_reply(bus, token, r, buf, n);
 }
 KW_EXPORT(i2c_map, kw_i2c_map_reply);
 
 uint32_t kw_i2c_map_held(struct kw_i2c_port *p)
 {
-    uint32_t key = kw_spin_lock(&p->map->d->lock);
+    const struct kw_i2c_map *m = p->map;
+    uint32_t key = kw_spin_lock(&m->d->lock);
     uint32_t token = p->held ? p->tok : 0u;
 
-    kw_spin_unlock(&p->map->d->lock, key);
+    kw_spin_unlock(&m->d->lock, key);
     return token;
 }
 KW_EXPORT(i2c_map, kw_i2c_map_held);
@@ -640,8 +655,9 @@ int kw_i2c_map_bind_target(struct kw_i2c_port *p, const struct kw_i2c_map *m, co
             !line_ok(l) || (!m_is_run(m, l) && m_room(m, l) > stage_len))
             return KW_EINVAL;
     }
-    memset(p, 0, sizeof *p);
+    /* A thread may be late with an answer to the time before: kw_i2c_map_reply() finds a map at every moment. */
     p->map = m;
+    memset(&p->bus, 0, sizeof *p - offsetof(struct kw_i2c_port, bus));
     p->bus = bus;
     p->stage = stage;
     p->stage_len = (uint16_t)stage_len;
@@ -685,18 +701,23 @@ KW_EXPORT(i2c_map, kw_i2c_map_unbind);
 /* ---- added lines --------------------------------------------------------------------------------------------- */
 int kw_i2c_map_add(const struct kw_i2c_map *m, struct kw_i2c_dline *dl)
 {
+    const struct kw_i2c_dline *d;
     struct kw_i2c_port *p;
     uint32_t key, outer;
 
     if (!line_ok(&dl->line))
         return KW_EINVAL;
     outer = lock_all(m, &key);
+    for (d = m->d->dyn; d != NULL; d = d->next)
+        if (d == dl) {                          /* a second time would close the list to a ring */
+            unlock_all(m, outer, key);
+            return KW_EBUSY;
+        }
     dl->next = m->d->dyn;
     m->d->dyn = dl;
     m_list(m);
     for (p = m->d->ports; p != NULL; p = p->next)
-        if (p->ph == PH_IDLE)                   /* else from its next sub-address on */
-            m_seek(p);
+        p->stale = 1;                           /* looked up again by the next START */
     unlock_all(m, outer, key);
     return KW_OK;
 }
@@ -853,7 +874,7 @@ int kw_i2c_act_msgq(const struct kw_i2c_line *l, struct kw_i2c_acc *a)
     if (item > sizeof u || offsetof(struct kw_i2c_rec, data) + n > item)
         return KW_EINVAL;
     u.rec.port = a->port;
-    u.rec.token = a->port->tok;
+    u.rec.token = (l->flags & KW_I2C_L_HOLD) ? a->port->tok : 0u;
     u.rec.sub = a->sub;
     u.rec.len = a->len;
     u.rec.op = a->op;

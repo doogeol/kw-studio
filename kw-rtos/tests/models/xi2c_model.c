@@ -441,11 +441,15 @@ static void on_write(struct kw_regfile *f, uint32_t at, uint32_t old, uint32_t v
     } else if (at == STATUS && (v & S_T_ENDS) && !(get(m, STATUS) & S_T_ENDS)) {
         m->t_info &= ~S_T_DROP;
     } else if (at == TDATA) {
+        if (!m->t_tx && (get(m, STATUS) & S_T_ERR))
+            return;                 /* the error has come between the look of the driver at STATUS and its answer */
         if (!m->t_tx)
             bad(m, "xi2c: TDATA written although no byte is needed", v);
         m->t_tx = 0;
         m->t_loaded = 1;
     } else if (at == TACK) {
+        if (!m->t_addr && !m->t_rx && (get(m, STATUS) & S_T_ERR))
+            return;                 /* as above */
         if (!m->t_addr && !m->t_rx)
             bad(m, "xi2c: TACK without an address or a byte", v);
         m->t_addr = m->t_rx = 0;

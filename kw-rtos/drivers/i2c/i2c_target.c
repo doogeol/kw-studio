@@ -9,12 +9,18 @@
 #include "devicetree_generated.h"
 
 #if KW_CFG_I2C_TARGET
-/* The hold is over. Its token never matches again. */
+/* The token that the handler has seen never matches again. */
+static void t_new_token(struct kw_i2c_bus *b)
+{
+    if (++b->t.token == 0u)
+        b->t.token = 1u;
+}
+
+/* The hold is over. */
 static void t_unhold(struct kw_i2c_bus *b)
 {
     b->t.st &= (uint8_t)~KW_I2C_TST_HELD;
-    if (++b->t.token == 0u)
-        b->t.token = 1u;
+    t_new_token(b);
     (void)kw_timer_stop(&b->hold);
 }
 
@@ -132,6 +138,7 @@ static void t_tell_end(struct kw_i2c_bus *b, int status, uint32_t n)
     x->len = (uint16_t)n;
     x->status = (int8_t)status;
     (void)t->fn(t->arg, KW_I2C_TEV_END, x);
+    t_new_token(b);             /* a handler that has passed it on all the same does not answer the next exchange with it */
 }
 
 void kw_i2c_target_end(const struct kw_device *dev, int status, uint32_t unsent)
@@ -287,6 +294,12 @@ static uint32_t t_needs(const struct kw_i2c_target *t)
            ((t->flags & KW_I2C_TGT_WAKE) ? KW_I2C_TCAP_WAKE : 0u);
 }
 
+/* A general call is meant for t: it asked for it, or address 0 is one of its own. */
+static int t_general(const struct kw_i2c_target *t)
+{
+    return (t->flags & KW_I2C_TGT_GENCALL) || (t->addr & ~(uint32_t)t->mask) == 0u;
+}
+
 int kw_i2c_target_register(const struct kw_device *bus, const struct kw_i2c_target *t)
 {
     struct kw_i2c_bus *b = bus->data;
@@ -307,7 +320,7 @@ int kw_i2c_target_register(const struct kw_device *bus, const struct kw_i2c_targ
         if (o == NULL)
             slot = i;                       /* the lowest free one */
         else if (o == t || ((o->addr ^ t->addr) & ~(uint32_t)(o->mask | t->mask)) == 0u ||
-                 (o->flags & t->flags & KW_I2C_TGT_GENCALL))
+                 (t_general(o) && t_general(t)))
             r = KW_EBUSY;                   /* two would answer to one address */
     }
     if (r == KW_OK && slot == b->tslots)

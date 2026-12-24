@@ -50,7 +50,9 @@
 #define XI2C_ST_T_SLOT(st)  (((st) >> 20) & 3u)     /* RO, with T_ADDR: number of the OWN register */
 #define XI2C_ST_T_MATCH(st) (((st) >> 24) & 0x7Fu)  /* RO, with T_ADDR: the address on the bus */
 #define XI2C_TDATA      0x18u           /* RW, 8 bits, target role: byte received, byte to send */
-#define XI2C_TACK       0x1Cu           /* WO: 0 acknowledges the address or the byte received, 1 refuses it */
+#define XI2C_TACK       0x1Cu           /* WO: 0 acknowledges the address or the byte received, 1 refuses it. An answer
+                                         * that an error has overtaken (T_ERR, and nothing waits) is ignored, in TDATA, too:
+                                         * no driver can close the time between its look at STATUS and its write */
 #define XI2C_OWN(n)     (0x20u + 4u * (n))  /* RW, n = 0 to 3: own address in bits 6:0, address bits not compared in 14:8 */
 #define XI2C_OWN_ON         KW_BIT(15)
 #define XI2C_OWN_GC         KW_BIT(16)  /* answer to a write to address 0, too */

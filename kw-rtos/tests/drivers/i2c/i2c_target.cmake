@@ -15,6 +15,11 @@ kw_add_host_test(drivers_i2c_examples VARIANTS c01 c02 c04 c04-swlock COMPONENTS
                  SOURCES test_i2c_examples.c ${KW_ROOT}/samples/i2c_target/examples.c ${world} ${KW_TEST_POOL}
                  CONFIG KW_CFG_I2C_TARGET=1 KW_CFG_I2C_TARGET_SLOTS=4 KW_CFG_I2C_MAP=1 DEFINES I2C_ON_KERNEL=1)
 
+# Protocols unlike the examples, written with the public headers only, and answers that race with STOP, time-out and unregister.
+kw_add_host_test(drivers_i2c_custom VARIANTS c01 c02 c04 c04-swlock COMPONENTS kernel work arch arch_kernel arch_common soc ${bus}
+                 SOURCES test_i2c_custom.c ${world} ${KW_TEST_POOL}
+                 CONFIG KW_CFG_I2C_TARGET=1 KW_CFG_I2C_TARGET_SLOTS=4 KW_CFG_I2C_MAP=1 DEFINES I2C_ON_KERNEL=1)
+
 # Negative controls: a late answer that reaches the next question, and a line that goes while its memory is still written.
 kw_add_host_test(drivers_i2c_target_control ${target} EXPECT FAIL)
 kw_plant_defect(any_token ${KW_ROOT}/drivers/i2c/i2c_target.c "b->t.token == token)" "token != 0u)")
