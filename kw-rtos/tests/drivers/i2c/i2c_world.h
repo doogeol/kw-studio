@@ -46,6 +46,10 @@ int  other_start(uint32_t addr, int read);
 int  other_write(uint32_t byte);
 int  other_read(int ack);
 void other_stop(void);
+/* The same as START, WRITE, READ and STOP above, but the caller goes on at once: other_wait() is the end of it. other_begin()
+ * with XI2C_EXT_ERROR breaks an exchange off inside a byte, whatever it waits for. */
+void other_begin(enum xi2c_model_ext what, uint32_t arg);
+int  other_wait(void);
 
 #if KW_CFG_DRIVER_MODULES
 /* The second bus and its loadable driver: at most 8 bytes and 2 messages, no message of length 0, at least 1000 Hz. */
@@ -54,15 +58,21 @@ extern const struct kw_driver i2cbasic_drv;
 extern uint32_t i2cbasic_xfers;
 #endif
 
-/* A target that keeps a record. */
+#if KW_CFG_I2C_TARGET
+/* A target that keeps a record. It takes and gives one byte at a time. */
 struct recorder {
-    char log[128];                  /* "W" "w05" (received) "R" "r" (next byte asked for) "P"; "!" outside a handler */
+    struct kw_i2c_target tgt;       /* made by recorder_init() */
+    char log[128];                  /* "W" "w05" (received) "R" (with the first byte) "r" (next byte asked for); how it ended:
+                                     * "P" STOP, "S" repeated START, "E" error, "T" time-out; "!" outside a handler */
     uint8_t reply;                  /* next byte to send, counts up */
-    uint8_t refuse_start;           /* answer WRITE_REQUESTED with an error */
+    uint8_t refuse_start;           /* refuse the address */
     uint8_t refuse_at;              /* refuse this received byte, counted from 1; 0: none */
     uint8_t received;
+    uint8_t out, in;                /* the block */
+    uint16_t count;                 /* x->count of the last END */
 };
-int recorder_cb(void *arg, uint32_t event, uint8_t *val);
+void recorder_init(struct recorder *r, uint32_t addr);
+#endif
 
 /* Runs the cases that both suites have. Device i2c0 is ready. */
 void i2c_cases(void);

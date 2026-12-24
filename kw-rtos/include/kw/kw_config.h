@@ -465,10 +465,48 @@
 #endif
 
 /* @kwopt KW_CFG_I2C_TARGET bool
- * Target (slave) mode of the I2C class: a register interface that another controller on the bus reads
- * and writes. Cost when on: about 250 B of code in the core and 290 B in a driver, 8 B of RAM per bus. */
+ * Target (slave) role of the I2C class: other controllers on the bus write to and read from this system,
+ * which serves them in the interrupt handler (kw_i2c_target_register()). Cost when on, Cortex-M3: about
+ * 1.6 KB of code in the class, 0.9 KB in a driver, 96 B of RAM per bus, also where the image has the
+ * driver and no target: such an image sets 0. 0: no byte of it. */
 #ifndef KW_CFG_I2C_TARGET
 #define KW_CFG_I2C_TARGET 0
+#endif
+
+/* @kwopt KW_CFG_I2C_TARGET_SLOTS int 1..8
+ * Most own addresses per I2C controller in the target role; a controller may have fewer. 4 B of RAM each,
+ * per bus. */
+#ifndef KW_CFG_I2C_TARGET_SLOTS
+#define KW_CFG_I2C_TARGET_SLOTS 2
+#endif
+
+/* @kwopt KW_CFG_I2C_TARGET_HOLD_MS int 1..60000
+ * Milliseconds that a target may hold the clock line of the bus, if its struct kw_i2c_target does not
+ * say so itself. Nobody else can use the bus meanwhile. Afterwards the rest of the exchange is refused. */
+#ifndef KW_CFG_I2C_TARGET_HOLD_MS
+#define KW_CFG_I2C_TARGET_HOLD_MS 25
+#endif
+
+/* @kwopt KW_CFG_I2C_MAP bool
+ * Sub-addresses for I2C targets (kw/drivers/i2c_map.h): a table says what each one is, memory, a function
+ * in the interrupt handler or an event for a thread. Needs KW_CFG_I2C_TARGET=1. Cost when used, Cortex-M3:
+ * about 2.7 KB of code and 40 to 180 B for each ready-made action or check that a table names; RAM: 68 B
+ * per own address and its stage, 20 B per map. */
+#ifndef KW_CFG_I2C_MAP
+#define KW_CFG_I2C_MAP 0
+#endif
+
+/* @kwopt KW_CFG_I2C_MAP_SUB_MAX int 1..16
+ * Most bytes of a sub-address. Above 4 the map brings its own decoder. Bytes of RAM per own address. */
+#ifndef KW_CFG_I2C_MAP_SUB_MAX
+#define KW_CFG_I2C_MAP_SUB_MAX 4
+#endif
+
+/* @kwopt KW_CFG_I2C_REC_MAX int 16..256
+ * Longest message in bytes, head included, that kw_i2c_act_msgq() puts into a queue: 16 bytes and the
+ * data. The interrupt handler builds it on its stack. */
+#ifndef KW_CFG_I2C_REC_MAX
+#define KW_CFG_I2C_REC_MAX 48
 #endif
 
 /* @kwopt KW_CFG_I2C_TIMEOUT_MS int 1..60000
@@ -896,6 +934,11 @@
 #endif
 #if KW_CFG_TICK_FROM_SYSTIMER && (!KW_CFG_DRIVER_MODEL || KW_CFG_NUM_CORES > 1 || KW_CFG_TICKLESS)
 #error "KW_CFG_TICK_FROM_SYSTIMER=1: the tick comes from a device: it needs KW_CFG_DRIVER_MODEL=1, one core and KW_CFG_TICKLESS=0"
+#endif
+
+/* I2C */
+#if KW_CFG_I2C_MAP && !KW_CFG_I2C_TARGET
+#error "KW_CFG_I2C_MAP=1 needs KW_CFG_I2C_TARGET=1: a map is the handler of a target"
 #endif
 
 /* eMMC */

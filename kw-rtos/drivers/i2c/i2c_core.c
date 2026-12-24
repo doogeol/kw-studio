@@ -1,4 +1,4 @@
-/* Class core "i2c": the lock of a bus, the checks of a transfer, the registry of the target role. */
+/* Class core "i2c": the lock of a bus and the checks of a transfer. The target role is in i2c_target.c. */
 #include <kw/drivers/i2c.h>
 #include <kw/class.h>
 #include <kw/kw_export.h>
@@ -67,11 +67,14 @@ int kw_i2c_bus_init(const struct kw_device *dev, uint32_t hz, uint32_t caps, uin
 {
     struct kw_i2c_bus *b = dev->data;
 
-    (void)kw_drv_class_part(dev, sizeof *b, &b->lock);      /* the lock is the only kernel object in it */
+    (void)kw_drv_class_part(dev, sizeof *b, &b->lock);      /* kw_i2c_target_init() creates the timer */
     b->timeout_ms = KW_CFG_I2C_TIMEOUT_MS;
     b->max_len = (uint16_t)max_len;
     b->max_msgs = (uint8_t)max_msgs;
     b->caps = (uint8_t)caps;
+#if KW_CFG_I2C_TARGET
+    b->tslots = 0;                          /* until kw_i2c_target_init(): the driver before may have had the role */
+#endif
     return i2c_speed(dev, hz);
 }
 
@@ -98,6 +101,10 @@ int kw_i2c_transfer(const struct kw_device *bus, uint16_t addr, const struct kw_
         else if (b->max_len != 0u && msgs[i].len > b->max_len)
             r = KW_ENOTSUP;
     }
+#if KW_CFG_I2C_TARGET
+    if (r == KW_OK && kw_i2c_target_active(b))
+        r = KW_EBUSY;                       /* at once, without the time that a driver gives a busy bus */
+#endif
     if (r == KW_OK)
         r = kw_i2c_ctlr_xfer(bus, addr, msgs, num);
     kw_i2c_unlock(bus);
@@ -177,110 +184,6 @@ int kw_i2c_recover(const struct kw_device *bus)
 }
 KW_EXPORT(i2c, kw_i2c_recover);
 
-/* ---- target role ------------------------------------------------------------------------------------------------ */
-#if KW_CFG_I2C_TARGET
-int kw_i2c_bus_has_target(const struct kw_device *dev)
-{
-    return ((const struct kw_i2c_bus *)dev->data)->target_cb != NULL;
-}
-
-int kw_i2c_target_event(const struct kw_device *dev, uint32_t event, uint8_t *val)
-{
-    const struct kw_i2c_bus *b = dev->data;
-
-    if (b->target_cb == NULL)
-        return event == KW_I2C_TARGET_WRITE_REQUESTED || event == KW_I2C_TARGET_WRITE_RECEIVED ? KW_ENODEV : KW_OK;
-    return b->target_cb(b->target_arg, event, val);
-}
-
-int kw_i2c_target_register(const struct kw_device *bus, uint16_t own_addr, kw_i2c_target_cb_t cb, void *arg)
-{
-    struct kw_i2c_bus *b = bus->data;
-    int r;
-
-    if (own_addr > 0x7Fu || cb == NULL)
-        return KW_EINVAL;
-    r = kw_i2c_lock(bus);
-    if (r != KW_OK)
-        return r;
-    if (!(b->caps & KW_I2C_CAP_TARGET))
-        r = KW_ENOTSUP;
-    else if (b->target_cb != NULL)
-        r = KW_EBUSY;
-    else
-        r = kw_dev_get(bus);                /* until target_drop(): the driver stays */
-    if (r == KW_OK) {
-        b->target_arg = arg;
-        b->target_cb = cb;                  /* before the first event can come */
-        r = kw_i2c_ctlr_target_enable(bus, own_addr);
-        if (r != KW_OK) {
-            b->target_cb = NULL;
-            kw_dev_put(bus);
-        }
-    }
-    kw_i2c_unlock(bus);
-    return r;
-}
-KW_EXPORT(i2c, kw_i2c_target_register);
-
-/* Unregisters the target of the bus if its callback or argument lies in [lo, hi). KW_OK; KW_EINVAL: no such target. */
-static int target_drop(const struct kw_device *bus, uintptr_t lo, uintptr_t hi)
-{
-    struct kw_i2c_bus *b = bus->data;
-    int r = KW_EINVAL;
-
-    /* A bus with a target has been probed, so its mutex exists; and it is ready, but for the moment in which a suspend()
-     * is being refused. So the state is not asked. */
-    if (b == NULL || b->target_cb == NULL)
-        return KW_EINVAL;
-    r = kw_drv_mutex_lock(&b->lock);
-    if (r != KW_OK)
-        return r;
-    r = KW_EINVAL;
-    if (b->target_cb != NULL && ((uintptr_t)b->target_cb - lo < hi - lo || (uintptr_t)b->target_arg - lo < hi - lo)) {
-        r = kw_i2c_ctlr_target_disable(bus);    /* no handler is inside the callback from here on */
-        b->target_cb = NULL;
-        kw_dev_put(bus);
-    }
-    kw_drv_mutex_unlock(&b->lock);
-    return r;
-}
-
-int kw_i2c_target_unregister(const struct kw_device *bus)
-{
-    return target_drop(bus, 0u, UINTPTR_MAX);
-}
-KW_EXPORT(i2c, kw_i2c_target_unregister);
-#else
-int kw_i2c_bus_has_target(const struct kw_device *dev) { (void)dev; return 0; }
-
-int kw_i2c_target_register(const struct kw_device *bus, uint16_t own_addr, kw_i2c_target_cb_t cb, void *arg)
-{
-    (void)bus; (void)own_addr; (void)cb; (void)arg;
-    return KW_ENOTSUP;
-}
-KW_EXPORT(i2c, kw_i2c_target_register);
-
-int kw_i2c_target_unregister(const struct kw_device *bus) { (void)bus; return KW_ENOTSUP; }
-KW_EXPORT(i2c, kw_i2c_target_unregister);
-#endif
-
-#if KW_CFG_MODULES
-uint32_t kw_i2c_target_purge(uintptr_t lo, uintptr_t hi)
-{
-    uint32_t n = 0;
-#if KW_CFG_I2C_TARGET
-    uint32_t i;
-
-    for (i = 0; i < KW_DT_NUM_DEVICES; i++)
-        if (kw_dev_class[i] == KW_CLASS_I2C)
-            n += target_drop(kw_devices[i], lo, hi) == KW_OK;
-#endif
-    (void)lo; (void)hi;
-    return n;
-}
-#endif
-
 /* ---- drivers in modules ---------------------------------------------------------------------------------------- */
 #if KW_CFG_DRIVER_MODULES
 /* A function of its own, so that its export key covers what such a driver compiles in: the table and the class part. */
@@ -293,8 +196,4 @@ KW_EXPORT_ATTR(i2c_drv, kw_i2c_driver_register, kw_i2c_driver_register, "uses=kw
 KW_EXPORT(i2c_drv, kw_i2c_bus_init);
 KW_EXPORT(i2c_drv, kw_i2c_bus_lock);
 KW_EXPORT(i2c_drv, kw_i2c_bus_unlock);
-KW_EXPORT(i2c_drv, kw_i2c_bus_has_target);
-#if KW_CFG_I2C_TARGET
-KW_EXPORT(i2c_drv, kw_i2c_target_event);
-#endif
 #endif

@@ -21,9 +21,9 @@ kw_add_host_test(drivers_empty_builtin ${empty} CONFIG KW_CFG_DRIVER_MODULES=0)
 set(holds VARIANTS c01 SOURCES ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc DTS full)
 set(dts ${CMAKE_CURRENT_SOURCE_DIR}/holds.overlay.dts)
 kw_add_host_test(drivers_holds ${holds} DT_OVERLAYS ${dts} ${CMAKE_CURRENT_SOURCE_DIR}/holds_mod.overlay.dts DT_MODULES hotmod
-                 CONFIG KW_CFG_DRIVER_MODULES=1)
-kw_add_host_test(drivers_holds_builtin ${holds} DT_OVERLAYS ${dts} CONFIG KW_CFG_DRIVER_MODULES=0)
-kw_add_host_test(drivers_holds_control ${holds} DT_OVERLAYS ${dts} CONFIG KW_CFG_DRIVER_MODULES=0 EXPECT FAIL)     # see below
+                 CONFIG KW_CFG_DRIVER_MODULES=1 KW_CFG_I2C_TARGET=1)
+kw_add_host_test(drivers_holds_builtin ${holds} DT_OVERLAYS ${dts} CONFIG KW_CFG_DRIVER_MODULES=0 KW_CFG_I2C_TARGET=1)
+kw_add_host_test(drivers_holds_control ${holds} DT_OVERLAYS ${dts} CONFIG KW_CFG_DRIVER_MODULES=0 KW_CFG_I2C_TARGET=1 EXPECT FAIL)     # see below
 foreach(area drivers_holds drivers_holds_builtin drivers_holds_control)
   get_target_property(files host_${area}_c01.normal SOURCES)
   list(FILTER files EXCLUDE REGEX "/drivers/(timer|serial|i2c|dma)/[^/]*$")

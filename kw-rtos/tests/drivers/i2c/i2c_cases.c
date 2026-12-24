@@ -234,7 +234,12 @@ static void child(void)
 #if KW_CFG_I2C_TARGET
 static struct recorder rec;
 
-static void rec_new(void) { memset(&rec, 0, sizeof rec); rec.reply = 0x30; }
+static void rec_new(void)
+{
+    rec.log[0] = '\0';
+    rec.refuse_start = rec.refuse_at = 0;
+    rec.reply = 0x30;
+}
 static int  rec_is(const char *log)
 {
     int same = strcmp(rec.log, log) == 0;
@@ -247,27 +252,28 @@ static int  rec_is(const char *log)
 
 static void target_role(void)
 {
-    uint8_t refs = kw_dev_i2c0.state->refs, v = 0x55;
+    struct kw_i2c_target other_one = { .fn = NULL, .addr = OWN };
+    uint8_t refs = kw_dev_i2c0.state->refs;
 
     world_fresh();
+    recorder_init(&rec, OWN);
     rec_new();
     CHECK(other_start(OWN, 0) == 0);                        /* nobody is registered: not our address */
     other_stop();
-    CHECK(kw_i2c_target_event(BUS, KW_I2C_TARGET_WRITE_REQUESTED, &v) < 0 &&
-          kw_i2c_target_event(BUS, KW_I2C_TARGET_WRITE_RECEIVED, &v) < 0);
-    CHECK(kw_i2c_target_event(BUS, KW_I2C_TARGET_READ_REQUESTED, &v) == 0 &&
-          kw_i2c_target_event(BUS, KW_I2C_TARGET_READ_PROCESSED, &v) == 0 &&
-          kw_i2c_target_event(BUS, KW_I2C_TARGET_STOP, &v) == 0 && v == 0x55);
-    CHECK(kw_i2c_target_unregister(BUS) == KW_EINVAL);
-    CHECK(kw_i2c_target_register(BUS, 0x80, recorder_cb, &rec) == KW_EINVAL &&
-          kw_i2c_target_register(BUS, OWN, NULL, &rec) == KW_EINVAL);
-    CHECK(kw_i2c_target_register(BUS, OWN, recorder_cb, &rec) == KW_OK && kw_dev_i2c0.state->refs == refs + 1u);
-    CHECK(kw_i2c_target_register(BUS, 0x43, recorder_cb, &rec) == KW_EBUSY && kw_dev_i2c0.state->refs == refs + 1u);
+    CHECK(kw_i2c_target_unregister(BUS, &rec.tgt) == KW_ENOENT && kw_i2c_target_unregister(BUS, NULL) == KW_ENOENT);
+    CHECK(kw_i2c_target_register(BUS, NULL) == KW_EINVAL && kw_i2c_target_register(BUS, &other_one) == KW_EINVAL);
+    other_one.fn = rec.tgt.fn;
+    other_one.addr = 0x80;
+    CHECK(kw_i2c_target_register(BUS, &other_one) == KW_EINVAL);
+    CHECK(kw_i2c_target_register(BUS, &rec.tgt) == KW_OK && kw_dev_i2c0.state->refs == refs + 1u);
+    other_one.addr = OWN;
+    CHECK(kw_i2c_target_register(BUS, &rec.tgt) == KW_EBUSY && kw_i2c_target_register(BUS, &other_one) == KW_EBUSY &&
+          kw_dev_i2c0.state->refs == refs + 1u);
 
     /* the other controller writes */
     CHECK(other_start(OWN, 0) == 1 && other_write(1) == 1 && other_write(2) == 1 && other_write(3) == 1);
     other_stop();
-    CHECK(rec_is("Ww01w02w03P"));
+    CHECK(rec.count == 3u && rec_is("Ww01w02w03P"));
     CHECK(other_start(0x43, 0) == 0);                       /* another address */
     other_stop();
     CHECK(rec_is(""));
@@ -275,29 +281,29 @@ static void target_role(void)
     CHECK(other_start(OWN, 0) == 1 && other_write(7) == 1 && other_write(8) == 0);
     other_stop();
     CHECK(rec_is("Ww07w08P"));
-    rec.refuse_start = 1;                                   /* address acknowledged by the IP, the bytes refused */
-    CHECK(other_start(OWN, 0) == 1 && other_write(7) == 0 && other_write(8) == 0);
+    rec.refuse_start = 1;                                   /* the address is refused: no END, and nothing is left behind */
+    CHECK(other_start(OWN, 0) == 0 && works());
     other_stop();
-    CHECK(rec_is("WP"));
-    CHECK(other_start(OWN, 0) == 1 && other_write(9) == 1);     /* the refusal ended with the STOP */
+    CHECK(rec_is("W"));
+    CHECK(other_start(OWN, 0) == 1 && other_write(9) == 1);
     other_stop();
     CHECK(rec_is("Ww09P"));
     CHECK(other_start(OWN, 0) == 1);                        /* STOP directly behind the address */
     other_stop();
-    CHECK(rec_is("WP"));
+    CHECK(rec.count == 0u && rec_is("WP"));
 
     /* it reads: with an ACK the IP fetches the next byte, which may never be sent */
     CHECK(other_start(OWN, 1) == 1 && other_read(1) == 0x30 && other_read(1) == 0x31);
     other_stop();
-    CHECK(rec.reply == 0x33 && rec_is("RrrP"));
+    CHECK(rec.reply == 0x33 && rec.count == 2u && rec_is("RrrP"));
     CHECK(other_start(OWN, 1) == 1 && other_read(1) == 0x30 && other_read(0) == 0x31);
     other_stop();
-    CHECK(rec.reply == 0x32 && rec_is("RrP"));
+    CHECK(rec.reply == 0x32 && rec.count == 2u && rec_is("RrP"));
 
-    /* register number, repeated START, read: STOP is reported before the next address */
+    /* register number, repeated START, read: the end is reported before the next address, and it is no STOP */
     CHECK(other_start(OWN, 0) == 1 && other_write(0x10) == 1 && other_start(OWN, 1) == 1 && other_read(0) == 0x30);
     other_stop();
-    CHECK(rec_is("Ww10PRP"));
+    CHECK(rec_is("Ww10SRP"));
 
     /* both roles in turn on one controller */
     CHECK(works());
@@ -313,35 +319,39 @@ static void target_role(void)
     other_stop();
     CHECK(rec_is("WP") && works());
 
-    CHECK(kw_i2c_target_unregister(BUS) == KW_OK && kw_dev_i2c0.state->refs == refs);
-    CHECK(kw_i2c_target_unregister(BUS) == KW_EINVAL && kw_dev_i2c0.state->refs == refs);
+    CHECK(kw_i2c_target_unregister(BUS, &other_one) == KW_ENOENT && kw_dev_i2c0.state->refs == refs + 1u);
+    CHECK(kw_i2c_target_unregister(BUS, &rec.tgt) == KW_OK && kw_dev_i2c0.state->refs == refs);
+    CHECK(kw_i2c_target_unregister(BUS, &rec.tgt) == KW_ENOENT && kw_dev_i2c0.state->refs == refs);
     CHECK(other_start(OWN, 0) == 0);
     other_stop();
     CHECK(rec_is(""));
 
     /* unregistered in the middle of an exchange: the rest is refused and nobody is called */
-    CHECK(kw_i2c_target_register(BUS, OWN, recorder_cb, &rec) == KW_OK);
+    CHECK(kw_i2c_target_register(BUS, &rec.tgt) == KW_OK);
     CHECK(other_start(OWN, 0) == 1 && other_write(1) == 1);
-    CHECK(kw_i2c_target_unregister(BUS) == KW_OK && rec_is("Ww01"));
+    CHECK(kw_i2c_target_unregister(BUS, &rec.tgt) == KW_OK && rec_is("Ww01"));
     CHECK(other_write(2) == 0);
     other_stop();
     CHECK(rec_is("") && works());
 
 #if KW_CFG_MODULES
     {
-        uintptr_t cb = (uintptr_t)recorder_cb, arg = (uintptr_t)&rec;
+        uintptr_t fn = (uintptr_t)rec.tgt.fn, arg = (uintptr_t)rec.tgt.arg, obj = (uintptr_t)&other_one;
 
+        other_one.arg = &rec;                               /* object, function and argument lie in three places */
         CHECK(kw_i2c_target_purge(0, UINTPTR_MAX) == 0);
-        CHECK(kw_i2c_target_register(BUS, OWN, recorder_cb, &rec) == KW_OK);
-        CHECK(kw_i2c_target_purge(cb + 1u, cb + 64u) == 0 && kw_i2c_target_purge(arg - 64u, arg) == 0);
-        CHECK(kw_dev_cb_purge(arg + 1u, arg + 2u) == 0 && kw_dev_i2c0.state->refs == refs + 1u);
+        CHECK(kw_i2c_target_register(BUS, &other_one) == KW_OK);
+        CHECK(kw_i2c_target_purge(fn + 1u, fn + 64u) == 0 && kw_i2c_target_purge(arg - 64u, arg) == 0);
+        CHECK(kw_dev_cb_purge(obj - 1u, obj) == 0 && kw_dev_i2c0.state->refs == refs + 1u);
         CHECK(other_start(OWN, 0) == 1);
         other_stop();
         CHECK(rec_is("WP"));
-        CHECK(kw_i2c_target_purge(cb, cb + 1u) == 1 && kw_dev_i2c0.state->refs == refs);        /* the code */
-        CHECK(kw_i2c_target_register(BUS, OWN, recorder_cb, &rec) == KW_OK);
+        CHECK(kw_i2c_target_purge(fn, fn + 1u) == 1 && kw_dev_i2c0.state->refs == refs);        /* the code */
+        CHECK(kw_i2c_target_register(BUS, &other_one) == KW_OK);
         CHECK(kw_dev_cb_purge(arg, arg + 1u) == 1 && kw_dev_i2c0.state->refs == refs);          /* or the data */
-        CHECK(kw_i2c_target_purge(cb, cb + 1u) == 0 && kw_i2c_target_unregister(BUS) == KW_EINVAL);
+        CHECK(kw_i2c_target_register(BUS, &other_one) == KW_OK);
+        CHECK(kw_dev_cb_purge(obj, obj + 1u) == 1 && kw_dev_i2c0.state->refs == refs);          /* or the target itself */
+        CHECK(kw_i2c_target_purge(fn, fn + 1u) == 0 && kw_i2c_target_unregister(BUS, &other_one) == KW_ENOENT);
         CHECK(other_start(OWN, 0) == 0);
         other_stop();
         CHECK(rec_is(""));
@@ -351,11 +361,7 @@ static void target_role(void)
 #else
 static void target_role(void)
 {
-    static struct recorder rec;
-
-    CHECK(kw_i2c_target_register(BUS, OWN, recorder_cb, &rec) == KW_ENOTSUP && kw_i2c_target_unregister(BUS) == KW_ENOTSUP);
-    CHECK(kw_dev_i2c0.state->refs == 0u && kw_i2c_bus_has_target(BUS) == 0);
-    CHECK(other_start(OWN, 0) == 0);
+    CHECK(other_start(OWN, 0) == 0);                        /* nobody can register: not our address */
     other_stop();
 }
 #endif
@@ -371,7 +377,7 @@ static void power(void)
     CHECK(kw_i2c_write(BUS, ADDR, "\x10", 1) == KW_ENODEV && kw_i2c_set_speed(BUS, 100000) == KW_ENODEV);
     CHECK(kw_i2c_set_timeout(BUS, 5) == KW_ENODEV && kw_i2c_recover(BUS) == KW_ENODEV && kw_i2c_lock(BUS) == KW_ENODEV);
 #if KW_CFG_I2C_TARGET
-    CHECK(kw_i2c_target_register(BUS, OWN, recorder_cb, NULL) == KW_ENODEV);
+    CHECK(kw_i2c_target_register(BUS, &rec.tgt) == KW_ENODEV);
 #endif
     CHECK(kw_sim_access_count() == before);
     kw_regfile_set(&hw.regs, XI2C_CLKDIV, 0);               /* the registers lose their contents */
@@ -408,7 +414,10 @@ static void loadable(void)
     CHECK(kw_i2c_write(BASIC, 1, b, 8) == KW_OK && kw_i2c_transfer(BASIC, 1, m, 2) == KW_OK && i2cbasic_xfers == 2u);
     CHECK(kw_i2c_write(BASIC, 1, b, 0) == KW_ENOTSUP && kw_i2c_write(BASIC, 1, b, 9) == KW_ENOTSUP);
     CHECK(kw_i2c_transfer(BASIC, 1, m, 3) == KW_ENOTSUP && i2cbasic_xfers == 2u);
-    CHECK(kw_i2c_recover(BASIC) == KW_ENOTSUP && kw_i2c_target_register(BASIC, 1, recorder_cb, b) == KW_ENOTSUP);
+    CHECK(kw_i2c_recover(BASIC) == KW_ENOTSUP);
+#if KW_CFG_I2C_TARGET
+    CHECK(kw_i2c_target_register(BASIC, &rec.tgt) == KW_ENOTSUP);
+#endif
     CHECK(kw_i2c_set_speed(BASIC, 999) == KW_EINVAL && ((struct kw_i2c_bus *)kw_dev_i2c1.data)->hz == 100000u);
     CHECK(kw_dev_i2c1.state->refs == 0u && ((struct kw_i2c_bus *)kw_dev_i2c1.data)->lock.owner == NULL);
     CHECK(kw_driver_unregister(&i2cbasic_drv) == KW_OK && kw_i2c_write(BASIC, 1, b, 1) == KW_ENODEV);

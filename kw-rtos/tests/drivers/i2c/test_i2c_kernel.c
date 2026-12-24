@@ -156,12 +156,11 @@ static void test_suspend_under_load(void)
 
 /* ---- a target that comes and goes while the other controller talks ------------------------------------------------------ */
 static int registered, late, events;
-static int coming_cb(void *arg, uint32_t event, uint8_t *val)
+static int coming(void *arg, uint32_t event, struct kw_i2c_txn *x)
 {
     uint32_t i;
 
-    (void)arg; (void)event;
-    *val = 0;
+    (void)arg; (void)event; (void)x;
     if (!get(&registered))
         (void)add(&late);
     for (i = 0; i < 2000u; i++)         /* long enough for the other core to be somewhere else */
@@ -169,8 +168,9 @@ static int coming_cb(void *arg, uint32_t event, uint8_t *val)
     if (!get(&registered))
         (void)add(&late);
     (void)add(&events);
-    return KW_OK;
+    return KW_I2C_T_ACK;
 }
+static const struct kw_i2c_target coming_target = { .fn = coming, .addr = OWN };
 
 static void comes_and_goes(void *arg)
 {
@@ -179,9 +179,9 @@ static void comes_and_goes(void *arg)
     (void)arg;
     for (i = 0; i < 300; i++) {
         set(&registered, 1);
-        CHECK(kw_i2c_target_register(BUS, OWN, coming_cb, NULL) == KW_OK);
+        CHECK(kw_i2c_target_register(BUS, &coming_target) == KW_OK);
         (void)kw_thread_sleep(1u + (uint32_t)i % 3u);
-        CHECK(kw_i2c_target_unregister(BUS) == KW_OK);
+        CHECK(kw_i2c_target_unregister(BUS, &coming_target) == KW_OK);
         set(&registered, 0);
     }
     set(&stop_load, 2);

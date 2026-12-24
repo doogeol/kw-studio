@@ -26,4 +26,5 @@ tx_hold|tx_held	nothing: a write takes the lock once for up to 16 bytes
 kw_px_get|kw_px_put|kw_px_final	descriptor 3 + i is file object i
 KW_O_NONBLOCK	nothing: a descriptor is a file or the console
 EXPORTS_IF	EXPORTS with the names of groups
+kw_i2c_target_(event|cb_t)|kw_i2c_bus_has_target|KW_I2C_(CAP_TARGET|TARGET_(READ|WRITE|STOP)\w*)|XI2C_OWNADDR	the four events of kw_i2c_target_fn, kw_i2c_target_init(), kw_i2c_target_suspend(), XI2C_OWN(n)
 file:*.exp	KW_EXPORT() beside the function (kw/kw_export.h)

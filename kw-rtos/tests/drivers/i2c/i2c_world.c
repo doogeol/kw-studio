@@ -45,15 +45,22 @@ void world_fresh(void)
 }
 
 /* ---- the other controller --------------------------------------------------------------------------------- */
-static int other(enum xi2c_model_ext what, uint32_t arg)
+void other_begin(enum xi2c_model_ext what, uint32_t arg) { xi2c_model_ext_begin(&hw, what, arg); }
+
+int other_wait(void)
 {
     uint32_t left = 10000;
     int r = -1;
 
-    xi2c_model_ext_begin(&hw, what, arg);
     while (!xi2c_model_ext_done(&hw, &r) && left-- != 0u)
         world_step();
     return r;
+}
+
+static int other(enum xi2c_model_ext what, uint32_t arg)
+{
+    other_begin(what, arg);
+    return other_wait();
 }
 
 int  other_start(uint32_t addr, int read) { return other(XI2C_EXT_START, addr << 1 | (read != 0)); }
@@ -70,33 +77,37 @@ void other_stop(void)
 }
 
 /* ---- a target ------------------------------------------------------------------------------------------------ */
-int recorder_cb(void *arg, uint32_t event, uint8_t *val)
+#if KW_CFG_I2C_TARGET
+static int recorder_event(void *arg, uint32_t event, struct kw_i2c_txn *x)
 {
     struct recorder *r = arg;
     char text[8];
-    int result = KW_OK;
+    int result = KW_I2C_T_ACK;
 
     switch (event) {
-    case KW_I2C_TARGET_READ_REQUESTED:
-        strcpy(text, "R");
-        *val = r->reply++;
-        break;
-    case KW_I2C_TARGET_READ_PROCESSED:
-        strcpy(text, "r");
-        *val = r->reply++;
-        break;
-    case KW_I2C_TARGET_WRITE_REQUESTED:
-        strcpy(text, "W");
+    case KW_I2C_TEV_START:
+        strcpy(text, (x->flags & KW_I2C_TF_READ) ? "R" : "W");
         r->received = 0;
-        result = r->refuse_start ? KW_EBUSY : KW_OK;
+        if (r->refuse_start)
+            result = KW_EBUSY;
+        x->buf = &r->in;
         break;
-    case KW_I2C_TARGET_WRITE_RECEIVED:
-        snprintf(text, sizeof text, "w%02X", *val);
-        result = ++r->received == r->refuse_at ? KW_EIO : KW_OK;
+    case KW_I2C_TEV_RX:
+        snprintf(text, sizeof text, "w%02X", x->buf[0]);
+        result = ++r->received == r->refuse_at ? KW_EIO : KW_I2C_T_ACK;
+        break;
+    case KW_I2C_TEV_TX:
+        strcpy(text, "r");
         break;
     default:
-        strcpy(text, "P");
+        strcpy(text, x->status == KW_I2C_END_STOP ? "P" : x->status == KW_I2C_END_RESTART ? "S" : x->status == KW_EIO ? "E" : "T");
+        r->count = x->count;
         break;
+    }
+    if (event == KW_I2C_TEV_TX || (event == KW_I2C_TEV_START && (x->flags & KW_I2C_TF_READ))) {
+        r->out = r->reply++;
+        x->buf = &r->out;
+        x->len = 1;
     }
     if (!kw_is_in_isr())
         strcpy(text, "!");
@@ -104,6 +115,13 @@ int recorder_cb(void *arg, uint32_t event, uint8_t *val)
         strcat(r->log, text);
     return result;
 }
+
+void recorder_init(struct recorder *r, uint32_t addr)
+{
+    memset(r, 0, sizeof *r);
+    r->tgt = (struct kw_i2c_target){ .fn = recorder_event, .arg = r, .addr = (uint16_t)addr };
+}
+#endif
 
 /* ---- i2c1: a controller that has nothing but the mandatory operations ------------------------------------------- */
 #if KW_CFG_DRIVER_MODULES

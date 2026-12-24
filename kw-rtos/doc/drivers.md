@@ -568,7 +568,7 @@ I2C와 SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고, �
 - I2C에서 `KW_ENODEV`는 "그 주소에 아무도 없다"이기도 하다. `probe()`가 그대로 돌려주면 코어는 "없는 장치"로 안다.
 - 클래스는 실패한 전송을 다시 하지 않는다. `KW_EAGAIN`(다른 컨트롤러가 버스를 이겼다)은 다시 해도 되고, `KW_EBUSY`가 이어지면 `kw_i2c_recover()`를 부른다.
 - SPMI 1.0 슬레이브는 쓰기에 답하지 않는다. 그런 칩의 `sid`에는 `KW_SPMI_SID_NOACK`를 더한다. 플래그 속성 `kw,spmi-v1`로 나타낸다.
-- `KW_CFG_I2C_TARGET=1`이면 칩 자신이 I2C 타깃(슬레이브)도 된다. `kw_i2c_target_register()`가 받는 콜백은 인터럽트 처리기 안에서, 버스의 클록이 멈춘 동안 불린다. 짧아야 하고 같은 버스의 함수를 부르지 않는다. 타깃이 있는 컨트롤러는 절전에 들어가지 않는다.
+- `KW_CFG_I2C_TARGET=1`이면 칩 자신이 I2C 타깃(슬레이브)도 된다. 아래 "I2C 타깃"에 있다.
 
 본보기는 `drivers/none/xpmic.c`(I2C 위의 칩)와 `tests/drivers/spmi/spmidev.c`(SPMI 위의 칩)다.
 
@@ -579,6 +579,79 @@ I2C와 SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고, �
 3. 표의 연산은 버스가 잠기고 인자가 검사된 뒤에 불린다. 상태 검사도 잠금도 넣지 않는다. `suspend()`와 `remove()`는 `kw_i2c_bus_lock()` / `kw_spmi_bus_lock()`으로 진행 중인 전송을 기다린다.
 4. 시간이 다 되면 규칙 7대로 멈춘다. 그 뒤의 전송이 성공하는지를 모델에 결함을 넣어 시험한다. `tests/drivers/i2c/`와 `tests/drivers/spmi/`의 경우들은 모델만 바꾸면 그대로 쓸 수 있다.
 
+## I2C 타깃
+
+다른 컨트롤러가 이 칩에 쓰고 이 칩에서 읽는 역할이다(슬레이브 모드). 받는 일은 인터럽트 처리기 안에서 한다. 층이 둘이고, 둘 다 공개다.
+
+| 층 | 옵션 | 헤더 | 무엇 |
+|----|------|------|------|
+| 이벤트 | `KW_CFG_I2C_TARGET` | `kw/drivers/i2c.h` | 자기 주소마다 처리 함수 하나. 이벤트 넷(`START`, `RX`, `TX`, `END`). 서브 어드레스라는 것을 모른다. 어떤 프로토콜이든 만들 수 있다 |
+| 서브 어드레스 | `KW_CFG_I2C_MAP` | `kw/drivers/i2c_map.h` | 위의 처리 함수로 만든 표. 서브 어드레스 한 줄에 길이, 권한, 메모리, 동작을 적는다 |
+
+쓰지 않는 이미지에는 1바이트도 남지 않는다. 예제는 `samples/i2c_target/examples.c`다.
+
+### 서브 어드레스 표
+
+```c
+static const struct kw_i2c_line lines[] = {
+    { .sub = 0x00, .len = 1, .flags = KW_I2C_L_R,  .mem = (void *)&id },                                          /* 메모리뿐 */
+    { .sub = 0x02, .len = 2, .flags = KW_I2C_L_RW, .mem = &limit, .fn = kw_i2c_act_sem, .obj = &limit_changed },  /* 스레드를 깨운다 */
+    { .sub = 0xE0, .len = 0, .flags = KW_I2C_L_W | KW_I2C_L_NOW, .fn = emergency },                               /* 처리기 안에서 바로 */
+};
+KW_I2C_MAP_DEFINE(my_map, lines, 1, 0);                 /* 서브 어드레스 1바이트 */
+static struct kw_i2c_port port;
+static uint8_t stage[2];                                /* 가장 긴 값의 자리 */
+r = kw_i2c_map_bind(&port, &my_map, bus, 0x48, stage, sizeof stage);
+```
+
+**무엇이 일어나는가**는 줄마다 `fn`이 정한다.
+
+| 하고 싶은 것 | 방법 |
+|--------------|------|
+| 급한 일을 인터럽트 처리기 안에서 | 자기 함수. 값의 마지막 바이트에서, 그 ACK보다 먼저 불린다. 명령(`len` 0)에 `KW_I2C_L_NOW`를 주면 서브 어드레스 바이트에서 바로 불린다 |
+| 스레드 깨우기 | `kw_i2c_act_sem`, `kw_i2c_act_notify`, `kw_i2c_act_evt` |
+| 데이터까지 스레드로 | `kw_i2c_act_msgq`. 큐가 차 있으면 그 바이트를 NACK로 거절하고 센다 |
+| 워크 큐에서 | `kw_i2c_act_work` |
+| 스레드가 만든 값으로 답하기 | `KW_I2C_L_HOLD`. 클록을 잡아 두고, 스레드가 `kw_i2c_map_reply()`를 부르면 이어진다 |
+| 실행 중에 콜백 등록과 해제 | `kw_i2c_map_add()`, `kw_i2c_map_remove()`. 표보다 먼저 찾는다 |
+
+- 값은 반쪽이 보이지 않는다. 2바이트 이상의 값은 다 모인 뒤 한 번에 옮긴다. 스레드는 `kw_i2c_map_get()`과 `kw_i2c_map_set()`으로 읽고 쓴다.
+- 이어진 바이트 레지스터는 `span`을 준 **한 줄**로 적는다. 바이트마다 줄을 나누면 바이트마다 표를 찾는다.
+- 길이가 변하는 값은 `KW_I2C_L_VAR`, 개수 바이트가 앞에 오면 `KW_I2C_L_COUNT`, 교환이 끝난 뒤에만 받아들이려면 `KW_I2C_L_AT_END`다. 검사 바이트는 맵의 `.check`에 준다. `kw_i2c_check_sum8`(합)과 `kw_i2c_check_pec`(SMBus PEC)가 있다.
+- 서브 어드레스가 4바이트보다 길거나 규칙이 다르면 `.find`에 자기 해석 함수를 준다.
+- 조용히 버리는 것은 없다. 모르는 서브 어드레스, 권한 없음, 길이 오류, 거절, 검사 오류, 끊긴 교환을 `port.stat[]`가 센다. `.fail`에 함수를 주면 그때마다 불린다.
+- 맵 하나를 여러 주소와 여러 컨트롤러가 함께 써도 된다. 처리 함수의 자기 코드를 앞에 두려면 `kw_i2c_map_bind_target()`을 쓴다.
+
+### 이벤트로 직접
+
+```c
+static int stream(void *arg, uint32_t event, struct kw_i2c_txn *x)
+{
+    if (event == KW_I2C_TEV_RX)
+        put(x->buf[0]);
+    return event == KW_I2C_TEV_TX ? KW_I2C_T_NACK : KW_I2C_T_ACK;   /* 읽을 것은 없다: 0xFF가 나간다 */
+}
+static const struct kw_i2c_target target = { .fn = stream, .addr = 0x62 };
+r = kw_i2c_target_register(bus, &target);
+```
+
+- 단위는 블록이다. `START`나 `RX`에서 `x->buf`와 `x->len`을 정하면 그만큼 찬 뒤에 다음 이벤트가 온다. 블록 안의 바이트에는 함수를 부르지 않는다.
+- `ACK`나 `HOLD`로 답한 `START`마다 `END`가 꼭 한 번 온다. `x->status`가 STOP, 반복 START, 오류를 가르고, `x->count`는 정말로 오간 바이트 수다.
+- `KW_I2C_T_HOLD`를 돌려주면 클록이 잡힌 채로 끝난다. 답은 `kw_i2c_target_reply(x->bus, x->token, ...)`로 어디서든 한다. 시간(`hold_ms`, 없으면 `KW_CFG_I2C_TARGET_HOLD_MS`)이 지나면 `END`가 `KW_ETIMEOUT`으로 오고 나머지는 거절된다. 늦은 답은 `KW_ENOENT`다. 토큰이 있어서 다음 교환으로 가지 않는다.
+- 처리 함수는 인터럽트를 막고 `bus.irq_lock`을 잡은 채로 불린다. "아무 데서나"나 "인터럽트에서는 `KW_NO_WAIT`"인 커널 함수, 레지스터, 다른 장치만 쓴다. 같은 컨트롤러의 `kw_i2c_*()`는 부르지 않는다.
+
+두 역할은 한 컨트롤러에서 함께 된다. 다른 컨트롤러가 우리와 이야기하는 동안 우리의 전송은 `KW_EBUSY`다. 그래서 홀드에 답할 스레드가 같은 버스로 전송하면 안 된다. 타깃이 있는 컨트롤러는 절전에 들어가지 않는다. `KW_I2C_TGT_WAKE`를 준 타깃만 있으면 들어가고, 주소가 오면 클록을 잡은 채 `kw_pm_resume()`을 기다린다.
+
+모듈은 자기 표와 포트를 `init()`에서 묶고 `exit()`에서 푼다. 풀지 않고 내려가도 로더가 `kw_i2c_map_purge()`와 `kw_i2c_target_purge()`로 정리하고, 진행 중인 교환은 끝까지 거절된다.
+
+### 컨트롤러 드라이버가 할 일
+
+본보기는 `drivers/i2c/xi2c.c`다. `probe()`에서 `kw_i2c_bus_init()` 뒤에 `kw_i2c_target_init()`으로 할 수 있는 것(`KW_I2C_TCAP_*`)과 주소 수를 알린다. 처리기는 `bus.irq_lock`을 잡고 `kw_i2c_target_start()`, `_rx()`, `_tx()`, `_end()`를 부르고 답을 하드웨어에 옮긴다. 표에는 `target_set`과 `target_resume` 둘을 넣는다.
+
+1. IP가 답을 기다리는 동안 클록을 잡거나 FIFO가 있어야 한다. 아니면 늦은 바이트는 `KW_EIO`로 끝나는 오버런이다.
+2. 인터럽트 한 번에 끝과 다음 주소가 함께 보이면 끝을 먼저 알린다.
+3. `HOLD`를 받으면 클록을 둔 채 그 원인의 인터럽트만 끄고 나온다. `target_resume()`에서 잇는다.
+
 ## 기다리기와 잠금
 
 드라이버에는 보통 잠금이 둘 있다.
@@ -586,7 +659,7 @@ I2C와 SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고, �
 | 잠금 | 지키는 것 | 잡는 쪽 |
 |------|-----------|---------|
 | `kw_drv_mutex_t` | 장치. 한 번에 연산 하나 | 연산, `suspend`, `remove` |
-| `kw_drv_spin_t` | 처리기와 나누어 쓰는 레지스터와 데이터 | 처리기, 실패 뒤의 정리 |
+| `kw_drv_spin_t` | 처리기와 나누어 쓰는 레지스터와 데이터. 클래스 i2c에서는 클래스 몫의 `bus.irq_lock`이다 | 처리기, 실패 뒤의 정리 |
 
 `kw_drv_wait()`는 두 가지 방식으로 기다린다. 스케줄러가 돌고 장치의 인터럽트 선이 켜져 있으면 스레드가 잠들고 처리기의 `kw_drv_wake()`가 깨운다. 그렇지 않으면(boot, `probe`, `resume`, `remove`) 1마이크로초마다 처리기 함수를 직접 부른다. 드라이버는 어느 쪽인지 알 필요가 없다. 잠들어 있는 동안 모듈 드라이버가 내려가면 코어가 선을 먼저 끄므로, 스레드는 20밀리초 안에 그것을 알아채고 폴링으로 연산을 마친다. `remove`는 잠금에서 그 연산을 기다린다.
 

@@ -5,5 +5,5 @@
   "class": "i2c",
   "bus": "i2c",
   "sources": ["../tests/drivers/i2c/i2c_world.c"],
-  "data-words": 24
+  "data-words": 32
 }

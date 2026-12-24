@@ -2,7 +2,10 @@
  *
  * A thread starts a chain of commands, one message or one STOP, and waits; the interrupt handler gives the engine the next
  * command until the chain ends. At most one command is in flight. Every command is written under irq_lock while the engine
- * is idle, and its end is taken by the handler only, never by a poll beside it. */
+ * is idle, and its end is taken by the handler only, never by a poll beside it.
+ *
+ * In the target role the IP holds the clock until each of its questions is answered, so no byte is ever lost, however late
+ * the handler comes. */
 #include "i2c/xi2c.h"
 #include <kw/drivers/clock.h>
 #include <kw/dtcfg/xi2c.h>
@@ -13,76 +16,125 @@ enum { ST_IDLE, ST_ADDR, ST_WRITE, ST_READ, ST_STOP };
 
 #define BUS_FREE_US  1000u          /* wait for another controller on the bus; a longer one is the caller's decision */
 #define CAUSES       (XI2C_ST_DONE | XI2C_ST_ARB)
-#define TGT_CAUSES   (XI2C_ST_T_ADDR | XI2C_ST_T_STOP)
+#define TGT_ENDS     (XI2C_ST_T_STOP | XI2C_ST_T_RS | XI2C_ST_T_ERR)
+#define TGT_WAITS    (XI2C_ST_T_ADDR | XI2C_ST_T_RX | XI2C_ST_T_TX)
 
 static uintptr_t xi2c_base(const struct kw_device *dev) { return ((const struct xi2c_cfg *)dev->cfg)->res.base; }
 
 /* ---- target role ----------------------------------------------------------------------------------------- */
 #if KW_CFG_I2C_TARGET
-/* An event for the registered target. Nobody is called once target_disable() has taken TGT_EN away, although the rest of
- * an exchange may still come: the registration ends there. */
-static int xi2c_event(const struct kw_device *dev, uint32_t event, uint8_t *val)
-{
-    const struct xi2c_data *d = dev->data;
+enum { HELD_NONE, HELD_ADDR, HELD_RX, HELD_TX };       /* xi2c_data.held */
 
-    return (d->ctrl & XI2C_CTRL_TGT_EN) ? kw_i2c_target_event(dev, event, val) : KW_ENODEV;
+/* Keeps the clock: the cause stays set, so its interrupt is off until the answer comes. */
+static void __attribute__((noinline)) xi2c_hold(const struct kw_device *dev, uint8_t what)
+{
+    struct xi2c_data *d = dev->data;
+
+    d->held = what;
+    d->ctrl &= ~XI2C_CTRL_TIE;
+    kw_reg_write32(xi2c_base(dev) + XI2C_CTRL, d->ctrl);
 }
 
-/* Part of the handler, irq_lock held. st: STATUS. Returns 1 if there was something to do. The IP holds SCL until each
- * answer is there, so the order is free of races: a STOP is reported before the address of the next exchange. */
-static int xi2c_target(const struct kw_device *dev, uint32_t st)
+static inline void xi2c_send(const struct kw_device *dev)
+{
+    int v = kw_i2c_target_tx(dev);
+
+    if (v == KW_I2C_TX_HOLD)
+        xi2c_hold(dev, HELD_TX);
+    else
+        kw_reg_write32(xi2c_base(dev) + XI2C_TDATA, (uint32_t)v);
+}
+
+static inline void xi2c_answer(const struct kw_device *dev, uint8_t what, int verdict)
+{
+    if (verdict == KW_I2C_T_HOLD)
+        xi2c_hold(dev, what);
+    else
+        kw_reg_write32(xi2c_base(dev) + XI2C_TACK, verdict < 0);
+}
+
+static void xi2c_target_resume(const struct kw_device *dev, int verdict)
+{
+    struct xi2c_data *d = dev->data;
+    uint8_t what = d->held;
+
+    /* Behind an error nobody waits for the answer any more: it would go to the address that comes next. The handler is about
+     * to report the end. */
+    if (!(kw_reg_read32(xi2c_base(dev) + XI2C_STATUS) & TGT_ENDS)) {
+        if (what == HELD_TX)
+            xi2c_send(dev);
+        else
+            xi2c_answer(dev, what, verdict);
+    }
+    d->held = HELD_NONE;
+    d->ctrl |= XI2C_CTRL_TIE;
+    kw_reg_write32(xi2c_base(dev) + XI2C_CTRL, d->ctrl);
+}
+
+/* An exchange ends or begins: STATUS st has a bit of TGT_ENDS or T_ADDR. The end is reported first. Returns 1 if there was
+ * something to do. Not inlined: the way of a byte through the handler stays short. */
+static int __attribute__((noinline)) xi2c_edge(const struct kw_device *dev, uint32_t st)
 {
     struct xi2c_data *d = dev->data;
     uintptr_t base = xi2c_base(dev);
-    uint8_t v = 0xFF;                       /* what goes out if the target gives nothing */
 
-    if (st & XI2C_ST_T_STOP) {
-        kw_reg_write32(base + XI2C_STATUS, XI2C_ST_T_STOP);
-        (void)xi2c_event(dev, KW_I2C_TARGET_STOP, &v);
-        v = 0xFF;
-    }
-    if (st & XI2C_ST_T_ADDR) {
-        if (st & XI2C_ST_T_READ) {
-            (void)xi2c_event(dev, KW_I2C_TARGET_READ_REQUESTED, &v);
-            kw_reg_write32(base + XI2C_TDATA, v);
-        } else {
-            d->tnack = xi2c_event(dev, KW_I2C_TARGET_WRITE_REQUESTED, &v) < 0;
+    if (st & TGT_ENDS) {
+        kw_reg_write32(base + XI2C_STATUS, st & TGT_ENDS);
+        kw_i2c_target_end(dev, (st & XI2C_ST_T_ERR) ? KW_EIO : (st & XI2C_ST_T_STOP) ? KW_I2C_END_STOP : KW_I2C_END_RESTART,
+                          (st & XI2C_ST_T_DROP) ? 1u : 0u);
+        if (d->held != HELD_NONE) {         /* an error while the clock was held: the next address is to be seen again */
+            d->held = HELD_NONE;
+            d->ctrl |= XI2C_CTRL_TIE;
+            kw_reg_write32(base + XI2C_CTRL, d->ctrl);
         }
-        kw_reg_write32(base + XI2C_STATUS, XI2C_ST_T_ADDR);         /* last: it lets SCL go */
+    } else if (d->held != HELD_NONE) {
+        return 0;                           /* that address belongs to target_resume() */
     }
-    if (st & XI2C_ST_T_RX) {
-        v = (uint8_t)kw_reg_read32(base + XI2C_TDATA);
-        kw_reg_write32(base + XI2C_TACK, d->tnack || xi2c_event(dev, KW_I2C_TARGET_WRITE_RECEIVED, &v) < 0);
-    }
-    if (st & XI2C_ST_T_TX) {
-        v = 0xFF;
-        (void)xi2c_event(dev, KW_I2C_TARGET_READ_PROCESSED, &v);
-        kw_reg_write32(base + XI2C_TDATA, v);
-    }
-    return (st & (TGT_CAUSES | XI2C_ST_T_RX | XI2C_ST_T_TX)) != 0u;
+    if (st & XI2C_ST_T_ADDR)
+        xi2c_answer(dev, HELD_ADDR,
+                    kw_i2c_target_start(dev, XI2C_ST_T_SLOT(st), XI2C_ST_T_MATCH(st),
+                                        ((st & XI2C_ST_T_READ) ? KW_I2C_TF_READ : 0u) |
+                                        ((st & XI2C_ST_T_RSA) ? KW_I2C_TF_RESTART : 0u) |
+                                        ((st & XI2C_ST_T_GC) ? KW_I2C_TF_GENCALL : 0u)));
+    return 1;
 }
 
-static int xi2c_target_enable(const struct kw_device *dev, uint16_t own_addr)
+/* Part of the handler, irq_lock held. st: STATUS. Returns 1 if there was something to do. */
+static inline int xi2c_target(const struct kw_device *dev, uint32_t st)
 {
-    struct xi2c_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    const struct xi2c_data *d = dev->data;
 
-    kw_reg_write32(xi2c_base(dev) + XI2C_OWNADDR, own_addr);
-    d->ctrl |= XI2C_CTRL_TGT_EN;
-    kw_reg_write32(xi2c_base(dev) + XI2C_CTRL, d->ctrl);
-    kw_drv_spin_unlock(&d->irq_lock, key);
-    return KW_OK;
+    if (st & (TGT_ENDS | XI2C_ST_T_ADDR))
+        return xi2c_edge(dev, st);
+    if (!(st & TGT_WAITS) || d->held != HELD_NONE)      /* what is held belongs to target_resume() */
+        return 0;
+    if (st & XI2C_ST_T_RX)
+        xi2c_answer(dev, HELD_RX, kw_i2c_target_rx(dev, kw_reg_read32(xi2c_base(dev) + XI2C_TDATA)));
+    else
+        xi2c_send(dev);
+    return 1;
 }
 
-static int xi2c_target_disable(const struct kw_device *dev)
+static int xi2c_target_set(const struct kw_device *dev, uint32_t slot, const struct kw_i2c_target *t)
 {
     struct xi2c_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->irq_lock);      /* the handler calls the target with it held */
+    uint32_t key = kw_drv_spin_lock(&d->bus.irq_lock);
+    uint32_t own = 0u;
 
-    d->ctrl &= ~XI2C_CTRL_TGT_EN;
-    kw_reg_write32(xi2c_base(dev) + XI2C_CTRL, d->ctrl);
-    kw_reg_write32(xi2c_base(dev) + XI2C_STATUS, TGT_CAUSES);
-    kw_drv_spin_unlock(&d->irq_lock, key);
+    if (t != NULL) {
+        own = XI2C_OWN_ON | t->addr | (uint32_t)t->mask << 8 | ((t->flags & KW_I2C_TGT_GENCALL) ? XI2C_OWN_GC : 0u);
+        d->own |= (uint8_t)(1u << slot);
+        d->ctrl |= d->held != HELD_NONE ? XI2C_CTRL_TGT_EN : XI2C_CTRL_TGT_EN | XI2C_CTRL_TIE;
+    } else {
+        d->own &= (uint8_t)~(1u << slot);
+        if (d->own == 0u)
+            d->ctrl &= ~XI2C_CTRL_TGT_EN;   /* TIE stays for the rest of an exchange */
+    }
+    if (d->on) {                            /* else resume() does it: the registers have no clock */
+        kw_reg_write32(xi2c_base(dev) + XI2C_OWN(slot), own);
+        kw_reg_write32(xi2c_base(dev) + XI2C_CTRL, d->ctrl);
+    }
+    kw_drv_spin_unlock(&d->bus.irq_lock, key);
     return KW_OK;
 }
 #endif
@@ -97,12 +149,15 @@ static void xi2c_finish(struct xi2c_data *d, int result)
 }
 
 /* The command of the chain has ended with STATUS st: gives the next one, or ends the chain. irq_lock held. */
-static void xi2c_next(const struct kw_device *dev, uint32_t st)
+static void __attribute__((noinline)) xi2c_next(const struct kw_device *dev, uint32_t st)
 {
     struct xi2c_data *d = dev->data;
     const struct kw_i2c_msg *m = d->msg;
     uintptr_t base = xi2c_base(dev);
 
+    kw_reg_write32(base + XI2C_STATUS, st & CAUSES);    /* exactly what was seen */
+    if (d->state == ST_IDLE)                            /* nobody waits for it */
+        return;
     if (st & XI2C_ST_ARB) {
         xi2c_finish(d, KW_EAGAIN);
         return;
@@ -135,20 +190,25 @@ static void xi2c_next(const struct kw_device *dev, uint32_t st)
 static int xi2c_isr(const struct kw_device *dev)
 {
     struct xi2c_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
-    uint32_t st = kw_reg_read32(xi2c_base(dev) + XI2C_STATUS);
+    uint32_t key = kw_drv_spin_lock(&d->bus.irq_lock);
+    uint32_t st;
     int work = 0;
 
+#if KW_CFG_I2C_TARGET
+    if (d->ctrl & XI2C_CTRL_WAKE) {                 /* suspended meanwhile: the address waits for resume() */
+        kw_drv_spin_unlock(&d->bus.irq_lock, key);
+        return 1;
+    }
+#endif
+    st = kw_reg_read32(xi2c_base(dev) + XI2C_STATUS);
 #if KW_CFG_I2C_TARGET
     work = xi2c_target(dev, st);
 #endif
     if (st & CAUSES) {
-        kw_reg_write32(xi2c_base(dev) + XI2C_STATUS, st & CAUSES);      /* exactly what was seen */
-        if (d->state != ST_IDLE)                    /* else nobody waits for it */
-            xi2c_next(dev, st);
+        xi2c_next(dev, st);
         work = 1;
     }
-    kw_drv_spin_unlock(&d->irq_lock, key);
+    kw_drv_spin_unlock(&d->bus.irq_lock, key);
     return work;
 }
 
@@ -159,7 +219,7 @@ static int xi2c_run(const struct kw_device *dev, uint8_t state, const struct kw_
 {
     struct xi2c_data *d = dev->data;
     uintptr_t base = xi2c_base(dev);
-    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    uint32_t key = kw_drv_spin_lock(&d->bus.irq_lock);
     int r;
 
     d->msg = msg;
@@ -169,17 +229,17 @@ static int xi2c_run(const struct kw_device *dev, uint8_t state, const struct kw_
     if (state == ST_ADDR)
         kw_reg_write32(base + XI2C_DATA, data);
     kw_reg_write32(base + XI2C_CMD, cmd);
-    kw_drv_spin_unlock(&d->irq_lock, key);
+    kw_drv_spin_unlock(&d->bus.irq_lock, key);
 
     r = kw_drv_wait(&d->wait, dev, xi2c_isr, limit_us);
     if (r == KW_OK)
         return d->result;
     /* The command may still be running, and the handler may be about to give the next one. */
-    key = kw_drv_spin_lock(&d->irq_lock);
+    key = kw_drv_spin_lock(&d->bus.irq_lock);
     d->state = ST_IDLE;
     kw_reg_write32(base + XI2C_CMD, XI2C_CMD_ABORT);
     kw_reg_write32(base + XI2C_STATUS, CAUSES);         /* also of a command that ended in between */
-    kw_drv_spin_unlock(&d->irq_lock, key);
+    kw_drv_spin_unlock(&d->bus.irq_lock, key);
     return r;
 }
 
@@ -254,11 +314,11 @@ static void xi2c_off(const struct kw_device *dev)
 
     if (!d->on)
         return;                                     /* its registers may have no clock */
-    key = kw_drv_spin_lock(&d->irq_lock);
+    key = kw_drv_spin_lock(&d->bus.irq_lock);
     d->ctrl = 0u;
     kw_reg_write32(cfg->res.base + XI2C_CTRL, 0u);
-    kw_reg_write32(cfg->res.base + XI2C_STATUS, CAUSES | TGT_CAUSES);
-    kw_drv_spin_unlock(&d->irq_lock, key);
+    kw_reg_write32(cfg->res.base + XI2C_STATUS, CAUSES | TGT_ENDS);
+    kw_drv_spin_unlock(&d->bus.irq_lock, key);
     (void)kw_clk_disable(&cfg->res.clk);
     d->on = 0;
 }
@@ -269,6 +329,9 @@ static int xi2c_hw_init(const struct kw_device *dev)
     const struct xi2c_cfg *cfg = dev->cfg;
     struct xi2c_data *d = dev->data;
     int r = kw_clk_enable(&cfg->res.clk);
+#if KW_CFG_I2C_TARGET
+    uint32_t i;
+#endif
 
     if (r != KW_OK)
         return r;
@@ -280,11 +343,59 @@ static int xi2c_hw_init(const struct kw_device *dev)
         xi2c_off(dev);
         return KW_ENODEV;                           /* nothing answers at this address */
     }
-    kw_reg_write32(cfg->res.base + XI2C_STATUS, CAUSES | TGT_CAUSES);
+    kw_reg_write32(cfg->res.base + XI2C_STATUS, CAUSES | TGT_ENDS);
+#if KW_CFG_I2C_TARGET
+    for (i = 0; i < XI2C_OWNS; i++)
+        kw_reg_write32(cfg->res.base + XI2C_OWN(i), 0u);
+    d->held = HELD_NONE;
+#endif
     d->ctrl = XI2C_CTRL_EN | XI2C_CTRL_IE;
     kw_reg_write32(cfg->res.base + XI2C_CTRL, d->ctrl);
     return KW_OK;
 }
+
+#if KW_CFG_I2C_TARGET
+/* Leaves nothing but the comparison of the own addresses on. Returns what kw_i2c_target_suspend() says. Bus lock held. */
+static int xi2c_doze(const struct kw_device *dev)
+{
+    const struct xi2c_cfg *cfg = dev->cfg;
+    struct xi2c_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->bus.irq_lock);
+    int r = kw_i2c_target_suspend(dev);
+
+    if (r > 0) {
+        d->ctrl = XI2C_CTRL_EN | XI2C_CTRL_TGT_EN | XI2C_CTRL_WAKE;
+        kw_reg_write32(cfg->res.base + XI2C_CTRL, d->ctrl);
+    }
+    kw_drv_spin_unlock(&d->bus.irq_lock, key);
+    if (r > 0) {
+        (void)kw_clk_disable(&cfg->res.clk);
+        d->on = 0;
+    }
+    return r;
+}
+
+/* Undoes xi2c_doze(). An address that was seen meanwhile still holds the clock, and its interrupt comes now. */
+static int xi2c_undoze(const struct kw_device *dev)
+{
+    const struct xi2c_cfg *cfg = dev->cfg;
+    struct xi2c_data *d = dev->data;
+    int r = kw_clk_enable(&cfg->res.clk);
+    uint32_t i, key;
+
+    if (r != KW_OK)
+        return r;
+    key = kw_drv_spin_lock(&d->bus.irq_lock);
+    d->on = 1;
+    for (i = 0; i < XI2C_OWNS; i++)
+        if (!(d->own & (1u << i)))
+            kw_reg_write32(cfg->res.base + XI2C_OWN(i), 0u);        /* unregistered meanwhile */
+    d->ctrl = XI2C_CTRL_EN | XI2C_CTRL_IE | XI2C_CTRL_TGT_EN | XI2C_CTRL_TIE;
+    kw_reg_write32(cfg->res.base + XI2C_CTRL, d->ctrl);
+    kw_drv_spin_unlock(&d->bus.irq_lock, key);
+    return KW_OK;
+}
+#endif
 
 static int xi2c_probe(const struct kw_device *dev)
 {
@@ -292,10 +403,14 @@ static int xi2c_probe(const struct kw_device *dev)
     int r = xi2c_hw_init(dev);
 
     if (r == KW_OK) {
-        r = kw_i2c_bus_init(dev, cfg->bus_hz,
-                            KW_I2C_CAP_ZERO_LEN | KW_I2C_CAP_RECOVER | (KW_CFG_I2C_TARGET ? KW_I2C_CAP_TARGET : 0u), 0u, 0u);
+        r = kw_i2c_bus_init(dev, cfg->bus_hz, KW_I2C_CAP_ZERO_LEN | KW_I2C_CAP_RECOVER, 0u, 0u);
         if (r != KW_OK)
             xi2c_off(dev);
+#if KW_CFG_I2C_TARGET
+        else
+            kw_i2c_target_init(dev, KW_I2C_TCAP_HOLD | KW_I2C_TCAP_ADDR_NACK | KW_I2C_TCAP_BYTE_NACK | KW_I2C_TCAP_MASK |
+                                    KW_I2C_TCAP_GENCALL | KW_I2C_TCAP_WAKE | KW_I2C_TCAP_SENT, XI2C_OWNS);
+#endif
     }
     return r;
 }
@@ -303,8 +418,13 @@ static int xi2c_probe(const struct kw_device *dev)
 static int xi2c_resume(const struct kw_device *dev)
 {
     const struct xi2c_data *d = dev->data;
-    int r = xi2c_hw_init(dev);
+    int r;
 
+#if KW_CFG_I2C_TARGET
+    if (d->own != 0u)
+        return xi2c_undoze(dev);
+#endif
+    r = xi2c_hw_init(dev);
     if (r == KW_OK) {
         r = xi2c_set_speed(dev, d->bus.hz);         /* the speed in force, not that of the devicetree */
         if (r != KW_OK)
@@ -319,12 +439,13 @@ static int xi2c_suspend(const struct kw_device *dev)
 
     if (r != KW_OK)
         return r;
-    if (kw_i2c_bus_has_target(dev))
-        r = KW_EBUSY;
-    else
+#if KW_CFG_I2C_TARGET
+    r = xi2c_doze(dev);
+#endif
+    if (r == KW_OK)
         xi2c_off(dev);
     kw_i2c_bus_unlock(dev);
-    return r;
+    return r < 0 ? r : KW_OK;
 }
 
 /* A registered target holds a reference on the device, so there is none here. */
@@ -336,7 +457,7 @@ static void xi2c_remove(const struct kw_device *dev)
 const struct kw_i2c_ops xi2c_api = {                /* not static: the generated device objects point to it */
     .xfer = xi2c_xfer, .set_speed = xi2c_set_speed, .recover = xi2c_recover,
 #if KW_CFG_I2C_TARGET
-    .target_enable = xi2c_target_enable, .target_disable = xi2c_target_disable,
+    .target_set = xi2c_target_set, .target_resume = xi2c_target_resume,
 #endif
 };
 

@@ -1,4 +1,5 @@
 /* A one-thread stand-in for the kernel. See kw_stub_kernel.h. */
+#include <string.h>
 #include <kw/kw.h>
 #include <kw/device.h>
 #include <kw/kw_module.h>               /* kw_mod_base() */
@@ -11,6 +12,22 @@ static uint32_t mask_depth;             /* nesting of kw_irq_lock() and kw_spin_
 static uint32_t in_isr, online, isr_count, notify_bits;
 static kw_thread_t the_thread;
 
+static kw_timer_t *timers[8];           /* those that run */
+
+static void timers_poll(void)
+{
+    uint32_t i;
+
+    for (i = 0; i < 8u; i++) {
+        kw_timer_t *t = timers[i];
+
+        if (t != NULL && kw_tick_get() >= t->to.deadline) {
+            timers[i] = NULL;
+            t->cb(t->arg);
+        }
+    }
+}
+
 static void irq_poll(void)
 {
     int line;
@@ -18,6 +35,7 @@ static void irq_poll(void)
     if (!online || in_isr || mask_depth != 0u)
         return;
     in_isr = 1;
+    timers_poll();
     while ((line = kw_sim_irq_next()) >= 0) {
         isr_count++;
         kw_irq_dispatch((uint32_t)line);
@@ -28,6 +46,7 @@ static void irq_poll(void)
 void kw_stub_reset(void)
 {
     mask_depth = 0; in_isr = 0; online = 0; isr_count = 0; notify_bits = 0;
+    memset(timers, 0, sizeof timers);
     kw_sim_bus_set_irq_poll(irq_poll);
 }
 
@@ -69,6 +88,38 @@ uint32_t kw_cores_online(void) { return online; }
 uint32_t kw_core_id(void) { return 0u; }
 kw_thread_t *kw_thread_self(void) { return &the_thread; }
 kw_tick_t kw_tick_get(void) { return kw_sim_time_us() / TICK_US; }
+
+void kw_timer_init(kw_timer_t *t, void (*cb)(void *), void *arg)
+{
+    memset(t, 0, sizeof *t);
+    t->cb = cb;
+    t->arg = arg;
+}
+
+int kw_timer_stop(kw_timer_t *t)
+{
+    uint32_t i;
+
+    for (i = 0; i < 8u; i++)
+        if (timers[i] == t)
+            timers[i] = NULL;
+    return KW_OK;
+}
+
+int kw_timer_start(kw_timer_t *t, uint32_t delay, uint32_t period)
+{
+    uint32_t i;
+
+    (void)kw_timer_stop(t);
+    t->to.deadline = kw_tick_get() + (delay != 0u ? delay : 1u);
+    for (i = 0; i < 8u && timers[i] != NULL; i++)
+        ;
+    if (i == 8u || period != 0u)
+        kw_sim_violation("stub kernel: too many timers, or a periodic one", (uintptr_t)t, period);
+    else
+        timers[i] = t;
+    return KW_OK;
+}
 
 static struct { const char *lo, *hi; } modules[2];
 void kw_stub_module(uint32_t n, const void *lo, const void *hi)

@@ -442,6 +442,8 @@ int kw_msgq_send(kw_msgq_t *q, const void *item, uint32_t timeout);
 int kw_msgq_recv(kw_msgq_t *q, void *item, uint32_t timeout);
 /* Items in the queue. Any context. */
 uint32_t kw_msgq_count(kw_msgq_t *q);
+/* Bytes of an item, as given to kw_msgq_init(). Any context. */
+static inline uint32_t kw_msgq_item_size(const kw_msgq_t *q) { return q->item; }
 /* Copy the oldest item and leave it there. KW_OK or KW_EAGAIN. Any context. */
 int kw_msgq_peek(kw_msgq_t *q, void *item);
 /* Drop all items; blocked senders return KW_EAGAIN. Any context. */

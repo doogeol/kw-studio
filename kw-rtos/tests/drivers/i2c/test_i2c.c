@@ -167,7 +167,7 @@ static void test_late_completion(void)
 /* ---- the end of a registration ------------------------------------------------------------------------------- */
 #if KW_CFG_I2C_TARGET
 /* The other controller sends a byte in the middle of kw_i2c_target_unregister(): its interrupt comes as soon as the driver
- * releases its lock, while the class still knows the callback. */
+ * releases its lock, while the driver still knows the address. */
 static void byte_arrives(void *arg)
 {
     (void)arg;
@@ -177,16 +177,16 @@ static void byte_arrives(void *arg)
 
 static void test_unregister(void)
 {
-    struct recorder rec;
+    static struct recorder rec;
     uint32_t n;
     int ack;
 
     for (n = 1; n <= 2u; n++) {                     /* unregister() writes two registers */
-        memset(&rec, 0, sizeof rec);
+        recorder_init(&rec, OWN);
         world_reset(0);
-        CHECK(kw_i2c_target_register(BUS, OWN, recorder_cb, &rec) == KW_OK && other_start(OWN, 0) == 1);
+        CHECK(kw_i2c_target_register(BUS, &rec.tgt) == KW_OK && other_start(OWN, 0) == 1);
         kw_sim_at_access(n, byte_arrives, NULL);
-        CHECK(kw_i2c_target_unregister(BUS) == KW_OK && strcmp(rec.log, "W") == 0);
+        CHECK(kw_i2c_target_unregister(BUS, &rec.tgt) == KW_OK && strcmp(rec.log, "W") == 0);
         world_step();
         CHECK(xi2c_model_ext_done(&hw, &ack) == 1 && ack == 0);         /* refused, not left hanging */
         CHECK(kw_sim_violations == 0u);

@@ -54,6 +54,7 @@ enum kw_export_group {
     KW_XG_serial_drv,       /* bus-class */
     KW_XG_i2c,              /* bus-class */
     KW_XG_i2c_drv,          /* bus-class */
+    KW_XG_i2c_map,          /* bus-class */
     KW_XG_spi,              /* bus-class */
     KW_XG_spi_drv,          /* bus-class */
     KW_XG_spmi,             /* bus-class */

@@ -5,6 +5,7 @@ set(KW_CPU_CHOICES  )
 set(KW_BOARD_CONFIG ${KW_PROFILE_SMALL}
     KW_CFG_BOOT_VERSION=1
     KW_CFG_NUM_CORES=4
+    KW_CFG_I2C_TARGET=1
     KW_CFG_EMMC=1 KW_CFG_FS_CACHE=512)    # the cache of a file system on the eMMC: whole blocks of it
 # Identity in the header of an image file (PLACEHOLDER); the version of a release comes with -DKW_CFG_BOOT_VERSION=N.
 set(KW_BOARD_BOOT_BOARD_ID 0x0011)

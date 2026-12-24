@@ -19,12 +19,12 @@ struct i2c_target {
     uint32_t stretch_us;                                            /* it holds SCL this long in every byte */
 };
 
-enum xi2c_model_ext { XI2C_EXT_NONE, XI2C_EXT_START, XI2C_EXT_WRITE, XI2C_EXT_READ, XI2C_EXT_STOP };
+enum xi2c_model_ext { XI2C_EXT_NONE, XI2C_EXT_START, XI2C_EXT_WRITE, XI2C_EXT_READ, XI2C_EXT_STOP, XI2C_EXT_ERROR };
 
 struct xi2c_model {
     const struct kw_sim_env *env;
     struct kw_regfile regs;
-    uint32_t val[8];
+    uint32_t val[11];
     uint32_t line, clk_hz;
     struct i2c_target *target[4];
     /* the engine */
@@ -36,13 +36,22 @@ struct xi2c_model {
     /* the bus */
     uint8_t owner;                      /* 0 free, 1 the IP, 2 the other controller */
     uint8_t busy;                       /* between START and STOP */
+    uint8_t seen_busy;                  /* what the last read of STATUS has said about it */
     struct i2c_target *selected;
     uint64_t scl_until_ns;              /* somebody holds SCL low until then */
     uint32_t sda_pulses;                /* clock pulses until a target lets go of SDA; ~0: never */
     /* faults to come */
     uint32_t arb_at, hold_at, hold_us;  /* arb_at, hold_at: byte number + 1, 0: none */
     /* target role */
-    uint8_t matched, t_read, t_rx, t_tx, t_valid, t_ack;
+    uint8_t matched;                    /* an exchange with us is running */
+    uint8_t t_read, t_addr, t_rx, t_tx, t_ack;
+    uint8_t t_loaded;                   /* TDATA holds a byte that was not sent */
+    uint32_t t_info;                    /* T_RSA, T_GC, slot and address of T_ADDR; T_DROP */
+    uint32_t late_us;                   /* the other controller does not wait for the clock line longer than this; 0: for ever */
+    uint64_t ext_ns;                    /* its command waits since then */
+    uint8_t prefetch;                   /* the next byte is asked for before the one that goes out is acknowledged */
+    uint8_t auto_ack;                   /* the own address is acknowledged whatever TACK says */
+    uint8_t wake;                       /* output: the wake-up request of the chip */
     uint32_t ext, ext_arg, ext_begun;   /* the command of the other controller */
     int ext_result;
     /* what the test looks at */
@@ -75,7 +84,10 @@ void xi2c_model_kill(void *model);      /* power is gone: reads give all ones, w
 void xi2c_model_freeze(void *model);    /* stuck: nothing changes any more */
 
 /* The other controller talks to the target role. A command begins here and is done in a tick of the model; it waits as long
- * as the IP holds SCL. arg: START: address << 1 | read; WRITE: the byte; READ: 1 = answer with ACK. One at a time. */
+ * as the IP holds SCL, for late_us at most: then the byte is lost, which the IP sees as an error of the bus. arg: START:
+ * address << 1 | read; WRITE: the byte; READ: 1 = answer with ACK. ERROR: START or STOP inside a byte, also while the IP holds
+ * SCL. One at a time, but ERROR may take the place of one that waits. A START waits for a free
+ * bus; one that begins while the engine of the IP sends its first address wins the bus. */
 void xi2c_model_ext_begin(struct xi2c_model *m, enum xi2c_model_ext what, uint32_t arg);
 /* 1 when it is done: *result is 1 for ACK and 0 for NACK, for READ the byte. */
 int  xi2c_model_ext_done(const struct xi2c_model *m, int *result);

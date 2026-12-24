@@ -555,11 +555,12 @@ int kw_driver_unregister_range(const void *lo, const void *hi)
 
 /* ---- a module that goes ---------------------------------------------------- */
 #if KW_CFG_MODULES
-/* What the classes that keep callbacks have for the purge, each in the core of its class whenever KW_CFG_MODULES is 1. The
- * driver core includes no header of a class. The first cancels the alarm of a timer device and waits for a callback that
- * is running; the others cancel what they have in [lo, hi) and return its number. */
+/* What the classes that keep callbacks have for the purge, each in the core of its class whenever KW_CFG_MODULES is 1 (class
+ * i2c: and the target role, or the map, is on). The driver core includes no header of a class. The first cancels the alarm of a
+ * timer device and waits for a callback that is running; the others cancel what they have in [lo, hi) and return its number. */
 int kw_hwtimer_cancel_alarm(const struct kw_device *dev);
 uint32_t kw_serial_purge(uintptr_t lo, uintptr_t hi);
+uint32_t kw_i2c_map_purge(uintptr_t lo, uintptr_t hi);
 uint32_t kw_i2c_target_purge(uintptr_t lo, uintptr_t hi);
 uint32_t kw_dma_purge(uintptr_t lo, uintptr_t hi);
 
@@ -592,7 +593,10 @@ uint32_t kw_dev_cb_purge(uintptr_t lo, uintptr_t hi)
 #if KW_DT_CLASS_SERIAL > 0
     n += kw_serial_purge(lo, hi);
 #endif
-#if KW_DT_CLASS_I2C > 0
+#if KW_DT_CLASS_I2C > 0 && KW_CFG_I2C_TARGET
+#if KW_CFG_I2C_MAP
+    n += kw_i2c_map_purge(lo, hi);                  /* first: a map calls the target functions itself */
+#endif
     n += kw_i2c_target_purge(lo, hi);
 #endif
 #if KW_DT_CLASS_DMA > 0
