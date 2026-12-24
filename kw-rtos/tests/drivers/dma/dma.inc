@@ -11,7 +11,8 @@ set(dma_suite SOURCES dma_suite.c ${KW_TEST_STUB_KERNEL} ${dma_bench})
 set(dma_args VARIANTS c01 COMPONENTS arch soc DTS full DT_OVERLAYS ${CMAKE_CURRENT_LIST_DIR}/dmatest.overlay.dts)
 
 # kw_dma_control(<area> <file> <good> <bad> <arguments of kw_add_host_test>...): a negative control. The area runs with a
-# copy of <file>, a source of the class or of a driver, in which the text <good> has become <bad>, and must fail.
+# copy of <file>, a source of the class or of a driver, in which the text <good> has become <bad>, and must fail. It has one
+# variant.
 function(kw_dma_control area file good bad)
   kw_add_host_test(${area} ${ARGN} EXPECT FAIL)
   file(READ ${file} text)
@@ -21,7 +22,10 @@ function(kw_dma_control area file good bad)
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
   file(CONFIGURE OUTPUT ${area}.c CONTENT "${defect}" @ONLY)
-  set(target host_${area}_c01.normal)
+  list(FIND ARGN VARIANTS at)
+  math(EXPR at "${at} + 1")
+  list(GET ARGN ${at} variant)
+  set(target host_${area}_${variant}.normal)
   get_target_property(files ${target} SOURCES)
   set(kept)
   foreach(source ${files})

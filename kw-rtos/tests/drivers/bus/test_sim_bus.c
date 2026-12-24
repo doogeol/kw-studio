@@ -252,6 +252,14 @@ static void test_dma_table(void)
     for (i = 1; i < 16u; i++)
         kw_dma_unmap(buf[i], sizeof buf[i], KW_DMA_TO_DEVICE, bus[i]);
     CHECK(kw_sim_dma_live() == 0 && kw_sim_violations == 6);
+    /* a buffer that stays mapped, as a driver keeps its descriptors, is no obstacle for the others */
+    CHECK(kw_dma_map(buf[0], sizeof buf[0], KW_DMA_TO_DEVICE, &bus[0]) == KW_OK);
+    for (i = 0; i < 40u; i++) {
+        CHECK(kw_dma_map(buf[1], sizeof buf[1], KW_DMA_TO_DEVICE, &again) == KW_OK && again - bus[0] >= 0x00800000u);
+        kw_dma_unmap(buf[1], sizeof buf[1], KW_DMA_TO_DEVICE, again);
+    }
+    kw_dma_unmap(buf[0], sizeof buf[0], KW_DMA_TO_DEVICE, bus[0]);
+    CHECK(kw_sim_dma_live() == 0 && kw_sim_violations == 6);
 }
 
 static void test_stub(void)

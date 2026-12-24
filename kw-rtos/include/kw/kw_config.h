@@ -571,7 +571,7 @@
  * callback reports one or more finished rounds).
  * PL080: needs list items, one per block of the ring. DMA-330: restarted by the interrupt
  * handler. DMA-250: auto-restart, at most 65,280 units; the timing of its DONE flag is not verified.
- * Cost when 1 (bytes of code, Cortex-M0 / M3): class 22 / 28, PL080 154 / 178 (54 / 32 without list
+ * Cost when 1 (bytes of code, Cortex-M0 / M3): class 22 / 28, PL080 152 / 142 (54 / 28 without list
  * items), DMA-330 68 / 66, DMA-250 44 / 20. 0: the flag is answered with KW_ENOTSUP, 0 bytes. */
 #ifndef KW_CFG_DMA_CYCLIC
 #define KW_CFG_DMA_CYCLIC 0
@@ -582,7 +582,7 @@
  * block of at most 4,095 units per item + 1 (with more than one block, each is rounded down to
  * a multiple of the burst); with 0 a longer transfer is refused with KW_ENOMEM. 64 KiB in
  * 32-bit units needs 4.
- * Cost when n > 0: code 358 / 326; RAM 16 n + 6 + 2 per slot, rounded up to the DMA alignment
+ * Cost when n > 0: code 354 / 352; RAM 16 n + 6 + 2 per slot, rounded up to the DMA alignment
  * (n = 4, 8 slots: 88). 0: 0 bytes. */
 #ifndef KW_CFG_PL080_LLI
 #define KW_CFG_PL080_LLI 0

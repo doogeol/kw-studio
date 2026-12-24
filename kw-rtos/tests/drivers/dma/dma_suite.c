@@ -24,6 +24,7 @@ uint8_t src[SUITE_BYTES + 128u] __attribute__((aligned(32)));
 uint8_t dst[SUITE_BYTES + 128u] __attribute__((aligned(32)));
 struct suite_cb cb;
 static uint32_t claimed;            /* channels of claim() */
+static uint32_t own_maps;           /* mappings that the driver of the controller keeps while it is bound */
 
 #define MEM_CHAN ((uint32_t)dma_bench_caps.mem_chan)
 #define DEV_CHAN ((uint32_t)dma_bench_caps.dev_chan)
@@ -49,6 +50,7 @@ void fresh(uint32_t variant, uint32_t claims)
     kw_stub_reset();
     kw_stub_start();
     kw_irq_spurious = 0u;
+    own_maps = kw_sim_dma_live();
     CHECK(kw_dev_is_ready(DMA));
 }
 
@@ -654,7 +656,7 @@ static uint32_t faulty_life(enum dma_bench_fault what, uint32_t n, int complete)
         CHECK(kw_irq_spurious <= KW_DT_NUM_IRQS && strstr(kw_sim_last_violation(), "storm") == NULL);
         dma_bench_fault(DMA_FAULT_NONE, 0u);                /* it works again: a stop that was not confirmed can be now */
         if (s == KW_ETIMEOUT) {
-            CHECK(kw_sim_dma_live() >= 2u);
+            CHECK(kw_sim_dma_live() >= own_maps + 2u);
             s = kw_dma_stop(DMA, MEM_CHAN, &left);
             CHECK(s == KW_OK || s == KW_EIO);
         }
@@ -889,7 +891,7 @@ static void consumer_error(uint32_t unit, int hold, int blind)
     dmatest_blind = blind;
     kw_sim_at_access(1u, fail_there, NULL);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 20000u, &left) == KW_EIO && left == 256u);
-    CHECK(consumer()->callbacks == !blind && kw_sim_dma_live() == 0u);
+    CHECK(consumer()->callbacks == !blind && kw_sim_dma_live() == own_maps);
     /* the next operation starts from nothing */
     dma_bench_fail(0u, 0u);
     dma_bench_hold(0);
@@ -908,7 +910,7 @@ static void test_consumer(void)
 
     consumer_world(0u, 64u);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 20000u, &left) == KW_OK && left == 0u);
-    CHECK(consumer()->callbacks == 1u && arrived(256u, 320u) && kw_sim_dma_live() == 0u);
+    CHECK(consumer()->callbacks == 1u && arrived(256u, 320u) && kw_sim_dma_live() == own_maps);
     finish();
     consumer_error(63u, 0, 0);
     consumer_error(63u, 1, 0);
@@ -920,7 +922,7 @@ static void test_consumer(void)
     consumer_world(0u, 35u);
     whole = 35u - 35u % consumer()->burst;
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 20000u, &left) == KW_ETIMEOUT && left == 4u * (64u - whole));
-    CHECK(consumer()->callbacks == 0u && arrived(4u * whole, 320u) && kw_sim_dma_live() == 0u);
+    CHECK(consumer()->callbacks == 0u && arrived(4u * whole, 320u) && kw_sim_dma_live() == own_maps);
     finish();
 
     consumer_world(0u, 64u);                /* complete, but nobody has served the interrupt when the time is up */
@@ -929,7 +931,7 @@ static void test_consumer(void)
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 5000u, &left) == KW_OK && left == 0u);
     dma_bench_hold(0);
     kw_sim_time_advance(100u);
-    CHECK(consumer()->callbacks == 0u && arrived(256u, 320u) && kw_sim_dma_live() == 0u);
+    CHECK(consumer()->callbacks == 0u && arrived(256u, 320u) && kw_sim_dma_live() == own_maps);
     finish();
 
     consumer_world(0u, 0u);                 /* the peripheral ends the operation */
@@ -946,7 +948,7 @@ static void test_consumer_stuck(void)
     consumer_world(0u, 0u);
     dma_bench_stuck(1);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 5000u, &left) == KW_EIO && left == 256u);
-    CHECK(kw_sim_dma_live() >= 1u && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_DMA_BUSY);
+    CHECK(kw_sim_dma_live() >= own_maps + 1u && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_DMA_BUSY);
     CHECK(dmadev_feed(&dma_bench_dev, src, 64u) == 64u);
     dma_bench_run();
     CHECK(dma_bench_refused() == 0u && dma_bench_written() == 0u && kw_sim_violations == 0u);

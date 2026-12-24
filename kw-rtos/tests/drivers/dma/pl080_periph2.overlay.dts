@@ -1,0 +1,6 @@
+/*
+ * A chip derived from the one of pl080.overlay.dts, on which the peripherals are behind bus master 2.
+ */
+&dma0 {
+	kw,periph-bus-interface-ahb2;
+};

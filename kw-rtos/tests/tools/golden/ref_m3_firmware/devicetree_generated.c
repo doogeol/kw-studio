@@ -101,9 +101,9 @@ const struct kw_device kw_dev_nor0 = { &spi_nor_api, &nor0_cfg, &nor0_data, &nor
 /*  7  /soc/dma-controller@40007000   (soc/kwref_arm/soc.dtsi:233)   "arm,pl080" */
 static const struct pl080_cfg dma0_cfg = {
     .res = { .base = 0x40007000u, .clk = { &kw_dev_clkc, 7u } },
-    .memcpy_burst = 1u,
-    .flags = PL080_F_LLI_AHB1 | PL080_F_MEM_AHB1,
-    .memcpy_width = 32u,
+    .periph_id = 0x00041080u,
+    .sync = 0x00000000u,
+    .flags = 0u,
 };
 static struct pl080_data dma0_data;
 static struct kw_devstate dma0_state;

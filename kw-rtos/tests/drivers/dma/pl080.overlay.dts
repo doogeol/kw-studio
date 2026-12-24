@@ -1,0 +1,43 @@
+/*
+ * A PL080 for the DMA tests. All three interrupt lines are listed: the bench wires the combined one, or the other two. Its bus
+ * clock has a gate, so that the bench sees an access while the clock is off.
+ */
+/ {
+	osc48: clock-48000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <48000000>;
+	};
+};
+
+&bus {
+	clk0: clock-controller@21000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x21000 0x100>;
+		clocks = <&osc48>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {
+			reg = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <5>;
+		};
+	};
+
+	dma0: dma@20000 {
+		compatible = "arm,pl080", "arm,primecell";
+		reg = <0x20000 0x1000>;
+		interrupts = <41 2>, <42 2>, <43 2>;	/* combined, terminal count, error */
+		clocks = <&clk0 0>;
+		clock-names = "apb_pclk";
+		#dma-cells = <2>;			/* channel, request line */
+		kw,sync = <0x00f0>;
+	};
+};
+
+&dmatest0 {
+	dmas = <&dma0 7 0>, <&dma0 1 3>;
+	dma-names = "mem", "dev";
+};

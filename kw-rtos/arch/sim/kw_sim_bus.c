@@ -387,6 +387,8 @@ int kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus
             violation("kw_dma_map: the buffer overlaps a buffer that is still mapped", (uintptr_t)buf, len);
             r = KW_EINVAL;
         }
+    for (i = 0; i < MAX_MAPS && r == KW_OK && m->live; i++)     /* memory that a driver keeps mapped keeps its window */
+        m = &maps[++next_map % MAX_MAPS];
     if (r == KW_OK && m->live)
         r = KW_ENOMEM;              /* 16 live mappings: a leak in the driver, or a test that needs a larger table */
     if (r == KW_OK) {

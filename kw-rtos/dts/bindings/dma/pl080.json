@@ -1,18 +1,20 @@
 {
+  "doc": "Arm PL080 (8 channels, 2 AHB masters) and PL081 (2 channels, 1 master). dmas = <&node CHANNEL REQUEST-LINE>. This is NOT the upstream layout <REQUEST-LINE MASTER>, which has the same number of cells: rewrite every entry that comes from an upstream description. Channel 0 has the highest priority; copies from memory to memory belong on the last two channels (PL081: channel 1). kw,sync: value of the register Sync, one bit per request line, default 0 = its reset value. *-bus-interface-ahb2: that role uses AHB master 2 instead of 1 (not on a PL081). interrupts: the combined line, or the terminal count line and the error line, not both forms",
   "compatible": ["arm,pl080", "arm,pl081"],
   "driver": "pl080",
   "class": "dma",
+  "cells": {"dma": 2},
   "sources": ["dma/pl080.c"],
   "header": "dma/pl080.h",
   "data": "struct pl080_data",
   "isr": true,
-  "cells": {"dma": 2},
   "fields": [
-    {"name": "res", "type": "res"},
-    {"name": "flags", "type": "flags", "width": "u8",
-     "bits": [["lli-bus-interface-ahb1", "LLI_AHB1"], ["lli-bus-interface-ahb2", "LLI_AHB2"],
-              ["mem-bus-interface-ahb1", "MEM_AHB1"], ["mem-bus-interface-ahb2", "MEM_AHB2"]]},
-    {"name": "memcpy_burst", "type": "u16", "prop": "memcpy-burst-size", "default": 1, "enum": [1, 4, 8, 16, 32, 64, 128, 256]},
-    {"name": "memcpy_width", "type": "u8", "prop": "memcpy-bus-width", "default": 32, "enum": [8, 16, 32]}
-  ]
+    {"name": "res",       "type": "res", "optional": true},
+    {"name": "periph_id", "type": "u32", "by-compatible": {"arm,pl080": 266368, "arm,pl081": 266369}, "hex": true},
+    {"name": "sync",      "type": "u32", "prop": "kw,sync", "default": 0, "max": 65535, "hex": true},
+    {"name": "flags",     "type": "flags", "width": "u8",
+     "bits": [["mem-bus-interface-ahb2", "MEM_M2"], ["kw,periph-bus-interface-ahb2", "PER_M2"], ["lli-bus-interface-ahb2", "LLI_M2"]]}
+  ],
+  "ignore": ["lli-bus-interface-ahb1", "mem-bus-interface-ahb1", "memcpy-burst-size", "memcpy-bus-width", "dma-channels",
+             "dma-requests"]
 }

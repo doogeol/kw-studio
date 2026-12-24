@@ -1,0 +1,7 @@
+/*
+ * A chip derived from the one of pl080.overlay.dts, on which memory is behind bus master 2, list items included.
+ */
+&dma0 {
+	mem-bus-interface-ahb2;
+	lli-bus-interface-ahb2;
+};

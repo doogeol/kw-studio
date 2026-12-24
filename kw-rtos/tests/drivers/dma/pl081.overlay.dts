@@ -1,0 +1,11 @@
+/*
+ * A chip derived from the one of pl080.overlay.dts: its controller is a PL081, with two channels and one bus master. Copies go to
+ * the channel with the lower priority.
+ */
+&dma0 {
+	compatible = "arm,pl081", "arm,primecell";
+};
+
+&dmatest0 {
+	dmas = <&dma0 1 0>, <&dma0 0 3>;
+};
