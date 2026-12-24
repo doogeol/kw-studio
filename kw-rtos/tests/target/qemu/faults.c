@@ -87,10 +87,14 @@ __attribute__((unused)) static void v_nocp(void *arg)
 /* A region of the MPU over `fenced`; everything else keeps the default map. */
 static void fence(uint32_t on)
 {
+    uint32_t region;
+
     MPU_CTRL = 0;
-    MPU_RNR = 7;
-    MPU_RASR = 0;
-    if (on) {
+    for (region = 0; region < 8u; region++) {   /* reset leaves the regions unknown, or a loader has left its own */
+        MPU_RNR = region;
+        MPU_RASR = 0;
+    }
+    if (on) {                                   /* region 7 */
         MPU_RBAR = (uint32_t)(uintptr_t)fenced;
         MPU_RASR = 1u << 28 | 4u << 1 | 1u;     /* execute never, no access, 32 bytes */
         MPU_CTRL = 5u;                          /* ENABLE, PRIVDEFENA */
