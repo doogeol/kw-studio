@@ -625,7 +625,7 @@ int kw_fault_hook(const kw_fault_info_t *info) {       /* 재정의 */
 | 항목 | 이유 |
 |------|------|
 | 사용자 모드, 시스템 콜, 메모리 도메인 | MPU 설정이 SoC마다 달라 보드 없이 검증할 수 없다 |
-| 전원 관리 | 하드웨어 의존 |
+| CPU의 절전 모드 | 하드웨어 의존. 장치의 절전과 복귀는 있다 (`kw_pm_suspend()`, `kw_pm_resume()`, `kw/device.h`) |
 | 협력형 우선순위, EDF, 메타 IRQ | 선점형 우선순위와 `kw_sched_lock`으로 대체 |
 | futex, 스레드 로컬 저장소, errno, `SYS_INIT`, 트레이싱 | 필요할 때 추가 |
 
