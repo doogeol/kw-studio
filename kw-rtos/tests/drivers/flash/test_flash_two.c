@@ -211,6 +211,60 @@ static void test_others_go_on(void)
     }
 }
 
+/* While one chip is erased, two threads on two cores use the other one at the same time, each its own sectors, with buffers on
+ * and off the grid of DMA, and a third one reads a chip on another controller. One more waits for the chip that is erased. */
+#define USER_LEN 5000u
+struct user { uint32_t chip, off, rounds; int bad, ended; uint8_t w[USER_LEN + 8u], b[USER_LEN + 8u]; };
+static void user(void *arg)
+{
+    struct user *u = arg;
+    const struct kw_device *dev = fitted[u->chip].dev;
+    uint32_t k, i, at;
+
+    for (k = 0; k < u->rounds; k++) {
+        at = (k + u->off / 0x10000u) % 8u;                  /* 0 and 4: DMA can take them */
+        for (i = 0; i < USER_LEN; i++)
+            u->w[at + i] = (uint8_t)(i * 5u + (i >> 8) + k * 31u + u->off / 0x10000u);
+        memset(u->b, 0, sizeof u->b);
+        u->bad += kw_flash_erase(dev, u->off, 0x2000u) != KW_OK;
+        u->bad += kw_flash_read(dev, u->off, u->b + at, USER_LEN) != KW_OK || u->b[at] != 0xFFu || u->b[at + USER_LEN - 1u] != 0xFFu;
+        u->bad += kw_flash_write(dev, u->off + 3u, u->w + at, USER_LEN) != KW_OK;
+        u->bad += kw_flash_read(dev, u->off + 3u, u->b + at, USER_LEN) != KW_OK || memcmp(u->b + at, u->w + at, USER_LEN) != 0;
+    }
+    set(&u->ended, 1);
+    kw_sem_give(&done);
+}
+static void test_two_users(void)
+{
+    static struct user u[3];
+    static struct work e, r;
+    static uint8_t b[64];
+    uint32_t i, k;
+
+    for (k = 0; k < 2u; k++) {
+        const uint32_t at_work = k == 0u ? PUYA : WINBOND;
+
+        CHECK(kw_flash_protect(fitted[1u - at_work].dev, &(struct kw_flash_range){ 0u, 0u }, KW_FLASH_PROT_VOLATILE) == KW_OK);
+        for (i = 0; i < sizeof b; i++)
+            array[at_work][0x2000u + i] = (uint8_t)(i + 1u);
+        begin(&e, at_work, 0x100000u, 0x10000u);
+        r = (struct work){ .chip = at_work, .off = 0x2000u, .len = sizeof b, .buf = b, .result = 1 };
+        spawn("reader", reader, &r, 9, KW_AFFINITY_ANY);
+        for (i = 0; i < 3u; i++) {
+            u[i] = (struct user){ .chip = i == 2u ? GIGA : 1u - at_work, .off = 0x200000u + 0x10000u * i, .rounds = 6u };
+            spawn("user", user, &u[i], (uint8_t)(8u + i), i == 0u ? KW_CORE(0) : LAST);
+        }
+        wait_done(3);
+        for (i = 0; i < 3u; i++)
+            CHECK(u[i].bad == 0 && get(&u[i].ended) == 1);
+        CHECK(nor_chip_busy(&hw[at_work]) && !get(&e.ended) && !get(&r.ended));      /* nobody has waited for that erase */
+        finish(&e, KW_OK);
+        wait_done(1);                                       /* the reader, too */
+        CHECK(get(&r.result) == KW_OK && memcmp(b, &array[at_work][0x2000], sizeof b) == 0);
+        CLEAN();
+    }
+}
+
 /* Another thread that wants the same chip waits, without the bus, and comes before the next piece. */
 static void test_same_chip(void)
 {
@@ -373,6 +427,47 @@ static void test_suspend_read(void)
     CLEAN();
 }
 
+/* A thread that uses a controller without a flash driver between them: nobody but the controller waits for its transfer when the
+ * system goes to sleep. It reads the slow device, or a chip on another controller. */
+static void talker(void *arg)
+{
+    static const struct kw_spi_config slow = { 10000000u, KW_SPI_MODE_0, 8u, 2u, 0u }, fast = { 25000000u, KW_SPI_MODE_0, 8u, 0u, 0u };
+    struct work *w = arg;
+    const struct kw_spi_buf buf = { NULL, w->buf, w->len };
+    const struct kw_spi_mem_op op = { .opcode = 0x03u, .addr_len = 3u, .addr = 0x300000u, .data.in = w->buf, .len = w->len };
+    int r;
+
+    do {
+        memset(w->buf, 0, w->len);
+        if (w->chip == GIGA) {
+            r = kw_spi_mem(&kw_dev_spi3, &fast, &op);
+            w->off += r == KW_OK && memcmp(w->buf, &array[GIGA][0x300000], w->len) == 0;
+        } else {
+            r = kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u);
+            w->off += r == KW_OK && (w->buf[0] == 0xAAu || w->buf[0] == 0x55u) && w->buf[w->len - 1u] == w->buf[0];
+        }
+        set(&w->running, get(&w->running) + 1);
+    } while (r == KW_OK);
+    set(&w->result, r);
+    kw_sem_give(&done);
+}
+static void test_suspend_transfer(void)
+{
+    static struct work w;
+    uint32_t k;
+
+    for (k = 0; k < 12u; k++) {
+        w = (struct work){ .chip = k % 2u != 0u ? GIGA : WINBOND, .len = 3000u + 500u * k, .buf = bufs[0], .result = 1 };
+        spawn("talker", talker, &w, 8, LAST);
+        sleep_until(&w.running, 2);
+        CHECK(kw_pm_suspend() == KW_OK);
+        wait_done(1);                                       /* all of them were right but the one that was refused */
+        CHECK(w.result == KW_ENODEV && w.off == (uint32_t)w.running - 1u);
+        CHECK(kw_pm_resume() == 0);
+        CLEAN();
+    }
+}
+
 #if KW_DT_CLASS_DMA > 0
 /* A request line of one controller stops: one transfer fails there and none on the others, and everything goes on. */
 static void fault_of(uint32_t bus, uint32_t *served, uint32_t *stop_after)
@@ -417,12 +512,14 @@ static void test_end(void)
 KW_TESTS_BEGIN
     KW_TEST(test_probe)
     KW_TEST(test_others_go_on)
+    KW_TEST(test_two_users)
     KW_TEST(test_same_chip)
     KW_TEST(test_killed)
     KW_TEST(test_suspend)
     KW_TEST(test_failure)
     KW_TEST(test_reads)
     KW_TEST(test_suspend_read)
+    KW_TEST(test_suspend_transfer)
 #if KW_DT_CLASS_DMA > 0
     KW_TEST(test_fault_of_one)
 #endif

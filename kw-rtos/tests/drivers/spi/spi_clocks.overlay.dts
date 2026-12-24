@@ -1,0 +1,16 @@
+/*
+ * Clocks that count their enables (tests/drivers/i2c/simclk.c) for spi0, spi1 and spi3 and for the DMA controller of the
+ * overlays that stand before this file. Clock 0 is that of the DMA controller.
+ */
+/ {
+	clks: clock-controller {
+		compatible = "kw,sim-clk";
+		#clock-cells = <1>;
+		clock-frequency = <100000000>;
+	};
+};
+
+&dma0 { clocks = <&clks 0>; };
+&spi0 { clocks = <&clks 1>; };
+&spi1 { clocks = <&clks 2>; };
+&spi3 { clocks = <&clks 3>; };

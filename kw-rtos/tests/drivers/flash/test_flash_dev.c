@@ -13,18 +13,38 @@
 #define spi_hw spi_q                            /* the checks look at spi0, which is an xqspi: what both models have has one name */
 #endif
 
-/* The driver is compiled here, to count and to refuse the lock of the bus. */
+/* The driver is compiled here, to count and to refuse the lock of the bus, and to let something happen while a thread
+ * sleeps with the bus free, as an erase does. */
 static uint32_t locks, unlocks, refuse;         /* refuse: the n-th lock from now fails */
+static void (*meanwhile)(void);                 /* what another thread does in such a sleep; not called by its own sleeps */
+static const struct kw_device *leaves;          /* is suspended while the caller waits for the lock */
 static int counted_lock(const struct kw_device *bus)
 {
     locks++;
     if (refuse != 0u && --refuse == 0u)
         return KW_EISR;
+    if (leaves != NULL)
+        leaves->state->state = KW_DEV_SUSPENDED;
     return kw_spi_lock(bus);
 }
 static void counted_unlock(const struct kw_device *bus) { unlocks++; kw_spi_unlock(bus); }
+static void watched_sleep(uint32_t us)
+{
+    void (*other)(void) = meanwhile;
+
+    kw_drv_sleep(us);
+    if (!nor_buses_free())
+        return;
+    if (other != NULL) {
+        meanwhile = NULL;
+        other();
+        if (meanwhile == NULL)
+            meanwhile = other;
+    }
+}
 #define kw_spi_lock   counted_lock
 #define kw_spi_unlock counted_unlock
+#define kw_drv_sleep  watched_sleep
 #ifdef FLASH_DEFECT                             /* a negative control: the copy with a planted defect (flash.cmake) */
 #include "spi_nor_defect.c"
 #else
@@ -32,6 +52,7 @@ static void counted_unlock(const struct kw_device *bus) { unlocks++; kw_spi_unlo
 #endif
 #undef kw_spi_lock
 #undef kw_spi_unlock
+#undef kw_drv_sleep
 
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { if (++failures < 60) \
@@ -302,6 +323,188 @@ static void test_locks(void)
     }
 }
 
+/* ---- an erase and the others -------------------------------------------------------------------------------- */
+static uint64_t started;
+static uint32_t slept(void) { return (uint32_t)(kw_sim_time_us() - started); }
+static void begin_time(void) { started = kw_sim_time_us(); }
+static uint32_t in_step(void) { return data0()->begun == data0()->ended && (data0()->state & NOR_ST_ERASE) == 0u; }
+
+/* An erase whose thread is gone: the chip works, nobody waits for it. */
+static void orphan(void)
+{
+    refuse = 2u;                                            /* the lock behind the first sleep */
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0x30000u, 0x10000u) == KW_EISR && !in_step() && nor_chip_busy(&nor_hw));
+}
+
+/* An erase may last as long as the data sheet says, and no longer. */
+static void test_erase_time(void)
+{
+    static const uint32_t len[2] = { 0x1000u, 0x10000u };
+    uint32_t i, limit;
+
+    for (i = 0; i < 2u; i++) {
+        ready(fitted());
+        limit = (i == 0u ? nor_ms_4k(&kw_dev_nor0) : data0()->fam->t_64k * 100u) * 1000u;
+        nor_hw.t_4k = nor_hw.t_64k = limit - 1000u;
+        CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, len[i]) == KW_OK && in_step());
+        nor_hw.t_4k = nor_hw.t_64k = 600000000u;
+        begin_time();
+        CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, len[i]) == KW_ETIMEOUT && in_step());
+        CHECK(slept() >= limit && slept() < limit + limit / 2u + 20000u);
+        begin_time();                                       /* the next one looks once */
+        CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_ETIMEOUT && slept() < 1000u);
+        nor_hw.busy_until = 0u;
+        CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_OK);
+        CLEAN();
+    }
+}
+
+/* Whoever waits for an erase that nobody else waits for gives up in the end; so does the suspend. */
+static void enough(void)
+{
+    if (slept() > 4u * nor_patience(&kw_dev_nor0) * 1000u)
+        nor_hw.busy_until = 0u;                             /* the wait has no end: the test shall have one */
+}
+static void test_orphan(void)
+{
+    uint32_t i, limit;
+
+    for (i = 0; i < 2u; i++) {
+        ready(fitted());
+        limit = nor_patience(&kw_dev_nor0) * 1000u;
+        nor_hw.t_64k = 600000000u;
+        orphan();
+        meanwhile = enough;
+        begin_time();
+        if (i == 0u) {
+            CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_ETIMEOUT && in_step());
+            CHECK(slept() >= limit && slept() <= 2u * limit + limit / 10u);         /* a sleep takes up to twice its time */
+            begin_time();
+            CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_ETIMEOUT && slept() < 1000u);
+            nor_hw.busy_until = 0u;
+        } else {
+            CHECK(kw_pm_suspend() == KW_OK && nor_chip_busy(&nor_hw));
+            CHECK(slept() >= limit && slept() <= 2u * limit + limit / 10u);
+            nor_hw.busy_until = 0u;
+            CHECK(kw_pm_resume() == 0 && in_step());        /* the new start of the chip ends that erase */
+        }
+        meanwhile = NULL;
+        nor_hw.t_64k = 5000u;
+        CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x10000u) == KW_OK && in_step());
+        CHECK(kw_flash_read(&kw_dev_nor0, 0x20000u, b, 4u) == KW_OK && b[0] == 0xFFu);
+        locks = unlocks;                                    /* the lock that was refused */
+        CLEAN();
+    }
+    /* An erase that does end: the suspend waits for it. */
+    ready(fitted());
+    nor_hw.t_64k = 90000u;
+    orphan();
+    CHECK(kw_pm_suspend() == KW_OK && !nor_chip_busy(&nor_hw) && in_step() && kw_pm_resume() == 0);
+}
+
+/* One erase after the other, each in good health: the patience of a waiter is for one of them. */
+static uint32_t more;
+static void next_erase(void)
+{
+    if (more == 0u || slept() % 8u == 7u)
+        return;
+    nor_hw.busy_until = 0u;
+    if (--more != 0u) {
+        refuse = 2u;
+        CHECK(kw_flash_erase(&kw_dev_nor0, 0x40000u, 0x1000u) == KW_EISR);
+    }
+}
+static void test_many_erases(void)
+{
+    ready(fitted());
+    nor_hw.t_4k = nor_hw.t_64k = nor_ms_4k(&kw_dev_nor0) * 1000u;
+    more = nor_patience(&kw_dev_nor0) + 100u;               /* a waiter counts one millisecond for each look */
+    orphan();
+    begin_time();
+    meanwhile = next_erase;
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_OK && more == 0u);
+    meanwhile = NULL;
+    CHECK(in_step());
+    locks = unlocks;                                        /* those that were refused */
+    CLEAN();
+}
+
+/* Between two pieces somebody else has the chip; what was known before is asked again. */
+static int other_result;
+static void protect_the_rest(void)
+{
+    struct kw_flash_range r = { 0x200000u, 0x200000u };
+
+    if ((data0()->state & NOR_ST_ERASE) != 0u && other_result == 1)
+        other_result = kw_flash_protect(&kw_dev_nor0, &r, KW_FLASH_PROT_VOLATILE);
+}
+static void read_once(void)
+{
+    if ((data0()->state & NOR_ST_ERASE) != 0u && other_result == 1)
+        other_result = kw_flash_read(&kw_dev_nor0, 0u, b, 4u);
+}
+static uint32_t lock_bit;
+static void lock_the_second(void) { nor_hw.nv[1] |= (uint8_t)lock_bit; nor_hw.vv[1] |= (uint8_t)lock_bit; }
+static uint32_t breaths;
+static void count_breaths(void) { breaths += (data0()->state & NOR_ST_ERASE) == 0u; }
+static void leave(void) { kw_dev_nor0.state->state = KW_DEV_SUSPENDED; }
+
+static void test_between(void)
+{
+    const uint32_t first = 0x1F0000u;
+    uint32_t cycles;
+
+    ready(fitted());
+    memset(nor_array + first, 0x55, 0x30000u);
+    other_result = 1;
+    meanwhile = protect_the_rest;                           /* its own sleeps are its own */
+    CHECK(kw_flash_erase(&kw_dev_nor0, first, 0x30000u) == KW_EPROT && other_result == KW_OK);
+    CHECK(nor_array[first] == 0xFFu && nor_array[first + 0xFFFFu] == 0xFFu && nor_array[first + 0x10000u] == 0x55u && in_step());
+    meanwhile = NULL;
+    CLEAN();
+    /* Security registers: the second one gets locked while the first is erased. */
+    if ((data0()->fam->sec & NOR_SEC_OTP) == 0u) {
+        const uint32_t size = 1u << (data0()->fam->sec >> 4);
+
+        ready(fitted());
+        lock_bit = 2u << nor_hw.p->lb0;
+        CHECK(kw_flash_sec_write(&kw_dev_nor0, size, "b", 1u) == KW_OK);
+        meanwhile = lock_the_second;
+        CHECK(kw_flash_sec_erase(&kw_dev_nor0, 0u, 2u * size) == KW_EPROT);
+        meanwhile = NULL;
+        CHECK(kw_flash_sec_read(&kw_dev_nor0, size, b, 1u) == KW_OK && b[0] == (uint8_t)'b');
+        CLEAN();
+    }
+    /* The erase waits a moment for whoever has asked for the chip, and for nobody else. */
+    ready(fitted());
+    other_result = 1;
+    meanwhile = read_once;
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x10000u) == KW_OK && other_result == KW_OK);
+    meanwhile = count_breaths;
+    breaths = 0;
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x20000u) == KW_OK && breaths == 0u);
+    orphan();                                               /* somebody asks, and another one goes on with an erase */
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_OK && (data0()->state & NOR_ST_ASKED) != 0u);
+    CHECK(kw_flash_write(&kw_dev_nor0, 0x20F00u, a, 0x200u) == KW_OK && breaths == 1u && (data0()->state & NOR_ST_ASKED) == 0u);
+    meanwhile = NULL;
+    /* The device leaves while its erase runs: the thread is told so and sends nothing more. */
+    ready(fitted());
+    meanwhile = leave;
+    nor_hw.t_64k = 50000u;
+    cycles = nor_hw.count[0xD8];
+    begin_time();
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x20000u) == KW_ENODEV && nor_hw.count[0xD8] == cycles + 1u && slept() < 10000u);
+    meanwhile = NULL;
+    kw_dev_nor0.state->state = KW_DEV_READY;
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_OK && in_step());
+    cycles = nor_hw.cycles;
+    leaves = &kw_dev_nor0;                                  /* or it left before the bus was granted */
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_ENODEV && nor_hw.cycles == cycles);
+    leaves = NULL;
+    kw_dev_nor0.state->state = KW_DEV_READY;
+    CLEAN();
+}
+
 /* ---- suspend and resume ----------------------------------------------------------------------------------- */
 static void test_power(void)
 {
@@ -434,6 +637,10 @@ int main(void)
 #else
     test_time();
     test_locks();
+    test_erase_time();
+    test_orphan();
+    test_many_erases();
+    test_between();
     test_power();
     test_fault_sweep();
 #endif

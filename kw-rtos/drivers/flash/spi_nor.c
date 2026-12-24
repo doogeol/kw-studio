@@ -179,7 +179,7 @@ static int nor_erase_look(nor_dev_t dev, uint32_t *busy)
     return KW_OK;
 }
 
-/* Longest time in milliseconds that somebody else waits for an erase of this chip: ten times that of its slowest command. */
+/* Longest time in milliseconds that somebody else waits for one erase command of this chip: ten times that of its slowest command. */
 static uint32_t nor_patience(nor_dev_t dev)
 {
     const struct spi_nor_family *f = nor_data(dev)->fam;
@@ -201,6 +201,7 @@ static int nor_enter(nor_dev_t dev, uint32_t *held)
 #if !KW_CFG_SPI_NOR_READ_ONLY
     struct spi_nor_data *d = nor_data(dev);
     uint32_t waited = 0u, busy;
+    uint8_t which = 0u;
 #endif
     int r;
 
@@ -217,6 +218,10 @@ static int nor_enter(nor_dev_t dev, uint32_t *held)
             if (r != KW_OK)
                 return r;
             if (busy != 0u) {
+                if (which != d->begun) {                        /* another erase than the one before: it has its own time */
+                    which = d->begun;
+                    waited = 0u;
+                }
                 if (waited >= nor_patience(dev) * 1000u) {
                     nor_erase_ended(dev, KW_ETIMEOUT);          /* NOR_ST_BUSY stays: the next one looks once and gives up */
                     return KW_ETIMEOUT;

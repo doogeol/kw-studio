@@ -92,6 +92,8 @@ uint32_t kw_spi_dma_begin(struct kw_spi_dma *s, struct kw_spi_dma_job *j)
         return 0u;
     /* No list, no single requests, no part of a cache line: what is left over goes by the loop of the driver. */
     j->n = (j->len < KW_SPI_DMA_MAX ? j->len : KW_SPI_DMA_MAX) & ~((s->burst - 1u) | (KW_DMA_ALIGN - 1u));
+    if (j->n == 0u)
+        return 0u;                                      /* kw,dma-min below a cache line; no reason to give DMA up */
     s->pending = (uint8_t)((j->sides + 1u) >> 1);       /* one or two channels; no callback can come now */
     kw_drv_wait_prepare(&s->wait, s->dma);              /* the DMA controller: its interrupt lines wake the thread */
     x.len = j->n;

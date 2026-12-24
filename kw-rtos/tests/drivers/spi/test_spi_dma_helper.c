@@ -93,6 +93,9 @@ static int fake_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 #define RX 2u
 #define TX 3u
 #define BOTH (KW_SPI_DMA_RX | KW_SPI_DMA_TX)
+/* What DMA moves of n bytes, with bursts of 8. */
+#define STEP     (KW_DMA_ALIGN > 8u ? KW_DMA_ALIGN : 8u)
+#define PIECE(n) ((n) / STEP * STEP)
 static struct kw_spi_dma s;
 static uint8_t a[6000] __attribute__((aligned(32))), b[6000] __attribute__((aligned(32)));
 
@@ -162,6 +165,22 @@ static void test_choice(void)
             CHECK(is(""));
         }
     }
+    /* The least kw,dma-min is below a cache line of 32 bytes: a piece that holds no whole line goes by the loop, on every
+     * side, and DMA stays in use. */
+    world(8u);
+    s.min = 16u;
+    step = 8u > KW_DMA_ALIGN ? 8u : KW_DMA_ALIGN;
+    for (len = 1u; len < 100u; len++) {
+        for (i = 0; i < 4u; i++) {
+            j = i == 0u ? job(NULL, NULL, len, KW_SPI_DMA_TX) : i == 1u ? job(a, NULL, len, BOTH) : i == 2u ? job(NULL, b, len, BOTH) : job(NULL, b, len, KW_SPI_DMA_RX);
+            want = len < 16u ? 0u : len / step * step;
+            CHECK(kw_spi_dma_begin(&s, &j) == want && s.min == 16u);
+            CHECK(want != 0u ? kw_spi_dma_end(&s, &j, KW_OK) == KW_OK : is("") && j.len == len);
+            norder = 0;
+        }
+    }
+    CLEAN(0u);
+    world(8u);
     for (i = 1u; i < KW_DMA_ALIGN; i++) {                   /* one end off the grid */
         j = job(a, b + i, 1024u, BOTH);
         CHECK(kw_spi_dma_begin(&s, &j) == 0u);
@@ -242,13 +261,13 @@ static void test_outcomes(void)
                     ch[TX].stop = say[tx].stop;
                     ch[TX].left = say[tx].left;
                     j = job(a, b, 300u, sides);
-                    CHECK(kw_spi_dma_begin(&s, &j) == 296u);
+                    CHECK(kw_spi_dma_begin(&s, &j) == PIECE(300u));
                     norder = 0;
                     got = kw_spi_dma_end(&s, &j, late ? KW_ETIMEOUT : KW_OK);
                     want = rx >= 2u || tx >= 2u ? KW_EIO : rx + tx == 0u ? KW_OK : late ? KW_ETIMEOUT : KW_EIO;
                     live = (rx == 3u) + (tx == 3u);
                     CHECK(got == want && is(sides == 3u ? "p3p2" : sides == KW_SPI_DMA_RX ? "p2" : "p3"));
-                    CHECK(j.len == (want == KW_OK ? 4u : 300u) && j.tx == (want == KW_OK ? a + 296 : a) && j.rx == (want == KW_OK ? b + 296 : b));
+                    CHECK(j.len == (want == KW_OK ? 300u - PIECE(300u) : 300u) && j.tx == (want == KW_OK ? a + PIECE(300u) : a) && j.rx == (want == KW_OK ? b + PIECE(300u) : b));
                     CLEAN(live);                            /* what a channel may still use stays mapped */
                     j = job(a, b, 300u, sides);             /* given up after any error */
                     CHECK((kw_spi_dma_begin(&s, &j) != 0u) == (want == KW_OK));
@@ -302,18 +321,18 @@ static void test_late_end(void)
     uint32_t pieces = 0;
 
     world(8u);
-    CHECK(kw_spi_dma_begin(&s, &j) == 1000u);
+    CHECK(kw_spi_dma_begin(&s, &j) == PIECE(1000u));
     CHECK(kw_drv_wait(&s.wait, s.dma, kw_dma_poll, 10u) == KW_ETIMEOUT);
     ch[TX].done(ch[TX].arg, KW_OK);
     ch[RX].done(ch[RX].arg, KW_OK);
     CHECK(kw_spi_dma_end(&s, &j, KW_ETIMEOUT) == KW_OK && s.min == 128u);
     j = job(a, b, 5992u, BOTH);                             /* that late wake-up does not end the wait of the next piece */
-    CHECK(kw_spi_dma_begin(&s, &j) == 4088u && !s.wait.done && s.pending == 2u);
+    CHECK(kw_spi_dma_begin(&s, &j) == PIECE(4095u) && !s.wait.done && s.pending == 2u);
     CHECK(kw_drv_wait(&s.wait, s.dma, kw_dma_poll, 10u) == KW_ETIMEOUT);
-    CHECK(kw_spi_dma_end(&s, &j, KW_ETIMEOUT) == KW_OK && j.len == 1904u);
+    CHECK(kw_spi_dma_end(&s, &j, KW_ETIMEOUT) == KW_OK && j.len == 5992u - PIECE(4095u));
     while (kw_spi_dma_begin(&s, &j) != 0u && pieces++ < 9u)
         CHECK(kw_spi_dma_end(&s, &j, KW_OK) == KW_OK);
-    CHECK(pieces == 1u && j.len == 0u);
+    CHECK(pieces == 1u && j.len == 5992u % STEP);
     CLEAN(0u);
 }
 

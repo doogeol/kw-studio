@@ -35,10 +35,24 @@ function(kw_spi_replace area file by)
   list(FILTER files EXCLUDE REGEX "/spi/${file}[.]c$")
   set_property(TARGET host_${area}_c01.normal PROPERTY SOURCES ${files} ${by})
 endfunction()
-# The helper of the drivers against a scripted class dma: the test compiles it itself.
-kw_add_host_test(drivers_spi_dma_helper VARIANTS c01 SOURCES test_spi_dma_helper.c ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc
-                 DTS full DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/spi_dma.overlay.dts)
-kw_spi_replace(drivers_spi_dma_helper spi_dma "")
+# The helper of the drivers against a scripted class dma: the test compiles it itself. Without and with a data cache.
+foreach(row "drivers_spi_dma_helper 4" "drivers_spi_dma_helper_line 32")
+  separate_arguments(row)
+  list(POP_FRONT row area line)
+  kw_add_host_test(${area} VARIANTS c01 SOURCES test_spi_dma_helper.c ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc
+                   DTS full DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/spi_dma.overlay.dts
+                   CONFIG KW_CFG_DMA_CACHE_LINE=${line})
+  kw_spi_replace(${area} spi_dma "")
+endforeach()
+
+# Clocks: every one is switched off as often as on, and no controller is touched without its own and that of its DMA controller.
+# One controller of each kind, with each DMA controller.
+foreach(dma 80 250 330)
+  kw_spi_world(w ${dma} 3)
+  kw_add_host_test(drivers_spi_clocks_${dma} VARIANTS c01 SOURCES test_spi_clocks.c ${w_src} ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc
+                   DTS full DT_OVERLAYS ${w_dts} ${CMAKE_CURRENT_SOURCE_DIR}/spi_clocks.overlay.dts DEFINES ${w_def})
+  target_include_directories(t_drivers_spi_clocks_${dma}_c01 PRIVATE ${KW_ROOT}/tests/drivers/i2c)     # simclk.h
+endforeach()
 
 # Negative controls of DMA, each with one defect: the transfer is taken for complete when the first of the two channels is; the
 # result is that of the wait and not what the channels say; the loop gives as many bytes as the transmit FIFO takes.
