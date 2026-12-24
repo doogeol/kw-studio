@@ -2,7 +2,7 @@
 set(dir ${CMAKE_CURRENT_SOURCE_DIR})
 set(models ${KW_ROOT}/tests/models)
 set(spi ${KW_ROOT}/tests/drivers/spi)
-set(nor ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/kw_regfile.c)
+set(nor ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/xqspi_model.c ${models}/kw_regfile.c)
 
 # Partitions on NOR and RAM disk, file systems on them: the real kernel. A RAM disk needs whole blocks in the cache of a file
 # system; with the small one of the other tests, mounting on it is refused.

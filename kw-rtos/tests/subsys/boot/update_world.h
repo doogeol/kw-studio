@@ -40,6 +40,7 @@ static uint8_t *raw(uint32_t slot)
 
     return nor_bytes + at[slot];
 }
+static int readable(uint32_t slot, uint32_t off, uint32_t len) { (void)slot; (void)off; (void)len; return 1; }
 #else
 #include <kw/emmc.h>
 #define NOR 0
@@ -49,16 +50,27 @@ static uint8_t *raw(uint32_t slot)
 #define MEDIUM KW_BOOT_MEDIUM_EMMC_USER
 #endif
 static uint8_t area_bytes[3][0x200000];
+static uint8_t unreadable[3][0x200000 / 512];       /* 1: the device answers a read of the block with an error, until it is written */
 static uint8_t *raw(uint32_t slot)
 {
     static const uint32_t boot[5] = { 0, 0, 0, 0x10000, 0x10000 }, user[5] = { 0, 0x100000, 0x110000, 0x120000, 0x190000 };
 
     return MEDIUM == KW_BOOT_MEDIUM_EMMC_BOOT ? area_bytes[2u - slot % 2u] + boot[slot] : area_bytes[0] + user[slot];
 }
+static uint8_t *bad_block(uint32_t slot, uint32_t off)
+{
+    return unreadable[0] + (uint32_t)(raw(slot) - area_bytes[0] + off) / 512u;
+}
+static int readable(uint32_t slot, uint32_t off, uint32_t len)
+{
+    return memchr(bad_block(slot, off), 1, (len + 511u) / 512u) == NULL;
+}
 int kw_emmc_read(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t count)
 {
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
+    if (memchr(unreadable[area] + block, 1, count) != NULL)
+        return KW_EIO;
     memcpy(buf, area_bytes[area] + block * 512u, count * 512u);
     return KW_OK;
 }
@@ -67,6 +79,7 @@ int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, co
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
     memcpy(area_bytes[area] + block * 512u, buf, count * 512u);
+    memset(unreadable[area] + block, 0, count);
     return KW_OK;
 }
 int kw_emmc_sync(const struct kw_device *dev) { (void)dev; return KW_OK; }
@@ -80,6 +93,11 @@ int kw_emmc_get_info(const struct kw_device *dev, struct kw_emmc_info *info)
 #endif
 
 static uint32_t room(uint32_t slot) { return slot <= 2u ? 0x10000u : 0x70000u; }
+
+/* A test that cuts the power puts its function here. It sees every write (what) and every erase (what is NULL) of a slot before
+ * the medium does, in bytes, those of a BL1 included. If the power fails in this one it changes the medium itself and does not
+ * return. */
+static void (*power)(uint32_t slot, uint32_t off, const uint8_t *what, uint32_t len);
 
 /* The calls that the updater makes, in their order; faults come in here. */
 struct call { char op; uint8_t slot; uint32_t off, len; };
@@ -106,12 +124,16 @@ static int t_write(const struct kw_partition *p, uint32_t unit, const void *buf,
     note('w', p, unit, count);
     if (lose != 0u && --lose == 0u)
         return KW_OK;
+    if (power != NULL)
+        power(p->index, unit * KW_DT_SLOT_UNIT, buf, count * KW_DT_SLOT_UNIT);
     return kw_part_write(p, unit, buf, count);
 }
 #if NOR
 static int t_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
 {
     note('e', p, unit, count);
+    if (power != NULL)
+        power(p->index, unit * KW_DT_SLOT_UNIT, NULL, count * KW_DT_SLOT_UNIT);
     return kw_part_erase(p, unit, count);
 }
 #endif
@@ -163,6 +185,7 @@ static void image(uint32_t type, uint32_t version, uint32_t size)
     for (i = 0; i < size; i++)
         file[4096u + i] = (uint8_t)(i * 7u + (i >> 8) + version);
     memset(file + 4096u + size, 0, blocks(size) - size);
+    put16(file + AT_SIG, 0);
     put32(file + AT_PCRC, kw_crc32(0, file + 4096, size));
     file_len = 4096u + blocks(size);
     seal_file();
@@ -215,7 +238,8 @@ static int usable(uint32_t slot, uint32_t by_bl1, uint32_t bl1_version)
     const uint8_t *h = raw(slot);
     uint32_t t = blocks(get32(h + AT_SIZE)), end = by_bl1 ? 0x1001C000u : 0x10020000u;
 
-    return get32(h) == 0x474D494Bu && h[4] == 1 && get32(h + 124) == kw_crc32(0, h, 124) && h[AT_TYPE] == (slot <= 2u ? 1 : 2) &&
+    return readable(slot, 0, 1024) && get32(h) == 0x474D494Bu && h[4] == 1 && get32(h + 124) == kw_crc32(0, h, 124) &&
+           h[AT_TYPE] == (slot <= 2u ? 1 : 2) &&
            get32(h + AT_IDS) << 16 == 0x4B010000u && get32(h + AT_LOAD) >= 0x10000000u && t <= end - get32(h + AT_LOAD) &&
            (slot <= 2u || (by_bl1 ? get32(h + AT_MIN_BL1) <= bl1_version : get32(h + AT_MIN_BL1) == 0u));
 }
@@ -223,13 +247,37 @@ static int loads(uint32_t slot)
 {
     const uint8_t *h = raw(slot);
 
-    return kw_crc32(0, h + 4096, get32(h + AT_SIZE)) == get32(h + AT_PCRC);
+    return readable(slot, 4096, get32(h + AT_SIZE)) && kw_crc32(0, h + 4096, get32(h + AT_SIZE)) == get32(h + AT_PCRC);
+}
+/* A BL1 sets the first tried word and reads it back. */
+static int mark(uint32_t slot)
+{
+    uint32_t word = get32(raw(slot) + 124) ^ word_of(2);
+#if NOR
+    uint8_t what[4], *at = raw(slot) + 544;
+    uint32_t i;
+
+    put32(what, word);
+    if (power != NULL)
+        power(slot, 544, what, 4);
+    for (i = 0; i < 4u && !nor_chip_protected(&hw, (uint32_t)(at - nor_bytes), 4); i++)
+        at[i] &= what[i];
+#else
+    uint8_t what[512];
+
+    memcpy(what, raw(slot) + 512, 512);
+    put32(what + 32, word);
+    if (power != NULL)
+        power(slot, 512, what, 512);
+    memcpy(raw(slot) + 512, what, 512);
+#endif
+    return get32(raw(slot) + 544) == word;
 }
 /* The best slot of a pair among the classes down to `least` (3 trial, 2 confirmed, 1 the rest), or 0. asked: the slot that the
  * request names. by_bl1: a BL1 looks, which goes by the trial word and records the start. *how as in the information block. */
 static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t by_bl1, uint32_t bl1_version, uint8_t *how_)
 {
-    uint32_t cls, slot, words, c, best;
+    uint32_t cls, slot, words, c, best, unmarked = 0;
 
     for (cls = 3; cls >= least; cls--) {
         uint32_t left = 3;
@@ -240,7 +288,8 @@ static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t
                 if (!((left >> (slot - a)) & 1u))
                     continue;
                 words = usable(slot, by_bl1, bl1_version) ? get_words(slot) : 0;
-                c = !usable(slot, by_bl1, bl1_version) ? 0u : (by_bl1 ? (words & 7u) == TRIAL : slot == asked) ? 3u :
+                c = !usable(slot, by_bl1, bl1_version) ? 0u :
+                    (by_bl1 ? (words & 0x3Fu) == TRIAL && !((unmarked >> slot) & 1u) : slot == asked) ? 3u :
                     (words & CONFIRM) ? 2u : 1u;
                 if (c == cls && (best == 0u || get32(raw(slot) + AT_VERSION) > get32(raw(best) + AT_VERSION)))
                     best = slot;
@@ -248,8 +297,10 @@ static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t
             if (best == 0u)
                 break;
             left &= ~(1u << (best - a));
-            if (by_bl1 && cls == 3u)
-                set_words(best, TRIED);
+            if (by_bl1 && cls == 3u && !mark(best)) {   /* no start without the mark: one of the rest */
+                unmarked |= 1u << best;
+                continue;
+            }
             if (loads(best)) {
                 *how_ = (get_words(best) & CONFIRM) ? 1 : cls == 3u ? 2 : 3;
                 return best;

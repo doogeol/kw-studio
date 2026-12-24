@@ -19,7 +19,7 @@ kw_add_host_test(boot_off SOURCES test_boot_off.c VARIANTS c01 c04 ${list} CONFI
 # contract's examples (section 9), with two CPU kinds.
 set(spi ${KW_ROOT}/tests/drivers/spi)
 set(models ${KW_ROOT}/tests/models)
-set(nor ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/kw_regfile.c)
+set(nor ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/xqspi_model.c ${models}/kw_regfile.c)
 set(chip KW_DT_CODE_RAM_BASE=0x10000000u KW_DT_CODE_RAM_SIZE=0x20000u KW_DT_LOADER_RAM_SIZE=0x4000u KW_BOOT_CHIP_ID=0x4B01
          KW_BOOT_BOARD_ID=1 KW_BOOT_CPU_ACCEPT=0xAu)
 function(kw_add_update_test area)
@@ -69,15 +69,34 @@ kw_add_update_test(update_shell_nor SOURCE test_update_shell.c OVERLAYS update_n
 kw_add_update_test(update_shell_boot SOURCE test_update_shell.c OVERLAYS update_boot.overlay.dts COMPONENTS shell fmt err fs littlefs
   CONFIG KW_CFG_SHELL=1 KW_CFG_UPDATE_SHELL=1 KW_CFG_FS=1)
 
-# Negative control: an updater that believes the payload without reading it back.
+# Power cuts at every write, program and erase. An eMMC block is written reliably (old or new after a cut) or plainly.
+set(cut SOURCE test_update_cut.c)
+kw_add_update_test(update_cut_nor         ${cut} OVERLAYS update_nor.overlay.dts)
+kw_add_update_test(update_cut_nor_advance ${cut} OVERLAYS update_nor.overlay.dts CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=1)
+kw_add_update_test(update_cut_boot        ${cut} OVERLAYS update_boot.overlay.dts)
+kw_add_update_test(update_cut_boot_plain  ${cut} OVERLAYS update_boot.overlay.dts CONFIG KW_CFG_EMMC_RELIABLE=0)
+kw_add_update_test(update_cut_user        ${cut} OVERLAYS update_user.overlay.dts)
+kw_add_update_test(update_cut_user_plain  ${cut} OVERLAYS update_user.overlay.dts CONFIG KW_CFG_EMMC_RELIABLE=0)
+kw_add_update_test(update_cut_boot_advance ${cut} OVERLAYS update_boot.overlay.dts CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=1
+  KW_CFG_EMMC_RELIABLE=0)
+
+# Negative controls: the updater with a planted defect must fail.
 set(updater ${KW_ROOT}/subsys/boot/kw_update.c)
-set(good "if (r == KW_OK && crc != want)")
-file(READ ${updater} text)
-string(REPLACE "${good}" "if (r == KW_OK && crc != want && want == 0u)" defect "${text}")
-if(defect STREQUAL text)
-  message(FATAL_ERROR "no text \"${good}\" in ${updater}: adapt the planted defect")
-endif()
-file(CONFIGURE OUTPUT kw_update_defect.c CONTENT "${defect}" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${updater})
-kw_add_update_test(update_control OVERLAYS update_boot.overlay.dts DEFINES UPDATE_DEFECT=1 EXPECT FAIL)
-target_include_directories(t_update_control_c01 PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+function(kw_add_update_control area good bad)
+  file(READ ${updater} text)
+  string(REPLACE "${good}" "${bad}" defect "${text}")
+  if(defect STREQUAL text)
+    message(FATAL_ERROR "no text \"${good}\" in ${updater}: adapt the planted defect")
+  endif()
+  set(dir ${CMAKE_CURRENT_BINARY_DIR}/${area})
+  file(CONFIGURE OUTPUT ${dir}/kw_update_defect.c CONTENT "${defect}" @ONLY)
+  kw_add_update_test(${area} ${ARGN} DEFINES UPDATE_DEFECT=1 EXPECT FAIL)
+  target_include_directories(t_${area}_c01 PRIVATE ${dir})
+endfunction()
+# It believes the payload without reading it back.
+kw_add_update_control(update_control "if (r == KW_OK && crc != want)" "if (r == KW_OK && crc != want && want == 0u)"
+  OVERLAYS update_boot.overlay.dts)
+# It erases the head of the slot without having destroyed the header: an erase that is cut short leaves the header beside a state
+# record that has forgotten a failed trial.
+kw_add_update_control(update_cut_control "    int r = wipe(p);\n" "    int r = KW_OK;\n" ${cut} OVERLAYS update_nor.overlay.dts)
