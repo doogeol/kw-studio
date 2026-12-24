@@ -434,6 +434,16 @@ without entry. **Unknown chip:** one line as in bus-class (03h, 02h, 20h, times 
 
 ## 7. Locks and several users
 
+> **Changed 2026-12-24 16:10 (question of the owner: what if two flash chips are fitted; `decisions/shared.md` section 21, entry 16:20 point 7; it wins over the lines below).** Two chips are two devices (`nor0`, `nor1`), on two chip
+> selects of one bus or on two controllers, of any two makers; each has its own table entry, protection, security registers, partitions and state. **An erase does not hold the bus while the chip works:** under the bus lock the driver
+> tests `d->busy`, sends write enable and the erase command, sets `d->busy` and unlocks; it then sleeps and looks at the status in short bus holds (every 2 ms at first, later every tick up to 10 ms), clears `d->busy` in the hold that finds the
+> chip ready and evaluates the failure bits there. Every other operation on the SAME chip that finds `d->busy` set under the bus lock unlocks, sleeps one tick and tries again, at most `10 x` the longest erase time of the entry, then
+> `KW_ETIMEOUT`; the other chip and every other device of the bus go on meanwhile. A page program (at most a few milliseconds) and a status write keep the bus as below. Where the caller cannot sleep (before the scheduler) the driver
+> polls and holds the bus. A caller that is killed during the sleep holds no mutex: it holds `d->busy`, so the state byte says who set it, and the next user finishes the wait itself (reads the status and clears the mark when the chip is ready): no
+> owner is needed. Suspend waits until the chip is ready. Cost for a read: one load and one compare; no second lock. Probe treats each chip on its own; the pair 66h/99h goes to one chip select only.
+> Tests added to section 10: two chips of different makers on one bus and on two controllers; erase of one while the other is read, programmed and protected (the other waits less than 5 ms); two threads on one chip; kill during an
+> erase and use by another thread; suspend during an erase; a slow device beside the chips on the same bus.
+
 - Every operation: checks, `kw_spi_lock()`, `kw_dev_is_ready()`, the pieces through `kw_spi_mem_held()`, `kw_spi_unlock()`. No second lock and no copy of the protection in RAM (`struct spi_nor_data`: 16 → 32 B: entry pointer, `erase_min`,
   the read and program command, part, and the three STORED register values of 3.2, which only the one writer changes under this lock), so nothing goes stale between users.
 - Held without a gap: write enable + command + wait; the read-modify-write-verify of a status register; 50h + write; B1h .. C1h.

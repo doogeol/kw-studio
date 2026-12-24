@@ -868,4 +868,6 @@ depend on it (clock divider, model controller with one line, move of the chip mo
    different makers on the reference boards, Winbond first.
 5. A program may not use permanent locks when isolated; modules and built-in code may, with the key and the node property `kw,permanent-locks`.
 6. DMA and the second example controller (points 8 and 9 of entry 15:05) are not in `nor-user.md`: `spi-dma.md` designs them.
-
+7. [USER, 16:05] "flash가 2개달려있으면?" (what if two flash chips are fitted). [C] Two chips are two devices, on one bus with two chip selects or on two controllers, of any makers; an erase of one must not stop the other: `nor-user.md` 7 (first block). The boot
+   slots lie on ONE chip (`boot-contract.md` 3). One reference board gets two chips (nor0 Winbond 128 Mbit on chip select 0, nor1 Puya 64 Mbit on chip select 1). Not in the first version: two chips in parallel as one device with eight
+   data lines, two chips joined to one address range.
