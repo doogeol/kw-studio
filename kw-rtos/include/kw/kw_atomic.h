@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 #include <kw/kw_config.h>
+#include <kw/linker.h>                  /* KW_THIN */
 
 /* A word that only the functions below write while it is shared. */
 typedef uint32_t kw_atomic_t;
@@ -27,15 +28,23 @@ typedef uint32_t kw_atomic_t;
 #define kw_barrier() __asm__ volatile("" : : : "memory")
 #endif
 
+/* With one core and no exclusive accesses the interrupt mask is the whole guard: built-in code has the three functions
+ * below in place. Everywhere else, and for every module, they are ordinary functions. */
+#if KW_CFG_ATOMIC_BACKEND == KW_ATOMIC_UP
+#define KW_ATOMIC_FN KW_THIN
+#else
+#define KW_ATOMIC_FN
+#endif
+
 /* ---- the three functions that a module file calls -----------------------------------------------
  * A firmware with KW_CFG_MODULES has all three, whatever its backend. Code that is not generic uses the named
  * operations further down. */
 /* Returns the value of the word. */
-uint32_t kw_atomic_load(const kw_atomic_t *a);
+KW_ATOMIC_FN uint32_t kw_atomic_load(const kw_atomic_t *a);
 /* Every read-modify-write in one: the new value is ((old & and_mask) ^ xor_mask) + add. Returns the old one. */
-uint32_t kw_atomic_rmw(kw_atomic_t *a, uint32_t and_mask, uint32_t xor_mask, uint32_t add);
+KW_ATOMIC_FN uint32_t kw_atomic_rmw(kw_atomic_t *a, uint32_t and_mask, uint32_t xor_mask, uint32_t add);
 /* Stores `desired` only if the word equals `expect`. Returns the value found: it was stored if that is `expect`. */
-uint32_t kw_atomic_cas_val(kw_atomic_t *a, uint32_t expect, uint32_t desired);
+KW_ATOMIC_FN uint32_t kw_atomic_cas_val(kw_atomic_t *a, uint32_t expect, uint32_t desired);
 
 #ifndef KW_MODULE_BUILD                 /* a module is built for any number of cores: it uses the functions only */
 #include <kw/kw_arch.h>
@@ -76,6 +85,36 @@ static inline void kw_atomic_set(kw_atomic_t *a, uint32_t v)
 #else
 /* SWLOCK, SYNCLOCK, modules: it could, and would be lost. The store takes the guard as well. */
 static inline void kw_atomic_set(kw_atomic_t *a, uint32_t v) { (void)kw_atomic_rmw(a, 0u, v, 0u); }
+#endif
+
+#if !defined(KW_MODULE_BUILD) && KW_CFG_ATOMIC_BACKEND == KW_ATOMIC_UP    /* the bodies for built-in code */
+KW_ATOMIC_FN uint32_t kw_atomic_load(const kw_atomic_t *a)      /* kw_atomic_get() is static and may not be used here */
+{
+    uint32_t v;
+    kw_barrier();
+    v = kw_arch_load(a);
+    kw_smp_mb();
+    return v;
+}
+KW_ATOMIC_FN uint32_t kw_atomic_rmw(kw_atomic_t *a, uint32_t and_mask, uint32_t xor_mask, uint32_t add)
+{
+    kw_key_t key = kw_arch_irq_save();
+    uint32_t old = kw_arch_load(a);
+
+    kw_arch_store(a, ((old & and_mask) ^ xor_mask) + add);
+    kw_arch_irq_restore(key);
+    return old;
+}
+KW_ATOMIC_FN uint32_t kw_atomic_cas_val(kw_atomic_t *a, uint32_t expect, uint32_t desired)
+{
+    kw_key_t key = kw_arch_irq_save();
+    uint32_t old = kw_arch_load(a);
+
+    if (old == expect)
+        kw_arch_store(a, desired);
+    kw_arch_irq_restore(key);
+    return old;
+}
 #endif
 
 /* ---- read-modify-write: each returns the PREVIOUS value ------------------------------------------ */

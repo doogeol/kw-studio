@@ -28,7 +28,7 @@ void kw_rv_fault(uint32_t mcause, uint32_t *frame)
     f.mcause = mcause;
     f.mtval = kw_riscv_csr_read(mtval);
     f.mstatus = frame[KW_RV_F_MSTATUS / 4];
-    f.thread = kw_cpu_ptr(h->core)->current;
+    f.thread = kw_cpu_current(kw_cpu_ptr(h->core));
     f.vector = (uint8_t)mcause;
     f.core = h->core;
     f.frame_valid = 1;

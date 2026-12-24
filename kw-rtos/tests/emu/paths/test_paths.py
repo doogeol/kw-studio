@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""What the ways cost that a program goes most often (tests/target/paths/), against budgets.tsv.
+
+  test_paths.py BOARD STUB FIRMWARE MODULE [--cc COMPILER] [--table] [--measured] [--json FILE] [--cpu NAME]
+  test_paths.py --doc FILE [--check] [JSON...]
+
+MODULE: the files MODULE.kwm and MODULE.elf of the loadable program. One line of budgets.tsv is one path on one board:
+
+  limits         cycles, masked (longest stretch with interrupts masked, in cycles), bytes (of all functions on the way): a
+                 measurement above one fails, one more than 15 % below prints "tighten". They hold for the compiler of the
+                 first line; with another one they are not compared.
+  exact numbers  jumps through a pointer, locks, reads of the state object of the device: a value that differs fails, up
+                 or down, with every compiler. A repeated test, a second lock or a wrapper costs few cycles, but shows here.
+
+The window of a path is everything between the first instruction in front of the call, the set-up of its arguments, and the
+instruction behind its return. "line to handler" starts when the line becomes pending.
+
+--table     prints the measurements; --measured  prints lines for budgets.tsv: limits 2 % above the measurement, at least 4
+--doc       writes the page of the documentation from the results of all boards (--json). With --check it only compares the
+            rows, columns and exact numbers of FILE with budgets.tsv, not the cycles.
+Exit status: 0 good, 1 a path is outside its budget or the firmware has failed, 2 usage."""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, '..', 'kernel')]
+from kwrun import Board, Elf, EmuError, Image                                   # noqa: E402
+from tracer import Tracer                                                       # noqa: E402
+
+LIMITS, EXACT = ('cycles', 'masked', 'bytes'), ('jumps', 'locks', 'reads')
+COLUMNS = LIMITS + EXACT
+MARGIN, LEAST, LOOSE = 0.02, 4, 0.15
+NAMES = {'cycles': 'Cycles', 'masked': 'Masked', 'bytes': 'Bytes', 'jumps': 'Jumps', 'locks': 'Locks', 'reads': 'State reads'}
+LOCKS = {'KW_ATOMIC_SWLOCK': 'software lock', 'KW_ATOMIC_SYNCLOCK': 'lock cell', 'KW_ATOMIC_NATIVE': 'exclusive accesses'}
+LINE_ROW = 'line to handler'                                                    # ends at the first instruction of the handler
+IMPORT_ROW = 'import of a module, extra'                                        # what the call of a function costs more there
+
+
+class Budgets:
+    """budgets.tsv: {board: {path: {column: number}}} and the compiler of the measurements."""
+
+    def __init__(self, path=os.path.join(HERE, 'budgets.tsv')):
+        self.boards, self.compiler = {}, None
+        with open(path, encoding='utf-8') as f:
+            for number, line in enumerate(f, 1):
+                line = line.rstrip('\n')
+                if line.startswith('# compiler: '):
+                    self.compiler = line[12:]
+                if not line or line.startswith('#'):
+                    continue
+                cells = line.split('\t')
+                if len(cells) != 3 + len(COLUMNS) or not cells[-1].strip():
+                    raise SystemExit(f'{path}:{number}: expected {3 + len(COLUMNS)} columns, the last one the reason for the numbers')
+                rows = self.boards.setdefault(cells[0], {})
+                if cells[1] in rows:
+                    raise SystemExit(f'{path}:{number}: second line for {cells[0]}, {cells[1]}')
+                rows[cells[1]] = dict(zip(COLUMNS, map(int, cells[2:-1])))
+
+
+def text_at(m, addr):
+    out = bytearray()
+    while (byte := m.read8(addr + len(out))) != 0:
+        out.append(byte)
+    return out.decode()
+
+
+def functions_of(elf):
+    """[(address, size, name)] of the functions of an ELF file."""
+    return [(v & ~1, elf.sizes[n], n) for n, v in elf.symbols.items() if v & 1 and elf.sizes[n]]
+
+
+def measure(stub, firmware, module):
+    """Runs the firmware. Returns {path: {column: number, 'functions': [name, ...]}} in the order of the calls."""
+    image = Image(firmware)
+    m = Board(stub, image, schedule='cycles')
+    fw, symbol = m.fw, m.fw.symbol
+    program = Elf(module + '.elf')
+    with open(module + '.kwm', 'rb') as f:
+        data = f.read()
+    if len(data) > fw.sizes['path_file']:
+        raise EmuError(f'{module}.kwm has {len(data)} bytes, path_file in paths.c {fw.sizes["path_file"]}')
+    m.write_bytes(symbol('path_file'), data)
+    m.set_var('path_file_size', len(data))
+    word = symbol('kw_cur_up') or symbol('kw_cpus')             # several cores: `current` is the first member of a kw_cpu
+    takes = [a for a in (symbol('kw_lock'), symbol('kw_spin_acquire')) if a] if image.cores > 1 else ()
+    if image.cores > 1 and len(takes) < 2:
+        raise EmuError('kw_lock() or kw_spin_acquire() is no function of this image: the locks cannot be counted')
+    tracer = Tracer(m, lambda: m.read32(word), takes, image.cores > 1)
+
+    # The state object of the device: fourth member of struct kw_device.
+    state = m.read32(symbol('kw_dev_path0') + 12)
+    tracer.watch(state, 8)
+
+    def pend():                                                 # like hardware, during the NOP of run_line(): 1 cycle
+        m.cores[0].set_pending(m.var('path_line'))
+        return 1
+    tracer.on_start[LINE_ROW] = pend
+    tracer.ends_at[LINE_ROW] = symbol('pathdev_isr') & ~1
+
+    # The tables of the firmware and of the module are complete when the first path is called.
+    if m.run(20_000_000, until=symbol('path_call')) != 'until':
+        raise EmuError(f'the firmware has not come to its first path, exit code {m.exit_code}')
+    order, where = [], list(functions_of(fw))
+    for table in range(2):
+        rows, count = m.var('path_rows', table), m.var('path_counts', table)
+        if table:
+            base = rows - program.symbol('rows')
+            where += [(base + a, size, name) for a, size, name in functions_of(program)]
+        for i in range(count):
+            order.append(text_at(m, m.read32(rows + 16 * i)))
+            tracer.calls[m.read32(rows + 16 * i + 8) & ~1] = order[-1]
+    m.run(20_000_000)
+    if m.exit_code != 0:
+        raise EmuError(f'exit code {m.exit_code}, row {m.var("failed_row")}')
+    out = {}
+    for name in order:
+        r = tracer.results[name]
+        gone = {(a, size, n) for a, size, n in where for pc in r['addresses'] if a <= pc < a + size}
+        out[name] = {'cycles': r['cycles'], 'masked': r['masked'], 'bytes': sum(size for _, size, _ in gone),
+                     **{c: r[c] for c in EXACT}, 'functions': sorted(n for _, _, n in gone)}
+    here, there = out['kw_sem_give'], out['kw_sem_give, module']        # the same function by BL and through a literal
+    out[IMPORT_ROW] = {**{c: there[c] - here[c] for c in COLUMNS}, 'functions': there['functions']}
+    return out
+
+
+def compare(board, budgets, have, compiler):
+    """Prints what is wrong and returns the number of failures."""
+    bad, want = [], budgets.boards.get(board, {})
+    if list(want) != list(have):
+        bad.append(f'the lines of {board} in budgets.tsv are {list(want)}, the paths of the firmware {list(have)}')
+    limits = compiler is None or compiler == budgets.compiler
+    if not limits:
+        print(f'  the limits belong to "{budgets.compiler}", this is "{compiler}": only jumps, locks and state reads are compared')
+    for name, row in have.items():
+        budget = want.get(name)
+        if budget is None:
+            continue
+        for column in EXACT:
+            if row[column] != budget[column]:
+                bad.append(f'{name}: {row[column]} {column}, expected {budget[column]}, through {", ".join(row["functions"])}')
+        for column in LIMITS if limits else ():
+            if row[column] > budget[column]:
+                bad.append(f'{name}: {row[column]} {column}, at most {budget[column]}, through {", ".join(row["functions"])}')
+            elif row[column] < budget[column] * (1 - LOOSE) and budget[column] - row[column] > LEAST:
+                print(f'  tighten {name}: {row[column]} {column}, budget {budget[column]}')
+    for line in bad:
+        print('  ' + line)
+    return len(bad)
+
+
+def table(rows, columns=COLUMNS):
+    width = max(map(len, rows))
+    return '\n'.join([' ' * width + ''.join(f'{NAMES[c]:>13s}' for c in columns),
+                      *(f'{n:{width}s}' + ''.join(f'{r[c]:13d}' for c in columns) for n, r in rows.items())])
+
+
+def limit(value):
+    return value + max(LEAST, int(value * MARGIN)) if value else 0
+
+
+# ---- the page of the documentation ------------------------------------------------------------------------------------
+HEAD = '''<!-- Generated: tests/emu/paths/test_paths.py --doc (target doc-paths). Do not edit. -->
+# Cost of the most frequent calls
+
+Measured on the simulator `scripts/kwemu`: zero wait states, nobody else active, `-Os`, {compiler}. No chip was used.
+A path is everything from the set-up of the arguments in the caller to the instruction behind the return.
+
+- **Cycles**, **Masked** (the longest stretch with interrupts masked, in cycles), **Bytes** (all functions on the way).
+- **Jumps** through a pointer, **Locks** (outermost lock sections) and **State reads** (of the state object of the device)
+  are exact numbers: the test `emu.paths` fails when one of them changes.'''
+
+
+def page(results, budgets):
+    out = [HEAD.format(compiler=budgets.compiler)]
+    for board, rows in budgets.boards.items():
+        if board not in results:
+            raise SystemExit(f'no results of board {board}: build its target path-report')
+        have = results[board]
+        out += [f'\n## {board}: {have["what"]}\n', '| Path | ' + ' | '.join(NAMES[c] for c in COLUMNS) + ' |',
+                '|---|' + '---|' * len(COLUMNS)]
+        out += [f'| {name} | ' + ' | '.join(str(have['paths'][name][c]) for c in COLUMNS) + ' |' for name in rows]
+    return '\n'.join(out) + '\n'
+
+
+def check_page(path, budgets):
+    """Rows, columns and exact numbers of the committed page against budgets.tsv: a list of differences."""
+    with open(path, encoding='utf-8') as f:
+        parts = re.split(r'^## ([\w-]+): .*$', f.read(), flags=re.M)
+    have, bad = dict(zip(parts[1::2], parts[2::2])), []
+    if list(have) != list(budgets.boards):
+        bad.append(f'boards {list(have)}, budgets.tsv has {list(budgets.boards)}')
+    for board, text in have.items():
+        lines = [[c.strip() for c in line.strip('|').split('|')] for line in text.split('\n') if line.startswith('|')]
+        if lines[0] != ['Path', *(NAMES[c] for c in COLUMNS)]:
+            bad.append(f'{board}: columns {lines[0]}')
+            continue
+        rows = {line[0]: tuple(map(int, line[1 + len(LIMITS):])) for line in lines[2:]}
+        want = {n: tuple(r[c] for c in EXACT) for n, r in budgets.boards.get(board, {}).items()}
+        bad += [f'{board}, {n}: {rows.get(n)}, budgets.tsv {want.get(n)}' for n in {**want, **rows} if rows.get(n) != want.get(n)]
+    return bad
+
+
+def doc(a, budgets):
+    if a.check:
+        bad = check_page(a.doc, budgets)
+        for line in bad:
+            print(f'{a.doc}: {line}')
+        if bad:
+            print('write it anew: target doc-paths')
+        return 1 if bad else 0
+    results = {}
+    for file in a.args:
+        with open(file, encoding='utf-8') as f:
+            r = json.load(f)
+        results[r['board']] = r
+    text = page(results, budgets)
+    os.makedirs(os.path.dirname(os.path.abspath(a.doc)), exist_ok=True)
+    with open(a.doc, 'w', encoding='utf-8') as f:
+        f.write(text)
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('args', nargs='*')
+    p.add_argument('--cc', help='the compiler of the firmware')
+    p.add_argument('--cpu', default='', help='for the page')
+    p.add_argument('--table', action='store_true')
+    p.add_argument('--measured', action='store_true')
+    p.add_argument('--json')
+    p.add_argument('--doc')
+    p.add_argument('--check', action='store_true')
+    a = p.parse_args()
+    budgets = Budgets()
+    if a.doc:
+        return doc(a, budgets)
+    if len(a.args) != 4:
+        p.error('expected BOARD STUB FIRMWARE MODULE')
+    board, stub, firmware, module = a.args
+    compiler = None
+    if a.cc:
+        compiler = subprocess.run([a.cc, '--version'], capture_output=True, text=True, check=True).stdout.split('\n')[0]
+    try:
+        have = measure(stub, firmware, module)
+    except EmuError as e:
+        print(f'FAILED {board}: {e}')
+        return 1
+    if a.json:
+        o = Image(firmware).options
+        cores = f'{o["NUM_CORES"]} cores, {LOCKS[o["ATOMIC_BACKEND"]]}' if o['NUM_CORES'] > 1 else 'one core'
+        with open(a.json, 'w', encoding='utf-8') as f:
+            json.dump({'board': board, 'what': f'{a.cpu}, {cores}', 'compiler': compiler, 'paths': have}, f, indent=1)
+    if a.measured:
+        for name, r in have.items():
+            print('\t'.join([board, name, *(str(limit(r[c])) for c in LIMITS), *(str(r[c]) for c in EXACT), 'first measurement']))
+        return 0
+    if a.table:
+        print(table(have))
+        return 0
+    bad = compare(board, budgets, have, compiler)
+    print(f'{"FAILED" if bad else "ok    "} {board}: {len(have)} paths')
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

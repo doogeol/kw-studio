@@ -1,0 +1,69 @@
+# compiler: arm-none-eabi-gcc (Arm GNU Toolchain 13.3.Rel1 (Build arm-13.24)) 13.3.1 20240614
+# What the paths of tests/target/paths may cost: test_paths.py. Limits (cycles, longest masked stretch, bytes of all functions
+# on the way) are the measurement + 2 %, at least 4, on scripts/kwemu with the compiler above; the other three are exact.
+# Whoever changes a number writes the reason into the last column of the same line.
+# board	path	cycles	masked	bytes	jumps	locks	reads	why
+emu_m3_s	kw_irq_lock+unlock	13	6	20	0	1	0	first measurement
+emu_m3_s	kw_spin_lock+unlock	13	6	20	0	1	0	first measurement
+emu_m3_s	kw_thread_self	8	0	16	0	0	0	first measurement
+emu_m3_s	kw_atomic_inc	20	13	32	0	1	0	first measurement
+emu_m3_s	kw_sem_give	41	21	78	0	1	0	first measurement
+emu_m3_s	kw_sem_take	41	18	80	0	1	0	first measurement
+emu_m3_s	kw_mutex_lock+unlock	118	35	257	0	2	0	first measurement
+emu_m3_s	kw_msgq_send+recv 16 B	294	111	636	0	2	0	first measurement
+emu_m3_s	wake and back	1206	294	1472	0	7	0	first measurement
+emu_m3_s	one-jump class call	25	0	32	1	0	0	first measurement
+emu_m3_s	line to handler	42	0	108	2	0	0	first measurement
+emu_m3_s	kw_spin_lock+unlock, module	34	16	54	2	1	0	first measurement
+emu_m3_s	kw_sem_give, module	43	21	82	1	1	0	first measurement
+emu_m3_s	kw_mutex_lock+unlock, module	122	35	265	2	2	0	first measurement
+emu_m3_s	one-jump class call, module	29	0	42	2	0	0	first measurement
+emu_m3_s	import of a module, extra	3	0	4	1	0	0	two cycles on a Cortex-M3; more is another way to call
+emu_m3	kw_irq_lock+unlock	25	12	34	0	0	0	first measurement
+emu_m3	kw_spin_lock+unlock	152	133	287	0	1	0	first measurement
+emu_m3	kw_thread_self	40	22	34	0	0	0	first measurement
+emu_m3	kw_atomic_inc	138	98	269	0	0	0	first measurement
+emu_m3	kw_sem_give	182	145	344	0	1	0	first measurement
+emu_m3	kw_sem_take	187	145	352	0	1	0	first measurement
+emu_m3	kw_mutex_lock+unlock	429	175	526	0	2	0	first measurement
+emu_m3	kw_msgq_send+recv 16 B	579	240	903	0	2	0	first measurement
+emu_m3	wake and back	3275	870	2805	0	4	0	first measurement
+emu_m3	one-jump class call	25	0	32	1	0	0	first measurement
+emu_m3	line to handler	42	0	108	2	0	0	first measurement
+emu_m3	kw_spin_lock+unlock, module	156	135	295	2	1	0	first measurement
+emu_m3	kw_sem_give, module	184	145	348	1	1	0	first measurement
+emu_m3	kw_mutex_lock+unlock, module	433	175	534	2	2	0	first measurement
+emu_m3	one-jump class call, module	29	0	42	2	0	0	first measurement
+emu_m3	import of a module, extra	3	0	4	1	0	0	two cycles on a Cortex-M3; more is another way to call
+emu_m0_s	kw_irq_lock+unlock	17	8	20	0	1	0	first measurement
+emu_m0_s	kw_spin_lock+unlock	17	8	20	0	1	0	first measurement
+emu_m0_s	kw_thread_self	8	0	16	0	0	0	first measurement
+emu_m0_s	kw_atomic_inc	24	15	32	0	1	0	first measurement
+emu_m0_s	kw_sem_give	51	24	78	0	1	0	first measurement
+emu_m0_s	kw_sem_take	54	22	84	0	1	0	first measurement
+emu_m0_s	kw_mutex_lock+unlock	144	41	261	0	2	0	first measurement
+emu_m0_s	kw_msgq_send+recv 16 B	325	122	656	0	2	0	first measurement
+emu_m0_s	wake and back	1689	437	1627	2	7	0	first measurement
+emu_m0_s	one-jump class call	25	0	32	1	0	0	first measurement
+emu_m0_s	line to handler	66	0	108	3	0	0	first measurement
+emu_m0_s	kw_spin_lock+unlock, module	38	18	54	2	1	0	first measurement
+emu_m0_s	kw_sem_give, module	52	24	82	1	1	0	first measurement
+emu_m0_s	kw_mutex_lock+unlock, module	146	41	269	2	2	0	first measurement
+emu_m0_s	one-jump class call, module	41	0	46	2	0	0	first measurement
+emu_m0_s	import of a module, extra	2	0	4	1	0	0	one cycle on a Cortex-M0; more than two is another way to call
+emu_m0	kw_irq_lock+unlock	31	15	34	0	0	0	first measurement
+emu_m0	kw_spin_lock+unlock	205	183	287	0	1	0	first measurement
+emu_m0	kw_thread_self	48	26	34	0	0	0	first measurement
+emu_m0	kw_atomic_inc	192	145	269	0	0	0	first measurement
+emu_m0	kw_sem_give	238	192	346	0	1	0	first measurement
+emu_m0	kw_sem_take	252	196	357	0	1	0	first measurement
+emu_m0	kw_mutex_lock+unlock	572	232	544	0	2	0	first measurement
+emu_m0	kw_msgq_send+recv 16 B	710	301	922	0	2	0	first measurement
+emu_m0	wake and back	4528	1258	3045	2	4	0	first measurement
+emu_m0	one-jump class call	25	0	32	1	0	0	first measurement
+emu_m0	line to handler	66	0	108	3	0	0	first measurement
+emu_m0	kw_spin_lock+unlock, module	207	184	295	2	1	0	first measurement
+emu_m0	kw_sem_give, module	239	192	350	1	1	0	first measurement
+emu_m0	kw_mutex_lock+unlock, module	574	232	552	2	2	0	first measurement
+emu_m0	one-jump class call, module	41	0	46	2	0	0	first measurement
+emu_m0	import of a module, extra	2	0	4	1	0	0	one cycle on a Cortex-M0; more than two is another way to call

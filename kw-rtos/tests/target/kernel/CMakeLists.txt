@@ -12,6 +12,7 @@ add_custom_command(OUTPUT ${stub}
   COMMENT "Stub that starts the test firmware" VERBATIM)
 add_custom_target(kern_stub ALL DEPENDS ${stub})
 set_property(GLOBAL APPEND PROPERTY KW_EMU_TARGETS kern_stub)
+set_property(GLOBAL PROPERTY KW_EMU_STUB ${stub})
 
 set(components kernel work arch arch_kernel arch_common soc boot libc crc)
 # A tick every 6000 cycles; threads of one priority change at every tick. With 3000 the tick handler and the switch that
@@ -213,6 +214,15 @@ foreach(backend ${backends})
 endforeach()
 kern_test(kern_app_2_ipi300 run_checks.py kern_app_2_SWLOCK ipi=300 line=700)
 kern_test(kern_app_4_ipi600 run_checks.py kern_app_4_SWLOCK ipi=600 line=700)
+
+# ---- the mutex: owner, queue, priorities and counts between any two critical sections
+foreach(cores 1 2 4)
+  kern_image(kern_mutex_${cores} mutex.c ${cores})
+endforeach()
+kern_test(kern_mutex_1 run_mutex.py kern_mutex_1 --schedule cycles)
+kern_test(kern_mutex_2_lockstep run_mutex.py kern_mutex_2)
+kern_test(kern_mutex_2_random run_mutex.py kern_mutex_2 --schedule random)
+kern_test(kern_mutex_4_random run_mutex.py kern_mutex_4 --schedule random --seed 2)
 
 # ---- the memory of a module is quiet when the loader's functions say so
 foreach(cores 1 2 4)

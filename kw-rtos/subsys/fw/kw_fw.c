@@ -191,13 +191,3 @@ void kw_tevent_init(kw_tevent_t *te, kw_actor_t *target, uint16_t sig)
     te->evt.ref = 0;
     kw_timer_init(&te->timer, tevent_fire, te);
 }
-
-int kw_tevent_arm(kw_tevent_t *te, uint32_t delay, uint32_t period)
-{
-    return kw_timer_start(&te->timer, delay, period);
-}
-
-int kw_tevent_disarm(kw_tevent_t *te)
-{
-    return kw_timer_stop(&te->timer);
-}

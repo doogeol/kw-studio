@@ -146,11 +146,13 @@ qemu_test(kern_edge kern_edge shift=5,6 expect=failed_at:0,survived:+,removed:+)
 # are written for the memory of a host, and these machines have 4 MB: budgets.conf of the board leaves them out.
 foreach(area kernel ipc sched)
   set(pool)
+  set(options ${suite})
   if(NOT area STREQUAL "sched")
     set(pool ${KW_ROOT}/tests/harness/kw_test_pool.c)
+    list(FILTER options EXCLUDE REGEX "^KW_CFG_LOCK_STATS=")     # without them the locks are in place, as in a product
   endif()
   suite_image(kern_suite_${area} ${KW_ROOT}/tests/kernel/test_${area}.c ${pool}
-    CONFIG ${suite} KW_CFG_DRIVER_MODEL=0 KW_CFG_HANDLER_STACK_SIZE=1024)
+    CONFIG ${options} KW_CFG_DRIVER_MODEL=0 KW_CFG_HANDLER_STACK_SIZE=1024)
   suite_test(kern_suite_${area} 5)
 endforeach()
 

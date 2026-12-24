@@ -63,6 +63,7 @@ def build(cpu, out, host_cc):
     for source in sources:
         objects.append(os.path.join(out, os.path.basename(source) + '.o'))
         c = [] if source.endswith('.S') else [*WARN, '-DKW_CPU_KIND=' + CPUS[cpu][0], '-DKW_CFG_NUM_CORES=1',
+                                              '-DKW_CFG_LOCK_STATS=1',      # main.c defines the locks: not in place
                                               '-include', 'kw/kw_config.h', *('-I' + d for d in dirs)]
         dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, *c, '-c', source, '-o', objects[-1]])
     elf = os.path.join(out, 'dma_pl330.elf')

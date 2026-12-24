@@ -56,13 +56,13 @@ static uint32_t count_stranded(void)
                 for (c2 = 0; c2 < NC; c2++) {
                     struct kw_cpu *o = &kw_cpus[c2];
                     if (o->online && !o->resched && (t->affinity & (1u << c2)) &&
-                        !o->current->sched_lock && o->current->prio > t->prio) {
+                        !kw_cpu_current(o)->sched_lock && kw_cpu_current(o)->prio > t->prio) {
                         bad++;
                         if (getenv("KW_SCHED_DEBUG"))
                             printf("\n   stranded: prio %u state %u aff %08x last %u home %u(top=%d resched=%u cur prio %u lock %u st %u nr %u) -> core %u cur prio %u st %u",
                                    t->prio, t->state, t->affinity, t->last_cpu, c, t == top, home->resched,
-                                   home->current->prio, home->current->sched_lock, home->current->state, home->nr_ready,
-                                   c2, o->current->prio, o->current->state);
+                                   kw_cpu_current(home)->prio, kw_cpu_current(home)->sched_lock, kw_cpu_current(home)->state, home->nr_ready,
+                                   c2, kw_cpu_current(o)->prio, kw_cpu_current(o)->state);
                         break;
                     }
                 }

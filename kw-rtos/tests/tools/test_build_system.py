@@ -81,8 +81,10 @@ class BuildSystem:
         cls.addClassCleanup(cls.scratch.cleanup)
         cls.top = os.path.realpath(cls.scratch.name)
         cls.src = os.path.join(cls.top, 'src')
+        # Without the image `paths`, whose limits do not hold for a changed option: the counts below are those of the others.
         shutil.copytree(ROOT, cls.src, ignore=lambda folder, names: [
-            n for n in names if n in ('__pycache__', '.git') or (n == 'build' and folder == ROOT)])
+            n for n in names if n in ('__pycache__', '.git') or (n == 'build' and folder == ROOT)
+            or (n == 'paths' and folder == os.path.join(ROOT, 'tests', 'target'))])
         cls.fresh = 0
         cls.clean = {}                              # board -> CMakeCache.txt of the first configure run
         for board in cls.boards:

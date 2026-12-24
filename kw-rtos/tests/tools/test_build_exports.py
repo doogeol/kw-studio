@@ -193,9 +193,10 @@ class Built(Exports):
         r = self.build(self.at('t'), 'export-report')
         self.expect(r, 0, r'Exports of xfw \(cortex-m0\): 4 of the \d+ that the image has', r'\bapp the application of the firmware 3 24 ',
                     r'What only these functions call: \d+ bytes more', r'app: fw_add \d+, fw_mul \d+, fw_sub \d+')
-        numbers = re.search(r'(?m)^all +(\d+) +(\d+) +(\d+) +(\d+)$', r.text).groups()
+        own = r.text[r.text.index('Exports of xfw '):]          # the tree has images of its own with exports
+        numbers = re.search(r'(?m)^all +(\d+) +(\d+) +(\d+) +(\d+)$', own).groups()
         self.assertEqual((numbers[0], numbers[1], numbers[2]), ('4', '32', numbers[3]))         # nothing else calls one of them
-        larger = int(re.search(r'The load image is (\d+) bytes larger', r.text)[1])
+        larger = int(re.search(r'The load image is (\d+) bytes larger', own)[1])
         self.assertGreaterEqual(larger, 24 + int(numbers[3]))
 
     def outside(self):

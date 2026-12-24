@@ -5,6 +5,21 @@ kw_add_host_test(sched SOURCES test_sched.c)
 # The defects of the wait and wake paths, the start order: one test each.
 kw_add_host_test(regress SOURCES test_regress.c)
 
+# The same on one core without lock statistics: only then do kernel and tests have the spinlock, the interrupt lock and
+# kw_thread_self() in place (KW_LOCKS_IN_PLACE in kw/kw.h). test_sched.c counts locks and needs the statistics.
+foreach(area kernel ipc regress arch)
+  set(pool)
+  if(area MATCHES "^(kernel|ipc)$")
+    set(pool ${KW_TEST_POOL})
+  endif()
+  set(variants c01-up)
+  if(area STREQUAL "kernel")
+    list(APPEND variants c01t)
+  endif()
+  kw_add_host_test(${area}_in_place SOURCES test_${area}.c ${pool} VARIANTS ${variants} COMPONENTS ${KW_TEST_COMPONENTS}
+    WITHOUT KW_CFG_LOCK_STATS CONFIG KW_CFG_DRIVER_MODULES=1)
+endforeach()
+
 # What the module loader uses to clean up the memory of a module; and the same with the checks of the lock discipline.
 kw_add_host_test(range SOURCES test_range.c)
 kw_add_host_test(range_debug SOURCES test_range.c VARIANTS c01-up c04-swlock
@@ -13,6 +28,9 @@ kw_add_host_test(range_debug SOURCES test_range.c VARIANTS c01-up c04-swlock
 # The software lock as a model, every state of it: 2 to 4 cores against tests/emu/kwlockmc.expect.
 add_test(NAME arch.lockmc COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kwlockmc.py)
 set_tests_properties(arch.lockmc PROPERTIES LABELS area-arch TIMEOUT 900)
+# The same for the mutex: its short ways and other forms of it, with tests/emu/kwmutexmc.expect.
+add_test(NAME arch.mutexmc COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kwmutexmc.py)
+set_tests_properties(arch.mutexmc PROPERTIES LABELS area-arch TIMEOUT 900)
 
 # The architecture layer: atomic operations, lock words, masking, interrupt lines. The kernel side of it is also what every
 # other area runs on in the backend variants.

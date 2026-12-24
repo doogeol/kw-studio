@@ -27,8 +27,9 @@ unset(CMAKE_REQUIRED_FLAGS)
 if(NOT KW_HOST_HAS_SANITIZERS)
   set(kw_sanitize)
 endif()
+# KW_CFG_LOCK_STATS: the stand-ins of loader_stubs.h define the locks, which are not in place then.
 kw_add_objects(host_module_fuzz COMPONENTS module crc DTS none
-  CONFIG KW_CFG_MODULES=1 KW_CFG_NUM_CORES=1 KW_CFG_FS=0 KW_CFG_SHELL=0 KW_CFG_WORKQ=0 KW_CFG_DRIVER_MODEL=0)
+  CONFIG KW_CFG_MODULES=1 KW_CFG_NUM_CORES=1 KW_CFG_LOCK_STATS=1 KW_CFG_FS=0 KW_CFG_SHELL=0 KW_CFG_WORKQ=0 KW_CFG_DRIVER_MODEL=0)
 foreach(kw_key OBJECTS TARGETS FLAGS INCLUDES)
   get_property(kw_${kw_key} GLOBAL PROPERTY KW_SET_host_module_fuzz_${kw_key})
 endforeach()

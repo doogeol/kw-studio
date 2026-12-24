@@ -68,6 +68,70 @@ static void test_semantics(void)
     CHECK(word == 0);
 }
 
+#if KW_CFG_MODULES
+/* What a loadable module calls. With one core the code of the firmware has the bodies in place, and these addresses are those
+ * of real functions made from the same text; else both are one function. */
+static uint32_t (*volatile const m_load)(const kw_atomic_t *) = kw_atomic_load;
+static uint32_t (*volatile const m_rmw)(kw_atomic_t *, uint32_t, uint32_t, uint32_t) = kw_atomic_rmw;
+static uint32_t (*volatile const m_cas)(kw_atomic_t *, uint32_t, uint32_t) = kw_atomic_cas_val;
+static uint32_t (*volatile const m_irq_lock)(void) = kw_irq_lock;
+static void (*volatile const m_irq_unlock)(uint32_t) = kw_irq_unlock;
+static int (*volatile const m_in_isr)(void) = kw_is_in_isr;
+static uint32_t (*volatile const m_spin_lock)(kw_spinlock_t *) = kw_spin_lock;
+static void (*volatile const m_spin_unlock)(kw_spinlock_t *, uint32_t) = kw_spin_unlock;
+static kw_thread_t *(*volatile const m_self)(void) = kw_thread_self;
+static volatile int seen_in_isr;
+static kw_thread_t *volatile self_in_isr;
+
+static void isr_ask(void *arg)
+{
+    (void)arg;
+    seen_in_isr = m_in_isr() && kw_is_in_isr();
+    self_in_isr = m_self();
+}
+
+static void *isr_asker(void *arg)
+{
+    kw_sim_isr(0, isr_ask, arg);
+    return NULL;
+}
+
+static void test_module_calls(void)
+{
+    static const uint32_t v[] = { 0, 1, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu };
+    kw_spinlock_t l = { 0 };
+    uint32_t i, j, key, key2;
+    pthread_t p;
+
+    for (i = 0; i < 5; i++)
+        for (j = 0; j < 5; j++) {
+            kw_atomic_t a = v[i], b = v[i];
+
+            CHECK(m_rmw(&a, 0xFF00FF00u, v[j], 3u) == kw_atomic_rmw(&b, 0xFF00FF00u, v[j], 3u) && a == b && m_load(&a) == b);
+            CHECK(m_cas(&a, v[j], 7u) == kw_atomic_cas_val(&b, v[j], 7u) && a == b);
+        }
+    CHECK(m_self() == kw_thread_self() && m_self() != NULL && !m_in_isr() && !kw_is_in_isr());
+    /* The key of one form goes to the other one, and pairs nest. */
+    key = m_irq_lock();
+    key2 = kw_spin_lock(&l);
+    CHECK(KW_ARCH_KEY_UNMASKED(key) && !KW_ARCH_KEY_UNMASKED(key2));
+    m_spin_unlock(&l, key2);
+    key2 = kw_irq_lock();
+    CHECK(!KW_ARCH_KEY_UNMASKED(key2));
+    m_irq_unlock(key2);
+    kw_irq_unlock(key);
+    key = m_spin_lock(&l);
+    CHECK(KW_ARCH_KEY_UNMASKED(key));
+    kw_spin_unlock(&l, key);
+    key = kw_irq_lock();
+    CHECK(KW_ARCH_KEY_UNMASKED(key));
+    kw_irq_unlock(key);
+    CHECK(pthread_create(&p, NULL, isr_asker, NULL) == 0);      /* a handler comes from a host thread */
+    (void)pthread_join(p, NULL);
+    CHECK(seen_in_isr && self_in_isr != NULL);
+}
+#endif
+
 /* Four threads and handlers on every core add to one word and, under a spinlock, to a plain one. The handlers come from a
  * host thread: with one core, too, they meet a thread in the middle of an operation. */
 #define ADDS 20000u
@@ -413,6 +477,9 @@ static void test_lines(void)
 
 KW_TESTS_BEGIN
     KW_TEST(test_semantics)
+#if KW_CFG_MODULES
+    KW_TEST(test_module_calls)
+#endif
     KW_TEST(test_parallel)
     KW_TEST(test_set_against_add)
     KW_TEST(test_work_resubmit)

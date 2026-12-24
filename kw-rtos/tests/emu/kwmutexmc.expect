@@ -1,0 +1,16 @@
+algo=present threads=3 cores=1 states=23007 ok
+algo=present threads=3 cores=2 states=87835 ok
+algo=present threads=3 cores=3 states=128899 ok
+algo=short threads=3 cores=1 states=16449 ok
+algo=short threads=3 cores=2 states=65752 ok
+algo=short threads=3 cores=3 states=100696 ok
+algo=word threads=3 cores=2 states=32244 ok
+algo=word threads=3 cores=3 states=48848 ok
+algo=short threads=4 cores=1 states=188978 ok
+algo=late-count threads=3 cores=2 states=777 count
+algo=no-boost threads=3 cores=2 states=6771 urgent
+algo=keeps-boost threads=3 cores=2 states=18460 urgent
+algo=dead-boost threads=3 cores=2 states=10186 urgent
+algo=forgets-link threads=3 cores=2 states=11338 answer
+algo=left-open threads=3 cores=2 states=47145 owner
+algo=word-no-bit threads=3 cores=2 states=4005 owner

@@ -652,7 +652,7 @@ KW_MODULE("tab", 1, in, 0);
             self.module('cortex-m3', source, status=1, text=text, extra=extra)
 
     def test_addresses_formed_by_movw(self):
-        flags = [*(x for x in image_cflags('cortex-m3') if x != '-Os'), '-O2', '-mslow-flash-data']
+        flags = [*(x for x in image_cflags('cortex-m3') if x != '-Os'), '-O2', '-mslow-flash-data', '-DKW_MODULE_BUILD=1']
         o = self.path('m.o')
         self.cc(*flags, '-c', self.write('m.c', API + DRIVER + 'int f2(void);\nint f2(void) { return fw_v; }\n'), '-o', o)
         self.link('cortex-m3', o)

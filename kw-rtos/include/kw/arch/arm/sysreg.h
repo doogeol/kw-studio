@@ -13,7 +13,7 @@
 
 #include <stdint.h>
 
-#define KW_ARM_INLINE static inline __attribute__((always_inline))
+#define KW_ARM_INLINE inline __attribute__((always_inline))     /* as in kw_arch_cpu.h, which says why it is not static */
 
 /* 1: the CPU has BASEPRI and FAULTMASK: ARMv7-M and ARMv8-M Mainline. 0: ARMv6-M and ARMv8-M Baseline. */
 #if defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_8M_MAIN__)

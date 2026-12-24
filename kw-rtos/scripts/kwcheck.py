@@ -309,7 +309,8 @@ def export_place(path, text):
             yield number(at), f'the export line of {name} stands neither directly behind {name} nor in the block at the end of the file'
         places = [around[number(where) - 1] for k, n, where in items if k == 'code' and name in n]
         here = around[number(at) - 1]
-        if len(places) == 1 and not set(places[0]) <= set(here):
+        # KW_EXPORT_THIN makes the function itself, out of a body in a header: a body in this file belongs to other sets
+        if kind != 'thin' and len(places) == 1 and not set(places[0]) <= set(here):
             yield number(at), f'{name} is compiled only with "{places[0][-1]}", its export line without: write it inside the same #if'
 
 

@@ -15,6 +15,9 @@
 #include <kw/linker.h>
 
 struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
+#if KW_CFG_NUM_CORES == 1
+kw_thread_t *kw_cur_up;
+#endif
 
 static kw_list_t timeouts;
 kw_list_t kw_all_threads;
@@ -208,8 +211,8 @@ static __attribute__((noinline)) void resched_core(uint32_t core)      /* many c
  * for themselves. */
 static int core_can_take(const struct kw_cpu *cpu, uint32_t prio)
 {
-    return cpu->online && !cpu->resched && !cpu->current->sched_lock &&
-           cpu->current->prio > prio;
+    return cpu->online && !cpu->resched && !kw_cpu_current(cpu)->sched_lock &&
+           kw_cpu_current(cpu)->prio > prio;
 }
 
 /* A core that can run `t` now: the one it last ran on if possible, else an
@@ -234,7 +237,7 @@ static int find_target(const kw_thread_t *t, uint32_t exclude)
         if (c == exclude || !(t->affinity & (1u << c)) ||
             !core_can_take(cpu, t->prio))
             continue;
-        p = cpu->current->prio;
+        p = kw_cpu_current(cpu)->prio;
         if (p > best_prio || (best >= 0 && p == best_prio && c == self)) {
             best = (int)c;
             best_prio = p;
@@ -333,8 +336,8 @@ static kw_thread_t *steal(uint32_t core, uint32_t limit, int equal_ok)
                     continue;
                 /* Its own core was already told to run it: leave it. */
                 if (t == top && cpu->online && cpu->resched &&
-                    (cpu->current->state != KW_ST_RUNNING ||
-                     cpu->current->prio > p))
+                    (kw_cpu_current(cpu)->state != KW_ST_RUNNING ||
+                     kw_cpu_current(cpu)->prio > p))
                     continue;
                 best = t;
                 found = 1;
@@ -571,7 +574,8 @@ void kw_unblock(kw_thread_t *t, int result)
         t->waitq = NULL;
     }
     timeout_cancel(&t->timeout);
-    t->blocked_on = NULL;
+    if (result == KW_OK)                /* else it gives up a mutex: it tells the owner when it runs, or abort_locked() does */
+        t->blocked_on = NULL;
     t->wait_result = result;
     make_ready(t);
 }
@@ -603,7 +607,7 @@ KW_USED void *kw_sched_swap(void *sp)
     kw_key_t key = kw_lock();
     uint32_t core = kw_arch_core_id();
     struct kw_cpu *cpu = kw_cpu_ptr(core);
-    kw_thread_t *cur = cpu->current;
+    kw_thread_t *cur = kw_cpu_current(cpu);
     kw_thread_t *idle = &cpu->idle;
     kw_thread_t *next;
     void *ret;
@@ -669,7 +673,7 @@ KW_USED void *kw_sched_swap(void *sp)
                 next->migrations++;
             next->last_cpu = (uint8_t)core;
         }
-        cpu->current = next;
+        kw_cpu_current(cpu) = next;
         cpu->switches++;
 #ifdef KW_ARCH_SWITCH_HOOK
         KW_ARCH_SWITCH_HOOK(next);      /* e.g. move the MPU stack guard */
@@ -810,6 +814,7 @@ uint64_t kw_uptime_ms(void)
 void kw_busy_wait(uint32_t usec) { kw_arch_busy_wait(usec); }
 
 /* ---- interrupts, spinlocks, scheduler lock ----------------------------- */
+#if !KW_LOCKS_IN_PLACE                   /* else in kw/kw.h */
 uint32_t kw_irq_lock(void) { return (uint32_t)kw_arch_irq_save(); }
 void kw_irq_unlock(uint32_t key) { kw_arch_irq_restore((kw_key_t)key); }
 int kw_is_in_isr(void) { return kw_arch_in_isr(); }
@@ -826,6 +831,7 @@ void kw_spin_unlock(kw_spinlock_t *l, uint32_t key)
     kw_raw_unlock(l);
     kw_arch_irq_restore((kw_key_t)key);
 }
+#endif
 
 void kw_sched_lock(void)
 {
@@ -876,7 +882,7 @@ void kw_tick_isr(void)
     }
 #endif
 
-    cur = cpu->current;
+    cur = kw_cpu_current(cpu);
     cur->run_ticks++;
     if (cur == &cpu->idle)
         return;
@@ -886,7 +892,7 @@ void kw_tick_isr(void)
         cur->slice_left--;
     if (cur->slice_left == 0) {
         key = kw_lock();
-        if (cpu->current == cur && cur->state == KW_ST_RUNNING) {
+        if (kw_cpu_current(cpu) == cur && cur->state == KW_ST_RUNNING) {
             account(cpu, cur);
             cur->slice_left = KW_CFG_TIME_SLICE_TICKS;
             if (!kw_list_empty(&cpu->ready_q[cur->prio]) ||
@@ -954,7 +960,7 @@ void kw_kernel_init(void)
         cpu->online = 0;
         cpu->resched = 0;
         cpu->switches = 0;
-        cpu->current = idle;
+        kw_cpu_current(cpu) = idle;
         idle->suspend_req = 0;
         idle->sched_lock = 0;
         idle->abort_req = 0;
@@ -1000,7 +1006,7 @@ void kw_kernel_start(void)
     /* Interrupts stay masked until the port has set up the idle context. */
     (void)kw_lock();
     cpu = kw_cpu_ptr(kw_arch_core_id());
-    cpu->current = &cpu->idle;
+    kw_cpu_current(cpu) = &cpu->idle;
     cpu->online = 1;
     cpu->resched = 1;
     kw_arch_pend_switch();      /* pick up ready threads right after start */
@@ -1083,6 +1089,7 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     return KW_OK;
 }
 
+#if !KW_LOCKS_IN_PLACE                   /* else in kw/kw.h */
 kw_thread_t *kw_thread_self(void)
 {
     kw_key_t key = kw_arch_irq_save();
@@ -1090,13 +1097,18 @@ kw_thread_t *kw_thread_self(void)
     kw_arch_irq_restore(key);
     return t;
 }
+#endif
 
 uint32_t kw_core_id(void)
 {
+#if KW_CFG_NUM_CORES == 1
+    return 0;
+#else
     kw_key_t key = kw_arch_irq_save();
     uint32_t core = kw_arch_core_id();
     kw_arch_irq_restore(key);
     return core;
+#endif
 }
 
 void kw_thread_yield(void)
@@ -1537,8 +1549,8 @@ int kw_core_get_info(uint32_t core, kw_core_info_t *info)
     key = kw_lock();
     cpu = kw_cpu_ptr(core);
     info->online = cpu->online;
-    info->current = cpu->current == &cpu->idle ? NULL : cpu->current;
-    kw_copy_name(info->current_name, cpu->current->name);
+    info->current = kw_cpu_current(cpu) == &cpu->idle ? NULL : kw_cpu_current(cpu);
+    kw_copy_name(info->current_name, kw_cpu_current(cpu)->name);
     info->switches = cpu->switches;
     info->ready = cpu->nr_ready;
     {
@@ -1656,13 +1668,22 @@ KW_EXPORT_RULE(kernel, "const KW_NO_WAIT KW_FOREVER KW_AFFINITY_ANY KW_EVT_ANY K
 KW_EXPORT_RULE(kernel, "const KW_ETIMEOUT KW_EAGAIN KW_EINVAL KW_EISR KW_EPERM KW_ENOMEM KW_EBUSY KW_EEXIST");
 KW_EXPORT(kernel, kw_tick_get);
 KW_EXPORT(kernel, kw_uptime_ms);
+#if !KW_LOCKS_IN_PLACE
 KW_EXPORT(kernel, kw_irq_lock);
 KW_EXPORT(kernel, kw_irq_unlock);
 KW_EXPORT(kernel, kw_is_in_isr);
 KW_EXPORT(kernel, kw_spin_lock);
 KW_EXPORT(kernel, kw_spin_unlock);
-KW_EXPORT(kernel, kw_thread_create);
 KW_EXPORT(kernel, kw_thread_self);
+#elif KW_CFG_MODULES                    /* the real functions, from the bodies in kw/kw.h */
+KW_EXPORT_THIN(kernel, kw_irq_lock);
+KW_EXPORT_THIN(kernel, kw_irq_unlock);
+KW_EXPORT_THIN(kernel, kw_is_in_isr);
+KW_EXPORT_THIN(kernel, kw_spin_lock);
+KW_EXPORT_THIN(kernel, kw_spin_unlock);
+KW_EXPORT_THIN(kernel, kw_thread_self);
+#endif
+KW_EXPORT(kernel, kw_thread_create);
 KW_EXPORT(kernel, kw_thread_yield);
 KW_EXPORT(kernel, kw_thread_sleep);
 KW_EXPORT(kernel, kw_thread_join);

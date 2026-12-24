@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <kw/kw_config.h>
 #include <kw/kw_err.h>           /* KW_OK, KW_E...: the result codes */
+#include <kw/linker.h>           /* KW_THIN */
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,6 +59,17 @@ struct kw_timeout {
 };
 
 struct kw_mutex;
+
+/* With one core a spinlock is the interrupt mask, and the running thread is one word. Built-in code then has the functions
+ * marked KW_THIN_UP in place (KW_THIN in kw/linker.h); with several cores, with KW_CFG_LOCK_STATS or KW_CFG_LOCK_DEBUG and
+ * for every loadable module they are ordinary functions. */
+#if KW_CFG_NUM_CORES == 1 && !KW_CFG_LOCK_STATS && !KW_CFG_LOCK_DEBUG
+#define KW_LOCKS_IN_PLACE 1
+#define KW_THIN_UP KW_THIN
+#else
+#define KW_LOCKS_IN_PLACE 0
+#define KW_THIN_UP
+#endif
 
 /* ---- thread ------------------------------------------------------------ */
 /* Control block of a thread. The memory belongs to the thread from kw_thread_create() until kw_thread_join() has
@@ -178,18 +190,18 @@ void kw_busy_wait(uint32_t usec);
  * use a spinlock for data shared across cores. kw_irq_lock() returns the state
  * before, which goes to the matching kw_irq_unlock(). Pairs nest. A thread that
  * was made ready meanwhile runs at the outermost unlock. Any context. */
-uint32_t kw_irq_lock(void);
-void kw_irq_unlock(uint32_t key);
+KW_THIN_UP uint32_t kw_irq_lock(void);
+KW_THIN_UP void kw_irq_unlock(uint32_t key);
 /* Non-zero in an interrupt handler, 0 in a thread, masked or not. Any
  * context. */
-int kw_is_in_isr(void);
+KW_THIN_UP int kw_is_in_isr(void);
 /* Spinlock: masks local interrupts and excludes other cores. Hold it only
  * for a few instructions; a call that would block returns KW_EISR meanwhile.
  * A zeroed object is an open lock. Not recursive. kw_spin_lock() returns the
  * key for the matching kw_spin_unlock(). Any context. */
 typedef struct kw_spinlock { uint32_t locked; } kw_spinlock_t;
-uint32_t kw_spin_lock(kw_spinlock_t *l);
-void kw_spin_unlock(kw_spinlock_t *l, uint32_t key);
+KW_THIN_UP uint32_t kw_spin_lock(kw_spinlock_t *l);
+KW_THIN_UP void kw_spin_unlock(kw_spinlock_t *l, uint32_t key);
 /* Scheduler lock: the calling thread is not preempted on its core until the
  * matching unlock (nestable). Interrupts stay enabled; other cores keep
  * scheduling. A thread that blocks gives its core away all the same. Thread
@@ -241,7 +253,17 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
                      uint32_t affinity);
 /* The calling thread; in an interrupt handler the one it has interrupted. Any
  * context. */
-kw_thread_t *kw_thread_self(void);
+KW_THIN_UP kw_thread_t *kw_thread_self(void);
+#if KW_LOCKS_IN_PLACE && !defined(KW_MODULE_BUILD)      /* the bodies for built-in code */
+#include <kw/kw_arch.h>
+extern kw_thread_t *kw_cur_up;  /* the running thread. Kernel use: the kernel alone writes it */
+KW_THIN_UP uint32_t kw_irq_lock(void) { return (uint32_t)kw_arch_irq_save(); }
+KW_THIN_UP void kw_irq_unlock(uint32_t key) { kw_arch_irq_restore((kw_key_t)key); }
+KW_THIN_UP int kw_is_in_isr(void) { return kw_arch_in_isr(); }
+KW_THIN_UP uint32_t kw_spin_lock(kw_spinlock_t *l) { (void)l; return (uint32_t)kw_arch_irq_save(); }
+KW_THIN_UP void kw_spin_unlock(kw_spinlock_t *l, uint32_t key) { (void)l; kw_arch_irq_restore((kw_key_t)key); }
+KW_THIN_UP kw_thread_t *kw_thread_self(void) { return kw_cur_up; }      /* one aligned word: no mask */
+#endif
 /* Let the other ready threads of the same priority run first. Thread context;
  * no effect in an interrupt handler. */
 void kw_thread_yield(void);

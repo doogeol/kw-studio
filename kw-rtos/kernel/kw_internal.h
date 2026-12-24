@@ -24,7 +24,9 @@ enum { KW_TO_THREAD = 0, KW_TO_TIMER };
     ((type *)((char *)(ptr) - offsetof(type, member)))
 
 struct kw_cpu {
+#if KW_CFG_NUM_CORES > 1
     kw_thread_t *current;
+#endif
     kw_thread_t idle;
     /* This core's run queue: ready threads waiting for THIS core. */
     kw_list_t ready_q[KW_CFG_PRIO_LEVELS];
@@ -53,6 +55,15 @@ static inline struct kw_cpu *kw_cpu_ptr(uint32_t core)
     return &kw_cpus[core];
 #endif
 }
+
+/* The thread that runs on the core of `cpu`, a struct kw_cpu *: a place that can be read and written. One core: a word of
+ * its own, which built-in code reads as kw_thread_self() (kw/kw.h). */
+#if KW_CFG_NUM_CORES == 1
+extern kw_thread_t *kw_cur_up;
+#define kw_cpu_current(cpu) (*((void)(cpu), &kw_cur_up))
+#else
+#define kw_cpu_current(cpu) ((cpu)->current)
+#endif
 
 /* True where a call must not wait: in an interrupt handler, or in a thread
  * that had interrupts masked (kw_irq_lock(), kw_spin_lock()) when it took the
@@ -151,7 +162,7 @@ extern kw_list_t kw_all_threads;        /* every thread but the idle ones, until
 
 static inline kw_thread_t *kw_current(void)
 {
-    return kw_cpus[kw_arch_core_id()].current;
+    return kw_cpu_current(kw_cpu_ptr(kw_arch_core_id()));
 }
 /* First (highest priority, longest waiting) thread of a wait queue or NULL. */
 static inline kw_thread_t *kw_waitq_first(kw_list_t *q)

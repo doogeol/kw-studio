@@ -43,7 +43,7 @@ KW_USED uint32_t kw_arm_fault(uint32_t *frame, uint32_t exc_return)
     kw_fault_info_t f;
     uint32_t core = kw_arch_core_id(), mask, ipsr, i, below = 32u;
     uint32_t *entry = NULL, entry_return = exc_return;  /* of the switch handler, if it could not save the thread */
-    kw_thread_t *t = kw_cpu_ptr(core)->current;
+    kw_thread_t *t = kw_cpu_current(kw_cpu_ptr(core));
 
     if (!(exc_return & 8u) && in_switch_save(frame[6])) {
         entry = frame;                  /* the record is that of the thread: where it stood when the switch came */

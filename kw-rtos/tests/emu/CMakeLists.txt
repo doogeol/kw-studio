@@ -41,6 +41,14 @@ set_tests_properties(emu.print PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_COD
 add_test(NAME emu.libc COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_libc_m0.py --out ${CMAKE_BINARY_DIR}/emu-libc)
 set_tests_properties(emu.libc PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
 
+# The follower that counts jumps, locks and reads for the budgets of tests/emu/paths, on code whose answers are known; and the
+# page made from its measurements against the budgets.
+add_test(NAME emu.tracer COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/paths/test_tracer.py)
+set_tests_properties(emu.tracer PROPERTIES LABELS emu TIMEOUT 120 SKIP_RETURN_CODE 77)
+add_test(NAME tool.doc_paths COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/paths/test_paths.py --doc
+         ${KW_ROOT}/doc/generated/paths.md --check)
+set_tests_properties(tool.doc_paths PROPERTIES LABELS tool TIMEOUT 60)
+
 # The heap of the kernel with both engines as Cortex-M3 and Cortex-M0 code: clocks with interrupts masked, bytes.
 add_test(NAME emu.heap COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_heap_cycles.py --out ${CMAKE_BINARY_DIR}/emu-heap)
 set_tests_properties(emu.heap PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)

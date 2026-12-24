@@ -72,9 +72,15 @@ typedef struct kw_tevent {
     kw_actor_t *target;
     kw_event_t evt;
 } kw_tevent_t;
+/* Prepares `te`: it will post an event with the signal `sig` to `target`. Any context. */
 void kw_tevent_init(kw_tevent_t *te, kw_actor_t *target, uint16_t sig);
-int kw_tevent_arm(kw_tevent_t *te, uint32_t delay, uint32_t period);
-int kw_tevent_disarm(kw_tevent_t *te);
+/* Posts the event after `delay` ticks and then every `period` ticks (0: once), as kw_timer_start() does. Any context. */
+static inline int kw_tevent_arm(kw_tevent_t *te, uint32_t delay, uint32_t period)
+{
+    return kw_timer_start(&te->timer, delay, period);
+}
+/* No more events from `te`, as kw_timer_stop() does. Any context. */
+static inline int kw_tevent_disarm(kw_tevent_t *te) { return kw_timer_stop(&te->timer); }
 
 #ifdef __cplusplus
 }

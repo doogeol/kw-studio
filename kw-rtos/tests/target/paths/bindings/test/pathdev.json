@@ -1,0 +1,11 @@
+{
+  "doc": "TEST: a device without registers whose calls do nothing: what is left is the way to them (tests/target/paths)",
+  "compatible": "test,path-device",
+  "driver": "pathdev",
+  "class": "test",
+  "sources": ["../tests/target/paths/pathdev.c"],
+  "header": "../tests/target/paths/pathdev.h",
+  "data": "struct pathdev_data",
+  "isr": true,
+  "fields": []
+}

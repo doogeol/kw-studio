@@ -76,6 +76,7 @@ def build(out, host_cc, cpu):
         objects.append(os.path.join(out, os.path.basename(source) + '.o'))
         c = [] if source.endswith('.S') else [*WARN, '-DKW_CPU_KIND=' + CPUS[cpu][0], '-DKW_CFG_NUM_CORES=1',
                                               '-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1',
+                                              '-DKW_CFG_LOCK_STATS=1',      # core_m0.c defines the locks: not in place
                                               '-include', 'kw/kw_config.h', *('-I' + d for d in dirs)]
         dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, *c, '-c', source, '-o', objects[-1]])
     dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, '-Wl,-T,' + path('tests', 'emu', 'crt', 'link.ld'), '-Wl,--gc-sections',

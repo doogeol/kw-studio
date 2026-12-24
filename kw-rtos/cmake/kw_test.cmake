@@ -17,7 +17,7 @@ set(KW_TEST_LOCK "" CACHE FILEPATH "Lock file of the host tests; empty: one per 
 
 # kw_add_host_test(<area> SOURCES <file>... [VARIANTS <name>...] [EXPECT FAIL|TIMEOUT]
 #                  [COMPONENTS <component>... [NO_HARNESS] [DEFINES <macro>[=<value>]...]
-#                  [<arguments of kw_add_objects>]])
+#                  [WITHOUT <option>...] [<arguments of kw_add_objects>]])
 #
 # Without COMPONENTS the area is linked with the shared sets host_<variant> (KW_TEST_COMPONENTS), which are
 # compiled once per variant, and it also runs with the backend variants. With COMPONENTS (the complete list)
@@ -31,10 +31,11 @@ set(KW_TEST_LOCK "" CACHE FILEPATH "Lock file of the host tests; empty: one per 
 # that of a list with the kernel.
 # DEFINES reaches every source of the executable, components included. It is for the defect that a negative control
 # plants (KW_SIM_NO_BARRIER); an option of the firmware goes to CONFIG.
+# WITHOUT: options of KW_PROFILE_TEST that keep their default in this area instead.
 function(kw_add_host_test area)
   set(more ${KW_SET_KEYWORDS})
   list(REMOVE_ITEM more SOURCES COMPONENTS)
-  cmake_parse_arguments(A "NO_HARNESS" "EXPECT" "SOURCES;COMPONENTS;VARIANTS;DEFINES;${more}" ${ARGN})
+  cmake_parse_arguments(A "NO_HARNESS" "EXPECT" "SOURCES;COMPONENTS;VARIANTS;DEFINES;WITHOUT;${more}" ${ARGN})
   if(NOT area MATCHES "^[a-z][a-z0-9_]*$")
     message(FATAL_ERROR "kw_add_host_test: '${area}': an area name is lower case letters, digits and _")
   endif()
@@ -48,10 +49,10 @@ function(kw_add_host_test area)
     message(FATAL_ERROR "kw_add_host_test(${area}): EXPECT is FAIL or TIMEOUT, not '${A_EXPECT}'")
   endif()
   set(rest)
-  foreach(key ${more} DEFINES NO_HARNESS)
+  foreach(key ${more} DEFINES NO_HARNESS WITHOUT)
     if(A_${key} AND NOT A_COMPONENTS)
       message(FATAL_ERROR "kw_add_host_test(${area}): ${key} needs COMPONENTS: the shared sets are fixed")
-    elseif(key MATCHES "^(DEFINES|NO_HARNESS)$")
+    elseif(key MATCHES "^(DEFINES|NO_HARNESS|WITHOUT)$")
       continue()
     elseif(A_${key} AND NOT key STREQUAL "PIN")
       list(APPEND rest ${key} ${A_${key}})
@@ -74,6 +75,13 @@ function(kw_add_host_test area)
       list(APPEND variants ${KW_TEST_BACKEND_VARIANTS})
     endif()
   endif()
+  set(profile ${KW_PROFILE_TEST})
+  foreach(option ${A_WITHOUT})
+    if(NOT "${profile}" MATCHES "(^|;)${option}=")
+      message(FATAL_ERROR "kw_add_host_test(${area}): WITHOUT ${option}: KW_PROFILE_TEST does not set it")
+    endif()
+    list(FILTER profile EXCLUDE REGEX "^${option}=")
+  endforeach()
   foreach(variant ${variants})
     string(REPLACE ":" ";" variant ${variant})
     list(GET variant 0 name)
@@ -81,7 +89,7 @@ function(kw_add_host_test area)
     list(GET variant 2 tickless)
     list(GET variant 3 backend)
     string(REPLACE "-" "_" suffix ${name})
-    set(pins ${KW_PROFILE_TEST} KW_CFG_NUM_CORES=${cores} KW_CFG_TICKLESS=${tickless}
+    set(pins ${profile} KW_CFG_NUM_CORES=${cores} KW_CFG_TICKLESS=${tickless}
              KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})
     if(A_COMPONENTS)
       set(set host_${id}_${suffix})

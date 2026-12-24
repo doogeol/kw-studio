@@ -122,7 +122,8 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `boards` | `sim`과, `board.cmake`에 `KW_BOARD_NOT_IN_ALL`이 있는 보드를 뺀 모든 보드. 하나가 실패해도 끝까지 간다 |
 | `size-report` | 모든 보드를 빌드하고 크기 표 출력 |
 | `check-all` | 모든 CTest 테스트, `check-emu`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. 처음 실패에서 멈춘다 |
-| `doc-options`, `doc-sizes` | `doc/OPTIONS.md`, `doc/SIZES.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
+| `path-report` | 자주 쓰는 호출의 비용 표: 사이클, 인터럽트를 막는 시간, 바이트, 함수 포인터 호출, 락, 장치 상태 읽기. `tests/emu/paths/budgets.tsv`에 줄이 있는 보드마다 하나 |
+| `doc-options`, `doc-sizes`, `doc-paths` | `doc/OPTIONS.md`, `doc/SIZES.md`, `doc/generated/paths.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
 
 보드 트리:
 
@@ -311,6 +312,26 @@ python3 scripts/kwsize.py suggest build/ref_m3-make/images/smp_demo/size.json
 cmake --build build/host-make --target doc-options
 cmake --build build/host-make --target doc-sizes
 ```
+
+## 호출 비용과 한도
+
+가장 자주 쓰는 호출(세마포어, 뮤텍스, 메시지 큐, 스레드 전환, 장치 호출, 인터럽트가 드라이버에 닿기까지)의 비용은 테스트 `emu.paths`가 지킨다. 시험 펌웨어 `tests/target/paths/`를 시뮬레이터에서 돌리며 명령어를 하나씩 따라가고, 결과를 `tests/emu/paths/budgets.tsv`와 비교한다.
+
+| 열 | 뜻 | 비교 |
+|----|----|------|
+| `cycles` | 인자를 준비하는 첫 명령부터 돌아온 다음 명령까지의 사이클 | 넘으면 실패 |
+| `masked` | 그 사이 인터럽트를 가장 길게 막은 사이클 | 넘으면 실패 |
+| `bytes` | 지나간 함수들의 크기 | 넘으면 실패 |
+| `jumps` | 함수 포인터로 건너뛴 횟수 | 다르면 실패 |
+| `locks` | 락을 잡은 구간의 수. 한 코어에서는 인터럽트를 막은 구간 | 다르면 실패 |
+| `reads` | 장치 상태 객체를 읽은 횟수 | 다르면 실패 |
+
+- 앞의 세 열은 파일 첫 줄에 적힌 컴파일러에서만 비교한다. 다른 컴파일러에서는 알리고 건너뛴다. 뒤의 세 열은 언제나 비교한다.
+- 한도보다 15% 넘게 작아지면 `tighten`이라고 알린다.
+- 숫자를 바꿀 때는 같은 줄의 마지막 칸에 이유를 적는다. 빈칸이면 테스트가 멈춘다. `test_paths.py ... --measured`가 새 줄을 만들어 준다 (측정값 + 2%, 적어도 4).
+- 경로를 더하려면 `paths.c`에 함수와 표의 줄을, `budgets.tsv`에 보드마다 한 줄을 더한다. 모듈에서 부르는 경로는 `module.c`에 넣는다.
+- 결과 표는 [generated/paths.md](generated/paths.md)이고 타깃 `doc-paths`가 다시 만든다. 줄, 열, 뒤의 세 열이 `budgets.tsv`와 다르면 `check-tools`가 실패한다.
+- 테스트 `emu.thin_*`는 다른 함수를 부르기만 하는 12바이트 이하의 함수를 찾는다. 그런 함수는 헤더의 인라인 함수나 별명(`KW_EXPORT_AS`)으로 만든다. 꼭 있어야 하면 `tests/thin-allow.txt`에 이유와 함께 적는다.
 
 ## 이미지, 컴포넌트, 테스트 추가하기
 

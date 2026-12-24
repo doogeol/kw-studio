@@ -3,6 +3,10 @@
 #include <string.h>
 #include "kw_internal.h"
 
+/* The calls that a program makes most often are in two parts: what is done at once under the object's own lock, and the rest in a
+ * function of its own. So the first part needs few registers and saves none for the second one. */
+#define KW_SLOW static __attribute__((noinline))
+
 /* ---- semaphore --------------------------------------------------------- */
 void kw_sem_init(kw_sem_t *s, uint32_t initial, uint32_t max)
 {
@@ -19,27 +23,10 @@ void kw_sem_init(kw_sem_t *s, uint32_t initial, uint32_t max)
  * does, give and take meet under the kernel lock and a token goes straight to
  * the first blocked taker. So a give is refused only when the count is at its
  * maximum and no taker is blocked. */
-int kw_sem_take(kw_sem_t *s, uint32_t timeout)
+KW_SLOW int sem_take_slow(kw_sem_t *s, uint32_t timeout)
 {
-    uint32_t skey = kw_spin_lock(&s->lock);
-    kw_key_t key;
+    kw_key_t key = kw_lock();
 
-    if (!kw_nwait(&s->nwait)) {         /* no giver is handing a token over */
-        int res = 1;                    /* empty: have to wait */
-        if (s->count) {
-            s->count--;
-            res = KW_OK;
-        } else if (timeout == KW_NO_WAIT) {
-            res = KW_EAGAIN;
-        }
-        if (res <= 0) {
-            kw_spin_unlock(&s->lock, skey);
-            return res;
-        }
-    }
-    kw_spin_unlock(&s->lock, skey);
-
-    key = kw_lock();
     kw_slow_enter(&s->lock, &s->nwait);
     if (s->count) {
         s->count--;
@@ -56,24 +43,29 @@ int kw_sem_take(kw_sem_t *s, uint32_t timeout)
     return KW_OK;
 }
 
-int kw_sem_give(kw_sem_t *s)
+int kw_sem_take(kw_sem_t *s, uint32_t timeout)
 {
     uint32_t skey = kw_spin_lock(&s->lock);
-    kw_thread_t *w;
-    kw_key_t key;
     int r = KW_OK;
 
-    if (!kw_nwait(&s->nwait)) {         /* nobody to wake */
-        if (s->count < s->max)
-            s->count++;
-        else
-            r = KW_EAGAIN;
+    if (kw_nwait(&s->nwait) || (!s->count && timeout != KW_NO_WAIT)) {  /* a giver may be handing a token over, or: wait */
         kw_spin_unlock(&s->lock, skey);
-        return r;
+        return sem_take_slow(s, timeout);
     }
+    if (s->count)
+        s->count--;
+    else
+        r = KW_EAGAIN;
     kw_spin_unlock(&s->lock, skey);
+    return r;
+}
 
-    key = kw_lock();
+KW_SLOW int sem_give_slow(kw_sem_t *s)
+{
+    kw_thread_t *w;
+    kw_key_t key = kw_lock();
+    int r = KW_OK;
+
     kw_slow_enter(&s->lock, &s->nwait);
     w = kw_waitq_first(&s->waitq);
     if (w) {
@@ -86,6 +78,23 @@ int kw_sem_give(kw_sem_t *s)
     }
     kw_slow_leave(&s->lock, &s->nwait);
     kw_unlock(key);
+    return r;
+}
+
+int kw_sem_give(kw_sem_t *s)
+{
+    uint32_t skey = kw_spin_lock(&s->lock);
+    int r = KW_OK;
+
+    if (kw_nwait(&s->nwait)) {          /* somebody to wake */
+        kw_spin_unlock(&s->lock, skey);
+        return sem_give_slow(s);
+    }
+    if (s->count < s->max)
+        s->count++;
+    else
+        r = KW_EAGAIN;
+    kw_spin_unlock(&s->lock, skey);
     return r;
 }
 
@@ -136,49 +145,19 @@ static void mutex_own(kw_mutex_t *m, kw_thread_t *t)
     t->mutexes++;
 }
 
-int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
+/* Somebody else owns it, or did a moment ago. */
+KW_SLOW int mutex_lock_slow(kw_mutex_t *m, uint32_t timeout)
 {
-    kw_thread_t *cur;
-    kw_key_t key;
-    uint32_t skey;
+    kw_key_t key = kw_lock();
+    kw_thread_t *cur = kw_current();
     int r;
 
-    if (kw_arch_in_isr())
-        return KW_EISR;
-
-    skey = kw_spin_lock(&m->lock);
-    cur = kw_current();
-    if (m->owner == cur) {
-        m->nest++;
-        kw_spin_unlock(&m->lock, skey);
-        return KW_OK;
-    }
-    if (!kw_nwait(&m->nwait)) {
-        if (!m->owner) {
-            mutex_own(m, cur);
-            kw_spin_unlock(&m->lock, skey);
-            return KW_OK;
-        }
-        if (timeout == KW_NO_WAIT) {
-            kw_spin_unlock(&m->lock, skey);
-            return KW_EAGAIN;
-        }
-    }
-    kw_spin_unlock(&m->lock, skey);
-
-    key = kw_lock();
-    cur = kw_current();
     kw_slow_enter(&m->lock, &m->nwait);
     if (!m->owner) {                    /* released in the meantime */
         mutex_own(m, cur);
         kw_slow_leave(&m->lock, &m->nwait);
         kw_unlock(key);
         return KW_OK;
-    }
-    if (timeout == KW_NO_WAIT) {
-        kw_slow_leave(&m->lock, &m->nwait);
-        kw_unlock(key);
-        return KW_EAGAIN;
     }
     kw_wait_prepare(&m->waitq, timeout);
     cur->blocked_on = m;
@@ -189,6 +168,7 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
         /* Gave up: the owner may no longer need the boosted priority. In the
          * hold that ends the wait: afterwards the mutex may be gone. */
         kw_raw_lock(&m->lock);
+        cur->blocked_on = NULL;
         if (m->owner)
             kw_prio_update(m->owner);
         kw_slow_leave(&m->lock, &m->nwait);
@@ -199,38 +179,70 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
     return r;
 }
 
+/* Neither call looks at nwait: a mutex on whose queue somebody waits is never free, because it is handed over
+ * (kw_mutex_release_locked()), and it is linked to its owner from the first waiter on.
+ * tests/emu/kwmutexmc.py checks these two functions in every state of a model. */
+int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
+{
+    kw_thread_t *cur;
+    uint32_t skey;
+    int r = KW_OK;
+
+    if (kw_arch_in_isr())
+        return KW_EISR;
+    skey = kw_spin_lock(&m->lock);
+    cur = kw_current();
+    if (!m->owner) {
+        mutex_own(m, cur);
+    } else if (m->owner == cur) {
+        m->nest++;
+    } else if (timeout == KW_NO_WAIT) {
+        r = KW_EAGAIN;
+    } else {
+        kw_spin_unlock(&m->lock, skey);
+        return mutex_lock_slow(m, timeout);
+    }
+    kw_spin_unlock(&m->lock, skey);
+    return r;
+}
+
+/* The mutex is linked to its owner `cur`, the caller, who gives it to the first waiter and drops its boost. */
+KW_SLOW void mutex_unlock_slow(kw_mutex_t *m, kw_thread_t *cur)
+{
+    kw_key_t key = kw_lock();
+
+    kw_slow_enter(&m->lock, &m->nwait);
+    kw_mutex_release_locked(m, cur);
+    kw_slow_leave(&m->lock, &m->nwait);
+    kw_unlock(key);
+}
+
 int kw_mutex_unlock(kw_mutex_t *m)
 {
     kw_thread_t *cur;
-    kw_key_t key;
     uint32_t skey;
 
     if (kw_arch_in_isr())
         return KW_EISR;
-
     skey = kw_spin_lock(&m->lock);
     cur = kw_current();
     if (m->owner != cur) {
         kw_spin_unlock(&m->lock, skey);
         return KW_EPERM;
     }
-    if (m->nest > 1) {
+    if (m->nest > 1u) {
         m->nest--;
         kw_spin_unlock(&m->lock, skey);
         return KW_OK;
     }
-    if (!kw_nwait(&m->nwait) && !m->linked) {   /* nobody waits, no boost */
+    if (m->linked) {                    /* somebody waits, or did; who is about to wait finds the mutex free */
+        kw_spin_unlock(&m->lock, skey);
+        mutex_unlock_slow(m, cur);
+    } else {                            /* nobody waits, no boost */
         m->owner = NULL;
         m->nest = 0;
         cur->mutexes--;
         kw_spin_unlock(&m->lock, skey);
-    } else {
-        kw_spin_unlock(&m->lock, skey);
-        key = kw_lock();
-        kw_slow_enter(&m->lock, &m->nwait);
-        kw_mutex_release_locked(m, cur);
-        kw_slow_leave(&m->lock, &m->nwait);
-        kw_unlock(key);
     }
 #if KW_CFG_MODULES
     /* kw_thread_scan_range() has met this thread with a mutex in its hands: it goes now, in kw_sched_swap(). To

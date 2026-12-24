@@ -76,7 +76,9 @@
 #endif
 
 #ifndef __ASSEMBLER__
-#define KW_ARM_INLINE static inline __attribute__((always_inline))
+/* Not static: the KW_THIN functions of kw/kw.h and kw/kw_atomic.h have external linkage and use these, and C11 6.7.4p3
+ * forbids them a static function. always_inline: no copy of the body exists that a linker could miss. */
+#define KW_ARM_INLINE inline __attribute__((always_inline))     /* the same text in kw/arch/arm/sysreg.h */
 
 #if KW_CFG_KERNEL_IRQ_PRIO              /* BASEPRI: 0 masks nothing, a larger value masks less */
 #define KW_ARCH_KEY_UNMASKED(key) ((key) == 0u || (key) > (uint32_t)KW_CFG_KERNEL_IRQ_PRIO)

@@ -44,6 +44,19 @@ add_custom_target(modules COMMAND ${cross} --target modules USES_TERMINAL VERBAT
 add_custom_target(test-modules-unicorn COMMAND ${cross} --target test-modules-unicorn USES_TERMINAL VERBATIM)
 add_custom_target(export-report COMMAND ${cross} --target export-report USES_TERMINAL VERBATIM)
 
+# The cost of the most frequent calls on the boards that have budgets for it (tests/emu/paths/budgets.tsv).
+set(kw_lines)
+set(kw_budgets ${KW_ROOT}/tests/emu/paths/budgets.tsv)
+if(EXISTS ${kw_budgets})                               # a copy of the tree may lack the tests on the simulator
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${kw_budgets})
+  file(STRINGS ${kw_budgets} kw_lines REGEX "^[^#\t]+\t")
+  list(TRANSFORM kw_lines REPLACE "\t.*$" "")
+  list(REMOVE_DUPLICATES kw_lines)
+  list(JOIN kw_lines "," kw_boards)
+  set(paths ${kwbuild} --boards ${kw_boards} --target path-report)
+  add_custom_target(path-report COMMAND ${paths} USES_TERMINAL VERBATIM)
+endif()
+
 # Every board.
 add_custom_target(boards  COMMAND ${all} USES_TERMINAL VERBATIM)
 add_custom_target(size-report
@@ -61,6 +74,17 @@ add_custom_target(doc-sizes
   COMMAND ${all}
   COMMAND ${sizes} --md --skip kern_ -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
   USES_TERMINAL VERBATIM)
+set(kw_suffix)
+if(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
+  set(kw_suffix -make)
+endif()
+if(kw_lines)
+  list(TRANSFORM kw_lines REPLACE "^(.+)$" "${KW_ROOT}/build/\\1${kw_suffix}/paths.json" OUTPUT_VARIABLE kw_files)
+  add_custom_target(doc-paths
+    COMMAND ${paths}
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/paths/test_paths.py --doc ${KW_ROOT}/doc/generated/paths.md ${kw_files}
+    USES_TERMINAL VERBATIM)
+endif()
 add_custom_target(doc-options
   COMMAND ${KW_CONF} doc --header ${KW_OPTION_TABLE} -o ${KW_ROOT}/doc/OPTIONS.md
   VERBATIM)

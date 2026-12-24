@@ -300,14 +300,15 @@ void f(kw_drv_mutex_t *m) { kw_drv_mutex_lock(m); }
 ''', 'unused.result')
 
     def test_core_sizes(self):
-        """The budget of the design is what was measured there, plus 5 %."""
+        """The budget is what was measured, plus 5 %: the design for the first seven, this tree for the last three, which have
+        the interrupt lock, the test for a handler and the running thread in place on one core."""
         self.need(GCC, 'arm-none-eabi-gcc')
         if not subprocess.run([GCC, '-dumpfullversion'], capture_output=True, text=True).stdout.startswith('13.3'):
             self.skipTest('the sizes are those of GCC 13.3')
         names = ('kw_reg_poll8', 'kw_reg_poll16', 'kw_reg_poll32', 'kw_reg_read_rep8', 'kw_reg_write_rep8',
                  'kw_reg_read_rep32', 'kw_reg_write_rep32', 'kw_drv_wait_prepare', 'kw_drv_wait', 'kw_drv_wake')
-        for kind, design in (('cortex-m0', (40, 40, 40, 16, 16, 30, 36, 56, 192, 22)),
-                             ('cortex-m3', (40, 48, 40, 16, 16, 36, 14, 54, 172, 18))):
+        for kind, design in (('cortex-m0', (40, 40, 40, 16, 16, 30, 36, 56, 164, 22)),
+                             ('cortex-m3', (40, 48, 40, 16, 16, 36, 14, 64, 156, 18))):
             sizes = self.sizes(self.accepted(kind, 'drivers/core/kw_drv_wait.c'))
             for name, limit in zip(names, design):
                 self.assertLessEqual(sizes[name], limit * 1.05, f'{kind} {name}')

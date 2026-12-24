@@ -1,0 +1,30 @@
+/* Driver of the device of pathdev.h. */
+#include "pathdev.h"
+#include <kw/dtcfg/pathdev.h>
+#include <kw/kw_err.h>
+
+static int pathdev_set(const struct kw_device *dev, uint32_t value)
+{
+    ((struct pathdev_data *)dev->data)->value = value;
+    return KW_OK;
+}
+
+static int pathdev_isr(const struct kw_device *dev)
+{
+    ((struct pathdev_data *)dev->data)->handled++;
+    return 1;
+}
+
+static int pathdev_probe(const struct kw_device *dev)
+{
+    ((struct pathdev_data *)dev->data)->handled = 0;
+    return KW_OK;
+}
+
+const struct kw_test_ops pathdev_api = { .set = pathdev_set };
+
+const struct kw_driver kw_drv_pathdev = {
+    .isr = pathdev_isr,
+    .probe = pathdev_probe,
+    .api = &pathdev_api,
+};

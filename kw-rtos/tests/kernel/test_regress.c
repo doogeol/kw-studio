@@ -9,6 +9,8 @@
  *   test_sem_give_full         a semaphore with blocked takers is not full
  *   test_late_ipi              a core that blocks switches although the interrupt of another core is still on its way
  *   test_start_order           no core schedules a thread before core 0 is online
+ *   test_boost_of_ended        a waiter that is ended between the end of its time limit and its next run lends no priority
+ *   test_mutex_storm           a mutex under every kind of call at once has one owner and is as new afterwards
  *
  * Most of them need a second core and do nothing with one. A test stops after a few bad rounds, so that a kernel
  * with a defect fails and does not only run into the time limit. No good result depends on the speed of the host:
@@ -701,6 +703,116 @@ static void test_sem_give_full(void)
     report("give refused or lost", bad, round - 1u);
 }
 
+/* ---- the short ways through a mutex -------------------------------------- */
+static kw_mutex_t g_mutex;
+static volatile int g_stop;
+static uint32_t g_inside, g_total, g_bad, g_turns[4];
+
+static void g_owner(void *arg)
+{
+    (void)arg;
+    (void)kw_mutex_lock(&g_mutex, KW_FOREVER);
+    while (!GET(g_stop))
+        (void)kw_tick_get();
+    (void)kw_mutex_unlock(&g_mutex);
+}
+
+static void g_waiter(void *arg)
+{
+    (void)arg;
+    (void)kw_mutex_lock(&g_mutex, 20);
+    CHECK(0);                                                   /* it is ended before it runs again */
+}
+
+/* The most urgent thread of core 0: the waiter's time runs out while this one keeps the core. */
+static void g_judge(void *arg)
+{
+    kw_thread_info_t info;
+
+    (void)arg;
+    start(1, g_owner, NULL, 12, KW_CORE(0));
+    kw_thread_sleep(2);
+    start(2, g_waiter, NULL, 7, KW_CORE(0));
+    while (kw_thread_state(&th[2]) != KW_THREAD_BLOCKED)
+        kw_thread_sleep(1);
+    CHECK(kw_thread_get_info(&th[1], &info) == KW_OK && info.prio == 7);        /* lent by the waiter */
+    while (kw_thread_state(&th[2]) != KW_THREAD_READY) { }
+    end(2);
+    CHECK(kw_thread_get_info(&th[1], &info) == KW_OK && info.prio == 12);       /* and given back */
+    PUT(g_stop, 1);
+}
+
+static void test_boost_of_ended(void)
+{
+    kw_mutex_init(&g_mutex);
+    start(3, g_judge, NULL, 1, KW_CORE(0));
+    CHECK(kw_thread_join(&th[3], KW_FOREVER) == KW_OK);
+    CHECK(kw_thread_join(&th[1], KW_FOREVER) == KW_OK);
+    CHECK(g_mutex.owner == NULL && g_mutex.nwait == 0 && !g_mutex.linked);
+}
+
+/* Only the owner touches g_inside and g_total. */
+static void g_worker(void *arg)
+{
+    uint32_t me = (uint32_t)(uintptr_t)arg, i, key;
+
+    for (i = 0; i < 6000u; i++) {
+        uint32_t kind = (i * 7u + me) % 8u, bad = 0;
+        int r;
+
+        if (kind == 0u) {                                       /* may not block: at once or not at all */
+            key = kw_irq_lock();
+            r = kw_mutex_lock(&g_mutex, KW_FOREVER);
+            kw_irq_unlock(key);
+            bad = r != KW_OK && r != KW_EISR;
+        } else if (kind == 1u) {
+            r = kw_mutex_lock(&g_mutex, KW_NO_WAIT);
+            bad = r != KW_OK && r != KW_EAGAIN;
+        } else if (kind == 2u) {
+            r = kw_mutex_lock(&g_mutex, 1);
+            bad = r != KW_OK && r != KW_ETIMEOUT;
+        } else {
+            r = kw_mutex_lock(&g_mutex, KW_FOREVER);
+            bad = r != KW_OK;
+        }
+        if (r != KW_OK) {
+            bad |= kw_mutex_unlock(&g_mutex) != KW_EPERM;
+        } else {
+            bad |= g_inside++ != 0u || g_mutex.owner != kw_thread_self();
+            if (kind == 3u)
+                bad |= kw_mutex_lock(&g_mutex, KW_NO_WAIT) != KW_OK || kw_mutex_unlock(&g_mutex) != KW_OK;
+            if (kind == 4u)
+                kw_thread_yield();
+            if (kind == 5u && i % 64u == 0u)
+                kw_thread_sleep(1);                             /* long enough for the limit of the others */
+            g_total++;
+            g_turns[me]++;
+            bad |= --g_inside != 0u;
+            bad |= kw_mutex_unlock(&g_mutex) != KW_OK;
+        }
+        if (bad)
+            __atomic_fetch_add(&g_bad, 1u, __ATOMIC_SEQ_CST);
+    }
+    if (kw_thread_self()->mutexes != 0u || kw_thread_self()->prio != kw_thread_self()->base_prio)
+        __atomic_fetch_add(&g_bad, 1u, __ATOMIC_SEQ_CST);
+}
+
+static void test_mutex_storm(void)
+{
+    uint32_t i, turns = 0;
+
+    kw_mutex_init(&g_mutex);
+    for (i = 0; i < 4u; i++)
+        start((int)i, g_worker, (void *)(uintptr_t)i, (uint8_t)(8u + i / 2u), KW_AFFINITY_ANY);
+    for (i = 0; i < 4u; i++) {
+        CHECK(kw_thread_join(&th[i], KW_FOREVER) == KW_OK);
+        turns += g_turns[i];
+    }
+    CHECK(turns == g_total);
+    CHECK(g_mutex.owner == NULL && g_mutex.nwait == 0 && !g_mutex.linked && kw_list_empty(&g_mutex.waitq));
+    report("mutex storm", g_bad, 24000u);
+}
+
 /* ---- a switch request whose interrupt is late -------------------------- */
 /* Another core that wants this one to switch sets its flag and then interrupts it. The interrupt has no bound on its
  * delay. Here the flag is up and the interrupt does not come at all: the wait must still give the core away. */
@@ -812,5 +924,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_lifetime_stack)
     KW_TEST(test_lifetime_msgq)
     KW_TEST(test_sem_give_full)
+    KW_TEST(test_boost_of_ended)
+    KW_TEST(test_mutex_storm)
     KW_TEST(test_flush_lifetime)
 KW_TESTS_END

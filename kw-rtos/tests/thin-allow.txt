@@ -7,6 +7,17 @@ kw_idle_loop            # the idle thread of a core: calls kw_arch_idle() for ev
 kw_thread_trampoline    # first instructions of every thread: calls its function, then ends the thread
 thread_return_trap      # where a thread arrives that returns from what never returns
 
+# Real copies of KW_THIN functions, for loadable modules; built-in code has the body in place.
+kw_path_set             # tests/target/paths
+
+# A type and a size in place of three arguments.
+kw_mod_load_begin       # memset() of a kw_mod_loader_t
+
+# Test code.
+path_call               # tests/target/paths: where the runner finds the measured call
+run_irq_lock            # the measured calls of the same program, on several cores
+run_self
+
 # Callbacks: reached through a pointer to a function of another type.
 dwork_expired           # timer callback of a delayed work item
 flush_fn                # work item of kw_work_flush()

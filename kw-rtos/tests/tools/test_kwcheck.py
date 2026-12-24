@@ -207,6 +207,7 @@ class Check(ToolTest):
                 (f'#if A\n{f}#endif\n{line}', same), (f'#if A\n{f}#endif\n#if B\n{line}#endif\n', same),
                 (f'#if A\n{f}#else\n{f}#endif\n{line}', None), (f'#if A\nint x;\n#else\n{f}#endif\n{line}', 'only with "else "'),
                 ('const uint8_t v[] = { 1, 2 };\nKW_EXPORT_ATTR(app, v, v, "data");\n' + g, None),
+                (f'#if A\n{f}{line}#else\nKW_EXPORT_THIN(kernel, f);\n#endif\n', None),
                 ('KW_EXPORT_THIN(kernel, h);\n', None), ('KW_EXPORT_THIN(kernel, h);\n' + g, 'line of h stands neither'),
                 ('int f(int a)\n{\n    ' + line + '    return a;\n}\n', 'an export line inside a function'),
                 (halves + line + g, None), (halves + g + line + g, inside),

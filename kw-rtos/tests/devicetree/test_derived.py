@@ -151,7 +151,7 @@ class Derived(unittest.TestCase):
         self.assertEqual(self.cmake_list('out', 'KW_DT_DRIVER_DIRS'), [self.path('acme/drivers')])
         include = self.compile('out', bindings, [self.path('acme/drivers')])
         dt_run.must([dt_run.compiler(), *dt_run.WARN, '-I' + include, '-I' + in_tree('include'), '-I' + self.path('acme/drivers'),
-                     '-include', 'kw/kw_config.h', '-DKW_CFG_NUM_CORES=1',
+                     '-include', 'kw/kw_config.h', '-DKW_CFG_NUM_CORES=1', '-DKW_CFG_LOCK_STATS=1',
                      '-c', self.path('acme/drivers/serial/acme_uart.c'), '-o', self.path('driver.o')])
         self.assertEqual(content(ROOT), before)
 
