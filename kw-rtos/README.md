@@ -157,7 +157,7 @@ cmake --build build/ref_m3-make --target size-report
 | `void kw_soc_core_release(uint32_t core)` | 하드웨어가 리셋으로 붙잡아 둔 코어를 풀기 | 그런 칩 |
 | `void kw_soc_early_init(void)` | `main()` 전에 0번 코어가 할 일 | 선택 |
 | `kw_soc_reset()` | 칩 전체를 리셋하기 | RISC-V. Cortex-M은 표준 레지스터로 한다 |
-| `KW_SOC_HAS_MPU`, `KW_SOC_HAS_GLOBAL_MONITOR`, `KW_SOC_HAS_SHARED_COUNTER` | 스택 가드, `KW_ATOMIC_NATIVE`, 틱리스가 묻는 하드웨어 사실 | 그 기능을 쓸 때 |
+| `KW_SOC_HAS_MPU`, `KW_SOC_HAS_GLOBAL_MONITOR`, `KW_SOC_HAS_SHARED_COUNTER`, `KW_SOC_HAS_SYSTICK` | 스택 가드, `KW_ATOMIC_NATIVE`, 틱리스가 묻는 하드웨어 사실 | 그 기능을 쓸 때 |
 
 보드의 설정은 `board.cmake`에 적는다: `KW_CFG_NUM_CORES`, `KW_CFG_CPU_HZ`, `KW_CFG_TICK_HZ`.
 
@@ -583,6 +583,9 @@ ok
 - 가장 가까운 타임아웃 시각에 일회성 알람을 걸어 둔다. 모든 코어가 자고 있어도 알람이 깨운다.
 - 스레드를 돌리는 코어만 주기 틱을 받는다 (타임 슬라이스용).
 - **칩이 두 가지를 제공해야 한다** (`kw_soc.h`): 모든 코어가 같은 값을 읽는, 틱 단위의 시계 `kw_soc_clock_ticks()`와 일회성 알람 `kw_soc_alarm_set()`. 둘이 있으면 `KW_SOC_HAS_SHARED_COUNTER`를 정의한다. 없으면 빌드가 거부한다. 코어마다 따로 있는 SysTick만으로는 코어 간 시간을 맞출 수 없어서 틱리스를 쓸 수 없다. 기본값은 꺼짐이다.
+- **타이머 드라이버가 있으면 둘 다 있는 것이다** (`kw/systimer.h`). 보드의 `/chosen/kw,system-timer`가 클래스 `timer`의 장치 하나를 가리키고, `kw_soc.h`가 `kw_soc_clock_start()`, `kw_soc_clock_ticks()`, `kw_soc_alarm_set()`을 `kw_systimer_*()`로 잇는다. `main()`은 `kw_kernel_start()` 앞에서 `kw_dev_init(0)`을 부른다. 그 장치가 준비되지 않았거나 주파수가 틱 주파수의 배수가 아니면 `kw_fatal_hook(5)`로 멈춘다.
+
+**SysTick이 없는 CPU** (Cortex-M0, M0+에서는 선택 사항이다): `kw_soc.h`에 `KW_SOC_HAS_SYSTICK 0`을 적고, 같은 방법으로 시스템 타이머를 잇고, 옵션 `KW_CFG_TICK_FROM_SYSTIMER=1`을 켠다. 그 장치가 틱을 만든다. 코어 하나이고 틱리스가 아닐 때만 된다.
 
 **시간**: `kw_time_us()`는 부팅 후 마이크로초를 돌려준다. 해상도는 틱 단위(기본 1ms)다.
 

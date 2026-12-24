@@ -1,0 +1,9 @@
+{
+  "doc": "test timer without a periodic mode",
+  "compatible": "kw,sim-timplain",
+  "driver": "timplain",
+  "class": "timer",
+  "sources": ["../tests/drivers/timer/timplain.c"],
+  "isr": true,
+  "fields": []
+}

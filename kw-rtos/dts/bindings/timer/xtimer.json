@@ -1,11 +1,14 @@
 {
-  "doc": "PLACEHOLDER hardware timer: the real IP is not known",
+  "doc": "PLACEHOLDER hardware timer: the real IP is not known, the registers are those of drivers/timer/xtimer.h. An up-counter of 32 bits with one alarm; it counts at the rate of its input clock divided by kw,prescale. As /chosen/kw,system-timer it needs kw,always-on, the least urgent interrupt level and a rate that is a multiple of KW_CFG_TICK_HZ; with a power of two of counts per tick the kernel divides by shifting.",
   "compatible": "kw,placeholder-timer",
   "driver": "xtimer",
   "class": "timer",
   "sources": ["timer/xtimer.c"],
+  "header": "timer/xtimer.h",
+  "data": "struct xtimer_data",
   "isr": true,
   "fields": [
-    {"name": "res", "type": "res"}
+    {"name": "res",      "type": "res"},
+    {"name": "prescale", "type": "u32", "prop": "kw,prescale", "default": 1, "min": 1, "max": 65536}
   ]
 }

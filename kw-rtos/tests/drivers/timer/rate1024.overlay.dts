@@ -1,0 +1,4 @@
+/* 1024 counts per tick: a shift. */
+&osc_sys {
+	clock-frequency = <1024000>;
+};

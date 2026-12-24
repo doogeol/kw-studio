@@ -1003,6 +1003,11 @@ void kw_kernel_start(void)
         while (!*(volatile uint8_t *)&kw_cpus[0].online)
             kw_arch_cpu_relax();
 #endif
+#if defined(kw_soc_clock_start) && (KW_CFG_TICKLESS || KW_CFG_TICK_FROM_SYSTIMER)
+    /* No core schedules yet, so nobody reads the clock while it starts. */
+    if (kw_arch_core_id() == 0u)
+        kw_soc_clock_start();
+#endif
     /* Interrupts stay masked until the port has set up the idle context. */
     (void)kw_lock();
     cpu = kw_cpu_ptr(kw_arch_core_id());

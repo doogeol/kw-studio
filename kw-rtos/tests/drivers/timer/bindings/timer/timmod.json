@@ -1,0 +1,8 @@
+{
+  "doc": "test timer whose driver is loaded at run time",
+  "compatible": "kw,sim-timmod",
+  "driver": "timmod",
+  "class": "timer",
+  "data-words": 1,
+  "fields": []
+}

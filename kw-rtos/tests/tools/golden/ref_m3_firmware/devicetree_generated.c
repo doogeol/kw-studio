@@ -7,6 +7,7 @@
 #include <kw/dtcfg/xuart.h>
 #include "serial/xuart.h"
 #include <kw/dtcfg/xwdt.h>
+#include "watchdog/xwdt.h"
 #include <kw/dtcfg/xi2c.h>
 #include "i2c/xi2c.h"
 #include <kw/dtcfg/xpmic.h>
@@ -19,6 +20,7 @@
 #include <kw/dtcfg/spi_nor.h>
 #include "flash/spi_nor.h"
 #include <kw/dtcfg/xtimer.h>
+#include "timer/xtimer.h"
 #include <kw/dtcfg/xspmi.h>
 
 /*  0  /soc/clock-controller@40000000   (soc/kwref_arm/soc.dtsi:83)   "kw,reg-clocks" */
@@ -60,8 +62,9 @@ static const struct xwdt_cfg wdt0_cfg = {
     .res = { .base = 0x40008000u, .clk = { &kw_dev_clkc, 8u } },
     .timeout_ms = 5000u,
 };
+static struct xwdt_data wdt0_data;
 static struct kw_devstate wdt0_state;
-const struct kw_device kw_dev_wdt0 = { &xwdt_api, &wdt0_cfg, NULL, &wdt0_state, &kw_drv_xwdt };
+const struct kw_device kw_dev_wdt0 = { &xwdt_api, &wdt0_cfg, &wdt0_data, &wdt0_state, &kw_drv_xwdt };
 
 /*  3  /soc/i2c@40003000   (soc/kwref_arm/soc.dtsi:190)   "kw,placeholder-i2c" */
 static const struct xi2c_cfg i2c0_cfg = {
@@ -143,9 +146,11 @@ const struct kw_device kw_dev_nor0 = { &spi_nor_api, &nor0_cfg, &nor0_data, &nor
 /*  9  /soc/timer@4000a000   (soc/kwref_arm/soc.dtsi:267)   "kw,placeholder-timer" */
 static const struct xtimer_cfg timer0_cfg = {
     .res = { .base = 0x4000a000u, .clk = { &kw_dev_clkc, 10u } },
+    .prescale = 1u,
 };
+static struct xtimer_data timer0_data;
 static struct kw_devstate timer0_state;
-const struct kw_device kw_dev_timer0 = { &xtimer_api, &timer0_cfg, NULL, &timer0_state, &kw_drv_xtimer };
+const struct kw_device kw_dev_timer0 = { &xtimer_api, &timer0_cfg, &timer0_data, &timer0_state, &kw_drv_xtimer };
 
 /* 10  /soc/spmi@40009000   (soc/kwref_arm/soc.dtsi:257)   "kw,placeholder-spmi"   loadable driver "xspmi" */
 static const struct xspmi_cfg spmi0_cfg = {

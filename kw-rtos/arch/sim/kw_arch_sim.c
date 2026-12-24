@@ -72,9 +72,14 @@ static void tok_acquire(uint32_t core)
 
 static void tok_release(uint32_t core) { __atomic_store_n(&irq_tok[core], 0, __ATOMIC_RELEASE); }
 
-/* Virtual hardware for tickless mode. */
+/* Virtual hardware for tickless mode: the clock of the SoC (soc/sim/kw_soc.h), or this one. */
+#if KW_CFG_TICKLESS && defined(KW_SOC_HAS_SHARED_COUNTER)
+#define CLOCK_FROM_SOC 1
+#else
+#define CLOCK_FROM_SOC 0
 static uint64_t sim_clock;                  /* shared tick counter */
 static uint64_t sim_alarm = ~(uint64_t)0;   /* one-shot alarm, in ticks */
+#endif
 #if KW_CFG_TICKLESS
 static uint8_t tick_stopped[KW_CFG_NUM_CORES];  /* core is idle: no periodic tick */
 #endif
@@ -89,9 +94,23 @@ static uint64_t host_us(void)
 
 uint32_t kw_arch_cycles_local(void) { return (uint32_t)host_us(); }
 uint64_t kw_arch_time_us(void) { return host_us() - sim_boot_us; }
+#if CLOCK_FROM_SOC
+uint64_t kw_arch_clock_ticks(void) { return kw_soc_clock_ticks(); }
+void kw_arch_alarm_set(uint64_t tick) { kw_soc_alarm_set(tick); }
+void kw_arch_clock_skip(uint32_t ticks)     /* the counter follows the time of the bus */
+{
+    while (ticks != 0u) {
+        uint32_t n = ticks < 1000u ? ticks : 1000u;
+
+        kw_sim_time_advance(n * (1000000u / KW_CFG_TICK_HZ));
+        ticks -= n;
+    }
+}
+#else
 uint64_t kw_arch_clock_ticks(void) { return __atomic_load_n(&sim_clock, __ATOMIC_SEQ_CST); }
 void kw_arch_alarm_set(uint64_t tick) { __atomic_store_n(&sim_alarm, tick, __ATOMIC_SEQ_CST); }
 void kw_arch_clock_skip(uint32_t ticks) { (void)__atomic_add_fetch(&sim_clock, ticks, __ATOMIC_SEQ_CST); }
+#endif
 
 static struct sim_ctx *ctx_new(kw_thread_t *t)
 {
@@ -342,7 +361,7 @@ static void tick_fn(void *arg)
     kw_tick_isr();
 }
 
-#if KW_CFG_TICKLESS
+#if KW_CFG_TICKLESS && !CLOCK_FROM_SOC
 static void alarm_fn(void *arg)
 {
     (void)arg;
@@ -357,6 +376,7 @@ void kw_sim_tick(void)
     kw_sim_bus_set_irq_poll(line_poll);         /* every time: kw_sim_bus_reset() forgets it */
     kw_sim_time_advance(1000000u / KW_CFG_TICK_HZ);
 #if KW_CFG_TICKLESS
+#if !CLOCK_FROM_SOC
     uint64_t now = __atomic_add_fetch(&sim_clock, 1, __ATOMIC_SEQ_CST);
     /* One-shot alarm: fires once, on core 0, even if every core sleeps. */
     {
@@ -365,11 +385,12 @@ void kw_sim_tick(void)
                                                       __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
             kw_sim_isr(0, alarm_fn, NULL);
     }
+#endif
     for (i = 0; i < sim_ncores; i++)
         if (!__atomic_load_n(&tick_stopped[i], __ATOMIC_SEQ_CST))
             kw_sim_isr(i, tick_fn, NULL);
 #else
-    for (i = 0; i < sim_ncores; i++)
+    for (i = 0; i < sim_ncores && !KW_CFG_TICK_FROM_SYSTIMER; i++)      /* else it is one of the lines below */
         kw_sim_isr(i, tick_fn, NULL);
 #endif
     if (KW_CFG_IRQ_CORE < sim_ncores)

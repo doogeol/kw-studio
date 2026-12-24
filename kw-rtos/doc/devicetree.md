@@ -386,6 +386,32 @@ clkc: clock-controller@40000000 {
 - 갱신 비트, 표로 된 분주 값, PLL이 있는 컨트롤러는 자기 드라이버가 있어야 한다. 쓰는 쪽은 `<&clkc 번호>` 그대로다.
 - PLL과 발진기는 보드의 `kw_board_clock_init()`(`kw/board_clock.h`)이 맞춘다. 디바이스트리에는 **그 함수가 끝난 뒤의** 클록을 적는다. PLL 출력은 그 주파수의 `fixed-clock`이다. 함수가 쓰는 배수와 이 값을 함께 고친다. 예제는 `tests/drivers/clock/test_clock_hook.c`와 `hook.overlay.dts`다.
 
+### 타이머와 워치독
+
+실제 IP를 아직 모르므로 두 드라이버 `xtimer`, `xwdt`는 지어낸 레지스터의 견본이다. 진짜 드라이버도 같은 속성을 쓰면 된다.
+
+| 바인딩 | 속성 | 뜻 | 기본값 |
+|------|------|------|------|
+| `kw,placeholder-timer` | `kw,prescale` | 1초의 카운트 수 = 입력 클록 / 이 값. 1~65536 | 1 |
+| `kw,placeholder-wdt` | `timeout-sec` | 먹이를 주지 않으면 리셋되기까지의 시간. 1~32초 | 10 |
+
+**시스템 타이머.** `/chosen`의 `kw,system-timer`가 가리키는 장치는 커널의 시계가 된다: 틱리스의 시계와 알람(`KW_CFG_TICKLESS=1`), 또는 SysTick 대신 틱(`KW_CFG_TICK_FROM_SYSTIMER=1`). 칩의 `kw_soc.h`가 할 일은 `kw/systimer.h`에 있다.
+
+```dts
+/ { chosen { kw,system-timer = &timer0; }; };
+
+&timer0 {
+	status = "okay";
+	interrupts = <10 7>;	/* 그 칩에서 가장 덜 급한 단계 */
+	kw,prescale = <24>;	/* 24 MHz -> 1 MHz. 틱 주파수의 배수여야 한다 */
+	kw,always-on;
+};
+```
+
+선의 우선순위는 **가장 덜 급한 단계**로 한다. 커널의 시간 처리가 이 장치의 처리기 안에서 돌기 때문에, 더 급하면 문맥 전환을 끊는다. 틱 하나의 카운트 수가 2의 거듭제곱이면 시계를 읽을 때 나눗셈 대신 시프트를 쓴다(Cortex-M0에서 100사이클 남짓 줄어든다).
+
+**워치독.** 클래스 `watchdog`의 장치는 스케줄러보다 먼저 켜진다. 드라이버는 이미 돌고 있는 워치독에 먹이를 주고 `timeout-sec`을 적용할 뿐, 스스로 켜거나 끄지 않는다. 켜는 것은 `kw_wdt_start()`나 먹이 스레드 `kw_wdt_service_start()`(`KW_CFG_WDT_SERVICE=1`)다. 앞 단계가 워치독을 켜 둘 수 있는 펌웨어는 `kw_dev_init(0)`과 `kw_kernel_start()` 사이에서 이 스레드를 시작한다. 멈출 수 없는 워치독이 도는 동안에는 `kw_pm_suspend()`가 `KW_EBUSY`이므로 노드에 `kw,always-on;`을 적고, 자는 동안 누군가 깨어나 먹이를 준다.
+
 ### C에서 쓰는 이름
 
 장치의 C 이름은 첫 라벨이고, 라벨이 없으면 노드 이름에서 글자, 숫자가 아닌 것을 `_`로 바꾼 것이다. `uart0:`은 `kw_dev_uart0`과 `KW_DT_UART0_...`가 된다. 매크로는 대문자이므로 대소문자만 다른 라벨 둘은 오류다. 켜는 장치에는 라벨을 붙인다.

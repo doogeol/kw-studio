@@ -69,6 +69,10 @@
  *   KW_SOC_HAS_SHARED_COUNTER                Defined if there is a counter that all cores share (Arm, KW_CFG_TICKLESS). Then
  *   kw_soc_clock_ticks()                     has the contract of kw_arch_clock_ticks()
  *   kw_soc_alarm_set(tick)                   and this one that of kw_arch_alarm_set().
+ *   kw_soc_clock_start()                     Optional: starts a counter that does not run by itself, or a tick that is not the
+ *                                            timer of the CPU. kw_kernel_start() calls it once, on core 0, before any core
+ *                                            schedules, with KW_CFG_TICKLESS or KW_CFG_TICK_FROM_SYSTIMER. kw/systimer.h has
+ *                                            all three on top of a timer device. Boot, masked.
  *   kw_soc_core_init()                       Optional: register writes that an erratum needs on every core. Boot, every core,
  *                                            before its first interrupt.
  *

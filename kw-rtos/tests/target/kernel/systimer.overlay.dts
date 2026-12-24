@@ -1,0 +1,20 @@
+/* The time of the kernel from timer0 of the chip. tests/emu/kernel/run_systimer.py attaches the C model of the unit. */
+/ {
+	kw,placeholder;			/* an invented unit */
+
+	chosen {
+		kw,system-timer = &timer0;
+	};
+
+	timer_clock: clock-1000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <1000000>;
+	};
+};
+
+&timer0 {
+	status = "okay";
+	clocks = <&timer_clock>;
+	kw,always-on;
+};

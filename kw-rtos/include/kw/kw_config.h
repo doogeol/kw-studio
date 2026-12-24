@@ -571,7 +571,7 @@
 
 /* @kwopt KW_CFG_TICK_FROM_SYSTIMER bool
  * The kernel tick comes from the device of /chosen/kw,system-timer instead of the timer of the CPU,
- * for a chip without one: one core, not tickless. About 60 B of code. */
+ * for a chip without one: one core, not tickless. About 120 B of code. */
 #ifndef KW_CFG_TICK_FROM_SYSTIMER
 #define KW_CFG_TICK_FROM_SYSTIMER 0
 #endif
@@ -583,8 +583,8 @@
 #endif
 
 /* @kwopt KW_CFG_WDT_SERVICE bool
- * A thread that feeds the watchdog as long as its checks pass. About 190 B of code, one thread object,
- * one semaphore and the stack that the caller gives. */
+ * A thread that starts the watchdog and feeds it (kw_wdt_service_start()). About 400 B of code, 216 B of RAM with
+ * the thread object, and the stack that the caller gives. */
 #ifndef KW_CFG_WDT_SERVICE
 #define KW_CFG_WDT_SERVICE 0
 #endif

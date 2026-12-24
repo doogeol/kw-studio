@@ -157,6 +157,10 @@ KW_RV_INLINE void __attribute__((noreturn)) kw_arch_reset(void)
 KW_RV_INLINE uint32_t kw_arch_cycles_local(void) { return kw_riscv_csr_read(mcycle); }
 static inline uint64_t kw_arch_cycles_to_us(uint64_t cycles) { return cycles / (KW_CFG_CPU_HZ / 1000000u); }
 
+#if KW_CFG_TICK_FROM_SYSTIMER && !defined(KW_MODULE_BUILD)
+#error "KW_CFG_TICK_FROM_SYSTIMER=1 is for a Cortex-M without SysTick: every RISC-V hart has the timer of the architecture"
+#endif
+
 #if KW_CFG_TICKLESS
 uint64_t kw_arch_clock_ticks(void);
 void     kw_arch_alarm_set(uint64_t tick);

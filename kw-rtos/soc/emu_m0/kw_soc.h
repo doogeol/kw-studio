@@ -19,8 +19,17 @@
 #define KW_SOC_SYNCLOCK_ADDR   0x40002000   /* lock cell: a read claims it (1) or fails (0), a write frees it. Only the
                                              * runners of tests/emu/kernel attach it */
 
+/* The clock that all cores share, for the tickless mode, or the tick for KW_CFG_TICK_FROM_SYSTIMER: timer0 of soc.dtsi. An
+ * image that uses it needs /chosen/kw,system-timer. */
+#define KW_SOC_HAS_SHARED_COUNTER 1
+
 #ifndef __ASSEMBLER__
 #include <stdint.h>
+#include <kw/systimer.h>
+#define kw_soc_clock_start()                kw_systimer_start()
+#define kw_soc_clock_ticks()                kw_systimer_ticks()
+#define kw_soc_alarm_set(tick)              kw_systimer_alarm_set(tick)
+
 #define EMU_M0_REG(addr) (*(volatile uint32_t *)(addr))
 
 #define kw_soc_core_id()                    EMU_M0_REG(KW_SOC_CORE_ID_ADDR)

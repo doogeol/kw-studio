@@ -4,9 +4,10 @@
  * Threads run in thread mode, privileged, on PSP; handlers and the boot code of a core run on MSP, which never leaves the
  * handler stack of that core.
  *
- * Of the hooks in kw_soc.h that kw/kw_arch.h describes, a Cortex-M has two forms of its own:
+ * Of the hooks in kw_soc.h that kw/kw_arch.h describes, a Cortex-M has three of its own:
  *   KW_SOC_CORE_ID_FROM_MSP    Defined as 1 instead of kw_soc_core_id() when no register with the core number is known: the
  *                              number is that of the handler stack in use. KW_CFG_HANDLER_STACK_SIZE is a power of two then.
+ *   KW_SOC_HAS_SYSTICK         Defined as 0 if the cores have no SysTick, which is optional in a Cortex-M0 and M0+.
  *   KW_SOC_ERRATUM_<NAME>      A known erratum: 0, 1, or an expression that reads what kw_soc_early_init() has found out.
  *                              Tested with if (), in soc/ and arch/ only. */
 #ifndef KW_ARCH_CPU_H
@@ -41,6 +42,15 @@
 #endif
 #if KW_CFG_TICKLESS && !defined(KW_SOC_HAS_SHARED_COUNTER)
 #error "KW_CFG_TICKLESS=1 needs a free-running counter that all cores share (KW_SOC_HAS_SHARED_COUNTER in kw_soc.h)"
+#endif
+/* SysTick makes the tick, unless a timer of the chip does: one that calls kw_tick_isr() on every core
+ * (KW_CFG_ARM_SYSTICK=0), or the device of /chosen/kw,system-timer (KW_CFG_TICK_FROM_SYSTIMER). */
+#ifndef KW_SOC_HAS_SYSTICK
+#define KW_SOC_HAS_SYSTICK 1
+#endif
+#define KW_ARM_SYSTICK (KW_CFG_ARM_SYSTICK && !KW_CFG_TICK_FROM_SYSTIMER)
+#if KW_ARM_SYSTICK && !KW_SOC_HAS_SYSTICK
+#error "KW_SOC_HAS_SYSTICK=0: the tick needs KW_CFG_TICK_FROM_SYSTIMER=1 and /chosen/kw,system-timer, or KW_CFG_ARM_SYSTICK=0"
 #endif
 #if KW_CFG_NUM_CORES > 1 && defined(KW_SOC_CORE_ID_FROM_MSP) && (KW_CFG_HANDLER_STACK_SIZE & (KW_CFG_HANDLER_STACK_SIZE - 1))
 #error "KW_SOC_CORE_ID_FROM_MSP: KW_CFG_HANDLER_STACK_SIZE must be a power of two"

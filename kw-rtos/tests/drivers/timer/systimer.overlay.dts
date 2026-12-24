@@ -1,0 +1,26 @@
+/*
+ * The time base of the kernel on a timer device: an overlay of boards/sim/board.dts. The least urgent interrupt level.
+ */
+/ {
+	kw,placeholder;			/* the devices are models of invented hardware */
+
+	chosen {
+		kw,system-timer = &st0;
+	};
+
+	osc_sys: clock-sys {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <1000000>;	/* 1000 counts per tick: a division */
+	};
+};
+
+&bus {
+	st0: timer@3000 {
+		compatible = "kw,placeholder-timer";
+		reg = <0x3000 0x20>;
+		interrupts = <5 3>;
+		clocks = <&osc_sys>;
+		kw,always-on;
+	};
+};

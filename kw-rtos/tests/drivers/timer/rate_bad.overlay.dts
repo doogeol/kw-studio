@@ -1,0 +1,4 @@
+/* No multiple of KW_CFG_TICK_HZ = 1000. */
+&osc_sys {
+	clock-frequency = <1000500>;
+};

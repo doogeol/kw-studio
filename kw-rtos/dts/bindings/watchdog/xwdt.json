@@ -1,11 +1,13 @@
 {
-  "doc": "PLACEHOLDER watchdog: the real IP is not known",
+  "doc": "PLACEHOLDER watchdog: the real IP is not known, the registers are those of drivers/watchdog/xwdt.h. timeout-sec: time until the reset, at most 32 s, in force from the start of the firmware; the driver feeds a watchdog that runs already and does not start one.",
   "compatible": "kw,placeholder-wdt",
   "driver": "xwdt",
   "class": "watchdog",
   "sources": ["watchdog/xwdt.c"],
+  "header": "watchdog/xwdt.h",
+  "data": "struct xwdt_data",
   "fields": [
     {"name": "res",        "type": "res"},
-    {"name": "timeout_ms", "type": "u32", "prop": "timeout-sec", "scale": 1000, "default": 10000, "max": 600000}
+    {"name": "timeout_ms", "type": "u32", "prop": "timeout-sec", "scale": 1000, "default": 10000, "min": 1, "max": 32000}
   ]
 }

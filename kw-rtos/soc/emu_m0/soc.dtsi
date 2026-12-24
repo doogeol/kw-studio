@@ -61,5 +61,15 @@
 			reg = <0x40001000 0xc>;
 			interrupts = <31 3>;
 		};
+
+		/* A timer that all cores see: an invented unit (drivers/timer/xtimer.h), whose C model a test program
+		 * attaches. A board overlay that enables it sets 'clocks', 'kw,always-on' and /chosen/kw,system-timer.
+		 * The least urgent level, as for every line that starts work of the kernel. */
+		timer0: timer@40003000 {
+			compatible = "kw,placeholder-timer";
+			reg = <0x40003000 0x20>;
+			interrupts = <5 3>;
+			status = "disabled";
+		};
 	};
 };

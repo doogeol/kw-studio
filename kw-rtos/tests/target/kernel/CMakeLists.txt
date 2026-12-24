@@ -253,3 +253,16 @@ kern_test(kern_selftest_control run_checks.py kern_selftest cell=open exit=0xF00
 if(NATIVE IN_LIST backends)                              # and a bus without the monitor that LDREX and STREX need
   kern_test(kern_selftest_native run_checks.py kern_app_2_NATIVE monitor=no exit=0xF005)
 endif()
+
+# ---- the time of the kernel from a timer device: the tickless clock on 1 and 2 cores, and the tick itself. The runner
+# measures what the handler stack needs then, and compares it with the rule of drivers/core/kw_irq.c. 6 MHz are not enough
+# for what these threads and timers do on two cores of a Cortex-M0.
+foreach(cores 1 2)
+  kern_image(kern_systimer_${cores} systimer.c ${cores} DT_OVERLAYS systimer.overlay.dts
+             CONFIG KW_CFG_TICKLESS=1 KW_CFG_CPU_HZ=12000000 KW_CFG_HANDLER_STACK_SIZE=1024)
+  kern_test(kern_systimer_${cores} run_systimer.py kern_systimer_${cores})
+endforeach()
+kern_test(kern_systimer_2_cycles run_systimer.py kern_systimer_2 --schedule cycles)
+kern_image(kern_systimer_tick systimer.c 1 DT_OVERLAYS systimer.overlay.dts
+           CONFIG KW_CFG_TICK_FROM_SYSTIMER=1 KW_CFG_CPU_HZ=12000000 KW_CFG_HANDLER_STACK_SIZE=1024)
+kern_test(kern_systimer_tick run_systimer.py kern_systimer_tick)

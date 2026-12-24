@@ -41,3 +41,16 @@ kw_block_write
 kw_block_geometry
 kw_block_driver_register # as in class i2c
 pb_sync                 # callback of a block device: another type
+
+# Class timer.
+tick_cb                 # callback of the timer device that makes the tick: calls kw_tick_isr()
+kw_timer_driver_register    # as in class i2c
+kw_hwtimer_read         # real copy for modules, as kw_block_read; the next two likewise
+kw_hwtimer_get_freq
+kw_hwtimer_cancel_alarm
+
+# Class watchdog.
+kw_watchdog_driver_register # as in class i2c
+kw_wdt_start            # real copy for modules, as kw_block_read; the next two likewise
+kw_wdt_feed
+kw_wdt_set_timeout

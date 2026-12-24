@@ -1,0 +1,14 @@
+/* A system timer without a periodic mode. */
+/ {
+	chosen {
+		kw,system-timer = &tp0;
+	};
+};
+
+&bus {
+	tp0: tp0 {
+		compatible = "kw,sim-timplain";
+		interrupts = <6 3>;
+		kw,always-on;
+	};
+};

@@ -1,0 +1,5 @@
+{
+  "doc": "SysTick, the timer inside a Cortex-M: the tick of its core, used by the architecture code. An exception of the CPU, not a line of the NVIC, so a node has no interrupts. A chip needs the node only if code asks for the address (KW_DT_<LABEL>_REG_BASE); one without SysTick has none and says KW_SOC_HAS_SYSTICK 0 in its kw_soc.h",
+  "compatible": ["arm,armv7m-systick", "arm,armv6m-systick"],
+  "driver": null
+}

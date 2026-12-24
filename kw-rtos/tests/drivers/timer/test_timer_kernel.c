@@ -1,0 +1,91 @@
+/* Host test of driver xtimer on the REAL kernel: a thread cancels an alarm whose callback runs on the core of the device
+ * interrupts and is about to set the next one. Core 0 lets the time pass and so takes the interrupts; the canceller runs on
+ * another core. */
+#include <sched.h>
+#include "devicetree_generated.h"
+#include "kw_sim_bus.h"
+#include "kw_test_pool.h"
+#include "timer/xtimer.h"
+#include "xtimer_model.h"
+#include <kw/dtcfg/xtimer.h>
+
+#define TM      (&kw_dev_st0)
+#define ROUNDS  10000u
+
+const void *kw_mod_base(const void *addr);
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+
+static struct xtimer_model hw;
+static uint32_t calls, inside, refused, errors, stop;
+
+#define GET(v)      __atomic_load_n(&(v), __ATOMIC_SEQ_CST)
+#define PUT(v, x)   __atomic_store_n(&(v), (x), __ATOMIC_SEQ_CST)
+#define INC(v)      (void)__atomic_add_fetch(&(v), 1u, __ATOMIC_SEQ_CST)
+
+static void again(void *arg)
+{
+    int r;
+
+    PUT(inside, 1u);
+    if (GET(calls) % 3u == 0u)                  /* sometimes it takes longer than the canceller to get here */
+        sched_yield();
+    r = kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 1u, again, arg);
+    if (r == KW_EBUSY)
+        INC(refused);
+    else if (r != KW_OK)
+        INC(errors);
+    INC(calls);
+    PUT(inside, 0u);
+}
+
+static void time_passes(void *arg)              /* core 0 */
+{
+    (void)arg;
+    while (!GET(stop))
+        kw_sim_time_advance(1);
+    (void)kw_sem_give(&done);
+}
+
+static void canceller(void *arg)
+{
+    uint32_t i, before, n;
+
+    (void)arg;
+    for (i = 0; i < ROUNDS; i++) {
+        before = GET(calls);
+        if (kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 2u, again, NULL) != KW_OK)
+            INC(errors);
+        while (GET(calls) == before)
+            sched_yield();
+        if (kw_hwtimer_cancel_alarm(TM) != KW_OK || GET(inside))
+            INC(errors);
+        before = GET(calls);
+        for (n = 0; n < 20u; n++)
+            sched_yield();
+        if (GET(calls) != before)               /* a callback after the cancel */
+            INC(errors);
+    }
+    (void)kw_sem_give(&done);
+}
+
+static void test_cancel_against_callback(void)
+{
+    static const struct kw_sim_region r = { KW_DT_ST0_REG_BASE, KW_DT_ST0_REG_SIZE, &xtimer_model_ops, &hw, "st0" };
+    const struct xtimer_cfg *cfg = TM->cfg;
+    struct kw_sim_model_cfg wires = { .irq = { KW_DT_ST0_IRQ }, .param = { 0, cfg->res.clk.id } };
+
+    xtimer_model_init(&hw, &kw_sim_host_env, &wires);
+    CHECK(kw_sim_bus_map(&r) == KW_OK && kw_dev_init(0) == 0 && kw_dev_init(1) == 0);
+    spawn("time", time_passes, NULL, 12, KW_CORE(0));
+    spawn("cancel", canceller, NULL, 12, KW_CORE(1));
+    wait_done(1);
+    PUT(stop, 1u);
+    wait_done(1);
+    printf("%u calls, %u refused  ", calls, refused);
+    CHECK(errors == 0u && calls >= ROUNDS && refused != 0u);
+    CHECK(((const struct xtimer_data *)TM->data)->cancelling == 0u && kw_sim_violations == 0u);
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_cancel_against_callback)
+KW_TESTS_END

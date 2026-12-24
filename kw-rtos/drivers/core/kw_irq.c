@@ -10,8 +10,9 @@
  * time of the kernel from a device ("kw,system-timer") a handler of that device nests, too. Not on RISC-V, where handlers do
  * not nest, and not on the host.
  * Measured by tests/emu/kernel/run_stack.py, whose limits are these numbers: 424 B on a Cortex-M3 and 460 B on a Cortex-M0
- * for the kernel on two cores with one level, 128 and 176 B for a line that calls the kernel four times. Estimates still: the
- * FPU and the time from a device. */
+ * for the kernel on two cores with one level, 128 and 176 B for a line that calls the kernel four times.
+ * With the time from a device tests/emu/kernel/run_systimer.py finds 328 B in the handler of the timer on two cores of a
+ * Cortex-M0; with a line of 184 B and its frame on top 548 B, and 64 B to spare. An estimate still: the FPU. */
 #if defined(__arm__) && !KW_CFG_SIM_BUS
 #ifdef KW_DT_SYSTEM_TIMER
 #define IRQ_STACK_BASE 640u

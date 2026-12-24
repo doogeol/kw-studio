@@ -51,7 +51,7 @@ KW_USED uint32_t *kw_arm_start_prepare(void)
 #if KW_CFG_MPU_STACK_GUARD
     kw_arm_mpu_init(core);
 #endif
-#if KW_CFG_ARM_SYSTICK
+#if KW_ARM_SYSTICK
     SYST_RVR = KW_CFG_CPU_HZ / KW_CFG_TICK_HZ - 1u;
     SYST_CVR = 0;
     SYST_CSR = 7u;                      /* core clock, interrupt, enabled */
@@ -64,14 +64,14 @@ KW_USED uint32_t *kw_arm_hstack_top(void)
     return (uint32_t *)(void *)(kw_arch_hstack[kw_arch_core_id()] + KW_CFG_HANDLER_STACK_SIZE);
 }
 
-#if KW_CFG_ARM_SYSTICK
+#if KW_ARM_SYSTICK
 void SysTick_Handler(void);
 KW_USED void SysTick_Handler(void) { kw_tick_isr(); }
 #endif
 
 void kw_arch_idle(void)
 {
-#if KW_CFG_TICKLESS && KW_CFG_ARM_SYSTICK
+#if KW_CFG_TICKLESS && KW_ARM_SYSTICK
     /* PRIMASK does not prevent the wake-up; the interrupt is taken after the tick runs again. */
     __asm volatile("cpsid i");
     SYST_CSR = 0;

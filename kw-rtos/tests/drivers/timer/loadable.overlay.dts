@@ -1,0 +1,6 @@
+/*
+ * A timer whose driver arrives at run time.
+ */
+&bus {
+	mod0: mod0 { compatible = "kw,sim-timmod"; };
+};

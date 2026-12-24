@@ -1,0 +1,8 @@
+{
+  "doc": "test watchdog whose driver is loaded at run time",
+  "compatible": "kw,sim-wdmod",
+  "driver": "wdmod",
+  "class": "watchdog",
+  "data-words": 1,
+  "fields": []
+}

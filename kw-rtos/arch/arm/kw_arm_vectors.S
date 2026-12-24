@@ -36,7 +36,7 @@ kw_vectors:
     .word HardFault_Handler, 0          @ 12 DebugMonitor, 13
 #endif
     .word PendSV_Handler
-#if KW_CFG_ARM_SYSTICK
+#if KW_ARM_SYSTICK
     .word SysTick_Handler
 #else
     .word HardFault_Handler             @ nothing starts it

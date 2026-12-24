@@ -1,0 +1,41 @@
+/*
+ * Devices of the watchdog tests: an overlay of boards/sim/board.dts.
+ */
+/ {
+	kw,placeholder;			/* the devices are models of invented hardware */
+
+	osc: clock-1000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <1000000>;
+	};
+};
+
+&bus {
+	clkc: clock-controller@1000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x1000 0x100>;
+		clocks = <&osc>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@2 {			/* gate of wdt0 */
+			reg = <2>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <2>;
+		};
+	};
+
+	wdt0: watchdog@4000 {
+		compatible = "kw,placeholder-wdt";
+		reg = <0x4000 0x20>;
+		clocks = <&clkc 2>;
+		timeout-sec = <5>;
+	};
+
+	help0: help0 {				/* its handler feeds wdt0, its probe() takes as long as the test says */
+		compatible = "kw,sim-wdhelp";
+		interrupts = <7 1>;
+	};
+};

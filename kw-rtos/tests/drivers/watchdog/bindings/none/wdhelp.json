@@ -1,0 +1,9 @@
+{
+  "doc": "test device whose handler feeds a watchdog and whose probe() lasts long",
+  "compatible": "kw,sim-wdhelp",
+  "driver": "wdhelp",
+  "class": "none",
+  "sources": ["../tests/drivers/watchdog/wdhelp.c"],
+  "isr": true,
+  "fields": []
+}
