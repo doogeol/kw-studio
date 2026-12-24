@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""What component diag costs: nothing while its options are off, and what data/zero_cost.tsv allows for each that is on. An
+application (cmake/KwRtosConfig.cmake) with one image for every case, for a Cortex-M3 and a Cortex-M0. Needs cmake and
+arm-none-eabi-gcc; without them the exit status is 77 (skipped)."""
+import itertools
+import json
+import os
+import re
+import shutil
+import sys
+import unittest
+
+import test_build_system as base
+from test_build_system import BuildSystem, run
+from tooltest import ROOT
+
+from kwelf import Elf
+
+DATA = os.path.join(ROOT, 'tests', 'tools', 'data')
+PARTS = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc fmt err shell'
+BOARDS = {'ref_m3': 0, 'emu_m0': 1}                     # board -> column of its load limit
+SLACK = 1.03
+# Names that only the component defines, and the sections that go with it.
+OURS = re.compile(r'(__)?kw_(log|crash|sup|recovery|mline|xfer|diag|image_info|build_(id|word))(_|$)|kw_status_')
+SECTIONS = ('.kw_info', '.note.gnu.build-id', '.kw_logstr', '.kw_crash')
+# Option -> what the rules at the end of kw/kw_config.h demand with it.
+INFO, SHELL = {'IMAGE_INFO': 1}, {'SHELL': 1}
+OPTIONS = {'IMAGE_INFO': {}, 'LOG_LEVEL': INFO, 'LOG_TEXT': {}, 'LOG_KEEP': INFO, 'LOG_SYNC': {}, 'COUNTERS': {},
+           'CRASH_RECORD': INFO, 'SUPERVISE': {}, 'RECOVERY': {**INFO, 'CRASH_RECORD': 1}, 'DIAG_SHELL': {**INFO, **SHELL},
+           'XFER': SHELL}
+
+
+def limits():
+    with open(os.path.join(DATA, 'zero_cost.tsv'), encoding='utf-8') as f:
+        rows = [line.split() for line in f if line.strip() and line[0] != '#']
+    return {part: (below, on, [int(n) for n in numbers]) for part, below, on, *numbers in rows}
+
+
+class ZeroCost(BuildSystem):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        os.makedirs(cls.at('app'))
+        shutil.copy(os.path.join(DATA, 'zero_cost.c'), cls.at('app'))
+        cls.configs = {'': '', '-': '', 'plain_shell': 'KW_CFG_SHELL=1', 'info_shell': 'KW_CFG_SHELL=1 KW_CFG_IMAGE_INFO=1'}
+        text = ['cmake_minimum_required(VERSION 3.21)', 'find_package(KwRtos REQUIRED)', 'project(zero C ASM)']
+
+        def image(name, config, marks=1, parts=PARTS + ' mline diag'):
+            text.append(f'kw_add_image({name} COMPONENTS {parts} SOURCES zero_cost.c {"CONFIG " + config if config else ""})\n'
+                        f'target_compile_definitions({name}.normal PRIVATE MARKS={marks})')
+        image('unmarked', '', 0, PARTS)
+        image('absent', '', parts=PARTS)
+        image('off', '')
+        for name in 'plain_shell', 'info_shell':
+            image(name, cls.configs[name])
+        image('shell_absent', 'KW_CFG_SHELL=1', parts=PARTS)
+        for part, (below, on, _) in limits().items():
+            cls.configs[part] = f'{cls.configs[below]} {on}'.strip()
+            image(part, cls.configs[part])
+        with open(cls.at('app', 'CMakeLists.txt'), 'w', encoding='utf-8') as f:
+            f.write('\n'.join(text) + '\n')
+        for board in BOARDS:
+            tree = cls.at(board)
+            r = run(['cmake', '-S', cls.at('app'), '-B', tree, '-G', cls.generator, f'-DKW_BOARD={board}', f'-DKwRtos_DIR={cls.src}/cmake'])
+            if r.status == 0:
+                r = run(['cmake', '--build', tree, '-j', base.JOBS])
+            if r.status:
+                raise AssertionError(f'{board}: {r.text[-3000:]}')
+
+    def file(self, board, name, end):
+        return self.at(board, 'images', name, name + end)
+
+    def bytes(self, board, name):
+        with open(self.file(board, name, '.bin'), 'rb') as f:
+            return f.read()
+
+    def sizes(self, board, name):
+        with open(self.at(board, 'images', name, 'size.json'), encoding='utf-8') as f:
+            return json.load(f)['sizes']
+
+    def test_off(self):
+        """The same bytes without the lines that use the component, without the component, and with both."""
+        for board in BOARDS:
+            with self.subTest(board=board):
+                self.assertEqual(self.bytes(board, 'unmarked'), self.bytes(board, 'absent'))
+                self.assertEqual(self.bytes(board, 'absent'), self.bytes(board, 'off'))
+                self.assertEqual(self.bytes(board, 'shell_absent'), self.bytes(board, 'plain_shell'))
+                for name in 'off', 'plain_shell':
+                    elf = Elf(self.file(board, name, '.elf'))
+                    self.assertEqual([s.name for s in elf.symbols if OURS.match(s.name)], [])
+                    self.assertEqual([s.name for s in elf.sections if s.name in SECTIONS], [])
+
+    def test_on(self):
+        """Every option is there, and costs no more than its row says."""
+        table = []
+        for board, column in BOARDS.items():
+            for part, (below, _, numbers) in limits().items():
+                before, after = self.sizes(board, 'off' if below == '-' else below), self.sizes(board, part)
+                load, ram = after['load'] - before['load'], after['ram'] - before['ram']
+                table.append(f'{board:8} {part:10} load {load:5} of {numbers[column]:5}   ram {ram:4} of {numbers[2]:4}')
+                with self.subTest(board=board, part=part):
+                    self.assertGreater(load + ram, 0, 'the option has no effect at all')
+                    self.assertLessEqual(load, numbers[column] * SLACK)
+                    self.assertLessEqual(ram, numbers[2] * SLACK)
+        print('\n' + '\n'.join(table), file=sys.stderr)
+
+    def test_pairs(self):
+        """Every option and every pair of them compiles, with nothing but what the rules demand."""
+        sources = [os.path.join(self.src, 'lib/utils/kw_mline.c'), os.path.join(self.src, 'tests/build/diag/calls.c')]
+        folder = os.path.join(self.src, 'subsys/diag')
+        sources += [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.endswith('.c')]
+        with open(os.path.join(folder, 'CMakeLists.txt'), encoding='utf-8') as f:
+            guards = {file: option for option, files in re.findall(r'SOURCES_IF KW_CFG_(\w+)\s+([^)\n]*)', f.read()) for file in files.split()}
+        options = self.read('ref_m3', 'images', 'off', 'cflags.txt').split('\n')
+        auto = self.at('ref_m3', 'images', 'off', 'kw_autoconf.h')
+        self.assertIn(auto, options)
+        with open(auto, encoding='utf-8') as f:
+            text = f.read()
+        done = 0
+        for chosen in [(), *itertools.combinations(OPTIONS, 1), *itertools.combinations(OPTIONS, 2), tuple(OPTIONS)]:
+            on = {k: v for name in chosen for k, v in {**OPTIONS[name], name: 1}.items()}
+            new = re.sub(rf'^#define KW_CFG_({"|".join(OPTIONS)}|SHELL) .*\n', '', text, flags=re.M)     # the defaults are not in it
+            new = ''.join(f'#define KW_CFG_{name} {value}\n' for name, value in on.items()) + new
+            path = self.at('pair.h')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(new)
+            files = [s for s in sources if on.get(guards.get(os.path.basename(s)), 1 if os.path.basename(s) not in guards else 0)]
+            r = run(['arm-none-eabi-gcc', *[path if o == auto else o for o in options if o], '-fsyntax-only', *files])
+            self.assertEqual(r.status, 0, (chosen, r.text[-1500:]))
+            done += len(files)
+        self.assertGreater(done, 200)
+
+
+for _generator in base.GENERATORS[:1]:                  # what an option costs does not depend on the generator
+    globals()['ZeroCostMake'] = type('ZeroCostMake', (ZeroCost, unittest.TestCase), {'generator': _generator, '__module__': __name__})
+
+if __name__ == '__main__':
+    if not (shutil.which('cmake') and shutil.which('arm-none-eabi-gcc')):
+        sys.exit(77)
+    unittest.main()

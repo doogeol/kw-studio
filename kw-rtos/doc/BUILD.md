@@ -108,6 +108,8 @@ set(KW_RUNNER_CONSOLE "<프로그램과 인자> {port} {baud}")
 set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 scripts/kwemu
 ```
 
+`kwemu`는 `python3 scripts/kwemu ELF --dt JSON`을 실행한다. 칩의 콘솔이 표준 입력과 표준 출력이고, 종료 상태는 펌웨어가 쓴 코드다. 124는 `--steps`의 한계, 125는 프로그램의 오류다. 콘솔에 셸이나 로그가 필요한 이미지는 `DT_OVERLAYS`에 `soc/emu_m0/console.overlay.dts`를 준다. 이 오버레이가 없으면 `emu_*` 보드에는 `KW_DT_CONSOLE`이 없다.
+
 쓸 수 있는 자리 표시: `{elf} {bin} {img} {map} {dt} {image} {board} {build} {root} {port} {baud} {python}`. 다른 이름은 오류다. 셸처럼 낱말로 나누지만 셸을 거치지 않는다. 따옴표 안에 문자열 하나로 적고 `${...}`는 쓰지 않는다.
 
 ## 타깃

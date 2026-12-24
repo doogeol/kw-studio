@@ -13,6 +13,12 @@
  */
 #include "kw_internal.h"
 #include <kw/linker.h>
+#if KW_CFG_CRASH_RECORD
+#include <kw/crash.h>
+#endif
+#if KW_CFG_LOG_LEVEL > 0
+#include <kw/log.h>                 /* kw_log_kick(); this file writes no messages */
+#endif
 
 struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
 #if KW_CFG_NUM_CORES == 1
@@ -67,6 +73,9 @@ __attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
     (void)code;
     (void)thread;
     (void)kw_arch_irq_save();
+#if KW_CFG_CRASH_RECORD
+    kw_crash_capture(KW_CRASH_FATAL, (uint32_t)code, thread, NULL, 0u, 0u);
+#endif
     for (;;)
         kw_arch_cpu_relax();
 }
@@ -941,6 +950,9 @@ void kw_tick_isr(void)
     }
 #endif
 
+#if KW_CFG_LOG_LEVEL > 0
+    kw_log_kick();                      /* on every core: one that never idles hands its records over here */
+#endif
     cur = kw_cpu_current(cpu);
     count_tick(&cur->run_ticks);
     if (cur == &cpu->idle)
@@ -1080,8 +1092,12 @@ void kw_kernel_start(void)
 
 KW_USED void kw_idle_loop(void)
 {
-    for (;;)
+    for (;;) {
+#if KW_CFG_LOG_LEVEL > 0 && !KW_CFG_TICKLESS
+        kw_log_kick();                  /* tickless: kw_arch_idle() does it, with interrupts masked before it sleeps */
+#endif
         kw_arch_idle();
+    }
 }
 
 /* ---- threads ----------------------------------------------------------- */
@@ -1563,7 +1579,7 @@ int kw_thread_get_info(const kw_thread_t *t, kw_thread_info_t *info)
 
 /* Index of the first used word of t's stack at or behind word i (word 0 is the overflow mark), looking at
  * `most` words at most. */
-static uint32_t stack_scan(const kw_thread_t *t, uint32_t i, uint32_t most)
+static inline __attribute__((always_inline)) uint32_t stack_scan(const kw_thread_t *t, uint32_t i, uint32_t most)
 {
     uint32_t words = t->stack_size / (uint32_t)sizeof(uint32_t);
 
@@ -1579,6 +1595,48 @@ uint32_t kw_thread_stack_unused(const kw_thread_t *t)
 
 #define STACK_SCAN_WORDS 32u            /* per hold of the kernel lock: about 500 cycles on a Cortex-M0 */
 
+/* Fills in stack_unused of a snapshot. The scan of a stack can be long, so it goes in slices. The thread is found again in
+ * the list under each hold: one that has ended meanwhile is not touched, its number stays at what was counted so far. */
+static inline __attribute__((always_inline)) void stack_count(kw_thread_info_t *info)
+{
+    kw_key_t key;
+    kw_node_t *node;
+    uint32_t w = 1, stop;
+
+    do {
+        stop = 0;
+        key = kw_lock();
+        for (node = kw_all_threads.next; node != &kw_all_threads; node = node->next)
+            if (KW_CONTAINER(node, kw_thread_t, all_node) == info->thread) {
+                stop = w + STACK_SCAN_WORDS;
+                w = stack_scan(info->thread, w, STACK_SCAN_WORDS);
+                break;
+            }
+        kw_unlock(key);
+    } while (w == stop);                /* the slice was used up: go on */
+    info->stack_unused = (w - 1u) * (uint32_t)sizeof(uint32_t);
+}
+
+int kw_thread_info_nth(uint32_t n, kw_thread_info_t *info)
+{
+    kw_key_t key;
+    kw_node_t *node;
+
+    if (!info)
+        return KW_EINVAL;
+    key = kw_lock();
+    for (node = kw_all_threads.next; node != &kw_all_threads && n != 0u; node = node->next)
+        n--;
+    if (node == &kw_all_threads) {
+        kw_unlock(key);
+        return KW_ENOENT;
+    }
+    fill_info(KW_CONTAINER(node, kw_thread_t, all_node), info);
+    kw_unlock(key);
+    stack_count(info);
+    return KW_OK;
+}
+
 uint32_t kw_thread_list(kw_thread_info_t *buf, uint32_t max)
 {
     kw_key_t key = kw_lock();
@@ -1589,23 +1647,8 @@ uint32_t kw_thread_list(kw_thread_info_t *buf, uint32_t max)
          node = node->next)
         fill_info(KW_CONTAINER(node, kw_thread_t, all_node), &buf[n++]);
     kw_unlock(key);
-    /* The scan of a stack can be long, so it goes in slices. The thread is found again in the list under each
-     * hold: one that has ended meanwhile is not touched, its number stays at what was counted so far. */
-    for (i = 0; i < n; i++) {
-        uint32_t w = 1, stop;
-        do {
-            stop = 0;
-            key = kw_lock();
-            for (node = kw_all_threads.next; node != &kw_all_threads; node = node->next)
-                if (KW_CONTAINER(node, kw_thread_t, all_node) == buf[i].thread) {
-                    stop = w + STACK_SCAN_WORDS;
-                    w = stack_scan(buf[i].thread, w, STACK_SCAN_WORDS);
-                    break;
-                }
-            kw_unlock(key);
-        } while (w == stop);            /* the slice was used up: go on */
-        buf[i].stack_unused = (w - 1u) * (uint32_t)sizeof(uint32_t);
-    }
+    for (i = 0; i < n; i++)
+        stack_count(&buf[i]);
     return n;
 }
 

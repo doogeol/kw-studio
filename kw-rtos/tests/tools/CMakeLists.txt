@@ -10,7 +10,7 @@ endforeach()
 # more than an hour on one that is busy or pauses them: the limit is for a case that hangs.
 set_tests_properties(tool.build_system tool.build_devicetree tool.build_derived tool.build_image_file tool.build_exports
                      tool.kw_boards tool.kw_cli tool.heap_boards
-                     tool.map tool.app_outside tool.incremental
+                     tool.map tool.app_outside tool.incremental tool.zero_cost
                      PROPERTIES TIMEOUT 7200 PROCESSORS 2)
 set_tests_properties(tool.build_modules PROPERTIES TIMEOUT 7200 PROCESSORS 2)
 

@@ -1,0 +1,11 @@
+/* The console of the simulator as a serial device and as the console of the firmware: for an image of an emu_ board that has a
+ * shell, a log or kw_printf(). DT_OVERLAYS of kw_add_image() takes it. */
+&emu_console {
+	status = "okay";
+};
+
+/ {
+	chosen {
+		stdout-path = &emu_console;
+	};
+};

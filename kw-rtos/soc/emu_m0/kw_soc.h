@@ -6,7 +6,7 @@
 #ifndef KW_SOC_EMU_M0_H
 #define KW_SOC_EMU_M0_H
 
-#define KW_SOC_CONSOLE_ADDR    0x40000000   /* +0 write a character, +4 write the exit code */
+#define KW_SOC_CONSOLE_ADDR    0x40000000   /* +0 write a character, +4 write the exit code; more: drivers/serial/kw_emu_console.h */
 /* The block of the devicetree node labelled "ipi". Sets without a devicetree have no such fact. */
 #ifdef KW_DT_IPI_REG_BASE
 #define KW_SOC_SMP_BASE        KW_DT_IPI_REG_BASE

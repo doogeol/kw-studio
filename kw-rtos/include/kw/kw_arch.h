@@ -148,7 +148,8 @@ typedef uint32_t kw_key_t;
 
 /* ---- implemented by every architecture ---------------------------------------------------------- */
 
-/* Waits for an interrupt; may return early. Tickless: this core's periodic tick stops meanwhile. Idle thread only,
+/* Waits for an interrupt; may return early. Tickless: this core's periodic tick stops meanwhile, and with
+ * KW_CFG_LOG_LEVEL > 0 it calls kw_log_kick() after it has masked interrupts and before it sleeps. Idle thread only,
  * unmasked. */
 void     kw_arch_idle(void);
 /* Spins for at least `us` microseconds. `us` times the core clock in MHz must fit 32 bits. Any context. */

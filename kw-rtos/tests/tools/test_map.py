@@ -46,6 +46,17 @@ uint32_t *volatile counters;
 const char *volatile logged;
 static void log_twice(void) { TEXT(first, "first text %u"); TEXT(second, "second text"); logged = first; logged = second; }
 #endif
+/* What the kernel calls: component diag, which has sections of its own, is not in this image. */
+#if KW_CFG_LOG_LEVEL > 0
+#include <kw/log.h>
+void kw_log_kick(void) { }
+#endif
+#if KW_CFG_CRASH_RECORD
+#include <kw/crash.h>
+void kw_crash_capture_fault(const kw_fault_info_t *info) { (void)info; }
+void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, const char *name, uint32_t aux0, uint32_t aux1)
+{ (void)cause; (void)code; (void)thread; (void)name; (void)aux0; (void)aux1; }
+#endif
 #ifdef TODO
 static const char kw_port_todo_0[] __attribute__((section(".kw_todo"), used)) = "soc.core_release";
 #endif
@@ -255,8 +266,8 @@ class Map(BuildSystem):
 
     def test_start_with_a_crash_record(self):
         """The program that checks the memory map from inside, run on the simulator."""
-        with self.edit(LAYOUT, swap=[('SOURCES main.c)', f'SOURCES main.c CONFIG {RECORD})'),
-                                     ('SOURCES main.c LTO ON)', f'SOURCES main.c LTO ON CONFIG {RECORD})')]):
+        with self.edit(LAYOUT, swap=[('SOURCES main.c)', f'mline diag SOURCES main.c CONFIG {RECORD})'),
+                                     ('SOURCES main.c LTO ON)', f'mline diag SOURCES main.c LTO ON CONFIG {RECORD})')]):
             for board in RAM_END:
                 tree = self.at(board + '_tree')
                 self.expect(self.cmake(tree, f'-DKW_BOARD={board}'), 0)

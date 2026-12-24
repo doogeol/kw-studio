@@ -346,6 +346,13 @@ int kw_thread_get_info(const kw_thread_t *t, kw_thread_info_t *info);
  * the unused part of each stack in short steps, for a thread that has ended as
  * far as it was counted. Thread context. */
 uint32_t kw_thread_list(kw_thread_info_t *buf, uint32_t max);
+/* The same for one thread, number `n` from 0 in the order of kw_thread_list(), for a caller without room for all. KW_OK;
+ * KW_ENOENT: there are not so many; KW_EINVAL: info is NULL. When a thread ends between two calls, the ones behind it move up
+ * by one: a loop may miss one. Thread context. */
+int kw_thread_info_nth(uint32_t n, kw_thread_info_t *info);
+/* 1 if the thread owns a mutex, contended or not, else 0. One read, no lock: of the calling thread, or in the fault handler of
+ * the core that ran it, it is exact. Any context, fault handlers included. */
+static inline int kw_thread_holds_mutex(const kw_thread_t *t) { return t->mutexes != 0u; }
 /* Bytes of the stack that were never touched (high-water mark). Any context. */
 uint32_t kw_thread_stack_unused(const kw_thread_t *t);
 /* Core the caller is running on right now (may change immediately after). Any

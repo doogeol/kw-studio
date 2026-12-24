@@ -42,3 +42,5 @@ if(KW_ARCH STREQUAL "arm")
   add_custom_target(chk_order ALL DEPENDS ${stamps})
   add_dependencies(chk_order chk_order_up.normal chk_order_sw.normal)
 endif()
+
+add_subdirectory(diag)

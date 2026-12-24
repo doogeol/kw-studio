@@ -1,22 +1,39 @@
 """Small MMIO helper devices for tests.  Create one, then attach(machine)."""
+import collections
 
 
 class Console:
     """Debug console and test exit.
 
-        base + 0  DATA  write: append the low byte to the console output
-        base + 4  EXIT  write: stop the run (reason 'exit'); the value is the exit code, see Machine.exit()
+        base + 0   DATA    write: append the low byte to the console output
+        base + 4   EXIT    write: stop the run (reason 'exit'); the value is the exit code, see Machine.exit()
+        base + 8   RXDATA  read: take the oldest byte of the input; 0 without one
+        base + 12  STATUS  read: bit 0 a byte of the input waits, bit 1 always 1 (room for output)
 
-    data collects all bytes, by_core[i] those written by core i.
+    data collects all bytes, by_core[i] those written by core i.  feed() adds input.  on_output(byte), if set, is called for
+    every byte written; on_empty(), if set, whenever the firmware looks for input and there is none: it may call feed().
     """
 
     def __init__(self, base=0x40000000):
-        self.base, self.data, self.by_core = base, bytearray(), {}
+        self.base, self.data, self.by_core, self.input = base, bytearray(), {}, collections.deque()
+        self.on_output = self.on_empty = None
 
     def attach(self, machine):
         self.machine = machine
-        machine.map_mmio(self.base, 8, None, self._write)
+        machine.map_mmio(self.base, 16, self._read, self._write)
         return self
+
+    def feed(self, data):
+        self.input.extend(data)
+
+    def _read(self, addr, size, core):
+        if addr == self.base + 8:
+            return self.input.popleft() if self.input else 0
+        if addr != self.base + 12:
+            return 0
+        if not self.input and self.on_empty:
+            self.on_empty()
+        return 3 if self.input else 2
 
     @property
     def text(self):
@@ -30,6 +47,8 @@ class Console:
         if addr == self.base:
             self.data.append(value & 0xFF)
             self.by_core.setdefault(core, bytearray()).append(value & 0xFF)
+            if self.on_output:
+                self.on_output(value & 0xFF)
         elif addr == self.base + 4:
             self.machine.exit(value)
 

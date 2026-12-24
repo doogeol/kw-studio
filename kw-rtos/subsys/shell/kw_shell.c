@@ -37,6 +37,18 @@ void kw_shell_puts(kw_shell_t *sh, const char *s)
 }
 KW_EXPORT(shell, kw_shell_puts);
 
+void kw_shell_write(kw_shell_t *sh, const char *text, uint32_t len)
+{
+#if KW_SHELL_WRITE
+    if (sh->io.write) {
+        sh->io.write(sh->io.ctx, text, len);
+        return;
+    }
+#endif
+    for (; len; len--)
+        sh->io.putc(sh->io.ctx, *text++);
+}
+
 static int flush_fmt(struct kw_fmt_out *o)
 {
     out((kw_shell_t *)o->ctx, o->buf, o->len);
@@ -464,7 +476,17 @@ int kw_shell_exec(kw_shell_t *sh, char *line)
         kw_shell_printf(sh, "%s: command not found (try 'help')\n", argv[0]);
         return KW_EINVAL;
     }
+#if KW_CFG_XFER
+    {
+        uint8_t outer = sh->running;            /* a handler may run a command of its own */
+
+        sh->running = 1;
+        r = fn(sh, argc, argv);
+        sh->running = outer;
+    }
+#else
     r = fn(sh, argc, argv);
+#endif
     unpin(pinned);
     return r;
 }
@@ -524,6 +546,37 @@ static void run_line(kw_shell_t *sh)
         prompt(sh);
 }
 
+/* What the transfer results in: the first error stays. */
+static void raw_note(kw_shell_t *sh, int r)
+{
+#if KW_CFG_XFER
+    if (sh->raw_result >= 0)
+        sh->raw_result = r;
+#else
+    (void)sh;
+    (void)r;
+#endif
+}
+
+static void raw_begin(kw_shell_t *sh)
+{
+#if KW_CFG_XFER
+    sh->raw_result = KW_OK;
+#else
+    (void)sh;
+#endif
+}
+
+/* The prompt after a transfer, unless a handler feeds it (kw_shell_receive_pending()): the shell prints one behind that. */
+static void raw_prompt(kw_shell_t *sh)
+{
+#if KW_CFG_XFER
+    if (sh->running)
+        return;
+#endif
+    prompt(sh);
+}
+
 #if KW_CFG_UPDATE_SHELL
 void kw_shell_receive_step(kw_shell_t *sh, uint32_t size,
                            int (*write)(void *ctx, const void *data, uint32_t len),
@@ -535,6 +588,7 @@ void kw_shell_receive_step(kw_shell_t *sh, uint32_t size,
     sh->raw_end = end;
     sh->raw_ctx = ctx;
     sh->raw_left = size;
+    raw_begin(sh);
     kw_shell_printf(sh, ">%u\n", size);
 }
 #endif
@@ -547,24 +601,24 @@ void kw_shell_receive(kw_shell_t *sh, uint32_t size,
     sh->raw_end = end;
     sh->raw_ctx = ctx;
     sh->raw_left = size;
+    raw_begin(sh);
     kw_shell_printf(sh, "send %u bytes\n", size);
 }
 
 /* A binary payload is arriving: every byte belongs to it. */
 static void raw_byte(kw_shell_t *sh, char c)
 {
-    (void)sh->raw_write(sh->raw_ctx, &c, 1);
+    raw_note(sh, sh->raw_write(sh->raw_ctx, &c, 1));
     if (--sh->raw_left == 0) {
-#if KW_CFG_UPDATE_SHELL
         int r = sh->raw_end(sh->raw_ctx, 1);
 
+#if KW_CFG_UPDATE_SHELL
         if (sh->raw_left)
             return;                         /* that was a part: kw_shell_receive_step() */
-        (void)report(sh, r);
-#else
-        (void)report(sh, sh->raw_end(sh->raw_ctx, 1));
 #endif
-        prompt(sh);
+        raw_note(sh, r);
+        (void)report(sh, r);
+        raw_prompt(sh);
     }
 }
 
@@ -572,8 +626,9 @@ static void raw_abort(kw_shell_t *sh)
 {
     sh->raw_left = 0;
     (void)sh->raw_end(sh->raw_ctx, 0);
+    raw_note(sh, KW_ETIMEOUT);
     kw_shell_puts(sh, "error: transfer timed out\n");
-    prompt(sh);
+    raw_prompt(sh);
 }
 
 void kw_shell_feed(kw_shell_t *sh, char c)

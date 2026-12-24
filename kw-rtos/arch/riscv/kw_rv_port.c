@@ -2,6 +2,9 @@
  * Never compiled for the target: a compiler front end has checked it. */
 #include <stddef.h>
 #include "kw_internal.h"
+#if KW_CFG_LOG_LEVEL > 0 && KW_CFG_TICKLESS
+#include <kw/log.h>
+#endif
 
 #define RV_REG(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
 
@@ -144,6 +147,9 @@ void kw_arch_idle(void)
     h = kw_rv_hart();
     h->ticking = 0;
     timer_program(h);
+#if KW_CFG_LOG_LEVEL > 0
+    kw_log_kick();                      /* masked: no handler can store a record between this look and the sleep */
+#endif
     __asm__ volatile("wfi");
     h->next_tick = mtime() + KW_SOC_MTIME_PER_TICK;
     h->ticking = 1;

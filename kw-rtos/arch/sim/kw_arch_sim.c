@@ -6,6 +6,9 @@
 #include <time.h>
 #include <unistd.h>
 #include "kw_internal.h"
+#if KW_CFG_LOG_LEVEL > 0 && KW_CFG_TICKLESS
+#include <kw/log.h>
+#endif
 #include "kw_sim.h"
 #include "kw_sim_bus.h"
 
@@ -245,6 +248,9 @@ void kw_arch_idle(void)
     /* Like the hardware port: an idle core stops its periodic tick and
      * sleeps until an interrupt (IPI, alarm) arrives. */
     uint32_t core = tls_ctx->t->cpu;
+#if KW_CFG_LOG_LEVEL > 0
+    kw_log_kick();              /* before the tick stops, as in the ports */
+#endif
     __atomic_store_n(&tick_stopped[core], 1, __ATOMIC_SEQ_CST);
     usleep(100);
     __atomic_store_n(&tick_stopped[core], 0, __ATOMIC_SEQ_CST);

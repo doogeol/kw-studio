@@ -1,5 +1,8 @@
 /* kw-rtos, Cortex-M: first context of a thread, start of a core, tick, idle, time. */
 #include "kw_internal.h"
+#if KW_CFG_LOG_LEVEL > 0 && KW_CFG_TICKLESS
+#include <kw/log.h>
+#endif
 #include "kw_arm_scs.h"
 
 KW_NOINIT __attribute__((aligned(8))) uint32_t kw_arm_istack[KW_CFG_NUM_CORES][KW_CFG_IDLE_STACK_SIZE / 4];
@@ -75,6 +78,9 @@ void kw_arch_idle(void)
     /* PRIMASK does not prevent the wake-up; the interrupt is taken after the tick runs again. */
     __asm volatile("cpsid i");
     SYST_CSR = 0;
+#if KW_CFG_LOG_LEVEL > 0
+    kw_log_kick();                      /* masked: no handler can store a record between this look and the sleep */
+#endif
     __asm volatile("dsb sy\n wfi");
     SYST_CVR = 0;
     SYST_CSR = 7u;

@@ -2,6 +2,9 @@
  * belong to the architecture. */
 #include "kw_internal.h"
 #include <kw/kw_fault.h>
+#if KW_CFG_CRASH_RECORD
+#include <kw/crash.h>
+#endif
 
 kw_fault_info_t kw_last_fault;
 uint32_t kw_fault_count;
@@ -39,6 +42,9 @@ int kw_fault_handle(kw_fault_info_t *f, int in_critical_section)
     kw_copy_name(f->name, t ? t->name : NULL);
     kw_last_fault = *f;
     kw_fault_count++;
+#if KW_CFG_CRASH_RECORD
+    kw_crash_capture_fault(f);          /* before the hook, which may not return */
+#endif
     action = kw_fault_hook(f);
     if (action != KW_FAULT_KILL_THREAD || !f->recoverable)
         return KW_FAULT_HALT;

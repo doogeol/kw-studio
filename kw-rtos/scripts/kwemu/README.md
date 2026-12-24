@@ -43,6 +43,21 @@ cores are ARMv6-M ones.
 Cores that run identical code in lockstep stay in phase for ever. That is the worst case for symmetric locks: "set my
 flag, look at the others, take it back, try again" livelocks (`tests/emu/review_sys/test_locks.py` proves it).
 
+## Run an image
+
+`python3 scripts/kwemu ELF --dt JSON` runs an image of one of the `emu_` boards; `kw run emu_m0 NAME` prints and
+runs that command. The console of the chip is the standard input and output:
+
+```sh
+printf 'help\rquit 0\r' | python3 scripts/kwemu build/emu_m0/images/diag_shell/diag_shell.elf --dt build/emu_m0/images/diag_shell/gen/devicetree_generated.json
+```
+
+The exit status is the code that the firmware writes, 124 after `--steps N` clocks, 125 for an error of the program, for
+stopped cores and for a reset beyond `--warm-resets N`. `chip.py` builds the machine from the files that the build leaves
+beside the image; `__main__.py` is the command line. While the firmware waits for input its clock does not run ahead of the
+real one; at the end of the input it does, so a firmware that never ends needs `--steps`. Only an image with the overlay
+`soc/emu_m0/console.overlay.dts` has the console as a device, with a shell or a log on it.
+
 ## How it works
 
 | File | Contents |
@@ -55,6 +70,7 @@ flag, look at the others, take it back, try again" livelocks (`tests/emu/review_
 | `monitor.py` | the global exclusive monitor that a bus may have |
 | `bus.py` | RAM and ROM (bytearray, little endian), device callbacks, faults |
 | `elf.py`, `devices.py`, `errors.py` | ELF files, console and multi-core helper devices, `EmuError` |
+| `chip.py`, `__main__.py` | the chip of the `emu_` boards with an image, and the command line that runs one |
 | `bootstub.py` | what a kw-rtos firmware finds at its start when no ROM program has run: information block, request, registers. Without it an image for several cores runs on one |
 
 An instruction is decoded once into a closure and cached by its address. A write to a 256-byte page that holds

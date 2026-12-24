@@ -26,11 +26,21 @@ static void serial_putc(void *ctx, char c)
     (void)kw_serial_write_atomic(ctx, &c, 1u);
 }
 
+#if KW_SHELL_WRITE
+static void serial_write(void *ctx, const char *text, uint32_t len)
+{
+    (void)kw_serial_write_atomic(ctx, text, len);
+}
+#endif
+
 int kw_shell_serial_io(kw_shell_io_t *io, const struct kw_device *dev)
 {
     io->getc = serial_getc;
     io->putc = serial_putc;
-    io->ctx = (void *)(uintptr_t)dev;   /* the two functions above take it as const again */
+    io->ctx = (void *)(uintptr_t)dev;   /* the functions above take it as const again */
+#if KW_SHELL_WRITE
+    io->write = serial_write;
+#endif
     return KW_OK;
 }
 #endif

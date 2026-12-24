@@ -25,12 +25,19 @@ typedef struct kw_shell_cmd {
     struct kw_shell_cmd *next;      /* private */
 } kw_shell_cmd_t;
 
-/* The character stream of a shell. */
+/* 1: a stream has the member `write`. Only what sends lines for programs needs it. */
+#define KW_SHELL_WRITE (KW_CFG_DIAG_SHELL || KW_CFG_XFER)
+
+/* The character stream of a shell. Members that a caller does not know must be 0: start from an initializer. */
 typedef struct kw_shell_io {
     /* Next input byte, or negative on timeout. Blocks up to `timeout` ticks. */
     int (*getc)(void *ctx, uint32_t timeout);   /* used by kw_shell_start() and kw_shell_receive_step() only */
     void (*putc)(void *ctx, char c);
     void *ctx;
+#if KW_SHELL_WRITE
+    /* Optional, else NULL: `len` bytes as they are, in one piece that no other output cuts. May block. */
+    void (*write)(void *ctx, const char *text, uint32_t len);
+#endif
 } kw_shell_io_t;
 
 /* One shell, supplied by the caller. The fields are private. */
@@ -44,6 +51,10 @@ typedef struct kw_shell {
     int (*raw_write)(void *ctx, const void *data, uint32_t len);
     int (*raw_end)(void *ctx, int complete);
     void *raw_ctx;
+#if KW_CFG_XFER
+    int raw_result;                 /* the first error of the transfer, else what its end() returned */
+    uint8_t running;                /* a handler is running: the prompt comes after it */
+#endif
 #if KW_CFG_SHELL_HISTORY > 0
     char history[KW_CFG_SHELL_HISTORY][KW_CFG_SHELL_LINE];
     uint8_t hist_count, hist_pos;
@@ -73,6 +84,15 @@ void kw_shell_receive(kw_shell_t *sh, uint32_t size,
                       int (*write)(void *ctx, const void *data, uint32_t len),
                       int (*end)(void *ctx, int complete), void *ctx);
 
+/* Bytes that the running transfer still expects; 0: none is running. A handler that has started a command with
+ * kw_shell_exec(), on a line of its own, hands the bytes to kw_shell_feed() while this is not 0. The thread of the shell. */
+static inline uint32_t kw_shell_receive_pending(const kw_shell_t *sh) { return sh->raw_left; }
+#if KW_CFG_XFER
+/* How the last transfer went: the first error that write() returned, else what end() returned; KW_OK before the first byte.
+ * The shell itself prints the result of end() and does not look at that of write(). The thread of the shell. */
+static inline int kw_shell_receive_result(const kw_shell_t *sh) { return sh->raw_result; }
+#endif
+
 #if KW_CFG_UPDATE_SHELL
 /* The same for a sender that waits for a prompt before every part, because the command needs time in between, for example to
  * erase a flash. Drops the input that has come so far, until io->getc() has had nothing for 20 ms: the end of the command line,
@@ -99,6 +119,9 @@ void kw_shell_purge(uintptr_t lo, uintptr_t hi);
  * of stack besides putc(). kw_shell_puts() sends `s` as it is. */
 void kw_shell_printf(kw_shell_t *sh, const char *fmt, ...);
 void kw_shell_puts(kw_shell_t *sh, const char *s);
+/* Sends `len` bytes as they are, a line feed without a carriage return, for lines that programs read: in one call of
+ * io->write where the stream has one, so that no other output lands inside, else through io->putc(). */
+void kw_shell_write(kw_shell_t *sh, const char *text, uint32_t len);
 
 #ifdef __cplusplus
 }

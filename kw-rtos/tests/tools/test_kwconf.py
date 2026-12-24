@@ -247,6 +247,9 @@ class Conf(ToolTest):
         with open(HEADER, encoding='utf-8') as f:
             table = re.findall(r'(?s)/\* @kwopt (KW_CFG_\w+) (.*?)\*/', f.read())
         self.assertGreater(len(table), 100)
+        diag = os.path.join(ROOT, 'subsys', 'diag')             # sources there may be stand-ins, and then the help says it
+        stand_in = [n for n in os.listdir(diag) if 'STAND-IN' in open(os.path.join(diag, n), encoding='utf-8').read()]
+        self.assertEqual(bool(stand_in), any('STAND-IN' in text for _, text in table), stand_in)
         for option, text in table:
             waits = 'NO EFFECT YET' in text
             self.assertEqual(waits, option not in used, f'{option}: "NO EFFECT YET" in its help, and used by a source')

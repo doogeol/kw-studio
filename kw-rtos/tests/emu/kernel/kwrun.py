@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, '..', '..', '..', 'scripts'), os.path.join(HERE, '..')]
 import cmsdk                                                                    # noqa: E402
 from kwemu import EmuError, Machine, bootstub, devices                          # noqa: E402,F401
+from kwemu.chip import cpu_of                                                   # noqa: E402
 from kwemu.elf import Elf                                                       # noqa: E402,F401
 
 STOP, SEEN, GO = 0x53544F50, 0x5345454E, 0x474F4F4F                             # include/kw/boot_share.h
@@ -25,17 +26,6 @@ HOSTILE = 1 << 28 | 31 << 1 | 1                                                 
 GUARD = 1 << 28 | 6 << 24 | 3 << 16 | 1                                         # RASR: execute never, read-only, C, B, on
 TEX_RAM = 1 << 19                                                               # with C and B: write-allocate; not ARMv6-M
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')                                    # handler and idle stacks, one per core
-
-
-def cpu_of(facts, options):
-    """The arguments of Machine() that describe the CPU: that of the devicetree, with what the image was built for. An ARMv6-M
-    interrupt controller has 2 priority bits, one of ARMv7-M at least 3."""
-    if facts['KW_DT_IRQ_PRIO_BITS'] == 2:
-        return {'mpu': bool(options['MPU_STACK_GUARD']), 'vtor': options['VECTOR_MODE'] == 'KW_VECTOR_VTOR'}
-    return {'cpu': 'cortex-m3', 'irqs': facts['KW_DT_IRQ_LINES'], 'prio_bits': facts['KW_DT_IRQ_PRIO_BITS'], 'mpu': True,
-            'ici': True,                                                        # the frame of a faulting STM says so
-            # Only for an image that needs it: with every other lock the image works on a bus without.
-            'global_monitor': options['ATOMIC_BACKEND'] == 'KW_ATOMIC_NATIVE' and options['NUM_CORES'] > 1}
 
 
 class Image:

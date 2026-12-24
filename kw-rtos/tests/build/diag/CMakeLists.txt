@@ -1,0 +1,30 @@
+# Compile-only sets of the components mline and diag, for the CPU of this board: every option alone, with exactly what the
+# rules of kw/kw_config.h demand, all of them together, and none. calls.c uses every macro of the headers. Every pair of
+# options: tests/tools/test_zero_cost.py. A derived board compiles what its base compiles.
+list(LENGTH KW_BOARD_CHAIN length)
+if(KW_ARCH STREQUAL "sim" OR length GREATER 1)
+  return()
+endif()
+# Only the last set has the devicetree of the board, and with it the drivers and the console.
+function(set_of name)
+  set(dts DTS none)
+  if(name STREQUAL "all")
+    set(dts)
+  endif()
+  kw_add_objects(chk_diag_${name} ${dts} COMPONENTS mline diag SOURCES calls.c CONFIG ${ARGN})
+endfunction()
+set(info KW_CFG_IMAGE_INFO=1)
+set(crash ${info} KW_CFG_CRASH_RECORD=1)
+set_of(none)
+set_of(info      ${info})
+set_of(log       ${info} KW_CFG_LOG_LEVEL=4)
+set_of(log_text  KW_CFG_LOG_LEVEL=1 KW_CFG_LOG_TEXT=1)
+set_of(log_keep  ${info} KW_CFG_LOG_LEVEL=4 KW_CFG_LOG_KEEP=1 KW_CFG_LOG_SYNC=1)
+set_of(counters  KW_CFG_COUNTERS=1)
+set_of(crash     ${crash})
+set_of(supervise KW_CFG_SUPERVISE=1)
+set_of(recovery  ${crash} KW_CFG_RECOVERY=1)
+set_of(shell     ${info} KW_CFG_SHELL=1 KW_CFG_DIAG_SHELL=1 KW_CFG_BOOT=0)
+set_of(xfer      KW_CFG_SHELL=1 KW_CFG_XFER=1)
+set_of(all       ${crash} KW_CFG_LOG_LEVEL=4 KW_CFG_LOG_KEEP=1 KW_CFG_COUNTERS=1 KW_CFG_SUPERVISE=1 KW_CFG_RECOVERY=1
+                 KW_CFG_SHELL=1 KW_CFG_DIAG_SHELL=1 KW_CFG_XFER=1)

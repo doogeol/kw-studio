@@ -1,0 +1,12 @@
+{
+  "doc": "console of scripts/kwemu, which is no hardware: characters in both directions without a baud rate, and the end of the run",
+  "compatible": "kw,emu-console",
+  "driver": "kw_emu_console",
+  "class": "serial",
+  "sources": ["serial/kw_emu_console.c"],
+  "header": "serial/kw_emu_console.h",
+  "data": "struct kw_emu_console_data",
+  "fields": [
+    {"name": "res", "type": "res", "clock": null}
+  ]
+}
