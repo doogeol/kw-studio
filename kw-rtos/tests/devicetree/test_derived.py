@@ -63,9 +63,9 @@ class Derived(unittest.TestCase):
             f.write(text)
         return self.path(name)
 
-    def make(self, name, board, socs, *args, more=(), bindings=()):
+    def make(self, name, board, socs, *args, boards=('ref_m3',), more=(), bindings=()):
         """(facts as a dictionary, the parsed .json, text of the .c file) of an image."""
-        found = dt_run.generate(self.path(name), [board], dt_run.search_path(socs, more=more), *args, bindings=bindings)
+        found = dt_run.generate(self.path(name), [board], dt_run.search_path(socs, boards, more=more), *args, bindings=bindings)
         return defines(self.path(name), 'devicetree_facts.h'), found, text_of(self.path(name, 'devicetree_generated.c'))
 
     def compile(self, name, bindings=(), drivers=()):
@@ -104,6 +104,19 @@ class Derived(unittest.TestCase):
         differ = [(a, b) for a, b in zip(*texts.values()) if a != b]
         self.assertEqual(differ, [('    .flags = 0u,', '    .flags = XUART_F_ERR_TX_STALL,')])
         self.compile('r1')
+
+    def test_own_files_win_over_those_of_the_base(self):
+        """A header and a fragment that the files of the base read: the derivative that has one of that name is served it."""
+        clocks = text_of(in_tree('soc/kwref_arm/kwref_clocks.h'))
+        self.assertRegex(clocks, r'#define KWREF_CLK_UART0 +\d+')
+        self.put('chip/kwref_clocks.h', re.sub(r'(#define KWREF_CLK_UART0 +)\d+', r'\g<1>42', clocks))
+        self.put('chip/soc.dtsi', '#include <kwref_arm/soc.dtsi>\n/delete-node/ &{/soc/clock-controller@40000000/clock@1};\n'
+                 '&clkc {\n\tclock@2a {\n\t\treg = <KWREF_CLK_UART0>;\n\t\tkw,parent = <KWREF_CLK_BUS>;\n\t};\n};\n')
+        self.put('gadget/emmc_partitions.dtsi', 'partitions {\n\tcompatible = "fixed-partitions";\n\t#address-cells = <1>;\n\t#size-cells = <1>;\n\n'
+                 '\tpartition@0 {\n\t\tlabel = "mine";\n\t\tkw,index = <200>;\n\t\treg = <0 0x1000>;\n\t};\n};\n')
+        _, found, c = self.make('own', in_tree('boards/ref_m3/board.dts'), [self.path('chip'), 'kwref_arm'], boards=[self.path('gadget'), 'ref_m3'])
+        self.assertIn('.clk = { &kw_dev_clkc, 42u }', c)
+        self.assertIn(('mine', 200), [(p['label'], p['index']) for p in found['partitions']])
 
     def test_bytes_do_not_depend_on_the_way_of_writing(self):
         """A derived board gives the tables that it would give written out in full."""
@@ -150,13 +163,14 @@ class Derived(unittest.TestCase):
         self.assertIn('serial/xuart.c', sources)
         self.assertEqual(self.cmake_list('out', 'KW_DT_DRIVER_DIRS'), [self.path('acme/drivers')])
         include = self.compile('out', bindings, [self.path('acme/drivers')])
-        dt_run.must([dt_run.compiler(), *dt_run.WARN, '-I' + include, '-I' + in_tree('include'), '-I' + self.path('acme/drivers'),
+        dt_run.must([dt_run.compiler(), *dt_run.WARN, '-I' + include, '-I' + in_tree('include'), '-I' + in_tree('arch/sim/include'), '-I' + in_tree('soc/sim'),
+                     '-I' + self.path('acme/drivers'),
                      '-include', 'kw/kw_config.h', '-DKW_CFG_NUM_CORES=1', '-DKW_CFG_LOCK_STATS=1',
                      '-c', self.path('acme/drivers/serial/acme_uart.c'), '-o', self.path('driver.o')])
         self.assertEqual(content(ROOT), before)
 
     def refused(self, board, socs, pattern):
-        pre = dt_run.preprocess(self.path('bad'), [board], dt_run.search_path(socs, more=[self.path('acme')]))
+        pre = dt_run.preprocess(self.path('bad'), [board], dt_run.search_path(socs, ['ref_m3'], more=[self.path('acme')]))
         status, text = dt_run.run([*dt_run.TOOL, 'check', pre, '-b', in_tree('dts/bindings'), '-b', self.path('acme/dts/bindings'),
                                    '--source-dir', ROOT])
         self.assertEqual(status, 1, text)
@@ -200,7 +214,7 @@ class Derived(unittest.TestCase):
         outs = []
         for i, root in enumerate((ROOT, ROOT, copy)):
             out = self.path('run%d' % i)
-            pre = dt_run.preprocess(out, [os.path.join(root, 'boards/ref_m3/board.dts')], dt_run.search_path(['kwref_arm'], root))
+            pre = dt_run.preprocess(out, [os.path.join(root, 'boards/ref_m3/board.dts')], dt_run.search_path(['kwref_arm'], ['ref_m3'], root))
             made = os.path.join(out, 'files')
             r = subprocess.run([sys.executable, '-B', os.path.join(root, 'scripts/kwdtgen.py'), 'board', pre, '-b', os.path.join(root, 'dts/bindings'),
                                 '--source-dir', root, '--name', os.path.join(root, 'boards/ref_m3/board.dts'), '--modules', 'xspmi', '-o', made],

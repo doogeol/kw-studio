@@ -88,6 +88,21 @@ static uint32_t deliver(int line, uint32_t limit)
     return n;
 }
 
+/* A region whose last word is cut off: an access across its end is one beside it. */
+static void test_end_of_a_region(void)
+{
+    static const struct kw_sim_region odd = { 0x3000u, 6u, &reg_ops, &a, "odd" };
+
+    bus_reset();
+    CHECK(kw_sim_bus_map(&odd) == KW_OK);
+    a.value = 0x1234u;
+    CHECK(kw_reg_read32(0x3000u) == 0x1234u && kw_reg_read16(0x3004u) == 0x1234u && kw_sim_violations == 0);
+    CHECK(kw_reg_read32(0x3004u) == 0xFFFFFFFFu && kw_sim_violations == 1);
+    CHECK(strstr(kw_sim_last_violation(), "unmapped register address") != NULL);
+    kw_reg_write32(0x3004u, 7u);
+    CHECK(a.value == 0x1234u && kw_sim_violations == 2);
+}
+
 static void test_storm(void)
 {
     uint32_t i, n;
@@ -316,14 +331,67 @@ static void test_regfile(void)
     CHECK(kw_regfile_read(&f, 4, 1) == 0xA5u && kw_regfile_get(&f, 0) == 0x30u && f.nread == 1 && f.nwrite == 0);
 }
 
+/* Two mappings may touch, but share no byte, however they lie. */
+static void test_dma_overlap(void)
+{
+    enum { UNIT = KW_DMA_SIZE(16) };
+    static uint8_t buf[4 * UNIT] __attribute__((aligned(KW_CFG_DMA_CACHE_LINE)));
+    uint32_t live, before = 0, behind = 0, again;
+
+    bus_reset();
+    CHECK(kw_dma_map(buf + UNIT, 2u * UNIT, KW_DMA_TO_DEVICE, &live) == KW_OK);
+    CHECK(kw_dma_map(buf + 2 * UNIT, UNIT, KW_DMA_TO_DEVICE, &again) == KW_EINVAL && kw_sim_violations == 1);       /* its second half */
+    CHECK(kw_dma_map(buf + 2 * UNIT, 2u * UNIT, KW_DMA_TO_DEVICE, &again) == KW_EINVAL && kw_sim_violations == 2);  /* begins inside */
+    CHECK(kw_dma_map(buf, 2u * UNIT, KW_DMA_TO_DEVICE, &again) == KW_EINVAL && kw_sim_violations == 3);             /* ends inside */
+    CHECK(kw_dma_map(buf, 4u * UNIT, KW_DMA_TO_DEVICE, &again) == KW_EINVAL && kw_sim_violations == 4);             /* around it */
+    CHECK(kw_dma_map(buf, UNIT, KW_DMA_TO_DEVICE, &before) == KW_OK && kw_dma_map(buf + 3 * UNIT, UNIT, KW_DMA_TO_DEVICE, &behind) == KW_OK);
+    kw_dma_unmap(buf, UNIT, KW_DMA_TO_DEVICE, before);
+    kw_dma_unmap(buf + 3 * UNIT, UNIT, KW_DMA_TO_DEVICE, behind);
+    kw_dma_unmap(buf + UNIT, 2u * UNIT, KW_DMA_TO_DEVICE, live);
+    CHECK(kw_sim_dma_live() == 0 && kw_sim_violations == 4);
+}
+
+/* A mapping that stays, in one direction: a sync copies nothing against it. */
+static void test_dma_sync_directions(void)
+{
+    enum { UNIT = KW_DMA_SIZE(16) };
+    static uint8_t buf[UNIT] __attribute__((aligned(KW_CFG_DMA_CACHE_LINE)));
+    uint32_t bus, word = 0x11223344u, seen = 0;
+
+    bus_reset();
+    CHECK(kw_dma_map(buf, UNIT, KW_DMA_FROM_DEVICE, &bus) == KW_OK);
+    CHECK(kw_sim_host_env.mem_write(NULL, bus, &word, 4) == 0);
+    kw_dma_sync_for_cpu(bus, UNIT, KW_DMA_FROM_DEVICE);
+    CHECK(memcmp(buf, &word, 4) == 0);
+    memset(buf, 0, UNIT);                                   /* the CPU spoils its copy: the device never sees that */
+    kw_dma_sync_for_device(bus, UNIT, KW_DMA_FROM_DEVICE);
+    kw_dma_sync_for_cpu(bus, UNIT, KW_DMA_FROM_DEVICE);
+    CHECK(memcmp(buf, &word, 4) == 0);
+    kw_dma_unmap(buf, UNIT, KW_DMA_FROM_DEVICE, bus);
+
+    memset(buf, 0, UNIT);
+    CHECK(kw_dma_map(buf, UNIT, KW_DMA_TO_DEVICE, &bus) == KW_OK);
+    memcpy(buf, &word, 4);
+    kw_dma_sync_for_cpu(bus, UNIT, KW_DMA_TO_DEVICE);       /* the device has nothing for the CPU */
+    CHECK(memcmp(buf, &word, 4) == 0);
+    CHECK(kw_sim_host_env.mem_read(NULL, bus, &seen, 4) == 0 && seen == 0);
+    kw_dma_sync_for_device(bus, UNIT, KW_DMA_TO_DEVICE);
+    CHECK(kw_sim_host_env.mem_read(NULL, bus, &seen, 4) == 0 && seen == word && memcmp(buf, &word, 4) == 0);
+    kw_dma_unmap(buf, UNIT, KW_DMA_TO_DEVICE, bus);
+    CHECK(kw_sim_dma_live() == 0 && kw_sim_violations == 0);
+}
+
 int main(void)
 {
     test_map();
+    test_end_of_a_region();
     test_storm();
     test_lines();
     test_sync();
     test_time_and_hooks();
     test_dma_table();
+    test_dma_overlap();
+    test_dma_sync_directions();
     test_stub();
     test_regfile();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);

@@ -506,7 +506,7 @@ kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 다음 실수는 바탕의 값으로 말없이 빌드되게 하므로, 구성할 때 오류로 막는다 (`scripts/kwcheck.py chain`).
 
 - `soc.cmake`, `board.cmake`가 모르는 `KW_` 변수를 정한다. 알려진 변수는 `cmake/kw_chain.cmake`의 `KW_SOC_VARIABLES`, `KW_BOARD_VARIABLES`에 있다.
-- 칩이나 보드의 소스가 그 디렉터리의 헤더를 따옴표로 읽는다. 따옴표는 파생 쪽보다 옆에 있는 파일을 먼저 찾으므로 `<kw_soc.h>`처럼 쓴다.
+- 칩이나 보드의 소스, `.dts`, `.dtsi`가 그 디렉터리의 파일을 따옴표로 읽는다. 따옴표는 파생 쪽보다 옆에 있는 파일을 먼저 찾으므로 `<kw_soc.h>`처럼 쓴다.
 - 칩과 보드에 이름이 같은 헤더가 있다.
 - 파생 쪽 헤더가 바탕에 없는 `KW_SOC_*`를 `#undef` 하거나, 가장 오래된 칩이 정의하지 않은 `KW_SOC_ERRATUM_*`를 쓴다.
 

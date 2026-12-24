@@ -189,6 +189,9 @@ int kw_drv_wait(struct kw_drv_wait *w, const struct kw_device *dev,
     while (w->done == 1u) {         /* a handler on the interrupt core is still inside kw_drv_wake() and uses the */
     }                               /* control block of this thread, which may end soon: do not return before it */
 #endif
+    /* What the handler has written, on any core, is seen by the caller, who takes no lock after KW_OK. A wait that
+     * finds the operation finished already has made no kernel call since the load of w->done. */
+    kw_smp_mb();
     return KW_OK;
 }
 KW_EXPORT(device_drv, kw_drv_wait);
@@ -197,7 +200,7 @@ void kw_drv_wake(struct kw_drv_wait *w)
 {
     kw_thread_t *t;
 
-    w->done = 1;
+    w->done = 1;                    /* before the notification: a thread that wakes up and finds 0 would block again */
     t = w->waiter;
     if (t != NULL)
         (void)kw_thread_notify(t, KW_NOTIFY_DRV);

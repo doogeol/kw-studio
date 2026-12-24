@@ -9,7 +9,7 @@
 / {
 	model = "kw reference board (placeholder)";
 
-	/* An alias gives a device its /dev name. */
+	/* An alias is the name under which kw_dev_find() finds the device. */
 	aliases {
 		uart0 = &uart0;
 		i2c0 = &i2c0;
@@ -57,7 +57,7 @@
 		compatible = "mmc-card";
 		reg = <0>;
 
-#include "emmc_partitions.dtsi"
+#include <emmc_partitions.dtsi>
 	};
 };
 

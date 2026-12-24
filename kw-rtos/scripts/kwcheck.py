@@ -407,6 +407,9 @@ def nearest(name, names):
     return f' (did you mean {close[0]}?)' if close else ''
 
 
+QUOTED_DTS = re.compile(r'^[ \t]*(?:#[ \t]*|/)include/?[ \t]*"([^"\n]+)"', re.M)      # /include/, too
+
+
 def chain(a):
     findings, owner = [], {}
 
@@ -431,7 +434,7 @@ def chain(a):
                 for file in sorted(files):
                     path = os.path.join(top, file)
                     name = os.path.relpath(path, folder).replace(os.sep, '/')
-                    if name.endswith(('.c', '.S', '.h', '.inc')) and not file.startswith('.'):
+                    if name.endswith(('.c', '.S', '.h', '.inc', '.dts', '.dtsi')) and not file.startswith('.'):
                         texts[name] = strip_comments(read_text(path))
                     if NOT_INCLUDED.search(name):
                         continue
@@ -451,9 +454,12 @@ def chain(a):
             before = {d for _, files in tree[i + 1:] for t in headers(files) for d in DEFINE.findall(t)}
             for name, text in texts.items():
                 path = os.path.join(folder, name)
-                for m in QUOTED.finditer(text):
+                dts = name.endswith(('.dts', '.dtsi'))
+                for m in (QUOTED_DTS if dts else QUOTED).finditer(text):
                     beside = os.path.normpath(os.path.join(os.path.dirname(name), m.group(1)))
-                    hit = next((n for n in (beside, m.group(1)) if n in owner), None)
+                    # A board.dts names the soc.dtsi of the chip with quotes: no file beside it can come first.
+                    hit = next((n for n in ((beside,) if dts else (beside, m.group(1))) if n in owner and (not dts or
+                                os.path.isfile(os.path.join(folder, n)))), None)
                     if hit:
                         finding(path, text, m.start(1), f'write #include <{hit}>: a quoted include finds the file beside this '
                                                         'one before that of a derived chip or board')

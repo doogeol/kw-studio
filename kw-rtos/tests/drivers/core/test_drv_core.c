@@ -104,6 +104,8 @@ static const struct kw_driver rtmod_drv = {
     .api = &rtmod_ops,
 };
 
+static int probe_with_two_errors(const struct kw_device *dev) { return dev == &kw_dev_dyn0 ? KW_EIO : KW_ETIMEOUT; }
+
 /* ---- rtbad: a broken driver; its handler never finds the cause of the interrupt ---- */
 static int rtbad_probe(const struct kw_device *dev)
 {
@@ -328,7 +330,7 @@ static void test_life(void)
     /* access checks of the bus, and the model's own checks. A class call to a ready device is not counted. */
     CHECK(UNREADY(0));
     CHECK(kw_reg_read16(rt0_base() + RT_CFG16 + 1) == 0xFFFF && kw_sim_violations == 1);    /* misaligned */
-    CHECK(kw_reg_read32(rt0_base() + 0x1E) == 0xFFFFFFFFu && kw_sim_violations == 2);       /* runs past the region */
+    CHECK(kw_reg_read32(rt0_base() + 0x1E) == 0xFFFFFFFFu && kw_sim_violations == 2);       /* misaligned, across the end of the region */
     CHECK(kw_reg_read32(0x9000u) == 0xFFFFFFFFu && kw_sim_violations == 3);                 /* nothing there */
     kw_reg_write32(rt0_base() + RT_ID, 0);                                                  /* read-only register */
     CHECK(kw_sim_violations == 4 && strstr(kw_sim_last_violation(), "read-only register") != NULL);
@@ -345,6 +347,15 @@ static void test_life(void)
     kw_reg_write8(rt0_base() + RT_CFG8, 0x5A);
     CHECK(kw_reg_read16(rt0_base() + RT_CFG16) == 0xBEEF && kw_reg_read8(rt0_base() + RT_CFG8) == 0x5A);
     kw_reg_update16(rt0_base() + RT_CFG16, 0x00F0, 0x0050);
+    kw_reg_update16(rt0_base() + RT_CFG16, 0x00F0, 0xFF5F);                                 /* bits of the value outside the mask */
+    CHECK(kw_reg_read16(rt0_base() + RT_CFG16) == 0xBE5F);
+    kw_reg_write32(rt0_base() + RT_DMA_ADDR, 0x12345678u);
+    kw_reg_update32(rt0_base() + RT_DMA_ADDR, 0x0000FF00u, 0xFFFFABFFu);
+    CHECK(kw_reg_read32(rt0_base() + RT_DMA_ADDR) == 0x1234AB78u);
+    kw_reg_write32(rt0_base() + RT_DMA_ADDR, 0);
+    kw_reg_update8(rt0_base() + RT_CFG8, 0x0F, 0xF3);
+    CHECK(kw_reg_read8(rt0_base() + RT_CFG8) == 0x53);
+    kw_reg_update8(rt0_base() + RT_CFG8, 0x0F, 0x0A);
     kw_reg_set8(rt0_base() + RT_CFG8, 0x80);
     kw_reg_clear8(rt0_base() + RT_CFG8, 0x02);
     CHECK(kw_reg_read16(rt0_base() + RT_CFG16) == 0xBE5F && kw_reg_read8(rt0_base() + RT_CFG8) == 0xD8);
@@ -378,11 +389,16 @@ static void test_life(void)
     /* the driver is freed next: nothing leads to its table any more */
     CHECK(waits(&kw_dev_dyn0) && waits(&kw_dev_dyn2) && kw_test_run(&kw_dev_dyn0, 0, 1000) == KW_ENODEV && UNREADY(1));
     rtmod_probe_error = 0;
+    broken = rtmod_drv;
+    broken.probe = probe_with_two_errors;
+    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EIO);               /* the first error, not the last one */
+    CHECK(kw_dev_error(&kw_dev_dyn0) == KW_EIO && kw_dev_error(&kw_dev_dyn2) == KW_ETIMEOUT);
     /* bind, use, busy rules, unbind */
     CHECK(kw_test_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_dyn0.drv == &rtmod_drv);
     CHECK(kw_dev_is_ready(&kw_dev_dyn2) && (kw_dev_dyn0.state->flags & KW_DEV_F_IRQ));          /* both devices; the core switched the lines on */
     CHECK(kw_dev_dyn0.api == &rtmod_ops && kw_dev_dyn2.api == &rtmod_ops && kw_test_put(&kw_dev_dyn0, words, 2) == KW_ENOTSUP);
     CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_probes == 4);
+    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_ENODEV);            /* bound to another driver: this one serves nothing */
     CHECK(kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK && ((struct rtmod_data *)kw_dev_dyn0.data)->irqs == 1);
     CHECK(kw_dev_get(&kw_dev_dyn0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY && kw_dev_is_ready(&kw_dev_dyn0));
     kw_dev_put(&kw_dev_dyn0);

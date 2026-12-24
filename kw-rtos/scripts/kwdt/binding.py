@@ -81,6 +81,9 @@ FIELD_KEYS = {
     'count': {'of'},
     'children': {'fields'},
 }
+# Words that no member of a structure can have as its name: C11, and the two that GCC adds.
+C_WORDS = frozenset('''asm auto break case char const continue default do double else enum extern float for goto if inline int long
+register restrict return short signed sizeof static struct switch typedef typeof union unsigned void volatile while'''.split())
 _IDENT_RE = re.compile(r'[a-z][a-z0-9_]*\Z')
 _PROP_RE = re.compile(r'[A-Za-z0-9,._+?#-]{1,31}\Z')
 _CONST_RE = re.compile(r'[A-Z][A-Z0-9_]*\Z')
@@ -180,6 +183,30 @@ def load_classes(roots, source_dir=None):
     return data
 
 
+def _check_unique(path, name, key, pairs):
+    first = [p[0] for p in pairs]
+    for text in first:
+        if first.count(text) > 1:
+            raise DtError("%s: field '%s': \"%s\" has \"%s\" twice" % (path, name, key, text))
+
+
+def _check_range(path, name, f):
+    """The numbers of the binding itself: limits within the type, fixed values and defaults within the limits."""
+    ctype, _, low, high = INT_TYPES[f['type']]
+    for key in ('min', 'max', 'enum'):
+        for v in f.get(key, []) if key == 'enum' else [f[key]] if key in f else []:
+            if not low <= v <= high:
+                raise DtError("%s: field '%s': \"%s\" %d does not fit in %s" % (path, name, key, v, ctype))
+    low, high = f.get('min', low), f.get('max', high)
+    if low > high:
+        raise DtError("%s: field '%s': \"min\" %d is larger than \"max\" %d" % (path, name, low, high))
+    values = [(key, f[key]) for key in ('const', 'default') if _is_int(f.get(key))]
+    for key, v in values + [('by-compatible', v) for v in f.get('by-compatible', {}).values()]:
+        if not low <= v <= high or v not in f.get('enum', [v]):
+            raise DtError("%s: field '%s': \"%s\" %d is not a value that the field can have (%s, %s)"
+                          % (path, name, key, v, ctype, 'one of %s' % f['enum'] if 'enum' in f else '%d..%d' % (low, high)))
+
+
 # ---- fields -> members ----------------------------------------------------------
 def _field_layout(path, prefix, fields, consts, compats, row=False):
     """Validate one field list. Returns the members in C order; appends (name, value)
@@ -193,6 +220,8 @@ def _field_layout(path, prefix, fields, consts, compats, row=False):
         name, typ = f['name'], f['type']
         if not isinstance(name, str) or not _IDENT_RE.match(name):
             raise DtError("%s: field name '%s' must be a lower-case C identifier" % (path, name))
+        if name in C_WORDS:
+            raise DtError("%s: field name '%s' is a word of the C language" % (path, name))
         if name in seen:
             raise DtError("%s: field '%s' is listed twice" % (path, name))
         seen.add(name)
@@ -222,6 +251,7 @@ def _field_layout(path, prefix, fields, consts, compats, row=False):
                 if not _CONST_RE.match(pair[1]):
                     raise DtError("%s: field '%s': each entry of \"bits\" is [\"property-name\", \"CONSTANT\"]" % (path, name))
                 consts.append((pre + pair[1], 1 << i))
+            _check_unique(path, name, 'bits', bits)
             f['_prefix'] = pre
             ctype, rank = INT_TYPES[width][0], INT_TYPES[width][1]
         elif kind == 'int':
@@ -250,9 +280,11 @@ def _field_layout(path, prefix, fields, consts, compats, row=False):
                     if not _CONST_RE.match(pair[1]):
                         raise DtError("%s: field '%s': each entry of \"map\" is [\"string value\", \"CONSTANT\"]" % (path, name))
                     consts.append((pre + pair[1], i))
+                _check_unique(path, name, 'map', f['map'])
                 f['_prefix'] = pre
             if 'phandles' in f and 'cell' not in f:
                 raise DtError("%s: field '%s': a number taken from \"phandles\" needs \"cell\"" % (path, name))
+            _check_range(path, name, f)
         elif kind == 'count':
             ctype, rank = 'uint16_t', 2
         elif kind == 'array':
@@ -341,6 +373,9 @@ def _load_one(b, path, subdir, stem, classes, drivers_dir, out, drivers):
     compats = b['compatible'] if isinstance(b['compatible'], list) else [b['compatible']]
     if not compats:
         raise DtError('%s: "compatible" is empty' % path)
+    for c in compats:
+        if compats.count(c) > 1:
+            raise DtError('%s: "compatible" has "%s" twice' % (path, c))
     b['compatible'], drv = compats, b['driver']
     if drv is None:
         # Hardware that is described but needs no driver object.

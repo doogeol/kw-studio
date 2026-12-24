@@ -173,10 +173,16 @@ static uint8_t core_busy;
 /* state and err have one writer, the sequence, and are stored without the lock; flags and refs
  * of the same word are written under kw_core_lock by any core. Like all C code for several
  * cores this needs a RAM that takes byte stores and leaves the neighbouring bytes alone. */
-static void st_set(const struct kw_device *dev, uint32_t state, int err)
+static void st_set(const struct kw_device *dev, uint32_t state)
 {
-    dev->state->state = (uint8_t)state;
+    dev->state->state = (uint8_t)state;     /* on the way: the reason of the last failure stays until the end */
+}
+
+static void st_end(const struct kw_device *dev, uint32_t state, int err)
+{
     dev->state->err = (int8_t)err;
+    kw_smp_mb();                    /* who finds the device KW_DEV_FAILED finds the reason, too: kw_dev_error() */
+    st_set(dev, state);
 }
 
 static int core_enter(void)
@@ -192,7 +198,8 @@ static int core_enter(void)
 
 static void core_leave(void)
 {
-    kw_smp_mb();                    /* the next sequence sees everything this one has written */
+    kw_smp_mb();                    /* the next sequence sees everything this one has written. No test on a host has shown
+                                     * what goes wrong without it: it stands here by the rule above */
     core_busy = 0;                  /* a single byte store; core_enter() reads it under the lock */
 }
 
@@ -221,12 +228,12 @@ static int start_one(uint32_t i, int (*fn)(const struct kw_device *dev))
     int r = KW_ENODEV;              /* something it needs is not ready */
 
     if (deps_ready(i)) {
-        st_set(dev, KW_DEV_STARTING, 0);
+        st_set(dev, KW_DEV_STARTING);
         r = fn != NULL ? fn(dev) : KW_OK;
         if (r >= 0) {
             r = kw_core_lines_on(dev);
             if (r >= 0) {
-                st_set(dev, KW_DEV_READY, 0);
+                st_end(dev, KW_DEV_READY, 0);
                 return KW_OK;
             }
             /* The controller refused a line after probe() had succeeded: nobody else would stop
@@ -236,7 +243,7 @@ static int start_one(uint32_t i, int (*fn)(const struct kw_device *dev))
                 dev->drv->remove(dev);
         }
     }
-    st_set(dev, KW_DEV_FAILED, r);
+    st_end(dev, KW_DEV_FAILED, r);
     return r;
 }
 
@@ -303,9 +310,9 @@ int kw_pm_suspend(void)
         if (kw_dev_cflags[i] & KW_DEV_CF_ALWAYS_ON)
             continue;
 #endif
-        st_set(dev, KW_DEV_STOPPING, 0);    /* from now on the operations of the driver answer KW_ENODEV */
+        st_set(dev, KW_DEV_STOPPING);       /* from now on the operations of the driver answer KW_ENODEV */
         if (dev->drv->suspend != NULL && (r = dev->drv->suspend(dev)) < 0) {
-            st_set(dev, KW_DEV_READY, 0);   /* it refused, so it is still fully working */
+            st_set(dev, KW_DEV_READY);      /* it refused, so it is still fully working */
             /* Undo: everything behind i that was suspended comes back, providers first. */
             for (j = i + 1u; j < KW_DT_NUM_DEVICES; j++)
                 if (kw_devices[j]->state->state == KW_DEV_SUSPENDED)
@@ -313,7 +320,7 @@ int kw_pm_suspend(void)
             break;
         }
         kw_core_lines_off(dev);
-        st_set(dev, KW_DEV_SUSPENDED, 0);
+        st_set(dev, KW_DEV_SUSPENDED);
         r = KW_OK;
     }
     core_leave();
@@ -533,7 +540,7 @@ static int unbind(uintptr_t lo, uintptr_t hi)
                 class_part[u].removed = 0;
                 detach(dev);
             }
-            st_set(dev, r == KW_OK ? KW_DEV_UNBOUND : KW_DEV_FAILED, r);
+            st_end(dev, r == KW_OK ? KW_DEV_UNBOUND : KW_DEV_FAILED, r);
         }
     }
     core_leave();

@@ -3,6 +3,7 @@
 boards outside the tree with bindings and drivers of their own. Works on copies of the tree, as test_build_system.py,
 whose steps it uses. Needs cmake and arm-none-eabi-gcc; without them the exit status is 77 (skipped)."""
 import os
+import re
 import shutil
 import sys
 import unittest
@@ -117,8 +118,8 @@ class Rebuilt(BuildSystem):
 class Derived(BuildSystem):
     """Chips, boards, bindings and drivers in a directory outside the tree (KW_EXTRA_ROOTS)."""
 
-    def far(self, files):
-        root = self.at('far')
+    def far(self, files, name='far'):
+        root = self.at(name)
         for name, text in files.items():
             self.put(os.path.join(root, name), text)
         return root
@@ -153,6 +154,29 @@ class Derived(BuildSystem):
         self.assertIn('.baud = 300u,', self.read(generated))
         self.put(os.path.join(far, 'dts/bindings/serial/second.json'), '{"compatible": "acme,uart", "driver": "second", "class": "serial"}\n')
         self.expect(self.build(tree, 'smp_demo'), 1, r'compatible "acme,uart" has two bindings')
+
+    def test_files_that_the_base_or_the_generator_reads(self):
+        """A header of its own in the place of one that the soc.dtsi of the base reads, and a file read with /include/."""
+        clocks = self.read('src/soc/kwref_arm/kwref_clocks.h')
+        speed = '&uart0 {\n\tcurrent-speed = <%d>;\n};\n'
+        far = self.far({'soc/clk42/soc.cmake': 'set(KW_SOC_BASE kwref_arm)\n',
+                        'boards/inc/board.cmake': 'set(KW_BOARD_BASE ref_m3)\nset(KW_SOC clk42)\n',
+                        'boards/inc/board.dts': '#include <ref_m3/board.dts>\n/include/ "more/speed.txt"\n', 'boards/inc/more/speed.txt': speed % 9600}, 'far_files')
+        tree, generated = self.at('inc'), 'inc/images/smp_demo/gen/devicetree_generated.c'
+        self.expect(self.cmake(tree, '-DKW_BOARD=inc', f'-DKW_EXTRA_ROOTS={far}'), 0)
+        self.assertIn('.baud = 9600u,', self.read(generated))
+        self.assertNotIn('.clk = { &kw_dev_clkc, 42u }', self.read(generated))
+        self.expect(self.build(tree, 'cmake_check_build_system'), 0)
+        self.tick()
+        self.put(os.path.join(far, 'boards/inc/more/speed.txt'), speed % 19200)
+        r = self.build(tree, 'cmake_check_build_system')
+        self.expect(r, 0)
+        self.assertIn('.baud = 19200u,', self.read(generated), r.text[-1000:])
+        self.put(os.path.join(far, 'soc/clk42/soc.dtsi'), '#include <kwref_arm/soc.dtsi>\n/delete-node/ &{/soc/clock-controller@40000000/clock@1};\n'
+                 '&clkc {\n\tclock@2a {\n\t\treg = <KWREF_CLK_UART0>;\n\t\tkw,parent = <KWREF_CLK_BUS>;\n\t};\n};\n')
+        self.put(os.path.join(far, 'soc/clk42/kwref_clocks.h'), re.sub(r'(#define KWREF_CLK_UART0 +)\d+', r'\g<1>42', clocks))
+        self.expect(self.build(tree, 'cmake_check_build_system'), 0)
+        self.assertIn('.clk = { &kw_dev_clkc, 42u }', self.read(generated))
 
     def test_firmware_without_the_driver_model(self):
         tree = self.at('plain')

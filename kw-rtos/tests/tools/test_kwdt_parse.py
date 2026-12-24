@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'scripts'))
 from kwdt import DtError, stdprops as sp
 from kwdt.model import Generator
-from kwdt.parser import parse_files, parse_text
+from kwdt.parser import MAX_DEPTH, parse_files, parse_text
 from kwdt.source import expand_includes
 
 HEAD = '/dts-v1/;\n'
@@ -46,6 +46,18 @@ class Accepted(unittest.TestCase):
                             (7 / 2) (7 % 4) (1 && 0) (1 || 0) (6 ^ 3) (10 - 3 - 2) (2 * 3 + 4) (2 + 3 * 4)
                             (1 << 2 << 3) (0x80000000 >> 31) ((1 << 64) == 0) (-1 > 0) (2 >= 2) (1 <= 0)>; };''')
         self.assertEqual(cells(r, 'a'), [2, 3, 1, 0, 1, 0, 1, 0xFF, 3, 3, 0, 1, 5, 5, 10, 14, 32, 1, 1, 1, 1, 0])
+
+    def test_precedence_of_the_operators(self):
+        r = tree('''/ { a = <(1 & 2 == 2) (2 | 1 ^ 1) (3 ^ 1 & 2) (1 << 1 < 1) (1 + 1 << 2) (1 || 0 && 0) (4 == 1 < 5) (0 && 0 | 1)>; };''')
+        self.assertEqual(cells(r, 'a'), [1 & (2 == 2), 2 | (1 ^ 1), 3 ^ (1 & 2), (1 << 1) < 1, (1 + 1) << 2, 1, 4 == (1 < 5), 0])
+
+    def test_nesting(self):
+        """As deep as is allowed; REJECTED has one more. The parser calls itself for each level."""
+        n = MAX_DEPTH
+        self.assertEqual(cells(tree('/ { a = <%s7%s>; };' % ('(' * (n - 1), ')' * (n - 1))), 'a'), [7])
+        tree('/ { %s %s };' % ('n { ' * (n - 1), '}; ' * (n - 1)))
+        r = tree('/ { a = <%s>; };' % ' '.join(['(1 + 2)'] * 200) + '/ { n { }; };' * 200)       # one after the other: no nesting
+        self.assertEqual(len(cells(r, 'a')), 200)
 
     def test_ends_of_the_ranges(self):
         r = tree('/ { a = <(-0x80000000) 0xffffffff (1 << 63 >> 63) (1 << 64)>; b = /bits/ 64 <0xffffffffffffffff>; c = /bits/ 8 <(-128) 255>; };')
@@ -85,6 +97,9 @@ class Accepted(unittest.TestCase):
         with self.assertRaises(DtError) as e:
             tree('/ { a: n { }; }; /delete-node/ &a; / { p = <&a>; };')
         self.assertIn("label 'a' is not defined", str(e.exception))
+        for gone in ('/delete-node/ &a;', '/ { /delete-node/ n; };'):       # and those of the nodes below it
+            with self.assertRaisesRegex(DtError, "label 'c' is not defined"):
+                tree('/ { a: n { b { c: d { }; }; }; }; ' + gone + ' / { p = <&c>; };')
 
     def test_only_the_references_that_are_left_are_resolved(self):
         """A derived chip or board deletes what its base has named, in any order."""
@@ -244,6 +259,9 @@ REJECTED = [
     ('malformed number', '/ { a = <0x>; };'),
     ('number of more than 64 bits', '/ { a = /bits/ 64 <0x10000000000000000>; };'),
     ('string with a character that is not ASCII', '/ { a = "\u00e9"; };'),
+    ('parentheses inside each other', '/ { a = <%s1%s>; };' % ('(' * 2000, ')' * 2000)),
+    ('signs behind each other', '/ { a = <(%s1)>; };' % ('-' * 2000)),
+    ('nodes inside each other', '/ { %s %s };' % ('n { ' * 1500, '}; ' * 1500)),
     ('expression that ends early', '/ { a = <(1 +)>; };'),
     ('?: without its second half', '/ { a = <(1 ? 2)>; };'),
 ]

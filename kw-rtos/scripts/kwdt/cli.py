@@ -32,6 +32,8 @@ def main(argv=None):
     p.add_argument('--modules', default='', help='comma list of drivers that are loadable modules')
     p.add_argument('--irq-prio-default', type=int, help='priority of interrupts written without one (default: lowest)')
     p.add_argument('--name', help='name of the board file in comments (default: the first input file)')
+    p.add_argument('--files', metavar='FILE', help='write the paths of all devicetree files that were read, those of /include/ '
+                   'too, one in a line: a build system watches them')
     p.add_argument('-o', '--out-dir', required=True)
     p = sub.add_parser('bindings', help='write kw/dtcfg/<driver>.h and kw/class.h for every binding')
     common(p)
@@ -60,7 +62,8 @@ def main(argv=None):
                     done.add(b['driver'])
                     write_if_changed(os.path.join(out, 'dtcfg', b['driver'] + '.h'), emit_dtcfg(b))
             return 0
-        root = parse_files(args.dts, args.incdirs)
+        files = []
+        root = parse_files(args.dts, args.incdirs, files)
         modules = [m for m in args.modules.split(',') if m]
         if args.cmd == 'check':
             Generator(root, bindings, classes, modules=modules).run()
@@ -73,6 +76,8 @@ def main(argv=None):
     except DtError as e:
         sys.stderr.write(str(e) + '\n')
         return 1
+    if args.files:
+        write_if_changed(args.files, ''.join(os.path.abspath(f) + '\n' for f in dict.fromkeys(files)))
     own = os.path.join(args.out_dir, 'kw', 'dtcfg')
     for fname in sorted(os.listdir(own)) if os.path.isdir(own) else ():
         path = os.path.join(own, fname)     # of an earlier run: it would hide the common file of a binding that has no table now

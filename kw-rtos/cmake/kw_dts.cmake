@@ -11,7 +11,7 @@
 # table of child nodes has a kw/dtcfg/<driver>.h in the first directory, too, with the largest table of the set: that
 # directory stands first in KW_DT_INCLUDE_DIRS.
 # Sets in the caller's scope: KW_DT_GEN_DIR, KW_DT_INCLUDE_DIRS and every variable of KW_DT_VARIABLES.
-# Needs KW_ROOT, KW_ROOTS, KW_SOC_DIRS, KW_PYTHON, KW_CPU_COMPATIBLE, CMAKE_C_COMPILER; optional KW_EXTRA_BINDINGS
+# Needs KW_ROOT, KW_ROOTS, KW_SOC_DIRS, KW_BOARD_DIRS, KW_PYTHON, KW_CPU_COMPATIBLE, CMAKE_C_COMPILER; optional KW_EXTRA_BINDINGS
 # (binding directories beside dts/bindings). doc/devicetree.md describes the source files.
 
 set(KW_DT_GENERATOR ${KW_ROOT}/scripts/kwdtgen.py)
@@ -55,9 +55,9 @@ function(_kw_dts_bindings)
 endfunction()
 
 # _kw_dts_search_path(<out>): -I options. "soc.dtsi" is the file of the SoC that is built or of its nearest base that has
-# one; <soc/soc.dtsi> and <board/board.dts> name a base. <kw/dt-bindings/*.h> has the numbers of a binding.
+# one, and the files of a board are found in the same way; <soc/soc.dtsi> and <board/board.dts> name a base. <kw/dt-bindings/*.h> has the numbers of a binding.
 function(_kw_dts_search_path out)
-  set(path ${KW_ROOT}/dts/common ${KW_ROOT}/include ${KW_SOC_DIRS})      # include: <kw/dt-bindings/...>
+  set(path ${KW_ROOT}/dts/common ${KW_ROOT}/include ${KW_SOC_DIRS} ${KW_BOARD_DIRS})     # include: <kw/dt-bindings/...>
   foreach(root ${KW_ROOTS})
     list(APPEND path ${root}/soc ${root}/boards)
   endforeach()
@@ -95,7 +95,7 @@ function(kw_dts_generate set)
     list(FILTER deps EXCLUDE REGEX "^$|board\\.dts\\.in$")
     _kw_dts_depend(${deps})
     get_filename_component(name ${arg_BOARD_DTS} ABSOLUTE)
-    list(APPEND args ${dir}/board.dts.pre --name ${name})
+    list(APPEND args ${dir}/board.dts.pre --name ${name} --files ${dir}/board.dts.files)
   endif()
 
   # 2. Generator.
@@ -108,6 +108,11 @@ function(kw_dts_generate set)
     list(APPEND args --modules ${modules})
   endif()
   _kw_dts_run(${set} ${KW_PYTHON} -B ${KW_DT_GENERATOR} ${args})
+  if(arg_BOARD_DTS)             # the files of /include/, which the preprocessor does not know
+    file(STRINGS ${dir}/board.dts.files files ENCODING UTF-8)
+    list(FILTER files EXCLUDE REGEX "/board\\.dts\\.pre$")
+    _kw_dts_depend(${files})
+  endif()
 
   # 3. What the image needs. Unset first: a caller that makes several sets has the values of the set before.
   foreach(var ${KW_DT_VARIABLES})

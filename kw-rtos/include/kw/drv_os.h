@@ -102,7 +102,8 @@ void kw_drv_wait_prepare(struct kw_drv_wait *w, const struct kw_device *dev);
 /* Waits until kw_drv_wake(w) has been called. `service` is the interrupt handler of the driver. The thread blocks when it
  * can: its core schedules, the caller is no handler, the interrupt lines of the device are on. Otherwise (boot, probe,
  * resume, remove) service(dev) is called once per microsecond; so it goes on, too, when the driver is unregistered while
- * the thread is blocked here, which it notices within 20 ms. KW_OK; KW_ETIMEOUT, never earlier
+ * the thread is blocked here, which it notices within 20 ms. KW_OK: what the handler wrote before kw_drv_wake() can be
+ * read without its lock; KW_ETIMEOUT, never earlier
  * than `timeout_us` microseconds and after a last look with service(dev); KW_EISR: the caller has interrupts masked or
  * holds a spinlock, which is a mistake. After anything but KW_OK the operation still runs: stop it. Thread or boot. */
 int  kw_drv_wait(struct kw_drv_wait *w, const struct kw_device *dev,

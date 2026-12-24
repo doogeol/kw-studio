@@ -15,6 +15,7 @@ BOARD = '''/dts-v1/;
   bus { compatible = "simple-bus"; #address-cells = <1>; #size-cells = <1>; ranges;
     w: watchdog@40008000 { compatible = "kw,placeholder-wdt"; reg = <0x40008000 0x1000>; clocks = <&osc>; }; }; };
 '''
+CLOCK = '/ { osc: clock { compatible = "fixed-clock"; #clock-cells = <0>; clock-frequency = <32768>; }; };\n'
 FILES = ['devicetree_facts.h', 'devicetree_generated.c', 'devicetree_generated.cmake', 'devicetree_generated.h',
          'devicetree_generated.json', 'devicetree_report.txt']
 
@@ -22,7 +23,7 @@ FILES = ['devicetree_facts.h', 'devicetree_generated.c', 'devicetree_generated.c
 class CommandLine(ToolTest):
     def setUp(self):
         super().setUp()
-        self.write('inc/clock.dtsi', '/ { osc: clock { compatible = "fixed-clock"; #clock-cells = <0>; clock-frequency = <32768>; }; };\n')
+        self.write('inc/clock.dtsi', CLOCK)
         self.board = self.write('b.dts', BOARD)
 
     def tool(self, *args):
@@ -67,6 +68,14 @@ class CommandLine(ToolTest):
         self.expect(self.tool(*board), 0)
         self.assertEqual(os.listdir(self.path('out/kw/dtcfg')), ['tab.h'])  # the common file is left alone
 
+    def test_list_of_the_files_that_were_read(self):
+        """--files: for the build system, which would not notice a change of a file that /include/ reads."""
+        self.write('inc/deep.dtsi', '/ { };\n')
+        self.write('inc/clock.dtsi', '/include/ "deep.dtsi"\n/include/ "deep.dtsi"\n' + CLOCK)
+        self.expect(self.make('--files', self.path('list')), 0)
+        with open(self.path('list'), encoding='utf-8') as f:
+            self.assertEqual(f.read().split('\n'), [os.path.abspath(self.path(n)) for n in ('b.dts', 'inc/clock.dtsi', 'inc/deep.dtsi')] + [''])
+
     def test_an_error_writes_nothing(self):
         overlay = self.write('o.dts', '\n&w { timeout-secs = <1>; };\n')
         r = self.make()
@@ -109,16 +118,17 @@ class CommandLine(ToolTest):
 
 
 def files_of(folder):
-    """The files in it without those of the drivers that have a table (kw/dtcfg/, one image)."""
+    """The files in it without kw/dtcfg/: one for each driver that has a table or may have a DMA controller."""
     names = sorted(open_all(folder))
     own = [n for n in names if n.startswith('kw/dtcfg/')]
-    with_table = set()
+    want = set()
     for path in glob.glob(os.path.join(BINDINGS, '*', '*.json')):
         with open(path, encoding='utf-8') as f:
-            if any(m['type'] == 'children' for m in json.load(f).get('fields', [])):
-                with_table.add('kw/dtcfg/%s.h' % os.path.basename(path)[:-5])
-    if set(own) != with_table:
-        raise AssertionError('files of the image %s, bindings with a table %s' % (own, sorted(with_table)))
+            if any(m['type'] == 'children' or m['type'] == 'dev' and m.get('phandles') == 'dmas' and m.get('optional')
+                   for m in json.load(f).get('fields', [])):
+                want.add('kw/dtcfg/%s.h' % os.path.basename(path)[:-5])
+    if set(own) != want:
+        raise AssertionError('files of the image %s, bindings with a table or an optional DMA controller %s' % (own, sorted(want)))
     return [n for n in names if n not in own]
 
 

@@ -22,7 +22,7 @@
 #else
 #error "soc/kwref_arm/soc.dtsi: define KWREF_CPU_M0, KWREF_CPU_M3, KWREF_CPU_M4F or KWREF_CPU_M7F before the include"
 #endif
-#include "kwref_clocks.h"
+#include <kwref_clocks.h>
 
 #ifndef KWREF_CPU_M0
 &nvic {

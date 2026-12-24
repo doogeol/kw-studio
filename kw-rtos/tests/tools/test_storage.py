@@ -99,7 +99,7 @@ class Boards(unittest.TestCase):
                 continue
             files = [f for f in (os.path.join(ROOT, 'boards', b, 'board.dts') for b in board.chain) if os.path.exists(f)]
             with self.subTest(board.name), tempfile.TemporaryDirectory() as out:
-                dt_run.generate(out, files[:1], dt_run.search_path(board.soc_chain))
+                dt_run.generate(out, files[:1], dt_run.search_path(board.soc_chain, board.chain))
                 with open(os.path.join(out, 'devicetree_generated.c'), encoding='utf-8') as f:
                     text = f.read()
                 with open(os.path.join(out, 'devicetree_generated.h'), encoding='utf-8') as f:

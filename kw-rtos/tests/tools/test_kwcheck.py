@@ -260,6 +260,9 @@ class Check(ToolTest):
                 ({'soc/b/a.h': '#include "clk/clk.h"\n', 'soc/b/clk/clk.h': ''}, r'soc/b/a\.h:1: write #include <clk/clk\.h>'),
                 ({'soc/b/start.S': '#include "regs.inc"\n', 'soc/b/regs.inc': ''}, r'write #include <regs\.inc>'),
                 ({'boards/e/board.c': '#include "pins.h"\n', 'boards/e/pins.h': ''}, r'boards/e/board\.c:1: write #include <pins\.h>'),
+                ({'soc/b/soc.dtsi': '/* "clk.h" */\n#include "clk.h"\n', 'soc/b/clk.h': ''}, r'soc/b/soc\.dtsi:2: write #include <clk\.h>'),
+                ({'soc/b/soc.dtsi': '#include "dt/pins.dtsi"\n', 'soc/b/dt/pins.dtsi': ''}, r'soc/b/soc\.dtsi:1: write #include <dt/pins\.dtsi>'),
+                ({'boards/e/board.dts': '/include/ "parts.dtsi"\n', 'boards/e/parts.dtsi': ''}, r'boards/e/board\.dts:1: write #include <parts\.dtsi>'),
                 ({'boards/e/kw_soc.h': ''}, r'boards/e/kw_soc\.h: soc/b/kw_soc\.h has the same name'),
                 ({'soc/d/kw_soc.h': '#undef KW_SOC_ERRATUM_Y\n#define KW_SOC_ERRATUM_Y 1\n'}, r'soc/d/kw_soc\.h:1: the oldest chip, soc/b, does not define KW_SOC_ERRATUM_Y \(did you mean KW_SOC_ERRATUM_X'),
                 ({'soc/d/kw_soc.h': '#undef KW_SOC_B\n#define KW_SOC_B 1\n'}, r'soc/d/kw_soc\.h:1: no base defines KW_SOC_B')):
@@ -276,7 +279,7 @@ class Check(ToolTest):
         self.expect(self.chain({'soc/d/kw_soc.h': '#include <b/kw_soc.h>\n#undef KW_SOC_A\n#define KW_SOC_A 2\n#undef KW_SOC_ERRATUM_X\n#define KW_SOC_ERRATUM_X 1\n'
                                                   '#define KW_SOC_NEW 1\n#undef KW_SOC_NEW\n/* KW_SOC_ERRATUM_Q "kw_soc.h" */\n',
                                 'soc/b/soc.c': '#include <kw/kw.h>\n#include "kw_board.h"\n#include <kw_soc.h>\n// #include "kw_soc.h"\n',
-                                'boards/e/board.dts': '#include "soc.dtsi"\n', 'soc/b/soc.dtsi': ''}), 0)
+                                'boards/e/board.dts': '#include "soc.dtsi"\n', 'soc/b/soc.dtsi': '#include "armv7-m.dtsi"\n#include <clk.h>\n', 'soc/b/clk.h': ''}), 0)
 
 
 if __name__ == '__main__':

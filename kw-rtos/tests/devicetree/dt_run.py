@@ -49,9 +49,10 @@ def compiler():
     return next((c for c in (os.environ.get('CC'), 'cc', 'gcc', 'clang', 'arm-none-eabi-gcc') if c and shutil.which(c)), None)
 
 
-def search_path(socs, root=ROOT, more=()):
-    """The directories in which cmake/kw_dts.cmake looks. socs: names or directories, the derivative first."""
-    path = [os.path.join(root, 'dts', 'common'), os.path.join(root, 'include')] + [s if os.path.isabs(s) else os.path.join(root, 'soc', s) for s in socs]
+def search_path(socs, boards=(), root=ROOT, more=()):
+    """The directories in which cmake/kw_dts.cmake looks. socs, boards: names or directories, the derivative first."""
+    path = [os.path.join(root, 'dts', 'common'), os.path.join(root, 'include')]
+    path += [n if os.path.isabs(n) else os.path.join(root, kind, n) for kind, names in (('soc', socs), ('boards', boards)) for n in names]
     for top in (root, *more):
         path += [os.path.join(top, 'soc'), os.path.join(top, 'boards')]
     return path

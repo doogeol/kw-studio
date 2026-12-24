@@ -3,7 +3,18 @@
  * The file under test is compiled into this one under other names, with a register file and a delay that belong to the
  * test: a delay costs no time here and is counted, so "at least" and "how often" can be checked exactly. */
 #include "../drv_test_names.h"
+#include <kw/drv_os.h>
+#include <kw/kw_atomic.h>
+
+/* Two calls of the file under test go through the test: the barrier and the notification. */
+static void counted_barrier(void);
+static int  checked_notify(kw_thread_t *t, uint32_t bits);
+static inline void real_barrier(void) { kw_smp_mb(); }
+#undef kw_smp_mb
+#define kw_smp_mb()      counted_barrier()
+#define kw_thread_notify checked_notify
 #include "../../../drivers/core/kw_drv_wait.c"
+#undef kw_thread_notify
 
 #include <pthread.h>
 #include "kw_test_pool.h"
@@ -77,14 +88,35 @@ struct t_data {
     uint32_t complete_at;           /* != 0: the operation completes at this look */
 };
 static struct t_data data;
+static uint32_t barriers;           /* made by the file under test */
+static uint32_t early_wakes;        /* notifications of a waiting thread that would not have found the operation finished */
+static uint32_t open_looks;         /* calls of the handler by a polling thread with interrupts not masked */
+
+static void counted_barrier(void)
+{
+    (void)__atomic_add_fetch(&barriers, 1u, __ATOMIC_RELAXED);
+    real_barrier();
+}
+
+static int checked_notify(kw_thread_t *t, uint32_t bits)
+{
+    if (data.wait.done == 0u)
+        (void)__atomic_add_fetch(&early_wakes, 1u, __ATOMIC_RELAXED);
+    return kw_thread_notify(t, bits);
+}
+
 static struct kw_devstate state;
 static const struct kw_device dev = { .data = &data, .state = &state };
 
 static int t_isr(const struct kw_device *d)
 {
     struct t_data *p = d->data;
-    uint32_t key = kw_drv_spin_lock(&p->irq_lock), st;
+    uint32_t key = kw_irq_lock(), st;
 
+    if (!kw_is_in_isr() && KW_ARCH_KEY_UNMASKED(key))
+        open_looks++;               /* the interrupt of the device could come in the middle */
+    kw_irq_unlock(key);
+    key = kw_drv_spin_lock(&p->irq_lock);
     if (++p->looks == p->complete_at)
         (void)hw_complete();
     st = kw_reg_read32(BASE + R_STATUS);
@@ -224,6 +256,7 @@ static void test_wait_polled(void)
     data.complete_at = 1;
     CHECK(t_run(4, 0) == KW_OK);            /* no time at all is still one look */
     data.complete_at = 0;
+    CHECK(open_looks == 0);                 /* every look was made with interrupts masked */
 }
 
 /* ---- kw_drv_wait(), blocking --------------------------------------------------------------------------- */
@@ -250,12 +283,14 @@ static void test_wait_blocked(void)
     dev_pause = 3;
     spawn("device", device_once, NULL, 9, KW_AFFINITY_ANY);
     CHECK(t_run(1, 10000000) == KW_OK);
+    CHECK(data.wait.waiter == NULL);
     CHECK(data.looks == 1);                 /* the handler ran once, as an interrupt */
     CHECK(kw_reg_read32(BASE + R_RESULT) == 1);
     wait_done(1);
 
     before = kw_tick_get();
     CHECK(t_run(2, 4500) == KW_ETIMEOUT);
+    CHECK(data.wait.waiter == NULL);        /* a late interrupt notifies nobody: this thread may have ended by then */
     CHECK(kw_tick_get() - before >= 6);     /* 4.5 ticks and the one that was running */
     CHECK(data.looks == 1);                 /* the last look */
     CHECK(delays == 0 && kw_drv_irq_missed == missed);
@@ -272,6 +307,38 @@ static void test_wait_blocked(void)
     before = kw_tick_get();
     CHECK(t_run(5, 2000) == KW_ETIMEOUT);   /* a stale notification ends no wait */
     CHECK(kw_tick_get() - before >= 3);
+}
+
+static void prepare_in_isr(void *arg)
+{
+    kw_drv_wait_prepare(arg, &dev);
+}
+
+/* A wait in a handler has no thread that could block, although the lines are on: it polls. */
+static void test_wait_in_isr(void)
+{
+    static struct kw_drv_wait w;
+
+    state.flags = KW_DEV_F_IRQ;
+    w.waiter = kw_thread_self();
+    kw_sim_isr(0, prepare_in_isr, &w);
+    CHECK(w.waiter == NULL && w.done == 0u);
+    kw_drv_wait_prepare(&w, &dev);
+    CHECK(w.waiter == kw_thread_self());
+}
+
+/* The operation has finished before kw_drv_wait() is called, so nothing in there blocks or takes a lock. The caller goes on
+ * to read what the handler wrote, on another core perhaps: a barrier stands between the end mark and that. */
+static void test_wait_finished_already(void)
+{
+    uint32_t n;
+
+    state.flags = KW_DEV_F_IRQ;
+    kw_drv_wait_prepare(&data.wait, &dev);
+    kw_drv_wake(&data.wait);
+    n = barriers;
+    CHECK(kw_drv_wait(&data.wait, &dev, t_isr, 1000) == KW_OK);
+    CHECK(barriers == n + 1u);
 }
 
 /* Completions around the time-out: a wait that says KW_OK belongs to its own operation. */
@@ -318,6 +385,7 @@ static void test_wait_race(void)
     CHECK(wrong == 0);
     CHECK(ok + late == RACES);
     CHECK(ok != 0);
+    CHECK(early_wakes == 0);                /* no thread was notified before the end mark was set */
 }
 
 /* ---- registers ----------------------------------------------------------------------------------------- */
@@ -370,6 +438,8 @@ KW_TESTS_BEGIN
     KW_TEST(test_sleep_wakeup)
     KW_TEST(test_wait_polled)
     KW_TEST(test_wait_blocked)
+    KW_TEST(test_wait_in_isr)
+    KW_TEST(test_wait_finished_already)
     KW_TEST(test_wait_race)
     KW_TEST(test_reg_poll)
     KW_TEST(test_reg_fifo)

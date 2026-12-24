@@ -9,17 +9,26 @@ from .stdprops import (cpu_address, index_of, interrupt_list, interrupt_parent, 
                        specifier_list, status, why_disabled)
 from .tree import Ref
 
-STRUCTURAL = ('simple-bus', 'fixed-clock', 'fixed-partitions', 'mmc-card')
+# Nodes without a binding, and every property that they may have: this file reads them, so nothing else has an effect.
+STRUCTURAL = {
+    'simple-bus':       ('compatible', 'status', 'reg', '#address-cells', '#size-cells', 'ranges', 'interrupt-parent'),
+    'fixed-clock':      ('compatible', 'status', '#clock-cells', 'clock-frequency'),
+    'fixed-partitions': ('compatible', 'status', '#address-cells', '#size-cells'),
+    'mmc-card':         ('compatible', 'status', 'reg', '#address-cells', '#size-cells'),
+}
+CPUS_PROPS = ('#address-cells', '#size-cells')
+CPU_PROPS = ('compatible', 'status', 'reg', 'device_type')
 ROOT_PROPS = ('#address-cells', '#size-cells', 'model', 'compatible', 'interrupt-parent', 'kw,placeholder')
 # The interrupt controllers of a CPU: compatible -> (property with the number of priorities, lowest value, highest value,
-# levels from that value). In a devicetree level 0 is the most urgent one on every architecture.
+# levels from that value, lines that such a controller can have at most). In a devicetree level 0 is the most urgent one on
+# every architecture.
 ARM_BITS = 'arm,num-irq-priority-bits'
 CONTROLLERS = {
-    'arm,v6m-nvic':       (ARM_BITS, 2, 2, lambda bits: 1 << bits),         # two bits, fixed by the architecture
-    'arm,v7m-nvic':       (ARM_BITS, 3, 8, lambda bits: 1 << bits),
-    'riscv,plic0':        ('riscv,max-priority', 1, 255, lambda top: top),  # its 0 means "never": no level
-    'sifive,plic-1.0.0':  ('riscv,max-priority', 1, 255, lambda top: top),
-    'kw,sim-intc':        (ARM_BITS, 1, 8, lambda bits: 1 << bits),         # arch/sim/kw_sim_bus.c
+    'arm,v6m-nvic':       (ARM_BITS, 2, 2, lambda bits: 1 << bits, 32),     # two bits, fixed by the architecture
+    'arm,v7m-nvic':       (ARM_BITS, 3, 8, lambda bits: 1 << bits, 240),
+    'riscv,plic0':        ('riscv,max-priority', 1, 255, lambda top: top, 1024),    # its 0 means "never": no level
+    'sifive,plic-1.0.0':  ('riscv,max-priority', 1, 255, lambda top: top, 1024),
+    'kw,sim-intc':        (ARM_BITS, 1, 8, lambda bits: 1 << bits, 240),    # arch/sim/kw_sim_bus.c
 }
 CONTROLLER_PROPS = ('compatible', 'reg', 'interrupt-controller', '#interrupt-cells', 'riscv,ndev', 'status')
 PLACEHOLDER = 'kw,placeholder-'     # compatible of hardware that is not known yet: only on a board that says so
@@ -91,6 +100,7 @@ class Generator:
         self.more_ram = []      # enabled memory nodes that /chosen does not name
         self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
         self.levels = None
+        self.max_lines = None   # lines that it has at most, and why
         self.irq_bits = None    # implemented priority bits, Arm only
         self.dma_slots = 0      # highest DMA channel that a node names + 1
         known = set(b['driver'] for b in bindings.values() if b['driver'])
@@ -185,7 +195,7 @@ class Generator:
                 raise DtError('%s and %s are both an interrupt controller of the CPU: only one can be enabled'
                               % (self.ctrl.path(), node.path()), node.loc)
             self.ctrl = node
-            prop, low, high, levels = CONTROLLERS[kind]
+            prop, low, high, levels, lines = CONTROLLERS[kind]
             for name, p in node.props.items():
                 if name not in CONTROLLER_PROPS and name != prop:
                     raise DtError("property '%s' is not known in the interrupt controller \"%s\"%s"
@@ -208,6 +218,16 @@ class Generator:
             self.levels = levels(value)
             self.irq_bits = value if kind.startswith('arm,') else None
             self.irq_limit = '%s = <%d>' % (prop, value)
+            self.max_lines = lines, '"%s"' % kind
+            ndev = node.props.get('riscv,ndev')             # without line 0, which no device has
+            if ndev is not None:
+                if not 1 <= ndev.u32() < lines:
+                    raise DtError("'riscv,ndev' of an \"%s\" is 1 to %d, not %d" % (kind, lines - 1, ndev.u32()), ndev.loc)
+                self.max_lines = ndev.u32() + 1, 'riscv,ndev = <%d>' % ndev.u32()
+        lines = self.chosen_number('kw,irq-lines')
+        if lines is not None and self.ctrl is not None and lines > self.max_lines[0]:
+            raise DtError("chosen 'kw,irq-lines' = %d, but %s has at most %d lines (%s)"
+                          % (lines, self.ctrl.path(), *self.max_lines), self.chosen_prop('kw,irq-lines').loc)
         default = self.irq_prio_default
         if default is not None and self.ctrl is not None and not 0 <= default < self.levels:
             raise DtError('--irq-prio-default %d is outside 0..%d (%s has %s)'
@@ -563,7 +583,25 @@ class Generator:
             if lines is not None and s[0] >= lines:
                 raise DtError("interrupt %d of %s does not exist: the controller has lines 0..%d (/chosen kw,irq-lines)"
                               % (s[0], node.path(), lines - 1), loc)
+            if s[0] >= self.max_lines[0]:
+                raise DtError("interrupt %d of %s does not exist: %s has lines 0..%d (%s)"
+                              % (s[0], node.path(), ctrl.path(), self.max_lines[0] - 1, self.max_lines[1]), loc)
             out.append((s[0], prio))
+        return out
+
+    def registers(self, node):
+        """[(cpu address, size)] of the memory-mapped 'reg' entries of an enabled node."""
+        out = []
+        for addr, size in reg_entries(node):
+            cpu = cpu_address(node, addr)
+            if cpu is None:
+                continue
+            if not size:
+                raise DtError("'reg' of %s: the register block at 0x%08x has the size 0" % (node.path(), cpu), node.props['reg'].loc)
+            if cpu + size > 1 << 32:
+                raise DtError("'reg' of %s: the register block 0x%08x..0x%08x leaves the 32-bit address space"
+                              % (node.path(), cpu, cpu + size - 1), node.props['reg'].loc)
+            out.append((cpu, size))
         return out
 
     def evaluate(self):
@@ -587,10 +625,7 @@ class Generator:
             for m in b['_members']:
                 if m['_kind'] == 'count':
                     dev.values[m['name']] = ('%du' % counts[m['of']], None)
-            for addr, size in reg_entries(node):
-                cpu = cpu_address(node, addr)
-                if cpu is not None and size:
-                    dev.regs.append((cpu, size))
+            dev.regs = self.registers(node)
             specs = self.irq_specs(node)
             if b.get('isr'):
                 dev.used.update(('interrupts', 'interrupt-names'))
@@ -643,11 +678,15 @@ class Generator:
                         raise DtError("interrupt %d of %s: priority %d is less urgent than the inter-processor "
                                       "interrupt (%s, priority %d): the IPI must be the least urgent line"
                                       % (line, node.path(), self.prio(prio), ipi[0].path(), self.prio(specs[0][1])), node.loc)
-        spans = sorted(((a, a + s, d) for d in self.devices for a, s in d.regs), key=lambda x: x[:2])
-        for (a0, e0, d0), (a1, e1, d1) in zip(spans, spans[1:]):
+        # Of hardware without a driver, too: the code of the chip uses it.
+        self.regs = [(d.node, a, s) for d in self.devices for a, s in d.regs]
+        self.regs += [(n, a, s) for n in self.hardware + ([self.ctrl] if self.ctrl is not None else []) for a, s in self.registers(n)]
+        spans = sorted(((a, a + s, n) for n, a, s in self.regs), key=lambda x: x[:2])
+        for (a0, e0, n0), (a1, e1, n1) in zip(spans, spans[1:]):
             if a1 < e0:
                 raise DtError("register ranges overlap: %s (0x%08x..0x%08x) and %s (0x%08x..0x%08x)"
-                              % (d0.node.path(), a0, e0 - 1, d1.node.path(), a1, e1 - 1), d1.node.loc)
+                              % (n0.path(), a0, e0 - 1, n1.path(), a1, e1 - 1), n1.loc)
+        self.check_bus_addresses()
         self.check_dma_channels()
         for name, want in (('stdout-path', 'serial'), ('kw,system-timer', 'timer')):
             dev = self.by_node.get(self.chosen_node(name))
@@ -659,6 +698,18 @@ class Generator:
                 raise DtError("chosen 'kw,system-timer' names %s, which has no 'kw,always-on;': kw_pm_suspend() would stop the "
                               "time of the kernel" % dev.node.path(), self.chosen_prop(name).loc)
         self.collect_partitions()
+
+    def check_bus_addresses(self):
+        """An address or chip select of a bus that is not memory mapped (I2C, SPI, SPMI) belongs to one device."""
+        found = {}
+        for node in [d.node for d in self.devices] + self.hardware:
+            entries = reg_entries(node)
+            if not entries or cpu_address(node, entries[0][0]) is not None:
+                continue
+            other = found.setdefault((node.parent, entries[0][0]), node)
+            if other is not node:
+                raise DtError("%s and %s have the same address 0x%x on their bus: delete or disable one of them"
+                              % (other.path(), node.path(), entries[0][0]), node.loc)
 
     def check_dma_channels(self):
         """A channel of a DMA controller (class "dma": cell 0 of a 'dmas' entry) has one user."""
@@ -744,13 +795,16 @@ class Generator:
             raise DtError('more than 255 dependencies between devices')
 
     # -- aliases, chosen, memory, partitions ---------------------------------
-    def path_target(self, prop):
-        """Node named by a chosen / aliases property: &label or "/path"."""
+    def path_target(self, prop, seen=()):
+        """Node named by a chosen / aliases property: &label or "/path". seen: the aliases that led to this one."""
         if prop.comps and prop.comps[0][0] == 'str':
             text = prop.string().split(':')[0]
             al = self.root.children.get('aliases')
             if not text.startswith('/') and al is not None and text in al.props:
-                return self.path_target(al.props[text])
+                if text in seen:
+                    raise DtError("alias '%s' names itself: %s" % (text, ' -> '.join(seen[seen.index(text):] + (text,))),
+                                  al.props[text].loc)
+                return self.path_target(al.props[text], seen + (text,))
             return _lookup_path(self.root, Ref('path', text, prop.loc))
         return prop.target()
 
@@ -764,7 +818,7 @@ class Generator:
                 raise DtError("alias name '%s': 1 to 31 characters from [0-9a-z-]" % name, p.loc)
             if len(p.comps) != 1 or p.comps[0][0] not in ('path', 'str'):
                 raise DtError("alias '%s' must be a node path: write  %s = &label;  (no < >)" % (name, name), p.loc)
-            node = self.path_target(p)
+            node = self.path_target(p, (name,))
             dev = self.by_node.get(node)
             if dev is None:
                 if not why_disabled(node):
@@ -813,14 +867,14 @@ class Generator:
             if a[1] + a[2] > b[1]:
                 raise DtError('memory regions %s and %s overlap' % (a[3].path(), b[3].path()), b[3].loc)
         for key, base, size, node in mem:
-            for d, start, length in [(d, a, s) for d in self.devices for a, s in d.regs] if key in RAM_REGIONS or not key else ():
+            for dev, start, length in self.regs if key in RAM_REGIONS or not key else ():
                 if start < base + size and base < start + length:
                     if not key:
                         raise DtError("register range 0x%08x..0x%08x of %s lies in the memory %s (0x%08x..0x%08x)"
-                                      % (start, start + length - 1, d.node.path(), node.path(), base, base + size - 1), d.node.loc)
+                                      % (start, start + length - 1, dev.path(), node.path(), base, base + size - 1), dev.loc)
                     raise DtError("register range 0x%08x..0x%08x of %s lies in the memory %s (0x%08x..0x%08x), which /chosen "
-                                  "gives to the images (kw,%s)" % (start, start + length - 1, d.node.path(), node.path(), base,
-                                                                   base + size - 1, key.lower().replace('_', '-')), d.node.loc)
+                                  "gives to the images (kw,%s)" % (start, start + length - 1, dev.path(), node.path(), base,
+                                                                   base + size - 1, key.lower().replace('_', '-')), dev.loc)
         code = [m for m in mem if m[0] == 'CODE_RAM']
         if 'kw,loader-ram-size' in out['num'] and (not code or out['num']['kw,loader-ram-size'] >= code[0][2]):
             raise DtError("chosen 'kw,loader-ram-size' = 0x%x does not fit into the code RAM (kw,code-ram)"
@@ -831,7 +885,7 @@ class Generator:
     def ram(self, key, base, size, node):
         """One RAM of the chip, for the system heap."""
         for name, p in node.props.items():
-            if name not in RAM_PROPS and (name.startswith('kw,') or not key and name not in ('device_type', 'reg', 'status')):
+            if name not in RAM_PROPS + ('device_type', 'reg', 'status') + (('compatible',) if key else ()):
                 raise DtError("property '%s' of the memory %s is not known%s" % (name, node.path(), near(name, RAM_PROPS)), p.loc)
         flags, core, keep = [], 0, []
         for name, flag in RAM_LIMITS.items():
@@ -955,8 +1009,17 @@ class Generator:
                 raise DtError("property '%s' is not known in the root node%s" % (name, near(name, ROOT_PROPS)), p.loc)
         if 'kw,placeholder' in self.root.props:
             self.root.props['kw,placeholder'].flag()
+        cpus = self.root.children.get('cpus')
         for node in self.root.walk():
             status(node)
+            compats = node.props['compatible'].strings() if 'compatible' in node.props else []
+            kind = next((c for c in compats if c in STRUCTURAL), None)
+            if cpus is not None and node is cpus:
+                check_props(node, '/cpus', CPUS_PROPS)
+            elif cpus is not None and node.parent is cpus:
+                check_props(node, 'a node of /cpus', CPU_PROPS)
+            elif kind is not None and not any(c in self.bindings for c in compats):
+                check_props(node, 'a "%s"' % kind, STRUCTURAL[kind])
             if node.parent is not None:
                 reg_entries(node)
 
@@ -970,6 +1033,12 @@ class Generator:
         self.alias_list = self.aliases()
         self.chosen_info = self.chosen()
         return self
+
+
+def check_props(node, what, known):
+    for name, p in node.props.items():
+        if name not in known:
+            raise DtError("property '%s' of %s is not known in %s%s" % (name, node.path(), what, near(name, known)), p.loc)
 
 
 def _lookup_path(root, r):

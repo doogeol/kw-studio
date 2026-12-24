@@ -303,7 +303,9 @@ void kw_thread_set_data(kw_thread_t *t, void *data);
 void *kw_thread_get_data(const kw_thread_t *t);
 /* Direct notification: every thread has 32 private notification bits, so
  * an ISR or another thread can signal it without a semaphore or event
- * object. kw_thread_notify() sets bits: KW_OK or KW_EINVAL, any context. The
+ * object. Bits 0 to 30 are for the application. Bit 31 (0x80000000) belongs
+ * to the drivers: a driver call that waits for its interrupt consumes it.
+ * kw_thread_notify() sets bits: KW_OK or KW_EINVAL, any context. The
  * owner waits for any of `mask`; the bits it receives are returned in *out
  * (may be NULL) and cleared: KW_OK, KW_ETIMEOUT, KW_EAGAIN, KW_EINVAL for an
  * empty mask, KW_EISR. Thread context. */

@@ -7,6 +7,7 @@ from .source import Source, expand_includes
 from .tree import Node, Prop, Ref
 
 MASK64 = (1 << 64) - 1
+MAX_DEPTH = 48          # of nodes and parentheses: the parser calls itself for each, and Python has a limit
 _NAME_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789,._+*#?@-')
 _LABEL_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 _NODE_NAME_RE = re.compile(r'[A-Za-z][A-Za-z0-9,._+-]{0,30}\Z')
@@ -30,6 +31,7 @@ class Parser:
     def __init__(self, src):
         self.src, self.s, self.p = src, src.text, 0
         self.root = Node('/', None, src.loc(0))
+        self.depth = 0                  # of nodes, and of operands inside an expression
         self.root.created = []          # every node ever written, in the order of the text, deleted ones too
         self.labels = {}
         self.refs = []
@@ -225,6 +227,16 @@ class Parser:
 
     # -- node body ---------------------------------------------------------
     def body(self, node):
+        self.deeper(node.loc)
+        self.node_body(node)
+        self.depth -= 1
+
+    def deeper(self, loc=None):
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise DtError('more than %d nodes or parentheses inside each other' % MAX_DEPTH, loc or self.loc())
+
+    def node_body(self, node):
         self.expect('{')
         seen_props, seen_nodes, in_nodes = set(), set(), False
         while True:
@@ -443,13 +455,15 @@ class Parser:
 
     # -- integer expressions (same operators and precedence as dtc) --------
     def expr(self):
-        cond = self.binary(0)
+        self.deeper()
+        value = self.binary(0)
         if self.eat('?'):
             a = self.expr()
             self.expect(':', " in a '?:' expression")
             b = self.expr()
-            return a if cond else b
-        return cond
+            value = a if value else b
+        self.depth -= 1
+        return value
 
     def operator(self):
         self.ws()
@@ -488,12 +502,12 @@ class Parser:
 
     def unary(self):
         self.ws()
-        if self.eat('-'):
-            return (-self.unary()) & MASK64
-        if self.eat('~'):
-            return (~self.unary()) & MASK64
-        if self.eat('!'):
-            return int(not self.unary())
+        for sign, value in (('-', lambda v: -v & MASK64), ('~', lambda v: ~v & MASK64), ('!', lambda v: int(not v))):
+            if self.eat(sign):
+                self.deeper()
+                v = value(self.unary())
+                self.depth -= 1
+                return v
         if self.eat('('):
             v = self.expr()
             self.expect(')', ' to close the expression')
@@ -511,10 +525,11 @@ def parse_text(text, name='<input>'):
     return Parser(Source(text, name)).parse()
 
 
-def parse_files(paths, incdirs=()):
+def parse_files(paths, incdirs=(), files=None):
     """Parse one or more files as ONE input: later files extend / override
-    earlier ones (board file first, then overlays). No file: a tree without nodes."""
+    earlier ones (board file first, then overlays). No file: a tree without nodes.
+    files: a list that takes the path of every file that is read, those of /include/ too."""
     if not paths:
         return parse_text('/dts-v1/;\n/ { };\n', '<no board file>')
-    text = '\n'.join(expand_includes(p, incdirs) for p in paths)
+    text = '\n'.join(expand_includes(p, incdirs, files=files) for p in paths)
     return Parser(Source(text, paths[0])).parse()

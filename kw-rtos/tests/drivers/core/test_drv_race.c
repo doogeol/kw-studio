@@ -7,6 +7,7 @@
  *               kw_driver_unregister_range() has returned KW_OK nothing calls into it any more, and nothing reads its table
  *   power       operations and references against suspend, resume, load and unload: no operation finds the device
  *               without power, no handler runs for a device that is suspended or gone, a reference can always be given back
+ *   error       a device that is found failed has its reason, also while it is tried again
  *   provider    a device and the device that it needs, whose drivers come and go independently: the provider is there
  *               from the consumer's probe() to the end of its remove()
  *
@@ -28,6 +29,7 @@
 
 #define SEQUENCES 200000                /* per thread */
 #define LOADS     2000
+#define ERRORS    20000                 /* rounds: a device fails twice, then works */
 #define ROUNDS    1000                  /* of suspend and resume */
 
 static int checks, failures;            /* main thread only: the others count what is wrong in a variable of their part */
@@ -217,6 +219,57 @@ static void test_module(void)
     CHECK(kw_dev_dyn0.api == kw_api_none && kw_test_run(&kw_dev_dyn0, 0, 0) == KW_ENODEV);
     CHECK(busy > 0 && used[0] + used[1] + used[2] > 100 && isr_calls > 100);    /* else the run has shown nothing */
     CHECK(kw_irq_spurious == 0);        /* no interrupt came for a device without a driver */
+}
+
+/* ---- the reason of a failure ----------------------------------------------------------------------------------- */
+static int unexplained, explained;      /* times the reader has found the device failed, without and with the error */
+static int round_no;
+
+static int no_probe(const struct kw_device *dev) { (void)dev; return KW_EIO; }
+
+static void *asker(void *arg)
+{
+    int n, err;
+
+    (void)arg;
+    while (get(&go)) {
+        n = get(&round_no);
+        if (kw_dev_state(&kw_dev_dyn0) != KW_DEV_FAILED)
+            continue;
+        err = kw_dev_error(&kw_dev_dyn0);
+        if (err == KW_EIO)
+            count(&explained);
+        else if (kw_dev_state(&kw_dev_dyn0) == KW_DEV_FAILED && get(&round_no) == n)
+            count(&unexplained);        /* failed all the time: no success has cleared the error meanwhile */
+    }
+    return NULL;
+}
+
+/* A device fails twice and then works, again and again, and another core asks why it has failed: the error is there from
+ * the first moment, and stays while the device is tried once more. */
+static void test_error(void)
+{
+    static const struct kw_test_ops api = { .run = mod_run, .get = mod_get };
+    static const struct kw_driver drv = { .isr = mod_isr, .probe = no_probe, .api = &api }, good = { .isr = mod_isr, .probe = mod_probe, .api = &api };
+    pthread_t t;
+    int i, wrong = 0;
+
+    set(&go, 1);
+    set(&loaded, 1);
+    CHECK(pthread_create(&t, NULL, asker, NULL) == 0);
+    for (i = 0; i < ERRORS || (get(&explained) < 1000 && i < 100 * ERRORS); i++) {
+        set(&round_no, i);
+        wrong += kw_driver_register(&drv, KW_DT_COMPAT_RTMOD) != KW_EIO;
+        wrong += kw_driver_register(&drv, KW_DT_COMPAT_RTMOD) != KW_EIO;
+        wrong += kw_driver_register(&good, KW_DT_COMPAT_RTMOD) != KW_OK || kw_dev_error(&kw_dev_dyn0) != 0;
+        wrong += kw_driver_unregister(&good) != KW_OK;
+    }
+    set(&go, 0);
+    pthread_join(t, NULL);
+    printf("error: %d rounds, asked for %d times, %d times without an answer\n", i, explained, unexplained);
+    CHECK(wrong == 0 && unexplained == 0 && explained >= 1000);
+    CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_error(&kw_dev_dyn0) == 0);
+    set(&loaded, 0);
 }
 
 /* ---- 3: operations and references against suspend, resume, load and unload ----------------------------------- */
@@ -442,6 +495,7 @@ int main(void)
     test_sequences();
     if (failures == 0) {                /* a core that is "busy" for ever would only repeat itself */
         test_module();
+        test_error();
         test_power();
         test_provider();
     }

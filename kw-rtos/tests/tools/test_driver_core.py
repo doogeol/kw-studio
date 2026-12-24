@@ -29,7 +29,7 @@ class Core(headers.Compile):
             bindings = os.path.join(ROOT, 'dts', 'bindings')
             dt_run.must([*dt_run.TOOL, 'board', '--image', name, '--source-dir', ROOT, '-b' + bindings, '-o', out])
         else:
-            dt_run.generate(out, [os.path.join(ROOT, 'boards', 'ref_m3', 'board.dts'), *inputs], dt_run.search_path(['kwref_arm']),
+            dt_run.generate(out, [os.path.join(ROOT, 'boards', 'ref_m3', 'board.dts'), *inputs], dt_run.search_path(['kwref_arm'], ['ref_m3']),
                             '--image', name, *args)
         return [f'-I{out}', f'-I{include}', f'-I{os.path.join(ROOT, "drivers")}']
 

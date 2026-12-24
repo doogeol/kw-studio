@@ -43,11 +43,14 @@ def read_text(path):
     return text.replace('\r\n', '\n').replace('\r', '\n')
 
 
-def expand_includes(path, incdirs, stack=()):
+def expand_includes(path, incdirs, stack=(), files=None):
     """Return the text of `path` with every /include/ "file" replaced by the
     text of that file. Line markers of the form '# <line> "<file>"' (the form
     the C preprocessor writes) are inserted so that errors name the right
-    file and line. stack: the real paths of the files that are being read."""
+    file and line. stack: the real paths of the files that are being read. files: a list that takes the path of every
+    file as it is read."""
+    if files is not None:
+        files.append(path)
     text = read_text(path)
     stack = stack + (os.path.realpath(path),)
     out = ['# 1 "%s"\n' % path]
@@ -89,7 +92,7 @@ def expand_includes(path, incdirs, stack=()):
             if os.path.realpath(found[0]) in stack:
                 raise DtError('/include/ "%s": the file includes itself' % name, (logical, line))
             out.append(text[seg:i])
-            out.append('\n' + expand_includes(found[0], incdirs, stack))
+            out.append('\n' + expand_includes(found[0], incdirs, stack, files))
             out.append('\n# %d "%s"\n' % (line, logical))
             i = seg = m.end()
         else:

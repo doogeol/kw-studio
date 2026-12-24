@@ -60,6 +60,9 @@ odd character in a list | t.dts:2: error: expected a number, '(expression)', '&l
 malformed number | t.dts:2: error: malformed number, found '0x'
 number of more than 64 bits | t.dts:2: error: number does not fit in 64 bits
 string with a character that is not ASCII | t.dts:2: error: only printable ASCII characters are allowed in a string
+parentheses inside each other | t.dts:2: error: more than 48 nodes or parentheses inside each other
+signs behind each other | t.dts:2: error: more than 48 nodes or parentheses inside each other
+nodes inside each other | t.dts:2: error: more than 48 nodes or parentheses inside each other
 expression that ends early | t.dts:2: error: expected a number or '(' in an expression, found ')'
 ?: without its second half | t.dts:2: error: expected ':' in a '?:' expression, found ')'
 bad status value | t.dts:2: error: status = "ok" in /n: must be "okay", "disabled", "reserved", "fail" or "fail-..."
@@ -122,6 +125,13 @@ row disabled, and no constant to tell an empty one | t.dts:13: error: rows of /s
 two rows with one number | t.dts:13: error: /soc/table/g@0 and /soc/table/h@0 are both row 0 of a table: a row number is used once
 rows with and without a number | t.dts:13: error: the child nodes of /soc/table are rows of a table: give all of them a unit address (the row number) or none; /soc/table/h has none
 row number that is an address | t.dts:13: error: /soc/sparse/g@40000000: the unit address is the number of a row, at most 65534
+misspelled property of a fixed clock | t.dts:3: error: property 'clock-frequncy' of /clock-1 is not known in a "fixed-clock" (did you mean 'clock-frequency'?)
+misspelled property of a bus | t.dts:6: error: property 'rangess' of /soc is not known in a "simple-bus" (did you mean 'ranges'?)
+misspelled property of a CPU | t.dts:5: error: property 'statsu' of /cpus/cpu@1 is not known in a node of /cpus (did you mean 'status'?)
+misspelled property of /cpus | t.dts:5: error: property 'status' of /cpus is not known in /cpus
+unknown property beside the partitions | t.dts:16: error: property 'read-onli' of /soc/spi@40004000/flash@0/partitions is not known in a "fixed-partitions"
+misspelled property of an eMMC card | t.dts:13: error: property 'statsu' of /soc/mmc@40005000/card@0 is not known in a "mmc-card" (did you mean 'status'?)
+unknown property of a disabled bus | t.dts:13: error: property 'rangess' of /soc/b is not known in a "simple-bus" (did you mean 'ranges'?)
 enabled node without 'compatible' | t.dts:13: error: /soc/w@40008000 is enabled but has no 'compatible' property (it has 'compatable': did you mean 'compatible'?)
 enabled node without 'compatible' and without one that looks like it | t.dts:13: error: /soc/x is enabled but has no 'compatible' property
 node without 'compatible' below a device that reads no rows | t.dts:12: error: /soc/serial@40001000/x is enabled but has no 'compatible' property
@@ -142,6 +152,30 @@ interrupt controller that is off | t.dts:12: error: interrupt 1 of /soc/serial@4
 --irq-prio-default out of range | error: --irq-prio-default 8 is outside 0..7 (/soc/interrupt-controller@e000e100 has arm,num-irq-priority-bits = <3>)
 fixed clock that is disabled | t.dts:9: error: /soc/clock-controller@40000000 needs /clock-1 ('clocks' entry 0), but that node has status = "disabled"
 memory region that is disabled | t.dts:16: error: /chosen: 'kw,code-ram' names /memory@10000000, which has status = "disabled"
+device on the registers of the IPI | t.dts:13: error: register ranges overlap: /soc/serial@40001000 (0x40001000..0x40001fff) and /soc/ipi@40001000 (0x40001000..0x40001fff)
+device on the interrupt controller | t.dts:13: error: register ranges overlap: /soc/interrupt-controller@e000e100 (0xe000e100..0xe000ecff) and /soc/w@e000e100 (0xe000e100..0xe000f0ff)
+registers of the IPI inside the data RAM | t.dts:13: error: register range 0x20000100..0x200010ff of /soc/ipi@20000100 lies in the memory /memory@20000000 (0x20000000..0x20007fff), which /chosen gives to the images (kw,data-ram)
+registers that overlap by one byte | t.dts:13: error: register ranges overlap: /soc/serial@40001000 (0x40001000..0x40001fff) and /soc/w@40001fff (0x40001fff..0x40002ffe)
+registers that overlap by one byte at the end | t.dts:13: error: register ranges overlap: /soc/serial@40001000 (0x40001000..0x40002000) and /soc/w@40002000 (0x40002000..0x40002fff)
+registers that leave the address space | t.dts:13: error: 'reg' of /soc/w@fffff000: the register block 0xfffff000..0x100000000 leaves the 32-bit address space
+registers without a size | t.dts:13: error: 'reg' of /soc/w@40008000: the register block at 0x40008000 has the size 0
+second register block without a size | t.dts:13: error: 'reg' of /soc/ipi@4000b000: the register block at 0x4000c000 has the size 0
+two devices with one chip select | t.dts:16: error: /soc/spi@40004000/flash@0 and /soc/spi@40004000/fl@0 have the same address 0x0 on their bus: delete or disable one of them
+two devices with one I2C address | t.dts:14: error: /soc/i2c@40003000/a@2d and /soc/i2c@40003000/b@2d have the same address 0x2d on their bus: delete or disable one of them
+first line that the controller does not have | t.dts:13: error: interrupt 32 of /soc/i2c@40003000 does not exist: the controller has lines 0..31 (/chosen kw,irq-lines)
+line that an ARMv7-M cannot have | t.dts:13: error: interrupt 240 of /soc/i2c@40003000 does not exist: /soc/interrupt-controller@e000e100 has lines 0..239 ("arm,v7m-nvic")
+line that an ARMv6-M cannot have | t.dts:12: error: interrupt 32 of /soc/i2c@40003000 does not exist: /soc/interrupt-controller@e000e100 has lines 0..31 ("arm,v6m-nvic")
+more lines than an ARMv6-M has | t.dts:5: error: chosen 'kw,irq-lines' = 33, but /soc/interrupt-controller@e000e100 has at most 32 lines ("arm,v6m-nvic")
+line that the PLIC does not have | t.dts:12: error: interrupt 8 of /soc/i2c@40003000 does not exist: /soc/interrupt-controller@e000e100 has lines 0..7 (riscv,ndev = <7>)
+more lines than the PLIC has | t.dts:5: error: chosen 'kw,irq-lines' = 9, but /soc/interrupt-controller@e000e100 has at most 8 lines (riscv,ndev = <7>)
+PLIC without a line | t.dts:7: error: 'riscv,ndev' of an "riscv,plic0" is 1 to 1023, not 0
+loader area as large as the code RAM | t.dts:5: error: chosen 'kw,loader-ram-size' = 0x20000 does not fit into the code RAM (kw,code-ram)
+memories that overlap by one byte | t.dts:5: error: memory regions /memory@10000000 and /memory@1001ffff overlap
+partition that ends one unit behind the flash | t.dts:16: error: partition "a" ends at 0x100001, but /soc/spi@40004000/flash@0 has only 0x100000 bytes (property 'size')
+partition one unit behind the end of a card of more than 4 GiB | t.dts:13: error: partition "a" ends at 0x100001200, but /soc/mmc@40006000 has only 0x100001000 bytes (property 'size')
+both eMMC hosts enabled, their drivers loadable | t.dts:13: error: board enables both '/soc/mmc@40005000' and '/soc/mmc@40006000' (exclusive group 'emmc-host'): enable only one
+two aliases that name each other | t.dts:5: error: alias 'a' names itself: a -> b -> a
+alias that names itself, in /chosen | t.dts:5: error: alias 'zz' names itself: zz -> zz
 stdout-path that is no serial device | t.dts:5: error: chosen 'stdout-path' must name a device of class 'serial', but /soc/w@40008000 (driver "xwdt") is of class 'watchdog'
 system timer that is no timer | t.dts:5: error: chosen 'kw,system-timer' must name a device of class 'timer', but /soc/serial@40001000 (driver "xuart") is of class 'serial'
 system timer that a suspend stops | t.dts:5: error: chosen 'kw,system-timer' names /soc/timer@40009000, which has no 'kw,always-on;': kw_pm_suspend() would stop the time of the kernel
@@ -162,6 +196,7 @@ second register block inside the code RAM | t.dts:13: error: register range 0x10
 provider with another number of cells than its binding says | t.dts:13: error: '#dma-cells' of /soc/dma-controller@40007000 is 1, but the binding of driver "pl080" says 2 (binding: dts/bindings/dma/pl080.json)
 unknown property of a memory | t.dts:5: error: property 'kw,no-dna' of the memory /memory@30000000 is not known (did you mean 'kw,no-dma'?)
 property of a memory that nobody reads | t.dts:5: error: property 'label' of the memory /memory@30000000 is not known
+misspelled standard property of the data RAM | t.dts:5: error: property 'statsu' of the memory /memory@20000000 is not known
 unknown property of the data RAM | t.dts:5: error: property 'kw,hepa' of the memory /memory@20000000 is not known (did you mean 'kw,heap'?)
 memory in or out of the heap | t.dts:5: error: 'kw,heap' of /memory@30000000 must be "on" or "off", not "yes"
 memory of a core that does not exist | t.dts:5: error: 'kw,one-core' = <7> in /memory@30000000: there is no such core
@@ -218,6 +253,20 @@ string where a number belongs | t.dts:12: error: property 'current-speed' of /so
 reference where a number belongs | t.dts:12: error: property 'current-speed' of /soc/serial@40001000 must be numbers only (no &reference)
 two strings where one belongs | t.dts:12: error: property 'status' of /soc/serial@40001000 must be exactly one "string"
 
+one compatible listed twice | error: serial/thing.json: "compatible" has "acme,thing" twice
+field called like a word of C | error: serial/thing.json: field name 'default' is a word of the C language
+member of a row called like a word of C | error: serial/thing.json: field name 'int' is a word of the C language
+string twice in a map | error: serial/thing.json: field 'n': "map" has "a" twice
+property twice in bits | error: serial/thing.json: field 'flags': "bits" has "p" twice
+max outside the type | error: serial/thing.json: field 'n': "max" 256 does not fit in uint8_t
+min outside the type | error: serial/thing.json: field 'n': "min" -1 does not fit in uint8_t
+enum outside the type | error: serial/thing.json: field 'n': "enum" 999 does not fit in uint8_t
+min above max | error: serial/thing.json: field 'n': "min" 5 is larger than "max" 4
+const outside the type | error: serial/thing.json: field 'n': "const" 128 is not a value that the field can have (int8_t, -128..127)
+default above max | error: serial/thing.json: field 'n': "default" 5 is not a value that the field can have (uint8_t, 0..4)
+default below min | error: serial/thing.json: field 'n': "default" 3 is not a value that the field can have (uint8_t, 4..255)
+default that is not in enum | error: serial/thing.json: field 'n': "default" 3 is not a value that the field can have (uint8_t, one of [1, 2])
+value of a compatible outside the type | error: serial/thing.json: field 'n': "by-compatible" 256 is not a value that the field can have (uint8_t, 0..255)
 unknown key | error: serial/thing.json: unknown key 'sorces' in the binding (did you mean 'sources'?)
 unknown key in a field | error: serial/thing.json: unknown key 'defualt' in field 'n' (did you mean 'default'?)
 unknown class | error: serial/thing.json: unknown class 'serail' (did you mean 'serial'?)

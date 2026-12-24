@@ -17,6 +17,7 @@
 #include <kw/kw_config.h>
 #include <kw/kw_err.h>
 #include <kw/linker.h>
+#include <kw/kw_atomic.h>              /* kw_smp_mb() */
 
 struct kw_device;
 
@@ -127,12 +128,17 @@ KW_THIN uint32_t kw_dev_state(const struct kw_device *dev);
  * probe() has created if the device was ever ready, and under the lock: suspend() and remove() take it, too, so that
  * answer holds until it is released. Any context. */
 KW_THIN int kw_dev_is_ready(const struct kw_device *dev);
-/* Returns the error (< 0) of a device that is KW_DEV_FAILED. Any context. */
+/* Returns the error (< 0) of a device that is KW_DEV_FAILED. Who has found that state gets the error, also while a sequence
+ * on another core tries the device again; 0 once that has made it ready, or its driver is gone. Any context. */
 KW_THIN int kw_dev_error(const struct kw_device *dev);
 #ifndef KW_MODULE_BUILD
 KW_THIN uint32_t kw_dev_state(const struct kw_device *dev) { return dev->state->state; }
 KW_THIN int kw_dev_is_ready(const struct kw_device *dev) { return dev->state->state == KW_DEV_READY; }
-KW_THIN int kw_dev_error(const struct kw_device *dev) { return dev->state->err; }
+KW_THIN int kw_dev_error(const struct kw_device *dev)
+{
+    kw_smp_mb();                        /* the state that the caller has read comes first */
+    return dev->state->err;
+}
 #endif
 
 /* Returns the device with this alias (a name of /aliases in the devicetree), or NULL. class_id: KW_CLASS_* of kw/class.h,
@@ -201,8 +207,9 @@ int kw_pm_resume(void);
  * Otherwise nothing new is bound and the result is
  *   KW_EINVAL   no probe(), no table or a mandatory operation of the class is NULL, a table for a device of class none, or
  *               the device has interrupt lines and the driver no isr(): found before any probe() of the device
- *   KW_EEXIST   all devices with this id are bound already
- *   KW_ENODEV   there is no device with this id, or its providers are not ready
+ *   KW_EEXIST   the driver serves a device since an earlier call, and there is no other one for it now
+ *   KW_ENODEV   the driver serves no device: there is none with this id, each is bound to another driver, or its
+ *               providers are not ready
  *   KW_EBUSY    another sequence is running
  *   other       the first error of probe()
  * A device whose probe failed is KW_DEV_FAILED and is tried again by the next call. The data of the device is cleared

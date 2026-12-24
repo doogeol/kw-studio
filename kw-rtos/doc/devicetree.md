@@ -252,10 +252,12 @@ static const struct acme_uart_cfg com0_cfg = {
 
 1. `#include "..."`이면 그 파일이 있는 디렉터리
 2. `dts/common`, 그다음 `include` (바인딩의 숫자를 담은 `<kw/dt-bindings/spi_nor.h>` 같은 헤더)
-3. 빌드하는 칩의 디렉터리, 그 바탕 칩의 디렉터리, 그 바탕의 바탕 ... (`KW_SOC_BASE`)
+3. 빌드하는 칩의 디렉터리, 그 바탕 칩의 디렉터리, 그 바탕의 바탕 ... (`KW_SOC_BASE`), 그다음 보드의 디렉터리도 같은 순서로 (`KW_BOARD_BASE`)
 4. 이 트리의 `soc`와 `boards`, 그다음 `KW_EXTRA_ROOTS`에 적은 디렉터리마다 `soc`와 `boards`
 
 그래서 보드 파일의 `#include "soc.dtsi"`는 **지금 빌드하는 칩**의 파일이고, 그 칩에 없으면 가장 가까운 바탕의 파일이다. 바탕을 이름으로 가리킬 때는 `<kwref_arm/soc.dtsi>`, `<ref_m3/board.dts>`처럼 쓴다. 보드에 `board.dts`가 없으면 바탕 보드의 파일을 쓴다.
+
+칩이나 보드의 `.dtsi`, `.dts`가 **같은 디렉터리의 파일**을 읽을 때는 `#include <kwref_clocks.h>`처럼 `< >`로 쓴다. 따옴표로 쓰면 1번 때문에 언제나 바탕의 파일이 읽히고, 파생한 칩이나 보드가 같은 이름으로 둔 파일은 무시된다. 그래서 구성할 때 오류로 막는다 (`scripts/kwcheck.py chain`).
 
 칩의 클록 번호처럼 C 코드와 함께 쓰는 숫자는 `#define`만 있는 헤더에 두고 양쪽에서 읽는다 (`soc/kwref_arm/kwref_clocks.h`).
 
@@ -452,7 +454,7 @@ uart0: serial@40001000 {
 
 컨트롤러 노드에 쓸 수 있는 다른 속성은 `reg`, `interrupt-controller`, `#interrupt-cells`, `riscv,ndev`, `status`다.
 
-검사하는 것: 한 선은 노드 하나만 쓴다. 선 번호는 `/chosen`의 `kw,irq-lines`보다 작다. 우선순위는 수보다 작다. 드라이버에 인터럽트 처리기가 있으면 노드에 `interrupts`가 있다.
+검사하는 것: 한 선은 노드 하나만 쓴다. 선 번호는 `/chosen`의 `kw,irq-lines`보다 작고, 그 종류의 컨트롤러가 가질 수 있는 수보다 작다 (ARMv6-M 32, ARMv7-M 240, PLIC은 0번을 더한 `riscv,ndev` + 1). `kw,irq-lines`도 그 수를 넘지 못한다. 우선순위는 수보다 작다. 드라이버에 인터럽트 처리기가 있으면 노드에 `interrupts`가 있다.
 
 **코어 사이 인터럽트.** 멀티코어 칩은 그 레지스터와 선을 라벨 `ipi`의 노드로 기술한다. 드라이버는 없고 아키텍처와 칩 코드가 숫자를 쓴다. 이 선이 보드에서 가장 덜 급해야 한다. 다른 선이 이보다 덜 급하면 오류다 (같은 것은 된다).
 
@@ -471,7 +473,7 @@ uart0: serial@40001000 {
 | `kw,loader-ram-size` | 셀 하나 | `KW_DT_LOADER_RAM_SIZE`: 코드 RAM의 끝에서 로더에게 남겨 둘 크기. 이미지를 만드는 보드에 필요하고, 코드 RAM보다 작은 1024의 배수다 |
 | `kw,irq-lines` | 셀 하나 | `KW_DT_IRQ_LINES`: 인터럽트 컨트롤러가 가진 선의 수 |
 
-메모리 노드는 `reg`가 한 항목이어야 하고, 서로 겹치면 안 되고, 켜져 있어야 한다. 장치의 `reg`는 어느 것도 `kw,code-ram`, `kw,data-ram`, `kw,shared-ram`의 메모리나 아래의 다른 RAM과 겹칠 수 없다. 이미지의 데이터를 장치가 덮어쓰게 되기 때문이다. DMA 컨트롤러가 RAM의 일부를 쓰면 메모리 노드의 `reg`를 그만큼 줄인다. 이 표에 없는 속성은 오류다.
+메모리 노드는 `reg`가 한 항목이어야 하고, 서로 겹치면 안 되고, 켜져 있어야 한다. 장치의 `reg`는 (드라이버가 없는 하드웨어와 인터럽트 컨트롤러도) 서로 겹치지 않고, 어느 것도 `kw,code-ram`, `kw,data-ram`, `kw,shared-ram`의 메모리나 아래의 다른 RAM과 겹칠 수 없다. 이미지의 데이터를 장치가 덮어쓰게 되기 때문이다. DMA 컨트롤러가 RAM의 일부를 쓰면 메모리 노드의 `reg`를 그만큼 줄인다. 이 표에 없는 속성은 오류다.
 
 ### 메모리 노드
 
@@ -764,6 +766,7 @@ status 1
 | `-b <디렉터리>` | 바인딩 디렉터리. 여러 번 쓴다. 그중 하나에만 `classes.json`이 있다 |
 | `--source-dir <디렉터리>` | `kw-rtos` 디렉터리. 주석의 경로가 짧아지고, 바인딩이 말하는 파일이 있는지 확인한다 |
 | `-I <디렉터리>` | `/include/`가 찾을 곳 |
+| `--files <파일>` | 읽은 디바이스트리 파일의 경로를 한 줄에 하나씩 적는다. 빌드 시스템이 `/include/`로 읽은 파일의 변경도 알아차리는 데 쓴다 |
 | `--image <이름>`, `--name <이름>` | 주석과 메시지에 쓸 이미지 이름과 보드 파일 이름 |
 | `--modules <드라이버>,...` | 모듈로 싣는 드라이버 |
 | `--irq-prio-default <n>` | 우선순위를 쓰지 않은 선의 우선순위 |
@@ -816,6 +819,7 @@ status 1
 | `/include/ must be followed by "file name"` | `/include/ "파일"` |
 | `/include/ "…": file not found (looked in: …)` | 이름이나 `-I`를 고친다 |
 | `/include/ "…": the file includes itself` | 서로 포함하는 고리를 끊는다 |
+| `more than … nodes or parentheses inside each other` | 노드나 괄호를 그렇게 깊이 넣을 수 없다 |
 
 ### 이름과 참조
 
@@ -849,6 +853,8 @@ status 1
 | `status = "…" in …: must be …` | `"ok"`가 아니라 `"okay"` |
 | `… uses "…", a stand-in for hardware that is not known, …` | 실제 보드에 임시 장치를 켰다. 실제 IP를 기술하거나 보드 전체를 `kw,placeholder;`로 표시한다 |
 | `property '…' is not known in the root node…` | 루트에 쓸 수 없는 속성이다 |
+| `property '…' of … is not known in a "…"…` | `fixed-clock`, `simple-bus`, `fixed-partitions`, `mmc-card` 노드에 쓸 수 없는 속성이다. 괄호 안의 이름이 맞는지 본다 |
+| `property '…' of … is not known in …` | `/cpus`에는 셀 수 속성만, 그 아래 노드에는 `compatible`, `reg`, `status`, `device_type`만 쓴다 |
 | `property '…' of … is not known to the binding of "…"…` | 속성의 철자가 틀렸거나 드라이버가 모른다. 쓰지 않을 속성이면 바인딩의 `ignore`에 넣는다 |
 | `property '…' of … must be …` | 값의 모양이 틀렸다: 셀 하나, 문자열 하나, 참조 하나, 빈 값 |
 | `… has a 'reg' property, so its parent … must define …` | 부모에 `#address-cells`와 `#size-cells`를 쓴다 |
@@ -862,6 +868,9 @@ status 1
 | `… wants a memory-mapped address, but a bus above … has no 'ranges;'` | 버스 노드에 `ranges;`를 쓴다 |
 | `…: address … does not fit in 32 bits` | 주소가 4 GiB를 넘는다 |
 | `register ranges overlap: … and …` | 두 장치의 주소가 겹친다 |
+| `'reg' of …: the register block at … has the size 0` | 켜진 장치의 레지스터 블록에는 크기가 있어야 한다 |
+| `'reg' of …: the register block … leaves the 32-bit address space` | 주소나 크기가 틀렸다 |
+| `… and … have the same address … on their bus: delete or disable one of them` | I2C 주소, SPI 칩 선택, SPMI 주소 하나에 장치가 둘이다. 바탕 보드의 장치를 지우거나 끈다 |
 | `register range … of … lies in the memory … (…)` | 장치의 주소가 RAM 안에 있다. 주소를 고치거나 메모리 노드의 `reg`를 줄인다 |
 | `register range … of … lies in the memory …, which /chosen gives to the images (…)` | 장치의 주소가 이미지의 RAM 안에 있다. 주소를 고치거나 메모리 노드의 `reg`를 줄인다 |
 | `channel … of … is named by two 'dmas' entries, of … and of …: a channel has one user` | 한 항목에 다른 채널을 준다. 쓰지 않는 장치면 끈다 |
@@ -926,6 +935,9 @@ status 1
 | `--irq-prio-default … is outside …` | 옵션의 값을 고친다 |
 | `interrupt … of …: priority … is outside …` | 우선순위는 0부터 수 - 1까지다 |
 | `interrupt … of … does not exist: the controller has lines …` | 선 번호나 `kw,irq-lines`가 틀렸다 |
+| `interrupt … of … does not exist: … has lines … (…)` | 그 종류의 컨트롤러에 있을 수 없는 선이다 |
+| `chosen 'kw,irq-lines' = …, but … has at most … lines (…)` | 컨트롤러의 종류나 `riscv,ndev`가 허락하는 수를 넘었다 |
+| `'riscv,ndev' of an "…" is 1 to …, not …` | 0번을 뺀 선의 수를 쓴다 |
 | `interrupt … is used by both … and …: …` | 한 선은 장치 하나만 쓴다 |
 | `…: driver "…" has an interrupt handler, but the node has no 'interrupts' property` | `interrupts`를 쓴다 |
 | `… is labelled 'ipi': it needs a binding with "driver": null and an 'interrupts' property` | 라벨 `ipi`는 코어 사이 인터럽트에만 쓴다 |
@@ -954,6 +966,7 @@ status 1
 | `alias '…' must be a node path: …` | `<&uart0>`이 아니라 `&uart0` |
 | `alias '…' points to …, which is enabled but has no driver: …` | 드라이버가 있는 장치만 `kw_dev_find()`로 찾을 수 있다 |
 | `alias '…' is longer than 15 characters: …` | 줄인다 |
+| `alias '…' names itself: …` | 별명이 별명을 거쳐 자신으로 돌아온다. 하나는 `&라벨`이어야 한다 |
 | `… holds partitions, but no node above it is a storage device with a driver` | 저장 장치 노드 안에 둔다 |
 | `… holds partitions, but the binding of driver "…" has no "partition-unit"` | 저장 장치가 아니다 |
 | `… holds partitions, but its driver "…" is a loadable module: …` | 그 드라이버를 `DT_MODULES`에서 뺀다 |
@@ -992,6 +1005,7 @@ status 1
 | `unknown class '…'…` | `classes.json`에 있는 이름을 쓴다 |
 | `driver "…" is defined by … and by …` | 두 루트에 같은 드라이버가 있다. 하나의 이름을 바꾼다 |
 | `compatible "…" has two bindings: … and …` | 한 문자열은 한 바인딩에만 있다 |
+| `"compatible" has "…" twice` | 한 번만 쓴다 |
 | `"…": file names are relative to the drivers directory` | 절대 경로를 쓰지 않는다 |
 | `file … does not exist below the drivers directory` | `sources`나 `header`의 파일을 만든다 |
 | `"data" needs "header": …` | 타입을 선언한 헤더를 적는다 |
@@ -1002,6 +1016,11 @@ status 1
 | `every entry of "fields" needs "name" and "type"` | 두 키를 쓴다 |
 | `field name '…' must be a lower-case C identifier` | 이름을 고친다 |
 | `field '…' is listed twice` | 이름을 다르게 한다 |
+| `field name '…' is a word of the C language` | 구조체 멤버의 이름이 된다. 다른 이름을 쓴다 |
+| `field '…': "…" has "…" twice` | `map`의 문자열이나 `bits`의 속성은 한 번만 쓴다 |
+| `field '…': "…" … does not fit in …` | `min`, `max`, `enum`의 수가 `type`의 범위 밖이다 |
+| `field '…': "min" … is larger than "max" …` | 둘을 고친다 |
+| `field '…': "…" … is not a value that the field can have (…)` | `const`, `default`, `by-compatible`의 수도 `type`, `min`, `max`, `enum`에 맞아야 한다 |
 | `field '…' has unknown type '…' …` | 허용된 타입이 목록에 나온다 |
 | `field '…': type '…' is not possible in a row of a "children" table` | 줄에는 숫자, 표시, 클록, 장치, 주소만 쓴다 |
 | `field '…': "…" is no property name: '…'` | 속성 이름의 규칙은 [문법](#문법) |

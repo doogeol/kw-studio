@@ -66,14 +66,24 @@ TAB = 'tab: table { compatible = "kw,test-table"; #address-cells = <1>; #size-ce
 SPARSE = 'sp: sparse { compatible = "kw,test-sparse"; #address-cells = <1>; #size-cells = <0>; %s };'
 GPIO = ('gpio: gpio@4000c000 { compatible = "kw,test-gpio"; reg = <0x4000c000 0x1000>; interrupts = <12 2>;'
         ' interrupt-controller; #interrupt-cells = <2>; };')
+CPUS = ('cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };'
+        ' cpu@1 { compatible = "arm,cortex-m3"; reg = <1>; %s }; };')
 CTRL = 'compatible = "arm,v7m-nvic"; reg = <0xe000e100 0xc00>;'         # the controller of BOARD, for option swap
 BITS = 'arm,num-irq-priority-bits = <3>;'
+V7 = CTRL + '\n        interrupt-controller; #interrupt-cells = <2>; ' + BITS         # the whole of it, and two others in its place
+V6 = 'compatible = "arm,v6m-nvic"; reg = <0xe000e100 0xc00>; interrupt-controller; #interrupt-cells = <2>;'
+PLIC = V6.replace('arm,v6m-nvic', 'riscv,plic0') + ' riscv,ndev = <7>; riscv,max-priority = <7>;'
 A = 'partition@0 { label = "a"; kw,index = <7>; reg = <0 0x1000>; };'
 CARD = MMC % ('#address-cells = <1>; #size-cells = <0>; card@0 { compatible = "mmc-card"; reg = <0>; partitions {'
               ' compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; ' + A.replace('"a"', '"fs"') + ' }; };')
 # Bindings of a few cases below (option more).
 NOR2 = {"compatible": "acme,nor", "driver": "acme_nor", "class": "flash", "on-bus": "spi", "partition-unit": 1,
         "fields": [{"name": "bus", "type": "dev", "parent": True, "class": "spi"}], "ignore": ["size", "spi-max-frequency"]}
+# An eMMC host that knows the size of its card in bytes, and the card with one partition: BIG % (area, size).
+SIZED = {'mmc/acme_mmc': {"compatible": "acme,mmc", "driver": "acme_mmc", "class": "mmc", "partition-unit": 512, "ignore": ["size"]}}
+BIG = ('mmc@40006000 { compatible = "acme,mmc"; reg = <0x40006000 0x1000>; size = <1 0x1000>; #address-cells = <1>; #size-cells = <0>;'
+       ' card@0 { compatible = "mmc-card"; reg = <0>; %s { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <2>;'
+       ' partition@0 { label = "a"; kw,index = <0>; reg = <0 %s>; }; }; }; };')
 CLK2 = {"compatible": "acme,clk2", "driver": "acme_clk", "class": "clock"}
 ODD = {'none/odd': {"compatible": "acme,odd", "driver": "odd", "fields": [
     {"name": "second", "type": "addr", "reg": 1}, {"name": "ref", "type": "dev", "phandle": "acme,ref", "class": "serial"},
@@ -150,6 +160,13 @@ BOARD_ERRORS = [
     ('rows with and without a number', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; }; h { kw,bit = <1>; };'), {}),
     ('row number that is an address', ('', '', SPARSE % 'g@40000000 { reg = <0x40000000>; kw,bit = <1>; };'), {}),
     # ---- nodes and properties that nobody would read ----
+    ('misspelled property of a fixed clock', ('', '', ''), {'swap': ('clock-frequency = <1000000>;', 'clock-frequency = <1000000>; clock-frequncy = <1>;')}),
+    ('misspelled property of a bus', ('', '', ''), {'swap': ('ranges; interrupt-parent', 'ranges; rangess; interrupt-parent')}),
+    ('misspelled property of a CPU', (CPUS % 'statsu = "disabled";', '', ''), {}),
+    ('misspelled property of /cpus', ((CPUS % '').replace('#size-cells', 'status = "okay"; #size-cells'), '', ''), {}),
+    ('unknown property beside the partitions', ('', '', (SPI % A).replace('partitions {', 'partitions { read-onli;')), {}),
+    ('misspelled property of an eMMC card', ('', '', CARD.replace('reg = <0>; partitions', 'reg = <0>; statsu = "disabled"; partitions')), {}),
+    ('unknown property of a disabled bus', ('', '', 'b { compatible = "simple-bus"; status = "disabled"; rangess; };'), {}),
     ("enabled node without 'compatible'", ('', '', WDT.replace('compatible = ', 'compatable = ') % 'clocks = <&clkc 8>;'), {}),
     ("enabled node without 'compatible' and without one that looks like it", ('', '', 'x: x { a; };'), {}),
     ("node without 'compatible' below a device that reads no rows", ('', 'x { a; };', ''), {}),
@@ -173,6 +190,33 @@ BOARD_ERRORS = [
     # ---- disabled nodes that something uses ----
     ('fixed clock that is disabled', ('', '', ''), {'swap': ('clock-frequency = <1000000>;', 'clock-frequency = <1000000>; status = "disabled";')}),
     ('memory region that is disabled', ('', '', ''), {'swap': ('code: memory@10000000 {', 'code: memory@10000000 { status = "disabled";')}),
+    # ---- registers and lines, whoever uses them ----
+    ('device on the registers of the IPI', ('', '', (IPI % 'interrupts = <31 7>;').replace('4000b000', '40001000')), {}),
+    ('device on the interrupt controller', ('', '', WDT.replace('40008000', 'e000e100') % 'clocks = <&clkc 8>;'), {}),
+    ('registers of the IPI inside the data RAM', (DATA, '', (IPI % 'interrupts = <31 7>;').replace('4000b000', '20000100')), {}),
+    ('registers that overlap by one byte', ('', '', WDT.replace('0x40008000 0x1000', '0x40001fff 0x1000').replace('@40008000', '@40001fff') % 'clocks = <&clkc 8>;'), {}),
+    ('registers that overlap by one byte at the end', ('', '', WDT.replace('0x40008000 0x1000', '0x40002000 0x1000').replace('@40008000', '@40002000') % 'clocks = <&clkc 8>;'),
+     {'swap': ('reg = <0x40001000 0x1000>;', 'reg = <0x40001000 0x1001>;')}),
+    ('registers that leave the address space', ('', '', WDT.replace('0x40008000 0x1000', '0xfffff000 0x1001').replace('@40008000', '@fffff000') % 'clocks = <&clkc 8>;'), {}),
+    ('registers without a size', ('', '', WDT.replace('0x40008000 0x1000', '0x40008000 0') % 'clocks = <&clkc 8>;'), {}),
+    ('second register block without a size', ('', '', IPI.replace('0x4000b000 0x1000', '0x4000b000 0x1000>, <0x4000c000 0') % 'interrupts = <31 7>;'), {}),
+    ('two devices with one chip select', ('', '', (SPI % '')[:-2] + 'fl@0 { compatible = "jedec,spi-nor"; reg = <0>; spi-max-frequency = <1>; }; };'), {}),
+    ('two devices with one I2C address', ('', '', I2C % 'a@2d { compatible = "kw,placeholder-pmic"; reg = <0x2d>; }; b@2d { compatible = "kw,placeholder-pmic"; reg = <0x2d>; };'), {}),
+    ('first line that the controller does not have', ('chosen { kw,irq-lines = <32>; };', '', I2C.replace('interrupts = <3 2>', 'interrupts = <32 2>') % ''), {}),
+    ('line that an ARMv7-M cannot have', ('', '', I2C.replace('interrupts = <3 2>', 'interrupts = <240 2>') % ''), {}),
+    ('line that an ARMv6-M cannot have', ('', '', I2C.replace('interrupts = <3 2>', 'interrupts = <32 2>') % ''), {'swap': (V7, V6)}),
+    ('more lines than an ARMv6-M has', ('chosen { kw,irq-lines = <33>; };', '', ''), {'swap': (V7, V6)}),
+    ('line that the PLIC does not have', ('', '', I2C.replace('interrupts = <3 2>', 'interrupts = <8 2>') % ''), {'swap': (V7, PLIC)}),
+    ('more lines than the PLIC has', ('chosen { kw,irq-lines = <9>; };', '', ''), {'swap': (V7, PLIC)}),
+    ('PLIC without a line', ('', '', ''), {'swap': (V7, PLIC.replace('ndev = <7>', 'ndev = <0>'))}),
+    ('loader area as large as the code RAM', ('chosen { kw,loader-ram-size = <0x20000>; };', '', ''), {}),
+    ('memories that overlap by one byte', ((RAM % '').replace('30000000 0x1000', '1001ffff 0x1000').replace('@30000000', '@1001ffff'), '', ''), {}),
+    ('partition that ends one unit behind the flash', ('', '', SPI % 'partition@0 { label = "a"; kw,index = <0>; reg = <0 0x100001>; };'), {}),
+    ('partition one unit behind the end of a card of more than 4 GiB', ('', '', BIG % ('partitions', '1 0x1200')), {'more': SIZED}),
+    ('both eMMC hosts enabled, their drivers loadable', ('', '', MMC % '' + SDHCI % ''), {'modules': ['dw_mshc', 'dwcmshc']}),
+    # ---- aliases that name aliases ----
+    ('two aliases that name each other', ('aliases { a = "b"; b = "a"; };', '', ''), {}),
+    ('alias that names itself, in /chosen', ('chosen { stdout-path = "zz"; }; aliases { zz = "zz"; };', '', ''), {}),
     # ---- classes and cells ----
     ('stdout-path that is no serial device', ('chosen { stdout-path = &w; };', '', 'w: ' + WDT % 'clocks = <&clkc 8>;'), {}),
     ('system timer that is no timer', ('chosen { kw,system-timer = &uart0; };', '', ''), {}),
@@ -196,6 +240,7 @@ BOARD_ERRORS = [
     # ---- memory nodes and the system heap ----
     ('unknown property of a memory', (RAM % 'kw,no-dna;', '', ''), {}),
     ('property of a memory that nobody reads', (RAM % 'label = "x";', '', ''), {}),
+    ('misspelled standard property of the data RAM', (DATA.replace('0x8000>;', '0x8000>; statsu = "disabled";'), '', ''), {}),
     ('unknown property of the data RAM', (DATA.replace('0x8000>;', '0x8000>; kw,hepa = "off";'), '', ''), {}),
     ('memory in or out of the heap', (RAM % 'kw,heap = "yes";', '', ''), {}),
     ('memory of a core that does not exist', (RAM % 'kw,one-core = <7>;' + ' cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; }; };', '', ''), {}),
@@ -268,7 +313,25 @@ def _b(**changes):
     return b
 
 
+def _u8(**more):
+    return _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", **more}])
+
+
 BAD_BINDINGS = [
+    ('one compatible listed twice', 'serial/thing', _b(compatible=["acme,thing", "acme,thing"])),
+    ('field called like a word of C', 'serial/thing', _b(fields=[{"name": "default", "type": "u8", "prop": "acme,n"}])),
+    ('member of a row called like a word of C', 'serial/thing', _b(fields=[{"name": "t", "type": "children", "fields": [{"name": "int", "type": "u8", "prop": "acme,n"}]}])),
+    ('string twice in a map', 'serial/thing', _u8(map=[["a", "A"], ["b", "B"], ["a", "C"]])),
+    ('property twice in bits', 'serial/thing', _b(fields=[{"name": "flags", "type": "flags", "bits": [["p", "A"], ["p", "B"]]}])),
+    ('max outside the type', 'serial/thing', _u8(max=256)),
+    ('min outside the type', 'serial/thing', _u8(min=-1)),
+    ('enum outside the type', 'serial/thing', _u8(enum=[1, 999])),
+    ('min above max', 'serial/thing', _u8(min=5, max=4)),
+    ('const outside the type', 'serial/thing', _b(fields=[{"name": "n", "type": "i8", "const": 128}])),
+    ('default above max', 'serial/thing', _u8(default=5, max=4)),
+    ('default below min', 'serial/thing', _u8(default=3, min=4)),
+    ('default that is not in enum', 'serial/thing', _u8(default=3, enum=[1, 2])),
+    ('value of a compatible outside the type', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "by-compatible": {"acme,thing": 256}}])),
     ('unknown key', 'serial/thing', _b(sorces=["thing.c"])),
     ('unknown key in a field', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "defualt": 1}])),
     ('unknown class', 'serial/thing', _b(**{"class": "serail"})),
@@ -473,6 +536,30 @@ class Boards(unittest.TestCase):
                ' #clock-cells = <1>; clocks = <&osc>; };' + WDT % 'clocks = <&clk2 1>;')
         self.assertIn('.clk = { &kw_dev_clk2, 1u }', generate(('', '', two))[1]['devicetree_generated.c'])
 
+    def test_limits_that_are_accepted(self):
+        """The last value on the right side of each limit; BOARD_ERRORS has the first one on the wrong side."""
+        at = lambda place, size: WDT.replace('40008000 0x1000', '%x 0x%x' % (place, size)).replace('@40008000', '@%x' % place) % 'clocks = <&clkc 8>;'
+        line = lambda n: I2C.replace('interrupts = <3 2>', 'interrupts = <%d 2>' % n) % ''
+        two = 'a@2d { compatible = "kw,placeholder-pmic"; reg = <0x2d>; }; b@2e { compatible = "kw,placeholder-pmic"; reg = <0x2e>; };'
+        for what, parts, kw in (
+                ('registers side by side', ('', '', at(0x40002000, 0x1000)), {}),
+                ('registers up to the end of the address space', ('', '', at(0xfffff000, 0x1000)), {}),
+                ('last line of kw,irq-lines', ('chosen { kw,irq-lines = <32>; };', '', line(31)), {}),
+                ('last line of an ARMv7-M', ('chosen { kw,irq-lines = <240>; };', '', line(239)), {}),
+                ('last line of an ARMv6-M', ('chosen { kw,irq-lines = <32>; };', '', line(31)), {'swap': (V7, V6)}),
+                ('last line of a PLIC: its line 0 does not count', ('chosen { kw,irq-lines = <8>; };', '', line(7)), {'swap': (V7, PLIC)}),
+                ('loader area smaller than the code RAM', ('chosen { kw,loader-ram-size = <0x1ffff>; };', '', ''), {}),
+                ('memories side by side', ((RAM % '').replace('30000000', '10020000'), '', ''), {}),
+                ('partition up to the end of a card of more than 4 GiB', ('', '', BIG % ('partitions', '1 0x1000')), {'more': SIZED}),
+                ("boot area: 'size' is that of the user area", ('', '', BIG % ('partitions-boot1', '1 0x1200')), {'more': SIZED}),
+                ('two addresses of one bus', ('', '', I2C % two), {}),
+                ('one address, one device is off', ('', '', I2C % two.replace('2e', '2d').replace('reg = <0x2d>; };', 'reg = <0x2d>; status = "disabled"; };', 1)), {}),
+                ('the same address on two buses', ('', '', I2C % two + (I2C % two).replace('i2c0', 'i2c1').replace('40003000', '4000a000').replace('<3 2>', '<10 2>')
+                                                   .replace('a@', 'c: a@').replace('b@', 'd: b@')), {}),
+                ('alias that names an alias', ('aliases { a = "b"; b = &uart0; }; chosen { stdout-path = "a"; };', '', ''), {})):
+            with self.subTest(what):
+                self.assertIsNone(board_message(parts, **kw))
+
     def test_largest_values_that_are_accepted(self):
         gen, _ = generate(('aliases { abcdefghijklmno = &uart0; };', '', SPI % A.replace('<7>', '<254>')))
         self.assertEqual((gen.alias_list[0][0], gen.partitions[0]['number']), ('abcdefghijklmno', 254))
@@ -511,6 +598,10 @@ class Boards(unittest.TestCase):
     def test_always_on_covers_the_providers(self):
         gen, outs = generate(('', '', WDT % 'clocks = <&clkc 8>; kw,always-on;' + I2C % ''))
         self.assertEqual([d.ident for d in gen.devices if d.awake], ['clkc', 'w_40008000'])
+        # and what those need in turn
+        clk2 = 'clk2: c@40010000 { compatible = "kw,placeholder-clkc"; reg = <0x40010000 0x1000>; #clock-cells = <1>; clocks = <&clkc 1>; };'
+        far, _ = generate(('', '', clk2 + WDT % 'clocks = <&clk2 8>; kw,always-on;'))
+        self.assertEqual(sorted(d.ident for d in far.devices if d.awake), ['clk2', 'clkc', 'w_40008000'])
         self.assertIn('#define KW_DT_HAS_DEV_CFLAGS 1', outs['devicetree_generated.h'])
         self.assertIn('#define KW_DT_HAS_DEV_CFLAGS 0', generate(('', '', ''))[1]['devicetree_generated.h'])
 
@@ -528,6 +619,18 @@ class Boards(unittest.TestCase):
         gen = Generator(parse_files([]), BINDINGS, CLASSES).run()
         f = emit(gen, 'no board file')['devicetree_facts.h']
         self.assertEqual(re.findall(r'#define (KW_DT_\w+) +(\S+)', f), [('KW_DT_NUM_IRQS', '0'), ('KW_DT_NUM_HW_IRQS', '0'), ('KW_DT_IRQ_DEV_LEVELS', '0')])
+
+    def test_facts_of_one_among_several(self):
+        """What counts when there are two: enabled CPUs, the first register block, the first compatible that has a binding."""
+        for text, count in (('', '2'), ('status = "disabled";', '1')):
+            self.assertIn('#define KW_DT_NUM_CPUS', generate((CPUS % text, '', ''))[1]['devicetree_facts.h'])
+            self.assertRegex(generate((CPUS % text, '', ''))[1]['devicetree_facts.h'], r'KW_DT_NUM_CPUS +%s\b' % count)
+        h = generate(('', '', 'w: ' + WDT.replace('0x40008000 0x1000', '0x40008000 0x1000>, <0x40010000 0x200') % 'clocks = <&clkc 8>;'))[1]['devicetree_generated.h']
+        self.assertRegex(h, r'KW_DT_W_REG_BASE +0x40008000u')
+        self.assertRegex(h, r'KW_DT_W_REG_SIZE +0x00001000u')
+        for names, driver in ((('acme,x', 'kw,placeholder-wdt', 'kw,test-any'), 'xwdt'), (('kw,test-any', 'kw,placeholder-wdt'), 'tst_any')):
+            node = WDT.replace('"kw,placeholder-wdt"', ', '.join('"%s"' % n for n in names)) % 'clocks = <&clkc 8>; interrupts = <8 2>;'
+            self.assertEqual([d.binding['driver'] for d in generate(('', '', node))[0].devices if d.node.base_name == 'w'], [driver])
 
     def test_priority_levels_of_the_devices(self):
         """How many handlers of device lines can stand on the handler stack at once: not the IPI, not the system timer."""
@@ -694,6 +797,7 @@ class Boards(unittest.TestCase):
                          {'kw/dtcfg/tst_sparse.h': [('TST_SPARSE_ROWS_MAX', '5')], 'kw/dtcfg/tst_table.h': [('TST_TABLE_ROWS_MAX', '1')]})
         self.assertEqual(largest(SPARSE % (row % (1, 1)), two % ('status = "disabled";' + row % (4, 4)))['kw/dtcfg/tst_sparse.h'],
                          [('TST_SPARSE_ROWS_MAX', '2')])
+        self.assertEqual(largest(SPARSE % (row % (4, 4)), two % (row % (1, 1)))['kw/dtcfg/tst_sparse.h'], [('TST_SPARSE_ROWS_MAX', '5')])
         # no device: 1, so that the source still compiles. A loadable driver serves other images, too: it has no number
         self.assertEqual(largest(modules=['tst_table']), {'kw/dtcfg/tst_sparse.h': [('TST_SPARSE_ROWS_MAX', '1')]})
         # the file of the image is the common one and the number

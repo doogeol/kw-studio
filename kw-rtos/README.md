@@ -188,7 +188,7 @@ int main(void) {
 | 코어 이동 | `kw_thread_set_affinity` `get_affinity` `migrate` | 가능 (다른 스레드 대상) |
 | 상태 조회 | `kw_thread_state` `get_info` `list`, `kw_cores_online` `kw_core_get_info` | 가능 |
 | 코어 간 호출 | `kw_smp_call` | 불가 |
-| 직접 알림 | `kw_thread_notify` `kw_thread_notify_wait` (스레드마다 알림 비트 32개, 객체 불필요) | `notify` 가능 |
+| 직접 알림 | `kw_thread_notify` `kw_thread_notify_wait` (스레드마다 알림 비트 32개, 객체 불필요. 비트 31은 드라이버의 것) | `notify` 가능 |
 | 읽기-쓰기 락 | `kw_rwlock_init` `read_lock` `write_lock` `unlock` (쓰는 쪽 우선) | 불가 |
 | 스레드 추가 제어 | `kw_thread_abort` `wakeup` `set_data` `get_data`, `kw_sched_lock` `unlock` | `abort` `wakeup` 가능 |
 | 조건 변수 | `kw_cond_init` `wait` `signal` `broadcast` | `signal` `broadcast` 가능 |
