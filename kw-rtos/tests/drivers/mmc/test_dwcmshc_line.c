@@ -1,0 +1,397 @@
+/* Driver dwcmshc from probe to remove, with its interrupt line on. The subsystem is replaced by the few commands of
+ * sdhci_fixture.c, kw_emmc_attach() and kw_emmc_detach() below, so what is tested is the driver alone: who switches what on and
+ * off, the handler against a waiting thread, and the DMA. On the stand-in of the kernel, deterministic. */
+#include <stdio.h>
+#include <string.h>
+#include "kw_stub_kernel.h"
+#include "kw_test.h"
+#include "sdhci_fixture.h"
+
+int kw_test_checks, kw_test_failures;
+
+void kw_test_fail(const char *file, int line, const char *condition)
+{
+    kw_test_failures++;
+    printf("  FAIL %s:%d: %s\n", file, line, condition);
+}
+
+#define DMA ((KW_CFG_MMC_DMA && (((const struct dwcmshc_cfg *)HOST->cfg)->flags & DWCMSHC_F_INTERNAL_DMA) != 0u) ? 1u : 0u)
+#define LINE 6u
+
+static struct dwcmshc_data *d;
+static uint8_t out_mem[256u * 512u + 64u] __attribute__((aligned(64))), in_mem[256u * 512u + 64u] __attribute__((aligned(64)));
+
+/* ---- in place of subsys/emmc ---- */
+static int attach_result, detach_result;
+static uint32_t attaches, detaches, parked;
+static uint8_t ext_csd[512] __attribute__((aligned(32)));
+
+int kw_emmc_attach(const struct kw_device *dev)
+{
+    const struct dwcmshc_cfg *cfg = dev->cfg;
+    struct kw_mmc_host *h = dev->data;
+    int r = kw_mmc_host_lock(dev);
+
+    attaches++;
+    if (r != KW_OK)
+        return r;
+    r = attach_result;
+    if (r == KW_OK)
+        r = sdhci_walk(dev, h->f_max, cfg->bus_width, (h->caps & KW_MMC_CAP_HS) != 0u ? KW_MMC_TIMING_HS : KW_MMC_TIMING_LEGACY);
+    sdhci_limit_ms = 100;                       /* this request polls: a broken driver must not take minutes to fail */
+    if (r == KW_OK)
+        r = sdhci_data(dev, 8, 0, R1 | KW_MMC_DATA_READ, ext_csd, 1);
+    sdhci_limit_ms = 0;
+    if (r == KW_OK)
+        h->card.state = KW_EMMC_ST_READY;
+    kw_mmc_host_unlock(dev);
+    return r;
+}
+
+int kw_emmc_detach(const struct kw_device *dev, int park)
+{
+    struct kw_mmc_host *h = dev->data;
+
+    detaches++;
+    parked += park != 0;
+    if (park != 0 && detach_result != KW_OK)
+        return detach_result;
+    h->card.state = KW_EMMC_ST_NONE;
+    return KW_OK;
+}
+
+/* ---- the chip ---- */
+static uint32_t errors;                 /* devices that kw_dev_init() counted as failed */
+static void boot(void (*adjust)(struct kw_sim_model_cfg *c), int result)
+{
+    sdhci_world('A', adjust);
+    kw_stub_reset();
+    d = HOST->data;
+    kw_drv_irq_missed = 0;
+    attach_result = result;
+    detach_result = KW_OK;
+    attaches = detaches = parked = 0;
+    CHECK(kw_dev_init(0) == 0);
+    kw_stub_start();
+    errors = (uint32_t)kw_dev_init(1);
+}
+
+static void ready(void)
+{
+    boot(NULL, KW_OK);
+    CHECK(errors == 0u && kw_dev_is_ready(HOST) && d->host.card.state == KW_EMMC_ST_READY);
+}
+
+static int locked_blocks(uint32_t dir, uint32_t block, void *buf, uint32_t blocks)
+{
+    int r = kw_mmc_host_lock(HOST);
+
+    if (r != KW_OK)
+        return r;
+    r = sdhci_blocks(HOST, dir, block, buf, blocks);
+    kw_mmc_host_unlock(HOST);
+    return r;
+}
+
+static int idle(void)
+{
+    return (kw_reg_read32(BASE + SDH_PSTATE) & (SDH_PS_INHIBIT_CMD | SDH_PS_INHIBIT_DAT)) == 0u && !kw_sim_irq_level(LINE) &&
+           kw_reg_read16(BASE + SDH_NIS) == 0u && kw_reg_read16(BASE + SDH_NSIG) == 0u && d->req == NULL && d->dma == 0u;
+}
+/* Only the descriptor table stays mapped while the host works. */
+#define CLEAN() CHECK(sdhci_violations() == 0u && kw_sim_dma_live() == DMA)
+/* Nothing of the host runs, and nothing is left of it. */
+#define OFF() CHECK(sdhci_clocks() == 0u && dwcmshc_model_sd_hz(&hw) == 0u && !kw_sim_irq_level(LINE) && \
+                    d->state == (DMA ? DWCMSHC_ST_TABLE : 0u))
+
+/* ---- S1 ---- */
+static void test_probe(void)
+{
+    const struct dwcmshc_cfg *cfg = HOST->cfg;
+
+    ready();
+    CHECK(d->host.f_max == 52000000u && d->host.max_blocks == 256u && cfg->bus_width == 8u);
+    CHECK(d->host.caps == (KW_MMC_CAP_4BIT | KW_MMC_CAP_8BIT | KW_MMC_CAP_HS | KW_MMC_CAP_HW_RESET | (DMA ? KW_MMC_CAP_DMA : 0u)));
+    CHECK(hw.log[0].xfer == 0u && hw.log[0].sd_hz == 400000u && hw.log[0].eie == 0x027Fu);
+    CHECK(d->host.actual_hz == 50000000u && dwcmshc_model_sd_hz(&hw) == 50000000u && sdhci_clocks() == 3u);
+    CHECK(memcmp(ext_csd + 212, emmc_card_ext_csd(&card) + 212, 4) == 0);
+    CHECK(kw_stub_isr_count() == 0u && attaches == 1u && idle());       /* the line was off: everything was polled */
+    CHECK((hw.dma_blocks == 1u) == (DMA == 1u));
+    CLEAN();
+}
+
+/* A probe that fails leaves nothing on, whatever the reason. */
+static void no_ip(struct kw_sim_model_cfg *c) { c->param[DWCMSHC_P_VERSION] = 0; }
+static void test_failed_probe(void)
+{
+    boot(NULL, KW_ENODEV);
+    CHECK(errors == 0u && !kw_dev_is_ready(HOST) && sdhci_clocks() == 0u && d->state == 0u);
+    boot(NULL, KW_EIO);
+    CHECK(errors == 1u && !kw_dev_is_ready(HOST) && sdhci_clocks() == 0u && d->state == 0u);
+    boot(no_ip, KW_OK);
+    CHECK(errors == 0u && attaches == 0u && sdhci_clocks() == 0u && d->state == 0u);
+    CHECK(sdhci_violations() == 0u && kw_sim_dma_live() == 0u);
+}
+
+/* ---- data through the interrupt line ---- */
+static uint32_t words, most, runs_before;
+static void count_words(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
+{
+    (void)arg; (void)width; (void)value; (void)is_write;
+    if (kw_stub_isr_count() != runs_before) {
+        runs_before = kw_stub_isr_count();
+        words = 0;
+    }
+    words += addr == BASE + SDH_BUF;
+    if (words > most)
+        most = words;
+}
+
+static void test_transfers(void)
+{
+    static const uint16_t blocks[] = { 1, 2, 64, 127, 128, 254, 255, 256 };
+    uint32_t i, odd, n, irqs, log;
+
+    ready();
+    kw_sim_watch(count_words, NULL);
+    most = 0;
+    for (odd = 0; odd < 2u; odd++)
+        for (i = 0; i < sizeof blocks / sizeof blocks[0]; i++) {
+            n = blocks[i];
+            irqs = kw_stub_isr_count();
+            log = hw.nlog;
+            hw.dma_blocks = hw.pio_blocks = 0;
+            sdhci_fill(out_mem + odd, n, i + odd);
+            memset(in_mem, 0x55, sizeof in_mem);
+            CHECK(locked_blocks(KW_MMC_DATA_WRITE, 64, out_mem + odd, n) == KW_OK && idle());
+            CHECK(sdhci_same(out_mem + odd, n, i + odd));
+            CHECK(locked_blocks(KW_MMC_DATA_READ, 64, in_mem + odd, n) == KW_OK && idle() && sdhci_same(in_mem + odd, n, i + odd));
+            CHECK((odd == 0u || in_mem[0] == 0x55u) && in_mem[n * 512u + odd] == 0x55u);
+            CHECK(DMA && !odd ? hw.dma_blocks == 2u * n && hw.pio_blocks == 0u : hw.dma_blocks == 0u && hw.pio_blocks == 2u * n);
+            /* One run per block and a few for the commands: a level that nobody serves would be a storm. */
+            CHECK(kw_stub_isr_count() > irqs && kw_stub_isr_count() - irqs <= (DMA && !odd ? 8u : 2u * n + 8u));
+            CHECK(hw.log[log + (n > 1u)].nie == (DMA && !odd ? 0x0003u : 0x0033u));
+            hw.nlog = 0;
+        }
+    CHECK(most <= 128u && kw_drv_irq_missed == 0u);
+    kw_sim_watch(NULL, NULL);
+    CLEAN();
+}
+
+/* A handler that is slow, here at every access to the data port: the next block is there before it has ended. */
+static void slow(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
+{
+    (void)arg; (void)width; (void)value; (void)is_write;
+    if (addr == BASE + SDH_BUF)
+        kw_sim_time_advance(20);
+}
+
+static void test_slow_handler(void)
+{
+    ready();
+    sdhci_fill(out_mem + 1, 8, 6);
+    kw_sim_watch(slow, NULL);
+    CHECK(locked_blocks(KW_MMC_DATA_WRITE, 20, out_mem + 1, 8) == KW_OK && idle());
+    CHECK(locked_blocks(KW_MMC_DATA_READ, 20, in_mem + 1, 8) == KW_OK && idle() && sdhci_same(in_mem + 1, 8, 6));
+    kw_sim_watch(NULL, NULL);
+    CHECK(kw_drv_irq_missed == 0u);
+    CLEAN();
+}
+
+/* ---- S8 ---- */
+static void tmclk_63(struct kw_sim_model_cfg *c) { c->param[DWCMSHC_P_TMCLK] = 63000000; }
+static void test_slow_device(void)
+{
+    static void (*const chip[2])(struct kw_sim_model_cfg *c) = { NULL, tmclk_63 };
+    uint32_t i, k, tout;
+    uint64_t t;
+
+    for (k = 0; k < 2u; k++)
+        for (i = 0; i < 2u; i++) {
+            boot(chip[k], KW_OK);
+            tout = k == 0u ? 2684354u : 2130440u;               /* 2^27 periods of TMCLK in microseconds */
+            /* A write whose last block takes longer than any data time-out of the controller. */
+            sdhci_fill(out_mem + i, 1, 7);
+            card.fault.busy_us = 3000000;
+            t = kw_sim_time_us();
+            CHECK(locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem + i, 1) == KW_OK && last.err == 0u);
+            CHECK(kw_sim_time_us() - t >= 3000000u && kw_sim_time_us() - t < 3010000u && kw_mmc_card_busy(HOST) == 0);
+            CHECK(hw.log[hw.nlog - 1u].eie == 0x026Fu);
+            card.fault.busy_us = 300;
+            /* A read that gets no data ends by the hardware, long before the software limit. */
+            sdhci_limit_ms = 60000;
+            card.fault.range_err_cmd = 0;
+            t = kw_sim_time_us();
+            CHECK(locked_blocks(KW_MMC_DATA_READ, 3, in_mem + i, 1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_DATA_TIMEOUT);
+            CHECK(kw_sim_time_us() - t >= tout && kw_sim_time_us() - t < tout + 5000u && (last.resp[0] & 0x80000000u) != 0u);
+            CHECK(hw.log[hw.nlog - 1u].eie == 0x027Fu && idle());
+            sdhci_limit_ms = 0;
+            sdhci_card_recover(HOST);
+            CHECK(locked_blocks(KW_MMC_DATA_READ, 3, in_mem + i, 1) == KW_OK && sdhci_same(in_mem + i, 1, 7));
+            CLEAN();
+        }
+}
+
+/* A device that never ends its programming: the request ends by the software limit, and the device can be reached again. */
+static void test_stuck_device(void)
+{
+    uint64_t t;
+
+    ready();
+    card.fault.stuck_prg = 1;
+    sdhci_limit_ms = 50;
+    t = kw_sim_time_us();
+    CHECK(locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem, 1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_HOST && idle());
+    CHECK(kw_sim_time_us() - t >= 60000u && kw_sim_time_us() - t < 65000u && kw_mmc_card_busy(HOST) == 1);
+    CHECK(kw_emmc_attach(HOST) == KW_OK && kw_mmc_card_busy(HOST) == 0);
+    CHECK(locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem, 1) == KW_OK);
+    CLEAN();
+}
+
+/* ---- S11 ---- */
+static void test_no_interrupt(void)
+{
+    uint64_t t;
+
+    ready();
+    kw_arch_irq_disable(LINE);
+    sdhci_limit_ms = 30;
+    hw.fault.lost_xfer = 1;
+    t = kw_sim_time_us();
+    CHECK(kw_mmc_host_lock(HOST) == KW_OK);
+    CHECK(sdhci_data(HOST, 17, 0, R1 | KW_MMC_DATA_READ, in_mem, 1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_HOST);
+    CHECK(kw_sim_time_us() - t >= 40000u && kw_sim_time_us() - t < 45000u && idle());
+    hw.fault.lost_xfer = 0;
+    /* The operation itself had ended: it counts as done, and the lost interrupt is counted. */
+    CHECK(sdhci_cmd(HOST, 13, RCA, R1) == KW_OK && kw_drv_irq_missed == 1u && last.resp[0] == 0x900u && idle());
+    kw_mmc_host_unlock(HOST);
+    CHECK(kw_arch_irq_enable(LINE, 2) == KW_OK);
+    sdhci_limit_ms = 0;
+    CHECK(locked_blocks(KW_MMC_DATA_READ, 0, in_mem, 4) == KW_OK && kw_drv_irq_missed == 1u);
+    CLEAN();
+}
+
+/* ---- errors with the line on, and the order "stop the controller, then unmap" ---- */
+static uint32_t live_at_reset;
+static void at_reset(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
+{
+    (void)arg; (void)width;
+    if (is_write && addr == BASE + SDH_SWRST && value == (SDH_RST_CMD | SDH_RST_DAT))
+        live_at_reset = kw_sim_dma_live();
+}
+
+static void test_errors(void)
+{
+    static const struct { uint16_t cmd, data; uint8_t err; int r; } t[] = {
+        { 0x0001, 0, KW_MMC_ERR_RSP_TIMEOUT, KW_ETIMEOUT }, { 0x0002, 0, KW_MMC_ERR_RSP_CRC, KW_EIO },
+        { 0, 0x0010, KW_MMC_ERR_DATA_TIMEOUT, KW_ETIMEOUT }, { 0, 0x0020, KW_MMC_ERR_DATA_CRC, KW_EIO },
+        { 0, 0x0040, KW_MMC_ERR_DATA_END, KW_EIO }, { 0, 0x0200, KW_MMC_ERR_FIFO, KW_EIO },
+    };
+    uint32_t i, odd;
+
+    for (i = 0; i < sizeof t / sizeof t[0]; i++)
+        for (odd = 0; odd < 2u; odd++) {
+            ready();
+            CHECK(kw_mmc_host_lock(HOST) == KW_OK);
+            hw.fault.force_cmd = t[i].cmd;
+            hw.fault.force_data = t[i].data;
+            live_at_reset = 0xFFu;
+            kw_sim_watch(at_reset, NULL);
+            CHECK(sdhci_blocks(HOST, KW_MMC_DATA_READ, 0, in_mem + odd, 4) == t[i].r && last.err == t[i].err && idle());
+            kw_sim_watch(NULL, NULL);
+            CHECK(live_at_reset == (DMA && !odd ? 2u : DMA) && kw_sim_dma_live() == DMA);
+            sdhci_card_recover(HOST);
+            CHECK(sdhci_blocks(HOST, KW_MMC_DATA_READ, 0, in_mem + odd, 4) == KW_OK);
+            kw_mmc_host_unlock(HOST);
+            CHECK(kw_drv_irq_missed == 0u);
+            CLEAN();
+        }
+}
+
+/* ---- S13 ---- */
+static void no_adma(struct kw_sim_model_cfg *c) { c->param[DWCMSHC_P_CAPS] &= ~(uint32_t)SDH_CAP_ADMA2; }
+static void test_dma(void)
+{
+    uint32_t n;
+
+    ready();
+    if (!DMA) {
+        CHECK(hw.dma_blocks == 0u && (dwcmshc_model_get(&hw, SDH_HC1, 1) & SDH_HC1_ADMA2) == 0u);
+        return;
+    }
+    n = hw.nlog;
+    CHECK(locked_blocks(KW_MMC_DATA_READ, 0, in_mem, 256) == KW_OK);
+    CHECK(hw.log[n + 1u].xfer == 0x123A0031u && hw.log[n + 1u].blkcnt == 256u);         /* no Block Count Enable */
+    CHECK(hw.ndesc == 3u && hw.desc[0][0] == 0xFE000021u && hw.desc[1][0] == 0xFE000021u && hw.desc[2][0] == 0x04000023u);
+    CHECK(hw.desc[1][1] == hw.desc[0][1] + 127u * 512u && hw.desc[2][1] == hw.desc[0][1] + 254u * 512u);
+    n = hw.nlog;
+    CHECK(locked_blocks(KW_MMC_DATA_WRITE, 0, out_mem, 1) == KW_OK);
+    CHECK(hw.log[n].xfer == 0x183A0001u && hw.ndesc == 1u && hw.desc[0][0] == 0x02000023u);
+    CLEAN();
+    /* A controller without ADMA2 on a board that promises it. */
+    boot(no_adma, KW_OK);
+    CHECK(kw_dev_is_ready(HOST) && (d->host.caps & KW_MMC_CAP_DMA) == 0u && kw_sim_dma_live() == 0u);
+    CHECK(locked_blocks(KW_MMC_DATA_READ, 0, in_mem, 8) == KW_OK && hw.dma_blocks == 0u && sdhci_violations() == 0u);
+}
+
+/* ---- S14 ---- */
+static void test_power(void)
+{
+    uint32_t i;
+
+    ready();
+    sdhci_fill(out_mem, 4, 2);
+    CHECK(locked_blocks(KW_MMC_DATA_WRITE, 9, out_mem, 4) == KW_OK);
+    for (i = 0; i < 3u; i++) {
+        CHECK(kw_pm_suspend() == KW_OK && !kw_dev_is_ready(HOST) && parked == i + 1u);
+        OFF();
+        CHECK(kw_sim_dma_live() == DMA);
+        CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(HOST) && sdhci_clocks() == 3u && attaches == i + 2u);
+        CHECK(locked_blocks(KW_MMC_DATA_READ, 9, in_mem, 4) == KW_OK && sdhci_same(in_mem, 4, 2));
+        CLEAN();
+    }
+    /* The subsystem refuses, because it could not save something: the host works on. */
+    detach_result = KW_EIO;
+    CHECK(kw_pm_suspend() == KW_EIO && kw_dev_is_ready(HOST) && sdhci_clocks() == 3u);
+    CHECK(locked_blocks(KW_MMC_DATA_READ, 9, in_mem, 4) == KW_OK && sdhci_same(in_mem, 4, 2));
+    detach_result = KW_OK;
+    /* A resume that fails, and what the core may do then: remove(), and in the end another probe(). */
+    CHECK(kw_pm_suspend() == KW_OK);
+    attach_result = KW_ETIMEOUT;
+    CHECK(kw_pm_resume() == 1 && !kw_dev_is_ready(HOST) && sdhci_clocks() == 0u && kw_sim_dma_live() == 0u);
+    kw_drv_dwcmshc.remove(HOST);
+    CHECK(sdhci_clocks() == 0u && kw_sim_dma_live() == 0u && d->state == 0u && d->host.lock.owner == NULL);
+    attach_result = KW_OK;
+    CHECK(kw_drv_dwcmshc.probe(HOST) == KW_OK && sdhci_clocks() == 3u);
+    CLEAN();
+    kw_drv_dwcmshc.remove(HOST);
+    CHECK(sdhci_clocks() == 0u && kw_sim_dma_live() == 0u && d->state == 0u && d->host.lock.owner == NULL);
+    CHECK(parked == 5u && sdhci_violations() == 0u);
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_probe)
+    KW_TEST(test_failed_probe)
+    KW_TEST(test_transfers)
+    KW_TEST(test_slow_handler)
+    KW_TEST(test_slow_device)
+    KW_TEST(test_stuck_device)
+    KW_TEST(test_no_interrupt)
+    KW_TEST(test_errors)
+    KW_TEST(test_dma)
+    KW_TEST(test_power)
+KW_TESTS_END
+
+int main(void)
+{
+    unsigned i;
+
+    for (i = 0; i < kw_ntests; i++) {
+        kw_tests[i].fn();
+        kw_sim_watch(NULL, NULL);
+        if (sdhci_violations() != 0u)
+            printf("%s: %s / %s\n", kw_tests[i].name, kw_sim_last_violation(), card.what != NULL ? card.what : "");
+    }
+    printf("1 cores, %d checks, %d failures\n", kw_test_checks, kw_test_failures);
+    return kw_test_failures != 0;
+}

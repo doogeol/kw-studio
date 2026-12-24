@@ -1,0 +1,53 @@
+/*
+ * One DWC_mshc host with everything that a board can wire: 8 lines, high speed, the reset pin. Its clocks come from a
+ * controller, so that a test sees whether they are on. An overlay of boards/sim/board.dts.
+ */
+/ {
+	aliases {
+		mmc0 = &emmc0;
+	};
+
+	osc: clock-200000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <200000000>;
+	};
+};
+
+&bus {
+	clk0: clock-controller@1000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x1000 0x100>;
+		clocks = <&osc>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {			/* bus clock of the host */
+			reg = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <0>;
+		};
+		clock@1 {			/* base clock of its divider: the input / (field + 1) */
+			reg = <1>;
+			kw,div-reg = <0x04>;
+			kw,div-width = <10>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <1>;
+		};
+	};
+
+	emmc0: mmc@2000 {
+		compatible = "snps,dwcmshc-sdhci";
+		reg = <0x2000 0x1000>;
+		interrupts = <6 2>;
+		clocks = <&clk0 0>, <&clk0 1>;
+		clock-names = "bus", "core";
+		bus-width = <8>;
+		max-frequency = <52000000>;
+		cap-mmc-highspeed;
+		cap-mmc-hw-reset;
+		kw,card-is-emmc;
+		non-removable;
+	};
+};

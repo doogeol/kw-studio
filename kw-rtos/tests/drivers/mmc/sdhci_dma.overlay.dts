@@ -1,0 +1,4 @@
+/* The host of sdhci.overlay.dts on a chip that has the DMA of the controller. */
+&emmc0 {
+	kw,internal-dma;
+};

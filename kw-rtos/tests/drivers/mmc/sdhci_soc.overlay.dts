@@ -1,0 +1,16 @@
+/*
+ * The same host on a chip that integrates it in another way, as a derived board would say it: the clock controller divides, the
+ * card clock needs PLL Enable, the card-detect pin is open, the vendor area is not where its pointer says and has no reset
+ * pin; 4 lines, no high speed.
+ */
+&emmc0 {
+	/delete-property/ cap-mmc-highspeed;
+	/delete-property/ cap-mmc-hw-reset;
+	bus-width = <4>;
+	max-frequency = <26000000>;
+	kw,vendor-base = <0x180>;
+	kw,power-control = <0x0d>;
+	kw,force-card-detect;
+	kw,clock-pll-enable;
+	kw,clock-via-provider;
+};
