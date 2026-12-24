@@ -1,0 +1,12 @@
+{
+  "doc": "the registers of the model UART behind a driver that comes in a loadable module",
+  "compatible": "kw,sim-muart",
+  "driver": "muart",
+  "class": "serial",
+  "sources": ["../tests/drivers/serial/test_serial_module.c"],
+  "data-words": 128,
+  "isr": true,
+  "fields": [
+    {"name": "res", "type": "res", "clock": null}
+  ]
+}

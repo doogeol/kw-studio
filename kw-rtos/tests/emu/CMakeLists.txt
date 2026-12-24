@@ -7,6 +7,11 @@ set_tests_properties(emu.self PROPERTIES LABELS emu-self TIMEOUT 1200 RESOURCE_L
 add_test(NAME emu.drv_core COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_drv_m0.py --out ${CMAKE_BINARY_DIR}/emu-drv)
 set_tests_properties(emu.drv_core PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
 
+# The driver of the DMA-330 in the same way: the programs that it writes for the controller, and its cycles.
+add_test(NAME emu.dma_pl330 COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_dma_pl330_m0.py
+         --out ${CMAKE_BINARY_DIR}/emu-dma-pl330)
+set_tests_properties(emu.dma_pl330 PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
+
 # The host of these models: linked models, models without registers.
 add_test(NAME emu.kwsim COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_kwsim.py)
 set_tests_properties(emu.kwsim PROPERTIES LABELS emu TIMEOUT 120 SKIP_RETURN_CODE 77)

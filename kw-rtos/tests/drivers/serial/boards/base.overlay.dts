@@ -1,0 +1,21 @@
+/* The base board of test_serial_boards.c: one port, which is the console. */
+/ {
+	kw,placeholder;
+	aliases { uart0 = &uart0; };
+	chosen { stdout-path = &uart0; };
+};
+
+&bus {
+	uclk: clocks {
+		compatible = "kw,sim-uclk";
+		#clock-cells = <1>;
+	};
+
+	uart0: serial@1000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x1000 0x10>;
+		interrupts = <4 1>;
+		clocks = <&uclk 0>;
+		current-speed = <1000000>;
+	};
+};

@@ -168,7 +168,7 @@ cat > ../my-hw/dts/bindings/serial/acme_uart.json <<'EOF'
   "fields": [
     {"name": "res",   "type": "res"},
     {"name": "baud",  "type": "u32", "prop": "current-speed", "default": 115200, "min": 1200, "max": 4000000},
-    {"name": "flags", "type": "flags", "width": "u8", "bits": [["hw-flow-control", "RTSCTS"]]}
+    {"name": "flags", "type": "flags", "width": "u8", "bits": [["hw-flow-control", "FLOW"]]}
   ]
 }
 EOF

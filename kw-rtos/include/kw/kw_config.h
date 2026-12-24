@@ -450,7 +450,7 @@
 
 /* @kwopt KW_CFG_SERIAL_RX_RING int 0..4096
  * Bytes of receive ring in every serial port (0 or a power of two). 0: no ring: reads poll the
- * hardware FIFO once per tick. Cost when on: the value + 48 B of RAM per port, about 300 B of code
+ * hardware FIFO once per tick. Cost when on: the value + 48 B of RAM per port, about 200 B of code
  * once. */
 #ifndef KW_CFG_SERIAL_RX_RING
 #define KW_CFG_SERIAL_RX_RING 0
@@ -458,7 +458,7 @@
 
 /* @kwopt KW_CFG_SERIAL_TX_RING int 0..4096
  * Bytes of transmit ring in every serial port (0 or a power of two). 0: no ring: a write fills the
- * hardware FIFO and busy-waits for room. Cost when on: the value + 48 B of RAM per port, about 240 B
+ * hardware FIFO and busy-waits for room. Cost when on: the value + 80 B of RAM per port, about 490 B
  * of code once. */
 #ifndef KW_CFG_SERIAL_TX_RING
 #define KW_CFG_SERIAL_TX_RING 0
@@ -572,7 +572,7 @@
  * PL080: needs list items, one per block of the ring. DMA-330: restarted by the interrupt
  * handler. DMA-250: auto-restart, at most 65,280 units; the timing of its DONE flag is not verified.
  * Cost when 1 (bytes of code, Cortex-M0 / M3): class 22 / 28, PL080 152 / 142 (54 / 28 without list
- * items), DMA-330 68 / 66, DMA-250 44 / 20. 0: the flag is answered with KW_ENOTSUP, 0 bytes. */
+ * items), DMA-330 82 / 86, DMA-250 44 / 20. 0: the flag is answered with KW_ENOTSUP, 0 bytes. */
 #ifndef KW_CFG_DMA_CYCLIC
 #define KW_CFG_DMA_CYCLIC 0
 #endif

@@ -1,0 +1,8 @@
+{
+  "doc": "clock controller of the DMA tests: it has no registers and counts the enables of clock 7, the only one",
+  "compatible": "kw,sim-dmaclk",
+  "driver": "dmaclk",
+  "class": "clock",
+  "cells": {"clock": 1},
+  "sources": ["../tests/drivers/dma/dmaclk.c"]
+}

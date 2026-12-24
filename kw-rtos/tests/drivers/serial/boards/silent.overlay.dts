@@ -1,0 +1,8 @@
+/* A derived board without a console: the last serial port is gone, and the class with it. */
+/ {
+	aliases { /delete-property/ uart0; };
+	chosen { /delete-property/ stdout-path; };
+};
+
+/delete-node/ &uart0;
+/delete-node/ &uclk;		/* its driver of the tests shares a file with another UART */

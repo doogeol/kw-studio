@@ -1,0 +1,10 @@
+{
+  "doc": "clock controller of the serial tests: no registers, a use count and a rate per clock",
+  "compatible": "kw,sim-uclk",
+  "driver": "uclk",
+  "class": "clock",
+  "sources": ["../tests/drivers/serial/serial_test_drv.c"],
+  "fields": [
+    {"name": "flags", "type": "flags", "width": "u8", "bits": [["kw,broken", "BROKEN"]]}
+  ]
+}

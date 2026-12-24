@@ -1,0 +1,2 @@
+/* The base board with a later revision of the chip, whose transmitter has the erratum. */
+&uart0 { kw,erratum-tx-stall; };

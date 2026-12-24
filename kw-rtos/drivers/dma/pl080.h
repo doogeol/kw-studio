@@ -4,8 +4,10 @@
 
 #include <stdint.h>
 #include <kw/kw_config.h>
-#include <kw/dma_map.h>
 #include <kw/drivers/dma.h>
+#if KW_CFG_PL080_LLI > 0
+#include <kw/dma_map.h>
+#endif
 
 /* Channels that the driver can serve: the controller has at most 8. */
 #define PL080_SLOTS (KW_CFG_DMA_CHANNELS < 8 ? KW_CFG_DMA_CHANNELS : 8)

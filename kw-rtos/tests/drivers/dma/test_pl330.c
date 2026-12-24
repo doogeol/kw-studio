@@ -1,0 +1,831 @@
+/* The cases of the DMA-330 alone: the programs, the debug interface, faults, what an earlier image leaves behind, and how much
+ * is left after a stop at every single instruction. The model (tests/models/pl330_model.h) reports a program that breaks its
+ * rules, so most cases need no more than the violations that finish() looks for. */
+#include <string.h>
+#include "bench_pl330.h"
+#include "dma/pl330.h"
+#include "dma_suite.h"
+#include <kw/dtcfg/pl330.h>
+
+#define M       (&bench_pl330)
+#define RX_CHAN 1u                              /* channel 1 receives from dmadev0, */
+#define TX_CHAN 2u                              /* channel 2 sends to it, */
+#define COPY    0u                              /* and channel 0 copies */
+
+static struct pl330_data *data(void) { return DMA->data; }
+static const uint8_t *prog(uint32_t chan) { return data()->prog[chan]; }
+
+static void take_all(void)
+{
+    claim(COPY, 0u);
+    claim(RX_CHAN, dma_bench_caps.dev_req);
+    claim(TX_CHAN, dma_bench_caps.dev_tx_req);
+}
+static uint32_t chan_of(uint32_t dir) { return dir == KW_DMA_MEM_TO_MEM ? COPY : dir == KW_DMA_MEM_TO_DEV ? TX_CHAN : RX_CHAN; }
+
+/* A build of the hardware of our own, all three channels claimed. */
+static void custom(struct bench_pl330_build build)
+{
+    bench_pl330_custom = build;
+    fresh(BENCH_PL330_CUSTOM, 0u);
+}
+static const struct bench_pl330_build common = { 8u, 32u, 8u, 0u, 256u, 4u, 3u };
+
+/* The same without a look at the result of the probe, which it returns. */
+static int probe(struct bench_pl330_build build)
+{
+    bench_pl330_custom = build;
+    dma_bench_reset(BENCH_PL330_CUSTOM);
+    kw_stub_reset();
+    kw_stub_start();
+    return kw_dev_error(DMA);
+}
+static void probe_failed(int error)
+{
+    CHECK(kw_dev_state(DMA) == KW_DEV_FAILED && kw_dev_error(DMA) == error);
+    CHECK(kw_sim_dma_live() == 0u && BENCH_PL330_CLOCKS == 0 && data()->prog_bus == 0u && kw_sim_violations == 0u);
+}
+
+/* The controller with other quirks than the node in the devicetree has. For kw_dma_start(): the handler keeps the node. */
+#define WITH_FLAGS(name, bits) \
+    const struct pl330_cfg name##_cfg = { ((const struct pl330_cfg *)DMA->cfg)->res, (uint8_t)(bits) }; \
+    const struct kw_device name = { DMA->api, &name##_cfg, DMA->data, DMA->state, DMA->drv }
+
+/* ---- the programs, byte by byte ----------------------------------------------------------------------------------- */
+static void golden(uint32_t ns, uint32_t flags, uint32_t chan, uint32_t req, const struct kw_dma_xfer *x, const char *hex)
+{
+    struct bench_pl330_build build = common;
+    uint32_t n, left = 0u;
+    uint8_t want[PL330_PROG_BYTES];
+
+    for (n = 0u; hex[2u * n] != '\0'; n++)
+        want[n] = (uint8_t)((hex[2u * n] % 32 + 9) % 25 * 16 + (hex[2u * n + 1u] % 32 + 9) % 25);
+    build.ns = ns;
+    custom(build);
+    claim(chan, req);
+    pl330_budget(M, 0u);                        /* nothing runs: the addresses are only numbers */
+    {
+        WITH_FLAGS(dev, flags);
+        CHECK(kw_dma_start(&dev, chan, x) == KW_OK);
+    }
+    CHECK(memcmp(prog(chan), want, n) == 0);
+    CHECK(M->last_go == (chan << 24 | (ns ? 0x00A20000u : 0x00A00000u)) && M->ch[chan].pc == data()->prog_bus + 64u * chan);
+    CHECK(kw_dma_stop(DMA, chan, &left) == KW_OK && left == x->len && M->last_kill == (0x00010001u | chan << 8));
+    finish();
+}
+
+/* The programs were run and taken apart by a second interpreter, which shares no line with the driver or with the model; the
+ * same bytes are in tests/tools/test_kwpl330.py. */
+static void test_golden(void)
+{
+    if (KW_CFG_DMA_CHANNELS < 8)
+        return;
+    golden(0u, 0u, 0u, 0u, &(struct kw_dma_xfer){ .src = 0x80001000u, .dst = 0x80002000u, .len = 65536u, .width = 4u },
+           "bc0200000000bc0000100080bc0200200080bc01f5417d00200322ff04083c02380613340000");
+    golden(1u, 0u, 1u, 3u, &(struct kw_dma_xfer){ .src = 0x40001000u, .dst = 0x80003000u, .len = 4102u,
+                                                  .dir = KW_DMA_DEV_TO_MEM, .width = 1u, .burst = 4u },
+           "bc0200000000bc0000100040bc0200300080bc013043cc003518200322ff321827180b3c0538092000321827180b380520013018251809380513340800");
+    golden(0u, 0u, 2u, 5u, &(struct kw_dma_xfer){ .src = 0x80004000u, .dst = 0x40002000u, .len = 64u,
+                                                  .dir = KW_DMA_MEM_TO_DEV, .width = 4u, .burst = 1u },
+           "bc0200000000bc0000400080bc0200200040bc01050141003528200f3028052928380513341000");
+    /* the longest one */
+    golden(1u, PL330_F_PERIPH_BURST, 6u, 31u, &(struct kw_dma_xfer){ .src = 0x40001004u, .dst = 0x80005000u,
+           .len = (300u * 8u + 3u) * 4u, .dir = KW_DMA_DEV_TO_MEM, .width = 4u, .burst = 8u },
+           "bc0200000000bc0004100040bc0200500080bc017443dd0035f8200022ff32f827f80b3c053809202b32f827f80b3805"
+           "bc012443c90032f827f80b13343000");
+}
+
+/* ---- every shape of a program, run by the interpreter ---------------------------------------------------------------- */
+static uint32_t longest, ran;
+
+/* Bytes of the program of a channel: the buffer was full of EMPTY before. */
+static uint32_t length(uint32_t chan)
+{
+    uint32_t n = sizeof data()->prog[0] * (PL330_SLOTS - chan);
+
+    while (n > 0u && prog(chan)[n - 1u] == EMPTY)
+        n--;
+    return n;
+}
+
+static void transfer(uint32_t flags, uint32_t dir, uint32_t width, uint32_t burst, uint32_t units)
+{
+    const uint32_t chan = chan_of(dir), len = units * width, moved0 = M->stores;
+    const int good = dir == KW_DMA_MEM_TO_MEM || kw_dma_burst(DMA, width, burst) == (burst != 0u ? burst : 1u);
+    struct suite_bus b = map_both(len);
+    struct kw_dma_xfer x = { .src = b.src, .dst = b.dst, .len = len, .dir = (uint8_t)dir, .width = (uint8_t)width,
+                             .burst = (uint8_t)burst };
+    uint32_t fed = 0u, got = 0u, more = 1u, n, wrong = 0u, i;
+    int r;
+    WITH_FLAGS(dev, flags);
+
+    if (dir == KW_DMA_DEV_TO_MEM)
+        x.src = KW_DT_DMADEV0_REG_BASE + DMADEV_DATA;
+    if (dir == KW_DMA_MEM_TO_DEV)
+        x.dst = KW_DT_DMADEV0_REG_BASE + DMADEV_DATA;
+    /* Without DMAFLUSHP nobody drops what an interface remembers of the transfer before: the peripheral has to behave. */
+    if ((flags & PL330_F_NO_FLUSHP) != 0u)
+        memset(M->iface, 0, sizeof M->iface);
+    M->burst_only = (flags & PL330_F_PERIPH_BURST) != 0u;
+    if (dir != KW_DMA_MEM_TO_MEM)
+        dmadev_shape(&dma_bench_dev, width, DMADEV_DEPTH_MAX, burst != 0u && good ? burst : 1u);
+    dmadev_requests(&dma_bench_dev, dir == KW_DMA_DEV_TO_MEM, dir == KW_DMA_MEM_TO_DEV);
+    kw_dma_sync_for_cpu(data()->prog_bus, sizeof data()->prog, KW_DMA_TO_DEVICE);
+    memset(data()->prog, EMPTY, sizeof data()->prog);
+    kw_dma_sync_for_device(data()->prog_bus, sizeof data()->prog, KW_DMA_TO_DEVICE);
+    cb_clear();
+    dma_bench_mark();
+    r = kw_dma_start(&dev, chan, &x);
+    if (!good || width > dma_bench_caps.max_width) {
+        CHECK(r == KW_EINVAL && length(chan) == 0u);
+        unmap_both(&b);
+        return;
+    }
+    n = length(chan);
+    CHECK(r == KW_OK && n <= 63u && prog(chan)[n - 1u] == 0u);
+    longest = n > longest ? n : longest;
+    while (more != 0u) {
+        more = dir == KW_DMA_DEV_TO_MEM && fed < units ? dmadev_feed(&dma_bench_dev, src + fed * width, units - fed) : 0u;
+        fed += more;
+        dma_bench_run();
+        if (dir == KW_DMA_MEM_TO_DEV)
+            got += more = dmadev_drain(&dma_bench_dev, dst + got * width, DMADEV_DEPTH_MAX);
+    }
+    dmadev_requests(&dma_bench_dev, 0, 0);
+    CHECK(cb.calls == 1u && cb.status == KW_OK && dma_bench_written() == len && M->stores > moved0);
+    if (dir == KW_DMA_MEM_TO_DEV) {             /* dst has been mapped, but only for a transfer that did not use it */
+        for (i = 0u; i < len; i++)
+            wrong += dst[i] != src[i];
+        CHECK(got == units && wrong == 0u);
+        unmap_both(&b);
+    } else {
+        unmap_both(&b);
+        CHECK(arrived(len, KW_DMA_SIZE(len) + 64u));
+    }
+    ran++;
+}
+
+static void test_sweep(void)
+{
+    static const uint16_t units[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 21, 24, 31, 32, 33, 47, 48, 63,
+                                      64, 65, 100, 127, 128, 129, 200, 255, 256, 257, 300, 511, 512, 513, 1027 };
+    static const uint8_t bursts[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 255 };
+    static const uint16_t mfifo[] = { 2, 16, 128 };
+    struct bench_pl330_build build = common;
+    uint32_t i, k, flags, dir, width;
+
+    longest = ran = 0u;
+    for (i = 0u; i < sizeof mfifo / sizeof mfifo[0]; i++) {
+        build.lines = mfifo[i];
+        build.ns = i & 1u;
+        build.bus = dma_bench_caps.max_width;   /* of the area */
+        custom(build);
+        take_all();
+        for (flags = 0u; flags < 4u; flags++)
+            for (dir = KW_DMA_MEM_TO_MEM; dir <= KW_DMA_DEV_TO_MEM; dir++)
+                for (width = 1u; width <= (dir == KW_DMA_MEM_TO_MEM ? 8u : 4u); width *= 2u)
+                    for (k = 0u; k < 19u * 40u; k++) {
+                        if (dir == KW_DMA_MEM_TO_MEM && (k / 40u != 0u || flags != 0u))
+                            break;              /* a copy knows no burst and no quirk */
+                        transfer(flags, dir, width, bursts[k / 40u], units[k % 40u]);
+                    }
+        CHECK(M->max_lines <= build.lines && kw_sim_violations == 0u);
+        finish();
+    }
+    CHECK(ran > 10000u && longest >= 57u);
+}
+
+/* Peripherals whose data register the simulated peripheral cannot be: 8 bytes wide, or for 65,791 bursts. Memory stands in for
+ * it, and the test holds the levels of interface 10. */
+static void test_limit(void)
+{
+    const uint32_t width = dma_bench_caps.max_width, req = 10u;
+    uint32_t dir, units, i, wrong, chan = COPY;
+    struct kw_dma_xfer x;
+    struct suite_bus b;
+    int r;
+
+    custom((struct bench_pl330_build){ 8u, 32u, 8u, 0u, 128u, width, 3u });
+    claim(chan, req);
+    kw_sim_req_set(NULL, 2u * req, 0);
+    kw_sim_req_set(NULL, 2u * req + 1u, 1);
+    for (dir = KW_DMA_MEM_TO_DEV; dir <= KW_DMA_DEV_TO_MEM; dir++)
+        for (units = 65790u; units <= 65792u; units++) {
+            b = map_both(units * width);
+            cb_clear();
+            dma_bench_mark();
+            x = (struct kw_dma_xfer){ .src = b.src, .dst = b.dst, .len = b.len, .dir = (uint8_t)dir, .width = (uint8_t)width };
+            r = kw_dma_start(DMA, chan, &x);
+            dma_bench_run();
+            CHECK(units > 65791u ? r == KW_ENOMEM && cb.calls == 0u && dma_bench_written() == 0u :
+                                   r == KW_OK && cb.calls == 1u && cb.status == KW_OK && dma_bench_written() == b.len);
+            unmap_both(&b);
+            for (i = 0u, wrong = 0u; i < b.len && units <= 65791u && dir == KW_DMA_DEV_TO_MEM; i++)
+                wrong += dst[i] != src[i % width];
+            if (units <= 65791u && dir == KW_DMA_MEM_TO_DEV)
+                wrong += memcmp(dst, src + b.len - width, width) != 0 || dst[width] != EMPTY;
+            CHECK(wrong == 0u);
+        }
+    finish();
+}
+
+/* Several channels at a time share the MFIFO, and none of them takes the lines of another. */
+static void test_together(void)
+{
+    struct bench_pl330_build build = common;
+    struct kw_dma_xfer x;
+    struct suite_bus b;
+    uint32_t chan, n;
+
+    build.lines = 18u;
+    build.nevents = 32u;
+    custom(build);
+    n = dma_bench_caps.nchan;
+    for (chan = 0u; chan < n; chan++)
+        claim(chan, 0u);
+    b = map_both(n * 512u);
+    pl330_budget(M, 0u);
+    for (chan = 0u; chan < n; chan++) {
+        x = (struct kw_dma_xfer){ .src = b.src + chan * 512u, .dst = b.dst + chan * 512u, .len = 500u + 4u * (chan & 1u),
+                                  .width = (uint8_t)(chan & 1u ? 1u : 4u) };
+        CHECK(kw_dma_start(DMA, chan, &x) == KW_OK);
+    }
+    M->step = 1u;
+    dma_bench_run();
+    CHECK(cb.calls == n && cb.status == KW_OK && M->max_lines > 1u && M->max_lines <= build.lines);
+    unmap_both(&b);
+    for (chan = 0u; chan < n; chan++)
+        CHECK(memcmp(dst + chan * 512u, src + chan * 512u, 500u) == 0 && dst[chan * 512u + 508u] == EMPTY);
+    finish();
+}
+
+/* ---- what the driver makes of the configuration registers -------------------------------------------------------------- */
+static void test_builds(void)
+{
+    static const struct { uint32_t lines, nchan, bus, burst4, bytes; } mfifo[] = {
+        { 2u, 8u, 4u, 1u, 4u }, { 16u, 8u, 4u, 1u, 4u }, { 24u, 8u, 4u, 2u, 8u }, { 1024u, 8u, 16u, 16u, 2032u },
+        { 1024u, 1u, 16u, 16u, 16368u }, { 100u, 7u, 8u, 16u, 104u }
+    };
+    struct bench_pl330_build build = common;
+    struct kw_dma_xfer x = { .src = KW_DT_DMADEV0_REG_BASE, .dst = 0x80000000u, .len = 64u, .dir = KW_DMA_DEV_TO_MEM, .width = 4u };
+    uint32_t i;
+
+    for (i = 0u; i < sizeof mfifo / sizeof mfifo[0]; i++) {
+        build = common;
+        build.lines = mfifo[i].lines;
+        build.nchan = mfifo[i].nchan;
+        build.bus = mfifo[i].bus;
+        custom(build);
+        CHECK(data()->ctlr.burst_bytes == mfifo[i].bytes && kw_dma_burst(DMA, 4u, 255u) == mfifo[i].burst4);
+        claim(0u, 3u);
+        x.burst = (uint8_t)(2u * mfifo[i].burst4);
+        CHECK(kw_dma_start(DMA, 0u, &x) == KW_EINVAL);
+        finish();
+    }
+    for (i = 0u; i < 4u; i++) {
+        build = common;
+        build.rev = i;
+        if (i == 0u) {
+            CHECK(probe(build) == KW_ENOTSUP);
+            probe_failed(KW_ENOTSUP);
+            continue;
+        }
+        CHECK(probe(build) == KW_OK && kw_dev_is_ready(DMA));
+        CHECK(kw_sim_dma_live() == 1u && BENCH_PL330_CLOCKS == (KW_DT_CLASS_CLOCK != 0));
+        DMA->drv->remove(DMA);
+        CHECK(kw_sim_dma_live() == 0u && BENCH_PL330_CLOCKS == 0 && kw_sim_violations == 0u && M->inten == 0u);
+    }
+    /* the event of a channel is what it cannot do without */
+    build = common;
+    build.nevents = 2u;
+    custom(build);
+    CHECK(data()->ctlr.nchan == 2u && kw_dma_request(DMA, 2u, 0u, NULL, NULL) == KW_EINVAL && M->inten == 3u);
+    finish();
+    /* a request interface that the hardware does not have, and hardware without any */
+    build = common;
+    build.nperiph = 4u;
+    custom(build);
+    claim(0u, 4u);
+    claim(1u, 3u);
+    x.burst = 0u;
+    dma_bench_fault(DMA_FAULT_NONE, 0u);
+    pl330_budget(M, 0u);
+    CHECK(kw_dma_start(DMA, 0u, &x) == KW_EINVAL && dma_bench_accesses() == 0u && kw_dma_start(DMA, 1u, &x) == KW_OK);
+    finish();
+    build.nperiph = 0u;
+    custom(build);
+    claim(0u, 0u);
+    CHECK(kw_dma_start(DMA, 0u, &x) == KW_EINVAL);
+    finish();
+#if KW_DT_CLASS_CLOCK
+    dmaclk_refuse = 1;
+    CHECK(probe(common) == KW_ETIMEOUT);
+    probe_failed(KW_ETIMEOUT);
+    fresh(0u, 0u);
+    CHECK(kw_pm_suspend() == KW_OK && BENCH_PL330_CLOCKS == 0 && kw_pm_resume() == 0 && BENCH_PL330_CLOCKS == 1);
+    CHECK(kw_sim_dma_live() == 1u);             /* the programs keep their mapping */
+    finish();
+    CHECK(BENCH_PL330_CLOCKS == 0);
+#endif
+}
+
+static void test_quirks(void)
+{
+    struct kw_dma_xfer x = { .src = KW_DT_DMADEV0_REG_BASE, .dst = 0x80000000u, .len = 12u, .dir = KW_DMA_DEV_TO_MEM, .width = 4u };
+    uint32_t flags;
+
+    custom(common);
+    claim(RX_CHAN, dma_bench_caps.dev_req);
+    pl330_budget(M, 0u);
+    for (flags = 0u; flags < 4u; flags++) {
+        const uint8_t *p = prog(RX_CHAN) + 24;
+        WITH_FLAGS(dev, flags);
+
+        CHECK(kw_dma_start(&dev, RX_CHAN, &x) == KW_OK);
+        CHECK((p[0] == 0x35u) == ((flags & PL330_F_NO_FLUSHP) == 0u));
+        p += p[0] == 0x35u ? 2 : 0;
+        CHECK(p[0] == 0x20u && p[2] == ((flags & PL330_F_PERIPH_BURST) != 0u ? 0x32u : 0x30u));
+        CHECK(kw_dma_stop(DMA, RX_CHAN, NULL) == KW_OK);
+    }
+    finish();
+}
+
+/* ---- what an earlier image has left ----------------------------------------------------------------------------------- */
+static uint32_t enabled, looks;
+static void after_enable(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
+{
+    (void)arg; (void)width; (void)value;
+    enabled |= is_write && addr == KW_DT_DMA0_REG_BASE + 0x020u;
+    looks += enabled && !is_write && addr == KW_DT_DMA0_REG_BASE + 0x028u;     /* the handler */
+}
+
+static void leftovers(struct pl330_model *m)
+{
+    enabled = looks = 0u;
+    kw_sim_watch(after_enable, NULL);
+    m->inten = 0x05u;
+    m->ris = 0x09u;                             /* event 0 as an interrupt, event 3 without its enable bit */
+    pl330_preset_running(m, 0u, 0x1000u);
+    pl330_preset_fault(m, 2u, PL330M_F_READ);
+    pl330_preset_manager_fault(m);
+}
+static void unkillable(struct pl330_model *m) { pl330_preset_running(m, 3u, 0x1000u); pl330_stuck(m, 1); }
+static void deaf(struct pl330_model *m) { pl330_preset_manager_fault(m); m->dbg_delay = PL330M_FOREVER; }
+
+static void test_leftovers(void)
+{
+    uint32_t i, running = 0u;
+
+    bench_pl330_prepare = leftovers;
+    custom(common);
+    bench_pl330_prepare = NULL;
+    for (i = 0u; i < 8u; i++)
+        running += M->ch[i].state != PL330M_STOPPED;
+    CHECK(running == 0u && M->mgr_state == PL330M_STOPPED && M->ris == 0u && M->inten == (1u << dma_bench_caps.nchan) - 1u);
+    CHECK(enabled == 1u && looks == 0u && kw_irq_spurious == 0u && dma_bench_line() == 0);
+    kw_sim_watch(NULL, NULL);
+    finish();
+    bench_pl330_prepare = unkillable;
+    CHECK(probe(common) == KW_EIO);
+    probe_failed(KW_EIO);
+    bench_pl330_prepare = deaf;
+    CHECK(probe(common) == KW_EIO);
+    probe_failed(KW_EIO);
+    bench_pl330_prepare = NULL;
+}
+
+/* ---- the debug interface ------------------------------------------------------------------------------------------------ */
+static void take_now(void *arg)
+{
+    (void)arg;
+    pl330_debug_take(M);
+    M->dbg_delay = 1u;
+}
+
+static void test_debug(void)
+{
+    uint32_t n, late = 0u, in_time = 0u, never = 0u, left;
+    struct suite_bus b;
+    int r;
+
+    custom(common);
+    claim(COPY, 0u);
+    claim(RX_CHAN, dma_bench_caps.dev_req);
+    b = map_both(256u);
+    M->dbg_delay = 5u;
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    dma_bench_run();
+    CHECK(cb.calls == 1u && cb.status == KW_OK);
+    cb_clear();
+    /* it takes nothing any more: the DMAGO stays pending, and no later start gives it a program */
+    M->dbg_delay = PL330M_FOREVER;
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_ETIMEOUT && prog(COPY)[0] == 0u);
+    CHECK(kw_dma_status(DMA, COPY, NULL) == KW_OK && M->gos == 1u);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_ETIMEOUT && prog(COPY)[0] == 0u);
+    CHECK(launch(RX_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 0u, 0u) == KW_ETIMEOUT);
+    unmap_both(&b);
+    n = M->loads;
+    take_now(NULL);                             /* the late start of a transfer whose buffers are gone */
+    dma_bench_run();
+    CHECK(M->gos == 2u && M->loads == n && M->ch[COPY].state == PL330M_STOPPED && cb.calls == 0u);
+    CHECK(kw_sim_violations == 0u);
+
+    /* the DMAGO is taken at every register access of the start from the one behind it on */
+    for (n = 1u; n < 400u && never == 0u; n++) {
+        M->dbg_delay = PL330M_FOREVER;
+        b = map_both(256u);
+        cb_clear();
+        kw_sim_at_access(n, take_now, NULL);
+        r = launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u);
+        CHECK(r == KW_OK || r == KW_ETIMEOUT);
+        if (r == KW_OK) {
+            in_time++;
+            dma_bench_run();
+            CHECK(cb.calls == 1u && cb.status == KW_OK && dma_bench_written() == 256u);
+        }
+        never += M->dbg_busy;                   /* the hook has come before the DMAGO or not at all */
+        late += r != KW_OK && !M->dbg_busy;
+        unmap_both(&b);
+        left = M->loads;
+        kw_sim_at_access(1u, NULL, NULL);
+        take_now(NULL);
+        dma_bench_run();
+        CHECK(M->loads == left && dma_bench_refused() == 0u && M->ch[COPY].state == PL330M_STOPPED);
+        if (n < 10u && in_time == 0u)
+            never = 0u;
+    }
+    CHECK(in_time > 10u && late > 0u && never != 0u);
+    finish();
+}
+
+static void refuse_go(void *arg) { (void)arg; pl330_preset_manager_fault(M); }
+
+/* The manager thread refuses the DMAGO. */
+static void test_manager_fault(void)
+{
+    struct suite_bus b;
+    uint32_t n, refused = 0u;
+
+    custom(common);
+    claim(COPY, 0u);
+    b = map_both(256u);
+    for (n = 1u; n < 12u; n++) {
+        kw_sim_at_access(n, refuse_go, NULL);
+        cb_clear();
+        if (launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_EIO) {
+            refused++;
+            CHECK(kw_dma_status(DMA, COPY, NULL) == KW_OK && M->mgr_state == PL330M_STOPPED);
+            dma_bench_run();
+            CHECK(cb.calls == 0u);
+        }
+        dma_bench_run();
+        kw_sim_at_access(1u, NULL, NULL);
+        pl330_debug_take(M);
+        M->mgr_state = PL330M_STOPPED;
+        CHECK(kw_dma_stop(DMA, COPY, NULL) == KW_OK);
+    }
+    CHECK(refused != 0u);
+    unmap_both(&b);
+    finish();
+}
+
+/* ---- faults of a channel ------------------------------------------------------------------------------------------------ */
+static void no_abort_line(struct pl330_model *m) { m->irq_abort = 0u; }
+
+static void test_channel_fault(void)
+{
+    struct suite_bus b;
+    uint32_t side, left = 0x5A5Au;
+
+    custom(common);
+    claim(COPY, 0u);
+    for (side = 0u; side < 2u; side++) {
+        b = map_both(256u);
+        cb_clear();
+        dma_bench_fail((side == 0u ? b.src : b.dst) + 100u, 4u);
+        CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+        dma_bench_run();
+        dma_bench_fail(0u, 0u);
+        CHECK(cb.calls == 1u && cb.status == KW_EIO && M->ch[COPY].state == PL330M_STOPPED && dma_bench_line() == 0);
+#if KW_CFG_DRIVER_DEBUG
+        /* the model clears the fault type with the kill: the driver has looked before */
+        CHECK(data()->fault[0] == (side == 0u ? PL330M_F_READ : PL330M_F_WRITE) && M->ch[COPY].ftr == 0u);
+        CHECK(prog(COPY)[data()->fault[1] - data()->prog_bus] == (side == 0u ? 0x04u : 0x08u));
+#endif
+        unmap_both(&b);
+    }
+    finish();
+    /* nobody hears irq_abort: the time-out of the consumer finds the fault */
+    bench_pl330_prepare = no_abort_line;
+    custom(common);
+    bench_pl330_prepare = NULL;
+    claim(COPY, 0u);
+    b = map_both(256u);
+    dma_bench_fail(b.dst + 100u, 4u);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    dma_bench_run();
+    CHECK(cb.calls == 0u && kw_dma_status(DMA, COPY, NULL) == KW_DMA_BUSY && M->ch[COPY].state == PL330M_FAULTING);
+    CHECK(kw_dma_stop(DMA, COPY, &left) == KW_EIO && left == 0x5A5Au && M->ch[COPY].state == PL330M_STOPPED);
+    dma_bench_fail(0u, 0u);
+    unmap_both(&b);
+    finish();
+    /* the program cannot be fetched */
+    custom(common);
+    claim(COPY, 0u);
+    b = map_both(256u);
+    dma_bench_fail(data()->prog_bus, 64u);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    dma_bench_run();
+    CHECK(cb.calls == 1u && cb.status == KW_EIO);
+    dma_bench_fail(0u, 0u);
+    unmap_both(&b);
+    finish();
+}
+
+/* Faults that cannot be removed, of two channels at once: each consumer hears of its own once, the handler does not wait for
+ * the debug interface again and again, and the line goes off for good. */
+static void test_stuck_fault(void)
+{
+    struct suite_bus b;
+    uint64_t t0;
+
+    custom(common);
+    claim(COPY, 0u);
+    claim(RX_CHAN, 0u);
+    b = map_both(256u);
+    dma_bench_fail(b.src, 4u);
+    pl330_budget(M, 0u);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    CHECK(launch(RX_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    M->dbg_delay = PL330M_FOREVER;
+    dma_bench_run();
+    kw_sim_time_advance(1u);
+    dma_bench_fail(0u, 0u);
+    CHECK(cb.calls == 2u && cb.status == KW_EIO && dma_bench_line() == 1);
+    CHECK(kw_irq_spurious == 1u);               /* irq_abort */
+    t0 = kw_sim_time_us();
+    CHECK(DMA->drv->isr(DMA) == 0 && kw_sim_time_us() - t0 <= KW_CFG_DMA_TIMEOUT_US / 10u);
+    unmap_both(&b);
+    b = map_both(256u);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_EBUSY && cb.calls == 2u);
+    take_now(NULL);                             /* it answers again */
+    dma_bench_run();
+    cb_clear();
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK && kw_dma_wait(DMA, COPY, 1000u) == KW_OK && cb.calls == 1u);
+    unmap_both(&b);
+    CHECK(arrived(256u, 320u));
+    finish();
+}
+
+/* ---- the end of a program ------------------------------------------------------------------------------------------------- */
+static uint32_t clears_running;
+static void at_clear(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
+{
+    (void)arg; (void)width; (void)value;
+    if (is_write && addr == KW_DT_DMA0_REG_BASE + 0x02Cu && M->ch[COPY].state != PL330M_STOPPED)
+        clears_running++;
+}
+
+static void test_end(void)
+{
+    static const uint32_t delay[] = { 0u, 3u, 7u, 12u, 30u };
+    struct suite_bus b;
+    uint32_t i, k;
+
+    custom(common);
+    claim(COPY, 0u);
+    for (i = 0u; i < sizeof delay / sizeof delay[0]; i++) {
+        M->end_delay = delay[i];
+        b = map_both(256u);
+        for (k = 0u; k < 3u; k++) {             /* each start follows the callback at once */
+            cb_clear();
+            CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+            while (cb.calls == 0u && kw_sim_time_us() < 100000u)
+                kw_sim_time_advance(1u);
+            CHECK(cb.calls == 1u && cb.status == KW_OK);
+        }
+        unmap_both(&b);
+        CHECK(arrived(256u, 320u));
+    }
+    /* the DMAEND never ends */
+    M->end_delay = PL330M_FOREVER;
+    b = map_both(256u);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    dma_bench_run();
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_EBUSY);
+    M->ch[COPY].delay = M->end_delay = 1u;
+    dma_bench_run();
+    /* an event is dropped when nothing can raise it again */
+    clears_running = 0u;
+    dma_bench_hold(1);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    M->end_delay = 5u;
+    while ((M->ris & 1u) == 0u && kw_sim_time_us() < 200000u)
+        kw_sim_time_advance(1u);
+    kw_sim_watch(at_clear, NULL);
+    CHECK(M->ch[COPY].state == PL330M_COMPLETING && kw_dma_stop(DMA, COPY, &k) == KW_OK && k == 0u);
+    kw_sim_watch(NULL, NULL);
+    CHECK(clears_running == 0u && M->ris == 0u);
+    dma_bench_hold(0);
+    unmap_both(&b);
+    finish();
+}
+
+/* ---- how much is left: a stop at every instruction ------------------------------------------------------------------------ */
+/* The kill is taken `later` ticks after it was asked for, and the thread goes on until then. The buffers are the same for all
+ * stops, so the address registers always start with the end of the transfer before. */
+static void stops(uint32_t dir, uint32_t units, uint32_t burst, uint32_t later)
+{
+    const uint32_t chan = chan_of(dir), len = 4u * units, one = 4u * (burst != 0u ? burst : 1u);
+    uint32_t k, left = len, now, written, at_start = 0u, complete = 0u;
+    struct suite_bus b = map_both(len);
+
+    M->step = 1u;
+    dma_bench_hold(1);
+    for (k = 0u; complete < 3u && k < 400u; k++) {
+        M->dbg_delay = 0u;
+        cb_clear();
+        CHECK(launch(chan, dir, &b, 4u, burst, 0u) == KW_OK);
+        for (now = 0u; now < k; now++)
+            kw_sim_time_advance(1u);
+        CHECK(kw_dma_status(DMA, chan, &now) == KW_DMA_BUSY && now <= len);
+        written = dma_bench_written();
+        CHECK(dir == KW_DMA_MEM_TO_DEV || now == len - written);
+        M->dbg_delay = later;
+        left = 0x5A5Au;
+        CHECK(kw_dma_stop(DMA, chan, &left) == KW_OK && left <= len && cb.calls == 0u && (M->ris & M->inten) == 0u);
+        written = dma_bench_written();
+        if (dir == KW_DMA_MEM_TO_DEV)           /* a burst that was loaded may have been written, too, but it is not promised */
+            CHECK(len - left <= written && written <= len - left + one);
+        else
+            CHECK(written == len - left);
+        at_start += left == len;
+        complete += left == 0u;
+        CHECK(dir != KW_DMA_MEM_TO_DEV || left != 0u || written == len);
+    }
+    CHECK(complete == 3u && at_start >= (later > 4u ? 0u : 4u - later));
+    M->dbg_delay = 1u;
+    M->step = 64u;
+    dma_bench_hold(0);
+    unmap_both(&b);
+    CHECK(dir == KW_DMA_MEM_TO_DEV || arrived(len, len + 64u));
+}
+
+/* The same buffers again behind a transfer that is complete. The address registers show their end, as if everything were done,
+ * until the thread has executed its moves. */
+static void again(uint32_t dir)
+{
+    const uint32_t chan = chan_of(dir), len = 64u;
+    uint32_t k, now, left;
+    struct suite_bus b = map_both(len);
+
+    for (k = 0u; k < 5u; k++) {
+        M->step = 64u;
+        cb_clear();
+        CHECK(launch(chan, dir, &b, 4u, 4u, 0u) == KW_OK);
+        dma_bench_run();
+        CHECK(cb.calls == 1u && cb.status == KW_OK && dma_bench_written() == len);
+        M->step = 1u;
+        M->dbg_delay = 0u;
+        CHECK(launch(chan, dir, &b, 4u, 4u, 0u) == KW_OK);
+        for (now = 0u; now < k; now++)
+            kw_sim_time_advance(1u);
+        CHECK(kw_dma_status(DMA, chan, &now) == KW_DMA_BUSY && now == len);
+        CHECK(kw_dma_stop(DMA, chan, &left) == KW_OK && left == len && dma_bench_written() == 0u && cb.calls == 1u);
+        M->dbg_delay = 1u;
+    }
+    M->step = 64u;
+    unmap_both(&b);
+}
+
+static void test_stops(void)
+{
+    uint32_t dir, later;
+
+    custom(common);
+    take_all();
+    for (dir = KW_DMA_MEM_TO_MEM; dir <= KW_DMA_DEV_TO_MEM; dir++)
+        for (later = 0u; later < 6u; later++) {
+            stops(dir, 32u, 8u, later);
+            stops(dir, 35u, 8u, later);         /* with a tail of single units */
+            stops(dir, 7u, 1u, later);
+        }
+    for (dir = KW_DMA_MEM_TO_MEM; dir <= KW_DMA_DEV_TO_MEM; dir++)
+        again(dir);
+    finish();
+}
+
+/* The hardware has not confirmed a stop in time and does it later. */
+static void test_late_stop(void)
+{
+    uint32_t left = 0x5A5Au, later;
+    struct suite_bus b;
+
+    custom(common);
+    take_all();
+    b = map_both(256u);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    dma_bench_run();
+    CHECK(cb.calls == 1u);
+    /* the same buffers again, and not one instruction runs: the address register shows the end of the buffer, but nothing has
+     * been written */
+    for (later = 0u; later < 2u; later++) {
+        cb_clear();
+        pl330_budget(M, 0u);
+        CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+        if (later)
+            pl330_stuck(M, 1);                  /* the kill is taken, and Killing does not end */
+        else
+            M->dbg_delay = PL330M_FOREVER;      /* the kill is not taken */
+        CHECK(kw_dma_stop(DMA, COPY, &left) == KW_ETIMEOUT && left == 0x5A5Au);
+        CHECK(kw_dma_stop(DMA, COPY, &left) == KW_ETIMEOUT && left == 0x5A5Au);
+        pl330_stuck(M, 0);
+        take_now(NULL);
+        dma_bench_run();
+        CHECK(M->ch[COPY].state == PL330M_STOPPED && dma_bench_written() == 0u && cb.calls == 0u);
+        CHECK(kw_dma_stop(DMA, COPY, &left) == KW_OK && left == 256u);
+        left = 0x5A5Au;
+    }
+    /* the transfer ends while the stop gives up: its end is still reported, and only once */
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    M->dbg_delay = PL330M_FOREVER;
+    M->end_delay = 200u;
+    M->step = 1u;
+    dma_bench_hold(1);
+    M->dbg0 = 0x00010301u;                      /* the interface is busy with the kill of another channel, */
+    M->dbg_busy = 1u;                           /* which it does not take */
+    CHECK(kw_dma_stop(DMA, COPY, &left) == KW_ETIMEOUT && left == 0x5A5Au);
+    take_now(NULL);
+    dma_bench_run();
+    CHECK(cb.calls == 0u && dma_bench_written() == 256u && M->ch[COPY].state == PL330M_STOPPED);
+    dma_bench_hold(0);
+    CHECK(cb.calls == 1u && cb.status == KW_OK && kw_dma_status(DMA, COPY, NULL) == KW_OK);
+    CHECK(kw_dma_stop(DMA, COPY, &left) == KW_OK && left == 0u && cb.calls == 1u);
+    unmap_both(&b);
+    CHECK(arrived(256u, 320u));
+    finish();
+}
+
+/* ---- rings: the handler starts every round -------------------------------------------------------------------------------- */
+#if KW_CFG_DMA_CYCLIC
+static void test_rounds(void)
+{
+    struct suite_bus b;
+    uint32_t round, left = 0u, gos;
+
+    custom(common);
+    claim(RX_CHAN, dma_bench_caps.dev_req);
+    b = map_both(64u);
+    M->end_delay = 2u;
+    CHECK(launch(RX_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, KW_DMA_F_CYCLIC) == KW_OK);
+    for (round = 1u; round <= 5u; round++) {
+        dma_bench_run();
+        CHECK(cb.calls == round && cb.status == KW_OK && M->gos == round + 1u);
+        CHECK(kw_dma_status(DMA, RX_CHAN, &left) == KW_DMA_BUSY && left == 64u);
+        CHECK(dmadev_feed(&dma_bench_dev, src, 16u) == 16u);
+    }
+    /* between two rounds: the event is there, and nobody has served it */
+    dma_bench_hold(1);
+    dma_bench_run();
+    CHECK(cb.calls == 5u && (M->ris >> RX_CHAN & 1u) != 0u);
+    CHECK(kw_dma_stop(DMA, RX_CHAN, &left) == KW_OK && left == 0u && (M->ris >> RX_CHAN & 1u) == 0u);
+    gos = M->gos;
+    dma_bench_hold(0);
+    CHECK(dmadev_feed(&dma_bench_dev, src, 16u) == 16u);
+    dma_bench_run();
+    CHECK(cb.calls == 5u && M->gos == gos);
+    /* the next round cannot start: the ring ends with an error, and stays ended */
+    cb_clear();
+    CHECK(launch(RX_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, KW_DMA_F_CYCLIC) == KW_OK);
+    M->dbg_delay = PL330M_FOREVER;
+    dma_bench_run();
+    CHECK(cb.calls == 2u && cb.status == KW_EIO && kw_dma_status(DMA, RX_CHAN, NULL) == KW_EIO);
+    unmap_both(&b);
+    take_now(NULL);
+    CHECK(dmadev_feed(&dma_bench_dev, src, 16u) == 16u);
+    dma_bench_run();
+    CHECK(cb.calls == 2u && dma_bench_refused() == 0u && M->ch[RX_CHAN].state == PL330M_STOPPED);
+    finish();
+}
+#else
+static void test_rounds(void) { }
+#endif
+
+void dma_bench_extra(void)
+{
+    test_golden();
+    test_sweep();
+    test_limit();
+    test_together();
+    test_builds();
+    test_quirks();
+    test_leftovers();
+    test_debug();
+    test_manager_fault();
+    test_channel_fault();
+    test_stuck_fault();
+    test_end();
+    test_stops();
+    test_late_stop();
+    test_rounds();
+}

@@ -1,0 +1,14 @@
+/*
+ * The DMA-330 of the Cortex-M0 program beside this file: an overlay of boards/emu_m0/board.dts. tests/emu/test_dma_pl330_m0.py
+ * attaches the C model at this address. The program polls: it does not enable the line.
+ */
+/ {
+	soc {
+		dma0: dma@40020000 {
+			compatible = "arm,pl330";
+			reg = <0x40020000 0x1000>;
+			interrupts = <10 1>;
+			#dma-cells = <2>;
+		};
+	};
+};

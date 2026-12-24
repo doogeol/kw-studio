@@ -1,0 +1,17 @@
+{
+  "doc": "Arm CoreLink DMA-330 (PL330). reg: the register window that matches the security state of the manager thread (through the non-secure window of a secure manager every register reads 0 and the driver reports KW_ENODEV). dmas = <&node CHANNEL PERIPHERAL-REQUEST-INTERFACE>. interrupts: the lines of events 0 .. channels-1 (event n serves channel n) and irq_abort, or the one line the SoC combines them into. arm,pl330-broken-no-flushp: the request interface does not answer DMAFLUSHP, do not emit it. arm,pl330-periph-burst: the peripherals raise burst requests only.",
+  "compatible": "arm,pl330",
+  "driver": "pl330",
+  "class": "dma",
+  "cells": {"dma": 2},
+  "sources": ["dma/pl330.c"],
+  "header": "dma/pl330.h",
+  "data": "struct pl330_data",
+  "isr": true,
+  "fields": [
+    {"name": "res", "type": "res", "optional": true},
+    {"name": "flags", "type": "flags", "width": "u8",
+     "bits": [["arm,pl330-broken-no-flushp", "NO_FLUSHP"], ["arm,pl330-periph-burst", "PERIPH_BURST"]]}
+  ],
+  "ignore": ["dma-channels", "dma-requests"]
+}

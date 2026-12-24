@@ -128,9 +128,9 @@ class Derived(unittest.TestCase):
             'header': 'serial/acme_uart.h', 'data': 'struct acme_uart_data', 'isr': True, 'fields': [
                 {'name': 'res', 'type': 'res'}, {'name': 'fifo', 'type': 'u16', 'prop': 'acme,fifo', 'default': 16},
                 {'name': 'version', 'type': 'u8', 'by-compatible': {'acme,uart': 1, 'acme,uart-2': 2}}]}))
-        self.put('acme/drivers/serial/acme_uart.h', '#ifndef ACME_UART_H\n#define ACME_UART_H\n#include <stdint.h>\nstruct acme_uart_data {\n'
-                 '    uint32_t lost;\n};\n#endif\n')
-        self.put('acme/drivers/serial/acme_uart.c', text_of(in_tree('drivers/serial/xuart.c')).replace('xuart', 'acme_uart'))
+        self.put('acme/drivers/serial/acme_uart.h', '#ifndef ACME_UART_H\n#define ACME_UART_H\n#include <kw/drivers/serial.h>\n'
+                 'struct acme_uart_data {\n    struct kw_serial_port port;\n};\n#endif\n')
+        self.put('acme/drivers/serial/acme_uart.c', text_of(in_tree('tests/devicetree/acme_uart.c')))
         return board
 
     def test_root_outside_the_tree(self):
@@ -150,8 +150,9 @@ class Derived(unittest.TestCase):
         self.assertIn('serial/xuart.c', sources)
         self.assertEqual(self.cmake_list('out', 'KW_DT_DRIVER_DIRS'), [self.path('acme/drivers')])
         include = self.compile('out', bindings, [self.path('acme/drivers')])
-        dt_run.must([dt_run.compiler(), *dt_run.WARN, '-I' + include, '-I' + in_tree('include'), '-include', 'kw/kw_config.h',
-                     '-DKW_CFG_NUM_CORES=1', '-c', self.path('acme/drivers/serial/acme_uart.c'), '-o', self.path('driver.o')])
+        dt_run.must([dt_run.compiler(), *dt_run.WARN, '-I' + include, '-I' + in_tree('include'), '-I' + self.path('acme/drivers'),
+                     '-include', 'kw/kw_config.h', '-DKW_CFG_NUM_CORES=1',
+                     '-c', self.path('acme/drivers/serial/acme_uart.c'), '-o', self.path('driver.o')])
         self.assertEqual(content(ROOT), before)
 
     def refused(self, board, socs, pattern):

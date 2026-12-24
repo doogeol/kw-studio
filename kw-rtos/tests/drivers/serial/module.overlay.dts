@@ -1,0 +1,12 @@
+/* A serial port whose driver comes later, in a module (test_serial_module.c). */
+/ {
+	aliases { late0 = &late0; };
+};
+
+&bus {
+	late0: serial@6000 {
+		compatible = "kw,sim-muart";
+		reg = <0x6000 0x10>;
+		interrupts = <12 1>;
+	};
+};

@@ -3,12 +3,16 @@
  * - worker threads: equal priority, any core -> round robin across all cores
  * - sensor actor:   pinned to core 1 (core 0 when there is no other), samples on
  *                   a periodic time event and publishes a pooled event
- * - logger actor:   subscribes to the samples
+ * - logger actor:   subscribes to the samples; a line on the console for every hundredth
  *
- * Boot flow, the one of every firmware: core 0 runs main(), creates the threads, starts the other cores with
- * kw_arch_start_secondaries() and enters the scheduler. No thread runs before that last call, on any core. */
+ * Boot flow, the one of every firmware: core 0 runs main(), brings the console up with kw_dev_init(0), creates the
+ * threads, starts the other cores with kw_arch_start_secondaries() and enters the scheduler. No thread runs before that
+ * last call, on any core. A board without a console runs the same demo in silence. */
+#include <kw/console.h>
+#include <kw/device.h>
 #include <kw/kw.h>
 #include <kw/kw_arch.h>
+#include <kw/kw_fault.h>
 #include <kw/kw_fw.h>
 
 /* Relative to the lowest, because a board chooses the number of levels. The sensor, whose samples have a period, comes
@@ -76,16 +80,45 @@ static int sensor_run(kw_actor_t *a, const kw_event_t *e)
     return KW_IGNORED;
 }
 
+#define LINE_EVERY 100u         /* samples: a line per second */
+
+static void print_sample(uint32_t n)
+{
+    char line[12];                      /* ten digits and the line feed */
+    uint32_t i = sizeof line;
+
+    line[--i] = '\n';
+    do {
+        line[--i] = (char)('0' + n % 10u);
+        n /= 10u;
+    } while (n != 0u);
+    kw_console_write("sample ", 7);
+    kw_console_write(line + i, sizeof line - i);
+}
+
 static int logger_run(kw_actor_t *a, const kw_event_t *e)
 {
     (void)a;
     if (e->sig == SIG_SAMPLE) {
         samples_received++;
         last_sample = ((const sample_evt_t *)e)->value;
+        if (last_sample % LINE_EVERY == 0u)
+            print_sample(last_sample);
         return KW_HANDLED;
     }
     return KW_IGNORED;
 }
+
+/* ---- a fault ----------------------------------------------------------- */
+#ifdef KW_DT_CONSOLE
+/* Prints the record. A thread that crashed ends, and the rest of the demo goes on. */
+int kw_fault_hook(const kw_fault_info_t *info)
+{
+    kw_fault_print(info, kw_console_fault_putc, NULL);
+    kw_console_fault_end();
+    return KW_FAULT_KILL_THREAD;
+}
+#endif
 
 /* ---- boot -------------------------------------------------------------- */
 int main(void)
@@ -93,6 +126,10 @@ int main(void)
     uint32_t i;
 
     kw_kernel_init();
+#if KW_CFG_DRIVER_MODEL
+    (void)kw_dev_init(0);               /* the console, and what it needs */
+#endif
+    kw_console_puts("kw-rtos smp_demo\n");
     kw_fw_init();
 
     kw_mutex_init(&stats_lock);

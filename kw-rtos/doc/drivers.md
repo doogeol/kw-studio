@@ -652,6 +652,20 @@ PL080, DMA-330, DMA-250 같은 DMA 컨트롤러는 클래스 `dma`의 장치이�
 
 이대로 쓴 드라이버가 `tests/drivers/dma/dmatest.c`이고, 클래스가 컨트롤러 드라이버에 바라는 것을 모두 갖춘 가장 작은 드라이버가 `tests/drivers/dma/simdma.c`다. 새 컨트롤러는 `tests/drivers/dma/dma_bench.h`의 벤치를 채워 공통 시험을 그대로 통과해야 한다.
 
+### DMA-330의 프로그램 읽기
+
+DMA-330(`arm,pl330`)에는 주소와 길이를 적는 레지스터가 없다. 채널마다 스레드가 하나 있어 메모리의 작은 프로그램을 실행하고, 드라이버가 전송마다 그 프로그램을 쓴다(`struct pl330_data`의 `prog[채널]`, 많아야 63바이트). 전송이 이상하면 디버거로 그 64바이트를 떠서 풀어 본다.
+
+```sh
+python3 scripts/kwpl330.py dis --base 0x20001240 prog.bin      # 명령을 한 줄씩. CPCn과 바로 비교할 수 있는 주소로
+python3 scripts/kwpl330.py check --chan 1 prog.bin             # 드라이버가 쓰는 형식이 맞는지, 무엇을 옮기는지
+```
+
+- `KW_CFG_DRIVER_DEBUG=1`이면 마지막 채널 오류의 종류(FTRn)와 그 명령의 주소(CPCn)가 `fault[]`에 남는다.
+- `probe`가 `KW_ENODEV`면 `reg`가 매니저 스레드의 보안 상태와 다른 창일 수 있다. 그 창에서는 모든 레지스터가 0으로 읽힌다.
+- 첫 요청에서 영원히 기다리면 요청 인터페이스가 `DMAFLUSHP`에 답하지 않는 것이다: `arm,pl330-broken-no-flushp;`. 주변장치가 버스트 요청만 내면 `arm,pl330-periph-burst;`를 준다. 이것이 빠지면 전송이 요청을 기다리지 않고 달려가 FIFO가 넘치거나 빈다.
+- 컨트롤러는 프로그램을 특권 명령 읽기로 가져간다. 데이터 RAM을 그렇게 읽을 수 없는 칩이면 모든 전송이 `KW_EIO`로 끝난다.
+
 ## 모듈로 싣는 드라이버
 
 드라이버를 펌웨어 대신 모듈에 넣을 수 있다 (`KW_CFG_DRIVER_MODULES=1`). 소스는 같다.

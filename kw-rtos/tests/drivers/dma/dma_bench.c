@@ -12,7 +12,10 @@ struct dmadev_model dma_bench_dev;
 static uint32_t fail_bus, fail_len, written, refused;
 
 /* ---- accesses of the controller to the bus ---- */
-static int fails(uint32_t addr, uint32_t len) { return addr < fail_bus + fail_len && fail_bus < addr + len; }
+static int fails(uint32_t addr, uint32_t len)
+{
+    return fail_len != 0u && addr < fail_bus + fail_len && fail_bus < addr + len;
+}
 
 static int count(int r, uint32_t bytes)
 {

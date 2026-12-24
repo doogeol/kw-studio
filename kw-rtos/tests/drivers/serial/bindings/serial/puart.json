@@ -1,0 +1,12 @@
+{
+  "doc": "the registers of the model UART behind a driver without interrupt operations",
+  "compatible": "kw,sim-puart",
+  "driver": "puart",
+  "class": "serial",
+  "sources": ["../tests/drivers/serial/serial_test_drv.c"],
+  "header": "../tests/drivers/serial/serial_test_drv.h",
+  "data": "struct puart_data",
+  "fields": [
+    {"name": "res", "type": "res", "clock": null}
+  ]
+}

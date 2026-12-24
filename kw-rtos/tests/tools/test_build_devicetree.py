@@ -124,7 +124,7 @@ class Derived(BuildSystem):
         return root
 
     def test_chip_with_a_driver_of_its_own(self):
-        uart = self.read('src/drivers/serial/xuart.c').replace('xuart', 'acme_uart')
+        uart = self.read('src/tests/devicetree/acme_uart.c')
         far = self.far({
             'soc/acme1/soc.cmake': 'set(KW_SOC_BASE kwref_arm)\n',
             'soc/acme1/soc.dtsi': '#include <kwref_arm/soc.dtsi>\n\n/delete-node/ &uart0;\n&{/soc} {\n\tuart0: serial@40020000 {\n\t\tcompatible = "acme,uart";\n'
@@ -133,7 +133,7 @@ class Derived(BuildSystem):
             'dts/bindings/serial/acme_uart.json': '{"compatible": "acme,uart", "driver": "acme_uart", "class": "serial",\n "sources": ["serial/acme_uart.c"],'
                                                   ' "header": "serial/acme_uart.h",\n "data": "struct acme_uart_data", "isr": true,\n "fields": ['
                                                   '{"name": "res", "type": "res"},\n  {"name": "baud", "type": "u32", "prop": "current-speed"}]}\n',
-            'drivers/serial/acme_uart.h': '#include <stdint.h>\nstruct acme_uart_data { uint32_t x; };\n',
+            'drivers/serial/acme_uart.h': '#include <kw/drivers/serial.h>\nstruct acme_uart_data { struct kw_serial_port port; };\n',
             'drivers/serial/acme_uart.c': uart})
         before, tree = tree_hash(self.src), self.at('gadget')
         self.expect(self.cmake(tree, '-DKW_BOARD=gadget', f'-DKW_EXTRA_ROOTS={far}'), 0, 'board ref_m3 <- gadget, SoC kwref_arm <- acme1')

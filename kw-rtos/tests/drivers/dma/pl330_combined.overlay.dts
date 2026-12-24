@@ -1,0 +1,16 @@
+/*
+ * A DMA-330 whose events and irq_abort share one line, on a clock that always runs.
+ */
+&bus {
+	dma0: dma@20000 {
+		compatible = "arm,pl330";
+		reg = <0x20000 0x1000>;
+		interrupts = <41 2>;
+		#dma-cells = <2>;		/* channel, peripheral request interface */
+	};
+};
+
+&dmatest0 {
+	dmas = <&dma0 6 0>, <&dma0 1 3>;
+	dma-names = "mem", "dev";
+};

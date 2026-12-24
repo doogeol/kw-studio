@@ -1,0 +1,18 @@
+# The Arm DMA-330. The areas differ in the build of the hardware, too: bench_pl330.c.
+include(${CMAKE_CURRENT_LIST_DIR}/dma.inc)
+set(pl330 ${dma_suite} bench_pl330.c test_pl330.c ${dma_models}/pl330_model.c ${dma_args})
+set(lines ${CMAKE_CURRENT_LIST_DIR}/pl330.overlay.dts)
+set(combined ${CMAKE_CURRENT_LIST_DIR}/pl330_combined.overlay.dts)
+set(small ${CMAKE_CURRENT_LIST_DIR}/pl330_small.overlay.dts)
+kw_add_host_test(dma_pl330 ${pl330} ${lines} CONFIG KW_CFG_DMA_CYCLIC=1 KW_CFG_DRIVER_DEBUG=1)
+kw_add_host_test(dma_pl330_min ${pl330} ${combined})
+kw_add_host_test(dma_pl330_l32 ${pl330} ${lines} CONFIG KW_CFG_DMA_CACHE_LINE=32)
+kw_add_host_test(dma_pl330_small ${pl330} ${combined} ${small} CONFIG KW_CFG_DMA_CHANNELS=4)
+
+# Negative controls. A peripheral that raises other requests than the consumer and the devicetree say; a stop that believes the
+# address register before the thread has loaded it; a program without the DMAFLUSHP that drops what the interface remembers.
+kw_add_host_test(dma_pl330_unpaced_control SOURCES unpaced_pl330.c ${KW_TEST_STUB_KERNEL} ${dma_bench} bench_pl330.c
+                 ${dma_models}/pl330_model.c ${dma_args} ${lines} EXPECT FAIL)
+set(driver ${KW_ROOT}/drivers/dma/pl330.c)
+kw_dma_control(dma_pl330_stale_control ${driver} "pc < PL330_PROG_BODY && a1 == a0" "pc == 1u && a1 == a0" ${pl330} ${lines})
+kw_dma_control(dma_pl330_flush_control ${driver} "(cfg->flags & PL330_F_NO_FLUSHP) == 0u" "0" ${pl330} ${lines})

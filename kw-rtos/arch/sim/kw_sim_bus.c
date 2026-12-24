@@ -127,6 +127,14 @@ int kw_sim_bus_map(const struct kw_sim_region *r)
     return ret;
 }
 
+void kw_sim_bus_call(void (*fn)(void *arg), void *arg)
+{
+    pthread_mutex_lock(&bus_mu);
+    fn(arg);
+    pthread_mutex_unlock(&bus_mu);
+    poll_irqs();
+}
+
 void kw_sim_bus_set_irq_poll(void (*poll)(void))
 {
     pthread_mutex_lock(&bus_mu);

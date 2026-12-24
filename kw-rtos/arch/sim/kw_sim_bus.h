@@ -32,6 +32,11 @@ int  kw_sim_bus_map(const struct kw_sim_region *r);
 /* The environment to give to the init function of a model that this bus hosts. */
 extern const struct kw_sim_env kw_sim_host_env;
 
+/* Runs fn(arg) as the bus runs the callback of a model: no other access or step of time is under way. Then, as after a
+ * register access, "interrupts may be pending now". For the far end of a model, bytes that arrive on a wire for example,
+ * while other threads use the bus. fn calls functions of models only, not the bus. */
+void kw_sim_bus_call(void (*fn)(void *arg), void *arg);
+
 /* ---- rule violations ---- */
 /* Number of broken rules since the reset: an unmapped address, an access across the end of a region, a bad width or
  * alignment (such a read gives all ones); DMA mapping errors; a device that touches memory not mapped for it; an

@@ -1,0 +1,71 @@
+/* Devices of tests/drivers/serial: an overlay of boards/sim/board.dts. */
+/ {
+	kw,placeholder;			/* the model UART is no real hardware */
+
+	aliases {
+		uart0 = &uart0;
+		uart1 = &uart1;
+		puart0 = &puart0;
+	};
+
+	chosen {
+		stdout-path = &uart0;
+	};
+};
+
+&bus {
+	uclk: clocks {
+		compatible = "kw,sim-uclk";
+		#clock-cells = <1>;
+	};
+
+	badclk: clocks-bad {
+		compatible = "kw,sim-uclk";
+		#clock-cells = <1>;
+		kw,broken;
+	};
+
+	uart0: serial@1000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x1000 0x10>;
+		interrupts = <4 1>;
+		clocks = <&uclk 0>;
+		current-speed = <115200>;
+	};
+
+	uart1: serial@2000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x2000 0x10>;
+		interrupts = <5 1>;
+		clocks = <&uclk 1>;
+		current-speed = <1000000>;
+		hw-flow-control;
+	};
+
+	/* Its clock controller fails: this port is never probed. */
+	uart2: serial@3000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x3000 0x10>;
+		interrupts = <6 1>;
+		clocks = <&badclk 0>;
+	};
+
+	/* Its clock is too slow for the speed: probe() fails. */
+	uart3: serial@4000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x4000 0x10>;
+		interrupts = <7 1>;
+		clocks = <&uclk 3>;
+		current-speed = <4000000>;
+	};
+
+	puart0: serial@5000 {
+		compatible = "kw,sim-puart";
+		reg = <0x5000 0x10>;
+	};
+
+	hook: hook {
+		compatible = "kw,sim-uhook";
+		interrupts = <3 0>;
+	};
+};

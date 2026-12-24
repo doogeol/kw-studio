@@ -1,0 +1,8 @@
+{
+  "doc": "an interrupt line that a test raises and whose handler is a function of the test",
+  "compatible": "kw,sim-uhook",
+  "driver": "uhook",
+  "class": "none",
+  "sources": ["../tests/drivers/serial/serial_test_drv.c"],
+  "isr": true
+}

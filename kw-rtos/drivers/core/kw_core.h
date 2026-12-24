@@ -1,4 +1,5 @@
-/* Shared by the files of drivers/core. Of the others only class "timer" uses it, for kw_dev_hold_mark(). */
+/* Shared by the files of drivers/core. Of the others only two class cores use it: "timer" for kw_dev_hold_mark(), "serial"
+ * for kw_core_lines_off(). */
 #ifndef KW_CORE_H
 #define KW_CORE_H
 
@@ -15,7 +16,7 @@ extern kw_spinlock_t kw_core_lock;
  * priority it does not have; then no line of the device is on. */
 int  kw_core_lines_on(const struct kw_device *dev);
 /* The interrupt lines of a device go off: masked, no handler running any
- * more, then the flag. Thread or boot context. */
+ * more, then the flag. Nothing to do if they are off already. Thread or boot context. */
 void kw_core_lines_off(const struct kw_device *dev);
 
 /* 1 if the device has an interrupt line, else 0. Any context. */

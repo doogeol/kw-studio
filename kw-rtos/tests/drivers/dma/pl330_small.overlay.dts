@@ -1,0 +1,6 @@
+/*
+ * Derived chip, behind pl330_combined.overlay.dts: a DMA-330 with four channels, so copies move to the highest one.
+ */
+&dmatest0 {
+	dmas = <&dma0 3 0>, <&dma0 1 3>;
+};
