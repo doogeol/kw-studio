@@ -3,19 +3,22 @@
 #define TEST_IMAGE_H
 
 #include "kw_internal.h"
+#include "../test_host.h"
 
 /* Ends the simulation with this exit code; the runner expects 0 unless it says otherwise. Any context. */
-static inline void __attribute__((noreturn)) finish(uint32_t code)
-{
-    *(volatile uint32_t *)(KW_SOC_CONSOLE_ADDR + 4) = code;
-    for (;;) { }
-}
+static inline void __attribute__((noreturn)) finish(uint32_t code) { test_exit(code); }
 
 /* The exit code of a fatal error is 0xF000 + its number. */
 #define FATAL_ENDS_THE_RUN \
     void kw_fatal_hook(int code, kw_thread_t *thread) { (void)thread; finish(0xF000u + (uint32_t)code); }
 
-/* Device line that the runners pend. Nothing on the board owns it. */
+/* Behind a stack: what an image with FPU and stack guard needs so that the guard takes no more than its 128 bytes
+ * (KW_CFG_MPU_STACK_GUARD in kw/kw_config.h). */
+#define TEST_STACK __attribute__((aligned(KW_ARCH_STACK_BASE_ALIGN)))
+
+/* Device line that the runners pend. Nothing on the board owns it. A build for another machine gives its own number. */
+#ifndef TEST_LINE
 #define TEST_LINE 3u
+#endif
 
 #endif /* TEST_IMAGE_H */

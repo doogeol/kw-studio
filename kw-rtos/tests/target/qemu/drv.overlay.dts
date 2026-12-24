@@ -1,0 +1,10 @@
+/* Both timers of the chip as devices of the test driver. */
+&timer0 {
+	compatible = "test,cmsdk-timer";
+	status = "okay";
+};
+
+&timer1 {
+	compatible = "test,cmsdk-timer";
+	status = "okay";
+};

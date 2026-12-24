@@ -63,6 +63,9 @@ if(KW_BOARD STREQUAL "emu_m0p")
       kern_test(kern_guard_${cores}_${frame} run_guard.py kern_guard_${cores}_${frame})
     endforeach()
   endforeach()
+  # A thread with too little stack for a switch goes, not the system: every room between the stack pointer and the guard.
+  kern_image(kern_edge edge.c 1)
+  kern_test(kern_edge run_checks.py kern_edge expect=failed_at:0,survived:392,removed:128)
   # The complete kernel with a guard that moves at every switch; the cores wait in the stub or in the image itself.
   kern_image(kern_app_2 app.c 2)
   foreach(scenario plain direct)
@@ -173,7 +176,7 @@ kern_test(kern_app_4_ipi600 run_checks.py kern_app_4_SWLOCK ipi=600 line=700)
 
 # ---- the memory of a module is quiet when the loader's functions say so
 foreach(cores 1 2 4)
-  kern_image(kern_range_${cores} range.c ${cores})
+  kern_image(kern_range_${cores} range.c ${cores} CONFIG KW_CFG_MODULES=1)
   foreach(schedule lockstep random)
     kern_test(kern_range_${cores}_${schedule} run_checks.py kern_range_${cores} schedule=${schedule}
               expect=rounds:24,stopped:24,left_locked:0,late:0,changed:0)

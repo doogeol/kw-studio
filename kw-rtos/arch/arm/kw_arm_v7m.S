@@ -6,6 +6,7 @@
 
     .section .text.PendSV_Handler, "ax", %progbits
     .global PendSV_Handler
+    .global kw_arm_switch_saved @ up to here kw_arm_fault() takes a fault as one of the thread
     .type PendSV_Handler, %function
     .thumb_func
 PendSV_Handler:
@@ -15,6 +16,7 @@ PendSV_Handler:
     it       eq
     vstmdbeq r0!, {s16-s31}     @ also performs the pending lazy save of s0-s15, fpscr
     stmdb    r0!, {r4-r11, lr}  @ EXC_RETURN is part of the thread context
+kw_arm_switch_saved:
     bl       kw_sched_swap      @ MSP is 8-byte aligned here, and lr is in the frame
     ldmia    r0!, {r4-r11, lr}
     tst      lr, #0x10
@@ -25,6 +27,7 @@ PendSV_Handler:
 #else
     mrs   r0, psp               @ r4-r11 | r0 r1 r2 r3 r12 lr pc xpsr
     stmdb r0!, {r4-r11}         @ the context is complete
+kw_arm_switch_saved:
     push  {r3, lr}              @ EXC_RETURN; keeps MSP 8-byte aligned
     bl    kw_sched_swap         @ r0 = sp of the thread to resume
     pop   {r3, lr}

@@ -1,0 +1,3 @@
+/* The two timers of the chip belong to the test programs: bench.c. */
+&timer0 { status = "okay"; };
+&timer1 { status = "okay"; };

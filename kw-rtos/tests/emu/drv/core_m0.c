@@ -5,6 +5,7 @@
 #include "kw/kw.h"
 #include "kw/arch/arm/sysreg.h"
 #include "kw/dma_map.h"
+#include "kw/kw_module.h"               /* kw_mod_base() */
 #include "kw/drv_arch.h"
 #include "devicetree_generated.h"
 #include "busmaster_model.h"            /* the registers of the bus master */
@@ -122,7 +123,6 @@ extern const char module_start[], module_end[];
 __attribute__((long_call)) int module_get(const struct kw_device *dev);
 __attribute__((long_call)) void module_put(const struct kw_device *dev);
 
-const void *kw_mod_base(const void *addr);      /* the loader to come declares it in kw/kw_module.h */
 const void *kw_mod_base(const void *addr)
 {
     return (const char *)addr >= module_start && (const char *)addr < module_end ? module_start : NULL;

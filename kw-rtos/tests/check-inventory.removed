@@ -45,3 +45,16 @@ kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN0_IRQ	a driver without 
 kw_irq_spurious == 2 && kw_irq_spurious_line == 200 && soc_irqs == 1	the dispatch is not called by hand for a device without a driver any more: its line is off (!line_is_on(KW_DT_DYN0_IRQ)); so one line less is counted
 kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && kw_dev_close(&f) == KW_OK	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
 ok == 254 && kw_dev_aon.state->refs == 255 && kw_dev_open(&kw_dev_aon, &g, 0) == KW_EBUSY && g.dev == NULL	the same with references only: ok == 255 && refs == 255, the next one KW_EBUSY
+# test_module_validation: a file of the format KWM1, which the loader no longer reads; the same cases with files of format 2 are in tests/subsys/module/test_module.c
+kw_mod_init(arena, sizeof(arena), 0x1234) == KW_OK	there is no build ID any more; kw_mod_init(arena, sizeof(arena)) == KW_OK in kw_test_area_init()
+kw_mod_load(file, sizeof(file), NULL) == KW_ENOEXEC	an image without code that can run: a file for another CPU kind is KW_EVERSION, an entry outside the text KW_ENOEXEC in test_header_fields()
+kw_mod_load(file, sizeof(file) - 1, NULL) == KW_ENOEXEC	test_damaged_files() loads every length but the right one
+kw_mod_load(file, 10, NULL) == KW_ENOEXEC	test_damaged_files() loads every length but the right one
+kw_mod_load(file, sizeof(file), NULL) == KW_ENOEXEC	a bad CRC: test_damaged_files() turns every single bit of a file
+kw_mod_load(file, sizeof(file), NULL) == KW_EVERSION	another kernel image is no reason to refuse a file any more; another CPU kind or format is KW_EVERSION in test_header_fields()
+kw_mod_load(file, sizeof(file), NULL) == KW_ENOEXEC	a bad magic: the first rows of test_header_fields()
+ld.got == sizeof(file) && ld.error == KW_OK	the fields of the loader object are private; test_fixups() loads in pieces of 1, 2, 3, 7, 64 and all bytes
+kw_mod_load_end(&ld, 0, NULL) == KW_EINVAL	load(f1, n, 0, 64, NULL) == KW_EINVAL in test_damaged_files()
+kw_mod_free_bytes() == free0	every test of test_module.c ends with this condition, as ALL_FREE()
+kw_mod_list(st, 2) == 0	state(name) == 0, which asks kw_mod_list(), after every module that is refused
+kw_mod_unload("nope") == KW_EINVAL	kw_mod_unload("nobody") == KW_EINVAL in test_drivers()

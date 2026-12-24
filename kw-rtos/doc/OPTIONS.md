@@ -18,7 +18,7 @@
 | `KW_CFG_IDLE_STACK_SIZE` | int | 96..65536 | 512 | Idle thread stack per core, bytes. |
 | `KW_CFG_CPU_HZ` | int | 1..4000000000 | 100000000u | Core clock: feeds SysTick and the busy wait. The highest rate the image can run at, at least 1 MHz. |
 | `KW_CFG_KERNEL_IRQ_PRIO` | int | 0..255 | 0 | 0: the kernel masks with PRIMASK. Else the BASEPRI value it masks with (ARMv7-M only); more urgent interrupts are never masked and must not call the kernel. The value must be representable by the priority bits the SoC implements (with 3 bits: a multiple of 0x20). |
-| `KW_CFG_MPU_STACK_GUARD` | bool | 0 or 1 | 0 | An MPU region over the low end of the running thread's stack: an overflow faults at once. Arm only. Needs a SoC whose cores have an MPU (KW_SOC_HAS_MPU): a Cortex-M0 never has one. |
+| `KW_CFG_MPU_STACK_GUARD` | bool | 0 or 1 | 0 | An MPU region over the low end of the running thread's stack: an overflow faults at once. Arm only. Needs a SoC whose cores have an MPU (KW_SOC_HAS_MPU): a Cortex-M0 never has one. Takes 32 bytes of every stack and up to 32 to reach their alignment, with KW_CFG_FPU 128 bytes and up to 124: align the stacks of such an image to 128 bytes. |
 | `KW_CFG_SWLOCK_VARIANT` | enum | KW_SWLOCK_ASYM, KW_SWLOCK_TURN, KW_SWLOCK_LITERAL | KW_SWLOCK_TURN | Software lock. TURN: every core gets in after a bounded number of others. ASYM: without the turn word, only core 0 is safe from starvation. LITERAL: every contender gives up (livelocks in step). |
 | `KW_CFG_SWLOCK_WORD_FLAGS` | bool | 0 or 1 | 1 | 1: one 32-bit flag word per core. 0: one byte per core in one word (up to 4 cores); only for RAM in which a byte store leaves the neighbouring bytes alone. |
 | `KW_CFG_KLOCK_FAIR` | bool | 0 or 1 | 1 or 0 (depends on other options) | 1: the kernel lock is a ticket lock (first come, first served). 0: a test-and-set word. |
@@ -52,7 +52,9 @@
 | `KW_CFG_FS_LOOKAHEAD` | int | 8..1024 | 16 | Free-block lookahead bitmap, bytes, a multiple of 8. |
 | `KW_CFG_FS_BLOCK_CYCLES` | int | -1..1000000 | 500 | Erase cycles before littlefs moves metadata to another block; -1: never. 0 is not allowed. |
 | `KW_CFG_FS_NAME_MAX` | int | 1..255 | 63 | Longest file name (LFS_NAME_MAX). Stored in the superblock: an existing volume keeps its value. |
-| `KW_CFG_MODULES` | bool | 0 or 1 | 0 | Loader for module files (component module). |
+| `KW_CFG_MODULES` | bool | 0 or 1 | 0 | Loadable modules: loader and registry (component module), and what kernel, drivers and shell need for an unload. |
+| `KW_CFG_MOD_KILL_WAIT_MS` | int | 1..10000 | 100 | Longest time that an unload waits for threads and work handlers of the module to end, milliseconds. |
+| `KW_CFG_MOD_APP_PRIO` | int | 0..255 | 255 | Priority of a program whose file names none; below KW_CFG_PRIO_LEVELS. 255: the lowest priority - 2. |
 | `KW_CFG_USERSPACE` | bool | 0 or 1 | 0 | User programs run unprivileged behind system calls. Not implemented yet: must be 0. |
 | `KW_CFG_DRIVER_MODEL` | bool | 0 or 1 | 1 | 1: driver objects, device states and tables, kw_dev_*, kw_irq_dispatch(). 0: a small firmware without devices leaves all of it out. |
 | `KW_CFG_DRIVER_MODULES` | bool | 0 or 1 | 0 | kw_driver_register() and friends: drivers that arrive in a loadable module. An image whose devicetree has a device that waits for one (DT_MODULES) must set it. |

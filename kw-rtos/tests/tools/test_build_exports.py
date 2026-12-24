@@ -263,6 +263,58 @@ int main(void)
             self.expect(run([sys.executable, '-B', kwmod, 'check', '--keys', self.at(used, 'images/k/sdk/exports.keys'),
                              self.at(made, 'tests/target/layout/prog.kwm')]), 0, 'prog.kwm: ok')
 
+    def test_image_with_the_loader(self):
+        """The loader, its shell commands and the whole table link for a target; a program that ends with exit() fits it."""
+        folder = 'tests/target/layout'
+        self.put(os.path.join(self.src, folder, 'loader.c'), '''#include "kw/kw.h"
+#include "kw/kw_module.h"
+#include "kw/kw_shell.h"
+int main(void);
+static uint32_t arena[1024];
+static kw_shell_t shell;
+static void put(void *ctx, char c) { (void)ctx; (void)c; }
+int main(void)
+{
+    static const kw_shell_io_t io = { 0, put, 0 };
+
+    kw_kernel_init();
+    (void)kw_mod_init(arena, sizeof(arena));
+    kw_shell_init(&shell, &io);
+    (void)kw_mod_shell_init(NULL);
+    kw_kernel_start();
+    return 0;
+}
+''')
+        self.put(os.path.join(self.src, folder, 'ends.c'), '''#include <stdlib.h>
+#include "kw/device.h"
+int last(const struct kw_device *dev);
+int last(const struct kw_device *dev) { return kw_dev_get(dev); }
+int main(int argc, char **argv)
+{
+    (void)argv;
+    if (last(kw_dev_find("console")) == KW_OK)
+        exit(argc);
+    return 0;
+}
+''')
+        text = f'''kw_add_image(l COMPONENTS {PARTS} fs littlefs shell fmt module SOURCES loader.c {HOST} KW_CFG_FS=1 KW_CFG_SHELL=1 EXPORTS ALL)
+kw_add_module(ends FIRMWARE l SOURCES ends.c KIND app STACK 512)
+'''
+        with self.edit(LAYOUT, text):
+            self.expect(self.cmake(self.at('l'), '-DKW_BOARD=emu_m0'), 0)
+            r = self.build(self.at('l'), 'l', 'ends')
+            self.expect(r, 0)
+        self.assertNotIn('abi-', r.text)                                    # the lines of the loader answer every note
+        self.assertLess({'exit', 'kw_mod_exit', 'kw_mod_unload', 'kw_shell_register', 'kw_fs_open', 'kw_dev_abi'}, self.table('l', 'l'))
+        self.assertNotIn('kw_mod_init', self.table('l', 'l'))
+        # kw_dev_get() finds its caller by the return address: a call, not a jump, although it is the last thing to do
+        r = run(['arm-none-eabi-objdump', '-d', '--disassemble=last', self.at('l', folder, 'ends.elf')])
+        self.assertRegex(r.text, r'\bblx\s+r\d')
+        self.assertNotRegex(r.text, r'\bbx\s+r[0-7]\b(?![\s\S]*\bblx\b)')
+        kwmod = os.path.join(SCRIPTS, 'kwmod.py')
+        r = run([sys.executable, '-B', kwmod, 'info', self.at('l', folder, 'ends.kwm'), '--keys', self.at('l', 'images/l/sdk/exports.keys')])
+        self.expect(r, 0, r'\bexit\b', 'kw_dev_abi')
+
     def test_same_bytes_in_two_directories(self):
         """Nothing of the build machine is in a file that is compared, loaded or committed."""
         other = self.at('another place')

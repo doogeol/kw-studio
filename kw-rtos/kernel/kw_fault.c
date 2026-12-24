@@ -25,7 +25,7 @@ int kw_fault_handle(kw_fault_info_t *f, int in_critical_section)
         uint32_t base = (uint32_t)(uintptr_t)t->stack_base;
         uint32_t top = base + t->stack_size;
         uint32_t addr;
-        int addr_low = kw_arch_fault_data_addr(f, &addr) && addr >= base - 256u && addr < base + 64u;
+        int addr_low = kw_arch_fault_data_addr(f, &addr) && addr >= base - 256u && addr < base + KW_ARCH_STACK_GUARD_END;
         if (f->sp < base + 64u || f->sp > top || addr_low || !f->frame_valid)
             f->stack_overflow = 1;
     }

@@ -1,0 +1,4 @@
+/* The Cortex-M7 on the V2M-MPS2: Arm application note AN500. Only what differs from <mps2/soc.dtsi>. */
+#include <mps2/soc.dtsi>
+
+&cpu0 { compatible = "arm,cortex-m7"; };

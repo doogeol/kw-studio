@@ -51,7 +51,11 @@
 #endif /* !KW_MODULE_BUILD */
 
 #define KW_ARCH_STACK_ALIGN      8
-#if KW_CFG_FPU
+#if KW_CFG_FPU && KW_CFG_MPU_STACK_GUARD        /* the guard: 128 bytes, aligned to that (kw_arm_mpu.c) */
+#define KW_ARCH_STACK_BASE_ALIGN 128
+#define KW_ARCH_STACK_GUARD_END  252
+#define KW_ARCH_STACK_MIN_WORDS  80
+#elif KW_CFG_FPU
 #define KW_ARCH_STACK_MIN_WORDS  72
 #else
 #define KW_ARCH_STACK_MIN_WORDS  32

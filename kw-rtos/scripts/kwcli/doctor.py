@@ -18,6 +18,7 @@ TOOLS = {
     'cc': (None, 'host tests (board sim)'),
     'arm-none-eabi-gcc': (None, 'boards with a cortex-* CPU'),
     'arm-none-eabi-addr2line': (None, 'source lines in "kw crash"'),
+    'qemu-system-arm': (None, '"kw run" and the tests on the boards qemu_*; nothing else needs it'),
     'RISC-V GCC': (None, 'boards with an rv32* CPU'),
     'clang': (None, 'syntax check of the RISC-V sources where there is no RISC-V GCC'),
     'git': (None, 'commit in the identity of an image, "kw affected --since", "kw release"'),

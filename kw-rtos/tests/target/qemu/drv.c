@@ -1,0 +1,89 @@
+/* The driver core on the real kernel with real interrupt lines: probe at boot, an operation that is polled there
+ * and one in a thread whose end comes as an interrupt while other threads run, time-out, two devices at once, suspend and resume, and a
+ * line whose handler finds nothing to do. */
+#include "../kernel/test_image.h"
+#include "devicetree_generated.h"
+#include "qtimer.h"
+
+#define ISER (*(volatile uint32_t *)0xE000E100u)
+#define US   25u                                /* cycles of the timers in a microsecond */
+#define DATA(dev) ((volatile struct qtimer_data *)(dev).data)
+
+/* The runner reads these. */
+KW_USED volatile uint32_t failed_at, others, runs[2];
+
+static kw_thread_t tmain, tother, tuser[2];
+static uint32_t smain[256], sother[96], suser[2][160];
+static const struct kw_device *const devs[2] = { &kw_dev_timer0, &kw_dev_timer1 };
+
+FATAL_ENDS_THE_RUN
+
+static void bad(uint32_t line)
+{
+    failed_at = line;
+    finish(line);
+}
+#define MUST(c) do { if (!(c)) bad(__LINE__); } while (0)
+
+static void other(void *arg)
+{
+    (void)arg;
+    for (;;)
+        others++;
+}
+
+static void user(void *arg)
+{
+    uint32_t n = (uint32_t)(uintptr_t)arg, i;
+
+    for (i = 0; i < 100u; i++) {
+        MUST(kw_test_run(devs[n], (37u + 11u * n + i) * US, 50000) == KW_OK);
+        runs[n]++;
+    }
+}
+
+static uint32_t on(uint32_t line) { return (ISER >> line) & 1u; }
+
+static void main_thread(void *arg)
+{
+    uint32_t before, i;
+
+    (void)arg;
+    MUST(kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_timer1) && on(8) && on(9));
+    /* The thread blocks: another one runs until the handler wakes this one from the vector of the line. */
+    before = others;
+    MUST(kw_test_run(&kw_dev_timer1, 3000u * US, 100000) == KW_OK);
+    MUST(others != before && DATA(kw_dev_timer1)->irqs == 1u && DATA(kw_dev_timer1)->polls == 0u && kw_drv_irq_missed == 0u);
+    /* A time-out, and the operation behind it is not ended by what is left of the first one. */
+    MUST(kw_test_run(&kw_dev_timer1, 30000u * US, 2000) == KW_ETIMEOUT);
+    MUST(kw_test_run(&kw_dev_timer1, 100u * US, 100000) == KW_OK && DATA(kw_dev_timer1)->irqs == 2u);
+    /* Two devices, two threads, two lines. */
+    for (i = 0; i < 2u; i++)
+        MUST(kw_thread_create(&tuser[i], "user", user, (void *)(uintptr_t)i, suser[i], sizeof(suser[i]), 5, KW_AFFINITY_ANY) == KW_OK);
+    for (i = 0; i < 2u; i++)
+        MUST(kw_thread_join(&tuser[i], KW_FOREVER) == KW_OK);
+    MUST(runs[0] == 100u && runs[1] == 100u && kw_drv_irq_missed == 0u && kw_irq_spurious == 0u);
+    /* Suspended: the lines are off, a call is refused; afterwards everything works again. */
+    MUST(kw_pm_suspend() == KW_OK && !on(8) && !on(9) && kw_test_run(&kw_dev_timer0, US, 1000) == KW_ENODEV);
+    MUST(kw_pm_resume() == 0 && on(8) && on(9) && kw_test_run(&kw_dev_timer0, 100u * US, 100000) == KW_OK);
+    /* A request that the handler does not serve: after KW_IRQ_IDLE_LIMIT runs the line goes off, and the system goes on. */
+    DATA(kw_dev_timer1)->deaf = 1;
+    MUST(kw_test_run(&kw_dev_timer1, 100u * US, 5000) == KW_ETIMEOUT);
+    MUST(kw_irq_spurious == 1u && kw_irq_spurious_line == 9u && !on(9) && on(8));
+    MUST(kw_test_run(&kw_dev_timer0, 100u * US, 100000) == KW_OK);
+    finish(0);
+}
+
+int main(void)
+{
+    kw_kernel_init();
+    /* Boot context: interrupts masked, nothing schedules, so the end of the operation is polled. */
+    MUST(kw_dev_init(0) == 0 && kw_dev_is_ready(&kw_dev_timer0) && kw_dev_is_ready(&kw_dev_timer1));
+    MUST(kw_test_run(&kw_dev_timer0, 200u * US, 100000) == KW_OK);
+    MUST(DATA(kw_dev_timer0)->polls == 1u && DATA(kw_dev_timer0)->irqs == 0u);
+    (void)kw_thread_create(&tmain, "main", main_thread, NULL, smain, sizeof(smain), 4, KW_AFFINITY_ANY);
+    (void)kw_thread_create(&tother, "other", other, NULL, sother, sizeof(sother), 9, KW_AFFINITY_ANY);
+    (void)kw_arch_start_secondaries();
+    kw_kernel_start();
+    return 0;
+}

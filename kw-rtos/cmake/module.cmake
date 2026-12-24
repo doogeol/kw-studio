@@ -191,8 +191,10 @@ function(kw_add_module name)
 
   # A module is one relocatable block: no sections per function (they only add padding), addresses in whole
   # 32-bit words (Arm) or formed PC-relatively (RISC-V), no linker relaxation.
+  # No tail calls: the driver core knows the caller of kw_dev_get() and kw_dev_put() by the return address, and after a tail
+  # call that is the caller of the module.
   set(compile -DKW_MODULE_BUILD=1 -fno-function-sections -fno-data-sections -fno-common -fno-pic
-              -fno-unwind-tables -fno-asynchronous-unwind-tables)
+              -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-optimize-sibling-calls)
   set(link -nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T${sdk}/kwmod.ld -Wl,--no-warn-rwx-segments
            -Wl,--fatal-warnings)
   if(cpu MATCHES "^rv32")

@@ -197,17 +197,8 @@ int kw_fs_read_file(kw_fs_t *fs, const char *path, void *buf, uint32_t max);
  * content. */
 int kw_fs_write_file(kw_fs_t *fs, const char *path, const void *buf, uint32_t size);
 
-/* ---- modules stored as files (needs subsys/module/kw_module.c) --------- */
-/* Load the .kwm file `path`: a driver module is started, a program is run in a thread of its own. `arg` goes to its
- * entry function. KW_OK, or the result of the file system or of the module loader (kw/kw_module.h). */
-int kw_fs_load_module(kw_fs_t *fs, const char *path, void *arg);
-
-/* Load every *.kwm in the directory `dir`, without argument (e.g. at boot). Returns how many were loaded, or a negative
- * result if the directory cannot be opened. */
-int kw_fs_load_modules(kw_fs_t *fs, const char *dir);
-
 /* ---- shell commands (needs subsys/shell/kw_shell.c) -------------------- */
-/* Adds ls, cat, rm, mv, mkdir, df, put and load to the shell. They work on `fs`; a second call names another file
+/* Adds ls, cat, rm, mv, mkdir, df and put to the shell. They work on `fs`; a second call names another file
  * system. KW_OK, or KW_EINVAL for NULL. Thread context, or before the scheduler starts. */
 int kw_fs_shell_init(kw_fs_t *fs);
 

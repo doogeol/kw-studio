@@ -22,6 +22,18 @@ endif()
 kw_boards_of_soc(emu_m0 kw_boards)                     # every board that runs on scripts/kwemu
 list(JOIN kw_boards "," kw_boards)
 set(emu ${kwbuild} --boards ${kw_boards} --keep-going)
+# The boards that run on QEMU. QEMU is optional: without it check-all leaves them out.
+kw_boards_of_soc(mps2 kw_boards)
+list(JOIN kw_boards "," kw_boards)
+set(qemu ${kwbuild} --boards ${kw_boards} --keep-going --target check-qemu)
+set(qemu_of_all)
+find_program(KW_QEMU_ARM qemu-system-arm)
+mark_as_advanced(KW_QEMU_ARM)
+if(KW_QEMU_ARM)
+  set(qemu_of_all COMMAND ${qemu})
+else()
+  message(STATUS "kw-rtos: no qemu-system-arm: check-all leaves out the tests of the boards ${kw_boards}")
+endif()
 set(all ${kwbuild} --boards all --keep-going)
 set(sizes ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py report)
 set(ctest ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} --no-tests=error --output-on-failure)
@@ -42,6 +54,7 @@ add_custom_target(check-emu                            # the simulator itself fi
   COMMAND ${ctest} -L "^emu(-self)?$"
   COMMAND ${emu} --target check-emu
   USES_TERMINAL VERBATIM)
+add_custom_target(check-qemu COMMAND ${qemu} USES_TERMINAL VERBATIM)      # Cortex-M3, M4F and M7F code on QEMU
 
 # The generated documents, which are committed.
 add_custom_target(doc-sizes
@@ -58,6 +71,7 @@ add_custom_target(doc-options
 add_custom_target(check-all
   COMMAND ${ctest}
   COMMAND ${emu} --target check-emu
+  ${qemu_of_all}
   COMMAND ${all}
   COMMAND ${sizes} ${KW_ROOT}/build/summary.json
   USES_TERMINAL VERBATIM)

@@ -1,0 +1,9 @@
+{
+  "doc": "device whose driver is in a module: for the tests of the module loader",
+  "compatible": "kw,sim-moddev",
+  "driver": "moddev",
+  "class": "none",
+  "sources": ["../tests/subsys/module/test_module.c"],
+  "isr": false,
+  "fields": []
+}

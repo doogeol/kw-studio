@@ -3,8 +3,7 @@
 #include <string.h>
 #include "kw/kw_arch.h"
 #include "kw/boot_share.h"
-
-#define REG(addr) (*(volatile uint32_t *)(addr))
+#include "../test_host.h"
 
 /* Size of the block at the base of data RAM, by the text of the boot contract and not by the header. */
 #define BOOT_SHARE_SIZE ((48u + 12u * (KW_DT_NUM_CPUS - 1u) + 7u) & ~7u)
@@ -58,8 +57,9 @@ int main(void)
 #endif
     bad |= (at(&shared_word) < at(__kw_shared_start) || at(&shared_word) >= at(__kw_shared_end)) << 13;
     for (i = 0; !bad && text[i]; i++)
-        REG(KW_SOC_CONSOLE_ADDR) = (uint8_t)text[i];
-    REG(KW_SOC_CONSOLE_ADDR + 4u) = bad;                    /* ends the run */
+        test_putc(text[i]);
+    if (initialised)                                        /* always; the compiler does not know it */
+        test_exit(bad);
     kw_kernel_start();                                      /* not reached: refers to the kernel */
     return 0;
 }

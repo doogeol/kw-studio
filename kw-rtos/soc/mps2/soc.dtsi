@@ -1,0 +1,129 @@
+/*
+ * What the chips in the FPGA of Arm's board V2M-MPS2 have in common: one Cortex-M core and the peripherals of the
+ * Cortex-M System Design Kit (CMSDK). Which core, and what differs with it, is in the soc.dtsi of the derived chips.
+ *
+ * These numbers are not placeholders. Sources:
+ *   AN385  Arm DAI 0385D, Cortex-M3 SMM on V2M-MPS2     table 3-1 memory map, 3-3 APB, 4-2 clocks, 5-1 interrupts
+ *   AN386  Arm DAI 0386C, Cortex-M4 SMM on V2M-MPS2     the same tables
+ *   AN500  Arm DAI 0500B, Cortex-M7 SMM on V2M-MPS2+    the same tables
+ *   CMSDK  Arm DDI 0479D, Cortex-M System Design Kit    4.2 APB timer, 4.3 APB UART, 4.4 dual timer
+ * QEMU has the three as machines mps2-an385, mps2-an386 and mps2-an500.
+ *
+ * A device is off until a board enables it.
+ */
+#include "armv7-m.dtsi"
+
+&nvic {
+	/* The notes do not say it. 3 is the least that ARMv7-M allows (DDI 0403, B1.5.4), so it is right whatever the
+	 * chip has: further bits stay 0. QEMU has 8. */
+	arm,num-irq-priority-bits = <3>;
+};
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		kw,code-ram = &ssram1;
+		kw,data-ram = &ssram23;
+		kw,loader-ram-size = <0x4000>;	/* as on the other boards; QEMU and the MPS2 load without a loader in RAM */
+		kw,irq-lines = <32>;
+	};
+
+	/* The core starts here: the board controller of the MPS2 maps this RAM to address 0 (zbt_boot_ctrl). It lies in
+	 * the region Code and is used as program memory. There is no other place for a program, so no kw,rom. */
+	ssram1: memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x400000>;		/* 4 MB (ZBTSRAM 1), seen a second time at 0x00400000 */
+	};
+
+	ssram23: memory@20000000 {
+		device_type = "memory";
+		reg = <0x20000000 0x400000>;		/* 4 MB (ZBTSRAM 2 and 3), seen a second time at 0x20400000 */
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 { reg = <0>; };		/* compatible: the derived chip */
+	};
+
+	/* SYSCLK: clock of the core and of the APB peripherals. */
+	sysclk: clock-25000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <25000000>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* Priorities (second cell) are the choice of this file, not a fact of the chip: 0 most urgent .. 7. */
+		timer0: timer@40000000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40000000 0x1000>;
+			interrupts = <8 3>;
+			clocks = <&sysclk>;
+			status = "disabled";
+		};
+
+		timer1: timer@40001000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40001000 0x1000>;
+			interrupts = <9 3>;
+			clocks = <&sysclk>;
+			status = "disabled";
+		};
+
+		/* Line 12, one for the overrun of the UARTs 0, 1 and 2 together, belongs to no node: a line has one device.
+		 * An overrun is seen in the STATE register as well. */
+		uart0: serial@40004000 {
+			compatible = "arm,cmsdk-uart";
+			reg = <0x40004000 0x1000>;
+			interrupts = <0 4>, <1 4>;
+			interrupt-names = "rx", "tx";
+			clocks = <&sysclk>;
+			status = "disabled";
+		};
+
+		uart1: serial@40005000 {
+			compatible = "arm,cmsdk-uart";
+			reg = <0x40005000 0x1000>;
+			interrupts = <2 4>, <3 4>;
+			interrupt-names = "rx", "tx";
+			clocks = <&sysclk>;
+			status = "disabled";
+		};
+
+		uart2: serial@40006000 {
+			compatible = "arm,cmsdk-uart";
+			reg = <0x40006000 0x1000>;
+			interrupts = <4 4>, <5 4>;
+			interrupt-names = "rx", "tx";
+			clocks = <&sysclk>;
+			status = "disabled";
+		};
+
+		uart3: serial@40007000 {
+			compatible = "arm,cmsdk-uart";
+			reg = <0x40007000 0x1000>;
+			interrupts = <18 4>, <19 4>;
+			interrupt-names = "rx", "tx";
+			clocks = <&sysclk>;
+			status = "disabled";
+		};
+
+		uart4: serial@40009000 {
+			compatible = "arm,cmsdk-uart";
+			reg = <0x40009000 0x1000>;
+			interrupts = <20 4>, <21 4>;
+			interrupt-names = "rx", "tx";
+			clocks = <&sysclk>;
+			status = "disabled";
+		};
+	};
+};

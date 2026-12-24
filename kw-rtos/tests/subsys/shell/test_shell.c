@@ -49,6 +49,53 @@ static void sh_victim(void *arg)
         kw_thread_sleep(1000);
 }
 
+static kw_mutex_t kept;
+static volatile int keep;
+
+/* Holds a mutex while keep is set, then sleeps for ever. */
+static void sh_keeper(void *arg)
+{
+    (void)arg;
+    CHECK(kw_mutex_lock(&kept, KW_FOREVER) == KW_OK);
+    while (keep)
+        kw_thread_sleep(1);
+    CHECK(kw_mutex_unlock(&kept) == KW_OK);
+    for (;;)
+        kw_thread_sleep(1000);
+}
+
+static void sh_waiter(void *arg)
+{
+    (void)arg;
+    if (kw_mutex_lock(&kept, KW_FOREVER) == KW_OK)
+        kw_mutex_unlock(&kept);
+}
+
+/* kill refuses a thread that holds a mutex, contended or not: nobody could ever unlock it. */
+static void kill_and_mutexes(void)
+{
+    kw_thread_t *k, *w;
+    const char *o;
+
+    kw_mutex_init(&kept);
+    keep = 1;
+    k = spawn("keeper", sh_keeper, NULL, 15, KW_AFFINITY_ANY);
+    kw_thread_sleep(3);
+    o = sh_type("kill keeper\n");
+    CHECK(strstr(o, "error: keeper holds a mutex") && !strstr(o, "ok"));
+    CHECK(kept.owner == k && kw_thread_state(k) != KW_THREAD_DEAD);
+    w = spawn("kwaiter", sh_waiter, NULL, 14, KW_AFFINITY_ANY);
+    kw_thread_sleep(3);
+    o = sh_type("kill keeper\n");
+    CHECK(strstr(o, "error: keeper holds a mutex") && kept.owner == k);
+    keep = 0;
+    CHECK(kw_thread_join(w, 2000) == KW_OK);
+    kw_thread_sleep(3);
+    o = sh_type("kill keeper\n");                          /* it has none any more */
+    CHECK(strstr(o, "ok") && kw_thread_join(k, 2000) == KW_OK);
+    CHECK(kw_mutex_lock(&kept, KW_NO_WAIT) == KW_OK && kw_mutex_unlock(&kept) == KW_OK);
+}
+
 static void test_shell(void)
 {
     static uint8_t arena[2048] __attribute__((aligned(8)));
@@ -58,7 +105,8 @@ static void test_shell(void)
     const char *o;
     int i;
 
-    kw_mod_init(arena, sizeof(arena), 0x1234);
+    kw_mod_init(arena, sizeof(arena));
+    kw_mod_shell_init(NULL);
     kw_pipe_init(&sh_in, sh_in_buf, sizeof(sh_in_buf));
     kw_shell_init(&shell, &io);
     CHECK(kw_shell_start(&shell, shell_stack, sizeof(shell_stack), 6) == KW_OK);
@@ -127,6 +175,7 @@ static void test_shell(void)
     CHECK(!strstr(o, "victim"));
     o = sh_type("kill 12345678\n");                         /* stale / made-up ID */
     CHECK(strstr(o, "no such thread"));
+    kill_and_mutexes();
 
     /* Registered commands. */
     CHECK(kw_shell_register(&extra) == KW_OK);

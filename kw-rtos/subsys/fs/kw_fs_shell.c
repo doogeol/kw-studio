@@ -1,55 +1,8 @@
-/* kw-rtos file system add-ons: loading modules from files, and shell
- * commands (ls, cat, rm, mv, mkdir, df, put, load). */
+/* kw-rtos file system: shell commands (ls, cat, rm, mv, mkdir, df, put). Those for module files (load, run) are in
+ * subsys/module/kw_module_shell.c. */
 #include <string.h>
 #include "kw/kw_fs.h"
-#include "kw/kw_module.h"
 #include "kw/kw_shell.h"
-
-/* ---- modules stored as files ------------------------------------------- */
-int kw_fs_load_module(kw_fs_t *fs, const char *path, void *arg)
-{
-    kw_file_t file;
-    kw_mod_loader_t ld;
-    uint8_t buf[64];
-    int r, n = 0;
-
-    r = kw_fs_open(fs, &file, path, KW_FS_O_RDONLY);
-    if (r == KW_OK) {
-        kw_mod_load_begin(&ld);
-        while ((n = kw_fs_read(&file, buf, sizeof(buf))) > 0)
-            (void)kw_mod_load_write(&ld, buf, (uint32_t)n);
-        (void)kw_fs_close(&file);
-        /* A read error abandons the load; otherwise the loader decides. */
-        r = kw_mod_load_end(&ld, n == 0, arg);
-        if (n < 0)
-            r = n;
-    }
-    return r;
-}
-
-int kw_fs_load_modules(kw_fs_t *fs, const char *dir)
-{
-    kw_dir_t d;
-    kw_fs_dirent_t e;
-    char path[2 * LFS_NAME_MAX + 4];
-    int loaded = 0, r = kw_fs_opendir(fs, &d, dir);
-
-    if (r)
-        return r;
-    while (kw_fs_readdir(&d, &e) == 1) {
-        size_t len = strlen(e.name), dl = strlen(dir);
-        if (e.is_dir || len < 5 || strcmp(e.name + len - 4, ".kwm") != 0 ||
-            dl + len + 2 > sizeof(path))
-            continue;
-        memcpy(path, dir, dl);
-        path[dl] = '/';
-        memcpy(path + dl + 1, e.name, len + 1);
-        if (kw_fs_load_module(fs, path, NULL) == KW_OK)
-            loaded++;
-    }
-    (void)kw_fs_closedir(&d);
-    return loaded;
-}
 
 /* ---- shell commands ---------------------------------------------------- */
 static kw_fs_t *sh_fs;
@@ -69,10 +22,6 @@ static int fail(kw_shell_t *sh, int r)
         msg = "invalid path";
     else if (r == KW_EBUSY)
         msg = "directory not empty";
-    else if (r == KW_ENOEXEC)
-        msg = "not a valid module";
-    else if (r == KW_EVERSION)
-        msg = "module built for another kernel image";
     else if (r == KW_ENOMEM)
         msg = "out of memory";
     kw_shell_printf(sh, "error: %s (%d)\n", msg, r);
@@ -215,20 +164,6 @@ static int cmd_put(kw_shell_t *sh, int argc, char **argv)
     return KW_OK;
 }
 
-static int cmd_load(kw_shell_t *sh, int argc, char **argv)
-{
-    uint32_t arg = 0;
-    const char *p;
-
-    if (argc < 2 || argc > 3) {
-        kw_shell_puts(sh, "usage: load <file.kwm> [app argument]\n");
-        return KW_EINVAL;
-    }
-    for (p = argc == 3 ? argv[2] : ""; *p >= '0' && *p <= '9'; p++)
-        arg = arg * 10 + (uint32_t)(*p - '0');
-    return done(sh, kw_fs_load_module(sh_fs, argv[1], (void *)(uintptr_t)arg));
-}
-
 static kw_shell_cmd_t fs_cmds[] = {
     { "ls",    "[dir]  list files",                          cmd_ls,    NULL },
     { "cat",   "<file>  print a file",                       cmd_cat,   NULL },
@@ -237,7 +172,6 @@ static kw_shell_cmd_t fs_cmds[] = {
     { "mkdir", "<dir>  create a directory",                  cmd_mkdir, NULL },
     { "df",    "file system usage",                          cmd_df,    NULL },
     { "put",   "<file> <size>  receive a file",              cmd_put,   NULL },
-    { "load",  "<file.kwm> [arg]  insmod / run from a file", cmd_load,  NULL },
 };
 
 int kw_fs_shell_init(kw_fs_t *fs)

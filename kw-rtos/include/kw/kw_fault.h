@@ -40,7 +40,8 @@ typedef struct kw_fault_info {
 #else   /* Arm and the simulation */
 typedef struct kw_fault_info {
     uint32_t r0, r1, r2, r3, r12, lr, pc, xpsr;     /* at the fault, if frame_valid */
-    uint32_t sp;                /* stack pointer before the exception */
+    uint32_t sp;                /* stack pointer before the exception; of a thread whose registers did not fit when it
+                                 * was switched away, the one that the switch needed */
     uint32_t cfsr, hfsr, mmfar, bfar;               /* fault status registers; 0 on ARMv6-M, which has none */
     uint32_t exc_return;
     kw_thread_t *thread;        /* thread that was running, NULL in early boot */

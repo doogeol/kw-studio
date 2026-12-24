@@ -8,6 +8,17 @@ static void parked(void)                /* where a killed thread is sent until P
     for (;;) { }
 }
 
+void PendSV_Handler(void);
+extern const char kw_arm_switch_saved[];
+
+/* Did the switch handler fault while it saved the registers of the thread behind the frame of the CPU? Then the stack of
+ * the thread ends there (stack guard, or no memory below it), and it is the thread that has to go: PendSV is the least
+ * urgent exception, so nothing but thread code lies under it. */
+static int in_switch_save(uint32_t pc)
+{
+    return pc >= ((uint32_t)(uintptr_t)PendSV_Handler & ~1u) && pc < (uint32_t)(uintptr_t)kw_arm_switch_saved;
+}
+
 #if KW_ARM_V6M
 /* ARMv6-M does not say whether stacking failed: is the frame where a frame can be? */
 static int frame_in(const uint32_t *frame, const kw_thread_t *t, uint32_t core, int on_psp)
@@ -31,7 +42,14 @@ KW_USED uint32_t kw_arm_fault(uint32_t *frame, uint32_t exc_return)
 {
     kw_fault_info_t f;
     uint32_t core = kw_arch_core_id(), mask, ipsr, i, below = 32u;
+    uint32_t *entry = NULL, entry_return = exc_return;  /* of the switch handler, if it could not save the thread */
     kw_thread_t *t = kw_cpu_ptr(core)->current;
+
+    if (!(exc_return & 8u) && in_switch_save(frame[6])) {
+        entry = frame;                  /* the record is that of the thread: where it stood when the switch came */
+        exc_return = entry[5];
+        __asm volatile("mrs %0, psp" : "=r"(frame));
+    }
 
     for (i = 0; i < sizeof(f); i++)
         ((volatile uint8_t *)&f)[i] = 0;
@@ -57,6 +75,8 @@ KW_USED uint32_t kw_arm_fault(uint32_t *frame, uint32_t exc_return)
 #if KW_CFG_FPU
     if (!(exc_return & 0x10u))
         below = 104u;                   /* s0-s15, fpscr and a pad word above the 8 words */
+    if (!f.frame_valid)
+        SCB_FPCCR &= ~1u;               /* LSPACT: no lazy save into a frame that is not there, whatever the hook does */
 #endif
 #endif
     f.sp = (uint32_t)(uintptr_t)frame + below;
@@ -64,6 +84,12 @@ KW_USED uint32_t kw_arm_fault(uint32_t *frame, uint32_t exc_return)
         for (i = 0; i < 8; i++)
             (&f.r0)[i] = frame[i];      /* r0 r1 r2 r3 r12 lr pc xpsr */
         f.sp += (frame[7] >> 9) & 1u ? 4u : 0u;     /* the pad word of an 8-byte aligned frame */
+    }
+    if (entry) {                        /* what the switch needed: below the end of the stack */
+        f.sp = (uint32_t)(uintptr_t)frame - 32u;
+#if KW_CFG_FPU
+        f.sp -= exc_return & 0x10u ? 4u : 68u;
+#endif
     }
 
     if (kw_fault_handle(&f, mask != 0 || ipsr < 3u) == KW_FAULT_KILL_THREAD) {
@@ -76,14 +102,20 @@ KW_USED uint32_t kw_arm_fault(uint32_t *frame, uint32_t exc_return)
         park[6] = (uint32_t)(uintptr_t)parked & ~1u;
         park[7] = 0x01000000u;          /* xpsr: Thumb */
         __asm volatile("msr psp, %0" : : "r"(park));
-#if KW_CFG_FPU
-        SCB_FPCCR &= ~1u;               /* LSPACT: no lazy save into the dead frame */
-#endif
 #if !KW_ARM_V6M
         SCB_CFSR = f.cfsr;              /* write one to clear */
         SCB_HFSR = f.hfsr;
 #endif
         (void)kw_thread_abort(t);       /* DEAD; pends the switch on this core */
+        if (entry) {                    /* the switch handler starts again, with the fresh frame */
+            entry[5] = 0xFFFFFFFDu;
+            entry[6] = (uint32_t)(uintptr_t)PendSV_Handler & ~1u;
+            entry[7] &= ~0x0600FC00u;   /* not in the middle of an IT block or of a store of several registers */
+            return entry_return;        /* an open lazy save is that of `entry` itself */
+        }
+#if KW_CFG_FPU
+        SCB_FPCCR &= ~1u;               /* LSPACT: no lazy save into the dead frame */
+#endif
         return 0xFFFFFFFDu;             /* thread mode, PSP, frame without FP registers */
     }
     kw_fatal_hook(4, f.thread);

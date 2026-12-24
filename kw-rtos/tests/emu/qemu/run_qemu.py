@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Runs test firmware (tests/target/) on QEMU and compares what it leaves behind.
+
+  run_qemu.py MACHINE FIRMWARE.elf [name=value ...]
+    MACHINE         of qemu-system-arm: mps2-an385, mps2-an386, mps2-an500
+    shift=<n>[,<n>...]  one run each; an instruction takes 2^n ns, so the ticks fall on other instructions. Default 5: 32 ns,
+                    nearly the 40 ns of the 25 MHz of these machines
+    ram=no          the data RAM in use is not filled with 0xA5 before the start (QEMU would fill it again at every reset)
+    block=<field>:<value>[,...]     information block of the stage before (kw/boot_share.h) with these fields; the CRC fits,
+                    unless crc is among them. block=no: none. Default: a valid block of a chip with one core
+    entry=reset     the CPU starts at kw_reset, not through a vector table at address 0: for an image in another place
+    exit=<code>     exit code that the firmware must write (default 0)
+    expect=<symbol>:<value>[,...]   32-bit variables of the firmware and the values they must have at the end; <symbol>
+                    may be an array element, a[1]; the value + means "not 0", <n and >n a comparison
+    text=<text>     what the firmware must have written to the console of the host, \\n for a line end
+    stack=no        do not judge how much of the handler and idle stacks was used
+    limit=<s>       seconds of CPU that QEMU may take, default 20 (a run takes less than 1)
+
+Time in the machine is counted in instructions (-icount), not in seconds: a run gives the same result on a slow or a paused
+computer. One process, one thread, no network, no display; its process group ends with the script.
+
+Exit status: 0 good, 1 bad, 77 no qemu-system-arm."""
+import os
+import re
+import resource
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'scripts'))
+from kwemu.elf import Elf                                                       # noqa: E402
+
+QEMU = 'qemu-system-arm'
+NAMES = ('shift', 'ram', 'block', 'entry', 'exit', 'expect', 'text', 'stack', 'limit')
+FILL = 0xA5                                                                     # of RAM before the start
+STACKS = ('kw_arch_hstack', 'kw_arm_istack')
+INFO = 4                                                                        # information block: kw/boot_share.h
+INFO_FIELDS = {'version': (0, 4), 'rom': (4, 4), 'medium': (8, 1), 'reset': (9, 1), 'cores': (10, 1), 'flags': (11, 1),
+               'bl1_how': (13, 1), 'fw_how': (15, 1), 'clk_hz': (24, 4), 'crc': (28, 4)}
+INFO_USUAL = {'version': 1, 'rom': 0x4B7F0001, 'medium': 4, 'reset': 1, 'cores': 1, 'fw_how': 4}
+WALL = 900                                                                      # seconds: a paused process is not a hung one
+
+
+class Image:
+    """An ELF file of the build with its load image, facts (KW_DT_*) and options (without KW_CFG_)."""
+
+    def __init__(self, path):
+        folder = os.path.dirname(os.path.abspath(path))
+        self.name = os.path.basename(path)[:-4]
+        self.load, self.elf = os.path.abspath(path)[:-4] + '.bin', Elf(path)
+        with open(os.path.join(folder, 'gen', 'devicetree_facts.h'), encoding='utf-8') as f:
+            self.facts = {n: int(v, 0) for n, v in re.findall(r'^#define (KW_DT_\w+)\s+(0x[0-9a-fA-F]+|\d+)', f.read(), re.M)}
+        with open(os.path.join(folder, 'kw_autoconf.cmake'), encoding='utf-8') as f:
+            text = dict(re.findall(r'set\(CFG_(\w+) "([^"]*)"\)', f.read()))
+        self.options = {n: int(v) if re.fullmatch(r'-?\d+', v) else v for n, v in text.items()}
+
+
+def info_block(fields):
+    block = bytearray(32)
+    for name, value in {**INFO_USUAL, **fields}.items():
+        at, size = INFO_FIELDS[name]
+        block[at:at + size] = value.to_bytes(size, 'little')
+    if 'crc' not in fields:
+        block[28:] = struct.pack('<I', zlib.crc32(bytes(block[:28])))
+    return bytes(block)
+
+
+def qemu(machine, shift, folder, more, cpu_limit):
+    """Runs the machine in `folder`. Returns (exit status or the reason of the end, output)."""
+    command = [QEMU, '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-parallel', 'none',
+               '-nic', 'none', '-icount', f'shift={shift},sleep=off', '-semihosting-config', 'enable=on,target=native,arg=save',
+               *more]
+
+    def limits():
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit + 1))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+    with open(os.path.join(folder, 'output'), 'w+b') as out:
+        child = subprocess.Popen(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                 start_new_session=True, preexec_fn=limits)
+
+        def end(*_):
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, lambda *_: (end(), sys.exit(1)))
+        try:
+            status = child.wait(WALL)
+        except subprocess.TimeoutExpired:
+            status = f'no end within {WALL} s'
+        finally:
+            end()
+            child.wait()
+        out.seek(0)
+        text = out.read(65536).decode(errors='replace')
+    if status in (-signal.SIGXCPU, -signal.SIGKILL):
+        status = f'no end within {cpu_limit} s of CPU time'
+    return status, text
+
+
+def compare(have, want):
+    if want == '+':
+        return have != 0
+    if want[0] in '<>':
+        return have < int(want[1:], 0) if want[0] == '<' else have > int(want[1:], 0)
+    return have == int(want, 0)
+
+
+def one_run(machine, image, options, shift):
+    """Returns (list of what is wrong, text about the run)."""
+    base, table = image.facts['KW_DT_DATA_RAM_BASE'], image.elf.symbol('kw_vectors')
+    wrong, seen = [], []
+    with tempfile.TemporaryDirectory(prefix='kwqemu-') as folder:
+        more = ['-device', f'loader,file={image.load},addr={table:#x},force-raw=on']
+        in_use = image.elf.symbol('__kw_data_free_start') - base
+        before = bytearray([FILL]) * in_use if options.get('ram') != 'no' else bytearray()
+        if options.get('block') != 'no' and before:
+            fields = {n: int(v, 0) for n, v in (x.split(':') for x in filter(None, options.get('block', '').split(',')))}
+            before[INFO:INFO + 32] = info_block(fields)
+        if before:
+            with open(os.path.join(folder, 'before'), 'wb') as f:
+                f.write(before)
+            more += ['-device', f'loader,file=before,addr={base:#x},force-raw=on']
+        if options.get('entry') == 'reset':
+            more += ['-device', f'loader,addr={image.elf.symbol("kw_reset") | 1:#x},cpu-num=0']
+        status, text = qemu(machine, shift, folder, more, int(options.get('limit', '20')))
+        try:
+            with open(os.path.join(folder, 'ram'), 'rb') as f:
+                ram = f.read()
+            with open(os.path.join(folder, 'end'), 'rb') as f:
+                code, msp, psp, control, ipsr, vtor, ccr, shcsr = struct.unpack('<8I', f.read())
+        except (OSError, struct.error):
+            return [f'the firmware did not end: {status if isinstance(status, str) else f"exit status {status}"}; output: '
+                    f'{text[-600:]!r}'], ''
+
+    def var(name, index=0):
+        at = image.elf.symbol(name)
+        at = None if at is None else at + 4 * index - base
+        return None if at is None or not 0 <= at <= len(ram) - 4 else struct.unpack_from('<i', ram, at)[0]
+
+    want = int(options.get('exit', '0'), 0)
+    if code != want:
+        record = image.elf.symbol('kw_last_fault')
+        fault = f'; last fault: {ram[record - base:record - base + 84].hex()}' if record and var('kw_fault_count') else ''
+        wrong.append(f'exit code {code:#x}, not {want:#x}{fault}')
+    if vtor != table:
+        wrong.append(f'VTOR is {vtor:#x}, the vector table at {table:#x}')
+    size, top = image.options['HANDLER_STACK_SIZE'], image.elf.symbol('kw_arch_hstack') + image.options['HANDLER_STACK_SIZE']
+    if not top - size < msp <= top:
+        wrong.append(f'MSP {msp:#x} is not in the handler stack {top - size:#x}..{top:#x}')
+    if options.get('text') is not None and options['text'].replace('\\n', '\n') not in text:
+        wrong.append(f'the output is {text[-300:]!r}')
+    if before:
+        for name in STACKS:
+            at = image.elf.symbol(name)
+            if at is None:
+                continue
+            whole = image.elf.sizes[name]
+            data = ram[at - base:at - base + whole]
+            used = whole - next((i for i, x in enumerate(data) if x != FILL), whole)
+            seen.append(f'{name} {used}/{whole}')
+            if used > 0.75 * whole and options.get('stack') != 'no':
+                wrong.append(f'{used} of {whole} bytes of {name} were used')
+    for item in filter(None, options.get('expect', '').split(',')):
+        name, index, value = re.fullmatch(r'(\w+)(?:\[(\d+)\])?:(\+|[<>]?-?\w+)', item).groups()
+        have = var(name, int(index or 0))
+        if have is None:
+            wrong.append(f'{name}: no such variable')
+            continue
+        seen.append(f'{item.split(":")[0]} = {have}')
+        if not compare(have, value):
+            wrong.append(f'{item.split(":")[0]} is {have}, expected {value}')
+    return wrong, f'exit code {code:#x}; {", ".join(seen)}'
+
+
+def main(args):
+    options = dict(x.split('=', 1) for x in args[2:] if '=' in x)
+    if len(args) < 2 or len(options) != len(args) - 2 or not set(options) <= set(NAMES):
+        print(__doc__)
+        return 2
+    if not shutil.which(QEMU):
+        print(f'no {QEMU}')
+        return 77
+    image, bad = Image(args[1]), 0
+    for shift in options.get('shift', '5').split(','):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        wrong, text = one_run(args[0], image, options, int(shift))
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+        for line in wrong:
+            print(f'  {line}')
+        print(f'{"FAILED" if wrong else "ok    "} {image.name} on {args[0]}, shift {shift}, {cpu:.2f} s: {text}', flush=True)
+        bad += bool(wrong)
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

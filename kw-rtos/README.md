@@ -15,7 +15,7 @@
 | 소프트웨어 락, 락 IP를 쓰는 커널 | PC 시뮬레이션에서 1/2/3/4/16코어 통과 (`check-backends` 타깃). 소프트웨어 락의 규칙은 2~4코어의 모든 상태를 모델로 확인했다 (`tests/emu/kwlockmc.py`). 락 IP는 레지스터 사양이 없어 모델뿐이다 |
 | 드라이버 코어 | 합성 하드웨어로 호스트에서 시험하고(스레드 하나, 여러 스레드의 경쟁), 같은 소스를 Cortex-M0 기계어로 `scripts/kwemu`에서 돌려 통과 (`check`, `check-emu` 타깃). 두 시험 모두 커널 대신 대역을 쓴다. 실제 커널과 함께 돌리는 것은 아래 시험에서 주인 없는 인터럽트 선 하나뿐이다 |
 | Cortex-M0, M0+ 포트 | 커널 전체를 기계어로 시뮬레이터(`scripts/kwemu`)에서 돌려 통과 (`check-emu` 타깃): 1~4코어, 소프트웨어 락과 락 셀, 실행 순서 세 가지, 코어 시작의 여러 상황(이전 부팅의 찌꺼기, 늦게 오는 코어, 없는 코어), 락 포화, 인터럽트 선, 폴트 난 스레드 제거, M0+의 스택 가드. `smp_demo`도 리셋부터 돈다 |
-| Cortex-M3, M4, M7 포트 | `arm-none-eabi-gcc`로 컴파일, 링크, 이미지 검사만 했다 (`arm`, `boards` 타깃). **이 CPU 전용 코드(문맥 전환, BASEPRI, FPU 문맥, `LDREX`/`STREX`, MPU, 캐시)는 한 번도 실행해 보지 못했다** |
+| Cortex-M3, M4F, M7F 포트 | 한 코어로 QEMU(`mps2-an385`, `an386`, `an500`)에서 돌려 통과 (`check-qemu` 타깃): 호스트의 커널 스위트와 커널 전체, 폴트 기록, `BASEPRI`, FPU 문맥, MPU 스택 가드, `LDREX`/`STREX`, 드라이버 코어. 결함을 심어 시험이 찾아내는지도 본다. **QEMU로 알 수 없는 것**: 캐시, 장벽, 사이클 수, 여러 코어 ([doc/qemu.md](doc/qemu.md)) |
 | 링커 스크립트와 시작 코드 | 시뮬레이터에서 통과 (`check-emu` 타깃). 시작 코드는 모든 Cortex-M이 같은 소스를 쓴다. 벡터 표는 이미지마다 빌드할 때 검사한다 |
 | RISC-V 포트 (`arch/riscv/`, `soc/kwref_rv32/`, `boards/ref_rv32/`) | **코드만 있다. 한 번도 어셈블하지 못했고 CPU에서 돌려 보지도 못했다.** RISC-V 컴파일러가 없어서 C 파일은 clang으로 문법과 타입만 검사하고, 시작 코드와 트랩 코드는 해석기로 돌려 본다 (`tests/emu/test_riscv.py`). 타이머, 인터럽트 컨트롤러, 폴트 처리의 C 코드는 실행해 본 적이 없다. 이 보드는 `boards` 타깃과 `kwbuild.py --boards all`에 들어가지 않는다 |
 | 실제 하드웨어 동작 | **미검증.** 보드가 없어 실기에서 돌려 보지 못했다 |
@@ -107,7 +107,15 @@ cmake --build build/host-make --target arm
 | `arm` | `ref_m3` 보드의 이미지와 예제 모듈을 빌드하고 크기 표를 출력 (`arm-none-eabi-gcc` 필요) |
 | `boards` | 모든 보드를 빌드하고 결과를 한 표로 출력 (한 번도 돌려 보지 못한 `ref_rv32`는 뺀다) |
 | `check-emu` | Cortex-M0 시뮬레이터의 자체 테스트와, 그 위에서 도는 드라이버 코어 시험과 시험 펌웨어 |
+| `check-qemu` | Cortex-M3, M4F, M7F 기계어 시험을 QEMU에서 실행 (`qemu-system-arm` 필요) |
 | `check-all` | 모든 테스트, 모든 보드, 크기 표 (몇 분 걸린다) |
+
+**QEMU로 1분 안에 돌려 보기.** `qemu-system-arm`이 있으면 보드 없이 Cortex-M3 펌웨어를 돌린다. 자세한 것은 [doc/qemu.md](doc/qemu.md)에 있다.
+
+```sh
+python3 scripts/kw build qemu_m3 -t kern_suite_kernel
+python3 scripts/kw run qemu_m3 kern_suite_kernel
+```
 
 보드 하나만 직접 빌드할 때는 다음과 같이 한다.
 
@@ -353,29 +361,27 @@ static int st_running(kw_actor_t *a, const kw_event_t *e) {
 
 ## 동적 모듈 (insmod / rmmod / lsmod)
 
-펌웨어 이미지는 그대로 두고, 따로 빌드한 모듈을 실행 중에 RAM에 올려 실행한다. 모듈 파일(`.kwm`)은 ELF가 아니라 다음만 담은 작은 바이너리다.
+펌웨어 이미지는 그대로 두고, 따로 빌드한 모듈을 실행 중에 RAM에 올려 실행한다. 모듈 파일(`.kwm`, 형식 2)은 ELF가 아니라 다음만 담은 작은 바이너리다.
 
 | 구성 | 크기 | 내용 |
 |------|------|------|
-| 헤더 | 32바이트 | 매직, 커널 빌드 ID, 이미지/BSS 크기, 재배치 개수, CRC32 |
-| 이미지 | 가변 | 코드, 상수, 초기값 있는 데이터 |
-| 재배치 표 | 항목당 2바이트 | 로드 주소를 더해야 하는 워드의 위치 |
-
-예제 드라이버는 ELF 11,648바이트가 `.kwm` 428바이트가 된다.
+| 헤더와 이름 | 24 + 16바이트 | 형식, CPU 종류, 이미지/BSS/스택 크기, 진입 함수, 우선순위, 정렬 |
+| 이미지 | 가변, 128KB까지 | 코드, 상수, 초기값 있는 데이터 |
+| 고침 표 | 항목당 2바이트 | 로드 주소를 더할 워드와, 펌웨어 심볼의 주소를 받을 워드 |
+| CRC-32 | 4바이트 | 파일 전체 |
 
 **동작 원리**
 
-- 모듈은 주소 0 기준으로 링크한다. 모듈 내부 참조는 PC 상대 주소이거나 재배치 표에 오른 32비트 워드라서 **어느 주소에 올려도 실행된다.**
-- 커널 함수는 펌웨어 ELF의 주소로 직접 호출한다 (`--just-symbols`). 심볼 이름을 싣지 않으므로 파일이 작다.
-- 대신 모듈은 **그 펌웨어 이미지 전용**이다. 빌드 ID는 펌웨어의 모든 전역 심볼 이름과 주소의 CRC라서, 함수 하나라도 주소가 바뀌면 ID가 달라지고 로더가 `KW_EVERSION`으로 거부한다.
-- 로더는 CRC, 크기, 재배치 범위, 진입 함수 주소를 검사한 뒤에만 실행한다.
+- 모듈은 주소 0 기준으로 링크하고 **어느 주소에 올려도 실행된다.**
+- 펌웨어 심볼은 이름 대신 32비트 키로 적는다. 키는 이름, 선언, 선언이 쓰는 구조체의 해시다. 로더는 키를 펌웨어의 내보내기 표에서 찾아 주소를 채운다. 그래서 **펌웨어를 다시 빌드해도 모듈 파일은 그대로 쓴다.** 모듈이 쓰는 함수의 선언이 바뀌면 `KW_ENOSYM`으로 거절된다 ([빌드 설명서](doc/BUILD.md#모듈에-함수를-내보내기)).
+- 로더는 헤더의 모든 값과 고침 항목을 쓰기 전에 검사하고, CRC가 맞기 전에는 아무것도 실행하지 않는다.
 
 **두 종류**
 
 | 종류 | 선언 | 수명 |
 |------|------|------|
-| 상주 모듈 (드라이버) | `KW_MODULE(name, version, init, exit)` | 로드 시 `init()`, `kw_mod_unload` 시 `exit()`. 그 사이 계속 상주 |
-| 앱 | `KW_APP(name, version, main, stack, prio)` | `main()`이 자기 스레드에서 실행되고, 반환하면 메모리 회수 |
+| 상주 모듈 (드라이버) | `KW_MODULE(name, version, init, exit)` | 로드 시 `init()`, 언로드 시 `exit()`. 그 사이 계속 상주 |
+| 프로그램 | `int main(int argc, char **argv)` 또는 `KW_APP(name, version, main, stack, prio)` | 자기 스레드에서 실행된다. `main()`의 반환값이나 `exit(n)`이 종료 코드다 |
 
 ```c
 /* 모듈 소스 */
@@ -386,46 +392,38 @@ KW_MODULE("mydrv", 1, my_init, my_exit);
 
 ```c
 /* 펌웨어 쪽 */
-kw_mod_init(arena, sizeof(arena), build_id);
-kw_mod_load(file, size, NULL);          /* insmod, 또는 앱 실행 */
-kw_mod_list(status, 8);                 /* lsmod */
-kw_mod_unload("mydrv");                 /* rmmod */
+kw_mod_init(arena, sizeof(arena));                      /* 쓰기와 실행이 되는 RAM */
+kw_mod_load(file, size, argc, argv);                    /* insmod, 또는 프로그램 실행 */
+kw_mod_wait("prog", &code, KW_FOREVER);                 /* 프로그램이 끝나기를 기다리고 종료 코드를 받는다 */
+kw_mod_list(status, 8);                                 /* lsmod */
+kw_mod_unload("mydrv");                                 /* rmmod */
+kw_mod_shell_init(&fs);                                 /* 쉘 명령 lsmod insmod rmmod load run */
+kw_fs_load_modules(&fs, "/mod", report, NULL);          /* /mod/*.kwm 자동 로드. 거절된 파일마다 report() */
 ```
 
 UART처럼 조각으로 들어오는 경우 `kw_mod_load_begin` / `write` / `end`를 쓴다. 파일을 따로 저장하지 않고 받은 바이트를 바로 최종 위치에 쓴다.
 
-**빌드**
+**언로드**: 그 모듈의 장치 드라이버를 떼고(쓰는 곳이 있으면 `KW_EBUSY`, 아무것도 바뀌지 않는다) `exit()`를 부른 뒤, 모듈 메모리를 가리키는 콜백, 쉘 명령, 타이머, 작업, 스레드, 장치 참조, 열린 파일을 주소 범위로 찾아 없애고 메모리를 반납한다. `KW_CFG_MOD_KILL_WAIT_MS` 안에 끝나지 않는 것이 있으면(예: 펌웨어의 뮤텍스를 쥔 스레드) 메모리를 남겨 두고 `KW_ETIMEOUT`을 돌려준다. `lsmod`에 `stuck`으로 보이고, 다음 `kw_mod_reap()`이나 `kw_mod_unload()`가 다시 시도한다.
 
-```sh
-cmake --build build/host-make --target modules
-python3 scripts/kwmod_v1.py info build/ref_m3-make/samples/modules/hello_drv.kwm
-cmake --build build/host-make --target test-modules-unicorn
-```
-
-`modules`는 펌웨어(`modhost`)와 예제 모듈을 `build/ref_m3-make/samples/`에 만든다. `test-modules-unicorn`은 그것을 Cortex-M3 에뮬레이터에서 로드하고 실행하며, Python 패키지 `unicorn`이 필요하다 (`pip install unicorn`).
-
-지금 로더가 읽는 파일 형식은 KWM1이고 그 도구가 `kwmod_v1.py`다. `kwmod.py`는 펌웨어 심볼을 이름과 선언의 해시로 찾는 형식 2의 도구다. 빌드 쪽(`EXPORTS`, `kw_add_module()`)은 준비되었고([빌드 설명서](doc/BUILD.md#모듈에-함수를-내보내기)), 예제와 `modhost`는 로더가 바뀔 때 옮긴다.
-
-모듈 도구(`kwmod_v1.py`)와 `test-modules-unicorn`를 돌릴 파이썬은 `KW_PYTHON`으로 정한다 (예: `-DKW_PYTHON=/home/me/venv/bin/python`). 프로그램 이름이나 절대 경로를 준다.
-
-모듈 컴파일 옵션은 `-mlong-calls -mword-relocations`가 필수다. 펌웨어는 `--gc-sections` 없이 링크해야 모듈이 쓸 커널 함수가 빠지지 않는다. 전체 옵션은 `cmake/module_v1.cmake`(모듈)와 `samples/modhost/CMakeLists.txt`(펌웨어)를 참고한다.
+**빌드**: `kw_add_image(... EXPORTS ALL)`과 `kw_add_module()`을 쓴다 ([빌드 설명서](doc/BUILD.md#모듈에-함수를-내보내기)). 예제(`samples/modhost`, `samples/modules`)는 아직 옛 형식(KWM1, `kwmod_v1.py`)으로 빌드되며, 그 모듈 파일은 지금 로더가 거절한다. `test-modules-unicorn`도 예제를 옮길 때까지 통과하지 않는다. 모듈 도구를 돌릴 파이썬은 `KW_PYTHON`으로 정한다.
 
 **검증 범위**
 
-- 에뮬레이터(Unicorn)에서 실제 ARM 기계어로 확인: 서로 다른 5개 주소에 로드, 데이터/BSS/포인터 표/함수 포인터 표, 모듈에서 커널 호출, insmod/rmmod/lsmod, 참조 중 rmmod 거부, 조각 로드, 메모리 반환, 손상되거나 다른 커널용 이미지 거부.
-- 확인하지 못한 것: 에뮬레이터에는 인터럽트가 없어 스케줄러가 돌지 않는다. 앱 스레드는 테스트 스크립트가 대신 실행했다. **앱 종료 후 자동 회수와 실행 중인 앱의 rmmod는 실기에서 확인이 필요하다.**
+- 호스트 시뮬레이션, 1, 2, 4코어와 틱 없는 모드: 고침 표, 손상된 파일(모든 비트, 모든 길이), 헤더의 모든 항목, 프로그램의 인자와 종료 코드, 고정(`kw_mod_ref`), 잊고 남긴 타이머, 작업, 작업 큐, 쉘 명령, 열린 파일, 남이 쓰는 장치, 뮤텍스를 쥔 스레드, 네 스레드의 동시 로드와 언로드.
+- 무작위 파일을 로더와 따로 쓴 파이썬 모델에 함께 넣어 결과와 메모리를 바이트 단위로 비교한다 (`module.fuzz`).
+- 확인하지 못한 것: 실제 ARM 기계어로 된 형식 2 모듈의 로드와 실행, 캐시가 있는 칩, RISC-V.
 
 **제한**
 
 - 모듈은 RAM에서 실행된다. 모듈 영역(`kw_mod_init`에 준 메모리)이 실행 가능해야 한다.
 - 모듈끼리 심볼을 직접 주고받을 수 없다. 펌웨어가 제공하는 등록 함수를 거친다 (`samples/modhost`).
-- 모듈 이미지는 256KB까지.
+- 모듈을 로드하거나 언로드하는 스레드, `kw_mod_wait()`로 기다리는 스레드를 강제로 끝내면 그 모듈은 재부팅할 때까지 남는다.
 - 서명 검증은 없다. CRC는 손상만 잡는다. 신뢰할 수 없는 경로로 받는 모듈은 실행 전에 서명을 따로 확인해야 한다.
 - C++ 전역 생성자(`.init_array`)는 지원하지 않는다.
 
 ## 마이크로 쉘
 
-UART 같은 문자 스트림 위에서 도는 작은 명령줄이다 (`kw/kw_shell.h`, 코드 약 5.3KB).
+UART 같은 문자 스트림 위에서 도는 작은 명령줄이다 (`kw/kw_shell.h`, 코드 약 4.4KB).
 
 ```
 kw> ps
@@ -451,12 +449,19 @@ hello             3 driver live       0 20002308 408
 | `prio <스레드> <n>` | 우선순위 변경 |
 | `taskset <스레드> <마스크>` | 허용 코어 변경 (코어 이동) |
 | `uptime` | 가동 시간 |
-| `lsmod` | 로드된 모듈과 남은 모듈 메모리 |
-| `insmod <크기> [인자]` | 모듈 로드 또는 앱 실행. 명령 뒤에 `.kwm` 파일을 그대로 보낸다 |
-| `rmmod <모듈>` | 모듈 언로드, 실행 중인 앱 중단 |
 | `echo` | 인자 출력 |
 
-`<스레드>`는 이름이나 `ps`가 보여 주는 ID다. 커널이 현재 목록에 가진 스레드만 대상이 되므로 잘못된 ID는 거부된다.
+모듈 명령은 `kw_mod_shell_init()`이 더한다:
+
+| 명령 | 내용 |
+|------|------|
+| `lsmod` | 로드된 모듈(최대 8개)과 남은 모듈 메모리. 상태는 `live`, `exit=코드`, `stuck`, `busy` |
+| `insmod <크기> [인자]...` | 모듈 로드 또는 프로그램 실행. 명령 뒤에 `.kwm` 파일을 그대로 보낸다 |
+| `rmmod <모듈>` | 모듈 언로드, 실행 중인 프로그램 중단 |
+| `load <file.kwm> [인자]...` | 파일에서 로드. 프로그램은 뒤에서 돈다 |
+| `run <file.kwm> [인자]...` | 파일의 프로그램을 실행하고 끝날 때까지 기다려 종료 코드를 보여 준다 |
+
+`<스레드>`는 이름이나 `ps`가 보여 주는 ID다. 커널이 현재 목록에 가진 스레드만 대상이 되므로 잘못된 ID는 거부된다. 뮤텍스를 쥔 스레드는 `kill`이 거부한다. 그 뮤텍스를 풀 사람이 없어지기 때문이다.
 
 **붙이는 방법**: 입출력 함수 두 개만 준다.
 
@@ -473,7 +478,7 @@ kw_shell_start(&shell, shell_stack, sizeof(shell_stack), 6);
 
 스레드 없이 쓰려면 `kw_shell_feed(&shell, c)`로 받은 바이트를 직접 넣는다.
 
-**명령 추가**: 펌웨어와 모듈 모두 가능하다. 모듈은 `exit()`에서 반드시 해제한다 (`samples/modules/shellcmd_drv.c`).
+**명령 추가**: 펌웨어와 모듈 모두 가능하다. 이미 있는 이름이면 `KW_EEXIST`다. 모듈은 `exit()`에서 해제한다 (`samples/modules/shellcmd_drv.c`). 모듈의 명령이 도는 동안에는 그 모듈을 언로드할 수 없다.
 
 ```c
 static int cmd_led(kw_shell_t *sh, int argc, char **argv) {
@@ -506,7 +511,7 @@ static kw_fs_t fs;
 kw_spinor_init(&nor, 0);                    /* JEDEC ID로 용량 인식 */
 kw_fs_mount(&fs, &nor.dev, 1);              /* 포맷 안 된 칩이면 포맷 */
 kw_fs_write_file(&fs, "/cfg", &cfg, sizeof(cfg));
-kw_fs_load_modules(&fs, "/mod");            /* 부팅 시 /mod/*.kwm 자동 로드 */
+kw_fs_load_modules(&fs, "/mod", NULL, NULL);  /* 부팅 시 /mod/*.kwm 자동 로드 */
 kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
 ```
 
@@ -517,7 +522,7 @@ kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
 | SPI NOR 드라이버 | `kw_spinor_init`: 표준 JEDEC 명령(읽기 03h, 페이지 쓰기 02h, 4KB 섹터 지우기 20h), 3바이트 주소, 16MB까지. SPI 전송 함수와 칩 선택 함수만 주면 된다 |
 | RAM 디스크 | `kw_ramdisk_init` (`kw/blockdev.h`): 테스트용 |
 | 다른 저장 장치 | `kw_blockdev_t`에 읽기, 쓰기, 지우기 함수를 채우면 된다 (내장 플래시 등) |
-| 모듈 연동 | `kw_fs_load_module(fs, path, arg)`, `kw_fs_load_modules(fs, dir)` |
+| 모듈 연동 (`kw/kw_module.h`) | `kw_fs_load_module(fs, path, flags, argc, argv, &key)`, `kw_fs_load_modules(fs, dir, report, ctx)` |
 | 루트 파일 시스템 | `kw_fs_set_root(&fs)`로 정하고 `kw_fs_root()`로 얻는다. 모듈은 이 함수로 파일 시스템을 찾는다 |
 | 모듈 정리 | `kw_fs_purge(lo, hi)`: 그 메모리 범위에 있는 열린 파일과 디렉터리를 모두 닫는다. 모듈 메모리를 반납하기 전에 부른다 |
 
@@ -527,13 +532,10 @@ kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
 |------|------|
 | `ls [dir]` `cat <file>` `rm <path>` `mv <a> <b>` `mkdir <dir>` `df` | 일반 파일 조작 |
 | `put <file> <size>` | 파일 받기. 명령 뒤에 내용을 그대로 보낸다 |
-| `load <file.kwm> [arg]` | 파일에서 모듈 로드 또는 앱 실행 |
 
 ```
 kw> put /mod/hello.kwm 428
 send 428 bytes
-ok
-kw> load /mod/hello.kwm
 ok
 ```
 
@@ -546,7 +548,7 @@ ok
 - 호스트: RAM 디스크와 **SPI NOR 칩 모델** 위에서 파일/디렉터리 조작, 20KB 파일, 재마운트, 디스크 가득 참과 복구, 4개 스레드 동시 사용. 칩 모델은 "쓰기 허용 없이 쓰기", "지우지 않은 곳에 쓰기", "페이지 경계 넘기"를 위반으로 세는데 0건이었다.
 - 전원 차단: 파일을 교체하는 도중 플래시 동작 17개 지점마다 전원을 끊고 재부팅했다. 매번 포맷 없이 마운트되고, 파일은 이전 내용 그대로였으며, 다른 파일도 온전했다.
 - 닫기와 정리: 읽는 도중의 `close`와 `purge`, 두 스레드가 쓰고 읽는 파일 하나, 모듈 메모리 안의 파일과 디렉터리를 정리한 뒤 그 메모리를 덮어쓰기, 정리가 끝날 때까지의 모든 플래시 동작에서 전원 차단.
-- 에뮬레이터: 쉘로 파일 올리기, `ls`/`cat`/`mv`/`rm`, 파일에서 모듈 로드, 재부팅 후 자동 로드, 디스크 가득 참.
+- 에뮬레이터: 쉘로 파일 올리기, `ls`/`cat`/`mv`/`rm`, 디스크 가득 참.
 - **확인하지 못한 것**: 실제 SPI 플래시 칩. 칩 모델은 바쁨 상태(지우기 약 50ms)를 흉내 내지 않고, 칩마다 다른 보호 비트나 4바이트 주소 모드도 다루지 않는다.
 
 **제한**

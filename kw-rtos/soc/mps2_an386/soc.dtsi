@@ -1,0 +1,4 @@
+/* The Cortex-M4 on the V2M-MPS2: Arm application note AN386. Only what differs from <mps2/soc.dtsi>. */
+#include <mps2/soc.dtsi>
+
+&cpu0 { compatible = "arm,cortex-m4"; };

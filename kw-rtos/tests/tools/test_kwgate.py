@@ -681,7 +681,7 @@ class Images(BuildSystem):
                 self.expect(gen(*gates), 0, r'gates: [1-9]\d* gates, \d+ functions without a gate, \d+ names denied')
                 names = {line.split()[2] for line in self.read(board, 'images/every/sdk/exports.keys').splitlines()[1:]}
                 self.assertLessEqual({'kw_sem_give', 'kw_atomic_rmw', 'kw_dev_get', 'kw_drv_wait', 'kw_fs_open', 'kw_shell_register', 'memcpy',
-                                      '__aeabi_uldivmod', '__aeabi_ldivmod'}, names)
+                                      'kw_mod_unload', 'exit', '__aeabi_uldivmod', '__aeabi_ldivmod'}, names)
                 self.assertEqual(self.read(board, 'images/every/gates/kw_gates.c').count('__aeabi_uidivmod: pure'), board == 'emu_m0')
                 self.expect(gen(*(g for g in gates if not g.endswith('kernel.gates'))), 1,
                             r"kernel/kw_sync\.c:\d+: kw_sem_give is exported, .* into a new file kernel/kernel\.gates")
@@ -705,7 +705,7 @@ class Isolated(BuildSystem):
         'api/api.h': """#ifndef API_H
 #define API_H
 #include <stdint.h>
-#include "kw/device.h"
+struct kw_device;       /* not kw/device.h: a program that includes it needs kw_dev_abi, which these images do not have */
 int wr(int fd, const void *p, uint32_t n);
 int rd(int fd, void *p, uint32_t n);
 int pin(const struct kw_device *dev);

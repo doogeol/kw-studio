@@ -1,362 +1,616 @@
-/* kw-rtos loadable modules: streaming loader, relocation, registry
- * (insmod / rmmod / lsmod) and application threads. See kw/kw_module.h. */
+/* kw-rtos loadable modules: streaming loader, fix-up units, registry and program threads (kw/kw_module.h).
+ *
+ * A file comes from outside the chip. All its numbers have 16 bits and are checked before they are used, so no sum here
+ * can overflow; nothing of the file runs before its CRC is known to be right. */
 #include <string.h>
 #include "kw/kw_module.h"
+#include "kw/kw_export.h"
+#include "kw/kw_arch.h"             /* kw_arch_code_sync() */
+#include "kw/crc.h"
+#if KW_CFG_SHELL
+#include "kw/kw_shell.h"            /* kw_shell_purge() */
+#endif
+#if KW_CFG_WORKQ
+#include "kw/kw_work.h"             /* kw_work_purge_range() */
+#endif
+#if KW_CFG_DRIVER_MODEL
+#include "kw/device.h"              /* kw_driver_unregister_range(), kw_dev_cb_purge(), kw_dev_purge() */
+#endif
+#if KW_CFG_FS
+#include "kw/kw_fs.h"               /* kw_fs_purge() */
+#endif
+#if KW_CFG_POSIX
+#include "kw/posix.h"               /* kw_posix_purge() */
+#endif
 
+/* The first four bytes of a file that this firmware can load. */
+#define MAGIC      ((uint32_t)'K' | (uint32_t)'W' << 8 | (uint32_t)KW_MOD_ABI << 16 | (uint32_t)KW_CPU_KIND << 24)
+#define APP_PRIO   (KW_CFG_MOD_APP_PRIO == 255 ? KW_PRIO_LOWEST - 2 : KW_CFG_MOD_APP_PRIO)
+#define KILL_TICKS KW_MS(KW_CFG_MOD_KILL_WAIT_MS)
+#define ARGS_LEAVE 128u             /* stack bytes that the arguments of a program must leave */
+
+_Static_assert(APP_PRIO >= 0 && APP_PRIO < KW_CFG_PRIO_LEVELS, "KW_CFG_MOD_APP_PRIO");
+_Static_assert(sizeof(kw_mod_header_t) == KW_MOD_HDR_SIZE, "file header");
+_Static_assert(sizeof(kw_thread_t) % 8u == 0, "the image follows the thread object");
+
+/* With isolation the imports of a program resolve to system calls, those of a driver to functions. */
+#if KW_CFG_USERSPACE
+uint32_t kw_syscall_gate_find(uint32_t key);
+#define RESOLVE(ld, key) ((ld)->hdr.type == KW_MOD_APP ? kw_syscall_gate_find(key) : kw_export_find(key))
+#else
+#define RESOLVE(ld, key) kw_export_find(key)
+#endif
+
+#if KW_CPU_KIND == KW_CPU_KIND_HOST
+uintptr_t kw_mod_host_fn(uint32_t index);       /* supplied by the test: the image holds no code of the host */
+#endif
+
+/* A module has one block of the arena:
+ *   [struct kw_mod][kw_thread_t, programs only][padding to 1 << align][image][bss][stack] */
 struct kw_mod {
     struct kw_mod *next;
-    const kw_mod_info_t *info;      /* inside the loaded image */
-    uint8_t *base;
-    uint32_t size;
-    uint32_t refs;
-    int exit_code;
-    void *arg;
-    uint32_t *stack;                /* app only */
-    kw_thread_t thread;             /* app only */
-    uint8_t state;
+    uintptr_t fn;                   /* driver: exit() or 0; program: main() */
+    uint32_t size;                  /* of the whole block */
+    int32_t exit_code;
+    uint16_t version;
+    uint16_t refs;
+    uint8_t type;
+    uint8_t state;                  /* ST_xxx */
+    uint8_t flags;                  /* F_xxx */
+    uint8_t align;
+    char name[KW_MOD_NAME_LEN];
+};
+_Static_assert(sizeof(struct kw_mod) % 8u == 0, "the thread object follows");
+
+/* BUSY: one thread is loading or releasing the module; only that thread changes the entry or frees the block. LIVE:
+ * loaded; a program may have ended. STUCK: unloaded, but something of it may still run: the block is kept. The values are
+ * those of kw_mod_status_t.state: kw_mod_list() copies them. */
+enum { ST_LIVE = KW_MOD_STATE_LIVE, ST_STUCK = KW_MOD_STATE_STUCK, ST_BUSY = KW_MOD_STATE_BUSY };
+#define F_DETACH 1u                 /* kw_mod_reap() releases it when its main thread has ended */
+#define F_RETRY  2u                 /* STUCK: the kw_mod_reap() that is running has still to try it */
+
+struct app_args {                   /* at the top of the stack of a program */
+    int argc;
+    char *argv[];                   /* argc + 1 entries, the last one NULL */
 };
 
-static kw_heap_t mod_heap;
-static kw_mutex_t mod_lock;
-static struct kw_mod *mod_list;
-static uint32_t kernel_build_id;
+static struct {
+    struct kw_mod *list;            /* newest first */
+    kw_spinlock_t lock;             /* the list, and state, refs, flags and exit_code of its entries */
+    uint32_t key;                   /* of the holder of the lock */
+    kw_heap_t heap;
+} g;
 
-#define HDR_SIZE ((uint32_t)sizeof(kw_mod_header_t))
-#define MAX_BSS  0x01000000u
+#define THREAD(m)   ((kw_thread_t *)(void *)((m) + 1))
+/* Bytes of image and bss in the block. */
+#define MEM(h)      ((4u * ((uint32_t)(h)->image_words + (h)->bss_words) + 7u) & ~7u)
 
-int kw_mod_init(void *mem, uint32_t size, uint32_t build_id)
+static __attribute__((noinline)) void lock(void)
 {
-    kw_mutex_init(&mod_lock);
-    mod_list = NULL;
-    kernel_build_id = build_id;
-    return kw_heap_init(&mod_heap, mem, size);
+    uint32_t key = kw_spin_lock(&g.lock);
+
+    g.key = key;
 }
 
-uint32_t kw_mod_free_bytes(void) { return mod_heap.free_bytes; }
-
-/* ---- CRC-32 (same polynomial as zlib) ---------------------------------- */
-static uint32_t crc_update(uint32_t crc, const uint8_t *p, uint32_t len)
+static __attribute__((noinline)) void unlock(void)
 {
-    while (len--) {
-        int k;
-        crc ^= *p++;
-        for (k = 0; k < 8; k++)
-            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
-    return crc;
+    kw_spin_unlock(&g.lock, g.key);
 }
 
-/* ---- streaming loader -------------------------------------------------- */
-void kw_mod_load_begin(kw_mod_loader_t *ld)
+/* Bytes in front of the image, without its alignment. */
+static uint32_t head_size(uint32_t type)
 {
-    memset(ld, 0, sizeof(*ld));
-    ld->crc = 0xFFFFFFFFu;
+    return (uint32_t)(sizeof(struct kw_mod) + (type == KW_MOD_APP ? sizeof(kw_thread_t) : 0u));
 }
 
-static uint32_t reloc_bytes(const kw_mod_header_t *h)
+static uint8_t *image(const struct kw_mod *m)
 {
-    return (h->reloc_count * 2u + 3u) & ~3u;    /* table is padded to 4 */
+    uintptr_t a = (uintptr_t)1 << m->align;
+
+    return (uint8_t *)(((uintptr_t)m + head_size(m->type) + a - 1u) & ~(a - 1u));
 }
 
-static int header_check(kw_mod_loader_t *ld)
+int kw_mod_init(void *mem, uint32_t size)
 {
-    kw_mod_header_t *h = &ld->hdr;
-    kw_mod_header_t tmp = *h;
-
-    if (h->magic != KW_MOD_MAGIC)
-        return KW_ENOEXEC;
-    if (h->build_id != kernel_build_id)
-        return KW_EVERSION;
-    if ((h->image_size & 3u) || h->image_size < sizeof(kw_mod_info_t) ||
-        h->image_size > 0x40000u ||             /* 16-bit word index limit */
-        h->bss_size > MAX_BSS || h->reloc_count > h->image_size / 4u ||
-        (h->info_off & 3u) ||
-        h->info_off > h->image_size - sizeof(kw_mod_info_t) ||
-        h->total_size != HDR_SIZE + h->image_size + reloc_bytes(h))
-        return KW_ENOEXEC;
-    tmp.crc32 = 0;
-    ld->crc = crc_update(0xFFFFFFFFu, (const uint8_t *)&tmp, HDR_SIZE);
-    ld->base = (uint8_t *)kw_heap_alloc(&mod_heap, h->image_size + h->bss_size,
-                                        KW_NO_WAIT);
-    return ld->base ? KW_OK : KW_ENOMEM;
+    return g.list ? KW_EBUSY : kw_heap_init(&g.heap, mem, size);
 }
 
-/* One relocation entry: add the load address to the 32-bit word at
- * image word index `idx`. */
-static int reloc_apply(kw_mod_loader_t *ld, uint32_t idx)
+uint32_t kw_mod_free_bytes(void)
 {
-    uint32_t off = idx * 4u, word;
-    if (off > ld->hdr.image_size - 4u)
-        return KW_ENOEXEC;
-    memcpy(&word, ld->base + off, 4);
-    word += (uint32_t)(uintptr_t)ld->base;
-    memcpy(ld->base + off, &word, 4);
+    return g.heap.free_bytes;
+}
+
+/* ---- registry -------------------------------------------------------------- */
+static struct kw_mod *find(const char *name)            /* lock held */
+{
+    struct kw_mod *m;
+
+    for (m = g.list; m; m = m->next)
+        if (strncmp(m->name, name, KW_MOD_NAME_LEN) == 0)
+            break;
+    return m;
+}
+
+static int inside(const struct kw_mod *m, const void *addr)
+{
+    return (uintptr_t)addr - (uintptr_t)m < m->size;
+}
+
+static struct kw_mod *by_addr(const void *addr)         /* lock held */
+{
+    struct kw_mod *m;
+
+    for (m = g.list; m && !inside(m, addr); m = m->next) { }
+    return m;
+}
+
+static void set_state(struct kw_mod *m, uint8_t state)
+{
+    lock();
+    m->state = state;
+    unlock();
+}
+
+/* A program whose main thread is dead. It may still be on its core: release() makes sure. */
+static int ended(struct kw_mod *m)
+{
+    return m->type == KW_MOD_APP && THREAD(m)->state == KW_THREAD_DEAD;
+}
+
+/* One pass of the unload: remove what leads into the block and end its threads. Drivers and callbacks go first, because
+ * they start work; the threads go last, because they may register something. Returns 0 if nothing of the module was
+ * alive. A cancelled callback counts: it may have been on its way. */
+static uint32_t purge(uintptr_t lo, uintptr_t hi)
+{
+    uint32_t alive = 0;
+
+#if KW_CFG_DRIVER_MODEL
+    alive += kw_driver_unregister_range((const void *)lo, (const void *)hi) != KW_OK;
+    alive += kw_dev_cb_purge(lo, hi);
+#endif
+#if KW_CFG_SHELL
+    kw_shell_purge(lo, hi);
+#endif
+#if KW_CFG_POSIX
+    alive += kw_posix_purge(lo, hi);
+#endif
+    (void)kw_timer_purge_range(lo, hi);
+#if KW_CFG_WORKQ
+    alive += kw_work_purge_range(lo, hi) < 0;
+#endif
+    return alive + kw_thread_scan_range(lo, hi, 1u);
+}
+
+/* `m` is BUSY and belongs to this thread; no lock is held. Free the block, or keep it (STUCK) if something of it still
+ * runs after `ticks`. The block goes only after two passes in a row that found nothing alive: what a thread registered
+ * just before it ended must not stay behind. */
+static int release(struct kw_mod *m, uint32_t ticks)
+{
+    uintptr_t lo = (uintptr_t)m, hi = lo + m->size;
+    uint32_t alive = 1, before;
+    struct kw_mod **pp;
+
+    do {
+        before = alive;
+        alive = purge(lo, hi);
+        if (alive) {
+            if (!ticks--) {
+                set_state(m, ST_STUCK);
+                return KW_ETIMEOUT;
+            }
+            (void)kw_thread_sleep(1);
+        }
+    } while (alive | before);
+    /* Nobody is left who could use them: device references and open files that the module did not give back. The file
+     * system would follow its list of open files into the block. */
+#if KW_CFG_DRIVER_MODEL
+    (void)kw_dev_purge(lo, hi);
+#endif
+#if KW_CFG_FS
+    (void)kw_fs_purge(lo, hi);
+#endif
+    lock();
+    for (pp = &g.list; *pp != m; pp = &(*pp)->next) { }
+    *pp = m->next;
+    unlock();
+    kw_heap_free(&g.heap, m);
     return KW_OK;
 }
 
+void kw_mod_reap(void)
+{
+    const void *self = kw_thread_self();    /* a thread cannot release the block it lives in */
+    struct kw_mod *m;
+    int stuck;
+
+    lock();
+    for (m = g.list; m; m = m->next)
+        if (m->state == ST_STUCK)
+            m->flags |= F_RETRY;
+    do {                                                /* lock held */
+        stuck = 0;
+        for (m = g.list; m; m = m->next) {
+            stuck = m->state == ST_STUCK;
+            if (!inside(m, self) &&
+                (stuck ? m->flags & F_RETRY
+                       : m->state == ST_LIVE && (m->flags & F_DETACH) && !m->refs && ended(m)))
+                break;
+        }
+        if (m) {
+            m->flags &= (uint8_t)~F_RETRY;
+            m->state = ST_BUSY;
+            unlock();
+            (void)release(m, stuck ? 0u : KILL_TICKS);
+            lock();                                     /* the list may have changed: from the start */
+        }
+    } while (m);
+    unlock();
+}
+
+/* ---- streaming loader ------------------------------------------------------ */
+void kw_mod_load_begin(kw_mod_loader_t *ld)
+{
+    memset(ld, 0, sizeof(*ld));
+}
+
+/* The header is complete: check it and get the block. Until kw_mod_load_end() lists the block, only `ld` leads to it. */
+static int header_done(kw_mod_loader_t *ld)
+{
+    const kw_mod_header_t *h = &ld->hdr;
+    uint32_t magic, size = 0;
+    struct kw_mod *m;
+
+    memcpy(&magic, h, 4);
+    if (magic != MAGIC || h->flags)
+        return (uint16_t)magic == (uint16_t)MAGIC ? KW_EVERSION : KW_ENOEXEC;
+    if (h->image_words == 0 || h->image_words > KW_MOD_MAX_WORDS ||
+        h->text_words > h->image_words || h->entry >= 2u * h->text_words ||
+        h->align < 3u || h->align > 5u)
+        return KW_ENOEXEC;
+    if (h->type == KW_MOD_APP) {
+        if (h->stack_words < KW_MOD_MIN_STACK / 4u || (h->stack_words & 3u))
+            return KW_ENOEXEC;
+        if (h->prio != KW_MOD_PRIO_DEFAULT && h->prio >= KW_CFG_PRIO_LEVELS)
+            return KW_EINVAL;
+        size = 4u * h->stack_words;
+    } else if (h->type != KW_MOD_DRIVER ||
+               (h->exit != KW_MOD_NO_EXIT && h->exit >= 2u * h->text_words)) {
+        return KW_ENOEXEC;
+    }
+    /* The heap returns multiples of 8, the image may want more. Below 1 MiB, whatever the header says. */
+    size += head_size(h->type) + (1u << h->align) - 8u + MEM(h);
+    kw_mod_reap();                  /* what has ended must not cause KW_ENOMEM */
+    m = (struct kw_mod *)kw_heap_alloc(&g.heap, size, KW_NO_WAIT);
+    if (!m)
+        return KW_ENOMEM;
+    memset(m, 0, head_size(h->type));
+    m->size = size;
+    m->type = h->type;
+    m->align = h->align;
+    m->state = ST_BUSY;
+    ld->mod = m;
+    ld->cur = (uint32_t)(uintptr_t)image(m);
+    return KW_OK;
+}
+
+/* One fix-up unit. */
+static int unit(kw_mod_loader_t *ld, uint32_t u)
+{
+    uint32_t index = u & 0x7FFFu, w;
+    uint32_t *p;
+
+    if (index >= ld->hdr.image_words)
+        return KW_ENOEXEC;
+    p = (uint32_t *)(void *)image(ld->mod) + index;
+    w = *p;
+    if (u & 0x8000u) {                  /* import: the word holds the key */
+        ld->cur = RESOLVE(ld, w | 1u);
+        if (!ld->cur && (w & 1u) && !ld->miss)
+            ld->miss = w;               /* reported at the end: a damaged key looks the same until the CRC is known */
+        w = 0;
+    }
+    *p = w + ld->cur;
+    return KW_OK;
+}
+
+/* ld->pos alone says what the next byte is: header, name, image, units, CRC, excess. The first three are copied in pieces
+ * as large as they come; units take a byte per turn, and their first one stands at an even position. */
 int kw_mod_load_write(kw_mod_loader_t *ld, const void *data, uint32_t len)
 {
     const uint8_t *p = (const uint8_t *)data;
 
     if (ld->error)
         return ld->error;
+    ld->crc = kw_crc32(ld->crc, p, len);
     while (len) {
-        uint32_t n;
-        if (ld->got < HDR_SIZE) {
-            n = HDR_SIZE - ld->got;
-            if (n > len)
-                n = len;
-            memcpy((uint8_t *)&ld->hdr + ld->got, p, n);
-            ld->got += n;
-            if (ld->got == HDR_SIZE && (ld->error = header_check(ld)) != KW_OK)
-                return ld->error;
-        } else if (ld->got < HDR_SIZE + ld->hdr.image_size) {
-            n = HDR_SIZE + ld->hdr.image_size - ld->got;
-            if (n > len)
-                n = len;
-            memcpy(ld->base + (ld->got - HDR_SIZE), p, n);
-            ld->crc = crc_update(ld->crc, p, n);
-            ld->got += n;
-        } else if (ld->got < ld->hdr.total_size) {
-            uint32_t pos = ld->got - HDR_SIZE - ld->hdr.image_size;
-            n = 1;
-            ld->crc = crc_update(ld->crc, p, 1);
-            if (pos < ld->hdr.reloc_count * 2u) {
-                if (!(pos & 1u))
-                    ld->half = *p;
-                else if ((ld->error = reloc_apply(
-                              ld, (uint32_t)ld->half | ((uint32_t)*p << 8))) != KW_OK)
-                    return ld->error;
-            }
-            ld->got++;
-        } else {
-            return ld->error = KW_ENOEXEC;      /* longer than it claims */
+        uint32_t pos = ld->pos, n = 1, end = KW_MOD_HDR_SIZE;
+        uint8_t *dst = (uint8_t *)&ld->hdr;             /* where the byte at `start` of the file goes */
+        uint32_t start = 0;
+
+        if (pos >= end) {                               /* the name goes to the registry entry */
+            start = end;
+            end += KW_MOD_NAME_LEN;
+            dst = (uint8_t *)ld->mod->name;
         }
+        if (pos >= end) {                               /* the image to its place */
+            start = end;
+            end += 4u * ld->hdr.image_words;
+            dst = image(ld->mod);
+        }
+        if (pos < end) {
+            n = end - pos < len ? end - pos : len;
+            memcpy(dst + (pos - start), p, n);
+            if (pos + n == KW_MOD_HDR_SIZE && (ld->error = (int16_t)header_done(ld)) != KW_OK)
+                break;
+        } else if (pos < (end += 2u * ld->hdr.unit_count)) {
+            if (!(pos & 1u))
+                ld->half = *p;
+            else if ((ld->error = (int16_t)unit(ld, ld->half | (uint32_t)*p << 8)) != KW_OK)
+                break;
+        } else if (pos >= end + 4u) {
+            ld->error = KW_ENOEXEC;                     /* longer than it claims */
+            break;
+        }
+        ld->pos = pos + n;
         p += n;
         len -= n;
     }
-    return KW_OK;
+    return ld->error;
 }
 
-/* ---- registry ---------------------------------------------------------- */
-static struct kw_mod *find(const char *name)
+static uintptr_t fn_addr(const struct kw_mod *m, uint32_t halfwords)
 {
-    struct kw_mod *m;
-    for (m = mod_list; m; m = m->next)
-        if (strncmp(m->info->name, name, KW_MOD_NAME_LEN) == 0)
-            return m;
-    return NULL;
+#if KW_CPU_KIND == KW_CPU_KIND_HOST
+    (void)m;
+    return kw_mod_host_fn(halfwords);
+#else
+    return (uintptr_t)(image(m) + 2u * halfwords) + KW_CPU_KIND_IS_THUMB(KW_CPU_KIND);
+#endif
 }
 
-static void unlink_free(struct kw_mod *m)
-{
-    struct kw_mod **pp = &mod_list;
-    while (*pp && *pp != m)
-        pp = &(*pp)->next;
-    if (*pp)
-        *pp = m->next;
-    kw_heap_free(&mod_heap, m->stack);
-    kw_heap_free(&mod_heap, m->base);
-    kw_heap_free(&mod_heap, m);
-}
-
-static void reap_locked(void)
-{
-    struct kw_mod *m = mod_list, *next;
-    for (; m; m = next) {
-        next = m->next;
-        if (m->info->type == KW_MOD_APP && m->state == KW_MOD_STATE_EXITED &&
-            !m->refs && kw_thread_join(&m->thread, KW_NO_WAIT) == KW_OK)
-            unlink_free(m);
-    }
-}
-
-void kw_mod_reap(void)
-{
-    kw_mutex_lock(&mod_lock, KW_FOREVER);
-    reap_locked();
-    kw_mutex_unlock(&mod_lock);
-}
-
-/* True if `fn` is a Thumb function address inside the module image. */
-static int fn_ok(const kw_mod_loader_t *ld, uint32_t fn)
-{
-    uint32_t base = (uint32_t)(uintptr_t)ld->base;
-    return (fn & 1u) && fn - 1u >= base && fn - 1u < base + ld->hdr.image_size;
-}
-
-#if UINTPTR_MAX == 0xFFFFFFFFu
+/* Main thread of a program. */
 static void app_entry(void *arg)
 {
-    struct kw_mod *m = (struct kw_mod *)arg;
-    m->exit_code = m->info->main(m->arg);
-    m->state = KW_MOD_STATE_EXITED;     /* freed later by the reaper */
+    struct app_args *a = (struct app_args *)arg;
+    struct kw_mod *m = (struct kw_mod *)(void *)(a->argv[0] - offsetof(struct kw_mod, name));
+
+    kw_mod_exit(((int (*)(int, char **))m->fn)(a->argc, a->argv));
 }
 
-/* Run the module. Called with mod_lock held and `m` already listed. */
-static int start(struct kw_mod *m)
+/* Run the module: `m` is listed and BUSY, no lock is held. */
+static int start(struct kw_mod *m, const kw_mod_header_t *h, int argc, char *const argv[])
 {
-    const kw_mod_info_t *info = m->info;
+    uint8_t *stack = image(m) + MEM(h), *p;
+    uint32_t avail = 4u * h->stack_words, need, n;
+    struct app_args *a;
 
-    if (info->type == KW_MOD_DRIVER)
-        return info->init();
-    m->stack = (uint32_t *)kw_heap_alloc(&mod_heap, info->stack_size, KW_NO_WAIT);
-    if (!m->stack)
-        return KW_ENOMEM;
-    return kw_thread_create(&m->thread, info->name, app_entry, m, m->stack,
-                            info->stack_size, (uint8_t)info->prio,
-                            KW_AFFINITY_ANY);
-}
-#else
-/* Module code is 32-bit ARM: it cannot run on this host. */
-static int start(struct kw_mod *m)
-{
-    (void)m;
-    return KW_ENOEXEC;
-}
-#endif
+    if (h->type == KW_MOD_DRIVER) {
+        int r = ((int (*)(void))fn_addr(m, h->entry))();
 
-int kw_mod_load_end(kw_mod_loader_t *ld, int commit, void *arg)
+        return r > 0 ? KW_EINVAL : r;
+    }
+    /* The argument vector lies at the top of the stack, the strings below it. */
+    if ((uint32_t)argc >= avail)        /* also a negative one; `need` cannot overflow behind this */
+        return KW_EINVAL;
+    need = (uint32_t)(sizeof(*a) + ((uint32_t)argc + 2u) * sizeof(char *));
+    if (need + 15u + ARGS_LEAVE > avail)
+        return KW_EINVAL;
+    p = (uint8_t *)(((uintptr_t)stack + avail - need) & ~(uintptr_t)15);
+    a = (struct app_args *)(void *)p;
+    a->argc = argc + 1;
+    a->argv[0] = m->name;
+    a->argv[argc + 1] = NULL;
+    for (; argc > 0; argc--) {
+        n = (uint32_t)strlen(argv[argc - 1]) + 1u;
+        if ((uint32_t)(p - stack) < ARGS_LEAVE || (uint32_t)(p - stack) - ARGS_LEAVE < n)
+            return KW_EINVAL;
+        p -= n;
+        a->argv[argc] = (char *)memcpy(p, argv[argc - 1], n);
+    }
+    n = (uint32_t)(((uintptr_t)p & ~(uintptr_t)15) - (uintptr_t)stack);
+    return kw_thread_create(THREAD(m), m->name, app_entry, a, stack, n,
+                            h->prio == KW_MOD_PRIO_DEFAULT ? (uint8_t)APP_PRIO : h->prio, KW_AFFINITY_ANY);
+}
+
+int kw_mod_load_end(kw_mod_loader_t *ld, uint32_t flags, int argc, char *const argv[])
 {
     const kw_mod_header_t *h = &ld->hdr;
-    const kw_mod_info_t *info;
-    struct kw_mod *m = NULL;
+    struct kw_mod *m = ld->mod;
     int r = ld->error;
 
-    if (r == KW_OK && !commit)
+    if (r == KW_OK && !(flags & KW_MOD_COMMIT))
         r = KW_EINVAL;
-    if (r == KW_OK && (ld->got < HDR_SIZE || ld->got != h->total_size ||
-                       (ld->crc ^ 0xFFFFFFFFu) != h->crc32))
-        r = KW_ENOEXEC;                 /* truncated or corrupt */
-    if (r != KW_OK)
-        goto fail;
-
-    memset(ld->base + h->image_size, 0, h->bss_size);
-    info = (const kw_mod_info_t *)(const void *)(ld->base + h->info_off);
-    r = KW_ENOEXEC;
-    if (!memchr(info->name, 0, KW_MOD_NAME_LEN) || !info->name[0])
-        goto fail;
-    if (info->type == KW_MOD_DRIVER) {
-        if (!fn_ok(ld, (uint32_t)(uintptr_t)info->init) ||
-            (info->exit && !fn_ok(ld, (uint32_t)(uintptr_t)info->exit)))
-            goto fail;
-    } else if (info->type == KW_MOD_APP) {
-        if (!fn_ok(ld, (uint32_t)(uintptr_t)info->main) ||
-            info->stack_size < 256u || info->stack_size > 0x100000u ||
-            (info->stack_size & 7u) || info->prio >= KW_CFG_PRIO_LEVELS)
-            goto fail;
-    } else {
-        goto fail;
+    if (r == KW_OK && (!m || ld->crc != KW_MOD_CRC_GOOD ||
+                       ld->pos != KW_MOD_HDR_SIZE + KW_MOD_NAME_LEN + 4u * h->image_words + 2u * h->unit_count + 4u ||
+                       m->name[KW_MOD_NAME_LEN - 1] || !m->name[0]))
+        r = KW_ENOEXEC;                 /* truncated or damaged */
+    if (r == KW_OK && ld->miss)
+        r = KW_ENOSYM;
+    if (r == KW_OK) {
+        memset(image(m) + 4u * h->image_words, 0, 4u * h->bss_words);
+        m->version = h->version;
+        m->exit_code = KW_MOD_KILLED;
+        m->flags = flags & KW_MOD_DETACH ? F_DETACH : 0u;
+        m->fn = h->type == KW_MOD_APP ? fn_addr(m, h->entry) :
+                h->exit != KW_MOD_NO_EXIT ? fn_addr(m, h->exit) : 0u;
+        kw_arch_code_sync(image(m), 4u * h->image_words);
+        lock();                         /* m->state is ST_BUSY since the allocation */
+        if (find(m->name)) {
+            r = KW_EEXIST;
+        } else {
+            m->next = g.list;
+            g.list = m;
+            ld->mod = NULL;             /* the registry owns it now */
+        }
+        unlock();
+        if (r == KW_OK) {
+            r = start(m, h, argc, argv);
+            if (r == KW_OK)
+                set_state(m, ST_LIVE);
+            else
+                (void)release(m, KILL_TICKS);
+        }
     }
-
-    kw_mutex_lock(&mod_lock, KW_FOREVER);
-    reap_locked();
-    if (find(info->name)) {
-        r = KW_EEXIST;
-    } else if (!(m = (struct kw_mod *)kw_heap_alloc(&mod_heap, sizeof(*m),
-                                                    KW_NO_WAIT))) {
-        r = KW_ENOMEM;
-    } else {
-        memset(m, 0, sizeof(*m));
-        m->info = info;
-        m->base = ld->base;
-        m->size = h->image_size + h->bss_size;
-        m->arg = arg;
-        m->state = KW_MOD_STATE_LIVE;
-        m->next = mod_list;
-        mod_list = m;
-        ld->base = NULL;                /* owned by the registry now */
-        r = start(m);
-        if (r != KW_OK)
-            unlink_free(m);             /* init failed: nothing stays loaded */
-    }
-    kw_mutex_unlock(&mod_lock);
-    if (r == KW_OK)
-        return KW_OK;
-fail:
-    kw_heap_free(&mod_heap, ld->base);
-    ld->base = NULL;
-    ld->error = r;
+    kw_heap_free(&g.heap, ld->mod);
+    ld->mod = NULL;
+    ld->error = (int16_t)(r ? r : KW_EINVAL);   /* the loader object is used up */
     return r;
 }
 
-int kw_mod_load(const void *file, uint32_t size, void *arg)
+int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[])
 {
     kw_mod_loader_t ld;
+
     kw_mod_load_begin(&ld);
     (void)kw_mod_load_write(&ld, file, size);
-    return kw_mod_load_end(&ld, 1, arg);
+    return kw_mod_load_end(&ld, KW_MOD_COMMIT, argc, argv);
 }
 
+/* ---- unload, wait, pin, list ------------------------------------------------ */
 int kw_mod_unload(const char *name)
 {
     struct kw_mod *m;
+    uint8_t was = ST_BUSY;
     int r = KW_OK;
 
-    kw_mutex_lock(&mod_lock, KW_FOREVER);
-    reap_locked();
+    lock();
     m = find(name);
-    if (!m) {
+    if (!m || inside(m, kw_thread_self())) {
         r = KW_EINVAL;
-    } else if (m->refs) {
+    } else if (m->refs || m->state == ST_BUSY ||
+               (m->state == ST_LIVE && m->type == KW_MOD_DRIVER && !m->fn)) {
         r = KW_EBUSY;
-    } else if (m->info->type == KW_MOD_DRIVER) {
-#if UINTPTR_MAX == 0xFFFFFFFFu
-        if (!m->info->exit) {
-            r = KW_EBUSY;               /* permanent module */
-        } else {
-            m->info->exit();
-            unlink_free(m);
-        }
-#else
-        r = KW_ENOEXEC;
-#endif
-    } else if (&m->thread == kw_thread_self()) {
-        r = KW_EINVAL;                  /* an app ends by returning from main */
     } else {
-        (void)kw_thread_abort(&m->thread);
-        (void)kw_thread_join(&m->thread, KW_FOREVER);
-        unlink_free(m);
+        was = m->state;
+        m->state = ST_BUSY;             /* new pins fail from here on */
     }
-    kw_mutex_unlock(&mod_lock);
-    return r;
+    unlock();
+    if (r != KW_OK)
+        return r;
+    if (was == ST_LIVE) {               /* on the way out of STUCK exit() has been called before */
+#if KW_CFG_DRIVER_MODEL
+        if (kw_driver_unregister_range(m, (const uint8_t *)m + m->size) != KW_OK) {
+            set_state(m, ST_LIVE);      /* a device is in use, and nothing has changed: exit() could not refuse */
+            return KW_EBUSY;
+        }
+#endif
+        if (m->type == KW_MOD_DRIVER)
+            ((void (*)(void))m->fn)();
+    }
+    return release(m, KILL_TICKS);
 }
 
-static int ref_change(const char *name, int delta)
+/* One pin more; lock held. A pin needs LIVE, and leaving LIVE needs refs == 0, both under the lock. */
+static int pin(struct kw_mod *m)
+{
+    if (m->state != ST_LIVE || m->refs == UINT16_MAX)
+        return KW_EBUSY;
+    m->refs++;
+    return KW_OK;
+}
+
+int kw_mod_wait(const char *name, int *code, uint32_t timeout)
 {
     struct kw_mod *m;
-    int r = KW_OK;
+    int r = KW_EINVAL;
 
-    kw_mutex_lock(&mod_lock, KW_FOREVER);
+    lock();
     m = find(name);
-    if (!m || (delta < 0 && !m->refs))
-        r = KW_EINVAL;
-    else
-        m->refs += (uint32_t)delta;
-    kw_mutex_unlock(&mod_lock);
+    if (m && m->type == KW_MOD_APP && !inside(m, kw_thread_self()) && pin(m) == KW_OK)
+        r = KW_OK;
+    unlock();
+    if (r != KW_OK)
+        return r;
+    r = kw_thread_join(THREAD(m), timeout);
+    lock();
+    m->refs--;
+    if (r == KW_OK) {
+        if (code)
+            *code = m->exit_code;
+        m->flags |= F_DETACH;           /* its code has been read */
+    }
+    unlock();
+    if (r == KW_OK)
+        kw_mod_reap();
     return r;
 }
 
-int kw_mod_get(const char *name) { return ref_change(name, 1); }
-int kw_mod_put(const char *name) { return ref_change(name, -1); }
+int kw_mod_ref(const void *addr, int delta)
+{
+    struct kw_mod *m;
+    int r = KW_EINVAL;
+
+    lock();
+    m = by_addr(addr);
+    if (m && delta > 0) {
+        r = pin(m);
+    } else if (m && m->refs) {
+        m->refs--;
+        r = KW_OK;
+    }
+    unlock();
+    return r;
+}
+
+const void *kw_mod_base(const void *addr)
+{
+    const struct kw_mod *m;
+
+    lock();
+    m = by_addr(addr);                  /* in every state: the driver core asks while init() and exit() run, too */
+    unlock();
+    return m;
+}
+
+void kw_mod_exit(int code)
+{
+    struct kw_mod *m;
+
+    lock();
+    m = by_addr(kw_thread_self());
+    if (m)
+        m->exit_code = code;
+    unlock();
+    kw_thread_exit();
+}
 
 uint32_t kw_mod_list(kw_mod_status_t *buf, uint32_t max)
 {
     struct kw_mod *m;
     uint32_t n = 0;
 
-    kw_mutex_lock(&mod_lock, KW_FOREVER);
-    for (m = mod_list; m && n < max; m = m->next, n++) {
-        memcpy(buf[n].name, m->info->name, KW_MOD_NAME_LEN);
-        buf[n].version = m->info->version;
-        buf[n].type = (uint8_t)m->info->type;
-        buf[n].state = m->state;
-        buf[n].refs = m->refs;
-        buf[n].base = m->base;
+    lock();
+    for (m = g.list; m && n < max; m = m->next, n++) {
+        memcpy(buf[n].name, m->name, KW_MOD_NAME_LEN);
+        buf[n].base = image(m);
         buf[n].size = m->size;
         buf[n].exit_code = m->exit_code;
+        buf[n].version = m->version;
+        buf[n].refs = m->refs;
+        buf[n].type = m->type;
+        buf[n].state = m->state == ST_LIVE && ended(m) ? KW_MOD_STATE_EXITED : m->state;
     }
-    reap_locked();      /* exited apps were reported once; now release them */
-    kw_mutex_unlock(&mod_lock);
+    unlock();
     return n;
 }
+
+/* ---- exports for loadable modules ------------------------------------------- */
+/* Not exported: kw_mod_init(), the arena belongs to the firmware. */
+KW_EXPORT_HEADER(module, "kw/kw_module.h");
+KW_EXPORT_RULE(module, "const KW_MOD_COMMIT KW_MOD_DETACH KW_MOD_KILLED");
+KW_EXPORT(module, kw_mod_load_begin);
+KW_EXPORT(module, kw_mod_load_write);
+KW_EXPORT(module, kw_mod_load_end);
+KW_EXPORT(module, kw_mod_load);
+KW_EXPORT(module, kw_mod_unload);
+KW_EXPORT(module, kw_mod_wait);
+KW_EXPORT(module, kw_mod_list);
+KW_EXPORT(module, kw_mod_reap);
+KW_EXPORT(module, kw_mod_ref);
+KW_EXPORT(module, kw_mod_base);
+KW_EXPORT(module, kw_mod_exit);
+KW_EXPORT(module, kw_mod_free_bytes);
+#if !KW_CFG_POSIX                       /* else the POSIX layer closes the files of the program first */
+KW_EXPORT_HEADER(module, "stdlib.h");
+KW_EXPORT_AS(module, exit, kw_mod_exit);
+#endif

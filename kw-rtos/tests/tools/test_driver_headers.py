@@ -209,12 +209,13 @@ int user2(const struct kw_device *dev, uint32_t n) { return kw_x_go(dev, n) + kw
         self.assertEqual(self.undefined(self.accepted('cortex-m0', self.CLASS, '-DKW_CFG_DRIVER_DEBUG=1')), {'kw_dev_api'})
 
     def test_a_module_calls_the_real_function(self):
-        """The view of a module has the prototype only: it reads no table. One line makes the function in the firmware."""
+        """The view of a module has the prototype only: it reads no table, and it needs the token of kw/device.h. One line makes
+        the function in the firmware."""
         real = self.CLASS + 'extern inline __typeof__(kw_x_go) kw_x_go;\n'
         for kind in ('cortex-m0', 'cortex-m3'):
             for debug in ('0', '1'):
                 obj = self.accepted(kind, self.CLASS, '-DKW_MODULE_BUILD', f'-DKW_CFG_DRIVER_DEBUG={debug}')
-                self.assertEqual(self.undefined(obj), {'kw_x_go'})
+                self.assertEqual(self.undefined(obj), {'kw_x_go', 'kw_dev_abi'})
                 self.assertFalse([i for i in self.functions(obj)['user'] if re.match(r'ldr\S* r\d+, \[r[0-3]', i)])
             code = self.functions(self.accepted(kind, real))
             self.assertEqual(sorted(code), ['kw_x_go', 'user', 'user2'])
@@ -489,8 +490,6 @@ class Example(Compile):
 
     def test_data_words(self):
         """The check that the driver makes in a module build."""
-        if 'KW_MODULE_NEEDS' not in read('include', 'kw', 'kw_module.h'):
-            self.flags.append('-DKW_MODULE_NEEDS(sym)=_Static_assert(1, "")')      # the loader of today has no class tokens
         driver = self.path('doc/drivers/digest/xdigest.c')
         self.accepted('cortex-m0', driver, *self.flags, '-DKW_MODULE_BUILD')
         self.accepted('cortex-m7', driver, *self.flags, *DCACHE, '-DKW_MODULE_BUILD')

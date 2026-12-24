@@ -1,9 +1,13 @@
-/* kw-rtos micro shell. Built only on public kernel and module APIs. */
+/* kw-rtos micro shell. Built only on public kernel and module APIs. The commands for modules are in
+ * subsys/module/kw_module_shell.c. */
 #include <stdarg.h>
 #include <string.h>
 #include "kw/fmt.h"
 #include "kw/kw_shell.h"
 #include "kw/kw_export.h"
+#if KW_CFG_MODULES
+#include "kw/kw_module.h"           /* kw_mod_ref(), kw_mod_reap() */
+#endif
 
 #define PROMPT "kw> "
 #define RAW_TIMEOUT KW_MS(3000)     /* silence that aborts a module transfer */
@@ -51,7 +55,7 @@ void kw_shell_printf(kw_shell_t *sh, const char *fmt, ...)
 KW_EXPORT(shell, kw_shell_printf);
 
 /* ---- helpers ----------------------------------------------------------- */
-static const char *err_name(int r)
+const char *kw_shell_strerror(int r)
 {
     switch (r) {
     case KW_OK:       return "ok";
@@ -64,10 +68,13 @@ static const char *err_name(int r)
     case KW_EBUSY:    return "busy";
     case KW_EEXIST:   return "already exists";
     case KW_ENOEXEC:  return "not a valid module";
-    case KW_EVERSION: return "module built for another kernel image";
+    case KW_EVERSION: return "built for another CPU or module ABI";
     case KW_ENOENT:   return "no such file or directory";
     case KW_ENOSPC:   return "no space left";
     case KW_EIO:      return "I/O error";
+    case KW_ENODEV:   return "no such device";
+    case KW_ENOTSUP:  return "not supported";
+    case KW_ENOSYM:   return "module needs a symbol this firmware does not have";
     }
     return "failed";
 }
@@ -77,7 +84,7 @@ static int report(kw_shell_t *sh, int r)
     if (r == KW_OK)
         kw_shell_puts(sh, "ok\n");
     else
-        kw_shell_printf(sh, "error: %s (%d)\n", err_name(r), r);
+        kw_shell_printf(sh, "error: %s (%d)\n", kw_shell_strerror(r), r);
     return r;
 }
 
@@ -112,9 +119,38 @@ static int parse_u32(const char *s, uint32_t *out_v)
     return 1;
 }
 
+#if KW_CFG_MODULES
+/* A command or a thread may live in a loadable module, which must not go while the shell uses it. Lock order: cmd_lock,
+ * then that of the module registry. Returns 0 if the module is going: what lives in it then counts as gone. */
+static int pin(const void *obj, const void **pinned)
+{
+    int r = kw_mod_ref(obj, 1);
+
+    *pinned = r == KW_OK ? obj : NULL;      /* KW_EINVAL: it belongs to the firmware */
+    return r != KW_EBUSY;
+}
+
+static void unpin(const void *pinned)
+{
+    if (pinned)
+        (void)kw_mod_ref(pinned, -1);
+}
+#else
+#define pin(obj, pinned) ((void)(obj), *(pinned) = NULL, 1)
+#define unpin(pinned)    ((void)(pinned))
+#endif
+
+static void prompt(kw_shell_t *sh)
+{
+#if KW_CFG_MODULES
+    kw_mod_reap();                          /* programs that ended in the background */
+#endif
+    kw_shell_puts(sh, PROMPT);
+}
+
 /* A thread by name or by the ID that `ps` prints. Only threads the kernel
  * currently lists are returned, so a stale or mistyped ID is never used. */
-static kw_thread_t *find_thread(kw_shell_t *sh, const char *arg)
+static kw_thread_t *look_up_thread(kw_shell_t *sh, const char *arg)
 {
     uint32_t n = kw_thread_list(sh->threads, KW_CFG_SHELL_THREADS), i, id = 0;
     int is_num;
@@ -129,6 +165,19 @@ static kw_thread_t *find_thread(kw_shell_t *sh, const char *arg)
     for (i = 0; is_num && i < n; i++)
         if ((uint32_t)(uintptr_t)sh->threads[i].thread == id)
             return (kw_thread_t *)(uintptr_t)sh->threads[i].thread;
+    return NULL;
+}
+
+/* The same with a message, and with the module that owns the thread pinned: unpin(*pinned) after the operation. The second
+ * look shows that the thread still existed when the pin was taken. */
+static kw_thread_t *find_thread(kw_shell_t *sh, const char *arg, const void **pinned)
+{
+    kw_thread_t *t = look_up_thread(sh, arg);
+
+    *pinned = NULL;
+    if (t && pin(t, pinned) && look_up_thread(sh, arg) == t)
+        return t;
+    unpin(*pinned);
     kw_shell_printf(sh, "no such thread: %s\n", arg);
     return NULL;
 }
@@ -181,16 +230,48 @@ static int cmd_cores(kw_shell_t *sh, int argc, char **argv)
 static int thread_op(kw_shell_t *sh, int argc, char **argv,
                      int (*op)(kw_thread_t *), const char *text)
 {
+    const void *pinned;
     kw_thread_t *t;
+    int r;
+
     if (argc != 2)
         return usage(sh, text);
-    t = find_thread(sh, argv[1]);
-    return t ? report(sh, op(t)) : KW_EINVAL;
+    t = find_thread(sh, argv[1], &pinned);
+    if (!t)
+        return KW_EINVAL;
+    r = report(sh, op(t));
+    unpin(pinned);
+    return r;
 }
 
+/* A mutex of a thread that is killed stays locked for ever, so a thread that holds one is refused. */
 static int cmd_kill(kw_shell_t *sh, int argc, char **argv)
 {
-    return thread_op(sh, argc, argv, kw_thread_abort, "kill <thread>");
+    const void *pinned;
+    kw_thread_t *t;
+    int r = KW_OK;
+
+    if (argc != 2)
+        return usage(sh, "kill <thread>");
+    t = find_thread(sh, argv[1], &pinned);
+    if (!t)
+        return KW_EINVAL;
+    if (t->mutexes) {
+        r = KW_EBUSY;
+        kw_shell_printf(sh, "error: %s holds a mutex (%d)\n", argv[1], r);
+#if KW_CFG_MODULES
+    } else if (t != kw_thread_self()) {
+        /* Not kw_thread_abort(): the thread may take a mutex right now, on another core. The scan of the one byte at its
+         * address ends it then as soon as it has given the mutex back. */
+        (void)kw_thread_scan_range((uintptr_t)t, (uintptr_t)t + 1u, 1u);
+        (void)report(sh, r);
+#endif
+    } else {
+        unpin(pinned);                      /* a shell that ends itself does not come back */
+        return report(sh, kw_thread_abort(t));
+    }
+    unpin(pinned);
+    return r;
 }
 
 static int cmd_suspend(kw_shell_t *sh, int argc, char **argv)
@@ -205,22 +286,36 @@ static int cmd_resume(kw_shell_t *sh, int argc, char **argv)
 
 static int cmd_prio(kw_shell_t *sh, int argc, char **argv)
 {
+    const void *pinned;
     kw_thread_t *t;
     uint32_t p;
+    int r;
+
     if (argc != 3 || !parse_u32(argv[2], &p) || p > 255)
         return usage(sh, "prio <thread> <0..lowest>");
-    t = find_thread(sh, argv[1]);
-    return t ? report(sh, kw_thread_set_priority(t, (uint8_t)p)) : KW_EINVAL;
+    t = find_thread(sh, argv[1], &pinned);
+    if (!t)
+        return KW_EINVAL;
+    r = report(sh, kw_thread_set_priority(t, (uint8_t)p));
+    unpin(pinned);
+    return r;
 }
 
 static int cmd_taskset(kw_shell_t *sh, int argc, char **argv)
 {
+    const void *pinned;
     kw_thread_t *t;
     uint32_t mask;
+    int r;
+
     if (argc != 3 || !parse_u32(argv[2], &mask))
         return usage(sh, "taskset <thread> <core mask, e.g. 0x3>");
-    t = find_thread(sh, argv[1]);
-    return t ? report(sh, kw_thread_set_affinity(t, mask)) : KW_EINVAL;
+    t = find_thread(sh, argv[1], &pinned);
+    if (!t)
+        return KW_EINVAL;
+    r = report(sh, kw_thread_set_affinity(t, mask));
+    unpin(pinned);
+    return r;
 }
 
 static int cmd_uptime(kw_shell_t *sh, int argc, char **argv)
@@ -242,58 +337,6 @@ static int cmd_echo(kw_shell_t *sh, int argc, char **argv)
     return KW_OK;
 }
 
-static int cmd_lsmod(kw_shell_t *sh, int argc, char **argv)
-{
-    kw_mod_status_t st[8];
-    uint32_t n = kw_mod_list(st, 8), i;
-
-    (void)argc;
-    (void)argv;
-    kw_shell_puts(sh, "NAME            VER TYPE   STATE   REFS ADDRESS  SIZE\n");
-    for (i = 0; i < n; i++) {
-        kw_shell_printf(sh, "%-15s %3u %-6s ", st[i].name, st[i].version,
-                        st[i].type == KW_MOD_APP ? "app" : "driver");
-        if (st[i].state == KW_MOD_STATE_EXITED)
-            kw_shell_printf(sh, "exit=%-2d", st[i].exit_code);
-        else
-            kw_shell_puts(sh, "live   ");
-        kw_shell_printf(sh, " %4u %p %u\n", st[i].refs, st[i].base, st[i].size);
-    }
-    kw_shell_printf(sh, "%u bytes free for modules\n", kw_mod_free_bytes());
-    return KW_OK;
-}
-
-static int cmd_rmmod(kw_shell_t *sh, int argc, char **argv)
-{
-    if (argc != 2)
-        return usage(sh, "rmmod <module>");
-    return report(sh, kw_mod_unload(argv[1]));
-}
-
-static int insmod_write(void *ctx, const void *data, uint32_t len)
-{
-    return kw_mod_load_write(&((kw_shell_t *)ctx)->loader, data, len);
-}
-
-static int insmod_end(void *ctx, int complete)
-{
-    kw_shell_t *sh = (kw_shell_t *)ctx;
-    return kw_mod_load_end(&sh->loader, complete, sh->raw_arg);
-}
-
-/* The image follows the command line as raw bytes on the same stream. */
-static int cmd_insmod(kw_shell_t *sh, int argc, char **argv)
-{
-    uint32_t size, arg = 0;
-    if (argc < 2 || argc > 3 || !parse_u32(argv[1], &size) ||
-        size < sizeof(kw_mod_header_t) || (argc == 3 && !parse_u32(argv[2], &arg)))
-        return usage(sh, "insmod <file size in bytes> [app argument]");
-    kw_mod_load_begin(&sh->loader);
-    sh->raw_arg = (void *)(uintptr_t)arg;
-    kw_shell_receive(sh, size, insmod_write, insmod_end, sh);
-    return KW_OK;
-}
-
 static const kw_shell_cmd_t builtins[] = {
     { "help",    "list commands",                              cmd_help,    NULL },
     { "ps",      "list threads",                               cmd_ps,      NULL },
@@ -304,9 +347,6 @@ static const kw_shell_cmd_t builtins[] = {
     { "prio",    "<thread> <n>  set priority (0 = highest)",   cmd_prio,    NULL },
     { "taskset", "<thread> <mask>  set allowed cores",         cmd_taskset, NULL },
     { "uptime",  "time since boot",                            cmd_uptime,  NULL },
-    { "lsmod",   "list loaded modules",                        cmd_lsmod,   NULL },
-    { "insmod",  "<size> [arg]  load a module or run an app",  cmd_insmod,  NULL },
-    { "rmmod",   "<module>  unload a module / stop an app",    cmd_rmmod,   NULL },
     { "echo",    "print the arguments",                        cmd_echo,    NULL },
 };
 #define NBUILTIN (sizeof(builtins) / sizeof(builtins[0]))
@@ -318,20 +358,21 @@ static int cmd_help(kw_shell_t *sh, int argc, char **argv)
     (void)argv;
     for (i = 0; i < NBUILTIN; i++)
         kw_shell_printf(sh, "  %-8s %s\n", builtins[i].name, builtins[i].help);
-    /* Registered commands can change under us: read one entry per lock hold. */
+    /* Registered commands can change meanwhile: one entry per lock hold, pinned while its texts are printed. */
     for (;;) {
-        const char *name = NULL, *help = NULL;
+        const void *pinned = NULL;
         kw_shell_cmd_t *c;
         uint32_t key = kw_spin_lock(&cmd_lock);
+        int there;
+
         for (c = extra_cmds, i = 0; c && i < n; c = c->next, i++) { }
-        if (c) {
-            name = c->name;
-            help = c->help;
-        }
+        there = c && pin(c, &pinned);
         kw_spin_unlock(&cmd_lock, key);
-        if (!name)
+        if (!c)
             break;
-        kw_shell_printf(sh, "  %-8s %s\n", name, help ? help : "");
+        if (there)
+            kw_shell_printf(sh, "  %-8s %s\n", c->name, c->help ? c->help : "");
+        unpin(pinned);
         n++;
     }
     return KW_OK;
@@ -340,13 +381,20 @@ static int cmd_help(kw_shell_t *sh, int argc, char **argv)
 /* ---- command registry -------------------------------------------------- */
 int kw_shell_register(kw_shell_cmd_t *cmd)
 {
-    uint32_t key;
+    uint32_t key, i;
     kw_shell_cmd_t **pp;
 
     if (!cmd || !cmd->name || !cmd->fn)
         return KW_EINVAL;
+    for (i = 0; i < NBUILTIN; i++)
+        if (strcmp(builtins[i].name, cmd->name) == 0)
+            return KW_EEXIST;
     key = kw_spin_lock(&cmd_lock);
-    for (pp = &extra_cmds; *pp; pp = &(*pp)->next) { }   /* keep order */
+    for (pp = &extra_cmds; *pp; pp = &(*pp)->next)          /* keep order */
+        if (*pp == cmd || strcmp((*pp)->name, cmd->name) == 0) {
+            kw_spin_unlock(&cmd_lock, key);     /* a node that is linked twice would close the list to a ring */
+            return KW_EEXIST;
+        }
     cmd->next = NULL;
     *pp = cmd;
     kw_spin_unlock(&cmd_lock, key);
@@ -371,19 +419,39 @@ int kw_shell_unregister(kw_shell_cmd_t *cmd)
 }
 KW_EXPORT(shell, kw_shell_unregister);
 
-static kw_shell_fn lookup(const char *name)
+#if KW_CFG_MODULES
+void kw_shell_purge(uintptr_t lo, uintptr_t hi)
+{
+    uint32_t key = kw_spin_lock(&cmd_lock);
+    kw_shell_cmd_t **pp = &extra_cmds;
+
+    while (*pp) {
+        if ((uintptr_t)*pp - lo < hi - lo || (uintptr_t)(*pp)->fn - lo < hi - lo)
+            *pp = (*pp)->next;
+        else
+            pp = &(*pp)->next;
+    }
+    kw_spin_unlock(&cmd_lock, key);
+}
+#endif
+
+/* The handler of a command, or NULL. A command that lives in a module comes back pinned: unpin(*pinned) when the handler
+ * has returned. */
+static kw_shell_fn lookup(const char *name, const void **pinned)
 {
     kw_shell_fn fn = NULL;
     kw_shell_cmd_t *c;
     uint32_t i, key;
 
+    *pinned = NULL;
     for (i = 0; i < NBUILTIN; i++)
         if (strcmp(builtins[i].name, name) == 0)
             return builtins[i].fn;
     key = kw_spin_lock(&cmd_lock);
     for (c = extra_cmds; c; c = c->next)
         if (strcmp(c->name, name) == 0) {
-            fn = c->fn;
+            if (pin(c, pinned))
+                fn = c->fn;
             break;
         }
     kw_spin_unlock(&cmd_lock, key);
@@ -394,7 +462,8 @@ static kw_shell_fn lookup(const char *name)
 int kw_shell_exec(kw_shell_t *sh, char *line)
 {
     char *argv[KW_CFG_SHELL_ARGS];
-    int argc = 0;
+    const void *pinned;
+    int argc = 0, r;
     kw_shell_fn fn;
 
     while (*line) {
@@ -412,12 +481,14 @@ int kw_shell_exec(kw_shell_t *sh, char *line)
     }
     if (!argc)
         return KW_OK;
-    fn = lookup(argv[0]);
+    fn = lookup(argv[0], &pinned);
     if (!fn) {
         kw_shell_printf(sh, "%s: command not found (try 'help')\n", argv[0]);
         return KW_EINVAL;
     }
-    return fn(sh, argc, argv);
+    r = fn(sh, argc, argv);
+    unpin(pinned);
+    return r;
 }
 
 #if KW_CFG_SHELL_HISTORY > 0
@@ -472,7 +543,7 @@ static void run_line(kw_shell_t *sh)
     (void)kw_shell_exec(sh, sh->line);
     sh->len = 0;
     if (!sh->raw_left)
-        kw_shell_puts(sh, PROMPT);
+        prompt(sh);
 }
 
 void kw_shell_receive(kw_shell_t *sh, uint32_t size,
@@ -492,7 +563,7 @@ static void raw_byte(kw_shell_t *sh, char c)
     (void)sh->raw_write(sh->raw_ctx, &c, 1);
     if (--sh->raw_left == 0) {
         (void)report(sh, sh->raw_end(sh->raw_ctx, 1));
-        kw_shell_puts(sh, PROMPT);
+        prompt(sh);
     }
 }
 
@@ -500,7 +571,8 @@ static void raw_abort(kw_shell_t *sh)
 {
     sh->raw_left = 0;
     (void)sh->raw_end(sh->raw_ctx, 0);
-    kw_shell_puts(sh, "error: transfer timed out\n" PROMPT);
+    kw_shell_puts(sh, "error: transfer timed out\n");
+    prompt(sh);
 }
 
 void kw_shell_feed(kw_shell_t *sh, char c)
@@ -544,7 +616,8 @@ void kw_shell_feed(kw_shell_t *sh, char c)
         break;
     case 0x03:                              /* Ctrl-C: drop the line */
         sh->len = 0;
-        kw_shell_puts(sh, "^C\n" PROMPT);
+        kw_shell_puts(sh, "^C\n");
+        prompt(sh);
         break;
     default:
         if (c >= 0x20 && c < 0x7f && sh->len < KW_CFG_SHELL_LINE - 1) {

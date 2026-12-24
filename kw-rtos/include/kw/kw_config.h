@@ -128,7 +128,8 @@
 
 /* @kwopt KW_CFG_MPU_STACK_GUARD bool
  * An MPU region over the low end of the running thread's stack: an overflow faults at once. Arm only. Needs a SoC
- * whose cores have an MPU (KW_SOC_HAS_MPU): a Cortex-M0 never has one. */
+ * whose cores have an MPU (KW_SOC_HAS_MPU): a Cortex-M0 never has one. Takes 32 bytes of every stack and up to 32 to
+ * reach their alignment, with KW_CFG_FPU 128 bytes and up to 124: align the stacks of such an image to 128 bytes. */
 #ifndef KW_CFG_MPU_STACK_GUARD
 #define KW_CFG_MPU_STACK_GUARD 0
 #endif
@@ -377,9 +378,21 @@
 /* ==== modules-symbols ==== */
 
 /* @kwopt KW_CFG_MODULES bool
- * Loader for module files (component module). */
+ * Loadable modules: loader and registry (component module), and what kernel, drivers and shell need for an unload. */
 #ifndef KW_CFG_MODULES
 #define KW_CFG_MODULES 0
+#endif
+
+/* @kwopt KW_CFG_MOD_KILL_WAIT_MS int 1..10000
+ * Longest time that an unload waits for threads and work handlers of the module to end, milliseconds. */
+#ifndef KW_CFG_MOD_KILL_WAIT_MS
+#define KW_CFG_MOD_KILL_WAIT_MS 100
+#endif
+
+/* @kwopt KW_CFG_MOD_APP_PRIO int 0..255
+ * Priority of a program whose file names none; below KW_CFG_PRIO_LEVELS. 255: the lowest priority - 2. */
+#ifndef KW_CFG_MOD_APP_PRIO
+#define KW_CFG_MOD_APP_PRIO 255
 #endif
 
 /* @kwopt KW_CFG_USERSPACE bool
@@ -916,6 +929,9 @@
 #if KW_CFG_POSIX
 #error "KW_CFG_POSIX=1: the POSIX-named calls are not implemented yet"
 #endif
+#if KW_CFG_MOD_APP_PRIO != 255 && KW_CFG_MOD_APP_PRIO >= KW_CFG_PRIO_LEVELS
+#error "KW_CFG_MOD_APP_PRIO must be below KW_CFG_PRIO_LEVELS, or 255"
+#endif
 #if (KW_CFG_POSIX_TIER2 || KW_CFG_POSIX_THREADS || KW_CFG_POSIX_DIR) && !KW_CFG_POSIX
 #error "KW_CFG_POSIX_TIER2, KW_CFG_POSIX_THREADS and KW_CFG_POSIX_DIR need KW_CFG_POSIX=1"
 #endif
@@ -924,9 +940,6 @@
 #endif
 #if KW_CFG_POSIX_DIR && (KW_CFG_POSIX_FILES == 0 || KW_CFG_FS_NAME_MAX > 63)
 #error "KW_CFG_POSIX_DIR=1 needs KW_CFG_POSIX_FILES of at least 1 and KW_CFG_FS_NAME_MAX of at most 63"
-#endif
-#if KW_CFG_SHELL && !KW_CFG_MODULES
-#error "KW_CFG_SHELL=1 needs KW_CFG_MODULES=1 until the module commands have left kw_shell.c"
 #endif
 
 #endif /* KW_CONFIG_H */

@@ -1,0 +1,14 @@
+{
+  "doc": "TEST: the APB timer of Arm's CMSDK as a device that finishes an operation after a while (tests/target/qemu/drv.c)",
+  "compatible": "test,cmsdk-timer",
+  "driver": "qtimer",
+  "class": "test",
+  "sources": ["../tests/target/qemu/qtimer_drv.c"],
+  "header": "../tests/target/qemu/qtimer.h",
+  "data": "struct qtimer_data",
+  "isr": true,
+  "early": true,
+  "fields": [
+    {"name": "res", "type": "res"}
+  ]
+}

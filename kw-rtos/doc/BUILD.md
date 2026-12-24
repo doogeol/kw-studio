@@ -24,6 +24,7 @@
 | Python 3.12 이상 (표준 라이브러리만) | 설정, 검사, 테스트 도구. `KW_PYTHON`으로 고른다 |
 | 호스트 C 컴파일러 (C11, POSIX 스레드) | 보드 `sim`: 호스트 테스트 |
 | `arm-none-eabi-gcc`와 같은 이름의 `gcc-nm`, `objcopy` | Cortex-M 보드 |
+| `qemu-system-arm` | 없어도 된다. `qemu_*` 보드의 `kw run`과 테스트 ([qemu.md](qemu.md)) |
 | RISC-V GCC (`riscv32-unknown-elf-`, `riscv64-unknown-elf-`, `riscv-none-elf-` 중 하나) | `ref_rv32`. 없으면 `kwbuild.py`가 호스트 clang으로 문법만 검사한다 |
 
 ## 빌드 트리와 보드
@@ -48,6 +49,9 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `emu_m0` | `emu_m0` | `cortex-m0` | 2 | `scripts/kwemu`에서 실행: 예제와 커널 시험 |
 | `emu_m0_s` | `emu_m0_s` | `cortex-m0` | 1 | 파생 예: 코어와 RAM이 적은 `emu_m0` |
 | `emu_m0p` | `emu_m0p` | `cortex-m0plus` | 2 | 파생 예: `VTOR`와 MPU가 있는 `emu_m0`. 스택 가드 시험 |
+| `qemu_m3` | `mps2_an385` | `cortex-m3` | 1 | QEMU에서 실행: 예제와 커널 시험 ([qemu.md](qemu.md)). 임시 값이 없는 보드 |
+| `qemu_m4f` | `mps2_an386` | `cortex-m4f` (또는 `cortex-m4`) | 1 | 같음. FPU |
+| `qemu_m7f` | `mps2_an500` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 1 | 같음. FPU, 캐시 |
 | `ref_m0` | `kwref_arm` | `cortex-m0` | 2 | 예제 |
 | `ref_m3` | `kwref_arm` | `cortex-m3` | 4 | 모든 예제. `modhost`와 모듈은 이 보드와 파생 보드에서만 |
 | `ref_m3_r2` | `kwref_arm_r1` | `cortex-m3` | 4 | 파생 예: 칩 개정판을 쓰는 보드 개정판 |
@@ -109,12 +113,13 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어(UP), 소프트웨어 락, 락 IP |
 | `check-tools` | Python 도구, 소스 규칙, 테스트 목록, 빌드 시스템의 테스트 |
 | `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 문자열 서식 시험(`emu.fmt`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m0`과 파생 보드의 `check-emu` |
+| `check-qemu` | `qemu_m3`, `qemu_m4f`, `qemu_m7f`의 `check-qemu`. QEMU가 없으면 빌드만 한다 |
 | `arm`, `modules` | `KW_CROSS_BOARD`의 이미지 전체와 크기 표, 예제 모듈 |
 | `test-modules-unicorn` | 예제 모듈을 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |
 | `export-report` | `KW_CROSS_BOARD`의 `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트 |
 | `boards` | `sim`과, `board.cmake`에 `KW_BOARD_NOT_IN_ALL`이 있는 보드를 뺀 모든 보드. 하나가 실패해도 끝까지 간다 |
 | `size-report` | 모든 보드를 빌드하고 크기 표 출력 |
-| `check-all` | 모든 CTest 테스트, `check-emu`, 모든 보드, 크기 표. 처음 실패에서 멈춘다 |
+| `check-all` | 모든 CTest 테스트, `check-emu`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. 처음 실패에서 멈춘다 |
 | `doc-options`, `doc-sizes` | `doc/OPTIONS.md`, `doc/SIZES.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
 
 보드 트리:
@@ -128,6 +133,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `<이미지>.sdk` | 모듈을 만드는 데 필요한 모든 것 (`EXPORTS`가 있는 이미지) |
 | `modules`, `test-modules-unicorn` | `modhost`를 빌드하는 보드에만 있다 |
 | `check-emu` | `emu_m0`과 파생 보드에만 있다. 시험 펌웨어를 시뮬레이터에서 실행 |
+| `check-qemu`, `check-qemu-quick` | `qemu_*` 보드에만 있다. 시험 펌웨어를 QEMU에서 실행. 뒤의 것은 종류마다 하나씩 |
 
 `boards`의 결과는 보드마다 한 줄이다.
 
@@ -149,7 +155,7 @@ ctest --test-dir build/host-make -R '^sched\.c04$'
 ctest --test-dir build/host-make -L '^cores-01$' -LE '^tickless$'
 ```
 
-테스트 이름은 `<영역>.<변형>`이다. 영역은 `kernel ipc sched fs fw module shell fmt libc`과 드라이버의 `drivers_<이름>`, 변형은 `c01 c02 c04 c16 c01t c04t c16t`다(코어 수, `t`는 틱리스). 레이블은 `area-<영역>`, `cores-<두 자리>`, `tickless`다. 도구와 디바이스트리(`dt.*`) 테스트는 레이블 `tool`, 시뮬레이터 자체 테스트는 `emu-self`, 시뮬레이터에서 도는 시험 펌웨어는 `emu`다. `ctest`는 빌드하지 않으므로 먼저 빌드한다.
+테스트 이름은 `<영역>.<변형>`이다. 영역은 `kernel ipc sched fs fw module shell fmt libc`과 드라이버의 `drivers_<이름>`, 변형은 `c01 c02 c04 c16 c01t c04t c16t`다(코어 수, `t`는 틱리스). 레이블은 `area-<영역>`, `cores-<두 자리>`, `tickless`다. 도구와 디바이스트리(`dt.*`) 테스트는 레이블 `tool`, 시뮬레이터 자체 테스트는 `emu-self`, 시뮬레이터에서 도는 시험 펌웨어는 `emu`, QEMU에서 도는 것은 `qemu`다. `ctest`는 빌드하지 않으므로 먼저 빌드한다.
 
 호스트 테스트는 시간에 민감해서 `ctest -j`를 주어도 사용자마다 한 번에 하나만 돈다. 다른 빌드 트리에서 도는 테스트와도 서로 기다린다. 시간 한도는 150초이고 CPU를 쓴 시간만 센다. 멈춰 있던 시간을 뺀 전체 시간의 한도는 그 네 배다(`scripts/kwtest.py`).
 
@@ -379,6 +385,8 @@ kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 | `abi-link: T` | 내보낸 함수가 받는 구조체 안에 `T`를 가리키는 포인터가 있다. 모듈이 `T`를 읽거나 채우면 그 줄에 `uses=T`를, 아니면 `KW_EXPORT_RULE(묶음, "nofollow T")`를 적는다 |
 | `abi-blind: T` | `T`에 공용체나 비트 필드가 있어 키가 배치를 보지 못한다. 바꿀 때 `v=`를 올린다 |
 | `write all const rules of a group into one file` | 한 묶음의 `const` 줄은 한 파일에 모은다. 키가 소스 순서에 달리지 않게 하기 위해서다 |
+
+예제 모듈(`samples/modules`)은 아직 옛 파일 형식(`kw_add_module_v1()`, `kwmod_v1.py`)으로 빌드된다. 로더는 새 형식만 읽으므로 그 파일은 거절된다.
 
 ### 게이트 파일
 

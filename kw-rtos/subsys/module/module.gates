@@ -1,0 +1,5 @@
+# The format is in scripts/kwgate.py --help.
+# A program does not manage modules: these calls take buffers and names that nobody checks. It ends with exit() of the POSIX
+# layer, or by returning from main().
+deny kw_mod_load_begin kw_mod_load_write kw_mod_load_end kw_mod_load kw_mod_unload kw_mod_wait kw_mod_list
+deny kw_mod_reap kw_mod_ref kw_mod_base kw_mod_exit kw_mod_free_bytes exit

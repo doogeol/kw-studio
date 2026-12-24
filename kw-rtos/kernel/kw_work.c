@@ -9,7 +9,7 @@
 #endif
 
 kw_workq_t kw_sys_workq;
-static uint32_t sys_stack[KW_CFG_SYS_WORKQ_STACK_SIZE / sizeof(uint32_t)];
+static uint32_t sys_stack[KW_CFG_SYS_WORKQ_STACK_SIZE / sizeof(uint32_t)] __attribute__((aligned(KW_ARCH_STACK_BASE_ALIGN)));
 
 static void workq_main(void *arg)
 {

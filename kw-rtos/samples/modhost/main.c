@@ -15,10 +15,10 @@
 
 KW_EXPORT_HEADER(app, "modhost.h");
 
-/* The build ID is not stored in the image: the linker defines this symbol
- * AT the ID value (see CMakeLists.txt), so embedding it cannot move any code. */
-extern const char kw_build_id_sym[];
-#define KERNEL_BUILD_ID ((uint32_t)(uintptr_t)kw_build_id_sym)
+/* Until this image is one of kw_add_image() with EXPORTS ALL, its export table is empty: a module that imports something
+ * is refused. */
+const kw_export_t kw_export_table[] = { { 0, NULL } };
+const uint32_t kw_export_count = 0;
 
 static uint8_t module_arena[24 * 1024] __attribute__((aligned(8)));
 
@@ -52,13 +52,13 @@ uint32_t emu_boot(uint32_t arena_offset)
     last_report = 0;
     kw_kernel_init();
     (void)kw_mod_init(module_arena + arena_offset,
-                      sizeof(module_arena) - arena_offset, KERNEL_BUILD_ID);
+                      sizeof(module_arena) - arena_offset);
     return kw_mod_free_bytes();
 }
 
-int emu_insmod(const void *file, uint32_t size, void *arg)
+int emu_insmod(const void *file, uint32_t size, int argc, char *const argv[])
 {
-    return kw_mod_load(file, size, arg);
+    return kw_mod_load(file, size, argc, argv);
 }
 
 /* Same, with the image arriving in small pieces. */
@@ -71,13 +71,12 @@ int emu_insmod_chunked(const uint8_t *file, uint32_t size, uint32_t chunk)
     for (off = 0; off < size; off += chunk)
         (void)kw_mod_load_write(&ld, file + off,
                                 size - off < chunk ? size - off : chunk);
-    return kw_mod_load_end(&ld, 1, NULL);
+    return kw_mod_load_end(&ld, KW_MOD_COMMIT, 0, NULL);
 }
 
 int emu_rmmod(const char *name) { return kw_mod_unload(name); }
 uint32_t emu_lsmod(kw_mod_status_t *buf, uint32_t max) { return kw_mod_list(buf, max); }
-int emu_get(const char *name) { return kw_mod_get(name); }
-int emu_put(const char *name) { return kw_mod_put(name); }
+int emu_ref(const void *addr, int delta) { return kw_mod_ref(addr, delta); }
 uint32_t emu_free_bytes(void) { return kw_mod_free_bytes(); }
 int emu_dev_present(void) { return device != NULL; }
 int emu_dev_call(int op, int arg) { return device ? device->call(op, arg) : -999; }
@@ -120,6 +119,7 @@ void emu_shell_init(void)
     kw_shell_io_t io = { NULL, shell_putc, NULL };
     shell_out_len = 0;
     kw_shell_init(&shell, &io);
+    (void)kw_mod_shell_init(NULL);
 }
 
 /* fresh != 0: start from a blank (erased) disk. Otherwise the disk content
@@ -131,12 +131,21 @@ int emu_fs_init(int fresh)
     kw_ramdisk_init(&disk, disk_mem, 512, 48);
     if (kw_fs_mount(&fs, &disk.dev, 1) != KW_OK)
         return -1;
+    kw_fs_set_root(&fs);
     (void)kw_fs_shell_init(&fs);
+    (void)kw_mod_shell_init(&fs);
     return 0;
 }
 
-/* Boot-time autoload of every module stored in /mod. */
-int emu_fs_autoload(void) { return kw_fs_load_modules(&fs, "/mod"); }
+/* Boot-time autoload of every module stored in /mod. Prints the files that are refused and returns their number. */
+static void refused(void *ctx, const char *path, int error, uint32_t key)
+{
+    kw_shell_printf((kw_shell_t *)ctx, "%s: %s", path, kw_shell_strerror(error));
+    if (key)
+        kw_shell_printf((kw_shell_t *)ctx, " 0x%08x", key);
+    kw_shell_puts((kw_shell_t *)ctx, "\n");
+}
+int emu_fs_autoload(void) { return kw_fs_load_modules(&fs, "/mod", refused, &shell); }
 
 void emu_shell_feed(const char *data, uint32_t len)
 {

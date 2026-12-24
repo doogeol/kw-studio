@@ -1,22 +1,40 @@
 /* kw-rtos, Cortex-M: stack guard. 32 read-only bytes near the bottom of the running thread's stack:
- * a push that reaches them faults at once. MPU region 0. */
+ * a push that reaches them faults at once. MPU region 0.
+ *
+ * With an FPU 128 bytes: the CPU stacks 104 bytes for a thread with an FP context, but writes only the lowest 32 of them
+ * and leaves the rest open (lazy stacking), so it would step over a guard of 32 bytes and write below the stack. A region
+ * is aligned to its size: a stack that is aligned to 128 bytes loses no more than these. The idle thread has no FP
+ * context. */
 #include "kw_internal.h"
 #include "kw_arm_scs.h"
 
 #if KW_CFG_MPU_STACK_GUARD
+#define READ_ONLY ((1u << 28) | (6u << 24))     /* RASR: XN, AP = read-only */
+
 void kw_arm_mpu_guard(kw_thread_t *t)           /* from kw_sched_swap(): the exception return replaces ISB */
 {
     uint32_t base = (uint32_t)(uintptr_t)(t->stack_base ? t->stack_base : kw_arm_istack[t->last_cpu]);
     uint32_t g = (base + 4u + 31u) & ~31u;      /* first 32-byte block above the magic word */
+#if KW_ARM_V6M                                  /* smallest region 256 bytes: enable 1 of its 8 sub-regions */
+    uint32_t size = 7u << 1 | (0xFFu & ~(1u << ((g >> 5) & 7u))) << 8;
 
+    g &= ~255u;
+#else
+    uint32_t size = 4u << 1;                    /* 2^(4 + 1) bytes */
+
+#if KW_CFG_FPU
+    if (t->stack_base) {
+        g = (base + 127u) & ~127u;              /* the magic word may lie in it: it is only read */
+        size = 6u << 1;
+    }
+#endif
+#endif
     MPU_RNR = 0;
     MPU_RASR = 0;                               /* off while base and size do not belong together */
-#if KW_ARM_V6M                                  /* smallest region 256 bytes: enable 1 of its 8 sub-regions */
-    MPU_RBAR = g & ~255u;
-    MPU_RASR = (1u << 28) | (6u << 24) | ((0xFFu & ~(1u << ((g >> 5) & 7u))) << 8) | (7u << 1) | 1u;
-#else
     MPU_RBAR = g;
-    MPU_RASR = (1u << 28) | (6u << 24) | (4u << 1) | 1u;        /* XN, read-only, 32 bytes, enable */
+    MPU_RASR = READ_ONLY | size | 1u;           /* enable */
+#if KW_ARM_M7                                   /* M0+, M3 and M4 do without (Arm DAI 0321A, 4.17) */
+    kw_arm_dsb();
 #endif
 }
 

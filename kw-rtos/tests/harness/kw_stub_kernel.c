@@ -1,6 +1,7 @@
 /* A one-thread stand-in for the kernel. See kw_stub_kernel.h. */
 #include "kw/kw.h"
 #include "kw/device.h"
+#include "kw/kw_module.h"               /* kw_mod_base() */
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 
@@ -78,7 +79,6 @@ void kw_stub_module(uint32_t n, const void *lo, const void *hi)
     modules[n].hi = hi;
 }
 
-const void *kw_mod_base(const void *addr);      /* the loader to come declares it in kw/kw_module.h */
 const void *kw_mod_base(const void *addr)
 {
     uint32_t n;

@@ -1,5 +1,4 @@
-/* Example application module: main() runs in its own thread; when it
- * returns, the module is released. */
+/* Example application module: main() runs in its own thread; its return value is the exit code. */
 #include "kw/kw.h"
 #include "kw/kw_module.h"
 #include "modhost.h"
@@ -13,11 +12,15 @@ static int add(int v)
     return total;
 }
 
-static int app_main(void *arg)
+/* The first argument is a decimal number; 1 without it. */
+static int app_main(int argc, char **argv)
 {
-    int base = (int)(uintptr_t)arg;
+    int base = argc > 1 ? 0 : 1;
     unsigned i;
 
+    if (argc > 1)
+        for (; *argv[1] >= '0' && *argv[1] <= '9'; argv[1]++)
+            base = base * 10 + (*argv[1] - '0');
     for (i = 0; i < sizeof(weights) / sizeof(weights[0]); i++)
         add(weights[i] * base);
     demo_report(total);                     /* 26 * base */

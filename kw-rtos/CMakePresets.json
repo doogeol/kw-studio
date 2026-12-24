@@ -14,6 +14,8 @@
     {"name": "ref_m4f-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/ref_m4f-make", "cacheVariables": {"KW_BOARD": "ref_m4f"}},
     {"name": "ref_m7f", "generator": "Ninja", "binaryDir": "${sourceDir}/build/ref_m7f", "cacheVariables": {"KW_BOARD": "ref_m7f"}},
     {"name": "ref_m7f-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/ref_m7f-make", "cacheVariables": {"KW_BOARD": "ref_m7f"}},
+    {"name": "qemu_m3", "generator": "Ninja", "binaryDir": "${sourceDir}/build/qemu_m3", "cacheVariables": {"KW_BOARD": "qemu_m3"}},
+    {"name": "qemu_m3-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/qemu_m3-make", "cacheVariables": {"KW_BOARD": "qemu_m3"}},
     {"name": "ref_rv32", "generator": "Ninja", "binaryDir": "${sourceDir}/build/ref_rv32", "cacheVariables": {"KW_BOARD": "ref_rv32"}},
     {"name": "ref_rv32-make", "generator": "Unix Makefiles", "binaryDir": "${sourceDir}/build/ref_rv32-make", "cacheVariables": {"KW_BOARD": "ref_rv32"}}
   ],
@@ -30,6 +32,8 @@
     {"name": "ref_m4f-make", "configurePreset": "ref_m4f-make"},
     {"name": "ref_m7f", "configurePreset": "ref_m7f"},
     {"name": "ref_m7f-make", "configurePreset": "ref_m7f-make"},
+    {"name": "qemu_m3", "configurePreset": "qemu_m3"},
+    {"name": "qemu_m3-make", "configurePreset": "qemu_m3-make"},
     {"name": "ref_rv32", "configurePreset": "ref_rv32"},
     {"name": "ref_rv32-make", "configurePreset": "ref_rv32-make"},
     {"name": "check", "configurePreset": "host", "targets": "check"},

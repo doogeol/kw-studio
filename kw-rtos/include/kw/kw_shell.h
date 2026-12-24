@@ -1,12 +1,11 @@
 /* kw-rtos micro shell: a small command line over any character stream
  * (UART, USB CDC, RTT, telnet...). Built-in commands inspect and control
- * threads, cores and loadable modules; firmware and modules can add their
- * own. */
+ * threads and cores; firmware and modules can add their own. The commands for
+ * loadable modules come with kw_mod_shell_init() (kw/kw_module.h). */
 #ifndef KW_SHELL_H
 #define KW_SHELL_H
 
 #include "kw/kw.h"
-#include "kw/kw_module.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,13 +16,13 @@ struct kw_shell;
  * messages and returns KW_OK or a negative KW_E... value, which kw_shell_exec() hands on. */
 typedef int (*kw_shell_fn)(struct kw_shell *sh, int argc, char **argv);
 
-/* A command. Declare it static and register it; a module must unregister
- * its commands in exit(). */
+/* A command. Declare it static and register it; a module unregisters its commands in exit(). While a command of a module
+ * runs, the module cannot be unloaded. */
 typedef struct kw_shell_cmd {
     const char *name;
     const char *help;
     kw_shell_fn fn;
-    struct kw_shell_cmd *next;      /* kernel use */
+    struct kw_shell_cmd *next;      /* private */
 } kw_shell_cmd_t;
 
 /* The character stream of a shell. */
@@ -45,8 +44,6 @@ typedef struct kw_shell {
     int (*raw_write)(void *ctx, const void *data, uint32_t len);
     int (*raw_end)(void *ctx, int complete);
     void *raw_ctx;
-    void *raw_arg;
-    kw_mod_loader_t loader;
 #if KW_CFG_SHELL_HISTORY > 0
     char history[KW_CFG_SHELL_HISTORY][KW_CFG_SHELL_LINE];
     uint8_t hist_count, hist_pos;
@@ -60,10 +57,12 @@ void kw_shell_init(kw_shell_t *sh, const kw_shell_io_t *io);
 /* Run it in its own thread (reads with io->getc). Returns KW_OK, KW_EINVAL without getc or putc, or the error of
  * kw_thread_create(). */
 int kw_shell_start(kw_shell_t *sh, void *stack, uint32_t stack_size, uint8_t prio);
-/* Or drive it yourself: hand it input one byte at a time (thread context). */
+/* Or drive it yourself: hand it input one byte at a time. Thread context. A line feed runs the command. Before the next
+ * prompt programs that have ended are released (kw_mod_reap()), which may take KW_CFG_MOD_KILL_WAIT_MS for each. */
 void kw_shell_feed(kw_shell_t *sh, char c);
 /* Run one command line directly, in thread context. `line` is changed: the words are cut apart in place. Returns the
- * command's result; KW_EINVAL for more than KW_CFG_SHELL_ARGS words. */
+ * command's result; KW_EINVAL for more than KW_CFG_SHELL_ARGS words. A command that receives a binary payload
+ * (kw_shell_receive()) may use the words until the transfer has ended: `line` must stay valid until then. */
 int kw_shell_exec(kw_shell_t *sh, char *line);
 
 /* For commands that take a binary payload (like insmod): the next `size`
@@ -74,10 +73,18 @@ void kw_shell_receive(kw_shell_t *sh, uint32_t size,
                       int (*write)(void *ctx, const void *data, uint32_t len),
                       int (*end)(void *ctx, int complete), void *ctx);
 
-/* Add / remove a command (shared by all shells). Any context. KW_EINVAL without name or handler, or if the command to
- * remove is not registered. */
+/* Add a command, for all shells. KW_OK; KW_EINVAL without name or handler; KW_EEXIST: this object is registered already,
+ * or its name is taken by another command, built-in ones included. Any context. */
 int kw_shell_register(kw_shell_cmd_t *cmd);
+/* Remove a command. KW_OK, or KW_EINVAL if it is not registered. A handler that is running goes on. Any context. */
 int kw_shell_unregister(kw_shell_cmd_t *cmd);
+#if KW_CFG_MODULES
+/* Remove every registered command whose object or handler lies in [lo, hi). For the module loader. Any context. */
+void kw_shell_purge(uintptr_t lo, uintptr_t hi);
+#endif
+
+/* Text for a KW_E... value (KW_OK: "ok"), never NULL. Any context. */
+const char *kw_shell_strerror(int r);
 
 /* Output for command handlers, in the thread of the shell; a line feed is sent as CR LF. kw_shell_printf() takes the
  * conversions of kw_vfmt() (kw/fmt.h), hands every character to io->putc() before it returns and needs about 200 bytes

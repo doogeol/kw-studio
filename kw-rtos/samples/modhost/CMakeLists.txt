@@ -13,15 +13,16 @@ endif()
 # images. The handler stack and the delay of kw_arm_boot.c come along.
 kw_component(modhost_app SOURCES main.c ${KW_ROOT}/arch/arm/kw_arm_boot.c)
 kw_add_objects(modhost
-  COMPONENTS kernel fw work fs littlefs module shell fmt arch_kernel arch_common modhost_app
-  PIN        ${KW_PINS_ONE_CORE}
+  COMPONENTS kernel fw work fs littlefs module crc shell fmt arch_kernel arch_common modhost_app
+  PIN        ${KW_PINS_ONE_CORE} KW_CFG_DRIVER_MODEL=0 KW_CFG_DRIVER_MODULES=0
   CONFIG     KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1
   DTS        none)
 foreach(key OBJECTS TARGETS FLAGS INCLUDES)
   get_property(${key} GLOBAL PROPERTY KW_SET_modhost_${key})
 endforeach()
 # This link drops nothing, so every reference must resolve. main.c uses no device: the driver core stays out, because it
-# refers to interrupt line functions of the architecture that this image does not have.
+# refers to interrupt line functions of the architecture that this image does not have. The modules, still in the old file
+# format, are built all the same; the loader refuses them.
 list(TRANSFORM OBJECTS REPLACE "^(.+)$" "$<FILTER:\\1,EXCLUDE,/drivers/core/>")
 
 # What a module of this firmware is compiled with: the flags of the set, its kw_autoconf.h included (public structs

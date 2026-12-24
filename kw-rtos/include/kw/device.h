@@ -230,9 +230,7 @@ const void *kw_dev_api(const struct kw_device *dev);
 extern const uint8_t kw_dev_abi;
 #ifdef KW_MODULE_BUILD
 #include "kw/kw_module.h"
-#ifdef KW_MODULE_NEEDS                  /* the module loader that knows export keys defines it */
 KW_MODULE_NEEDS(kw_dev_abi);
-#endif
 #endif
 
 #endif /* KW_CFG_DRIVER_MODEL */

@@ -1,0 +1,5 @@
+{
+  "doc": "APB timer of Arm's Cortex-M System Design Kit (DDI 0479D, 4.2): one 32-bit down-counter with one line. No driver yet: whoever enables a node serves its line in kw_soc_irq()",
+  "compatible": "arm,cmsdk-timer",
+  "driver": null
+}

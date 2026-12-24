@@ -17,9 +17,10 @@ static kw_atomic_t atom, reg_done, called;
 static kw_sem_t sem;
 static kw_mutex_t mtx;
 static kw_thread_t ta, tb, tc, spin[N], treg[2], tbad;
-static uint32_t sa[96], sb[96], sc[256], sspin[N][96], sreg[2][96], sbad[96];
+static uint32_t sa[96] TEST_STACK, sb[96] TEST_STACK, sc[256] TEST_STACK, sspin[N][96] TEST_STACK, sreg[2][96] TEST_STACK;
+static uint32_t sbad[96] TEST_STACK;
 static kw_workq_t wq;
-static uint32_t swq[128];
+static uint32_t swq[128] TEST_STACK;
 
 FATAL_ENDS_THE_RUN
 
@@ -217,9 +218,12 @@ static void check_lines(void)
     if (!msp_at_top())
         finish(0xE012);
 
-    if (kw_arch_irq_enable(TEST_LINE, 4) != KW_EINVAL || kw_arch_irq_enable(200, 1) != KW_EINVAL ||
-        (N > 1 && kw_arch_irq_enable(KW_DT_IPI_IRQ, 1) != KW_EINVAL))
+    if (kw_arch_irq_enable(TEST_LINE, KW_DT_IRQ_PRIO_LEVELS) != KW_EINVAL || kw_arch_irq_enable(200, 1) != KW_EINVAL)
         finish(0xE00B);
+#if KW_CFG_NUM_CORES > 1
+    if (kw_arch_irq_enable(KW_DT_IPI_IRQ, 1) != KW_EINVAL)
+        finish(0xE00B);
+#endif
     if (KW_ARCH_NUM_IRQS <= TEST_LINE) {                /* one core, no device in the devicetree: no vector for it */
         if (kw_arch_irq_enable(TEST_LINE, 1) != KW_EINVAL)
             finish(0xE00B);
@@ -252,6 +256,13 @@ static void check_lines(void)
         finish(0xE00E);
 }
 
+/* A write to an address where nothing answers. */
+#ifdef __ARM_ARCH_6M__
+#define VECTOR KW_FAULT_HARD
+#else
+#define VECTOR KW_FAULT_BUS
+#endif
+
 static void check_faults(void)
 {
     uint32_t i;
@@ -260,7 +271,7 @@ static void check_faults(void)
         (void)kw_thread_create(&tbad, "bad", bad_thread, NULL, sbad, sizeof(sbad), 3, KW_AFFINITY_ANY);
         if (kw_thread_join(&tbad, 100) != KW_OK || faults != i + 1u)
             finish(0xE00F);
-        if (kw_last_fault.name[0] != 'b' || kw_last_fault.name[3] != 0 || kw_last_fault.vector != KW_FAULT_HARD)
+        if (kw_last_fault.name[0] != 'b' || kw_last_fault.name[3] != 0 || kw_last_fault.vector != VECTOR)
             finish(0xE011);
     }
 }

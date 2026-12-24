@@ -40,8 +40,10 @@ int main(void)
     }
     count = kept.count;
     bits = kw_boot_request_bits();
-    wrong = (initialised != 7) << 0 | (cleared != 0) << 1 | (bits != (count & 1u ? KW_BOOT_REQ_NO_MODULES : 0u)) << 2 |
-            (kw_boot_info() == NULL) << 3;
+    wrong = (initialised != 7) << 0 | (cleared != 0) << 1 | (bits != (count & 1u ? KW_BOOT_REQ_NO_MODULES : 0u)) << 2;
+#ifndef NO_INFO_BLOCK                   /* a runner without a stage before the firmware */
+    wrong |= (uint32_t)(kw_boot_info() == NULL) << 3;
+#endif
     kw_kernel_init();
     (void)kw_thread_create(&t, "t", thread, NULL, s, sizeof(s), 5, KW_AFFINITY_ANY);
     wrong |= (uint32_t)(kw_arch_start_secondaries() != KW_CORE_MASK_ALL) << 4;

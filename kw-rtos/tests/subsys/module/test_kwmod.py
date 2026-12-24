@@ -41,7 +41,7 @@ FLAGS = {m[1]: m[2].split() for m in re.finditer(
 # Kinds whose build attributes are the same: their files differ only in the byte that --cpu gives.
 ALIKE = ({'cortex-m0', 'cortex-m0plus'}, {'cortex-m4', 'cortex-m7'})
 MODULE_CFLAGS = ['-DKW_MODULE_BUILD=1', '-mlong-calls', '-mword-relocations', '-fno-common', '-fno-pic', '-fno-unwind-tables',
-                 '-fno-asynchronous-unwind-tables', '-fno-function-sections', '-fno-data-sections']
+                 '-fno-asynchronous-unwind-tables', '-fno-function-sections', '-fno-data-sections', '-fno-optimize-sibling-calls']
 VENEERS = ['-mno-long-calls']           # the form of the files that were made before a call was a literal and BLX
 
 
@@ -1037,8 +1037,8 @@ class Samples(ModuleCase):
                                             {int(self.abi()[n][0], 16) for n in ('kw_mutex_lock', 'kw_tick_get', 'demo_dev_register')})
 
     def lines_of_the_tree(self, cpu, out, *cflags):
-        """The export lines of kernel, libraries, shell and samples/modhost as an image of all of them has them."""
-        folders = ('kernel', 'arch/common', 'lib/libc', 'lib/libgcc', 'subsys/shell', 'samples/modhost')
+        """The export lines of kernel, libraries, shell, loader and samples/modhost as an image of all of them has them."""
+        folders = ('kernel', 'arch/common', 'lib/libc', 'lib/libgcc', 'subsys/shell', 'subsys/module', 'samples/modhost')
         sources = [os.path.join(ROOT, d, f) for d in folders for f in sorted(os.listdir(os.path.join(ROOT, d))) if f.endswith('.c')]
         self.write('soc/kw_soc.h', '/* what the preprocessor asks a chip for */\n#define KW_SOC_HAS_GLOBAL_MONITOR 1\n')
         flags = [*image_cflags(cpu), '-DKW_DT_IRQ_PRIO_BITS=3', '-DKW_DT_IRQ_LINES=32', '-I' + self.path('soc'),
@@ -1053,7 +1053,7 @@ class Samples(ModuleCase):
         """They compile and name declared functions for every kind; the samples find all their imports among them."""
         for cpu in FLAGS:
             have = self.lines_of_the_tree(cpu, 't')
-            self.assertLess({'kw_thread_notify', 'kw_timer_start', 'kw_atomic_rmw', 'kw_heap_alloc', 'memcpy', 'kw_shell_printf', 'demo_report'}, set(have))
+            self.assertLess({'kw_thread_notify', 'kw_timer_start', 'kw_atomic_rmw', 'kw_heap_alloc', 'memcpy', 'kw_shell_printf', 'demo_report', 'kw_mod_load', 'exit'}, set(have))
             self.assertEqual('__aeabi_uidiv' in have, cpu.startswith('cortex-m0'))
             for name in self.NAMES:
                 self.sample(cpu, name, self.path('t.keys'))

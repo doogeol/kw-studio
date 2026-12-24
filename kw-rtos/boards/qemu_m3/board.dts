@@ -1,0 +1,7 @@
+/* The MPS2 machine of QEMU, or the board V2M-MPS2 of Arm itself: the chip and its first UART, which is the console. */
+/dts-v1/;
+#include "soc.dtsi"
+
+/ {
+	model = "Arm V2M-MPS2, as QEMU has it";
+};

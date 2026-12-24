@@ -1,0 +1,97 @@
+# QEMU로 돌려 보기
+
+보드가 없어도 PC에서 Cortex-M3, M4F, M7F 기계어를 돌려 볼 수 있다. QEMU는 있으면 쓰고 없으면 빼는 도구다. 없을 때는 구성 단계가 한 줄로 알리고, 이미지는 빌드하지만 `qemu.*` 테스트는 등록하지 않는다.
+
+- [1분 안에 돌려 보기](#1분-안에-돌려-보기)
+- [보드](#보드)
+- [테스트](#테스트)
+- [무엇을 보여 주나](#무엇을-보여-주나)
+- [시간과 재현](#시간과-재현)
+- [QEMU가 실제 CPU와 다른 점](#qemu가-실제-cpu와-다른-점)
+- [시험 프로그램 추가하기](#시험-프로그램-추가하기)
+
+## 1분 안에 돌려 보기
+
+필요한 것은 CMake, Python 3.12, `arm-none-eabi-gcc`, 그리고 `qemu-system-arm`이다. macOS는 `brew install qemu`, Debian과 Ubuntu는 `apt install qemu-system-arm`으로 설치한다. `python3 scripts/kw doctor`가 무엇이 있고 없는지 알려 준다.
+
+```sh
+export CMAKE_BUILD_PARALLEL_LEVEL=2
+python3 scripts/kw build qemu_m3 -t kern_suite_kernel
+python3 scripts/kw run qemu_m3 kern_suite_kernel
+```
+
+커널의 호스트 테스트 스위트가 펌웨어로 돈다. 테스트마다 한 줄이 나오고, `6418 checks, 0 failures`로 끝나며, 종료 상태는 0이다. 끝나지 않는 프로그램(예: `smp_demo`)은 `Ctrl-A`를 누른 뒤 `X`를 눌러 끝낸다.
+
+## 보드
+
+| 보드 | QEMU 기계 | CPU | Arm 문서 |
+|------|-----------|-----|----------|
+| `qemu_m3` | `mps2-an385` | Cortex-M3 | AN385 (DAI 0385D) |
+| `qemu_m4f` | `mps2-an386` | Cortex-M4 + FPU | AN386 (DAI 0386C) |
+| `qemu_m7f` | `mps2-an500` | Cortex-M7 + FPU, 캐시 | AN500 (DAI 0500B) |
+
+세 기계는 Arm의 FPGA 보드 V2M-MPS2를 본뜬 것이다. 그래서 `soc/mps2/`의 주소, 메모리 크기, 인터럽트 번호, 클록은 이 트리의 다른 보드와 달리 **임시 값이 아니라** 공개 문서의 값이다. 코어는 하나다. `soc/mps2/soc.dtsi`에 공통 부분이, `soc/mps2_an385/` 등에 다른 점이 있다. 실제 MPS2 보드에서 돌려 본 적은 없다.
+
+메모리는 4 MB씩이지만 `budgets.conf`는 `ref_m3`와 같은 한도(코드 112 KB, 데이터 64 KB)를 건다. 이 한도를 넘는 것은 `kern_suite_*`뿐이다.
+
+## 테스트
+
+```sh
+cmake --preset qemu_m3-make
+cmake --build build/qemu_m3-make --target check-qemu          # 전부
+cmake --build build/qemu_m3-make --target check-qemu-quick    # 종류마다 하나씩
+ctest --test-dir build/qemu_m3-make -R '^qemu\.kern_edge$' -V # 하나만
+cmake --build build/host-make --target check-qemu             # 세 보드 모두
+```
+
+테스트 레이블은 `qemu`, 빠른 묶음은 `qemu-quick`이다. `check-all`은 QEMU가 있을 때만 세 보드를 포함한다. QEMU는 한 번에 하나만, 화면과 네트워크 없이 돌고, CPU 시간 한도(20초)를 넘기면 프로세스 그룹 전체가 끝난다.
+
+## 무엇을 보여 주나
+
+| 테스트 | 확인하는 것 |
+|--------|-------------|
+| `kern_suite_kernel`, `kern_suite_ipc`, `kern_suite_sched` | 호스트의 커널 스위트를 고치지 않고 펌웨어로 실행 (`tests/kernel/`) |
+| `kern_app*` | 커널 전체: 스레드, 세마포어, 뮤텍스, 레지스터 보존, 워크 큐, 장치 인터럽트 선, 폴트로 제거되는 스레드. `PRIMASK`와 `BASEPRI`, 스택 가드, 옮긴 벡터 표로도 돈다 |
+| `kern_faults_*` | 폴트의 종류마다 기록의 모든 필드. 복구할 수 없는 폴트 네 가지(인터럽트 잠금 중, 처리기 안, 잠금 중의 `SVC`, NMI) |
+| `kern_mask_*` | `PRIMASK`, `BASEPRI`, M7 에라타용 형태가 막는 것과 막지 않는 것 |
+| `kern_fpu*` | 스레드 셋과 겹친 처리기 둘이 FP 레지스터 전부를 동시에 쓴다. 늦은 저장(lazy stacking)이 남은 채로 스레드가 제거될 때도 본다 |
+| `kern_guard_*`, `kern_edge` | 스택 넘침. `kern_edge`는 스택 포인터와 가드 사이의 거리를 0에서 256바이트까지 모두 돌린다 |
+| `kern_drv` | 실제 타이머와 인터럽트 선으로 도는 드라이버 코어 |
+| `kern_atomic_*`, `kern_lib` | `LDREX`/`STREX`와 마스크 방식의 원자 연산, 문자열 함수, 숫자 변환, 서식 |
+| `layout*`, `kern_info*`, `kern_hook`, `kern_warm` | 링커 스크립트, 시작 코드, 정보 블록, 펌웨어가 요청한 리셋 |
+| `kern_cpu` | 틱의 주기, 예외 우선순위, RAM에 쓴 코드의 실행 |
+| `kern_demo` | 예제 `smp_demo` |
+| `planted` | 아키텍처 코드에 결함을 하나씩 심고(보드에 따라 10개 또는 15개) 위 프로그램이 찾아내는지 본다 |
+
+## 시간과 재현
+
+테스트에서는 기계의 시간이 명령어 수로 흐른다(`-icount`). 컴퓨터가 느리거나 프로세스가 잠시 멈춰도 결과가 같다. `shift=<n>`은 명령어 하나를 2^n 나노초로 친다. 값이 다르면 틱이 다른 명령어에 떨어지므로, 같은 프로그램을 여러 값으로 돌려 선점되는 자리를 바꾼다.
+
+`kw run`은 실제 시간으로 돈다.
+
+## QEMU가 실제 CPU와 다른 점
+
+QEMU 11.2에서 확인했다. 오른쪽은 ARMv7-M 설명서(DDI 0403)의 동작이다. 테스트가 통과한다는 것은 이 차이를 뺀 나머지에 대한 말이다.
+
+| QEMU | 설명서 |
+|------|--------|
+| DWT가 없다. 사이클 카운터가 0에 머문다 | 있으면 센다(C1.8). 스레드 CPU 시간을 견주는 검사 두 개는 "판정하지 않음"으로 나온다 |
+| 비트 0이 0이고 4의 배수가 아닌 주소로 분기하면 `UNALIGNED` | `INVSTATE` (B1.5.14) |
+| 디버거 없는 `BKPT`가 `HFSR.FORCED` | `HFSR.DEBUGEVT` (B3.2.16) |
+| MPU 영역에서 꺼 둔 하위 영역(SRD)에 한 번 접근하고 나면, 바로 옆의 켜진 하위 영역에서도 폴트가 나지 않는다 | 하위 영역마다 따로 적용된다 (B3.5) |
+| 캐시가 없다. 유지 명령은 아무 일도 하지 않고 `CCR.IC`, `CCR.DC`는 0으로 읽힌다 | M7은 캐시가 있다 |
+| 버스 폴트가 모두 정확하다(`PRECISERR`) | 버퍼에 들어간 저장은 `IMPRECISERR`일 수 있다 |
+| 우선순위 비트 8개, 명령어마다 같은 시간 | 칩마다 3~8개, 사이클 수는 CPU와 메모리에 달렸다 |
+
+장벽(`DMB`, `DSB`, `ISB`)이 빠진 것, 캐시 유지가 빠진 것, 사이클 수는 QEMU로 알 수 없다.
+
+## 시험 프로그램 추가하기
+
+`tests/target/qemu/CMakeLists.txt`에 이미지와 테스트를 한 줄씩 적는다.
+
+```cmake
+qemu_image(kern_mine mine.c CONFIG KW_CFG_DRIVER_MODEL=0)
+qemu_test(kern_mine kern_mine shift=5,6 expect=failed_at:0,rounds:100)
+```
+
+프로그램은 `finish(<코드>)`로 끝낸다. 실행 스크립트 `tests/emu/qemu/run_qemu.py`는 끝난 뒤의 RAM에서 `expect`의 변수를 읽어 견주고, 핸들러와 유휴 스택이 75 % 넘게 쓰였는지, `VTOR`과 `MSP`가 맞는지 본다. `bench.c`는 칩의 타이머 0으로 `TEST_LINE` 인터럽트를 계속 걸고, 타이머 1로 20초(기계의 시간)가 지나면 프로그램을 끝낸다. 아키텍처 코드를 고쳤으면 `tests/emu/qemu/planted.py`에 그 결함을 한 줄로 적어, 새 시험이 실제로 그것을 찾는지 남겨 둔다.

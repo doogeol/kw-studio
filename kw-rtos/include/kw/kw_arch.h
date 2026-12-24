@@ -48,6 +48,9 @@
  *
  *   KW_ARCH_STACK_ALIGN        Alignment of a thread stack, bytes.
  *   KW_ARCH_STACK_MIN_WORDS    Smallest thread stack, in words of 4 bytes.
+ *   KW_ARCH_STACK_BASE_ALIGN   Alignment of the bottom of a stack, bytes, with which the stack guard takes the least of it. A
+ *                              stack with another alignment works, too. Default 8.
+ *   KW_ARCH_STACK_GUARD_END    Bytes from the bottom of a stack to the end of its guard, at most. Default 64.
  *   KW_ARCH_CACHE_LINE         Line of the data cache in bytes, 0 when no data cache is in use.
  *   KW_ARCH_BUSY_CYCLES_MIN    Lower bound of the cycles of one turn of kw_arch_busy_wait().
  *
@@ -129,6 +132,12 @@ typedef uint32_t kw_key_t;
 #ifndef __ASSEMBLER__
 #include "kw/linker.h"                  /* KW_ARCH_SHARED_DATA, KW_NOINIT, KW_USED */
 
+#ifndef KW_ARCH_STACK_BASE_ALIGN
+#define KW_ARCH_STACK_BASE_ALIGN 8
+#endif
+#ifndef KW_ARCH_STACK_GUARD_END
+#define KW_ARCH_STACK_GUARD_END 64
+#endif
 #ifndef KW_ARCH_POLL
 #define KW_ARCH_POLL() ((void)0)
 #endif

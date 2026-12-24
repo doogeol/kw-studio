@@ -6,6 +6,7 @@
 
     .section .text.PendSV_Handler, "ax", %progbits
     .global PendSV_Handler
+    .global kw_arm_switch_saved @ up to here kw_arm_fault() takes a fault as one of the thread
     .type PendSV_Handler, %function
     .thumb_func
 PendSV_Handler:                 @ thread frame on PSP, low to high:
@@ -17,6 +18,7 @@ PendSV_Handler:                 @ thread frame on PSP, low to high:
     mov   r6, r10
     mov   r7, r11
     stmia r0!, {r4-r7}
+kw_arm_switch_saved:
     subs  r0, #32               @ r0 = saved sp: the context is complete
     push  {r3, lr}              @ EXC_RETURN stays on MSP (a constant without FPU); 8-byte aligned
     bl    kw_sched_swap         @ r0 = sp of the thread to resume; only MSP is used from here on

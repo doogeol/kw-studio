@@ -1,0 +1,14 @@
+/* The program in the second half of its RAM: nothing of it at address 0, where the CPU looks for a vector table after a
+ * reset, so every exception needs the VTOR that the start code writes. */
+&{/chosen} {
+	kw,code-ram = &upper;
+};
+
+&ssram1 { status = "disabled"; };
+
+/ {
+	upper: memory@200000 {
+		device_type = "memory";
+		reg = <0x00200000 0x200000>;
+	};
+};
