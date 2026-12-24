@@ -7,7 +7,9 @@ are masked, and the bytes of code.
 Measured: the clocks from the instruction that masks interrupts to the one that restores them, in kw_heap_alloc() and
 kw_heap_free(), with zero wait states. Three loads: random use of 36 KB in 8 regions; a heap that is fragmented on purpose,
 with n free blocks of 16 bytes at the lowest addresses that no request can use; and the most work that one free can have in
-TLSF, a block between two free ones in the last region.
+TLSF, a block between two free ones in the last region. And the calls that do more than one thing: an allocation that is
+served by the last block that a failed search looks at, one with an alignment that cuts a block at both ends, and a change
+of the size that joins and cuts, in the last region.
 
 What must hold: with TLSF the time has an upper bound, the same whatever n is; with the list it grows with n (else the load
 does not show what it is for). The bounds and the bytes are those of LIMITS.
@@ -31,15 +33,19 @@ ARM_CC = 'arm-none-eabi-gcc'
 CFLAGS = ('-mthumb -std=c11 -ffreestanding -fno-common -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Wshadow '
           '-Wstrict-prototypes -DKW_CFG_NUM_CORES=1 -DKW_CFG_DRIVER_MODEL=0').split()
 RAM, HEAP = 0x20000000, 0x20000400
+SCRATCH = 0x2001F000                                            # behind every heap
 REGIONS = ((0, 8192), (256, 1024), (0, 512), (64, 96), (128, 20000), (0, 2048), (40, 256), (16, 4096))     # gap in front, bytes
 # (CPU, engine): clocks at most with interrupts masked in an allocation and in a free, bytes of code of kw_heap_init(),
 # kw_heap_alloc() and kw_heap_free() with everything that they call. The list has no bound for the clocks.
 LIMITS = {('cortex-m3', 'TLSF'): (460, 640, 1700), ('cortex-m0', 'TLSF'): (720, 900, 1900),
           ('cortex-m3', 'list'): (None, None, 800), ('cortex-m0', 'list'): (None, None, 810)}
-# What the heap calls of the kernel. The lock is that of one core.
+# CPU: clocks at most with interrupts masked in each of the calls of rare() with TLSF.
+RARE = {'cortex-m3': 690, 'cortex-m0': 1100}
+# What the heap calls of the kernel. The lock is that of one core: it only masks interrupts, inside the calls.
 REST = '''
 #include "kw_internal.h"
 struct kw_cpu kw_cpus[1];
+kw_thread_t *kw_cur_up;
 kw_heap_t heap;
 uint32_t fatal;
 void kw_fatal_hook(int code, kw_thread_t *t) { (void)t; fatal = (uint32_t)code; }
@@ -51,11 +57,6 @@ void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t at) { (void)q; (void
 int kw_wait_commit(kw_key_t key) { (void)key; return 0; }
 void *memcpy(void *d, const void *s, size_t n) { uint8_t *a = d; const uint8_t *b = s; while (n--) *a++ = *b++; return d; }
 void *memset(void *d, int c, size_t n) { uint8_t *a = d; while (n--) *a++ = (uint8_t)c; return d; }
-__asm__(".text\\n.syntax unified\\n.thumb\\n.balign 4\\n"
-        ".global kw_spin_lock\\n.type kw_spin_lock, %function\\nkw_spin_lock: mrs r1, primask\\n cpsid i\\n"
-        ".global masked\\nmasked: movs r2, #1\\n str r2, [r0]\\n mov r0, r1\\n bx lr\\n"
-        ".global kw_spin_unlock\\n.type kw_spin_unlock, %function\\nkw_spin_unlock: movs r2, #0\\n str r2, [r0]\\n"
-        ".global restored\\nrestored: msr primask, r1\\n bx lr\\n");
 '''
 
 
@@ -86,7 +87,7 @@ def build(out, cpu, engine, optimize):
 
     def text(elf):
         return int(must(['arm-none-eabi-size', elf]).splitlines()[1].split()[0])
-    must([*link, '-Wl,-u,kw_heap_add,-u,kw_heap_info,-u,heap,-u,fatal', name + '.o', name + '-rest.o', '-lgcc', '-o', name + '.elf'])
+    must([*link, '-Wl,-u,kw_heap_add,-u,kw_heap_info,-u,kw_heap_alloc_aligned,-u,kw_heap_resize,-u,heap,-u,fatal', name + '.o', name + '-rest.o', '-lgcc', '-o', name + '.elf'])
     # Alone, with addresses in place of what the kernel has.
     calls = [w[1] for w in (x.split() for x in must(['arm-none-eabi-nm', '-u', name + '.o']).splitlines()) if not w[1].startswith('__')]
     must([*link, *(f'-Wl,--defsym={c}=0x100' for c in calls), name + '.o', '-lgcc', '-o', name + '-alone.elf'])
@@ -102,19 +103,22 @@ class Code:
         self.elf, self.core = self.m.load_elf(elf), self.m.cores[0]
         self.core.sp = RAM + 0x400
         self.heap = self.elf.symbol('heap')
-        self.masked, self.restored = (self.elf.symbol(n) & ~1 for n in ('masked', 'restored'))
         self.m.trace = self.hook
-        self.at = self.clocks = 0
+        self.at = self.clocks = self.masked = 0
         self.last = HEAP
 
-    def hook(self, _, pc, __):
-        if pc == self.masked:
-            self.at = self.m.steps
-        elif pc == self.restored:
-            self.clocks = self.m.steps - self.at
+    def hook(self, *_):
+        if self.core.primask != self.masked:
+            self.masked = self.core.primask
+            if self.masked:
+                self.at = self.m.steps
+            else:
+                self.clocks = self.m.steps - self.at
 
     def call(self, name, *args):
+        self.clocks = 0
         r = self.core.call(self.elf.symbol(name), self.heap, *args, max_steps=2000000)
+        assert self.clocks or name == 'kw_heap_init'            # which has no other core to fear
         return r, self.clocks
 
     def fresh(self, regions):
@@ -178,6 +182,39 @@ def between(code):
     return code.free(row[1])
 
 
+def rare(code):
+    """{call: clocks}: the most work that each of the other calls can have in TLSF."""
+    result = {}
+    # A request of 1,100 bytes: nothing in a higher class, and of its own class only the fourth block is large enough.
+    code.fresh(((0, 8192),))
+    row = []
+    for n in (1140, 1028, 1028, 1028):
+        row.append(code.alloc(n)[0])
+        assert code.alloc(8)[0]
+    for n in (1000, 100, 8):
+        while code.alloc(n)[0]:
+            pass
+    for p in row:
+        code.free(p)
+    p, result['alloc, fourth block'] = code.alloc(1100)
+    assert p == row[0]
+    assert code.alloc(1141)[0] == 0
+    # The others in the last of 8 regions.
+    code.fresh(REGIONS)
+    while (p := code.alloc(64)[0]) < code.last:
+        assert p
+    row = [code.alloc(n)[0] for n in (200, 300, 200)]
+    assert row[0] > code.last and sorted(row) == row
+    code.free(row[1])
+    r, result['resize, grow'] = code.call('kw_heap_resize', row[0], 300, SCRATCH)
+    assert r == 0
+    r, result['resize, shrink'] = code.call('kw_heap_resize', row[0], 40, SCRATCH)
+    assert r == 0
+    p, result['aligned'] = code.call('kw_heap_alloc_aligned', 512, 100)
+    assert p and p % 512 == 0
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out')
@@ -203,6 +240,11 @@ def main():
             for i, what in enumerate(('alloc', 'free')):
                 print(f'    {what} with {", ".join(map(str, steps))} free blocks in front: {", ".join(str(r[i]) for r in rows)}')
             print(f'    free between two free blocks, last of 8 regions: {most}')
+            if engine == 'TLSF':
+                others = rare(code)
+                print('    ' + '; '.join(f'{what}: {clocks}' for what, clocks in others.items()))
+                wrong += [f'{cpu} TLSF {optimize} {what}: {clocks} clocks, at most {RARE[cpu]}'
+                          for what, clocks in others.items() if clocks > RARE[cpu]]
             code.fresh(REGIONS[:1])
             print(f'    kw_heap_add() of the first region: {code.added}')
             top_a, top_f, top_size = LIMITS[cpu, engine]

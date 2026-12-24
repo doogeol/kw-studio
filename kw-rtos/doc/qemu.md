@@ -58,7 +58,7 @@ cmake --build build/host-make --target check-qemu             # 세 보드 모�
 | 테스트 | 확인하는 것 |
 |--------|-------------|
 | `kern_suite_kernel`, `kern_suite_ipc`, `kern_suite_sched` | 호스트의 커널 스위트를 고치지 않고 펌웨어로 실행 (`tests/kernel/`) |
-| `kern_heap_list`, `kern_heap_tlsf`, `kern_heap_engines` | 힙 테스트를 두 엔진으로, 그리고 두 엔진에 같은 연산 200만 번 ([heap.md](heap.md)). 크기 계산이 32비트 CPU에서만 다른 곳이 있다 |
+| `kern_heap_list`, `kern_heap_tlsf`, `kern_heap_engines`, `kern_heap_model` | 힙 테스트를 두 엔진으로, 두 엔진에 같은 연산 200만 번, 모든 블록의 자리를 따로 만든 모델과 비교 ([heap.md](heap.md)). 크기 계산이 32비트 CPU에서만 다른 곳이 있다 |
 | `kern_malloc_list`, `kern_malloc_tlsf` | 이미지가 남긴 RAM 전체를 `kw_malloc()`으로: 펌웨어, 펌웨어에 넣은 애플리케이션, 불러온 모듈 둘 |
 | `kern_app*` | 커널 전체: 스레드, 세마포어, 뮤텍스, 레지스터 보존, 워크 큐, 장치 인터럽트 선, 폴트로 제거되는 스레드. `PRIMASK`와 `BASEPRI`, 스택 가드, 옮긴 벡터 표로도 돈다 |
 | `kern_faults_*` | 폴트의 종류마다 기록의 모든 필드. 복구할 수 없는 폴트 네 가지(인터럽트 잠금 중, 처리기 안, 잠금 중의 `SVC`, NMI) |

@@ -33,3 +33,8 @@ suite_image(kern_heap_engines ${tests}/test_heap_engines.c ${tests}/heap_engine_
 qemu_defines(kern_heap_engines OPERATIONS=2000000u CHECK_EVERY=500u)
 qemu_test(kern_heap_engines kern_heap_engines shift=5 limit=120
           expect=kw_test_failures:0,kw_test_checks:>4000,tests_run:3,done_ops:2000000)
+suite_image(kern_heap_model ${tests}/test_heap_model.c ${tests}/heap_engine_list.c ${tests}/heap_engine_tlsf.c
+  CONFIG ${heap_config})
+qemu_defines(kern_heap_model DEPTH=4u LAYOUTS=500u)
+qemu_test(kern_heap_model kern_heap_model shift=5 limit=120
+          expect=kw_test_failures:0,kw_test_checks:>1000,tests_run:2,done_ops:>250000)

@@ -151,9 +151,12 @@ static void d_exit(void)
     left[0] = 1;
 }
 
+static int d_nothing(void) { return 0; }
+static void d_leave(void) { }
 static int d_fail(void) { return kw_mod_malloc(500, own()) ? -9 : 0; }
 
-static const uintptr_t code[] = { (uintptr_t)d_init, (uintptr_t)d_exit, (uintptr_t)d_fail, (uintptr_t)a_two_threads };
+static const uintptr_t code[] = { (uintptr_t)d_init, (uintptr_t)d_exit, (uintptr_t)d_fail, (uintptr_t)a_two_threads,
+                                  (uintptr_t)d_nothing, (uintptr_t)d_leave };
 uintptr_t kw_mod_host_fn(uint32_t index) { return index < ELEMENTS(code) ? code[index] : 0; }
 
 /* ---- the tests */
@@ -219,6 +222,20 @@ static void test_bad_calls(void)
     kw_mod_free(q);
     CHECK(fatal == 2);
     CHECK(kw_mod_unload("drv") == KW_OK);
+    CHECK(kw_sys_heap.free_bytes == before);
+
+    /* The module has written in front of its newer block: reported once, and the module goes all the same. */
+    n = make("wild", KW_MOD_DRIVER, 4, 5);
+    CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK);
+    p = (uint8_t *)kw_mod_malloc(50, own());
+    q = (uint8_t *)kw_mod_malloc(50, own());
+    CHECK(p && q);
+    memset(q - sizeof(uintptr_t), 0, sizeof(uintptr_t));
+    fatal = 0;
+    CHECK(kw_mod_unload("wild") == KW_OK);
+    CHECK(fatal == 1);
+    kw_free(q - 2u * sizeof(uintptr_t));                /* the two blocks that are lost, by the start that the heap knows */
+    kw_free(p - 2u * sizeof(uintptr_t));
     CHECK(kw_sys_heap.free_bytes == before);
     fatal = 0;
 }

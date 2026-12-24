@@ -120,6 +120,7 @@ static void test_regions(void)
     CHECK(kw_heap_add(&heap, ram + 10400 + MORE, 63) == KW_EINVAL);
     CHECK(kw_heap_add(&heap, ram + 10401 + MORE, 70) == KW_EINVAL);
     CHECK(kw_heap_add(&heap, NULL, 100) == KW_EINVAL);
+    CHECK(kw_heap_add(&heap, (void *)(UINTPTR_MAX - 3u), 200) == KW_EINVAL);    /* past the end of the address space */
     CHECK(heap.free_bytes == total);
 
     /* All of every region is one block, and the regions that touch have not joined. */
@@ -334,6 +335,17 @@ static void test_bad_free(void)
     CHECK((uint32_t)fatal_codes[3] == ++bad);
     kw_heap_free(&heap, ram + 64);                      /* the table of the engine */
     CHECK((uint32_t)fatal_codes[3] == ++bad);
+    /* Data that looks like a header, of a block that would end 8 bytes behind the memory of the heap. */
+    memset(other_ram, 0, sizeof(other_ram));
+    CHECK(kw_heap_init(&other, other_ram, sizeof(other_ram) - 64u) == KW_OK);
+    q = (uint8_t *)kw_heap_alloc(&other, 400, KW_NO_WAIT);
+    CHECK(q != NULL);
+    memset(q, 0, 400);
+    ((size_t *)(void *)(q + 64))[-1] = (size_t)(other_ram + sizeof(other_ram) - 64u - (q + 64)) - sizeof(size_t) + 8u;
+    kw_heap_free(&other, q + 64);
+    CHECK((uint32_t)fatal_codes[3] == ++bad);
+    kw_heap_free(&other, q);
+    CHECK((uint32_t)fatal_codes[3] == bad);
 #endif
     kw_heap_free(&heap, p);
     CHECK((uint32_t)fatal_codes[3] == bad);
@@ -363,6 +375,21 @@ static void test_add_wakes(void)
     wait_done(1);
     CHECK(late != NULL && region_of(late, 1500) == 1);
     kw_heap_free(&heap, late);
+    /* One free with room for three requests ends three waits: nobody of the three frees anything. */
+    {
+        void *big;
+        int i;
+
+        CHECK(kw_heap_init(&heap, ram, 1000 + KW_HEAP_OVERHEAD) == KW_OK);
+        big = kw_heap_alloc(&heap, 900, KW_NO_WAIT);
+        for (i = 0; i < 3; i++)
+            spawn("heap-w", waiter, (void *)(uintptr_t)200, 9, KW_AFFINITY_ANY);
+        kw_thread_sleep(3);
+        CHECK(big != NULL && heap.nwait == 3u);
+        kw_heap_free(&heap, big);
+        wait_done(3);
+        CHECK(heap.nwait == 0u && heap.free_bytes < 400u);
+    }
     /* A block that becomes smaller wakes, too. */
     CHECK(kw_heap_init(&heap, ram, 2000 + KW_HEAP_OVERHEAD) == KW_OK);
     late = NULL;
@@ -468,6 +495,59 @@ static void test_add_in_use(void)
     CHECK(total == heap.free_bytes);
 }
 
+/* ---- no wake-up is lost: more threads than blocks, and the only event that can end a wait is one free on some core */
+#define TAKERS 4
+#define ROUNDS 500u
+static volatile uint32_t taken, taken_most, timed_out;
+
+static void isr_give(void *arg)
+{
+    void *own = kw_heap_alloc(&heap, 8, 5);             /* an interrupt never waits, and the two blocks leave room for this */
+
+    (void)__atomic_sub_fetch(&taken, 1, __ATOMIC_SEQ_CST);
+    kw_heap_free(&heap, arg);
+    kw_heap_free(&heap, own);
+}
+
+static void taker(void *arg)
+{
+    uint32_t i, now, who = (uint32_t)(uintptr_t)arg;
+    void *p;
+
+    for (i = 0; i < ROUNDS; i++) {
+        /* Every fourth wait has a short time-out: the thread leaves the queue while others free. */
+        while ((p = kw_heap_alloc(&heap, 700, (i + who) % 4u ? KW_FOREVER : 1u)) == NULL)
+            (void)__atomic_add_fetch(&timed_out, 1, __ATOMIC_RELAXED);
+        now = __atomic_add_fetch(&taken, 1, __ATOMIC_SEQ_CST);
+        if (now > taken_most)
+            taken_most = now;
+        memset(p, (int)who, 700);
+        if (i % 3u == 0u)
+            kw_thread_yield();
+        if (i % 2u) {
+            kw_sim_isr((i / 2u + who) % NCORES, isr_give, p);
+        } else {
+            (void)__atomic_sub_fetch(&taken, 1, __ATOMIC_SEQ_CST);
+            kw_heap_free(&heap, p);
+        }
+    }
+    kw_sem_give(&done);
+}
+
+static void test_every_wake(void)
+{
+    uint32_t i, total;
+
+    CHECK(kw_heap_init(&heap, ram + 3, 1500 + KW_HEAP_OVERHEAD) == KW_OK);
+    total = heap.free_bytes;
+    taken = taken_most = timed_out = 0;
+    for (i = 0; i < TAKERS; i++)
+        spawn("heap-t", taker, (void *)(uintptr_t)i, 12, KW_AFFINITY_ANY);
+    wait_done(TAKERS);
+    CHECK(taken == 0u && taken_most <= 2u);
+    CHECK(heap.nwait == 0u && heap.free_bytes == total);
+}
+
 #if KW_CFG_MEM_STATS
 static void test_least_free(void)
 {
@@ -553,6 +633,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_bad_free)
     KW_TEST(test_add_wakes)
     KW_TEST(test_add_in_use)
+    KW_TEST(test_every_wake)
 #if KW_CFG_MEM_STATS
     KW_TEST(test_least_free)
 #endif

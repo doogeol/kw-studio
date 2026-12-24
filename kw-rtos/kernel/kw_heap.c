@@ -55,7 +55,7 @@ int kw_heap_add(kw_heap_t *h, void *mem, uint32_t size)
     struct kw_heap_region *r, **pp;
     uint32_t key, table, len;
 
-    if (!h || !mem || hi <= lo)
+    if (!h || !mem || hi <= lo || lo < (uintptr_t)mem)      /* the last: rounded up past the end of the address space */
         return KW_EINVAL;
     key = kw_spin_lock(&h->lock);
     table = h->regions ? 0u : ENG_TABLE;

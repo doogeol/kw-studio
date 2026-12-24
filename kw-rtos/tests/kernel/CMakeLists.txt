@@ -66,6 +66,8 @@ set(heap_config KW_CFG_SYS_HEAP=1 KW_CFG_MEM_STATS=1)
 kw_add_host_test(heap SOURCES test_heap.c ${KW_TEST_POOL} VARIANTS ${heap_variants} COMPONENTS ${port} CONFIG ${heap_config})
 kw_add_host_test(heap_tlsf SOURCES test_heap.c ${KW_TEST_POOL} VARIANTS ${heap_variants} COMPONENTS ${port}
   CONFIG ${heap_config} KW_CFG_HEAP_TLSF=1)
+# Memory that comes in the few instructions in which a thread goes to sleep for it. Two cores are busy, a third one runs the test.
+kw_add_host_test(heap_window SOURCES test_heap_window.c ${KW_TEST_POOL} VARIANTS c04 c04-swlock c04-synclock COMPONENTS ${port})
 kw_add_host_test(heap_cut SOURCES test_heap_cut.c VARIANTS c01 COMPONENTS ${port}
   CONFIG KW_CFG_HEAP_TLSF=1 KW_CFG_HEAP_TLSF_MAX_LOG2=12)
 kw_add_host_test(ipc_tlsf SOURCES test_ipc.c ${KW_TEST_POOL} VARIANTS ${heap_variants} COMPONENTS ${port}
@@ -77,3 +79,5 @@ endforeach()
 # Both engines in one program, without the option: millions of operations against a model.
 set_source_files_properties(heap_engine_tlsf.c PROPERTIES COMPILE_OPTIONS -I${KW_ROOT}/third_party/tlsf/libc)
 kw_add_host_test(heap_engines SOURCES test_heap_engines.c heap_engine_list.c heap_engine_tlsf.c VARIANTS c01 COMPONENTS ${port})
+# Every block of both engines against a second description of them: all short sequences, and random sets of regions.
+kw_add_host_test(heap_model SOURCES test_heap_model.c heap_engine_list.c heap_engine_tlsf.c VARIANTS c01 COMPONENTS ${port})

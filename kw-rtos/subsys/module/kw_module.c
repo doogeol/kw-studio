@@ -203,6 +203,9 @@ static int release(struct kw_mod *m, uint32_t ticks)
     uintptr_t lo = (uintptr_t)m, hi = lo + m->size;
     uint32_t alive = 1, before;
     struct kw_mod **pp;
+#if KW_CFG_SYS_HEAP
+    struct blk *b;
+#endif
 
     do {
         before = alive;
@@ -228,8 +231,10 @@ static int release(struct kw_mod *m, uint32_t ticks)
     *pp = m->next;
     unlock();
 #if KW_CFG_SYS_HEAP
-    while (m->blocks)               /* what the module has not given back */
-        kw_mod_free(m->blocks + 1);
+    for (b = NULL; m->blocks && m->blocks != b; ) {     /* what the module has not given back */
+        b = m->blocks;
+        kw_mod_free(b + 1);         /* refused if the module has written over the list: the blocks from here on are lost */
+    }
 #endif
     kw_heap_free(HEAP, m);
     return KW_OK;
