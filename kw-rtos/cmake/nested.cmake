@@ -67,7 +67,11 @@ add_custom_target(check-emu                            # the simulator itself fi
   COMMAND ${ctest} -L "^emu(-self)?$"
   COMMAND ${emu} --target check-emu
   USES_TERMINAL VERBATIM)
-add_custom_target(check-qemu COMMAND ${qemu} USES_TERMINAL VERBATIM)      # Cortex-M3, M4F and M7F code on QEMU
+set(qemu_here)                                         # the cases of tests/emu/v7m on it
+if(KW_QEMU_ARM)
+  set(qemu_here COMMAND ${ctest} -L "^qemu$")
+endif()
+add_custom_target(check-qemu ${qemu_here} COMMAND ${qemu} USES_TERMINAL VERBATIM)      # Cortex-M3, M4F and M7F code
 
 # The generated documents, which are committed.
 add_custom_target(doc-sizes

@@ -1,0 +1,37 @@
+# Where QEMU 11.2 (mps2-an385, Cortex-M3) ends differently from the expected values of tests/emu/v7m, with the reason. One
+# regular expression per line; a message that one of them finds is a known difference. In every case below the manual (Arm
+# DDI 0403) is on the side of the expected value, or the case cannot be put to this machine.
+
+# --- QEMU executes instructions of the DSP extension, which a Cortex-M3 does not have: UNDEFINED (A5.3; A7.7 of each of them).
+# SSAT16, USAT16; extend and add; parallel and 16-bit multiplications.
+^(f32|f3a)[0-9a-f] [0-9a-f]{4}: valid .*, expected undefined
+^fa[0-5][0-9a-f] f[0-9a-f]{3}: valid .*, expected undefined
+^fb[2-57cd][0-9a-f] [0-9a-f]{4}: valid .*, expected undefined
+# PKHBT, PKHTB
+^ea[cd][0-9a-f] [0-9a-f]{4}: valid .*, expected undefined
+
+# --- QEMU executes SETEND, which no M-profile CPU has: UNDEFINED (A5.2.5).
+^b65[0-9a-f]: .*, expected undefined
+
+# --- BKPT without a debugger and without the monitor: HFSR.DEBUGEVT and DFSR.BKPT (B3.2.16, C1.6). QEMU sets HFSR.FORCED.
+^bkpt without a debugger: HardFault, HFSR.DEBUGEVT
+^bkpt: DFSR.BKPT
+
+# --- The stacking for an interrupt fails and the BusFault has the priority of the interrupt: the interrupt goes on and the
+# BusFault waits (B1.5.11, derived exceptions). QEMU takes the BusFault first.
+^no stack, BusFault 0x40, interrupt 0x40: exception, CFSR, HFSR: got \(5,
+^no stack: BUSFAULTPENDED: got 0
+
+# --- MPU: after an access to a sub-region that is switched off QEMU lets accesses through to its neighbours in the same page,
+# or refuses them: it keeps the first answer for the whole page. Each sub-region has its own answer (B3.5).
+^(load|store|jump)(_t)? 0x[0-9a-f]+, privileged .* SRD 0x(?!0\b)[0-9a-f]+
+# An unaligned access over the edge of a region has to be allowed on both sides of it. QEMU lets it through.
+^overlap: TypeError
+
+# --- Not a statement about the CPU: these cases stand at the end of the RAM, and the RAM of this machine goes on there.
+^vector read error: exception, HFSR.VECTTBL
+^last_halfword: CaseError
+^bad_base: a load that faults leaves its base register alone
+
+# --- The debugger port steps over the instruction behind a YIELD, too.
+^(it \w+; )?yield\S* : pc

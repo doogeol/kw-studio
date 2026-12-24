@@ -12,7 +12,9 @@
     exit=<code>     exit code that the firmware must write (default 0)
     expect=<symbol>:<value>[,...]   32-bit variables of the firmware and the values they must have at the end; <symbol>
                     may be an array element, a[1]; the value + means "not 0", <n and >n a comparison
-    text=<text>     what the firmware must have written to the console of the host, \\n for a line end
+    text=<text>[|<text>...]  what the firmware must have written to its UART or to the console of the host, in this order;
+                    \\n for a line end
+    input=<text>    what comes in at the first UART, from the start on, as fast as the firmware takes it
     stack=no        do not judge how much of the handler and idle stacks was used
     files=<path>[,...]  each into the PSRAM of the machine, 64 KB apart: a word with its size, then the file
     output=<path>   writes what the UART and the host console got into this file
@@ -38,8 +40,9 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'scripts'))
 from kwemu.elf import Elf                                                       # noqa: E402
 
 QEMU = 'qemu-system-arm'
-NAMES = ('shift', 'ram', 'block', 'entry', 'exit', 'expect', 'text', 'stack', 'files', 'output', 'limit')
-PSRAM = 0x21000000                                                              # 16 MB: Arm DAI 0385D, table 3-1
+NAMES = ('shift', 'ram', 'block', 'entry', 'exit', 'expect', 'text', 'input', 'stack', 'files', 'output', 'limit')
+PSRAM = {'mps2-an500': 0x60000000}                                              # 16 MB: Arm DAI 0500, memory map
+PSRAM_ELSE = 0x21000000                                                         # Arm DAI 0385D, table 3-1
 FILL = 0xA5                                                                     # of RAM before the start
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')
 INFO = 4                                                                        # information block: kw/boot_share.h
@@ -73,7 +76,7 @@ def info_block(fields):
     return bytes(block)
 
 
-def qemu(machine, shift, folder, more, cpu_limit):
+def qemu(machine, shift, folder, more, cpu_limit, given=''):
     """Runs the machine in `folder`. Returns (exit status or the reason of the end, output)."""
     command = [QEMU, '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-parallel', 'none',
                '-nic', 'none', '-icount', f'shift={shift},sleep=off', '-semihosting-config', 'enable=on,target=native,arg=save',
@@ -83,8 +86,10 @@ def qemu(machine, shift, folder, more, cpu_limit):
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit + 1))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
-    with open(os.path.join(folder, 'output'), 'w+b') as out:
-        child = subprocess.Popen(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+    with open(os.path.join(folder, 'input'), 'wb') as file:
+        file.write(given.encode())
+    with open(os.path.join(folder, 'output'), 'w+b') as out, open(os.path.join(folder, 'input'), 'rb') as file:
+        child = subprocess.Popen(command, cwd=folder, stdin=file, stdout=out, stderr=subprocess.STDOUT,
                                  start_new_session=True, preexec_fn=limits)
 
         def end(*_):
@@ -134,10 +139,11 @@ def one_run(machine, image, options, shift):
         if options.get('entry') == 'reset':
             more += ['-device', f'loader,addr={image.elf.symbol("kw_reset") | 1:#x},cpu-num=0']
         for i, path in enumerate(filter(None, options.get('files', '').split(','))):
-            at = PSRAM + 0x10000 * i
+            at = PSRAM.get(machine, PSRAM_ELSE) + 0x10000 * i
             more += ['-device', f'loader,addr={at:#x},data={os.path.getsize(path)},data-len=4',
                      '-device', f'loader,file={os.path.abspath(path)},addr={at + 4:#x},force-raw=on']
-        status, text = qemu(machine, shift, folder, more, int(options.get('limit', '20')))
+        status, text = qemu(machine, shift, folder, more, int(options.get('limit', '20')),
+                            options.get('input', '').replace('\\n', '\n'))
         if 'output' in options:
             with open(options['output'], 'w', encoding='utf-8', newline='') as f:
                 f.write(text)
@@ -165,8 +171,13 @@ def one_run(machine, image, options, shift):
     size, top = image.options['HANDLER_STACK_SIZE'], image.elf.symbol('kw_arch_hstack') + image.options['HANDLER_STACK_SIZE']
     if not top - size < msp <= top:
         wrong.append(f'MSP {msp:#x} is not in the handler stack {top - size:#x}..{top:#x}')
-    if options.get('text') is not None and options['text'].replace('\\n', '\n') not in text:
-        wrong.append(f'the output is {text[-300:]!r}')
+    at = 0
+    for part in options['text'].replace('\\n', '\n').split('|') if options.get('text') else ():
+        at = text.find(part, at)
+        if at < 0:
+            wrong.append(f'{part!r} is not in the output {text[-300:]!r}')
+            break
+        at += len(part)
     if before:
         for name in STACKS:
             at = image.elf.symbol(name)

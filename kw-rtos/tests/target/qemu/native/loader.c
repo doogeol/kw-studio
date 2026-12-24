@@ -7,7 +7,7 @@
 #include <kw/kw_module.h>
 #include "../../kernel/test_image.h"
 
-#define PSRAM 0x21000000u
+/* PSRAM: 16 MB, from the build; the runner puts the files there. */
 #define FILE_AT(n) (PSRAM + 0x10000u * (n))
 
 KW_USED volatile uint32_t failed_at, missing;

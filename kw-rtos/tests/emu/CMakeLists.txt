@@ -71,6 +71,14 @@ foreach(kind m0 m3)
   set_tests_properties(module.emu_${kind} PROPERTIES LABELS emu TIMEOUT 1800 SKIP_RETURN_CODE 77)
 endforeach()
 
+# The instruction and exception cases of v7m/ on QEMU: a second opinion on every expected value. QEMU is optional.
+find_program(KW_QEMU_ARM qemu-system-arm)
+mark_as_advanced(KW_QEMU_ARM)
+if(KW_QEMU_ARM)
+  add_test(NAME emu.v7m_on_qemu COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/qemu/oracle.py --out ${CMAKE_BINARY_DIR}/emu-v7m-qemu)
+  set_tests_properties(emu.v7m_on_qemu PROPERTIES LABELS qemu TIMEOUT 1200 SKIP_RETURN_CODE 77 RESOURCE_LOCK kw_qemu)
+endif()
+
 # The Cortex-M3 of the simulator against the architecture manual and the host; without --quick it takes two minutes.
 add_test(NAME emu.v7m COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/v7m/run.py --quick --out ${CMAKE_BINARY_DIR}/emu-v7m)
 set_tests_properties(emu.v7m PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)

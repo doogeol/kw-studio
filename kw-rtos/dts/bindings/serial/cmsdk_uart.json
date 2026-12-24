@@ -1,0 +1,14 @@
+{
+  "doc": "APB UART of Arm's Cortex-M System Design Kit (DDI 0479D, 4.3). Lines: received, transmitted. Needs at least 16 clocks per bit",
+  "compatible": "arm,cmsdk-uart",
+  "driver": "cmsdk_uart",
+  "class": "serial",
+  "sources": ["serial/cmsdk_uart.c"],
+  "header": "serial/cmsdk_uart.h",
+  "data": "struct cmsdk_uart_data",
+  "isr": true,
+  "fields": [
+    {"name": "res",  "type": "res"},
+    {"name": "baud", "type": "u32", "prop": "current-speed", "default": 115200, "min": 1200, "max": 4000000}
+  ]
+}

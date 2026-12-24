@@ -85,20 +85,22 @@ class Names:
         if not good:
             self.wrong.append(text)
 
+    def flags(self):
+        with open(self.a.flags, encoding='utf-8') as f:
+            return [w for line in f.read().split('\n') for w in shlex.split(line.removeprefix('SHELL:'))]
+
     def compile(self, folder, text):
         """Compiles a source as kw_add_module() compiles hello.c. Returns (exit status, messages, object file)."""
         source, target = os.path.join(folder, 'm.c'), os.path.join(folder, 'm.o')
         with open(source, 'w', encoding='utf-8') as f:
             f.write(text)
-        with open(self.a.flags, encoding='utf-8') as f:
-            flags = [w for line in f.read().split('\n') for w in shlex.split(line.removeprefix('SHELL:'))]
-        status, message = call([self.a.cc, *flags, '-c', source, '-o', target])
+        status, message = call([self.a.cc, *self.flags(), '-c', source, '-o', target])
         return status, message, target
 
     def pack(self, folder, target):
         """The steps of kw_add_module() behind the compiler. Returns (exit status, messages) of the one that fails, or 0."""
         tool, out = [sys.executable, '-B', os.path.join(self.sdk, 'kwmod.py')], os.path.join(folder, 'm')
-        cpu = ['-mcpu=' + self.a.cpu, '-mthumb']
+        cpu = [w for w in self.flags() if w.startswith(('-mcpu=', '-mthumb', '-mfpu=', '-mfloat-abi='))]     # KW_CPU is not a name of GCC
         libgcc = call([self.a.cc, *cpu, '-print-libgcc-file-name'])[1].strip()
         for step in ([*tool, 'stubs', '--cpu', self.a.cpu, '--keys', os.path.join(self.sdk, 'exports.keys'), '--libgcc', libgcc,
                       '-o', out + '.S', target],

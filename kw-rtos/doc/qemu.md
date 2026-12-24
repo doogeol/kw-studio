@@ -20,7 +20,14 @@ python3 scripts/kw build qemu_m3 -t kern_suite_kernel
 python3 scripts/kw run qemu_m3 kern_suite_kernel
 ```
 
-커널의 호스트 테스트 스위트가 펌웨어로 돈다. 테스트마다 한 줄이 나오고, `6418 checks, 0 failures`로 끝나며, 종료 상태는 0이다. 끝나지 않는 프로그램(예: `smp_demo`)은 `Ctrl-A`를 누른 뒤 `X`를 눌러 끝낸다.
+커널의 호스트 테스트 스위트가 펌웨어로 돈다. 테스트마다 한 줄이 나오고, `6418 checks, 0 failures`로 끝나며, 종료 상태는 0이다.
+
+예제는 콘솔로 말한다. 첫 UART가 이 터미널이다. 끝나지 않으므로 `Ctrl-A`를 누른 뒤 `X`를 눌러 끝낸다.
+
+```sh
+python3 scripts/kw build qemu_m3 -t smp_demo
+python3 scripts/kw run qemu_m3 smp_demo
+```
 
 ## 보드
 
@@ -59,6 +66,7 @@ cmake --build build/host-make --target check-qemu             # 세 보드 모�
 | `kern_fpu*` | 스레드 셋과 겹친 처리기 둘이 FP 레지스터 전부를 동시에 쓴다. 늦은 저장(lazy stacking)이 남은 채로 스레드가 제거될 때도 본다 |
 | `kern_guard_*`, `kern_edge` | 스택 넘침. `kern_edge`는 스택 포인터와 가드 사이의 거리를 0에서 256바이트까지 모두 돌린다 |
 | `kern_drv` | 실제 타이머와 인터럽트 선으로 도는 드라이버 코어 |
+| `kern_uart_*` | 콘솔과 CMSDK UART 드라이버: 폴링과 인터럽트, 링, 절전, 폴트 기록 출력 |
 | `kern_atomic_*`, `kern_lib` | `LDREX`/`STREX`와 마스크 방식의 원자 연산, 문자열 함수, 숫자 변환, 서식 |
 | `layout*`, `kern_info*`, `kern_hook`, `kern_warm` | 링커 스크립트, 시작 코드, 정보 블록, 펌웨어가 요청한 리셋 |
 | `kern_cpu` | 틱의 주기, 예외 우선순위, RAM에 쓴 코드의 실행 |
@@ -79,11 +87,22 @@ QEMU 11.2에서 확인했다. 오른쪽은 ARMv7-M 설명서(DDI 0403)의 동작
 |------|--------|
 | DWT가 없다. 사이클 카운터가 0에 머문다 | 있으면 센다(C1.8). 스레드 CPU 시간을 견주는 검사 두 개는 "판정하지 않음"으로 나온다 |
 | 비트 0이 0이고 4의 배수가 아닌 주소로 분기하면 `UNALIGNED` | `INVSTATE` (B1.5.14) |
-| 디버거 없는 `BKPT`가 `HFSR.FORCED` | `HFSR.DEBUGEVT` (B3.2.16) |
+| Cortex-M3인데 DSP 확장 명령(`SMLAD`, `SSAT16`, `SXTAB` 등)과 `SETEND`를 실행한다 | 정의되지 않은 명령: UsageFault (A5.2, A5.3) |
+| NMI와 HardFault 처리기에서 `MSR FAULTMASK, 1`이 듣고, 돌아온 뒤에도 남는다 | 무시된다 (B5.2.3) |
+| 인터럽트의 스택 저장이 실패했고 BusFault의 우선순위가 그 인터럽트와 같으면 BusFault가 먼저다 | 인터럽트가 먼저다 (B1.5.11) |
+| 정렬되지 않은 접근이 MPU 영역의 경계를 넘어도 통과한다 | 양쪽 영역이 모두 허락해야 한다 (B3.5) |
+| 디버거 없는 `BKPT`가 `HFSR.FORCED` | `HFSR.DEBUGEVT`, `DFSR.BKPT` (B3.2.16) |
 | MPU 영역에서 꺼 둔 하위 영역(SRD)에 한 번 접근하고 나면, 바로 옆의 켜진 하위 영역에서도 폴트가 나지 않는다 | 하위 영역마다 따로 적용된다 (B3.5) |
 | 캐시가 없다. 유지 명령은 아무 일도 하지 않고 `CCR.IC`, `CCR.DC`는 0으로 읽힌다 | M7은 캐시가 있다 |
 | 버스 폴트가 모두 정확하다(`PRECISERR`) | 버퍼에 들어간 저장은 `IMPRECISERR`일 수 있다 |
 | 우선순위 비트 8개, 명령어마다 같은 시간 | 칩마다 3~8개, 사이클 수는 CPU와 메모리에 달렸다 |
+
+명령어와 예외의 차이는 `tests/emu/qemu/oracle.py`가 찾았다. `tests/emu/v7m`의 시험(기대값을 설명서에서 얻은 것)을 QEMU에도 그대로 묻는다. 모두 돌리면 약 30만 개의 검사이고, 다른 것은 `tests/emu/qemu/oracle.known`에 종류마다 누가 맞는지와 함께 적어 둔 것뿐이다. 시뮬레이터 `scripts/kwemu`는 이 시험에서 기대값과 다른 것이 없다. 새로운 차이가 나오면 실패한다.
+
+```sh
+python3 tests/emu/qemu/oracle.py            # 고른 것, 십몇 초
+python3 tests/emu/qemu/oracle.py --full     # 전부, 몇 분
+```
 
 장벽(`DMB`, `DSB`, `ISB`)이 빠진 것, 캐시 유지가 빠진 것, 사이클 수는 QEMU로 알 수 없다.
 

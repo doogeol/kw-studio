@@ -161,6 +161,10 @@ void kw_serial_rx_service(const struct kw_device *dev);
 /* For the interrupt handler while the transmit FIFO has room and the transmit interrupt is on: moves up to KW_SERIAL_BURST
  * bytes from the ring to the hardware; switches the interrupt off when the ring is empty. Interrupt, no lock held. */
 void kw_serial_tx_service(const struct kw_device *dev);
+/* For tx_irq(dev, 1) of a driver whose hardware reports that a place in the transmit FIFO has BECOME free, and not that one is
+ * free: moves bytes from the ring to the hardware at once, so that there will be such an event. Nothing without a ring.
+ * Any context, port lock held. */
+void kw_serial_tx_start(const struct kw_device *dev);
 
 /* ---- consumer calls ------------------------------------------------------------------------------- */
 /* Reads 1 to `len` bytes: returns as soon as at least one byte is there, with as many as are there. timeout: ticks,

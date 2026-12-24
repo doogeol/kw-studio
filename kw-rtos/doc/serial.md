@@ -78,6 +78,8 @@ int main(void)
 | `suspend`, `remove` | 먼저 `kw_serial_port_stop()`. 돌아온 뒤에는 처리기도 스레드도 하드웨어를 건드리지 않으므로 클록을 끌 수 있다. 그 뒤에 절전을 거절하면 안 된다 |
 | `resume` | 클록을 켜고 `kw_serial_port_resume()` |
 
+하드웨어가 "자리가 있다"가 아니라 "자리가 났다"는 순간만 알리는 UART도 있다. 그런 드라이버의 `tx_irq(dev, 1)`은 인터럽트를 켠 뒤 `kw_serial_tx_start()`를 불러 링의 첫 바이트를 직접 내보낸다. `drivers/serial/cmsdk_uart.c`가 그 예이고, 이 UART는 지어낸 것이 아니라 Arm의 Cortex-M System Design Kit에 있는 것이다. `qemu_*` 보드의 콘솔이다([qemu.md](qemu.md)).
+
 칩의 특정 판에만 있는 결함은 바인딩의 플래그로 적고 드라이버는 `cfg->flags`를 본다. `kw,erratum-tx-stall`이 그 예다.
 
 ## 시험

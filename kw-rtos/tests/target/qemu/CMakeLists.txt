@@ -183,6 +183,12 @@ kw_add_image(kern_warm ${plain} SOURCES ../kernel/warm.c CONFIG KW_CFG_BOOT=1)
 qemu_defines(kern_warm NO_INFO_BLOCK)               # nobody writes one again behind a reset
 qemu_test(kern_warm kern_warm ram=no expect=count:3,bits:65536,wrong:0)
 
+# The first thread enables a line at once; the memory of a module is quiet when the functions of the loader say so.
+qemu_image(kern_first ../kernel/first.c)
+qemu_test(kern_first kern_first expect=r_first:0,r_later:0)
+qemu_image(kern_range ../kernel/range.c CONFIG KW_CFG_MODULES=1)
+qemu_test(kern_range kern_range shift=5,7 expect=rounds:24,stopped:24,left_locked:0,late:0,changed:0)
+
 # ---- a complete firmware: the workers work and the samples of the sensor reach the logger
 kw_add_image(kern_demo COMPONENTS ${components} fw CONFIG KW_CFG_FW=1 SOURCES ${KW_ROOT}/samples/smp_demo/main.c demo_end.c PIN ${KW_PINS_ONE_CORE}
              DT_OVERLAYS bench.overlay.dts)
@@ -205,6 +211,16 @@ endforeach()
 kw_add_image(kern_drv COMPONENTS ${components} SOURCES drv.c CONFIG ${small} KW_CFG_CPU_HZ=25000000 PIN ${KW_PINS_ONE_CORE}
              DT_OVERLAYS drv.overlay.dts)
 qemu_test(kern_drv kern_drv shift=5,6 expect=failed_at:0,runs[0]:100,runs[1]:100,others:+)
+
+# ---- the console: driver of the UART, with rings and without
+# The receive ring holds the whole input: QEMU does not wait between two bytes as a line does.
+string(REPEAT "The quick brown fox jumps over the lazy dog. " 8 text)
+foreach(rings 0 512)
+  kw_add_image(kern_uart_${rings} COMPONENTS ${components} SOURCES uart.c PIN ${KW_PINS_ONE_CORE}
+               CONFIG KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_SERIAL_RX_RING=${rings} KW_CFG_SERIAL_TX_RING=${rings})
+  qemu_test(kern_uart_${rings} kern_uart_${rings} "input=${text}\\n" expect=failed_at:0,echoed:361
+            "text=boot\\nline 00\\nline 01\\n|line 39\\n${text}\\nagain\\n|crash|end\\n")
+endforeach()
 
 # ---- applications
 if(EXISTS ${KW_ROOT}/drivers/serial/cmsdk_uart.c)       # their console is the UART of the machine

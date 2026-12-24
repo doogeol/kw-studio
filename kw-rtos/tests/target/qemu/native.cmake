@@ -8,6 +8,12 @@ kw_add_image(native_builtin COMPONENTS ${parts} SOURCES native/builtin.c ${hello
   CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_CPU_HZ=25000000)
 kw_add_image(native_loader COMPONENTS ${parts} module fs littlefs libgcc SOURCES native/loader.c ${console}
   CONFIG KW_CFG_MODULES=1 KW_CFG_FS=1 KW_CFG_CPU_HZ=25000000 EXPORTS kernel ipc libc device serial text module fs)
+if(machine STREQUAL "mps2-an500")
+  set(psram 0x60000000u)                                # Arm DAI 0500, memory map; as in tests/emu/qemu/run_qemu.py
+else()
+  set(psram 0x21000000u)                                # Arm DAI 0385D, table 3-1
+endif()
+set_source_files_properties(native/loader.c PROPERTIES COMPILE_DEFINITIONS PSRAM=${psram})
 kw_add_image(native_cost COMPONENTS ${parts} SOURCES native/cost.c PIN ${KW_PINS_ONE_CORE}
   DT_OVERLAYS native/console.overlay.dts native/timer0.overlay.dts CONFIG KW_CFG_CPU_HZ=25000000 KW_CFG_HANDLER_STACK_SIZE=1024)
 kw_add_module(native_hello   FIRMWARE native_loader SOURCES ${hello})

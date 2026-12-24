@@ -119,6 +119,8 @@ cmake --build build/host-make --target arm
 ```sh
 python3 scripts/kw build qemu_m3 -t kern_suite_kernel
 python3 scripts/kw run qemu_m3 kern_suite_kernel
+python3 scripts/kw build qemu_m3 -t smp_demo
+python3 scripts/kw run qemu_m3 smp_demo              # 끝내기: Ctrl-A, X
 ```
 
 보드 하나만 직접 빌드할 때는 다음과 같이 한다.

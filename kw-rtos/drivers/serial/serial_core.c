@@ -246,6 +246,16 @@ static uint32_t tx_pump(const struct kw_device *dev)
 }
 #endif
 
+void kw_serial_tx_start(const struct kw_device *dev)
+{
+#if TX_RING
+    if (((const struct kw_serial_port *)dev->data)->panic == 0u)
+        (void)tx_pump(dev);
+#else
+    (void)dev;
+#endif
+}
+
 void kw_serial_tx_service(const struct kw_device *dev)
 {
     struct kw_serial_port *p = dev->data;
@@ -673,4 +683,5 @@ KW_EXPORT(serial_drv, kw_serial_port_resume);
 KW_EXPORT(serial_drv, kw_serial_port_stop);
 KW_EXPORT(serial_drv, kw_serial_rx_service);
 KW_EXPORT(serial_drv, kw_serial_tx_service);
+KW_EXPORT(serial_drv, kw_serial_tx_start);
 #endif

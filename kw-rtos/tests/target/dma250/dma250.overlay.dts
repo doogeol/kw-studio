@@ -5,7 +5,7 @@
 			compatible = "arm,dma-250";
 			reg = <0x50000000 0x4000>, <0x2fff0000 0x800>;
 			reg-names = "regs", "context";
-			interrupts = <12 2>;			/* the combined line */
+			interrupts = <12 3>;			/* the combined line */
 			#dma-cells = <2>;			/* channel, priority */
 			kw,trigger-blocks;
 		};

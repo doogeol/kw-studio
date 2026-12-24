@@ -156,7 +156,8 @@ class Headers(Compile):
         for kind in KINDS:
             with self.subTest(kind=kind):
                 text = same if kind == 'host' else target
-                for flags in ((), options, *((option,) for option in options)):
+                each = [(option,) for option in options] if kind in ('host', 'cortex-m0') else []      # no #if asks for the CPU
+                for flags in ((), options, *each):
                     self.accepted(kind, text, generated, *on, *flags)
                     self.accepted(kind, text, generated, *on, *flags, '-DKW_MODULE_BUILD')
                 self.accepted(kind, text, generated, *on, *options, *cores(4), '-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1')

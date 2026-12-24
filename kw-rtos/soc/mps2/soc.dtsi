@@ -62,7 +62,8 @@
 		#size-cells = <1>;
 		ranges;
 
-		/* Priorities (second cell) are the choice of this file, not a fact of the chip: 0 most urgent .. 7. */
+		/* Priorities (second cell) are the choice of this file, not a fact of the chip: 0 most urgent .. 7. One for all
+		 * lines: every further level needs more handler stack (drivers/core/kw_irq.c). */
 		timer0: timer@40000000 {
 			compatible = "arm,cmsdk-timer";
 			reg = <0x40000000 0x1000>;
@@ -84,7 +85,7 @@
 		uart0: serial@40004000 {
 			compatible = "arm,cmsdk-uart";
 			reg = <0x40004000 0x1000>;
-			interrupts = <0 4>, <1 4>;
+			interrupts = <0 3>, <1 3>;
 			interrupt-names = "rx", "tx";
 			clocks = <&sysclk>;
 			status = "disabled";
@@ -93,7 +94,7 @@
 		uart1: serial@40005000 {
 			compatible = "arm,cmsdk-uart";
 			reg = <0x40005000 0x1000>;
-			interrupts = <2 4>, <3 4>;
+			interrupts = <2 3>, <3 3>;
 			interrupt-names = "rx", "tx";
 			clocks = <&sysclk>;
 			status = "disabled";
@@ -102,7 +103,7 @@
 		uart2: serial@40006000 {
 			compatible = "arm,cmsdk-uart";
 			reg = <0x40006000 0x1000>;
-			interrupts = <4 4>, <5 4>;
+			interrupts = <4 3>, <5 3>;
 			interrupt-names = "rx", "tx";
 			clocks = <&sysclk>;
 			status = "disabled";
@@ -111,7 +112,7 @@
 		uart3: serial@40007000 {
 			compatible = "arm,cmsdk-uart";
 			reg = <0x40007000 0x1000>;
-			interrupts = <18 4>, <19 4>;
+			interrupts = <18 3>, <19 3>;
 			interrupt-names = "rx", "tx";
 			clocks = <&sysclk>;
 			status = "disabled";
@@ -120,7 +121,7 @@
 		uart4: serial@40009000 {
 			compatible = "arm,cmsdk-uart";
 			reg = <0x40009000 0x1000>;
-			interrupts = <20 4>, <21 4>;
+			interrupts = <20 3>, <21 3>;
 			interrupt-names = "rx", "tx";
 			clocks = <&sysclk>;
 			status = "disabled";

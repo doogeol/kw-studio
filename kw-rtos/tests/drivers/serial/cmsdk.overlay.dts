@@ -1,0 +1,27 @@
+/* The UART of Arm's CMSDK on the simulated board: an overlay of boards/sim/board.dts. */
+/ {
+	aliases {
+		uart0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = &uart0;
+	};
+
+	sysclk: clock-25000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <25000000>;
+	};
+};
+
+&bus {
+	uart0: serial@4000 {
+		compatible = "arm,cmsdk-uart";
+		reg = <0x4000 0x1000>;
+		interrupts = <4 1>, <5 1>;
+		interrupt-names = "rx", "tx";
+		clocks = <&sysclk>;
+		current-speed = <115200>;
+	};
+};
