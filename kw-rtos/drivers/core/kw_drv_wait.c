@@ -114,22 +114,18 @@ KW_EXPORT(device_drv, kw_drv_sleep);
 
 /* ---- waits ------------------------------------------------------------------------------------------- */
 #if KW_CFG_DRIVER_MODEL
-/* One look at the hardware by the driver's own interrupt handler, which must not interrupt this call. */
-static void service_once(const struct kw_device *dev, int (*service)(const struct kw_device *dev))
-{
-    uint32_t key = kw_irq_lock();
-
-    (void)service(dev);
-    kw_irq_unlock(key);
-}
-
+/* Calls the driver's own interrupt handler once per microsecond until the wait is over; the real one must not interrupt
+ * it. KW_ETIMEOUT, or the result of the last call: 0 if a real handler has ended the wait meanwhile, on another core. */
 static int wait_poll(struct kw_drv_wait *w, const struct kw_device *dev,
                      int (*service)(const struct kw_device *dev), uint32_t timeout_us)
 {
     for (;;) {
-        service_once(dev, service);
+        uint32_t key = kw_irq_lock();
+        int work = service(dev);
+
+        kw_irq_unlock(key);
         if (w->done)
-            return KW_OK;
+            return work;
         if (timeout_us-- == 0u)
             return KW_ETIMEOUT;
         kw_drv_udelay(1u);
@@ -137,6 +133,15 @@ static int wait_poll(struct kw_drv_wait *w, const struct kw_device *dev,
 }
 
 uint32_t kw_drv_irq_missed;
+
+/* A blocked wait looks every 20 ms whether the lines of its device are still on. Without loadable drivers they are:
+ * suspend() waits for the operation before they go off. */
+#if KW_CFG_DRIVER_MODULES
+#define LOOK_TICKS       (KW_CFG_TICK_HZ / 50u + 1u)
+#define MAX_BLOCK(ticks) ((ticks) < LOOK_TICKS ? (ticks) : LOOK_TICKS)
+#else
+#define MAX_BLOCK(ticks) (ticks)
+#endif
 
 void kw_drv_wait_prepare(struct kw_drv_wait *w, const struct kw_device *dev)
 {
@@ -153,26 +158,32 @@ KW_EXPORT(device_drv, kw_drv_wait_prepare);
 int kw_drv_wait(struct kw_drv_wait *w, const struct kw_device *dev,
                 int (*service)(const struct kw_device *dev), uint32_t timeout_us)
 {
-    kw_tick_t now, end;
-    uint32_t bits;
+    uint32_t part, left = 1;        /* ticks until the time-out of a blocked wait; 0: time is up */
     int r = KW_OK;
 
-    if (w->waiter == NULL)
-        return wait_poll(w, dev, service, timeout_us);
-    /* Whole ticks, plus one for the rest and one for the tick that is already running. */
-    end = kw_tick_get() + timeout_us / TICK_US + 2u;
-    while (!w->done && r != KW_EISR && (now = kw_tick_get()) < end)
-        r = kw_thread_notify_wait(KW_NOTIFY_DRV, (uint32_t)(end - now), &bits);
-    w->waiter = NULL;               /* a late interrupt wakes nobody */
-    if (!w->done) {
+    if (w->waiter != NULL) {
+        /* Whole ticks, plus one for the rest and one for the tick that is already running. */
+        left = timeout_us / TICK_US + 2u;
+        /* The lines go off when the driver is unregistered: its remove() waits for this operation, whose thread holds no
+         * reference (class with a lock). No interrupt comes any more, so the rest is polled. */
+        while (!w->done && r != KW_EISR && (dev->state->flags & KW_DEV_F_IRQ)) {
+            part = MAX_BLOCK(left);
+            r = kw_thread_notify_wait(KW_NOTIFY_DRV, part, NULL);
+            if (r == KW_ETIMEOUT && (left -= part) == 0u) {
+                timeout_us = 0;     /* one more look at the hardware */
+                break;
+            }
+        }
+        w->waiter = NULL;           /* a late interrupt wakes nobody */
         if (r == KW_EISR)
             return r;               /* the caller may not block, and time may stand still for it */
-        /* Time is up. Look at the hardware once more: if it has finished after all, the interrupt did not arrive
-         * (wrong line number, line masked). */
-        service_once(dev, service);
-        if (!w->done)
-            return KW_ETIMEOUT;
-        kw_drv_irq_missed++;
+    }
+    if (!w->done) {
+        r = wait_poll(w, dev, service, timeout_us);
+        if (r < 0)
+            return r;
+        if (left == 0u)             /* it had finished, but the interrupt did not arrive (wrong line number, line masked) */
+            kw_drv_irq_missed += (uint32_t)r;
     }
 #if KW_CFG_NUM_CORES > 1
     while (w->done == 1u) {         /* a handler on the interrupt core is still inside kw_drv_wake() and uses the */

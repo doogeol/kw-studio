@@ -12,8 +12,9 @@ sys.path.insert(0, os.path.join(ROOT, 'tests', 'devicetree'))
 import dt_run                                                                                           # noqa: E402
 
 SOURCES = ('drivers/core/kw_device.c', 'drivers/core/kw_irq.c')
-MODULES = '-DKW_CFG_DRIVER_MODULES=1'
-NO_MODULES = ('-DKW_CFG_MODULES=0', '-DKW_CFG_DRIVER_MODULES=0', '-DKW_CFG_SHELL=0')         # the shell has commands for modules
+MODULES = ('-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1')
+PROGRAMS = ('-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=0')          # programs, but no loadable driver
+NO_MODULES = ('-DKW_CFG_MODULES=0', '-DKW_CFG_DRIVER_MODULES=0')
 cores = headers.cores
 
 
@@ -41,10 +42,10 @@ class Core(headers.Compile):
             with self.subTest(kind=kind):
                 for n in (1, 2, 4):
                     self.both(kind, *builtin, *cores(n), *NO_MODULES)
-                    self.both(kind, *builtin, *cores(n), '-DKW_CFG_DRIVER_MODULES=0')       # programs, but no loadable driver
-                    self.both(kind, *builtin, *cores(n), MODULES)
-                    self.both(kind, *loadable, *cores(n), MODULES)
-                self.both(kind, *loadable, MODULES, '-DKW_CFG_DRIVER_DEBUG=1')
+                    self.both(kind, *builtin, *cores(n), *PROGRAMS)
+                    self.both(kind, *builtin, *cores(n), *MODULES)
+                    self.both(kind, *loadable, *cores(n), *MODULES)
+                self.both(kind, *loadable, *MODULES, '-DKW_CFG_DRIVER_DEBUG=1')
                 self.both(kind, *builtin, '-DKW_CFG_DRIVER_MODEL=0', '-DKW_CFG_DRIVER_MODULES=0')
 
     def test_board_without_devices(self):
@@ -53,8 +54,8 @@ class Core(headers.Compile):
         for kind in (*headers.ARM, 'host'):
             for level in ('-Os', '-O2'):
                 self.both(kind, *empty, level, *NO_MODULES)
-                for modules in (0, 1):
-                    self.both(kind, *empty, level, f'-DKW_CFG_DRIVER_MODULES={modules}')
+                for modules in (PROGRAMS, MODULES):
+                    self.both(kind, *empty, level, *modules)
 
     def test_refused_configurations(self):
         """What would end as devices that never work is an error of the compiler."""
@@ -65,7 +66,7 @@ class Core(headers.Compile):
                       *builtin, *other_core)
         self.both('cortex-m3', *empty, *other_core)                             # no early device
         self.both('cortex-m3', *builtin, *other_core, '-DKW_CFG_DRIVER_MODEL=0', '-DKW_CFG_DRIVER_MODULES=0')
-        self.rejected('cortex-m3', SOURCES[0], 'has devices for loadable drivers', *loadable, '-DKW_CFG_DRIVER_MODULES=0')
+        self.rejected('cortex-m3', SOURCES[0], 'has devices for loadable drivers', *loadable, *PROGRAMS)
 
     # Bytes of code of kw_device.c and kw_irq.c (GCC 13.3, -Os, one core, ref_m3 with one loadable driver).
     FUNCTIONS = {
@@ -89,8 +90,8 @@ class Core(headers.Compile):
         empty = self.tree('empty', None)
         for kind, design in self.TOTAL.items():
             for name, limit, flags in zip(('no modules', 'modules', 'loadable drivers', 'no devices'), design,
-                                          ([*builtin, *NO_MODULES], [*builtin, '-DKW_CFG_DRIVER_MODULES=0'],
-                                           [*loadable, MODULES], [*empty, *NO_MODULES])):
+                                          ([*builtin, *NO_MODULES], [*builtin, *PROGRAMS],
+                                           [*loadable, *MODULES], [*empty, *NO_MODULES])):
                 sizes = {}
                 for source in SOURCES:
                     sizes.update(self.sizes(self.accepted(kind, source, *flags)))

@@ -1,8 +1,8 @@
 /* What a test needs from the code that runs before a firmware, and nothing more: a program at address 0 of the simulated
  * chip that behaves as the boot contract says (kw/boot_share.h has the numbers).
  *
- *   - core 0 clears the relay word and the request, writes a valid information block and enters the image at the base of
- *     code RAM with interrupts masked;
+ *   - core 0 clears the relay word, takes the bits 7:0 out of a valid request and drops any other one, writes a valid
+ *     information block and enters the image at the base of code RAM with interrupts masked;
  *   - every other core waits at its gate, in registers only, until the firmware releases it;
  *   - every exception goes to the handler that the relay word leads to. Without a table the run ends with exit code 0xB0E.
  *
@@ -19,6 +19,7 @@
     .equ STOP,       0x53544F50
     .equ SEEN,       0x5345454E
     .equ GO,         0x474F4F4F
+    .equ REQUEST,    0x3151524B
 
     .section .text, "ax", %progbits
     .word DATA_RAM + 0x2000             @ no push before the image sets its own stack; any RAM would do
@@ -37,7 +38,23 @@ reset:
     ldr   r6, =DATA_RAM
     movs  r0, #0
     str   r0, [r6, #0]                  @ relay word: exceptions stay here
-    str   r0, [r6, #36]                 @ no request
+    ldr   r1, [r6, #36]
+    ldr   r2, =REQUEST
+    cmp   r1, r2
+    bne   1f
+    ldr   r1, [r6, #40]
+    ldr   r2, [r6, #44]
+    mvns  r3, r1
+    cmp   r2, r3
+    bne   1f
+    movs  r2, #0xFF
+    bics  r1, r2                        @ these bits act in one start only
+    str   r1, [r6, #40]
+    mvns  r1, r1
+    str   r1, [r6, #44]
+    b     2f
+1:  str   r0, [r6, #36]                 @ no request
+2:
     movs  r1, #1
     str   r1, [r6, #4]                  @ version
     ldr   r1, =0x4B7F0001

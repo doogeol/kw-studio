@@ -7,7 +7,7 @@ set(args VARIANTS c01
   DTS         full
   DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/drvtest.overlay.dts
   DT_MODULES  rtmod rtbad rtline
-  CONFIG      KW_CFG_DRIVER_DEBUG=1)
+  CONFIG      KW_CFG_DRIVER_MODULES=1 KW_CFG_DRIVER_DEBUG=1)
 kw_add_host_test(drivers_core ${args})
 kw_add_host_test(drivers_core_line32 ${args} KW_CFG_DMA_CACHE_LINE=32)      # the alignment rule of a data cache
 
@@ -36,19 +36,68 @@ set(race VARIANTS c02
   COMPONENTS  arch soc
   DTS         full
   DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/drvtest.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/race.overlay.dts
-  DT_MODULES  rtmod rtbad rtline)
+  DT_MODULES  rtmod rtbad rtline
+  CONFIG      KW_CFG_DRIVER_MODULES=1)
 kw_add_host_test(drivers_race ${race})
 # Its negative control: the loser of core_enter() stores the flag, too. The store can overtake the holder's, which clears
-# the flag without the lock, and the core stays busy for ever. The object set gets a changed copy of kw_device.c.
+# the flag without the lock, and the core stays busy for ever.
 kw_add_host_test(drivers_race_control ${race} EXPECT FAIL)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${core})
-file(READ ${core} text)
-string(REPLACE "    if (!busy)  " "    if (1)      " defect "${text}")
-if(defect STREQUAL text)
-  message(FATAL_ERROR "drivers_race_control: no line \"if (!busy)\" in ${core}: adapt the planted defect")
-endif()
-file(CONFIGURE OUTPUT kw_device_defect.c CONTENT "${defect}" @ONLY)
-get_target_property(files host_drivers_race_control_c02.normal SOURCES)
-list(TRANSFORM files REPLACE "^${core}$" "${CMAKE_CURRENT_BINARY_DIR}/kw_device_defect.c")
-set_property(TARGET host_drivers_race_control_c02.normal PROPERTY SOURCES ${files})
-target_include_directories(host_drivers_race_control_c02.normal PRIVATE ${KW_ROOT}/drivers/core)
+
+# A copy of a source of the tree with a planted defect: <name>_defect.c in the build directory. `good`: the text that
+# `bad` replaces.
+function(kw_plant_defect out source good bad)
+  file(READ ${source} text)
+  string(REPLACE "${good}" "${bad}" defect "${text}")
+  if(defect STREQUAL text)
+    message(FATAL_ERROR "no text \"${good}\" in ${source}: adapt the planted defect")
+  endif()
+  get_filename_component(name ${source} NAME_WE)
+  file(CONFIGURE OUTPUT ${name}_defect.c CONTENT "${defect}" @ONLY)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${source})
+  set(${out} ${CMAKE_CURRENT_BINARY_DIR}/${name}_defect.c PARENT_SCOPE)
+endfunction()
+# In a set of objects a source gives way to such a copy, or to nothing: the test compiles it itself.
+function(kw_replace_source set source)
+  get_target_property(files ${set}.normal SOURCES)
+  list(TRANSFORM files REPLACE "^${KW_ROOT}/drivers/../" "${KW_ROOT}/")       # as the bindings of this directory name them
+  if(NOT source IN_LIST files)
+    message(FATAL_ERROR "${set}: no source ${source}")
+  endif()
+  list(REMOVE_ITEM files ${source})
+  set_property(TARGET ${set}.normal PROPERTY SOURCES ${files} ${ARGN})
+  get_filename_component(dir ${source} DIRECTORY)
+  target_include_directories(${set}.normal PRIVATE ${dir})                    # the headers beside it
+endfunction()
+kw_plant_defect(two_owners ${core} "    if (!busy)  " "    if (1)      ")
+kw_replace_source(host_drivers_race_control_c02 ${core} ${two_owners})
+
+# The driver core and drivers on the real kernel. The test compiles kw_drv_wait.c itself, to hold a handler inside it.
+set(kernel
+  SOURCES     test_drv_kernel.c ${KW_TEST_POOL} ${models}/regtest_model.c ${models}/kw_regfile.c
+  COMPONENTS  kernel work arch arch_kernel arch_common soc
+  DTS         full
+  DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/drvtest.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/race.overlay.dts
+  DT_MODULES  rtmod rtbad rtline
+  CONFIG      KW_CFG_DRIVER_MODULES=1)
+set(wait ${KW_ROOT}/drivers/core/kw_drv_wait.c)
+set(names c01 c02 c04 c01t c04t c01-up c02-swlock c03-swlock c04-swlock c04t-swlock c02-synclock c04-synclock)
+kw_add_host_test(drivers_kernel VARIANTS ${names} ${kernel})
+foreach(name ${names})
+  string(REPLACE "-" "_" name ${name})
+  kw_replace_source(host_drivers_kernel_${name} ${wait})
+endforeach()
+# Its negative controls, each with one defect and the one test that must find it: the defect above; a driver whose handler
+# does not hold the lock of driver rule 5; a wait that does not look at the end mark of the wake-up.
+kw_add_host_test(drivers_kernel_busy_control VARIANTS c02 c04 ${kernel} EXPECT FAIL DEFINES DRV_KERNEL_ONLY=SEQUENCES)
+kw_add_host_test(drivers_kernel_stale_control VARIANTS c02 ${kernel} EXPECT FAIL DEFINES DRV_KERNEL_ONLY=STALE)
+kw_add_host_test(drivers_kernel_wake_control VARIANTS c02 ${kernel} EXPECT FAIL DEFINES DRV_KERNEL_ONLY=WAKE)
+foreach(set busy_control_c02 busy_control_c04 stale_control_c02 wake_control_c02)
+  kw_replace_source(host_drivers_kernel_${set} ${wait})
+endforeach()
+kw_replace_source(host_drivers_kernel_busy_control_c02 ${core} ${two_owners})
+kw_replace_source(host_drivers_kernel_busy_control_c04 ${core} ${two_owners})
+set(driver ${CMAKE_CURRENT_SOURCE_DIR}/regtest_drv.c)
+kw_plant_defect(no_lock ${driver} "kw_drv_spin_lock(&d->irq_lock)" "kw_irq_lock()")
+kw_replace_source(host_drivers_kernel_stale_control_c02 ${driver} ${no_lock})
+kw_plant_defect(no_mark ${wait} "while (w->done == 1u)" "while (0)")
+target_include_directories(t_drivers_kernel_wake_control_c02 PRIVATE ${CMAKE_CURRENT_BINARY_DIR})

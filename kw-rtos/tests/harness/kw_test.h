@@ -41,6 +41,10 @@ extern const unsigned kw_ntests;
 #define KW_TEST_NAMED(name, fn)  { name, fn },
 #define KW_TESTS_END             }; const unsigned kw_ntests = sizeof(kw_tests) / sizeof(kw_tests[0]);
 
+/* Called once by main() in the boot context of core 0: after kw_kernel_init(), before any core schedules. For what a
+ * firmware does there, such as kw_dev_init(0). Weak default: nothing. */
+void kw_test_boot(void);
+
 /* Called once in the runner thread before the first test; it may block. Weak default: nothing. An area
  * defines it itself or gets the one of kw_test_pool.c. */
 void kw_test_area_init(void);

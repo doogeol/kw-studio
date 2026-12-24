@@ -9,7 +9,7 @@
 #include "kw/kw_atomic.h"
 
 #if KW_CFG_NUM_CORES > 1 && !KW_CFG_SIM_BUS && defined(KW_DT_DATA_RAM_BASE)     /* the simulation starts its cores itself */
-#include "kw/boot_share.h"
+#include "kw/boot.h"
 
 __attribute__((weak)) void kw_soc_core_release(uint32_t core) { (void)core; }
 
@@ -59,9 +59,13 @@ KW_USED void kw_arch_atomic_selftest(uint32_t my_bit)       /* 1 on core 0, 2 on
 
 uint32_t kw_arch_start_secondaries(void)
 {
-    uint32_t started = 1u, c, n;
+    uint32_t started = 1u, cores = KW_CFG_NUM_CORES, c, n;
 
-    for (c = 1; c < KW_CFG_NUM_CORES; c++) {
+#if KW_CFG_BOOT                                     /* a core that the ROM does not know never comes to its gate */
+    if (kw_boot_cores() < cores)
+        cores = kw_boot_cores();
+#endif
+    for (c = 1; c < cores; c++) {
         struct kw_boot_gate *g = &KW_BOOT_SHARE->gate[c - 1u];
 
         g->ack = 0;

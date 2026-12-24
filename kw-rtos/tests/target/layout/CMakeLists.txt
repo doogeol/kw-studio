@@ -1,6 +1,6 @@
 # One program with the real start code, linked with and without link-time optimisation: proves template, start contract,
 # gates and simulator. Every core of the chip starts at the image, without the stub of ../kernel.
-set(components kernel work arch arch_kernel arch_common soc libc)       # the vector table refers to the kernel
+set(components kernel work arch arch_kernel arch_common soc boot libc crc)   # the vector table refers to the kernel
 kw_add_image(layout     COMPONENTS ${components} SOURCES main.c)
 kw_add_image(layout_lto COMPONENTS ${components} SOURCES main.c LTO ON)
 foreach(image layout layout_lto)

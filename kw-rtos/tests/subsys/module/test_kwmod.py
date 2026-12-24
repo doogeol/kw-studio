@@ -73,7 +73,8 @@ def image_cflags(cpu):
     """What an image of one core is compiled with, as far as public headers and modules see it."""
     macro = NUMBERS[cpu][0] if cpu in NUMBERS else 'KW_CPU_KIND_CM4'
     return [*FLAGS[cpu], '-std=c11', '-Os', '-ffreestanding', f'-DKW_CPU_KIND={macro}', '-DKW_CFG_NUM_CORES=1',
-            '-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP', '-DKW_CFG_MODULES=1', '-DKW_CFG_SHELL=1', '-include', 'kw/kw_config.h',
+            '-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP', *(f'-DKW_CFG_{n}=1' for n in ('FW', 'FS', 'MODULES', 'DRIVER_MODULES', 'SHELL')),
+            '-include', 'kw/kw_config.h',
             *(f'-I{ROOT}/{d}' for d in ('include', 'arch/arm/include', 'lib/libc/include'))]
 
 

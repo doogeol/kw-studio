@@ -27,6 +27,7 @@ void kw_test_fail(const char *file, int line, const char *condition)
     fflush(stdout);
 }
 
+__attribute__((weak)) void kw_test_boot(void) { }
 __attribute__((weak)) void kw_test_area_init(void) { }
 
 static void runner(void *arg)
@@ -67,6 +68,7 @@ int main(void)
 #if KW_TEST_FW
     kw_fw_init();
 #endif
+    kw_test_boot();
     if (kw_thread_create(&runner_thread, "runner", runner, NULL, runner_stack,
                          sizeof(runner_stack), 10, KW_AFFINITY_ANY) != KW_OK) {
         printf("runner thread create failed\n");

@@ -6,7 +6,8 @@
 #include <stdint.h>
 
 /* Starts the cores 0 .. `ncores` - 1: a host thread for each calls kw_kernel_start(). Returns when all are online. Once,
- * after kw_kernel_init(), from a host thread that is no kw thread. */
+ * after kw_kernel_init(), from a host thread that is no kw thread. Until then that thread is core 0 at boot; it may have
+ * sent the other cores ahead with kw_arch_start_secondaries(), as the main() of a firmware does. */
 void kw_sim_boot(uint32_t ncores);
 /* One tick interrupt on every core that takes ticks: advances the virtual time of the bus by one tick, then runs the
  * handlers one core after the other and takes the interrupt lines that are pending. Returns when all have returned. One

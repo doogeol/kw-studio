@@ -25,6 +25,11 @@ typedef struct kw_work {
 typedef struct kw_workq {
     kw_thread_t thread;
     kw_queue_t queue;
+#if KW_CFG_MODULES
+    /* What the worker executes now. running == NULL: nothing, or it is between two items. */
+    const kw_work_t *volatile item;
+    kw_work_fn volatile running;
+#endif
 } kw_workq_t;
 
 /* Work with a delay. The handler gets a pointer to `work`, the first member. */
@@ -67,6 +72,17 @@ int kw_dwork_cancel(kw_dwork_t *dw);
  * KW_EINVAL. Any context. */
 extern kw_workq_t kw_sys_workq;
 int kw_sys_workq_start(void);
+
+#if KW_CFG_MODULES
+/* For the module loader: cancel queued work whose object or handler lies in
+ * [lo, hi), and all work on queues that lie in it. Returns the number cancelled,
+ * or -1 from the moment an item of the range leaves its queue until its handler
+ * has returned, and for a moment while a worker is between two items of others:
+ * call again. A queue in the range needs no other care, it is gone when its
+ * thread is (kw_thread_scan_range()). A thread in kw_workq_flush() on such a
+ * queue waits for ever. Thread context, does not block. */
+int kw_work_purge_range(uintptr_t lo, uintptr_t hi);
+#endif
 
 #ifdef __cplusplus
 }

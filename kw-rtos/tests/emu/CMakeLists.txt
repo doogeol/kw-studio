@@ -7,6 +7,10 @@ set_tests_properties(emu.self PROPERTIES LABELS emu-self TIMEOUT 1200 RESOURCE_L
 add_test(NAME emu.drv_core COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_drv_m0.py --out ${CMAKE_BINARY_DIR}/emu-drv)
 set_tests_properties(emu.drv_core PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
 
+# The host of these models: linked models, models without registers.
+add_test(NAME emu.kwsim COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_kwsim.py)
+set_tests_properties(emu.kwsim PROPERTIES LABELS emu TIMEOUT 120 SKIP_RETURN_CODE 77)
+
 # The RISC-V port, for which there is no simulator: its C files in the front end of clang, its assembly text interpreted.
 add_test(NAME emu.riscv COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_riscv.py)
 set_tests_properties(emu.riscv PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
@@ -23,6 +27,10 @@ set_tests_properties(emu.string_host PROPERTIES LABELS tool)
 # The formatter of the shell and of printf() as Cortex-M0 code: texts, cycles, stack, size.
 add_test(NAME emu.fmt COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_fmt_m0.py --out ${CMAKE_BINARY_DIR}/emu-fmt)
 set_tests_properties(emu.fmt PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
+
+# strtol() and its like, the string functions without a test of their own and the heap of a program as Cortex-M0 code.
+add_test(NAME emu.libc COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_libc_m0.py --out ${CMAKE_BINARY_DIR}/emu-libc)
+set_tests_properties(emu.libc PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
 
 # Calls of a module into a firmware through literals, as Cortex-M0 code in code RAM and in data RAM, with their cycles.
 add_test(NAME emu.module_calls COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_module_calls_m0.py

@@ -458,6 +458,8 @@ class BuildRefused(BuildSystem):
                  'volatile const char big[120000] = {1}; int probe(void) { return big[1]; }'),
                 ('initial value of a KW_NOINIT object', True, r'attempt to store non-zero value in section .\.kw_noinit',
                  'KW_NOINIT volatile int lost = 5; int probe(void) { return lost; }'),
+                ('KW_RETAINED object that reaches the area of the loader', True, r'KW_RETAINED data reaches the last bytes of data RAM',
+                 'static volatile char kept[61000] KW_RETAINED; int probe(void) { return kept[1]; }'),
                 ('initial value of a KW_ARCH_SHARED_DATA object', True, r'attempt to store non-zero value in section .\.kw_shared',
                  'KW_ARCH_SHARED_DATA volatile int lost = 5; int probe(void) { return lost; }'),
                 ('constructor', False, r'constructors and destructors are not supported',
@@ -473,6 +475,9 @@ class BuildRefused(BuildSystem):
         with self.subTest('misspelt #if in assembly'), \
                 self.edit('arch/arm/kw_arm_reset.S', '#if KW_CFG_TICKLES\n#endif\n'):
             self.attempt(1, r'KW_CFG_TICKLES.* is not defined')
+        with self.subTest('KW_NOINIT object in the area of the loader, which the running firmware may use'), \
+                self.edit(MAIN_C, 'static volatile char big[61000] KW_NOINIT; int probe(void) { return big[1]; }\n', call):
+            self.attempt(0)
         self.attempt(0)
 
     def test_load_over_budget(self):

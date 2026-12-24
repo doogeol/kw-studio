@@ -4,7 +4,7 @@ import os
 import sys
 
 from . import DtError
-from .binding import emit_class_header, emit_dtcfg, load_bindings, load_classes
+from .binding import OF_IMAGE, emit_class_header, emit_dtcfg, load_bindings, load_classes
 from .emit import emit, write_if_changed
 from .lint import lint
 from .model import Generator
@@ -73,7 +73,18 @@ def main(argv=None):
     except DtError as e:
         sys.stderr.write(str(e) + '\n')
         return 1
-    os.makedirs(args.out_dir, exist_ok=True)
+    own = os.path.join(args.out_dir, 'kw', 'dtcfg')
+    for fname in sorted(os.listdir(own)) if os.path.isdir(own) else ():
+        path = os.path.join(own, fname)     # of an earlier run: it would hide the common file of a binding that has no table now
+        if 'kw/dtcfg/' + fname not in outs and fname.endswith('.h') and is_of_image(path):
+            os.remove(path)
     for fname, text in sorted(outs.items()):
-        write_if_changed(os.path.join(args.out_dir, fname), text)
+        path = os.path.join(args.out_dir, *fname.split('/'))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_if_changed(path, text)
     return 0
+
+
+def is_of_image(path):
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return OF_IMAGE.split('%')[0] in f.readline()

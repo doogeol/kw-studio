@@ -80,7 +80,9 @@ struct kw_device {
                                      * functions jump through. kw_api_none while the device waits for a loadable driver.
                                      * NULL only with a driver of class none, which has no class function */
     const void *cfg;                /* const struct <driver>_cfg *; NULL if the binding has no fields */
-    void *data;                     /* struct <driver>_data *, zeroed RAM; NULL if the driver has none */
+    void *data;                     /* struct <driver>_data *, NULL if the driver has none. RAM that is zero at the first
+                                     * probe() of the device; where a loadable driver is replaced, the next one finds
+                                     * what the last one has left there */
     struct kw_devstate *state;
     const struct kw_driver *drv;    /* NULL: waits for a loadable driver */
 };
@@ -117,8 +119,9 @@ int kw_dev_init(uint32_t phase);
 
 /* Returns the state of the device, KW_DEV_*. It may change right after. Any context. */
 static inline uint32_t kw_dev_state(const struct kw_device *dev) { return dev->state->state; }
-/* Returns 1 if the device is KW_DEV_READY, else 0. A driver asks after it has taken its lock: suspend() and remove()
- * take the same lock, so the answer holds until it is released. Any context. */
+/* Returns 1 if the device is KW_DEV_READY, else 0. An operation asks twice: before it takes the lock of the driver, which
+ * probe() has created if the device was ever ready, and under the lock: suspend() and remove() take it, too, so that
+ * answer holds until it is released. Any context. */
 static inline int kw_dev_is_ready(const struct kw_device *dev) { return dev->state->state == KW_DEV_READY; }
 /* Returns the error (< 0) of a device that is KW_DEV_FAILED. Any context. */
 static inline int kw_dev_error(const struct kw_device *dev) { return dev->state->err; }

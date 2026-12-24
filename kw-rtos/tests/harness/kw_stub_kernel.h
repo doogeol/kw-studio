@@ -11,7 +11,8 @@
  * by tick, until it is woken or its time is up. Interrupts of the bus are taken at every unmask, register access and step
  * of time at which the simulated core has them unmasked. Misuse is counted as a violation of the bus: blocking in an
  * interrupt handler, with interrupts masked or with a spinlock held (the call returns KW_EISR, except for a mutex that is
- * free: the kernel grants it), releasing what is not held, taking a spinlock twice, waiting for ever for nothing. */
+ * free: the kernel grants it), releasing what is not held, taking a spinlock twice, waiting for ever for nothing.
+ * kw_thread_sleep() ends after its ticks and never earlier: there is no other thread that could wake the caller. */
 #ifndef KW_STUB_KERNEL_H
 #define KW_STUB_KERNEL_H
 

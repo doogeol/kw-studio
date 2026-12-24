@@ -56,6 +56,9 @@ SDHCI = ('mmc@40006000 { compatible = "snps,dwcmshc-sdhci"; reg = <0x40006000 0x
          ' clocks = <&clkc 6>; %s };')
 WDT = 'w@40008000 { compatible = "kw,placeholder-wdt"; reg = <0x40008000 0x1000>; %s };'
 IPI = 'ipi: ipi@4000b000 { compatible = "kw,placeholder-ipi"; reg = <0x4000b000 0x1000>; %s };'
+TIMER = ('t: timer@40009000 { compatible = "kw,placeholder-timer"; reg = <0x40009000 0x1000>; interrupts = <9 2>;'
+         ' clocks = <&clkc 9>; %s };')
+DATA = 'data: memory@20000000 { reg = <0x20000000 0x8000>; }; chosen { kw,data-ram = &data; };'
 TAB = 'tab: table { compatible = "kw,test-table"; #address-cells = <1>; #size-cells = <0>; %s };'
 SPARSE = 'sp: sparse { compatible = "kw,test-sparse"; #address-cells = <1>; #size-cells = <0>; %s };'
 GPIO = ('gpio: gpio@4000c000 { compatible = "kw,test-gpio"; reg = <0x4000c000 0x1000>; interrupts = <12 2>;'
@@ -73,6 +76,10 @@ ODD = {'none/odd': {"compatible": "acme,odd", "driver": "odd", "fields": [
     {"name": "n", "type": "u8", "phandles": "clocks", "entry": 0, "cell": 1}]}}
 MODE = {'none/mode': {"compatible": "acme,mode", "driver": "mode", "fields": [
     {"name": "mode", "type": "u8", "prop": "acme,mode", "map": [["slow", "SLOW"], ["fast", "FAST"]]}]}}
+# An eMMC host that finds its clocks by name.
+HOST = 'mmc@40006000 { compatible = "acme,host"; reg = <0x40006000 0x1000>; %s };'
+NAMED = {'mmc/acme_host': {"compatible": "acme,host", "driver": "acme_host", "class": "mmc", "fields": [
+    {"name": "res", "type": "res", "clock": "bus"}, {"name": "clk_core", "type": "clk", "clock": "core", "optional": True}]}}
 # (what is wrong, (root text, uart text, soc text), options of the generator; swap: (old, new) in the whole text;
 #  more: further binding files)
 BOARD_ERRORS = [
@@ -159,6 +166,17 @@ BOARD_ERRORS = [
     # ---- classes and cells ----
     ('stdout-path that is no serial device', ('chosen { stdout-path = &w; };', '', 'w: ' + WDT % 'clocks = <&clkc 8>;'), {}),
     ('system timer that is no timer', ('chosen { kw,system-timer = &uart0; };', '', ''), {}),
+    ('system timer that a suspend stops', ('chosen { kw,system-timer = &t; };', '', TIMER % ''), {}),
+    # ---- clocks that nobody takes, DMA channels, memories ----
+    ('clock name that no field uses', ('', '', HOST % 'clocks = <&clkc 5>, <&clkc 6>; clock-names = "bus", "cores";'), {'more': NAMED}),
+    ('clock names of another host', ('', '', HOST % 'clocks = <&clkc 5>, <&clkc 6>, <&osc>; clock-names = "bus", "biu", "ciu";'), {'more': NAMED}),
+    ('name for a clock behind the one that a field takes', ('', 'clock-names = "a", "b";', ''), {'swap': ('clocks = <&clkc 1>;', 'clocks = <&clkc 1>, <&clkc 2>;')}),
+    ('clock name in a row', ('', '', SPARSE % 'g@0 { reg = <0>; kw,bit = <1>; clocks = <&clkc 1>, <&clkc 2>; clock-names = "in", "out"; };'), {}),
+    ('two users of one DMA channel', ('', 'dmas = <&dma0 3 1>;', DMA % '' + MMC % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {}),
+    ('one user that names a DMA channel twice', ('', 'dmas = <&dma0 3 1>, <&dma0 3 2>;', DMA % ''), {}),
+    ('device inside the data RAM', (DATA, '', WDT.replace('40008000 0x1000', '20007000 0x1000').replace('@40008000', '@20007000') % 'clocks = <&clkc 8>;'), {}),
+    ('device that begins below the shared RAM', (DATA.replace('data-ram', 'shared-ram'), '', WDT.replace('40008000 0x1000', '1ffff000 0x1004').replace('@40008000', '@1ffff000') % 'clocks = <&clkc 8>;'), {}),
+    ('second register block inside the code RAM', ('', '', WDT.replace('0x40008000 0x1000', '0x40008000 0x1000>, <0x1001ff00 0x100') % 'clocks = <&clkc 8>;'), {}),
     ('provider with another number of cells than its binding says', ('', '', (DMA % '').replace('#dma-cells = <2>', '#dma-cells = <1>')), {}),
     # ---- partition numbers ----
     ('partition without a number', ('', '', SPI % 'partition@0 { label = "fs"; reg = <0 0x1000>; };'), {}),
@@ -495,6 +513,8 @@ class Boards(unittest.TestCase):
         outs = generate(('', '', SPI % nor + 'm: ' + CARD))[1]
         c, h = outs['devicetree_generated.c'], outs['devicetree_generated.h']
         self.assertIn('extern const uint8_t kw_storage_class[KW_DT_NUM_STORAGE];', h)
+        # macros, not enumerators: the partition layer asks for them with #if
+        self.assertEqual(re.findall(r'#define KW_DT_NUM_(STORAGE|PARTITIONS) +(\d+)\n', h), [('STORAGE', '2'), ('PARTITIONS', '2')])
         self.assertEqual(re.findall(r'\[(KW_STORAGE_\w+)\] = &(\w+),', c), [('KW_STORAGE_NOR0', 'kw_dev_nor0'), ('KW_STORAGE_M', 'kw_dev_m')])
         self.assertEqual(re.findall(r'\[(KW_STORAGE_\w+)\] = (KW_CLASS_\w+),', c), [('KW_STORAGE_NOR0', 'KW_CLASS_FLASH'), ('KW_STORAGE_M', 'KW_CLASS_MMC')])
 
@@ -537,6 +557,54 @@ class Boards(unittest.TestCase):
         c = generate(('', '', TAB % 'kw,weights = <>;'))[1]['devicetree_generated.c']
         for text in ('.rows = NULL,', '.weights = NULL,', '.nrows = 0u,', '.nweights = 0u,'):
             self.assertIn(text, c)
+
+    def test_largest_table_of_an_image(self):
+        """<DRIVER>_<MEMBER>_MAX in the kw/dtcfg/<driver>.h of the image: a driver sizes its data with it."""
+        def largest(*parts, **kw):
+            outs = generate(('', '', ' '.join(parts)), **kw)[1]
+            return {name: re.findall(r'#define (\w+_MAX) (\d+)u\n', text) for name, text in outs.items() if name.startswith('kw/dtcfg/')}
+        two = 's2: sparse2 { compatible = "kw,test-sparse"; #address-cells = <1>; #size-cells = <0>; %s };'
+        row = 'g@%d { reg = <%d>; kw,bit = <1>; };'
+        self.assertEqual(largest(SPARSE % (row % (1, 1)), two % (row % (4, 4)), TAB % 'kw,weights = <1 2 3>;'),     # empty rows count
+                         {'kw/dtcfg/tst_sparse.h': [('TST_SPARSE_ROWS_MAX', '5')], 'kw/dtcfg/tst_table.h': [('TST_TABLE_ROWS_MAX', '1')]})
+        self.assertEqual(largest(SPARSE % (row % (1, 1)), two % ('status = "disabled";' + row % (4, 4)))['kw/dtcfg/tst_sparse.h'],
+                         [('TST_SPARSE_ROWS_MAX', '2')])
+        # no device: 1, so that the source still compiles. A loadable driver serves other images, too: it has no number
+        self.assertEqual(largest(modules=['tst_table']), {'kw/dtcfg/tst_sparse.h': [('TST_SPARSE_ROWS_MAX', '1')]})
+        # the file of the image is the common one and the number
+        common, own = emit_dtcfg(BINDINGS['kw,test-sparse']), generate(('', '', ''))[1]['kw/dtcfg/tst_sparse.h']
+        self.assertNotIn('#define TST_SPARSE_ROWS_MAX', common)
+        code = [[x for x in t.split('\n') if x and not x.startswith(('/*', ' *'))] for t in (common, own)]
+        self.assertEqual(code[0], [x for x in code[1] if '_MAX' not in x])
+        # it is no part of the layout: the id of a driver does not depend on a board
+        self.assertNotIn('MAX', id_text(BINDINGS['kw,test-sparse']))
+
+    def test_dma_channels(self):
+        """KW_DT_DMA_SLOTS: what KW_CFG_DMA_CHANNELS has to reach."""
+        def slots(uart, *parts, **kw):
+            return re.findall(r'#define KW_DT_DMA_SLOTS (\d+)\n', generate(('', uart, ' '.join(parts)), **kw)[1]['devicetree_generated.h'])
+        mmc = MMC % 'dmas = <&dma0 2 6>; dma-names = "rx-tx";'
+        self.assertEqual(slots(''), ['0'])
+        self.assertEqual(slots('', DMA % '', mmc), ['3'])
+        self.assertEqual(slots('dmas = <&dma0 6 2>, <&dma0 0 2>;', DMA % '', mmc), ['7'])      # one request line may serve two channels
+        off = mmc.replace('dmas =', 'status = "disabled"; dmas =')
+        self.assertEqual(slots('dmas = <&dma0 2 2>;', DMA % '', off), ['3'])                   # a disabled node is no user
+        second = (DMA % '').replace('dma0:', 'dma1:').replace('40007000', '4000d000').replace('interrupts = <7 1>', 'interrupts = <13 1>')
+        self.assertEqual(slots('dmas = <&dma1 2 2>;', DMA % '', second, mmc), ['3'])           # the same number of another controller
+
+    def test_system_timer(self):
+        h = generate(('chosen { kw,system-timer = &t; };', '', TIMER % 'kw,always-on;'))[1]['devicetree_generated.h']
+        self.assertIn('#define KW_DT_SYSTEM_TIMER (&kw_dev_t)', h)
+
+    def test_devices_beside_the_memories(self):
+        """A device may touch a memory, and it may lie in the ROM: a flash controller shows the code of the image there."""
+        at = lambda a, s: WDT.replace('40008000 0x1000', '%x 0x%x' % (a, s)).replace('@40008000', '@%x' % a) % 'clocks = <&clkc 8>;'
+        for a, s in ((0x1ffff000, 0x1000), (0x20008000, 0x1000)):
+            self.assertIsNone(board_message((DATA, '', at(a, s))))
+        self.assertIsNone(board_message((DATA.replace('data-ram', 'rom'), '', at(0x20000000, 0x100))))
+        more = {'none/quiet': {"compatible": "acme,quiet", "driver": "quiet", "ignore": ["clock-names"], "fields": [{"name": "res", "type": "res"}]}}
+        quiet = 'q@50000000 { compatible = "acme,quiet"; reg = <0x50000000 4>; clocks = <&clkc 1>, <&clkc 2>; clock-names = "a", "b"; };'
+        self.assertIsNone(board_message(('', '', quiet), more=more))        # a binding can say that it knows of the others
 
     def test_empty_rows(self):
         rows = 'g@2 { reg = <2>; kw,bit = <6>; clocks = <&clkc 9>; }; g@0 { reg = <0>; kw,bit = <5>; }; g@3 { reg = <3>; kw,bit = <7>; status = "disabled"; };'
@@ -648,6 +716,11 @@ class Boards(unittest.TestCase):
         gen = Generator(parse_files([]), BINDINGS, CLASSES).run()
         h = emit(gen, 'no board file')['devicetree_generated.h']
         self.assertEqual(set(re.findall(r'#define KW_DT_CLASS_\w+ +(\d+)', h)), {'0'})
+        # every number that a header or a class core asks for exists, and nothing names a device
+        self.assertEqual(set(re.findall(r'#define KW_DT_(NUM_\w+|DMA_SLOTS|HAS_DEV_CFLAGS) +(\d+)\n', h)), {
+            (n, '0') for n in ('NUM_DEVICES', 'NUM_EARLY_DEVICES', 'NUM_DEPS', 'NUM_DEVNAMES', 'NUM_UNBOUND', 'NUM_PARTITIONS',
+                               'NUM_STORAGE', 'DMA_SLOTS', 'HAS_DEV_CFLAGS')})
+        self.assertNotRegex(h, 'extern|KW_DT_CONSOLE|KW_DT_SYSTEM_TIMER')
 
     def test_a_firmware_without_the_driver_model(self):
         """It keeps the plain numbers of the board: nothing that needs kw/device.h stands outside of the condition."""

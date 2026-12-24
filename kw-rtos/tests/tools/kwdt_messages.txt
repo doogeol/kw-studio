@@ -144,6 +144,16 @@ fixed clock that is disabled | t.dts:9: error: /soc/clock-controller@40000000 ne
 memory region that is disabled | t.dts:16: error: /chosen: 'kw,code-ram' names /memory@10000000, which has status = "disabled"
 stdout-path that is no serial device | t.dts:5: error: chosen 'stdout-path' must name a device of class 'serial', but /soc/w@40008000 (driver "xwdt") is of class 'watchdog'
 system timer that is no timer | t.dts:5: error: chosen 'kw,system-timer' must name a device of class 'timer', but /soc/serial@40001000 (driver "xuart") is of class 'serial'
+system timer that a suspend stops | t.dts:5: error: chosen 'kw,system-timer' names /soc/timer@40009000, which has no 'kw,always-on;': kw_pm_suspend() would stop the time of the kernel
+clock name that no field uses | t.dts:13: error: 'clock-names' of /soc/mmc@40006000: no field of the binding of "acme,host" uses the clock "cores" (did you mean 'core'?) (binding: mmc/acme_host.json)
+clock names of another host | t.dts:13: error: 'clock-names' of /soc/mmc@40006000: no field of the binding of "acme,host" uses the clock "biu" (did you mean 'bus'?) (binding: mmc/acme_host.json)
+name for a clock behind the one that a field takes | t.dts:12: error: 'clock-names' of /soc/serial@40001000: no field of the binding of "kw,placeholder-uart" uses the clock "b" (binding: dts/bindings/serial/xuart.json)
+clock name in a row | t.dts:13: error: 'clock-names' of /soc/sparse/g@0: no field of the binding of "kw,test-sparse" uses the clock "out" (binding: tests/tools/dt_bindings/none/tst_sparse.json)
+two users of one DMA channel | t.dts:13: error: channel 3 of /soc/dma-controller@40007000 is named by two 'dmas' entries, of /soc/serial@40001000 and of /soc/mmc@40005000: a channel has one user
+one user that names a DMA channel twice | t.dts:12: error: channel 3 of /soc/dma-controller@40007000 is named by two 'dmas' entries, of /soc/serial@40001000 and of /soc/serial@40001000: a channel has one user
+device inside the data RAM | t.dts:13: error: register range 0x20007000..0x20007fff of /soc/w@20007000 lies in the memory /memory@20000000 (0x20000000..0x20007fff), which /chosen gives to the images (kw,data-ram)
+device that begins below the shared RAM | t.dts:13: error: register range 0x1ffff000..0x20000003 of /soc/w@1ffff000 lies in the memory /memory@20000000 (0x20000000..0x20007fff), which /chosen gives to the images (kw,shared-ram)
+second register block inside the code RAM | t.dts:13: error: register range 0x1001ff00..0x1001ffff of /soc/w@40008000 lies in the memory /memory@10000000 (0x10000000..0x1001ffff), which /chosen gives to the images (kw,code-ram)
 provider with another number of cells than its binding says | t.dts:13: error: '#dma-cells' of /soc/dma-controller@40007000 is 1, but the binding of driver "pl080" says 2 (binding: dts/bindings/dma/pl080.json)
 partition without a number | t.dts:16: error: partition "fs" needs 'kw,index = <n>' (0 to 254): the number by which other images know it
 partition number too large | t.dts:16: error: partition "fs" needs 'kw,index = <n>' (0 to 254): the number by which other images know it

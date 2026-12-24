@@ -312,8 +312,8 @@ static const struct acme_uart_cfg com0_cfg = {
 | `#address-cells`, `#size-cells` | 셀 하나 | 자식이 `reg`를 쓰는 노드에 필요하다 |
 | `interrupts`, `interrupt-names`, `interrupt-parent` | | [인터럽트](#인터럽트) |
 | `clocks` | `<&클록 번호>` 목록 | 제공자의 `#clock-cells`만큼 숫자가 붙는다 (0 또는 1개) |
-| `clock-names` | 문자열 목록 | `clocks` 항목마다 이름 하나 |
-| `dmas`, `dma-names` | `<&dma 채널 요청선>` 목록 | 셀은 두 개다: DMA 채널, 요청선 번호 |
+| `clock-names` | 문자열 목록 | `clocks` 항목마다 이름 하나. 바인딩의 어느 필드도 쓰지 않는 이름은 오류다: 잘못 쓴 이름 때문에 클록 없이 도는 일을 막는다 |
+| `dmas`, `dma-names` | `<&dma 채널 요청선>` 목록 | 셀은 두 개다: DMA 채널, 요청선 번호. 켜진 노드의 두 항목이 같은 컨트롤러의 같은 채널을 쓰면 오류다 |
 | `#clock-cells`, `#dma-cells`, `#...-cells` | 셀 하나 | 제공자 노드에 쓴다. 바인딩이 수를 정했으면(`"cells"`) 그 수여야 한다 |
 | `kw,always-on;` | 빈 값 | `kw_pm_suspend()`가 이 장치를 끄지 않는다. 이 장치가 필요로 하는 장치(클록 등)도 함께 켜져 있다 |
 
@@ -377,13 +377,13 @@ uart0: serial@40001000 {
 | 속성 | 값 | 결과 |
 |------|------|------|
 | `stdout-path` | `&라벨` 또는 `"경로"` | 콘솔. `KW_DT_CONSOLE`. 클래스 `serial`이어야 하고, 스케줄러보다 먼저 켜진다 |
-| `kw,system-timer` | `&라벨` | `KW_DT_SYSTEM_TIMER`. 클래스 `timer`이어야 하고, 스케줄러보다 먼저 켜진다 |
+| `kw,system-timer` | `&라벨` | `KW_DT_SYSTEM_TIMER`. 클래스 `timer`이고 `kw,always-on;`이 있어야 한다. 스케줄러보다 먼저 켜진다 |
 | `kw,rom`, `kw,code-ram`, `kw,data-ram` | `&라벨` | `KW_DT_ROM_BASE`, `KW_DT_ROM_SIZE` ... 링커 스크립트가 쓴다. 이미지를 만드는 보드는 코드 RAM과 데이터 RAM이 필요하다 |
 | `kw,shared-ram` | `&라벨` | `KW_DT_SHARED_RAM_BASE`, `_SIZE`. 코어들이 함께 쓰는, 캐시하지 않는 RAM이 따로 있을 때 |
 | `kw,loader-ram-size` | 셀 하나 | `KW_DT_LOADER_RAM_SIZE`: 코드 RAM의 끝에서 로더에게 남겨 둘 크기. 이미지를 만드는 보드에 필요하고, 코드 RAM보다 작은 1024의 배수다 |
 | `kw,irq-lines` | 셀 하나 | `KW_DT_IRQ_LINES`: 인터럽트 컨트롤러가 가진 선의 수 |
 
-메모리 노드는 `reg`가 한 항목이어야 하고, 서로 겹치면 안 되고, 켜져 있어야 한다. 이 표에 없는 속성은 오류다.
+메모리 노드는 `reg`가 한 항목이어야 하고, 서로 겹치면 안 되고, 켜져 있어야 한다. 장치의 `reg`는 어느 것도 `kw,code-ram`, `kw,data-ram`, `kw,shared-ram`의 메모리와 겹칠 수 없다. 이미지의 데이터를 장치가 덮어쓰게 되기 때문이다. DMA 컨트롤러가 RAM의 일부를 쓰면 메모리 노드의 `reg`를 그만큼 줄인다. 이 표에 없는 속성은 오류다.
 
 ### `/aliases`
 
@@ -510,7 +510,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 | `partition-unit` | 저장 장치: 파티션 단위의 바이트 수 (NOR 1, eMMC 512). 없으면 파티션을 둘 수 없다 |
 | `cells` | 제공자: `{"dma": 2}`이면 노드의 `#dma-cells`는 2여야 한다 |
 | `fields` | 설정 구조체의 멤버. 아래 |
-| `ignore` | 노드에 있어도 되지만 드라이버가 쓰지 않는 속성 |
+| `ignore` | 노드에 있어도 되지만 드라이버가 쓰지 않는 속성. `clock-names`를 넣으면 쓰지 않는 클록 이름도 허용한다 |
 | `doc` | 설명 |
 
 다른 키는 오류다. 값의 JSON 타입도 검사한다.
@@ -547,6 +547,8 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 
 **구조체의 순서.** 멤버는 포인터와 구조체, 32비트, 16비트, 8비트 순으로 놓인다. 그래서 빈틈이 없다. 같은 폭에서는 바인딩에 쓴 순서다. `compatible`의 첫 문자열, 클래스, 멤버의 타입과 이름과 순서, 상수에서 32비트 식별 번호 `KW_DT_COMPAT_<드라이버>`가 나온다. 하나라도 바꾸면 번호가 바뀌고, 옛 구조체로 만든 드라이버 모듈은 새 펌웨어에 붙지 않는다.
 
+**가장 긴 표.** `children` 멤버가 있는 드라이버의 헤더는 이미지마다 따로 생기고, `<드라이버>_<멤버>_MAX`가 들어 있다. 그 이미지에서 켜진 장치들의 표 가운데 가장 긴 것의 줄 수이고, 적어도 1이다. 드라이버는 이 수로 데이터의 배열 크기를 정한다. 모듈로 올리는 드라이버에는 없다. 모듈은 표가 다른 이미지에서도 돌기 때문이다.
+
 바인딩에서 만들어진 헤더는 `<빌드 트리>/gen/include/kw/dtcfg/<드라이버>.h`다. 드라이버는 이것 하나를 읽으면 된다. 설정 구조체와 함께 드라이버 객체와 연산 표의 선언이 들어 있어, 드라이버가 다른 타입으로 정의하면 컴파일 오류가 난다.
 
 ## 장치 클래스
@@ -570,10 +572,11 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 | 파일 | 내용 |
 |------|------|
 | `devicetree_facts.h` | 접미사 없는 숫자. C, 어셈블리, 링커 스크립트가 읽는다. 아래 표 |
-| `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
+| `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 쓰인 DMA 채널의 가장 큰 번호 + 1인 `KW_DT_DMA_SLOTS`, 파티션과 저장 장치의 수 `KW_DT_NUM_PARTITIONS`와 `KW_DT_NUM_STORAGE`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
 | `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 파티션의 표 |
 | `devicetree_generated.cmake` | 드라이버와 클래스의 소스 목록, 메모리 크기 |
 | `devicetree_generated.json` | 같은 내용. 도구와 테스트가 읽는다. `origin`에는 켜진 노드의 속성마다 그 값을 적은 파일과 줄이 있다 (`kw show board`) |
+| `kw/dtcfg/<드라이버>.h` | `children` 멤버가 있는 드라이버만: 공통 헤더의 내용과 `<드라이버>_<멤버>_MAX` |
 | `devicetree_report.txt` | 사람이 읽을 요약: 켜는 순서, 빠진 노드와 이유, 파티션, 쓰이지 않은 속성 |
 
 | 사실 (`devicetree_facts.h`) | 뜻 |
@@ -599,7 +602,7 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 이미지는 보드의 디바이스트리를 저절로 쓴다. 한 이미지에서만 다른 것은 인자로 준다. 다음은 콘솔의 속도를 바꾸고 UART 드라이버를 모듈로 돌리는 이미지다.
 
 ```cmake
-kw_add_image(myapp COMPONENTS kernel arch arch_kernel arch_common soc board libc
+kw_add_image(myapp COMPONENTS kernel arch arch_kernel arch_common soc board boot libc crc
   SOURCES main.c
   DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/slow.dts   # &uart0 { current-speed = <9600>; };
   DT_MODULES xuart)
@@ -632,7 +635,7 @@ status 1
 
 | 명령 | 하는 일 |
 |------|------|
-| `board [<파일> ...] -b <디렉터리> ... -o <디렉터리>` | 한 이미지의 파일 여섯을 만든다. 파일이 없으면 장치가 없는 이미지 |
+| `board [<파일> ...] -b <디렉터리> ... -o <디렉터리>` | 한 이미지의 파일 여섯과, 표가 있는 드라이버의 `kw/dtcfg/<드라이버>.h`를 만든다. 파일이 없으면 장치가 없는 이미지 |
 | `bindings -b <디렉터리> ... -o <디렉터리>` | `kw/class.h`와 `kw/dtcfg/<드라이버>.h` |
 | `check <파일> ... -b <디렉터리> ...` | 오류만 찾고 아무것도 쓰지 않는다 |
 | `lint -b <디렉터리> ... --source-dir <kw-rtos> [<파일> ...]` | 드라이버 소스의 규칙을 검사한다 ([드라이버 작성 안내서](drivers.md)) |
@@ -740,11 +743,14 @@ status 1
 | `… wants a memory-mapped address, but a bus above … has no 'ranges;'` | 버스 노드에 `ranges;`를 쓴다 |
 | `…: address … does not fit in 32 bits` | 주소가 4 GiB를 넘는다 |
 | `register ranges overlap: … and …` | 두 장치의 주소가 겹친다 |
+| `register range … of … lies in the memory …, which /chosen gives to the images (…)` | 장치의 주소가 이미지의 RAM 안에 있다. 주소를 고치거나 메모리 노드의 `reg`를 줄인다 |
+| `channel … of … is named by two 'dmas' entries, of … and of …: a channel has one user` | 한 항목에 다른 채널을 준다. 쓰지 않는 장치면 끈다 |
 | `entry … of '…' in … must start with a &reference to the provider` | `clocks = <&clkc 1>;`처럼 참조로 시작한다. 앞 항목의 숫자가 너무 많을 때도 나온다 |
 | `… is used in '…' of … but has no … property` | 제공자에 `#clock-cells`나 `#dma-cells`를 쓴다 |
 | `entry … of '…' in …: … needs … number(s) after the reference (…)` | 제공자가 말하는 수만큼 숫자를 쓴다 |
 | `'…' of … has … name(s) but '…' has …` | 이름의 수와 항목의 수를 맞춘다 |
 | `'…' of … contains the same name twice` | 이름을 다르게 한다 |
+| `'clock-names' of …: no field of the binding of "…" uses the clock "…"…` | 이름을 바인딩의 것으로 고친다. 드라이버가 쓰지 않는 클록이면 항목을 지우거나, 바인딩의 `ignore`에 `clock-names`를 넣는다 |
 | `'#…-cells' of … is …, but the binding of driver "…" says …` | 바인딩이 정한 수로 쓴다 |
 | `…: a "fixed-clock" needs 'clock-frequency' and #clock-cells = <0>` | 두 속성을 쓴다 |
 | `…: clock-frequency must not be 0` | 실제 주파수를 쓴다 |
@@ -809,6 +815,7 @@ status 1
 | `unknown property '…' in /chosen…` | 쓸 수 있는 속성은 [위의 표](#chosen-aliases-루트-노드) |
 | `chosen '…' points to …, which is not a device: …` | 그 장치를 켠다 |
 | `chosen '…' must name a device of class '…', but …` | 콘솔은 `serial`, 시스템 타이머는 `timer` 장치다 |
+| `chosen 'kw,system-timer' names …, which has no 'kw,always-on;': …` | 타이머 노드에 `kw,always-on;`을 쓴다. 없으면 절전 때 커널의 시간이 멈춘다 |
 | `chosen '…' must not be 0` | 실제 값을 쓴다 |
 | `/chosen: '…' names …, which has …` | 메모리 노드가 꺼져 있다 |
 | `chosen '…' must point to a node with exactly one memory-mapped 'reg' entry` | 크기가 0이거나 항목이 여럿이다 |

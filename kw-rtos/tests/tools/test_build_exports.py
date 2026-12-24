@@ -14,11 +14,12 @@ from test_build_system import BuildSystem, run
 from tooltest import SCRIPTS
 
 FOLDER = 'tests/target/xmod'
-PARTS = 'kernel work arch arch_kernel arch_common soc board libc libgcc'
+PARTS = 'kernel work arch arch_kernel arch_common soc board boot libc libgcc crc'
+HOST = 'CONFIG KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1'          # an image that takes modules says so
 # A firmware whose main() looks a key up, so that the linker keeps the table. private.h decides an #if around a line.
 FILES = {
     'CMakeLists.txt': f'''kw_component(xapi SOURCES fw.c INCLUDES .)
-kw_add_image(xfw COMPONENTS xapi {PARTS} SOURCES main.c EXPORTS ALL EXPORTS_FOR xone xtwo)
+kw_add_image(xfw COMPONENTS xapi {PARTS} SOURCES main.c {HOST} EXPORTS ALL EXPORTS_FOR xone xtwo)
 kw_add_module(xone FIRMWARE xfw SOURCES one.c KIND app STACK 256)
 kw_add_module(xtwo FIRMWARE xfw SOURCES two_a.c two_b.c)
 ''',
@@ -102,7 +103,7 @@ class Refused(Exports):
     boards, builds = ('emu_m0',), False
 
     def test_declarations(self):
-        image = f'kw_add_image(b COMPONENTS {PARTS} SOURCES main.c {{}})\n'
+        image = f'kw_add_image(b COMPONENTS {PARTS} SOURCES main.c {HOST} {{}})\n'
         module = image.format('EXPORTS ALL') + 'kw_add_module(m {})\n'
         for pattern, text in (
                 ('expected EXPORTS ALL or EXPORTS <group>', image.format('EXPORTS')),
@@ -122,7 +123,7 @@ class Refused(Exports):
     def test_helpers_of_64_bit_division(self):
         """Their sources are in the set when the image names the group, also beside ALL."""
         for words, want in (('ALL', []), ('ALL libgcc64', ['kw_libgcc64.c']), ('libgcc64s libgcc64', ['kw_libgcc64.c', 'kw_libgcc64s.c'])):
-            with self.edit(LAYOUT, f'kw_add_image(b COMPONENTS {PARTS} SOURCES main.c EXPORTS {words})\n'):
+            with self.edit(LAYOUT, f'kw_add_image(b COMPONENTS {PARTS} SOURCES main.c {HOST} EXPORTS {words})\n'):
                 self.expect(self.configure('emu_m0'), 0)
             have = sorted(os.path.basename(s) for s in self.read('emu_m0/images/b/sources.txt').splitlines() if 'libgcc' in s)
             self.assertEqual(have, ['kw_libgcc.c', *want])
@@ -216,7 +217,7 @@ class Built(Exports):
 
     def test_groups(self):
         """The words of EXPORTS: a word that is no group stops the build, a group that the image lacks does not."""
-        image, file = f'kw_add_image(g COMPONENTS xapi {PARTS} SOURCES main.c EXPORTS {{}})\n', f'{FOLDER}/CMakeLists.txt'
+        image, file = f'kw_add_image(g COMPONENTS xapi {PARTS} SOURCES main.c {HOST} EXPORTS {{}})\n', f'{FOLDER}/CMakeLists.txt'
         with self.edit(file, image.format('app watchdog')):
             self.expect(self.cmake(self.at('g'), '-DKW_BOARD=emu_m0'), 0)
             self.expect(self.build(self.at('g'), 'g'), 0, 'note: this image has nothing of group watchdog')
@@ -229,7 +230,7 @@ class Built(Exports):
 class Keys(Exports):
     def test_chip_and_its_derivative(self):
         """Two cores with a software lock, one core with inline locks: a module file of one board loads on the other."""
-        text = f'''kw_add_image(k COMPONENTS {PARTS} fs littlefs shell fmt SOURCES main.c EXPORTS ALL)
+        text = f'''kw_add_image(k COMPONENTS {PARTS} fs littlefs shell fmt SOURCES main.c {HOST} KW_CFG_FS=1 KW_CFG_SHELL=1 EXPORTS ALL)
 kw_add_module(prog FIRMWARE k SOURCES prog.c KIND app STACK 512)
 '''
         self.put(os.path.join(self.src, 'tests/target/layout/prog.c'), '''#include "kw/kw.h"

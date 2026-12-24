@@ -1,0 +1,5 @@
+# The format is in scripts/kwgate.py --help.
+# A DMA controller writes to any address it is given, past every memory protection of the CPU: no isolated program starts one.
+deny kw_dma_request kw_dma_release kw_dma_burst kw_dma_start kw_dma_stop kw_dma_status kw_dma_poll kw_dma_wait
+# For drivers: a driver module always runs with the rights of the kernel.
+deny kw_dma_driver_register kw_dma_complete kw_dma_busy kw_dma_id4

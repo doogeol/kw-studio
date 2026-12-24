@@ -1,0 +1,54 @@
+/* What the reset code and kw_arch_start_secondaries() make of the information block. The runner changes the block that the
+ * stub has written before the image reads it, and looks at the variables.
+ *
+ * With KW_CFG_BOARD_CLOCK_INIT the program is a board with a clock hook. HOOK_RESULT: what the hook returns. */
+#include "test_image.h"
+#include "kw/board_clock.h"
+#include "kw/boot.h"
+
+#ifndef HOOK_RESULT
+#define HOOK_RESULT KW_OK
+#endif
+
+KW_USED volatile uint32_t has_info, cores, ready, bits, mask, online;
+KW_USED volatile uint32_t steps;        /* 1 kw_soc_early_init(), 2 the hook, 3 main(), as digits in the order of the calls */
+
+static kw_thread_t t;
+static uint32_t s[128];
+
+FATAL_ENDS_THE_RUN
+
+/* Before main() and with .bss cleared: the block has been read already. */
+void kw_soc_early_init(void)
+{
+    steps = steps * 10u + 1u;
+    has_info = kw_boot_info() != NULL;
+}
+
+#if KW_CFG_BOARD_CLOCK_INIT
+KW_USED int kw_board_clock_init(void)
+{
+    steps = steps * 10u + 2u;
+    return HOOK_RESULT;
+}
+#endif
+
+static void thread(void *arg)
+{
+    (void)arg;
+    online = kw_cores_online();
+    finish(0);
+}
+
+int main(void)
+{
+    steps = steps * 10u + 3u;
+    cores = kw_boot_cores();
+    ready = (uint32_t)kw_boot_clock_ready();
+    bits = kw_boot_request_bits();
+    kw_kernel_init();
+    (void)kw_thread_create(&t, "t", thread, NULL, s, sizeof(s), 5, KW_AFFINITY_ANY);
+    mask = kw_arch_start_secondaries();
+    kw_kernel_start();
+    return 0;
+}

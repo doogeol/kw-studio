@@ -38,9 +38,11 @@ static int regtest_run(const struct kw_device *dev, uint32_t ctrl, uint32_t time
     struct regtest_data *d = dev->data;
     int r;
 
+    if (!kw_dev_is_ready(dev))              /* rule 6, before the lock: probe() may never have run and created it */
+        return KW_ENODEV;
     if ((r = kw_drv_mutex_lock(&d->lock)) < 0)
         return r;
-    if (!kw_dev_is_ready(dev)) {            /* after taking the lock: suspend and remove take it too */
+    if (!kw_dev_is_ready(dev)) {            /* and under it: suspend and remove take it too */
         kw_drv_mutex_unlock(&d->lock);
         return KW_ENODEV;
     }
@@ -90,9 +92,11 @@ static int regtest_fifo(const struct kw_device *dev, const void *out, void *in, 
 {
     const struct regtest_cfg *cfg = dev->cfg;
     struct regtest_data *d = dev->data;
-    int r = kw_drv_mutex_lock(&d->lock);
+    int r;
 
-    if (r < 0)
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    if ((r = kw_drv_mutex_lock(&d->lock)) < 0)
         return r;
     if (!kw_dev_is_ready(dev))
         r = KW_ENODEV;

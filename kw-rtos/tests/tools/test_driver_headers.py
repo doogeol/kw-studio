@@ -123,6 +123,29 @@ class Headers(Compile):
             self.accepted('host', f'#include "{header}"\n')
             self.accepted('cortex-m0', f'#include "{header}"\n')
 
+    def test_class_headers(self):
+        """Every header of include/kw/drivers/, alone and all together, as a driver, a consumer and a module read it."""
+        names = [f'kw/drivers/{f}' for f in sorted(os.listdir(os.path.join(ROOT, 'include', 'kw', 'drivers'))) if f.endswith('.h')]
+        self.expect(self.run_tool('kwdtgen.py', 'bindings', '-b', os.path.join(ROOT, 'dts', 'bindings'), '-o', self.path('gen')), 0)
+        generated = f'-I{self.path("gen")}'                         # kw/class.h
+        together = ''.join(f'#include "{h}"\n' for h in (*names, 'kw/kw.h'))
+        backwards = ''.join(f'#include "{h}"\n' for h in ('kw/kw.h', *reversed(names)))
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                for text in (together, backwards):
+                    self.accepted(kind, text, generated)
+                self.accepted(kind, together, generated, *cores(4), '-DKW_CFG_DRIVER_DEBUG=1')
+                self.accepted(kind, together, generated, '-DKW_MODULE_BUILD')
+        for name in names:
+            for kind in ('host', 'cortex-m0'):
+                with self.subTest(header=name, kind=kind):
+                    self.accepted(kind, f'#include "{name}"\n', generated)
+
+    def test_storage_geometry(self):
+        for kind in KINDS:
+            self.accepted(kind, '#include "kw/drivers/storage.h"\n_Static_assert(sizeof(struct kw_storage_geometry) == 16, "size");\n'
+                                '_Static_assert((KW_STORAGE_F_READ_ONLY & KW_STORAGE_F_AND_WRITE) == 0, "flags");\n')
+
     def test_core_sources(self):
         for kind in KINDS:
             with self.subTest(kind=kind):

@@ -121,7 +121,7 @@ static kw_thread_t *find_thread(kw_shell_t *sh, const char *arg)
     char hex[12] = "0x";
 
     for (i = 0; i < n; i++)
-        if (sh->threads[i].name && strcmp(sh->threads[i].name, arg) == 0)
+        if (strcmp(sh->threads[i].name, arg) == 0)
             return (kw_thread_t *)(uintptr_t)sh->threads[i].thread;
     strncpy(hex + 2, arg, sizeof(hex) - 3);     /* IDs are typed without 0x */
     hex[sizeof(hex) - 1] = 0;
@@ -148,7 +148,7 @@ static int cmd_ps(kw_shell_t *sh, int argc, char **argv)
     for (i = 0; i < n; i++) {
         const kw_thread_info_t *t = &sh->threads[i];
         kw_shell_printf(sh, "%p %-12s %-9s %3u ", (void *)(uintptr_t)t->thread,
-                        t->name ? t->name : "?", state[t->state < 7 ? t->state : 0],
+                        t->name[0] ? t->name : "?", state[t->state < 7 ? t->state : 0],
                         t->prio);
         if (t->cpu == 0xFF)
             kw_shell_puts(sh, "  -");

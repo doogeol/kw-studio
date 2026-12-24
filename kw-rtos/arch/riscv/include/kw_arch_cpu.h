@@ -25,6 +25,8 @@
  *   KW_SOC_MTVEC_ALIGN         Alignment of the trap table in bytes: a power of two, at least 4, at most 1024.
  *   kw_soc_hart_index(core)    Index of a core in the registers of the CLINT.
  *   kw_soc_plic_context(core)  Number of the machine-mode context of a core in the PLIC.
+ *   kw_soc_reset()             Optional: asks the chip for a reset of all harts, for which the architecture has no register.
+ *                              Without it kw_arch_reset() stops the calling hart, and only a watchdog resets the chip.
  * A RISC-V needs neither kw_soc_ipi_send() and kw_soc_ipi_ack() nor kw_soc_core_id(). KW_SOC_HAS_GLOBAL_MONITOR says that
  * LR/SC and AMO instructions work between cores (KW_ATOMIC_NATIVE). */
 #ifndef KW_ARCH_CPU_H
@@ -139,6 +141,16 @@ KW_RV_INLINE void kw_rv_ipi_send(uintptr_t msip)
 KW_RV_INLINE void kw_arch_cpu_relax(void) { __asm__ volatile(".4byte 0x0100000F"); }    /* pause: a hint, else a nop */
 /* With the I/O bits: it stands between memory and device registers, too (DMA). */
 KW_RV_INLINE void kw_arch_mb(void) { __asm__ volatile("fence iorw, iorw" : : : "memory"); }
+#ifndef kw_soc_reset
+#define kw_soc_reset() ((void)0)
+#endif
+KW_RV_INLINE void __attribute__((noreturn)) kw_arch_reset(void)
+{
+    __asm__ volatile("csrci mstatus, 8\n fence iorw, iorw" : : : "memory");
+    kw_soc_reset();
+    for (;;)                            /* until it takes effect, or until a watchdog helps a chip without the hook */
+        __asm__ volatile("nop");
+}
 #define kw_arch_load(p)     (*(const volatile uint32_t *)(p))
 #define kw_arch_store(p, v) ((void)(*(volatile uint32_t *)(p) = (v)))
 

@@ -1,0 +1,3 @@
+# The format is in scripts/kwgate.py --help.
+# An isolated program does not learn how the device was started.
+deny kw_boot_info

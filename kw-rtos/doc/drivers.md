@@ -10,6 +10,7 @@ kw-rtos에 장치 드라이버를 새로 쓰거나 고치는 사람을 위한 �
 - [완전한 예제](#완전한-예제)
 - [기다리기와 잠금](#기다리기와-잠금)
 - [DMA 버퍼](#dma-버퍼)
+- [DMA 컨트롤러를 쓰는 드라이버](#dma-컨트롤러를-쓰는-드라이버)
 - [모듈로 싣는 드라이버](#모듈로-싣는-드라이버)
 - [자주 하는 실수](#자주-하는-실수)
 
@@ -86,9 +87,9 @@ struct kw_device  --api-->  struct kw_<class>_ops <driver>_api      클래스의
 3. **`<driver>_hw_init()`은 하드웨어만 건드리고 여러 번 불러도 결과가 같다.** `probe`와 `resume`이 함께 쓴다. 하드웨어에서 읽은 값을 `data`에 적는 것은 괜찮다. 도는 동안 아무도 장치를 쓰지 않는다고 믿어도 된다. 잠금은 여기가 아니라 `probe`에서 만든다.
 4. **`probe`는 하드웨어가 없거나 다른 것이면 `KW_ENODEV`, 있는데 동작하지 않으면 다른 오류를 돌려준다.** 실패할 때는 자기가 시작한 것을 되돌린다. `resume`은 `probe`에서 한 번만 하는 일을 뺀 것이다. 드라이버는 인터럽트 선을 켜거나 끄지 않는다.
 5. **처리기는 할 일이 있었으면 1, 없었으면 0을 돌려준다.** 읽은 원인만 정확히 지우고, 절대 기다리지 않는다. 할 일이 없는 것은 정상이다. `kw_drv_wait()`가 폴링할 때도 이 함수를 부르기 때문이다. **원인을 읽기 전부터 `kw_drv_wake()` 뒤까지 `kw_drv_spin_t`를 잡고 있는다.** 스레드 쪽도 처리기와 나누어 쓰는 것을 만질 때 같은 잠금을 잡는다. ([이유](#기다리기와-잠금))
-6. **연산은 잠금을 잡은 뒤 `kw_dev_is_ready(dev)`를 보고, 아니면 `KW_ENODEV`를 돌려준다.** `kw_drv_mutex_t`가 있거나 `kw_drv_wait()`를 부르는 드라이버는 `suspend`와 `remove`를 모두 가지며, 둘 다 다른 할 일이 없어도 그 잠금을 잡는다. 진행 중인 연산을 기다리게 하는 것이 바로 그 잠금이다. 클래스 함수도 코어도 상태를 보지 않으므로 여기가 유일한 검사다.
+6. **연산은 잠금을 잡기 전과 잡은 뒤에 `kw_dev_is_ready(dev)`를 보고, 아니면 `KW_ENODEV`를 돌려준다.** 앞의 검사는 `probe`가 한 번도 돌지 않은 장치(공급자가 실패한 장치 등)를 거른다. 거기에는 잠금이 아직 없어서, 두 스레드가 만나면 커널이 없는 목록을 따라간다. 뒤의 검사는 그 사이에 시작된 절전과 해제를 거른다. `kw_drv_mutex_t`가 있거나 `kw_drv_wait()`를 부르는 드라이버는 `suspend`와 `remove`를 모두 가지며, 둘 다 다른 할 일이 없어도 그 잠금을 잡는다. 진행 중인 연산을 기다리게 하는 것이 바로 그 잠금이다. 클래스 함수도 코어도 상태를 보지 않으므로 여기가 유일한 검사다.
 7. **`kw_drv_wait()`가 `KW_OK`가 아니면 연산을 멈추고 인터럽트 원인을 지운다.** 5번의 스핀락을 잡고, 장치 잠금을 놓기 전에 한다. 그래야 늦게 온 완료가 다음 기다림을 끝내지 않는다.
-8. **`kw_drv_mutex_lock()`의 결과를 반드시 본다.** 기다릴 때는 `kw_drv_wait()`, `kw_reg_poll*()`, `kw_drv_sleep()`만 쓴다. 끝이 없는 기다림은 없고, 스핀락을 잡은 채로나 처리기 안에서는 기다리지 않는다.
+8. **`kw_drv_mutex_lock()`의 결과를 반드시 본다.** 기다릴 때는 `kw_drv_wait()`, `kw_reg_poll*()`, `kw_drv_sleep()`만 쓴다. 끝이 없는 기다림은 없고, 스핀락을 잡은 채로나 처리기 안에서는 기다리지 않는다. 예외는 하나, 클래스 `dma`의 컨트롤러 드라이버다. 채널이 멈췄는지, 디버그 명령을 받아 갔는지를 하드웨어가 확인해 줄 때까지 컨트롤러의 잠금을 잡은 채 `kw_reg_poll32()`를 불러도 된다. `kw_dma_start()`나 `kw_dma_stop()` 한 번의 폴링을 모두 더해 `KW_CFG_DMA_TIMEOUT_US`를 넘지 않는다.
 9. **하드웨어에 주는 버퍼는 `kw_dma_map()`을 거친다.** 모든 경로에서 `kw_dma_unmap()`을 부른다.
 10. **[헤더](#헤더) 표에 있는 것만 쓴다.** `early` 장치는 스케줄러가 시작하기 전에 켜지는데, 거기서도 동작하는 것이 이 함수들이다.
 11. **`remove`는 드라이버가 시작한 것을 모두 멈춘다.** 불릴 때는 장치를 쓰는 사람도, 도는 처리기도 없다. 모듈 해제 때(실패한 `resume` 뒤일 수도 있다), 그리고 `probe`는 성공했지만 인터럽트 컨트롤러가 선을 거절했을 때 불린다. `early` 장치라면 뒤의 경우는 boot 맥락이다.
@@ -212,7 +213,7 @@ KW_EXPORT_THIN(digest, kw_digest_set_seed);
 
 ### 4. 내보내기 묶음
 
-모듈이 부를 수 있는 함수는 그 옆의 `KW_EXPORT...()` 줄이 정한다. 위의 파일에 이미 있다. 클래스를 쓰는 모듈의 함수는 묶음 `<class>`, 드라이버 모듈의 함수는 `<class>_drv`에 넣는다. 새 클래스는 `include/kw/kw_export.h`의 목록에 두 묶음을 더한다. 이미지는 줄이 있는 코드를 담으면 묶음도 갖는다.
+모듈이 부를 수 있는 함수는 그 옆의 `KW_EXPORT...()` 줄이 정한다. 위의 파일에 이미 있다. 클래스를 쓰는 모듈의 함수는 묶음 `<class>`, 드라이버 모듈의 함수는 `<class>_drv`에 넣는다. 새 클래스는 `include/kw/kw_export.h`의 목록에 두 묶음을 더한다. 이미지는 줄이 있는 코드를 담으면 묶음도 갖는다. 내보낸 이름은 모두 클래스 디렉터리의 `<class>.gates`에도 한 번 적는다. 처음에는 `deny <이름>...`이면 된다([게이트 파일](BUILD.md#게이트-파일)).
 
 ```c
     KW_XG_digest,           /* 담당 영역 */
@@ -404,9 +405,11 @@ static int xdigest_sum(const struct kw_device *dev, const void *buf, uint32_t le
 
     if (len == 0u)
         return KW_EINVAL;
+    if (!kw_dev_is_ready(dev))                      /* probe() may never have run and created the lock */
+        return KW_ENODEV;
     if ((r = kw_drv_mutex_lock(&d->lock)) < 0)
         return r;
-    if (!kw_dev_is_ready(dev)) {                    /* asked with the lock held, which suspend and remove take */
+    if (!kw_dev_is_ready(dev)) {                    /* asked again with the lock held, which suspend and remove take */
         kw_drv_mutex_unlock(&d->lock);
         return KW_ENODEV;
     }
@@ -432,9 +435,11 @@ static int xdigest_sum(const struct kw_device *dev, const void *buf, uint32_t le
 static int xdigest_set_seed(const struct kw_device *dev, uint32_t seed)
 {
     struct xdigest_data *d = dev->data;
-    int r = kw_drv_mutex_lock(&d->lock);
+    int r;
 
-    if (r < 0)
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    if ((r = kw_drv_mutex_lock(&d->lock)) < 0)
         return r;
     if (kw_dev_is_ready(dev))
         d->seed = seed;
@@ -503,7 +508,7 @@ _Static_assert(sizeof(struct xdigest_data) <= KW_DT_DATA_WORDS_XDIGEST * sizeof(
 
 눈여겨볼 곳:
 
-- `xdigest_sum()`은 정해진 순서를 따른다. 잠금을 잡는다(오류면 그대로 돌려준다), 준비되었는지 본다, `kw_drv_wait_prepare()`, 시작, `kw_drv_wait()`, 실패하면 처리기의 스핀락 아래에서 멈추고 원인을 지운다, 잠금을 놓는다.
+- `xdigest_sum()`은 정해진 순서를 따른다. 준비되었는지 본다, 잠금을 잡는다(오류면 그대로 돌려준다), 준비되었는지 다시 본다, `kw_drv_wait_prepare()`, 시작, `kw_drv_wait()`, 실패하면 처리기의 스핀락 아래에서 멈추고 원인을 지운다, 잠금을 놓는다.
 - 처리기가 `data`에 적은 `cause`는 `kw_drv_wait()`가 `KW_OK`를 돌려준 뒤에만 읽는다.
 - 정렬이 맞지 않는 버퍼는 실패가 아니다. 드라이버 자신의 정렬된 버퍼를 거친다.
 - `remove`는 실패한 `resume` 뒤에도 불리므로, 클록이 꺼진 장치의 레지스터를 건드리지 않도록 `on`을 본다.
@@ -559,7 +564,7 @@ int check_image(const void *image, uint32_t len, uint32_t want)
 | `kw_drv_mutex_t` | 장치. 한 번에 연산 하나 | 연산, `suspend`, `remove` |
 | `kw_drv_spin_t` | 처리기와 나누어 쓰는 레지스터와 데이터 | 처리기, 실패 뒤의 정리 |
 
-`kw_drv_wait()`는 두 가지 방식으로 기다린다. 스케줄러가 돌고 장치의 인터럽트 선이 켜져 있으면 스레드가 잠들고 처리기의 `kw_drv_wake()`가 깨운다. 그렇지 않으면(boot, `probe`, `resume`, `remove`) 1마이크로초마다 처리기 함수를 직접 부른다. 드라이버는 어느 쪽인지 알 필요가 없다.
+`kw_drv_wait()`는 두 가지 방식으로 기다린다. 스케줄러가 돌고 장치의 인터럽트 선이 켜져 있으면 스레드가 잠들고 처리기의 `kw_drv_wake()`가 깨운다. 그렇지 않으면(boot, `probe`, `resume`, `remove`) 1마이크로초마다 처리기 함수를 직접 부른다. 드라이버는 어느 쪽인지 알 필요가 없다. 잠들어 있는 동안 모듈 드라이버가 내려가면 코어가 선을 먼저 끄므로, 스레드는 20밀리초 안에 그것을 알아채고 폴링으로 연산을 마친다. `remove`는 잠금에서 그 연산을 기다린다.
 
 | 결과 | 뜻 |
 |------|-----|
@@ -567,7 +572,7 @@ int check_image(const void *image, uint32_t len, uint32_t want)
 | `KW_ETIMEOUT` | 시간이 다 되었고, 마지막으로 하드웨어를 한 번 더 보아도 끝나지 않았다. 정한 시간보다 일찍 오는 일은 없다 |
 | `KW_EISR` | 인터럽트를 막았거나 스핀락을 잡은 채로 불렀다. 드라이버의 잘못이다 |
 
-인터럽트가 끝내 오지 않았는데 하드웨어는 끝나 있었다면 연산은 성공하고 `kw_drv_irq_missed`가 하나 늘어난다. 이 값이 0이 아니면 디바이스트리의 선 번호부터 의심한다.
+인터럽트가 끝내 오지 않았는데 하드웨어는 끝나 있었다면 연산은 성공하고 `kw_drv_irq_missed`가 하나 늘어난다. 이 값이 연산마다 늘면 디바이스트리의 선 번호부터 의심한다. 완료와 시간 초과가 같은 순간이면 멀쩡한 장치에서도 드물게 하나 늘 수 있다.
 
 **처리기가 스핀락을 잡아야 하는 이유.** 시간이 다 되면 `kw_drv_wait()`는 스레드에서 처리기 함수를 부른다. 같은 순간에 진짜 처리기가 다른 코어에서 돌고 있을 수 있다. 잠금이 없으면 이런 일이 생긴다.
 
@@ -610,11 +615,26 @@ kw_dma_sync_for_device(d->list_bus, sizeof d->list, KW_DMA_TO_DEVICE);
 kw_reg_write32(base + X_START, 1u);             /* 여기서야 시작한다 */
 ```
 
+## DMA 컨트롤러를 쓰는 드라이버
+
+PL080, DMA-330, DMA-250 같은 DMA 컨트롤러는 클래스 `dma`의 장치이고, 그 채널을 쓰는 드라이버가 소비자다. 함수의 계약은 `kw/drivers/dma.h`에 있다. 소비자의 소스는 어느 컨트롤러인지 모른다. 파생 칩에서 컨트롤러가 바뀌면 디바이스트리의 `dmas`만 다시 쓴다.
+
+- `probe`에서 `kw_dma_request()`로 채널을 잡고, 주변장치의 요청 문턱값을 `kw_dma_burst()`가 돌려준 값으로 맞춘다. 전송의 `burst`도 같은 값이다. 다른 값은 반올림하지 않고 `KW_EINVAL`이다.
+- `kw_dma_start()`가 먼저고, 주변장치의 DMA 요청은 그 뒤에 켠다. 끝에는 요청을 먼저 끄고 `kw_dma_stop()`을 부른다.
+- **전송의 결과는 언제나 `kw_dma_stop()`이 말해 준다.** 콜백은 스레드를 깨우기만 한다. `KW_OK`에 남은 바이트 0이면 다 온 것이고, `KW_EIO`면 버스 오류다.
+- `kw_dma_stop()`이 `KW_ETIMEOUT`이면 컨트롤러가 버퍼를 아직 쓸 수 있다. **버퍼를 `unmap`하지 않고**, 그 장치는 더 이상 DMA를 쓰지 않는다.
+- 잠금 순서는 컨트롤러가 먼저, 소비자의 스핀락이 나중이다. 콜백은 컨트롤러의 잠금 안에서 불리므로, 콜백이 잡는 스핀락을 쥔 채로 `kw_dma_*()`를 부르지 않는다.
+- `kw_drv_wait()`에 주는 함수는 자기 처리기보다 `kw_dma_poll(cfg->dma)`을 먼저 부른다. 그래야 부팅 중에도, 인터럽트를 놓쳤을 때도 끝난다.
+
+이대로 쓴 드라이버가 `tests/drivers/dma/dmatest.c`이고, 클래스가 컨트롤러 드라이버에 바라는 것을 모두 갖춘 가장 작은 드라이버가 `tests/drivers/dma/simdma.c`다. 새 컨트롤러는 `tests/drivers/dma/dma_bench.h`의 벤치를 채워 공통 시험을 그대로 통과해야 한다.
+
 ## 모듈로 싣는 드라이버
 
 드라이버를 펌웨어 대신 모듈에 넣을 수 있다 (`KW_CFG_DRIVER_MODULES=1`). 소스는 같다.
 
 - 바인딩의 `data-words`만큼의 RAM을 펌웨어가 장치마다 미리 잡아 둔다. 모듈은 예제 끝의 `_Static_assert`로 그 크기와 정렬(`KW_DEV_DATA_ALIGN`)이 맞는지 검사한다.
+- 그 RAM은 첫 `probe` 때만 0이다. 드라이버를 내리고 다시 올리면 앞의 드라이버가 남긴 값이 들어 있으므로, `probe`는 자기가 쓰는 멤버를 모두 채운다.
+- 클래스 코어의 잠금은 참조 없이 부르는 스레드도 잡는다. 드라이버가 바뀌는 순간에도 그 잠금을 기다리거나 막 넘겨받은 스레드가 있을 수 있으므로, 클래스 코어는 잠금을 `kw_drv_mutex_init_once()`로 만든다. 다시 만들면 기다리던 스레드가 잠금을 잃는다.
 - 모듈의 시작 함수는 클래스의 등록 함수를, 끝 함수는 `kw_driver_unregister()`를 부른다.
 
 ```c
@@ -635,12 +655,13 @@ static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest)
 
 - **모델**(`tests/models/<ip>_model.c`)이 하드웨어를 흉내 낸다. 레지스터 표(`kw_regfile.h`)와 콜백 몇 개면 된다. 가장 짧은 예는 `busmaster_model.c`, FIFO와 인터럽트와 DMA가 있는 예는 `regtest_model.c`다.
 - **커널 대역**(`tests/harness/kw_stub_kernel.h`)은 드라이버가 쓰는 커널 함수만 스레드 하나로 구현한다. 시간은 가상이고 실행할 때마다 결과가 같다.
+- **진짜 커널**에서만 보이는 것이 있다. 스레드가 드라이버 안에서 잠든 동안 다른 코어가 하는 일이다. `tests/drivers/core/test_drv_kernel.c`가 그 예다. 처리기를 원하는 자리에 세워 두고(`kw_sim_watch()`) 다른 코어의 스레드를 움직인다. 장치를 스케줄러 앞에서 켜려면 `kw_test_boot()`를 쓴다.
 - **위반**(`kw_sim_violations`): 없는 레지스터, 틀린 접근 폭, 읽기 전용 비트에 쓰기, 매핑하지 않은 메모리의 DMA, 끝나지 않는 인터럽트, 처리기 안에서 기다리기를 버스와 모델과 커널 대역이 센다. 시험은 `kw_sim_violations == 0`과 `kw_sim_dma_live() == 0`으로 끝난다.
 - **방해**: `kw_sim_at_access(n, ...)`는 n번째 레지스터 접근 바로 뒤에 함수를 부른다. 이것으로 모든 자리에서 하드웨어를 죽이거나 인터럽트를 일으켜 본다.
 
-`tests/drivers/core/`가 전체 예다: 디바이스트리 오버레이, 바인딩, 드라이버, 시험.
+`tests/drivers/core/`가 전체 예다: 디바이스트리 오버레이, 바인딩, 드라이버, 시험. 새 드라이버의 시험은 `tests/drivers/<class>/`에 두고, 거기에 `<드라이버>.cmake`를 더한다. 있는 `CMakeLists.txt`는 고치지 않는다.
 
-같은 모델과 드라이버를 Cortex-M0 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다.
+같은 모델과 드라이버를 Cortex-M0 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 컨트롤러 뒤의 카드처럼 레지스터가 없는 모델은 주소 없이 `attach()`하고, 컨트롤러를 붙일 때 `link=[카드]`로 넘긴다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다.
 
 ## 자주 하는 실수
 

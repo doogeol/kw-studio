@@ -127,6 +127,15 @@ static void mutex_unlink(kw_mutex_t *m, kw_thread_t *t)
     m->linked = 0;
 }
 
+/* m->lock held. A thread counts the mutexes it owns; for a blocked thread the one that hands a mutex over
+ * does. kw_thread_scan_range() ends no thread whose count is not 0. */
+static void mutex_own(kw_mutex_t *m, kw_thread_t *t)
+{
+    m->owner = t;
+    m->nest = 1;
+    t->mutexes++;
+}
+
 int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
 {
     kw_thread_t *cur;
@@ -146,8 +155,7 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
     }
     if (!kw_nwait(&m->nwait)) {
         if (!m->owner) {
-            m->owner = cur;
-            m->nest = 1;
+            mutex_own(m, cur);
             kw_spin_unlock(&m->lock, skey);
             return KW_OK;
         }
@@ -162,8 +170,7 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
     cur = kw_current();
     kw_slow_enter(&m->lock, &m->nwait);
     if (!m->owner) {                    /* released in the meantime */
-        m->owner = cur;
-        m->nest = 1;
+        mutex_own(m, cur);
         kw_slow_leave(&m->lock, &m->nwait);
         kw_unlock(key);
         return KW_OK;
@@ -177,16 +184,18 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
     cur->blocked_on = m;
     mutex_link(m, m->owner);
     kw_prio_update(m->owner);           /* priority inheritance */
-    r = kw_wait_finish(key, &m->lock, &m->nwait);
+    r = kw_wait_block(&key, &m->lock, &m->nwait);
     if (r != KW_OK) {
-        /* Gave up: the owner may no longer need the boosted priority. */
-        key = kw_lock();
-        kw_slow_enter(&m->lock, &m->nwait);
+        /* Gave up: the owner may no longer need the boosted priority. In the
+         * hold that ends the wait: afterwards the mutex may be gone. */
+        kw_raw_lock(&m->lock);
         if (m->owner)
             kw_prio_update(m->owner);
         kw_slow_leave(&m->lock, &m->nwait);
-        kw_unlock(key);
+    } else {
+        kw_nwait_dec(&m->nwait);
     }
+    kw_unlock(key);
     return r;
 }
 
@@ -213,17 +222,23 @@ int kw_mutex_unlock(kw_mutex_t *m)
     if (!kw_nwait(&m->nwait) && !m->linked) {   /* nobody waits, no boost */
         m->owner = NULL;
         m->nest = 0;
+        cur->mutexes--;
         kw_spin_unlock(&m->lock, skey);
-        return KW_OK;
+    } else {
+        kw_spin_unlock(&m->lock, skey);
+        key = kw_lock();
+        kw_slow_enter(&m->lock, &m->nwait);
+        kw_mutex_release_locked(m, cur);
+        kw_slow_leave(&m->lock, &m->nwait);
+        kw_unlock(key);
     }
-    kw_spin_unlock(&m->lock, skey);
-
-    key = kw_lock();
-    cur = kw_current();
-    kw_slow_enter(&m->lock, &m->nwait);
-    kw_mutex_release_locked(m, cur);
-    kw_slow_leave(&m->lock, &m->nwait);
-    kw_unlock(key);
+#if KW_CFG_MODULES
+    /* kw_thread_scan_range() has met this thread with a mutex in its hands: it goes now, in kw_sched_swap(). To
+     * repeat the scan would not do: a thread that takes and releases a mutex in a loop can run in step with the
+     * tick, and then every scan meets it at the same place. */
+    if (cur->abort_req)
+        kw_thread_yield();
+#endif
     return KW_OK;
 }
 
@@ -232,12 +247,12 @@ void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur)
     kw_thread_t *w;
 
     mutex_unlink(m, cur);
+    cur->mutexes--;
     w = kw_waitq_first(&m->waitq);
     if (w) {
         /* Hand the mutex directly to the most urgent waiter. */
         kw_unblock(w, KW_OK);
-        m->owner = w;
-        m->nest = 1;
+        mutex_own(m, w);
         if (!kw_list_empty(&m->waitq))
             mutex_link(m, w);
         kw_prio_update(w);
@@ -342,16 +357,18 @@ int kw_rwlock_write_lock(kw_rwlock_t *l, uint32_t timeout)
         return KW_EAGAIN;
     }
     kw_wait_prepare(&l->wq, timeout);
-    r = kw_wait_finish(key, &l->lock, &l->nwait);   /* on success we are the writer */
+    r = kw_wait_block(&key, &l->lock, &l->nwait);   /* on success we are the writer */
     if (r != KW_OK) {
-        /* We gave up. Readers that queued behind us may enter now. */
-        key = kw_lock();
-        kw_slow_enter(&l->lock, &l->nwait);
+        /* We gave up. Readers that queued behind us may enter now. In the
+         * hold that ends the wait: afterwards the lock may be gone. */
+        kw_raw_lock(&l->lock);
         if (!l->writer && kw_list_empty(&l->wq))
             rw_admit_readers(l);
         kw_slow_leave(&l->lock, &l->nwait);
-        kw_unlock(key);
+    } else {
+        kw_nwait_dec(&l->nwait);
     }
+    kw_unlock(key);
     return r;
 }
 

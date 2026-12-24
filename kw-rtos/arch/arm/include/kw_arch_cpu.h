@@ -144,6 +144,13 @@ KW_ARM_INLINE void kw_arch_pend_switch(void)
 }
 KW_ARM_INLINE void kw_arch_cpu_relax(void) { __asm volatile("nop"); }
 KW_ARM_INLINE void kw_arch_mb(void) { __asm volatile("dmb sy" : : : "memory"); }
+KW_ARM_INLINE void __attribute__((noreturn)) kw_arch_reset(void)
+{
+    __asm volatile("cpsid i\n dsb sy" : : : "memory");  /* everything written so far is in RAM and in the devices */
+    *(volatile uint32_t *)0xE000ED0Cu = 0x05FA0004u;    /* AIRCR: key, SYSRESETREQ */
+    __asm volatile("dsb sy" : : : "memory");
+    for (;;) { }                        /* the request takes effect some cycles later */
+}
 #define kw_arch_load(p)     (*(const volatile uint32_t *)(p))
 #define kw_arch_store(p, v) ((void)(*(volatile uint32_t *)(p) = (v)))
 

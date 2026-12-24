@@ -85,7 +85,7 @@ class KwSim:
             self.violations.append('bus master access outside tick(): 0x%08x' % addr)
             return None
         for name, model, ops, base, size in self.models:
-            if base <= addr and addr + width <= base + size:
+            if base is not None and base <= addr and addr + width <= base + size:
                 if model is self.ticking:
                     self.violations.append('bus master access to a register of the master itself: 0x%08x' % addr)
                     return None
@@ -155,7 +155,7 @@ class KwSim:
     def tick(self):
         """Tells every model, in the order of attach(), that time has passed, then updates the interrupt lines."""
         for name, model, ops, base, size in self.models:
-            if ops.tick:
+            if ops is not None and ops.tick:
                 self.ticking = model
                 ops.tick(model)
                 self.ticking = None
@@ -173,18 +173,30 @@ class KwSim:
             self.tick()
         return 'max_steps'
 
-    def attach(self, name, base, size, irqs=(), params=()):
-        """Creates one instance of the model <name> as a register block. irqs, params: kw_sim_model_cfg.irq and .param.
-        Returns the object of the model."""
+    def attach(self, name, base=None, size=0, irqs=(), params=(), link=()):
+        """Creates one instance of the model <name> as a register block at base, or, without a base, one that only other
+        models reach (the card behind a host controller). irqs, params, link: kw_sim_model_cfg.irq, .param and .link; link
+        holds objects that earlier calls have returned. Returns the object of the model."""
         desc = Desc.in_dll(self.lib, name + '_model_desc')
+        ops = desc.ops.contents if desc.ops else None
+        if base is not None and not (ops is not None and ops.read and ops.write):
+            raise ValueError('model %s has no registers: attach it without an address' % name)
+        if (base is None) != (size == 0):
+            raise ValueError('model %s: an address and a size, or neither' % name)
         model = ctypes.create_string_buffer(desc.size)
         cfg = Cfg()
+        for i, other in enumerate(link):
+            if not any(other is m[1] for m in self.models):
+                raise ValueError('model %s: link[%d] is no model of this simulation' % (name, i))
+            cfg.link[i] = ctypes.addressof(other)
         for i, v in enumerate(irqs):
             cfg.irq[i] = v
         for i, v in enumerate(params):
             cfg.param[i] = v
         desc.init(model, ctypes.byref(self.env), ctypes.byref(cfg))
-        ops = desc.ops.contents
+        self.models.append((name, model, ops, base, size))
+        if base is None:
+            return model
 
         def read(addr, size_, core):
             v = ops.read(model, addr - base, size_)
@@ -196,5 +208,4 @@ class KwSim:
             self._sync_irqs()
 
         self.machine.map_mmio(base, size, read, write)
-        self.models.append((name, model, ops, base, size))
         return model

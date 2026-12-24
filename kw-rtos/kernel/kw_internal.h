@@ -61,7 +61,9 @@ static inline struct kw_cpu *kw_cpu_ptr(uint32_t core)
 
 extern uint32_t kw_lock_stat;   /* kernel lock acquisitions (KW_CFG_LOCK_STATS) */
 
-void kw_copy_name(char *to, const char *name);  /* KW_THREAD_NAME_LEN characters, cut to fit; NULL gives "" */
+/* KW_THREAD_NAME_LEN characters, cut to fit; NULL gives "". The name of another thread is copied under the
+ * kernel lock: the string may go with its thread. */
+void kw_copy_name(char *to, const char *name);
 
 /* One word load without any ordering. Kernel only: where another core writes the word, the code around the
  * load says why it needs no barrier or has one. */
@@ -108,9 +110,18 @@ static inline void kw_nwait_dec(uint32_t *nwait) { KW_ASSERT_KLOCK(); kw_arch_st
 void kw_slow_enter(kw_spinlock_t *l, uint32_t *nwait);
 void kw_slow_leave(kw_spinlock_t *l, uint32_t *nwait);
 
-/* Slow path exit by blocking, after kw_wait_prepare(). Releases the object
- * lock (l may be NULL) and the kernel lock, waits, and takes the thread out
- * of nwait again. Returns the wake-up result with no lock held. */
+/* Slow path exit by blocking, after kw_wait_prepare(). Both release the object
+ * lock (l may be NULL) and the kernel lock, wait, and return the wake-up result.
+ * kw_wait_block() comes back with the kernel lock held again (*key) and the
+ * caller still counted in *nwait. The caller finishes its work on the object in
+ * this hold and lowers the count in it (kw_nwait_dec(), kw_slow_leave()), or
+ * blocks again.
+ * kw_wait_finish() lowers the count at once and returns with no lock held: its
+ * caller does not touch the object afterwards.
+ * Rule that kw_thread_scan_range() relies on: from the start of a wait to the
+ * last access of the call, the waiting thread is on the object's wait queue or
+ * has wait_counter set, or it holds the kernel lock. */
+int kw_wait_block(kw_key_t *key, kw_spinlock_t *l, uint32_t *nwait);
 int kw_wait_finish(kw_key_t key, kw_spinlock_t *l, uint32_t *nwait);
 
 /* ---- lists ------------------------------------------------------------- */
@@ -131,6 +142,13 @@ static inline void kw_list_remove(kw_node_t *n)
 }
 
 /* ---- scheduler services (kernel lock must be held) --------------------- */
+extern kw_list_t kw_all_threads;        /* every thread but the idle ones, until it is dead and off its core */
+
+#if KW_CFG_MODULES
+/* Memory of a module, [lo, hi): true for the objects and functions in it. */
+#define KW_IN_RANGE(p) ((uintptr_t)(p) - lo < hi - lo)
+#endif
+
 static inline kw_thread_t *kw_current(void)
 {
     return kw_cpus[kw_arch_core_id()].current;

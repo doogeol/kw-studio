@@ -32,6 +32,26 @@ def strip(text):
     return ''.join(out)
 
 
+def unchecked_locks(text):
+    """[(offset, function)] of the operations of a driver that take its mutex without asking kw_dev_is_ready() first.
+    suspend(), remove() and what they call take it while the device is not ready."""
+    bodies = {}
+    for m in re.finditer(r'^[A-Za-z_][^;{}()]*?\b(\w+)\s*\([^;{}]*\)\s*(\{[^\n]*\}[ \t]*$|\{.*?^\})', text, re.S | re.M):
+        bodies[m.group(1)] = (m.start(2), m.group(2))
+    exempt, todo = set(), re.findall(r'\.(?:suspend|remove)\s*=\s*&?\s*(\w+)', text)
+    while todo:
+        f = todo.pop()
+        if f in bodies and f not in exempt:
+            exempt.add(f)
+            todo += re.findall(r'\b(\w+)\s*\(', bodies[f][1])
+    out = []
+    for f, (at, body) in bodies.items():
+        lock = re.search(r'\bkw_drv_mutex_lock\s*\(', body)
+        if lock and f not in exempt and not re.search(r'\bkw_dev_is_ready\s*\(', body[:lock.start()]):
+            out.append((at + lock.start(), f))
+    return out
+
+
 def lint_file(path, name, bindings=None):
     """Returns (['file:line: rule: text', ...], names of the drivers that the file defines).
     bindings: {driver: binding} of the bindings that name the file; None: not known, every driver has a table then."""
@@ -55,12 +75,16 @@ def lint_file(path, name, bindings=None):
             say(n, 'no-arch', 'call into the architecture layer')
 
     def line_of(m):
-        return text.count('\n', 0, m.start()) + 1
+        return line_at(m.start())
+
+    def line_at(offset):
+        return text.count('\n', 0, offset) + 1
     wake, waits = re.search(r'\bkw_drv_wake\s*\(', text), re.search(r'\bkw_drv_(?:mutex_lock|wait)\s*\(', text)
     if wake and not re.search(r'\bkw_drv_spin_lock\s*\(', text):
         say(line_of(wake), 'wake-lock', 'kw_drv_wake() without kw_drv_spin_lock(): the handler holds the lock of the driver '
             'from before it reads the cause until after the wake-up')
-    for m in re.finditer(r'const\s+struct\s+kw_driver\s+(\w+)\s*=\s*\{(.*?)\n?\}\s*;', text, re.S):
+    objects, callbacks = list(re.finditer(r'const\s+struct\s+kw_driver\s+(\w+)\s*=\s*\{(.*?)\n?\}\s*;', text, re.S)), True
+    for m in objects:
         def without(names):
             return ', '.join('.' + c for c in names if not re.search(r'\.%s\s*=' % c, m.group(2)))
         driver = m.group(1)[7:] if m.group(1).startswith('kw_drv_') else None
@@ -74,9 +98,13 @@ def lint_file(path, name, bindings=None):
             say(line_of(m), 'mandatory', '%s does not name .isr, but its binding has "isr": true: the dispatch of the interrupt '
                 'line calls it without a test' % m.group(1))
         if waits and without(('suspend', 'remove')):
+            callbacks = False
             say(line_of(m), 'lock-callbacks', '%s does not name %s, but the driver uses %s: both callbacks take its lock and '
                 'so wait for an operation in flight' % (m.group(1), without(('suspend', 'remove')),
                                                         waits.group(0).rstrip('( ') + '()'))
+    for at, f in unchecked_locks(text) if objects and callbacks else ():     # without them it is not known who may lock
+        say(line_at(at), 'ready-first', '%s() takes the lock without asking kw_dev_is_ready() before: a device that was '
+            'never probed has no lock yet' % f)
     return bad, set(re.findall(r'const\s+struct\s+kw_driver\s+kw_drv_(\w+)\s*=', text))
 
 

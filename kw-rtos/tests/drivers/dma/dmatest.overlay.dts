@@ -1,0 +1,16 @@
+/*
+ * What every area of the DMA tests has besides its controller: a FIFO peripheral and the device that uses it. The overlay of
+ * the controller comes behind this one. It adds the node dma0 and gives dmatest0 its property dmas, whose first cell is the
+ * channel of that controller and whose second one means what the binding of the controller says.
+ */
+&bus {
+	dmadev0: dmadev@3000 {
+		compatible = "kw,sim-dmadev";
+		reg = <0x3000 0x10>;
+	};
+
+	dmatest0: dmatest {
+		compatible = "kw,sim-dmatest";
+		interrupts = <40 2>;
+	};
+};

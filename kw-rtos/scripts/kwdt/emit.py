@@ -3,6 +3,7 @@ import json
 import os
 import re
 
+from .binding import emit_dtcfg
 from .model import c_ident, node_ident
 from .stdprops import cpu_address, reg_entries, why_disabled
 
@@ -32,7 +33,7 @@ def _src(node, src_dir):
 
 
 def emit(gen, src_name, src_dir='.'):
-    """Return a dict: output file name -> text."""
+    """Return a dict: output file name -> text. The names below kw/dtcfg/ shadow the files of the command `bindings`."""
     devs = gen.devices
     builtin = [d for d in devs if not d.is_module]
     waiting = [d for d in devs if d.is_module]
@@ -150,6 +151,8 @@ def emit(gen, src_name, src_dir='.'):
     h.append('/* Devices of each class in this image, those that wait for a loadable driver included. */')
     h += _defs([('KW_DT_CLASS_' + name.upper(), '%d' % len([d for d in devs if d.binding['class'] == name]), None)
                 for name, _ in sorted(gen.classes.items(), key=lambda kv: kv[1]['id'])]) + ['']
+    h.append('/* Highest DMA channel that an enabled node names in its dmas property + 1. */')
+    h += ['#define KW_DT_DMA_SLOTS %d' % gen.dma_slots, '']
     if n_irqs:
         h.append('/* Interrupt line -> its device (NULL: none), and its priority (0 = most urgent).')
         h.append(' * KW_DT_NUM_IRQS is in devicetree_facts.h. */')
@@ -171,7 +174,9 @@ def emit(gen, src_name, src_dir='.'):
     if waiting:
         h.append('extern const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND];')
     h.append('')
-    if gen.partitions:
+    if not gen.partitions:
+        h += ['/* No partitions: there are no tables. */', '#define KW_DT_NUM_PARTITIONS 0', '#define KW_DT_NUM_STORAGE    0', '']
+    else:
         h.append('/* Fixed partitions as numbers: START and SIZE in units of the storage device, AREA = eMMC hardware')
         h.append(' * area, INDEX = kw,index of the board file: the same in every image, release and derived board.')
         h.append(' * DEVICE and CLASS (kw/class.h) say where the partition is. */')
@@ -186,14 +191,14 @@ def emit(gen, src_name, src_dir='.'):
         h.append('/* The same as a table, for code that takes a partition as a parameter. */')
         h.append('enum kw_dt_storage {')
         h += _cols([('    KW_STORAGE_%s,' % d.ident.upper(), d.node.path()) for d in storage])
-        h += ['    KW_DT_NUM_STORAGE', '};']
+        h += ['};', '#define KW_DT_NUM_STORAGE %d' % len(storage)]
         h.append('extern const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE];')
         h.append('/* Class of each of them (KW_CLASS_*): which class function reaches it. */')
         h.append('extern const uint8_t kw_storage_class[KW_DT_NUM_STORAGE];')
         h.append('/* The enumerator is the index into kw_partitions[] of THIS image: never pass it to another image. */')
         h.append('enum kw_dt_partition {')
         h += ['    %s,' % p['enum'] for p in gen.partitions]
-        h += ['    KW_DT_NUM_PARTITIONS', '};']
+        h += ['};', '#define KW_DT_NUM_PARTITIONS %d' % len(gen.partitions)]
         h.append('extern const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS];')
         h.append('')
     h += ['#endif /* KW_CFG_DRIVER_MODEL */', '', '#endif /* KW_DEVICETREE_GENERATED_H */']
@@ -384,7 +389,18 @@ def emit(gen, src_name, src_dir='.'):
                 % (p['number'], p['label'], p['dev'].ident, p['hw'], p['start'], p['count'], '  read-only' if p['ro'] else '')
                 for p in gen.partitions]
     rep += ['', 'notes:'] + (['  ' + n for n in gen.notes] or ['  (none)'])
+    # A driver may size its data by the largest table of the image. One that is loadable here may not: see emit_dtcfg().
+    own = {}
+    for b in gen.bindings.values():
+        if b['driver'] and b['driver'] not in gen.modules and any(m['_kind'] == 'children' for m in b['_members']):
+            rows = {}
+            for d in devs:
+                if d.binding is b:
+                    for name, n in d.rows.items():
+                        rows[name] = max(rows.get(name, 0), n)
+            own['kw/dtcfg/%s.h' % b['driver']] = emit_dtcfg(b, rows, gen.image)
     return {
+        **own,
         'devicetree_facts.h': '\n'.join(f) + '\n',
         'devicetree_generated.h': '\n'.join(h) + '\n',
         'devicetree_generated.c': '\n'.join(c) + '\n',

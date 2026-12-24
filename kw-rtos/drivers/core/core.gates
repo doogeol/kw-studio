@@ -1,0 +1,14 @@
+# The format is in scripts/kwgate.py --help.
+# Devices, for programs that call class functions (their gate lines stand beside the class cores). The kernel takes no
+# device from a program that is not one of its own. A reference belongs to the program: the services of get and put find
+# it by the thread that calls.
+kw_dev_find_class  gate:null  kw_dev_find_class  str val
+kw_dev_get         gate:kw    kw_user_dev_get    dev:any
+kw_dev_put         gate:kw    kw_user_dev_put    dev:any
+deny kw_dev_abi
+
+# For drivers: a driver module always runs with the rights of the kernel.
+deny kw_driver_register kw_driver_unregister
+deny kw_dma_sync_for_device kw_dma_sync_for_cpu kw_dma_map kw_dma_unmap kw_reg_poll8 kw_reg_poll16
+deny kw_reg_poll32 kw_reg_read_rep8 kw_reg_write_rep8 kw_reg_read_rep32 kw_reg_write_rep32 kw_drv_can_block
+deny kw_drv_sleep kw_drv_wait_prepare kw_drv_wait kw_drv_wake kw_arch_busy_wait

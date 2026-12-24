@@ -21,6 +21,12 @@ int main(void)
     kw_sim_bus_reset();
     kw_stub_reset();
     CHECK(KW_DT_NUM_DEVICES == 0 && KW_DT_NUM_UNBOUND == 0 && KW_DT_NUM_EARLY_DEVICES == 0);
+    /* every fact that a class core or a header asks for exists, and no device is chosen */
+#if KW_DT_NUM_PARTITIONS || KW_DT_NUM_STORAGE || KW_DT_DMA_SLOTS || KW_DT_CLASS_FLASH || KW_DT_CLASS_BLOCK || KW_DT_CLASS_MMC || \
+    KW_DT_CLASS_DMA || defined(KW_DT_CONSOLE) || defined(KW_DT_SYSTEM_TIMER)
+    CHECK(!"a set without a board has something");
+#endif
+    CHECK(KW_DT_NUM_PARTITIONS + KW_DT_NUM_STORAGE + KW_DT_DMA_SLOTS == 0);
     CHECK(kw_dev_init(0) == 0);
     kw_stub_start();
     CHECK(kw_dev_init(1) == 0);

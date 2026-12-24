@@ -12,14 +12,14 @@ add_custom_command(OUTPUT ${stub}
 add_custom_target(kern_stub ALL DEPENDS ${stub})
 set_property(GLOBAL APPEND PROPERTY KW_EMU_TARGETS kern_stub)
 
-set(components kernel work arch arch_kernel arch_common soc libc crc)
+set(components kernel work arch arch_kernel arch_common soc boot libc crc)
 # A tick every 6000 cycles; threads of one priority change at every tick. With 3000 the tick handler and the switch that
 # it asks for leave no time for threads, when four cores contend for the kernel lock ('cycles' schedule).
 set(small KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=512 KW_CFG_TIME_SLICE_TICKS=1)
 
 # kern_image(<name> <source> <number of cores> [<argument of kw_add_image>...]): the overlay gives the board the cores
 function(kern_image name source cores)
-  cmake_parse_arguments(A "" "" "CONFIG;DT_OVERLAYS" ${ARGN})
+  cmake_parse_arguments(A "" "" "CONFIG;DT_OVERLAYS;PIN" ${ARGN})
   if(cores GREATER 2)
     list(APPEND A_DT_OVERLAYS cpus${cores}.overlay.dts)
   endif()
@@ -28,9 +28,9 @@ function(kern_image name source cores)
     list(APPEND more DT_OVERLAYS ${A_DT_OVERLAYS})
   endif()
   if(cores GREATER 1)
-    list(APPEND more PIN KW_CFG_NUM_CORES=${cores})
+    list(APPEND more PIN KW_CFG_NUM_CORES=${cores} ${A_PIN})
   else()
-    list(APPEND more PIN ${KW_PINS_ONE_CORE})
+    list(APPEND more PIN ${KW_PINS_ONE_CORE} ${A_PIN})
   endif()
   kw_add_image(${name} COMPONENTS ${components} SOURCES ${source} CONFIG ${small} ${A_CONFIG} ${more})
 endfunction()
@@ -104,6 +104,36 @@ kern_test(kern_app_1_alone run_kernel.py kern_app_1 --cores 1)
 kern_image(kern_boot boot.c 2)
 kern_test(kern_boot run_checks.py kern_boot steps=5000000
           expect=info_ok:1,cores:2,r_before:0,r_after:0,r_call:-3,r_thread:0,online:0)
+# KW_CFG_BOOT is pinned: a build of the whole tree without it (-DKW_CFG_BOOT=0) keeps these images.
+# The block names fewer cores than the image has: the others are not asked. More than the devicetree has: their gates would
+# lie in RAM of the image. No valid block: core 0 alone.
+kern_image(kern_info start.c 2 PIN KW_CFG_BOOT=1)
+kern_test(kern_info run_checks.py kern_info expect=steps:13,has_info:1,cores:2,ready:0,bits:0,mask:3,online:+)
+kern_test(kern_info_one_core run_checks.py kern_info block=cores:1 expect=has_info:1,cores:1,mask:1,online:1)
+kern_image(kern_info_3 start.c 3 PIN KW_CFG_BOOT=1)
+kern_test(kern_info_two_of_three run_checks.py kern_info_3 block=cores:2 expect=has_info:1,cores:2,mask:3)
+kern_test(kern_info_more_cores run_checks.py kern_info block=cores:3 exit=0xF006 expect=steps:0,cores:0)
+kern_test(kern_info_larger_chip run_checks.py kern_info cores=4 exit=0xF006)
+kern_test(kern_info_version run_checks.py kern_info block=version:2,cores:9 expect=steps:13,has_info:0,cores:1,mask:1,online:1)
+kern_test(kern_info_crc run_checks.py kern_info block=crc:0 expect=steps:13,has_info:0,cores:1,mask:1,online:1)
+# A board without a clock hook runs at the rate it is built for or not at all.
+kern_test(kern_info_clock run_checks.py kern_info block=flags:0x20,clk_hz:6000000 expect=steps:13,ready:1,mask:3)
+kern_test(kern_info_clock_wrong run_checks.py kern_info block=flags:0x20,clk_hz:8000000 exit=0xF006 expect=steps:0)
+# A board with one sets its clock in every start, the last thing before main().
+kern_image(kern_hook start.c 2 PIN KW_CFG_BOOT=1 KW_CFG_BOARD_CLOCK_INIT=1)
+kern_test(kern_hook_reset_state run_checks.py kern_hook expect=steps:123,ready:0,mask:3)
+kern_test(kern_hook_foreign_tree run_checks.py kern_hook block=flags:0x20,clk_hz:8000000 expect=steps:123,ready:0,mask:3)
+kern_test(kern_hook_right_rate run_checks.py kern_hook block=flags:0x20,clk_hz:6000000 expect=steps:123,ready:1,mask:3)
+kern_image(kern_hook_fails start.c 2 PIN KW_CFG_BOOT=1 KW_CFG_BOARD_CLOCK_INIT=1)
+kern_defines(kern_hook_fails HOOK_RESULT=KW_EIO)
+kern_test(kern_hook_fails run_checks.py kern_hook_fails exit=0xF006 expect=steps:12)
+kern_image(kern_required start.c 2 PIN KW_CFG_BOOT=1 KW_CFG_BOOT_REQUIRE_INFO=1)
+kern_test(kern_required run_checks.py kern_required expect=steps:13,has_info:1,mask:3)
+kern_test(kern_required_missing run_checks.py kern_required block=crc:0 exit=0xF006 expect=steps:0)
+# Three resets by the firmware: its request and its retained data come through, on both cores.
+kern_image(kern_warm warm.c 2 PIN KW_CFG_BOOT=1)
+kern_test(kern_warm run_checks.py kern_warm resets=3 expect=count:3,bits:65536,wrong:0)
+
 # The first thread enables a line at once, whichever core runs it; the self-test makes the start long.
 kern_image(kern_first first.c 3 CONFIG KW_CFG_ATOMIC_SELFTEST=1)
 kern_test(kern_first run_checks.py kern_first expect=r_first:0,r_later:0)
@@ -140,6 +170,17 @@ foreach(backend SWLOCK SYNCLOCK)
 endforeach()
 kern_test(kern_app_2_ipi300 run_checks.py kern_app_2_SWLOCK ipi=300 line=700)
 kern_test(kern_app_4_ipi600 run_checks.py kern_app_4_SWLOCK ipi=600 line=700)
+
+# ---- the memory of a module is quiet when the loader's functions say so
+foreach(cores 1 2 4)
+  kern_image(kern_range_${cores} range.c ${cores})
+  foreach(schedule lockstep random)
+    kern_test(kern_range_${cores}_${schedule} run_checks.py kern_range_${cores} schedule=${schedule}
+              expect=rounds:24,stopped:24,left_locked:0,late:0,changed:0)
+  endforeach()
+endforeach()
+kern_test(kern_range_2_ipi300 run_checks.py kern_range_2 ipi=300
+          expect=rounds:24,stopped:24,left_locked:0,late:0,changed:0)
 
 # ---- kw_atomic_set() against kw_atomic_add() of the other core, and the control that shows what a plain store does
 kern_image(kern_setrace setrace.c 2 CONFIG KW_CFG_ARM_SYSTICK=0)

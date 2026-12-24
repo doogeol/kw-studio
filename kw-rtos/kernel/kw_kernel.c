@@ -17,7 +17,7 @@
 struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
 
 static kw_list_t timeouts;
-static kw_list_t all_threads;
+kw_list_t kw_all_threads;
 uint32_t kw_lock_stat;
 
 /* Time. kw_now is the tick up to which timeouts have been processed. It is
@@ -539,20 +539,27 @@ int kw_wait_commit(kw_key_t key)
     return cur->wait_result;
 }
 
-int kw_wait_finish(kw_key_t key, kw_spinlock_t *l, uint32_t *nwait)
+int kw_wait_block(kw_key_t *key, kw_spinlock_t *l, uint32_t *nwait)
 {
     kw_thread_t *cur = kw_current();
     int r;
 
-    cur->wait_counter = nwait;  /* so an abort can take us out of nwait */
+    /* Set until this thread is back under the kernel lock: an abort takes it out of nwait
+     * (thread_reap()), and kw_thread_scan_range() sees that it will come back to the object. */
+    cur->wait_counter = nwait;
     if (l)
         kw_raw_unlock(l);
-    r = kw_wait_commit(key);
-    key = kw_lock();
-    if (cur->wait_counter) {
-        kw_nwait_dec(nwait);
-        cur->wait_counter = NULL;
-    }
+    r = kw_wait_commit(*key);
+    *key = kw_lock();
+    cur->wait_counter = NULL;   /* the caller lowers *nwait itself, in this hold */
+    return r;
+}
+
+int kw_wait_finish(kw_key_t key, kw_spinlock_t *l, uint32_t *nwait)
+{
+    int r = kw_wait_block(&key, l, nwait);
+
+    kw_nwait_dec(nwait);        /* the last access to the object */
     kw_unlock(key);
     return r;
 }
@@ -584,6 +591,10 @@ static void thread_reap(kw_thread_t *t)
         kw_unblock(kw_waitq_first(&t->joinq), KW_OK);
 }
 
+#if KW_CFG_MODULES
+static void abort_locked(kw_thread_t *t);
+#endif
+
 /* ---- context switch ---------------------------------------------------- */
 /* Called by the port with the outgoing context fully saved at `sp`.
  * Returns the context to resume on this core. */
@@ -603,6 +614,12 @@ KW_USED void *kw_sched_swap(void *sp)
     account(cpu, cur);
     if (cur->stack_base && cur->stack_base[0] != KW_STACK_MAGIC)
         kw_fatal_hook(1, cur);
+#if KW_CFG_MODULES
+    /* kw_thread_scan_range() has asked this thread to go. Here, with its context saved, it is not inside a mutex
+     * call, so its count is right. With a mutex in its hands it stays until kw_mutex_unlock(). */
+    if (cur->abort_req && !cur->mutexes)
+        abort_locked(cur);
+#endif
 
     /* May the current thread keep this core? Not if it stopped running or
      * was migrated away from this core. */
@@ -674,6 +691,22 @@ KW_USED void *kw_sched_swap(void *sp)
 }
 
 /* ---- tick -------------------------------------------------------------- */
+#if KW_CFG_MODULES && KW_CFG_NUM_CORES > 1
+static uint32_t running_cbs;    /* timer callbacks that are executing now, on any core (kernel lock) */
+#endif
+
+/* Kernel lock held. A waiter of kw_timer_status_sync() gets the count here and does not come back to the
+ * timer, which may be gone when the waiter runs. The first one takes the count, the others get 0. */
+static void timer_wake(kw_timer_t *tm)
+{
+    while (!kw_list_empty(&tm->waitq)) {
+        kw_thread_t *w = kw_waitq_first(&tm->waitq);
+        w->wait_data = (void *)(uintptr_t)tm->status;
+        tm->status = 0;
+        kw_unblock(w, KW_OK);
+    }
+}
+
 /* Move time forward by n ticks, expiring timeouts in deadline order. */
 static kw_key_t advance_locked(kw_key_t key, uint32_t n)
 {
@@ -695,14 +728,19 @@ static kw_key_t advance_locked(kw_key_t key, uint32_t n)
             void (*cb)(void *) = tm->cb;
             void *arg = tm->arg;
             tm->status++;
-            while (!kw_list_empty(&tm->waitq))
-                kw_unblock(kw_waitq_first(&tm->waitq), KW_OK);
+            timer_wake(tm);
             if (tm->period)
                 timeout_add(to, to->deadline + tm->period);
             if (cb) {
+#if KW_CFG_MODULES && KW_CFG_NUM_CORES > 1
+                running_cbs++;
+#endif
                 kw_unlock(key);
                 cb(arg);                /* callbacks run without the lock */
                 key = kw_lock();
+#if KW_CFG_MODULES && KW_CFG_NUM_CORES > 1
+                running_cbs--;
+#endif
             }
         }
     }
@@ -898,7 +936,7 @@ void kw_kernel_init(void)
     kw_now = 0;
     now_seq = 0;
     kw_list_init(&timeouts);
-    kw_list_init(&all_threads);
+    kw_list_init(&kw_all_threads);
     kw_smp_init();
     for (i = 0; i < KW_CFG_NUM_CORES; i++) {
         struct kw_cpu *cpu = kw_cpu_ptr(i);
@@ -919,6 +957,8 @@ void kw_kernel_init(void)
         cpu->current = idle;
         idle->suspend_req = 0;
         idle->sched_lock = 0;
+        idle->abort_req = 0;
+        idle->mutexes = 0;
         idle->user_data = NULL;
         idle->poll_ev = NULL;
         idle->poll_n = 0;
@@ -1018,6 +1058,8 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     t->notify_wait = 0;
     t->notify_bits = 0;
     t->sched_lock = 0;
+    t->abort_req = 0;
+    t->mutexes = 0;
     t->user_data = NULL;
     t->poll_ev = NULL;
     t->poll_n = 0;
@@ -1032,7 +1074,7 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     t->sp = kw_arch_stack_init(t, t->stack_base + words);
 
     key = kw_lock();
-    kw_list_insert_before(&all_threads, &t->all_node);
+    kw_list_insert_before(&kw_all_threads, &t->all_node);
     make_ready(t);
     kw_unlock(key);
     return KW_OK;
@@ -1187,26 +1229,12 @@ int kw_thread_join(kw_thread_t *t, uint32_t timeout)
     return kw_wait_commit(key);
 }
 
-int kw_thread_abort(kw_thread_t *t)
+/* Kernel lock held. Ends any thread but an idle one, also one that is dead and still on its core; for that
+ * nothing changes. The caller of kw_thread_abort() does not end itself here: it must not come back. */
+static void abort_locked(kw_thread_t *t)
 {
-    kw_key_t key;
     kw_mutex_t *m;
 
-    if (!t)
-        return KW_EINVAL;
-    key = kw_lock();
-    if (!kw_arch_in_isr() && t == kw_current()) {
-        kw_unlock(key);
-        kw_thread_exit();
-    }
-    if (t->prio == KW_PRIO_IDLE || t->state == KW_THREAD_INACTIVE) {
-        kw_unlock(key);
-        return KW_EINVAL;
-    }
-    if (t->state == KW_ST_DEAD) {
-        kw_unlock(key);
-        return KW_OK;
-    }
     if (t->state == KW_ST_READY)
         ready_remove(t);
     if (t->waitq) {
@@ -1223,9 +1251,63 @@ int kw_thread_abort(kw_thread_t *t)
         resched_core(t->cpu);       /* its core drops and reaps it */
     else
         thread_reap(t);
-    kw_unlock(key);
-    return KW_OK;
 }
+
+int kw_thread_abort(kw_thread_t *t)
+{
+    kw_key_t key;
+    int r = KW_OK;
+
+    if (!t)
+        return KW_EINVAL;
+    key = kw_lock();
+    if (!kw_arch_in_isr() && t == kw_current()) {
+        kw_unlock(key);
+        kw_thread_exit();
+    }
+    if (t->prio == KW_PRIO_IDLE || t->state == KW_THREAD_INACTIVE)
+        r = KW_EINVAL;
+    else if (t->state != KW_ST_DEAD)
+        abort_locked(t);
+    kw_unlock(key);
+    return r;
+}
+
+#if KW_CFG_MODULES
+uint32_t kw_thread_scan_range(uintptr_t lo, uintptr_t hi, uint32_t flags)
+{
+    kw_key_t key = kw_lock();
+    kw_node_t *node = kw_all_threads.next;
+    uint32_t n = 0;
+
+    while (node != &kw_all_threads) {
+        kw_thread_t *t = KW_CONTAINER(node, kw_thread_t, all_node);
+
+        node = node->next;              /* before the thread may be reaped */
+        if (KW_IN_RANGE(t) || KW_IN_RANGE(t->stack_base)) {
+            n++;
+            if (!(flags & 1u) || t == kw_current())
+                continue;
+            t->abort_req = 1;
+            if (t->cpu != KW_CPU_NONE)  /* it may be taking a mutex right now: its own core decides */
+                resched_core(t->cpu);
+            else if (!t->mutexes)       /* else at the unlock of the last one */
+                abort_locked(t);
+        } else {
+            /* A thread of somebody else counts while a blocking call of it is at work on an object of the
+             * range: it waits, or it has been woken and has not run since. */
+            const kw_poll_event_t *ev = (const kw_poll_event_t *)t->poll_ev;
+            uint32_t i, hit = KW_IN_RANGE(t->waitq) | KW_IN_RANGE(t->wait_counter);
+
+            for (i = 0; i < t->poll_n; i++)
+                hit |= KW_IN_RANGE(ev[i].obj);
+            n += hit;
+        }
+    }
+    kw_unlock(key);
+    return n;
+}
+#endif
 
 int kw_thread_wakeup(kw_thread_t *t)
 {
@@ -1343,7 +1425,7 @@ void kw_copy_name(char *to, const char *name)
 static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
 {
     info->thread = t;
-    info->name = t->name;
+    kw_copy_name(info->name, t->name);
     info->state = t->state;
     if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n && !t->notify_wait)
         info->state = KW_THREAD_SLEEPING;
@@ -1383,18 +1465,51 @@ int kw_thread_get_info(const kw_thread_t *t, kw_thread_info_t *info)
     return KW_OK;
 }
 
+/* Index of the first used word of t's stack at or behind word i (word 0 is the overflow mark), looking at
+ * `most` words at most. */
+static uint32_t stack_scan(const kw_thread_t *t, uint32_t i, uint32_t most)
+{
+    uint32_t words = t->stack_size / (uint32_t)sizeof(uint32_t);
+
+    while (most-- && i < words && t->stack_base[i] == KW_STACK_FILL)
+        i++;
+    return i;
+}
+
+uint32_t kw_thread_stack_unused(const kw_thread_t *t)
+{
+    return (stack_scan(t, 1, ~0u) - 1u) * (uint32_t)sizeof(uint32_t);
+}
+
+#define STACK_SCAN_WORDS 32u            /* per hold of the kernel lock: about 500 cycles on a Cortex-M0 */
+
 uint32_t kw_thread_list(kw_thread_info_t *buf, uint32_t max)
 {
     kw_key_t key = kw_lock();
     uint32_t n = 0, i;
     kw_node_t *node;
 
-    for (node = all_threads.next; node != &all_threads && n < max;
+    for (node = kw_all_threads.next; node != &kw_all_threads && n < max;
          node = node->next)
         fill_info(KW_CONTAINER(node, kw_thread_t, all_node), &buf[n++]);
     kw_unlock(key);
-    for (i = 0; i < n; i++)
-        buf[i].stack_unused = kw_thread_stack_unused(buf[i].thread);
+    /* The scan of a stack can be long, so it goes in slices. The thread is found again in the list under each
+     * hold: one that has ended meanwhile is not touched, its number stays at what was counted so far. */
+    for (i = 0; i < n; i++) {
+        uint32_t w = 1, stop;
+        do {
+            stop = 0;
+            key = kw_lock();
+            for (node = kw_all_threads.next; node != &kw_all_threads; node = node->next)
+                if (KW_CONTAINER(node, kw_thread_t, all_node) == buf[i].thread) {
+                    stop = w + STACK_SCAN_WORDS;
+                    w = stack_scan(buf[i].thread, w, STACK_SCAN_WORDS);
+                    break;
+                }
+            kw_unlock(key);
+        } while (w == stop);            /* the slice was used up: go on */
+        buf[i].stack_unused = (w - 1u) * (uint32_t)sizeof(uint32_t);
+    }
     return n;
 }
 
@@ -1420,7 +1535,7 @@ int kw_core_get_info(uint32_t core, kw_core_info_t *info)
     cpu = kw_cpu_ptr(core);
     info->online = cpu->online;
     info->current = cpu->current == &cpu->idle ? NULL : cpu->current;
-    info->current_name = cpu->current->name;
+    kw_copy_name(info->current_name, cpu->current->name);
     info->switches = cpu->switches;
     info->ready = cpu->nr_ready;
     {
@@ -1429,15 +1544,6 @@ int kw_core_get_info(uint32_t core, kw_core_info_t *info)
     }
     kw_unlock(key);
     return KW_OK;
-}
-
-uint32_t kw_thread_stack_unused(const kw_thread_t *t)
-{
-    uint32_t words = t->stack_size / (uint32_t)sizeof(uint32_t);
-    uint32_t i = 1;
-    while (i < words && t->stack_base[i] == KW_STACK_FILL)
-        i++;
-    return (i - 1) * (uint32_t)sizeof(uint32_t);
 }
 
 /* ---- software timers --------------------------------------------------- */
@@ -1475,11 +1581,42 @@ int kw_timer_stop(kw_timer_t *t)
     key = kw_lock();
     timeout_cancel(&t->to);
     t->period = 0;
-    while (!kw_list_empty(&t->waitq))
-        kw_unblock(kw_waitq_first(&t->waitq), KW_OK);
+    timer_wake(t);
     kw_unlock(key);
     return KW_OK;
 }
+
+#if KW_CFG_MODULES
+uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi)
+{
+    uint32_t n = 0, busy = 0;
+    kw_timer_t *found;
+
+    do {
+        kw_key_t key = kw_lock();
+        kw_node_t *node;
+
+        found = NULL;
+        for (node = timeouts.next; node != &timeouts && !found; node = node->next) {
+            kw_timer_t *tm = KW_CONTAINER(KW_CONTAINER(node, struct kw_timeout, node), kw_timer_t, to);
+            if (tm->to.kind == KW_TO_TIMER && (KW_IN_RANGE(tm) || KW_IN_RANGE(tm->cb)))
+                found = tm;
+        }
+#if KW_CFG_NUM_CORES > 1
+        /* Callbacks are interrupt code and short, so whose they are is not recorded: wait until none runs on
+         * another core. One of the range may have started its timer again, so look once more. On one core a
+         * thread that runs proves that no callback does. */
+        busy = running_cbs;
+#endif
+        kw_unlock(key);
+        if (found) {
+            (void)kw_timer_stop(found);
+            n++;
+        }
+    } while (found || busy);
+    return n;
+}
+#endif
 
 uint32_t kw_timer_status_get(kw_timer_t *t)
 {
@@ -1495,9 +1632,10 @@ uint32_t kw_timer_status_sync(kw_timer_t *t)
     kw_key_t key = kw_lock();
     uint32_t s;
     if (!t->status && t->to.active && !kw_noblock(key)) {
+        kw_thread_t *cur = kw_current();
         kw_wait_prepare(&t->waitq, KW_FOREVER);
         (void)kw_wait_commit(key);
-        key = kw_lock();
+        return (uint32_t)(uintptr_t)cur->wait_data;     /* from timer_wake(): the timer may be gone */
     }
     s = t->status;
     t->status = 0;

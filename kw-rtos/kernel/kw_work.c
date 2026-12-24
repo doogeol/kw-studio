@@ -16,15 +16,26 @@ static void workq_main(void *arg)
     kw_workq_t *wq = (kw_workq_t *)arg;
     for (;;) {
         kw_work_t *w = (kw_work_t *)kw_queue_get(&wq->queue, KW_FOREVER);
+        kw_work_fn fn;
         if (!w)
             continue;
+        fn = w->fn;
+#if KW_CFG_MODULES
+        wq->item = w;
+        kw_smp_mb();                    /* who sees this `running` sees this item or a later one */
+        wq->running = fn;
+#endif
         /* Cleared before the handler runs, so the handler (or anyone) can
          * submit the same work again. The barrier: a submission that still
          * finds it set returns 0 and relies on this run, so the handler must
          * not read anything before the clearing store is visible. */
         kw_atomic_release(&w->pending);
         kw_smp_mb();
-        w->fn(w);
+        fn(w);
+#if KW_CFG_MODULES
+        kw_smp_mb();                    /* what the handler did is visible before it counts as done */
+        wq->running = NULL;
+#endif
     }
 }
 
@@ -32,9 +43,48 @@ int kw_workq_start(kw_workq_t *wq, const char *name, void *stack,
                    uint32_t stack_size, uint8_t prio, uint32_t affinity)
 {
     kw_queue_init(&wq->queue);
+#if KW_CFG_MODULES
+    wq->running = NULL;
+#endif
     return kw_thread_create(&wq->thread, name, workq_main, wq, stack,
                             stack_size, prio, affinity);
 }
+
+#if KW_CFG_MODULES
+/* A work queue exists as long as its worker thread does: it is found through the thread, there is no second list. */
+int kw_work_purge_range(uintptr_t lo, uintptr_t hi)
+{
+    kw_key_t key = kw_lock();
+    kw_node_t *node;
+    int n = 0, busy = 0;
+
+    for (node = kw_all_threads.next; node != &kw_all_threads; node = node->next) {
+        kw_workq_t *wq = KW_CONTAINER(KW_CONTAINER(node, kw_thread_t, all_node), kw_workq_t, thread);
+        kw_work_t *w;
+        kw_work_fn fn;
+
+        if (wq->thread.entry != workq_main)
+            continue;
+        do {                            /* a queue of the range loses every item, others only its items */
+            kw_raw_lock(&wq->queue.lock);
+            for (w = (kw_work_t *)wq->queue.head; w; w = (kw_work_t *)w->link)
+                if (KW_IN_RANGE(wq) || KW_IN_RANGE(w) || KW_IN_RANGE(w->fn))
+                    break;
+            kw_raw_unlock(&wq->queue.lock);
+            if (w)
+                n += kw_work_cancel(wq, w);     /* 0: the worker was faster, see below */
+        } while (w);
+        /* The worker waits for work, runs a handler, or is between the two: then it may have an item of the
+         * range in its hands. */
+        fn = wq->running;
+        kw_smp_mb();
+        if (fn ? KW_IN_RANGE(fn) || KW_IN_RANGE(wq->item) : wq->thread.waitq != &wq->queue.waitq)
+            busy = 1;
+    }
+    kw_unlock(key);
+    return busy ? -1 : n;
+}
+#endif
 
 int kw_sys_workq_start(void)
 {

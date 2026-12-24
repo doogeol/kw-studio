@@ -55,9 +55,28 @@ kw_reset:
     movs  r0, #KW_CFG_KERNEL_IRQ_PRIO   @ boot context counts as masked in every build: KW_ARCH_KEY_UNMASKED() looks at
     msr   basepri, r0                   @ BASEPRI only here (ARMv7-M; kw_arch_start() clears it)
 #endif
+#if KW_CFG_BOOT
+    bl    kw_boot_init                  @ information block and request, before anything depends on them
+#if KW_CFG_BOOT_REQUIRE_INFO
+    cmp   r0, #0
+    bne   unfit
+#endif
+#endif
     bl    kw_soc_early_init
+#if KW_CFG_BOARD_CLOCK_INIT
+    bl    kw_board_clock_init           @ at every start: an earlier stage may have left any clock tree
+    cmp   r0, #0
+    bne   unfit
+#endif
     bl    main                          @ does not return
     b     .
+#if (KW_CFG_BOOT && KW_CFG_BOOT_REQUIRE_INFO) || KW_CFG_BOARD_CLOCK_INIT
+unfit:
+    movs  r0, #6
+    movs  r1, #0
+    bl    kw_fatal_hook
+    b     .
+#endif
     .size kw_reset, . - kw_reset
 
     .type fill_zero, %function

@@ -1,0 +1,52 @@
+/* Resets that the firmware asks for itself: a request and KW_RETAINED data come through, everything else starts anew. The
+ * runner keeps the RAM and starts the chip again from the stub. */
+#include "test_image.h"
+#include "kw/boot.h"
+
+#define RESETS 3u
+#define MARK   0x6B656570u
+
+static struct { uint32_t mark, count, check; } kept KW_RETAINED;
+static volatile uint32_t initialised = 7;
+static volatile uint32_t cleared;
+
+KW_USED volatile uint32_t bits, count, wrong;
+
+static kw_thread_t t;
+static uint32_t s[128];
+
+FATAL_ENDS_THE_RUN
+
+static void thread(void *arg)
+{
+    (void)arg;
+    if (kept.count == RESETS)
+        finish(wrong);
+    initialised = 0;
+    cleared = 1;
+    kept.count++;
+    kept.check = ~kept.count;
+    /* The bit goes on its way in every second run; the slot is for the stage before, which takes it. */
+    (void)kw_boot_request(KW_BOOT_REQ_TRY_FW(3) | (kept.count & 1u ? KW_BOOT_REQ_NO_MODULES : 0u), 0xFFFFFFFFu);
+    kw_boot_reset();
+}
+
+int main(void)
+{
+    if (kept.mark != MARK || kept.check != ~kept.count) {   /* power-on */
+        kept.mark = MARK;
+        kept.count = 0;
+        kept.check = ~kept.count;
+    }
+    count = kept.count;
+    bits = kw_boot_request_bits();
+    wrong = (initialised != 7) << 0 | (cleared != 0) << 1 | (bits != (count & 1u ? KW_BOOT_REQ_NO_MODULES : 0u)) << 2 |
+            (kw_boot_info() == NULL) << 3;
+    kw_kernel_init();
+    (void)kw_thread_create(&t, "t", thread, NULL, s, sizeof(s), 5, KW_AFFINITY_ANY);
+    wrong |= (uint32_t)(kw_arch_start_secondaries() != KW_CORE_MASK_ALL) << 4;
+    if (wrong)
+        finish(wrong);
+    kw_kernel_start();
+    return 0;
+}

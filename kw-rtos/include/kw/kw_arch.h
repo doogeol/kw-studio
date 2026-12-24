@@ -30,6 +30,9 @@
  *   void kw_arch_code_sync(const void *a, uint32_t n)
  *                                            After code was written: on return no core executes stale instructions of
  *                                            the range. Thread context.
+ *   void kw_arch_reset(void)                 Asks the chip for a reset of all cores; what the caller has written is in
+ *                                            memory before. Does not sync storage: kw_boot_reset(). Does not return.
+ *                                            Any context.
  *   uint32_t kw_arch_cycles_local(void)      Free-running counter of this core, or the constant 0. Masked.
  *   uint64_t kw_arch_cycles_to_us(uint64_t)  Such cycles in microseconds. Any context.
  *   KW_ARCH_POLL()                           Simulation: a point of a path that never masks where the thread may be
@@ -147,10 +150,11 @@ void    *kw_arch_stack_init(struct kw_thread *t, void *stack_top);
  * and calls kw_idle_loop(). Boot, masked, with a switch pended and the kernel lock released. Does not return. */
 void     kw_arch_start(struct kw_thread *idle) __attribute__((noreturn));
 /* Takes over the other cores of the image, 1 .. KW_CFG_NUM_CORES - 1, and sends them into kw_kernel_start(), where they
- * wait for core 0. Returns a mask of the cores that answered; bit 0, the caller, is always set. A core that does not
- * answer within KW_CFG_SMP_START_POLLS looks is left out; if it is KW_CFG_TICK_CORE or KW_CFG_IRQ_CORE the call ends in
- * kw_fatal_hook(5). Cores that the image is not built for stay parked. Boot, core 0, after kw_kernel_init() and before
- * kw_kernel_start(). */
+ * wait for core 0. With KW_CFG_BOOT only those below kw_boot_cores() are asked: no other core waits at a gate, and without
+ * an information block none does. Returns a mask of the cores that answered; bit 0, the caller, is always set. A core that
+ * does not answer within KW_CFG_SMP_START_POLLS looks is left out; if KW_CFG_TICK_CORE or KW_CFG_IRQ_CORE is missing, the
+ * call ends in kw_fatal_hook(5). Cores that the image is not built for stay parked. Boot, core 0, after kw_kernel_init()
+ * and before kw_kernel_start(). */
 #if KW_CFG_NUM_CORES > 1
 uint32_t kw_arch_start_secondaries(void);
 #else
@@ -180,8 +184,9 @@ void     kw_arch_atomic_selftest(uint32_t my_bit);
 #endif
 
 /* ---- implemented by soc/<soc>/soc_*.c, one per file (the inline hooks are in kw_soc.h) ---------- */
-/* First C code, before main(): .data and .bss are ready, the vectors are installed. The place to read the silicon
- * revision for errata that are chosen at run time. Boot, core 0. Weak and empty when the chip needs none. */
+/* First code of the chip, before main(): .data and .bss are ready, the vectors are installed, kw_boot_info() answers. The
+ * place to read the silicon revision for errata that are chosen at run time. The clock hook of the board
+ * (kw/board_clock.h) runs after it. Boot, core 0. Weak and empty when the chip needs none. */
 void     kw_soc_early_init(void);
 /* Takes a core out of reset. Boot, core 0. Weak and empty when the cores start by themselves. */
 void     kw_soc_core_release(uint32_t core);

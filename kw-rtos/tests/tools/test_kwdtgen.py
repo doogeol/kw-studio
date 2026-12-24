@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Command line of kwdtgen.py: exit status, what is written and what is not, messages without a traceback."""
+import glob
 import json
 import os
+import shutil
 import unittest
 
 from tooltest import ROOT, ToolTest
@@ -31,7 +33,7 @@ class CommandLine(ToolTest):
 
     def test_board(self):
         self.expect(self.make(), 0)
-        self.assertEqual(sorted(os.listdir(self.path('out'))), FILES)
+        self.assertEqual(files_of(self.path('out')), FILES)
         stamps = {f: os.stat(self.path('out/' + f)).st_mtime_ns for f in FILES}
         self.expect(self.make(), 0)
         self.assertEqual({f: os.stat(self.path('out/' + f)).st_mtime_ns for f in FILES}, stamps, 'a file was written again')
@@ -42,7 +44,28 @@ class CommandLine(ToolTest):
 
     def test_no_board_file(self):
         self.expect(self.tool('board', '-b', BINDINGS, '-o', self.path('out')), 0)
-        self.assertEqual(sorted(os.listdir(self.path('out'))), FILES)
+        self.assertEqual(files_of(self.path('out')), FILES)
+
+    def test_files_of_one_image(self):
+        """kw/dtcfg/<driver>.h of an image, for a binding with a table: written and removed by `board` alone."""
+        shutil.copytree(BINDINGS, self.path('b'), ignore=lambda d, names: [n for n in names if n.endswith('.json') and n != 'classes.json'])
+        os.makedirs(self.path('b/none'), exist_ok=True)
+        table = self.write('b/none/tab.json', '{"compatible": "a,tab", "driver": "tab", "fields": [{"name": "rows", "type": "children",'
+                                              ' "fields": [{"name": "n", "type": "u8", "prop": "a,n"}]}]}')
+        board = ('board', '-b', self.path('b'), '-o', self.path('out'))
+        self.expect(self.tool('bindings', '-b', self.path('b'), '-o', self.path('out')), 0)     # into the same directory
+        plain = open_all(self.path('out/kw/dtcfg'))
+        self.assertNotIn(b'#define TAB_ROWS_MAX', plain['tab.h'])
+        self.expect(self.tool(*board, '--image', 'x'), 0)
+        self.assertIn(b"(image 'x')", open_all(self.path('out/kw/dtcfg'))['tab.h'])
+        self.assertIn(b'#define TAB_ROWS_MAX 1u', open_all(self.path('out/kw/dtcfg'))['tab.h'])
+        with open(table, 'w', encoding='utf-8') as f:
+            f.write('{"compatible": "a,tab", "driver": "tab"}')
+        self.expect(self.tool(*board), 0)
+        self.assertEqual(os.listdir(self.path('out/kw/dtcfg')), [])         # it would hide the common file, which has changed
+        self.expect(self.tool('bindings', '-b', self.path('b'), '-o', self.path('out')), 0)
+        self.expect(self.tool(*board), 0)
+        self.assertEqual(os.listdir(self.path('out/kw/dtcfg')), ['tab.h'])  # the common file is left alone
 
     def test_an_error_writes_nothing(self):
         overlay = self.write('o.dts', '\n&w { timeout-secs = <1>; };\n')
@@ -85,11 +108,26 @@ class CommandLine(ToolTest):
         self.expect(self.tool('board', '-b', self.path('none'), '-o', self.path('x')), 1, r'binding directory \S+/none does not exist')
 
 
+def files_of(folder):
+    """The files in it without those of the drivers that have a table (kw/dtcfg/, one image)."""
+    names = sorted(open_all(folder))
+    own = [n for n in names if n.startswith('kw/dtcfg/')]
+    with_table = set()
+    for path in glob.glob(os.path.join(BINDINGS, '*', '*.json')):
+        with open(path, encoding='utf-8') as f:
+            if any(m['type'] == 'children' for m in json.load(f).get('fields', [])):
+                with_table.add('kw/dtcfg/%s.h' % os.path.basename(path)[:-5])
+    if set(own) != with_table:
+        raise AssertionError('files of the image %s, bindings with a table %s' % (own, sorted(with_table)))
+    return [n for n in names if n not in own]
+
+
 def open_all(folder):
     out = {}
-    for name in os.listdir(folder):
-        with open(os.path.join(folder, name), 'rb') as f:
-            out[name] = f.read()
+    for top, _, names in os.walk(folder):
+        for name in names:
+            with open(os.path.join(top, name), 'rb') as f:
+                out[os.path.relpath(os.path.join(top, name), folder)] = f.read()
     return out
 
 

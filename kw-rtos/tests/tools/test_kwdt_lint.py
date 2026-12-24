@@ -25,6 +25,9 @@ WITH_TABLE = GOOD.replace('const struct kw_driver', 'const struct kw_thing_ops x
     '.probe = xx_probe,', '.probe = xx_probe, .api = &xx_api,')
 LOCKED = '.probe = xx_probe, .suspend = xx_down, .remove = xx_down,'     # what a driver with a lock names
 DOWN = 'static int xx_down(const struct kw_device *dev) { kw_drv_mutex_lock(&D(dev)->lock); kw_drv_mutex_unlock(&D(dev)->lock); return 0; }\n'
+STOP = 'static void xx_quiet(const struct kw_device *dev)\n{\n    kw_drv_mutex_lock(&D(dev)->lock);\n}\n'
+GO = ('static int xx_go(const struct kw_device *dev)\n{\n    int r = kw_dev_is_ready(dev) ? KW_OK : KW_ENODEV;\n\n'
+      '    if (r == KW_OK)\n        r = kw_drv_mutex_lock(&D(dev)->lock);\n    return r;\n}\n')
 ISR = 'static int xx_isr(const struct kw_device *dev) { kw_drv_spin_lock(&D(dev)->spin); kw_drv_wake(&D(dev)->wait); return 1; }\n'
 
 
@@ -45,6 +48,7 @@ CASES = [   # (rule, line the message must name, text to insert after line 2, or
     ('lock-callbacks', 5, DOWN),
     ('lock-callbacks', 5, lambda s: body(s, DOWN).replace('.probe = xx_probe,', LOCKED.replace(' .remove = xx_down,', ''))),
     ('lock-callbacks', 5, 'static int xx_do(const struct kw_device *dev) { return kw_drv_wait(&D(dev)->wait, 100); }\n'),
+    ('ready-first', 9, lambda s: body(s, DOWN + GO.replace('kw_dev_is_ready(dev)', 'dev != NULL')).replace('.probe = xx_probe,', LOCKED)),
     ('mandatory', 4, lambda s: s.replace('.probe = xx_probe,', '.resume = xx_probe,')),
     ('binding', 1, lambda s: s.replace('kw_drv_xx ', 'kw_drv_yy ')),
 ]
@@ -72,6 +76,9 @@ class Lint(unittest.TestCase):
     def test_clean_file(self):
         self.assertEqual(self.run_on(GOOD), [])
         self.assertEqual(self.run_on(body(GOOD, DOWN + ISR).replace('.probe = xx_probe,', LOCKED)), [])
+        # an operation asks before it takes the lock; suspend, remove and what they call cannot
+        calls = 'static int xx_down(const struct kw_device *dev) { xx_quiet(dev); return 0; }\n'
+        self.assertEqual(self.run_on(body(GOOD, STOP + calls + GO).replace('.probe = xx_probe,', LOCKED)), [])
 
     def test_every_rule(self):
         for rule, line, change in CASES:
@@ -121,6 +128,7 @@ class Lint(unittest.TestCase):
             for rule, old, new in (('wake-lock', 'kw_drv_spin_lock(&d->irq_lock)', '0'),
                                    ('lock-callbacks', '.remove = regtest_remove,', ''),
                                    ('lock-callbacks', '.suspend = regtest_suspend,', ''),
+                                   ('ready-first', '    if (!kw_dev_is_ready(dev))\n        return KW_ENODEV;\n', ''),
                                    ('mandatory', '.probe = regtest_probe,', ''),
                                    ('mandatory', '.api = &regtest_api,', ''),
                                    ('mandatory', '.api = &regtest_api,', '.api = &regtest_ops,'),

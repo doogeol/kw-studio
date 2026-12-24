@@ -1,0 +1,18 @@
+# The format is in scripts/kwgate.py --help.
+# They use their arguments and their stack only.
+memcpy                pure
+memmove               pure
+memset                pure
+memcmp                pure
+strlen                pure
+strncmp               pure
+strcmp                pure
+memchr                pure
+strcpy                pure
+strncpy               pure
+strchr                pure
+strrchr               pure
+strnlen               pure
+strtol                pure
+strtoul               pure
+atoi                  pure

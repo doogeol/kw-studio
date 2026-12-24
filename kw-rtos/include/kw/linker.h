@@ -36,6 +36,7 @@
 
 #if KW_CFG_SIM_BUS                      /* host: the object format has its own section rules */
 #define KW_NOINIT
+#define KW_RETAINED
 #define KW_ARCH_SHARED_DATA
 #else
 
@@ -52,6 +53,12 @@
  * contents are whatever the RAM holds. Goes in front of a definition without an initial value; with one the
  * assembler stops ("attempt to store non-zero value"). */
 #define KW_NOINIT            KW_NOBITS(".kw_noinit")
+
+/* Like KW_NOINIT, for what the program wants to find again after a reset without loss of power, if the chip keeps its RAM
+ * then. The linker keeps it out of the last KW_BOOT_LOADER_DATA_SIZE bytes of data RAM, which every start overwrites. The
+ * object needs a check value of its own: after power-on it holds random bits, and another image may have had something
+ * else at its address. */
+#define KW_RETAINED          KW_NOBITS(".kw_noinit.retained")
 
 /* Architecture code only: words that all cores see uncached. Zeroed by core 0 before another
  * core runs. Goes in front of a definition without an initial value; the assembler refuses one other than 0. */

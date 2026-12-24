@@ -42,6 +42,10 @@
 /* Bytes of the block: a multiple of 8, because the handler stacks follow it. */
 #define KW_BOOT_SHARE_SIZE   ((KW_BOOT_GATE_OFFSET + KW_BOOT_GATE_SIZE * (KW_BOOT_NUM_CPUS - 1) + 7) / 8 * 8)
 
+/* The last bytes of data RAM hold the stack and the variables of the earlier stages at every start. The running firmware may
+ * use them, but not for what has to survive a reset (KW_RETAINED of kw/linker.h). */
+#define KW_BOOT_LOADER_DATA_SIZE 4096
+
 /* kw_boot_req */
 #define KW_BOOT_REQ_MAGIC       0x3151524B              /* magic of a valid request */
 #define KW_BOOT_REQ_TRY_BL1(s)  (s)                     /* start the loader in slot s = 1, 2 once */

@@ -1,0 +1,11 @@
+/*
+ * The synthetic DMA controller alone, for a driver that arrives at run time.
+ */
+&bus {
+	dma0: dma@20000 {
+		compatible = "kw,sim-dma";
+		reg = <0x20000 0x1000>;
+		interrupts = <41 2>;
+		#dma-cells = <2>;
+	};
+};

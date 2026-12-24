@@ -91,6 +91,9 @@ SECTIONS
     } > DATA
     .kw_noinit (NOLOAD) : ALIGN(8)
     {
+        __kw_retained_start = .;
+        *(.kw_noinit.retained)                     /* first: as far from the end of data RAM as it can be */
+        __kw_retained_end = .;
         *(.kw_noinit .kw_noinit.*)
         . = ALIGN(8);
     } > DATA
@@ -109,6 +112,7 @@ SECTIONS
     __kw_code_free_start = ALIGN(__kw_image_end, 8);
     __kw_code_free_end = KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE;
     ASSERT(__kw_image_end <= KW_LOADER_BASE, "the load image reaches the area of the loader at the end of code RAM")
+    ASSERT(__kw_retained_end == __kw_retained_start || __kw_retained_end <= KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - KW_BOOT_LOADER_DATA_SIZE, "KW_RETAINED data reaches the last bytes of data RAM, which every start overwrites")
     ASSERT(__kw_hstack_end - __kw_hstack_start == KW_CFG_NUM_CORES * KW_CFG_HANDLER_STACK_SIZE, "handler stack array does not match the configuration")
     ASSERT(__kw_boot_share == KW_DT_DATA_RAM_BASE, "boot share block must be the first bytes of data RAM")
     /* Unwind tables and compiler notes. The build attributes stay, not loaded: scripts/kwlint.py reads them. */

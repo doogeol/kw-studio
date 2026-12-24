@@ -639,23 +639,24 @@ def read_exports(path):
     return d, d["exports"]
 
 
-def cmd_table(args):
-    d, exports = read_exports(args.json)
-    chosen, words = set(), [w for w in args.groups.split(",") if w]
+def select(d, exports, groups, modules, say=print):
+    """The exports that the tables of an image hold: those of `groups` ("ALL", names of groups, separated by commas) and, if
+    `modules` names module files, of them only what these files import. kwgate.py makes the same choice with it."""
+    chosen, words = set(), [w for w in groups.split(",") if w]
     for word in words:
         if word == "ALL":
             chosen |= {g for g, x in d["groups"].items() if x["all"]}
         elif word in d["groups"]:
             chosen.add(word)
             if not any(e["group"] == word for e in exports):
-                print(f"note: this image has nothing of group {word}")
+                say(f"note: this image has nothing of group {word}")
         else:
             raise Fail(f"'{word}' is no group: ALL {' '.join(d['groups'])}")
     left = {e["group"] for e in exports} - chosen
     taken = [e for e in exports if e["group"] in chosen]
-    if args.modules:
+    if modules:
         by_key, wanted = {int(e["key"], 16): e for e in exports}, set()
-        for path in args.modules.split(","):
+        for path in modules.split(","):
             m = Kwm(path)
             if m.fault or m.cpu != KINDS[d["cpu"]][0]:
                 raise Fail(f"{path}: {m.fault or f'made for another CPU than ' + d['cpu']}")
@@ -668,8 +669,14 @@ def cmd_table(args):
                 wanted.add(key | 1)
         taken = [e for e in taken if int(e["key"], 16) in wanted]
     elif words and left:
-        print(f"note: not in the table, but in the SDK: group {' '.join(sorted(left))}")
-    write_table(args, d, taken, words)
+        say(f"note: not in the table, but in the SDK: group {' '.join(sorted(left))}")
+    return taken
+
+
+def cmd_table(args):
+    d, exports = read_exports(args.json)
+    taken = select(d, exports, args.groups, args.modules)
+    write_table(args, d, taken, [w for w in args.groups.split(",") if w])
     print(f"table: {len(taken)} of {len(exports)} exports, {8 * max(1, len(taken)) + 4} bytes")
 
 

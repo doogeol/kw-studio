@@ -167,6 +167,10 @@ int kw_thread_sleep(uint32_t ticks)
 {
     int r = may_block("kw_thread_sleep in an interrupt handler");
 
+    if (r == KW_OK && ticks == KW_FOREVER) {
+        kw_sim_violation("thread sleeps for ever: nothing wakes it", 0, 0);
+        return r;
+    }
     while (r == KW_OK && ticks-- != 0u)
         kw_sim_time_advance(TICK_US);
     return r;

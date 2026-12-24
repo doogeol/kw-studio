@@ -300,9 +300,8 @@ int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->wq, dl.timed, dl.at);
-        (void)kw_wait_finish(key, &p->lock, &p->nwait);
-        key = kw_lock();
-        kw_slow_enter(&p->lock, &p->nwait);
+        (void)kw_wait_block(&key, &p->lock, &p->nwait);     /* still counted: no moment in */
+        kw_raw_lock(&p->lock);                              /* which the pipe could go */
     }
     kw_slow_leave(&p->lock, &p->nwait);
     kw_unlock(key);
@@ -340,9 +339,8 @@ int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->rq, dl.timed, dl.at);
-        (void)kw_wait_finish(key, &p->lock, &p->nwait);
-        key = kw_lock();
-        kw_slow_enter(&p->lock, &p->nwait);
+        (void)kw_wait_block(&key, &p->lock, &p->nwait);     /* still counted: no moment in */
+        kw_raw_lock(&p->lock);                              /* which the pipe could go */
     }
     kw_slow_leave(&p->lock, &p->nwait);
     kw_unlock(key);

@@ -38,29 +38,61 @@
 | `KW_CFG_ARM_M7_BASEPRI_ERRATUM` | bool | 0 or 1 | 0 | Cortex-M7 r0p0, r0p1 with KW_CFG_KERNEL_IRQ_PRIO: raise BASEPRI with interrupts off. |
 | `KW_CFG_RISCV_SMRNMI` | bool | 0 or 1 | 0 | Set mnstatus.NMIE at the start of every core: for cores with the extension Smrnmi, which take no interrupt before. |
 | `KW_CFG_RISCV_SMDBLTRP` | bool | 0 or 1 | 0 | Clear mstatush.MDT at the start of every core: for cores with the extension Smdbltrp, which cannot unmask before. |
-| `KW_CFG_FW` | bool | 0 or 1 | 1 | Event framework: actors, events, publish/subscribe (component fw). |
+| `KW_CFG_FW` | bool | 0 or 1 | 0 | Event framework: actors, events, publish/subscribe (component fw). |
 | `KW_CFG_FW_MAX_SIG` | int | 1..1024 | 64 | Highest signal number + 1 for publish/subscribe. 4 bytes of RAM each. |
 | `KW_CFG_FW_MAX_POOLS` | int | 1..8 | 3 | Event pools. 16 bytes of RAM each. |
 | `KW_CFG_FW_MAX_ACTORS` | int | 1..32 | 32 | Actors; 32 is the width of the subscriber mask. 4 bytes of RAM each. |
-| `KW_CFG_SHELL` | bool | 0 or 1 | 1 | Command shell (component shell), and the shell commands of other subsystems. |
+| `KW_CFG_SHELL` | bool | 0 or 1 | 0 | Command shell (component shell), and the shell commands of other subsystems. |
 | `KW_CFG_SHELL_LINE` | int | 16..255 | 80 | Line buffer of the shell, bytes: a command line has at most one character less. |
 | `KW_CFG_SHELL_ARGS` | int | 1..32 | 8 | Most words of a command. |
 | `KW_CFG_SHELL_HISTORY` | int | 0..16 | 4 | Lines recalled with the up arrow, KW_CFG_SHELL_LINE bytes each. 0: no history code. |
-| `KW_CFG_SHELL_THREADS` | int | 1..64 | 24 | Most threads that ps can show. 56 bytes of RAM each. |
-| `KW_CFG_FS` | bool | 0 or 1 | 1 | littlefs and its glue (components fs, littlefs). |
+| `KW_CFG_SHELL_THREADS` | int | 1..64 | 24 | Most threads that ps can show. 64 bytes of RAM each. |
+| `KW_CFG_FS` | bool | 0 or 1 | 0 | littlefs and its glue (components fs, littlefs). |
 | `KW_CFG_FS_CACHE` | int | 16..4096 | 64 | Cache bytes: two caches per file system, one per open file. Must divide the block size and be a multiple of the device's read and program sizes. |
 | `KW_CFG_FS_LOOKAHEAD` | int | 8..1024 | 16 | Free-block lookahead bitmap, bytes, a multiple of 8. |
 | `KW_CFG_FS_BLOCK_CYCLES` | int | -1..1000000 | 500 | Erase cycles before littlefs moves metadata to another block; -1: never. 0 is not allowed. |
 | `KW_CFG_FS_NAME_MAX` | int | 1..255 | 63 | Longest file name (LFS_NAME_MAX). Stored in the superblock: an existing volume keeps its value. |
-| `KW_CFG_MODULES` | bool | 0 or 1 | 1 | Loader for module files (component module). |
+| `KW_CFG_MODULES` | bool | 0 or 1 | 0 | Loader for module files (component module). |
 | `KW_CFG_USERSPACE` | bool | 0 or 1 | 0 | User programs run unprivileged behind system calls. Not implemented yet: must be 0. |
 | `KW_CFG_DRIVER_MODEL` | bool | 0 or 1 | 1 | 1: driver objects, device states and tables, kw_dev_*, kw_irq_dispatch(). 0: a small firmware without devices leaves all of it out. |
-| `KW_CFG_DRIVER_MODULES` | bool | 0 or 1 | 1 or 0 (depends on other options) | kw_driver_register() and friends: drivers that arrive in a loadable module. |
+| `KW_CFG_DRIVER_MODULES` | bool | 0 or 1 | 0 | kw_driver_register() and friends: drivers that arrive in a loadable module. An image whose devicetree has a device that waits for one (DT_MODULES) must set it. |
 | `KW_CFG_DRIVER_DEBUG` | bool | 0 or 1 | 0 | Count class calls to devices that are not ready (kw_dev_unready_calls). |
 | `KW_CFG_SIM_BUS` | bool | 0 or 1 | 0 | Register accesses, interrupt lines, delays and DMA mappings go to the simulated bus of arch/sim. Pinned to 1 in the host tree. |
 | `KW_CFG_DMA_CACHE_LINE` | int | 4..128 | 32 or 4 (depends on other options) | Alignment in bytes of buffers shared with a DMA-capable device: the line of the data cache (32 on a Cortex-M7 with the data cache on), 4 without one. More than 4: kw_dma_map() cleans and invalidates the data cache. |
-| `KW_CFG_POSIX` | bool | 0 or 1 | 0 | POSIX-named calls for user programs. Not implemented yet: must be 0. |
+| `KW_CFG_SERIAL_RX_RING` | int | 0..4096 | 0 | Bytes of receive ring in every serial port (0 or a power of two). 0: no ring: reads poll the hardware FIFO once per tick. Cost when on: the value + 48 B of RAM per port, about 300 B of code once. |
+| `KW_CFG_SERIAL_TX_RING` | int | 0..4096 | 0 | Bytes of transmit ring in every serial port (0 or a power of two). 0: no ring: a write fills the hardware FIFO and busy-waits for room. Cost when on: the value + 48 B of RAM per port, about 240 B of code once. |
+| `KW_CFG_I2C_TARGET` | bool | 0 or 1 | 0 | Target (slave) mode of the I2C class: a register interface that another controller on the bus reads and writes. Cost when on: about 110 B of code in the core and 180 B in a driver, 8 B of RAM per bus. |
+| `KW_CFG_I2C_TIMEOUT_MS` | int | 1..60000 | 100 | Milliseconds allowed for one I2C message, on top of its time on the wire, until kw_i2c_set_timeout() changes the value of a bus. |
+| `KW_CFG_SPI_NOR_READ_ONLY` | bool | 0 or 1 | 0 | The SPI NOR driver has neither program nor erase: kw_flash_write() and kw_flash_erase() answer KW_ENOTSUP. Saves about 220 B of code on Cortex-M3. |
+| `KW_CFG_SPI_NOR_SOFT_RESET` | bool | 0 or 1 | 0 | The SPI NOR driver resets the chip (opcodes 66h and 99h, then 100 us) before it reads the ID. About 36 B of code. |
+| `KW_CFG_SPI_NOR_FAST_READ` | bool | 0 or 1 | 0 | The SPI NOR driver reads with opcode 0Bh and one dummy byte on nodes with the property m25p,fast-read. 0: such a node is refused, so a board that sets the property sets this option, too. About 24 B of code. |
+| `KW_CFG_SPI_NOR_ERASE_64K` | bool | 0 or 1 | 0 | The SPI NOR driver erases the aligned 64 KiB pieces of a range with opcode D8h, on nodes with the property kw,erase-64k. About 48 B of code. |
+| `KW_CFG_RAMDISK_BYTES` | int | 2048..1048576 | 8192 | Memory of each enabled kw,ramdisk device, in .bss: a multiple of 512. No such device: nothing. |
+| `KW_CFG_STORAGE` | bool | 0 or 1 | 0 | Partition layer (component storage): kw_part_*(), kw_blockdev_from_partition(). About 600 B of code (Cortex-M0; 550 on Cortex-M3); on a devicetree without partitions only functions that refuse. |
+| `KW_CFG_TICK_FROM_SYSTIMER` | bool | 0 or 1 | 0 | The kernel tick comes from the device of /chosen/kw,system-timer instead of the timer of the CPU, for a chip without one: one core, not tickless. About 60 B of code. |
+| `KW_CFG_WDT_NOWAYOUT` | bool | 0 or 1 | 0 | A watchdog that runs cannot be stopped: kw_wdt_stop() returns KW_EPERM, for modules, too. |
+| `KW_CFG_WDT_SERVICE` | bool | 0 or 1 | 0 | A thread that feeds the watchdog as long as its checks pass. About 190 B of code, one thread object, one semaphore and the stack that the caller gives. |
+| `KW_CFG_DMA_CHANNELS` | int | 1..32 | 8 | Channel slots that a DMA controller driver keeps: channels 0 .. N-1 of a controller can be claimed, a higher channel number is refused with KW_EINVAL. Set it to the highest channel number in use + 1 (a PL080 that copies memory on channel 7 needs 8). The value is part of the key that a loadable DMA controller driver imports. RAM per controller: 8 + 12 N, plus per slot (at most 8 for PL080 and DMA-330): PL080 2 (only with list items), DMA-250 4, DMA-330 68. N = 8: PL080 104, DMA-250 140, DMA-330 656. N = 2: 32, 44, 176. |
+| `KW_CFG_DMA_TIMEOUT_US` | int | 80..100000 | 500 | Longest busy-wait, in microseconds, of ONE call of kw_dma_start() or kw_dma_stop() for the controller to confirm a stop or to take a debug instruction: all polls of the call together (DMA-330: a tenth of the value per poll; DMA-250: half; PL080: one poll). An interrupt handler waits at most as long per channel that needs it. The wait runs with the controller's lock held and interrupts masked, and only while the hardware does not answer; hardware that works answers within bus cycles. 500 cannot lose a tick of 1 kHz. Arm gives no value. Cost: none. |
+| `KW_CFG_DMA_CYCLIC` | bool | 0 or 1 | 0 | 1: KW_DMA_F_CYCLIC (rings: the transfer restarts at its first address until it is stopped; the callback reports one or more finished rounds). PL080: needs list items, one per block of the ring. DMA-330: restarted by the interrupt handler. DMA-250: auto-restart, at most 65,280 units; the timing of its DONE flag is not verified. Cost when 1 (bytes of code, Cortex-M0 / M3): class 22 / 28, PL080 154 / 178 (54 / 32 without list items), DMA-330 68 / 66, DMA-250 44 / 20. 0: the flag is answered with KW_ENOTSUP, 0 bytes. |
+| `KW_CFG_PL080_LLI` | int | 0..16 | 0 | PL080 / PL081: linked list items per controller, shared by its channels. A transfer has one block of at most 4,095 units per item + 1 (with more than one block, each is rounded down to a multiple of the burst); with 0 a longer transfer is refused with KW_ENOMEM. 64 KiB in 32-bit units needs 4. Cost when n > 0: code 358 / 326; RAM 16 n + 6 + 2 per slot, rounded up to the DMA alignment (n = 4, 8 slots: 88). 0: 0 bytes. |
+| `KW_CFG_EMMC` | bool | 0 or 1 | 0 | The eMMC subsystem (subsys/emmc): protocol, kw_emmc_*(). Must be 1 in every image whose devicetree has a device of class mmc; the devicetree compiles the sources. Cost when on: about 3,100 / 2,950 B of code (Cortex-M0 / M3), 0 B of RAM beyond the host's data. No such device: 0 B, whatever the value. |
+| `KW_CFG_EMMC_RETRIES` | int | 0..7 | 2 | Repeats of a failed piece of an eMMC transfer before the device is initialised again, and of a failed attach. |
+| `KW_CFG_MMC_DMA` | bool | 0 or 1 | 0 | The DMA engine inside the eMMC host (IDMAC, ADMA2) for aligned buffers, on nodes with kw,internal-dma. Cost when on: DW MSHC about 410 / 360 B of code (Cortex-M0 / M3) and 136 B of RAM, DWC_mshc about 230 / 240 B and 40 B, more with a data cache. |
+| `KW_CFG_EMMC_CACHE` | bool | 0 or 1 | 0 | The write cache of the eMMC device is switched on. kw_emmc_sync() flushes it (up to 30 s), suspend and kw_emmc_quiesce(), too; data that is lost all the same is reported once. About 200 B of code. |
+| `KW_CFG_EMMC_ERASE` | bool | 0 or 1 | 0 | kw_emmc_erase(): trim and discard. About 260 B of code. |
+| `KW_CFG_EMMC_RELIABLE` | bool | 0 or 1 | 0 | kw_emmc_write_reliable(); and kw_part_write() of a single block is a reliable write (the block holds the old or the new data after a loss of power). About 60 B of code. |
+| `KW_CFG_EMMC_SLEEP` | bool | 0 or 1 | 0 | kw_pm_suspend() puts the eMMC device to sleep (CMD5). About 90 B of code. |
+| `KW_CFG_EMMC_POWER_OFF_NOTIFY` | bool | 0 or 1 | 0 | The eMMC device is told before its power goes away: on suspend and in kw_emmc_quiesce(). About 170 B of code. |
+| `KW_CFG_POSIX` | bool | 0 or 1 | 0 | POSIX-named calls for user programs (kw/posix.h). Not implemented yet: must be 0. |
+| `KW_CFG_POSIX_FILES` | int | 0..8 | 2 or 0 (depends on other options) | Files that open() can have open at the same time, for all programs and the firmware together. 0: only the descriptors 0, 1 and 2, the console. |
+| `KW_CFG_POSIX_TIER2` | bool | 0 or 1 | 0 | The less common calls: perror fsync fstat isatty strtol strtoul atoi strrchr strnlen, with files also mkdir rmdir rename. |
+| `KW_CFG_POSIX_THREADS` | bool | 0 or 1 | 0 | Threads, mutexes, condition variables and semaphores for programs: pthread.h, sched.h, semaphore.h. |
+| `KW_CFG_POSIX_DIR` | bool | 0 or 1 | 0 | Reading of directories: dirent.h. |
 | `KW_CFG_FMT_LL` | bool | 0 or 1 | 0 | 64-bit conversions (%lld %llu %llx) in kw_vfmt(), the formatter of the shell and of printf(). About 240 bytes of code (Cortex-M0; 130 on Cortex-M3) and 72 bytes of stack. |
+| `KW_CFG_BOOT` | bool | 0 or 1 | 0 or 1 (depends on other options) | Start from the information block that the stage before the firmware leaves at the base of data RAM (component boot, kw/boot.h): cores that wait, clock, requests between two starts. 0: for a chip without such a stage; the image then looks for every core it is built for. |
+| `KW_CFG_BOOT_REQUIRE_INFO` | bool | 0 or 1 | 0 | A start without a valid information block ends in kw_fatal_hook(6). 0: the firmware runs, on core 0 alone. |
+| `KW_CFG_BOARD_CLOCK_INIT` | bool | 0 or 1 | 0 | The board defines kw_board_clock_init() (kw/board_clock.h), and every start calls it. 0: the firmware runs with the clocks it finds. |
 | `KW_CFG_BOOT_VERSION` | int | 0..4294967295 | 0u | Version of the firmware in the header of its image file (IMAGE.img). A later release has a higher number: loaders prefer it and the updater refuses a lower one. 0: none, the build makes no image file. |
 | `KW_CFG_BOOT_MIN_BL1` | int | 0..4294967295 | 0u | Image header: lowest version of the BL1 that may load this firmware. 0: any BL1, and the ROM may start the firmware directly; a firmware that must not run without a BL1 says at least 1. |
 | `KW_CFG_BOOT_MIN_ROM` | int | 0..65535 | 0 | Image header: lowest version of the ROM code that this firmware runs with. 0: any. |

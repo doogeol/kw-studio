@@ -39,7 +39,7 @@
 3. 코어마다 자기 NVIC와 SysTick이 있다. 모든 코어가 SysTick을 켠다. 시간 진행과 타이머는 `KW_CFG_TICK_CORE`(기본 0번)만 처리하고, 나머지 코어의 틱은 라운드로빈 계산에만 쓴다.
 4. 코어 간 인터럽트(IPI): 다른 코어에 인터럽트를 거는 수단이 있어야 한다. 코어당 인터럽트 선 하나면 충분하다 (부탁할 일은 커널이 메모리로 전달).
 5. 자기 코어 번호를 알 수 있어야 한다. 시작할 때는 레지스터 하나를 읽는다. 그다음에는 같은 레지스터를 읽거나, 그것이 느리거나 불확실하면 지금 쓰는 핸들러 스택의 주소로 안다 (`KW_SOC_CORE_ID_FROM_MSP`).
-6. 0번이 아닌 코어는 리셋 뒤에 ROM이나 이 이미지의 시작 코드에서 기다린다. 펌웨어는 데이터 RAM의 맨 앞에 있는 공유 블록(`kw/boot_share.h`)의 문으로 하나씩 풀어 준다. 이전 부팅이 RAM에 남긴 값으로는 풀리지 않는다.
+6. 0번이 아닌 코어는 리셋 뒤에 ROM이나 이 이미지의 시작 코드에서 기다린다. 펌웨어는 데이터 RAM의 맨 앞에 있는 공유 블록(`kw/boot_share.h`)의 문으로 하나씩 풀어 준다. 이전 부팅이 RAM에 남긴 값으로는 풀리지 않는다. 기다리는 코어가 몇인지는 ROM이 같은 블록에 적어 둔 정보로 안다 (`kw/boot.h`). 그 정보가 없으면(디버거로 올렸을 때) 0번 코어만 돈다. 그런 ROM이 없는 칩의 펌웨어는 `KW_CFG_BOOT=0`으로 빌드한다.
 7. `VTOR`가 없는 Cortex-M0에서는 ROM이 예외를 받아, 같은 블록의 첫 단어가 가리키는 벡터 표로 넘겨 준다 (`KW_CFG_VECTOR_MODE`).
 8. FPU가 있는 CPU 종류로 빌드하면 FPU 레지스터도 스레드 문맥에 든다. FPU를 쓴 스레드만 저장한다. `KW_CFG_FPU=0`이면 FPU를 켜지 않는다.
 
@@ -53,10 +53,12 @@ include/kw/device.h     드라이버 모델. reg.h(레지스터), drv_os.h(잠�
                         dma_map.h(DMA 버퍼), partition.h와 함께 드라이버가 쓰는 헤더
 include/kw/kw_export.h  모듈에 내보내는 함수의 줄(KW_EXPORT)과 묶음
 include/kw/arch/        CPU 특수 레지스터 (아키텍처, SoC, 보드 코드용)
+include/kw/posix.h      POSIX 계층의 호출. posix_abi.h(프로그램과 약속한 숫자와 구조), heap_impl.h(프로그램 안의 malloc)
 kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출,
                         데이터 패싱(kw_ipc.c), 힙(kw_heap.c), 워크큐(kw_work.c)
 arch/arm/               Cortex-M 포트: 시작 코드, 벡터 표, 문맥 전환, 인터럽트 선, 폴트, 스택 가드, 캐시
 arch/sim/               PC 시뮬레이션: 커널 포트(pthread), 드라이버를 시험하는 가짜 레지스터 버스(kw_sim_bus.c)
+subsys/boot/            시작: ROM이나 로더가 남긴 정보 블록 읽기, 다음 시작에 할 요청 (kw/boot.h)
 subsys/fw/              이벤트 프레임워크
 subsys/module/          동적 모듈 로더
 subsys/shell/           마이크로 쉘
@@ -70,8 +72,9 @@ arch/common/            링커 스크립트 틀(image.ld.in), 원자 연산과 �
 arch/riscv/             RISC-V(RV32, 머신 모드) 포트. 어셈블도 실행도 해 보지 못했다
 soc/<칩>/               칩: soc.cmake, 하드웨어 기술(soc.dtsi), 레지스터와 훅(kw_soc.h, kw_soc_asm.inc, soc_*.c)
 boards/<보드>/          보드: board.cmake, 하드웨어 기술(board.dts), 크기 한도(budgets.conf)
-lib/libc/               이미지에 들어가는 문자열 함수
+lib/libc/               이미지에 들어가는 문자열 함수와 숫자 변환(strtol)
 lib/libgcc/             모듈이 펌웨어와 함께 쓰는 컴파일러 도움 함수의 내보내기 줄
+lib/posix/              사용자 프로그램이 쓰는 표준 헤더(include/). 호출 자체는 아직 구현하지 않았다
 lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h), 문자열 서식 (kw/fmt.h)
 samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제
 samples/modhost/        모듈을 받는 펌웨어 예제
@@ -139,9 +142,12 @@ cmake --build build/ref_m3-make --target size-report
 | `kw_soc_ipi_send(core)`, `kw_soc_ipi_ack()` | 대상 코어의 IPI 선을 올리기, 받은 코어의 선을 내리기 | 코어가 둘 이상 |
 | `void kw_soc_core_release(uint32_t core)` | 하드웨어가 리셋으로 붙잡아 둔 코어를 풀기 | 그런 칩 |
 | `void kw_soc_early_init(void)` | `main()` 전에 0번 코어가 할 일 | 선택 |
+| `kw_soc_reset()` | 칩 전체를 리셋하기 | RISC-V. Cortex-M은 표준 레지스터로 한다 |
 | `KW_SOC_HAS_MPU`, `KW_SOC_HAS_GLOBAL_MONITOR`, `KW_SOC_HAS_SHARED_COUNTER` | 스택 가드, `KW_ATOMIC_NATIVE`, 틱리스가 묻는 하드웨어 사실 | 그 기능을 쓸 때 |
 
 보드의 설정은 `board.cmake`에 적는다: `KW_CFG_NUM_CORES`, `KW_CFG_CPU_HZ`, `KW_CFG_TICK_HZ`.
+
+보드가 PLL이나 클럭 트리를 맞춰야 하면 `KW_CFG_BOARD_CLOCK_INIT=1`로 하고 `kw_board_clock_init()`을 만든다 (`kw/board_clock.h`). 펌웨어는 앞 단계가 클럭을 어떻게 해 두었든 시작할 때마다 이 함수를 부른다. 함수가 없는 보드는 받은 클럭 그대로 돈다. 정보 블록에 적힌 CPU 클럭이 `KW_CFG_CPU_HZ`와 다르면 `kw_fatal_hook(6, NULL)`로 멈춘다.
 
 시작 순서는 어느 보드나 같다. `main()`은 0번 코어에서만 돌고, 마지막 줄 전에는 어느 코어에서도 스레드가 돌지 않는다.
 
@@ -216,6 +222,7 @@ void UART_IRQHandler(void) { kw_work_submit(&kw_sys_workq, &rx_work); }
 | 메시지 큐 | `kw_msgq_init` `send` `recv` | `KW_NO_WAIT`일 때 가능 |
 | 메모리 풀 | `kw_pool_init` `alloc` `free` | 가능 |
 | 타이머 | `kw_timer_init` `start` `stop` (콜백은 틱 ISR 문맥) | 가능 |
+| 모듈 로더용 정리 | `kw_timer_purge_range` `kw_work_purge_range` `kw_thread_scan_range` (주소 범위 안의 타이머, 작업, 스레드를 없애고 남은 것을 센다. `KW_CFG_MODULES`) | 불가 |
 
 스레드 생성 시 `affinity`로 실행 가능한 코어를 비트마스크로 지정한다 (`KW_AFFINITY_ANY`, `KW_CORE(n)`).
 
@@ -249,7 +256,7 @@ kw_thread_create(&t, "ctrl", ctrl_main, NULL, stack, sizeof(stack),
 
 - 대기 중인 스레드를 정지시키면 대기는 계속되고, 깨어나는 순간 `SUSPENDED`가 된다 (`suspend_pending`으로 표시).
 - `kw_thread_join`은 대상의 문맥이 완전히 내려간 뒤에 반환하므로, 반환 후 스택과 TCB를 재사용해도 안전하다.
-- `kw_thread_list`로 전체 스레드의 상태, 우선순위, 실행 코어, 허용 코어, 스택 여유, 전환 횟수, 코어 이동 횟수, 실행 틱을 한 번에 얻는다. 현황판이나 디버그 셸에 그대로 쓸 수 있다.
+- `kw_thread_list`로 전체 스레드의 상태, 우선순위, 실행 코어, 허용 코어, 스택 여유, 전환 횟수, 코어 이동 횟수, 실행 틱을 한 번에 얻는다. 이름은 15자까지 복사해 오고, 목록을 만드는 동안 스레드가 끝나도 된다. 현황판이나 디버그 셸에 그대로 쓸 수 있다.
 
 ## 코어 이동
 

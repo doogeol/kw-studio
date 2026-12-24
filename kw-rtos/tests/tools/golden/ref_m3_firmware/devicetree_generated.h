@@ -81,6 +81,9 @@ extern const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES];
 #define KW_DT_CLASS_HWLOCK   0
 #define KW_DT_CLASS_TEST     0
 
+/* Highest DMA channel that an enabled node names in its dmas property + 1. */
+#define KW_DT_DMA_SLOTS 1
+
 /* Interrupt line -> its device (NULL: none), and its priority (0 = most urgent).
  * KW_DT_NUM_IRQS is in devicetree_facts.h. */
 extern const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS];
@@ -142,8 +145,8 @@ extern const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND];
 enum kw_dt_storage {
     KW_STORAGE_NOR0,      /* /soc/spi@40004000/flash@0 */
     KW_STORAGE_EMMC_DW,   /* /soc/mmc@40005000 */
-    KW_DT_NUM_STORAGE
 };
+#define KW_DT_NUM_STORAGE 2
 extern const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE];
 /* Class of each of them (KW_CLASS_*): which class function reaches it. */
 extern const uint8_t kw_storage_class[KW_DT_NUM_STORAGE];
@@ -154,8 +157,8 @@ enum kw_dt_partition {
     KW_PART_FW_A,
     KW_PART_FW_B,
     KW_PART_FS,
-    KW_DT_NUM_PARTITIONS
 };
+#define KW_DT_NUM_PARTITIONS 5
 extern const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS];
 
 #endif /* KW_CFG_DRIVER_MODEL */

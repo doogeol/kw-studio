@@ -49,9 +49,26 @@ kw_reset:
     la    t1, __kw_shared_end
     call  fill_zero                     # lock words: no other core runs this image yet
     call  kw_rv_hart_init               # not earlier: the trap entry needs the record
+#if KW_CFG_BOOT
+    call  kw_boot_init                  # information block and request, before anything depends on them
+#if KW_CFG_BOOT_REQUIRE_INFO
+    bnez  a0, unfit
+#endif
+#endif
     call  kw_soc_early_init
+#if KW_CFG_BOARD_CLOCK_INIT
+    call  kw_board_clock_init           # at every start: an earlier stage may have left any clock tree
+    bnez  a0, unfit
+#endif
     call  main                          # does not return
     j     .
+#if (KW_CFG_BOOT && KW_CFG_BOOT_REQUIRE_INFO) || KW_CFG_BOARD_CLOCK_INIT
+unfit:
+    li    a0, 6
+    li    a1, 0
+    call  kw_fatal_hook
+    j     .
+#endif
     .size kw_reset, . - kw_reset
 
     .type fill_zero, @function

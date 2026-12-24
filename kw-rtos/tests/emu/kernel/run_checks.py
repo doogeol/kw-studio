@@ -10,6 +10,9 @@
     absent=<core>   that core never leaves reset
     slow=<core>     that core answers at start, but then stands still for 50000 steps on its way into the kernel
     cell=open       the hardware lock lets everybody in
+    block=<field>:<value>[,...]     the information block that the image finds differs from that of the stub in these
+                    fields: version, cores, flags, bl1_how, fw_how, clk_hz; the CRC fits, unless crc is among them
+    resets=<n>      the firmware asks for n resets; each one starts the chip from the stub again, the RAM stays
     exit=<code>     exit code that the firmware must write (default 0); exit=any: it need not end
     expect=<symbol>:<value>[,...]   32-bit variables of the firmware and the values they must have at the end; <symbol>
                     may be an array element, a[1]; the value + means "not 0"
@@ -22,7 +25,7 @@ import sys
 
 from kwrun import EmuError, GATES, GATE_SIZE, GO, TEST_LINE, Board, Image, verdict
 
-NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'absent', 'slow', 'cell', 'exit', 'expect', 'steps')
+NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'absent', 'slow', 'cell', 'block', 'resets', 'exit', 'expect', 'steps')
 
 
 def signed(value):
@@ -68,13 +71,23 @@ def main(args):
         m.at(1, watch)
     if 'absent' in options:
         m.cores[int(options['absent'])].halted = True
+    resets = 0
+    if 'resets' in options:
+        def again(machine):
+            nonlocal resets
+            resets += 1
+            machine.reset()
+        m.on_sysreset = again
     try:
+        if 'block' in options:
+            m.change_info(**{n: int(v, 0) for n, v in (x.split(':') for x in options['block'].split(','))})
         why = m.run(number['steps'])
     except EmuError as e:
         why = f'EmuError {str(e)[:1800]}'
     good = why == 'max_steps' or why == 'exit' if options.get('exit') == 'any' else \
         m.exit_code == int(options.get('exit', '0'), 0)
-    seen = []
+    good = good and resets == int(options.get('resets', '0'))
+    seen = [f'{resets} resets'] if 'resets' in options else []
     for item in filter(None, options.get('expect', '').split(',')):
         name, index, value = re.fullmatch(r'(\w+)(?:\[(\d+)\])?:(\+|-?\w+)', item).groups()
         have = m.var(name, int(index or 0))

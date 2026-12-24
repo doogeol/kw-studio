@@ -7,7 +7,9 @@
 #     [MODULES <driver>...])      drivers that are loadable modules
 #
 # Writes <build>/images/<set>/gen/devicetree_{facts.h,generated.h,generated.c,generated.cmake,generated.json}
-# and devicetree_report.txt; once per build tree <build>/gen/include/kw/class.h and kw/dtcfg/<driver>.h.
+# and devicetree_report.txt; once per build tree <build>/gen/include/kw/class.h and kw/dtcfg/<driver>.h. A driver with a
+# table of child nodes has a kw/dtcfg/<driver>.h in the first directory, too, with the largest table of the set: that
+# directory stands first in KW_DT_INCLUDE_DIRS.
 # Sets in the caller's scope: KW_DT_GEN_DIR, KW_DT_INCLUDE_DIRS and every variable of KW_DT_VARIABLES.
 # Needs KW_ROOT, KW_ROOTS, KW_SOC_DIRS, KW_PYTHON, KW_CPU_COMPATIBLE, CMAKE_C_COMPILER; optional KW_EXTRA_BINDINGS
 # (binding directories beside dts/bindings). doc/devicetree.md describes the source files.

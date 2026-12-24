@@ -1,0 +1,23 @@
+# What isolated programs may do with the exports of the kernel (KW_CFG_USERSPACE; the format is in scripts/kwgate.py --help).
+# Denied: most of these functions take the address of a kernel object, and the memory of a program is no place for one: the
+# kernel would follow the links in it. The others need the rights of the kernel or are part of the same interface. A program
+# has the names of the POSIX layer instead.
+
+# kernel/kw_kernel.c
+deny kw_tick_get kw_uptime_ms kw_irq_lock kw_irq_unlock kw_is_in_isr kw_spin_lock kw_spin_unlock
+deny kw_thread_create kw_thread_self kw_thread_yield kw_thread_sleep kw_thread_join kw_thread_exit
+deny kw_thread_notify kw_thread_notify_wait kw_timer_init kw_timer_start kw_timer_stop kw_timer_status_get
+deny kw_timer_status_sync
+
+# kernel/kw_sync.c
+deny kw_sem_init kw_sem_take kw_sem_give kw_mutex_init kw_mutex_lock kw_mutex_unlock kw_cond_init kw_cond_wait
+deny kw_cond_signal kw_cond_broadcast kw_evt_init kw_evt_set kw_evt_clear kw_evt_wait kw_msgq_init
+deny kw_msgq_send kw_msgq_recv kw_msgq_count kw_msgq_peek kw_msgq_purge kw_pool_init kw_pool_alloc
+deny kw_pool_free
+
+# kernel/kw_ipc.c
+deny kw_queue_init kw_queue_append kw_queue_prepend kw_queue_get kw_queue_peek kw_queue_remove
+deny kw_queue_is_empty kw_pipe_init kw_pipe_write kw_pipe_read
+
+# kernel/kw_heap.c
+deny kw_heap_init kw_heap_alloc kw_heap_free

@@ -51,6 +51,10 @@ static inline void kw_arch_dcache_invalidate(void *addr, uint32_t len) { (void)a
  * loader may replace it to see the calls. Thread context. */
 void     kw_arch_code_sync(const void *addr, uint32_t len);
 
+/* Weak: no ROM starts the simulated chip again, so the program ends as a failure. The test of a caller replaces it and
+ * leaves with longjmp(). */
+void     kw_arch_reset(void) __attribute__((noreturn));
+
 /* Tickless: a virtual clock shared by all simulated cores. */
 uint64_t kw_arch_clock_ticks(void);
 void     kw_arch_alarm_set(uint64_t tick);

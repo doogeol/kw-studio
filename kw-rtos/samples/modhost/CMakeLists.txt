@@ -15,6 +15,7 @@ kw_component(modhost_app SOURCES main.c ${KW_ROOT}/arch/arm/kw_arm_boot.c)
 kw_add_objects(modhost
   COMPONENTS kernel fw work fs littlefs module shell fmt arch_kernel arch_common modhost_app
   PIN        ${KW_PINS_ONE_CORE}
+  CONFIG     KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1
   DTS        none)
 foreach(key OBJECTS TARGETS FLAGS INCLUDES)
   get_property(${key} GLOBAL PROPERTY KW_SET_modhost_${key})

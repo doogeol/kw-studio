@@ -29,7 +29,8 @@ struct kw_sim_env {
     int  (*req_get)(void *host, uint32_t req);
 };
 
-/* What the host calls. off: byte offset in the register block; width: 1, 2 or 4 bytes, off a multiple of it. */
+/* What the host calls. off: byte offset in the register block; width: 1, 2 or 4 bytes, off a multiple of it. A model
+ * without registers, which only other models reach (link below), has neither read nor write. */
 struct kw_sim_model_ops {
     uint32_t (*read)(void *model, uint32_t off, uint32_t width);    /* value in the low bits */
     void     (*write)(void *model, uint32_t off, uint32_t width, uint32_t value);
@@ -40,14 +41,14 @@ struct kw_sim_model_ops {
 struct kw_sim_model_cfg {
     uint32_t irq[4];                /* interrupt lines */
     uint32_t param[8];              /* model specific */
-    void    *link[2];               /* other models, e.g. the card behind a host controller */
+    void    *link[2];               /* objects of other models, e.g. the card behind a host controller; they exist already */
 };
 
 /* One per model, exported as <name>_model_desc. */
 struct kw_sim_model_desc {
     const char *name;
     uint32_t size;                  /* bytes of one model object */
-    const struct kw_sim_model_ops *ops;
+    const struct kw_sim_model_ops *ops;     /* NULL: neither registers nor a tick */
     /* Power-on state of `size` bytes at model, whatever they held. env must stay valid, cfg only during the call. */
     void (*init)(void *model, const struct kw_sim_env *env, const struct kw_sim_model_cfg *cfg);
 };

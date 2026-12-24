@@ -277,6 +277,8 @@ static void test_stub(void)
     CHECK(kw_stub_isr_count() == 1 && kw_irq_spurious_line == 7);       /* no device: the core has shut the line */
     kw_spin_unlock(&lock, 0);
     CHECK(kw_sim_violations == 2);
+    kw_sim_violations = 0;
+    CHECK(kw_thread_sleep(KW_FOREVER) == KW_OK && kw_sim_violations == 1);     /* nobody wakes it: reported, not endless */
 }
 
 static void test_regfile(void)

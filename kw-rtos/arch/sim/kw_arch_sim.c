@@ -213,6 +213,13 @@ void kw_arch_ipi(uint32_t core) { __atomic_store_n(&ipi_line[core], 1, __ATOMIC_
 
 __attribute__((weak)) void kw_arch_code_sync(const void *addr, uint32_t len) { (void)addr; (void)len; }
 
+__attribute__((weak)) void kw_arch_reset(void)
+{
+    printf("kw_arch_reset(): the simulated chip was reset\n");
+    fflush(stdout);
+    abort();
+}
+
 void kw_arch_idle(void)
 {
 #if KW_CFG_TICKLESS
@@ -267,17 +274,37 @@ static void *core_main(void *arg)
     return NULL;
 }
 
+static void core_start(uint32_t core)           /* once per core, whoever asks */
+{
+    static uint32_t started;
+    pthread_t pt;
+
+    if (started & (1u << core))
+        return;
+    started |= 1u << core;
+    if (pthread_create(&pt, NULL, core_main, (void *)(intptr_t)core) != 0)
+        abort();
+    pthread_detach(pt);
+}
+
+#if KW_CFG_NUM_CORES > 1
+uint32_t kw_arch_start_secondaries(void)
+{
+    uint32_t i;
+
+    for (i = 1; i < KW_CFG_NUM_CORES; i++)
+        core_start(i);
+    return KW_CORE_MASK_ALL;
+}
+#endif
+
 void kw_sim_boot(uint32_t ncores)
 {
     uint32_t i;
     sim_ncores = ncores;
     sim_boot_us = host_us();
-    for (i = 0; i < ncores; i++) {
-        pthread_t pt;
-        if (pthread_create(&pt, NULL, core_main, (void *)(intptr_t)i) != 0)
-            abort();
-        pthread_detach(pt);
-    }
+    for (i = 0; i < ncores; i++)
+        core_start(i);
     /* Wait until every core is online. */
     for (;;) {
         uint32_t n = 0;

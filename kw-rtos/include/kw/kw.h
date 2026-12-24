@@ -93,6 +93,8 @@ typedef struct kw_thread {
     uint64_t run_cycles;         /* CPU time, in port cycle units */
     uint32_t notify_bits;        /* pending direct notifications */
     uint8_t sched_lock;          /* kw_sched_lock() nesting */
+    uint8_t abort_req;           /* kw_thread_scan_range() asks it to end as soon as it owns no mutex */
+    uint16_t mutexes;            /* mutexes it owns, contended or not */
     void *user_data;             /* kw_thread_set_data() */
     void *poll_ev;               /* events registered by kw_poll() */
     uint32_t poll_n;
@@ -114,12 +116,13 @@ enum kw_thread_state {
     KW_THREAD_SLEEPING           /* reported only: blocked on time alone */
 };
 
-/* Bytes of a copy of a thread's name, the final 0 included. A longer name is cut. */
+/* Bytes of a copy of a thread's name, the final 0 included. A longer name is cut. All kernel calls that report a
+ * name copy it: the string itself may lie in a module that is unloaded meanwhile. */
 #define KW_THREAD_NAME_LEN 16
 /* A copy of what the kernel knows about a thread: kw_thread_get_info(), kw_thread_list(). */
 typedef struct kw_thread_info {
-    const kw_thread_t *thread;
-    const char *name;
+    const kw_thread_t *thread;   /* its address, as an identity: the thread may be gone later */
+    char name[KW_THREAD_NAME_LEN];          /* a copy, cut to fit; "" for a thread without a name */
     uint8_t state;               /* enum kw_thread_state */
     uint8_t prio, base_prio;
     uint8_t cpu;                 /* core it runs on, else the last one (0xFF: none yet) */
@@ -136,7 +139,7 @@ typedef struct kw_thread_info {
 typedef struct kw_core_info {
     uint8_t online;              /* it has started scheduling */
     const kw_thread_t *current;  /* NULL when idle */
-    const char *current_name;    /* "idle" when idle */
+    char current_name[KW_THREAD_NAME_LEN];  /* a copy, cut to fit; "idle" when idle */
     uint32_t switches;           /* context switches performed on this core */
     uint32_t ready;              /* threads waiting in this core's run queue */
     kw_tick_t idle_ticks;        /* ticks spent in the idle thread */
@@ -219,6 +222,10 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg);
  *      record)
  *   5  the chip lacks what the image was built for: atomic operations between
  *      cores, an MPU, or the core that takes the ticks or the device interrupts
+ *   6  the start does not fit the image: no information block although
+ *      KW_CFG_BOOT_REQUIRE_INFO asks for one, one that names more cores than the
+ *      devicetree or a CPU clock other than KW_CFG_CPU_HZ (kw/boot.h), or the
+ *      clock hook of the board has failed (kw/board_clock.h)
  * thread: the thread concerned, or NULL. Any context; the kernel lock may be
  * held, so it must not call the kernel. */
 void kw_fatal_hook(int code, kw_thread_t *thread);
@@ -302,7 +309,9 @@ int kw_thread_state(const kw_thread_t *t);
  * of the stack takes time in proportion to it. */
 int kw_thread_get_info(const kw_thread_t *t, kw_thread_info_t *info);
 /* Snapshot of all live threads, at most `max`; returns the number written to
- * buf. No thread may end during the call. Thread context. */
+ * buf. Threads may end meanwhile: the fields are read in one moment, and then
+ * the unused part of each stack in short steps, for a thread that has ended as
+ * far as it was counted. Thread context. */
 uint32_t kw_thread_list(kw_thread_info_t *buf, uint32_t max);
 /* Bytes of the stack that were never touched (high-water mark). Any context. */
 uint32_t kw_thread_stack_unused(const kw_thread_t *t);
@@ -472,8 +481,9 @@ int kw_timer_stop(kw_timer_t *t);
 /* Expirations since the last call (resets the count). Any context. */
 uint32_t kw_timer_status_get(kw_timer_t *t);
 /* Block until the timer expires at least once (or is stopped); returns the
- * expiration count and resets it. Returns at once if the count is not 0, if the
- * timer does not run, and where blocking is not allowed. Thread context. */
+ * expiration count and resets it. Of several waiters the most urgent gets the
+ * count, the others 0. Returns at once if the count is not 0, if the timer does
+ * not run, and where blocking is not allowed. Thread context. */
 uint32_t kw_timer_status_sync(kw_timer_t *t);
 
 /* ---- queue / FIFO / LIFO (pointer passing, unbounded) ------------------ */
@@ -646,6 +656,29 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout);
 /* Give a block back; NULL does nothing. Something that is not an allocated block
  * ends in kw_fatal_hook(3). Time as for kw_heap_alloc(). Any context. */
 void kw_heap_free(kw_heap_t *h, void *ptr);
+
+#if KW_CFG_MODULES
+/* ---- for the module loader: clean up a memory range [lo, hi) ----------- */
+/* Number of threads that still have to do with the range:
+ *   - those whose control block or stack lies in it, until they are both dead
+ *     and off their core;
+ *   - other threads inside a blocking call on an object in it: still waiting,
+ *     or woken (or timed out) and not yet back from the kernel's last access to
+ *     the object.
+ * flags bit 0: end those of the first kind, never the caller. A thread that owns
+ * a mutex, contended or not, is not ended before it has released it, and one
+ * that runs on another core a moment later. So repeat the call every tick until
+ * it returns 0. The other bits are 0.
+ * Not seen: a thread that owns a mutex or a read-write lock of the range, or
+ * that calls an object of the range without waiting. Thread context. */
+uint32_t kw_thread_scan_range(uintptr_t lo, uintptr_t hi, uint32_t flags);
+/* On return no timer whose object or callback lies in the range is armed, and no
+ * callback of the range runs on any core. Returns the number of timers stopped.
+ * Threads that waited for one of them in kw_timer_status_sync() are woken and do
+ * not touch it again. Thread context; spins while timer callbacks run on other
+ * cores. */
+uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi);
+#endif
 
 #ifdef __cplusplus
 }

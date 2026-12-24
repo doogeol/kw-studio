@@ -342,7 +342,8 @@ DATA, LOAD, BSS, SHARED = 0x20000F00, 0x10008000, 0x20000FE0, 0x20003000
 IDLE_TOP = 0x20008100
 SYMBOLS = {'kw_arch_hstack': HSTACK, 'kw_rv_harts': HARTS, '__kw_data_start': DATA, '__kw_data_end': DATA + 32, '__kw_data_load': LOAD,
            '__kw_bss_start': BSS, '__kw_bss_end': BSS + 256, '__kw_shared_start': SHARED, '__kw_shared_end': SHARED + 64}
-C_FUNCTIONS = ('main', 'kw_rv_trap_c', 'kw_sched_swap', 'kw_idle_loop', 'kw_kernel_start', 'kw_arch_atomic_selftest', 'kw_soc_early_init')
+C_FUNCTIONS = ('main', 'kw_rv_trap_c', 'kw_sched_swap', 'kw_idle_loop', 'kw_kernel_start', 'kw_arch_atomic_selftest', 'kw_soc_early_init',
+               'kw_boot_init', 'kw_board_clock_init', 'kw_fatal_hook')
 SYMBOLS.update({name: 0x1000 + 16 * i for i, name in enumerate(C_FUNCTIONS)})
 GATES = 0x20000000 + 48
 STOP, SEEN, GO = 0x53544F50, 0x5345454E, 0x474F4F4F
@@ -535,7 +536,7 @@ class FrontEnd(unittest.TestCase):
 
     def test_c_files(self):
         files = [os.path.join(d, f) for d in ('arch/riscv', 'arch/common', 'kernel') for f in sorted(os.listdir(os.path.join(ROOT, d)))
-                 if f.endswith('.c')] + ['subsys/fw/kw_fw.c']
+                 if f.endswith('.c')] + ['subsys/fw/kw_fw.c', 'subsys/boot/kw_boot.c']
         self.assertGreater(len(files), 12)
         for march, defines in self.CONFIGS:
             for file in files:
@@ -578,8 +579,10 @@ class Text(unittest.TestCase):
             self.assertEqual(p.code[base + 4 * i], ('j', [p.labels['kw_rv_trap']]))
         self.assertRegex(text(), r'\.option norvc\s+kw_rv_trap_table:')         # a compressed jump would move the slots
 
-    def boot(self, source, number, **defines):
-        """A hart at kw_reset.  Its C functions note their name and stop it, except those that return."""
+    def boot(self, source, number, results=()):
+        """A hart at kw_reset.  Its C functions note their name and stop it, except those that return: 0, or what `results`
+        says for the name."""
+        results = dict(results)
         p, mem, rng = program(source), Memory(), random.Random(number)
         for i in range(8):
             mem.set_word(LOAD + 4 * i, 0x1000 + i)
@@ -588,10 +591,12 @@ class Text(unittest.TestCase):
         def note(name, back):
             def function(h):
                 seen.append((name, h.x['a0'], h.x['sp']))
-                if not back:
-                    h.pc = 0
+                if back:
+                    return results.get(name, 0) & M32
+                h.pc = 0
             return function
-        calls = {SYMBOLS[n]: note(n, n in ('kw_soc_early_init', 'kw_arch_atomic_selftest')) for n in C_FUNCTIONS}
+        calls = {SYMBOLS[n]: note(n, n in ('kw_soc_early_init', 'kw_arch_atomic_selftest', 'kw_boot_init', 'kw_board_clock_init'))
+                 for n in C_FUNCTIONS}
         h = Hart(p, mem, number, calls, rng)
         h.pc = p.labels['kw_vectors']
         return p, mem, h, seen
@@ -603,7 +608,7 @@ class Text(unittest.TestCase):
             h.csr[0x300] = MIE
             h.run(lambda: h.pc == 0)
             top = HSTACK + HSTACK_SIZE
-            self.assertEqual([(n, sp) for n, _, sp in seen], [('kw_soc_early_init', top), ('main', top)])
+            self.assertEqual([(n, sp) for n, _, sp in seen], [('kw_boot_init', top), ('kw_soc_early_init', top), ('main', top)])
             self.assertEqual((h.x['tp'], h.csr[0x300] & MIE, h.csr[0x304]), (HARTS, 0, 0))
             self.assertEqual(h.csr[0x305], p.labels['kw_rv_trap_table'])
             self.assertEqual([mem.word(DATA + 4 * i) for i in range(8)], [0x1000 + i for i in range(8)])
@@ -613,6 +618,24 @@ class Text(unittest.TestCase):
                 self.assertNotIn(start - 1, mem)
             on = 'KW_CFG_RISCV_SMRNMI' in defines
             self.assertEqual((h.csr[0x744], h.csr[0x310]), (8, 0) if on else (0, 0x400))
+
+    def test_start_that_does_not_fit(self):
+        """The information block, then the chip, then the clocks of the board; what fails ends in kw_fatal_hook(6, NULL)."""
+        info, early, hook, fatal = 'kw_boot_init', 'kw_soc_early_init', 'kw_board_clock_init', 'kw_fatal_hook'
+        need, clock = {'KW_CFG_BOOT_REQUIRE_INFO': 1}, {'KW_CFG_BOARD_CLOCK_INIT': 1}
+        for defines, results, want in (({'KW_CFG_BOOT': 0}, {}, [early, 'main']),
+                                       ({}, {info: -11}, [info, early, 'main']),
+                                       (need, {}, [info, early, 'main']),
+                                       (need, {info: -11}, [info, fatal]),
+                                       (clock, {}, [info, early, hook, 'main']),
+                                       (clock, {hook: -13}, [info, early, hook, fatal]),
+                                       ({'KW_CFG_BOOT': 0, **clock}, {hook: -13}, [early, hook, fatal]),
+                                       ({**need, **clock}, {info: -11, hook: -13}, [info, fatal])):
+            _, _, h, seen = self.boot(text(**defines), 0, results)
+            h.run(lambda: h.pc == 0)
+            self.assertEqual([n for n, _, _ in seen], want, defines)
+            if want[-1] == fatal:
+                self.assertEqual((seen[-1][1], h.x['a1']), (6, 0))
 
     def test_start_of_another_core(self):
         """The gate of kw/boot_share.h: what an earlier boot has left there releases nobody."""

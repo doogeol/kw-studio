@@ -464,7 +464,9 @@ static int unbind(uintptr_t lo, uintptr_t hi)
 
         if (!bound_in(dev, lo, hi))
             continue;
-        kw_core_lines_off(dev);                     /* waits for a running handler */
+        /* Waits for a running handler. In a class with a lock a thread without a reference may still be blocked in
+         * kw_drv_wait(): it sees that the lines are off and polls, and remove() waits for it at the lock. */
+        kw_core_lines_off(dev);
         if (dev->drv->remove != NULL)
             dev->drv->remove(dev);
         detach(dev);

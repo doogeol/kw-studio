@@ -29,6 +29,15 @@ void kw_drv_sleep(uint32_t us);
 typedef kw_mutex_t kw_drv_mutex_t;
 /* Creates the mutex: once, in probe(). Thread or boot. */
 static inline void kw_drv_mutex_init(kw_drv_mutex_t *m)   { kw_mutex_init(m); }
+/* The same for a mutex that threads take WITHOUT a reference on the device: the lock of a class core, in the part of the
+ * device's data that every driver of the class has at the same place. Such a thread may still wait for it, or already own
+ * it, when a loadable driver has been removed and the next one is probed. So it is created by the first probe() of the
+ * device only, which finds the memory zeroed, and lives as long as the firmware. Thread or boot. */
+static inline void kw_drv_mutex_init_once(kw_drv_mutex_t *m)
+{
+    if (m->waitq.next == NULL)
+        kw_mutex_init(m);
+}
 /* Takes the mutex and waits for it as long as needed. KW_OK: the caller owns it. KW_EISR: it does NOT, because the mutex
  * is taken and the caller may not block (interrupts masked, spinlock held). The result must be used. Thread, or boot
  * where nobody else holds it. */
@@ -53,8 +62,8 @@ struct kw_drv_wait {
     volatile uint8_t done;
 };
 #define KW_NOTIFY_DRV 0x80000000u       /* thread notification bit 31: reserved for kw_drv_wait() */
-/* Number of waits that ended by the last look at the hardware although the lines of the device were on: an interrupt
- * did not arrive (wrong line number, line masked). */
+/* Number of waits that ended because their last look at the hardware found it finished, although the lines of the device
+ * were on: an interrupt did not arrive (wrong line number, line masked), or it came in the same moment as the time-out. */
 extern uint32_t kw_drv_irq_missed;
 
 /* The protocol, with the mutex of the device held:
@@ -75,7 +84,8 @@ extern uint32_t kw_drv_irq_missed;
 void kw_drv_wait_prepare(struct kw_drv_wait *w, const struct kw_device *dev);
 /* Waits until kw_drv_wake(w) has been called. `service` is the interrupt handler of the driver. The thread blocks when it
  * can: its core schedules, the caller is no handler, the interrupt lines of the device are on. Otherwise (boot, probe,
- * resume, remove) service(dev) is called once per microsecond. KW_OK; KW_ETIMEOUT, never earlier
+ * resume, remove) service(dev) is called once per microsecond; so it goes on, too, when the driver is unregistered while
+ * the thread is blocked here, which it notices within 20 ms. KW_OK; KW_ETIMEOUT, never earlier
  * than `timeout_us` microseconds and after a last look with service(dev); KW_EISR: the caller has interrupts masked or
  * holds a spinlock, which is a mistake. After anything but KW_OK the operation still runs: stop it. Thread or boot. */
 int  kw_drv_wait(struct kw_drv_wait *w, const struct kw_device *dev,

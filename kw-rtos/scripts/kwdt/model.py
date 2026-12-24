@@ -30,6 +30,7 @@ ALWAYS_OK = frozenset([
     'interrupt-controller', 'kw,always-on',
 ])
 MEM_REGIONS = ('kw,rom', 'kw,code-ram', 'kw,data-ram', 'kw,shared-ram')
+RAM_REGIONS = ('CODE_RAM', 'DATA_RAM', 'SHARED_RAM')    # what an image or its loader writes: no device may lie inside
 CHOSEN_NUMBERS = ('kw,loader-ram-size', 'kw,irq-lines')
 CHOSEN_DEVICES = ('stdout-path', 'kw,system-timer')
 MAX_DEVICES = 254           # device numbers are bytes; 0xFF means "none"
@@ -51,6 +52,7 @@ class Device:
         self.ident = node_ident(node)
         self.values = {}        # member name -> (C text, comment or None)
         self.tables = []        # C text of the arrays and rows its configuration points to
+        self.rows = {}          # name of a children member -> rows of its table
         self.deps = []          # devices that must be ready first
         self.used = set()       # DT properties the binding consumed
         self.irqs = []          # [(line, priority or None)]
@@ -70,6 +72,7 @@ class Scope:
 
     def __init__(self, dev, node, used):
         self.dev, self.node, self.used = dev, node, used
+        self.clocks = set()     # numbers of the 'clocks' entries that a member has taken
 
 
 class Generator:
@@ -84,6 +87,7 @@ class Generator:
         self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
         self.levels = None
         self.irq_bits = None    # implemented priority bits, Arm only
+        self.dma_slots = 0      # highest DMA channel that a node names + 1
         known = set(b['driver'] for b in bindings.values() if b['driver'])
         for m in self.modules:
             if m not in known:
@@ -254,6 +258,7 @@ class Generator:
                 return '{ NULL, 0u }', None
             raise DtError("%s (compatible \"%s\") needs 'clocks' entry %s for %s"
                           % (node.path(), at.dev.compat, json.dumps(key), self.where(at, m)), node.loc)
+        at.clocks.add(i)
         provider, cells = lst[i]
         pc = provider.props['compatible'].strings() if 'compatible' in provider.props else []
         if 'fixed-clock' in pc:
@@ -329,6 +334,8 @@ class Generator:
                 raise DtError("%s (compatible \"%s\") needs '%s' entry %s for %s"
                               % (node.path(), dev.compat, prop, json.dumps(m.get('entry', 0)), self.where(at, m)),
                               node.loc)
+            if prop == 'clocks':
+                at.clocks.add(i)
             return '&' + self.need_device(dev, lst[i][0], "'%s' entry %s" % (prop, json.dumps(m.get('entry', 0))),
                                           m['class']).sym, None
         if k == 'flags':
@@ -359,6 +366,8 @@ class Generator:
             i = index_of(node, prop, m.get('entry', 0), len(lst))
             if i is None:
                 return self.absent(at, m, "'%s' entry %s" % (prop, json.dumps(m.get('entry', 0)))), None
+            if prop == 'clocks':
+                at.clocks.add(i)
             provider, cells = lst[i]
             self.need_device(dev, provider, "'%s' entry %s" % (prop, json.dumps(m.get('entry', 0))))
             if m['cell'] >= len(cells):
@@ -433,9 +442,11 @@ class Generator:
             row = Scope(dev, c, set())
             vals = [('.%s = %s' % (f['name'], self.field(row, f)[0])) for f in m['_row']]
             self.check_unknown(row, set())
+            self.check_clock_names(row, m['_row'])
             rows.append(('    { %s },' % ', '.join(vals), c.name))
         width = max([len(r) for r, _ in rows] or [0])
         rows = ['%-*s   /* %s */' % (width, r, n) for r, n in rows]
+        dev.rows[m['name']] = len(rows)
         if rows:
             dev.tables.append('\n'.join(['static const %s %s[%d] = {' % (m['_rowtype'], name, len(rows))] + rows + ['};']))
         return (name if rows else 'NULL'), len(rows)
@@ -470,6 +481,17 @@ class Generator:
                 continue
             raise DtError("property '%s' of %s is not known to the binding of \"%s\"%s (binding: %s)"
                           % (pname, at.node.path(), at.dev.compat, near(pname, at.used | extra), at.dev.binding['_file']), p.loc)
+
+    def check_clock_names(self, at, members):
+        """A named clock that no member takes is a misspelt name or one of another binding: the driver would run without
+        this clock and nothing would say so."""
+        names = at.node.props.get('clock-names')
+        for i, name in enumerate(names.strings() if names is not None else []):
+            if i not in at.clocks:
+                known = [m.get('clock') for m in members] + [m.get('entry') for m in members if m.get('phandles') == 'clocks']
+                raise DtError("'clock-names' of %s: no field of the binding of \"%s\" uses the clock \"%s\"%s (binding: %s)"
+                              % (at.node.path(), at.dev.compat, name, near(name, [k for k in known if isinstance(k, str)]),
+                                 at.dev.binding['_file']), names.loc)
 
     def irq_specs(self, node):
         """[(line, priority or None)] of a node, checked against the controller."""
@@ -534,6 +556,8 @@ class Generator:
                 node.props['kw,always-on'].flag()
                 dev.awake = True
             self.check_unknown(at, set(b.get('ignore', [])))
+            if 'clock-names' not in b.get('ignore', []):
+                self.check_clock_names(at, b['_members'])
         todo = [d for d in self.devices if d.awake]
         while todo:                             # what an always-on device needs stays on with it
             for dep in todo.pop().deps:
@@ -574,13 +598,34 @@ class Generator:
             if a1 < e0:
                 raise DtError("register ranges overlap: %s (0x%08x..0x%08x) and %s (0x%08x..0x%08x)"
                               % (d0.node.path(), a0, e0 - 1, d1.node.path(), a1, e1 - 1), d1.node.loc)
+        self.check_dma_channels()
         for name, want in (('stdout-path', 'serial'), ('kw,system-timer', 'timer')):
             dev = self.by_node.get(self.chosen_node(name))
             if dev is not None and dev.binding['class'] not in (want, TEST_CLASS):
                 raise DtError("chosen '%s' must name a device of class '%s', but %s (driver \"%s\") is of class '%s'"
                               % (name, want, dev.node.path(), dev.binding['driver'], dev.binding['class']),
                               self.chosen_prop(name).loc)
+            if dev is not None and name == 'kw,system-timer' and 'kw,always-on' not in dev.node.props:
+                raise DtError("chosen 'kw,system-timer' names %s, which has no 'kw,always-on;': kw_pm_suspend() would stop the "
+                              "time of the kernel" % dev.node.path(), self.chosen_prop(name).loc)
         self.collect_partitions()
+
+    def check_dma_channels(self):
+        """A channel of a DMA controller (class "dma": cell 0 of a 'dmas' entry) has one user."""
+        users = {}
+        for node in self.root.walk():
+            if 'dmas' not in node.props or why_disabled(node):
+                continue
+            for provider, cells in specifier_list(node, 'dmas'):
+                dma = self.by_node.get(provider)
+                if dma is None or dma.binding['class'] != 'dma' or not cells:
+                    continue
+                channel = (provider, cells[0])
+                if channel in users:
+                    raise DtError("channel %d of %s is named by two 'dmas' entries, of %s and of %s: a channel has one user"
+                                  % (cells[0], provider.path(), users[channel].path(), node.path()), node.props['dmas'].loc)
+                users[channel] = node
+                self.dma_slots = max(self.dma_slots, cells[0] + 1)
 
     def prio(self, prio):
         """Priority of a line; without a number in the devicetree: the default, else the least urgent one."""
@@ -713,6 +758,12 @@ class Generator:
         for a, b in zip(mem, mem[1:]):
             if a[1] + a[2] > b[1]:
                 raise DtError('memory regions %s and %s overlap' % (a[3].path(), b[3].path()), b[3].loc)
+        for key, base, size, node in mem:
+            for d, start, length in [(d, a, s) for d in self.devices for a, s in d.regs] if key in RAM_REGIONS else ():
+                if start < base + size and base < start + length:
+                    raise DtError("register range 0x%08x..0x%08x of %s lies in the memory %s (0x%08x..0x%08x), which /chosen "
+                                  "gives to the images (kw,%s)" % (start, start + length - 1, d.node.path(), node.path(), base,
+                                                                   base + size - 1, key.lower().replace('_', '-')), d.node.loc)
         code = [m for m in mem if m[0] == 'CODE_RAM']
         if 'kw,loader-ram-size' in out['num'] and (not code or out['num']['kw,loader-ram-size'] >= code[0][2]):
             raise DtError("chosen 'kw,loader-ram-size' = 0x%x does not fit into the code RAM (kw,code-ram)"

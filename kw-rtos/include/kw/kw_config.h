@@ -288,7 +288,7 @@
 /* @kwopt KW_CFG_FW bool
  * Event framework: actors, events, publish/subscribe (component fw). */
 #ifndef KW_CFG_FW
-#define KW_CFG_FW 1
+#define KW_CFG_FW 0
 #endif
 
 /* @kwopt KW_CFG_FW_MAX_SIG int 1..1024
@@ -314,7 +314,7 @@
 /* @kwopt KW_CFG_SHELL bool
  * Command shell (component shell), and the shell commands of other subsystems. */
 #ifndef KW_CFG_SHELL
-#define KW_CFG_SHELL 1
+#define KW_CFG_SHELL 0
 #endif
 
 /* @kwopt KW_CFG_SHELL_LINE int 16..255
@@ -336,7 +336,7 @@
 #endif
 
 /* @kwopt KW_CFG_SHELL_THREADS int 1..64
- * Most threads that ps can show. 56 bytes of RAM each. */
+ * Most threads that ps can show. 64 bytes of RAM each. */
 #ifndef KW_CFG_SHELL_THREADS
 #define KW_CFG_SHELL_THREADS 24
 #endif
@@ -346,7 +346,7 @@
 /* @kwopt KW_CFG_FS bool
  * littlefs and its glue (components fs, littlefs). */
 #ifndef KW_CFG_FS
-#define KW_CFG_FS 1
+#define KW_CFG_FS 0
 #endif
 
 /* @kwopt KW_CFG_FS_CACHE int 16..4096
@@ -379,7 +379,7 @@
 /* @kwopt KW_CFG_MODULES bool
  * Loader for module files (component module). */
 #ifndef KW_CFG_MODULES
-#define KW_CFG_MODULES 1
+#define KW_CFG_MODULES 0
 #endif
 
 /* @kwopt KW_CFG_USERSPACE bool
@@ -398,13 +398,10 @@
 #endif
 
 /* @kwopt KW_CFG_DRIVER_MODULES bool
- * kw_driver_register() and friends: drivers that arrive in a loadable module. */
+ * kw_driver_register() and friends: drivers that arrive in a loadable module. An image whose devicetree has a device
+ * that waits for one (DT_MODULES) must set it. */
 #ifndef KW_CFG_DRIVER_MODULES
-#if KW_CFG_DRIVER_MODEL && KW_CFG_MODULES
-#define KW_CFG_DRIVER_MODULES 1
-#else
 #define KW_CFG_DRIVER_MODULES 0
-#endif
 #endif
 
 /* @kwopt KW_CFG_DRIVER_DEBUG bool
@@ -432,12 +429,245 @@
 #endif
 #endif
 
+/* ==== bus-class ==== */
+
+/* These options and those of the next two groups act through the class cores, drivers and subsystems that read them: one
+ * whose source is not in the tree yet has no effect. */
+
+/* @kwopt KW_CFG_SERIAL_RX_RING int 0..4096
+ * Bytes of receive ring in every serial port (0 or a power of two). 0: no ring: reads poll the
+ * hardware FIFO once per tick. Cost when on: the value + 48 B of RAM per port, about 300 B of code
+ * once. */
+#ifndef KW_CFG_SERIAL_RX_RING
+#define KW_CFG_SERIAL_RX_RING 0
+#endif
+
+/* @kwopt KW_CFG_SERIAL_TX_RING int 0..4096
+ * Bytes of transmit ring in every serial port (0 or a power of two). 0: no ring: a write fills the
+ * hardware FIFO and busy-waits for room. Cost when on: the value + 48 B of RAM per port, about 240 B
+ * of code once. */
+#ifndef KW_CFG_SERIAL_TX_RING
+#define KW_CFG_SERIAL_TX_RING 0
+#endif
+
+/* @kwopt KW_CFG_I2C_TARGET bool
+ * Target (slave) mode of the I2C class: a register interface that another controller on the bus reads
+ * and writes. Cost when on: about 110 B of code in the core and 180 B in a driver, 8 B of RAM per bus. */
+#ifndef KW_CFG_I2C_TARGET
+#define KW_CFG_I2C_TARGET 0
+#endif
+
+/* @kwopt KW_CFG_I2C_TIMEOUT_MS int 1..60000
+ * Milliseconds allowed for one I2C message, on top of its time on the wire, until
+ * kw_i2c_set_timeout() changes the value of a bus. */
+#ifndef KW_CFG_I2C_TIMEOUT_MS
+#define KW_CFG_I2C_TIMEOUT_MS 100
+#endif
+
+/* @kwopt KW_CFG_SPI_NOR_READ_ONLY bool
+ * The SPI NOR driver has neither program nor erase: kw_flash_write() and kw_flash_erase() answer
+ * KW_ENOTSUP. Saves about 220 B of code on Cortex-M3. */
+#ifndef KW_CFG_SPI_NOR_READ_ONLY
+#define KW_CFG_SPI_NOR_READ_ONLY 0
+#endif
+
+/* @kwopt KW_CFG_SPI_NOR_SOFT_RESET bool
+ * The SPI NOR driver resets the chip (opcodes 66h and 99h, then 100 us) before it reads the ID.
+ * About 36 B of code. */
+#ifndef KW_CFG_SPI_NOR_SOFT_RESET
+#define KW_CFG_SPI_NOR_SOFT_RESET 0
+#endif
+
+/* @kwopt KW_CFG_SPI_NOR_FAST_READ bool
+ * The SPI NOR driver reads with opcode 0Bh and one dummy byte on nodes with the property
+ * m25p,fast-read. 0: such a node is refused, so a board that sets the property sets this option, too.
+ * About 24 B of code. */
+#ifndef KW_CFG_SPI_NOR_FAST_READ
+#define KW_CFG_SPI_NOR_FAST_READ 0
+#endif
+
+/* @kwopt KW_CFG_SPI_NOR_ERASE_64K bool
+ * The SPI NOR driver erases the aligned 64 KiB pieces of a range with opcode D8h, on nodes with the
+ * property kw,erase-64k. About 48 B of code. */
+#ifndef KW_CFG_SPI_NOR_ERASE_64K
+#define KW_CFG_SPI_NOR_ERASE_64K 0
+#endif
+
+/* @kwopt KW_CFG_RAMDISK_BYTES int 2048..1048576
+ * Memory of each enabled kw,ramdisk device, in .bss: a multiple of 512. No such device: nothing. */
+#ifndef KW_CFG_RAMDISK_BYTES
+#define KW_CFG_RAMDISK_BYTES 8192
+#endif
+
+/* @kwopt KW_CFG_STORAGE bool
+ * Partition layer (component storage): kw_part_*(), kw_blockdev_from_partition(). About 600 B of code
+ * (Cortex-M0; 550 on Cortex-M3); on a devicetree without partitions only functions that refuse. */
+#ifndef KW_CFG_STORAGE
+#define KW_CFG_STORAGE 0
+#endif
+
+/* @kwopt KW_CFG_TICK_FROM_SYSTIMER bool
+ * The kernel tick comes from the device of /chosen/kw,system-timer instead of the timer of the CPU,
+ * for a chip without one: one core, not tickless. About 60 B of code. */
+#ifndef KW_CFG_TICK_FROM_SYSTIMER
+#define KW_CFG_TICK_FROM_SYSTIMER 0
+#endif
+
+/* @kwopt KW_CFG_WDT_NOWAYOUT bool
+ * A watchdog that runs cannot be stopped: kw_wdt_stop() returns KW_EPERM, for modules, too. */
+#ifndef KW_CFG_WDT_NOWAYOUT
+#define KW_CFG_WDT_NOWAYOUT 0
+#endif
+
+/* @kwopt KW_CFG_WDT_SERVICE bool
+ * A thread that feeds the watchdog as long as its checks pass. About 190 B of code, one thread object,
+ * one semaphore and the stack that the caller gives. */
+#ifndef KW_CFG_WDT_SERVICE
+#define KW_CFG_WDT_SERVICE 0
+#endif
+
+/* ==== dma ==== */
+
+/* @kwopt KW_CFG_DMA_CHANNELS int 1..32
+ * Channel slots that a DMA controller driver keeps: channels 0 .. N-1 of a controller can be
+ * claimed, a higher channel number is refused with KW_EINVAL. Set it to the highest channel
+ * number in use + 1 (a PL080 that copies memory on channel 7 needs 8). The value is part of
+ * the key that a loadable DMA controller driver imports.
+ * RAM per controller: 8 + 12 N, plus per slot (at most 8 for PL080 and DMA-330): PL080 2 (only
+ * with list items), DMA-250 4, DMA-330 68. N = 8: PL080 104, DMA-250 140, DMA-330 656.
+ * N = 2: 32, 44, 176. */
+#ifndef KW_CFG_DMA_CHANNELS
+#define KW_CFG_DMA_CHANNELS 8
+#endif
+
+/* @kwopt KW_CFG_DMA_TIMEOUT_US int 80..100000
+ * Longest busy-wait, in microseconds, of ONE call of kw_dma_start() or kw_dma_stop() for the
+ * controller to confirm a stop or to take a debug instruction: all polls of the call together
+ * (DMA-330: a tenth of the value per poll; DMA-250: half; PL080: one poll). An interrupt handler
+ * waits at most as long per channel that needs it. The wait runs with the controller's lock held
+ * and interrupts masked, and only while the hardware does not answer; hardware that works
+ * answers within bus cycles. 500 cannot lose a tick of 1 kHz. Arm gives no value.
+ * Cost: none. */
+#ifndef KW_CFG_DMA_TIMEOUT_US
+#define KW_CFG_DMA_TIMEOUT_US 500
+#endif
+
+/* @kwopt KW_CFG_DMA_CYCLIC bool
+ * 1: KW_DMA_F_CYCLIC (rings: the transfer restarts at its first address until it is stopped; the
+ * callback reports one or more finished rounds).
+ * PL080: needs list items, one per block of the ring. DMA-330: restarted by the interrupt
+ * handler. DMA-250: auto-restart, at most 65,280 units; the timing of its DONE flag is not verified.
+ * Cost when 1 (bytes of code, Cortex-M0 / M3): class 22 / 28, PL080 154 / 178 (54 / 32 without list
+ * items), DMA-330 68 / 66, DMA-250 44 / 20. 0: the flag is answered with KW_ENOTSUP, 0 bytes. */
+#ifndef KW_CFG_DMA_CYCLIC
+#define KW_CFG_DMA_CYCLIC 0
+#endif
+
+/* @kwopt KW_CFG_PL080_LLI int 0..16
+ * PL080 / PL081: linked list items per controller, shared by its channels. A transfer has one
+ * block of at most 4,095 units per item + 1 (with more than one block, each is rounded down to
+ * a multiple of the burst); with 0 a longer transfer is refused with KW_ENOMEM. 64 KiB in
+ * 32-bit units needs 4.
+ * Cost when n > 0: code 358 / 326; RAM 16 n + 6 + 2 per slot, rounded up to the DMA alignment
+ * (n = 4, 8 slots: 88). 0: 0 bytes. */
+#ifndef KW_CFG_PL080_LLI
+#define KW_CFG_PL080_LLI 0
+#endif
+
+/* ==== emmc ==== */
+
+/* @kwopt KW_CFG_EMMC bool
+ * The eMMC subsystem (subsys/emmc): protocol, kw_emmc_*(). Must be 1 in every image
+ * whose devicetree has a device of class mmc; the devicetree compiles the sources. Cost when on: about
+ * 3,100 / 2,950 B of code (Cortex-M0 / M3), 0 B of RAM beyond the host's data. No such device: 0 B,
+ * whatever the value. */
+#ifndef KW_CFG_EMMC
+#define KW_CFG_EMMC 0
+#endif
+
+/* @kwopt KW_CFG_EMMC_RETRIES int 0..7
+ * Repeats of a failed piece of an eMMC transfer before the device is initialised again, and of a
+ * failed attach. */
+#ifndef KW_CFG_EMMC_RETRIES
+#define KW_CFG_EMMC_RETRIES 2
+#endif
+
+/* @kwopt KW_CFG_MMC_DMA bool
+ * The DMA engine inside the eMMC host (IDMAC, ADMA2) for aligned buffers, on nodes with
+ * kw,internal-dma. Cost when on: DW MSHC about 410 / 360 B of code (Cortex-M0 / M3) and 136 B of RAM,
+ * DWC_mshc about 230 / 240 B and 40 B, more with a data cache. */
+#ifndef KW_CFG_MMC_DMA
+#define KW_CFG_MMC_DMA 0
+#endif
+
+/* @kwopt KW_CFG_EMMC_CACHE bool
+ * The write cache of the eMMC device is switched on. kw_emmc_sync() flushes it (up to 30 s), suspend and
+ * kw_emmc_quiesce(), too; data that is lost all the same is reported once. About 200 B of code. */
+#ifndef KW_CFG_EMMC_CACHE
+#define KW_CFG_EMMC_CACHE 0
+#endif
+
+/* @kwopt KW_CFG_EMMC_ERASE bool
+ * kw_emmc_erase(): trim and discard. About 260 B of code. */
+#ifndef KW_CFG_EMMC_ERASE
+#define KW_CFG_EMMC_ERASE 0
+#endif
+
+/* @kwopt KW_CFG_EMMC_RELIABLE bool
+ * kw_emmc_write_reliable(); and kw_part_write() of a single block is a reliable write (the block holds
+ * the old or the new data after a loss of power). About 60 B of code. */
+#ifndef KW_CFG_EMMC_RELIABLE
+#define KW_CFG_EMMC_RELIABLE 0
+#endif
+
+/* @kwopt KW_CFG_EMMC_SLEEP bool
+ * kw_pm_suspend() puts the eMMC device to sleep (CMD5). About 90 B of code. */
+#ifndef KW_CFG_EMMC_SLEEP
+#define KW_CFG_EMMC_SLEEP 0
+#endif
+
+/* @kwopt KW_CFG_EMMC_POWER_OFF_NOTIFY bool
+ * The eMMC device is told before its power goes away: on suspend and in kw_emmc_quiesce(). About
+ * 170 B of code. */
+#ifndef KW_CFG_EMMC_POWER_OFF_NOTIFY
+#define KW_CFG_EMMC_POWER_OFF_NOTIFY 0
+#endif
+
 /* ==== posix ==== */
 
 /* @kwopt KW_CFG_POSIX bool
- * POSIX-named calls for user programs. Not implemented yet: must be 0. */
+ * POSIX-named calls for user programs (kw/posix.h). Not implemented yet: must be 0. */
 #ifndef KW_CFG_POSIX
 #define KW_CFG_POSIX 0
+#endif
+
+/* @kwopt KW_CFG_POSIX_FILES int 0..8
+ * Files that open() can have open at the same time, for all programs and the firmware together. 0: only the descriptors 0, 1
+ * and 2, the console. */
+#ifndef KW_CFG_POSIX_FILES
+#if KW_CFG_FS
+#define KW_CFG_POSIX_FILES 2
+#else
+#define KW_CFG_POSIX_FILES 0
+#endif
+#endif
+
+/* @kwopt KW_CFG_POSIX_TIER2 bool
+ * The less common calls: perror fsync fstat isatty strtol strtoul atoi strrchr strnlen, with files also mkdir rmdir rename. */
+#ifndef KW_CFG_POSIX_TIER2
+#define KW_CFG_POSIX_TIER2 0
+#endif
+
+/* @kwopt KW_CFG_POSIX_THREADS bool
+ * Threads, mutexes, condition variables and semaphores for programs: pthread.h, sched.h, semaphore.h. */
+#ifndef KW_CFG_POSIX_THREADS
+#define KW_CFG_POSIX_THREADS 0
+#endif
+
+/* @kwopt KW_CFG_POSIX_DIR bool
+ * Reading of directories: dirent.h. */
+#ifndef KW_CFG_POSIX_DIR
+#define KW_CFG_POSIX_DIR 0
 #endif
 
 /* @kwopt KW_CFG_FMT_LL bool
@@ -448,6 +678,31 @@
 #endif
 
 /* ==== boot ==== */
+
+/* @kwopt KW_CFG_BOOT bool
+ * Start from the information block that the stage before the firmware leaves at the base of data RAM (component
+ * boot, kw/boot.h): cores that wait, clock, requests between two starts. 0: for a chip without such a stage; the
+ * image then looks for every core it is built for. */
+#ifndef KW_CFG_BOOT
+#if KW_CFG_SIM_BUS
+#define KW_CFG_BOOT 0
+#else
+#define KW_CFG_BOOT 1
+#endif
+#endif
+
+/* @kwopt KW_CFG_BOOT_REQUIRE_INFO bool
+ * A start without a valid information block ends in kw_fatal_hook(6). 0: the firmware runs, on core 0 alone. */
+#ifndef KW_CFG_BOOT_REQUIRE_INFO
+#define KW_CFG_BOOT_REQUIRE_INFO 0
+#endif
+
+/* @kwopt KW_CFG_BOARD_CLOCK_INIT bool
+ * The board defines kw_board_clock_init() (kw/board_clock.h), and every start calls it. 0: the firmware runs with
+ * the clocks it finds. */
+#ifndef KW_CFG_BOARD_CLOCK_INIT
+#define KW_CFG_BOARD_CLOCK_INIT 0
+#endif
 
 /* @kwopt KW_CFG_BOOT_VERSION int 0..4294967295
  * Version of the firmware in the header of its image file (IMAGE.img). A later release has a higher number: loaders
@@ -623,6 +878,31 @@
 #error "KW_CFG_DMA_CACHE_LINE > 4 with several cores: every core has its own data cache and nothing keeps them coherent: switch the data cache off (KW_CFG_ARM_DCACHE=0)"
 #endif
 
+/* buses and storage. An option that needs the driver model has no effect in a firmware without it, because the options of a
+ * board reach every image of the board; only the source of the tick must exist. */
+#if (KW_CFG_SERIAL_RX_RING & (KW_CFG_SERIAL_RX_RING - 1)) != 0 || (KW_CFG_SERIAL_TX_RING & (KW_CFG_SERIAL_TX_RING - 1)) != 0
+#error "KW_CFG_SERIAL_RX_RING and KW_CFG_SERIAL_TX_RING must be 0 or a power of two"
+#endif
+#if KW_CFG_RAMDISK_BYTES % 512 != 0
+#error "KW_CFG_RAMDISK_BYTES must be a multiple of 512, the block of a RAM disk"
+#endif
+#if KW_CFG_TICK_FROM_SYSTIMER && (!KW_CFG_DRIVER_MODEL || KW_CFG_NUM_CORES > 1 || KW_CFG_TICKLESS)
+#error "KW_CFG_TICK_FROM_SYSTIMER=1: the tick comes from a device: it needs KW_CFG_DRIVER_MODEL=1, one core and KW_CFG_TICKLESS=0"
+#endif
+
+/* eMMC */
+#if KW_CFG_EMMC && !KW_CFG_DRIVER_MODEL
+#error "KW_CFG_EMMC=1 needs KW_CFG_DRIVER_MODEL=1: the eMMC host is a device"
+#endif
+#if !KW_CFG_EMMC && (KW_CFG_MMC_DMA || KW_CFG_EMMC_CACHE || KW_CFG_EMMC_ERASE || KW_CFG_EMMC_RELIABLE || KW_CFG_EMMC_SLEEP || KW_CFG_EMMC_POWER_OFF_NOTIFY)
+#error "KW_CFG_MMC_DMA and the features KW_CFG_EMMC_* need KW_CFG_EMMC=1"
+#endif
+
+/* boot */
+#if KW_CFG_BOOT_REQUIRE_INFO && !KW_CFG_BOOT
+#error "KW_CFG_BOOT_REQUIRE_INFO=1 needs KW_CFG_BOOT=1, which reads the information block"
+#endif
+
 /* subsystems */
 #if KW_CFG_FS_LOOKAHEAD % 8 != 0
 #error "KW_CFG_FS_LOOKAHEAD must be a multiple of 8"
@@ -635,6 +915,15 @@
 #endif
 #if KW_CFG_POSIX
 #error "KW_CFG_POSIX=1: the POSIX-named calls are not implemented yet"
+#endif
+#if (KW_CFG_POSIX_TIER2 || KW_CFG_POSIX_THREADS || KW_CFG_POSIX_DIR) && !KW_CFG_POSIX
+#error "KW_CFG_POSIX_TIER2, KW_CFG_POSIX_THREADS and KW_CFG_POSIX_DIR need KW_CFG_POSIX=1"
+#endif
+#if KW_CFG_POSIX && KW_CFG_POSIX_FILES > 0 && !KW_CFG_FS
+#error "KW_CFG_POSIX_FILES above 0 needs the file system: KW_CFG_FS=1"
+#endif
+#if KW_CFG_POSIX_DIR && (KW_CFG_POSIX_FILES == 0 || KW_CFG_FS_NAME_MAX > 63)
+#error "KW_CFG_POSIX_DIR=1 needs KW_CFG_POSIX_FILES of at least 1 and KW_CFG_FS_NAME_MAX of at most 63"
 #endif
 #if KW_CFG_SHELL && !KW_CFG_MODULES
 #error "KW_CFG_SHELL=1 needs KW_CFG_MODULES=1 until the module commands have left kw_shell.c"

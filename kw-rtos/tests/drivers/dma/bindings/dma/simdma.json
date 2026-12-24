@@ -1,0 +1,15 @@
+{
+  "doc": "synthetic DMA controller of the tests. dmas = <&node CHANNEL REQUEST>",
+  "compatible": "kw,sim-dma",
+  "driver": "simdma",
+  "class": "dma",
+  "cells": {"dma": 2},
+  "sources": ["../tests/drivers/dma/simdma.c"],
+  "header": "../tests/drivers/dma/simdma.h",
+  "data": "struct simdma_data",
+  "data-words": 128,
+  "isr": true,
+  "fields": [
+    {"name": "res", "type": "res", "clock": null}
+  ]
+}

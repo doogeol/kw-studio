@@ -1,0 +1,144 @@
+/* See simdma.h. */
+#include "kw/reg.h"
+#include "kw/dtcfg/simdma.h"
+#include "simdma.h"
+#include "simdma_model.h"               /* the registers */
+
+static uintptr_t base_of(const struct kw_device *dev)
+{
+    return ((const struct simdma_cfg *)dev->cfg)->res.base;
+}
+
+/* The channel is off when this returns KW_OK. Lock held. */
+static int simdma_halt(uintptr_t base, uint32_t chan)
+{
+    kw_reg_write32(base + SIMDMA_CH(chan) + SIMDMA_CH_CMD, SIMDMA_CMD_ABORT);
+    if ((kw_reg_read32(base + SIMDMA_ACTIVE) & KW_BIT(chan)) == 0u)
+        return KW_OK;
+    return kw_reg_poll32(base + SIMDMA_ACTIVE, KW_BIT(chan), 0u, KW_CFG_DMA_TIMEOUT_US);
+}
+
+int simdma_hw_init(const struct kw_device *dev)
+{
+    struct simdma_data *d = dev->data;
+    uintptr_t base = base_of(dev);
+    uint32_t caps, n, i;
+
+    if (kw_dma_id4(base + SIMDMA_ID) != SIMDMA_ID_VALUE)
+        return KW_ENODEV;
+    caps = kw_reg_read32(base + SIMDMA_CAPS);
+    n = caps & SIMDMA_CAPS_CHANNELS;
+    for (i = 0; i < n; i++)
+        if ((kw_reg_read32(base + SIMDMA_ACTIVE) & KW_BIT(i)) != 0u && simdma_halt(base, i) != KW_OK)
+            return KW_EIO;
+    kw_reg_write32(base + SIMDMA_DONE, 0xFFFFFFFFu);
+    kw_reg_write32(base + SIMDMA_ERR, 0xFFFFFFFFu);
+    kw_reg_write32(base + SIMDMA_CONF, SIMDMA_CONF_ON);
+    d->ctlr.nchan = (uint8_t)(n < KW_CFG_DMA_CHANNELS ? n : KW_CFG_DMA_CHANNELS);
+    d->ctlr.bursts = (uint8_t)(caps >> 8);
+    d->ctlr.burst_bytes = (uint16_t)(caps >> 16);
+    return KW_OK;
+}
+
+static int simdma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
+{
+    struct simdma_data *d = dev->data;
+    uintptr_t base = base_of(dev), ch = base + SIMDMA_CH(chan);
+    uint32_t ctrl = x->dir | wl << 2, burst = x->burst != 0u ? x->burst : 1u;
+
+    if ((x->width == 8u && (kw_reg_read32(base + SIMDMA_CAPS) & SIMDMA_CAPS_BUS64) == 0u) ||
+        (x->dir != KW_DMA_MEM_TO_MEM && d->ctlr.ch[chan].req > KW_FIELD_MAX(SIMDMA_CTRL_REQ)))
+        return KW_EINVAL;
+    if (x->dir == KW_DMA_MEM_TO_MEM)
+        burst = kw_dma_burst(dev, x->width, burst);
+    if (x->dir != KW_DMA_DEV_TO_MEM && (x->flags & KW_DMA_F_SRC_FIXED) == 0u)
+        ctrl |= SIMDMA_CTRL_SRC_INC;
+    if (x->dir != KW_DMA_MEM_TO_DEV && (x->flags & KW_DMA_F_DST_FIXED) == 0u)
+        ctrl |= SIMDMA_CTRL_DST_INC;
+#if KW_CFG_DMA_CYCLIC
+    if ((x->flags & KW_DMA_F_CYCLIC) != 0u)
+        ctrl |= SIMDMA_CTRL_RING;
+#endif
+    if ((kw_reg_read32(base + SIMDMA_ACTIVE) & KW_BIT(chan)) != 0u)
+        return KW_EBUSY;
+    kw_reg_write32(ch + SIMDMA_CH_SRC, x->src);
+    kw_reg_write32(ch + SIMDMA_CH_DST, x->dst);
+    kw_reg_write32(ch + SIMDMA_CH_LEFT, x->len >> wl);
+    kw_reg_write32(ch + SIMDMA_CH_CTRL, ctrl | KW_FIELD_PREP(SIMDMA_CTRL_BURST, burst) |
+                                        KW_FIELD_PREP(SIMDMA_CTRL_REQ, d->ctlr.ch[chan].req));
+    kw_reg_write32(ch + SIMDMA_CH_CMD, SIMDMA_CMD_START);
+    return KW_OK;
+}
+
+static uint32_t simdma_left(const struct kw_device *dev, uint32_t chan)
+{
+    uintptr_t ch = base_of(dev) + SIMDMA_CH(chan);
+
+    return kw_reg_read32(ch + SIMDMA_CH_LEFT) << KW_FIELD_GET(SIMDMA_CTRL_WIDTH, kw_reg_read32(ch + SIMDMA_CH_CTRL));
+}
+
+static int simdma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
+{
+    uintptr_t base = base_of(dev);
+    int r;
+
+    if (simdma_halt(base, chan) != KW_OK)
+        return KW_ETIMEOUT;
+    *left = simdma_left(dev, chan);
+    r = (kw_reg_read32(base + SIMDMA_ERR) & KW_BIT(chan)) != 0u ? KW_EIO : KW_OK;     /* before it is cleared */
+    kw_reg_write32(base + SIMDMA_DONE, KW_BIT(chan));
+    kw_reg_write32(base + SIMDMA_ERR, KW_BIT(chan));
+    return r;
+}
+
+static int simdma_isr(const struct kw_device *dev)
+{
+    struct simdma_data *d = dev->data;
+    uintptr_t base = base_of(dev);
+    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
+    uint32_t done = kw_reg_read32(base + SIMDMA_DONE), err = kw_reg_read32(base + SIMDMA_ERR), active, i;
+    int work = 0;
+
+    if ((done | err) != 0u) {
+        kw_reg_write32(base + SIMDMA_DONE, done);
+        kw_reg_write32(base + SIMDMA_ERR, err);
+    }
+    active = kw_reg_read32(base + SIMDMA_ACTIVE);
+    for (i = 0; i < d->ctlr.nchan; i++) {
+        if (((done | err) & KW_BIT(i)) == 0u || d->ctlr.ch[i].state != KW_DMA_CH_BUSY)
+            continue;
+        /* Only a ring goes on: a channel that still runs has not ended, whatever the status says, and owns its buffers. */
+        if ((active & KW_BIT(i)) != 0u && (d->ctlr.ch[i].flags & KW_DMA_F_CYCLIC) == 0u)
+            continue;
+        kw_dma_complete(&d->ctlr, i, (err & KW_BIT(i)) != 0u ? KW_EIO : KW_OK);
+        work = 1;
+    }
+    kw_drv_spin_unlock(&d->ctlr.lock, key);
+    return work;
+}
+
+static int simdma_suspend(const struct kw_device *dev)
+{
+    struct simdma_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
+    int busy = kw_dma_busy(&d->ctlr);
+
+    if (!busy)
+        kw_reg_write32(base_of(dev) + SIMDMA_CONF, 0u);
+    kw_drv_spin_unlock(&d->ctlr.lock, key);
+    return busy ? KW_EBUSY : KW_OK;
+}
+
+static void simdma_remove(const struct kw_device *dev)
+{
+    kw_reg_write32(base_of(dev) + SIMDMA_CONF, 0u);
+}
+
+const struct kw_dma_ops simdma_api = { .start = simdma_start, .stop = simdma_stop, .left = simdma_left };
+
+const struct kw_driver kw_drv_simdma = {
+    .isr = simdma_isr, .probe = simdma_hw_init, .remove = simdma_remove, .suspend = simdma_suspend, .resume = simdma_hw_init,
+    .api = &simdma_api,
+};
+_Static_assert(sizeof(struct simdma_data) <= KW_DT_DATA_WORDS_SIMDMA * sizeof(uintptr_t),
+               "simdma: raise data-words in bindings/dma/simdma.json");

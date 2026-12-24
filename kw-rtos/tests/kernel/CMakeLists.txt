@@ -5,6 +5,11 @@ kw_add_host_test(sched SOURCES test_sched.c)
 # The defects of the wait and wake paths, the start order: one test each.
 kw_add_host_test(regress SOURCES test_regress.c)
 
+# What the module loader uses to clean up the memory of a module; and the same with the checks of the lock discipline.
+kw_add_host_test(range SOURCES test_range.c)
+kw_add_host_test(range_debug SOURCES test_range.c VARIANTS c01-up c04-swlock
+  COMPONENTS kernel work arch arch_kernel arch_common soc CONFIG KW_CFG_LOCK_DEBUG=1)
+
 # The software lock as a model, every state of it: 2 to 4 cores against tests/emu/kwlockmc.expect.
 add_test(NAME arch.lockmc COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kwlockmc.py)
 set_tests_properties(arch.lockmc PROPERTIES LABELS area-arch TIMEOUT 900)

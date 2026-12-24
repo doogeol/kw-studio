@@ -708,6 +708,11 @@ static void test_tables(void)
     CHECK(c->ngates == 3 && c->gates[0].bit == 3 && c->gates[0].src == &kw_dev_rt0 && c->gates[0].flags == RTTAB_GATES_F_CRITICAL);
     CHECK(c->gates[1].bit == 5 && c->gates[1].div == 4 && c->gates[1].flags == RTTAB_GATES_F_INV && c->gates[2].bit == 9 &&
           c->gates[2].div == 1 && c->gates[2].src == NULL);
+    /* what a driver sizes its data with: the rows of the largest table of this image */
+    CHECK(RTTAB_GATES_MAX == 3);
+#if KW_DT_NUM_PARTITIONS != 0 || KW_DT_NUM_STORAGE != 0 || KW_DT_DMA_SLOTS != 0
+    CHECK(!"this board has neither partitions nor DMA channels");
+#endif
 }
 
 /* ---- 1d: a bus master, request lines, latched interrupts, buffers that stay mapped ---------- */
@@ -951,6 +956,32 @@ static void test_rule_checks(void)
     CHECK(rt0_data()->irqs == 0 && kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && rt0_data()->irqs == 1);
 }
 
+/* ---- 5: waiting for a slow device ---------------------------------------------------------- */
+static void test_sleep(void)
+{
+    const uint32_t tick = 1000000u / KW_CFG_TICK_HZ;
+    uint64_t t0;
+    uint32_t key;
+
+    world_reset();
+    CHECK(kw_drv_can_block() == 0);             /* boot: nothing schedules, the call spins */
+    t0 = kw_sim_time_us();
+    kw_drv_sleep(2500);
+    CHECK(kw_sim_time_us() - t0 >= 2500 && kw_sim_time_us() - t0 < 2500 + tick);
+    kw_stub_start();
+    CHECK(kw_drv_can_block() == 1);             /* thread: whole ticks, two more at most */
+    t0 = kw_sim_time_us();
+    kw_drv_sleep(2 * tick + 1);
+    CHECK(kw_sim_time_us() - t0 >= 2 * tick + 1 && kw_sim_time_us() - t0 <= 5 * tick);
+    key = kw_irq_lock();
+    CHECK(kw_drv_can_block() == 0);
+    t0 = kw_sim_time_us();
+    kw_drv_sleep(100);
+    CHECK(kw_sim_time_us() - t0 >= 100 && kw_sim_time_us() - t0 < tick);
+    kw_irq_unlock(key);
+    CHECK(kw_sim_violations == 0);
+}
+
 int main(void)
 {
     test_life();
@@ -964,6 +995,7 @@ int main(void)
     test_fault_sweep();
     test_interrupt_position_sweep();
     test_rule_checks();
+    test_sleep();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;
 }

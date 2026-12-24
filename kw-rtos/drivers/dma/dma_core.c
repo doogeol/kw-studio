@@ -1,8 +1,322 @@
-/* TEMPORARY stand-in for the core of class "dma": the class is not written yet. */
-#include "kw/device.h"
+/* The core of class "dma": what every driver of a DMA controller shares. It checks the arguments, owns the lock of the
+ * controller and the state of the channels, and makes one jump into the driver, with the lock held. The interface is
+ * kw/drivers/dma.h.
+ *
+ * What the code below relies on and what it guarantees:
+ * - A slot, and every word of the data of a driver, changes only under kw_dma_ctlr.lock. The lock masks interrupts, so on
+ *   the interrupt core a handler never meets its own lock.
+ * - KW_DMA_CH_BUSY means that the hardware was started and neither the handler nor a stop has finished with it. A slot gets
+ *   busy before the lock is released, so the handler finds a channel that completes at once busy; start() of a driver runs
+ *   for an idle slot only, so a running channel is never programmed again.
+ * - Every transfer that was started is ended by one of two things: its callback, once, or the stop that returns. stop() of a
+ *   driver clears the causes of the channel before the lock is released, so there is no callback after a stop.
+ * - Lock order: the controller, then any lock of a consumer. The core takes no lock of a consumer and never sleeps. */
+#include <stddef.h>
+#include "kw/class.h"
+#include "kw/drivers/dma.h"
+#include "kw/kw_export.h"
+#include "kw/reg.h"
+#include "devicetree_generated.h"
 
-#if KW_CFG_MODULES && KW_CFG_DRIVER_MODEL
-/* What kw_dev_cb_purge() of the driver core calls: no device of the class works, so no callback of a module is there. */
-uint32_t kw_dma_purge(uintptr_t lo, uintptr_t hi);
-uint32_t kw_dma_purge(uintptr_t lo, uintptr_t hi) { (void)lo; (void)hi; return 0; }
+/* A call on a device that waits for its driver indexes kw_api_none[]. */
+_Static_assert(sizeof(struct kw_dma_ops) <= KW_API_NONE_OPS * sizeof(void *),
+               "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
+
+#if KW_DT_DMA_SLOTS > KW_CFG_DMA_CHANNELS
+#error "KW_CFG_DMA_CHANNELS: a dmas property of the devicetree names a channel at or above it: raise the option or use a lower channel"
+#endif
+
+/* The operation of the driver behind a controller: one jump, for this file only. */
+#define DMA_OP(dev, op)     (KW_API(dev, struct kw_dma_ops)->op)
+
+#if KW_CFG_DMA_CYCLIC
+#define DMA_FLAGS_OK        (KW_DMA_F_SRC_FIXED | KW_DMA_F_DST_FIXED | KW_DMA_F_CYCLIC)
+#else
+#define DMA_FLAGS_OK        (KW_DMA_F_SRC_FIXED | KW_DMA_F_DST_FIXED)
+#endif
+
+/* The slot of a claimed channel, or NULL. Lock held. */
+static struct kw_dma_chan *dma_chan(const struct kw_device *dev, uint32_t chan)
+{
+    struct kw_dma_ctlr *c = dev->data;
+
+    if (chan >= c->nchan || c->ch[chan].state == KW_DMA_CH_FREE)
+        return NULL;
+    return &c->ch[chan];
+}
+
+int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
+                   void (*done)(void *arg, int status), void *arg)
+{
+    struct kw_dma_ctlr *c = dev->data;
+    struct kw_dma_chan *ch;
+    uint32_t key;
+    int r;
+
+    r = kw_dev_get(dev);                        /* KW_ENODEV unless ready; the controller keeps its driver */
+    if (r != KW_OK)
+        return r;
+    key = kw_drv_spin_lock(&c->lock);
+    if (chan >= c->nchan || req > 255u) {
+        r = KW_EINVAL;
+    } else if (c->ch[chan].state != KW_DMA_CH_FREE) {
+        r = KW_EBUSY;
+    } else {
+        ch = &c->ch[chan];
+        ch->done = done;
+        ch->arg = arg;
+        ch->req = (uint8_t)req;
+        ch->result = KW_OK;
+        ch->state = KW_DMA_CH_IDLE;
+    }
+    kw_drv_spin_unlock(&c->lock, key);
+    if (r != KW_OK)
+        kw_dev_put(dev);
+    return r;
+}
+
+/* Ends the transfer of a claimed channel; *left: bytes that were not written. Lock held. The results of kw_dma_stop(). */
+static int dma_end(const struct kw_device *dev, uint32_t chan, struct kw_dma_chan *ch, uint32_t *left)
+{
+    int r;
+
+    if (ch->state != KW_DMA_CH_BUSY)
+        return ch->result;                      /* how the last transfer ended; nothing is left */
+    r = DMA_OP(dev, stop)(dev, chan, left);
+    if (r != KW_ETIMEOUT) {                     /* stopped: KW_OK, or KW_EIO for an error that was pending */
+        ch->result = (int8_t)r;
+        ch->state = KW_DMA_CH_IDLE;             /* a completion that was pending is gone: no callback */
+    }
+    return r;
+}
+
+/* Ends the transfer and frees the slot in one lock section, so that no start of another thread comes between them. Lock
+ * held. KW_OK: the caller gives the reference of the channel back when it has released the lock. */
+static int dma_free(const struct kw_device *dev, uint32_t chan, struct kw_dma_chan *ch)
+{
+    uint32_t left;
+
+    if (dma_end(dev, chan, ch, &left) == KW_ETIMEOUT)
+        return KW_ETIMEOUT;                     /* the hardware still runs: the slot stays claimed */
+    ch->state = KW_DMA_CH_FREE;
+    return KW_OK;                               /* also after KW_EIO: that was the last transfer */
+}
+
+int kw_dma_release(const struct kw_device *dev, uint32_t chan)
+{
+    struct kw_dma_ctlr *c = dev->data;
+    struct kw_dma_chan *ch;
+    uint32_t key;
+    int r;
+
+    key = kw_drv_spin_lock(&c->lock);
+    ch = dma_chan(dev, chan);
+    r = ch != NULL ? dma_free(dev, chan, ch) : KW_EINVAL;
+    kw_drv_spin_unlock(&c->lock, key);
+    if (r == KW_OK)
+        kw_dev_put(dev);
+    return r;
+}
+
+uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want)
+{
+    const struct kw_dma_ctlr *c = dev->data;
+    uint32_t b = 128u;
+
+    while (b > 1u && (b > want || (c->bursts & b) == 0u || b * width > c->burst_bytes))
+        b >>= 1;
+    return b;
+}
+
+int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
+{
+    struct kw_dma_ctlr *c = dev->data;
+    struct kw_dma_chan *ch;
+    uint32_t key, wl = 0u;
+    int r;
+
+    while ((1u << wl) != x->width) {            /* 1, 2, 4, 8 -> 0..3 */
+        if (++wl > 3u)
+            return KW_EINVAL;
+    }
+    if (x->dir > KW_DMA_DEV_TO_MEM || x->len == 0u || ((x->src | x->dst | x->len) & (x->width - 1u)) != 0u)
+        return KW_EINVAL;
+    if ((x->flags & ~DMA_FLAGS_OK) != 0u)
+        return KW_ENOTSUP;
+    /* A peripheral and its controller must mean the same burst: never round. */
+    if (x->dir != KW_DMA_MEM_TO_MEM && kw_dma_burst(dev, x->width, x->burst) != (x->burst != 0u ? x->burst : 1u))
+        return KW_EINVAL;
+
+    key = kw_drv_spin_lock(&c->lock);
+    ch = dma_chan(dev, chan);
+    if (ch == NULL) {
+        r = KW_EINVAL;
+    } else if (!kw_dev_is_ready(dev)) {
+        r = KW_ENODEV;                          /* suspended: suspend() of the driver looks under the same lock */
+    } else if (ch->state != KW_DMA_CH_IDLE) {
+        r = KW_EBUSY;
+    } else {
+        r = DMA_OP(dev, start)(dev, chan, x, wl);
+        if (r == KW_OK) {
+            ch->flags = x->flags;
+            ch->state = KW_DMA_CH_BUSY;         /* before the lock is released: the handler needs the lock */
+        }
+    }
+    kw_drv_spin_unlock(&c->lock, key);
+    return r;
+}
+
+int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
+{
+    struct kw_dma_ctlr *c = dev->data;
+    struct kw_dma_chan *ch;
+    uint32_t key, n = 0u;
+    int r;
+
+    key = kw_drv_spin_lock(&c->lock);
+    ch = dma_chan(dev, chan);
+    r = ch != NULL ? dma_end(dev, chan, ch, &n) : KW_EINVAL;
+    kw_drv_spin_unlock(&c->lock, key);
+    if (r == KW_OK && left != NULL)
+        *left = n;
+    return r;
+}
+
+int kw_dma_status(const struct kw_device *dev, uint32_t chan, uint32_t *left)
+{
+    struct kw_dma_ctlr *c = dev->data;
+    struct kw_dma_chan *ch;
+    uint32_t key, n = 0u;
+    int r;
+
+    key = kw_drv_spin_lock(&c->lock);
+    ch = dma_chan(dev, chan);
+    if (ch == NULL) {
+        r = KW_EINVAL;
+    } else if (ch->state == KW_DMA_CH_BUSY) {
+        r = KW_DMA_BUSY;
+        n = DMA_OP(dev, left)(dev, chan);
+    } else {
+        r = ch->result;
+    }
+    kw_drv_spin_unlock(&c->lock, key);
+    if (left != NULL)
+        *left = n;
+    return r;
+}
+
+int kw_dma_poll(const struct kw_device *dev)
+{
+    if (!kw_dev_is_ready(dev))
+        return 0;                               /* suspended or failed: its clock may be off */
+    return dev->drv->isr(dev);
+}
+
+int kw_dma_wait(const struct kw_device *dev, uint32_t chan, uint32_t timeout_us)
+{
+    uint32_t left = 0u;
+    int r;
+
+    for (;;) {
+        (void)kw_dma_poll(dev);
+        r = kw_dma_status(dev, chan, NULL);
+        if (r != KW_DMA_BUSY)
+            return r;
+        if (timeout_us == 0u)
+            break;
+        timeout_us--;
+        kw_drv_udelay(1u);
+    }
+    r = kw_dma_stop(dev, chan, &left);          /* left 0: it has completed after all */
+    return r == KW_OK && left != 0u ? KW_ETIMEOUT : r;
+}
+
+/* ---- for the drivers -------------------------------------------------------------------------------- */
+void kw_dma_complete(struct kw_dma_ctlr *c, uint32_t chan, int status)
+{
+    struct kw_dma_chan *ch = &c->ch[chan];
+
+    ch->result = (int8_t)status;
+#if KW_CFG_DMA_CYCLIC
+    if (status != KW_OK || (ch->flags & KW_DMA_F_CYCLIC) == 0u)
+#endif
+        ch->state = KW_DMA_CH_IDLE;
+    if (ch->done != NULL)
+        ch->done(ch->arg, status);
+}
+
+int kw_dma_busy(const struct kw_dma_ctlr *c)
+{
+    uint32_t i;
+
+    for (i = 0u; i < c->nchan; i++)
+        if (c->ch[i].state == KW_DMA_CH_BUSY)
+            return 1;
+    return 0;
+}
+
+uint32_t kw_dma_id4(uintptr_t addr)
+{
+    uint32_t id = 0u, i;
+
+    for (i = 0u; i < 4u; i++)
+        id |= (kw_reg_read32(addr + 4u * i) & 0xFFu) << (8u * i);
+    return id;
+}
+
+#if KW_CFG_DRIVER_MODULES
+/* A function of its own, so that its export key covers the structures that a driver of this class compiles in. */
+int kw_dma_driver_register(const struct kw_driver *drv, uint32_t compat)
+{
+    return kw_driver_register(drv, compat);
+}
+#endif
+
+/* ---- a module that goes ----------------------------------------------------------------------------- */
+#if KW_CFG_MODULES
+uint32_t kw_dma_purge(uintptr_t lo, uintptr_t hi)
+{
+    uint32_t i, chan, n = 0u;
+
+    for (i = 0u; i < KW_DT_NUM_DEVICES; i++) {
+        const struct kw_device *dev = kw_devices[i];
+        struct kw_dma_ctlr *c = dev->data;
+
+        if (kw_dev_class[i] != KW_CLASS_DMA || dev->drv == NULL)
+            continue;                           /* a controller that waits for its driver may have no data at all */
+        for (chan = 0u; chan < c->nchan; chan++) {
+            struct kw_dma_chan *ch = &c->ch[chan];
+            uint32_t key = kw_drv_spin_lock(&c->lock);
+            /* Look and release in one lock section: the thread of the module may still give the channel back itself, and
+             * another consumer may claim it. */
+            int mine = ch->state != KW_DMA_CH_FREE &&
+                       ((uintptr_t)ch->done - lo < hi - lo || (uintptr_t)ch->arg - lo < hi - lo);
+            int r = mine ? dma_free(dev, chan, ch) : KW_EINVAL;
+
+            kw_drv_spin_unlock(&c->lock, key);
+            if (r == KW_OK)
+                kw_dev_put(dev);
+            n += (uint32_t)mine;                /* KW_ETIMEOUT counts, too: the loader asks again */
+        }
+    }
+    return n;
+}
+#endif
+
+/* ---- exports for loadable modules ------------------------------------------------------------------- */
+KW_EXPORT_HEADER(dma, "kw/drivers/dma.h");
+KW_EXPORT(dma, kw_dma_request);
+KW_EXPORT(dma, kw_dma_release);
+KW_EXPORT(dma, kw_dma_burst);
+KW_EXPORT(dma, kw_dma_start);
+KW_EXPORT(dma, kw_dma_stop);
+KW_EXPORT(dma, kw_dma_status);
+KW_EXPORT(dma, kw_dma_poll);
+KW_EXPORT(dma, kw_dma_wait);
+#if KW_CFG_DRIVER_MODULES
+KW_EXPORT_HEADER(dma_drv, "kw/drivers/dma.h");
+KW_EXPORT_ATTR(dma_drv, kw_dma_driver_register, kw_dma_driver_register, "uses=kw_driver,kw_dma_ops,kw_dma_ctlr");
+KW_EXPORT(dma_drv, kw_dma_complete);
+KW_EXPORT(dma_drv, kw_dma_busy);
+KW_EXPORT(dma_drv, kw_dma_id4);
 #endif

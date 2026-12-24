@@ -108,7 +108,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `check` | 호스트 테스트를 빌드하고 하나씩 실행 |
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어(UP), 소프트웨어 락, 락 IP |
 | `check-tools` | Python 도구, 소스 규칙, 테스트 목록, 빌드 시스템의 테스트 |
-| `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 문자열 서식 시험(`emu.fmt`), 그다음 `emu_m0`과 파생 보드의 `check-emu` |
+| `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 문자열 서식 시험(`emu.fmt`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m0`과 파생 보드의 `check-emu` |
 | `arm`, `modules` | `KW_CROSS_BOARD`의 이미지 전체와 크기 표, 예제 모듈 |
 | `test-modules-unicorn` | 예제 모듈을 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |
 | `export-report` | `KW_CROSS_BOARD`의 `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트 |
@@ -149,7 +149,7 @@ ctest --test-dir build/host-make -R '^sched\.c04$'
 ctest --test-dir build/host-make -L '^cores-01$' -LE '^tickless$'
 ```
 
-테스트 이름은 `<영역>.<변형>`이다. 영역은 `kernel ipc sched fs fw module shell fmt`과 드라이버의 `drivers_<이름>`, 변형은 `c01 c02 c04 c16 c01t c04t c16t`다(코어 수, `t`는 틱리스). 레이블은 `area-<영역>`, `cores-<두 자리>`, `tickless`다. 도구와 디바이스트리(`dt.*`) 테스트는 레이블 `tool`, 시뮬레이터 자체 테스트는 `emu-self`, 시뮬레이터에서 도는 시험 펌웨어는 `emu`다. `ctest`는 빌드하지 않으므로 먼저 빌드한다.
+테스트 이름은 `<영역>.<변형>`이다. 영역은 `kernel ipc sched fs fw module shell fmt libc`과 드라이버의 `drivers_<이름>`, 변형은 `c01 c02 c04 c16 c01t c04t c16t`다(코어 수, `t`는 틱리스). 레이블은 `area-<영역>`, `cores-<두 자리>`, `tickless`다. 도구와 디바이스트리(`dt.*`) 테스트는 레이블 `tool`, 시뮬레이터 자체 테스트는 `emu-self`, 시뮬레이터에서 도는 시험 펌웨어는 `emu`다. `ctest`는 빌드하지 않으므로 먼저 빌드한다.
 
 호스트 테스트는 시간에 민감해서 `ctest -j`를 주어도 사용자마다 한 번에 하나만 돈다. 다른 빌드 트리에서 도는 테스트와도 서로 기다린다. 시간 한도는 150초이고 CPU를 쓴 시간만 센다. 멈춰 있던 시간을 뺀 전체 시간의 한도는 그 네 배다(`scripts/kwtest.py`).
 
@@ -298,7 +298,7 @@ cmake --build build/host-make --target doc-sizes
 ```cmake
 # samples/hello/CMakeLists.txt
 kw_add_image(hello
-  COMPONENTS kernel arch arch_kernel arch_common soc board libc
+  COMPONENTS kernel arch arch_kernel arch_common soc board boot libc crc
   SOURCES    main.c
   CONFIG     KW_CFG_TICK_HZ=100)
 ```
@@ -316,13 +316,22 @@ kw_add_image(hello
 kw_component(ring SOURCES ring.c INCLUDES include)
 ```
 
-지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board libc libgcc crc fmt`다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
+지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board boot libc libgcc crc fmt posix_headers`다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `boot`는 시작 코드가 부르는 정보 블록 읽기이고 `crc`를 쓴다. 이미지에는 둘 다 적는다 (`KW_CFG_BOOT=0`이면 `boot`는 빠진다). `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. `posix_headers`는 사용자 프로그램의 표준 헤더(`lib/posix/include`)와 그 내보내기 줄이고, `KW_CFG_POSIX=1`인 이미지에만 들어간다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
+
+덧붙는 기능은 기본으로 꺼져 있다: `KW_CFG_FW`, `KW_CFG_SHELL`, `KW_CFG_FS`, `KW_CFG_MODULES`, `KW_CFG_DRIVER_MODULES`. 꺼진 기능의 컴포넌트는 목록에 적어도 컴파일하지 않는다. 쓰는 이미지가 `CONFIG`에 켠다. `shell`은 아직 `KW_CFG_MODULES=1`도 있어야 하고, 모듈로 오는 드라이버를 받으려면 `KW_CFG_DRIVER_MODULES=1`도 준다.
+
+```cmake
+kw_add_image(console COMPONENTS ... fw fs littlefs module shell fmt SOURCES main.c
+  CONFIG KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1)
+```
 
 ```cmake
 # tests/subsys/ring/CMakeLists.txt
 kw_add_host_test(ring SOURCES test_ring.c VARIANTS c01 c04
   COMPONENTS kernel arch arch_kernel arch_common soc ring)
 ```
+
+`tests/models/`와 `tests/drivers/<클래스>/`는 여러 사람이 함께 채우는 디렉터리다. 그 `CMakeLists.txt`는 고치지 않는다. 옆에 `<이름>.cmake`를 두고 거기에 `kw_add_host_test()`를 쓰면 이름 순서대로 읽힌다. 파일마다 변수가 따로라서 서로 영향을 주지 않는다. 여러 파일이 함께 쓰는 목록은 `<이름>.inc`에 두고 `include()`로 읽는다 (`cmake/subdirs.cmake`).
 
 `VARIANTS`를 빼면 일곱 변형 모두로 돈다. `COMPONENTS`를 빼면 커널과 모든 서브시스템을 담은 공용 묶음과 링크하고, 락 방식을 바꾼 여덟 변형(`check-backends`)으로도 돈다. 새 컴포넌트는 거기에 없으므로 위처럼 적는다. 테스트 코드는 `tests/harness/kw_test.h`를 쓴다.
 
@@ -349,8 +358,9 @@ KW_EXPORT(app, sensor_read);
 이미지는 묶음을 고른다.
 
 ```cmake
-kw_add_image(host COMPONENTS ... SOURCES main.c EXPORTS ALL)                   # 아직 모르는 모듈도 받는다
-kw_add_image(product COMPONENTS ... SOURCES main.c EXPORTS ALL EXPORTS_FOR sensor_drv logger)
+set(modules KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1)
+kw_add_image(host COMPONENTS ... SOURCES main.c CONFIG ${modules} EXPORTS ALL)    # 아직 모르는 모듈도 받는다
+kw_add_image(product COMPONENTS ... SOURCES main.c CONFIG ${modules} EXPORTS ALL EXPORTS_FOR sensor_drv logger)
 
 kw_add_module(sensor_drv FIRMWARE product SOURCES sensor_drv.c)
 kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
@@ -369,6 +379,36 @@ kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 | `abi-link: T` | 내보낸 함수가 받는 구조체 안에 `T`를 가리키는 포인터가 있다. 모듈이 `T`를 읽거나 채우면 그 줄에 `uses=T`를, 아니면 `KW_EXPORT_RULE(묶음, "nofollow T")`를 적는다 |
 | `abi-blind: T` | `T`에 공용체나 비트 필드가 있어 키가 배치를 보지 못한다. 바꿀 때 `v=`를 올린다 |
 | `write all const rules of a group into one file` | 한 묶음의 `const` 줄은 한 파일에 모은다. 키가 소스 순서에 달리지 않게 하기 위해서다 |
+
+### 게이트 파일
+
+`KW_CFG_USERSPACE=1`인 펌웨어에서는 프로그램이 특권 없이 돈다(이 옵션은 아직 구현 전이라 1로 두면 빌드가 멈춘다). 그때 내보낸 함수마다 무엇을 허락할지는 소스 옆의 `*.gates` 파일이 정한다. **내보내기 줄을 쓴 사람이 같은 디렉터리의 `.gates` 파일에 그 이름을 한 번 적는다.** 옵션이 0인 이미지는 이 파일을 읽지 않고, 코드도 데이터도 늘지 않는다.
+
+```text
+# drivers/sensor/sensor.gates
+deny sensor_calibrate sensor_reset          # 격리된 프로그램은 못 쓴다. 살펴보지 않은 함수는 모두 이렇게 적는다
+sensor_scale    pure                        # 인자와 스택만 쓴다: 프로그램의 권한으로 그대로 실행한다
+sensor_read     gate:kw  sensor_read  dev:any wbuf:2 val       # 시스템 호출: 인자마다 검사 방법 하나
+```
+
+- 장치를 받는 인자(`const struct kw_device *`)에는 `dev:<클래스>`나 `dev:any`만 쓸 수 있다. 커널은 내장 드라이버가 맡은 진짜 장치인지 확인한 다음에 함수를 부른다.
+- 클래스 뒤의 말은 인자가 틀렸을 때의 답을 정한다. `KW_E...`를 돌려주는 함수는 `gate:kw`다.
+- 줄 끝의 `+이름`은 그 함수가 스스로 거치는 게이트다(`printf ufn kw_user_printf +write`). `keep 이름`은 시작 코드가 거치는 게이트다.
+
+줄의 모든 형식은 `python3 scripts/kwgate.py --help`에 있다. 이름이 어느 파일에도 없거나 두 번 있으면, 또는 검사 방법이 함수의 선언과 맞지 않으면 `kwgate.py`가 오류로 알린다. 테스트 `tool.kwgate`는 옵션과 관계없이 트리의 모든 내보내기 줄에 짝이 있는지 본다.
+
+컴포넌트의 `.gates` 파일은 빌드가 소스 옆에서 찾는다. `kw_add_image()`의 `SOURCES`에 적은 소스의 것은 이름을 적어 준다.
+
+```cmake
+kw_add_image(my_app COMPONENTS ... SOURCES main.c EXPORTS ALL GATES my_app.gates)
+```
+
+옵션이 1인 이미지에서는 빌드가 게이트 표 `gen/kw_gates.c`와 스텁 `gen/kw_gate_stubs.S`를 만들어 함께 링크한다. 표에는 `EXPORTS`와 `EXPORTS_FOR`가 고른 이름과 그 이름에 필요한 게이트만 들어간다. 줄이 있는지는 고르지 않은 이름까지 모두 본다. 이미지가 내보내지 않는 이름의 줄은 건너뛴다. 옵션을 켜지 않고 줄만 확인하려면 손으로 부른다.
+
+```sh
+IMAGE=build/ref_m3/images/my_app            # EXPORTS가 있는 이미지. 먼저 my_app.sdk를 빌드한다
+python3 scripts/kwgate.py gen --json $IMAGE/exports.json --groups ALL --keys $IMAGE/sdk/exports.keys --abi $IMAGE/sdk/exports.abi --classes dts/bindings/classes.json --arch arm -o $IMAGE/gates $(find arch drivers kernel lib subsys -name '*.gates')
+```
 
 예제 모듈(`samples/modules`)은 아직 옛 파일 형식(`kw_add_module_v1()`, `kwmod_v1.py`)을 쓴다. 로더가 새 형식을 읽게 되면 옮긴다.
 
@@ -461,6 +501,9 @@ cmake --build build/myboard --target smp_demo
 | `vector ... is ...: not ...` | 벡터 표의 순서가 틀렸다. `interrupt line`이 있으면 IPI 선이 디바이스트리의 `ipi` 노드와 다르다 |
 | `undefined weak symbol ...` | weak 함수를 부르는데 정의가 없다. 기본 정의를 만들거나 호출을 뺀다 |
 | `... is marked KW_USED, but the linker threw it away` | 아무도 가리키지 않는 객체다. 가리키게 하거나 표시를 뺀다 |
+| ``undefined reference to `kw_boot_init'`` | 이미지의 `COMPONENTS`에 `boot`와 `crc`가 없다. 정보 블록을 남기는 ROM이 없는 칩이면 `KW_CFG_BOOT=0`으로 한다 |
+| ``undefined reference to `kw_fw_init'``, `kw_shell_init`, `kw_mod_...` | 기능이 꺼져 있다. 이미지의 `CONFIG`에 `KW_CFG_FW=1`, `KW_CFG_SHELL=1`, `KW_CFG_MODULES=1`을 적는다 |
+| `KW_RETAINED data reaches the last bytes of data RAM` | 리셋 뒤에도 남길 변수가 데이터 RAM의 마지막 4096바이트에 닿았다. 시작할 때마다 앞 단계가 그곳을 쓴다. 다른 데이터를 줄인다 |
 | `undefined reference to ...` (문자열 함수) | 이미지는 툴체인의 C 라이브러리를 쓰지 않는다. `lib/libc/string.c`에 있는 함수만 쓸 수 있다 |
 
 ## 확인한 환경

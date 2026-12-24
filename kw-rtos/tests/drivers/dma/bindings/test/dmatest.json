@@ -1,0 +1,17 @@
+{
+  "doc": "test consumer of class dma: it reads the FIFO peripheral dmadev0. dmas names the channel for copies (mem) and the one of the peripheral (dev)",
+  "compatible": "kw,sim-dmatest",
+  "driver": "dmatest",
+  "class": "test",
+  "sources": ["../tests/drivers/dma/dmatest.c"],
+  "header": "../tests/drivers/dma/dmatest.h",
+  "data": "struct dmatest_data",
+  "isr": true,
+  "fields": [
+    {"name": "dma",          "type": "dev", "phandles": "dmas", "entry": "dev", "class": "dma", "optional": true},
+    {"name": "dma_dev_chan", "type": "u8",  "phandles": "dmas", "entry": "dev", "cell": 0, "default": 0},
+    {"name": "dma_dev_req",  "type": "u8",  "phandles": "dmas", "entry": "dev", "cell": 1, "default": 0},
+    {"name": "dma_mem_chan", "type": "u8",  "phandles": "dmas", "entry": "mem", "cell": 0, "default": 0},
+    {"name": "dma_mem_req",  "type": "u8",  "phandles": "dmas", "entry": "mem", "cell": 1, "default": 0}
+  ]
+}

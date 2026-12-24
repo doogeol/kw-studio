@@ -1,0 +1,5 @@
+{
+  "doc": "FIFO peripheral of the DMA tests (tests/models/dmadev_model.h): its registers only, its driver is dmatest",
+  "compatible": "kw,sim-dmadev",
+  "driver": null
+}

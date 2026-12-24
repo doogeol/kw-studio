@@ -29,6 +29,9 @@ void  *memchr(const void *s, int c, size_t n);
 /* Length of the string s without its terminating 0. */
 size_t strlen(const char *s);
 
+/* The same, but at most n: s needs no terminating 0 within its first n characters. */
+size_t strnlen(const char *s, size_t n);
+
 /* Compare two strings as unsigned bytes. Returns a value below, equal to or above 0. */
 int    strcmp(const char *a, const char *b);
 
@@ -45,7 +48,11 @@ char  *strncpy(char *restrict d, const char *restrict s, size_t n);
 /* First character (char)c in the string s, or NULL. For c = 0 the address of the terminating 0. */
 char  *strchr(const char *s, int c);
 
-/* Length of the longest start of s that holds only characters of the string set. */
+/* Last character (char)c in the string s, or NULL. For c = 0 the address of the terminating 0. */
+char  *strrchr(const char *s, int c);
+
+/* Length of the longest start of s that holds only characters of the string set. This one and strcspn() are for the firmware:
+ * no module can import them. */
 size_t strspn(const char *s, const char *set);
 
 /* Length of the longest start of s that holds no character of the string set. */
