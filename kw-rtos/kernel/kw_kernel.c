@@ -981,6 +981,9 @@ void kw_kernel_init(void)
         idle->timeout.active = 0;
         kw_list_init(&idle->node);
     }
+#if KW_CFG_SYS_HEAP
+    kw_sys_heap_init();
+#endif
 }
 
 void kw_kernel_start(void)

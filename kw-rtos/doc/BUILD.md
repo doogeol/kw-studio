@@ -220,6 +220,7 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 | `size.json` | 크기 검사 결과 (`kwsize.py`) |
 | `lint.txt` | 명령어 검사 결과 (`kwlint.py`) |
 | `map.ok` | 링커가 버린 섹션 검사 결과 (`kwcheck.py`) |
+| `heap.json`, `kw_heap_pieces.c` | `KW_CFG_SYS_HEAP=1`일 때: 모든 RAM의 바이트마다 쓰는 곳(`kwheap.py`, 링크할 때마다 출력도 한다), 힙이 되는 조각의 표. [heap.md](heap.md) |
 | `kw_autoconf.h` | 이미지의 설정. 값마다 정한 파일이 적혀 있다 |
 | `exports.json`, `kw_exports.c`, `sdk/` | `EXPORTS`가 있을 때: 내보낼 수 있는 모든 이름, 링크되는 표, 모듈 SDK |
 | `cflags.txt` | 컴파일 플래그 전체 |

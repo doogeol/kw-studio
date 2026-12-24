@@ -40,3 +40,22 @@ kw_add_host_test(guard_no_barrier_control SOURCES test_guard.c NO_HARNESS EXPECT
   DEFINES KW_SIM_NO_BARRIER)
 kw_add_host_test(arch_no_token_control SOURCES test_arch.c EXPECT FAIL VARIANTS c02 COMPONENTS ${port}
   DEFINES KW_SIM_NO_TOKEN)
+
+# The heap: several regions, sizes, alignment, bad pointers, the system heap over pieces of a made-up chip; with both engines,
+# every number of cores and every lock. The same for the older tests that use a heap: they run with TLSF, too.
+set(heap_variants c01 c02 c04 c16 c04t c01-up c02-swlock c04-swlock c02-synclock c04-synclock)
+set(heap_config KW_CFG_SYS_HEAP=1 KW_CFG_MEM_STATS=1)
+kw_add_host_test(heap SOURCES test_heap.c ${KW_TEST_POOL} VARIANTS ${heap_variants} COMPONENTS ${port} CONFIG ${heap_config})
+kw_add_host_test(heap_tlsf SOURCES test_heap.c ${KW_TEST_POOL} VARIANTS ${heap_variants} COMPONENTS ${port}
+  CONFIG ${heap_config} KW_CFG_HEAP_TLSF=1)
+kw_add_host_test(heap_cut SOURCES test_heap_cut.c VARIANTS c01 COMPONENTS ${port}
+  CONFIG KW_CFG_HEAP_TLSF=1 KW_CFG_HEAP_TLSF_MAX_LOG2=12)
+kw_add_host_test(ipc_tlsf SOURCES test_ipc.c ${KW_TEST_POOL} VARIANTS ${heap_variants} COMPONENTS ${port}
+  CONFIG KW_CFG_HEAP_TLSF=1)
+foreach(area sched regress)
+  kw_add_host_test(${area}_tlsf SOURCES test_${area}.c VARIANTS c01 c02 c04 c04-swlock c04-synclock COMPONENTS ${port}
+    CONFIG KW_CFG_HEAP_TLSF=1)
+endforeach()
+# Both engines in one program, without the option: millions of operations against a model.
+set_source_files_properties(heap_engine_tlsf.c PROPERTIES COMPILE_OPTIONS -I${KW_ROOT}/third_party/tlsf/libc)
+kw_add_host_test(heap_engines SOURCES test_heap_engines.c heap_engine_list.c heap_engine_tlsf.c VARIANTS c01 COMPONENTS ${port})

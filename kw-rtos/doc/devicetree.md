@@ -297,7 +297,7 @@ static const struct acme_uart_cfg com0_cfg = {
 
 켜진 노드는 모두 `compatible`이 있어야 하고, 그 문자열 중 하나에 바인딩이 있어야 한다. 이름을 잘못 쓴 노드가 말없이 사라지지 않게 하려는 규칙이다. 예외는 다음뿐이다.
 
-- `compatible` 없이 되는 것: `/`, `/aliases`, `/chosen`, `/cpus`, `/chosen`이 가리키는 메모리, 파티션 하나하나, 부모의 바인딩이 표의 줄(`children`)로 읽는 자식
+- `compatible` 없이 되는 것: `/`, `/aliases`, `/chosen`, `/cpus`, `/chosen`이 가리키는 메모리, `device_type = "memory"`인 노드, 파티션 하나하나, 부모의 바인딩이 표의 줄(`children`)로 읽는 자식
 - 바인딩 없이 되는 `compatible`: `simple-bus`, `fixed-clock`, `fixed-partitions`, `mmc-card`, CPU의 인터럽트 컨트롤러, `/cpus` 아래의 코어
 
 ### 표준 속성
@@ -438,7 +438,34 @@ uart0: serial@40001000 {
 | `kw,loader-ram-size` | 셀 하나 | `KW_DT_LOADER_RAM_SIZE`: 코드 RAM의 끝에서 로더에게 남겨 둘 크기. 이미지를 만드는 보드에 필요하고, 코드 RAM보다 작은 1024의 배수다 |
 | `kw,irq-lines` | 셀 하나 | `KW_DT_IRQ_LINES`: 인터럽트 컨트롤러가 가진 선의 수 |
 
-메모리 노드는 `reg`가 한 항목이어야 하고, 서로 겹치면 안 되고, 켜져 있어야 한다. 장치의 `reg`는 어느 것도 `kw,code-ram`, `kw,data-ram`, `kw,shared-ram`의 메모리와 겹칠 수 없다. 이미지의 데이터를 장치가 덮어쓰게 되기 때문이다. DMA 컨트롤러가 RAM의 일부를 쓰면 메모리 노드의 `reg`를 그만큼 줄인다. 이 표에 없는 속성은 오류다.
+메모리 노드는 `reg`가 한 항목이어야 하고, 서로 겹치면 안 되고, 켜져 있어야 한다. 장치의 `reg`는 어느 것도 `kw,code-ram`, `kw,data-ram`, `kw,shared-ram`의 메모리나 아래의 다른 RAM과 겹칠 수 없다. 이미지의 데이터를 장치가 덮어쓰게 되기 때문이다. DMA 컨트롤러가 RAM의 일부를 쓰면 메모리 노드의 `reg`를 그만큼 줄인다. 이 표에 없는 속성은 오류다.
+
+### 메모리 노드
+
+`device_type = "memory"`인 노드는 칩의 RAM이다. `/chosen`이 가리키지 않는 RAM도 이렇게 적는다. 이미지는 그런 RAM에 아무것도 두지 않고, 시스템 힙(`KW_CFG_SYS_HEAP`, [heap.md](heap.md))이 전체를 쓴다. RAM이 여러 조각이면 조각마다 노드 하나를 쓴다. 읽기만 되는 메모리는 이렇게 적지 않는다.
+
+```dts
+sram2: memory@20020000 {
+	device_type = "memory";
+	reg = <0x20020000 0x4000>;
+	kw,heap-keep-out = <0x3c00 0x400>;	/* 끝의 1 KB는 다른 곳에 쓴다 */
+};
+```
+
+`/chosen`이 가리키는 RAM에도, 그 밖의 RAM에도 쓸 수 있는 속성:
+
+| 속성 | 뜻 |
+|------|------|
+| `kw,heap = "off"` | 시스템 힙에 넣지 않는다 |
+| `kw,heap = "on"` | 아래의 제한이 있어도 넣는다 |
+| `kw,heap-keep-out = <시작 크기 ...>` | 이 부분들만 뺀다. 시작은 노드의 처음부터 센 바이트. 이미지가 그 부분까지 커지면 빌드가 멈춘다 |
+| `kw,no-dma` | DMA가 닿지 않는다 |
+| `kw,one-core = <n>` | 코어 n만 닿는다 |
+| `kw,lost-in-sleep` | 절전 때 내용이 사라진다 |
+
+아래 세 줄은 제한이다. `kw_malloc()`이 준 메모리는 모든 코어, DMA, 절전에서 쓸 수 있어야 하므로 제한이 있는 RAM은 시스템 힙에 들어가지 않는다. 그런 조각은 `kw_heap_pieces[]`에 이유와 함께 남아서 애플리케이션이 따로 힙을 만들 수 있다.
+
+파생 보드는 노드를 더하거나(`/ { ... };`), 지우거나(`/delete-node/ &sram2;`), 속성만 바꾼다. 코드는 바꾸지 않는다.
 
 ### `/aliases`
 
@@ -802,6 +829,7 @@ status 1
 | `… wants a memory-mapped address, but a bus above … has no 'ranges;'` | 버스 노드에 `ranges;`를 쓴다 |
 | `…: address … does not fit in 32 bits` | 주소가 4 GiB를 넘는다 |
 | `register ranges overlap: … and …` | 두 장치의 주소가 겹친다 |
+| `register range … of … lies in the memory … (…)` | 장치의 주소가 RAM 안에 있다. 주소를 고치거나 메모리 노드의 `reg`를 줄인다 |
 | `register range … of … lies in the memory …, which /chosen gives to the images (…)` | 장치의 주소가 이미지의 RAM 안에 있다. 주소를 고치거나 메모리 노드의 `reg`를 줄인다 |
 | `channel … of … is named by two 'dmas' entries, of … and of …: a channel has one user` | 한 항목에 다른 채널을 준다. 쓰지 않는 장치면 끈다 |
 | `entry … of '…' in … must start with a &reference to the provider` | `clocks = <&clkc 1>;`처럼 참조로 시작한다. 앞 항목의 숫자가 너무 많을 때도 나온다 |
@@ -879,6 +907,12 @@ status 1
 | `/chosen: '…' names …, which has …` | 메모리 노드가 꺼져 있다 |
 | `chosen '…' must point to a node with exactly one memory-mapped 'reg' entry` | 크기가 0이거나 항목이 여럿이다 |
 | `memory regions … and … overlap` | `reg`를 고친다 |
+| `the memory … must have exactly one memory-mapped 'reg' entry` | 조각마다 노드 하나를 쓴다 |
+| `property '…' of the memory … is not known…` | 쓸 수 있는 속성은 [위의 표](#메모리-노드) |
+| `'kw,heap' of … must be "on" or "off", not "…"` | 둘 중 하나를 쓴다. 속성이 없으면 제한이 없는 RAM은 들어간다 |
+| `'kw,one-core' = … in …: there is no such core` | `/cpus`에 있는 코어의 번호를 쓴다 |
+| `'kw,heap-keep-out' of … has … cells: expected pairs of offset and size` | 시작과 크기를 짝으로 쓴다 |
+| `'kw,heap-keep-out' of …: the part at … with … bytes is empty, overlaps the next one or leaves the memory` | 시작은 노드의 처음부터 센다. 부분끼리 겹치면 안 된다 |
 | `chosen 'kw,loader-ram-size' = … does not fit into the code RAM (kw,code-ram)` | 코드 RAM보다 작아야 한다 |
 | `alias name '…': 1 to 31 characters from [0-9a-z-]` | 소문자로 쓴다 |
 | `alias '…' must be a node path: …` | `<&uart0>`이 아니라 `&uart0` |

@@ -183,5 +183,8 @@ void kw_unblock(kw_thread_t *t, int result);
 void kw_prio_update(kw_thread_t *t);
 
 void kw_smp_init(void);
+#if KW_CFG_SYS_HEAP
+void kw_sys_heap_init(void);     /* kw_sys_heap.c */
+#endif
 
 #endif /* KW_INTERNAL_H */

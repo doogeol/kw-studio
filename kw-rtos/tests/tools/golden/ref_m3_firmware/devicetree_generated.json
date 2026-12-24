@@ -693,5 +693,25 @@
   }
  ],
  "placeholder": true,
+ "ram": [
+  {
+   "base": 268435456,
+   "core": 0,
+   "flags": [],
+   "keep_out": [],
+   "path": "/memory@10000000",
+   "size": 131072,
+   "use": "code_ram"
+  },
+  {
+   "base": 536870912,
+   "core": 0,
+   "flags": [],
+   "keep_out": [],
+   "path": "/memory@20000000",
+   "size": 65536,
+   "use": "data_ram"
+  }
+ ],
  "source": "boards/ref_m3/board.dts"
 }

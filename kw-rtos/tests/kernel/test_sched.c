@@ -409,7 +409,7 @@ static kw_sem_t lf_sem;
 static kw_pool_t lf_pool;
 static void *lf_pool_mem[32][2];
 static kw_heap_t lf_heap;
-static uint8_t lf_heap_mem[2048] __attribute__((aligned(8)));
+static uint8_t lf_heap_mem[2048 + KW_HEAP_OVERHEAD] __attribute__((aligned(8)));
 static kw_mutex_t lf_mtx;
 static uint32_t lf_ops;
 

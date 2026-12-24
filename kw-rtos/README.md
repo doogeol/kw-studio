@@ -55,7 +55,7 @@ include/kw/kw_export.h  모듈에 내보내는 함수의 줄(KW_EXPORT)과 묶�
 include/kw/arch/        CPU 특수 레지스터 (아키텍처, SoC, 보드 코드용)
 include/kw/posix.h      POSIX 계층의 호출. posix_abi.h(프로그램과 약속한 숫자와 구조), heap_impl.h(프로그램 안의 malloc)
 kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출,
-                        데이터 패싱(kw_ipc.c), 힙(kw_heap.c), 워크큐(kw_work.c)
+                        데이터 패싱(kw_ipc.c), 힙(kw_heap.c, kw_sys_heap.c), 워크큐(kw_work.c)
 arch/arm/               Cortex-M 포트: 시작 코드, 벡터 표, 문맥 전환, 인터럽트 선, 폴트, 스택 가드, 캐시
 arch/sim/               PC 시뮬레이션: 커널 포트(pthread), 드라이버를 시험하는 가짜 레지스터 버스(kw_sim_bus.c)
 subsys/boot/            시작: ROM이나 로더가 남긴 정보 블록 읽기, 다음 시작에 할 요청 (kw/boot.h)
@@ -67,6 +67,7 @@ drivers/core/           드라이버 코어: 장치 켜기, 인터럽트 배분,
 drivers/<클래스>/       장치 드라이버. `spi`와 `flash`가 있고, 나머지는 대부분 링크만 되는 임시 파일이다 (drivers/block/ramdisk.c는 RAM 디스크)
 subsys/fs/              파일 시스템 연결 계층, 파일 쉘 명령
 third_party/littlefs/   littlefs v2.11.3 (외부 코드, BSD-3-Clause)
+third_party/tlsf/       TLSF 힙 엔진, mattconte/tlsf v3.2 (외부 코드, BSD). 바꾼 곳은 KW-CHANGES.md
 arch/common/            링커 스크립트 틀(image.ld.in), 원자 연산과 코어 간 락 (kw_atomic_emul.c, kw_swlock.c, kw_synclock.c),
                         다른 코어 시작(kw_smp_start.c)
 arch/riscv/             RISC-V(RV32, 머신 모드) 포트. 어셈블도 실행도 해 보지 못했다
@@ -83,7 +84,7 @@ samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
 scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), DMA-330 프로그램 해석(kwpl330.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
-doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), serial.md(직렬 포트와 콘솔), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), serial.md(직렬 포트와 콘솔), heap.md(힙과 `kw_malloc`), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
 CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
@@ -191,7 +192,8 @@ int main(void) {
 | 스핀락, 인터럽트 | `kw_spin_lock` `unlock`, `kw_irq_lock` `unlock`, `kw_is_in_isr` | 가능 |
 | 원자 연산 | `kw_atomic_*` (`kw/kw_atomic.h`) | 가능 |
 | 시간 | `kw_uptime_ms` `kw_busy_wait`, `kw_timer_status_get` `status_sync`, `kw_tick_next_timeout` `kw_tick_advance` | `status_sync` 제외 가능 |
-| 힙 | `kw_heap_init` `alloc` `free` | `KW_NO_WAIT`일 때 가능 |
+| 힙 ([doc/heap.md](doc/heap.md)) | `kw_heap_init` `add` `alloc` `free` `realloc` `alloc_aligned` `info` | `init` `add` `info` 제외, `KW_NO_WAIT`일 때 가능 |
+| 남는 RAM 전체의 힙 (`KW_CFG_SYS_HEAP`) | `kw_malloc` `kw_free` `kw_calloc` `kw_realloc` `kw_malloc_aligned` | 가능 |
 | 워크큐 | `kw_work_submit` `cancel`, `kw_dwork_schedule`, `kw_workq_flush`, `kw_sys_workq` (`kw/kw_work.h`) | `submit` `schedule` 가능 |
 
 ## 데이터 패싱
@@ -393,7 +395,7 @@ KW_MODULE("mydrv", 1, my_init, my_exit);
 
 ```c
 /* 펌웨어 쪽 */
-kw_mod_init(arena, sizeof(arena));                      /* 쓰기와 실행이 되는 RAM */
+kw_mod_init(arena, sizeof(arena));                      /* 쓰기와 실행이 되는 RAM. (NULL, 0): 시스템 힙 (doc/heap.md) */
 kw_mod_load(file, size, argc, argv);                    /* insmod, 또는 프로그램 실행 */
 kw_mod_wait("prog", &code, KW_FOREVER);                 /* 프로그램이 끝나기를 기다리고 종료 코드를 받는다 */
 kw_mod_list(status, 8);                                 /* lsmod */

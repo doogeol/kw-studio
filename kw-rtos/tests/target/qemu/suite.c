@@ -46,8 +46,12 @@ char *strstr(const char *text, const char *part)
     return NULL;
 }
 
+__attribute__((weak)) int suite_fatal(int code) { (void)code; return 0; }
+
 void kw_fatal_hook(int code, kw_thread_t *thread)
 {
+    if (suite_fatal(code))
+        return;
     printf("kw_fatal_hook(%d) in %s\n", code, thread ? thread->name : "?");
     test_exit(0xF000u + (uint32_t)code);
 }

@@ -1,0 +1,18 @@
+/* One code RAM and three pieces of data RAM, the last at an odd address and with an odd size. All of it is RAM of the
+ * machine: SSRAM1, SSRAM2/3 and the PSRAM of the MPS2. */
+#include <qemu_m3/board.dts>
+
+&ssram1  { reg = <0x00000000 0x20000>; };	/* 128 KB */
+&ssram23 { reg = <0x20000000 0x9000>; };	/* 36 KB */
+
+/ {
+	sram_b: memory@20010000 {
+		device_type = "memory";
+		reg = <0x20010000 0x3000>;	/* 12 KB */
+	};
+
+	sram_c: memory@21000005 {
+		device_type = "memory";
+		reg = <0x21000005 0x1003>;	/* 4 KB and 3 bytes */
+	};
+};

@@ -155,6 +155,17 @@ device inside the data RAM | t.dts:13: error: register range 0x20007000..0x20007
 device that begins below the shared RAM | t.dts:13: error: register range 0x1ffff000..0x20000003 of /soc/w@1ffff000 lies in the memory /memory@20000000 (0x20000000..0x20007fff), which /chosen gives to the images (kw,shared-ram)
 second register block inside the code RAM | t.dts:13: error: register range 0x1001ff00..0x1001ffff of /soc/w@40008000 lies in the memory /memory@10000000 (0x10000000..0x1001ffff), which /chosen gives to the images (kw,code-ram)
 provider with another number of cells than its binding says | t.dts:13: error: '#dma-cells' of /soc/dma-controller@40007000 is 1, but the binding of driver "pl080" says 2 (binding: dts/bindings/dma/pl080.json)
+unknown property of a memory | t.dts:5: error: property 'kw,no-dna' of the memory /memory@30000000 is not known (did you mean 'kw,no-dma'?)
+property of a memory that nobody reads | t.dts:5: error: property 'label' of the memory /memory@30000000 is not known
+unknown property of the data RAM | t.dts:5: error: property 'kw,hepa' of the memory /memory@20000000 is not known (did you mean 'kw,heap'?)
+memory in or out of the heap | t.dts:5: error: 'kw,heap' of /memory@30000000 must be "on" or "off", not "yes"
+memory of a core that does not exist | t.dts:5: error: 'kw,one-core' = <7> in /memory@30000000: there is no such core
+kept-out part without a size | t.dts:5: error: 'kw,heap-keep-out' of /memory@30000000 has 1 cells: expected pairs of offset and size
+kept-out parts overlap | t.dts:5: error: 'kw,heap-keep-out' of /memory@30000000: the part at 0x100 with 0x101 bytes is empty, overlaps the next one or leaves the memory
+kept-out part behind the end of the memory | t.dts:5: error: 'kw,heap-keep-out' of /memory@30000000: the part at 0xff0 with 0x20 bytes is empty, overlaps the next one or leaves the memory
+memory in two parts | t.dts:5: error: the memory /memory@30000000 must have exactly one memory-mapped 'reg' entry
+memories overlap, one is not in /chosen | t.dts:5: error: memory regions /memory@10000000 and /memory@1001ff00 overlap
+device inside a memory that /chosen does not name | t.dts:13: error: register range 0x40008000..0x40008fff of /soc/w@40008000 lies in the memory /memory@40008000 (0x40008000..0x40008fff)
 partition without a number | t.dts:16: error: partition "fs" needs 'kw,index = <n>' (0 to 254): the number by which other images know it
 partition number too large | t.dts:16: error: partition "fs" needs 'kw,index = <n>' (0 to 254): the number by which other images know it
 two partitions with one number | t.dts:16: error: partitions "a" (/soc/spi@40004000/flash@0/partitions/partition@0) and "log" both have kw,index 7

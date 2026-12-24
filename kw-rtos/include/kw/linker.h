@@ -72,8 +72,13 @@ extern uint32_t __kw_data_start[], __kw_data_end[];           /* .data at run ti
 extern uint32_t __kw_bss_start[], __kw_bss_end[];             /* cleared by core 0 at start */
 extern uint32_t __kw_shared_start[], __kw_shared_end[];       /* KW_ARCH_SHARED_DATA, cleared by core 0 at start */
 extern uint8_t  __kw_hstack_start[], __kw_hstack_end[];       /* handler stacks of all cores, core 0 first */
+#if !KW_CFG_SYS_HEAP                    /* else the system heap has it: kw_malloc() */
 extern uint8_t  __kw_code_free_start[], __kw_code_free_end[]; /* rest of code RAM, area of the loader included */
 extern uint8_t  __kw_data_free_start[], __kw_data_free_end[]; /* rest of data RAM */
+#ifdef KW_DT_SHARED_RAM_BASE
+extern uint8_t  __kw_shared_free_start[], __kw_shared_free_end[]; /* rest of the uncached RAM, a region of its own */
+#endif
+#endif
 extern uint8_t  __kw_boot_share[];                            /* boot share block: the base of data RAM */
 #endif
 

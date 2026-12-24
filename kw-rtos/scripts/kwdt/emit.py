@@ -372,6 +372,7 @@ def emit(gen, src_name, src_dir='.'):
                      for n, specs in gen.hw_irqs],
         'chosen': dict((k.lower(), d.ident) for k, d in gen.chosen_info['dev']),
         'memory': dict((k.lower(), [b_, s]) for k, b_, s, _ in gen.chosen_info['mem']),
+        'ram': gen.chosen_info['ram'],
         'partitions': [{'label': p['label'], 'enum': p['enum'], 'index': p['number'], 'storage': p['dev'].ident,
                         'hw_part': p['hw'], 'start': p['start'], 'count': p['count'], 'read_only': p['ro']}
                        for p in gen.partitions],

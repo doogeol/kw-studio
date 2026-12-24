@@ -141,7 +141,9 @@ typedef struct kw_mod_status {
 } kw_mod_status_t;
 
 /* Give the loader its RAM. Every module gets one block of it, for its image, bss, stack and bookkeeping.
- *   mem, size   bytes; the region must be writable and executable, and belongs to the loader from now on
+ *   mem, size   bytes; the region must be writable and executable, and belongs to the loader from now on. NULL and 0, with
+ *               KW_CFG_SYS_HEAP: the block of each module comes from the system heap, and there is no fixed share of the
+ *               RAM for modules; all RAM of that heap must be executable then
  * KW_OK; KW_EBUSY: modules are loaded; KW_EINVAL: the region is too small. Boot or thread context, after kw_kernel_init(),
  * before every other call and while no load is in progress. */
 int kw_mod_init(void *mem, uint32_t size);

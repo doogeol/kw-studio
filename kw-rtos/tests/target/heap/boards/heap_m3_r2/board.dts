@@ -1,0 +1,20 @@
+/* heap_m3 with other pieces: one gone, one that DMA cannot reach, two new ones, and a part of the code RAM that stays out. */
+#include <heap_m3/board.dts>
+
+/delete-node/ &sram_b;
+&sram_c { kw,no-dma; };
+&ssram1 { kw,heap-keep-out = <0x1f000 0x400>; };
+
+/ {
+	sram_d: memory@20020008 {
+		device_type = "memory";
+		reg = <0x20020008 0x100>;	/* 256 bytes */
+	};
+
+	sram_e: memory@21002000 {
+		device_type = "memory";
+		reg = <0x21002000 0x1800>;	/* 6 KB */
+		kw,lost-in-sleep;
+		kw,heap = "on";			/* this board never sleeps */
+	};
+};

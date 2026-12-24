@@ -167,14 +167,25 @@ function(kw_add_objects set)
         message(FATAL_ERROR "${set}: ${file} is compiled twice")
       endif()
       list(APPEND ${part} ${file})
-      if(OPTIONS)
-        set_property(SOURCE ${file} PROPERTY COMPILE_OPTIONS "${OPTIONS}")
+      get_property(own_options GLOBAL PROPERTY KW_FILE_OPTIONS_${file})
+      if(OPTIONS OR own_options)
+        set_property(SOURCE ${file} PROPERTY COMPILE_OPTIONS ${OPTIONS} ${own_options})
       endif()
     endforeach()
     list(APPEND includes ${INCLUDES})
   endforeach()
   if(EXISTS ${dir}/gen/devicetree_generated.c)
     list(APPEND normal ${dir}/gen/devicetree_generated.c)
+  endif()
+  # the RAM that the link leaves. A set without a devicetree is not linked, and a host test has a table of its own
+  if(CFG_SYS_HEAP AND NOT A_DTS STREQUAL "none" AND NOT KW_ARCH STREQUAL "sim")
+    execute_process(COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwheap.py pieces ${dir}/gen/devicetree_generated.json
+                            -o ${dir}/kw_heap_pieces.c
+                    RESULT_VARIABLE rc ERROR_VARIABLE err)
+    if(rc)
+      message(FATAL_ERROR "${set}: ${err}")
+    endif()
+    list(APPEND normal ${dir}/kw_heap_pieces.c)
   endif()
   if(NOT CFG_DRIVER_MODEL)                             # the board is described, but the image has no drivers
     set(KW_DT_DRIVER_SOURCES)
@@ -256,7 +267,8 @@ endfunction()
 # LINT_CPU: for a test image that the simulator runs on a core with more registers than the board's (Cortex-M0+).
 #
 # Target <name> (part of all) = <dir>/<name>.elf, .map, .bin, .img (kw_boot_image) and three gates that must exist:
-# size.json, lint.txt, map.ok. A tool that finds something writes no report, so the next build fails again.
+# size.json, lint.txt, map.ok; a fourth with KW_CFG_SYS_HEAP=1: heap.json, what the image leaves of every RAM, which
+# every link also prints. A tool that finds something writes no report, so the next build fails again.
 function(kw_add_image name)
   if(KW_ARCH STREQUAL "sim")
     message(FATAL_ERROR "kw_add_image(${name}): board ${KW_BOARD} has no images; use kw_add_host_test()")
@@ -388,13 +400,24 @@ function(kw_add_image name)
     COMMAND ${tool}/kwcheck.py discarded ${map} --sources ${DIR}/sources.txt -o ${DIR}/map.ok
     DEPENDS ${name}.elf ${KW_ROOT}/scripts/kwcheck.py
     COMMENT "Discarded sections of ${name}" VERBATIM)
+  set(heap)
+  kw_get_config(${name} KW_CFG_SYS_HEAP sys_heap)
+  if(sys_heap)
+    set(heap ${DIR}/heap.json)
+    add_custom_command(OUTPUT ${heap}
+      COMMAND ${drop}
+      COMMAND ${tool}/kwheap.py report ${elf} --json ${DIR}/gen/devicetree_generated.json --config ${DIR}/kw_autoconf.cmake
+              --image ${name} -o ${heap}
+      DEPENDS ${name}.elf ${DIR}/gen/devicetree_generated.json ${KW_ROOT}/scripts/kwheap.py ${KW_ROOT}/scripts/kwelf.py
+      COMMENT "System heap of ${name}" VERBATIM)
+  endif()
   add_custom_command(OUTPUT ${DIR}/${name}.bin
     COMMAND ${CMAKE_OBJCOPY} -O binary ${elf} ${DIR}/${name}.bin
-    DEPENDS ${name}.elf ${DIR}/size.json ${DIR}/lint.txt ${DIR}/map.ok
+    DEPENDS ${name}.elf ${DIR}/size.json ${DIR}/lint.txt ${DIR}/map.ok ${heap}
     COMMENT "Load image of ${name}" VERBATIM)
   kw_boot_image(${name} img)
   add_custom_target(${name} ALL
-    DEPENDS ${DIR}/size.json ${DIR}/lint.txt ${DIR}/map.ok ${DIR}/${name}.bin ${img})
+    DEPENDS ${DIR}/size.json ${DIR}/lint.txt ${DIR}/map.ok ${heap} ${DIR}/${name}.bin ${img})
   set_property(GLOBAL APPEND PROPERTY KW_IMAGES ${name})
 
   # For the target export-report only: the same image with an empty table. What it does not contain is in the image for

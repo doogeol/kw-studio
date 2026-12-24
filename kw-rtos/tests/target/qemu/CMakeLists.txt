@@ -54,6 +54,29 @@ function(qemu_test name image)
   endif()
 endfunction()
 
+set(suite ${KW_PROFILE_TEST})
+list(FILTER suite EXCLUDE REGEX "KW_CFG_(FW|SHELL|FS|MODULES)")
+# suite_image(<name> <source>... <arguments of kw_add_image>): a suite with the harness. suite_test(<name> <n> [<argument>...]):
+# more than n tests ran
+function(suite_image name)
+  kw_add_image(${name} COMPONENTS ${components} fmt SOURCES suite.c ${ARGN} PIN ${KW_PINS_ONE_CORE}
+    DT_OVERLAYS bench.overlay.dts)
+  get_property(targets GLOBAL PROPERTY KW_SET_${name}_TARGETS)
+  foreach(target ${targets})
+    target_include_directories(${target} BEFORE PRIVATE suite ${KW_ROOT}/tests/harness)
+    target_compile_options(${target} PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/suite/suite.h"
+                           "$<$<COMPILE_LANGUAGE:C>:-Wno-type-limits;-Wno-format>")     # comparisons with the number of cores, here 1
+  endforeach()
+endfunction()
+macro(suite_test name tests)
+  qemu_test(${name} ${name} shift=5,7 "expect=kw_test_failures:0,kw_test_checks:>50,tests_run:>${tests}" ${ARGN})
+endmacro()
+# ---- the heap. KW_QEMU_HEAP_ONLY: nothing else, for the boards of ../heap/boards (tests/tools/test_heap_boards.py)
+include(../heap/images.cmake)
+if(KW_QEMU_HEAP_ONLY)
+  return()
+endif()
+
 # ---- the whole kernel, with ticks on different instructions
 qemu_image(kern_app ../kernel/app.c)
 qemu_test(kern_app kern_app shift=5,6,7 expect=started:1,stage:3,lines_seen:3)
@@ -121,23 +144,14 @@ qemu_test(kern_edge kern_edge shift=5,6 expect=failed_at:0,survived:+,removed:+)
 
 # ---- the kernel suites of the host as firmware: tests/kernel/test_{kernel,ipc,sched}.c with the harness suite.c. The suites
 # are written for the memory of a host, and these machines have 4 MB: budgets.conf of the board leaves them out.
-set(suite ${KW_PROFILE_TEST})
-list(FILTER suite EXCLUDE REGEX "KW_CFG_(FW|SHELL|FS|MODULES)")
 foreach(area kernel ipc sched)
   set(pool)
   if(NOT area STREQUAL "sched")
     set(pool ${KW_ROOT}/tests/harness/kw_test_pool.c)
   endif()
-  kw_add_image(kern_suite_${area} COMPONENTS ${components} fmt SOURCES ${KW_ROOT}/tests/kernel/test_${area}.c suite.c ${pool}
-    CONFIG ${suite} KW_CFG_DRIVER_MODEL=0 KW_CFG_HANDLER_STACK_SIZE=1024 PIN ${KW_PINS_ONE_CORE}
-    DT_OVERLAYS bench.overlay.dts)
-  get_property(targets GLOBAL PROPERTY KW_SET_kern_suite_${area}_TARGETS)
-  foreach(target ${targets})
-    target_include_directories(${target} BEFORE PRIVATE suite ${KW_ROOT}/tests/harness)
-    target_compile_options(${target} PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/suite/suite.h"
-                           "$<$<COMPILE_LANGUAGE:C>:-Wno-type-limits;-Wno-format>")     # comparisons with the number of cores, here 1
-  endforeach()
-  qemu_test(kern_suite_${area} kern_suite_${area} shift=5,7 "expect=kw_test_failures:0,kw_test_checks:>50,tests_run:>5")
+  suite_image(kern_suite_${area} ${KW_ROOT}/tests/kernel/test_${area}.c ${pool}
+    CONFIG ${suite} KW_CFG_DRIVER_MODEL=0 KW_CFG_HANDLER_STACK_SIZE=1024)
+  suite_test(kern_suite_${area} 5)
 endforeach()
 
 # ---- start code and single facts

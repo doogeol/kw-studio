@@ -318,7 +318,7 @@ static void test_poll(void)
 
 /* ---- 23. heap ---------------------------------------------------------- */
 static kw_heap_t heap;
-static uint8_t heap_mem[4096] __attribute__((aligned(8)));
+static uint8_t heap_mem[4096 - 16 + KW_HEAP_OVERHEAD] __attribute__((aligned(8)));
 static volatile int heap_bad;
 static volatile void *heap_late;
 

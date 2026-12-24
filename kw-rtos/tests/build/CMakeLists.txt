@@ -16,6 +16,9 @@ else()
     PIN ${up} KW_CFG_PRIO_LEVELS=4 KW_CFG_SHELL_HISTORY=0 KW_CFG_SHELL_THREADS=1 KW_CFG_FW_MAX_ACTORS=1
         KW_CFG_FW_MAX_SIG=1 KW_CFG_FW_MAX_POOLS=1)
   kw_add_objects(chk_hist1 DTS none COMPONENTS ${portable} PIN ${up} KW_CFG_SHELL_HISTORY=1)
+  # The other engine of the heap, its smallest table, and kw_malloc(), as code of every CPU.
+  kw_add_objects(chk_heap DTS none COMPONENTS ${portable}
+    PIN ${up} KW_CFG_HEAP_TLSF=1 KW_CFG_HEAP_TLSF_MAX_LOG2=10 KW_CFG_HEAP_TLSF_SL_LOG2=2 KW_CFG_SYS_HEAP=1 KW_CFG_MEM_STATS=1)
 endif()
 
 # kw_atomic_get() and kw_atomic_set() are compiler barriers in every build: the accesses are counted in the objects.

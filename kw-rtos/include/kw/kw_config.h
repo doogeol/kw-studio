@@ -80,6 +80,39 @@
 #define KW_CFG_SYS_WORKQ_PRIO 255
 #endif
 
+/* @kwopt KW_CFG_HEAP_TLSF bool
+ * Engine of kw_heap_...(). 0: a list of the free blocks, small, its time grows with their number. 1: TLSF, a bounded time
+ * whatever the heap looks like, about 0.9 KB more code and a table at the start of every heap (doc/heap.md). */
+#ifndef KW_CFG_HEAP_TLSF
+#define KW_CFG_HEAP_TLSF 0
+#endif
+
+/* @kwopt KW_CFG_HEAP_TLSF_MAX_LOG2 int 10..30
+ * TLSF: log2 of the bytes of the largest region and block of any heap; a larger region is cut. 36 bytes of every heap per
+ * step when KW_CFG_HEAP_TLSF_SL_LOG2 is 3. */
+#ifndef KW_CFG_HEAP_TLSF_MAX_LOG2
+#define KW_CFG_HEAP_TLSF_MAX_LOG2 17
+#endif
+
+/* @kwopt KW_CFG_HEAP_TLSF_SL_LOG2 int 2..5
+ * TLSF: log2 of the number of lists per doubling of the block size. 3 suits a heap of 16 KB, 4 one of 64 KB and more. */
+#ifndef KW_CFG_HEAP_TLSF_SL_LOG2
+#define KW_CFG_HEAP_TLSF_SL_LOG2 3
+#endif
+
+/* @kwopt KW_CFG_SYS_HEAP bool
+ * The system heap: kw_malloc() and kw_free() on all RAM that the image leaves free, every memory node of the devicetree
+ * included (doc/heap.md). */
+#ifndef KW_CFG_SYS_HEAP
+#define KW_CFG_SYS_HEAP 0
+#endif
+
+/* @kwopt KW_CFG_MEM_STATS bool
+ * Low-water marks of memory: kw_heap_info() reports the least number of bytes that a heap ever had free. */
+#ifndef KW_CFG_MEM_STATS
+#define KW_CFG_MEM_STATS 0
+#endif
+
 /* ==== arch-locks ==== */
 
 #define KW_ATOMIC_NATIVE    1       /* LDREX/STREX, LR/SC, host compiler builtins */

@@ -1,73 +1,115 @@
-/* kw-rtos heap: first-fit allocator with an address-ordered free list and
- * immediate coalescing. Payloads are 8-byte aligned. Allocation may block
- * until another thread frees memory. */
+/* kw-rtos heap: blocks of any size out of one or more separate regions of RAM. Waiting, waking, locks and the chain of
+ * regions are here; one of two engines finds the blocks (kw_heap_list.h, kw_heap_tlsf.h). An engine has these functions,
+ * all called with the lock of the heap held:
+ *   kw_eng_add()      make the memory of a new region a free block
+ *   kw_eng_alloc()    a block, aligned to 8
+ *   kw_eng_aligned()  a block with a larger alignment
+ *   kw_eng_free()     take a block back, or refuse the pointer
+ *   kw_eng_resize()   change a block where it is
+ *   kw_eng_walk()     count the blocks of a region
+ *   kw_eng_largest()  the largest request that would succeed */
+#include <string.h>
 #include "kw_internal.h"
 
-#define HEAP_ALIGN   8u
-#define HEAP_USED    0xA110C8EDu
-#define HEAP_FREE    0xF4EEB10Cu
+#if KW_CFG_HEAP_TLSF && !defined(KW_EXPORT_SCAN)        /* the export step reads only the lines at the end of this file */
+#include "kw_heap_tlsf.h"
+#elif !KW_CFG_HEAP_TLSF
+#include "kw_heap_list.h"
+#endif
+_Static_assert(KW_HEAP_OVERHEAD == ENG_OVERHEAD, "KW_HEAP_OVERHEAD in kw/kw.h");
 
-struct hdr {
-    uint32_t size;              /* whole block, header included */
-    uint32_t tag;               /* HEAP_USED / HEAP_FREE: catches bad frees */
-};
+uint32_t kw_heap_overhead(void)
+{
+    return KW_HEAP_OVERHEAD;
+}
 
-struct free_blk {
-    struct hdr h;
-    struct free_blk *next;      /* next free block at a higher address */
-};
+/* Any waiting thread may be served now: let them all try again. */
+static void wake(kw_heap_t *h)
+{
+    kw_key_t key;
 
-#define MIN_BLOCK ((uint32_t)((sizeof(struct free_blk) + HEAP_ALIGN - 1) & ~(HEAP_ALIGN - 1)))
+    if (!kw_nwait(&h->nwait))
+        return;
+    key = kw_lock();
+    while (!kw_list_empty(&h->waitq))
+        kw_unblock(kw_waitq_first(&h->waitq), KW_OK);
+    kw_unlock(key);
+}
 
 int kw_heap_init(kw_heap_t *h, void *mem, uint32_t size)
 {
-    uintptr_t start = ((uintptr_t)mem + HEAP_ALIGN - 1) & ~(uintptr_t)(HEAP_ALIGN - 1);
-    uintptr_t end = ((uintptr_t)mem + size) & ~(uintptr_t)(HEAP_ALIGN - 1);
-    struct free_blk *b;
-
-    if (!h || !mem || end <= start || end - start < MIN_BLOCK)
+    if (!h)
         return KW_EINVAL;
     kw_list_init(&h->waitq);
+    h->engine = NULL;
+    h->free_bytes = 0;
     h->nwait = 0;
     h->lock.locked = 0;
-    b = (struct free_blk *)start;
-    b->h.size = (uint32_t)(end - start);
-    b->h.tag = HEAP_FREE;
-    b->next = NULL;
-    h->free_list = b;
-    h->free_bytes = b->h.size;
+    h->regions = NULL;
+    return mem || size ? kw_heap_add(h, mem, size) : KW_OK;
+}
+
+int kw_heap_add(kw_heap_t *h, void *mem, uint32_t size)
+{
+    uintptr_t lo = ((uintptr_t)mem + 7u) & ~(uintptr_t)7u, hi = ((uintptr_t)mem + size) & ~(uintptr_t)7u;
+    struct kw_heap_region *r, **pp;
+    uint32_t key, table, len;
+
+    if (!h || !mem || hi <= lo)
+        return KW_EINVAL;
+    key = kw_spin_lock(&h->lock);
+    table = h->regions ? 0u : ENG_TABLE;
+    for (pp = &h->regions; (r = *pp) != NULL; pp = &r->next)
+        if (lo < (uintptr_t)r + r->size && (uintptr_t)r < hi)
+            break;
+    if (r || hi - lo < KW_HEAP_REGION_MIN + table) {
+        kw_spin_unlock(&h->lock, key);
+        return KW_EINVAL;
+    }
+    for (; lo != hi; lo += len) {
+        len = (uint32_t)(hi - lo);
+        if (ENG_REGION_MAX != 0u && len - table > ENG_REGION_MAX) {
+            len = ENG_REGION_MAX + table;
+            if (hi - lo - len < KW_HEAP_REGION_MIN)     /* the rest must be a region, too */
+                len -= KW_HEAP_REGION_MIN;
+        }
+        r = (struct kw_heap_region *)lo;
+        r->next = NULL;
+        r->size = len;
+        *pp = r;
+        pp = &r->next;
+#if KW_CFG_MEM_STATS
+        r->least_free = 0;
+        h->regions->least_free -= h->free_bytes;
+#endif
+        kw_eng_add(h, r);
+#if KW_CFG_MEM_STATS
+        h->regions->least_free += h->free_bytes;        /* as if the region had been there all the time */
+#endif
+        table = 0;
+    }
+    kw_spin_unlock(&h->lock, key);
+    wake(h);
     return KW_OK;
 }
 
-static void *alloc_locked(kw_heap_t *h, uint32_t need)
+/* Lock held, after every change that can take memory. */
+static inline void mark(kw_heap_t *h)
 {
-    struct free_blk **pp = (struct free_blk **)&h->free_list;
-    struct free_blk *b;
-
-    for (b = *pp; b; pp = &b->next, b = b->next) {
-        if (b->h.size < need)
-            continue;
-        if (b->h.size - need >= MIN_BLOCK) {    /* split: keep the tail free */
-            struct free_blk *rest = (struct free_blk *)((uint8_t *)b + need);
-            rest->h.size = b->h.size - need;
-            rest->h.tag = HEAP_FREE;
-            rest->next = b->next;
-            *pp = rest;
-            b->h.size = need;
-        } else {
-            *pp = b->next;
-        }
-        b->h.tag = HEAP_USED;
-        h->free_bytes -= b->h.size;
-        return (uint8_t *)b + sizeof(struct hdr);
-    }
-    return NULL;
+#if KW_CFG_MEM_STATS
+    if (h->regions && h->free_bytes < h->regions->least_free)
+        h->regions->least_free = h->free_bytes;
+#else
+    (void)h;
+#endif
 }
 
-static void *alloc_guarded(kw_heap_t *h, uint32_t need)
+static void *alloc_guarded(kw_heap_t *h, uint32_t size)
 {
     uint32_t key = kw_spin_lock(&h->lock);
-    void *p = alloc_locked(h, need);
+    void *p = kw_eng_alloc(h, size);
+
+    mark(h);
     kw_spin_unlock(&h->lock, key);
     return p;
 }
@@ -79,7 +121,6 @@ static void *alloc_guarded(kw_heap_t *h, uint32_t need)
  * other. */
 void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
 {
-    uint32_t need;
     int timed = timeout != KW_FOREVER;
     kw_tick_t deadline;
     kw_thread_t *cur;
@@ -88,11 +129,7 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
 
     if (!size || size > 0x7FFFFFF0u)
         return NULL;
-    need = (size + (uint32_t)sizeof(struct hdr) + HEAP_ALIGN - 1) & ~(HEAP_ALIGN - 1);
-    if (need < MIN_BLOCK)
-        need = MIN_BLOCK;
-
-    p = alloc_guarded(h, need);
+    p = alloc_guarded(h, size);
     if (p || timeout == KW_NO_WAIT || kw_arch_in_isr())
         return p;
 
@@ -101,7 +138,7 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
     deadline = kw_now_locked() + timeout;
     for (;;) {
         kw_nwait_inc(&h->nwait);
-        p = alloc_guarded(h, need);
+        p = alloc_guarded(h, size);
         if (p || kw_noblock(key) || (timed && deadline <= kw_now_locked())) {
             kw_nwait_dec(&h->nwait);
             break;
@@ -121,49 +158,111 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
 
 void kw_heap_free(kw_heap_t *h, void *ptr)
 {
-    struct free_blk *b, *prev = NULL, *next;
-    uint32_t skey;
-    kw_key_t key;
+    uint32_t key;
+    int r;
 
     if (!ptr)
         return;
-    b = (struct free_blk *)((uint8_t *)ptr - sizeof(struct hdr));
-    skey = kw_spin_lock(&h->lock);
-    if (b->h.tag != HEAP_USED) {        /* double free or corruption */
-        kw_spin_unlock(&h->lock, skey);
+    key = kw_spin_lock(&h->lock);
+    r = kw_eng_free(h, ptr);
+    kw_spin_unlock(&h->lock, key);
+    if (r)                              /* double free or corruption */
         kw_fatal_hook(3, NULL);
-        return;
-    }
-    for (next = (struct free_blk *)h->free_list; next && next < b;
-         prev = next, next = next->next) { }
-    h->free_bytes += b->h.size;
-    b->h.tag = HEAP_FREE;
-    b->next = next;
-    if (next && (uint8_t *)b + b->h.size == (uint8_t *)next) {   /* merge up */
-        b->h.size += next->h.size;
-        b->next = next->next;
-    }
-    if (prev && (uint8_t *)prev + prev->h.size == (uint8_t *)b) { /* merge down */
-        prev->h.size += b->h.size;
-        prev->next = b->next;
-    } else if (prev) {
-        prev->next = b;
-    } else {
-        h->free_list = b;
-    }
-    kw_spin_unlock(&h->lock, skey);
+    else
+        wake(h);
+}
 
-    if (!kw_nwait(&h->nwait))
-        return;
-    /* Any waiter may fit now: let them all retry. */
-    key = kw_lock();
-    while (!kw_list_empty(&h->waitq))
-        kw_unblock(kw_waitq_first(&h->waitq), KW_OK);
-    kw_unlock(key);
+void *kw_heap_alloc_aligned(kw_heap_t *h, uint32_t align, uint32_t size)
+{
+    uint32_t key;
+    void *p;
+
+    if (!size || !align || (align & (align - 1u)))
+        return NULL;
+    key = kw_spin_lock(&h->lock);
+    p = align > 8u ? kw_eng_aligned(h, align, size) : kw_eng_alloc(h, size);
+    mark(h);
+    kw_spin_unlock(&h->lock, key);
+    return p;
+}
+
+int kw_heap_resize(kw_heap_t *h, void *ptr, uint32_t size, uint32_t *old)
+{
+    uint32_t key = kw_spin_lock(&h->lock);
+    int r = kw_eng_resize(h, ptr, size, old);
+
+    mark(h);
+    kw_spin_unlock(&h->lock, key);
+    if (r > 0)
+        return KW_ENOMEM;
+    if (r < 0) {
+        kw_fatal_hook(3, NULL);
+        return KW_EINVAL;
+    }
+    wake(h);                            /* it may have become smaller */
+    return KW_OK;
+}
+
+void *kw_heap_realloc(kw_heap_t *h, void *ptr, uint32_t size)
+{
+    uint32_t old = 0;
+    void *p;
+    int r;
+
+    if (!ptr)
+        return kw_heap_alloc(h, size, KW_NO_WAIT);
+    if (!size) {
+        kw_heap_free(h, ptr);
+        return NULL;
+    }
+    r = kw_heap_resize(h, ptr, size, &old);
+    if (r != KW_ENOMEM)
+        return r == KW_OK ? ptr : NULL;
+    p = kw_heap_alloc(h, size, KW_NO_WAIT);
+    if (p) {
+        memcpy(p, ptr, old);
+        kw_heap_free(h, ptr);
+    }
+    return p;
+}
+
+int kw_heap_info(kw_heap_t *h, uint32_t region, struct kw_heap_info *out)
+{
+    const struct kw_heap_region *r;
+    uint32_t key, n = region == KW_HEAP_ALL ? 0u : region;
+
+    memset(out, 0, sizeof(*out));
+    key = kw_spin_lock(&h->lock);
+    for (r = h->regions; r && n; r = r->next)
+        n--;
+    if (r) {
+        out->base = (uintptr_t)r;
+        do {
+            out->size += r->size;
+            kw_eng_walk(h, r, out);
+            r = r->next;
+        } while (r && region == KW_HEAP_ALL);
+        out->least_free = out->free_bytes;
+        if (region == KW_HEAP_ALL) {
+            out->largest = kw_eng_largest(h, out->largest);
+#if KW_CFG_MEM_STATS
+            out->least_free = h->regions->least_free;
+#endif
+        }
+    }
+    kw_spin_unlock(&h->lock, key);
+    return out->base ? KW_OK : KW_EINVAL;
 }
 
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
 #include <kw/kw_export.h>
+KW_EXPORT_RULE(ipc, "nofollow kw_heap_region");
+KW_EXPORT(ipc, kw_heap_overhead);
 KW_EXPORT(ipc, kw_heap_init);
+KW_EXPORT(ipc, kw_heap_add);
 KW_EXPORT(ipc, kw_heap_alloc);
 KW_EXPORT(ipc, kw_heap_free);
+KW_EXPORT(ipc, kw_heap_alloc_aligned);
+KW_EXPORT(ipc, kw_heap_resize);
+KW_EXPORT(ipc, kw_heap_realloc);
+KW_EXPORT(ipc, kw_heap_info);

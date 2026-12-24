@@ -45,7 +45,17 @@ uint32_t kw_syscall_gate_find(uint32_t key);
 uintptr_t kw_mod_host_fn(uint32_t index);       /* supplied by the test: the image holds no code of the host */
 #endif
 
-/* A module has one block of the arena:
+#if KW_CFG_SYS_HEAP
+/* In front of every block that a module has from kw_mod_malloc(). `link`: address of the pointer that leads here; bit 0 is set for a block with an alignment above
+ * 8, where the word in front of this structure holds the number of bytes from the start of the heap block to the memory. */
+struct blk {
+    struct blk *next;
+    uintptr_t link;
+};
+_Static_assert(sizeof(struct blk) % 8u == 0, "the memory follows");
+#endif
+
+/* A module has one block of the heap of the loader:
  *   [struct kw_mod][kw_thread_t, programs only][padding to 1 << align][image][bss][stack] */
 struct kw_mod {
     struct kw_mod *next;
@@ -59,6 +69,9 @@ struct kw_mod {
     uint8_t flags;                  /* F_xxx */
     uint8_t align;
     char name[KW_MOD_NAME_LEN];
+#if KW_CFG_SYS_HEAP
+    struct blk *blocks __attribute__((aligned(8)));     /* of kw_mod_malloc(), newest first */
+#endif
 };
 _Static_assert(sizeof(struct kw_mod) % 8u == 0, "the thread object follows");
 
@@ -78,8 +91,16 @@ static struct {
     struct kw_mod *list;            /* newest first */
     kw_spinlock_t lock;             /* the list, and state, refs, flags and exit_code of its entries */
     uint32_t key;                   /* of the holder of the lock */
-    kw_heap_t heap;
+    kw_heap_t heap;                 /* the arena of kw_mod_init() */
+#if KW_CFG_SYS_HEAP
+    uint32_t system;                /* not 0: the blocks come from the system heap */
+#endif
 } g;
+#if KW_CFG_SYS_HEAP
+#define HEAP (g.system ? &kw_sys_heap : &g.heap)
+#else
+#define HEAP (&g.heap)
+#endif
 
 #define THREAD(m)   ((kw_thread_t *)(void *)((m) + 1))
 /* Bytes of image and bss in the block. */
@@ -112,12 +133,19 @@ static uint8_t *image(const struct kw_mod *m)
 
 int kw_mod_init(void *mem, uint32_t size)
 {
-    return g.list ? KW_EBUSY : kw_heap_init(&g.heap, mem, size);
+    if (g.list)
+        return KW_EBUSY;
+#if KW_CFG_SYS_HEAP
+    g.system = !mem && !size;
+    if (g.system)
+        return KW_OK;
+#endif
+    return mem || size ? kw_heap_init(&g.heap, mem, size) : KW_EINVAL;
 }
 
 uint32_t kw_mod_free_bytes(void)
 {
-    return g.heap.free_bytes;
+    return HEAP->free_bytes;
 }
 
 /* ---- registry -------------------------------------------------------------- */
@@ -213,7 +241,11 @@ static int release(struct kw_mod *m, uint32_t ticks)
     for (pp = &g.list; *pp != m; pp = &(*pp)->next) { }
     *pp = m->next;
     unlock();
-    kw_heap_free(&g.heap, m);
+#if KW_CFG_SYS_HEAP
+    while (m->blocks)               /* what the module has not given back */
+        kw_mod_free(m->blocks + 1);
+#endif
+    kw_heap_free(HEAP, m);
     return KW_OK;
 }
 
@@ -280,7 +312,7 @@ static int header_done(kw_mod_loader_t *ld)
     /* The heap returns multiples of 8, the image may want more. Below 1 MiB, whatever the header says. */
     size += head_size(h->type) + (1u << h->align) - 8u + MEM(h);
     kw_mod_reap();                  /* what has ended must not cause KW_ENOMEM */
-    m = (struct kw_mod *)kw_heap_alloc(&g.heap, size, KW_NO_WAIT);
+    m = (struct kw_mod *)kw_heap_alloc(HEAP, size, KW_NO_WAIT);
     if (!m)
         return KW_ENOMEM;
     memset(m, 0, head_size(h->type));
@@ -451,7 +483,7 @@ int kw_mod_load_end(kw_mod_loader_t *ld, uint32_t flags, int argc, char *const a
                 (void)release(m, KILL_TICKS);
         }
     }
-    kw_heap_free(&g.heap, ld->mod);
+    kw_heap_free(HEAP, ld->mod);
     ld->mod = NULL;
     ld->error = (int16_t)(r ? r : KW_EINVAL);   /* the loader object is used up */
     return r;
@@ -593,6 +625,132 @@ uint32_t kw_mod_list(kw_mod_status_t *buf, uint32_t max)
     unlock();
     return n;
 }
+
+/* ---- kw_malloc() for modules ------------------------------------------------ */
+#if KW_CFG_SYS_HEAP
+static uint32_t lead_of(const struct blk *b)
+{
+    return b->link & 1u ? ((const uint32_t *)(const void *)b)[-1] : (uint32_t)sizeof(*b);
+}
+
+/* Interrupts stay masked from the heap to the list and back: a thread that is ended between the two would leave a block
+ * that nobody knows. */
+static void *mod_alloc(uint32_t align, uint32_t size, const void *self)
+{
+    uint32_t lead = (uint32_t)sizeof(struct blk), key;
+    struct kw_mod *m;
+    struct blk *b;
+    uint8_t *p;
+
+    if (align > 8u)
+        lead = align < 2u * lead ? 2u * lead : align;
+    if (!size || size > 0x3FFFFFFFu || !align || align > 0x20000000u || (align & (align - 1u)))
+        return NULL;
+    key = kw_irq_lock();
+    p = (uint8_t *)(align > 8u ? kw_heap_alloc_aligned(&kw_sys_heap, align, lead + size) :
+                                 kw_heap_alloc(&kw_sys_heap, lead + size, KW_NO_WAIT));
+    if (p) {
+        b = (struct blk *)(void *)(p + lead) - 1;
+        lock();
+        m = by_addr(self);
+        if (m) {
+            b->next = m->blocks;
+            b->link = (uintptr_t)&m->blocks;
+            if (b->next)
+                b->next->link = (uintptr_t)&b->next | (b->next->link & 1u);
+            if (align > 8u) {
+                b->link |= 1u;
+                ((uint32_t *)(void *)b)[-1] = lead;
+            }
+            m->blocks = b;
+        }
+        unlock();
+        if (!m)
+            kw_heap_free(&kw_sys_heap, p);
+        p = m ? p + lead : NULL;
+    }
+    kw_irq_unlock(key);
+    return p;
+}
+
+void *kw_mod_malloc(uint32_t size, const void *self)
+{
+    return mod_alloc(8, size, self);
+}
+
+void *kw_mod_malloc_aligned(uint32_t align, uint32_t size, const void *self)
+{
+    return mod_alloc(align, size, self);
+}
+
+void *kw_mod_calloc(uint32_t n, uint32_t size, const void *self)
+{
+    uint64_t bytes = (uint64_t)n * size;
+    void *p = bytes >> 32 ? NULL : mod_alloc(8, (uint32_t)bytes, self);
+
+    if (p)
+        memset(p, 0, (uint32_t)bytes);
+    return p;
+}
+
+void kw_mod_free(void *ptr)
+{
+    struct blk *b = (struct blk *)ptr - 1, **link;
+    uint32_t key, lead;
+
+    if (!ptr)
+        return;
+    key = kw_irq_lock();
+    lock();
+    link = (struct blk **)(b->link & ~(uintptr_t)1);
+    if (!link || *link != b) {              /* freed before, or not a block of a module */
+        unlock();
+        kw_irq_unlock(key);
+        kw_fatal_hook(3, NULL);
+        return;
+    }
+    lead = lead_of(b);
+    *link = b->next;
+    if (b->next)
+        b->next->link = (uintptr_t)link | (b->next->link & 1u);
+    b->link = 0;
+    unlock();
+    kw_heap_free(&kw_sys_heap, (uint8_t *)ptr - lead);
+    kw_irq_unlock(key);
+}
+
+void *kw_mod_realloc(void *ptr, uint32_t size, const void *self)
+{
+    uint32_t lead, old = 0;
+    void *p;
+    int r;
+
+    if (!ptr)
+        return mod_alloc(8, size, self);
+    if (!size) {
+        kw_mod_free(ptr);
+        return NULL;
+    }
+    lead = lead_of((struct blk *)ptr - 1);
+    if (size > 0x3FFFFFFFu)
+        return NULL;
+    r = kw_heap_resize(&kw_sys_heap, (uint8_t *)ptr - lead, lead + size, &old);
+    if (r != KW_ENOMEM)
+        return r == KW_OK ? ptr : NULL;
+    p = mod_alloc(8, size, self);
+    if (p) {
+        memcpy(p, ptr, old - lead);
+        kw_mod_free(ptr);
+    }
+    return p;
+}
+
+KW_EXPORT(ipc, kw_mod_malloc);
+KW_EXPORT(ipc, kw_mod_free);
+KW_EXPORT(ipc, kw_mod_calloc);
+KW_EXPORT(ipc, kw_mod_realloc);
+KW_EXPORT(ipc, kw_mod_malloc_aligned);
+#endif
 
 /* ---- exports for loadable modules ------------------------------------------- */
 /* Not exported: kw_mod_init(), the arena belongs to the firmware. */

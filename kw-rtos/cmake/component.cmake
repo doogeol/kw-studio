@@ -7,14 +7,15 @@
 #     [ENABLE <KW_CFG_bool_option>]            # the whole component only where the option is 1
 #     [THIRD_PARTY]                            # C99, no warnings
 #     [TARGET_ONLY]                            # skipped in host sets
-#     [OPTIONS <flag>...])                     # extra flags for exactly these sources, after the flags of the set
+#     [OPTIONS <flag>...]                      # extra flags for exactly these sources, after the flags of the set
+#     [FILE_OPTIONS <file> <flag>...])         # extra flags for this source alone, behind OPTIONS
 #
 # Only records the data (global properties KW_COMP_<name>_*); it creates no target. kw_add_objects()
 # compiles the sources again for every set, with the configuration of that set: KW_CFG_NUM_CORES and
 # friends change struct layouts, so objects cannot be shared between images. There is no archive either:
 # ld drops an archive member that nobody refers to without a word.
 function(kw_component name)
-  cmake_parse_arguments(A "THIRD_PARTY;TARGET_ONLY" "ENABLE" "SOURCES;SOURCES_IF;INCLUDES;OPTIONS" ${ARGN})
+  cmake_parse_arguments(A "THIRD_PARTY;TARGET_ONLY" "ENABLE" "SOURCES;SOURCES_IF;INCLUDES;OPTIONS;FILE_OPTIONS" ${ARGN})
   if(A_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "kw_component(${name}): unknown argument: ${A_UNPARSED_ARGUMENTS}")
   endif()
@@ -40,6 +41,11 @@ function(kw_component name)
     endif()
     list(APPEND sources "${option}|${file}")
   endforeach()
+  if(A_FILE_OPTIONS)
+    list(POP_FRONT A_FILE_OPTIONS file)
+    get_filename_component(file "${file}" ABSOLUTE)
+    set_property(GLOBAL APPEND PROPERTY KW_FILE_OPTIONS_${file} ${A_FILE_OPTIONS})
+  endif()
   set(includes)
   foreach(dir ${A_INCLUDES})
     get_filename_component(dir "${dir}" ABSOLUTE)

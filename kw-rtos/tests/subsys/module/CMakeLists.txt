@@ -3,6 +3,12 @@ kw_add_host_test(module SOURCES test_module.c VARIANTS c01 c02 c04 c01t c04t c01
   COMPONENTS ${KW_TEST_COMPONENTS} DTS full DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/module.overlay.dts DT_MODULES moddev
   CONFIG KW_CFG_DRIVER_MODULES=1)
 
+# kw_malloc() of modules, and modules whose memory comes from the system heap, with both engines of the heap.
+foreach(kw_tlsf 0 1)
+  kw_add_host_test(module_heap_${kw_tlsf} SOURCES test_module_heap.c VARIANTS c01 c04 c04-swlock
+    COMPONENTS ${KW_TEST_COMPONENTS} CONFIG KW_CFG_SYS_HEAP=1 KW_CFG_HEAP_TLSF=${kw_tlsf} KW_CFG_DRIVER_MODEL=0)
+endforeach()
+
 # The loader alone, with every option, and stand-ins for all that it calls: the file of the commands for files and shell and
 # the driver core are taken out of the set.
 kw_add_host_test(module_order SOURCES test_order.c VARIANTS c01 COMPONENTS module crc littlefs

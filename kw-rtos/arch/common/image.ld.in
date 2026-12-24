@@ -109,6 +109,10 @@ SECTIONS
 #ifndef KW_DT_SHARED_RAM_BASE
     __kw_data_free_start = .;
 #endif
+#ifdef KW_DT_SHARED_RAM_BASE
+    __kw_shared_free_start = .;
+    __kw_shared_free_end = ORIGIN(SHARED) + LENGTH(SHARED);
+#endif
     __kw_code_free_start = ALIGN(__kw_image_end, 8);
     __kw_code_free_end = KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE;
     ASSERT(__kw_image_end <= KW_LOADER_BASE, "the load image reaches the area of the loader at the end of code RAM")

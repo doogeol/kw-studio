@@ -14,6 +14,9 @@ char *strstr(const char *text, const char *part);
 char *getenv(const char *name);
 /* Runs fn(arg) in an interrupt handler of core `core`, which is 0, before it returns. Thread, interrupts enabled. */
 void kw_sim_isr(uint32_t core, void (*fn)(void *arg), void *arg);
+/* A suite may define it: kw_fatal_hook(code) has been called. 0: the run ends; else the suite expected it, and the call
+ * returns. Any context; it must not call the kernel. */
+int suite_fatal(int code);
 #endif
 
 #endif

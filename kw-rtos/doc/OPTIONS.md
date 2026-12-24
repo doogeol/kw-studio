@@ -13,6 +13,11 @@
 | `KW_CFG_WORKQ` | bool | 0 or 1 | 1 | Work queues (component work). |
 | `KW_CFG_SYS_WORKQ_STACK_SIZE` | int | 256..65536 | 1024 | Stack of the system work queue thread, bytes. |
 | `KW_CFG_SYS_WORKQ_PRIO` | int | 0..255 | 255 | Priority of the system work queue thread. 255: one above the lowest. |
+| `KW_CFG_HEAP_TLSF` | bool | 0 or 1 | 0 | Engine of kw_heap_...(). 0: a list of the free blocks, small, its time grows with their number. 1: TLSF, a bounded time whatever the heap looks like, about 0.9 KB more code and a table at the start of every heap (doc/heap.md). |
+| `KW_CFG_HEAP_TLSF_MAX_LOG2` | int | 10..30 | 17 | TLSF: log2 of the bytes of the largest region and block of any heap; a larger region is cut. 36 bytes of every heap per step when KW_CFG_HEAP_TLSF_SL_LOG2 is 3. |
+| `KW_CFG_HEAP_TLSF_SL_LOG2` | int | 2..5 | 3 | TLSF: log2 of the number of lists per doubling of the block size. 3 suits a heap of 16 KB, 4 one of 64 KB and more. |
+| `KW_CFG_SYS_HEAP` | bool | 0 or 1 | 0 | The system heap: kw_malloc() and kw_free() on all RAM that the image leaves free, every memory node of the devicetree included (doc/heap.md). |
+| `KW_CFG_MEM_STATS` | bool | 0 or 1 | 0 | Low-water marks of memory: kw_heap_info() reports the least number of bytes that a heap ever had free. |
 | `KW_CFG_ATOMIC_BACKEND` | enum | KW_ATOMIC_NATIVE, KW_ATOMIC_UP, KW_ATOMIC_SWLOCK, KW_ATOMIC_SYNCLOCK | KW_ATOMIC_UP (depends on other options) | How 32-bit atomic operations and lock words between cores are made. NATIVE: exclusive accesses of the CPU; with several cores the bus needs a global exclusive monitor. SWLOCK: one software lock made of plain accesses. SYNCLOCK: one cell of the hardware lock of the SoC. UP: one core, interrupts masked. One core: UP. Several cores: the SoC or board must choose. |
 | `KW_CFG_HANDLER_STACK_SIZE` | int | 256..65536 | 1024 | Handler (exception) stack per core, bytes; start code and main() run on it, too. No u suffix: the linker script reads the value. |
 | `KW_CFG_IDLE_STACK_SIZE` | int | 96..65536 | 512 | Idle thread stack per core, bytes. |

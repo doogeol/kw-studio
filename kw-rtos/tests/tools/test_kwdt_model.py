@@ -26,6 +26,8 @@ CLASSES = load_classes(ROOTS, ROOT)
 BINDINGS = load_bindings(ROOTS, CLASSES, ROOT)
 HEAD = '/dts-v1/;\n'
 
+# A memory that /chosen does not name, with one property more.
+RAM = 'm2: memory@30000000 { device_type = "memory"; reg = <0x30000000 0x1000>; %s };'
 # A small valid board: BOARD % (extra root text, uart text, extra soc text). Each case below is a change to it.
 BOARD = """/ { #address-cells = <1>; #size-cells = <1>; kw,placeholder;
   osc: clock-1 { compatible = "fixed-clock"; #clock-cells = <0>; clock-frequency = <1000000>; };
@@ -181,6 +183,18 @@ BOARD_ERRORS = [
     ('device that begins below the shared RAM', (DATA.replace('data-ram', 'shared-ram'), '', WDT.replace('40008000 0x1000', '1ffff000 0x1004').replace('@40008000', '@1ffff000') % 'clocks = <&clkc 8>;'), {}),
     ('second register block inside the code RAM', ('', '', WDT.replace('0x40008000 0x1000', '0x40008000 0x1000>, <0x1001ff00 0x100') % 'clocks = <&clkc 8>;'), {}),
     ('provider with another number of cells than its binding says', ('', '', (DMA % '').replace('#dma-cells = <2>', '#dma-cells = <1>')), {}),
+    # ---- memory nodes and the system heap ----
+    ('unknown property of a memory', (RAM % 'kw,no-dna;', '', ''), {}),
+    ('property of a memory that nobody reads', (RAM % 'label = "x";', '', ''), {}),
+    ('unknown property of the data RAM', (DATA.replace('0x8000>;', '0x8000>; kw,hepa = "off";'), '', ''), {}),
+    ('memory in or out of the heap', (RAM % 'kw,heap = "yes";', '', ''), {}),
+    ('memory of a core that does not exist', (RAM % 'kw,one-core = <7>;' + ' cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; }; };', '', ''), {}),
+    ('kept-out part without a size', (RAM % 'kw,heap-keep-out = <0x100>;', '', ''), {}),
+    ('kept-out parts overlap', (RAM % 'kw,heap-keep-out = <0x200 0x100 0x100 0x101>;', '', ''), {}),
+    ('kept-out part behind the end of the memory', (RAM % 'kw,heap-keep-out = <0xff0 0x20>;', '', ''), {}),
+    ('memory in two parts', ((RAM % '').replace('0x1000>', '0x1000 0x30002000 0x1000>'), '', ''), {}),
+    ('memories overlap, one is not in /chosen', ((RAM % '').replace('30000000', '1001ff00'), '', ''), {}),
+    ('device inside a memory that /chosen does not name', ((RAM % '').replace('30000000', '40008000'), '', WDT % 'clocks = <&clkc 8>;'), {}),
     # ---- partition numbers ----
     ('partition without a number', ('', '', SPI % 'partition@0 { label = "fs"; reg = <0 0x1000>; };'), {}),
     ('partition number too large', ('', '', SPI % 'partition@0 { label = "fs"; kw,index = <255>; reg = <0 0x1000>; };'), {}),
@@ -542,6 +556,24 @@ class Boards(unittest.TestCase):
         self.assertEqual(numbers(over)[0], {'B': '0', 'FS': '7', 'C': '1'})
         moved = over.replace('"c"; kw,index = <1>', '"a"; kw,index = <4>')          # deleted and written again elsewhere
         self.assertEqual(numbers(moved)[0], {'A': '4', 'B': '0', 'FS': '7'})
+
+    def test_memories_for_the_heap(self):
+        """The list 'ram' of the .json, which scripts/kwheap.py reads: every RAM of the chip by its address."""
+        def ram(text):
+            return {r['path']: r for r in json.loads(generate((text, '', ''))[1]['devicetree_generated.json'])['ram']}
+        found = ram(DATA + ' off: memory@50000000 { device_type = "memory"; reg = <0x50000000 0x100>; status = "disabled"; };'
+                    + RAM % 'kw,heap-keep-out = <0x800 0x100 0x10 0x20>;')
+        self.assertEqual(list(found), ['/memory@10000000', '/memory@20000000', '/memory@30000000'])
+        self.assertEqual([r['use'] for r in found.values()], ['code_ram', 'data_ram', ''])
+        self.assertEqual(found['/memory@30000000'], {'path': '/memory@30000000', 'base': 0x30000000, 'size': 0x1000, 'use': '',
+                                                     'flags': [], 'core': 0, 'keep_out': [[0x10, 0x20], [0x800, 0x100]]})
+        cpus = (' cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };'
+                ' cpu@1 { compatible = "arm,cortex-m3"; reg = <1>; }; };')
+        for text, flags, core in (('kw,heap = "off";', ['OFF'], 0), ('kw,no-dma;', ['NO_DMA'], 0), ('kw,one-core = <1>;', ['ONE_CORE'], 1),
+                                  ('kw,lost-in-sleep; kw,no-dma;', ['NO_DMA', 'SLEEP'], 0),
+                                  ('kw,lost-in-sleep; kw,heap = "on";', [], 0), ('kw,no-dma; kw,heap = "off";', ['OFF', 'NO_DMA'], 0)):
+            r = ram(RAM % text + cpus)['/memory@30000000']
+            self.assertEqual((r['flags'], r['core']), (flags, core), text)
 
     def test_boot_slots(self):
         """KW_DT_SLOT<n>_*: the partitions 1 to 4, whatever they are called, in units of their one device."""

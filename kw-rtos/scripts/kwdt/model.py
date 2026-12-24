@@ -31,6 +31,10 @@ ALWAYS_OK = frozenset([
 ])
 MEM_REGIONS = ('kw,rom', 'kw,code-ram', 'kw,data-ram', 'kw,shared-ram')
 RAM_REGIONS = ('CODE_RAM', 'DATA_RAM', 'SHARED_RAM')    # what an image or its loader writes: no device may lie inside
+# How a memory node takes part in the system heap (scripts/kwheap.py): in or out whatever else it says, parts that stay out,
+# and what keeps it out unless it says "on": a limit -> flag KW_HEAP_PIECE_... of kw/kw.h.
+RAM_LIMITS = {'kw,no-dma': 'NO_DMA', 'kw,one-core': 'ONE_CORE', 'kw,lost-in-sleep': 'SLEEP'}
+RAM_PROPS = ('kw,heap', 'kw,heap-keep-out') + tuple(RAM_LIMITS)
 CHOSEN_NUMBERS = ('kw,loader-ram-size', 'kw,irq-lines')
 CHOSEN_DEVICES = ('stdout-path', 'kw,system-timer')
 MAX_DEVICES = 254           # device numbers are bytes; 0xFF means "none"
@@ -84,6 +88,7 @@ class Generator:
         self.devices, self.by_node, self.skipped, self.notes = [], {}, [], []
         self.hardware = []      # enabled nodes whose binding has "driver": null
         self.partitions = []    # of all storage devices
+        self.more_ram = []      # enabled memory nodes that /chosen does not name
         self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
         self.levels = None
         self.irq_bits = None    # implemented priority bits, Arm only
@@ -106,6 +111,9 @@ class Generator:
                 off = why_disabled(node)
                 if off:
                     self.skipped.append((node, off))
+                    continue
+                if 'device_type' in node.props and node.props['device_type'].string() == 'memory':
+                    self.more_ram.append(node)
                     continue
                 like = difflib.get_close_matches('compatible', list(node.props), 1)
                 hint = (" (it has '%s': did you mean 'compatible'?)" % like[0] if like else
@@ -732,10 +740,8 @@ class Generator:
 
     def chosen(self):
         ch = self.root.children.get('chosen')
-        out = {'mem': [], 'num': {}, 'dev': []}
-        if ch is None:
-            return out
-        for name, p in ch.props.items():
+        out = {'mem': [], 'num': {}, 'dev': [], 'ram': []}
+        for name, p in ch.props.items() if ch is not None else ():
             if name in CHOSEN_NUMBERS:
                 out['num'][name] = self.chosen_number(name)
             elif name in MEM_REGIONS:
@@ -758,13 +764,20 @@ class Generator:
             else:
                 raise DtError("unknown property '%s' in /chosen%s"
                               % (name, near(name, CHOSEN_DEVICES + MEM_REGIONS + CHOSEN_NUMBERS)), p.loc)
-        mem = sorted(out['mem'], key=lambda m: m[1])
+        for node in self.more_ram:
+            entries = reg_entries(node)
+            if len(entries) != 1 or cpu_address(node, entries[0][0]) is None or not entries[0][1]:
+                raise DtError("the memory %s must have exactly one memory-mapped 'reg' entry" % node.path(), node.loc)
+        mem = sorted(out['mem'] + [('', *reg_entries(n)[0], n) for n in self.more_ram], key=lambda m: m[1])
         for a, b in zip(mem, mem[1:]):
             if a[1] + a[2] > b[1]:
                 raise DtError('memory regions %s and %s overlap' % (a[3].path(), b[3].path()), b[3].loc)
         for key, base, size, node in mem:
-            for d, start, length in [(d, a, s) for d in self.devices for a, s in d.regs] if key in RAM_REGIONS else ():
+            for d, start, length in [(d, a, s) for d in self.devices for a, s in d.regs] if key in RAM_REGIONS or not key else ():
                 if start < base + size and base < start + length:
+                    if not key:
+                        raise DtError("register range 0x%08x..0x%08x of %s lies in the memory %s (0x%08x..0x%08x)"
+                                      % (start, start + length - 1, d.node.path(), node.path(), base, base + size - 1), d.node.loc)
                     raise DtError("register range 0x%08x..0x%08x of %s lies in the memory %s (0x%08x..0x%08x), which /chosen "
                                   "gives to the images (kw,%s)" % (start, start + length - 1, d.node.path(), node.path(), base,
                                                                    base + size - 1, key.lower().replace('_', '-')), d.node.loc)
@@ -772,7 +785,42 @@ class Generator:
         if 'kw,loader-ram-size' in out['num'] and (not code or out['num']['kw,loader-ram-size'] >= code[0][2]):
             raise DtError("chosen 'kw,loader-ram-size' = 0x%x does not fit into the code RAM (kw,code-ram)"
                           % out['num']['kw,loader-ram-size'], ch.props['kw,loader-ram-size'].loc)
+        out['ram'] = [self.ram(*m) for m in mem if m[0] != 'ROM']
         return out
+
+    def ram(self, key, base, size, node):
+        """One RAM of the chip, for the system heap."""
+        for name, p in node.props.items():
+            if name not in RAM_PROPS and (name.startswith('kw,') or not key and name not in ('device_type', 'reg', 'status')):
+                raise DtError("property '%s' of the memory %s is not known%s" % (name, node.path(), near(name, RAM_PROPS)), p.loc)
+        flags, core, keep = [], 0, []
+        for name, flag in RAM_LIMITS.items():
+            if name in node.props:
+                flags.append(flag)
+                if name != 'kw,one-core':
+                    node.props[name].flag()
+        if 'kw,one-core' in node.props:
+            p, cpus = node.props['kw,one-core'], self.root.children.get('cpus')
+            core = p.u32()
+            if core > 254 or cpus is not None and core >= len(cpus.children):
+                raise DtError("'kw,one-core' = <%d> in %s: there is no such core" % (core, node.path()), p.loc)
+        if 'kw,heap' in node.props:
+            p = node.props['kw,heap']
+            if p.string() not in ('on', 'off'):
+                raise DtError("'kw,heap' of %s must be \"on\" or \"off\", not \"%s\"" % (node.path(), p.string()), p.loc)
+            flags = [] if p.string() == 'on' else ['OFF'] + flags
+        if 'kw,heap-keep-out' in node.props:
+            p = node.props['kw,heap-keep-out']
+            cells = p.ints()
+            if not cells or len(cells) % 2:
+                raise DtError("'kw,heap-keep-out' of %s has %d cells: expected pairs of offset and size" % (node.path(), len(cells)), p.loc)
+            keep = sorted([cells[i], cells[i + 1]] for i in range(0, len(cells), 2))
+            for (at, length), (after, _) in zip(keep, keep[1:] + [[size, 0]]):
+                if not length or at + length > after:
+                    raise DtError("'kw,heap-keep-out' of %s: the part at 0x%x with 0x%x bytes is empty, overlaps the next one or "
+                                  "leaves the memory" % (node.path(), at, length), p.loc)
+        return {'path': node.path(), 'base': base, 'size': size, 'use': key.lower(), 'flags': flags, 'core': core,
+                'keep_out': keep}
 
     def collect_partitions(self):
         """All partitions of the enabled storage devices of the board. Their numbers

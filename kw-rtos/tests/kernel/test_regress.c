@@ -209,7 +209,7 @@ static void masked_call(int good, const char *text, uint32_t round)
 
 static void test_block_masked(void)
 {
-    static uint32_t heap_mem[64], pipe_buf[2][4], q_buf[2][4];
+    static uint32_t heap_mem[64 + KW_HEAP_OVERHEAD / 4], pipe_buf[2][4], q_buf[2][4];
     static uintptr_t stack_buf[2];
     static kw_spinlock_t spin;
     uint32_t round, v = 0, key;

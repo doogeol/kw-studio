@@ -217,7 +217,7 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg);
  *   1  the stack of `thread` has overflowed
  *   2  kernel misuse: `thread` ends while others wait for a mutex it holds; or,
  *      with KW_CFG_LOCK_DEBUG and `thread` NULL, a broken lock discipline
- *   3  kw_heap_free() of something that is not an allocated block
+ *   3  kw_heap_free() or kw_free() of something that is not an allocated block
  *   4  a CPU fault that kw_fault_hook() did not resolve (kw/kw_fault.h has the
  *      record)
  *   5  the chip lacks what the image was built for: atomic operations between
@@ -645,24 +645,159 @@ const void *kw_ring_span(const kw_ring_t *r, uint32_t *len);
 uint32_t kw_ring_skip(kw_ring_t *r, uint32_t len);
 
 /* ---- heap (variable-size blocks) --------------------------------------- */
-/* Blocks of any size out of one memory area, aligned to 8 bytes, with 8 bytes
- * of administration each. */
+/* Blocks of any size, aligned to 8 bytes, out of one or more separate regions of
+ * RAM. The regions form one heap; a block lies in one of them. KW_CFG_HEAP_TLSF
+ * chooses the engine: 0 a list of the free blocks, 8 bytes per block, a time that
+ * grows with the number of free blocks; 1 TLSF, 4 bytes per block, a bounded time.
+ * Both search with local interrupts masked, under the lock of the heap and not
+ * under the kernel lock. For many objects of one size kw_pool_...() is better. */
+/* First bytes of every region, written by the heap. Kernel use. */
+struct kw_heap_region {
+    struct kw_heap_region *next;
+    uint32_t size;               /* bytes of the region, this structure included */
+    uint32_t least_free;         /* in the first region, with KW_CFG_MEM_STATS */
+};
+/* A heap. free_bytes may be read at any time; the rest is for the kernel. */
 typedef struct kw_heap {
     kw_list_t waitq;
-    void *free_list;
+    void *engine;                /* list: first free block; TLSF: its table */
     uint32_t free_bytes;         /* bytes that are free now, administration included */
     uint32_t nwait;              /* threads waiting for memory */
-    kw_spinlock_t lock;          /* own lock for the block lists */
+    kw_spinlock_t lock;          /* own lock for blocks and regions */
+    struct kw_heap_region *regions;      /* in the order in which they were added */
 } kw_heap_t;
-/* mem: `size` bytes. KW_OK, or KW_EINVAL if that is too small for a block. */
+/* Least size of a region, bytes. */
+#define KW_HEAP_REGION_MIN 64u
+/* Bytes of a region that no block can use. KW_HEAP_OVERHEAD: those of the first
+ * region of a heap, where TLSF has its table; for the size of an array that becomes a
+ * heap. A module calls kw_heap_overhead(): it is not built for one engine. */
+#if KW_CFG_HEAP_TLSF
+#define KW_HEAP_REGION_OVERHEAD ((uint32_t)(2u * sizeof(void *) + 8u))
+#define KW_HEAP_TLSF_ROWS \
+    ((sizeof(void *) == 4u ? KW_CFG_HEAP_TLSF_MAX_LOG2 - 1u : 30u) - KW_CFG_HEAP_TLSF_SL_LOG2)
+#define KW_HEAP_OVERHEAD \
+    ((uint32_t)(KW_HEAP_REGION_OVERHEAD + \
+                ((4u * sizeof(void *) + 4u + KW_HEAP_TLSF_ROWS * \
+                  (4u + (sizeof(void *) << KW_CFG_HEAP_TLSF_SL_LOG2)) + 7u) & ~(size_t)7u)))
+#else
+#define KW_HEAP_REGION_OVERHEAD 16u
+#define KW_HEAP_OVERHEAD KW_HEAP_REGION_OVERHEAD
+#endif
+/* KW_HEAP_OVERHEAD of the firmware that runs, bytes. Any context. */
+uint32_t kw_heap_overhead(void);
+/* Prepare a heap. mem, size: its first region, aligned as it may be, as for
+ * kw_heap_add(); or NULL and 0: a heap that has no memory yet. KW_OK, or KW_EINVAL
+ * if the region is too small: KW_HEAP_OVERHEAD + KW_HEAP_REGION_MIN bytes from a
+ * multiple of 8 are always enough. Thread or boot context. */
 int kw_heap_init(kw_heap_t *h, void *mem, uint32_t size);
-/* Blocks while memory is short. NULL on failure. Searches under the heap's own
- * lock (not the kernel lock), with local interrupts masked, for a time
- * proportional to fragmentation. Thread; interrupt with KW_NO_WAIT. */
+/* Give the heap one more region: `size` bytes at `mem`, any address, of which the
+ * whole multiples of 8 are used. It may be done while the heap is in use; waiting
+ * threads try again. A region is never taken out again. Regions that touch stay
+ * separate, and TLSF cuts one above 1 << KW_CFG_HEAP_TLSF_MAX_LOG2 bytes into
+ * several. KW_OK; KW_EINVAL, and nothing has changed: fewer than KW_HEAP_REGION_MIN
+ * bytes, too small for the table of TLSF as the first region, or it overlaps a
+ * region of this heap. Thread or boot context, also before kw_kernel_init(). */
+int kw_heap_add(kw_heap_t *h, void *mem, uint32_t size);
+/* A block of `size` bytes. Blocks while memory is short, at most `timeout` ticks.
+ * NULL on failure and for size 0. Thread; interrupt with KW_NO_WAIT. */
 void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout);
-/* Give a block back; NULL does nothing. Something that is not an allocated block
- * ends in kw_fatal_hook(3). Time as for kw_heap_alloc(). Any context. */
+/* Give a block back; NULL does nothing. Something that is not an allocated block of
+ * this heap ends in kw_fatal_hook(3), and the heap has not changed; not every such
+ * pointer is recognised (doc/heap.md). Any context. */
 void kw_heap_free(kw_heap_t *h, void *ptr);
+/* A block whose address is a multiple of `align`, a power of two. Never blocks. NULL
+ * on failure, for size 0 and for another `align`. Any context. */
+void *kw_heap_alloc_aligned(kw_heap_t *h, uint32_t align, uint32_t size);
+/* Change the size of a block where it is, to at least 1 byte. KW_OK; KW_ENOMEM: there
+ * is no room, the block is as it was, and *old is the number of bytes that it can hold,
+ * less than `size`; KW_EINVAL, after kw_fatal_hook(3): no block. Any context. */
+int kw_heap_resize(kw_heap_t *h, void *ptr, uint32_t size, uint32_t *old);
+/* Change the size of a block, in place if possible, else as a new block with the
+ * old contents; the copy is made with interrupts as the caller has them. ptr NULL:
+ * allocates; size 0: frees and returns NULL. Never blocks. NULL on failure: the
+ * block is as it was. An alignment above 8 is lost. Any context. */
+void *kw_heap_realloc(kw_heap_t *h, void *ptr, uint32_t size);
+/* What kw_heap_info() reports. */
+struct kw_heap_info {
+    uintptr_t base;              /* of the region; KW_HEAP_ALL: of the first one */
+    uint32_t size;               /* bytes, administration included */
+    uint32_t free_bytes;         /* free now, administration included */
+    uint32_t largest;            /* bytes of the largest free block; KW_HEAP_ALL: the
+                                  * largest request that succeeds now */
+    uint32_t used_blocks;
+    uint32_t free_blocks;
+    uint32_t least_free;         /* KW_HEAP_ALL with KW_CFG_MEM_STATS: the lowest value
+                                  * of free_bytes so far; else free_bytes */
+};
+/* For `region`: all of them together. */
+#define KW_HEAP_ALL 0xFFFFFFFFu
+/* Describe region number `region`, 0, 1, ... in the order in which they were added,
+ * or KW_HEAP_ALL. KW_OK, or KW_EINVAL: no such region. It visits every block with
+ * interrupts masked: for finding sizes, not for a path with a deadline. Thread. */
+int kw_heap_info(kw_heap_t *h, uint32_t region, struct kw_heap_info *out);
+
+#if KW_CFG_SYS_HEAP
+/* ---- system heap: all RAM that the image leaves free (doc/heap.md) ------ */
+#ifndef KW_MODULE_BUILD
+/* The heap behind kw_malloc(), ready after kw_kernel_init(). A thread that wants to
+ * wait for memory calls kw_heap_alloc() on it. */
+extern kw_heap_t kw_sys_heap;
+/* A block of `size` bytes, aligned to 8. NULL if nothing fits and for size 0. Never
+ * blocks. Any context. */
+void *kw_malloc(uint32_t size);
+/* Give back a block of any of the calls here: as kw_heap_free(). Any context. */
+void kw_free(void *ptr);
+/* n * size bytes, set to 0. NULL also if the product does not fit in 32 bits. Never
+ * blocks. Any context; the time grows with the size. */
+void *kw_calloc(uint32_t n, uint32_t size);
+/* As kw_heap_realloc(). */
+void *kw_realloc(void *ptr, uint32_t size);
+/* As kw_heap_alloc_aligned(). */
+void *kw_malloc_aligned(uint32_t align, uint32_t size);
+/* A piece of RAM that the link of the image has left over. */
+struct kw_heap_piece {
+    uint8_t *start, *end;        /* first address, and the first one behind it */
+    uint16_t flags;              /* 0: it is in the system heap; else KW_HEAP_PIECE_... */
+    uint8_t core;                /* KW_HEAP_PIECE_ONE_CORE: the core that reaches it */
+    uint8_t node;                /* number of the memory node, as the report counts */
+};
+/* Why a piece is not in the system heap: kw,heap = "off"; DMA cannot reach it; one
+ * core alone reaches it; it loses its contents in sleep. */
+#define KW_HEAP_PIECE_OFF      1u
+#define KW_HEAP_PIECE_NO_DMA   2u
+#define KW_HEAP_PIECE_ONE_CORE 4u
+#define KW_HEAP_PIECE_SLEEP    8u
+/* The pieces of this image, made from its devicetree. The application may use those
+ * whose flags are not 0, for a heap of its own for example. One of a few bytes, or
+ * of none, is possible. */
+extern const struct kw_heap_piece kw_heap_pieces[];
+extern const uint32_t kw_heap_npieces;
+#endif
+#if KW_CFG_MODULES
+/* The same calls for loadable modules, which get them by the names above. `self`:
+ * any address inside the module. The loader keeps the blocks of a module in a list
+ * and frees what is left when the module goes, so a block must be freed by its
+ * module, not by the firmware or another module. 8 bytes per block more. NULL also
+ * if `self` lies in no module. Any context. */
+void *kw_mod_malloc(uint32_t size, const void *self);
+void kw_mod_free(void *ptr);
+void *kw_mod_calloc(uint32_t n, uint32_t size, const void *self);
+void *kw_mod_realloc(void *ptr, uint32_t size, const void *self);
+void *kw_mod_malloc_aligned(uint32_t align, uint32_t size, const void *self);
+#ifdef KW_MODULE_BUILD
+#define KW_MOD_SELF_ static const uint8_t kw_self_ = 0
+static inline void *kw_malloc(uint32_t size) { KW_MOD_SELF_; return kw_mod_malloc(size, &kw_self_); }
+static inline void kw_free(void *ptr) { kw_mod_free(ptr); }
+static inline void *kw_calloc(uint32_t n, uint32_t size) { KW_MOD_SELF_; return kw_mod_calloc(n, size, &kw_self_); }
+static inline void *kw_realloc(void *ptr, uint32_t size) { KW_MOD_SELF_; return kw_mod_realloc(ptr, size, &kw_self_); }
+static inline void *kw_malloc_aligned(uint32_t align, uint32_t size)
+{
+    KW_MOD_SELF_;
+    return kw_mod_malloc_aligned(align, size, &kw_self_);
+}
+#endif
+#endif
+#endif
 
 #if KW_CFG_MODULES
 /* ---- for the module loader: clean up a memory range [lo, hi) ----------- */

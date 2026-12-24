@@ -15,6 +15,8 @@
 #include <stdint.h>
 #include <kw/kw_arch.h>
 
+extern uint8_t __kw_data_free_start[];          /* kw/linker.h hides it from an image with the system heap */
+
 #ifdef KW_SOC_CONSOLE_ADDR
 
 /* One character of output. Any context. */
