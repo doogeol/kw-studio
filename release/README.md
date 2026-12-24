@@ -60,7 +60,7 @@ repository:
 ```
 python3 release/kwrelease.py assemble -o product-2 --fw firmware.img --bl1 bl1.img --rom rom.bin --rom-version 1 \
     --chip release/chips/kwc1.json \
-    --gate "python3 chain-test/run.py --chip kwc1 --rom {rom} --bl1 {bl1} --fw {fw} --scenario good trial-bl1path stream"
+    --gate "python3 chain-test/run.py --chip kwref_arm --rom {rom} --bl1 {bl1} --fw {fw} --scenario good trial-bl1path stream"
 ```
 
 `run.py` ends with status 2, which refuses the release, when a scenario lacks a file: name the scenarios that need no other

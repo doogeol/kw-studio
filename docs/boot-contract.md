@@ -81,6 +81,9 @@ Written by the packing tool of the image's project, never changed afterwards. Re
 Other codes: 0x00 slot not examined, 0x01 slot started, 0x02 passed 0x10..0x1B and was not loaded. Whole blocks are read, so T, not
 payload_size, decides what RAM is written. Arithmetic must not wrap: sizes are tested before they are added.
 
+The order of 0x10 has one exception: the state block is read only after the header has passed 0x11 to 0x1B, so a slot whose header is
+bad and whose state block cannot be read reports the header code.
+
 ### 2.4 Signature block (no scheme is defined in 1.0)
 
 Bytes 0..1 scheme (0 invalid, 1..0x7FFF for later revisions, 0x8000..0xFFFF private), bytes 2..3 length of the scheme data, then the
