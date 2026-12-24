@@ -21,6 +21,8 @@ The experiments of the checks were repeated with the code printed here (`tmp-boo
 
 **Repaired after the chain test (2026-12-24 14:12); the files of the project are right, the code printed below is older:** 4.5: when the identification breaks off, `emmc_init()` sends CMD0 before it gives up. 4.2, B13: a BL1 for which the ROM names no storage medium searches every storage medium of the build, `board_medium()` first.
 
+**Structure:** decision B1 and sections 2, 3.2, 3.3, 5.1, 5.3 are superseded by `boot-structure.md` (the order of 2026-12-24, 14:15: same Zephyr-like structure as kw-rtos). Behaviour is unchanged.
+
 ## 1 Decisions
 
 Each entry: choice; reason; rejected; cost.

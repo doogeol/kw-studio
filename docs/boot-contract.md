@@ -344,10 +344,10 @@ directly). Once started, the firmware owns everything but the shared block.
 float), 0x06 Cortex-M7 (no FPU use), 0x07 Cortex-M7 FPv5-SP, 0x08 Cortex-M7 FPv5-DP, 0x10 RV32IMC with Zicsr and Zifencei (ilp32).
 A chip accepts every kind its CPU executes (a chip with a Cortex-M4F: 0x04 and 0x05; with a Cortex-M0+: 0x01 and 0x02).
 
-**9.2 Identities (placeholders until real parts exist):** chips 0x4B01 "kwc1" (reference), 0x4B02 "kwc1s" (derived: less RAM, fewer
-cores); boards 0x0001 "kwb1", 0x0002 "kwb1n" (derived). Chip ids 0 and 0xFFFF are never used. A silicon revision is no identity:
+**9.2 Identities (placeholders until real parts exist):** chips 0x4B01 "kwref_arm" (reference), 0x4B02 "kwref_arm_s" (derived: less RAM, fewer
+cores); boards 0x0001 "ref_m0", 0x0002 "ref_m0_n" (derived). Chip ids 0 and 0xFFFF are never used. A silicon revision is no identity:
 it shows in the ROM version, or a stage reads it from the chip. ROM versions are counted in one register across all chips of this
-contract: every new mask, of whichever chip or revision, takes the next number (placeholders: kwc1 = 1, its revision = 2, kwc1s = 3).
+contract: every new mask, of whichever chip or revision, takes the next number (placeholders: kwref_arm = 1, its revision = 2, kwref_arm_s = 3).
 So `min_rom` and a work-around chosen by ROM version mean the same on every chip an image lists. Chip ids 0x4B70..0x4B7F are for test
 chips inside the projects, never a real part.
 
