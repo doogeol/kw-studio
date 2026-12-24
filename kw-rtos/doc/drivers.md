@@ -586,43 +586,116 @@ I2C와 SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고, �
 | 층 | 옵션 | 헤더 | 무엇 |
 |----|------|------|------|
 | 이벤트 | `KW_CFG_I2C_TARGET` | `kw/drivers/i2c.h` | 자기 주소마다 처리 함수 하나. 이벤트 넷(`START`, `RX`, `TX`, `END`). 서브 어드레스라는 것을 모른다. 어떤 프로토콜이든 만들 수 있다 |
-| 서브 어드레스 | `KW_CFG_I2C_MAP` | `kw/drivers/i2c_map.h` | 위의 처리 함수로 만든 표. 서브 어드레스 한 줄에 길이, 권한, 메모리, 동작을 적는다 |
+| 프레임 | `KW_CFG_I2C_MAP` | `kw/drivers/i2c_map.h` | 서브 어드레스, 길이, 파라미터, 데이터로 된 커맨드. 커맨드마다 애플리케이션의 함수가 모든 것을 정하거나, 고정 규칙을 적는다 |
 
 쓰지 않는 이미지에는 1바이트도 남지 않는다. 예제는 `samples/i2c_target/examples.c`다.
 
-### 서브 어드레스 표
+### 프레임
 
-```c
-static const struct kw_i2c_line lines[] = {
-    { .sub = 0x00, .len = 1, .flags = KW_I2C_L_R,  .mem = (void *)&id },                                          /* 메모리뿐 */
-    { .sub = 0x02, .len = 2, .flags = KW_I2C_L_RW, .mem = &limit, .fn = kw_i2c_act_sem, .obj = &limit_changed },  /* 스레드를 깨운다 */
-    { .sub = 0xE0, .len = 0, .flags = KW_I2C_L_W | KW_I2C_L_NOW, .fn = emergency },                               /* 처리기 안에서 바로 */
-};
-KW_I2C_MAP_DEFINE(my_map, lines, 1, 0);                 /* 서브 어드레스 1바이트 */
-static struct kw_i2c_port port;
-static uint8_t stage[2];                                /* 가장 긴 값의 자리 */
-r = kw_i2c_map_bind(&port, &my_map, bus, 0x48, stage, sizeof stage);
+버스 위의 프레임은 이렇게 생겼다. 모든 개수는 0부터이고, 그 값은 애플리케이션만 안다.
+
+```
+쓰기  DEV+W | SUB[s] | LEN[l] | PARA[p] | DATA[d] | STOP
+읽기  DEV+W | SUB[s] | LEN[l] | PARA[p] | 반복 START, DEV+R | DATA[d] | STOP
+      DEV+R | DATA[d] | STOP                                   (읽기만: s = l = p = 0)
 ```
 
-**무엇이 일어나는가**는 줄마다 `fn`이 정한다.
+**커맨드마다 애플리케이션의 함수 하나**가 기본이다. 함수는 주소 바이트까지 포함한 프레임 전체(`struct kw_i2c_frame`)를 보고, PARA와 DATA가 어디서 끝나는지, ACK인지 NACK인지, 무엇을 보낼지를 모두 정한다. 함수가 필요 없는 커맨드는 고정 규칙만 적는다. 같은 구조체에서 `.fn`을 비우면 된다.
 
-| 하고 싶은 것 | 방법 |
-|--------------|------|
-| 급한 일을 인터럽트 처리기 안에서 | 자기 함수. 값의 마지막 바이트에서, 그 ACK보다 먼저 불린다. 명령(`len` 0)에 `KW_I2C_L_NOW`를 주면 서브 어드레스 바이트에서 바로 불린다 |
-| 스레드 깨우기 | `kw_i2c_act_sem`, `kw_i2c_act_notify`, `kw_i2c_act_evt` |
-| 데이터까지 스레드로 | `kw_i2c_act_msgq`. 큐가 차 있으면 그 바이트를 NACK로 거절하고 센다 |
-| 워크 큐에서 | `kw_i2c_act_work` |
-| 스레드가 만든 값으로 답하기 | `KW_I2C_L_HOLD`. 클록을 잡아 두고, 스레드가 `kw_i2c_map_reply()`를 부르면 이어진다 |
-| 실행 중에 콜백 등록과 해제 | `kw_i2c_map_add()`, `kw_i2c_map_remove()`. 표보다 먼저 찾는다 |
+```c
+static const struct kw_i2c_cmd cmds[] = {
+    { .sub = 0x00, .flags = KW_I2C_C_R,  .data = 2, .mem = (void *)id },                /* 메모리뿐: 상수 28바이트 */
+    { .sub = 0x02, .flags = KW_I2C_C_RW, .data = 2, .mem = &limit,                      /* 받으면 스레드를 깨운다 */
+      .at = KW_I2C_AT_DATA, .fn = kw_i2c_do_sem, .obj = &limit_changed },
+    { .sub = 0x40, .flags = KW_I2C_C_W, .para = 1,                                      /* 길이를 함수가 정한다 */
+      .at = KW_I2C_AT_PARA | KW_I2C_AT_DATA, .fn = vendor_fn },
+};
+static const struct kw_i2c_unit unit = { .cmds = cmds, .n = 3, .sub_len = 1 };
+static struct kw_i2c_port port;
+static struct kw_i2c_use use;
+static uint8_t room[40];                                /* 받은 바이트의 자리: 1 + s + l + p + d, 읽기는 DEV+R과 답만큼 더 */
+r = kw_i2c_port_bind(&port, bus, &(struct kw_i2c_target){ .addr = 0x48 }, room, sizeof room);
+r = kw_i2c_port_attach(&port, &use, &unit, &my_state, 0);
+```
 
-- 값은 반쪽이 보이지 않는다. 2바이트 이상의 값은 다 모인 뒤 한 번에 옮긴다. 스레드는 `kw_i2c_map_get()`과 `kw_i2c_map_set()`으로 읽고 쓴다.
-- 이어진 바이트 레지스터는 `span`을 준 **한 줄**로 적는다. 바이트마다 줄을 나누면 바이트마다 표를 찾는다.
-- 길이가 변하는 값은 `KW_I2C_L_VAR`, 개수 바이트가 앞에 오면 `KW_I2C_L_COUNT`, 교환이 끝난 뒤에만 받아들이려면 `KW_I2C_L_AT_END`다. 검사 바이트는 맵의 `.check`에 준다. `kw_i2c_check_sum8`(합)과 `kw_i2c_check_pec`(SMBus PEC)가 있다.
-- 서브 어드레스가 4바이트보다 길거나 규칙이 다르면 `.find`에 자기 해석 함수를 준다.
-- 조용히 버리는 것은 없다. 모르는 서브 어드레스, 권한 없음, 길이 오류, 거절, 검사 오류, 끊긴 교환을 `port.stat[]`가 센다. `.fail`에 함수를 주면 그때마다 불린다.
-- 검사 바이트가 있는 맵에서 명령(`len` 0)은 그 검사 바이트가 맞을 때 동작한다. 검사 바이트 없이 끝나면 길이 오류로 센다. 서브 어드레스가 0바이트인 맵에서는 주소만 오는 교환이 명령이다(SMBus quick command).
-- 메시지의 `token`이 0이면 답을 기다리는 쪽이 없다. STOP에서야 끝난 값(`KW_I2C_L_VAR` 등)이 그렇다. 모든 메시지에 `kw_i2c_map_reply()`를 불러도 다음 교환의 답이 되지 않는다.
-- 맵 하나를 여러 주소와 여러 컨트롤러가 함께 써도 된다. 처리 함수의 자기 코드를 앞에 두려면 `kw_i2c_map_bind_target()`을 쓴다. 서브 어드레스의 길이가 변하는 프로토콜, SMBus block process call, 페이지가 도는 직렬 EEPROM을 공개 헤더만으로 만든 예가 `tests/drivers/i2c/test_i2c_custom.c`에 있다.
+| 말 | 뜻 |
+|----|----|
+| 커맨드 | SUB 하나(또는 `span`으로 이어진 여럿)의 뜻 |
+| 유닛 | 장치의 기능 하나. 커맨드 표, 또는 모든 SUB을 받는 커맨드 하나(`any`). SUB 길이 `sub_len`은 0~4 |
+| 포트 | 자기 주소 하나. 프레임을 담는 버퍼가 여기 있다 |
+| 유즈 | 포트에 붙은 유닛. `arg`는 프레임보다 오래 사는 상태이고 함수는 `f->arg`로 받는다 |
+
+한 주소에 유닛을 여럿 붙일 수 있고, 유닛 하나를 여러 주소와 여러 컨트롤러에 붙일 수 있다. 함수는 한 번에 하나만 돌기 때문에 유닛끼리 나눠 쓰는 메모리에 잠금이 필요 없다.
+
+**언제 불리는가**는 `.at`으로 고른다. 고르지 않은 지점에서는 부르지 않는다. 지점 사이의 바이트는 클래스 코어가 이 층을 부르지 않고 모은다.
+
+| 지점 | 때 |
+|------|----|
+| `KW_I2C_AT_SUB` | SUB이 다 왔다(`sub_len` 0이면 주소 바이트). `KW_I2C_F_PASS`를 돌려주면 다음 유닛에 넘긴다 |
+| `KW_I2C_AT_BYTE` | SUB 뒤의 모든 바이트. `f->byte` |
+| `KW_I2C_AT_LEN` | LEN이 왔다. 무엇을 세는 값인지 함수가 `kw_i2c_frame_set()`으로 말한다 |
+| `KW_I2C_AT_PARA` | PARA가 다 왔다. 더 달라고 하면 다 온 뒤에 다시 불린다 |
+| `KW_I2C_AT_DATA` | DATA가 다 왔거나 `kw_i2c_frame_recv()`로 준 자리가 찼다 |
+| `KW_I2C_AT_READ` | DEV+R이 왔고 아직 ACK하지 않았다. 답을 준다 |
+| `KW_I2C_AT_TX` | 준 것이 다 나갔고 더 달라고 한다 |
+| `KW_I2C_AT_STOP` | 오류 없이 끝났다 |
+| `KW_I2C_AT_ERR` | 거절됐거나 끊겼다. 이유는 `f->why` |
+
+비어 있는 부분의 지점은 바로 앞 지점과 같은 바이트에서 이어서 불린다. 결과는 `KW_I2C_T_ACK`, 음수(NACK. 프레임의 나머지도 거절), `KW_I2C_T_HOLD`(클록을 잡아 둔다)다.
+
+함수가 쓰는 부품은 이렇다.
+
+| 부품 | 하는 일 |
+|------|---------|
+| `kw_i2c_frame_set(f, p, d)` | PARA는 p바이트, DATA는 d바이트라고 말한다. 언제든 다시 말할 수 있다 |
+| `kw_i2c_frame_recv(f, buf, len)` | DATA를 포트의 버퍼가 아니라 내 메모리로 바로 받는다 |
+| `kw_i2c_frame_send(f, buf, len)` | 답, 또는 답의 다음 조각 |
+| `kw_i2c_frame_para(f)`, `_data(f)`, `_room(f)` | PARA, DATA, 답을 만들 자리 |
+| `kw_i2c_pec(crc, buf, len)` | CRC-8. `kw_i2c_pec(0, f->b, f->n)`이 0이면 맞는 프레임이다 |
+
+표로는 적을 수 없는 커맨드도 짧다. 아래는 `0x40 | op | 인자 | 블록 | CRC`다. op가 2바이트 인자의 수를 말하고, 마지막 인자가 블록의 길이를 말한다.
+
+```c
+static int vendor_fn(struct kw_i2c_frame *f, uint32_t ev)
+{
+    const uint8_t *para = kw_i2c_frame_para(f);
+
+    if (ev == KW_I2C_AT_PARA) {
+        if (f->p == 1u && (para[0] & 3u)) {                         /* op가 왔다: 인자를 더 받고 다시 불린다 */
+            kw_i2c_frame_set(f, 1u + 2u * (para[0] & 3u), 1u);
+            return KW_I2C_T_ACK;
+        }
+        kw_i2c_frame_set(f, f->p, (f->p > 1u && (para[0] & 0x80u) ? para[f->p - 1u] : 0u) + 1u);
+        return f->n + f->d > f->cap ? KW_I2C_T_NACK : KW_I2C_T_ACK;
+    }
+    return kw_i2c_pec(0, f->b, f->n) != 0u ? KW_I2C_T_NACK : execute(f);    /* CRC 바이트, ACK하기 전 */
+}
+```
+
+**스레드로 넘기기.** 바로 쓸 수 있는 함수가 있다. 어느 지점에나 쓴다.
+
+| 함수 | 하는 일 |
+|------|---------|
+| `kw_i2c_do_sem`, `kw_i2c_do_notify`, `kw_i2c_do_evt` | 스레드를 깨운다 |
+| `kw_i2c_do_work` | 워크 큐에 맡긴다 |
+| `kw_i2c_do_msgq` | PARA와 DATA를 큐로 보낸다. 큐가 차 있으면 그 바이트를 거절하고 센다 |
+
+스레드가 답을 만들 때까지 버스를 세우려면 자기 함수에서 `KW_I2C_T_HOLD`를 돌려주거나, 위의 함수에 `KW_I2C_C_HOLD`를 준다. 스레드는 `port.f`를 읽고, 필요하면 `set`, `recv`, `send`를 부른 뒤 `kw_i2c_frame_reply(port, token, KW_I2C_T_ACK)`로 잇는다. 그 바이트에서 아직 남은 지점은 이 호출 안에서 불리고, 거기서 또 홀드하면 거절이 된다. 시간이 지난 답은 `KW_ENOENT`이고 다음 프레임에 영향을 주지 않는다. 포트 하나의 답은 한 번에 스레드 하나만 한다. 큐로 온 메시지의 `token`이 0이면 잡힌 클록이 없으니 답할 것도 없다.
+
+**규칙.** 함수가 없거나 함수가 손대지 않은 곳에 적용된다.
+
+- `mem`: DATA를 한 번에 저장하고 읽기에는 거기서 답한다. 스레드는 `kw_i2c_val_get()`과 `kw_i2c_val_set()`으로 반쪽 값 없이 읽고 쓴다.
+- `KW_I2C_C_RUN`: `mem`이 이어진 바이트다. SUB부터 끝까지 어디서 멈춰도 된다. 이어진 레지스터는 커맨드 하나로 적는다.
+- `KW_I2C_C_VAR`: DATA가 0~d바이트이고 STOP이 끝을 정한다. 없으면 모자란 프레임은 버린다.
+- `KW_I2C_C_AT_STOP`: STOP에서 저장한다. 넘치거나 끊긴 프레임은 아무것도 바꾸지 않는다.
+- `.len` 1 또는 2: LEN 바이트. DATA의 수이고, `KW_I2C_C_LEN_ALL`이면 PARA까지 센 수다. 2바이트면 높은 바이트가 먼저다.
+- `KW_I2C_C_RCOUNT`: 답 앞에 개수 바이트를 붙인다. `KW_I2C_C_PEC`: DATA 뒤에 SMBus PEC가 한 바이트 더 있다. `.data`, LEN, 개수 바이트는 PEC를 세지 않고, `f->d`와 `f->got`은 센다.
+
+**누가 받는가.** 붙인 순서로 묻되 `sub_len`이 짧은 유닛이 먼저다. 표에 있으면 그 커맨드가, 없으면 `any`가 받는다. 같은 길이의 표가 겹치면 `kw_i2c_port_attach()`가 `KW_EEXIST`로 거절한다. 일부러 앞에 끼우려면 `first`를 1로 준다. SUB이 4바이트보다 길거나 길이가 변하면 `sub_len` 0인 유닛이 PARA로 받는다. `sub_len` 0인 유닛에는 주소만 오는 프레임(SMBus quick command)도 온다. 읽기만 오면 `sub_len` 0인 유닛이 먼저이고, 없으면 마지막 쓰기 프레임의 커맨드가 답한다. 유닛은 실행 중에 붙이고 뗄 수 있다. `kw_i2c_port_detach()`에서 돌아오면 유닛과 그 버퍼는 더 쓰이지 않는다.
+
+**조용히 버리는 것은 없다.** 모르는 SUB, 권한 없음, 길이 오류, 거절, PEC 오류, 끊긴 프레임을 `port.stat[]`가 세고, 커맨드가 정해진 뒤의 실패는 `KW_I2C_AT_ERR`로도 온다. 커맨드가 받은 프레임은 `KW_I2C_AT_STOP`과 `KW_I2C_AT_ERR` 가운데 하나로 꼭 한 번 끝난다. 반복 START가 다른 장치로 가면 클래스가 볼 수 없어서, 읽을 수 있는 커맨드의 `KW_I2C_AT_STOP`은 우리에게 오는 다음 START에서 늦게 온다.
+
+다른 프로토콜의 본보기는 `tests/drivers/i2c/test_i2c_custom.c`에 있다. 페이지가 도는 EEPROM(이벤트로 직접), SMBus block process call, 길이가 변하는 서브 어드레스다.
 
 ### 이벤트로 직접
 
@@ -644,7 +717,7 @@ r = kw_i2c_target_register(bus, &target);
 
 두 역할은 한 컨트롤러에서 함께 된다. 다른 컨트롤러가 우리와 이야기하는 동안 우리의 전송은 `KW_EBUSY`다. 그래서 홀드에 답할 스레드가 같은 버스로 전송하면 안 된다. 타깃이 있는 컨트롤러는 절전에 들어가지 않는다. `KW_I2C_TGT_WAKE`를 준 타깃만 있으면 들어가고, 주소가 오면 클록을 잡은 채 `kw_pm_resume()`을 기다린다.
 
-모듈은 자기 표와 포트를 `init()`에서 묶고 `exit()`에서 푼다. 풀지 않고 내려가도 로더가 `kw_i2c_map_purge()`와 `kw_i2c_target_purge()`로 정리하고, 진행 중인 교환은 끝까지 거절된다.
+모듈은 자기 포트와 유닛을 `init()`에서 묶고 `exit()`에서 푼다. 풀지 않고 내려가도 로더가 `kw_i2c_map_purge()`와 `kw_i2c_target_purge()`로 정리하고, 진행 중인 교환은 끝까지 거절된다.
 
 ### 컨트롤러 드라이버가 할 일
 

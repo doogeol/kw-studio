@@ -595,7 +595,7 @@ uint32_t kw_dev_cb_purge(uintptr_t lo, uintptr_t hi)
 #endif
 #if KW_DT_CLASS_I2C > 0 && KW_CFG_I2C_TARGET
 #if KW_CFG_I2C_MAP
-    n += kw_i2c_map_purge(lo, hi);                  /* first: a map calls the target functions itself */
+    n += kw_i2c_map_purge(lo, hi);                  /* first: a port calls the target functions itself */
 #endif
     n += kw_i2c_target_purge(lo, hi);
 #endif

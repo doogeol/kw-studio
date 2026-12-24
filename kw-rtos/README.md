@@ -80,7 +80,7 @@ lib/libgcc/             모듈이 펌웨어와 함께 쓰는 컴파일러 도움
 lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h), 문자열 서식 (kw/fmt.h)
 samples/native/         첫 애플리케이션: 같은 소스를 펌웨어에 넣기도, 프로그램 파일로 만들기도 한다
 samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제
-samples/i2c_target/     I2C 타깃(슬레이브) 예제: 서브 어드레스로 레지스터, 스레드, 인터럽트 처리기 안의 동작을 다룬다
+samples/i2c_target/     I2C 타깃(슬레이브) 예제: 레지스터, 함수가 길이와 답을 정하는 커맨드, 스레드가 잇는 프레임
 samples/modhost/        모듈을 받는 펌웨어 예제
 samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어

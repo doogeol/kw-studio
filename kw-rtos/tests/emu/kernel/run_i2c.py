@@ -4,8 +4,9 @@
 
   run_i2c.py STUB FIRMWARE [--out DIR] [--exchanges N] [--schedule S] [--table]
 
-Runs the examples of samples/i2c_target, then N random exchanges against a copy of the memory; counts the cycles of the
-interrupt handler in between and compares them with LIMITS. Exit status: 0 good, 1 bad, 77 no compiler for the model."""
+Runs the examples of samples/i2c_target, then N random frames whose PARA and DATA have 0 to n bytes, against a copy of what was
+sent; counts the cycles of the interrupt handler in between and compares them with LIMITS. Exit status: 0 good, 1 bad, 77 no
+compiler for the model."""
 import argparse
 import ctypes
 import os
@@ -27,13 +28,14 @@ ENTRY = 12                                                  # cycles from the in
 CM3 = 0x03                                                  # KW_CPU_KIND_CM3
 LIMITS = {
     (CM3, 1): {
-        'address, write: START event of a map': 346, 'last sub-address byte, table of 1 line': 602,
-        'last sub-address byte, table of 4 lines': 556, 'last sub-address byte, table of 256 lines': 738,
-        'byte stored inside a block': 123, 'byte stored inside a block, whole interrupt': 179,
-        'byte sent inside a block': 129, 'byte sent inside a block, whole interrupt': 191,
-        'repeated START and address, read': 658, 'emergency: entry to its function': 454,
-        'byte with a call of a raw handler': 258, 'byte with a call of a raw handler, whole interrupt': 313,
-        'byte of a line of 1 byte, next line': 637, 'byte of a line of 1 byte, next line, whole interrupt': 692},
+        'address, write': 358, 'last SUB byte, one unit, function gives the room': 807, 'byte stored inside a block': 103,
+        'byte stored inside a block, whole interrupt': 159, 'repeated START and address, read, a function': 806,
+        'byte sent inside a block': 107, 'byte sent inside a block, whole interrupt': 163,
+        'address, write, a unit without SUB passes': 746, 'SUB byte, first of 3 units, a register': 718,
+        'repeated START and address, read of a register': 855, 'SUB byte, third of 3 units': 963, 'byte with a function': 477,
+        'byte with a function, whole interrupt': 532, 'emergency: entry to its function': 393, 'read alone, a function': 878,
+        'byte sent by a function': 395, 'byte sent by a function, whole interrupt': 450,
+        'byte with a call of a raw handler': 236, 'byte with a call of a raw handler, whole interrupt': 292},
 }
 
 
@@ -169,7 +171,8 @@ class Bus:
         self.until(lambda: self.m.var('have') == n, f'set {n}')
 
 
-SEEN = ('ctrl', 'limits', 'buffers', 'work', 'jobs', 'job_sum', 'emergencies', 'measured', 'late', 'bytes', 'frames', 'lost')
+SEEN = ('limits', 'ctrl', 'commands', 'command_sum', 'vendor', 'vendor_op', 'vendor_block', 'pages', 'images', 'buffers', 'work',
+        'jobs', 'job_sum', 'emergencies', 'measured', 'late', 'bytes', 'frames', 'lost')
 
 
 class Failed(Exception):
@@ -186,65 +189,106 @@ def frame(command, data=b''):
     return body + bytes([-sum(body) & 0xFF])
 
 
+def pec(data, crc=0):
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = (crc << 1 ^ 0x107 if crc & 0x80 else crc << 1) & 0xFF
+    return crc
+
+
+def alone(bus, addr, n):
+    """A read without a write part. None: refused."""
+    if not bus.start(addr, 1):
+        bus.command(STOP)
+        return None
+    data = bytes(bus.command(READ, i != n - 1) for i in range(n))
+    bus.command(STOP)
+    return data
+
+
 def examples(bus):
-    """The examples E1 to E7, as in tests/drivers/i2c/test_i2c_examples.c."""
+    """The commands of the device, the buffer and the control frames, as in tests/drivers/i2c/test_i2c_examples.c."""
     seen = bus.seen_count
     bus.want(1)
-    check(bus.get(0x48, [0], 2) == b'\xA5\x00', 'E1 identity')
-    check(bus.put(0x48, [1, 0x5A]) == 2 and bus.ram('e1_ctrl', 1) == b'\x5A', 'E1 control byte')
-    bus.until(lambda: seen('ctrl') == 1, 'E1: the notified thread')
-    check(bus.put(0x49, [0x11, 0x78, 0x56, 0x34, 0x12]) == 5 and bus.ram('e1_limit', 4, 4) == b'\x78\x56\x34\x12', 'E1 value')
-    bus.until(lambda: seen('limits') == 1, 'E1: the semaphore')
-    check(bus.put(0x48, [0, 1]) == 1 and bus.put(0x48, [0x33]) == 0, 'E1 refusals')
-    data = bytes((5 * i + 1) & 0xFF for i in range(62))
-    check(bus.put(0x50, b'\x0F\x80' + data) == 64 and bus.ram('e2_buf', 62, 0xF80) == data, 'E2 write')
-    check(bus.get(0x50, [0x0F, 0x82], 3) == data[2:5], 'E2 read')
-    bus.until(lambda: seen('buffers') >= 1, 'E2: the notified thread')
-    check(seen('buffers') == 1, 'E2: one event for a write')
+    check(bus.get(0x48, [0], 2) == b'KW', 'identity')
+    check(bus.put(0x48, [2, 0x34, 0x12]) == 3 and bus.ram('dev_limit', 2) == b'\x34\x12', 'limit')
+    bus.until(lambda: seen('limits') == 1, 'the semaphore of the limit')
+    check(bus.put(0x48, [2, 0x34, 0x12, 0x99]) == 3, 'one byte too many')
+    check(bus.put(0x48, [0x20, 0x5A]) == 2 and bus.ram('dev_ctrl', 1) == b'\x5A', 'control byte')
+    bus.until(lambda: seen('ctrl') == 1, 'the notified thread')
+    check(bus.put(0x48, [0x12, 1, 2, 3]) == 4 and bus.get(0x48, [0x11], 4) == b'\x00\x01\x02\x03', 'calibration')
+    check(bus.put(0x48, [0, 1]) == 1 and bus.put(0x48, [0x77]) == 0, 'refusals')
+    check(bus.put(0x48, [0x30, 5, 0xA1, 0xA2, 1, 2, 3]) == 7, 'command with LEN and PARA')
+    bus.until(lambda: seen('commands') == 1, 'the thread of the command')
+    check(seen('command_sum') == 0xA1 + 0xA2 + 6 and bus.put(0x48, [0x30, 1, 0xA1]) == 1, 'PARA and DATA of the command')
 
-    check(bus.put(0x60, frame(0x10, b'\x2C\x01')) == 5 and bus.ram('e3_speed', 2) == b'\x2C\x01', 'E3 run')
-    bus.until(lambda: seen('work') > 3, 'E3: the worker')
-    check(bus.put(0x60, frame(0x11)) == 3, 'E3 halt')
+    check(bus.put(0x48, [0x5A, 0xC0, 0xDE, 0x12, 0x34]) == 5 and bus.ram('dev_unlocked', 1) == b'\1', 'the right key')
+    check(bus.put(0x48, [0x5A, 0xC0, 0xDF, 0x12, 0x34]) == 2 and bus.ram('dev_unlocked', 1) == b'\0', 'a wrong byte of the key')
+    body = bytes([0x40, 0x82, 0x11, 0x22, 0, 3, 7, 8, 9])
+    check(bus.put(0x48, body + bytes([pec(b'\x90' + body)])) == 10 and seen('vendor_block') == 3, 'vendor: two arguments, a block')
+    check(bus.put(0x48, body + bytes([pec(b'\x90' + body) ^ 1])) == 9 and seen('vendor') == 1, 'vendor: wrong CRC')
+    check(bus.put(0x48, [0x40, 0, pec(b'\x90\x40\x00')]) == 3 and seen('vendor') == 2, 'vendor: nothing but the opcode')
+
+    image = bytes((i * 7 + 3) & 0xFF for i in range(45))
+    check(bus.put(0x48, [0xD0, len(image), 0, 0, 0]) == 5, 'download: begin')
+    check(bus.put(0x48, bytes([0xD1, 0]) + image[:20]) == 22 and bus.put(0x48, bytes([0xD1, 1]) + image[20:]) == 27, 'download')
+    check(bus.put(0x48, [0xD2]) == 1 and seen('images') == 1, 'download: end')
+    bus.until(lambda: seen('pages') == 3, 'the last page')
+    check(bus.ram('dl_image', len(image)) == image, 'the image')
+    check(bus.put(0x48, [0xD0, 1, 0, 0, 0]) == 5 and bus.put(0x48, [0xD1, 5, 0]) == 1, 'download: a wrong number')
+
+    data = bytes((5 * i + 1) & 0xFF for i in range(62))
+    check(bus.put(0x50, b'\x0F\x80' + data) == 64 and bus.ram('buffer_mem', 62, 0xF80) == data, 'buffer: write')
+    check(bus.get(0x50, [0x0F, 0x82], 3) == data[2:5], 'buffer: read')
+    bus.until(lambda: seen('buffers') >= 1, 'buffer: the notified thread')
+    check(seen('buffers') == 1, 'buffer: one event for a write')
+
+    check(bus.put(0x60, frame(0x10, b'\x2C\x01')) == 5 and bus.ram('control_speed', 2) == b'\x2C\x01', 'control: run')
+    bus.until(lambda: seen('work') > 3, 'control: the worker')
+    check(bus.put(0x60, frame(0x11)) == 3, 'control: halt')
     bus.steps(20_000)
     work = seen('work')
     bus.steps(60_000)
-    check(seen('work') == work, 'E3: the worker is stopped')
-    check(bus.put(0x60, frame(0x10, b'\x01')) == 3 and bus.put(0x60, b'\x11\x00\x00') == 2, 'E3 refusals')
-    check(bus.put(0x60, frame(0x12, b'\x01\x02\x03')) == 6, 'E3 job')
-    bus.until(lambda: seen('jobs') == 1, 'E3: the job')
-    check(seen('job_sum') == 6 and bus.m.var('e4_outputs') == 1, 'E3: the sum of the job')
-    check(bus.start(0x60) and bus.command(WRITE, 0xE0) and bus.m.var('e4_outputs') == 0, 'E4: before STOP')
+    check(seen('work') == work, 'control: the worker is stopped')
+    check(bus.put(0x60, frame(0x10, b'\x01')) == 3 and bus.put(0x60, b'\x11\x00\x00') == 2, 'control: refusals')
+    check(bus.put(0x60, frame(0x12, b'\x01\x02\x03')) == 6, 'control: a job')
+    bus.until(lambda: seen('jobs') == 1, 'control: the job')
+    check(seen('job_sum') == 6 and bus.m.var('outputs') == 1, 'control: the sum of the job')
+    check(bus.start(0x60) and bus.command(WRITE, 0xE0) and bus.m.var('outputs') == 0, 'emergency: before STOP')
     bus.command(STOP)
-    check(seen('emergencies') == 1, 'E4: once')
+    check(seen('emergencies') == 1, 'emergency: once')
 
-    check(bus.put(0x48, [0x80, 0x31]) == 0, 'E6: no such line yet')
+    check(alone(bus, 0x0C, 1) is None, 'alert: nobody has called')
+    check(bus.put(0x48, [0x80, 0x31]) == 0, 'a unit for a while: not there yet')
     bus.want(2)
     bus.steps(20_000)
-    check(bus.get(0x49, [2], 2) == b'\xEF\xBE', 'E1: a value that a thread has set')
-    check(bus.put(0x48, [0x80, 0x31]) == 2, 'E6: the added line')
-    bus.until(lambda: bus.m.var('e6_result') == 0x31, 'E6: the waiting thread')
-    check(bus.put(0x48, [0x80, 0x31]) == 0, 'E6: the line is gone')
+    check(alone(bus, 0x0C, 1) == b'\x90' and alone(bus, 0x0C, 1) is None, 'alert: who has called, once')
+    check(alone(bus, 0x48, 2) == b'\xE0\xE1' and bus.get(0x48, [4], 2) == b'\xEF\xBE', 'queue, and a value of a thread')
+    check(alone(bus, 0x48, 4) == b'\xE2\xE3\xE4\x00', 'queue: the rest')
+    check(bus.put(0x48, [0x80, 0x31]) == 2, 'a unit for a while')
+    bus.until(lambda: bus.m.var('wait_result') == 0x31, 'the waiting thread')
+    check(bus.put(0x48, [0x80, 0x31]) == 0, 'a unit for a while: gone')
 
 
 def answers(bus):
     seen = bus.seen_count
-    bus.want(3)
     for channel in range(4):
-        check(bus.get(0x61, [0x40 + channel], 16) == bytes(channel << 4 | i for i in range(16)), f'E5 channel {channel}')
-    check(bus.get(0x61, [0x47], 1) is None, 'E5: the time is up')
-    check(bus.get(0x61, [0x42], 2) == b'\x20\x21', 'E5: the late answer goes nowhere')
-    check((seen('measured'), seen('late')) == (5, 1), 'E5 counts')
-    check(bus.put(0x62, b'abc') == 3 and bus.start(0x62, 1), 'E7 write')
-    check(bytes(bus.command(READ, i != 2) for i in range(3)) == b'abc', 'E7 read')
+        check(bus.get(0x61, [0x40 + channel], 16) == bytes(channel << 4 | i for i in range(16)), f'meter: channel {channel}')
+    check(bus.get(0x61, [0x47], 1) is None, 'meter: the time is up')
+    check(bus.get(0x61, [0x42], 2) == b'\x20\x21', 'meter: the late answer goes nowhere')
+    check((seen('measured'), seen('late')) == (5, 1), 'meter: counts')
+    check(bus.put(0x62, b'abc') == 3 and bus.start(0x62, 1), 'stream: write')
+    check(bytes(bus.command(READ, i != 2) for i in range(3)) == b'abc', 'stream: read')
     bus.command(STOP)
-    check(bus.start(0x62, 1) == 0, 'E7: nothing there')
+    check(bus.start(0x62, 1) == 0, 'stream: nothing there')
     bus.command(STOP)
 
 
-def random_exchanges(bus, n):
-    """Bytes and values at random places of E1 and E2 against a copy; nothing may be lost, doubled or out of order."""
+def random_buffer(bus, n):
+    """Bytes at random places of the buffer and the calibration against a copy; nothing may be lost, doubled or out of place."""
     rng = random.Random(1)
-    buf, limits = bytearray(bus.ram('e2_buf', 4096)), bytearray(bus.ram('e1_limit', 16))
+    buf, cal = bytearray(bus.ram('buffer_mem', 4096)), bytearray(bus.ram('dev_cal', 16))
     for i in range(n):
         kind, count = rng.randrange(4), rng.randrange(1, 9)
         at = rng.randrange(4096 - 8)
@@ -255,17 +299,40 @@ def random_exchanges(bus, n):
         elif kind == 1:
             check(bus.get(0x50, [at >> 8, at & 0xFF], count) == buf[at:at + count], f'read {i}')
         elif kind == 2:
-            data = rng.randbytes(4)
-            check(bus.put(rng.choice((0x48, 0x49)), bytes([0x10 + count % 4]) + data) == 5, f'value {i}')
-            limits[count % 4 * 4:count % 4 * 4 + 4] = data
+            data = rng.randbytes(count)
+            check(bus.put(0x48, bytes([0x10 + count]) + data) == count + 1, f'calibration {i}')
+            cal[count:2 * count] = data
         else:
-            check(bus.get(rng.choice((0x48, 0x49)), [0x10], 16) == limits, f'values {i}')
-    check(bus.ram('e2_buf', 4096) == buf and bus.ram('e1_limit', 16) == limits, 'the memory at the end')
+            check(bus.get(0x48, [0x10], 16) == cal, f'calibration read {i}')
+    check(bus.ram('buffer_mem', 4096) == buf and bus.ram('dev_cal', 16) == cal, 'the memory at the end')
+
+
+def random_frames(bus, n):
+    """Frames with PARA of 0 to 7 and DATA of 0 to 24 bytes: byte by byte, with LEN and in pieces, and reads behind a PARA."""
+    rng = random.Random(2)
+    for i in range(n):
+        p, d, frames = rng.randrange(8), rng.randrange(16), bus.m.var('echo_frames')
+        kind = rng.randrange(3)
+        if kind == 0:
+            data = rng.randbytes(p + d)
+            sent = bytes([d << 3 | p]) + data
+        elif kind == 1:
+            d = rng.randrange(25)
+            data = rng.randbytes(p + d)
+            sent = bytes([0x80 | p, d]) + data
+        else:
+            data = rng.randbytes(p)
+            check(bus.get(0x51, bytes([d << 3 | p]) + data, p + 1) == data + b'\xFF', f'frame {i}: the answer')
+            check(bus.m.var('echo_frames') == frames + 1, f'frame {i}: one STOP')
+            continue
+        check(bus.put(0x51, sent) == len(sent), f'frame {i}: {len(sent)} bytes acknowledged')
+        check((bus.m.var('echo_frames'), bus.m.var('echo_len'), bus.m.var('echo_bytes')) == (frames + 1, p + d, d), f'frame {i}')
+        check(bus.ram('echo_mem', p + d) == data, f'frame {i}: its bytes')
 
 
 def cycles(bus, second, table):
     """Adds {what: cycles of the handler of the driver}, the shorter one if it is there. second: set 3 is served."""
-    mark = {bus.m.fw.symbol(name) & ~1: name for name in ('e4_emergency', 'kw_i2c_map_reply') if bus.m.fw.symbol(name)}
+    mark = {bus.m.fw.symbol(name) & ~1: name for name in ('emergency_fn',) if bus.m.fw.symbol(name)}
 
     def note(name):
         """The first run of the handler since the command; the shortest one if it is noted again: a tick may have come."""
@@ -282,10 +349,10 @@ def cycles(bus, second, table):
     bus.marks = mark
     if not second:
         bus.start(0x50)
-        note('address, write: START event of a map')
+        note('address, write')
         bus.command(WRITE, 1)
         bus.command(WRITE, 0x20)
-        note('last sub-address byte, table of 1 line')
+        note('last SUB byte, one unit, function gives the room')
         every('byte stored inside a block', WRITE, range(6))
         bus.command(STOP)
         note('STOP, notification of a thread')
@@ -293,37 +360,50 @@ def cycles(bus, second, table):
         bus.command(WRITE, 1)
         bus.command(WRITE, 0x20)
         bus.start(0x50, 1)
-        note('repeated START and address, read')
+        note('repeated START and address, read, a function')
         every('byte sent inside a block', READ, (1, 1, 1, 1, 1))
         bus.command(STOP)
-        bus.start(0x49)
-        bus.command(WRITE, 0x11)
-        note('last sub-address byte, table of 4 lines')
-        for b in (1, 2, 3):
-            bus.command(WRITE, b)
-        bus.command(WRITE, 4)
-        note('last byte of a value of 4, semaphore')
+        bus.start(0x48)
+        note('address, write, a unit without SUB passes')
+        bus.command(WRITE, 0x04)
+        note('SUB byte, first of 3 units, a register')
+        bus.start(0x48, 1)
+        note('repeated START and address, read of a register')
+        bus.command(READ, 0)
+        bus.command(STOP)
+        bus.start(0x48)
+        bus.command(WRITE, 0xD2)
+        note('SUB byte, third of 3 units')
+        bus.command(STOP)
+        bus.start(0x48)
+        bus.command(WRITE, 0x5A)
+        every('byte with a function', WRITE, (0xC0, 0xDE, 0x12))
+        bus.command(STOP)
+        bus.start(0x48)
+        bus.command(WRITE, 0x02)
+        bus.command(WRITE, 0x01)
+        bus.command(WRITE, 0x02)
+        note('last byte of a register of 2, semaphore')
         bus.command(STOP)
         bus.start(0x60)
         for b in frame(0x10, b'\x01\x02')[:-1]:
             bus.command(WRITE, b)
         bus.command(WRITE, frame(0x10, b'\x01\x02')[-1])
-        note('check byte of a frame, a thread resumed')
+        note('sum byte of a frame, a thread resumed')
         bus.command(STOP)
         bus.start(0x60)
         bus.command(WRITE, 0xE0)
-        name, n = 'emergency: entry to its function', bus.runs[0][1]['e4_emergency']
+        name, n = 'emergency: entry to its function', bus.runs[0][1]['emergency_fn']
         table[name] = min(n, table.get(name, n))
+        bus.command(STOP)
+        bus.start(0x48, 1)
+        note('read alone, a function')
+        every('byte sent by a function', READ, (1, 1, 1))
+        bus.command(READ, 0)
         bus.command(STOP)
     else:
         bus.start(0x62)
         every('byte with a call of a raw handler', WRITE, range(5))
-        bus.command(STOP)
-        bus.start(0x51)
-        bus.command(WRITE, 0)
-        bus.command(WRITE, 0x36)
-        note('last sub-address byte, table of 256 lines')
-        every('byte of a line of 1 byte, next line', WRITE, range(5))
         bus.command(STOP)
         bus.start(0x61)
         bus.command(WRITE, 0x41)
@@ -354,7 +434,9 @@ def main():
         examples(bus)
         for _ in range(3):                                  # a tick may fall into a run
             cycles(bus, False, table)
-        random_exchanges(bus, a.exchanges)
+        random_buffer(bus, a.exchanges)
+        bus.want(3)
+        random_frames(bus, a.exchanges)
         answers(bus)
         for _ in range(3):
             cycles(bus, True, table)
@@ -370,7 +452,7 @@ def main():
         for name, n in table.items():
             print(f'  {name:<56} {n:>5}')
     return verdict(why == 'exit' and bus.m.exit_code == 0,
-                   f'{text}: {why}, exit code {bus.m.exit_code}, {a.exchanges} random exchanges, {bus.m.steps} steps',
+                   f'{text}: {why}, exit code {bus.m.exit_code}, 2 x {a.exchanges} random frames, {bus.m.steps} steps',
                    slow + bus.sim.violations)
 
 

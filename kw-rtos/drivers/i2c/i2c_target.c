@@ -2,7 +2,7 @@
  *
  * bus.irq_lock guards all of it. The handler of the driver holds it from its first register access to its last one, so the
  * handler of a target runs with it held, and a thread that has it knows that no handler is anywhere. The lock is the
- * outermost one: behind it come the lock of a map (i2c_map.c) and those of the kernel. */
+ * outermost one: behind it come the lock of the frames (i2c_map.c) and those of the kernel. */
 #include <kw/drivers/i2c.h>
 #include <kw/class.h>
 #include <kw/kw_export.h>

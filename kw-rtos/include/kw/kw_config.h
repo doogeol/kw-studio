@@ -515,22 +515,17 @@
 #endif
 
 /* @kwopt KW_CFG_I2C_MAP bool
- * Sub-addresses for I2C targets (kw/drivers/i2c_map.h): a table says what each one is, memory, a function
- * in the interrupt handler or an event for a thread. Needs KW_CFG_I2C_TARGET=1. Cost when used, Cortex-M3:
- * about 2.7 KB of code and 40 to 180 B for each ready-made action or check that a table names; RAM: 68 B
- * per own address and its stage, 20 B per map. */
+ * Frames for I2C targets (kw/drivers/i2c_map.h): commands with sub-address, length, parameters and data,
+ * each with a function of the application that sees and decides everything, or with fixed rules. Needs
+ * KW_CFG_I2C_TARGET=1. Cost when used, Cortex-M3: up to 3.5 KB of code and 22 to 128 B for each
+ * ready-made function that a command names; RAM: 124 B per own address and its room for the bytes of a
+ * frame, 12 B for each unit on it; a command is 28 B of constants. */
 #ifndef KW_CFG_I2C_MAP
 #define KW_CFG_I2C_MAP 0
 #endif
 
-/* @kwopt KW_CFG_I2C_MAP_SUB_MAX int 1..16
- * Most bytes of a sub-address. Above 4 the map brings its own decoder. Bytes of RAM per own address. */
-#ifndef KW_CFG_I2C_MAP_SUB_MAX
-#define KW_CFG_I2C_MAP_SUB_MAX 4
-#endif
-
 /* @kwopt KW_CFG_I2C_REC_MAX int 16..256
- * Longest message in bytes, head included, that kw_i2c_act_msgq() puts into a queue: 16 bytes and the
+ * Longest message in bytes, head included, that kw_i2c_do_msgq() puts into a queue: 16 bytes and the
  * data. The interrupt handler builds it on its stack. */
 #ifndef KW_CFG_I2C_REC_MAX
 #define KW_CFG_I2C_REC_MAX 48
@@ -931,7 +926,7 @@
 
 /* I2C */
 #if KW_CFG_I2C_MAP && !KW_CFG_I2C_TARGET
-#error "KW_CFG_I2C_MAP=1 needs KW_CFG_I2C_TARGET=1: a map is the handler of a target"
+#error "KW_CFG_I2C_MAP=1 needs KW_CFG_I2C_TARGET=1: a port is the handler of a target"
 #endif
 
 /* eMMC */

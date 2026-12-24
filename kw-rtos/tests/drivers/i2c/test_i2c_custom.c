@@ -2,7 +2,7 @@
  *
  *   a serial EEPROM of 2 KiB on eight addresses, whose page rolls over and which does not answer while it is programming;
  *   the block process call of SMBus: a question, a repeated START, an answer made by a thread, one check byte over both;
- *   sub-addresses of variable length (7 bits per byte) in front of a map.
+ *   sub-addresses of variable length (7 bits per byte).
  *
  * Then answers from several threads against STOP, bus errors, time-outs and unregister. */
 #include "i2c_world.h"
@@ -51,7 +51,7 @@ static int take(uint32_t addr, uint8_t *b, int n)           /* START, n bytes, S
     return ack;
 }
 
-/* ---- a serial EEPROM ------------------------------------------------------------------------------------------ */
+/* ---- a serial EEPROM ------------------------------------------------------------------------------------------------- */
 #define EE_SIZE 2048u
 #define EE_PAGE 16u
 static struct eeprom {
@@ -170,19 +170,38 @@ static void test_eeprom(void)
     CHECK(kw_i2c_target_unregister(BUS, &ee_target) == KW_OK);
 }
 
-/* ---- block process call ------------------------------------------------------------------------------------------- */
+/* ---- block process call ---------------------------------------------------------------------------------------------- */
 #define PC_MAX 12u                                          /* data bytes of a question or an answer */
 #define PC_ADDR 0x2A
 static kw_msgq_t pc_q;
-static uint32_t pc_mem[4][(sizeof(struct kw_i2c_rec) + PC_MAX + 2u + 7u) / 8u * 2u];
+static uint32_t pc_mem[4][(sizeof(struct kw_i2c_rec) + PC_MAX + 7u) / 8u * 2u];
 static int pc_answers, pc_late, pc_end;
-static const struct kw_i2c_line pc_lines[] = {              /* count byte and check byte are ours: only the answer has the check */
-    { .sub = 0xA5, .len = PC_MAX + 2u, .flags = KW_I2C_L_RW | KW_I2C_L_VAR | KW_I2C_L_NOINC | KW_I2C_L_HOLD,
-      .fn = kw_i2c_act_msgq, .obj = &pc_q },
+/* 0xA5 | count | question[count], repeated START, count | answer[count] | check byte over all of it. The question is
+ * PARA, so the frame stays open for the read. */
+static int pc_fn(struct kw_i2c_frame *f, uint32_t ev)
+{
+    if (ev == KW_I2C_AT_LEN) {
+        if (f->len == 0u || f->len > PC_MAX)
+            return KW_I2C_T_NACK;
+        kw_i2c_frame_set(f, f->len, 0u);
+        return KW_I2C_T_ACK;
+    }
+    return f->p == 0u ? KW_I2C_T_NACK : kw_i2c_do_msgq(f, ev);      /* a read without a question */
+}
+static const struct kw_i2c_cmd pc_cmds[] = {
+    { .sub = 0xA5, .flags = KW_I2C_C_R | KW_I2C_C_HOLD, .len = 1, .at = KW_I2C_AT_LEN | KW_I2C_AT_READ, .fn = pc_fn, .obj = &pc_q },
 };
-KW_I2C_MAP_DEFINE(pc_map, pc_lines, 1, 0);
+static const struct kw_i2c_unit pc_unit = { .cmds = pc_cmds, .n = 1, .sub_len = 1 };
 static struct kw_i2c_port pc_port;
-static uint8_t pc_stage[PC_MAX + 2u];
+static struct kw_i2c_use pc_use;
+static uint8_t pc_room[2u * PC_MAX + 6u];
+
+static int pc_start(void)
+{
+    int r = kw_i2c_port_bind(&pc_port, BUS, &(struct kw_i2c_target){ .addr = PC_ADDR }, pc_room, sizeof pc_room);
+
+    return r == KW_OK ? kw_i2c_port_attach(&pc_port, &pc_use, &pc_unit, NULL, 0) : r;
+}
 
 static uint8_t pec(uint32_t c, const uint8_t *b, uint32_t n)
 {
@@ -194,14 +213,14 @@ static uint8_t pec(uint32_t c, const uint8_t *b, uint32_t n)
     return (uint8_t)c;
 }
 
-/* Answers every message with the token that it has; a question has nobody who waits. */
+/* Makes the answer in the room of the port, behind the bytes that the check byte has to cover. */
 static void pc_server(void *arg)
 {
-    union { struct kw_i2c_rec rec; uint32_t room[(sizeof(struct kw_i2c_rec) + PC_MAX + 2u + 7u) / 8u * 2u]; } m;
-    const uint8_t *data = (const uint8_t *)&m + offsetof(struct kw_i2c_rec, data);
-    uint8_t q[4u + PC_MAX] = { PC_ADDR << 1, 0xA5 }, a[PC_MAX + 2u];
-    uint32_t i, n = 0;
-    int r, ok = 0;
+    union { struct kw_i2c_rec rec; uint32_t room[sizeof pc_mem[0] / 4u]; } m;
+    const uint8_t *q = (const uint8_t *)&m + offsetof(struct kw_i2c_rec, data);
+    struct kw_i2c_frame *f = &pc_port.f;
+    uint32_t i, n;
+    uint8_t *a;
 
     (void)arg;
     for (;;) {
@@ -210,21 +229,14 @@ static void pc_server(void *arg)
                 break;
             continue;
         }
-        if (m.rec.op == KW_I2C_OP_WRITE) {
-            n = data[0];
-            ok = m.rec.len == n + 1u && n != 0u;
-            memcpy(q + 2, data, m.rec.len);
-            r = kw_i2c_map_reply(m.rec.port, m.rec.token, KW_OK, NULL, 0);
-            CHECK(m.rec.token == 0u && r == KW_ENOENT);
-            continue;
-        }
+        n = m.rec.len;
+        a = kw_i2c_frame_room(f);
         a[0] = (uint8_t)n;
         for (i = 0; i < n; i++)
-            a[1u + i] = (uint8_t)(q[2u + n - i] ^ 0x5Au);
-        q[3u + n] = PC_ADDR << 1 | 1u;
-        a[1u + n] = pec(pec(0u, q, n + 4u), a, n + 1u);
-        r = kw_i2c_map_reply(m.rec.port, m.rec.token, ok ? KW_OK : KW_EINVAL, a, n + 2u);
-        add(r == KW_OK ? &pc_answers : &pc_late);
+            a[1u + i] = (uint8_t)(q[n - 1u - i] ^ 0x5Au);
+        a[1u + n] = kw_i2c_pec(0, f->b, f->n + n + 1u);
+        kw_i2c_frame_send(f, a, n + 2u);
+        add(kw_i2c_frame_reply(m.rec.port, m.rec.token, KW_I2C_T_ACK) == KW_OK ? &pc_answers : &pc_late);
     }
     (void)kw_sem_give(&done);
 }
@@ -245,8 +257,7 @@ static void test_process_call(void)
     uint32_t i, k, n;
 
     kw_msgq_init(&pc_q, pc_mem, sizeof pc_mem[0], 4);
-    /* the item is a message with the longest value; what is behind it in the array pads to 8 bytes */
-    CHECK(kw_i2c_map_bind(&pc_port, &pc_map, BUS, PC_ADDR, pc_stage, sizeof pc_stage) == KW_OK);
+    CHECK(pc_start() == KW_OK);
     spawn("process", pc_server, NULL, 7, KW_AFFINITY_ANY);
     for (i = 0; i < 200u; i++) {
         n = 1u + rnd() % PC_MAX;
@@ -258,71 +269,75 @@ static void test_process_call(void)
         CHECK(t[4u + n] == n && t[5u + n] == (uint8_t)(t[2u + n] ^ 0x5Au) && pec(0u, t, 2u * n + 6u) == 0u);
     }
     CHECK(put(PC_ADDR, (const uint8_t *)"\xA5\x03\x01", 3) == 3 && take(PC_ADDR, t, 1) == 0);      /* a count that is wrong */
+    CHECK(put(PC_ADDR, (const uint8_t *)"\xA5\x0D", 2) == 1);
+    other_stop();
     set(&pc_end, 1);
     wait_done(1);
-    CHECK(pc_answers == 201 && pc_late == 0 && pc_port.stat[KW_I2C_FAIL_REFUSED] == 1u);
-    CHECK(kw_i2c_map_unbind(&pc_port) == KW_OK);
+    CHECK(pc_answers == 200 && pc_late == 0 && pc_port.stat[KW_I2C_FAIL_REFUSED] == 2u && pc_port.stat[KW_I2C_FAIL_LENGTH] == 1u);
+    CHECK(kw_i2c_port_unbind(&pc_port) == KW_OK);
 }
 
-/* ---- sub-addresses of variable length --------------------------------------------------------------------------------- */
+/* ---- sub-addresses of variable length -------------------------------------------------------------------------------- */
 #define VL_ADDR 0x33
-static uint8_t  vl_cells[16];
-static uint32_t vl_value;
+static uint8_t vl_cells[16], vl_value[4], vl_new[4];
+static uint32_t vl_sub;
 static int vl_commands;
-static int vl_command(const struct kw_i2c_line *l, struct kw_i2c_acc *a) { (void)l; (void)a; add(&vl_commands); return KW_OK; }
-static const struct kw_i2c_line vl_lines[] = {
-    { .sub = 0x00000, .span = 15, .len = 1, .flags = KW_I2C_L_RW, .mem = vl_cells },
-    { .sub = 0x00100, .flags = KW_I2C_L_W | KW_I2C_L_NOW, .fn = vl_command },
-    { .sub = 0x12345, .len = 4, .flags = KW_I2C_L_RW, .mem = &vl_value },
-};
-KW_I2C_MAP_DEFINE(vl_map, vl_lines, 4, 0);
-static struct vl {
-    struct kw_i2c_port port;
-    uint8_t *key;                   /* where the map wants its 4 bytes; NULL: it has them */
-    uint32_t sub;
-    uint8_t  byte, n;
-} vl;
 
-/* The highest 7 bits come first, and bit 7 of every byte but the last is 1. The map gets the 4 bytes that it knows. */
-static int vl_event(void *arg, uint32_t event, struct kw_i2c_txn *x)
+/* The highest 7 bits come first, and bit 7 of every byte but the last is 1. No sub_len says that: the unit has no SUB,
+ * and the function takes it as PARA. */
+static int vl_fn(struct kw_i2c_frame *f, uint32_t ev)
 {
-    struct vl *v = arg;
+    const uint8_t *para = kw_i2c_frame_para(f);
     uint32_t i;
-    int r;
 
-    if (event == KW_I2C_TEV_RX && v->key != NULL) {
-        v->sub = v->sub << 7 | (v->byte & 0x7Fu);
-        v->n++;
-        if (v->byte & 0x80u)
-            return v->n < 4u ? KW_I2C_T_ACK : KW_I2C_T_NACK;
-        for (i = 0; i < 4u; i++)
-            v->key[i] = (uint8_t)(v->sub >> (24u - 8u * i));
-        x->buf = v->key;
-        x->len = 4;
-        v->key = NULL;
-        return kw_i2c_map_event(&v->port, event, x);
+    switch (ev) {
+    case KW_I2C_AT_PARA:
+        if (para[f->p - 1u] & 0x80u) {
+            if (f->p == 4u)
+                return KW_I2C_T_NACK;                       /* no end in sight */
+            kw_i2c_frame_set(f, f->p + 1u, 0u);
+            return KW_I2C_T_ACK;
+        }
+        for (i = 0, vl_sub = 0; i < f->p; i++)
+            vl_sub = vl_sub << 7 | (para[i] & 0x7Fu);
+        if (vl_sub < sizeof vl_cells) {
+            kw_i2c_frame_set(f, f->p, sizeof vl_cells - vl_sub);
+            kw_i2c_frame_recv(f, vl_cells + vl_sub, sizeof vl_cells - vl_sub);
+        } else if (vl_sub == 0x12345u) {
+            kw_i2c_frame_set(f, f->p, sizeof vl_new);
+            kw_i2c_frame_recv(f, vl_new, sizeof vl_new);
+        } else if (vl_sub == 0x100u) {
+            add(&vl_commands);
+        } else {
+            return KW_I2C_T_NACK;
+        }
+        return KW_I2C_T_ACK;
+    case KW_I2C_AT_DATA:
+        if (vl_sub == 0x12345u)
+            memcpy(vl_value, vl_new, sizeof vl_value);
+        return KW_I2C_T_ACK;
+    default:                                                /* KW_I2C_AT_READ */
+        if (vl_sub < sizeof vl_cells)
+            kw_i2c_frame_send(f, vl_cells + vl_sub, sizeof vl_cells - vl_sub);
+        else if (vl_sub == 0x12345u)
+            kw_i2c_frame_send(f, vl_value, sizeof vl_value);
+        else
+            return KW_I2C_T_NACK;
+        return KW_I2C_T_ACK;
     }
-    if (event == KW_I2C_TEV_END && v->key != NULL) {
-        x->len = v->n;                                      /* the part of a sub-address: the map counts it */
-        v->key = NULL;
-    }
-    r = kw_i2c_map_event(&v->port, event, x);
-    if (event == KW_I2C_TEV_START && !(x->flags & KW_I2C_TF_READ)) {
-        v->key = x->buf;
-        v->sub = v->n = 0;
-        x->buf = &v->byte;
-        x->len = 1;
-    }
-    return r;
 }
+static const struct kw_i2c_cmd vl_cmd = { .flags = KW_I2C_C_RW | KW_I2C_C_VAR, .para = 1,
+                                          .at = KW_I2C_AT_PARA | KW_I2C_AT_DATA | KW_I2C_AT_READ, .fn = vl_fn };
+static const struct kw_i2c_unit vl_unit = { .any = &vl_cmd, .sub_len = 0 };
 
 static void test_variable_length(void)
 {
-    const struct kw_i2c_target as = { .fn = vl_event, .arg = &vl, .addr = VL_ADDR };
-    uint8_t b[4];
+    static struct kw_i2c_port port;
+    static struct kw_i2c_use use;
+    uint8_t b[4], room[6];
 
-    CHECK(kw_i2c_map_bind_target(&vl.port, &vl_map, BUS, &as, NULL, 0) == KW_EINVAL);          /* the value needs a stage */
-    CHECK(kw_i2c_map_bind_target(&vl.port, &vl_map, BUS, &as, b, sizeof b) == KW_OK);
+    CHECK(kw_i2c_port_bind(&port, BUS, &(struct kw_i2c_target){ .addr = VL_ADDR }, room, sizeof room) == KW_OK);
+    CHECK(kw_i2c_port_attach(&port, &use, &vl_unit, NULL, 0) == KW_OK);
     CHECK(put(VL_ADDR, (const uint8_t *)"\x03\x11\x22", 3) == 3);                              /* 1 byte */
     other_stop();
     CHECK(vl_cells[3] == 0x11 && vl_cells[4] == 0x22);
@@ -330,20 +345,19 @@ static void test_variable_length(void)
     other_stop();
     CHECK(put(VL_ADDR, (const uint8_t *)"\x84\xC6\x45\x01\x02\x03\x04", 7) == 7);              /* 3 bytes */
     other_stop();
-    CHECK(vl_value == 0x04030201u);
+    CHECK(memcmp(vl_value, "\x01\x02\x03\x04", 4) == 0);
     CHECK(put(VL_ADDR, (const uint8_t *)"\x84\xC6\x45", 3) == 3 && take(VL_ADDR, b, 4) == 1 && b[0] == 1 && b[3] == 4);
     CHECK(put(VL_ADDR, (const uint8_t *)"\x80\x80\x80\x80", 4) == 3);                          /* no end in sight */
     other_stop();
-    CHECK(vl.port.stat[KW_I2C_FAIL_LENGTH] == 1u);
     CHECK(put(VL_ADDR, (const uint8_t *)"\x81", 1) == 1);                                      /* half of one */
     other_stop();
-    CHECK(vl.port.stat[KW_I2C_FAIL_LENGTH] == 2u && vl.port.stat[KW_I2C_FAIL_UNKNOWN] == 0u);
-    CHECK(put(VL_ADDR, (const uint8_t *)"\x20", 1) == 0 && vl.port.stat[KW_I2C_FAIL_UNKNOWN] == 1u);
+    CHECK(port.stat[KW_I2C_FAIL_LENGTH] == 1u && port.stat[KW_I2C_FAIL_REFUSED] == 1u);
+    CHECK(put(VL_ADDR, (const uint8_t *)"\x20", 1) == 0 && port.stat[KW_I2C_FAIL_REFUSED] == 2u);
     other_stop();
-    CHECK(kw_i2c_map_unbind(&vl.port) == KW_OK);
+    CHECK(kw_i2c_port_unbind(&port) == KW_OK);
 }
 
-/* ---- answers against everything that ends a hold ------------------------------------------------------------------------ */
+/* ---- answers against everything that ends a hold --------------------------------------------------------------------- */
 #define RACE_ADDR 0x44
 #define RINGS 16u
 struct ask { uint32_t token, seq, read; };
@@ -486,25 +500,25 @@ static void test_races(void)
     CHECK(i2c0_data()->held == 0u && !kw_i2c_target_active(&i2c0_data()->bus) && BUS->state->refs == 0u);
 }
 
-/* ---- a value that an action changes in several steps ------------------------------------------------------------------------ */
+/* ---- a value that a function changes in several steps ---------------------------------------------------------------- */
 static uint32_t slow_mem[16];
 static int slow_calls, slow_half, slow_end;
-static int slow_fill(const struct kw_i2c_line *l, struct kw_i2c_acc *a)     /* the lock of the map is held all the time */
+static int slow_fill(struct kw_i2c_frame *f, uint32_t ev)
 {
     uint32_t i, v = ~slow_mem[0];
     int k;
 
-    (void)l; (void)a;
+    (void)f; (void)ev;
     for (i = 0; i < 16u; i++) {
         __atomic_store_n(&slow_mem[i], v, __ATOMIC_SEQ_CST);
         for (k = 0; k < 500; k++)
             (void)get(&slow_end);
     }
     add(&slow_calls);
-    return KW_OK;
+    return KW_I2C_T_ACK;
 }
-static const struct kw_i2c_line slow_lines[] = { { .sub = 1, .flags = KW_I2C_L_W, .fn = slow_fill } };
-KW_I2C_MAP_DEFINE(slow_map, slow_lines, 1, 0);
+static const struct kw_i2c_cmd slow_cmds[] = { { .sub = 1, .flags = KW_I2C_C_W, .at = KW_I2C_AT_SUB, .fn = slow_fill } };
+static const struct kw_i2c_unit slow_unit = { .cmds = slow_cmds, .n = 1, .sub_len = 1 };
 
 static void slow_reader(void *arg)
 {
@@ -513,7 +527,7 @@ static void slow_reader(void *arg)
     (void)arg;
     while (!get(&slow_end)) {
         for (i = 0; i < 5000u; i++) {
-            kw_i2c_map_get(&slow_map, v, slow_mem, sizeof v);
+            kw_i2c_val_get(v, slow_mem, sizeof v);
             if (v[0] != v[15] || v[0] != v[7])
                 add(&slow_half);
         }
@@ -525,9 +539,12 @@ static void slow_reader(void *arg)
 static void test_one_piece(void)
 {
     static struct kw_i2c_port port;
+    static struct kw_i2c_use use;
+    uint8_t room[2];
     int i;
 
-    CHECK(kw_i2c_map_bind(&port, &slow_map, BUS, 0x15, NULL, 0) == KW_OK);
+    CHECK(kw_i2c_port_bind(&port, BUS, &(struct kw_i2c_target){ .addr = 0x15 }, room, sizeof room) == KW_OK);
+    CHECK(kw_i2c_port_attach(&port, &use, &slow_unit, NULL, 0) == KW_OK);
     spawn("reader0", slow_reader, NULL, 14, KW_CORE(0));         /* the handler is on one of the cores */
     spawn("reader1", slow_reader, NULL, 14, KW_CORE(NCORES - 1));
     for (i = 0; i < 300; i++) {
@@ -536,18 +553,101 @@ static void test_one_piece(void)
     }
     set(&slow_end, 1);
     wait_done(2);
-    CHECK(slow_calls == 300 && slow_half == 0 && kw_i2c_map_unbind(&port) == KW_OK);
+    CHECK(slow_calls == 300 && slow_half == 0 && kw_i2c_port_unbind(&port) == KW_OK);
 }
 
-/* ---- a port that is bound again while a thread is late with an answer to the time before --------------------------------- */
+/* ---- a unit that goes while a thread gives the frame its next room --------------------------------------------------- */
+#define DP_ADDR 0x17
+static struct kw_i2c_port dp_port;
+static struct kw_i2c_use dp_use;
+static uint8_t dp_page[4], dp_room[4];
+static kw_msgq_t dp_q;
+static uint32_t dp_mem[4];
+static int dp_bad, dp_end, dp_answered, dp_late, dp_gone;
+
+static int dp_fn(struct kw_i2c_frame *f, uint32_t ev)
+{
+    if (ev == KW_I2C_AT_PARA) {
+        kw_i2c_frame_recv(f, dp_page, sizeof dp_page);
+        return KW_I2C_T_ACK;
+    }
+    return kw_msgq_send(&dp_q, &f->token, KW_NO_WAIT) == KW_OK ? KW_I2C_T_HOLD : KW_I2C_T_NACK;
+}
+static const struct kw_i2c_cmd dp_cmds[] = {
+    { .sub = 7, .flags = KW_I2C_C_W | KW_I2C_C_VAR, .data = 100, .at = KW_I2C_AT_PARA | KW_I2C_AT_DATA, .fn = dp_fn },
+};
+static const struct kw_i2c_unit dp_unit = { .cmds = dp_cmds, .n = 1, .sub_len = 1 };
+
+static void dp_answers(void *arg)
+{
+    uint32_t token;
+
+    (void)arg;
+    for (;;) {
+        if (kw_msgq_recv(&dp_q, &token, 20) != KW_OK) {
+            if (get(&dp_end))
+                break;
+            continue;
+        }
+        kw_i2c_frame_recv(&dp_port.f, dp_page, sizeof dp_page);
+        add(kw_i2c_frame_reply(&dp_port, token, KW_I2C_T_ACK) == KW_OK ? &dp_answered : &dp_late);
+    }
+    (void)kw_sem_give(&done);
+}
+
+static void dp_comes_and_goes(void *arg)
+{
+    uint32_t i, k;
+
+    (void)arg;
+    for (i = 0; !get(&dp_end); i++) {
+        if (kw_i2c_port_attach(&dp_port, &dp_use, &dp_unit, NULL, 0) != KW_OK)
+            add(&dp_bad);
+        (void)kw_thread_sleep(5u + i * 7u % 29u);
+        for (k = 0; k < i % 97u * 20u; k++)                 /* anywhere between two ticks */
+            (void)get(&dp_end);
+        if (kw_i2c_port_detach(&dp_port, &dp_use) != KW_OK)
+            add(&dp_bad);
+        memset(dp_page, 0xEE, sizeof dp_page);              /* the page is ours again */
+        (void)kw_thread_sleep(1);
+        for (k = 0; k < sizeof dp_page; k++)
+            if (__atomic_load_n(&dp_page[k], __ATOMIC_SEQ_CST) != 0xEE)
+                add(&dp_bad);
+        add(&dp_gone);
+    }
+    (void)kw_sem_give(&done);
+}
+
+static void test_detach_races(void)
+{
+    int i, bytes = 0;
+
+    kw_msgq_init(&dp_q, dp_mem, sizeof dp_mem[0], 4);
+    CHECK(kw_i2c_port_bind(&dp_port, BUS, &(struct kw_i2c_target){ .addr = DP_ADDR }, dp_room, sizeof dp_room) == KW_OK);
+    spawn("dp_answer", dp_answers, NULL, 7, KW_CORE(0));
+    spawn("dp_comes", dp_comes_and_goes, NULL, 8, KW_CORE(NCORES - 1));
+    for (i = 0; i < 1500; i++) {
+        bytes += put(DP_ADDR, (const uint8_t *)"\x07" "abcdefghijklmnop", 17) > 0;
+        other_stop();
+    }
+    set(&dp_end, 1);
+    wait_done(2);
+    printf("a unit that goes: %d frames taken, %d answers, %d too late, %d times gone\n", bytes, dp_answered, dp_late, dp_gone);
+    CHECK(dp_bad == 0 && bytes > 100 && dp_answered > 100 && dp_gone > 50);
+    CHECK(kw_i2c_port_unbind(&dp_port) == KW_OK);
+}
+
+/* ---- a port that is bound again while a thread is late with an answer to the time before ----------------------------- */
 static int again_end;
 static void again_late(void *arg)
 {
     (void)arg;
     while (!get(&again_end))
-        for (int i = 0; i < 200; i++)
-            if (kw_i2c_map_reply(&pc_port, 0xFFFFFFF0u, KW_OK, "ab", 2) != KW_ENOENT || kw_i2c_map_held(&pc_port) != 0u)
+        for (int i = 0; i < 200; i++) {
+            kw_i2c_frame_send(&pc_port.f, "ab", 2);
+            if (kw_i2c_frame_reply(&pc_port, 0xFFFFFFF0u, KW_I2C_T_ACK) != KW_ENOENT || kw_i2c_port_held(&pc_port) != 0u)
                 add(&race_bad);
+        }
     (void)kw_sem_give(&done);
 }
 
@@ -557,8 +657,7 @@ static void test_bind_again(void)
 
     spawn("late", again_late, NULL, 14, KW_CORE(NCORES - 1));
     for (i = 0; i < 2000; i++) {
-        CHECK(kw_i2c_map_bind(&pc_port, &pc_map, BUS, PC_ADDR, pc_stage, sizeof pc_stage) == KW_OK);
-        CHECK(kw_i2c_map_unbind(&pc_port) == KW_OK);
+        CHECK(pc_start() == KW_OK && kw_i2c_port_unbind(&pc_port) == KW_OK);
         if (i % 50 == 0)
             (void)kw_thread_sleep(1);
     }
@@ -577,5 +676,6 @@ KW_TESTS_BEGIN
     KW_TEST(test_variable_length)
     KW_TEST(test_races)
     KW_TEST(test_one_piece)
+    KW_TEST(test_detach_races)
     KW_TEST(test_bind_again)
 KW_TESTS_END

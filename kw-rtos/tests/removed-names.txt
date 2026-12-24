@@ -37,4 +37,5 @@ file:kwgate.py	nothing
 # ---- build
 EXPORTS_IF	EXPORTS with the names of groups
 kw_i2c_target_(event|cb_t)|kw_i2c_bus_has_target|KW_I2C_(CAP_TARGET|TARGET_(READ|WRITE|STOP)\w*)|XI2C_OWNADDR	the four events of kw_i2c_target_fn, kw_i2c_target_init(), kw_i2c_target_suspend(), XI2C_OWN(n)
+kw_i2c_(line|dline|acc|map|act_\w+|check_\w+|map_(bind|unbind|event|add|remove|reply|held|get|set|bind_target|data))|KW_I2C_(L|OP|MAP)_\w+|KW_CFG_I2C_MAP_SUB_MAX	struct kw_i2c_cmd, struct kw_i2c_unit, kw_i2c_port_*(), kw_i2c_frame_*(), kw_i2c_val_*(), kw_i2c_do_*()
 file:*.exp	KW_EXPORT() beside the function (kw/kw_export.h)

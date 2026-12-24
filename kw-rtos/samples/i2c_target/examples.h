@@ -1,51 +1,70 @@
-/* The examples of samples/i2c_target: what another I2C controller can do to this system. Each has a start function, which
- * returns KW_OK or the error of kw_i2c_map_bind() or kw_i2c_target_register(), and a stop function. A controller has only a few
- * own addresses (KW_CFG_I2C_TARGET_SLOTS), so nobody starts all of them on one. */
+/* The examples of samples/i2c_target: what another I2C controller can do to this system, from a register without a line
+ * of code to commands that no table could describe. Each address has a start function, which returns KW_OK or the error
+ * of kw_i2c_port_bind(), kw_i2c_port_attach() or kw_i2c_target_register(), and a stop function. A controller has only a
+ * few own addresses (KW_CFG_I2C_TARGET_SLOTS), so nobody starts all of them on one. */
 #ifndef I2C_EXAMPLES_H
 #define I2C_EXAMPLES_H
 
 #include <kw/drivers/i2c_map.h>
 
-/* Creates the threads and queues of all examples: once, before any of them starts. prio: priority of the threads. KW_OK or the
- * error of kw_thread_create(). Boot or thread. */
+/* Creates the threads and queues of all examples: once, before any of them starts. prio: priority of the threads. KW_OK
+ * or the error of kw_thread_create(). Boot or thread. */
 int  examples_init(uint8_t prio);
 
-/* E1: a register map with sub-addresses of 1 byte, on the addresses 0x48 and 0x49. */
-int  e1_start(const struct kw_device *bus);
-void e1_stop(void);
-void e1_set_status(uint16_t v);         /* a thread changes a value of 2 bytes in one piece */
-/* E2: 4 KiB behind sub-addresses of 2 bytes, on 0x50: one event for a write, however long. */
-int  e2_start(const struct kw_device *bus);
-void e2_stop(void);
-/* E3: frames [command][count][data ...][sum] that start and stop a thread or give it a job, on 0x60.
- * E4: an emergency command in the same map: it acts inside the interrupt handler, before its byte is acknowledged. */
-int  e3_start(const struct kw_device *bus);
-void e3_stop(void);
-/* E5: 8 channels of 16 bytes that a thread measures while the clock is held, on 0x61. */
-int  e5_start(const struct kw_device *bus);
-void e5_stop(void);
-/* E6: a thread waits for a write to one sub-address of the map of E1 that is in no table, for `timeout` ticks. Returns the
+/* The device: four functions of it on 0x48, the last of them on the alert address 0x0C as well.
+ *   registers   0x00 identity, 0x02 limit, 0x04 status, 0x10 to 0x1F calibration, 0x20 control, all without a function of ours;
+ *               0x30 | LEN | PARA[2] | DATA[LEN - 2] goes to a thread as a whole
+ *   vendor      0x5A | key[4]: refused at the first wrong byte. 0x40 | op | arguments | block | CRC: op says how many arguments
+ *               follow, and the last of them how long the block is
+ *   download    0xD0 | size[4], 0xD1 | number | data ..., 0xD2: a state over many frames, and pages that a thread programs
+ *               while the clock is held
+ *   queue       a read without a sub-address gives the next events, another answer every time; on 0x0C it says who has called */
+int  device_start(const struct kw_device *bus);
+void device_stop(void);
+void device_set_status(uint16_t v);     /* a thread changes a value of 2 bytes in one piece */
+void device_event(uint8_t e);           /* a thread puts an event (not 0) into the queue and raises the alert. One thread */
+/* A sub-address for a while: a thread waits up to `timeout` ticks for a write to 0x80, which is in no table. Returns the
  * byte, or the error of kw_sem_take(). Thread. */
-int  e6_wait(uint32_t timeout);
-/* E7: no sub-address at all: a stream of bytes on 0x62, read by a handler of our own into a ring. */
-int  e7_start(const struct kw_device *bus);
-void e7_stop(void);
+int  device_wait(uint32_t timeout);
+
+/* 4 KiB behind sub-addresses of 2 bytes, on 0x50: straight into the memory, with one event for a write however long. */
+int  buffer_start(const struct kw_device *bus);
+void buffer_stop(void);
+
+/* Frames [command][count][data ...][sum] that start and stop a thread or give it a job, on 0x60, and an emergency
+ * command that acts inside the interrupt handler before its byte is acknowledged. */
+int  control_start(const struct kw_device *bus);
+void control_stop(void);
+
+/* 8 channels of 16 bytes that a thread measures while the clock is held, on 0x61. */
+int  meter_start(const struct kw_device *bus);
+void meter_stop(void);
+
+/* No frames at all: a stream of bytes on 0x62, read by a handler of the target role into a ring. */
+int  stream_start(const struct kw_device *bus);
+void stream_stop(void);
+
+#define IMAGE_MAX 256u                  /* bytes of a download */
 
 /* What has happened, for a test or a debugger. */
 struct examples_seen {
-    uint32_t ctrl, limits, buffers;     /* E1, E2: events that a thread has got */
-    uint32_t work, jobs, job_sum;       /* E3: rounds of the worker, jobs done, sum of their bytes */
-    uint32_t emergencies;               /* E4 */
-    uint32_t measured, late;            /* E5: answers in time, answers that came too late */
-    uint32_t bytes, frames, lost;       /* E7 */
+    uint32_t limits, ctrl, commands, command_sum;   /* registers: events that a thread has got; bytes of the commands */
+    uint32_t vendor, vendor_op, vendor_block;       /* vendor commands done; the last one */
+    uint32_t pages, images;             /* download */
+    uint32_t buffers;                   /* buffer: writes */
+    uint32_t work, jobs, job_sum;       /* control: rounds of the worker, jobs done, sum of their bytes */
+    uint32_t emergencies;
+    uint32_t measured, late;            /* meter: answers in time, answers that came too late */
+    uint32_t bytes, frames, lost;       /* stream */
 };
 extern volatile struct examples_seen seen;
-extern uint8_t  e1_ctrl;
-extern uint32_t e1_limit[4];
-extern uint8_t  e2_buf[4096];
-extern uint16_t e3_speed;
-extern volatile uint32_t e4_outputs;    /* stands for the register that switches the outputs of the product */
-extern struct kw_i2c_port e1_a, e1_b, e2_port, e3_port, e5_port;
-extern const struct kw_i2c_map e1_map;
+extern uint16_t dev_limit;
+extern uint8_t  dev_ctrl, dev_cal[16];
+extern volatile uint8_t dev_unlocked;
+extern uint8_t  dl_image[IMAGE_MAX];    /* stands for the flash */
+extern uint8_t  buffer_mem[4096];
+extern uint16_t control_speed;
+extern volatile uint32_t outputs;       /* stands for the register that switches the outputs of the product */
+extern struct kw_i2c_port dev_port, alert_port, buffer_port, control_port, meter_port;
 
 #endif /* I2C_EXAMPLES_H */

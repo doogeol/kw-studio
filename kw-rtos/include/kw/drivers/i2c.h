@@ -1,6 +1,6 @@
 /* Class "i2c" (KW_CLASS_I2C): I2C buses. The system is the controller (master) of the bus; with KW_CFG_I2C_TARGET it is a
  * target (slave) on it as well, under one or several addresses of its own. A target is served in the interrupt handler;
- * kw/drivers/i2c_map.h builds sub-addresses, values and actions on top of it.
+ * kw/drivers/i2c_map.h builds commands with sub-address, length, parameters and data on top of it.
  *
  * A device on a bus is a pair { bus, 7-bit address } from its node in the devicetree. Every call takes the lock of the
  * bus once and tests under it that the controller is ready; kw_i2c_lock() keeps the bus for a sequence of transfers.

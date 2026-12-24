@@ -1,29 +1,27 @@
-/* Host test of the sub-addresses for I2C targets (kw/drivers/i2c_map.h), with the driver xi2c and the model of its controller.
- * First what every flag, hook and call is for; then random exchanges against a reference that takes the same bytes one at a
- * time, without rooms and phases, and says what is acknowledged, stored, sent, counted and called. */
+/* Host test of the frames for I2C targets (kw/drivers/i2c_map.h), with the driver xi2c and the model of its controller:
+ * what every flag, point, part and call is for, and every way in which a frame fails. test_i2c_frames.c does the same
+ * with random commands and a random controller. */
 #include <stdlib.h>
 #include <kw/drivers/i2c_map.h>
 #include <kw/kw_work.h>
 #include "target_bench.h"
 
 #define OUR 0x48u
+#define ALL 0x01FFu                         /* every KW_I2C_AT_* */
 
-/* ---- the kernel calls of the ready-made actions, as a record ------------------------------------------------- */
+/* ---- the kernel calls of the ready-made functions, as a record ------------------------------------------------------- */
 static union { struct kw_i2c_rec rec; uint8_t room[64]; } q;       /* the one message of the queue */
-static int q_full, q_n;                     /* q_full: refuse the next one */
-static int sems, works_, events_, jobs;
-static const kw_msgq_t *job_queue;          /* its messages are counted in jobs */
+static int q_n, sems, works_, events_;
 static uint32_t bits;
 kw_workq_t kw_sys_workq;
 
 int kw_msgq_send(kw_msgq_t *mq, const void *item, uint32_t timeout)
 {
     CHECK(timeout == KW_NO_WAIT);
-    if (q_full || q_n)
+    if (q_n)
         return KW_EAGAIN;
     memcpy(&q, item, mq->item);
     q_n = 1;
-    jobs += mq == job_queue;
     return KW_OK;
 }
 int kw_sem_give(kw_sem_t *s) { (void)s; sems++; return KW_OK; }
@@ -31,9 +29,10 @@ int kw_evt_set(kw_evt_t *e, uint32_t b) { (void)e; bits |= b; events_++; return 
 int kw_work_submit(kw_workq_t *wq, kw_work_t *w) { CHECK(wq == &kw_sys_workq && w != NULL); works_++; return 1; }
 static const uint8_t *q_data(void) { return (const uint8_t *)&q + offsetof(struct kw_i2c_rec, data); }
 
-/* ---- directed cases ---------------------------------------------------------------------------------------------- */
+/* ---- a port and its frames ------------------------------------------------------------------------------------------- */
 static struct kw_i2c_port P;
-static uint8_t stage[20];
+static struct kw_i2c_use U, U2, U3;
+static uint8_t room[40];
 
 static uint32_t st(uint32_t why)            /* how often, since the last call */
 {
@@ -42,848 +41,901 @@ static uint32_t st(uint32_t why)            /* how often, since the last call */
     P.stat[why] = 0;
     return n;
 }
-
-static void done_with(void)                 /* nothing was counted that no case has asked for; the port goes */
+static int quiet(void)                      /* nothing was counted that no case has asked for */
 {
     uint32_t i;
 
     for (i = 0; i < KW_I2C_FAIL_N; i++)
-        CHECK(P.stat[i] == 0u);
-    CHECK(kw_i2c_map_unbind(&P) == KW_OK && BUS->state->refs == 0u && DATA->bus.irq_lock.locked == 0u && P.map->d->map == NULL);
-    CHECK(kw_i2c_map_unbind(&P) == KW_ENOENT && kw_sim_violations == 0u);
+        if (P.stat[i] != 0u)
+            return 0;
+    return DATA->bus.irq_lock.locked == 0u && kw_sim_violations == 0u;
 }
 
-static struct { uint8_t op; uint32_t sub; uint16_t len; uint8_t data[8]; } acts[8];
-static int nacts, act_answer;
-static uint8_t act_len;                     /* READ: length that the action gives; 0: leaves it */
-static int note(const struct kw_i2c_line *l, struct kw_i2c_acc *a)
+/* What the function `note` has seen: one character for each point, S B L P D R T Z(STOP) E. */
+static char seen_[64];
+static int nseen;
+static uint8_t why_, bytes_[64];
+static uint16_t got_, n_;
+static uint32_t tok_;
+static int (*act)(struct kw_i2c_frame *f, uint32_t ev);            /* NULL: ACK */
+static int note(struct kw_i2c_frame *f, uint32_t ev)
 {
-    CHECK(DATA->bus.irq_lock.locked == 1u && nacts < 8 && a->port == &P && a->sub - l->sub <= l->span);
-    acts[nacts].op = a->op;
-    acts[nacts].sub = a->sub;
-    acts[nacts].len = a->len;
-    if (a->data != NULL)
-        memcpy(acts[nacts].data, a->data, a->len < 8u ? a->len : 8u);
-    nacts++;
-    if (a->op == KW_I2C_OP_READ && act_len != 0u) {
-        memset(a->data, 0x50 + act_len, act_len);
-        a->len = act_len;
-    }
-    return act_answer;
+    static const char names[] = "SBLPDRTZE";
+    int i = 0;
+
+    while (!(ev >> i & 1u))
+        i++;
+    CHECK(ev == 1u << i && DATA->bus.irq_lock.locked == 1u && f->port == &P && f->cmd != NULL && nseen < 63);
+    seen_[nseen++] = names[i];
+    seen_[nseen] = 0;
+    why_ = f->why;
+    got_ = f->got;
+    n_ = f->n;
+    tok_ = f->token;
+    memcpy(bytes_, f->b, f->n);
+    return act != NULL ? act(f, ev) : KW_I2C_T_ACK;
 }
-static int acted(int n, uint32_t op, uint32_t sub, uint32_t len)        /* the last of n calls was this one */
+static void forget(void) { nseen = 0; seen_[0] = 0; }
+static int saw(const char *what)            /* exactly these points since the last call */
 {
-    int same = nacts == n && (n == 0 || (acts[n - 1].op == op && acts[n - 1].sub == sub && acts[n - 1].len == len));
+    int same = strcmp(seen_, what) == 0;
 
     if (!same)
-        printf("%d actions, last: op %u sub 0x%x len %u\n", nacts, (unsigned)acts[nacts > 0 ? nacts - 1 : 0].op,
-               (unsigned)acts[nacts > 0 ? nacts - 1 : 0].sub, (unsigned)acts[nacts > 0 ? nacts - 1 : 0].len);
-    nacts = 0;
+        printf("points %s, not %s\n", seen_, what);
+    nseen = 0;
+    seen_[0] = 0;
     return same;
 }
 
-static void fresh(const struct kw_i2c_map *m, uint32_t room)
+static void fresh(uint32_t cap)
 {
+    const struct kw_i2c_target as = { .addr = OUR };
+
     bench_reset(0, 0);
-    nacts = act_answer = act_len = 0;
-    q_full = q_n = 0;
-    CHECK(kw_i2c_map_bind(&P, m, BUS, OUR, room != 0u ? stage : NULL, room) == KW_OK);
+    nseen = q_n = sems = 0;
+    seen_[0] = 0;
+    act = NULL;
+    memset(room, 0xEE, sizeof room);
+    CHECK(kw_i2c_port_bind(&P, BUS, &as, room, cap) == KW_OK);
 }
-static int put(const void *b, int n) { return bench_put(OUR, b, n, 1); }
-static int get(uint32_t sub, uint8_t *b, int n)     /* sub-address, repeated START, read */
+static void serve(const struct kw_i2c_unit *u, uint32_t cap)
 {
-    uint8_t s = (uint8_t)sub;
-
-    return bench_put(OUR, &s, 1, 0) == 1 ? bench_get(OUR, b, n) : (bench_stop_condition(), -1);
+    fresh(cap);
+    CHECK(kw_i2c_port_attach(&P, &U, u, &P, 0) == KW_OK);
 }
+static void done_with(void)
+{
+    CHECK(quiet() && kw_i2c_port_unbind(&P) == KW_OK && BUS->state->refs == 0u);
+    CHECK(kw_i2c_port_unbind(&P) == KW_ENOENT && kw_i2c_port_detach(&P, &U) == KW_ENOENT);
+    CHECK(kw_i2c_port_attach(&P, &U, &(struct kw_i2c_unit){ .sub_len = 1 }, NULL, 0) == KW_EINVAL);
+}
+#define N(s)        ((int)sizeof(s) - 1)
+#define PUT(s)      bench_put(OUR, s, N(s), 1)      /* START, the bytes, STOP: how many were acknowledged */
+#define PUTS(s)     bench_put(OUR, s, N(s), 0)      /* the same without STOP */
+static uint8_t r_[40];
+#define GET(n)      bench_get(OUR, r_, n)           /* START or repeated START, n bytes into r_, STOP */
+#define IS(s)       (memcmp(r_, s, (size_t)N(s)) == 0)
 
-static uint8_t cells[8], pair[2][2], var[4], cnt[4], fin[2], one;
-static const struct kw_i2c_line plain[] = {
-    { .sub = 0x00, .span = 7, .len = 1, .flags = KW_I2C_L_RW, .mem = cells, .fn = note },
-    { .sub = 0x10, .span = 1, .len = 2, .flags = KW_I2C_L_RW, .mem = pair, .fn = note },
-    { .sub = 0x20, .len = 4, .flags = KW_I2C_L_W | KW_I2C_L_VAR, .mem = var, .fn = note },
-    { .sub = 0x21, .len = 4, .flags = KW_I2C_L_RW | KW_I2C_L_COUNT | KW_I2C_L_SENT, .mem = cnt, .fn = note },
-    { .sub = 0x30, .flags = KW_I2C_L_W, .fn = note },
-    { .sub = 0x31, .flags = KW_I2C_L_W | KW_I2C_L_NOW, .fn = note },
-    { .sub = 0x40, .len = 2, .flags = KW_I2C_L_W | KW_I2C_L_AT_END, .mem = fin, .fn = note },
-    { .sub = 0x50, .len = 1, .flags = KW_I2C_L_RW | KW_I2C_L_NOINC, .mem = &one, .fn = note },
-    { .sub = 0x60, .len = 3, .flags = KW_I2C_L_R, .fn = note },
+/* ---- rules ----------------------------------------------------------------------------------------------------------- */
+static uint8_t id[2], val[2], cells[8], items[3][2], var[4], fin[2], lenb[8], lall[6];
+static const struct kw_i2c_cmd rules[] = {
+    { .sub = 0x00, .flags = KW_I2C_C_R, .data = 2, .mem = id },
+    { .sub = 0x01, .flags = KW_I2C_C_RW, .data = 2, .mem = val, .at = KW_I2C_AT_DATA | KW_I2C_AT_ERR, .fn = note },
+    { .sub = 0x02, .flags = KW_I2C_C_W, .data = 1, .mem = var },
+    { .sub = 0x10, .span = 7, .flags = KW_I2C_C_RW | KW_I2C_C_RUN, .mem = cells },
+    { .sub = 0x20, .span = 2, .flags = KW_I2C_C_RW, .data = 2, .mem = items },
+    { .sub = 0x30, .flags = KW_I2C_C_W | KW_I2C_C_VAR, .data = 4, .mem = var },
+    { .sub = 0x31, .flags = KW_I2C_C_W | KW_I2C_C_AT_STOP, .data = 2, .mem = fin },
+    { .sub = 0x40, .flags = KW_I2C_C_RW, .len = 1, .data = 8, .mem = lenb },
+    { .sub = 0x41, .flags = KW_I2C_C_W | KW_I2C_C_LEN_ALL, .len = 1, .para = 2, .data = 6, .mem = lall },
+    { .sub = 0x42, .flags = KW_I2C_C_W, .len = 2, .data = 8, .mem = lenb },
+    { .sub = 0x43, .flags = KW_I2C_C_W, .len = 1, .data = 8, .at = KW_I2C_AT_DATA | KW_I2C_AT_STOP, .fn = note },
 };
-KW_I2C_MAP_DEFINE(plain_map, plain, 1, 0);
+static const struct kw_i2c_unit rule_unit = { .cmds = rules, .n = sizeof rules / sizeof rules[0], .sub_len = 1 };
 
-static void test_lines(void)
+static void test_rules(void)
 {
-    uint8_t b[8];
+    serve(&rule_unit, 13);
+    memcpy(id, "\x4B\x57", 2);
+    CHECK(PUTS("\x00") == 1 && GET(2) == 2 && IS("\x4B\x57"));
+    CHECK(PUTS("\x00") == 1 && GET(3) == 3 && IS("\x4B\x57\xFF"));                  /* behind the answer: 0xFF */
+    CHECK(PUT("\x00\x01") == 1 && st(KW_I2C_FAIL_ACCESS) == 1u);
+    CHECK(PUT("\x01\x34\x12") == 3 && memcmp(val, "\x34\x12", 2) == 0 && saw("D"));
+    CHECK(PUT("\x01\x35\x13\x99") == 3 && st(KW_I2C_FAIL_LENGTH) == 1u && saw("DE") && why_ == KW_I2C_FAIL_LENGTH);
+    CHECK(PUT("\x01\x77") == 2 && val[0] == 0x35 && st(KW_I2C_FAIL_LENGTH) == 1u && saw("E"));    /* half a value */
+    CHECK(PUTS("\x01") == 1 && GET(2) == 2 && IS("\x35\x13") && GET(1) == 1 && IS("\x35"));      /* and alone, again */
+    CHECK(PUT("\x02\x07") == 2 && var[0] == 7 && PUTS("\x02") == 1 && GET(1) == 0);              /* write-only */
+    CHECK(st(KW_I2C_FAIL_LENGTH) == 1u && st(KW_I2C_FAIL_ACCESS) == 1u);                       /* SUB alone; the read */
+    CHECK(PUT("\x05") == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u && GET(1) == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
 
-    memset(cells, 0, sizeof cells);
-    fresh(&plain_map, 5);
-    CHECK(put("\x02\xA2\xA3\xA4", 4) == 4 && cells[2] == 0xA2 && cells[4] == 0xA4 && acted(1, KW_I2C_OP_WRITE, 2, 3));
-    CHECK(bench_get(OUR, b, 2) == 2 && b[0] == 0 && P.sub == 7u && acted(0, 0, 0, 0));      /* from where the write has ended */
-    CHECK(get(3, b, 2) == 2 && b[0] == 0xA3 && b[1] == 0xA4 && P.sub == 5u && nacts == 0);
+    /* a run: from SUB on, any number up to its end */
+    CHECK(PUT("\x12\x02\x03\x04") == 4 && memcmp(cells, "\0\0\x02\x03\x04\0\0\0", 8) == 0);
+    CHECK(PUT("\x17\x07\x08") == 2 && cells[7] == 7 && st(KW_I2C_FAIL_LENGTH) == 1u);
+    CHECK(PUTS("\x13") == 1 && GET(6) == 6 && IS("\x03\x04\x00\x00\x07\xFF"));
+    /* items: SUB chooses one */
+    CHECK(PUT("\x22\xA1\xA2") == 3 && items[2][0] == 0xA1 && items[2][1] == 0xA2 && items[1][1] == 0);
+    CHECK(PUTS("\x22") == 1 && GET(2) == 2 && IS("\xA1\xA2"));
 
-    /* values of 2 bytes: never half of one, and one behind the other */
-    CHECK(put("\x10\x01\x02\x03", 4) == 4 && pair[0][0] == 1 && pair[0][1] == 2 && pair[1][0] == 0);
-    CHECK(acted(1, KW_I2C_OP_WRITE, 0x10, 2) && st(KW_I2C_FAIL_LENGTH) == 1u);
-    CHECK(put("\x10\x01\x02\x03\x04", 5) == 5 && pair[1][1] == 4 && acted(2, KW_I2C_OP_WRITE, 0x11, 2));
-    CHECK(get(0x10, b, 4) == 4 && b[0] == 1 && b[3] == 4 && P.sub == 0x12u && acted(2, KW_I2C_OP_READ, 0x11, 2));
-    CHECK(get(0x10, b, 3) == 3 && P.sub == 0x11u && acted(2, KW_I2C_OP_READ, 0x11, 2));     /* the second only in part */
-
-    /* 1 to 4 bytes; count byte; what was sent */
-    CHECK(put("\x20\x07\x08", 3) == 3 && var[1] == 8 && acted(1, KW_I2C_OP_WRITE, 0x20, 2));
-    CHECK(put("\x21\x03\x01\x02\x03", 5) == 5 && cnt[2] == 3 && acted(1, KW_I2C_OP_WRITE, 0x21, 3));
-    CHECK(put("\x21\x00", 2) == 2 && acted(1, KW_I2C_OP_WRITE, 0x21, 0));
-    CHECK(put("\x21\x05\x01", 3) == 1 && st(KW_I2C_FAIL_LENGTH) == 1u);                     /* count above len */
-    CHECK(put("\x21\x03\x01", 3) == 3 && st(KW_I2C_FAIL_LENGTH) == 1u && acted(0, 0, 0, 0));    /* less than it says */
-    act_len = 2;
-    CHECK(get(0x21, b, 3) == 3 && b[0] == 2 && b[1] == 0x52 && acted(2, KW_I2C_OP_SENT, 0x21, 3));
-    act_len = 0;
-
-    /* commands: at STOP or at once; not by a sub-address that only sets the pointer; not with data */
-    CHECK(put("\x30", 1) == 1 && acted(1, KW_I2C_OP_CMD, 0x30, 0));
-    CHECK(put("\x30\x01", 2) == 1 && acted(0, 0, 0, 0) && st(KW_I2C_FAIL_LENGTH) == 1u);
-    CHECK(get(0x30, b, 1) == 0 && acted(0, 0, 0, 0) && st(KW_I2C_FAIL_ACCESS) == 1u);
-    CHECK(bench_start(OUR, 0) && bench_write(0x31) == 1 && acted(1, KW_I2C_OP_CMD, 0x31, 0));   /* before STOP */
-    bench_stop_condition();
-    CHECK(acted(0, 0, 0, 0));
-    act_answer = KW_EPERM;
-    CHECK(put("\x31", 1) == 0 && acted(1, KW_I2C_OP_CMD, 0x31, 0) && st(KW_I2C_FAIL_REFUSED) == 1u);
-    act_answer = KW_OK;
-
-    /* at the end, and only a frame of the right length */
-    CHECK(bench_start(OUR, 0) && bench_write(0x40) && bench_write(1) && bench_write(2) && fin[0] == 0 && nacts == 0);
-    bench_stop_condition();
-    CHECK(fin[0] == 1 && fin[1] == 2 && acted(1, KW_I2C_OP_WRITE, 0x40, 2));
-    CHECK(put("\x40\x07\x07\x07", 4) == 3 && fin[0] == 1 && acted(0, 0, 0, 0) && st(KW_I2C_FAIL_LENGTH) == 1u);
-    CHECK(bench_put(OUR, "\x40\x07\x07", 3, 0) == 3);
+    memset(var, 0, sizeof var);
+    CHECK(PUT("\x30") == 1 && var[0] == 0 && PUT("\x30\x01\x02") == 3 && var[1] == 2 && var[2] == 0);
+    CHECK(PUT("\x30\x05\x06\x07\x08\x09") == 5 && var[3] == 8 && st(KW_I2C_FAIL_LENGTH) == 1u);
+    /* at STOP: a frame that is too long, or broken, has written nothing */
+    CHECK(PUT("\x31\x01\x02\x03") == 3 && fin[0] == 0 && st(KW_I2C_FAIL_LENGTH) == 1u);
+    CHECK(PUTS("\x31\x01\x02") == 3 && fin[0] == 0);
     bench_error();
-    CHECK(fin[0] == 1 && nacts == 0 && st(KW_I2C_FAIL_ABORT) == 1u);
+    CHECK(fin[0] == 0 && st(KW_I2C_FAIL_ABORT) == 1u && PUT("\x31\x01\x02") == 3 && fin[1] == 2);
 
-    /* a cell that takes a stream */
-    CHECK(put("\x50\x01\x02\x03", 4) == 4 && one == 3 && acted(3, KW_I2C_OP_WRITE, 0x50, 1) && P.sub == 0x50u);
-    CHECK(get(0x50, b, 2) == 2 && b[0] == 3 && b[1] == 3);
-    nacts = 0;
+    /* LEN: what it counts, and the most that it may say */
+    CHECK(PUT("\x40\x03\x0A\x0B\x0C") == 5 && memcmp(lenb, "\x0A\x0B\x0C\0", 4) == 0);
+    CHECK(PUT("\x40\x02\x01\x02\x03") == 4 && PUT("\x40\x09") == 1 && PUT("\x40\x02\x01") == 3);
+    CHECK(st(KW_I2C_FAIL_LENGTH) == 3u && PUT("\x40\x00") == 2);
+    CHECK(PUTS("\x40\x03") == 2 && GET(4) == 4 && IS("\x01\x02\x0C\xFF"));
+    CHECK(PUT("\x40") == 1 && st(KW_I2C_FAIL_LENGTH) == 1u);                                   /* it ends before LEN */
+    CHECK(PUT("\x41\x04\xAA\xBB\x01\x02") == 6 && lall[0] == 1 && lall[1] == 2 && lall[2] == 0);
+    CHECK(PUT("\x41\x01") == 1 && PUT("\x41\x09") == 1 && PUT("\x41\x02\xAA\xBB") == 4 && PUT("\x41\x02\xAA") == 3);
+    CHECK(st(KW_I2C_FAIL_LENGTH) == 3u);
+    CHECK(PUT("\x42\x00\x02\x21\x22") == 5 && lenb[1] == 0x22 && PUT("\x42\x01\x02") == 2 && st(KW_I2C_FAIL_LENGTH) == 1u);
+    saw("");
+    CHECK(PUT("\x43\x00") == 2 && saw("DZ"));                       /* no DATA: its point comes with the byte before */
 
-    /* made in the handler; more than fits is refused */
-    act_len = 3;
-    CHECK(get(0x60, b, 3) == 3 && b[2] == 0x53);
-    act_len = 4;
-    CHECK(get(0x60, b, 3) == 0 && st(KW_I2C_FAIL_REFUSED) == 1u);
-    act_len = 0;
-    act_answer = KW_EIO;
-    CHECK(get(0x60, b, 1) == 0 && st(KW_I2C_FAIL_REFUSED) == 1u);
-    act_answer = nacts = 0;
-
-    /* unknown, read-only, nothing but the address, a write that ends in no line */
-    CHECK(put("\x7F\x01", 2) == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u && get(0x7F, b, 1) == -1 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
-    CHECK(put("\x60\x01", 2) == 1 && st(KW_I2C_FAIL_ACCESS) == 1u && get(0x20, b, 1) == 0 && st(KW_I2C_FAIL_ACCESS) == 1u);
-    CHECK(put("", 0) == 0 && put("\x07\x01\x02", 3) == 2 && cells[7] == 1 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
-    CHECK(get(0x07, b, 2) == 2 && b[0] == 1 && b[1] == 0xFF);
+    /* the address alone; an exchange that breaks inside SUB */
+    CHECK(PUT("") == 0 && quiet());
+    CHECK(bench_start(OUR, 0) == 1);
+    bench_error();
+    CHECK(st(KW_I2C_FAIL_ABORT) == 1u);
     done_with();
 }
 
-/* ---- the hooks -------------------------------------------------------------------------------------------------------- */
-static uint32_t failed_why;
-static void on_fail(struct kw_i2c_port *p, uint32_t why) { CHECK(p == &P); failed_why = why + 1u; }
-
-static uint16_t reg16[2];
-static const struct kw_i2c_line checked[] = {
-    { .sub = 0x01, .len = 2, .flags = KW_I2C_L_RW, .mem = reg16, .fn = note },
-    { .sub = 0x02, .len = 4, .flags = KW_I2C_L_RW | KW_I2C_L_COUNT, .mem = cnt },
-    { .sub = 0x03, .flags = KW_I2C_L_W | KW_I2C_L_COUNT, .fn = note },
-    { .sub = 0x04, .flags = KW_I2C_L_W | KW_I2C_L_NOW | KW_I2C_L_NOCHK, .fn = note },
-    { .sub = 0x05, .flags = KW_I2C_L_W, .fn = note },
+/* ---- count byte and PEC ---------------------------------------------------------------------------------------------- */
+static const struct kw_i2c_cmd smbus[] = {
+    { .sub = 0x01, .flags = KW_I2C_C_RW | KW_I2C_C_PEC, .data = 2, .mem = val },
+    { .sub = 0x02, .flags = KW_I2C_C_RW | KW_I2C_C_PEC | KW_I2C_C_RCOUNT, .len = 1, .data = 4, .mem = lenb },
+    { .sub = 0x03, .flags = KW_I2C_C_R | KW_I2C_C_RCOUNT, .data = 2, .mem = id },
+    { .sub = 0x04, .flags = KW_I2C_C_W | KW_I2C_C_PEC | KW_I2C_C_VAR, .data = 4, .mem = var, .at = KW_I2C_AT_ERR, .fn = note },
+    { .sub = 0x05, .flags = KW_I2C_C_W | KW_I2C_C_PEC, .at = KW_I2C_AT_DATA, .fn = note },
+    { .sub = 0x06, .flags = KW_I2C_C_W | KW_I2C_C_PEC, .data = 2, .at = KW_I2C_AT_PARA | KW_I2C_AT_DATA, .fn = note },
 };
-KW_I2C_MAP_DEFINE(sum_map, checked, 1, KW_I2C_MAP_NOINC, .check = kw_i2c_check_sum8, .chk_len = 1, .fail = on_fail);
-KW_I2C_MAP_DEFINE(pec_map, checked, 1, KW_I2C_MAP_NOINC, .check = kw_i2c_check_pec, .chk_len = 1);
+static const struct kw_i2c_unit smbus_unit = { .cmds = smbus, .n = 6, .sub_len = 1 };
 
-/* The packet error code, bit by bit. */
-static uint8_t pec(const uint8_t *b, int n)
+static uint8_t slow_pec(const uint8_t *b, int n)                    /* the definition, bit by bit */
 {
-    uint32_t c = 0;
-    int i, k;
+    uint32_t c = 0, k;
 
-    for (i = 0; i < n; i++)
-        for (c ^= b[i], k = 0; k < 8; k++)
+    while (n-- > 0)
+        for (c ^= *b++, k = 0; k < 8u; k++)
             c = (c & 0x80u) ? (c << 1 ^ 0x107u) : c << 1;
     return (uint8_t)c;
+}
+static int put_pec(const uint8_t *b, int n, int wrong)              /* a write with its PEC: how many were acknowledged */
+{
+    uint8_t f[16];
+
+    f[0] = OUR << 1;
+    memcpy(f + 1, b, (size_t)n);
+    f[n + 1] = (uint8_t)(slow_pec(f, n + 1) ^ wrong);
+    return bench_put(OUR, f + 1, n + 1, 1);
+}
+static int give_room(struct kw_i2c_frame *f, uint32_t ev)
+{
+    if (ev == KW_I2C_AT_PARA)
+        kw_i2c_frame_recv(f, cells, sizeof cells);
+    return KW_I2C_T_ACK;
 }
 
 static void test_checks(void)
 {
-    uint8_t b[8], f[8];
+    static const uint8_t check[] = "123456789";
+    uint8_t w[12];
+    int i;
 
-    fresh(&sum_map, 6);
-    CHECK(put("\x01\x10\x20\xCF", 4) == 4 && ((uint8_t *)reg16)[1] == 0x20 && acted(1, KW_I2C_OP_WRITE, 1, 2));
-    CHECK(put("\x01\x11\x20\xCF", 4) == 3 && ((uint8_t *)reg16)[0] == 0x10 && st(KW_I2C_FAIL_CHECK) == 1u &&
-          failed_why == KW_I2C_FAIL_CHECK + 1u && acted(0, 0, 0, 0));
-    CHECK(get(1, b, 3) == 3 && (uint8_t)(1 + b[0] + b[1] + b[2]) == 0u);
-    nacts = 0;
-    CHECK(put("\x02\x02\x0A\x0B\xE7", 5) == 5 && cnt[1] == 0x0B);
-    CHECK(put("\x03\x00\xFD", 3) == 3 && acted(1, KW_I2C_OP_WRITE, 3, 0));          /* a frame without data */
-    CHECK(put("\x03\x00\xFE", 3) == 2 && st(KW_I2C_FAIL_CHECK) == 1u);
-    CHECK(put("\x04", 1) == 1 && acted(1, KW_I2C_OP_CMD, 4, 0));
-    CHECK(put("\x01\x10\x20", 3) == 3 && st(KW_I2C_FAIL_LENGTH) == 1u);             /* without its check byte */
-    CHECK(put("\x05\xFB", 2) == 2 && acted(1, KW_I2C_OP_CMD, 5, 0));               /* a command with one */
-    CHECK(put("\x05\xFC", 2) == 1 && st(KW_I2C_FAIL_CHECK) == 1u && acted(0, 0, 0, 0));
-    CHECK(put("\x05", 1) == 1 && st(KW_I2C_FAIL_LENGTH) == 1u && acted(0, 0, 0, 0));    /* it does not act, and says so */
-    done_with();
-
-    fresh(&pec_map, 6);
-    f[0] = OUR << 1; f[1] = 1; f[2] = 0x34; f[3] = 0x12;
-    f[4] = pec(f, 4);
-    CHECK(pec((const uint8_t *)"123456789", 9) == 0xF4);                            /* the check value of this CRC */
-    CHECK(put(f + 1, 4) == 4 && ((uint8_t *)reg16)[0] == 0x34 && acted(1, KW_I2C_OP_WRITE, 1, 2));
-    f[4] ^= 1u;
-    CHECK(put(f + 1, 4) == 3 && st(KW_I2C_FAIL_CHECK) == 1u);
-    CHECK(get(1, b, 3) == 3);
-    f[2] = OUR << 1 | 1u; f[3] = b[0]; f[4] = b[1];
-    CHECK(b[2] == pec(f, 5) && b[0] == 0x34);
-    nacts = 0;
+    CHECK(kw_i2c_pec(0, check, 9) == 0xF4 && slow_pec(check, 9) == 0xF4);
+    CHECK(kw_i2c_pec(kw_i2c_pec(0, check, 4), check + 4, 5) == 0xF4);
+    serve(&smbus_unit, 12);
+    CHECK(put_pec((const uint8_t *)"\x01\x34\x12", 3, 0) == 4 && val[0] == 0x34);
+    CHECK(put_pec((const uint8_t *)"\x01\x35\x12", 3, 1) == 3 && val[0] == 0x34 && st(KW_I2C_FAIL_CHECK) == 1u);
+    CHECK(PUT("\x01\x35\x12") == 3 && val[0] == 0x34 && st(KW_I2C_FAIL_LENGTH) == 1u);         /* none came */
+    CHECK(PUTS("\x01") == 1 && GET(4) == 4 && IS("\x34\x12") && r_[3] == 0xFF);
+    memcpy(w, "\x90\x01\x91\x34\x12", 5);
+    CHECK(r_[2] == slow_pec(w, 5));
+    CHECK(GET(3) == 3 && IS("\x34\x12"));                                                       /* the read alone */
+    CHECK(r_[2] == slow_pec((const uint8_t *)"\x91\x34\x12", 3));
+    /* block write, block read: the count byte does not count the PEC */
+    CHECK(put_pec((const uint8_t *)"\x02\x03\x0A\x0B\x0C", 5, 0) == 6 && memcmp(lenb, "\x0A\x0B\x0C", 3) == 0);
+    CHECK(put_pec((const uint8_t *)"\x02\x05", 2, 0) == 1 && st(KW_I2C_FAIL_LENGTH) == 1u);
+    CHECK(GET(6) == 6 && r_[0] == 4 && r_[1] == 0x0A && r_[3] == 0x0C);
+    memcpy(w, "\x91", 1);
+    memcpy(w + 1, r_, 5);
+    CHECK(r_[5] == slow_pec(w, 6));
+    CHECK(PUTS("\x03") == 1 && GET(4) == 4 && IS("\x02\x4B\x57\xFF"));
+    /* DATA that STOP ends: nobody can refuse the last byte, but nothing is stored */
+    memset(var, 0, sizeof var);
+    for (i = 0; i < 4; i++) {
+        CHECK(put_pec((const uint8_t *)"\x04\x01\x02\x03", 1 + i, 0) == 2 + i && var[2] == (i == 3 ? 3 : 0));
+        CHECK(put_pec((const uint8_t *)"\x04\x05\x06\x07", 1 + i, 1) == 2 + i && var[0] == (i > 0 ? 1 : 0));
+        CHECK(st(KW_I2C_FAIL_CHECK) == 1u && saw("E"));
+    }
+    CHECK(PUT("\x04") == 1 && st(KW_I2C_FAIL_LENGTH) == 1u && saw("E"));
+    CHECK(put_pec((const uint8_t *)"\x05", 1, 0) == 2 && saw("D") && put_pec((const uint8_t *)"\x05", 1, 1) == 1);
+    CHECK(st(KW_I2C_FAIL_CHECK) == 1u && saw(""));
+    /* the rule cannot check what went elsewhere */
+    act = give_room;
+    CHECK(put_pec((const uint8_t *)"\x06\x01\x02", 3, 0) == 3 && st(KW_I2C_FAIL_CHECK) == 1u && saw("P"));
     done_with();
 }
 
-static const struct kw_i2c_line numbered[] = {
-    { .sub = 0, .span = 7, .len = 1, .flags = KW_I2C_L_RW, .mem = cells, .fn = note },
+/* ---- points ---------------------------------------------------------------------------------------------------------- */
+static const struct kw_i2c_cmd points[] = {
+    { .sub = 0x00, .flags = KW_I2C_C_W, .at = ALL, .fn = note },
+    { .sub = 0x01, .flags = KW_I2C_C_RW, .len = 1, .para = 2, .data = 2, .at = ALL, .fn = note },
+    { .sub = 0x02, .flags = KW_I2C_C_R, .at = ALL, .fn = note },
+    { .sub = 0x03, .flags = KW_I2C_C_W, .para = 1, .data = 4, .at = ALL & ~KW_I2C_AT_BYTE, .fn = note },
+    { .sub = 0x04, .flags = KW_I2C_C_W | KW_I2C_C_VAR, .para = 1, .data = 100, .at = ALL & ~KW_I2C_AT_BYTE, .fn = note },
 };
-/* A sub-address of 6 bytes: 'K' 'W' and a big-endian number, of which the last byte counts through the line. */
-static const struct kw_i2c_line *six(struct kw_i2c_port *p, const uint8_t *key)
+static const struct kw_i2c_unit point_unit = { .cmds = points, .n = 5, .sub_len = 1 };
+static const struct kw_i2c_cmd raw_cmd = { .flags = KW_I2C_C_RW, .at = ALL, .fn = note };
+static const struct kw_i2c_unit raw_unit = { .any = &raw_cmd, .sub_len = 0 };
+
+static uint32_t at_, at_count;              /* refuse or hold at this point, the at_count-th time */
+static int answer_;
+static int answer_at(struct kw_i2c_frame *f, uint32_t ev)
 {
-    if (key[0] != 'K' || key[1] != 'W' || key[2] != 0u || key[3] != 0u || key[4] != 9u || key[5] > numbered[0].span)
-        return NULL;
-    p->sub = key[5];
-    return &numbered[0];
+    if (ev == KW_I2C_AT_LEN && f->l != 0u)
+        kw_i2c_frame_set(f, 2, f->len);
+    return ev == at_ && at_count-- == 0u ? answer_ : KW_I2C_T_ACK;
 }
-KW_I2C_MAP_DEFINE(six_map, numbered, 6, 0, .find = six);
-
-static const struct kw_i2c_line wide[] = {
-    { .sub = 0x000102, .span = 1, .len = 1, .flags = KW_I2C_L_RW, .mem = cells },
-    { .sub = 0x030000, .len = 1, .flags = KW_I2C_L_RW, .mem = &one },
-};
-KW_I2C_MAP_DEFINE(be_map, wide, 3, 0);
-KW_I2C_MAP_DEFINE(le_map, wide, 2, KW_I2C_MAP_SUB_LE);
-static const struct kw_i2c_line bare[] = { { .sub = 0, .len = 4, .flags = KW_I2C_L_RW | KW_I2C_L_VAR, .mem = var, .fn = note } };
-KW_I2C_MAP_DEFINE(bare_map, bare, 0, 0);
-/* The address alone is the command (SMBus: quick command): at STOP, or before the address is acknowledged. */
-static const struct kw_i2c_line quick[] = { { .sub = 0, .flags = KW_I2C_L_W, .fn = note } };
-static const struct kw_i2c_line quick_now[] = { { .sub = 0, .flags = KW_I2C_L_W | KW_I2C_L_NOW, .fn = note } };
-KW_I2C_MAP_DEFINE(quick_map, quick, 0, 0);
-KW_I2C_MAP_DEFINE(quick_now_map, quick_now, 0, 0);
-
-static void test_sub_addresses(void)
+static uint32_t set_p, set_d;
+static int more(struct kw_i2c_frame *f, uint32_t ev)
 {
-    uint8_t b[4];
+    const uint8_t *para = kw_i2c_frame_para(f);
 
-    fresh(&be_map, 0);
-    CHECK(put("\x00\x01\x03\x77", 4) == 4 && cells[1] == 0x77 && put("\x03\x00\x00\x66", 4) == 4 && one == 0x66);
-    CHECK(put("\x00\x01\x04", 3) == 2 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
-    CHECK(put("\x00\x01", 2) == 2 && st(KW_I2C_FAIL_LENGTH) == 1u);                 /* half a sub-address */
+    if (ev == KW_I2C_AT_PARA && f->p == 1u)
+        kw_i2c_frame_set(f, para[0], 0);                            /* para[0] says how many there are, itself included */
+    else if (ev == KW_I2C_AT_PARA)
+        kw_i2c_frame_set(f, 0, para[f->p - 1u]);                    /* PARA is in: 0 cannot shorten it */
+    else if (ev == KW_I2C_AT_DATA && f->got == 1u)
+        kw_i2c_frame_set(f, 9, 3);                                  /* DATA has begun: only d changes */
+    else if (ev == KW_I2C_AT_STOP) {
+        set_p = f->p;
+        set_d = f->d;
+        CHECK(kw_i2c_frame_data(f) == f->b + 1 + 1 + f->p && kw_i2c_frame_room(f) == f->b + f->n);
+    }
+    return KW_I2C_T_ACK;
+}
+static int shorter(struct kw_i2c_frame *f, uint32_t ev)
+{
+    if (ev == KW_I2C_AT_BYTE && f->byte == 0xFFu)                   /* a byte that ends DATA */
+        kw_i2c_frame_set(f, 0, f->got);
+    else if (ev == KW_I2C_AT_LEN && f->l != 0u)
+        kw_i2c_frame_set(f, 2, 200);
+    return KW_I2C_T_ACK;
+}
+
+static void test_points(void)
+{
+    static const struct { uint32_t at, nth; const char *points; int acked; } refuse[] = {
+        { KW_I2C_AT_SUB, 0, "SE", 0 }, { KW_I2C_AT_BYTE, 0, "SBE", 1 }, { KW_I2C_AT_LEN, 0, "SBLE", 1 },
+        { KW_I2C_AT_BYTE, 2, "SBLBBE", 3 }, { KW_I2C_AT_PARA, 0, "SBLBBPE", 3 }, { KW_I2C_AT_BYTE, 3, "SBLBBPBE", 4 },
+        { KW_I2C_AT_DATA, 0, "SBLBBPBBDE", 5 },
+    };
+    uint32_t i;
+
+    /* the order, and points of empty parts */
+    serve(&point_unit, 40);
+    CHECK(PUT("\x00") == 1 && saw("SLPDZ"));
+    CHECK(PUT("\x00\x01") == 1 && saw("SLPDE") && why_ == KW_I2C_FAIL_LENGTH && st(KW_I2C_FAIL_LENGTH) == 1u);
+    act = answer_at;
+    CHECK(PUT("\x01\x02\x11\x12\x21\x22") == 6 && saw("SBLBBPBBDZ") && got_ == 2 && n_ == 7);
+    CHECK(memcmp(bytes_, "\x90\x01\x02\x11\x12\x21\x22", 7) == 0);
+    CHECK(PUTS("\x01\x02\x11\x12") == 4 && saw("SBLBBP") && GET(2) == 2 && saw("RTZ") && got_ == 0 && r_[0] == 0xFF);
+    CHECK(memcmp(bytes_, "\x90\x01\x02\x11\x12\x91", 6) == 0 && n_ == 6);
+    CHECK(PUTS("\x01\x02\x11") == 3 && saw("SBLB"));
+    bench_error();
+    CHECK(saw("E") && why_ == KW_I2C_FAIL_ABORT && st(KW_I2C_FAIL_ABORT) == 1u && n_ == 4);
+    CHECK(PUTS("\x02") == 1 && saw("SLP") && GET(1) == 1 && saw("RTZ"));
+    CHECK(PUT("\x02\x01") == 1 && saw("SLPE") && why_ == KW_I2C_FAIL_ACCESS && st(KW_I2C_FAIL_ACCESS) == 1u);
+    /* a refusal at each point: that byte is refused, and all that follow */
+    for (i = 0; i < sizeof refuse / sizeof refuse[0]; i++) {
+        at_ = refuse[i].at;
+        at_count = refuse[i].nth;
+        answer_ = i % 2u ? KW_I2C_T_NACK : i % 3u ? KW_EINVAL : 3;  /* 3: no result of a function */
+        CHECK(PUTS("\x01\x02\x11\x12\x21\x22") == refuse[i].acked && bench_write(0x55) == 0);
+        bench_stop_condition();
+        CHECK(saw(refuse[i].points) && why_ == KW_I2C_FAIL_REFUSED && st(KW_I2C_FAIL_REFUSED) == 1u);
+    }
+    at_ = KW_I2C_AT_READ;
+    at_count = 0;
+    CHECK(PUTS("\x02") == 1 && GET(1) == 0 && saw("SLPRE") && st(KW_I2C_FAIL_REFUSED) == 1u);
+    at_ = KW_I2C_AT_STOP;
+    at_count = 0;
+    answer_ = KW_I2C_T_NACK;
+    CHECK(PUT("\x02") == 1 && saw("SLPZ") && (at_count = 0, PUT("\x00")) == 1 && saw("SLPDZ"));
+    CHECK(st(KW_I2C_FAIL_REFUSED) == 2u);                           /* counted: nobody can refuse a byte any more */
+
+    /* parts that the function makes longer: the point comes again */
+    act = more;
+    CHECK(PUT("\x03\x04\x01\x02\x01\x07\x08\x09") == 8 && saw("SLPPDDZ") && set_p == 4u && set_d == 3u && got_ == 3);
+    CHECK(PUT("\x03\x04\x01\x02\x00") == 5 && saw("SLPPDZ") && got_ == 0);
+    CHECK(PUT("\x03\x04\x01") == 3 && saw("SLPE") && st(KW_I2C_FAIL_LENGTH) == 1u);
+    act = shorter;
+    CHECK(PUT("\x01\x02\x11\x12\x21\xFF") == 6 && saw("SBLBBPBBDZ") && got_ == 2);
+    CHECK(PUT("\x01\x02\x11\x12\xFF\x21") == 5 && saw("SBLBBPBDE") && st(KW_I2C_FAIL_LENGTH) == 1u);
+
+    /* the room of the port is full: NACK at the byte that does not fit */
+    act = answer_at;
+    at_ = 0;
+    CHECK(kw_i2c_port_unbind(&P) == KW_OK);
+    serve(&point_unit, 6);
+    act = answer_at;
+    CHECK(PUT("\x01\x02\x11\x12\x21\x22") == 5 && saw("SBLBBPBE") && st(KW_I2C_FAIL_LENGTH) == 1u);
+    CHECK(PUTS("\x01\x01\x11\x12") == 4 && GET(1) == 1 && saw("SBLBBPRTZ"));                      /* DEV+R just fits */
+    CHECK(PUT("\x03\x11\x21\x22\x23\x24") == 5 && saw("SLPE") && st(KW_I2C_FAIL_LENGTH) == 1u);
+    CHECK(PUT("\x04\x11\x21\x22\x23") == 5 && saw("SLPZ") && got_ == 3);
+    CHECK(kw_i2c_port_unbind(&P) == KW_OK);
+    serve(&point_unit, 5);
+    act = answer_at;
+    CHECK(PUTS("\x01\x01\x11\x12") == 4 && GET(1) == 0 && saw("SBLBBPE") && st(KW_I2C_FAIL_LENGTH) == 1u);
+    CHECK(kw_i2c_port_unbind(&P) == KW_OK);
+    serve(&point_unit, 2);
+    CHECK(PUT("\x03\x11") == 1 && saw("SLE") && st(KW_I2C_FAIL_LENGTH) == 1u);
     done_with();
-    fresh(&le_map, 0);
-    CHECK(put("\x02\x01\x55", 3) == 3 && cells[0] == 0x55);
-    done_with();
-    fresh(&six_map, 0);
-    CHECK(put("KW\0\0\x09\x02\x44\x45", 8) == 8 && cells[2] == 0x44 && cells[3] == 0x45 && acted(1, KW_I2C_OP_WRITE, 2, 2));
-    CHECK(put("KW\0\0\x08\x02\x44", 7) == 5 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
-    CHECK(bench_put(OUR, "KW\0\0\x09\x07", 6, 0) == 6 && bench_get(OUR, b, 2) == 2 && b[0] == cells[7] && b[1] == 0xFF);
-    done_with();
-    fresh(&bare_map, 4);                            /* none at all: every exchange is the value */
-    CHECK(put("\x01\x02", 2) == 2 && var[1] == 2 && acted(1, KW_I2C_OP_WRITE, 0, 2));
-    CHECK(put("\x03", 1) == 1 && var[0] == 3 && bench_get(OUR, b, 2) == 2 && b[0] == 3 && b[1] == 2);
-    nacts = 0;
-    done_with();
-    fresh(&quick_map, 0);
-    CHECK(bench_start(OUR, 0) == 1 && nacts == 0);
-    bench_stop_condition();
-    CHECK(acted(1, KW_I2C_OP_CMD, 0, 0));
-    CHECK(put("\x01", 1) == 0 && st(KW_I2C_FAIL_LENGTH) == 1u && acted(0, 0, 0, 0));
-    done_with();
-    fresh(&quick_now_map, 0);
-    CHECK(bench_start(OUR, 0) == 1 && acted(1, KW_I2C_OP_CMD, 0, 0));
-    bench_stop_condition();
-    CHECK(acted(0, 0, 0, 0));
-    act_answer = KW_EPERM;
-    CHECK(bench_start(OUR, 0) == 0 && acted(1, KW_I2C_OP_CMD, 0, 0) && st(KW_I2C_FAIL_REFUSED) == 1u);
-    bench_stop_condition();
+
+    /* no SUB at all: s = p = d = 0 */
+    serve(&raw_unit, 8);
+    CHECK(PUT("") == 0 && saw("SLPDZ"));                            /* the address alone is a frame here */
+    CHECK(PUT("\x01") == 0 && saw("SLPDE") && st(KW_I2C_FAIL_LENGTH) == 1u);
+    CHECK(GET(1) == 1 && saw("SRTZ") && memcmp(bytes_, "\x91", 1) == 0 && n_ == 1);
     done_with();
 }
 
-/* ---- the ready-made actions ----------------------------------------------------------------------------------------------- */
-static kw_sem_t sem;
-static kw_evt_t evt;
-static kw_work_t work;
-static kw_msgq_t msgq = { .item = offsetof(struct kw_i2c_rec, data) + 3u }, small = { .item = sizeof(struct kw_i2c_rec) };
-static const struct kw_i2c_line ready[] = {
-    { .sub = 1, .len = 2, .flags = KW_I2C_L_RW, .mem = reg16, .fn = kw_i2c_act_sem, .obj = &sem },
-    { .sub = 2, .flags = KW_I2C_L_W, .fn = kw_i2c_act_evt, .obj = &evt, .aux = 0x8001 },
-    { .sub = 3, .flags = KW_I2C_L_W, .fn = kw_i2c_act_work, .obj = &work },
-    { .sub = 4, .len = 3, .flags = KW_I2C_L_W | KW_I2C_L_VAR, .fn = kw_i2c_act_msgq, .obj = &msgq },
-    { .sub = 5, .len = 9, .flags = KW_I2C_L_W | KW_I2C_L_VAR, .fn = kw_i2c_act_msgq, .obj = &small },
-    { .sub = 6, .len = 2, .flags = KW_I2C_L_RW | KW_I2C_L_HOLD, .fn = kw_i2c_act_sem, .obj = &sem },
-    { .sub = 7, .len = 4, .flags = KW_I2C_L_RW | KW_I2C_L_HOLD | KW_I2C_L_COUNT, .fn = kw_i2c_act_msgq, .obj = &small },
-    { .sub = 8, .flags = KW_I2C_L_W, .fn = kw_i2c_act_notify, .obj = NULL, .aux = 1 },
-    { .sub = 9, .flags = KW_I2C_L_W | KW_I2C_L_NOW | KW_I2C_L_HOLD, .fn = kw_i2c_act_sem, .obj = &sem },
-    { .sub = 10, .span = 1, .len = 2, .flags = KW_I2C_L_W | KW_I2C_L_HOLD, .mem = pair, .fn = kw_i2c_act_sem, .obj = &sem },
-    { .sub = 12, .len = 3, .flags = KW_I2C_L_W | KW_I2C_L_HOLD | KW_I2C_L_VAR, .fn = kw_i2c_act_msgq, .obj = &msgq },
-};
-KW_I2C_MAP_DEFINE(ready_map, ready, 1, 0);
+/* ---- DATA into memory of the function; answers in pieces ------------------------------------------------------------- */
+static uint8_t pool[64];
+static uint32_t chunk;
+static int pages(struct kw_i2c_frame *f, uint32_t ev)
+{
+    if (ev == KW_I2C_AT_PARA || (ev == KW_I2C_AT_DATA && f->got < f->d && chunk != 0u))
+        kw_i2c_frame_recv(f, pool + f->got, chunk);
+    if (ev == KW_I2C_AT_PARA && chunk == 0u)
+        kw_i2c_frame_recv(f, pool, 2);
+    return KW_I2C_T_ACK;
+}
+static uint8_t piece[4];
+static uint32_t given, per;
+static int pieces(struct kw_i2c_frame *f, uint32_t ev)
+{
+    uint32_t i;
 
-static int reply_verdict;
+    if (ev != KW_I2C_AT_READ && ev != KW_I2C_AT_TX)
+        return KW_I2C_T_ACK;
+    if (ev == KW_I2C_AT_READ)
+        given = 0;
+    CHECK(f->got == given);
+    if (given >= 7u)
+        return given == 7u ? KW_I2C_T_NACK : KW_I2C_T_ACK;
+    for (i = 0; i < per; i++)
+        piece[i] = (uint8_t)(0x70u + given++);
+    kw_i2c_frame_send(f, piece, per);
+    return KW_I2C_T_ACK;
+}
+static int refreshed(struct kw_i2c_frame *f, uint32_t ev)           /* changes what the rule then sends */
+{
+    if (ev == KW_I2C_AT_READ)
+        ((uint8_t *)f->cmd->mem)[0]++;
+    return KW_I2C_T_ACK;
+}
+static const struct kw_i2c_cmd live_cmds[] = {
+    { .sub = 0x01, .flags = KW_I2C_C_R, .data = 2, .mem = val, .at = KW_I2C_AT_READ, .fn = note },
+};
+static const struct kw_i2c_unit live_unit = { .cmds = live_cmds, .n = 1, .sub_len = 1 };
+
+static void test_parts(void)
+{
+    serve(&point_unit, 5);
+    act = pages;
+    for (chunk = 1; chunk < 6u; chunk++) {
+        memset(pool, 0, sizeof pool);
+        CHECK(PUT("\x04\x11\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A") == 12 && got_ == 10);
+        CHECK(memcmp(pool, "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A", 11) == 0 && n_ == 3);
+        forget();
+    }
+    chunk = 0;                                                      /* the room is full, and there is no other */
+    CHECK(PUT("\x04\x11\x01\x02\x03") == 3 && saw("SLPDE") && st(KW_I2C_FAIL_LENGTH) == 1u);
+    chunk = 4;                                                      /* DATA is complete where the room ends: one call */
+    CHECK(PUT("\x03\x11\x01\x02\x03\x04") == 6 && saw("SLPDZ"));
+    act = pieces;
+    for (per = 1; per < 5u; per++) {
+        CHECK(PUTS("\x02") == 1 && GET(9) == 9);
+        CHECK(IS("\x70\x71\x72\x73\x74\x75\x76") && r_[8] == (per == 2 || per == 4 ? 0xFF : per == 3 ? 0x78 : 0xFF));
+        forget();
+    }
+    memset(P.stat, 0, sizeof P.stat);
+    done_with();
+    serve(&live_unit, 5);
+    act = refreshed;
+    val[0] = 0x10;
+    CHECK(PUTS("\x01") == 1 && GET(1) == 1 && r_[0] == 0x11 && GET(1) == 1 && r_[0] == 0x12);
+    done_with();
+}
+
+/* ---- frames that a repeated START ends ------------------------------------------------------------------------------- */
+static void test_restart(void)
+{
+    serve(&point_unit, 20);
+    act = answer_at;
+    at_ = 0;
+    CHECK(PUTS("\x02") == 1 && bench_start(0x33, 0) == 0 && saw("SLP"));        /* to another device: it stays open */
+    bench_stop_condition();
+    CHECK(saw("") && PUT("\x00") == 1 && saw("ZSLPDZ"));                        /* until the next START for us */
+    CHECK(PUTS("\x02") == 1 && bench_start(0x33, 0) == 0 && bench_start(OUR, 1) == 1 && saw("SLPRT"));    /* or goes on */
+    CHECK(bench_read(0) == 0xFF);
+    bench_stop_condition();
+    CHECK(saw("Z") && PUTS("\x02") == 1 && PUTS("\x00") == 1 && saw("SLPZSLPD"));                      /* a second write */
+    bench_stop_condition();
+    CHECK(saw("Z") && PUTS("\x02") == 1 && bench_start(0x33, 0) == 0);
+    bench_stop_condition();
+    CHECK(GET(1) == 1 && saw("SLPZRTZ") && n_ == 1);                            /* a new START: the read is alone */
+    CHECK(PUTS("\x01\x01\x11\x12\x21") == 5 && saw("SBLBBPBD") && GET(1) == 1 && saw("ZRTZ"));          /* DATA came */
+    CHECK(PUTS("\x00") == 1 && GET(1) == 0 && saw("SLPDZE") && st(KW_I2C_FAIL_ACCESS) == 1u);
+    done_with();
+}
+
+/* ---- who gets the frame ---------------------------------------------------------------------------------------------- */
+static int passes(struct kw_i2c_frame *f, uint32_t ev) { (void)f; return ev == KW_I2C_AT_SUB ? KW_I2C_F_PASS : KW_I2C_T_ACK; }
+static int only_reads(struct kw_i2c_frame *f, uint32_t ev)
+{
+    return ev == KW_I2C_AT_SUB && f->s == 0u && !(f->b[0] & 1u) ? KW_I2C_F_PASS : KW_I2C_T_ACK;
+}
+static uint32_t sub_, idx_, s_;
+static int names_it(struct kw_i2c_frame *f, uint32_t ev)
+{
+    if (ev == KW_I2C_AT_SUB) {
+        sub_ = f->sub;
+        idx_ = f->idx;
+        s_ = f->s;
+    }
+    return KW_I2C_T_ACK;
+}
+
+static void test_units(void)
+{
+    static const struct kw_i2c_cmd one[] = {
+        { .sub = 0x10, .flags = KW_I2C_C_RW, .data = 1, .mem = var },
+        { .sub = 0x20, .span = 3, .flags = KW_I2C_C_RW, .data = 1, .mem = cells },
+    }, second[] = {
+        { .sub = 0x18, .flags = KW_I2C_C_RW, .data = 1, .mem = var + 1 },
+        { .sub = 0x23, .span = 4, .flags = KW_I2C_C_RW, .data = 1, .mem = lenb },
+    }, front[] = { { .sub = 0x10, .flags = KW_I2C_C_RW, .data = 1, .at = KW_I2C_AT_SUB, .mem = var + 2, .fn = note } },
+       wide[] = { { .sub = 0x30010203u, .span = 1, .flags = KW_I2C_C_RW, .at = ALL, .fn = note } },
+       le[] = { { .sub = 0x4431u, .flags = KW_I2C_C_RW, .at = ALL, .fn = note } };
+    static const struct kw_i2c_cmd any1 = { .flags = KW_I2C_C_RW, .at = ALL, .fn = note };
+    static const struct kw_i2c_unit u_one = { .cmds = one, .n = 2, .sub_len = 1 }, u_second = { .cmds = second, .n = 2, .sub_len = 1 },
+        u_front = { .cmds = front, .n = 1, .sub_len = 1 }, u_any = { .any = &any1, .sub_len = 1 },
+        u_wide = { .cmds = wide, .n = 1, .sub_len = 4 }, u_le = { .cmds = le, .n = 1, .sub_len = 2, .flags = KW_I2C_U_SUB_LE };
+    static struct kw_i2c_use u4;
+
+    fresh(20);
+    CHECK(bench_start(OUR, 0) == 0 && bench_start(OUR, 1) == 0);                        /* no unit yet: the address is refused */
+    bench_stop_condition();
+    CHECK(st(KW_I2C_FAIL_UNKNOWN) == 2u);
+    CHECK(kw_i2c_port_attach(&P, &U, &u_one, NULL, 0) == KW_OK && kw_i2c_port_attach(&P, &U, &u_one, NULL, 1) == KW_EBUSY);
+    CHECK(kw_i2c_port_attach(&P, &U2, &u_second, NULL, 0) == KW_EEXIST);                /* 0x23 */
+    CHECK(kw_i2c_port_attach(&P, &U2, &u_front, NULL, 0) == KW_EEXIST && kw_i2c_port_detach(&P, &U2) == KW_ENOENT);
+    CHECK(kw_i2c_port_attach(&P, &U2, &u_front, NULL, 1) == KW_OK);
+    CHECK(PUT("\x10\x55") == 2 && var[2] == 0x55 && var[0] != 0x55 && saw("S"));
+    act = passes;
+    CHECK(PUT("\x10\x56") == 2 && var[2] == 0x55 && var[0] == 0x56 && saw("S"));        /* passed on */
+    CHECK(kw_i2c_port_detach(&P, &U2) == KW_OK && PUT("\x10\x57") == 2 && var[0] == 0x57 && saw(""));
+    CHECK(kw_i2c_port_attach(&P, &U2, &u_second, NULL, 1) == KW_OK && PUT("\x23\x58") == 2 && lenb[0] == 0x58);
+    CHECK(PUT("\x22\x59") == 2 && cells[2] == 0x59 && PUT("\x27\x5B") == 2 && lenb[4] == 0x5B);
+    CHECK(PUT("\x28") == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
+    /* `any`: whatever the tables have not */
+    CHECK(kw_i2c_port_attach(&P, &U3, &u_any, NULL, 0) == KW_OK);
+    act = names_it;
+    CHECK(PUT("\x29") == 1 && sub_ == 0x29u && idx_ == 0x29u && s_ == 1u && PUT("\x10\x5A") == 2 && var[0] == 0x5A);
+    act = passes;
+    forget();
+    CHECK(PUT("\x29") == 0 && saw("S") && st(KW_I2C_FAIL_UNKNOWN) == 1u);
+    CHECK(kw_i2c_port_detach(&P, &U3) == KW_OK);
+    /* longer sub-addresses: a unit with a shorter one is asked first, whoever came first */
+    CHECK(kw_i2c_port_detach(&P, &U) == KW_OK && kw_i2c_port_detach(&P, &U2) == KW_OK);
+    CHECK(kw_i2c_port_attach(&P, &U, &u_wide, NULL, 0) == KW_OK && kw_i2c_port_attach(&P, &U2, &u_le, NULL, 0) == KW_OK);
+    CHECK(kw_i2c_port_attach(&P, &U3, &u_one, NULL, 0) == KW_OK);
+    act = names_it;
+    CHECK(PUT("\x30\x01\x02\x04") == 4 && sub_ == 0x30010204u && idx_ == 1u && s_ == 4u && saw("SLPDZ"));
+    CHECK(PUT("\x31\x44") == 2 && sub_ == 0x4431u && s_ == 2u && saw("SLPDZ") && PUT("\x21\x61") == 2 && cells[1] == 0x61);
+    CHECK(PUT("\x30\x01\x02\x05") == 3 && st(KW_I2C_FAIL_UNKNOWN) == 1u && PUT("\x30\x01") == 2 && st(KW_I2C_FAIL_LENGTH) == 1u);
+    /* a unit without a SUB passes the writes on, and has the reads that come alone */
+    CHECK(kw_i2c_port_attach(&P, &u4, &raw_unit, NULL, 0) == KW_OK);
+    act = only_reads;
+    cells[0] = 0x71;
+    CHECK(PUTS("\x20") == 1 && saw("S") && GET(1) == 1 && r_[0] == 0x71 && saw(""));
+    CHECK(GET(1) == 1 && r_[0] == 0xFF && saw("SRTZ"));
+    act = passes;
+    CHECK(GET(1) == 1 && r_[0] == 0x71 && saw("S"));                                    /* the command of the last write */
+    CHECK(kw_i2c_port_detach(&P, &U3) == KW_OK && GET(1) == 0 && saw("S") && st(KW_I2C_FAIL_UNKNOWN) == 1u);
+    done_with();
+}
+
+static void test_refused_units(void)
+{
+    static struct kw_i2c_cmd c[2];
+    static struct kw_i2c_unit u = { .cmds = c, .n = 2, .sub_len = 1 };
+    static const struct kw_i2c_target general = { .addr = 0x20, .mask = 0x3, .flags = KW_I2C_TGT_GENCALL };
+    const struct kw_i2c_target as = { .addr = OUR };
+    const struct kw_i2c_cmd good[2] = { { .sub = 4, .span = 2, .flags = KW_I2C_C_RW, .data = 4, .mem = cells }, { .sub = 7 } };
+    int i;
+
+    CHECK(kw_i2c_port_bind(&P, BUS, &as, NULL, 8) == KW_EINVAL && kw_i2c_port_bind(&P, BUS, &as, room, 1) == KW_EINVAL);
+    CHECK(kw_i2c_port_bind(&P, BUS, &as, room, 0x10000) == KW_EINVAL);
+    CHECK(kw_i2c_port_bind(&P, BUS, &(struct kw_i2c_target){ .addr = 0x148 }, room, 8) == KW_EINVAL);
+    fresh(7);                                                       /* DEV+W SUB DEV+R and 4 bytes */
+    for (i = 0; i < 14; i++) {
+        memcpy(c, good, sizeof c);
+        u.sub_len = 1;
+        u.any = NULL;
+        switch (i) {
+        case 1: c[1].sub = 6; break;                                /* overlap */
+        case 2: c[1].sub = 3; break;
+        case 3: c[0].data = 5; break;                               /* more than the room of the port */
+        case 4: c[0].flags |= KW_I2C_C_PEC; break;
+        case 5: c[0].flags |= KW_I2C_C_RCOUNT; break;
+        case 6: c[1].len = 3; break;
+        case 7: c[1].at = KW_I2C_AT_STOP; break;                    /* no function */
+        case 8: u.sub_len = 5; break;
+        case 9: c[1] = (struct kw_i2c_cmd){ .sub = 7, .flags = KW_I2C_C_LEN_ALL, .len = 1, .at = KW_I2C_AT_LEN, .fn = note }; break;
+        case 10: c[1].flags = KW_I2C_C_RCOUNT; c[1].data = 256; break;
+        case 11: u.any = c; break;                                  /* memory for every SUB */
+        case 12: c[1].flags = KW_I2C_C_RUN | KW_I2C_C_PEC; c[1].span = 0xFFFE; break;
+        case 13: c[1].flags = KW_I2C_C_RUN; c[1].span = 0xFFFF; break;
+        default: break;
+        }
+        CHECK(kw_i2c_port_attach(&P, &U, &u, NULL, 0) == (i == 0 ? KW_OK : KW_EINVAL));
+        CHECK(kw_i2c_port_detach(&P, &U) == (i == 0 ? KW_OK : KW_ENOENT));
+    }
+    done_with();
+    CHECK(kw_i2c_port_attach(&(struct kw_i2c_port){ 0 }, &U, &rule_unit, NULL, 0) == KW_EINVAL);
+    CHECK(kw_i2c_port_held(&(struct kw_i2c_port){ 0 }) == 0u && kw_i2c_frame_reply(&(struct kw_i2c_port){ 0 }, 1, 0) == KW_ENOENT);
+    /* a group of addresses and the general call: b[0] is what stood on the bus */
+    bench_reset(0, 0);
+    act = NULL;
+    forget();
+    CHECK(kw_i2c_port_bind(&P, BUS, &general, room, 8) == KW_OK && kw_i2c_port_attach(&P, &U, &raw_unit, NULL, 0) == KW_OK);
+    CHECK(bench_put(0x22, "", 0, 1) == 0 && bytes_[0] == 0x44 && bench_put(0x00, "", 0, 1) == 0 && bytes_[0] == 0x00);
+    forget();
+    done_with();
+}
+
+/* ---- holds ----------------------------------------------------------------------------------------------------------- */
+enum { H_ACK, H_NACK, H_TIME, H_ERROR, H_UNBIND, H_DETACH, H_AGAIN, H_KINDS };
+static int how;
 static uint32_t stale;
-static void answer(void)                        /* the thread */
+static void thread(void)                    /* what happens while the clock is held */
 {
-    uint32_t token = kw_i2c_map_held(&P);
+    uint32_t t = kw_i2c_port_held(&P);
 
-    CHECK(token != 0u && token != stale);
-    CHECK(kw_i2c_map_reply(&P, stale, KW_OK, "zz", 2) == KW_ENOENT && kw_i2c_map_held(&P) == token);
-    CHECK(kw_i2c_map_reply(&P, token, reply_verdict, "ab", 2) == KW_OK);
-    CHECK(kw_i2c_map_held(&P) == 0u && kw_i2c_map_reply(&P, token, KW_OK, "zz", 2) == KW_ENOENT);
-    stale = token;
-    q_n = 0;
+    CHECK(t != 0u && t == tok_ && kw_i2c_frame_reply(&P, t + 1u, 0) == KW_ENOENT && kw_i2c_frame_reply(&P, t, 1) == KW_EINVAL);
+    CHECK(kw_i2c_port_held(&P) == t && DATA->bus.irq_lock.locked == 0u);
+    stale = t;
+    switch (how) {
+    case H_NACK:   CHECK(kw_i2c_frame_reply(&P, t, KW_EIO) == KW_OK); break;
+    case H_TIME:   bench_pass_ms(KW_CFG_I2C_TARGET_HOLD_MS + 5); break;
+    case H_ERROR:  bench_error(); break;
+    case H_UNBIND: CHECK(kw_i2c_port_unbind(&P) == KW_OK); break;
+    case H_DETACH: CHECK(kw_i2c_port_detach(&P, &U) == KW_OK); break;
+    case H_AGAIN:  at_ = ALL; at_count = 0;     /* the next point holds, too */ /* fall through */
+    default:       CHECK(kw_i2c_frame_reply(&P, t, KW_I2C_T_ACK) == KW_OK); break;
+    }
+    CHECK(kw_i2c_frame_reply(&P, t, KW_I2C_T_ACK) == KW_ENOENT && kw_i2c_port_held(&P) == 0u);
 }
-static void too_late(void)
+static int hold_at(struct kw_i2c_frame *f, uint32_t ev)
 {
-    stale = kw_i2c_map_held(&P);
-    bench_pass_ms(KW_CFG_I2C_TARGET_HOLD_MS + 3u);
-    CHECK(kw_i2c_map_held(&P) == 0u && kw_i2c_map_reply(&P, stale, KW_OK, "zz", 2) == KW_ENOENT);
-    q_n = 0;
+    if (ev == KW_I2C_AT_LEN && f->l != 0u)
+        kw_i2c_frame_set(f, 2, f->len);
+    if ((ev & at_) && !(ev & (KW_I2C_AT_STOP | KW_I2C_AT_ERR)) && at_count-- == 0u) {
+        if (at_ != ALL)
+            at_ = 0;
+        return KW_I2C_T_HOLD;
+    }
+    return KW_I2C_T_ACK;
 }
 
-/* A thread that answers every message, with the token that the message has. */
-static uint32_t early;
-static void answer_both(void)
+static void test_holds(void)
 {
-    uint32_t token = kw_i2c_map_held(&P);
+    /* the bytes acknowledged up to the hold, the points before it, and those that the reply runs at the same byte */
+    static const struct { uint32_t at, nth; const char *before, *due, *rest; int acked; } w[] = {
+        { KW_I2C_AT_SUB,  0, "S", "", "BLBBPBBDZ", 0 },   { KW_I2C_AT_BYTE, 0, "SB", "L", "BBPBBDZ", 1 },
+        { KW_I2C_AT_LEN,  0, "SBL", "", "BBPBBDZ", 1 },   { KW_I2C_AT_BYTE, 2, "SBLBB", "P", "BBDZ", 3 },
+        { KW_I2C_AT_PARA, 0, "SBLBBP", "", "BBDZ", 3 },   { KW_I2C_AT_BYTE, 4, "SBLBBPBB", "D", "Z", 5 },
+        { KW_I2C_AT_DATA, 0, "SBLBBPBBD", "", "Z", 5 },
+    };
+    static const uint8_t frame[] = "\x01\x02\x11\x12\x21\x22";
+    char want[32];
+    uint32_t i;
+    int n;
 
-    CHECK(token != 0u && early != token && q.rec.token == token);
-    CHECK(kw_i2c_map_reply(&P, early, KW_OK, "zz", 2) == KW_ENOENT && kw_i2c_map_held(&P) == token);
-    CHECK(kw_i2c_map_reply(&P, token, KW_OK, "ab", 2) == KW_OK);
-    q_n = 0;
-}
+    for (i = 0; i < sizeof w / sizeof w[0]; i++)
+        for (how = 0; how < H_KINDS; how++) {
+            int again = how == H_AGAIN && w[i].due[0] != 0, ok = how == H_ACK || (how == H_AGAIN && !again);
 
-static void test_actions(void)
-{
-    uint8_t b[4];
+            if (how == H_AGAIN && !again)
+                continue;                                           /* nothing more is due at this byte */
+            serve(&point_unit, 20);
+            act = hold_at;
+            at_ = w[i].at;
+            at_count = w[i].nth;
+            bench_on_hold = thread;
+            n = PUTS("\x01\x02\x11\x12\x21\x22");
+            if (how == H_ERROR)
+                CHECK(n <= w[i].acked + 1);                         /* that byte was broken off */
+            else
+                CHECK(n == (ok ? 6 : w[i].acked));
+            bench_on_hold = NULL;
+            at_ = 0;
+            bench_stop_condition();
+            snprintf(want, sizeof want, "%s%s%s", w[i].before, ok ? w[i].due : again ? (char[]){ w[i].due[0], 0 } : "",
+                     ok ? w[i].rest : how == H_UNBIND || how == H_DETACH ? "" : "E");
+            CHECK(saw(want));
+            CHECK(kw_i2c_frame_reply(&P, stale, KW_I2C_T_ACK) == KW_ENOENT);
+            if (how == H_UNBIND) {
+                CHECK(BUS->state->refs == 0u && PUT("\x00") == 0);
+                continue;
+            }
+            CHECK(st(KW_I2C_FAIL_REFUSED) == (how == H_NACK || again) && st(KW_I2C_FAIL_ABORT) == (how == H_TIME || how == H_ERROR));
+            if (how == H_DETACH) {
+                CHECK(PUT("\x00") == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
+            } else {
+                act = answer_at;
+                CHECK(bench_put(OUR, frame, 6, 1) == 6 && saw("SBLBBPBBDZ"));                    /* the next frame is whole */
+            }
+            done_with();
+        }
 
-    fresh(&ready_map, 9);
-    sems = events_ = works_ = 0;
-    CHECK(put("\x01\x34\x12", 3) == 3 && sems == 1 && get(1, b, 2) == 2 && sems == 1 && b[0] == 0x34);
-    CHECK(put("\x02", 1) == 1 && events_ == 1 && bits == 0x8001u && put("\x03", 1) == 1 && works_ == 1);
-    CHECK(put("\x04\x0A\x0B", 3) == 3 && q_n == 1 && q.rec.port == &P && q.rec.sub == 4u && q.rec.op == KW_I2C_OP_WRITE);
-    CHECK(q.rec.len == 2u && q_data()[0] == 0x0A && q_data()[1] == 0x0B);
-    CHECK(put("\x04\x0A\x0B\x0C", 4) == 3 && st(KW_I2C_FAIL_REFUSED) == 1u);        /* the queue is full: NACK, counted */
-    q_n = 0;
-    CHECK(put("\x04\x0A\x0B\x0C", 4) == 4 && q.rec.len == 3u && q_data()[2] == 0x0C);
-    q_n = 0;
-    CHECK(put("\x05\x01\x02\x03\x04\x05\x06\x07\x08\x09", 10) == 9 && st(KW_I2C_FAIL_REFUSED) == 1u && q_n == 0);  /* too long */
-    CHECK(put("\x08", 1) == 1 && st(KW_I2C_FAIL_REFUSED) == 1u);                    /* no such thread: at STOP, only counted */
-
-    /* a thread makes the value of a read, or judges a write */
-    bench_on_hold = answer;
-    reply_verdict = KW_OK;
-    CHECK(get(6, b, 2) == 2 && b[0] == 'a' && b[1] == 'b' && P.sub == 7u);
-    CHECK(get(7, b, 3) == 3 && b[0] == 2 && b[1] == 'a' && b[2] == 'b');
-    CHECK(put("\x06\x01\x02", 3) == 3 && put("\x09", 1) == 1);
-    reply_verdict = KW_EPERM;
-    CHECK(get(6, b, 2) == 0 && st(KW_I2C_FAIL_REFUSED) == 1u);
-    CHECK(put("\x06\x01\x02\x03", 4) == 2 && st(KW_I2C_FAIL_REFUSED) == 1u && put("\x09", 1) == 0 && st(KW_I2C_FAIL_REFUSED) == 1u);
-    /* a controller that goes on behind the refusal: nothing of it arrives */
-    memset(pair, 0, sizeof pair);
-    CHECK(bench_start(OUR, 0) && bench_write(10) && bench_write(1) && bench_write(2) == 0 && st(KW_I2C_FAIL_REFUSED) == 1u);
-    CHECK(bench_write(3) == 0 && bench_write(4) == 0 && pair[1][0] == 0);
-    bench_stop_condition();
-    bench_on_hold = too_late;                       /* the answer comes when the next controller asks: it does not get it */
-    CHECK(get(7, b, 1) == 0 && st(KW_I2C_FAIL_ABORT) == 1u);
-    bench_on_hold = answer;
-    reply_verdict = KW_OK;
-    CHECK(get(7, b, 3) == 3 && b[1] == 'a' && q.rec.token == stale);
-    bench_on_hold = bench_error;
-    CHECK(put("\x06\x01\x02", 3) == 2 && st(KW_I2C_FAIL_ABORT) == 1u && kw_i2c_map_held(&P) == 0u);
-    /* a value that is complete only at STOP has nobody who waits: its message cannot answer the next question */
-    CHECK(put("\x0C\x01", 2) == 2 && q_n == 1 && q.rec.sub == 12u && q.rec.len == 1u && q.rec.token == 0u);
-    early = q.rec.token;
-    q_n = 0;
-    bench_on_hold = answer_both;
-    CHECK(get(7, b, 3) == 3 && b[1] == 'a' && b[2] == 'b');
-    CHECK(put("\x04\x0A\x0B\x0C", 4) == 4 && q.rec.token == 0u);                   /* a line without KW_I2C_L_HOLD */
-    q_n = 0;
+    /* a read: before the ACK of DEV+R, and for the next piece */
+    for (how = 0; how <= H_DETACH; how++) {
+        serve(&point_unit, 20);
+        act = hold_at;
+        at_ = KW_I2C_AT_READ;
+        at_count = 0;
+        CHECK(PUTS("\x02") == 1);
+        bench_on_hold = thread;
+        n = GET(1);
+        CHECK(n == (how == H_ACK) || how == H_ERROR);
+        CHECK(saw(how == H_ACK ? "SLPRTZ" : how == H_UNBIND || how == H_DETACH ? "SLPR" : "SLPRE"));
+        if (how != H_UNBIND) {
+            CHECK(st(KW_I2C_FAIL_REFUSED) == (how == H_NACK) && st(KW_I2C_FAIL_ABORT) == (how == H_TIME || how == H_ERROR));
+            if (how != H_DETACH) {
+                at_ = KW_I2C_AT_TX;
+                at_count = 0;
+                CHECK(PUTS("\x02") == 1 && ((GET(1) == 1 && r_[0] == 0xFF) || how == H_ERROR));
+                CHECK(saw(how == H_ACK || how == H_NACK ? "SLPRTZ" : "SLPRTE") && st(KW_I2C_FAIL_REFUSED) == 0u);
+                CHECK(st(KW_I2C_FAIL_ABORT) == (how == H_TIME || how == H_ERROR));
+            }
+            done_with();
+        }
+    }
+    /* the reads of a unit without a SUB: held where it claims them */
+    how = H_ACK;
+    serve(&raw_unit, 4);
+    act = hold_at;
+    at_ = KW_I2C_AT_SUB;
+    at_count = 0;
+    bench_on_hold = thread;
+    CHECK(GET(1) == 1 && saw("SRTZ"));
     /* a controller that cannot hold */
     DATA->bus.tcaps &= (uint8_t)~KW_I2C_TCAP_HOLD;
-    CHECK(get(6, b, 2) == 0 && kw_i2c_map_reply(&P, P.tok, KW_OK, "ab", 2) == KW_ENOENT);
+    at_ = KW_I2C_AT_SUB;
+    at_count = 0;
+    CHECK(GET(1) == 0 && saw("SE") && st(KW_I2C_FAIL_REFUSED) == 1u);
+    at_ = KW_I2C_AT_TX;
+    at_count = 0;
+    CHECK(GET(1) == 1 && r_[0] == 0xFF && saw("SRTZ"));
     done_with();
 }
 
-/* ---- threads: lines that come and go, copies, bind, purge -------------------------------------------------------------------- */
-static struct kw_i2c_dline extra;
-static int gone_by;                             /* how the line or the port goes while the clock is held */
-static void go_away(void)
+/* What a thread does with the frame that it holds. */
+static int page_hold(struct kw_i2c_frame *f, uint32_t ev)
 {
-    uint32_t token = kw_i2c_map_held(&P);
-    uintptr_t at = (uintptr_t)&extra;
-
-    CHECK(token != 0u);
-    if (gone_by == 0)
-        CHECK(kw_i2c_map_remove(&plain_map, &extra) == KW_OK);
-    else if (gone_by == 1)
-        CHECK(kw_i2c_map_unbind(&P) == KW_OK);
-    else if (gone_by == 2)
-        CHECK(kw_dev_cb_purge(at, at + sizeof extra) == 1u);
-    else
-        CHECK(kw_dev_cb_purge((uintptr_t)&P, (uintptr_t)&P + 1u) == 1u);
-    CHECK(DATA->held == 0u && kw_i2c_map_held(&P) == 0u && kw_i2c_map_reply(&P, token, KW_OK, "ab", 2) == KW_ENOENT);
-    q_n = 0;
+    if (ev == KW_I2C_AT_PARA && f->sub == 4u)
+        kw_i2c_frame_recv(f, pool, 4);
+    if (ev == KW_I2C_AT_PARA && f->sub == 3u)
+        return f->p == 1u ? KW_I2C_T_HOLD : KW_I2C_T_ACK;
+    return (ev == KW_I2C_AT_DATA && f->sub == 4u) || ev == KW_I2C_AT_READ ? KW_I2C_T_HOLD : KW_I2C_T_ACK;
 }
-
-static int filtered;
-static int own_handler(void *arg, uint32_t event, struct kw_i2c_txn *x)     /* looks at everything, refuses one address */
+static int thread_kind;
+static void frame_thread(void)
 {
-    CHECK(arg == &filtered);
-    filtered++;
-    return event == KW_I2C_TEV_START && x->addr == 0x4B ? KW_I2C_T_NACK : kw_i2c_map_event(&P, event, x);
+    static uint8_t late[4];
+    uint32_t t = kw_i2c_port_held(&P);
+    struct kw_i2c_frame *f = &P.f;
+
+    if (thread_kind == 1) {                                         /* too late: the wishes must not reach another frame */
+        bench_pass_ms(KW_CFG_I2C_TARGET_HOLD_MS + 5);
+        kw_i2c_frame_recv(f, late, 4);
+        kw_i2c_frame_set(f, 3, 3);
+        CHECK(kw_i2c_frame_reply(&P, t, KW_I2C_T_ACK) == KW_ENOENT);
+        thread_kind = 2;
+        return;
+    }
+    if (f->ph != 0u && f->sub == 3u) {                              /* PARA grows to 2 bytes, then DATA of 1 */
+        kw_i2c_frame_set(f, 2, 1);
+    } else if (f->rd == 0u) {
+        CHECK(f->got % 4u == 0u);
+        kw_i2c_frame_recv(f, pool + f->got, 4);
+    } else {
+        memcpy(kw_i2c_frame_room(f), "\xC1\xC2", 2);
+        kw_i2c_frame_send(f, kw_i2c_frame_room(f), 2);
+    }
+    CHECK(kw_i2c_frame_reply(&P, t, KW_I2C_T_ACK) == KW_OK);
 }
 
 static void test_threads(void)
 {
-    const struct kw_i2c_line add = { .sub = 0x02, .span = 1, .len = 2, .flags = KW_I2C_L_R | KW_I2C_L_HOLD, .fn = kw_i2c_act_sem };
-    struct kw_i2c_target as = { .fn = own_handler, .arg = &filtered, .addr = OUR, .mask = 3 };
-    uint8_t b[4];
-    uint32_t before;
-
-    memset(cells, 0x11, sizeof cells);
-    /* An added line wins over the table, at once for a port whose pointer stands there, and gives its place back. */
-    fresh(&plain_map, 5);
-    extra.line = (struct kw_i2c_line){ .sub = 0x02, .len = 1, .flags = KW_I2C_L_RW, .mem = &one };
-    one = 0x99;
-    CHECK(put("\x02", 1) == 1 && kw_i2c_map_add(&plain_map, &extra) == KW_OK);
-    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_EBUSY && extra.next == NULL);
-    CHECK(bench_get(OUR, b, 2) == 2 && b[0] == 0x99 && b[1] == 0x11);
-    CHECK(put("\x01\x71\x72\x73", 4) == 4 && one == 0x72 && cells[1] == 0x71 && cells[2] == 0x11 && cells[3] == 0x73);
-    nacts = 0;
-    CHECK(put("\x02", 1) == 1 && kw_i2c_map_remove(&plain_map, &extra) == KW_OK &&
-          kw_i2c_map_remove(&plain_map, &extra) == KW_ENOENT);
-    CHECK(bench_get(OUR, b, 1) == 1 && b[0] == 0x11);
-    /* a controller that asks again and again until the line is there: a refused address has no END */
-    extra.line.sub = 0x90;
-    CHECK(put("\x90", 1) == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u && bench_get(OUR, b, 1) == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
-    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_OK && bench_get(OUR, b, 1) == 1 && b[0] == one);
-    CHECK(kw_i2c_map_remove(&plain_map, &extra) == KW_OK);
-    extra.line.sub = 0x02;
-    /* removed in the middle of a write to it: the memory is not touched again */
-    extra.line.span = 3;
-    extra.line.mem = b;
-    memset(b, 0, sizeof b);
-    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_OK && bench_start(OUR, 0) && bench_write(2) && bench_write(5));
-    CHECK(kw_i2c_map_remove(&plain_map, &extra) == KW_OK && bench_write(6) == 0 && b[0] == 5 && b[1] == 0);
-    bench_stop_condition();
-    /* too long for the stage of the port, or for its count byte */
-    extra.line = (struct kw_i2c_line){ .sub = 0x02, .len = 6, .flags = KW_I2C_L_RW };
-    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_OK && put("\x02\x01", 2) == 1 && st(KW_I2C_FAIL_UNKNOWN) == 1u);
-    CHECK(get(2, b, 1) == 0 && st(KW_I2C_FAIL_UNKNOWN) == 1u && kw_i2c_map_remove(&plain_map, &extra) == KW_OK);
-    extra.line = (struct kw_i2c_line){ .sub = 0x02, .len = 256, .flags = KW_I2C_L_RW | KW_I2C_L_COUNT };
-    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_EINVAL && kw_i2c_map_remove(&plain_map, &extra) == KW_ENOENT);
-    CHECK(P.sub == 2u);
-    done_with();
-
-    /* A line or a port goes while the clock is held for it: the clock comes free by this alone. */
-    for (gone_by = 0; gone_by < 4; gone_by++) {
-        fresh(&plain_map, 5);
-        extra.line = add;
-        CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_OK);
-        bench_on_hold = go_away;
-        CHECK(bench_put(OUR, "\x02", 1, 0) == 1 && bench_get(OUR, b, 1) == 0);
-        if (gone_by == 1 || gone_by == 3) {
-            CHECK(BUS->state->refs == 0u && put("\x01", 1) == 0 && kw_i2c_map_remove(&plain_map, &extra) == KW_OK);
-            CHECK(plain_map.d->map == NULL);
-        } else {
-            memset(P.stat, 0, sizeof P.stat);
-            CHECK(get(2, b, 1) == 1 && b[0] == cells[2]);
-            done_with();
-        }
-        CHECK(kw_sim_violations == 0u);
-    }
-
-    /* unload: everything that lies in the module or refers to it, and nothing else */
-    fresh(&plain_map, 5);
-    extra.line = add;
-    extra.line.obj = &sem;
-    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_OK);
-    CHECK(kw_i2c_map_purge((uintptr_t)&sem - 8u, (uintptr_t)&sem) == 0u && kw_i2c_map_purge((uintptr_t)&sem, (uintptr_t)&sem + 1u) == 1u);
-    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_OK);
-    CHECK(kw_dev_cb_purge((uintptr_t)&plain_map, (uintptr_t)&plain_map + 1u) == 2u);        /* a map: its lines and ports */
-    CHECK(plain_map.d->map == NULL && BUS->state->refs == 0u && put("\x01", 1) == 0);
-    CHECK(kw_i2c_map_add(&plain_map, &extra) == KW_OK);                                     /* a map without a port */
-    CHECK(kw_dev_cb_purge((uintptr_t)&extra, (uintptr_t)&extra + 1u) == 1u && plain_map.d->map == NULL);
-
-    /* a handler of one's own in front of the map, with a group of addresses */
-    bench_reset(0, 0);
-    CHECK(kw_i2c_map_bind_target(&P, &plain_map, BUS, &as, stage, 5) == KW_OK);
-    filtered = 0;
-    CHECK(bench_put(0x4A, "\x01\x42", 2, 1) == 2 && cells[1] == 0x42 && filtered == 3);
-    CHECK(bench_put(0x4B, "\x01\x43", 2, 1) == 0 && cells[1] == 0x42 && filtered == 4);
-    nacts = 0;
-    done_with();
-
-    /* copies in one piece */
-    before = DATA->bus.irq_lock.locked;
-    kw_i2c_map_set(&plain_map, pair, "\x0A\x0B", 2);
-    kw_i2c_map_get(&plain_map, b, pair, 2);
-    CHECK(b[0] == 0x0A && b[1] == 0x0B && before == 0u && plain_map.d->lock.locked == 0u);
-
-    /* what bind refuses */
-    {
-        static struct kw_i2c_line bad[2];
-        static struct kw_i2c_map_data d;
-        struct kw_i2c_map m = { .lines = bad, .n = 2, .sub_len = 1, .d = &d };
-        static struct kw_i2c_port p2;
-
-        bad[0] = (struct kw_i2c_line){ .sub = 4, .span = 2, .len = 1, .flags = KW_I2C_L_R, .mem = cells };
-        bad[1] = (struct kw_i2c_line){ .sub = 6, .len = 1, .flags = KW_I2C_L_R, .mem = cells };
-        CHECK(kw_i2c_map_bind(&P, &m, BUS, OUR, NULL, 0) == KW_EINVAL);             /* overlap */
-        bad[1].sub = 4;
-        CHECK(kw_i2c_map_bind(&P, &m, BUS, OUR, NULL, 0) == KW_EINVAL);             /* twice */
-        bad[1].sub = 7;
-        m.sub_len = KW_CFG_I2C_MAP_SUB_MAX + 1;
-        CHECK(kw_i2c_map_bind(&P, &m, BUS, OUR, NULL, 0) == KW_EINVAL);
-        m.sub_len = 5;                                                              /* needs a decoder */
-        CHECK(kw_i2c_map_bind(&P, &m, BUS, OUR, NULL, 0) == KW_EINVAL);
-        m.sub_len = 1;
-        bad[1].len = 2;
-        CHECK(kw_i2c_map_bind(&P, &m, BUS, OUR, stage, 1) == KW_EINVAL);            /* the stage is too small */
-        CHECK(kw_i2c_map_bind(&P, &m, BUS, 0x148, stage, 2) == KW_EINVAL && d.ports == NULL && d.map == NULL);
-        CHECK(kw_i2c_map_bind(&P, &m, BUS, OUR, stage, 2) == KW_OK);
-        CHECK(kw_i2c_map_bind(&p2, &m, BUS, OUR, stage, 2) == KW_EBUSY && d.ports == &P);
-        CHECK(kw_i2c_map_bind(&p2, &m, BUS, OUR + 1u, stage, 2) == KW_OK);          /* one map, two addresses */
-        CHECK(kw_i2c_map_unbind(&P) == KW_OK && d.map == &m && kw_i2c_map_unbind(&p2) == KW_OK && d.map == NULL);
-    }
-}
-
-/* ---- random exchanges against a reference ------------------------------------------------------------------------------------- */
-struct mem { uint8_t id, ctrl, status[2], lim[16], buf[64], var[8], cnt[6], atend[2], dyn; };
-static struct mem A, Ref;
-static struct counts { int ctrl, cmd, now, var_len, var_calls, cnt_len, cnt_calls, sent, job, fail[KW_I2C_FAIL_N]; } CA, CR;
-static kw_msgq_t askq = { .item = sizeof(struct kw_i2c_rec) }, jobq = { .item = offsetof(struct kw_i2c_rec, data) + 4u };
-
-static int f_ctrl(const struct kw_i2c_line *l, struct kw_i2c_acc *a)
-{
-    (void)l;
-    if (a->op == KW_I2C_OP_WRITE)
-        CA.ctrl += a->len;
-    return KW_OK;
-}
-static int f_cmd(const struct kw_i2c_line *l, struct kw_i2c_acc *a)
-{
-    (void)l;
-    CHECK(a->op == KW_I2C_OP_CMD && a->len == 0u);
-    CA.cmd++;
-    return KW_OK;
-}
-static int f_now(const struct kw_i2c_line *l, struct kw_i2c_acc *a) { (void)l; CHECK(a->op == KW_I2C_OP_CMD); CA.now++; return KW_OK; }
-static int f_var(const struct kw_i2c_line *l, struct kw_i2c_acc *a) { (void)l; CA.var_len += a->len; CA.var_calls++; return KW_OK; }
-static int f_cnt(const struct kw_i2c_line *l, struct kw_i2c_acc *a)
-{
-    (void)l;
-    if (a->op == KW_I2C_OP_WRITE) {
-        CA.cnt_len += a->len;
-        CA.cnt_calls++;
-    } else if (a->op == KW_I2C_OP_SENT) {
-        CA.sent += a->len;
-    }
-    return KW_OK;
-}
-
-static const struct kw_i2c_line lines[] = {
-    { .sub = 0x00, .len = 1, .flags = KW_I2C_L_R, .mem = &A.id },
-    { .sub = 0x01, .len = 1, .flags = KW_I2C_L_RW, .mem = &A.ctrl, .fn = f_ctrl },
-    { .sub = 0x02, .len = 2, .flags = KW_I2C_L_R, .mem = A.status },
-    { .sub = 0x10, .span = 3, .len = 4, .flags = KW_I2C_L_RW, .mem = A.lim, .fn = kw_i2c_act_sem },
-    { .sub = 0x20, .span = 63, .len = 1, .flags = KW_I2C_L_RW, .mem = A.buf },
-    { .sub = 0x60, .flags = KW_I2C_L_W, .fn = f_cmd },
-    { .sub = 0x61, .flags = KW_I2C_L_W | KW_I2C_L_NOW, .fn = f_now },
-    { .sub = 0x70, .len = 8, .flags = KW_I2C_L_W | KW_I2C_L_VAR, .mem = A.var, .fn = f_var },
-    { .sub = 0x71, .len = 6, .flags = KW_I2C_L_RW | KW_I2C_L_COUNT | KW_I2C_L_SENT, .mem = A.cnt, .fn = f_cnt },
-    { .sub = 0x72, .len = 4, .flags = KW_I2C_L_W, .fn = kw_i2c_act_msgq, .obj = &jobq },
-    { .sub = 0x80, .len = 4, .flags = KW_I2C_L_R | KW_I2C_L_HOLD, .fn = kw_i2c_act_msgq, .obj = &askq },
-    { .sub = 0x90, .len = 2, .flags = KW_I2C_L_W | KW_I2C_L_AT_END, .mem = A.atend },
-};
-KW_I2C_MAP_DEFINE(map, lines, 1, 0);
-static struct kw_i2c_dline dyn = { .line = { .sub = 0x01, .len = 1, .flags = KW_I2C_L_RW, .mem = &A.dyn } };
-static int dyn_on;
-static uint32_t rsub;                       /* the sub-address of the reference */
-static int rsub_ok;                         /* it is known */
-
-static const struct kw_i2c_line *ref_line(uint32_t sub)
-{
-    uint32_t i;
-
-    if (dyn_on && sub == 0x01u)
-        return &dyn.line;
-    for (i = 0; i < sizeof lines / sizeof lines[0]; i++)
-        if (sub - lines[i].sub <= lines[i].span)
-            return &lines[i];
-    return NULL;
-}
-static uint8_t *ref_mem(const struct kw_i2c_line *l) { return (uint8_t *)&Ref + ((uint8_t *)l->mem - (uint8_t *)&A); }
-static int ref_plain(const struct kw_i2c_line *l)
-{
-    return l->len == 1u && l->mem != NULL;
-}
-
-/* What each byte of a write is answered with, and its effects. status: how the exchange ends. full: the job queue is. */
-static void ref_write(const uint8_t *b, int n, int *ack, int status, int full)
-{
-    const struct kw_i2c_line *l;
-    int i = 1, k, have, refuse = 0, pend = 0;
-
-    for (k = 0; k < n; k++)
-        ack[k] = 1;
-    if (status < 0)
-        CR.fail[KW_I2C_FAIL_ABORT]++;
-    if (n == 0)
-        return;
-    rsub = b[0];
-    rsub_ok = 1;
-    l = ref_line(rsub);
-    if (l == NULL) {
-        CR.fail[KW_I2C_FAIL_UNKNOWN]++;
-        i = 0;
-        refuse = 1;
-    } else if (l->len == 0u && (l->flags & KW_I2C_L_NOW)) {
-        CR.now++;
-    } else if (l->len == 0u && n == 1 && status == KW_I2C_END_STOP) {
-        CR.cmd++;
-    }
-    while (i < n && !refuse) {
-        l = ref_line(rsub);
-        if (pend || l == NULL || !(l->flags & KW_I2C_L_W) || l->len == 0u) {
-            CR.fail[pend || (l != NULL && (l->flags & KW_I2C_L_W)) ? KW_I2C_FAIL_LENGTH :
-                    l == NULL ? KW_I2C_FAIL_UNKNOWN : KW_I2C_FAIL_ACCESS]++;
-            refuse = 1;
-        } else if (ref_plain(l)) {
-            ref_mem(l)[rsub - l->sub] = b[i++];
-            CR.ctrl += l->fn == f_ctrl;
-            rsub++;
-        } else if (l->flags & KW_I2C_L_COUNT) {
-            have = b[i];
-            if (have > (int)l->len) {
-                CR.fail[KW_I2C_FAIL_LENGTH]++;
-                refuse = 1;
-            } else if (n - i - 1 < have) {          /* cut short: acknowledged, then dropped */
-                CR.fail[KW_I2C_FAIL_LENGTH] += status >= 0;
-                return;
-            } else {
-                memcpy(ref_mem(l), b + i + 1, (size_t)have);
-                CR.cnt_len += have;
-                CR.cnt_calls++;
-                i += 1 + have;
-                rsub++;
-            }
-        } else {
-            have = n - i < (int)l->len ? n - i : (int)l->len;
-            if (have < (int)l->len && !((l->flags & KW_I2C_L_VAR) && status >= 0)) {
-                CR.fail[KW_I2C_FAIL_LENGTH] += status >= 0;
-                return;
-            }
-            if (l->flags & KW_I2C_L_AT_END) {
-                i += have;
-                pend = 1;
-                if (i == n && status >= 0) {        /* a longer frame is dropped whole */
-                    memcpy(ref_mem(l), b + i - have, (size_t)have);
-                    rsub++;
-                }
-                continue;
-            }
-            if (l->fn == kw_i2c_act_msgq && full) {
-                CR.fail[KW_I2C_FAIL_REFUSED]++;
-                i += have - 1;                      /* the last byte is refused */
-                refuse = 1;
-                break;
-            }
-            if (l->mem != NULL)
-                memcpy(ref_mem(l) + (rsub - l->sub) * l->len, b + i, (size_t)have);
-            if (l->fn == f_var) {
-                CR.var_len += have;
-                CR.var_calls++;
-            }
-            CR.job += l->fn == kw_i2c_act_msgq;
-            i += have;
-            rsub++;
-        }
-    }
-    for (; i < n; i++)
-        ack[i] = 0;
-}
-
-static uint8_t made(uint32_t sub, int i) { return (uint8_t)(sub * 3u + (uint32_t)i + 1u); }
-
-/* The bytes of a read of n bytes; 0 if the address is refused. */
-static int ref_read(uint8_t *out, int n, int status)
-{
-    const struct kw_i2c_line *l;
-    int i = 0, k, len, first = 1;
-    uint8_t block[8];
-
-    while (i < n) {
-        l = ref_line(rsub);
-        if (l == NULL || !(l->flags & KW_I2C_L_R)) {
-            if (first) {
-                CR.fail[l == NULL ? KW_I2C_FAIL_UNKNOWN : KW_I2C_FAIL_ACCESS]++;
-                return 0;
-            }
-            while (i < n)
-                out[i++] = 0xFF;
-            break;
-        }
-        first = 0;
-        if (ref_plain(l)) {
-            out[i++] = ref_mem(l)[rsub++ - l->sub];
-            continue;
-        }
-        len = 0;
-        if (l->flags & KW_I2C_L_COUNT)
-            block[len++] = (uint8_t)l->len;
-        for (k = 0; k < (int)l->len; k++)
-            block[len++] = l->mem == NULL ? made(rsub, k) : ref_mem(l)[(rsub - l->sub) * l->len + (uint32_t)k];
-        for (k = 0; k < len && i < n; k++)
-            out[i++] = block[k];
-        CR.sent += l->fn == f_cnt ? k : 0;
-        if (k == len)
-            rsub++;                                 /* only a value that went out whole */
-    }
-    if (status < 0)
-        CR.fail[KW_I2C_FAIL_ABORT]++;
-    return 1;
-}
-
-static void random_answer(void)                     /* the thread that makes the values of 0x80 */
-{
-    uint8_t d[4];
+    uint8_t b[12] = "\x04\x11";
     int i;
 
-    CHECK(q_n == 1 && q.rec.port == &P && q.rec.op == KW_I2C_OP_READ && q.rec.len == 4u);
-    q_n = 0;
-    for (i = 0; i < 4; i++)
-        d[i] = made(q.rec.sub, i);
-    CHECK(kw_i2c_map_reply(&P, q.rec.token, KW_OK, d, 4) == KW_OK);
+    serve(&point_unit, 12);
+    act = page_hold;
+    bench_on_hold = frame_thread;
+    for (i = 0; i < 10; i++)
+        b[2 + i] = (uint8_t)(0x31 + i);
+    thread_kind = 0;
+    CHECK(bench_put(OUR, b, 12, 1) == 12 && memcmp(pool, b + 2, 10) == 0 && got_ == 10 && saw("SLPDDZ"));
+    CHECK(PUT("\x03\x05\x06\x07") == 4 && saw("SLPPDZ") && got_ == 1);
+    CHECK(PUTS("\x02") == 1 && GET(3) == 3 && IS("\xC1\xC2\xFF") && saw("SLPRTZ"));
+    thread_kind = 1;
+    CHECK(bench_put(OUR, b, 12, 1) == 5 && st(KW_I2C_FAIL_ABORT) == 1u && saw("SLPDE") && thread_kind == 2);
+    memset(pool, 0, sizeof pool);
+    CHECK(bench_put(OUR, b, 12, 1) == 12 && memcmp(pool, b + 2, 10) == 0 && saw("SLPDDZ"));
+    /* the wishes of one who is late before the next hold are gone as well */
+    kw_i2c_frame_send(&P.f, b, 1);
+    CHECK(bench_put(OUR, b, 12, 1) == 12 && memcmp(pool, b + 2, 10) == 0 && saw("SLPDDZ"));
+    done_with();
 }
 
-static void compare(void)
+/* ---- a unit goes ----------------------------------------------------------------------------------------------------- */
+static void test_detach(void)
 {
-    uint32_t i;
-    int same = memcmp(&A, &Ref, sizeof A) == 0 && (!rsub_ok || P.sub == rsub);
+    int i, n;
 
-    CA.job = jobs;
-    for (i = 0; i < KW_I2C_FAIL_N; i++) {
-        CA.fail[i] += P.stat[i];                    /* they stop at 65535, so they are taken away each time */
-        P.stat[i] = 0;
-    }
-    if (!same || memcmp(&CA, &CR, sizeof CA) != 0)
-        for (i = 0; i < sizeof CA / sizeof(int); i++)
-            printf("%d/%d ", ((int *)&CA)[i], ((int *)&CR)[i]);
-    CHECK(same && memcmp(&CA, &CR, sizeof CA) == 0);
-}
-
-static unsigned long n_writes, n_reads;
-
-static void random_exchange(void)
-{
-    static const uint8_t subs[] = { 0x00, 0x01, 0x02, 0x03, 0x10, 0x11, 0x13, 0x14, 0x20, 0x21, 0x5C, 0x5F, 0x60, 0x61, 0x62, 0x70, 0x71,
-                                    0x72, 0x80, 0x81, 0x90, 0xF0 };
-    int ack[16], n, i, status, cut, read = rnd() % 3u == 0u;
-    uint8_t b[16], out[16];
-
-    if (rnd() % 64u == 0u) {                        /* a line comes or goes */
-        CHECK((dyn_on ? kw_i2c_map_remove(&map, &dyn) : kw_i2c_map_add(&map, &dyn)) == KW_OK);
-        dyn_on = !dyn_on;
-    }
-    if (rnd() % 8u == 0u) {                         /* a thread changes values */
-        uint8_t v[3] = { (uint8_t)rnd(), (uint8_t)rnd(), (uint8_t)rnd() };
-
-        kw_i2c_map_set(&map, A.status, v, 2);
-        kw_i2c_map_set(&map, &A.id, v + 2, 1);
-        memcpy(Ref.status, v, 2);
-        Ref.id = v[2];
-    }
-    if (!read || !rsub_ok || rnd() % 2u) {          /* a write; before a read it sets the sub-address */
-        n = read ? 1 : (int)(rnd() % 13u);
-        b[0] = subs[rnd() % sizeof subs];
-        for (i = 1; i < n; i++)
-            b[i] = (uint8_t)rnd();
-        if (n > 1 && b[0] == 0x71u && rnd() % 4u)
-            b[1] = (uint8_t)(rnd() % 8u);
-        status = read ? KW_I2C_END_RESTART : rnd() % 8u == 0u ? KW_EIO : rnd() % 4u == 0u ? KW_I2C_END_RESTART : KW_I2C_END_STOP;
-        q_full = rnd() % 4u == 0u;
-        ref_write(b, n, ack, status, q_full);
+    /* in the middle of a write into its memory, behind each byte: the memory is not touched again */
+    for (i = 0; i <= 8; i++) {
+        serve(&point_unit, 12);
+        act = pages;
+        chunk = 3;
+        memset(pool, 0, sizeof pool);
         CHECK(bench_start(OUR, 0) == 1);
-        for (i = 0; i < n; i++)
-            CHECK(bench_write(b[i]) == ack[i]);
-        n_writes++;
-        q_n = 0;
-        q_full = 0;
-        if (status == KW_EIO) {
-            bench_error();
-        } else if (status == KW_I2C_END_STOP) {
-            bench_stop_condition();
-        } else if (!read) {
-            CHECK(bench_start(0x55u, 0) == 0);      /* a repeated START to somebody else */
-            bench_stop_condition();
-        }
-        if (!read) {
-            compare();
-            return;
-        }
-    }
-    n = 1 + (int)(rnd() % 11u);
-    status = rnd() % 8u == 0u ? KW_EIO : KW_I2C_END_STOP;
-    cut = rnd() % 4u == 0u;                         /* the controller stops behind a byte that it has acknowledged */
-    if (!ref_read(out, n, status)) {
-        CHECK(bench_start(OUR, 1) == 0);
+        for (n = 0; n < i; n++)
+            CHECK(bench_write(n == 0 ? 0x04 : (uint32_t)n) == 1);
+        forget();
+        CHECK(kw_i2c_port_detach(&P, &U) == KW_OK && kw_i2c_port_detach(&P, &U) == KW_ENOENT);
+        memset(pool, 0xDD, sizeof pool);
+        CHECK(bench_write(0x04) == 0 && bench_write(0x55) == 0);
         bench_stop_condition();
-    } else {
-        CHECK(bench_start(OUR, 1) == 1);
-        for (i = 0; i < n; i++)
-            CHECK(bench_read(i != n - 1 || cut) == out[i]);
-        if (status == KW_EIO)
-            bench_error();
-        else
-            bench_stop_condition();
+        for (n = 0; n < 8; n++)
+            CHECK(pool[n] == 0xDD);
+        CHECK(saw("") && st(KW_I2C_FAIL_UNKNOWN) == (i == 0));
+        done_with();
     }
-    n_reads++;
-    q_n = 0;
-    compare();
+    /* in the middle of a read, and while a frame waits for its repeated START */
+    serve(&point_unit, 12);
+    act = pieces;
+    per = 4;
+    CHECK(PUTS("\x02") == 1 && bench_start(OUR, 1) == 1 && bench_read(1) == 0x70 && kw_i2c_port_detach(&P, &U) == KW_OK);
+    memset(piece, 0, sizeof piece);
+    forget();
+    CHECK(bench_read(1) != 0x00 && bench_read(0) == 0xFF);
+    bench_stop_condition();
+    CHECK(saw("") && kw_i2c_port_attach(&P, &U, &point_unit, NULL, 0) == KW_OK && PUTS("\x02") == 1);
+    forget();
+    CHECK(kw_i2c_port_detach(&P, &U) == KW_OK && GET(1) == 0 && saw("") && st(KW_I2C_FAIL_UNKNOWN) == 1u);
+    done_with();
+    /* another unit than that of the frame */
+    serve(&point_unit, 12);
+    CHECK(kw_i2c_port_attach(&P, &U2, &raw_unit, NULL, 1) == KW_OK);
+    act = only_reads;
+    CHECK(PUTS("\x03\x11\x21") == 3 && kw_i2c_port_detach(&P, &U2) == KW_OK && bench_write(0x22) == 1 && bench_write(0x23) == 1 &&
+          bench_write(0x24) == 1);
+    bench_stop_condition();
+    CHECK(saw("SSLPDZ"));
+    done_with();
+
+#if KW_CFG_MODULES
+    /* unload: everything that lies in the module or refers to it, and nothing else */
+    {
+        static uint8_t module[8];
+        static struct kw_i2c_cmd c = { .sub = 0x70, .flags = KW_I2C_C_RW, .data = 1 };
+        static struct kw_i2c_unit u = { .cmds = &c, .n = 1, .sub_len = 1 };
+        uintptr_t lo = (uintptr_t)module, hi = lo + sizeof module;
+
+        serve(&point_unit, 12);
+        CHECK(kw_i2c_map_purge(lo, hi) == 0u);
+        for (i = 0; i < 3; i++) {
+            c.mem = i == 0 ? module : NULL;
+            c.obj = i == 1 ? module + 7 : NULL;
+            CHECK(kw_i2c_port_attach(&P, &U2, &u, i == 2 ? module : NULL, 0) == KW_OK);
+            CHECK(kw_i2c_map_purge(hi, hi + 1u) == 0u && kw_dev_cb_purge(lo, hi) == 1u && kw_i2c_port_detach(&P, &U2) == KW_ENOENT);
+        }
+        CHECK(kw_i2c_port_attach(&P, &U2, &u, NULL, 0) == KW_OK && kw_i2c_map_purge((uintptr_t)&u, (uintptr_t)&u + 1u) == 1u);
+        act = NULL;
+        CHECK(PUT("\x00") == 1 && kw_i2c_map_purge((uintptr_t)room, (uintptr_t)room + 1u) == 1u && BUS->state->refs == 0u);
+        CHECK(kw_i2c_port_unbind(&P) == KW_ENOENT && kw_i2c_map_purge(0u, UINTPTR_MAX) == 0u);
+    }
+#endif
 }
 
-static void test_random(int rounds)
+/* ---- ready-made functions -------------------------------------------------------------------------------------------- */
+static kw_sem_t sem;
+static kw_evt_t evt;
+static kw_work_t work;
+static kw_msgq_t msgq = { .item = offsetof(struct kw_i2c_rec, data) + 5u }, small = { .item = offsetof(struct kw_i2c_rec, data) };
+#define DO(s, fl, point, function, object, x) \
+    { .sub = (s), .flags = KW_I2C_C_W | (fl), .data = 1, .mem = &var[0], .at = (point), .fn = (function), .obj = (object), .aux = (x) }
+static const struct kw_i2c_cmd ready[] = {
+    DO(0x00, 0, KW_I2C_AT_DATA, kw_i2c_do_sem, &sem, 0),
+    DO(0x01, 0, KW_I2C_AT_DATA, kw_i2c_do_evt, &evt, 0x24),
+    DO(0x02, 0, KW_I2C_AT_STOP, kw_i2c_do_work, &work, 0),
+    DO(0x03, KW_I2C_C_HOLD, KW_I2C_AT_DATA, kw_i2c_do_sem, &sem, 0),
+    DO(0x04, KW_I2C_C_HOLD, KW_I2C_AT_STOP, kw_i2c_do_sem, &sem, 0),
+    DO(0x05, 0, KW_I2C_AT_DATA, kw_i2c_do_msgq, &small, 0),
+    { .sub = 0x10, .span = 1, .flags = KW_I2C_C_W, .len = 1, .para = 2, .data = 4, .at = KW_I2C_AT_STOP, .fn = kw_i2c_do_msgq, .obj = &msgq },
+    { .sub = 0x20, .flags = KW_I2C_C_RW | KW_I2C_C_HOLD, .para = 1, .data = 2, .at = KW_I2C_AT_DATA | KW_I2C_AT_READ,
+      .fn = kw_i2c_do_msgq, .obj = &msgq },
+};
+static const struct kw_i2c_unit ready_unit = { .cmds = ready, .n = 8, .sub_len = 1 };
+static int answered;
+static void queue_thread(void)
 {
-    int prefetch, i;
+    CHECK(q_n == 1 && q.rec.port == &P && q.rec.token == kw_i2c_port_held(&P) && q.rec.token != 0u);
+    q_n = 0;
+    if (q.rec.ev == KW_I2C_AT_READ)
+        kw_i2c_frame_send(&P.f, "\x51\x52", 2);
+    answered++;
+    CHECK(kw_i2c_frame_reply(&P, q.rec.token, KW_I2C_T_ACK) == KW_OK);
+}
+static void sem_thread(void)
+{
+    CHECK(sems == 1);
+    answered++;
+    CHECK(kw_i2c_frame_reply(&P, kw_i2c_port_held(&P), KW_I2C_T_ACK) == KW_OK);
+}
 
-    for (prefetch = 0; prefetch < 2; prefetch++) {
-        bench_reset(prefetch, 0);
-        bench_on_hold = random_answer;
-        jobs = q_n = q_full = 0;
-        job_queue = &jobq;
-        memset(&A, 0, sizeof A);
-        memset(&CA, 0, sizeof CA);
-        memset(&CR, 0, sizeof CR);
-        A.id = 0xA5;
-        Ref = A;
-        rsub_ok = 0;
-        CHECK(kw_i2c_map_bind(&P, &map, BUS, OUR, stage, 16) == KW_OK);
-        for (i = 0; i < rounds; i++)
-            random_exchange();
-        CHECK(kw_i2c_map_unbind(&P) == KW_OK && kw_sim_violations == 0u && kw_irq_spurious == 0u);
-    }
-    printf("random: %lu writes, %lu reads; the last half refused or dropped: unknown %d, access %d, length %d, queue full %d, "
-           "aborted %d\n", n_writes, n_reads, CR.fail[0], CR.fail[1], CR.fail[2], CR.fail[3], CR.fail[5]);
-    CHECK(n_writes + n_reads >= 400000u);
+static void test_ready_made(void)
+{
+    serve(&ready_unit, 12);
+    CHECK(PUT("\x00\x01") == 2 && sems == 1 && PUT("\x01\x01") == 2 && bits == 0x24u && events_ == 1);
+    CHECK(PUT("\x02\x01") == 2 && works_ == 1);
+    sems = 0;
+    bench_on_hold = sem_thread;
+    CHECK(PUT("\x03\x09") == 2 && answered == 1 && var[0] == 9 && PUT("\x04\x01") == 2 && sems == 2);
+    CHECK(PUT("\x05\x01") == 1 && st(KW_I2C_FAIL_REFUSED) == 1u);                       /* no room in an item */
+    CHECK(PUT("\x11\x03\xA1\xA2\x01\x02\x03") == 7 && q_n == 1 && q.rec.port == &P && q.rec.sub == 0x11u && q.rec.len == 5u);
+    CHECK(q.rec.token == 0u && q.rec.ev == KW_I2C_AT_STOP && memcmp(q_data(), "\xA1\xA2\x01\x02\x03", 5) == 0);
+    CHECK(PUT("\x11\x03\xA1\xA2\x01\x02\x03") == 7 && st(KW_I2C_FAIL_REFUSED) == 1u);   /* the queue is full: counted */
+    CHECK(PUT("\x20\x01\x02\x03") == 3 && st(KW_I2C_FAIL_REFUSED) == 1u);               /* and here the byte is refused */
+    q_n = 0;
+    CHECK(PUT("\x10\x04\xA1\xA2\x01\x02\x03\x04") == 8 && q_n == 0 && st(KW_I2C_FAIL_REFUSED) == 1u);          /* too long */
+    bench_on_hold = queue_thread;
+    CHECK(PUT("\x20\x07\x02\x03") == 4 && answered == 2 && q.rec.len == 3u && memcmp(q_data(), "\x07\x02\x03", 3) == 0);
+    CHECK(PUTS("\x20\x08") == 2 && GET(2) == 2 && IS("\x51\x52") && answered == 3 && q.rec.len == 1u && q_data()[0] == 8);
+    done_with();
+
+    kw_i2c_val_set(items, "\x0A\x0B", 2);
+    kw_i2c_val_get(r_, items, 2);
+    CHECK(IS("\x0A\x0B"));
 }
 
 int main(void)
 {
-    test_lines();
+    test_rules();
     test_checks();
-    test_sub_addresses();
-    test_actions();
+    test_points();
+    test_parts();
+    test_restart();
+    test_units();
+    test_refused_units();
+    test_holds();
     test_threads();
-    test_random(200000);
+    test_detach();
+    test_ready_made();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;
 }

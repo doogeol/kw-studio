@@ -1,5 +1,5 @@
-/* An I2C target with four own addresses: the examples E1, E3 with E4, and E5 of examples.c on the controller i2c0 of the
- * board. */
+/* An I2C target with four own addresses: the device with its alert address, the frames that control threads, and the meter of
+ * examples.c on the controller i2c0 of the board. */
 #include "examples.h"
 #include "devicetree_generated.h"
 #include <kw/device.h>
@@ -20,11 +20,11 @@ static void start(void *arg)
 
     (void)arg;
     (void)kw_dev_init(1);
-    r = e1_start(bus);
+    r = device_start(bus);
     if (r == KW_OK)
-        r = e3_start(bus);
+        r = control_start(bus);
     if (r == KW_OK)
-        r = e5_start(bus);
+        r = meter_start(bus);
     if (r != KW_OK)
         kw_fatal_hook(2, (void *)(uintptr_t)bus);
 }

@@ -14,7 +14,7 @@ foreach(cores ${core_counts})
                SOURCES app.c ${KW_ROOT}/samples/i2c_target/examples.c
                DT_OVERLAYS i2c.overlay.dts
                CONFIG KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
-               PIN KW_CFG_I2C_TARGET=1 KW_CFG_I2C_TARGET_SLOTS=4 KW_CFG_I2C_MAP=1 ${pin})
+               PIN KW_CFG_I2C_TARGET=1 KW_CFG_I2C_TARGET_SLOTS=4 KW_CFG_I2C_MAP=1 KW_CFG_I2C_REC_MAX=64 ${pin})
   add_test(NAME emu.i2ct_${cores}
     COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kernel/run_i2c.py ${CMAKE_BINARY_DIR}/tests/target/kernel/stub.elf
             $<TARGET_FILE:i2ct_${cores}.elf> --out ${CMAKE_CURRENT_BINARY_DIR}/models)
