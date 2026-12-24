@@ -874,3 +874,11 @@ depend on it (clock divider, model controller with one line, move of the chip mo
 8. [USER, 16:07] "칸트럴러기 2개인경우도 있고 cs 사용하는 경우도 있어" (there are products with two controllers and products that use chip selects): both forms of point 7 are real. [C] Both are reference boards and rows of every NOR and DMA suite: (a) one controller,
    chip selects 0 and 1; (b) two controllers, each with its own chip, interrupt and DMA channels, working at the same time (a read on one while the other erases, programs and reads; two threads, two cores). Two controllers of the same IP are two instances of one
    driver: no static state in a controller driver, no name of an instance in code. Which chip boots is stated in the devicetree of kw-rom and kw-bl1 (controller and chip select).
+
+**Entry 17:35 (order of the owner about applications; wins over older lines).**
+1. [USER, 17:26] "앱도 posix 사용안하고 경랸화된 구조 그대로 사용가능하게해냐돼" (applications too must be usable without POSIX, on the light structure as it is).
+2. [C] The native way is the FIRST way for every application, built into the firmware or loaded: the same direct calls `kw_*` as kernel, subsystems and drivers use, no descriptor, no `errno`, no table in between. POSIX stays an option on top (default 0) for portable C.
+3. [C] Whatever an application can do through POSIX it can do without it: threads, time, files, console, FORMATTED text (missing until now: `kw_vfmt()` is not exported and has no print function over it), memory, arguments and exit. Checked by a table in `native-apps.md`.
+4. [C] One source of an application builds as part of the firmware and as a loadable module without `#if`; isolated (option) it needs no change either (`kw_dev_get()`/`kw_dev_put()` were `deny` there: to be settled in `native-apps.md`).
+5. [C] Tests with `KW_CFG_POSIX=0`: no POSIX name in image, export table, SDK or module; samples and guides show the native way first.
+
