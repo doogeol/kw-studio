@@ -5,7 +5,7 @@
 > statement below about image kinds `bl0` / `bl1`, "kernel-less" or "boot-safe" drivers, `--model none`, a shared slot selection, `boot/common`, or about reusing
 > kw-rtos code in a boot loader is VOID.
 
-> "(INT-n)" marks the corrections of the integration review of 2026-12-24 (drivers and storage); they win over older text.
+> "(INT-n)" marks the corrections of the integration review of 2026-12-24 (drivers and storage), "(OP-n)" those for start, update, build front end and operation; they win over older text.
 
 Area `tree-build`. It turns the decision records `decisions/shared.md` and `decisions/tree-build.md` into something that
 can be implemented without reading the proposals, and it answers the owner's requirement of 2026-12-24 that chips and boards
@@ -57,10 +57,13 @@ compiled once per set. A static library anywhere in the tree stops the configure
 `_MODULES`, `_POSIX`, `_DRIVER_MODEL`, `_USERSPACE`), the component list of the image, and a whitelist of image kinds per
 component (`KINDS`). Reason: an unreferenced subsystem costs 0 bytes with section garbage collection; the whitelist is what
 enforces the owner's rule "no littlefs in BL0 and BL1". Rejected: `KW_HAS_*` macros made from the component list. Cost: 0.
+(OP-06) Additional features are off by default, as the owner ordered: `KW_CFG_FW`, `KW_CFG_SHELL`, `KW_CFG_FS`, `KW_CFG_MODULES`, `KW_CFG_POSIX` and `KW_CFG_USERSPACE` are 0 in the header, `KW_CFG_WORKQ` and
+`KW_CFG_DRIVER_MODEL` 1. The component list alone no longer protects an image: an application outside the tree gets EVERY component (`KW_FIRMWARE_COMPONENTS`, systems D3), and `KW_CFG_MODULES=1` puts the driver core
+into its module form (holds, purges: up to about 850 B and 64 B of RAM). An image says in its `CONFIG` what it uses.
 
 **D5. One option table: `include/kw/kw_config.h`.** Choice: every option is one tagged block in the header (3.1.1). The tool
 `scripts/kwconf.py` reads the tags; the compiler evaluates defaults and rules. Header defaults stay as today (16 cores, 32
-levels, 512-byte idle stack); each board gets a configuration that fits it (D23). Reason: the header cannot differ from the
+levels, 512-byte idle stack), but for the four switches of D4 (OP-06); each board gets a configuration that fits it (D23). Reason: the header cannot differ from the
 table because it is the table, it works without CMake, and a default may depend on another option. Rejected: Kconfig (owner);
 TOML or CMake tables from which the header is generated; `-DKW_CFG_...` flags on command lines. Cost: 0 bytes; one Python run
 and one preprocessor run per set at configure time (0.04 s [M]).
@@ -673,7 +676,7 @@ spelling is an error of the table. (Before the review a layer's `KW_CFG_HANDLER_
 /* @kwopt KW_CFG_FW bool
  * Event framework: actors, events, publish/subscribe (component fw). */
 #ifndef KW_CFG_FW
-#define KW_CFG_FW 1
+#define KW_CFG_FW 0            /* (OP-06) off by default */
 #endif
 
 /* @kwopt KW_CFG_FW_MAX_SIG int 1..1024
@@ -699,7 +702,7 @@ spelling is an error of the table. (Before the review a layer's `KW_CFG_HANDLER_
 /* @kwopt KW_CFG_SHELL bool
  * Command shell (component shell), and the shell commands of other subsystems. */
 #ifndef KW_CFG_SHELL
-#define KW_CFG_SHELL 1
+#define KW_CFG_SHELL 0            /* (OP-06) off by default */
 #endif
 
 /* @kwopt KW_CFG_SHELL_LINE int 16..255
@@ -731,7 +734,7 @@ spelling is an error of the table. (Before the review a layer's `KW_CFG_HANDLER_
 /* @kwopt KW_CFG_FS bool
  * littlefs and its glue (components fs, littlefs). */
 #ifndef KW_CFG_FS
-#define KW_CFG_FS 1
+#define KW_CFG_FS 0            /* (OP-06) off by default */
 #endif
 
 /* @kwopt KW_CFG_FS_CACHE int 16..4096
@@ -762,9 +765,10 @@ spelling is an error of the table. (Before the review a layer's `KW_CFG_HANDLER_
 /* ==== modules-symbols ==== */
 
 /* @kwopt KW_CFG_MODULES bool
- * Loader for module files (component module). */
+ * Loader for module files (component module). (IP-9, OP-06: off by default like the other additional features; the images
+ * that host modules set it. All four defaults change in one commit, which gives the images their CONFIG.) */
 #ifndef KW_CFG_MODULES
-#define KW_CFG_MODULES 1
+#define KW_CFG_MODULES 0            /* (OP-06) off by default */
 #endif
 
 /* @kwopt KW_CFG_USERSPACE bool
@@ -922,6 +926,9 @@ show the state from F3 on, when the devicetree files exist:
 #include "devicetree_facts.h"
 #define KW_IMAGE_FIRMWARE 1
 #define KW_CPU_KIND 0x03u /* cortex-m3 */
+#define KW_BOOT_CHIP_ID 19312 /* soc kwref_arm in soc/kwref_arm/soc.cmake */
+#define KW_BOOT_BOARD_ID 18 /* board ref_m3_r2 in boards/ref_m3_r2/board.cmake */
+#define KW_BOOT_CPU_ACCEPT 8 /* the kind of the build */
 #define KW_CFG_NUM_CORES 4 /* board ref_m3 in boards/ref_m3/board.cmake */
 #define KW_CFG_ATOMIC_BACKEND KW_ATOMIC_SWLOCK /* soc kwref_arm in soc/kwref_arm/soc.cmake */
 #include "kw/kw_config.h"
@@ -933,6 +940,7 @@ show the state from F3 on, when the devicetree files exist:
 | `KW_IMAGE_BL0`, `KW_IMAGE_BL1`, `KW_IMAGE_FIRMWARE` | exactly one, `1`, in target sets; none in host sets |
 | `/* uses <name>: <file> */` | one line per file name that the set takes from the directories of the SoC chain (every file there but `*.c`, `*.S`, `*.cmake`; the first directory, derivative first, that has the name) and one for `board.dts` of the board chain. They mean nothing to the compiler. They make the text of this header change, and so every object of the set rebuild, when the choice changes: a derivative gets a `kw_soc.h` that only its base had (4.11) |
 | `KW_CPU_KIND` | number of the row in `kw/cpu_kind.h` |
+| `KW_BOOT_CHIP_ID`, `KW_BOOT_BOARD_ID`, `KW_BOOT_CPU_ACCEPT` | (OP-04) the identity of the build for C code (updater, identity block): `KW_BOARD_BOOT_CHIP_ID` of the SoC chain, `KW_BOARD_BOOT_BOARD_ID` of the board chain, and the mask of the kinds in `KW_BOARD_BOOT_CPU_ACCEPT` (bit k = kind k; without the variable the kind of the build). Numbers without suffix, with an origin comment. All three when the chain sets chip and board id, else none; none in host sets |
 | `KW_CFG_X v /* origin */` | only options that a layer sets, in table order. Origin: `soc <soc> in <file>`, `board <board> in <file>`, `image <set> in <file>`, `cache`, `image-cache`, `pin <kind or set> in <file>`; the SoC or board is the one of the chain that wrote the value |
 
 Only preprocessor lines: the assembler and the linker script template read it too. `devicetree_facts.h` (devicetree area) defines, as
@@ -1153,7 +1161,8 @@ kw_add_objects(<set>
     [OPTIMIZE <flag>])                       # default -Os (target), -O2 (host)
 
 kw_add_image(<name> <every argument of kw_add_objects>
-    [EXPORTS ALL | <group>... [EXPORTS_FOR <module>...]])     # (thin-layers) groups: modules-symbols 3.5; 3.5 below
+    [EXPORTS ALL | <group>... [EXPORTS_FOR <module>...]]      # (thin-layers) groups: modules-symbols 3.5; 3.5 below
+    [GATES <file>...])                       # (IP-5) *.gates files for the image's own exports (group app); used with KW_CFG_USERSPACE=1
 
 kw_add_host_test(<area> SOURCES <file>... [VARIANTS <name>...]
                  [COMPONENTS <component>... [<arguments of kw_add_objects but KIND, SOURCES>]])
@@ -1188,6 +1197,8 @@ Errors of the configure step (each names the set; all are cases of 6.2):
 | image with `DTS none`; no budget line | `an image needs the memory map of the board`; `every linked image needs a budget` |
 | `-D<name>_KW_CFG_X` for a set that does not exist | `this build tree has no image or set '<name>'` |
 | static library | `target '<t>' is a static library: use kw_component()` |
+| set with the component `arch` and `KW_CFG_BOOT=1`, without `boot` or `crc` (OP-03) | `set <s>: component arch with KW_CFG_BOOT=1 needs the components boot and crc` |
+| `KW_BOARD_BOOT_ALSO` with another chip id (OP-12) | `an image is linked for the memory map and the cores of one chip: <entry> names another chip id` |
 | placeholder board with `KW_ALLOW_PLACEHOLDER=OFF` | `describes TEMPORARY placeholder hardware` |
 | other board or CPU in a used tree | `was configured with KW_BOARD=<old>, which cannot change any more` |
 | board, SoC or base that does not exist; exists twice; cycle | `KW_BOARD_BASE in <file>: no board '<b>'`; `exists more than once`; `is derived from itself` |
@@ -1212,6 +1223,7 @@ Errors of the configure step (each names the set; all are cases of 6.2):
 | `fs` | `subsys/fs/CMakeLists.txt` | `kw_fs.c`; `SOURCES_IF KW_CFG_SHELL kw_fs_shell.c` | `ENABLE KW_CFG_FS KINDS firmware host` |
 | `littlefs` | `cmake/littlefs.cmake` | `third_party/littlefs/lfs.c lfs_util.c` | `INCLUDES`, `ENABLE KW_CFG_FS`, `KINDS firmware host`, `THIRD_PARTY` |
 | `libc` | `lib/libc/CMakeLists.txt` | `string.c` | `INCLUDES include TARGET_ONLY OPTIONS -fno-tree-loop-distribute-patterns -fno-lto` |
+| `boot` (OP-03; boot-firmware F1) | `subsys/boot/CMakeLists.txt` | `kw_boot.c`; `SOURCES_IF KW_CFG_UPDATE kw_update.c`, `KW_CFG_UPDATE_SHELL kw_update_shell.c` | `ENABLE KW_CFG_BOOT`; the reset code of `arch` calls it: every firmware image lists `boot crc` |
 | `libgcc` (thin-layers, step F6) | `lib/libgcc/CMakeLists.txt` | `kw_libgcc.c`: export lines only, no code | `TARGET_ONLY ENABLE KW_CFG_MODULES` |
 
 `arch`, `soc`, `board` and `libc` never call the kernel and never include `kernel/kw_internal.h`: an image `KIND bl0 COMPONENTS arch soc board libc` links on every board
@@ -1224,15 +1236,16 @@ way. Image definitions:
 
 ```cmake
 # samples/smp_demo/CMakeLists.txt
-set(components kernel work fw arch arch_kernel soc board libc)       # F4 adds arch_common (amended 2026-12-24, cross-area)
-kw_add_image(smp_demo     KIND firmware COMPONENTS ${components} SOURCES main.c)
-kw_add_image(smp_demo_lto KIND firmware COMPONENTS ${components} SOURCES main.c LTO ON)
+set(components kernel work fw arch arch_kernel soc board libc)       # F4 adds arch_common (amended 2026-12-24, cross-area); then boot crc (OP-03)
+kw_add_image(smp_demo     KIND firmware COMPONENTS ${components} SOURCES main.c CONFIG KW_CFG_FW=1)          # off by default (OP-06)
+kw_add_image(smp_demo_lto KIND firmware COMPONENTS ${components} SOURCES main.c CONFIG KW_CFG_FW=1 LTO ON)
 
 # samples/modhost/CMakeLists.txt from step F6 on: the text of the modules document (its 3.9) with the two things that
 # this area asks of it (section 8): arch_kernel in the list, the whole one-core list as pin. From F2 to F6: 4.12.
 kw_add_image(modhost KIND firmware
-  COMPONENTS modhost_api kernel work fw fs littlefs module shell crc arch arch_kernel arch_common soc board libc   # amended 2026-12-24, cross-area
+  COMPONENTS modhost_api kernel work fw fs littlefs module shell boot crc arch arch_kernel arch_common soc board libc   # amended 2026-12-24, cross-area; OP-03
   PIN        ${KW_PINS_ONE_CORE}
+  CONFIG     KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1            # default 0 (IP-9, OP-06)
   EXPORTS    ALL)                                               # (thin-layers) every group the image has
 
 # boot/bl0/CMakeLists.txt (boot area)
@@ -1250,6 +1263,8 @@ kw_add_image(bl0 KIND bl0 COMPONENTS boot_common crc arch soc board libc SOURCES
 | `KW_BOARD_MEMORY`, `KW_BOARD_PLACEHOLDER` | board, until F3 | `rom=<base>:<size> code_ram=<base>:<size> data_ram=<base>:<size> bl1=<size> cpus=<n> irq_lines=<n>`, in this order, optional `shared_ram=<base>:<size>`; `ON` for placeholder hardware. Facts for several cores: 4.4 |
 | `KW_BOARD_SKIP_IMAGES` | board, until F6 | images that this board cannot build yet. `emu_m0_s` sets `modhost` itself when `emu_m0` loses its list: 48 KB of data RAM are too few for it [step F4; amended 2026-12-24, cross-area] |
 | `KW_SOC_CONFIG` | `soc/<soc>/soc.cmake` | list `NAME=VALUE`: SoC layer; must choose `KW_CFG_ATOMIC_BACKEND` |
+| `KW_BOARD_BOOT_CHIP_ID`, `KW_BOARD_BOOT_CPU_ACCEPT` | SoC | chip id of the image header; list of CPU kind names that the chip executes (default: the kind of the build; OP-04, allowed by the chain check) |
+| `KW_BOARD_BOOT_BOARD_ID`, `KW_BOARD_BOOT_ALSO` | board | board id; further `<chip>:<board>` of the SAME chip id (boot-firmware 5) |
 
 In a derivative each variable is optional: a missing one has the value of the base; `KW_BOARD_CONFIG` and `KW_SOC_CONFIG` hold only the options
 that differ. The files are read twice, so they contain nothing but `set()`.
@@ -1352,13 +1367,13 @@ through a temporary file and `os.replace()`; a configure-time output is written 
 ```
 kwconf.py vars    --header H -o OUT.cmake         one empty cache entry per option, KW_OPTION_NAMES
 kwconf.py resolve --header H --set NAME --kind bl0|bl1|firmware|host --cpu-kind NAME [--facts FILE]
-                  [--layer 'ORIGIN:NAME=VALUE[,NAME=VALUE]...']... [--uses NAME=FILE]... -o OUT.h --cmake OUT.cmake --cc COMPILER --cflags-file FILE
+                  [--layer 'ORIGIN:NAME=VALUE[,NAME=VALUE]...']... [--uses NAME=FILE]... [--boot-id 'ORIGIN:chip|board=N']... [--cpu-accept 'ORIGIN:KIND[,KIND]...'] -o OUT.h --cmake OUT.cmake --cc COMPILER --cflags-file FILE
 kwconf.py check   --header H NAME...              status 1 and the nearest name for every unknown one
 kwconf.py doc     --header H -o OUT.md            doc/OPTIONS.md
 ```
 
 `--layer` lowest first, one per SoC and board of the chains; the first word of ORIGIN is `soc board image cache image-cache pin`, its end is the last colon.
-`--cflags-file`: one argument per line. `--uses`: the `uses` lines of 3.1.2, in the order given. Integers are written in the one spelling of their option (3.1.1).
+`--cflags-file`: one argument per line. `--uses`: the `uses` lines of 3.1.2, in the order given. `--boot-id`, `--cpu-accept` (OP-04): the three identity lines of 3.1.2; an unknown kind name is an error with the nearest name. Integers are written in the one spelling of their option (3.1.1).
 Messages (texts are tested):
 
 ```
@@ -1665,6 +1680,7 @@ kw_image_exports(<name> <dir> "<groups>" "<modules>" <objects-var>)    # defined
 `lib/libgcc/kw_libgcc64.c` or `kw_libgcc64s.c` to the sources of the set when `EXPORTS` names that group, also beside `ALL` (13:25). A word that is no group is an error of `kwmod.py`.
 There are no manifest files: the tool finds the export lines by preprocessing the listed sources. The function reads the sources from the property, not from `sources.txt`, which exists only after the
 configure step. A module target of `EXPORTS_FOR` names its file with the target property `KW_MODULE_FILE`.
+`GATES <file>...` (IP-5) goes into the property `KW_SET_<name>_GATES`; with `KW_CFG_USERSPACE=1` `kw_image_exports()` hands the choice and these files to `kw_user_gates()` (posix-isolation 3.9), so that the gate tables hold the names of the export table and no others.
 
 The function runs `kwmod.py exports` and `kwmod.py table`, makes `<dir>/exports.json`, `<dir>/kw_exports.c`, the directory `<dir>/sdk/` and the target `<name>.sdk`, and appends the object of the table (compiled with
 the image's flags, never with LTO) to the list variable `<objects-var>` of the caller, which links it. The command line of the tool, the contents of the SDK, its `cflags.txt`
@@ -2301,7 +2317,7 @@ macro(kw_config_value option out)
   set(${out} "${CFG_${kw_name}}")
 endmacro()
 
-# kw_add_image(<name> <every argument of kw_add_objects> [EXPORTS ALL | <group>... [EXPORTS_FOR <module>...]])
+# kw_add_image(<name> <every argument of kw_add_objects> [EXPORTS ALL | <group>... [EXPORTS_FOR <module>...]] [GATES <file>...])
 #
 # (thin-layers) EXPORTS: which export groups the table holds; EXPORTS_FOR: only what these modules import.
 # Target <name> (part of all) = <dir>/<name>.elf, .map, .bin and three gates that must exist:
@@ -2317,6 +2333,7 @@ function(kw_add_image name)
   # EXPORTS and EXPORTS_FOR are ours (thin-layers), everything else goes to kw_add_objects().
   set(exports)
   set(exports_for)
+  set(gates)                                           # (IP-5) for kw_user_gates()
   set(rest)
   set(to rest)
   foreach(arg ${ARGN})
@@ -2324,6 +2341,8 @@ function(kw_add_image name)
       set(to exports)
     elseif(arg STREQUAL "EXPORTS_FOR")
       set(to exports_for)
+    elseif(arg STREQUAL "GATES")
+      set(to gates)
     else()
       if(arg IN_LIST KW_SET_KEYWORDS)
         set(to rest)
@@ -2354,6 +2373,8 @@ function(kw_add_image name)
   endif()
 
   kw_add_objects(${name} ${rest})
+  list(TRANSFORM gates PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/ REGEX "^[^/]")
+  set_property(GLOBAL PROPERTY KW_SET_${name}_GATES ${gates})
   foreach(key DIR OBJECTS SOURCES FLAGS INCLUDES)
     get_property(${key} GLOBAL PROPERTY KW_SET_${name}_${key})
   endforeach()
@@ -2734,13 +2755,14 @@ Cortex-M3 (14,910 against 14,726) and 160 on Cortex-M0 (15,070 against 14,910) [
 
 ```cmake
 set(portable kernel work fw fs littlefs module shell libc)
-set(up ${KW_PINS_ONE_CORE})
+set(on KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1)      # off by default (OP-06): without it these sets would compile the kernel only
+set(up ${KW_PINS_ONE_CORE} ${on})
 if(KW_ARCH STREQUAL "sim")
   # -Warray-bounds of the host clang; the other breakers show with ARM GCC only.
   kw_add_objects(chk_hist1 KIND host COMPONENTS ${portable} PIN ${up} KW_CFG_SHELL_HISTORY=1 KW_CFG_SHELL_LINE=64)
 else()
   kw_add_objects(chk_max KIND firmware DTS none COMPONENTS ${portable}
-    PIN KW_CFG_NUM_CORES=32 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SWLOCK KW_CFG_PRIO_LEVELS=32 KW_CFG_LOCK_STATS=1)
+    PIN ${on} KW_CFG_NUM_CORES=32 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SWLOCK KW_CFG_PRIO_LEVELS=32 KW_CFG_LOCK_STATS=1)
   kw_add_objects(chk_o2_up KIND firmware DTS none COMPONENTS ${portable} OPTIMIZE -O2 PIN ${up})
   kw_add_objects(chk_min KIND firmware DTS none COMPONENTS ${portable}
     PIN ${up} KW_CFG_PRIO_LEVELS=4 KW_CFG_SHELL_HISTORY=0 KW_CFG_SHELL_THREADS=1 KW_CFG_FW_MAX_ACTORS=1
@@ -2909,6 +2931,7 @@ kw_add_objects(modhost KIND firmware
   COMPONENTS kernel work fw fs littlefs module shell arch_kernel     # no arch, soc, board, libc: main.c brings reset code
   SOURCES    main.c                                                  # and board functions, link.ld the layout, newlib
   PIN        ${KW_PINS_ONE_CORE}                                     # the string functions, as in stage 1
+  CONFIG     KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1 # off by default (OP-06)
   DTS        none)                                                   # no facts needed: the layout is in link.ld
 get_property(objects GLOBAL PROPERTY KW_SET_modhost_OBJECTS)
 get_property(flags   GLOBAL PROPERTY KW_SET_modhost_FLAGS)
@@ -2933,8 +2956,8 @@ byte-identical to those of an F1 tree built with the same option values (the mod
 
 ### 5.1 Options
 
-Header defaults stay as today (owner: 16 cores). "Small" = `KW_PROFILE_SMALL`, "Test" = `KW_PROFILE_TEST` (blank: default, or not pinned; V = value of the variant). Costs: bytes on
-Cortex-M3 [N], unless marked. A component switch that is 1 costs nothing in an image that does not refer to the subsystem.
+Header defaults stay as today (owner: 16 cores), but for the switches of additional features, which are 0 (OP-06). "Small" = `KW_PROFILE_SMALL`, "Test" = `KW_PROFILE_TEST` (blank: default, or not pinned; V = value of the variant). Costs: bytes on
+Cortex-M3 [N], unless marked. A component switch that is 1 costs nothing in an image that does not refer to the subsystem, but for `KW_CFG_MODULES`, which also changes the driver core and the kernel (D4).
 
 | Option | Type, range | Default | Small | Test | Effect; cost |
 |---|---|---|---|---|---|
@@ -2947,7 +2970,7 @@ Cortex-M3 [N], unless marked. A component switch that is 1 costs nothing in an i
 | `KW_CFG_CLOCK_HZ` | int 1..4000000000 | 1000000u | | | tickless clock of today's port; deleted in F4 |
 | `KW_CFG_LOCK_STATS` | bool | 0 | | 1 | on: +44 code, +4 RAM |
 | `KW_CFG_WORKQ` | bool | 1 | | 1 | component `work`: 393 when used |
-| `KW_CFG_SYS_WORKQ_STACK_SIZE` | int 256..65536 | 1024 | 512 | 1024 | 1:1 RAM, only if the system queue is used |
+| `KW_CFG_SYS_WORKQ_STACK_SIZE` | int 256..65536 | 1024 | 512 | 1024 | 1:1 RAM, only if the system queue is used; with `KW_CFG_RECOVERY` and `KW_CFG_MODULES` at least 1024, with `KW_CFG_FS` 2304 (rules of the systems block; IP-3, OP-16) |
 | `KW_CFG_SYS_WORKQ_PRIO` | int 0..255 | 255 | | | 255 = one above the lowest (OPEN POINT 5) |
 | `KW_CFG_ATOMIC_BACKEND` | enum of 3.1.1 | UP with one core, else `#error` | SoC | V | arch-locks; `NATIVE` needs exclusive-access instructions (rule) |
 | `KW_CFG_HANDLER_STACK_SIZE` | int 256..65536 | 1024 | 512 | | 1:1 RAM per core; 2048 pinned in BL0, BL1 |
@@ -2955,21 +2978,21 @@ Cortex-M3 [N], unless marked. A component switch that is 1 costs nothing in an i
 | `KW_CFG_CPU_HZ` | int 1..4000000000 | 100000000u | | | highest core clock of the image |
 | `KW_CFG_KERNEL_IRQ_PRIO` | int 0..255 | 0 | | | not 0: BASEPRI, +88 code; 0 on ARMv6-M, RISC-V; a value that the priority bits of the SoC can hold (rule) |
 | `KW_CFG_MPU_STACK_GUARD` | bool | 0 | | | on: +100 code; ARMv7-M only (rule) |
-| `KW_CFG_FW` | bool | 1 | | 1 | component `fw`: 776 when used |
+| `KW_CFG_FW` | bool | 0 (OP-06) | | 1 | component `fw`: 776 when used |
 | `KW_CFG_FW_MAX_SIG` | int 1..1024 | 64 | 32 | 64 | 4 RAM each |
 | `KW_CFG_FW_MAX_POOLS` | int 1..8 | 3 | | 3 | 16 RAM each |
 | `KW_CFG_FW_MAX_ACTORS` | int 1..32 | 32 | 8 | 32 | 4 RAM each; was `KW_FW_MAX_ACTORS` |
-| `KW_CFG_SHELL` | bool | 1 | | 1 | component `shell`: 5,046 when used; also the shell commands of `fs` |
+| `KW_CFG_SHELL` | bool | 0 (OP-06) | | 1 | component `shell`: 5,046 when used; also the shell commands of `fs` |
 | `KW_CFG_SHELL_LINE` | int 16..255 | 80 | 64 | 80 | RAM per shell: line, and line per recalled line |
 | `KW_CFG_SHELL_ARGS` | int 1..32 | 8 | | 8 | |
 | `KW_CFG_SHELL_HISTORY` | int 0..16 | 4 | 1 | 4 | 0: no history code |
 | `KW_CFG_SHELL_THREADS` | int 1..64 | 24 | 8 | 24 | 56 RAM each |
-| `KW_CFG_FS` | bool | 1 | | 1 | components `fs`, `littlefs`: 18,103 when used |
+| `KW_CFG_FS` | bool | 0 (OP-06) | | 1 | components `fs`, `littlefs`: 18,103 when used |
 | `KW_CFG_FS_CACHE` | int 16..4096 | 64 | | 64 | RAM: 2 x per file system, 1 x per open file |
 | `KW_CFG_FS_LOOKAHEAD` | int 8..1024 | 16 | | 16 | 1:1 RAM per file system; multiple of 8 |
 | `KW_CFG_FS_BLOCK_CYCLES` | int -1..1000000 | 500 | | | wear levelling |
 | `KW_CFG_FS_NAME_MAX` | int 1..255 | 63 | | 63 | `LFS_NAME_MAX`, stored in the volume |
-| `KW_CFG_MODULES` | bool | 1 | | 1 | component `module`: 1,576 when used |
+| `KW_CFG_MODULES` | bool | 0 (IP-9, OP-06) | | 1 | component `module`: about 2,320 when used (modules-symbols 7), and holds and purges in the driver core about 220 + 64 RAM, kernel helpers up to 600; an image that hosts modules sets it: `samples/modhost`, `samples/product`, the module tests |
 | `KW_CFG_USERSPACE` | bool | 0 | | | isolation; 0 bytes when off (modules area) |
 | `KW_CFG_DRIVER_MODEL` | bool | 1 | | | 0 pinned in BL0, BL1; cost: devicetree document, section 5 |
 | `KW_CFG_SIM_BUS` | bool | 0 | | | 1 pinned in host sets; marks the simulation |
@@ -3016,7 +3039,7 @@ set(KW_PROFILE_TEST
     KW_CFG_MODULES=1)
 ```
 
-RAM of kernel and subsystems before the first application thread, one core, without handler stack: 8,636 with the header defaults, 6,028 with Small and an idle stack of 256 [N], so 5,900 with
+RAM of kernel and all subsystems (`KW_CFG_FW`, `_SHELL`, `_FS`, `_MODULES` on) before the first application thread, one core, without handler stack: 8,636 with the header defaults, 6,028 with Small and an idle stack of 256 [N], so 5,900 with
 128 [R]. Every further core: 900 (1,028 with an idle stack of 256) instead of 1,988. With the header defaults 16 cores take 31.8 KB: half of such a chip.
 
 ## 6. Test plan
@@ -3178,7 +3201,9 @@ alone (the SoC layer would otherwise give a one-core image the lock backend of s
 `VARIANTS c01 c02 c04 c04t`. Until F6 the samples stay as in 4.12. With F6 it hands in: `lib/utils/CMakeLists.txt` with the component `crc` (every kind), `crc` in `KW_TEST_COMPONENTS` and
 `kw_test_modstub.c` in the harness (4.6), and three additions to `scripts/kwelf.py` (3.3.2).
 
-**Boot.** `boot/{bl0,bl1}/CMakeLists.txt` with `kw_add_image()` and component lists that hold `arch`, never `arch_kernel`; component `boot_common`, the storage model and `run_chain.py` of
+**Boot (OP-03, OP-04, OP-12).** `kw_add_objects()` checks that a set with `arch` and `KW_CFG_BOOT=1` lists `boot` and `crc`; `kwconf.py resolve` writes the identity numbers; the chain check allows `KW_BOARD_BOOT_CPU_ACCEPT` in
+`soc.cmake`; `kw_boot_image()` refuses an entry of `KW_BOARD_BOOT_ALSO` whose chip id is not `KW_BOARD_BOOT_CHIP_ID`. Header field, list of boards and version of the hand-off are settled (`boot-contract.md`, `boot-firmware.md` 5). The rest of
+this paragraph is void (SEPARATION): `boot/{bl0,bl1}/CMakeLists.txt` with `kw_add_image()` and component lists that hold `arch`, never `arch_kernel`; component `boot_common`, the storage model and `run_chain.py` of
 6.4; the image header field for SoC and board identity, the list of further boards an image may run on and the version of the ROM hand-off (`FRAME.md` 8a, rules 6 and 7; OPEN POINT 17):
 the build offers `KW_BOARD`, `KW_BOARD_CHAIN`, `KW_SOC_CHAIN`; `load_range` and `<name>.bin` for its packer. A `.bin` exists only for an image that passed its gates.
 
@@ -3205,6 +3230,10 @@ commit: the three unsplit files `test_main.c test_fs.c test_sched.c` are linked 
 seven suites through `cmake/script/run_suite.cmake` as today. F replaces file and script. (3) The top-level file of 4.1 names files of later packages, and CMake stops at a missing one.
 C creates each with one comment line, and its owner fills it: `cmake/kw_test.cmake` (F), `tests/build/CMakeLists.txt` and `tests/target/CMakeLists.txt` (G), `boot/CMakeLists.txt` (boot
 area). `cmake/nested.cmake` and `cmake/module.cmake` exist since stage 1: C changes in them only what the set handle requires; H and F6 rewrite them.
+
+**Changes of the integration review (OP) to what is built already**, for the integrator, one commit each. (1) Defaults of `KW_CFG_FW`, `_SHELL`, `_FS`, `_MODULES` to 0 (OP-06, IP-9), and in the same commit the `CONFIG` lines of
+`smp_demo` (`FW`), `modhost` (all four) and of every image or set of `tests/` that lists one of these components and is not pinned by `KW_PROFILE_TEST`, the list `on` of the `chk_*` sets, and `doc/OPTIONS.md`, `doc/SIZES.md` made again. (2) The identity
+numbers in `kw_autoconf.h`, `KW_BOARD_BOOT_CPU_ACCEPT`, the refusal of a foreign chip id in `KW_BOARD_BOOT_ALSO` (OP-04, OP-12; its test in `test_build_image_file.py` names two foreign chips today). (3) The check of `kw_add_objects()` for `boot` and `crc` (OP-03).
 
 **Proof of C.** `kw_add_image()` takes a temporary argument `LEGACY_LINKER_SCRIPT <file>`, the flags are those of stage 1 (no `-fno-common`, no path map; link only `-nostartfiles -Wl,--gc-sections`), and `smp_demo` keeps `board_stub.c` and `link.ld`.
 Then `objcopy -O binary` of the new image is identical to the one of the F1 tree built with the same options. Tried here on the prototype, both sides compiled with one configuration:

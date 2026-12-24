@@ -12,7 +12,8 @@ on-chip code of section 4 compiled for Cortex-M0 and Cortex-M3 with `-Os -Wall -
 conversion of the log macros and the claim model of 4.3; `check/` the experiments of the adversarial check, cited as
 [X check] with the number of the finding), [E] estimate, [A] assumed. This is the revision after that check (findings SY-01
 to SY-46). C that changed in the revision and was NOT compiled again carries [R]; the sizes of sections 5 and 7 are those
-of the sketch before the revision. Sizes are bytes, "x / y" = Cortex-M0 / Cortex-M3.
+of the sketch before the revision. (OP-nn) marks a change of 2026-12-24, 15:40, from the review of start, update, build and operation
+together; C changed there was not compiled on the chip side either. Sizes are bytes, "x / y" = Cortex-M0 / Cortex-M3.
 Paths are relative to `kw-rtos/` unless they start with `kw-rom/`, `kw-bl1/`, `release/`, `chain-test/` or `docs/`.
 
 ## 0. Three projects: what belongs where
@@ -130,7 +131,7 @@ in Python as `west` has (nothing to put in them while the probe is unknown).
 **D13. Version in one committed header; identity = 28-byte block + the linker's build id.** `include/kw/kw_version.h`
 holds the three numbers of kw-rtos; tools read it with a regular expression, C includes it. Every image built with
 `KW_CFG_IMAGE_INFO` carries `struct kw_image_info` (kw-rtos version, image version of the boot header, source id, chip and
-board id, CPU kind, tick rate) directly followed by the GNU build-id note (`-Wl,--build-id=sha1`, 20 bytes). The linker
+board id of the BUILD, CPU kind, tick rate) directly followed by the GNU build-id note (`-Wl,--build-id=sha1`, 20 bytes). The linker
 computes the id over the finished image, so ELF, `.bin`, `.img`, the crash record and the log all carry the same id
 without a second link pass; `readelf -n` shows it (Linux convention); the host finds it in a raw image by the 16 fixed
 bytes of the note header [X e1]. The id covers the debug sections, therefore identical bytes need `-ffile-prefix-map`
@@ -144,8 +145,10 @@ separated by commas, numbers in lower-case hex without leading zeros, at most on
 field, then `*` and the low 16 bits of the CRC-32 of the characters between `$` and `*`, as four hex digits, then a line
 feed, which a carriage return may precede (the shell's text output adds one). Types: `V` identity, `L` `H` `O` log, `S`
 `N` status, `C` crash record, `X` transfer, `T` conformance item. Such a line is recognised and checked in the middle of
-shell output or a pasted bug report. Every producer writes a line with ONE call of the stream's write function (R-SH-2),
-so lines of two threads do not mix on a console; on a stream that only has a byte function a log line may land inside
+shell output or a pasted bug report. Every producer writes a line with ONE call of the stream's write function (R-SH-2), which on
+the console is one call of `kw_serial_write_atomic()` (OP-07; bus-class 3.3): lines of two threads do not mix. (A plain
+`kw_serial_write()` of more than 16 bytes is cut every 16 bytes since 13:25, and a log line and a status line would destroy each
+other.) A program that writes to the console with `write(1, ...)` may still damage a line; the host counts it. On a stream that only has a byte function a log line may land inside
 another line: the host then reads the inner line and counts the outer one as damaged (4.1), and the commands that need a
 complete answer ask again (4.8).
 Component `mline`: 367 / 381 B [X]. Rejected: binary frames (a terminal shows garbage, a text console cannot be shared);
@@ -162,7 +165,8 @@ prints the arguments in hex and either the string as it is (`KW_CFG_LOG_TEXT=1`,
 dictionary number (default: the strings stand in an ELF section that is not loaded, 0 bytes in the image; `kw log`
 resolves them with the ELF found by build id). When the ring is full the OLDEST record is overwritten and counted
 (`$KO`), so the ring always holds what happened last, like Linux `printk`; with `KW_CFG_LOG_KEEP` it lies in `.kw_noinit`
-and survives a warm reset (Linux `ramoops`). Measured: core 788 / 766 B, a call site with one argument 15 B, `lost`
+and survives a warm reset (Linux `ramoops`), for the same image only (OP-21): another image has its ring elsewhere (the reason of
+D17), so what a trial image logged is not readable by the image that follows; its crash record is. Measured: core 788 / 766 B, a call site with one argument 15 B, `lost`
 counter 16 bit [X]. Rejected: formatted text on the chip (a `printf` core does not exist in `lib/`, about 600 B [E], and
 every string in the image); one ring per core (RAM times cores); dropping the newest record (the ring would hold the
 beginning of a fault, not its end); a drain thread of its own (a stack).
@@ -204,18 +208,23 @@ with one byte store; a periodic kernel timer looks at every client, feeds the ha
 and names the first missing client in the crash record. No thread and no stack are needed, and a client is identified
 although the hardware only knows "not fed". If the tick itself dies, nobody feeds and the hardware resets: a watchdog
 reset after which `$KS,up` shows no record of the run before (record age other than 1, 3.2) means "interrupts were masked
-or the tick stopped". Rejected: the feeder thread of
+or the tick stopped". In a trial start with a running watchdog supervision starts only after the confirmation (OP-10,
+boot-firmware F13): that watchdog is the deadline of the trial, and a kernel timer that fed it would let an image that hangs outside
+its clients run unconfirmed for ever. Rejected: the feeder thread of
 `KW_CFG_WDT_SERVICE` as the supervisor (it proves one priority runs, names nobody, costs a stack); checking deadlines in
 each client (cannot detect a thread that never runs). Cost: 414 / 386 B, 8 B per client + one timer [X].
 
 **D19. Recovery is a table from cause to action, and escalation is counted in retained RAM.** Actions: halt, kill the
 thread, unload the module, reset. With `KW_CFG_RECOVERY` the subsystem owns `kw_fault_hook()` and `kw_fatal_hook()`; the
-default table unloads a module whose OWN thread faulted while it held no mutex, and resets on everything else. Module
+default table unloads a module whose OWN thread faulted while it held no mutex, and resets on everything else. "Own" is what the loader
+says (`kw_mod_thread_base()`): `main()` of a program and its pthreads count, although they start in firmware functions (IP-3). A fault of an ISOLATED program ends that program without this
+table (posix-isolation D29) and is recorded only. Module
 code that faults in a thread of the firmware (the usual case of a driver module, mostly under the device mutex) resets:
 killing such a thread leaves its mutexes locked, and the unload would wait for them for ever (shared 10:50 point 11). ONE
 function turns cause, policy, what the fault allows and the level into the final action, the level last (4.4). `HALT`
 means for every cause: the failing core stops with interrupts masked. A byte beside the crash record counts abnormal
-starts in a row: from `KW_CFG_RECOVERY_SAFE_AFTER` (3) on the firmware asks for a start without modules, from
+starts in a row: from `KW_CFG_RECOVERY_SAFE_AFTER` (3) on, the safe level, the loader skips its start list (it asks
+`kw_recovery_level()`; no boot request is written, OP-20), from
 `_HALT_AFTER` (6) on it stops resetting ITSELF and `kw_sup_start()` neither starts nor feeds the hardware watchdog, so a
 crash loop ends with a system that still answers on the console. A watchdog that a loader started or that cannot be
 stopped still resets a halted system (chip fact, section 10 question 15): the loop then goes on at the watchdog's pace,
@@ -293,6 +302,7 @@ scripts/kwelf.py                     C  + notes, symbol by address, bytes of a s
 scripts/kwsize.py                    C  .kw_crash -> noinit; .kw_info, .note.gnu.build-id -> rodata; all three accounted
                                         without an input object, as .kw_boot_share is; paths in size.json relative to the tree
 scripts/kwemu/__main__.py            N  built-in runner: python3 scripts/kwemu ELF --dt JSON (3.6)
+scripts/kwemu/bootstub.py            N  writes the information block before every start (boot-firmware F14; its package W1b)
 scripts/kwemu/devices.py             C  console of the emulator: receive data register and status register (R-AL-1)
 dts/bindings/none/emu_console.json   C  names the driver kw_emu_console
 drivers/serial/kw_emu_console.c      N  serial class driver of the emulator's console (about 60 lines); only where the node exists
@@ -314,6 +324,9 @@ lib/utils/kw_mline.c                 N    component mline (line in lib/utils/CMa
 subsys/diag/CMakeLists.txt           N    component diag: every source by SOURCES_IF of its option
 subsys/diag/kw_diag.c                N    kw_diag_init()
 subsys/diag/kw_ident.c kw_log.c kw_crash.c kw_sup.c kw_recovery.c kw_status.c kw_diag_shell.c kw_xfer.c   N
+subsys/diag/diag.gates               N    four `deny` lines (OP-24): kw_log_write (variadic, has no gate form), kw_sup_register,
+                                        kw_sup_checkin, kw_sup_unregister: an isolated program neither writes the firmware's log
+                                        nor registers a supervision client
 (no export file)                          kw_log_write, kw_sup_register, kw_sup_checkin, kw_sup_unregister carry the export line
                                         beside their definition (shared 11:20 point 6; notation of the modules area)
 tests/port/CMakeLists.txt            N    images port_conf, port_drv (target trees); host test area `port`
@@ -441,7 +454,7 @@ uint32_t kw_mline_end(struct kw_mline *m);
                                        word in [base, base + 1 MiB) is a dictionary number. The value is an OPTION
                                        (int without suffix, default 0xFFF00000): header, linker template and host
                                        read the same number; a chip with memory there sets another one in soc.cmake */
-#define KW_LOG_FMT_GONE  1u         /* the string no longer exists (module unloaded, other image after a reset) */
+#define KW_LOG_FMT_GONE  1u         /* the string no longer exists: its module was unloaded, also before a warm reset */
 #define KW_LOG_FMT_BOOT  2u         /* start marker; arguments: kw_build_word(), reset reason */
 /* A source may lower its own limit: #define KW_LOG_LEVEL 2 before this include. In a module (KW_MODULE_BUILD)
  * the limit is KW_LOG_LEVEL alone (default 0) and the strings are loaded with the module. */
@@ -503,13 +516,14 @@ void kw_log_kick(void);
 /* Give every record that is still in the ring, oldest first, as `$KH` lines to out (history, also of the run
  * before a warm reset with KW_CFG_LOG_KEEP). Consumes nothing. Returns the number of lines. Thread. */
 uint32_t kw_log_dump(void (*out)(void *ctx, const char *line, uint32_t len), void *ctx);
-/* Weak. Where lines go: default kw_serial_write(KW_DT_CONSOLE, line, len); nothing without a console.
+/* Weak. Where lines go: default kw_serial_write_atomic(KW_DT_CONSOLE, line, len); nothing without a console.
  * Called by kw_log_flush() only, in its context (thread or boot), one whole line per call; may block. */
 void kw_log_output(const char *line, uint32_t len);
 /* Weak. 1 when kw_log_output() can work now; default: the console device is ready (one byte read). Called by
  * kw_log_flush() and by kw_log_kick(): any context; must not block and must not take a lock. */
 int kw_log_can_output(void);
-/* Unload protocol of modules: format strings inside [lo, hi) become KW_LOG_FMT_GONE. Thread. */
+/* Unload protocol of modules, step 6 (shared 16): format strings inside [lo, hi) become KW_LOG_FMT_GONE. Returns when a
+ * flush that took a record before has put its line out: afterwards nobody reads the range. Thread; may sleep. */
 void kw_log_purge_range(uintptr_t lo, uintptr_t hi);
 
 /* ---- include/kw/counters.h (KW_CFG_COUNTERS): named event counters without registration ---- */
@@ -540,7 +554,7 @@ extern uint32_t __kw_cnt_start[], __kw_cnt_end[];
 #define KW_CRASH_F_THREAD     0x02u /* thread code, not a handler */
 #define KW_CRASH_F_OVERFLOW   0x04u /* the thread ran out of stack (no stack excerpt is taken) */
 #define KW_CRASH_F_RECOVER    0x08u /* killing the thread was possible */
-#define KW_CRASH_F_TRIAL      0x10u /* the image ran on trial (fw_how == 2) */
+#define KW_CRASH_F_TRIAL      0x10u /* a stage ran on trial (fw_how or bl1_how == 2) */
 #define KW_CRASH_F_LATER      0x20u /* not the first crash of its run: it replaced the record of a survived crash */
 #define KW_CRASH_NEW          0x5243574Bu   /* "KWCR": a record nobody stored yet */
 #define KW_CRASH_SAVED        0xADBCA8B4u   /* ~KW_CRASH_NEW, every bit differs: copied to the crash partition */
@@ -619,14 +633,16 @@ int kw_crash_sync(void);
 /* ---- include/kw/supervise.h (KW_CFG_SUPERVISE) ---- */
 /* Start supervision: a kernel timer every period_ms (1..60000). wdt: the watchdog to start and feed while no
  * client is late, or NULL (supervision without hardware watchdog). KW_OK; KW_EINVAL: period, or the time-out
- * of wdt is known and below 3 periods; KW_EBUSY: started already; else the result of kw_wdt_start(). Thread
+ * of wdt is known and below 3 periods; KW_EBUSY: started already; KW_EPERM: wdt is not NULL and this start is a
+ * trial whose watchdog runs (kw_wdt_trial_hold()): confirm first; else the result of kw_wdt_start(). Thread
  * or boot (the timer runs once the kernel does). A firmware whose loader may have armed the watchdog calls
  * it in main() between kw_dev_init(0), which probes every watchdog, and kw_kernel_start(): kw_dev_init(1) can
  * last longer than the time-out (bus-class 4.13; INT-03). Do not also use kw_wdt_service_start(). At recovery level
  * KW_RECOVERY_LAST the watchdog is neither started nor fed (D19); the result is KW_OK all the same. */
 int kw_sup_start(const struct kw_device *wdt, uint32_t period_ms);
 /* Add a client that must check in at least every timeout_ms (rounded up to periods, 1..255 periods). name: a
- * string that stays valid; it goes into the crash record. Returns the id (0..KW_CFG_SUP_CLIENTS - 1);
+ * string that stays valid; it goes into the crash record. A module passes a string that lies in the module, else the
+ * purge of its unload does not find the client. Returns the id (0..KW_CFG_SUP_CLIENTS - 1);
  * KW_EINVAL; KW_ENOSPC (a negative value is no id). Thread, after kw_sup_start(); several threads may register
  * at the same time. The first check-in is due one time-out from now, never earlier. */
 int kw_sup_register(const char *name, uint32_t timeout_ms);
@@ -635,7 +651,8 @@ int kw_sup_register(const char *name, uint32_t timeout_ms);
 void kw_sup_checkin(int id);
 /* Remove a client (before a long planned pause, before a module ends). KW_OK; KW_EINVAL. Thread. */
 int kw_sup_unregister(int id);
-/* Unload protocol of modules: clients whose name lies in [lo, hi) are removed. Returns their number. Thread. */
+/* Unload protocol of modules, first call of step 4 and again in step 6 (shared 16): clients whose name lies in [lo, hi)
+ * are removed. Returns their number, which does not count as "alive". Thread. */
 uint32_t kw_sup_purge_range(uintptr_t lo, uintptr_t hi);
 /* Weak; called once, in the timer's context, after the record (KW_CRASH_SUPERVISION) was written and feeding
  * stopped. Default without KW_CFG_RECOVERY: nothing (the hardware watchdog resets); with it:
@@ -664,8 +681,8 @@ extern const struct kw_recovery_rule kw_recovery_rules[];
 /* Level of this run, fixed by kw_diag_init(). Any context. The application decides what it leaves out. */
 uint32_t kw_recovery_level(void);
 /* Apply the policy for a cause outside the CPU fault path (KILL and UNLOAD become RESET): notes the final
- * action in the record; RESET resets with kw_arch_reset() (from the safe level on it first asks for a start
- * without modules, KW_BOOT_REQ_NO_MODULES); HALT stops the calling core with interrupts masked. Does not
+ * action in the record; RESET resets with kw_arch_reset() (from the safe level on the loader skips its start list,
+ * because it asks kw_recovery_level()); HALT stops the calling core with interrupts masked. Does not
  * return. Any context, also with the kernel lock held; takes no lock and calls nothing of the kernel. */
 void kw_recovery_act(uint32_t cause);
 /* A failure the application found itself: record (KW_CRASH_PANIC, reason, value), then the policy as
@@ -673,7 +690,8 @@ void kw_recovery_act(uint32_t cause);
  * Does not return. Any context. */
 void kw_recovery_panic(const char *reason, uint32_t value);
 /* With KW_CFG_RECOVERY the component defines kw_fault_hook() and kw_fatal_hook(); an application that wants its
- * own hooks leaves the option 0, calls kw_crash_capture() in its kw_fatal_hook() if it wants fatal errors recorded,
+ * own hooks leaves the option 0. With KW_CFG_USERSPACE it also defines kw_user_fault_hook() (kw/user.h): the fault of an
+ * isolated program is recorded with action KILL; the program ends by itself and the loader reaps it (IP-3). With the option 0 the application calls kw_crash_capture() in its kw_fatal_hook() if it wants fatal errors recorded,
  * and may call kw_crash_set_action() and kw_arch_reset() itself. */
 
 /* ---- include/kw/xfer.h (KW_CFG_XFER): checked blocks over a console (4.5) ---- */
@@ -717,7 +735,7 @@ log                every record still in the ring as $KH lines
 log <0..4>         run-time level
 crash              the record as $KC lines; KW_ENOENT when there is none
 crash clear        kw_crash_clear()
-reset              kw_boot_reset()
+reset              kw_boot_reset(); without KW_CFG_BOOT kw_arch_reset()
 xfer <command...>  runs <command>; the binary data it asks for comes in checked blocks (4.5)
 ```
 
@@ -727,11 +745,11 @@ line that goes through `kw_shell_puts()` gets the shell's CR before the LF, whic
 
 | Type | Fields after the type | Meaning |
 |---|---|---|
-| `V` | kw_version, image_version, id_hi, id_lo, source_id, flags, chip << 16 \| board, cpu, tick_hz | identity; id_hi and id_lo print as the first 16 hex digits of the build id |
+| `V` | kw_version, image_version, id_hi, id_lo, source_id, flags, chip << 16 \| board, cpu, tick_hz | identity of the BUILD; id_hi and id_lo print as the first 16 hex digits of the build id. Chip and board are constants of the image: what the device is stands in `$KS,boot` (OP-09) |
 | `L`, `H` | tick, core << 4 \| level, argument 0 .., format | log record. `L`: output as it happens, tick in full. `H`: from `log`, may repeat an `L`; its tick is the 23 stored bits only (the clock of a run before a reset is gone), records come in order and a start marker (format 2) begins each run. format = the string in quotes, or a number: dictionary address, 1 gone, 2 start marker |
 | `O` | n | n records were overwritten before they were output |
 | `S` | `up`, tick, cores online, fault count, abnormal starts in a row, crash record (0 none, 1 new, 2 saved), age of the record (0 this run, 1 the run before, .. 127), recovery level | one per `status` |
-| `S` | `boot`, rom, medium << 24 \| reset << 16 \| cores << 8 \| flags, bl1_slot << 24 \| bl1_how << 16 \| fw_slot << 8 \| fw_how, reject[0..3] as one number, bl1_version | information block (boot contract 5.2) |
+| `S` | `boot`, rom, medium << 24 \| reset << 16 \| cores << 8 \| flags, bl1_slot << 24 \| bl1_how << 16 \| fw_slot << 8 \| fw_how, reject[0..3] as one number, bl1_version, board id | information block (boot contract 5.2); `rom` = chip id << 16 \| ROM version. The last field is `kw_board_boot_id()`, what the updater compares; an image without `KW_CFG_UPDATE` leaves it out |
 | `S` | `core`, n, online, switches, ready, idle_ticks | per core |
 | `S` | `thr`, object, state << 16 \| prio << 8 \| cpu, stack size, stack never used, switches, run_ticks, "name" | per thread |
 | `S` | `dev`, index in `kw_devices[]`, address of the device object, state, last error (two's complement) | per device (`KW_DEV_*`). The chip holds no device names (shared 11:20 point 4, the table of /dev names is gone): the host names the object by its ELF symbol `kw_dev_<label>` |
@@ -821,7 +839,8 @@ and the note without an input object, else an image with the identity loses its 
 
 Link flag: `-Wl,--build-id=sha1` with `KW_CFG_IMAGE_INFO`, `-Wl,--build-id=none` without. `gen/kw_build_info.h` (made by
 `cmake/script/source_id.cmake` in every build, rewritten only when its text changes) defines `KW_SOURCE_ID`,
-`KW_SOURCE_FLAGS`, `KW_IMAGE_CHIP_ID`, `KW_IMAGE_BOARD_ID`; only `kw_ident.c` includes it.
+`KW_SOURCE_FLAGS`, nothing else; only `kw_ident.c` includes it. Chip and board id of the block are `KW_BOOT_CHIP_ID` and `KW_BOOT_BOARD_ID`
+of `kw_autoconf.h` (OP-04; boot-firmware 5), 0 when the chain sets none.
 
 ### 3.4 CMake: application outside the tree, runners, fixtures
 
@@ -922,7 +941,7 @@ Exit status of every command: 0 good; 1 the thing examined or built is wrong; 2 
 | `version` | `[FILE...]` | version of kw-rtos; for an ELF, `.img` or `.bin` its identity. 1: no identity found | none |
 | `release` | `BOARD...` \| `--family BASE`; `--image-version N [--image NAME]... [-o DIR] [--notes FILE] [--allow-dirty] [--allow-placeholder] [--skip-tests] [--once] [--sign-cmd CMD --sig-size N] [-j N] [--dry]` | 4.7. Images: every `--image`; without it all images of the application (`--app`). 2: in the tree without `--image`, or no `--image-version` | the release directory |
 | `send` | `LINK FILE -- COMMAND...` | `xfer COMMAND` on the device, serves the blocks, prints the result | none |
-| `update` | `LINK IMAGE [--type fw\|bl1] [--trial SEC] [--confirm] [--mirror] [--raw]` | 4.6 | none |
+| `update` | `LINK IMAGE [--type fw\|bl1] [--downgrade] [--force] [--trial SEC] [--confirm] [--mirror] [--raw]` | 4.6 | none |
 | `log` | `LINK \| --file F; [--elf E]... [--release DIR]... [--history] [--json]` | formatted records; with a LINK it sends `version` first (the `$KV` names the ELF), `--history` then sends `log` | none |
 | `status` | `LINK [--watch SEC] [--elf E] [--json]` | tables; with `--watch` load per core and thread | none |
 | `crash` | `LINK \| --file F \| --area F; [--elf E]... [--release DIR]... [--clear] [--json]` | 4.8. 1: no record, damaged, or no ELF with its build id | none |
@@ -935,7 +954,9 @@ Exit status of every command: 0 good; 1 the thing examined or built is wrong; 2 
 kwcheck.py port --build DIR --image NAME --contract FILE [--base-build DIR] [--strict] [-o port-check.json]
 kwcheck.py port-probe --contract FILE --autoconf kw_autoconf.h --arch NAME -o probe.c --map probe.map
 kwbuild.py ... [--source DIR]       # an application: cmake -S DIR, trees DIR/build/<board>[-make]
-python3 scripts/kwemu ELF --dt devicetree_generated.json [--cores N] [--steps N] [--warm-resets N] [--fill 0xA5]
+python3 scripts/kwemu ELF --dt devicetree_generated.json [--cores N] [--steps N] [--warm-resets N] [--fill 0xA5] [--chip-id N] [--no-bootinfo]
+        # before every start bootstub.py writes the information block (reset reason 1, after a reset of the firmware 4) and treats the
+        # request as the ROM does; --chip-id: chip id of the block (default 0x4B7F); --no-bootinfo: the fill pattern stays ("no loader")
         # console of the emulated chip (data, receive and status register, R-AL-1) <-> standard input / output. Status: the exit code the firmware wrote; 124 step limit; 125 emulator error
 python3 release/kwrelease.py assemble -o OUT --fw DIR... [--bl1 FILE|DIR]... [--rom FILE|DIR] [--rom-version N]
         [--chip FILE.json] [--gate 'COMMAND']... [--name NAME]
@@ -984,8 +1005,8 @@ lacks, and for every devicetree name of the table that the generator's list of p
 | Layer | Items |
 |---|---|
 | arch | `kw_arch_irq_save` `_irq_restore` `KW_ARCH_KEY_UNMASKED` `kw_arch_core_id` `_in_isr` `_pend_switch` `_ipi` (cores > 1) `_cpu_relax` `_mb` `kw_arch_load` `_store` `_cycles_local` `_cycles_to_us` `_clock_ticks` `_alarm_set` (tickless) `_clock_skip` `_idle` `_busy_wait` `_time_us` `_stack_init` `_start` `_start_secondaries` `_irq_enable` `_irq_disable` `_irq_sync` `_code_sync` `_dcache_clean` `_dcache_invalidate` `_reset`; `KW_ARCH_STACK_ALIGN` `_STACK_MIN_WORDS` `_CACHE_LINE` `_BUSY_CYCLES_MIN`; optional `KW_ARCH_SWITCH_HOOK`; start rules: vector word 0 / 1, entry with interrupts masked, `.data` copied, `.bss` and `.kw_shared` cleared, `.kw_noinit` and the crash area untouched, relay table on a CPU without vector base register |
-| soc | files `soc.cmake` `kw_soc.h` `soc.dtsi`; `kw_soc_core_id()` or `KW_SOC_CORE_ID_FROM_MSP`; `kw_soc_core_id_asm`; `kw_soc_ipi_send` `_ipi_ack` (Arm, cores > 1); `kw_soc_synclock_try` `_release` (SYNCLOCK); `KW_SOC_HAS_GLOBAL_MONITOR` `_MPU` `_SHARED_COUNTER`; `kw_soc_clock_ticks` `kw_soc_alarm_set` (tickless on Arm); optional `kw_soc_clock_start` (arch-locks 4.7; INT-02); `kw_soc_early_init` `kw_soc_core_init` `kw_soc_core_release` `kw_soc_vector_remap` (REMAP) `kw_soc_irq`; `kw_soc_rollback_get` `_raise` (`KW_CFG_BOOT_ROLLBACK`); errata, as `KW_SOC_ERRATUM_*` macros with the revisions they apply to or as `kw,erratum-*` devicetree flags; devicetree: `/cpus`, `/chosen` `kw,rom` `kw,code-ram` `kw,data-ram` `kw,irq-lines` `kw,loader-ram-size` (fact `KW_DT_LOADER_RAM_SIZE`, shared 10:55 point 1); with `KW_CFG_BOOT`: `KW_BOARD_BOOT_CHIP_ID`, `KW_BOARD_BOOT_CPU_ACCEPT` |
-| board | files `board.cmake` `board.dts` `budgets.conf`; `KW_SOC` `KW_CPU_DEFAULT`; `/chosen/stdout-path` (level 1); `kw_board_clock_init` (`KW_CFG_BOARD_CLOCK_INIT`); `KW_BOARD_BOOT_BOARD_ID`, `kw_board_boot_id`; partitions with `kw,index` 1 to 4 at the places of boot contract 3 (level 4); optional `port_fixture.h`, runners |
+| soc | files `soc.cmake` `kw_soc.h` `soc.dtsi`; `kw_soc_core_id()` or `KW_SOC_CORE_ID_FROM_MSP`; `kw_soc_core_id_asm`; `kw_soc_ipi_send` `_ipi_ack` (Arm, cores > 1); `kw_soc_synclock_try` `_release` (SYNCLOCK); `KW_SOC_HAS_GLOBAL_MONITOR` `_MPU` `_SHARED_COUNTER`; `kw_soc_clock_ticks` `kw_soc_alarm_set` (tickless on Arm); optional `kw_soc_clock_start` (arch-locks 4.7; INT-02); `kw_soc_early_init` `kw_soc_core_init` `kw_soc_core_release` `kw_soc_vector_remap` (REMAP) `kw_soc_irq`; `kw_soc_rollback_get` `_raise` (`KW_CFG_BOOT_ROLLBACK`); errata, as `KW_SOC_ERRATUM_*` macros with the revisions they apply to or as `kw,erratum-*` devicetree flags; devicetree: `/cpus`, `/chosen` `kw,rom` `kw,code-ram` `kw,data-ram` `kw,irq-lines` `kw,loader-ram-size` (fact `KW_DT_LOADER_RAM_SIZE`, shared 10:55 point 1); with `KW_CFG_BOOT`: `KW_BOARD_BOOT_CHIP_ID`, optional `KW_BOARD_BOOT_CPU_ACCEPT` (kind names; default the kind of the build) |
+| board | files `board.cmake` `board.dts` `budgets.conf`; `KW_SOC` `KW_CPU_DEFAULT`; `/chosen/stdout-path` (level 1); `kw_board_clock_init` (`KW_CFG_BOARD_CLOCK_INIT`); `KW_BOARD_BOOT_BOARD_ID`, `kw_board_boot_id`; with `KW_CFG_UPDATE`: partitions with `kw,index` 3 and 4, and 1 and 2 where the BL1 is updated, at the places of boot contract 3 (level 4; the compiler checks the places); optional `port_fixture.h`, runners |
 | rules | section 4.9 |
 
 ### 3.8 Port results
@@ -1074,15 +1095,16 @@ The hand-written part of the runbook; its decode tables are generated (D22). LIN
 
 | Symptom | Commands | What the fields say | Action |
 |---|---|---|---|
+| The device resets once, seconds after an update was confirmed | `kw status`: reset reason watchdog, no record | supervision was started before the confirmation and got `KW_EPERM`: nobody took the watchdog of the trial over | confirm first, then `kw_sup_start()` |
 | The device resets again and again | `kw status LINK`, `kw crash LINK --release DIR` between two resets | `$KS,up`: abnormal starts n, recovery level; a record of age 1 is the crash of the run before | repair by the record. n >= 3: modules were left out; n >= 6: the next failure halts. The count ends with `kw_crash_healthy()`, a power cycle or a clean reset |
 | A watchdog reset and no record of the run before | `kw status` (`$KS,boot` reset reason, `$KS,up` record 0 or age above 1); `kw log --history` with `KW_CFG_LOG_KEEP` | interrupts were masked too long or the tick died (D18); nobody could write a record | the last log lines of that run show where; look for a masked section, not for a longer time-out |
 | A reset by supervision | `kw crash`: cause 5, name = the client | the client did not check in within its time-out | `$KS,thr` of that thread (state, priority, run ticks from `--watch`): blocked, starved or dead |
 | The console answers but the application stands (halt at the last level) | `kw status`: recovery level 2, n >= 6 | escalation ended in a halt; the record is in RAM | `kw crash`; after the repair `crash clear`, then `reset` or a power cycle |
 | A module vanished | `kw crash`: cause 2, action 2 (unloaded) or 3 (reset); `kw log` | fault in module code; `KW_CRASH_F_LATER` on a newer record says an earlier one was replaced | the record's `pc` with the module's ELF; action 3 means the fault was in a firmware thread or under a mutex |
-| An update is refused | text of `kw update`; `kw status`: `$KS,boot` reject codes of the four slots | reject code by the generated table (boot contract 2.3; 0x17 = built for another chip or board) | `kw version FILE` against the `$KV` of the device |
+| An update is refused | text of `kw update`; `kw status`: `$KS,boot` reject codes of the four slots | reject code by the generated table (boot contract 2.3; 0x17 = built for another chip or board); `KW_EPROT`: the slot is write-protected in the flash chip | `kw version FILE` against chip and board id of `$KS,boot` (not of `$KV`, which names the build); open the range (boot-firmware 4.2) |
 | A trial came back | `kw update --trial` ends with status 1; `kw crash` | the old build id (or old `bl1_slot`) runs again; a record with `KW_CRASH_F_TRIAL` is the crash of the NEW image | decode with the release directory of the new image |
 | A transfer does not finish | text of `kw send` / `kw update`; the last `$KX,n,0,r` | r = `KW_ETIMEOUT`: the line loses bytes (the block fell to 16); another r: the command refused the data | lower baud rate, an 8-bit clean path; `--raw` for a firmware without `xfer` |
-| The log shows numbers or `<string gone>` | `kw log --release DIR` | no ELF with the build id of the `$KV` or start marker before the record; 1: module unloaded or another image | give the release directory of that build id |
+| The log shows numbers or `<string gone>` | `kw log --release DIR` | no ELF with the build id of the `$KV` or start marker before the record; 1: the module was unloaded | give the release directory of that build id |
 | `--- n records lost ---` | `kw log` | the ring was overwritten before it was output | larger `KW_CFG_LOG_RING`, lower level (`log 2`), faster console |
 | A thread is close to its stack end | `kw status`: `$KS,thr` stack never used | bytes that were never written since the start | raise the stack; under 64 bytes left is urgent |
 | High load, a thread never runs | `kw status --watch 2` | load per core and thread from two samples | priorities, a loop without a wait |
@@ -1098,15 +1120,15 @@ the place in kw-rtos and what catches a difference.
 
 | Number (boot contract) | In kw-rtos | A difference is caught by |
 |---|---|---|
-| chip id, CPU kinds the chip accepts | `KW_BOARD_BOOT_CHIP_ID`, `KW_BOARD_BOOT_CPU_ACCEPT` (SoC layer) | `release/kwrelease.py assemble` (matrix), reject code 0x17 in the chain test |
+| chip id, CPU kinds the chip accepts | `KW_BOARD_BOOT_CHIP_ID`, `KW_BOARD_BOOT_CPU_ACCEPT` (SoC layer); in C `KW_BOOT_CHIP_ID`, `KW_BOOT_CPU_ACCEPT` | `release/kwrelease.py assemble` (matrix), reject code 0x17 in the chain test |
 | board id | `KW_BOARD_BOOT_BOARD_ID` (board layer) | the same |
 | ROM base and size | `/chosen` `kw,rom` in `soc.dtsi` | `mem.overlap`; chain test |
 | code RAM base and size, loader area at its end | `kw,code-ram`, `kw,loader-ram-size` | `mem.loader`, the `ASSERT` of the linker template; chain test |
 | data RAM base and size, shared block at its base, loader data area (last 4096 bytes) | `kw,data-ram`; the constants of the start code and of 3.3 | `mem.share`, `mem.retain`; `boot.info` and `crash.retain` of the conformance run |
 | number of cores | `/cpus` | `smp.online`; `chain.info` |
-| places of the four slots on the boot medium | partitions with `kw,index` 1 to 4 in `board.dts` | `chain.slots`; chain test |
-| clock the loaders leave behind | `kw_board_clock_init()` or `kw_boot_clock_ready()` | `tick.rate`, `time.busy_wait` |
-| watchdog that guards a trial (`wdt_s`, boot-firmware 3.3) | devicetree node of the watchdog | `wdt.feed`; chain test |
+| places of the four slots on the boot medium | partitions with `kw,index` 1 to 4 in `board.dts` | the static assertions of `kw_update.c` in an image with `KW_CFG_UPDATE`; `chain.slots`; chain test |
+| clock the loaders leave behind | `kw_board_clock_init()`, which runs at every start; a board without it: `KW_CFG_CPU_HZ` against `clk_hz` of the block (fatal 6) | `tick.rate`, `time.busy_wait` |
+| watchdog that guards a trial (`wdt_s`, boot-firmware 3.3) | devicetree node of the watchdog; nothing feeds it before the confirmation (boot-firmware F13) | `wdt.feed`; chain test |
 
 
 Order for a new chip: (1) fix the numbers of the boot contract for the chip; (2) kw-rom: `chips/<chip>/`, its tests,
@@ -1204,8 +1226,8 @@ uint32_t kw_log_flush(void)
     uint32_t key, lost, got, done = 0;
     if (!kw_log_can_output()) { return 0u; }    /* nothing consumed, kw_log_pending stays set: the next kick tries again */
     key = kw_spin_lock(&kw_log_lock);
-    got = kw_log_draining;
-    kw_log_draining = 1;
+    got = kw_log_drainer != NULL;               /* (OP-08) who outputs: its thread, in boot context the control block */
+    if (!got) { kw_log_drainer = kw_thread_self() != NULL ? (const void *)kw_thread_self() : (const void *)c; }
     kw_spin_unlock(&kw_log_lock, key);
     if (got) { return 0u; }
     for (;;) {
@@ -1213,14 +1235,25 @@ uint32_t kw_log_flush(void)
         lost = c->lost;
         c->lost = 0;
         got = log_take(c, &c->tail, rec);
-        if (got == 0u) { kw_log_pending = 0; kw_log_draining = 0; }     /* in the same critical section */
+        if (got == 0u) { kw_log_pending = 0; kw_log_drainer = NULL; }   /* in the same critical section */
         kw_spin_unlock(&kw_log_lock, key);
         if (lost != 0u) { kw_mline_begin(m, 'O'); kw_mline_hex(m, lost); kw_log_output(m->buf, kw_mline_end(m)); }
         if (got == 0u) { return done; }
         kw_log_output(m->buf, log_line(m, 'L', rec));
+        kw_log_drained++;                       /* a byte: the string of this record is not read any more */
         done++;
     }
 }
+void kw_log_purge_range(uintptr_t lo, uintptr_t hi)     /* step 6 of an unload: no thread of the range is left (OP-08) */
+{
+    uint32_t key = kw_spin_lock(&kw_log_lock);
+    uint8_t seen = kw_log_drained;
+    (void)log_walk(&kw_log_ctl, lo, hi, 0);     /* format strings of the range -> KW_LOG_FMT_GONE */
+    if ((uintptr_t)kw_log_drainer - lo < hi - lo) { kw_log_drainer = NULL; }    /* a thread of the module that was ended while
+                                                 * it output (KW_CFG_LOG_SYNC): nobody else would ever output again */
+    kw_spin_unlock(&kw_log_lock, key);
+    while (kw_log_drainer != NULL && kw_log_drained == seen) { (void)kw_thread_sleep(1); }
+}   /* the record a flush had taken before the marks is out; every later one is marked. One line at most, also under a full load */
 static uint32_t log_line(struct kw_mline *m, char type, const uintptr_t *rec)
 {
     uint32_t w0 = (uint32_t)rec[0], n = (w0 >> 25) & 7u, i, now = (uint32_t)kw_tick_get();
@@ -1238,16 +1271,17 @@ static uint32_t log_line(struct kw_mline *m, char type, const uintptr_t *rec)
 rec)` with a line buffer on its own stack. `log_walk(c, lo, hi, keep_inside)` goes from `oldest` to `head`: it returns 0
 if a length passes `head`, if more than the ring is used or if `tail` is no start of a record; a format that is no number
 and lies inside [lo, hi) (purge) or outside it (start) becomes `KW_LOG_FMT_GONE`. `kw_log_init(build, reason)`:
-with `KW_CFG_LOG_KEEP`, `lo` = `KW_DT_CODE_RAM_BASE`, `hi` = `__kw_code_free_start` if `c->build == build`, else `lo` (strings
-of another image are gone; dictionary numbers stay and are resolved with THAT image's ELF, named by the start marker
-before them); `if (c->magic != KW_LOG_MAGIC || !log_walk(c, lo, hi, 1))` all four indices become 0. Then `magic`, `build`,
+with `KW_CFG_LOG_KEEP` the ring is kept only when `c->magic == KW_LOG_MAGIC && c->build == build && log_walk(c, KW_DT_CODE_RAM_BASE,
+(uintptr_t)__kw_code_free_start, 1)`; else all four indices become 0 (OP-21: the ring of another image is not at this address, and one
+that is there by chance has dictionary numbers of another ELF). Then `magic`, `build`,
 the work item, and the start marker `{2 << 25 | 2 << 23, KW_LOG_FMT_BOOT, build, reason}` through `log_put()`.
 `kw_diag_init()` sets `kw_log_level` afterwards; until then every call returns at its first test. Every store of
 `log_put()` is written as `KW_LOG_STORE(lvalue, value)`, a plain assignment unless a test defines it (LG5 resets after
 each store). Data cache: with `KW_CFG_LOG_KEEP`, `kw_log_sync()` (internal: `kw_arch_dcache_clean()` over the control
-block, no lock) is called before every reset the firmware makes and at every crash seal; a reset the firmware does not
-make (hardware watchdog, reset pin) keeps only what the cache had written back, and a ring that `log_walk` then refuses
-is emptied.
+block, no lock) is called at every crash seal. A reset the firmware makes needs no call: `kw_arch_reset()` cleans the whole data
+cache (R-AL-1, OP-22), also for `kw_boot_reset()`, `kw_update_trial()` and the command `reset`, which know nothing of the log. A reset the
+firmware does not make (hardware watchdog, reset pin) keeps only what the cache had written back, and a ring that `log_walk` then
+refuses is emptied.
 
 Invariants. (1) Every change of the ring happens under `kw_log_lock` with interrupts masked; the lock is a leaf: nothing
 is called while it is held except `kw_core_id()`. (2) `oldest`, `tail`, `head` are starts of records and
@@ -1350,7 +1384,8 @@ static struct kw_crash_head *crash_open(uint32_t cause, uint32_t code, const kw_
     if (name == NULL && t != NULL) { name = t->name; }
     for (i = 0; name != NULL && i < 11u && name[i] != '\0'; i++) { h->name[i] = name[i]; }
     h->cause = (uint8_t)cause;  h->code = (uint8_t)code;  h->core = (uint8_t)kw_core_id();
-    h->flags = (uint8_t)((b != NULL && b->fw_how == KW_BOOT_HOW_TRIAL ? KW_CRASH_F_TRIAL : 0u) |     /* b: NULL without KW_CFG_BOOT */
+    h->flags = (uint8_t)((b != NULL && (b->fw_how == KW_BOOT_HOW_TRIAL || b->bl1_how == KW_BOOT_HOW_TRIAL) ?     /* OP-23 */
+                          KW_CRASH_F_TRIAL : 0u) |                      /* b: NULL without KW_CFG_BOOT */
                          (kw_crash_sealed ? KW_CRASH_F_LATER : 0u));
     h->action = 0xFFu;
     h->resets = (uint8_t)(kw_crash_resets() - kw_crash_counted);    /* a run counts once, however many records */
@@ -1479,7 +1514,8 @@ missing between `period` and `period + 1` timer runs after its registration or i
 first version registered with `seen = 0` and reported a client with a time-out of one period after 1 ms [X check, SY-14];
 without the lock two threads got the same entry in 19,980 of 20,000 simultaneous registrations, and a check-in with
 `KW_ENOSPC` as id wrote in front of the table [X check, SY-15].) `kw_sup_unregister()` and `kw_sup_purge_range()` clear the
-name under the same lock. `kw_sup_start()`: checks; unless the recovery level is `KW_RECOVERY_LAST`: `kw_wdt_start(wdt)`
+name under the same lock. `kw_sup_start()`: `wdt != NULL && kw_wdt_trial_hold()` -> `KW_EPERM` and nothing started (OP-10; the watchdog
+class asks `kw_boot_trial_pending()` and flag 2 of the block); the other checks; unless the recovery level is `KW_RECOVERY_LAST`: `kw_wdt_start(wdt)`
 and `kw_sup_wdt = wdt`; then `kw_timer_init()` + `kw_timer_start(&t, KW_MS(period_ms), KW_MS(period_ms))`.
 
 ```c
@@ -1513,13 +1549,11 @@ static void halt(void)                          /* does not return; calls nothin
 static void do_reset(uint32_t sync)             /* does not return */
 {
 #if KW_CFG_BOOT
-    if (kw_crash_resets() >= KW_CFG_RECOVERY_SAFE_AFTER) { (void)kw_boot_request(KW_BOOT_REQ_NO_MODULES, 0u); }
     if (sync && kw_drv_can_block()) { kw_boot_reset(); }        /* only kw_recovery_panic() from a thread */
 #else
     (void)sync;
 #endif
-    kw_log_sync();                              /* kept log to RAM (data cache); the crash area is clean already */
-    kw_arch_reset();
+    kw_arch_reset();                            /* cleans the data cache (R-AL-1): the kept log is in RAM */
 }
 static void finish(uint32_t a, uint32_t sync)   /* a is RESET or HALT; does not return */
 {
@@ -1544,12 +1578,15 @@ int kw_fault_hook(const kw_fault_info_t *info)                  /* strong defini
         base = kw_mod_base((const void *)(uintptr_t)info->pc);
         if (base != NULL) {
             cause = KW_CRASH_FAULT_MODULE;
-            own = can_kill && kw_mod_base(kw_thread_entry(info->thread)) == base && kw_recovery_victim == NULL;
+            own = can_kill && kw_mod_thread_base(info->thread) == base && kw_recovery_victim == NULL;      /* IP-3 */
             can_kill = own;                     /* module code in a thread of the firmware: never killed */
         }
 #endif
     }
     a = final_action(cause, can_kill, own);
+#if KW_CFG_MODULES                              /* the pin keeps the block until the work item has run (IP-3) */
+    if (a == KW_RECOVER_UNLOAD && kw_mod_ref(base, 1) != KW_OK) { a = final_action(cause, 0u, 0u); }     /* starting or going */
+#endif
     kw_crash_set_action(a);                     /* KILL, UNLOAD: survived, the record may be replaced later */
     if (a == KW_RECOVER_RESET) { do_reset(0u); }
     if (a == KW_RECOVER_HALT) { return KW_FAULT_HALT; }         /* the port then calls kw_fatal_hook(4): it stops */
@@ -1558,6 +1595,14 @@ int kw_fault_hook(const kw_fault_info_t *info)                  /* strong defini
 #endif
     return KW_FAULT_KILL_THREAD;
 }
+#if KW_CFG_USERSPACE
+void kw_user_fault_hook(const kw_fault_info_t *info, uint32_t slot)     /* strong definition, fault handler (IP-3) */
+{
+    (void)slot;                                 /* the program ends by itself (posix-isolation D29): no policy, no work item */
+    kw_crash_capture_fault(info);               /* cause KW_CRASH_FAULT_MODULE; KW_CRASH_FAULT if pc lies outside every module */
+    kw_crash_set_action(KW_RECOVER_KILL);       /* survived: the run leaves the ledger, as after an unload */
+}
+#endif
 void kw_fatal_hook(int code, kw_thread_t *thread)       /* any context, the kernel lock may be held: no kernel call */
 {
     if (code != 4) {                            /* 4: kw_fault_hook() has decided and noted; only stop */
@@ -1569,15 +1614,19 @@ void kw_fatal_hook(int code, kw_thread_t *thread)       /* any context, the kern
 }
 ```
 
-The work item calls `r = kw_mod_unload_base(kw_recovery_victim)` (request R-MS-1): the faulting thread, the module's own,
-was killed by the kernel on return from the hook and held no mutex, so the unload finds no thread of the module running
-and no lock that a dead thread keeps. `r` other than `KW_OK` (`KW_EBUSY`, `KW_ETIMEOUT`, a module still in `init()`): a
-half-dead module cannot stay; the item calls `finish(final_action(KW_CRASH_FAULT_FATAL, 0, 0), 1)`, which notes RESET
-(HALT at the last level) in the record of the module fault. Then `kw_recovery_victim = NULL`. A second module fault while
+The work item calls `r = kw_mod_unload_base(kw_recovery_victim)` (request R-MS-1; modules-symbols 3.1, 4.4): the faulting thread, the module's own,
+was killed by the kernel on return from the hook and held no mutex, so no lock stays with a dead thread. The hook has pinned the module and this call gives the pin back:
+without the pin the block could be gone before the item runs (the shell's `run`, which waits for the program, or the next prompt releases a program whose main thread is dead), or hold another module
+by then. The call also ends a program that somebody waits for: the waiter gets -128 (IP-3). The unload closes files in this work item, so the stack of the system work queue
+follows the rule of section 5. `r` other than `KW_OK` (`KW_EBUSY`, `KW_ETIMEOUT`, a module still in `init()`): a
+half-dead module cannot stay; the item calls `finish(final_action(KW_CRASH_FAULT_FATAL, 0, 0), 0)`, which notes RESET
+(HALT at the last level) in the record of the module fault. It does not sync storage (OP-16): the stack of the system work queue
+is not made for it, and a half-dead module may hold what a sync waits for. The unload itself runs there, too, and closes the files of
+the module: section 5 has the least stack (IP-3). Then `kw_recovery_victim = NULL`. A second module fault while
 a victim is pending resets (`own` is 0): one pointer is enough.
 
 What each caller may do. `kw_fault_hook()`, `kw_fatal_hook()`, `kw_recovery_act()` and the supervision timer reset with
-`kw_arch_reset()` only; storage is synced only by `kw_recovery_panic()` and the work item, where `kw_drv_can_block()` is 1.
+`kw_arch_reset()` only, and so does the work item; storage is synced only by `kw_recovery_panic()`, where `kw_drv_can_block()` is 1.
 The first version called `kw_boot_reset()`, which waits for storage mutexes, from `kw_fatal_hook()` with the kernel lock
 held and hung instead of resetting [X check, SY-05]; it called `kw_mod_base()` for every fault, which waits for itself
 when the fault hit inside the lock guard [SY-06]. A reset without sync may leave an eMMC in a fast mode: section 10
@@ -1588,7 +1637,8 @@ question 14.
 | CPU fault, not recoverable | KILL, UNLOAD or RESET | RESET |
 | CPU fault in firmware code, the thread holds no mutex | KILL or UNLOAD | KILL |
 | CPU fault in firmware code, the thread holds a mutex | KILL or UNLOAD | RESET |
-| CPU fault in module code, the module's own thread, no mutex, no unload pending | UNLOAD / KILL | UNLOAD / KILL |
+| CPU fault in module code, the module's own thread (`main()` of a program, its pthreads and a thread that it created included: IP-3), no mutex, no unload pending | UNLOAD / KILL | UNLOAD / KILL |
+| fault of an isolated program (`KW_CFG_USERSPACE`) | not asked | the program ends (posix-isolation D29); record with KILL (IP-3) |
 | CPU fault in module code, any other state | KILL or UNLOAD | RESET |
 | fatal error, supervision miss, panic | KILL or UNLOAD | RESET |
 | any | HALT | HALT: the core stops with interrupts masked, also for the fatal codes 1 to 3 (the hook never returns into a kernel whose stack overflowed), and a later `kw_fatal_hook(4)` changes nothing |
@@ -1599,8 +1649,9 @@ and returned from HALT [X check, SY-07]. `kw_diag_init()`: `n = kw_crash_boot(re
 KW_BOOT_RESET_LOCKUP)` (a normal reason without `KW_CFG_BOOT`); level = `LAST` if `n >= KW_CFG_RECOVERY_HALT_AFTER`,
 `SAFE` if `n >= KW_CFG_RECOVERY_SAFE_AFTER`, else `NORMAL`; `kw_recovery_ready = 1`.
 
-Escalation as it runs: crash 1, 2: record, reset. Third abnormal start in a row: level `SAFE`, the request for a start
-without modules was written before the reset; the application leaves out what it can. Sixth: level `LAST`: the next failure halts the failing core with the record in RAM; `kw_sup_start()` has not started the
+Escalation as it runs: crash 1, 2: record, reset. Third abnormal start in a row: level `SAFE`; the loader skips its start list,
+because it asks `kw_recovery_level()` (OP-20: also after three resets of the hardware watchdog, where nobody could have written a request);
+the application leaves out what it can. Sixth: level `LAST`: the next failure halts the failing core with the record in RAM; `kw_sup_start()` has not started the
 hardware watchdog in this run, so the halt lasts, and the console stays alive where the fault allows (other cores and
 their threads go on). On a chip whose watchdog runs from reset or was started by a loader the halt lasts one watchdog
 time-out and the loop goes on at that pace, each start counted (section 10 question 15). A fatal error BEFORE
@@ -1645,7 +1696,8 @@ int kw_xfer_get(const kw_shell_io_t *io, uint32_t off, uint8_t *buf, uint32_t le
     for (tries = 0; tries < 8u; tries++) {
         kw_mline_begin(&m, 'X');  kw_mline_hex(&m, off);  kw_mline_hex(&m, len);
         n = kw_mline_end(&m);
-        for (i = 0; i < n; i++) { io->putc(io->ctx, m.buf[i]); }
+        if (io->write != NULL) { io->write(io->ctx, m.buf, n); }        /* one piece on the console (OP-07) */
+        else { for (i = 0; i < n; i++) { io->putc(io->ctx, m.buf[i]); } }
         if (frame(io, off, buf, len) == KW_OK) { return KW_OK; }
         for (i = 0; i < 4096u && io->getc(io->ctx, KW_XFER_QUIET) >= 0; i++) { }      /* until the line is quiet */
     }
@@ -1678,13 +1730,18 @@ clean-up swallows at most 4096 bytes.
 
 ### 4.6 `kw update`
 
-1. `version` on the device: `$KV` (chip, board, running build id). Local check of the file with the functions of
-   `scripts/kwimg.py` (`verify` for that chip and board); refuse before anything is sent.
-2. `xfer update put fw|bl1 <size>`; serve the blocks; the result line of `update put` and `$KX,n,0,r`. `--raw`: the
-   two-prompt upload of the boot area (`kwimg.py send`) for a firmware without `KW_CFG_XFER`.
-3. Without `--trial`: done; print `update status`. With `--trial SEC` (1..255): send `update trial SEC`; the device resets.
-   Send `version` and `status` once per second for at most SEC + 30 s (a trial image that hangs comes back only after
-   its SEC seconds).
+1. `version` and `status` on the device. `$KV` gives the build id that runs and nothing else: its chip and board are those of the BUILD,
+   and a board that runs an image of a sister board would get files for the wrong board (OP-09). `$KS,boot` gives the device: chip id and
+   ROM version from `rom`, board id from the last field, BL1 version from `bl1_version` when `bl1_slot` or `bl1_how` is not 0. Local check
+   of the file with the functions of `scripts/kwimg.py`: `verify` for that chip and board, for a firmware on a device whose BL1 ran with
+   `--bl1 V`, else with `--rom V` (a BL1 image is always loaded by the ROM); refuse before anything is sent. Without a `$KS,boot` line, or
+   without its last field, what is missing is not checked: the device decides.
+2. `xfer update put fw|bl1 <size> [down] [force]` (`--downgrade`, `--force`: the flags of `kw_update_begin()`, OP-13); serve the blocks; the result
+   line of `update put` and `$KX,n,0,r`. `--raw`: the two-prompt upload of the boot area (`kwimg.py send`) for a firmware without `KW_CFG_XFER`.
+3. Without `--trial`: done; the image is installed and nothing starts it (boot-firmware F6); print `update status`. With `--trial SEC`
+   (1..255): read `update status`, take the slot of the type that does not run and holds the version of the file, send `update trial
+   <slot> SEC` (OP-14); the device resets. Send `version` and `status` once per second for at most SEC + 30 s (a trial image that hangs
+   comes back only after its SEC seconds).
 4. "The new image runs" means, for `--type fw`: the build id of `$KV` equals the image's (read from the file, 3.3). For
    `--type bl1`: a BL1 image has no identity block (another project) and `$KV` is the firmware's, so the verdict comes
    from `$KS,boot`: `bl1_version` equals the `version` field of the file's header, `bl1_how` is 2 (trial) and `bl1_slot`
@@ -1781,13 +1838,13 @@ base's tree. An item whose `when` fails is `SKIP`. An id named in `.kw_todo` of 
 | `budget.lines` | every image has a budget line; `size.json` exists (the size gate passed) |
 | `budget.ram` | `size.json` reports both region checks of `kwsize.py` as passed (`load` against code RAM minus the loader area, `ram` against the data RAM an image may use). The rule computes nothing itself, so it cannot disagree with the size gate |
 | `isa.lint` | `lint.txt` exists (the instruction check passed for the CPU kind) |
-| `identity.set` (`when`: `KW_CFG_BOOT`; level 4) | chip id and board id are set, not 0 and not 0xFFFF; the CPU kind is in the accept mask. `SKIP` while the boot area's package W2 has not brought the identity macros |
-| `identity.unique` | no other board of the roots has the same (chip id, board id), except a board that declares it: `set(KW_BOARD_SAME_IDENTITY <board>)` in `board.cmake`, accepted only when the two boards lie on one chain and their SoCs lie on one chain. That is a new silicon revision on an unchanged board, which by the boot contract is NO identity: an invented board id would make BL1 and the updater refuse the image (code 0x17) |
+| `identity.set` (`when`: `KW_CFG_BOOT`; level 4) | `kw_autoconf.h` holds `KW_BOOT_CHIP_ID` 1..0xFFFE, `KW_BOOT_BOARD_ID` 0..0xFFFE and `KW_BOOT_CPU_ACCEPT` with the bit of the CPU kind of the build. Board id 0 is a value of the contract (2.2) and is printed as "every board of the chip" (OP-25) |
+| `identity.unique` | no other board of the roots has the same (chip id, board id); board id 0 counts as equal to every board id of the same chip id, so a second board of that chip needs numbers of its own; except a board that declares it: `set(KW_BOARD_SAME_IDENTITY <board>)` in `board.cmake`, accepted only when the two boards lie on one chain and their SoCs lie on one chain. That is a new silicon revision on an unchanged board, which by the boot contract is NO identity: an invented board id would make BL1 and the updater refuse the image (code 0x17) |
 | `options.known` | every name in `KW_BOARD_CONFIG` / `KW_SOC_CONFIG` is an option (`kwconf.py check`) |
 | `derive.dangling` | no enabled node of the derivative refers to a node its own files deleted or disabled |
 | `derive.budget` | no budget of the derivative exceeds the memory of ITS chip (a value inherited from the base counts) |
 | `derive.erratum` | every erratum the derivative switches is known to its base chain: a `KW_SOC_ERRATUM_*` macro that the base chain defines, with `/* revisions: ... */` beside each definition (package P3 adds the comment to the `kw_soc.h` files that lack it), or a `kw,erratum-*` devicetree flag that a binding of the chain declares |
-| `derive.identity` | the derivative's (chip id, board id) differs from every base of its chain, or it declares `KW_BOARD_SAME_IDENTITY`; `kw show board` and the port report then print "identity shared with <board>" |
+| `derive.identity` | the derivative's (chip id, board id) differs from every base of its chain (board id 0 as in `identity.unique`), or it declares `KW_BOARD_SAME_IDENTITY`; `kw show board` and the port report then print "identity shared with <board>" |
 | `todo.list` | `PLACEHOLDER` with every string of `.kw_todo` that names no contract id |
 
 The first version of `budget.ram`, `stack.size`, `derive.erratum` and of the two identity rules failed on correct boards
@@ -1804,7 +1861,8 @@ skips), `$KT,end` last, then idles. The names are those of the contract's `tests
 Pins of the two images (`PIN` of `kw_add_image()`): `KW_CFG_IMAGE_INFO=1` (for `$KV`), `KW_CFG_RECOVERY=0` and
 `KW_CFG_SUPERVISE=0` (the images define their own `kw_fault_hook()`, which kills the thread of `fault.report`; a board
 with `KW_PROFILE_FIELD` would bring the strong one), `KW_CFG_LOG_LEVEL=0`. `port_drv` leaves `KW_CFG_CRASH_RECORD` as the
-board has it; `crash.retain` skips with code 1 without it.
+board has it; `crash.retain` skips with code 1 without it. Both print their `$KT` lines with `kw_serial_write_atomic()`, and both list the components
+`boot` and `crc`.
 
 Interrupt items need a handler on a line that no device uses, but every external vector goes to `kw_irq_dispatch()`,
 which masks and counts a line without a device. So the items use a test DEVICE: `tests/port/irqdev/` holds a binding
@@ -1825,8 +1883,8 @@ information block they skip with code 2.
 |---|---|
 | 1 boots | `boot.entry` (first line appears), `boot.data` (initialised variables), `boot.bss` (zero; RAM is pre-filled on the emulator), `boot.stack` (alignment, inside data RAM), `boot.vectors` (an SVC or software interrupt reaches its handler through the table or the relay), `boot.info` (information block valid and plausible; skip 2 without a loader), `boot.regions` (first and last word of both free areas can be written and read), `time.busy_wait` (`kw_arch_busy_wait(1000)` against `kw_arch_time_us()`: not shorter, at most 3 times longer), `console.out` |
 | 2 one core | `tick.rate` (100 ticks against `kw_arch_time_us()` within 2 %), `tick.tickless` (a 500 ms sleep wakes within 2 ticks; with the option), `irq.mask` (a pended line runs only after the unmask), `irq.nest` (the more urgent of the two lines of the test device runs first and interrupts the other), `irq.enable` (`kw_arch_irq_enable` / `_disable` / `_sync`), `ctx.callee` (two threads swap 1000 times with patterns in all callee-saved registers), `ctx.fpu` (the same with the FPU registers; with an FPU), `ctx.stack` (never-used stack shrinks by what a known call chain needs), `sync.basic` (mutex, semaphore, time-out), `idle.wake` (the idle thread runs and an interrupt ends it), `atomic.one` (every operation of `kw_atomic.h`), `fault.report` (an undefined instruction in a thread: vector, `pc` inside the test function, the thread is killed, the system goes on), `fault.stack` (stack guard; with the option) |
-| 3 all cores | `smp.online` (`kw_cores_online()` = cores of the build), `smp.run` (a pinned thread runs on every core), `smp.ipi` (a wake-up from core 0 reaches a thread pinned to each other core within 2 ticks), `smp.atomic` (every core adds 10000 times: exact sum), `smp.spin`, `smp.mutex` (the same under a spinlock and a mutex), `smp.lockstep` (all cores start the same lock loop at one tick: it ends), `smp.migrate`, `smp.tick` (per-core switch counters move) |
-| 4 drivers, boot chain (`port_drv`) | one group per enabled class (`serial.loopback`, `i2c.probe`, `i2c.read`, `spi.nor_id`, `flash.rw`, `block.rw`, `mmc.cid`, `mmc.rw`, `spmi.read`, `clock.rates`, `timer.alarm`, `wdt.feed`, `wdt.reset`, `dma.copy`), each skipping with code 4 without its fixture; `chain.info`, `chain.slots` (`kw_update_init()` = `KW_OK`), `chain.request` (a firmware-owned request bit survives `reset`), `crash.retain` (a record survives `reset`) |
+| 3 all cores | `smp.online` (`kw_cores_online()` = cores of the build; without an information block only core 0 runs and the item fails, so the emulator writes one: boot-firmware F14), `smp.run` (a pinned thread runs on every core), `smp.ipi` (a wake-up from core 0 reaches a thread pinned to each other core within 2 ticks), `smp.atomic` (every core adds 10000 times: exact sum), `smp.spin`, `smp.mutex` (the same under a spinlock and a mutex), `smp.lockstep` (all cores start the same lock loop at one tick: it ends), `smp.migrate`, `smp.tick` (per-core switch counters move) |
+| 4 drivers, boot chain (`port_drv`) | one group per enabled class (`serial.loopback`, `i2c.probe`, `i2c.read`, `spi.nor_id`, `flash.rw`, `block.rw`, `mmc.cid`, `mmc.rw`, `spmi.read`, `clock.rates`, `timer.alarm`, `wdt.feed`, `wdt.reset`, `dma.copy`), each skipping with code 4 without its fixture; `chain.info`, `chain.slots` (`when: [KW_CFG_UPDATE]`: `kw_update_init()` = `KW_OK`), `chain.request` (a firmware-owned request bit survives `reset`), `crash.retain` (a record survives `reset`) |
 
 `kw port report`: a log counts for the board that its `$KT,board` line names (the identity of its `$KV` is printed beside
 it and must be that board's); its lines must pass the CRC and end
@@ -1880,7 +1938,7 @@ costs 0 B when off (proof: 6.3 ZC). Costs: Cortex-M0 / Cortex-M3, code and const
 | `KW_CFG_LOG_RING` | int 128..4096 | 512 | bytes of the ring, a power of two | RAM: the value |
 | `KW_CFG_LOG_TEXT` | bool | 0 | format strings in the image; lines readable without the ELF | the strings, about 25 per call site |
 | `KW_CFG_LOG_DICT_BASE` | int | 0xFFF00000 | address of the unloaded string section, a multiple of 1 MiB, written without suffix (the linker template reads it); a SoC with memory there sets a free megabyte in `KW_SOC_CONFIG` | 0 |
-| `KW_CFG_LOG_KEEP` | bool | 0 | ring in `.kw_noinit`, checked at start, survives a warm reset | + 120 / 124 |
+| `KW_CFG_LOG_KEEP` | bool | 0 | ring in `.kw_noinit`, checked at start, survives a warm reset; kept for the same image only: what a trial image logged is not readable by the image that follows, its crash record is (D17) | + about 110 / 115 |
 | `KW_CFG_LOG_SYNC` | bool | 0 | output in the caller's context where `kw_drv_can_block()` is 1 (bring-up); elsewhere deferred as without it | about 12 [E] |
 | `KW_CFG_COUNTERS` | bool | 0 | `KW_COUNTER()`, `KW_COUNT()`, `$KN` lines | RAM 4 per counter; about 8 per `KW_COUNT` [E]; 60 in `status` [E] |
 | `KW_CFG_CRASH_RECORD` | bool | 0 | crash area and capture | 868 / 818 + about 130 [E]; RAM: `KW_CFG_CRASH_SIZE` + 2 + 2 per core; the main free area ends 4,096 B earlier (they become the second free region, D17) |
@@ -1888,7 +1946,7 @@ costs 0 B when off (proof: 6.3 ZC). Costs: Cortex-M0 / Cortex-M3, code and const
 | `KW_CFG_CRASH_SAVE` | bool | 0 | `kw_crash_sync()`: copy in the partition `crash` | + 316 / 292 |
 | `KW_CFG_SUPERVISE` | bool | 0 | supervision | 414 / 386 + about 40 [E]; RAM 43 + 8 per client |
 | `KW_CFG_SUP_CLIENTS` | int 1..16 | 4 | size of the client table | RAM 8 each |
-| `KW_CFG_RECOVERY` | bool | 0 | policy table; the component defines both hooks | 350 / 326 (274 / 256 without modules) + about 110 [E]; RAM 18 |
+| `KW_CFG_RECOVERY` | bool | 0 | policy table; the component defines both hooks, with `KW_CFG_USERSPACE` also `kw_user_fault_hook()` (IP-3) | 350 / 326 (274 / 256 without modules) + about 80 [E], with modules 142 more in the loader (modules-symbols 7); RAM 18; with modules the stack of the system work queue is at least 1,024, with modules and files 2,304 (the small profile has 512) |
 | `KW_CFG_RECOVERY_SAFE_AFTER` | int 1..255 | 3 | abnormal starts in a row before the safe level | 0 |
 | `KW_CFG_RECOVERY_HALT_AFTER` | int 2..255 | 6 | ... before a failure halts instead of resetting | 0 |
 | `KW_CFG_DIAG_SHELL` | bool | 0 | commands `version status log crash reset` | 1,150 / 1,150 measured with four commands, without `reset`, `$KS,sup`, `$KS,mem` and `$KN`: about 1,300 complete [E] (of it `status` 544 / 568); with the log + `kw_log_dump()` 108; RAM 80 |
@@ -1898,14 +1956,17 @@ costs 0 B when off (proof: 6.3 ZC). Costs: Cortex-M0 / Cortex-M3, code and const
 
 `#error` rules: ring size no power of two; `KW_CFG_CRASH_SIZE % 4`; `KW_CFG_LOG_DICT_BASE` no multiple of 1 MiB;
 `KW_CFG_CRASH_RECORD` without `KW_CFG_IMAGE_INFO`; `KW_CFG_RECOVERY` without `KW_CFG_CRASH_RECORD`; `KW_CFG_RECOVERY &&
-KW_CFG_MODULES` without `KW_CFG_WORKQ` (the unload runs there); `KW_CFG_CRASH_SAVE` without `KW_CFG_STORAGE` (and, in
+KW_CFG_MODULES` without `KW_CFG_WORKQ` (the unload runs there), and with `KW_CFG_FS` and `KW_CFG_SYS_WORKQ_STACK_SIZE < 2304` (the unload closes files of the module there, POSIX descriptors
+or a `kw_file_t` of its own: posix-isolation D13; IP-3), without `KW_CFG_FS` `KW_CFG_SYS_WORKQ_STACK_SIZE < 1024` (OP-16; the small profile has 512; [E] like the other number: package P10 measures
+the high-water mark of that thread in test EC and replaces both by the measurement + 64, rounded up to 32); `KW_CFG_CRASH_SAVE` without `KW_CFG_STORAGE` (and, in
 `kw_crash.c`, without `KW_DT_PART_CRASH_INDEX`); `_HALT_AFTER <= _SAFE_AFTER`; `KW_CFG_DIAG_SHELL` or `KW_CFG_XFER` without
 `KW_CFG_SHELL`; `KW_CFG_DIAG_SHELL` without `KW_CFG_IMAGE_INFO` (`$KV` reads the block); `KW_CFG_LOG_KEEP` without
 `KW_CFG_IMAGE_INFO` (the kept ring is tied to its image by the build word); `KW_CFG_LOG_LEVEL > 0 && !KW_CFG_LOG_TEXT`
 without `KW_CFG_IMAGE_INFO` (a dictionary log cannot be matched with its ELF); `KW_CFG_SUPERVISE && KW_CFG_WDT_SERVICE`.
-`KW_CFG_BOOT` is NOT demanded by crash record and recovery: without it the trial flag, the request for a start without
-modules and the storage sync are left out by `#if KW_CFG_BOOT`, and every start counts as normal unless a record says
-otherwise. `tests/build/diag` compiles every option alone with exactly what these rules demand, every pair, and all
+`KW_CFG_BOOT` is NOT demanded by crash record, recovery and shell commands: without it `kw_boot_info()` is NULL and so the trial flag 0,
+the storage sync is left out by `#if KW_CFG_BOOT`, the command `reset` is `kw_arch_reset()` (OP-23), and every start counts as normal
+unless a record says otherwise. `tests/build/diag` compiles `KW_CFG_DIAG_SHELL` with `KW_CFG_BOOT=0`, all options on with
+`KW_CFG_USERSPACE=1` (OP-24: `kwgate.py` finds every exported name in one gates file), and every option alone with exactly what these rules demand, every pair, and all
 together [SY-37]. No option is a pin or part of `KW_PROFILE_SMALL`. `KW_PROFILE_FIELD`
 (`cmake/profile/field.cmake`) = `KW_CFG_IMAGE_INFO=1 KW_CFG_LOG_LEVEL=2 KW_CFG_CRASH_RECORD=1 KW_CFG_RECOVERY=1
 KW_CFG_DIAG_SHELL=1 KW_CFG_XFER=1`: measured parts 4,219 / 4,143 B, about 4.6 KB with what the revision added [E], + call
@@ -1916,7 +1977,7 @@ Board variables: `KW_RUNNER_FLASH`, `_DEBUG`, `_CONSOLE`, `_RUN` (3.4), `KW_BOAR
 Derivatives (FRAME 8a): a derived SoC with other RAM moves the crash area with its own `KW_DT_DATA_RAM_*`; a board without
 watchdog passes NULL to `kw_sup_start()`; a board without the `crash` partition cannot switch `KW_CFG_CRASH_SAVE` on (build
 error, not a run-time surprise); runners, fixtures, budgets and port levels follow the chain rules; identity numbers are
-the derivative's own, except for a new silicon revision on an unchanged board, which declares the identity of its base
+the derivative's own (a board id of 0 says "every board of the chip" and excludes a second board), except for a new silicon revision on an unchanged board, which declares the identity of its base
 (4.9; tested by PC-3 with `ref_m3_r2`); a SoC with memory at the dictionary address sets `KW_CFG_LOG_DICT_BASE` in its
 `soc.cmake`; a chip with a data cache changes nothing here (the clean calls are empty elsewhere). Nothing in `subsys/diag` asks for a name.
 
@@ -1929,7 +1990,7 @@ tests through `kwtest.py`); tool tests build with two jobs.
 
 | Block | Model | Faults it can inject |
 |---|---|---|
-| RAM kept over a warm reset | host: `KW_CRASH_TOP` points into a test array; "reset" = `.bss` flags cleared, `kw_diag_init()` again. Emulator: `kwemu --warm-resets` keeps RAM, a power cycle refills it with 0xA5 | garbage, a write torn after any store, a record of another size |
+| RAM kept over a warm reset | host: `KW_CRASH_TOP` points into a test array; "reset" = `.bss` flags cleared, `kw_diag_init()` again. Emulator: `kwemu --warm-resets` keeps RAM, a power cycle refills it with 0xA5; `bootstub.py` writes the information block with the reset reason before each start and leaves the request as the ROM does | garbage, a write torn after any store, a record of another size |
 | Console | C: `chan.c`, two byte queues behind `kw_shell_io_t`, virtual time. Python: `FaultyLink` around any LINK | per direction: lose, flip, double a byte, a line or a frame; delay a frame; garbage with `02` in it; line ends LF and CR LF; a log line inside another line |
 | Device, for host tools | `tests/tools/devmodel.py` (the algorithms of 4.2 to 4.5 in Python), and the real code as a host program on standard input / output (`--cmd`) | as the console |
 | Watchdog, storage | `xwdt_model`, `spi_nor_model`, block model of the bus area | expiry is recorded; power cut at the n-th storage call |
@@ -1944,17 +2005,19 @@ tests through `kwtest.py`); tool tests build with two jobs.
 | LG3 | 4 cores write 10,000 records each while one drains; `c02-swlock`, `c04-swlock` variants | per core the sequence numbers in the arguments rise; no torn record |
 | LG4 | handler context, interrupts masked, spinlock held; `uint32_t`, `int32_t`, `uint8_t` and pointer arguments with `%x %u %d %p` (the same source is in `tests/build/diag` for the target) | stored, nothing blocks (`kw_stub_isr_count`), the call never enters `kw_lock()` (counter of the simulation); the source compiles for host and target |
 | LG5 | KEEP: reset after every single store of `log_put` (`kw_log.c` compiled with `KW_LOG_STORE` as the test's hook; `kw_sim_at_access` sees register accesses only) | `kw_log_init()` accepts the ring and `log` shows only whole records |
-| LG6 | KEEP: garbage, wrong magic, a length past `head`, `tail` inside a record, other build word (text and dictionary) | ring emptied; strings of the other image become 1, numbers stay |
+| LG6 | KEEP: garbage, wrong magic, a length past `head`, `tail` inside a record, a whole ring with another build word (text and dictionary) | ring emptied in every case; `log` shows the start marker only |
 | LG7 | module strings, `kw_log_purge_range()`; 10 messages while `kw_log_can_output()` is 0, then ready; 10 messages between `kw_diag_init()` and `kw_sys_workq_start()`; a kernel that never idles and one that only idles; work queue off | `$KH` shows 1; nothing consumed before the console is ready; 10 of 10 output in both start cases without a flush by hand; at most one tick of delay; `kw_log_flush()` by hand works |
+| LG8 | (OP-08) a module with a supervised thread (time-out 20 ms) that logs in a loop, on 1 and 2 cores: `kw_mod_unload()` 200 times, also with `KW_CFG_LOG_SYNC`, and while firmware threads log faster than the console takes | no supervision record and no reset; its records read `<string gone>`; the ring holds no address of the freed block, and no line is read from it (the block is overwritten at once); the unload ends; the log goes on afterwards |
+| LG9 | (OP-07) two threads on the serial model with a transmit ring of 16: 1,000 `$KL` lines through the log and 1,000 `$KS` lines through the shell stream, a third writes `$KX` requests | every line passes its CRC, none is lost |
 | CR1 | fault record with frame / without / stack overflow / sp at the last word of RAM / sp unaligned | fields as 3.1; no read outside data RAM (bus violation counter 0) |
 | CR2 | every BIT of a valid area (record and tail; magic `NEW` and `SAVED`) flipped in turn; sizes 60, 64, 1024, 1028, 66 | `kw_crash_get()` NULL for every case but a flip inside the ledger word, where `kw_crash_resets()` gives 0 instead (its own check byte) |
 | CR3 | image A writes with size 512, image B (256) reads; and the reverse | found both ways |
 | CR4 | second crash in one run after a final action, and after a survived one (KILL, UNLOAD); crash in the next run; two host threads as two cores that fault at the same instant, 20,000 times; starts with an old record | first stays; replaced, `KW_CRASH_F_LATER` set, the run counted once; newer run replaces; every time exactly one valid record whose core, registers and action belong to ONE fault; age 1, 2, .. in `$KS,up` |
 | CR5 | ledger: crash + reset x 7; watchdog reset without record; power-on; `kw_crash_healthy()`; garbage; `kw_fatal_hook(5)` before `kw_diag_init()` at every start | counts 1..7, level NORMAL, SAFE at 3, LAST at 6; + 1; 0; 0; 0; recorded and counted each time, HALT at the sixth start |
 | CR6 | save on NOR and on 512-byte blocks; power cut at each storage call; restore after "power loss"; clear | `SAVED`; a cut leaves `NEW` in RAM and no valid copy or the whole copy; restored record equals the saved one, ledger untouched; both gone |
-| CR7 | data cache: the simulation's `kw_arch_dcache_clean()` records its calls | every seal and every ledger change is followed by a clean that covers the area, before the reset call |
-| SV | check-ins early, on time, one period late; two clients; register / unregister while running; registration one tick before a timer run with time-outs of 1, 2, 3 periods; two threads that register at the same instant; a check-in with `KW_ENOSPC` as id; level `LAST`; watchdog model with 3 periods | no trip; never a trip earlier than the time-out after the registration; two different ids; nothing is written; the watchdog is not started; trip names the right client between `period` and `period` + 1 runs; feeds stop at the trip; the model records the expiry; `KW_EINVAL` for a time-out below 3 periods |
-| RC | each cause x each action x each level against the table of 4.4; a fault that is not recoverable (the registry stub aborts when `kw_mod_base()` is called for it); module code in a firmware thread; a thread that holds a mutex; a second module fault while an unload is pending; an unload that fails; `kw_fatal_hook(2)` with the kernel lock held while another thread owns the storage mutex; codes 1 to 3 with HALT; code 4 after a fault with HALT | final action as the table, in the record; no call; RESET; RESET; RESET; RESET, in the record of the module fault; reset within the test's limit; the hook does not return; the record keeps HALT and the core stops; the request bit `NO_MODULES` only from the safe level on |
+| CR7 | data cache: the simulation's `kw_arch_dcache_clean()` records its calls | every seal and every ledger change is followed by a clean that covers the area, before the reset call; on the model of the cache a log record written before `kw_boot_reset()` is in RAM afterwards, because `kw_arch_reset()` cleans (OP-22) |
+| SV | check-ins early, on time, one period late; two clients; register / unregister while running; registration one tick before a timer run with time-outs of 1, 2, 3 periods; two threads that register at the same instant; a check-in with `KW_ENOSPC` as id; level `LAST`; watchdog model with 3 periods; a trial start with flag 2 of the block, before and after `kw_update_confirm()` (OP-10) | no trip; never a trip earlier than the time-out after the registration; two different ids; nothing is written; the watchdog is not started; trip names the right client between `period` and `period` + 1 runs; feeds stop at the trip; the model records the expiry; `KW_EINVAL` for a time-out below 3 periods; `KW_EPERM` and no access to the watchdog, then `KW_OK` |
+| RC | each cause x each action x each level against the table of 4.4; a fault that is not recoverable (the registry stub aborts when `kw_mod_base()` is called for it); module code in a firmware thread; a fault in `main()` of a program, detached and while a thread waits in `kw_mod_wait()`, and in a pthread of it (IP-3); a thread that holds a mutex; a second module fault while an unload is pending; an unload that fails; `kw_fatal_hook(2)` with the kernel lock held while another thread owns the storage mutex; codes 1 to 3 with HALT; code 4 after a fault with HALT; three watchdog resets in a row without a record | final action as the table, in the record; no call; RESET; UNLOAD each time, the block is free, the waiter gets -128, no reset, and a module loaded meanwhile is untouched; RESET; RESET; RESET, in the record of the module fault; reset within the test's limit; the hook does not return; the record keeps HALT and the core stops; level SAFE and the start list is not loaded (OP-20); recovery never writes a boot request |
 | XF1 | clean transfer of 1, 127, 128, 129, 5,000 bytes; inner command in two steps | data equal; offsets continue; `$KX,n,0,0` |
 | XF2 | each fault of 6.1 alone at every position of a 600-byte transfer, then random mixes (1,000 seeds) | completed transfers are bit-exact; never a byte fed twice or out of order |
 | XF3 | host silent; host answers always the wrong offset; receiver that loses every 40th byte | `KW_ETIMEOUT` after the bounded attempts and the command ends with `end(ctx, 0)`; block size falls to 16 and the transfer completes |
@@ -1970,7 +2033,7 @@ tests through `kwtest.py`); tool tests build with two jobs.
 | DOC | the argument parser against the table against `doc/COMMANDS.md` | identical |
 | NEW | `new board` (plain, `--from`), `new soc` (plain, `--from`), `new driver` for EVERY class, `new app`, `new module`, in the tree and in a root outside | each builds at once (`kwbuild.py`, driver: its generated host test passes); a second call: status 1, nothing changed; derived forms hold `board.cmake` / `soc.cmake` only; `new arch`: stubs pass `-fsyntax-only`; a generated `kw_soc.h` and `soc.c` with marks on equal line numbers compile; a taken `--chip-id` / `--board-id`: status 1; `--same-identity` passes `identity.unique`; a generated driver holds no file callback |
 | OUT | `tests/tools/data/app_outside` + `root_outside` (board derived from `ref_m3`, SoC, binding, driver) copied outside the tree | configures with `KW_ROOT` and `-DKW_BOARD`, builds; without `KW_BOARD`: the message of 3.4; the ELF holds no path of the application, and copies in two directories of different length give identical ELF files; `kw --app` `size`, `show`, `port check`, `release` work on it; nothing is written into the tree; the tree's own files are byte-identical afterwards |
-| PC-1 | one case per rule of 4.9: a small port in `data/port_cases/<rule>/` broken in exactly that way | that rule is not `DONE`, every other rule is; plus the unbroken port: all `DONE` or `PLACEHOLDER` |
+| PC-1 | one case per rule of 4.9: a small port in `data/port_cases/<rule>/` broken in exactly that way; for the identity rules also: board id 0 alone (passes), board id 0 beside a second board of the chip, a derivative of a board with id 0 | that rule is not `DONE`, every other rule is; plus the unbroken port: all `DONE` or `PLACEHOLDER` |
 | PC-2 | contract against headers; devicetree names of the contract against the generator's list; contract `tests` against `PORT_TEST` names; every rule id has a function and a case | no difference |
 | PC-3 | EVERY board of the tree, among them the derivatives `ref_m3_s`, `ref_m3_r2` (a silicon revision: `KW_BOARD_SAME_IDENTITY`), `emu_m0_s`, and the outside board (`--root`), through `port check` | no `MISSING` on any board; `derive.*` DONE; a planted budget above the smaller RAM fails `derive.budget`; a board that takes the identity of an unrelated board fails `identity.unique` |
 | PR | `port report` with a good log, a line with a bad CRC, a log of the base given for a derivative, an illegal skip | level computed; line dropped and counted; not counted for the derivative; level stops |
@@ -1978,7 +2041,7 @@ tests through `kwtest.py`); tool tests build with two jobs.
 | ZC | image with and without component `diag`; then each option on | equal `.bin`; no symbol `kw_log_* kw_crash_* kw_sup_* kw_recovery_* kw_mline_* kw_xfer_*` and no section `.kw_info` in the first; growth <= the number of section 5 + 3 % |
 | MAP | an image with an object whose only logging function is unused (dictionary mode); images with the crash record for 1 core, 2 cores and a `SHARED` region; a data RAM filled to the last byte | `kwcheck.py discarded` passes; `__kw_data_free_start` <= `__kw_data_free_end` and `.kw_shared` at its place of today; the link stops with the `ASSERT`; `size.json` keeps its object table |
 | HX | `kwcli/xfer.py` against `devmodel.py` through `FaultyLink`, and against the host program | as XF2; status 1 with a clear message when the device gives up, and when the command's `end()` failed |
-| UPD | `kw update` against `devmodel.py`, fw and bl1 each: the trial runs; it comes back; the device stays silent after the trial; the header erase is silent for 45 s of model time; `--confirm`; `--mirror` | fw judged by the build id, bl1 by `bl1_version` / `bl1_slot` / `bl1_how` of `$KS,boot`; `update confirm` only for a running trial; status 1 and the message for silence; no time-out during the erase; `update mirror` only after the confirmed BL1 |
+| UPD | `kw update` against `devmodel.py`, fw and bl1 each: the trial runs; it comes back; the device stays silent after the trial; the header erase is silent for 45 s of model time; `--confirm`; `--mirror`; `--downgrade`; a device whose image was built for another board of its chip (OP-09); no `$KS,boot` line | fw judged by the build id, bl1 by `bl1_version` / `bl1_slot` / `bl1_how` of `$KS,boot`; `update confirm` only for a running trial; status 1 and the message for silence; no time-out during the erase; `update mirror` only after the confirmed BL1; the word `down` goes with `update put`; the file for the board of `$KS,boot` is sent, the one for the board of `$KV` refused; sent without a local check |
 | LD | dictionary and text logs of a built `emu_m0` image; lost notice; records of two builds in one stream; `%s`, `%d` negative, `%x` | text equals the source strings with values; each stretch resolved with its own ELF; `<string gone>` for 1 |
 | CD | records made by the host test (file), `--area` dumps, a record with one flipped bit, an ELF with another build id | decoded fields; a return address behind the last call of a function names that function, not the next one; status 1 for the damaged one and for the missing ELF |
 | REL | `kw release emu_m0 --image smp_demo --image-version 1 --allow-placeholder --skip-tests` twice from different work directories; a dirty tree; the same with `--allow-dirty`; a planted absolute path; no `--image-version`; `--sign-cmd` with a hook that checks the length of `{signed}` | the two directories are byte-identical (`diff -r`); refused; `kw version` of the image shows the dirty flag; refused; status 2; 124 + payload bytes, and the image verifies with the signature in place |
@@ -1989,7 +2052,7 @@ tests through `kwtest.py`); tool tests build with two jobs.
 
 | Test | What | Expected |
 |---|---|---|
-| EC | `tests/target/crash`: a thread executes an undefined instruction; recovery resets; `kwemu --warm-resets 1`; the second run prints `crash`; then `kw crash --file <console> --elf <image>` | cause 1, `pc` = the address of the instruction (from the ELF), `addr2line` names the test function and its line; build id of the record = build id of the ELF; after a power cycle: no record |
+| EC | `tests/target/crash`: a thread executes an undefined instruction; recovery resets; `kwemu --warm-resets 1`; the second run prints `crash` and `$KS,boot` with the reset reason; then a module with an open file on the NOR model faults and is unloaded; then `kw crash --file <console> --elf <image>` | cause 1, `pc` = the address of the instruction (from the ELF), `addr2line` names the test function and its line; build id of the record = build id of the ELF; the high-water mark of the system work queue thread, which sets the rules of section 5 (OP-16); after a power cycle: no record |
 | EP | `port_conf` on `emu_m0` (2 cores), `emu_m0_s` (1 core) | levels 1 to 3 reached / level 2 with `smp.*` skipped by code 2; `kw port report` shows both, each under its own identity |
 | EL | a firmware that logs from a thread and from a handler on both cores, dictionary mode, and counts with two `KW_COUNTER`s; `kw log --emu`, `kw status --emu` | `kw log` prints the expected texts; the image holds no format string (`strings` on the `.bin`); the `$KN` words carry the names of their symbols |
 | EX | `kw send --emu emu_m0` of a 3,000-byte file into a test command (through the console input of the emulator, package P0b) | file received bit-exact |
@@ -2068,9 +2131,11 @@ To the kernel and architecture owners:
   `status` when present. **R-KN-4** `kw_log_kick()` called in the tick handler of every core and in the idle loop, inside the window in
   which the kernel decides to sleep (a core must not sleep on a record it could hand over), both inside
   `#if KW_CFG_LOG_LEVEL > 0`: this keeps the kernel lock out of the log call, as the brief demands. **R-KN-5**
-  `int kw_thread_holds_mutex(const kw_thread_t *t)` (the kernel counts held mutexes, shared 10:50 point 11) and
-  `const void *kw_thread_entry(const kw_thread_t *t)`: one field each, usable in a fault handler.
-  **R-AL-1** `kw_arch_reset()`, `kw_arch_time_us()`, `kw_arch_mb()`, `kw_arch_cpu_relax()`, `kw_arch_irq_save()` and
+  `int kw_thread_holds_mutex(const kw_thread_t *t)` (the kernel counts held mutexes, shared 10:50 point 11): one field, usable in a fault handler
+  (`kw_thread_entry()` is no longer requested: `kw_mod_thread_base()` of the loader answers the question; IP-3).
+  **R-AL-1** (OP-22) `kw_arch_reset()` cleans the whole data cache by set and way before it asks for the reset on a CPU built with
+  `KW_CFG_ARM_DCACHE` (nothing on other CPUs; as built it ends with a barrier only, which leaves written data in the cache), so request, kept log and
+  crash area are in RAM whoever calls it. `kw_arch_reset()`, `kw_arch_time_us()`, `kw_arch_mb()`, `kw_arch_cpu_relax()`, `kw_arch_irq_save()` and
   `kw_arch_dcache_clean()` usable in a fault handler and with the kernel lock held; the names of the
   RISC-V fault registers for the decoder; `kwemu`: the start procedure of `tests/emu/harness.py` as a function that
   `scripts/kwemu/__main__.py` can call, a system reset request that keeps RAM, and console INPUT: a receive data register and a status register beside the
@@ -2085,14 +2150,16 @@ expects, 0 = none); `int kw_shell_receive_result(const kw_shell_t *sh)` (the las
 `write()` or `end()`, which the shell prints and drops today); `kw_shell_exec()` callable from a command handler with a
 line of the caller; `kw_shell_feed()` usable by a handler while a receive is pending. **R-SH-2**
 `void kw_shell_write(kw_shell_t *sh, const char *text, uint32_t len)`: the bytes as they are (no CR added), with ONE call
-of the stream's write function where `kw_shell_io_t` has one (a new optional member `write`; the console stream maps it
-to one `kw_serial_write()`), else byte by byte. Every output that the check inventory pins stays as it is (CR-SH-1).
+of the stream's write function where `kw_shell_io_t` has one (a new optional last member `void (*write)(void *ctx, const char *text,
+uint32_t len)`; the console stream maps it to one `kw_serial_write_atomic()`: bus-class 3.4), else byte by byte. Every output that the check inventory pins stays as it is (CR-SH-1).
 
-To the modules area: **R-MS-1** `int kw_mod_unload_base(const void *base)` (unload by `kw_mod_base()` value; results of
-`kw_mod_unload()`). **R-MS-2** the unload passes also call `kw_log_purge_range(lo, hi)` and `kw_sup_purge_range(lo, hi)`
-(with their options). **R-MS-3** (optional, brief C5) the high-water mark of the module arena (size, free, least free),
+To the modules area: **R-MS-1** `int kw_mod_unload_base(const void *base)` (unload by `kw_mod_base()` value, of a module that the caller has pinned once; results of
+`kw_mod_unload()`) and `const void *kw_mod_thread_base(const kw_thread_t *t)` (both designed in modules-symbols 3.1 and 4.4: IP-3). **R-MS-2** (OP-08) the unload calls `kw_sup_purge_range(lo, hi)` first in step 4 and again in step 6, and
+`kw_log_purge_range(lo, hi)` last in step 6 before the block is freed (`decisions/shared.md` 16; with their options). Earlier the log purge
+would miss what a dying thread still logs; later than step 4 the supervision would report the ended thread and reset the system during an
+ordinary unload. The loader skips its start list from the safe level on (modules-symbols 4.7; OP-20). **R-MS-3** (optional, brief C5) the high-water mark of the module arena (size, free, least free),
 printed as `$KS,mem` kind 3 when present. The four functions this area gives to modules carry the export line beside
-their definition (shared 11:20 point 6); there is no `diag.exp`.
+their definition (shared 11:20 point 6), and a `deny` line each in `subsys/diag/diag.gates` (13:25 point 8); there is no `diag.exp`.
 
 To the devicetree generator: **R-DT-1** `devicetree_generated.json` holds, per property of an enabled node, the file and
 line that set it. A partition labelled `crash` gives `KW_DT_PART_CRASH_INDEX` as every partition does. **R-DT-2** the device
@@ -2103,14 +2170,14 @@ To the boot area: **R-BF-1** `kwimg.py medium` handles files of two projects (BL
 such a tool stands outside the projects it should move to `release/kwrelease.py` (own contract reader) or be limited to
 slots 3 and 4; until decided both exist and the documents name `release/`. **R-BF-2** `kwimg.py` keeps `verify` and `send`
 as importable functions (`kw update` calls them); `KW_CFG_BOOT_VERSION` is also the `image_version` of the identity
-block; `pack` takes a signature size and writes the bytes to be signed (4.7 step 5). **R-BF-3** `kw_boot_request()`
-usable in any context, fault handlers and a held kernel lock included (`boot.h` says thread or boot today): recovery
-calls it before a reset from a handler. **R-BF-4** a reset from a handler cannot call `kw_boot_reset()` and so skips the
+block; `pack` takes a signature size and writes the bytes to be signed (4.7 step 5). **R-BF-3** withdrawn (OP-20):
+recovery writes no boot request, `kw_boot_request()` stays "thread or boot context". **R-BF-4** a reset from a handler cannot call `kw_boot_reset()` and so skips the
 step that takes an eMMC out of HS200 / HS400, which the contract demands before a reset the firmware asks for: section
 10 question 14; if the answer is no, the boot area supplies a polled function without locks that recovery calls before
 `kw_arch_reset()`. Nothing changes in the boot contract: the crash area is firmware-private RAM that no loader writes (contract 6).
 
-To the bus area: nothing new; used as declared: `kw_serial_write()`, `kw_wdt_*`, `kw_part_*`, the models. Its feeder
+To the bus area (OP-07, OP-10): `kw_serial_write_atomic()`, the member `write` in `kw_shell_serial_io()`, `kw_wdt_trial_hold()`. Used as
+declared: `kw_wdt_*`, `kw_part_*`, the models. Its feeder
 (`KW_CFG_WDT_SERVICE`) and this supervision exclude each other by `#error`.
 
 kw-rom, kw-bl1, chain-test: nothing. `release/` reads their finished files only.
@@ -2121,7 +2188,7 @@ kw-rom, kw-bl1, chain-test: nothing. `release/` reads their finished files only.
 |---|---|---|---|
 | P0 | integrator: R-TB-1..6, option blocks, `field.cmake`, `kw_version.h`, linker template; MAP | F2 | `CMakeLists.txt`, `cmake/*`, `kw_config.h`, `image.ld.in`, `kwbuild.py`, `kwsize.py`, `kwcheck.py discarded` (ONE integrator) |
 | P1 | `scripts/kw`, `kwcli/commands.py` with EVERY row of 3.5 (a command whose package is not merged answers "not built yet", status 2), `run.py doctor.py boards.py tables.py`, `doc/COMMANDS.md`; CLI, DOC | - | `commands.py`, `tables.py`, `doc/COMMANDS.md`: a later package adds a handler module of its own, never a row |
-| P0b | skeleton of the device side and of the links: component `mline` and `kwcli/mline.py` (ML); `kwcli/link.py`; `tests/tools/devmodel.py` with `FaultyLink`; `scripts/kwemu/__main__.py`, console input and `kw_emu_console.c` (R-AL-1); the EMPTY component `diag`: `subsys/diag/CMakeLists.txt` with every `SOURCES_IF` line, `kw_diag.c` and `diag.h` calling one init function per part (an empty inline while its option is 0), `kw_diag_shell.c` with the command table and one handler slot per command, the headers of 3.1 with their option-0 forms, `port.h`, `tests/build/diag`, `test_zero_cost.py` | P0, P1, R-SH-1, R-SH-2 | `subsys/diag/CMakeLists.txt`, `kw_diag.c`, `diag.h`, the frame of `kw_diag_shell.c`, the headers, `tests/build/diag`, `test_zero_cost.py`: a later package adds its own source and test files only |
+| P0b | skeleton of the device side and of the links: component `mline` and `kwcli/mline.py` (ML); `kwcli/link.py`; `tests/tools/devmodel.py` with `FaultyLink`; `scripts/kwemu/__main__.py` with `bootstub.py` (boot-firmware W1b), console input and `kw_emu_console.c` (R-AL-1); the EMPTY component `diag`: `subsys/diag/CMakeLists.txt` with every `SOURCES_IF` line, `kw_diag.c` and `diag.h` calling one init function per part (an empty inline while its option is 0), `kw_diag_shell.c` with the command table and one handler slot per command, the headers of 3.1 with their option-0 forms, `port.h`, `tests/build/diag`, `test_zero_cost.py` | P0, P1, R-SH-1, R-SH-2 | `subsys/diag/CMakeLists.txt`, `kw_diag.c`, `diag.h`, the frame of `kw_diag_shell.c`, the headers, `tests/build/diag`, `test_zero_cost.py`: a later package adds its own source and test files only |
 | P2 | application outside the tree; OUT, INC | P0 | - |
 | P3 | contract JSON, `kwcheck.py port`, `port-probe`, `kwcli/port.py`, the `revisions:` comments; PC-1..3, PR | P1 | `kwcheck.py port` (with the owner of the script) |
 | P4 | generators and templates; NEW | P1, P3, the driver form of shared 11:20 | - |
@@ -2130,7 +2197,7 @@ kw-rom, kw-bl1, chain-test: nothing. `release/` reads their finished files only.
 | P7 | `kw_log.c`, `kwcli/logdec.py`; LG, LD, EL | P0b, P8, R-KN-4 | - |
 | P8 | identity (`kw_ident.c`), `source_id.cmake`, `kw version` | P0b | - |
 | P9 | crash record, `kwcli/crash.py`; CR, CD | P0b, P8, R-KN-1 | - |
-| P10 | supervision, recovery; SV, RC; then `tests/target/crash` and EC (needs P9, P10 and the runner of P0b) | P9, watchdog class, R-KN-5 | - |
+| P10 | supervision, recovery; SV, RC; then `tests/target/crash` and EC (needs P9, P10 and the runner of P0b), which measures the least stack of the system work queue | P9, watchdog class, R-KN-5 | - |
 | P11 | `status`, counters, `kwcli/status.py`; ST | P0b, P8 | - |
 | P12 | `kw_xfer.c`, `kwcli/xfer.py` (send, update); XF, HX, UPD, EX | P0b, R-SH-1 | - |
 | P13 | `kw release`; REL | P1, P8 | - |
@@ -2163,4 +2230,4 @@ P5 need P0b and P8, and EC is the last test of P10 [SY-33]. ZC closes P7 to P12.
 | 13 | Hosts for the serial commands | Linux and macOS; elsewhere `--cmd` |
 | 14 | Does the ROM bring an eMMC back from HS200 / HS400 after a reset that sent no CMD0 (a crash reset from a handler cannot sync storage)? | assumed yes [A], as the boot contract assumes for CMD0; if not: R-BF-4 |
 | 15 | Does a hardware watchdog run from reset, can a loader leave it running, can it be stopped? | assumed: only the firmware starts it; else the halt of the last recovery level lasts one watchdog time-out |
-| 16 | Is the data cache of a one-core Cortex-M7 chip on in products (`KW_CFG_ARM_DCACHE`)? | assumed possible: crash area and ledger are cleaned at every write; a kept log survives only the resets the firmware makes |
+| 16 | Is the data cache of a one-core Cortex-M7 chip on in products (`KW_CFG_ARM_DCACHE`)? | assumed possible: crash area and ledger are cleaned at every write, `kw_arch_reset()` cleans the rest; a kept log survives a reset by the hardware only as far as the cache had written it back |

@@ -13,7 +13,8 @@ files in `arch/`). `KW_CFG_USERSPACE=1` needs `KW_CFG_POSIX=1` and `KW_CFG_MODUL
 Order of the owner of 2026-12-24, 11:20 and 11:24 (thin-layers): the native functions are the normal interface and nothing below this layer knows it; POSIX descriptors exist
 for files of the file system and for the console only; a device cannot be opened by a path, and there is no `ioctl()`. `thin-layers.md` (5, 9) wins over this document; its section 12
 is carried in here and every changed place is marked "(thin-layers)"; places marked "(13:25)" carry the decisions of `decisions/shared.md` 21, entry 13:25, which win over
-`thin-layers.md`; "(INT-n)" marks the corrections of the integration review of 2026-12-24. The new forms of 4.1 and 4.2 are models and sums [E], not compiled code.
+`thin-layers.md`; "(INT-n)" marks the corrections of the integration review of 2026-12-24 (drivers and storage), "(IP-n)" those of its part about modules, programs, POSIX and isolation (C printed at an (IP-n)
+place was compiled for the host, Cortex-M0 and Cortex-M3). The new forms of 4.1 and 4.2 are models and sums [E], not compiled code.
 
 ## 1. Decisions
 
@@ -95,7 +96,7 @@ program that never called `pthread_create()`; a slot of a program with threads s
 `KW_CFG_POSIX_FILES` must be the largest number of files that process 0 ever has open at one time plus those of the programs. `KW_CFG_POSIX_OPEN_MAX` is gone.
 
 **D10. Descriptors 0, 1, 2 are the console** (thin-layers): `static const struct kw_device *px_con`, the serial device of `/chosen/stdout-path`; NULL is the null device (`write` returns `len`, `read` returns 0). `kw_posix_init()` sets it. Nothing of the port is
-started or stopped: a port with a receive ring receives from its probe on (BC 4.3; INT-07), so a program that is killed leaves nothing behind. `kw_posix_console(dev)` changes the pointer to a port that is ready. `close(0..2)` succeeds and does nothing. The layer translates the line feed itself: the buffer is cut at every `"\n"` and CR LF is written (a
+started or stopped: a port with a receive ring receives from its probe on (BC 4.3; INT-07), so a program that is killed leaves nothing behind. The driver of the port may also be a loadable one that comes later, or goes and comes again (IP-4): meanwhile `write` returns `len` and `read` is `ENODEV`. `kw_posix_console(dev)` changes the pointer to a port that is ready. `close(0..2)` succeeds and does nothing. The layer translates the line feed itself: the buffer is cut at every `"\n"` and CR LF is written (a
 terminal's behaviour; BC D12 has no translation below). Input gets the matching rule: a CR read from 0 arrives as LF, because a terminal sends CR for the Enter key and `fgets()` waits for LF (about 24 B [E]); there is no echo and no line editing, and a program that needs the bytes unchanged calls `kw_serial_read()`. No console on the board or no driver
 model: the null device. *Input policy (answer to BC R-PX-2):* a byte goes to exactly one reader (BC 3.3); the shell does not read while its
 `run` command waits for a program, so a foreground program owns the input; a program started in the background (`load`) must not read descriptor
@@ -111,7 +112,8 @@ mount table (no second file system exists).
 **D13. Blocking.** A call blocks in littlefs or, on the console, in `kw_serial_read()` / `kw_serial_write()`, on the caller's stack. There is no `O_NONBLOCK` (thin-layers): a file does not block, and console input with a time-out is `kw_serial_read()`.
 *Rejected:* a file-system worker thread with one big stack (BR
 8.24): about 200 B of code, 2.2 KB of RAM always, two switches per call; it pays only from the second thread that uses files. *Cost:* a thread
-that uses littlefs paths needs a 2,304-byte stack (BR 5: 1,416 to 1,544 B below `kw_fs_open` / `rename` on Cortex-M3 [P], more on Cortex-M0). The same holds for a firmware thread that loads, unloads or reaps modules when `KW_CFG_POSIX_FILES > 0`: the purge closes files in that thread (1,376 B below `kw_fs_close()` on Cortex-M0 [R]).
+that uses littlefs paths needs a 2,304-byte stack (BR 5: 1,416 to 1,544 B below `kw_fs_open` / `rename` on Cortex-M3 [P], more on Cortex-M0). The same holds for a firmware thread that loads, unloads or reaps modules when `KW_CFG_POSIX_FILES > 0`, or when a module may keep a `kw_file_t` of its own (`kw_fs_purge()`): the purge closes files in that thread (1,376 B below `kw_fs_close()` on Cortex-M0 [R]). No file of the
+loader is open meanwhile: it reaps before it opens the module file (MS 4.7; IP-11). The system work queue is such a thread when `KW_CFG_RECOVERY` unloads modules on it (`systems.md` 5; IP-3).
 
 **D14. No `FILE` objects and no buffer.** Formatted output is built in a 32-byte buffer on the caller's stack, which is not cleared (thin-layers), and written in pieces; output of
 two threads can interleave at that size. `stdin stdout stderr` are the constants `(FILE *)1, 2, 3`; `fprintf(f, ...)` is the macro
@@ -148,7 +150,8 @@ POSIX types (636 / 620 B [P], but layouts in every module and invalid under isol
 program's memory). *Cost:* 810 / 766 B [P, handle variant]; no priority inheritance, no recursive or error-checking mutex;
 `pthread_create(&t, NULL, ...)` fails with `EINVAL`; RAM `KW_CFG_POSIX_THREAD_MAX` x 176 + `KW_CFG_POSIX_SYNC_MAX` x 36.
 
-**D19. End of a program** (thin-layers). `exit(n)` = `_exit(n)`: a program without pool threads closes its files itself, then `kw_mod_exit(n)`. Returning
+**D19. End of a program** (thin-layers). `exit(n)` = `_exit(n)`: the main thread closes the files of the program itself, also while threads of `pthread_create()` still live (IP-10: a file is committed at its close, and the release of the block may come
+much later), then `kw_mod_exit(n)`. Such a thread gets `EBADF` afterwards and goes on until the program is reaped. Returning
 from `main()` is `exit()`. `abort()` is `exit(134)`. What is still open when a program is killed, faults or is unloaded is closed by
 `kw_posix_purge()` in the unload protocol (SH 16) once no thread of the program is left; while one lives the purge closes nothing. `close()` while another thread is inside `read()` waits for the file system's mutex and then closes; a reader that comes later
 gets `EBADF`. `exit()` in a thread made by `pthread_create()` ends that thread only; the program ends with its main thread
@@ -179,7 +182,8 @@ and MPU (PMSAv6), Cortex-M3 / M4 / M7 with MPU (PMSAv7) and RV32 with U-mode and
 path would be the only thing tested); refusing only at load time.
 
 **D24. The same module file runs both ways.** A program's import slots are filled by `kw_syscall_gate_find()` instead of `kw_export_find()`
-(MS D24). A native name may be a gate, too: a class function once its area writes the line (the device pointer is checked against `kw_devices[]`, buffers by their length; thin-layers). Every export has one of four classes, written in `*.gates` files beside the sources of its component: **gate** (the slot gets the address of a 4-byte
+(MS D24). A native name may be a gate, too: a class function once its area writes the line (SPEC `dev:CLASS`, buffers by their length, class `gate:kw`; 3.8; IP-2). An isolated program uses devices of built-in drivers only, so it needs no reference and no look at the state: `kw_dev_get()`, `kw_dev_put()`,
+`kw_dev_state()`, `kw_dev_is_ready()` and `kw_dev_error()` are denied; it asks for its device with `kw_dev_find()`. Every export has one of four classes, written in `*.gates` files beside the sources of its component: **gate** (the slot gets the address of a 4-byte
 stub `svc #n; bx lr` in firmware text; RISC-V `li t0, n; ecall; ret`), **pure** (the slot gets the function itself: it runs unprivileged from
 firmware text and touches only its arguments and its stack: `mem* str*`, `snprintf`, the compiler's helpers), **ufn** (a second entry of the same
 function whose I/O goes through gate stubs: `printf` and its family, so the formatter reads the program's `%s` pointers with the program's
@@ -202,7 +206,7 @@ keep working on memory the program cannot write. The guard below that stack is n
 **D26. Arguments are checked by a table, and what the kernel interprets is copied first.** One description byte per argument: number, path
 string (copied into the kernel stack, at most `KW_CFG_USER_PATH_MAX`), small input structure (copied), output structure, buffer with its length
 in another argument (thin-layers: no ioctl argument). A bad pointer
-is `EFAULT` in the failure form of the call itself (-1 and `errno`; the error number for `pthread_*`; NULL and `errno` for `opendir`: one of three styles per gate), not a kill; a bad gate number kills. A pointer through which the kernel stores words (output structures, handles) must be a multiple of 4, else `EFAULT`: an unaligned word access in the privileged continuation would be a kernel fault and halt the system. A buffer of length 0 is neither checked nor touched. The handler takes the gate number from the ADDRESS of the stub that made the call (the stacked pc, compared only), never from memory the program can write; an `svc` anywhere else kills. *Reason:* generated wrappers would cost about 1.1 KB [E BR 5]; the interpreter is
+is `EFAULT` in the failure form of the call itself (-1 and `errno`; the error number for `pthread_*`; NULL and `errno` for `opendir`; `KW_EINVAL` for a native function: one of four styles per gate), not a kill; a bad gate number kills. A pointer through which the kernel stores words (output structures, handles) must be a multiple of 4, else `EFAULT`: an unaligned word access in the privileged continuation would be a kernel fault and halt the system. A buffer of length 0 is neither checked nor touched. The handler takes the gate number from the ADDRESS of the stub that made the call (the stacked pc, compared only), never from memory the program can write; an `svc` anywhere else kills. *Reason:* generated wrappers would cost about 1.1 KB [E BR 5]; the interpreter is
 412 / 404 B [T] + 8 B per gate. Copies close the check-then-use race against another thread of the program (BR trap 29). *Rejected:* `LDRT` /
 `STRT` (ARMv7-M only), `mstatus.MPRV` (RISC-V only).
 
@@ -227,7 +231,7 @@ stack, in `kw_user_kill_self()`. That function is ordinary thread code and ends 
 program's block and over its pool threads aborts every other thread that holds no kernel mutex (also a main thread blocked in `sem_wait()`
 for something the faulting thread should have done); a thread that holds one is inside a system call and ends when that call returns; then
 the caller ends itself. The main thread is dead after that, so the program shows `EXITED` with code -128 (`KW_MOD_KILLED`) and is reclaimed
-by the loader's reaping like any ended program. A bad gate number takes the same path. *Rejected:* AL's kill path alone (only the faulting
+by the loader's reaping like any ended program (who reaps: MS 3.1, `kw_mod_reap()`; IP-10). With `KW_CFG_RECOVERY` the fault is recorded (`kw_user_fault_hook()` of `systems.md` 4.4; IP-3). A bad gate number takes the same path. *Rejected:* AL's kill path alone (only the faulting
 thread ends; a main thread that waits for it waits for ever, and with it the shell's `run`); a work item (there is no system work queue:
 a queue and its stack only for this). A fault in the privileged continuation is a kernel fault, as before.
 
@@ -410,7 +414,8 @@ struct kw_pthread_attr {  /* pthread_attr_t: 32 bytes on a target, newlib's layo
 /* Put descriptors 0, 1, 2 on the console (KW_DT_CONSOLE) and mark every file slot free. Call once, from
  * the first thread, after kw_dev_init(1). KW_OK (INT-07: nothing is started, nothing can fail). On a board
  * without console 0, 1, 2 are the null device (write returns len, read returns 0); on a console whose probe
- * failed write returns len and read ENODEV. What arrived before the first read is delivered. "\n" is sent as CR LF; a CR read from 0 arrives as LF; nothing is echoed. (thin-layers) */
+ * failed, or whose loadable driver is not there, write returns len and read ENODEV; both work as soon as the
+ * driver is (IP-4). What arrived before the first read is delivered. "\n" is sent as CR LF; a CR read from 0 arrives as LF; nothing is echoed. (thin-layers) */
 int kw_posix_init(void);
 /* Put descriptors 0, 1, 2 on another serial device, or on the null device (dev == NULL). KW_OK; KW_ENODEV:
  * dev is not ready, the old console is kept (INT-07). Thread; not while another thread is inside a call on
@@ -434,7 +439,8 @@ int kw_posix_open(const char *path, int flags, ...);
 int kw_posix_close(int fd);
 /* Read up to len bytes. Returns the count (1..len), or 0 at the end of a file or when len is 0 (buf is
  * then not touched, by write() neither). A file fills buf unless it ends; the console waits for at least
- * one byte. EBADF (also: opened write-only); ENODEV the console stopped; EIO; EFAULT (isolation). */
+ * one byte. EBADF (also: opened write-only); ENODEV the console is suspended, failed or without driver; EIO;
+ * EFAULT (isolation). */
 kw_ssize_t kw_posix_read(int fd, void *buf, size_t len);
 /* Write len bytes. Returns the count written. Console: len, also while it is suspended or failed (nothing
  * is sent then) and on the null device. EBADF (also: opened read-only); ENOSPC; EIO; EFAULT. */
@@ -497,7 +503,8 @@ int kw_posix_usleep(kw_useconds_t us);  /* at least us microseconds, any value. 
 unsigned kw_posix_sleep(unsigned seconds);  /* at least that long. 0 */
 
 /* ---- stdlib.h, unistd.h ---- */
-/* End the calling program: a program without threads of pthread_create() closes its files, then
+/* End the calling program: closes its files, also while threads of pthread_create() still live, whose
+ * descriptors are EBADF from then on (IP-10); then
  * kw_mod_exit(code) (the code is what kw_mod_wait() and lsmod report). In a thread made by
  * pthread_create() it ends that thread only. In a firmware thread it ends that thread
  * (always, in an image without KW_CFG_MODULES). No return. */
@@ -508,7 +515,8 @@ kw_pid_t kw_posix_getpid(void);
 
 #if KW_CFG_MODULES  /* ---- for the module loader (SH 16, CR-MS-1); without modules there are no programs ---- */
 /* Reserve a process slot for the program whose block starts at base and clear its record. Returns the
- * slot, 1..KW_CFG_POSIX_PROCS; KW_ENOMEM (negative) all slots are taken. Thread. */
+ * slot, 1..KW_CFG_POSIX_PROCS; KW_ENOMEM (negative) all slots are taken; KW_EEXIST (negative) base has a slot
+ * already (IP-12). Thread. */
 int kw_posix_proc_start(const void *base);
 /* First statement of a program's main thread: makes the caller a thread of that process. */
 void kw_posix_proc_enter(const void *base);
@@ -621,9 +629,9 @@ option off a hook is the inline form given, so no package edits another one's fi
 #include "kw/posix_proc.h"
 extern kw_spinlock_t   kw_px_lock;  /* kw_posix_fd.c. Guards owner and busy of the file slots, the directory pool,
                                      * kw_px_procs[].base and the pools of 4.5 */
-/* Step 4 of 4.2: close every file of process slot and free its slots; no thread of it is left but, in
- * kw_posix_exit(), the caller. Thread. */
-void kw_px_close_all(uint32_t slot);
+/* Close every file of process slot. all != 0: step 4 of 4.2, no thread of it is left; every slot is freed. all == 0:
+ * kw_posix_exit() of the main thread, pool threads may still run (4.2; IP-10). Thread. */
+void kw_px_close_all(uint32_t slot, uint32_t all);
 
 #if KW_CFG_POSIX_FILES > 0
 #include "kw/kw_fs.h"  /* kw_file_t */
@@ -813,7 +821,8 @@ prototypes (the first version used `uintptr_t` in `kw/posix.h`, and the assertio
 #endif
 #endif
 
-/* subsys/module/kw_module.c, both under #if KW_CFG_POSIX:
+/* subsys/module/kw_module.c, both under #if KW_CFG_POSIX && !KW_CFG_USERSPACE (IP-12: the main thread of an isolated
+ * program starts in ux_entry(), app_entry() is then not compiled, and kw_user_start() reserves the slot: 4.9, 4.10):
  *   app_entry(): first statement kw_posix_proc_enter(m); the result of main() goes to kw_posix_exit() instead of
  *                kw_mod_exit().
  *   start(), program branch, before kw_thread_create(): r = kw_posix_proc_start(m); if (r < 0) return r;
@@ -846,11 +855,14 @@ struct kw_gate_key {  /* 8 bytes; table sorted by key */
 #define KW_GA_OUT   4u  /* pointer to parameter x 4 bytes the service writes; a multiple of 4 */
 #define KW_GA_RBUF  5u  /* pointer to bytes the service reads; their number is argument `parameter` (0: no check) */
 #define KW_GA_WBUF  6u  /* pointer to bytes the service writes; their number is argument `parameter` */
+#define KW_GA_DEV   7u  /* const struct kw_device *: an entry of kw_devices[] whose kw_dev_class[] is `parameter` (0: any class),
+                         * and no device that waits, or waited, for a loadable driver (kw_unbound[]) (IP-2) */
 extern const struct kw_gate kw_gates[];
 extern const uint8_t kw_ngates;  /* at most 254 */
 /* Gate numbers are sorted by failure style. What the dispatcher answers when IT finds the error:
- * n < [0]: -1 and errno; n < [1]: the error number, errno untouched (pthread_*); else 0 / NULL and errno (opendir). */
-extern const uint8_t kw_gate_style[2];
+ * n < [0]: -1 and errno; n < [1]: the error number, errno untouched (pthread_*); n < [2]: 0 / NULL and errno (opendir);
+ * else KW_EINVAL, errno untouched (native functions; IP-2). */
+extern const uint8_t kw_gate_style[3];
 extern const char kw_gate_stubs[];  /* Arm: the stubs, 4 bytes each, in number order: gate n is kw_gate_stubs + 4 * n */
 extern const struct kw_gate_key kw_gate_keys[];
 extern const uint16_t kw_ngate_keys;
@@ -995,13 +1007,15 @@ SoC properties (`soc/<soc>/kw_soc.h`, inherited by derivatives; FRAME 8a rule 4)
 
 A `*.gates` file stands beside the sources of its component. **With `KW_CFG_USERSPACE=1` every exported name of the image stands in exactly one `*.gates` file** (13:25): with its gate (class `gate`, `pure` or
 `ufn`), or as a line `deny NAME`; a name in none, or in two, is a build error of `kwgate.py`, so a forgotten file or a new export is noticed at once. An isolated program that imports a denied name is refused with `KW_ENOSYM`; the same file loads
-unisolated. A class function changes from `deny` to a gate when its area writes the gate line (device pointer checked against `kw_devices[]`, buffers by their length). A line for a name that this image does not export is skipped. The compiler's
+unisolated. A class function changes from `deny` to a gate when its area writes the gate line (`dev:CLASS`, buffers by their length; IP-2). The tables hold only the names that the export table of the image holds (IP-5); the rule about the lines is checked against every name of `exports.json`. A line for a name that this image does not export is skipped. The compiler's
 helpers have their `pure` lines in `lib/libgcc_armv6m.gates`, `libgcc64.gates`, `libgcc64s.gates`. `kwgate.py gen` reads every `*.gates` file of the components of the image.
 
 ```text
 # lib/posix/posix.gates     NAME  CLASS  [TARGET  SPEC per parameter of NAME]      or:  deny NAME...
 # CLASS of a gate says what the dispatcher answers for a bad argument:  gate = -1 and errno;
-# gate:num = the error number (pthread_*);  gate:null = 0 and errno (opendir)
+# gate:num = the error number (pthread_*);  gate:null = 0 and errno (opendir);  gate:kw = KW_EINVAL (native functions)
+# +NAME...  at the end of a line: gates that TARGET itself enters.  keep NAME...: gates that the start code enters (IP-5)
+keep exit
 open            gate  kw_posix_open            str val
 close           gate  kw_posix_close           val
 read            gate  kw_posix_read            val wbuf:2 val
@@ -1016,43 +1030,58 @@ exit            gate  kw_posix_exit            val
 _exit           gate  kw_posix_exit            val
 abort           gate  kw_posix_abort
 getpid          gate  kw_posix_getpid
-printf          ufn   kw_user_printf
-vprintf         ufn   kw_user_vprintf
-dprintf         ufn   kw_user_dprintf
-vdprintf        ufn   kw_user_vdprintf
-puts            ufn   kw_user_puts
-putchar         ufn   kw_user_putchar
-getchar         ufn   kw_user_getchar
+printf          ufn   kw_user_printf   +write
+vprintf         ufn   kw_user_vprintf  +write
+dprintf         ufn   kw_user_dprintf  +write
+vdprintf        ufn   kw_user_vdprintf +write
+puts            ufn   kw_user_puts     +write
+putchar         ufn   kw_user_putchar  +write
+getchar         ufn   kw_user_getchar  +read
 snprintf        pure
 vsnprintf       pure
 
 # kernel/kernel.gates (beside kernel/*.c): several names in a line are allowed
 deny kw_thread_create kw_thread_exit kw_sem_give kw_sem_take
+
+# drivers/core/core.gates: the group device (IP-1, IP-2). The names of device_drv are denied there too
+kw_dev_find_class  gate:null  kw_dev_find_class  str val
+deny kw_dev_get_from kw_dev_put_from kw_dev_state kw_dev_is_ready kw_dev_error
+# form of a class line, for the area of the class (nor-user.md owns the lines of flash):
+#   kw_flash_read  gate:kw  kw_flash_read  dev:flash val wbuf:3 val
 ```
 
 `SPEC`: `val` (an integer), `ptr` (a pointer the service checks itself or only stores; same byte as `val`), `str`, `in:WORDS`,
-`inopt:WORDS`, `out:WORDS` (the pointer must be a multiple of 4), `rbuf:ARG`, `wbuf:ARG` (thin-layers: no `ioc:ARG`). The other files: `unlink ... str`;
+`inopt:WORDS`, `out:WORDS` (the pointer must be a multiple of 4), `rbuf:ARG`, `wbuf:ARG` (thin-layers: no `ioc:ARG`), `dev:CLASS` (a class name of `classes.json`, or `any`; the only SPEC for a parameter of type `const struct kw_device *`: `ptr` would let
+a program hand over a structure of its own, through whose table the class function would jump privileged; IP-2). The other files: `unlink ... str`;
 `stat ... str out:22`; in `posix_tier2.gates` `fsync ... val`, `fstat ... val out:22`, `isatty ... val`,
-`perror ufn kw_user_perror`; `mkdir ... str val`; `rmdir ... str`; `rename ... str str`; in `posix_threads.gates` every `pthread_*`
+`perror ufn kw_user_perror +write +__errno`; `mkdir ... str val`; `rmdir ... str`; `rename ... str str`; in `posix_threads.gates` every `pthread_*`
 line has the class `gate:num`, every handle pointer is `out:1`, `abs` arguments are `in:4`, `pthread_create gate:num
-kw_user_pthread_create out:1 inopt:8 ptr ptr` (a NULL `attr` reaches the service, which answers `EINVAL` as without isolation),
+kw_user_pthread_create out:1 inopt:8 ptr ptr +pthread_exit` (a NULL `attr` reaches the service, which answers `EINVAL` as without isolation),
 `pthread_join gate:num kw_user_pthread_join val ptr`, `sem_getvalue ... out:1 out:1`; `opendir gate:null kw_posix_opendir str`;
 `kw_readdir ... val out:18`; `closedir ... val`; every name of `libc*.gates` and of the three `libgcc*.gates` is `pure` (`strtol` and
 `strtoul` too: they do not set errno, 3.3). `kw_user_nanosleep`, `kw_user_pthread_create`, `kw_user_pthread_join` are the three
 services that check a pointer themselves (`rem`; `fn` and the stack in `attr`; `ret`), alignment included.
 
 ```
-kwgate.py gen  --keys exports.keys --abi exports.abi --arch arm|riscv|host -o DIR FILE.gates...        (thin-layers: no manifests)
+kwgate.py gen  --json exports.json --groups ALL[,g1]|g1,g2 [--for a.kwm,b.kwm] --keys exports.keys --abi exports.abi
+               --classes classes.json --arch arm|riscv|host -o DIR FILE.gates...                       (IP-2, IP-5)
+        --groups, --for: the choice of `kwmod.py table`, made by the SAME function of kwmod.py (imported): kw_gate_keys[] has exactly
+        the names of kw_exports.c that have a gate, pure or ufn line; kw_gates[] and the stubs have the gates of these names, those that
+        their lines name with +NAME, and the `keep` ones. So a function that no chosen name needs is not referenced.
+        With keys of tagalg 0 (host compiler without digest) the checks that need a prototype are skipped, with one note; they run
+        in every target build of the same files.
         writes DIR/kw_gates.c and DIR/kw_gate_stubs.S (host: kw_gate_stubs.c). Status 1 and "kwgate: <file>:<line>: <text>" for:
         more than 254 gates; an export of the image that no line names, or that two lines name, `deny` lines included
         (13:25); a gate whose prototype (tag of exports.abi) has
         more than four parameters, or a parameter or result of 64 bits or of a structure type; a number of SPECs other
         than the number of parameters; `val` on a pointer parameter; `ptr` or a checked kind on an integer; in / inopt
         above 8 words; two `in` or three `str` in one line; rbuf / wbuf whose ARG is not an integer parameter;
-        `pure` or `ufn` on a data export; gate:num on a result that is not int, gate:null on one that is no pointer. Functions with `nodecl` (va_list) may only be `pure` or `ufn`.
+        `pure` or `ufn` on a data export; gate:num or gate:kw on a result that is not int, gate:null on one that is no pointer;
+        a pointer to kw_device without `dev:`, `dev:` on anything else or with an unknown class; +NAME or keep of a name that has no
+        gate line. Functions with `nodecl` (va_list) may only be `pure` or `ufn`.
 ```
 
-Gate numbers are the positions in the list of gate NAMEs sorted by failure style (-1, number, null) and then by name; they exist only inside one firmware image. Stub n lies at `kw_gate_stubs + 4 * n`: that is how the SVC handler finds n without reading anything the program could change (4.7). Generated files:
+Gate numbers are the positions in the list of gate NAMEs sorted by failure style (-1, number, null, kw) and then by name; they exist only inside one firmware image. Stub n lies at `kw_gate_stubs + 4 * n`: that is how the SVC handler finds n without reading anything the program could change (4.7). Generated files:
 
 ```c
 /* kw_gates.c: generated; includes only kw/user.h and declares every target, stub, pure and ufn symbol as `void sym(void)`.
@@ -1062,7 +1091,7 @@ const struct kw_gate kw_gates[] = {
     /*  5 read */ { (kw_gate_fn)kw_posix_read, { 0x00, 0xC2, 0x00, 0x00 } },  /* one line per gate, in number order */
 };
 const uint8_t kw_ngates = 16;
-const uint8_t kw_gate_style[2] = { 16, 16 };  /* tier 1: every gate has the style "-1 and errno" */
+const uint8_t kw_gate_style[3] = { 16, 16, 16 };  /* tier 1: every gate has the style "-1 and errno" */
 const struct kw_gate_key kw_gate_keys[] = {  /* ascending by key */
     { 0x0a3f19c5u, (uintptr_t)kw_gate_close },  /* close: gate 3 */
     { 0x1b77e2a1u, (uintptr_t)memcpy },  /* memcpy: pure */
@@ -1109,9 +1138,12 @@ kw_component(user SOURCES kw_user.c ENABLE KW_CFG_USERSPACE)
 # lib/utils/CMakeLists.txt:                kw_component(fmt SOURCES kw_fmt.c)
 
 # cmake/kw_posix.cmake   (thin-layers: no KW_POSIX_EXPORTS; the group posix is in an image exactly when its code is)
-# kw_user_gates(<image> <dir> <objects-var>)
-#   For an image with KW_CFG_USERSPACE=1; called by kw_image_exports() once <dir>/sdk/exports.keys and exports.abi
-#   exist. Passes the .gates files of the components of the image to kwgate.py gen, appends the objects of
+# kw_user_gates(<image> <dir> "<groups>" "<module files>" <objects-var>)                                      (IP-5)
+#   For an image with KW_CFG_USERSPACE=1; called by kw_image_exports() behind `kwmod.py table`, with the same groups and
+#   module files (EXPORTS_FOR). Its command depends on <dir>/exports.json, <dir>/sdk/exports.keys, exports.abi, these module
+#   files, classes.json, kwgate.py, kwmod.py and the .gates files; the modules are built from the keys alone, so there is no cycle.
+#   Passes the .gates files of the components of the image, and those of `kw_add_image(... GATES <file>...)` for the image's own
+#   exports (group app; property KW_SET_<image>_GATES), to kwgate.py gen; appends the objects of
 #   <dir>/gen/kw_gates.c and <dir>/gen/kw_gate_stubs.S to <objects-var>.
 ```
 
@@ -1124,7 +1156,7 @@ name `posix fmt` (and `user`). Programs are built with `kw_add_module(<name> FIR
 |---|---|---|---|---|
 | `ETIMEOUT` | `ETIMEDOUT` 116 | | `ENOEXEC`, `EVERSION`, `ENOSYM` | `ENOEXEC` 8 |
 | `EAGAIN` | `EAGAIN` 11 | | `ENOENT` | `ENOENT` 2 |
-| `EINVAL` | `EINVAL` 22 | | `ENOSPC` | `ENOSPC` 28 |
+| `EINVAL` | `EINVAL` 22; `EINVAL` of `kw_fs_read()` / `_write()` (the file is not open any more) is `EBADF` 9 (IP-10) | | `ENOSPC` | `ENOSPC` 28 |
 | `EISR`, `EPERM` | `EPERM` 1; `EPERM` of `kw_fs_read()` / `_write()` (wrong access mode) is `EBADF` 9 (thin-layers) | | `EIO`, any unknown code | `EIO` 5 |
 | `ENOMEM` | `ENOMEM` 12 | | `ENODEV` | `ENODEV` 19 |
 | `EBUSY` | `EBUSY` 16 | | `ENOTSUP` | `ENOTSUP` 134 |
@@ -1192,7 +1224,7 @@ driver module, whose files belong to the firmware (D7, CR-SH16-1).
    created (state "starting" of a creator that was aborted): `proc = 0` (free). `busy += n`.
 2. `live = busy + kw_thread_scan_range(lo, hi, 0)`: threads of the program that still exist.
 3. `live != 0`: close nothing; return `live` plus the number of slots with `owner == slot` and `busy` set. The unload loop aborts the threads; one that is inside a file call holds the file system's mutex, is not aborted there and finishes the call first.
-4. `live == 0`: `kw_px_close_all(slot)` calls `kw_fs_close()` on every slot with `owner == slot` and `busy` (`KW_EINVAL` of one that was never opened or is closed already is no error) and sets `owner = KW_PX_FREE, busy = 0` for every slot of the process;
+4. `live == 0`: `kw_px_close_all(slot, 1)` calls `kw_fs_close()` on every slot with `owner == slot` and `busy` (`KW_EINVAL` of one that was never opened or is closed already is no error) and sets `owner = KW_PX_FREE, busy = 0` for every slot of the process;
    `kw_px_sync_free(slot)` frees the synchronisation objects, `kw_px_dir_free(slot)` calls
    `kw_fs_closedir()` on every directory object with `proc == slot` and frees it (freeing alone would leave it in littlefs' list),
    `kw_user_proc_end(p)` (isolation), `p->base = NULL`. Return 0.
@@ -1201,8 +1233,11 @@ Why an aborted thread cannot leave a half-opened or half-closed file: `kw_thread
 preempted unless it holds a mutex. `kw_fs_open()` and `kw_fs_close()` change the object only under the file system's mutex, so a thread dies either before that span or after it, and the flag `open` of the
 object says which. A thread that is stuck inside the span keeps the program `STUCK`, as one stuck in any driver call does.
 
-`kw_posix_exit(code)`: in a program's main thread, when the program has no pool threads, `kw_px_close_all(slot)`; then `kw_mod_exit(code)`, which ends the calling thread (in a pool or firmware thread that is all it does).
-`kw_posix_proc_start()` takes the first slot with `base == NULL` under the lock and clears the rest of the record there, `threads_made` included: `killed` of
+`kw_px_close_all(slot, 0)` (IP-10), with pool threads that may still run: `kw_fs_close()` on every slot with `owner == slot` and `busy`. Its result decides under `kw_px_lock`: not `KW_EINVAL` (this call has closed the file): `busy = 0`, and `owner` as at `close()` (4.1: `KW_PX_FREE`
+only if `threads_made` is 0). `KW_EINVAL`: the slot stays as it is: a pool thread is between taking the slot and `kw_fs_open()`, or has just closed the file itself; clearing `busy` there would give an object that is being opened to the next `open()`. The purge closes what is left.
+
+`kw_posix_exit(code)`: in a program's main thread `kw_px_close_all(slot, 0)`, whether or not the program has pool threads (IP-10); then `kw_mod_exit(code)`, which ends the calling thread (in a pool or firmware thread that is all it does).
+`kw_posix_proc_start()` answers `KW_EEXIST` if a slot has this `base` already (one compare in its loop: a loader that reserves twice is noticed at the first load; IP-12); else it takes the first slot with `base == NULL` under the lock and clears the rest of the record there, `threads_made` included: `killed` of
 the program that had the slot before must not end the new one at its first system call. `kw_posix_proc_enter()` stores the slot in
 `kw_thread_self()->px_proc`. `kw_posix_proc_kill(slot)` (isolation, D29): `kw_px_thread_purge(slot, 1)` (flag 1 on every pool
 thread of the slot except the caller; nothing is freed), then `kw_thread_scan_range((uintptr_t)p->base, p->d_hi, 1)`.
@@ -1482,6 +1517,25 @@ a free value is a jump with full rights. With the option PendSV therefore restor
 
 ```c
 static intptr_t ux_fail(uint32_t n, int e);
+/* 1: a is an entry of kw_devices[] of this class (0: of any) that a built-in driver serves (IP-2) [92 B more on M0, 100 on M3] */
+static int ux_dev_ok(uintptr_t a, uint32_t class_id)
+{
+#if KW_CFG_DRIVER_MODEL && KW_DT_NUM_DEVICES > 0  /* devicetree_generated.h */
+    uint32_t k;
+
+#if KW_DT_NUM_UNBOUND > 0
+    for (k = 0; k < KW_DT_NUM_UNBOUND; k++)
+        if ((uintptr_t)kw_unbound[k].dev == a)
+            return 0;
+#endif
+    for (k = 0; k < KW_DT_NUM_DEVICES; k++)
+        if ((uintptr_t)kw_devices[k] == a)
+            return class_id == 0u || kw_dev_class[k] == class_id;
+#else
+    (void)a; (void)class_id;
+#endif
+    return 0;
+}
 intptr_t kw_user_dispatch(uint32_t n, const volatile uintptr_t *uf)
 {
     kw_thread_t *t = kw_thread_self();
@@ -1521,6 +1575,9 @@ intptr_t kw_user_dispatch(uint32_t n, const volatile uintptr_t *uf)
             if (a[par] != 0 && !kw_user_ok(p, a[i], (uint32_t)a[par], kind == KW_GA_WBUF)) goto fault;  /* length 0: the
                                                      * service returns 0 and never looks at the pointer, as without isolation */
             break;
+        case KW_GA_DEV:
+            if (!ux_dev_ok(a[i], par)) goto fault;  /* a pointer of the program itself would be a jump through its own table */
+            break;
         default:
             break;
         }
@@ -1535,6 +1592,8 @@ fault:
  * same with isolation on and off. */
 static intptr_t ux_fail(uint32_t n, int e)
 {
+    if (n >= kw_gate_style[2])
+        return KW_EINVAL;  /* a native function with a KW_E* result; errno stays (IP-2) */
     if (n >= kw_gate_style[0] && n < kw_gate_style[1])
         return e;  /* pthread_*: the error number; errno stays */
     (void)kw_px_seterr(e);
@@ -1633,7 +1692,7 @@ register writes more, to another program 14 writes [T before the revision: 36 + 
 - **Fault** (`kw_arm_fault()`, CR-AL-3): a fault with EXC_RETURN bit 3 set (thread mode) and `CONTROL.nPRIV == 1` is a program's.
   The fault record is filled from the stacked frame if `kw_user_ok(p, frame, 32, 1)`; AL's own test compares the frame with
   `stack_base` / `stack_size`, which describe the kernel stack of such a thread, and would report neither pc nor registers on
-  ARMv6-M. Then `kw_user_fault(t, &f)` (sets `p->killed`, calls the hook); `px_flags`: `KW_PXT_UMODE` off, `KW_PXT_FAULT` on;
+  ARMv6-M. `from_thread` and `recoverable` of the record are 1: the system goes on whatever the program did (IP-3). Then `kw_user_fault(t, &f)` (sets `p->killed`, calls the hook); `px_flags`: `KW_PXT_UMODE` off, `KW_PXT_FAULT` on;
   `CONTROL.nPRIV = 0`; a fresh frame at the top of the kernel stack, as for a system call, with `pc = kw_user_kill_self`; PSP = that
   frame; return `0xFFFFFFFD`, without asking `kw_fault_hook()`. This covers MPU violations, bus faults, undefined instructions,
   access to the system control space, a stack pointer that does not hold an exception frame (stacking error) and, on ARMv6-M, every
@@ -1660,7 +1719,9 @@ register writes more, to another program 14 writes [T before the revision: 36 + 
  *                     r = kw_user_block_bytes(h, &size); if (r) return r; size += head_size(KW_MOD_APP);     */
 /* after memset() of the head:
  *                     if (h->type == KW_MOD_APP) kw_user_place(UHEAD(m), (uintptr_t)m + head_size(KW_MOD_APP), h);  */
-/* start(), program:   return kw_user_start(m, THREAD(m), UHEAD(m), m->name, fn_addr(m, h->entry), prio, argc, argv);   */
+/* start(), program:   return kw_user_start(m, THREAD(m), UHEAD(m), m->name, fn_addr(m, h->entry), prio, argc, argv);
+ *                     The block of 3.6 is not compiled: kw_user_start() alone reserves the process slot (IP-12). app_entry() is
+ *                     not compiled either (it would be an unused static function)                                      */
 /* RESOLVE():          already there (MS 4.4): kw_syscall_gate_find() for a program */
 ```
 
@@ -1756,7 +1817,7 @@ void *realloc(void *p, size_t n)
 | `KW_CFG_POSIX_SYNC_MAX` | int 1..64 | 8 | mutexes + conditions + semaphores | 36 B of RAM each |
 | `KW_CFG_POSIX_DIR`, `KW_CFG_POSIX_DIRS` | bool; int 1..4 | 0; 1 | directory reading; directories open at once | about 240 B; about 60 B of RAM each (`sizeof(kw_dir_t)` is 56 [R], plus the owner) |
 | `KW_CFG_FMT_LL` | bool | 0 | `%lld %llu %llx` in `kw_vfmt()` (the shell's output too) | +112 / +96 B [P] and the 64-bit division helper |
-| `KW_CFG_USERSPACE` | bool | 0 | isolation (1.2); the image also needs the component `user` | about 2.9 KB (section 7); RAM 4 B per core, and once less than 1/64 of the code RAM region (4.9) |
+| `KW_CFG_USERSPACE` | bool | 0 | isolation (1.2); the image also needs the component `user` | about 3.0 KB (section 7); RAM 4 B per core, and once less than 1/64 of the code RAM region (4.9) |
 | `KW_CFG_USER_KSTACK_SIZE` | int 512..8192 | `KW_CFG_POSIX_FILES > 0 ? 2304 : 768` | kernel stack of every user thread, a multiple of 8; at most 35 B at its lower end are the guard (13:25) | that much RAM per user thread |
 | `KW_CFG_USER_PATH_MAX` | int 16..128 | 64 | longest path of an isolated program, NUL included | twice that on the kernel stack during a call |
 
@@ -1815,6 +1876,8 @@ compare-and-swap; P24 without the reset in
 | P25 | `timedwait` with `abs.tv_sec = INT32_MAX`; with `abs` one tick ahead; with `tv_nsec` 1000000000; a timed wait that races with `signal` 10,000 times (c16), then `pthread_cond_destroy` | still waiting after 100 virtual seconds; `ETIMEDOUT`, not before `abs`; `EINVAL`; destroy returns 0 every time |
 | P26 | (thin-layers) slot rules: a program without threads closes a file and another program opens one; a program with threads closes a file; a firmware thread closes a file; then the program with threads ends | the slot is given to the other program; it stays with the program, whose next `open()` gets it; it stays with process 0; the program's slot is free |
 | P27 | (thin-layers) `write(1, "a\nb\n\n", 5)`; `write(1, ...)` on a suspended console; on the null device | the model received `a\r\nb\r\n\r\n`, result 5; result = length; result = length |
+| P28 | (IP-4; the derived-board case of this area, FRAME 8a) a board whose overlay leaves the console UART to a loadable driver (`DT_MODULES`): after `kw_posix_init()` `write(1)` and `read(0)`; the driver is registered; a byte is fed; the driver is unregistered while a thread waits in `read(0)`; registered again; a byte is fed | length and `ENODEV`; `read(0)` returns the byte; `ENODEV`; `read(0)` returns the byte again; no call of this layer in between |
+| P29 | (IP-10) a program makes a thread that loops, writes a file and returns from `main()`; nobody has called `kw_mod_reap()` yet; the same with the thread held between taking a slot and `kw_fs_open()` (test hook) | the file has its contents on the medium; the thread's next `read()` of that number is `EBADF`; the held slot is not given out twice, and after the reap every file was closed once and all slots are free |
 
 ### 6.2 Host: `tests/subsys/user` (components `... posix fmt user`; `arch/sim` stand-ins) and tools
 
@@ -1833,7 +1896,11 @@ compare-and-swap; P24 without the reset in
   `pthread_mutex_lock` with a bad pointer returns `EFAULT` and errno is unchanged; `pthread_create(&t, NULL, ..)` returns `EINVAL`.
   `read` and `write` with length 0 and a NULL or wild pointer return 0, as without isolation; a path of 64 bytes without NUL: `ENAMETOOLONG`;
   `killed` set: the thread ends before and after the service; gate number `kw_ngates`: `kw_user_die()`.
-- `test_kwgate.py`: each error of 3.8 from a three-line input; numbers do not depend on the order of the files; an export without a line, one with two lines and one with a gate and a `deny` line are errors, a `deny` line refuses the program (13:25); the generated C compiles for Arm and, with `--arch host`, with the host compiler and `-Werror`.
+- Device arguments (IP-2), with test gates `dev:serial` and `dev:any` over the devices of the test board: a device of the class; one of another class; one that waits for a loadable driver, also after it was bound; a structure of the test; NULL, address + 4:
+  the service runs; else `KW_EINVAL`, errno unchanged, service not entered. The same source on a set without devices (`DTS none`): always `KW_EINVAL`.
+- Process slots (IP-12): with `KW_CFG_POSIX_PROCS=1` one program is loaded and unloaded twice, with `KW_CFG_USERSPACE` 0 and 1: `KW_OK` each time; `kw_posix_proc_start()` twice with one base: `KW_EEXIST`.
+- `test_kwgate.py`: each error of 3.8 from a three-line input; numbers do not depend on the order of the files; an export without a line, one with two lines and one with a gate and a `deny` line are errors, a `deny` line refuses the program (13:25); `dev:` with an unknown class, `ptr` on a device parameter, `gate:kw` on a result that is not `int`, `+NAME` without a gate line are errors (IP-2, IP-5);
+  selection (IP-5): an image with `EXPORTS_FOR` one program that imports only `write()`: `kw_gate_keys[]` has one entry, `kw_gates[]` has `exit` and `write`, and the linked image has no `kw_posix_open`; with a program that imports only `printf`: `kw_gate_write` exists although `write` is no key; a list of groups without `posix`: no gate of it; the generated C compiles for Arm and, with `--arch host`, with the host compiler and `-Werror`.
   `test_posix_abi.py`: two objects made by arm-none-eabi-gcc from one list of about 90 constants, sizes and member offsets, once with
   newlib's headers and once with the SDK's: the `.rodata` bytes are equal.
   `test_posix_sdk.py`: one source that uses every function and macro of the SDK headers as a plain statement (`fflush(stdout);` ...)
@@ -1868,6 +1935,7 @@ gets `"abc\n"`, and nothing is echoed). The same `.kwm` files run on `emu_m0_s` 
 | U11 | derivative outside the tree `emu_m0p_s` (code RAM 96 K, data RAM 48 K, one core) | static regions 1, 2 and 7 use sub-regions and end less than 1/64 of the region size behind the image; the arena starts there; a program that reads the first word of the arena (the `struct kw_mod` of another module) is killed; U1-U9 pass unchanged |
 | U12 | a worker thread faults while `main()` waits for it in `sem_wait()`; the same with `main()` in `pthread_join()` and in `read(0)`; started with the shell's `run` | the program ends with -128, the shell's prompt returns, slot, thread objects and block are free |
 | U13 | two cores: a second thread of the program rewrites the stacked pc of a thread that is entering a system call (emulator hook between exception entry and the handler's first load) with an unmapped address, a device address and the return address of another stub | the handler never loads from outside the frame; the program is killed, or the other gate runs with its own checks; the system stays alive |
+| U16 | (IP-2) a native program (no POSIX name) with a gated class function: on the device that `kw_dev_find()` gives; on a structure of its own whose table names a function of the program; a program that calls `kw_dev_is_ready()`, one that calls `kw_dev_get()` | works as unisolated; `KW_EINVAL` and no privileged instruction inside the program's block (hook of U2); both are refused at load with `KW_ENOSYM`, and run on the firmware built without isolation |
 | U14 | a program is killed by a fault; the next program gets the same slot | it runs and exits with its own code |
 | U15 | kernel stack overflow (13:25): a firmware of the test whose `kw_posix_write()` is wrapped by a function that takes more stack than `KW_CFG_USER_KSTACK_SIZE`, step by step from the top; one and two cores | the first write into the guard faults in privileged code, on the thread of the program: the fault hook gets that thread and the address inside its guard; `struct kw_uhead` and the thread object below keep their checksum. Negative control: with region 0 switched off by the test the checksum changes and no fault comes |
 
@@ -1902,12 +1970,12 @@ U11-U14 are their first runs.
 | export table, 8 B x 27 (29 with files) | 216 | 216 | only names of groups the image takes |
 | **tier 1 without files** (thin-layers) | **about 2,400** (was 3,190) | **about 2,450** (was 3,240) | [E]; with files + about 670; formatter counted net of the shell's; without the serial file operations of BC, which are gone |
 | tier 2; threads; directories | 800; 1,100; 240 | 800; 1,050; 240 | [E] (580 + the three moved calls); [P] + exports + [E]; [P] + [E] |
-| isolation: checks and dispatcher | 545 | 545 | [T] 494 / 492 + [E] 50 (alignment, failure styles) |
+| isolation: checks and dispatcher | 640 | 645 | [T] 494 / 492 + [E] 50 (alignment, failure styles) + 92 / 100 (device arguments, IP-2, compiled) |
 | isolation: layout and regions | 570 | 580 | [R] 500 / 512 for the printed code + [E] 70 (tail region) |
 | isolation: SVC, switch, region load | 330 | 356 | [T] 300 / 326 + [E] 30 |
 | isolation: start of threads, core set-up, forget, fault, kill, gate lookup, ufn entries, loader edits, three services | 860 | 860 | [E] |
 | isolation: tables for tier 1 with files (16 gates x 12 B with their stubs; 46 / 36 keys x 8 B; thin-layers) | 560 | 480 | |
-| **isolation, tier 1** | **about 2,890** | **about 2,840** | about 1,290 / 1,330 of it measured |
+| **isolation, tier 1** | **about 2,980** | **about 2,940** | about 1,290 / 1,330 of it measured |
 
 [R] (form before thin-layers): the review transcribed 4.1 to 4.4 for Cortex-M0 (`-Os`) and found tier 1 at 3,280 / 3,950 B (M0) and 3,320 / 3,980 B (M3), a
 third above the first version of this table, whose [P] numbers came from a probe without reference counts, purge, `fstat`, `fsync`,
@@ -1935,9 +2003,9 @@ the fault record and the return to thread mode of `kw_arm_fault()`, vector 11, `
 | CR-AL-3 | arch Arm (`kw_arm_fault.c`) | before `kw_fault_handle()`: a fault from thread mode with `CONTROL.nPRIV = 1` fills the record from the stacked frame if `kw_user_ok(p, frame, 32, 1)` (not by the `stack_base` test, which describes the kernel stack of such a thread), calls `kw_user_fault()`, clears nPRIV and `KW_PXT_UMODE`, sets `KW_PXT_FAULT` and returns to thread mode at `kw_user_kill_self()` on the kernel stack (4.9), in the place of AL's kill path; with the option and an FPU, `FPCCR.LSPEN = 0` | D29, D30; about 50 B |
 | CR-AL-5 | arch Arm (PendSV of FPU builds) | with `KW_CFG_USERSPACE`: `lr = 0xFFFFFFED | (saved EXC_RETURN & 0x10)` instead of the saved word (two instructions); it writes 100 B below the hardware frame (`r4-r11`, EXC_RETURN, `s16-s31`), which is `KW_ARCH_USER_RED` | the saved word of a thread preempted in user mode lies on the program's stack; another thread of the program could make PendSV `bx` to any address in handler mode. 4 B |
 | CR-AL-4 | arch RISC-V | `kw_rv_trap` as 4.11 (entry through `mscratch`, user `sp` in frame word 120, `ecall` from U; `tp` and `gp` saved in `struct kw_arch_uthread` and reloaded before anything else on entry from U-mode) | isolation on RV32; not compilable here |
-| CR-MS-1 | modules (`kw_module.c`) | `app_entry()` and `start()` as 3.6 under `#if KW_CFG_POSIX` | process slot, descriptors closed at return from `main()`; 16 B |
+| CR-MS-1 | modules (`kw_module.c`) | `app_entry()` and `start()` as 3.6 under `#if KW_CFG_POSIX && !KW_CFG_USERSPACE` (IP-12) | process slot, descriptors closed at return from `main()`; 16 B |
 | CR-MS-2 | modules | the six edits of 4.10 under `#if KW_CFG_USERSPACE` | D28; about 120 B with the option |
-| CR-MS-3 | modules (`cmake/module.cmake`) | `kw_image_exports()` calls `kw_user_gates(<image> <dir> <objects-var>)` (thin-layers: no manifests) when the image's `KW_CFG_USERSPACE` is 1 | generated tables |
+| CR-MS-3 | modules (`cmake/module.cmake`) | `kw_image_exports()` calls `kw_user_gates(<image> <dir> "<groups>" "<module files>" <objects-var>)` behind the command `table` (thin-layers: no manifests; IP-5) when the image's `KW_CFG_USERSPACE` is 1 | generated tables |
 | CR-MS-4 | modules (`kwmod.ld`, `kwmod.py`) | `__kwm_text_end` aligned to the larger of 8 and the image's alignment; `pack` REFUSES a program whose text is no multiple of the alignment it writes into the header | D28, D24: a file that builds loads with and without isolation (a program with an object aligned to 16 or 32, which a pthread stack invites, loaded only without); at most 4 B per module file, more only with such objects |
 | CR-MS-5 | modules / libc | `exit` is the line `KW_EXPORT_AS(module, exit, kw_mod_exit)` of the loader inside `#if !KW_CFG_POSIX` (thin-layers); `lib/libc/include/stdlib.h` with the declarations of 3.3; `stdlib.c` | one `exit` per image |
 | CR-BC-1, CR-BC-2 | - | void (thin-layers): no ioctl numbers, no `KW_O_NONBLOCK` | order of 11:24 |
@@ -1946,6 +2014,7 @@ the fault record and the return to thread mode of `kw_arm_fault()`, vector 11, `
 | CR-FS-1 | file system (`include/kw/kw_fs.h`, `kw_fs.c`, `kw_fs_shell.c`, the module shell, `kw_fs_read_file()`, their tests; the example of MS 3.11) | `KW_O_*` -> `KW_FS_O_*`, `KW_SEEK_*` -> `KW_FS_SEEK_*` (values unchanged: littlefs'), `struct kw_dirent` / `kw_dirent_t` -> `struct kw_fs_dirent` / `kw_fs_dirent_t`; `kw_fs_open()` answers `KW_EINVAL` for access bits 0 | `kw/posix_abi.h` defines the same names with newlib's values and another `struct kw_dirent`: no source could include both headers (12 errors [R]), and `kw_posix_file.c`, `kw_posix_dir.c` and a firmware `main()` must. Rejected: `kw_fs_open()` taking the POSIX values (the file system would depend on a header of an optional layer, and the numbers of every existing caller would change silently: `KW_O_RDONLY` from 1 to 0). 0 B |
 | CR-SH-1 | shell | `kw_shell_printf()` on `kw_vfmt()` with a buffer and a `flush` (3.4; thin-layers); the component `shell` needs `fmt` | D15 |
 | CR-TB-1 | tree-build | components `fmt posix posix_headers user` in the lists of images that set the options; `KW_PROFILE_SMALL`: `HANDLER_STACK_SIZE=576` when `KW_CFG_USERSPACE=1` (1024 on a SoC that derives the core number from MSP, where AL demands a power of two); budgets of boards that switch the options on | section 7 |
+| CR-TB-3 | tree-build (`kw_add_image()`) | argument `GATES <file>...`: gates files of the image itself, kept in the property `KW_SET_<name>_GATES`; `*.gates` files of a component are found beside its sources (IP-5) | exports of the group `app` have a place for their line |
 | CR-TB-2 | - | void (thin-layers): no `EXPORTS_IF`; a line stands inside the `#if` of its option | D31 |
 | CR-SH16-1 | `decisions/shared.md` 16 | `kw_posix_purge()` (thin-layers): "closes nothing while a thread of the PROGRAM with this block lives and returns their number plus the busy file slots; else closes what it opened and returns 0; may wait for the file-system mutex; a driver module closes its files in its `exit()`" in the place of "what the module with this block opened ... never blocks" | D7, D19: a driver's `init()` runs in the loading thread, so no owner can be derived for what it opens; a close that must not block cannot flush a file. Done: SH 16 says so |
 
@@ -1958,7 +2027,7 @@ Answers owed: BC R-PX-1: void (thin-layers). BC R-PX-2: D10. BC R-MS-1: kept by
 |---|---|---|---|
 | 1 | formatter, shell switch, P16, the shell's existing checks | `lib/utils/kw_fmt.c`, `kw/fmt.h`, `kw_shell.c` | F2 |
 | 2 | ABI header, standard headers, export lines (thin-layers), `kw_posix_abi.c`, `test_posix_abi.py`, `test_posix_sdk.py`, libc additions (P22) | `kw/posix_abi.h`, `lib/posix/include`, `lib/libc` | F6 tool half (TL3a) |
-| 3 | file slots and console (thin-layers), processes, errno, purge, P1-P6, P9-P15, P17, P23, P24 (slot), P26, P27; owns `kw_posix_int.h` and `kw/posix_proc.h` and writes every CALL of a hook; CR-FS-1 | `kw_posix_fd.c`, `kw_posix_proc.c`, `kw_posix_int.h`, `kw/posix_proc.h`, `tests/subsys/posix`, `kw_fs.h` and its callers | F5, F6, WP2; the serial class of BC (its W2); R-FS-2, R-FS-3 (TL5); CR-AL-1, CR-MS-1 |
+| 3 | file slots and console (thin-layers), processes, errno, purge, P1-P6, P9-P15, P17, P23, P24 (slot), P26-P29; owns `kw_posix_int.h` and `kw/posix_proc.h` and writes every CALL of a hook; CR-FS-1 | `kw_posix_fd.c`, `kw_posix_proc.c`, `kw_posix_int.h`, `kw/posix_proc.h`, `tests/subsys/posix`, `kw_fs.h` and its callers | F5, F6, WP2; the serial class of BC (its W2); R-FS-2, R-FS-3 (TL5); CR-AL-1, CR-MS-1 |
 | 4 | file hooks (P7, P8); stdio, with `perror` of tier 2 and with the ufn entries under `#if KW_CFG_USERSPACE`; time (P18) | `kw_posix_file.c`, `kw_posix_stdio.c`, `kw_posix_time.c` | WP1, WP3 |
 | 5 | tier 2 (P20) in a file of its own, `kw_posix_tier2.c` (`fsync fstat isatty mkdir rmdir rename`, over `kw_px_file_at()` and the file hooks; thin-layers); threads with their purge hooks and the isolation branch of `pthread_create` (P19, P24, P25); directories with `kw_px_dir_free()` (P21) | `kw_posix_tier2.c`, `kw_posix_thread.c`, `kw_posix_dir.c` | WP3 |
 | 6 | `heap_impl.h`, samples, 6.3 | `include/kw/heap_impl.h`, `samples/modules`, `tests/emu`, `tests/target/posix` | WP4, WP5, kwemu firmware of F4 / F6 |

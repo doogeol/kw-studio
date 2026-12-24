@@ -980,6 +980,22 @@ extern const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND];
 #define KW_DT_PART_FS_DEVICE    (&kw_dev_emmc_dw)
 #define KW_DT_PART_FS_CLASS     KW_CLASS_MMC
 
+/* Boot slots: the partitions with kw,index 1 to 4, for the static check of the updater (OP-11). UNIT: bytes
+ * of one unit of START and COUNT, one for all four. */
+#define KW_DT_SLOT_UNIT         1u
+#define KW_DT_SLOT1_START       0x00000000u
+#define KW_DT_SLOT1_COUNT       0x00010000u
+#define KW_DT_SLOT1_HWPART      0u
+#define KW_DT_SLOT2_START       0x00010000u
+#define KW_DT_SLOT2_COUNT       0x00010000u
+#define KW_DT_SLOT2_HWPART      0u
+#define KW_DT_SLOT3_START       0x00020000u
+#define KW_DT_SLOT3_COUNT       0x00070000u
+#define KW_DT_SLOT3_HWPART      0u
+#define KW_DT_SLOT4_START       0x00090000u
+#define KW_DT_SLOT4_COUNT       0x00070000u
+#define KW_DT_SLOT4_HWPART      0u
+
 /* The same as a table, for code that takes a partition as a parameter. */
 enum kw_dt_storage {
     KW_STORAGE_NOR0,      /* /soc/spi@40004000/flash@0 */
@@ -1376,7 +1392,7 @@ Kernel-free, depends on nothing; `kw/kw.h` includes it. `KW_OK` 0 and -1 .. -10 
 
 The next free number is -17; numbers are assigned in this file only. Rule for every function of this area: 0 or a count on success, a negative code on failure.
 
-#### 3.7.2 `include/kw/device.h` (needs `<stddef.h>`, `kw/kw_config.h`, `kw/kw_err.h`)
+#### 3.7.2 `include/kw/device.h` (needs `<stddef.h>`, `kw/kw_config.h`, `kw/kw_err.h`, `kw/linker.h`)
 
 ```c
 struct kw_device;
@@ -1463,9 +1479,16 @@ struct kw_unbound {                 /* 12 bytes: one device that waits for a loa
  * that need a failed one are not counted), or KW_EBUSY. */
 int kw_dev_init(uint32_t phase);
 
-static inline uint32_t kw_dev_state(const struct kw_device *dev) { return dev->state->state; }
-static inline int kw_dev_is_ready(const struct kw_device *dev) { return dev->state->state == KW_DEV_READY; }
-static inline int kw_dev_error(const struct kw_device *dev) { return dev->state->err; }
+/* KW_THIN (kw/linker.h; IP-2): in place for built-in code, real functions for a module, because an isolated program cannot read
+ * the state, which is kernel RAM, and one module file must run with and without isolation. */
+KW_THIN uint32_t kw_dev_state(const struct kw_device *dev);
+KW_THIN int kw_dev_is_ready(const struct kw_device *dev);
+KW_THIN int kw_dev_error(const struct kw_device *dev);
+#ifndef KW_MODULE_BUILD
+KW_THIN uint32_t kw_dev_state(const struct kw_device *dev) { return dev->state->state; }
+KW_THIN int kw_dev_is_ready(const struct kw_device *dev) { return dev->state->state == KW_DEV_READY; }
+KW_THIN int kw_dev_error(const struct kw_device *dev) { return dev->state->err; }
+#endif
 
 /* Device with this alias (a name of /aliases in the devicetree), or NULL. class_id (kw/class.h) 0: any class, else also NULL for
  * a device of another class. Any context. */
@@ -1474,12 +1497,25 @@ static inline const struct kw_device *kw_dev_find(const char *name) { return kw_
 
 /* Keep a device and its driver from being removed while in use. KW_ENODEV unless the device is
  * ready; KW_EBUSY at 255 references. Thread or ISR.
- * With KW_CFG_MODULES a call from the code of a module is noted in kw_dev_holds[8] as { dev, base of
- * the module }: KW_ENOMEM when that table is full. kw_dev_put() from module code gives back a
- * reference that this module holds on that device, else it changes nothing. A call from the firmware
- * image is never noted (thin-layers, 4.2). */
+ * The firmware's own references are only counted. The code of a module writes the same two calls; there they are
+ * inline over the _from pair and pass __kwm_self, an address of the module itself (IP-1: a return address does not
+ * tell who calls, because a call at the end of a function is a jump on ARMv7-M). Such a reference is noted
+ * in kw_dev_holds[8] as { dev, base of the module }: KW_ENOMEM when that table is full; KW_EINVAL when self lies in no
+ * module. kw_dev_put_from() gives back a reference that this module holds on that device, else it changes nothing. */
+#ifdef KW_MODULE_BUILD
+extern const char __kwm_self[];         /* scripts/kwmod.ld: start of the image of this module */
+int  kw_dev_get_from(const struct kw_device *dev, const void *self);
+void kw_dev_put_from(const struct kw_device *dev, const void *self);
+static inline __attribute__((always_inline)) int kw_dev_get(const struct kw_device *dev) { return kw_dev_get_from(dev, __kwm_self); }
+static inline __attribute__((always_inline)) void kw_dev_put(const struct kw_device *dev) { kw_dev_put_from(dev, __kwm_self); }
+#else
 int  kw_dev_get(const struct kw_device *dev);
 void kw_dev_put(const struct kw_device *dev);
+#if KW_CFG_MODULES
+int  kw_dev_get_from(const struct kw_device *dev, const void *self);
+void kw_dev_put_from(const struct kw_device *dev, const void *self);
+#endif
+#endif
 
 #if KW_CFG_MODULES
 /* For the unload of a module (thin-layers; decisions/shared.md 16). Thread context.
@@ -1544,14 +1580,6 @@ const void *kw_dev_api(const struct kw_device *dev);
 #define KW_API(dev, type) ((const type *)kw_dev_api(dev))
 #else
 #define KW_API(dev, type) ((const type *)(dev)->api)
-#endif
-
-/* The one token of this header (thin-layers): kw_dev_state(), kw_dev_is_ready() and kw_dev_error() compile the layout of
- * struct kw_device and struct kw_devstate into a module. Defined in kw_device.c with KW_CFG_MODULES. */
-extern const uint8_t kw_dev_abi;
-#ifdef KW_MODULE_BUILD
-#include "kw/kw_module.h"
-KW_MODULE_NEEDS(kw_dev_abi);
 #endif
 
 #else /* !KW_CFG_DRIVER_MODEL */
@@ -2045,7 +2073,7 @@ Rules:
 - **Three kinds of class functions (thin-layers):** (1) one-jump functions for consumers: `KW_THIN`, exported with `KW_EXPORT_THIN`; (2) one-jump functions that only a class
   core calls: `static inline __attribute__((always_inline))` inside `#ifndef KW_MODULE_BUILD`, never exported; (3) functions with a body in the class core: real functions for everybody,
   exported by a line beside them, nothing wrapped around them. No function in a class header but the compositions of exported calls (`kw_clk_enable()`) is inline for a module.
-- **No class token (thin-layers).** A module compiles no table of a class, so `kw_<class>_abi` and `KW_MODULE_NEEDS()` are gone from the class headers; the one token `kw_dev_abi` stands in `kw/device.h`.
+- **No class token (thin-layers).** A module compiles no table of a class, so `kw_<class>_abi` and `KW_MODULE_NEEDS()` are gone, in `kw/device.h` too (IP-2: a module reads no state inline).
   A class table is covered for the driver modules of the class by the key of `kw_<class>_driver_register()`: `uses=kw_driver,kw_<class>_ops,<class part>`, where the class part is the structure a driver embeds
   first in its data (`kw_serial_port`, `kw_i2c_bus`, `kw_spi_bus`, `kw_spmi_bus`, `kw_dma_ctlr`, `kw_mmc_host`; a class without one, as the watchdog, names none).
 
@@ -2324,19 +2352,22 @@ A line stands at file scope directly behind its function (`kw/kw_export.h`, modu
 
 ```c
 /* drivers/core/kw_device.c */
-#if KW_CFG_MODULES
-const uint8_t kw_dev_abi = 0;           /* only its key matters */
 KW_EXPORT_HEADER(device, "kw/device.h");
-KW_EXPORT_RULE(device, "const KW_DEV_READY");
-KW_EXPORT_ATTR(device, kw_dev_abi, kw_dev_abi, "data uses=kw_device,kw_devstate");
+KW_EXPORT_RULE(device, "const KW_DEV_UNBOUND KW_DEV_STARTING KW_DEV_READY KW_DEV_STOPPING KW_DEV_SUSPENDED KW_DEV_FAILED");
+KW_EXPORT_RULE(device, "nofollow kw_driver kw_devstate");
+#if KW_CFG_MODULES
+KW_EXPORT_THIN(device, kw_dev_state);   /* this file holds the real copies for modules (IP-2): 26 B on M0 and M3 */
+KW_EXPORT_THIN(device, kw_dev_is_ready);
+KW_EXPORT_THIN(device, kw_dev_error);
+KW_EXPORT(device, kw_dev_get_from);     /* and kw_dev_put_from (IP-1); the plain pair is not exported */
 #endif
-KW_EXPORT(device, kw_dev_get);          /* and kw_dev_put, kw_dev_find_class, each behind its function */
+KW_EXPORT(device, kw_dev_find_class);
 KW_EXPORT(device_drv, kw_driver_register);
 ```
 
 | Group | Names |
 |---|---|
-| `device` | `kw_dev_find_class` (`kw_dev_find()` is an inline composition of it), `kw_dev_get`, `kw_dev_put`, the token `kw_dev_abi` |
+| `device` | `kw_dev_find_class` (`kw_dev_find()` is an inline composition of it), `kw_dev_get_from`, `kw_dev_put_from` (IP-1), `kw_dev_state`, `kw_dev_is_ready`, `kw_dev_error` (IP-2; no token) |
 | `device_drv` | `kw_driver_register`, `kw_driver_unregister` (with `KW_CFG_DRIVER_MODULES`), `kw_drv_wait_prepare`, `kw_drv_wait`, `kw_drv_wake`, `kw_drv_can_block`, `kw_drv_sleep`, `kw_reg_poll8 / 16 / 32`, the four FIFO helpers `kw_reg_*_rep*`, `kw_arch_busy_wait`; `kw_dma_map`, `kw_dma_unmap`, `kw_dma_sync_for_device`, `kw_dma_sync_for_cpu` where they are functions (`KW_CFG_DMA_CACHE_LINE` > 4), with `KW_EXPORT_RULE(device_drv, "const KW_CFG_DMA_CACHE_LINE")` |
 | `<class>`, `<class>_drv` | consumer functions; what a driver of the class calls, first `kw_<class>_driver_register` with `uses=kw_driver,kw_<class>_ops,<class part>` (3.12) |
 
@@ -2345,7 +2376,7 @@ A function of a driver is never exported (the tool refuses a line in a source th
 
 Modules get device pointers only from `probe(dev)` and `kw_dev_find_class()`, never by importing `kw_dev_<label>`. For a driver module, changes
 of `struct kw_device`, `kw_devstate`, `kw_res`, `kw_clk_ref` are covered by the compatible id (`SIG_VERSION`,
-4.1.5); for every module that includes `kw/device.h` by the token `kw_dev_abi`. A static assertion in `kw_device.c` reminds whoever changes them. `kw_dev_api()` is not exported: in a module build
+4.1.5). `struct kw_device` is also in the key of every exported function with a device parameter, and of every `kw_<class>_driver_register()`, where it stands in the callbacks of `uses=kw_driver` (seen in the text that `kwmod.py` writes), so no line needs `uses=kw_device`; `struct kw_devstate` is compiled into no module (IP-2). A static assertion in `kw_device.c` reminds whoever changes them. `kw_dev_api()` is not exported: in a module build
 `KW_API` is the plain form also with `KW_CFG_DRIVER_DEBUG` (3.7.2, DT-18), so one module file loads into both kinds of firmware.
 
 ### 3.17 Derived chips and boards (FRAME 8a)
@@ -2654,6 +2685,10 @@ loadable ones are last; (O4) otherwise the order is that of the source.
   node that is inherited keeps it by itself, a partition that is written again repeats it). EXP counted positions in the text: one
   more partition in a later release turned BL0's "fw-a = 3" into "bl1-b" for the new firmware (`CHK/gen/t_index.py`, DT-11).
   DEVICE = `(&kw_dev_<name>)` of the storage device, CLASS = its `KW_CLASS_*`.
+- Boot slots (OP-11; boot-firmware F4): for each partition with `kw,index` n = 1 to 4, whatever its label, `KW_DT_SLOT<n>_START`, `KW_DT_SLOT<n>_COUNT` (units of the device), `KW_DT_SLOT<n>_HWPART`
+  (0, 1, 2 as `_AREA`), and once `KW_DT_SLOT_UNIT` = the `partition-unit` of the binding (512 for class `mmc` and `block`, 1 for `flash`). They stand in `devicetree_generated.h` behind the
+  `KW_DT_PART_*` lines; a slot that does not exist has no macros. The four on more than one storage device: `boot slots (kw,index 1 to 4) lie on two devices: "fw-a" on <path>, "fw-b" on <path>`. The numbers are
+  not compared with anything here: the updater asserts them against the boot contract when it is compiled.
 - Rows of a `children` member: 3.2.2. An empty row is `{ 0 }`.
 - `write_if_changed()`: same bytes: do nothing (time stamp stays); else write `<path>.tmp<pid>`, `os.replace()`.
 
@@ -2687,18 +2722,20 @@ Invariants (I) and their users in 4.3:
 
 ```
 get:    lock; READY and refs < 255 -> refs++, KW_OK;  else KW_ENODEV / KW_EBUSY; unlock          put: lock; refs--; unlock
-with KW_CFG_MODULES, around it (also when no driver is loadable: KW_CFG_DRIVER_MODULES = 0):
-        ra = __builtin_return_address(0);  inside the firmware image (two compares) -> nothing more
-        base = kw_mod_base(ra)                                  the module that contains the CALL, not the calling thread
-get:    base != NULL -> note { dev, base } in kw_dev_holds[8] under the core's spinlock, or use the kept entry of this pair;  full -> KW_ENOMEM
-put:    base != NULL -> an entry { dev, base } exists: clear it (a marked one stays until the purge) and refs--;  none: nothing changes
+with KW_CFG_MODULES (also when no driver is loadable: KW_CFG_DRIVER_MODULES = 0), for a module (IP-1):
+get_from, put_from:  base = kw_mod_base(self);  NULL -> KW_EINVAL / nothing            self: __kwm_self, the module that contains the CALL, not the calling thread
+get_from:  as get, and note { dev, base } in kw_dev_holds[8] under the core's spinlock, or use the kept entry of this pair;  full -> KW_ENOMEM
+put_from:  an entry { dev, base } exists: clear it (a marked one stays until the purge) and refs--;  none: nothing changes
 ```
+
+The four functions share one static body with `base` as a constant 0 in the plain pair, `always_inline` (compiled: get 56 / 56 B, put 36 / 36 B without modules; `kw_dev_get_from` 112 / 124 B, `kw_dev_put_from` 96 / 96 B, M0 / M3). `module_of()`, the compare with the image and `noinline` go.
+Why not the return address: GCC ends a function with `bx r3` or `b.w kw_dev_put` on ARMv7-M when the call is its last statement, in a module and in the firmware alike (`kw_dma_release()`), and the address then names the caller's caller [compiled].
 
 A get from firmware code is never noted, also one that a class core takes for its caller (`kw_dma_request()`, `kw_i2c_target_register()`): the firmware function that
 took it gives it back. Bit 0 of `base` marks a hold whose module has set an alarm on a timer device (`drivers/timer/timer_mod.c`, bus-class 3.5).
 
 ```
-kw_dev_purge(lo, hi):      every entry whose base (bit 0 apart) is in [lo, hi): drop its reference if it still has one, clear it;  result: their number
+kw_dev_purge(lo, hi):      every entry whose base (bit 0 apart) is in [lo, hi): drop its reference if it still has one and refs != 0, clear it;  result: their number
 kw_dev_cb_purge(lo, hi):   n = kw_serial_purge(lo, hi) + kw_i2c_target_purge(lo, hi) + kw_dma_purge(lo, hi), each call inside the #if of what
                            it needs (KW_DT_CLASS_SERIAL > 0; KW_DT_CLASS_I2C > 0 && KW_CFG_I2C_TARGET; KW_DT_CLASS_DMA > 0; 13:25);
                            cancel_alarm() of the table of every device with a marked hold in the range, counted;  result: n
@@ -2709,8 +2746,8 @@ devices included: a callback that stayed in one would be called after the resume
 range (13:25). The mark is set through one function of the core, declared in `drivers/core/kw_core.h` with `KW_CFG_MODULES`:
 
 ```c
-/* For timer_mod.c: find the hold on dev of the module that contains the address caller (the return address of the exported
- * function) and mark it: the module has set an alarm, and kw_dev_cb_purge() cancels it. KW_OK; KW_ENOENT: that module holds no
+/* For timer_mod.c: find the hold on dev of the module that contains the address caller (any address inside it: the callback
+ * of the alarm; IP-1) and mark it: the module has set an alarm, and kw_dev_cb_purge() cancels it. KW_OK; KW_ENOENT: that module holds no
  * reference on dev, or caller lies in no module. Any context. */
 int kw_dev_hold_mark(const struct kw_device *dev, const void *caller);
 ```
@@ -3316,7 +3353,7 @@ four devices of loadable drivers, a bus master without a driver; written in an o
 | names | wrong class, prefix, longer name: NULL; count of references back to 0 |
 | `kw_api_none` (new, thin-layers) | a class call on a device that waits for a driver: `KW_ENODEV`; the same after a failed `probe()` of a loadable driver and after its unregister; `api` and `drv` change together |
 | holds of modules (new, thin-layers; with `KW_CFG_DRIVER_MODULES` 0 and 1, `kw_mod_base()` of the stand-in) | get in a module's thread and put in the loader's thread; get in a handler; a put without a hold changes nothing; the ninth hold: `KW_ENOMEM`; a module that ends with a reference: `kw_dev_purge()` gives it back and returns 1; a get by firmware code is not noted |
-| `kw_dev_cb_purge()`, `kw_dev_hold_mark()` (new, thin-layers, 13:25) | a callback and a marked alarm in the range are cancelled and counted; one outside stays; a mark without a hold, and with a caller in the firmware image: `KW_ENOENT` |
+| `kw_dev_cb_purge()`, `kw_dev_hold_mark()` (new, thin-layers, 13:25) | a callback and a marked alarm in the range are cancelled and counted; one outside stays; a mark without a hold, and with a callback in the firmware image: `KW_ENOENT`; a purge of a hold on a device with `refs == 0` leaves 0 (IP-1) |
 | `kw_dev_class[]`, `kw_storage_class[]` (new, 13:25) | equal the class numbers of the bindings for every device and storage device, one that waits for a driver included |
 | blocking call; time-out; line masked behind the driver | one handler run, one tick; not early, nothing arrives later; success after the time-out, `kw_drv_irq_missed == 1` |
 | DMA | odd address: `KW_EINVAL`, no violation; 0xDD before unmap; the device sees the content of map time; wrong direction, use after unmap, double unmap: one violation each |
@@ -3326,7 +3363,8 @@ four devices of loadable drivers, a bus master without a driver; written in an o
 | bus and register file checks | misaligned, past the end, unmapped, read-only register, wrong width, reserved bit |
 | zeroed data (new, INT-06) | bind, the driver fills all of its data and takes its spinlock in it, unregister, bind again, and a `probe()` that fails after it wrote: every `probe()` sees zeros; a built-in device keeps its data over suspend and resume |
 | driver of class none (new, INT-14) | a module without a table binds and its device shows `api == kw_api_none`; one with a table: `KW_EINVAL` without `probe()` |
-| get and put from a module function in tail position (new, INT-05; the module code is compiled with the arguments of `kw_add_module()`) | get in a function that the loader calls, put in a thread of the module: `refs` 0 and no hold left |
+| get and put, each as the last statement of a module function (new, IP-1; it replaces the row of INT-05), called through a trampoline of the test that lies in no module; `__kwm_self` of each test module lies inside its block (the stand-in loader puts it there) | get in a function that the loader calls, put in a thread of the module: `refs` 0 and no hold left; the same with `self` outside every module: `KW_EINVAL`, nothing changes |
+| a firmware function that ends in `kw_dev_put()` for a module that called it (new, IP-1; pattern of `kw_dma_release()`) | the reference that the firmware took is given back; a hold of the module on the same device stays |
 | register at the door | no `probe`, no table for a device of a class, a mandatory class operation NULL, a device with lines and no `isr`: `KW_EINVAL` without `probe()`; unknown id, provider not ready `KW_ENODEV`; probe error returned (thin-layers) |
 | bind, busy rules, unbind | twice: `KW_EEXIST`; referenced / needed: `KW_EBUSY`; a missing second device is picked up later |
 | range | nothing bound: `KW_OK`; one device referenced: `KW_EBUSY` and all three devices still work; provider alone: `KW_EBUSY`; both drivers: consumer first; then `kw_driver_unregister()` gives `KW_ENODEV` |
@@ -3561,7 +3599,7 @@ the port both defined `kw_arch_busy_wait()`; the option block needed two options
 F4 and could not link a BL0 alone; D and E needed each other; the example driver, its devicetree and `subsys/CMakeLists.txt` had no
 owner; `kw.h` had two.
 
-**Changes of the integration review (INT) to what is built already.** Generator (owner of `scripts/kwdt`): early set with class `watchdog`, `KW_DT_IRQ_DEV_LEVELS`, `data_bytes`, the refusal of partitions on a loadable
+**Changes of the integration review (INT) to what is built already.** Generator (owner of `scripts/kwdt`): the slot facts (G12, OP-11), early set with class `watchdog`, `KW_DT_IRQ_DEV_LEVELS`, `data_bytes`, the refusal of partitions on a loadable
 storage device, lines 5, 6, 7 of `soc/kwref_arm/soc.dtsi` with priority 2; the pinned files of `ref_m3` are written again in the same commit. Driver core: `struct kw_unbound`, `KW_API_NONE_OPS` 16, `kw_driver_register()`,
 the rule in `kw_irq.c`, the default of `KW_CFG_DRIVER_MODULES` (an image or test set with `DT_MODULES` sets the option), with the new rows of 6.1, 6.2 and 6.7.
 
@@ -3582,6 +3620,7 @@ For these rows this document is the specification; each row names the package th
 | G9 | A | DT-21: input that is not UTF-8, self-include by real path, JSON value types, disabled `fixed-clock` or `/chosen` memory, labels that differ in case | messages |
 | G10 | A | lint rules `wake-lock` and `lock-callbacks` (6.5) | `test_kwdt_lint.py` |
 | G11 | A | test cases for DT-02 (the repair is in REV) | 6.1 |
+| G12 | A | the facts `KW_DT_SLOT<n>_*`, `KW_DT_SLOT_UNIT` and the error for slots on two devices (4.1.7; OP-11) | model test with slots on NOR, in boot areas, in the user area, without slots 1 and 2, on two devices; golden files |
 | C1 | B | `kw_dts.cmake`: search path of 3.6 | `dt.derived` |
 | C2 | B | `kw_dts.cmake`: unset before the include | CMake row of 6.1 |
 | K1 | E | `#error` for `KW_CFG_IRQ_CORE` (4.2) | a configuration that must not compile |
@@ -3590,6 +3629,7 @@ For these rows this document is the specification; each row names the package th
 | T1 | D2, H | the new test cases of 6.2 to 6.4; all test programs print the line `kwtest.py` reads | themselves |
 | S1 | class areas | every driver that waits has the handler lock of rules 5 and 7, as `regtest_drv.c` | lint `wake-lock`; skeleton of section 6 |
 | S2 | class areas | key of the registration function: `uses=kw_driver,kw_<class>_ops,<class part>` (thin-layers; 3.12, 3.16; it replaces the class token) | an old DRIVER module is refused after a change of the ops table, of `struct kw_driver` or of the class part; a program that only uses the class still loads |
+| T3 | driver core, module SDK (IP-1, IP-2) | `kw/device.h`, `kw_device.c`, `scripts/kwmod.ld` (`__kwm_self`), `drivers/timer/timer_mod.c`, `drivers/core/core.gates`; `test_drv_holds.c` (its `NOT_LAST()` goes), the stand-in loader of `tests/harness`; `kw_dev_abi` and `KW_MODULE_NEEDS` join `tests/removed-names.txt` | the rows of 6.2 marked (IP-1); a module built for Cortex-M3 (modules-symbols 6.3) |
 | T2 | driver core, generator (package TL1 of thin-layers.md 12, before F5 and before every class package) | everything marked (thin-layers) or (13:25) in 3.2.1, 3.2.3, 3.4, 3.7.2, 3.12, 3.15, 3.16, 4.1.5, 4.1.7, 4.2, 4.5, 6.5. In the implemented tree: `scripts/kwdt/lint.py` (`MANDATORY`), `emit.py`, `binding.py` (`SIG_VERSION = 'kwdt2'`); `tests/tools/test_kwdt_lint.py`, `test_driver_core.py`, `test_driver_headers.py`, `golden/ref_m3_firmware/*`; `tests/drivers/core/test_drv_race.c`, `regtest_drv.c`, `test_empty.c`; `tests/emu/drv/core_m0.c`; the size assertion in `kw_device.c`; every stand-in driver in `drivers/*/`; `doc/drivers.md`, `doc/devicetree.md` | 6.2 with its new rows; checks that go have their line in `tests/check-inventory.removed`; `tests/drivers/serial/derived/`: two ports with two drivers, each reaches its own |
 
 ## 10. Needs confirmation

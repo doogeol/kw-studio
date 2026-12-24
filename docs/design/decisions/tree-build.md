@@ -94,8 +94,8 @@ already has `kw_component`; `SOURCES_IF` gives the per-source condition that the
 
 ### 3.4 What switches optional code on
 Choice: bool options `KW_CFG_{WORKQ,FW,SHELL,FS,MODULES,POSIX,DRIVER_MODEL,USERSPACE}` that the
-preprocessor sees (header default 1 for the first five as today's behaviour, 1 for `DRIVER_MODEL`,
-0 for `POSIX` and `USERSPACE`), plus the image's component list, plus the `KINDS` whitelist.
+preprocessor sees (header default 1 for `WORKQ` and `DRIVER_MODEL`, 0 for the others: amended
+2026-12-24, integration review OP-06, because the owner wants additional features off by default), plus the image's component list, plus the `KINDS` whitelist.
 Reason: the modules and dt drafts test these macros; an unreferenced subsystem costs 0 bytes with
 gc; the whitelist is the only mechanism that enforces "no littlefs in BL0 / BL1" [USER].
 

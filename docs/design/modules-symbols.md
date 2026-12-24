@@ -9,7 +9,8 @@
 > beside the function, in groups. `thin-layers.md` (3, 4) wins over this document; its section 12 is carried in here and every changed place is marked
 > "(thin-layers)". `EXP` and `CHIEF` hold the form before this order (veneers for every import, `*.exp` manifests, class tokens): where a marked place and
 > a listing differ, the marked place is what gets built. The changes of `stubs`, `pack` and `table` have not been run as code. The module-call half (package TL3b: `-mlong-calls`,
-> `stubs`, `pack`) goes ahead: N1 of thin-layers.md 15 is accepted (`decisions/shared.md` 21, entry 13:25, whose decisions are marked "(13:25)" here). Files of either form load. "(INT-n)" marks the corrections of the integration review of 2026-12-24.
+> `stubs`, `pack`) goes ahead: N1 of thin-layers.md 15 is accepted (`decisions/shared.md` 21, entry 13:25, whose decisions are marked "(13:25)" here). Files of either form load. "(INT-n)" marks the corrections of the integration review of 2026-12-24 (drivers and storage),
+> "(IP-n)" those of its part about modules, programs, POSIX and isolation, "(OP-n)" those for start, update and operation; they win over `CHIEF` and `EXP` too.
 
 Area `modules-symbols`. Binding inputs: `decisions/shared.md`, `decisions/modules-symbols.md` ("record"; M1..M23 are its
 items). Paths are relative to `kw-rtos` unless they start with `/`.
@@ -46,7 +47,7 @@ module is refused with `KW_ENOSYM` instead of crashing. What no key can see is l
 
 ### 1.1 List
 
-**D1 (M1, M2; replaced by thin-layers.md 3.1). On Arm an import is a word fix-up like data and address-of: modules are compiled with `-mlong-calls -mword-relocations` (and, on every CPU, `-fno-optimize-sibling-calls`: 3.8, INT-05), a call is
+**D1 (M1, M2; replaced by thin-layers.md 3.1). On Arm an import is a word fix-up like data and address-of: modules are compiled with `-mlong-calls -mword-relocations`, a call is
 `ldr r3,[pc,#n]; blx r3`, and the loader writes the function's address into the literal of the caller.** Cost per call: + 1 cycle on M0 and + 2 on M3 [T] instead of + 18 and + 5
 through a veneer; RAM 4 B per function that calls the import instead of 8 B per import and 12 B once. Nine modules: import RAM 516 -> 324 B on M0, 376 -> 320 B on M3 [T]. Loader engine and file format
 are unchanged. **A veneer with its slot (D2) remains** for an import that is the target of a branch relocation (hand-written assembly; the switch helpers `__gnu_thumb1_case_*`, which find their
@@ -133,7 +134,7 @@ Rejected: a special macro (the plain idiom would silently become mandatory). Cos
 held.** `init()`, `exit()`, joins and purges run unlocked. `kw_mod_ref(addr, +1 / -1)` pins the module that owns an
 address from any context. `kw_mod_wait()` returns the exit code of a program. `kw_mod_list()` shows four states: live,
 exited, stuck, busy. No background reaper: an ended program stays
-until its code was read, or, if it was started detached, until `kw_mod_reap()` (every load, every shell prompt). Rejected:
+until its code was read, or, if it was started detached, until `kw_mod_reap()` (`kw_mod_load()`, `kw_fs_load_module()`, every shell prompt; a firmware without a shell calls it itself: 3.1, IP-10). Rejected:
 recursive mutex held across `init()` (stalls every pin); automatic reaping (the code vanishes before anybody reads it); a
 loader-wide interrupt barrier (unbounded). Cost: +296 / +260 B against the smallest variant [P], 36 B bss.
 
@@ -404,16 +405,6 @@ typedef struct kw_mod_info {
 #define KW_IMPORT_ADDR(fn)          (&(fn))
 #endif
 
-/* Tie the module to the firmware's export `sym`, a `data` export of type `const uint8_t`: the module
- * loads only into firmware that exports `sym` with the key it had when the module was built. For
- * headers whose inline functions compile structure layouts into a module. The one user is kw/device.h with
- * the token kw_dev_abi (thin-layers; class headers have none): the export line of `sym` names those
- * structures with uses=. At file scope. Costs 4 bytes per source file that includes the header; the first
- * of these words is the import's slot. */
-#define KW_MODULE_NEEDS(sym) \
-    extern const uint8_t sym; \
-    static const uint8_t *const kwm_needs_##sym __attribute__((used)) = &(sym)
-
 /* ---- firmware side ----------------------------------------------------- */
 typedef struct kw_mod_status {
     char name[KW_MOD_NAME_LEN];
@@ -450,9 +441,10 @@ typedef struct kw_mod_loader {
 #define KW_MOD_COMMIT   1u  /* start the module; without it the load is abandoned */
 #define KW_MOD_DETACH   2u  /* program: nobody will call kw_mod_wait(); kw_mod_reap() releases it */
 
+/* Call kw_mod_reap() first if programs that have ended are to make room: these three calls do not (IP-11). */
 void kw_mod_load_begin(kw_mod_loader_t *ld);
 /* Any chunk size. Returns KW_OK or the (sticky) error; after an error the data is ignored.
- * kw_mod_load_end() must still be called. The call that completes the header runs kw_mod_reap(). */
+ * kw_mod_load_end() must still be called. */
 int kw_mod_load_write(kw_mod_loader_t *ld, const void *data, uint32_t len);
 /* Finish. argc/argv: arguments of a program after its name (copied; argv may be NULL when argc is
  * 0). KW_OK, or an error; then nothing stays loaded, except as noted for init():
@@ -466,7 +458,7 @@ int kw_mod_load_write(kw_mod_loader_t *ld, const void *data, uint32_t len);
  *   the negative value init() returned. If something the failed init() started cannot be ended, the
  *                block stays listed until kw_mod_reap() or kw_mod_unload() can release it. */
 int kw_mod_load_end(kw_mod_loader_t *ld, uint32_t flags, int argc, char *const argv[]);
-/* The three calls above for a complete file in memory, with KW_MOD_COMMIT. */
+/* kw_mod_reap(), then the three calls above for a complete file in memory, with KW_MOD_COMMIT. */
 int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[]);
 
 /* rmmod. A driver module: its drivers are unregistered, exit() is called; a program: its threads are
@@ -476,6 +468,12 @@ int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[]);
  * KW_ETIMEOUT: a thread or work handler of the module did not end within KW_CFG_MOD_KILL_WAIT_MS;
  * the block is kept, call again later. */
 int kw_mod_unload(const char *name);
+/* The same for the module whose block starts at `base` (kw_mod_base()). For the recovery of systems.md 4.4: the caller
+ * has pinned the module once with kw_mod_ref(base, 1), so that the block cannot be released and used again meanwhile;
+ * this call gives the pin back, whatever the result. A program is ended although somebody waits for it: its threads
+ * are aborted, and kw_mod_wait() returns KW_MOD_KILLED. Results of kw_mod_unload(); KW_EBUSY also if another pin
+ * was not given back within KW_CFG_MOD_KILL_WAIT_MS. Thread (IP-3). */
+int kw_mod_unload_base(const void *base);
 /* Wait until the program `name` has ended, store its exit code and release it. KW_EINVAL: no such
  * program, or the caller is one of its threads. KW_ETIMEOUT, KW_EAGAIN (timeout KW_NO_WAIT). While
  * somebody waits the program is pinned. */
@@ -483,8 +481,11 @@ int kw_mod_wait(const char *name, int *code, uint32_t timeout);
 /* lsmod: snapshot, newest first; returns the number of entries written. */
 uint32_t kw_mod_list(kw_mod_status_t *buf, uint32_t max);
 /* Release detached programs that have ended, and try again to release blocks that an unload had to
- * keep. A block that holds the calling thread is left alone. Called by every load and by the shell
- * before each prompt. */
+ * keep. A block that holds the calling thread is left alone. Called by kw_mod_load(), by kw_fs_load_module()
+ * before it opens the file, and by the shell before each prompt. Nobody else releases an ended detached program: a firmware
+ * that starts such programs and has no shell calls it itself, from the thread that loads, for example once a second.
+ * Until then the program keeps its block, its process slot and, when it was killed, its open files, and its threads of
+ * pthread_create() go on (IP-10). It closes files of the ended program: stack as posix-isolation D13. */
 void kw_mod_reap(void);
 /* Pin (delta +1) or unpin (-1) the module whose memory holds `addr`: a pinned module is neither
  * unloaded nor released. KW_OK; KW_EINVAL: `addr` is not in module memory, or unpin without pin;
@@ -494,6 +495,10 @@ int kw_mod_ref(const void *addr, int delta);
  * identity of a module for other subsystems: the purge functions get the same value as `lo`. Any
  * context. */
 const void *kw_mod_base(const void *addr);
+/* Start of the block of the module that the thread belongs to: its thread object or its stack lies in the block, or it was
+ * made by pthread_create() in that program. NULL: a thread of the firmware. (The entry function does not tell: the main thread of
+ * a program starts in the loader, a pthread in the POSIX layer.) Contexts of kw_mod_base() (IP-3). */
+const void *kw_mod_thread_base(const kw_thread_t *t);
 /* End the calling thread and record the exit code of its program. Exported as exit(). A program ends
  * with its main thread: exit() in another thread of it ends only that thread. Does not return. */
 void kw_mod_exit(int code);
@@ -528,15 +533,17 @@ Context rules:
 |---|---|---|---|
 | `kw_mod_init` | boot, thread | no | once; before any other call |
 | `kw_mod_load_begin` | any | no | touches only the caller's object |
-| `kw_mod_load_write` | thread | up to the kill wait per released program | not reentrant per loader object; several loads at once are legal |
-| `kw_mod_load_end`, `kw_mod_load` | thread | `init()` of the module; kill wait when it fails | a start-up thread loads stored modules, not `main()` before `kw_kernel_start()` |
-| `kw_mod_unload` | thread, not of that module | `exit()`, then at most `KW_CFG_MOD_KILL_WAIT_MS` | |
+| `kw_mod_load_write` | thread | no | not reentrant per loader object; several loads at once are legal; it releases nothing (IP-11) |
+| `kw_mod_load_end`, `kw_mod_load` | thread | `init()` of the module; kill wait when it fails; `kw_mod_load` first reaps | a start-up thread loads stored modules, not `main()` before `kw_kernel_start()` |
+| `kw_mod_unload`, `kw_mod_unload_base` | thread, not of that module | `exit()`, then at most `KW_CFG_MOD_KILL_WAIT_MS` (`_base`: once more for foreign pins) | closes files: stack as posix-isolation D13 |
 | `kw_mod_wait` | thread, not of that module | `timeout` | |
 | `kw_mod_reap` | thread | at most the kill wait per ended program | |
-| `kw_mod_ref`, `kw_mod_base`, `kw_mod_list`, `kw_mod_free_bytes` | any | no | take the registry's spinlock |
+| `kw_mod_ref`, `kw_mod_base`, `kw_mod_thread_base`, `kw_mod_list`, `kw_mod_free_bytes` | any | no | take the registry's spinlock |
 | `kw_mod_exit` | thread | does not return | |
 | `init()`, `exit()` | the thread that loads / unloads | allowed | no lock is held; must not unload or wait for their own module |
 | `main()` | its own thread | allowed | return value or `exit(n)` = exit code |
+
+Of these functions a module can import `kw_mod_ref`, `kw_mod_list`, `kw_mod_free_bytes` and, without POSIX, `exit`; no thread of a module is ever inside the loader (3.6, 4.5 item 6; IP-6).
 
 ### 3.2 `include/kw/kw_export.h`, `include/kw/crc.h` (name: OPEN POINT 11)
 
@@ -854,7 +861,9 @@ KW_EXPORT_AS(module, exit, kw_mod_exit);
 #endif
 ```
 
-Group `kernel` also takes the `kw_timer_*` functions, group `module` the `kw_mod_*` functions (thin-layers.md 4.1).
+Group `kernel` also takes the `kw_timer_*` functions; group `module` also has `kw_mod_ref`, `kw_mod_list` and `kw_mod_free_bytes` (thin-layers.md 4.1). No line stands behind `kw_mod_init`, `kw_mod_load_begin`, `_write`, `_end`,
+`kw_mod_load`, `kw_mod_unload`, `kw_mod_unload_base`, `kw_mod_wait`, `kw_mod_reap`, `kw_mod_base`, `kw_mod_thread_base`, `kw_fs_load_module`, `kw_fs_load_modules`, `kw_mod_shell_init`: a thread of a program inside one of them would be aborted when its own program is unloaded,
+and the other module would be lost (4.5 item 6). An application that lets a program start others exports a function of its own in group `app` that hands the load to a thread of the firmware (IP-6).
 
 **Group `app`** (13:25) is for the functions of a firmware application that its own modules call. `samples/modhost`: `KW_EXPORT(app, demo_dev_register);`, `demo_dev_unregister`, `demo_report` and the entry points of the emulator test, each
 behind its function. `ALL` contains the group.
@@ -946,6 +955,7 @@ SECTIONS
     . = 0;
     .text :
     {
+        __kwm_self = .;                             /* image word 0: how the module names itself to the firmware (kw/device.h; IP-1) */
         *(.text .text.*)
         *(.glue_7) *(.glue_7t) *(.vfp11_veneer) *(.v4_bx)
         *(.kwm.imp)                                 /* generated: veneers and import slots */
@@ -990,14 +1000,13 @@ them:
 
 | | Compile | Link |
 |---|---|---|
-| all | `-DKW_MODULE_BUILD=1 -fno-optimize-sibling-calls -fno-common -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-function-sections -fno-data-sections -include <sdk>/kw_autoconf.h -I<sdk>/include -I<sdk>` | `-nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T<sdk>/kwmod.ld -Wl,--no-warn-rwx-segments -Wl,--fatal-warnings <objects> <stubs> -lgcc` |
+| all | `-DKW_MODULE_BUILD=1 -fno-common -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-function-sections -fno-data-sections -include <sdk>/kw_autoconf.h -I<sdk>/include -I<sdk>` | `-nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T<sdk>/kwmod.ld -Wl,--no-warn-rwx-segments -Wl,--fatal-warnings <objects> <stubs> -lgcc` |
 | Arm | `-mlong-calls -mword-relocations` (thin-layers) | |
 | RV32 [A] | `-mcmodel=medany -mno-relax -msmall-data-limit=0` | `-Wl,--no-relax` |
 
 `-fno-function-sections`: a section per function costs 4 to 16 B of padding per module and removes nothing that is used [P].
-`-fno-optimize-sibling-calls` (INT-05): the driver core finds the owner of a reference and of a timer alarm from the return address of the call (`kw_dev_get()`, `kw_dev_put()`, `kw_timer_mod_*()`; thin-layers.md 3.4 item 3). A sibling call
-(`bx r3` on ARMv7-M for `return kw_dev_get(dev);`) would hand over the return address of the caller's caller. With the option it lies in the function that wrote the call. Cost: 0 on ARMv6-M for imports, 4 B and about 6 cycles at a call in tail position on
-ARMv7-M [T `tmp-integ/tail.c`].
+No `-fno-optimize-sibling-calls` (IP-1 replaces INT-05, which had added it): the driver core does not look at a return address any more; a module names itself with `__kwm_self` (thin-layers.md 3.4 item 3). The option could not have helped where a
+function of the FIRMWARE ends in `kw_dev_put()` for the module that called it (`b.w kw_dev_put` on ARMv7-M [compiled]).
 
 ### 3.9 CMake: `cmake/module.cmake`
 
@@ -1128,6 +1137,11 @@ function(kw_image_exports image dir groups modules objects_var)
             -o ${dir}/kw_exports.c
     DEPENDS ${dir}/exports.json ${kwms} ${modules} ${scripts}/kwmod.py
     COMMENT "Export table of ${image}" VERBATIM)
+  # 3b. isolation: the gate tables, for the same choice of names (kw_user_gates(): posix-isolation 3.9; IP-5, not run)
+  kw_get_config(${image} KW_CFG_USERSPACE isolated)
+  if(isolated)
+    kw_user_gates(${image} ${dir} "${groups}" "${kwms}" ${objects_var})
+  endif()
 
   # 4. the object of the table: flags of the image, never LTO (the linker must see its references)
   list(FILTER flags EXCLUDE REGEX "^-flto")
@@ -1192,8 +1206,7 @@ function(kw_add_module name)
 
   # A module is one relocatable block: no sections per function (they only add padding), addresses in whole
   # 32-bit words (Arm) or formed PC-relatively (RISC-V), no linker relaxation.
-  # -fno-optimize-sibling-calls: the return address of an import names the module that wrote the call (INT-05).
-  set(compile -DKW_MODULE_BUILD=1 -fno-optimize-sibling-calls -fno-function-sections -fno-data-sections -fno-common -fno-pic
+  set(compile -DKW_MODULE_BUILD=1 -fno-function-sections -fno-data-sections -fno-common -fno-pic
               -fno-unwind-tables -fno-asynchronous-unwind-tables)
   set(link -nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T${sdk}/kwmod.ld -Wl,--no-warn-rwx-segments
            -Wl,--fatal-warnings)
@@ -1256,8 +1269,9 @@ Use in the tree:
 # modhost: a one-core firmware that accepts modules.
 kw_component(modhost_api SOURCES main.c INCLUDES . KINDS firmware)
 kw_add_image(modhost KIND firmware
-  COMPONENTS modhost_api kernel work fw fs littlefs module shell crc arch arch_kernel arch_common soc board libc   # arch_common: amended 2026-12-24, cross-area
+  COMPONENTS modhost_api kernel work fw fs littlefs module shell boot crc arch arch_kernel arch_common soc board libc   # arch_common: amended 2026-12-24, cross-area; boot: OP-03
   PIN        ${KW_PINS_ONE_CORE}
+  CONFIG     KW_CFG_FW=1 KW_CFG_FS=1 KW_CFG_MODULES=1 KW_CFG_SHELL=1      # off by default: an image says what it uses (section 5; IP-9, OP-06)
   EXPORTS    ALL)                                     # every group it has: it must take unknown modules (thin-layers)
 ```
 
@@ -1564,10 +1578,11 @@ each class core exports `kw_<class>_driver_register()` with `KW_EXPORT_ATTR(<cla
 serial driver module built for another ring size had the same key and its members lay over the rings of the firmware [T].
 
 **Class clients (thin-layers).** A module that *uses* a device class calls real functions of the class core, also for a one-jump function: it compiles no table layout, so a class may append an operation
-without refusing the programs that use the class, and the class tokens `kw_<class>_abi` are gone. One token remains: `kw_dev_abi` (`data uses=kw_device,kw_devstate`), required by `kw/device.h` with
-`KW_MODULE_NEEDS()` in a module build, because `kw_dev_is_ready()`, `kw_dev_state()` and `kw_dev_error()` are inline there. What a module may have inline at all: these three; compositions of exported calls
-(`kw_clk_enable()`, `kw_spi_write_then_read()`, `kw_drv_mutex_lock()`); arithmetic on public structures and constants, and register access `kw_reg_*`. Never: anything that reads `dev->api`, the firmware's one-core spinlock,
-`kw_thread_self()`, atomics. Cost: one byte and one export (8 B) in the firmware; 4 B per source file of a module that includes `kw/device.h`.
+without refusing the programs that use the class, and the class tokens `kw_<class>_abi` are gone. No token remains (IP-2): `kw_dev_is_ready()`, `kw_dev_state()` and `kw_dev_error()` are real functions for a module (`KW_EXPORT_THIN`),
+`kw_dev_abi` and `KW_MODULE_NEEDS()` are deleted. `struct kw_device` is part of the key of every function with a device parameter (direct pointer: rule 2 of the table above), also of `kw_<class>_driver_register()`, where it stands in the
+callbacks of `uses=kw_driver` [run with the tool: `kw_device{api ..;drv ..;}#20` in the text]; `struct kw_devstate` is compiled into no module. What a module may have inline at all: compositions of exported calls
+(`kw_dev_find()`, `kw_dev_get()`, `kw_clk_enable()`, `kw_spi_write_then_read()`, `kw_drv_mutex_lock()`); arithmetic on public structures and constants, and register access `kw_reg_*`. Never: anything that reads `dev->api` or `dev->state`, the firmware's one-core spinlock,
+`kw_thread_self()`, atomics.
 
 **Links.** The text of an export stops at a pointer member. That is wanted for `kw_mutex_t.owner` and wrong for a
 structure that the module fills and hands over inside another one: `struct xfer { struct msg *msgs; int n; }` keeps its
@@ -1589,7 +1604,8 @@ until a `uses=` or a `nofollow` line answers it [C].
 | **struct that modules fill or read, reached only through a pointer member** (messages of a transfer, nested configuration, a table that also holds a name) | breaks | **not seen** unless the export says `uses=TYPE`; the build prints `abi-link: <type>` until `uses=` or `nofollow` answers it [C] |
 | ops table or `struct kw_driver` changed, module only USES the class (thin-layers) | works | same key: it compiles neither |
 | ops table, `struct kw_driver` or the class part changed, module is a DRIVER of the class (thin-layers) | breaks | caught by the key of `kw_<class>_driver_register()` |
-| `struct kw_device` or `struct kw_devstate` changed, module includes `kw/device.h` | breaks | caught by the token `kw_dev_abi` (4.1.3) |
+| `struct kw_device` changed, module imports a function with a device parameter | a driver breaks | caught by the key of each such function (4.1.3; IP-2) |
+| `struct kw_devstate` changed | works | same key: no module compiles it (IP-2) |
 | number of cores, lock backend, an option that changes no declaration the module uses | works | same key (the module's view) |
 | **`KW_CFG_*` or `KW_DT_*` value that the module's own source compiles in** | breaks on firmware where it differs | **not seen** (OPEN POINT 14); only values in a `const` line are |
 | **union or bit-field rearranged** | breaks | **not seen**; the build prints `abi-blind: <type>`; bump `v=` |
@@ -2525,8 +2541,14 @@ if __name__ == "__main__":
 #if KW_CFG_FS
 #include "kw/kw_fs.h"               /* kw_fs_purge() (thin-layers) */
 #endif
+#if KW_CFG_SUPERVISE                /* the blocks of these two options (default 0) come into kw_config.h with this file at the latest (OP-08) */
+#include "kw/supervise.h"           /* kw_sup_purge_range() */
+#endif
+#if KW_CFG_LOG_LEVEL > 0
+#include "kw/log.h"                 /* kw_log_purge_range() */
+#endif
 #if KW_CFG_POSIX
-uint32_t kw_posix_purge(uintptr_t lo, uintptr_t hi);    /* lib/posix: descriptors of the range still open */
+#include "kw/posix_proc.h"          /* kw_posix_purge(); kw_px_procs[] for kw_mod_thread_base() (IP-3) */
 #endif
 
 #define MAGIC ((uint32_t)'K' | (uint32_t)'W' << 8 | (uint32_t)KW_MOD_ABI << 16 | \
@@ -2658,6 +2680,9 @@ static uint32_t purge(uintptr_t lo, uintptr_t hi)
 {
     uint32_t busy = 0;
 
+#if KW_CFG_SUPERVISE
+    (void)kw_sup_purge_range(lo, hi);   /* before the threads end: a client that is gone would be reported missing and reset the system (OP-08) */
+#endif
 #if KW_CFG_DRIVER_MODEL
     busy += kw_driver_unregister_range((const void *)lo, (const void *)hi) != KW_OK;
     busy += kw_dev_cb_purge(lo, hi);    /* callbacks of the classes, timer alarms; one cancelled counts as alive (thin-layers) */
@@ -2700,6 +2725,12 @@ static int release(struct kw_mod *m, uint32_t ticks)
 #endif
 #if KW_CFG_FS
     (void)kw_fs_purge((uintptr_t)m, (uintptr_t)m + m->size);
+#endif
+#if KW_CFG_SUPERVISE                    /* what a thread registered just before it ended (OP-08) */
+    (void)kw_sup_purge_range((uintptr_t)m, (uintptr_t)m + m->size);
+#endif
+#if KW_CFG_LOG_LEVEL > 0                /* last: nobody of the block logs any more, and on return nobody reads a string of it */
+    kw_log_purge_range((uintptr_t)m, (uintptr_t)m + m->size);
 #endif
     lock();
     for (pp = &g.list; *pp != m; pp = &(*pp)->next) { }
@@ -2769,7 +2800,6 @@ static int header_done(kw_mod_loader_t *ld)
         return KW_ENOEXEC;
     }
     size += head_size(h->type) + (1u << h->align) - 8u + MEM(h);
-    kw_mod_reap();                  /* what has ended must not cause KW_ENOMEM */
     m = (struct kw_mod *)kw_heap_alloc(&g.heap, size, KW_NO_WAIT);
     if (!m)
         return KW_ENOMEM;
@@ -2947,20 +2977,19 @@ int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[])
 {
     kw_mod_loader_t ld;
 
+    kw_mod_reap();                  /* what has ended must not cause KW_ENOMEM */
     kw_mod_load_begin(&ld);
     (void)kw_mod_load_write(&ld, file, size);
     return kw_mod_load_end(&ld, KW_MOD_COMMIT, argc, argv);
 }
 
 /* ---- unload, wait, pin, list ------------------------------------------- */
-int kw_mod_unload(const char *name)
+/* m: what the caller has found under the lock, which it still holds; this function gives the lock back. */
+static int unload(struct kw_mod *m)
 {
-    struct kw_mod *m;
     uint8_t was = ST_BUSY;
     int r = KW_OK;
 
-    lock();
-    m = find(name);
     if (!m || inside(m, kw_thread_self())) {
         r = KW_EINVAL;
     } else if (m->refs || m->state == ST_BUSY ||
@@ -2985,6 +3014,35 @@ int kw_mod_unload(const char *name)
             ((void (*)(void))m->fn)();
     }
     return release(m, KILL_TICKS);
+}
+
+int kw_mod_unload(const char *name)
+{
+    lock();
+    return unload(find(name));
+}
+
+int kw_mod_unload_base(const void *base)        /* (IP-3) */
+{
+    struct kw_mod *m = (struct kw_mod *)(uintptr_t)base;        /* the pin of the caller keeps it */
+    uint32_t ticks = KILL_TICKS;
+
+    for (;;) {
+        if (m->type == KW_MOD_APP)      /* who waits for the program pins it, too, and lets go when its main thread is dead */
+            (void)kw_thread_scan_range((uintptr_t)m, (uintptr_t)m + m->size, 1u);
+        lock();
+        if (m->refs == 1u) {
+            m->refs = 0;
+            return unload(m);
+        }
+        if (!ticks--) {
+            m->refs--;
+            unlock();
+            return KW_EBUSY;
+        }
+        unlock();
+        (void)kw_thread_sleep(1);
+    }
 }
 
 int kw_mod_wait(const char *name, int *code, uint32_t timeout)
@@ -3033,7 +3091,7 @@ int kw_mod_ref(const void *addr, int delta)
 }
 
 /* In every context, and for an entry in every state, from before init() to the free of the block: the driver
- * core asks it for the return address of kw_dev_get() and kw_dev_put() (thin-layers). */
+ * core asks it whose reference kw_dev_get_from() takes and kw_dev_put_from() gives back (thin-layers; IP-1). */
 const void *kw_mod_base(const void *addr)
 {
     const struct kw_mod *m;
@@ -3041,6 +3099,22 @@ const void *kw_mod_base(const void *addr)
     lock();
     m = by_addr(addr);
     unlock();
+    return m;
+}
+
+const void *kw_mod_thread_base(const kw_thread_t *t)            /* (IP-3) */
+{
+    const struct kw_mod *m;
+
+    lock();
+    m = by_addr(t);
+    if (!m)
+        m = by_addr(t->stack_base);
+    unlock();
+#if KW_CFG_POSIX
+    if (!m && t->px_proc)
+        return kw_px_procs[t->px_proc - 1u].base;
+#endif
     return m;
 }
 
@@ -3149,8 +3223,8 @@ tells low from high byte whatever the chunk size.
 6. **The owner of an entry dies: not repaired.** A thread that is killed or faults while it loads or unloads a module
    (inside `init()`, `exit()` or the kill wait) leaves the entry BUSY; a thread that is killed inside `kw_mod_wait()`
    leaves its pin. The name stays taken and the memory is lost until reboot. `kw_mod_list()` shows such an entry as busy,
-   or as live with a reference. Rule: never kill a thread that loads, unloads or waits for a module; a shell thread is
-   one. Repairing it needs an owner per entry and per pin, which was not judged worth its bytes.
+   or as live with a reference. Rule for threads of the firmware: never kill one that loads, unloads or waits for a module; a shell thread is
+   one. Threads of a module, which the scan and a fault under isolation do abort, are never there: none of these calls is exported (3.6; IP-6). Repairing it needs an owner per entry and per pin, which was not judged worth its bytes.
 
 ```
  allocated (BUSY, private) -> listed (BUSY) -> init() / thread created -> LIVE
@@ -3186,9 +3260,11 @@ tells low from high byte whatever the chunk size.
    go (OPEN POINT 2).
 9. *Wait against unload:* the waiter holds a pin while it sleeps, so `rmmod` answers `KW_EBUSY`; several waiters all read
    the code; the entry is marked detached only after the first of them has read it.
-9a. *Uses of devices and files* (thin-layers.md 3.4): a driver of a class with a core lock is entered only under that lock; the user of a one-jump class holds a reference, noted by the module that contains
-    the call, and the unload drops what is left in step 6 (`kw_dev_purge()`). Callbacks into a module (serial receive, DMA, timer alarm, I2C target) are cancelled by range (`kw_dev_cb_purge()`): no class function pins a module.
+9a. *Uses of devices and files* (thin-layers.md 3.4): a driver of a class with a core lock is entered only under that lock; the user of a one-jump class holds a reference, noted by the module that names
+    itself with `__kwm_self` (IP-1), and the unload drops what is left in step 6 (`kw_dev_purge()`). Callbacks into a module (serial receive, DMA, timer alarm, I2C target) are cancelled by range (`kw_dev_cb_purge()`): no class function pins a module.
     A `kw_file_t` or `kw_dir_t` in module memory is closed by `kw_fs_purge()` before the block is freed.
+9b. *Supervision and log* (systems.md; OP-08): `kw_sup_purge_range()` is the first call of every pass, before the scan ends the threads, because an unload may last 100 ms and a STUCK block for ever; it runs once more in step 6.
+    `kw_log_purge_range()` runs last in step 6: only then has the last thread of the block logged its last record, and the call returns when no output reads a string of the block.
 10. *Two loads of one name:* both stream; the second finds the name when it wants to be listed: `KW_EEXIST`, none of its code
     has run.
 11. *A lost abort* (a defect of today's kernel that arch-locks removes): the scan repeats the abort every tick; at worst the
@@ -3242,10 +3318,12 @@ static int load_file(kw_fs_t *fs, const char *path, uint32_t flags, int argc, ch
     kw_file_t file;
     kw_mod_loader_t ld;
     uint8_t buf[64];
-    int n, r = kw_fs_open(fs, &file, path, KW_O_RDONLY);
+    int n, r;
 
     if (key)
         *key = 0;
+    kw_mod_reap();          /* makes room, and closes the files of what it releases: before this file is open (IP-11) */
+    r = kw_fs_open(fs, &file, path, KW_FS_O_RDONLY);
     if (r != KW_OK)
         return r;
     kw_mod_load_begin(&ld);
@@ -3271,7 +3349,7 @@ int kw_fs_load_module(kw_fs_t *fs, const char *path, uint32_t flags, int argc, c
 int kw_fs_load_modules(kw_fs_t *fs, const char *dir, kw_mod_report_fn report, void *ctx)
 {
     kw_dir_t d;
-    kw_dirent_t e;
+    kw_fs_dirent_t e;
     char path[2 * LFS_NAME_MAX + 4];
     uint32_t key;
     int refused = 0, r = kw_fs_opendir(fs, &d, dir);
@@ -3460,7 +3538,9 @@ int kw_mod_shell_init(struct kw_fs *fs)
 `run` keeps the shell waiting and the program pinned; from another shell `kill` on its thread ends both (exit code -128),
 `rmmod` answers `KW_EBUSY`. `load` starts a program in the background, detached: nobody reads its exit code. Stored modules
 that a new firmware refuses do not stop the others; the application's `report` callback prints one line per file, and may
-skip the whole list when the boot request bit `KW_BOOT_REQ_NO_MODULES` (boot area) asks for a start without modules.
+skip the whole list. The list is skipped when `(kw_boot_request_bits() & KW_BOOT_REQ_NO_MODULES) != 0 || kw_recovery_level() != KW_RECOVERY_NORMAL`
+(OP-20): the bit is for an application that wants one start without modules; the level (systems.md 3.1, an empty inline 0 without
+`KW_CFG_RECOVERY`) comes from the ledger of abnormal starts, also after resets of the hardware watchdog, where nobody could write a bit.
 
 ### 4.8 Known weaknesses of the old loader
 
@@ -3468,7 +3548,7 @@ skip the whole list when the boot request bit `KW_BOOT_REQ_NO_MODULES` (boot are
 |---|---|---|
 | caller-allocated public structs become module ABI, sizes depend on options (footprint trap 1) | fixed: not frozen; a changed layout changes the keys of its users | 6.3, 6.4 C |
 | T11 program that ends without returning from `main()` is never reaped | fixed: "ended" = main thread dead; code -128 unless `exit(n)` was called | 6.1 |
-| T12 no background reaper | kept on purpose: reaped at the next load, `kw_mod_reap()` or prompt; no `KW_ENOMEM` because of ended programs | 6.1 |
+| T12 no background reaper | kept on purpose: reaped at the next `kw_mod_load()`, `kw_fs_load_module()`, `kw_mod_reap()` or prompt; no `KW_ENOMEM` because of ended programs (IP-10, IP-11) | 6.1 |
 | T13 `init()` / `exit()` under the loader lock; unload joins for ever holding it | fixed: no lock held; bounded by `KW_CFG_MOD_KILL_WAIT_MS`, then STUCK | 6.1 |
 | T13 nothing unregisters what a module registered | fixed for drivers, commands, descriptors, timers, work items, threads; the rest documented (4.5). Work items and work queues: only with kernel functions that keep the contracts of section 8 (MS-1) | 6.1 |
 | T13 an aborted program keeps firmware mutexes | fixed: a thread that holds a mutex is not aborted (needs OPEN POINT 2) | 6.1 |
@@ -3489,9 +3569,9 @@ Options in `include/kw/kw_config.h`, banner `/* ==== modules-symbols ==== */` (a
 
 ```c
 /* @kwopt KW_CFG_MODULES bool
- * Loadable modules: loader, registry, export table (component module). */
+ * Loadable modules: loader, registry, export table (component module). An image that hosts modules sets it. */
 #ifndef KW_CFG_MODULES
-#define KW_CFG_MODULES 1
+#define KW_CFG_MODULES 0
 #endif
 
 /* @kwopt KW_CFG_MOD_KILL_WAIT_MS int 1..10000
@@ -3509,7 +3589,7 @@ Options in `include/kw/kw_config.h`, banner `/* ==== modules-symbols ==== */` (a
 
 | Option | Default | On / effect | Off |
 |---|---|---|---|
-| `KW_CFG_MODULES` | 1; not among the pins of `bl0`, `bl1`, which refuse the component `module` by its `KINDS` (amended 2026-12-24, cross-area; `shared.md` 13) | 2.3 KB code, 36 B bss, 8 B per export, about 0.5 KB of kernel helpers (budget 600 B), 150 B in the shell | 0 B: the component is not compiled, the kernel helpers neither |
+| `KW_CFG_MODULES` | 0 (IP-9; additional features are off). Images that host modules set it in their `CONFIG`: `samples/modhost`, the module tests, a board whose firmware takes modules. `KW_CFG_DRIVER_MODULES` is a second option with default 0 (dt-driver-model 5). The default changes together with those of `KW_CFG_SHELL`, `_FS` and `_FW` (OP-06), in the commit that gives the images their `CONFIG`; with both at 0 the rule "`KW_CFG_SHELL` needs `KW_CFG_MODULES`" does not stand in the way and may stay until the loader half of F6 | 2.3 KB code, 36 B bss, 8 B per export, about 0.5 KB of kernel helpers (budget 600 B), 150 B in the shell | 0 B: the component is not compiled, the kernel helpers neither |
 | `KW_CFG_MOD_KILL_WAIT_MS` | 100 | bound of an unload; after it the block is STUCK | - |
 | `KW_CFG_MOD_APP_PRIO` | 255 | must be below `KW_CFG_PRIO_LEVELS` (static assertion) | - |
 | `KW_CFG_USERSPACE` (isolation area) | 0 | programs resolve through `kw_syscall_gate_find()`, + 8 B here | 0 B |
@@ -3544,10 +3624,13 @@ Files are built in memory; `entry` and `exit` are indices that `kw_mod_host_fn()
 | drivers | `init()` returns 0, -5, 3 -> LIVE, -5, `KW_EINVAL`; no `exit()` -> unload `KW_EBUSY`; duplicate name -> `KW_EEXIST` |
 | programs | arguments, too long arguments, exit by return / `exit(n)` / `kw_thread_exit()` / abort -> code or -128; second thread of the program ends with it |
 | waiting | wait, wait without time, two waiters, wait on a driver, wait from inside; detached program -> reaped, never before its end |
+| reaping (IP-11) | an ended detached program that keeps the arena full: `kw_mod_load()` and `kw_fs_load_module()` succeed; `kw_mod_load_begin()` / `_write()` answer `KW_ENOMEM` and release nothing until `kw_mod_reap()` was called; at the reap inside `kw_fs_load_module()` no file of the loader is open (wrapper) |
+| owner of a thread, unload by base (IP-3) | `kw_mod_thread_base()`: main thread, a thread made with `kw_thread_create()` in module memory, one of `pthread_create()` -> the block; a thread of the firmware -> NULL. `kw_mod_unload_base()` with the caller's pin: a program that somebody waits for -> `KW_OK`, the waiter gets -128; a second pin that stays -> `KW_EBUSY`, state LIVE, the caller's pin is gone; a driver whose device is in use -> `KW_EBUSY` |
 | pins | pin from an interrupt handler, unpin without pin, pin during `init()` and unload; no lock during a slow `init()` (another module is pinned within 20 ticks) |
 | leftovers | forgotten timer, work item (waiting and running), shell command; failed `init()` after registering; driver core refuses -> `KW_EBUSY`, module stays LIVE |
 | STUCK | thread holds a mutex with a waiter; work handler that does not return; refused unregister after a failed `init()` -> kept, later released by `kw_mod_reap()` |
 | shell | node twice, name twice, built-in name -> `KW_EEXIST`; unload while its command runs -> `KW_EBUSY`; `kill prio suspend resume` of a program's thread; second transfer -> "busy"; unresolved import message |
+| supervision and log (OP-08) | systems.md 6.2, row LG8: a supervised module that logs in a loop is unloaded 200 times | no supervision record, no reset, no address of the freed block in the log ring |
 | files | `load`, `run` (prints the exit code), `kw_fs_load_modules()`: two of four files refused -> two reports, the others loaded |
 | stress | 4,000 ticks, 4 threads: load, unload, wait, pin, list, reap on five names -> 33,000 to 39,000 operations, no leak |
 | **work items, to add (MS-1)** | an item that was handed to the waiting worker when the unload starts; a delayed work that re-arms itself and is cancelled by `exit()`, 400 unloads at random times; a module with a work queue of its own -> after `KW_OK` no handler of the module runs and no queue of the block is in the kernel's list (`ADV/t/t_work.c`, `t_dwork.c`, `t_wq.c`). These rows FAIL with the kernel test versions of `EXP/tree`: they are the acceptance test of `kw_work_purge_range()` |
@@ -3583,8 +3666,8 @@ one fixed seed. The model (70 lines, `EXP/test/kwm_model.py`) is table 3.4 and t
 - **New (thin-layers).** Literals: one; two in two functions; veneer and literal for one name; an import with only words that carry an addend; an absolute symbol without a key (refused); an import named through
   `__kwi_NAME`; a file packed the old way still loads. Scan: a line whose option is off is absent; twice exported; a line in a header and in a driver's source; an unknown group; a changed option test in a private header
   runs the step again. `table`: `ALL`, `ALL,libgcc64` (without the second word the two 64-bit helpers are in neither key file nor table; 13:25), a list with a group the image does not have (note), a word that is no group (error), `--for` with two module files. The tests on manifest text run on the internal form.
-- **Return address of an import (INT-05).** A module source `int f(const struct kw_device *d) { return kw_dev_get(d); }` built with the arguments of `kw_add_module()` for cortex-m3 and cortex-m7 contains no `bx r3`, and the call is followed by the return of `f`;
-  built without `-fno-optimize-sibling-calls` it does (negative control).
+- **A module names itself (IP-1; it replaces the row of INT-05).** A module source `int f(const struct kw_device *d) { return kw_dev_get(d); }` and `void g(const struct kw_device *d) { kw_dev_put(d); }` built with the arguments of `kw_add_module()` for cortex-m0, cortex-m3 and cortex-m7:
+  the object holds a word for `__kwm_self` and one for `kw_dev_get_from` / `kw_dev_put_from`; on cortex-m3 both functions end in `bx r3` (allowed); `pack` makes the first word an internal address word. Run on the simulated Cortex-M3 as soon as it exists (`shared.md` 21, 15:50).
 - **Derivatives (thin-layers).** The key files of `emu_m0` (two cores) and `emu_m0_s` (one core, inline locks) are equal in every common name, and one program file built for `emu_m0` loads and runs on both; `ref_m3_s` with `EXPORTS ALL` builds
   without an edit and has no group `watchdog`, and `kwmod.py check` refuses a module that imports `kw_wdt_feed`; a serial driver module built with `KW_CFG_SERIAL_RX_RING=0` does not load into a firmware with ring 64.
 - Modules for all eight Arm kinds with float code: header, veneer bytes; `pack` for another kind is refused (except the
@@ -3599,8 +3682,8 @@ one fixed seed. The model (70 lines, `EXP/test/kwm_model.py`) is table 3.4 and t
   table loop of `ADV/pk/t1.c` for Cortex-M0 with `-Os` [C: packs] and a backward loop, loaded and run in 6.4.
 - To add as test functions; run by hand in `CHIEF/pk` and `CHIEF/cls` [C]: `abi-link` for a struct behind a pointer
   member, answered by `uses=` and by `nofollow`, keys unchanged by `nofollow`; the message for a declaration that GCC
-  leaves out (aligned struct, typedef of a function type); the token `kw_dev_abi` (thin-layers): a module that includes `kw/device.h` is refused after a
-  change of `struct kw_device`; an old driver module after a change of the ops table, of `struct kw_driver` and of the class part; an old client still loads after the first two; `--sdk-include` with `--sdk-skip`; firmware that exports only the
+  leaves out (aligned struct, typedef of a function type); a module that calls a function with a device parameter is refused after a
+  change of `struct kw_device` and loads after one of `struct kw_devstate` (IP-2); an old driver module after a change of the ops table, of `struct kw_driver` and of the class part; an old client still loads after the first two; `--sdk-include` with `--sdk-skip`; firmware that exports only the
   unsigned or only the signed 64-bit division, and a module that uses both.
 
 ### 6.4 Real machine code: `tests/emu/test_modules_m0.py` on `scripts/kwemu`, test `module.emu_m0` (1,769 checks, pass [M])
@@ -3661,9 +3744,9 @@ Target code, text bytes, all hooks on, files of the design review [C]:
 
 | | M0 | M3 | M4 / M4F | M7 / M7F | RV32 [A] |
 |---|---|---|---|---|---|
-| `kw_module.c` (36 B bss); of it `kw_mod_base()` 24, called by the POSIX layer and by the driver core (thin-layers) | 2,140 | 2,058 | 2,060 | 2,058 | 2.2 KB |
+| `kw_module.c` (36 B bss); of it `kw_mod_base()` 24, called by the POSIX layer and by the driver core (thin-layers); the two functions of IP-3 (`kw_mod_thread_base()` 64, `kw_mod_unload_base()` 78 on M0, compiled) are linked only with `KW_CFG_RECOVERY` | 2,140 | 2,058 | 2,060 | 2,058 | 2.2 KB |
 | `kw_export.c` | 68 | 68 | 68 | 68 | 70 |
-| `kw_crc.c` (shared with boot, storage) | 48 | 44 | 44 | 48 | 50 |
+| `kw_crc.c` (used by the loader and the update writer of kw-rtos; IP-9) | 48 | 44 | 44 | 48 | 50 |
 | `kw_shell_purge()` | 68 | 68 | | | |
 | **module support, budget 2,368 on M0** | **2,324** | **2,238** | | | |
 | `kw_module.c` without shell, files, drivers, POSIX, work queues | 2,028 | 1,952 | 1,954 | 1,952 | |
@@ -3683,7 +3766,7 @@ switch helpers 104 [P]; 64-bit division on top of these: unsigned 564, signed 61
 
 | Image | Cost |
 |---|---|
-| BL0, BL1, firmware without modules | 0 B |
+| firmware without modules (the default; IP-9) | 0 B |
 | firmware with modules | table above + export table + the exported functions nothing else uses |
 | `samples/modhost` (kernel, shell, littlefs, modules; M3, one core) | load 36,476 B of 114,688; RAM 33,700 B [C] |
 
@@ -3699,7 +3782,7 @@ Per module:
 | import that is a branch target of assembly: veneer with slot; tail once per 250 | 8 + 2 file; 12 | 8 + 2 file; 0 | - |
 | imported variable, address-only function | 4 + 2 file per literal (no slot of its own; thin-layers) | same | 4 + 2 file, 2 file per use |
 | internal address word | 2 file | 2 file | 2 file |
-| token `kw_dev_abi` of a module that includes `kw/device.h` (4.1.3; thin-layers) | 4 + 2 file per source file | same | same |
+| call site of `kw_dev_get()` / `kw_dev_put()`: the word `__kwm_self` (IP-1) | 4 + 2 file per function | same | - |
 
 Samples in the form with veneers, file / image bytes [M]: `counter_app` 128 / 80 on M0, 120 / 72 on M3; `shellcmd_drv` 274 / 208, 254 / 188; `twofile`
 184 / 124, 160 / 100; `hello_drv` 1,632 / 1,536, 1,330 / 1,236 with its own 64-bit division, 466 / 368, 436 / 340 when the
@@ -3726,10 +3809,12 @@ not keep them (MS-1, OPEN POINTS 1 and 2). `decisions/shared.md` 16 has the same
 | | `uint32_t kw_dev_cb_purge(uintptr_t lo, uintptr_t hi);` (step 4, behind the function above; other than 0 counts as alive) and `uint32_t kw_dev_purge(uintptr_t lo, uintptr_t hi);` (step 6), with `KW_CFG_MODULES`; every purge call of the loader stands inside the `#if` of its option (13:25) (its document: 3.7.2, 4.2; thin-layers) | a callback or a reference of an unloaded module stays |
 | file system | `uint32_t kw_fs_purge(uintptr_t lo, uintptr_t hi);` closes every file and directory object that lies in the range, returns their number; step 6, before the block is freed (thin-layers.md 3.4 item 5, R-FS-3) | the next file call follows littlefs' list into freed memory |
 | dt-driver-model | per class `kw_<class>_driver_register()` and its line with `uses=kw_driver,kw_<class>_ops,<class part>` (thin-layers); `kw/class.h`, `kw/dtcfg/*.h` under `<build>/gen/include` | a changed ops table is not noticed by driver modules |
-| | the token `kw_dev_abi` (`data uses=kw_device,kw_devstate`), defined in `kw_device.c` with `KW_CFG_MODULES`, required by `kw/device.h` in a module build (thin-layers; no class has a token). `nofollow` or `uses=` for the `abi-link` notes of its headers | a module with an old layout of `struct kw_device` reads a wrong member |
+| | no token (IP-2): `kw_dev_state()`, `_is_ready()`, `_error()` as `KW_EXPORT_THIN` functions of `kw_device.c`; `kw_dev_get_from()` / `kw_dev_put_from()` with `__kwm_self` (IP-1). `nofollow` or `uses=` for the `abi-link` notes of its headers | an isolated program that asks for the state of a device is killed; a reference is noted under nobody |
 | POSIX | `uint32_t kw_posix_purge(uintptr_t lo, uintptr_t hi);` (thin-layers.md 5) counts the threads of the program (`kw_thread_scan_range(lo, hi, 0)` and its pool threads). While one lives it closes nothing and returns their number plus the busy file slots; with none left it calls `kw_fs_close()` on every slot of the process, frees slots, synchronisation objects and directories, and returns 0. Thread context; called once in every pass of an unload, so possibly many times, before the threads of the range are aborted in that pass; it may wait for the file system's mutex. A thread that is inside a file call holds that mutex, finishes the call first and is not aborted in it. Owner of a slot = the process number in `kw_thread_self()->px_proc`, given to the block whose address `kw_mod_base()` gives; `lo` of the purge is the same address (MS-13) (posix-isolation 4.2) | files stay open |
 | | alias lines of the group `posix` (`KW_EXPORT_AS(posix, open, kw_posix_open)`), `exit` included (thin-layers); headers with the standard names; a program gets `main(argc, argv)`, nothing else, from the loader | - |
+| systems | uses `kw_mod_thread_base()` and `kw_mod_unload_base()` (3.1, 4.4; its R-MS-1; IP-3) | - |
 | isolation | `uint32_t kw_syscall_gate_find(uint32_t key);` (`key` with bit 0 set; 0 = no gate) | only with `KW_CFG_USERSPACE` |
+| systems (OP-08) | with their options: `uint32_t kw_sup_purge_range(uintptr_t lo, uintptr_t hi);` first in step 4 and again in step 6, its result does not count as alive; `void kw_log_purge_range(uintptr_t lo, uintptr_t hi);` last in step 6, may sleep; `uint32_t kw_recovery_level(void);` for the start list | an ordinary unload resets the system; the log prints from a freed block |
 | boot | request bit `KW_BOOT_REQ_NO_MODULES`; the component `crc` with the same `kw_crc32()` | application loads always |
 | tree-build | `kw_add_image(... EXPORTS ALL \| <group>... [EXPORTS_FOR <module>...])` compiles `lib/libgcc/kw_libgcc64.c` / `kw_libgcc64s.c` into the set when `EXPORTS` names the group (13:25), and calls `kw_image_exports(<name> <dir> "<groups>" "<modules>" <objects-var>)` after writing `cflags.txt` and `sources.txt` (the C sources of the set; thin-layers); properties `KW_SET_<set>_{DIR,FLAGS,INCLUDES,SOURCES}`; the executable target `<image>.elf`; `KW_CPU` (kind name), `KW_CPU_ISA`, `KW_ARCH`, `KW_PYTHON`, `KW_ROOT`, `KW_ROOTS`, `KW_BOARD`, `KW_BOARD_SKIP_IMAGES`; the chain: `KW_BOARD_DIRS`, `KW_SOC_DIRS`, `KW_SOC_CHAIN`, `KW_BUDGETS` (OPEN POINT 12); `KW_PINS_ONE_CORE` and the components `arch_kernel`, `arch_common` for `modhost` (3.9); component `crc` (OPEN POINT 11), also in `KW_TEST_COMPONENTS`, and the weak stand-ins of section 2 in the test harness; the test area `module` with the variants `c01 c02 c04 c04t`; linker symbols `__kw_code_free_start/_end`; `KW_CPU_KIND` in `kw_autoconf.h`; `scripts/kwelf.py` additions (3.10); `kwlint.py FILE.elf --isa I --cpu K -o F`, `kwsize.py module FILE.kwm --name N --board B --budgets F... -o J` | gates are skipped when the scripts are absent |
 | simulator | `Machine`, `map_ram`, `load_elf`, `read_bytes`, `write_bytes`, `write32`, `cores[0].call(addr, *args, sp=)`, `Elf.symbol()` as today | - |
@@ -3790,7 +3875,7 @@ Findings MS-1 to MS-19 of the check, and the open points. "[C]" = run in `CHIEF`
 | MS-3 no module on a derived board | accepted: `KW_BUDGETS` | 3.9 | `ref_m3_r2` builds [C] |
 | MS-4 SDK not self-contained | accepted: architecture directory, `--sdk-include` from the dependency list, no chip or board header | 3.7, 3.9, 4.3, 8 | the three failing builds pass [C] |
 | MS-5 packer refuses legal C | accepted, further than suggested: no refusal and no pad word; the split needs a format step | D19, 1.2 point 6, 3.7, 4.3, 4.6 | `ADV/pk/t1.c` packs; tool tests 26 of 26 [C] |
-| MS-6 class clients unprotected | accepted: class token and `KW_MODULE_NEEDS()`; since thin-layers a client compiles no table, so the class tokens are gone and only `kw_dev_abi` is left | 3.1, 4.1.3, 4.1.4, 8 | old client refused after both changes [C, old form] |
+| MS-6 class clients unprotected | accepted: class token and `KW_MODULE_NEEDS()`; since thin-layers a client compiles no table, so the class tokens are gone, and since IP-2 `kw_dev_abi` and the macro as well | 3.1, 4.1.3, 4.1.4, 8 | old client refused after both changes [C, old form] |
 | MS-7 links hide module-filled structures | accepted: note `abi-link`, directive `nofollow`, text of 4.1.4 corrected; keys unchanged | 3.5, 3.6, 4.1.3, 4.1.4, 4.3 | [C] on all seven public headers |
 | MS-8 which threads are aborted | accepted: text follows the tested code | 4.5, 8 | - |
 | MS-9 modhost with one pin | accepted: the file is printed in full, with tree-build's `KW_PINS_ONE_CORE` and `arch_kernel` | 3.9 | builds with both pins written out [C] |

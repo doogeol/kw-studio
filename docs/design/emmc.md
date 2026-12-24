@@ -11,7 +11,7 @@ Everything that rests on an [A] or UNKNOWN fact is confined to a function or pro
 Order of the owner of 2026-12-24, 11:20 and 11:24 (thin-layers): a driver call is one jump through the table that hangs on the device; the common open, close,
 read, write and ioctl of devices are gone, and with them the device file of the eMMC. `thin-layers.md` wins over this document; its section 12 is carried in here and
 every changed place is marked "(thin-layers)"; "(13:25)" marks the decisions of `decisions/shared.md` 21, entry 13:25; "(INT-n)" marks the corrections of the
-integration review of 2026-12-24, which win over older text.
+integration review of 2026-12-24, which win over older text; "(OP-n)" those for start, update and operation.
 
 ## 1. Decisions
 
@@ -130,7 +130,8 @@ thousands of times (whether a device updates the byte atomically under a power c
 Rejected: write-byte with `(saved & 0xF8) | area` (rewrites the non-volatile bits); lazy switching (smaller traffic, but
 the state leaks across a watchdog reset and across threads).
 
-**D11. Cache, erase, reliable write, sleep, power-off notification: present, each behind its own option, all off.**
+**D11. Cache, erase, reliable write, sleep, power-off notification: present, each behind its own option, all off** (reliable write is on
+in an image with the updater: OP-19).
 Default behaviour: the volatile cache is off after CMD0, so "busy ended + clean CMD13" means stored and `sync` has nothing
 to do; the storage `erase` returns `KW_OK` and does nothing (BC 3.8 allows it; littlefs does not need erased blocks);
 suspend stops the clock and resume re-initialises from CMD0. Options: `KW_CFG_EMMC_CACHE` (cache on at init, `sync` =
@@ -1610,7 +1611,7 @@ Banner `/* ==== emmc ==== */` in `include/kw/kw_config.h`, form of F 2. No optio
 | `KW_CFG_MMC_DMA` | bool 0 | IDMAC / ADMA2 for aligned buffers on nodes with `kw,internal-dma` | DW 410 / 364 [M] + 136 B RAM; SDHCI 232 / 244 [M] + 40 B RAM (x cache line on M7); 0 |
 | `KW_CFG_EMMC_CACHE` | bool 0 | device cache on at init; `sync` flushes what is dirty (30 s limit); flush on suspend / quiesce and before a re-initialisation; a loss is reported once (4.8) | about 200 / 190 [M 160 / 148 + E 40]; 0 |
 | `KW_CFG_EMMC_ERASE` | bool 0 | `kw_emmc_erase()` (trim / discard), ERASE_GROUP_DEF = 1 at init | 260 / 240; 0 |
-| `KW_CFG_EMMC_RELIABLE` | bool 0 | `kw_emmc_write_reliable()`; `kw_emmc_write()` of one block is a reliable write where the device has EN_REL_WR (INT-08) | 60 / 56 [E]; 0 |
+| `KW_CFG_EMMC_RELIABLE` | bool, the value of `KW_CFG_UPDATE` when `KW_CFG_EMMC` is 1, else 0 (OP-19): the updater rewrites the state block of a slot, and a plain write that is cut leaves a block that cannot be read, so the whole slot is refused. The block stands behind that of the boot area, which defines `KW_CFG_UPDATE` | `kw_emmc_write_reliable()`; `kw_emmc_write()` of one block is a reliable write where the device has EN_REL_WR (INT-08) | 60 / 56 [E]; 0 |
 | `KW_CFG_EMMC_SLEEP` | bool 0 | CMD7 deselect + CMD5 on suspend | 90 / 80; 0 |
 | `KW_CFG_EMMC_POWER_OFF_NOTIFY` | bool 0 | [34] = 1 at init; 2 (or 4 before sleep) on suspend / quiesce, as the last command (4.8) | about 170 / 165 [M 150 / 146 + E 20]; 0 |
 
@@ -1801,7 +1802,7 @@ changes.
   for cortex-m0, m3, m4f, m7f; `kwlint.py` and `kwcheck.py sources` clean; RISC-V: written, NOT compiled here.
 - Headers compile alone, with and without `KW_MODULE_BUILD`; a module that calls `kw_emmc_read()` loads, and still loads
   after `struct kw_emmc_card` grew by one member (its keys unchanged; `kwmod.py abidiff`); a host driver module is refused (thin-layers).
-- The default configuration of the header (`KW_CFG_MODULES=1`, `KW_CFG_DRIVER_MODULES=0`: INT), and the same with `KW_CFG_DRIVER_MODULES=1`,
+- An image with `KW_CFG_MODULES=1` (default 0: IP-9) and `KW_CFG_DRIVER_MODULES=0` (INT), and the same with `KW_CFG_DRIVER_MODULES=1`,
   links with each host and with `EXPORTS ALL` (thin-layers).
 - Size: `samples/emmc_fs` and a variant without the node; the difference is written into section 7.
 
@@ -1876,8 +1877,8 @@ Polled operation: 0 B extra (D4). HS200 would add about 1,200 to 1,800 B over bo
   starts the eMMC with CMD0 at 400 kHz or below and assumes nothing about width, timing and selected area (4.9). (c) The
   update code keeps to `kw_part_*()`, as its design says. Its wish "a single-block write should use reliable write where
   the device offers it" is met without a new call: with `KW_CFG_EMMC_RELIABLE=1` every single-block `kw_emmc_write()`, that of the partition layer included,
-  is a reliable write where the device can (3.2; INT-08). A board that updates on the eMMC sets the option, or relies on the CRCs of the
-  contract. (d) `kw_emmc_quiesce()` answers `KW_ENODEV` for a host that is not ready: `kw_storage_sync_all()` ignores that code.
+  is a reliable write where the device can (3.2; INT-08). `KW_CFG_UPDATE=1` switches the option on (OP-19); a board that switches it off again relies on
+  the CRCs of the contract. (d) `kw_emmc_quiesce()` answers `KW_ENODEV` for a host that is not ready: `kw_storage_sync_all()` ignores that code.
 - **CR-6 (emulator, `kwsim.py`).** `KwSim.attach()` gets an argument `link=[<model instance>, ...]` that fills `link[]`
   of the attached model, and accepts a model without a register window; `emmc_card_model` gets the descriptor of such a
   model. Why: `tests/emu/emmc_smoke` runs a controller model that talks to the card model (6.7). Cost: the script and

@@ -341,7 +341,8 @@ macros or inline functions of `kw_arch_cpu.h`.
 | `uint64_t kw_arch_time_us(void)` | function | any | microseconds since boot; takes no kernel lock |
 | `void *kw_arch_stack_init(t, stack_top)` | function | T I | builds the first context, `kw_thread_trampoline(t)` with interrupts enabled; returns `t->sp`. `stack_top`: one past the last word |
 | `void kw_arch_start(idle)` | function, no return | B, masked, switch pended, kernel lock released | becomes this core's idle thread; starts tick, interrupt priorities, IPI line; unmasks; calls `kw_idle_loop()` |
-| `uint32_t kw_arch_start_secondaries(void)` | function | B, core 0, after `kw_kernel_init()` | starts the other cores (4.7); returns the mask of cores that answered, bit 0 always set |
+| `uint32_t kw_arch_start_secondaries(void)` | function | B, core 0, after `kw_kernel_init()` | starts the cores 1 .. `kw_boot_cores()` - 1 (4.7; boot-firmware F2: the smaller of the cores of the information block and `KW_CFG_NUM_CORES`; OP-01); returns the mask of cores that answered, bit 0 always set |
+| `void kw_arch_reset(void)` | inline, no return | any, fault handlers and a held kernel lock included | asks the chip for a reset of all cores. With `KW_CFG_ARM_DCACHE` it first cleans the whole data cache by set and way, so that everything written so far is in RAM for the next start (OP-22) |
 | `int kw_arch_irq_enable(line, prio)` | function | T B | priority, then enable, on core `KW_CFG_IRQ_CORE`. `prio`: devicetree level, 0 = most urgent (3.7). `KW_EINVAL`: no such line, the IPI line, `prio` not representable or not maskable, boot context while `KW_CFG_IRQ_CORE` != 0, the interrupt core not online (4.9) |
 | `void kw_arch_irq_disable(line)` | function | T I B | masks. On the interrupt core in effect on return; from another core at the latest when `kw_arch_irq_sync()` returns. Enable again only after a sync |
 | `void kw_arch_irq_sync(line)` | function | T B | after disable: no handler of the line runs or starts on any core |
@@ -2351,7 +2352,7 @@ uint32_t kw_arch_start_secondaries(void)
 {
     uint32_t started = 1u, c, n;
 
-    for (c = 1; c < KW_CFG_NUM_CORES; c++) {
+    for (c = 1; c < kw_boot_cores(); c++) {         /* kw/boot.h: never above KW_CFG_NUM_CORES (OP-01) */
         struct kw_boot_gate *g = &KW_BOOT_SHARE->gate[c - 1u];
 
         g->ack = 0;

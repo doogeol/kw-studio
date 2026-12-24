@@ -172,41 +172,47 @@ a loadable driver: `id32(b"kwdev\0" + id_text)` where `id_text` is d-R's signatu
 
 Regions come from `/chosen` of the devicetree as facts: `KW_DT_ROM_BASE/SIZE`,
 `KW_DT_CODE_RAM_BASE/SIZE`, `KW_DT_DATA_RAM_BASE/SIZE`, optional `KW_DT_SHARED_RAM_BASE/SIZE`
-(uncached RAM for lock words), `KW_DT_BL1_RAM_SIZE`. TEMPORARY map of all `ref_*` boards: ROM
-0x0 / 16 K, code RAM 0x10000000 / 128 K, data RAM 0x20000000 / 64 K, BL1 area 16 K.
-BL0 runs in ROM; BL1 is loaded into the last `KW_DT_BL1_RAM_SIZE` bytes of code RAM; firmware is
-loaded at the base of code RAM and its load image must end below the BL1 area.
+(uncached RAM for lock words), `KW_DT_LOADER_RAM_SIZE`. TEMPORARY map of all `ref_*` boards: ROM
+0x0 / 16 K, code RAM 0x10000000 / 128 K, data RAM 0x20000000 / 64 K, loader area 16 K.
+The loader area is the last `KW_DT_LOADER_RAM_SIZE` bytes of code RAM (boot contract 6); the firmware is
+loaded at the base of code RAM and its load image must end below it.
 
-**Fixed block ("boot share")**: the first bytes of data RAM, same address and layout in BL0, BL1,
-firmware; never initialised or cleared by start code except as stated; frozen with the ROM.
+**Fixed block ("boot share")**: the first bytes of data RAM, address and layout as `boot-contract.md` 5 fixes them;
+never initialised or cleared by start code except as stated; frozen with the ROM. The header is the firmware's own copy
+of that data format (corrected 2026-12-24, integration review OP-18, to the form of `boot-firmware.md` 3.1 as implemented).
 
 ```c
 /* include/kw/boot_share.h */
+#ifndef KW_BOOT_SHARE_BASE               /* a host test points it at an array */
 #define KW_BOOT_SHARE_BASE   KW_DT_DATA_RAM_BASE
-struct kw_boot_gate {                    /* 12 bytes, a-R:1852-1863 */
+#endif
+#ifndef KW_BOOT_NUM_CPUS                 /* gates + 1: the cores of the chip, not of the build; 1 in a set without a devicetree */
+#define KW_BOOT_NUM_CPUS     KW_DT_NUM_CPUS
+#endif
+struct kw_boot_gate {                    /* 12 bytes */
     volatile uint32_t cmd;               /* written by core 0: KW_BOOT_STOP, KW_BOOT_GO */
     volatile uint32_t ack;               /* written by the gate's core: KW_BOOT_SEEN; cleared by core 0 */
-    void (*volatile entry)(uint32_t core);
+    volatile uint32_t entry;             /* address to jump to while cmd is KW_BOOT_GO; bit 0 set on a Cortex-M */
 };
 struct kw_boot_share {
-    volatile uint32_t vectors;           /*  0: relay word of CPUs without VTOR: 0 = BL0 handles
+    volatile uint32_t vectors;           /*  0: relay word of CPUs without VTOR: 0 = the ROM handles
                                           *     exceptions itself, else address of the running
                                           *     image's vector table */
-    uint32_t info[8];                    /*  4: struct kw_boot_info (boot area), 32 bytes */
-    uint32_t req[3];                     /* 36: struct kw_boot_req (boot area), 12 bytes */
-#if defined(KW_DT_NUM_CPUS) && KW_DT_NUM_CPUS > 1   /* sets without a board file have no such fact (amended 2026-12-24) */
-    struct kw_boot_gate gate[KW_DT_NUM_CPUS - 1];   /* 48: core c (1..) uses gate[c - 1] */
+    struct kw_boot_info info;            /*  4: 32 bytes, boot-firmware.md 3.1; its first word is the version */
+    struct kw_boot_req req;              /* 36: 12 bytes */
+#if KW_BOOT_NUM_CPUS > 1
+    struct kw_boot_gate gate[KW_BOOT_NUM_CPUS - 1];     /* 48: core c (1..) uses gate[c - 1] */
 #endif
 };
-#define KW_BOOT_SHARE ((struct kw_boot_share *)KW_BOOT_SHARE_BASE)
-/* size: 48 for one CPU, else 48 + 12 * (KW_DT_NUM_CPUS - 1) rounded up to 8 (2 CPUs: 64, 4: 88) */
+#define KW_BOOT_SHARE ((struct kw_boot_share *)(uintptr_t)KW_BOOT_SHARE_BASE)
+/* size: 48 for one CPU, else 48 + 12 * (KW_BOOT_NUM_CPUS - 1) rounded up to 8 (2 CPUs: 64, 4: 88) */
 ```
-Reasons: at the base the address does not depend on the RAM size (64 or 128 KB parts with one ROM);
+Reasons: at the base the address does not depend on the RAM size (every chip has its own mask and its own chip table: boot contract 9.2);
 the relay word is the word farthest from the handler stacks that start right above the block, the
 gates of already started cores are the first thing an overflow of core 0's handler stack hits and
 are never read again. The block is addressed by constant, it has no input section.
-`KW_BOOT_SHARE_VERSION` in the same header names layout, constants and the protocol of relay word and gates; the boot area keeps the value
-that BL0 was built with at a place of `info[]` that never moves, and BL1 and firmware check it (amended 2026-12-24, arch-locks design review; `FRAME.md` 8a rule 7).
+`KW_BOOT_SHARE_VERSION` in the same header names layout, constants and the protocol of relay word and gates; the value
+that the ROM was built with is the first word of `info`, a place that never moves, and the firmware checks it (amended 2026-12-24, arch-locks design review; `FRAME.md` 8a rule 7).
 
 **Data RAM order of every target image** (link-tested: 12 of 12 links, M0 and M3, three kinds, with
 and without a separate shared region; `design/tmp-judge-foundations/run.sh`): boot share block,
@@ -438,17 +444,20 @@ renamed to the table above. Linker symbols: `kw/linker.h` in tb-3.11.
   2. `kwmod.py table --json <dir>/exports.json --groups <groups> [--for <a.kwm>,...] -o <dir>/kw_exports.c`: the table of the chosen groups, with `EXPORTS_FOR` only the keys
      that those module files import (target property `KW_MODULE_FILE` of `kw_add_module()`).
   `kw_exports.c` is compiled with the image's flags but never with LTO. No hash of options exists.
-- **What a module calls**: real functions only, through a literal of the caller and `BLX` on Arm (`-mlong-calls -mword-relocations`, and on every CPU `-fno-optimize-sibling-calls`: INT-05; + 1 cycle on M0, + 2 on M3), at any
+- **What a module calls**: real functions only, through a literal of the caller and `BLX` on Arm (`-mlong-calls -mword-relocations`; + 1 cycle on M0, + 2 on M3), at any
   distance; the loader writes literals and patches no instruction. The declarations of the keys are taken in the module's view (`-DKW_MODULE_BUILD=1`).
   `KW_IMPORTED()` and `KW_IMPORT_DATA()` keep a slot word. The real copy of a one-jump class function (40 cycles from a module on M0) stays, because one module
   file runs with and without isolation and no program depends on a class table.
 - ABI: a loadable driver registers through `kw_<class>_driver_register()`, exported with `uses=kw_driver,kw_<class>_ops,<class part>`; the class part is the
   structure a driver embeds first in its data (`kw_serial_port`, `kw_i2c_bus`, `kw_spi_bus`, `kw_spmi_bus`, `kw_dma_ctlr`, `kw_mmc_host`; none for a class without
   one). A changed table, driver object or class part refuses only the driver modules of that class. A program compiles no class layout in, so there is
-  no class token; the one token `kw_dev_abi` (`data uses=kw_device,kw_devstate`), required by `kw/device.h` in module builds, covers its three inline functions.
+  no token at all (integration review, IP-2): `kw_dev_state()`, `kw_dev_is_ready()` and `kw_dev_error()` are real functions for a module, and `struct kw_device` is in the key of every function with a device parameter.
+- Whose reference (IP-1): a module names itself. `kw_dev_get()` / `kw_dev_put()` are inline in a module build over the exported `kw_dev_get_from(dev, __kwm_self)` / `kw_dev_put_from()`; `__kwm_self` is image word 0, defined by `kwmod.ld`.
+  Nothing uses a return address: a call that ends a function is a jump on ARMv7-M.
   There is no `const` rule on `KW_CFG_DMA_CHANNELS`: the class part covers it.
 - A module finds a device with `kw_dev_find("<alias>")`, as with `device_get_binding()` in Zephyr; no path, and no POSIX call uses it.
-- Isolation: with `KW_CFG_USERSPACE=1` every exported name of the image stands in exactly one `*.gates` file, with a gate or as `deny NAME`; a name in none or in two is a
+- No thread of a module is ever inside the loader: group `module` holds `kw_mod_ref`, `kw_mod_list`, `kw_mod_free_bytes` and, without POSIX, `exit` (IP-6).
+- Isolation: the gate tables hold the names that the export table holds (same groups, same `EXPORTS_FOR`; IP-5); `kw_add_image(... GATES <file>...)` adds the lines of the image's own exports. With `KW_CFG_USERSPACE=1` every exported name of the image stands in exactly one `*.gates` file, with a gate or as `deny NAME`; a name in none or in two is a
   build error of `kwgate.py` (posix-isolation 3.8).
 - SDK directory `<build>/images/<name>/sdk/`: `include/` (public headers, generated `kw/class.h` and
   `kw/dtcfg/*.h`, the architecture's header directory with `kw_arch_cpu.h`, and every other header that the
@@ -468,7 +477,8 @@ renamed to the table above. Linker symbols: `kw/linker.h` in tb-3.11.
    back to live and `kw_mod_unload()` returns `KW_EBUSY`. So a driver core can refuse although
    `exit()` cannot.
 3. `exit()` if the module has one (no lock held).
-4. Purge, in this order, each call inside the `#if` of its option (13:25): `kw_driver_unregister_range(lo, hi)` once more (`KW_CFG_DRIVER_MODEL`; a refusal now
+4. Purge, in this order, each call inside the `#if` of its option (13:25): `kw_sup_purge_range(lo, hi)` (`KW_CFG_SUPERVISE`, systems area; first, because the threads end below and a
+   supervised client that is gone would reset the system; its result does not count as alive; OP-08), `kw_driver_unregister_range(lo, hi)` once more (`KW_CFG_DRIVER_MODEL`; a refusal now
    counts as "still busy"), `kw_dev_cb_purge(lo, hi)` (`KW_CFG_DRIVER_MODEL`: callbacks of the classes and timer alarms; thin-layers.md 3.4), `kw_shell_purge(lo, hi)` (`KW_CFG_SHELL`), `kw_posix_purge(lo, hi)`
    (`KW_CFG_POSIX`, POSIX area), `kw_timer_purge_range(lo, hi)`, `kw_work_purge_range(lo, hi)`
    (`KW_CFG_WORKQ`), `kw_thread_scan_range(lo, hi, 1)`.
@@ -478,7 +488,8 @@ renamed to the table above. Linker symbols: `kw/linker.h` in tb-3.11.
    `kw_mod_unload()` returns `KW_ETIMEOUT`, and a later `kw_mod_unload()` or `kw_mod_reap()` repeats steps
    4-5. Steps 4-6 also release an ended program and a module whose `init()` failed.
 6. No thread of the range is left: `kw_dev_purge(lo, hi)` (`KW_CFG_DRIVER_MODEL`: references the module did not give back) and `kw_fs_purge(lo, hi)`
-   (`KW_CFG_FS`: file and directory objects in the block). Then free the block, drop the entry.
+   (`KW_CFG_FS`: file and directory objects in the block). Then `kw_sup_purge_range(lo, hi)` once more and, last, `kw_log_purge_range(lo, hi)` (`KW_CFG_LOG_LEVEL` > 0, systems area:
+   records of the block lose their format string, and on return no output reads one; not earlier, because a dying thread still logs; OP-08). Then free the block, drop the entry.
 
 Declarations owed by other areas:
 ```c
@@ -834,4 +845,18 @@ depend on it (clock divider, model controller with one line, move of the chip mo
    runs on them, too. The path budgets of `thin-layers.md` 10 get columns for the M3. kw-rom, kw-bl1 and the chain test get the same, each with its own copy.
 3. Locks between cores on the M3 stay the software lock (or synclock) until the owner says that the bus has a global exclusive monitor; then the NATIVE backend (LDREX / STREX) is one line in `soc.cmake`. Both are tested on the simulated M3.
 4. Work that starts from now on measures on the M3 as soon as the simulator has it; before that it counts instructions as `research/call-cost.md` does.
+
+2026-12-24 16:05, after the integration review of all designs (Fable, 52 findings over three groups of areas, result `integration-result.json`; the area documents carry the corrections). Decisions of the conductor on what was left; they win over older entries.
+1. Withdrawn: 10:50 A.3 "and at resume" and B.6 (R-DT-8). The board clock hook runs at every start and never from `kw_pm_resume()`.
+2. Defaults: `KW_CFG_DRIVER_MODULES`, `KW_CFG_MODULES`, `KW_CFG_SHELL`, `KW_CFG_FS`, `KW_CFG_FW` and `KW_CFG_UPDATE` are 0 (order of the owner: additional features are off). An image that wants one says so in its `CONFIG`.
+3. The owner of a device reference is the address the module passes (`__kwm_self`; `kw_dev_get_from()` / `kw_dev_put_from()` behind the names a module uses), never the return address. `-fno-optimize-sibling-calls` is not used. Built-in code uses the plain pair.
+   An isolated program may call `kw_dev_get()` and `kw_dev_put()`, too: a gate with a service that takes the owner from the process, not from the argument.
+4. Handler stack: 184 B per priority level of device lines, one `#error` in `kw_irq.c`; the numbers stay estimates until they are measured on the simulated Cortex-M3 and M0.
+5. Unregister and quick reload of a driver while a thread still waits for the mutex of its class: after `remove()` the class core waits until its mutex has neither an owner nor a waiter, at most `KW_CFG_MOD_KILL_WAIT_MS`; else the unregister answers
+   `KW_EBUSY` and the module stays loaded. `probe()` never re-initialises a mutex somebody may still use. A test with the waiting thread held back.
+6. `*.gates`: `deny` stays by name; no `deny group`.
+7. Isolation: `systems.md` R-MS-1 and R-MS-2 stand as `kw_mod_unload_base()` and the two purge calls in the order the review gave.
+8. SPI NOR: `kw_flash_seal()` with a lock until power-off or for ever refuses with `KW_EPERM` while its range overlaps a partition with `kw,index` 1 to 4 (the boot slots), unless a flag of its own says that this is meant; the updater never changes protection, the
+   application opens and closes the range before `kw_update_begin()` and before `kw_update_confirm()`. (For `nor-user.md`.)
+9. The array of threads in the shell is decided with package P11 of the systems.
 
