@@ -663,7 +663,7 @@ static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest)
 
 `tests/drivers/core/`가 전체 예다: 디바이스트리 오버레이, 바인딩, 드라이버, 시험. 새 드라이버의 시험은 `tests/drivers/<class>/`에 두고, 거기에 `<드라이버>.cmake`를 더한다. 있는 `CMakeLists.txt`는 고치지 않는다.
 
-같은 모델과 드라이버를 Cortex-M0 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 컨트롤러 뒤의 카드처럼 레지스터가 없는 모델은 주소 없이 `attach()`하고, 컨트롤러를 붙일 때 `link=[카드]`로 넘긴다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다.
+같은 모델과 드라이버를 Cortex-M3과 Cortex-M0의 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 컨트롤러 뒤의 카드처럼 레지스터가 없는 모델은 주소 없이 `attach()`하고, 컨트롤러를 붙일 때 `link=[카드]`로 넘긴다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다.
 
 ## 자주 하는 실수
 

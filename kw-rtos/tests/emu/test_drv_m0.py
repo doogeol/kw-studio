@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The driver core as real Cortex-M0 machine code: tests/emu/drv/core_m0.c on scripts/kwemu, with the C models of
-tests/models as its hardware (kwsim.py).
+"""The driver core as real machine code of the Cortex-M0 and the Cortex-M3: tests/emu/drv/core_m0.c on scripts/kwemu, with
+the C models of tests/models as its hardware (kwsim.py).
 
   test_drv_m0.py [--out DIR]                  prints the cycles of the paths into a driver, too
 
@@ -8,8 +8,8 @@ Builds the devicetree of board emu_m0 with the overlay drv/drv_m0.overlay.dts, t
 the models, then runs the program twice: with the hardware as the devicetree describes it, where it has to end with
 exit code 0 and without a violation, and once with the device wired to another interrupt line. That is the negative
 control: no completion reaches the handler, so the program has to end with the line of the check that saw it.
-A third run counts cycles (Cortex-M0, no wait states): a class call must stay one jump through the table of the device,
-and the dispatch of an interrupt line three loads and one jump.
+A third run counts cycles (no wait states): a class call must stay one jump through the table of the device,
+and the dispatch of an interrupt line three loads and one jump. All that once per CPU.
 
 Exit status: 0 good, 1 bad, 77 a compiler is missing."""
 import argparse
@@ -28,13 +28,19 @@ from kwsim import KwSim                                                         
 
 ARM_CC = 'arm-none-eabi-gcc'
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
-CPU = '-mcpu=cortex-m0 -mthumb -Os -ffreestanding -ffunction-sections -fdata-sections -nostdlib'.split()
+OPTIONS = '-mthumb -Os -ffreestanding -ffunction-sections -fdata-sections -nostdlib'.split()
 CONSOLE, TIME, REQUEST_LINE = 0x40000000, 0x40002000, 12        # as in drv/core_m0.c
 MAX_STEPS = 5_000_000                                           # the program needs about 150,000
-# Most cycles of a path, compiled by GCC 13.3 (another compiler: printed, not tested): what was measured, + 2 %.
-LIMITS = {'class call above a direct call': 3, 'dispatch, entry to the handler of the driver': 21, 'kw_dev_get()': 93, 'kw_dev_put()': 87,
-          'kw_dev_get() of a module': 322, 'kw_dev_put() of a module': 175}
-
+# CPU: (its kind, arguments of the simulator, most cycles of each path: what was measured with GCC 13.3, + 2 %; with another
+# compiler they are printed, not tested).
+CPUS = {
+    'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {
+        'class call above a direct call': 4, 'dispatch, entry to the handler of the driver': 18,
+        'kw_dev_get()': 71, 'kw_dev_put()': 62, 'kw_dev_get() of a module': 297, 'kw_dev_put() of a module': 141}),
+    'cortex-m0': ('KW_CPU_KIND_CM0', {}, {
+        'class call above a direct call': 3, 'dispatch, entry to the handler of the driver': 21,
+        'kw_dev_get()': 93, 'kw_dev_put()': 87, 'kw_dev_get() of a module': 322, 'kw_dev_put() of a module': 175}),
+}
 PATHS = ('path_direct', 'path_class_call', 'path_get', 'path_put', 'path_module_get', 'path_module_put')     # in drv/core_m0.c
 
 
@@ -42,7 +48,7 @@ def path(*parts):
     return os.path.join(ROOT, *parts)
 
 
-def build(out, host_cc):
+def build(out, host_cc, cpu):
     """Returns the ELF file, the library of the models and the numbers of the devicetree: {KW_DT_<name>: value}."""
     bindings = path('tests', 'drivers', 'core', 'bindings')
     dt_run.generate(out, [path('boards', 'emu_m0', 'board.dts'), path('tests', 'emu', 'drv', 'drv_m0.overlay.dts')],
@@ -68,19 +74,19 @@ def build(out, host_cc):
     objects = []
     for source in sources:
         objects.append(os.path.join(out, os.path.basename(source) + '.o'))
-        c = [] if source.endswith('.S') else [*WARN, '-DKW_CPU_KIND=KW_CPU_KIND_CM0', '-DKW_CFG_NUM_CORES=1',
+        c = [] if source.endswith('.S') else [*WARN, '-DKW_CPU_KIND=' + CPUS[cpu][0], '-DKW_CFG_NUM_CORES=1',
                                               '-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1',
                                               '-include', 'kw/kw_config.h', *('-I' + d for d in dirs)]
-        dt_run.must([ARM_CC, *CPU, *c, '-c', source, '-o', objects[-1]])
-    dt_run.must([ARM_CC, *CPU, '-Wl,-T,' + path('tests', 'emu', 'crt', 'link.ld'), '-Wl,--gc-sections', *objects,
-                 '-lgcc', '-o', elf])
+        dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, *c, '-c', source, '-o', objects[-1]])
+    dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, '-Wl,-T,' + path('tests', 'emu', 'crt', 'link.ld'), '-Wl,--gc-sections',
+                 *objects, '-lgcc', '-o', elf])
     return elf, library, facts
 
 
-def run(elf, library, facts, wrong_wire=0, trace=None):
+def run(cpu, elf, library, facts, wrong_wire=0, trace=None):
     """One run; the device is wired to its line + wrong_wire. trace: function(core, pc), and the run counts cycles.
     Returns (why it ended, exit code, violations)."""
-    machine = Machine(1, schedule='cycles') if trace else Machine(1)
+    machine = Machine(1, schedule='cycles' if trace else 'lockstep', **CPUS[cpu][1])
     machine.map_rom(0, 0x40000)                                 # tests/emu/crt/link.ld
     machine.map_ram(0x20000000, 0x40000, fill=0xA5)
     devices.Console(CONSOLE).attach(machine)
@@ -98,7 +104,7 @@ def run(elf, library, facts, wrong_wire=0, trace=None):
     return why, machine.exit_code, sim.violations
 
 
-def paths(elf, library, facts):
+def paths(cpu, elf, library, facts):
     """Cycles of the paths of core_m0.c: {name: cycles}."""
     symbols = Elf(elf)
     address = {name: symbols.symbol(name) & ~1 for name in (*PATHS, 'kw_irq_dispatch', 'regtest_isr')}
@@ -116,7 +122,8 @@ def paths(elf, library, facts):
             begin[name] = core.cycles
         elif name == 'regtest_isr' and (symbols.symbol_at(core.lr) or ' ')[0] == 'kw_irq_dispatch':     # not a poll
             dispatch.append(core.cycles - begin['kw_irq_dispatch'])
-    if run(elf, library, facts, trace=trace) != ('exit', 0, []) or len(whole) != len(PATHS) or not dispatch or len(set(dispatch)) != 1:
+    good = run(cpu, elf, library, facts, trace=trace) == ('exit', 0, [])
+    if not good or len(whole) != len(PATHS) or len(set(dispatch)) != 1:
         return None
     return {'class call above a direct call': whole['path_class_call'] - whole['path_direct'],
             'dispatch, entry to the handler of the driver': dispatch[0],
@@ -133,22 +140,27 @@ def main():
         print('no ' + ('C compiler of the host' if not host_cc else ARM_CC))
         return 77
     with tempfile.TemporaryDirectory(prefix='kwdrv-') as temporary:
-        out = a.out or temporary
-        os.makedirs(out, exist_ok=True)
-        elf, library, facts = build(out, host_cc)
-        good = run(elf, library, facts) == ('exit', 0, [])
-        with open(path('tests', 'emu', 'drv', 'core_m0.c'), encoding='utf-8') as f:
-            seen = next(n for n, line in enumerate(f, 1) if 'the wrong wire is seen here' in line)
-        why, code, _ = run(elf, library, facts, wrong_wire=1)
-        control = why == 'exit' and code == seen
-        cycles = paths(elf, library, facts)
+        results = [check(cpu, os.path.join(a.out or temporary, cpu), host_cc) for cpu in CPUS]
+    return 0 if all(results) else 1
+
+
+def check(cpu, out, host_cc):
+    """All runs of one CPU. Returns True if they are good."""
+    os.makedirs(out, exist_ok=True)
+    elf, library, facts = build(out, host_cc, cpu)
+    good = run(cpu, elf, library, facts) == ('exit', 0, [])
+    with open(path('tests', 'emu', 'drv', 'core_m0.c'), encoding='utf-8') as f:
+        seen = next(n for n, line in enumerate(f, 1) if 'the wrong wire is seen here' in line)
+    why, code, _ = run(cpu, elf, library, facts, wrong_wire=1)
+    control = why == 'exit' and code == seen
+    cycles, limits = paths(cpu, elf, library, facts), CPUS[cpu][2]
     same = dt_run.run([ARM_CC, '-dumpfullversion'])[1].startswith('13.3')
-    short = cycles is not None and (not same or all(cycles[name] <= most for name, most in LIMITS.items()))
+    short = cycles is not None and (not same or all(cycles[name] <= most for name, most in limits.items()))
     for name, n in (cycles or {}).items():
-        print(f'{name}: {n} cycles, at most {LIMITS[name]}' + ('' if same else ' with GCC 13.3'))
-    print('program: ' + ('ok' if good else 'FAILED') + '; negative control: ' +
+        print(f'{cpu}: {name}: {n} cycles, at most {limits[name]}' + ('' if same else ' with GCC 13.3'))
+    print(f'{cpu}: program: ' + ('ok' if good else 'FAILED') + '; negative control: ' +
           ('ok' if control else f'FAILED: it did not end at line {seen}') + '; paths: ' + ('ok' if short else 'FAILED'))
-    return 0 if good and control and short else 1
+    return good and control and short
 
 
 if __name__ == '__main__':

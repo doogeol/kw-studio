@@ -663,7 +663,7 @@ class Tree(Case):
 class Images(BuildSystem):
     """The export step of real images with every component that exports, and the files of the tree for them."""
     boards = ('emu_m0', 'ref_m3')
-    PARTS = 'kernel work fw arch arch_kernel arch_common soc board libc libgcc fs littlefs module shell fmt'
+    PARTS = 'kernel work fw arch arch_kernel arch_common soc board boot crc libc libgcc fs littlefs module shell fmt'
 
     def test_images(self):
         text = f'\nkw_add_image(every COMPONENTS {self.PARTS} SOURCES main.c EXPORTS ALL libgcc64 libgcc64s ' \

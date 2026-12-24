@@ -59,8 +59,12 @@ function(kw_plant_defect out source good bad)
 endfunction()
 # In a set of objects a source gives way to such a copy, or to nothing: the test compiles it itself.
 function(kw_replace_source set source)
-  get_target_property(files ${set}.normal SOURCES)
-  list(TRANSFORM files REPLACE "^${KW_ROOT}/drivers/../" "${KW_ROOT}/")       # as the bindings of this directory name them
+  get_target_property(names ${set}.normal SOURCES)
+  set(files)
+  foreach(name ${names})
+    get_filename_component(name ${name} ABSOLUTE)       # the bindings of this directory say ../tests/drivers/core/...
+    list(APPEND files ${name})
+  endforeach()
   if(NOT source IN_LIST files)
     message(FATAL_ERROR "${set}: no source ${source}")
   endif()

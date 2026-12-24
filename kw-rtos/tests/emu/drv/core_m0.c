@@ -1,5 +1,5 @@
-/* Cortex-M0 program for the instruction simulator: driver core, waits, DMA mapping and the synthetic driver as real
- * machine code, with interrupts through the vector table and the NVIC, against the C models of tests/models.
+/* Program for the instruction simulator, compiled for the Cortex-M0 and the Cortex-M3: driver core, waits, DMA mapping and
+ * the synthetic driver as real machine code, with interrupts through the vector table and the NVIC, against the C models of tests/models.
  * The two stand-ins below are what the architecture layer and the kernel give an image; the rest is the test.
  * test_main() returns 0, or the number of the line whose check failed. */
 #include <kw/kw.h>
@@ -25,7 +25,7 @@
 int test_main(void);
 void irq_entry(void);
 
-/* ---- stand-in for the architecture layer (ARMv6-M, one core) ------------------------------------------- */
+/* ---- stand-in for the architecture layer (one core) --------------------------------------------------- */
 int kw_arch_irq_enable(uint32_t line, uint32_t prio)
 {
     uint32_t shift = (line & 3u) * 8u + 6u;     /* 2 priority bits, bits 7:6 of each byte; words only */
