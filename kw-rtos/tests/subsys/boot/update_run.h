@@ -23,10 +23,12 @@ static uint32_t test_board = 1;                     /* what the hook kw_board_bo
 static struct kw_update u;
 static jmp_buf at_reset;
 static uint32_t resets;
+static int locked_at_reset;                         /* nobody can write to a slot between a trial word and its reset */
 
 void kw_arch_reset(void)
 {
     resets++;
+    locked_at_reset = lock.owner != NULL;
     longjmp(at_reset, 1);
 }
 
@@ -57,7 +59,7 @@ static int start(void)
     memset(&upd, 0, sizeof upd);
     kw_mutex_init(&lock);
     memset(&u, 0xA5, sizeof u);
-    bad_slot = lose = 0;
+    bad_slot = bad_times = lose = deny = 0;
     CHECK(kw_boot_init() == KW_OK);
     return kw_update_init();
 }
@@ -96,6 +98,8 @@ static int trial(uint32_t slot, uint32_t seconds)
     r = 1;
     if (setjmp(at_reset) == 0)
         r = kw_update_trial(slot, seconds);
+    else
+        CHECK(locked_at_reset);
     return r;
 }
 static struct kw_update_slot look_at(uint32_t slot)

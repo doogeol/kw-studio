@@ -14,10 +14,11 @@
 
 #define HEAD 512u       /* what kw_update_write() checks before it changes the slot */
 
-/* The upload that is running: its owner is who got KW_OK from kw_update_begin(), which allows one at a time. */
+/* The upload that is running. It belongs to one shell until put_finish(), longer than kw_update_begin() keeps others out: an
+ * error ends the update at once, but the rest of that file still arrives. */
 static struct {
     struct kw_update u;
-    kw_shell_t *sh;
+    kw_shell_t *sh;     /* the owner; NULL: nobody */
     uint32_t size;
     int err;            /* the first one; the rest of the bytes is dropped */
 } put;
@@ -135,14 +136,18 @@ static int put_write(void *ctx, const void *data, uint32_t len)
 /* The end of the upload `put`: its result. */
 static int put_finish(int complete)
 {
+    int r = put.err;
+
     if (put.err == KW_ENOEXEC)
         kw_shell_printf(put.sh, "refused: %s (0x%02x)\n", reject_name(put.u.reject), put.u.reject);
     if (put.err == KW_EVERSION)
         kw_shell_puts(put.sh, "refused: version, BL1 version or rollback level\n");
-    if (complete && put.err == KW_OK)
-        return kw_update_finish(&put.u);
-    kw_update_abort(&put.u);                                /* without effect behind an error of the updater */
-    return put.err;
+    if (complete && r == KW_OK)
+        r = kw_update_finish(&put.u);
+    else
+        kw_update_abort(&put.u);                            /* without effect behind an error of the updater */
+    put.sh = NULL;
+    return r;
 }
 
 static int put_end(void *ctx, int complete)
@@ -199,6 +204,11 @@ static int install(kw_shell_t *sh, int argc, char **argv, int from_file)
             return NOT_THAT;
     }
     r = kw_update_begin(&put.u, type, flags);
+    /* Asked behind kw_update_begin(), which lets one thread in at a time. Nothing is on the medium yet. */
+    if (r == KW_OK && put.sh != NULL) {
+        kw_update_abort(&put.u);
+        r = KW_EBUSY;
+    }
     if (r != KW_OK)
         return done(sh, r);
     put.sh = sh;

@@ -51,11 +51,9 @@ SLOT_AT(4, 2, 128, 3200, 0x90000, 896);
 #define ROUND_UP(n, unit) (((n) + (unit) - 1u) & ~((unit) - 1u))
 
 #define HDR_MAGIC    0x474D494Bu
-/* State words, each in a unit of 16 bytes: set if equal to hdr_crc ^ mark. */
+/* State words, each in a unit of 16 bytes: set if equal to hdr_crc ^ marks[]. The word "tried" is there WORDS_TRIED times. */
 enum { WORD_CONFIRM, WORD_TRIAL, WORD_TRIED, WORDS_TRIED = 4 };
-#define MARK_CONFIRM 0x4B4F4B4Fu
-#define MARK_TRIAL   0x4C495254u
-#define MARK_TRIED   0x44495254u
+static const uint32_t marks[] = { 0x4B4F4B4Fu, 0x4C495254u, 0x44495254u };
 
 struct image_head {
     uint32_t magic;
@@ -80,6 +78,9 @@ struct view {
     struct kw_update_slot s;
     uint32_t min_bl1;
     uint32_t total;                     /* bytes of the image file */
+    uint8_t record;                     /* KW_UPD_NEW to _CONFIRMED: what the state record says, also of an image that is refused
+                                         * here; 0 without an intact header */
+    uint8_t keep;                       /* 1: confirmed, or it cannot be read and nobody knows */
 };
 
 static kw_mutex_t lock = { .waitq = { &lock.waitq, &lock.waitq } };     /* what kw_mutex_init() makes. Protects upd and all
@@ -103,9 +104,15 @@ __attribute__((weak)) uint32_t kw_board_boot_id(void)
 }
 
 /* ---- the medium: offsets inside a slot in bytes; on an eMMC whole blocks ---- */
-static int slot_read(const struct kw_partition *p, uint32_t off, void *buf, uint32_t len)
+/* One block, into the block buffer. Read once more after an error: too much follows from "cannot be read" for a single one. */
+static int slot_read(const struct kw_partition *p, uint32_t off)
 {
-    return kw_part_read(p, off / KW_DT_SLOT_UNIT, buf, len / KW_DT_SLOT_UNIT);
+    int r, again = 1;
+
+    do
+        r = kw_part_read(p, off / KW_DT_SLOT_UNIT, upd.block.b, BLOCK / KW_DT_SLOT_UNIT);
+    while (r == KW_EIO && again-- != 0);
+    return r;
 }
 
 static int slot_write(const struct kw_partition *p, uint32_t off, const void *buf, uint32_t len)
@@ -128,14 +135,15 @@ static int slot_open(const struct kw_partition *p, uint32_t len)
 #endif
 }
 
-/* Sets one word of the state record and reads it back. */
-static int set_word(const struct kw_partition *p, uint32_t word, uint32_t value)
+/* Sets one word of the state record of the image with this header CRC and reads it back. */
+static int set_word(const struct kw_partition *p, uint32_t word, uint32_t hdr_crc)
 {
+    uint32_t value = hdr_crc ^ marks[word];
     int r;
 #if ON_NOR
     r = slot_write(p, STATE_AT + 16u * word, &value, sizeof value);     /* no erase: only bits that are still 1 can change */
 #else
-    r = slot_read(p, STATE_AT, upd.block.b, BLOCK);
+    r = slot_read(p, STATE_AT);
     if (r == KW_OK) {
         upd.block.w[4u * word] = value;
         r = slot_write(p, STATE_AT, upd.block.b, BLOCK);
@@ -144,7 +152,7 @@ static int set_word(const struct kw_partition *p, uint32_t word, uint32_t value)
     if (r == KW_OK)
         r = kw_part_sync(p);
     if (r == KW_OK)
-        r = slot_read(p, STATE_AT, upd.block.b, BLOCK);
+        r = slot_read(p, STATE_AT);
     return r != KW_OK ? r : upd.block.w[4u * word] == value ? KW_OK : KW_EIO;
 }
 
@@ -176,36 +184,48 @@ static int clear_slot(const struct kw_partition *p, uint32_t total)
 #endif
 }
 
-/* The payload is on the medium: checks it against the header, then writes state record and header, the header last. */
-static int seal(const struct kw_partition *p, const uint8_t *head, uint32_t confirmed)
+/* Reads the payload in the slot and compares its CRC with the header `head`. KW_EIO if they differ. */
+static int check_payload(const struct kw_partition *p, const uint8_t *head)
 {
-    uint32_t size, want, id, off, n, crc = 0;
-    int r;
+    uint32_t size, want, off, n, crc = 0;
+    int r = KW_OK;
 
     memcpy(&upd.block.head, head, sizeof upd.block.head);
     size = upd.block.head.payload_size;
     want = upd.block.head.payload_crc;
-    id = upd.block.head.hdr_crc;
-    r = kw_part_sync(p);
     for (off = 0; off < size && r == KW_OK; off += n) {
         n = size - off < BLOCK ? size - off : BLOCK;
-        r = slot_read(p, PAYLOAD_AT + off, upd.block.b, BLOCK);
+        r = slot_read(p, PAYLOAD_AT + off);
         crc = kw_crc32(crc, upd.block.b, n);
     }
     if (r == KW_OK && crc != want)
         r = KW_EIO;
+    return r;
+}
+
+/* The payload is on the medium: checks it against the header, then writes state record and header, the header last. */
+static int seal(const struct kw_partition *p, const uint8_t *head, uint32_t confirmed)
+{
+    uint32_t id;
+    int r = kw_part_sync(p);
+
+    if (r == KW_OK)
+        r = check_payload(p, head);
     if (r != KW_OK)
         return r;
+    memcpy(&id, head + offsetof(struct image_head, hdr_crc), sizeof id);
 #if ON_NOR
     if (confirmed)
-        r = set_word(p, WORD_CONFIRM, id ^ MARK_CONFIRM);
+        r = set_word(p, WORD_CONFIRM, id);
     if (r == KW_OK)
         r = slot_write(p, 0, head, sizeof(struct image_head));
 #else
     memset(upd.block.b, 0xFF, BLOCK);
     if (confirmed)
-        upd.block.w[4u * WORD_CONFIRM] = id ^ MARK_CONFIRM;
+        upd.block.w[4u * WORD_CONFIRM] = id ^ marks[WORD_CONFIRM];
     r = slot_write(p, STATE_AT, upd.block.b, BLOCK);
+    if (r == KW_OK)
+        r = kw_part_sync(p);            /* a device with a cache may write the later block first */
     if (r == KW_OK) {
         memset(upd.block.b, 0xFF, BLOCK);
         memcpy(upd.block.b, head, sizeof(struct image_head));
@@ -215,7 +235,7 @@ static int seal(const struct kw_partition *p, const uint8_t *head, uint32_t conf
     if (r == KW_OK)
         r = kw_part_sync(p);
     if (r == KW_OK)
-        r = slot_read(p, 0, upd.block.b, BLOCK);
+        r = slot_read(p, 0);
     if (r == KW_OK && memcmp(upd.block.b, head, sizeof(struct image_head)) != 0)
         r = KW_EIO;
     if (r != KW_OK)
@@ -257,7 +277,9 @@ static int behind_bl1(void)
 }
 
 /* The checks 0x11 to 0x1B of the contract, in its order, on the header in upd.block. Returns the first that fails, or 0. Fills
- * in what the header says as soon as its CRC is right. Sizes are compared before they are added: nothing can wrap. */
+ * in what the header says as soon as its CRC is right. Sizes are compared before they are added: nothing can wrap.
+ * A slot that runs is asked only for what the calls below rely on. A loader has judged the rest, and it need not know the board
+ * or the floors as this image does: refused here, what runs could never be confirmed. */
 static uint32_t check_head(uint32_t slot, struct view *v)
 {
     const struct image_head *h = &upd.block.head;
@@ -279,11 +301,11 @@ static uint32_t check_head(uint32_t slot, struct view *v)
     v->min_bl1 = h->min_bl1;
     if (h->type != type_of(slot))
         return BAD_TYPE;
-    if (h->flags_req != 0u)
+    if (!v->s.running && h->flags_req != 0u)
         return BAD_FLAGS;
-    if (h->cpu > 31u || !(((uint32_t)KW_BOOT_CPU_ACCEPT >> h->cpu) & 1u))
+    if (!v->s.running && (h->cpu > 31u || !(((uint32_t)KW_BOOT_CPU_ACCEPT >> h->cpu) & 1u)))
         return BAD_CPU;
-    for (i = 0; ; i++) {
+    for (i = 0; !v->s.running; i++) {
         if (i == h->n_ids || i == 8u)
             return BAD_ID;
         if (h->ids[i].chip == info->rom >> 16 && (h->ids[i].board == 0u || board == 0u || h->ids[i].board == board))
@@ -302,6 +324,8 @@ static uint32_t check_head(uint32_t slot, struct view *v)
         h->entry % 4u != 0u || h->entry < h->load_addr || h->entry - h->load_addr > h->payload_size - 8u)
         return BAD_RANGE;
     v->total = PAYLOAD_AT + need;
+    if (v->s.running)
+        return 0;
     if (h->min_rom > (info->rom & 0xFFFFu))
         return BAD_ROM;
     if (type_of(slot) == KW_UPDATE_FIRMWARE && h->min_bl1 > (behind_bl1() ? info->bl1_version : 0u))
@@ -313,12 +337,28 @@ static uint32_t check_head(uint32_t slot, struct view *v)
     return 0;
 }
 
+/* The state record is in upd.block, the header CRC in *v. */
+static void read_record(struct view *v)
+{
+    uint32_t i, n = 0;
+
+    for (i = 0; i < WORDS_TRIED; i++)
+        n += upd.block.w[4u * (WORD_TRIED + i)] == (v->s.hdr_crc ^ marks[WORD_TRIED]);
+    v->s.tried = (uint8_t)n;
+    if (upd.block.w[4u * WORD_CONFIRM] == (v->s.hdr_crc ^ marks[WORD_CONFIRM]))
+        v->record = KW_UPD_CONFIRMED;
+    else if (upd.block.w[4u * WORD_TRIAL] == (v->s.hdr_crc ^ marks[WORD_TRIAL]))
+        v->record = n != 0u ? KW_UPD_TRIED : KW_UPD_PENDING;
+    else
+        v->record = KW_UPD_NEW;
+}
+
 /* Reads header and state record of a slot. A block that cannot be read makes the slot unusable, as it is for a loader; any
  * other trouble of the device is an error. */
 static int look(uint32_t slot, struct view *v)
 {
     const struct kw_partition *p = kw_part_find(slot);
-    uint32_t i, n;
+    uint32_t i;
     int r;
 
     memset(v, 0, sizeof *v);
@@ -326,33 +366,27 @@ static int look(uint32_t slot, struct view *v)
         return KW_ENODEV;
     v->s.slot = (uint8_t)slot;
     v->s.running = slot == running(type_of(slot));
-    r = slot_read(p, 0, upd.block.b, BLOCK);
+    r = slot_read(p, 0);
     if (r == KW_OK) {
         for (i = 1; i < BLOCK / 4u && upd.block.w[i] == upd.block.w[0]; i++)
             ;
         if (i == BLOCK / 4u && (upd.block.w[0] == 0u || upd.block.w[0] == 0xFFFFFFFFu))
             return KW_OK;               /* v is KW_UPD_EMPTY */
         v->s.reject = (uint8_t)check_head(slot, v);
-        if (v->s.reject == 0u)
-            r = slot_read(p, STATE_AT, upd.block.b, BLOCK);
+        if (v->s.reject == 0u || v->s.reject > BAD_HDR_CRC) {
+            r = slot_read(p, STATE_AT);
+            if (r == KW_OK)
+                read_record(v);
+            else if (r == KW_EIO && v->s.reject != 0u)
+                r = KW_OK;              /* the header is reason enough */
+        }
     }
     if (r == KW_EIO)
         v->s.reject = BAD_READ;
     else if (r != KW_OK)
         return r;
-    if (v->s.reject != 0u) {
-        v->s.state = KW_UPD_INVALID;
-        return KW_OK;
-    }
-    for (i = 0, n = 0; i < WORDS_TRIED; i++)
-        n += upd.block.w[4u * (WORD_TRIED + i)] == (v->s.hdr_crc ^ MARK_TRIED);
-    v->s.tried = (uint8_t)n;
-    if (upd.block.w[4u * WORD_CONFIRM] == (v->s.hdr_crc ^ MARK_CONFIRM))
-        v->s.state = KW_UPD_CONFIRMED;
-    else if (upd.block.w[4u * WORD_TRIAL] == (v->s.hdr_crc ^ MARK_TRIAL))
-        v->s.state = n != 0u ? KW_UPD_TRIED : KW_UPD_PENDING;
-    else
-        v->s.state = KW_UPD_NEW;
+    v->s.state = v->s.reject != 0u ? KW_UPD_INVALID : v->record;
+    v->keep = v->s.state == KW_UPD_CONFIRMED || v->s.reject == BAD_READ;
     return KW_OK;
 }
 
@@ -380,10 +414,12 @@ static uint32_t pending(const struct view v[5])
     return found;
 }
 
-/* The slot holds the only confirmed image of its pair, which nobody may destroy. */
-static int last_confirmed(const struct view v[5], uint32_t slot)
+/* KW_OK if the image in the slot may be destroyed. KW_EPERM: it is the only confirmed one of its pair. KW_EIO: it may be that. */
+static int expendable(const struct view v[5], uint32_t slot)
 {
-    return v[slot].s.state == KW_UPD_CONFIRMED && v[other(slot)].s.state != KW_UPD_CONFIRMED;
+    if (!v[slot].keep || v[other(slot)].s.state == KW_UPD_CONFIRMED)
+        return KW_OK;
+    return v[slot].s.reject == BAD_READ ? KW_EIO : KW_EPERM;
 }
 
 /* Can the partition be written, and all of the slot? */
@@ -426,27 +462,32 @@ static int look_at_start(void)
 {
     const struct kw_boot_info *info = kw_boot_info();
     struct view v[5];
-    uint32_t slot, waiting, result = KW_UPD_R_NONE;
+    uint32_t slot, waits = 0, waiting = 0, tried = 0, result = KW_UPD_R_NONE;
     int r;
 
-    if (info == NULL)
-        return KW_ENODEV;
+    if (info == NULL || info->medium < KW_BOOT_MEDIUM_EMMC_BOOT || info->medium > KW_BOOT_MEDIUM_STREAM)
+        return KW_ENODEV;               /* contract 5.2: nobody could say which slot must not be written */
     r = scan(v);
     if (r != KW_OK)
         return r;
     slot = running(KW_UPDATE_FIRMWARE);
     upd.fw_version = v[slot].s.hdr_crc != 0u ? v[slot].s.version : KW_CFG_BOOT_VERSION;
+    for (slot = 1; slot <= 4u; slot++) {
+        tried += v[slot].record == KW_UPD_TRIED;
+        if (v[slot].record == KW_UPD_PENDING) {
+            waits++;
+            waiting = slot;
+        }
+    }
     if (info->fw_how == KW_BOOT_HOW_TRIAL || info->bl1_how == KW_BOOT_HOW_TRIAL) {
         result = KW_UPD_R_TRIAL;
-    } else if (kw_boot_request_bits() & KW_BOOT_REQ_TRIAL_SENT) {
+    } else if ((kw_boot_request_bits() & KW_BOOT_REQ_TRIAL_SENT) && waits + tried != 0u) {
+        /* Without such a slot the trial ended well: the reset came between the confirm word and the end of the request. */
         result = KW_UPD_R_RETURNED;
-        waiting = pending(v);
-        if (waiting != 0u && (waiting & (waiting - 1u)) == 0u) {        /* no BL1 has recorded the trial */
-            for (slot = 1; waiting >> (slot + 1u) != 0u; slot++)
-                ;
-            r = slot_open(kw_part_find(slot), PAYLOAD_AT);
+        if (waits == 1u) {              /* no BL1 has recorded the trial. An image that is refused here was tried all the same */
+            r = slot_open(kw_part_find(waiting), PAYLOAD_AT);
             if (r == KW_OK)
-                r = set_word(kw_part_find(slot), WORD_TRIED, v[slot].s.hdr_crc ^ MARK_TRIED);
+                r = set_word(kw_part_find(waiting), WORD_TRIED, v[waiting].s.hdr_crc);
             if (r != KW_OK)
                 return r;
         }
@@ -511,12 +552,12 @@ static int choose(uint32_t type, uint32_t flags, uint32_t *target)
         slot = other(run);
     } else {
         slot = a + 1u;
-        if ((v[a].s.state == KW_UPD_CONFIRMED) != (v[slot].s.state == KW_UPD_CONFIRMED) ? v[a].s.state != KW_UPD_CONFIRMED
-                                                                                        : v[a].s.version < v[slot].s.version)
+        if (v[a].keep != v[slot].keep ? !v[a].keep : v[a].s.version < v[slot].s.version)
             slot = a;
     }
-    if (last_confirmed(v, slot))
-        return KW_EPERM;
+    r = expendable(v, slot);
+    if (r != KW_OK)
+        return r;
     if (pending(v) & (type == KW_UPDATE_BL1 ? 0x18u : 0x06u))
         return KW_EBUSY;
     *target = slot;
@@ -547,7 +588,7 @@ int kw_update_begin(struct kw_update *u, uint32_t type, uint32_t flags)
 /* The first block of the file is there. KW_OK: the image is good for this device, and its slot is empty now. */
 static int accept_head(struct kw_update *u)
 {
-    uint32_t least, slot, room = room_of(u->slot) - PAYLOAD_AT, partner = u->type == KW_UPDATE_BL1 ? 3u : 1u;
+    uint32_t i, least, slot, room = room_of(u->slot) - PAYLOAD_AT, partner = u->type == KW_UPDATE_BL1 ? 3u : 1u;
     const struct kw_boot_info *info = kw_boot_info();
     struct view v, w[5];
     int r;
@@ -566,6 +607,13 @@ static int accept_head(struct kw_update *u)
     least = u->type == KW_UPDATE_BL1 ? info->bl1_version : upd.fw_version;
     if (v.s.version <= least && !(u->flags & KW_UPDATE_F_DOWNGRADE))
         return KW_EVERSION;
+    /* An erased state record must not read as one of the words: such an image would start without a trial. */
+    for (i = WORD_CONFIRM; i <= WORD_TRIED; i++) {
+        if ((v.s.hdr_crc ^ marks[i]) + 1u < 2u) {           /* 0 or 0xFFFFFFFF */
+            u->reject = BAD_HDR_CRC;
+            return KW_ENOEXEC;
+        }
+    }
     /* Both BL1 copies must be able to start both firmware copies, or one slot that decays stops the device. */
     r = scan(w);
     if (r != KW_OK)
@@ -654,7 +702,7 @@ static int prepare_trial(uint32_t slot)
         return KW_EBUSY;
     r = slot_open(p, PAYLOAD_AT);
     if (r == KW_OK && v[slot].s.state == KW_UPD_NEW)
-        r = set_word(p, WORD_TRIAL, v[slot].s.hdr_crc ^ MARK_TRIAL);
+        r = set_word(p, WORD_TRIAL, v[slot].s.hdr_crc);
     return r;
 }
 
@@ -706,7 +754,7 @@ static int confirm(void)
         struct kw_update_slot *s = &v[running(type)].s;
 
         if (s->slot != 0u && s->state != KW_UPD_CONFIRMED) {
-            r = set_word(kw_part_find(s->slot), WORD_CONFIRM, s->hdr_crc ^ MARK_CONFIRM);
+            r = set_word(kw_part_find(s->slot), WORD_CONFIRM, s->hdr_crc);
             if (r == KW_OK)
                 s->state = KW_UPD_CONFIRMED;
             else if (r == KW_EPERM && type == KW_UPDATE_BL1)
@@ -732,11 +780,13 @@ static int confirm(void)
                 return r;
         }
 #endif
-        /* After a downgrade the higher image is still confirmed and would win. Only in the start that confirms, once: a
-         * confirmed image may run because a loader could not read its better partner that one time, and what an updater installs
-         * behind the confirmation is meant to stay. The same image is the copy of kw_update_mirror_bl1(). */
+        /* After a downgrade the other image is still confirmed and would win: a higher one, or an equal one in the lower slot. Only
+         * in the start that confirms, once: a confirmed image may run because a loader could not read its better partner that one
+         * time, and what an updater installs behind the confirmation is meant to stay. The same image is the copy of
+         * kw_update_mirror_bl1(). */
         if (upd.tidy && how(type) != KW_BOOT_HOW_CONFIRMED && partner->state == KW_UPD_CONFIRMED &&
-            partner->version >= s->version && partner->hdr_crc != s->hdr_crc) {
+            (partner->version > s->version || (partner->version == s->version && partner->slot < s->slot)) &&
+            partner->hdr_crc != s->hdr_crc) {
             r = revoke(partner->slot);
             if (r != KW_OK)
                 return r;
@@ -767,7 +817,9 @@ int kw_update_revoke(uint32_t slot)
         return r;
     r = upd.writer != NULL ? KW_EBUSY : scan(v);
     if (r == KW_OK)
-        r = v[slot].s.slot == 0u ? KW_ENODEV : v[slot].s.running || last_confirmed(v, slot) ? KW_EPERM : revoke(slot);
+        r = v[slot].s.slot == 0u ? KW_ENODEV : v[slot].s.running ? KW_EPERM : expendable(v, slot);
+    if (r == KW_OK)
+        r = revoke(slot);
     return leave(r);
 }
 
@@ -787,13 +839,16 @@ static int mirror(void)
         return KW_OK;
     r = writable(slot);
     if (r == KW_OK)
-        r = slot_read(from, 0, upd.block.b, BLOCK);
+        r = slot_read(from, 0);
     if (r != KW_OK)
         return r;
     memcpy(head, upd.block.b, sizeof head);
-    r = clear_slot(to, v[run].total);
+    /* The BL1 in the other slot may be the last good one: it stays if the source has decayed since it was loaded. */
+    r = check_payload(from, head);
+    if (r == KW_OK)
+        r = clear_slot(to, v[run].total);
     for (off = PAYLOAD_AT; off < v[run].total && r == KW_OK; off += BLOCK) {
-        r = slot_read(from, off, upd.block.b, BLOCK);
+        r = slot_read(from, off);
         if (r == KW_OK)
             r = slot_write(to, off, upd.block.b, BLOCK);
     }

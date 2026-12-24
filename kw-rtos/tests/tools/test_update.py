@@ -18,7 +18,7 @@ USER = 512, [(2048, 128, 0), (2176, 128, 0), (2304, 896, 0), (3200, 896, 0)]
 MEDIA = {'nor': NOR, 'boot areas': BOOT, 'user area': USER}
 CHIP = ('-DKW_DT_CODE_RAM_BASE=0x10000000u', '-DKW_DT_CODE_RAM_SIZE=0x20000u', '-DKW_DT_LOADER_RAM_SIZE=0x4000u')
 IDENTITY = ('-DKW_BOOT_CHIP_ID=0x4B01', '-DKW_BOOT_BOARD_ID=0x0001', '-DKW_BOOT_CPU_ACCEPT=0xAu')
-MOST = {'cortex-m0': 3850, 'cortex-m3': 3850}           # bytes of code, on any medium
+MOST = {'cortex-m0': 4050, 'cortex-m3': 4050}           # bytes of code, on any medium
 
 
 class Updater(Compile):

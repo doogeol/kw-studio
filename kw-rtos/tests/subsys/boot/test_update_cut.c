@@ -8,16 +8,18 @@
 
 /* ---- the cut ---- */
 /* What is left of the unit: the first or the last part of its bits has changed, or any of them; the unit holds anything, or
- * cannot be read. share: how much of it, of 4096. An erase works on all cells of a sector at once: any of them may be done first. */
+ * cannot be read. share: how much of it, of 4096. cache: what the device had not been told to write to its medium is lost, with
+ * share 4096 only what came before this unit. An erase works on all cells of a sector at once: any of them may be done first. */
 enum left { FIRST, LAST, ANY, GARBAGE, UNREADABLE };
-static const struct { enum left kind; uint16_t share; } modes[] = {
+static const struct { enum left kind; uint16_t share; uint8_t cache; } modes[] = {
 #if NOR
     /* Nothing yet (or all of the unit before), a part in order, any bits. */
-    { FIRST, 0 }, { FIRST, 1500 }, { FIRST, 4000 }, { LAST, 3700 }, { ANY, 2048 }, { ANY, 14 }, { ANY, 4082 },
+    { FIRST, 0, 0 }, { FIRST, 1500, 0 }, { FIRST, 4000, 0 }, { LAST, 3700, 0 }, { ANY, 2048, 0 }, { ANY, 14, 0 }, { ANY, 4082, 0 },
 #else
-    { FIRST, 0 }, { FIRST, 4096 },                  /* a reliable write: the old block or the new one */
+    { FIRST, 0, 0 }, { FIRST, 4096, 0 },            /* a reliable write: the old block or the new one */
+    { FIRST, 0, 1 }, { FIRST, 4096, 1 },            /* the same with a write cache (KW_CFG_EMMC_CACHE) */
 #if !KW_CFG_EMMC_RELIABLE
-    { FIRST, 1500 }, { GARBAGE, 0 }, { UNREADABLE, 0 },
+    { FIRST, 1500, 0 }, { GARBAGE, 0, 0 }, { UNREADABLE, 0, 0 },
 #endif
 #endif
 };
@@ -55,6 +57,18 @@ static void tear(uint8_t *at, const uint8_t *what, uint32_t len)
         at[i / 8u] = (uint8_t)((at[i / 8u] & ~bit) | (to & bit));
     }
 }
+#if !NOR
+/* The power fails before the cache was written. `but`: this block had been written all the same, out of order. */
+static void cache_lose(const uint8_t *but)
+{
+    uint32_t i;
+
+    for (i = 0; i < ncache; i++)
+        if (cache[i].at != but)
+            memcpy(cache[i].at, cache[i].old, 512);
+    ncache = 0;
+}
+#endif
 /* The hook of update_world.h: a write is one step per page or block, an erase one per sector of 4 KiB. */
 static void count_steps(uint32_t slot, uint32_t off, const uint8_t *what, uint32_t len)
 {
@@ -82,6 +96,8 @@ static void count_steps(uint32_t slot, uint32_t off, const uint8_t *what, uint32
 #else
     tear(raw(slot) + off + at, what + at, n);
     *bad_block(slot, off + at) = modes[mode].kind == UNREADABLE;
+    if (modes[mode].cache)
+        cache_lose(modes[mode].share != 0u ? raw(slot) + off + at : NULL);
 #endif
     heads |= (uint32_t)(hit.off < 4096u) << cut_at;
     longjmp(power_off, 1);
@@ -130,6 +146,7 @@ static void again(void)
     nor_chip_power_cycle(&hw);
 #else
     memset(unreadable, 0, sizeof unreadable);
+    ncache = 0;
 #endif
 }
 /* Everything is as after the last reset, and the firmware has not begun: from here work() runs, once per step and mode. check()
@@ -161,6 +178,9 @@ static uint32_t sweep(const char *name, void (*work)(void), void (*check)(int cu
             if (setjmp(power_off) == 0) {
                 work();
                 cut = 0;
+#if !NOR
+                cache_lose(NULL);                   /* what was reported as done has to stay */
+#endif
             }
             power = NULL;
             check(cut);

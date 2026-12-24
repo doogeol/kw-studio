@@ -257,6 +257,51 @@ static void refused(const char *type_, const char *text)
     CHECK(run(line) == 2 && prompts == 1u && ends(text));
     CHECK(changes(0) == 0u && memcmp(before, raw(4), room(4)) == 0);
 }
+/* Two shells without io->getc(), which kw_shell_feed() drives. */
+static void feed(kw_shell_t *to, const void *data, uint32_t len)
+{
+    const char *p = data;
+
+    out_len = 0;
+    out[0] = 0;
+    while (len-- != 0u)
+        kw_shell_feed(to, *p++);
+}
+/* An error of the device ends the update of the first shell, but not its transfer: what still arrives there belongs to nobody
+ * else's image. */
+static void test_two_shells(void)
+{
+    static const kw_shell_io_t fed = { NULL, line_putc, NULL };
+    static kw_shell_t a, b;
+    const char *line;
+    uint32_t len;
+
+    fresh();
+    kw_shell_init(&a, &fed);
+    kw_shell_init(&b, &fed);
+    image(2, 11, 5000);
+    line = put_line("fw", file_len, "\r");
+    len = (uint32_t)strlen(line);
+    feed(&a, line, len);
+    feed(&a, file, 512);
+    CHECK(strstr(out, ">") != NULL);
+    feed(&b, line, len);
+    CHECK(strstr(out, "(-7)") != NULL);             /* the update is open */
+    feed(&a, file + 512, 1024);
+    kw_storage[0]->state->state = KW_DEV_FAILED;
+    feed(&a, file + 1536, 4096);
+    kw_storage[0]->state->state = KW_DEV_READY;
+    ncalls = 0;
+    feed(&b, line, len);
+    CHECK(strstr(out, "(-7)") != NULL && changes(0) == 0u);     /* it is over, and the bytes still come */
+    CHECK(run("update file fw a.img\r") == 2 && strstr(out, "ok\r\n") == NULL && changes(0) == 0u);
+    feed(&a, file + 5632, file_len - 5632u);
+    CHECK(strstr(out, "(-14)") != NULL && state(4) == KW_UPD_EMPTY);
+    feed(&b, line, len);
+    feed(&b, file, 512);
+    feed(&b, file + 512, file_len - 512u);
+    CHECK(strstr(out, "ok\r\n") != NULL && state(4) == KW_UPD_NEW);
+}
 static void test_refusals(void)
 {
     char line[96];
@@ -393,14 +438,27 @@ static void test_trial(void)
 }
 
 #if KW_CFG_FS
+static int (*good_read)(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size);
+static uint32_t reads_left = ~0u;                   /* so many reads of the disk are good */
+static int failing_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
+{
+    if (reads_left == 0u)
+        return KW_EIO;
+    reads_left--;
+    return good_read(ctx, block, off, buf, size);
+}
 static void test_file(void)
 {
     static uint8_t mem[128 * 512];
     static kw_ramdisk_t disk;
     static kw_fs_t fs;
+    uint32_t n;
+    int r;
 
     kw_ramdisk_init(&disk, mem, 512, 128);
     CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK);
+    good_read = disk.dev.read;
+    disk.dev.read = failing_read;
     CHECK(run("update file fw a.img\r") == 2 && strstr(out, "usage: ") != NULL);        /* none was given yet */
     CHECK(kw_update_shell_init(&fs) == KW_EEXIST);
     fresh();
@@ -417,6 +475,14 @@ static void test_file(void)
     CHECK(says("update file fw cpu.img", "refused: CPU kind (0x16)\r\nerror: not a valid module (-9)\r\n"));
     CHECK(changes(0) == 0u && memcmp(before, raw(4), room(4)) == 0);
     CHECK(run("update file fw short.img\r") == 2 && strstr(out, "(-3)") != NULL && state(4) == KW_UPD_EMPTY);
+    for (n = 37, r = 0; n < 5000u && r == 0; n += 37u) {   /* the disk fails behind n reads: never "a short file" */
+        reads_left = n;
+        CHECK(run("update file fw a.img\r") == 2);
+        r = strstr(out, "ok\r\n") != NULL;
+        CHECK(r || (strstr(out, "(-13)") != NULL && state(4) < KW_UPD_NEW));
+    }
+    CHECK(r && n > 200u);
+    reads_left = ~0u;
     CHECK(says("update file fw a.img", "ok\r\n") && state(4) == KW_UPD_NEW);
     CHECK(run("update file fw a.img up\r") == 2 && strstr(out, "       update file bl1|fw ") != NULL);
     image(2, 9, 5000);
@@ -450,6 +516,7 @@ int main(void)
     CHECK(run("update confirm\r") == 2 && strstr(out, "(-14)") != NULL);
     test_upload();
     test_transfer_errors();
+    test_two_shells();
     test_refusals();
     test_boot();
     test_words();

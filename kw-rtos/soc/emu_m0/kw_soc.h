@@ -34,7 +34,11 @@
 #define EMU_M0_REG(addr) (*(volatile uint32_t *)(addr))
 
 #define kw_soc_core_id()                    EMU_M0_REG(KW_SOC_CORE_ID_ADDR)
+#ifdef KW_SOC_EMU_NO_IPI        /* only for a test image: a chip without that unit: its threads stay on core 0 */
+#define kw_soc_ipi_send(core)               ((void)(core))
+#else
 #define kw_soc_ipi_send(core)               ((void)(EMU_M0_REG(KW_SOC_IPI_SET_ADDR) = 1u << (core)))
+#endif
 #ifdef KW_SOC_EMU_IPI_ACK       /* only for test images: a chip that keeps the request until the handler takes it back */
 #define kw_soc_ipi_ack()                    ((void)(EMU_M0_REG(KW_SOC_IPI_ACK_ADDR) = 1u << kw_soc_core_id()))
 #else

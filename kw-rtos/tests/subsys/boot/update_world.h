@@ -51,6 +51,24 @@ static int readable(uint32_t slot, uint32_t off, uint32_t len) { (void)slot; (vo
 #endif
 static uint8_t area_bytes[3][0x200000];
 static uint8_t unreadable[3][0x200000 / 512];       /* 1: the device answers a read of the block with an error, until it is written */
+/* The write cache of the device, for a test that cuts the power: the blocks that were written since the last kw_emmc_sync(), and
+ * what they held then. In front of a medium that is not cut the cache cannot be seen. */
+#define CACHE_BLOCKS 64u
+static struct { uint8_t *at; uint8_t old[512]; } cache[CACHE_BLOCKS];
+static uint32_t ncache;
+static void cache_note(uint8_t *at)
+{
+    uint32_t i;
+
+    for (i = 0; i < ncache; i++)
+        if (cache[i].at == at)
+            return;
+    CHECK(ncache < CACHE_BLOCKS);
+    if (ncache < CACHE_BLOCKS) {
+        cache[ncache].at = at;
+        memcpy(cache[ncache++].old, at, 512);
+    }
+}
 static uint8_t *raw(uint32_t slot)
 {
     static const uint32_t boot[5] = { 0, 0, 0, 0x10000, 0x10000 }, user[5] = { 0, 0x100000, 0x110000, 0x120000, 0x190000 };
@@ -65,6 +83,7 @@ static int readable(uint32_t slot, uint32_t off, uint32_t len)
 {
     return memchr(bad_block(slot, off), 1, (len + 511u) / 512u) == NULL;
 }
+static void (*power)(uint32_t slot, uint32_t off, const uint8_t *what, uint32_t len);
 int kw_emmc_read(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t count)
 {
     if (!kw_dev_is_ready(dev))
@@ -76,14 +95,18 @@ int kw_emmc_read(const struct kw_device *dev, uint32_t area, uint32_t block, voi
 }
 int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count)
 {
+    uint32_t n;
+
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
+    for (n = 0; power != NULL && n < count; n++)
+        cache_note(area_bytes[area] + (block + n) * 512u);
     memcpy(area_bytes[area] + block * 512u, buf, count * 512u);
     memset(unreadable[area] + block, 0, count);
     return KW_OK;
 }
-int kw_emmc_sync(const struct kw_device *dev) { (void)dev; return KW_OK; }
-int kw_emmc_quiesce(const struct kw_device *dev) { (void)dev; return KW_OK; }
+int kw_emmc_sync(const struct kw_device *dev) { (void)dev; ncache = 0; return KW_OK; }
+int kw_emmc_quiesce(const struct kw_device *dev) { return kw_emmc_sync(dev); }
 int kw_emmc_get_info(const struct kw_device *dev, struct kw_emmc_info *info)
 {
     memset(info, 0, sizeof *info);
@@ -105,7 +128,9 @@ static struct call calls[2048];
 static uint32_t ncalls;
 static uint32_t bad_slot, bad_off;      /* reads of this block of the slot give bad_result */
 static int bad_result;
+static uint32_t bad_times;              /* so many of them; 0: all */
 static uint32_t lose;                   /* the n-th write from now changes nothing and says KW_OK, 0: none */
+static uint32_t deny;                   /* the n-th write from now changes nothing and says KW_EPERM, 0: none */
 
 static uint32_t note(char op, const struct kw_partition *p, uint32_t unit, uint32_t count)
 {
@@ -115,8 +140,11 @@ static uint32_t note(char op, const struct kw_partition *p, uint32_t unit, uint3
 }
 static int t_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
 {
-    if (p->index == bad_slot && unit * KW_DT_SLOT_UNIT == bad_off)
+    if (p->index == bad_slot && unit * KW_DT_SLOT_UNIT == bad_off) {
+        if (bad_times != 0u && --bad_times == 0u)
+            bad_slot = 0;
         return bad_result;
+    }
     return kw_part_read(p, unit, buf, count);
 }
 static int t_write(const struct kw_partition *p, uint32_t unit, const void *buf, uint32_t count)
@@ -124,6 +152,8 @@ static int t_write(const struct kw_partition *p, uint32_t unit, const void *buf,
     note('w', p, unit, count);
     if (lose != 0u && --lose == 0u)
         return KW_OK;
+    if (deny != 0u && --deny == 0u)
+        return KW_EPERM;
     if (power != NULL)
         power(p->index, unit * KW_DT_SLOT_UNIT, buf, count * KW_DT_SLOT_UNIT);
     return kw_part_write(p, unit, buf, count);

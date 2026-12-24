@@ -1,0 +1,62 @@
+/*
+ * The virtual chip of boot contract 9.3 with the devices that the chain test of the boot projects gives it (its chip kwc1; the
+ * contract names no addresses): the number of the reading core at the address where this board has its console, an eMMC behind a
+ * DW MSHC with the four boot slots in the boot areas, medium 1 of the contract. No interrupt line of a device is connected, and
+ * no core can interrupt the other one: virtual_chip.c copes with both. The UART is an invented one that no driver of this tree
+ * knows; virtual_chip.c has its registers, too.
+ */
+/delete-node/ &emu_console;
+/delete-node/ &ipi;
+
+/ {
+	cardclk: clock-8000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <8000000>;
+	};
+
+	soc {
+		/* +0 number of the reading core. The unit of this node has more registers elsewhere; here there is nothing else. */
+		ipi: ipi@40000000 {
+			compatible = "kw,emu-smp";
+			reg = <0x40000000 0x4>;
+			interrupts = <31 3>;
+		};
+
+		emmc: mmc@40010000 {
+			compatible = "snps,dw-mshc";
+			reg = <0x40010000 0x1000>;
+			interrupts = <4 2>;			/* pended by virtual_chip.c */
+			clocks = <&cardclk>, <&cardclk>;
+			clock-names = "biu", "ciu";
+			fifo-depth = <32>;
+			bus-width = <1>;
+			max-frequency = <8000000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			card@0 {
+				compatible = "mmc-card";
+				reg = <0>;
+
+				partitions-boot1 {
+					compatible = "fixed-partitions";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					partition@0 { label = "bl1-a"; kw,index = <1>; reg = <0x0 0x10000>; };
+					partition@10000 { label = "fw-a"; kw,index = <3>; reg = <0x10000 0x70000>; };
+				};
+
+				partitions-boot2 {
+					compatible = "fixed-partitions";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					partition@0 { label = "bl1-b"; kw,index = <2>; reg = <0x0 0x10000>; };
+					partition@10000 { label = "fw-b"; kw,index = <4>; reg = <0x10000 0x70000>; };
+				};
+			};
+		};
+	};
+};

@@ -109,8 +109,21 @@ static void test_states(void)
 /* ---- U3: which slot runs ---- */
 static void test_media(void)
 {
-    static const uint8_t foreign[] = { 0, KW_BOOT_MEDIUM_STREAM, 0x10, MEDIUM % 3 + 1 };
+    static const uint8_t foreign[] = { KW_BOOT_MEDIUM_STREAM, MEDIUM % 3 + 1 }, unknown[] = { 0, 5, 0x10, 0xFF };
+    struct kw_update_slot s;
     uint32_t i;
+
+    /* A medium that nobody here knows: the system may run from any of the slots, so none is touched (contract 5.2). */
+    for (i = 0; i < sizeof unknown; i++) {
+        fresh_bl1();
+        place(2, 4, CONFIRM);
+        place(4, 11, TRIAL);
+        CHECK(kw_boot_request(KW_BOOT_REQ_TRIAL_SENT, 0) == KW_OK);
+        CHECK(start_as(unknown[i], 1, 1, 0, 0) == KW_ENODEV && kw_update_result() == KW_UPD_R_NONE);
+        CHECK(kw_update_begin(&u, 1, KW_UPDATE_F_FORCE) == KW_ENODEV && kw_update_slot(1, &s) == KW_ENODEV);
+        CHECK(kw_update_confirm() == KW_ENODEV && kw_update_mirror_bl1() == KW_ENODEV && kw_update_revoke(4) == KW_ENODEV);
+        CHECK(trial(4, 0) == KW_ENODEV && changes(0) == 0);
+    }
 
     for (i = 0; i < sizeof foreign; i++) {
         fresh();
@@ -214,8 +227,41 @@ static void refused(uint32_t type, uint32_t flags, int result, uint32_t code, in
 static void put8(uint8_t *p, uint32_t v) { *p = (uint8_t)v; }
 static void put_place(uint8_t *p, uint32_t load) { put32(p + AT_LOAD, load); put32(p + AT_ENTRY, load); }
 
+/* Gives the file this header CRC by its free field `stamp`: the CRC is linear in the bits of it. */
+static void forge(uint32_t want)
+{
+    uint32_t change[32], bits[32], base, i, j, t, stamp = 0;
+
+    put32(file + 40, 0);
+    base = kw_crc32(0, file, 124);
+    for (i = 0; i < 32u; i++) {
+        bits[i] = 1u << i;
+        put32(file + 40, bits[i]);
+        change[i] = kw_crc32(0, file, 124) ^ base;
+    }
+    for (i = 0; i < 32u; i++) {
+        for (j = i; j < 31u && !(change[j] >> i & 1u); j++)
+            ;
+        t = change[i]; change[i] = change[j]; change[j] = t;
+        t = bits[i]; bits[i] = bits[j]; bits[j] = t;
+        for (j = 0; j < 32u; j++) {
+            if (j != i && (change[j] >> i & 1u)) {
+                change[j] ^= change[i];
+                bits[j] ^= bits[i];
+            }
+        }
+    }
+    for (i = 0; i < 32u; i++)
+        if ((base ^ want) >> i & 1u)
+            stamp ^= bits[i];
+    put32(file + 40, stamp);
+    seal_file();
+    CHECK(get32(file + 124) == want);
+}
 static void test_bad_files(void)
 {
+    uint32_t i;
+
     fresh_bl1();
     FIELD(put32, 0, 0x474D494Cu, 0x11);
     FIELD(put8, 4, 2, 0x12);
@@ -240,6 +286,12 @@ static void test_bad_files(void)
     put32(file + AT_IDS + 4, 0x00014B01u);                              /* an entry that does not count */
     seal_file();
     REFUSED(2, 0, KW_ENOEXEC, 0x17);
+    image(2, 100, 1000);                                                /* there are eight entries, whatever n_ids says */
+    memset(file + AT_IDS, 0, 32);
+    put32(file + AT_IDS + 32, 0x4B01u);
+    file[AT_NIDS] = 9;
+    seal_file();
+    REFUSED(2, 0, KW_ENOEXEC, 0x17);
     FIELD(put32, AT_SIZE, 7, 0x18);
     FIELD(put_place, 0, 0x10000002u, 0x18);
     FIELD(put_place, 0, 0x0FFFFFFCu, 0x18);
@@ -257,6 +309,13 @@ static void test_bad_files(void)
     put32(file + AT_ENTRY, 0x10000000u);
     seal_file();
     REFUSED(1, 0, KW_ENOEXEC, 0x18);                                    /* a BL1 outside its area */
+
+    /* A header CRC that turns an erased state record, 0 or 0xFFFFFFFF, into one of the words (contract 2.5). */
+    for (i = 0; i < 6u; i++) {
+        image(2, 100, 1000);
+        forge(word_of(i / 2u) ^ (i % 2u ? 0xFFFFFFFFu : 0u));
+        REFUSED(2, 0, KW_ENOEXEC, 0x13);
+    }
 
     image(2, 100, 1000);                                                /* too large for the slot */
     put32(file + AT_SIZE, 0xFFFFFFFFu);
@@ -308,6 +367,16 @@ static void test_bad_files(void)
 
 static void test_bad_transfers(void)
 {
+    /* The header arrived, and it cannot be read back (one error is repeated, not two): what was reported as an error does not start. */
+    fresh();
+    image(2, 11, 1000);
+    CHECK(kw_update_begin(&u, 2, 0) == KW_OK && kw_update_write(&u, file, file_len) == KW_OK);
+    bad_slot = 4;
+    bad_off = 0;
+    bad_result = KW_EIO;
+    bad_times = 2;
+    CHECK(kw_update_finish(&u) == KW_EIO && bad_slot == 0 && state(4) < KW_UPD_NEW);
+
     static struct kw_update other_u;
     uint32_t n;
 
@@ -394,6 +463,92 @@ static void test_who_may_write(void)
     CHECK(changes(0) == 0);
 }
 
+/* A slot that cannot be read may hold the last confirmed image. A single error is none. */
+static void test_read_errors(void)
+{
+    uint32_t off;
+
+    bad_result = KW_EIO;
+    for (off = 0; off <= 512u; off += 512u) {
+        bad_off = off;
+        blank();
+        place(3, 10, CONFIRM);
+        place(4, 5, 0);
+        CHECK(start_as(KW_BOOT_MEDIUM_STREAM, 0, 0, 0, 4) == KW_OK);
+        bad_slot = 3;                                                   /* for ever: the other slot, although it is the higher number */
+        CHECK(kw_update_begin(&u, 2, KW_UPDATE_F_DOWNGRADE) == KW_OK && u.slot == 4);
+        kw_update_abort(&u);
+        CHECK(kw_update_revoke(3) == KW_EIO);
+        bad_slot = 3;                                                   /* once: nobody notices */
+        bad_times = 1;
+        CHECK(state(3) == KW_UPD_CONFIRMED && bad_slot == 0);
+
+        /* The running image is not confirmed: FORCE may not take the partner either. */
+        place(4, 9, CONFIRM);
+        place(3, 10, 0);
+        CHECK(start_as(MEDIUM, 0, 0, 3, 3) == KW_OK);
+        bad_slot = 4;
+        CHECK(kw_update_begin(&u, 2, KW_UPDATE_F_FORCE) == KW_EIO && kw_update_revoke(4) == KW_EIO);
+        /* Beside a confirmed one it is only a bad slot, which an update repairs. */
+        bad_slot = 0;
+        place(3, 10, CONFIRM);
+        CHECK(start_as(MEDIUM, 0, 0, 3, 1) == KW_OK);
+        bad_slot = 4;
+        CHECK(kw_update_begin(&u, 2, 0) == KW_OK && u.slot == 4);
+        kw_update_abort(&u);
+        bad_slot = 0;
+    }
+    ncalls = 0;
+}
+
+/* The start of doc/boot.md, as it stands there. */
+static int healthy = 1;
+static int self_test(void) { return healthy; }
+static void bring_up(int r)
+{
+    if (kw_boot_trial_pending() || kw_update_result() == KW_UPD_R_LAST_RESORT) {
+        if (r == KW_OK && self_test())
+            (void)kw_update_confirm();
+        else if (kw_boot_trial_pending())
+            kw_boot_reset();
+    }
+}
+/* A device whose firmware came without a confirm word (contract 4.3). */
+static void test_factory(void)
+{
+    blank();
+    place(3, 10, 0);
+    bring_up(power_on(3));
+    CHECK(get_words(3) == CONFIRM && kw_boot_trial_pending() == 0);
+    image(2, 11, 1000);
+    CHECK(install(2, 0, 512) == KW_OK && power_on(3) == KW_OK && handed.fw_how == 1);   /* now NEW is not started by itself */
+    healthy = 0;                                                    /* there is nothing to come back to: no reset, no word */
+    blank();
+    place(3, 10, 0);
+    resets = 0;
+    bring_up(power_on(3));
+    CHECK(get_words(3) == 0 && resets == 0);
+    if (!KW_CFG_BOOT_NO_RETAINED_RAM) {
+        fresh();
+        place(4, 11, 0);
+        CHECK(trial(4, 0) == 1);
+        resets = 0;
+        if (setjmp(at_reset) == 0)
+            bring_up(boot(KW_BOOT_RESET_SOFTWARE, 4));
+        CHECK(resets == 1 && get_words(4) == TRIAL);
+    }
+    healthy = 1;
+    /* What kw/update.h says about FORCE: without a confirmed image the next reset starts the new one, and there is no way back. */
+    blank();
+    place(3, 10, 0);
+    CHECK(power_on(3) == KW_OK);
+    image(2, 11, 1000);
+    CHECK(install(2, 0, 512) == KW_EPERM && install(2, KW_UPDATE_F_FORCE, 512) == KW_OK && state(4) == KW_UPD_NEW);
+    CHECK(power_on(4) == KW_OK && kw_update_result() == KW_UPD_R_LAST_RESORT && !(handed.flags & KW_BOOT_F_WDT));
+    CHECK(boot(KW_BOOT_RESET_WATCHDOG, 4) == KW_OK);
+    resets = 0;
+}
+
 /* A firmware for another pair of BL1 copies, a BL1 for another firmware (F15), and the mirror (U11). */
 static void test_pairs(void)
 {
@@ -421,9 +576,19 @@ static void test_pairs(void)
     place(2, 3, CONFIRM);
     CHECK(power_on(3) == KW_OK && handed.bl1_slot == 2 && kw_update_mirror_bl1() == KW_OK);
     CHECK(look_at(1).version == 3 && state(1) == KW_UPD_CONFIRMED);
-    place(1, 2, CONFIRM);                                               /* a decayed original gives no confirmed copy */
+    place(1, 2, CONFIRM);                                               /* a decayed original costs nothing: 1 may be the last good one */
     raw(2)[4096] ^= 1;
-    CHECK(kw_update_mirror_bl1() == KW_EIO && state(1) == KW_UPD_EMPTY);
+    ncalls = 0;
+    CHECK(kw_update_mirror_bl1() == KW_EIO && state(1) == KW_UPD_CONFIRMED && changes(0) == 0);
+    CHECK(loaders(KW_BOOT_RESET_POWER) == 3 && handed.bl1_slot == 1);
+    raw(2)[4096] ^= 1;
+    CHECK(power_on(3) == KW_OK && handed.bl1_slot == 2);
+    ncalls = 0;
+    bad_slot = 2;
+    bad_off = 4096 + 512;
+    bad_result = KW_EIO;
+    CHECK(kw_update_mirror_bl1() == KW_EIO && state(1) == KW_UPD_CONFIRMED && changes(0) == 0);
+    bad_slot = 0;
     place(2, 3, 0);
     CHECK(kw_update_mirror_bl1() == KW_EPERM);
     fresh();
@@ -497,6 +662,60 @@ static void test_trials(uint32_t bl1)
         CHECK(trial(3, 0) == 1 && boot(KW_BOOT_RESET_SOFTWARE, 3) == KW_OK && kw_update_confirm() == KW_OK);
 }
 
+/* A reset between the confirm word and the end of the request (F8): the trial has ended well, and nobody says that it came back. */
+static void test_reset_after_word(uint32_t bl1)
+{
+    uint32_t req[3];
+
+    if (bl1)
+        fresh_bl1();
+    else
+        fresh();
+    image(2, 11, 1000);
+    CHECK(install(2, 0, 512) == KW_OK && trial(4, 9) == 1 && boot(KW_BOOT_RESET_SOFTWARE, 4) == KW_OK);
+    memcpy(req, &KW_BOOT_SHARE->req, sizeof req);
+    CHECK(kw_update_confirm() == KW_OK && memcmp(req, &KW_BOOT_SHARE->req, sizeof req) != 0);
+    memcpy(&KW_BOOT_SHARE->req, req, sizeof req);
+    ncalls = 0;
+    CHECK(boot(KW_BOOT_RESET_WATCHDOG, 4) == KW_OK && kw_update_result() == KW_UPD_R_NONE && state(4) == KW_UPD_CONFIRMED);
+    CHECK(changes(0) == 0 && boot(KW_BOOT_RESET_SOFTWARE, 4) == KW_OK && kw_update_result() == KW_UPD_R_NONE);
+}
+
+/* Two slots wait, which this updater never leaves behind: nobody can say which of them was tried, so none is marked. */
+static void test_two_wait(void)
+{
+    fresh();
+    place(4, 11, 0);
+    CHECK(trial(4, 0) == 1);
+    place(2, 5, TRIAL);
+    CHECK(boot(KW_BOOT_RESET_SOFTWARE, 4) == KW_OK && kw_update_result() == KW_UPD_R_TRIAL);
+    ncalls = 0;
+    CHECK(boot(KW_BOOT_RESET_WATCHDOG, 3) == KW_OK && kw_update_result() == KW_UPD_R_RETURNED && changes(0) == 0);
+    CHECK(state(2) == KW_UPD_PENDING && state(4) == KW_UPD_PENDING);
+}
+
+/* The ROM knows no board: it has tried a BL1 that this firmware would refuse. Its mark is due all the same (contract 4.3). */
+static void test_foreign_trial(void)
+{
+    struct kw_update_slot s;
+
+    fresh_bl1();
+    image(1, 4, 1000);
+    put32(file + AT_IDS, 0x00024B01u);
+    seal_file();
+    put(2, TRIAL);
+    CHECK(kw_boot_request(KW_BOOT_REQ_TRIAL_SENT, 0) == KW_OK);
+    CHECK(start_as(MEDIUM, 1, 1, 3, 1) == KW_OK && kw_update_result() == KW_UPD_R_RETURNED && get_words(2) == (TRIAL | TRIED));
+    s = look_at(2);
+    CHECK(s.state == KW_UPD_INVALID && s.reject == 0x17 && s.tried == 1 && changes(0) == 1);
+    CHECK(kw_boot_request(0, KW_BOOT_REQ_TRIAL_SENT) == KW_OK);
+    bad_slot = 2;                                                       /* the record cannot be read: the header says enough */
+    bad_off = 512;
+    bad_result = KW_EIO;
+    CHECK(reject(2) == 0x17);
+    bad_slot = 0;
+}
+
 /* The mark of a trial that came back cannot be written: the start is not over before it is. */
 static void test_mark_fails(void)
 {
@@ -549,6 +768,40 @@ static void test_confirm_errors(void)
     fresh_bl1();
     memset(raw(3), 0, 512);
     CHECK(kw_update_confirm() == KW_EIO);                               /* what runs is gone */
+
+    /* A loader that does not know the board (contract 0x17) has started images that this firmware would refuse. */
+    blank();
+    image(1, 3, 1000);
+    put32(file + AT_IDS, 0x00014B01u);
+    seal_file();
+    put(1, CONFIRM);
+    image(2, 10, 1000);
+    put32(file + AT_IDS, 0x00014B01u);
+    file[AT_CPU] = 4;
+    seal_file();
+    put(3, 0);
+    put(4, 0);
+    test_board = 2;
+    CHECK(start_as(MEDIUM, 1, 1, 3, 3) == KW_OK && state(1) == KW_UPD_CONFIRMED && state(3) == KW_UPD_NEW);
+    CHECK(reject(4) == 0x16);                                           /* what does not run is judged as before */
+    CHECK(kw_update_confirm() == KW_OK && get_words(3) == CONFIRM);
+    CHECK(kw_update_mirror_bl1() == KW_OK && get_words(2) == CONFIRM && memcmp(raw(1) + 4096, raw(2) + 4096, 1024) == 0);
+    test_board = 1;
+}
+
+/* The word of the BL1 is refused once: the firmware has its own all the same, and the repeated call does all that is left. */
+static void test_confirm_again(void)
+{
+    fresh_bl1();
+    image(1, 1, 900);
+    CHECK(install(1, KW_UPDATE_F_DOWNGRADE, 512) == KW_OK && trial(2, 1) == 1 && loaders(KW_BOOT_RESET_SOFTWARE) == 3);
+    place(3, 10, 0);
+    CHECK(start() == KW_OK && look_at(2).running == 1);
+    deny = 1;
+    CHECK(kw_update_confirm() == KW_EPERM && get_words(3) == CONFIRM && !(get_words(2) & CONFIRM));
+    CHECK(kw_boot_trial_pending() == 1 && state(1) == KW_UPD_CONFIRMED);
+    CHECK(kw_update_confirm() == KW_OK && state(2) == KW_UPD_CONFIRMED && kw_boot_trial_pending() == 0);
+    CHECK(state(1) < KW_UPD_NEW);                                       /* the higher BL1 would win at the next reset */
 }
 
 /* A lower or equal version, installed on purpose, stays (F9). */
@@ -569,6 +822,14 @@ static void test_tidy(void)
     test_downgrade(2, 10);
     test_downgrade(1, 1);
     test_downgrade(1, 3);
+    /* An equal version in the lower slot wins by itself: the old image stays as the way back. */
+    blank();
+    place(4, 10, CONFIRM);
+    CHECK(power_on(4) == KW_OK);
+    image(2, 10, 900);
+    CHECK(install(2, KW_UPDATE_F_DOWNGRADE, 512) == KW_OK && trial(3, 1) == 1 && boot(KW_BOOT_RESET_SOFTWARE, 3) == KW_OK);
+    CHECK(kw_update_confirm() == KW_OK && state(3) == KW_UPD_CONFIRMED && state(4) == KW_UPD_CONFIRMED);
+    CHECK(power_on(3) == KW_OK);
     /* In a start of a confirmed image nothing is tidied: its better partner may have been unreadable that one time. */
     fresh();
     place(4, 50, CONFIRM);
@@ -718,6 +979,18 @@ static void test_protection(void)
         CHECK(kw_flash_protect(nor, &r, KW_FLASH_PROT_VOLATILE) == KW_OK);
         CHECK(kw_update_begin(&u, 2, 0) == KW_OK);
         kw_update_abort(&u);
+        /* The rear half of a BL1 slot: the copy asks before it destroys the header. */
+        fresh_bl1();
+        place(1, 2, CONFIRM);
+        place(2, 3, CONFIRM);
+        CHECK(power_on(3) == KW_OK && handed.bl1_slot == 2);
+        r = (struct kw_flash_range){ 0x8000, 0x8000 };
+        CHECK(kw_flash_protect(nor, &r, KW_FLASH_PROT_VOLATILE) == KW_OK);
+        CHECK(nor_chip_protected(&hw, 0x8000, 0x8000) && !nor_chip_protected(&hw, 0, 0x8000));
+        ncalls = 0;
+        CHECK(kw_update_mirror_bl1() == KW_EPROT && changes(0) == 0 && state(1) == KW_UPD_CONFIRMED);
+        r = (struct kw_flash_range){ 0, 0 };
+        CHECK(kw_flash_protect(nor, &r, KW_FLASH_PROT_VOLATILE) == KW_OK && kw_update_mirror_bl1() == KW_OK);
         CHECK(kw_flash_protect(nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_RANGE) == KW_OK);
     } else {
         CHECK(strcmp(UPDATE_NOR_PART, "W25Q128JV") != 0);
@@ -788,13 +1061,20 @@ int main(void)
         test_bad_files();
         test_bad_transfers();
         test_who_may_write();
+        test_read_errors();
+        test_factory();
         test_pairs();
         test_trial_refusals();
         if (!KW_CFG_BOOT_NO_RETAINED_RAM) {
             test_trials(0);
             test_trials(1);
+            test_reset_after_word(0);
+            test_reset_after_word(1);
+            test_two_wait();
+            test_foreign_trial();
             test_mark_fails();
             test_confirm_bl1();
+            test_confirm_again();
             test_tidy();
             test_floors();
         }

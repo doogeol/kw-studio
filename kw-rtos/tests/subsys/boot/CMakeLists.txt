@@ -100,3 +100,12 @@ kw_add_update_control(update_control "if (r == KW_OK && crc != want)" "if (r == 
 # It erases the head of the slot without having destroyed the header: an erase that is cut short leaves the header beside a state
 # record that has forgotten a failed trial.
 kw_add_update_control(update_cut_control "    int r = wipe(p);\n" "    int r = KW_OK;\n" ${cut} OVERLAYS update_nor.overlay.dts)
+# It leaves something in the write cache of an eMMC: the destroyed header, a state word, the new header, the record under it.
+set(sync "        r = kw_part_sync(p);\n    if (r == KW_OK)\n")
+set(cached ${cut} OVERLAYS update_boot.overlay.dts)
+kw_add_update_control(update_cache_wipe "    return r == KW_OK ? kw_part_sync(p) : r;\n}\n\n/* Destroys the header and"
+  "    return r;\n}\n\n/* Destroys the header and" ${cached})
+kw_add_update_control(update_cache_word "${sync}        r = slot_read(p, STATE_AT" "        r = slot_read(p, STATE_AT" ${cached})
+kw_add_update_control(update_cache_header "${sync}        r = slot_read(p, 0" "        r = slot_read(p, 0" ${cached})
+kw_add_update_control(update_cache_record "        r = kw_part_sync(p);            /*" "        r = KW_OK;            /*" ${cached}
+  CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=1)
