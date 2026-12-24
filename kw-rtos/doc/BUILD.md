@@ -294,6 +294,8 @@ python3 scripts/kwimg.py pack $FW -o build/signed.img $ARGS --sig build/sig.bin
 
 셋째 줄은 서명 도구 자리에 있는 예다. 0만 64바이트 쓴다. zsh에서는 `$ARGS` 대신 `${=ARGS}`로 적는다.
 
+돌고 있는 펌웨어에 콘솔로 설치하는 `kwimg.py send`와 업데이트 전체는 [boot.md](boot.md)에 있다.
+
 `kwimg.py medium`은 공장에서 쓸 파일을 만든다. 펌웨어 슬롯 3과 4만 담고, 파일마다 쓸 주소를 출력한다.
 
 ```sh

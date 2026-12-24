@@ -23,7 +23,7 @@ set(nor ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${m
 set(chip KW_DT_CODE_RAM_BASE=0x10000000u KW_DT_CODE_RAM_SIZE=0x20000u KW_DT_LOADER_RAM_SIZE=0x4000u KW_BOOT_CHIP_ID=0x4B01
          KW_BOOT_BOARD_ID=1 KW_BOOT_CPU_ACCEPT=0xAu)
 function(kw_add_update_test area)
-  cmake_parse_arguments(A "" "SOURCE;EXPECT" "OVERLAYS;CONFIG;DEFINES" ${ARGN})
+  cmake_parse_arguments(A "" "SOURCE;EXPECT" "OVERLAYS;CONFIG;DEFINES;COMPONENTS" ${ARGN})
   set(rest)
   if(A_EXPECT)
     set(rest EXPECT ${A_EXPECT})
@@ -45,7 +45,7 @@ function(kw_add_update_test area)
     list(APPEND overlays ${CMAKE_CURRENT_SOURCE_DIR}/${overlay})
   endforeach()
   kw_add_host_test(${area} VARIANTS c01 SOURCES ${A_SOURCE} boot_stub.c ${world} ${KW_TEST_STUB_KERNEL}
-    COMPONENTS arch soc storage boot crc DTS full DT_OVERLAYS ${overlays} ${rest} DEFINES ${chip} ${A_DEFINES}
+    COMPONENTS arch soc storage boot crc ${A_COMPONENTS} DTS full DT_OVERLAYS ${overlays} ${rest} DEFINES ${chip} ${A_DEFINES}
     CONFIG KW_CFG_BOOT=1 KW_CFG_STORAGE=1 KW_CFG_UPDATE=1 KW_CFG_CPU_HZ=48000000 KW_CFG_BOOT_VERSION=0x10002 ${emmc} ${A_CONFIG})
   target_include_directories(t_${area}_c01 PRIVATE ${spi})
   get_target_property(files host_${area}_c01.normal SOURCES)
@@ -62,6 +62,12 @@ kw_add_update_test(update_readonly OVERLAYS update_readonly.overlay.dts DEFINES 
 # A chip whose RAM does not keep the request.
 kw_add_update_test(update_nor_advance  OVERLAYS update_nor.overlay.dts  CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=1)
 kw_add_update_test(update_boot_advance OVERLAYS update_boot.overlay.dts CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=1)
+
+# The shell commands. An image without a file system: tests/target/boot.
+kw_add_update_test(update_shell_nor SOURCE test_update_shell.c OVERLAYS update_nor.overlay.dts COMPONENTS shell fmt err fs littlefs
+  CONFIG KW_CFG_SHELL=1 KW_CFG_UPDATE_SHELL=1 KW_CFG_FS=1)
+kw_add_update_test(update_shell_boot SOURCE test_update_shell.c OVERLAYS update_boot.overlay.dts COMPONENTS shell fmt err fs littlefs
+  CONFIG KW_CFG_SHELL=1 KW_CFG_UPDATE_SHELL=1 KW_CFG_FS=1)
 
 # Negative control: an updater that believes the payload without reading it back.
 set(updater ${KW_ROOT}/subsys/boot/kw_update.c)

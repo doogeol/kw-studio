@@ -649,6 +649,14 @@
 #define KW_CFG_UPDATE 0
 #endif
 
+/* @kwopt KW_CFG_UPDATE_SHELL bool
+ * Shell commands boot (how the system was started) and update (slots, upload over the console, trial, confirmation):
+ * kw_update_shell_init() in kw/update.h. Needs KW_CFG_UPDATE and KW_CFG_SHELL. Cost when on: about 2,350 B of code, 900 B of
+ * it texts, and 704 B of RAM. */
+#ifndef KW_CFG_UPDATE_SHELL
+#define KW_CFG_UPDATE_SHELL 0
+#endif
+
 /* @kwopt KW_CFG_BOOT_ROLLBACK bool
  * The updater keeps anti-rollback floors, one per image type: it refuses an image with a lower level, and a confirmation
  * raises the floor. The chip supplies kw_soc_rollback_get() and kw_soc_rollback_raise() (kw/update.h). */
@@ -1098,6 +1106,9 @@
 #endif
 #if KW_CFG_UPDATE && (!KW_CFG_BOOT || !KW_CFG_STORAGE)
 #error "KW_CFG_UPDATE=1 needs KW_CFG_BOOT=1 and KW_CFG_STORAGE=1: the updater knows its slots from the information block and writes them through the partition layer"
+#endif
+#if KW_CFG_UPDATE_SHELL && (!KW_CFG_UPDATE || !KW_CFG_SHELL)
+#error "KW_CFG_UPDATE_SHELL=1 needs KW_CFG_UPDATE=1 and KW_CFG_SHELL=1: it adds commands of the updater to the shell"
 #endif
 
 /* subsystems */

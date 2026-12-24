@@ -28,7 +28,7 @@ typedef struct kw_shell_cmd {
 /* The character stream of a shell. */
 typedef struct kw_shell_io {
     /* Next input byte, or negative on timeout. Blocks up to `timeout` ticks. */
-    int (*getc)(void *ctx, uint32_t timeout);   /* used by kw_shell_start() only */
+    int (*getc)(void *ctx, uint32_t timeout);   /* used by kw_shell_start() and kw_shell_receive_step() only */
     void (*putc)(void *ctx, char c);
     void *ctx;
 } kw_shell_io_t;
@@ -72,6 +72,17 @@ int kw_shell_exec(kw_shell_t *sh, char *line);
 void kw_shell_receive(kw_shell_t *sh, uint32_t size,
                       int (*write)(void *ctx, const void *data, uint32_t len),
                       int (*end)(void *ctx, int complete), void *ctx);
+
+#if KW_CFG_UPDATE_SHELL
+/* The same for a sender that waits for a prompt before every part, because the command needs time in between, for example to
+ * erase a flash. Drops the input that has come so far, until io->getc() has had nothing for 20 ms: the end of the command line,
+ * and whatever was sent too early. Then prints ">size" and a line feed. Call it from a command handler, and from `end` for the
+ * next part: the result of that call of `end` is not printed then. Without io->getc whoever calls kw_shell_feed() has to
+ * drop that input. */
+void kw_shell_receive_step(kw_shell_t *sh, uint32_t size,
+                           int (*write)(void *ctx, const void *data, uint32_t len),
+                           int (*end)(void *ctx, int complete), void *ctx);
+#endif
 
 /* Add a command, for all shells. KW_OK; KW_EINVAL without name or handler; KW_EEXIST: this object is registered already,
  * or its name is taken by another command, built-in ones included. Any context. */

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """kwimg.py against the byte vectors printed in section 10 of the boot contract, and everything that pack refuses."""
+import os
 import random
+import select
 import struct
+import threading
 import unittest
 import zlib
+from unittest import mock
 
 from elfbuild import build
 from tooltest import ToolTest
@@ -441,6 +445,114 @@ class Pack(ToolTest):
                 d[rng.randrange(52) if rng.random() < .5 else rng.randrange(len(d))] = rng.randrange(256)
             args = ('pack', self.write('d.elf', bytes(d[:rng.choice((len(d), rng.randrange(len(d))))])), '-o', self.path('d.img'))
             self.assertIn(self.run_in_process(kwimg, *args, *self.ARGS, *MAP), (0, 1, 2))
+
+
+class Board(threading.Thread):
+    """The other end of the line: a terminal device with a shell that knows "update put" (subsys/boot/kw_update_shell.c), or
+    does one thing wrong. commands, got: the command lines, the bytes of the image."""
+
+    def __init__(self, fault=''):
+        super().__init__(daemon=True)
+        self.fault, self.commands, self.got, self.early = fault, [], b'', b''
+        self.fd, self.far = os.openpty()
+        self.port, self.end = os.ttyname(self.far), threading.Event()
+
+    def take(self, n, seconds):
+        data = b''
+        while len(data) < n and not self.end.is_set() and select.select([self.fd], [], [], seconds)[0]:
+            data += os.read(self.fd, n - len(data))
+        return data
+
+    def say(self, text):
+        os.write(self.fd, text.replace('\n', '\r\n').encode())
+
+    def run(self):
+        line = b''
+        while not self.end.is_set():
+            c = self.take(1, .1)
+            if c == b'\x03':
+                line = b''
+                self.say('^C\nkw> ')
+            elif c == b'\r':
+                self.commands.append(line.decode())
+                self.say(f'{line.decode()}\n[   1.000] log > ok\n')          # another thread prints, too
+                self.say((self.put(int(line.split()[3])) if self.fault != 'no shell' else 'update: command not found') + '\nkw> ')
+                line = b''
+            else:
+                line += c
+
+    def put(self, size):
+        if self.fault == 'refuses':
+            return 'error: caller does not own the object (-5)'
+        self.say('>512\n' if self.fault != 'other size' else '>500\n')
+        self.got = self.take(512, 1)
+        if self.fault == 'identity':
+            return 'refused: identity (0x17)\nerror: not a valid module (-9)'
+        self.early = self.take(1, .2)                           # the flash is being erased
+        if self.fault == 'silent':
+            self.end.wait(5)
+        self.say(f'>{size - 512}\n')
+        self.got += self.take(size - 512, 1)
+        return 'ok' if len(self.got) == size and self.fault != 'CRC' else 'error: device error or corrupted file system (-13)'
+
+
+@unittest.skipUnless(hasattr(os, 'openpty'), 'needs a terminal device')
+class Send(ToolTest):
+    def send(self, *args, fault='', image=E9, type_='fw'):
+        self.board = Board(fault)
+        self.board.start()
+        try:
+            return self.run_tool('kwimg.py', 'send', self.board.port, self.write('x.img', image), type_, *args, timeout=60)
+        finally:
+            self.board.end.set()
+            self.board.join()
+            os.close(self.board.fd)
+            os.close(self.board.far)
+
+    def test_send(self):
+        big = changed(E9[:4096], payload_size=20000) + random.Random(2).randbytes(20480)
+        for image in (E9, big):
+            self.expect(self.send(image=image), 0, 'is installed')
+            self.assertEqual(self.board.commands, [f'update put fw {len(image)}'])
+            self.assertEqual((self.board.got == image, self.board.early), (True, b''))
+        self.expect(self.send('--downgrade', '--force', '--baud', '9600'), 0)
+        self.assertEqual(self.board.commands, [f'update put fw {len(E9)} down force'])
+
+    def test_the_device_says_no(self):
+        for fault, text, status in (('refuses', r'\(-5\)', 1), ('identity', r'identity \(0x17\); error: .*\(-9\)', 1),
+                                    ('CRC', r'\(-13\)', 1), ('no shell', 'command not found', 1),
+                                    ('other size', 'asks for 500 bytes, 512 are next', 1)):
+            r = self.send(fault=fault)
+            self.expect(r, status, text)
+            self.assertNotIn('installed', r.stdout)
+
+    def test_a_silent_device(self):
+        with mock.patch.object(kwimg, 'ANSWER', .3), mock.patch.object(kwimg, 'ERASE', .5):
+            for fault, asked in (('silent', b''), ('', None)):
+                board = Board(fault)
+                if asked is not None:
+                    board.start()
+                port = kwimg.SerialPort(board.port, 115200)
+                try:
+                    with self.assertRaisesRegex(kwimg.ImageError, 'no answer for'):
+                        kwimg.upload(port, E9, 'fw')
+                finally:
+                    port.close()
+                    board.end.set()
+                    if asked is not None:
+                        board.join()
+                    os.close(board.fd)
+                    os.close(board.far)
+
+    def test_checked_before_anything_is_sent(self):
+        for image, type_, text in ((E9[:-1], 'fw', 'not a complete'), (E9 + bytes(512), 'fw', 'not a complete'), (E9, 'bl1', 'not bl1'),
+                                   (b'x' * 5000, 'fw', 'not a complete'), (b'', 'fw', 'not a complete')):
+            self.expect(self.send(image=image, type_=type_), 1, text)
+            self.assertEqual(self.board.commands, [])
+        r = self.run_tool('kwimg.py', 'send', self.write('file', 'x'), self.write('x.img', E9), 'fw')
+        self.expect(r, 1, 'not a serial port')
+        self.expect(self.run_tool('kwimg.py', 'send', self.path('none'), self.path('x.img'), 'fw'), 2, 'none')
+        self.expect(self.send('--baud', '12345'), 1, 'does not know that rate')
 
 
 if __name__ == '__main__':

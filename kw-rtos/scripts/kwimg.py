@@ -9,6 +9,7 @@
   kwimg.py verify FILE.img --chip ID [--board ID] [--bl1 VERSION] [--rom VERSION] [--accept KIND]...
                 [--code-ram BASE:SIZE --loader-size N] [--floor N]
   kwimg.py medium --layout 1|2|3 -o OUT [--slot 3=FILE.img] [--slot 4=FILE.img]
+  kwimg.py send PORT FILE.img bl1|fw [--downgrade] [--force] [--baud N]
 
 pack    The payload is what the ELF file stores in its loadable segments, from the lowest to the highest load address.
         --id names a chip and a board of it that the image may run on, board 0: every board of the chip.  --direct: the
@@ -20,15 +21,21 @@ verify  Would a loader start the image?  --bl1: the loader is a BL1 of that vers
 medium  Files for the production line, for firmware slots only: 1 eMMC boot areas (OUT.boot1, OUT.boot2), 2 eMMC user
         area, 3 SPI NOR.  Each file begins at the first slot that is named; the address to write it to is printed.
 
+send    Installs the file through the shell of a running firmware, over a serial line: the command "update put", whose two
+        prompts it waits for.  Nothing starts the image: that is "update trial" (doc/boot.md).  PORT is a terminal device,
+        8N1 without flow control, and nobody else may read from it meanwhile.  Not on Windows.
+
 The format is that of the boot contract 1.0 (boot-contract.md in the documents of the repository), sections 2 and 3.
 Numbers are decimal or 0x...  The same input gives the same bytes.  Exit status: 0 ok, 1 refused or not usable, 2 bad
-input.  Python standard library only.  verify() and slot_state() are functions for other tools, too.
+input.  Python standard library only.  verify(), slot_state() and upload() are functions for other tools, too.
 """
 import argparse
 import collections
 import os
+import re
 import struct
 import sys
+import time
 import zlib
 
 from kwelf import EM_ARM, PT_LOAD, Elf, ElfError, remove_report
@@ -382,6 +389,115 @@ def cmd_medium(a):
     return 0
 
 
+# ---- send
+
+WORDS = {'bl1': 1, 'fw': FIRMWARE}          # the word of the shell command: the type of the image
+ANSWER = 15                                 # seconds until the shell answers a command or judges the finished image
+ERASE = 90                                  # seconds until a flash has erased the largest slot: 112 sectors of 400 ms, twice
+
+
+class SerialPort:
+    """A terminal device, 8N1, raw."""
+
+    def __init__(self, path, baud):
+        try:
+            import termios
+            import tty
+        except ImportError:
+            raise ImageError('send needs a POSIX system: this one has no termios') from None
+        speed = getattr(termios, f'B{baud}', None)
+        if speed is None:
+            raise ImageError(f'--baud {baud}: this system does not know that rate')
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            tty.setraw(self.fd)
+            mode = termios.tcgetattr(self.fd)
+            mode[2] = mode[2] & ~(termios.PARENB | termios.CSTOPB | termios.CSIZE | getattr(termios, 'CRTSCTS', 0)) \
+                | termios.CS8 | termios.CREAD | termios.CLOCAL
+            mode[4] = mode[5] = speed
+            termios.tcsetattr(self.fd, termios.TCSAFLUSH, mode)
+        except termios.error as e:
+            os.close(self.fd)
+            raise ImageError(f'{path}: not a serial port: {e.args[-1]}') from None
+
+    def read(self, seconds):
+        """What has come, b'' after so many seconds without anything."""
+        import select
+        if not select.select([self.fd], [], [], seconds)[0]:
+            return b''
+        data = os.read(self.fd, 4096)
+        if not data:
+            raise ImageError('the port was closed')
+        return data
+
+    def write(self, data):
+        import select
+        while data:
+            if not select.select([], [self.fd], [], ANSWER)[1]:
+                raise ImageError(f'the port takes no data for {ANSWER} s')
+            data = data[os.write(self.fd, data[:256]):]
+
+    def close(self):
+        os.close(self.fd)
+
+
+def upload(port, data, word, downgrade=False, force=False, say=lambda text: None):
+    """The two steps of "update put" with the image file `data`. port: an object with read(seconds) and write(data) as
+    SerialPort has them. Returns the text of the refusal, None when the image is installed."""
+    seen = b''                                          # from the line that is not complete yet
+
+    def answer(seconds):
+        """The next line that means something to this command: a prompt '>N', or its result. Other threads print, too."""
+        nonlocal seen
+        end = time.monotonic() + seconds
+        while True:
+            line, newline, rest = seen.partition(b'\n')
+            if newline:
+                seen = rest
+                text = line.strip().decode('ascii', 'replace')
+                if re.fullmatch(r'>\d+|ok|error: .*|refused: .*|usage: .*|.*: command not found.*', text):
+                    return text
+                continue
+            left = end - time.monotonic()
+            more = port.read(left) if left > 0 else b''
+            if not more:
+                raise ImageError(f'no answer for {seconds} s')
+            seen += more
+
+    def refusal(text):
+        return f'{text}; {answer(ANSWER)}' if text.startswith('refused: ') else text
+
+    port.write(b'\x03')                                 # drops what somebody has typed
+    port.write(f'update put {word} {len(data)}{" down" * downgrade}{" force" * force}\r'.encode())
+    for part, seconds in ((data[:BLOCK], ANSWER), (data[BLOCK:], ERASE)):
+        text = answer(seconds)
+        if not text.startswith('>'):
+            return refusal(text)
+        if text != f'>{len(part)}':
+            raise ImageError(f'the device asks for {text[1:]} bytes, {len(part)} are next')
+        say(f'{len(part)} bytes')
+        port.write(part)
+    # Most of the last part is still on its way, at 9600 baud 960 bytes in a second.
+    text = answer(ANSWER + len(data) // 900)
+    return None if text == 'ok' else refusal(text)
+
+
+def cmd_send(a):
+    data = read_file(a.image)
+    h = Header(data) if len(data) >= PAYLOAD_AT else None
+    if not h or h.magic != MAGIC or h.hdr_crc != h.computed_crc or len(data) != PAYLOAD_AT + h.total:
+        raise ImageError(f'{a.image}: not a complete image file: see kwimg.py info')
+    if h.type != WORDS[a.type]:
+        raise ImageError(f'{a.image}: its type is {h.type} ({TYPES.get(h.type, "unknown")}), not {a.type}')
+    port = SerialPort(a.port, a.baud)
+    try:
+        why = upload(port, data, a.type, a.downgrade, a.force, lambda text: print(f'{a.port}: {text}', flush=True))
+    finally:
+        port.close()
+    print(f'{a.port}: {why or f"version {h.version} is installed; update status shows its slot, update trial starts it"}')
+    return 1 if why else 0
+
+
 # ---- command line
 
 
@@ -468,6 +584,14 @@ def main():
     s.add_argument('--layout', type=int, choices=sorted(PLACES), required=True)
     s.add_argument('-o', dest='output', required=True)
     s.add_argument('--slot', type=slot_file, action='append', required=True, metavar='N=FILE')
+    s = sub.add_parser('send')
+    s.set_defaults(fn=cmd_send)
+    s.add_argument('port', metavar='PORT')
+    s.add_argument('image')
+    s.add_argument('type', choices=sorted(WORDS))
+    s.add_argument('--downgrade', action='store_true')
+    s.add_argument('--force', action='store_true')
+    s.add_argument('--baud', type=u32, default=115200)
     a = p.parse_args()
     if a.cmd == 'pack':
         if bool(a.elf) == bool(a.raw):

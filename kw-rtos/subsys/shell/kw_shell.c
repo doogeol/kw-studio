@@ -11,6 +11,7 @@
 
 #define PROMPT "kw> "
 #define RAW_TIMEOUT KW_MS(3000)     /* silence that aborts a module transfer */
+#define STEP_SILENCE KW_MS(20)      /* longer than between two characters of a sender, or the packets of a USB adapter */
 
 static kw_shell_cmd_t *extra_cmds;
 static kw_spinlock_t cmd_lock;
@@ -522,6 +523,21 @@ static void run_line(kw_shell_t *sh)
         prompt(sh);
 }
 
+#if KW_CFG_UPDATE_SHELL
+void kw_shell_receive_step(kw_shell_t *sh, uint32_t size,
+                           int (*write)(void *ctx, const void *data, uint32_t len),
+                           int (*end)(void *ctx, int complete), void *ctx)
+{
+    if (sh->io.getc)
+        while (sh->io.getc(sh->io.ctx, STEP_SILENCE) >= 0) { }
+    sh->raw_write = write;
+    sh->raw_end = end;
+    sh->raw_ctx = ctx;
+    sh->raw_left = size;
+    kw_shell_printf(sh, ">%u\n", size);
+}
+#endif
+
 void kw_shell_receive(kw_shell_t *sh, uint32_t size,
                       int (*write)(void *ctx, const void *data, uint32_t len),
                       int (*end)(void *ctx, int complete), void *ctx)
@@ -538,7 +554,15 @@ static void raw_byte(kw_shell_t *sh, char c)
 {
     (void)sh->raw_write(sh->raw_ctx, &c, 1);
     if (--sh->raw_left == 0) {
+#if KW_CFG_UPDATE_SHELL
+        int r = sh->raw_end(sh->raw_ctx, 1);
+
+        if (sh->raw_left)
+            return;                         /* that was a part: kw_shell_receive_step() */
+        (void)report(sh, r);
+#else
         (void)report(sh, sh->raw_end(sh->raw_ctx, 1));
+#endif
         prompt(sh);
     }
 }

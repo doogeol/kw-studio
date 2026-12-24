@@ -1,0 +1,8 @@
+{
+  "doc": "clock controller of the eMMC host tests: it has no registers, counts the enables and lets the test set the rates",
+  "compatible": "kw,sim-mmcclk",
+  "driver": "mmcclk",
+  "class": "clock",
+  "cells": {"clock": 1},
+  "sources": ["../tests/drivers/mmc/mmcclk.c"]
+}

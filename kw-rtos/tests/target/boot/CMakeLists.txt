@@ -1,0 +1,24 @@
+# A firmware that is updated in the field, as machine code on scripts/kwemu: the shell commands boot and update, the updater, the
+# partition layer, class flash and the driver xspi, with the C models of the SPI controller and the NOR chip. The runner is the
+# rest of the world: reset, watchdog, the stage before the firmware and the sender of the image (tests/emu/boot/).
+if(NOT KW_BOARD MATCHES "^emu_m[03]$")
+  return()
+endif()
+kw_add_image(upd_app COMPONENTS kernel work arch arch_kernel arch_common soc boot crc storage shell fmt err libc
+             SOURCES app.c
+             DT_OVERLAYS nor.overlay.dts
+             CONFIG KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
+             PIN KW_CFG_NUM_CORES=2 KW_CFG_STORAGE=1 KW_CFG_UPDATE=1 KW_CFG_SHELL=1 KW_CFG_UPDATE_SHELL=1)
+foreach(way update no_block)
+  add_test(NAME emu.boot_${way}
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/boot/run_update.py $<TARGET_FILE:upd_app.elf> ${way}
+            --out ${CMAKE_CURRENT_BINARY_DIR}/models)
+  set_tests_properties(emu.boot_${way} PROPERTIES LABELS emu TIMEOUT 900 SKIP_RETURN_CODE 77)
+endforeach()
+# Negative controls: a stage before the firmware that breaks the boot contract has to be noticed.
+foreach(fault ignores_request forgets_request)
+  add_test(NAME emu.boot_control_${fault}
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/boot/run_update.py $<TARGET_FILE:upd_app.elf> update --fault ${fault}
+            --out ${CMAKE_CURRENT_BINARY_DIR}/models)
+  set_tests_properties(emu.boot_control_${fault} PROPERTIES LABELS emu TIMEOUT 900 SKIP_RETURN_CODE 77)
+endforeach()

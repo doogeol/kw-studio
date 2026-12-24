@@ -1,0 +1,9 @@
+/* On top of dw.overlay.dts, a derived board: an older controller with a FIFO smaller than a block, four data lines, no high
+ * speed, no reset pin. */
+&emmc {
+	fifo-depth = <16>;
+	bus-width = <4>;
+	max-frequency = <26000000>;
+	/delete-property/ cap-mmc-highspeed;
+	/delete-property/ cap-mmc-hw-reset;
+};

@@ -1,0 +1,5 @@
+/* On top of dw.overlay.dts: the internal DMA, and a FIFO that is larger than a block. */
+&emmc {
+	fifo-depth = <1024>;
+	kw,internal-dma;
+};

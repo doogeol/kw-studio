@@ -1,0 +1,28 @@
+/*
+ * The DW MSHC with an eMMC device. An overlay of boards/sim/board.dts.
+ */
+/ {
+	aliases {
+		mmc0 = &emmc;
+	};
+};
+
+&bus {
+	clks: clock-controller {
+		compatible = "kw,sim-mmcclk";
+		#clock-cells = <1>;
+	};
+
+	emmc: mmc@5000 {
+		compatible = "snps,dw-mshc";
+		reg = <0x5000 0x1000>;
+		interrupts = <5 2>;
+		clocks = <&clks 0>, <&clks 1>;
+		clock-names = "biu", "ciu";
+		fifo-depth = <32>;
+		bus-width = <8>;
+		max-frequency = <52000000>;
+		cap-mmc-highspeed;
+		cap-mmc-hw-reset;
+	};
+};

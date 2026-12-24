@@ -206,6 +206,16 @@ uint32_t kw_soc_rollback_get(uint32_t type);
 int kw_soc_rollback_raise(uint32_t type, uint32_t level);
 #endif
 
+#if KW_CFG_UPDATE_SHELL
+struct kw_fs;
+
+/* Registers the shell commands boot (how the system was started) and update (every function above); doc/boot.md has their
+ * words. fs: the mounted file system (kw/kw_fs.h) that "update file" reads image files from; NULL, or an image without
+ * KW_CFG_FS: that word is refused. The commands work before kw_update_init() has returned KW_OK, too: they say KW_ENODEV.
+ * Once, in any order with kw_shell_init(). KW_OK; KW_EEXIST: another command has one of the names. Thread or boot. */
+int kw_update_shell_init(struct kw_fs *fs);
+#endif
+
 #ifdef __cplusplus
 }
 #endif
