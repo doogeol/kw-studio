@@ -1,0 +1,8 @@
+/* On top of sdhci.overlay.dts: the partitions and the other devices that the suites of the eMMC subsystem use. */
+&emmc0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+#include "suite_card.dtsi"
+};
+#include "suite_board.dtsi"

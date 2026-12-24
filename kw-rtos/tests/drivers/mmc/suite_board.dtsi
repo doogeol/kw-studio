@@ -1,0 +1,21 @@
+/* What the suites of the eMMC subsystem need beside the host under test: a second host with nothing behind it, a RAM disk and a
+ * block device that counts its calls. An overlay of boards/sim/board.dts. */
+/ {
+	aliases {
+		mmc1 = &emmc1;
+	};
+};
+
+&bus {
+	emmc1: emmc1 {
+		compatible = "kw,sim-mmc";
+	};
+
+	ramdisk0: ramdisk0 {
+		compatible = "kw,ramdisk";
+	};
+
+	blk0: blk0 {
+		compatible = "kw,sim-tblk";
+	};
+};

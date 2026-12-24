@@ -14,6 +14,8 @@
 | 커널, 동기화 객체, 프레임워크 로직 | PC 시뮬레이션 포트에서 1/2/4/16코어 테스트 통과 (`check` 타깃) |
 | 소프트웨어 락, 락 IP를 쓰는 커널 | PC 시뮬레이션에서 1/2/3/4/16코어 통과 (`check-backends` 타깃). 소프트웨어 락의 규칙은 2~4코어의 모든 상태를 모델로 확인했다 (`tests/emu/kwlockmc.py`). 락 IP는 레지스터 사양이 없어 모델뿐이다 |
 | 드라이버 코어 | 합성 하드웨어로 호스트에서 시험하고(스레드 하나, 여러 스레드의 경쟁), 같은 소스를 Cortex-M3과 Cortex-M0의 기계어로 `scripts/kwemu`에서 돌려 통과 (`check`, `check-emu` 타깃). 이 시험들은 커널 대신 대역을 쓴다. 실제 커널 위에서는 호스트의 `drivers_kernel`이 1~4코어로, 기계어로는 `emu.drvmod_1`과 `emu.drvmod_2`가 시험한다 |
+| eMMC (호스트 드라이버 둘) | 호스트에서 컨트롤러와 장치의 모델로 같은 시험 묶음이 두 드라이버에서 통과 (`check` 타깃): 명령마다 오류 하나, 레지스터 접근마다 멈추는 컨트롤러, 정전. Cortex-M0과 M3의 기계어로는 실제 커널 위에서 시작, 전송, 오류 복구를 시뮬레이터에서 통과 (`check-emu` 타깃). 실제 장치로는 확인하지 못했다 ([doc/drivers/mmc.md](doc/drivers/mmc.md)) |
+| 아직 대역뿐인 것 | 링크는 되지만 일을 하지 않는다: 클래스 `hwlock`의 코어. 켜도 아무 일도 없는 옵션은 [옵션 표](doc/OPTIONS.md)에 `NO EFFECT YET`로 적혀 있다 (로그, 폴트 기록, 감독, 복구, `xfer`) |
 | 동적 모듈 | 로더를 호스트에서 1/2/4코어로, 기계어로는 Cortex-M0과 M3에서 돌려 통과 (`check`, `check-emu`, `test-modules` 타깃). 드라이버 모듈의 적재, 두 스레드의 사용, 절전, 언로드까지 실제 커널 위에서 확인했다. 캐시가 있는 칩과 RISC-V에서는 확인하지 못했다 |
 | Cortex-M3 포트 (주 사용 CPU) | 커널 전체를 기계어로 시뮬레이터(`scripts/kwemu`)에서 돌려 통과 (`check-emu` 타깃, 보드 `emu_m3`, `emu_m3_s`): 1~4코어, 소프트웨어 락과 락 셀, 전역 배타 모니터가 있는 버스의 `LDREX`/`STREX`, 실행 순서 세 가지, 코어 시작의 여러 상황(이전 부팅의 찌꺼기, 늦게 오는 코어, 없는 코어), 락 포화, 인터럽트 선, `PRIMASK`와 `BASEPRI`, 폴트 기록과 스레드 제거, MPU 스택 가드, 스레드 CPU 시간. 실제 칩과는 아직 견주지 않았다 |
 | Cortex-M0, M0+ 포트 | 같은 시험을 보드 `emu_m0`, `emu_m0_s`, `emu_m0p`에서 통과 (`LDREX`/`STREX`, `BASEPRI`처럼 ARMv6-M에 없는 것은 빼고). `smp_demo`도 리셋부터 돈다 |
@@ -67,7 +69,7 @@ subsys/shell/           마이크로 쉘
 dts/                    디바이스트리: 코어 공통 파일(common/), 드라이버 바인딩(bindings/)
 drivers/core/           드라이버 코어: 장치 켜기, 인터럽트 배분, 절전, 모듈 드라이버, 기다리기, 레지스터 폴링, DMA 매핑
 drivers/<클래스>/       장치 드라이버: serial, i2c, spi, spmi, dma, flash(SPI NOR), mmc(eMMC), clock, block, timer, watchdog. 이름이 x로 시작하는
-                        드라이버는 지어낸 IP용 본보기다. hwlock과 mmc의 dw_mshc는 아직 링크만 되는 임시 파일이다
+                        드라이버는 지어낸 IP용 본보기다. hwlock은 아직 링크만 되는 임시 파일이다
 subsys/fs/              파일 시스템 연결 계층, 파일 쉘 명령
 subsys/storage/         파티션: NOR, eMMC, RAM 디스크를 같은 함수로 (kw/storage.h, doc/storage.md)
 third_party/littlefs/   littlefs v2.11.3 (외부 코드, BSD-3-Clause)
@@ -83,12 +85,13 @@ lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h), �
 samples/native/         첫 애플리케이션: 같은 소스를 펌웨어에 넣기도, 프로그램 파일로 만들기도 한다
 samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제
 samples/i2c_target/     I2C 타깃(슬레이브) 예제: 레지스터, 함수가 길이와 답을 정하는 커맨드, 스레드가 잇는 프레임
+samples/emmc_fs/        eMMC의 파티션에 파일 시스템을 올리는 예제: 켜진 횟수와 기록
 samples/modhost/        모듈을 받는 펌웨어 예제
 samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
 scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), DMA-330 프로그램 해석(kwpl330.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M3, M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
-doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), storage.md(저장 장치와 파티션), serial.md(직렬 포트와 콘솔), boot.md(부팅, 펌웨어 업데이트, 공장에서 준비할 것), heap.md(힙과 `kw_malloc`), modules.md(모듈 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), storage.md(저장 장치와 파티션), drivers/mmc.md(eMMC), serial.md(직렬 포트와 콘솔), boot.md(부팅, 펌웨어 업데이트, 공장에서 준비할 것), heap.md(힙과 `kw_malloc`), modules.md(모듈 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
 CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
@@ -231,8 +234,18 @@ ISR에서 긴 작업을 미룰 때는 워크큐를 쓴다.
 ```c
 static kw_work_t rx_work;
 static void rx_handler(kw_work_t *w) { /* 스레드 문맥에서 실행 */ }
-void UART_IRQHandler(void) { kw_work_submit(&kw_sys_workq, &rx_work); }
+/* main(): kw_work_init(&rx_work, rx_handler); */
+
+/* 드라이버의 처리기: 원인을 지우고 1을 돌려준다. 할 일이 없었으면 0 */
+static int my_uart_isr(const struct kw_device *dev)
+{
+    ...
+    kw_work_submit(&kw_sys_workq, &rx_work);
+    return 1;
+}
 ```
+
+정해진 이름의 함수(CMSIS의 `..._IRQHandler`)를 만들어도 인터럽트에 연결되지 않는다. 벡터 표는 빌드가 디바이스트리로 만들고, 선마다 그 장치의 드라이버가 등록한 처리기를 부른다. 드라이버가 없는 하드웨어의 선은 칩 코드의 `kw_soc_irq(line)`가 받는다 ([디바이스트리 안내서, 인터럽트](doc/devicetree.md#인터럽트), [드라이버 안내서](doc/drivers.md)).
 | 세마포어 | `kw_sem_init` `take` `give` | `give` 가능 |
 | 뮤텍스 | `kw_mutex_init` `lock` `unlock` (재귀, 우선순위 상속) | 불가 |
 | 이벤트 플래그 | `kw_evt_init` `set` `clear` `wait` (ANY/ALL, CLEAR) | `set` `clear` 가능 |
@@ -577,7 +590,7 @@ ok
 - 파일을 연 채로 `kw_fs_unmount`하면 확정하지 않은 내용은 사라지고, 그 파일은 닫힌 것이 된다.
 - 파일 이름은 63자까지.
 - littlefs는 스택을 많이 쓴다. 파일 시스템을 부르는 스레드(쉘 포함)는 스택을 2KB 이상 잡는다. 정확한 필요량은 실기에서 `ps`의 STACK-FREE로 확인한다.
-- 지우기를 기다리는 동안 기본 동작은 `kw_thread_yield` 반복이라 우선순위가 낮은 스레드는 그동안 못 돈다. `wait` 함수에 `kw_thread_sleep(1)`을 넣으면 해결된다.
+- 쓰기와 지우기를 기다리는 동안 드라이버는 잔다(`wait`가 `NULL`일 때). 우선순위가 낮은 스레드도 그동안 돈다. `wait`에 자기 함수를 넣으면 그 함수가 기다리는 방법을 정한다.
 
 ## 틱리스, 시간, CPU 사용 시간
 
@@ -631,7 +644,7 @@ int kw_fault_hook(const kw_fault_info_t *info) {       /* 재정의 */
 
 ## 알려진 한계
 - 64비트 나눗셈을 쓰므로 링크 시 `libgcc`가 필요하다 (`-lgcc`).
-- 힙은 커널 락을 잡은 채 빈 블록 목록을 훑는다. 단편화가 심하면 인터럽트 지연이 늘어난다. 실시간 경로에서는 메모리 풀(`kw_pool`)을 쓴다.
+- 기본 힙은 힙 자신의 락을 잡고 빈 블록 목록을 훑는다. 단편화가 심하면 그 코어의 인터럽트 지연이 늘어난다. `KW_CFG_HEAP_TLSF=1`은 훑지 않고 일정한 걸음 안에 찾는다 ([힙 안내서](doc/heap.md)). 실시간 경로에는 메모리 풀(`kw_pool`)도 쓸 수 있다.
 - `kw_thread_abort`는 대상이 쥔 뮤텍스를 풀어 주지 않는다. `kw_smp_call` 안에 있는 스레드는 그 호출이 끝난 뒤에 종료된다.
 - `kw_busy_wait`는 보정된 루프라 정확하지 않다.
 

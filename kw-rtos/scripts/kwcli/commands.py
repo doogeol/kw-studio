@@ -1,7 +1,7 @@
 """THE table of the commands of scripts/kw. The argument parser, "kw help" and doc/COMMANDS.md are made from it.
 
 A handler is named as module:function in this package. A command whose module is not in the tree yet says so and ends
-with status 2: a package brings its module, the row is here already."""
+with status 2, and the overview, the help and doc/COMMANDS.md mark it: the row is here before the module."""
 import argparse
 import difflib
 import importlib
@@ -65,13 +65,26 @@ class Arg:
                                 required=self.required, **many)
 
 
+NOT_BUILT = ' (not built yet)'
+
+
 class Command:
     """one_of: groups of arguments of which exactly one must be given. rest: name of the words after "--"; with a leading
-    "!" they are mandatory. bad: what status 1 means. package: who brings a handler that is not there yet."""
+    "!" they are mandatory. bad: what status 1 means."""
 
-    def __init__(self, name, text, args=(), *, runs, writes='nothing', bad='', handler, package='', one_of=(), rest=''):
+    def __init__(self, name, text, args=(), *, runs, writes='nothing', bad='', handler, one_of=(), rest=''):
         self.name, self.text, self.args, self.runs, self.writes, self.bad = name, text, args, runs, writes, bad
-        self.handler, self.package, self.one_of, self.rest = handler, package, one_of, rest
+        self.handler, self.one_of, self.rest = handler, one_of, rest
+
+    def function(self):
+        """The handler; None while this tree does not have it."""
+        module, _, function = self.handler.partition(':')
+        if not importlib.util.find_spec(f'{__package__}.{module}'):
+            return None
+        return getattr(importlib.import_module(f'.{module}', __package__), function, None)
+
+    def mark(self):
+        return '' if self.function() else NOT_BUILT
 
     def usage(self):
         words, done = ['kw', self.name], set()
@@ -184,33 +197,33 @@ COMMANDS = (
             (Arg('name', 'name of the board'), FROM, Arg('--soc', 'its chip', 'SOC'), CPU, CHIP_ID,
              Arg('--board-id', 'board id of the boot contract; default: the lowest free one of the chip', 'N', kind=number),
              Arg('--same-identity', 'a silicon revision on an unchanged board: it keeps the numbers of its base'), DRY),
-            runs=TEMPLATE, writes='boards/<name>/', bad=NEW_BAD, handler='new:board', package='P4'),
+            runs=TEMPLATE, writes='boards/<name>/', bad=NEW_BAD, handler='new:board'),
     Command('new soc', 'a new chip, or one derived from another', (Arg('name', 'name of the chip'), FROM, CPU, CHIP_ID, DRY),
-            runs=TEMPLATE, writes='soc/<name>/', bad=NEW_BAD, handler='new:soc', package='P4'),
+            runs=TEMPLATE, writes='soc/<name>/', bad=NEW_BAD, handler='new:soc'),
     Command('new driver', 'a driver of a class with binding, model and test',
             (Arg('name', 'name of the driver'), Arg('--class', 'class of dts/bindings/classes.json', 'CLASS', required=True),
              Arg('--compatible', 'devicetree name; default: made from the name', 'NAME'), DRY),
-            runs=TEMPLATE, writes='drivers/, dts/bindings/, tests/', bad=NEW_BAD, handler='new:driver', package='P4'),
+            runs=TEMPLATE, writes='drivers/, dts/bindings/, tests/', bad=NEW_BAD, handler='new:driver'),
     Command('new arch', 'the stubs of a port to another architecture', (Arg('name', 'name of the architecture'), DRY),
-            runs=TEMPLATE, writes='arch/<name>/', bad=NEW_BAD, handler='new:arch', package='P4'),
+            runs=TEMPLATE, writes='arch/<name>/', bad=NEW_BAD, handler='new:arch'),
     Command('new app', 'an application outside the tree', (Arg('name', 'name of the application'), Arg('--dir', 'where; default: ./<name>', 'DIR'), DRY),
-            runs=TEMPLATE, writes='DIR', bad=NEW_BAD, handler='new:app', package='P4'),
+            runs=TEMPLATE, writes='DIR', bad=NEW_BAD, handler='new:app'),
     Command('new module', 'a loadable module outside the tree',
             (Arg('name', 'name of the module'), Arg('--dir', 'where; default: ./<name>', 'DIR'),
              Arg('--kind', 'driver: called by the firmware; app: a program with main()', 'KIND', choices=('driver', 'app')), DRY),
-            runs=TEMPLATE, writes='DIR', bad=NEW_BAD, handler='new:module', package='P4'),
+            runs=TEMPLATE, writes='DIR', bad=NEW_BAD, handler='new:module'),
     Command('port check', 'compare a port with the porting contract, one line per rule',
             (BOARD, Arg('--strict', 'a placeholder is a failure'), JSON), runs='kwbuild.py --target port_conf, kwcheck.py port',
-            writes='build/<board>/port-check.json', bad='something is missing', handler='port:check', package='P3'),
+            writes='build/<board>/port-check.json', bad='something is missing', handler='port:check'),
     Command('port report', 'how far every port got, from the logs of its conformance runs',
             (Arg('log', 'further logs', count='*'), Arg('-o --output', 'write to this file', 'FILE')), runs='nothing',
             writes='doc/porting/STATUS.md', bad='a log is damaged or claims an item that the contract does not know',
-            handler='port:report', package='P3'),
+            handler='port:report'),
     Command('port doc', 'the porting contract as a document', (Arg('--check', 'compare only'),), runs='nothing',
-            writes='doc/porting/CONTRACT.md', bad='the document is stale', handler='port:doc', package='P3'),
+            writes='doc/porting/CONTRACT.md', bad='the document is stale', handler='port:doc'),
     Command('version', 'the version of kw-rtos, or the identity of images',
             (Arg('file', 'ELF, .img or .bin files', count='*'),), runs='nothing', bad='a file holds no identity',
-            handler='ident:version', package='P8'),
+            handler='ident:version'),
     Command('release', 'build, test and pack the images of a release, twice, and compare the results',
             (Arg('board', 'boards', count='*'), Arg('--family', 'a board and all that are derived from it', 'BASE'),
              Arg('--image-version', 'version in the boot header', 'N', kind=number, required=True),
@@ -221,25 +234,24 @@ COMMANDS = (
              Arg('--sign-cmd', 'program that signs {tbs} into {sig}', 'COMMAND'),
              Arg('--sig-size', 'bytes that the signature takes', 'N', kind=positive), JOBS, DRY),
             one_of=(('board', 'family'),), runs='git archive, kwbuild.py, the tests', writes='the release directory',
-            bad='refused, or the two builds differ', handler='release:release', package='P13'),
+            bad='refused, or the two builds differ', handler='release:release'),
     Command('send', 'run a shell command of the device that takes a file', (*LINK, Arg('file', 'the file')), one_of=(LINKS,),
-            rest='!COMMAND', runs='nothing', bad='the device refused it', handler='xfer:send', package='P12'),
+            rest='!COMMAND', runs='nothing', bad='the device refused it', handler='xfer:send'),
     Command('update', 'install an image in a slot of the device and see that it runs',
             (*LINK, Arg('image', 'image file (.img)'), Arg('--type', 'default: what its header says', 'TYPE', choices=('fw', 'bl1')),
              Arg('--trial', 'watchdog of the trial start', 'SECONDS', kind=positive), Arg('--confirm', 'confirm the running trial'),
              Arg('--mirror', 'afterwards the same loader in the other slot'), Arg('--raw', 'without checked blocks')), one_of=(LINKS,),
-            runs='nothing', bad='refused, or the old image came back', handler='xfer:update', package='P12'),
+            runs='nothing', bad='refused, or the old image came back', handler='xfer:update'),
     Command('log', 'the log of a device as text',
             (*LINK, Arg('--file', 'a captured console', 'FILE'), ELF, RELEASE, Arg('--history', 'the records that are still kept'), JSON),
-            one_of=((*LINKS, 'file'),), runs='nothing', handler='logdec:log', package='P7'),
+            one_of=((*LINKS, 'file'),), runs='nothing', handler='logdec:log'),
     Command('status', 'threads, cores, devices and counters of a device',
             (*LINK, Arg('--watch', 'again and again, with the load in between', 'SECONDS', kind=seconds), ELF, JSON), one_of=(LINKS,),
-            runs='nothing', handler='status:status', package='P11'),
+            runs='nothing', handler='status:status'),
     Command('crash', 'decode the crash record of a device',
             (*LINK, Arg('--file', 'a captured console', 'FILE'), Arg('--area', 'a memory dump of the crash area', 'FILE'), ELF, RELEASE,
              Arg('--clear', 'remove the record from the device afterwards'), JSON), one_of=((*LINKS, 'file', 'area'),),
-            runs='arm-none-eabi-addr2line', bad='no record, a damaged one, or no ELF with its build id', handler='crash:crash',
-            package='P9'),
+            runs='arm-none-eabi-addr2line', bad='no record, a damaged one, or no ELF with its build id', handler='crash:crash'),
     Command('doc', 'write the generated documents anew', (Arg('--check', 'compare only'),), runs='kwconf.py doc', writes='doc/',
             bad='with --check: a document is stale', handler='doc:doc'),
     Command('help', 'this list, or everything about one command', (Arg('command', 'command', count='*'),), runs='nothing',
@@ -258,7 +270,7 @@ def help_text(c):
     rows = [(a.title, a.text) for a in c.args]
     if c.rest:
         rows.append((f'-- {c.rest.lstrip("!")}...', 'words for the program' if c.rest[0] != '!' else 'the shell command and its words'))
-    out = [c.usage(), '', f'  {c.text}', '']
+    out = [c.usage(), '', f'  {c.text}{c.mark()}', '']
     out += [f'  {name:<22} {text}' for name, text in rows] + ([''] if rows else [])
     out += [f'  runs     {c.runs}', f'  writes   {c.writes}'] + ([f'  status 1 {c.bad}'] if c.bad else [])
     return '\n'.join(out) + '\n'
@@ -266,7 +278,7 @@ def help_text(c):
 
 def overview():
     out = [GLOBAL_USAGE, ''] + [f'  {a.title:<16} {a.text}' for a in GLOBAL] + ['']
-    out += [f'  {c.name:<16} {c.text}' for c in COMMANDS]
+    out += [f'  {c.name:<16} {c.text}{c.mark()}' for c in COMMANDS]
     return '\n'.join([*out, '', STATUS, '"kw help <command>": arguments, what it runs, which files it writes.']) + '\n'
 
 
@@ -279,12 +291,14 @@ def markdown():
            'standard error and runs it. Everything it does for a build can be done without it.', '', '```', GLOBAL_USAGE, '```', '',
            '| Option | Meaning |', '|---|---|']
     out += [f'| `{a.title}` | {cell(a.text)} |' for a in GLOBAL]
-    out += ['', f'{STATUS} A command whose part is not in this tree yet says so and ends with status 2.', '',
+    out += ['', f'{STATUS} A command marked "not built yet" is a plan: its part is not in this tree, and it ends with status 2.', '',
             '`build/<board>` stands for `build/<board>-make` where Ninja is missing; the tree of board `sim` is `build/host`. With '
             '`--app` they lie in the directory of the application.', '', '| Command | |', '|---|---|']
-    out += [f'| [`{c.name}`](#kw-{c.name.replace(" ", "-")}) | {cell(c.text)} |' for c in COMMANDS]
+    out += [f'| [`{c.name}`](#kw-{c.name.replace(" ", "-")}) | {cell(c.text)}{c.mark()} |' for c in COMMANDS]
     for c in COMMANDS:
         out += ['', f'## kw {c.name}', '', '```', c.usage(), '```', '', f'{c.text[0].upper()}{c.text[1:]}.'.replace('<', '&lt;'), '']
+        if c.mark():
+            out += ['**Not built yet:** this tree has no code for it. What follows is what it is going to do.', '']
         if c.args:
             out += ['| Argument | Meaning |', '|---|---|']
             out += [f'| `{a.title}` | {cell(a.text)} |' for a in c.args]
@@ -357,12 +371,11 @@ def parse(argv):
 
 
 def handler_of(c):
-    module, _, function = c.handler.partition(':')
-    if importlib.util.find_spec(f'{__package__}.{module}'):
-        found = getattr(importlib.import_module(f'.{module}', __package__), function, None)
-        if found:
-            return found
-    raise Stop(f'{c.name}: not built yet: this tree has no scripts/kwcli/{module}.py with {function}() (package {c.package})')
+    found = c.function()
+    if not found:
+        module, _, function = c.handler.partition(':')
+        raise Stop(f'{c.name}: not built yet: this tree has no scripts/kwcli/{module}.py with {function}()')
+    return found
 
 
 def directory(path, what, *files):

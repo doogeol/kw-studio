@@ -127,6 +127,7 @@ function(kw_check_option_names)
     if(var MATCHES "^(([A-Za-z0-9_]+)_)?(KW_CFG_[A-Za-z0-9_]*)$")
       set(prefix "${CMAKE_MATCH_2}")
       set(option "${CMAKE_MATCH_3}")
+      set(value "${${var}}")                         # read by its name: else CMake calls it "not used by the project"
       if(NOT option IN_LIST KW_OPTION_NAMES)
         list(APPEND unknown ${option})
       elseif(prefix AND NOT prefix IN_LIST sets)

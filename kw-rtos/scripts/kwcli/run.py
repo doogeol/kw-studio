@@ -100,7 +100,7 @@ class Context:
 
     def need_app_support(self):
         if self.app and not os.path.exists(os.path.join(self.root, 'cmake', 'KwRtosConfig.cmake')):
-            raise Stop('--app: not built yet: this tree has no cmake/KwRtosConfig.cmake (package P2)')
+            raise Stop('--app: not built yet: this tree has no cmake/KwRtosConfig.cmake')
 
     # ---- programs
 

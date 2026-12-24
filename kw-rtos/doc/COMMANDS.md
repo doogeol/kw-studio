@@ -15,7 +15,7 @@ kw [-C DIR] [--app DIR] [--root DIR]... [-n] [-q] <command>
 | `-n` | print the commands on standard output, run none |
 | `-q` | do not print the commands |
 
-Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool or a part of kw-rtos is missing. 130: interrupted. A command whose part is not in this tree yet says so and ends with status 2.
+Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool or a part of kw-rtos is missing. 130: interrupted. A command marked "not built yet" is a plan: its part is not in this tree, and it ends with status 2.
 
 `build/<board>` stands for `build/<board>-make` where Ninja is missing; the tree of board `sim` is `build/host`. With `--app` they lie in the directory of the application.
 
@@ -41,22 +41,22 @@ Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool 
 | [`flash`](#kw-flash) | write an image to the chip (KW_RUNNER_FLASH) |
 | [`debug`](#kw-debug) | start the debugger (KW_RUNNER_DEBUG) |
 | [`console`](#kw-console) | connect to the console (KW_RUNNER_CONSOLE) |
-| [`new board`](#kw-new-board) | a new board, or one derived from another |
-| [`new soc`](#kw-new-soc) | a new chip, or one derived from another |
-| [`new driver`](#kw-new-driver) | a driver of a class with binding, model and test |
-| [`new arch`](#kw-new-arch) | the stubs of a port to another architecture |
-| [`new app`](#kw-new-app) | an application outside the tree |
-| [`new module`](#kw-new-module) | a loadable module outside the tree |
-| [`port check`](#kw-port-check) | compare a port with the porting contract, one line per rule |
-| [`port report`](#kw-port-report) | how far every port got, from the logs of its conformance runs |
-| [`port doc`](#kw-port-doc) | the porting contract as a document |
-| [`version`](#kw-version) | the version of kw-rtos, or the identity of images |
-| [`release`](#kw-release) | build, test and pack the images of a release, twice, and compare the results |
-| [`send`](#kw-send) | run a shell command of the device that takes a file |
-| [`update`](#kw-update) | install an image in a slot of the device and see that it runs |
-| [`log`](#kw-log) | the log of a device as text |
-| [`status`](#kw-status) | threads, cores, devices and counters of a device |
-| [`crash`](#kw-crash) | decode the crash record of a device |
+| [`new board`](#kw-new-board) | a new board, or one derived from another (not built yet) |
+| [`new soc`](#kw-new-soc) | a new chip, or one derived from another (not built yet) |
+| [`new driver`](#kw-new-driver) | a driver of a class with binding, model and test (not built yet) |
+| [`new arch`](#kw-new-arch) | the stubs of a port to another architecture (not built yet) |
+| [`new app`](#kw-new-app) | an application outside the tree (not built yet) |
+| [`new module`](#kw-new-module) | a loadable module outside the tree (not built yet) |
+| [`port check`](#kw-port-check) | compare a port with the porting contract, one line per rule (not built yet) |
+| [`port report`](#kw-port-report) | how far every port got, from the logs of its conformance runs (not built yet) |
+| [`port doc`](#kw-port-doc) | the porting contract as a document (not built yet) |
+| [`version`](#kw-version) | the version of kw-rtos, or the identity of images (not built yet) |
+| [`release`](#kw-release) | build, test and pack the images of a release, twice, and compare the results (not built yet) |
+| [`send`](#kw-send) | run a shell command of the device that takes a file (not built yet) |
+| [`update`](#kw-update) | install an image in a slot of the device and see that it runs (not built yet) |
+| [`log`](#kw-log) | the log of a device as text (not built yet) |
+| [`status`](#kw-status) | threads, cores, devices and counters of a device (not built yet) |
+| [`crash`](#kw-crash) | decode the crash record of a device (not built yet) |
 | [`doc`](#kw-doc) | write the generated documents anew |
 | [`help`](#kw-help) | this list, or everything about one command |
 
@@ -403,6 +403,8 @@ kw new board NAME [--from BASE] [--soc SOC] [--cpu KIND] [--chip-id N] [--board-
 
 A new board, or one derived from another.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `NAME` | name of the board |
@@ -426,6 +428,8 @@ kw new soc NAME [--from BASE] [--cpu KIND] [--chip-id N] [--dry]
 
 A new chip, or one derived from another.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `NAME` | name of the chip |
@@ -446,6 +450,8 @@ kw new driver NAME --class CLASS [--compatible NAME] [--dry]
 
 A driver of a class with binding, model and test.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `NAME` | name of the driver |
@@ -465,6 +471,8 @@ kw new arch NAME [--dry]
 
 The stubs of a port to another architecture.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `NAME` | name of the architecture |
@@ -481,6 +489,8 @@ kw new app NAME [--dir DIR] [--dry]
 ```
 
 An application outside the tree.
+
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -499,6 +509,8 @@ kw new module NAME [--dir DIR] [--kind KIND] [--dry]
 ```
 
 A loadable module outside the tree.
+
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -519,6 +531,8 @@ kw port check BOARD [--strict] [--json]
 
 Compare a port with the porting contract, one line per rule.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `BOARD` | board |
@@ -537,6 +551,8 @@ kw port report [LOG...] [-o FILE]
 
 How far every port got, from the logs of its conformance runs.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `LOG` | further logs |
@@ -554,6 +570,8 @@ kw port doc [--check]
 
 The porting contract as a document.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `--check` | compare only |
@@ -570,6 +588,8 @@ kw version [FILE...]
 
 The version of kw-rtos, or the identity of images.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `FILE` | ELF, .img or .bin files |
@@ -585,6 +605,8 @@ kw release (BOARD... | --family BASE) --image-version N [--image NAME]... [-o DI
 ```
 
 Build, test and pack the images of a release, twice, and compare the results.
+
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -615,6 +637,8 @@ kw send (--port DEVICE | --cmd COMMAND | --emu BOARD) [--baud N] FILE -- COMMAND
 
 Run a shell command of the device that takes a file.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `--port DEVICE` | serial device |
@@ -634,6 +658,8 @@ kw update (--port DEVICE | --cmd COMMAND | --emu BOARD) [--baud N] IMAGE [--type
 ```
 
 Install an image in a slot of the device and see that it runs.
+
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -660,6 +686,8 @@ kw log (--port DEVICE | --cmd COMMAND | --emu BOARD | --file FILE) [--baud N] [-
 
 The log of a device as text.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `--port DEVICE` | serial device |
@@ -683,6 +711,8 @@ kw status (--port DEVICE | --cmd COMMAND | --emu BOARD) [--baud N] [--watch SECO
 
 Threads, cores, devices and counters of a device.
 
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
+
 | Argument | Meaning |
 |---|---|
 | `--port DEVICE` | serial device |
@@ -703,6 +733,8 @@ kw crash (--port DEVICE | --cmd COMMAND | --emu BOARD | --file FILE | --area FIL
 ```
 
 Decode the crash record of a device.
+
+**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|

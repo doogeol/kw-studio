@@ -1,0 +1,32 @@
+/*
+ * Clocks for an eMMC host on a board of the simulator: the clock of the registers has a gate, whose controller the runner
+ * replaces by plain memory; that of the card side always runs.
+ */
+/ {
+	aliases {
+		mmc0 = &emmc0;
+	};
+
+	osc: clock-104000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <104000000>;
+	};
+
+	soc {
+		clkc: clock-controller@40010000 {
+			compatible = "kw,reg-clocks";
+			reg = <0x40010000 0x20>;
+			clocks = <&osc>;
+			#clock-cells = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			clock@0 {
+				reg = <0>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <0>;
+			};
+		};
+	};
+};

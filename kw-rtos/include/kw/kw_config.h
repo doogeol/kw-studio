@@ -691,8 +691,8 @@
 
 /* @kwopt KW_CFG_MMC_DMA bool
  * The DMA engine inside the eMMC host (IDMAC, ADMA2) for aligned buffers, on nodes with
- * kw,internal-dma. Cost when on: DW MSHC about 410 / 360 B of code (Cortex-M0 / M3) and 136 B of RAM,
- * DWC_mshc about 230 / 240 B and 40 B, more with a data cache. */
+ * kw,internal-dma. Cost when on: DW MSHC about 420 / 400 B of code (Cortex-M0 / M3) and 136 B of RAM,
+ * DWC_mshc about 310 / 330 B and 40 B, more with a data cache. */
 #ifndef KW_CFG_MMC_DMA
 #define KW_CFG_MMC_DMA 0
 #endif
@@ -705,7 +705,7 @@
 #endif
 
 /* @kwopt KW_CFG_EMMC_ERASE bool
- * kw_emmc_erase(): trim and discard. About 260 B of code. */
+ * kw_emmc_erase(): trim and discard. About 360 B of code. */
 #ifndef KW_CFG_EMMC_ERASE
 #define KW_CFG_EMMC_ERASE 0
 #endif
@@ -800,54 +800,61 @@
 /* ==== systems ==== (kw/ident.h, log.h, counters.h, crash.h, supervise.h, recovery.h, diag.h, xfer.h: devices in use) */
 
 /* @kwopt KW_CFG_IMAGE_INFO bool
- * The image says who it is (kw/ident.h): 28 bytes with versions, commit, chip and board, and behind them the build id, 20
- * bytes that the linker computes over the finished image. 64 bytes of the load image. */
+ * The image says who it is: the build id, 20 bytes that the linker computes over the finished image. The 28 bytes in front of
+ * it, with versions, commit, chip and board, are not in this tree yet. 64 bytes of the load image with them. */
 #ifndef KW_CFG_IMAGE_INFO
 #define KW_CFG_IMAGE_INFO 0
 #endif
 
 /* @kwopt KW_CFG_LOG_LEVEL int 0..4
  * Highest level of the log (kw/log.h) that is compiled in: 1 errors, 2 warnings, 3 information, 4 debug. 0: no code at all.
- * About 1200 bytes of code, 15 for a call with one argument, 4 for every further one. */
+ * About 1200 bytes of code, 15 for a call with one argument, 4 for every further one.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_LOG_LEVEL
 #define KW_CFG_LOG_LEVEL 0
 #endif
 
 /* @kwopt KW_CFG_LOG_RING int 128..4096
- * Bytes of RAM for log records that are not output yet; a power of two. When it is full the oldest record goes. */
+ * Bytes of RAM for log records that are not output yet; a power of two. When it is full the oldest record goes.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_LOG_RING
 #define KW_CFG_LOG_RING 512
 #endif
 
 /* @kwopt KW_CFG_LOG_TEXT bool
  * The texts of the log are in the image, about 25 bytes per call, and a terminal shows them. 0: the image holds numbers, and
- * the tool "kw log" finds the texts in the ELF file of the same build id. */
+ * the tool "kw log" finds the texts in the ELF file of the same build id.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_LOG_TEXT
 #define KW_CFG_LOG_TEXT 0
 #endif
 
 /* @kwopt KW_CFG_LOG_DICT_BASE int 0x00100000..0xFFF00000
  * Address that stands for the first text of the log while KW_CFG_LOG_TEXT is 0. One megabyte from there on is used for
- * numbers only and must hold no memory: a chip that has some there names another free one in soc.cmake. A multiple of 1 MiB. */
+ * numbers only and must hold no memory: a chip that has some there names another free one in soc.cmake. A multiple of 1 MiB.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_LOG_DICT_BASE
 #define KW_CFG_LOG_DICT_BASE 0xFFF00000
 #endif
 
 /* @kwopt KW_CFG_LOG_KEEP bool
- * The log of the run before a reset stays readable, for the same image and if the chip keeps its RAM. */
+ * The log of the run before a reset stays readable, for the same image and if the chip keeps its RAM.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_LOG_KEEP
 #define KW_CFG_LOG_KEEP 0
 #endif
 
 /* @kwopt KW_CFG_LOG_SYNC bool
  * A log call of a thread that may block writes its line at once, for the first steps of a port. 0: the system work queue
- * writes it later. */
+ * writes it later.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_LOG_SYNC
 #define KW_CFG_LOG_SYNC 0
 #endif
 
 /* @kwopt KW_CFG_COUNTERS bool
- * Counters with a name for drivers and applications (KW_COUNTER() in kw/counters.h). 4 bytes of RAM each. */
+ * Counters with a name for drivers and applications (KW_COUNTER() in kw/counters.h). 4 bytes of RAM each.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_COUNTERS
 #define KW_CFG_COUNTERS 0
 #endif
@@ -861,68 +868,79 @@
 /* @kwopt KW_CFG_CRASH_RECORD bool
  * Cause, registers and part of the stack of a crash are kept over the reset, at a fixed place that the next image finds,
  * whichever it is (kw/crash.h). The main free area of data RAM ends that much and 4096 bytes earlier; the 4096 are free
- * memory of their own, __kw_data_top_start in kw/linker.h. */
+ * memory of their own, __kw_data_top_start in kw/linker.h.
+ * NO EFFECT YET but the place in RAM: the code that writes and reads the record is not in this tree. */
 #ifndef KW_CFG_CRASH_RECORD
 #define KW_CFG_CRASH_RECORD 0
 #endif
 
 /* @kwopt KW_CFG_CRASH_SIZE int 128..1024
- * Bytes of data RAM for the crash record, a multiple of 4; of 512 to save it on an eMMC. */
+ * Bytes of data RAM for the crash record, a multiple of 4; of 512 to save it on an eMMC.
+ * NO EFFECT YET but the place in RAM. */
 #ifndef KW_CFG_CRASH_SIZE
 #define KW_CFG_CRASH_SIZE 256
 #endif
 
 /* @kwopt KW_CFG_CRASH_SAVE bool
- * The start after a crash copies the record to the partition "crash", where it survives a loss of power. */
+ * The start after a crash copies the record to the partition "crash", where it survives a loss of power.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_CRASH_SAVE
 #define KW_CFG_CRASH_SAVE 0
 #endif
 
 /* @kwopt KW_CFG_SUPERVISE bool
- * Threads report within a time limit, and the hardware watchdog is fed only while all of them do (kw/supervise.h). */
+ * Threads report within a time limit, and the hardware watchdog is fed only while all of them do (kw/supervise.h).
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_SUPERVISE
 #define KW_CFG_SUPERVISE 0
 #endif
 
 /* @kwopt KW_CFG_SUP_CLIENTS int 1..16
- * Threads that can be supervised at the same time. 8 bytes of RAM each. */
+ * Threads that can be supervised at the same time. 8 bytes of RAM each.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_SUP_CLIENTS
 #define KW_CFG_SUP_CLIENTS 4
 #endif
 
 /* @kwopt KW_CFG_RECOVERY bool
  * A table says what follows a fault or a fatal error: halt, end the thread, unload the module, reset (kw/recovery.h). The
- * subsystem defines kw_fault_hook() and kw_fatal_hook() then. */
+ * subsystem defines kw_fault_hook() and kw_fatal_hook() then.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_RECOVERY
 #define KW_CFG_RECOVERY 0
 #endif
 
 /* @kwopt KW_CFG_RECOVERY_SAFE_AFTER int 1..255
- * After so many abnormal starts in a row the system starts without its optional parts, loadable modules first. */
+ * After so many abnormal starts in a row the system starts without its optional parts, loadable modules first.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_RECOVERY_SAFE_AFTER
 #define KW_CFG_RECOVERY_SAFE_AFTER 3
 #endif
 
 /* @kwopt KW_CFG_RECOVERY_HALT_AFTER int 2..255
- * After so many abnormal starts in a row a failure stops the core instead of resetting the system. */
+ * After so many abnormal starts in a row a failure stops the core instead of resetting the system.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_RECOVERY_HALT_AFTER
 #define KW_CFG_RECOVERY_HALT_AFTER 6
 #endif
 
 /* @kwopt KW_CFG_DIAG_SHELL bool
- * Shell commands version, status, log, crash and reset, which "kw status", "kw log" and "kw crash" use, too. */
+ * Shell commands version, status, log, crash and reset, which "kw status", "kw log" and "kw crash" use, too.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_DIAG_SHELL
 #define KW_CFG_DIAG_SHELL 0
 #endif
 
 /* @kwopt KW_CFG_XFER bool
- * Shell command xfer: binary data for another command, in blocks that are checked and asked for again (kw/xfer.h). */
+ * Shell command xfer: binary data for another command, in blocks that are checked and asked for again (kw/xfer.h).
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_XFER
 #define KW_CFG_XFER 0
 #endif
 
 /* @kwopt KW_CFG_XFER_BLOCK int 16..1024
- * First size of such a block, bytes on the stack of the shell. After errors the blocks become smaller. */
+ * First size of such a block, bytes on the stack of the shell. After errors the blocks become smaller.
+ * NO EFFECT YET: the code for it is not in this tree. */
 #ifndef KW_CFG_XFER_BLOCK
 #define KW_CFG_XFER_BLOCK 128
 #endif

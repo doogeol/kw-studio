@@ -1,0 +1,17 @@
+/* A derived chip with the DW MSHC at another place: address, interrupt line and clocks. */
+/delete-node/ &emmc;
+
+&bus {
+	emmc: mmc@9000 {
+		compatible = "snps,dw-mshc";
+		reg = <0x9000 0x1000>;
+		interrupts = <11 1>;
+		clocks = <&clks 2>, <&clks 3>;
+		clock-names = "biu", "ciu";
+		fifo-depth = <64>;
+		bus-width = <8>;
+		max-frequency = <52000000>;
+		cap-mmc-highspeed;
+		cap-mmc-hw-reset;
+	};
+};

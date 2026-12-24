@@ -7,7 +7,7 @@ set(tree DTS full DT_OVERLAYS ${dir}/sdhci.overlay.dts)
 set(dma ${dir}/sdhci_dma.overlay.dts CONFIG KW_CFG_EMMC=1 KW_CFG_MMC_DMA=1)
 set(pio CONFIG KW_CFG_EMMC=1)
 
-# Below the subsystem: registers, polled. DEFINES MMC_TEST_ATTACHED=1 adds the cases that need the protocol of subsys/emmc.
+# Below the subsystem: registers, polled. MMC_TEST_ATTACHED=1 adds the cases that need the protocol of subsys/emmc.
 set(below VARIANTS c01 SOURCES test_dwcmshc.c ${world} ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc ${tree})
 
 # From probe to remove, with interrupts and DMA. The test is the subsystem: its own kw_emmc_attach() and kw_emmc_detach() take
@@ -32,6 +32,7 @@ function(sdhci_test area)
 endfunction()
 
 sdhci_test(drv_mmc_sdhci ${below} ${pio})
+kw_add_host_test(drv_mmc_sdhci_attached ${below} DEFINES MMC_TEST_ATTACHED=1 ${pio})
 set(line VARIANTS c01 SOURCES test_dwcmshc_line.c ${world} ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc ${tree})
 sdhci_test(drv_mmc_sdhci_line ${line} ${pio})
 sdhci_test(drv_mmc_sdhci_dma ${line} ${dma})

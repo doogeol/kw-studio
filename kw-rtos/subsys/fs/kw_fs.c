@@ -1,4 +1,4 @@
-/* kw-rtos file system: littlefs glue and SPI NOR flash driver.
+/* kw-rtos file system: the wrapper of littlefs.
  *
  * Locks: every call takes the mutex of its file system once, here and not inside littlefs. Under it stand littlefs'
  * state, `mounted`, the lists of open objects and their flag `open`. mounts_lock protects the list of mounted file

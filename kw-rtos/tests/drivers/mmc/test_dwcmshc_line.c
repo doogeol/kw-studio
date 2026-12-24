@@ -2,6 +2,7 @@
  * sdhci_fixture.c, kw_emmc_attach() and kw_emmc_detach() below, so what is tested is the driver alone: who switches what on and
  * off, the handler against a waiting thread, and the DMA. On the stand-in of the kernel, deterministic. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "kw_stub_kernel.h"
 #include "kw_test.h"
@@ -80,6 +81,10 @@ static void ready(void)
 {
     boot(NULL, KW_OK);
     CHECK(errors == 0u && kw_dev_is_ready(HOST) && d->host.card.state == KW_EMMC_ST_READY);
+    if (errors != 0u) {                         /* every request of the tests would poll until its limit */
+        printf("1 cores, %d checks, %d failures\n", kw_test_checks, kw_test_failures);
+        exit(1);
+    }
 }
 
 static int locked_blocks(uint32_t dir, uint32_t block, void *buf, uint32_t blocks)

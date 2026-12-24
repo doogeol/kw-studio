@@ -6,6 +6,7 @@ import contextlib
 import io
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -113,14 +114,16 @@ class Table(ToolTest):
         self.expect(kw('help', 'biuld'), 2, 'did you mean "build"')
 
     def test_command_that_is_not_in_the_tree_yet(self):
-        waiting = 0
         for c in commands.COMMANDS:
             try:
                 self.assertTrue(callable(commands.handler_of(c)))
             except run.Stop as e:
-                waiting += 1
-                self.assertTrue(c.package, f'{c.name}: {e}')
-                self.expect(kw(*c.name.split(), *CALLS[c.name]), 2, rf'{c.name}: not built yet: .*package {c.package}\)')
+                self.expect(kw(*c.name.split(), *CALLS[c.name]), 2, rf'{c.name}: not built yet: this tree has no ')
+                self.assertNotIn('package', str(e))             # a word for those who plan the work, not for a user
+            for text in (commands.overview(), commands.markdown()):          # who reads about a command learns it, too
+                row = next(line for line in text.split('\n') if re.match(rf'(  |\| \[`){c.name}(  |`)', line))
+                self.assertEqual('(not built yet)' in row, c.function() is None, row)
+            self.assertEqual('(not built yet)' in commands.help_text(c), c.function() is None)
         with mock.patch.object(commands.importlib.util, 'find_spec', return_value=None), self.assertRaisesRegex(run.Stop, 'not built yet'):
             commands.handler_of(commands.COMMANDS[0])
 
@@ -408,7 +411,7 @@ class Runners(SmallTree):
     def test_built_in_runner(self):
         folder = self.image('base')
         self.runner('base', 'RUN', 'kwemu')
-        self.expect(self.kw('run', 'base'), 2, 'not built yet: .*package P0b')
+        self.expect(self.kw('run', 'base'), 2, 'not built yet: this tree has no scripts/kwemu/__main__.py')
         self.write('scripts/kwemu/__main__.py', SHOW)
         r = self.kw('run', 'base', '--', '--cores', '2')
         self.expect(r, 0)
@@ -420,28 +423,46 @@ class Runners(SmallTree):
         """Without a time limit the program has the terminal of kw, and Ctrl-C is for the program."""
         import pty
         self.image('base')
-        self.program('prog', 'import signal\nprint("ready " + input(), flush=True)\ntry:\n    signal.pause()\n'
-                             'except KeyboardInterrupt:\n    print("caught", flush=True)\n    raise SystemExit(5)')
+        # The program blocks SIGINT before it says that it is ready: a signal that comes before it waits is kept for it.
+        self.program('prog', 'import signal\nsignal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGINT])\n'
+                             'print("ready " + input(), flush=True)\nsignal.sigwait([signal.SIGINT])\n'
+                             'print("caught", flush=True)\nraise SystemExit(5)')
         self.runner('base', 'RUN', '"prog"')
         env = environment(PATH=self.path('bin') + os.pathsep + os.environ['PATH'])
         pid, tty = pty.fork()
         if not pid:
             os.chdir(self.tree)
             os.execve(sys.executable, [sys.executable, '-B', os.path.join(SCRIPTS, 'kw'), '-C', self.tree, 'run', 'base'], env)
-        text = b''
+        limit = time.monotonic() + 60
+
+        def until(word):
+            """What the terminal shows up to `word`, its end or the time limit; no read without data."""
+            text = b''
+            with contextlib.suppress(OSError):                          # end of the terminal
+                while word not in text and select.select([tty], [], [], max(limit - time.monotonic(), 0))[0]:
+                    data = os.read(tty, 1000)
+                    if not data:
+                        break
+                    text += data
+            return text
+
+        status = None
         try:
             os.write(tty, b'hello\n')
-            limit = time.monotonic() + 60
-            while b'ready hello' not in text and time.monotonic() < limit:
-                text += os.read(tty, 1000)
+            self.assertIn(b'ready hello', until(b'ready hello'))
             os.write(tty, b'\x03')
-            with contextlib.suppress(OSError):                          # end of the terminal
-                while time.monotonic() < limit and (data := os.read(tty, 1000)):
-                    text += data
+            self.assertIn(b'caught', until(b'caught'))
+            until(b'\0')                                                # the rest: kw can end only when it is read
+            while status is None and time.monotonic() < limit:
+                done, code = os.waitpid(pid, os.WNOHANG)
+                status = code if done else time.sleep(0.05)
         finally:
-            _, status = os.waitpid(pid, 0)
-            os.close(tty)
-        self.assertIn(b'caught', text)
+            os.close(tty)                                               # first: output that nobody reads delays an exit
+            if status is None:                                          # kw and the program are a session of their own
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+        self.assertIsNotNone(status, 'kw did not end')
         self.assertEqual(os.waitstatus_to_exitcode(status), 5)
 
 

@@ -143,6 +143,8 @@ static int dwcmshc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios 
 
     if (ios->bus_width > cfg->bus_width)
         return KW_EINVAL;
+    if ((kw_reg_read32(b + SDH_PSTATE) & (SDH_PS_INHIBIT_CMD | SDH_PS_INHIBIT_DAT)) != 0u)
+        sdh_recover(b);                                 /* a transfer that hangs would keep the next commands from starting */
     kw_reg_clear16(b + SDH_CLK, SDH_CLK_SD_EN);         /* no edge while width or timing change */
     d->host.actual_hz = 0u;
     if (ios->power == KW_MMC_POWER_OFF) {

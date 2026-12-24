@@ -123,7 +123,8 @@ static void test_supply_limits(void)
         mmc_card.fault.cmd1_busy_polls = 3;
         CHECK(mmc_probe() == 0 && kw_dev_is_ready(HOST));
         for (i = 0; i < mmc_card.nlog; i++)
-            starts += mmc_card.log[i].what == EMMC_EV_BUS && mmc_card.log[i].hz == mmc_hw_hz(400000);
+            starts += mmc_card.log[i].hz == mmc_hw_hz(400000) &&
+                      (i != 0u ? mmc_card.log[i - 1u].hz : mmc_card.before.hz) != mmc_hw_hz(400000);
     }
     CHECK(starts == 21u);
 }

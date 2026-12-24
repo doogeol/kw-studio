@@ -44,7 +44,11 @@ static void boot(char part, void (*adjust)(struct kw_sim_model_cfg *c))
     card.fault.absent = 1;
     CHECK(kw_dev_init(0) == 0);
     kw_stub_start();
+#if MMC_TEST_ATTACHED
+    CHECK(kw_dev_init(1) <= 1 && !kw_dev_is_ready(HOST));       /* the subsystem calls a controller that is stuck a failure */
+#else
     CHECK(kw_dev_init(1) == 0 && !kw_dev_is_ready(HOST));       /* "not fitted" is no failure ... */
+#endif
     CHECK(sdhci_clocks() == 0u && kw_sim_dma_live() == 0u);     /* ... and leaves nothing on */
     card.fault.absent = 0;
     memset(HOST->data, 0, sizeof(struct dwcmshc_data));
@@ -59,6 +63,7 @@ static void boot(char part, void (*adjust)(struct kw_sim_model_cfg *c))
     emmc_card_log_clear(&card);
     memset(hw.log, 0, sizeof hw.log);
     hw.nlog = hw.vendor_writes = 0;
+    hw.resets[1] = hw.resets[2] = hw.rst_pulses = 0;
 }
 
 static void up(char part, void (*adjust)(struct kw_sim_model_cfg *c))

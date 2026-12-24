@@ -12,6 +12,10 @@ static void nor_wait(void *ctx) { (void)ctx; }     /* the model is never busy */
 /* ---- common file system exercise --------------------------------------- */
 static uint8_t big[20000], back[20000];
 
+/* No thread has the mutex of `fs`. It is recursive: a call that keeps it on its way out stops the other threads only, so
+ * this thread has to look. Used after calls that end early, with no other thread on `fs`. */
+static int given_back(const kw_fs_t *fs) { return fs->lock.owner == NULL && fs->lock.nest == 0; }
+
 static void exercise(kw_fs_t *fs, const kw_blockdev_t *dev)
 {
     kw_file_t f;
@@ -44,6 +48,10 @@ static void exercise(kw_fs_t *fs, const kw_blockdev_t *dev)
     CHECK(kw_fs_read(&f, buf, 10) == 2 && memcmp(buf, "!!", 2) == 0);
     CHECK(kw_fs_read(&f, buf, 10) == 0);                /* end of file */
     CHECK(kw_fs_write(&f, "x", 1) == KW_EPERM);         /* opened read-only */
+    CHECK(given_back(fs));
+    CHECK(kw_fs_close(&f) == KW_OK);
+    CHECK(kw_fs_open(fs, &f, "/hello.txt", KW_FS_O_WRONLY) == KW_OK && kw_fs_read(&f, buf, 1) == KW_EPERM);
+    CHECK(given_back(fs));
     CHECK(kw_fs_close(&f) == KW_OK);
     CHECK(kw_fs_open(fs, &f, "/hello.txt", KW_FS_O_WRONLY | KW_FS_O_CREAT | KW_FS_O_EXCL) == KW_EEXIST);
 
@@ -102,6 +110,7 @@ static void exercise(kw_fs_t *fs, const kw_blockdev_t *dev)
     CHECK(kw_fs_read_file(fs, "/again", back, 4000) == 4000 && memcmp(big, back, 4000) == 0);
     CHECK(kw_fs_read_file(fs, "/big.dat", back, sizeof(back)) == (int)sizeof(back) &&
           memcmp(big, back, sizeof(big)) == 0);         /* old data untouched */
+    CHECK(given_back(fs));
 }
 
 /* ---- 1. RAM disk ------------------------------------------------------- */
@@ -329,8 +338,10 @@ static void test_not_open(void)
     /* An object that is open stays the one it is. */
     CHECK(kw_fs_open(&fs_a, &g, "/ten", KW_FS_O_RDONLY) == KW_OK && kw_fs_open(&fs_a, &f, "/ten", KW_FS_O_RDONLY) == KW_OK);
     CHECK(kw_fs_read(&g, &c, 1) == 1 && kw_fs_open(&fs_a, &g, "/ten", KW_FS_O_RDONLY) == KW_EBUSY);
+    CHECK(given_back(&fs_a));
     CHECK(kw_fs_read(&g, &c, 1) == 1 && c == '1');
     CHECK(kw_fs_opendir(&fs_a, &d, "/") == KW_OK && kw_fs_opendir(&fs_a, &d, "/") == KW_EBUSY);
+    CHECK(given_back(&fs_a));
     CHECK(kw_fs_readdir(&d, &e) == 1);
 
     /* An unmount, and a mount without one, end what is open, on this file system only. */
@@ -419,6 +430,76 @@ static void test_close_during_read(void)
         refused(&gate_file);
     }
     CHECK(kw_fs_unmount(&fs_a) == KW_OK && kw_fs_unmount(&fs_b) == KW_OK);
+}
+
+/* A call that waits for the mutex while another thread unmounts comes to a file system that is gone. */
+static void gate_unmounter(void *arg)
+{
+    (void)arg;
+    gate_ended = kw_fs_unmount(&fs_a) == KW_OK ? 1 : -1;
+    kw_sem_give(&fs_done);
+}
+
+static kw_thread_t late_thr;
+static uint32_t late_stk[2048];
+static volatile int late_result;
+
+static void late_caller(void *arg)
+{
+    kw_fs_dirent_t e;
+
+    (void)arg;
+    late_result = kw_fs_stat(&fs_a, "/big", &e);
+    kw_sem_give(&fs_done);
+}
+
+/* Sleeps until `n` threads wait for the mutex of fs_a; 0 after 20 s. */
+static int waiting_for_fs_a(uint32_t n)
+{
+    int i;
+
+    for (i = 0; i < 2000 && *(volatile uint32_t *)&fs_a.lock.nwait != n; i++)
+        kw_thread_sleep(10);
+    return i < 2000;
+}
+
+static void test_unmount_before_a_waiting_call(void)
+{
+    int i;
+
+    two_disks();
+    CHECK(kw_fs_unmount(&fs_a) == KW_OK);
+    gate_dev = ram_a.dev;
+    gate_dev.read = gate_read;
+    CHECK(kw_fs_mount(&fs_a, &gate_dev, 0) == KW_OK && kw_fs_write_file(&fs_a, "/big", big, 8000) == KW_OK);
+    kw_sem_init(&fs_done, 0, 0);
+    kw_sem_init(&gate_reached, 0, 0);
+    kw_sem_init(&gate_open, 0, 0);
+    gate_result = gate_after = gate_ended = 0;
+    late_result = 1;
+    CHECK(kw_fs_open(&fs_a, &gate_file, "/big", KW_FS_O_RDONLY) == KW_OK);
+    gate_armed = 1;
+    CHECK(kw_thread_create(&gate_thr[0], "reader", gate_reader, NULL, gate_stk[0], sizeof(gate_stk[0]), 12,
+                           KW_AFFINITY_ANY) == KW_OK);
+    CHECK(kw_sem_take(&gate_reached, 20000) == KW_OK);          /* it is inside the device, with the mutex */
+    /* The unmount is the more urgent of the two that wait: it gets the mutex first. */
+    CHECK(kw_thread_create(&late_thr, "late", late_caller, NULL, late_stk, sizeof(late_stk), 13, KW_AFFINITY_ANY) == KW_OK);
+    CHECK(waiting_for_fs_a(1));
+    CHECK(kw_thread_create(&gate_thr[1], "unmounter", gate_unmounter, NULL, gate_stk[1], sizeof(gate_stk[1]), 11,
+                           KW_AFFINITY_ANY) == KW_OK);
+    CHECK(waiting_for_fs_a(2));
+    CHECK(gate_ended == 0 && late_result == 1);
+    CHECK(kw_sem_give(&gate_open) == KW_OK);
+    for (i = 0; i < 3; i++)
+        CHECK(kw_sem_take(&fs_done, 20000) == KW_OK);
+    CHECK(kw_thread_join(&gate_thr[0], 2000) == KW_OK && kw_thread_join(&gate_thr[1], 2000) == KW_OK &&
+          kw_thread_join(&late_thr, 2000) == KW_OK);
+    CHECK(gate_result == 4000 && gate_ended == 1);
+    CHECK(late_result == KW_EINVAL);
+    CHECK(gate_after == KW_EINVAL);
+    CHECK(given_back(&fs_a));
+    refused(&gate_file);
+    CHECK(kw_fs_unmount(&fs_b) == KW_OK);
 }
 
 /* ---- 7. two threads on one file ---------------------------------------- */
@@ -623,6 +704,7 @@ KW_TESTS_BEGIN
     KW_TEST_NAMED("test_fs_threads", test_fs_threads)
     KW_TEST_NAMED("test_fs_not_open", test_not_open)
     KW_TEST_NAMED("test_fs_close_during_read", test_close_during_read)
+    KW_TEST_NAMED("test_fs_unmount_before_a_waiting_call", test_unmount_before_a_waiting_call)
     KW_TEST_NAMED("test_fs_shared_file", test_shared_file)
     KW_TEST_NAMED("test_fs_purge", test_purge)
     KW_TEST_NAMED("test_fs_purge_power_loss", test_purge_power_loss)

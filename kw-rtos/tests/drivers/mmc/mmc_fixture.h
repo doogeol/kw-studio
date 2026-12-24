@@ -3,7 +3,8 @@
  * alias mmc0, the partitions "fs", "data", "facts" (read-only), "fw-a" (boot 1) and "fw-b" (boot 2), a second host "emmc1"
  * with nothing behind it, and the block device blk0. HOST has 8 data lines, 52 MHz, high speed and the pin RST_n.
  *
- * DEFINES MMC_WITH_FS=1 adds the suite of the file system, 2 runs it alone.
+ * DEFINES MMC_WITH_FS=1 adds the suite of the file system, 2 runs it alone. MMC_BOARD_ONLY=1 runs only the short one that fits a
+ * board whose HOST has less, MMC_SWEEP=1 only the one that lets the controller fail.
  * An area runs on the real kernel, or, with DEFINES MMC_STAND_IN=1, on the one-thread stand-in, where time is virtual: only
  * there a limit of 60 seconds can be waited for. */
 #ifndef MMC_FIXTURE_H
@@ -17,6 +18,12 @@
 
 #ifndef MMC_STAND_IN
 #define MMC_STAND_IN 0
+#endif
+#ifndef MMC_BOARD_ONLY
+#define MMC_BOARD_ONLY 0
+#endif
+#ifndef MMC_SWEEP
+#define MMC_SWEEP 0
 #endif
 #ifndef MMC_WITH_FS
 #define MMC_WITH_FS 0
@@ -36,22 +43,35 @@
 /* ---- <host>_fixture.c -------------------------------------------------------------------------------------------------- */
 /* Places the register models on the bus. Once, behind kw_sim_bus_reset(). */
 void mmc_hw_map(void);
-/* Power-on state of the controller models, with mmc_card behind HOST; the data of both host drivers zero, as after a reset. */
+/* Power-on state of the controller models, with mmc_card behind HOST; the data of its driver zero, as after a reset. */
 void mmc_hw_power_on(void);
+/* 1: a clock of the controller is on. */
+int mmc_hw_running(void);
+/* 1: the driver of HOST has no request. */
+int mmc_hw_idle(void);
+/* DMA mappings that the driver of HOST keeps while no request runs. */
+uint32_t mmc_hw_mapped(void);
 /* The card clock that HOST sets when it is asked for at most `most` Hz. */
 uint32_t mmc_hw_hz(uint32_t most);
+/* 0: the controller has no setting for the timing of the bus, and its model follows the device. */
+int mmc_hw_timing(void);
 /* 1: from now on the controller of HOST finishes no command; 0: it works again. */
 void mmc_hw_dead(int on);
+/* Blocks that the DMA of the controller has moved since mmc_hw_power_on(). */
+uint32_t mmc_hw_dma_blocks(void);
+/* Ends a transfer that the DMA of the controller has under way, without its driver. */
+void mmc_hw_stop_dma(void);
 /* fn is called before every command of HOST, until mmc_hw_power_on(): other threads get their turn. A host that blocks in its
  * requests need not do anything. */
 void mmc_hw_between(void (*fn)(void));
 
 /* ---- the device -------------------------------------------------------------------------------------------------------- */
+uint32_t mmc_host_irq(void);            /* the interrupt line of HOST, 0 if it has none */
 extern struct emmc_card mmc_card;
 uint64_t mmc_now_ms(void);              /* time of the bus and of the device */
 
 /* A new device ('A' to 'C' of emmc_card_fixture()) and power-on state of the chip; nothing is probed. The violations so far
- * must be 0. */
+ * must be 0, and the driver of HOST has to give everything back when it is removed. */
 void mmc_power_on(char part);
 /* The same, and the host is probed. Returns the state of HOST, KW_DEV_*. The log starts behind the probe. */
 uint32_t mmc_start(char part);
@@ -71,7 +91,8 @@ int mmc_clean(void);
 /* ---- the log of the device ---------------------------------------------------------------------------------------------- */
 /* The events since the last emmc_card_log_clear(), separated by a space: "<command>:<argument in hex>"; "R" for RST_n, left
  * out if the text has none; "B<Hz>/<width>/<high speed>", or "B0" for a stopped clock, for a change of the bus. The steps that
- * a host makes between two commands count as one change. Is it this text, with the rates that HOST makes of those that the text
+ * a host makes between two commands count as one change, and none if they end where they began; <high speed> does not count for a
+ * host without that setting. Is it this text, with the rates that HOST makes of those that the text
  * asks for? Prints both when they differ, and starts a new log. */
 int mmc_logged(const char *want);
 /* Number of events of a command with this argument, or of EMMC_EV_RST_N with 0. */
@@ -79,7 +100,7 @@ uint32_t mmc_count(uint8_t command, uint32_t arg);
 
 /* ---- data --------------------------------------------------------------------------------------------------------------- */
 #define BUF_BLOCKS  1000u
-extern uint8_t mmc_buf[BUF_BLOCKS * 512u + 8u], mmc_back[BUF_BLOCKS * 512u + 8u];
+extern uint8_t mmc_buf[BUF_BLOCKS * 512u + 8u], mmc_back[BUF_BLOCKS * 512u + 8u];      /* aligned to 64 bytes */
 /* Contents that depend on seed and place. same: is it in buf? */
 void mmc_fill(uint8_t *buf, uint32_t blocks, uint32_t seed);
 int  mmc_same(const uint8_t *buf, uint32_t blocks, uint32_t seed);
@@ -100,6 +121,8 @@ void mmc_run(const struct kw_test *tests, unsigned n);
 void emmc_core(void);
 void emmc_errors(void);
 void emmc_pm(void);
+void emmc_board(void);
 void emmc_fs(void);
+void mmc_sweep(void);
 
 #endif /* MMC_FIXTURE_H */

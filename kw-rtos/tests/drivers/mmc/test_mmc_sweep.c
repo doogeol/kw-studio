@@ -1,0 +1,164 @@
+/* A controller that dies or gets stuck behind every single register access of a read, a write and an attach, and an interrupt line
+ * that is late by any number of accesses: every call comes back in bounded time and leaves a host that works as soon as the
+ * hardware does. On the one-thread stand-in, whose time is virtual. */
+#include "mmc_fixture.h"
+#include "mmc_shell.h"
+
+#ifndef SWEEP_DELAYS
+#define SWEEP_DELAYS 400u               /* more accesses than a transfer of two blocks has */
+#endif
+/* The longest call: KW_CFG_EMMC_RETRIES + 2 attempts, each with a wait of a minute behind it, and one initialisation. */
+#define LONGEST_MS ((KW_CFG_EMMC_RETRIES + 3u) * 70000u)
+
+#define ODD (KW_CFG_MMC_DMA ? 0u : 1u)       /* an odd address goes by the processor */
+
+enum { READ, WRITE, ATTACH, JOBS };
+
+static int run(int job)
+{
+    switch (job) {
+    case READ:
+        return kw_emmc_read(HOST, USER, 100, mmc_back + ODD, 2);
+    case WRITE:
+        return kw_emmc_write(HOST, USER, 200, mmc_buf + ODD, 2);
+    default:
+        (void)kw_dev_init(1);                           /* it does not count a device that is not there as a failure */
+        return kw_dev_is_ready(HOST) ? KW_OK : kw_dev_error(HOST);
+    }
+}
+
+static void prepare(int job)
+{
+    if (job == ATTACH) {
+        mmc_power_on('A');
+        return;
+    }
+    if (kw_dev_state(HOST) != KW_DEV_READY || H->card.state != KW_EMMC_ST_READY)
+        CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_put(USER, 100, 2, 5);
+    mmc_fill(mmc_buf + ODD, 2, 6);
+}
+
+/* The next command is CMD0, and nobody can keep it from a device that has just got CMD23 when the controller fails. */
+static void forgive(void)
+{
+    if (mmc_card.what != NULL && strcmp(mmc_card.what, "eMMC: a command between CMD23 and its transfer") == 0 &&
+        mmc_card.violations == 1u && kw_sim_violations == 1u) {
+        mmc_card.violations = kw_sim_violations = 0;
+        mmc_card.what = NULL;
+    }
+}
+
+/* The host as a call has to leave it, and it works again. */
+static int alive(int job)
+{
+    int r;
+
+    if (H->lock.owner != NULL || !mmc_hw_idle())
+        return 0;
+    if (job == ATTACH) {
+        memset(HOST->state, 0, sizeof *HOST->state);    /* a new probe, of a controller that nobody has reset */
+        r = mmc_probe();
+    } else {
+        r = kw_emmc_restart(HOST);
+    }
+    forgive();
+    if (r != KW_OK || !mmc_sound())
+        return 0;
+    return kw_emmc_write(HOST, USER, 300, mmc_buf + ODD, 2) == KW_OK && mmc_holds(USER, 300, 2, 6) &&
+           kw_emmc_read(HOST, USER, 300, mmc_back, 2) == KW_OK && mmc_same(mmc_back, 2, 6);
+}
+
+/* Places in the healthy run where a fault tells something new: every access, but in a row of accesses to one register, the data
+ * port or a poll, only each sixteenth. */
+#define PLACES 20000u
+static uint8_t worth[PLACES];
+static uint32_t places, in_row;
+static uintptr_t last_addr;
+
+static void look(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
+{
+    (void)arg; (void)width; (void)value; (void)is_write;
+    in_row = addr == last_addr ? in_row + 1u : 0u;
+    last_addr = addr;
+    if (++places < PLACES)
+        worth[places] = in_row < 3u || in_row % 16u == 0u;
+}
+
+/* What masters the bus stops for good: a driver whose reset goes nowhere can only believe that it has happened. */
+static void fault(void *arg)
+{
+    if (KW_CFG_MMC_DMA)
+        mmc_hw_stop_dma();
+    mmc_shell_set(*(const int *)arg);
+}
+
+static void sweep(int job, int state)
+{
+    static int how;
+    uint64_t start;
+    uint32_t n, failed = 0, tried = 0, bad = 0;
+
+    how = state;
+    prepare(job);
+    places = 0;
+    kw_sim_watch(look, NULL);
+    CHECK(run(job) == KW_OK && places > 10u && places < PLACES);
+    kw_sim_watch(NULL, NULL);
+    for (n = 1; n <= places && bad < 3u; n++) {
+        int r, ok;
+
+        if (!worth[n])
+            continue;
+        tried++;
+        prepare(job);
+        start = mmc_now_ms();
+        kw_sim_at_access(n, fault, &how);
+        r = run(job);
+        kw_sim_at_access(1u << 30, fault, &how);        /* off, if a repeat was not needed */
+        ok = r <= KW_OK && mmc_now_ms() - start < LONGEST_MS;
+        failed += r != KW_OK;
+        mmc_shell_set(SHELL_OPEN);
+        if (r != KW_OK || job != ATTACH)
+            ok = ok && alive(job);
+        if (!ok) {
+            printf("  job %d, fault %d behind access %u of %u: %d after %u ms\n", job, state, n, places, r,
+                   (unsigned)(mmc_now_ms() - start));
+            bad++;
+        }
+    }
+    CHECK(bad == 0u && failed >= tried / 2u);
+}
+
+static void test_dead_read(void) { sweep(READ, SHELL_DEAD); }
+static void test_dead_write(void) { sweep(WRITE, SHELL_DEAD); }
+static void test_dead_attach(void) { sweep(ATTACH, SHELL_DEAD); }
+static void test_stuck_read(void) { sweep(READ, SHELL_STUCK); }
+static void test_stuck_write(void) { sweep(WRITE, SHELL_STUCK); }
+static void test_stuck_attach(void) { sweep(ATTACH, SHELL_STUCK); }
+
+static void test_late_interrupt(void)
+{
+    uint32_t n, odd;
+
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    for (n = 0; n <= SWEEP_DELAYS; n++)
+        for (odd = 0; odd < 2u; odd++) {
+            mmc_shell_irq_delay(n);
+            mmc_fill(mmc_buf + odd, 2, n);
+            CHECK(kw_emmc_write(HOST, USER, 40, mmc_buf + odd, 2) == KW_OK && mmc_holds(USER, 40, 2, n));
+            CHECK(kw_emmc_read(HOST, USER, 40, mmc_back + odd, 2) == KW_OK && mmc_same(mmc_back + odd, 2, n));
+        }
+    mmc_shell_irq_delay(0);
+    CHECK(mmc_sound() && mmc_card.commands[25] == 2u * (SWEEP_DELAYS + 1u) && mmc_card.commands[0] == 0u);     /* no repeat */
+}
+
+MMC_SUITE_BEGIN(mmc_sweep)
+    KW_TEST(test_late_interrupt)
+    KW_TEST(test_dead_read)
+    KW_TEST(test_dead_write)
+    KW_TEST(test_dead_attach)
+    KW_TEST(test_stuck_read)
+    KW_TEST(test_stuck_write)
+    KW_TEST(test_stuck_attach)
+MMC_SUITE_END(mmc_sweep)

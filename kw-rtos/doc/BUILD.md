@@ -128,9 +128,9 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `export-report` | `KW_CROSS_BOARD`의 `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트 |
 | `boards` | `sim`과, `board.cmake`에 `KW_BOARD_NOT_IN_ALL`이 있는 보드를 뺀 모든 보드. 하나가 실패해도 끝까지 간다 |
 | `size-report` | 모든 보드를 빌드하고 크기 표 출력 |
-| `check-all` | 모든 CTest 테스트, `check-emu`, `test-modules`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. 처음 실패에서 멈춘다 |
+| `check-all` | 모든 CTest 테스트, `check-emu`, `test-modules`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. `doc/SIZES.md`가 잰 값과 5 % 넘게 다르거나 이미지가 다르면 실패한다. 처음 실패에서 멈춘다 |
 | `path-report` | 자주 쓰는 호출의 비용 표: 사이클, 인터럽트를 막는 시간, 바이트, 함수 포인터 호출, 락, 장치 상태 읽기. `tests/emu/paths/budgets.tsv`에 줄이 있는 보드마다 하나 |
-| `doc-options`, `doc-sizes`, `doc-paths` | `doc/OPTIONS.md`, `doc/SIZES.md`, `doc/generated/paths.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
+| `doc-options`, `doc-sizes`, `doc-paths` | `doc/OPTIONS.md`를, `doc/SIZES.md`와 `doc/generated/exports.md`(모듈이 부를 수 있는 이름과 바이트, `modhost`)를, `doc/generated/paths.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
 
 보드 트리:
 
@@ -252,9 +252,9 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 
 이 파일들에는 빌드한 컴퓨터의 경로가 남지 않는다(`cflags.txt`, `sources.txt`, `.map`처럼 빌드 자체가 쓰는 파일은 다르다). 디버그 정보, `kw_autoconf.h`, `size.json`에서 이 트리의 파일은 트리에서 시작하는 경로로, 트리 밖 애플리케이션의 파일은 `app/...`으로, `KW_EXTRA_ROOTS`의 n번째 디렉터리의 파일은 `extra<n>/...`으로 나온다. 그래서 다른 디렉터리에서 빌드해도 같은 파일이 나온다.
 
-`KW_CFG_IMAGE_INFO=1`이면 이미지에 64바이트의 신원이 들어간다. 28바이트의 블록과, 링커가 완성된 이미지로 계산한 빌드 ID다. 빌드할 때마다 소스의 커밋을 찾아 `build/<트리>/gen/source/kw_build_info.h`에 적는다. 커밋이 그대로면 다시 컴파일하지 않는다. 저장소가 없는 사본에서는 환경 변수 `KW_SOURCE_ID`(16진수 8자리 이상)와 `KW_SOURCE_FLAGS`로 준다.
+`KW_CFG_IMAGE_INFO=1`이면 링커가 완성된 이미지로 계산한 빌드 ID가 이미지에 들어간다. 그 앞에 놓일 버전, 커밋, 칩, 보드의 28바이트 블록은 아직 이 트리에 없다(자리만 있다). 빌드할 때마다 소스의 커밋을 찾아 `build/<트리>/gen/source/kw_build_info.h`에 적는다. 커밋이 그대로면 다시 컴파일하지 않는다. 저장소가 없는 사본에서는 환경 변수 `KW_SOURCE_ID`(16진수 8자리 이상)와 `KW_SOURCE_FLAGS`로 준다.
 
-`KW_CFG_CRASH_RECORD=1`이면 데이터 RAM의 끝이 달라진다. 충돌 기록(`KW_CFG_CRASH_SIZE`)과, 시작할 때마다 앞 단계가 덮어쓰는 마지막 4096바이트가 남는 메모리에서 빠진다. 뒤의 4096바이트는 두 번째 남는 메모리(`__kw_data_top_start`, `kw/linker.h`)이고, 애플리케이션이 직접 써야 쓰인다.
+`KW_CFG_CRASH_RECORD=1`이면 데이터 RAM의 끝이 달라진다. 충돌 기록(`KW_CFG_CRASH_SIZE`)과, 시작할 때마다 앞 단계가 덮어쓰는 마지막 4096바이트가 남는 메모리에서 빠진다. 뒤의 4096바이트는 두 번째 남는 메모리(`__kw_data_top_start`, `kw/linker.h`)이고, 애플리케이션이 직접 써야 쓰인다. 지금은 자리만 비워 둔다. 기록을 쓰고 읽는 코드는 아직 없다.
 
 | 검사 | 막는 것 |
 |------|---------|
@@ -455,6 +455,8 @@ python3 scripts/kw --app ../hello build ref_m3
 동적 모듈은 펌웨어의 함수를 이름으로 부른다. 부를 수 있는 이름은 함수 옆의 한 줄이 정한다. 줄은 코드도 데이터도 만들지 않는다.
 
 ```c
+/* samples/host/sensor.c. 선언은 옆의 sensor.h에 있다 */
+#include "sensor.h"
 #include <kw/kw_export.h>
 
 KW_EXPORT_HEADER(app, "sensor.h");      /* 선언이 있는 헤더: 묶음마다 한 번 */
@@ -471,14 +473,17 @@ KW_EXPORT(app, sensor_read);
 이미지는 묶음을 고른다.
 
 ```cmake
+# samples/host/CMakeLists.txt
+kw_component(sensor SOURCES sensor.c INCLUDES .)          # INCLUDES: 내보낸 함수의 헤더를 찾는 곳
 set(modules KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1)
-kw_add_image(host COMPONENTS ... SOURCES main.c CONFIG ${modules} EXPORTS ALL)    # 아직 모르는 모듈도 받는다
-kw_add_image(product COMPONENTS ... SOURCES main.c CONFIG ${modules} EXPORTS ALL EXPORTS_FOR sensor_drv logger)
+kw_add_image(host COMPONENTS ... sensor SOURCES main.c CONFIG ${modules} EXPORTS ALL)    # 아직 모르는 모듈도 받는다
+kw_add_image(product COMPONENTS ... sensor SOURCES main.c CONFIG ${modules} EXPORTS ALL EXPORTS_FOR sensor_drv logger)
 
 kw_add_module(sensor_drv FIRMWARE product SOURCES sensor_drv.c)
 kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 ```
 
+- **내보내는 함수는 컴포넌트에 둔다.** 헤더는 컴포넌트의 `INCLUDES`에서 찾아 SDK에 함께 넣는다. `kw_add_image()`에는 헤더 디렉터리를 적는 인자가 없어서, 이미지의 `SOURCES`에 있는 파일에 `KW_EXPORT_HEADER(app, "sensor.h")`를 적으면 `sensor.h: No such file or directory`로 멈춘다.
 - `ALL`은 이미지에 코드가 있는 모든 묶음이다. 64비트 나눗셈(`libgcc64`, `libgcc64s`)만은 커서 이름을 함께 적어야 한다. 묶음 이름을 나열하면 그 묶음만 싣는다.
 - `EXPORTS_FOR`는 적은 모듈이 실제로 쓰는 이름만 표에 넣는다. 다른 모듈은 `KW_ENOSYM`으로 거절되고, 아무도 쓰지 않는 함수는 이미지에서 빠진다.
 - 모듈은 SDK의 헤더와 컴파일러 자체 헤더(`<stdint.h>` 등)만 본다 (`-nostdinc`). 도구에 딸린 C 라이브러리의 `<stdio.h>`는 찾지 못한다. 프로그램은 `kw_printf()`를 쓴다 ([애플리케이션 안내서](applications.md)).

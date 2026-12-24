@@ -90,7 +90,9 @@ static enum kw_dma_dir dw_dma_dir(const struct kw_mmc_req *req)
     return (req->flags & KW_MMC_DATA_READ) != 0u ? KW_DMA_FROM_DEVICE : KW_DMA_TO_DEVICE;
 }
 
-/* Gives the buffer of a request with data to the DMA. 0: it cannot have it (alignment), the handler moves the words. */
+/* Gives the buffer of a request with data to the DMA. 0: it cannot have it (alignment), the handler moves the words. Not a part of
+ * its caller, whose frame lies below the handler of a polled request. */
+__attribute__((noinline))
 static uint8_t dw_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
 {
     const uintptr_t b = ((const struct dw_mshc_cfg *)dev->cfg)->res.base;
@@ -277,8 +279,10 @@ static int dw_mshc_isr(const struct kw_device *dev)
     uint32_t i, n = 0u, err;
 
     if (st == 0u || req == NULL) {
-        if (st != 0u)
+        if (st != 0u) {
+            kw_reg_write32(b + DW_INTMASK, 0u);         /* a level of the FIFO would come back at once */
             kw_reg_write32(b + DW_RINTSTS, st);
+        }
         kw_drv_spin_unlock(&d->host.irq_lock, key);
         return st != 0u;
     }
@@ -337,6 +341,7 @@ static int dw_mshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
     struct dw_mshc_data *d = dev->data;
     const uint32_t data = req->flags & (KW_MMC_DATA_READ | KW_MMC_DATA_WRITE);
     uint32_t cw = DW_CMD_START | DW_CMD_HOLD | req->opcode, key, limit = DW_RSP_US;
+    uint8_t dma;
     int r;
 
     if (data == (KW_MMC_DATA_READ | KW_MMC_DATA_WRITE) ||
@@ -365,10 +370,12 @@ static int dw_mshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
         req->err = KW_MMC_ERR_HOST;
         return r;
     }
+    /* Not under the lock: the cache of 32 KiB may take a while, and without a request the handler does not look at it. */
+    dma = data != 0u ? dw_dma_start(dev, req) : 0u;
     key = kw_drv_spin_lock(&d->host.irq_lock);
     d->req = req;
     d->phase = DW_PH_CMD;
-    d->dma = data != 0u ? dw_dma_start(dev, req) : 0u;
+    d->dma = dma;
     d->buf = req->buf;
     d->words = data != 0u && d->dma == 0u ? req->blocks * (KW_MMC_BLOCK / 4u) : 0u;
     kw_reg_write32(b + DW_RINTSTS, DW_INT_ALL);
@@ -416,6 +423,8 @@ static int dw_mshc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios 
 
     if (ios->bus_width > cfg->bus_width)
         return KW_EINVAL;
+    if ((kw_reg_read32(b + DW_STATUS) & DW_STATUS_FSM_BUSY) != 0u)
+        dw_cleanup(dev);                                /* a transfer that hangs: a clock command would wait for its end */
     r = dw_ready(dev);
     if (r != KW_OK)
         return r;
@@ -443,6 +452,10 @@ static int dw_mshc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios 
         r = dw_clock_cmd(b);
         if (r != KW_OK)
             return r;
+        /* A controller that has died reads 0, or the same for ever, and so seems to take every command. Its clock must not count
+         * as set: the next call would leave it as it is. */
+        if (kw_reg_read32(b + DW_CLKDIV) != div || kw_reg_read32(b + DW_CLKENA) != 1u)
+            return KW_ETIMEOUT;
         d->div = (uint8_t)div;
         d->host.actual_hz = div != 0u ? in / (2u * div) : in;
     }

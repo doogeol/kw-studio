@@ -2,7 +2,7 @@
 # one-thread stand-in, whose virtual time lets a test wait for a limit of a minute.
 include(${CMAKE_CURRENT_LIST_DIR}/../dma/dma.inc)               # kw_dma_control()
 set(dir ${CMAKE_CURRENT_SOURCE_DIR})
-set(suites test_emmc_core.c test_emmc_errors.c test_emmc_pm.c mmc_fixture.c fake_fixture.c ${KW_ROOT}/tests/models/emmc_card_model.c)
+set(suites test_emmc_core.c test_emmc_errors.c test_emmc_pm.c test_emmc_board.c mmc_fixture.c fake_fixture.c ${KW_ROOT}/tests/models/emmc_card_model.c)
 set(tree DTS full DT_OVERLAYS ${dir}/fake.overlay.dts)
 set(on KW_CFG_EMMC=1 KW_CFG_STORAGE=1)
 set(options KW_CFG_EMMC_CACHE=1 KW_CFG_EMMC_ERASE=1 KW_CFG_EMMC_RELIABLE=1 KW_CFG_EMMC_SLEEP=1 KW_CFG_EMMC_POWER_OFF_NOTIFY=1)

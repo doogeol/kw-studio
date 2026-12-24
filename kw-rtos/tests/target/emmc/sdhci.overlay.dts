@@ -1,0 +1,20 @@
+/* The DWC_mshc on a board of the simulator: tests/emu/kernel/run_emmc.py attaches its C model at emmc0. */
+#include "clocks.dtsi"
+
+/ {
+	soc {
+		emmc0: mmc@40011000 {
+			compatible = "snps,dwcmshc-sdhci";
+			reg = <0x40011000 0x1000>;
+			interrupts = <9 1>;
+			clocks = <&clkc 0>, <&osc>;
+			clock-names = "bus", "core";
+			bus-width = <8>;
+			max-frequency = <52000000>;
+			cap-mmc-highspeed;
+			cap-mmc-hw-reset;
+			kw,card-is-emmc;
+			kw,internal-dma;
+		};
+	};
+};

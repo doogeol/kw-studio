@@ -21,6 +21,9 @@
 #define EMMC_BLOCK_COUNT    23u
 #define EMMC_WRITE_ONE      24u
 #define EMMC_WRITE_MANY     25u
+#define EMMC_ERASE_FIRST    35u
+#define EMMC_ERASE_LAST     36u
+#define EMMC_ERASE          38u             /* its argument is KW_EMMC_ERASE_* */
 #define EMMC_RCA_ARG        0x00010000u     /* the host gives the address, always 1 */
 #define EMMC_OCR_ARG        0x40FF8080u     /* CMD1: all voltages, and the host knows sector addresses */
 #define EMMC_SLEEP_BIT      0x00008000u     /* CMD5: go to sleep */
@@ -59,8 +62,8 @@
 #define ST_RCV              6u
 #define ST_READY            0x00000100u     /* READY_FOR_DATA */
 #define ST_ADDRESS          0xC0000000u     /* out of range, misaligned */
-#define ST_WRITE_PROTECT    0x04000000u
-#define ST_ERRORS           0xFDF90080u     /* every error bit but 15 and 13, which only tell of an erase */
+#define ST_WRITE_PROTECT    0x04008000u     /* bit 15: an erase has left out protected blocks */
+#define ST_ERRORS           0xFDF90080u     /* every error bit but 15, which is above, and 13: an erase sequence was given up */
 
 /* Time limits in milliseconds, constants because the device states the others in EXT_CSD. */
 #define EMMC_RAMP_MS        50u             /* no answer to CMD1 at all: the supply may rise for 35 ms */
@@ -69,9 +72,12 @@
 #define EMMC_CMD6_MIN_MS    500u            /* what a device states is taken as at least this */
 #define EMMC_FLUSH_MS       30000u
 #define EMMC_SLEEP_MS       1000u           /* S_A_TIMEOUT is at most 0.84 s */
-#define EMMC_BUSY_MAX_MS    60000u          /* no wait for the device is longer */
-/* A limit in ticks is computed in 32 bits. */
+#define EMMC_BUSY_MAX_MS    60000u          /* no wait for the device is longer, but for an erase */
+#define EMMC_ERASE_UNIT_MS  300u            /* TRIM_MULT counts these; the longest limit is 2 x 255 of them */
+/* A limit in ticks is computed in 32 bits: at most 153,000 ms. */
 _Static_assert(KW_CFG_TICK_HZ <= 10000, "an eMMC needs KW_CFG_TICK_HZ of at most 10000");
+
+#define EMMC_ERASE_BLOCKS   1024u           /* most blocks of one erase sequence: 512 KiB */
 
 /* What kw_emmc_transfer() does. */
 #define EMMC_OP_READ        0u
@@ -82,6 +88,10 @@ static inline struct kw_emmc_card *emmc_card(const struct kw_device *dev)
 {
     return &((struct kw_mmc_host *)dev->data)->card;
 }
+
+/* The start of every call of a user: asks for the arguments and the state of the device, takes the lock and makes the checks of
+ * kw_emmc_enter(). KW_OK: the caller owns the lock and the card is ready. Otherwise nobody does. */
+int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count);
 
 /* All functions below: thread, with the lock of the host held. Those that send a command return the result of the host, or
  * what the status of the device says: KW_EPERM, KW_EINVAL or KW_EIO.

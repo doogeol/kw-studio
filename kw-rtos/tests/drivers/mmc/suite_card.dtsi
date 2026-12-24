@@ -1,0 +1,32 @@
+/* The device of the suites of the eMMC subsystem with partitions in all three areas, see mmc_fixture.h: included in the node of a
+ * host, whose #address-cells is 1 and #size-cells 0. */
+	card@0 {
+		compatible = "mmc-card";
+		reg = <0>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@100000 { label = "fs"; kw,index = <8>; reg = <0x100000 0x40000>; };
+			partition@200000 { label = "data"; kw,index = <9>; reg = <0x200000 0x4000>; };
+			partition@204000 { label = "facts"; kw,index = <10>; reg = <0x204000 0x1000>; read-only; };
+		};
+
+		partitions-boot1 {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@10000 { label = "fw-a"; kw,index = <3>; reg = <0x10000 0x70000>; };
+		};
+
+		partitions-boot2 {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@10000 { label = "fw-b"; kw,index = <4>; reg = <0x10000 0x70000>; };
+		};
+	};

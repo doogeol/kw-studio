@@ -231,6 +231,28 @@ class Conf(ToolTest):
         with open(os.path.join(ROOT, 'doc', 'OPTIONS.md'), encoding='utf-8') as f:
             self.assertEqual(f.read(), self.text('o.md'), 'doc/OPTIONS.md is out of date: build the target doc-options')
 
+    def test_option_without_code_says_so(self):
+        """An option that no source looks at is accepted and changes nothing: its help must say NO EFFECT YET, and stop saying
+        it when the code is there. The linker script and the profiles only prepare for an option. The options of the image
+        header are read by name in cmake/kw_image.cmake."""
+        used, tops = set(), ('arch', 'cmake', 'drivers', 'include', 'kernel', 'lib', 'soc', 'subsys')
+        for folder, _, names in (step for top in tops for step in os.walk(os.path.join(ROOT, top))):
+            for name in names:
+                if name not in ('kw_config.h', 'image.ld.in', 'linker.h') and os.path.basename(folder) != 'profile':
+                    with open(os.path.join(folder, name), encoding='utf-8', errors='replace') as f:
+                        text = f.read()
+                    used.update(re.findall(r'KW_CFG_\w+', text))
+                    if name == 'kw_image.cmake':
+                        used.update('KW_CFG_BOOT_' + n for n in re.search(r'foreach\(name (VERSION [A-Z0-9_ ]*)\)', text).group(1).split())
+        with open(HEADER, encoding='utf-8') as f:
+            table = re.findall(r'(?s)/\* @kwopt (KW_CFG_\w+) (.*?)\*/', f.read())
+        self.assertGreater(len(table), 100)
+        for option, text in table:
+            waits = 'NO EFFECT YET' in text
+            self.assertEqual(waits, option not in used, f'{option}: "NO EFFECT YET" in its help, and used by a source')
+            for header in re.findall(r'\(kw/[\w/]+[.]h\)', text):
+                self.assertTrue(waits or os.path.exists(os.path.join(ROOT, 'include', header[1:-1])), f'{option}: {header}')
+
     def test_not_rewritten(self):
         self.expect(self.resolve(SOC), 0)
         before = os.stat(self.path('kw_autoconf.h')).st_mtime_ns

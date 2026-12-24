@@ -1675,3 +1675,280 @@ test_emmc_fs.c	57	test_power_cut	total >= 6u
 test_emmc_fs.c	79	test_power_cut	bad == 0u && old != 0u && mmc_clean()
 test_emmc_fs.c	81	test_power_cut	kw_fs_unmount(&fs) == KW_OK
 test_emmc_fs.c	88	test_small_cache	kw_fs_mount(&fs, &pb.bd, 1) == KW_EINVAL && kw_fs_format(&fs, &pb.bd) == KW_EINVAL && mmc_card.nlog == 0u
+mmc_fixture.c	83	mmc_power_on	!mmc_hw_running() && kw_sim_dma_live() == 0u && H->lock.owner == NULL
+test_emmc_pm.c	278	test_erase	mmc_start('A') == KW_DEV_READY && mmc_card.ext_csd[175] == 1u
+test_emmc_pm.c	280	test_erase	kw_emmc_erase(HOST, USER, 101, 4, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_logged("35:65 36:68 38:1 13:10000")
+test_emmc_pm.c	283	test_erase	kw_emmc_read(HOST, USER, 100, mmc_back, 6) == KW_OK && memcmp(mmc_back, mmc_buf, 6u * 512u) == 0 && mmc_sound()
+test_emmc_pm.c	285	test_erase	kw_emmc_erase(HOST, USER, 0x20000, 1, KW_EMMC_ERASE_DISCARD) == KW_OK && mmc_logged("35:20000 36:20000 38:3 13:10000")
+test_emmc_pm.c	286	test_erase	kw_emmc_erase(HOST, USER, A_BLOCKS - 2049u, 2049, KW_EMMC_ERASE_TRIM) == KW_OK
+test_emmc_pm.c	287	test_erase	mmc_logged("35:1D1E7FF 36:1D1EBFE 38:1 13:10000 35:1D1EBFF 36:1D1EFFE 38:1 13:10000 35:1D1EFFF 36:1D1EFFF 38:1 13:10000")
+test_emmc_pm.c	292	test_erase	kw_emmc_erase(HOST, BOOT2, 9, 1, KW_EMMC_ERASE_TRIM) == KW_OK
+test_emmc_pm.c	293	test_erase	mmc_logged("6:1B30200 13:10000 35:9 36:9 38:1 13:10000 6:2B30700 13:10000") && mmc_sound()
+test_emmc_pm.c	294	test_erase	kw_emmc_read(HOST, BOOT2, 9, mmc_back, 1) == KW_OK && mmc_back[0] == 0u && memcmp(mmc_back, mmc_back + 1, 511) == 0
+test_emmc_pm.c	295	test_erase	mmc_holds(BOOT1, 9, 2, 3) && mmc_holds(USER, 9, 2, 4) && mmc_sound()
+test_emmc_pm.c	299	test_erase	kw_emmc_erase(HOST, USER, 0, 1, no_modes[i]) == KW_EINVAL
+test_emmc_pm.c	300	test_erase	kw_emmc_erase(HOST, USER, 0xFFFFFFF0u, 0x20, KW_EMMC_ERASE_TRIM) == KW_EINVAL
+test_emmc_pm.c	301	test_erase	kw_emmc_erase(HOST, USER, A_BLOCKS - 1u, 2, KW_EMMC_ERASE_TRIM) == KW_EINVAL
+test_emmc_pm.c	302	test_erase	kw_emmc_erase(HOST, BOOT1, A_BOOT, 1, KW_EMMC_ERASE_TRIM) == KW_EINVAL
+test_emmc_pm.c	303	test_erase	kw_emmc_erase(HOST, 3, 0, 1, KW_EMMC_ERASE_TRIM) == KW_EINVAL
+test_emmc_pm.c	304	test_erase	kw_emmc_erase(HOST, BOOT1, A_BOOT, 0, KW_EMMC_ERASE_TRIM) == KW_OK
+test_emmc_pm.c	305	test_erase	kw_emmc_erase(NO_CARD, USER, 0, 1, KW_EMMC_ERASE_TRIM) == KW_ENODEV && mmc_card.nlog == 0u && mmc_sound()
+test_emmc_pm.c	309	test_erase	mmc_probe() == 0
+test_emmc_pm.c	311	test_erase	kw_emmc_erase(HOST, USER, 0, 1, KW_EMMC_ERASE_TRIM) == KW_ENOTSUP && mmc_card.nlog == 0u
+test_emmc_pm.c	312	test_erase	kw_emmc_erase(HOST, BOOT1, 0, 1, KW_EMMC_ERASE_TRIM) == KW_ENOTSUP && mmc_card.nlog == 0u
+test_emmc_pm.c	313	test_erase	kw_emmc_erase(HOST, USER, 0, 1, KW_EMMC_ERASE_DISCARD) == KW_OK && mmc_sound()
+test_emmc_pm.c	315	test_erase	mmc_start('B') == KW_DEV_READY
+test_emmc_pm.c	317	test_erase	kw_emmc_erase(HOST, USER, 0x1000, 1, KW_EMMC_ERASE_DISCARD) == KW_ENOTSUP && mmc_card.nlog == 0u
+test_emmc_pm.c	318	test_erase	kw_emmc_erase(HOST, USER, 0x1000, 2, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_logged("35:200000 36:200200 38:1 13:10000")
+test_emmc_pm.c	320	test_erase	kw_emmc_read(HOST, USER, 0x1002, mmc_back, 1) == KW_OK && memcmp(mmc_back, mmc_buf + 1024, 512) == 0
+test_emmc_pm.c	321	test_erase	kw_emmc_erase(HOST, USER, B_BLOCKS - 1u, 1, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_sound()
+test_emmc_pm.c	333	test_erase_errors	mmc_start('A') == KW_DEV_READY
+test_emmc_pm.c	336	test_erase_errors	kw_emmc_erase(HOST, area, 40, 900, KW_EMMC_ERASE_TRIM) == (k == 0u ? KW_EIO : KW_ETIMEOUT) && mmc_sound()
+test_emmc_pm.c	337	test_erase_errors	mmc_card.commands[35] == 1u && mmc_card.commands[0] == 0u
+test_emmc_pm.c	338	test_erase_errors	kw_emmc_erase(HOST, area, 40, 1, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_sound()
+test_emmc_pm.c	341	test_erase_errors	mmc_start('A') == KW_DEV_READY
+test_emmc_pm.c	344	test_erase_errors	kw_emmc_erase(HOST, BOOT1, 9, 2, KW_EMMC_ERASE_TRIM) == KW_EPERM && mmc_holds(BOOT1, 9, 2, 3) && mmc_sound()
+test_emmc_pm.c	345	test_erase_errors	kw_emmc_erase(HOST, BOOT2, 9, 2, KW_EMMC_ERASE_TRIM) == KW_OK
+test_emmc_pm.c	347	test_erase_errors	kw_emmc_erase(HOST, USER, 0, 4096, KW_EMMC_ERASE_TRIM) == KW_EPERM && mmc_sound()
+test_emmc_pm.c	350	test_erase_errors	mmc_start('A') == KW_DEV_READY && kw_emmc_quiesce(HOST) == KW_OK
+test_emmc_pm.c	352	test_erase_errors	kw_emmc_erase(HOST, USER, 0, 1, KW_EMMC_ERASE_TRIM) == KW_ENODEV && mmc_card.nlog == 0u
+test_emmc_pm.c	362	test_erase_limit	mmc_probe() == 0
+test_emmc_pm.c	365	test_erase_limit	kw_emmc_erase(HOST, USER, 1000, 100, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_now_ms() - start >= 2900u && mmc_sound()
+test_emmc_pm.c	369	test_erase_limit	kw_emmc_erase(HOST, USER, 1000, 100, KW_EMMC_ERASE_TRIM) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_STALE
+test_emmc_pm.c	370	test_erase_limit	kw_emmc_erase(HOST, USER, 1000, 100, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_sound()
+test_emmc_pm.c	372	test_erase_limit	kw_emmc_erase(HOST, BOOT1, 0, 100, KW_EMMC_ERASE_TRIM) == KW_ETIMEOUT && mmc_sound()
+test_emmc_board.c	21	test_board	mmc_start(BOARD_PART) == KW_DEV_READY && mmc_sound()
+test_emmc_board.c	22	test_board	kw_emmc_get_info(HOST, &n) == KW_OK && n.bus_width == BOARD_WIDTH && n.timing == BOARD_HS && n.clock_hz == mmc_hw_hz(BOARD_HZ)
+test_emmc_board.c	23	test_board	mmc_card.hz == n.clock_hz && mmc_card.width == BOARD_WIDTH && mmc_card.hs == BOARD_HS
+test_emmc_board.c	24	test_board	kw_mmc_host_lock(HOST) == KW_OK
+test_emmc_board.c	25	test_board	kw_mmc_hw_reset(HOST) == (BOARD_RST ? KW_OK : KW_ENOTSUP)
+test_emmc_board.c	27	test_board	mmc_count(EMMC_EV_RST_N, 0) == BOARD_RST
+test_emmc_board.c	32	test_board	kw_emmc_write(HOST, USER, at, mmc_buf + odd, blocks) == KW_OK && mmc_holds(USER, at, blocks, i)
+test_emmc_board.c	34	test_board	kw_emmc_read(HOST, USER, at, mmc_back + 4u - odd, blocks) == KW_OK && mmc_same(mmc_back + 4u - odd, blocks, i)
+test_emmc_board.c	35	test_board	mmc_back[3u - odd] == 0x5Au && mmc_back[blocks * 512u + 4u - odd] == 0x5Au
+test_emmc_board.c	38	test_board	(mmc_hw_dma_blocks() != 0u) == (KW_CFG_MMC_DMA != 0)
+test_emmc_board.c	41	test_board	kw_part_write(fs, 16, mmc_buf, 8) == KW_OK
+test_emmc_board.c	43	test_board	kw_part_read(fs, 16, mmc_back, 8) == KW_OK && mmc_same(mmc_back, 8, 77) && mmc_card.fault.rd_crc_block == -1 && mmc_sound()
+test_emmc_board.c	44	test_board	kw_pm_suspend() == KW_OK && mmc_card.hz == 0u && !mmc_hw_running() && kw_pm_resume() == 0 && mmc_sound()
+test_emmc_board.c	45	test_board	kw_part_read(fs, 16, mmc_back, 8) == KW_OK && mmc_same(mmc_back, 8, 77)
+test_emmc_board.c	46	test_board	kw_storage_sync_all() == KW_OK && kw_part_read(fs, 16, mmc_back, 8) == KW_ENODEV
+test_emmc_board.c	47	test_board	kw_emmc_restart(HOST) == KW_OK && kw_part_read(fs, 16, mmc_back, 8) == KW_OK && mmc_same(mmc_back, 8, 77) && mmc_sound()
+test_emmc_none.c	26	main	kw_dev_init(0) == 0
+test_emmc_none.c	28	main	kw_dev_init(1) == 0 && kw_storage_sync_all() == KW_OK && kw_part_find(8) == NULL
+test_emmc_none.c	29	main	kw_sim_violations == 0u && kw_sim_dma_live() == 0u
+test_mmc_sweep.c	37	prepare	mmc_start('A') == KW_DEV_READY
+test_mmc_sweep.c	106	sweep	run(job) == KW_OK && places > 10u && places < PLACES
+test_mmc_sweep.c	130	sweep	bad == 0u && failed >= tried / 2u
+test_mmc_sweep.c	144	test_late_interrupt	mmc_start('A') == KW_DEV_READY
+test_mmc_sweep.c	149	test_late_interrupt	kw_emmc_write(HOST, USER, 40, mmc_buf + odd, 2) == KW_OK && mmc_holds(USER, 40, 2, n)
+test_mmc_sweep.c	150	test_late_interrupt	kw_emmc_read(HOST, USER, 40, mmc_back + odd, 2) == KW_OK && mmc_same(mmc_back + odd, 2, n)
+test_mmc_sweep.c	153	test_late_interrupt	mmc_sound() && mmc_card.commands[25] == 2u * (SWEEP_DELAYS + 1u) && mmc_card.commands[0] == 0u
+test_dwcmshc.c	45	boot	kw_dev_init(0) == 0
+test_dwcmshc.c	48	boot	kw_dev_init(1) <= 1 && !kw_dev_is_ready(HOST)
+test_dwcmshc.c	50	boot	kw_dev_init(1) == 0 && !kw_dev_is_ready(HOST)
+test_dwcmshc.c	52	boot	sdhci_clocks() == 0u && kw_sim_dma_live() == 0u
+test_dwcmshc.c	59	boot	kw_clk_enable(&cfg.res.clk) == KW_OK && kw_clk_enable(&cfg.clk_core) == KW_OK
+test_dwcmshc.c	72	up	dwcmshc_hw_init(&dev) == KW_OK
+test_dwcmshc.c	78	attached	sdhci_walk(&dev, 52000000, 8, KW_MMC_TIMING_HS) == KW_OK && (last.resp[0] >> 9 & 15u) == EMMC_TRAN
+test_dwcmshc.c	111	test_bring_up	hw.resets[0] == 2u && d->base_hz == OSC_HZ && d->vendor == 0x500u && d->host.actual_hz == 0u
+test_dwcmshc.c	113	test_bring_up	caps == 0x027F0033u
+test_dwcmshc.c	114	test_bring_up	kw_reg_read8(BASE + SDH_PWR) == 0x0Fu && kw_reg_read8(BASE + SDH_TOUT) == 0x0Eu && kw_reg_read8(BASE + SDH_HC1) == 0u
+test_dwcmshc.c	115	test_bring_up	kw_reg_read16(BASE + SDH_CLK) == 0u && idle()
+test_dwcmshc.c	118	test_bring_up	sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK
+test_dwcmshc.c	120	test_bring_up	nwrote == 4u && wrote[0] == 0u && wrote[1] == 0u && wrote[2] == 0xFA01u && wrote[3] == 0xFA05u
+test_dwcmshc.c	121	test_bring_up	d->host.actual_hz == 400000u && dwcmshc_model_sd_hz(&hw) == 400000u
+test_dwcmshc.c	123	test_bring_up	dwcmshc_hw_init(&dev) == KW_OK && d->host.actual_hz == 0u && dwcmshc_model_sd_hz(&hw) == 0u && idle()
+test_dwcmshc.c	132	test_no_controller	dwcmshc_hw_init(&dev) == KW_ENODEV
+test_dwcmshc.c	134	test_no_controller	dwcmshc_hw_init(&dev) == KW_ENODEV
+test_dwcmshc.c	137	test_no_controller	dwcmshc_hw_init(&dev) == KW_ETIMEOUT
+test_dwcmshc.c	138	test_no_controller	kw_reg_read8(BASE + SDH_PWR) == 0u
+test_dwcmshc.c	167	test_command_words	hw.nlog == sizeof walk / sizeof walk[0]
+test_dwcmshc.c	169	test_command_words	hw.log[i].xfer == (uint32_t)walk[i] << 16
+test_dwcmshc.c	173	test_command_words	sdhci_data(&dev, t[i].opcode, t[i].arg, t[i].flags, in, 1) == KW_OK && last.err == 0u
+test_dwcmshc.c	175	test_command_words	hw.nlog == n + 1u && hw.log[n].xfer == ((uint32_t)t[i].cmd << 16 | mode) && hw.log[n].arg == t[i].arg
+test_dwcmshc.c	176	test_command_words	hw.log[n].nie == 0x0033u && hw.log[n].nsig == 0x0033u && hw.log[n].esig == hw.log[n].eie
+test_dwcmshc.c	177	test_command_words	hw.log[n].eie == (data == KW_MMC_DATA_WRITE ? 0x026Fu : 0x027Fu)
+test_dwcmshc.c	178	test_command_words	idle()
+test_dwcmshc.c	185	test_command_words	sdhci_blocks(&dev, KW_MMC_DATA_WRITE, 8, out, 3) == KW_OK
+test_dwcmshc.c	187	test_command_words	sdhci_blocks(&dev, KW_MMC_DATA_READ, 8, in, 3) == KW_OK && sdhci_same(in, 3, 1)
+test_dwcmshc.c	188	test_command_words	hw.log[n - 1u].xfer == 0x193A0022u && hw.log[n + 1u].xfer == 0x123A0032u
+test_dwcmshc.c	189	test_command_words	hw.log[n + 1u].blksz == 512u && hw.log[n + 1u].blkcnt == 3u
+test_dwcmshc.c	203	test_long_response	sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK
+test_dwcmshc.c	204	test_long_response	sdhci_cmd(&dev, 0, 0, KW_MMC_F_INIT) == KW_OK
+test_dwcmshc.c	205	test_long_response	sdhci_cmd(&dev, 1, 0x40FF8080u, KW_MMC_RSP_R3) == KW_OK && last.resp[0] == 0xC0FF8080u
+test_dwcmshc.c	206	test_long_response	sdhci_cmd(&dev, 2, 0, KW_MMC_RSP_R2) == KW_OK
+test_dwcmshc.c	207	test_long_response	(last.resp[0] ^ emmc_card_cid(&card)[0]) >> 8 == 0u
+test_dwcmshc.c	208	test_long_response	memcmp(&last.resp[1], emmc_card_cid(&card) + 1, 12) == 0
+test_dwcmshc.c	209	test_long_response	sdhci_cmd(&dev, 3, RCA, R1) == KW_OK && sdhci_cmd(&dev, 9, RCA, KW_MMC_RSP_R2) == KW_OK
+test_dwcmshc.c	210	test_long_response	(last.resp[0] ^ emmc_card_csd(&card)[0]) >> 8 == 0u && memcmp(&last.resp[1], emmc_card_csd(&card) + 1, 12) == 0
+test_dwcmshc.c	236	test_divider	dwcmshc_hw_init(&dev) == KW_OK && d->base_hz == OSC_HZ / t[i].div
+test_dwcmshc.c	237	test_divider	sdhci_ios(&dev, t[i].hz, 1, KW_MMC_TIMING_LEGACY) == KW_OK && d->host.actual_hz == t[i].real
+test_dwcmshc.c	238	test_divider	dwcmshc_model_sd_hz(&hw) == t[i].real && (dwcmshc_model_get(&hw, SDH_CLK, 2) & ~SDH_CLK_STABLE) == t[i].reg
+test_dwcmshc.c	242	test_divider	sdhci_ios(&dev, 97000, 1, KW_MMC_TIMING_LEGACY) == KW_EINVAL
+test_dwcmshc.c	243	test_divider	d->host.actual_hz == 0u && dwcmshc_model_sd_hz(&hw) == 0u
+test_dwcmshc.c	244	test_divider	sdhci_ios(&dev, 98000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && d->host.actual_hz <= 98000u
+test_dwcmshc.c	245	test_divider	sdhci_ios(&dev, 0, 1, KW_MMC_TIMING_LEGACY) == KW_OK && d->host.actual_hz == 0u && dwcmshc_model_sd_hz(&hw) == 0u
+test_dwcmshc.c	246	test_divider	kw_mmc_set_ios(&dev, &off) == KW_OK && kw_reg_read8(BASE + SDH_PWR) == 0u && kw_reg_read16(BASE + SDH_CLK) == 0u
+test_dwcmshc.c	247	test_divider	sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && kw_reg_read8(BASE + SDH_PWR) == cfg.power_ctl
+test_dwcmshc.c	248	test_divider	dwcmshc_model_sd_hz(&hw) == 400000u
+test_dwcmshc.c	251	test_divider	sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_ETIMEOUT && d->host.actual_hz == 0u
+test_dwcmshc.c	252	test_divider	(kw_reg_read16(BASE + SDH_CLK) & SDH_CLK_SD_EN) == 0u
+test_dwcmshc.c	255	test_divider	dwcmshc_hw_init(&dev) == KW_EINVAL
+test_dwcmshc.c	264	test_clock_of_the_chip	dwcmshc_hw_init(&dev) == KW_OK
+test_dwcmshc.c	266	test_clock_of_the_chip	sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK
+test_dwcmshc.c	268	test_clock_of_the_chip	nwrote == 5u && wrote[2] == 0xFA01u && wrote[3] == 0xFA09u && wrote[4] == 0xFA0Du
+test_dwcmshc.c	269	test_clock_of_the_chip	sdhci_walk(&dev, 52000000, 8, KW_MMC_TIMING_HS) == KW_OK
+test_dwcmshc.c	274	test_clock_of_the_chip	dwcmshc_hw_init(&dev) == KW_OK
+test_dwcmshc.c	275	test_clock_of_the_chip	sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && d->host.actual_hz == 400000u
+test_dwcmshc.c	276	test_clock_of_the_chip	clk_reg_model_get(&clk, 0x04) == 499u && (kw_reg_read16(BASE + SDH_CLK) & 0xFFC0u) == 0u
+test_dwcmshc.c	277	test_clock_of_the_chip	sdhci_walk(&dev, 52000000, 8, KW_MMC_TIMING_HS) == KW_OK && d->host.actual_hz == 50000000u
+test_dwcmshc.c	278	test_clock_of_the_chip	clk_reg_model_get(&clk, 0x04) == 3u && dwcmshc_model_sd_hz(&hw) == 50000000u
+test_dwcmshc.c	279	test_clock_of_the_chip	sdhci_ios(&dev, 100000, 1, KW_MMC_TIMING_LEGACY) == KW_EINVAL && d->host.actual_hz == 0u
+test_dwcmshc.c	295	test_vendor_area	dwcmshc_hw_init(&dev) == KW_OK && hw.vendor_writes == 0u
+test_dwcmshc.c	297	test_vendor_area	dwcmshc_model_get(&hw, 0x52C, 2) == 0x0001u && hw.vendor_writes == 2u
+test_dwcmshc.c	300	test_vendor_area	sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && kw_mmc_hw_reset(&dev) == KW_OK
+test_dwcmshc.c	302	test_vendor_area	nwrote == 3u && wrote[0] == 0x000Du && wrote[1] == 0x0009u && wrote[2] == 0x000Du && hw.rst_pulses == 1u
+test_dwcmshc.c	303	test_vendor_area	sdhci_cmd(&dev, 0, 0, KW_MMC_F_INIT) == KW_OK && card.log[card.nlog - 2u].what == EMMC_EV_RST_N
+test_dwcmshc.c	305	test_vendor_area	kw_mmc_hw_reset(&dev) == KW_ENOTSUP && hw.rst_pulses == 1u
+test_dwcmshc.c	309	test_vendor_area	dwcmshc_hw_init(&dev) == KW_OK && d->vendor == 0x180u && dwcmshc_model_get(&hw, 0x1AC, 2) == 0x0001u
+test_dwcmshc.c	310	test_vendor_area	sdhci_walk(&dev, 52000000, 8, KW_MMC_TIMING_HS) == KW_OK
+test_dwcmshc.c	314	test_vendor_area	dwcmshc_hw_init(&dev) == KW_OK && d->vendor == 0u && hw.vendor_writes == 0u && kw_mmc_hw_reset(&dev) == KW_ENOTSUP
+test_dwcmshc.c	315	test_vendor_area	sdhci_walk(&dev, 52000000, 8, KW_MMC_TIMING_HS) == KW_OK
+test_dwcmshc.c	320	test_vendor_area	dwcmshc_hw_init(&dev) == KW_OK && d->vendor == 0x500u && dwcmshc_model_get(&hw, 0x52C, 2) == 0x0001u
+test_dwcmshc.c	331	test_card_detect	sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK
+test_dwcmshc.c	333	test_card_detect	sdhci_cmd(&dev, 0, 0, KW_MMC_F_INIT) == KW_ETIMEOUT && last.err == KW_MMC_ERR_HOST
+test_dwcmshc.c	334	test_card_detect	kw_sim_time_us() - t >= 10000u && kw_sim_time_us() - t < 11000u && idle() && card.commands[0] == 0u
+test_dwcmshc.c	337	test_card_detect	dwcmshc_hw_init(&dev) == KW_OK && kw_reg_read8(BASE + SDH_HC1) == 0xC0u
+test_dwcmshc.c	338	test_card_detect	sdhci_walk(&dev, 52000000, 8, KW_MMC_TIMING_HS) == KW_OK && kw_reg_read8(BASE + SDH_HC1) == 0xE4u
+test_dwcmshc.c	352	test_inhibit	sdhci_cmd(&dev, 13, RCA, R1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_HOST && last.resp[0] == 0u
+test_dwcmshc.c	353	test_inhibit	kw_sim_time_us() - t >= 10000u && hw.nlog == n && hw.resets[1] == 1u && hw.resets[2] == 1u
+test_dwcmshc.c	354	test_inhibit	d->host.irq_lock.locked == 0u
+test_dwcmshc.c	356	test_inhibit	sdhci_cmd(&dev, 13, RCA, R1) == KW_OK && idle()
+test_dwcmshc.c	363	test_inhibit	(kw_reg_read32(BASE + SDH_PSTATE) & 3u) == SDH_PS_INHIBIT_DAT && kw_mmc_card_busy(&dev) == 1
+test_dwcmshc.c	366	test_inhibit	sdhci_cmd(&dev, 13, RCA, R1) == KW_OK && kw_sim_time_us() - t < 100u
+test_dwcmshc.c	367	test_inhibit	sdhci_blocks(&dev, KW_MMC_DATA_READ, 0, in, 1) == KW_OK && kw_sim_time_us() - t > 4000u
+test_dwcmshc.c	368	test_inhibit	kw_mmc_card_busy(&dev) == 0
+test_dwcmshc.c	395	test_errors	sdhci_blocks(&dev, KW_MMC_DATA_READ, 0, in, 1) == t[i].r && last.err == t[i].err
+test_dwcmshc.c	397	test_errors	last.resp[0] == (t[i].cmd != 0u ? 0u : 0x00000900u)
+test_dwcmshc.c	398	test_errors	hw.resets[1] == 1u && hw.resets[2] == 1u && idle()
+test_dwcmshc.c	400	test_errors	sdhci_blocks(&dev, KW_MMC_DATA_READ, 0, in, 1) == KW_OK && last.err == 0u
+test_dwcmshc.c	407	test_errors	sdhci_cmd(&dev, 13, RCA, R1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_RSP_TIMEOUT && last.resp[0] == 0u && idle()
+test_dwcmshc.c	409	test_errors	sdhci_cmd(&dev, 13, RCA, R1) == KW_EIO && last.err == KW_MMC_ERR_RSP_CRC && last.resp[0] == 0u && idle()
+test_dwcmshc.c	410	test_errors	sdhci_cmd(&dev, 9, RCA, KW_MMC_RSP_R2) == KW_ETIMEOUT
+test_dwcmshc.c	411	test_errors	sdhci_cmd(&dev, 13, RCA, KW_MMC_RSP_R2) == KW_EIO && last.err == KW_MMC_ERR_RSP_BAD
+test_dwcmshc.c	412	test_errors	sdhci_cmd(&dev, 13, RCA, R1) == KW_OK
+test_dwcmshc.c	415	test_errors	sdhci_blocks(&dev, KW_MMC_DATA_READ, 0, in, 4) == KW_EIO && last.err == KW_MMC_ERR_DATA_CRC && idle()
+test_dwcmshc.c	418	test_errors	sdhci_blocks(&dev, KW_MMC_DATA_WRITE, 0, out, 4) == KW_EIO && last.err == KW_MMC_ERR_DATA_CRC && idle()
+test_dwcmshc.c	421	test_errors	sdhci_blocks(&dev, KW_MMC_DATA_WRITE, 0, out, 4) == KW_OK && sdhci_blocks(&dev, KW_MMC_DATA_READ, 0, in, 4) == KW_OK
+test_dwcmshc.c	422	test_errors	sdhci_same(in, 4, 9)
+test_dwcmshc.c	425	test_errors	sdhci_blocks(&dev, KW_MMC_DATA_READ, 0, in, 4) == KW_OK && last.err == 0u
+test_dwcmshc.c	429	test_errors	sdhci_blocks(&dev, KW_MMC_DATA_READ, 0, in, 1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_HOST
+test_dwcmshc.c	430	test_errors	last.resp[0] == 0x900u && idle()
+test_dwcmshc.c	446	test_arguments	sdhci_data(&dev, 17, 0, t[i].flags, in, t[i].blocks) == KW_EINVAL
+test_dwcmshc.c	447	test_arguments	hw.nlog == n
+test_dwcmshc.c	449	test_arguments	kw_mmc_set_ios(&dev, &wide) == KW_EINVAL && dwcmshc_model_sd_hz(&hw) == 50000000u
+test_dwcmshc.c	457	test_stray_interrupt	kw_drv_dwcmshc.isr(&dev) == 0
+test_dwcmshc.c	460	test_stray_interrupt	kw_reg_read16(BASE + SDH_EIS) == 1u
+test_dwcmshc.c	461	test_stray_interrupt	kw_drv_dwcmshc.isr(&dev) == 1 && kw_reg_read16(BASE + SDH_EIS) == 0u && kw_drv_dwcmshc.isr(&dev) == 0
+test_dwcmshc.c	474	test_polled_data	sdhci_walk(&dev, 52000000, width[k], KW_MMC_TIMING_HS) == KW_OK
+test_dwcmshc.c	475	test_polled_data	(dwcmshc_model_get(&hw, SDH_HC1, 1) & 0x26u) == (width[k] == 8u ? 0x24u : width[k] == 4u ? 0x06u : 0x04u)
+test_dwcmshc.c	476	test_polled_data	(dwcmshc_model_get(&hw, SDH_HC2, 2) & 7u) == 1u
+test_dwcmshc.c	480	test_polled_data	sdhci_blocks(&dev, KW_MMC_DATA_WRITE, 100u * i, out + 1, blocks[i]) == KW_OK
+test_dwcmshc.c	481	test_polled_data	sdhci_same(out + 1, blocks[i], i + k)
+test_dwcmshc.c	482	test_polled_data	sdhci_blocks(&dev, KW_MMC_DATA_READ, 100u * i, in + 3, blocks[i]) == KW_OK
+test_dwcmshc.c	483	test_polled_data	sdhci_same(in + 3, blocks[i], i + k)
+test_dwcmshc.c	484	test_polled_data	in[2] == 0u && in[3u + blocks[i] * 512u] == 0u
+test_dwcmshc.c	488	test_polled_data	kw_stub_isr_count() == 0u && kw_drv_irq_missed == 0u
+test_dwcmshc.c	498	ready	kw_dev_init(0) == 0
+test_dwcmshc.c	500	ready	kw_dev_init(1) == 0 && kw_dev_is_ready(HOST)
+test_dwcmshc.c	509	test_attached	hw.log[0].xfer == 0u && hw.log[0].nie == 0x0033u && hw.log[0].eie == 0x027Fu && hw.log[0].sd_hz <= 400000u
+test_dwcmshc.c	510	test_attached	kw_emmc_get_info(HOST, &info) == KW_OK && info.bus_width == 8u && info.timing == KW_MMC_TIMING_HS
+test_dwcmshc.c	511	test_attached	info.clock_hz == 50000000u && dwcmshc_model_sd_hz(&hw) == 50000000u
+test_dwcmshc.c	512	test_attached	(info.cid[0] ^ emmc_card_cid(&card)[0]) >> 8 == 0u && (info.cid[0] & 0xFFu) == 0u
+test_dwcmshc.c	513	test_attached	memcmp(&info.cid[1], emmc_card_cid(&card) + 1, 12) == 0
+test_dwcmshc.c	514	test_attached	sdhci_violations() == 0u
+test_dwcmshc.c	526	test_attached_slow_write	kw_emmc_write(HOST, KW_EMMC_AREA_USER, 5, out, 1) == KW_OK && kw_sim_time_us() - t >= 3000000u
+test_dwcmshc.c	527	test_attached_slow_write	card.commands[24] + card.commands[25] == 1u
+test_dwcmshc.c	529	test_attached_slow_write	kw_emmc_read(HOST, KW_EMMC_AREA_USER, 5, in, 1) == KW_OK && sdhci_same(in, 1, 3)
+test_dwcmshc.c	530	test_attached_slow_write	sdhci_violations() == 0u
+test_dwcmshc.c	541	test_attached_no_interrupt	kw_emmc_read(HOST, KW_EMMC_AREA_USER, 0, in, 4) == KW_ETIMEOUT && kw_sim_time_us() - t >= 1400000u
+test_dwcmshc.c	542	test_attached_no_interrupt	idle() && kw_sim_violations == 0u
+test_dwcmshc.c	550	test_attached_data	kw_emmc_write(HOST, KW_EMMC_AREA_USER, 1000, out + 1, 256) == KW_OK
+test_dwcmshc.c	551	test_attached_data	kw_emmc_read(HOST, KW_EMMC_AREA_USER, 1000, in, 256) == KW_OK && sdhci_same(in, 256, 4)
+test_dwcmshc.c	552	test_attached_data	sdhci_violations() == 0u
+test_dwcmshc.c	560	test_attached_power	kw_emmc_write(HOST, KW_EMMC_AREA_USER, 7, out, 2) == KW_OK
+test_dwcmshc.c	561	test_attached_power	kw_pm_suspend() == KW_OK && sdhci_clocks() == 0u && dwcmshc_model_sd_hz(&hw) == 0u
+test_dwcmshc.c	562	test_attached_power	kw_emmc_read(HOST, KW_EMMC_AREA_USER, 7, in, 2) == KW_ENODEV
+test_dwcmshc.c	563	test_attached_power	kw_pm_resume() == 0 && sdhci_clocks() == 3u
+test_dwcmshc.c	564	test_attached_power	kw_emmc_read(HOST, KW_EMMC_AREA_USER, 7, in, 2) == KW_OK && sdhci_same(in, 2, 5)
+test_dwcmshc.c	565	test_attached_power	sdhci_violations() == 0u
+test_dwcmshc.c	580	test_attached_contexts	r == KW_EISR && q == KW_EISR && hw.nlog == n && d->host.card.state == KW_EMMC_ST_READY
+test_dwcmshc.c	581	test_attached_contexts	kw_emmc_read(HOST, KW_EMMC_AREA_USER, 0, in, 1) == KW_OK && sdhci_violations() == 0u
+test_dwcmshc_line.c	75	boot	kw_dev_init(0) == 0
+test_dwcmshc_line.c	83	ready	errors == 0u && kw_dev_is_ready(HOST) && d->host.card.state == KW_EMMC_ST_READY
+test_dwcmshc_line.c	118	test_probe	d->host.f_max == 52000000u && d->host.max_blocks == 256u && cfg->bus_width == 8u
+test_dwcmshc_line.c	119	test_probe	d->host.caps == (KW_MMC_CAP_4BIT | KW_MMC_CAP_8BIT | KW_MMC_CAP_HS | KW_MMC_CAP_HW_RESET | (DMA ? KW_MMC_CAP_DMA : 0u))
+test_dwcmshc_line.c	120	test_probe	hw.log[0].xfer == 0u && hw.log[0].sd_hz == 400000u && hw.log[0].eie == 0x027Fu
+test_dwcmshc_line.c	121	test_probe	d->host.actual_hz == 50000000u && dwcmshc_model_sd_hz(&hw) == 50000000u && sdhci_clocks() == 3u
+test_dwcmshc_line.c	122	test_probe	memcmp(ext_csd + 212, emmc_card_ext_csd(&card) + 212, 4) == 0
+test_dwcmshc_line.c	123	test_probe	kw_stub_isr_count() == 0u && attaches == 1u && idle()
+test_dwcmshc_line.c	124	test_probe	(hw.dma_blocks == 1u) == (DMA == 1u)
+test_dwcmshc_line.c	133	test_failed_probe	errors == 0u && !kw_dev_is_ready(HOST) && sdhci_clocks() == 0u && d->state == 0u
+test_dwcmshc_line.c	135	test_failed_probe	errors == 1u && !kw_dev_is_ready(HOST) && sdhci_clocks() == 0u && d->state == 0u
+test_dwcmshc_line.c	137	test_failed_probe	errors == 0u && attaches == 0u && sdhci_clocks() == 0u && d->state == 0u
+test_dwcmshc_line.c	138	test_failed_probe	sdhci_violations() == 0u && kw_sim_dma_live() == 0u
+test_dwcmshc_line.c	171	test_transfers	locked_blocks(KW_MMC_DATA_WRITE, 64, out_mem + odd, n) == KW_OK && idle()
+test_dwcmshc_line.c	172	test_transfers	sdhci_same(out_mem + odd, n, i + odd)
+test_dwcmshc_line.c	173	test_transfers	locked_blocks(KW_MMC_DATA_READ, 64, in_mem + odd, n) == KW_OK && idle() && sdhci_same(in_mem + odd, n, i + odd)
+test_dwcmshc_line.c	174	test_transfers	(odd == 0u || in_mem[0] == 0x55u) && in_mem[n * 512u + odd] == 0x55u
+test_dwcmshc_line.c	175	test_transfers	DMA && !odd ? hw.dma_blocks == 2u * n && hw.pio_blocks == 0u : hw.dma_blocks == 0u && hw.pio_blocks == 2u * n
+test_dwcmshc_line.c	177	test_transfers	kw_stub_isr_count() > irqs && kw_stub_isr_count() - irqs <= (DMA && !odd ? 8u : 2u * n + 8u)
+test_dwcmshc_line.c	178	test_transfers	hw.log[log + (n > 1u)].nie == (DMA && !odd ? 0x0003u : 0x0033u)
+test_dwcmshc_line.c	181	test_transfers	most <= 128u && kw_drv_irq_missed == 0u
+test_dwcmshc_line.c	199	test_slow_handler	locked_blocks(KW_MMC_DATA_WRITE, 20, out_mem + 1, 8) == KW_OK && idle()
+test_dwcmshc_line.c	200	test_slow_handler	locked_blocks(KW_MMC_DATA_READ, 20, in_mem + 1, 8) == KW_OK && idle() && sdhci_same(in_mem + 1, 8, 6)
+test_dwcmshc_line.c	202	test_slow_handler	kw_drv_irq_missed == 0u
+test_dwcmshc_line.c	222	test_slow_device	locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem + i, 1) == KW_OK && last.err == 0u
+test_dwcmshc_line.c	223	test_slow_device	kw_sim_time_us() - t >= 3000000u && kw_sim_time_us() - t < 3010000u && kw_mmc_card_busy(HOST) == 0
+test_dwcmshc_line.c	224	test_slow_device	hw.log[hw.nlog - 1u].eie == 0x026Fu
+test_dwcmshc_line.c	230	test_slow_device	locked_blocks(KW_MMC_DATA_READ, 3, in_mem + i, 1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_DATA_TIMEOUT
+test_dwcmshc_line.c	231	test_slow_device	kw_sim_time_us() - t >= tout && kw_sim_time_us() - t < tout + 5000u && (last.resp[0] & 0x80000000u) != 0u
+test_dwcmshc_line.c	232	test_slow_device	hw.log[hw.nlog - 1u].eie == 0x027Fu && idle()
+test_dwcmshc_line.c	235	test_slow_device	locked_blocks(KW_MMC_DATA_READ, 3, in_mem + i, 1) == KW_OK && sdhci_same(in_mem + i, 1, 7)
+test_dwcmshc_line.c	249	test_stuck_device	locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem, 1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_HOST && idle()
+test_dwcmshc_line.c	250	test_stuck_device	kw_sim_time_us() - t >= 60000u && kw_sim_time_us() - t < 65000u && kw_mmc_card_busy(HOST) == 1
+test_dwcmshc_line.c	251	test_stuck_device	kw_emmc_attach(HOST) == KW_OK && kw_mmc_card_busy(HOST) == 0
+test_dwcmshc_line.c	252	test_stuck_device	locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem, 1) == KW_OK
+test_dwcmshc_line.c	266	test_no_interrupt	kw_mmc_host_lock(HOST) == KW_OK
+test_dwcmshc_line.c	267	test_no_interrupt	sdhci_data(HOST, 17, 0, R1 | KW_MMC_DATA_READ, in_mem, 1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_HOST
+test_dwcmshc_line.c	268	test_no_interrupt	kw_sim_time_us() - t >= 40000u && kw_sim_time_us() - t < 45000u && idle()
+test_dwcmshc_line.c	271	test_no_interrupt	sdhci_cmd(HOST, 13, RCA, R1) == KW_OK && kw_drv_irq_missed == 1u && last.resp[0] == 0x900u && idle()
+test_dwcmshc_line.c	273	test_no_interrupt	kw_arch_irq_enable(LINE, 2) == KW_OK
+test_dwcmshc_line.c	275	test_no_interrupt	locked_blocks(KW_MMC_DATA_READ, 0, in_mem, 4) == KW_OK && kw_drv_irq_missed == 1u
+test_dwcmshc_line.c	300	test_errors	kw_mmc_host_lock(HOST) == KW_OK
+test_dwcmshc_line.c	305	test_errors	sdhci_blocks(HOST, KW_MMC_DATA_READ, 0, in_mem + odd, 4) == t[i].r && last.err == t[i].err && idle()
+test_dwcmshc_line.c	307	test_errors	live_at_reset == (DMA && !odd ? 2u : DMA) && kw_sim_dma_live() == DMA
+test_dwcmshc_line.c	309	test_errors	sdhci_blocks(HOST, KW_MMC_DATA_READ, 0, in_mem + odd, 4) == KW_OK
+test_dwcmshc_line.c	311	test_errors	kw_drv_irq_missed == 0u
+test_dwcmshc_line.c	324	test_dma	hw.dma_blocks == 0u && (dwcmshc_model_get(&hw, SDH_HC1, 1) & SDH_HC1_ADMA2) == 0u
+test_dwcmshc_line.c	328	test_dma	locked_blocks(KW_MMC_DATA_READ, 0, in_mem, 256) == KW_OK
+test_dwcmshc_line.c	329	test_dma	hw.log[n + 1u].xfer == 0x123A0031u && hw.log[n + 1u].blkcnt == 256u
+test_dwcmshc_line.c	330	test_dma	hw.ndesc == 3u && hw.desc[0][0] == 0xFE000021u && hw.desc[1][0] == 0xFE000021u && hw.desc[2][0] == 0x04000023u
+test_dwcmshc_line.c	331	test_dma	hw.desc[1][1] == hw.desc[0][1] + 127u * 512u && hw.desc[2][1] == hw.desc[0][1] + 254u * 512u
+test_dwcmshc_line.c	333	test_dma	locked_blocks(KW_MMC_DATA_WRITE, 0, out_mem, 1) == KW_OK
+test_dwcmshc_line.c	334	test_dma	hw.log[n].xfer == 0x183A0001u && hw.ndesc == 1u && hw.desc[0][0] == 0x02000023u
+test_dwcmshc_line.c	338	test_dma	kw_dev_is_ready(HOST) && (d->host.caps & KW_MMC_CAP_DMA) == 0u && kw_sim_dma_live() == 0u
+test_dwcmshc_line.c	339	test_dma	locked_blocks(KW_MMC_DATA_READ, 0, in_mem, 8) == KW_OK && hw.dma_blocks == 0u && sdhci_violations() == 0u
+test_dwcmshc_line.c	349	test_power	locked_blocks(KW_MMC_DATA_WRITE, 9, out_mem, 4) == KW_OK
+test_dwcmshc_line.c	351	test_power	kw_pm_suspend() == KW_OK && !kw_dev_is_ready(HOST) && parked == i + 1u
+test_dwcmshc_line.c	353	test_power	kw_sim_dma_live() == DMA
+test_dwcmshc_line.c	354	test_power	kw_pm_resume() == 0 && kw_dev_is_ready(HOST) && sdhci_clocks() == 3u && attaches == i + 2u
+test_dwcmshc_line.c	355	test_power	locked_blocks(KW_MMC_DATA_READ, 9, in_mem, 4) == KW_OK && sdhci_same(in_mem, 4, 2)
+test_dwcmshc_line.c	360	test_power	kw_pm_suspend() == KW_EIO && kw_dev_is_ready(HOST) && sdhci_clocks() == 3u
+test_dwcmshc_line.c	361	test_power	locked_blocks(KW_MMC_DATA_READ, 9, in_mem, 4) == KW_OK && sdhci_same(in_mem, 4, 2)
+test_dwcmshc_line.c	364	test_power	kw_pm_suspend() == KW_OK
+test_dwcmshc_line.c	366	test_power	kw_pm_resume() == 1 && !kw_dev_is_ready(HOST) && sdhci_clocks() == 0u && kw_sim_dma_live() == 0u
+test_dwcmshc_line.c	368	test_power	sdhci_clocks() == 0u && kw_sim_dma_live() == 0u && d->state == 0u && d->host.lock.owner == NULL
+test_dwcmshc_line.c	370	test_power	kw_drv_dwcmshc.probe(HOST) == KW_OK && sdhci_clocks() == 3u
+test_dwcmshc_line.c	373	test_power	sdhci_clocks() == 0u && kw_sim_dma_live() == 0u && d->state == 0u && d->host.lock.owner == NULL
+test_dwcmshc_line.c	374	test_power	parked == 5u && sdhci_violations() == 0u

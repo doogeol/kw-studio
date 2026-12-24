@@ -87,6 +87,7 @@ struct emmc_card {
     struct emmc_card_event log[EMMC_LOG_MAX];   /* the first events since emmc_card_log_clear(), oldest first */
     uint32_t nlog;                  /* events since then, also those that found no room */
     uint32_t commands[64];          /* commands since then, by index */
+    struct emmc_card_event before;  /* hz, width, hs: the bus at that moment */
     /* ---------------------------------------------------------------------------------------------------------------- */
     const struct kw_sim_env *env;
     struct emmc_card_cfg cfg;

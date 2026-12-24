@@ -1,0 +1,4 @@
+/* A board that does not use the eMMC host of its chip. */
+&emmc {
+	status = "disabled";
+};

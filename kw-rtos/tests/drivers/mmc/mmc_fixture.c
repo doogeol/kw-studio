@@ -1,8 +1,9 @@
 /* See mmc_fixture.h. */
+#include "fake_mmc.h"
 #include "mmc_fixture.h"
 
 struct emmc_card mmc_card;
-uint8_t mmc_buf[BUF_BLOCKS * 512u + 8u], mmc_back[BUF_BLOCKS * 512u + 8u];
+uint8_t mmc_buf[BUF_BLOCKS * 512u + 8u] __attribute__((aligned(64))), mmc_back[BUF_BLOCKS * 512u + 8u] __attribute__((aligned(64)));
 static uint8_t pool[256u * EMMC_CHUNK_BYTES];
 static uint32_t good_hz;
 
@@ -48,9 +49,21 @@ static void cycle(void *arg)
 
 void mmc_power_cycle(void) { kw_sim_bus_call(cycle, NULL); }
 
+uint32_t mmc_host_irq(void)
+{
+#if KW_DT_NUM_IRQS > 0
+    uint32_t line;
+
+    for (line = 0; line < KW_DT_NUM_IRQS; line++)
+        if (kw_irq_devs[line] == HOST)
+            return line;
+#endif
+    return 0;
+}
+
 int mmc_clean(void)
 {
-    int clean = kw_sim_violations == 0u && kw_sim_dma_live() == 0u && emmc_card_violations(&mmc_card) == 0u;
+    int clean = kw_sim_violations == 0u && kw_sim_dma_live() == mmc_hw_mapped() && emmc_card_violations(&mmc_card) == 0u;
 
     if (!clean)
         printf("  violation: %s | %s\n", kw_sim_last_violation(), mmc_card.what != NULL ? mmc_card.what : "none of the device");
@@ -63,12 +76,19 @@ void mmc_power_on(char part)
     uint32_t i;
 
     CHECK(mmc_clean());
+    if (mmc_host_irq() != 0u)
+        kw_arch_irq_disable(mmc_host_irq());
+    if (H->f_max != 0u) {                               /* it was probed. A device that is still busy may not like its end */
+        HOST->drv->remove(HOST);
+        CHECK(!mmc_hw_running() && kw_sim_dma_live() == 0u && H->lock.owner == NULL);
+    }
     kw_sim_violations = 0;
     mmc_fault_on(0, 0, 0, 0);
     for (i = 0; i < 2u; i++)
         memset(hosts[i]->state, 0, sizeof *hosts[i]->state);
     kw_sim_bus_call(new_card, &part);
     mmc_hw_power_on();
+    memset(NO_CARD->data, 0, sizeof(struct fake_mmc_data));
 }
 
 int mmc_probe(void)
@@ -116,16 +136,44 @@ int mmc_sound(void)
 /* ---- log ---- */
 #define TEXT (EMMC_LOG_MAX * 24u)
 
+static size_t put_bus(char *at, uint32_t hz, uint32_t width, uint32_t hs)
+{
+    return (size_t)(hz == 0u ? snprintf(at, 24, "B0") : snprintf(at, 24, "B%u/%u/%u", hz, width, hs));
+}
+
+/* Leaves only real changes of the bus in a text of events. */
+static void changes(char *text)
+{
+    char last[40], word[40];
+    const char *from = text;
+    int n;
+
+    (void)put_bus(last, mmc_card.before.hz, mmc_card.before.width, mmc_card.before.hs);
+    if (!mmc_hw_timing() && strchr(last, '/') != NULL)
+        *strrchr(last, '/') = 0;
+    for (*word = 0; sscanf(from, "%39s%n", word, &n) == 1; ) {
+        from += n;
+        if (*word == 'B') {
+            if (!mmc_hw_timing() && strchr(word, '/') != NULL)
+                *strrchr(word, '/') = 0;
+            if (strcmp(word, last) == 0)
+                continue;
+            strcpy(last, word);
+        }
+        memmove(text, word, strlen(word));      /* never longer than what was read */
+        text += strlen(word);
+        *text++ = ' ';
+    }
+    *text = 0;
+}
+
 int mmc_logged(const char *want)
 {
     static char text[TEXT], asked[TEXT];
-    const struct emmc_card_event *bus = NULL;
-    static struct emmc_card_event log[EMMC_LOG_MAX];
-    int resets = strchr(want, 'R') != NULL;
+    int resets = strchr(want, 'R') != NULL, same;
     size_t at = 0;
+    uint32_t i, k;
     char *end;
-    uint32_t i, n = 0;
-    int same;
 
     for (; *want != 0 && at < TEXT - 24u; ) {
         if (*want == 'B' && (at == 0u || asked[at - 1u] == ' ')) {
@@ -137,34 +185,26 @@ int mmc_logged(const char *want)
             asked[at++] = *want++;
         }
     }
-    asked[at] = 0;
-    at = 0;
-    text[0] = 0;
-    for (i = 0; i < mmc_card.nlog && i < EMMC_LOG_MAX; i++) {
-        if (mmc_card.log[i].what == EMMC_EV_RST_N && !resets)
-            continue;
-        if (n != 0u && log[n - 1u].what == EMMC_EV_BUS && mmc_card.log[i].what == EMMC_EV_BUS)
-            n--;                                        /* only what the next command meets */
-        log[n++] = mmc_card.log[i];
-    }
-    for (i = 0; i < n; i++) {
-        const struct emmc_card_event *e = &log[i];
-        const char *space = at != 0u ? " " : "";
+    strcpy(asked + at, " ");
+    for (i = at = 0; i < mmc_card.nlog && i < EMMC_LOG_MAX; i++) {
+        const struct emmc_card_event *e = &mmc_card.log[i];
 
-        if (e->what < 64u) {
-            at += (size_t)snprintf(text + at, TEXT - at, "%s%u:%X", space, e->what, e->arg);
-        } else if (e->what == EMMC_EV_RST_N) {
-            at += (size_t)snprintf(text + at, TEXT - at, "%sR", space);
-        } else if (e->what == EMMC_EV_POWER) {
-            at += (size_t)snprintf(text + at, TEXT - at, "%sP", space);
-        } else {
-            if (e->hz == 0u)
-                at += (size_t)snprintf(text + at, TEXT - at, "%sB0", space);
-            else if (bus == NULL || bus->hz != e->hz || bus->width != e->width || bus->hs != e->hs)
-                at += (size_t)snprintf(text + at, TEXT - at, "%sB%u/%u/%u", space, e->hz, e->width, e->hs);
-            bus = e;
-        }
+        for (k = i + 1u; k < mmc_card.nlog && k < EMMC_LOG_MAX && mmc_card.log[k].what == EMMC_EV_RST_N && !resets; k++) { }
+        if (e->what == EMMC_EV_RST_N && !resets)
+            continue;
+        if (e->what == EMMC_EV_BUS && k < mmc_card.nlog && k < EMMC_LOG_MAX && mmc_card.log[k].what == EMMC_EV_BUS)
+            continue;                                   /* only what the next command meets */
+        if (e->what == EMMC_EV_BUS)
+            at += put_bus(text + at, e->hz, e->width, e->hs);
+        else if (e->what < 64u)
+            at += (size_t)snprintf(text + at, TEXT - at, "%u:%X", e->what, e->arg);
+        else
+            text[at++] = e->what == EMMC_EV_RST_N ? 'R' : 'P';
+        text[at++] = ' ';
     }
+    text[at] = 0;
+    changes(asked);
+    changes(text);
     same = mmc_card.nlog <= EMMC_LOG_MAX && strcmp(text, asked) == 0;
     if (!same)
         printf("  want %s\n  got  %s\n", asked, text);
@@ -266,12 +306,17 @@ void mmc_run(const struct kw_test *tests, unsigned n)
 }
 
 KW_TESTS_BEGIN
-#if MMC_WITH_FS != 2
+#if MMC_SWEEP
+    KW_TEST(mmc_sweep)
+#elif MMC_WITH_FS != 2
+#if !MMC_BOARD_ONLY
     KW_TEST(emmc_core)
     KW_TEST(emmc_errors)
     KW_TEST(emmc_pm)
 #endif
-#if MMC_WITH_FS
+    KW_TEST(emmc_board)
+#endif
+#if MMC_WITH_FS && !MMC_SWEEP
     KW_TEST(emmc_fs)
 #endif
 KW_TESTS_END

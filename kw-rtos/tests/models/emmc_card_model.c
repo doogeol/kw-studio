@@ -762,6 +762,9 @@ void emmc_card_power_cycle(struct emmc_card *c, uint64_t now_us)
 void emmc_card_log_clear(struct emmc_card *c)
 {
     c->nlog = 0;
+    c->before.hz = c->hz;
+    c->before.width = c->width;
+    c->before.hs = c->hs;
     memset(c->commands, 0, sizeof c->commands);
 }
 

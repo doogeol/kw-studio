@@ -98,7 +98,7 @@ int mount(void)
 | 파일 | `kw/kw_fs.h`를 `kw_blockdev_from_partition()` 위에 |
 | 정해진 자리의 자료, 장치가 무엇이든 | `kw/storage.h` |
 | NOR의 물리 주소, 쓰기 보호, 보안 레지스터 | `kw/drivers/flash.h` ([설명](spi-flash.md)) |
-| eMMC의 모든 영역 | `kw/emmc.h` |
+| eMMC의 모든 영역 | `kw/emmc.h` ([설명](drivers/mmc.md)) |
 | 블록 장치 하나를 통째로 | `kw/drivers/block.h` |
 
 파티션 함수는 창을 검사하고 클래스를 한 번 고른 뒤 그 클래스의 함수를 부른다. 따로 표를 두지 않으므로, 드라이버까지 포인터로 뛰는 것은 아래층을 직접 부를 때와 같이 한 번이다.

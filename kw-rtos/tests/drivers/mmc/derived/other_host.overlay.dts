@@ -1,0 +1,5 @@
+/* A derived board with the other controller: the node of the first one is switched off, that of sdhci.overlay.dts is under the same
+ * alias. Comes behind the overlays of both. */
+&emmc {
+	status = "disabled";
+};

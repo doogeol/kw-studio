@@ -9,6 +9,9 @@
   kwsize.py suggest SIZE.json...                    (budget lines: measured + 3 %, rounded up to 64)
   kwsize.py report  [--md] [--skip PREFIX] [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py;
                     without the images whose name begins with PREFIX, which a note counts)
+  kwsize.py compare TABLE.md FILE.json...           (doc/SIZES.md against such files: status 1 if an image or module of a
+                    board is only in one of them, or the load or ram of one differs by more than 5 %; a small difference is
+                    left to the next target doc-sizes, and to another version of the compiler)
   kwsize.py exports ELF --exports exports.json [--without ELF] [--md] [-o FILE]
                                                     (per export group the names in the table of the image and what they
                                                     cost; --without: the same image linked with an empty table)
@@ -323,9 +326,10 @@ def text_of(md, head, table, left):
             for row in [list(head)] + table]
 
 
-def cmd_report(a):
+def size_rows(files):
+    """The rows of size.json files and of the trees that a summary.json names, and a note for each board without them."""
     rows, notes = [], []
-    for path in a.files:
+    for path in files:
         r = read_json(path)
         if not isinstance(r, dict) or 'boards' not in r:
             rows.append(read_size(path))
@@ -339,6 +343,45 @@ def cmd_report(a):
             if state != 'PASS':
                 notes.append(f'{board}: {state} {detail}'.rstrip())
             rows += map(read_size, found)
+    return rows, notes
+
+
+def cmd_compare(a):
+    documented, places = {}, None
+    for line in read_text(a.table).split('\n'):
+        cells = [c.strip() for c in line.strip('|').split('|')]
+        if cells[0] == 'board':
+            names = ('module', 'file', 'ram') if 'module' in cells else ('image', 'load', 'ram')
+            places = [cells.index(k) if k in cells else len(cells) for k in names]
+        elif places and len(cells) > 3 and not cells[0].startswith('-'):
+            try:
+                documented[cells[0].split()[0], cells[places[0]]] = [int(cells[i].split('/')[0]) for i in places[1:]]
+            except (ValueError, IndexError):
+                raise ElfError(f'{a.table}: not a table of kwsize.py report --md: {line[:80]}') from None
+    skipped = re.findall(r'(?m)^- \d+ images (\w+)[*] are not listed', read_text(a.table))
+    rows, notes = size_rows(a.files)
+    for note in notes:
+        print(note)
+    measured = {(r['board'], r.get('image') or r['module']): [r['sizes']['load' if 'image' in r else 'file'], r['sizes']['ram']]
+                for r in rows if not (r.get('image') or '').startswith(tuple(skipped) or '\0')}
+    boards, bad = {board for board, _ in measured}, 0           # a board that was not built says nothing about the table
+    for key in sorted(measured.keys() | {k for k in documented if k[0] in boards}):
+        old, new = documented.get(key), measured.get(key)
+        if not old or not new:
+            text = 'is not in the table' if new else 'is in the table and was not built'
+        elif any(abs(x - y) * 20 > max(x, y) for x, y in zip(old, new)):
+            text = f'load or file {new[0]}, ram {new[1]}; the table says {old[0]} and {old[1]}'
+        else:
+            continue
+        print(f'kwsize: error: {a.table}: {key[0]} {key[1]}: {text}', file=sys.stderr)
+        bad += 1
+    if bad:
+        print(f'kwsize: error: {a.table} is out of date: build the target doc-sizes', file=sys.stderr)
+    return 1 if bad else 0
+
+
+def cmd_report(a):
+    rows, notes = size_rows(a.files)
     if a.skip:
         kept = [r for r in rows if not (r.get('image') or '').startswith(a.skip)]
         if len(kept) < len(rows):
@@ -444,7 +487,7 @@ def cmd_exports(a):
     title = f'Exports of {name} ({cpu}): {len(keys)} of the {len(exports)} that the image has'
     head = ('group', 'owner', 'names', 'table', 'functions', 'only for modules')
     if a.md:
-        out = [f'## {title}', '', '| ' + ' | '.join(head) + ' |', '|---|---|---:|---:|---:|---:|']
+        out = ['<!-- Generated: scripts/kwsize.py exports --md (target doc-sizes). Do not edit. -->', f'# {title}', '', '| ' + ' | '.join(head) + ' |', '|---|---|---:|---:|---:|---:|']
         out += ['| ' + ' | '.join(map(str, r)) + ' |' for r in rows] + ['', *notes, '']
         out += [f'- **{group}**: ' + ', '.join(f'`{n.split()[0]}`{n[len(n.split()[0]):]}' for n in names) for group, names in lists]
     else:
@@ -490,6 +533,9 @@ def main():
     s.add_argument('--md', action='store_true')
     s.add_argument('--skip', metavar='PREFIX')
     s.add_argument('-o', dest='output')
+    s.add_argument('files', nargs='+')
+    s = sub.add_parser('compare')
+    s.add_argument('table')
     s.add_argument('files', nargs='+')
     s = sub.add_parser('exports')
     s.add_argument('elf')

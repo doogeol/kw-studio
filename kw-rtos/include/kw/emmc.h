@@ -33,7 +33,7 @@ extern "C" {
  * was sent); KW_EIO / KW_ETIMEOUT: the device or the bus failed after all retries and one
  * re-initialisation (the card is then "stale" or "failed"), also when the device has died: never
  * KW_ENODEV for that; KW_EPERM: the device reports write protection. count 0 returns KW_OK after the
- * checks. All: thread; never a handler, never before the scheduler runs. Stack: 430 bytes, 640 when
+ * checks. All: thread; never a handler, never before the scheduler runs. Stack: 450 bytes, 640 when
  * the call ends in a re-initialisation. A call may take seconds (busy times) and sleeps in between.
  * Calls of several threads are serialised. */
 
@@ -62,8 +62,10 @@ int kw_emmc_sync(const struct kw_device *dev);
 /* Values of the argument mode of kw_emmc_erase(). */
 #define KW_EMMC_ERASE_TRIM    1u        /* the range then reads as ERASED_MEM_CONT (0x00 or 0xFF) */
 #define KW_EMMC_ERASE_DISCARD 3u        /* the range may read old data or erased data */
-/* Tells the device that the blocks hold no data; mode: KW_EMMC_ERASE_*. KW_OK; the common results; KW_EINVAL also for another
- * mode; KW_ENOTSUP: the device lacks the mode. Thread. */
+/* Tells the device that count blocks from block on hold no data; mode: KW_EMMC_ERASE_*. The range goes out in pieces of 512 KiB.
+ * An error ends the call at once, nothing is repeated, and the front of the range may be erased then. KW_OK; the common results,
+ * KW_EPERM also when only some of the blocks are write-protected, KW_EINVAL also for another mode; KW_ENOTSUP: the device lacks
+ * the mode. Thread. */
 int kw_emmc_erase(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count, uint32_t mode);
 #endif
 

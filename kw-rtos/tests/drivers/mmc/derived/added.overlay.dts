@@ -1,0 +1,4 @@
+/* A board derived from the one of off.overlay.dts, with an eMMC. */
+&emmc {
+	status = "okay";
+};

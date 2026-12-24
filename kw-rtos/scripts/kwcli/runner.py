@@ -63,7 +63,7 @@ def command(ctx, kind, a):
         raise Stop(f'{file}: write KW_RUNNER_{kind} as one string in quotes, without ${{...}}', 1)
     simulator = kind == 'RUN' and template == BUILT_IN
     if simulator and not os.path.exists(os.path.join(ctx.root, 'scripts', 'kwemu', '__main__.py')):
-        raise Stop('run: not built yet: this tree has no scripts/kwemu/__main__.py (package P0b)')
+        raise Stop('run: not built yet: this tree has no scripts/kwemu/__main__.py')
     name, folder = image_folder(ctx, board.name, a.image)
     if simulator:
         return ctx.python('kwemu', *fill(ctx, '{elf} --dt {dt}', board.name, name, folder, a))

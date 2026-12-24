@@ -139,6 +139,13 @@ class BuildSystem:
         finally:
             self.put(path, old)
 
+    def edit_budget(self, name, text):
+        """edit() of a budgets.conf where the new lines take the place of those for the same images: two in one file are refused."""
+        with open(os.path.join(self.src, name), encoding='utf-8') as f:
+            lines = f.read().splitlines(True)
+        named = {line.split()[0] for line in text.splitlines()}
+        return self.edit(name, text, [(line, '') for line in lines if line.split()[:1] and line.split()[0] in named])
+
     def put(self, path, text):
         """Writes a file so that its time stamp differs from everything built before: make 3.81 counts full seconds."""
         self.tick()
@@ -171,6 +178,13 @@ class BuildSystem:
 class ConfigureRefused(BuildSystem):
     """Mistakes that must stop the configure step, with a message that names them."""
     boards, builds = ('emu_m0', 'ref_m3', 'sim'), False
+
+    def test_option_of_one_image_is_used(self):
+        """CMake must not call it unused: the reader would believe that it had no effect."""
+        r = self.configure('ref_m3', '-DKW_CFG_LOCK_STATS=1', '-Dsmp_demo_KW_CFG_NUM_CORES=2')
+        self.expect(r, 0)
+        self.assertNotIn('not used by the project', r.flat)
+        self.assertRegex(self.read('ref_m3', 'images/smp_demo/kw_autoconf.h'), r'KW_CFG_NUM_CORES 2 +/[*] image-cache')
 
     def test_options_on_the_command_line(self):
         for pattern, board, *args in (
@@ -693,7 +707,7 @@ class Derived(BuildSystem):
         with self.edit('boards/ref_m3/board.cmake', swap=[('KW_CFG_NUM_CORES=4', 'KW_CFG_NUM_CORES=4 KW_CFG_SHELL_LINE=72')]):
             self.expect(self.build(tree, 'smp_demo'), 0, 'Building C')
             self.assertRegex(self.read('mine/images/smp_demo/kw_autoconf.h'), r'SHELL_LINE +72 +/\* board ref_m3 in')
-            with self.edit('boards/ref_m3/budgets.conf', 'smp_demo load=100\n'):
+            with self.edit_budget('boards/ref_m3/budgets.conf', 'smp_demo load=100\n'):
                 self.expect(self.build(tree, 'smp_demo'), 0)                # the derivative has a line of its own
                 self.tick()
                 os.remove(budgets)

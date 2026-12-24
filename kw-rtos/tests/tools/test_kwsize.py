@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import re
 import struct
 import unittest
 
@@ -195,6 +196,41 @@ class Size(ToolTest):
         self.expect(self.run_tool('kwsize.py', 'report', '--skip', 'kern_', self.path('size.json')), 0, r'b \(placeholder\) +cortex-m3 +app ')
         self.expect(self.check(image(data=0, bss=12), 'image:* load=1000 data=0\n'), 0)          # a limit of 0 bytes
         self.expect(self.run_tool('kwsize.py', 'report', self.path('size.json')), 0, r'108 / 114688 1056 / 65472 load 11 %')
+
+
+    def test_document_against_the_builds(self):
+        """compare: what check-all does with doc/SIZES.md."""
+        def compare(status, text='', table='t.md'):
+            self.expect(self.run_tool('kwsize.py', 'compare', self.path(table), self.path('m.json'), self.path('size.json')), status, text)
+        kwm = bytearray(60)
+        kwm[0:4], kwm[4:6], kwm[16:18] = b'KW\x02\x03', b'\x04\x00', b'\x40\x00'
+        self.write('m.kwm', bytes(kwm))
+        self.write('m.conf', 'module:* file=1000 ram=1000\n')
+        self.expect(self.run_tool('kwsize.py', 'module', self.path('m.kwm'), '--board', 'b', '--budgets', self.path('m.conf'),
+                                  '--name', 'm', '-o', self.path('m.json')), 0)
+        self.expect(self.check(image()), 0)
+        both = (self.path('m.json'), self.path('size.json'))
+        self.expect(self.run_tool('kwsize.py', 'report', '--md', '-o', self.path('t.md'), *both), 0)
+        compare(0)
+        with open(self.path('t.md'), encoding='utf-8') as f:
+            good = f.read()
+        load, ram = re.search(r'\| (\d+) / 114688 \| (\d+) / 65472', good).groups()
+        for old, new, status, text in (
+                (f'| {load} / 114688', f'| {int(load) + 5} / 114688', 0, ''),                      # another compiler
+                (f'| {load} / 114688', '| 1 / 114688', 1, rf'b app: load or file {load}, ram {ram}; the table says 1 and {ram}'),
+                (f'| {ram} / 65472', f'| {2 * int(ram)} / 65472', 1, 'b app: load or file'),
+                ('| b (placeholder) | m | 60 |', '| b (placeholder) | m | 90 |', 1, 'b m: load or file 60'),
+                ('| b (placeholder) | m |', '| b (placeholder) | n |', 1, 'b m: is not in the table .* b n: is in the table and was not built .* build the target doc-sizes'),
+                ('| b (placeholder) | m |', '| other | m |', 1, 'b m: is not in the table'),
+                ('| b (placeholder) | m | 60 |', '| b (placeholder) | m | sixty |', 2, 'not a table of kwsize.py report --md')):
+            with self.subTest(new):
+                self.assertIn(old, good)
+                self.write('u.md', good.replace(old, new))
+                compare(status, text, 'u.md')
+        self.expect(self.run_tool('kwsize.py', 'report', '--md', '--skip', 'ap', '-o', self.path('s.md'), *both), 0)
+        compare(0, table='s.md')                                                                    # images left out on purpose
+        self.write('u.md', good + '| c | x | many | bytes |\n')
+        self.expect(self.run_tool('kwsize.py', 'compare', self.path('u.md'), *both), 2, 'not a table')
 
 
 class Exports(ToolTest):

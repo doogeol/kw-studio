@@ -264,6 +264,33 @@ int main(void)
             self.expect(run([sys.executable, '-B', kwmod, 'check', '--keys', self.at(used, 'images/k/sdk/exports.keys'),
                              self.at(made, 'tests/target/layout/prog.kwm')]), 0, 'prog.kwm: ok')
 
+    def test_example_of_the_document(self):
+        """The two code blocks of doc/BUILD.md, "모듈에 함수를 내보내기", as they are printed, with the component list filled in."""
+        with open(os.path.join(self.src, 'doc', 'BUILD.md'), encoding='utf-8') as f:
+            chapter = f.read().partition('\n## 모듈에 함수를 내보내기\n')[2].partition('\n## ')[0]
+        source, build = (re.search(rf'```{kind}\n(.*?)```', chapter, re.S).group(1) for kind in ('c', 'cmake'))
+        self.assertEqual((source.count('    ...\n'), build.count('COMPONENTS ...')), (1, 2))
+        folder = os.path.join(self.src, 'samples', 'host')
+        self.addCleanup(shutil.rmtree, folder)
+        for name, text in {
+                'sensor.c': source.replace('    ...\n', '    return channel + 1;\n'),
+                'sensor.h': '#ifndef SENSOR_H\n#define SENSOR_H\nint sensor_read(int channel);\n#endif\n',
+                'main.c': '#include <kw/kw.h>\n#include <kw/kw_module.h>\nint main(void);\nstatic uint32_t arena[1024];\nint main(void)\n{\n'
+                          '    kw_kernel_init();\n    if (kw_mod_init(arena, sizeof(arena)) == KW_OK)\n'
+                          '        (void)kw_mod_load(arena, 0, 0, NULL);\n    kw_kernel_start();\n    return 0;\n}\n',
+                'sensor_drv.c': '#include <kw/kw_module.h>\n#include "sensor.h"\nstatic int init(void) { return sensor_read(-1); }\n'
+                                'KW_MODULE("sensor_drv", 1, init, 0);\n',
+                'logger.c': '#include "sensor.h"\nint main(int argc, char **argv) { (void)argv; return sensor_read(argc); }\n',
+                'CMakeLists.txt': build.replace('COMPONENTS ...', f'COMPONENTS {PARTS} module')}.items():
+            self.write_file(os.path.join(folder, name), text)
+        tree = self.new_tree()
+        self.expect(self.cmake(tree, '-DKW_BOARD=ref_m3'), 0)
+        self.expect(self.build(tree, 'host', 'product', 'sensor_drv', 'logger'), 0)
+        name = os.path.basename(tree)
+        self.assertIn('sensor_read', self.table('host', name))
+        self.assertGreater(len(self.table('host', name)), 20)
+        self.assertEqual(self.table('product', name), {'sensor_read'})
+
     def test_image_with_the_loader(self):
         """The loader, its shell commands and the whole table link for a target; a program that ends with kw_app_exit() fits it."""
         folder = 'tests/target/layout'

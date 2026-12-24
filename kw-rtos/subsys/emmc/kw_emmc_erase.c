@@ -1,13 +1,66 @@
-/* eMMC subsystem: trim and discard, option KW_CFG_EMMC_ERASE.
- * TEMPORARY stand-in: the sequence CMD35, CMD36, CMD38 is not written yet, so the answer is that of a device without it. */
-#include <kw/emmc.h>
+/* eMMC subsystem: trim and discard, option KW_CFG_EMMC_ERASE. */
 #include <kw/kw_export.h>
+#include "kw_emmc_priv.h"
 
 #if KW_CFG_EMMC_ERASE
+
+static int emmc_erase_cmd(const struct kw_device *dev, uint32_t opcode, uint32_t arg)
+{
+    uint32_t st;
+    int r = kw_emmc_cmd(dev, opcode, arg, opcode == EMMC_ERASE ? KW_MMC_RSP_R1B : KW_MMC_RSP_R1, &st);
+
+    return r == KW_OK ? kw_emmc_status_error(st) : r;
+}
+
+/* One range, both ends included, as a sequence that nothing may come between: the lock of the host is held. It may touch two erase
+ * groups, and the device states its time for one: hence twice the unit of 300 ms. */
+static int emmc_erase_piece(const struct kw_device *dev, uint32_t first, uint32_t last, uint32_t mode)
+{
+    const struct kw_emmc_card *c = emmc_card(dev);
+    int r;
+
+    if (!(c->flags & KW_EMMC_F_SECTOR)) {
+        first *= KW_MMC_BLOCK;
+        last *= KW_MMC_BLOCK;
+    }
+    r = emmc_erase_cmd(dev, EMMC_ERASE_FIRST, first);
+    if (r == KW_OK)
+        r = emmc_erase_cmd(dev, EMMC_ERASE_LAST, last);
+    if (r == KW_OK)
+        r = emmc_erase_cmd(dev, EMMC_ERASE, mode);
+    if (r == KW_OK)
+        r = kw_emmc_wait_busy(dev, EMMC_ERASE_UNIT_MS * 2u * (c->trim_mult != 0u ? c->trim_mult : 1u));
+    return r == KW_OK ? kw_emmc_check(dev) : r;
+}
+
 int kw_emmc_erase(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count, uint32_t mode)
 {
-    (void)dev; (void)area; (void)block; (void)count; (void)mode;
-    return KW_ENOTSUP;
+    int r;
+
+    if (mode != KW_EMMC_ERASE_TRIM && mode != KW_EMMC_ERASE_DISCARD)
+        return KW_EINVAL;
+    r = kw_emmc_begin(dev, area, block, dev, count);
+    if (r != KW_OK)
+        return r;
+    if (!(emmc_card(dev)->flags & (mode == KW_EMMC_ERASE_TRIM ? KW_EMMC_F_TRIM : KW_EMMC_F_DISCARD)))
+        r = KW_ENOTSUP;
+    else if (count != 0u && area != KW_EMMC_AREA_USER)
+        r = kw_emmc_area_begin(dev, area);
+    if (r == KW_OK && count != 0u) {
+        do {
+            uint32_t n = count < EMMC_ERASE_BLOCKS ? count : EMMC_ERASE_BLOCKS;
+
+            r = emmc_erase_piece(dev, block, block + n - 1u, mode);
+            block += n;
+            count -= n;
+        } while (r == KW_OK && count != 0u);
+        if (r != KW_OK)                 /* not repeated: the caller has lost nothing, the blocks hold no data for him */
+            kw_emmc_settle(dev);
+        if (area != KW_EMMC_AREA_USER)
+            r = kw_emmc_area_end(dev, r);
+    }
+    kw_mmc_host_unlock(dev);
+    return r;
 }
 KW_EXPORT(mmc, kw_emmc_erase);
 #endif

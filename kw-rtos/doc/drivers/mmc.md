@@ -1,0 +1,257 @@
+# eMMC
+
+보드에 eMMC를 붙이고, 프로그램에서 읽고 쓰고, 파일 시스템을 올리고, 전원을 안전하게 끄는 방법을 다룬다. 호스트 컨트롤러는 Synopsys의 두 가지를 지원한다: DesignWare Mobile Storage Host(아래에서 DW MSHC)와 DWC_mshc(SDHCI 레지스터). 함수 하나하나의 계약(인자, 결과, 부를 수 있는 곳)은 `include/kw/emmc.h`에 있다.
+
+- [프로그램에서 쓰기](#프로그램에서-쓰기)
+- [보드에 적기](#보드에-적기)
+- [파티션과 파일 시스템](#파티션과-파일-시스템)
+- [옵션](#옵션)
+- [오류와 복구](#오류와-복구)
+- [절전, 리셋, 전원 끄기](#절전-리셋-전원-끄기)
+- [내용 지우기](#내용-지우기)
+- [내부 DMA](#내부-dma)
+- [크기, 스택, 시간](#크기-스택-시간)
+- [파생 칩과 보드](#파생-칩과-보드)
+- [다른 호스트 컨트롤러 붙이기](#다른-호스트-컨트롤러-붙이기)
+- [처음 켤 때 막히면](#처음-켤-때-막히면)
+- [무엇을 확인했고 무엇을 확인하지 못했나](#무엇을-확인했고-무엇을-확인하지-못했나)
+
+## 프로그램에서 쓰기
+
+```c
+#include "devicetree_generated.h"
+#include <kw/emmc.h>
+
+int demo(void)
+{
+    const struct kw_device *dev = KW_DT_ALIAS_MMC0;         /* 모듈에서는 kw_dev_find("mmc0") */
+    static uint8_t buf[4 * 512];
+    struct kw_emmc_info info;
+    int r = kw_emmc_get_info(dev, &info);                   /* 크기, 클록, 버스 폭 */
+
+    if (r == KW_OK)
+        r = kw_emmc_read(dev, KW_EMMC_AREA_USER, 100, buf, 4);      /* 블록 100부터 네 개 */
+    if (r == KW_OK)
+        r = kw_emmc_write(dev, KW_EMMC_AREA_USER, 200, buf, 4);
+    return r;
+}
+```
+
+- 단위는 512바이트 블록이다. 버퍼는 어느 주소에 있어도 된다.
+- 영역은 셋이다: 사용자 영역(`KW_EMMC_AREA_USER`)과 부트 영역 둘(`_BOOT1`, `_BOOT2`). 부트 영역의 크기는 `info.boot_blocks`이고, 0이면 그 장치에 없다.
+- `kw_emmc_write()`가 `KW_OK`를 주면 데이터는 매체에 있다. 장치의 쓰기 캐시를 켰다면(`KW_CFG_EMMC_CACHE`) `kw_emmc_sync()`가 `KW_OK`를 준 뒤에 그렇다.
+- 스케줄러가 도는 스레드에서만 부른다. 인터럽트 처리기나 인터럽트를 막은 곳에서는 `KW_EISR`이고, 장치에는 아무 명령도 가지 않는다.
+- 여러 스레드가 함께 불러도 된다. 한 호출이 끝난 뒤에 다음 호출이 시작된다.
+- 호출 하나가 몇 초 걸릴 수 있다. 기다리는 동안 다른 스레드가 돈다.
+
+블록 하나를 정전에도 안전하게 바꾸려면 `KW_CFG_EMMC_RELIABLE=1`로 둔다. 그러면 블록 하나짜리 쓰기는 옛 내용이나 새 내용 가운데 하나로 남는다. 여러 블록에는 `kw_emmc_write_reliable()`을 쓴다. 이때도 보장은 블록마다 따로다.
+
+모듈에서 쓰려면 이미지에 내보내기 묶음 `mmc`를 싣는다. 호스트 드라이버도 모듈로 만들 수 있고, 그때는 묶음 `mmc_drv`가 필요하다. 다만 파티션이 있는 장치의 드라이버는 펌웨어에 들어 있어야 한다.
+
+## 보드에 적기
+
+칩의 `soc.dtsi`에 컨트롤러가 있고, 보드는 그것을 켜고 배선을 적는다. 한 보드에서 두 컨트롤러를 함께 켜면 생성기가 거절한다. `board.cmake`에는 `KW_CFG_EMMC=1`을 적는다. 잊으면 빌드가 그렇게 말한다.
+
+DW MSHC:
+
+```dts
+/* soc.dtsi */
+emmc_dw: mmc@40005000 {
+	compatible = "snps,dw-mshc";
+	reg = <0x40005000 0x1000>;
+	interrupts = <5 2>;
+	clocks = <&clkc KWREF_CLK_MMC_BIU>, <&clkc KWREF_CLK_MMC_CIU>;
+	clock-names = "biu", "ciu";		/* 레지스터 쪽, 카드 쪽 */
+	fifo-depth = <128>;			/* FIFO의 32비트 워드 수 */
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "disabled";
+};
+
+/* board.dts */
+/ { aliases { mmc0 = &emmc_dw; }; };
+
+&emmc_dw {
+	status = "okay";
+	bus-width = <8>;
+	max-frequency = <52000000>;
+	cap-mmc-highspeed;
+	non-removable;
+};
+```
+
+DWC_mshc는 `compatible = "snps,dwcmshc-sdhci"`이고 클록 이름이 `"bus"`(없어도 된다)와 `"core"`(분주기의 입력, 꼭 필요하다)다.
+
+| 속성 | 두 드라이버 모두 |
+|------|-----|
+| `bus-width` | 이어진 데이터 선의 수: 1(기본), 4, 8 |
+| `max-frequency` | 카드 클록의 한도. 기본 26 MHz, 최대 52 MHz. 실제 클록은 이보다 빨라지지 않는다 |
+| `cap-mmc-highspeed` | 고속 타이밍을 써도 되는 배선이다 |
+| `cap-mmc-hw-reset` | RST_n이 컨트롤러에 이어져 있다. 장치는 EXT_CSD[162]가 1일 때만 이 핀을 따른다 |
+| `kw,internal-dma` | 컨트롤러 안의 DMA가 있고 써도 된다. [내부 DMA](#내부-dma) |
+
+| 속성 | DW MSHC만 |
+|------|-----|
+| `fifo-depth` | FIFO의 워드 수. 꼭 적는다. 레지스터에서 읽을 수 있는 값은 믿을 수 없다 |
+| `data-addr` | FIFO 창의 위치 0x100 또는 0x200. 없으면 버전 번호로 정한다 |
+
+| 속성 | DWC_mshc만 |
+|------|-----|
+| `kw,vendor-base` | 벤더 레지스터의 위치. 없으면 레지스터 0xE8의 포인터를 읽는다 |
+| `kw,card-is-emmc` | 벤더 레지스터에 "이 카드는 eMMC"를 적는다 |
+| `kw,force-card-detect` | 카드 감지 핀이 묶여 있지 않다. 이때 이 속성이 없으면 컨트롤러는 명령을 하나도 끝내지 못한다 |
+| `kw,power-control` | 전원 레지스터(0x29)에 쓸 값. 기본 0x0F |
+| `kw,clock-pll-enable` | 카드 클록 전에 PLL Enable 비트를 켜야 한다 |
+| `kw,clock-via-provider` | IP의 분주기 대신 칩의 클록 컨트롤러가 나눈다 |
+
+장치 쪽은 적지 않는다. 용량, 타이밍, 전력 등급은 시작할 때 장치에서 읽고, 보드와 장치가 함께 할 수 있는 가장 빠른 방식을 고른다. 고른 결과는 `kw_emmc_get_info()`가 알려 준다. 폭을 바꾼 뒤에는 데이터를 한 번 더 읽어 비교하므로, 끊어진 데이터 선은 시작할 때 `KW_EIO`로 드러난다. 더 좁은 폭으로 조용히 내려가지는 않는다.
+
+## 파티션과 파일 시스템
+
+파티션은 호스트 노드 아래의 `card@0`에 적는다. 노드 이름이 영역을 고른다: `partitions`는 사용자 영역, `partitions-boot1`과 `partitions-boot2`는 부트 영역이다. 형식은 [devicetree.md](../devicetree.md)에, 파티션을 쓰는 함수는 [storage.md](../storage.md)에 있다.
+
+파일 시스템에는 `KW_CFG_FS_CACHE=512`가 필요하다. 더 작으면 `kw_fs_mount()`가 `KW_EINVAL`을 준다. 파일을 쓰는 스레드의 스택에는 littlefs의 몫에 640바이트를 더한다.
+
+`samples/emmc_fs`가 전체 예다. 파티션 `fs`를 마운트하고, 켜진 횟수를 파일에 세고, 1초마다 기록을 한 줄 더한다. 두 컨트롤러의 보드(`ref_m3`, `ref_m3_s`)에서 같은 소스가 그대로 빌드된다.
+
+```sh
+cmake --preset ref_m3
+cmake --build --preset ref_m3 --target emmc_fs
+```
+
+## 옵션
+
+| 옵션 | 기본 | 켜면 |
+|---|---|---|
+| `KW_CFG_EMMC` | 0 | eMMC 서브시스템. eMMC가 있는 보드는 1 |
+| `KW_CFG_EMMC_RETRIES` | 2 | 실패한 조각을 다시 해 보는 횟수. 그 뒤에 장치를 처음부터 다시 시작시켜 한 번 더 한다 |
+| `KW_CFG_MMC_DMA` | 0 | 컨트롤러 안의 DMA. 노드에 `kw,internal-dma`도 있어야 한다 |
+| `KW_CFG_EMMC_CACHE` | 0 | 장치의 쓰기 캐시. 빨라지지만 `kw_emmc_sync()` 전의 데이터는 정전에 사라질 수 있다 |
+| `KW_CFG_EMMC_ERASE` | 0 | `kw_emmc_erase()` |
+| `KW_CFG_EMMC_RELIABLE` | `KW_CFG_UPDATE`와 같음 | 블록 하나짜리 쓰기를 정전에 안전하게, `kw_emmc_write_reliable()` |
+| `KW_CFG_EMMC_SLEEP` | 0 | 절전할 때 장치를 재운다 (CMD5) |
+| `KW_CFG_EMMC_POWER_OFF_NOTIFY` | 0 | 전원이 꺼진다고 장치에 미리 알린다 |
+
+캐시와 전원 알림에는 `KW_CFG_STORAGE=1`이 필요하다. 리셋하기 전에 장치를 정리하는 `kw_storage_sync_all()`이 거기 있기 때문이다.
+
+## 오류와 복구
+
+한 번의 오류는 부른 쪽에 보이지 않는다. 드라이버가 CRC 오류나 응답 없음을 알리면 서브시스템이 장치를 전송 대기 상태로 되돌리고 그 조각을 다시 보낸다. `KW_CFG_EMMC_RETRIES`번 더 해도 안 되면 장치를 CMD0부터 다시 시작시키고 마지막으로 한 번 더 한다.
+
+| 결과 | 뜻 |
+|---|---|
+| `KW_EINVAL` | 범위가 영역을 벗어난다, 영역이 없다, 버퍼가 `NULL`이다 |
+| `KW_ENODEV` | 장치가 없다, 절전 중이다, `kw_emmc_quiesce()` 뒤다 |
+| `KW_EPERM` | 장치가 쓰기 보호를 알렸다 |
+| `KW_EIO`, `KW_ETIMEOUT` | 위의 순서를 다 해도 실패했다 |
+| `KW_EISR` | 기다릴 수 없는 곳에서 불렀다 |
+
+다시 시작시키기가 두 번 이어서 실패하면 그 뒤의 호출은 바로 `KW_EIO`다. `kw_emmc_restart()`나 절전 뒤의 재개가 다시 살린다.
+
+시작할 때 장치가 전혀 답하지 않으면 "달려 있지 않음"이다. 장치 상태는 `KW_DEV_FAILED`, 이유는 `KW_ENODEV`이고, `kw_dev_init()`은 이것을 실패로 세지 않는다. 컨트롤러가 명령을 끝내지 못하면 `KW_ETIMEOUT`이고 실패로 센다.
+
+## 절전, 리셋, 전원 끄기
+
+- `kw_pm_suspend()`는 진행 중인 호출을 기다리고, 캐시를 비우고, 카드 클록과 컨트롤러의 클록을 끈다. 캐시를 비우지 못하면 절전을 거절하고 장치는 계속 쓸 수 있다. `kw_pm_resume()`은 장치를 처음부터 다시 시작시키므로 그동안 장치의 전원이 꺼졌어도 된다.
+- 리셋하거나 전원을 끄기 전에 `kw_storage_sync_all()`을 부른다. `kw_boot_reset()`은 스스로 부른다. 그 뒤의 eMMC 호출은 `KW_ENODEV`다. 리셋을 취소했다면 `kw_emmc_restart()`로 다시 쓴다.
+- 캐시를 켠 이미지에서 장치를 다시 시작시키다가 이미 받아들인 데이터를 잃으면, 다음 `kw_emmc_sync()`(또는 절전, `kw_emmc_quiesce()`)가 `KW_EIO`로 한 번 알린다.
+
+이 펌웨어는 장치에 남는 설정을 하나도 바꾸지 않는다. 부트 영역을 고를 때도 PARTITION_CONFIG의 휘발성 비트만 하나씩 켜고 끈다. 부트 소스, 쓰기 보호, RST_n 기능 같은 한 번만 쓸 수 있는 설정은 생산 도구의 일이다.
+
+## 내용 지우기
+
+eMMC는 쓰기 전에 지울 필요가 없다. `kw_emmc_erase()`(`KW_CFG_EMMC_ERASE=1`)는 블록에 쓸모 있는 데이터가 없다고 장치에 알려서 이후의 쓰기를 빠르게 하는 함수다.
+
+| 방식 | 그 뒤에 읽으면 | 필요한 장치 |
+|---|---|---|
+| `KW_EMMC_ERASE_TRIM` | 0x00 또는 0xFF (장치마다 정해져 있다) | SEC_FEATURE_SUPPORT의 비트 4 (`info.flags`의 `KW_EMMC_F_TRIM`) |
+| `KW_EMMC_ERASE_DISCARD` | 옛 데이터일 수도, 지운 값일 수도 있다 | eMMC 4.5 이상 (`KW_EMMC_F_DISCARD`) |
+
+장치에 없는 방식이면 `KW_ENOTSUP`이다. 512 KiB씩 나누어 보내고, 조각 하나의 시간 한도는 장치가 말한 값(TRIM_MULT)에서 계산한다. 오류가 나면 다시 해 보지 않고 거기서 멈춘다. 그때는 범위의 앞부분만 지워졌을 수 있다. 쓰기 보호된 블록을 만나면 `KW_EPERM`이다.
+
+어느 방식도 비밀을 없애는 수단이 아니다. 장치 안의 옛 사본은 남을 수 있다.
+
+## 내부 DMA
+
+`KW_CFG_MMC_DMA=1`이고 노드에 `kw,internal-dma`가 있으면 컨트롤러가 메모리를 직접 읽고 쓴다. 칩 전체의 DMA 컨트롤러는 쓰지 않는다. 버퍼가 4바이트 경계(데이터 캐시가 있는 CPU에서는 캐시 줄의 경계)에 맞지 않으면 그 요청만 인터럽트 처리기가 옮긴다. 결과는 같고 CPU를 더 쓸 뿐이다. 실제로 쓰이는지는 로그 대신 `struct kw_mmc_host`의 `caps`에 있는 `KW_MMC_CAP_DMA`로 본다. 컨트롤러에 그 DMA가 없으면 이 비트가 꺼진 채 처리기가 옮긴다.
+
+DW MSHC는 DMA를 쓸 때 요청 하나가 64블록까지이고 다른 경우는 256블록까지다. 나누는 일은 서브시스템이 한다.
+
+## 크기, 스택, 시간
+
+GCC 13.3, `-Os`, 코어 하나로 잰 코드와 상수의 바이트다.
+
+| 부분 | Cortex-M0 | Cortex-M3 |
+|---|---:|---:|
+| 서브시스템과 클래스 | 3,260 | 3,194 |
+| DW MSHC 드라이버 | 2,036 | 1,962 |
+| DWC_mshc 드라이버 | 1,988 | 1,916 |
+| `KW_CFG_MMC_DMA`: DW MSHC / DWC_mshc | 416 / 308 | 402 / 326 |
+| `KW_CFG_EMMC_CACHE` | 352 | 340 |
+| `KW_CFG_EMMC_ERASE` | 360 | 352 |
+| `KW_CFG_EMMC_RELIABLE`, `kw_emmc_write_reliable()`까지 | 130 | 126 |
+| `KW_CFG_EMMC_SLEEP` | 54 | 56 |
+| `KW_CFG_EMMC_POWER_OFF_NOTIFY` | 120 | 110 |
+
+데이터 RAM은 호스트마다 약 120바이트이고 DMA를 켜면 DW MSHC는 136바이트, DWC_mshc는 40바이트가 더 든다.
+
+스택은 두 코어의 Cortex-M0(소프트웨어 잠금)에서 시뮬레이터로 잰 최댓값이고, 괄호 안은 시험이 지키는 한도다. 코어가 하나이거나 Cortex-M3이면 더 적다.
+
+| 부르는 것 | 바이트 |
+|---|---:|
+| `kw_dev_init(1)`, `kw_pm_resume()`에서 장치를 시작시킬 때 | 892 (900) |
+| `kw_emmc_read()`, `kw_emmc_write()` | 444 (450) |
+| 같은 호출이 장치를 다시 시작시킬 때 | 532 (640) |
+| 인터럽트 처리기 (처리기 스택) | 168 (176) |
+
+시간 한도: 카드가 바쁜 상태를 기다리는 시간은 최대 60초(지우기는 장치가 말한 만큼)이고, 그 뒤에는 `KW_ETIMEOUT`으로 끝난다. 장치가 달려 있지 않은 것은 약 50 ms 만에 안다.
+
+## 파생 칩과 보드
+
+드라이버의 C 파일은 칩이나 보드의 이름을 묻지 않는다. 달라지는 것은 모두 노드에 있으므로 파생 보드는 차이만 적는다.
+
+- **다른 컨트롤러**: 원래 노드를 `status = "disabled"`로 끄고 다른 노드를 켠 뒤, 별명 `mmc0`을 옮긴다. `boards/ref_m3_s`가 그 예다. 파티션은 `boards/ref_m3/emmc_partitions.dtsi`를 함께 쓴다.
+- **다른 주소나 인터럽트**: 파생 칩의 `soc.dtsi`에서 노드를 바꾼다.
+- **선이 적거나 느린 보드**: `bus-width`, `max-frequency`를 줄이고 `cap-mmc-highspeed`를 `/delete-property/`로 뺀다.
+- **eMMC가 없는 보드**: 노드를 끈다. `KW_CFG_EMMC`가 1이어도 코드는 0바이트다.
+
+이 경우들은 `tests/drivers/mmc/derived/`의 오버레이로 시험한다.
+
+## 다른 호스트 컨트롤러 붙이기
+
+프로토콜, 재시도, 복구는 모두 `subsys/emmc`에 있다. 새 드라이버는 `include/kw/drivers/mmc.h`의 `struct kw_mmc_ops` 네 함수만 만든다.
+
+| 함수 | 할 일 |
+|---|---|
+| `request` | 명령 하나와 그 데이터를 보내고 응답이나 오류를 채운다. 실패하면 컨트롤러를 다음 명령을 받을 상태로 되돌린다. 장치의 바쁨은 기다리지 않는다 |
+| `set_ios` | 클록, 선의 수, 타이밍, 전원. 클록은 요청한 값을 넘지 않는다 |
+| `card_busy` | DAT0이 낮은가 |
+| `hw_reset` | RST_n 펄스. 핀이 없으면 `KW_ENOTSUP` |
+
+`probe()`는 컨트롤러를 켜고 `kw_mmc_host_init()`과 `kw_emmc_attach()`를 부른다. `set_ios`와 `request`에서 지킬 것이 하나 있다. 응답하지 않게 된 컨트롤러의 레지스터는 0이나 늘 같은 값으로 읽힌다. 쓴 값을 다시 읽어 확인하지 않으면 드라이버가 클록을 바꿨다고 잘못 믿는다. `tests/drivers/mmc/test_mmc_sweep.c`가 레지스터 접근마다 컨트롤러를 멈춰 보며 이것을 시험한다.
+
+시험은 `tests/drivers/mmc/mmc_fixture.h`의 함수를 새 컨트롤러의 모델에 맞게 채우면 그대로 돈다. 가장 짧은 예는 레지스터가 없는 `fake_mmc.c`다.
+
+## 처음 켤 때 막히면
+
+| 증상 | 먼저 볼 것 |
+|---|---|
+| `KW_ENODEV` | 장치가 CMD1에 답하지 않는다: 전원, CMD와 CLK의 배선, 풀업. 또는 컨트롤러의 버전 레지스터가 0이나 모두 1이다: 노드의 주소, 레지스터 쪽 클록 |
+| 시작할 때 `KW_ETIMEOUT` | 컨트롤러가 명령을 끝내지 못한다: 카드 쪽 클록, DWC_mshc라면 `kw,force-card-detect`와 `kw,clock-pll-enable` |
+| 시작할 때 `KW_EINVAL` | 카드 쪽 클록의 속도가 0이거나, 400 kHz까지 나눌 수 없다 |
+| 시작할 때 `KW_EIO` | 폭을 바꾼 뒤 읽은 데이터가 다르다: 데이터 선. `bus-width = <1>`로 줄여 본다 |
+| 시작할 때 `KW_ENOTSUP` | eMMC 4.0보다 옛 장치, 4 KiB 섹터만 되는 장치, 또는 FIFO 폭이 32비트가 아닌 DW MSHC |
+| DW MSHC에서 큰 전송만 실패 | `fifo-depth`가 실제와 다르다 |
+| 읽기가 가끔 다시 시도된다 | `max-frequency`를 26 MHz로 줄이고 `cap-mmc-highspeed`를 빼 본다 |
+
+## 무엇을 확인했고 무엇을 확인하지 못했나
+
+확인은 모두 모델로 했다. 두 컨트롤러와 장치의 모델은 데이터북과 JEDEC 표준의 글을 따르고, 글이 분명하지 않은 곳에서는 드라이버에 더 어려운 쪽을 고른다. 같은 시험 묶음이 두 드라이버에서 돌고, 그 가운데에는 명령마다 오류를 하나씩 넣는 시험, 모든 레지스터 접근 뒤에 컨트롤러를 멈추는 시험, 전원을 끊는 시험이 있다. Cortex-M0의 기계어로는 시뮬레이터에서 시작, 전송, 오류 복구를 돌려 보고 스택을 쟀다.
+
+실제 하드웨어에서 확인해야 하는 것:
+
+- 52 MHz에서의 신호와 샘플링, DW MSHC의 hold 레지스터 설정
+- 실제 FIFO 깊이, FIFO가 차면 카드 클록이 데이터를 잃지 않고 멈추는지
+- DWC_mshc의 분주기, 전원 레지스터의 값, 벤더 레지스터, 카드 감지 핀, TMCLK
+- 내부 DMA가 있는지와 그 인터럽트
+- 실제 장치의 쓰기 시간, 캐시와 정전에서의 동작, HS200 상태로 남은 장치가 CMD0에 돌아오는지

@@ -110,7 +110,7 @@ class Outside(BuildSystem):
         """The file of the application wins over the one of the board; a line of it that names no image is an error, a line of
         the board for an image of the tree is not."""
         folder = self.app('budgets', budgets_dot_conf='hello load=64000\n')
-        with self.edit('boards/ref_m3/budgets.conf', 'smp_demo load=30000\nhello load=100\n'):
+        with self.edit_budget('boards/ref_m3/budgets.conf', 'smp_demo load=30000\nhello load=100\n'):
             tree, _ = self.made(folder, board='ref_m3')
             limits = {x['key']: (x['limit'], x['where']) for x in json.loads(self.bytes(tree, 'size.json'))['limits']}
             self.assertEqual(limits['load'], (64000, 'app/budgets.conf:1'))

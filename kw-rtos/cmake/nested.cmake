@@ -74,15 +74,19 @@ if(KW_QEMU_ARM)
 endif()
 add_custom_target(check-qemu ${qemu_here} COMMAND ${qemu} USES_TERMINAL VERBATIM)      # Cortex-M3, M4F and M7F code
 
-# The generated documents, which are committed.
-add_custom_target(doc-sizes
-  COMMAND ${all}
-  COMMAND ${sizes} --md --skip kern_ -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
-  USES_TERMINAL VERBATIM)
+# The generated documents, which are committed. exports.md: what a module may call in a firmware with everything (modhost).
 set(kw_suffix)
 if(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
   set(kw_suffix -make)
 endif()
+set(kw_dir ${KW_ROOT}/build/${KW_CROSS_BOARD}${kw_suffix}/images/modhost)
+add_custom_target(doc-sizes
+  COMMAND ${all}
+  COMMAND ${sizes} --md --skip kern_ -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
+  COMMAND ${cross} --target modhost --target modhost.bare.elf
+  COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py exports ${kw_dir}/modhost.elf --exports ${kw_dir}/exports.json
+          --without ${kw_dir}/modhost.bare.elf --md -o ${KW_ROOT}/doc/generated/exports.md
+  USES_TERMINAL VERBATIM)
 if(kw_lines)
   list(TRANSFORM kw_lines REPLACE "^(.+)$" "${KW_ROOT}/build/\\1${kw_suffix}/paths.json" OUTPUT_VARIABLE kw_files)
   add_custom_target(doc-paths
@@ -103,6 +107,7 @@ add_custom_target(check-all
   ${qemu_of_all}
   COMMAND ${all}
   COMMAND ${sizes} ${KW_ROOT}/build/summary.json
+  COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py compare ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
   USES_TERMINAL VERBATIM)
 get_property(kw_tests GLOBAL PROPERTY KW_HOST_TESTS)
 get_property(kw_more GLOBAL PROPERTY KW_BACKEND_TESTS)

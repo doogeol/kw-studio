@@ -252,6 +252,128 @@ static void test_reliable(void)
 }
 #endif
 
+#if KW_CFG_EMMC_ERASE
+/* What a device with protected blocks inside the range says behind an erase: they are as they were. */
+static void skip_protected(void *arg, struct emmc_card *c, uint8_t index, uint32_t cmd_arg)
+{
+    (void)arg; (void)cmd_arg;
+    if (index == 13u && c->nlog > 1u && c->log[c->nlog - 2u].what == 38u)
+        c->latched |= 0x8000u;
+}
+
+#if MMC_STAND_IN
+/* The device hangs in the erase, not in the CMD6 before it. */
+static void stick(void *arg, struct emmc_card *c, uint8_t index, uint32_t cmd_arg)
+{
+    (void)arg; (void)cmd_arg;
+    c->fault.stuck_prg = index == 38u;
+}
+#endif
+
+static void test_erase(void)
+{
+    static const uint32_t no_modes[] = { 0u, 2u, 4u, 0x80000000u, 0x80000001u };
+    uint32_t i;
+
+    CHECK(mmc_start('A') == KW_DEV_READY && mmc_card.ext_csd[175] == 1u);
+    mmc_put(USER, 100, 6, 1);
+    CHECK(kw_emmc_erase(HOST, USER, 101, 4, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_logged("35:65 36:68 38:1 13:10000"));
+    mmc_fill(mmc_buf, 6, 1);
+    memset(mmc_buf + 512, 0, 4u * 512u);                        /* its neighbours stay */
+    CHECK(kw_emmc_read(HOST, USER, 100, mmc_back, 6) == KW_OK && memcmp(mmc_back, mmc_buf, 6u * 512u) == 0 && mmc_sound());
+    emmc_card_log_clear(&mmc_card);
+    CHECK(kw_emmc_erase(HOST, USER, 0x20000, 1, KW_EMMC_ERASE_DISCARD) == KW_OK && mmc_logged("35:20000 36:20000 38:3 13:10000"));
+    CHECK(kw_emmc_erase(HOST, USER, A_BLOCKS - 2049u, 2049, KW_EMMC_ERASE_TRIM) == KW_OK);
+    CHECK(mmc_logged("35:1D1E7FF 36:1D1EBFE 38:1 13:10000 35:1D1EBFF 36:1D1EFFE 38:1 13:10000 35:1D1EFFF 36:1D1EFFF 38:1 13:10000"));
+
+    mmc_put(BOOT2, 9, 2, 2);                                    /* the same blocks of the other areas stay */
+    mmc_put(BOOT1, 9, 2, 3);
+    mmc_put(USER, 9, 2, 4);
+    CHECK(kw_emmc_erase(HOST, BOOT2, 9, 1, KW_EMMC_ERASE_TRIM) == KW_OK);
+    CHECK(mmc_logged("6:1B30200 13:10000 35:9 36:9 38:1 13:10000 6:2B30700 13:10000") && mmc_sound());
+    CHECK(kw_emmc_read(HOST, BOOT2, 9, mmc_back, 1) == KW_OK && mmc_back[0] == 0u && memcmp(mmc_back, mmc_back + 1, 511) == 0);
+    CHECK(mmc_holds(BOOT1, 9, 2, 3) && mmc_holds(USER, 9, 2, 4) && mmc_sound());
+
+    emmc_card_log_clear(&mmc_card);                             /* nothing of this reaches the device */
+    for (i = 0; i < sizeof no_modes / sizeof no_modes[0]; i++)
+        CHECK(kw_emmc_erase(HOST, USER, 0, 1, no_modes[i]) == KW_EINVAL);
+    CHECK(kw_emmc_erase(HOST, USER, 0xFFFFFFF0u, 0x20, KW_EMMC_ERASE_TRIM) == KW_EINVAL);
+    CHECK(kw_emmc_erase(HOST, USER, A_BLOCKS - 1u, 2, KW_EMMC_ERASE_TRIM) == KW_EINVAL);
+    CHECK(kw_emmc_erase(HOST, BOOT1, A_BOOT, 1, KW_EMMC_ERASE_TRIM) == KW_EINVAL);
+    CHECK(kw_emmc_erase(HOST, 3, 0, 1, KW_EMMC_ERASE_TRIM) == KW_EINVAL);
+    CHECK(kw_emmc_erase(HOST, BOOT1, A_BOOT, 0, KW_EMMC_ERASE_TRIM) == KW_OK);
+    CHECK(kw_emmc_erase(NO_CARD, USER, 0, 1, KW_EMMC_ERASE_TRIM) == KW_ENODEV && mmc_card.nlog == 0u && mmc_sound());
+
+    mmc_power_on('A');                                          /* a part without trim */
+    mmc_card.ext_csd[231] = 0;
+    CHECK(mmc_probe() == 0);
+    emmc_card_log_clear(&mmc_card);
+    CHECK(kw_emmc_erase(HOST, USER, 0, 1, KW_EMMC_ERASE_TRIM) == KW_ENOTSUP && mmc_card.nlog == 0u);
+    CHECK(kw_emmc_erase(HOST, BOOT1, 0, 1, KW_EMMC_ERASE_TRIM) == KW_ENOTSUP && mmc_card.nlog == 0u);
+    CHECK(kw_emmc_erase(HOST, USER, 0, 1, KW_EMMC_ERASE_DISCARD) == KW_OK && mmc_sound());
+
+    CHECK(mmc_start('B') == KW_DEV_READY);                      /* byte addresses, and no discard */
+    mmc_put(USER, 0x1000, 3, 5);
+    CHECK(kw_emmc_erase(HOST, USER, 0x1000, 1, KW_EMMC_ERASE_DISCARD) == KW_ENOTSUP && mmc_card.nlog == 0u);
+    CHECK(kw_emmc_erase(HOST, USER, 0x1000, 2, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_logged("35:200000 36:200200 38:1 13:10000"));
+    mmc_fill(mmc_buf, 3, 5);
+    CHECK(kw_emmc_read(HOST, USER, 0x1002, mmc_back, 1) == KW_OK && memcmp(mmc_back, mmc_buf + 1024, 512) == 0);
+    CHECK(kw_emmc_erase(HOST, USER, B_BLOCKS - 1u, 1, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_sound());
+}
+
+/* One disturbed command: an error, once, and a card that works on. */
+static void test_erase_errors(void)
+{
+    static const uint8_t commands[] = { 35, 36, 38, 13 };
+    uint32_t i, k, area;
+
+    for (i = 0; i < 4u; i++)
+        for (k = 0; k < 2u; k++)
+            for (area = 0; area < 2u; area++) {
+                CHECK(mmc_start('A') == KW_DEV_READY);
+                /* In a boot area the first CMD13 belongs to the CMD6 that selects it. */
+                mmc_fault_on(commands[i], k == 0u ? FAULT_CRC : FAULT_SILENT, commands[i] == 13u && area != 0u, 1);
+                CHECK(kw_emmc_erase(HOST, area, 40, 900, KW_EMMC_ERASE_TRIM) == (k == 0u ? KW_EIO : KW_ETIMEOUT) && mmc_sound());
+                CHECK(mmc_card.commands[35] == 1u && mmc_card.commands[0] == 0u);
+                CHECK(kw_emmc_erase(HOST, area, 40, 1, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_sound());
+            }
+
+    CHECK(mmc_start('A') == KW_DEV_READY);                      /* protected as a whole, and in part */
+    mmc_card.cfg.boot_wp = 1;
+    mmc_put(BOOT1, 9, 2, 3);
+    CHECK(kw_emmc_erase(HOST, BOOT1, 9, 2, KW_EMMC_ERASE_TRIM) == KW_EPERM && mmc_holds(BOOT1, 9, 2, 3) && mmc_sound());
+    CHECK(kw_emmc_erase(HOST, BOOT2, 9, 2, KW_EMMC_ERASE_TRIM) == KW_OK);
+    mmc_card.hook = skip_protected;
+    CHECK(kw_emmc_erase(HOST, USER, 0, 4096, KW_EMMC_ERASE_TRIM) == KW_EPERM && mmc_sound());
+    emmc_card_log_clear(&mmc_card);
+
+    CHECK(mmc_start('A') == KW_DEV_READY && kw_emmc_quiesce(HOST) == KW_OK);
+    emmc_card_log_clear(&mmc_card);
+    CHECK(kw_emmc_erase(HOST, USER, 0, 1, KW_EMMC_ERASE_TRIM) == KW_ENODEV && mmc_card.nlog == 0u);
+}
+
+/* The device states how long it takes. */
+static void test_erase_limit(void)
+{
+    uint64_t start;
+
+    mmc_power_on('A');
+    mmc_card.ext_csd[232] = 5;                                  /* TRIM_MULT: 1.5 s for a group, and a range touches two */
+    CHECK(mmc_probe() == 0);
+    mmc_card.fault.busy_us = 2900000;
+    start = mmc_now_ms();
+    CHECK(kw_emmc_erase(HOST, USER, 1000, 100, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_now_ms() - start >= 2900u && mmc_sound());
+#if MMC_STAND_IN
+    mmc_card.fault.busy_us = 300;
+    mmc_card.fault.stuck_prg = 1;
+    CHECK(kw_emmc_erase(HOST, USER, 1000, 100, KW_EMMC_ERASE_TRIM) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_STALE);
+    CHECK(kw_emmc_erase(HOST, USER, 1000, 100, KW_EMMC_ERASE_TRIM) == KW_OK && mmc_sound());
+    mmc_card.hook = stick;                                      /* in a boot area the card comes back in the same call */
+    CHECK(kw_emmc_erase(HOST, BOOT1, 0, 100, KW_EMMC_ERASE_TRIM) == KW_ETIMEOUT && mmc_sound());
+#endif
+}
+#endif
+
 MMC_SUITE_BEGIN(emmc_pm)
     KW_TEST(test_suspend)
     KW_TEST(test_give_up)
@@ -270,5 +392,10 @@ MMC_SUITE_BEGIN(emmc_pm)
 #endif
 #if KW_CFG_EMMC_RELIABLE
     KW_TEST(test_reliable)
+#endif
+#if KW_CFG_EMMC_ERASE
+    KW_TEST(test_erase)
+    KW_TEST(test_erase_errors)
+    KW_TEST(test_erase_limit)
 #endif
 MMC_SUITE_END(emmc_pm)
