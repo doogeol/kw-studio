@@ -32,6 +32,8 @@ class Bus:
         self.wpages = {}             # the same views, only for RAM pages that hold no decoded instructions
         self.code_pages = set()      # pages that hold decoded instructions
         self.code_written = None     # callback(addr, size): a write hit such a page
+        self.monitor = None          # the GlobalMonitor of the machine, if it has one (ARMv7-M)
+        self.watched = set()         # pages it wants to see the writes to: they stay out of wpages
         self.caller = None           # core that is in the middle of an instruction while host code (a device callback
                                      # or a hook) runs, or None; that core cannot be reset or moved, see Cpu
 
@@ -68,8 +70,13 @@ class Bus:
     def unmark_code(self, page):
         self.code_pages.discard(page)
         region = self.find(page << PAGE)
-        if region is not None and not region.rom and page in self.rpages:
+        if region is not None and not region.rom and page in self.rpages and page not in self.watched:
             self.wpages[page] = self.rpages[page]
+
+    def watch(self, page):
+        """Make every write to this page take the slow path from now on."""
+        self.watched.add(page)
+        self.wpages.pop(page, None)
 
     def fetch(self, addr):
         """Read one instruction halfword; only RAM and ROM are executable."""
@@ -97,17 +104,15 @@ class Bus:
         """Host-side (loader) write to RAM or ROM; drops decoded instructions in the written range."""
         memory, offset = self._memory(addr, len(data))
         memory[offset:offset + len(data)] = data
+        if self.monitor:
+            self.monitor.written(addr, len(data))
         if data and not self.code_pages.isdisjoint(range(addr >> PAGE, (addr + len(data) - 1 >> PAGE) + 1)):
             self.code_written(addr, len(data))
 
-    def accessors(self, core, scs_read, scs_write):
-        """Build the access functions of one core: (read8, read16, read32, write8, write16, write32).
-
-        Addresses must be in 0..2**32-1.  An unaligned halfword or word access raises Fault, like every
-        access the bus cannot serve.  MMIO callbacks get the absolute address and the core index; they may
-        raise Fault, too.
-        """
-        rpages, wpages, find, code_pages = self.rpages, self.wpages, self.find, self.code_pages
+    def slow_accessors(self, core, scs_read, scs_write):
+        """(read(addr, size), write(addr, size, value)) of one core for everything that is not in a page of plain memory.
+        The address is aligned.  MMIO callbacks get the absolute address and the core index; they may raise Fault, too."""
+        find, code_pages = self.find, self.code_pages
 
         def slow_read(addr, size):
             if SCS_BASE <= addr < SCS_END:
@@ -147,6 +152,17 @@ class Bus:
                 region.data[offset:offset + size] = value.to_bytes(size, 'little')
                 if addr >> PAGE in code_pages:
                     self.code_written(addr, size)
+
+        return slow_read, slow_write
+
+    def accessors(self, core, scs_read, scs_write):
+        """Build the access functions of one core: (read8, read16, read32, write8, write16, write32).
+
+        Addresses must be in 0..2**32-1.  An unaligned halfword or word access raises Fault, like every
+        access the bus cannot serve.
+        """
+        rpages, wpages = self.rpages, self.wpages
+        slow_read, slow_write = self.slow_accessors(core, scs_read, scs_write)
 
         def read8(addr):
             try:

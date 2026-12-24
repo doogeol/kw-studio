@@ -1,6 +1,6 @@
-# kwemu - an ARMv6-M simulator for tests
+# kwemu - a Cortex-M simulator for tests
 
-kwemu runs real Cortex-M0 / Cortex-M0+ machine code, on one core or on several cores that share one memory.
+kwemu runs real Cortex-M3, Cortex-M0 and Cortex-M0+ machine code, on one core or on several cores that share one memory.
 It is plain Python 3.12 (standard library only) and has no build step. It exists to test boot code, loadable
 modules, the context switch and multi-core locks of kw-rtos without a chip.
 
@@ -37,6 +37,9 @@ for cpu in m.cores:
 print(m.run(10_000_000), m.read32(elf.symbol("counter")))       # idle 3000
 ```
 
+`Machine(cpu='cortex-m3', ...)` makes Cortex-M3 cores; everything else in these examples is the same for them. Without `cpu` the
+cores are ARMv6-M ones.
+
 Cores that run identical code in lockstep stay in phase for ever. That is the worst case for symmetric locks: "set my
 flag, look at the others, take it back, try again" livelocks (`tests/emu/review_sys/test_locks.py` proves it).
 
@@ -46,7 +49,10 @@ flag, look at the others, take it back, try again" livelocks (`tests/emu/review_
 |---|---|
 | `machine.py` | `Machine`: cores, memory map, loader, schedules, `run()`, events of devices |
 | `cpu.py` | `Cpu`: registers, exceptions, NVIC / SysTick / SCB / MPU, `call()`, the error report |
-| `thumb.py` | decoder and semantics of every instruction, as closures |
+| `thumb.py` | decoder and semantics of every ARMv6-M instruction, as closures |
+| `cpu7.py` | `Cpu7`, the Cortex-M3: what ARMv7-M has beyond that (exceptions, faults, priorities, MPU, system registers) |
+| `thumb2.py` | one table of all ARMv7-M encodings and their semantics; its head says which cycle counts are exact |
+| `monitor.py` | the global exclusive monitor that a bus may have |
 | `bus.py` | RAM and ROM (bytearray, little endian), device callbacks, faults |
 | `elf.py`, `devices.py`, `errors.py` | ELF files, console and multi-core helper devices, `EmuError` |
 | `bootstub.py` | what a kw-rtos firmware finds at its start when no ROM program has run: information block, request, registers. Without it an image for several cores runs on one |
@@ -64,7 +70,7 @@ for cores that have nothing but instructions to execute.
 | Schedule | One machine step |
 |---|---|
 | `'lockstep'` (default) | every core that is not asleep executes one instruction, in the order 0..N-1. A memory access takes effect at once: what core 0 writes in step n, core 1 can read in step n; what core 1 writes in step n, core 0 can read in step n+1 |
-| `'cycles'` | one clock. An instruction occupies its core for its Cortex-M0 (M0+) cycle count and takes effect in its first cycle; exception entry takes 16 (15) cycles before the first handler instruction, tail-chained or not |
+| `'cycles'` | one clock. An instruction occupies its core for the cycle count of its CPU and takes effect in its first cycle; exception entry takes 16 (Cortex-M0) or 15 (M0+) cycles before the first handler instruction, tail-chained or not; Cortex-M3: entry 12, tail-chained 6, return 12 |
 | `'random'` | one instruction of one core, picked by a seeded generator; the others stand still |
 
 **Speed** in million instructions per second, all cores together, on an Apple M5 Max (`review_sys/perf_sys.py` measures it):
@@ -78,7 +84,9 @@ for cores that have nothing but instructions to execute.
 | 4 cores, `'random'` | 2.4 | 2.5 | 2.5 | 2.1 | 1.9 |
 | 1 core, trace hook | 2.7 | 2.8 | 2.8 | 2.2 | 2.0 |
 
-## What is modelled
+A Cortex-M3 is as fast as a Cortex-M0: the same programs differ by less than a tenth.
+
+## What is modelled: Cortex-M0 and M0+
 
 - All 16-bit and 32-bit instructions of ARMv6-M with exact N, Z, C, V; banked MSP / PSP, PRIMASK, CONTROL.
 - Reset, NMI, HardFault, SVCall, PendSV, SysTick, 32 external interrupts; priorities, preemption, tail-chaining, stacking
@@ -93,11 +101,32 @@ for cores that have nothing but instructions to execute.
 - Options, each of which makes the cores Cortex-M0+: `vtor` (bits 31:8), `unprivileged` (CONTROL.nPRIV), `mpu`
   (PMSAv6, 8 regions, subregions, AP, XN, PRIVDEFENA, HFNMIENA).
 
+## What is modelled: Cortex-M3
+
+- All 16-bit and 32-bit instructions of ARMv7-M without the DSP and floating-point extensions, IT blocks included, with exact
+  N, Z, C, V, Q.
+- MSP / PSP, PRIMASK, FAULTMASK, BASEPRI, BASEPRI_MAX, CONTROL; the vector table anywhere (VTOR bits 31:7).
+- NMI, HardFault, MemManage, BusFault, UsageFault, SVCall, DebugMonitor (for BKPT), PendSV, SysTick and up to 240 interrupts; 3 to 8
+  priority bits, priority groups, tail-chaining, late arrival, STKALIGN, NONBASETHRDENA, the ITSTATE in the stacked xPSR.
+- Faults with CFSR, HFSR, DFSR and the fault address (MMFAR and BFAR are one register, as in the chip), escalation to HardFault,
+  derived faults of stacking, unstacking and the vector fetch, BFHFNMIGN; a fault at priority -1 or -2 is a lockup: `EmuError`.
+- Unaligned halfwords and words, with CCR.UNALIGN_TRP; division by zero, with CCR.DIV_0_TRP.
+- NVIC with ISER, ICER, ISPR, ICPR, IABR, IPR and STIR, ICTR, SHPR1-3, SHCSR, SysTick; DWT_CTRL and DWT_CYCCNT behind DEMCR.TRCENA.
+- The PMSAv7 MPU: 8 regions from 32 bytes on, subregions from 256 bytes on, XN, AP, PRIVDEFENA, HFNMIENA; LDRT and STRT.
+- LDREX / STREX / CLREX with the monitor of each core, which holds no address: any STREX fits any LDREX before it. Exceptions
+  clear it. **Without `global_monitor` nothing connects the cores: two of them can both succeed with STREX**, as on a chip without a
+  global exclusive monitor. With it every write of another core, or of the host (`write_bytes()`: DMA), within the same 8
+  bytes makes STREX fail.
+
 ## What is not modelled
 
+- Cortex-M3 only: imprecise bus faults (all are precise, as with ACTLR.DISDEFWBUF set), bit-banding, interrupted LDM / STM and divide
+  instructions (the ICI bits are never set), the memory attributes of MPU regions, FPB, ITM, TPIU and the comparators of the DWT. The
+  alignment of the vector table to its size is not checked. CYCCNT goes on while the core sleeps.
+
 - **Real time.** By default an instruction takes one clock and an exception entry or return takes none. The `'cycles'`
-  schedule uses the documented counts for zero wait states and a single-cycle multiplier. The manuals have no numbers for
-  exception return and tail-chaining: a return costs what its BX or POP costs, a tail-chained entry as much as any other.
+  schedule uses the documented counts for zero wait states and a single-cycle multiplier; for the Cortex-M3 some are bounds, see the
+  head of `thumb2.py`. The manuals of the ARMv6-M cores have no numbers for exception return and tail-chaining: a return costs what its BX or POP costs, a tail-chained entry as much as any other.
   There is no bus contention, no wait state, no single-cycle I/O port.
 - **Pipeline and memory ordering.** DMB, DSB and ISB do nothing: a missing barrier is not detected. An interrupt that an
   instruction pends or unmasks is taken right after that instruction. Late arrival is not visible: exception entry is
@@ -111,7 +140,8 @@ for cores that have nothing but instructions to execute.
   UNKNOWN. Changing the priority of an enabled interrupt (UNPREDICTABLE in ARMv6-M) is not reported.
 - MPU cache and share attributes and SLEEPDEEP have no effect. A mapped region cannot be unmapped or remapped.
 
-**Choices.** UNDEFINED encodings take a HardFault. UNPREDICTABLE encodings (including wrong should-be bits and BX PC), byte
+**Choices.** UNDEFINED encodings take a HardFault; on a Cortex-M3 they raise `EmuError` unless the machine is made with
+`undefined='fault'`, which gives the UsageFault of the architecture (UDF and coprocessor instructions always take theirs). UNPREDICTABLE encodings (including wrong should-be bits and BX PC), byte
 or halfword access to the system control space, a multi-word access across a 0.5 GB boundary, reserved MPU settings and
 impossible exception returns raise `EmuError`, because code that depends on them must not pass a test by accident.
 Exceptions to this rule: bits 1:0 of a value written to SP and bit 0 of a stacked PC are dropped (as the hardware does; a
@@ -127,7 +157,8 @@ unallocated hints are NOPs, and an event that ends WFE is consumed. These regist
 
 | `Machine` | |
 |---|---|
-| `Machine(ncores=1, vtor=False, mpu=False, unprivileged=False, schedule='lockstep', seed=1)` | |
+| `Machine(ncores=1, vtor=False, mpu=False, unprivileged=False, schedule='lockstep', seed=1, cpu=None, ...)` | `cpu`: `'cortex-m0'`, `'cortex-m0plus'` or `'cortex-m3'`; None: one of the first two, by the options |
+| `Machine(cpu='cortex-m3', mpu=False, irqs=240, prio_bits=8, global_monitor=False, undefined='error')` | the options of a Cortex-M3; VTOR and unprivileged execution are always there |
 | `map_ram(base, size, fill=0)`, `map_rom(base, size_or_bytes, fill=0xFF)` | the CPU cannot write ROM, the host can |
 | `map_mmio(base, size, read, write)` | `read(addr, size, core) -> value`, `write(addr, size, value, core)`; `addr` is absolute. A callback may raise `kwemu.errors.Fault("...")` to signal a bus error |
 | `load_elf(path) -> Elf` | copies section contents to their load addresses; does not clear .bss |
@@ -153,9 +184,10 @@ unallocated hints are NOPs, and an event that ends WFE is consumed. These regist
 | `machine.cores[i]` | |
 |---|---|
 | `regs` (r0..r15), `sp`, `lr`, `pc`, `xpsr`, `primask`, `control`, `msp`, `psp` | readable and writable; negative numbers are stored as 32-bit patterns, larger ones refused. `pc` is the address of the next instruction |
+| `basepri`, `faultmask`, `cyccnt`, `cfsr`, `hfsr` | Cortex-M3 only; `xpsr` has the Q flag and the ITSTATE, too |
 | `sleeping`, `halted`, `steps`, `cycles` | `sleeping` is False, `'wfi'` or `'wfe'`; set `halted` to hold a core, e.g. until core 0 releases it (`reset()` releases it, too) |
 | `reset(vector_table=0)` | this core only, e.g. for a device with which core 0 starts the others |
-| `set_pending(irq)`, `clear_pending(irq)` | 0..31, or -14 NMI, -2 PendSV, -1 SysTick |
+| `set_pending(irq)`, `clear_pending(irq)` | 0..31 (Cortex-M3: below `irqs`), or -14 NMI, -2 PendSV, -1 SysTick |
 | `call(func, *args, sp=None, max_steps=...)` | AAPCS call on this core alone; returns r0 as an unsigned number, r1 is in `regs[1]`. An argument is one 32-bit word; a 64-bit one takes two, the low word first |
 | `report(text)`, `fault_reason` | the state as readable text; the cause of the last fault |
 
@@ -187,6 +219,7 @@ non-zero on any failure. A module that cannot run on this computer is no failure
 | `test_reference.py` | every 16-bit encoding against objdump, the ALU against the definitions of the manual, cycle counts against the Arm manuals |
 | `test_exc.py`, `test_m0plus.py` | exceptions, priorities, sleep, faults, SysTick, NVIC; VTOR, unprivileged code, MPU |
 | `test_smp.py`, `test_cache.py`, `test_api.py` | schedules and races, replaced code, loader and API |
+| `test_v7m_core.py` | the Cortex-M3: encodings against objdump, data processing against the manual, faults, priorities, MPU, exclusive accesses, cycles, C programs against the host |
 | `test_cdiff.py`, `test_fuzz.py` | the C programs in `ctests/` and random C functions, against the same source on the host |
 | `review_insn/` | every encoding in random states and random programs against an interpreter transcribed from the manual; results and flags against the host's Arm CPU; cycle counts; newlib |
 | `review_exc/` | exceptions case by case with the manual; random programs against models of the exceptions, SysTick and the MPU; a preemptive kernel |
@@ -194,4 +227,6 @@ non-zero on any failure. A module that cannot run on this computer is no failure
 
 The `review_*` tests were written by reviewers, not by the author of the simulator. Their references are the ARMv6-M
 Architecture Reference Manual (DDI 0419E), the Cortex-M0 and M0+ Technical Reference Manuals (DDI 0432C, DDI 0484C) and
-Generic User Guides (DUI 0497A, DUI 0662B). Nothing has been compared with a real Cortex-M0.
+Generic User Guides (DUI 0497A, DUI 0662B). Nothing has been compared with a real Cortex-M0. Those of the
+Cortex-M3 are the ARMv7-M Architecture Reference Manual (DDI 0403E) and the Cortex-M3 Technical Reference Manual (DDI 0337H);
+nothing has been compared with a real Cortex-M3 either.

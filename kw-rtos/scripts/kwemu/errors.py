@@ -9,6 +9,16 @@ class Fault(Exception):
     """
 
 
+class Cause(str):
+    """The text of a Fault on ARMv7-M with what its fault status registers need: the exception number, the bit of CFSR,
+    and the address of a data access that has failed."""
+
+    def __new__(cls, text, number, status=0, addr=None):
+        self = super().__new__(cls, text)
+        self.number, self.status, self.addr = number, status, addr
+        return self
+
+
 class EmuError(Exception):
     """The simulation cannot continue: lockup, UNPREDICTABLE behaviour, or misuse of the API.
 

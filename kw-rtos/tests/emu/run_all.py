@@ -22,7 +22,7 @@ from concurrent.futures import ProcessPoolExecutor
 import harness
 
 MODULES = ('test_insn', 'test_reference', 'test_exc', 'test_smp', 'test_cache', 'test_m0plus', 'test_api', 'test_cdiff',
-           'test_fuzz',
+           'test_fuzz', 'test_v7m_core',
            'review_insn.test_manual', 'review_insn.test_onestep', 'review_insn.test_programs', 'review_insn.test_hostflags',
            'review_insn.test_cycles', 'review_insn.test_newlib',
            'review_exc.directed', 'review_exc.exc_model', 'review_exc.timed_model', 'review_exc.mpu_model',
@@ -89,7 +89,7 @@ def main():
     names = [name for name in MODULES + TIMED if args.only in name]
 
     def arguments(name):
-        options = {'seed': args.seed} if name == 'test_fuzz' or name.startswith('review_insn') else {}
+        options = {'seed': args.seed} if name in ('test_fuzz', 'test_v7m_core') or name.startswith('review_insn') else {}
         if name == 'test_fuzz':
             options['functions'] = args.fuzz
         return name, os.path.join(out, name), args.quick, options

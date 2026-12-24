@@ -4,36 +4,58 @@ import itertools
 
 from .bus import PAGE, Bus, Region
 from .cpu import NEVER, Cpu, Stop
+from .cpu7 import Cpu7
 from .elf import Elf
 from .errors import EmuError, Fault
+from .monitor import GlobalMonitor
 
 M = 0xFFFFFFFF
 
 
 class Machine:
-    """A system of ncores ARMv6-M cores that share one memory bus.
+    """A system of ncores Cortex-M cores that share one memory bus.
 
-    Options (per machine): vtor - the vector table can be moved (VTOR); mpu - PMSAv6 MPU with 8 regions;
+    cpu: 'cortex-m0', 'cortex-m0plus' or 'cortex-m3'; without it the options decide between the first two.
+
+    Options of the ARMv6-M cores: vtor - the vector table can be moved (VTOR); mpu - PMSAv6 MPU with 8 regions;
     unprivileged - CONTROL.nPRIV and unprivileged execution.  Any of them makes the cores Cortex-M0+
     (CPUID, cycle counts); without them they are plain Cortex-M0.
+
+    A Cortex-M3 always has VTOR and unprivileged execution.  Its options: mpu - PMSAv7 MPU with 8 regions; irqs - number of
+    interrupt lines, 1 to 240; prio_bits - implemented bits of a priority, 3 to 8; global_monitor - the bus has a global
+    exclusive monitor, so that LDREX and STREX work between cores; undefined - what an UNDEFINED instruction (other than
+    UDF) does: 'error' raises EmuError, 'fault' takes the UsageFault.
 
     A machine step is one clock.  Schedules:
       'lockstep' (default)  every core that is not asleep executes exactly one instruction per step, in
                             core order 0..N-1; the memory effects of a core are visible to the cores
                             after it in the same step.
-      'cycles'              as lockstep, but an instruction occupies its core for its Cortex-M0 cycle
-                            count; its effects are applied in its first cycle.
+      'cycles'              as lockstep, but an instruction occupies its core for the cycle count of its
+                            CPU; its effects are applied in its first cycle.
       'random'              one core per step, picked by a seeded xorshift generator; the other cores
                             stand still.  For stress tests of code that must not depend on timing.
     All schedules are deterministic: the same machine, program and seed give the same run.
     """
 
-    def __init__(self, ncores=1, vtor=False, mpu=False, unprivileged=False, schedule='lockstep', seed=1):
+    def __init__(self, ncores=1, vtor=False, mpu=False, unprivileged=False, schedule='lockstep', seed=1, cpu=None,
+                 irqs=None, prio_bits=None, global_monitor=False, undefined=None):
         self.vtor, self.mpu, self.unprivileged = vtor, mpu, unprivileged
-        self.m0plus = vtor or mpu or unprivileged
+        self.cpu = cpu or ('cortex-m0plus' if vtor or mpu or unprivileged else 'cortex-m0')
+        self.m0plus = self.cpu == 'cortex-m0plus'
         self.bus = Bus()
         self.bus.code_written = self._invalidate
-        self.cores = [Cpu(self, i) for i in range(ncores)]
+        if self.cpu == 'cortex-m3':
+            self.vtor = self.unprivileged = True
+            self.irqs, self.prio_bits, self.undefined = irqs or 240, prio_bits or 8, undefined or 'error'
+            if not (1 <= self.irqs <= 240 and 3 <= self.prio_bits <= 8 and self.undefined in ('error', 'fault')):
+                raise EmuError("a Cortex-M3 has 1 to 240 interrupts and 3 to 8 priority bits; undefined: 'error' or 'fault'")
+            if global_monitor:
+                GlobalMonitor(self.bus)
+        elif self.cpu not in ('cortex-m0', 'cortex-m0plus'):
+            raise EmuError(f"unknown cpu {cpu!r}")
+        elif irqs or prio_bits or global_monitor or undefined or self.cpu == 'cortex-m0' and (vtor or mpu or unprivileged):
+            raise EmuError(f"an option that a {self.cpu} does not have")
+        self.cores = [(Cpu7 if self.cpu == 'cortex-m3' else Cpu)(self, i) for i in range(ncores)]
         self.elfs = []
         self.exit_code = None                     # see exit()
         self.on_bkpt = None                       # on_bkpt(cpu, imm8) -> True: BKPT handled, go on
@@ -142,7 +164,7 @@ class Machine:
         self._rng = seed & M or 1                 # xorshift32 state, never zero
         for cpu in self.cores:
             cpu._weighted = schedule == 'cycles'
-            cpu._entry_cost = (15 if self.m0plus else 16) if cpu._weighted else 0
+            cpu._entry_cost = cpu.entry_cycles if cpu._weighted else 0
             cpu._busy = 0
 
     def reset(self, vector_table=0):

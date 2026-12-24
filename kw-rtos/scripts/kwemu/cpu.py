@@ -25,12 +25,10 @@ CALL_RETURN = 0xDEADBEEE                          # return address used by Cpu.c
 NMI, HARDFAULT, SVCALL, PENDSV, SYSTICK = 2, 3, 11, 14, 15
 ALWAYS_ENABLED = 1 << NMI | 1 << HARDFAULT | 1 << SVCALL | 1 << PENDSV | 1 << SYSTICK
 FAULT_LEVEL = 1 << NMI | 1 << HARDFAULT           # active exceptions with a negative priority
-EXC_NAMES = {0: 'Thread', NMI: 'NMI', HARDFAULT: 'HardFault', SVCALL: 'SVCall', PENDSV: 'PendSV',
-             SYSTICK: 'SysTick'}
+EXC_NAMES = {0: 'Thread', NMI: 'NMI', HARDFAULT: 'HardFault', 4: 'MemManage', 5: 'BusFault', 6: 'UsageFault',
+             SVCALL: 'SVCall', 12: 'DebugMonitor', PENDSV: 'PendSV', SYSTICK: 'SysTick'}
 # MPU_RASR.AP -> (privileged, unprivileged) rights; 1 = read, 2 = write.  AP = 4 is reserved.
 AP_RIGHTS = ((0, 0), (3, 0), (3, 1), (3, 3), None, (1, 0), (1, 1), (1, 1))
-# What a call() that fails puts back, besides the registers and flags: the mode, the stacks and the sleep state.
-CONTEXT = ('thumb', 'ipsr', 'active', '_primask', '_control', '_other_sp', '_psp_active', 'sleeping', '_busy')
 
 
 def exc_name(number):
@@ -91,9 +89,14 @@ class Registers(Sequence):
 
 
 class Cpu:
+    # What a call() that fails puts back, besides the registers and flags: the mode, the stacks and the sleep state.
+    _context = ('thumb', 'ipsr', 'active', '_primask', '_control', '_other_sp', '_psp_active', 'sleeping', '_busy')
+    _faults_mask = 1 << HARDFAULT                 # the exceptions that a failed call() may leave pending
+
     def __init__(self, machine, index):
         self.machine, self.index = machine, index
         self.refill = 1 if machine.m0plus else 2  # pipeline refill cycles of a taken branch
+        self.entry_cycles = 15 if machine.m0plus else 16          # of an exception entry, in the cycle-weighted schedule
         self._regs = [0] * 16                     # r0..r12, the active SP, LR, PC (address of the next instruction)
         self._view = Registers(self)
         self.flags = [0, 0, 0, 0]                 # APSR N, Z, C, V
@@ -491,11 +494,11 @@ class Cpu:
             self.sleeping = 'wfi'
 
     def _active_names(self):
-        return ', '.join(exc_name(n) for n in range(48) if self.active >> n & 1) or 'none'
+        return ', '.join(exc_name(n) for n in range(self.active.bit_length()) if self.active >> n & 1) or 'none'
 
     def _note_fault(self, reason):
         self.fault_reason = reason
-        self._faults.append((self.steps, reason, self._regs[15], exc_name(self.ipsr)))
+        self._faults.append((self.steps, reason, self.pc, exc_name(self.ipsr)))
         if self.machine.on_fault:
             self._hook(self.machine.on_fault, self, reason)
 
@@ -748,7 +751,7 @@ class Cpu:
                 op = self._code.get(pc) or self._fetch(pc)
                 self._hist.append(pc)
                 if self._trace:
-                    self._hook(self._trace, self.index, pc, op.text)
+                    self._hook(self._trace, self.index, pc & M, op.text)
                 extra = op()
                 if self._weighted:
                     self._busy += op.cyc - 1 + (extra or 0)
@@ -776,7 +779,7 @@ class Cpu:
         if sp is None and R[13] in (0, 0xFFFFFFFC):
             raise EmuError("call: the core has no stack yet; call reset() first, or pass sp")
         words = [to_word(arg) for arg in args]
-        before, flags, context = R[:], self.flags[:], {name: getattr(self, name) for name in CONTEXT}
+        before, flags, context = R[:], self.flags[:], {name: getattr(self, name) for name in self._context}
         R[13] = (R[13] if sp is None else sp) - 4 * len(words[4:]) & 0xFFFFFFF8
         R[:len(words[:4])] = words[:4]
         R[14], R[15], self.thumb, self.sleeping, self.attn = CALL_RETURN | 1, func & 0xFFFFFFFE, 1, False, True
@@ -792,7 +795,7 @@ class Cpu:
         except BaseException as error:
             R[:], self.flags[:] = before, flags
             vars(self).update(context)
-            self.pending &= ~(1 << HARDFAULT)     # one that the function has left behind
+            self.pending &= ~self._faults_mask    # one that the function has left behind
             self._set_mode()
             self.attn = True
             if isinstance(error, Fault):
@@ -809,7 +812,7 @@ class Cpu:
 
     def report(self, reason):
         """Multi-line description of the core for EmuError."""
-        R, where = self._regs, self.machine.symbolize
+        R, where = self._view, self.machine.symbolize
         lines = [f"kwemu: core {self.index}: {reason}"]
         for row in range(0, 16, 4):
             lines.append("  " + "  ".join(f"{REG[i]:<3} = {R[i]:08x}" for i in range(row, row + 4)))
@@ -818,6 +821,7 @@ class Cpu:
                      f"control = {self._control}   msp = {self.msp:08x}   psp = {self.psp:08x}")
         lines.append(f"  steps = {self.steps}   cycles = {self.cycles}   pending = {self.pending:#x}   "
                      f"active = {self._active_names()}   sleeping = {self.sleeping}")
+        lines += self._status()
         for step, fault, pc, mode in self._faults:            # oldest first
             lines.append(f"  fault in step {step} ({mode}): {fault}; pc = {pc:08x} {where(pc) or ''}".rstrip())
         for name, value in (("pc", R[15]), ("lr", R[14] & ~1)):
@@ -830,5 +834,12 @@ class Cpu:
         lines.append("  last executed instructions, oldest first:")
         for pc in self._hist:
             op = next((mode[2][pc] for mode in self._modes.values() if pc in mode[2]), None)
-            lines.append(f"    {pc:08x}  {op.text if op else '?':<28} {where(pc) or ''}".rstrip())
+            lines.append(self._history_line(pc, op.text if op else '?'))
         return "\n".join(lines)
+
+    def _history_line(self, pc, text):
+        return f"    {pc:08x}  {text:<28} {self.machine.symbolize(pc) or ''}".rstrip()
+
+    def _status(self):
+        """More lines for report(), for a core with more to tell."""
+        return []

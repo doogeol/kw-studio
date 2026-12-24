@@ -1,4 +1,4 @@
-"""kwemu: an instruction-level simulator of multi-core ARMv6-M (Cortex-M0 / M0+) systems.
+"""kwemu: an instruction-level simulator of multi-core Cortex-M0, Cortex-M0+ and Cortex-M3 systems.
 
 See README.md in this directory for what is modelled and how to use it.
 """
