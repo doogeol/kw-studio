@@ -1,21 +1,125 @@
 /* The controllers of spi.overlay.dts on the simulated bus. */
 #include <string.h>
 #include "kw_sim_bus.h"
+#include "spi/xspi.h"
 #include "spi_world.h"
+#if SPI_WORLD_Q
+#include "spi/xqspi.h"
+#endif
 
 struct xspi_model spi_hw[4];
+struct xqspi_model spi_q[4];
+static const struct kw_device *const buses[4] = { &kw_dev_spi0, &kw_dev_spi1, &kw_dev_spi2, &kw_dev_spi3 };
+
+void spi_world_attach(uint32_t i, uint32_t cs, struct spi_slave *s)
+{
+    if (SPI_WORLD_IS_Q(i))
+        xqspi_model_attach(&spi_q[i], cs, s);
+    else
+        xspi_model_attach(&spi_hw[i], cs, s);
+}
+void spi_world_kill0(void *arg)
+{
+    (void)arg;
+    if (SPI_WORLD_IS_Q(0))
+        xqspi_model_kill(&spi_q[0]);
+    else
+        xspi_model_kill(&spi_hw[0]);
+}
+void spi_world_freeze0(void *arg)
+{
+    (void)arg;
+    if (SPI_WORLD_IS_Q(0))
+        xqspi_model_freeze(&spi_q[0]);
+    else
+        xspi_model_freeze(&spi_hw[0]);
+}
+void spi_world_forget(uint32_t i)
+{
+#if SPI_WORLD_Q
+    if (SPI_WORLD_IS_Q(i)) {
+        memset(buses[i]->data, 0, sizeof(struct xqspi_data));
+        return;
+    }
+#endif
+    memset(buses[i]->data, 0, sizeof(struct xspi_data));
+}
 
 #if KW_DT_CLASS_DMA > 0
+/* The DMA controller: SPI_WORLD_DMA is 80 (PL080), 250 (DMA-250) or 330 (DMA-330), as the overlay behind spi.overlay.dts. Its
+ * models have one shape but for the names. */
+#define REQ_LEVELS 8u                       /* the first level of the request lines */
+#if SPI_WORLD_DMA == 250
+#include "dma/dma250.h"
+#include "dma250_model.h"
+#include <kw/dtcfg/dma250.h>
+typedef struct dma250_model dma_model;
+typedef struct dma250_data dma_data;
+#define dma_model_ops   dma250_model_ops
+#define dma_model_init  dma250_model_init
+#define DMA_PARAMS      { 8u, 2u, 8u, 0u, REQ_LEVELS, 1u, 4u }      /* 8 channels with triggers, 32 bits, the context tied off */
+#elif SPI_WORLD_DMA == 330
+#include "dma/pl330.h"
+#include "pl330_model.h"
+typedef struct pl330_model dma_model;
+typedef struct pl330_data dma_data;
+#define dma_model_ops   pl330_model_ops
+#define dma_model_init  pl330_model_init
+#define DMA_PARAMS      { PL330M_CR0(8u, 16u, 8u, 0u), PL330M_CRD(32u, 8u), 2u, REQ_LEVELS, 0u, 1u }
+#else
 #include "dma/pl080.h"
+#include "pl080_model.h"
+typedef struct pl080_model dma_model;
+typedef struct pl080_data dma_data;
+#define dma_model_ops   pl080_model_ops
+#define dma_model_init  pl080_model_init
+#define DMA_PARAMS      { 0x80u, REQ_LEVELS }
+#endif
 
-#define REQ_LEVELS 8u                       /* request line r of the DMA controller has the levels REQ_LEVELS + 2 r and + 1 */
-#define FIRST_LINE 4u                       /* spi_dma.overlay.dts: 4 and 5 of spi0, 6 and 7 of spi1, 8 and 9 of spi3 */
-
-struct pl080_model spi_dma_hw;
-uint32_t spi_world_count[SPI_DMA_ACCESSES];
+static dma_model dma_hw;
+uint32_t spi_world_count[SPI_DMA_ACCESSES], spi_world_starts;
 uint64_t spi_world_repair_at;
 static uint32_t fail_at[SPI_DMA_ACCESSES];
 static struct kw_sim_env dma_env;
+
+/* The level + 1 (the parameter 0 of a model means "not wired") of the request of channel `chan`, cell 1 `req` of the devicetree.
+ * The DMA-250 has a trigger input of its own for each side of a channel, the others have numbered lines; each input has two
+ * levels, of which the first, "a whole burst can be served", is what the SPI controllers have. */
+static uint32_t wire_of(uint32_t chan, uint32_t req, int transmit)
+{
+#if SPI_WORLD_DMA == 250
+    (void)req;
+    return REQ_LEVELS + 4u * chan + (transmit ? 2u : 0u) + 1u;
+#else
+    (void)chan; (void)transmit;
+    return REQ_LEVELS + 2u * req + 1u;
+#endif
+}
+
+#if SPI_WORLD_DMA == 250
+static uint64_t progress(const dma_model *m) { return dma250_model_progress(m); }
+void spi_world_no_stop(void) { dma250_model_stop_delay(&dma_hw, ~0u); }
+static int is_start(uint32_t off, uint32_t v) { return off >= 0x1000u && off < 0x1800u && (off & 0xFFu) == 0u && (v & 1u) != 0u; }
+static int is_program(uint32_t addr) { (void)addr; return 0; }
+uint32_t spi_world_burst(uint32_t depth) { return (((const struct dma250_cfg *)kw_dev_dma0.cfg)->flags & DMA250_F_TRIG_BLOCKS) != 0u ? depth / 2u : 1u; }
+#elif SPI_WORLD_DMA == 330
+static uint64_t progress(const dma_model *m) { return m->progress; }
+void spi_world_no_stop(void) { pl330_stuck(&dma_hw, 1); }
+static int is_start(uint32_t off, uint32_t v) { return off == 0xD04u && v == 0u && (dma_hw.dbg0 >> 16 & 0xFDu) == 0xA0u; }    /* DMAGO */
+static int is_program(uint32_t addr)                /* a channel fetches its program with the same call as its data */
+{
+    const struct pl330_data *d = kw_dev_dma0.data;
+
+    return d->prog_bus != 0u && addr - d->prog_bus < sizeof d->prog;
+}
+uint32_t spi_world_burst(uint32_t depth) { return depth / 2u; }
+#else
+static uint64_t progress(const dma_model *m) { return pl080_model_get(m, PL080_COUNT_PROGRESS); }
+void spi_world_no_stop(void) { pl080_model_set(&dma_hw, PL080_KNOB_DISABLE_DELAY, ~0u); }
+static int is_start(uint32_t off, uint32_t v) { return off >= 0x100u && off < 0x200u && (off & 0x1Fu) == 0x10u && (v & 1u) != 0u; }
+static int is_program(uint32_t addr) { (void)addr; return 0; }
+uint32_t spi_world_burst(uint32_t depth) { return depth >= 8u ? depth / 2u : 1u; }        /* it has no burst of 2 */
+#endif
 
 void spi_world_fail(enum spi_world_access kind, uint32_t n)
 {
@@ -39,7 +143,7 @@ static int master_write(void *host, uint32_t addr, uint32_t width, uint32_t valu
 }
 static int mem_read(void *host, uint32_t addr, void *buf, uint32_t len)
 {
-    return fails(SPI_DMA_TX_MEM) ? -1 : kw_sim_host_env.mem_read(host, addr, buf, len);
+    return !is_program(addr) && fails(SPI_DMA_TX_MEM) ? -1 : kw_sim_host_env.mem_read(host, addr, buf, len);
 }
 static int mem_write(void *host, uint32_t addr, const void *buf, uint32_t len)
 {
@@ -48,33 +152,70 @@ static int mem_write(void *host, uint32_t addr, const void *buf, uint32_t len)
 
 /* A step of time for both sides of the request lines, in turns: a byte is on its way in while the one before is stored. One
  * after the other, each side would see the other stand still for the whole step. */
+static uint64_t moved(const dma_model *m)
+{
+    uint64_t n = progress(m);
+    uint32_t i;
+
+    for (i = 0; i < 4u; i++)
+        n += spi_hw[i].bytes + spi_q[i].bytes;
+    return n;
+}
 static void tick(void *model)
 {
-    uint32_t limit = 200000u, before, i;
+    uint32_t limit = 200000u, i;
+    uint64_t before;
 
     if (kw_sim_host_env.now_us(kw_sim_host_env.host) >= spi_world_repair_at) {
-        spi_hw[0].stop_after[0] = spi_hw[0].stop_after[1] = ~0u;
+        spi_hw[0].stop_after[0] = spi_hw[0].stop_after[1] = spi_q[0].stop_after[0] = spi_q[0].stop_after[1] = ~0u;
         spi_hw[0].hold[0] = spi_hw[0].hold[1] = 0u;
     }
     do {
-        before = pl080_model_get(model, PL080_COUNT_PROGRESS) + spi_hw[0].bytes + spi_hw[1].bytes + spi_hw[3].bytes;
-        for (i = 0; i < 4u; i++)
-            xspi_model_ops.tick(&spi_hw[i]);
-        pl080_model_ops.tick(model);
-    } while (pl080_model_get(model, PL080_COUNT_PROGRESS) + spi_hw[0].bytes + spi_hw[1].bytes + spi_hw[3].bytes != before && --limit != 0u);
+        before = moved(model);
+        for (i = 0; i < 4u; i++) {
+            if (SPI_WORLD_IS_Q(i))
+                xqspi_model_ops.tick(&spi_q[i]);
+            else
+                xspi_model_ops.tick(&spi_hw[i]);
+        }
+        dma_model_ops.tick(model);
+    } while (moved(model) != before && --limit != 0u);
     if (limit == 0u)
         kw_sim_host_env.violation(kw_sim_host_env.host, "spi_world: the DMA controller does not come to an end", 0u, 0u);
 }
+static void dma_write(void *model, uint32_t off, uint32_t width, uint32_t v)
+{
+    spi_world_starts += is_start(off, v);
+    dma_model_ops.write(model, off, width, v);
+}
 
-void spi_world_unclaim(void) { memset(kw_dev_dma0.data, 0, sizeof(struct pl080_data)); }
+void spi_world_unclaim(void)
+{
+    if (((const struct kw_dma_ctlr *)kw_dev_dma0.data)->nchan != 0u)
+        kw_dev_dma0.drv->remove(&kw_dev_dma0);          /* gives its own mapping back, if it has one */
+    memset(kw_dev_dma0.data, 0, sizeof(dma_data));
+}
+
+struct kw_spi_dma *spi_world_dma(uint32_t i)
+{
+#if SPI_WORLD_Q
+    if (SPI_WORLD_IS_Q(i))
+        return &((struct xqspi_data *)buses[i]->data)->dma;
+#endif
+#if XSPI_ANY_DMA
+    return &((struct xspi_data *)buses[i]->data)->dma;
+#else
+    return NULL;
+#endif
+}
 
 static void map_dma(void)
 {
     static struct kw_sim_model_ops ops;
     static struct kw_sim_region r;
-    const struct kw_sim_model_cfg cfg = { .irq = { KW_DT_DMA0_IRQ }, .param = { 0x80u, REQ_LEVELS } };
+    const struct kw_sim_model_cfg cfg = { .irq = { KW_DT_DMA0_IRQ }, .param = DMA_PARAMS };
 
-    ops = (struct kw_sim_model_ops){ pl080_model_ops.read, pl080_model_ops.write, tick };
+    ops = (struct kw_sim_model_ops){ dma_model_ops.read, dma_write, tick };
     dma_env = kw_sim_host_env;
     dma_env.master_read = master_read;
     dma_env.master_write = master_write;
@@ -82,45 +223,71 @@ static void map_dma(void)
     dma_env.mem_write = mem_write;
     memset(fail_at, 0, sizeof fail_at);
     memset(spi_world_count, 0, sizeof spi_world_count);
+    spi_world_starts = 0u;
     spi_world_repair_at = ~(uint64_t)0;
-    spi_world_unclaim();
+    memset(kw_dev_dma0.data, 0, sizeof(dma_data));
     memset(kw_dev_dma0.state, 0, sizeof *kw_dev_dma0.state);
-    pl080_model_init(&spi_dma_hw, &dma_env, &cfg);
-    r = (struct kw_sim_region){ KW_DT_DMA0_REG_BASE, KW_DT_DMA0_REG_SIZE, &ops, &spi_dma_hw, "dma0" };
+    dma_model_init(&dma_hw, &dma_env, &cfg);
+    r = (struct kw_sim_region){ KW_DT_DMA0_REG_BASE, KW_DT_DMA0_REG_SIZE, &ops, &dma_hw, "dma0" };
     if (kw_sim_bus_map(&r) != KW_OK)
         kw_sim_violation("spi_world: cannot map the DMA controller", r.base, 0);
 }
 #endif
 
+/* The interrupt line of a controller that has one; it is 0 for an xspi. */
+static uint32_t irq_of(uint32_t i)
+{
+#ifdef KW_DT_SPI0_IRQ
+    if (i == 0u)
+        return KW_DT_SPI0_IRQ;
+#endif
+#ifdef KW_DT_SPI1_IRQ
+    if (i == 1u)
+        return KW_DT_SPI1_IRQ;
+#endif
+#ifdef KW_DT_SPI3_IRQ
+    if (i == 3u)
+        return KW_DT_SPI3_IRQ;
+#endif
+    (void)i;
+    return 0u;
+}
+
 void spi_world_map(const struct kw_sim_env *env)
 {
     static const uintptr_t base[4] = { KW_DT_SPI0_REG_BASE, KW_DT_SPI1_REG_BASE, KW_DT_SPI2_REG_BASE, KW_DT_SPI3_REG_BASE };
     static const char *const name[4] = { "spi0", "spi1", "spi2", "spi3" };
-    static const struct kw_sim_model_ops *ops = &xspi_model_ops;
+    static struct kw_sim_model_ops ops[2];              /* of an xspi, of an xqspi */
     static struct kw_sim_region r[4];
-    uint32_t i;
+    uint32_t i, q;
 
+    ops[0] = xspi_model_ops;
+    ops[1] = xqspi_model_ops;
 #if KW_DT_CLASS_DMA > 0
-    static struct kw_sim_model_ops no_tick;             /* the DMA controller gives them their time */
-
-    no_tick = (struct kw_sim_model_ops){ xspi_model_ops.read, xspi_model_ops.write, NULL };
-    ops = &no_tick;
+    ops[0].tick = ops[1].tick = NULL;                   /* the DMA controller gives them their time */
     map_dma();
 #endif
+    memset(spi_hw, 0, sizeof spi_hw);
+    memset(spi_q, 0, sizeof spi_q);
     for (i = 0; i < 4u; i++) {
-        struct kw_sim_model_cfg cfg = { .param = { SPI_WORLD_HZ, i == 0u ? SPI_WORLD_LINES : i == 1u ? 1u : 4u,
+        struct kw_sim_model_cfg cfg = { .irq = { irq_of(i) },
+                                        .param = { SPI_WORLD_HZ, i == 0u ? SPI_WORLD_LINES : i == 1u ? 1u : 4u,
                                                    i == 0u ? SPI_WORLD_DEPTH : 0u, i == 0u && SPI_WORLD_DEPTH != 16u } };
 
+        q = SPI_WORLD_IS_Q(i);
 #if KW_DT_CLASS_DMA > 0
-        if (i != 2u) {
-            uint32_t line = FIRST_LINE + 2u * (i == 3u ? 2u : i);
+        if (i != 2u) {                                  /* the channels and request lines of spi_dmas.dtsi */
+            uint32_t n = 2u * (i == 3u ? 2u : i);
 
-            cfg.param[4] = REQ_LEVELS + 2u * line + 1u;             /* + 1: the parameter 0 means "not wired" */
-            cfg.param[5] = REQ_LEVELS + 2u * (line + 1u) + 1u;
+            cfg.param[4] = wire_of(n, 4u + n, 0);
+            cfg.param[5] = q != 0u ? wire_of(n, 4u + n, 1) : wire_of(n + 1u, 5u + n, 1);
         }
 #endif
-        xspi_model_init(&spi_hw[i], env, &cfg);
-        r[i] = (struct kw_sim_region){ base[i], XSPI_MODEL_SIZE, ops, &spi_hw[i], name[i] };
+        if (q != 0u)
+            xqspi_model_init(&spi_q[i], env, &cfg);
+        else
+            xspi_model_init(&spi_hw[i], env, &cfg);
+        r[i] = (struct kw_sim_region){ base[i], q != 0u ? XQSPI_MODEL_SIZE : XSPI_MODEL_SIZE, &ops[q], q != 0u ? (void *)&spi_q[i] : (void *)&spi_hw[i], name[i] };
         if (kw_sim_bus_map(&r[i]) != KW_OK)
             kw_sim_violation("spi_world: cannot map a model", base[i], i);
     }

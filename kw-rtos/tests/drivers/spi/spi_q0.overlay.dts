@@ -1,0 +1,9 @@
+/*
+ * spi0 is the controller for memory commands. Behind spi.overlay.dts and before the overlay of a DMA controller.
+ */
+#define SPI0_IS_Q
+&spi0 {
+	compatible = "kw,placeholder-qspi";
+	reg = <0x1000 0x24>;
+	interrupts = <50 2>;
+};

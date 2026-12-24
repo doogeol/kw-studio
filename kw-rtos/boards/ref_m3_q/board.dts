@@ -1,0 +1,51 @@
+/*
+ * TEMPORARY example of a derived board (placeholder): ref_m3 with its flash on the controller for memory commands and a second
+ * chip, of another maker, on the first controller. Both can work at the same time. Only the differences.
+ */
+#include <ref_m3/board.dts>
+
+/* Moved to another bus: deleted and written again under the same label. */
+/delete-node/ &nor0;
+
+&qspi0 {
+	status = "okay";
+
+	nor0: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		size = <KB(16384)>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <4>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "nor-data";
+				kw,index = <9>;			/* the number that it has on ref_m3 */
+				reg = <0x00000000 KB(1024)>;
+			};
+		};
+	};
+};
+
+&spi0 {
+	nor1: flash@0 {				/* TEMPORARY: Puya PY25Q64HA, 64 Mbit */
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		size = <KB(8192)>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <4>;
+		kw,part = <KW_NOR_PY25Q64HA>;
+	};
+};
+
+/ {
+	aliases {
+		nor1 = &nor1;
+	};
+};

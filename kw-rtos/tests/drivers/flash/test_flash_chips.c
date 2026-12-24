@@ -6,6 +6,9 @@
 #include <kw/drivers/flash.h>
 #include "kw_sim_bus.h"
 #include "nor_world.h"
+#if SPI_WORLD_IS_Q(3)
+#define spi_hw spi_q                            /* the checks look at spi3, which is an xqspi: what both models have has one name */
+#endif
 
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { if (++failures < 60) \
@@ -549,7 +552,7 @@ static void test_cmd(uint32_t i)
     nor_array[0x7123] = 0;
     memset(nor_hw.count, 0, sizeof nor_hw.count);
     CHECK(kw_flash_cmd(&nor, &c) == KW_OK && nor_array[0x7123] == 0xFF && nor_hw.count[0x06] == 1u && !nor_chip_busy(&nor_hw));
-    c.dummy = 3u;                                           /* the controller cannot: no write enable is left behind */
+    c.dummy = SPI_WORLD_IS_Q(3) ? 32u : 3u;                 /* the controller cannot: no write enable is left behind */
     CHECK(kw_flash_cmd(&nor, &c) == KW_ENOTSUP && nor_hw.count[0x06] == 1u && nor_hw.wel == 0u);
     c.dummy = 0u;
     c.flags = KW_FLASH_CMD_WREN | KW_SPI_MEM_CHECK;

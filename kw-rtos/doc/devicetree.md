@@ -626,6 +626,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 | `early` | `true`: 스케줄러가 돌기 전에, 필요한 장치와 함께 켜진다 |
 | `exclusive` | 그룹 이름. 한 보드에서 같은 그룹의 드라이버는 하나만 켤 수 있다. 같은 드라이버의 장치 여러 개는 된다 |
 | `bus` / `on-bus` | 이 노드가 제공하는 버스의 종류 / 이 노드가 달려야 하는 버스의 종류 |
+| `spi-mem-only` / `spi-mem` | SPI 컨트롤러가 메모리 칩의 명령만 실행한다 / SPI 장치의 드라이버가 메모리 명령만 쓴다. 앞의 것의 버스에는 뒤의 것이 있는 장치만 달 수 있다 |
 | `partition-unit` | 저장 장치: 파티션 단위의 바이트 수 (NOR 1, eMMC 512). 없으면 파티션을 둘 수 없다 |
 | `cells` | 제공자: `{"dma": 2}`이면 노드의 `#dma-cells`는 2여야 한다 |
 | `fields` | 설정 구조체의 멤버. 아래 |
@@ -906,6 +907,7 @@ status 1
 | `… needs … ('clocks' entry …), but that node has …` | 고정 클록이 꺼져 있다 |
 | `…: … must be a device of class '…', but … is of class '…'` | 다른 종류의 장치를 가리켰다 |
 | `… must be a child of a… bus controller` | 부품을 맞는 버스 노드 아래로 옮긴다 |
+| `… cannot be on the bus of … runs commands of memory chips only…` | 그 SPI 컨트롤러에는 메모리 칩만 달 수 있다. 부품을 다른 SPI 컨트롤러로 옮긴다. 드라이버가 정말 `kw_spi_mem()`만 부른다면 그 바인딩에 `"spi-mem": true`를 넣는다 |
 | `board enables both '…' and '…' (exclusive group '…'): enable only one` | 둘 중 하나를 끈다 |
 | `devices depend on each other in a loop: …` | 서로 필요로 하는 장치다. 참조 하나를 끊는다 |
 | `… is built in but needs …, whose driver "…" is a loadable module` | 둘 다 모듈로 하거나 둘 다 내장한다 |

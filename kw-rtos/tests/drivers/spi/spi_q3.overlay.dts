@@ -1,0 +1,9 @@
+/*
+ * spi3 is the controller for memory commands. Behind spi.overlay.dts and before the overlay of a DMA controller.
+ */
+#define SPI3_IS_Q
+&spi3 {
+	compatible = "kw,placeholder-qspi";
+	reg = <0x4000 0x24>;
+	interrupts = <53 2>;
+};

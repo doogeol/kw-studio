@@ -1,0 +1,16 @@
+/*
+ * A DMA-330 for the controllers of spi.overlay.dts, which stands before this file: its events and irq_abort share one line.
+ */
+&bus {
+	dma0: dma@20000 {
+		compatible = "arm,pl330";
+		reg = <0x20000 0x1000>;
+		interrupts = <41 2>;
+		clocks = <&spiclk>;
+		#dma-cells = <2>;			/* channel, peripheral request interface */
+	};
+};
+
+#define SPI_DMA_RX(line) line
+#define SPI_DMA_TX(line) line
+#include "spi_dmas.dtsi"

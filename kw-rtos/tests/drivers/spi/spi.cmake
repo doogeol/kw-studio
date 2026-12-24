@@ -1,6 +1,7 @@
-# Class spi: the class core and the model controller xspi. spi_kinds.c: two controllers that lack one of the operations.
+# Class spi: the class core and the model controllers xspi and xqspi. spi_kinds.c: two controllers that lack one of the
+# operations.
 set(models ${KW_ROOT}/tests/models)
-set(world spi_world.c ${models}/xspi_model.c ${models}/kw_regfile.c)
+set(world spi_world.c ${models}/xspi_model.c ${models}/xqspi_model.c ${models}/kw_regfile.c)
 set(tree DTS full DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/spi.overlay.dts)
 
 # Deterministic, on the kernel stand-in.
@@ -9,11 +10,24 @@ kw_add_host_test(drivers_spi ${all})
 # The same with one of the controller drivers in a "module".
 kw_add_host_test(drivers_spi_module ${all} DT_MODULES spiplain CONFIG KW_CFG_DRIVER_MODULES=1)
 
-# With DMA: a PL080. The same for a chip revision whose controller has one data line, 4 bytes in each FIFO and no CTRL.RXDIS.
-set(dma SOURCES test_spi_dma.c ${world} ${models}/pl080_model.c ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc
-    DTS full DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/spi_dma.overlay.dts)
-kw_add_host_test(drivers_spi_dma VARIANTS c01 ${dma})
-kw_add_host_test(drivers_spi_dma_small VARIANTS c01 ${dma} DEFINES SPI_WORLD_LINES=1u SPI_WORLD_DEPTH=4u)
+# One test source for both controllers with each DMA controller and without one, each also as a chip revision ("small") whose
+# controller has one data line, 4 bytes in each FIFO and no CTRL.RXDIS. A DMA-250 moves one unit for each request, with the small
+# revision blocks of two.
+include(${CMAKE_CURRENT_LIST_DIR}/spi_matrix.inc)
+set(small SPI_WORLD_LINES=1u SPI_WORLD_DEPTH=4u)
+foreach(row "spi_loop NONE" "spi_dma 80" "spi_dma250 250" "spi_dma330 330"
+            "qspi_loop NONE 0" "qspi_dma 80 0" "qspi_dma250 250 0" "qspi_dma330 330 0")
+  separate_arguments(row)
+  list(POP_FRONT row area)
+  kw_spi_world(w ${row})
+  set(common VARIANTS c01 SOURCES test_spi_dma.c ${w_src} ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc DTS full DT_OVERLAYS ${w_dts})
+  set(${area} ${common} DEFINES ${w_def})
+  kw_add_host_test(drivers_${area} ${${area}})
+  if(area MATCHES "dma250")
+    list(APPEND common ${CMAKE_CURRENT_LIST_DIR}/spi_dma250_blocks.overlay.dts)
+  endif()
+  kw_add_host_test(drivers_${area}_small ${common} DEFINES ${w_def} ${small})
+endforeach()
 
 # kw_spi_replace(<area> <file> <by>): the area runs with <by> in the place of drivers/spi/<file>.
 function(kw_spi_replace area file by)
@@ -36,13 +50,18 @@ function(kw_spi_dma_control area file good bad)
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KW_ROOT}/drivers/spi/${file}.c)
   file(CONFIGURE OUTPUT ${area}.c CONTENT "${defect}" @ONLY)
-  kw_add_host_test(${area} VARIANTS c01 ${dma} EXPECT FAIL)
+  kw_add_host_test(${area} ${ARGN} EXPECT FAIL)
   kw_spi_replace(${area} ${file} ${CMAKE_CURRENT_BINARY_DIR}/${area}.c)
 endfunction()
-kw_spi_dma_control(drivers_spi_dma_first_control spi_dma "--s->pending == 0u" "--s->pending != 9u")
-kw_spi_dma_control(drivers_spi_dma_left_control spi_dma "left != 0u ? r : KW_OK" "left != 0u ? 0 * r : KW_OK")
+kw_spi_dma_control(drivers_spi_dma_first_control spi_dma "--s->pending == 0u" "--s->pending != 9u" ${spi_dma})
+kw_spi_dma_control(drivers_spi_dma_left_control spi_dma "left != 0u ? r : KW_OK" "left != 0u ? 0 * r : KW_OK" ${spi_dma})
 kw_spi_dma_control(drivers_spi_dma_room_control xspi "(rxon != 0u ? sent - got : KW_FIELD_GET(XSPI_STATUS_TXLVL, st))"
-                   "KW_FIELD_GET(XSPI_STATUS_TXLVL, st)")
+                   "KW_FIELD_GET(XSPI_STATUS_TXLVL, st)" ${spi_dma})
+# The same for xqspi: a FIFO error does not wake the thread; its interrupt stays off behind the first one; the threshold is not the
+# burst.
+kw_spi_dma_control(drivers_qspi_wake_control xqspi "kw_drv_wake(&d->dma.wait);" "" ${qspi_dma})
+kw_spi_dma_control(drivers_qspi_rearm_control xqspi "kw_reg_write32(base + XQSPI_CTRL, d->ctrl);  " "(void)0;" ${qspi_dma})
+kw_spi_dma_control(drivers_qspi_threshold_control xqspi "XQSPI_FIFOCFG_THR, d->dma.burst)" "XQSPI_FIFOCFG_THR, d->dma.burst / 2u)" ${qspi_dma})
 
 # Negative control: a controller driver that keeps the chip selected after an error.
 set(driver ${KW_ROOT}/drivers/spi/xspi.c)

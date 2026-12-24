@@ -27,7 +27,7 @@ static void world(const struct kw_device *bus, uint32_t part, uint32_t keep)
     kw_dev_dma0.state->state = KW_DEV_READY;
 #endif
     for (i = 0; i < 4u; i++) {
-        xspi_model_attach(&spi_hw[i], 0, &nor_hw.pins);
+        spi_world_attach(i, 0, &nor_hw.pins);
         memset(buses[i]->state, 0, sizeof *buses[i]->state);
         if (buses[i]->drv->probe(buses[i]) != KW_OK)
             kw_sim_violation("nor_world: a controller does not start", i, 0);

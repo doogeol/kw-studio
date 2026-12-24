@@ -1,0 +1,9 @@
+/*
+ * spi1 is the controller for memory commands. Behind spi.overlay.dts and before the overlay of a DMA controller.
+ */
+#define SPI1_IS_Q
+&spi1 {
+	compatible = "kw,placeholder-qspi";
+	reg = <0x2000 0x24>;
+	interrupts = <51 2>;
+};

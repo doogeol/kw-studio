@@ -18,6 +18,7 @@ hardware without a driver:
 
 nodes that were left out:
   /soc/serial@40002000                         status = "disabled"
+  /soc/spi@4000c000                            status = "disabled"
   /soc/mmc@40006000                            status = "disabled"
 
 interrupt lines: 11 table rows of 5 bytes for 6 used lines

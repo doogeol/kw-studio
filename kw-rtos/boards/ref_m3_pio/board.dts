@@ -1,0 +1,10 @@
+/*
+ * TEMPORARY example of a derived board (placeholder): ref_m3 without DMA for the flash. The CPU moves the bytes, and the image has
+ * no byte of the DMA part of the SPI driver. To take DMA from all its users at once: &dma0 { status = "disabled"; };
+ */
+#include <ref_m3/board.dts>
+
+&spi0 {
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+};

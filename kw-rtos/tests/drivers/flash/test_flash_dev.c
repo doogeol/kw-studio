@@ -9,6 +9,9 @@
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "nor_world.h"
+#if SPI_WORLD_IS_Q(0)
+#define spi_hw spi_q                            /* the checks look at spi0, which is an xqspi: what both models have has one name */
+#endif
 
 /* The driver is compiled here, to count and to refuse the lock of the bus. */
 static uint32_t locks, unlocks, refuse;         /* refuse: the n-th lock from now fails */
@@ -64,10 +67,10 @@ static void world(const char *name)
     chip(&second, "old-256K", second_array);
     chip(&third, "MX25L3233F", third_array);
     chip(&fourth, "GD25Q64H", fourth_array);
-    xspi_model_attach(&spi_hw[0], 1, &second.pins);
-    xspi_model_attach(&spi_hw[1], 0, &third.pins);
-    xspi_model_attach(&spi_hw[2], 0, NULL);
-    xspi_model_attach(&spi_hw[3], 0, &fourth.pins);
+    spi_world_attach(0, 1, &second.pins);
+    spi_world_attach(1, 0, &third.pins);
+    spi_world_attach(2, 0, NULL);
+    spi_world_attach(3, 0, &fourth.pins);
     for (i = 0; i < KW_DT_NUM_DEVICES; i++)
         memset(kw_devices[i]->state, 0, sizeof *kw_devices[i]->state);
 #if KW_DT_CLASS_DMA > 0
@@ -333,9 +336,6 @@ static void test_power(void)
 }
 
 /* ---- the controller fails at any place ------------------------------------------------------------------------ */
-static void kill(void *arg) { xspi_model_kill(arg); }
-static void freeze(void *arg) { xspi_model_freeze(arg); }
-
 static int operation(uint32_t which)
 {
     struct kw_flash_range r = { 0x200000u, 0x200000u };
@@ -364,7 +364,7 @@ static void test_fault_sweep(void)
         for (how = 0; how < 2u; how++) {
             for (n = 1; n <= total; n += step) {
                 ready(fitted());
-                kw_sim_at_access(n, how ? freeze : kill, &spi_hw[0]);
+                kw_sim_at_access(n, how ? spi_world_freeze0 : spi_world_kill0, NULL);
                 t0 = kw_sim_time_us();
                 r = operation(which);
                 bad += r != KW_OK;
@@ -403,9 +403,10 @@ static void record(void *arg, uintptr_t addr, uint32_t width, uint32_t value, in
     static uint32_t selects;
 
     (void)arg; (void)width;
+    /* The first byte that goes to DATA of an xspi, or the command of an xqspi: the same offset. */
     if (is_write && addr == KW_DT_SPI0_REG_BASE + 0x08u && spi_hw[0].selects != selects && nfirst < 8u) {
         selects = spi_hw[0].selects;
-        first_ops[nfirst++] = value;
+        first_ops[nfirst++] = value & 0xFFu;
     }
 }
 static void test_order(void)

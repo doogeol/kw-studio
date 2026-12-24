@@ -24,7 +24,7 @@
 #include <kw/dtcfg/xspmi.h>
 
 /*  0  /soc/clock-controller@40000000   (soc/kwref_arm/soc.dtsi:83)   "kw,reg-clocks" */
-static const struct clk_reg_clocks_row clkc_clocks[11] = {
+static const struct clk_reg_clocks_row clkc_clocks[12] = {
     { .gate_reg = 0xffffu, .div_reg = 0x0004u, .mux_reg = 0xffffu, .gate_bit = 0u, .div_shift = 0u, .div_width = 4u, .mux_shift = 0u, .mux_width = 0u, .parent0 = 255u, .parent1 = 255u, .parent2 = 255u, .parent3 = 255u, .mux_sel = 255u, .flags = CLK_REG_CLOCKS_F_CRITICAL, .used = 1u },   /* clock@0 */
     { .gate_reg = 0x0010u, .div_reg = 0xffffu, .mux_reg = 0xffffu, .gate_bit = 1u, .div_shift = 0u, .div_width = 0u, .mux_shift = 0u, .mux_width = 0u, .parent0 = 0u, .parent1 = 255u, .parent2 = 255u, .parent3 = 255u, .mux_sel = 255u, .flags = 0u, .used = 1u },                            /* clock@1 */
     { .gate_reg = 0x0010u, .div_reg = 0xffffu, .mux_reg = 0xffffu, .gate_bit = 2u, .div_shift = 0u, .div_width = 0u, .mux_shift = 0u, .mux_width = 0u, .parent0 = 0u, .parent1 = 255u, .parent2 = 255u, .parent3 = 255u, .mux_sel = 255u, .flags = 0u, .used = 1u },                            /* clock@2 */
@@ -36,18 +36,19 @@ static const struct clk_reg_clocks_row clkc_clocks[11] = {
     { .gate_reg = 0x0010u, .div_reg = 0xffffu, .mux_reg = 0xffffu, .gate_bit = 8u, .div_shift = 0u, .div_width = 0u, .mux_shift = 0u, .mux_width = 0u, .parent0 = 0u, .parent1 = 255u, .parent2 = 255u, .parent3 = 255u, .mux_sel = 255u, .flags = 0u, .used = 1u },                            /* clock@8 */
     { .gate_reg = 0x0010u, .div_reg = 0xffffu, .mux_reg = 0xffffu, .gate_bit = 9u, .div_shift = 0u, .div_width = 0u, .mux_shift = 0u, .mux_width = 0u, .parent0 = 0u, .parent1 = 255u, .parent2 = 255u, .parent3 = 255u, .mux_sel = 255u, .flags = 0u, .used = 1u },                            /* clock@9 */
     { .gate_reg = 0x0010u, .div_reg = 0xffffu, .mux_reg = 0xffffu, .gate_bit = 10u, .div_shift = 0u, .div_width = 0u, .mux_shift = 0u, .mux_width = 0u, .parent0 = 255u, .parent1 = 255u, .parent2 = 255u, .parent3 = 255u, .mux_sel = 255u, .flags = 0u, .used = 1u },                         /* clock@a */
+    { .gate_reg = 0x0010u, .div_reg = 0xffffu, .mux_reg = 0xffffu, .gate_bit = 11u, .div_shift = 0u, .div_width = 0u, .mux_shift = 0u, .mux_width = 0u, .parent0 = 0u, .parent1 = 255u, .parent2 = 255u, .parent3 = 255u, .mux_sel = 255u, .flags = 0u, .used = 1u },                           /* clock@b */
 };
 static const struct clk_reg_cfg clkc_cfg = {
     .res = { .base = 0x40000000u, .clk = { NULL, 24000000u } },     /* /clock-24000000 */
     .in1 = { NULL, 0u },
     .clocks = clkc_clocks,
-    .num_clocks = 11u,
+    .num_clocks = 12u,
 };
 static struct clk_reg_data clkc_data;
 static struct kw_devstate clkc_state;
 const struct kw_device kw_dev_clkc = { &clk_reg_api, &clkc_cfg, &clkc_data, &clkc_state, &kw_drv_clk_reg };
 
-/*  1  /soc/serial@40001000   (soc/kwref_arm/soc.dtsi:174)   "kw,placeholder-uart" */
+/*  1  /soc/serial@40001000   (soc/kwref_arm/soc.dtsi:181)   "kw,placeholder-uart" */
 static const struct xuart_cfg uart0_cfg = {
     .res = { .base = 0x40001000u, .clk = { &kw_dev_clkc, 1u } },
     .baud = 115200u,
@@ -57,7 +58,7 @@ static struct xuart_data uart0_data;
 static struct kw_devstate uart0_state;
 const struct kw_device kw_dev_uart0 = { &xuart_api, &uart0_cfg, &uart0_data, &uart0_state, &kw_drv_xuart };
 
-/*  2  /soc/watchdog@40008000   (soc/kwref_arm/soc.dtsi:250)   "kw,placeholder-wdt" */
+/*  2  /soc/watchdog@40008000   (soc/kwref_arm/soc.dtsi:271)   "kw,placeholder-wdt" */
 static const struct xwdt_cfg wdt0_cfg = {
     .res = { .base = 0x40008000u, .clk = { &kw_dev_clkc, 8u } },
     .timeout_ms = 5000u,
@@ -66,7 +67,7 @@ static struct xwdt_data wdt0_data;
 static struct kw_devstate wdt0_state;
 const struct kw_device kw_dev_wdt0 = { &xwdt_api, &wdt0_cfg, &wdt0_data, &wdt0_state, &kw_drv_xwdt };
 
-/*  3  /soc/i2c@40003000   (soc/kwref_arm/soc.dtsi:190)   "kw,placeholder-i2c" */
+/*  3  /soc/i2c@40003000   (soc/kwref_arm/soc.dtsi:197)   "kw,placeholder-i2c" */
 static const struct xi2c_cfg i2c0_cfg = {
     .res = { .base = 0x40003000u, .clk = { &kw_dev_clkc, 3u } },
     .bus_hz = 400000u,
@@ -83,7 +84,7 @@ static const struct xpmic_cfg pmic_cfg = {
 static struct kw_devstate pmic_state;
 const struct kw_device kw_dev_pmic = { NULL, &pmic_cfg, NULL, &pmic_state, &kw_drv_xpmic };
 
-/*  5  /soc/mmc@40005000   (soc/kwref_arm/soc.dtsi:215)   "snps,dw-mshc" */
+/*  5  /soc/mmc@40005000   (soc/kwref_arm/soc.dtsi:236)   "snps,dw-mshc" */
 static const struct dw_mshc_cfg emmc_dw_cfg = {
     .res = { .base = 0x40005000u, .clk = { &kw_dev_clkc, 5u } },
     .clk_ciu = { &kw_dev_clkc, 6u },
@@ -97,7 +98,7 @@ static struct dw_mshc_data emmc_dw_data;
 static struct kw_devstate emmc_dw_state;
 const struct kw_device kw_dev_emmc_dw = { &dw_mshc_api, &emmc_dw_cfg, &emmc_dw_data, &emmc_dw_state, &kw_drv_dw_mshc };
 
-/*  6  /soc/dma-controller@40007000   (soc/kwref_arm/soc.dtsi:238)   "arm,pl080" */
+/*  6  /soc/dma-controller@40007000   (soc/kwref_arm/soc.dtsi:259)   "arm,pl080" */
 static const struct pl080_cfg dma0_cfg = {
     .res = { .base = 0x40007000u, .clk = { &kw_dev_clkc, 7u } },
     .periph_id = 0x00041080u,
@@ -108,7 +109,7 @@ static struct pl080_data dma0_data;
 static struct kw_devstate dma0_state;
 const struct kw_device kw_dev_dma0 = { &pl080_api, &dma0_cfg, &dma0_data, &dma0_state, &kw_drv_pl080 };
 
-/*  7  /soc/spi@40004000   (soc/kwref_arm/soc.dtsi:200)   "kw,placeholder-spi" */
+/*  7  /soc/spi@40004000   (soc/kwref_arm/soc.dtsi:207)   "kw,placeholder-spi" */
 static const struct xspi_cfg spi0_cfg = {
     .res = { .base = 0x40004000u, .clk = { &kw_dev_clkc, 4u } },
     .dma = &kw_dev_dma0,
@@ -143,7 +144,7 @@ static struct spi_nor_data nor0_data;
 static struct kw_devstate nor0_state;
 const struct kw_device kw_dev_nor0 = { &spi_nor_api, &nor0_cfg, &nor0_data, &nor0_state, &kw_drv_spi_nor };
 
-/*  9  /soc/timer@4000a000   (soc/kwref_arm/soc.dtsi:267)   "kw,placeholder-timer" */
+/*  9  /soc/timer@4000a000   (soc/kwref_arm/soc.dtsi:288)   "kw,placeholder-timer" */
 static const struct xtimer_cfg timer0_cfg = {
     .res = { .base = 0x4000a000u, .clk = { &kw_dev_clkc, 10u } },
     .prescale = 1u,
@@ -152,7 +153,7 @@ static struct xtimer_data timer0_data;
 static struct kw_devstate timer0_state;
 const struct kw_device kw_dev_timer0 = { &xtimer_api, &timer0_cfg, &timer0_data, &timer0_state, &kw_drv_xtimer };
 
-/* 10  /soc/spmi@40009000   (soc/kwref_arm/soc.dtsi:257)   "kw,placeholder-spmi"   loadable driver "xspmi" */
+/* 10  /soc/spmi@40009000   (soc/kwref_arm/soc.dtsi:278)   "kw,placeholder-spmi"   loadable driver "xspmi" */
 static const struct xspmi_cfg spmi0_cfg = {
     .res = { .base = 0x40009000u, .clk = { &kw_dev_clkc, 9u } },
 };

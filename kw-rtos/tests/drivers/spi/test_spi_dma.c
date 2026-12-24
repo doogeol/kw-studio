@@ -1,15 +1,29 @@
-/* Host test: the model controller xspi with a PL080, on the kernel stand-in. Every transfer runs twice, with DMA and without:
- * the data and everything that was on the wire have to be the same. Then every place at which DMA can fail. */
+/* Host test: the model controllers xspi and xqspi with each of the three DMA controllers and without one, on the kernel
+ * stand-in. Every transfer runs twice, with DMA and without: the data and everything that was on the wire have to be the same.
+ * Then every place at which DMA can fail. spi.cmake builds it once for each combination. */
 #include <stdio.h>
 #include <string.h>
 #include "devicetree_generated.h"
-#include "dma/pl080.h"
 #include <kw/drivers/dma.h>
 #include <kw/drivers/spi.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "spi/xspi.h"
 #include "spi_world.h"
+#if SPI_WORLD_Q
+#include "spi/xqspi.h"
+#endif
+
+#define Q       SPI_WORLD_IS_Q(0)                   /* spi0 is the controller that runs memory commands only */
+#if KW_DT_CLASS_DMA > 0
+#define DMA_ON  1
+#define starts  spi_world_starts                    /* channels of the DMA controller switched on */
+#define DM      spi_world_dma(0)
+#else
+#define DMA_ON  0
+static uint32_t starts;
+static struct { uint32_t min, burst; } no_dma, *const DM = &no_dma;
+#endif
 
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { if (++failures < 40) \
@@ -21,6 +35,8 @@ static int checks, failures;
 struct talker {
     struct spi_slave pins;
     uint32_t bits;                                  /* clocks x lines since the select */
+    uint32_t n, hdr, from;                          /* clocks since the select; the first `hdr` of them, on one line whether or not
+                                                     * somebody drives it, are the header of a command, and what follows is byte `from` */
     uint32_t lines_in;                              /* lines on which it answers when nobody drives them */
     uint8_t in[LONGEST];
 };
@@ -31,14 +47,19 @@ static void talker_select(struct spi_slave *s, int on, uint32_t mode, uint32_t h
 {
     (void)mode; (void)hz;
     if (on)
-        ((struct talker *)s)->bits = 0u;
+        ((struct talker *)s)->bits = ((struct talker *)s)->n = 0u;
 }
 static uint32_t talker_clock(struct spi_slave *s, uint32_t out, uint32_t driven)
 {
     struct talker *t = (struct talker *)s;
-    uint32_t lines = driven == 0u ? t->lines_in : driven == 1u ? 1u : driven == 3u ? 2u : 4u;
-    uint32_t n = t->bits / 8u, at = 8u - lines - t->bits % 8u, lv = (out & driven) | (~driven & 15u);
+    uint32_t lines = t->n < t->hdr ? 1u : driven == 0u ? t->lines_in : driven == 1u ? 1u : driven == 3u ? 2u : 4u;
+    uint32_t n, at, lv = (out & driven) | (~driven & 15u);
 
+    if (t->hdr != 0u && t->n == t->hdr)
+        t->bits = 8u * t->from;
+    t->n++;
+    n = t->bits / 8u;
+    at = 8u - lines - t->bits % 8u;
     if (n >= LONGEST)
         return lv;
     t->bits += lines;
@@ -53,19 +74,33 @@ static uint32_t talker_clock(struct spi_slave *s, uint32_t out, uint32_t driven)
 #define SPI    (&kw_dev_spi0)
 #define DMA    (&kw_dev_dma0)
 #define RXDIS  (SPI_WORLD_DEPTH == 16u)
+#define BUS    ((struct kw_spi_bus *)SPI->data)
 static const struct kw_spi_config fast = { 50000000u, KW_SPI_MODE_0, 8u, 0u, 0u }, slow = { 1000000u, KW_SPI_MODE_0, 8u, 0u, 0u },
                                   other = { 2000000u, KW_SPI_MODE_3, 8u, 1u, 0u };
-static uint32_t starts;                             /* channels of the DMA controller switched on */
+static uint32_t live0;                              /* mappings of the DMA controller for itself */
 static uint32_t pause_seed;                         /* != 0: the CPU is held up between two accesses, by up to 40 us */
 
-static struct xspi_data *data(const struct kw_device *dev) { return dev->data; }
+static uint32_t is_on(void)
+{
+#if SPI_WORLD_Q & 1
+    return ((struct xqspi_data *)SPI->data)->on;
+#else
+    return ((struct xspi_data *)SPI->data)->on;
+#endif
+}
+static uint32_t byte_us(void)
+{
+#if SPI_WORLD_Q & 1
+    return ((struct xqspi_data *)SPI->data)->byte_us;
+#else
+    return ((struct xspi_data *)SPI->data)->byte_us;
+#endif
+}
 static void watch(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
 {
     static int inside;
 
-    (void)arg; (void)width;
-    if (is_write && addr >= KW_DT_DMA0_REG_BASE + 0x100u && (addr & 0x1Fu) == 0x10u && (value & 1u) != 0u)
-        starts++;
+    (void)arg; (void)width; (void)addr; (void)value; (void)is_write;
     if (pause_seed != 0u && !inside) {
         inside = 1;
         pause_seed = pause_seed * 1664525u + 1013904223u;
@@ -76,7 +111,7 @@ static void watch(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int
 
 static void world(void)
 {
-    const struct kw_device *const buses[3] = { &kw_dev_spi0, &kw_dev_spi1, &kw_dev_spi3 };
+    const struct kw_device *const buses[4] = { &kw_dev_spi0, &kw_dev_spi1, &kw_dev_spi2, &kw_dev_spi3 };
     uint32_t i;
 
     kw_sim_bus_reset();
@@ -84,32 +119,47 @@ static void world(void)
     spi_world_map(&kw_sim_host_env);
     dev0.pins = dev1.pins = (struct spi_slave){ talker_select, talker_clock };
     dev0.lines_in = dev1.lines_in = SPI_WORLD_LINES;
-    xspi_model_attach(&spi_hw[0], 0, &dev0.pins);
-    xspi_model_attach(&spi_hw[0], 1, &dev1.pins);
-    xspi_model_attach(&spi_hw[1], 0, &dev1.pins);
-    for (i = 0; i < 3u; i++) {
+    dev0.hdr = dev1.hdr = 0u;
+    spi_world_attach(0, 0, &dev0.pins);
+    spi_world_attach(0, 1, &dev1.pins);
+    spi_world_attach(1, 0, &dev1.pins);
+    for (i = 0; i < 4u; i++) {
         memset(buses[i]->state, 0, sizeof *buses[i]->state);
-        memset(buses[i]->data, 0, sizeof(struct xspi_data));
+        spi_world_forget(i);
     }
     CHECK(kw_dev_init(0) == 0);
     kw_stub_start();
-    CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(SPI) && data(SPI)->dma.min == 128u);
-    CHECK(data(SPI)->dma.burst == (SPI_WORLD_DEPTH == 16u ? 8u : 1u));
+    CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(SPI));
+#if DMA_ON
+    CHECK(DM->min == 128u && DM->burst == spi_world_burst(SPI_WORLD_DEPTH));
+#endif
+    live0 = kw_sim_dma_live();
     starts = pause_seed = 0u;
     kw_sim_watch(watch, NULL);
 }
 static int idle(void)                               /* both channels of spi0 have ended */
 {
+#if DMA_ON
     uint32_t left;
 
     return kw_dma_status(DMA, 0u, &left) != KW_DMA_BUSY && kw_dma_status(DMA, 1u, &left) != KW_DMA_BUSY;
+#else
+    return 1;
+#endif
 }
-#define CLEAN() CHECK(kw_sim_violations == 0u && kw_sim_dma_live() == 0u && idle() && data(SPI)->bus.lock.nest == 0u)
+#define CLEAN() CHECK(kw_sim_violations == 0u && kw_sim_dma_live() == live0 && idle() && BUS->lock.nest == 0u && spi_q[0].errors == 0u)
 
 /* ---- one call, with and without DMA ------------------------------------------------------------------------ */
 static uint8_t out[LONGEST + 64u] __attribute__((aligned(32))), in[LONGEST + 64u] __attribute__((aligned(32)));
 
 enum form { TX_ONLY, RX_ONLY, TX_RX, IN_PLACE, NOTHING, MEM_READ, MEM_READ_1, MEM_WRITE, MEM_WRITE_1, FORMS };
+/* One read and one write that every controller has, and the bytes of their headers. */
+#define FIRST   (Q ? MEM_READ : TX_ONLY)
+#define READ    (Q ? MEM_READ : RX_ONLY)
+#define WRITE   (Q ? MEM_WRITE : TX_ONLY)
+#define IN_READ (Q ? 5u : 0u)
+#define IN_WRITE (Q ? 4u : 0u)
+static uint32_t header(enum form f) { return f == MEM_READ || f == MEM_READ_1 ? 5u : f >= MEM_WRITE ? 4u : 0u; }
 
 static int call(enum form f, const struct kw_spi_config *cfg, uint32_t len, uint32_t offset)
 {
@@ -117,6 +167,8 @@ static int call(enum form f, const struct kw_spi_config *cfg, uint32_t len, uint
     struct kw_spi_buf b = { NULL, NULL, len };
     struct kw_spi_mem_op op = { .addr_len = 3u, .addr = 0x123457u, .len = len };
 
+    dev0.from = dev1.from = header(f);
+    dev0.hdr = dev1.hdr = 8u * header(f);
     switch (f) {
     case TX_ONLY:  b.tx = out + offset; break;
     case RX_ONLY:  b.rx = in + offset; break;
@@ -142,16 +194,23 @@ static int call(enum form f, const struct kw_spi_config *cfg, uint32_t len, uint
 /* The channels that a call has to start: pieces of at most 4095 bytes, whole bursts and whole units of KW_DMA_ALIGN. */
 static uint32_t expected(enum form f, uint32_t len, uint32_t offset)
 {
-    uint32_t step = data(SPI)->dma.burst > KW_DMA_ALIGN ? data(SPI)->dma.burst : KW_DMA_ALIGN, n = 0u;
+#if DMA_ON
+    uint32_t step = DM->burst > KW_DMA_ALIGN ? DM->burst : KW_DMA_ALIGN, n = 0u;
     int one = (f == TX_ONLY || f == NOTHING || f == MEM_WRITE_1) && RXDIS;      /* nothing is received */
 
     if (f == MEM_WRITE)
         one = RXDIS || SPI_WORLD_LINES == 4u;
+    if (Q)
+        one = 1;                                                            /* one FIFO, one channel */
     if ((offset % KW_DMA_ALIGN != 0u && f != NOTHING) || f == IN_PLACE || (f == NOTHING && !one))
         return 0u;
     for (; len >= 128u; len -= (len < 4095u ? len : 4095u) / step * step)
         n += one ? 1u : 2u;
     return n;
+#else
+    (void)f; (void)len; (void)offset;
+    return 0u;
+#endif
 }
 
 static int is_received(uint32_t from, uint32_t offset, uint32_t len)        /* in[offset ..] = what the device said from its byte `from` on */
@@ -167,7 +226,7 @@ static int is_received(uint32_t from, uint32_t offset, uint32_t len)        /* i
 static void both(enum form f, const struct kw_spi_config *cfg, uint32_t len, uint32_t offset)
 {
     const struct talker *t = cfg->cs == 0u ? &dev0 : &dev1;
-    uint32_t hdr = f == MEM_READ || f == MEM_READ_1 ? 5u : f >= MEM_WRITE ? 4u : 0u, trace[2], isr, min = data(SPI)->dma.min, i;
+    uint32_t hdr = header(f), trace[2], isr, min = DM->min, i;
     uint64_t clocks[2];
     int sends = f != RX_ONLY && f != NOTHING && f != MEM_READ && f != MEM_READ_1, r;
 
@@ -175,21 +234,21 @@ static void both(enum form f, const struct kw_spi_config *cfg, uint32_t len, uin
         memset(in, 0xA5, len + offset + 1u);
         if (f == IN_PLACE)
             memcpy(in + offset, out + offset, len);
-        spi_hw[0].trace = 0u;
-        spi_hw[0].clocks = 0u;
+        spi_hw0.trace = 0u;
+        spi_hw0.clocks = 0u;
         starts = 0u;
         isr = kw_stub_isr_count();
-        data(SPI)->dma.min = i == 0u ? min : UINT32_MAX;
+        DM->min = i == 0u ? min : UINT32_MAX;
         r = call(f, cfg, len, offset);
         CHECK(r == KW_OK && starts == (i == 0u ? expected(f, len, offset) : 0u));
         CHECK((kw_stub_isr_count() != isr) == (starts != 0u));              /* the thread slept until the handler came */
-        trace[i] = spi_hw[0].trace;
-        clocks[i] = spi_hw[0].clocks;
+        trace[i] = spi_hw0.trace;
+        clocks[i] = spi_hw0.clocks;
         if (f == RX_ONLY || f == TX_RX || f == IN_PLACE || f == MEM_READ || f == MEM_READ_1)
             CHECK(is_received(hdr, offset, len));
         CHECK(!sends || memcmp(t->in + hdr, out + offset, len) == 0);
     }
-    data(SPI)->dma.min = min;
+    DM->min = min;
     CHECK(trace[0] == trace[1] && clocks[0] == clocks[1] && spi_hw[0].overruns == 0u);
 }
 
@@ -200,7 +259,7 @@ static void test_data(void)
     uint32_t f, i, off;
 
     world();
-    for (f = 0; f < FORMS; f++) {
+    for (f = FIRST; f < FORMS; f++) {
         for (i = 0; i < sizeof lens / sizeof lens[0]; i++)
             for (off = 0; off < 4u; off++)
                 both((enum form)f, &fast, lens[i], off);
@@ -211,11 +270,12 @@ static void test_data(void)
     }
     both(MEM_READ, &fast, 70000u, 0u);
     both(MEM_WRITE, &fast, 70000u, 0u);
-    both(TX_RX, &fast, 70000u, 0u);
-    CHECK(expected(MEM_READ, 4096u, 0u) == 2u && (RXDIS ? expected(MEM_READ, 70000u, 0u) == 36u : 1));
+    if (!Q)
+        both(TX_RX, &fast, 70000u, 0u);
+    CHECK(!DMA_ON || (expected(MEM_READ, 4096u, 0u) == (Q ? 1u : 2u) && expected(MEM_READ, 70000u, 0u) == (Q ? 18u : 36u)));
     CLEAN();
     /* A CPU that is held up at any place, for longer than the FIFOs last. */
-    for (f = 0; f < FORMS; f++) {
+    for (f = FIRST; f < FORMS; f++) {
         for (i = 1u; i < 12u; i++) {
             pause_seed = 77u * i;
             both((enum form)f, i % 2u ? &slow : &other, 1u + 37u * i, i % 3u);
@@ -234,10 +294,14 @@ static void test_buffers(void)
     world();
     memset(in, 0xA5, 1024u);
     starts = 0u;
-    CHECK(kw_spi_transfer(SPI, &fast, b, 4u) == KW_OK && starts == 4u && is_received(5u, 0u, 511u) == 0);
+    if (Q) {
+        CHECK(kw_spi_transfer(SPI, &fast, b, 4u) == KW_ENOTSUP && spi_hw0.selects == 0u && spi_hw0.setups == 0u);
+        return;
+    }
+    CHECK(kw_spi_transfer(SPI, &fast, b, 4u) == KW_OK && starts == (DMA_ON ? 4u : 0u) && is_received(5u, 0u, 511u) == 0);
     CHECK(in[0] == say(5u) && in[511] == say(516u) && in[512] == say(817u) && in[767] == say(1072u) && in[768] == 0xA5u);
     CHECK(memcmp(dev0.in, out, 5) == 0 && memcmp(dev0.in + 517, out + 1, 300) == 0 && memcmp(dev0.in + 817, out, 256) == 0);
-    CHECK(spi_hw[0].selects == 1u);
+    CHECK(spi_hw0.selects == 1u);
     CLEAN();
 }
 
@@ -248,21 +312,23 @@ static void test_context(void)
 
     world();
     key = kw_irq_lock();
-    CHECK(call(RX_ONLY, &fast, 4096u, 0u) == KW_OK && starts == 0u);
+    CHECK(call(READ, &fast, 4096u, 0u) == KW_OK && starts == 0u);
     kw_irq_unlock(key);
     kw_sim_bus_reset();
     kw_stub_reset();                                                        /* before the scheduler */
     spi_world_map(&kw_sim_host_env);
-    xspi_model_attach(&spi_hw[0], 0, &dev0.pins);
+    spi_world_attach(0, 0, &dev0.pins);
     memset(SPI->state, 0, sizeof *SPI->state);
     memset(kw_dev_spi1.state, 0, sizeof *SPI->state);
     memset(kw_dev_spi3.state, 0, sizeof *SPI->state);
-    memset(SPI->data, 0, sizeof(struct xspi_data));
+    memset(kw_dev_spi2.state, 0, sizeof *SPI->state);
+    spi_world_forget(0);
     CHECK(kw_dev_init(0) == 0 && kw_dev_init(1) == 0);
     memset(in, 0xA5, 4100u);
     kw_sim_watch(watch, NULL);
     starts = 0u;
-    CHECK(call(RX_ONLY, &fast, 4096u, 0u) == KW_OK && starts == 0u && is_received(0u, 0u, 4096u));
+    live0 = kw_sim_dma_live();
+    CHECK(call(READ, &fast, 4096u, 0u) == KW_OK && starts == 0u && is_received(IN_READ, 0u, 4096u));
     CLEAN();
 }
 
@@ -271,43 +337,51 @@ static void test_slow(void)
 {
     static const uint32_t hz[4] = { 4000u, 25000u, 100000u, 400000u };
     struct kw_spi_config cfg = slow;
-    struct kw_spi_mem_op op = { .opcode = 0x5A, .addr_len = 4u, .dummy = 64u, .addr = 0x01020304u, .data.in = in, .len = 3u };
+    struct kw_spi_mem_op op = { .opcode = 0x5A, .addr_len = 4u, .dummy = Q ? 31u : 64u, .addr = 0x01020304u, .data.in = in, .len = 3u };
     uint32_t i;
 
     world();
     for (i = 0; i < 4u; i++) {
         cfg.hz = hz[i];
-        CHECK(kw_spi_mem(SPI, &cfg, &op) == KW_OK && in[0] == say(13u) && data(SPI)->byte_us == 100u + 16000000u / hz[i]);
+        dev0.hdr = 40u + op.dummy;                                          /* the longest header */
+        dev0.from = 13u;
+        CHECK(kw_spi_mem(SPI, &cfg, &op) == KW_OK && in[0] == say(13u) && byte_us() == 100u + 16000000u / hz[i]);
         both(MEM_READ_1, &cfg, 260u, 0u);
-        both(TX_ONLY, &cfg, 256u, 0u);
+        both(Q ? MEM_WRITE_1 : TX_ONLY, &cfg, 256u, 0u);
     }
     CLEAN();
 }
 
 /* ---- faults ------------------------------------------------------------------------------------------------------- */
+#if DMA_ON
 /* After a failure: the chip select is released, the FIFOs are empty, the next transfers are right and use no DMA. */
 static void check_given_up(uint32_t live)
 {
     uint32_t n = starts;
 
-    CHECK((spi_hw[0].regs.val[0] & 0x10000u) == 0u && spi_hw[0].rx.n == 0u && spi_hw[0].tx.n == 0u && !spi_hw[0].busy);
-    CHECK(data(SPI)->dma.min == UINT32_MAX && data(SPI)->bus.lock.nest == 0u && kw_sim_dma_live() == live);
+    CHECK((spi_hw[0].val[0] & 0x10000u) == 0u && spi_hw[0].rx.n == 0u && spi_hw[0].tx.n == 0u && !spi_hw[0].busy);
+    CHECK(spi_q[0].running == 0u && spi_q[0].n == 0u && spi_q[0].err == 0u && (!Q || (spi_q[0].val[0] & 0x20u) != 0u));
+    CHECK(DM->min == UINT32_MAX && BUS->lock.nest == 0u && kw_sim_dma_live() == live0 + live);
     memset(in, 0xA5, 4200u);
-    CHECK(call(RX_ONLY, &fast, 1000u, 32u) == KW_OK && is_received(0u, 32u, 1000u) && starts == n);
-    CHECK(call(TX_ONLY, &fast, 1000u, 0u) == KW_OK && memcmp(dev0.in, out, 1000u) == 0 && starts == n && kw_sim_violations == 0u);
+    CHECK(call(READ, &fast, 1000u, 32u) == KW_OK && is_received(IN_READ, 32u, 1000u) && starts == n);
+    CHECK(call(WRITE, &fast, 1000u, 0u) == KW_OK && memcmp(dev0.in + IN_WRITE, out, 1000u) == 0 && starts == n && kw_sim_violations == 0u);
 }
 
 static void test_bus_error(void)                    /* at every unit of both channels, on every side */
 {
-    static const enum form forms[4] = { RX_ONLY, RX_ONLY, TX_ONLY, TX_ONLY };
-    uint32_t kind, k, wrong = 0u;
+    static const enum form forms[4] = { READ, READ, WRITE, WRITE };
+    uint32_t kind, k, total, wrong = 0u;
     int r;
 
     for (kind = 0; kind < SPI_DMA_ACCESSES; kind++) {
-        for (k = 1u; k <= 256u; k += k < 40u || k > 230u ? 1u : 7u) {
+        world();
+        CHECK(call(forms[kind], &fast, 256u, 0u) == KW_OK);
+        total = spi_world_count[kind];              /* a DMA-330 takes whole bursts from memory at once */
+        CHECK(total == 256u || (total >= 32u && (kind == SPI_DMA_RX_MEM || kind == SPI_DMA_TX_MEM)));
+        for (k = 1u; k <= total; k += k < 40u || k > 230u ? 1u : 7u) {
             world();
             spi_world_fail((enum spi_world_access)kind, k);
-            r = call(kind == SPI_DMA_TX_MEM || kind == SPI_DMA_TX_REG ? forms[kind] : RX_ONLY, &fast, 256u, 0u);
+            r = call(forms[kind], &fast, 256u, 0u);
             wrong += r != KW_EIO;
             CHECK(r == KW_EIO && idle());
             check_given_up(0u);
@@ -318,12 +392,14 @@ static void test_bus_error(void)                    /* at every unit of both cha
 
 static void test_no_stop(void)                      /* a channel that does not confirm its stop */
 {
+    uint32_t left;
+
     world();
-    pl080_model_set(&spi_dma_hw, PL080_KNOB_DISABLE_DELAY, ~0u);
-    spi_hw[0].stop_after[0] = 96u;                  /* both channels still run when the wait is over */
-    CHECK(call(RX_ONLY, &fast, 256u, 0u) == KW_EIO && !idle());
-    check_given_up(spi_world_count[SPI_DMA_TX_MEM] < 256u ? 2u : 1u);
-    CHECK(kw_sim_dma_live() != 0u);
+    spi_world_no_stop();
+    spi_hw0.stop_after[0] = 96u;                    /* the channels still run when the wait is over */
+    CHECK(call(READ, &fast, 256u, 0u) == KW_EIO && !idle());
+    check_given_up(!Q && kw_dma_status(DMA, 1u, &left) == KW_DMA_BUSY ? 2u : 1u);
+    CHECK(kw_sim_dma_live() > live0);
 }
 
 /* A request line that does not rise, from the beginning (a wrong number in the devicetree) or from any unit on. */
@@ -334,12 +410,12 @@ static void test_request_lines(void)
     int r;
 
     for (side = 0; side < 2u; side++) {
-        for (k = 0; k <= 256u - (SPI_WORLD_DEPTH == 16u ? 8u : 1u); k += k < 24u ? 1u : 11u) {    /* the last burst is still to come */
+        for (k = 0; k <= 256u - spi_world_burst(SPI_WORLD_DEPTH); k += k < 24u ? 1u : 11u) {       /* the last burst is still to come */
             for (n = 0; n < 2u; n++) {
                 world();
-                spi_hw[0].stop_after[side] = k;
+                spi_hw0.stop_after[side] = k;
                 t0 = kw_sim_time_us();
-                r = call(n == 0u ? RX_ONLY : TX_RX, &fast, 256u, 0u);
+                r = call(Q ? (side == 0u ? READ : WRITE) : n == 0u ? RX_ONLY : TX_RX, &fast, 256u, 0u);
                 CHECK(r == KW_ETIMEOUT && idle());
                 CHECK(kw_sim_time_us() - t0 >= 1000u + 256u && kw_sim_time_us() - t0 < 1000u + 256u + 5000u);
                 check_given_up(0u);
@@ -371,42 +447,42 @@ static void test_overrun(void)
 
 static void test_refused(void)
 {
+    /* There are 16 places for mappings. For an xspi one is left: its receive buffer gets it, its transmit side does not. */
+    const uint32_t taken = 16u - (Q ? 0u : 1u), channels = Q ? 1u : 2u;
     uint32_t bus[16], i, first, refs, n = 0u;
 
     /* No place for a mapping: the loop does it, DMA stays in use. */
     world();
-    for (i = 0; i < 15u; i++)
+    for (i = live0; i < taken; i++)
         CHECK(kw_dma_map(out + 65536u + 32u * i, 32u, KW_DMA_TO_DEVICE, &bus[i]) == KW_OK);
     memset(in, 0xA5, 300u);
-    CHECK(call(RX_ONLY, &fast, 256u, 0u) == KW_OK && is_received(0u, 0u, 256u) && data(SPI)->dma.min == 128u);
-    for (i = 0; i < 15u; i++)
+    CHECK(call(READ, &fast, 256u, 0u) == KW_OK && is_received(IN_READ, 0u, 256u) && DM->min == 128u && starts <= 1u);
+    for (i = live0; i < taken; i++)
         kw_dma_unmap(out + 65536u + 32u * i, 32u, KW_DMA_TO_DEVICE, bus[i]);
-    both(RX_ONLY, &fast, 256u, 0u);
+    both(READ, &fast, 256u, 0u);
     CLEAN();
     /* The controller refuses a start: a request line that it has not. */
-    for (first = 0; first < 2u; first++) {
-        struct pl080_data *d = DMA->data;
-
+    for (first = 0; first < channels; first++) {
         world();
-        d->ctlr.ch[first].req = 200u;
+        ((struct kw_dma_ctlr *)DMA->data)->ch[first].req = 200u;
         memset(in, 0xA5, 300u);
-        CHECK(call(RX_ONLY, &fast, 256u, 0u) == KW_OK && is_received(0u, 0u, 256u) && idle());
+        CHECK(call(READ, &fast, 256u, 0u) == KW_OK && is_received(IN_READ, 0u, 256u) && idle());
         check_given_up(0u);
     }
     /* A channel that belongs to somebody else, the first or the second: the probe fails, the owner keeps it. */
-    for (first = 0; first < 2u; first++) {
+    for (first = 0; first < channels; first++) {
         world();
-        kw_drv_xspi.remove(SPI);
+        SPI->drv->remove(SPI);
         refs = DMA->state->refs;
         CHECK(kw_dma_request(DMA, first, 0u, NULL, NULL) == KW_OK);
-        CHECK(kw_drv_xspi.probe(SPI) == KW_EBUSY && DMA->state->refs == refs + 1u && data(SPI)->on == 0u);
+        CHECK(SPI->drv->probe(SPI) == KW_EBUSY && DMA->state->refs == refs + 1u && is_on() == 0u);
         CHECK(kw_dma_request(DMA, 1u - first, 0u, NULL, NULL) == KW_OK && kw_dma_release(DMA, 1u - first) == KW_OK);
-        CHECK(kw_dma_release(DMA, first) == KW_OK && kw_drv_xspi.probe(SPI) == KW_OK && DMA->state->refs == refs + 2u);
-        both(RX_ONLY, &fast, 256u, 0u);
+        CHECK(kw_dma_release(DMA, first) == KW_OK && SPI->drv->probe(SPI) == KW_OK && DMA->state->refs == refs + channels);
+        both(READ, &fast, 256u, 0u);
         CLEAN();
         n++;
     }
-    CHECK(n == 2u);
+    CHECK(n == channels);
 }
 
 /* The last burst becomes possible around the end of the wait, at any tick and behind any register access of the end. */
@@ -425,9 +501,11 @@ static void test_race(void)
     int r;
 
     for (side = 0; side < 2u; side++) {
+        const enum form f = !Q ? TX_RX : side == 0u ? READ : WRITE;
+
         for (k = 0; k < 180u; k++) {           /* a call has fewer than 80 register accesses */
             world();
-            spi_hw[0].stop_after[side] = 256u - 8u;
+            spi_hw0.stop_after[side] = 256u - 8u;
             if (k < 100u) {
                 spi_world_repair_at = kw_sim_time_us() + 100u * k;
             } else {
@@ -435,11 +513,11 @@ static void test_race(void)
             }
             memset(in, 0xA5, 400u);
             t0 = kw_sim_time_us();
-            r = call(TX_RX, &fast, 256u, 0u);
-            CHECK(kw_sim_time_us() - t0 < 10000u && kw_sim_violations == 0u && kw_sim_dma_live() == 0u && idle());
+            r = call(f, &fast, 256u, 0u);
+            CHECK(kw_sim_time_us() - t0 < 10000u && kw_sim_violations == 0u && kw_sim_dma_live() == live0 && idle());
             if (r == KW_OK) {
                 ok++;
-                CHECK(is_received(0u, 0u, 256u) && memcmp(dev0.in, out, 256u) == 0 && data(SPI)->dma.min == 128u);
+                CHECK((f == WRITE || is_received(header(f), 0u, 256u)) && (f == READ || memcmp(dev0.in + header(f), out, 256u) == 0) && DM->min == 128u);
             } else {
                 late++;
                 CHECK(r == KW_ETIMEOUT);
@@ -450,7 +528,7 @@ static void test_race(void)
             spi_world_repair_at = 0u;
             kw_sim_time_advance(100u);                                      /* nothing is written afterwards, */
             CHECK(in[0] == 0xA5u && in[255] == 0xA5u);
-            CHECK(call(RX_ONLY, &fast, 256u, 0u) == KW_OK && is_received(0u, 0u, 256u));       /* and the next one is right */
+            CHECK(call(READ, &fast, 256u, 0u) == KW_OK && is_received(IN_READ, 0u, 256u));     /* and the next one is right */
             CHECK((starts != total) == (r == KW_OK));
         }
     }
@@ -458,9 +536,9 @@ static void test_race(void)
     CHECK(ok > 20u && late > 20u && release_now > 60u);
 }
 
-/* The controller dies or sticks behind any register access of a transfer by DMA. */
-static void kill(void *arg) { xspi_model_kill(arg); }
-static void freeze(void *arg) { xspi_model_freeze(arg); }
+#endif
+
+/* The controller dies or sticks behind any register access of a transfer, by DMA if there is one. */
 static void test_dead(void)
 {
     uint32_t n, how, bad = 0;
@@ -470,11 +548,11 @@ static void test_dead(void)
         for (n = 1; n < 80u; n++) {
             world();
             memset(in, 0xA5, 400u);
-            kw_sim_at_access(n, (how & 1u) ? freeze : kill, &spi_hw[0]);
-            r = call((how & 2u) ? RX_ONLY : MEM_WRITE, &fast, 260u, 0u);
+            kw_sim_at_access(n, (how & 1u) ? spi_world_freeze0 : spi_world_kill0, NULL);
+            r = call((how & 2u) ? READ : MEM_WRITE, &fast, 260u, 0u);
             bad += r != KW_OK;
             CHECK((r == KW_OK || r == KW_ETIMEOUT || r == KW_EIO) && in[260] == 0xA5u);
-            CHECK(data(SPI)->bus.lock.nest == 0u && kw_sim_dma_live() == 0u && idle() && kw_pm_suspend() == KW_OK);
+            CHECK(BUS->lock.nest == 0u && kw_sim_dma_live() == live0 && idle() && kw_pm_suspend() == KW_OK);
         }
     }
     CHECK(bad > 20u);
@@ -484,27 +562,123 @@ static void test_dead(void)
 static void test_power(void)
 {
     world();
-    both(RX_ONLY, &fast, 4096u, 0u);
-    CHECK(kw_pm_suspend() == KW_OK && data(SPI)->on == 0u && call(RX_ONLY, &fast, 256u, 0u) == KW_ENODEV);
-    CHECK(kw_pm_resume() == 0 && data(SPI)->on == 1u);
-    both(RX_ONLY, &fast, 4096u, 0u);
-    both(TX_ONLY, &fast, 4096u, 0u);
+    both(READ, &fast, 4096u, 0u);
+    CHECK(kw_pm_suspend() == KW_OK && is_on() == 0u && call(READ, &fast, 256u, 0u) == KW_ENODEV);
+    CHECK(kw_pm_resume() == 0 && is_on() == 1u);
+    both(READ, &fast, 4096u, 0u);
+    both(WRITE, &fast, 4096u, 0u);
     CLEAN();
 }
 
+#if DMA_ON
 /* A fault of one controller is none of the other, which has channels of the same DMA controller. */
 static void test_two_controllers(void)
 {
     const struct kw_spi_buf b = { NULL, in, 512u };
 
     world();
-    spi_hw[0].stop_after[0] = 40u;
-    CHECK(call(RX_ONLY, &fast, 512u, 0u) == KW_ETIMEOUT && data(SPI)->dma.min == UINT32_MAX && data(&kw_dev_spi1)->dma.min == 128u);
+    spi_hw0.stop_after[0] = 40u;
+    CHECK(call(READ, &fast, 512u, 0u) == KW_ETIMEOUT && DM->min == UINT32_MAX && spi_world_dma(1)->min == 128u);
+    dev1.hdr = 0u;
     memset(in, 0xA5, 600u);
     starts = 0u;
     CHECK(kw_spi_transfer(&kw_dev_spi1, &fast, &b, 1u) == KW_OK && starts == 2u && is_received(0u, 0u, 512u));
     check_given_up(0u);
 }
+
+#endif
+
+#if SPI_WORLD_Q & 1
+/* STATUS.ERR of the controller for memory commands: the FIFO could not serve an access, by DMA or by the CPU. */
+static uint32_t hits;
+static void error_now(void *arg)
+{
+    (void)arg;
+    if (spi_q[0].running) {
+        hits++;
+        xqspi_model_error(&spi_q[0]);
+    }
+}
+static void after_error(uint32_t by_dma)
+{
+    CHECK(spi_q[0].running == 0u && spi_q[0].n == 0u);
+    CHECK(!DMA_ON || (spi_q[0].err == 0u && (spi_q[0].val[0] & 0x20u) != 0u));     /* the interrupt is ready again */
+    CHECK(idle() && BUS->lock.nest == 0u && kw_sim_dma_live() == live0 && kw_sim_violations == 0u);
+    CHECK(!DMA_ON || DM->min == (by_dma ? UINT32_MAX : 128u));
+    memset(in, 0xA5, 1100u);                        /* nothing of the failed command reaches the next ones */
+    CHECK(call(READ, &fast, 1000u, 0u) == KW_OK && is_received(IN_READ, 0u, 1000u));
+    CHECK(call(WRITE, &fast, 1000u, 0u) == KW_OK && memcmp(dev0.in + IN_WRITE, out, 1000u) == 0 && kw_sim_violations == 0u);
+}
+static void test_error(void)
+{
+    const uint32_t len = 263u, burst = DMA_ON ? DM->burst : 1u, step = burst > 4u ? burst : 4u;
+    const uint32_t by_dma = DMA_ON ? len / step * step - burst : 0u;    /* behind it: the last burst of the piece, the loop */
+    uint32_t dir, k, n, was;
+    uint64_t t0, dt;
+    int r;
+
+    for (dir = 0; dir < 2u; dir++) {
+        for (k = 1u; k <= len; k++) {               /* at every byte */
+            world();
+            spi_q[0].fail_at = k;
+            t0 = kw_sim_time_us();
+            r = call(dir == 0u ? READ : WRITE, &fast, len, 0u);
+            dt = kw_sim_time_us() - t0;
+            CHECK(r == KW_EIO || r == KW_ETIMEOUT);
+            if (k <= by_dma)
+                CHECK(r == KW_EIO && dt < 1100u);   /* the handler woke the thread at the first tick: the time limit is above
+                                                     * 1250 us, and at its end the result is KW_ETIMEOUT */
+            after_error(k <= by_dma);
+        }
+        for (n = 1u; n < 60u; n++) {                /* behind every register access */
+            world();
+            was = hits;
+            kw_sim_at_access(n, error_now, NULL);
+            r = call(dir == 0u ? READ : WRITE, &fast, len, 0u);
+            kw_sim_at_access(1000000u, error_now, NULL);
+            CHECK(hits == was ? r == KW_OK : r == KW_EIO || r == KW_ETIMEOUT);
+            after_error(DM->min == UINT32_MAX);
+        }
+    }
+    printf("errors behind a register access: %u\n", hits);
+    CHECK(hits >= 2u);
+}
+
+/* What this controller cannot do is refused before a register is touched. */
+static void test_refused_commands(void)
+{
+    struct kw_spi_mem_op op = { .opcode = 0x03, .addr_len = 3u, .data.in = in, .len = 4u };
+    struct kw_spi_config cfg;
+    uint32_t i, n;
+
+    world();
+    n = spi_q[0].regs.nwrite;
+    for (i = 0; i < 6u; i++) {
+        cfg = fast;
+        cfg.mode = i == 0u ? 1u : i == 1u ? KW_SPI_CS_HIGH : i == 2u ? KW_SPI_LSB_FIRST | KW_SPI_MODE_3 : KW_SPI_MODE_0;
+        cfg.bits = i == 3u ? 16u : 8u;
+        cfg.cs = i == 4u ? 2u : 0u;
+        op.dummy = i == 5u ? 32u : 0u;
+        CHECK(kw_spi_mem(SPI, &cfg, &op) == KW_ENOTSUP);
+    }
+    op.dummy = 0u;
+    for (i = 1u; i < 16u; i++) {                    /* lines: more than there are, or both numbers at once */
+        const uint32_t a = i & 3u, l = i >> 2, most = SPI_WORLD_LINES == 4u ? 2u : 0u;
+
+        op.flags = (uint8_t)(i | KW_SPI_MEM_CHECK);
+        CHECK(kw_spi_mem(SPI, &fast, &op) == (a <= most && l <= most ? KW_OK : KW_ENOTSUP));
+    }
+    op.flags = 0u;
+    op.addr_len = 2u;
+    CHECK(kw_spi_mem(SPI, &fast, &op) == KW_ENOTSUP && spi_q[0].regs.nwrite == n && spi_q[0].selects == 0u);
+    op.addr_len = 3u;
+    cfg = fast;
+    cfg.hz = 100u;                                  /* slower than CLKDIV can make */
+    CHECK(kw_spi_mem(SPI, &cfg, &op) == KW_EINVAL && spi_q[0].selects == 0u);
+    CHECK(kw_spi_mem(SPI, &fast, &op) == KW_OK);
+    CLEAN();
+}
+#endif
 
 int main(void)
 {
@@ -516,15 +690,22 @@ int main(void)
     test_buffers();
     test_context();
     test_slow();
+#if DMA_ON
     test_bus_error();
     test_no_stop();
     test_request_lines();
-    test_overrun();
+    if (!Q)
+        test_overrun();                             /* the clock of an xqspi waits */
     test_refused();
     test_race();
+    test_two_controllers();
+#endif
     test_dead();
     test_power();
-    test_two_controllers();
+#if SPI_WORLD_Q & 1
+    test_error();
+    test_refused_commands();
+#endif
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;
 }

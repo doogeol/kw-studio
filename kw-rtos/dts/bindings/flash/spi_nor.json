@@ -4,6 +4,7 @@
   "driver": "spi_nor",
   "class": "flash",
   "on-bus": "spi",
+  "spi-mem": true,
   "sources": ["flash/spi_nor.c", "flash/spi_nor_parts.c"],
   "header": "flash/spi_nor.h",
   "data": "struct spi_nor_data",

@@ -1,6 +1,5 @@
 /*
- * A PL080 for the controllers of spi.overlay.dts, which stands before this file. The receive direction of each has the more
- * urgent channel.
+ * A PL080 for the controllers of spi.overlay.dts, which stands before this file.
  */
 &bus {
 	dma0: dma@20000 {
@@ -13,17 +12,6 @@
 	};
 };
 
-&spi0 {
-	dmas = <&dma0 0 4>, <&dma0 1 5>;
-	dma-names = "rx", "tx";
-};
-
-&spi1 {
-	dmas = <&dma0 2 6>, <&dma0 3 7>;
-	dma-names = "rx", "tx";
-};
-
-&spi3 {
-	dmas = <&dma0 4 8>, <&dma0 5 9>;
-	dma-names = "rx", "tx";
-};
+#define SPI_DMA_RX(line) line
+#define SPI_DMA_TX(line) line
+#include "spi_dmas.dtsi"

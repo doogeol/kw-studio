@@ -1,7 +1,8 @@
 # Class flash and driver spi_nor, on the controllers of tests/drivers/spi.
 set(models ${KW_ROOT}/tests/models)
 set(spi ${KW_ROOT}/tests/drivers/spi)
-set(world nor_world.c ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/kw_regfile.c)
+include(${spi}/spi_matrix.inc)                       # kw_spi_world(): other controllers, with each DMA controller
+set(world nor_world.c ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/xqspi_model.c ${models}/kw_regfile.c)
 set(tree COMPONENTS arch soc DTS full DT_OVERLAYS ${spi}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/flash.overlay.dts)
 
 # The arithmetic of protected ranges against the printed tables of the data sheets.
@@ -11,16 +12,31 @@ kw_add_host_test(drivers_nor_chips VARIANTS c01 SOURCES test_flash_chips.c ${wor
 set(dma_model ${models}/pl080_model.c)
 kw_add_host_test(drivers_nor_chips_dma VARIANTS c01 SOURCES test_flash_chips.c ${world} ${dma_model} ${KW_TEST_STUB_KERNEL}
                  ${tree} ${spi}/spi_dma.overlay.dts)
-foreach(area drivers_nor_ranges drivers_nor_chips drivers_nor_chips_dma)
+# The rest of the matrix: the chips on spi0 and spi3, which are an xqspi in the rows with 0 3.
+foreach(row "chips_dma250 250" "chips_dma330 330" "chips_q NONE 0 3" "chips_q_dma 80 0 3" "chips_q_dma250 250 0 3" "chips_q_dma330 330 0 3")
+  separate_arguments(row)
+  list(POP_FRONT row area)
+  kw_spi_world(w ${row})
+  kw_add_host_test(drivers_nor_${area} VARIANTS c01 SOURCES test_flash_chips.c nor_world.c ${models}/nor_chip_model.c ${w_src}
+                   ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc DTS full DT_OVERLAYS ${w_dts} ${CMAKE_CURRENT_SOURCE_DIR}/flash.overlay.dts
+                   DEFINES ${w_def})
+  list(APPEND chips drivers_nor_${area})
+endforeach()
+foreach(area drivers_nor_ranges drivers_nor_chips drivers_nor_chips_dma ${chips})
   target_include_directories(t_${area}_c01 PRIVATE ${spi})
 endforeach()
 
 # The devices of the devicetree. The test compiles the driver itself, so its object leaves the set.
 function(kw_add_flash_dev_test area)
-  cmake_parse_arguments(A "" "OVERLAY;EXPECT" "CONFIG;DEFINES" ${ARGN})
+  cmake_parse_arguments(A "" "EXPECT" "OVERLAY;CONFIG;DEFINES;SOURCES" ${ARGN})
   set(more)
-  if(A_OVERLAY)
-    get_filename_component(more ${A_OVERLAY} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+  foreach(file ${A_OVERLAY})
+    get_filename_component(file ${file} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+    list(APPEND more ${file})
+  endforeach()
+  set(sources ${world} ${dma_model})
+  if(A_SOURCES)
+    set(sources nor_world.c ${models}/nor_chip_model.c ${A_SOURCES})
   endif()
   set(rest CONFIG ${A_CONFIG})
   if(A_DEFINES)
@@ -29,7 +45,7 @@ function(kw_add_flash_dev_test area)
   if(A_EXPECT)
     list(APPEND rest EXPECT ${A_EXPECT})
   endif()
-  kw_add_host_test(${area} VARIANTS c01 SOURCES test_flash_dev.c ${world} ${dma_model} ${KW_TEST_STUB_KERNEL} ${tree} ${more} ${rest})
+  kw_add_host_test(${area} VARIANTS c01 SOURCES test_flash_dev.c ${sources} ${KW_TEST_STUB_KERNEL} ${tree} ${more} ${rest})
   get_target_property(files host_${area}_c01.normal SOURCES)
   list(FILTER files EXCLUDE REGEX "/drivers/flash/spi_nor[.]c$")
   set_property(TARGET host_${area}_c01.normal PROPERTY SOURCES ${files})
@@ -41,6 +57,18 @@ kw_add_flash_dev_test(drivers_flash_part OVERLAY flash_py.overlay.dts)          
 # the node of the flash still says four, and the driver finds out what is there.
 kw_add_flash_dev_test(drivers_flash_line1 OVERLAY flash_line1.overlay.dts DEFINES SPI_WORLD_LINES=1 SPI_WORLD_DEPTH=4u)
 kw_add_flash_dev_test(drivers_flash_dma OVERLAY ${spi}/spi_dma.overlay.dts)
+# The controller for memory commands: with the DMA-330, and a revision of it with one line, short FIFO and a DMA-250.
+foreach(row "drivers_flash_q_dma330 330 0 3" "drivers_flash_q_line1 250 0 3")
+  separate_arguments(row)
+  list(POP_FRONT row area)
+  kw_spi_world(w ${row})
+  list(REMOVE_AT w_dts 0)                            # ${tree} has it
+  set(def ${w_def})
+  if(area MATCHES line1)
+    list(APPEND def SPI_WORLD_LINES=1 SPI_WORLD_DEPTH=4u)
+  endif()
+  kw_add_flash_dev_test(${area} OVERLAY ${w_dts} SOURCES ${w_src} DEFINES ${def})
+endforeach()
 kw_add_flash_dev_test(drivers_flash_read_only CONFIG KW_CFG_SPI_NOR_READ_ONLY=1)
 kw_add_flash_dev_test(drivers_flash_soft_reset CONFIG KW_CFG_SPI_NOR_SOFT_RESET=1 KW_CFG_SPI_NOR_SFDP=0)
 
@@ -50,22 +78,30 @@ kw_add_host_test(drivers_spinor_cb VARIANTS c01 COMPONENTS arch soc DTS none
 
 # Threads: the real kernel.
 kw_add_host_test(drivers_flash_kernel VARIANTS c01 c04 c04-swlock
-  SOURCES test_flash_kernel.c ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/kw_regfile.c ${KW_TEST_POOL}
+  SOURCES test_flash_kernel.c ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/xqspi_model.c ${models}/kw_regfile.c ${KW_TEST_POOL}
   COMPONENTS kernel work arch arch_kernel arch_common soc DTS full
   DT_OVERLAYS ${spi}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/flash.overlay.dts)
 foreach(variant c01 c04 c04_swlock)
   target_include_directories(t_drivers_flash_kernel_${variant} PRIVATE ${spi})
 endforeach()
 
-# Two chips on one bus, two on others: threads, and a thread that is the hardware. Without and with DMA.
-set(two VARIANTS c02 c04 SOURCES test_flash_two.c ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/kw_regfile.c
-    ${dma_model} ${KW_TEST_POOL} COMPONENTS kernel work arch arch_kernel arch_common soc DTS full
-    DT_OVERLAYS ${spi}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/flash.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/flash_two.overlay.dts)
-kw_add_host_test(drivers_flash_two ${two})
-kw_add_host_test(drivers_flash_two_dma ${two} ${spi}/spi_dma.overlay.dts)
-foreach(area drivers_flash_two drivers_flash_two_dma)
-  foreach(variant c02 c04)
-    target_include_directories(t_${area}_${variant} PRIVATE ${spi})
+# Two chips on one bus, two on others: threads, and a thread that is the hardware. Without DMA and with each controller; all
+# buses with an xspi, then spi3 (_q) or spi1 and spi3 (_qq) with an xqspi. The full pair of variants for the first two only.
+foreach(row "two NONE" "two_dma 80" "two_dma250 250" "two_dma330 330" "two_q NONE 3" "two_q_dma 80 3" "two_q_dma250 250 3" "two_q_dma330 330 3"
+            "two_qq NONE 1 3" "two_qq_dma 80 1 3" "two_qq_dma250 250 1 3" "two_qq_dma330 330 1 3")
+  separate_arguments(row)
+  list(POP_FRONT row area)
+  kw_spi_world(w ${row})
+  set(variants c02)
+  if(area MATCHES "^two(_dma)?$" OR area STREQUAL "two_qq_dma330")
+    set(variants c02 c04)
+  endif()
+  kw_add_host_test(drivers_flash_${area} VARIANTS ${variants} SOURCES test_flash_two.c ${models}/nor_chip_model.c ${w_src} ${KW_TEST_POOL}
+                   COMPONENTS kernel work arch arch_kernel arch_common soc DTS full
+                   DT_OVERLAYS ${w_dts} ${CMAKE_CURRENT_SOURCE_DIR}/flash.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/flash_two.overlay.dts
+                   DEFINES ${w_def})
+  foreach(variant ${variants})
+    target_include_directories(t_drivers_flash_${area}_${variant} PRIVATE ${spi})
   endforeach()
 endforeach()
 

@@ -188,6 +188,8 @@ one of two DMA channels that belong together | t.dts:13: error: /soc/spi@4000e00
 DMA channels without names | t.dts:13: error: /soc/spi@4000e000 has 2 'dmas' and the names (none): "kw,placeholder-spi" takes the entries rx, tx, all of them or none
 DMA channel with a name that nobody knows | t.dts:13: error: 'dma-names' of /soc/spi@4000e000: no field of the binding of "kw,placeholder-spi" uses the entry "txx" (did you mean 'tx'?) (binding: dts/bindings/spi/xspi.json)
 DMA channels of two controllers | t.dts:13: error: 'dmas' of /soc/spi@4000e000 name /soc/dma-controller@40007000 and /soc/dma-controller@4000d000: driver "xspi" uses one controller for all entries
+device that needs free transfers behind a controller for memory commands | t.dts:13: error: /soc/spi@4000f000/f@0 ("acme,nor") cannot be on the bus of /soc/spi@4000f000: that controller ("kw,placeholder-qspi") runs commands of memory chips only, and driver "acme_nor" needs free transfers
+DMA channels of the other kind of SPI controller | t.dts:13: error: 'dma-names' of /soc/spi@4000f000: no field of the binding of "kw,placeholder-qspi" uses the entry "rx" (binding: dts/bindings/spi/xqspi.json)
 DMA for the header of a command | t.dts:13: error: field 'dma_min' of /soc/spi@4000e000 (binding dts/bindings/spi/xspi.json): value 15 is outside 16..65535
 one user that names a DMA channel twice | t.dts:12: error: channel 3 of /soc/dma-controller@40007000 is named by two 'dmas' entries, of /soc/serial@40001000 and of /soc/serial@40001000: a channel has one user
 device inside the data RAM | t.dts:13: error: register range 0x20007000..0x20007fff of /soc/w@20007000 lies in the memory /memory@20000000 (0x20000000..0x20007fff), which /chosen gives to the images (kw,data-ram)

@@ -1,0 +1,6 @@
+/*
+ * Behind spi_dma250.overlay.dts: a request moves a block of several units.
+ */
+&dma0 {
+	kw,trigger-blocks;
+};

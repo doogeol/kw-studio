@@ -60,6 +60,9 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `ref_m0` | `kwref_arm` | `cortex-m0` | 2 | 예제 |
 | `ref_m3` | `kwref_arm` | `cortex-m3` | 4 | 모든 예제 |
 | `ref_m3_r2` | `kwref_arm_r1` | `cortex-m3` | 4 | 파생 예: 칩 개정판을 쓰는 보드 개정판 |
+| `ref_m3_b` | `kwref_arm_b` | `cortex-m3` | 4 | 파생 예: PL080 자리에 DMA-330이 있는 칩 |
+| `ref_m3_pio` | `kwref_arm` | `cortex-m3` | 4 | 파생 예: SPI 플래시에 DMA를 쓰지 않는다 |
+| `ref_m3_q` | `kwref_arm` | `cortex-m3` | 4 | 파생 예: SPI 컨트롤러 두 종류에 플래시가 하나씩 |
 | `ref_m4f` | `kwref_arm` | `cortex-m4f` (또는 `cortex-m4`) | 2 | 예제 |
 | `ref_m7f` | `kwref_arm` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 2 | 예제 |
 | `ref_rv32` | `kwref_rv32` | `rv32imc` | 2 | 예제의 문법 검사만. 포트를 어셈블하거나 실행해 본 적이 없다. 이름을 적을 때만 빌드한다 |

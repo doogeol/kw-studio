@@ -1,0 +1,18 @@
+/*
+ * A DMA-250 for the controllers of spi.overlay.dts, which stands before this file: the combined line, the context memory tied
+ * off, and one unit for each request.
+ */
+&bus {
+	dma0: dma@20000 {
+		compatible = "arm,dma-250";
+		reg = <0x20000 0x4000>;
+		reg-names = "regs";
+		interrupts = <41 2>;
+		clocks = <&spiclk>;
+		#dma-cells = <2>;			/* channel, priority: 15 is the most urgent one */
+	};
+};
+
+#define SPI_DMA_RX(line) 9
+#define SPI_DMA_TX(line) 8
+#include "spi_dmas.dtsi"

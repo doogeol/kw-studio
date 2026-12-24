@@ -12,7 +12,6 @@
 #include <kw/drivers/spi.h>
 #include "kw_sim_bus.h"
 #include "nor_chip_model.h"
-#include "spi/xspi.h"
 #include "spi_world.h"
 
 _Static_assert(NCORES > 1 && KW_CFG_IRQ_CORE == 0, "the interrupt core and another one");
@@ -74,10 +73,10 @@ void kw_test_boot(void)
         nor_chip_init(&hw[i], &kw_sim_host_env, &cfg);
         times(i, 2000u);
         hw[i].t_w = 100u;
-        xspi_model_attach(&spi_hw[fitted[i].bus], fitted[i].cs, &hw[i].pins);
+        spi_world_attach(fitted[i].bus, fitted[i].cs, &hw[i].pins);
     }
     slow_dev = (struct spi_slave){ slow_select, slow_clock };
-    xspi_model_attach(&spi_hw[0], 2, &slow_dev);
+    spi_world_attach(0, 2, &slow_dev);
     CHECK(kw_dev_init(0) == 0);
 }
 
@@ -90,7 +89,7 @@ static void sleep_until(const int *p, int n)
         (void)kw_thread_sleep(1);
     CHECK(get(p) >= n);
 }
-#define CLEAN() CHECK(kw_sim_violations == 0u && kw_sim_dma_live() == 0u && hw[0].violations + hw[1].violations + hw[2].violations + hw[3].violations == 0u)
+#define CLEAN() CHECK(kw_sim_violations == 0u && kw_sim_dma_live() == SPI_WORLD_MAPPED && hw[0].violations + hw[1].violations + hw[2].violations + hw[3].violations == 0u)
 
 static void test_probe(void)
 {
@@ -376,16 +375,15 @@ static void test_suspend_read(void)
 
 #if KW_DT_CLASS_DMA > 0
 /* A request line of one controller stops: one transfer fails there and none on the others, and everything goes on. */
-static void test_fault_of_one(void)
+static void fault_of(uint32_t bus, uint32_t *served, uint32_t *stop_after)
 {
     static const uint8_t from[4] = { WINBOND, PUYA, GIGA, MACRONIX };
     static struct work w[4];
     uint32_t i, k, bad = 0;
 
-    CHECK(spi_world_count[SPI_DMA_RX_MEM] > 12u * 65536u);              /* it was the DMA controller that has read */
-    CHECK(((struct xspi_data *)kw_dev_spi0.data)->dma.min == 128u);
-    spi_hw[0].served[0] = 0;
-    spi_hw[0].stop_after[0] = 5000u;
+    CHECK(spi_world_dma(bus)->min == 128u);
+    *served = 0;
+    *stop_after = 5000u;
     for (k = 0; k < 2u; k++) {
         for (i = 0; i < 4u; i++) {
             w[i] = (struct work){ .chip = from[i], .off = 0x300000u, .len = LONG, .buf = bufs[i], .result = 1 };
@@ -394,13 +392,19 @@ static void test_fault_of_one(void)
         wait_done(4);
         for (i = 0; i < 4u; i++) {
             bad += w[i].result != KW_OK;
-            CHECK(w[i].result == KW_OK || (w[i].result == KW_ETIMEOUT && fitted[from[i]].bus == 0u && k == 0u));
+            CHECK(w[i].result == KW_OK || (w[i].result == KW_ETIMEOUT && fitted[from[i]].bus == bus && k == 0u));
             CHECK(w[i].result != KW_OK || memcmp(bufs[i], &array[from[i]][0x300000], LONG) == 0);
         }
     }
-    CHECK(bad == 1u && ((struct xspi_data *)kw_dev_spi0.data)->dma.min == UINT32_MAX);
-    CHECK(((struct xspi_data *)kw_dev_spi3.data)->dma.min == 128u);
+    CHECK(bad == 1u && spi_world_dma(bus)->min == UINT32_MAX && spi_world_dma(1)->min == 128u);
     CLEAN();
+}
+static void test_fault_of_one(void)
+{
+    CHECK(spi_world_count[SPI_DMA_RX_REG] > 12u * 65536u);              /* it was the DMA controller that has read */
+    fault_of(0u, &spi_hw[0].served[0], &spi_hw[0].stop_after[0]);
+    CHECK(spi_world_dma(3)->min == 128u);
+    fault_of(3u, &spi_hw3.served[0], &spi_hw3.stop_after[0]);
 }
 #endif
 

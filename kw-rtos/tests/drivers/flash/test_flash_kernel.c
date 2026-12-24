@@ -42,7 +42,7 @@ static void chip(struct nor_chip *c, const char *name, uint8_t *array, uint32_t 
     c->t_64k = 20000;
     c->t_4k = 5000;
     c->t_w = 2000;
-    xspi_model_attach(&spi_hw[bus], cs, &c->pins);
+    spi_world_attach(bus, cs, &c->pins);
 }
 
 void kw_test_boot(void)

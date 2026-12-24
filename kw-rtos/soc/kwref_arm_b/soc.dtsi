@@ -1,0 +1,27 @@
+/*
+ * TEMPORARY example of a derived chip (placeholder): kwref_arm with a DMA-330 in the place of the PL080. Only the differences.
+ * No driver and no board of the family knows: the controllers get other request numbers, that is all.
+ */
+#include <kwref_arm/soc.dtsi>
+
+/* Another IP is a new node under the same label: whatever refers to &dma0 means this one. */
+/delete-node/ &dma0;
+
+&{/soc} {
+	dma0: dma-controller@40007000 {
+		compatible = "arm,pl330";
+		reg = <0x40007000 0x1000>;
+		interrupts = <12 2>, <13 2>, <14 2>, <15 2>, <16 2>, <17 2>;	/* events 0 to 4, abort */
+		clocks = <&clkc KWREF_CLK_DMA>;
+		#dma-cells = <2>;		/* channel, peripheral request interface */
+		status = "disabled";
+	};
+};
+
+&spi0 {
+	dmas = <&dma0 2 7>, <&dma0 3 8>;
+};
+
+&qspi0 {
+	dmas = <&dma0 4 9>;
+};

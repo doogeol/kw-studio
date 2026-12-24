@@ -118,6 +118,41 @@ class Derived(unittest.TestCase):
         self.assertIn('.clk = { &kw_dev_clkc, 42u }', c)
         self.assertIn(('mine', 200), [(p['label'], p['index']) for p in found['partitions']])
 
+    def test_another_dma_controller_and_none(self):
+        """The flash of ref_m3 on a chip with a DMA-330, on a board without DMA for it, and on a second controller: the drivers get
+        other facts, and nothing else changes."""
+        def members(c, name):
+            text = c[c.index('_cfg %s_cfg = {' % name):]
+            return dict(re.findall(r'\.(dma\w*|bus|part) = ([^,\n]+),', text[:text.index('\n};')]))
+
+        def any_dma(name, driver):
+            text = text_of(self.path(name, 'kw/dtcfg/%s.h' % driver))
+            return re.findall(r'#define %s_ANY_DMA (\d)' % driver.upper(), text)
+        board, chip = in_tree('boards/ref_m3/board.dts'), ['kwref_arm']
+        found, c = self.make('base', board, chip)[1:]
+        names = [d['name'] for d in found['devices']]
+        self.assertEqual(members(c, 'spi0'), {'dma': '&kw_dev_dma0', 'dma_min': '128u', 'dma_rx_chan': '2u', 'dma_rx_req': '4u', 'dma_tx_chan': '3u', 'dma_tx_req': '5u'})
+        # another IP under the same label
+        found, c = self.make('b', board, ['kwref_arm_b', 'kwref_arm'])[1:]
+        self.assertEqual(sorted(d['name'] for d in found['devices']), sorted(names))
+        self.assertEqual(members(c, 'spi0'), {'dma': '&kw_dev_dma0', 'dma_min': '128u', 'dma_rx_chan': '2u', 'dma_rx_req': '7u', 'dma_tx_chan': '3u', 'dma_tx_req': '8u'})
+        self.assertRegex(c, r'\nconst struct kw_device kw_dev_dma0 = { &pl330_api, ')
+        sources = self.cmake_list('b', 'KW_DT_DRIVER_SOURCES')
+        self.assertEqual(('dma/pl330.c' in sources, 'dma/pl080.c' in sources), (True, False))
+        self.compile('b')
+        # no DMA for the flash
+        found, c = self.make('pio', in_tree('boards/ref_m3_pio/board.dts'), chip)[1:]
+        self.assertEqual(sorted(d['name'] for d in found['devices']), sorted(names))
+        self.assertEqual((members(c, 'spi0')['dma'], any_dma('base', 'xspi'), any_dma('pio', 'xspi')), ('NULL', ['1'], ['0']))
+        self.compile('pio')
+        # two controllers with a chip on each
+        found, c = self.make('q', in_tree('boards/ref_m3_q/board.dts'), chip)[1:]
+        self.assertEqual({d['name'] for d in found['devices']} - set(names), {'qspi0', 'nor1'})
+        self.assertEqual(members(c, 'qspi0'), {'dma': '&kw_dev_dma0', 'dma_min': '128u', 'dma_chan': '4u', 'dma_req': '6u'})
+        self.assertEqual((members(c, 'nor0')['bus'], members(c, 'nor1')['bus']), ('&kw_dev_qspi0', '&kw_dev_spi0'))
+        self.assertEqual({p['label']: (p['index'], p['storage']) for p in found['partitions']}['nor-data'], (9, 'nor0'))
+        self.compile('q')
+
     def test_bytes_do_not_depend_on_the_way_of_writing(self):
         """A derived board gives the tables that it would give written out in full."""
         self.make('derived', in_tree('boards/ref_m3_s/board.dts'), ['kwref_arm_s', 'kwref_arm'])
@@ -221,7 +256,7 @@ class Derived(unittest.TestCase):
                                cwd=self.dir if i else ROOT, env={**os.environ, 'PYTHONHASHSEED': str(i)}, capture_output=True, text=True, timeout=60)
             self.assertEqual((r.returncode, r.stderr), (0, ''))
             outs.append({os.path.relpath(os.path.join(d, name), made): read(d, name) for d, _, names in os.walk(made) for name in names})
-        self.assertEqual(len(outs[0]), 8)       # two are of kw/dtcfg: clk_reg.h with the longest table, xspi.h with XSPI_ANY_DMA
+        self.assertEqual(len(outs[0]), 9)       # three are of kw/dtcfg: clk_reg.h with the longest table, xspi.h and xqspi.h with <DRIVER>_ANY_DMA
         self.assertEqual(outs[0], outs[1])
         self.assertEqual(outs[0], outs[2])
 

@@ -169,6 +169,13 @@
 				kw,gate-reg = <0x10>;
 				kw,gate-bit = <10>;
 			};
+
+			clock@b {
+				reg = <KWREF_CLK_QSPI0>;
+				kw,parent = <KWREF_CLK_BUS>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <11>;
+			};
 		};
 
 		uart0: serial@40001000 {
@@ -206,6 +213,20 @@
 			/* PLACEHOLDER: channel, request line. Receive on the more urgent channel: SCK does not wait for it. */
 			dmas = <&dma0 2 4>, <&dma0 3 5>;
 			dma-names = "rx", "tx";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/* A second SPI controller, of another kind: it runs whole commands of memory chips and nothing else. */
+		qspi0: spi@4000c000 {
+			compatible = "kw,placeholder-qspi";
+			reg = <0x4000c000 0x1000>;
+			interrupts = <11 2>;
+			clocks = <&clkc KWREF_CLK_QSPI0>;
+			num-cs = <2>;
+			dmas = <&dma0 4 6>;		/* PLACEHOLDER: one channel and one request line for both directions */
+			dma-names = "rx-tx";
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -299,5 +320,8 @@
 };
 &spi0 {
 	dmas = <&dma0 2 9>, <&dma0 3 8>;		/* the second number is a priority here: receive is the more urgent one */
+};
+&qspi0 {
+	dmas = <&dma0 4 9>;
 };
 #endif

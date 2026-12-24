@@ -58,7 +58,7 @@ BINDING_KEYS = {
     'compatible': (lambda v: _is_text(v) or _list_of(_is_text)(v), 'a string or a list of strings'),
     'driver': (lambda v: v is None or _is_text(v), 'a string or null'),
     'class': TEXT, 'sources': TEXTS, 'header': TEXT, 'data': TEXT, 'data-words': INT, 'isr': BOOL, 'early': BOOL,
-    'bus': TEXT, 'on-bus': TEXT, 'partition-unit': INT, 'exclusive': TEXT, 'cells': NUMBERS,
+    'bus': TEXT, 'on-bus': TEXT, 'spi-mem': BOOL, 'spi-mem-only': BOOL, 'partition-unit': INT, 'exclusive': TEXT, 'cells': NUMBERS,
     'fields': LIST, 'ignore': TEXTS, 'doc': DOC,
 }
 FIELD_TYPES = {

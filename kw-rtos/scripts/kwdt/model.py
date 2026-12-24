@@ -615,6 +615,10 @@ class Generator:
                     raise DtError("%s (\"%s\") must be a child of a%s %s bus controller"
                                   % (node.path(), dev.compat, 'n' if b['on-bus'][0] in 'aeiou' else '',
                                      b['on-bus']), node.loc)
+                if parent.binding.get('spi-mem-only') and not b.get('spi-mem'):
+                    raise DtError("%s (\"%s\") cannot be on the bus of %s: that controller (\"%s\") runs commands of memory chips "
+                                  "only, and driver \"%s\" needs free transfers"
+                                  % (node.path(), dev.compat, parent.node.path(), parent.compat, b['driver']), node.loc)
             at, counts = Scope(dev, node, dev.used), {}
             for m in b['_members']:
                 if m['_kind'] in ('array', 'children'):

@@ -13,5 +13,6 @@
 #define KWREF_CLK_WDT      8
 #define KWREF_CLK_SPMI     9
 #define KWREF_CLK_TIMER    10
+#define KWREF_CLK_QSPI0    11
 
 #endif

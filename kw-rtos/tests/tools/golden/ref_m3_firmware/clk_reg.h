@@ -13,7 +13,7 @@
 #define CLK_REG_CLOCKS_F_CRITICAL 0x00000008u
 
 /* Rows of the largest table of a device of this image, at least 1. */
-#define CLK_REG_CLOCKS_MAX 11u
+#define CLK_REG_CLOCKS_MAX 12u
 
 struct clk_reg_clocks_row {
     uint16_t gate_reg;                  /* kw,gate-reg, default 65535 */

@@ -1,0 +1,22 @@
+/*
+ * The channels of the controllers of spi.overlay.dts at the DMA controller dma0, the receive direction of an xspi on the more
+ * urgent one. Included behind the node of dma0 by the overlays for each DMA controller, which say what cell 1 is.
+ * SPI0_IS_Q, SPI1_IS_Q, SPI3_IS_Q: spi_q0, spi_q1, spi_q3.overlay.dts stand before this file.
+ */
+#ifdef SPI0_IS_Q
+&spi0 { dmas = <&dma0 0 SPI_DMA_RX(4)>; dma-names = "rx-tx"; };
+#else
+&spi0 { dmas = <&dma0 0 SPI_DMA_RX(4)>, <&dma0 1 SPI_DMA_TX(5)>; dma-names = "rx", "tx"; };
+#endif
+
+#ifdef SPI1_IS_Q
+&spi1 { dmas = <&dma0 2 SPI_DMA_RX(6)>; dma-names = "rx-tx"; };
+#else
+&spi1 { dmas = <&dma0 2 SPI_DMA_RX(6)>, <&dma0 3 SPI_DMA_TX(7)>; dma-names = "rx", "tx"; };
+#endif
+
+#ifdef SPI3_IS_Q
+&spi3 { dmas = <&dma0 4 SPI_DMA_RX(8)>; dma-names = "rx-tx"; };
+#else
+&spi3 { dmas = <&dma0 4 SPI_DMA_RX(8)>, <&dma0 5 SPI_DMA_TX(9)>; dma-names = "rx", "tx"; };
+#endif
