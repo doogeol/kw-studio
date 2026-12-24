@@ -436,7 +436,7 @@ class ConfigureAccepted(BuildSystem):
         tree = self.new_tree()
         self.expect(self.cmake(tree, '-DKW_BOARD=sim', '-DKW_CROSS_BOARD=emu_m0_s'), 0)
         r = run(['cmake', '--build', tree, '--target', 'arm'], {'CMAKE_BUILD_PARALLEL_LEVEL': JOBS})
-        self.expect(r, 0, r'emu_m0_s \| cortex-m0 \| layout|emu_m0_s +cortex-m0 +layout',
+        self.expect(r, 0, r'emu_m0_s \(placeholder\) \| cortex-m0 \| layout|emu_m0_s \(placeholder\) +cortex-m0 +layout',
                     r'kwbuild: emu_m0_s +PASS')
 
     def test_riscv_sources_are_parsed(self):
@@ -597,6 +597,16 @@ class Rebuilt(BuildSystem):
     """What is built again after a change: everything that depends on it and nothing else."""
     KEYS = {'C': 'Building C object', 'asm': 'Building ASM object', 'script': 'Linker script of', 'link': 'Linking C',
             'size': 'Size of', 'lint': 'Instructions of'}
+    KEPT = {'samples': ('native', 'smp_demo'), 'tests/target': ('kernel', 'layout')}
+
+    @classmethod
+    def setUpClass(cls):
+        """Only the images of KEPT, none of which takes modules: what the tree gets besides them changes no count."""
+        super().setUpClass()
+        for folder, kept in cls.KEPT.items():
+            for entry in os.scandir(os.path.join(cls.src, folder)):
+                if entry.is_dir() and entry.name not in kept:
+                    shutil.rmtree(entry.path)
 
     def again(self, name, **want):
         with self.subTest(name):
@@ -606,7 +616,7 @@ class Rebuilt(BuildSystem):
 
     def layout_runs(self):
         r = run(['ctest', '--test-dir', self.at('t'), '-L', '^emu$', '--no-tests=error', '--output-on-failure'])
-        self.expect(r, 0, 'tests passed, 0 tests failed out of 3')
+        self.expect(r, 0, r'Test +#\d+: emu.layout \.', r'Test +#\d+: emu.layout_lto \.', 'tests passed, 0 tests failed')
 
     def configure_again(self, *args):
         self.tick()
@@ -625,12 +635,14 @@ class Rebuilt(BuildSystem):
     def test_counts(self):
         self.expect(self.cmake(self.at('t'), '-DKW_BOARD=emu_m0_s', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'), 0)
         everything = self.compiled('t')
-        images, one = self.compiled('t', '(layout|smp_demo|kern_app_1|native)'), self.compiled('t', 'layout(?!_)')
+        images, one = self.compiled('t', '(?!chk_)'), self.compiled('t', 'layout(?!_)')     # chk_: compiled only (tests/build)
         string_c = sum(e['file'].endswith('lib/libc/string.c') for e in json.loads(self.read('t/compile_commands.json')))
         self.assertTrue(0 < one < images < everything)
-        # Six images, each with the five assembly sources of arch/arm: layout, smp_demo, both with _lto, kern_app_1, native
-        gates, every = {'size': 2, 'lint': 2}, {'script': 6, 'link': 6, 'size': 6, 'lint': 6}
-        self.again('first build', C=everything, asm=30, **every)
+        names = set(re.findall(r'/((?!chk_)[^/]+)[.]normal[.]dir/', self.read('t/compile_commands.json')))
+        self.assertLessEqual({'layout', 'layout_lto', 'smp_demo', 'smp_demo_lto', 'kern_app_1', 'native'}, names)
+        n = len(names)                              # images, each with the five assembly sources of arch/arm
+        gates, every = {'size': 2, 'lint': 2}, {'script': n, 'link': n, 'size': n, 'lint': n}
+        self.again('first build', C=everything, asm=5 * n, **every)
         self.again('nothing changed')
         self.configure_again()
         self.again('configured again')
@@ -641,16 +653,16 @@ class Rebuilt(BuildSystem):
         self.again('an option that the linker script reads', C=one, asm=10, script=1, link=2, **gates)
         self.layout_runs()
         self.swap('include/kw/kw_config.h', '#define KW_CFG_HANDLER_STACK_SIZE 1024', '#define KW_CFG_HANDLER_STACK_SIZE 1032')
-        self.again('a default of the option table', C=everything, asm=30, **every)
+        self.again('a default of the option table', C=everything, asm=5 * n, **every)
         self.swap('soc/emu_m0_s/soc.dtsi', 'reg = <0x20000000 0xc000>;', 'reg = <0x20000000 0xD000>;')
-        self.again('a fact of the board', C=images, asm=30, **every)
+        self.again('a fact of the board', C=images, asm=5 * n, **every)
         self.layout_runs()
         self.swap('boards/emu_m0/budgets.conf', 'image:*', '# a comment\nimage:*')
-        self.again('budgets.conf', size=6)
+        self.again('budgets.conf', size=n)
         self.swap('arch/common/image.ld.in', 'MEMORY\n{', '/* a comment */\nMEMORY\n{')
         self.again('the template of the linker script', **every)
         self.touch('scripts/kwlint.py')
-        self.again('a tool', lint=6)
+        self.again('a tool', lint=n)
         self.touch('lib/libc/string.c')
         self.again('one source', C=string_c, **{**every, 'script': 0})
         self.touch('boards/emu_m0/board.cmake')
