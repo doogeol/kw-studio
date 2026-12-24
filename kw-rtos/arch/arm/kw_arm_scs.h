@@ -33,6 +33,7 @@
 #define SCB_DCISW   KW_SCS(0xE000EF60u)     /* M7 */
 #define SCB_DCCMVAU KW_SCS(0xE000EF64u)     /* M7 */
 #define SCB_DCCMVAC KW_SCS(0xE000EF68u)     /* M7 */
+#define SCB_DCCSW   KW_SCS(0xE000EF6Cu)     /* M7 */
 #define DWT_CTRL    KW_SCS(0xE0001000u)     /* [v7] */
 #define kw_arm_dsb() __asm volatile("dsb sy" : : : "memory")
 #define kw_arm_isb() __asm volatile("isb" : : : "memory")

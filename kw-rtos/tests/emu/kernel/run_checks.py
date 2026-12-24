@@ -7,12 +7,14 @@
     cores=<n>       of the chip; default: as many as the devicetree of the image has
     ipi=<steps>     every inter-processor interrupt arrives that many steps after it was raised
     line=<gap>      the device line is pended again and again, gap/2 to 3*gap/2 steps apart
+    start=direct    no stub: scripts/kwemu/bootstub.py writes the block, every core starts at the image and waits in its
+                    kw_arch_park. The block then stands for the last of the RAM before the start: block= changes it, too
     absent=<core>   that core never leaves reset
     slow=<core>     that core answers at start, but then stands still for 50000 steps on its way into the kernel
     cell=open       the hardware lock lets everybody in
     block=<field>:<value>[,...]     the information block that the image finds differs from that of the stub in these
                     fields: version, cores, flags, bl1_how, fw_how, clk_hz; the CRC fits, unless crc is among them
-    resets=<n>      the firmware asks for n resets; each one starts the chip from the stub again, the RAM stays
+    resets=<n>      the firmware asks for n resets; each one starts the chip again as the first time, the RAM stays
     exit=<code>     exit code that the firmware must write (default 0); exit=any: it need not end
     expect=<symbol>:<value>[,...]   32-bit variables of the firmware and the values they must have at the end; <symbol>
                     may be an array element, a[1]; the value + means "not 0"
@@ -23,9 +25,9 @@ import random
 import re
 import sys
 
-from kwrun import EmuError, GATES, GATE_SIZE, GO, TEST_LINE, Board, Image, verdict
+from kwrun import EmuError, GATES, GATE_SIZE, GO, TEST_LINE, Board, Image, bootstub, verdict
 
-NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'absent', 'slow', 'cell', 'block', 'resets', 'exit', 'expect', 'steps')
+NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'start', 'absent', 'slow', 'cell', 'block', 'resets', 'exit', 'expect', 'steps')
 
 
 def signed(value):
@@ -40,7 +42,8 @@ def main(args):
     number = {n: int(options.get(n, d), 0) for n, d in
               (('seed', '1'), ('cores', '0'), ('ipi', '0'), ('line', '0'), ('steps', '60000000'))}
     image = Image(args[1])
-    m = Board(args[0], image, number['cores'] or None, options.get('schedule', 'lockstep'), number['seed'])
+    m = Board(args[0], image, number['cores'] or None, options.get('schedule', 'lockstep'), number['seed'],
+              direct=options.get('start') == 'direct')
     rnd, delay, gap = random.Random(number['seed']), number['ipi'], number['line']
     if delay:
         for cpu in m.cores:
@@ -76,7 +79,7 @@ def main(args):
         def again(machine):
             nonlocal resets
             resets += 1
-            machine.reset()
+            machine.start(bootstub.SOFTWARE)
         m.on_sysreset = again
     try:
         if 'block' in options:

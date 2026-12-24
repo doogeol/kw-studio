@@ -1,8 +1,8 @@
 /* The start of a firmware from the information block (kw/boot.h): what it accepts, how many cores and which clock follow from
  * it, and requests from one start to the next. The simulated RAM is that of boot_stub.c, one block per number of cores.
  *
- * The executables differ in KW_CFG_CPU_HZ and KW_CFG_BOARD_CLOCK_INIT (CMakeLists.txt): 48 MHz is the clock of vector I1,
- * 8 MHz that of I2 and I3. */
+ * The executables differ in KW_CFG_CPU_HZ, KW_CFG_BOARD_CLOCK_INIT, the cores of the chip and KW_CFG_STORAGE (CMakeLists.txt):
+ * 48 MHz is the clock of vector I1, 8 MHz that of I2 and I3. */
 #include <setjmp.h>
 #include "boot_stub.h"
 #include "kw_test.h"
@@ -11,7 +11,8 @@
 #include <kw/kw_arch.h>
 #include "vectors.h"
 
-#define CPUS     KW_BOOT_NUM_CPUS
+#define CPUS     KW_BOOT_NUM_CPUS       /* of the chip; the build is for KW_CFG_NUM_CORES */
+#define USED(c)  ((c) < KW_CFG_NUM_CORES ? (c) : KW_CFG_NUM_CORES)
 #define FATAL    1000                   /* + code */
 #define RESET    2000
 #define RQ       ((const uint8_t *)boot_stub_ram + 36)
@@ -19,6 +20,7 @@
 /* Neither the fatal hook nor the reset comes back: the test goes on where it has called. */
 static jmp_buf away;
 static int armed;
+static int synced;                      /* calls of kw_storage_sync_all() */
 
 static void __attribute__((noreturn)) leave(int how)
 {
@@ -31,7 +33,15 @@ static void __attribute__((noreturn)) leave(int how)
 }
 
 void kw_fatal_hook(int code, kw_thread_t *thread) { (void)thread; leave(FATAL + code); }
-void kw_arch_reset(void) { leave(RESET); }
+void kw_arch_reset(void) { leave(RESET + synced); }
+
+#if KW_CFG_STORAGE
+int kw_storage_sync_all(void)           /* a device that fails: the reset comes all the same */
+{
+    synced++;
+    return KW_EIO;
+}
+#endif
 
 /* What the reset code does. Returns the result, or FATAL + code. */
 static int start(void)
@@ -78,7 +88,8 @@ static void put_request(const uint8_t *bytes) { memcpy((uint8_t *)boot_stub_ram 
 /* A start that finds no loader. */
 static int alone(int result)
 {
-    return result == KW_ENOENT && kw_boot_info() == NULL && kw_boot_cores() == 1 && !kw_boot_clock_ready();
+    return result == KW_ENOENT && kw_boot_info() == NULL && kw_boot_cores() == 1 && !kw_boot_clock_ready() &&
+           !kw_boot_trial_pending();
 }
 
 /* ---- the information block -------------------------------------------------------------------------- */
@@ -114,7 +125,7 @@ static void test_boot_every_bit(void)
 
     good.flags = KW_BOOT_F_CLK;
     good.clk_hz = KW_CFG_CPU_HZ;
-    CHECK(start_with(&good) == KW_OK && kw_boot_info() != NULL && kw_boot_cores() == CPUS && kw_boot_clock_ready());
+    CHECK(start_with(&good) == KW_OK && kw_boot_info() != NULL && kw_boot_cores() == USED(CPUS) && kw_boot_clock_ready());
     for (bit = 0; bit < 256; bit++) {
         (void)boot_stub_reset(&good);
         ((uint8_t *)boot_stub_ram)[4 + bit / 8] ^= (uint8_t)(1u << bit % 8);
@@ -155,12 +166,13 @@ static void test_boot_cores(void)
 
     for (c = 1; c <= CPUS; c++) {
         i.cores = (uint8_t)c;
-        CHECK(start_with(&i) == KW_OK && kw_boot_cores() == c);
+        CHECK(start_with(&i) == KW_OK && kw_boot_info()->cores == c);
+        CHECK(kw_boot_cores() == USED(c));                  /* the others stay parked */
     }
     for (c = CPUS + 1; c <= 255; c += c < CPUS + 3 ? 1 : 50) {
         i.cores = (uint8_t)c;
         CHECK(start_with(&i) == FATAL + 6);
-        CHECK(kw_boot_cores() == CPUS);                     /* also for a program whose hook returns */
+        CHECK(kw_boot_cores() == KW_CFG_NUM_CORES);         /* also for a program whose hook returns */
     }
 }
 
@@ -263,12 +275,18 @@ static void test_boot_trial(void)
             CHECK(kw_boot_request_bits() == (KW_BOOT_REQ_TRIAL_SENT | KW_BOOT_REQ_NO_MODULES));
             CHECK(KW_BOOT_SHARE->req.cmd == (trial ? KW_BOOT_REQ_TRIAL_SENT : 0u));
             CHECK(KW_BOOT_SHARE->req.magic == KW_BOOT_REQ_MAGIC && KW_BOOT_SHARE->req.check == ~KW_BOOT_SHARE->req.cmd);
+            CHECK(kw_boot_trial_pending() == trial);
+            CHECK(start_with(&i) == KW_OK && kw_boot_trial_pending() == trial);
+            kw_boot_trial_end();                                /* confirmed: the state is over, what was started is not */
+            CHECK(kw_boot_trial_pending() == 0 && kw_boot_info()->fw_how == fw && kw_boot_info()->bl1_how == bl1);
             i.fw_how = i.bl1_how = KW_BOOT_HOW_CONFIRMED;       /* the trial came back: the old image finds the bit, once */
             CHECK(start_with(&i) == KW_OK && kw_boot_request_bits() == (trial ? KW_BOOT_REQ_TRIAL_SENT : 0u));
             CHECK(start_with(&i) == KW_OK && kw_boot_request_bits() == 0);
         }
     }
-    /* Without a valid block nobody knows of a trial. */
+    /* Without a valid block nobody knows of a trial, not even when the start before was one. */
+    i.fw_how = KW_BOOT_HOW_TRIAL;
+    CHECK(start_with(&i) == KW_OK && kw_boot_trial_pending() == 1);
     CHECK(kw_boot_request(KW_BOOT_REQ_TRIAL_SENT, 0) == KW_OK);
     KW_BOOT_SHARE->info.version = 7;
     CHECK(alone(start()) && KW_BOOT_SHARE->req.cmd == 0);
@@ -292,7 +310,7 @@ static void test_boot_rest_untouched(void)
     CHECK(wrong == 0);
     memset(boot_stub_ram, 0, sizeof(boot_stub_ram));        /* what the firmware knows is in its own RAM */
     boot_stub_seal(&i);
-    CHECK(kw_boot_info() != NULL && memcmp(kw_boot_info(), &i, sizeof(i)) == 0 && kw_boot_cores() == CPUS);
+    CHECK(kw_boot_info() != NULL && memcmp(kw_boot_info(), &i, sizeof(i)) == 0 && kw_boot_cores() == USED(CPUS));
 }
 
 static void test_boot_reset(void)
@@ -303,7 +321,7 @@ static void test_boot_reset(void)
         armed = 1;
         kw_boot_reset();
     }
-    CHECK(how == RESET);
+    CHECK(how == RESET + KW_CFG_STORAGE);                   /* synced once, before the reset */
 }
 
 /* ---- vectors.h ------------------------------------------------------------------------------------- */

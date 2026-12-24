@@ -148,9 +148,18 @@ KW_ARM_INLINE void kw_arch_pend_switch(void)
 }
 KW_ARM_INLINE void kw_arch_cpu_relax(void) { __asm volatile("nop"); }
 KW_ARM_INLINE void kw_arch_mb(void) { __asm volatile("dmb sy" : : : "memory"); }
+#if KW_CFG_ARM_DCACHE
+/* Writes every changed line of the data cache of this core to memory, by set and way; the lines stay valid. What an interrupt
+ * writes meanwhile may stay in the cache: call it masked. Any context, fault handlers included. */
+void kw_arm_dcache_clean_all(void);
+#endif
 KW_ARM_INLINE void __attribute__((noreturn)) kw_arch_reset(void)
 {
-    __asm volatile("cpsid i\n dsb sy" : : : "memory");  /* everything written so far is in RAM and in the devices */
+    __asm volatile("cpsid i" : : : "memory");
+#if KW_CFG_ARM_DCACHE
+    kw_arm_dcache_clean_all();          /* the reset drops what only the cache has: a request, a kept log, a crash record */
+#endif
+    __asm volatile("dsb sy" : : : "memory");            /* everything written so far is in RAM and in the devices */
     *(volatile uint32_t *)0xE000ED0Cu = 0x05FA0004u;    /* AIRCR: key, SYSRESETREQ */
     __asm volatile("dsb sy" : : : "memory");
     for (;;) { }                        /* the request takes effect some cycles later */

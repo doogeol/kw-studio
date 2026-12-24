@@ -15,6 +15,24 @@ static void by_line(volatile uint32_t *reg, uint32_t addr, uint32_t len)
 }
 
 #if KW_CFG_ARM_DCACHE
+/* Writes set and way of every line of the level 1 data cache of this core to `reg`. A Cortex-M7 has four ways, whatever the
+ * size: the way is in bits 31:30. */
+static void every_line(volatile uint32_t *reg)
+{
+    uint32_t id, s, w, sets, ways;
+
+    SCB_CSSELR = 0;                             /* level 1, data */
+    kw_arm_dsb();
+    id = SCB_CCSIDR;
+    sets = ((id >> 13) & 0x7FFFu) + 1u;
+    ways = ((id >> 3) & 0x3FFu) + 1u;
+    for (s = 0; s < sets; s++)
+        for (w = 0; w < ways; w++)
+            *reg = (w << 30) | (s << 5);
+    kw_arm_dsb();
+}
+
+void kw_arm_dcache_clean_all(void) { every_line(&SCB_DCCSW); }
 void kw_arch_dcache_clean(const void *addr, uint32_t len) { by_line(&SCB_DCCMVAC, (uint32_t)(uintptr_t)addr, len); }
 void kw_arch_dcache_invalidate(void *addr, uint32_t len) { by_line(&SCB_DCIMVAC, (uint32_t)(uintptr_t)addr, len); }
 #endif
@@ -43,9 +61,6 @@ void kw_arch_code_sync(const void *addr, uint32_t len)
 
 void kw_arm_cache_init(void)                    /* every core, from kw_arm_start_prepare() */
 {
-#if KW_CFG_ARM_DCACHE
-    uint32_t id, s, w, sets, ways;
-#endif
 #if KW_CFG_ARM_ICACHE
     SCB_ICIALLU = 0;                            /* contents are random after reset */
     kw_arm_dsb();
@@ -53,15 +68,7 @@ void kw_arm_cache_init(void)                    /* every core, from kw_arm_start
     SCB_CCR |= 1u << 17;
 #endif
 #if KW_CFG_ARM_DCACHE
-    SCB_CSSELR = 0;                             /* level 1, data */
-    kw_arm_dsb();
-    id = SCB_CCSIDR;
-    sets = ((id >> 13) & 0x7FFFu) + 1u;
-    ways = ((id >> 3) & 0x3FFu) + 1u;
-    for (s = 0; s < sets; s++)
-        for (w = 0; w < ways; w++)
-            SCB_DCISW = (w << 30) | (s << 5);   /* invalidate */
-    kw_arm_dsb();
+    every_line(&SCB_DCISW);                     /* invalidate: contents are random after reset */
     SCB_CCR |= 1u << 16;
 #endif
     kw_arm_dsb();

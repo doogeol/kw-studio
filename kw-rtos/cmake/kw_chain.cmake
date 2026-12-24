@@ -13,8 +13,10 @@ endforeach()
 
 # Every variable that the two files may set. A derivative with a misspelt one would silently get the value of its base,
 # so another name that begins with KW_ is an error (kw_chain_check).
-# KW_BOARD_BOOT_*: the identity in the header of an image file (kw_boot_image() in cmake/kw_image.cmake).
-set(KW_SOC_VARIABLES   KW_SOC_BASE KW_SOC_CONFIG KW_BOARD_BOOT_CHIP_ID)
+# KW_BOARD_BOOT_*: the identity in the header of an image file (kw_boot_image() in cmake/kw_image.cmake) and, as numbers,
+# in the kw_autoconf.h of every set (kw_config_resolve()). KW_BOARD_BOOT_CPU_ACCEPT: the CPU kinds whose images this chip
+# executes, names of kw/cpu_kind.h; without it the kind of the build.
+set(KW_SOC_VARIABLES   KW_SOC_BASE KW_SOC_CONFIG KW_BOARD_BOOT_CHIP_ID KW_BOARD_BOOT_CPU_ACCEPT)
 # KW_RUNNER_*: command lines for "kw run|flash|debug|console"; only scripts/kw reads them (doc/BUILD.md).
 # KW_BOARD_SAME_IDENTITY <base>: a silicon revision that has the identity numbers of its base on purpose.
 # KW_BOARD_NOT_IN_ALL, a reason: "all boards" of scripts/kwbuild.py leaves the board out; only that script reads it.

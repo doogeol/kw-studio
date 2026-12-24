@@ -30,9 +30,9 @@
  *   void kw_arch_code_sync(const void *a, uint32_t n)
  *                                            After code was written: on return no core executes stale instructions of
  *                                            the range. Thread context.
- *   void kw_arch_reset(void)                 Asks the chip for a reset of all cores; what the caller has written is in
- *                                            memory before. Does not sync storage: kw_boot_reset(). Does not return.
- *                                            Any context.
+ *   void kw_arch_reset(void)                 Asks the chip for a reset of all cores; what the calling core has written
+ *                                            is in memory before, with a data cache as well. Does not
+ *                                            sync storage: kw_boot_reset(). Does not return. Any context.
  *   uint32_t kw_arch_cycles_local(void)      Free-running counter of this core, or the constant 0. Masked.
  *   uint64_t kw_arch_cycles_to_us(uint64_t)  Such cycles in microseconds. Any context.
  *   KW_ARCH_POLL()                           Simulation: a point of a path that never masks where the thread may be

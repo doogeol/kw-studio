@@ -49,6 +49,7 @@ flag, look at the others, take it back, try again" livelocks (`tests/emu/review_
 | `thumb.py` | decoder and semantics of every instruction, as closures |
 | `bus.py` | RAM and ROM (bytearray, little endian), device callbacks, faults |
 | `elf.py`, `devices.py`, `errors.py` | ELF files, console and multi-core helper devices, `EmuError` |
+| `bootstub.py` | what a kw-rtos firmware finds at its start when no ROM program has run: information block, request, registers. Without it an image for several cores runs on one |
 
 An instruction is decoded once into a closure and cached by its address. A write to a 256-byte page that holds
 decoded code drops the entries it overlaps, so code may be copied, patched and replaced at any time. Interrupts,

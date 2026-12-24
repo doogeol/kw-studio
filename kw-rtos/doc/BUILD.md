@@ -176,7 +176,7 @@ cmake --build build/emu_m0-make --target check-emu
 
 `emu.layout`과 `emu.layout_lto`는 같은 프로그램을 LTO 없이, 그리고 LTO로 링크해서, 링커 스크립트와 시작 규약이 약속한 것(`.data` 복사, `.bss` 지움, 스택 위치, 빈 메모리의 처음과 끝, 건드리면 안 되는 메모리)을 프로그램 안에서 확인한다. 밖에서는 다른 코어가 스택도 `VTOR`도 건드리지 않고 기다리는지 본다.
 
-`emu.kern_*`는 커널 전체를 기계어로 돌린다 (`tests/target/kernel/`, 실행 스크립트는 `tests/emu/kernel/`). 펌웨어 앞에서 도는 코드는 작은 대역 `stub.S`가 맡는다. 부트 규약대로 다른 코어를 붙잡아 두고, 정보 블록을 쓰고, 예외를 넘겨 준다. 로더가 아니며 아무것도 읽어 오지 않는다. `emu.smp_demo`는 예제를 리셋부터 돌린다. 하나만 돌리려면 다음과 같이 한다.
+`emu.kern_*`는 커널 전체를 기계어로 돌린다 (`tests/target/kernel/`, 실행 스크립트는 `tests/emu/kernel/`). 펌웨어 앞에서 도는 코드는 작은 대역 `stub.S`가 맡는다. 부트 규약대로 다른 코어를 붙잡아 두고, 정보 블록을 쓰고, 예외를 넘겨 준다. 로더가 아니며 아무것도 읽어 오지 않는다. 0번지에 프로그램이 없는 실행에서는 `scripts/kwemu/bootstub.py`가 정보 블록을 써 준다 (`start=direct`). 블록이 없으면 펌웨어는 한 코어로만 돈다. `emu.smp_demo`는 예제를 리셋부터 돌린다. 하나만 돌리려면 다음과 같이 한다.
 
 ```sh
 ctest --test-dir build/emu_m0-make -R '^emu\.kern_app_2_SWLOCK_lockstep$' -V
@@ -249,8 +249,10 @@ python3 scripts/kwimg.py verify build/ref_m3-make/images/smp_demo/smp_demo.img -
 | 버전 | `KW_CFG_BOOT_VERSION`. 0이면 `.img`를 만들지 않는다. 이 트리의 보드는 모두 1이다. 배포할 때 `-DKW_CFG_BOOT_VERSION=<번호>`로 주고, 새 배포일수록 크게 한다 |
 | 칩 번호 | `soc.cmake`의 `KW_BOARD_BOOT_CHIP_ID` |
 | 보드 번호 | `board.cmake`의 `KW_BOARD_BOOT_BOARD_ID`. 0이면 그 칩의 모든 보드 |
-| 함께 돌 수 있는 다른 칩과 보드 | `board.cmake`의 `KW_BOARD_BOOT_ALSO`. `<칩>:<보드>`의 목록, 모두 합쳐 여덟 개까지 |
+| 함께 돌 수 있는 다른 보드 | `board.cmake`의 `KW_BOARD_BOOT_ALSO`. `<칩>:<보드>`의 목록, 모두 합쳐 여덟 개까지. 칩 번호는 모두 이 칩의 것이어야 한다. 이미지는 칩 하나의 메모리 맵과 코어 수에 맞춰 링크되므로, 다른 칩에는 그 칩의 이미지를 따로 만든다 |
 | 필요한 BL1과 ROM의 버전, 되돌리기 방지 단계 | `KW_CFG_BOOT_MIN_BL1`, `KW_CFG_BOOT_MIN_ROM`, `KW_CFG_BOOT_ROLLBACK_LEVEL` |
+
+같은 번호를 C 코드도 쓴다. 칩과 보드의 번호가 모두 있으면 `kw_autoconf.h`에 `KW_BOOT_CHIP_ID`, `KW_BOOT_BOARD_ID`와 `KW_BOOT_CPU_ACCEPT`가 나온다. 마지막 것은 이 칩이 실행하는 CPU 종류의 비트 묶음이다 (비트 k가 `kw/cpu_kind.h`의 종류 k). 빌드한 종류 말고도 실행할 수 있으면 `soc.cmake`에 이름으로 적는다: `set(KW_BOARD_BOOT_CPU_ACCEPT cortex-m4 cortex-m4f)`.
 
 지금 있는 칩과 보드의 번호는 모두 임시 값이다. 서명 방식은 아직 정하지 않았고 자리만 있다. 같은 인자로 두 번 부른다. 첫 번째는 서명할 바이트를 파일로 쓰고, 두 번째는 서명 블록을 넣는다. 블록은 방식 번호 2바이트(0은 안 된다), 데이터 길이 2바이트, 데이터 순서다.
 
@@ -509,7 +511,9 @@ cmake --build build/myboard --target smp_demo
 | `vector ... is ...: not ...` | 벡터 표의 순서가 틀렸다. `interrupt line`이 있으면 IPI 선이 디바이스트리의 `ipi` 노드와 다르다 |
 | `undefined weak symbol ...` | weak 함수를 부르는데 정의가 없다. 기본 정의를 만들거나 호출을 뺀다 |
 | `... is marked KW_USED, but the linker threw it away` | 아무도 가리키지 않는 객체다. 가리키게 하거나 표시를 뺀다 |
-| ``undefined reference to `kw_boot_init'`` | 이미지의 `COMPONENTS`에 `boot`와 `crc`가 없다. 정보 블록을 남기는 ROM이 없는 칩이면 `KW_CFG_BOOT=0`으로 한다 |
+| `component arch with KW_CFG_BOOT=1 needs the components boot and crc` | 이미지의 `COMPONENTS`에 둘을 적는다. 정보 블록을 남기는 ROM이 없는 칩이면 `KW_CFG_BOOT=0`으로 한다 |
+| `KW_BOARD_BOOT_ALSO: ... names another chip id` | 목록에는 같은 칩의 다른 보드만 적는다. 다른 칩에는 이미지를 따로 만든다 |
+| `KW_BOARD_BOOT_CPU_ACCEPT: no CPU kind ...`, `... does not name ...` | 이름이 `kw/cpu_kind.h`에 없거나, 지금 빌드하는 CPU 종류가 목록에 없다 |
 | ``undefined reference to `kw_fw_init'``, `kw_shell_init`, `kw_mod_...` | 기능이 꺼져 있다. 이미지의 `CONFIG`에 `KW_CFG_FW=1`, `KW_CFG_SHELL=1`, `KW_CFG_MODULES=1`을 적는다 |
 | `KW_RETAINED data reaches the last bytes of data RAM` | 리셋 뒤에도 남길 변수가 데이터 RAM의 마지막 4096바이트에 닿았다. 시작할 때마다 앞 단계가 그곳을 쓴다. 다른 데이터를 줄인다 |
 | `undefined reference to ...` (문자열 함수) | 이미지는 툴체인의 C 라이브러리를 쓰지 않는다. `lib/libc/string.c`에 있는 함수만 쓸 수 있다 |

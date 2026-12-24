@@ -36,6 +36,27 @@ class Conf(ToolTest):
                                                      r'/\* uses board.dts: boards/b/board.dts \*/\n#ifndef KW_AUTOCONF_H\n')
         self.expect(self.resolve(SOC, more=('--uses', 'kw_soc.h')), 1, 'expected NAME=FILE')
 
+    def test_identity(self):
+        chip, board = ('--boot-id', 'soc x in soc/x/soc.cmake:chip=0x4B70'), ('--boot-id', 'board b in b.cmake:board=0x0012')
+        lines = ['#define KW_BOOT_CHIP_ID 19312 /* soc x in soc/x/soc.cmake */', '#define KW_BOOT_BOARD_ID 18 /* board b in b.cmake */']
+        for more, last in (((), '8 /* the kind of the build */'),
+                           (('--cpu-accept', 'soc x in s:cortex-m0,cortex-m3,cortex-m3'), '10 /* soc x in s */')):
+            self.expect(self.resolve(SOC, more=(*chip, *board, *more)), 0)
+            text = self.text('kw_autoconf.h').splitlines()
+            at = text.index('#define KW_CPU_KIND 0x03u /* cortex-m3 */')
+            self.assertEqual(text[at + 1:at + 4], [*lines, '#define KW_BOOT_CPU_ACCEPT ' + last])
+        for more in ((), chip, board, ('--cpu-accept', 'soc x:cortex-m3')):
+            self.expect(self.resolve(SOC, more=more), 0)
+            self.assertNotIn('KW_BOOT_', self.text('kw_autoconf.h'))
+        for more, text in ((('--boot-id', 'soc x:chip=0'), r'soc x: a chip id is 1\.\.0xFFFE, not 0'),
+                           (('--boot-id', 'soc x:chip=0xFFFF'), r'a chip id is 1\.\.0xFFFE, not 0xFFFF'),
+                           (('--boot-id', 'board b:board=me'), r'board b: a board id is 0\.\.0xFFFF, not me'),
+                           (('--boot-id', 'chip=1'), 'expected ORIGIN:chip=N'), (('--boot-id', 'b:revision=1'), 'expected ORIGIN:chip=N'),
+                           (('--cpu-accept', 'soc x:cortex-m3,cortex-m9'), r'soc x: KW_BOARD_BOOT_CPU_ACCEPT: no CPU kind cortex-m9 \(did you mean cortex-m'),
+                           (('--cpu-accept', 'soc x:cortex-m4'), 'does not name cortex-m3, the kind of this build')):
+            with self.subTest(more):
+                self.expect(self.resolve(SOC, more=more), 1, text)
+
     def text(self, name):
         with open(self.path(name)) as f:
             return f.read()

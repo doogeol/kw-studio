@@ -32,6 +32,11 @@ set_tests_properties(emu.fmt PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 
 add_test(NAME emu.libc COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_libc_m0.py --out ${CMAKE_BINARY_DIR}/emu-libc)
 set_tests_properties(emu.libc PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
 
+# The cache operations of a Cortex-M7 against a model of its data cache, and the order of kw_arch_reset().
+add_test(NAME emu.arm_cache COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_arm_cache.py
+         --out ${CMAKE_BINARY_DIR}/emu-arm-cache)
+set_tests_properties(emu.arm_cache PROPERTIES LABELS emu TIMEOUT 120 SKIP_RETURN_CODE 77)
+
 # Calls of a module into a firmware through literals, as Cortex-M0 code in code RAM and in data RAM, with their cycles.
 add_test(NAME emu.module_calls COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_module_calls_m0.py
          --out ${CMAKE_BINARY_DIR}/emu-module-calls)

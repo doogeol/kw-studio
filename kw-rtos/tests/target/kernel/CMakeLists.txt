@@ -111,14 +111,24 @@ kern_test(kern_boot run_checks.py kern_boot steps=5000000
 # The block names fewer cores than the image has: the others are not asked. More than the devicetree has: their gates would
 # lie in RAM of the image. No valid block: core 0 alone.
 kern_image(kern_info start.c 2 PIN KW_CFG_BOOT=1)
-kern_test(kern_info run_checks.py kern_info expect=steps:13,has_info:1,cores:2,ready:0,bits:0,mask:3,online:+)
+kern_test(kern_info run_checks.py kern_info expect=steps:13,has_info:1,cores:2,ready:0,bits:0,mask:3,online:3)
 kern_test(kern_info_one_core run_checks.py kern_info block=cores:1 expect=has_info:1,cores:1,mask:1,online:1)
 kern_image(kern_info_3 start.c 3 PIN KW_CFG_BOOT=1)
 kern_test(kern_info_two_of_three run_checks.py kern_info_3 block=cores:2 expect=has_info:1,cores:2,mask:3)
 kern_test(kern_info_more_cores run_checks.py kern_info block=cores:3 exit=0xF006 expect=steps:0,cores:0)
 kern_test(kern_info_larger_chip run_checks.py kern_info cores=4 exit=0xF006)
+# A chip with four cores and a stub that knows them all: two are asked, the others stay parked.
+kern_image(kern_info_chip4 start.c 2 DT_OVERLAYS cpus4.overlay.dts PIN KW_CFG_BOOT=1)
+kern_test(kern_info_chip4 run_checks.py kern_info_chip4 expect=has_info:1,cores:2,mask:3,online:3)
 kern_test(kern_info_version run_checks.py kern_info block=version:2,cores:9 expect=steps:13,has_info:0,cores:1,mask:1,online:1)
 kern_test(kern_info_crc run_checks.py kern_info block=crc:0 expect=steps:13,has_info:0,cores:1,mask:1,online:1)
+# Without a program at address 0: scripts/kwemu/bootstub.py has written the block. Without that the image is alone.
+kern_test(kern_direct run_checks.py kern_info start=direct expect=steps:13,has_info:1,cores:2,ready:0,bits:0,mask:3,online:3)
+kern_test(kern_direct_no_block run_checks.py kern_info start=direct block=crc:0 expect=steps:13,has_info:0,cores:1,mask:1,online:1)
+kern_test(kern_bootstub test_bootstub.py kern_info)
+# A chip without such a stage: the image asks every core it is built for, whatever lies in RAM.
+kern_image(kern_no_boot start.c 2 PIN KW_CFG_BOOT=0)
+kern_test(kern_no_boot run_checks.py kern_no_boot start=direct block=crc:0 expect=steps:13,has_info:0,cores:2,mask:3,online:3)
 # A board without a clock hook runs at the rate it is built for or not at all.
 kern_test(kern_info_clock run_checks.py kern_info block=flags:0x20,clk_hz:6000000 expect=steps:13,ready:1,mask:3)
 kern_test(kern_info_clock_wrong run_checks.py kern_info block=flags:0x20,clk_hz:8000000 exit=0xF006 expect=steps:0)
@@ -136,6 +146,7 @@ kern_test(kern_required_missing run_checks.py kern_required block=crc:0 exit=0xF
 # Three resets by the firmware: its request and its retained data come through, on both cores.
 kern_image(kern_warm warm.c 2 PIN KW_CFG_BOOT=1)
 kern_test(kern_warm run_checks.py kern_warm resets=3 expect=count:3,bits:65536,wrong:0)
+kern_test(kern_warm_direct run_checks.py kern_warm start=direct resets=3 expect=count:3,bits:65536,wrong:0)
 
 # The first thread enables a line at once, whichever core runs it; the self-test makes the start long.
 kern_image(kern_first first.c 3 CONFIG KW_CFG_ATOMIC_SELFTEST=1)

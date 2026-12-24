@@ -141,6 +141,22 @@ extern const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND];
 #define KW_DT_PART_FS_DEVICE    (&kw_dev_emmc_dw)
 #define KW_DT_PART_FS_CLASS     KW_CLASS_MMC
 
+/* Boot slots: the partitions with kw,index 1 to 4, for the static check of the updater. UNIT: bytes of one
+ * unit of START and COUNT, the same for all. A slot that the board does not have has no macros. */
+#define KW_DT_SLOT_UNIT    1u
+#define KW_DT_SLOT1_START  0x00000000u
+#define KW_DT_SLOT1_COUNT  0x00010000u
+#define KW_DT_SLOT1_HWPART 0u
+#define KW_DT_SLOT2_START  0x00010000u
+#define KW_DT_SLOT2_COUNT  0x00010000u
+#define KW_DT_SLOT2_HWPART 0u
+#define KW_DT_SLOT3_START  0x00020000u
+#define KW_DT_SLOT3_COUNT  0x00070000u
+#define KW_DT_SLOT3_HWPART 0u
+#define KW_DT_SLOT4_START  0x00090000u
+#define KW_DT_SLOT4_COUNT  0x00070000u
+#define KW_DT_SLOT4_HWPART 0u
+
 /* The same as a table, for code that takes a partition as a parameter. */
 enum kw_dt_storage {
     KW_STORAGE_NOR0,      /* /soc/spi@40004000/flash@0 */

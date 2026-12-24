@@ -183,6 +183,7 @@ BOARD_ERRORS = [
     ('partition number too large', ('', '', SPI % 'partition@0 { label = "fs"; kw,index = <255>; reg = <0 0x1000>; };'), {}),
     ('two partitions with one number', ('', '', SPI % (A + ' partition@1000 { label = "log"; kw,index = <7>; reg = <0x1000 0x1000>; };')), {}),
     ('one number on two storage devices', ('', '', SPI % A + CARD), {}),
+    ('boot slots on two devices', ('', '', SPI % A.replace('<7>', '<4>') + CARD.replace('<7>', '<1>')), {}),
     ('unknown property of a partition', ('', '', SPI % A.replace('kw,index', 'kw,indx')), {}),
     ('partition label that is no name', ('', '', SPI % A.replace('"a"', '"a*/"')), {}),
     ('partitions below something that is no storage device', ('', '', 'x { compatible = "simple-bus"; partitions { compatible = "fixed-partitions"; }; };'), {}),
@@ -506,6 +507,33 @@ class Boards(unittest.TestCase):
         self.assertEqual(numbers(over)[0], {'B': '0', 'FS': '7', 'C': '1'})
         moved = over.replace('"c"; kw,index = <1>', '"a"; kw,index = <4>')          # deleted and written again elsewhere
         self.assertEqual(numbers(moved)[0], {'A': '4', 'B': '0', 'FS': '7'})
+
+    def test_boot_slots(self):
+        """KW_DT_SLOT<n>_*: the partitions 1 to 4, whatever they are called, in units of their one device."""
+        def slots(tail):
+            h = generate(('', '', tail))[1]['devicetree_generated.h']
+            return {n: int(v, 0) for n, v in re.findall(r'#define KW_DT_SLOT(\w+) +(\w+)u\n', h)}
+
+        def part(label, number, start, size):
+            return 'partition@%x { label = "%s"; kw,index = <%d>; reg = <0x%x 0x%x>; }; ' % (start, label, number, start, size)
+        nor = part('two', 4, 0x90000, 0x70000)
+        self.assertEqual(slots(SPI % nor), {'_UNIT': 1, '4_START': 0x90000, '4_COUNT': 0x70000, '4_HWPART': 0})
+        # by number, not by place; a partition with another number is no slot and may lie elsewhere
+        nor = part('x', 2, 0, 0x10000) + part('y', 1, 0x10000, 0x10000) + part('z', 5, 0x20000, 0x1000) + part('w', 0, 0x21000, 0x1000)
+        self.assertEqual(slots(SPI % nor + CARD), {'_UNIT': 1, '1_START': 0x10000, '1_COUNT': 0x10000, '1_HWPART': 0,
+                                                   '2_START': 0, '2_COUNT': 0x10000, '2_HWPART': 0})
+        # eMMC: blocks of 512 bytes, in both boot areas or in the user area
+        table = '%s { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; %s};'
+        card = '#address-cells = <1>; #size-cells = <0>; card@0 { compatible = "mmc-card"; reg = <0>; %s };'
+        areas = [table % ('partitions-boot%d' % n, part('bl%d' % n, n, 0, 0x10000) + part('fw%d' % n, n + 2, 0x10000, 0x70000)) for n in (1, 2)]
+        found = slots(MMC % (card % ' '.join(areas)))
+        self.assertEqual(found.pop('_UNIT'), 512)
+        self.assertEqual(found, {'%d_%s' % (n, what): value for n in (1, 2, 3, 4) for what, value in (
+            ('START', 0 if n < 3 else 128), ('COUNT', 128 if n < 3 else 896), ('HWPART', 2 - n % 2))})
+        user = part('a', 3, 0x120000, 0x70000) + part('b', 4, 0x190000, 0x70000)
+        self.assertEqual(slots(MMC % (card % (table % ('partitions', user)))),
+                         {'_UNIT': 512, '3_START': 2304, '3_COUNT': 896, '3_HWPART': 0, '4_START': 3200, '4_COUNT': 896, '4_HWPART': 0})
+        self.assertEqual(slots(SPI % A), {})
 
     def test_class_of_each_storage_device(self):
         """kw_storage_class[] goes with kw_storage[]: the partition layer branches on it."""

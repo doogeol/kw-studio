@@ -3,6 +3,7 @@
 where the identity comes from. Works on copies of the tree, as test_build_system.py, whose steps it uses. Needs cmake and
 arm-none-eabi-gcc; without them the exit status is 77 (skipped)."""
 import os
+import re
 import shutil
 import sys
 import unittest
@@ -45,11 +46,11 @@ class ImageFile(BuildSystem):
             self.assertEqual((verdict.code, verdict.extra, verdict.unchecked), (0, 0, []))
 
         with self.subTest('options reach the header and nothing else'), \
-                self.edit(BOARD, append='set(KW_BOARD_BOOT_ALSO 0x4B02:0x0002 0x4B73:0)\n'):
+                self.edit(BOARD, append='set(KW_BOARD_BOOT_ALSO 0x4B01:0x0002 0x4b01:0x0020)\n'):
             h = kwimg.Header(self.make('-Dlayout_KW_CFG_BOOT_VERSION=4294967295', '-DKW_CFG_BOOT_MIN_BL1=3', '-DKW_CFG_BOOT_MIN_ROM=2',
                                        '-DKW_CFG_BOOT_ROLLBACK_LEVEL=5'))
             self.assertEqual((h.version, h.min_bl1, h.min_rom, h.rollback), (4294967295, 3, 2, 5))
-            self.assertEqual(h.ids[:4], [(0x4B01, 1), (0x4B02, 2), (0x4B73, 0), (0, 0)])
+            self.assertEqual(h.ids[:4], [(0x4B01, 1), (0x4B01, 2), (0x4B01, 0x20), (0, 0)])
             self.assertEqual(self.file('.bin'), load)
 
         with self.subTest('version 0: no image file, and none of an earlier build'):
@@ -62,9 +63,42 @@ class ImageFile(BuildSystem):
             self.expect(self.build(self.at('emu_m0'), 'layout'), 1, r'budget 400')
             self.assertIsNone(self.file('.img'))
         self.expect(self.build(self.at('emu_m0'), 'layout'), 0)
-        with self.edit(SOC, swap=[('0x4B01', '0xFFFF')]):                           # by kwimg.py
-            self.expect(self.build(self.at('emu_m0'), 'layout'), 1, r'0xFFFF:0x0001: a chip id is 1\.\.0xfffe')
+        with self.edit(BOARD, append='set(KW_BOARD_BOOT_ALSO 0x4B01:0x10000)\n'):  # by kwimg.py
+            self.expect(self.build(self.at('emu_m0'), 'layout'), 1, r'0x4B01:0x10000: a chip id is 1\.\.0xfffe')
+            self.assertIsNone(self.file('.img'))
         self.assertIsNotNone(self.make())
+        with self.edit(SOC, swap=[('0x4B01', '0xFFFF')]):                           # by kwconf.py, before anything is built
+            self.refuse(r'soc emu_m0 in soc/emu_m0/soc\.cmake: a chip id is 1\.\.0xFFFE, not 0xFFFF', 'emu_m0')
+
+    def test_other_chip(self):
+        """An image is linked for one chip: its list has further boards of it, and no other chip."""
+        for also, bad in (('0x4B02:0x0002', '0x4B02:0x0002'), ('0x4B01:0x0002 19315:0', '19315:0')):
+            with self.edit(BOARD, append=f'set(KW_BOARD_BOOT_ALSO {also})\n'):
+                self.refuse(rf'KW_BOARD_BOOT_ALSO: an image is linked for the memory map and the cores of one chip: {bad} names another chip id',
+                            'emu_m0')
+                self.expect(self.configure('emu_m0', '-DKW_CFG_BOOT_VERSION=0'), 0)         # no image file, no list
+
+    def numbers(self, folder, image='layout'):
+        with open(self.at(f'{folder}/images/{image}/kw_autoconf.h'), encoding='utf-8') as f:
+            return re.findall(r'#define KW_BOOT_(\w+) (\S+) /\* (.*) \*/', f.read())
+
+    def test_identity_for_c_code(self):
+        chip = ('CHIP_ID', '19201', 'soc emu_m0 in soc/emu_m0/soc.cmake')
+        board = ('BOARD_ID', '1', 'board emu_m0 in boards/emu_m0/board.cmake')
+        self.expect(self.configure('emu_m0'), 0)
+        self.assertEqual(self.numbers('emu_m0'), [chip, board, ('CPU_ACCEPT', '2', 'the kind of the build')])
+        with self.edit(SOC, append='set(KW_BOARD_BOOT_CPU_ACCEPT cortex-m0 cortex-m0plus)\n'):
+            self.expect(self.configure('emu_m0'), 0)
+            self.assertEqual(self.numbers('emu_m0'), [chip, board, ('CPU_ACCEPT', '6', chip[2])])
+        with self.edit(SOC, append='set(KW_BOARD_BOOT_CPU_ACCEPT cortex-m0 cortex-m0pluss)\n'):
+            self.refuse(r'KW_BOARD_BOOT_CPU_ACCEPT: no CPU kind cortex-m0pluss \(did you mean cortex-m0plus\?\)', 'emu_m0')
+        with self.edit(BOARD, append='set(KW_BOARD_BOOT_CPU_ACCEPT cortex-m0)\n'):
+            self.refuse(r'board\.cmake sets no variable KW_BOARD_BOOT_CPU_ACCEPT', 'emu_m0')
+        with self.edit(BOARD, swap=[(BOARD_LINE, '')]):                             # half an identity is none
+            self.expect(self.configure('emu_m0', '-DKW_CFG_BOOT_VERSION=0'), 0)
+            self.assertEqual(self.numbers('emu_m0'), [])
+        self.expect(self.cmake(self.at('host'), '-DKW_BOARD=sim'), 0)
+        self.assertEqual(self.numbers('host', 'host_c01'), [])
 
     def test_identity_that_is_missing(self):
         for name, line, pattern in (

@@ -187,6 +187,36 @@ def probe(a, header):
     return dict(re.findall(r'^#define (\w+) ?(.*)$', r.stdout, re.M))
 
 
+def identity(a, kinds):
+    """The lines KW_BOOT_* for --boot-id and --cpu-accept: numbers for C code that compares the header of another image
+    with this build. All of them or, without a chip id and a board id, none."""
+    ids, accept, origin = {}, [a.cpu_kind], 'the kind of the build'
+    for item in a.boot_id:
+        where, _, rest = item.rpartition(':')
+        key, _, text = rest.partition('=')
+        if not where or key not in ('chip', 'board'):
+            raise ConfError(f'--boot-id {item}: expected ORIGIN:chip=N or ORIGIN:board=N')
+        low, high = (1, 0xFFFE) if key == 'chip' else (0, 0xFFFF)       # board 0: every board of the chip
+        n = integer(text)
+        if n is None or not low <= n <= high:
+            raise ConfError(f'{where}: a {key} id is {low}..0x{high:X}, not {text}')
+        ids[key] = (n, where)
+    if a.cpu_accept:
+        origin, _, rest = a.cpu_accept.rpartition(':')
+        accept = [k for k in rest.split(',') if k]
+        for k in accept:
+            if k not in kinds:
+                raise ConfError(f'{origin}: KW_BOARD_BOOT_CPU_ACCEPT: no CPU kind {k}{nearest(k, kinds)}')
+        if a.cpu_kind not in accept:
+            raise ConfError(f'{origin}: KW_BOARD_BOOT_CPU_ACCEPT does not name {a.cpu_kind}, the kind of this build')
+    if len(ids) < 2:
+        return []
+    mask = sum(1 << integer(kinds[k]) for k in set(accept))
+    return [f'#define KW_BOOT_CHIP_ID {ids["chip"][0]} /* {ids["chip"][1]} */',
+            f'#define KW_BOOT_BOARD_ID {ids["board"][0]} /* {ids["board"][1]} */',
+            f'#define KW_BOOT_CPU_ACCEPT {mask} /* {origin} */']
+
+
 def cmd_resolve(a, options):
     value, notices = apply_layers(options, a.layer, a.set)
     with open(os.path.join(os.path.dirname(a.header), 'cpu_kind.h'), encoding='utf-8') as f:
@@ -203,6 +233,7 @@ def cmd_resolve(a, options):
     if a.facts:
         text.append(f'#include "{os.path.basename(a.facts)}"')
     text.append(f'#define KW_CPU_KIND {kinds[a.cpu_kind]} /* {a.cpu_kind} */')
+    text += identity(a, kinds)
     text += [f'#define {n} {value[n][0]} /* {value[n][1]} */' for n in options if n in value]
     text = '\n'.join(text + ['#include <kw/kw_config.h>', '#endif', ''])
     # the compiler must accept a header before it becomes the one the build uses
@@ -268,6 +299,8 @@ def main():
             s.add_argument('--facts')
             s.add_argument('--layer', action='append', default=[])
             s.add_argument('--uses', action='append', default=[])
+            s.add_argument('--boot-id', action='append', default=[], metavar='ORIGIN:chip|board=N')
+            s.add_argument('--cpu-accept', metavar='ORIGIN:KIND[,KIND]...')
             s.add_argument('--cmake', required=True)
             s.add_argument('--cc', required=True)
             s.add_argument('--cflags-file', required=True)

@@ -269,6 +269,9 @@ class ConfigureRefused(BuildSystem):
                 (r'pinned to 1 in b, but set by CONFIG to 2',
                  image % 'PIN KW_CFG_NUM_CORES=1 CONFIG KW_CFG_NUM_CORES=2 COMPONENTS libc'),
                 (r'string\.c is compiled twice', image % 'COMPONENTS libc libc'),
+                (r'set b: component arch with KW_CFG_BOOT=1 needs the components boot and crc', image % 'COMPONENTS arch soc boot'),
+                (r'set b: component arch with KW_CFG_BOOT=1 needs the components boot and crc',
+                 image % 'COMPONENTS arch soc crc CONFIG KW_CFG_BOOT=1'),
                 (r'nosuch\.c', 'kw_add_image(b COMPONENTS libc SOURCES main.c nosuch.c)'),
                 (r"target 'oops' is a static library", 'add_library(oops STATIC main.c)'),
                 (r'kw_component\(libc\): declared twice', 'kw_component(libc SOURCES main.c)'),
@@ -280,6 +283,10 @@ class ConfigureRefused(BuildSystem):
                                                    'kw_add_objects(b COMPONENTS cc)')):
             with self.subTest(text), self.edit(LAYOUT, text + '\n'):
                 self.refuse(pattern, 'emu_m0')
+
+    def test_start_without_the_component_boot(self):
+        with self.edit(LAYOUT, 'kw_add_image(b COMPONENTS arch soc SOURCES main.c CONFIG KW_CFG_BOOT=0)\n'):
+            self.expect(self.configure('emu_m0'), 0)
 
     def test_declarations_of_host_tests(self):
         for pattern, text in (

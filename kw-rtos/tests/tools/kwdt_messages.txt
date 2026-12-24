@@ -159,6 +159,7 @@ partition without a number | t.dts:16: error: partition "fs" needs 'kw,index = <
 partition number too large | t.dts:16: error: partition "fs" needs 'kw,index = <n>' (0 to 254): the number by which other images know it
 two partitions with one number | t.dts:16: error: partitions "a" (/soc/spi@40004000/flash@0/partitions/partition@0) and "log" both have kw,index 7
 one number on two storage devices | t.dts:16: error: partitions "a" (/soc/spi@40004000/flash@0/partitions/partition@0) and "fs" both have kw,index 7
+boot slots on two devices | t.dts:16: error: boot slots (kw,index 1 to 4) lie on two devices: "fs" on /soc/mmc@40005000, "a" on /soc/spi@40004000/flash@0
 unknown property of a partition | t.dts:16: error: property 'kw,indx' is not supported in a partition (did you mean 'kw,index'?)
 partition label that is no name | t.dts:16: error: partition label "a*/": 1 to 31 characters from [A-Za-z0-9 ._+-], starting with a letter or digit
 partitions below something that is no storage device | t.dts:13: error: /soc/x/partitions holds partitions, but no node above it is a storage device with a driver

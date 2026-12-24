@@ -106,6 +106,12 @@ function(kw_add_objects set)
   kw_config_resolve(${set} DIR ${dir} FACTS ${dir}/gen/devicetree_facts.h
                     FLAGS ${common} -std=c11 ${probe_includes} CONFIG ${A_CONFIG} PIN ${A_PIN})
   include(${dir}/kw_autoconf.cmake)
+  # The reset code and kw_arch_start_secondaries() call the first component, which calls the second. The host tree starts
+  # without them.
+  if("arch" IN_LIST A_COMPONENTS AND CFG_BOOT AND NOT KW_ARCH STREQUAL "sim" AND
+     NOT ("boot" IN_LIST A_COMPONENTS AND "crc" IN_LIST A_COMPONENTS))
+    message(FATAL_ERROR "set ${set}: component arch with KW_CFG_BOOT=1 needs the components boot and crc")
+  endif()
 
   # 3. sources
   set(normal)
@@ -416,7 +422,9 @@ endfunction()
 # KW_CFG_BOOT_VERSION is 0. The identity:
 #   KW_BOARD_BOOT_CHIP_ID   (soc.cmake)    number of the chip, 1..0xFFFE
 #   KW_BOARD_BOOT_BOARD_ID  (board.cmake)  number of the board; 0: the image runs on every board of the chip
-#   KW_BOARD_BOOT_ALSO      (board.cmake)  list of further identities <chip>:<board> that the image may run on
+#   KW_BOARD_BOOT_ALSO      (board.cmake)  list of further identities <chip>:<board> that the image may run on: other
+#                                          boards of the same chip. Nothing at run time compares memory map, number of
+#                                          cores and crash area of another chip with those the image is linked for
 function(kw_boot_image image out)
   set(${out} "" PARENT_SCOPE)
   foreach(name VERSION MIN_BL1 MIN_ROM ROLLBACK_LEVEL)
@@ -433,6 +441,13 @@ function(kw_boot_image image out)
   endforeach()
   set(ids)
   foreach(id ${KW_BOARD_BOOT_CHIP_ID}:${KW_BOARD_BOOT_BOARD_ID} ${KW_BOARD_BOOT_ALSO})
+    if("${id};${KW_BOARD_BOOT_CHIP_ID}" MATCHES "^(0[xX][0-9A-Fa-f]+|[0-9]+):[^;]*;(0[xX][0-9A-Fa-f]+|[0-9]+)$")
+      math(EXPR foreign "${CMAKE_MATCH_1} - ${CMAKE_MATCH_2}")
+      if(foreign)
+        message(FATAL_ERROR "KW_BOARD_BOOT_ALSO: an image is linked for the memory map and the cores of one chip: ${id} "
+                            "names another chip id")
+      endif()
+    endif()                                            # anything else is refused by kwimg.py, with the reason
     list(APPEND ids --id ${id})
   endforeach()
   get_property(dir GLOBAL PROPERTY KW_SET_${image}_DIR)

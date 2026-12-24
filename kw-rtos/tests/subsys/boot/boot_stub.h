@@ -11,7 +11,10 @@
 #define BOOT_STUB_WORDS     64          /* the block for 16 cores has 57 words; the rest shows a write behind it */
 extern uint32_t boot_stub_ram[BOOT_STUB_WORDS];
 #define KW_BOOT_SHARE_BASE  boot_stub_ram
-#define KW_BOOT_NUM_CPUS    KW_CFG_NUM_CORES    /* the cores of the test variant */
+#ifndef BOOT_STUB_CPUS                  /* the cores of the chip: those of the test variant, or more (CMakeLists.txt) */
+#define BOOT_STUB_CPUS      KW_CFG_NUM_CORES
+#endif
+#define KW_BOOT_NUM_CPUS    BOOT_STUB_CPUS
 #include <kw/boot_share.h>
 
 /* RAM after the power has come back: random, the same for the same seed. */

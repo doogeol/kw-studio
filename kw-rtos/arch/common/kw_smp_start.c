@@ -59,12 +59,8 @@ KW_USED void kw_arch_atomic_selftest(uint32_t my_bit)       /* 1 on core 0, 2 on
 
 uint32_t kw_arch_start_secondaries(void)
 {
-    uint32_t started = 1u, cores = KW_CFG_NUM_CORES, c, n;
+    uint32_t started = 1u, cores = kw_boot_cores(), c, n;   /* a core that the ROM does not know never comes to its gate */
 
-#if KW_CFG_BOOT                                     /* a core that the ROM does not know never comes to its gate */
-    if (kw_boot_cores() < cores)
-        cores = kw_boot_cores();
-#endif
     for (c = 1; c < cores; c++) {
         struct kw_boot_gate *g = &KW_BOOT_SHARE->gate[c - 1u];
 

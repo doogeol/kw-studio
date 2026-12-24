@@ -188,6 +188,16 @@ def emit(gen, src_name, src_dir='.'):
                      (n + '_INDEX', '%du' % p['number'], None), (n + '_DEVICE', '(&%s)' % p['dev'].sym, None),
                      (n + '_CLASS', 'KW_CLASS_' + p['dev'].binding['class'].upper(), None)]
         h += _defs(rows) + ['']
+        slots = gen.boot_slots()
+        if slots:
+            h.append('/* Boot slots: the partitions with kw,index 1 to 4, for the static check of the updater. UNIT: bytes of one')
+            h.append(' * unit of START and COUNT, the same for all. A slot that the board does not have has no macros. */')
+            rows = [('KW_DT_SLOT_UNIT', '%du' % slots[0]['unit'], None)]
+            for p in slots:
+                n = 'KW_DT_SLOT%d' % p['number']
+                rows += [(n + '_START', '0x%08xu' % p['start'], None), (n + '_COUNT', '0x%08xu' % p['count'], None),
+                         (n + '_HWPART', '%du' % p['hw'], None)]
+            h += _defs(rows) + ['']
         h.append('/* The same as a table, for code that takes a partition as a parameter. */')
         h.append('enum kw_dt_storage {')
         h += _cols([('    KW_STORAGE_%s,' % d.ident.upper(), d.node.path()) for d in storage])

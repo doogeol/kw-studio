@@ -835,7 +835,7 @@ class Generator:
                 self.partitions.append({
                     'label': label, 'enum': 'KW_PART_' + c_ident(label).upper(), 'dev': owner,
                     'hw': hw_names[node.name], 'start': off // unit, 'count': size // unit,
-                    'ro': 'read-only' in child.props, 'node': child, 'number': index})
+                    'ro': 'read-only' in child.props, 'node': child, 'number': index, 'unit': unit})
         seen, numbers = {}, {}
         for p in self.partitions:                   # one number each, 0 to 254: never more than 255 partitions
             if seen.setdefault(p['enum'], p) is not p:
@@ -844,6 +844,15 @@ class Generator:
             if other is not p:
                 raise DtError("partitions \"%s\" (%s) and \"%s\" both have kw,index %d"
                               % (other['label'], other['node'].path(), p['label'], p['number']), p['node'].loc)
+        slots = self.boot_slots()
+        for p in slots:
+            if p['dev'] is not slots[0]['dev']:     # a loader reads one medium, and one unit goes for all slots
+                raise DtError('boot slots (kw,index 1 to 4) lie on two devices: "%s" on %s, "%s" on %s'
+                              % (slots[0]['label'], slots[0]['dev'].node.path(), p['label'], p['dev'].node.path()), p['node'].loc)
+
+    def boot_slots(self):
+        """The partitions that loader and firmware copies lie in, by their numbers, whatever they are called."""
+        return sorted((p for p in self.partitions if 1 <= p['number'] <= 4), key=lambda p: p['number'])
 
     def validate(self):
         for name, p in self.root.props.items():

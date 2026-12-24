@@ -35,7 +35,10 @@ KW_USED int kw_board_clock_init(void)
 
 static void thread(void *arg)
 {
+    uint32_t n;
+
     (void)arg;
+    for (n = 0; n < 10000u && kw_cores_online() != mask; n++) { }   /* a core that was released is on its way */
     online = kw_cores_online();
     finish(0);
 }

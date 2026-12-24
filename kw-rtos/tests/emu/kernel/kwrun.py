@@ -6,18 +6,14 @@ map, number of cores) and kw_autoconf.cmake (options)."""
 import os
 import re
 import sys
-import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, '..', '..', '..', 'scripts'), os.path.join(HERE, '..')]
-from kwemu import EmuError, Machine, devices                                    # noqa: E402,F401
+from kwemu import EmuError, Machine, bootstub, devices                          # noqa: E402,F401
 from kwemu.elf import Elf                                                       # noqa: E402,F401
 
 STOP, SEEN, GO = 0x53544F50, 0x5345454E, 0x474F4F4F                             # include/kw/boot_share.h
 GATES, GATE_SIZE = 48, 12
-INFO = 4                                                                        # the information block, 32 bytes with its CRC
-INFO_FIELDS = {'version': (0, 4), 'rom': (4, 4), 'medium': (8, 1), 'reset': (9, 1), 'cores': (10, 1), 'flags': (11, 1),
-               'bl1_how': (13, 1), 'fw_how': (15, 1), 'clk_hz': (24, 4), 'crc': (28, 4)}
 CONSOLE, SMP, LOCK_CELL = 0x40000000, 0x40001000, 0x40002000                    # soc/emu_m0/kw_soc.h
 TEST_LINE = 3                                                                   # tests/target/kernel/test_image.h
 FILL = 0xA5                                                                     # of RAM before the start
@@ -73,7 +69,7 @@ class Board(Machine):
         o, f = image.options, image.facts
         super().__init__(cores or f['KW_DT_NUM_CPUS'], schedule=schedule, seed=seed, mpu=bool(o['MPU_STACK_GUARD']),
                          vtor=o['VECTOR_MODE'] == 'KW_VECTOR_VTOR')
-        self.image, self.share = image, f['KW_DT_DATA_RAM_BASE']
+        self.image, self.share, self.direct = image, f['KW_DT_DATA_RAM_BASE'], direct
         self.map_rom(f['KW_DT_ROM_BASE'], f['KW_DT_ROM_SIZE'])
         self.map_ram(f['KW_DT_CODE_RAM_BASE'], f['KW_DT_CODE_RAM_SIZE'], fill=FILL)
         self.map_ram(self.share, f['KW_DT_DATA_RAM_SIZE'], fill=FILL)
@@ -84,11 +80,16 @@ class Board(Machine):
         if not direct:
             self.load_elf(stub)
         self.fw = self.load_elf(image.path)
-        self.reset(vector_table=self.fw.symbol('kw_vectors') if direct else 0)
-        for core in self.cores if direct else ():
-            core.vtor = NO_TABLE
-        if direct:                                          # whoever has loaded the image has written the block, too
-            self.write_info(version=1, rom=0x4B7F0001, medium=4, reset=1, cores=len(self.cores), fw_how=4)
+        self.start(bootstub.POWER_ON)
+
+    def start(self, reason):
+        """Every core leaves reset; RAM stays. The stub or, without one, bootstub.py writes the information block."""
+        self.reset(vector_table=self.fw.symbol('kw_vectors') if self.direct else 0)
+        if self.direct:
+            if self.image.options['VECTOR_MODE'] == 'KW_VECTOR_VTOR':
+                for core in self.cores:
+                    core.vtor = NO_TABLE
+            bootstub.prepare(self, len(self.cores), reason)
 
     def map_more(self, facts):
         """For a runner that needs more memory or devices."""
@@ -105,23 +106,11 @@ class Board(Machine):
         """word: 0 cmd, 1 ack, 2 entry."""
         self.write32(self.share + GATES + GATE_SIZE * (core - 1) + 4 * word, value)
 
-    def write_info(self, base=bytes(32), **fields):
-        """Writes the information block: `base`, 32 bytes, with other values in the fields. The CRC fits unless `crc` is
-        given."""
-        block = bytearray(base)
-        for name, value in fields.items():
-            at, size = INFO_FIELDS[name]
-            block[at:at + size] = value.to_bytes(size, 'little')
-        if 'crc' not in fields:
-            block[28:] = zlib.crc32(block[:28]).to_bytes(4, 'little')
-        for i in range(0, 32, 4):
-            self.write32(self.share + INFO + i, int.from_bytes(block[i:i + 4], 'little'))
-
     def change_info(self, **fields):
         """The stub writes its information block, then the image finds one with other values in these fields."""
-        if self.run(100_000, until=self.fw.symbol('kw_reset')) != 'until':
+        if not self.direct and self.run(100_000, until=self.fw.symbol('kw_reset')) != 'until':
             raise EmuError('the stub has not entered the image')
-        self.write_info(self.read_bytes(self.share + INFO, 32), **fields)
+        bootstub.write_info(self, self.share, self.read_bytes(self.share + bootstub.INFO, bootstub.INFO_SIZE), **fields)
 
     def stack_use(self):
         """{stack: [(bytes that are no longer the fill pattern, size) of core 0, ...]}"""

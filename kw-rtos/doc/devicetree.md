@@ -485,7 +485,7 @@ nor0: flash@0 {
 
 eMMC는 `card@0`(`compatible = "mmc-card"`) 안에 쓴다. 노드 이름이 하드웨어 영역을 고른다: `partitions`는 사용자 영역, `partitions-boot1`과 `partitions-boot2`는 부트 영역이다. 4 GiB가 넘는 영역은 두 셀을 쓴다 (`boards/ref_m3/board.dts`의 `fs`).
 
-C에서는 `KW_DT_PART_CONFIG_START`, `_SIZE`(장치의 단위), `_AREA`, `_INDEX`, `_DEVICE`, `_CLASS`를 쓰거나, 같은 값이 든 표 `kw_partitions[]`를 쓴다.
+C에서는 `KW_DT_PART_CONFIG_START`, `_SIZE`(장치의 단위), `_AREA`, `_INDEX`, `_DEVICE`, `_CLASS`를 쓰거나, 같은 값이 든 표 `kw_partitions[]`를 쓴다. `kw,index`가 1~4인 파티션은 BL1(1, 2)과 펌웨어(3, 4)의 자리다. 이름과 상관없이 `KW_DT_SLOT<번호>_START`, `_COUNT`, `_HWPART`와 단위 `KW_DT_SLOT_UNIT`(NOR 1, eMMC 512)도 나온다.
 
 ## 파생 칩과 보드
 
@@ -888,6 +888,7 @@ status 1
 | `partition label "…" is reserved (KW_PART_RO is a flag)` | 다른 이름을 쓴다 |
 | `partition "…" needs 'kw,index = <n>' (0 to 254): …` | 보드에서 쓰지 않은 번호를 준다 |
 | `partitions "…" (…) and "…" both have kw,index …` | 새 파티션에 새 번호를 준다. 있던 번호를 바꾸지 않는다 |
+| `boot slots (kw,index 1 to 4) lie on two devices: …` | 번호 1~4는 BL1과 펌웨어의 자리다. 네 자리를 한 저장 장치에 둔다 |
 | `two partitions are called "…"` | 이름을 다르게 한다 |
 | `partition "…": offset … and size … must be non-zero multiples of … bytes …` | 장치의 단위에 맞춘다 |
 | `partition "…" overlaps the previous partition (or is out of order)` | 시작 주소 순서로 쓴다 |

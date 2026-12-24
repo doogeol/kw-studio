@@ -6,9 +6,11 @@
 #include <kw/kw_arch.h>
 #include <kw/kw_err.h>
 #include <kw/kw_export.h>
+#include <kw/storage.h>
 
 static struct kw_boot_info info;        /* version 0: there was no valid block */
 static uint32_t request_bits;
+static volatile uint8_t trial;          /* a trial that nobody has confirmed yet */
 
 /* A rate that is known and wrong. An earlier stage may say 0, "unknown", as long as it has not touched the clock tree. */
 static int wrong_clock(void)
@@ -30,6 +32,7 @@ KW_USED int kw_boot_init(void)
         if (info.fw_how == KW_BOOT_HOW_TRIAL || info.bl1_how == KW_BOOT_HOW_TRIAL)
             keep = KW_BOOT_REQ_TRIAL_SENT;
     }
+    trial = keep != 0;
     /* The data cache is still off: what is written here is in RAM. */
     request_bits = 0;
     if (rq->magic == KW_BOOT_REQ_MAGIC && rq->check == ~rq->cmd) {
@@ -51,7 +54,7 @@ uint32_t kw_boot_cores(void)
 {
     if (!info.version)
         return 1;
-    return info.cores < KW_BOOT_NUM_CPUS ? info.cores : KW_BOOT_NUM_CPUS;
+    return info.cores < KW_CFG_NUM_CORES ? info.cores : KW_CFG_NUM_CORES;
 }
 
 int kw_boot_clock_ready(void)
@@ -62,6 +65,16 @@ int kw_boot_clock_ready(void)
 uint32_t kw_boot_request_bits(void)
 {
     return request_bits;
+}
+
+int kw_boot_trial_pending(void)
+{
+    return trial;
+}
+
+void kw_boot_trial_end(void)
+{
+    trial = 0;
 }
 
 int kw_boot_request(uint32_t set, uint32_t clear)
@@ -78,8 +91,8 @@ int kw_boot_request(uint32_t set, uint32_t clear)
     return KW_OK;
 }
 
-/* Until there is a component that knows every storage device, nothing is synced here: the caller does that. */
 void kw_boot_reset(void)
 {
+    (void)kw_storage_sync_all();
     kw_arch_reset();
 }
