@@ -127,9 +127,9 @@ static const char *err_name(int r)
     case KW_EEXIST:   return "already exists";
     case KW_ENOEXEC:  return "not a valid module";
     case KW_EVERSION: return "module built for another kernel image";
-    case -11:         return "no such file or directory";
-    case -12:         return "no space left";
-    case -13:         return "I/O error";
+    case KW_ENOENT:   return "no such file or directory";
+    case KW_ENOSPC:   return "no space left";
+    case KW_EIO:      return "I/O error";
     }
     return "failed";
 }

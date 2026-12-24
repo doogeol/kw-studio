@@ -1,0 +1,11 @@
+{
+  "doc": "PLACEHOLDER hardware timer: the real IP is not known",
+  "compatible": "kw,placeholder-timer",
+  "driver": "xtimer",
+  "class": "timer",
+  "sources": ["timer/xtimer.c"],
+  "isr": true,
+  "fields": [
+    {"name": "res", "type": "res"}
+  ]
+}

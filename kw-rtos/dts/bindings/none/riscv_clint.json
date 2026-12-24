@@ -1,0 +1,5 @@
+{
+  "doc": "timer and software interrupts of a RISC-V hart: used by the architecture code, not a line of the PLIC",
+  "compatible": ["riscv,clint0", "sifive,clint0"],
+  "driver": null
+}

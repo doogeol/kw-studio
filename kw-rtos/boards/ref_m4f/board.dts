@@ -1,0 +1,101 @@
+/* Reference board, Cortex-M4 with FPU: everything on the DWC MSHC (SDHCI) eMMC host. The SoC is made up: see
+ * soc/kwref_arm/soc.dtsi. */
+/dts-v1/;
+#define KWREF_CPU_M4F		/* TEMPORARY: the placeholder SoC stands for four chips, see its soc.dtsi */
+#include "soc.dtsi"
+
+#define KB(n) ((n) * 1024)
+
+/ {
+	model = "kw reference board (placeholder)";
+
+	aliases {
+		uart0 = &uart0;
+		i2c0 = &i2c0;
+		mmc0 = &emmc_sdhci;
+	};
+
+	chosen {
+		stdout-path = &uart0;
+	};
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
+};
+
+&i2c0 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	pmic: pmic@2d {
+		compatible = "kw,placeholder-pmic";
+		reg = <0x2d>;
+	};
+};
+
+&emmc_sdhci {
+	status = "okay";
+	bus-width = <8>;
+	max-frequency = <52000000>;
+	non-removable;
+	cap-mmc-highspeed;
+	no-sd;
+	no-sdio;
+
+	card@0 {
+		compatible = "mmc-card";
+		reg = <0>;
+
+		partitions-boot1 {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "bl1-a";
+				kw,index = <1>;
+				reg = <0x00000000 KB(64)>;
+				read-only;
+			};
+		};
+
+		partitions-boot2 {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "bl1-b";
+				kw,index = <2>;
+				reg = <0x00000000 KB(64)>;
+				read-only;
+			};
+		};
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <2>;
+			#size-cells = <2>;
+
+			partition@0 {
+				label = "fw-a";
+				kw,index = <3>;
+				reg = <0x0 0x00000000 0x0 KB(448)>;
+			};
+
+			partition@70000 {
+				label = "fw-b";
+				kw,index = <4>;
+				reg = <0x0 0x00070000 0x0 KB(448)>;
+			};
+
+			partition@e0000 {
+				label = "fs";
+				kw,index = <0>;
+				reg = <0x0 0x000e0000 0x1 0x00000000>;	/* 4 GiB, in bytes */
+			};
+		};
+	};
+};

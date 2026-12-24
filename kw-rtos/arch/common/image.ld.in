@@ -1,5 +1,5 @@
 /* The linker script of every image, preprocessed with the compile line of the image (cmake/kw_image.cmake):
- * kw_autoconf.h supplies KW_IMAGE_<KIND>, the options and the KW_DT_ facts of the board.
+ * kw_autoconf.h supplies the options and the KW_DT_ facts of the board.
  *
  * Every section name that code may use is listed here. Any other name stops the link (--orphan-handling=error), or
  * the map check (scripts/kwcheck.py) when nothing refers to it. include/kw/linker.h declares the symbols.
@@ -7,24 +7,17 @@
  * Load image: .text, .rodata and the initial values of .data, without a gap, in region LOAD.
  * Data RAM, ascending: boot share block, handler stacks, .data, .bss, .kw_noinit, free memory. */
 
-/* Block at the base of data RAM that BL0, BL1 and firmware share: 48 bytes, and 12 for every secondary core. */
-#define KW_ROUND_UP(x, a) (((x) + (a) - 1) / (a) * (a))
-#if KW_DT_NUM_CPUS > 1
-#define KW_BOOT_SHARE_SIZE KW_ROUND_UP(48 + 12 * (KW_DT_NUM_CPUS - 1), 8)
-#else
-#define KW_BOOT_SHARE_SIZE 48
+/* The block at the base of data RAM through which the stage that ran before passes information to the firmware: only its
+ * numbers, as for assembly. */
+#ifndef __ASSEMBLER__
+#define __ASSEMBLER__ 1
 #endif
-/* BL1 runs in the last bytes of code RAM while it loads the firmware into the rest. */
-#define KW_BL1_BASE (KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE - KW_DT_BL1_RAM_SIZE)
+#include "kw/boot_share.h"
+/* A loader may run in the last bytes of code RAM while it loads the firmware into the rest. */
+#define KW_LOADER_BASE (KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE - KW_DT_LOADER_RAM_SIZE)
 MEMORY
 {
-#if defined(KW_IMAGE_BL0)
-    LOAD (rx)   : ORIGIN = KW_DT_ROM_BASE, LENGTH = KW_DT_ROM_SIZE
-#elif defined(KW_IMAGE_BL1)
-    LOAD (rwx)  : ORIGIN = KW_BL1_BASE, LENGTH = KW_DT_BL1_RAM_SIZE
-#else
     LOAD (rwx)  : ORIGIN = KW_DT_CODE_RAM_BASE, LENGTH = KW_DT_CODE_RAM_SIZE
-#endif
     DATA (rw)   : ORIGIN = KW_DT_DATA_RAM_BASE, LENGTH = KW_DT_DATA_RAM_SIZE
 #ifdef KW_DT_SHARED_RAM_BASE
     SHARED (rw) : ORIGIN = KW_DT_SHARED_RAM_BASE, LENGTH = KW_DT_SHARED_RAM_SIZE
@@ -114,12 +107,8 @@ SECTIONS
     __kw_data_free_start = .;
 #endif
     __kw_code_free_start = ALIGN(__kw_image_end, 8);
-#if defined(KW_IMAGE_FIRMWARE)
     __kw_code_free_end = KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE;
-    ASSERT(__kw_image_end <= KW_BL1_BASE, "firmware load image reaches the BL1 area")
-#else
-    __kw_code_free_end = __kw_code_free_start;
-#endif
+    ASSERT(__kw_image_end <= KW_LOADER_BASE, "the load image reaches the area of the loader at the end of code RAM")
     ASSERT(__kw_hstack_end - __kw_hstack_start == KW_CFG_NUM_CORES * KW_CFG_HANDLER_STACK_SIZE, "handler stack array does not match the configuration")
     ASSERT(__kw_boot_share == KW_DT_DATA_RAM_BASE, "boot share block must be the first bytes of data RAM")
     /* Unwind tables and compiler notes. The build attributes stay, not loaded: scripts/kwlint.py reads them. */

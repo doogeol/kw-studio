@@ -1,0 +1,39 @@
+/* kw-rtos, Cortex-M: registers of the system control space used by arch/arm. Per core. Word
+ * accesses only (ARMv6-M has no others). [v7] = absent on ARMv6-M. */
+#ifndef KW_ARM_SCS_H
+#define KW_ARM_SCS_H
+#include <stdint.h>
+#define KW_SCS(addr) (*(volatile uint32_t *)(addr))
+#define SYST_CSR    KW_SCS(0xE000E010u)
+#define SYST_RVR    KW_SCS(0xE000E014u)
+#define SYST_CVR    KW_SCS(0xE000E018u)
+#define NVIC_ISER   (&KW_SCS(0xE000E100u))
+#define NVIC_ICER   (&KW_SCS(0xE000E180u))
+#define NVIC_IPR    (&KW_SCS(0xE000E400u))
+#define SCB_CCR     KW_SCS(0xE000ED14u)
+#define SCB_SHPR3   KW_SCS(0xE000ED20u)
+#define SCB_SHCSR   KW_SCS(0xE000ED24u)     /* [v7] */
+#define SCB_CFSR    KW_SCS(0xE000ED28u)     /* [v7] */
+#define SCB_HFSR    KW_SCS(0xE000ED2Cu)     /* [v7] */
+#define SCB_MMFAR   KW_SCS(0xE000ED34u)     /* [v7] */
+#define SCB_BFAR    KW_SCS(0xE000ED38u)     /* [v7] */
+#define SCB_CCSIDR  KW_SCS(0xE000ED80u)     /* M7 */
+#define SCB_CSSELR  KW_SCS(0xE000ED84u)     /* M7 */
+#define SCB_CPACR   KW_SCS(0xE000ED88u)     /* M4F, M7 */
+#define MPU_TYPE    KW_SCS(0xE000ED90u)     /* M0+, [v7] */
+#define MPU_CTRL    KW_SCS(0xE000ED94u)
+#define MPU_RNR     KW_SCS(0xE000ED98u)
+#define MPU_RBAR    KW_SCS(0xE000ED9Cu)
+#define MPU_RASR    KW_SCS(0xE000EDA0u)
+#define DEMCR       KW_SCS(0xE000EDFCu)     /* [v7] */
+#define SCB_FPCCR   KW_SCS(0xE000EF34u)     /* M4F, M7 */
+#define SCB_ICIALLU KW_SCS(0xE000EF50u)     /* M7 */
+#define SCB_ICIMVAU KW_SCS(0xE000EF58u)     /* M7 */
+#define SCB_DCIMVAC KW_SCS(0xE000EF5Cu)     /* M7 */
+#define SCB_DCISW   KW_SCS(0xE000EF60u)     /* M7 */
+#define SCB_DCCMVAU KW_SCS(0xE000EF64u)     /* M7 */
+#define SCB_DCCMVAC KW_SCS(0xE000EF68u)     /* M7 */
+#define DWT_CTRL    KW_SCS(0xE0001000u)     /* [v7] */
+#define kw_arm_dsb() __asm volatile("dsb sy" : : : "memory")
+#define kw_arm_isb() __asm volatile("isb" : : : "memory")
+#endif

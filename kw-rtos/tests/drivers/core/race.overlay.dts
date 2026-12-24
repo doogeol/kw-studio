@@ -1,0 +1,7 @@
+/*
+ * test_drv_race.c: the devices of drvtest.overlay.dts without those whose built-in drivers live in test_drv_core.c.
+ */
+/delete-node/ &cons;
+/delete-node/ &aon;
+/delete-node/ &tab0;
+/delete-node/ &bm0;

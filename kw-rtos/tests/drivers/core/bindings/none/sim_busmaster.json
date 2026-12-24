@@ -1,0 +1,5 @@
+{
+  "doc": "bus master model of the tests: programmed by the test itself, no driver",
+  "compatible": "kw,sim-busmaster",
+  "driver": null
+}

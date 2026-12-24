@@ -1,0 +1,12 @@
+/* A derived chip, as an example: emu_m0 with one core and less RAM. Only the differences. */
+#include <emu_m0/soc.dtsi>
+
+&code_ram {
+	reg = <0x10000000 0x18000>;		/* 96 KB */
+};
+
+&data_ram {
+	reg = <0x20000000 0xc000>;		/* 48 KB */
+};
+
+/delete-node/ &cpu1;

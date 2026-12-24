@@ -15,7 +15,6 @@
 #include "kw/linker.h"
 
 struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
-uint32_t kw_klock;
 
 static kw_list_t timeouts;
 static kw_list_t all_threads;
@@ -32,9 +31,12 @@ static uint32_t expire_hint;    /* low 32 bits of the earliest deadline */
 
 static void set_now(kw_tick_t v)
 {
-    (void)__atomic_add_fetch(&now_seq, 1u, __ATOMIC_SEQ_CST);  /* odd: changing */
+    KW_ASSERT_KLOCK();
+    kw_arch_store(&now_seq, now_seq + 1u);      /* odd: changing */
+    kw_smp_mb();
     kw_now = v;
-    (void)__atomic_add_fetch(&now_seq, 1u, __ATOMIC_SEQ_CST);
+    kw_smp_mb();
+    kw_arch_store(&now_seq, now_seq + 1u);
 }
 
 /* Current time, kernel lock held. With a shared clock (tickless) time moves
@@ -64,6 +66,81 @@ __attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
     (void)kw_arch_irq_save();
     for (;;)
         kw_arch_cpu_relax();
+}
+
+/* ---- kernel lock and object locks -------------------------------------- */
+#if KW_CFG_NUM_CORES > 1 && KW_CFG_KLOCK_FAIR
+/* First come, first served: a core draws a ticket and waits for its number. */
+static KW_ARCH_SHARED_DATA uint32_t klock_next;
+static KW_ARCH_SHARED_DATA uint32_t klock_serving;
+
+static void klock_acquire(void)
+{
+    uint32_t my = kw_atomic_add(&klock_next, 1u);
+    while (kw_atomic_get_relaxed(&klock_serving) != my)
+        kw_arch_cpu_relax();
+    kw_smp_mb();
+}
+
+static void klock_release(void)
+{
+    kw_smp_mb();
+    kw_arch_store(&klock_serving, klock_serving + 1u);  /* only the holder writes it */
+}
+#elif KW_CFG_NUM_CORES > 1
+static KW_ARCH_SHARED_DATA uint32_t klock;
+#define klock_acquire() kw_spin_acquire(&klock)
+#define klock_release() kw_spin_release(&klock)
+#else
+#define klock_acquire() ((void)0)
+#define klock_release() ((void)0)
+#endif
+#if KW_CFG_LOCK_DEBUG
+uint32_t kw_klock_owner;
+#endif
+
+kw_key_t kw_lock(void)
+{
+    kw_key_t key = kw_arch_irq_save();
+#if KW_CFG_LOCK_DEBUG
+    if (kw_atomic_get_relaxed(&kw_klock_owner) == kw_arch_core_id() + 1u)
+        kw_fatal_hook(2, NULL);         /* this core holds it: it would wait for itself */
+#endif
+    klock_acquire();
+#if KW_CFG_LOCK_DEBUG
+    kw_arch_store(&kw_klock_owner, kw_arch_core_id() + 1u);
+#endif
+#if KW_CFG_LOCK_STATS
+    kw_lock_stat++;
+#endif
+    return key;
+}
+
+/* The lock, not the interrupt mask. */
+static void klock_drop(void)
+{
+#if KW_CFG_LOCK_DEBUG
+    kw_arch_store(&kw_klock_owner, 0u);
+#endif
+    klock_release();
+}
+
+void kw_unlock(kw_key_t key)
+{
+    klock_drop();
+    kw_arch_irq_restore(key);
+}
+
+void kw_slow_enter(kw_spinlock_t *l, uint32_t *nwait)
+{
+    kw_nwait_inc(nwait);
+    kw_raw_lock(l);
+}
+
+void kw_slow_leave(kw_spinlock_t *l, uint32_t *nwait)
+{
+    kw_nwait_dec(nwait);
+    kw_raw_unlock(l);           /* last: whoever gets the lock next may destroy the object */
 }
 
 /* ---- per-core run queues ----------------------------------------------- */
@@ -105,16 +182,25 @@ static kw_thread_t *rq_best(const struct kw_cpu *cpu)
                         kw_thread_t, node);
 }
 
-static void resched_core(uint32_t core)
+/* Ask a core to run the scheduler. For another core the flag saves a second
+ * interrupt. The calling core pends its switch in any case: another core may
+ * have raised the flag already, and its interrupt has no bound on its delay,
+ * while the caller relies on the switch at its unmask (kw_wait_commit()). */
+static __attribute__((noinline)) void resched_core(uint32_t core)      /* many callers: smaller out of line */
 {
     struct kw_cpu *cpu = kw_cpu_ptr(core);
-    if (cpu->resched)
+
+#if KW_CFG_NUM_CORES > 1
+    if (core != kw_arch_core_id()) {
+        if (!cpu->resched) {
+            cpu->resched = 1;
+            kw_arch_ipi(core);
+        }
         return;
+    }
+#endif
     cpu->resched = 1;
-    if (core == kw_arch_core_id())
-        kw_arch_pend_switch();
-    else
-        kw_ipi_raise(core, KW_IPI_RESCHED);
+    kw_arch_pend_switch();
 }
 
 /* Would this core switch to a thread of priority `prio` right away? Cores
@@ -131,6 +217,9 @@ static int core_can_take(const struct kw_cpu *cpu, uint32_t prio)
  * `exclude` is a core not to consider (KW_CPU_NONE for no exclusion). */
 static int find_target(const kw_thread_t *t, uint32_t exclude)
 {
+#if KW_CFG_NUM_CORES == 1
+    return (exclude != 0u && core_can_take(kw_cpu_ptr(0), t->prio)) ? 0 : -1;
+#else
     uint32_t self = kw_arch_core_id();
     uint32_t best_prio = t->prio, c;
     int best = -1;
@@ -152,6 +241,7 @@ static int find_target(const kw_thread_t *t, uint32_t exclude)
         }
     }
     return best;
+#endif
 }
 
 /* Add `t` to a core's queue. If that core has a reschedule pending, the
@@ -187,6 +277,11 @@ static void enqueue_ready(kw_thread_t *t, int at_head)
     }
     /* Nobody can run it now. Wait on the core it last used (warm cache),
      * else on the allowed core with the shortest queue. */
+#if KW_CFG_NUM_CORES == 1
+    (void)c;
+    (void)best_load;
+    home = 0;
+#else
     c = t->last_cpu;
     if (c != KW_CPU_NONE && (t->affinity & (1u << c)) && kw_cpus[c].online) {
         home = c;
@@ -202,9 +297,14 @@ static void enqueue_ready(kw_thread_t *t, int at_head)
             }
         }
     }
+#endif
     rq_add_fair(home, t, at_head);
 }
 
+#if KW_CFG_NUM_CORES == 1               /* no other queue to pull from, no other core to push to */
+#define steal(core, limit, equal_ok) ((kw_thread_t *)NULL)
+#define push_waiting(core)           ((void)0)
+#else
 /* Pull: the most urgent thread in another core's queue that `core` may run
  * and whose priority beats `limit` (or equals it, if equal_ok). */
 static kw_thread_t *steal(uint32_t core, uint32_t limit, int equal_ok)
@@ -272,12 +372,18 @@ static void push_waiting(uint32_t core)
         map &= ~(1u << p);
     }
 }
+#endif
 
 #if KW_CFG_TIME_SLICE_TICKS > 0
 /* Is a thread of exactly this priority, runnable on `core`, waiting in
  * some other core's queue? Used to share time across cores fairly. */
 static int equal_waiter_elsewhere(uint32_t core, uint32_t prio)
 {
+#if KW_CFG_NUM_CORES == 1
+    (void)core;
+    (void)prio;
+    return 0;
+#else
     uint32_t c;
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
         const struct kw_cpu *cpu = kw_cpu_ptr(c);
@@ -289,6 +395,7 @@ static int equal_waiter_elsewhere(uint32_t core, uint32_t prio)
                 return 1;
     }
     return 0;
+#endif
 }
 #endif
 
@@ -364,7 +471,7 @@ static void alarm_update(void)
         d = KW_CONTAINER(timeouts.next, struct kw_timeout, node)->deadline;
         hint = (uint32_t)d;
     }
-    __atomic_store_n(&expire_hint, hint, __ATOMIC_RELEASE);
+    kw_arch_store(&expire_hint, hint);
     kw_arch_alarm_set(d);
 #endif
 }
@@ -400,6 +507,10 @@ void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline)
 {
     kw_thread_t *cur = kw_current();
 
+    if (cur->state == KW_ST_DEAD) {     /* kw_thread_abort() on another core got in first */
+        kw_arch_pend_switch();          /* leave at the unlock, whether or not its IPI is here */
+        return;
+    }
     cur->state = KW_ST_BLOCKED;
     cur->waitq = q;
     if (q) {
@@ -422,6 +533,8 @@ void kw_wait_prepare(kw_list_t *q, uint32_t timeout)
 int kw_wait_commit(kw_key_t key)
 {
     kw_thread_t *cur = kw_current();
+    if (!KW_ARCH_KEY_UNMASKED(key) && cur->state == KW_ST_BLOCKED)
+        kw_unblock(cur, KW_EISR);   /* no switch can happen: undo the wait */
     kw_unlock(key);             /* the context switch happens here */
     return cur->wait_result;
 }
@@ -437,7 +550,7 @@ int kw_wait_finish(kw_key_t key, kw_spinlock_t *l, uint32_t *nwait)
     r = kw_wait_commit(key);
     key = kw_lock();
     if (cur->wait_counter) {
-        (void)__atomic_sub_fetch(nwait, 1u, __ATOMIC_SEQ_CST);
+        kw_nwait_dec(nwait);
         cur->wait_counter = NULL;
     }
     kw_unlock(key);
@@ -456,9 +569,16 @@ void kw_unblock(kw_thread_t *t, int result)
     make_ready(t);
 }
 
-/* A dead thread is off every CPU: forget it and release its joiners. */
+/* A dead thread is off every CPU: take it out of the objects it was waiting on,
+ * forget it and release its joiners. Not earlier: until it has left its core
+ * it may still be on its way into a wait. */
 static void thread_reap(kw_thread_t *t)
 {
+    kw_poll_cancel(t);
+    if (t->wait_counter) {
+        kw_nwait_dec(t->wait_counter);
+        t->wait_counter = NULL;
+    }
     kw_list_remove(&t->all_node);
     while (!kw_list_empty(&t->joinq))
         kw_unblock(kw_waitq_first(&t->joinq), KW_OK);
@@ -586,7 +706,8 @@ static kw_key_t advance_locked(kw_key_t key, uint32_t n)
             }
         }
     }
-    set_now(target);
+    if (target > kw_now)                /* a callback may have let others go further */
+        set_now(target);
     alarm_update();
     return key;
 }
@@ -658,16 +779,13 @@ int kw_is_in_isr(void) { return kw_arch_in_isr(); }
 uint32_t kw_spin_lock(kw_spinlock_t *l)
 {
     kw_key_t key = kw_arch_irq_save();
-    while (__atomic_exchange_n(&l->locked, 1u, __ATOMIC_ACQUIRE)) {
-        while (__atomic_load_n(&l->locked, __ATOMIC_RELAXED))
-            kw_arch_cpu_relax();
-    }
+    kw_raw_lock(l);
     return (uint32_t)key;
 }
 
 void kw_spin_unlock(kw_spinlock_t *l, uint32_t key)
 {
-    __atomic_store_n(&l->locked, 0u, __ATOMIC_RELEASE);
+    kw_raw_unlock(l);
     kw_arch_irq_restore((kw_key_t)key);
 }
 
@@ -707,7 +825,7 @@ void kw_tick_isr(void)
 
 #if KW_CFG_TICKLESS
     if ((int32_t)((uint32_t)kw_arch_clock_ticks() -
-                  __atomic_load_n(&expire_hint, __ATOMIC_ACQUIRE)) >= 0) {
+                  kw_atomic_get_relaxed(&expire_hint)) >= 0) {
         key = kw_lock();
         key = expire_locked(key);
         kw_unlock(key);
@@ -754,9 +872,11 @@ kw_tick_t kw_tick_get(void)
     kw_tick_t now;
     uint32_t seq;
     do {
-        seq = __atomic_load_n(&now_seq, __ATOMIC_SEQ_CST);
+        seq = kw_atomic_get_relaxed(&now_seq);
+        kw_smp_mb();
         now = kw_now;
-    } while ((seq & 1u) || seq != __atomic_load_n(&now_seq, __ATOMIC_SEQ_CST));
+        kw_smp_mb();
+    } while ((seq & 1u) || seq != kw_atomic_get_relaxed(&now_seq));
     return now;
 #endif
 }
@@ -766,7 +886,14 @@ void kw_kernel_init(void)
 {
     uint32_t i;
 
-    kw_klock = 0;
+#if KW_CFG_NUM_CORES > 1 && KW_CFG_KLOCK_FAIR
+    klock_next = klock_serving = 0;
+#elif KW_CFG_NUM_CORES > 1
+    klock = 0;
+#endif
+#if KW_CFG_LOCK_DEBUG
+    kw_klock_owner = 0;
+#endif
     kw_lock_stat = 0;
     kw_now = 0;
     now_seq = 0;
@@ -820,6 +947,13 @@ void kw_kernel_start(void)
 {
     struct kw_cpu *cpu;
 
+#if KW_CFG_NUM_CORES > 1
+    /* The boot core first. Until it is online kw_cores_online() is 0, which is how the architecture
+     * tells boot context from threads, and no thread runs while core 0 is still in main(). */
+    if (kw_arch_core_id() != 0u)
+        while (!*(volatile uint8_t *)&kw_cpus[0].online)
+            kw_arch_cpu_relax();
+#endif
     /* Interrupts stay masked until the port has set up the idle context. */
     (void)kw_lock();
     cpu = kw_cpu_ptr(kw_arch_core_id());
@@ -827,9 +961,8 @@ void kw_kernel_start(void)
     cpu->online = 1;
     cpu->resched = 1;
     kw_arch_pend_switch();      /* pick up ready threads right after start */
-    __atomic_store_n(&kw_klock, 0u, __ATOMIC_RELEASE);
-    kw_arch_start(&cpu->idle);
-    for (;;) { }
+    klock_drop();               /* interrupts stay masked */
+    kw_arch_start(&cpu->idle);  /* never returns */
 }
 
 KW_USED void kw_idle_loop(void)
@@ -853,7 +986,7 @@ int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
     uint32_t i;
     kw_key_t key;
 
-    if (!t || !entry || !stack || words < 32 || prio >= KW_CFG_PRIO_LEVELS ||
+    if (!t || !entry || !stack || words < KW_ARCH_STACK_MIN_WORDS || prio >= KW_CFG_PRIO_LEVELS ||
         ((uintptr_t)stack & (sizeof(uint32_t) - 1)))
         return KW_EINVAL;
     affinity &= KW_CORE_MASK_ALL;
@@ -943,8 +1076,7 @@ int kw_thread_sleep(uint32_t ticks)
     }
     key = kw_lock();
     kw_wait_prepare(NULL, ticks);
-    (void)kw_wait_commit(key);
-    return KW_OK;
+    return kw_wait_commit(key) == KW_EISR ? KW_EISR : KW_OK;
 }
 
 int kw_thread_sleep_until(kw_tick_t deadline)
@@ -958,8 +1090,7 @@ int kw_thread_sleep_until(kw_tick_t deadline)
         return KW_OK;
     }
     kw_wait_prepare_abs(NULL, 1, deadline);
-    (void)kw_wait_commit(key);
-    return KW_OK;
+    return kw_wait_commit(key) == KW_EISR ? KW_EISR : KW_OK;
 }
 
 void kw_thread_exit(void)
@@ -1083,11 +1214,6 @@ int kw_thread_abort(kw_thread_t *t)
         t->waitq = NULL;
     }
     timeout_cancel(&t->timeout);
-    kw_poll_cancel(t);
-    if (t->wait_counter) {      /* it will never leave the wait itself */
-        (void)__atomic_sub_fetch(t->wait_counter, 1u, __ATOMIC_SEQ_CST);
-        t->wait_counter = NULL;
-    }
     m = t->blocked_on;
     t->blocked_on = NULL;
     t->state = KW_ST_DEAD;
@@ -1205,6 +1331,15 @@ int kw_thread_migrate(kw_thread_t *t, uint32_t core)
 }
 
 /* ---- introspection ----------------------------------------------------- */
+void kw_copy_name(char *to, const char *name)
+{
+    uint32_t i = 0;
+
+    for (; name && name[i] && i < KW_THREAD_NAME_LEN - 1u; i++)
+        to[i] = name[i];
+    to[i] = 0;
+}
+
 static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
 {
     info->thread = t;
@@ -1359,7 +1494,7 @@ uint32_t kw_timer_status_sync(kw_timer_t *t)
 {
     kw_key_t key = kw_lock();
     uint32_t s;
-    if (!t->status && t->to.active && !kw_arch_in_isr()) {
+    if (!t->status && t->to.active && !kw_noblock(key)) {
         kw_wait_prepare(&t->waitq, KW_FOREVER);
         (void)kw_wait_commit(key);
         key = kw_lock();

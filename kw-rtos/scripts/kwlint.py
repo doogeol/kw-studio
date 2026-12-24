@@ -2,25 +2,26 @@
 """kwlint: may this ELF file run on its CPU?
 
   kwlint.py ELF --isa v6m|v7m|v7m-fp|none --cpu NAME [--attrs TAG=VALUE,!TAG,...] [--objects LIST --nm PROGRAM]
-            [--vectors SYMBOL] [--deny FILE]... [--max N] [-o lint.txt]
+            [--vectors SYMBOL [--facts devicetree_facts.h]] [--max N] [-o lint.txt]
 
 Findings: Thumb instructions that the CPU does not have; ARM-state code; addresses of system registers that
 ARMv6-M reserves (in literal pools); build attributes of another CPU or float ABI; undefined weak symbols of the
-objects; symbols on a deny list; with --vectors, words of the vector table at SYMBOL that do not lead to the handler
-of their exception (VECTORS below).  LIST is a text file with the object files of the image, one per line; only the
+objects; with --vectors, words of the vector table at SYMBOL that do not lead to the handler
+of their exception (VECTORS below) or, behind them, of their interrupt line: the facts name the line of the
+inter-processor interrupt.  LIST is a text file with the object files of the image, one per line; only the
 line ends separate them.  PROGRAM is the gcc-nm of the compiler, which also reads objects built with LTO.  With
---isa none only the weak references and the deny lists are checked.
+--isa none only the weak references are checked.
 Exit status: 0 clean (the report is written), 1 findings, 2 bad input.
 """
 import argparse
 import bisect
-import fnmatch
 import re
 import struct
 import subprocess
 import sys
 
-from kwelf import Elf, ElfError, EM_ARM, ET_REL, SHF_ALLOC, SHF_EXECINSTR, SHT_NOBITS, STT_FUNC, remove_report, write_report
+from kwelf import (Elf, ElfError, EM_ARM, ET_REL, SHF_ALLOC, SHF_EXECINSTR, SHT_NOBITS, STT_FUNC, STT_OBJECT, remove_report,
+                   write_report)
 
 # special register numbers of MSR / MRS: xPSR views, MSP, PSP, PRIMASK, CONTROL; ARMv7-M adds BASEPRI,
 # BASEPRI_MAX, FAULTMASK
@@ -36,6 +37,10 @@ CM0_ABSENT = {0xE000ED08: 'VTOR', 0xE000ED90: 'MPU_TYPE', 0xE000ED94: 'MPU_CTRL'
 # Handler of every exception of the architecture. An image that has the function must have it in the word of its number.
 VECTORS = {1: 'kw_reset', 2: 'NMI_Handler', 3: 'HardFault_Handler', 4: 'MemManage_Handler', 5: 'BusFault_Handler',
            6: 'UsageFault_Handler', 11: 'SVC_Handler', 12: 'DebugMon_Handler', 14: 'PendSV_Handler', 15: 'SysTick_Handler'}
+# Words that belong to no exception; ARMv6-M has no fault but the HardFault.
+RESERVED = {'v7m': (7, 8, 9, 10, 13), 'v6m': (4, 5, 6, 7, 8, 9, 10, 12, 13)}
+# Entry of an interrupt line (word 16 + line) and of the line of the inter-processor interrupt.
+LINE_ENTRY, IPI_ENTRY = 'kw_arm_irq_entry', 'kw_arm_ipi_isr'
 
 
 def reserved(word, cpu):
@@ -197,9 +202,16 @@ def lint_attributes(elf, want):
     return bad
 
 
-def lint_vectors(elf, symbol):
-    """The 16 words of the architecture at the base of the vector table: a stack in the handler stacks, then handlers.
-    A wrong word shows only when the exception comes, so no other check of the build would notice it."""
+def ipi_line(path):
+    """KW_DT_IPI_IRQ of devicetree_facts.h, or None: the chip has no such line."""
+    m = re.search(r'^#define KW_DT_IPI_IRQ +(\d+)', read_text(path), re.M) if path else None
+    return int(m.group(1)) if m else None
+
+
+def lint_vectors(elf, symbol, isa, ipi):
+    """The vector table: a stack in the handler stacks, 15 words of the architecture, then one word for each interrupt
+    line. A wrong word shows only when the exception comes, so no other check of the build would notice it. On an ARMv6-M
+    without VTOR this is the table to which the ROM forwards: it jumps to whatever word it finds there."""
     base = {y.value for y in elf.symbols if y.name == symbol and y.shndx}
     if len(base) != 1:
         raise ElfError(f'{elf.path}: --vectors {symbol}: no such symbol: link the image with arch/common/image.ld.in')
@@ -228,6 +240,30 @@ def lint_vectors(elf, symbol):
             out.append('vector 1: this image has no function kw_reset')
         elif words[n] and words[n] not in entries:
             out.append(f'vector {n} is {words[n]:#x}: no function starts there')
+        elif words[n] and n in RESERVED[isa[:3]]:
+            out.append(f'vector {n} is {words[n]:#x}: this CPU has no such exception, the word must be 0')
+    return out + lint_lines(elf, base, functions, entries, ipi)
+
+
+def lint_lines(elf, base, functions, entries, ipi):
+    """The words behind the first 16. The table is as long as the object that starts at its base says."""
+    size = max((y.size for y in elf.symbols if y.value == base and y.shndx and y.type == STT_OBJECT), default=0)
+    if not size:
+        if LINE_ENTRY in functions or IPI_ENTRY in functions:
+            return [f'{base:#010x}: the vector table has no size (.type and .size), so the interrupt lines cannot be checked']
+        return []
+    data = next(elf.contents(s)[base - s.addr:base - s.addr + size] for s in elf.sections
+                if s.flags & SHF_ALLOC and s.type != SHT_NOBITS and s.addr <= base < s.addr + s.size)
+    words, out = struct.unpack(f'<{len(data) // 4 - 16}I', data[64:len(data) // 4 * 4]), []
+    for line, word in enumerate(words):
+        want = IPI_ENTRY if line == ipi and IPI_ENTRY in functions else LINE_ENTRY
+        if want in functions and word not in functions[want]:
+            out.append(f'vector {16 + line} (interrupt line {line}) is {word:#x}: not {want}')
+        elif want not in functions and word not in entries:
+            out.append(f'vector {16 + line} (interrupt line {line}) is {word:#x}: no function starts there')
+    if IPI_ENTRY in functions and (ipi is None or ipi >= len(words)):
+        out.append(f'the image has {IPI_ENTRY}, but its vector table has no word for ' +
+                   ('it: --facts names no line KW_DT_IPI_IRQ' if ipi is None else f'interrupt line {ipi}'))
     return out
 
 
@@ -264,14 +300,6 @@ def lint_weak(elf, symbols):
             for one, letter, name in symbols if letter in 'wv' and name not in defined]
 
 
-def lint_deny(elf, path):
-    """Defined symbols that a pattern of the deny list forbids."""
-    patterns = [(n, line.split('#')[0].strip()) for n, line in enumerate(read_text(path).split('\n'), 1)]
-    return [f'{name}: on the deny list {path}:{n} ({pattern}): this image must not contain it'
-            for name in sorted({y.name for y in elf.symbols if y.shndx and y.name})
-            for n, pattern in patterns if pattern and fnmatch.fnmatchcase(name, pattern)]
-
-
 def lint(a):
     """The findings and the line of the report."""
     elf, out, summary = intact(a.elf, Elf, a.elf), [], f'{a.elf}: no instruction check for {a.cpu}'
@@ -289,12 +317,10 @@ def lint(a):
         if want:
             out += lint_attributes(elf, want)
         if a.vectors:
-            out += intact(a.elf, lint_vectors, elf, a.vectors)
+            out += intact(a.elf, lint_vectors, elf, a.vectors, a.isa, ipi_line(a.facts))
         summary = f'{a.elf}: {count} instructions, all in {a.isa}' + (f'; attributes {a.attrs}' if want else '')
     if a.objects:
         out += lint_weak(elf, object_symbols(a.objects, a.nm))
-    for path in a.deny:
-        out += lint_deny(elf, path)
     return out, summary
 
 
@@ -307,7 +333,7 @@ def main():
     p.add_argument('--objects', metavar='LIST')
     p.add_argument('--nm', metavar='PROGRAM')
     p.add_argument('--vectors', metavar='SYMBOL')
-    p.add_argument('--deny', action='append', default=[])
+    p.add_argument('--facts', metavar='FILE', help='devicetree_facts.h: the line of the inter-processor interrupt')
     p.add_argument('--max', type=int, default=10)
     p.add_argument('-o', dest='output')
     a = p.parse_args()

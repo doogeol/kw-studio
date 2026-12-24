@@ -1,0 +1,703 @@
+#!/usr/bin/env python3
+"""Tests of the devicetree generator, part 2: bindings, selection, checks of a board, order, outputs.
+Every mistake is pinned with its exact message in kwdt_messages.txt. Run with --list to print them.
+dt_bindings/ has bindings that only these tests use."""
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+from kwdt import DtError
+from kwdt.binding import emit_dtcfg, id_text, load_bindings, load_classes
+from kwdt.emit import emit, write_if_changed
+from kwdt.model import Generator
+from kwdt.parser import parse_files, parse_text
+from kwid import id32
+
+ROOTS = [os.path.join(ROOT, 'dts', 'bindings'), os.path.join(HERE, 'dt_bindings')]
+CLASSES = load_classes(ROOTS, ROOT)
+BINDINGS = load_bindings(ROOTS, CLASSES, ROOT)
+HEAD = '/dts-v1/;\n'
+
+# A small valid board: BOARD % (extra root text, uart text, extra soc text). Each case below is a change to it.
+BOARD = """/ { #address-cells = <1>; #size-cells = <1>; kw,placeholder;
+  osc: clock-1 { compatible = "fixed-clock"; #clock-cells = <0>; clock-frequency = <1000000>; };
+  code: memory@10000000 { reg = <0x10000000 0x20000>; };
+  %s
+  soc { compatible = "simple-bus"; #address-cells = <1>; #size-cells = <1>; ranges; interrupt-parent = <&ic>;
+    ic: interrupt-controller@e000e100 { compatible = "arm,v7m-nvic"; reg = <0xe000e100 0xc00>;
+        interrupt-controller; #interrupt-cells = <2>; arm,num-irq-priority-bits = <3>; };
+    clkc: clock-controller@40000000 { compatible = "kw,placeholder-clkc"; reg = <0x40000000 0x1000>;
+        #clock-cells = <1>; clocks = <&osc>; };
+    uart0: serial@40001000 { compatible = "kw,placeholder-uart"; reg = <0x40001000 0x1000>;
+        interrupts = <1 2>; clocks = <&clkc 1>; %s };
+    %s
+  };
+};
+/ { chosen { kw,code-ram = &code; }; };"""
+I2C = """i2c0: i2c@40003000 { compatible = "kw,placeholder-i2c"; reg = <0x40003000 0x1000>; interrupts = <3 2>;
+        clocks = <&clkc 3>; #address-cells = <1>; #size-cells = <0>; %s };"""
+SPI = """spi0: spi@40004000 { compatible = "kw,placeholder-spi"; reg = <0x40004000 0x1000>; interrupts = <4 2>;
+        clocks = <&clkc 4>; #address-cells = <1>; #size-cells = <0>;
+        nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; spi-max-frequency = <1000000>; size = <0x100000>;
+          partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; %s }; }; };"""
+DMA = ('dma0: dma-controller@40007000 { compatible = "arm,pl080"; reg = <0x40007000 0x1000>; interrupts = <7 1>;'
+       ' clocks = <&clkc 7>; #dma-cells = <2>; %s };')
+MMC = ('mmc@40005000 { compatible = "snps,dw-mshc"; reg = <0x40005000 0x1000>; interrupts = <5 1>;'
+       ' clocks = <&clkc 5>, <&clkc 6>; clock-names = "biu", "ciu"; %s };')
+SDHCI = ('mmc@40006000 { compatible = "snps,dwcmshc-sdhci"; reg = <0x40006000 0x1000>; interrupts = <6 1>;'
+         ' clocks = <&clkc 6>; %s };')
+WDT = 'w@40008000 { compatible = "kw,placeholder-wdt"; reg = <0x40008000 0x1000>; %s };'
+IPI = 'ipi: ipi@4000b000 { compatible = "kw,placeholder-ipi"; reg = <0x4000b000 0x1000>; %s };'
+TAB = 'tab: table { compatible = "kw,test-table"; #address-cells = <1>; #size-cells = <0>; %s };'
+SPARSE = 'sp: sparse { compatible = "kw,test-sparse"; #address-cells = <1>; #size-cells = <0>; %s };'
+GPIO = ('gpio: gpio@4000c000 { compatible = "kw,test-gpio"; reg = <0x4000c000 0x1000>; interrupts = <12 2>;'
+        ' interrupt-controller; #interrupt-cells = <2>; };')
+CTRL = 'compatible = "arm,v7m-nvic"; reg = <0xe000e100 0xc00>;'         # the controller of BOARD, for option swap
+BITS = 'arm,num-irq-priority-bits = <3>;'
+A = 'partition@0 { label = "a"; kw,index = <7>; reg = <0 0x1000>; };'
+CARD = MMC % ('#address-cells = <1>; #size-cells = <0>; card@0 { compatible = "mmc-card"; reg = <0>; partitions {'
+              ' compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; ' + A.replace('"a"', '"fs"') + ' }; };')
+# Bindings of a few cases below (option more).
+CLK2 = {"compatible": "acme,clk2", "driver": "acme_clk", "class": "clock"}
+ODD = {'none/odd': {"compatible": "acme,odd", "driver": "odd", "fields": [
+    {"name": "second", "type": "addr", "reg": 1}, {"name": "ref", "type": "dev", "phandle": "acme,ref", "class": "serial"},
+    {"name": "clk", "type": "dev", "phandles": "clocks", "entry": 0, "class": "clock"},
+    {"name": "n", "type": "u8", "phandles": "clocks", "entry": 0, "cell": 1}]}}
+MODE = {'none/mode': {"compatible": "acme,mode", "driver": "mode", "fields": [
+    {"name": "mode", "type": "u8", "prop": "acme,mode", "map": [["slow", "SLOW"], ["fast", "FAST"]]}]}}
+# (what is wrong, (root text, uart text, soc text), options of the generator; swap: (old, new) in the whole text;
+#  more: further binding files)
+BOARD_ERRORS = [
+    ('misspelled property', ('', 'curent-speed = <9600>;', ''), {}),
+    ('value outside the allowed range', ('', 'current-speed = <5000000>;', ''), {}),
+    ('value not in the allowed list', ('', '', I2C % 'clock-frequency = <123>;'), {}),
+    ('flag written with a value', ('', 'hw-flow-control = <1>;', ''), {}),
+    ('required property missing', ('', '', SPI.replace('spi-max-frequency = <1000000>;', '') % ''), {}),
+    ('number where a string list is expected', ('', 'status = <1>;', ''), {}),
+    ('device needs a disabled node', ('', '', DMA % 'status = "disabled";' + MMC % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {}),
+    ('device on the wrong kind of bus', ('', '', 'p@50000000 { compatible = "kw,placeholder-pmic"; reg = <0x50000000 4>; };'), {}),
+    ('address too large for the field', ('', '', I2C % 'p@2dd { compatible = "kw,placeholder-pmic"; reg = <0x2dd>; };'), {}),
+    ('provider without the matching #...-cells', ('', '', MMC % 'dmas = <&clkc 1>; dma-names = "rx-tx";'), {}),
+    ('wrong number of specifier cells', ('', '', WDT % 'clocks = <&clkc>;'), {}),
+    ('names list of the wrong length', ('', 'clock-names = "a", "b";', ''), {}),
+    ('interrupt line used twice', ('', '', I2C.replace('interrupts = <3 2>', 'interrupts = <1 2>') % ''), {}),
+    ('two devices with the same C name', ('', '', 'serial@40002000 { compatible = "kw,placeholder-uart"; reg = <0x40002000 0x1000>; interrupts = <2 2>; clocks = <&clkc 2>; };'
+                                          ' x { compatible = "simple-bus"; #address-cells = <1>; #size-cells = <1>; ranges; serial@40002000 { compatible = "kw,placeholder-uart"; reg = <0x40002000 0x1000>; interrupts = <6 2>; clocks = <&clkc 2>; }; };'), {}),
+    ('alias name with a bad character', ('aliases { UART0 = &uart0; };', '', ''), {}),
+    ('alias written as a phandle', ('aliases { uart0 = <&uart0>; };', '', ''), {}),
+    ('unknown /chosen property', ('chosen { kw,consol = &uart0; };', '', ''), {}),
+    ('partitions overlap', ('', '', SPI % 'partition@0 { label = "a"; kw,index = <0>; reg = <0 0x2000>; }; partition@1000 { label = "b"; kw,index = <1>; reg = <0x1000 0x1000>; };'), {}),
+    ('two partitions with one name', ('', '', SPI % 'partition@0 { label = "a"; kw,index = <0>; reg = <0 0x1000>; }; partition@1000 { label = "a"; kw,index = <1>; reg = <0x1000 0x1000>; };'), {}),
+    ('non-empty ranges', ('', '', 'b { compatible = "simple-bus"; #address-cells = <1>; #size-cells = <1>; ranges = <0 0x50000000 0x1000>;'
+                           ' serial@0 { compatible = "kw,placeholder-uart"; reg = <0 0x100>; interrupts = <2 2>; clocks = <&clkc 2>; }; };'), {}),
+    ('interrupts-extended', ('', '', 'serial@40002000 { compatible = "kw,placeholder-uart"; reg = <0x40002000 0x1000>; interrupts-extended = <&ic 2 2>; };'), {}),
+    ('enabled node without a binding', ('', '', 'x@40009000 { compatible = "acme,unknown"; reg = <0x40009000 0x100>; };'), {}),
+    ('enabled node under a disabled bus', ('', '', I2C.replace('#size-cells = <0>;', '#size-cells = <0>; status = "disabled";')
+                                           % 'p@2d { compatible = "kw,placeholder-pmic"; reg = <0x2d>; status = "okay"; };'), {}),
+    ('provider of the wrong class', ('', '', I2C % '#dma-cells = <2>;' + MMC % 'dmas = <&i2c0 3 0>; dma-names = "rx-tx";'), {}),
+    ('clock that is not a clock controller', ('', '', I2C % '#clock-cells = <1>;' + WDT % 'clocks = <&i2c0 1>;'), {}),
+    ('register ranges overlap', ('', '', WDT.replace('0x40008000 0x1000', '0x40001800 0x1000').replace('w@40008000', 'w@40001800') % 'clocks = <&clkc 8>;'), {}),
+    ('driver with a handler, node without interrupts', ('', '', I2C.replace('interrupts = <3 2>;', '') % ''), {}),
+    ('interrupt priority out of range', ('', '', I2C.replace('interrupts = <3 2>', 'interrupts = <3 8>') % ''), {}),
+    ('alias of an enabled node without a driver', ('aliases { osc0 = &osc; };', '', ''), {}),
+    ('chosen device that is disabled', ('chosen { stdout-path = &w; };', '', 'w: ' + WDT % 'clocks = <&clkc 8>; status = "disabled";'), {}),
+    ('built-in device needs a loadable driver', ('', '', DMA % '' + MMC % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {'modules': ['pl080']}),
+    ('unknown driver in --modules', ('', '', ''), {'modules': ['xuartt']}),
+    ('partitions on a device without a unit', ('', '', WDT % 'clocks = <&clkc 8>; partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; partition@0 { reg = <0 16>; }; };'), {}),
+    # ---- exclusive groups, IPI, interrupt controller, facts ----
+    ('both eMMC hosts enabled', ('', '', MMC % '' + SDHCI % ''), {}),
+    ('IPI more urgent than a device', ('', '', IPI % 'interrupts = <31 1>;'), {}),
+    ('node labelled ipi without interrupts', ('', '', IPI % ''), {}),
+    ('interrupt line the controller does not have', ('chosen { kw,irq-lines = <32>; };', '', I2C.replace('interrupts = <3 2>', 'interrupts = <40 2>') % ''), {}),
+    ('device on the line of the IPI', ('', '', IPI % 'interrupts = <1 7>;'), {}),
+    ('loader area larger than the code RAM', ('chosen { kw,code-ram = &code; kw,loader-ram-size = <0x40000>; };', '', ''), {}),
+    ('memory region without a size', ('empty: rom@0 { reg = <0 0>; }; chosen { kw,rom = &empty; };', '', ''), {}),
+    ('partition behind the end of the flash', ('', '', SPI % 'partition@ff000 { label = "a"; kw,index = <0>; reg = <0xff000 0x2000>; };'), {}),
+    ('partition with a reserved label', ('', '', SPI % 'partition@0 { label = "ro"; kw,index = <0>; reg = <0 0x1000>; };'), {}),
+    # ---- arrays and rows ----
+    ('array property missing', ('', '', TAB % ''), {}),
+    ('array element too large', ('', '', TAB % 'kw,weights = <1 65536>;'), {}),
+    ('row missing, and no constant to tell an empty one', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; }; g@2 { reg = <2>; kw,bit = <1>; };'), {}),
+    ('unknown property in a row', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; kw,divv = <2>; };'), {}),
+    ('required property of a row missing', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; };'), {}),
+    ('row disabled, and no constant to tell an empty one', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; status = "disabled"; }; g@1 { reg = <1>; kw,bit = <1>; };'), {}),
+    ('two rows with one number', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; }; h@0 { reg = <0>; kw,bit = <1>; };'), {}),
+    ('rows with and without a number', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; }; h { kw,bit = <1>; };'), {}),
+    ('row number that is an address', ('', '', SPARSE % 'g@40000000 { reg = <0x40000000>; kw,bit = <1>; };'), {}),
+    # ---- nodes and properties that nobody would read ----
+    ("enabled node without 'compatible'", ('', '', WDT.replace('compatible = ', 'compatable = ') % 'clocks = <&clkc 8>;'), {}),
+    ("enabled node without 'compatible' and without one that looks like it", ('', '', 'x: x { a; };'), {}),
+    ("node without 'compatible' below a device that reads no rows", ('', 'x { a; };', ''), {}),
+    ('memory node that /chosen does not name', ('m2: memory@30000000 { reg = <0x30000000 0x1000>; };', '', ''), {}),
+    ('unknown property of the root node', ('', '', ''), {'swap': ('kw,placeholder;', 'kw,placeholdr;')}),
+    ('placeholder hardware on a board that is none', ('', '', ''), {'swap': ('kw,placeholder;', '')}),
+    ('labels that differ in case only', ('', '', 'UART0: serial@40002000 { compatible = "kw,placeholder-uart"; reg = <0x40002000 0x1000>; interrupts = <2 2>; clocks = <&clkc 2>; };'), {}),
+    # ---- the interrupt controller of the CPU ----
+    ('cascaded interrupt controller', ('', '', GPIO + I2C.replace('interrupts = <3 2>', 'interrupt-parent = <&gpio>; interrupts = <0 2>') % ''), {}),
+    ('unknown property of the interrupt controller', ('', '', ''), {'swap': ('priority-bits', 'priority-bit')}),
+    ('number of priorities missing', ('', '', ''), {'swap': (BITS, '')}),
+    ('number of priorities impossible', ('', '', ''), {'swap': (BITS, 'arm,num-irq-priority-bits = <2>;')}),
+    ('number of priorities that ARMv6-M does not have', ('', '', ''), {'swap': ('"arm,v7m-nvic"', '"arm,v6m-nvic"')}),
+    ('number of priorities missing, RISC-V', ('', '', ''), {'swap': (CTRL + '\n        interrupt-controller; #interrupt-cells = <2>; ' + BITS,
+                                                                     'compatible = "riscv,plic0"; reg = <0xe000e100 0xc00>; interrupt-controller; #interrupt-cells = <2>;')}),
+    ('interrupt controller without its marks', ('', '', ''), {'swap': ('interrupt-controller; #interrupt-cells = <2>;', '#interrupt-cells = <2>;')}),
+    ('interrupt controller with three cells', ('', '', ''), {'swap': ('#interrupt-cells = <2>;', '#interrupt-cells = <3>;')}),
+    ('two interrupt controllers of the CPU', ('', '', 'interrupt-controller@50000000 { compatible = "arm,v6m-nvic"; reg = <0x50000000 4>; interrupt-controller; #interrupt-cells = <2>; };'), {}),
+    ('interrupt controller that is off', ('', '', ''), {'swap': (BITS, BITS + ' status = "disabled";')}),
+    ('--irq-prio-default out of range', ('', '', ''), {'irq_prio_default': 8}),
+    # ---- disabled nodes that something uses ----
+    ('fixed clock that is disabled', ('', '', ''), {'swap': ('clock-frequency = <1000000>;', 'clock-frequency = <1000000>; status = "disabled";')}),
+    ('memory region that is disabled', ('', '', ''), {'swap': ('code: memory@10000000 {', 'code: memory@10000000 { status = "disabled";')}),
+    # ---- classes and cells ----
+    ('stdout-path that is no serial device', ('chosen { stdout-path = &w; };', '', 'w: ' + WDT % 'clocks = <&clkc 8>;'), {}),
+    ('system timer that is no timer', ('chosen { kw,system-timer = &uart0; };', '', ''), {}),
+    ('provider with another number of cells than its binding says', ('', '', (DMA % '').replace('#dma-cells = <2>', '#dma-cells = <1>')), {}),
+    # ---- partition numbers ----
+    ('partition without a number', ('', '', SPI % 'partition@0 { label = "fs"; reg = <0 0x1000>; };'), {}),
+    ('partition number too large', ('', '', SPI % 'partition@0 { label = "fs"; kw,index = <255>; reg = <0 0x1000>; };'), {}),
+    ('two partitions with one number', ('', '', SPI % (A + ' partition@1000 { label = "log"; kw,index = <7>; reg = <0x1000 0x1000>; };')), {}),
+    ('one number on two storage devices', ('', '', SPI % A + CARD), {}),
+    ('unknown property of a partition', ('', '', SPI % A.replace('kw,index', 'kw,indx')), {}),
+    ('partition label that is no name', ('', '', SPI % A.replace('"a"', '"a*/"')), {}),
+    ('partitions below something that is no storage device', ('', '', 'x { compatible = "simple-bus"; partitions { compatible = "fixed-partitions"; }; };'), {}),
+    ('partition node with another name', ('', '', (SPI % A).replace('partitions {', 'parts {')), {}),
+    # ---- entries, numbers and addresses that are missing or do not fit ----
+    ('compatible in upper case', ('', '', WDT.replace('kw,placeholder-wdt', 'ACME,wdt') % ''), {}),
+    ("'clocks' missing", ('', '', WDT % ''), {}),
+    ('clock number with two cells', ('', '', I2C % '#clock-cells = <2>;' + WDT % 'clocks = <&i2c0 1 2>;'), {'more': {'clock/acme_clk': CLK2}, 'swap': ('kw,placeholder-i2c', 'acme,clk2')}),
+    ("'reg' missing", ('', '', 'w { compatible = "kw,placeholder-wdt"; clocks = <&clkc 8>; };'), {}),
+    ('fixed clock without a rate', ('', '', ''), {'swap': ('clock-frequency = <1000000>;', '')}),
+    ('fixed clock with rate 0', ('', '', ''), {'swap': ('clock-frequency = <1000000>;', 'clock-frequency = <0>;')}),
+    ('bus without ranges above a memory-mapped device', ('', '', 'b { compatible = "simple-bus"; #address-cells = <1>; #size-cells = <1>; ' + WDT % 'clocks = <&clkc 8>;' + ' };'), {}),
+    ('address above 32 bits', ('', '', 'b { compatible = "simple-bus"; ranges; #address-cells = <2>; #size-cells = <1>; w@100000000 { compatible = "kw,placeholder-wdt"; reg = <1 0 1>; clocks = <&clkc 8>; }; };'), {}),
+    ('one name for two clocks', ('', '', (MMC % '').replace('"biu", "ciu"', '"biu", "biu"')), {}),
+    ('devices that need each other', ('', '', 'clk2: c@40010000 { compatible = "kw,placeholder-clkc"; reg = <0x40010000 0x1000>; #clock-cells = <1>; clocks = <&clkc 1>; };'), {'swap': ('clocks = <&osc>', 'clocks = <&clk2 1>')}),
+    ('255 devices', ('', '', ''.join('d%d { compatible = "kw,test-table"; kw,weights = <>; };' % i for i in range(253))), {}),
+    ('256 dependencies', ('', '', ''.join('t%d: d%d { compatible = "kw,test-table"; kw,weights = <>; g { kw,bit = <1>; kw,source = <&uart0>; }; };' % (i, i) for i in range(200))
+                          + ''.join('v%d { compatible = "acme,two"; a = <&uart0>; b = <&t%d>; };' % (i, i) for i in range(28))),
+     {'more': {'none/two': {"compatible": "acme,two", "driver": "two", "fields": [{"name": "a", "type": "dev", "phandle": "a", "class": "serial"}, {"name": "b", "type": "dev", "phandle": "b", "class": "none"}]}}}),
+    ('alias too long for a name in /dev', ('aliases { abcdefghijklmnop = &uart0; };', '', ''), {}),
+    ('/chosen with a path that does not exist', ('chosen { stdout-path = "/soc/uart"; };', '', ''), {}),
+    ('/chosen with a number 0', ('chosen { kw,irq-lines = <0>; };', '', ''), {}),
+    ('memory regions overlap', ('rom: rom@10010000 { reg = <0x10010000 0x20000>; }; chosen { kw,rom = &rom; };', '', ''), {}),
+    ('flash size with three cells', ('', '', SPI.replace('size = <0x100000>', 'size = <0 0 1>') % A), {}),
+    ('partition without reg', ('', '', SPI % 'p { label = "a"; };'), {}),
+    ('partition that is no multiple of a block', ('', '', CARD.replace('reg = <0 0x1000>', 'reg = <0 0x1001>')), {}),
+    ('partition above 32 bits of blocks', ('', '', CARD.replace('partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>;', 'partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <2>;').replace('reg = <0 0x1000>', 'reg = <0 0x200 0>')), {}),
+    # ---- interrupts ----
+    ("'interrupts' without a controller above", ('x { compatible = "kw,test-any"; interrupts = <1>; };', '', ''), {}),
+    ('interrupt parent that is no controller', ('', '', 'x { compatible = "kw,test-any"; interrupts = <5 1>; interrupt-parent = <&clkc>; };'), {}),
+    ('number of interrupt cells', ('', '', 'x { compatible = "kw,test-any"; interrupts = <5 1 6>; };'), {}),
+    ('clock entry without a reference', ('', '', WDT % 'clocks = <8>;'), {}),
+    # ---- fields that only a few drivers have ----
+    ('address block missing', ('', '', 'x@50000000 { compatible = "acme,odd"; reg = <0x50000000 4>; };'), {'more': ODD}),
+    ('reference missing', ('', '', 'x@50000000 { compatible = "acme,odd"; reg = <0x50000000 4>, <0x50001000 4>; };'), {'more': ODD}),
+    ('entry of a list missing', ('', '', 'x@50000000 { compatible = "acme,odd"; reg = <0x50000000 4>, <0x50001000 4>; acme,ref = <&uart0>; };'), {'more': ODD}),
+    ('cell that the provider does not give', ('', '', 'x@50000000 { compatible = "acme,odd"; reg = <0x50000000 4>, <0x50001000 4>; acme,ref = <&uart0>; clocks = <&clkc 1>; };'), {'more': ODD}),
+    ('word missing', ('', '', 'x { compatible = "acme,mode"; };'), {'more': MODE}),
+    ('word that is not in the list', ('', '', 'x { compatible = "acme,mode"; acme,mode = "slwo"; };'), {'more': MODE}),
+    ('reference written as a list', ('', '', TAB % 'kw,weights = <1>; g@0 { reg = <0>; kw,bit = <1>; kw,source = <&uart0 1>; };'), {}),
+    ('two cells where one belongs', ('', 'current-speed = <1 2>;', ''), {}),
+    ('string where a number belongs', ('', 'current-speed = "fast";', ''), {}),
+    ('reference where a number belongs', ('', 'current-speed = <&clkc>;', ''), {}),
+    ('two strings where one belongs', ('', 'status = "okay", "x";', ''), {}),
+]
+
+
+# Mistakes in binding files: (what is wrong, <class>/<driver> of the file, content).
+def _b(**changes):
+    b = {"compatible": "acme,thing", "driver": "thing", "class": "serial", "sources": [],
+         "fields": [{"name": "res", "type": "res"}, {"name": "n", "type": "u8", "prop": "acme,n", "default": 1}]}
+    b.update(changes)
+    return b
+
+
+BAD_BINDINGS = [
+    ('unknown key', 'serial/thing', _b(sorces=["thing.c"])),
+    ('unknown key in a field', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "defualt": 1}])),
+    ('unknown class', 'serial/thing', _b(**{"class": "serail"})),
+    ('class differs from the directory', 'timer/thing', _b()),
+    ('file is not called like the driver', 'serial/thingy', _b()),
+    ('hardware without a driver in a class directory', 'serial/thing', {"compatible": "acme,thing", "driver": None}),
+    ('unknown field type', 'serial/thing', _b(fields=[{"name": "n", "type": "u64", "prop": "acme,n"}])),
+    ('field without a source', 'serial/thing', _b(fields=[{"name": "n", "type": "u8"}])),
+    ('field listed twice', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "const": 1}, {"name": "n", "type": "u8", "const": 2}])),
+    ('device reference without a class', 'serial/thing', _b(fields=[{"name": "bus", "type": "dev", "parent": True}])),
+    ('source file that does not exist', 'serial/thing', _b(sources=["serial/thing.c"])),
+    ('data without a header', 'serial/thing', _b(data="struct thing_data")),
+    ('driver name that is not an identifier', 'serial/thing', _b(driver="Thing-1")),
+    ('driver that already has a binding', 'serial/xuart', _b(driver="xuart")),
+    ('compatible that already has a binding', 'serial/thing', _b(compatible="kw,placeholder-uart")),
+    ('too many flag bits for the width', 'serial/thing', _b(fields=[{"name": "flags", "type": "flags", "width": "u8",
+                                                                   "bits": [["p%d" % i, "B%d" % i] for i in range(9)]}])),
+    ('count of something that is no table', 'serial/thing', _b(fields=[{"name": "n", "type": "count", "of": "m"}])),
+    ('resource inside a row', 'serial/thing', _b(fields=[{"name": "t", "type": "children", "fields": [{"name": "r", "type": "res"}]}])),
+    ('table with a reserved name', 'serial/thing', _b(fields=[{"name": "data", "type": "u8-array", "prop": "acme,d"}])),
+    ('bad name of an exclusive group', 'serial/thing', _b(exclusive="Emmc Host")),
+    ('not JSON', 'serial/thing', '{ "compatible": '),
+    ('not a JSON object', 'serial/thing', '["acme,thing"]'),
+    ('key written twice', 'serial/thing', '{"compatible": "acme,thing", "driver": "thing", "driver": "thing2"}'),
+    ('value for a compatible missing', 'serial/thing', _b(compatible=["acme,thing", "acme,thing2"], fields=[{"name": "n", "type": "u8", "by-compatible": {"acme,thing": 1}}])),
+    ('value for an unknown compatible', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "by-compatible": {"acme,thing": 1, "acme,think": 2}}])),
+    ('unknown class in a field', 'serial/thing', _b(fields=[{"name": "bus", "type": "dev", "parent": True, "class": "spy"}])),
+    ('property name that cannot be one', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme n"}])),
+    ('register block without a name', 'serial/thing', _b(fields=[{"name": "a", "type": "addr"}])),
+    ('binding without a compatible', 'serial/thing', {"driver": "thing"}),
+    ('absolute path of a source', 'serial/thing', _b(sources=["/thing.c"])),
+    ('data-words out of range', 'serial/thing', _b(**{"data-words": 5000})),
+    ('two constants with one name', 'serial/thing', _b(fields=[{"name": "flags", "type": "flags", "bits": [["a", "X"], ["b", "X"]]}])),
+    ('flags of an odd width', 'serial/thing', _b(fields=[{"name": "flags", "type": "flags", "width": "u9", "bits": [["a", "X"]]}])),
+    ('constant in lower case', 'serial/thing', _b(fields=[{"name": "flags", "type": "flags", "bits": [["a", "x"]]}])),
+    ('part that is not size', 'serial/thing', _b(fields=[{"name": "n", "type": "u32", "reg": 0, "part": "end"}])),
+    ('number from a list without its cell', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "phandles": "dmas"}])),
+    ('map without a property', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "const": 1, "map": [["x", "X"]]}])),
+    ('constant of a map in lower case', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "map": [["x", "x"]]}])),
+    ('array without a property', 'serial/thing', _b(fields=[{"name": "n", "type": "u8-array"}])),
+    ('table without members', 'serial/thing', _b(fields=[{"name": "n", "type": "children"}])),
+    ('clock without an entry', 'serial/thing', _b(fields=[{"name": "n", "type": "clk"}])),
+    ('device without a source', 'serial/thing', _b(fields=[{"name": "n", "type": "dev", "class": "dma"}])),
+    ('binding file outside of a class directory', 'thing', _b()),
+    ('binding that is not UTF-8', 'serial/thing', b'{"doc": "\xff"}'),
+    # ---- values of the wrong JSON type ----
+    ('sources that is no list', 'serial/thing', _b(sources="serial/thing.c")),
+    ('compatible that is no string', 'serial/thing', _b(compatible=[1])),
+    ('compatible without an entry', 'serial/thing', _b(compatible=[])),
+    ('driver that is a number', 'serial/thing', _b(driver=5)),
+    ('isr that is a string', 'serial/thing', _b(isr="true")),
+    ('data-words that is a string', 'serial/thing', _b(**{"data-words": "4"})),
+    ('data-words that is true', 'serial/thing', _b(**{"data-words": True})),
+    ('partition-unit that is 0', 'serial/thing', _b(**{"partition-unit": 0})),
+    ('cells that is a number', 'serial/thing', _b(cells=2)),
+    ('fields that is an object', 'serial/thing', _b(fields={"name": "n"})),
+    ('field that is a string', 'serial/thing', _b(fields=["n"])),
+    ('field name that is a number', 'serial/thing', _b(fields=[{"name": 1, "type": "u8", "const": 1}])),
+    ('field type that is a list', 'serial/thing', _b(fields=[{"name": "n", "type": ["u8"], "const": 1}])),
+    ('const that is a string', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "const": "1"}])),
+    ('enum that is a number', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "enum": 1}])),
+    ('bits that is no list of pairs', 'serial/thing', _b(fields=[{"name": "flags", "type": "flags", "bits": ["acme,x"]}])),
+    ('map with a number', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "map": [["x", 1]]}])),
+    ('default that is no string of the map', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "map": [["x", "X"]], "default": 0}])),
+    ('parent that is false', 'serial/thing', _b(fields=[{"name": "bus", "type": "dev", "parent": False, "class": "spi"}])),
+    ('cell that is negative', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "phandles": "dmas", "cell": -1}])),
+    ('text that would end a comment', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "map": [["*/", "X"]]}])),
+]
+
+
+# Mistakes in classes.json: (what is wrong, content; None: no file).
+BAD_CLASSES = [
+    ('no classes.json', None),
+    ('classes that are no object', []),
+    ('class name', {"none": {"id": 0}, "Serial": {"id": 1}}),
+    ('class that is no object', {"none": 0}),
+    ('unknown key of a class', {"none": {"id": 0}, "a": {"id": 1, "sorces": []}}),
+    ('class without an id', {"none": {"id": 0}, "a": {}}),
+    ('id 0 for another class', {"none": {"id": 0}, "a": {"id": 0}}),
+    ('id of the wrong type', {"none": {"id": 0}, "a": {"id": "1"}}),
+    ('two classes with one id', {"none": {"id": 0}, "a": {"id": 1}, "b": {"id": 1}}),
+    ('number of operations', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 256}}),
+    ('class none missing', {"a": {"id": 1}}),
+    ('class core that does not exist', {"none": {"id": 0}, "a": {"id": 1, "sources": ["a/a_core.c"]}}),
+]
+
+
+def bad_classes_message(content):
+    d = tempfile.mkdtemp()
+    try:
+        if content is not None:
+            with open(os.path.join(d, 'classes.json'), 'w', encoding='utf-8') as f:
+                json.dump(content, f)
+        load_classes([d], ROOT)
+    except DtError as e:
+        return str(e).replace(d + os.sep, '').replace(d, '<dir>')
+    finally:
+        shutil.rmtree(d)
+    return None
+
+
+def generate(parts, swap=None, bindings=BINDINGS, **kw):
+    text = BOARD % parts
+    if swap:
+        if text.count(swap[0]) != 1:
+            raise AssertionError('%d times in the board: %s' % (text.count(swap[0]), swap[0]))
+        text = text.replace(*swap)
+    gen = Generator(parse_text(HEAD + text, 't.dts'), bindings, CLASSES, **kw).run()
+    return gen, emit(gen, 't.dts')
+
+
+def board_message(parts, more=None, **kw):
+    if more:
+        r = with_bindings(more, lambda roots: generate(parts, bindings=load_bindings(roots, CLASSES), **kw))
+        return r if isinstance(r, str) else None
+    try:
+        generate(parts, **kw)
+    except DtError as e:
+        return str(e)
+    return None
+
+
+def with_bindings(files, fn):
+    """Call fn(binding roots) with extra binding files {'<class>/<driver>': content}."""
+    d = tempfile.mkdtemp()
+    try:
+        for name, content in files.items():
+            os.makedirs(os.path.join(d, os.path.dirname(name)), exist_ok=True)
+            with open(os.path.join(d, name + '.json'), 'wb') as f:
+                f.write(content if isinstance(content, bytes) else content.encode() if isinstance(content, str) else json.dumps(content).encode())
+        return fn(ROOTS + [d])
+    except DtError as e:
+        return str(e).replace(d + os.sep, '').replace(ROOT + os.sep, '')
+    finally:
+        shutil.rmtree(d)
+
+
+def bad_binding_message(name, content):
+    r = with_bindings({name: content}, lambda roots: load_bindings(roots, CLASSES, ROOT))
+    return r if isinstance(r, str) else None
+
+
+def listing():
+    return ('\n'.join('%s | %s' % (what, board_message(parts, **kw)) for what, parts, kw in BOARD_ERRORS),
+            '\n'.join(['%s | %s' % (what, bad_binding_message(n, c)) for what, n, c in BAD_BINDINGS]
+                      + ['%s | %s' % (what, bad_classes_message(c)) for what, c in BAD_CLASSES]))
+
+
+class Errors(unittest.TestCase):
+    def test_every_case_is_an_error(self):
+        for what, parts, kw in BOARD_ERRORS:
+            msg = board_message(parts, **kw)
+            self.assertIsNotNone(msg, 'accepted: ' + what)
+            self.assertRegex(msg, r'^(t\.dts:\d+: )?error: ', what)
+        for what, name, content in BAD_BINDINGS:
+            msg = bad_binding_message(name, content)
+            self.assertIsNotNone(msg, 'accepted: ' + what)
+            self.assertRegex(msg, r'(^|: )error: ', what)
+        for what, content in BAD_CLASSES:
+            self.assertIsNotNone(bad_classes_message(content), 'accepted: ' + what)
+        with self.assertRaisesRegex(DtError, 'binding directory /nonexistent does not exist'):
+            load_classes(['/nonexistent'])
+
+    def test_messages_are_the_pinned_ones(self):
+        with open(os.path.join(HERE, 'kwdt_messages.txt'), encoding='utf-8') as f:
+            pinned = f.read().split('\n\n')
+        board, binding = listing()
+        self.maxDiff = None
+        self.assertEqual(board, pinned[1].strip())
+        self.assertEqual(binding, pinned[2].strip())
+
+    def test_dependency_loop(self):
+        gen = Generator(parse_text(HEAD + BOARD % ('', '', ''), 't.dts'), BINDINGS, CLASSES)
+        gen.validate(); gen.find_controller(); gen.select(); gen.evaluate()
+        a, b = gen.devices[0], gen.devices[1]
+        a.deps.append(b)                       # clkc -> uart0 -> clkc
+        with self.assertRaises(DtError) as e:
+            gen.order()
+        self.assertIn('loop', str(e.exception))
+
+
+class Boards(unittest.TestCase):
+    def test_child_of_a_disabled_bus_is_left_out(self):
+        text = I2C.replace('#size-cells = <0>;', '#size-cells = <0>; status = "disabled";') \
+            % 'p@2d { compatible = "kw,placeholder-pmic"; reg = <0x2d>; };'
+        gen, _ = generate(('', '', text))
+        self.assertEqual([d.ident for d in gen.devices], ['clkc', 'uart0'])
+        self.assertEqual([why for node, why in gen.skipped],
+                         ['status = "disabled"', 'parent /soc/i2c@40003000 has status = "disabled"'])
+
+    def test_valid_boards_are_accepted(self):
+        self.assertIsNone(board_message(('', '', '')))
+        self.assertIsNone(board_message(('', '', I2C % '')))
+        self.assertIsNone(board_message(('', '', SPI % 'partition@0 { label = "a"; kw,index = <0>; reg = <0 0x100000>; };')))   # fills the chip
+        self.assertIsNone(board_message(('', '', MMC % '' + SDHCI % 'status = "disabled";')))
+        self.assertIsNone(board_message(('', '', IPI % 'interrupts = <31 2>;')))                                # equal is allowed
+        # two clock controllers on one board are fine: a clock reference names its controller
+        two = ('clk2: clock-controller@40010000 { compatible = "kw,placeholder-clkc"; reg = <0x40010000 0x1000>;'
+               ' #clock-cells = <1>; clocks = <&osc>; };' + WDT % 'clocks = <&clk2 1>;')
+        self.assertIn('.clk = { &kw_dev_clk2, 1u }', generate(('', '', two))[1]['devicetree_generated.c'])
+
+    def test_largest_values_that_are_accepted(self):
+        gen, _ = generate(('aliases { abcdefghijklmno = &uart0; };', '', SPI % A.replace('<7>', '<254>')))
+        self.assertEqual((gen.alias_list[0][0], gen.partitions[0]['number']), ('abcdefghijklmno', 254))
+        whole = CARD.replace('partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>;',
+                             'partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <2>;')
+        gen, _ = generate(('', '', whole.replace('reg = <0 0x1000>', 'reg = <0 0x1ff 0xfffffe00>')))        # 2 TiB less one block
+        self.assertEqual(gen.partitions[0]['count'], 0xFFFFFFFF)
+        # 255 dependencies: uart0 has one, each table with a source has one
+        rows = ''.join('d%d { compatible = "kw,test-table"; kw,weights = <>; g { kw,bit = <1>; kw,source = <&uart0>; }; };' % i for i in range(200))
+        more = {'none/two': {"compatible": "acme,two", "driver": "two", "fields": [
+            {"name": "a", "type": "dev", "phandle": "a", "class": "serial"}, {"name": "b", "type": "dev", "phandle": "b", "class": "clock"}]}}
+        rows += ''.join('v%d { compatible = "acme,two"; a = <&uart0>; b = <&clkc>; };' % i for i in range(27))
+        gen, _ = with_bindings(more, lambda roots: generate(('', '', rows), bindings=load_bindings(roots, CLASSES)))
+        self.assertEqual(sum(len(d.deps) for d in gen.devices), 255)
+
+    def test_order_and_phases(self):
+        parts = ('chosen { stdout-path = "/soc/serial@40001000"; };', '', I2C % 'p@2d { compatible = "kw,placeholder-pmic"; reg = <0x2d>; };')
+        gen, outs = generate(parts)
+        self.assertEqual([(d.ident, d.early) for d in gen.devices],
+                         [('clkc', True), ('uart0', True), ('i2c0', False), ('p_2d', False)])
+
+    def test_always_on_covers_the_providers(self):
+        gen, outs = generate(('', '', WDT % 'clocks = <&clkc 8>; kw,always-on;' + I2C % ''))
+        self.assertEqual([d.ident for d in gen.devices if d.awake], ['clkc', 'w_40008000'])
+        self.assertIn('#define KW_DT_HAS_DEV_CFLAGS 1', outs['devicetree_generated.h'])
+        self.assertIn('#define KW_DT_HAS_DEV_CFLAGS 0', generate(('', '', ''))[1]['devicetree_generated.h'])
+
+    def test_facts(self):
+        root = ('chosen { kw,code-ram = &code; kw,loader-ram-size = <0x4000>; kw,irq-lines = <32>; };'
+                ' cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; }; };')
+        f = generate((root, '', IPI % 'interrupts = <31 7>;'))[1]['devicetree_facts.h']
+        d = dict(re.findall(r'#define (\w+) +(\S+)', f))
+        self.assertEqual(d, {
+            'KW_DT_PLACEHOLDER': '1',
+            'KW_DT_CODE_RAM_BASE': '0x10000000', 'KW_DT_CODE_RAM_SIZE': '0x00020000', 'KW_DT_LOADER_RAM_SIZE': '0x00004000',
+            'KW_DT_NUM_CPUS': '1', 'KW_DT_IRQ_LINES': '32', 'KW_DT_NUM_IRQS': '2', 'KW_DT_NUM_HW_IRQS': '0', 'KW_DT_IRQ_PRIO_BITS': '3', 'KW_DT_IRQ_PRIO_LEVELS': '8', 'KW_DT_IRQ_PRIO_MIN': '2',
+            'KW_DT_IPI_REG_BASE': '0x4000b000', 'KW_DT_IPI_REG_SIZE': '0x00001000', 'KW_DT_IPI_IRQ': '31', 'KW_DT_IPI_IRQ_PRIO': '7'})
+        gen = Generator(parse_files([]), BINDINGS, CLASSES).run()
+        f = emit(gen, 'no board file')['devicetree_facts.h']
+        self.assertEqual(re.findall(r'#define (KW_DT_\w+) +(\S+)', f), [('KW_DT_NUM_IRQS', '0'), ('KW_DT_NUM_HW_IRQS', '0')])
+
+    def test_partition_numbers(self):
+        """kw,index is the number in every image, release and derived board, wherever the partition moves."""
+        nor = ('a: partition@0 { label = "a"; kw,index = <4>; reg = <0 0x1000>; };'
+               ' partition@1000 { label = "b"; kw,index = <0>; reg = <0x1000 0x1000>; read-only; };')
+        text = HEAD + BOARD % ('', '', SPI % nor + 'm: ' + CARD)
+
+        def numbers(more=''):
+            outs = emit(Generator(parse_text(text + more, 't.dts'), BINDINGS, CLASSES).run(), 't.dts')
+            h, c = outs['devicetree_generated.h'], outs['devicetree_generated.c']
+            found = dict(re.findall(r'KW_DT_PART_(\w+)_INDEX +(\d+)u', h))
+            self.assertEqual(sorted(found.values()), sorted(re.findall(r'\.index = (\d+) }', c)))
+            self.assertEqual(sorted(found.values()), sorted(str(p['index']) for p in json.loads(outs['devicetree_generated.json'])['partitions']))
+            return found, h
+        found, h = numbers()
+        self.assertEqual(found, {'A': '4', 'B': '0', 'FS': '7'})
+        for text_ in ('#include "kw/class.h"', 'KW_DT_PART_B_DEVICE  (&kw_dev_nor0)', 'KW_DT_PART_B_CLASS   KW_CLASS_FLASH',
+                      'KW_DT_PART_FS_DEVICE (&kw_dev_m)', 'KW_DT_PART_FS_CLASS  KW_CLASS_MMC'):
+            self.assertIn(text_, h)
+        over = '\n/delete-node/ &a;\n&nor0 { partitions { partition@4000 { label = "c"; kw,index = <1>; reg = <0x4000 0x1000>; }; }; };'
+        self.assertEqual(numbers(over)[0], {'B': '0', 'FS': '7', 'C': '1'})
+        moved = over.replace('"c"; kw,index = <1>', '"a"; kw,index = <4>')          # deleted and written again elsewhere
+        self.assertEqual(numbers(moved)[0], {'A': '4', 'B': '0', 'FS': '7'})
+
+    def test_rows_and_arrays(self):
+        c = generate(('', '', TAB % 'kw,weights = <7 9>; g@1 { reg = <1>; kw,bit = <2>; }; g@0 { reg = <0>; kw,bit = <1>; kw,critical; kw,source = <&uart0>; };'))[1]['devicetree_generated.c']
+        self.assertIn('static const uint16_t tab_weights[2] = { 7u, 9u };', c)
+        self.assertLess(c.index('.bit = 1u, .flags = TST_TABLE_ROWS_F_CRITICAL'), c.index('.bit = 2u'))
+        self.assertIn('.src = &kw_dev_uart0', c)
+        c = generate(('', '', TAB % 'kw,weights = <>;'))[1]['devicetree_generated.c']
+        for text in ('.rows = NULL,', '.weights = NULL,', '.nrows = 0u,', '.nweights = 0u,'):
+            self.assertIn(text, c)
+
+    def test_empty_rows(self):
+        rows = 'g@2 { reg = <2>; kw,bit = <6>; clocks = <&clkc 9>; }; g@0 { reg = <0>; kw,bit = <5>; }; g@3 { reg = <3>; kw,bit = <7>; status = "disabled"; };'
+        c = generate(('', '', SPARSE % rows))[1]['devicetree_generated.c']
+        table = c[c.index('static const struct tst_sparse_rows_row sp_rows[3]'):]
+        self.assertEqual([re.sub(r' +', ' ', x) for x in table.split('\n')[1:4]], [
+            ' { .parent = { NULL, 0u }, .used = 1u, .bit = 5u }, /* g@0 */', ' { 0 }, /* no row 1 */',
+            ' { .parent = { &kw_dev_clkc, 9u }, .used = 1u, .bit = 6u }, /* g@2 */'])
+        self.assertIn('.nrows = 3u,', c)
+
+    def test_numbers_of_every_source(self):
+        """Values and ends of the ranges; what is absent gives the default of the binding or nothing."""
+        many = {'none/many': {"compatible": "acme,many", "driver": "many", "fields": [
+            {"name": "res", "type": "res", "clock": None}, {"name": "fifo", "type": "addr", "reg": "fifo", "optional": True},
+            {"name": "irq_clk", "type": "clk", "clock": "irq", "optional": True},
+            {"name": "base", "type": "u32", "reg": 0}, {"name": "size", "type": "u32", "reg": 0, "part": "size"},
+            {"name": "far", "type": "u32", "reg": 7, "default": 1}, {"name": "low", "type": "i8", "prop": "acme,low"},
+            {"name": "ms", "type": "u16", "prop": "acme,seconds", "scale": 1000},
+            {"name": "mode", "type": "u8", "prop": "acme,mode", "map": [["slow", "SLOW"], ["fast", "FAST"]], "default": "slow"},
+            {"name": "speed", "type": "u8", "prop": "acme,speed", "map": [["slow", "SLOW"], ["fast", "FAST"]], "default": "slow"}]}}
+        node = ('many: many@50000000 { compatible = "acme,many"; reg = <0x50000000 0x20>%s; %s acme,low = <(-128)>; acme,seconds = <65>;'
+                ' acme,speed = "fast"; };')
+
+        def make(text):
+            root = 'aliases { zz = &uart0; con = "zz"; none = &off; };'
+            return with_bindings(many, lambda roots: generate((root, '', text + ' off: ' + WDT % 'status = "disabled";'),
+                                                              bindings=load_bindings(roots, CLASSES)))
+
+        def values(text):
+            c = make(text)[1]['devicetree_generated.c']
+            self.assertIn('    { "con", &kw_dev_uart0 },\n    { "zz", &kw_dev_uart0 },\n};', c)      # an alias may name another one
+            return dict(re.findall(r'\.(\w+) = (.*?),(?: +/\*.*)?\n', c[c.index('many_cfg = {'):c.index('many_state')]))
+        self.assertEqual(values(node % ('', '')), {
+            'res': '{ .base = 0x50000000u, .clk = { NULL, 0u } }', 'fifo': '0u', 'irq_clk': '{ NULL, 0u }', 'base': '0x50000000u',
+            'size': '0x00000020u', 'far': '1u', 'low': '-128', 'ms': '65000u', 'mode': 'MANY_MODE_SLOW', 'speed': 'MANY_SPEED_FAST'})
+        self.assertEqual(values(node % (', <0x50001000 4>', 'reg-names = "regs", "fifo";'))['fifo'], '0x50001000u')
+        for low, ok in ((127, True), (128, False), ('(-129)', False)):
+            r = make(node.replace('(-128)', str(low)) % ('', ''))
+            self.assertEqual(not isinstance(r, str), ok, (low, r))
+
+    def test_by_compatible(self):
+        """One driver, two variants of an IP: the number follows from the string that selected the binding."""
+        pl08x = _b(compatible=["acme,dma8", "acme,dma2"], driver="acme_dma", **{"class": "dma", "fields": [
+            {"name": "res", "type": "res"}, {"name": "channels", "type": "u8", "by-compatible": {"acme,dma8": 8, "acme,dma2": 2}},
+            {"name": "rows", "type": "children", "fields": [{"name": "n", "type": "u8", "by-compatible": {"acme,dma8": 1, "acme,dma2": 0}}]}]})
+        board = ('dma0: dma@40007000 { compatible = "acme,dma2", "acme,dma8"; reg = <0x40007000 0x1000>; clocks = <&clkc 7>; r { }; };'
+                 'dma1: dma@40008000 { compatible = "acme,new", "acme,dma8"; reg = <0x40008000 0x1000>; clocks = <&clkc 8>; };')
+
+        def run(roots):
+            bindings = load_bindings(roots, CLASSES)
+            self.assertIn('uint8_t channels;                   /* by compatible: "acme,dma8" 8, "acme,dma2" 2',
+                          emit_dtcfg(bindings['acme,dma2']))
+            return generate(('', '', board), bindings=bindings)[1]['devicetree_generated.c'], bindings['acme,dma2']['_id']
+        c, number = with_bindings({'dma/acme_dma': pl08x}, run)
+        self.assertEqual(re.findall(r'\.channels = (\w+)', c), ['2u', '8u'])
+        self.assertEqual(re.findall(r'\{ \.n = (\w+) }', c), ['0u'])
+        pl08x['compatible'].append('acme,dma4')                     # a further variant is no other layout
+        pl08x['fields'][1]['by-compatible']['acme,dma4'] = 4
+        pl08x['fields'][2]['fields'][0]['by-compatible']['acme,dma4'] = 0
+        self.assertEqual(with_bindings({'dma/acme_dma': pl08x}, run)[1], number)
+
+    def test_levels_of_the_interrupt_controllers(self):
+        rest = ' reg = <0xe000e100 0xc00>; interrupt-controller; #interrupt-cells = <%d>; '
+        old = CTRL + '\n        interrupt-controller; #interrupt-cells = <2>; ' + BITS
+        for new, bits, levels in (('compatible = "arm,v6m-nvic";' + rest % 2, 2, 4),
+                                  ('compatible = "arm,v6m-nvic";' + rest % 2 + 'arm,num-irq-priority-bits = <2>;', 2, 4),
+                                  ('compatible = "arm,v7m-nvic";' + rest % 1 + 'arm,num-irq-priority-bits = <4>;', 4, 16),
+                                  ('compatible = "riscv,plic0";' + rest % 1 + 'riscv,ndev = <31>; riscv,max-priority = <7>;', None, 7),
+                                  ('compatible = "x,plic", "sifive,plic-1.0.0";' + rest % 2 + 'riscv,max-priority = <31>;', None, 31),
+                                  ('compatible = "kw,sim-intc";' + rest % 2 + 'arm,num-irq-priority-bits = <2>;', None, 4)):
+            with self.subTest(new):
+                one = '= <1>' in new.replace('max-priority', '')
+                # a line without a priority: the least urgent level
+                gen, outs = generate(('', '', ''), swap=(old, new)) if not one else self.one_cell(old, new)
+                facts = dict(re.findall(r'#define KW_DT_IRQ_(\w+) +(\S+)', outs['devicetree_facts.h']))
+                self.assertEqual(facts.get('PRIO_BITS'), None if bits is None else str(bits))
+                self.assertEqual(facts['PRIO_LEVELS'], str(levels))
+                self.assertEqual(facts['PRIO_MIN'], str(levels - 1) if one else '2')
+                self.assertIn('kw_irq_prio[KW_DT_NUM_IRQS] = { 0, %s };' % facts['PRIO_MIN'], outs['devicetree_generated.c'])
+
+    def one_cell(self, old, new):
+        text = (BOARD % ('', '', '')).replace(old, new).replace('interrupts = <1 2>', 'interrupts = <1>')
+        gen = Generator(parse_text(HEAD + text, 't.dts'), BINDINGS, CLASSES).run()
+        return gen, emit(gen, 't.dts')
+
+    def test_priority_default(self):
+        text = I2C.replace('interrupts = <3 2>', 'interrupts = <3>')
+        one = ('#interrupt-cells = <2>;', '#interrupt-cells = <1>;')
+        board = BOARD.replace('interrupts = <1 2>', 'interrupts = <1>').replace(*one) % ('', '', text % '')
+        gen = Generator(parse_text(HEAD + board, 't.dts'), BINDINGS, CLASSES, irq_prio_default=5).run()
+        self.assertIn('kw_irq_prio[KW_DT_NUM_IRQS] = { 0, 5, 0, 5 };', emit(gen, 't.dts')['devicetree_generated.c'])
+
+    def test_line_of_hardware_without_a_driver(self):
+        """Counted, in the table without a device, and named in the facts for the code of the chip."""
+        outs = generate(('', '', GPIO + IPI % 'interrupts = <31 7>;'))[1]
+        facts = dict(re.findall(r'#define KW_DT_(\w+) +(\S+)', outs['devicetree_facts.h']))
+        self.assertEqual({k: facts[k] for k in ('NUM_IRQS', 'NUM_HW_IRQS', 'GPIO_IRQ', 'GPIO_IRQ_PRIO', 'GPIO_REG_BASE', 'IPI_IRQ')},
+                         {'NUM_IRQS': '13', 'NUM_HW_IRQS': '1', 'GPIO_IRQ': '12', 'GPIO_IRQ_PRIO': '2', 'GPIO_REG_BASE': '0x4000c000', 'IPI_IRQ': '31'})
+        self.assertRegex(outs['devicetree_generated.c'], r'KW_IRQ_NO_DEVICE, +/\* 12 \*/\n};')
+        self.assertIn('/soc/gpio@4000c000', outs['devicetree_report.txt'])
+
+    def test_devices_of_a_class(self):
+        def counts(**kw):
+            h = generate(('chosen { stdout-path = &uart0; };', '', I2C % '' + DMA % ''), **kw)[1]['devicetree_generated.h']
+            return dict(re.findall(r'#define KW_DT_CLASS_(\w+) +(\d+)', h))
+        full = counts(modules=['pl080'])                                # a device that waits for its driver counts
+        self.assertEqual(sorted(full), sorted(c.upper() for c in CLASSES))
+        self.assertEqual({k for k, v in full.items() if v == '1'}, {'CLOCK', 'SERIAL', 'I2C', 'DMA'})
+        gen = Generator(parse_files([]), BINDINGS, CLASSES).run()
+        h = emit(gen, 'no board file')['devicetree_generated.h']
+        self.assertEqual(set(re.findall(r'#define KW_DT_CLASS_\w+ +(\d+)', h)), {'0'})
+
+    def test_a_firmware_without_the_driver_model(self):
+        """It keeps the plain numbers of the board: nothing that needs kw/device.h stands outside of the condition."""
+        outs = generate(('chosen { stdout-path = &uart0; };', '', SPI % A))[1]
+        c, h = outs['devicetree_generated.c'], outs['devicetree_generated.h']
+        code = [x for x in c.split('\n') if x and not x.startswith(('/*', ' *'))]
+        self.assertEqual(code[:2] + code[-1:], ['#include "devicetree_generated.h"', '#if KW_CFG_DRIVER_MODEL', '#endif /* KW_CFG_DRIVER_MODEL */'])
+        outside = h[:h.index('#if KW_CFG_DRIVER_MODEL\n')] + h[h.index('#endif /* KW_CFG_DRIVER_MODEL */'):]
+        self.assertEqual(re.findall(r'#include (.*)', outside), ['"devicetree_facts.h"', '"kw/class.h"'])
+        self.assertNotIn('kw_', outside)
+        self.assertEqual(sorted(re.findall(r'#define KW_DT_(\w+)', outside)), [
+            'CLKC_REG_BASE', 'CLKC_REG_SIZE', 'SPI0_IRQ', 'SPI0_REG_BASE', 'SPI0_REG_SIZE', 'UART0_IRQ', 'UART0_REG_BASE', 'UART0_REG_SIZE'])
+
+    def test_data_of_a_loadable_driver_is_aligned(self):
+        spmi = 'sp: spmi@40009000 { compatible = "kw,placeholder-spmi"; reg = <0x40009000 0x1000>; interrupts = <9 2>; clocks = <&clkc 9>; };'
+        c = generate(('', '', spmi), modules=['xspmi'])[1]['devicetree_generated.c']
+        self.assertIn('static uintptr_t sp_data[KW_DT_DATA_WORDS_XSPMI] __attribute__((aligned(KW_DEV_DATA_ALIGN)));', c)
+
+    def test_a_synthetic_device_may_be_the_console(self):
+        parts = ('chosen { stdout-path = &t; };', '', 't: t { compatible = "kw,test-any"; interrupts = <5 2>; };')
+        gen, _ = generate(parts)
+        self.assertEqual([d.ident for d in gen.devices if d.early], ['t'])
+
+    def test_a_disabled_node_without_compatible_is_reported(self):
+        gen, outs = generate(('', '', 'x { status = "disabled"; };'))
+        self.assertIn(['/soc/x', 'status = "disabled"'], json.loads(outs['devicetree_generated.json'])['left_out'])
+
+
+class Bindings(unittest.TestCase):
+    def test_id_function(self):
+        self.assertEqual(id32(b''), 0x42C4B0E3)         # SHA-256 of nothing: e3 b0 c4 42 ...
+        self.assertEqual(id32(b'abc'), 0xBF1678BA)      # ba 78 16 bf ... (FIPS 180-2 example)
+        b = BINDINGS['snps,dw-mshc']
+        self.assertEqual(b['_id'], id32(b'kwdev\0' + id_text(b).encode()))
+
+    def test_ids_follow_the_layout(self):
+        row = lambda typ: [{"name": "t", "type": "children", "fields": [{"name": "a", "type": typ, "const": 1}]}]
+        variants = [[{"name": "a", "type": "u8", "const": 1}, {"name": "b", "type": "u8", "const": 2}],
+                    [{"name": "b", "type": "u8", "const": 2}, {"name": "a", "type": "u8", "const": 1}],
+                    [{"name": "a", "type": "u16", "const": 1}, {"name": "b", "type": "u8", "const": 2}], row("u8"), row("u16")]
+        ids = [with_bindings({'serial/thing': _b(fields=f)}, lambda roots: load_bindings(roots, CLASSES)['acme,thing']['_id']) for f in variants]
+        self.assertEqual(len(set(ids)), 5)      # member order, member type and the type of a row member each change the id
+
+    def test_the_id_of_the_specification(self):
+        """The text that the id is made of is binary interface: this binding has had the id 0x931fd51a from the beginning."""
+        b = {"compatible": "snps,dw-mshc", "driver": "dw_mshc", "class": "mmc", "fields": [
+            {"name": "res", "type": "res", "clock": "biu"}, {"name": "clk_ciu", "type": "clk", "clock": "ciu"},
+            {"name": "dma", "type": "dev", "phandles": "dmas", "entry": "rx-tx", "class": "dma", "optional": True},
+            {"name": "max_hz", "type": "u32", "prop": "max-frequency"}, {"name": "fifo_depth", "type": "u16", "prop": "fifo-depth"},
+            {"name": "dma_req", "type": "u8", "phandles": "dmas", "entry": "rx-tx", "cell": 0},
+            {"name": "bus_width", "type": "u8", "prop": "bus-width"},
+            {"name": "flags", "type": "flags", "width": "u8", "bits": [["non-removable", "NONREMOVABLE"], ["cap-mmc-highspeed", "HS"]]}]}
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, 'mmc'))
+            with open(os.path.join(d, 'mmc', 'dw_mshc.json'), 'w', encoding='utf-8') as f:
+                json.dump(b, f)
+            self.assertEqual(load_bindings([d], CLASSES)['snps,dw-mshc']['_id'], 0x931FD51A)
+
+    def test_ids_that_cannot_be_used(self):
+        for value, pattern in ((0, 'the id of driver "thing2?" is 0: change one field name'),
+                               (5, 'drivers "thing" and "thing2" both give 0x00000005: change one field name')):
+            def run(roots):
+                with mock.patch('kwdt.binding.id32', return_value=value), self.assertRaisesRegex(DtError, pattern):
+                    load_bindings(roots[-1:], CLASSES)
+            with_bindings({'serial/thing': _b(), 'serial/thing2': _b(compatible="acme,thing2", driver="thing2")}, run)
+
+    def test_no_padding_between_members(self):
+        size = {'uint32_t': 4, 'int32_t': 4, 'uint16_t': 2, 'int16_t': 2, 'uint8_t': 1, 'int8_t': 1}
+        for b in {id(b): b for b in BINDINGS.values() if b['driver']}.values():
+            for members in [b['_members']] + [m['_row'] for m in b['_members'] if m['_kind'] == 'children']:
+                sizes = [size.get(m['_ctype'], 8) for m in members]
+                self.assertEqual(sizes, sorted(sizes, reverse=True), b['driver'])
+            self.assertIn('kw_drv_%s;' % b['driver'], emit_dtcfg(b))
+
+    def test_output_is_deterministic(self):
+        self.assertEqual(generate(('', '', I2C % ''))[1], generate(('', '', I2C % ''))[1])
+
+    def test_write_if_changed(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, 'x.h')
+            self.assertTrue(write_if_changed(p, 'a\n'))
+            t = os.stat(p).st_mtime_ns
+            self.assertFalse(write_if_changed(p, 'a\n'))
+            self.assertEqual(os.stat(p).st_mtime_ns, t)
+            self.assertTrue(write_if_changed(p, 'b\n'))
+            self.assertEqual(os.listdir(d), ['x.h'])    # no temporary file is left
+        finally:
+            shutil.rmtree(d)
+
+
+if __name__ == '__main__':
+    if '--list' in sys.argv:
+        print('\n\n'.join(listing()))
+    else:
+        unittest.main()

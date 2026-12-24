@@ -1,0 +1,62 @@
+/*
+ * The chip that scripts/kwemu simulates: Cortex-M0 cores with an NVIC, a console and a register block for several
+ * cores. The addresses are those of scripts/kwemu/devices.py; the test programs of the simulator attach the devices
+ * there. kw_soc.h has the same registers for the C code.
+ */
+#include "armv6-m.dtsi"
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		kw,rom = &rom;
+		kw,code-ram = &code_ram;
+		kw,data-ram = &data_ram;
+		kw,loader-ram-size = <0x4000>;
+		kw,irq-lines = <32>;
+	};
+
+	rom: rom@0 {
+		reg = <0x00000000 0x4000>;		/* 16 KB, holds the boot code of the chip */
+	};
+
+	code_ram: memory@10000000 {
+		device_type = "memory";
+		reg = <0x10000000 0x20000>;		/* 128 KB: code */
+	};
+
+	data_ram: memory@20000000 {
+		device_type = "memory";
+		reg = <0x20000000 0x10000>;		/* 64 KB: read-write data */
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 { compatible = "arm,cortex-m0"; reg = <0>; };
+		cpu1: cpu@1 { compatible = "arm,cortex-m0"; reg = <1>; };
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* +0 writes a character, +4 ends the run with an exit code. */
+		emu_console: console@40000000 {
+			compatible = "kw,emu-console";
+			reg = <0x40000000 0x8>;
+		};
+
+		/* +0 number of the reading core, +4 number of cores, +8 write 1 << core: pend the line there.
+		 * Inter-processor interrupt: used by the architecture layer, no driver. Least urgent line. */
+		ipi: ipi@40001000 {
+			compatible = "kw,emu-smp";
+			reg = <0x40001000 0xc>;
+			interrupts = <31 3>;
+		};
+	};
+};

@@ -1,0 +1,8 @@
+# Export manifest of drivers/core/kw_dma_map.c. Only for images with KW_CFG_DMA_CACHE_LINE > 4: elsewhere the four calls
+# are inline and a module contains them.
+include kw/dma_map.h
+const KW_CFG_DMA_CACHE_LINE                     # compiled into modules
+kw_dma_map
+kw_dma_unmap
+kw_dma_sync_for_device
+kw_dma_sync_for_cpu

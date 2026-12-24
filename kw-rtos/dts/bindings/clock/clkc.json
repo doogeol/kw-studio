@@ -1,0 +1,11 @@
+{
+  "doc": "PLACEHOLDER clock controller: the real IP is not known",
+  "compatible": "kw,placeholder-clkc",
+  "driver": "clkc",
+  "class": "clock",
+  "sources": ["clock/clkc.c"],
+  "cells": {"clock": 1},
+  "fields": [
+    {"name": "res", "type": "res"}
+  ]
+}

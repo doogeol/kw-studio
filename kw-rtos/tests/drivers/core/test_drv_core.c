@@ -1,0 +1,982 @@
+/* Host test of the driver model: driver core, register library, simulated bus, interrupts, waits, DMA mappings, loadable
+ * drivers, power management. One host thread, virtual time: every run is the same. It brings the small drivers of the
+ * bindings beside it, so it is their source file, too. */
+#include <stdio.h>
+#include <string.h>
+#include "kw/kw.h"
+#include "kw/class.h"
+#include "kw/dma_map.h"
+#include "kw/drv_arch.h"
+#include "devicetree_generated.h"
+#include "kw/dtcfg/rtcons.h"
+#include "kw/dtcfg/rtmod.h"
+#include "kw/dtcfg/rtbad.h"
+#include "kw/dtcfg/rtline.h"
+#include "kw/dtcfg/rttab.h"
+#include "busmaster_model.h"
+#include "regtest.h"
+#include "regtest_model.h"
+#include "kw_sim_bus.h"
+#include "kw_stub_kernel.h"
+
+static int checks, failures;
+#define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+/* ---- rtcons: built-in driver without hardware; needs another device --------- */
+static int cons_inits, cons_probed, aon_probed, cons_init_error, cons_probe_error, cons_open_error;
+static int cons_init(void) { cons_inits++; return cons_init_error; }
+static int cons_probe(const struct kw_device *dev) { if (dev == &kw_dev_aon) aon_probed++; else cons_probed++; return cons_probe_error; }
+static int cons_open(struct kw_ofile *f) { (void)f; return cons_open_error; }
+const struct kw_driver kw_drv_rtcons = {
+    .init = cons_init, .open = cons_open, .close = kw_drv_open_ok,
+    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
+    .probe = cons_probe,
+};
+
+/* ---- rttab: arrays and rows in the configuration; no probe ------------------- */
+const struct kw_driver kw_drv_rttab = {
+    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
+    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
+};
+
+/* ---- rtmod: a driver that arrives at run time (as a module would) ----------- */
+struct rtmod_data { struct kw_drv_wait wait; uint32_t irqs; };
+_Static_assert(sizeof(struct rtmod_data) <= KW_DT_DATA_WORDS_RTMOD * sizeof(uintptr_t),
+               "rtmod: raise data-words in dts/bindings/test/rtmod.json");
+static int rtmod_inits, rtmod_exits, rtmod_probe_error, rtmod_init_error, rtmod_refuse;
+static char pm_log[32];         /* suspend(): lower case, resume(): upper case; a, b, c = dyn0, dyn1, dyn2 */
+static int pm_note(const struct kw_device *dev, char first)
+{
+    char c[2] = { (char)(first + (dev == &kw_dev_dyn0 ? 0 : dev == &kw_dev_dyn1 ? 1 : 2)), 0 };
+
+    if (strlen(pm_log) < sizeof pm_log - 1u)
+        strcat(pm_log, c);
+    return KW_OK;
+}
+
+static int rtmod_init(void) { rtmod_inits++; return rtmod_init_error; }
+static void rtmod_exit(void) { rtmod_exits++; }
+static int rtmod_probe(const struct kw_device *dev)
+{
+    const struct rtmod_cfg *cfg = dev->cfg;
+
+    if (rtmod_probe_error)
+        return rtmod_probe_error;
+    if (kw_reg_read32(cfg->res.base + RT_ID) != RT_ID_VALUE)
+        return KW_ENODEV;
+    kw_reg_write32(cfg->res.base + RT_STATUS, RT_STATUS_DONE | RT_STATUS_ERR);
+    kw_reg_write32(cfg->res.base + RT_CTRL, RT_CTRL_EN | RT_CTRL_IRQ_EN | KW_FIELD_PREP(RT_CTRL_DELAY, 3u));
+    return KW_OK;
+}
+static int rtmod_suspend(const struct kw_device *dev)
+{
+    (void)pm_note(dev, 'a');
+    return rtmod_refuse && dev == &kw_dev_dyn0 ? KW_EBUSY : KW_OK;
+}
+static int rtmod_resume(const struct kw_device *dev)
+{
+    (void)pm_note(dev, 'A');
+    return rtmod_probe(dev);
+}
+static void rtmod_remove(const struct kw_device *dev)
+{
+    const struct rtmod_cfg *cfg = dev->cfg;
+
+    kw_reg_write32(cfg->res.base + RT_CTRL, 0u);
+}
+static int rtmod_isr(const struct kw_device *dev)
+{
+    const struct rtmod_cfg *cfg = dev->cfg;
+    struct rtmod_data *d = dev->data;
+    uint32_t st = kw_reg_read32(cfg->res.base + RT_STATUS) & (RT_STATUS_DONE | RT_STATUS_ERR);
+
+    if (st == 0u)
+        return 0;
+    kw_reg_write32(cfg->res.base + RT_STATUS, st);
+    d->irqs++;
+    kw_drv_wake(&d->wait);
+    return 1;
+}
+static int rtmod_run(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_us)
+{
+    const struct rtmod_cfg *cfg = dev->cfg;
+    struct rtmod_data *d = dev->data;
+
+    (void)ctrl;
+    kw_drv_wait_prepare(&d->wait, dev);
+    kw_reg_set32(cfg->res.base + RT_CTRL, RT_CTRL_START);
+    return kw_drv_wait(&d->wait, dev, rtmod_isr, timeout_us);
+}
+static const struct kw_test_ops rtmod_ops = { rtmod_run };
+static const struct kw_driver rtmod_drv = {
+    .init = rtmod_init, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
+    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
+    .exit = rtmod_exit, .probe = rtmod_probe, .remove = rtmod_remove, .suspend = rtmod_suspend, .resume = rtmod_resume, .isr = rtmod_isr,
+    .class_ops = &rtmod_ops,
+};
+
+/* ---- rtbad: a broken driver; its handler never finds the cause of the interrupt ---- */
+static int rtbad_probe(const struct kw_device *dev)
+{
+    const struct rtbad_cfg *cfg = dev->cfg;
+
+    kw_reg_write32(cfg->res.base + RT_CTRL, RT_CTRL_EN | RT_CTRL_IRQ_EN | KW_FIELD_PREP(RT_CTRL_DELAY, 1u));
+    return KW_OK;
+}
+static int rtbad_suspend(const struct kw_device *dev) { return pm_note(dev, 'a'); }
+static int rtbad_resume(const struct kw_device *dev) { return pm_note(dev, 'A'); }
+static uint32_t rtbad_isrs;
+static int rtbad_isr(const struct kw_device *dev) { (void)dev; rtbad_isrs++; return 0; }
+static const struct kw_driver rtbad_drv = {
+    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
+    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
+    .probe = rtbad_probe, .suspend = rtbad_suspend, .resume = rtbad_resume, .isr = rtbad_isr,
+};
+
+/* ---- rtline: a device whose interrupt line the interrupt controller does not have ---- */
+static const struct kw_driver rtline_drv = {
+    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
+    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
+    .isr = rtbad_isr,
+};
+
+/* ---- the simulated world ------------------------------------------------------ */
+static struct regtest_model m0, m1, m2, m3, m4, m5;
+static struct busmaster_model bm;
+static const struct kw_sim_region r0 = { KW_DT_RT0_REG_BASE, KW_DT_RT0_REG_SIZE, &regtest_model_ops, &m0, "rt0" };
+static const struct kw_sim_region r1 = { KW_DT_RT1_REG_BASE, KW_DT_RT1_REG_SIZE, &regtest_model_ops, &m1, "rt1" };
+static const struct kw_sim_region r2 = { KW_DT_RT2_REG_BASE, KW_DT_RT2_REG_SIZE, &regtest_model_ops, &m2, "rt2" };
+static const struct kw_sim_region rb = { KW_DT_BM0_REG_BASE, KW_DT_BM0_REG_SIZE, &busmaster_model_ops, &bm, "bm0" };
+static const struct kw_sim_region r3 = { KW_DT_DYN0_REG_BASE, KW_DT_DYN0_REG_SIZE, &regtest_model_ops, &m3, "dyn0" };
+static const struct kw_sim_region r4 = { KW_DT_DYN1_REG_BASE, KW_DT_DYN1_REG_SIZE, &regtest_model_ops, &m4, "dyn1" };
+static const struct kw_sim_region r5 = { KW_DT_DYN2_REG_BASE, KW_DT_DYN2_REG_SIZE, &regtest_model_ops, &m5, "dyn2" };
+
+static void model(struct regtest_model *m, uint32_t line)
+{
+    struct kw_sim_model_cfg cfg = { .irq = { line } };
+
+    regtest_model_init(m, &kw_sim_host_env, &cfg);
+}
+
+/* Power-on state of everything: models, bus, kernel stand-in, device states. */
+static void world_reset(void)
+{
+    struct kw_sim_model_cfg bcfg = { .irq = { KW_DT_BM0_IRQ } };
+    uint32_t i;
+
+    kw_sim_bus_reset();
+    kw_stub_reset();
+    for (i = 0; i < KW_DT_NUM_DEVICES; i++)
+        memset(kw_devices[i]->state, 0, sizeof(struct kw_devstate));
+    for (i = 0; i < KW_DT_NUM_UNBOUND; i++)
+        kw_unbound[i].dev->drv = NULL;
+    memset(kw_dev_rt0.data, 0, sizeof(struct regtest_data));
+    memset(kw_dev_rt1.data, 0, sizeof(struct regtest_data));
+    memset(kw_dev_rt2.data, 0, sizeof(struct regtest_data));
+    memset(kw_dev_dyn0.data, 0, KW_DT_DATA_WORDS_RTMOD * sizeof(uintptr_t));
+    memset(kw_dev_dyn2.data, 0, KW_DT_DATA_WORDS_RTMOD * sizeof(uintptr_t));
+    model(&m0, KW_DT_RT0_IRQ);
+    model(&m1, KW_DT_RT1_IRQ);
+    model(&m2, KW_DT_RT2_IRQ);
+    busmaster_model_init(&bm, &kw_sim_host_env, &bcfg);
+    model(&m3, KW_DT_DYN0_IRQ);
+    model(&m4, KW_DT_DYN1_IRQ);
+    model(&m5, KW_DT_DYN2_IRQ);
+    regtest_model_kill(&m1);                        /* rt1: something else answers at that address */
+    CHECK(kw_sim_bus_map(&r0) == KW_OK && kw_sim_bus_map(&r1) == KW_OK && kw_sim_bus_map(&r2) == KW_OK);
+    CHECK(kw_sim_bus_map(&rb) == KW_OK);
+    CHECK(kw_sim_bus_map(&r3) == KW_OK && kw_sim_bus_map(&r4) == KW_OK && kw_sim_bus_map(&r5) == KW_OK);
+    cons_init_error = 0; cons_probe_error = 0; cons_open_error = 0; rtmod_init_error = 0; rtmod_refuse = 0; pm_log[0] = 0;
+    cons_inits = 0; cons_probed = 0; aon_probed = 0; rtmod_inits = 0; rtmod_exits = 0; rtmod_probe_error = 0; rtbad_isrs = 0;
+    kw_drv_irq_missed = 0; kw_irq_spurious = 0;
+#if KW_CFG_DRIVER_DEBUG
+    kw_dev_unready_calls = 0;
+#endif
+}
+
+/* Class calls to devices that were not ready since the last look (KW_CFG_DRIVER_DEBUG). */
+static uint32_t unready(void)
+{
+#if KW_CFG_DRIVER_DEBUG
+    uint32_t n = kw_dev_unready_calls;
+
+    kw_dev_unready_calls = 0;
+    return n;
+#else
+    return 0xFFFFFFFFu;
+#endif
+}
+#define UNREADY(n) (unready() == (n) || !KW_CFG_DRIVER_DEBUG)
+
+static struct regtest_data *rt0_data(void) { return kw_dev_rt0.data; }
+static uintptr_t rt0_base(void) { return ((const struct regtest_cfg *)kw_dev_rt0.cfg)->res.base; }
+static void set_delay(uint32_t d) { KW_REG_FIELD_SET32(rt0_base() + RT_CTRL, RT_CTRL_DELAY, d); }
+
+/* The test board has hardware without a driver that owns a line (the bus master, "driver": null),
+ * so the dispatch asks the hook of the SoC before it masks a line that no device handler served. */
+static uint32_t soc_irqs;
+static uint32_t soc_shares = 0xFFFFFFFFu;       /* a line of a device that hardware of the SoC uses, too */
+int kw_soc_irq(uint32_t line)
+{
+    if (line == soc_shares) {
+        soc_irqs++;
+        return 1;
+    }
+    if (line != KW_DT_BM0_IRQ)
+        return 0;                   /* not ours: the core masks and counts it */
+    kw_reg_write32(KW_DT_BM0_REG_BASE + BM_STATUS, kw_reg_read32(KW_DT_BM0_REG_BASE + BM_STATUS));
+    soc_irqs++;
+    return 1;
+}
+
+/* ---- 1: the whole life of the devices ------------------------------------------ */
+static void test_life(void)
+{
+    static const struct kw_sim_region overlap = { 0x1010u, 0x20u, &regtest_model_ops, &m0, "x" };
+    static const struct kw_sim_region in_dma_window = { 0x80000000u, 0x20u, &regtest_model_ops, &m0, "y" };
+    static KW_DMA_BUF(buf, 64);
+    static struct kw_driver broken;
+    struct kw_ofile f, g;
+    uint32_t words[2] = { 0x11223344u, 0xAABBCCDDu }, back[2] = { 0, 0 }, i, sum = 0, isrs;
+    uint64_t t0;
+    uint32_t bus = 0;
+
+    world_reset();
+    CHECK(kw_sim_bus_map(&overlap) == KW_EEXIST && kw_sim_bus_map(&in_dma_window) == KW_EEXIST);
+
+    /* boot context: only the early device is probed; a wait polls; no handler runs */
+    CHECK(kw_dev_init(0) == 0 && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_state(&kw_dev_rt1) == KW_DEV_UNBOUND);
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && rt0_data()->irqs == 1 && kw_stub_isr_count() == 0);
+    CHECK(kw_sim_time_us() >= 300 && kw_sim_time_us() < 400);
+    kw_stub_start();
+    CHECK(kw_dev_init(1) == 0);                     /* rt1 is "not there": not a failure */
+    CHECK(kw_dev_state(&kw_dev_rt1) == KW_DEV_FAILED && kw_dev_error(&kw_dev_rt1) == KW_ENODEV);
+    CHECK(kw_dev_state(&kw_dev_cons) == KW_DEV_FAILED && kw_dev_error(&kw_dev_cons) == KW_ENODEV && cons_probed == 0);
+    CHECK(kw_dev_is_ready(&kw_dev_rt2) && kw_dev_is_ready(&kw_dev_aon) && aon_probed == 1 && kw_dev_is_ready(&kw_dev_tab0));
+    CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_dyn0.drv == NULL);
+    CHECK(kw_dev_init(1) == 0 && kw_sim_violations == 0);
+    CHECK(cons_inits == 1 && aon_probed == 1);      /* one init() for two devices, and nothing again in a second round */
+
+    /* names */
+    CHECK(kw_dev_find("rt0") == &kw_dev_rt0 && kw_dev_find("rt") == NULL && kw_dev_find("rt00") == NULL);
+    CHECK(kw_dev_find_class("rt0", KW_CLASS_TEST) == &kw_dev_rt0 && kw_dev_find_class("rt0", KW_CLASS_SERIAL) == NULL);
+    CHECK(KW_DT_CONSOLE == &kw_dev_rt0 && KW_DT_ALIAS_DYN0 == &kw_dev_dyn0);
+
+    /* file operations */
+    CHECK(kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK && kw_dev_rt0.state->refs == 1);
+    CHECK(kw_dev_write(&f, words, 8) == 8 && kw_dev_read(&f, back, 8) == 8 && memcmp(words, back, 8) == 0);
+    CHECK(kw_dev_ioctl(&f, KW_IO('t', 1), NULL) == KW_ENOTSUP);
+    CHECK(kw_dev_close(&f) == KW_OK && kw_dev_rt0.state->refs == 0 && kw_dev_read(&f, back, 8) == KW_EINVAL);
+    CHECK(kw_dev_close(&f) == KW_EINVAL && kw_dev_open(&kw_dev_rt1, &f, 0) == KW_ENODEV);
+    CHECK(KW_IOC_DIR(KW_IOWR('U', 7, uint32_t)) == 3 && KW_IOC_SIZE(KW_IOWR('U', 7, uint32_t)) == 4 &&
+          KW_IOC_GROUP(KW_IOWR('U', 7, uint32_t)) == 'U' && KW_IOC_NR(KW_IOWR('U', 7, uint32_t)) == 7);
+
+    /* a class call that blocks until the interrupt handler wakes it; time passes in ticks */
+    t0 = kw_sim_time_us();
+    isrs = kw_stub_isr_count();
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && rt0_data()->irqs == 2 && kw_stub_isr_count() == isrs + 1);
+    CHECK(kw_sim_time_us() - t0 == 1000 && kw_drv_irq_missed == 0);
+    /* time-out: the driver stops the operation, so nothing arrives late */
+    set_delay(50);
+    t0 = kw_sim_time_us();
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 1000) == KW_ETIMEOUT && kw_sim_time_us() - t0 >= 1000);
+    kw_sim_time_advance(10000);
+    CHECK(rt0_data()->irqs == 2 && regtest_model_reg(&m0, RT_STATUS) == 0 && kw_sim_irq_level(KW_DT_RT0_IRQ) == 0);
+    set_delay(3);
+    /* the interrupt line is masked behind the driver's back: the wait still ends correctly */
+    kw_arch_irq_disable(KW_DT_RT0_IRQ);
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 5000) == KW_OK && kw_drv_irq_missed == 1);
+    CHECK(kw_arch_irq_enable(KW_DT_RT0_IRQ, 1) == KW_OK);
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 5000) == KW_OK && kw_drv_irq_missed == 1 && kw_sim_violations == 0);
+
+    /* DMA: the device writes memory the driver mapped; the CPU sees nothing before unmap */
+    CHECK(kw_dma_map(buf + 1, 64, KW_DMA_FROM_DEVICE, &bus) == KW_EINVAL && kw_dma_map(buf, 0, KW_DMA_FROM_DEVICE, &bus) == KW_EINVAL);
+    CHECK(kw_sim_violations == 0 && kw_sim_dma_live() == 0);    /* an ordinary answer: the driver takes its bounce buffer */
+    memset(buf, 0, 64);
+    CHECK(kw_dma_map(buf, 64, KW_DMA_FROM_DEVICE, &bus) == KW_OK && (bus & (KW_DMA_ALIGN - 1u)) == 0 && kw_sim_dma_live() == 1);
+    kw_reg_write32(rt0_base() + RT_DMA_ADDR, bus);
+    CHECK(kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_RX, 10000) == KW_OK);
+    CHECK(buf[0] == 0xDD && buf[63] == 0xDD);       /* reading before unmap shows poison, as a stale cache would */
+    kw_dma_unmap(buf, 64, KW_DMA_FROM_DEVICE, bus);
+    CHECK(buf[0] == 0x40 && buf[63] == 0x7F && kw_sim_violations == 0 && kw_sim_dma_live() == 0);
+    for (i = 0; i < 64; i++) {
+        buf[i] = (uint8_t)i;
+        sum += i;
+    }
+    CHECK(kw_dma_map(buf, 64, KW_DMA_TO_DEVICE, &bus) == KW_OK);
+    buf[0] = 99;                                    /* too late: the device sees the content at map time */
+    kw_reg_write32(rt0_base() + RT_DMA_ADDR, bus);
+    CHECK(kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_TX, 10000) == KW_OK && kw_reg_read32(rt0_base() + RT_SUM) == sum);
+    CHECK(kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_RX, 10000) == KW_EIO);   /* wrong direction */
+    CHECK(kw_sim_violations == 1 && kw_reg_read32(rt0_base() + RT_STATUS) == 0);
+    kw_dma_unmap(buf, 64, KW_DMA_TO_DEVICE, bus);
+    CHECK(kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_TX, 10000) == KW_EIO);   /* use after unmap */
+    CHECK(kw_sim_violations == 2);
+    kw_dma_unmap(buf, 64, KW_DMA_TO_DEVICE, bus);                       /* unmapped twice */
+    CHECK(kw_sim_violations == 3);
+    kw_sim_violations = 0;
+
+    /* access checks of the bus, and the model's own checks. A class call to a ready device is not counted. */
+    CHECK(UNREADY(0));
+    CHECK(kw_reg_read16(rt0_base() + RT_CFG16 + 1) == 0xFFFF && kw_sim_violations == 1);    /* misaligned */
+    CHECK(kw_reg_read32(rt0_base() + 0x1E) == 0xFFFFFFFFu && kw_sim_violations == 2);       /* runs past the region */
+    CHECK(kw_reg_read32(0x9000u) == 0xFFFFFFFFu && kw_sim_violations == 3);                 /* nothing there */
+    kw_reg_write32(rt0_base() + RT_ID, 0);                                                  /* read-only register */
+    CHECK(kw_sim_violations == 4 && strstr(kw_sim_last_violation(), "read-only register") != NULL);
+    /* the register file of the model: what the table of a model catches by itself */
+    CHECK(kw_reg_read8(rt0_base() + 0x1C) == 0xFF && kw_sim_violations == 5);               /* no register at this offset */
+    CHECK(kw_reg_read16(rt0_base() + RT_CTRL) == 0xFFFF && kw_sim_violations == 6);         /* a 32-bit register read with 16 bits */
+    kw_reg_write8(rt0_base() + RT_CFG16, 1);                                                /* a 16-bit register written with 8 bits */
+    CHECK(kw_sim_violations == 7 && kw_reg_read16(rt0_base() + RT_CFG16) == 0);
+    kw_reg_set32(rt0_base() + RT_CTRL, KW_BIT(31));                                         /* a reserved bit */
+    CHECK(kw_sim_violations == 8 && strstr(kw_sim_last_violation(), "reserved bit") != NULL);
+    CHECK((kw_reg_read32(rt0_base() + RT_CTRL) & KW_BIT(31)) == 0u);                        /* and it did not stick */
+    kw_sim_violations = 4;
+    kw_reg_write16(rt0_base() + RT_CFG16, 0xBEEF);
+    kw_reg_write8(rt0_base() + RT_CFG8, 0x5A);
+    CHECK(kw_reg_read16(rt0_base() + RT_CFG16) == 0xBEEF && kw_reg_read8(rt0_base() + RT_CFG8) == 0x5A);
+    kw_reg_update16(rt0_base() + RT_CFG16, 0x00F0, 0x0050);
+    kw_reg_set8(rt0_base() + RT_CFG8, 0x80);
+    kw_reg_clear8(rt0_base() + RT_CFG8, 0x02);
+    CHECK(kw_reg_read16(rt0_base() + RT_CFG16) == 0xBE5F && kw_reg_read8(rt0_base() + RT_CFG8) == 0xD8);
+    CHECK(kw_reg_poll8(rt0_base() + RT_BUSY8, 1, 0, 0) == KW_OK && kw_reg_poll16(rt0_base() + RT_CFG16, 0xF, 0xE, 20) == KW_ETIMEOUT);
+    CHECK(m0.starts == 9);
+    CHECK(KW_FIELD_GET(RT_CTRL_DELAY, 0x1234u) == 0x12 && KW_FIELD_PREP(RT_CTRL_DELAY, 0x1FFu) == 0xFF00u &&
+          KW_FIELD_MAX(RT_CTRL_DELAY) == 255 && KW_FIELD_FIT(RT_CTRL_DELAY, 255) && !KW_FIELD_FIT(RT_CTRL_DELAY, 256) &&
+          KW_MASK(31, 0) == 0xFFFFFFFFu && KW_MASK(0, 0) == 1u && KW_MASK(31, 31) == 0x80000000u);
+    CHECK(kw_sim_violations == 4);
+    kw_sim_violations = 0;
+
+    /* loadable drivers: checks at the door */
+    broken = rtmod_drv;
+    broken.ioctl = NULL;
+    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL);            /* mandatory callback missing */
+    broken = rtmod_drv;
+    broken.class_ops = NULL;
+    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL && rtmod_inits == 0);    /* class operation missing */
+    CHECK(kw_driver_register(&rtmod_drv, 0x12345678u) == KW_ENODEV && rtmod_inits == 0);        /* other binding version */
+    CHECK(kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_ENODEV && kw_dev_dyn1.drv == NULL);  /* its provider is not ready */
+    rtmod_probe_error = KW_EIO;
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EIO && rtmod_inits == 1 && rtmod_exits == 1);
+    CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn0) == KW_EIO && kw_dev_dyn0.drv == NULL);
+    rtmod_probe_error = 0;
+    /* bind, use, busy rules, unbind */
+    CHECK(kw_test_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_dyn0.drv == &rtmod_drv);
+    CHECK(kw_dev_is_ready(&kw_dev_dyn2) && (kw_dev_dyn0.state->flags & KW_DEV_F_IRQ));          /* both devices; the core switched the lines on */
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_inits == 2);
+    CHECK(kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK && ((struct rtmod_data *)kw_dev_dyn0.data)->irqs == 1);
+    CHECK(kw_dev_open(&kw_dev_dyn0, &g, 0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY);
+    CHECK(kw_dev_close(&g) == KW_OK && kw_dev_get(&kw_dev_dyn0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY);
+    kw_dev_put(&kw_dev_dyn0);
+    CHECK(kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK);             /* dyn1 needs dyn0 */
+    CHECK(kw_driver_unregister(&rtmod_drv) == KW_EBUSY && kw_dev_is_ready(&kw_dev_dyn0));   /* a bound device needs it */
+    /* interrupt storm: the core finds the handler that serves nothing and shuts its line; nothing hangs */
+    kw_reg_set32(KW_DT_DYN1_REG_BASE + RT_CTRL, RT_CTRL_START);
+    kw_sim_time_advance(1000);
+    CHECK(rtbad_isrs == KW_IRQ_IDLE_LIMIT && kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN1_IRQ);
+    CHECK(kw_sim_violations == 0 && kw_sim_irq_level(KW_DT_DYN1_IRQ) == 1);
+    kw_irq_spurious = 0;
+    CHECK(kw_driver_unregister(&rtbad_drv) == KW_OK && kw_dev_dyn1.drv == NULL);
+    CHECK(kw_driver_unregister(&rtmod_drv) == KW_OK && kw_dev_dyn0.drv == NULL && rtmod_exits == 2);
+    CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && regtest_model_reg(&m3, RT_CTRL) == 0 && kw_driver_unregister(&rtmod_drv) == KW_ENODEV);
+    CHECK(kw_driver_unregister(&kw_drv_regtest) == KW_ENODEV);                      /* a built-in driver cannot be removed */
+    CHECK(kw_sim_irq_level(KW_DT_DYN1_IRQ) == 1);                                   /* still asserted, but nobody listens */
+    kw_irq_dispatch(KW_DT_DYN0_IRQ);                                                /* a device without a driver */
+    kw_irq_dispatch(KW_DT_BM0_IRQ);                                                 /* a line of hardware without a driver: the SoC hook */
+    kw_irq_dispatch(200);                                                           /* a line beyond the table */
+    CHECK(kw_irq_spurious == 2 && kw_irq_spurious_line == 200 && soc_irqs == 1);
+    CHECK(kw_arch_irq_enable(64, 0) == KW_EINVAL);                                  /* the controller has 64 lines */
+    /* an interrupt line the controller does not have: the device fails with the controller's error */
+    CHECK(kw_driver_register(&rtline_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && kw_dev_dyn3.drv == NULL);
+    CHECK(kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_dev_dyn3.state->flags == 0);
+    /* a driver with two devices: one is missing now and is bound by a later register, without a second init() */
+    regtest_model_kill(&m5);
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_inits == 3);
+    CHECK(kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_state(&kw_dev_dyn2) == KW_DEV_FAILED && kw_dev_dyn2.drv == NULL);
+    CHECK(kw_dev_error(&kw_dev_dyn2) == KW_ENODEV);
+    model(&m5, KW_DT_DYN2_IRQ);                                                     /* the hardware is there after all */
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_inits == 3 && kw_dev_is_ready(&kw_dev_dyn2));
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_inits == 3 && rtmod_exits == 2);
+    CHECK(kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && ((struct rtmod_data *)kw_dev_dyn2.data)->irqs == 1);
+
+    /* suspend and resume */
+    CHECK(kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK);
+    set_delay(50);
+    kw_reg_update32(rt0_base() + RT_CTRL, RT_CTRL_START | RT_CTRL_DMA_RX | RT_CTRL_DMA_TX, RT_CTRL_START);
+    CHECK(kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_is_ready(&kw_dev_dyn0));    /* undone */
+    CHECK(kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK);                            /* dyn0 works again after the undo */
+    kw_sim_time_advance(6000);
+    CHECK(kw_pm_suspend() == KW_OK && kw_dev_state(&kw_dev_rt0) == KW_DEV_SUSPENDED && kw_dev_state(&kw_dev_dyn0) == KW_DEV_SUSPENDED);
+    CHECK(kw_dev_state(&kw_dev_rt1) == KW_DEV_FAILED && !(kw_dev_rt0.state->flags & KW_DEV_F_IRQ));
+    /* always on: "aon" by its property, rt2 because aon needs it. It works through its interrupt meanwhile. */
+    CHECK(kw_dev_is_ready(&kw_dev_aon) && kw_dev_is_ready(&kw_dev_rt2) && kw_test_run(&kw_dev_rt2, 0, 10000) == KW_OK && UNREADY(0));
+    CHECK(kw_dev_read(&f, back, 8) == KW_ENODEV && kw_dev_open(&kw_dev_rt0, &g, 0) == KW_ENODEV);
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 1000) == KW_ENODEV && UNREADY(1) && kw_driver_unregister(&rtmod_drv) == KW_EBUSY);
+    CHECK(kw_driver_unregister_range(&rtmod_drv, &rtmod_drv + 1) == KW_EBUSY);                  /* suspended: not now */
+    CHECK(kw_pm_suspend() == KW_OK);                                                /* nothing left to do */
+    CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_is_ready(&kw_dev_dyn0));
+    set_delay(3);
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK);
+    CHECK(kw_dev_write(&f, words, 4) == 4 && kw_dev_read(&f, back, 4) == 4 && kw_dev_close(&f) == KW_OK);
+    /* a provider that does not come back takes its consumer down with it */
+    model(&m4, KW_DT_DYN1_IRQ);                                                     /* power cycle: its old interrupt cause is gone */
+    CHECK(kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK && kw_pm_suspend() == KW_OK);
+    regtest_model_kill(&m3);
+    CHECK(kw_pm_resume() == 2 && kw_dev_state(&kw_dev_dyn0) == KW_DEV_FAILED && kw_dev_state(&kw_dev_dyn1) == KW_DEV_FAILED);
+    CHECK(kw_dev_error(&kw_dev_dyn0) == KW_ENODEV && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_is_ready(&kw_dev_dyn2));
+    /* unloading after that: the consumer first (a failed device is removed like a ready one), then the provider */
+    CHECK(kw_driver_unregister(&rtmod_drv) == KW_EBUSY);                            /* dyn1 is still bound to rtbad and needs dyn0 */
+    CHECK(kw_driver_unregister_range(&rtmod_drv, &rtmod_drv + 1) == KW_EBUSY && kw_dev_dyn0.drv == &rtmod_drv);
+    CHECK(kw_driver_unregister(&rtbad_drv) == KW_OK && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND);
+    CHECK(kw_driver_unregister(&rtmod_drv) == KW_OK && rtmod_exits == 3);
+    CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_state(&kw_dev_dyn2) == KW_DEV_UNBOUND && regtest_model_reg(&m5, RT_CTRL) == 0);
+    CHECK(kw_sim_violations == 0 && kw_sim_dma_live() == 0);
+    if (kw_sim_violations)
+        printf("violation: %s\n", kw_sim_last_violation());
+}
+
+/* ---- 1b: a module goes: every driver object of an address range --------------------- */
+static struct { struct kw_driver bad, mod; } image;     /* two drivers of one "module" */
+
+static void range_remove(const struct kw_device *dev)
+{
+    (void)pm_note(dev, 'a');
+    if (dev != &kw_dev_dyn1)
+        rtmod_remove(dev);
+    else
+        CHECK(kw_dev_dyn0.drv == &image.mod);   /* what it needs is still bound */
+}
+
+static void test_range(void)
+{
+    const void *lo = &image, *hi = &image + 1;
+    struct kw_ofile f;
+    char order[4] = "";
+    uint32_t i, n = 0;
+
+    world_reset();
+    image.bad = rtbad_drv;
+    image.mod = rtmod_drv;
+    image.bad.remove = image.mod.remove = range_remove;
+    for (i = KW_DT_NUM_DEVICES; i-- > 0u && n < 3u; )   /* the reverse of the probe order */
+        if (kw_devices[i] == &kw_dev_dyn0 || kw_devices[i] == &kw_dev_dyn1 || kw_devices[i] == &kw_dev_dyn2)
+            order[n++] = (char)(kw_devices[i] == &kw_dev_dyn0 ? 'a' : kw_devices[i] == &kw_dev_dyn1 ? 'b' : 'c');
+    (void)kw_dev_init(0);
+    kw_stub_start();
+    (void)kw_dev_init(1);
+    CHECK(kw_driver_unregister_range(lo, hi) == KW_OK);                 /* nothing is bound to the range */
+    CHECK(kw_driver_register(&image.mod, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_register(&image.bad, KW_DT_COMPAT_RTBAD) == KW_OK);
+    /* refused while a device is open: nothing changes, also not for the devices that are free */
+    CHECK(kw_dev_open(&kw_dev_dyn2, &f, 0) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_EBUSY);
+    CHECK(kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_is_ready(&kw_dev_dyn1) && kw_dev_is_ready(&kw_dev_dyn2) && rtmod_exits == 0);
+    CHECK(kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && kw_dev_close(&f) == KW_OK);
+    /* a range that covers only the provider is refused, because dyn1 (another driver) needs dyn0 */
+    CHECK(kw_driver_unregister_range(&image.mod, hi) == KW_EBUSY && kw_dev_dyn0.drv == &image.mod);
+    /* consumer and provider in one range: the consumer goes first, each exit() runs once */
+    CHECK(kw_driver_unregister_range(lo, hi) == KW_OK && rtmod_exits == 1);
+    CHECK(n == 3 && strcmp(pm_log, order) == 0 && strchr(pm_log, 'b') < strchr(pm_log, 'a'));
+    CHECK(kw_dev_dyn0.drv == NULL && kw_dev_dyn1.drv == NULL && kw_dev_dyn2.drv == NULL && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND);
+    CHECK(regtest_model_reg(&m3, RT_CTRL) == 0 && regtest_model_reg(&m5, RT_CTRL) == 0 && kw_dev_dyn0.state->flags == 0);
+    CHECK(kw_driver_unregister(&image.mod) == KW_ENODEV);               /* what the module's own exit() then sees */
+    CHECK(kw_driver_register(&image.mod, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_OK && rtmod_exits == 2);
+    CHECK(kw_sim_violations == 0);
+}
+
+/* ---- 1b2: errors of drivers at boot, reference limit, order of suspend and resume -------- */
+static void test_errors(void)
+{
+    struct kw_ofile f, g;
+    uint32_t i, ok = 0;
+
+    /* init() of a built-in driver fails: none of its devices is probed, all carry the error, it counts once */
+    world_reset();
+    cons_init_error = KW_EIO;
+    CHECK(kw_dev_init(0) == 0);
+    kw_stub_start();
+    CHECK(kw_dev_init(1) == 1 && cons_inits == 1 && cons_probed == 0 && aon_probed == 0);
+    CHECK(kw_dev_state(&kw_dev_cons) == KW_DEV_FAILED && kw_dev_error(&kw_dev_cons) == KW_EIO);
+    CHECK(kw_dev_state(&kw_dev_aon) == KW_DEV_FAILED && kw_dev_error(&kw_dev_aon) == KW_EIO && kw_dev_is_ready(&kw_dev_rt2));
+    /* probe() of a built-in device fails with something else than KW_ENODEV: a failure, the others go on */
+    world_reset();
+    cons_probe_error = KW_EIO;
+    (void)kw_dev_init(0);
+    kw_stub_start();
+    CHECK(kw_dev_init(1) == 1 && aon_probed == 1 && kw_dev_state(&kw_dev_aon) == KW_DEV_FAILED && kw_dev_error(&kw_dev_aon) == KW_EIO);
+    CHECK(kw_dev_is_ready(&kw_dev_tab0) && kw_dev_open(&kw_dev_aon, &f, 0) == KW_ENODEV);
+    /* open() of the driver fails: its error, the file is closed, no reference is left */
+    world_reset();
+    (void)kw_dev_init(0);
+    kw_stub_start();
+    CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_aon));
+    cons_open_error = KW_ENOMEM;
+    CHECK(kw_dev_open(&kw_dev_aon, &f, 0) == KW_ENOMEM && f.dev == NULL && kw_dev_aon.state->refs == 0);
+    cons_open_error = 0;
+    CHECK(kw_dev_open(&kw_dev_aon, &f, 0x1234u) == KW_OK && f.pos == 0 && f.priv == NULL && f.flags == 0x1234u);
+    /* whatever makes an open fail leaves a closed file, not what was in the caller's memory before */
+    memset(&g, 0x5A, sizeof g);
+    CHECK(kw_dev_open(NULL, &g, 0) == KW_EINVAL && g.dev == NULL && kw_dev_read(&g, &i, 4) == KW_EINVAL);
+    memset(&g, 0x5A, sizeof g);
+    CHECK(kw_dev_open(&kw_dev_rt1, &g, 0) == KW_ENODEV && g.dev == NULL && kw_dev_close(&g) == KW_EINVAL);
+    memset(&g, 0x5A, sizeof g);
+    /* 255 references; the next one is refused and changes nothing */
+    for (i = 0; i < 300; i++)
+        ok += kw_dev_get(&kw_dev_aon) == KW_OK;
+    CHECK(ok == 254 && kw_dev_aon.state->refs == 255 && kw_dev_open(&kw_dev_aon, &g, 0) == KW_EBUSY && g.dev == NULL);
+    while (ok-- > 0u)
+        kw_dev_put(&kw_dev_aon);
+    CHECK(kw_dev_close(&f) == KW_OK && kw_dev_aon.state->refs == 0);
+    /* init() of a loadable driver fails: its error, nothing bound, exit() not called */
+    rtmod_init_error = KW_ENOMEM;
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_ENOMEM && rtmod_inits == 1 && rtmod_exits == 0);
+    CHECK(kw_dev_dyn0.drv == NULL && kw_dev_dyn2.drv == NULL && kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND);
+    rtmod_init_error = 0;
+    /* suspend runs in reverse probe order, resume in probe order */
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK);
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);
+    printf("suspend and resume order: %s\n", pm_log);
+    CHECK(strlen(pm_log) == 6 && strchr(pm_log, 'b') < strchr(pm_log, 'a') && strchr(pm_log, 'A') < strchr(pm_log, 'B'));
+    for (i = 0; i < 3; i++)
+        CHECK(pm_log[i] - 'a' == pm_log[5u - i] - 'A');
+    /* a refusal: what was suspended before is resumed in probe order, the error is returned, all are ready */
+    pm_log[0] = 0;
+    rtmod_refuse = 1;
+    CHECK(kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_is_ready(&kw_dev_dyn1) && kw_dev_is_ready(&kw_dev_dyn2));
+    printf("the same with a refusal of dyn0: %s\n", pm_log);
+    CHECK(strchr(pm_log, 'A') == NULL && strchr(pm_log, 'b') != NULL && strchr(pm_log, 'B') != NULL && kw_dev_is_ready(&kw_dev_rt0));
+    CHECK(kw_sim_violations == 0);
+}
+
+/* ---- 1b3: a driver that looks at its device from inside its callbacks ---------------------- */
+static char look_log[16];       /* i, p, s, u, r, x: init, probe, suspend, resume, remove, exit */
+static int look_wrong, look_running, look_result;
+static void look_note(char c)
+{
+    char add[2] = { c, 0 };
+
+    if (strlen(look_log) < sizeof look_log - 1u)
+        strcat(look_log, add);
+}
+/* What the core promises about the device while a callback of the driver runs. */
+static void look(const struct kw_device *dev, char c, uint32_t state, uint32_t flags)
+{
+    struct kw_ofile f;
+
+    look_note(c);
+    look_wrong += kw_dev_state(dev) != state || dev->state->flags != flags || dev->state->refs != 0u;
+    look_wrong += kw_dev_get(dev) != KW_ENODEV || kw_dev_open(dev, &f, 0) != KW_ENODEV;     /* nobody gets hold of it now */
+    look_wrong += kw_pm_suspend() != KW_EBUSY || kw_pm_resume() != KW_EBUSY || kw_dev_init(1) != KW_EBUSY;
+    look_wrong += kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) != KW_EBUSY || kw_driver_unregister(dev->drv) != KW_EBUSY;
+}
+static int look_init(void) { look_note('i'); return KW_OK; }
+static void look_exit(void) { look_note('x'); look_wrong += look_running; }
+static int look_probe(const struct kw_device *dev) { look(dev, 'p', KW_DEV_STARTING, 0); look_running = 1; return KW_OK; }
+static int look_suspend(const struct kw_device *dev) { look(dev, 's', KW_DEV_STOPPING, KW_DEV_F_IRQ); look_running = 0; return KW_OK; }
+static int look_resume(const struct kw_device *dev) { look(dev, 'u', KW_DEV_STARTING, 0); look_running = 1; return KW_OK; }
+static void look_remove(const struct kw_device *dev)
+{
+    look_note('r');
+    look_wrong += dev->state->flags != 0u || dev->state->refs != 0u || kw_dev_get(dev) == KW_OK;
+    look_running = 0;
+}
+static int look_isr(const struct kw_device *dev) { (void)dev; return look_result; }
+static struct kw_driver look_drv = {            /* not const: a test takes a callback away */
+    .init = look_init, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
+    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
+    .exit = look_exit, .probe = look_probe, .remove = look_remove, .suspend = look_suspend, .resume = look_resume, .isr = look_isr,
+    .class_ops = &rtmod_ops,
+};
+
+static void look_start(void)
+{
+    world_reset();
+    look_log[0] = 0;
+    look_wrong = look_running = 0;
+    look_result = 1;
+    (void)kw_dev_init(0);
+    kw_stub_start();
+    (void)kw_dev_init(1);
+}
+
+static void test_callbacks(void)
+{
+    look_start();
+    /* a device whose provider is not ready: the driver is not even initialised, and the device goes on waiting */
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTBAD) == KW_ENODEV && look_log[0] == 0 && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND);
+    kw_dev_dyn2.drv = &rtmod_drv;               /* one device for the driver: the letters are those of dyn0 */
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_dev_dyn0.state->flags == KW_DEV_F_IRQ);
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_dyn0));
+    CHECK(kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "ipsurx") == 0 && look_wrong == 0);
+    CHECK(kw_pm_resume() == 0 && kw_sim_violations == 0);           /* the refused calls have left nothing behind */
+}
+
+/* ---- 1b4: the interrupt controller refuses a line of a device ----------------------------- */
+#define DYN3_GOOD_LINE 11                       /* the first line of dyn3; it does not have the second one, 70 */
+static int line_is_on(uint32_t line)            /* takes the interrupt, if it is */
+{
+    kw_sim_irq_raise(line);
+    return kw_sim_irq_next() == (int)line;
+}
+
+static void test_refused_line(void)
+{
+    /* probe() has succeeded and started something: the core has it stopped before the driver goes away */
+    look_start();
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "iprx") == 0);
+    CHECK(look_running == 0 && look_wrong == 0 && kw_dev_dyn3.drv == NULL && kw_dev_dyn3.state->flags == 0);
+    CHECK(kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_irq_spurious == 0);
+    CHECK(!line_is_on(DYN3_GOOD_LINE));         /* it had been switched on before the other one was refused */
+    /* the next try starts from the beginning */
+    look_log[0] = 0;
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "iprx") == 0);
+    /* After resume() the device stays bound instead, and remove() comes with the unregister. No line of the simulated
+     * controller works at probe() and is refused later: the test makes a suspended device by hand. */
+    look_log[0] = 0;
+    kw_dev_dyn3.drv = &look_drv;
+    kw_dev_dyn3.state->state = KW_DEV_SUSPENDED;
+    CHECK(kw_pm_resume() == 1 && strcmp(look_log, "u") == 0 && kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED);
+    CHECK(kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_dev_dyn3.drv == &look_drv && kw_dev_dyn3.state->flags == 0);
+    CHECK(!line_is_on(DYN3_GOOD_LINE));
+    CHECK(kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "urx") == 0 && look_running == 0 && look_wrong == 0);
+    CHECK(kw_dev_state(&kw_dev_dyn3) == KW_DEV_UNBOUND && kw_dev_error(&kw_dev_dyn3) == 0 && kw_sim_violations == 0);
+}
+
+/* ---- 1b5: a line that finds no work is masked, whatever the other lines do ------------------ */
+static uint32_t empty_runs(uint32_t every)      /* of the line of dyn1 until the core masks it; dyn0 has work after every n-th */
+{
+    uint32_t i;
+
+    look_start();
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK);
+    for (i = 1; i <= 100000u; i++) {
+        kw_irq_dispatch(KW_DT_DYN1_IRQ);
+        if (kw_irq_spurious != 0u)
+            break;
+        if (every != 0u && i % every == 0u)
+            kw_irq_dispatch(KW_DT_DYN0_IRQ);
+    }
+    CHECK(rtbad_isrs == i && kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN1_IRQ);
+    CHECK(!line_is_on(KW_DT_DYN1_IRQ) && line_is_on(KW_DT_DYN0_IRQ));           /* only the idle line is off */
+    return i;
+}
+
+static void test_idle_guard(void)
+{
+    uint32_t i, rounds = 0;
+
+    CHECK(empty_runs(0) == KW_IRQ_IDLE_LIMIT);
+    CHECK(empty_runs(50) == KW_IRQ_IDLE_LIMIT && empty_runs(99) == KW_IRQ_IDLE_LIMIT && empty_runs(1) == KW_IRQ_IDLE_LIMIT);
+    /* "in a row": one run with work, and the line has its hundred empty ones again */
+    look_start();
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK);
+    for (i = 1; i <= 10u * KW_IRQ_IDLE_LIMIT; i++) {
+        look_result = i % KW_IRQ_IDLE_LIMIT == 0u;
+        kw_irq_dispatch(KW_DT_DYN0_IRQ);
+    }
+    CHECK(kw_irq_spurious == 0);
+    look_result = 0;
+    for (i = 1; i < KW_IRQ_IDLE_LIMIT; i++)
+        kw_irq_dispatch(KW_DT_DYN0_IRQ);
+    CHECK(kw_irq_spurious == 0);
+    kw_irq_dispatch(KW_DT_DYN0_IRQ);
+    CHECK(kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN0_IRQ && kw_dev_is_ready(&kw_dev_dyn0));
+    /* a line that the core switches on starts from zero: empty runs do not add up over many suspends */
+    look_start();
+    look_result = 0;
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK);
+    for (i = 0; i < 2u * KW_IRQ_IDLE_LIMIT; i++) {
+        kw_irq_dispatch(KW_DT_DYN0_IRQ);        /* what a poll in resume() leaves behind */
+        rounds += kw_pm_suspend() == KW_OK && kw_pm_resume() == 0;
+    }
+    CHECK(rounds == 2u * KW_IRQ_IDLE_LIMIT && kw_irq_spurious == 0);
+    for (i = 1; i <= KW_IRQ_IDLE_LIMIT; i++)
+        kw_irq_dispatch(KW_DT_DYN0_IRQ);
+    CHECK(kw_irq_spurious == 1 && !line_is_on(KW_DT_DYN0_IRQ));
+    /* and a round of suspend and resume switches a masked line on again */
+    kw_irq_spurious = 0;
+    look_result = 1;
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);
+    CHECK(line_is_on(KW_DT_DYN0_IRQ) && kw_irq_spurious == 0 && kw_sim_violations == 0);
+    /* the hook of the SoC is asked before the line is masked; if it serves the line, the count starts again */
+    look_result = 0;
+    soc_shares = KW_DT_DYN0_IRQ;
+    soc_irqs = 0;
+    for (i = 0; i < 3u * KW_IRQ_IDLE_LIMIT; i++)
+        kw_irq_dispatch(KW_DT_DYN0_IRQ);
+    CHECK(soc_irqs == 3 && kw_irq_spurious == 0 && line_is_on(KW_DT_DYN0_IRQ));
+    soc_shares = 0xFFFFFFFFu;
+    look_drv.isr = NULL;                        /* a driver without a handler, whose line fires: masked at once */
+    kw_irq_dispatch(KW_DT_DYN0_IRQ);
+    CHECK(kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN0_IRQ);
+    look_drv.isr = look_isr;
+    kw_irq_dispatch(KW_DT_NUM_IRQS);            /* the first line that the tables do not have */
+    CHECK(kw_irq_spurious == 2 && kw_irq_spurious_line == KW_DT_NUM_IRQS);
+}
+
+/* ---- 1c: arrays and rows of a generated configuration --------------------------------- */
+static void test_tables(void)
+{
+    const struct rttab_cfg *c = kw_dev_tab0.cfg;
+
+    CHECK(c->nweights == 3 && c->weights[0] == 1 && c->weights[2] == 0xFFFF && c->extra == NULL && c->nextra == 0);
+    CHECK(c->ngates == 3 && c->gates[0].bit == 3 && c->gates[0].src == &kw_dev_rt0 && c->gates[0].flags == RTTAB_GATES_F_CRITICAL);
+    CHECK(c->gates[1].bit == 5 && c->gates[1].div == 4 && c->gates[1].flags == RTTAB_GATES_F_INV && c->gates[2].bit == 9 &&
+          c->gates[2].div == 1 && c->gates[2].src == NULL);
+}
+
+/* ---- 1d: a bus master, request lines, latched interrupts, buffers that stay mapped ---------- */
+static uint32_t nested_len;
+static uint32_t nest_read(void *model, uint32_t off, uint32_t width)
+{
+    uint32_t v = 1;
+
+    (void)model; (void)off; (void)width;
+    CHECK(kw_sim_host_env.master_read(NULL, 0x80000000u + nested_len, 4, &v) == KW_EINVAL);   /* not allowed from here */
+    return v;
+}
+static void nest_write(void *model, uint32_t off, uint32_t width, uint32_t value) { (void)model; (void)off; (void)width; (void)value; }
+static const struct kw_sim_model_ops nest_ops = { nest_read, nest_write, NULL };
+
+static void bm_start(uint32_t src, uint32_t dst, uint32_t count, uint32_t ctrl)
+{
+    kw_reg_write32(KW_DT_BM0_REG_BASE + BM_SRC, src);
+    kw_reg_write32(KW_DT_BM0_REG_BASE + BM_DST, dst);
+    kw_reg_write32(KW_DT_BM0_REG_BASE + BM_COUNT, count);
+    kw_reg_write32(KW_DT_BM0_REG_BASE + BM_CTRL, ctrl | BM_CTRL_START);
+}
+
+static void test_bus_master(void)
+{
+    static KW_DMA_BUF(a, 48);
+    static KW_DMA_BUF(b, 48);
+    static const struct kw_sim_region rn = { 0x9000u, 0x20u, &nest_ops, NULL, "nest" };
+    struct kw_sim_model_cfg cfg = { .irq = { KW_DT_RT0_IRQ }, .param = { 12u + 1u } };
+    uint32_t src = 0, dst = 0, i, v;
+
+    world_reset();
+    regtest_model_init(&m0, &kw_sim_host_env, &cfg);    /* drives request line 12 while its FIFO has room */
+    CHECK(kw_sim_req_get(NULL, 12) == 1 && kw_sim_req_get(NULL, 13) == 0);
+    /* memory to memory: nothing moves inside the register write, one word per step of time */
+    for (i = 0; i < sizeof a; i++)
+        a[i] = (uint8_t)(i * 7u);
+    memset(b, 0, sizeof b);
+    CHECK(kw_dma_map(a, sizeof a, KW_DMA_TO_DEVICE, &src) == KW_OK && kw_dma_map(b, sizeof b, KW_DMA_FROM_DEVICE, &dst) == KW_OK);
+    bm_start(src, dst, 12, BM_CTRL_SRC_INC | BM_CTRL_DST_INC);
+    CHECK(kw_reg_read32(KW_DT_BM0_REG_BASE + BM_COUNT) == 12);
+    CHECK(kw_reg_poll32(KW_DT_BM0_REG_BASE + BM_STATUS, BM_STATUS_DONE, BM_STATUS_DONE, 20) == KW_OK && kw_sim_irq_level(KW_DT_BM0_IRQ) == 1);
+    kw_dma_unmap(b, sizeof b, KW_DMA_FROM_DEVICE, dst);
+    CHECK(memcmp(a, b, 48) == 0 && kw_sim_violations == 0);
+    /* memory to the FIFO of another model, paced by its request line: it stops at 8 words until the CPU reads */
+    kw_reg_write32(KW_DT_BM0_REG_BASE + BM_STATUS, BM_STATUS_DONE);
+    bm_start(src, KW_DT_RT0_REG_BASE + RT_DATA, 12, BM_CTRL_SRC_INC | BM_CTRL_USE_REQ | (12u << 8));
+    for (i = 0; i < 30; i++)
+        kw_sim_time_advance(1);
+    CHECK(kw_reg_read32(KW_DT_BM0_REG_BASE + BM_COUNT) == 4 && kw_sim_req_get(NULL, 12) == 0);
+    for (i = 0; i < 12; i++) {
+        memcpy(&v, a + 4u * i, 4);
+        CHECK(kw_reg_read32(KW_DT_RT0_REG_BASE + RT_DATA) == v);
+        kw_sim_time_advance(1);
+    }
+    kw_sim_time_advance(1);
+    CHECK(kw_reg_read32(KW_DT_BM0_REG_BASE + BM_STATUS) == BM_STATUS_DONE && kw_sim_violations == 0);
+    /* errors: an address where nothing is, the master's own registers, against the direction of the mapping */
+    kw_reg_write32(KW_DT_BM0_REG_BASE + BM_STATUS, BM_STATUS_DONE);
+    bm_start(0x9100u, src, 1, 0);
+    kw_sim_time_advance(1);
+    CHECK(kw_reg_read32(KW_DT_BM0_REG_BASE + BM_STATUS) == BM_STATUS_ERR && kw_sim_violations == 1);
+    bm_start(KW_DT_BM0_REG_BASE + BM_COUNT, src, 1, 0);
+    kw_sim_time_advance(1);
+    CHECK(kw_sim_violations == 2);
+    bm_start(src, src, 1, 0);
+    kw_sim_time_advance(1);
+    CHECK(kw_sim_violations == 3 && strstr(kw_sim_last_violation(), "KW_DMA_FROM_DEVICE") != NULL);
+    /* a model reached by a master must not master the bus itself; a master access only from tick() */
+    CHECK(kw_sim_bus_map(&rn) == KW_OK);
+    nested_len = src - 0x80000000u;
+    bm_start(0x9000u, KW_DT_RT0_REG_BASE + RT_DATA, 1, 0);
+    kw_sim_time_advance(1);
+    CHECK(kw_sim_violations == 4 && kw_reg_read32(KW_DT_RT0_REG_BASE + RT_DATA) == 0);         /* the nested access read 0 */
+    v = 5;
+    CHECK(kw_sim_bus_master_read(NULL, src, 4, &v) == KW_EINVAL && v == 0 && kw_sim_violations == 5);
+    kw_dma_unmap(a, sizeof a, KW_DMA_TO_DEVICE, src);
+    CHECK(kw_sim_dma_live() == 0);
+    kw_sim_violations = 0;
+
+    /* a list that stays mapped: the device sees a change only after sync_for_device, the CPU only after sync_for_cpu */
+    memset(a, 0, sizeof a);
+    CHECK(kw_dma_map(a, sizeof a, KW_DMA_BIDIRECTIONAL, &src) == KW_OK && a[0] == 0xDD);
+    kw_dma_sync_for_cpu(src, sizeof a, KW_DMA_BIDIRECTIONAL);
+    CHECK(a[0] == 0 && a[47] == 0);
+    a[KW_DMA_ALIGN % 48u] = 0x5A;                       /* first byte of the second unit (of the first one if there is only one) */
+    bm_start(src + KW_DMA_ALIGN % 48u, KW_DT_RT0_REG_BASE + RT_DATA, 1, 0);
+    kw_sim_time_advance(1);
+    CHECK(kw_reg_read32(KW_DT_RT0_REG_BASE + RT_DATA) == 0);            /* forgotten sync: the old content */
+    kw_dma_sync_for_device(src, sizeof a, KW_DMA_BIDIRECTIONAL);
+    bm_start(src + KW_DMA_ALIGN % 48u, KW_DT_RT0_REG_BASE + RT_DATA, 1, 0);
+    kw_sim_time_advance(1);
+    CHECK(kw_reg_read32(KW_DT_RT0_REG_BASE + RT_DATA) == 0x5A && a[0] == 0xDD);
+    CHECK(kw_sim_violations == 0);
+    kw_dma_sync_for_cpu(src + 1u, KW_DMA_ALIGN, KW_DMA_BIDIRECTIONAL);  /* not aligned */
+    kw_dma_sync_for_cpu(src, sizeof a, KW_DMA_FROM_DEVICE);             /* not the direction of the mapping */
+    kw_dma_sync_for_cpu(src, sizeof a + KW_DMA_ALIGN, KW_DMA_BIDIRECTIONAL);    /* longer than the mapping */
+    CHECK(kw_sim_violations == 3);
+    kw_dma_unmap(a, sizeof a, KW_DMA_BIDIRECTIONAL, src);
+    CHECK(a[KW_DMA_ALIGN % 48u] == 0x5A && kw_sim_dma_live() == 0);
+    kw_sim_violations = 0;
+
+    /* a latched line is delivered once, when it is enabled; raising it never runs a handler */
+    (void)kw_dev_init(0);
+    kw_stub_start();
+    v = kw_stub_isr_count();
+    kw_sim_irq_raise(KW_DT_RT0_IRQ);
+    CHECK(kw_stub_isr_count() == v);
+    kw_sim_time_advance(1);
+    CHECK(kw_stub_isr_count() == v + 1 && kw_sim_irq_next() < 0 && kw_irq_spurious == 0);
+
+    /* a line of hardware without a driver: the SoC hook serves it, and the line stays on */
+    v = soc_irqs;
+    kw_reg_write32(KW_DT_BM0_REG_BASE + BM_STATUS, BM_STATUS_DONE | BM_STATUS_ERR);
+    CHECK(kw_sim_irq_level(KW_DT_BM0_IRQ) == 0 && kw_arch_irq_enable(KW_DT_BM0_IRQ, 0) == KW_OK);
+    kw_sim_irq_raise(KW_DT_BM0_IRQ);
+    kw_sim_time_advance(1);
+    CHECK(soc_irqs == v + 1 && kw_irq_spurious == 0);
+    kw_sim_irq_raise(KW_DT_BM0_IRQ);
+    kw_sim_time_advance(1);
+    CHECK(soc_irqs == v + 2 && kw_irq_spurious == 0);           /* it was not masked */
+    kw_arch_irq_disable(KW_DT_BM0_IRQ);
+}
+
+/* ---- 2: the hardware fails after the n-th register access of an operation --------- */
+static void kill_model(void *arg) { regtest_model_kill(arg); }
+static void freeze_model(void *arg) { regtest_model_freeze(arg); }
+static uint32_t storms;
+
+/* One operation with the fault injected after access n (0: no fault).
+ * Returns the result; *accesses is the number of register accesses it made. */
+static int faulty_run(uint32_t n, void (*fault)(void *arg), int boot, uint32_t *accesses)
+{
+    static KW_DMA_BUF(buf, 64);
+    uint32_t bus;
+    uint64_t a0;
+    int r;
+
+    world_reset();
+    (void)kw_dev_init(0);
+    if (!boot) {
+        kw_stub_start();
+        (void)kw_dev_init(1);
+    }
+    memset(buf, 0, 64);
+    CHECK(kw_dma_map(buf, 64, KW_DMA_FROM_DEVICE, &bus) == KW_OK);
+    kw_reg_write32(rt0_base() + RT_DMA_ADDR, bus);
+    a0 = kw_sim_access_count();
+    if (n != 0u)
+        kw_sim_at_access(n, fault, &m0);
+    r = kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_RX, 3000);
+    *accesses = (uint32_t)(kw_sim_access_count() - a0);
+    kw_dma_unmap(buf, 64, KW_DMA_FROM_DEVICE, bus);
+    /* Whatever happened: a defined result, the lock released, nothing left mapped, no rule broken. */
+    CHECK(r == KW_OK || r == KW_EIO || r == KW_ETIMEOUT);
+    CHECK(kw_sim_dma_live() == 0);
+    if (kw_sim_violations != 0u) {
+        /* The only rule a failing device may make the system break: a stuck device that keeps its
+         * interrupt asserted. The bus reports the storm and shuts the line; a real chip needs its watchdog. */
+        CHECK(fault == freeze_model && kw_sim_violations == 1 && strstr(kw_sim_last_violation(), "storm") != NULL);
+        storms++;
+    }
+    CHECK(((struct regtest_data *)kw_dev_rt0.data)->lock.nest == 0 && kw_dev_is_ready(&kw_dev_rt0));
+    if (r == KW_OK)
+        CHECK(buf[0] == 0x40 && buf[63] == 0x7F);
+    return r;
+}
+
+static void test_fault_sweep(void)
+{
+    uint32_t mode, boot, n, total, acc, ok = 0, eio = 0, timeout = 0, runs = 0;
+    int r;
+
+    for (boot = 0; boot < 2; boot++) {
+        CHECK(faulty_run(0, NULL, (int)boot, &total) == KW_OK);     /* how many accesses an undisturbed operation makes */
+        for (mode = 0; mode < 2; mode++)
+            for (n = 1; n <= total + 1u; n++) {
+                r = faulty_run(n, mode ? freeze_model : kill_model, (int)boot, &acc);
+                ok += r == KW_OK;
+                eio += r == KW_EIO;
+                timeout += r == KW_ETIMEOUT;
+                runs++;
+            }
+    }
+    printf("fault after every register access of one operation: %u runs: %u ok, %u I/O error, %u time-out, %u interrupt storms\n",
+           runs, ok, eio, timeout, storms);
+    CHECK(ok >= 1 && eio >= 1 && timeout >= 1 && storms == 1);
+}
+
+/* ---- 3: the completion interrupt arrives after the n-th access ------------------------ */
+static void complete_now(void *arg) { ((struct regtest_model *)arg)->done_at = 0; }
+
+static void test_interrupt_position_sweep(void)
+{
+    uint32_t n, boot;
+
+    for (boot = 0; boot < 2; boot++)
+        for (n = 1; n <= 12; n++) {
+            world_reset();
+            (void)kw_dev_init(0);
+            if (!boot) {
+                kw_stub_start();
+                (void)kw_dev_init(1);
+            }
+            set_delay(200);                         /* without the hook the operation would take 20 ms */
+            kw_sim_at_access(n, complete_now, &m0);
+            CHECK(kw_test_run(&kw_dev_rt0, 0, 30000) == KW_OK);
+            CHECK(rt0_data()->irqs == 1 && m0.starts == 1 && kw_sim_violations == 0 && kw_drv_irq_missed == 0);
+            CHECK(kw_sim_irq_level(KW_DT_RT0_IRQ) == 0 && regtest_model_reg(&m0, RT_STATUS) == 0);
+        }
+}
+
+/* ---- 4: misuse that the kernel stand-in reports ------------------------------------------ */
+static void test_rule_checks(void)
+{
+    static kw_spinlock_t sl;
+    static kw_mutex_t mu;
+    uint32_t key, bits;
+    uint64_t t0;
+
+    world_reset();
+    kw_stub_start();
+    kw_mutex_init(&mu);
+    key = kw_spin_lock(&sl);
+    (void)kw_mutex_lock(&mu, KW_FOREVER);           /* blocking call under a spinlock */
+    CHECK(kw_sim_violations == 1);
+    CHECK(kw_thread_notify_wait(1, 1, &bits) == KW_EISR && kw_sim_violations == 2);
+    kw_spin_unlock(&sl, key);
+    (void)kw_mutex_unlock(&mu);
+    kw_sim_violations = 2;
+    CHECK(kw_mutex_unlock(&mu) == KW_EPERM && kw_sim_violations == 3);
+    /* a driver call with interrupts masked: refused at once, the operation stopped, no endless wait */
+    world_reset();
+    (void)kw_dev_init(0);
+    kw_stub_start();
+    t0 = kw_sim_time_us();
+    key = kw_irq_lock();
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_EISR && kw_sim_time_us() == t0);
+    kw_irq_unlock(key);
+    kw_sim_time_advance(1000);
+    CHECK(rt0_data()->irqs == 0 && kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && rt0_data()->irqs == 1);
+}
+
+int main(void)
+{
+    test_life();
+    test_range();
+    test_errors();
+    test_callbacks();
+    test_refused_line();
+    test_idle_guard();
+    test_tables();
+    test_bus_master();
+    test_fault_sweep();
+    test_interrupt_position_sweep();
+    test_rule_checks();
+    printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
+    return failures != 0;
+}

@@ -1,0 +1,13 @@
+/*
+ * TEMPORARY example of a silicon revision (placeholder): kwref_arm whose UART has an erratum.
+ * The erratum is INVENTED. A flag property tells the driver; the driver never asks for the chip.
+ */
+#include <kwref_arm/soc.dtsi>
+
+&uart0 {
+	kw,erratum-tx-stall;
+};
+
+&uart1 {
+	kw,erratum-tx-stall;
+};

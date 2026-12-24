@@ -7,13 +7,11 @@ from elfbuild import build
 from tooltest import ToolTest
 import kwsize
 
-FACTS = '''#define KW_DT_ROM_BASE 0x0
-#define KW_DT_ROM_SIZE 0x4000
-#define KW_DT_CODE_RAM_BASE 0x10000000
+FACTS = '''#define KW_DT_CODE_RAM_BASE 0x10000000
 #define KW_DT_CODE_RAM_SIZE 0x20000
 #define KW_DT_DATA_RAM_BASE 0x20000000
 #define KW_DT_DATA_RAM_SIZE 0x10000
-#define KW_DT_BL1_RAM_SIZE 0x4000
+#define KW_DT_LOADER_RAM_SIZE 0x4000
 #define KW_DT_NUM_CPUS 2
 #define KW_DT_PLACEHOLDER 1
 '''
@@ -30,11 +28,11 @@ def image(text=0x10000000, code=100, data=4, bss=8, extra=()):
 
 
 class Size(ToolTest):
-    def check(self, elf, budgets='kind:firmware load=1000 ram=2000\nkind:bl0 load=16384 ram=4096\n', kind='firmware', facts=FACTS, more=()):
+    def check(self, elf, budgets='image:* load=1000 ram=2000\n', facts=FACTS, more=()):
         self.write('f.h', facts)
         self.write('b.conf', budgets)
         self.write('x.elf', elf)
-        return self.run_tool('kwsize.py', 'check', self.path('x.elf'), '--image', 'app', '--kind', kind, '--board', 'b', '--cpu', 'cortex-m3',
+        return self.run_tool('kwsize.py', 'check', self.path('x.elf'), '--image', 'app', '--board', 'b', '--cpu', 'cortex-m3',
                              '--facts', self.path('f.h'), '--budgets', self.path('b.conf'), '-o', self.path('size.json'), *more)
 
     def test_categories(self):
@@ -44,36 +42,33 @@ class Size(ToolTest):
         self.assertEqual(r['sizes'], {'code': 100, 'rodata': 8, 'data': 4, 'bss': 8, 'stacks': 1024, 'noinit': 16, 'shared': 4,
                                       'boot_share': 64, 'load': 112, 'ram': 1056})
 
-    def test_place_of_every_kind(self):
-        """Every kind of image has one region: an image of another kind linked there is refused."""
-        budgets = 'kind:firmware load=1000\nkind:bl0 load=1000\nkind:bl1 load=1000\n'
-        places = {'bl0': 0, 'bl1': 0x1001C000, 'firmware': 0x10000000}
-        for kind in places:
-            for other, text in places.items():
-                with self.subTest(kind=kind, linked_as=other):
-                    self.expect(self.check(image(text=text), budgets, kind), 0 if kind == other else 1)
+    def test_place_of_the_load_image(self):
+        """Code RAM below the area of the loader, to the last byte; the load image has 112 bytes."""
+        for text, status in ((0x10000000, 0), (0x1001C000 - 112, 0), (0x1001C000 - 108, 1), (0x1001C000, 1), (0x0FFFFFFC, 1), (0, 1), (0x20000000, 1)):
+            with self.subTest(hex(text)):
+                self.expect(self.check(image(text=text)), status, *(['not inside code RAM below the area of the loader'] if status else []))
 
     def test_budget_edges_and_no_stale_report(self):
-        self.expect(self.check(image(), 'kind:firmware load=112 ram=1056\n'), 0)
-        self.expect(self.check(image(), 'kind:firmware load=111\n'), 1, r'load is 112 bytes, budget 111 \(.*b.conf:1\): 1 bytes over')
+        self.expect(self.check(image(), 'image:* load=112 ram=1056\n'), 0)
+        self.expect(self.check(image(), 'image:* load=111\n'), 1, r'load is 112 bytes, budget 111 \(.*b.conf:1\): 1 bytes over')
         self.assertFalse(os.path.exists(self.path('size.json')))
-        self.expect(self.check(image(), 'kind:firmware load=1 stacks=1024\napp load=112\n'), 0)      # the name line wins per key
-        self.expect(self.check(image(), 'kind:firmware load=1 stacks=1023\napp load=112\n'), 1, 'stacks is 1024')
+        self.expect(self.check(image(), 'image:* load=1 stacks=1024\napp load=112\n'), 0)      # the name line wins per key
+        self.expect(self.check(image(), 'image:* load=1 stacks=1023\napp load=112\n'), 1, 'stacks is 1024')
 
     def test_budgets_of_a_derived_board(self):
-        base = self.write('base.conf', 'kind:firmware load=100 ram=200 code=300\napp load=110\n')
-        for own, load in (('', 110), ('kind:firmware load=50\n', 50), ('kind:firmware load=50\napp load=60\n', 60), ('other load=1\n', 110)):
-            r = self.run_tool('kwsize.py', 'limits', 'app', 'kind:firmware', base, self.write('own.conf', own))
+        base = self.write('base.conf', 'image:* load=100 ram=200 code=300\napp load=110\n')
+        for own, load in (('', 110), ('image:* load=50\n', 50), ('image:* load=50\napp load=60\n', 60), ('other load=1\n', 110)):
+            r = self.run_tool('kwsize.py', 'limits', 'app', base, self.write('own.conf', own))
             self.expect(r, 0, rf'^code=300 .*base.conf:1 load={load} .* ram=200 .*base.conf:1$')
-        self.expect(self.run_tool('kwsize.py', 'limits', 'app', 'kind:bl0', self.write('own.conf', ''), self.path('own.conf')), 2, 'no line for app or kind:bl0')
-        self.expect(self.run_tool('kwsize.py', 'limits', 'app', 'kind:bl0'), 2, 'no budgets.conf: no line')
+        self.expect(self.run_tool('kwsize.py', 'limits', 'app', self.write('own.conf', ''), self.path('own.conf')), 2, r'no line for app or image:\*')
+        self.expect(self.run_tool('kwsize.py', 'limits', 'app'), 2, 'no budgets.conf: no line')
 
     def test_lines_that_name_nothing(self):
-        """smp_demos load=100 would never be applied, and the kind line would hide it."""
-        base = self.write('base.conf', 'kind:firmware load=9\nmodule:* file=9\napp load=1 # an image\nmodule:hello file=1\nskipped ram=1\n')
+        """smp_demos load=100 would never be applied, and the line for all would hide it."""
+        base = self.write('base.conf', 'image:* load=9\nmodule:* file=9\napp load=1 # an image\nmodule:hello file=1\nskipped ram=1\n')
         names = '--names=app,skipped,module:hello'
         self.expect(self.run_tool('kwsize.py', 'unused', names, base), 0)
-        self.expect(self.run_tool('kwsize.py', 'unused', '--names=', self.write('b.conf', 'kind:bl0 load=1\n')), 0)
+        self.expect(self.run_tool('kwsize.py', 'unused', '--names=', self.write('b.conf', 'image:* load=1\n')), 0)
         self.expect(self.run_tool('kwsize.py', 'unused', '--names='), 0)
         r = self.run_tool('kwsize.py', 'unused', names, base, self.write('b.conf', '\napps load=1\nmodule:helo ram=1\nhello ram=1\n'))
         self.expect(r, 1)
@@ -86,17 +81,14 @@ class Size(ToolTest):
         self.expect(self.run_tool('kwsize.py', 'unused', names, self.write('b.conf', 'app load\n')), 2, 'b.conf:1: "load": expected')
 
     def test_budget_file_errors(self):
-        for text, message in (('kind:bl0 load=1\n', 'no line for app or kind:firmware'), ('app load\n', 'expected KEY=BYTES'),
-                              ('app speed=3\n', 'expected KEY=BYTES'), ('app load=1\napp load=2\n', 'set twice'), ('kind:x load=1\n', 'expected NAME'),
+        for text, message in (('other load=1\n', r'no line for app or image:\*'), ('app load\n', 'expected KEY=BYTES'),
+                              ('app speed=3\n', 'expected KEY=BYTES'), ('app load=1\napp load=2\n', 'set twice'), ('image:x load=1\n', 'expected NAME'), ('kind:x load=1\n', 'expected NAME'),
                               ('module:* load=1\n', 'KEY one of file, ram'), ('\napp load=010\n', r'b.conf:2: "load=010": expected'),
-                              (b'kind:firmware load=1\n\xff', 'b.conf: byte 21 is not UTF-8')):
+                              (b'image:* load=1\n\xff', 'b.conf: byte 15 is not UTF-8')):
             self.expect(self.check(image(), text), 2, message)
 
     def test_regions(self):
-        self.expect(self.check(image(text=0x1001BFF0)), 1, 'not inside code RAM below the BL1 area')
-        self.expect(self.check(image(text=0x0), kind='bl0'), 0)
-        self.expect(self.check(image(), kind='bl0'), 1, 'not inside the ROM')
-        self.expect(self.check(image(bss=70000), 'kind:firmware load=1000\n'), 1, 'section .bss .* is not inside data RAM')
+        self.expect(self.check(image(bss=70000), 'image:* load=1000\n'), 1, 'section .bss .* is not inside data RAM')
         self.expect(self.check(image(extra=[('.x', 8, A | W, 0x30000000, 0x30000000, 4)])), 1, 'section .x')
         self.expect(self.check(image(extra=[('.x', 8, A | W, 0x20000010, 0x20000010, 4)])), 1, 'behind the boot share block')
         shared = FACTS + '#define KW_DT_SHARED_RAM_BASE 0x30000000\n#define KW_DT_SHARED_RAM_SIZE 0x100\n'
@@ -106,9 +98,9 @@ class Size(ToolTest):
     def test_bad_input(self):
         for elf in (b'', b'\x7fELF' + bytes(40), build([], elfclass=2), build([], data=2), image()[:200]):
             self.expect(self.check(elf), 2, 'kwsize: error')
-        self.expect(self.check(image(), facts='#define KW_DT_NUM_CPUS 2\n'), 2, 'f.h: missing fact KW_DT_ROM_BASE')
+        self.expect(self.check(image(), facts='#define KW_DT_NUM_CPUS 2\n'), 2, 'f.h: missing fact KW_DT_CODE_RAM_BASE')
         self.expect(self.check(image(), facts=FACTS + '#define KW_DT_SHARED_RAM_BASE 0x30000000\n'), 2, 'missing fact KW_DT_SHARED_RAM_SIZE')
-        self.expect(self.check(image(), facts=FACTS.replace('CPUS 2', 'CPUS 08')), 2, 'f.h:8: KW_DT_NUM_CPUS: "08"')
+        self.expect(self.check(image(), facts=FACTS.replace('CPUS 2', 'CPUS 08')), 2, 'f.h:6: KW_DT_NUM_CPUS: "08"')
         self.expect(self.run_tool('kwsize.py', 'suggest', self.write('no.json', '{')), 2, 'no.json: not a JSON file')
         for command in ('suggest', 'report'):
             for text in ('[]', '{}', '{"format": 1, "image": "app"}', '{"format": 1, "module": 3, "sizes": []}'):
@@ -124,7 +116,7 @@ class Size(ToolTest):
             bad[rng.choice((rng.randrange(52), rng.randrange(len(bad))))] = rng.choice((0, 1, 255, rng.randrange(256)))
             self.write('x.elf', bytes(bad[:rng.choice((len(bad), len(bad), rng.randrange(len(bad))))]))
             self.assertIn(self.run_in_process(
-                kwsize, 'check', self.path('x.elf'), '--image', 'app', '--kind', 'firmware', '--board', 'b', '--cpu', 'x', '--facts',
+                kwsize, 'check', self.path('x.elf'), '--image', 'app', '--board', 'b', '--cpu', 'x', '--facts',
                 self.path('f.h'), '--budgets', self.path('b.conf'), '-o', self.path('size.json')), (0, 1, 2))
 
     def test_object_table(self):
@@ -168,7 +160,11 @@ class Size(ToolTest):
         self.expect(self.check(image()), 0)
         self.expect(self.run_tool('kwsize.py', 'suggest', self.path('size.json')), 0, 'app load=128 ram=1088')
         self.expect(self.run_tool('kwsize.py', 'report', '--md', self.path('size.json')), 0, r'\| b \(placeholder\) \| cortex-m3 \| app ')
-        self.expect(self.check(image(data=0, bss=12), 'kind:firmware load=1000 data=0\n'), 0)          # a limit of 0 bytes
+        r = self.run_tool('kwsize.py', 'report', '--skip', 'ap', self.path('size.json'))
+        self.expect(r, 0, '1 images ap. are not listed')
+        self.assertNotIn('cortex-m3', r.stdout)
+        self.expect(self.run_tool('kwsize.py', 'report', '--skip', 'kern_', self.path('size.json')), 0, r'b \(placeholder\) +cortex-m3 +app ')
+        self.expect(self.check(image(data=0, bss=12), 'image:* load=1000 data=0\n'), 0)          # a limit of 0 bytes
         self.expect(self.run_tool('kwsize.py', 'report', self.path('size.json')), 0, r'108 / 114688 1056 / 65472 load 11 %')
 
 

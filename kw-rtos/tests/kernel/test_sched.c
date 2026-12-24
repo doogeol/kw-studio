@@ -870,6 +870,19 @@ static void test_fault_report(void)
     fault_text[fault_len] = 0;
     CHECK(strstr(fault_text, "stack overflow") && strstr(fault_text, "registers not saved"));
 
+    /* The guard again, met by the registers of the fault itself: sp is still some way above it, and no address is known
+     * (always so on ARMv6-M). */
+    f.sp = base + 90;
+    f.cfsr = 0;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD && f.stack_overflow);
+    f.frame_valid = 1;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD && !f.stack_overflow);
+    /* The record has a copy of the name, cut to fit: the thread may be gone when somebody reads it. */
+    fake.name = "a name that is too long";
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD);
+    fake.name = "gone";
+    CHECK(strcmp(kw_last_fault.name, "a name that is ") == 0 && sizeof(kw_last_fault.name) == KW_THREAD_NAME_LEN);
+
     /* In an interrupt handler: nothing to kill. */
     memset(&f, 0, sizeof(f));
     f.thread = &fake;

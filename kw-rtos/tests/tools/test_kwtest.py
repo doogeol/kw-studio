@@ -1,4 +1,6 @@
+import argparse
 import contextlib
+import io
 import os
 import re
 import signal
@@ -52,15 +54,87 @@ class Wrapper(ToolTest):
         self.assertGreaterEqual(float(re.search(r'used (\S+) s', r.stdout).group(1)), 0.3)
         self.expect(self.go(self.fake('large', 'x' * 300000 + '\n' + GOOD)), 0)         # more than a pipe holds
 
+    BUSY = 'end = time.time() + 30\nwhile time.time() < end: pass\n'
+
     def test_timeout(self):
         start = time.time()
-        self.expect(self.go(self.fake('slow', GOOD, seconds=30), '--timeout', '1'), 1, r'no end after 1 s \(killed\)')
-        self.assertLess(time.time() - start, 5)
+        self.expect(self.go(self.fake('slow', GOOD, more=self.BUSY), '--timeout', '1', '--hard-limit', '25'), 1, r'no end after 1 s \(killed\)')
+        self.assertLess(time.time() - start, 20)
+
+    def execute(self, exe, *limits, clock=None):
+        """kwtest.execute() with a stand-in for the CPU clock of the test."""
+        with open(self.path('lock'), 'a+') as lock, mock.patch.object(kwtest, 'cpu_clock', clock or kwtest.cpu_clock):
+            status, output, _, killed = kwtest.execute(exe, lock, *limits)
+        self.assertEqual((status, output), (-signal.SIGKILL, '') if killed else (0, GOOD))
+        return killed
+
+    def test_time_without_the_processor(self):
+        """A step in which the test got no CPU time does not count against --timeout, only against the hard limit."""
+        ticks = iter(range(1000))
+        for clock, seconds, limits, killed in (
+                (lambda pid: 7, 2.5, (1.0, 60.0), ''),
+                (lambda pid: next(ticks), 60, (1.0, 60.0), 'no end after 1 s (killed)'),
+                (lambda pid: None, 60, (1.0, 60.0), 'no end after 1 s (killed)'),               # not known: every step counts
+                (lambda pid: 7, 60, (1.0, 2.0), 'no end after 2 s, of which it used CPU time in 0 s (killed at the hard limit)')):
+            with self.subTest(limits=limits, killed=killed):
+                self.assertEqual(self.execute(self.fake('t', GOOD, seconds=seconds), *limits, clock=clock), killed)
+
+    def test_hard_limit(self):
+        r = self.go(self.fake('dead', GOOD, seconds=60), '--timeout', '30', '--hard-limit', '2')
+        self.expect(r, 1, r'no end after 2 s, of which it used CPU time in [012] s \(killed at the hard limit\)')
+        self.expect(self.go(self.fake('t', GOOD), '--hard-limit', '0'), 2, '--hard-limit')
+        for given, hard in ((None, 40.0), (7.0, 7.0)):
+            args = argparse.Namespace(exe=self.fake('t'), cores=4, timeout=10.0, hard_limit=given, expect=None,
+                                      lock=self.path('lock'), lock_timeout=5.0)
+            with mock.patch.object(kwtest, 'execute', return_value=(0, GOOD, 0.0, '')) as run, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(kwtest.run(args), 0)
+            self.assertEqual(run.call_args.args[2:], (10.0, hard))
+
+    def test_cpu_clock(self):
+        before, end = kwtest.cpu_clock(os.getpid()), time.process_time() + 0.1
+        while time.process_time() < end:
+            pass
+        self.assertGreater(kwtest.cpu_clock(os.getpid()), before)
+        child = subprocess.Popen(['sleep', '60'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        for _ in range(100):                                    # it stands still when the program has started
+            last = kwtest.cpu_clock(child.pid)
+            time.sleep(0.2)
+            if kwtest.cpu_clock(child.pid) == last:
+                break
+        else:
+            self.fail('the clock of a sleeping process moves')
+        self.assertIsNotNone(last)
+
+    def test_expected_failure(self):
+        failed = GOOD.replace('ok', 'FAILED').replace('0 failures', '3 failures')
+        for text, status, code, message in (
+                (failed, 1, 0, r'PASS t \(expected: fail\): 4 cores, 12 checks, 3 failures; ran'),
+                (GOOD, 0, 1, 'but the test passed'), (failed, 0, 1, 'but the test passed'), (GOOD, 1, 1, 'with status 1 and reported none'),
+                ('  FAIL a.c:1: x\n', 1, 1, 'reported none'), ('', 1, 1, 'reported none'),
+                (failed.replace('4 cores', '2 cores'), 1, 1, 'built for 2 cores'),
+                ('  FAIL a.c:1: x\n\nTIMEOUT: no end after 120 s\n', 1, 1, 'but: TIMEOUT: no end after 120 s')):
+            with self.subTest(text, status=status):
+                self.expect(self.go(self.fake('t', text, status), '--expect', 'fail'), code, message)
+        crash = 'sys.stdout.write(%r)\nsys.stdout.flush()\nimport os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n' % failed
+        self.expect(self.go(self.fake('t', more=crash), '--expect', 'fail'), 1, 'with status -9')
+        self.expect(self.go(self.fake('t', failed, 1, more=self.BUSY), '--expect', 'fail', '--timeout', '1'), 1, r'but: no end after 1 s \(killed\)')
+        self.expect(self.go(self.path('missing'), '--expect', 'fail'), 2, 'NOT RUN')
+        self.expect(self.go(self.fake('t', GOOD), '--expect', 'crash'), 2, 'invalid choice')
+
+    def test_expected_timeout(self):
+        for more in (self.BUSY, 'time.sleep(60)\n'):                # the second one reaches the hard limit
+            self.expect(self.go(self.fake('t', GOOD, more=more), '--expect', 'timeout', '--timeout', '1'), 0,
+                        r'PASS t \(expected: timeout\): no end after [14] s')
+        self.expect(self.go(self.fake('t', '\nTIMEOUT: no end after 120 s\n', 1), '--expect', 'timeout'), 0, 'PASS t .*: TIMEOUT: no end after 120 s; ran')
+        for text, status in ((GOOD, 0), (GOOD.replace('0 failures', '3 failures'), 1), ('', 1)):
+            self.expect(self.go(self.fake('t', text, status), '--expect', 'timeout'), 1, f'the test ended with status {status}')
 
     def test_timeout_ends_the_process_group(self):
         """A process that the test started must not live on: it would hold the lock."""
         more = 'import subprocess\nchild = subprocess.Popen(["sleep", "60"])\nopen(%r, "w").write(str(child.pid))\n' % self.path('pid')
-        self.expect(self.go(self.fake('slow', GOOD, seconds=30, more=more), '--timeout', '1'), 1, 'killed')
+        self.expect(self.go(self.fake('slow', GOOD, more=more + self.BUSY), '--timeout', '1'), 1, 'killed')
         with open(self.path('pid')) as f:
             pid = int(f.read())
         for _ in range(100):                                    # init collects it
@@ -116,11 +190,11 @@ class Wrapper(ToolTest):
             return real() + (1000.0 if len(calls) > 2 else 0.0)
 
         for seconds, killed in ((0.5, False), (30, True)):
-            exe = self.fake('t', GOOD, seconds=seconds)
+            exe = self.fake('t', GOOD, more=self.BUSY.replace('30', str(seconds)))
             calls.clear()
             with open(self.path('lock'), 'a+') as lock, mock.patch.object(kwtest.time, 'monotonic', clock):
-                status, output, _, late = kwtest.execute(exe, lock, 4.0)
-            self.assertEqual((late, status, output), (killed, -signal.SIGKILL if killed else 0, '' if killed else GOOD))
+                status, output, _, why = kwtest.execute(exe, lock, 4.0, 1000.0)
+            self.assertEqual((bool(why), status, output), (killed, -signal.SIGKILL if killed else 0, '' if killed else GOOD))
 
     def wait_for_start(self):
         while not os.path.exists(self.path('log')):

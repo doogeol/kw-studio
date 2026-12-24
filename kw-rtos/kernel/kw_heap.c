@@ -100,10 +100,10 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
     cur = kw_current();
     deadline = kw_now_locked() + timeout;
     for (;;) {
-        (void)__atomic_add_fetch(&h->nwait, 1u, __ATOMIC_SEQ_CST);
+        kw_nwait_inc(&h->nwait);
         p = alloc_guarded(h, need);
-        if (p || (timed && deadline <= kw_now_locked())) {
-            (void)__atomic_sub_fetch(&h->nwait, 1u, __ATOMIC_SEQ_CST);
+        if (p || kw_noblock(key) || (timed && deadline <= kw_now_locked())) {
+            kw_nwait_dec(&h->nwait);
             break;
         }
         cur->wait_counter = &h->nwait;
@@ -111,7 +111,7 @@ void *kw_heap_alloc(kw_heap_t *h, uint32_t size, uint32_t timeout)
         (void)kw_wait_commit(key);
         key = kw_lock();
         if (cur->wait_counter) {
-            (void)__atomic_sub_fetch(&h->nwait, 1u, __ATOMIC_SEQ_CST);
+            kw_nwait_dec(&h->nwait);
             cur->wait_counter = NULL;
         }
     }
@@ -153,7 +153,7 @@ void kw_heap_free(kw_heap_t *h, void *ptr)
     }
     kw_spin_unlock(&h->lock, skey);
 
-    if (!__atomic_load_n(&h->nwait, __ATOMIC_SEQ_CST))
+    if (!kw_nwait(&h->nwait))
         return;
     /* Any waiter may fit now: let them all retry. */
     key = kw_lock();

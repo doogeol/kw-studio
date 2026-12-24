@@ -6,4 +6,5 @@ add_custom_target(check-emu
   COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} -L "^emu$" --no-tests=error --output-on-failure
   USES_TERMINAL VERBATIM)
 get_property(images GLOBAL PROPERTY KW_IMAGES)
-add_dependencies(check-emu ${images})
+get_property(more GLOBAL PROPERTY KW_EMU_TARGETS)      # what a test needs besides images
+add_dependencies(check-emu ${images} ${more})

@@ -1,0 +1,105 @@
+/*
+ * TEMPORARY: a made-up RISC-V SoC. Every address, interrupt number, priority and clock number here is a
+ * PLACEHOLDER, and "kw,placeholder-*" stands for controllers that are not known.
+ *
+ * There is no node with the label "ipi": the inter-processor interrupt of RISC-V is the software interrupt of the
+ * CLINT, not a line of the PLIC.
+ */
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	kw,placeholder;
+
+	chosen {
+		kw,rom = &rom;
+		kw,code-ram = &code_ram;
+		kw,data-ram = &data_ram;
+		kw,loader-ram-size = <0x4000>;
+		kw,irq-lines = <32>;
+	};
+
+	rom: rom@0 {
+		reg = <0x00000000 0x4000>;		/* 16 KB, holds the boot code of the chip */
+	};
+
+	code_ram: memory@10000000 {
+		device_type = "memory";
+		reg = <0x10000000 0x20000>;		/* 128 KB: code */
+	};
+
+	data_ram: memory@20000000 {
+		device_type = "memory";
+		reg = <0x20000000 0x10000>;		/* 64 KB: read-write data */
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 { compatible = "riscv"; reg = <0>; };
+		cpu1: cpu@1 { compatible = "riscv"; reg = <1>; };
+	};
+
+	osc: clock-24000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+		interrupt-parent = <&plic>;
+
+		/* Timer and software interrupts of the cores: used by the architecture layer, no driver. */
+		clint: clint@2000000 {
+			compatible = "riscv,clint0";
+			reg = <0x2000000 0x10000>;
+		};
+
+		/* A PLIC counts its priorities the other way round, 0 meaning "never". Here, as everywhere in a
+		 * devicetree of kw-rtos, 0 is the most urgent level; the architecture layer converts. */
+		plic: interrupt-controller@c000000 {
+			compatible = "riscv,plic0";
+			reg = <0xc000000 0x4000000>;
+			interrupt-controller;
+			#interrupt-cells = <2>;			/* line, priority (0 = most urgent) */
+			riscv,ndev = <31>;
+			riscv,max-priority = <7>;
+		};
+
+		clkc: clock-controller@40000000 {
+			compatible = "kw,placeholder-clkc";
+			reg = <0x40000000 0x1000>;
+			#clock-cells = <1>;
+			clocks = <&osc>;
+		};
+
+		uart0: serial@40001000 {
+			compatible = "kw,placeholder-uart";
+			reg = <0x40001000 0x1000>;
+			interrupts = <1 4>;
+			clocks = <&clkc 1>;
+			status = "disabled";
+		};
+
+		spi0: spi@40004000 {
+			compatible = "kw,placeholder-spi";
+			reg = <0x40004000 0x1000>;
+			interrupts = <4 4>;
+			clocks = <&clkc 4>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		wdt0: watchdog@40008000 {
+			compatible = "kw,placeholder-wdt";
+			reg = <0x40008000 0x1000>;
+			clocks = <&clkc 8>;
+			status = "disabled";
+		};
+	};
+};

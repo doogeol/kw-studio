@@ -125,6 +125,39 @@ class Lint(ToolTest):
         self.expect(go(table(size=15)), 1, 'no vector table of 16 words')
         self.expect(self.lint(table(), '--vectors', 'nothing', isa='v7m', cpu='cortex-m3'), 2, '--vectors nothing: no such symbol')
 
+    def test_interrupt_lines(self):
+        """Behind the 16 words: the common entry, and on the line of the devicetree that of the inter-processor interrupt."""
+        def table(lines, names=(), size=None, reserved=0):
+            words = [0x20000440, 0x1001, 0x1005, 0x1005, reserved, 0, 0, 0, 0, 0, 0, 0x1005, 0, 0, 0x1009, 0x100B, *lines]
+            functions = {'kw_reset': 0x1001, 'HardFault_Handler': 0x1005, 'PendSV_Handler': 0x1009, 'SysTick_Handler': 0x100B,
+                         'kw_arm_irq_entry': 0x100D, 'kw_arm_ipi_isr': 0x100F, **dict(names)}
+            size = 4 * len(words) if size is None else size
+            symbols = [('$d', 0x900, 0, 0, '.vectors'), ('table', 0x900, 0, 0x10, '.vectors'), ('kw_vectors', 0x900, size, 0x11, '.vectors'),
+                       ('$t', 0x1000, 0, 0, '.text'), ('__kw_hstack_start', 0x20000040, 0, 0x10, '.text'),
+                       ('__kw_hstack_end', 0x20000440, 0, 0x10, '.text')]
+            symbols += [(n, v, 2, 0x12, '.text') for n, v in functions.items() if v]
+            return build([('.vectors', 1, A, 0x900, 0x900, struct.pack(f'<{len(words)}I', *words)),
+                          ('.text', 1, A | X, 0x1000, 0x1000, b'\0\xbf' * 16)], symbols)
+
+        def go(elf, ipi=2, isa='v6m'):
+            facts = self.write('facts.h', f'#define KW_DT_IPI_IRQ              {ipi}\n' if ipi is not None else '')
+            return self.lint(elf, '--vectors', 'table', '--facts', facts, isa=isa, cpu='cortex-m0')
+
+        one_core = {'kw_arm_ipi_isr': 0}
+        self.expect(go(table([0x100D, 0x100D, 0x100F])), 0)
+        self.expect(go(table([0x100D, 0x100D, 0x100D], one_core)), 0)
+        self.expect(go(table([], one_core)), 0)
+        self.expect(go(table([0x100D, 0x100D, 0x100D])), 1, 'vector 18 .interrupt line 2. is 0x100d: not kw_arm_ipi_isr')
+        self.expect(go(table([0x100D, 0x100F, 0x100F])), 1, 'vector 17 .interrupt line 1. is 0x100f: not kw_arm_irq_entry')
+        self.expect(go(table([0, 0x100D, 0x100F])), 1, 'vector 16 .interrupt line 0. is 0x0: not kw_arm_irq_entry')
+        self.expect(go(table([0x100D, 0x1002, 0x100F], {'kw_arm_irq_entry': 0})), 1, 'interrupt line 1. is 0x1002: no function starts there')
+        self.expect(go(table([0x100D, 0x100D])), 1, 'no word for interrupt line 2')
+        self.expect(go(table([0x100D, 0x100D, 0x100D]), ipi=None), 1, 'no word for it: --facts names no line KW_DT_IPI_IRQ')
+        self.expect(go(table([0x100D, 0x100D, 0x100F], size=0)), 1, 'the vector table has no size')
+        # an exception that ARMv6-M does not have
+        self.expect(go(table([0x100D, 0x100D, 0x100F], reserved=0x1005)), 1, 'vector 4 is 0x1005: this CPU has no such exception')
+        self.expect(go(table([0x100D, 0x100D, 0x100F], reserved=0x1005), isa='v7m'), 0)
+
     def test_attributes(self):
         m0, want = attributes(t6=12, t7=77, t9=1), '--attrs=6=12,7=77,9=1,!10'
         self.expect(self.lint(code([0xBF00], attrs=m0), want), 0)
@@ -177,7 +210,6 @@ class Lint(ToolTest):
         riscv = build([('.text', 1, A | X, 0, 0, b'\0\0')], [('malloc', 0, 0, 0x12, '.text')], machine=243)
         self.expect(self.lint(riscv, *self.objects('d.o'), isa='none', cpu='rv32imc'), 0)
         self.expect(self.lint(riscv, *self.objects('w.o'), isa='none', cpu='rv32imc'), 1, 'symbol absent')
-        self.expect(self.lint(riscv, '--deny', self.write('deny', 'malloc\n'), isa='none', cpu='rv32imc'), 1, 'malloc: on the deny list')
 
     def test_wrong_use_of_the_object_list(self):
         self.write('w.o', '         w absent\n')
@@ -204,13 +236,6 @@ class Lint(ToolTest):
             self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', 'static.o', nm=nm)), 1, 'undefined weak symbol absent')
         # plain nm sees only a marker in an LTO object
         self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', nm=os.path.join(os.path.dirname(GCC), 'arm-none-eabi-nm'))), 2, 'give the gcc-nm')
-
-    def test_deny_list(self):
-        deny = ('--deny', self.write('deny', '# comment\nlfs_*   # no file system in a boot stage\n'))
-        self.expect(self.lint(code([0xBF00], symbols=[('lfs_mount', 0x1001, 2, 0x12, '.text')]), *deny), 1, 'lfs_mount: on the deny list .*deny:2')
-        self.expect(self.lint(code([0xBF00], symbols=[('lfs_mount', 0, 0, 0x10, None)]), *deny), 0)
-        self.expect(self.lint(code([0xBF00]), *deny), 0)
-        self.expect(self.lint(code([0xBF00]), '--deny', self.write('deny', b'\xff')), 2, 'deny: byte 0 is not UTF-8')
 
     def test_damaged_files(self):
         """One wrong byte or a cut anywhere: status 0, 1 or 2, never an exception."""

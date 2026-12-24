@@ -25,68 +25,54 @@ foreach(kw_dir ${KW_BOARD_DIRS})
   list(PREPEND KW_BUDGETS ${kw_file})
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KW_BUDGETS})
-set(KW_SET_KEYWORDS KIND COMPONENTS SOURCES CONFIG PIN DTS DT_OVERLAYS DT_MODULES DT_ROOTS LTO DATA_SECTIONS OPTIMIZE)
+set(KW_SET_KEYWORDS COMPONENTS SOURCES CONFIG PIN DTS DT_OVERLAYS DT_MODULES LTO DATA_SECTIONS OPTIMIZE)
 
-# kw_add_objects(<set> KIND <bl0|bl1|firmware|host> COMPONENTS <component>... [SOURCES <file>...]
+# kw_add_objects(<set> COMPONENTS <component>... [SOURCES <file>...]
 #     [CONFIG <NAME=VALUE>...] [PIN <NAME=VALUE>...]
-#     [DTS <full|boot|none>] [DT_OVERLAYS <file>...] [DT_MODULES <driver>...] [DT_ROOTS <name>...]
+#     [DTS <full|none>] [DT_OVERLAYS <file>...] [DT_MODULES <driver>...]
 #     [LTO <ON|OFF>] [DATA_SECTIONS <ON|OFF>] [OPTIMIZE <flag>])
+#
+# Defaults: DTS full and OPTIMIZE -Os in the tree of a board, DTS none and OPTIMIZE -O2 in the host tree; LTO OFF.
 function(kw_add_objects set)
-  cmake_parse_arguments(A "" "KIND;DTS;LTO;DATA_SECTIONS;OPTIMIZE"
-    "COMPONENTS;SOURCES;CONFIG;PIN;DT_OVERLAYS;DT_MODULES;DT_ROOTS" ${ARGN})
+  cmake_parse_arguments(A "" "DTS;LTO;DATA_SECTIONS;OPTIMIZE"
+    "COMPONENTS;SOURCES;CONFIG;PIN;DT_OVERLAYS;DT_MODULES" ${ARGN})
   if(A_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "${set}: unknown argument: ${A_UNPARSED_ARGUMENTS}")
   endif()
   if(NOT set MATCHES "^[A-Za-z][A-Za-z0-9_]*$")
     message(FATAL_ERROR "'${set}': the name of a set or image is a C identifier (-D<name>_KW_CFG_X addresses it)")
   endif()
+  set(default_DTS full)
+  set(default_OPTIMIZE -Os)
   if(KW_ARCH STREQUAL "sim")
-    set(kinds host)
-  else()
-    set(kinds bl0 bl1 firmware)
+    set(default_DTS none)
+    set(default_OPTIMIZE -O2)
   endif()
-  if(NOT A_KIND IN_LIST kinds)
-    message(FATAL_ERROR "${set}: board ${KW_BOARD} builds the kinds ${kinds}, not '${A_KIND}'")
-  endif()
-  # defaults per kind: DTS, LTO, OPTIMIZE
-  set(defaults_bl0 boot ON -Os)
-  set(defaults_bl1 boot ON -Os)
-  set(defaults_firmware full OFF -Os)
-  set(defaults_host none OFF -O2)
-  set(i 0)
-  foreach(key DTS LTO OPTIMIZE)
+  set(default_LTO OFF)
+  set(default_DATA_SECTIONS ON)
+  foreach(key DTS OPTIMIZE LTO DATA_SECTIONS)
     if(NOT DEFINED A_${key})
-      list(GET defaults_${A_KIND} ${i} A_${key})
+      set(A_${key} ${default_${key}})
     endif()
-    math(EXPR i "${i} + 1")
   endforeach()
-  if(NOT DEFINED A_DATA_SECTIONS)
-    set(A_DATA_SECTIONS ON)
-  endif()
   set(dir ${CMAKE_BINARY_DIR}/images/${set})
   file(MAKE_DIRECTORY ${dir})
   # an argument that the DTS mode would ignore is an error
-  if(A_DTS STREQUAL "none" AND (A_DT_OVERLAYS OR A_DT_MODULES OR A_DT_ROOTS))
-    message(FATAL_ERROR "${set}: DT_OVERLAYS, DT_MODULES and DT_ROOTS need DTS full or DTS boot")
-  elseif(A_DTS STREQUAL "full" AND A_DT_ROOTS)
-    message(FATAL_ERROR "${set}: DT_ROOTS belongs to DTS boot")
-  elseif(A_DTS STREQUAL "boot" AND A_DT_MODULES)
-    message(FATAL_ERROR "${set}: DT_MODULES belongs to DTS full")
+  if(A_DTS STREQUAL "none" AND (A_DT_OVERLAYS OR A_DT_MODULES))
+    message(FATAL_ERROR "${set}: DT_OVERLAYS and DT_MODULES need DTS full")
   endif()
 
   # 1. devicetree: sets KW_DT_* here, writes ${dir}/gen/devicetree_*
   kw_chain_file(BOARD board.dts board_dts)
-  if(NOT board_dts)
-    set(board_dts ${KW_ROOT}/boards/${KW_BOARD}/board.dts)          # until step F3: KW_BOARD_MEMORY
+  if(NOT board_dts AND NOT A_DTS STREQUAL "none")
+    message(FATAL_ERROR "${set}: no board.dts in ${KW_BOARD_DIRS}: the memory map of an image comes from the devicetree")
   endif()
   if(A_DTS STREQUAL "full")
-    kw_dts_generate(${set} BOARD_DTS ${board_dts} OVERLAYS ${A_DT_OVERLAYS} MODEL full MODULES ${A_DT_MODULES})
-  elseif(A_DTS STREQUAL "boot")
-    kw_dts_generate(${set} BOARD_DTS ${board_dts} OVERLAYS ${A_DT_OVERLAYS} MODEL none ROOTS ${A_DT_ROOTS})
+    kw_dts_generate(${set} BOARD_DTS ${board_dts} OVERLAYS ${A_DT_OVERLAYS} MODULES ${A_DT_MODULES})
   elseif(A_DTS STREQUAL "none")
-    kw_dts_generate(${set} MODEL full)
+    kw_dts_generate(${set})
   else()
-    message(FATAL_ERROR "${set}: DTS is full, boot or none, not '${A_DTS}'")
+    message(FATAL_ERROR "${set}: DTS is full or none, not '${A_DTS}'")
   endif()
   if(KW_DT_PLACEHOLDER)
     kw_placeholder_warning()
@@ -94,7 +80,7 @@ function(kw_add_objects set)
 
   # 2. configuration: every value of the set as CFG_<name>
   set(common ${KW_CPU_FLAGS} ${A_OPTIMIZE} ${KW_ALL_FLAGS})
-  if(NOT A_KIND STREQUAL "host")
+  if(NOT KW_ARCH STREQUAL "sim")
     list(APPEND common ${KW_TARGET_FLAGS})
     if(A_DATA_SECTIONS)
       list(APPEND common -fdata-sections)
@@ -113,11 +99,11 @@ function(kw_add_objects set)
   endforeach()
   set(includes ${KW_ROOT}/include ${KW_ROOT}/arch/${KW_ARCH}/include ${KW_SOC_DIRS} ${KW_BOARD_DIRS} ${roots}
                ${dir} ${KW_DT_INCLUDE_DIRS})
-  if(A_KIND STREQUAL "host")                         # a test may hold drivers of its own
+  if(KW_ARCH STREQUAL "sim")                          # a test may hold drivers of its own
     list(APPEND includes ${KW_ROOT}/arch/sim ${KW_ROOT}/tests/harness ${KW_ROOT}/tests/models)
   endif()
   list(TRANSFORM includes PREPEND -I OUTPUT_VARIABLE probe_includes)
-  kw_config_resolve(${set} KIND ${A_KIND} DIR ${dir} FACTS ${dir}/gen/devicetree_facts.h
+  kw_config_resolve(${set} DIR ${dir} FACTS ${dir}/gen/devicetree_facts.h
                     FLAGS ${common} -std=c11 ${probe_includes} CONFIG ${A_CONFIG} PIN ${A_PIN})
   include(${dir}/kw_autoconf.cmake)
 
@@ -133,14 +119,11 @@ function(kw_add_objects set)
     if(NOT c IN_LIST known)
       message(FATAL_ERROR "${set}: no component '${c}'. Declared: ${known}")
     endif()
-    foreach(key SOURCES INCLUDES ENABLE KINDS THIRD_PARTY TARGET_ONLY OPTIONS)
+    foreach(key SOURCES INCLUDES ENABLE THIRD_PARTY TARGET_ONLY OPTIONS)
       get_property(${key} GLOBAL PROPERTY KW_COMP_${c}_${key})
     endforeach()
-    if(TARGET_ONLY AND A_KIND STREQUAL "host")
+    if(TARGET_ONLY AND KW_ARCH STREQUAL "sim")
       continue()
-    endif()
-    if(NOT A_KIND IN_LIST KINDS)
-      message(FATAL_ERROR "${set}: component '${c}' may not be part of a ${A_KIND} image (KINDS ${KINDS})")
     endif()
     if(ENABLE)
       kw_config_value(${ENABLE} value)
@@ -185,6 +168,10 @@ function(kw_add_objects set)
   endforeach()
   if(EXISTS ${dir}/gen/devicetree_generated.c)
     list(APPEND normal ${dir}/gen/devicetree_generated.c)
+  endif()
+  if(NOT CFG_DRIVER_MODEL)                             # the board is described, but the image has no drivers
+    set(KW_DT_DRIVER_SOURCES)
+    set(KW_DT_CLASS_SOURCES)
   endif()
   foreach(file ${KW_DT_DRIVER_SOURCES} ${KW_DT_CLASS_SOURCES})
     if(IS_ABSOLUTE "${file}")                        # the driver of a root outside the tree
@@ -283,14 +270,11 @@ function(kw_add_image name)
   if(NOT lint_cpu)
     set(lint_cpu ${KW_CPU})
   endif()
-  cmake_parse_arguments(A "" "KIND;DTS" "" ${rest})
+  cmake_parse_arguments(A "" "DTS" "" ${rest})
   if(A_DTS STREQUAL "none")
     message(FATAL_ERROR "${name}: DTS none is for object sets; an image needs the memory map of the board")
   endif()
-  if(exports AND NOT A_KIND STREQUAL "firmware")
-    message(FATAL_ERROR "${name}: only a firmware image has EXPORTS")
-  endif()
-  execute_process(COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py limits ${name} kind:${A_KIND} ${KW_BUDGETS}
+  execute_process(COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py limits ${name} ${KW_BUDGETS}
                   RESULT_VARIABLE rc OUTPUT_QUIET ERROR_VARIABLE err)
   if(rc)
     message(FATAL_ERROR "${name}: ${err}")
@@ -305,7 +289,6 @@ function(kw_add_image name)
   list(JOIN compile "\n" text)
   file(GENERATE OUTPUT ${DIR}/cflags.txt CONTENT "${text}\n")
   set(tool ${KW_PYTHON} -B ${KW_ROOT}/scripts)
-  string(TOUPPER ${A_KIND} KIND)
 
   # export table and module SDK
   if(exports)
@@ -316,7 +299,7 @@ function(kw_add_image name)
   set(ld ${DIR}/image.ld)
   set(template ${KW_ROOT}/arch/common/image.ld.in)
   add_custom_command(OUTPUT ${ld}
-    COMMAND ${CMAKE_C_COMPILER} ${compile} -DKW_IMAGE_${KIND}=1 -E -P -x c -MD -MF ${ld}.d -MT ${ld} -o ${ld} ${template}
+    COMMAND ${CMAKE_C_COMPILER} ${compile} -E -P -x c -MD -MF ${ld}.d -MT ${ld} -o ${ld} ${template}
     DEPENDS ${template}
     DEPFILE ${ld}.d
     COMMENT "Linker script of ${name}" VERBATIM)
@@ -339,31 +322,27 @@ function(kw_add_image name)
   file(GENERATE OUTPUT ${DIR}/sources.txt CONTENT "${text}\n")
   add_custom_command(OUTPUT ${DIR}/size.json
     COMMAND ${drop}
-    COMMAND ${tool}/kwsize.py check ${elf} --image ${name} --kind ${A_KIND} --board ${KW_BOARD} --cpu ${KW_CPU}
+    COMMAND ${tool}/kwsize.py check ${elf} --image ${name} --board ${KW_BOARD} --cpu ${KW_CPU}
             --facts ${DIR}/gen/devicetree_facts.h --map ${map} --budgets ${KW_BUDGETS} -o ${DIR}/size.json
     DEPENDS ${name}.elf ${KW_BUDGETS} ${DIR}/gen/devicetree_facts.h
             ${KW_ROOT}/scripts/kwsize.py ${KW_ROOT}/scripts/kwelf.py
     COMMENT "Size of ${name}" VERBATIM)
   set(isa ${KW_CPU_ISA})
-  if(NOT A_KIND STREQUAL "firmware" AND isa STREQUAL "v7m-fp")
-    set(isa v7m)                                       # BL0 and BL1 never switch the FPU on
-  endif()
-  set(deny)
-  if(EXISTS ${KW_ROOT}/boot/${A_KIND}/forbidden.txt)
-    set(deny ${KW_ROOT}/boot/${A_KIND}/forbidden.txt)
+  kw_get_config(${name} KW_CFG_FPU fpu)
+  if(isa STREQUAL "v7m-fp" AND NOT fpu)
+    set(isa v7m)                                       # this image leaves the FPU off: its instructions fault
   endif()
   set(vectors)
   if(KW_ARCH STREQUAL "arm")                           # the table is the base of the image, by image.ld.in
-    set(vectors --vectors __kw_image_start)
+    set(vectors --vectors __kw_image_start --facts ${DIR}/gen/devicetree_facts.h)
   endif()
   list(JOIN KW_CPU_ATTRS "," attrs)
   add_custom_command(OUTPUT ${DIR}/lint.txt
     COMMAND ${drop}
     COMMAND ${tool}/kwlint.py ${elf} --isa ${isa} --cpu ${lint_cpu} "--attrs=${attrs}" ${vectors}
-            --objects ${DIR}/objects.txt --nm ${KW_GCC_NM}
-            "$<$<BOOL:${deny}>:--deny=${deny}>" -o ${DIR}/lint.txt
-    DEPENDS ${name}.elf ${deny} ${KW_ROOT}/scripts/kwlint.py ${KW_ROOT}/scripts/kwelf.py
-    COMMENT "Instructions of ${name}" COMMAND_EXPAND_LISTS VERBATIM)
+            --objects ${DIR}/objects.txt --nm ${KW_GCC_NM} -o ${DIR}/lint.txt
+    DEPENDS ${name}.elf ${DIR}/gen/devicetree_facts.h ${KW_ROOT}/scripts/kwlint.py ${KW_ROOT}/scripts/kwelf.py
+    COMMENT "Instructions of ${name}" VERBATIM)
   add_custom_command(OUTPUT ${DIR}/map.ok
     COMMAND ${drop}
     COMMAND ${tool}/kwcheck.py discarded ${map} --sources ${DIR}/sources.txt -o ${DIR}/map.ok

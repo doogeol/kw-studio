@@ -1,4 +1,5 @@
-/* kw-rtos work queues. Built only on the public kernel API. */
+/* kw-rtos work queues. */
+#include "kw_internal.h"
 #include "kw/kw_work.h"
 
 #if KW_CFG_SYS_WORKQ_PRIO == 255        /* "one above the lowest", whatever the number of levels is */
@@ -18,8 +19,11 @@ static void workq_main(void *arg)
         if (!w)
             continue;
         /* Cleared before the handler runs, so the handler (or anyone) can
-         * submit the same work again. */
-        __atomic_store_n(&w->pending, 0u, __ATOMIC_RELEASE);
+         * submit the same work again. The barrier: a submission that still
+         * finds it set returns 0 and relies on this run, so the handler must
+         * not read anything before the clearing store is visible. */
+        kw_atomic_release(&w->pending);
+        kw_smp_mb();
         w->fn(w);
     }
 }
@@ -48,7 +52,7 @@ void kw_work_init(kw_work_t *w, kw_work_fn fn)
 
 int kw_work_submit(kw_workq_t *wq, kw_work_t *w)
 {
-    if (__atomic_exchange_n(&w->pending, 1u, __ATOMIC_ACQ_REL))
+    if (kw_atomic_tas(&w->pending))
         return 0;
     kw_queue_append(&wq->queue, w);
     return 1;
@@ -58,7 +62,7 @@ int kw_work_cancel(kw_workq_t *wq, kw_work_t *w)
 {
     if (kw_queue_remove(&wq->queue, w) != KW_OK)
         return 0;
-    __atomic_store_n(&w->pending, 0u, __ATOMIC_RELEASE);
+    kw_atomic_release(&w->pending);
     return 1;
 }
 
@@ -75,8 +79,12 @@ static void flush_fn(kw_work_t *w)
 int kw_workq_flush(kw_workq_t *wq, uint32_t timeout)
 {
     struct flush_work f;
-    int r;
+    kw_key_t key = kw_arch_irq_save();
+    int r = kw_noblock(key) ? KW_EISR : KW_OK;
 
+    kw_arch_irq_restore(key);
+    if (r != KW_OK)
+        return r;                       /* before anything points into this frame */
     kw_work_init(&f.work, flush_fn);
     kw_sem_init(&f.done, 0, 1);
     kw_work_submit(wq, &f.work);

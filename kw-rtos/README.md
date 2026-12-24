@@ -1,6 +1,6 @@
 # kw-rtos
 
-멀티코어 Cortex-M3용 SMP 선점형 RTOS 커널과 이벤트 기반 프레임워크.
+멀티코어 Cortex-M(M0, M0+, M3, M4, M7)용 SMP 선점형 RTOS 커널과 이벤트 기반 프레임워크.
 
 - **SMP**: 코어마다 준비 큐를 두고, 밀어내기(push)와 끌어오기(pull)로 균형을 맞춘다. 코어가 N개면 항상 우선순위가 가장 높은 N개 스레드가 실행된다. 코어 수는 1~32 (기본 16).
 - **선점형 + 라운드로빈**: 우선순위 32단계(0이 최고). 같은 우선순위끼리는 타임 슬라이스로 돌아가며 실행한다.
@@ -12,9 +12,12 @@
 | 항목 | 상태 |
 |------|------|
 | 커널, 동기화 객체, 프레임워크 로직 | PC 시뮬레이션 포트에서 1/2/4/16코어 테스트 통과 (`check` 타깃) |
-| Cortex-M3 포트 | `arm-none-eabi-gcc`로 컴파일과 링크만 확인 (`arm` 타깃). M4, M7은 FPU 문맥 저장 없이 같은 포트로 빌드만 확인 |
-| 링커 스크립트와 시작 규약 | Cortex-M0용 작은 시험 프로그램이 명령어 시뮬레이터(`scripts/kwemu`)에서 통과 (`check-emu` 타깃). Cortex-M3 시작 코드(`arch/arm/kw_arm_start.c`)는 같은 소스를 ARMv6-M으로 컴파일해서 돌린다. 벡터 표는 이미지마다 빌드할 때 검사한다 |
-| Cortex-M0, RISC-V 커널 포트 | **아직 없다.** 두 CPU용으로는 공통 소스를 컴파일해 보기만 한다 (RISC-V는 컴파일러가 없으면 문법 검사만) |
+| 소프트웨어 락, 락 IP를 쓰는 커널 | PC 시뮬레이션에서 1/2/3/4/16코어 통과 (`check-backends` 타깃). 소프트웨어 락의 규칙은 2~4코어의 모든 상태를 모델로 확인했다 (`tests/emu/kwlockmc.py`). 락 IP는 레지스터 사양이 없어 모델뿐이다 |
+| 드라이버 코어 | 합성 하드웨어로 호스트에서 시험하고(스레드 하나, 여러 스레드의 경쟁), 같은 소스를 Cortex-M0 기계어로 `scripts/kwemu`에서 돌려 통과 (`check`, `check-emu` 타깃). 두 시험 모두 커널 대신 대역을 쓴다. 실제 커널과 함께 돌리는 것은 아래 시험에서 주인 없는 인터럽트 선 하나뿐이다 |
+| Cortex-M0, M0+ 포트 | 커널 전체를 기계어로 시뮬레이터(`scripts/kwemu`)에서 돌려 통과 (`check-emu` 타깃): 1~4코어, 소프트웨어 락과 락 셀, 실행 순서 세 가지, 코어 시작의 여러 상황(이전 부팅의 찌꺼기, 늦게 오는 코어, 없는 코어), 락 포화, 인터럽트 선, 폴트 난 스레드 제거, M0+의 스택 가드. `smp_demo`도 리셋부터 돈다 |
+| Cortex-M3, M4, M7 포트 | `arm-none-eabi-gcc`로 컴파일, 링크, 이미지 검사만 했다 (`arm`, `boards` 타깃). **이 CPU 전용 코드(문맥 전환, BASEPRI, FPU 문맥, `LDREX`/`STREX`, MPU, 캐시)는 한 번도 실행해 보지 못했다** |
+| 링커 스크립트와 시작 코드 | 시뮬레이터에서 통과 (`check-emu` 타깃). 시작 코드는 모든 Cortex-M이 같은 소스를 쓴다. 벡터 표는 이미지마다 빌드할 때 검사한다 |
+| RISC-V 포트 (`arch/riscv/`, `soc/kwref_rv32/`, `boards/ref_rv32/`) | **코드만 있다. 한 번도 어셈블하지 못했고 CPU에서 돌려 보지도 못했다.** RISC-V 컴파일러가 없어서 C 파일은 clang으로 문법과 타입만 검사하고, 시작 코드와 트랩 코드는 해석기로 돌려 본다 (`tests/emu/test_riscv.py`). 타이머, 인터럽트 컨트롤러, 폴트 처리의 C 코드는 실행해 본 적이 없다. 이 보드는 `boards` 타깃과 `kwbuild.py --boards all`에 들어가지 않는다 |
 | 실제 하드웨어 동작 | **미검증.** 보드가 없어 실기에서 돌려 보지 못했다 |
 | 보드 연결부 (`soc/kwref_arm/`, `boards/ref_m3/`) | **틀(template).** 레지스터 주소는 임시 값이다 |
 
@@ -23,11 +26,22 @@
 ## 하드웨어 전제
 
 1. 모든 코어가 같은 코드 이미지와 같은 RAM을 공유한다.
-2. **전역 배타 모니터**: 커널 스핀락은 `LDREX/STREX`를 쓴다. 코어 간 상호 배제가 되려면 SoC 버스가 공유 RAM에 대해 전역 배타 모니터를 구현해야 한다. 없다면 하드웨어 락 레지스터 등으로 `kw_lock()`의 스핀락 부분을 바꿔야 한다 (`kernel/kw_internal.h`). 이를 고르는 옵션 `KW_CFG_ATOMIC_BACKEND`는 **아직 효과가 없다.** 무엇을 골라도 이미지는 `LDREX/STREX`를 쓴다.
+2. **코어 간 락**: 원자 연산과 스핀락을 만드는 방법을 `KW_CFG_ATOMIC_BACKEND`로 고른다. 코어가 둘 이상이면 SoC나 보드가 반드시 골라야 하고, 고르지 않으면 빌드가 멈춘다.
+
+   | 값 | 방법 | 하드웨어에 필요한 것 |
+   |----|------|----------------------|
+   | `KW_ATOMIC_NATIVE` | `LDREX/STREX` (RISC-V는 LR/SC) | 공유 RAM에 대한 전역 배타 모니터. Cortex-M0에는 명령이 없다 |
+   | `KW_ATOMIC_SWLOCK` | 일반 읽기, 쓰기, `DMB`로 만든 소프트웨어 락 하나 | 코어끼리 저장 순서가 지켜지는, 캐시되지 않는 공유 RAM. 이웃한 바이트를 따로 저장할 수 있어야 한다 |
+   | `KW_ATOMIC_SYNCLOCK` | 락 IP의 셀 하나 | `kw_soc.h`의 `kw_soc_synclock_try()`, `kw_soc_synclock_release()` |
+   | `KW_ATOMIC_UP` | 인터럽트 막기 | 한 코어 전용 |
+
+   소프트웨어 락은 자기 깃발을 올리고, 다른 코어의 깃발이 있는지 보고, 혼자일 때만 들어간다. 동시에 잡았으면 스스로 내리고 다시 시도한다. 모두가 똑같이 물러나면 영원히 반복할 수 있어서, 번호가 낮은 코어는 깃발을 내리지 않는다. 차례를 적은 단어가 하나 더 있어 어느 코어도 굶지 않는다 (`arch/common/kw_swlock.c`).
 3. 코어마다 자기 NVIC와 SysTick이 있다. 모든 코어가 SysTick을 켠다. 시간 진행과 타이머는 `KW_CFG_TICK_CORE`(기본 0번)만 처리하고, 나머지 코어의 틱은 라운드로빈 계산에만 쓴다.
-4. 코어 간 인터럽트(IPI): 다른 코어에 인터럽트를 거는 수단이 있어야 한다. 코어당 인터럽트 선 하나면 충분하다 (사유는 커널이 메모리로 전달).
-5. 자기 코어 번호를 빠르게 읽을 수 있어야 한다 (레지스터 한 번 읽기 수준).
-6. FPU 문맥은 저장하지 않는다 (Cortex-M3 기준).
+4. 코어 간 인터럽트(IPI): 다른 코어에 인터럽트를 거는 수단이 있어야 한다. 코어당 인터럽트 선 하나면 충분하다 (부탁할 일은 커널이 메모리로 전달).
+5. 자기 코어 번호를 알 수 있어야 한다. 시작할 때는 레지스터 하나를 읽는다. 그다음에는 같은 레지스터를 읽거나, 그것이 느리거나 불확실하면 지금 쓰는 핸들러 스택의 주소로 안다 (`KW_SOC_CORE_ID_FROM_MSP`).
+6. 0번이 아닌 코어는 리셋 뒤에 ROM이나 이 이미지의 시작 코드에서 기다린다. 펌웨어는 데이터 RAM의 맨 앞에 있는 공유 블록(`kw/boot_share.h`)의 문으로 하나씩 풀어 준다. 이전 부팅이 RAM에 남긴 값으로는 풀리지 않는다.
+7. `VTOR`가 없는 Cortex-M0에서는 ROM이 예외를 받아, 같은 블록의 첫 단어가 가리키는 벡터 표로 넘겨 준다 (`KW_CFG_VECTOR_MODE`).
+8. FPU가 있는 CPU 종류로 빌드하면 FPU 레지스터도 스레드 문맥에 든다. FPU를 쓴 스레드만 저장한다. `KW_CFG_FPU=0`이면 FPU를 켜지 않는다.
 
 ## 디렉터리
 
@@ -35,28 +49,35 @@
 include/kw/kw.h         커널 API
 include/kw/kw_fw.h      이벤트 프레임워크 API
 include/kw/kw_config.h  설정 옵션 표: 기본값, 범위, 설명
+include/kw/device.h     드라이버 모델. reg.h(레지스터), drv_os.h(잠금, 기다리기),
+                        dma_map.h(DMA 버퍼), partition.h와 함께 드라이버가 쓰는 헤더
+include/kw/arch/        CPU 특수 레지스터 (아키텍처, SoC, 보드 코드용)
 kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출,
                         데이터 패싱(kw_ipc.c), 힙(kw_heap.c), 워크큐(kw_work.c)
-arch/arm/               Cortex-M3 포트 (문맥 전환, 틱, 코어 시작)
-arch/sim/               PC 시뮬레이션 포트 (pthread)
+arch/arm/               Cortex-M 포트: 시작 코드, 벡터 표, 문맥 전환, 인터럽트 선, 폴트, 스택 가드, 캐시
+arch/sim/               PC 시뮬레이션: 커널 포트(pthread), 드라이버를 시험하는 가짜 레지스터 버스(kw_sim_bus.c)
 subsys/fw/              이벤트 프레임워크
 subsys/module/          동적 모듈 로더
 subsys/shell/           마이크로 쉘
+dts/                    디바이스트리: 코어 공통 파일(common/), 드라이버 바인딩(bindings/)
+drivers/core/           드라이버 코어: 장치 켜기, 인터럽트 배분, 절전, 모듈 드라이버, 기다리기, 레지스터 폴링, DMA 매핑
+drivers/<클래스>/       장치 드라이버. 지금은 대부분 링크만 되는 임시 파일이다 (drivers/block/ramdisk.c는 RAM 디스크)
 subsys/fs/              파일 시스템 연결 계층, SPI NOR 드라이버, 파일 쉘 명령
 third_party/littlefs/   littlefs v2.11.3 (외부 코드, BSD-3-Clause)
-arch/common/            모든 이미지가 쓰는 링커 스크립트 틀 (image.ld.in)
-arch/riscv/             RISC-V 자리 (문법 검사용 선언만 있다)
-soc/<칩>/               칩: soc.cmake, 레지스터 정의(kw_soc.h), soc.c
-boards/<보드>/          보드: board.cmake, 크기 한도(budgets.conf)
+arch/common/            링커 스크립트 틀(image.ld.in), 원자 연산과 코어 간 락 (kw_atomic_emul.c, kw_swlock.c, kw_synclock.c),
+                        다른 코어 시작(kw_smp_start.c)
+arch/riscv/             RISC-V(RV32, 머신 모드) 포트. 어셈블도 실행도 해 보지 못했다
+soc/<칩>/               칩: soc.cmake, 하드웨어 기술(soc.dtsi), 레지스터와 훅(kw_soc.h, kw_soc_asm.inc, soc_*.c)
+boards/<보드>/          보드: board.cmake, 하드웨어 기술(board.dts), 크기 한도(budgets.conf)
 lib/libc/               이미지에 들어가는 문자열 함수
-samples/smp_demo/       Cortex-M3 예제
+lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h)
+samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제
 samples/modhost/        모듈을 받는 펌웨어 예제
 samples/modules/        예제 모듈 (드라이버, 앱)
-boot/                   부트 이미지 자리 (지금은 넣으면 안 되는 심볼 목록만 있다)
-tests/                  호스트 테스트, 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
-scripts/                설정, 크기, 명령어 검사, 보드 일괄 빌드, 모듈 변환 도구, Cortex-M0 시뮬레이터(kwemu)
+tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
+scripts/                설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 보드 일괄 빌드, 모듈 변환 도구, Cortex-M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
-doc/                    BUILD.md(빌드 설명서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), drivers.md(드라이버 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
 CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
@@ -76,10 +97,11 @@ cmake --build build/host-make --target arm
 
 | 타깃 | 하는 일 |
 |------|---------|
-| `check` | 호스트 테스트 49개를 하나씩 실행: 1/2/4/16코어, 틱리스 1/4/16코어 |
+| `check` | 호스트 테스트를 하나씩 실행: 1/2/4/16코어, 틱리스 1/4/16코어, 드라이버 테스트 |
+| `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어, 소프트웨어 락, 락 IP |
 | `arm` | `ref_m3` 보드의 이미지와 예제 모듈을 빌드하고 크기 표를 출력 (`arm-none-eabi-gcc` 필요) |
-| `boards` | 모든 보드를 빌드하고 결과를 한 표로 출력 |
-| `check-emu` | Cortex-M0 시뮬레이터의 자체 테스트와, 그 위에서 도는 시험 펌웨어 |
+| `boards` | 모든 보드를 빌드하고 결과를 한 표로 출력 (한 번도 돌려 보지 못한 `ref_rv32`는 뺀다) |
+| `check-emu` | Cortex-M0 시뮬레이터의 자체 테스트와, 그 위에서 도는 드라이버 코어 시험과 시험 펌웨어 |
 | `check-all` | 모든 테스트, 모든 보드, 크기 표 (몇 분 걸린다) |
 
 보드 하나만 직접 빌드할 때는 다음과 같이 한다.
@@ -103,28 +125,32 @@ cmake --build build/ref_m3-make --target size-report
 
 칩은 `soc/<칩>/`, 보드는 `boards/<보드>/`에 넣는다. 있는 칩과 거의 같으면 차이만 적은 파생 칩을 만들고, 이 소스 트리 밖에 두어도 된다 ([doc/BUILD.md](doc/BUILD.md)의 "파생 칩과 보드").
 
-`arch/arm/include/kw_board.h`의 함수 두 개를 구현한다. `soc/kwref_arm/soc.c`가 틀이다. 시작 코드는 `arch/arm/kw_arm_start.c`, 링커 스크립트는 `arch/common/image.ld.in`에 있다.
+메모리, 코어 수, 인터럽트, 장치는 디바이스트리에 적는다: 칩은 `soc.dtsi`, 보드는 `board.dts`. 처음부터 만드는 예제와 모든 속성, 오류 메시지의 설명이 [doc/devicetree.md](doc/devicetree.md)에 있다.
 
-| 구현할 것 | 내용 |
-|-----------|------|
-| `kw_board_core_id()` | 호출한 코어의 번호 (0부터) |
-| `kw_board_ipi_send(core)` | 대상 코어에 IPI 발생 |
-| IPI 핸들러 | 인터럽트를 해제하고 `kw_ipi_isr()` 호출 |
-| 리셋 경로 | 코어마다 별도 MSP 스택 지정. 0번 코어는 `.data/.bss` 초기화 후 `main()`, 나머지는 `kw_kernel_start()` 호출 |
-| 벡터 테이블 | `PendSV_Handler`, `SysTick_Handler`(포트 제공), IPI 핸들러 연결 |
-| 설정 | `KW_CFG_NUM_CORES`, `KW_CFG_CPU_HZ`, `KW_CFG_TICK_HZ` |
+디바이스트리로 적을 수 없는 것은 칩의 `kw_soc.h`에 매크로로 정의한다. `soc/kwref_arm/`이 틀이고, 훅의 약속은 `include/kw/kw_arch.h`의 머리 주석에 있다. 시작 코드, 벡터 표, 스택, 인터럽트 컨트롤러는 `arch/arm/`이 맡으므로 만들 것이 없다. 링커 스크립트는 `arch/common/image.ld.in` 하나다.
 
-시작 순서:
+| 정의할 것 | 내용 | 필요한 때 |
+|-----------|------|-----------|
+| `kw_soc_core_id()` 또는 `KW_SOC_CORE_ID_FROM_MSP` | 호출한 코어의 번호 (0부터) | 코어가 둘 이상 |
+| `kw_soc_core_id_asm` (`kw_soc_asm.inc`) | 같은 번호를 스택 없이 읽는 어셈블러 매크로 | CPU가 둘 이상 |
+| `kw_soc_ipi_send(core)`, `kw_soc_ipi_ack()` | 대상 코어의 IPI 선을 올리기, 받은 코어의 선을 내리기 | 코어가 둘 이상 |
+| `void kw_soc_core_release(uint32_t core)` | 하드웨어가 리셋으로 붙잡아 둔 코어를 풀기 | 그런 칩 |
+| `void kw_soc_early_init(void)` | `main()` 전에 0번 코어가 할 일 | 선택 |
+| `KW_SOC_HAS_MPU`, `KW_SOC_HAS_GLOBAL_MONITOR`, `KW_SOC_HAS_SHARED_COUNTER` | 스택 가드, `KW_ATOMIC_NATIVE`, 틱리스가 묻는 하드웨어 사실 | 그 기능을 쓸 때 |
+
+보드의 설정은 `board.cmake`에 적는다: `KW_CFG_NUM_CORES`, `KW_CFG_CPU_HZ`, `KW_CFG_TICK_HZ`.
+
+시작 순서는 어느 보드나 같다. `main()`은 0번 코어에서만 돌고, 마지막 줄 전에는 어느 코어에서도 스레드가 돌지 않는다.
 
 ```c
-int main(void) {                 /* 0번 코어 */
+#include "kw/kw.h"
+#include "kw/kw_arch.h"
+
+int main(void) {
     kw_kernel_init();
     /* 스레드, 액터 생성 */
-    board_start_secondary_cores();
+    kw_arch_start_secondaries(); /* 대답하지 않는 코어는 빼고 간다. 받은 값: 시작한 코어의 비트 */
     kw_kernel_start();           /* 돌아오지 않음 */
-}
-void secondary_main(void) {      /* 나머지 코어 */
-    kw_kernel_start();
 }
 ```
 
@@ -161,6 +187,8 @@ void secondary_main(void) {      /* 나머지 코어 */
 | 메일박스 `kw_mbox` | 가변 크기, 동기 | 수신자가 받아야 송신이 끝남. 상대 스레드 지정 가능 | 불가 |
 | 링 버퍼 `kw_ring` | 바이트 | 락 없음. 생산자 하나, 소비자 하나 전용. 대기 없음 | 가능 |
 | 액터 이벤트 | 풀 이벤트 포인터 | 발행/구독, 참조 계수 자동 반환 | 가능 |
+
+ISR 안에서, 또는 인터럽트를 막거나 (`kw_irq_lock`) 스핀락을 잡은 (`kw_spin_lock`) 동안에는 대기할 수 없다. 그때 대기해야 하는 호출은 아무것도 바꾸지 않고 바로 `KW_EISR`을 돌려준다 (포인터를 돌려주는 호출은 `NULL`, `kw_pipe_read`와 `kw_pipe_write`는 그때까지 옮긴 바이트 수나 `KW_ETIMEOUT`).
 
 `kw_poll`은 세마포어, 메시지 큐, 큐, 이벤트 플래그, poll 신호 중 하나라도 준비되면 깨어난다. 값을 가져가지는 않으므로 깨어난 뒤 `KW_NO_WAIT`로 꺼낸다.
 
@@ -200,7 +228,7 @@ kw_thread_create(&t, "ctrl", ctrl_main, NULL, stack, sizeof(stack),
 세마포어, 뮤텍스, 이벤트 플래그, 메시지 큐, 액터 이벤트, 타이머로 더 급한 스레드가 깨어나면 타임 슬라이스를 기다리지 않고 선점한다. 스레드와 ISR 어느 쪽에서 신호해도 같다.
 
 - 같은 코어: PendSV를 걸어 커널 호출 직후(ISR이면 ISR 종료 후) 전환한다.
-- 다른 코어: `KW_IPI_RESCHED` IPI를 보내 그 코어가 전환한다.
+- 다른 코어: IPI를 보내 그 코어가 전환한다.
 - 우선순위가 **같으면** 선점하지 않고 타임 슬라이스 차례를 기다린다.
 - 액터 하나는 이벤트를 끝까지 처리한다. 같은 액터에 온 이벤트는 현재 처리를 끊지 않고 큐에 쌓인다. 더 급한 **다른** 액터는 선점한다.
 - `KW_CFG_KERNEL_IRQ_PRIO`보다 급한 인터럽트에서는 kw API를 부를 수 없으므로 이벤트도 보낼 수 없다.
@@ -234,19 +262,19 @@ kw_thread_migrate(NULL, 5);                     /* 자기 자신: 반환 시 이
 
 ## IPI
 
-코어당 하드웨어 인터럽트 선 하나를 쓰고, 사유는 코어별 대기 비트로 전달한다 (`kernel/kw_smp.c`).
+코어당 하드웨어 인터럽트 선 하나를 쓴다. 사유는 따로 전하지 않는다 (`kernel/kw_smp.c`). IPI를 받은 코어는 늘 스케줄러를 다시 돌리고, 자기 차례의 코어 간 호출이 있으면 그 함수도 실행한다. 할 일이 없는 IPI는 해가 없다.
 
-| 사유 | 동작 | 쓰이는 곳 |
-|------|------|-----------|
-| `KW_IPI_RESCHED` | 대상 코어가 스케줄러를 다시 돌림 | 다른 코어의 스레드 깨우기, 선점, 정지, 코어 이동 |
-| `KW_IPI_CALL` | 대상 코어가 지정 함수를 실행 | `kw_smp_call` |
+| 받은 코어가 하는 일 | 쓰이는 곳 |
+|------|-----------|
+| 스케줄러를 다시 돌림 | 다른 코어의 스레드 깨우기, 선점, 정지, 코어 이동 |
+| 지정 함수를 실행 | `kw_smp_call` |
 
 ```c
 static void flush_cache(void *arg) { /* 코어별 레지스터 설정 등 */ }
 kw_smp_call(KW_AFFINITY_ANY, flush_cache, NULL);   /* 모든 코어에서 실행 후 반환 */
 ```
 
-보드 쪽에서는 `kw_board_ipi_send(core)`와, 인터럽트를 해제한 뒤 `kw_ipi_isr()`를 부르는 핸들러만 구현하면 된다.
+칩 쪽에서는 선을 올리고 내리는 `kw_soc_ipi_send(core)`, `kw_soc_ipi_ack()`만 정의하면 된다. 어느 선인지는 디바이스트리의 `ipi` 노드에 적고, 핸들러는 `arch/arm/kw_arm_irq.c`에 있다.
 
 ## 이벤트 프레임워크
 
@@ -297,7 +325,9 @@ static int st_running(kw_actor_t *a, const kw_event_t *e) {
   | 문맥 전환, 타임아웃 만료, 우선순위 상속, 스레드 생성/종료/정지 | 잡음 |
 
   - 대기와 깨우기가 엇갈려 놓치지 않도록, 기다리려는 쪽은 객체의 대기자 수를 먼저 올린 뒤 상태를 마지막으로 확인하고, 상태를 바꾸는 쪽은 객체 락 안에서 대기자 수를 본다.
-  - 락 순서는 항상 커널 락 → 객체 락이다. 객체 락만 잡은 상태에서 커널 락을 잡지 않는다.
+  - 깨우는 쪽이 객체를 마지막으로 건드리는 일은 객체 락을 푸는 것이다. 그래서 세마포어, 이벤트 플래그, 큐, 스택, 메시지 큐는 기다리던 것을 받아 돌아온 즉시 없애거나 그 메모리를 다시 써도 된다 (완료를 기다리는 객체를 스택에 두어도 된다). 그 뒤로는 아무도 그 객체를 쓰지 않아야 한다.
+  - 락 순서는 항상 커널 락 → 객체 락 → 원자 연산 안의 락이다. 객체 락만 잡은 상태에서 커널 락을 잡지 않는다.
+  - 커널 락은 소프트웨어 락과 락 IP에서는 번호표 방식이다. 먼저 온 코어가 먼저 들어간다 (`KW_CFG_KLOCK_FAIR`).
   - 우선순위 상속은 스레드가 실제로 뮤텍스를 기다릴 때만 동작하므로, 경합 없는 잠금은 상속 처리를 거치지 않는다.
   - 객체 락만 쓰는 경로에서는 나중에 온 스레드가 줄 서 있던 스레드보다 먼저 받을 수 있다.
   - **남은 것**: 재우기와 깨우기 자체는 여전히 커널 락 하나를 거친다. 여러 코어가 동시에 서로를 재우고 깨우는 부하에서는 이 락이 경합 지점이다. 이것까지 없애려면 코어별 스케줄러 락이 필요하다.
@@ -358,13 +388,15 @@ UART처럼 조각으로 들어오는 경우 `kw_mod_load_begin` / `write` / `end
 
 ```sh
 cmake --build build/host-make --target modules
-python3 scripts/kwmod.py info build/ref_m3-make/samples/modules/hello_drv.kwm
+python3 scripts/kwmod_v1.py info build/ref_m3-make/samples/modules/hello_drv.kwm
 cmake --build build/host-make --target test-modules-unicorn
 ```
 
 `modules`는 펌웨어(`modhost`)와 예제 모듈을 `build/ref_m3-make/samples/`에 만든다. `test-modules-unicorn`은 그것을 Cortex-M3 에뮬레이터에서 로드하고 실행하며, Python 패키지 `unicorn`이 필요하다 (`pip install unicorn`).
 
-모듈 도구(`kwmod.py`)와 `test-modules-unicorn`를 돌릴 파이썬은 `KW_PYTHON`으로 정한다 (예: `-DKW_PYTHON=/home/me/venv/bin/python`). 프로그램 이름이나 절대 경로를 준다.
+지금 로더가 읽는 파일 형식은 KWM1이고 그 도구가 `kwmod_v1.py`다. `kwmod.py`는 펌웨어 심볼을 이름과 선언의 해시로 찾는 형식 2의 도구로, 로더가 바뀔 때까지 빌드는 쓰지 않는다.
+
+모듈 도구(`kwmod_v1.py`)와 `test-modules-unicorn`를 돌릴 파이썬은 `KW_PYTHON`으로 정한다 (예: `-DKW_PYTHON=/home/me/venv/bin/python`). 프로그램 이름이나 절대 경로를 준다.
 
 모듈 컴파일 옵션은 `-mlong-calls -mword-relocations`가 필수다. 펌웨어는 `--gc-sections` 없이 링크해야 모듈이 쓸 커널 함수가 빠지지 않는다. 전체 옵션은 `cmake/module.cmake`(모듈)와 `samples/modhost/CMakeLists.txt`(펌웨어)를 참고한다.
 
@@ -473,7 +505,7 @@ kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
 | 파일 API | `kw_fs_open` `read` `write` `seek` `size` `sync` `close`, `kw_fs_read_file` `write_file` |
 | 이름 API | `kw_fs_remove` `rename` `mkdir` `stat` `opendir` `readdir` `closedir` `usage` |
 | SPI NOR 드라이버 | `kw_spinor_init`: 표준 JEDEC 명령(읽기 03h, 페이지 쓰기 02h, 4KB 섹터 지우기 20h), 3바이트 주소, 16MB까지. SPI 전송 함수와 칩 선택 함수만 주면 된다 |
-| RAM 디스크 | `kw_ramdisk_init`: 테스트용 |
+| RAM 디스크 | `kw_ramdisk_init` (`kw/blockdev.h`): 테스트용 |
 | 다른 저장 장치 | `kw_blockdev_t`에 읽기, 쓰기, 지우기 함수를 채우면 된다 (내장 플래시 등) |
 | 모듈 연동 | `kw_fs_load_module(fs, path, arg)`, `kw_fs_load_modules(fs, dir)` |
 
@@ -519,15 +551,15 @@ ok
 - 시간은 모든 코어가 공유하는 시계에서 읽는다. 할 일이 없는 코어는 주기 틱을 끄고 잔다.
 - 가장 가까운 타임아웃 시각에 일회성 알람을 걸어 둔다. 모든 코어가 자고 있어도 알람이 깨운다.
 - 스레드를 돌리는 코어만 주기 틱을 받는다 (타임 슬라이스용).
-- **보드가 두 가지를 제공해야 한다** (`arch/arm/include/kw_board.h`): 모든 코어가 같은 값을 읽는 카운터 `kw_board_clock_cycles()`와 일회성 알람 `kw_board_alarm_set()`. 코어마다 따로 있는 SysTick만으로는 코어 간 시간을 맞출 수 없어서 틱리스를 쓸 수 없다. 기본값은 꺼짐이다.
+- **칩이 두 가지를 제공해야 한다** (`kw_soc.h`): 모든 코어가 같은 값을 읽는, 틱 단위의 시계 `kw_soc_clock_ticks()`와 일회성 알람 `kw_soc_alarm_set()`. 둘이 있으면 `KW_SOC_HAS_SHARED_COUNTER`를 정의한다. 없으면 빌드가 거부한다. 코어마다 따로 있는 SysTick만으로는 코어 간 시간을 맞출 수 없어서 틱리스를 쓸 수 없다. 기본값은 꺼짐이다.
 
-**시간**: `kw_time_us()`는 부팅 후 마이크로초를 돌려준다. 해상도는 보드 시계를 따른다. 공유 시계가 없으면 틱 단위(기본 1ms)다.
+**시간**: `kw_time_us()`는 부팅 후 마이크로초를 돌려준다. 해상도는 틱 단위(기본 1ms)다.
 
-**CPU 사용 시간**: 문맥 전환 때마다 코어의 사이클 카운터(Cortex-M3의 DWT)로 스레드별 실행 시간을 잰다. `kw_thread_get_info`의 `run_us`와 쉘 `ps`의 CPU-MS 열에 나온다. 실행 중인 스레드는 마지막 전환이나 슬라이스 종료 시점까지만 반영된다. SoC에 DWT가 없으면 0으로 나온다.
+**CPU 사용 시간**: 문맥 전환 때마다 코어의 사이클 카운터(Cortex-M3의 DWT)로 스레드별 실행 시간을 잰다. `kw_thread_get_info`의 `run_us`와 쉘 `ps`의 CPU-MS 열에 나온다. 실행 중인 스레드는 마지막 전환이나 슬라이스 종료 시점까지만 반영된다. SoC에 DWT가 없거나 Cortex-M0, M0+이면 0으로 나온다.
 
 ## 폴트 처리와 스택 가드
 
-**폴트 처리기** (`kw/kw_fault.h`): HardFault, MemManage, BusFault, UsageFault를 포트가 받아 원인, 스레드, 코어, 레지스터를 `kw_fault_info_t`에 담는다.
+**폴트 처리기** (`kw/kw_fault.h`): HardFault, MemManage, BusFault, UsageFault를 포트가 받아 원인, 스레드와 그 이름, 코어, 레지스터를 `kw_fault_info_t`에 담는다. Cortex-M0, M0+에는 HardFault뿐이고 하드웨어가 원인을 알려 주지 않는다. 그래서 "hard fault" 아니면 "stack overflow"로 나온다.
 
 ```c
 int kw_fault_hook(const kw_fault_info_t *info) {       /* 재정의 */
@@ -548,7 +580,7 @@ int kw_fault_hook(const kw_fault_info_t *info) {       /* 재정의 */
 - 종료된 스레드가 쥐고 있던 뮤텍스는 풀리지 않는다.
 - 마지막 폴트는 `kw_last_fault`에 남는다.
 
-**MPU 스택 가드** (`KW_CFG_MPU_STACK_GUARD=1`): 문맥 전환 때마다 실행할 스레드의 스택 바닥 근처 32바이트를 쓰기 금지로 건다. 스택이 넘치는 순간 폴트가 나고 "stack overflow"로 보고된다. MPU가 없는 SoC에서는 자동으로 건너뛴다. 한 번에 32바이트 넘게 건너뛰는 넘침은 못 잡으므로, 문맥 전환 때의 표식 검사도 그대로 둔다.
+**MPU 스택 가드** (`KW_CFG_MPU_STACK_GUARD=1`): 문맥 전환 때마다 실행할 스레드의 스택 바닥 근처 32바이트를 쓰기 금지로 건다. 스택이 넘치는 순간 폴트가 나고 "stack overflow"로 보고된다. MPU가 있는 칩에서만 켤 수 있다: 칩의 `kw_soc.h`가 `KW_SOC_HAS_MPU`를 정의해야 하고 Cortex-M0에는 없다. 정의했는데 실제로 없으면 시작할 때 `kw_fatal_hook(5)`로 멈춘다. 한 번에 32바이트 넘게 건너뛰는 넘침은 못 잡으므로, 문맥 전환 때의 표식 검사도 그대로 둔다.
 
 ## Zephyr 대비 구현하지 않은 것
 
@@ -573,4 +605,4 @@ int kw_fault_hook(const kw_fault_info_t *info) {       /* 재정의 */
 - 코어를 실행 중에 끄거나 켜는 기능(hotplug)은 없다.
 - 틱 없는 저전력 모드(tickless)는 없다. 유휴 코어는 `WFI`로 대기하지만 틱마다 깬다.
 - MPU 보호, 사용자/특권 모드 분리는 없다.
-- 시뮬레이션에서는 문맥 전환이 커널 호출 지점에서만 일어난다. 임의 명령어 지점에서의 선점은 실기에서만 확인할 수 있다.
+- PC 시뮬레이션에서는 문맥 전환이 커널 호출 지점에서만 일어난다. 임의 명령어 지점에서의 선점은 Cortex-M0 기계어를 돌리는 `scripts/kwemu`에서 확인한다.

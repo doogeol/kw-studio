@@ -1,0 +1,27 @@
+/* A one-thread stand-in for the kernel, for deterministic driver tests: an executable that links kw_stub_kernel.c instead
+ * of the components kernel and arch_kernel, and brings its own main().
+ *
+ * It defines, with the prototypes and types of kw/kw.h, exactly the kernel calls that drivers and the driver core may use:
+ * kw_irq_lock, kw_irq_unlock, kw_spin_lock, kw_spin_unlock, kw_is_in_isr, kw_cores_online, kw_core_id, kw_thread_self,
+ * kw_tick_get, kw_thread_sleep, kw_mutex_init, kw_mutex_lock, kw_mutex_unlock, kw_thread_notify, kw_thread_notify_wait.
+ * A driver that needs another one does not link.
+ *
+ * There is ONE host thread and the virtual time of the simulated bus. A thread that "blocks" lets virtual time pass, tick
+ * by tick, until it is woken or its time is up. Interrupts of the bus are taken at every unmask, register access and step
+ * of time at which the simulated core has them unmasked. Misuse is counted as a violation of the bus: blocking in an
+ * interrupt handler, with interrupts masked or with a spinlock held (the call returns KW_EISR, except for a mutex that is
+ * free: the kernel grants it), releasing what is not held, taking a spinlock twice, waiting for ever for nothing. */
+#ifndef KW_STUB_KERNEL_H
+#define KW_STUB_KERNEL_H
+
+#include <stdint.h>
+
+/* Boot context: the scheduler does not run, no interrupt is taken, nothing is notified. Connects the stand-in to the bus:
+ * call it after kw_sim_bus_reset(). */
+void kw_stub_reset(void);
+/* From now on the caller is a thread, core 0 is online and interrupts are taken, those that are pending at once. */
+void kw_stub_start(void);
+/* Interrupt handlers run since kw_stub_reset(). */
+uint32_t kw_stub_isr_count(void);
+
+#endif /* KW_STUB_KERNEL_H */

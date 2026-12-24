@@ -177,10 +177,10 @@ class ConfigureRefused(BuildSystem):
                 (r"no image or set 'nosuch'", 'ref_m3', '-Dnosuch_KW_CFG_NUM_CORES=1'),
                 (r'KW_CFG_NUM_CORES=64 \(cache\): must be 1\.\.32', 'ref_m3', '-DKW_CFG_NUM_CORES=64'),
                 (r'larger than the number of cpu nodes', 'emu_m0', '-DKW_CFG_NUM_CORES=3'),
-                (r'KW_CFG_NUM_CORES is pinned to 1 in layout_bl0, but set on the command line to 2',
-                 'emu_m0', '-Dlayout_bl0_KW_CFG_NUM_CORES=2'),
+                (r'KW_CFG_NUM_CORES is pinned to 1 in chk_o2_up, but set on the command line to 2',
+                 'emu_m0', '-Dchk_o2_up_KW_CFG_NUM_CORES=2'),
                 (r'needs BASEPRI, which this CPU does not have', 'emu_m0', '-DKW_CFG_KERNEL_IRQ_PRIO=64'),
-                (r'KW_CFG_MPU_STACK_GUARD=1 needs the MPU of an ARMv7-M core', 'emu_m0', '-DKW_CFG_MPU_STACK_GUARD=1'),
+                (r'KW_CFG_MPU_STACK_GUARD=1 needs an MPU: a Cortex-M0 has none', 'emu_m0', '-DKW_CFG_MPU_STACK_GUARD=1'),
                 (r'needs exclusive-access instructions', 'emu_m0', '-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE'),
                 (r'KW_ALLOW_PLACEHOLDER is OFF', 'ref_m3', '-DKW_ALLOW_PLACEHOLDER=OFF'),
                 (r'CMAKE_C_FLAGS sets a KW_CFG_ option', 'ref_m3', '-DCMAKE_C_FLAGS=-DKW_CFG_TICK_HZ=100'),
@@ -191,13 +191,12 @@ class ConfigureRefused(BuildSystem):
         self.expect(self.configure('emu_m0'), 0, 'board emu_m0')        # none of the refusals broke the tree
 
     def test_priority_that_the_chip_cannot_hold(self):
-        facts = (('#define KW_DT_IRQ_PRIO_MIN 255', '#define KW_DT_IRQ_PRIO_BITS 3\\n#define KW_DT_IRQ_PRIO_MIN 7'),)
-        with self.edit('cmake/kw_dts.cmake', swap=facts):
-            self.refuse('implements only the upper', 'ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x10')
-            self.expect(self.configure('ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x40'), 0)
+        self.refuse('implements only the upper', 'ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x10')
+        self.refuse('more urgent than the level the kernel masks', 'ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x40')     # the board has lines of priority 1
+        self.expect(self.configure('ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x20'), 0)
 
     def test_code_ram_that_cannot_hold_a_vector_table(self):
-        with self.edit('boards/emu_m0/board.cmake', swap=[('code_ram=0x10000000:', 'code_ram=0x10000040:')]):
+        with self.edit('soc/emu_m0/soc.dtsi', swap=[('memory@10000000', 'memory@10000040'), ('<0x10000000 0x20000>', '<0x10000040 0x10000>')]):
             self.refuse('must be multiples of 1024', 'emu_m0')
 
     def test_board_cpu_and_tools(self):
@@ -254,32 +253,31 @@ class ConfigureRefused(BuildSystem):
     def test_tick_that_the_timer_cannot_count(self):
         for board, *args in (('ref_m3', '-DKW_CFG_TICK_HZ=5'), ('emu_m0', '-DKW_CFG_TICK_HZ=5'),
                              ('ref_m3', '-DKW_CFG_CPU_HZ=400000000', '-DKW_CFG_TICK_HZ=23'),
+                             ('ref_m3', '-DKW_CFG_CPU_HZ=134217736', '-DKW_CFG_TICK_HZ=8'),
                              ('ref_m3', '-DKW_CFG_CPU_HZ=100000', '-DKW_CFG_TICK_HZ=100000')):
             with self.subTest(args):
                 self.refuse(r'KW_CFG_CPU_HZ / KW_CFG_TICK_HZ must be 2\.\.16777216', board, *args)
-        self.expect(self.configure('ref_m3', '-DKW_CFG_TICK_HZ=6'), 0)
+        self.expect(self.configure('ref_m3', '-DKW_CFG_CPU_HZ=134217728', '-DKW_CFG_TICK_HZ=8'), 0)
         self.refuse('KW_CFG_FS_BLOCK_CYCLES must not be 0', 'ref_m3', '-DKW_CFG_FS_BLOCK_CYCLES=0')
 
     def test_declarations_of_images_and_components(self):
-        image = 'kw_add_image(b KIND %s SOURCES main.c start.S)'
+        image = 'kw_add_image(b %s SOURCES main.c)'
         for pattern, text in (
-                (r"component 'kernel' may not be part of a bl0 image", image % 'bl0 COMPONENTS kernel libc'),
-                (r'DTS none is for object sets', image % 'firmware DTS none COMPONENTS libc'),
-                (r"builds the kinds bl0;bl1;firmware, not 'host'|expected NAME|no line for b or kind:host",
-                 image % 'host COMPONENTS libc'),
-                (r"no component 'nosuch'", image % 'firmware COMPONENTS nosuch'),
-                (r'pinned to 1 in b, but set by CONFIG to 2', image % 'bl0 CONFIG KW_CFG_NUM_CORES=2 COMPONENTS libc'),
-                (r'only a firmware image has EXPORTS', image % 'bl0 EXPORTS x.exp COMPONENTS libc'),
-                (r'string\.c is compiled twice', image % 'bl0 COMPONENTS libc libc'),
-                (r'nosuch\.c', 'kw_add_image(b KIND firmware COMPONENTS libc SOURCES main.c nosuch.c)'),
+                (r'unknown argument: NOSUCH', image % 'NOSUCH x COMPONENTS libc'),
+                (r'DTS none is for object sets', image % 'DTS none COMPONENTS libc'),
+                (r"no component 'nosuch'", image % 'COMPONENTS nosuch'),
+                (r'pinned to 1 in b, but set by CONFIG to 2',
+                 image % 'PIN KW_CFG_NUM_CORES=1 CONFIG KW_CFG_NUM_CORES=2 COMPONENTS libc'),
+                (r'string\.c is compiled twice', image % 'COMPONENTS libc libc'),
+                (r'nosuch\.c', 'kw_add_image(b COMPONENTS libc SOURCES main.c nosuch.c)'),
                 (r"target 'oops' is a static library", 'add_library(oops STATIC main.c)'),
                 (r'kw_component\(libc\): declared twice', 'kw_component(libc SOURCES main.c)'),
-                (r'need DTS full or DTS boot',
-                 'kw_add_objects(b KIND firmware DTS none DT_OVERLAYS x.dts COMPONENTS libc)'),
-                (r'DT_ROOTS belongs to DTS boot', 'kw_add_objects(b KIND firmware DT_ROOTS x COMPONENTS libc)'),
-                (r'DT_MODULES belongs to DTS full', 'kw_add_objects(b KIND bl0 DT_MODULES x COMPONENTS libc)'),
+                (r'need DTS full',
+                 'kw_add_objects(b DTS none DT_OVERLAYS x.dts COMPONENTS libc)'),
+                (r'need DTS full', 'kw_add_objects(b DTS none DT_MODULES x COMPONENTS libc)'),
+                (r"DTS is full or none, not 'some'", 'kw_add_objects(b DTS some COMPONENTS libc)'),
                 (r'an enum option needs the form', 'kw_component(cc SOURCES_IF KW_CFG_ATOMIC_BACKEND main.c)\n'
-                                                   'kw_add_objects(b KIND firmware COMPONENTS cc)')):
+                                                   'kw_add_objects(b COMPONENTS cc)')):
             with self.subTest(text), self.edit(LAYOUT, text + '\n'):
                 self.refuse(pattern, 'emu_m0')
 
@@ -287,16 +285,34 @@ class ConfigureRefused(BuildSystem):
         for pattern, text in (
                 (r"no variant 'c05'", 'x SOURCES test_ipc.c VARIANTS c05'),
                 (r'an area name is lower case', 'x.y SOURCES test_ipc.c'),
-                (r'CONFIG needs COMPONENTS', 'x SOURCES test_ipc.c CONFIG KW_CFG_FS=0')):
+                (r'CONFIG needs COMPONENTS', 'x SOURCES test_ipc.c CONFIG KW_CFG_FS=0'),
+                (r"EXPECT is FAIL or TIMEOUT, not 'PASS'", 'x SOURCES test_ipc.c EXPECT PASS'),
+                (r"EXPECT is FAIL or TIMEOUT, not ''", 'x SOURCES test_ipc.c EXPECT'),
+                (r'DEFINES needs COMPONENTS: the shared sets are fixed', 'x SOURCES test_ipc.c DEFINES KW_SIM_NO_TOKEN'),
+                (r'NO_HARNESS needs COMPONENTS: the shared sets are fixed', 'x SOURCES test_ipc.c NO_HARNESS')):
             with self.subTest(text), self.edit('tests/kernel/CMakeLists.txt', f'kw_add_host_test({text})\n'):
                 self.refuse(pattern, 'sim')
 
+    def test_expected_failures(self):
+        lines = ''.join(f'kw_add_host_test(x_{e.lower()} SOURCES test_ipc.c VARIANTS c01 EXPECT {e})\n' for e in ('FAIL', 'TIMEOUT'))
+        with self.edit('tests/kernel/CMakeLists.txt', lines):
+            self.expect(self.configure('sim'), 0)
+            tests = json.loads(subprocess.run(['ctest', '--test-dir', self.at('sim'), '--show-only=json-v1'],
+                                              capture_output=True, text=True, check=True).stdout)['tests']
+        commands = {t['name']: t.get('command', []) for t in tests}
+        for name, mode in (('x_fail.c01', 'fail'), ('x_timeout.c01', 'timeout')):
+            self.assertEqual(commands[name][commands[name].index('--expect') + 1], mode)
+        # the negative controls of the tree itself are the areas <area>_control
+        self.assertEqual([n for n, c in commands.items() if '--expect' in c and not n.split('.')[0].endswith('_control')],
+                         ['x_fail.c01', 'x_timeout.c01'])
+        self.assertTrue(all('--expect' in c for n, c in commands.items() if n.split('.')[0].endswith('_control')))
+
     def test_budgets(self):
         name = 'boards/emu_m0/budgets.conf'
-        with self.edit(name, swap=[('kind:firmware', '# kind:firmware')]):
-            self.refuse(r'no line for layout_firmware or kind:firmware', 'emu_m0')
-        with self.edit(name, 'layout_firmwares load=100\n'):
-            self.refuse(r"budgets\.conf:\d+: no image or module 'layout_firmwares'", 'emu_m0')
+        with self.edit(name, swap=[('image:*', '# image:*')]):
+            self.refuse(r'no line for smp_demo or image:\*', 'emu_m0')
+        with self.edit(name, 'layouts load=100\n'):
+            self.refuse(r"budgets\.conf:\d+: no image or module 'layouts'", 'emu_m0')
         with self.edit(name, 'modhost load=100\n'):                     # in KW_BOARD_SKIP_IMAGES
             self.expect(self.configure('emu_m0'), 0)
 
@@ -306,24 +322,23 @@ class ConfigureAccepted(BuildSystem):
     boards, builds = ('emu_m0', 'ref_m3'), False
 
     def test_option_of_the_command_line_against_a_pin(self):
-        for option, value, pinned in (('KW_CFG_NUM_CORES', 2, 1), ('KW_CFG_TICK_CORE', 1, 0)):
+        for option, value, pinned in (('KW_CFG_NUM_CORES', 2, 1), ('KW_CFG_IRQ_CORE', 1, 0), ('KW_CFG_TICK_CORE', 1, 0)):
             with self.subTest(option):
                 r = self.configure('emu_m0', f'-D{option}={value}')
-                self.expect(r, 0, f'layout_bl0: {option} pinned to {pinned}, command line value {value} not applied',
-                            f'layout_bl1: {option} pinned to {pinned}')
+                self.expect(r, 0, f'chk_o2_up: {option} pinned to {pinned}, command line value {value} not applied',
+                            f'chk_min: {option} pinned to {pinned}')
         images = self.at('emu_m0', 'images')            # the second case: one notice for every one-core set
         one_core = [s for s in os.listdir(images)
                     if re.search(r'define KW_CFG_NUM_CORES 1 ', self.read(images, s, 'kw_autoconf.h'))]
         self.assertGreater(len(one_core), 2)
         self.assertEqual(r.count('KW_CFG_TICK_CORE pinned'), len(one_core))
 
-    def test_pins_of_the_boot_images(self):
-        text = 'kw_get_config(layout_%s KW_CFG_%s x)\nmessage(STATUS "%s %s=${x}.")\n'
-        want = [(kind, *pin) for kind in ('bl0', 'bl1') for pin in (
-            ('NUM_CORES', '1'), ('ATOMIC_BACKEND', 'KW_ATOMIC_UP'), ('TICK_CORE', '0'), ('DRIVER_MODEL', '0'), ('HANDLER_STACK_SIZE', '2048'))]
-        with self.edit(LAYOUT, ''.join(text % (kind, name, kind, name) for kind, name, _ in want)):
+    def test_pins_of_an_image_for_one_core(self):
+        want = (('NUM_CORES', '1'), ('ATOMIC_BACKEND', 'KW_ATOMIC_UP'), ('TICK_CORE', '0'), ('IRQ_CORE', '0'))
+        text = ''.join(f'kw_get_config(b KW_CFG_{name} x)\nmessage(STATUS "{name}=${{x}}.")\n' for name, _ in want)
+        with self.edit(LAYOUT, 'kw_add_image(b COMPONENTS libc SOURCES main.c PIN ${KW_PINS_ONE_CORE})\n' + text):
             r = self.configure('emu_m0')
-        self.expect(r, 0, *(rf'{kind} {name}={value}\.' for kind, name, value in want))
+        self.expect(r, 0, *(rf'{name}={value}\.' for name, value in want))
 
     def test_boards_that_the_host_tree_runs(self):
         """A change in a base has to be tested on every board that is derived from it."""
@@ -335,7 +350,7 @@ class ConfigureAccepted(BuildSystem):
         self.expect(self.cmake(tree, '-DKW_BOARD=sim', f'-DKW_EXTRA_ROOTS={far}'), 0)
         name = 'build.ninja' if self.generator == NINJA else 'CMakeFiles/check-emu.dir/build.make'
         lists = {frozenset(x.split(',')) for x in re.findall(r'--boards (\S+) --keep-going --target check-emu', self.read(tree, name))}
-        self.assertEqual(lists, {frozenset(('emu_m0', 'emu_m0_s', 'tiny'))})
+        self.assertEqual(lists, {frozenset(('emu_m0', 'emu_m0_s', 'emu_m0p', 'tiny'))})
         self.assertIn(f'--root {far}', self.read(tree, name))
 
     def test_shell_environment_is_ignored(self):
@@ -362,10 +377,11 @@ class ConfigureAccepted(BuildSystem):
 
     def test_sources_if_with_a_value(self):
         text = ('kw_component(cc SOURCES_IF KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SWLOCK main.c'
-                ' KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP start.S)\nkw_add_objects(b KIND firmware COMPONENTS cc)\n'
+                ' KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP ../kernel/stub.S)\nkw_add_objects(b COMPONENTS cc)\n'
                 'get_property(x GLOBAL PROPERTY KW_SET_b_SOURCES)\nmessage(STATUS "chosen: ${x}.")\n')
         with self.edit(LAYOUT, text):
-            self.expect(self.configure('emu_m0'), 0, r'chosen: [^;]*/main\.c\.')
+            self.expect(self.configure('emu_m0'), 0, r'chosen: [^;]*/main\.c;[^;]*/gen/devicetree_generated\.c'
+                        r'(;[^;]*/drivers/core/kw_\w+\.c){4}\.')
 
     def test_presets(self):
         presets = json.loads(self.read('src/CMakePresets.json'))
@@ -401,20 +417,22 @@ class ConfigureAccepted(BuildSystem):
         tree = self.new_tree()
         self.expect(self.cmake(tree, '-DKW_BOARD=sim', '-DKW_CROSS_BOARD=emu_m0_s'), 0)
         r = run(['cmake', '--build', tree, '--target', 'arm'], {'CMAKE_BUILD_PARALLEL_LEVEL': JOBS})
-        self.expect(r, 0, r'emu_m0_s \| cortex-m0 \| layout_firmware|emu_m0_s +cortex-m0 +layout_firmware',
+        self.expect(r, 0, r'emu_m0_s \| cortex-m0 \| layout|emu_m0_s +cortex-m0 +layout',
                     r'kwbuild: emu_m0_s +PASS')
 
     def test_riscv_sources_are_parsed(self):
         r = run([sys.executable, '-B', os.path.join(self.src, 'scripts/kwbuild.py'), '--boards', 'ref_rv32',
                  '--generator', self.generator, '-j', JOBS])
         self.expect(r, 0, r'kwbuild: ref_rv32 +(PASS|FRONT END ONLY .* [1-9]\d+ sources parsed|NOT BUILT)')
+        if 'NOT BUILT' not in r.text:
+            self.assertRegex(r.text, r'arch/riscv\s+has\s+never\s+been\s+assembled')
 
 
 class BuildRefused(BuildSystem):
     """Mistakes that the compiler, the linker or a gate must find. No load image may be left after any of them."""
-    boards = ('emu_m0', 'ref_m3')
+    boards = ('emu_m0', 'emu_m0_s', 'emu_m0p', 'ref_m3')
 
-    def attempt(self, status, *patterns, target='layout_firmware', tree='emu_m0'):
+    def attempt(self, status, *patterns, target='layout', tree='emu_m0'):
         r = self.build(self.at(tree), target)
         self.expect(r, status, *patterns)
         self.assertEqual(os.path.exists(self.at(tree, 'images', target, target + '.bin')), status == 0)
@@ -436,7 +454,7 @@ class BuildRefused(BuildSystem):
                  '__attribute__((section(".mysection"))) volatile int x = 1; int probe(void) { return x; }'),
                 ('data RAM full', True, r'will not fit in region .DATA|DATA. overflowed',
                  'static char ram[70000]; int probe(void) { return ram[1]++; }'),
-                ('firmware reaches the BL1 area', True, r'firmware load image reaches the BL1 area',
+                ('load image in the area of the loader', True, r'the load image reaches the area of the loader',
                  'volatile const char big[120000] = {1}; int probe(void) { return big[1]; }'),
                 ('initial value of a KW_NOINIT object', True, r'attempt to store non-zero value in section .\.kw_noinit',
                  'KW_NOINIT volatile int lost = 5; int probe(void) { return lost; }'),
@@ -453,29 +471,27 @@ class BuildRefused(BuildSystem):
             with self.subTest(name), self.edit(MAIN_C, code + '\n', call if called else ()):
                 self.attempt(1, pattern)
         with self.subTest('misspelt #if in assembly'), \
-                self.edit('tests/target/layout/start.S', '#if KW_CFG_TICKLES\n#endif\n'):
+                self.edit('arch/arm/kw_arm_reset.S', '#if KW_CFG_TICKLES\n#endif\n'):
             self.attempt(1, r'KW_CFG_TICKLES.* is not defined')
         self.attempt(0)
 
     def test_load_over_budget(self):
         self.configure('emu_m0')
         over = r'load is \d+ bytes, budget 400 .*budgets\.conf:\d+\): \d+ bytes over'
-        with self.edit('boards/emu_m0/budgets.conf', 'layout_firmware load=400\n'):
+        with self.edit('boards/emu_m0/budgets.conf', 'layout load=400\n'):
             self.attempt(1, over)
             self.attempt(1, over)                       # and again at the next build
         self.attempt(0)
 
-    def test_deny_list_of_the_boot_rom(self):
-        call = [('int main(void);\n', 'int main(void); __attribute__((noinline)) int kw_thread_x(void);\n'),
-                ('uint32_t bad = 0, i;', 'uint32_t bad = 0, i; (void)kw_thread_x();')]
+    def test_mistakes_that_link_time_optimisation_could_hide(self):
         self.configure('emu_m0')
-        with self.edit(MAIN_C, 'volatile int gx; int kw_thread_x(void) { return gx; }\n', call):
-            self.attempt(1, r'kw_thread_x[.a-z0-9]*: on the deny list .*boot/bl0/forbidden\.txt', target='layout_bl0')
-
-    def test_initial_value_that_link_time_optimisation_sees(self):
-        self.configure('emu_m0')
+        self.attempt(0, target='layout_lto')
         with self.edit(MAIN_C, swap=[('untouched KW_NOINIT;', 'untouched KW_NOINIT = 5;')]):
-            self.attempt(1, r'attempt to store non-zero value in section .\.kw_noinit', target='layout_bl0')
+            self.attempt(1, r'attempt to store non-zero value in section .\.kw_noinit', target='layout_lto')
+        with self.edit(MAIN_C, swap=[('int main(void);\n', 'int main(void); __attribute__((weak)) int absent(void);\n'),
+                                     ('uint32_t bad = 0, i;', 'uint32_t bad = 0, i; (void)absent();')]):
+            self.attempt(1, r'undefined weak symbol absent', target='layout_lto')
+        self.attempt(0, target='layout_lto')
 
     def test_build_attributes_of_another_cpu(self):
         with self.edit('cmake/kw_cpu.cmake', swap=[('ATTRS 6=12 ', 'ATTRS 6=11 ')]):
@@ -484,57 +500,67 @@ class BuildRefused(BuildSystem):
 
     def test_vector_table_of_the_architecture(self):
         """Each of these images is dead on reset or at the first interrupt; nothing else in the build tells."""
-        name = 'arch/arm/kw_arm_start.c'
+        name = 'arch/arm/kw_arm_vectors.S'
         self.configure('ref_m3')
-        for swap, pattern in (((('    PendSV_Handler,\n    SysTick_Handler,\n', '    SysTick_Handler,\n    PendSV_Handler,\n'),),
+        for swap, pattern in (((('.word PendSV_Handler\n', '.word SWAPPED\n'), ('.word SysTick_Handler\n', '.word PendSV_Handler\n'),
+                                ('.word SWAPPED\n', '.word SysTick_Handler\n')),
                                r'vector 14 is 0x\w+: not PendSV_Handler.* vector 15 is 0x\w+: not SysTick_Handler'),
-                              ((('    0, 0, 0, 0,\n', '    0, 0, 0,\n'),), r'vector 13 is 0x\w+: not|vector 14 is 0x\w+: not PendSV_Handler'),
-                              ((('    kw_reset,\n', '    kw_arm_stop,\n'),), r'vector 1 is 0x\w+: not kw_reset'),
-                              ((('(kw_arch_hstack[0] + KW_CFG_HANDLER_STACK_SIZE),', '(kw_arch_hstack[0]),'),), r'vector 0 is .*not the end of a handler stack')):
+                              ((('    .word 0, 0, 0, 0\n', '    .word 0, 0, 0\n'),), r'vector 13 is 0x\w+: not|vector 14 is 0x\w+: not PendSV_Handler'),
+                              ((('    .word kw_reset\n', '    .word kw_arm_irq_entry\n'),), r'vector 1 is 0x\w+: not kw_reset'),
+                              ((('.word kw_arch_hstack + KW_CFG_HANDLER_STACK_SIZE ', '.word kw_arch_hstack '),), r'vector 0 is .*not the end of a handler stack'),
+                              ((('.if line == KW_DT_IPI_IRQ\n', '.if line == KW_DT_IPI_IRQ - 1\n'),),
+                               r'vector 46 \(interrupt line 30\) is 0x\w+: not kw_arm_irq_entry.* vector 47 .*not kw_arm_ipi_isr')):
             with self.subTest(pattern), self.edit(name, swap=swap):
                 self.attempt(1, pattern, target='smp_demo', tree='ref_m3')
         self.attempt(0, target='smp_demo', tree='ref_m3')
 
     def test_start_code_of_the_architecture(self):
-        """kw_arm_start.c runs on the simulator: a defect in it fails check-emu."""
-        self.configure('emu_m0')
-        for old, new in (('    SCB_VTOR = (uint32_t)', '    (void)(uint32_t)'), ('        memset(__kw_bss_start, 0,', '        memset(__kw_bss_start, 0, 0 *'),
-                         ('        memset(__kw_shared_start, 0,', '        memset(__kw_shared_start, 0, 0 *'),
-                         ('        memcpy(__kw_data_start, __kw_data_load,', '        memcpy(__kw_data_start, __kw_data_load, 0 *'),
-                         ('adds r1, r0, #1 ', 'adds r1, r0, #0 '), ('muls r1, r2, r1 ', 'mov  r1, r2      ')):
-            with self.subTest(old), self.edit('arch/arm/kw_arm_start.c', swap=[(old, new)]):
-                r = self.build(self.at('emu_m0'), 'check-emu')
-                self.expect(r, 1, r'emu\.start_firmware [ .]*\*\*\*Failed')
-        with self.edit('arch/common/image.ld.in', swap=[('__kw_code_free_start = ALIGN(__kw_image_end, 8);', '__kw_code_free_start = __kw_image_start;')]):
-            self.expect(self.build(self.at('emu_m0'), 'check-emu'), 1, r'emu\.layout_firmware [ .]*\*\*\*Failed')
-        with self.edit('arch/common/image.ld.in', swap=[('#ifndef KW_DT_SHARED_RAM_BASE\n    __kw_data_free_start = .;\n#endif\n', '')]):
-            self.expect(self.build(self.at('emu_m0'), 'check-emu'), 1, r'emu\.layout_firmware [ .]*\*\*\*Failed')
-        self.expect(self.build(self.at('emu_m0'), 'check-emu'), 0, '0 tests failed out of 6')
+        """The start code runs on the simulator: a defect in it fails a test there."""
+        reset, start = 'arch/arm/kw_arm_reset.S', 'arch/arm/kw_arm_start.S'
+        vtor = '    str   r2, [r1, #0]\n    dsb\n'
 
-    def test_boot_image_on_a_cpu_with_an_fpu(self):
-        """Boot code never switches the FPU on: one FPU instruction in it is a fault at run time."""
-        folder = os.path.join(self.src, 'samples/bootdemo')
-        self.addCleanup(shutil.rmtree, folder, True)
-        self.put(os.path.join(folder, 'CMakeLists.txt'),
-                 'foreach(kind bl0 firmware)\n  kw_add_image(fpu_${kind} KIND ${kind} COMPONENTS arch soc board libc SOURCES main.c LTO OFF)\nendforeach()\n')
-        self.put(os.path.join(folder, 'main.c'), 'volatile float gx = 3;\nint main(void);\nint main(void) { gx = gx * 2.5f; return 0; }\n')
-        tree = self.new_tree()
-        self.expect(self.cmake(tree, '-DKW_BOARD=ref_m4f'), 0)
-        self.expect(self.build(tree, 'fpu_bl0'), 1, 'floating-point instruction in an image that never enables the FPU')
+        def one(board, image, test, status):
+            self.expect(self.build(self.at(board), image), 0)
+            r = run(['ctest', '--test-dir', self.at(board), '-R', rf'^emu\.{test}$', '--no-tests=error', '--output-on-failure'])
+            self.expect(r, status, rf'emu\.{test} [ .]*\*\*\*Failed' if status else '0 tests failed out of 1')
 
-    def test_boot_image_of_the_common_components(self):
-        """bl0 with the start code of the architecture; link-time optimisation is on by default there."""
-        folder = os.path.join(self.src, 'samples/bootdemo')
-        self.addCleanup(shutil.rmtree, folder, True)
-        self.put(os.path.join(folder, 'CMakeLists.txt'),
-                 'kw_add_image(bootdemo KIND bl0 COMPONENTS arch soc board libc SOURCES main.c)\n')
-        self.put(os.path.join(folder, 'main.c'),
-                 'volatile int gx = 3;\nint main(void);\nint main(void) { return gx++; }\n')
-        self.expect(self.configure('ref_m3'), 0)
-        self.attempt(0, r'kwsize: bootdemo \(bl0', target='bootdemo', tree='ref_m3')
-        self.put(os.path.join(folder, 'main.c'), '__attribute__((weak)) int absent(void);\nint main(void);\n'
-                                                 'int main(void) { return absent(); }\n')
-        self.attempt(1, r'undefined weak symbol absent', target='bootdemo', tree='ref_m3')
+        for board, image, test, defects in (
+                ('emu_m0', 'layout', 'layout', (
+                    (reset, '    ldr   r1, =KW_BOOT_SHARE_BASE       @ relay', '    ldr   r1, =__kw_data_free_start      @ relay'),
+                    (reset, 'ldr   r1, =__kw_bss_end', 'ldr   r1, =__kw_bss_start'),
+                    (reset, 'ldr   r1, =__kw_shared_end', 'ldr   r1, =__kw_shared_start'),
+                    (reset, 'ldr   r1, =__kw_data_end', 'ldr   r1, =__kw_data_start'),
+                    (reset, '    bne   kw_arch_park\n', ''),
+                    (reset, '    bne   1b\n    ldr   r3, =KW_BOOT_GO', '    ldr   r3, =KW_BOOT_GO'))),        # answers although nobody asked
+                ('emu_m0p', 'layout', 'layout', ((reset, vtor, '    dsb\n'),)),
+                ('emu_m0p', 'kern_app_2', 'kern_app_2_direct', (
+                    (start, vtor, '    dsb\n'),
+                    (start, '    adds  r2, r0, #1\n', '    movs  r2, #1\n'),                                 # every core on the stack of core 0
+                    (reset, '    ldr   r2, [r1, #8]\n', '    ldr   r2, [r1, #4]\n')))):
+            self.configure(board)
+            for name, old, new in defects:
+                with self.subTest(old), self.edit(name, swap=[(old, new)]):
+                    one(board, image, test, 1)
+            one(board, image, test, 0)
+
+    def test_linker_script_of_the_images(self):
+        self.configure('emu_m0_s')
+        for swap in (('__kw_code_free_start = ALIGN(__kw_image_end, 8);', '__kw_code_free_start = __kw_image_start;'),
+                     ('#ifndef KW_DT_SHARED_RAM_BASE\n    __kw_data_free_start = .;\n#endif\n', '')):
+            with self.subTest(swap[0]), self.edit('arch/common/image.ld.in', swap=[swap]):
+                self.expect(self.build(self.at('emu_m0_s'), 'check-emu'), 1, r'emu\.layout [ .]*\*\*\*Failed')
+        self.expect(self.build(self.at('emu_m0_s'), 'check-emu'), 0, '0 tests failed out of 3')
+
+    def test_image_that_leaves_the_fpu_off(self):
+        """KW_CFG_FPU=0 on a CPU with an FPU: one FPU instruction in the image is a fault at run time."""
+        float_code = 'volatile float gx = 3;\nvoid scale(void);\nvoid scale(void) { gx = gx * 2.5f; }\n'
+        tree = self.at('fpu')
+        self.expect(self.cmake(tree, '-DKW_BOARD=ref_m4f', '-Dsmp_demo_KW_CFG_FPU=0'), 0)
+        self.expect(self.build(tree, 'smp_demo'), 0)
+        call = [('int main(void)\n{\n', 'void scale(void);\nint main(void)\n{\n    scale();\n')]
+        with self.edit('samples/smp_demo/main.c', float_code, call):
+            self.attempt(1, 'floating-point instruction in an image that never enables the FPU', target='smp_demo', tree='fpu')
+            self.attempt(0, target='smp_demo_lto', tree='fpu')          # its KW_CFG_FPU is 1
 
 
 class Rebuilt(BuildSystem):
@@ -550,7 +576,7 @@ class Rebuilt(BuildSystem):
 
     def layout_runs(self):
         r = run(['ctest', '--test-dir', self.at('t'), '-L', '^emu$', '--no-tests=error', '--output-on-failure'])
-        self.expect(r, 0, 'tests passed, 0 tests failed out of 6')
+        self.expect(r, 0, 'tests passed, 0 tests failed out of 3')
 
     def configure_again(self, *args):
         self.tick()
@@ -567,34 +593,34 @@ class Rebuilt(BuildSystem):
         os.utime(os.path.join(self.src, name))
 
     def test_counts(self):
-        self.expect(self.cmake(self.at('t'), '-DKW_BOARD=emu_m0', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'), 0)
+        self.expect(self.cmake(self.at('t'), '-DKW_BOARD=emu_m0_s', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'), 0)
         everything = self.compiled('t')
-        images, one = self.compiled('t', '(layout|start)_'), self.compiled('t', 'layout_firmware')
+        images, one = self.compiled('t', '(layout|smp_demo|kern_app_1)'), self.compiled('t', 'layout(?!_)')
         string_c = sum(e['file'].endswith('lib/libc/string.c') for e in json.loads(self.read('t/compile_commands.json')))
         self.assertTrue(0 < one < images < everything)
-        # Six images: layout_* with an assembly source, start_* without
-        gates, every = {'size': 3, 'lint': 3}, {'script': 6, 'link': 6, 'size': 6, 'lint': 6}
-        self.again('first build', C=everything, asm=3, **every)
+        # Five images, each with the five assembly sources of arch/arm: layout, smp_demo, both with _lto, kern_app_1
+        gates, every = {'size': 2, 'lint': 2}, {'script': 5, 'link': 5, 'size': 5, 'lint': 5}
+        self.again('first build', C=everything, asm=25, **every)
         self.again('nothing changed')
         self.configure_again()
         self.again('configured again')
-        # Assembly has one dependency list per file, not per set: start.S of all three images, and so three links.
-        self.configure_again('-Dlayout_firmware_KW_CFG_LOCK_STATS=1')
-        self.again('one option of one image', C=one, asm=3, script=1, link=3, **gates)
-        self.configure_again('-Dlayout_firmware_KW_CFG_HANDLER_STACK_SIZE=768')
-        self.again('an option that the linker script reads', C=one, asm=3, script=1, link=3, **gates)
+        # Assembly has one dependency list per file and directory, not per set: those of layout_lto, too, and so two links.
+        self.configure_again('-Dlayout_KW_CFG_LOCK_STATS=1')
+        self.again('one option of one image', C=one, asm=10, script=1, link=2, **gates)
+        self.configure_again('-Dlayout_KW_CFG_HANDLER_STACK_SIZE=768')
+        self.again('an option that the linker script reads', C=one, asm=10, script=1, link=2, **gates)
         self.layout_runs()
         self.swap('include/kw/kw_config.h', '#define KW_CFG_HANDLER_STACK_SIZE 1024', '#define KW_CFG_HANDLER_STACK_SIZE 1032')
-        self.again('a default of the option table', C=everything, asm=3, **every)
-        self.swap('boards/emu_m0/board.cmake', 'irq_lines=32', 'irq_lines=16')
-        self.again('a fact of the board', C=images, asm=3, **every)
+        self.again('a default of the option table', C=everything, asm=25, **every)
+        self.swap('soc/emu_m0_s/soc.dtsi', 'reg = <0x20000000 0xc000>;', 'reg = <0x20000000 0xD000>;')
+        self.again('a fact of the board', C=images, asm=25, **every)
         self.layout_runs()
-        self.swap('boards/emu_m0/budgets.conf', 'kind:firmware', '# a comment\nkind:firmware')
-        self.again('budgets.conf', size=6)
+        self.swap('boards/emu_m0/budgets.conf', 'image:*', '# a comment\nimage:*')
+        self.again('budgets.conf', size=5)
         self.swap('arch/common/image.ld.in', 'MEMORY\n{', '/* a comment */\nMEMORY\n{')
         self.again('the template of the linker script', **every)
         self.touch('scripts/kwlint.py')
-        self.again('a tool', lint=6)
+        self.again('a tool', lint=5)
         self.touch('lib/libc/string.c')
         self.again('one source', C=string_c, **{**every, 'script': 0})
         self.touch('boards/emu_m0/board.cmake')
@@ -628,11 +654,11 @@ class Derived(BuildSystem):
                  '#ifndef KW_SOC_MYC_H\n#define KW_SOC_MYC_H\n#include <kwref_arm/kw_soc.h>\n#undef  KW_SOC_IPI_SET_ADDR\n'
                  '#define KW_SOC_IPI_SET_ADDR 0x40000104\n#endif\n')
         budgets = os.path.join(far, 'boards/mine/budgets.conf')
-        self.put(budgets, 'smp_demo load=9000\n')
+        self.put(budgets, 'smp_demo load=12000\n')
         before, tree = tree_hash(self.src), self.at('mine')
         self.expect(self.cmake(tree, '-DKW_BOARD=mine', f'-DKW_EXTRA_ROOTS={far}'), 0,
                     'board ref_m3 <- ref_m3_r2 <- mine, SoC kwref_arm <- myc')
-        self.expect(self.build(tree), 0, r'kwsize: smp_demo \(firmware, cortex-m3, mine')
+        self.expect(self.build(tree), 0, r'kwsize: smp_demo \(cortex-m3, mine')
         self.assertTrue(os.path.exists(os.path.join(tree, 'samples/modules/hello_drv.kwm')))
         self.assertEqual(tree_hash(self.src), before, 'a build changed the source tree')
 
@@ -641,11 +667,11 @@ class Derived(BuildSystem):
         self.assertRegex(config, r'PRIO_LEVELS 8 /\* board ref_m3 in boards/ref_m3/board\.cmake \*/')
         self.assertRegex(config, r'SWLOCK /\* soc kwref_arm in soc/kwref_arm/soc\.cmake')
         limits = {x['key']: x for x in json.loads(self.read('mine/images/smp_demo/size.json'))['limits']}
-        self.assertEqual(limits['load']['limit'], 9000)
+        self.assertEqual(limits['load']['limit'], 12000)
         self.assertRegex(limits['load']['where'], r'/boards/mine/budgets\.conf:1$')
         self.assertRegex(limits['ram']['where'], r'src/boards/ref_m3/budgets\.conf:\d+$')
-        # soc.c of the base sees the header of the derivative (0x104 = 260)
-        self.assertIn('#260', self.function(os.path.join(tree, 'images/smp_demo/smp_demo.elf'), 'kw_board_ipi_send'))
+        # the architecture sees the header of the derivative (0x104 = 260)
+        self.assertIn('#260', self.function(os.path.join(tree, 'images/smp_demo/smp_demo.elf'), 'kw_arch_irq_disable'))
 
         # a change in the base reaches the derivative
         with self.edit('boards/ref_m3/board.cmake', swap=[('KW_CFG_NUM_CORES=4', 'KW_CFG_NUM_CORES=4 KW_CFG_SHELL_LINE=72')]):
@@ -662,12 +688,12 @@ class Derived(BuildSystem):
         far = self.far(soc_c1='set(KW_SOC_BASE kwref_arm)\nset(KW_SOC_CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE KW_CFG_TICK_HZ=100)\n',
                        soc_c2='set(KW_SOC_BASE c1)\nset(KW_SOC_CONFIG KW_CFG_TICK_HZ=200)\n',
                        board_b1='set(KW_BOARD_BASE ref_m3)\nset(KW_SOC c1)\n', board_b2='set(KW_BOARD_BASE b1)\nset(KW_SOC c2)\n')
-        soc = self.read('src/soc/kwref_arm/soc.c') + 'const char *kw_where(void);\nconst char *kw_where(void) { return __FILE__; }\n'
+        soc = self.read('src/soc/kwref_arm/soc_release.c') + 'const char *kw_where(void);\nconst char *kw_where(void) { return __FILE__; }\n'
         self.put(os.path.join(far, 'soc/c1/kw_soc.h'), '#ifndef C1_H\n#define C1_H\n#include <kwref_arm/kw_soc.h>\n#undef KW_SOC_IPI_SET_ADDR\n'
-                                                       '#define KW_SOC_IPI_SET_ADDR 0x40000104\n#define KW_SOC_C1 1\n#endif\n')
+                                                       '#define KW_SOC_IPI_SET_ADDR 0x40000104\n#define KW_SOC_C1 1\n#define KW_SOC_HAS_GLOBAL_MONITOR 1\n#endif\n')
         self.put(os.path.join(far, 'soc/c2/kw_soc.h'), '#ifndef C2_H\n#define C2_H\n#include <c1/kw_soc.h>\n#undef KW_SOC_CORE_RUN_ADDR\n'
                                                        '#define KW_SOC_CORE_RUN_ADDR (0x40000200 + KW_SOC_C1)\n#endif\n')
-        self.put(os.path.join(far, 'soc/c2/soc.c'), soc)
+        self.put(os.path.join(far, 'soc/c2/soc_release.c'), soc)
         self.put(os.path.join(far, 'boards/b1/pins.h'), '#define LED 0x51\n')
         board = '#include <stdint.h>\n#include <pins.h>\nuint32_t kw_led(void);\nuint32_t kw_led(void) { return LED; }\n'
         self.put(os.path.join(far, 'boards/b1/board.c'), board)
@@ -680,17 +706,17 @@ class Derived(BuildSystem):
                         'board ref_m3 <- b1 <- b2, SoC kwref_arm <- c1 <- c2')
             self.expect(self.build(tree, 'smp_demo'), 0)
             sources = self.read(image, 'sources.txt').split('\n')
-            self.assertEqual([s for s in sources if s.endswith('/soc.c')], [os.path.join(far, 'soc/c2/soc.c')])
+            self.assertEqual([s for s in sources if s.endswith('/soc_release.c')], [os.path.join(far, 'soc/c2/soc_release.c')])
             self.assertEqual([s for s in sources if s.endswith('/board.c')], [os.path.join(far, 'boards/b1/board.c')])
             config = self.read(image, 'kw_autoconf.h')
             self.assertRegex(config, r'KW_CFG_TICK_HZ 200 /\* soc c2 in ')
             self.assertRegex(config, r'KW_CFG_ATOMIC_BACKEND KW_ATOMIC_NATIVE /\* soc c1 in ')
             self.assertRegex(config, r'uses pins\.h: [^ ]*/boards/b1/pins\.h')
-            self.assertIn('#260', self.function(elf, 'kw_board_ipi_send'))              # 0x104, from c1
+            self.assertIn('#260', self.function(elf, 'kw_arch_irq_disable'))            # 0x104, from c1
             self.assertIn('#81', self.function(elf, 'kw_led'))
             with open(self.at(image, 'smp_demo.bin'), 'rb') as f:
                 binary = f.read()
-            self.assertIn(b'extra1/soc/c2/soc.c', binary)
+            self.assertIn(b'extra1/soc/c2/soc_release.c', binary)
             self.assertNotIn(self.top.encode(), binary)                 # no directory of the build machine
 
             # a header that the derived board gets later
@@ -703,13 +729,13 @@ class Derived(BuildSystem):
 
             # a header below the directory of the chip; files that nothing includes
             self.put(os.path.join(far, 'soc/c1/clk/clk.h'), '#define CLK 0x11\n')
-            self.put(os.path.join(far, 'soc/c2/soc.c'), '#include <clk/clk.h>\n' + soc.replace('1u << c;', 'CLK;'))
+            self.put(os.path.join(far, 'soc/c2/soc_release.c'), '#include <clk/clk.h>\n' + soc.replace('= 1u << core;', '= CLK + 0u * core;'))
             self.put(os.path.join(far, 'boards/b2/board.c'), board)
             self.expect(self.build(tree, 'smp_demo'), 0)
-            self.assertIn('#17', self.function(elf, 'board_start_secondary_cores'))
+            self.assertIn('#17', self.function(elf, 'kw_soc_core_release'))
             self.put(os.path.join(far, 'soc/c2/clk/clk.h'), '#define CLK 0x22\n')
             self.expect(self.build(tree, 'smp_demo'), 0)
-            self.assertIn('#34', self.function(elf, 'board_start_secondary_cores'))
+            self.assertIn('#34', self.function(elf, 'kw_soc_core_release'))
             for name in ('soc/c2/.DS_Store', 'soc/c2/clk/._clk.h', 'soc/c2/kw_soc.h~', 'boards/b2/README.md', 'boards/b2/pins.h.orig'):
                 self.put(os.path.join(far, name), 'x\n')
             r = self.build(tree, 'smp_demo')
@@ -723,12 +749,12 @@ class Derived(BuildSystem):
     def test_mistakes_in_a_derived_file(self):
         """Each of them would silently build an image with the values of the base. scripts/kwcheck.py chain has the details."""
         far = self.far(soc_c1='set(KW_SOC_BASE kwref_arm)\n', board_ok='set(KW_BOARD_BASE ref_m3)\nset(KW_SOC c1)\n',
-                       board_b1='set(KW_BOARD_BASE ref_m3)\nset(KW_BOARD_MEMROY rom=0x0:0x4000)\n',
+                       board_b1='set(KW_BOARD_BASE ref_m3)\nset(KW_BOARD_CONFGI KW_CFG_TICK_HZ=100)\n',
                        board_b2='set(KW_BOARD_BASE ref_m3)\nset(KW_SOC_CONFIG KW_CFG_TICK_HZ=100)\n',
                        board_b3='set(KW_BOARD_BSAE ref_m3)\n', board_b4='set(KW_CPU_DEFAULT cortex-m3)\n')
         header = os.path.join(far, 'soc/c1/kw_soc.h')
         for board, text, status, pattern in (
-                ('b1', '', 1, r'b1/board\.cmake:2: board\.cmake sets no variable KW_BOARD_MEMROY \(did you mean KW_BOARD_MEMORY\?\)'),
+                ('b1', '', 1, r'b1/board\.cmake:2: board\.cmake sets no variable KW_BOARD_CONFGI \(did you mean KW_BOARD_CONFIG\?\)'),
                 ('b2', '', 1, r'board\.cmake sets no variable KW_SOC_CONFIG'),
                 ('b3', '', 1, r'sets no variable KW_BOARD_BSAE \(did you mean KW_BOARD_BASE\?\)'),
                 ('b4', '', 1, r'no board\.cmake of b4 sets KW_SOC'),
@@ -765,7 +791,7 @@ class Derived(BuildSystem):
         self.expect(self.build(tree, *targets), 0)
         everything = self.compiled('r2', '(smp_demo|modhost)(?=[.])')
         self.assertGreater(everything, 20)
-        with_erratum = self.function(elf, 'kw_soc_ipi_isr')
+        with_erratum = self.function(elf, 'kw_arm_ipi_isr')
         with open(header, encoding='utf-8') as f:
             old = f.read()
 
@@ -775,13 +801,13 @@ class Derived(BuildSystem):
         self.expect(r, 0)
         self.assertEqual(r.count('Building C object'), everything)
         self.assertIn('uses kw_soc.h: soc/kwref_arm/kw_soc.h', self.read('r2/images/smp_demo/kw_autoconf.h'))
-        self.assertNotEqual(self.function(elf, 'kw_soc_ipi_isr'), with_erratum)
+        self.assertNotEqual(self.function(elf, 'kw_arm_ipi_isr'), with_erratum)
 
         self.put(header, re.sub(r'(?m)^#endif.*', '#undef  KW_SOC_IPI_SET_ADDR\n#define KW_SOC_IPI_SET_ADDR 0x40000104\n#endif', old))
         r = self.build(tree, *targets)
         self.expect(r, 0)
         self.assertEqual(r.count('Building C object'), everything)
-        self.assertIn('#260', self.function(elf, 'kw_board_ipi_send'))
+        self.assertIn('#260', self.function(elf, 'kw_arch_irq_disable'))
         r = self.build(tree, *targets)
         self.expect(r, 0)
         self.assertEqual(r.count('Building'), 0)

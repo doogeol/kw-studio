@@ -1,0 +1,15 @@
+/* Peripherals inside every ARMv7-M core (Cortex-M3, M4, M7). SysTick, PendSV and SVC are not
+ * devicetree lines: they belong to the architecture layer. */
+/ {
+	soc {
+		interrupt-parent = <&nvic>;
+
+		nvic: interrupt-controller@e000e100 {
+			compatible = "arm,v7m-nvic";
+			reg = <0xe000e100 0xc00>;
+			interrupt-controller;
+			#interrupt-cells = <2>;			/* line, priority (0 = most urgent) */
+			/* arm,num-irq-priority-bits (3 to 8) is a fact of the chip: soc.dtsi sets it */
+		};
+	};
+};

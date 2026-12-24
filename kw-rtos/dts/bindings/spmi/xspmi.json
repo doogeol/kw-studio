@@ -1,0 +1,13 @@
+{
+  "doc": "PLACEHOLDER SPMI controller: the real IP is not known",
+  "compatible": "kw,placeholder-spmi",
+  "driver": "xspmi",
+  "class": "spmi",
+  "bus": "spmi",
+  "sources": ["spmi/xspmi.c"],
+  "isr": true,
+  "data-words": 4,
+  "fields": [
+    {"name": "res", "type": "res"}
+  ]
+}

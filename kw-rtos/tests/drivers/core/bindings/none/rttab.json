@@ -1,0 +1,20 @@
+{
+  "doc": "test driver whose configuration has arrays and a table of child nodes",
+  "compatible": "kw,sim-table",
+  "driver": "rttab",
+  "class": "none",
+  "sources": ["../tests/drivers/core/test_drv_core.c"],
+  "fields": [
+    {"name": "ngates",   "type": "count", "of": "gates"},
+    {"name": "nweights", "type": "count", "of": "weights"},
+    {"name": "nextra",   "type": "count", "of": "extra"},
+    {"name": "weights",  "type": "u16-array", "prop": "kw,weights"},
+    {"name": "extra",    "type": "u32-array", "prop": "kw,extra", "optional": true},
+    {"name": "gates",    "type": "children", "fields": [
+      {"name": "bit",    "type": "u8",  "prop": "kw,bit", "max": 31},
+      {"name": "div",    "type": "u32", "prop": "kw,div", "default": 1},
+      {"name": "src",    "type": "dev", "phandle": "kw,source", "class": "test", "optional": true},
+      {"name": "flags",  "type": "flags", "width": "u8", "bits": [["kw,critical", "CRITICAL"], ["kw,inverted", "INV"]]}
+    ]}
+  ]
+}

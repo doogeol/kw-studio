@@ -1,0 +1,5 @@
+{
+  "doc": "tests of the generator: a block with an interrupt controller of its own behind a line of the CPU",
+  "compatible": "kw,test-gpio",
+  "driver": null
+}

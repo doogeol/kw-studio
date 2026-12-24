@@ -10,6 +10,7 @@
 #ifndef KW_FS_H
 #define KW_FS_H
 
+#include "kw/blockdev.h"               /* kw_blockdev_t, the RAM disk */
 #include "kw/kw.h"
 
 #if !KW_CFG_FS
@@ -28,12 +29,7 @@
 extern "C" {
 #endif
 
-/* Extra result codes. */
-#define KW_ENOENT  (-11)    /* no such file or directory */
-#define KW_ENOSPC  (-12)    /* no space left on the device */
-#define KW_EIO     (-13)    /* device error or corrupted file system */
-
-/* Open flags. */
+/* Open flags: one of the first three, with any of the others. */
 #define KW_O_RDONLY LFS_O_RDONLY
 #define KW_O_WRONLY LFS_O_WRONLY
 #define KW_O_RDWR   LFS_O_RDWR
@@ -42,21 +38,10 @@ extern "C" {
 #define KW_O_TRUNC  LFS_O_TRUNC     /* empty the file */
 #define KW_O_APPEND LFS_O_APPEND    /* every write goes to the end */
 
+/* What the offset of kw_fs_seek() is counted from. */
 #define KW_SEEK_SET LFS_SEEK_SET
 #define KW_SEEK_CUR LFS_SEEK_CUR
 #define KW_SEEK_END LFS_SEEK_END
-
-/* Storage driver. Functions return 0 on success. Offsets and sizes passed
- * in are multiples of read_size / prog_size. A block must be erased before
- * it is programmed; erased bytes read as 0xFF. */
-typedef struct kw_blockdev {
-    int (*read)(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size);
-    int (*prog)(void *ctx, uint32_t block, uint32_t off, const void *buf, uint32_t size);
-    int (*erase)(void *ctx, uint32_t block);
-    int (*sync)(void *ctx);         /* may be NULL */
-    void *ctx;
-    uint32_t read_size, prog_size, block_size, block_count;
-} kw_blockdev_t;
 
 /* One mounted file system, supplied by the caller. The fields are private. */
 typedef struct kw_fs {
@@ -156,14 +141,6 @@ int kw_fs_load_modules(kw_fs_t *fs, const char *dir);
 int kw_fs_shell_init(kw_fs_t *fs);
 
 /* ---- drivers ----------------------------------------------------------- */
-/* RAM disk: `mem` must hold block_size * block_count bytes. */
-typedef struct kw_ramdisk {
-    uint8_t *mem;
-    kw_blockdev_t dev;          /* pass &dev to kw_fs_mount() */
-} kw_ramdisk_t;
-void kw_ramdisk_init(kw_ramdisk_t *rd, void *mem, uint32_t block_size,
-                     uint32_t block_count);
-
 /* JEDEC SPI NOR flash (3-byte addresses, up to 16 MiB, 4 KiB sectors). */
 typedef struct kw_spinor {
     /* Drive chip select: on = 1 asserts (low), 0 releases. */

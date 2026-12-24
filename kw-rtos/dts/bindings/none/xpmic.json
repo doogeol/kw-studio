@@ -1,0 +1,12 @@
+{
+  "doc": "PLACEHOLDER device on an I2C bus",
+  "compatible": "kw,placeholder-pmic",
+  "driver": "xpmic",
+  "class": "none",
+  "on-bus": "i2c",
+  "sources": ["none/xpmic.c"],
+  "fields": [
+    {"name": "bus",  "type": "dev", "parent": true, "class": "i2c"},
+    {"name": "addr", "type": "u8",  "reg": 0, "local": true, "max": 127, "hex": true}
+  ]
+}

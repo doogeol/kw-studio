@@ -9,82 +9,84 @@ void kw_sem_init(kw_sem_t *s, uint32_t initial, uint32_t max)
     kw_list_init(&s->waitq);
     kw_list_init(&s->pollq);
     s->nwait = 0;
+    s->lock.locked = 0;
     s->max = max ? max : 0xFFFFFFFFu;
     s->count = initial > s->max ? s->max : initial;
 }
 
-/* Fast paths use only atomic operations on the count. The kernel lock is
- * needed just to block and to wake. The two sides cannot miss each other:
- * a taker announces itself in nwait BEFORE its last look at the count, and
- * a giver raises the count BEFORE it looks at nwait, so at least one of
- * them sees the other. A taker arriving while tokens are free may get one
- * ahead of threads already queued. */
-static int sem_try_take(kw_sem_t *s)
-{
-    uint32_t c = __atomic_load_n(&s->count, __ATOMIC_SEQ_CST);
-    while (c)
-        if (__atomic_compare_exchange_n(&s->count, &c, c - 1u, 0,
-                                        __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
-            return 1;
-    return 0;
-}
-
+/* Like every other object: the count changes under the semaphore's own lock,
+ * and on the fast path only while nobody waits (nwait == 0). When somebody
+ * does, give and take meet under the kernel lock and a token goes straight to
+ * the first blocked taker. So a give is refused only when the count is at its
+ * maximum and no taker is blocked. */
 int kw_sem_take(kw_sem_t *s, uint32_t timeout)
 {
-    kw_thread_t *cur;
+    uint32_t skey = kw_spin_lock(&s->lock);
     kw_key_t key;
-    int r;
 
-    KW_ARCH_POLL();
-    if (sem_try_take(s))
-        return KW_OK;
-    if (timeout == KW_NO_WAIT)
-        return KW_EAGAIN;
-    if (kw_arch_in_isr())
-        return KW_EISR;
+    if (!kw_nwait(&s->nwait)) {         /* no giver is handing a token over */
+        int res = 1;                    /* empty: have to wait */
+        if (s->count) {
+            s->count--;
+            res = KW_OK;
+        } else if (timeout == KW_NO_WAIT) {
+            res = KW_EAGAIN;
+        }
+        if (res <= 0) {
+            kw_spin_unlock(&s->lock, skey);
+            return res;
+        }
+    }
+    kw_spin_unlock(&s->lock, skey);
 
     key = kw_lock();
-    (void)__atomic_add_fetch(&s->nwait, 1u, __ATOMIC_SEQ_CST);
-    if (sem_try_take(s)) {
-        (void)__atomic_sub_fetch(&s->nwait, 1u, __ATOMIC_SEQ_CST);
+    kw_slow_enter(&s->lock, &s->nwait);
+    if (s->count) {
+        s->count--;
+    } else if (timeout == KW_NO_WAIT || kw_noblock(key)) {
+        kw_slow_leave(&s->lock, &s->nwait);
         kw_unlock(key);
-        return KW_OK;
+        return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
+    } else {
+        kw_wait_prepare(&s->waitq, timeout);
+        return kw_wait_finish(key, &s->lock, &s->nwait);    /* KW_OK: a giver handed us a token */
     }
-    cur = kw_current();
-    cur->wait_counter = &s->nwait;
-    kw_wait_prepare(&s->waitq, timeout);
-    r = kw_wait_commit(key);    /* KW_OK: a giver took a token for us */
-    key = kw_lock();
-    if (cur->wait_counter) {
-        (void)__atomic_sub_fetch(&s->nwait, 1u, __ATOMIC_SEQ_CST);
-        cur->wait_counter = NULL;
-    }
+    kw_slow_leave(&s->lock, &s->nwait);
     kw_unlock(key);
-    return r;
+    return KW_OK;
 }
 
 int kw_sem_give(kw_sem_t *s)
 {
-    uint32_t c = __atomic_load_n(&s->count, __ATOMIC_SEQ_CST);
+    uint32_t skey = kw_spin_lock(&s->lock);
     kw_thread_t *w;
     kw_key_t key;
+    int r = KW_OK;
 
-    do {
-        if (c >= s->max)
-            return KW_EAGAIN;
-    } while (!__atomic_compare_exchange_n(&s->count, &c, c + 1u, 0,
-                                          __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
-    if (!__atomic_load_n(&s->nwait, __ATOMIC_SEQ_CST)) {
-        KW_ARCH_POLL();
-        return KW_OK;           /* nobody to wake */
+    if (!kw_nwait(&s->nwait)) {         /* nobody to wake */
+        if (s->count < s->max)
+            s->count++;
+        else
+            r = KW_EAGAIN;
+        kw_spin_unlock(&s->lock, skey);
+        return r;
     }
+    kw_spin_unlock(&s->lock, skey);
 
     key = kw_lock();
-    while ((w = kw_waitq_first(&s->waitq)) != NULL && sem_try_take(s))
-        kw_unblock(w, KW_OK);
-    kw_poll_notify(&s->pollq);
+    kw_slow_enter(&s->lock, &s->nwait);
+    w = kw_waitq_first(&s->waitq);
+    if (w) {
+        kw_unblock(w, KW_OK);           /* the token is the taker's: count unchanged */
+    } else if (s->count < s->max) {
+        s->count++;
+        kw_poll_notify(&s->pollq);
+    } else {
+        r = KW_EAGAIN;
+    }
+    kw_slow_leave(&s->lock, &s->nwait);
     kw_unlock(key);
-    return KW_OK;
+    return r;
 }
 
 /* ---- mutex ------------------------------------------------------------- */
@@ -418,8 +420,8 @@ int kw_cond_wait(kw_cond_t *c, kw_mutex_t *m, uint32_t timeout)
     key = kw_lock();
     cur = kw_current();
     kw_slow_enter(&m->lock, &m->nwait);
-    if (m->owner != cur || timeout == KW_NO_WAIT) {
-        r = m->owner != cur ? KW_EPERM : KW_EAGAIN;
+    if (m->owner != cur || timeout == KW_NO_WAIT || kw_noblock(key)) {
+        r = m->owner != cur ? KW_EPERM : timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
         kw_slow_leave(&m->lock, &m->nwait);
         kw_unlock(key);
         return r;
@@ -428,12 +430,13 @@ int kw_cond_wait(kw_cond_t *c, kw_mutex_t *m, uint32_t timeout)
     /* Announce ourselves while we still hold the mutex, then release it and
      * start waiting, all under one kernel lock hold: a thread that changes
      * the condition under the mutex and then signals cannot miss us. */
-    (void)__atomic_add_fetch(&c->nwait, 1u, __ATOMIC_SEQ_CST);
+    kw_nwait_inc(&c->nwait);
     kw_mutex_release_locked(m, cur);
     kw_slow_leave(&m->lock, &m->nwait);
     kw_wait_prepare(&c->waitq, timeout);
     r = kw_wait_finish(key, NULL, &c->nwait);
-    (void)kw_mutex_lock(m, KW_FOREVER);
+    if (kw_mutex_lock(m, KW_FOREVER) != KW_OK)
+        return KW_EISR;                 /* not ours: nothing to restore */
     skey = kw_spin_lock(&m->lock);
     m->nest = nest;
     kw_spin_unlock(&m->lock, skey);
@@ -495,8 +498,8 @@ int kw_evt_set(kw_evt_t *e, uint32_t bits)
     kw_node_t *n;
     kw_key_t key;
 
-    e->bits |= bits;
     if (!kw_nwait(&e->nwait)) {         /* nobody to wake */
+        e->bits |= bits;
         kw_spin_unlock(&e->lock, skey);
         return KW_OK;
     }
@@ -504,6 +507,7 @@ int kw_evt_set(kw_evt_t *e, uint32_t bits)
 
     key = kw_lock();
     kw_slow_enter(&e->lock, &e->nwait);
+    e->bits |= bits;                    /* not before: a waiter could take them and leave with the object */
     n = e->waitq.next;
     while (n != &e->waitq) {
         kw_thread_t *t = KW_CONTAINER(n, kw_thread_t, node);
@@ -562,15 +566,14 @@ int kw_evt_wait(kw_evt_t *e, uint32_t bits, uint8_t opt, uint32_t timeout,
         return KW_OK;
     if (timeout == KW_NO_WAIT)
         return KW_EAGAIN;
-    if (kw_arch_in_isr())
-        return KW_EISR;
 
     key = kw_lock();
     kw_slow_enter(&e->lock, &e->nwait);
-    if (evt_try(e, bits, opt, out)) {   /* set in the meantime */
+    r = evt_try(e, bits, opt, out);     /* set in the meantime? */
+    if (r || kw_noblock(key)) {
         kw_slow_leave(&e->lock, &e->nwait);
         kw_unlock(key);
-        return KW_OK;
+        return r ? KW_OK : KW_EISR;
     }
     cur = kw_current();
     cur->wait_bits = bits;
@@ -640,7 +643,7 @@ int kw_msgq_send(kw_msgq_t *q, const void *item, uint32_t timeout)
     } else if (q->count < q->cap) {
         msgq_put(q, item);
         kw_poll_notify(&q->pollq);
-    } else if (timeout == KW_NO_WAIT || kw_arch_in_isr()) {
+    } else if (timeout == KW_NO_WAIT || kw_noblock(key)) {
         kw_slow_leave(&q->lock, &q->nwait);
         kw_unlock(key);
         return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
@@ -684,7 +687,7 @@ int kw_msgq_recv(kw_msgq_t *q, void *item, uint32_t timeout)
             msgq_put(q, s->wait_data);
             kw_unblock(s, KW_OK);
         }
-    } else if (timeout == KW_NO_WAIT || kw_arch_in_isr()) {
+    } else if (timeout == KW_NO_WAIT || kw_noblock(key)) {
         kw_slow_leave(&q->lock, &q->nwait);
         kw_unlock(key);
         return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;

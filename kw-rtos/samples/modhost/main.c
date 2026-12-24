@@ -10,7 +10,6 @@
 #include "kw/kw_shell.h"
 #include "kw/kw_fs.h"
 #include "kw/linker.h"
-#include "kw_board.h"
 #include "modhost.h"
 
 /* The build ID is not stored in the image: the linker defines this symbol
@@ -39,10 +38,6 @@ void demo_dev_unregister(const demo_ops_t *ops)
 }
 
 void demo_report(int value) { last_report = value; }
-
-/* ---- single-core board glue -------------------------------------------- */
-uint32_t kw_board_core_id(void) { return 0; }
-void kw_board_ipi_send(uint32_t core) { (void)core; }
 
 /* ---- entry points ------------------------------------------------------ */
 uint32_t emu_boot(uint32_t arena_offset)

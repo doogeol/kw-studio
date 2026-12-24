@@ -1,0 +1,15 @@
+{
+  "doc": "PLACEHOLDER UART: the real IP is not known",
+  "compatible": "kw,placeholder-uart",
+  "driver": "xuart",
+  "class": "serial",
+  "sources": ["serial/xuart.c"],
+  "header": "serial/xuart.h",
+  "data": "struct xuart_data",
+  "isr": true,
+  "fields": [
+    {"name": "res",   "type": "res"},
+    {"name": "baud",  "type": "u32", "prop": "current-speed", "default": 115200, "min": 1200, "max": 4000000},
+    {"name": "flags", "type": "flags", "width": "u8", "bits": [["hw-flow-control", "RTSCTS"], ["kw,erratum-tx-stall", "ERR_TX_STALL"]]}
+  ]
+}

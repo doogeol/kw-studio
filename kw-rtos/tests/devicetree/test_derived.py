@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Derived chips and boards, seen by the generator: what a derivative writes, what it gets from its base, and a root
+outside the tree with a chip, a board, a binding and a driver of its own. Needs any C compiler (as the preprocessor);
+without one the exit status is 77 (skipped)."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dt_run
+from dt_run import ROOT
+
+TREE = ('scripts', 'dts', 'soc', 'boards', 'drivers', 'include')
+ARM = 'arm-none-eabi-gcc'
+
+
+def in_tree(*names):
+    return os.path.join(ROOT, *names)
+
+
+def read(*names):
+    with open(os.path.join(*names), 'rb') as f:
+        return f.read()
+
+
+def text_of(*names):
+    return read(*names).decode()
+
+
+def defines(folder, name):
+    return dict(re.findall(r'#define (\w+) +(\S+)', text_of(folder, name)))
+
+
+def content(root):
+    """{file: (contents, time stamp)} of the parts of the tree that the generator reads."""
+    out = {}
+    for part in TREE:
+        for folder, dirs, files in os.walk(os.path.join(root, part)):
+            dirs[:] = [d for d in dirs if d != '__pycache__']
+            for name in files:
+                path = os.path.join(folder, name)
+                out[os.path.relpath(path, root)] = (read(path), os.stat(path).st_mtime_ns)
+    return out
+
+
+class Derived(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix='kwdt-')
+        self.addCleanup(scratch.cleanup)
+        self.dir = os.path.realpath(scratch.name)
+
+    def path(self, *names):
+        return os.path.join(self.dir, *names)
+
+    def put(self, name, text):
+        os.makedirs(os.path.dirname(self.path(name)), exist_ok=True)
+        with open(self.path(name), 'w', encoding='utf-8') as f:
+            f.write(text)
+        return self.path(name)
+
+    def make(self, name, board, socs, *args, more=(), bindings=()):
+        """(facts as a dictionary, the parsed .json, text of the .c file) of an image."""
+        found = dt_run.generate(self.path(name), [board], dt_run.search_path(socs, more=more), *args, bindings=bindings)
+        return defines(self.path(name), 'devicetree_facts.h'), found, text_of(self.path(name, 'devicetree_generated.c'))
+
+    def compile(self, name, bindings=(), drivers=()):
+        include = dt_run.headers(self.path(name, 'include'), bindings)
+        for cc, flags in ((dt_run.compiler(), []), (ARM, ['-mcpu=cortex-m3', '-mthumb'])):
+            if cc and shutil.which(cc):
+                dt_run.compile_generated(self.path(name), include, cc, flags, drivers)
+        return include
+
+    def cmake_list(self, name, variable):
+        return re.search(r'(?m)^set\(%s ?(.*)\)$' % variable, text_of(self.path(name, 'devicetree_generated.cmake'))).group(1).split()
+
+    def test_derived_chip_and_board(self):
+        base_facts, base, _ = self.make('base', in_tree('boards/ref_m3/board.dts'), ['kwref_arm'], '--modules', 'xspmi')
+        facts, found, c = self.make('small', in_tree('boards/ref_m3_s/board.dts'), ['kwref_arm_s', 'kwref_arm'], '--modules', 'xspmi')
+        changed = {k: (base_facts.get(k), facts.get(k)) for k in base_facts.keys() | facts.keys() if base_facts.get(k) != facts.get(k)}
+        self.assertEqual(changed, {'KW_DT_NUM_CPUS': ('4', '2'), 'KW_DT_DATA_RAM_SIZE': ('0x00010000', '0x00008000')})
+        devices = {d['name']: d for d in found['devices']}
+        self.assertEqual([d['name'] for d in found['devices']],
+                         ['clkc', 'uart0', 'spi0', 'nor0', 'emmc_sdhci', 'timer0', 'i2c0', 'pmic', 'spmi0'])   # i2c0: written again, later
+        self.assertEqual(devices['i2c0']['reg'], [[0x40010000, 0x1000]])
+        self.assertEqual((devices['pmic']['needs'], devices['i2c0']['aliases'], devices['emmc_sdhci']['aliases']), (['i2c0'], ['i2c0'], ['mmc0']))
+        sources = self.cmake_list('small', 'KW_DT_DRIVER_SOURCES')
+        self.assertIn('mmc/dwcmshc.c', sources)
+        self.assertFalse({'mmc/dw_mshc.c', 'dma/pl080.c', 'watchdog/xwdt.c'} & set(sources))
+        self.assertNotIn('wdt0', c)
+        numbers = lambda j: {p['label']: p['index'] for p in j['partitions']}
+        self.assertEqual(numbers(found), numbers(base))         # "fs" is on another device and keeps its number
+        self.assertEqual({p['label']: p['storage'] for p in found['partitions']}['fs'], 'emmc_sdhci')
+        self.compile('small')
+
+    def test_silicon_revision_with_an_erratum(self):
+        texts = {}
+        for name, socs in (('old', ['kwref_arm']), ('r1', ['kwref_arm_r1', 'kwref_arm'])):
+            texts[name] = self.make(name, in_tree('boards/ref_m3/board.dts'), socs)[2].split('\n')
+        differ = [(a, b) for a, b in zip(*texts.values()) if a != b]
+        self.assertEqual(differ, [('    .flags = 0u,', '    .flags = XUART_F_ERR_TX_STALL,')])
+        self.compile('r1')
+
+    def test_bytes_do_not_depend_on_the_way_of_writing(self):
+        """A derived board gives the tables that it would give written out in full."""
+        self.make('derived', in_tree('boards/ref_m3_s/board.dts'), ['kwref_arm_s', 'kwref_arm'])
+        flat = self.put('flat.dts', re.sub(r'(?m)^#.*$', '', text_of(self.path('derived/board.dts.pre'))))
+        self.make('flat', flat, [])
+        without_places = lambda name: re.sub(r'\(\S+:\d+\)|from \S+', '', text_of(self.path(name, 'devicetree_generated.c')))
+        self.assertEqual(without_places('derived'), without_places('flat'))
+        self.assertEqual(defines(self.path('derived'), 'devicetree_facts.h'), defines(self.path('flat'), 'devicetree_facts.h'))
+
+    def outside(self):
+        """A root with chip "acme1", derived from kwref_arm, board "gadget", driver "acme_uart"."""
+        self.put('acme/soc/acme1/soc.cmake', 'set(KW_SOC_BASE kwref_arm)\n')
+        self.put('acme/soc/acme1/soc.dtsi', '#include <kwref_arm/soc.dtsi>\n\n&{/soc} {\n\tcom0: serial@40020000 {\n\t\tcompatible = "acme,uart-2", '
+                 '"acme,uart";\n\t\treg = <0x40020000 0x100>;\n\t\tinterrupts = <20 2>;\n\t\tclocks = <&clkc KWREF_CLK_UART0>;\n'
+                 '\t\tstatus = "disabled";\n\t};\n};\n')
+        self.put('acme/boards/gadget/board.cmake', 'set(KW_BOARD_BASE ref_m3)\nset(KW_SOC acme1)\n')
+        board = self.put('acme/boards/gadget/board.dts', '#include <ref_m3/board.dts>\n\n&com0 {\n\tstatus = "okay";\n\tacme,fifo = <64>;\n};\n\n'
+                         '/ {\n\taliases {\n\t\tcom0 = &com0;\n\t};\n\n\tchosen {\n\t\tstdout-path = &com0;\n\t};\n};\n')
+        self.put('acme/dts/bindings/serial/acme_uart.json', json.dumps({
+            'compatible': ['acme,uart', 'acme,uart-2'], 'driver': 'acme_uart', 'class': 'serial', 'sources': ['serial/acme_uart.c'],
+            'header': 'serial/acme_uart.h', 'data': 'struct acme_uart_data', 'isr': True, 'fields': [
+                {'name': 'res', 'type': 'res'}, {'name': 'fifo', 'type': 'u16', 'prop': 'acme,fifo', 'default': 16},
+                {'name': 'version', 'type': 'u8', 'by-compatible': {'acme,uart': 1, 'acme,uart-2': 2}}]}))
+        self.put('acme/drivers/serial/acme_uart.h', '#ifndef ACME_UART_H\n#define ACME_UART_H\n#include <stdint.h>\nstruct acme_uart_data {\n'
+                 '    uint32_t lost;\n};\n#endif\n')
+        self.put('acme/drivers/serial/acme_uart.c', text_of(in_tree('drivers/serial/xuart.c')).replace('xuart', 'acme_uart'))
+        return board
+
+    def test_root_outside_the_tree(self):
+        before = content(ROOT)
+        board, bindings, far = self.outside(), [self.path('acme/dts/bindings')], [self.path('acme')]
+        facts, found, c = self.make('out', board, [self.path('acme/soc/acme1'), 'kwref_arm'], more=far, bindings=bindings)
+        self.assertEqual(facts['KW_DT_NUM_IRQS'], '21')
+        device = next(d for d in found['devices'] if d['name'] == 'com0')
+        self.assertEqual((device['driver'], device['early'], device['index'], found['chosen']), ('acme_uart', True, 1, {'console': 'com0'}))
+        self.assertIn('    .version = 2u,', c)
+        self.assertIn('    .fifo = 64u,', c)
+        sources = self.cmake_list('out', 'KW_DT_DRIVER_SOURCES')
+        self.assertEqual([s for s in sources if os.path.isabs(s)], [self.path('acme/drivers/serial/acme_uart.c')])
+        self.assertIn('serial/xuart.c', sources)
+        self.assertEqual(self.cmake_list('out', 'KW_DT_DRIVER_DIRS'), [self.path('acme/drivers')])
+        include = self.compile('out', bindings, [self.path('acme/drivers')])
+        dt_run.must([dt_run.compiler(), *dt_run.WARN, '-I' + include, '-I' + in_tree('include'), '-include', 'kw/kw_config.h',
+                     '-DKW_CFG_NUM_CORES=1', '-c', self.path('acme/drivers/serial/acme_uart.c'), '-o', self.path('driver.o')])
+        self.assertEqual(content(ROOT), before)
+
+    def refused(self, board, socs, pattern):
+        pre = dt_run.preprocess(self.path('bad'), [board], dt_run.search_path(socs, more=[self.path('acme')]))
+        status, text = dt_run.run([*dt_run.TOOL, 'check', pre, '-b', in_tree('dts/bindings'), '-b', self.path('acme/dts/bindings'),
+                                   '--source-dir', ROOT])
+        self.assertEqual(status, 1, text)
+        self.assertRegex(text, pattern)
+        self.assertEqual(text.count('\n'), 1, text)
+
+    def test_one_driver_or_compatible_in_two_roots(self):
+        board, socs = self.outside(), [self.path('acme/soc/acme1'), 'kwref_arm']
+        name = self.path('acme/dts/bindings/serial/acme_uart.json')
+        text = text_of(name)
+        self.put('acme/dts/bindings/serial/acme_uart.json', text.replace('"acme,uart"', '"kw,placeholder-uart"'))
+        self.refused(board, socs, r'compatible "kw,placeholder-uart" has two bindings: dts/bindings/serial/xuart\.json and /\S*/acme/dts/bindings/serial/acme_uart\.json')
+        os.remove(name)
+        self.put('acme/dts/bindings/serial/xuart.json', text.replace('"acme_uart"', '"xuart"'))
+        self.refused(board, socs, r'driver "xuart" is defined by /\S*/acme/dts/bindings/serial/xuart\.json and by dts/bindings/serial/xuart\.json')
+        os.remove(self.path('acme/dts/bindings/serial/xuart.json'))
+        self.put('acme/dts/bindings/serial/acme_uart.json', text.replace('serial/acme_uart.c', 'serial/none.c'))
+        self.refused(board, socs, r'acme_uart\.json: file serial/none\.c does not exist below the drivers directory')
+        self.put('acme/dts/bindings/classes.json', '{"none": {"id": 0}}')
+        self.refused(board, socs, r'expected exactly one classes\.json in .*, found 2')
+
+    def test_order_of_deleting_and_referring(self):
+        """A reference counts when everything has been read: a base may name what the derivative takes away."""
+        for name, more, pattern in (
+                ('gone', '/delete-node/ &wdt0;\n/ { aliases { /delete-property/ wdt0; }; };\n', None),
+                ('gone2', '/ { aliases { /delete-property/ wdt0; }; };\n/delete-node/ &wdt0;\n', None),
+                ('left', '/delete-node/ &wdt0;\n', r"boards/ref_m3/board\.dts:\d+: error: label 'wdt0' is not defined")):
+            with self.subTest(name):
+                board = self.put(name + '.dts', '#include <ref_m3/board.dts>\n' + more)
+                if pattern is None:
+                    self.assertNotIn('wdt0', [d['name'] for d in self.make(name, board, ['kwref_arm'])[1]['devices']])
+                else:
+                    os.makedirs(self.path('acme/dts/bindings'), exist_ok=True)
+                    self.refused(board, ['kwref_arm'], pattern)
+
+    def test_same_bytes_in_every_directory(self):
+        """Two runs, and a run on a copy of the tree in another place with another working directory."""
+        copy = self.path('some where', 'else')
+        for part in TREE:
+            shutil.copytree(in_tree(part), os.path.join(copy, part), ignore=shutil.ignore_patterns('__pycache__'))
+        outs = []
+        for i, root in enumerate((ROOT, ROOT, copy)):
+            out = self.path('run%d' % i)
+            pre = dt_run.preprocess(out, [os.path.join(root, 'boards/ref_m3/board.dts')], dt_run.search_path(['kwref_arm'], root))
+            made = os.path.join(out, 'files')
+            r = subprocess.run([sys.executable, '-B', os.path.join(root, 'scripts/kwdtgen.py'), 'board', pre, '-b', os.path.join(root, 'dts/bindings'),
+                                '--source-dir', root, '--name', os.path.join(root, 'boards/ref_m3/board.dts'), '--modules', 'xspmi', '-o', made],
+                               cwd=self.dir if i else ROOT, env={**os.environ, 'PYTHONHASHSEED': str(i)}, capture_output=True, text=True, timeout=60)
+            self.assertEqual((r.returncode, r.stderr), (0, ''))
+            outs.append({name: read(made, name) for name in sorted(os.listdir(made))})
+        self.assertEqual(len(outs[0]), 6)
+        self.assertEqual(outs[0], outs[1])
+        self.assertEqual(outs[0], outs[2])
+
+
+if __name__ == '__main__':
+    if dt_run.compiler() is None:
+        print('skipped: no C compiler')
+        sys.exit(77)
+    unittest.main()

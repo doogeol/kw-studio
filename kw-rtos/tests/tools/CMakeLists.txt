@@ -6,12 +6,15 @@ foreach(file ${kw_files})
   add_test(NAME tool.${name} COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/${file})
   set_tests_properties(tool.${name} PROPERTIES LABELS tool TIMEOUT 600 SKIP_RETURN_CODE 77)
 endforeach()
-# It configures and builds copies of the tree with two jobs, once per generator: a few minutes each.
-set_tests_properties(tool.build_system PROPERTIES TIMEOUT 1800 PROCESSORS 2)
+# They configure and build copies of the tree with two jobs, once per generator: a few minutes each.
+set_tests_properties(tool.build_system tool.build_devicetree PROPERTIES TIMEOUT 1800 PROCESSORS 2)
 
-# Source rules on the real tree. Not atomic-builtin: kernel/ and subsys/ use compiler atomics until kw/kw_atomic.h exists.
-add_test(NAME tool.sources COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwcheck.py sources ${KW_ROOT}
-         --rule module-flag --rule option-form --rule option-place --rule chip-name --rule soc-include)
+# Source rules on the real tree, all of them.
+add_test(NAME tool.sources COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwcheck.py sources ${KW_ROOT})
+# The rules for driver sources that a tool can check: every driver, and the synthetic one that shows them all.
+add_test(NAME tool.driver_rules COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwdtgen.py lint -b ${KW_ROOT}/dts/bindings
+         -b ${KW_ROOT}/tests/drivers/core/bindings --source-dir ${KW_ROOT}
+         ${KW_ROOT}/drivers ${KW_ROOT}/tests/drivers/core/regtest_drv.c)
 
 # No CHECK() of the baseline may get lost.
 file(GLOB_RECURSE kw_files CONFIGURE_DEPENDS ${KW_ROOT}/tests/harness/*.c ${KW_ROOT}/tests/kernel/*.c
@@ -19,4 +22,4 @@ file(GLOB_RECURSE kw_files CONFIGURE_DEPENDS ${KW_ROOT}/tests/harness/*.c ${KW_R
 add_test(NAME tool.check_inventory COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwcheck.py inventory
          --baseline ${KW_ROOT}/tests/check-inventory.tsv --renames ${KW_ROOT}/tests/check-inventory.renames
          --removed ${KW_ROOT}/tests/check-inventory.removed ${kw_files})
-set_tests_properties(tool.sources tool.check_inventory PROPERTIES LABELS tool)
+set_tests_properties(tool.sources tool.driver_rules tool.check_inventory PROPERTIES LABELS tool)

@@ -15,19 +15,20 @@ macro(kw_declare_options)
 endmacro()
 
 # Every image or set for ONE core writes PIN ${KW_PINS_ONE_CORE}: the SoC chooses a lock for several cores, and
-# an option that names a core may name another one than 0. An option that names a core belongs in this list, one
-# that a boot image cannot honour in the pins of its kind.
-set(KW_PINS_ONE_CORE  KW_CFG_NUM_CORES=1 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP KW_CFG_TICK_CORE=0)
-set(KW_KIND_PINS_bl0  ${KW_PINS_ONE_CORE} KW_CFG_DRIVER_MODEL=0 KW_CFG_HANDLER_STACK_SIZE=2048)
-set(KW_KIND_PINS_bl1  ${KW_KIND_PINS_bl0})
-set(KW_KIND_PINS_firmware)
-set(KW_KIND_PINS_host KW_CFG_SIM_BUS=1)
+# an option that names a core may name another one than 0. An option that names a core belongs in this list.
+set(KW_PINS_ONE_CORE  KW_CFG_NUM_CORES=1 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP KW_CFG_TICK_CORE=0
+                      KW_CFG_IRQ_CORE=0)
+# Pins of every set of the host tree.
+set(KW_HOST_PINS)
+if(KW_ARCH STREQUAL "sim")
+  set(KW_HOST_PINS KW_CFG_SIM_BUS=1)
+endif()
 
-# kw_config_resolve(<set> KIND <kind> DIR <dir> FACTS <file> FLAGS <flag>... [CONFIG <N=V>...] [PIN <N=V>...])
+# kw_config_resolve(<set> DIR <dir> FACTS <file> FLAGS <flag>... [CONFIG <N=V>...] [PIN <N=V>...])
 # Writes <dir>/kw_autoconf.h and <dir>/kw_autoconf.cmake. Layers, lowest first: header default, SoC (base first),
-# board (base first), image, -DKW_CFG_X=v, -D<set>_KW_CFG_X=v, pins (of the kind, then of the image).
+# board (base first), image, -DKW_CFG_X=v, -D<set>_KW_CFG_X=v, pins (of the host tree, then of the image).
 function(kw_config_resolve set)
-  cmake_parse_arguments(A "" "KIND;DIR;FACTS" "FLAGS;CONFIG;PIN" ${ARGN})
+  cmake_parse_arguments(A "" "DIR;FACTS" "FLAGS;CONFIG;PIN" ${ARGN})
   set(cache)
   set(image_cache)
   foreach(name ${KW_OPTION_NAMES})
@@ -50,7 +51,7 @@ function(kw_config_resolve set)
   endforeach()
   kw_short_path(${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt file)
   list(APPEND table "image ${set} in ${file}|A_CONFIG" "cache|cache" "image-cache|image_cache"
-                    "pin ${A_KIND} in cmake/kw_config.cmake|KW_KIND_PINS_${A_KIND}" "pin ${set} in ${file}|A_PIN")
+                    "pin host in cmake/kw_config.cmake|KW_HOST_PINS" "pin ${set} in ${file}|A_PIN")
   set(layers)
   foreach(layer ${table})
     string(REGEX MATCH "^(.*)[|](.*)$" layer "${layer}")
@@ -65,7 +66,7 @@ function(kw_config_resolve set)
   list(JOIN A_FLAGS "\n" flags)
   file(WRITE ${A_DIR}/probe_flags.txt "${flags}\n")
   execute_process(
-    COMMAND ${KW_CONF} resolve --header ${KW_OPTION_TABLE} --set ${set} --kind ${A_KIND} --cpu-kind ${KW_CPU}
+    COMMAND ${KW_CONF} resolve --header ${KW_OPTION_TABLE} --set ${set} --cpu-kind ${KW_CPU}
             --facts ${A_FACTS} ${layers} -o ${A_DIR}/kw_autoconf.h --cmake ${A_DIR}/kw_autoconf.cmake
             --cc ${CMAKE_C_COMPILER} --cflags-file ${A_DIR}/probe_flags.txt
     RESULT_VARIABLE rc OUTPUT_VARIABLE notices ERROR_VARIABLE err OUTPUT_STRIP_TRAILING_WHITESPACE)

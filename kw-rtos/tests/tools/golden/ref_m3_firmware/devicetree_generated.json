@@ -1,0 +1,387 @@
+{
+ "chosen": {
+  "console": "uart0"
+ },
+ "devices": [
+  {
+   "aliases": [],
+   "always_on": true,
+   "class": "clock",
+   "compatible": "kw,placeholder-clkc",
+   "driver": "clkc",
+   "early": true,
+   "index": 0,
+   "irqs": [],
+   "loadable": false,
+   "name": "clkc",
+   "needs": [],
+   "path": "/soc/clock-controller@40000000",
+   "reg": [
+    [
+     1073741824,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_clkc"
+  },
+  {
+   "aliases": [
+    "uart0"
+   ],
+   "always_on": false,
+   "class": "serial",
+   "compatible": "kw,placeholder-uart",
+   "driver": "xuart",
+   "early": true,
+   "index": 1,
+   "irqs": [
+    [
+     1,
+     2
+    ]
+   ],
+   "loadable": false,
+   "name": "uart0",
+   "needs": [
+    "clkc"
+   ],
+   "path": "/soc/serial@40001000",
+   "reg": [
+    [
+     1073745920,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_uart0"
+  },
+  {
+   "aliases": [
+    "i2c0"
+   ],
+   "always_on": false,
+   "class": "i2c",
+   "compatible": "kw,placeholder-i2c",
+   "driver": "xi2c",
+   "early": false,
+   "index": 2,
+   "irqs": [
+    [
+     3,
+     2
+    ]
+   ],
+   "loadable": false,
+   "name": "i2c0",
+   "needs": [
+    "clkc"
+   ],
+   "path": "/soc/i2c@40003000",
+   "reg": [
+    [
+     1073754112,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_i2c0"
+  },
+  {
+   "aliases": [],
+   "always_on": false,
+   "class": "none",
+   "compatible": "kw,placeholder-pmic",
+   "driver": "xpmic",
+   "early": false,
+   "index": 3,
+   "irqs": [],
+   "loadable": false,
+   "name": "pmic",
+   "needs": [
+    "i2c0"
+   ],
+   "path": "/soc/i2c@40003000/pmic@2d",
+   "reg": [],
+   "symbol": "kw_dev_pmic"
+  },
+  {
+   "aliases": [],
+   "always_on": false,
+   "class": "spi",
+   "compatible": "kw,placeholder-spi",
+   "driver": "xspi",
+   "early": false,
+   "index": 4,
+   "irqs": [
+    [
+     4,
+     2
+    ]
+   ],
+   "loadable": false,
+   "name": "spi0",
+   "needs": [
+    "clkc"
+   ],
+   "path": "/soc/spi@40004000",
+   "reg": [
+    [
+     1073758208,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_spi0"
+  },
+  {
+   "aliases": [
+    "nor0"
+   ],
+   "always_on": false,
+   "class": "flash",
+   "compatible": "jedec,spi-nor",
+   "driver": "spi_nor",
+   "early": false,
+   "index": 5,
+   "irqs": [],
+   "loadable": false,
+   "name": "nor0",
+   "needs": [
+    "spi0"
+   ],
+   "path": "/soc/spi@40004000/flash@0",
+   "reg": [],
+   "symbol": "kw_dev_nor0"
+  },
+  {
+   "aliases": [],
+   "always_on": false,
+   "class": "dma",
+   "compatible": "arm,pl080",
+   "driver": "pl080",
+   "early": false,
+   "index": 6,
+   "irqs": [
+    [
+     7,
+     1
+    ]
+   ],
+   "loadable": false,
+   "name": "dma0",
+   "needs": [
+    "clkc"
+   ],
+   "path": "/soc/dma-controller@40007000",
+   "reg": [
+    [
+     1073770496,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_dma0"
+  },
+  {
+   "aliases": [
+    "mmc0"
+   ],
+   "always_on": false,
+   "class": "mmc",
+   "compatible": "snps,dw-mshc",
+   "driver": "dw_mshc",
+   "early": false,
+   "index": 7,
+   "irqs": [
+    [
+     5,
+     1
+    ]
+   ],
+   "loadable": false,
+   "name": "emmc_dw",
+   "needs": [
+    "clkc",
+    "dma0"
+   ],
+   "path": "/soc/mmc@40005000",
+   "reg": [
+    [
+     1073762304,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_emmc_dw"
+  },
+  {
+   "aliases": [
+    "wdt0"
+   ],
+   "always_on": true,
+   "class": "watchdog",
+   "compatible": "kw,placeholder-wdt",
+   "driver": "xwdt",
+   "early": false,
+   "index": 8,
+   "irqs": [],
+   "loadable": false,
+   "name": "wdt0",
+   "needs": [
+    "clkc"
+   ],
+   "path": "/soc/watchdog@40008000",
+   "reg": [
+    [
+     1073774592,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_wdt0"
+  },
+  {
+   "aliases": [],
+   "always_on": false,
+   "class": "timer",
+   "compatible": "kw,placeholder-timer",
+   "driver": "xtimer",
+   "early": false,
+   "index": 9,
+   "irqs": [
+    [
+     10,
+     2
+    ]
+   ],
+   "loadable": false,
+   "name": "timer0",
+   "needs": [
+    "clkc"
+   ],
+   "path": "/soc/timer@4000a000",
+   "reg": [
+    [
+     1073782784,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_timer0"
+  },
+  {
+   "aliases": [
+    "spmi0"
+   ],
+   "always_on": false,
+   "class": "spmi",
+   "compatible": "kw,placeholder-spmi",
+   "driver": "xspmi",
+   "early": false,
+   "index": 10,
+   "irqs": [
+    [
+     9,
+     2
+    ]
+   ],
+   "loadable": true,
+   "name": "spmi0",
+   "needs": [
+    "clkc"
+   ],
+   "path": "/soc/spmi@40009000",
+   "reg": [
+    [
+     1073778688,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_spmi0"
+  }
+ ],
+ "hardware": [
+  {
+   "irqs": [
+    [
+     31,
+     3
+    ]
+   ],
+   "name": "ipi",
+   "path": "/soc/ipi@4000b000"
+  }
+ ],
+ "image": "firmware",
+ "left_out": [
+  [
+   "/soc/serial@40002000",
+   "status = \"disabled\""
+  ],
+  [
+   "/soc/mmc@40006000",
+   "status = \"disabled\""
+  ]
+ ],
+ "memory": {
+  "code_ram": [
+   268435456,
+   131072
+  ],
+  "data_ram": [
+   536870912,
+   65536
+  ],
+  "rom": [
+   0,
+   16384
+  ]
+ },
+ "partitions": [
+  {
+   "count": 65536,
+   "enum": "KW_PART_BL1_A",
+   "hw_part": 0,
+   "index": 1,
+   "label": "bl1-a",
+   "read_only": true,
+   "start": 0,
+   "storage": "nor0"
+  },
+  {
+   "count": 65536,
+   "enum": "KW_PART_BL1_B",
+   "hw_part": 0,
+   "index": 2,
+   "label": "bl1-b",
+   "read_only": true,
+   "start": 65536,
+   "storage": "nor0"
+  },
+  {
+   "count": 458752,
+   "enum": "KW_PART_FW_A",
+   "hw_part": 0,
+   "index": 3,
+   "label": "fw-a",
+   "read_only": false,
+   "start": 131072,
+   "storage": "nor0"
+  },
+  {
+   "count": 458752,
+   "enum": "KW_PART_FW_B",
+   "hw_part": 0,
+   "index": 4,
+   "label": "fw-b",
+   "read_only": false,
+   "start": 589824,
+   "storage": "nor0"
+  },
+  {
+   "count": 8388608,
+   "enum": "KW_PART_FS",
+   "hw_part": 0,
+   "index": 0,
+   "label": "fs",
+   "read_only": false,
+   "start": 0,
+   "storage": "emmc_dw"
+  }
+ ],
+ "placeholder": true,
+ "source": "boards/ref_m3/board.dts"
+}

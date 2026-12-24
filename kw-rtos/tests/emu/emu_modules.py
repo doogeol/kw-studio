@@ -18,7 +18,7 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
-import kwmod  # noqa: E402
+import kwmod_v1 as kwmod  # noqa: E402
 
 try:
     from unicorn import Uc, UcError, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS

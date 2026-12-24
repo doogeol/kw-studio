@@ -1,0 +1,24 @@
+/*
+ * Devices of the Cortex-M0 program of the driver core: an overlay of boards/emu_m0/board.dts. tests/emu/test_drv_m0.py
+ * attaches the C models at these addresses.
+ */
+/ {
+	chosen {
+		stdout-path = &rt0;		/* makes rt0 an early device */
+	};
+
+	soc {
+		rt0: regtest@40010000 {
+			compatible = "kw,sim-regtest";
+			reg = <0x40010000 0x20>;
+			interrupts = <4 1>;
+		};
+
+		/* Hardware without a driver that owns a line: the program serves it in kw_soc_irq(). */
+		bm0: busmaster@40020000 {
+			compatible = "kw,sim-busmaster";
+			reg = <0x40020000 0x20>;
+			interrupts = <10 3>;
+		};
+	};
+};

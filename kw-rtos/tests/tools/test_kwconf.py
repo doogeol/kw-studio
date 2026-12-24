@@ -10,11 +10,11 @@ SOC = 'soc x:KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SWLOCK'
 
 
 class Conf(ToolTest):
-    def resolve(self, *layers, header=HEADER, facts='', kind='firmware', cpu='cortex-m3', more=()):
-        self.write('flags.txt', f'-std=c11\n-Wundef\n-Werror\n-I{os.path.join(ROOT, "include")}\n')
+    def resolve(self, *layers, header=HEADER, facts='', cpu='cortex-m3', more=(), macros=()):
+        self.write('flags.txt', '\n'.join(('-std=c11', '-Wundef', '-Werror', f'-I{os.path.join(ROOT, "include")}', *macros, '')))
         self.write('devicetree_facts.h', facts)
         args = [x for layer in layers for x in ('--layer', layer)]
-        return self.run_tool('kwconf.py', 'resolve', '--header', header, '--set', 'app', '--kind', kind, '--cpu-kind', cpu,
+        return self.run_tool('kwconf.py', 'resolve', '--header', header, '--set', 'app', '--cpu-kind', cpu,
                              '--facts', self.path('devicetree_facts.h'), *args, '-o', self.path('kw_autoconf.h'),
                              '--cmake', self.path('a.cmake'), '--cc', shutil.which('cc'), '--cflags-file', self.path('flags.txt'), *more)
 
@@ -49,7 +49,7 @@ class Conf(ToolTest):
             self.assertIn(f'set(CFG_NUM_CORES "{n}")', self.text('a.cmake'))
 
     def test_pins(self):
-        pin = 'pin bl0:KW_CFG_NUM_CORES=1,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP'
+        pin = 'pin app:KW_CFG_NUM_CORES=1,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP'
         self.expect(self.resolve(SOC, 'cache:KW_CFG_NUM_CORES=2', pin), 0,
                     'app: KW_CFG_NUM_CORES pinned to 1, command line value 2 not applied')
         self.expect(self.resolve(SOC, 'image-cache:KW_CFG_NUM_CORES=2', pin), 1, 'pinned to 1 in app, but set on the command line to 2')
@@ -70,6 +70,53 @@ class Conf(ToolTest):
         self.expect(self.resolve('board b:KW_CFG_NUM_CORES=2'), 1, 'KW_CFG_ATOMIC_BACKEND: choose')
         self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=3', facts='#define KW_DT_NUM_CPUS 2\n'), 1, 'number of cpu nodes')
         self.expect(self.resolve(SOC, 'board b:KW_CFG_IDLE_STACK_SIZE=128,KW_CFG_MPU_STACK_GUARD=1'), 1, 'KW_CFG_IDLE_STACK_SIZE >= 192')
+
+    def test_rules_of_the_architecture(self):
+        m7 = ('-D__arm__=1', '-D__ARM_ARCH_7EM__=1', '-U__ARM_FP')      # a host compiler for Arm defines it, too
+        m4f = (*m7, '-D__ARM_FP=4')
+        one = 'KW_CFG_NUM_CORES=1,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP'
+        ipi = '#define KW_DT_IRQ_PRIO_BITS 3\n#define KW_DT_IRQ_PRIO_MIN 7\n#define KW_DT_IPI_IRQ_PRIO %d\n'
+        for given, text, macros, facts in (
+                ('KW_CFG_NUM_CORES=1', 'one core needs no lock between cores', (), ''),
+                ('KW_CFG_NUM_CORES=5,KW_CFG_SWLOCK_WORD_FLAGS=0', 'packs the flags of at most 4 cores', (), ''),
+                ('KW_CFG_SWLOCK_VARIANT=KW_SWLOCK_LITERAL', 'KW_SWLOCK_LITERAL needs KW_CFG_SWLOCK_WORD_FLAGS=0', (), ''),
+                ('KW_CFG_NUM_CORES=2,KW_CFG_IRQ_CORE=2', 'KW_CFG_IRQ_CORE must be a core of this image', (), ''),
+                ('KW_CFG_NUM_CORES=2,KW_CFG_KERNEL_IRQ_PRIO=0x40', 'the IPI line is more urgent', (), ipi % 1),
+                ('KW_CFG_ARM_CACHE=1', 'KW_CFG_ARM_CACHE is for Cortex-M7', (), ''),
+                ('KW_CFG_ARM_ICACHE=1', 'need KW_CFG_ARM_CACHE=1', m7, ''), ('KW_CFG_ARM_DCACHE=1', 'need KW_CFG_ARM_CACHE=1', m7, ''),
+                ('KW_CFG_NUM_CORES=2,KW_CFG_ARM_CACHE=1,KW_CFG_ARM_DCACHE=1', 'no hardware keeps their data caches coherent', m7, ''),
+                ('KW_CFG_FPU=1', 'needs a CPU kind with an FPU', m7, ''),
+                ('KW_CFG_IDLE_STACK_SIZE=248', 'KW_CFG_FPU=1 needs KW_CFG_IDLE_STACK_SIZE of at least 256', m4f, ''),
+                ('KW_CFG_TICK_HZ=60', 'KW_CFG_TICK_HZ must divide 1000000', (), ''), ('KW_CFG_CPU_HZ=999999', 'below 1 MHz', (), ''),
+                ('KW_CFG_HANDLER_STACK_SIZE=1032', 'must be multiples of 16', ('-D__riscv=1',), '')):
+            with self.subTest(given):
+                self.expect(self.resolve(SOC, 'board b:' + given, macros=macros, facts=facts), 1, text)
+        for given, macros, facts, defaults in (
+                (one, (), '', {'KLOCK_FAIR': '0', 'ATOMIC_SELFTEST': '0', 'FPU': '0', 'ARM_DCACHE': '0', 'DMA_CACHE_LINE': '4',
+                               'VECTOR_MODE': 'KW_VECTOR_VTOR'}),
+                ('KW_CFG_NUM_CORES=2', (), '', {'KLOCK_FAIR': '1', 'ATOMIC_SELFTEST': '0'}),
+                ('KW_CFG_NUM_CORES=2,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE', (), '', {'KLOCK_FAIR': '0', 'ATOMIC_SELFTEST': '1'}),
+                (one + ',KW_CFG_ARM_CACHE=1', m7, '', {'ARM_ICACHE': '1', 'ARM_DCACHE': '1', 'DMA_CACHE_LINE': '32'}),
+                ('KW_CFG_NUM_CORES=2,KW_CFG_ARM_CACHE=1', m7, '', {'ARM_ICACHE': '1', 'ARM_DCACHE': '0', 'DMA_CACHE_LINE': '4'}),
+                (one + ',KW_CFG_IDLE_STACK_SIZE=256', m4f, '', {'FPU': '1'}),
+                (one, ('-D__arm__=1', '-D__ARM_ARCH_6M__=1'), '', {'VECTOR_MODE': 'KW_VECTOR_RELAY'}),
+                ('KW_CFG_NUM_CORES=2,KW_CFG_KERNEL_IRQ_PRIO=0x40', (), ipi % 2, {'IRQ_CORE': '0'})):
+            with self.subTest(given, macros=macros):
+                self.expect(self.resolve(SOC, 'board b:' + given, macros=macros, facts=facts), 0)
+                for name, value in defaults.items():
+                    self.assertIn(f'set(CFG_{name} "{value}")', self.text('a.cmake'))
+
+    def test_rules_of_the_drivers(self):
+        for given, text in (
+                ('KW_CFG_DRIVER_MODEL=0,KW_CFG_DRIVER_MODULES=1', 'loadable drivers need the driver model'),
+                ('KW_CFG_DMA_CACHE_LINE=24', 'must be a power of two, at least 4'),
+                ('KW_CFG_DMA_CACHE_LINE=32', 'every core has its own data cache'),
+                ('KW_CFG_DMA_CACHE_LINE=32,KW_CFG_SIM_BUS=1', '')):
+            with self.subTest(given):
+                self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=2,' + given), 1 if text else 0, text)
+        for given, value in (('KW_CFG_NUM_CORES=2', 1), ('KW_CFG_DRIVER_MODEL=0', 0), ('KW_CFG_MODULES=0,KW_CFG_SHELL=0', 0)):
+            self.expect(self.resolve(SOC, 'board b:' + given), 0)
+            self.assertIn(f'set(CFG_DRIVER_MODULES "{value}")', self.text('a.cmake'))
 
     def test_cpu_kind(self):
         """The number of the row of cpu_kind.h, not of any other row."""

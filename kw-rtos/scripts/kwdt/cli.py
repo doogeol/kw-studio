@@ -1,0 +1,79 @@
+"""Command line: board, bindings, check, lint."""
+import argparse
+import os
+import sys
+
+from . import DtError
+from .binding import emit_class_header, emit_dtcfg, load_bindings, load_classes
+from .emit import emit, write_if_changed
+from .lint import lint
+from .model import Generator
+from .parser import parse_files
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='kwdtgen.py', description='kw-rtos devicetree generator')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+
+    def common(p, dts=None):
+        if dts:
+            p.add_argument('dts', nargs=dts, help='board .dts (or its preprocessed form) first, then overlay files'
+                           + ('; none: a board without devices' if dts == '*' else ''))
+            p.add_argument('-I', dest='incdirs', action='append', default=[], help='directory for /include/')
+        p.add_argument('-b', '--bindings', action='append', required=True,
+                       help='binding directory: <class>/<driver>.json; exactly one of them has classes.json')
+        p.add_argument('--source-dir', help='the kw-rtos directory: file names in comments are made relative to it, '
+                       'and the files a binding names must exist below <dir>/drivers (binding directory '
+                       '<root>/dts/bindings of another root: below <root>/drivers)')
+
+    p = sub.add_parser('board', help='generate the devicetree files of one image')
+    common(p, '*')
+    p.add_argument('--image', default='firmware', help='name of the image (for messages and comments)')
+    p.add_argument('--modules', default='', help='comma list of drivers that are loadable modules')
+    p.add_argument('--irq-prio-default', type=int, help='priority of interrupts written without one (default: lowest)')
+    p.add_argument('--name', help='name of the board file in comments (default: the first input file)')
+    p.add_argument('-o', '--out-dir', required=True)
+    p = sub.add_parser('bindings', help='write kw/dtcfg/<driver>.h and kw/class.h for every binding')
+    common(p)
+    p.add_argument('-o', '--out-dir', required=True, help='include directory; files go to <dir>/kw/')
+    p = sub.add_parser('check', help='read a board and report errors; writes nothing')
+    common(p, '+')
+    p.add_argument('--modules', default='')
+    p = sub.add_parser('lint', help='check driver sources against the driver rules')
+    common(p)
+    p.add_argument('paths', nargs='*', help='files or directories (default: <source-dir>/drivers without core)')
+    args = ap.parse_args(argv)
+    try:
+        classes = load_classes(args.bindings, args.source_dir)
+        bindings = load_bindings(args.bindings, classes, args.source_dir)
+        if args.cmd == 'lint':
+            bad = lint(bindings, args.source_dir or '.', args.paths)
+            sys.stderr.write(''.join(x + '\n' for x in bad))
+            return 1 if bad else 0
+        if args.cmd == 'bindings':
+            out = os.path.join(args.out_dir, 'kw')
+            os.makedirs(os.path.join(out, 'dtcfg'), exist_ok=True)
+            write_if_changed(os.path.join(out, 'class.h'), emit_class_header(classes))
+            done = set()
+            for b in bindings.values():
+                if b['driver'] and b['driver'] not in done:
+                    done.add(b['driver'])
+                    write_if_changed(os.path.join(out, 'dtcfg', b['driver'] + '.h'), emit_dtcfg(b))
+            return 0
+        root = parse_files(args.dts, args.incdirs)
+        modules = [m for m in args.modules.split(',') if m]
+        if args.cmd == 'check':
+            Generator(root, bindings, classes, modules=modules).run()
+            return 0
+        gen = Generator(root, bindings, classes, modules=modules, irq_prio_default=args.irq_prio_default, image=args.image).run()
+        name = args.name or (args.dts[0] if args.dts else 'no board file')
+        if os.path.isabs(name):
+            name = os.path.relpath(name, args.source_dir or '.')
+        outs = emit(gen, name, args.source_dir or '.')
+    except DtError as e:
+        sys.stderr.write(str(e) + '\n')
+        return 1
+    os.makedirs(args.out_dir, exist_ok=True)
+    for fname, text in sorted(outs.items()):
+        write_if_changed(os.path.join(args.out_dir, fname), text)
+    return 0

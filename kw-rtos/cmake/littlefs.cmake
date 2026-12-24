@@ -4,5 +4,4 @@ kw_component(littlefs
   SOURCES  ${KW_ROOT}/third_party/littlefs/lfs.c ${KW_ROOT}/third_party/littlefs/lfs_util.c
   INCLUDES ${KW_ROOT}/third_party/littlefs
   ENABLE   KW_CFG_FS
-  KINDS    firmware host
   THIRD_PARTY)

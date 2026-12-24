@@ -33,6 +33,7 @@ SECTIONS
         _sbss = .;
         *(.bss*)
         *(COMMON)
+        *(.kw_hstack .kw_noinit* .kw_shared*)   /* no start code of this image tells them apart */
         . = ALIGN(4);
         _ebss = .;
     } > RAM

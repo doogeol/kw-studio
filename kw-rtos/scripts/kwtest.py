@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
 """kwtest: run one host test executable, one at a time on this machine, bounded in time, result checked.
 
-  kwtest.py run --exe PATH --cores N [--timeout 150] [--lock-timeout 1500] [--lock FILE]
+  kwtest.py run --exe PATH --cores N [--timeout 150] [--hard-limit 600] [--expect fail|timeout]
+                [--lock-timeout 1500] [--lock FILE]
 
 The host tests depend on timing: two of them must never run at the same time, whichever build tree, terminal or
 agent starts them.  The wrapper holds an exclusive flock() on one file per user.  The test process inherits the
 lock, so a wrapper that is killed does not free it while its test still runs.  A failed test is never repeated.
 
---timeout counts only time in which the test could run: it is added up in steps of half a second, at most 2 s per
-step, and not while the test is stopped (SIGSTOP).  A job that is stopped from outside or a sleeping computer does
-not use it up; a deadlock does, although it needs no CPU time.  At the limit the whole process group of the test is
-killed.  Exit status: 0 pass, 1 the test failed, 2 it was not run (no lock in time, no executable).
+--timeout counts only time in which the test did run: it is added up in steps of half a second, at most 2 s per
+step, and not while the test is stopped (SIGSTOP) nor for a step in which it used no CPU time.  A job that is stopped
+or starved from outside or a sleeping computer does not use it up.  A test whose threads all sleep for ever uses no
+CPU time either: --hard-limit (default: 4 times --timeout) counts every step, at most 2 s each, but none while the test
+is stopped.  At either limit the whole process group of the test is killed.
+
+--expect is for a negative control, a test with a planted defect.  fail: PASS only if the test ends by itself with a
+failed check; a crash, a time-out and a pass are failures of the control.  timeout: PASS only if the test reaches a
+limit, one of the two above or the one of tests/harness/kw_test.c.
+
+Exit status: 0 pass, 1 the test failed, 2 it was not run (no lock in time, no executable).
 """
 import argparse
+import ctypes
 import fcntl
 import os
 import re
@@ -24,7 +33,9 @@ import tempfile
 import time
 
 STEP, STEP_LIMIT = 0.5, 2.0             # seconds: length of a waiting step, and what one step counts at most
+HARD_LIMIT = 4                          # times the limit of a test
 SUMMARY = re.compile(r'^(\d+) cores, (\d+) checks, (\d+) failures$')
+OWN_LIMIT = re.compile(r'^TIMEOUT: no end after \d+ s$')     # last line of a test that the harness has ended
 
 
 def default_lock():
@@ -60,11 +71,26 @@ def take_lock(path, limit):
         f.close()
 
 
-def judge(status, output, cores):
-    """The problems of a finished run: exit status 0, summary with the expected cores, checks > 0, no failure."""
+def judge(status, output, cores, expect=None, killed=''):
+    """The problems of a finished run, and its summary line.  Without `expect`: exit status 0, summary with the
+    expected cores, checks > 0, no failure.  `killed`: at which limit, if it did not end by itself."""
     lines = [line for line in output.split('\n') if line.strip()]
-    problems = [] if status == 0 else [f'exit status {status}']
+    problems = [killed] if killed else [] if status == 0 else [f'exit status {status}']
     m = SUMMARY.match(lines[-1]) if lines else None
+    if expect:
+        summary = lines[-1] if m else 'no summary'
+        late = killed or (lines and OWN_LIMIT.match(lines[-1]) and lines[-1])
+        if expect == 'timeout':
+            return [] if late else [f'a time-out was expected, but the test ended with status {status}'], late or summary
+        if late:
+            return [f'a failed check was expected, but: {late}'], summary
+        if status == 0:
+            return ['a failed check was expected, but the test passed'], summary
+        if status < 0 or not m or int(m.group(3)) == 0:
+            return [f'a failed check was expected, but the test ended with status {status} and reported none'], summary
+        if int(m.group(1)) != cores:
+            return [f'built for {m.group(1)} cores, registered for {cores}'], summary
+        return [], summary
     if not m:
         problems.append('the last line is not "N cores, C checks, F failures"')
     else:
@@ -88,12 +114,28 @@ def kill_group(pid):
         pass
 
 
-def execute(exe, lock, limit):
-    """Runs the test.  Returns its exit status, output, CPU seconds and whether it was killed at the limit."""
+def cpu_clock(pid):
+    """A number that grows whenever the process uses CPU time; None if this system does not tell."""
+    if sys.platform == 'darwin':
+        info = (ctypes.c_uint64 * 64)()         # struct rusage_info_v0: 16 bytes of UUID, user time, system time, ...
+        if ctypes.CDLL(None).proc_pid_rusage(pid, 0, ctypes.byref(info)) == 0:
+            return info[2] + info[3]
+        return None
+    try:
+        with open(f'/proc/{pid}/stat', encoding='utf-8', errors='replace') as f:
+            fields = f.read().rpartition(')')[2].split()        # the name in front may hold blanks
+        return int(fields[11]) + int(fields[12])                # utime, stime
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def execute(exe, lock, limit, hard_limit):
+    """Runs the test.  Returns its exit status, output, CPU seconds and, if it was killed, a text that says why."""
     child = subprocess.Popen([exe], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, pass_fds=(lock.fileno(),),
                              start_new_session=True)
     pipe, output, reading = child.stdout.fileno(), [], True
-    counted, stopped, late, ended, before = 0.0, False, False, None, time.monotonic()
+    counted, passed, stopped, killed, ended, before = 0.0, 0.0, False, '', None, time.monotonic()
+    clock = cpu_clock(child.pid)
     try:
         while True:
             pid, status, usage = os.wait4(child.pid, os.WNOHANG | os.WUNTRACED | os.WCONTINUED)
@@ -115,12 +157,19 @@ def execute(exe, lock, limit):
                 kill_group(child.pid)
                 reading = False
             if ended and not reading:
-                return child.returncode, b''.join(output).decode('utf-8', 'replace'), cpu, late
+                return child.returncode, b''.join(output).decode('utf-8', 'replace'), cpu, killed
             now = time.monotonic()
-            counted += 0.0 if stopped else min(now - before, STEP_LIMIT)
-            before = now
-            if counted >= limit and not late:
-                late = True
+            if ended or killed or now - before < STEP:          # output ends a waiting step early: not a step yet
+                continue
+            last, clock, step, before = clock, cpu_clock(child.pid), min(now - before, STEP_LIMIT), now
+            if not stopped:
+                passed += step
+                counted += step if clock is None or clock != last else 0.0
+            if counted >= limit:
+                killed = f'no end after {limit:.0f} s (killed)'
+            elif passed >= hard_limit:
+                killed = f'no end after {hard_limit:.0f} s, of which it used CPU time in {counted:.0f} s (killed at the hard limit)'
+            if killed:
                 kill_group(child.pid)
     finally:
         if child.returncode is None:                    # interrupted or an error of this script
@@ -148,7 +197,7 @@ def run(a):
     lock.flush()
     load, start = os.getloadavg()[0], time.monotonic()
     try:
-        status, output, cpu, late = execute(a.exe, lock, a.timeout)
+        status, output, cpu, killed = execute(a.exe, lock, a.timeout, a.hard_limit or HARD_LIMIT * a.timeout)
     except OSError as e:
         print(f'kwtest: NOT RUN {name}: {a.exe}: {e.strerror}: build it for this computer')
         return 2
@@ -156,10 +205,9 @@ def run(a):
         lock.close()                            # the last descriptor: the child is gone
     ran = time.monotonic() - start
     sys.stdout.write(output)
-    problems, summary = judge(status, output, a.cores)
-    if late:
-        problems[:1] = [f'no end after {a.timeout:.0f} s (killed)']
-    print(f'kwtest: {"FAIL" if problems else "PASS"} {name}: {summary}; ran {ran:.1f} s, used {cpu:.1f} s of CPU, '
+    problems, summary = judge(status, output, a.cores, a.expect, killed)
+    expected = f' (expected: {a.expect})' if a.expect else ''
+    print(f'kwtest: {"FAIL" if problems else "PASS"} {name}{expected}: {summary}; ran {ran:.1f} s, used {cpu:.1f} s of CPU, '
           f'waited {waited:.1f} s for the lock, load {load:.1f} -> {os.getloadavg()[0]:.1f}')
     for problem in problems:
         print(f'kwtest:   {problem}')
@@ -184,6 +232,8 @@ def main():
     s.add_argument('--exe', required=True)
     s.add_argument('--cores', type=int, required=True)
     s.add_argument('--timeout', type=seconds, default=150.0)
+    s.add_argument('--hard-limit', type=seconds)
+    s.add_argument('--expect', choices=('fail', 'timeout'))
     s.add_argument('--lock-timeout', type=seconds, default=1500.0)
     s.add_argument('--lock', default=default_lock())
     a = p.parse_args()

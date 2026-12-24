@@ -1,0 +1,131 @@
+/* Reference board, Cortex-M3. The SoC is made up: see soc/kwref_arm/soc.dtsi. */
+/dts-v1/;
+#define KWREF_CPU_M3		/* TEMPORARY: the placeholder SoC stands for four chips, see its soc.dtsi */
+#include "soc.dtsi"
+
+#define KB(n) ((n) * 1024)
+
+/ {
+	model = "kw reference board (placeholder)";
+
+	/* An alias gives a device its /dev name. */
+	aliases {
+		uart0 = &uart0;
+		i2c0 = &i2c0;
+		mmc0 = &emmc_dw;
+		nor0 = &nor0;
+		wdt0 = &wdt0;
+		spmi0 = &spmi0;
+	};
+
+	chosen {
+		stdout-path = &uart0;
+	};
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
+};
+
+&i2c0 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	pmic: pmic@2d {
+		compatible = "kw,placeholder-pmic";
+		reg = <0x2d>;
+	};
+};
+
+&dma0 {
+	status = "okay";
+};
+
+/* The board uses the DesignWare Mobile Storage Host; emmc_sdhci stays disabled. */
+&emmc_dw {
+	status = "okay";
+	bus-width = <8>;
+	max-frequency = <52000000>;
+	non-removable;
+	cap-mmc-highspeed;
+	no-sd;
+	no-sdio;
+	dmas = <&dma0 0 3>;		/* channel 0, request line 3 */
+	dma-names = "rx-tx";
+
+	card@0 {
+		compatible = "mmc-card";
+		reg = <0>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <2>;
+			#size-cells = <2>;
+
+			partition@0 {
+				label = "fs";
+				kw,index = <0>;
+				reg = <0x0 0x0 0x1 0x00000000>;	/* 4 GiB, in bytes */
+			};
+		};
+	};
+};
+
+&spi0 {
+	status = "okay";
+
+	nor0: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		size = <KB(1024)>;		/* capacity in BYTES: the partitions are checked against it */
+		spi-max-frequency = <50000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "bl1-a";
+				kw,index = <1>;
+				reg = <0x00000000 KB(64)>;
+				read-only;
+			};
+
+			partition@10000 {
+				label = "bl1-b";
+				kw,index = <2>;
+				reg = <0x00010000 KB(64)>;
+				read-only;
+			};
+
+			partition@20000 {
+				label = "fw-a";
+				kw,index = <3>;
+				reg = <0x00020000 KB(448)>;
+			};
+
+			partition@90000 {
+				label = "fw-b";
+				kw,index = <4>;
+				reg = <0x00090000 KB(448)>;
+			};
+		};
+	};
+};
+
+&timer0 {
+	status = "okay";
+};
+
+&wdt0 {
+	status = "okay";
+	timeout-sec = <5>;
+	kw,always-on;			/* keeps running in kw_pm_suspend(), and so does its clock */
+};
+
+/* Driven by a loadable driver module, not by a built-in driver. */
+&spmi0 {
+	status = "okay";
+};

@@ -5,7 +5,7 @@
 #include "kw/kw_arch.h"
 
 /* ---- 11. event framework ----------------------------------------------- */
-enum { SIG_PING = KW_SIG_USER, SIG_PONG, SIG_NEWS, SIG_TICK };
+enum { SIG_PING = KW_SIG_USER, SIG_PONG, SIG_NEWS, SIG_TICK, SIG_SHARED };
 typedef struct { kw_event_t super; uint32_t seq; } ball_evt_t;
 typedef struct {
     kw_actor_t super;
@@ -117,6 +117,35 @@ static void test_framework(void)
         kw_event_gc((kw_event_t *)all[i]);
 }
 
+/* Pooled events with two receivers: the publisher counts references up while the actors count them down on other cores.
+ * A lost count keeps a block for ever or frees it while somebody still reads it. */
+static void test_shared_events(void)
+{
+    void *all[17];
+    uint32_t i, n = 0, posted = 0, tries = 0;
+
+    CHECK(kw_subscribe(&ping_ao.super, SIG_SHARED) == KW_OK && kw_subscribe(&pong_ao.super, SIG_SHARED) == KW_OK);
+    while (posted < 20000u && ++tries < 2000000u) {
+        ball_evt_t *b = (ball_evt_t *)kw_event_new(sizeof(*b), SIG_SHARED);
+        if (!b) {
+            kw_thread_yield();
+            continue;
+        }
+        b->seq = posted++;
+        (void)kw_publish(&b->super);            /* dropped for an actor whose queue is full */
+    }
+    CHECK(posted == 20000u);
+    CHECK(kw_unsubscribe(&ping_ao.super, SIG_SHARED) == KW_OK && kw_unsubscribe(&pong_ao.super, SIG_SHARED) == KW_OK);
+    kw_thread_sleep(20);
+    for (i = 0; i < 17u; i++) {
+        all[i] = kw_event_new(sizeof(ball_evt_t), SIG_SHARED);
+        n += all[i] != NULL;
+    }
+    CHECK(n == 16u && !all[16]);
+    for (i = 0; i < 16u; i++)
+        kw_event_gc((kw_event_t *)all[i]);
+}
+
 /* ---- 24. work queues --------------------------------------------------- */
 typedef struct { kw_work_t work; uint32_t runs; } cwork_t;
 static kw_workq_t wq;
@@ -216,6 +245,7 @@ static void test_actor_limit(void)
 
 KW_TESTS_BEGIN
     KW_TEST(test_framework)
+    KW_TEST(test_shared_events)
     KW_TEST(test_workq)
     KW_TEST(test_actor_limit)
 KW_TESTS_END

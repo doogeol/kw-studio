@@ -1,0 +1,49 @@
+/*
+ * TEMPORARY example of a derived board (placeholder): ref_m3 on the chip kwref_arm_s, with the
+ * other eMMC host, without DMA and without the watchdog. Only the differences.
+ */
+#include <ref_m3/board.dts>
+
+/* Replaced: the DWC MSHC (SDHCI) host instead of the DesignWare Mobile Storage Host. */
+&emmc_dw {
+	status = "disabled";
+};
+
+&emmc_sdhci {
+	status = "okay";
+	bus-width = <8>;
+	non-removable;
+
+	card@0 {
+		compatible = "mmc-card";
+		reg = <0>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <2>;
+			#size-cells = <2>;
+
+			partition@0 {
+				label = "fs";
+				kw,index = <0>;		/* the number it has on ref_m3 */
+				reg = <0x0 0x0 0x1 0x00000000>;
+			};
+		};
+	};
+};
+
+/* Removed: only emmc_dw used the DMA controller; this board has no watchdog. */
+&dma0 {
+	status = "disabled";
+};
+
+&wdt0 {
+	status = "disabled";
+};
+
+/ {
+	aliases {
+		mmc0 = &emmc_sdhci;
+		/delete-property/ wdt0;
+	};
+};

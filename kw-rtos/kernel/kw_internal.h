@@ -4,29 +4,7 @@
 
 #include "kw/kw.h"
 #include "kw/kw_arch.h"
-
-/* Port interface (see arch/<arch>/include/kw_arch_cpu.h):
- *   kw_key_t kw_arch_irq_save(void);
- *   void     kw_arch_irq_restore(kw_key_t key);
- *   uint32_t kw_arch_core_id(void);        valid with interrupts masked
- *   int      kw_arch_in_isr(void);
- *   void     kw_arch_pend_switch(void);    request context switch on this core
- *   void     kw_arch_ipi(uint32_t core);   interrupt `core`; its handler
- *                                          calls kw_ipi_isr()
- *   void     kw_arch_cpu_relax(void);
- *   void     kw_arch_idle(void);
- *   void     kw_arch_busy_wait(uint32_t usec);
- *   uint32_t kw_arch_cycles_local(void);   free-running, this core's own
- *   uint64_t kw_arch_cycles_to_us(uint64_t cycles);
- *   uint64_t kw_arch_time_us(void);        time since boot
- * and, with KW_CFG_TICKLESS:
- *   kw_tick_t kw_arch_clock_ticks(void);   ticks since boot, same on all cores
- *   void     kw_arch_alarm_set(kw_tick_t tick);  interrupt at that tick
- *                                          (KW_TICK_NEVER: none)
- *   void     kw_arch_clock_skip(uint32_t ticks); test hook
- *   void    *kw_arch_stack_init(kw_thread_t *t, void *stack_top);
- *   void     kw_arch_start(kw_thread_t *idle);   never returns
- * The port's switch handler saves the context and calls kw_sched_swap(). */
+#include "kw/kw_atomic.h"
 
 #define KW_ST_READY     KW_THREAD_READY
 #define KW_ST_RUNNING   KW_THREAD_RUNNING
@@ -34,14 +12,7 @@
 #define KW_ST_SUSPENDED KW_THREAD_SUSPENDED
 #define KW_ST_DEAD      KW_THREAD_DEAD
 
-/* Reasons carried by an inter-processor interrupt. */
-#define KW_IPI_RESCHED 1u      /* run the scheduler on the target core */
-#define KW_IPI_CALL    2u      /* run the pending cross-core call */
 enum { KW_TO_THREAD = 0, KW_TO_TIMER };
-
-#ifndef KW_ARCH_POLL
-#define KW_ARCH_POLL() ((void)0)
-#endif
 
 #define KW_CPU_NONE    0xFFu
 #define KW_TICK_NEVER  (~(kw_tick_t)0)
@@ -83,28 +54,29 @@ static inline struct kw_cpu *kw_cpu_ptr(uint32_t core)
 #endif
 }
 
-extern uint32_t kw_klock;
+/* True where a call must not wait: in an interrupt handler, or in a thread
+ * that had interrupts masked (kw_irq_lock(), kw_spin_lock()) when it took the
+ * kernel lock with `key`. */
+#define kw_noblock(key) (kw_arch_in_isr() || !KW_ARCH_KEY_UNMASKED(key))
+
 extern uint32_t kw_lock_stat;   /* kernel lock acquisitions (KW_CFG_LOCK_STATS) */
 
-/* ---- kernel lock: interrupts masked + global spinlock ------------------ */
-static inline kw_key_t kw_lock(void)
-{
-    kw_key_t key = kw_arch_irq_save();
-    while (__atomic_exchange_n(&kw_klock, 1u, __ATOMIC_ACQUIRE)) {
-        while (__atomic_load_n(&kw_klock, __ATOMIC_RELAXED))
-            kw_arch_cpu_relax();
-    }
-#if KW_CFG_LOCK_STATS
-    kw_lock_stat++;
-#endif
-    return key;
-}
+void kw_copy_name(char *to, const char *name);  /* KW_THREAD_NAME_LEN characters, cut to fit; NULL gives "" */
 
-static inline void kw_unlock(kw_key_t key)
-{
-    __atomic_store_n(&kw_klock, 0u, __ATOMIC_RELEASE);
-    kw_arch_irq_restore(key);
-}
+/* One word load without any ordering. Kernel only: where another core writes the word, the code around the
+ * load says why it needs no barrier or has one. */
+static inline uint32_t kw_atomic_get_relaxed(const uint32_t *p) { return kw_arch_load(p); }
+
+/* ---- kernel lock: interrupts masked + global spinlock ------------------ */
+kw_key_t kw_lock(void);
+void kw_unlock(kw_key_t key);
+#if KW_CFG_LOCK_DEBUG
+extern uint32_t kw_klock_owner;         /* core + 1 of the holder, 0: free. Also in one-core builds */
+#define KW_ASSERT_KLOCK() \
+    do { if (kw_atomic_get_relaxed(&kw_klock_owner) != kw_arch_core_id() + 1u) kw_fatal_hook(2, NULL); } while (0)
+#else
+#define KW_ASSERT_KLOCK() ((void)0)
+#endif
 
 /* ---- object locks ------------------------------------------------------ */
 /* Every kernel object has its own spinlock for its own state (count,
@@ -120,36 +92,21 @@ static inline void kw_unlock(kw_key_t key)
  * while it holds an object lock. A fast path reads nwait under the object
  * lock, and a slow path raises nwait before taking that lock and looking at
  * the state, so the two cannot both miss each other. */
-static inline void kw_raw_lock(kw_spinlock_t *l)    /* interrupts already masked */
-{
-    while (__atomic_exchange_n(&l->locked, 1u, __ATOMIC_ACQUIRE)) {
-        while (__atomic_load_n(&l->locked, __ATOMIC_RELAXED))
-            kw_arch_cpu_relax();
-    }
-}
+#define kw_raw_lock(l)   kw_spin_acquire(&(l)->locked)  /* interrupts already masked */
+#define kw_raw_unlock(l) kw_spin_release(&(l)->locked)
+#define kw_nwait(nwait)  kw_atomic_get_relaxed(nwait)
 
-static inline void kw_raw_unlock(kw_spinlock_t *l)
-{
-    __atomic_store_n(&l->locked, 0u, __ATOMIC_RELEASE);
-}
+/* Waiter counts are written under the kernel lock only, so plain stores do.
+ * No barrier behind the increment: the object lock follows, and taking it is
+ * a full barrier. */
+static inline void kw_nwait_inc(uint32_t *nwait) { KW_ASSERT_KLOCK(); kw_arch_store(nwait, *nwait + 1u); }
+static inline void kw_nwait_dec(uint32_t *nwait) { KW_ASSERT_KLOCK(); kw_arch_store(nwait, *nwait - 1u); }
 
-static inline uint32_t kw_nwait(const uint32_t *nwait)
-{
-    return __atomic_load_n(nwait, __ATOMIC_SEQ_CST);
-}
-
-/* Slow path entry / exit; the kernel lock is held around both. */
-static inline void kw_slow_enter(kw_spinlock_t *l, uint32_t *nwait)
-{
-    (void)__atomic_add_fetch(nwait, 1u, __ATOMIC_SEQ_CST);
-    kw_raw_lock(l);
-}
-
-static inline void kw_slow_leave(kw_spinlock_t *l, uint32_t *nwait)
-{
-    kw_raw_unlock(l);
-    (void)__atomic_sub_fetch(nwait, 1u, __ATOMIC_SEQ_CST);
-}
+/* Slow path entry / exit; the kernel lock is held around both. The release of
+ * the object lock is the last access of a slow path to the object: whoever
+ * waited for it may destroy it from then on. */
+void kw_slow_enter(kw_spinlock_t *l, uint32_t *nwait);
+void kw_slow_leave(kw_spinlock_t *l, uint32_t *nwait);
 
 /* Slow path exit by blocking, after kw_wait_prepare(). Releases the object
  * lock (l may be NULL) and the kernel lock, waits, and takes the thread out
@@ -183,9 +140,14 @@ static inline kw_thread_t *kw_waitq_first(kw_list_t *q)
 {
     return kw_list_empty(q) ? NULL : KW_CONTAINER(q->next, kw_thread_t, node);
 }
-/* Mark the calling thread blocked on q (may be NULL) with a timeout. */
+/* Mark the calling thread blocked on q (may be NULL) with a timeout. A thread
+ * that kw_thread_abort() has ended meanwhile stays dead: it waits for nothing
+ * and leaves its core in kw_wait_commit(). */
 void kw_wait_prepare(kw_list_t *q, uint32_t timeout);
-/* Release the kernel lock, switch away, return the wake-up result. */
+/* Release the kernel lock, switch away, return the wake-up result. KW_EISR: the
+ * caller had interrupts masked, no switch was possible and the wait is undone.
+ * A call that changes something before it waits, or that would try again, has
+ * to test kw_noblock() before kw_wait_prepare(). */
 int kw_wait_commit(kw_key_t key);
 /* Same, with an absolute deadline (timed == 0: wait forever). */
 void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline);
@@ -202,12 +164,6 @@ void kw_unblock(kw_thread_t *t, int result);
  * waiters of the mutexes it owns, then propagate along the blocking chain. */
 void kw_prio_update(kw_thread_t *t);
 
-/* Post `reason` to a core and interrupt it. */
-void kw_ipi_raise(uint32_t core, uint32_t reason);
 void kw_smp_init(void);
-
-void *kw_sched_swap(void *sp);
-void kw_thread_trampoline(kw_thread_t *t);
-void kw_idle_loop(void);
 
 #endif /* KW_INTERNAL_H */

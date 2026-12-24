@@ -2,3 +2,36 @@
 kw_add_host_test(kernel SOURCES test_kernel.c ${KW_TEST_POOL})
 kw_add_host_test(ipc SOURCES test_ipc.c ${KW_TEST_POOL})
 kw_add_host_test(sched SOURCES test_sched.c)
+# The defects of the wait and wake paths, the start order: one test each.
+kw_add_host_test(regress SOURCES test_regress.c)
+
+# The software lock as a model, every state of it: 2 to 4 cores against tests/emu/kwlockmc.expect.
+add_test(NAME arch.lockmc COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kwlockmc.py)
+set_tests_properties(arch.lockmc PROPERTIES LABELS area-arch TIMEOUT 900)
+
+# The architecture layer: atomic operations, lock words, masking, interrupt lines. The kernel side of it is also what every
+# other area runs on in the backend variants.
+kw_add_host_test(arch SOURCES test_arch.c)
+set(port kernel work arch arch_kernel arch_common soc)
+# The same with the choices that no variant has: device lines on another core and without the driver core, the lock of the
+# word flags without the turn word, a kernel lock without tickets; and with the checks of the lock discipline.
+kw_add_host_test(arch_choices SOURCES test_arch.c VARIANTS c04-swlock COMPONENTS ${port}
+  CONFIG KW_CFG_IRQ_CORE=2 KW_CFG_DRIVER_MODEL=0 KW_CFG_SWLOCK_VARIANT=KW_SWLOCK_ASYM KW_CFG_KLOCK_FAIR=0)
+kw_add_host_test(arch_debug SOURCES test_arch.c VARIANTS c01-up c04-swlock COMPONENTS ${port} CONFIG KW_CFG_LOCK_DEBUG=1)
+
+# The lock layer without a kernel, every core in it all the time.
+kw_add_host_test(guard SOURCES test_guard.c NO_HARNESS COMPONENTS ${port}
+  VARIANTS c01 c02 c04 c16 c01-up c02-swlock c03-swlock c04-swlock c16-swlock c02-synclock c04-synclock)
+kw_add_host_test(guard_asym SOURCES test_guard.c NO_HARNESS VARIANTS c04-swlock COMPONENTS ${port}
+  CONFIG KW_CFG_SWLOCK_VARIANT=KW_SWLOCK_ASYM)
+kw_add_host_test(guard_bytes SOURCES test_guard.c NO_HARNESS VARIANTS c03-swlock c04-swlock COMPONENTS ${port}
+  CONFIG KW_CFG_SWLOCK_WORD_FLAGS=0)
+kw_add_host_test(guard_id_cell SOURCES test_guard.c NO_HARNESS VARIANTS c02-synclock c04-synclock COMPONENTS ${port}
+  CONFIG KW_CFG_SIM_SYNCLOCK_STYLE=2)
+
+# Negative controls: without the barriers the software lock lets two cores in, without the interrupt token handlers run
+# inside masked sections. If one of them passes, the simulation has stopped to show that kind of defect.
+kw_add_host_test(guard_no_barrier_control SOURCES test_guard.c NO_HARNESS EXPECT FAIL VARIANTS c04-swlock COMPONENTS ${port}
+  DEFINES KW_SIM_NO_BARRIER)
+kw_add_host_test(arch_no_token_control SOURCES test_arch.c EXPECT FAIL VARIANTS c02 COMPONENTS ${port}
+  DEFINES KW_SIM_NO_TOKEN)

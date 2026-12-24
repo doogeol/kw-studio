@@ -5,6 +5,8 @@ import os
 import struct
 
 SHT_PROGBITS, SHT_SYMTAB, SHT_NOBITS = 1, 2, 8
+SHT_RELA, SHT_REL = 4, 9
+SHN_UNDEF, SHN_ABS = 0, 0xFFF1
 SHF_WRITE, SHF_ALLOC, SHF_EXECINSTR = 1, 2, 4
 PT_LOAD, ET_REL, EM_ARM, EM_RISCV = 1, 1, 40, 243
 STB_WEAK, STT_FUNC, STT_OBJECT = 2, 2, 1
@@ -42,10 +44,13 @@ class Elf:
     """path, type, machine, entry, flags, segments (tuples of the 8 header words), sections, symbols."""
 
     @reads_file
-    def __init__(self, path):
+    def __init__(self, path, data=None):
+        """`data`: the bytes of the file; `path` then only names them in messages."""
         self.path = str(path)
-        with open(path, 'rb') as f:
-            self.data = d = f.read()
+        if data is None:
+            with open(path, 'rb') as f:
+                data = f.read()
+        self.data = d = data
         if len(d) < 52 or d[:4] != b'\x7fELF':
             raise ElfError(f'{path}: not an ELF file')
         if d[4] != 1 or d[5] != 1:
@@ -91,7 +96,7 @@ class Elf:
 
     def symbol(self, name):
         """Value of a defined symbol, or None."""
-        return next((y.value for y in self.symbols if y.name == name and y.shndx), None)
+        return next((y.value for y in self.symbols if y.name == name and y.shndx != SHN_UNDEF), None)
 
     def load_range(self):
         """[lowest load address, one past the highest) of everything that is stored; (0, 0) if nothing is."""
@@ -100,6 +105,22 @@ class Elf:
             if start < end:
                 raise ElfError(f'{self.path}: load addresses of {a} and {b} overlap')
         return (stored[0][0], max(e for _, e, _ in stored)) if stored else (0, 0)
+
+    @reads_file
+    def relocations(self):
+        """[(target Section, r_offset, type, Symbol, addend or None)] of every SHT_REL / SHT_RELA record; the addend is
+        None for SHT_REL (it is in the place)."""
+        found = []
+        for s in self.sections:
+            if s.type in (SHT_REL, SHT_RELA):
+                step = 12 if s.type == SHT_RELA else 8
+                if s.size % step:
+                    raise ValueError(f'{s.name}: size {s.size}')
+                for at in range(s.offset, s.offset + s.size, step):
+                    offset, info = struct.unpack_from('<II', self.data, at)
+                    addend = struct.unpack_from('<i', self.data, at + 8)[0] if s.type == SHT_RELA else None
+                    found.append((self.sections[s.info], offset, info & 0xFF, self.symbols[info >> 8], addend))
+        return found
 
     @reads_file
     def attributes(self):
@@ -143,6 +164,29 @@ class Elf:
                 j = stop
             i = end
         return found
+
+
+def read_archive(path):
+    """[(member name, Elf)] of the ELF members of a GNU ar archive."""
+    with open(path, 'rb') as f:
+        d = f.read()
+    if d[:8] != b'!<arch>\n':
+        raise ElfError(f'{path}: not an archive')
+    found, names, at = [], b'', 8
+    while at < len(d):
+        name, size = d[at:at + 16].rstrip(), d[at + 48:at + 58].rstrip()
+        if d[at + 58:at + 60] != b'`\n' or not size.isdigit() or at + 60 + int(size) > len(d):
+            raise ElfError(f'{path}: damaged archive (member at byte {at})')
+        body = d[at + 60:at + 60 + int(size)]
+        at += 60 + len(body) + (len(body) & 1)              # members start at even offsets
+        if name == b'//':                                   # the names that are too long for the field
+            names = body
+        elif name[:1] == b'/' and name[1:].isdigit():
+            name = names[int(name[1:]):].split(b'\n')[0]
+        if body[:4] == b'\x7fELF':
+            name = name.rstrip(b'/').decode('latin-1')
+            found.append((name, Elf(f'{path}({name})', body)))
+    return found
 
 
 def write_report(path, text):

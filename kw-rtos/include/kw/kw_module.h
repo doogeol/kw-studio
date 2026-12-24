@@ -12,7 +12,7 @@
  *   KW_MOD_APP     application: main() runs in its own thread; the module
  *                  is released after main() returns.
  *
- * Build modules with scripts/kwmod.py (see README). */
+ * Build modules with scripts/kwmod_v1.py (see README). */
 #ifndef KW_MODULE_H
 #define KW_MODULE_H
 

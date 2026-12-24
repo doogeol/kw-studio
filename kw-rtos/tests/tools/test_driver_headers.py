@@ -1,0 +1,445 @@
+"""Compile checks of the headers for drivers, of drivers/core/kw_drv_wait.c and kw_dma_map.c, and of the worked example of
+doc/drivers.md: for every CPU kind of cmake/kw_cpu.cmake and for the host. What must not compile is tried, too.
+
+RISC-V: only the front end of a clang looks at the code; without one these cases are skipped."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+
+from tooltest import ROOT, SCRIPTS, ToolTest
+
+sys.path.insert(0, os.path.join(ROOT, 'tests', 'drivers'))
+import docblocks                                                                                        # noqa: E402
+
+GCC = shutil.which('arm-none-eabi-gcc')
+CLANG = shutil.which('clang')
+STUB = os.path.join(ROOT, 'tests', 'drivers', 'example', 'stub')
+WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
+HEADERS = ('kw/device.h', 'kw/partition.h', 'kw/drv_arch.h', 'kw/reg.h', 'kw/drv_os.h', 'kw/dma_map.h')
+
+
+def read(*path):
+    with open(os.path.join(ROOT, *path), encoding='utf-8') as f:
+        return f.read()
+
+
+def cpu_kinds():
+    """{kind: (arch, flags, KW_CPU_KIND_*)} from the only table of CPU flags."""
+    numbers = {kind: name for name, kind in
+               re.findall(r'^#define (KW_CPU_KIND_\w+)\s+0x\w+\s+/\* (\S+) ', read('include/kw/cpu_kind.h'), re.M)}
+    rows = re.findall(r'^  kw_cpu_row\((\S+)\s+ARCH (\S+)[^)]*?\bFLAGS ([^)]*?)(?:\s+ATTRS|\s+MACROS|\))',
+                      re.sub('#.*', '', read('cmake/kw_cpu.cmake')), re.M)
+    return {kind: (arch, flags.split(), numbers[kind]) for kind, arch, flags in rows}
+
+
+KINDS = cpu_kinds()
+ARM = [kind for kind, row in KINDS.items() if row[0] == 'arm']
+DCACHE = ['-DKW_CFG_ARM_CACHE=1', '-DKW_CFG_ARM_DCACHE=1']
+
+
+def cores(n):
+    return [f'-DKW_CFG_NUM_CORES={n}', *(['-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SWLOCK'] if n > 1 else [])]
+
+
+class Compile(ToolTest):
+    def compile(self, kind, source, *flags):
+        """Compiles a file (a path) or a text for a CPU kind."""
+        arch, cpu, number = KINDS[kind]
+        if os.path.isabs(source) or '\n' not in source:
+            path = os.path.join(ROOT, source)
+        else:
+            path = self.write('t.c', source)
+        output = [] if arch == 'riscv' else ['-c', '-o', self.path('t.o')]
+        include = [os.path.join(ROOT, 'include'), os.path.join(ROOT, 'arch', arch, 'include')]
+        if kind != 'host':
+            include.append(os.path.join(ROOT, 'lib', 'libc', 'include'))
+        if arch == 'arm':
+            self.need(GCC, 'arm-none-eabi-gcc')
+            cc = [GCC, '-Os', '-ffreestanding', '-ffunction-sections']
+            include += [os.path.join(ROOT, d) for d in ('soc/kwref_arm', 'boards/ref_m3')]     # until the port is split
+        elif arch == 'riscv':
+            self.need(CLANG, 'clang')
+            cc = [CLANG, '--target=riscv32-unknown-elf', '-ffreestanding', '-fsyntax-only']
+            include.append(os.path.join(ROOT, 'soc', 'kwref_rv32'))
+        else:
+            cc = [os.environ.get('CC', 'cc'), '-O1', '-DKW_CFG_SIM_BUS=1']
+            include.append(os.path.join(ROOT, 'soc', 'sim'))
+        if not any(f.startswith('-DKW_CFG_NUM_CORES') for f in flags):
+            flags = (*cores(1), *flags)
+        return subprocess.run([*cc, *cpu, *WARN, f'-DKW_CPU_KIND={number}', '-include', 'kw/kw_config.h', *flags,
+                               *(f'-I{d}' for d in include), f'-I{STUB}', path, *output],
+                              capture_output=True, text=True, timeout=60)
+
+    def need(self, tool, name):
+        if not tool:
+            self.skipTest(f'no {name}')
+
+    def accepted(self, kind, source, *flags):
+        """Returns the object, which the next call overwrites."""
+        r = self.compile(kind, source, *flags)
+        if KINDS[kind][0] == 'riscv' and 'unknown target triple' in r.stderr:
+            self.skipTest('this clang knows no RISC-V')
+        self.assertEqual(r.returncode, 0, f'{kind} {flags}\n{r.stderr[:2000]}')
+        return self.path('t.o')
+
+    def rejected(self, kind, source, why, *flags):
+        r = self.compile(kind, source, *flags)
+        self.assertNotEqual(r.returncode, 0, f'{kind} {flags}: compiles')
+        self.assertRegex(r.stderr, why)
+
+    def functions(self, obj):
+        """{function: [instruction...]} of an object."""
+        text = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', obj], capture_output=True, text=True,
+                              check=True).stdout
+        found = {}
+        for block in re.split(r'\n\n', text):
+            m = re.match(r'\w+ <(\w+)>:\n(.*)', block, re.S)
+            if m:
+                found[m[1]] = [' '.join(line.split('\t')[1:]).split(';')[0].strip() for line in m[2].splitlines()]
+        return found
+
+    def sizes(self, obj):
+        text = subprocess.run(['arm-none-eabi-nm', '-S', obj], capture_output=True, text=True, check=True).stdout
+        return {m[1]: int(m[0], 16) for m in re.findall(r'^\w+ (\w+) [tT] (\w+)$', text, re.M)}
+
+
+class Headers(Compile):
+    def test_alone_and_together(self):
+        """Every header compiles alone and in front of and behind the headers of kernel and port."""
+        after = ''.join(f'#include "{h}"\n' for h in (*HEADERS, 'kw/kw.h', 'kw/kw_arch.h', 'kw/kw_atomic.h'))
+        before = ''.join(f'#include "{h}"\n' for h in ('kw/kw_arch.h', 'kw/kw_atomic.h', 'kw/kw.h', *reversed(HEADERS)))
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                for model in (1, 0):
+                    for text in (after, before):
+                        self.accepted(kind, text, f'-DKW_CFG_DRIVER_MODEL={model}')
+                self.accepted(kind, after, *cores(4), '-DKW_CFG_DRIVER_DEBUG=1')
+                self.accepted(kind, after, '-DKW_MODULE_BUILD')
+        for header in HEADERS:
+            self.accepted('host', f'#include "{header}"\n')
+            self.accepted('cortex-m0', f'#include "{header}"\n')
+
+    def test_core_sources(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                for n in (1, 2, 4):
+                    self.accepted(kind, 'drivers/core/kw_drv_wait.c', *cores(n))
+                self.accepted(kind, 'drivers/core/kw_drv_wait.c', '-DKW_CFG_DRIVER_MODEL=0')
+                self.accepted(kind, 'drivers/core/kw_dma_map.c')
+        for kind in ARM:
+            if kind.startswith('cortex-m7'):
+                self.accepted(kind, 'drivers/core/kw_dma_map.c', *DCACHE)
+
+    def test_layout(self):
+        """The sizes that the documents promise for a 32-bit target."""
+        text = ''.join(f'_Static_assert(sizeof({t}) == {n}, "{t}");\n' for t, n in (
+            ('struct kw_clk_ref', 8), ('struct kw_res', 12), ('struct kw_ofile', 16), ('struct kw_driver', 52),
+            ('struct kw_devstate', 4), ('struct kw_device', 16), ('struct kw_devname', 8), ('struct kw_unbound', 12),
+            ('struct kw_ioc_geometry', 8), ('struct kw_partition', 12), ('struct kw_drv_wait', 8)))
+        text = '#include "kw/drv_os.h"\n#include "kw/partition.h"\n' + text
+        for kind in KINDS:
+            if kind != 'host':
+                with self.subTest(kind=kind):
+                    self.accepted(kind, text)
+
+    def test_ioctl_numbers(self):
+        self.accepted('host', '''#include "kw/device.h"
+_Static_assert(KW_IOC_GEOMETRY == 0x80084B01u && KW_IOC_SYNC == 0x4B02u, "numbers are a binary interface");
+_Static_assert(KW_IOC_DIR(KW_IOWR('X', 7, uint32_t)) == 3u && KW_IOC_SIZE(KW_IOWR('X', 7, uint32_t)) == 4u, "");
+_Static_assert(KW_IOC_GROUP(KW_IOW('X', 7, uint16_t)) == 'X' && KW_IOC_NR(KW_IOW('X', 7, uint16_t)) == 7u, "");
+''')
+
+    def test_without_the_model(self):
+        """Delays, sleeps, locks and registers are left; devices and waits are not."""
+        no_model = '-DKW_CFG_DRIVER_MODEL=0'
+        self.accepted('cortex-m3', '''#include "kw/drv_os.h"
+int f(kw_drv_mutex_t *m);
+int f(kw_drv_mutex_t *m) { kw_drv_sleep(10); return kw_drv_mutex_lock(m); }
+''', no_model)
+        self.rejected('cortex-m3', '#include "kw/drv_os.h"\nstruct kw_drv_wait w;\nint n = sizeof w;\n',
+                      'incomplete type|storage size', no_model)
+        self.rejected('cortex-m3', '#include "kw/device.h"\n\n', 'loadable drivers need the driver model', no_model,
+                      '-DKW_CFG_DRIVER_MODULES=1')
+
+    def test_lock_result_must_be_used(self):
+        self.rejected('cortex-m3', '''#include "kw/drv_os.h"
+void f(kw_drv_mutex_t *m);
+void f(kw_drv_mutex_t *m) { kw_drv_mutex_lock(m); }
+''', 'unused.result')
+
+    def test_core_sizes(self):
+        """The budget of the design is what was measured there, plus 5 %."""
+        self.need(GCC, 'arm-none-eabi-gcc')
+        if not subprocess.run([GCC, '-dumpfullversion'], capture_output=True, text=True).stdout.startswith('13.3'):
+            self.skipTest('the sizes are those of GCC 13.3')
+        names = ('kw_reg_poll8', 'kw_reg_poll16', 'kw_reg_poll32', 'kw_reg_read_rep8', 'kw_reg_write_rep8',
+                 'kw_reg_read_rep32', 'kw_reg_write_rep32', 'kw_drv_wait_prepare', 'kw_drv_wait', 'kw_drv_wake')
+        for kind, design in (('cortex-m0', (40, 40, 40, 16, 16, 30, 36, 56, 192, 22)),
+                             ('cortex-m3', (40, 48, 40, 16, 16, 36, 14, 54, 172, 18))):
+            sizes = self.sizes(self.accepted(kind, 'drivers/core/kw_drv_wait.c'))
+            for name, limit in zip(names, design):
+                self.assertLessEqual(sizes[name], limit * 1.05, f'{kind} {name}')
+
+
+class Registers(Compile):
+    FIELD = '#include "kw/reg.h"\n#define F_DIV KW_MASK(15, 8)\n'
+
+    def test_field_macros(self):
+        good = self.FIELD + '''
+extern const uint32_t table[2];
+const uint32_t table[2] = { KW_FIELD_PREP(F_DIV, 3) | 1u, KW_FIELD_PREP(F_DIV, 7) };
+_Static_assert(KW_FIELD_PREP(F_DIV, 3) == 0x300u && KW_FIELD_GET(F_DIV, 0x1234u) == 0x12u, "value");
+_Static_assert(KW_FIELD_PREP(F_DIV, 0x1FF) == 0xFF00u, "bits that do not fit are cut");
+_Static_assert(sizeof(KW_FIELD_PREP(F_DIV, 3)) == 4 && sizeof(KW_FIELD_GET(F_DIV, 0x1234u)) == 4, "32 bits everywhere");
+_Static_assert(~KW_FIELD_PREP(F_DIV, 3) == 0xFFFFFCFFu, "the inverse stays 32 bits wide");
+_Static_assert(KW_FIELD_MAX(F_DIV) == 255u && KW_FIELD_FIT(F_DIV, 255) && !KW_FIELD_FIT(F_DIV, 256), "range");
+_Static_assert(KW_MASK(31, 0) == 0xFFFFFFFFu && KW_MASK(31, 31) == KW_BIT(31) && KW_MASK(0, 0) == 1u, "ends");
+int f(uint32_t v);
+int f(uint32_t v) { switch (v) { case KW_FIELD_PREP(F_DIV, 3): return 1; default: return 0; } }
+'''
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                self.accepted(kind, good)
+
+    def test_field_macros_refuse(self):
+        for kind in ('cortex-m0', 'cortex-m3', 'host'):
+            with self.subTest(kind=kind):
+                self.rejected(kind, self.FIELD + '''
+uint32_t f(uint32_t m, uint32_t v);
+uint32_t f(uint32_t m, uint32_t v) { return KW_FIELD_GET(m, v); }
+''', 'mask_must_be_a_constant|constant')
+                self.rejected(kind, self.FIELD + '''
+uint32_t f(uint32_t v);
+uint32_t f(uint32_t v) { return KW_FIELD_GET(0u, v); }
+''', 'zero')
+
+    def test_field_macros_are_shifts(self):
+        for kind in ARM:
+            code = self.functions(self.accepted(kind, self.FIELD + '''
+uint32_t get(uint32_t v), prep(uint32_t v);
+uint32_t get(uint32_t v) { return KW_FIELD_GET(F_DIV, v); }
+uint32_t prep(uint32_t v) { return KW_FIELD_PREP(F_DIV, v); }
+'''))
+            for name in ('get', 'prep'):
+                self.assertFalse([i for i in code[name] if re.match('bl |mul|udiv', i)], f'{kind} {name}: {code[name]}')
+                self.assertLessEqual(len(code[name]), 5, f'{kind} {name}: {code[name]}')
+
+    def test_one_access_of_the_named_width(self):
+        """The target form of every access is one load or store that the compiler does not drop or widen."""
+        text = '#include "kw/reg.h"\n'
+        for bits in (8, 16, 32):
+            text += f'void r{bits}(uintptr_t a);\nvoid r{bits}(uintptr_t a) {{ (void)kw_reg_read{bits}(a); }}\n'
+            text += f'void w{bits}(uintptr_t a);\nvoid w{bits}(uintptr_t a) {{ kw_reg_write{bits}(a, 1u); kw_reg_write{bits}(a, 1u); }}\n'
+        text += 'void u32(uintptr_t a);\nvoid u32(uintptr_t a) { kw_reg_update32(a, 0xF0u, 0x50u); }\n'
+        for kind in ARM:
+            code = self.functions(self.accepted(kind, text))
+            for bits, load, store in ((8, 'ldrb', 'strb'), (16, 'ldrh', 'strh'), (32, 'ldr', 'str')):
+                self.assertEqual([re.split(r'[. ]', i)[0] for i in code[f'r{bits}'] if re.match('ldr|str', i)], [load])
+                self.assertEqual([re.split(r'[. ]', i)[0] for i in code[f'w{bits}'] if re.match('ldr|str', i)], [store] * 2)
+            self.assertEqual([re.split(r'[. ]', i)[0] for i in code['u32'] if re.match('ldr|str', i)], ['ldr', 'str'])
+
+
+class DmaMap(Compile):
+    PATTERNS = '''#include "kw/dma_map.h"
+#include "kw/reg.h"
+struct hdr { uint16_t len; uint16_t type; };
+static KW_DMA_BUF(buf, 64);
+int rx(uintptr_t base), tx(uintptr_t base);
+int rx(uintptr_t base)
+{
+    struct hdr *h = (struct hdr *)(void *)buf;
+    uint32_t bus;
+
+    h->len = 0;
+    if (kw_dma_map(buf, 64, KW_DMA_FROM_DEVICE, &bus) < 0)
+        return -1;
+    kw_reg_write32(base + 0, bus);
+    kw_reg_write32(base + 4, 1);
+    while ((kw_reg_read32(base + 8) & 1u) == 0) { }
+    kw_dma_unmap(buf, 64, KW_DMA_FROM_DEVICE, bus);
+    return h->len;
+}
+int tx(uintptr_t base)
+{
+    struct hdr *h = (struct hdr *)(void *)buf;
+    uint32_t bus;
+    int i;
+
+    for (i = 1; i <= 2; i++) {
+        h->type = (uint16_t)(0x100 + i);
+        if (kw_dma_map(buf, 64, KW_DMA_TO_DEVICE, &bus) < 0)
+            return -1;
+        kw_reg_write32(base + 0, bus);
+        while ((kw_reg_read32(base + 8) & 1u) == 0) { }
+        kw_dma_unmap(buf, 64, KW_DMA_TO_DEVICE, bus);
+    }
+    return 0;
+}
+'''
+
+    def test_compiler_sees_the_device(self):
+        """What the device has written is loaded again, and both headers that it reads are stored."""
+        for kind in ARM:
+            for opt in ('-Os', '-O2', '-O3'):
+                with self.subTest(kind=kind, opt=opt):
+                    code = self.functions(self.accepted(kind, self.PATTERNS, opt))
+                    rx, tx = code['rx'], code['tx']
+                    wait = max(i for i, op in enumerate(rx) if re.match(r'b(eq|pl|ne|mi|cc)', op))
+                    self.assertTrue([op for op in rx[wait:] if op.startswith('ldrh')], rx)
+                    self.assertTrue([op for op in rx[wait:] if op.startswith('dmb')], rx)
+                    # two stores, or one in the loop of the two transfers, each with a barrier behind it
+                    stores = [i for i, op in enumerate(tx) if op.startswith('strh')]
+                    starts = [i for i, op in enumerate(tx) if re.match(r'str(\.w)? ', op)]
+                    self.assertTrue(stores and len(stores) in (1, 2), tx)
+                    self.assertEqual(len(stores), len(starts), tx)
+                    for a, b in zip(stores, starts):
+                        self.assertTrue([op for op in tx[a:b] if op.startswith('dmb')], tx)
+
+    def test_cache(self):
+        cached = self.accepted('cortex-m7', 'drivers/core/kw_dma_map.c', *DCACHE)
+        self.assertLessEqual(sum(self.sizes(cached).values()), 86 * 1.05)
+        self.assertEqual(self.sizes(self.accepted('cortex-m7', 'drivers/core/kw_dma_map.c')), {})
+        self.rejected('cortex-m7', 'drivers/core/kw_dma_map.c', 'data caches? coherent|keeps them coherent', *DCACHE, *cores(2))
+        self.accepted('cortex-m7', '#include "kw/dma_map.h"\n'
+                      'static KW_DMA_BUF(b, 33);\n_Static_assert(sizeof b == 64 && _Alignof(b) == 32, "");\n'
+                      'void *p(void);\nvoid *p(void) { return b; }\n', *DCACHE)
+
+    def test_cache_order(self):
+        """Which lines are cleaned and invalidated, and on which side of the barrier: kw_dma_map.c runs on the host."""
+        program = '''#include <stdio.h>
+#include "kw/kw_arch.h"
+static void t_clean(const void *a, uint32_t n) { printf("clean %x+%u ", (unsigned)(uintptr_t)a, (unsigned)n); }
+static void t_inval(void *a, uint32_t n) { printf("inval %x+%u ", (unsigned)(uintptr_t)a, (unsigned)n); }
+static void t_mb(void) { printf("mb "); }
+#define kw_arch_dcache_clean t_clean
+#define kw_arch_dcache_invalidate t_inval
+#undef kw_arch_mb
+#define kw_arch_mb t_mb
+#include "drivers/core/kw_dma_map.c"
+int main(void)
+{
+    uint32_t bus = 0, bad = 7, dir;
+
+    for (dir = 1; dir <= 3; dir++) {
+        printf("%u: ", (unsigned)dir);
+        if (kw_dma_map((void *)0x1000, 64, (enum kw_dma_dir)dir, &bus) != KW_OK || bus != 0x1000u)
+            return 1;
+        printf("- ");
+        kw_dma_unmap((void *)0x1000, 64, (enum kw_dma_dir)dir, bus);
+        printf("\\n");
+    }
+    return kw_dma_map((void *)0x1010, 64, KW_DMA_TO_DEVICE, &bad) != KW_EINVAL ||
+           kw_dma_map((void *)0x1000, 40, KW_DMA_TO_DEVICE, &bad) != KW_EINVAL ||
+           kw_dma_map((void *)0x1000, 0, KW_DMA_TO_DEVICE, &bad) != KW_EINVAL || bad != 7u;
+}
+'''
+        _, cpu, number = KINDS['host']
+        subprocess.run([os.environ.get('CC', 'cc'), *cpu, *WARN, f'-DKW_CPU_KIND={number}', *cores(1), '-DKW_CFG_SIM_BUS=0',
+                        '-DKW_CFG_DMA_CACHE_LINE=32', f'-I{ROOT}', f'-I{ROOT}/include', f'-I{ROOT}/arch/sim/include',
+                        f'-I{ROOT}/soc/sim',
+                        self.write('order.c', program), '-o', self.path('order')], check=True, timeout=60)
+        r = subprocess.run([self.path('order')], capture_output=True, text=True, timeout=10)
+        self.assertEqual((r.returncode, r.stdout.splitlines()), (0, [
+            '1: clean 1000+64 mb - mb ',
+            '2: inval 1000+64 mb - mb inval 1000+64 ',
+            '3: clean 1000+64 inval 1000+64 mb - mb inval 1000+64 ']))
+
+
+class SpecialRegisters(Compile):
+    def test_arm(self):
+        text = '''#include "kw/arch/arm/sysreg.h"
+uint32_t save(void), ipsr(void);
+void restore(uint32_t k), control(uint32_t v), stacks(void), barriers(void);
+uint32_t save(void) { return kw_arm_primask_save(); }
+void restore(uint32_t k) { kw_arm_primask_set(k); }
+uint32_t ipsr(void) { return kw_arm_ipsr_get() | kw_arm_primask_get() | kw_arm_control_get(); }
+void control(uint32_t v) { kw_arm_control_set(v & ~KW_ARM_CONTROL_NPRIV); }
+void stacks(void) { kw_arm_psp_set(kw_arm_msp_get()); kw_arm_msp_set(kw_arm_psp_get()); }
+void barriers(void) { kw_arm_irq_disable(); kw_arm_dsb(); kw_arm_wfi(); kw_arm_dmb(); kw_arm_irq_enable(); kw_arm_isb(); }
+#if KW_ARM_HAS_BASEPRI || defined(USE_BASEPRI)
+void raise_mask(uint32_t v);
+void raise_mask(uint32_t v) { kw_arm_basepri_raise(v); }
+uint32_t masks(void);
+uint32_t masks(void) { kw_arm_basepri_set(0); kw_arm_faultmask_set(0); return kw_arm_basepri_get() | kw_arm_faultmask_get(); }
+#endif
+'''
+        for kind in ARM:
+            with self.subTest(kind=kind):
+                code = self.functions(self.accepted(kind, text))
+                self.assertRegex(' | '.join(code['save']), r'(?i)^mrs r0, primask \| cpsid i \| bx lr')
+                self.assertRegex(' | '.join(code['restore']), r'(?i)^msr primask, r0 \| bx lr')
+                self.assertRegex(' | '.join(code['control']), r'(?i)msr control, r0 \| isb')
+                self.assertEqual([i.split()[0] for i in code['barriers']][:6], ['cpsid', 'dsb', 'wfi', 'dmb', 'cpsie', 'isb'])
+                if kind.startswith('cortex-m0'):
+                    self.assertNotIn('raise_mask', code)
+                    self.rejected(kind, text, 'kw_arm_basepri_raise', '-DUSE_BASEPRI')
+                else:
+                    self.assertRegex(' | '.join(code['raise_mask']), r'(?i)^msr basepri_max, r0')
+
+    def test_riscv(self):
+        self.accepted('rv32imc', '''#include "kw/arch/riscv/csr.h"
+uint32_t f(uint32_t v);
+uint32_t f(uint32_t v)
+{
+    uint32_t old = kw_riscv_csr_read_clear(mstatus, KW_RISCV_MSTATUS_MIE);
+
+    kw_riscv_csr_write(mtvec, v);
+    kw_riscv_csr_set(mie, KW_RISCV_MIE_MTIE);
+    kw_riscv_csr_clear(mie, KW_RISCV_MIE_MSIE);
+    (void)kw_riscv_csr_swap(mscratch, v);
+    (void)kw_riscv_csr_read_set(mstatus, old);
+    return kw_riscv_csr_read(mcause);
+}
+''')
+
+
+class Example(Compile):
+    """The files that doc/drivers.md prints. tests/drivers/example runs them on the host."""
+
+    def setUp(self):
+        super().setUp()
+        self.files = docblocks.blocks(read('doc', 'drivers.md'))
+        docblocks.write(self.files, self.path('doc'))
+        self.flags = [f'-I{self.path(d)}' for d in ('doc', 'doc/include', 'doc/drivers')]
+
+    def test_compiles(self):
+        sources = [name for name in self.files if name.endswith('.c')]
+        self.assertEqual(len(sources), 3)
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                for source in sources:
+                    for flags in (cores(1), cores(4), ['-DKW_CFG_DRIVER_DEBUG=1']):
+                        self.accepted(kind, self.path(f'doc/{source}'), *self.flags, *flags)
+        driver = self.path('doc/drivers/digest/xdigest.c')
+        self.accepted('cortex-m7', driver, *self.flags, *DCACHE)
+
+    def test_data_words(self):
+        """The check that the driver makes in a module build."""
+        if 'KW_MODULE_NEEDS' not in read('include', 'kw', 'kw_module.h'):
+            self.flags.append('-DKW_MODULE_NEEDS(sym)=_Static_assert(1, "")')      # the loader of today has no class tokens
+        driver = self.path('doc/drivers/digest/xdigest.c')
+        self.accepted('cortex-m0', driver, *self.flags, '-DKW_MODULE_BUILD')
+        self.accepted('cortex-m7', driver, *self.flags, *DCACHE, '-DKW_MODULE_BUILD')
+        with open(self.path('doc/kw/dtcfg/xdigest.h'), 'w') as f:
+            f.write(self.files['kw/dtcfg/xdigest.h'].replace('XDIGEST 48u', 'XDIGEST 20u'))
+        self.rejected('cortex-m0', driver, 'data-words', *self.flags, '-DKW_MODULE_BUILD')
+
+    def test_generated_header(self):
+        """The document prints what the generator makes of the binding that it prints."""
+        binding = json.loads(self.files['dts/bindings/digest/xdigest.json'])
+        self.assertEqual(binding['driver'], 'xdigest')
+        if not os.path.exists(os.path.join(SCRIPTS, 'kwdtgen.py')):
+            self.skipTest('no scripts/kwdtgen.py yet')
+        self.write('doc/dts/bindings/classes.json', json.dumps({
+            'none': {'id': 0}, 'digest': {'id': 40, 'mandatory-ops': 1, 'sources': ['digest/digest_core.c']}}))
+        self.expect(self.run_tool('kwdtgen.py', 'bindings', '-b', self.path('doc/dts/bindings'), '-o', self.path('gen')), 0)
+        with open(self.path('gen/kw/dtcfg/xdigest.h')) as f:
+            self.assertEqual(f.read(), self.files['kw/dtcfg/xdigest.h'])
+
+
+if __name__ == '__main__':
+    unittest.main()

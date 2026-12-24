@@ -1,0 +1,179 @@
+/* kw-rtos: register polling, FIFO helpers, sleeps and waits of drivers. */
+#include "kw/drv_os.h"
+#include "kw/kw_arch.h"
+#include "kw/kw_atomic.h"
+#include "kw/reg.h"
+
+/* ---- register polling -------------------------------------------------------------------------------- */
+int kw_reg_poll8(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeout_us)
+{
+    while ((kw_reg_read8(addr) & mask) != value) {
+        if (timeout_us-- == 0u)
+            return KW_ETIMEOUT;         /* the read above came after the last delay */
+        kw_drv_udelay(1u);
+    }
+    return KW_OK;
+}
+
+int kw_reg_poll16(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeout_us)
+{
+    while ((kw_reg_read16(addr) & mask) != value) {
+        if (timeout_us-- == 0u)
+            return KW_ETIMEOUT;
+        kw_drv_udelay(1u);
+    }
+    return KW_OK;
+}
+
+int kw_reg_poll32(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeout_us)
+{
+    while ((kw_reg_read32(addr) & mask) != value) {
+        if (timeout_us-- == 0u)
+            return KW_ETIMEOUT;
+        kw_drv_udelay(1u);
+    }
+    return KW_OK;
+}
+
+/* ---- FIFO registers ---------------------------------------------------------------------------------- */
+void kw_reg_read_rep8(uintptr_t addr, uint8_t *buf, uint32_t count)
+{
+    while (count-- != 0u)
+        *buf++ = kw_reg_read8(addr);
+}
+
+void kw_reg_write_rep8(uintptr_t addr, const uint8_t *buf, uint32_t count)
+{
+    while (count-- != 0u)
+        kw_reg_write8(addr, *buf++);
+}
+
+void kw_reg_read_rep32(uintptr_t addr, uint8_t *buf, uint32_t words)
+{
+    uint32_t w;
+
+    for (; words != 0u; words--, buf += 4) {
+        w = kw_reg_read32(addr);
+        buf[0] = (uint8_t)w;
+        buf[1] = (uint8_t)(w >> 8);
+        buf[2] = (uint8_t)(w >> 16);
+        buf[3] = (uint8_t)(w >> 24);
+    }
+}
+
+void kw_reg_write_rep32(uintptr_t addr, const uint8_t *buf, uint32_t words)
+{
+    for (; words != 0u; words--, buf += 4)
+        kw_reg_write32(addr, (uint32_t)buf[0] | ((uint32_t)buf[1] << 8) | ((uint32_t)buf[2] << 16) | ((uint32_t)buf[3] << 24));
+}
+
+/* ---- sleeps ------------------------------------------------------------------------------------------ */
+#define TICK_US (1000000u / KW_CFG_TICK_HZ)
+
+int kw_drv_can_block(void)
+{
+    uint32_t key = kw_irq_lock();       /* the caller stays on this core until the unlock */
+    int yes = KW_ARCH_KEY_UNMASKED(key) && !kw_is_in_isr() && ((kw_cores_online() >> kw_core_id()) & 1u) != 0u;
+
+    kw_irq_unlock(key);
+    return yes;
+}
+
+void kw_drv_sleep(uint32_t us)
+{
+    kw_tick_t now, end;
+
+    if (us != 0u && kw_drv_can_block()) {
+        /* Whole ticks, rounded up, plus one for the tick that is already running. */
+        end = kw_tick_get() + us / TICK_US + (us % TICK_US != 0u) + 1u;
+        while ((now = kw_tick_get()) < end)                 /* kw_thread_wakeup() may end a sleep early */
+            if (kw_thread_sleep((uint32_t)(end - now)) != KW_OK)
+                break;
+        if (now >= end)
+            return;
+    }
+    kw_drv_udelay(us);
+}
+
+/* ---- waits ------------------------------------------------------------------------------------------- */
+#if KW_CFG_DRIVER_MODEL
+/* One look at the hardware by the driver's own interrupt handler, which must not interrupt this call. */
+static void service_once(const struct kw_device *dev, int (*service)(const struct kw_device *dev))
+{
+    uint32_t key = kw_irq_lock();
+
+    (void)service(dev);
+    kw_irq_unlock(key);
+}
+
+static int wait_poll(struct kw_drv_wait *w, const struct kw_device *dev,
+                     int (*service)(const struct kw_device *dev), uint32_t timeout_us)
+{
+    for (;;) {
+        service_once(dev, service);
+        if (w->done)
+            return KW_OK;
+        if (timeout_us-- == 0u)
+            return KW_ETIMEOUT;
+        kw_drv_udelay(1u);
+    }
+}
+
+uint32_t kw_drv_irq_missed;
+
+void kw_drv_wait_prepare(struct kw_drv_wait *w, const struct kw_device *dev)
+{
+    w->done = 0;
+    /* Block only where an interrupt can wake a thread: THIS core schedules (a thread never runs on another kind of
+     * core), the caller is no handler, the lines of the device are on. Masked interrupts are not asked for here:
+     * kw_drv_wait() reports that mistake instead of polling with them masked. */
+    w->waiter = (((kw_cores_online() >> kw_core_id()) & 1u) != 0u && !kw_is_in_isr() &&
+                 (dev->state->flags & KW_DEV_F_IRQ)) ? kw_thread_self() : NULL;
+    kw_smp_mb();                    /* both stores are visible before the hardware is started */
+}
+
+int kw_drv_wait(struct kw_drv_wait *w, const struct kw_device *dev,
+                int (*service)(const struct kw_device *dev), uint32_t timeout_us)
+{
+    kw_tick_t now, end;
+    uint32_t bits;
+    int r = KW_OK;
+
+    if (w->waiter == NULL)
+        return wait_poll(w, dev, service, timeout_us);
+    /* Whole ticks, plus one for the rest and one for the tick that is already running. */
+    end = kw_tick_get() + timeout_us / TICK_US + 2u;
+    while (!w->done && r != KW_EISR && (now = kw_tick_get()) < end)
+        r = kw_thread_notify_wait(KW_NOTIFY_DRV, (uint32_t)(end - now), &bits);
+    w->waiter = NULL;               /* a late interrupt wakes nobody */
+    if (!w->done) {
+        if (r == KW_EISR)
+            return r;               /* the caller may not block, and time may stand still for it */
+        /* Time is up. Look at the hardware once more: if it has finished after all, the interrupt did not arrive
+         * (wrong line number, line masked). */
+        service_once(dev, service);
+        if (!w->done)
+            return KW_ETIMEOUT;
+        kw_drv_irq_missed++;
+    }
+#if KW_CFG_NUM_CORES > 1
+    while (w->done == 1u) {         /* a handler on the interrupt core is still inside kw_drv_wake() and uses the */
+    }                               /* control block of this thread, which may end soon: do not return before it */
+#endif
+    return KW_OK;
+}
+
+void kw_drv_wake(struct kw_drv_wait *w)
+{
+    kw_thread_t *t;
+
+    w->done = 1;
+    t = w->waiter;
+    if (t != NULL)
+        (void)kw_thread_notify(t, KW_NOTIFY_DRV);
+#if KW_CFG_NUM_CORES > 1
+    kw_smp_mb();
+    w->done = 2;                    /* the waiting thread is not touched any more: it may go on */
+#endif
+}
+#endif /* KW_CFG_DRIVER_MODEL */

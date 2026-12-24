@@ -296,7 +296,7 @@ int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout
             done += n;
             wake_all(&p->rq);
         }
-        if (done == len || timeout == KW_NO_WAIT || kw_arch_in_isr() ||
+        if (done == len || timeout == KW_NO_WAIT || kw_noblock(key) ||
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->wq, dl.timed, dl.at);
@@ -336,7 +336,7 @@ int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout)
             wake_all(&p->wq);
             break;
         }
-        if (!len || timeout == KW_NO_WAIT || kw_arch_in_isr() ||
+        if (!len || timeout == KW_NO_WAIT || kw_noblock(key) ||
             deadline_passed(&dl))
             break;
         kw_wait_prepare_abs(&p->rq, dl.timed, dl.at);
@@ -463,19 +463,47 @@ static uint32_t *poll_nwait(const kw_poll_event_t *ev)
     return NULL;
 }
 
-/* Word-sized reads without the object lock: good enough to decide whether
- * to sleep, because kw_poll() looks again after counting itself in. */
+/* Lock of the object behind an event (NULL: the kernel lock covers it). */
+static kw_spinlock_t *poll_lock(const kw_poll_event_t *ev)
+{
+    switch (ev->type) {
+    case KW_POLL_SEM:   return &((kw_sem_t *)ev->obj)->lock;
+    case KW_POLL_MSGQ:  return &((kw_msgq_t *)ev->obj)->lock;
+    case KW_POLL_EVT:   return &((kw_evt_t *)ev->obj)->lock;
+    case KW_POLL_QUEUE: return &((kw_queue_t *)ev->obj)->lock;
+    }
+    return NULL;
+}
+
+/* Word-sized reads without the object lock: a hint. kw_poll() decides with
+ * poll_cond_sync() after it has counted itself in. */
 static int poll_cond(const kw_poll_event_t *ev)
 {
     switch (ev->type) {
-    case KW_POLL_SEM:
-        return __atomic_load_n(&((kw_sem_t *)ev->obj)->count, __ATOMIC_SEQ_CST) != 0;
+    case KW_POLL_SEM:    return ((kw_sem_t *)ev->obj)->count != 0;
     case KW_POLL_MSGQ:   return ((kw_msgq_t *)ev->obj)->count != 0;
     case KW_POLL_EVT:    return (((kw_evt_t *)ev->obj)->bits & ev->arg) != 0;
     case KW_POLL_QUEUE:  return ((kw_queue_t *)ev->obj)->head != NULL;
     case KW_POLL_SIGNAL: return ((kw_poll_signal_t *)ev->obj)->signaled != 0;
     }
     return 0;
+}
+
+/* The look that decides whether kw_poll() sleeps: after nwait was raised,
+ * under the object's own lock (kernel lock held: order kernel -> object).
+ * A fast path that changes the object holds that lock from its nwait check
+ * to its change, so one of the two always sees the other. */
+static int poll_cond_sync(const kw_poll_event_t *ev)
+{
+    kw_spinlock_t *l = poll_lock(ev);
+    int r;
+
+    if (l)
+        kw_raw_lock(l);
+    r = poll_cond(ev);
+    if (l)
+        kw_raw_unlock(l);
+    return r;
 }
 
 void kw_poll_notify(kw_list_t *pollq)
@@ -499,7 +527,7 @@ static void poll_unregister(kw_thread_t *t)
         uint32_t *nw = poll_nwait(&ev[i]);
         kw_list_remove(&ev[i].node);
         if (nw)
-            (void)__atomic_sub_fetch(nw, 1u, __ATOMIC_SEQ_CST);
+            kw_nwait_dec(nw);
     }
     t->poll_ev = NULL;
     t->poll_n = 0;
@@ -539,7 +567,7 @@ int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout)
             kw_unlock(key);
             return KW_EAGAIN;
         }
-        if (kw_arch_in_isr()) {
+        if (kw_noblock(key)) {
             kw_unlock(key);
             return KW_EISR;
         }
@@ -554,12 +582,12 @@ int kw_poll(kw_poll_event_t *ev, uint32_t n, uint32_t timeout)
             /* Objects are changed without the kernel lock while nobody
              * waits: count ourselves in, then look once more below. */
             if (poll_nwait(&ev[i]))
-                (void)__atomic_add_fetch(poll_nwait(&ev[i]), 1u, __ATOMIC_SEQ_CST);
+                kw_nwait_inc(poll_nwait(&ev[i]));
         }
         cur->poll_ev = ev;
         cur->poll_n = n;
         for (i = 0; i < n; i++)
-            if (poll_cond(&ev[i]))
+            if (poll_cond_sync(&ev[i]))
                 break;
         if (i < n) {            /* became ready while we were registering */
             poll_unregister(cur);
@@ -611,16 +639,17 @@ int kw_ring_init(kw_ring_t *r, void *buf, uint32_t size)
 
 uint32_t kw_ring_used(const kw_ring_t *r)
 {
-    return __atomic_load_n(&r->head, __ATOMIC_ACQUIRE) -
-           __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE);
+    uint32_t head = kw_atomic_get_relaxed(&r->head);
+    return head - kw_atomic_get_relaxed(&r->tail);
 }
 
 uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len)
 {
     uint32_t head = r->head;
-    uint32_t space = r->size - (head - __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE));
+    uint32_t space = r->size - (head - kw_atomic_get_relaxed(&r->tail));
     uint32_t off = head & (r->size - 1), first;
 
+    kw_smp_mb();                /* the index before the space it has freed */
     if (len > space)
         len = space;
     first = r->size - off;
@@ -628,16 +657,18 @@ uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len)
         first = len;
     memcpy(r->buf + off, data, first);
     memcpy(r->buf, (const uint8_t *)data + first, len - first);
-    __atomic_store_n(&r->head, head + len, __ATOMIC_RELEASE);
+    kw_smp_mb();                /* the data before the index */
+    kw_arch_store(&r->head, head + len);
     return len;
 }
 
 uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len)
 {
     uint32_t tail = r->tail;
-    uint32_t used = __atomic_load_n(&r->head, __ATOMIC_ACQUIRE) - tail;
+    uint32_t used = kw_atomic_get_relaxed(&r->head) - tail;
     uint32_t off = tail & (r->size - 1), first;
 
+    kw_smp_mb();                /* the index before the data behind it */
     if (len > used)
         len = used;
     first = r->size - off;
@@ -645,6 +676,7 @@ uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len)
         first = len;
     memcpy(data, r->buf + off, first);
     memcpy((uint8_t *)data + first, r->buf, len - first);
-    __atomic_store_n(&r->tail, tail + len, __ATOMIC_RELEASE);
+    kw_smp_mb();                /* the data has been read before the space is free */
+    kw_arch_store(&r->tail, tail + len);
     return len;
 }

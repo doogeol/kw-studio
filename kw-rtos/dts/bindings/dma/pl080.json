@@ -1,0 +1,18 @@
+{
+  "compatible": ["arm,pl080", "arm,pl081"],
+  "driver": "pl080",
+  "class": "dma",
+  "sources": ["dma/pl080.c"],
+  "header": "dma/pl080.h",
+  "data": "struct pl080_data",
+  "isr": true,
+  "cells": {"dma": 2},
+  "fields": [
+    {"name": "res", "type": "res"},
+    {"name": "flags", "type": "flags", "width": "u8",
+     "bits": [["lli-bus-interface-ahb1", "LLI_AHB1"], ["lli-bus-interface-ahb2", "LLI_AHB2"],
+              ["mem-bus-interface-ahb1", "MEM_AHB1"], ["mem-bus-interface-ahb2", "MEM_AHB2"]]},
+    {"name": "memcpy_burst", "type": "u16", "prop": "memcpy-burst-size", "default": 1, "enum": [1, 4, 8, 16, 32, 64, 128, 256]},
+    {"name": "memcpy_width", "type": "u8", "prop": "memcpy-bus-width", "default": 32, "enum": [8, 16, 32]}
+  ]
+}

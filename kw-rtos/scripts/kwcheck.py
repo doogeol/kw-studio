@@ -204,10 +204,10 @@ def inventory(a):
     return 1 if missing or bad else 0
 
 
-TOPS = ('arch', 'boards', 'boot', 'cmake', 'drivers', 'include', 'kernel', 'lib', 'samples', 'soc', 'subsys', 'tests')
+TOPS = ('arch', 'boards', 'cmake', 'drivers', 'include', 'kernel', 'lib', 'samples', 'soc', 'subsys', 'tests')
 # name: (files, exceptions, forbidden text, message)
 RULES = {
-    'atomic-builtin': (r'\.(c|h)$', r'^(arch/|tests/|include/kw/kw_atomic\.h$)', r'__atomic_\w+|__sync_\w+',
+    'atomic-builtin': (r'\.(c|h)$', r'^(arch/|tests/|include/kw/kw_atomic\.h$)', r'__atomic_\w+|__sync_\w+|\b_Atomic\b|<stdatomic\.h>',
                        'compiler atomics belong to kw/kw_atomic.h and arch/'),
     'module-flag': (r'\.(c|h|S|cmake)$', r'^$', r'#\s*if(def|ndef)\s+KW_MODULE\b|defined\s*\(?\s*KW_MODULE\b',
                     'a module build is recognised by KW_MODULE_BUILD (KW_MODULE() is a macro of kw/kw_module.h)'),
@@ -215,7 +215,7 @@ RULES = {
                     'options are always defined: write #if KW_CFG_X, so that -Wundef finds a misspelt name'),
     'option-place': (r'\.(c|h|S|inc|in)$', r'^include/kw/kw_config\.h$', r'^\s*#\s*define\s+KW_CFG_\w+',
                      'options are declared in include/kw/kw_config.h only'),
-    'chip-name': (r'^(kernel|drivers|subsys|lib|boot/common|include/kw)/.*(\.(c|h|S|inc|cmake)|CMakeLists\.txt)$', r'^$',
+    'chip-name': (r'^(kernel|drivers|subsys|lib|include/kw)/.*(\.(c|h|S|inc|cmake)|CMakeLists\.txt)$', r'^$',
                   r'\bKW_(SOC|BOARD)(_(?!HAS_)\w+)?\b|@NAMES@',
                   'shared code does not know chips or boards: ask for a devicetree property, driver match data or KW_SOC_HAS_*'),
     'soc-include': (r'\.(c|h|S|inc)$', r'^$', r'#\s*include\s*"kw_soc\w*\.',

@@ -1,5 +1,5 @@
 # The build ID of a module host firmware, for its two-pass link.
-#   cmake -DPYTHON=<python> -DKWMOD=<kwmod.py> -DELF=<elf>
+#   cmake -DPYTHON=<python> -DKWMOD=<kwmod_v1.py> -DELF=<elf>
 #         (-DWRITE=<file> | -DCHECK=<file>) -P build_id.cmake
 # WRITE: store the linker option that defines the ID symbol in <file>.
 # CHECK: fail unless <file> holds the ID of <elf>; print the ID.

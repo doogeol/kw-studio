@@ -1,11 +1,12 @@
 /* kw-rtos event framework. Built only on the public kernel API. */
 #include "kw/kw_fw.h"
+#include "kw/kw_atomic.h"
 
 static kw_pool_t pools[KW_CFG_FW_MAX_POOLS];
 static uint32_t npools;
 static kw_actor_t *actors[KW_CFG_FW_MAX_ACTORS];
-static uint32_t nactors;
-static uint32_t subscribers[KW_CFG_FW_MAX_SIG];
+static kw_atomic_t nactors;
+static kw_atomic_t subscribers[KW_CFG_FW_MAX_SIG];
 
 static const kw_event_t entry_evt = { KW_SIG_ENTRY, 0, 0 };
 static const kw_event_t exit_evt = { KW_SIG_EXIT, 0, 0 };
@@ -50,22 +51,34 @@ kw_event_t *kw_event_new(uint32_t size, uint16_t sig)
     return NULL;
 }
 
+/* The reference count is one byte: it changes under the lock of the pool
+ * the event came from, so no 8-bit atomic operation is needed. */
 static void event_ref(const kw_event_t *e)
 {
     kw_event_t *m = (kw_event_t *)(uintptr_t)e;
-    if (m->pool)
-        (void)__atomic_add_fetch(&m->ref, 1, __ATOMIC_RELAXED);
+    if (m->pool) {
+        kw_pool_t *p = &pools[m->pool - 1];
+        uint32_t key = kw_spin_lock(&p->lock);
+        m->ref++;
+        kw_spin_unlock(&p->lock, key);
+    }
 }
 
 void kw_event_gc(const kw_event_t *e)
 {
     kw_event_t *m = (kw_event_t *)(uintptr_t)e;
+    kw_pool_t *p;
+    uint32_t key;
+    int last;
+
     if (!m || !m->pool)
         return;
-    /* ref == 0: never posted, the caller is the only holder. */
-    if (__atomic_load_n(&m->ref, __ATOMIC_ACQUIRE) == 0 ||
-        __atomic_sub_fetch(&m->ref, 1, __ATOMIC_ACQ_REL) == 0)
-        kw_pool_free(&pools[m->pool - 1], m);
+    p = &pools[m->pool - 1];
+    key = kw_spin_lock(&p->lock);
+    last = m->ref == 0 || --m->ref == 0;    /* 0: never posted, the caller is the only holder */
+    kw_spin_unlock(&p->lock, key);
+    if (last)
+        kw_pool_free(p, m);
 }
 
 /* ---- actors ------------------------------------------------------------ */
@@ -102,7 +115,7 @@ int kw_actor_start(kw_actor_t *a, const char *name, uint8_t prio,
 
     if (!a || !qbuf || !qlen || !initial)
         return KW_EINVAL;
-    id = __atomic_fetch_add(&nactors, 1u, __ATOMIC_RELAXED);
+    id = kw_atomic_add(&nactors, 1u);
     if (id >= KW_CFG_FW_MAX_ACTORS)
         return KW_ENOMEM;
     actors[id] = a;
@@ -130,7 +143,7 @@ int kw_subscribe(kw_actor_t *a, uint16_t sig)
 {
     if (sig >= KW_CFG_FW_MAX_SIG)
         return KW_EINVAL;
-    (void)__atomic_or_fetch(&subscribers[sig], 1u << a->id, __ATOMIC_RELAXED);
+    (void)kw_atomic_or(&subscribers[sig], 1u << a->id);
     return KW_OK;
 }
 
@@ -138,8 +151,7 @@ int kw_unsubscribe(kw_actor_t *a, uint16_t sig)
 {
     if (sig >= KW_CFG_FW_MAX_SIG)
         return KW_EINVAL;
-    (void)__atomic_and_fetch(&subscribers[sig], ~(1u << a->id),
-                             __ATOMIC_RELAXED);
+    (void)kw_atomic_and(&subscribers[sig], ~(1u << a->id));
     return KW_OK;
 }
 
@@ -153,7 +165,7 @@ int kw_publish(const kw_event_t *e)
         return KW_EINVAL;
     }
     event_ref(e);               /* keep it alive while fanning out */
-    mask = __atomic_load_n(&subscribers[e->sig], __ATOMIC_RELAXED);
+    mask = kw_atomic_get(&subscribers[e->sig]);
     while (mask) {
         uint32_t id = (uint32_t)__builtin_ctz(mask);
         mask &= mask - 1;

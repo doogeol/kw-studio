@@ -1,0 +1,10 @@
+{
+  "doc": "test driver without hardware that needs another device",
+  "compatible": "kw,sim-cons",
+  "driver": "rtcons",
+  "class": "none",
+  "sources": ["../tests/drivers/core/test_drv_core.c"],
+  "fields": [
+    {"name": "src", "type": "dev", "phandle": "kw,source", "class": "test"}
+  ]
+}

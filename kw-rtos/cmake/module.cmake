@@ -1,7 +1,8 @@
 # kw_add_module(<name> <firmware> <source>...)
 #
 # Builds the loadable module <name>.kwm (target <name>) for one firmware
-# image. <firmware> is the target of a module host such as samples/modhost.
+# image, in the old file format KWM1 of scripts/kwmod_v1.py: the loader
+# reads no other. <firmware> is the target of a module host such as samples/modhost.
 # Its properties say what the module is built against:
 #   KW_ELF  the firmware ELF: it supplies the address of everything the
 #           module calls, so the module is relinked whenever it changes
@@ -9,8 +10,8 @@
 function(kw_add_module name firmware)
   get_target_property(firmware_elf ${firmware} KW_ELF)
   get_target_property(sdk ${firmware} KW_SDK)
-  set(kwmod ${KW_ROOT}/scripts/kwmod.py)
-  set(script ${KW_ROOT}/scripts/kwmod.ld)
+  set(kwmod ${KW_ROOT}/scripts/kwmod_v1.py)
+  set(script ${KW_ROOT}/scripts/kwmod_v1.ld)
   set(kwm ${CMAKE_CURRENT_BINARY_DIR}/${name}.kwm)
 
   add_executable(${name}_elf ${ARGN})

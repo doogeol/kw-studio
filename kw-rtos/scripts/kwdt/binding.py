@@ -1,0 +1,473 @@
+"""Classes and bindings (JSON): validation, member layout, ids, kw/class.h, kw/dtcfg/<driver>.h."""
+import difflib
+import json
+import os
+import re
+
+from kwid import id32
+
+from . import DtError
+from .source import read_text
+
+SIG_VERSION = 'kwdt1'       # part of every compatible id. Bump it when struct kw_device, kw_devstate, kw_ofile, kw_res
+                            # or kw_clk_ref change (kw/device.h; kw_device.c has a static assertion that reminds)
+
+# type name -> (C type, rank for the member order, lowest value, highest value)
+INT_TYPES = {
+    'u32': ('uint32_t', 1, 0, 0xFFFFFFFF), 'i32': ('int32_t', 1, -0x80000000, 0x7FFFFFFF),
+    'u16': ('uint16_t', 2, 0, 0xFFFF), 'i16': ('int16_t', 2, -0x8000, 0x7FFF),
+    'u8': ('uint8_t', 3, 0, 0xFF), 'i8': ('int8_t', 3, -0x80, 0x7F),
+}
+PTR_TYPES = {
+    'res': 'struct kw_res', 'clk': 'struct kw_clk_ref', 'dev': 'const struct kw_device *', 'addr': 'uintptr_t',
+}
+ARRAY_TYPES = {'u8-array': 'u8', 'u16-array': 'u16', 'u32-array': 'u32'}
+TABLE_KINDS = ('array', 'children')     # members that are the address of a generated table
+
+
+# ---- JSON value types: (test, "what the value must be") ----
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _list_of(test):
+    return lambda v: isinstance(v, list) and all(test(x) for x in v)
+
+
+def _is_text(v):
+    """Goes into a comment or a name of the generated C code."""
+    return isinstance(v, str) and bool(re.fullmatch(r'[ -~]+', v)) and '*/' not in v and '/*' not in v
+
+
+TEXT = (_is_text, 'a string of printable ASCII characters')
+TEXTS = (_list_of(_is_text), 'a list of strings')
+DOC = (lambda v: isinstance(v, str), 'a string')
+INT = (_is_int, 'a whole number')
+NAT = (lambda v: _is_int(v) and v >= 0, 'a whole number, not negative')
+INTS = (lambda v: _list_of(_is_int)(v) and v != [], 'a list of whole numbers')
+BOOL = (lambda v: isinstance(v, bool), 'true or false')
+ENTRY = (lambda v: _is_int(v) and v >= 0 or _is_text(v), 'the number or the name of an entry')
+PAIRS = (_list_of(lambda v: isinstance(v, list) and len(v) == 2 and _is_text(v[0]) and isinstance(v[1], str)),
+         'a list of [string, "CONSTANT"] pairs')
+NUMBERS = (lambda v: isinstance(v, dict) and v != {} and all(_is_text(k) and _is_int(x) for k, x in v.items()),
+           'an object with whole numbers: {"<name>": n, ...}')
+LIST = (lambda v: isinstance(v, list), 'a list')
+CLASS_KEYS = {'id': INT, 'mandatory-ops': INT, 'sources': TEXTS, 'doc': DOC}
+BINDING_KEYS = {
+    'compatible': (lambda v: _is_text(v) or _list_of(_is_text)(v), 'a string or a list of strings'),
+    'driver': (lambda v: v is None or _is_text(v), 'a string or null'),
+    'class': TEXT, 'sources': TEXTS, 'header': TEXT, 'data': TEXT, 'data-words': INT, 'isr': BOOL, 'early': BOOL,
+    'bus': TEXT, 'on-bus': TEXT, 'partition-unit': INT, 'exclusive': TEXT, 'cells': NUMBERS,
+    'fields': LIST, 'ignore': TEXTS, 'doc': DOC,
+}
+FIELD_TYPES = {
+    'name': TEXT, 'type': TEXT, 'doc': DOC, 'reg': ENTRY, 'optional': BOOL, 'phandles': TEXT, 'entry': ENTRY,
+    'phandle': TEXT, 'parent': (lambda v: v is True, 'true'), 'class': TEXT, 'width': TEXT, 'bits': PAIRS, 'prop': TEXT, 'min': INT, 'max': INT,
+    'enum': INTS, 'scale': NAT, 'map': PAIRS, 'cell': NAT, 'part': TEXT, 'local': BOOL, 'const': INT, 'hex': BOOL,
+    'by-compatible': NUMBERS, 'of': TEXT, 'fields': LIST,
+    'clock': (lambda v: v is None or ENTRY[0](v), 'the number or the name of an entry, or null'),
+    'default': (lambda v: _is_int(v) or _is_text(v), 'a whole number or, with "map", a string'),
+}
+FIELD_KEYS = {
+    'res': {'reg', 'clock', 'optional'},
+    'clk': {'clock', 'optional'},
+    'dev': {'phandles', 'entry', 'phandle', 'parent', 'class', 'optional'},
+    'addr': {'reg', 'optional'},
+    'flags': {'width', 'bits'},
+    'int': {'prop', 'default', 'min', 'max', 'enum', 'scale', 'map', 'phandles', 'entry', 'cell', 'reg', 'part',
+            'local', 'const', 'hex', 'by-compatible'},
+    'array': {'prop', 'optional'},
+    'count': {'of'},
+    'children': {'fields'},
+}
+_IDENT_RE = re.compile(r'[a-z][a-z0-9_]*\Z')
+_PROP_RE = re.compile(r'[A-Za-z0-9,._+?#-]{1,31}\Z')
+_CONST_RE = re.compile(r'[A-Z][A-Z0-9_]*\Z')
+
+
+def near(word, known):
+    found = difflib.get_close_matches(word, sorted(known), 1)
+    return " (did you mean '%s'?)" % found[0] if found else ''
+
+
+def _check_keys(path, what, d, allowed, types):
+    """Every key is known and its value has the right JSON type. what: '' for the file as a whole."""
+    for key, value in d.items():
+        if key not in allowed:
+            raise DtError("%s: unknown key '%s' in %s%s" % (path, key, what or 'the binding', near(key, allowed)))
+        if not types[key][0](value):
+            raise DtError('%s: %s"%s" must be %s' % (path, what + ': ' if what else '', key, types[key][1]))
+
+
+def load_json(path, name):
+    def pairs(items):
+        d = dict(items)
+        if len(d) != len(items):
+            keys = [k for k, _ in items]
+            raise DtError("%s: key '%s' is written twice" % (name, next(k for k in keys if keys.count(k) > 1)))
+        return d
+    try:
+        return json.loads(read_text(path), object_pairs_hook=pairs)
+    except (ValueError, RecursionError) as e:
+        raise DtError('%s: not valid JSON: %s' % (name, e))
+
+
+def _check_files(path, files, drivers_dir):
+    """Names in "sources" and "header" are relative to the drivers directory of the root the binding lies in."""
+    for f in files:
+        if os.path.isabs(f):
+            raise DtError('%s: "%s": file names are relative to the drivers directory' % (path, f))
+        if drivers_dir is not None and not os.path.isfile(os.path.join(drivers_dir, f)):
+            raise DtError('%s: file %s does not exist below the drivers directory' % (path, f))
+
+
+def _short(path, source_dir):
+    """A path as messages and comments show it: relative to the kw-rtos directory when it is inside."""
+    if source_dir is None:
+        return path
+    full, top = os.path.abspath(path), os.path.abspath(source_dir)
+    return os.path.relpath(full, top) if full.startswith(top + os.sep) else path
+
+
+def _drivers_of(root, source_dir):
+    """(drivers directory for the bindings of `root`, is it outside of the kw-rtos directory?)
+    <x>/dts/bindings belongs to <x>/drivers; any other directory of bindings to <kw-rtos>/drivers."""
+    if source_dir is None:
+        return None, False
+    own, full = os.path.join(os.path.abspath(source_dir), 'drivers'), os.path.abspath(root)
+    top, tail = os.path.split(os.path.dirname(full))
+    if tail != 'dts' or os.path.basename(full) != 'bindings' or os.path.realpath(top) == os.path.realpath(source_dir):
+        return own, False
+    return os.path.join(top, 'drivers'), True
+
+
+# ---- classes ------------------------------------------------------------------
+def load_classes(roots, source_dir=None):
+    """classes.json: {"<class>": {"id": n, "mandatory-ops": n, "sources": [...], "doc": "..."}}.
+    Exactly one of the binding directories has the file. source_dir: the kw-rtos directory; None: files are not looked for."""
+    for root in roots:
+        if not os.path.isdir(root):
+            raise DtError('binding directory %s does not exist' % root)
+    found = [p for p in (os.path.join(r, 'classes.json') for r in roots) if os.path.isfile(p)]
+    if len(found) != 1:
+        raise DtError('expected exactly one classes.json in %s, found %d' % (', '.join(roots), len(found)))
+    path = _short(found[0], source_dir)
+    data = load_json(found[0], path)
+    if not isinstance(data, dict):
+        raise DtError('%s: the classes are a JSON object: {"<class>": {...}, ...}' % path)
+    ids = {}
+    for name, c in data.items():
+        if not re.fullmatch(r'[a-z][a-z0-9_]{0,11}', name):
+            raise DtError("%s: class name '%s': 1 to 12 characters from [a-z0-9_], starting with a letter" % (path, name))
+        if not isinstance(c, dict):
+            raise DtError("%s: class '%s' must be a JSON object" % (path, name))
+        _check_keys(path, "class '%s'" % name, c, CLASS_KEYS, CLASS_KEYS)
+        if 'id' not in c or not 0 <= c['id'] <= 254 or (c['id'] == 0) != (name == 'none'):
+            raise DtError("%s: class '%s' needs \"id\": 1..254 (0 is reserved for class \"none\")" % (path, name))
+        if c['id'] in ids:
+            raise DtError("%s: classes '%s' and '%s' have the same id %d" % (path, ids[c['id']], name, c['id']))
+        ids[c['id']] = name
+        if not 0 <= c.setdefault('mandatory-ops', 0) <= 255:
+            raise DtError("%s: class '%s': \"mandatory-ops\" must be 0..255" % (path, name))
+        c.setdefault('sources', [])
+        _check_files(path, c['sources'], os.path.join(source_dir, 'drivers') if source_dir is not None else None)
+    if 'none' not in data:
+        raise DtError('%s: class "none" (id 0) is missing' % path)
+    return data
+
+
+# ---- fields -> members ----------------------------------------------------------
+def _field_layout(path, prefix, fields, consts, compats, row=False):
+    """Validate one field list. Returns the members in C order; appends (name, value)
+    pairs of generated constants to consts. prefix: '<driver>', or '<driver>_<table>' for a row.
+    compats: the compatible strings of the binding."""
+    members, seen = [], set()
+    up = prefix.upper()
+    for f in fields:
+        if not isinstance(f, dict) or 'name' not in f or 'type' not in f:
+            raise DtError('%s: every entry of "fields" needs "name" and "type"' % path)
+        name, typ = f['name'], f['type']
+        if not isinstance(name, str) or not _IDENT_RE.match(name):
+            raise DtError("%s: field name '%s' must be a lower-case C identifier" % (path, name))
+        if name in seen:
+            raise DtError("%s: field '%s' is listed twice" % (path, name))
+        seen.add(name)
+        typ = typ if isinstance(typ, str) else json.dumps(typ)
+        kind = (typ if typ in PTR_TYPES or typ in ('flags', 'count', 'children') else 'array' if typ in ARRAY_TYPES
+                else 'int' if typ in INT_TYPES else None)
+        if kind is None:
+            raise DtError("%s: field '%s' has unknown type '%s' (allowed: %s)"
+                          % (path, name, typ, ', '.join(list(PTR_TYPES) + ['flags'] + list(INT_TYPES) + list(ARRAY_TYPES)
+                                                        + ['count', 'children'])))
+        if row and kind in ('res', 'array', 'count', 'children'):
+            raise DtError("%s: field '%s': type '%s' is not possible in a row of a \"children\" table" % (path, name, typ))
+        _check_keys(path, "field '%s'" % name, f, FIELD_KEYS[kind] | {'name', 'type', 'doc'}, FIELD_TYPES)
+        for key in ('prop', 'phandle', 'phandles'):
+            if key in f and not _PROP_RE.match(f[key]):
+                raise DtError("%s: field '%s': \"%s\" is no property name: '%s'" % (path, name, key, f[key]))
+        if kind == 'flags':
+            width = f.get('width', 'u32')
+            if width not in ('u8', 'u16', 'u32'):
+                raise DtError("%s: field '%s': \"width\" must be u8, u16 or u32" % (path, name))
+            bits = f.get('bits')
+            if not bits or len(bits) > {'u8': 8, 'u16': 16, 'u32': 32}[width]:
+                raise DtError("%s: field '%s': \"bits\" must be a list of 1 to %s [property, NAME] pairs"
+                              % (path, name, width[1:]))
+            pre = '%s_F_' % up if name == 'flags' else '%s_%s_' % (up, name.upper())
+            for i, pair in enumerate(bits):
+                if not _CONST_RE.match(pair[1]):
+                    raise DtError("%s: field '%s': each entry of \"bits\" is [\"property-name\", \"CONSTANT\"]" % (path, name))
+                consts.append((pre + pair[1], 1 << i))
+            f['_prefix'] = pre
+            ctype, rank = INT_TYPES[width][0], INT_TYPES[width][1]
+        elif kind == 'int':
+            ctype, rank = INT_TYPES[typ][0], INT_TYPES[typ][1]
+            sources = [k for k in ('prop', 'phandles', 'reg', 'const', 'by-compatible') if k in f]
+            if len(sources) != 1:
+                raise DtError("%s: field '%s' needs exactly one source: \"prop\", \"phandles\", \"reg\", \"const\" or "
+                              "\"by-compatible\"" % (path, name))
+            table = f.get('by-compatible', {})
+            for c in compats if table else ():
+                if c not in table:
+                    raise DtError("field '%s' of %s: \"by-compatible\" has no entry for \"%s\"" % (name, path, c))
+            for c in table:
+                if c not in compats:
+                    raise DtError("field '%s' of %s: \"by-compatible\" has an entry for \"%s\", which is no compatible string "
+                                  "of this binding%s" % (name, path, c, near(c, compats)))
+            if 'part' in f and f['part'] != 'size':
+                raise DtError("%s: field '%s': \"part\" can only be \"size\"" % (path, name))
+            if isinstance(f.get('default', 0), int) == ('map' in f and 'default' in f):
+                raise DtError("%s: field '%s': \"default\" is a number, or with \"map\" one of its strings" % (path, name))
+            if 'map' in f:
+                if 'prop' not in f or not f['map']:
+                    raise DtError("%s: field '%s': \"map\" is a list of [\"string value\", \"CONSTANT\"] pairs for a \"prop\"" % (path, name))
+                pre = '%s_%s_' % (up, name.upper())
+                for i, pair in enumerate(f['map']):
+                    if not _CONST_RE.match(pair[1]):
+                        raise DtError("%s: field '%s': each entry of \"map\" is [\"string value\", \"CONSTANT\"]" % (path, name))
+                    consts.append((pre + pair[1], i))
+                f['_prefix'] = pre
+            if 'phandles' in f and 'cell' not in f:
+                raise DtError("%s: field '%s': a number taken from \"phandles\" needs \"cell\"" % (path, name))
+        elif kind == 'count':
+            ctype, rank = 'uint16_t', 2
+        elif kind == 'array':
+            if 'prop' not in f:
+                raise DtError("%s: field '%s' needs \"prop\": the property that holds the numbers" % (path, name))
+            ctype, rank = 'const %s *' % INT_TYPES[ARRAY_TYPES[typ]][0], 0
+        elif kind == 'children':
+            if not f.get('fields'):
+                raise DtError("%s: field '%s' needs \"fields\": the members of one row" % (path, name))
+            f['_row'] = _field_layout(path, '%s_%s' % (prefix, name), f['fields'], consts, compats, row=True)
+            f['_rowtype'] = 'struct %s_%s_row' % (prefix, name)
+            ctype, rank = 'const %s *' % f['_rowtype'], 0
+        else:
+            ctype, rank = PTR_TYPES[typ], 0
+            if typ == 'dev':
+                if len([k for k in ('phandles', 'phandle', 'parent') if k in f]) != 1:
+                    raise DtError("%s: field '%s' needs exactly one of \"phandles\", \"phandle\" or "
+                                  "\"parent\": true" % (path, name))
+                if 'class' not in f:
+                    raise DtError("%s: field '%s' needs \"class\": the class of the device it points to" % (path, name))
+            if typ == 'addr' and 'reg' not in f:
+                raise DtError("%s: field '%s' needs \"reg\": index or name of the register block" % (path, name))
+            if typ == 'clk' and f.get('clock') is None:
+                raise DtError("%s: field '%s' needs \"clock\": index or name of the entry in 'clocks'" % (path, name))
+        if kind in TABLE_KINDS and name in ('cfg', 'data', 'state'):
+            raise DtError("%s: a table cannot be called '%s': the generated objects use that name" % (path, name))
+        f['_kind'], f['_ctype'], f['_rank'] = kind, ctype, rank
+        members.append(f)
+    tables = [m['name'] for m in members if m['_kind'] in TABLE_KINDS]
+    for m in members:
+        if m['_kind'] == 'count' and m.get('of') not in tables:
+            raise DtError("%s: field '%s': \"of\" must name an array or children field of this binding" % (path, m['name']))
+    # Member order: pointer-sized members, then 32-bit, 16-bit, 8-bit; inside a
+    # group the order of the binding. No padding between members on any target.
+    return sorted(members, key=lambda m: m['_rank'])
+
+
+def id_text(b):
+    """The layout signature of a binding (frozen binary interface)."""
+    sig = ['%s\n' % SIG_VERSION, 'compatible=%s\n' % b['compatible'][0], 'class=%s\n' % b['class'],
+           'data-words=%d\n' % b['data-words']]
+    sig += ['%s %s;\n' % (m['_ctype'], m['name']) for m in b['_members']]
+    for t in b['_members']:
+        if t['_kind'] == 'children':
+            sig += ['row=%s\n' % t['name']] + ['%s %s;\n' % (m['_ctype'], m['name']) for m in t['_row']]
+    sig += ['%s=%d\n' % kv for kv in b['_consts']]
+    return ''.join(sig)
+
+
+def load_bindings(roots, classes, source_dir=None):
+    """compatible string -> binding dict. One file <root>/<class>/<driver>.json per driver.
+    source_dir: the kw-rtos directory; None: the files that bindings name are not looked for."""
+    out, drivers = {}, {}
+    for root in roots:
+        drivers_dir, outside = _drivers_of(root, source_dir)
+        for sub in sorted(os.listdir(root)):
+            path = os.path.join(root, sub)
+            if not os.path.isdir(path):
+                if sub.endswith('.json') and sub != 'classes.json':
+                    raise DtError('%s: a binding file belongs into the directory of its class' % _short(path, source_dir))
+                continue
+            for fn in sorted(os.listdir(path)):
+                if fn.endswith('.json'):
+                    b = load_json(os.path.join(path, fn), _short(os.path.join(path, fn), source_dir))
+                    _load_one(b, _short(os.path.join(path, fn), source_dir), sub, fn[:-5], classes, drivers_dir, out, drivers)
+                    b['_drivers'], b['_outside'] = drivers_dir, outside
+                    b['_sources'] = [os.path.normpath(os.path.join(drivers_dir, s)) if outside else s for s in b.get('sources', [])]
+    ids = {}
+    for b in out.values():
+        if b['driver'] is None:
+            continue
+        other = ids.setdefault(b['_id'], b)
+        if other is not b:
+            raise DtError('compatible ids collide: drivers "%s" and "%s" both give 0x%08x: change one field name'
+                          % (other['driver'], b['driver'], b['_id']))
+    return out
+
+
+def _load_one(b, path, subdir, stem, classes, drivers_dir, out, drivers):
+    if not isinstance(b, dict):
+        raise DtError('%s: a binding is a JSON object' % path)
+    _check_keys(path, '', b, BINDING_KEYS, BINDING_KEYS)
+    for key in ('compatible', 'driver'):
+        if key not in b:
+            raise DtError("%s: binding has no '%s' entry" % (path, key))
+    compats = b['compatible'] if isinstance(b['compatible'], list) else [b['compatible']]
+    if not compats:
+        raise DtError('%s: "compatible" is empty' % path)
+    b['compatible'], drv = compats, b['driver']
+    if drv is None:
+        # Hardware that is described but needs no driver object.
+        _check_keys(path, 'a binding without a driver', b, {'compatible', 'driver', 'doc'}, BINDING_KEYS)
+        b['class'] = 'none'
+    else:
+        if not _IDENT_RE.match(drv):
+            raise DtError("%s: \"driver\" must be a lower-case C identifier or null" % path)
+        if drv in drivers:
+            raise DtError('driver "%s" is defined by %s and by %s' % (drv, path, drivers[drv]))
+        drivers[drv] = path
+        if stem != drv:
+            raise DtError('%s: the binding of driver "%s" must be called %s.json' % (path, drv, drv))
+        b.setdefault('class', 'none')
+        if b['class'] not in classes:
+            raise DtError("%s: unknown class '%s'%s" % (path, b['class'], near(b['class'], classes)))
+        b.setdefault('fields', [])
+        b.setdefault('sources', [])
+        b.setdefault('data-words', 0)
+        if 'data' in b and 'header' not in b:
+            raise DtError('%s: "data" needs "header": the file that declares %s' % (path, b['data']))
+        if not 0 <= b['data-words'] <= 4096:
+            raise DtError('%s: "data-words" must be 0..4096' % path)
+        if not 1 <= b.get('partition-unit', 1) <= 1 << 20:
+            raise DtError('%s: "partition-unit" must be 1..1048576' % path)
+        if 'exclusive' in b and not re.fullmatch(r'[a-z][a-z0-9-]*', b['exclusive']):
+            raise DtError('%s: "exclusive" is the name of a group: lower-case letters, digits and \'-\'' % path)
+        _check_files(path, b['sources'] + ([b['header']] if 'header' in b else []), drivers_dir)
+        b['_consts'] = []
+        b['_members'] = _field_layout(path, drv, b['fields'], b['_consts'], compats)
+        for m in [m for t in b['_members'] for m in [t] + t.get('_row', [])]:
+            if m.get('class', 'none') not in classes:
+                raise DtError("%s: field '%s': unknown class '%s'%s" % (path, m['name'], m['class'], near(m['class'], classes)))
+        names = [n for n, _ in b['_consts']]
+        if len(set(names)) != len(names):
+            raise DtError('%s: two generated constants have the same name' % path)
+        b['_id'] = id32(b'kwdev\0' + id_text(b).encode('ascii'))
+        if b['_id'] == 0:
+            raise DtError('%s: the id of driver "%s" is 0: change one field name' % (path, drv))
+    if b['class'] != subdir:
+        raise DtError('%s: class \'%s\' does not match the directory \'%s\': move the file to %s/' % (path, b['class'], subdir, b['class']))
+    for c in compats:
+        if c in out:
+            raise DtError('compatible "%s" has two bindings: %s and %s' % (c, out[c]['_file'], path))
+        out[c] = b
+    b['_file'] = path
+
+
+# ---- generated headers that follow from the bindings alone -------------------------
+def _struct(name, members):
+    o = ['%s {' % name]
+    for m in members:
+        decl = '%s%s%s;' % (m['_ctype'], '' if m['_ctype'].endswith('*') else ' ', m['name'])
+        o.append('    %-35s /* %s */' % (decl, _member_comment(m)))
+    return o + ['};', '']
+
+
+def emit_dtcfg(b):
+    """Text of kw/dtcfg/<driver>.h: everything that follows from the binding alone."""
+    drv, up = b['driver'], b['driver'].upper()
+    o = ['/* GENERATED by kwdtgen.py from %s/%s.json. Do not edit. */' % (b['class'], drv),
+         '#ifndef KW_DTCFG_%s_H' % up, '#define KW_DTCFG_%s_H' % up, '', '#include "kw/device.h"', '',
+         '/* Id of "%s" and of the layout of struct %s_cfg below. */' % (b['compatible'][0], drv),
+         '#define KW_DT_COMPAT_%s 0x%08xu' % (up, b['_id'])]
+    if b['data-words']:
+        o += ['/* Words of per-device data the firmware reserves when this driver is a loadable module. */',
+              '#define KW_DT_DATA_WORDS_%s %du' % (up, b['data-words'])]
+    o.append('')
+    if b['_consts']:
+        width = max(len(n) for n, _ in b['_consts'])
+        o += ['#define %-*s 0x%08xu' % (width, n, v) for n, v in b['_consts']]
+        o.append('')
+    for t in b['_members']:
+        if t['_kind'] == 'children':
+            o += _struct(t['_rowtype'], t['_row'])
+    if b['_members']:
+        o += _struct('struct %s_cfg' % drv, b['_members'])
+    o += ['#if KW_CFG_DRIVER_MODEL', 'extern const struct kw_driver kw_drv_%s;' % drv, '#endif']
+    o += ['', '#endif /* KW_DTCFG_%s_H */' % up, '']
+    return '\n'.join(o)
+
+
+def _member_comment(m):
+    k = m['_kind']
+    if k == 'res':
+        clock = m.get('clock', 0)
+        return 'reg %s; %s' % (json.dumps(m.get('reg', 0)),
+                               'no clock' if clock is None else 'clocks %s' % json.dumps(clock))
+    if k == 'clk':
+        return 'clocks %s' % json.dumps(m['clock'])
+    if k == 'dev':
+        where = ('parent bus' if m.get('parent') else m['phandle'] if 'phandle' in m
+                 else '%s %s' % (m['phandles'], json.dumps(m.get('entry', 0))))
+        return '%s (class %s)%s' % (where, m['class'], ', NULL if absent' if m.get('optional') else '')
+    if k == 'addr':
+        return 'reg %s' % json.dumps(m['reg'])
+    if k == 'flags':
+        return '%s*' % m['_prefix']
+    if k == 'array':
+        return '%s%s' % (m['prop'], ', NULL if absent' if m.get('optional') else '')
+    if k == 'count':
+        return 'number of elements of %s' % m['of']
+    if k == 'children':
+        return 'one row per child node, row number = its unit address; NULL if none'
+    if 'const' in m:
+        return 'always %s' % m['const']
+    if 'by-compatible' in m:
+        return 'by compatible: ' + ', '.join('"%s" %d' % kv for kv in m['by-compatible'].items())
+    if 'map' in m:
+        return '%s: %s*' % (m['prop'], m['_prefix'])
+    if 'prop' in m:
+        text = m['prop']
+        if m.get('scale', 1) != 1:
+            text += ' x %d' % m['scale']
+        if 'default' in m:
+            text += ', default %s' % m['default']
+        if 'min' in m or 'max' in m:
+            text += ', %s..%s' % (m.get('min', ''), m.get('max', ''))
+        if 'enum' in m:
+            text += ': ' + ', '.join(str(x) for x in m['enum'])
+        return text
+    if 'phandles' in m:
+        return '%s %s, number %d' % (m['phandles'], json.dumps(m.get('entry', 0)), m['cell'])
+    return 'reg %s%s' % (json.dumps(m['reg']), ' size' if m.get('part') == 'size' else '')
+
+
+def emit_class_header(classes):
+    o = ['/* GENERATED by kwdtgen.py from classes.json. Do not edit.',
+         ' * Class numbers are binary interface: never renumber, only add. */',
+         '#ifndef KW_CLASS_H', '#define KW_CLASS_H', '']
+    for name, c in sorted(classes.items(), key=lambda kv: kv[1]['id']):
+        o.append('#define %-20s %du' % ('KW_CLASS_' + name.upper(), c['id']))
+    o += ['', '#endif /* KW_CLASS_H */', '']
+    return '\n'.join(o)

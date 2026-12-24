@@ -1,0 +1,26 @@
+/*
+ * The simulated chip of the host tests. There is no hardware: 'reg' values are
+ * addresses on the simulated register bus (any number below 0x80000000), where
+ * a test places behavioural models. No /cpus node: the number of simulated
+ * cores is a build option.
+ */
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	bus: bus {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+		interrupt-parent = <&intc>;
+
+		intc: interrupt-controller@f000 {	/* lines 0..63 of arch/sim/kw_sim_bus.c */
+			compatible = "kw,sim-intc";
+			reg = <0xf000 0x100>;
+			interrupt-controller;
+			#interrupt-cells = <2>;		/* line, priority */
+			arm,num-irq-priority-bits = <2>;
+		};
+	};
+};

@@ -1,0 +1,7 @@
+{
+  "doc": "tests of the generator: a synthetic device of the class of the host tests",
+  "compatible": "kw,test-any",
+  "driver": "tst_any",
+  "class": "test",
+  "isr": true
+}

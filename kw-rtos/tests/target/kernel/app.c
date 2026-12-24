@@ -1,0 +1,300 @@
+/* The whole kernel as machine code, in three stages: (0) threads on every core with a semaphore, a mutex, an atomic word
+ * and register contents across preemption, (1) cross-core calls, a work queue, blocking calls with interrupts masked,
+ * (2) a device line that is enabled, disabled and synchronised from every core, (3) a thread that is removed after a CPU
+ * fault. Exit code 0 = all right; every check has a code of its own. Runners: run_kernel.py, run_checks.py. */
+#include "test_image.h"
+#include "kw/kw_fault.h"
+#include "kw/kw_work.h"
+
+#define N KW_CFG_NUM_CORES
+#define ROUNDS 40u
+
+/* The runner reads these. */
+KW_USED volatile uint32_t started, stage, lines_seen;
+
+static volatile uint32_t cnt_a, cnt_b, shared, spin_done[N], spin_core_bad, line_core_bad, faults, reg_fail;
+static kw_atomic_t atom, reg_done, called;
+static kw_sem_t sem;
+static kw_mutex_t mtx;
+static kw_thread_t ta, tb, tc, spin[N], treg[2], tbad;
+static uint32_t sa[96], sb[96], sc[256], sspin[N][96], sreg[2][96], sbad[96];
+static kw_workq_t wq;
+static uint32_t swq[128];
+
+FATAL_ENDS_THE_RUN
+
+static void taker(void *arg)
+{
+    (void)arg;
+    while (cnt_a < ROUNDS) {
+        if (kw_sem_take(&sem, KW_FOREVER) != KW_OK)
+            finish(0xE001);
+        cnt_a++;
+    }
+}
+
+static void giver(void *arg)
+{
+    (void)arg;
+    while (cnt_b < ROUNDS) {
+        (void)kw_sem_give(&sem);
+        cnt_b++;
+        (void)kw_thread_sleep(1);
+    }
+}
+
+static void spinner(void *arg)          /* one per core, pinned: all of them contend for one mutex */
+{
+    uint32_t core = (uint32_t)(uintptr_t)arg, i;
+
+    for (i = 0; i < ROUNDS; i++) {
+        (void)kw_mutex_lock(&mtx, KW_FOREVER);
+        if (kw_core_id() != core)
+            spin_core_bad++;
+        shared = shared + 1;
+        (void)kw_mutex_unlock(&mtx);
+        (void)kw_atomic_inc(&atom);
+        if ((i & 7u) == 0)
+            kw_thread_yield();
+    }
+    spin_done[core] = 1;
+}
+
+/* Fills r4-r11 with numbers that follow from `pattern`, turns `loops` times without a kernel call and returns 0 if all
+ * eight still hold them. Two threads of one core run it, so only SysTick switches between them, every tick (the images
+ * have a time slice of one tick). */
+__attribute__((naked, noinline)) static uint32_t reg_spin(uint32_t pattern, uint32_t loops)
+{
+    (void)pattern;
+    (void)loops;
+    __asm volatile(
+        ".syntax unified\n"
+        "    push {r4-r7, lr}\n"
+        "    mov  r2, r8\n    mov  r3, r9\n    mov  r4, r10\n    mov  r5, r11\n"
+        "    push {r2-r5}\n"
+        "    adds r4, r0, #4\n    adds r5, r0, #5\n    adds r6, r0, #6\n    adds r7, r0, #7\n"
+        "    adds r2, r0, #1\n    mov  r8, r2\n    adds r2, r2, #1\n    mov  r9, r2\n"
+        "    adds r2, r2, #1\n    mov  r10, r2\n    adds r2, r2, #1\n    mov  r11, r2\n"
+        "1:  subs r1, r1, #1\n    bne  1b\n"
+        "    subs r4, r4, #4\n    cmp  r4, r0\n    bne  9f\n"
+        "    subs r5, r5, #5\n    cmp  r5, r0\n    bne  9f\n"
+        "    subs r6, r6, #6\n    cmp  r6, r0\n    bne  9f\n"
+        "    subs r7, r7, #7\n    cmp  r7, r0\n    bne  9f\n"
+        "    mov  r2, r8\n    subs r2, r2, #1\n    cmp  r2, r0\n    bne  9f\n"
+        "    mov  r2, r9\n    subs r2, r2, #2\n    cmp  r2, r0\n    bne  9f\n"
+        "    mov  r2, r10\n    subs r2, r2, #3\n    cmp  r2, r0\n    bne  9f\n"
+        "    mov  r2, r11\n    subs r2, r2, #4\n    cmp  r2, r0\n    bne  9f\n"
+        "    movs r0, #0\n    b    8f\n"
+        "9:  movs r0, #1\n"
+        "8:  pop  {r2-r5}\n"
+        "    mov  r8, r2\n    mov  r9, r3\n    mov  r10, r4\n    mov  r11, r5\n"
+        "    pop  {r4-r7, pc}\n"
+        ".syntax divided\n");
+}
+
+static void regs(void *arg)
+{
+    if (reg_spin(0x1000u * (1u + (uint32_t)(uintptr_t)arg), 12000u))
+        reg_fail++;
+    (void)kw_atomic_inc(&reg_done);
+}
+
+int kw_fault_hook(const kw_fault_info_t *f)
+{
+    faults++;
+    return f->recoverable && f->frame_valid ? KW_FAULT_KILL_THREAD : KW_FAULT_HALT;
+}
+
+static void bad_thread(void *arg)
+{
+    (void)arg;
+    *(volatile uint32_t *)0x70000000u = 1u;             /* nothing is there */
+    finish(0xE010);
+}
+
+/* Whoever takes the line masks and counts it: the driver core, or the handler here. */
+#if KW_CFG_DRIVER_MODEL
+#include "kw/device.h"
+static uint32_t line_runs(void) { return *(volatile uint32_t *)&kw_irq_spurious; }
+#else
+static volatile uint32_t runs;
+static uint32_t line_runs(void) { return runs; }
+void kw_irq_dispatch(uint32_t line)
+{
+    if (kw_arch_core_id() != KW_CFG_IRQ_CORE || !kw_arch_in_isr() || line != TEST_LINE)
+        line_core_bad++;
+    kw_arch_irq_disable(line);
+    runs++;
+}
+#endif
+
+static void on_core(void *arg)
+{
+    (void)arg;
+    (void)kw_atomic_or(&called, 1u << kw_arch_core_id());
+}
+
+struct job { kw_work_t w; kw_sem_t done; uint32_t *hit; };
+
+static void job_fn(kw_work_t *w)
+{
+    struct job *j = (struct job *)w;
+
+    (*j->hit)++;
+    (void)kw_sem_give(&j->done);
+}
+
+static void check_threads(void)
+{
+    uint32_t c, ok;
+
+    for (;;) {
+        ok = cnt_a >= ROUNDS && cnt_b >= ROUNDS && kw_atomic_get(&reg_done) == 2u;
+        for (c = 0; c < N; c++)
+            ok = ok && (spin_done[c] || !(started & (1u << c)));
+        if (ok)
+            break;
+        (void)kw_thread_sleep(2);
+    }
+    if (kw_thread_join(&ta, KW_FOREVER) != KW_OK || kw_thread_join(&tb, KW_FOREVER) != KW_OK)
+        finish(0xE002);
+    for (c = 0, ok = 0; c < N; c++)
+        ok += (started >> c) & 1u;
+    if (shared != ROUNDS * ok || atom != ROUNDS * ok || spin_core_bad || cnt_a != ROUNDS || reg_fail)
+        finish(0xE003);
+    if (kw_cores_online() != started)
+        finish(0xE004);
+}
+
+static void check_calls(void)
+{
+    uint32_t c, i, hits = 0;
+    kw_key_t key;
+
+    if (kw_smp_call(0xFFFFFFFFu, on_core, NULL) != KW_OK || called != started)
+        finish(0xE005);
+    if (kw_smp_call(~started, on_core, NULL) != KW_EINVAL)      /* only cores that are not there */
+        finish(0xE006);
+    /* Completion objects on the stack, the worker on another core: nobody touches them after the wait. */
+    if (kw_workq_start(&wq, "wq", swq, sizeof(swq), 4, KW_AFFINITY_ANY) != KW_OK)
+        finish(0xE007);
+    for (i = 0; i < 20; i++) {
+        struct job j;
+
+        kw_work_init(&j.w, job_fn);
+        kw_sem_init(&j.done, 0, 1);
+        j.hit = &hits;
+        (void)kw_work_submit(&wq, &j.w);
+        if (kw_sem_take(&j.done, KW_FOREVER) != KW_OK)
+            finish(0xE008);
+        for (c = 0; c < sizeof(j) / 4u; c++)
+            ((volatile uint32_t *)&j)[c] = 0xDEADBEEFu;
+    }
+    if (hits != 20u || kw_workq_flush(&wq, KW_FOREVER) != KW_OK)
+        finish(0xE009);
+    key = kw_irq_lock();
+    if (kw_sem_take(&sem, 5) != KW_EISR || kw_thread_sleep(5) != KW_EISR || kw_workq_flush(&wq, 5) != KW_EISR)
+        finish(0xE00A);
+    kw_irq_unlock(key);
+}
+
+/* In a thread no handler is active, so MSP is at the top: the call chain of the boot code is gone. */
+static int msp_at_top(void)
+{
+    uint32_t msp, core;
+    kw_key_t key = kw_irq_lock();               /* stay on this core */
+
+    __asm volatile("mrs %0, msp" : "=r"(msp));
+    core = kw_arch_core_id();
+    kw_irq_unlock(key);
+    return msp == (uint32_t)(uintptr_t)kw_arch_hstack[core] + KW_CFG_HANDLER_STACK_SIZE;
+}
+
+static void check_lines(void)
+{
+    uint32_t c, i, seen;
+
+    if (!msp_at_top())
+        finish(0xE012);
+
+    if (kw_arch_irq_enable(TEST_LINE, 4) != KW_EINVAL || kw_arch_irq_enable(200, 1) != KW_EINVAL ||
+        (N > 1 && kw_arch_irq_enable(KW_DT_IPI_IRQ, 1) != KW_EINVAL))
+        finish(0xE00B);
+    if (KW_ARCH_NUM_IRQS <= TEST_LINE) {                /* one core, no device in the devicetree: no vector for it */
+        if (kw_arch_irq_enable(TEST_LINE, 1) != KW_EINVAL)
+            finish(0xE00B);
+        return;
+    }
+    for (c = 0; c < N; c++) {
+        if (!(started & (1u << c)))
+            continue;
+        (void)kw_thread_migrate(NULL, c);
+        if (!msp_at_top())
+            finish(0xE012);
+        for (i = 0; i < 3; i++) {
+            seen = line_runs();
+            if (kw_arch_irq_enable(TEST_LINE, 1) != KW_OK)
+                finish(0xE00C);
+            while (line_runs() == seen) { }
+            kw_arch_irq_sync(TEST_LINE);
+            lines_seen++;
+        }
+        if (kw_arch_irq_enable(TEST_LINE, 1) != KW_OK)
+            finish(0xE00C);
+        kw_arch_irq_disable(TEST_LINE);
+        kw_arch_irq_sync(TEST_LINE);
+        seen = line_runs();
+        kw_arch_busy_wait(50);
+        if (line_runs() != seen)
+            finish(0xE00D);
+    }
+    if (line_core_bad)
+        finish(0xE00E);
+}
+
+static void check_faults(void)
+{
+    uint32_t i;
+
+    for (i = 0; i < 3; i++) {
+        (void)kw_thread_create(&tbad, "bad", bad_thread, NULL, sbad, sizeof(sbad), 3, KW_AFFINITY_ANY);
+        if (kw_thread_join(&tbad, 100) != KW_OK || faults != i + 1u)
+            finish(0xE00F);
+        if (kw_last_fault.name[0] != 'b' || kw_last_fault.name[3] != 0 || kw_last_fault.vector != KW_FAULT_HARD)
+            finish(0xE011);
+    }
+}
+
+static void checker(void *arg)
+{
+    (void)arg;
+    check_threads();
+    stage = 1;
+    check_calls();
+    stage = 2;
+    check_lines();
+    stage = 3;
+    check_faults();
+    finish(0);
+}
+
+int main(void)
+{
+    uint32_t c;
+
+    lines_seen = 0;                             /* the runner reads it also from an image that has no line */
+    kw_kernel_init();
+    kw_sem_init(&sem, 0, 0);
+    kw_mutex_init(&mtx);
+    (void)kw_thread_create(&ta, "taker", taker, NULL, sa, sizeof(sa), 5, KW_AFFINITY_ANY);
+    (void)kw_thread_create(&tb, "giver", giver, NULL, sb, sizeof(sb), 6, KW_AFFINITY_ANY);
+    (void)kw_thread_create(&tc, "check", checker, NULL, sc, sizeof(sc), 7, KW_AFFINITY_ANY);
+    started = kw_arch_start_secondaries();
+    for (c = 0; c < N; c++)
+        if (started & (1u << c))
+            (void)kw_thread_create(&spin[c], "spin", spinner, (void *)(uintptr_t)c, sspin[c], sizeof(sspin[c]), 8, 1u << c);
+    for (c = 0; c < 2; c++)
+        (void)kw_thread_create(&treg[c], "reg", regs, (void *)(uintptr_t)c, sreg[c], sizeof(sreg[c]), 9, 1u);
+    kw_kernel_start();
+    return 0;
+}

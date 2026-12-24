@@ -1,0 +1,826 @@
+"""From tree + bindings to the devices, tables and facts of one image."""
+import difflib
+import json
+import re
+
+from . import DtError
+from .binding import ARRAY_TYPES, INT_TYPES, near
+from .stdprops import (cpu_address, index_of, interrupt_list, interrupt_parent, names_for, reg_entries,
+                       specifier_list, status, why_disabled)
+from .tree import Ref
+
+STRUCTURAL = ('simple-bus', 'fixed-clock', 'fixed-partitions', 'mmc-card')
+ROOT_PROPS = ('#address-cells', '#size-cells', 'model', 'compatible', 'interrupt-parent', 'kw,placeholder')
+# The interrupt controllers of a CPU: compatible -> (property with the number of priorities, lowest value, highest value,
+# levels from that value). In a devicetree level 0 is the most urgent one on every architecture.
+ARM_BITS = 'arm,num-irq-priority-bits'
+CONTROLLERS = {
+    'arm,v6m-nvic':       (ARM_BITS, 2, 2, lambda bits: 1 << bits),         # two bits, fixed by the architecture
+    'arm,v7m-nvic':       (ARM_BITS, 3, 8, lambda bits: 1 << bits),
+    'riscv,plic0':        ('riscv,max-priority', 1, 255, lambda top: top),  # its 0 means "never": no level
+    'sifive,plic-1.0.0':  ('riscv,max-priority', 1, 255, lambda top: top),
+    'kw,sim-intc':        (ARM_BITS, 1, 8, lambda bits: 1 << bits),         # arch/sim/kw_sim_bus.c
+}
+CONTROLLER_PROPS = ('compatible', 'reg', 'interrupt-controller', '#interrupt-cells', 'riscv,ndev', 'status')
+PLACEHOLDER = 'kw,placeholder-'     # compatible of hardware that is not known yet: only on a board that says so
+TEST_CLASS = 'test'                 # a synthetic device of the host tests may stand where a class is wanted
+ALWAYS_OK = frozenset([
+    'compatible', 'status', 'reg', 'reg-names', 'interrupts', 'interrupt-names', 'interrupt-parent',
+    '#address-cells', '#size-cells', 'ranges', 'clocks', 'clock-names', 'dmas', 'dma-names',
+    'interrupt-controller', 'kw,always-on',
+])
+MEM_REGIONS = ('kw,rom', 'kw,code-ram', 'kw,data-ram', 'kw,shared-ram')
+CHOSEN_NUMBERS = ('kw,loader-ram-size', 'kw,irq-lines')
+CHOSEN_DEVICES = ('stdout-path', 'kw,system-timer')
+MAX_DEVICES = 254           # device numbers are bytes; 0xFF means "none"
+MAX_ROWS = 65535            # a "count" member is a uint16_t
+PARTITION_PROPS = ('reg', 'label', 'read-only', 'kw,index')
+
+
+def c_ident(text):
+    return re.sub(r'[^A-Za-z0-9_]', '_', text)
+
+
+def node_ident(node):
+    return c_ident(node.labels[0] if node.labels else node.name)
+
+
+class Device:
+    def __init__(self, node, binding, compat, index):
+        self.node, self.binding, self.compat, self.src_index = node, binding, compat, index
+        self.ident = node_ident(node)
+        self.values = {}        # member name -> (C text, comment or None)
+        self.tables = []        # C text of the arrays and rows its configuration points to
+        self.deps = []          # devices that must be ready first
+        self.used = set()       # DT properties the binding consumed
+        self.irqs = []          # [(line, priority or None)]
+        self.regs = []          # [(cpu address, size)] of memory-mapped entries
+        self.is_module = False  # driver is a loadable module: bound at run time
+        self.names = []         # /dev names (aliases)
+        self.early = False
+        self.awake = False      # kw,always-on, or needed by such a device
+
+    @property
+    def sym(self):
+        return 'kw_dev_' + self.ident
+
+
+class Scope:
+    """Where a member takes its value from: the node of a device, or one child node of it (a table row)."""
+
+    def __init__(self, dev, node, used):
+        self.dev, self.node, self.used = dev, node, used
+
+
+class Generator:
+    def __init__(self, root, bindings, classes, modules=(), irq_prio_default=None, image='firmware'):
+        self.root, self.bindings, self.classes = root, bindings, classes
+        self.image = image
+        self.modules = set(modules)
+        self.irq_prio_default = irq_prio_default
+        self.devices, self.by_node, self.skipped, self.notes = [], {}, [], []
+        self.hardware = []      # enabled nodes whose binding has "driver": null
+        self.partitions = []    # of all storage devices
+        self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
+        self.levels = None
+        self.irq_bits = None    # implemented priority bits, Arm only
+        known = set(b['driver'] for b in bindings.values() if b['driver'])
+        for m in self.modules:
+            if m not in known:
+                raise DtError('--modules %s: no binding names a driver "%s"%s' % (m, m, near(m, known)))
+
+    # -- selection ----------------------------------------------------------
+    def select(self):
+        structural = set(n for n in (self.root.children.get(x) for x in ('aliases', 'chosen', 'cpus')) if n is not None)
+        structural.add(self.root)
+        structural.update(n for n in map(self.chosen_node, MEM_REGIONS) if n is not None)
+        for node in self.root.walk():
+            cp = node.props.get('compatible')
+            if cp is None:
+                if node in structural or self.is_part_of_parent(node):
+                    continue
+                off = why_disabled(node)
+                if off:
+                    self.skipped.append((node, off))
+                    continue
+                like = difflib.get_close_matches('compatible', list(node.props), 1)
+                hint = (" (it has '%s': did you mean 'compatible'?)" % like[0] if like else
+                        ' (a memory needs none if /chosen names it: %s)' % ', '.join(MEM_REGIONS) if node.base_name == 'memory' else '')
+                raise DtError("%s is enabled but has no 'compatible' property%s" % (node.path(), hint), node.loc)
+            compats = cp.strings()
+            for c in compats:
+                if not re.fullmatch(r'[a-z0-9][a-z0-9,.+-]*', c):
+                    raise DtError("compatible \"%s\" in %s: use lowercase letters, digits, '-' and one "
+                                  "',' after the vendor prefix" % (c, node.path()), cp.loc)
+            known = [c for c in compats if c in self.bindings]
+            binding = self.bindings[known[0]] if known else None    # the most specific string that has a binding
+            if not known and (any(c in STRUCTURAL or c in CONTROLLERS for c in compats) or node.parent is None
+                              or (node.parent.name == 'cpus' and node.parent.parent is self.root)):
+                continue                     # structure of the tree: needs no device
+            off = why_disabled(node)
+            if off:
+                if status(node) == 'okay' and 'status' in node.props:
+                    raise DtError('%s says status = "okay", but %s: enable the parent as well, or remove '
+                                  'the status line' % (node.path(), off), node.props['status'].loc)
+                self.skipped.append((node, off))
+                continue
+            if not known:
+                raise DtError('%s is enabled, but none of its compatible strings (%s) has a binding: add '
+                              'dts/bindings/<class>/<driver>.json (with "driver": null if the node needs no '
+                              'driver), or set status = "disabled"'
+                              % (node.path(), ', '.join('"%s"' % c for c in compats)), cp.loc)
+            if known[0].startswith(PLACEHOLDER) and 'kw,placeholder' not in self.root.props:
+                raise DtError("%s uses \"%s\", a stand-in for hardware that is not known, but the root node does not have "
+                              "'kw,placeholder;': describe the real hardware, or mark the whole board as a placeholder"
+                              % (node.path(), known[0]), cp.loc)
+            if binding['driver'] is None:
+                self.hardware.append(node)  # described hardware that needs no driver object
+                continue
+            dev = Device(node, binding, known[0], len(self.devices))
+            dev.is_module = binding['driver'] in self.modules
+            self.devices.append(dev)
+            self.by_node[node] = dev
+        seen = {}
+        for node in [d.node for d in self.devices] + self.hardware:
+            ident = node_ident(node)
+            other = seen.setdefault(ident.upper(), node)        # the macros are upper case
+            if other is node:
+                continue
+            if node_ident(other) == ident:
+                raise DtError("%s and %s would both be called '%s' in C: give one of them a label"
+                              % (other.path(), node.path(), ident), node.loc)
+            raise DtError("labels '%s' (%s) and '%s' (%s) give the same C names (KW_DT_%s_*): rename one"
+                          % (node_ident(other), other.path(), ident, node.path(), ident.upper()), node.loc)
+
+    def is_part_of_parent(self, node):
+        """A partition, or a row of a table that the driver of the parent reads: such nodes need no 'compatible'."""
+        cp = node.parent.props.get('compatible')
+        if cp is None:
+            return False
+        compats = cp.strings()
+        binding = next((self.bindings[c] for c in compats if c in self.bindings), None)
+        return ('fixed-partitions' in compats or binding is not None
+                and any(m['_kind'] == 'children' for m in binding.get('_members', ())))
+
+    # -- the interrupt controller of the CPU ----------------------------------
+    def find_controller(self):
+        for node in self.root.walk():
+            cp = node.props.get('compatible')
+            kind = next((c for c in cp.strings() if c in CONTROLLERS), None) if cp is not None else None
+            if kind is None or why_disabled(node):
+                continue
+            if self.ctrl is not None:
+                raise DtError('%s and %s are both an interrupt controller of the CPU: only one can be enabled'
+                              % (self.ctrl.path(), node.path()), node.loc)
+            self.ctrl = node
+            prop, low, high, levels = CONTROLLERS[kind]
+            for name, p in node.props.items():
+                if name not in CONTROLLER_PROPS and name != prop:
+                    raise DtError("property '%s' is not known in the interrupt controller \"%s\"%s"
+                                  % (name, kind, near(name, CONTROLLER_PROPS + (prop,))), p.loc)
+            p = node.props.get(prop)
+            if p is None and low == high:
+                value = low
+            elif p is None:
+                raise DtError("%s (\"%s\") needs '%s' (%d to %d): it is a fact of the chip, set it in soc.dtsi"
+                              % (node.path(), kind, prop, low, high), node.loc)
+            else:
+                value = p.u32()
+            if not low <= value <= high:
+                raise DtError("'%s' of an \"%s\" is %s, not %d"
+                              % (prop, kind, low if low == high else '%d to %d' % (low, high), value), p.loc)
+            cells = node.props.get('#interrupt-cells')
+            if 'interrupt-controller' not in node.props or cells is None or cells.u32() not in (1, 2):
+                raise DtError("%s (\"%s\") needs 'interrupt-controller;' and '#interrupt-cells = <2>' (line, priority) or "
+                              "<1> (line)" % (node.path(), kind), node.loc)
+            self.levels = levels(value)
+            self.irq_bits = value if kind.startswith('arm,') else None
+            self.irq_limit = '%s = <%d>' % (prop, value)
+        default = self.irq_prio_default
+        if default is not None and self.ctrl is not None and not 0 <= default < self.levels:
+            raise DtError('--irq-prio-default %d is outside 0..%d (%s has %s)'
+                          % (default, self.levels - 1, self.ctrl.path(), self.irq_limit))
+
+    # -- field evaluation ----------------------------------------------------
+    def where(self, at, m):
+        return "field '%s' of %s (binding %s)" % (m['name'], at.node.path(), at.dev.binding['_file'])
+
+    def need_device(self, dev, node, what, want_class=None):
+        """The device made from `node`; dev depends on it."""
+        other = self.by_node.get(node)
+        if other is None:
+            reason = why_disabled(node) or 'it has no driver'
+            raise DtError("%s needs %s (%s), but that node is not a device: %s"
+                          % (dev.node.path(), node.path(), what, reason), dev.node.loc)
+        if want_class is not None and other.binding['class'] != want_class:
+            raise DtError("%s: %s must be a device of class '%s', but %s (driver \"%s\") is of class '%s'"
+                          % (dev.node.path(), what, want_class, node.path(), other.binding['driver'],
+                             other.binding['class']), dev.node.loc)
+        if other is not dev and other not in dev.deps:
+            dev.deps.append(other)
+        return other
+
+    def number(self, at, m, v, scale=1, typ=None):
+        v = v * scale
+        ctype, rank, lo, hi = INT_TYPES[typ or m['type']]
+        if (typ or m['type']).startswith('i') and hi < v <= 0xFFFFFFFF:
+            v -= 1 << 32                     # a negative number written as <(-n)>
+        if not lo <= v <= hi:
+            raise DtError('%s: value %d does not fit in %s' % (self.where(at, m), v, ctype), at.node.loc)
+        if 'enum' in m and v not in m['enum']:
+            raise DtError('%s: value %d is not one of %s' % (self.where(at, m), v, m['enum']), at.node.loc)
+        if v < m.get('min', v) or v > m.get('max', v):
+            raise DtError('%s: value %d is outside %s..%s' % (self.where(at, m), v, m.get('min', lo), m.get('max', hi)),
+                          at.node.loc)
+        if m.get('hex') and v >= 0:
+            return '0x%0*xu' % ({1: 8, 2: 4, 3: 2}[rank], v)
+        return '%du' % v if v >= 0 else '%d' % v
+
+    def absent(self, at, m, what):
+        if 'default' in m:
+            return self.number(at, m, m['default'])
+        raise DtError("%s needs %s, and the binding gives no default" % (self.where(at, m), what), at.node.loc)
+
+    def clock_ref(self, at, m, key):
+        """C text of a struct kw_clk_ref and a comment."""
+        node = at.node
+        if key is None:
+            return '{ NULL, 0u }', None
+        at.used.update(('clocks', 'clock-names'))
+        lst = specifier_list(node, 'clocks')
+        i = index_of(node, 'clocks', key, len(lst))
+        if i is None:
+            if m.get('optional'):
+                return '{ NULL, 0u }', None
+            raise DtError("%s (compatible \"%s\") needs 'clocks' entry %s for %s"
+                          % (node.path(), at.dev.compat, json.dumps(key), self.where(at, m)), node.loc)
+        provider, cells = lst[i]
+        pc = provider.props['compatible'].strings() if 'compatible' in provider.props else []
+        if 'fixed-clock' in pc:
+            if why_disabled(provider):
+                raise DtError("%s needs %s ('clocks' entry %s), but that node has %s"
+                              % (node.path(), provider.path(), json.dumps(key), why_disabled(provider)), node.loc)
+            f = provider.props.get('clock-frequency')
+            if f is None or cells:
+                raise DtError("%s: a \"fixed-clock\" needs 'clock-frequency' and #clock-cells = <0>"
+                              % provider.path(), provider.loc)
+            if f.u32() == 0:
+                raise DtError("%s: clock-frequency must not be 0" % provider.path(), f.loc)
+            return '{ NULL, %du }' % f.u32(), provider.path()       # always running: the rate itself
+        other = self.need_device(at.dev, provider, "'clocks' entry %s" % json.dumps(key), 'clock')
+        if len(cells) > 1:
+            raise DtError("%s: #clock-cells of %s must be 0 or 1" % (node.path(), provider.path()), node.loc)
+        return '{ &%s, %du }' % (other.sym, cells[0] if cells else 0), None
+
+    def reg_entry(self, at, key):
+        at.used.update(('reg', 'reg-names'))
+        entries = reg_entries(at.node)
+        i = index_of(at.node, 'reg', key, len(entries))
+        return None if i is None else entries[i]
+
+    def mapped(self, at, m, addr):
+        cpu = cpu_address(at.node, addr)
+        if cpu is None:
+            raise DtError("%s wants a memory-mapped address, but a bus above %s has no 'ranges;'"
+                          % (self.where(at, m), at.node.path()), at.node.loc)
+        if cpu > 0xFFFFFFFF:
+            raise DtError('%s: address 0x%x does not fit in 32 bits' % (self.where(at, m), cpu), at.node.loc)
+        return cpu
+
+    def field(self, at, m):
+        """Returns (C text, comment or None) for one member."""
+        dev, node, k = at.dev, at.node, m['_kind']
+        if k == 'res':
+            e = self.reg_entry(at, m.get('reg', 0))
+            if e is None:
+                raise DtError("%s (compatible \"%s\") needs 'reg' entry %s for %s"
+                              % (node.path(), dev.compat, json.dumps(m.get('reg', 0)), self.where(at, m)), node.loc)
+            clk, note = self.clock_ref(at, m, m.get('clock', 0))
+            return '{ .base = 0x%08xu, .clk = %s }' % (self.mapped(at, m, e[0]), clk), note
+        if k == 'clk':
+            return self.clock_ref(at, m, m['clock'])
+        if k == 'addr':
+            e = self.reg_entry(at, m['reg'])
+            if e is None:
+                if m.get('optional'):
+                    return '0u', None
+                raise DtError("%s needs 'reg' entry %s for %s" % (node.path(), json.dumps(m['reg']), self.where(at, m)),
+                              node.loc)
+            return '0x%08xu' % self.mapped(at, m, e[0]), None
+        if k == 'dev':
+            if m.get('parent'):
+                return '&' + self.need_device(dev, node.parent, 'its parent bus', m['class']).sym, None
+            if 'phandle' in m:                  # a property that holds one plain node reference
+                at.used.add(m['phandle'])
+                p = node.props.get(m['phandle'])
+                if p is None:
+                    if m.get('optional'):
+                        return 'NULL', None
+                    raise DtError("%s (compatible \"%s\") needs property '%s' for %s"
+                                  % (node.path(), dev.compat, m['phandle'], self.where(at, m)), node.loc)
+                return '&' + self.need_device(dev, p.target(), "property '%s'" % m['phandle'], m['class']).sym, None
+            prop = m['phandles']
+            at.used.update((prop, names_for(prop)))
+            lst = specifier_list(node, prop)
+            i = index_of(node, prop, m.get('entry', 0), len(lst))
+            if i is None:
+                if m.get('optional'):
+                    return 'NULL', None
+                raise DtError("%s (compatible \"%s\") needs '%s' entry %s for %s"
+                              % (node.path(), dev.compat, prop, json.dumps(m.get('entry', 0)), self.where(at, m)),
+                              node.loc)
+            return '&' + self.need_device(dev, lst[i][0], "'%s' entry %s" % (prop, json.dumps(m.get('entry', 0))),
+                                          m['class']).sym, None
+        if k == 'flags':
+            on = []
+            for pname, cname in m['bits']:
+                at.used.add(pname)
+                if pname in node.props and node.props[pname].flag():
+                    on.append(m['_prefix'] + cname)
+            return (' | '.join(on) if on else '0u'), None
+        # numbers
+        if 'const' in m:
+            return self.number(at, m, m['const']), None
+        if 'by-compatible' in m:
+            return self.number(at, m, m['by-compatible'][dev.compat]), None
+        if 'reg' in m:
+            e = self.reg_entry(at, m['reg'])
+            if e is None:
+                return self.absent(at, m, "'reg' entry %s" % json.dumps(m['reg'])), None
+            if m.get('part') == 'size':
+                return self.number(at, dict(m, hex=True), e[1]), None
+            if m.get('local'):
+                return self.number(at, m, e[0]), None      # address on a bus that is not memory mapped
+            return self.number(at, dict(m, hex=True), self.mapped(at, m, e[0])), None
+        if 'phandles' in m:
+            prop = m['phandles']
+            at.used.update((prop, names_for(prop)))
+            lst = specifier_list(node, prop)
+            i = index_of(node, prop, m.get('entry', 0), len(lst))
+            if i is None:
+                return self.absent(at, m, "'%s' entry %s" % (prop, json.dumps(m.get('entry', 0)))), None
+            provider, cells = lst[i]
+            self.need_device(dev, provider, "'%s' entry %s" % (prop, json.dumps(m.get('entry', 0))))
+            if m['cell'] >= len(cells):
+                raise DtError("%s wants number %d of a '%s' entry, but %s gives only %d"
+                              % (self.where(at, m), m['cell'], prop, provider.path(), len(cells)), node.props[prop].loc)
+            return self.number(at, m, cells[m['cell']]), None
+        at.used.add(m['prop'])
+        p = node.props.get(m['prop'])
+        if 'map' in m:
+            names = [pair[0] for pair in m['map']]
+            if p is None:
+                if 'default' not in m:
+                    raise DtError("%s needs property '%s' for %s" % (node.path(), m['prop'], self.where(at, m)), node.loc)
+                s = m['default']
+            else:
+                s = p.string()
+            if s not in names:
+                raise DtError("property '%s' of %s is \"%s\"; allowed: %s"
+                              % (m['prop'], node.path(), s, ', '.join('"%s"' % n for n in names)),
+                              p.loc if p else node.loc)
+            return m['_prefix'] + m['map'][names.index(s)][1], None
+        if p is None:
+            return self.absent(at, m, "property '%s'" % m['prop']), None
+        return self.number(at, m, p.u32(), m.get('scale', 1)), None
+
+    def table(self, at, m):
+        """An array or children member: returns (C text of the member, number of elements); the table
+        itself goes to dev.tables."""
+        dev, node, name = at.dev, at.node, '%s_%s' % (at.dev.ident, m['name'])
+        if m['_kind'] == 'array':
+            at.used.add(m['prop'])
+            p = node.props.get(m['prop'])
+            if p is None:
+                if not m.get('optional'):
+                    raise DtError("%s needs property '%s', and the field is not optional"
+                                  % (self.where(at, m), m['prop']), node.loc)
+                return 'NULL', 0
+            elem = ARRAY_TYPES[m['type']]
+            cells = [self.number(at, m, v, typ=elem) for v in p.ints()]
+            if cells:
+                dev.tables.append('static const %s %s[%d] = { %s };'
+                                  % (INT_TYPES[elem][0], name, len(cells), ', '.join(cells)))
+            return (name if cells else 'NULL'), len(cells)
+        kids = [c for c in node.children.values() if not why_disabled(c)]
+        units = {}                                  # row number -> node
+        for c in kids:
+            entries = reg_entries(c)
+            if not entries:
+                continue
+            other = units.setdefault(entries[0][0], c)
+            if other is not c:
+                raise DtError("%s and %s are both row %d of a table: a row number is used once"
+                              % (other.path(), c.path(), entries[0][0]), c.loc)
+            if entries[0][0] >= MAX_ROWS:
+                raise DtError("%s: the unit address is the number of a row, at most %d" % (c.path(), MAX_ROWS - 1), c.loc)
+        if units and len(units) != len(kids):
+            bare = next(c for c in kids if not reg_entries(c))
+            raise DtError("the child nodes of %s are rows of a table: give all of them a unit address (the row number) or "
+                          "none; %s has none" % (node.path(), bare.path()), bare.loc)
+        if units:
+            kids = [units.get(i) for i in range(max(units) + 1)]
+            if None in kids and not any(f.get('const') for f in m['_row']):
+                raise DtError("rows of %s (member '%s'): unit address %x is missing or disabled, and no row member of the "
+                              "binding has a non-zero \"const\" by which the driver could tell an empty row"
+                              % (node.path(), m['name'], kids.index(None)), node.loc)
+        rows = []
+        for n, c in enumerate(kids):
+            if c is None:
+                rows.append(('    { 0 },', 'no row %d' % n))
+                continue
+            self.check_standard(c)
+            row = Scope(dev, c, set())
+            vals = [('.%s = %s' % (f['name'], self.field(row, f)[0])) for f in m['_row']]
+            self.check_unknown(row, set())
+            rows.append(('    { %s },' % ', '.join(vals), c.name))
+        width = max([len(r) for r, _ in rows] or [0])
+        rows = ['%-*s   /* %s */' % (width, r, n) for r, n in rows]
+        if rows:
+            dev.tables.append('\n'.join(['static const %s %s[%d] = {' % (m['_rowtype'], name, len(rows))] + rows + ['};']))
+        return (name if rows else 'NULL'), len(rows)
+
+    def check_standard(self, node):
+        """Decode the standard resource properties of a node even when its
+        binding does not use them, so that a malformed one is always reported."""
+        counts = {'reg': len(reg_entries(node)), 'interrupts': len(interrupt_list(node))}
+        for prop in ('clocks', 'dmas'):
+            counts[prop] = len(specifier_list(node, prop))
+        for prop, count in counts.items():
+            nprop = node.props.get(names_for(prop))
+            if nprop is not None:
+                index_of(node, prop, '', count)          # checks the length of the names list
+                if len(set(nprop.strings())) != count:
+                    raise DtError("'%s' of %s contains the same name twice" % (nprop.name, node.path()), nprop.loc)
+
+    def check_cells(self, dev):
+        """The cell counts that the binding of a provider fixes: its consumers are written for them."""
+        for name, count in dev.binding.get('cells', {}).items():
+            p = dev.node.props.get('#%s-cells' % name)
+            if p is not None and p.u32() != count:
+                raise DtError("'#%s-cells' of %s is %d, but the binding of driver \"%s\" says %d (binding: %s)"
+                              % (name, dev.node.path(), p.u32(), dev.binding['driver'], count, dev.binding['_file']), p.loc)
+
+    def check_unknown(self, at, extra):
+        for pname, p in at.node.props.items():
+            if pname in at.used or pname in extra or pname in ALWAYS_OK or (pname.startswith('#') and pname.endswith('-cells')):
+                if pname not in at.used and pname in ('clocks', 'dmas'):
+                    self.notes.append("%s: property '%s' is not used by driver \"%s\""
+                                      % (at.node.path(), pname, at.dev.binding['driver']))
+                continue
+            raise DtError("property '%s' of %s is not known to the binding of \"%s\"%s (binding: %s)"
+                          % (pname, at.node.path(), at.dev.compat, near(pname, at.used | extra), at.dev.binding['_file']), p.loc)
+
+    def irq_specs(self, node):
+        """[(line, priority or None)] of a node, checked against the controller."""
+        out = []
+        lines = self.chosen_number('kw,irq-lines')
+        for s in interrupt_list(node):
+            ctrl, loc = interrupt_parent(node), node.props['interrupts'].loc
+            if ctrl is not self.ctrl:
+                if self.ctrl is None:
+                    raise DtError("interrupt %d of %s: its interrupt parent %s is not an enabled interrupt controller of a CPU "
+                                  "(compatible: %s)" % (s[0], node.path(), ctrl.path(), ', '.join('"%s"' % c for c in CONTROLLERS)),
+                                  loc)
+                raise DtError("interrupt %d of %s: its interrupt parent %s is not the interrupt controller of the CPU (%s): "
+                              "cascaded interrupt controllers are not supported"
+                              % (s[0], node.path(), ctrl.path(), self.ctrl.path()), loc)
+            prio = s[1] if len(s) > 1 else None
+            if prio is not None and prio >= self.levels:
+                raise DtError("interrupt %d of %s: priority %d is outside 0..%d (%s has %s)"
+                              % (s[0], node.path(), prio, self.levels - 1, ctrl.path(), self.irq_limit), loc)
+            if lines is not None and s[0] >= lines:
+                raise DtError("interrupt %d of %s does not exist: the controller has lines 0..%d (/chosen kw,irq-lines)"
+                              % (s[0], node.path(), lines - 1), loc)
+            out.append((s[0], prio))
+        return out
+
+    def evaluate(self):
+        for dev in self.devices:
+            b, node = dev.binding, dev.node
+            self.check_standard(node)
+            self.check_cells(dev)
+            if 'on-bus' in b:
+                parent = self.by_node.get(node.parent)
+                if (parent.binding.get('bus') if parent else None) != b['on-bus']:
+                    raise DtError("%s (\"%s\") must be a child of a%s %s bus controller"
+                                  % (node.path(), dev.compat, 'n' if b['on-bus'][0] in 'aeiou' else '',
+                                     b['on-bus']), node.loc)
+            at, counts = Scope(dev, node, dev.used), {}
+            for m in b['_members']:
+                if m['_kind'] in ('array', 'children'):
+                    text, counts[m['name']] = self.table(at, m)
+                    dev.values[m['name']] = (text, None)
+                elif m['_kind'] != 'count':
+                    dev.values[m['name']] = self.field(at, m)
+            for m in b['_members']:
+                if m['_kind'] == 'count':
+                    dev.values[m['name']] = ('%du' % counts[m['of']], None)
+            for addr, size in reg_entries(node):
+                cpu = cpu_address(node, addr)
+                if cpu is not None and size:
+                    dev.regs.append((cpu, size))
+            specs = self.irq_specs(node)
+            if b.get('isr'):
+                dev.used.update(('interrupts', 'interrupt-names'))
+                if not specs:
+                    raise DtError("%s: driver \"%s\" has an interrupt handler, but the node has no "
+                                  "'interrupts' property" % (node.path(), b['driver']), node.loc)
+                dev.irqs = specs
+            elif specs:
+                self.notes.append("%s: 'interrupts' is not used: driver \"%s\" has no interrupt handler"
+                                  % (node.path(), b['driver']))
+            if 'kw,always-on' in node.props:
+                node.props['kw,always-on'].flag()
+                dev.awake = True
+            self.check_unknown(at, set(b.get('ignore', [])))
+        todo = [d for d in self.devices if d.awake]
+        while todo:                             # what an always-on device needs stays on with it
+            for dep in todo.pop().deps:
+                if not dep.awake:
+                    dep.awake = True
+                    todo.append(dep)
+
+    # -- checks of the whole board -------------------------------------------
+    def check_board(self):
+        groups, lines = {}, {}
+        for d in self.devices:
+            g = d.binding.get('exclusive')
+            other = groups.setdefault(g, d) if g else d
+            if other.binding is not d.binding:
+                raise DtError("board enables both '%s' and '%s' (exclusive group '%s'): enable only one"
+                              % (other.node.path(), d.node.path(), g), d.node.loc)
+        self.hw_irqs = [(n, self.irq_specs(n)) for n in self.hardware]
+        for node, specs in [(d.node, d.irqs) for d in self.devices] + self.hw_irqs:
+            for line, _ in specs:
+                if line in lines:
+                    raise DtError('interrupt %d is used by both %s and %s: shared interrupt lines are not '
+                                  'supported' % (line, lines[line].path(), node.path()), node.loc)
+                lines[line] = node
+        ipi = [n for n in self.root.walk() if 'ipi' in n.labels and not why_disabled(n)]
+        if ipi:
+            specs = dict(self.hw_irqs).get(ipi[0])
+            if not specs:
+                raise DtError("%s is labelled 'ipi': it needs a binding with \"driver\": null and an 'interrupts' property"
+                              % ipi[0].path(), ipi[0].loc)
+            for node, others in [(d.node, d.irqs) for d in self.devices] + self.hw_irqs:
+                for line, prio in others:
+                    if self.prio(prio) > self.prio(specs[0][1]):
+                        raise DtError("interrupt %d of %s: priority %d is less urgent than the inter-processor "
+                                      "interrupt (%s, priority %d): the IPI must be the least urgent line"
+                                      % (line, node.path(), self.prio(prio), ipi[0].path(), self.prio(specs[0][1])), node.loc)
+        spans = sorted(((a, a + s, d) for d in self.devices for a, s in d.regs), key=lambda x: x[:2])
+        for (a0, e0, d0), (a1, e1, d1) in zip(spans, spans[1:]):
+            if a1 < e0:
+                raise DtError("register ranges overlap: %s (0x%08x..0x%08x) and %s (0x%08x..0x%08x)"
+                              % (d0.node.path(), a0, e0 - 1, d1.node.path(), a1, e1 - 1), d1.node.loc)
+        for name, want in (('stdout-path', 'serial'), ('kw,system-timer', 'timer')):
+            dev = self.by_node.get(self.chosen_node(name))
+            if dev is not None and dev.binding['class'] not in (want, TEST_CLASS):
+                raise DtError("chosen '%s' must name a device of class '%s', but %s (driver \"%s\") is of class '%s'"
+                              % (name, want, dev.node.path(), dev.binding['driver'], dev.binding['class']),
+                              self.chosen_prop(name).loc)
+        self.collect_partitions()
+
+    def prio(self, prio):
+        """Priority of a line; without a number in the devicetree: the default, else the least urgent one."""
+        if prio is not None:
+            return prio
+        return self.irq_prio_default if self.irq_prio_default is not None else self.levels - 1
+
+    # -- /chosen -------------------------------------------------------------
+    def chosen_prop(self, name):
+        ch = self.root.children.get('chosen')
+        return ch.props.get(name) if ch is not None else None
+
+    def chosen_node(self, name):
+        p = self.chosen_prop(name)
+        return self.path_target(p) if p is not None else None
+
+    def chosen_number(self, name):
+        p = self.chosen_prop(name)
+        if p is not None and p.u32() == 0:
+            raise DtError("chosen '%s' must not be 0" % name, p.loc)
+        return p.u32() if p is not None else None
+
+    # -- order ---------------------------------------------------------------
+    def order(self):
+        if len(self.devices) > MAX_DEVICES:
+            raise DtError('%d devices: at most %d are supported' % (len(self.devices), MAX_DEVICES))
+        for d in self.devices:
+            for dep in d.deps:
+                if dep.is_module and not d.is_module:
+                    raise DtError("%s is built in but needs %s, whose driver \"%s\" is a loadable module"
+                                  % (d.node.path(), dep.node.path(), dep.binding['driver']), d.node.loc)
+        # Early = probed before the scheduler starts: the console, the system
+        # timer, drivers marked "early", and everything those need.
+        todo = [d for d in self.devices if d.binding.get('early') and not d.is_module]
+        for name in ('stdout-path', 'kw,system-timer'):
+            d = self.by_node.get(self.chosen_node(name))
+            if d is not None and not d.is_module:
+                todo.append(d)
+        while todo:
+            d = todo.pop()
+            if not d.early:
+                d.early = True
+                todo += d.deps
+        todo = sorted(self.devices, key=lambda d: (d.is_module, not d.early, d.src_index))
+        done = []
+        while todo:
+            for d in todo:
+                if all(dep in done for dep in d.deps):
+                    done.append(d)
+                    todo.remove(d)
+                    break
+            else:
+                chain = [todo[0]]
+                while True:
+                    nxt = [dep for dep in chain[-1].deps if dep in todo][0]
+                    if nxt in chain:
+                        chain = chain[chain.index(nxt):] + [nxt]
+                        break
+                    chain.append(nxt)
+                raise DtError('devices depend on each other in a loop: %s'
+                              % ' -> '.join(d.node.path() for d in chain), chain[0].node.loc)
+        self.devices = done
+        if sum(len(d.deps) for d in done) > 255:
+            raise DtError('more than 255 dependencies between devices')
+
+    # -- aliases, chosen, memory, partitions ---------------------------------
+    def path_target(self, prop):
+        """Node named by a chosen / aliases property: &label or "/path"."""
+        if prop.comps and prop.comps[0][0] == 'str':
+            text = prop.string().split(':')[0]
+            al = self.root.children.get('aliases')
+            if not text.startswith('/') and al is not None and text in al.props:
+                return self.path_target(al.props[text])
+            return _lookup_path(self.root, Ref('path', text, prop.loc))
+        return prop.target()
+
+    def aliases(self):
+        al = self.root.children.get('aliases')
+        out = []
+        if al is None:
+            return out
+        for name, p in al.props.items():
+            if not re.fullmatch(r'[0-9a-z-]{1,31}', name):
+                raise DtError("alias name '%s': 1 to 31 characters from [0-9a-z-]" % name, p.loc)
+            if len(p.comps) != 1 or p.comps[0][0] not in ('path', 'str'):
+                raise DtError("alias '%s' must be a node path: write  %s = &label;  (no < >)" % (name, name), p.loc)
+            node = self.path_target(p)
+            dev = self.by_node.get(node)
+            if dev is None:
+                if not why_disabled(node):
+                    raise DtError("alias '%s' points to %s, which is enabled but has no driver: no /dev name "
+                                  "is possible" % (name, node.path()), p.loc)
+                self.notes.append("alias '%s' points to %s, which is not a device of this image" % (name, node.path()))
+                continue
+            if len(name) > 15:
+                raise DtError("alias '%s' is longer than 15 characters: too long for a /dev name" % name, p.loc)
+            dev.names.append(name)
+            out.append((name, dev))
+        return sorted(out, key=lambda x: x[0])
+
+    def chosen(self):
+        ch = self.root.children.get('chosen')
+        out = {'mem': [], 'num': {}, 'dev': []}
+        if ch is None:
+            return out
+        for name, p in ch.props.items():
+            if name in CHOSEN_NUMBERS:
+                out['num'][name] = self.chosen_number(name)
+            elif name in MEM_REGIONS:
+                node = self.path_target(p)
+                if why_disabled(node):
+                    raise DtError("/chosen: '%s' names %s, which has %s" % (name, node.path(), why_disabled(node)), p.loc)
+                entries = reg_entries(node)
+                if len(entries) != 1 or cpu_address(node, entries[0][0]) is None or not entries[0][1]:
+                    raise DtError("chosen '%s' must point to a node with exactly one memory-mapped 'reg' "
+                                  "entry" % name, p.loc)
+                out['mem'].append((name[3:].upper().replace('-', '_'), entries[0][0], entries[0][1], node))
+            elif name in CHOSEN_DEVICES:
+                node = self.path_target(p)
+                key = {'stdout-path': 'CONSOLE'}.get(name, name[3:].upper().replace('-', '_'))
+                dev = self.by_node.get(node)
+                if dev is None:
+                    raise DtError("chosen '%s' points to %s, which is not a device: %s"
+                                  % (name, node.path(), why_disabled(node) or 'it has no driver'), p.loc)
+                out['dev'].append((key, dev))
+            else:
+                raise DtError("unknown property '%s' in /chosen%s"
+                              % (name, near(name, CHOSEN_DEVICES + MEM_REGIONS + CHOSEN_NUMBERS)), p.loc)
+        mem = sorted(out['mem'], key=lambda m: m[1])
+        for a, b in zip(mem, mem[1:]):
+            if a[1] + a[2] > b[1]:
+                raise DtError('memory regions %s and %s overlap' % (a[3].path(), b[3].path()), b[3].loc)
+        code = [m for m in mem if m[0] == 'CODE_RAM']
+        if 'kw,loader-ram-size' in out['num'] and (not code or out['num']['kw,loader-ram-size'] >= code[0][2]):
+            raise DtError("chosen 'kw,loader-ram-size' = 0x%x does not fit into the code RAM (kw,code-ram)"
+                          % out['num']['kw,loader-ram-size'], ch.props['kw,loader-ram-size'].loc)
+        return out
+
+    def collect_partitions(self):
+        """All partitions of the enabled storage devices of the board. Their numbers
+        (kw,index) are a contract between images, releases and derived boards, so nothing here counts positions."""
+        hw_names = {'partitions': 0, 'partitions-boot1': 1, 'partitions-boot2': 2}
+        for node in self.root.walk():
+            cp = node.props.get('compatible')
+            if cp is None or 'fixed-partitions' not in cp.strings() or why_disabled(node):
+                continue
+            owner = None
+            for a in node.ancestors():
+                if a in self.by_node:
+                    owner = self.by_node[a]
+                    break
+            if owner is None:
+                raise DtError("%s holds partitions, but no node above it is a storage device with a driver" % node.path(), node.loc)
+            if node.name not in hw_names:
+                raise DtError("a fixed-partitions node must be named 'partitions', 'partitions-boot1' or "
+                              "'partitions-boot2', not '%s'" % node.name, node.loc)
+            unit = owner.binding.get('partition-unit')
+            if unit is None:
+                raise DtError('%s holds partitions, but the binding of driver "%s" has no "partition-unit"'
+                              % (owner.node.path(), owner.binding['driver']), node.loc)
+            capacity = None
+            if hw_names[node.name] == 0 and 'size' in owner.node.props:
+                cells = owner.node.props['size'].ints()
+                if len(cells) not in (1, 2):
+                    raise DtError("'size' of %s must be one or two cells: the capacity in bytes" % owner.node.path(),
+                                  owner.node.props['size'].loc)
+                capacity = cells[0] if len(cells) == 1 else (cells[0] << 32) | cells[1]
+            prev_end = 0
+            for child in node.children.values():
+                entries = reg_entries(child)
+                if len(entries) != 1:
+                    raise DtError("partition %s needs exactly one 'reg' entry <offset size>" % child.path(), child.loc)
+                off, size = entries[0]
+                label = child.props['label'].string() if 'label' in child.props else child.base_name
+                for pname in child.props:
+                    if pname not in PARTITION_PROPS:
+                        raise DtError("property '%s' is not supported in a partition%s" % (pname, near(pname, PARTITION_PROPS)),
+                                      child.props[pname].loc)
+                if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._+-]{0,30}', label):
+                    raise DtError("partition label \"%s\": 1 to 31 characters from [A-Za-z0-9 ._+-], starting with a letter or "
+                                  "digit" % label, child.loc)
+                if 'read-only' in child.props:
+                    child.props['read-only'].flag()
+                index = child.props['kw,index'].u32() if 'kw,index' in child.props else None
+                if index is None or index > 254:
+                    raise DtError("partition \"%s\" needs 'kw,index = <n>' (0 to 254): the number by which other images know it"
+                                  % label, child.loc)
+                if off % unit or size % unit or size == 0:
+                    raise DtError("partition \"%s\": offset 0x%x and size 0x%x must be non-zero multiples of "
+                                  "%d bytes (unit of %s)" % (label, off, size, unit, owner.node.path()), child.loc)
+                if off < prev_end:
+                    raise DtError("partition \"%s\" overlaps the previous partition (or is out of order)" % label, child.loc)
+                prev_end = off + size
+                if capacity is not None and prev_end > capacity:
+                    raise DtError("partition \"%s\" ends at 0x%x, but %s has only 0x%x bytes (property 'size')"
+                                  % (label, prev_end, owner.node.path(), capacity), child.loc)
+                if off // unit > 0xFFFFFFFF or size // unit > 0xFFFFFFFF:
+                    raise DtError("partition \"%s\" does not fit in 32-bit unit numbers" % label, child.loc)
+                if c_ident(label).upper() == 'RO':
+                    raise DtError("partition label \"%s\" is reserved (KW_PART_RO is a flag)" % label, child.loc)
+                self.partitions.append({
+                    'label': label, 'enum': 'KW_PART_' + c_ident(label).upper(), 'dev': owner,
+                    'hw': hw_names[node.name], 'start': off // unit, 'count': size // unit,
+                    'ro': 'read-only' in child.props, 'node': child, 'number': index})
+        seen, numbers = {}, {}
+        for p in self.partitions:                   # one number each, 0 to 254: never more than 255 partitions
+            if seen.setdefault(p['enum'], p) is not p:
+                raise DtError("two partitions are called \"%s\"" % p['label'], p['node'].loc)
+            other = numbers.setdefault(p['number'], p)
+            if other is not p:
+                raise DtError("partitions \"%s\" (%s) and \"%s\" both have kw,index %d"
+                              % (other['label'], other['node'].path(), p['label'], p['number']), p['node'].loc)
+
+    def validate(self):
+        for name, p in self.root.props.items():
+            if name not in ROOT_PROPS:
+                raise DtError("property '%s' is not known in the root node%s" % (name, near(name, ROOT_PROPS)), p.loc)
+        if 'kw,placeholder' in self.root.props:
+            self.root.props['kw,placeholder'].flag()
+        for node in self.root.walk():
+            status(node)
+            if node.parent is not None:
+                reg_entries(node)
+
+    def run(self):
+        self.validate()
+        self.find_controller()
+        self.select()
+        self.evaluate()
+        self.check_board()
+        self.order()
+        self.alias_list = self.aliases()
+        self.chosen_info = self.chosen()
+        return self
+
+
+def _lookup_path(root, r):
+    node = root
+    for part in [x for x in r.target.split('/') if x]:
+        if part not in node.children:
+            raise DtError("path \"%s\" does not exist (no '%s' in %s)" % (r.target, part, node.path()), r.loc)
+        node = node.children[part]
+    return node

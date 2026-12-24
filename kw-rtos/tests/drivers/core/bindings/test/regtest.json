@@ -1,0 +1,14 @@
+{
+  "doc": "synthetic test IP of the driver-model tests",
+  "compatible": "kw,sim-regtest",
+  "driver": "regtest",
+  "class": "test",
+  "sources": ["../tests/drivers/core/regtest_drv.c"],
+  "header": "../tests/drivers/core/regtest.h",
+  "data": "struct regtest_data",
+  "isr": true,
+  "fields": [
+    {"name": "res",   "type": "res", "clock": null},
+    {"name": "delay", "type": "u32", "prop": "kw,delay", "default": 3, "max": 255}
+  ]
+}

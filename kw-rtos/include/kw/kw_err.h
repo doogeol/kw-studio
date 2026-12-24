@@ -1,0 +1,27 @@
+/* kw-rtos result codes: 0 = success, negative = error.
+ * This header depends on nothing; kw/kw.h includes it.
+ * A function that returns a result returns 0 or a count on success and one of these codes on failure, unless its
+ * comment says otherwise.
+ * New numbers are assigned here and only here; the next free one is -17. */
+#ifndef KW_ERR_H
+#define KW_ERR_H
+
+#define KW_OK        0
+#define KW_ETIMEOUT (-1)    /* timeout expired while waiting */
+#define KW_EAGAIN   (-2)    /* would block and KW_NO_WAIT was given */
+#define KW_EINVAL   (-3)    /* bad argument */
+#define KW_EISR     (-4)    /* blocking is not allowed here: interrupt handler, interrupts masked, or a spinlock held */
+#define KW_EPERM    (-5)    /* caller does not own the object */
+#define KW_ENOMEM   (-6)    /* pool exhausted */
+#define KW_EBUSY    (-7)    /* object is in use */
+#define KW_EEXIST   (-8)    /* already exists */
+#define KW_ENOEXEC  (-9)    /* not a valid module image */
+#define KW_EVERSION (-10)   /* module built for a different interface */
+#define KW_ENOENT   (-11)   /* no such file or directory */
+#define KW_ENOSPC   (-12)   /* no space left on the device */
+#define KW_EIO      (-13)   /* device error or corrupted file system */
+#define KW_ENODEV   (-14)   /* no such device: not fitted, unbound, failed, suspended; driver id mismatch */
+#define KW_ENOTSUP  (-15)   /* operation or ioctl command not supported */
+#define KW_ENOSYM   (-16)   /* module imports a symbol this firmware does not export */
+
+#endif /* KW_ERR_H */

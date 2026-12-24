@@ -1,0 +1,12 @@
+{
+  "doc": "broken test driver (its handler never clears the interrupt) that needs rtmod",
+  "compatible": "kw,sim-rtbad",
+  "driver": "rtbad",
+  "class": "none",
+  "sources": ["../tests/drivers/core/test_drv_core.c"],
+  "isr": true,
+  "fields": [
+    {"name": "res",      "type": "res", "clock": null},
+    {"name": "provider", "type": "dev", "phandle": "kw,provider", "class": "test"}
+  ]
+}

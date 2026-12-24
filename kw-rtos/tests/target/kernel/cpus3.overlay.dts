@@ -1,0 +1,6 @@
+/* emu_m0 with a third core. */
+/ {
+	cpus {
+		cpu@2 { compatible = "arm,cortex-m0"; reg = <2>; };
+	};
+};

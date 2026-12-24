@@ -14,8 +14,9 @@ endforeach()
 # Every variable that the two files may set. A derivative with a misspelt one would silently get the value of its base,
 # so another name that begins with KW_ is an error (kw_chain_check).
 set(KW_SOC_VARIABLES   KW_SOC_BASE KW_SOC_CONFIG)
+# KW_BOARD_NOT_IN_ALL, a reason: "all boards" of scripts/kwbuild.py leaves the board out; only that script reads it.
 set(KW_BOARD_VARIABLES KW_BOARD_BASE KW_SOC KW_CPU_DEFAULT KW_CPU_CHOICES KW_BOARD_CONFIG KW_BOARD_SKIP_IMAGES
-                       KW_BOARD_MEMORY KW_BOARD_PLACEHOLDER)      # the last two until step F3
+                       KW_BOARD_NOT_IN_ALL)
 
 # kw_find_dir(<soc|board> <name> <out-dir> <who>): the directory with <name>/<kind>.cmake.
 function(kw_find_dir kind name out who)

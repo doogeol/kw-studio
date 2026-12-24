@@ -1,182 +1,925 @@
 #!/usr/bin/env python3
-"""kw-rtos module tool: turn a linked module ELF into a compact .kwm image.
+"""kwmod.py - export tables of firmware images, import stubs and files of loadable modules.
 
-  kwmod.py buildid KERNEL.elf              print the kernel build ID
-  kwmod.py pack MODULE.elf KERNEL.elf -o MODULE.kwm
-  kwmod.py info MODULE.kwm                 show a .kwm header
+  exports   manifests (*.exp) -> kw_exports.c, exports.keys, exports.abi of one firmware image
+  stubs     objects of a module + exports.keys -> assembly file with veneers and import slots
+  pack      linked module ELF -> .kwm file
+  info      print a .kwm file
+  check     would the firmware that wrote this key file load this .kwm file?
+  abidiff   compare two key files
 
-The module ELF must be linked at address 0 with scripts/kwmod.ld, with
-relocations kept (-Wl,-q) and kernel addresses taken from the kernel ELF
-(-Wl,--just-symbols=KERNEL.elf). Compile with -mlong-calls
--mword-relocations so that every reference is either PC-relative inside the
-module or a plain 32-bit absolute word.
-"""
+A module is linked at address 0 with scripts/kwmod.ld and keeps its relocation records (-Wl,-q). Module files have
+format 2; the files of format KWM1 belong to scripts/kwmod_v1.py.
+Every message is one line "kwmod: <file>[:<line>]: <text>" on standard error; exit status 1 on errors, a damaged
+input file included. The same input gives byte-identical output. Python standard library only."""
+import argparse
+import os
+import re
 import struct
+import subprocess
 import sys
 import zlib
 
-MAGIC = 0x314D574B          # "KWM1"
-HDR = struct.Struct("<8I")
-INFO_SIZE = 40
-BUILD_ID_SYMBOL = "kw_build_id_sym"
+from kwelf import (EM_ARM, EM_RISCV, ET_REL, SHF_ALLOC, SHN_ABS, SHN_UNDEF, SHT_NOBITS, SHT_REL, SHT_RELA, Elf,
+                   ElfError, read_archive)
+from kwid import id32
 
-SHT_PROGBITS, SHT_SYMTAB, SHT_NOBITS, SHT_REL = 1, 2, 8, 9
-SHT_INIT_ARRAY, SHT_FINI_ARRAY = 14, 15
-SHF_ALLOC = 2
-SHN_UNDEF, SHN_ABS = 0, 0xFFF1
+ABI = 2                         # KW_MOD_ABI
+TAGALG = 1                      # version of the tag text below; 0 = no digests
+CRC_GOOD = 0x2144DF1C           # CRC-32 of a file that ends with its own CRC-32
+MAX_IMAGE, MAX_BSS = 0x20000, 0x3FFFC
+HEADER = struct.Struct("<2sBBHHHHHHHBBHBB")
+INFO = struct.Struct("<16sIHHIIII")                     # kw_mod_info_t
+VENEERS_PER_TAIL = 250
 
-R_ABS = {2: "R_ARM_ABS32", 38: "R_ARM_TARGET1"}
-R_PCREL = {3: "R_ARM_REL32", 10: "R_ARM_THM_CALL", 30: "R_ARM_THM_JUMP24",
-           42: "R_ARM_PREL31", 51: "R_ARM_THM_JUMP19", 102: "R_ARM_THM_JUMP11",
-           103: "R_ARM_THM_JUMP8", 53: "R_ARM_THM_ALU_PREL_11_0",
-           54: "R_ARM_THM_PC12"}
-R_IGNORE = {0: "R_ARM_NONE", 40: "R_ARM_V4BX"}
+# The numbers are those of kw/cpu_kind.h (tests/subsys/module/test_kwmod.py compares them); an SDK carries this file.
+# kind: number, machine, veneer, ELF flags (mask, value), build attributes (None = absent)
+SOFT, HARD = (0x600, 0x200), (0x600, 0x400)
+KINDS = {
+    "cortex-m0":     (0x01, EM_ARM, "v6m", SOFT, {6: (11, 12), 10: None}),
+    "cortex-m0plus": (0x02, EM_ARM, "v6m", SOFT, {6: (11, 12), 10: None}),
+    "cortex-m3":     (0x03, EM_ARM, "v7m", SOFT, {6: (10,), 7: (77,), 10: None}),
+    "cortex-m4":     (0x04, EM_ARM, "v7m", SOFT, {6: (13,), 10: None}),
+    "cortex-m4f":    (0x05, EM_ARM, "v7m", HARD, {6: (13,), 10: (6,), 27: (1,), 28: (1,)}),
+    "cortex-m7":     (0x06, EM_ARM, "v7m", SOFT, {6: (13,), 10: None}),
+    "cortex-m7f":    (0x07, EM_ARM, "v7m", HARD, {6: (13,), 10: (8,), 27: (1,), 28: (1,)}),
+    "cortex-m7fd":   (0x08, EM_ARM, "v7m", HARD, {6: (13,), 10: (8,), 27: None, 28: (1,)}),
+    "rv32imc":       (0x10, EM_RISCV, "rv32", (0x0F, 0x01), {}),
+    "host":          (0x7F, None, None, None, {}),
+}
+
+# relocation classes: "word", "branch", "pcrel", "low" (second half of a pcrel pair), "none"; others: refused
+RELOC = {
+    EM_ARM: {2: "word", 38: "word", 10: "branch", 30: "branch", 51: "branch", 102: "branch", 103: "branch",
+             3: "pcrel", 42: "pcrel", 11: "pcrel", 53: "pcrel", 54: "pcrel", 0: "none", 40: "none"},
+    EM_RISCV: {1: "word", 16: "branch", 17: "branch", 18: "branch", 19: "branch", 44: "branch", 45: "branch",
+               23: "pcrel", 57: "pcrel", 59: "pcrel", 24: "low", 25: "low", 0: "none", 43: "none", 51: "none",
+               52: "none", 60: "none", 61: "none", **{n: "none" for n in (*range(33, 41), *range(53, 57))}},
+}
+REFUSED = {
+    EM_ARM: "compile with -mword-relocations and without -fPIC",
+    EM_RISCV: "compile with -mcmodel=medany -fno-pic -mno-relax and link with --no-relax",
+}
 
 
-class Elf:
+class Fail(Exception):
+    pass
+
+
+def warn(text):
+    print(f"kwmod: warning: {text}", file=sys.stderr)
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def read_text(path):
+    try:
+        return read(path).decode("utf-8")
+    except UnicodeDecodeError:
+        raise Fail(f"{path}: not a text file (UTF-8)") from None
+
+
+def write(path, data):
+    with open(path, "wb") as f:
+        f.write(data if isinstance(data, bytes) else data.encode())
+
+
+def write_if_changed(path, data):
+    if not os.path.exists(path) or read(path) != data.encode():
+        write(path, data)
+
+
+# ---- key files --------------------------------------------------------------------------------------------
+class Keys:
+    """exports.keys: {name: (key, "func" | "data", v)}"""
+
     def __init__(self, path):
-        self.path = path
-        d = self.data = open(path, "rb").read()
-        if d[:4] != b"\x7fELF" or d[4] != 1 or d[5] != 1:
-            sys.exit(f"{path}: not a 32-bit little-endian ELF")
-        (shoff,) = struct.unpack_from("<I", d, 0x20)
-        shentsize, shnum, shstrndx = struct.unpack_from("<3H", d, 0x2E)
-        self.sections = []
-        for i in range(shnum):
-            f = struct.unpack_from("<10I", d, shoff + i * shentsize)
-            self.sections.append(dict(zip(
-                ("name", "type", "flags", "addr", "offset", "size", "link",
-                 "info", "align", "entsize"), f)))
-        strtab = self.sections[shstrndx]
-        for s in self.sections:
-            s["name"] = self._str(strtab, s["name"])
-        self.symbols = []
-        for s in self.sections:
-            if s["type"] != SHT_SYMTAB:
-                continue
-            names = self.sections[s["link"]]
-            for off in range(s["offset"], s["offset"] + s["size"], 16):
-                name, value, size, info, _other, shndx = struct.unpack_from(
-                    "<3I2BH", d, off)
-                self.symbols.append(dict(name=self._str(names, name),
-                                         value=value, size=size,
-                                         bind=info >> 4, type=info & 15,
-                                         shndx=shndx))
+        lines = read_text(path).splitlines()
+        head = re.fullmatch(r"kwkeys 1 cpu=(\S+) tagalg=(\d+)", lines[0] if lines else "")
+        if not head:
+            raise Fail(f"{path}: not a key file of version 1")
+        self.path, self.cpu, self.tagalg, self.names = path, head[1], int(head[2]), {}
+        for n, line in enumerate(lines[1:], 2):
+            line = line.split("#")[0].strip()
+            f = re.fullmatch(r"([0-9a-f]{8}) (func|data) ([A-Za-z_]\w*)(?: v=(\d+))?", line, re.ASCII)
+            if f:
+                self.names[f[3]] = (int(f[1], 16), f[2], int(f[4] or 0))
+            elif line:
+                raise Fail(f"{path}:{n}: malformed line")
 
-    def _str(self, sec, off):
-        start = sec["offset"] + off
-        return self.data[start:self.data.index(b"\0", start)].decode()
+    def need_cpu(self, cpu):
+        if self.cpu != cpu:
+            raise Fail(f"{self.path}: made for CPU kind {self.cpu}, not {cpu}")
 
-    def symbol(self, name):
-        for s in self.symbols:
-            if s["name"] == name and s["shndx"] != SHN_UNDEF:
-                return s
+
+def compare_keys(old, new):
+    """-> [(problem text, name)]; a changed key is accepted if the manifest line got a higher v=."""
+    if old.cpu != new.cpu or old.tagalg != new.tagalg:
+        raise Fail(f"{old.path}: cpu={old.cpu} tagalg={old.tagalg}, but {new.path} has cpu={new.cpu} "
+                   f"tagalg={new.tagalg}: not comparable")
+    out = [("removed", n) for n in sorted(old.names) if n not in new.names]
+    changed = [n for n in sorted(old.names) if n in new.names and old.names[n][0] != new.names[n][0]]
+    if changed and len(changed) == len([n for n in old.names if n in new.names]) > 8:
+        warn(f"every key differs from {old.path}: has the compiler's dump format changed?")
+    return out + [("changed", n) for n in changed if new.names[n][2] <= old.names[n][2]]
+
+
+# ---- manifests -------------------------------------------------------------------------------------------
+class Export:
+    def __init__(self, name, target, where):
+        self.name, self.target, self.where = name, target, where
+        self.kind, self.nodecl, self.v, self.uses, self.consts = "func", False, 0, [], []
+
+
+class Manifests:
+    IDENT = re.compile(r"[A-Za-z_]\w*\Z", re.ASCII)
+
+    def __init__(self, paths):
+        self.exports, self.opaque, self.nofollow, self.files, self.alias_headers = [], set(), set(), [], []
+        self.lines = {}                         # header or constant: (manifest, line) that names it first
+        seen = {}
+        for path in paths:
+            headers, consts, mine = [], [], []
+            for n, line in enumerate(read_text(path).split("\n"), 1):
+                w = line.split("#")[0].replace("=", " = ").split()
+                where = f"{path}:{n}"
+                if not w:
+                    continue
+                if w[0] == "include" and len(w) == 2:
+                    headers.append(w[1])
+                    self.lines.setdefault(w[1], (path, n))
+                elif w[0] in ("opaque", "nofollow") and len(w) > 1 and w[1] != "=":
+                    (self.opaque if w[0] == "opaque" else self.nofollow).update(w[1:])
+                elif w[0] == "const" and len(w) > 1 and w[1] != "=":
+                    self.identifiers(w[1:], where)
+                    consts.extend(w[1:])
+                    for name in w[1:]:
+                        self.lines.setdefault(name, (path, n))
+                else:
+                    mine.append(self.export(w, where))
+                    if mine[-1].name in seen:
+                        raise Fail(f"{where}: {mine[-1].name} is exported already ({seen[mine[-1].name]})")
+                    seen[mine[-1].name] = where
+            for e in mine:
+                e.consts = consts
+            self.exports += mine
+            self.files.append((path, headers, consts))
+            if any(e.name != e.target and not e.nodecl for e in mine):
+                self.alias_headers += [h for h in headers if h not in self.alias_headers]
+
+    def identifiers(self, names, where):
+        for name in names:
+            if not self.IDENT.match(name):
+                raise Fail(f"{where}: '{name}' is not a C identifier")
+
+    def export(self, w, where):
+        e = Export(w[0], w[0], where)
+        w = w[1:]
+        if len(w) > 1 and w[0] == "=" and not (len(w) > 2 and w[2] == "="):
+            e.target, w = w[1], w[2:]
+        while w:
+            if len(w) > 2 and w[1] == "=" and w[0] == "v" and w[2].isdigit():
+                e.v, w = int(w[2]), w[3:]
+            elif len(w) > 2 and w[1] == "=" and w[0] == "uses":
+                e.uses, w = w[2].split(","), w[3:]
+            elif w[0] == "data":
+                e.kind, w = "data", w[1:]
+            elif w[0] == "nodecl":
+                e.nodecl, w = True, w[1:]
+            else:
+                raise Fail(f"{where}: unknown word '{w[0]}'")
+        self.identifiers((e.name, e.target, *e.uses), where)
+        return e
+
+
+# ---- ABI text from GCC's -fdump-go-spec ------------------------------------------------------------------
+class Dump:
+    TOKEN = re.compile(r"\s*(\.\.\.interface\{\}|[A-Za-z_][A-Za-z0-9_.\-]*|\d+|[*\[\]{}(),;+])")
+    BASE = re.compile(r"(u?int(8|16|32|64)?|uintptr|float(32|64)|complex(64|128)|bool|byte)\Z")
+
+    def __init__(self, text, opaque=(), blind=(), nofollow=()):
+        self.types, self.funcs, self.vars, self.sizes, self.consts = {}, {}, {}, {}, {}
+        self.opaque, self.blind, self.blind_seen, self.trees = set(opaque), set(blind), set(), {}
+        self.nofollow, self.links, self.found, self.unsaid = set(nofollow), {}, set(), set()
+        for line in text.splitlines():
+            m = re.match(r'(// )?func _(\w+) (\(.*?)(?: __asm__\("(\w+)"\))?$', line)
+            if m and m[1]:
+                self.unsaid.add(m[4] or m[2])   # commented out: GCC cannot express one of its types
+            elif m:
+                self.funcs[m[4] or m[2]] = "func" + m[3]
+            elif line.startswith("// var _"):
+                self.unsaid.add(line[8:].split(" ", 1)[0])
+            elif line.startswith("type _"):
+                name, self.types[name] = line[6:].split(" ", 1)[0], line[6:].split(" ", 1)[1]
+            elif line.startswith("var _"):
+                name, self.vars[name] = line[5:].split(" ", 1)[0], line[5:].split(" ", 1)[1]
+            elif line.startswith("const _sizeof_"):
+                name, value = line[14:].split(" = ")
+                self.sizes[name] = int(value)
+            elif line.startswith("const _kwabi_c"):
+                name, value = line[7:].split(" = ", 1)
+                self.consts[name] = value
+
+    def parse(self, text):
+        """TYPE text -> tree: ("base", b) ("named", N) ("ptr", t) ("array", n, t) ("struct", [(f, t)])
+        ("func", [t], t | None)"""
+        if text not in self.trees:
+            tok = self.TOKEN.findall(text)
+            if "".join(tok) != text.replace(" ", ""):
+                raise Fail(f"cannot read '{text[:60]}'")
+            tok.append(None)
+            try:
+                tree = self._type(tok)
+            except (IndexError, TypeError, ValueError):     # the text ended early
+                tree = None
+            if tree is None or tok != [None]:
+                raise Fail(f"cannot read '{text[:60]}'")
+            self.trees[text] = tree
+        return self.trees[text]
+
+    def _type(self, tok):
+        t = tok.pop(0)
+        if t == "*":
+            return "ptr", self._type(tok)
+        if t == "[":
+            n = 0
+            while tok[0] != "]":
+                x = tok.pop(0)
+                n += int(x) if x != "+" else 0
+            tok.pop(0)
+            return "array", n, self._type(tok)
+        if t == "struct" and tok[0] == "{":
+            tok.pop(0)
+            fields = []
+            while tok[0] != "}":
+                name = tok.pop(0)
+                fields.append((name, self._type(tok)))
+                if tok.pop(0) != ";":
+                    raise Fail("';' expected in a struct")
+            tok.pop(0)
+            return "struct", fields
+        if t == "func" and tok[0] == "(":
+            tok.pop(0)
+            params = []
+            while tok[0] != ")":
+                params.append(("base", "...") if tok[0] == "...interface{}" and tok.pop(0) else self._type(tok))
+                if tok[0] == ",":
+                    tok.pop(0)
+            tok.pop(0)
+            return "func", params, None if tok[0] in (None, ";", ",", ")", "}") else self._type(tok)
+        if t and t[0] == "_" and t[1:] in self.types:
+            return "named", t[1:]
+        if t and self.BASE.match(t):
+            return "base", t
+        raise Fail(f"a type that the dump cannot express ('{t}')")
+
+    def resolve(self, t):
+        """Follow typedefs of typedefs: -> (last name or None, tree)."""
+        name = None
+        while t[0] == "named":
+            name, t = t[1], self.parse(self.types[t[1]])
+        return name, t
+
+    def op_table(self, t):
+        """A named struct whose members are all function pointers."""
+        name, s = self.resolve(t)
+
+        def fn(m):
+            m = self.resolve(m)[1]
+            return m[0] == "func" or m[0] == "ptr" and fn(m[1])
+        return name is not None and s[0] == "struct" and bool(s[1]) and all(fn(m) for _, m in s[1])
+
+    def canon(self, t, direct, stack=()):
+        kind = t[0]
+        if kind == "base":
+            return t[1]
+        if kind == "ptr":
+            u = t[1]
+            if direct or u[0] != "named":
+                return "*" + self.canon(u, direct, stack)
+            if self.op_table(u) and not self.opaque & {u[1], self.resolve(u)[0]} and \
+                    self.resolve(u)[0] not in stack:
+                return "*" + self.canon(u, True, stack)
+            name, tree = self.resolve(u)
+            if tree[0] == "struct" and tree[1] and not {u[1], name} & (self.opaque | self.nofollow | set(stack)):
+                self.found.add(name)            # a link to a complete struct: this text does not cover it
+            return "*" + u[1]
+        if kind == "array":
+            return f"[{t[1]}]" + self.canon(t[2], direct, stack)
+        if kind == "func":
+            return "func(" + ",".join(self.canon(p, True, stack) for p in t[1]) + ")" + \
+                (self.canon(t[2], True, stack) if t[2] else "")
+        if kind == "struct":
+            return "{" + "".join(f"{n} {self.canon(m, False, stack)};" for n, m in t[1]) + "}"
+        name = t[1]
+        if name in self.opaque or name in stack:
+            return name
+        if name in self.blind:
+            self.blind_seen.add(name)
+        tree = self.parse(self.types[name])
+        if tree[0] == "struct":
+            return f"{name}{self.canon(tree, False, stack + (name,))}#{self.sizes.get(name, '?')}"
+        return self.canon(tree, direct, stack + (name,))
+
+    def text(self, e):
+        """Canonical text of an export: its module-facing declaration, then the types of uses=."""
+        table = self.vars if e.kind == "data" else self.funcs
+        other = self.funcs if e.kind == "data" else self.vars
+        try:
+            if e.name not in table:
+                raise Fail(f"{e.name} is declared as a {'function' if e.kind == 'data' else 'variable'}"
+                           if e.name in other else
+                           f"GCC cannot describe a type in the declaration of {e.name} (a struct with an "
+                           "alignment attribute, or a typedef of a function type): change the type"
+                           if e.name in self.unsaid else f"no included header declares {e.name}")
+            self.found = set()
+            text = self.canon(self.parse(table[e.name]), e.kind == "func")
+            for u in e.uses:
+                if u not in self.types:
+                    raise Fail(f"no included header defines the type {u}")
+                text += ";" + self.canon(("named", u), True)
+            for name in self.found - {self.resolve(("named", u))[0] for u in e.uses}:
+                self.links.setdefault(name, e.name)
+        except Fail as x:
+            raise Fail(f"{e.where}: {x}; or mark the export nodecl") from None
+        return ("var " if e.kind == "data" else "") + text
+
+
+def blind_types(source):
+    """Names of the types in preprocessed C whose definition holds a union or a bit-field: the dump shows
+    neither. -> set of struct / union tags and typedef names"""
+    source = re.sub(r"__attribute__\s*\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)", "",
+                    re.sub(r"(?m)^#.*$", "", source))
+    tok = re.findall(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_]\w*|\d[\w.]*|\S', source)
+    blind, frames = set(), []                   # frame: [is struct or union, tag, blind, paren depth]
+    for i, t in enumerate(tok):
+        if t == "{":
+            j, tag = i - 1, None
+            if tok[j] not in ("struct", "union"):
+                j, tag = i - 2, tok[i - 1]
+            is_type = tok[j] in ("struct", "union")
+            frames.append([is_type, tag if is_type else None, is_type and tok[j] == "union", 0])
+        elif t == "}" and frames:
+            is_type, tag, bad, _ = frames.pop()
+            if is_type and bad:
+                if tag:
+                    blind.add(tag)
+                elif not frames:                # typedef struct { ... } name, *name2;
+                    blind.update(n for n in tok[i + 1:tok.index(";", i)] if re.match(r"[A-Za-z_]", n))
+                if frames:                      # the struct around it is blind, too
+                    frames[-1][2] = True
+        elif frames and frames[-1][0]:
+            f = frames[-1]
+            f[3] += (t in ("(", "[")) - (t in (")", "]"))
+            if f[3] == 0 and t in (":", "union"):
+                f[2] = True
+    return blind
+
+
+# ---- exports ---------------------------------------------------------------------------------------------
+def compiler(*cmd):
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+
+
+def probe(man, args, cflags):
+    """Compile the headers of the manifests with the image's own compiler line -> Dump"""
+    base = os.path.join(os.path.dirname(os.path.abspath(args.output)), "kwabi_probe")
+    consts = list(dict.fromkeys(c for _, _, cs in man.files for c in cs))
+    headers = list(dict.fromkeys(h for _, hs, _ in man.files for h in hs))
+
+    def at(name):                               # the compiler reports errors for the line of the manifest
+        path, n = man.lines[name]
+        return '#line {} "{}"'.format(n, path.replace("\\", "\\\\").replace('"', '\\"'))
+
+    lines = ["/* generated by kwmod.py exports */"]
+    for h in headers:
+        lines += [at(h), f'#include "{h}"']
+    if consts:
+        lines += ["enum {"]
+        for i, c in enumerate(consts):
+            lines += [at(c), f"    kwabi_c{i} = ({c}),"]
+        lines += ["};"]
+    write_if_changed(base + ".c", "\n".join(lines) + "\n")
+    cc = [args.cc, *cflags, "-fno-lto", "-w", "-x", "c"]
+    dep = ["-MD", "-MF", args.depfile, "-MQ", args.output] if args.depfile else []
+    for extra in (["-S", "-o", base + ".s", f"-fdump-go-spec={base}.go", *dep], ["-E", "-P", "-o", base + ".i"]):
+        r = compiler(*cc, *extra, base + ".c")
+        if r.returncode:
+            raise Fail(f"{base}.c: the probe does not compile:\n{r.stderr.strip()}")
+    if args.sdk_include:
+        sdk_headers(args, cflags, os.path.realpath(base + ".c"))
+    try:
+        dump = Dump(read_text(base + ".go"), man.opaque, blind_types(read_text(base + ".i")), man.nofollow)
+    except (IndexError, ValueError) as x:
+        raise Fail(f"{base}.go: cannot read the type dump of this compiler ({x})") from None
+    for i, c in enumerate(consts):
+        if not re.fullmatch(r"-?(\d+|0x[0-9a-fA-F]+)", dump.consts.get(f"kwabi_c{i}", "")):
+            raise Fail("{}:{}: {} is not an integer constant".format(*man.lines[c], c))
+        dump.consts[c] = int(dump.consts[f"kwabi_c{i}"], 0)
+    return dump
+
+
+def sdk_headers(args, cflags, probe_file):
+    """Copy every header that the probe read through an include directory of the image to
+    --sdk-include/<its path below that directory>: the SDK then holds what the headers of the manifests
+    include, public or not. Headers of the compiler stay out, and so does everything below a directory of
+    --sdk-skip (what the build copies itself; chip and board headers, which no key covers)."""
+    roots = []
+    for a, b in zip(cflags, cflags[1:] + [""]):
+        if a in ("-I", "-isystem", "-iquote"):
+            roots.append(os.path.realpath(b))
+        elif a.startswith("-I"):
+            roots.append(os.path.realpath(a[2:]))
+    skip = tuple(os.path.realpath(d) + os.sep for d in args.sdk_skip or ())
+    deps = re.findall(r"(?:\\.|\S)+", re.split(r":\s", read_text(args.depfile), maxsplit=1)[1].replace("\\\n", " "))
+    for path in sorted({os.path.realpath(re.sub(r"\\([ #])", r"\1", d).replace("$$", "$")) for d in deps} - {probe_file}):
+        for root in roots if not path.startswith(skip) else ():
+            if path.startswith(root + os.sep):          # under every root: the name used is not known
+                to = os.path.join(args.sdk_include, os.path.relpath(path, root))
+                data = read(path)
+                if not os.path.exists(to) or read(to) != data:
+                    os.makedirs(os.path.dirname(to), exist_ok=True)
+                    write(to, data)
+
+
+def check_libgcc(man, path):
+    """A libgcc member that is exported in part would be linked into a module next to its own imports."""
+    names = {e.name: e for e in man.exports}
+    for member, elf in read_archive(path):
+        at = {}                                  # strong global definitions by address: aliases are one function
+        for y in elf.symbols:
+            if y.bind == 1 and y.shndx not in (SHN_UNDEF, SHN_ABS) and y.name:
+                at.setdefault((y.shndx, y.value), []).append(y.name)
+        have = [n for group in at.values() for n in group if n in names]
+        lack = [group[0] for group in at.values() if not any(n in names for n in group)]
+        if have and lack:
+            raise Fail(f"{names[have[0]].where}: {have[0]} is exported without {', '.join(sorted(lack))} "
+                       f"(same libgcc member {member}): export both or neither")
+
+
+def cmd_exports(args):
+    man = Manifests(args.manifest)
+    cflags = [a for a in read_text(args.cflags_file).splitlines() if a] if args.cflags_file else []
+    dump = None if args.no_digest else probe(man, args, cflags)
+    tags, by_key = {}, {}
+    for e in man.exports:
+        text = dump.text(e) if dump and not e.nodecl else ""
+        consts = "".join(f"{c}={dump.consts[c]}," for c in e.consts) if dump else ""
+        tags[e.name] = f"v={e.v};{e.kind};{text};{consts}"
+        e.key = id32(f"{e.name}\0{tags[e.name]}".encode()) | 1
+        if e.key == 1 or e.key in by_key:
+            raise Fail(f"{e.where}: {e.name} has the key of {by_key.get(e.key, 'no symbol')}: "
+                       f"add v={e.v + 1} to one of them")
+        by_key[e.key] = e.name
+    libgcc = args.libgcc
+    if not libgcc and args.cc:
+        r = compiler(args.cc, *cflags, "-print-libgcc-file-name")
+        libgcc = r.stdout.strip()
+        if r.returncode or not libgcc:
+            raise Fail(f"{args.cc} does not name its libgcc: {r.stderr.strip()}")
+    if libgcc:
+        check_libgcc(man, libgcc)
+    for name in sorted(dump.blind_seen) if dump else ():
+        print(f"abi-blind: {name}")
+    for name in sorted(dump.links) if dump else ():
+        print(f"abi-link: {name} (a pointer member leads to it; first in the declaration of {dump.links[name]})")
+    write_if_changed(args.keys, f"kwkeys 1 cpu={args.cpu} tagalg={TAGALG if dump else 0}\n" + "".join(
+        f"{e.key:08x} {e.kind} {e.name}{f' v={e.v}' if e.v else ''}\n"
+        for e in sorted(man.exports, key=lambda e: e.name)))
+    if args.depfile and not dump:
+        write(args.depfile, re.sub(r"([ #])", r"\\\1", args.output.replace("$", "$$")) + ":\n")
+    if args.abi_text:
+        write_if_changed(args.abi_text, "".join(f"{e.name} {e.key:08x} {tags[e.name]}\n"
+                                                for e in sorted(man.exports, key=lambda e: e.name)))
+    if args.baseline:
+        problems = compare_keys(Keys(args.baseline), Keys(args.keys))
+        for what, name in problems:
+            print(f"kwmod: {args.baseline}: {what}: {name}", file=sys.stderr)
+        if problems and args.strict:
+            raise Fail(f"{args.baseline}: {len(problems)} exports break modules in the field: raise v= in the "
+                       "manifest, or replace the baseline on purpose")
+    write_table(man, args)
+    print(f"exports: {len(man.exports)} symbols, {8 * max(1, len(man.exports)) + 4} bytes of table")
+
+
+def write_table(man, args):
+    out = ["/* Generated by kwmod.py exports from: " + " ".join(os.path.basename(p) for p, _, _ in man.files) +
+           ". Do not edit. */", '#include "kw/kw_export.h"']
+    out += [f'#include "{h}"' for h in man.alias_headers]
+    out += ["#define KW_EXP_STR2(x) #x", "#define KW_EXP_STR(x) KW_EXP_STR2(x)", "#define KW_EXP(n, sym) \\",
+            "    extern const char kw_exp_##n[] __asm__(KW_EXP_STR(__USER_LABEL_PREFIX__) sym)", ""]
+    out += [f'_Static_assert(__builtin_types_compatible_p(__typeof__({e.name}), __typeof__({e.target})),\n'
+            f'               "export {e.name}: prototype differs from {e.target}");'
+            for e in man.exports if e.name != e.target and not e.nodecl]
+    order = sorted(man.exports, key=lambda e: e.key)
+    out += [f'KW_EXP({n}, "{e.target}");' for n, e in enumerate(order)]
+    out += ["", "const kw_export_t kw_export_table[] = {"]
+    out += [f"    {{ 0x{e.key:08x}u, kw_exp_{n} }},      /* {e.name}" +
+            (f" = {e.target}" if e.target != e.name else "") + " */" for n, e in enumerate(order)]
+    out += [] if order else ["    { 0u, 0 }                         /* C has no empty arrays */"]
+    out += ["};", f"const uint32_t kw_export_count = {len(order)}u;", ""]
+    write(args.output, "\n".join(out))          # always: a build tool compares its time stamp
+
+
+# ---- stubs -----------------------------------------------------------------------------------------------
+class Use:
+    def __init__(self):
+        self.weak, self.branch, self.used, self.slot = True, False, False, False
+
+
+def scan(elf, cpu, defined, und):
+    """Add what one object defines and leaves undefined; -> names it refers to strongly"""
+    machine = KINDS[cpu][1]
+    if elf.machine != machine or elf.type != ET_REL:
+        raise Fail(f"{elf.path}: not an object for {cpu}")
+    classes, branch, used, strong = RELOC[machine], set(), set(), set()
+    for sec, _, rtype, sym, _ in elf.relocations():
+        if sec.flags & SHF_ALLOC:
+            used.add(sym.name)
+            if classes.get(rtype) == "branch":
+                branch.add(sym.name)
+    for y in elf.symbols:
+        if not y.name or y.bind == 0:
+            continue
+        if not re.fullmatch(r"[A-Za-z_.$][\w.$]*", y.name, re.ASCII):       # it may go into the assembly file
+            raise Fail(f"{elf.path}: {y.name!r} is not a name that an assembler accepts")
+        if y.shndx != SHN_UNDEF:
+            defined.add(y.name)
+            continue
+        via_slot = y.name.startswith("__kwi_")
+        u = und.setdefault(y.name[6:] if via_slot else y.name, Use())
+        u.weak &= y.bind == 2
+        u.branch |= not via_slot and y.name in branch
+        u.used |= via_slot or y.name in used
+        u.slot |= via_slot
+        if y.bind != 2 and y.name in used:
+            strong.add(y.name)
+    return strong
+
+
+def cmd_stubs(args):
+    keys = Keys(args.keys)
+    keys.need_cpu(args.cpu)
+    veneer = KINDS[args.cpu][2]
+    if not veneer:
+        raise Fail(f"modules cannot be built for {args.cpu}")
+    defined, und, todo = set(), {}, set()
+    for path in args.object:
+        todo |= scan(Elf(path), args.cpu, defined, und)
+    if args.libgcc:                 # what the linker will take from libgcc may use exported helpers, too
+        members = read_archive(args.libgcc)
+        index = {}
+        for n, (_, elf) in enumerate(members):
+            for y in elf.symbols:
+                if y.bind and y.shndx != SHN_UNDEF:
+                    index.setdefault(y.name, n)
+        taken = set()
+        while todo:
+            name = todo.pop()
+            if name not in keys.names and name not in defined and index.get(name, -1) not in taken | {-1}:
+                taken.add(index[name])
+                todo |= scan(members[index[name]][1], args.cpu, defined, und)
+    calls, slots, parked = [], [], []
+    for name in sorted(set(und) - defined):
+        u = und[name]
+        if name not in keys.names:
+            if u.weak and u.used:
+                warn(f"weak reference to '{name}', which {keys.path} does not have: always absent")
+                keys.names[name] = (1, "func" if u.branch else "data", 0)
+            elif u.slot:
+                raise Fail(f"{name} is not exported by this firmware ({keys.path})")
+            else:
+                continue            # from libgcc, or "undefined reference" at the link
+        key, kind, _ = keys.names[name]
+        if u.branch and kind == "data":
+            raise Fail(f"{name} is exported as data but called as a function")
+        (calls if u.branch else slots if u.used else parked).append((name, key & ~1 if u.weak else key))
+    write_if_changed(args.output, stub_text(veneer, calls, slots, parked))
+    print(f"stubs: {len(calls)} veneers, {len(slots)} slots")
+
+
+def stub_text(veneer, calls, slots, parked):
+    arm = veneer != "rv32"
+    fn, at = ("%function", "%progbits") if arm else ("@function", "@progbits")
+    out = ["/* generated by kwmod.py stubs: do not edit */"]
+    out += ["\t.syntax unified", "\t.thumb"] if arm else ["\t.option norelax", "\t.option norvc"]
+    out += [f'\t.section .kwm.imp, "ax", {at}']
+    for i, (name, key) in enumerate(calls):
+        tail = i // VENEERS_PER_TAIL
+        if veneer == "v6m" and i % VENEERS_PER_TAIL == 0:
+            out += ["\t.balign 4", "\t.thumb_func", f"__kwm_tail{tail}:", "\tpush\t{r0, r1}", "\tmov\tr0, ip",
+                    "\tldr\tr0, [r0]", "\tstr\tr0, [sp, #4]", "\tpop\t{r0, pc}"]
+        out += ["\t.balign 4", f"\t.global {name}"] + ["\t.thumb_func"] * arm + [f"\t.type {name}, {fn}", f"{name}:"]
+        out += {"v6m": ["\tmov\tip, pc", f"\tb\t__kwm_tail{tail}"], "v7m": ["\tldr.w\tpc, [pc]"],
+                "rv32": [f"1:\tauipc\tt1, %pcrel_hi(__kwi_{name})", "\tlw\tt1, %pcrel_lo(1b)(t1)", "\tjr\tt1",
+                         "\t.balign 4"]}[veneer]
+        out += [f"\t.global __kwi_{name}", f"__kwi_{name}:", f"\t.word 0x{key:08x}"]
+    for name, key in slots:
+        out += ["\t.balign 4", f"\t.global {name}", f"\t.global __kwi_{name}", f"{name}:", f"__kwi_{name}:",
+                f"\t.word 0x{key:08x}"]
+    for name, _ in parked:                      # mentioned by the compiler, used by nothing
+        out += [f"\t.global {name}", f"\t.set {name}, 0"]
+    return "\n".join(out) + "\n"
+
+
+# ---- pack ------------------------------------------------------------------------------------------------
+def check_target(elf, cpu):
+    number, machine, _, (mask, value), tags = KINDS[cpu]
+    if elf.machine != machine or elf.type != 2:
+        raise Fail(f"{elf.path}: not a linked module for {cpu}")
+    if elf.flags & mask != value:
+        raise Fail(f"{elf.path}: ELF flags 0x{elf.flags:x} do not fit {cpu} (float ABI)")
+    have = elf.attributes() or {}
+    for tag, want in tags.items():
+        if want is None and have.get(tag, 0) or want is not None and have.get(tag) not in want:
+            raise Fail(f"{elf.path}: compiled for another CPU than {cpu} (build attribute {tag} = {have.get(tag)})")
+    return number
+
+
+def cmd_pack(args):
+    if not KINDS[args.cpu][1]:
+        raise Fail(f"modules cannot be built for {args.cpu}")
+    elf = Elf(args.elf)
+    cpu = check_target(elf, args.cpu)
+
+    def fail(text):
+        return Fail(f"{args.elf}: {text}")
+
+    alloc = [s for s in elf.sections if s.flags & SHF_ALLOC and s.size]
+    loaded = [s for s in alloc if s.type != SHT_NOBITS]
+    zeroed = [s for s in alloc if s.type == SHT_NOBITS]
+    if not any(s.addr == 0 for s in loaded):
+        raise fail("the image does not start at address 0")
+    image_size = (max(s.addr + s.size for s in loaded) + 3) & ~3
+    if any(s.addr < image_size for s in zeroed):
+        raise fail("a zero-filled section lies inside the image")
+    align = max([8] + [s.align for s in alloc])
+    if align not in (8, 16, 32):
+        raise fail(f"alignment {align} is not supported (at most 32)")
+    bss_size = ((max([image_size] + [s.addr + s.size for s in zeroed]) + 3) & ~3) - image_size
+    if image_size > MAX_IMAGE or bss_size > MAX_BSS:
+        raise fail(f"image {image_size} bytes, bss {bss_size} bytes: more than {MAX_IMAGE} or {MAX_BSS}")
+    text_size = elf.symbol("__kwm_text_end")
+    if text_size is None or text_size & 3 or text_size > image_size:
+        raise fail("not linked with kwmod.ld")
+    image = bytearray(image_size)
+    for s in loaded:
+        image[s.addr:s.addr + s.size] = elf.contents(s)
+    slot = {y.name[6:]: y.value for y in elf.symbols if y.name.startswith("__kwi_")}
+    for name in slot:
+        if slot[name] & 3 or slot[name] + 4 > text_size:
+            raise fail(f"the slot of import '{name}' is not a word of the text part")
+        if not struct.unpack_from("<I", image, slot[name])[0]:
+            warn(f"{args.elf}: weak import '{name}' is in no key file: always absent")
+    base, site = relocate(elf, image, slot, image_size, fail)
+    units = [off // 4 for off in base]
+    for name in sorted(slot, key=slot.get):
+        units.append(0x8000 | slot[name] // 4)
+        units += [off // 4 for off in sorted(site[name])]
+    if len(units) != len({u & 0x7FFF for u in units}):
+        raise fail("a word has two fix-ups")
+    if len(units) > 0xFFFF:
+        raise fail("more than 65,535 fix-ups")
+    name, version, mtype, prio, stack, entry, exit_ = describe(elf, args, slot, text_size, fail)
+    body = HEADER.pack(b"KW", ABI, cpu, image_size // 4, text_size // 4, bss_size // 4, len(units), entry // 2,
+                       exit_, stack // 4, mtype, prio, version, align.bit_length() - 1, 0)
+    body += name.ljust(16, b"\0") + image + struct.pack(f"<{len(units)}H", *units)
+    write(args.output, body + struct.pack("<I", zlib.crc32(body)))
+    print(f"{args.output}: {len(body) + 4} bytes, image {image_size} (text {text_size}), bss {bss_size}, "
+          f"{len(slot)} imports, {len(units)} fix-ups")
+
+
+def relocate(elf, image, slot, image_size, fail):
+    """Classify every relocation record of a loaded section -> (offsets of internal address words, ascending;
+    {import: [offsets of the words that hold its address]}); the words of the latter become the addend."""
+    base, site, classes = set(), {n: [] for n in slot}, RELOC[elf.machine]
+    kind_ok = SHT_REL if elf.machine == EM_ARM else SHT_RELA
+    if any(s.type in (SHT_REL, SHT_RELA) and s.type != kind_ok for s in elf.sections):
+        raise fail("relocation records of the wrong form (REL / RELA)")
+    for sec, off, rtype, sym, addend in elf.relocations():
+        cls = classes.get(rtype, "refused")
+        if not sec.flags & SHF_ALLOC or cls in ("none", "low"):
+            continue
+        target = sym.name or (elf.sections[sym.shndx].name if sym.shndx < len(elf.sections) else "")
+        where = f"{sec.name}+0x{off - sec.addr:x}, symbol '{target}'"
+        if cls == "refused":
+            raise fail(f"unsupported relocation type {rtype} at {where}: {REFUSED[elf.machine]}")
+        if sym.shndx in (SHN_UNDEF, SHN_ABS):
+            raise fail(f"reference to something outside the module at {where}")
+        if cls == "branch":
+            continue
+        if cls == "pcrel":
+            if sym.name in slot:
+                raise fail(f"address of an import formed by code at {where}: use KW_IMPORT_ADDR() for a "
+                           "function, KW_IMPORT_DATA() and KW_DATA() for a variable")
+            continue
+        if off & 3 or off + 4 > image_size:
+            raise fail(f"address word that is not aligned, or outside the image, at {where}")
+        word, = struct.unpack_from("<I", image, off)
+        if sym.name in slot:
+            if addend is None:              # REL: the linker has stored S + A, with the Thumb bit of a function
+                addend = (word & ~1) - (sym.value & ~1) if sym.type == 2 else word - sym.value
+            struct.pack_into("<I", image, off, addend & 0xFFFFFFFF)
+            site[sym.name].append(off)
+        else:
+            base.add(off)
+    return sorted(base), site
+
+
+def describe(elf, args, slot, text_size, fail):
+    """Name, entry points and so on, from .kwm.info or from the command line."""
+    given = [o for o in ("type", "name", "stack", "prio", "version") if getattr(args, o) is not None]
+    sec = next((s for s in elf.sections if s.name == ".kwm.info" and s.size), None)
+    if sec is None:
+        main = next((y for y in elf.symbols if y.name == "main" and y.shndx not in (SHN_UNDEF, SHN_ABS)), None)
+        if args.type != "app" or not args.name or args.stack is None:
+            raise fail("no KW_MODULE() or KW_APP(); a plain main() needs --type app --name NAME --stack BYTES")
+        if main is None:
+            raise fail("no main()")
+        name, version, mtype, stack = args.name.encode(), args.version or 0, 2, args.stack
+        prio, entry, exit_ = 0xFF if args.prio is None else args.prio, main.value & ~1, None
+    else:
+        if given:
+            raise fail(f"--{given[0]}: the module describes itself with KW_MODULE() or KW_APP()")
+        data = elf.contents(sec)
+        if len(data) != INFO.size:
+            raise fail("more than one KW_MODULE() or KW_APP()")
+        name, version, mtype, prio, stack, *given_fn = INFO.unpack(data)
+        name, fn = name.split(b"\0")[0] if name[15] == 0 else name, {}
+        for rsec, off, _, sym, addend in elf.relocations():
+            if rsec.index == sec.index:
+                at = off - sec.addr
+                if at not in (28, 32, 36) or sym.name in slot or sym.shndx in (SHN_UNDEF, SHN_ABS):
+                    raise fail("init(), exit() and main() must be functions of the module, not imports")
+                fn[at] = (struct.unpack_from("<I", data, at)[0] if addend is None else sym.value + addend) & ~1
+        if any(value and at not in fn for at, value in zip((28, 32, 36), given_fn)):
+            raise fail("init(), exit() and main() must be functions of the module, not numbers")
+        entry, exit_ = fn.get(28 if mtype == 1 else 36), fn.get(32) if mtype == 1 else None
+        if mtype == 1 and (prio or stack):
+            raise fail("a driver module has no stack and no priority")
+    if not re.fullmatch(rb"[\x21-\x7e]{1,15}", name):
+        raise fail("the module name needs 1 to 15 printable characters without blanks")
+    if mtype not in (1, 2) or entry is None:
+        raise fail("no init() or main()")
+    if mtype == 2 and (stack % 16 or not 256 <= stack <= 262128):
+        raise fail(f"stack size {stack}: a multiple of 16 from 256 to 262128 is needed")
+    if version > 0xFFFF or prio > 0xFF:
+        raise fail("version above 65535 or priority above 255")
+    for what, at in (("entry point", entry), ("exit()", exit_)):
+        if at is not None and not 0 <= at < text_size:
+            raise fail(f"{what} is not in the code of the module")
+    return name, version, mtype, prio, stack, entry, 0xFFFF if exit_ is None else exit_ // 2
+
+
+# ---- info, check, abidiff --------------------------------------------------------------------------------
+class Kwm:
+    """A module file. `fault`: why the loader would refuse it as damaged (KW_ENOEXEC), or None."""
+
+    def __init__(self, path):
+        d = self.data = read(path)
+        if d[:4] == b"KWM1":
+            raise Fail(f"{path}: a module file of the old format KWM1, which this tool and the loader of format {ABI} do "
+                       "not read: build the module again")
+        if len(d) < 44 or d[:2] != b"KW":
+            raise Fail(f"{path}: not a module file")
+        if d[2] != ABI:
+            raise Fail(f"{path}: a module file of format {d[2]}; this tool reads format {ABI}")
+        (_, self.abi, self.cpu, iw, tw, bw, nu, entry, exit_, sw, self.type, self.prio, self.version, self.align,
+         self.flags) = HEADER.unpack_from(d)
+        self.name = "".join(chr(c) if 0x20 < c < 0x7F else f"\\x{c:02x}" for c in d[24:40].split(b"\0")[0])
+        self.image, self.text, self.bss, self.stack = 4 * iw, 4 * tw, 4 * bw, 4 * sw
+        self.entry, self.exit = 2 * entry, None if exit_ == 0xFFFF else 2 * exit_
+        self.base, self.imports = [], []            # imports: [slot offset, key, [site offsets]]
+        self.fault = self.judge(44 + self.image + 2 * nu)
+        for u in struct.unpack_from(f"<{nu}H", d, 40 + self.image) if not self.fault else ():
+            off = 4 * (u & 0x7FFF)
+            if off >= self.image:
+                self.fault = "a fix-up outside the image"
+                break
+            word = struct.unpack_from("<I", d, 40 + off)[0]
+            if u & 0x8000:
+                self.imports.append((off, word, []))
+            else:
+                (self.imports[-1][2] if self.imports else self.base).append((off, word))
+
+    def judge(self, size):
+        """The checks of the loader that need nothing but the file; the length and the CRC come first."""
+        if len(self.data) != size:
+            return f"damaged: {len(self.data)} bytes instead of {size}"
+        if zlib.crc32(self.data) != CRC_GOOD:
+            return "damaged: wrong CRC"
+        for wrong, text in (
+                (not 0 < self.image <= MAX_IMAGE or self.text > self.image, "size of the image or of its text"),
+                (self.type not in (1, 2), f"type {self.type}"),
+                (self.entry >= self.text, "entry point outside the text"),
+                (self.type == 1 and self.exit is not None and self.exit >= self.text, "exit() outside the text"),
+                (self.type == 2 and (self.stack % 16 or self.stack < 256), f"stack size {self.stack}"),
+                (self.align not in (3, 4, 5), f"alignment code {self.align}"),
+                (not self.data[24] or self.data[39], "module name")):
+            if wrong:
+                return f"malformed: {text}"
         return None
 
 
-def build_id(kernel):
-    """CRC of every global symbol's name and address: it changes whenever
-    anything a module could link against moves."""
-    items = sorted(f"{s['name']}:{s['value']:08x}" for s in kernel.symbols
-                   if s["bind"] in (1, 2) and s["shndx"] != SHN_UNDEF
-                   and s["name"] and s["name"] != BUILD_ID_SYMBOL)
-    return zlib.crc32("\n".join(items).encode()) & 0xFFFFFFFF
+def cmd_info(args):
+    m = Kwm(args.kwm)
+    names = {k: n for n, (k, _, _) in Keys(args.keys).names.items()} if args.keys else {}
+    kind = next((k for k, v in KINDS.items() if v[0] == m.cpu), "unknown")
+    print(f"{m.name}: {'driver' if m.type == 1 else 'program'}, version {m.version}, abi {m.abi}, "
+          f"cpu 0x{m.cpu:02x} ({kind}), flags {m.flags}, {m.fault or 'CRC and length ok'}")
+    print(f"  file {len(m.data)}  image {m.image} (text {m.text})  bss {m.bss}  align {1 << m.align}  stack {m.stack}"
+          f"  prio {m.prio}  entry 0x{m.entry:x}  exit {'none' if m.exit is None else hex(m.exit)}")
+    print(f"  {len(m.base)} internal address words: " + " ".join(f"0x{o:x}" for o, _ in m.base))
+    for off, key, sites in m.imports:
+        name = names.get(key | 1, "?") if key else "in no key file"
+        print(f"  import 0x{key | 1:08x} {name}{'' if key & 1 else ' (weak)'}: slot 0x{off:x}"
+              + (", address words " + " ".join(f"0x{o:x}+{w}" for o, w in sites) if sites else ""))
 
 
-def pack(mod_path, kernel_path, out_path):
-    mod, kernel = Elf(mod_path), Elf(kernel_path)
-    alloc = [s for s in mod.sections if s["flags"] & SHF_ALLOC and s["size"]]
-    loaded = [s for s in alloc if s["type"] != SHT_NOBITS]
-    zeroed = [s for s in alloc if s["type"] == SHT_NOBITS]
-    if not loaded:
-        sys.exit(f"{mod_path}: no code or data")
-    image_size = (max(s["addr"] + s["size"] for s in loaded) + 3) & ~3
-    mem_end = max(s["addr"] + s["size"] for s in alloc)
-    for s in zeroed:
-        if s["addr"] < image_size:
-            sys.exit(f"{mod_path}: {s['name']} is not after the loaded data")
-    mem_size = (max(mem_end, image_size) + 7) & ~7
-    if image_size > 0x40000:
-        sys.exit(f"{mod_path}: image larger than 256 KiB")
-
-    image = bytearray(image_size)
-    for s in loaded:
-        image[s["addr"]:s["addr"] + s["size"]] = \
-            mod.data[s["offset"]:s["offset"] + s["size"]]
-
-    relocs = set()
-    for rs in mod.sections:
-        if rs["type"] != SHT_REL:
-            continue
-        if not mod.sections[rs["info"]]["flags"] & SHF_ALLOC:
-            continue
-        for off in range(rs["offset"], rs["offset"] + rs["size"], 8):
-            r_offset, r_info = struct.unpack_from("<2I", mod.data, off)
-            rtype, sym = r_info & 0xFF, mod.symbols[r_info >> 8]
-            # Absolute = a kernel address (or an undefined weak): never moves.
-            external = sym["shndx"] in (SHN_ABS, SHN_UNDEF)
-            where = f"{mod_path}: {sym['name'] or '?'} at 0x{r_offset:x}"
-            if rtype in R_IGNORE:
-                continue
-            if rtype in R_ABS:
-                if external:
-                    continue
-                if r_offset & 3 or r_offset + 4 > image_size:
-                    sys.exit(f"{where}: unaligned or out-of-image address word")
-                relocs.add(r_offset // 4)
-            elif rtype in R_PCREL:
-                if external:
-                    sys.exit(f"{where}: direct branch to the kernel "
-                             f"({R_PCREL[rtype]}); compile with -mlong-calls")
-            else:
-                sys.exit(f"{where}: unsupported relocation type {rtype}; "
-                         "compile with -mlong-calls -mword-relocations")
-
-    info = mod.symbol("kwm_info")
-    if not info:
-        sys.exit(f"{mod_path}: no KW_MODULE()/KW_APP() declaration")
-    info_off = info["value"]
-    name = bytes(image[info_off:info_off + 16]).split(b"\0")[0].decode()
-
-    table = b"".join(struct.pack("<H", r) for r in sorted(relocs))
-    table += b"\0" * (-len(table) % 4)
-    total = HDR.size + image_size + len(table)
-    fields = [MAGIC, build_id(kernel), image_size, mem_size - image_size,
-              len(relocs), info_off, total, 0]
-    body = bytes(image) + table
-    fields[7] = zlib.crc32(HDR.pack(*fields) + body) & 0xFFFFFFFF
-    open(out_path, "wb").write(HDR.pack(*fields) + body)
-    print(f"{out_path}: '{name}' {total} bytes (image {image_size}, "
-          f"bss {mem_size - image_size}, {len(relocs)} relocations, "
-          f"kernel {fields[1]:08x})")
+def cmd_check(args):
+    m, keys, bad = Kwm(args.kwm), Keys(args.keys), []
+    number = KINDS.get(keys.cpu, (None,))[0]
+    if m.cpu != number or m.flags:
+        bad.append(f"abi {m.abi}, cpu 0x{m.cpu:02x}, flags {m.flags}: the firmware has abi {ABI}, cpu {keys.cpu}")
+    if m.fault:
+        bad.append(m.fault)
+    known = {k for k, _, _ in keys.names.values()}
+    bad += [f"import 0x{key:08x} is not exported" for _, key, _ in m.imports if key & 1 and key not in known]
+    for text in bad:
+        print(f"kwmod: {args.kwm}: {text}", file=sys.stderr)
+    if bad:
+        raise Fail(f"{args.kwm}: would not load")
+    print(f"{args.kwm}: ok")
 
 
-def show(path):
-    d = open(path, "rb").read()
-    magic, bid, image, bss, nrel, info_off, total, crc = HDR.unpack_from(d)
-    if magic != MAGIC:
-        sys.exit(f"{path}: not a .kwm file")
-    calc = zlib.crc32(d[:28] + b"\0\0\0\0" + d[32:]) & 0xFFFFFFFF
-    off = HDR.size + info_off
-    name = d[off:off + 16].split(b"\0")[0].decode()
-    version, mtype = struct.unpack_from("<IH", d, off + 16)
-    print(f"name       {name}\nversion    {version}\n"
-          f"type       {'driver' if mtype == 1 else 'app'}\n"
-          f"kernel id  {bid:08x}\nfile       {total} bytes\n"
-          f"image      {image} bytes\nbss        {bss} bytes\n"
-          f"relocs     {nrel}\ncrc        {'ok' if calc == crc else 'BAD'}")
+def cmd_abidiff(args):
+    problems = compare_keys(Keys(args.old), Keys(args.new))
+    for what, name in problems:
+        print(f"{what}: {name}")
+    if problems:
+        raise Fail(f"{args.new}: {len(problems)} exports break modules built against {args.old}")
 
 
-def main(argv):
-    if len(argv) == 3 and argv[1] == "buildid":
-        print(f"0x{build_id(Elf(argv[2])):08x}")
-    elif len(argv) == 6 and argv[1] == "pack" and argv[4] == "-o":
-        pack(argv[2], argv[3], argv[5])
-    elif len(argv) == 3 and argv[1] == "info":
-        show(argv[2])
-    else:
-        sys.exit(__doc__)
+# ---- command line ----------------------------------------------------------------------------------------
+def main():
+    ap = argparse.ArgumentParser(prog="kwmod.py", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    cpu = dict(required=True, choices=list(KINDS), metavar="KIND")
+    p = sub.add_parser("exports")
+    p.add_argument("--cpu", **cpu)
+    p.add_argument("-o", dest="output", required=True, metavar="TABLE.c")
+    p.add_argument("--keys", required=True)
+    p.add_argument("--abi-text")
+    p.add_argument("--depfile")
+    p.add_argument("--cc")
+    p.add_argument("--cflags-file")
+    p.add_argument("--no-digest", action="store_true")
+    p.add_argument("--libgcc")
+    p.add_argument("--sdk-include")
+    p.add_argument("--sdk-skip", action="append")
+    p.add_argument("--baseline")
+    p.add_argument("--strict", action="store_true")
+    p.add_argument("manifest", nargs="*")
+    p = sub.add_parser("stubs")
+    p.add_argument("--cpu", **cpu)
+    p.add_argument("--keys", required=True)
+    p.add_argument("--libgcc")
+    p.add_argument("-o", dest="output", required=True, metavar="STUBS.S")
+    p.add_argument("object", nargs="+")
+    p = sub.add_parser("pack")
+    p.add_argument("--cpu", **cpu)
+    p.add_argument("-o", dest="output", required=True, metavar="OUT.kwm")
+    p.add_argument("--type", choices=["app"])
+    p.add_argument("--name")
+    for o in ("--stack", "--prio", "--version"):
+        p.add_argument(o, type=int)
+    p.add_argument("elf")
+    p = sub.add_parser("info")
+    p.add_argument("--keys")
+    p.add_argument("kwm")
+    p = sub.add_parser("check")
+    p.add_argument("--keys", required=True)
+    p.add_argument("kwm")
+    p = sub.add_parser("abidiff")
+    p.add_argument("old")
+    p.add_argument("new")
+    args = ap.parse_args()
+    if args.cmd == "exports" and (args.no_digest == bool(args.cc) or bool(args.cc) != bool(args.cflags_file)):
+        ap.error("exports needs either --cc with --cflags-file, or --no-digest")
+    if args.cmd == "exports" and args.sdk_include and not (args.cc and args.depfile):
+        ap.error("--sdk-include needs --cc and --depfile")
+    try:
+        {"exports": cmd_exports, "stubs": cmd_stubs, "pack": cmd_pack, "info": cmd_info, "check": cmd_check,
+         "abidiff": cmd_abidiff}[args.cmd](args)
+    except (Fail, ElfError, OSError) as x:
+        print(f"kwmod: {x}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    sys.exit(main())

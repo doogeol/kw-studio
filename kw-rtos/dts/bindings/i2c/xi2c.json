@@ -1,0 +1,15 @@
+{
+  "doc": "PLACEHOLDER I2C controller: the real IP is not known",
+  "compatible": "kw,placeholder-i2c",
+  "driver": "xi2c",
+  "class": "i2c",
+  "bus": "i2c",
+  "sources": ["i2c/xi2c.c"],
+  "header": "i2c/xi2c.h",
+  "data": "struct xi2c_data",
+  "isr": true,
+  "fields": [
+    {"name": "res",    "type": "res"},
+    {"name": "bus_hz", "type": "u32", "prop": "clock-frequency", "default": 100000, "enum": [100000, 400000, 1000000]}
+  ]
+}

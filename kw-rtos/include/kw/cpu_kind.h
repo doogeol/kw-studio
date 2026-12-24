@@ -1,7 +1,8 @@
-/* CPU kinds: one byte, shared by the boot image header, the .kwm header and the build
+/* CPU kinds: one byte, shared by the header of a packed firmware image, the .kwm header and the build
  * (KW_CPU_KIND in kw_autoconf.h). An image or a module runs only on exactly its kind.
- * scripts/kwconf.py and scripts/kwmod.py read the rows: the first word of each comment is the
- * name that KW_CPU and --cpu take. cmake/kw_cpu.cmake holds the compiler flags of every row. */
+ * scripts/kwconf.py reads the rows: the first word of each comment is the name that KW_CPU and
+ * --cpu take. The table KINDS of scripts/kwmod.py repeats name and number, because that script is
+ * also shipped without the tree; its test compares them. cmake/kw_cpu.cmake holds the compiler flags of every row. */
 #ifndef KW_CPU_KIND_H
 #define KW_CPU_KIND_H
 

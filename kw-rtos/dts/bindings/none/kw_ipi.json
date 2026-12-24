@@ -1,0 +1,5 @@
+{
+  "doc": "registers and line of the inter-processor interrupt: used by the architecture and the SoC code",
+  "compatible": ["kw,emu-smp", "kw,placeholder-ipi"],
+  "driver": null
+}

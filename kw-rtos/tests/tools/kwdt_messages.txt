@@ -1,0 +1,276 @@
+no /dts-v1/ | t.dts:1: error: the file must start with '/dts-v1/;' (found '/')
+preprocessor directive left in the input | t.dts:2: error: C preprocessor directive '#include' found: run this file through the C preprocessor first (cc -E -x assembler-with-cpp -nostdinc -undef), or use /include/
+/memreserve/ | t.dts:2: error: /memreserve/ is not supported (no DTB is produced, so a memory reservation has no meaning here: describe the region as a node)
+/plugin/ | t.dts:2: error: /plugin/ is not supported (overlay plug-in files are not supported: use "&label { ... };" in a later file instead)
+/omit-if-no-ref/ | t.dts:2: error: /omit-if-no-ref/ is not supported (not needed: nodes without an enabled driver are left out anyway)
+/incbin/ | t.dts:2: error: /incbin/ is not supported (binary includes are not supported)
+property after a child node | t.dts:2: error: property 'a' comes after a child node: inside a node, properties must be written before child nodes
+label on a property | t.dts:2: error: labels on properties are not supported
+label inside a value | t.dts:2: error: labels inside property values are not supported
+character literal | t.dts:2: error: character literals are not supported: write the number
+octal-looking number | t.dts:2: error: number '010' has a leading zero (dtc reads that as octal): write it in decimal without the zero, or in hexadecimal with 0x
+negative number without parentheses | t.dts:2: error: a negative number or an operator must be inside parentheses: write <(-1)>
+undefined macro in cells | t.dts:2: error: unexpected 'CLK_UART0' in a cell list (an undefined macro, or a missing #include?)
+undefined macro in an expression | t.dts:2: error: unexpected 'BASE' in an expression (an undefined macro, or a missing #include?)
+value too large for a cell | t.dts:2: error: value 0x100000000 does not fit in 32 bits
+division by zero | t.dts:2: error: division by zero in an expression
+reference in a non-32-bit array | t.dts:2: error: a &reference is only allowed in a 32-bit cell list, not after /bits/ 16
+/bits/ with a bad width | t.dts:2: error: /bits/ must be 8, 16, 32 or 64
+string escape other than \" and \\ | t.dts:2: error: escape '\n' in a string is not supported (only \" and \\)
+unterminated string | t.dts:2: error: string is not closed on the same line
+odd byte string | t.dts:2: error: expected two hexadecimal digits or ']' in a byte string, found 'b'
+unknown label | t.dts:2: error: label 'uart1' is not defined (did you mean 'uart0'?)
+unknown path | t.dts:2: error: path '/sok/x' does not exist: / has no child 'sok' (did you mean 'soc'?)
+duplicate label | t.dts:2: error: label 'a' is already used by /x (t.dts:2)
+duplicate property in one block | t.dts:2: error: property 'a' is defined twice inside the same { } of /
+duplicate node in one block | t.dts:2: error: node 'n' is defined twice inside the same { } of /
+delete of a missing property | t.dts:2: error: /delete-property/ q: node /n has no such property
+delete of a missing node | t.dts:2: error: /delete-node/ q: node / has no such child
+bad node name | t.dts:2: error: bad node name '9n': 1 to 31 characters from [A-Za-z0-9,._+-], starting with a letter
+bad property name | t.dts:2: error: bad property name 'a*b': 1 to 31 characters from [A-Za-z0-9,._+?#-]
+missing semicolon | t.dts:2: error: expected ';' at the end of property 'a', found '}'
+missing closing brace | t.dts:2: error: missing '}' for node / opened at t.dts:1
+second /dts-v1/ after a node | t.dts:3: error: '/dts-v1/;' is only allowed before the first node
+unterminated comment | t.dts:2: error: comment opened with /* is never closed
+path without its first slash | t.dts:2: error: path reference '&{soc}' must start with '/'
+path that is not closed | t.dts:2: error: '&{' without a closing '}'
+reference to nothing | t.dts:2: error: expected a label or {/path} after '&', found '1'
+no root node | t.dts:1: error: the file defines no root node '/ { ... };'
+word at file level | t.dts:2: error: expected '/ { ... };', '&label { ... };' or '/delete-node/ &label;' at file level, found 'soc'
+root without a body | t.dts:2: error: expected '{' after '/' (root node), found 'soc'
+reference without a body | t.dts:2: error: expected '{' after a node reference at file level, found '='
+/delete-node/ at file level with a name | t.dts:2: error: at file level /delete-node/ takes a reference: /delete-node/ &label;
+/delete-node/ of the root | t.dts:2: error: the root node cannot be deleted
+/delete-property/ at file level | t.dts:2: error: /delete-property/ is only allowed inside a node
+/delete-property/ after a child node | t.dts:2: error: /delete-property/ must come before the child nodes of /
+/include/ inside of a value | t.dts:2: error: expected a number, '(expression)', '&label' or '>', found '/'
+/bits/ at the place of a name | t.dts:2: error: /bits/ is not allowed here
+/bits/ without a list | t.dts:2: error: expected '<' after '/bits/ 8', found '"'
+label that is no identifier | t.dts:2: error: '9a' is not a valid label (letters, digits and '_', not starting with a digit)
+label too long | t.dts:2: error: label 'a2345678901234567890123456789012' is longer than 31 characters
+bad unit address | t.dts:2: error: bad unit address in node name 'n@#1'
+name without a value or a body | t.dts:2: error: expected '{', '=' or ';' after 'a', found 'b'
+no name | t.dts:2: error: expected a node or property name, found '='
+undefined macro as a value | t.dts:2: error: unexpected 'CPU' in a property value (an undefined macro, or a missing #include?)
+character literal as a value | t.dts:2: error: character literals are not supported: write the number
+label before a value | t.dts:2: error: labels inside property values are not supported
+something else as a value | t.dts:2: error: expected a property value (<cells>, "string", [bytes] or &label), found '5'
+list that is not closed | t.dts:2: error: missing '>'
+odd character in a list | t.dts:2: error: expected a number, '(expression)', '&label' or '>', found '!'
+malformed number | t.dts:2: error: malformed number, found '0x'
+number of more than 64 bits | t.dts:2: error: number does not fit in 64 bits
+string with a character that is not ASCII | t.dts:2: error: only printable ASCII characters are allowed in a string
+expression that ends early | t.dts:2: error: expected a number or '(' in an expression, found ')'
+?: without its second half | t.dts:2: error: expected ':' in a '?:' expression, found ')'
+bad status value | t.dts:2: error: status = "ok" in /n: must be "okay", "disabled", "reserved", "fail" or "fail-..."
+reg without unit address | t.dts:2: error: node /n has 'reg' but no unit address: name it n@0
+unit address without reg | t.dts:2: error: node /n@0 has a unit address but no 'reg' property
+unit address differs from reg | t.dts:2: error: unit address of /n@10 is 0x10 but the first address in 'reg' is 0x20
+unit address format | t.dts:2: error: unit address '@0x10' of /n@0x10 must be lowercase hexadecimal without '0x' and without leading zeros
+parent without #address-cells | t.dts:2: error: /n@0 has a 'reg' property, so its parent / must define #address-cells
+three address cells | t.dts:2: error: #address-cells = <3> in / is not supported (allowed: 1 to 2)
+reg cell count | t.dts:2: error: 'reg' of /n@0 has 3 cells; expected a multiple of 2 (#address-cells = 1 and #size-cells = 1 in /)
+
+misspelled property | t.dts:12: error: property 'curent-speed' of /soc/serial@40001000 is not known to the binding of "kw,placeholder-uart" (did you mean 'current-speed'?) (binding: dts/bindings/serial/xuart.json)
+value outside the allowed range | t.dts:11: error: field 'baud' of /soc/serial@40001000 (binding dts/bindings/serial/xuart.json): value 5000000 is outside 1200..4000000
+value not in the allowed list | t.dts:13: error: field 'bus_hz' of /soc/i2c@40003000 (binding dts/bindings/i2c/xi2c.json): value 123 is not one of [100000, 400000, 1000000]
+flag written with a value | t.dts:12: error: property 'hw-flow-control' of /soc/serial@40001000 must be empty (a flag: write just "hw-flow-control;")
+required property missing | t.dts:15: error: field 'max_hz' of /soc/spi@40004000/flash@0 (binding dts/bindings/flash/spi_nor.json) needs property 'spi-max-frequency', and the binding gives no default
+number where a string list is expected | t.dts:12: error: property 'status' of /soc/serial@40001000 must be one or more "strings"
+device needs a disabled node | t.dts:13: error: /soc/mmc@40005000 needs /soc/dma-controller@40007000 ('dmas' entry "rx-tx"), but that node is not a device: status = "disabled"
+device on the wrong kind of bus | t.dts:13: error: /soc/p@50000000 ("kw,placeholder-pmic") must be a child of an i2c bus controller
+address too large for the field | t.dts:14: error: field 'addr' of /soc/i2c@40003000/p@2dd (binding dts/bindings/none/xpmic.json): value 733 does not fit in uint8_t
+provider without the matching #...-cells | t.dts:13: error: /soc/clock-controller@40000000 is used in 'dmas' of /soc/mmc@40005000 but has no #dma-cells property
+wrong number of specifier cells | t.dts:13: error: entry 0 of 'clocks' in /soc/w@40008000: /soc/clock-controller@40000000 needs 1 number(s) after the reference (#clock-cells = <1>)
+names list of the wrong length | t.dts:12: error: 'clock-names' of /soc/serial@40001000 has 2 name(s) but 'clocks' has 1 entry
+interrupt line used twice | t.dts:13: error: interrupt 1 is used by both /soc/serial@40001000 and /soc/i2c@40003000: shared interrupt lines are not supported
+two devices with the same C name | t.dts:13: error: /soc/serial@40002000 and /soc/x/serial@40002000 would both be called 'serial_40002000' in C: give one of them a label
+alias name with a bad character | t.dts:5: error: alias name 'UART0': 1 to 31 characters from [0-9a-z-]
+alias written as a phandle | t.dts:5: error: alias 'uart0' must be a node path: write  uart0 = &label;  (no < >)
+unknown /chosen property | t.dts:5: error: unknown property 'kw,consol' in /chosen
+partitions overlap | t.dts:16: error: partition "b" overlaps the previous partition (or is out of order)
+two partitions with one name | t.dts:16: error: two partitions are called "a"
+non-empty ranges | t.dts:13: error: non-empty 'ranges' in /soc/b is not supported: only 'ranges;' (child addresses = parent addresses)
+interrupts-extended | t.dts:13: error: 'interrupts-extended' is not supported: use 'interrupts' and 'interrupt-parent'
+enabled node without a binding | t.dts:13: error: /soc/x@40009000 is enabled, but none of its compatible strings ("acme,unknown") has a binding: add dts/bindings/<class>/<driver>.json (with "driver": null if the node needs no driver), or set status = "disabled"
+enabled node under a disabled bus | t.dts:14: error: /soc/i2c@40003000/p@2d says status = "okay", but parent /soc/i2c@40003000 has status = "disabled": enable the parent as well, or remove the status line
+provider of the wrong class | t.dts:14: error: /soc/mmc@40005000: 'dmas' entry "rx-tx" must be a device of class 'dma', but /soc/i2c@40003000 (driver "xi2c") is of class 'i2c'
+clock that is not a clock controller | t.dts:14: error: /soc/w@40008000: 'clocks' entry 0 must be a device of class 'clock', but /soc/i2c@40003000 (driver "xi2c") is of class 'i2c'
+register ranges overlap | t.dts:13: error: register ranges overlap: /soc/serial@40001000 (0x40001000..0x40001fff) and /soc/w@40001800 (0x40001800..0x400027ff)
+driver with a handler, node without interrupts | t.dts:13: error: /soc/i2c@40003000: driver "xi2c" has an interrupt handler, but the node has no 'interrupts' property
+interrupt priority out of range | t.dts:13: error: interrupt 3 of /soc/i2c@40003000: priority 8 is outside 0..7 (/soc/interrupt-controller@e000e100 has arm,num-irq-priority-bits = <3>)
+alias of an enabled node without a driver | t.dts:5: error: alias 'osc0' points to /clock-1, which is enabled but has no driver: no /dev name is possible
+chosen device that is disabled | t.dts:5: error: chosen 'stdout-path' points to /soc/w@40008000, which is not a device: status = "disabled"
+built-in device needs a loadable driver | t.dts:13: error: /soc/mmc@40005000 is built in but needs /soc/dma-controller@40007000, whose driver "pl080" is a loadable module
+unknown driver in --modules | error: --modules xuartt: no binding names a driver "xuartt" (did you mean 'xuart'?)
+partitions on a device without a unit | t.dts:13: error: /soc/w@40008000 holds partitions, but the binding of driver "xwdt" has no "partition-unit"
+both eMMC hosts enabled | t.dts:13: error: board enables both '/soc/mmc@40005000' and '/soc/mmc@40006000' (exclusive group 'emmc-host'): enable only one
+IPI more urgent than a device | t.dts:11: error: interrupt 1 of /soc/serial@40001000: priority 2 is less urgent than the inter-processor interrupt (/soc/ipi@4000b000, priority 1): the IPI must be the least urgent line
+node labelled ipi without interrupts | t.dts:13: error: /soc/ipi@4000b000 is labelled 'ipi': it needs a binding with "driver": null and an 'interrupts' property
+interrupt line the controller does not have | t.dts:13: error: interrupt 40 of /soc/i2c@40003000 does not exist: the controller has lines 0..31 (/chosen kw,irq-lines)
+device on the line of the IPI | t.dts:13: error: interrupt 1 is used by both /soc/serial@40001000 and /soc/ipi@4000b000: shared interrupt lines are not supported
+loader area larger than the code RAM | t.dts:5: error: chosen 'kw,loader-ram-size' = 0x40000 does not fit into the code RAM (kw,code-ram)
+memory region without a size | t.dts:5: error: chosen 'kw,rom' must point to a node with exactly one memory-mapped 'reg' entry
+partition behind the end of the flash | t.dts:16: error: partition "a" ends at 0x101000, but /soc/spi@40004000/flash@0 has only 0x100000 bytes (property 'size')
+partition with a reserved label | t.dts:16: error: partition label "ro" is reserved (KW_PART_RO is a flag)
+array property missing | t.dts:13: error: field 'weights' of /soc/table (binding tests/tools/dt_bindings/none/tst_table.json) needs property 'kw,weights', and the field is not optional
+array element too large | t.dts:13: error: field 'weights' of /soc/table (binding tests/tools/dt_bindings/none/tst_table.json): value 65536 does not fit in uint16_t
+row missing, and no constant to tell an empty one | t.dts:13: error: rows of /soc/table (member 'rows'): unit address 1 is missing or disabled, and no row member of the binding has a non-zero "const" by which the driver could tell an empty row
+unknown property in a row | t.dts:13: error: property 'kw,divv' of /soc/table/g@0 is not known to the binding of "kw,test-table" (did you mean 'kw,div'?) (binding: tests/tools/dt_bindings/none/tst_table.json)
+required property of a row missing | t.dts:13: error: field 'bit' of /soc/table/g@0 (binding tests/tools/dt_bindings/none/tst_table.json) needs property 'kw,bit', and the binding gives no default
+row disabled, and no constant to tell an empty one | t.dts:13: error: rows of /soc/table (member 'rows'): unit address 0 is missing or disabled, and no row member of the binding has a non-zero "const" by which the driver could tell an empty row
+two rows with one number | t.dts:13: error: /soc/table/g@0 and /soc/table/h@0 are both row 0 of a table: a row number is used once
+rows with and without a number | t.dts:13: error: the child nodes of /soc/table are rows of a table: give all of them a unit address (the row number) or none; /soc/table/h has none
+row number that is an address | t.dts:13: error: /soc/sparse/g@40000000: the unit address is the number of a row, at most 65534
+enabled node without 'compatible' | t.dts:13: error: /soc/w@40008000 is enabled but has no 'compatible' property (it has 'compatable': did you mean 'compatible'?)
+enabled node without 'compatible' and without one that looks like it | t.dts:13: error: /soc/x is enabled but has no 'compatible' property
+node without 'compatible' below a device that reads no rows | t.dts:12: error: /soc/serial@40001000/x is enabled but has no 'compatible' property
+memory node that /chosen does not name | t.dts:5: error: /memory@30000000 is enabled but has no 'compatible' property (a memory needs none if /chosen names it: kw,rom, kw,code-ram, kw,data-ram, kw,shared-ram)
+unknown property of the root node | t.dts:2: error: property 'kw,placeholdr' is not known in the root node (did you mean 'kw,placeholder'?)
+placeholder hardware on a board that is none | t.dts:9: error: /soc/clock-controller@40000000 uses "kw,placeholder-clkc", a stand-in for hardware that is not known, but the root node does not have 'kw,placeholder;': describe the real hardware, or mark the whole board as a placeholder
+labels that differ in case only | t.dts:13: error: labels 'uart0' (/soc/serial@40001000) and 'UART0' (/soc/serial@40002000) give the same C names (KW_DT_UART0_*): rename one
+cascaded interrupt controller | t.dts:13: error: interrupt 0 of /soc/i2c@40003000: its interrupt parent /soc/gpio@4000c000 is not the interrupt controller of the CPU (/soc/interrupt-controller@e000e100): cascaded interrupt controllers are not supported
+unknown property of the interrupt controller | t.dts:8: error: property 'arm,num-irq-priority-bit' is not known in the interrupt controller "arm,v7m-nvic" (did you mean 'arm,num-irq-priority-bits'?)
+number of priorities missing | t.dts:7: error: /soc/interrupt-controller@e000e100 ("arm,v7m-nvic") needs 'arm,num-irq-priority-bits' (3 to 8): it is a fact of the chip, set it in soc.dtsi
+number of priorities impossible | t.dts:8: error: 'arm,num-irq-priority-bits' of an "arm,v7m-nvic" is 3 to 8, not 2
+number of priorities that ARMv6-M does not have | t.dts:8: error: 'arm,num-irq-priority-bits' of an "arm,v6m-nvic" is 2, not 3
+number of priorities missing, RISC-V | t.dts:7: error: /soc/interrupt-controller@e000e100 ("riscv,plic0") needs 'riscv,max-priority' (1 to 255): it is a fact of the chip, set it in soc.dtsi
+interrupt controller without its marks | t.dts:7: error: /soc/interrupt-controller@e000e100 ("arm,v7m-nvic") needs 'interrupt-controller;' and '#interrupt-cells = <2>' (line, priority) or <1> (line)
+interrupt controller with three cells | t.dts:7: error: /soc/interrupt-controller@e000e100 ("arm,v7m-nvic") needs 'interrupt-controller;' and '#interrupt-cells = <2>' (line, priority) or <1> (line)
+two interrupt controllers of the CPU | t.dts:13: error: /soc/interrupt-controller@e000e100 and /soc/interrupt-controller@50000000 are both an interrupt controller of the CPU: only one can be enabled
+interrupt controller that is off | t.dts:12: error: interrupt 1 of /soc/serial@40001000: its interrupt parent /soc/interrupt-controller@e000e100 is not an enabled interrupt controller of a CPU (compatible: "arm,v6m-nvic", "arm,v7m-nvic", "riscv,plic0", "sifive,plic-1.0.0", "kw,sim-intc")
+--irq-prio-default out of range | error: --irq-prio-default 8 is outside 0..7 (/soc/interrupt-controller@e000e100 has arm,num-irq-priority-bits = <3>)
+fixed clock that is disabled | t.dts:9: error: /soc/clock-controller@40000000 needs /clock-1 ('clocks' entry 0), but that node has status = "disabled"
+memory region that is disabled | t.dts:16: error: /chosen: 'kw,code-ram' names /memory@10000000, which has status = "disabled"
+stdout-path that is no serial device | t.dts:5: error: chosen 'stdout-path' must name a device of class 'serial', but /soc/w@40008000 (driver "xwdt") is of class 'watchdog'
+system timer that is no timer | t.dts:5: error: chosen 'kw,system-timer' must name a device of class 'timer', but /soc/serial@40001000 (driver "xuart") is of class 'serial'
+provider with another number of cells than its binding says | t.dts:13: error: '#dma-cells' of /soc/dma-controller@40007000 is 1, but the binding of driver "pl080" says 2 (binding: dts/bindings/dma/pl080.json)
+partition without a number | t.dts:16: error: partition "fs" needs 'kw,index = <n>' (0 to 254): the number by which other images know it
+partition number too large | t.dts:16: error: partition "fs" needs 'kw,index = <n>' (0 to 254): the number by which other images know it
+two partitions with one number | t.dts:16: error: partitions "a" (/soc/spi@40004000/flash@0/partitions/partition@0) and "log" both have kw,index 7
+one number on two storage devices | t.dts:16: error: partitions "a" (/soc/spi@40004000/flash@0/partitions/partition@0) and "fs" both have kw,index 7
+unknown property of a partition | t.dts:16: error: property 'kw,indx' is not supported in a partition (did you mean 'kw,index'?)
+partition label that is no name | t.dts:16: error: partition label "a*/": 1 to 31 characters from [A-Za-z0-9 ._+-], starting with a letter or digit
+partitions below something that is no storage device | t.dts:13: error: /soc/x/partitions holds partitions, but no node above it is a storage device with a driver
+partition node with another name | t.dts:16: error: a fixed-partitions node must be named 'partitions', 'partitions-boot1' or 'partitions-boot2', not 'parts'
+compatible in upper case | t.dts:13: error: compatible "ACME,wdt" in /soc/w@40008000: use lowercase letters, digits, '-' and one ',' after the vendor prefix
+'clocks' missing | t.dts:13: error: /soc/w@40008000 (compatible "kw,placeholder-wdt") needs 'clocks' entry 0 for field 'res' of /soc/w@40008000 (binding dts/bindings/watchdog/xwdt.json)
+clock number with two cells | t.dts:14: error: /soc/w@40008000: #clock-cells of /soc/i2c@40003000 must be 0 or 1
+'reg' missing | t.dts:13: error: /soc/w (compatible "kw,placeholder-wdt") needs 'reg' entry 0 for field 'res' of /soc/w (binding dts/bindings/watchdog/xwdt.json)
+fixed clock without a rate | t.dts:3: error: /clock-1: a "fixed-clock" needs 'clock-frequency' and #clock-cells = <0>
+fixed clock with rate 0 | t.dts:3: error: /clock-1: clock-frequency must not be 0
+bus without ranges above a memory-mapped device | t.dts:13: error: field 'res' of /soc/b/w@40008000 (binding dts/bindings/watchdog/xwdt.json) wants a memory-mapped address, but a bus above /soc/b/w@40008000 has no 'ranges;'
+address above 32 bits | t.dts:13: error: field 'res' of /soc/b/w@100000000 (binding dts/bindings/watchdog/xwdt.json): address 0x100000000 does not fit in 32 bits
+one name for two clocks | t.dts:13: error: 'clock-names' of /soc/mmc@40005000 contains the same name twice
+devices that need each other | t.dts:9: error: devices depend on each other in a loop: /soc/clock-controller@40000000 -> /soc/c@40010000 -> /soc/clock-controller@40000000
+255 devices | error: 255 devices: at most 254 are supported
+256 dependencies | error: more than 255 dependencies between devices
+alias too long for a name in /dev | t.dts:5: error: alias 'abcdefghijklmnop' is longer than 15 characters: too long for a /dev name
+/chosen with a path that does not exist | t.dts:5: error: path "/soc/uart" does not exist (no 'uart' in /soc)
+/chosen with a number 0 | t.dts:5: error: chosen 'kw,irq-lines' must not be 0
+memory regions overlap | t.dts:5: error: memory regions /memory@10000000 and /rom@10010000 overlap
+flash size with three cells | t.dts:15: error: 'size' of /soc/spi@40004000/flash@0 must be one or two cells: the capacity in bytes
+partition without reg | t.dts:16: error: partition /soc/spi@40004000/flash@0/partitions/p needs exactly one 'reg' entry <offset size>
+partition that is no multiple of a block | t.dts:13: error: partition "fs": offset 0x0 and size 0x1001 must be non-zero multiples of 512 bytes (unit of /soc/mmc@40005000)
+partition above 32 bits of blocks | t.dts:13: error: partition "fs" does not fit in 32-bit unit numbers
+'interrupts' without a controller above | t.dts:5: error: /x has 'interrupts' but no interrupt controller: set 'interrupt-parent' in it or in one of its parents
+interrupt parent that is no controller | t.dts:13: error: interrupt parent /soc/clock-controller@40000000 of /soc/x needs 'interrupt-controller;' and '#interrupt-cells'
+number of interrupt cells | t.dts:13: error: 'interrupts' of /soc/x has 3 cells; expected a multiple of 2 (#interrupt-cells of /soc/interrupt-controller@e000e100)
+clock entry without a reference | t.dts:13: error: entry 0 of 'clocks' in /soc/w@40008000 must start with a &reference to the provider
+address block missing | t.dts:13: error: /soc/x@50000000 needs 'reg' entry 1 for field 'second' of /soc/x@50000000 (binding none/odd.json)
+reference missing | t.dts:13: error: /soc/x@50000000 (compatible "acme,odd") needs property 'acme,ref' for field 'ref' of /soc/x@50000000 (binding none/odd.json)
+entry of a list missing | t.dts:13: error: /soc/x@50000000 (compatible "acme,odd") needs 'clocks' entry 0 for field 'clk' of /soc/x@50000000 (binding none/odd.json)
+cell that the provider does not give | t.dts:13: error: field 'n' of /soc/x@50000000 (binding none/odd.json) wants number 1 of a 'clocks' entry, but /soc/clock-controller@40000000 gives only 1
+word missing | t.dts:13: error: /soc/x needs property 'acme,mode' for field 'mode' of /soc/x (binding none/mode.json)
+word that is not in the list | t.dts:13: error: property 'acme,mode' of /soc/x is "slwo"; allowed: "slow", "fast"
+reference written as a list | t.dts:13: error: property 'kw,source' of /soc/table/g@0 must be one node reference (&label)
+two cells where one belongs | t.dts:12: error: property 'current-speed' of /soc/serial@40001000 must be exactly one cell <n>
+string where a number belongs | t.dts:12: error: property 'current-speed' of /soc/serial@40001000 must be a list of 32-bit cells <...>
+reference where a number belongs | t.dts:12: error: property 'current-speed' of /soc/serial@40001000 must be numbers only (no &reference)
+two strings where one belongs | t.dts:12: error: property 'status' of /soc/serial@40001000 must be exactly one "string"
+
+unknown key | error: serial/thing.json: unknown key 'sorces' in the binding (did you mean 'sources'?)
+unknown key in a field | error: serial/thing.json: unknown key 'defualt' in field 'n' (did you mean 'default'?)
+unknown class | error: serial/thing.json: unknown class 'serail' (did you mean 'serial'?)
+class differs from the directory | error: timer/thing.json: class 'serial' does not match the directory 'timer': move the file to serial/
+file is not called like the driver | error: serial/thingy.json: the binding of driver "thing" must be called thing.json
+hardware without a driver in a class directory | error: serial/thing.json: class 'none' does not match the directory 'serial': move the file to none/
+unknown field type | error: serial/thing.json: field 'n' has unknown type 'u64' (allowed: res, clk, dev, addr, flags, u32, i32, u16, i16, u8, i8, u8-array, u16-array, u32-array, count, children)
+field without a source | error: serial/thing.json: field 'n' needs exactly one source: "prop", "phandles", "reg", "const" or "by-compatible"
+field listed twice | error: serial/thing.json: field 'n' is listed twice
+device reference without a class | error: serial/thing.json: field 'bus' needs "class": the class of the device it points to
+source file that does not exist | error: serial/thing.json: file serial/thing.c does not exist below the drivers directory
+data without a header | error: serial/thing.json: "data" needs "header": the file that declares struct thing_data
+driver name that is not an identifier | error: serial/thing.json: "driver" must be a lower-case C identifier or null
+driver that already has a binding | error: driver "xuart" is defined by serial/xuart.json and by dts/bindings/serial/xuart.json
+compatible that already has a binding | error: compatible "kw,placeholder-uart" has two bindings: dts/bindings/serial/xuart.json and serial/thing.json
+too many flag bits for the width | error: serial/thing.json: field 'flags': "bits" must be a list of 1 to 8 [property, NAME] pairs
+count of something that is no table | error: serial/thing.json: field 'n': "of" must name an array or children field of this binding
+resource inside a row | error: serial/thing.json: field 'r': type 'res' is not possible in a row of a "children" table
+table with a reserved name | error: serial/thing.json: a table cannot be called 'data': the generated objects use that name
+bad name of an exclusive group | error: serial/thing.json: "exclusive" is the name of a group: lower-case letters, digits and '-'
+not JSON | error: serial/thing.json: not valid JSON: Expecting value: line 1 column 17 (char 16)
+not a JSON object | error: serial/thing.json: a binding is a JSON object
+key written twice | error: serial/thing.json: key 'driver' is written twice
+value for a compatible missing | error: field 'n' of serial/thing.json: "by-compatible" has no entry for "acme,thing2"
+value for an unknown compatible | error: field 'n' of serial/thing.json: "by-compatible" has an entry for "acme,think", which is no compatible string of this binding (did you mean 'acme,thing'?)
+unknown class in a field | error: serial/thing.json: field 'bus': unknown class 'spy' (did you mean 'spi'?)
+property name that cannot be one | error: serial/thing.json: field 'n': "prop" is no property name: 'acme n'
+register block without a name | error: serial/thing.json: field 'a' needs "reg": index or name of the register block
+binding without a compatible | error: serial/thing.json: binding has no 'compatible' entry
+absolute path of a source | error: serial/thing.json: "/thing.c": file names are relative to the drivers directory
+data-words out of range | error: serial/thing.json: "data-words" must be 0..4096
+two constants with one name | error: serial/thing.json: two generated constants have the same name
+flags of an odd width | error: serial/thing.json: field 'flags': "width" must be u8, u16 or u32
+constant in lower case | error: serial/thing.json: field 'flags': each entry of "bits" is ["property-name", "CONSTANT"]
+part that is not size | error: serial/thing.json: field 'n': "part" can only be "size"
+number from a list without its cell | error: serial/thing.json: field 'n': a number taken from "phandles" needs "cell"
+map without a property | error: serial/thing.json: field 'n': "map" is a list of ["string value", "CONSTANT"] pairs for a "prop"
+constant of a map in lower case | error: serial/thing.json: field 'n': each entry of "map" is ["string value", "CONSTANT"]
+array without a property | error: serial/thing.json: field 'n' needs "prop": the property that holds the numbers
+table without members | error: serial/thing.json: field 'n' needs "fields": the members of one row
+clock without an entry | error: serial/thing.json: field 'n' needs "clock": index or name of the entry in 'clocks'
+device without a source | error: serial/thing.json: field 'n' needs exactly one of "phandles", "phandle" or "parent": true
+binding file outside of a class directory | error: thing.json: a binding file belongs into the directory of its class
+binding that is not UTF-8 | serial/thing.json:1: error: not UTF-8 text (byte 0xff at offset 9)
+sources that is no list | error: serial/thing.json: "sources" must be a list of strings
+compatible that is no string | error: serial/thing.json: "compatible" must be a string or a list of strings
+compatible without an entry | error: serial/thing.json: "compatible" is empty
+driver that is a number | error: serial/thing.json: "driver" must be a string or null
+isr that is a string | error: serial/thing.json: "isr" must be true or false
+data-words that is a string | error: serial/thing.json: "data-words" must be a whole number
+data-words that is true | error: serial/thing.json: "data-words" must be a whole number
+partition-unit that is 0 | error: serial/thing.json: "partition-unit" must be 1..1048576
+cells that is a number | error: serial/thing.json: "cells" must be an object with whole numbers: {"<name>": n, ...}
+fields that is an object | error: serial/thing.json: "fields" must be a list
+field that is a string | error: serial/thing.json: every entry of "fields" needs "name" and "type"
+field name that is a number | error: serial/thing.json: field name '1' must be a lower-case C identifier
+field type that is a list | error: serial/thing.json: field 'n' has unknown type '["u8"]' (allowed: res, clk, dev, addr, flags, u32, i32, u16, i16, u8, i8, u8-array, u16-array, u32-array, count, children)
+const that is a string | error: serial/thing.json: field 'n': "const" must be a whole number
+enum that is a number | error: serial/thing.json: field 'n': "enum" must be a list of whole numbers
+bits that is no list of pairs | error: serial/thing.json: field 'flags': "bits" must be a list of [string, "CONSTANT"] pairs
+map with a number | error: serial/thing.json: field 'n': "map" must be a list of [string, "CONSTANT"] pairs
+default that is no string of the map | error: serial/thing.json: field 'n': "default" is a number, or with "map" one of its strings
+parent that is false | error: serial/thing.json: field 'bus': "parent" must be true
+cell that is negative | error: serial/thing.json: field 'n': "cell" must be a whole number, not negative
+text that would end a comment | error: serial/thing.json: field 'n': "map" must be a list of [string, "CONSTANT"] pairs
+no classes.json | error: expected exactly one classes.json in <dir>, found 0
+classes that are no object | error: classes.json: the classes are a JSON object: {"<class>": {...}, ...}
+class name | error: classes.json: class name 'Serial': 1 to 12 characters from [a-z0-9_], starting with a letter
+class that is no object | error: classes.json: class 'none' must be a JSON object
+unknown key of a class | error: classes.json: unknown key 'sorces' in class 'a' (did you mean 'sources'?)
+class without an id | error: classes.json: class 'a' needs "id": 1..254 (0 is reserved for class "none")
+id 0 for another class | error: classes.json: class 'a' needs "id": 1..254 (0 is reserved for class "none")
+id of the wrong type | error: classes.json: class 'a': "id" must be a whole number
+two classes with one id | error: classes.json: classes 'a' and 'b' have the same id 1
+number of operations | error: classes.json: class 'a': "mandatory-ops" must be 0..255
+class none missing | error: classes.json: class "none" (id 0) is missing
+class core that does not exist | error: classes.json: file a/a_core.c does not exist below the drivers directory
+
+input that is not UTF-8 | t.dts:2: error: not UTF-8 text (byte 0xbf at offset 18)
+preprocessed input that is not UTF-8 | t.pre:4: error: not UTF-8 text (byte 0xff at offset 43)
+file that includes itself | loop.dts:2: error: /include/ "./loop.dts": the file includes itself
+file that includes itself through another one | b.dtsi:3: error: /include/ "a.dts": the file includes itself
+/include/ of a file that does not exist | t.dts:2: error: /include/ "x.dtsi": file not found (looked in: <dir>)
+/include/ without a name | t.dts:2: error: /include/ must be followed by "file name"
+no such file | error: cannot read none.dts: No such file or directory

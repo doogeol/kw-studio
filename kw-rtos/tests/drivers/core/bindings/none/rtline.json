@@ -1,0 +1,11 @@
+{
+  "doc": "test driver for a device whose interrupt line the interrupt controller does not have",
+  "compatible": "kw,sim-rtline",
+  "driver": "rtline",
+  "class": "none",
+  "sources": ["../tests/drivers/core/test_drv_core.c"],
+  "isr": true,
+  "fields": [
+    {"name": "res", "type": "res", "clock": null}
+  ]
+}

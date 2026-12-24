@@ -1,0 +1,13 @@
+{
+  "doc": "tests of the generator: rows of which some may be missing, because a constant tells the driver which ones exist",
+  "compatible": "kw,test-sparse",
+  "driver": "tst_sparse",
+  "fields": [
+    {"name": "rows",  "type": "children", "fields": [
+      {"name": "parent", "type": "clk", "clock": 0, "optional": true},
+      {"name": "used",   "type": "u8",  "const": 1},
+      {"name": "bit",    "type": "u8",  "prop": "kw,bit"}
+    ]},
+    {"name": "nrows", "type": "count", "of": "rows"}
+  ]
+}

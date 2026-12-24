@@ -1,0 +1,11 @@
+{
+  "doc": "PLACEHOLDER watchdog: the real IP is not known",
+  "compatible": "kw,placeholder-wdt",
+  "driver": "xwdt",
+  "class": "watchdog",
+  "sources": ["watchdog/xwdt.c"],
+  "fields": [
+    {"name": "res",        "type": "res"},
+    {"name": "timeout_ms", "type": "u32", "prop": "timeout-sec", "scale": 1000, "default": 10000, "max": 600000}
+  ]
+}

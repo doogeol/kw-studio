@@ -8,7 +8,8 @@ Tree of a board: build/<board>, or build/<board>-make with Unix Makefiles; its l
 a CPU kind or a C flag that an earlier configure run left in its cache and that no -D of this call names is an error:
 the result would not be that of the board.
 all: every directory of boards/ except sim, derived boards included; --root adds those of DIR/boards/
-(KW_EXTRA_ROOTS).  Default: every board, Ninja when it is in PATH, target all, and as many jobs as the environment
+(KW_EXTRA_ROOTS).  A board whose board.cmake, or that of its base, sets KW_BOARD_NOT_IN_ALL to a reason is built only
+when it is named.  Default: every board, Ninja when it is in PATH, target all, and as many jobs as the environment
 variable CMAKE_BUILD_PARALLEL_LEVEL says, else one per CPU.
 States: PASS, FAIL (with the first CMake error or the last error line), NOT BUILT (no toolchain), FRONT END ONLY
 (RISC-V sources parsed by the host clang), SKIPPED (an earlier board failed and --keep-going is not given).
@@ -181,6 +182,24 @@ def build(board, a):
     return row
 
 
+def not_in_all(board, folders):
+    """The reason in KW_BOARD_NOT_IN_ALL of the board or, if it does not set it, of its base; else ''."""
+    seen = set()
+    while board and board not in seen:
+        seen.add(board)
+        path = next((p for p in (os.path.join(f, board, 'board.cmake') for f in folders) if os.path.exists(p)), None)
+        if not path:
+            break                                   # cmake reports the missing base
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        found = {name: value.strip().strip('"') for name, value in
+                 re.findall(r'^[ \t]*set\((KW_BOARD_NOT_IN_ALL|KW_BOARD_BASE)\b([^)]*)\)', text, re.M)}
+        if 'KW_BOARD_NOT_IN_ALL' in found:
+            return found['KW_BOARD_NOT_IN_ALL']
+        board = found.get('KW_BOARD_BASE')
+    return ''
+
+
 def positive(text):
     if int(text) < 1:
         raise ValueError(text)
@@ -208,7 +227,12 @@ def main():
     folders = [os.path.join(root, 'boards') for root in [ROOT] + a.root]
     known = sorted(d for folder in folders if os.path.isdir(folder) for d in os.listdir(folder)
                    if os.path.exists(os.path.join(folder, d, 'board.cmake')))
-    boards = [b for b in known if b != 'sim'] if a.boards == 'all' else list(dict.fromkeys(a.boards.split(',')))
+    left_out = {}
+    if a.boards == 'all':
+        left_out = {b: why for b in known if (why := not_in_all(b, folders))}
+        boards = [b for b in known if b != 'sim' and b not in left_out]
+    else:
+        boards = list(dict.fromkeys(a.boards.split(',')))
     for b in boards:                                # the name becomes a directory that configure() may clear
         if not re.fullmatch(r'[A-Za-z0-9_-]+', b) or b not in known:
             p.error(f'no board "{b}" (boards/{b}/board.cmake); boards: {" ".join(known)}')
@@ -227,6 +251,8 @@ def main():
     print(f'kwbuild: {a.generator}, targets {" ".join(a.target or ["all"])}')
     for r in rows:
         print(f'kwbuild: {r["board"]:<10} {r["state"]:<15} {r["seconds"]:6.1f} s  {r["detail"]}'.rstrip())
+    for b, why in left_out.items():
+        print(f'kwbuild: {b}: not part of "all": {why}')
     states = {r['state'] for r in rows}
     return 1 if 'FAIL' in states or (a.require_all and states & {'NOT BUILT', 'FRONT END ONLY'}) else 0
 

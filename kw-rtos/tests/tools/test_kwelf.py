@@ -6,7 +6,7 @@ import unittest
 
 from elfbuild import build
 from tooltest import ToolTest
-from kwelf import Elf, ElfError
+from kwelf import SHN_UNDEF, Elf, ElfError, read_archive
 
 
 class ElfFile(ToolTest):
@@ -43,6 +43,64 @@ class ElfFile(ToolTest):
         good = bytearray(build([('.text', 1, 6, 0, 0, bytes(4))], [('f', 1, 4, 0x12, '.text')]))
         struct.pack_into('<H', good, 50, 99)                # index of the section names
         self.assertRaisesRegex(ElfError, 'damaged ELF file', self.load, bytes(good))
+
+    def member(self, name, body):
+        return f'{name:<16}{0:<12}{0:<6}{0:<6}{644:<8}{len(body):<10}`\n'.encode() + body + b'\n' * (len(body) & 1)
+
+    def test_data_instead_of_the_file(self):
+        data = build([('.text', 1, 6, 0x100, 0x100, bytes(16))], [('main', 0x101, 4, 0x12, '.text')])
+        self.assertEqual(Elf('no/such/file', data).symbol('main'), 0x101)
+        self.assertRaisesRegex(ElfError, r'lib.a\(x.o\): not an ELF file', Elf, 'lib.a(x.o)', b'')
+
+    def test_relocations(self):
+        symbols = [('f', 1, 4, 0x12, '.text'), ('g', 0, 0, 0x10, None)]
+        rel, rela = struct.pack('<4I', 0, 1 << 8 | 2, 8, 2 << 8 | 10), struct.pack('<IIi', 4, 2 << 8 | 49, -8)
+
+        def load(rel=rel, rela=rela):
+            data = bytearray(build([('.text', 1, 6, 0, 0, bytes(12)), ('.rel.text', 9, 0, 0, 0, rel), ('.rela.text', 4, 0, 0, 0, rela)], symbols))
+            table = struct.unpack_from('<I', data, 32)[0]
+            for i in range(struct.unpack_from('<H', data, 48)[0]):          # sh_info: the section to change
+                if struct.unpack_from('<I', data, table + 40 * i + 4)[0] in (4, 9):
+                    struct.pack_into('<I', data, table + 40 * i + 28, 1)
+            return Elf('x.o', bytes(data))
+        got = [(s.name, offset, kind, y.name, y.shndx != SHN_UNDEF, addend) for s, offset, kind, y, addend in load().relocations()]
+        self.assertEqual(got, [('.text', 0, 2, 'f', True, None), ('.text', 8, 10, 'g', False, None), ('.text', 4, 49, 'g', False, -8)])
+        self.assertEqual(Elf('x', build([('.text', 1, 6, 0, 0, bytes(4))])).relocations(), [])
+        for damaged in (load(rel=rel[:-4]), load(rela=rela + bytes(4)), load(rel=struct.pack('<II', 0, 99 << 8 | 2))):
+            self.assertRaisesRegex(ElfError, 'x.o: damaged ELF file', damaged.relocations)
+
+    def test_archive(self):
+        a, b = (build([('.text', 1, 6, 0, 0, bytes(4))], [(name, 1, 4, 0x12, '.text')]) for name in ('one', 'two'))
+        long = 'a_name_of_more_than_16_characters.o'
+        head = b'!<arch>\n' + self.member('/', b'index') + self.member('//', f'other.o/\n{long}/\n'.encode())
+        good = head + self.member('a.o/', a) + self.member('readme/', b'text') + self.member('/9', b)
+        got = read_archive(self.write('lib.a', good))
+        self.assertEqual([(name, [s for s in ('one', 'two') if e.symbol(s) == 1]) for name, e in got], [('a.o', ['one']), (long, ['two'])])
+        self.assertEqual(read_archive(self.write('lib.a', good[:8])), [])
+        size = len(head) + 48
+        for data, text in ((b'', 'not an archive'), (a, 'not an archive'), (good[:-3], 'damaged archive'), (good + b'x', 'damaged archive'),
+                           (good[:size] + b'-60       ' + good[size + 10:], 'damaged archive'),         # would never end
+                           (good[:size] + b'x         ' + good[size + 10:], 'damaged archive'),
+                           (head + self.member('a.o/', a[:60]), r'lib.a\(a.o\): truncated')):
+            with self.subTest(text):
+                self.assertRaisesRegex(ElfError, text, read_archive, self.write('lib.a', data))
+
+    def test_archive_and_relocations_against_binutils(self):
+        if not shutil.which('arm-none-eabi-gcc'):
+            self.skipTest('no arm-none-eabi-gcc')
+        names = ['a.o', 'a_name_of_more_than_16_characters.o']
+        self.write('a.c', 'extern int d; int f(int i); int f(int i) { return d + f(i - 1) + 1; }\n')
+        for name in names:
+            subprocess.run(['arm-none-eabi-gcc', '-mcpu=cortex-m3', '-mthumb', '-Os', '-c', self.path('a.c'), '-o', self.path(name)], check=True)
+        subprocess.run(['arm-none-eabi-ar', 'rcs', self.path('lib.a'), *map(self.path, names)], check=True)
+        members = read_archive(self.path('lib.a'))
+        self.assertEqual([name for name, _ in members], names)
+        listed = subprocess.run(['arm-none-eabi-readelf', '-rW', self.path('a.o')], capture_output=True, text=True, check=True).stdout
+        want = [(int(x[0], 16), int(x[1], 16) & 0xFF) for x in map(str.split, listed.split('\n')) if len(x) >= 5 and x[2].startswith('R_ARM')]
+        self.assertGreater(len(want), 1)
+        for _, e in members:
+            self.assertEqual([(offset, kind) for _, offset, kind, _, _ in e.relocations()], want)
+            self.assertIn('d', [y.name for *_, y, _ in e.relocations()])
 
     def test_against_binutils(self):
         if not shutil.which('arm-none-eabi-gcc'):

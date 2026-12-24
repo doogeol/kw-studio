@@ -5,7 +5,6 @@
 #                                              # needs the second form
 #     [INCLUDES <dir>...]                      # for every source of a set that contains the component
 #     [ENABLE <KW_CFG_bool_option>]            # the whole component only where the option is 1
-#     [KINDS <bl0|bl1|firmware|host>...]       # kinds that may contain it; default: all
 #     [THIRD_PARTY]                            # C99, no warnings
 #     [TARGET_ONLY]                            # skipped in host sets
 #     [OPTIONS <flag>...])                     # extra flags for exactly these sources, after the flags of the set
@@ -15,16 +14,13 @@
 # friends change struct layouts, so objects cannot be shared between images. There is no archive either:
 # ld drops an archive member that nobody refers to without a word.
 function(kw_component name)
-  cmake_parse_arguments(A "THIRD_PARTY;TARGET_ONLY" "ENABLE" "SOURCES;SOURCES_IF;INCLUDES;KINDS;OPTIONS" ${ARGN})
+  cmake_parse_arguments(A "THIRD_PARTY;TARGET_ONLY" "ENABLE" "SOURCES;SOURCES_IF;INCLUDES;OPTIONS" ${ARGN})
   if(A_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "kw_component(${name}): unknown argument: ${A_UNPARSED_ARGUMENTS}")
   endif()
   get_property(names GLOBAL PROPERTY KW_COMPONENTS)
   if(name IN_LIST names)
     message(FATAL_ERROR "kw_component(${name}): declared twice")
-  endif()
-  if(NOT A_KINDS)
-    set(A_KINDS bl0 bl1 firmware host)
   endif()
 
   # SOURCES_IF groups: an element KW_CFG_* starts a new group. Stored as <option>[=<value>]|<file>.
@@ -53,7 +49,7 @@ function(kw_component name)
   set_property(GLOBAL APPEND PROPERTY KW_COMPONENTS ${name})
   set_property(GLOBAL PROPERTY KW_COMP_${name}_SOURCES "${sources}")
   set_property(GLOBAL PROPERTY KW_COMP_${name}_INCLUDES "${includes}")
-  foreach(key ENABLE KINDS THIRD_PARTY TARGET_ONLY OPTIONS)
+  foreach(key ENABLE THIRD_PARTY TARGET_ONLY OPTIONS)
     set_property(GLOBAL PROPERTY KW_COMP_${name}_${key} "${A_${key}}")
   endforeach()
 endfunction()

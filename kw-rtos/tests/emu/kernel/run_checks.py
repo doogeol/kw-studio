@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Runs a firmware from reset under one disturbance and compares its variables.
+
+  run_checks.py STUB FIRMWARE [name=value ...]
+    schedule=lockstep|cycles|random   default lockstep
+    seed=<n>        default 1
+    cores=<n>       of the chip; default: as many as the devicetree of the image has
+    ipi=<steps>     every inter-processor interrupt arrives that many steps after it was raised
+    line=<gap>      the device line is pended again and again, gap/2 to 3*gap/2 steps apart
+    absent=<core>   that core never leaves reset
+    slow=<core>     that core answers at start, but then stands still for 50000 steps on its way into the kernel
+    cell=open       the hardware lock lets everybody in
+    exit=<code>     exit code that the firmware must write (default 0); exit=any: it need not end
+    expect=<symbol>:<value>[,...]   32-bit variables of the firmware and the values they must have at the end; <symbol>
+                    may be an array element, a[1]; the value + means "not 0"
+    steps=<max>     default 60000000
+
+Exit status 0 iff the firmware wrote the exit code and every variable has its value."""
+import random
+import re
+import sys
+
+from kwrun import EmuError, GATES, GATE_SIZE, GO, TEST_LINE, Board, Image, verdict
+
+NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'absent', 'slow', 'cell', 'exit', 'expect', 'steps')
+
+
+def signed(value):
+    return value - (1 << 32) if value >> 31 else value
+
+
+def main(args):
+    options = dict(x.split('=', 1) for x in args[2:] if '=' in x)
+    if len(args) < 2 or len(options) != len(args) - 2 or not set(options) <= set(NAMES):
+        print(__doc__)
+        return 2
+    number = {n: int(options.get(n, d), 0) for n, d in
+              (('seed', '1'), ('cores', '0'), ('ipi', '0'), ('line', '0'), ('steps', '60000000'))}
+    image = Image(args[1])
+    m = Board(args[0], image, number['cores'] or None, options.get('schedule', 'lockstep'), number['seed'])
+    rnd, delay, gap = random.Random(number['seed']), number['ipi'], number['line']
+    if delay:
+        for cpu in m.cores:
+            def late(irq, now=cpu.set_pending):
+                if irq == image.facts['KW_DT_IPI_IRQ']:
+                    m.at(m.steps + delay, lambda: now(irq))
+                else:
+                    now(irq)
+            cpu.set_pending = late
+    if gap:
+        def pend():
+            m.cores[0].set_pending(TEST_LINE)
+            m.at(m.steps + rnd.randrange(gap // 2, gap * 3 // 2), pend)
+        m.at(3000, pend)
+    m.cell.open = options.get('cell') == 'open'
+    if 'slow' in options:
+        core = m.cores[int(options['slow'])]
+
+        def go_on():
+            core.halted = False
+
+        def watch():
+            if m.read32(m.share + GATES + GATE_SIZE * (core.index - 1)) == GO:
+                core.halted = True
+                m.at(m.steps + 50_000, go_on)
+            else:
+                m.at(m.steps + 1, watch)
+        m.at(1, watch)
+    if 'absent' in options:
+        m.cores[int(options['absent'])].halted = True
+    try:
+        why = m.run(number['steps'])
+    except EmuError as e:
+        why = f'EmuError {str(e)[:1800]}'
+    good = why == 'max_steps' or why == 'exit' if options.get('exit') == 'any' else \
+        m.exit_code == int(options.get('exit', '0'), 0)
+    seen = []
+    for item in filter(None, options.get('expect', '').split(',')):
+        name, index, value = re.fullmatch(r'(\w+)(?:\[(\d+)\])?:(\+|-?\w+)', item).groups()
+        have = m.var(name, int(index or 0))
+        if have is None:
+            seen.append(f'{name}: no such symbol')
+            good = False
+            continue
+        have = signed(have)
+        seen.append(f'{item.split(":")[0]} = {have}')
+        good = good and (have != 0 if value == '+' else have == int(value, 0))
+    return verdict(good, f'{image.name}: {len(m.cores)} cores {" ".join(args[2:])}: {why}, exit code '
+                         f'{m.exit_code if m.exit_code is None else hex(m.exit_code)}, {m.steps} steps; {", ".join(seen)}')
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

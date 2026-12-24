@@ -1,0 +1,153 @@
+/* A one-thread stand-in for the kernel. See kw_stub_kernel.h. */
+#include "kw/kw.h"
+#include "kw/device.h"
+#include "kw_sim_bus.h"
+#include "kw_stub_kernel.h"
+
+#define TICK_US (1000000u / KW_CFG_TICK_HZ)
+
+static uint32_t mask_depth;             /* nesting of kw_irq_lock() and kw_spin_lock() */
+static uint32_t in_isr, online, isr_count, notify_bits;
+static kw_thread_t the_thread;
+
+static void irq_poll(void)
+{
+    int line;
+
+    if (!online || in_isr || mask_depth != 0u)
+        return;
+    in_isr = 1;
+    while ((line = kw_sim_irq_next()) >= 0) {
+        isr_count++;
+        kw_irq_dispatch((uint32_t)line);
+    }
+    in_isr = 0;
+}
+
+void kw_stub_reset(void)
+{
+    mask_depth = 0; in_isr = 0; online = 0; isr_count = 0; notify_bits = 0;
+    kw_sim_bus_set_irq_poll(irq_poll);
+}
+
+void kw_stub_start(void)
+{
+    online = 1;
+    irq_poll();
+}
+
+uint32_t kw_stub_isr_count(void) { return isr_count; }
+
+uint32_t kw_irq_lock(void) { return mask_depth++; }
+
+void kw_irq_unlock(uint32_t key)
+{
+    mask_depth = key;
+    irq_poll();
+}
+
+uint32_t kw_spin_lock(kw_spinlock_t *l)
+{
+    if (l->locked)
+        kw_sim_violation("spinlock taken twice", (uintptr_t)l, 0);
+    l->locked = 1;
+    return mask_depth++;
+}
+
+void kw_spin_unlock(kw_spinlock_t *l, uint32_t key)
+{
+    if (!l->locked)
+        kw_sim_violation("spinlock released but not held", (uintptr_t)l, 0);
+    l->locked = 0;
+    mask_depth = key;
+    irq_poll();
+}
+
+int kw_is_in_isr(void) { return (int)in_isr; }
+uint32_t kw_cores_online(void) { return online; }
+uint32_t kw_core_id(void) { return 0u; }
+kw_thread_t *kw_thread_self(void) { return &the_thread; }
+kw_tick_t kw_tick_get(void) { return kw_sim_time_us() / TICK_US; }
+
+static int may_block(const char *what)
+{
+    if (in_isr) {
+        kw_sim_violation(what, 1, 0);
+        return KW_EISR;
+    }
+    if (mask_depth != 0u) {
+        kw_sim_violation("blocking call with interrupts masked or a spinlock held", mask_depth, 0);
+        return KW_EISR;
+    }
+    return KW_OK;
+}
+
+void kw_mutex_init(kw_mutex_t *m)
+{
+    m->owner = NULL;
+    m->nest = 0;
+}
+
+int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
+{
+    int r = may_block("mutex taken in an interrupt handler");
+
+    (void)timeout;
+    if (r < 0 && in_isr)
+        return r;                   /* masked but free, as here: the real kernel grants it */
+    m->owner = &the_thread;         /* one thread: never contended */
+    m->nest++;
+    return KW_OK;
+}
+
+int kw_mutex_unlock(kw_mutex_t *m)
+{
+    if (m->nest == 0u || in_isr) {
+        kw_sim_violation("mutex released but not held", (uintptr_t)m, 0);
+        return KW_EPERM;
+    }
+    if (--m->nest == 0u)
+        m->owner = NULL;
+    return KW_OK;
+}
+
+int kw_thread_notify(kw_thread_t *t, uint32_t bits)
+{
+    if (t != &the_thread)
+        return KW_EINVAL;
+    notify_bits |= bits;
+    return KW_OK;
+}
+
+int kw_thread_notify_wait(uint32_t mask, uint32_t timeout, uint32_t *out)
+{
+    uint32_t got, forever = 0;
+    int r = may_block("kw_thread_notify_wait in an interrupt handler");
+
+    if (r < 0)
+        return r;
+    /* "Blocked": virtual time passes tick by tick; interrupt handlers run. */
+    while (!(notify_bits & mask) && timeout != 0u) {
+        kw_sim_time_advance(TICK_US);
+        if (timeout != KW_FOREVER) {
+            timeout--;
+        } else if (++forever > 1000000u) {
+            kw_sim_violation("thread blocked for ever: nothing wakes it", mask, 0);
+            break;
+        }
+    }
+    got = notify_bits & mask;
+    notify_bits &= ~got;
+    if (out != NULL)
+        *out = got;
+    return got ? KW_OK : KW_ETIMEOUT;
+}
+
+int kw_thread_sleep(uint32_t ticks)
+{
+    int r = may_block("kw_thread_sleep in an interrupt handler");
+
+    while (r == KW_OK && ticks-- != 0u)
+        kw_sim_time_advance(TICK_US);
+    return r;
+}

@@ -1,4 +1,4 @@
-/* kw-rtos port: host simulation (POSIX threads). See include/kw_arch_cpu.h. */
+/* kw-rtos port: host simulation (POSIX threads). See include/kw_arch_cpu.h and include/kw_sim.h. */
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
@@ -6,6 +6,8 @@
 #include <time.h>
 #include <unistd.h>
 #include "kw_internal.h"
+#include "kw_sim.h"
+#include "kw_sim_bus.h"
 
 struct sim_ctx {
     pthread_mutex_t mu;
@@ -19,9 +21,56 @@ static __thread int tls_irq_off;
 static __thread int tls_isr_core = -1;
 static __thread int tls_boot_core = -1;
 
+void kw_sim_die(const char *why)
+{
+    fprintf(stderr, "kw_sim: %s\n", why);
+    abort();
+}
+
+/* ---- model of the hardware lock cell ----------------------------------------------------------- */
+static uint32_t lock_cell;                  /* 0: free, else core + 1 of the owner */
+
+int kw_sim_synclock_try(uint32_t cell, uint32_t core)
+{
+    uint32_t id = core + 1u, free_ = 0u;
+
+    if (cell != 0u || __atomic_load_n(&lock_cell, __ATOMIC_SEQ_CST) == id)
+        kw_sim_die("synclock: no such cell, or taken twice by one core");   /* a missing interrupt mask */
+#if KW_CFG_SIM_SYNCLOCK_STYLE == 1              /* a read claims the cell if it is free */
+    return __atomic_compare_exchange_n(&lock_cell, &free_, id, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+#else                                           /* write the own id (kept only if free), read it back */
+    (void)__atomic_compare_exchange_n(&lock_cell, &free_, id, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    return __atomic_load_n(&lock_cell, __ATOMIC_SEQ_CST) == id;
+#endif
+}
+
+void kw_sim_synclock_release(uint32_t cell, uint32_t core)
+{
+    if (cell != 0u || __atomic_exchange_n(&lock_cell, 0u, __ATOMIC_SEQ_CST) != core + 1u)
+        kw_sim_die("synclock: released by a core that does not own it");
+}
+
 static uint8_t pend[KW_CFG_NUM_CORES];      /* PendSV pending, per core */
 static uint8_t ipi_line[KW_CFG_NUM_CORES];  /* IPI interrupt line, per core */
 static uint32_t sim_ncores;
+
+/* The interrupt token of a core: 1 while the core has its interrupts masked or runs a handler. Held
+ * by the host thread that executes masked code or a handler "on" the core; a context switch passes
+ * it on to the incoming thread. */
+static uint8_t irq_tok[KW_CFG_NUM_CORES];
+
+void kw_arch_cpu_relax(void) { sched_yield(); }
+
+static void tok_acquire(uint32_t core)
+{
+    (void)core;
+#ifndef KW_SIM_NO_TOKEN                         /* negative control of the test suite */
+    while (__atomic_exchange_n(&irq_tok[core], 1, __ATOMIC_ACQUIRE))
+        kw_arch_cpu_relax();
+#endif
+}
+
+static void tok_release(uint32_t core) { __atomic_store_n(&irq_tok[core], 0, __ATOMIC_RELEASE); }
 
 /* Virtual hardware for tickless mode. */
 static uint64_t sim_clock;                  /* shared tick counter */
@@ -72,7 +121,7 @@ static void ctx_wait(struct sim_ctx *c)
     pthread_mutex_unlock(&c->mu);
 }
 
-uint32_t kw_arch_core_id(void)
+uint32_t kw_sim_core(void)
 {
     if (tls_isr_core >= 0)
         return (uint32_t)tls_isr_core;
@@ -85,17 +134,37 @@ uint32_t kw_arch_core_id(void)
 
 int kw_arch_in_isr(void) { return tls_isr_core >= 0; }
 
+/* ---- interrupt lines: the register bus is the controller (kw_sim_bus.c), this port takes them ---- */
+KW_USED __attribute__((weak)) void kw_irq_dispatch(uint32_t line) { kw_arch_irq_disable(line); }
+
+static void line_poll(void)                     /* the bus: "a line may be pending now" */
+{
+    if (tls_ctx && !tls_irq_off && tls_isr_core < 0 && tls_ctx->t->cpu == KW_CFG_IRQ_CORE)
+        kw_arch_irq_restore(kw_arch_irq_save());        /* this thread occupies the interrupt core, unmasked */
+}
+
+static void deliver_lines(void *arg)            /* handler context of core KW_CFG_IRQ_CORE */
+{
+    int line;
+    (void)arg;
+    while ((line = kw_sim_irq_next()) >= 0)
+        kw_irq_dispatch((uint32_t)line);
+}
+
+/* ---- masking and switching ------------------------------------------------------------------- */
 kw_key_t kw_arch_irq_save(void)
 {
-    kw_key_t key = tls_irq_off;
-    tls_irq_off = 1;
+    kw_key_t key = (kw_key_t)tls_irq_off;
+    if (!key) {
+        tok_acquire(kw_sim_core());             /* waits while a handler of this core runs */
+        tls_irq_off = 1;
+    }
     return key;
 }
 
-/* Interrupts were just unmasked on the core this thread runs on: take the
- * pending IPI interrupt, then the pending context switch (PendSV), like the
- * hardware would. Runs in the thread that occupies the core. */
-static void take_pending_switch(void)
+/* The thread that occupies a core is about to unmask and holds the core's token: take what is
+ * pending like the hardware would, most urgent first: device lines, IPI, context switch. */
+static void take_pending(void)
 {
     struct sim_ctx *me = tls_ctx;
 
@@ -103,44 +172,46 @@ static void take_pending_switch(void)
         struct sim_ctx *next;
         uint32_t core = me->t->cpu;
 
+        tls_isr_core = (int)core;               /* handler context, the switch handler included: the */
+        if (core == KW_CFG_IRQ_CORE)            /* core number must not follow t->cpu in there */
+            deliver_lines(NULL);
         if (__atomic_exchange_n(&ipi_line[core], 0, __ATOMIC_ACQ_REL)) {
-            tls_irq_off = 1;
-            tls_isr_core = (int)core;
+            kw_arch_mb();                       /* acknowledged; only then look at what was asked */
             kw_ipi_isr();
-            tls_isr_core = -1;
-            tls_irq_off = 0;
         }
-        if (!__atomic_exchange_n(&pend[core], 0, __ATOMIC_ACQ_REL))
+        if (!__atomic_exchange_n(&pend[core], 0, __ATOMIC_ACQ_REL)) {
+            tls_isr_core = -1;
             return;
-        tls_irq_off = 1;        /* the handler itself is not preemptible */
+        }
         next = (struct sim_ctx *)kw_sched_swap(me);
-        tls_irq_off = 0;
+        tls_isr_core = -1;
         if (next != me) {
-            ctx_signal(next);
-            ctx_wait(me);       /* resumes here, possibly on another core */
+            ctx_signal(next);                   /* the core and its token are the next thread's now */
+            ctx_wait(me);                       /* resumes with the token of the core it resumes on */
         }
     }
 }
 
 void kw_arch_irq_restore(kw_key_t key)
 {
-    tls_irq_off = key;
-    if (!key && tls_isr_core < 0 && tls_ctx)
-        take_pending_switch();
+    if (key || tls_isr_core >= 0)
+        return;                                 /* still masked: nested, or inside a handler */
+    if (!tls_irq_off) {                         /* unmask while not masked: only a poll point */
+        tok_acquire(kw_sim_core());
+        tls_irq_off = 1;
+    }
+    if (tls_ctx)
+        take_pending();                         /* may return on another core */
+    tls_irq_off = 0;
+    tok_release(kw_sim_core());
 }
 
-void kw_arch_pend_switch(void)
-{
-    __atomic_store_n(&pend[kw_arch_core_id()], 1, __ATOMIC_RELEASE);
-}
+void kw_arch_pend_switch(void) { __atomic_store_n(&pend[kw_sim_core()], 1, __ATOMIC_RELEASE); }
+#if KW_CFG_NUM_CORES > 1
+void kw_arch_ipi(uint32_t core) { __atomic_store_n(&ipi_line[core], 1, __ATOMIC_RELEASE); }
+#endif
 
-void kw_arch_ipi(uint32_t core)
-{
-    __atomic_store_n(&ipi_line[core], 1, __ATOMIC_RELEASE);
-}
-
-void kw_arch_cpu_relax(void) { sched_yield(); }
-void kw_arch_busy_wait(uint32_t usec) { usleep(usec); }
+__attribute__((weak)) void kw_arch_code_sync(const void *addr, uint32_t len) { (void)addr; (void)len; }
 
 void kw_arch_idle(void)
 {
@@ -162,6 +233,8 @@ static void *thread_main(void *arg)
     struct sim_ctx *c = (struct sim_ctx *)arg;
     tls_ctx = c;
     ctx_wait(c);                /* until first scheduled */
+    tls_irq_off = 1;            /* born in the switch handler of its core, holding the token */
+    kw_arch_irq_restore(0);
     kw_thread_trampoline(c->t);
     return NULL;
 }
@@ -181,8 +254,9 @@ void kw_arch_start(kw_thread_t *idle)
 {
     tls_ctx = ctx_new(idle);
     idle->sp = tls_ctx;
-    tls_irq_off = 0;
+    kw_arch_irq_restore(0);     /* masked since kw_kernel_start() */
     kw_idle_loop();
+    abort();
 }
 
 /* ---- simulation control ------------------------------------------------ */
@@ -209,7 +283,7 @@ void kw_sim_boot(uint32_t ncores)
         uint32_t n = 0;
         kw_key_t key = kw_lock();
         for (i = 0; i < ncores; i++)
-            n += kw_cpus[i].online;
+            n += kw_cpu_ptr(i)->online;
         kw_unlock(key);
         if (n == ncores)
             break;
@@ -219,10 +293,20 @@ void kw_sim_boot(uint32_t ncores)
 
 void kw_sim_isr(uint32_t core, void (*fn)(void *), void *arg)
 {
-    int saved = tls_isr_core;
+    int saved = tls_isr_core, saved_off = tls_irq_off;
+    int own = saved_off && kw_sim_core() == core;       /* masked on that core already: nests */
+
+    if (saved_off && !own)
+        kw_sim_die("kw_sim_isr() for another core with interrupts masked");
+    if (!own)
+        tok_acquire(core);
     tls_isr_core = (int)core;
+    tls_irq_off = 1;
     fn(arg);
     tls_isr_core = saved;
+    tls_irq_off = saved_off;
+    if (!own)
+        tok_release(core);
 }
 
 static void tick_fn(void *arg)
@@ -242,12 +326,17 @@ static void alarm_fn(void *arg)
 void kw_sim_tick(void)
 {
     uint32_t i;
+
+    kw_sim_bus_set_irq_poll(line_poll);         /* every time: kw_sim_bus_reset() forgets it */
+    kw_sim_time_advance(1000000u / KW_CFG_TICK_HZ);
 #if KW_CFG_TICKLESS
     uint64_t now = __atomic_add_fetch(&sim_clock, 1, __ATOMIC_SEQ_CST);
     /* One-shot alarm: fires once, on core 0, even if every core sleeps. */
-    if (__atomic_load_n(&sim_alarm, __ATOMIC_SEQ_CST) <= now) {
-        __atomic_store_n(&sim_alarm, ~(uint64_t)0, __ATOMIC_SEQ_CST);
-        kw_sim_isr(0, alarm_fn, NULL);
+    {
+        uint64_t due = __atomic_load_n(&sim_alarm, __ATOMIC_SEQ_CST);
+        if (due <= now && __atomic_compare_exchange_n(&sim_alarm, &due, ~(uint64_t)0, 0,
+                                                      __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+            kw_sim_isr(0, alarm_fn, NULL);
     }
     for (i = 0; i < sim_ncores; i++)
         if (!__atomic_load_n(&tick_stopped[i], __ATOMIC_SEQ_CST))
@@ -256,6 +345,8 @@ void kw_sim_tick(void)
     for (i = 0; i < sim_ncores; i++)
         kw_sim_isr(i, tick_fn, NULL);
 #endif
+    if (KW_CFG_IRQ_CORE < sim_ncores)
+        kw_sim_isr(KW_CFG_IRQ_CORE, deliver_lines, NULL);
 }
 
 static void *ticker_main(void *arg)

@@ -1,0 +1,93 @@
+/*
+ * Devices of the driver-model host tests: an overlay of boards/sim/board.dts.
+ */
+/ {
+	aliases {
+		rt0 = &rt0;
+		dyn0 = &dyn0;
+	};
+
+	chosen {
+		stdout-path = &rt0;		/* makes rt0 an early device */
+	};
+};
+
+&bus {
+	/* Written before the node it needs: it must still come after it. */
+	cons: cons {
+		compatible = "kw,sim-cons";
+		kw,source = <&rt1>;
+	};
+
+	rt0: regtest@1000 {
+		compatible = "kw,sim-regtest";
+		reg = <0x1000 0x20>;
+		interrupts = <4 1>;
+	};
+
+	rt1: regtest@2000 {
+		compatible = "kw,sim-regtest";
+		reg = <0x2000 0x20>;
+		interrupts = <5 1>;
+		kw,delay = <7>;
+	};
+
+	dyn1: rtbad@4000 {
+		compatible = "kw,sim-rtbad";
+		reg = <0x4000 0x20>;
+		interrupts = <7 3>;
+		kw,provider = <&dyn0>;
+	};
+
+	dyn0: rtmod@3000 {
+		compatible = "kw,sim-rtmod";
+		reg = <0x3000 0x20>;
+		interrupts = <6 2>;
+	};
+
+	/* A second device of the same loadable driver. */
+	dyn2: rtmod@5000 {
+		compatible = "kw,sim-rtmod";
+		reg = <0x5000 0x20>;
+		interrupts = <8 2>;
+	};
+
+	/* Its second interrupt line does not exist: the simulated controller has lines 0..63. */
+	dyn3: rtline@6000 {
+		compatible = "kw,sim-rtline";
+		reg = <0x6000 0x20>;
+		interrupts = <11 1>, <70 1>;
+	};
+
+	/* Stays on in kw_pm_suspend(), because "aon" does and needs it. */
+	rt2: regtest@7000 {
+		compatible = "kw,sim-regtest";
+		reg = <0x7000 0x20>;
+		interrupts = <9 1>;
+	};
+
+	aon: aon {
+		compatible = "kw,sim-cons";
+		kw,source = <&rt2>;
+		kw,always-on;
+	};
+
+	/* Arrays and a table with one row per child node. */
+	tab0: table {
+		compatible = "kw,sim-table";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		kw,weights = <1 2 0xffff>;
+
+		gate@1 { reg = <1>; kw,bit = <5>; kw,div = <4>; kw,inverted; };
+		gate@0 { reg = <0>; kw,bit = <3>; kw,source = <&rt0>; kw,critical; };
+		gate@2 { reg = <2>; kw,bit = <9>; };
+	};
+
+	/* A bus master the test programs by hand: known hardware without a driver. */
+	bm0: busmaster@8000 {
+		compatible = "kw,sim-busmaster";
+		reg = <0x8000 0x20>;
+		interrupts = <10 0>;
+	};
+};

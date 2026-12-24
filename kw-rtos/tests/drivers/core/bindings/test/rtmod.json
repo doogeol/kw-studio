@@ -1,0 +1,12 @@
+{
+  "doc": "test driver that is loaded at run time",
+  "compatible": "kw,sim-rtmod",
+  "driver": "rtmod",
+  "class": "test",
+  "sources": ["../tests/drivers/core/test_drv_core.c"],
+  "isr": true,
+  "data-words": 16,
+  "fields": [
+    {"name": "res", "type": "res", "clock": null}
+  ]
+}

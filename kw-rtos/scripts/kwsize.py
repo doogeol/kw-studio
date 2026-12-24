@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """kwsize: how many bytes an image takes, against the memory regions and the budgets of the board.
 
-  kwsize.py check   ELF --image NAME --kind bl0|bl1|firmware --board NAME --cpu NAME --facts devicetree_facts.h
+  kwsize.py check   ELF --image NAME --board NAME --cpu NAME --facts devicetree_facts.h
                     [--map FILE] --budgets FILE... -o size.json
   kwsize.py module  FILE.kwm --name NAME --board NAME --budgets FILE... -o size.json
-  kwsize.py limits  NAME SELECTOR FILE...           (the merged limits of an image; status 2 if no line matches)
+  kwsize.py limits  NAME FILE...                    (the merged limits of an image; status 2 if no line matches)
   kwsize.py unused  --names NAME[,NAME]... FILE...  (status 1 if a line names an image or module that is not among NAME)
   kwsize.py suggest SIZE.json...                    (budget lines: measured + 3 %, rounded up to 64)
-  kwsize.py report  [--md] [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py)
+  kwsize.py report  [--md] [--skip PREFIX] [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py;
+                    without the images whose name begins with PREFIX, which a note counts)
 
 FILE of limits, unused and --budgets: the budgets.conf files of the board and its bases, base first.
 Exit status: 0 ok, 1 a limit is exceeded or a line names nothing, 2 bad input.  size.json is written only when
@@ -28,7 +29,7 @@ CATEGORIES = ('code', 'rodata', 'data', 'bss', 'stacks', 'noinit', 'shared')
 IMAGE_KEYS = ('load', 'ram') + CATEGORIES[:-1]
 MODULE_KEYS = ('file', 'ram')
 MODULE_FORMAT = 2                       # byte 2 of a .kwm file
-FACTS = ('KW_DT_ROM_BASE', 'KW_DT_ROM_SIZE', 'KW_DT_CODE_RAM_BASE', 'KW_DT_CODE_RAM_SIZE', 'KW_DT_BL1_RAM_SIZE',
+FACTS = ('KW_DT_CODE_RAM_BASE', 'KW_DT_CODE_RAM_SIZE', 'KW_DT_LOADER_RAM_SIZE',
          'KW_DT_DATA_RAM_BASE', 'KW_DT_DATA_RAM_SIZE', 'KW_DT_NUM_CPUS')
 BY_NAME = {'.kw_hstack': 'stacks', '.kw_noinit': 'noinit', '.kw_shared': 'shared', '.kw_boot_share': 'boot_share'}
 
@@ -93,8 +94,8 @@ def budget_lines(path):
             continue
         where, who, pairs, limits = f'{path}:{number}', words[0], words[1:], []
         keys = MODULE_KEYS if who.startswith('module:') else IMAGE_KEYS
-        if not pairs or not re.fullmatch(r'kind:(bl0|bl1|firmware)|module:(\*|\w+)|[^:=]+', who):
-            raise ElfError(f'{where}: expected NAME, kind:<bl0|bl1|firmware> or module:<name|*>, then KEY=BYTES...')
+        if not pairs or not re.fullmatch(r'image:\*|module:(\*|\w+)|[^:=]+', who):
+            raise ElfError(f'{where}: expected NAME, image:* or module:<name|*>, then KEY=BYTES...')
         for pair in pairs:
             key, _, value = pair.partition('=')
             if key not in keys or not re.fullmatch(r'0x[0-9a-fA-F]+|0|[1-9][0-9]*', value):
@@ -107,31 +108,27 @@ def budget_lines(path):
         yield number, who, limits
 
 
-def read_budgets(paths, name, selector):
-    """{key: (limit, 'file:line')} of one image.  paths: the files of the board and its bases, base first: a later
-    file wins, key by key; within one file a line that names the image wins over the kind line."""
-    module = selector == 'module'
-    own, kind = (f'module:{name}', 'module:*') if module else (name, selector)
+def read_budgets(paths, name, module=False):
+    """{key: (limit, 'file:line')} of one image or module.  paths: the files of the board and its bases, base
+    first: a later file wins, key by key; within one file a line with the name wins over the line for all."""
+    own, every = (f'module:{name}', 'module:*') if module else (name, 'image:*')
     limits = {}
     for path in paths:
-        found = {own: {}, kind: {}}
+        found = {own: {}, every: {}}
         for number, who, pairs in budget_lines(path):
             if who in found:
                 found[who].update((key, (limit, f'{path}:{number}')) for key, limit in pairs)
-        limits.update({**found[kind], **found[own]})
+        limits.update({**found[every], **found[own]})
     if not limits:
-        raise ElfError(f'{" ".join(paths) or "no budgets.conf"}: no line for {own} or {kind}: every linked image and '
-                       f'module needs a budget, add "{kind} {"file" if module else "load"}=BYTES ram=BYTES"')
+        raise ElfError(f'{" ".join(paths) or "no budgets.conf"}: no line for {own} or {every}: every linked image and '
+                       f'module needs a budget, add "{every} {"file" if module else "load"}=BYTES ram=BYTES"')
     return limits
 
 
-def region_errors(elf, kind, facts):
+def region_errors(elf, facts):
     """The memory map: what must hold whatever the budgets say."""
-    code, code_end = facts['KW_DT_CODE_RAM_BASE'], facts['KW_DT_CODE_RAM_BASE'] + facts['KW_DT_CODE_RAM_SIZE']
-    bl1 = code_end - facts['KW_DT_BL1_RAM_SIZE']
-    rom = facts['KW_DT_ROM_BASE']
-    load = {'bl0': (rom, rom + facts['KW_DT_ROM_SIZE'], 'the ROM'), 'bl1': (bl1, code_end, 'the BL1 area'),
-            'firmware': (code, bl1, 'code RAM below the BL1 area')}[kind]
+    code = facts['KW_DT_CODE_RAM_BASE']
+    loader = code + facts['KW_DT_CODE_RAM_SIZE'] - facts['KW_DT_LOADER_RAM_SIZE']
     data, cpus = facts['KW_DT_DATA_RAM_BASE'], facts['KW_DT_NUM_CPUS']
     share = 48 if cpus == 1 else (48 + 12 * (cpus - 1) + 7) // 8 * 8
     ram = [(data + share, data + facts['KW_DT_DATA_RAM_SIZE'])]
@@ -139,8 +136,9 @@ def region_errors(elf, kind, facts):
         ram.append((facts['KW_DT_SHARED_RAM_BASE'], facts['KW_DT_SHARED_RAM_BASE'] + facts['KW_DT_SHARED_RAM_SIZE']))
     errors = []
     start, end = elf.load_range()
-    if not load[0] <= start or not end <= load[1]:
-        errors.append(f'the load image {start:#x}..{end:#x} is not inside {load[2]} ({load[0]:#x}..{load[1]:#x})')
+    if not code <= start or not end <= loader:
+        errors.append(f'the load image {start:#x}..{end:#x} is not inside code RAM below the area of the loader '
+                      f'({code:#x}..{loader:#x})')
     for s in elf.sections:
         if not s.flags & SHF_ALLOC or not s.size or (s.stored and s.lma == s.addr):
             continue
@@ -150,7 +148,7 @@ def region_errors(elf, kind, facts):
         elif not any(a <= s.addr and s.addr + s.size <= b for a, b in ram):
             errors.append(f'section {s.name} at {s.addr:#x}..{s.addr + s.size:#x} is not inside data RAM '
                           f'({ram[0][0]:#x}..{ram[0][1]:#x} behind the boot share block)')
-    room = {'load': load[1] - load[0], 'ram': ram[0][1] - ram[0][0]}
+    room = {'load': loader - code, 'ram': ram[0][1] - ram[0][0]}
     return errors, room
 
 
@@ -215,13 +213,13 @@ def cmd_check(a):
     start, end = elf.load_range()
     sizes['load'] = end - start                             # padding between the stored sections counts
     sizes['ram'] = sum(sizes[k] for k in ('data', 'bss', 'stacks', 'noinit', 'shared'))
-    limits = read_budgets(a.budgets, a.image, f'kind:{a.kind}')
-    errors, room = region_errors(elf, a.kind, facts)
+    limits = read_budgets(a.budgets, a.image)
+    errors, room = region_errors(elf, facts)
     placeholder = bool(facts.get('KW_DT_PLACEHOLDER'))
-    print(f'kwsize: {a.image} ({a.kind}, {a.cpu}, {a.board}{", PLACEHOLDER hardware" if placeholder else ""}): ' +
+    print(f'kwsize: {a.image} ({a.cpu}, {a.board}{", PLACEHOLDER hardware" if placeholder else ""}): ' +
           '  '.join(f'{k} {sizes[k]}' for k in CATEGORIES if sizes[k]) +
           f'  | load {sizes["load"]} of {room["load"]}, ram {sizes["ram"]} of {room["ram"]}')
-    extra = {'image': a.image, 'kind': a.kind, 'board': a.board, 'cpu': a.cpu, 'placeholder': placeholder, 'room': room,
+    extra = {'image': a.image, 'board': a.board, 'cpu': a.cpu, 'placeholder': placeholder, 'room': room,
              'load_range': [start, end],
              'sections': [{'name': s.name, 'category': category(s), 'vma': s.addr, 'lma': s.lma, 'size': s.size}
                           for s in elf.sections if s.flags & SHF_ALLOC and s.size],
@@ -240,22 +238,22 @@ def cmd_module(a):
     image, bss, stack = (4 * struct.unpack_from('<H', d, at)[0] for at in (4, 8, 16))
     sizes = {'file': len(d), 'ram': image + bss + stack, 'image': image, 'bss': bss, 'stack': stack}
     print(f'kwsize: module {a.name} ({a.board}): file {len(d)}  ram {sizes["ram"]} (image {image}, bss {bss}, stack {stack})')
-    return judge(a.name, sizes, read_budgets(a.budgets, a.name, 'module'), [],
+    return judge(a.name, sizes, read_budgets(a.budgets, a.name, module=True), [],
                  {'module': a.name, 'board': a.board, 'cpu_kind': d[3]}, a.output)
 
 
 def cmd_limits(a):
-    for key, (limit, where) in sorted(read_budgets(a.budgets, a.name, a.selector).items()):
+    for key, (limit, where) in sorted(read_budgets(a.budgets, a.name).items()):
         print(f'{key}={limit}  {where}')
     return 0
 
 
 def cmd_unused(a):
-    """A name line that names nothing would never be applied, and the kind line would hide it."""
+    """A name line that names nothing would never be applied, and the line for all would hide it."""
     names, bad = [n for n in a.names.split(',') if n], 0
     for path in a.budgets:
         for number, who, _ in budget_lines(path):
-            if who in names or who == 'module:*' or who.startswith('kind:'):
+            if who in names or who in ('module:*', 'image:*'):
                 continue
             close = difflib.get_close_matches(who, names, 1, 0.6)
             print(f"kwsize: error: {path}:{number}: no image or module '{who}'"
@@ -271,7 +269,7 @@ def read_size(path):
         if 'module' in r:
             wanted = [r['module'], r['board'], *(r['sizes'][k] + 0 for k in MODULE_KEYS)]
         else:
-            wanted = [r['image'], r['kind'], r['board'], r['cpu'], r['placeholder'], r['room']['load'] + r['room']['ram'],
+            wanted = [r['image'], r['board'], r['cpu'], r['placeholder'], r['room']['load'] + r['room']['ram'],
                       *(r['sizes'][k] + 0 for k in IMAGE_KEYS + ('shared',)),
                       *(row['key'] + str(row['used'] + row['limit']) for row in r['limits'])]
         if r['format'] == 1 and wanted and r['limits']:
@@ -305,23 +303,27 @@ def cmd_report(a):
             if state != 'PASS':
                 notes.append(f'{board}: {state} {detail}'.rstrip())
             rows += map(read_size, sorted(glob.glob(found)))
-    order = {'bl0': 0, 'bl1': 1, 'firmware': 2}
-    rows.sort(key=lambda r: (r['board'], order.get(r.get('kind'), 3), r.get('image') or r['module']))
-    head = ('board', 'cpu', 'image', 'kind') + CATEGORIES + ('load', 'ram', 'tightest limit')
+    if a.skip:
+        kept = [r for r in rows if not (r.get('image') or '').startswith(a.skip)]
+        if len(kept) < len(rows):
+            notes.append(f'{len(rows) - len(kept)} images {a.skip}* are not listed: programs of the tests')
+        rows = kept
+    rows.sort(key=lambda r: (r['board'], 'module' in r, r.get('image') or r['module']))
+    head = ('board', 'cpu', 'image') + CATEGORIES + ('load', 'ram', 'tightest limit')
     table = []
     for r in (r for r in rows if 'image' in r):
         used, key = max((row['used'] / max(row['limit'], 1), row['key']) for row in r['limits'])
-        table.append([r['board'] + (' (placeholder)' if r['placeholder'] else ''), r['cpu'], r['image'], r['kind'],
+        table.append([r['board'] + (' (placeholder)' if r['placeholder'] else ''), r['cpu'], r['image'],
                       *(str(r['sizes'][k]) for k in CATEGORIES), f'{r["sizes"]["load"]} / {r["room"]["load"]}',
                       f'{r["sizes"]["ram"]} / {r["room"]["ram"]}', f'{key} {100 * used:.0f} %'])
     if a.md:
         out = ['<!-- Generated: scripts/kwsize.py report --md (target doc-sizes). Do not edit. -->', '# Image sizes', '',
                'Bytes. load: stored image against its region. ram: data RAM against the part behind the boot share block.', '',
-               '| ' + ' | '.join(head) + ' |', '|' + '---|' * 4 + '---:|' * (len(head) - 4)]
+               '| ' + ' | '.join(head) + ' |', '|' + '---|' * 3 + '---:|' * (len(head) - 3)]
         out += ['| ' + ' | '.join(row) + ' |' for row in table] + [''] + [f'- {n}' for n in notes]
     else:
         width = [max(len(row[i]) for row in [list(head)] + table) for i in range(len(head))]
-        out = ['  '.join(c.ljust(w) if i < 4 else c.rjust(w) for i, (c, w) in enumerate(zip(row, width))).rstrip()
+        out = ['  '.join(c.ljust(w) if i < 3 else c.rjust(w) for i, (c, w) in enumerate(zip(row, width))).rstrip()
                for row in [list(head)] + table] + notes
     text = '\n'.join(out).rstrip() + '\n'
     if a.output:
@@ -336,7 +338,6 @@ def main():
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('check')
     s.add_argument('elf')
-    s.add_argument('--kind', required=True, choices=('bl0', 'bl1', 'firmware'))
     for name in ('image', 'board', 'cpu', 'facts'):
         s.add_argument('--' + name, required=True)
     s.add_argument('--budgets', nargs='+', required=True)
@@ -350,7 +351,6 @@ def main():
     s.add_argument('-o', dest='output', required=True)
     s = sub.add_parser('limits')
     s.add_argument('name')
-    s.add_argument('selector')
     s.add_argument('budgets', nargs='*')
     s = sub.add_parser('unused')
     s.add_argument('--names', required=True)
@@ -359,6 +359,7 @@ def main():
     s.add_argument('files', nargs='+')
     s = sub.add_parser('report')
     s.add_argument('--md', action='store_true')
+    s.add_argument('--skip', metavar='PREFIX')
     s.add_argument('-o', dest='output')
     s.add_argument('files', nargs='+')
     a = p.parse_args()

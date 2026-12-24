@@ -1,0 +1,5 @@
+/* A derived chip, as an example: emu_m0 with Cortex-M0+ cores. Only the differences. */
+#include <emu_m0/soc.dtsi>
+
+&cpu0 { compatible = "arm,cortex-m0+"; };
+&cpu1 { compatible = "arm,cortex-m0+"; };

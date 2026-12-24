@@ -1,18 +1,15 @@
-/* kw-rtos SMP demo for a multi-core Cortex-M3 SoC.
+/* kw-rtos SMP demo.
  *
  * - worker threads: equal priority, any core -> round robin across all cores
  * - sensor actor:   pinned to core 1 (core 0 when there is no other), samples on
  *                   a periodic time event and publishes a pooled event
  * - logger actor:   subscribes to the samples
  *
- * Boot flow: core 0 runs main(); every secondary core calls
- * secondary_main() from its reset path (arch/arm/kw_arm_start.c). */
+ * Boot flow, the one of every firmware: core 0 runs main(), creates the threads, starts the other cores with
+ * kw_arch_start_secondaries() and enters the scheduler. No thread runs before that last call, on any core. */
 #include "kw/kw.h"
+#include "kw/kw_arch.h"
 #include "kw/kw_fw.h"
-
-void board_init(void);
-void board_start_secondary_cores(void);
-void secondary_main(void);
 
 /* Relative to the lowest, because a board chooses the number of levels. The sensor, whose samples have a period, comes
  * before everything else; the workers are always ready to run. */
@@ -28,7 +25,9 @@ _Static_assert(SENSOR_PRIO < LOGGER_PRIO && LOGGER_PRIO <= WORKER_PRIO && WORKER
 static kw_thread_t workers[NWORKERS];
 static uint32_t worker_stacks[NWORKERS][128];
 static kw_mutex_t stats_lock;
-static uint32_t work_done[KW_CFG_NUM_CORES];
+/* Rounds of the workers on each core. KW_USED: nothing in the image reads it, only a debugger or the test that runs the
+ * demo on the simulator. */
+KW_USED uint32_t work_done[KW_CFG_NUM_CORES];
 
 static void worker(void *arg)
 {
@@ -47,10 +46,11 @@ enum { SIG_SAMPLE_TICK = KW_SIG_USER, SIG_SAMPLE };
 typedef struct { kw_event_t super; uint32_t value; kw_tick_t when; } sample_evt_t;
 
 typedef struct { kw_actor_t super; kw_tevent_t tick; uint32_t seq; } sensor_t;
-typedef struct { kw_actor_t super; uint32_t received, last; } logger_t;
+typedef struct { kw_actor_t super; } logger_t;
 
 static sensor_t sensor;
 static logger_t logger;
+KW_USED uint32_t samples_received, last_sample;         /* as work_done */
 static const kw_event_t *sensor_q[8], *logger_q[16];
 static uint32_t sensor_stack[192], logger_stack[192];
 static void *event_pool[16][4];
@@ -78,10 +78,10 @@ static int sensor_run(kw_actor_t *a, const kw_event_t *e)
 
 static int logger_run(kw_actor_t *a, const kw_event_t *e)
 {
-    logger_t *me = (logger_t *)a;
+    (void)a;
     if (e->sig == SIG_SAMPLE) {
-        me->received++;
-        me->last = ((const sample_evt_t *)e)->value;
+        samples_received++;
+        last_sample = ((const sample_evt_t *)e)->value;
         return KW_HANDLED;
     }
     return KW_IGNORED;
@@ -92,7 +92,6 @@ int main(void)
 {
     uint32_t i;
 
-    board_init();
     kw_kernel_init();
     kw_fw_init();
 
@@ -113,12 +112,7 @@ int main(void)
         kw_fatal_hook(2, NULL);
     kw_subscribe(&logger.super, SIG_SAMPLE);
 
-    board_start_secondary_cores();      /* they end up in secondary_main() */
+    (void)kw_arch_start_secondaries();  /* a core that does not answer is left out */
     kw_kernel_start();                  /* never returns */
     return 0;
-}
-
-void secondary_main(void)
-{
-    kw_kernel_start();                  /* never returns */
 }

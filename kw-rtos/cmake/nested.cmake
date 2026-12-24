@@ -38,14 +38,14 @@ add_custom_target(size-report
   COMMAND ${sizes} ${KW_ROOT}/build/summary.json
   USES_TERMINAL VERBATIM)
 add_custom_target(check-emu                            # the simulator itself first, then the test firmware on it
-  COMMAND ${ctest} -L "^emu-self$"
+  COMMAND ${ctest} -L "^emu(-self)?$"
   COMMAND ${emu} --target check-emu
   USES_TERMINAL VERBATIM)
 
 # The generated documents, which are committed.
 add_custom_target(doc-sizes
   COMMAND ${all}
-  COMMAND ${sizes} --md -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
+  COMMAND ${sizes} --md --skip kern_ -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
   USES_TERMINAL VERBATIM)
 add_custom_target(doc-options
   COMMAND ${KW_CONF} doc --header ${KW_OPTION_TABLE} -o ${KW_ROOT}/doc/OPTIONS.md

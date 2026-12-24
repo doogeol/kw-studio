@@ -1,0 +1,7 @@
+/* Virtual board of the simulator scripts/kwemu: the chip and nothing around it. */
+/dts-v1/;
+#include "soc.dtsi"
+
+/ {
+	model = "kw virtual board (scripts/kwemu)";
+};

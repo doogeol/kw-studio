@@ -1,0 +1,11 @@
+/* The lock words in a region of their own (KW_DT_SHARED_RAM_BASE): test_conform.py watches it as a device. */
+/ {
+	shared_ram: memory@30000000 {
+		device_type = "memory";
+		reg = <0x30000000 0x100>;
+	};
+
+	chosen {
+		kw,shared-ram = &shared_ram;
+	};
+};

@@ -1,0 +1,20 @@
+{
+  "compatible": "snps,dwcmshc-sdhci",
+  "driver": "dwcmshc",
+  "class": "mmc",
+  "exclusive": "emmc-host",
+  "bus": "mmc",
+  "sources": ["mmc/dwcmshc.c"],
+  "header": "mmc/dwcmshc.h",
+  "data": "struct dwcmshc_data",
+  "isr": true,
+  "partition-unit": 512,
+  "fields": [
+    {"name": "res",       "type": "res"},
+    {"name": "max_hz",    "type": "u32", "prop": "max-frequency", "default": 26000000, "max": 200000000},
+    {"name": "bus_width", "type": "u8",  "prop": "bus-width", "default": 1, "enum": [1, 4, 8]},
+    {"name": "flags",     "type": "flags", "width": "u8",
+     "bits": [["non-removable", "NONREMOVABLE"], ["cap-mmc-highspeed", "HS"]]}
+  ],
+  "ignore": ["no-sd", "no-sdio"]
+}

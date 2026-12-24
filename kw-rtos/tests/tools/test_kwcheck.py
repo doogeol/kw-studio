@@ -110,10 +110,12 @@ class Check(ToolTest):
                  'drivers/dma/d.c': ('#ifdef KW_SOC_KWREF_ARM_R1', 'chip-name'), 'subsys/b.c': ('if (!strcmp(name, "ref-x"))', None),
                  'lib/l.c': ('#if defined(BOARD_REF_M3)', 'chip-name'), 'kernel/CMakeLists.txt': ('if(KW_ARCH STREQUAL "ref_m3")', 'chip-name'),
                  'subsys/x/x.cmake': ('if(KW_SOC MATCHES "x")', 'chip-name'), 'soc/kwref_arm/soc.c': ('#include "kw_soc.h"', 'soc-include')}
-        clean = {'arch/arm/a.c': '__atomic_load_n', 'include/kw/kw_config.h': '#ifndef KW_CFG_A\n#define KW_CFG_A 1\n', 'kernel/b.c': '#if KW_CFG_TICKLESS',
+        clean = {'arch/arm/a.c': '__atomic_load_n', 'include/kw/kw_atomic.h': '__atomic_load_n(a, 0) kw_atomic_t', 'include/kw/kw_config.h': '#ifndef KW_CFG_A\n#define KW_CFG_A 1\n', 'kernel/b.c': '#if KW_CFG_TICKLESS',
                  'drivers/dma/e.c': '#if KW_SOC_HAS_GLOBAL_MONITOR', 'subsys/sim.c': 'kw_sim_boot(1); pref_m30 = 1;', 'soc/kwref_arm/soc.c': '#include <kw_soc.h>',
                  'boards/ref_m3/board.cmake': '# ref_m3', 'soc/ref_m3/x': ''}
         cases['boards/ref_m3/board.cmake'] = ('#', None)
+        cases['kernel/c.h'] = ('_Atomic uint32_t a;', 'atomic-builtin')
+        cases['subsys/x/d.c'] = ('#include <stdatomic.h>', 'atomic-builtin')
         for name, text in clean.items():
             self.write('t/' + name, text + '\n')
         self.expect(self.run_tool('kwcheck.py', 'sources', self.path('t')), 0)
@@ -124,7 +126,7 @@ class Check(ToolTest):
         for name, (_, rule) in cases.items():
             if rule:
                 self.assertIn(f'{name}:2: {rule}:', r.stderr)
-        self.assertEqual(len(r.stderr.strip().split('\n')), 9)
+        self.assertEqual(len(r.stderr.strip().split('\n')), 11)
         for rule in {rule for _, rule in cases.values() if rule}:       # a rule alone finds its own cases only
             r = self.run_tool('kwcheck.py', 'sources', self.path('u'), '--rule', rule)
             self.expect(r, 1)

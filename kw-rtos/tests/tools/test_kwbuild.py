@@ -6,7 +6,8 @@ import subprocess
 import sys
 import unittest
 
-from tooltest import SCRIPTS, ToolTest
+from tooltest import ROOT, SCRIPTS, ToolTest
+import kwbuild                                              # noqa: E402
 
 # A stand-in for cmake: what it prints and returns is chosen by board and step.
 CMAKE = r'''#!%s
@@ -161,6 +162,22 @@ class Driver(ToolTest):
         self.assertEqual(states, {'b1': 'PASS', 'b2': 'PASS', 'b3': 'PASS', 'mine': 'PASS'})
         with open(self.path('build/mine-make/kwbuild.log')) as f:
             self.assertIn('-DKW_EXTRA_ROOTS=' + os.path.realpath(self.path('far')), f.read().replace(self.path('far'), os.path.realpath(self.path('far'))))
+
+    def test_board_that_is_built_only_by_name(self):
+        """KW_BOARD_NOT_IN_ALL: a derived board inherits it and may take it back with an empty value."""
+        self.write('boards/b3/board.cmake', 'set(KW_BOARD_NOT_IN_ALL "never run")\n')
+        self.write('boards/b4/board.cmake', 'set(KW_BOARD_BASE b3)\n')
+        self.write('boards/b5/board.cmake', 'set(KW_BOARD_BASE b4)\nset(KW_BOARD_NOT_IN_ALL "")\n')
+        r, states = self.go({})
+        self.expect(r, 0, 'b3: not part of "all": never run .*b4: not part of "all": never run')
+        self.assertEqual(states, {'b1': 'PASS', 'b2': 'PASS', 'b5': 'PASS'})
+        r, states = self.go({}, '--boards', 'b3,b4')
+        self.expect(r, 0)
+        self.assertNotIn('not part of', r.stdout)
+        self.assertEqual(states, {'b3': 'PASS', 'b4': 'PASS'})
+        folders = [os.path.join(ROOT, 'boards')]
+        for board in os.listdir(folders[0]):            # the port that nobody has assembled is no board of the default set
+            self.assertEqual(bool(kwbuild.not_in_all(board, folders)), board == 'ref_rv32', board)
 
     def test_names(self):
         for name in ('../b1', 'b9', ''):

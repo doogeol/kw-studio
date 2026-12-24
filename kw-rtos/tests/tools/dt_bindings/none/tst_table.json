@@ -1,0 +1,17 @@
+{
+  "doc": "tests of the generator: a configuration with arrays and tables of child nodes",
+  "compatible": "kw,test-table",
+  "driver": "tst_table",
+  "fields": [
+    {"name": "nrows",    "type": "count", "of": "rows"},
+    {"name": "nweights", "type": "count", "of": "weights"},
+    {"name": "weights",  "type": "u16-array", "prop": "kw,weights"},
+    {"name": "extra",    "type": "u32-array", "prop": "kw,extra", "optional": true},
+    {"name": "rows",     "type": "children", "fields": [
+      {"name": "bit",    "type": "u8",  "prop": "kw,bit", "max": 31},
+      {"name": "div",    "type": "u32", "prop": "kw,div", "default": 1},
+      {"name": "src",    "type": "dev", "phandle": "kw,source", "class": "serial", "optional": true},
+      {"name": "flags",  "type": "flags", "width": "u8", "bits": [["kw,critical", "CRITICAL"], ["kw,inverted", "INV"]]}
+    ]}
+  ]
+}

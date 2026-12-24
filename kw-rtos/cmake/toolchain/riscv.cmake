@@ -21,7 +21,8 @@ else()
     message(STATUS "KW_NOT_BUILT: no RISC-V GCC")  # one line, read by scripts/kwbuild.py
     message(FATAL_ERROR
       "No RISC-V GCC (riscv32-unknown-elf-, riscv64-unknown-elf- or riscv-none-elf-gcc). Give the prefix: "
-      "-DKW_CROSS_COMPILE=/path/to/bin/riscv32-unknown-elf-")
+      "-DKW_CROSS_COMPILE=/path/to/bin/riscv32-unknown-elf- . Without one, scripts/kwbuild.py --boards ${KW_BOARD} "
+      "parses the C sources. (arch/riscv has never been assembled or run.)")
   endif()
 endif()
 set(CMAKE_ASM_COMPILER ${CMAKE_C_COMPILER})

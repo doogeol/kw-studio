@@ -1,0 +1,638 @@
+# 드라이버 작성 안내서
+
+kw-rtos에 장치 드라이버를 새로 쓰거나 고치는 사람을 위한 문서다. 함수 하나하나의 자세한 계약(인자, 반환값, 부를 수 있는 곳)은 헤더의 주석에 있다. 이 문서는 전체 구조, 지켜야 할 규칙과 그 이유, 처음부터 끝까지 이어지는 예제 하나를 다룬다.
+
+- [구조](#구조)
+- [헤더](#헤더)
+- [장치의 일생](#장치의-일생)
+- [규칙](#규칙)
+- [클래스의 틀](#클래스의-틀)
+- [완전한 예제](#완전한-예제)
+- [기다리기와 잠금](#기다리기와-잠금)
+- [DMA 버퍼](#dma-버퍼)
+- [모듈로 싣는 드라이버](#모듈로-싣는-드라이버)
+- [자주 하는 실수](#자주-하는-실수)
+
+## 구조
+
+```
+디바이스트리 (.dts) + 바인딩 (.json)
+        |  빌드할 때 생성
+        v
+struct kw_device  --drv-->  struct kw_driver  --class_ops-->  struct kw_<class>_ops
+   cfg  (const)               probe, isr, ...                    클래스의 연산
+   data (RAM)
+   state
+```
+
+- **장치**(`struct kw_device`)는 하드웨어 하나다. 디바이스트리에서 만들어지며, 레지스터 주소와 클록 같은 설정(`cfg`)은 상수, 상태(`data`)는 0으로 채운 RAM이다. 실행 중에 디바이스트리를 읽는 코드는 없다.
+- **드라이버**(`struct kw_driver`)는 같은 종류의 하드웨어를 다루는 코드 하나다. 이름은 `kw_drv_<driver>`다.
+- **클래스**는 쓰는 쪽에서 본 기능(`serial`, `i2c`, `watchdog` ...)이다. 쓰는 쪽은 장치와 클래스 함수만 알고 드라이버 이름은 모른다.
+- **드라이버 코어**(`drivers/core/`)는 정해진 순서로 장치를 켜고, 인터럽트 선을 켜고 끄고, 절전과 모듈 드라이버의 등록을 맡는다.
+
+`KW_CFG_DRIVER_MODEL=0`은 드라이버가 없는 작은 펌웨어를 위한 스위치다. 그러면 드라이버 코어, 장치, `kw_drv_wait()`가 모두 빠진다. 드라이버와 클래스 헤더의 형태는 하나뿐이고, 이 옵션에 맞춘 다른 형태는 없다.
+
+## 헤더
+
+드라이버가 포함해도 되는 헤더는 아래가 전부다.
+
+| 헤더 | 내용 |
+|------|------|
+| `kw/kw_err.h` | 결과 코드. 성공은 0이나 개수, 실패는 음수 |
+| `kw/device.h` | 장치, 드라이버, 파일 호출, ioctl 번호 |
+| `kw/reg.h` | 레지스터 접근, 비트 필드, FIFO, 짧은 폴링 |
+| `kw/drv_os.h` | 지연, 잠들기, 잠금, 인터럽트 기다리기 |
+| `kw/dma_map.h` | 버스 마스터와 나누어 쓰는 버퍼 |
+| `kw/partition.h` | 저장 장치의 고정 파티션 |
+| `kw/drivers/<class>.h` | 자기 클래스와, 쓰는 클래스(클록, DMA, 버스) |
+| `kw/dtcfg/<driver>.h` | 바인딩에서 생성: `struct <driver>_cfg`, `KW_DT_COMPAT_<DRIVER>` |
+
+그 밖에 `memcpy`, `memset`, `memcmp`를 쓸 수 있다. 커널 함수(`kw_thread_*`, `kw_sem_*` ...)는 직접 부르지 않는다. `kw/drv_arch.h`와 `kw/arch/`는 아키텍처, SoC, 보드 코드가 쓰는 헤더다.
+
+헤더 주석에 나오는 "부를 수 있는 곳"의 뜻은 이렇다.
+
+| 표기 | 뜻 |
+|------|-----|
+| boot | 그 코어의 스케줄러가 시작하기 전. 무엇도 잠들 수 없다 |
+| thread | 인터럽트가 켜져 있고 스핀락을 잡지 않은 스레드 |
+| interrupt | 인터럽트 처리기 |
+| any | 모두. 인터럽트를 막은 상태도 포함 |
+
+## 장치의 일생
+
+| 때 | 코어가 부르는 것 | 인터럽트 선 | 맥락 |
+|----|------------------|-------------|------|
+| 드라이버의 첫 장치 앞 | `init()` 한 번 | - | boot 또는 thread |
+| 시작 | `probe(dev)` 장치마다 한 번 | 꺼짐. 성공하면 코어가 켠다 | `early` 장치는 boot, 나머지는 thread |
+| 동작 중 | `isr(dev)`, 클래스 연산, `open` `read` `write` `ioctl` `close` | 켜짐 | - |
+| 절전 | `suspend(dev)`, 쓰는 쪽 장치부터 | 켜진 채로 부르고, 성공하면 끈다 | thread |
+| 깨어남 | `resume(dev)`, 주는 쪽 장치부터 | 꺼짐. 성공하면 켠다 | thread |
+| 모듈 드라이버의 해제 | `remove(dev)`, 마지막에 `exit()` | 끈 뒤에 부른다 | thread |
+
+펌웨어의 `main()`은 `kw_kernel_start()` 앞에서 `kw_dev_init(0)`을, 첫 스레드에서 `kw_dev_init(1)`을 부른다.
+
+- `probe`가 `KW_ENODEV`를 돌려주면 "그런 하드웨어가 없다"는 뜻이고 실패로 세지 않는다. 다른 오류는 장치를 `KW_DEV_FAILED`로 만든다. 펌웨어에 들어 있는 드라이버는 다시 시도되지 않는다.
+- 어떤 장치가 실패하면 그것을 쓰는 장치는 `probe`되지 않는다.
+- 필수 콜백은 `init`, `open`, `close`, `read`, `write`, `ioctl` 여섯이다. 할 일이 없으면 `kw_drv_init_ok`, `kw_drv_open_ok`(open과 close), `kw_drv_read_nosup`, `kw_drv_write_nosup`, `kw_drv_ioctl_nosup`을 적는다. 나머지 콜백은 `NULL`이어도 된다.
+
+## 규칙
+
+코드와 검사 도구의 주석이 이 번호를 쓴다.
+
+1. **레지스터는 `kw/reg.h`로만 건드린다.** 주소는 `cfg`의 base에 오프셋을 더한 값이다. `volatile`, 주소 상수, 레지스터 구조체, 인라인 어셈블리, 아키텍처 헤더, `kw_arch_*` 호출은 쓰지 않는다. 그래야 같은 소스가 호스트의 시뮬레이션 버스에서도 돈다.
+2. **설정은 `dev->cfg`, 상태는 `dev->data`에 있다.** 파일 범위 변수는 두지 않는다. 같은 하드웨어가 둘 있어도 동작해야 한다.
+3. **`<driver>_hw_init()`은 하드웨어만 건드리고 여러 번 불러도 결과가 같다.** `probe`와 `resume`이 함께 쓴다. 하드웨어에서 읽은 값을 `data`에 적는 것은 괜찮다. 도는 동안 아무도 장치를 쓰지 않는다고 믿어도 된다. 잠금은 여기가 아니라 `probe`에서 만든다.
+4. **`probe`는 하드웨어가 없거나 다른 것이면 `KW_ENODEV`, 있는데 동작하지 않으면 다른 오류를 돌려준다.** 실패할 때는 자기가 시작한 것을 되돌린다. `resume`은 `probe`에서 한 번만 하는 일을 뺀 것이다. 드라이버는 인터럽트 선을 켜거나 끄지 않는다.
+5. **처리기는 할 일이 있었으면 1, 없었으면 0을 돌려준다.** 읽은 원인만 정확히 지우고, 절대 기다리지 않는다. 할 일이 없는 것은 정상이다. `kw_drv_wait()`가 폴링할 때도 이 함수를 부르기 때문이다. **원인을 읽기 전부터 `kw_drv_wake()` 뒤까지 `kw_drv_spin_t`를 잡고 있는다.** 스레드 쪽도 처리기와 나누어 쓰는 것을 만질 때 같은 잠금을 잡는다. ([이유](#기다리기와-잠금))
+6. **연산은 잠금을 잡은 뒤 `kw_dev_is_ready(dev)`를 보고, 아니면 `KW_ENODEV`를 돌려준다.** `kw_drv_mutex_t`가 있거나 `kw_drv_wait()`를 부르는 드라이버는 `suspend`와 `remove`를 모두 가지며, 둘 다 다른 할 일이 없어도 그 잠금을 잡는다. 진행 중인 연산을 기다리게 하는 것이 바로 그 잠금이다. `close`는 어떤 상태에서도 동작하고, 준비된 장치일 때만 하드웨어를 건드린다.
+7. **`kw_drv_wait()`가 `KW_OK`가 아니면 연산을 멈추고 인터럽트 원인을 지운다.** 5번의 스핀락을 잡고, 장치 잠금을 놓기 전에 한다. 그래야 늦게 온 완료가 다음 기다림을 끝내지 않는다.
+8. **`kw_drv_mutex_lock()`의 결과를 반드시 본다.** 기다릴 때는 `kw_drv_wait()`, `kw_reg_poll*()`, `kw_drv_sleep()`만 쓴다. 끝이 없는 기다림은 없고, 스핀락을 잡은 채로나 처리기 안에서는 기다리지 않는다.
+9. **하드웨어에 주는 버퍼는 `kw_dma_map()`을 거친다.** 모든 경로에서 `kw_dma_unmap()`을 부른다.
+10. **[헤더](#헤더) 표에 있는 것만 쓴다.** `early` 장치는 스케줄러가 시작하기 전에 켜지는데, 거기서도 동작하는 것이 이 함수들이다.
+11. **`remove`는 드라이버가 시작한 것을 모두 멈춘다.** 불릴 때는 장치를 쓰는 사람도, 도는 처리기도 없다. 모듈 해제 때(실패한 `resume` 뒤일 수도 있다), 그리고 `probe`는 성공했지만 인터럽트 컨트롤러가 선을 거절했을 때 불린다. `early` 장치라면 뒤의 경우는 boot 맥락이다.
+12. **드라이버 객체는 필수 콜백 여섯을 멤버 이름으로 적는다** (`.init = ...`).
+13. **칩이나 보드 이름을 쓰지 않는다.** 이름에 대한 `#ifdef`도 비교도 없다. `KW_SOC_HAS_*`가 아닌 `KW_SOC_*`, `KW_BOARD_*` 매크로도 쓰지 않는다. 변형은 디바이스트리 속성, 바인딩의 `by-compatible` 값, 설정에 든 오류(erratum) 플래그로 나타낸다.
+
+## 클래스의 틀
+
+클래스 하나는 다음으로 이루어진다. 예제의 1~4번 파일이 그 본보기다.
+
+| 무엇 | 어디 |
+|------|------|
+| 번호와 필수 연산의 수 | `dts/bindings/classes.json`의 한 줄 |
+| 연산 표 `struct kw_<class>_ops`와 인라인 래퍼 | `include/kw/drivers/<class>.h` |
+| 드라이버들이 나누어 쓰는 코드, 등록 함수, 클래스 토큰 | `drivers/<class>/<class>_core.c` |
+| 모듈에 내보내는 목록 | `drivers/<class>/<class>.exp`, `<class>_drv.exp` |
+
+- `<class>`는 `classes.json`의 이름 그대로다. 쓰는 쪽 함수는 더 짧은 앞머리를 가질 수 있다 (`kw_wdt_`, `kw_clk_`).
+- 연산 표는 바이너리 인터페이스다. 필수 연산이 앞에 오고, 새 연산은 끝에 붙인다. 옵션에 따라 빼거나 옮기지 않는다. 필요 없는 연산은 구현만 빼고 칸은 `NULL`로 둔다.
+- 필수 연산의 래퍼는 검사 없이 바로 부른다. 선택 연산의 래퍼는 `NULL`이면 `KW_ENOTSUP`을 돌려준다.
+- 래퍼는 장치 상태를 검사하지 않는다. 드라이버가 6번 규칙대로 한다. `KW_CFG_DRIVER_DEBUG=1`이면 준비되지 않은 장치에 대한 호출을 `kw_dev_unready_calls`에 센다.
+- 토큰 `kw_<class>_abi`는 `KW_CFG_MODULES=1`일 때 클래스 코어에 있다. 이 헤더의 인라인 함수는 모듈 안에 컴파일되므로, 구조체가 바뀐 펌웨어가 옛 모듈을 거절하게 하는 장치다.
+
+다른 장치에 대한 참조는 생성된 설정 안의 장치 포인터와 번호다. 클록은 `kw_clk_enable(&cfg->res.clk)`, 버스는 `cfg->bus`와 주소나 칩 선택 번호, DMA는 `cfg->dma`와 요청 번호의 꼴이다.
+
+## 완전한 예제
+
+메모리 블록의 바이트를 모두 더하는 가상의 장치 `acme,digest`다. **이 하드웨어와 레지스터는 예제를 위해 지어낸 것이다.** DMA로 메모리를 읽고 끝나면 인터럽트를 건다. 아래 파일들은 시험(`tool.driver_headers`, `drivers_example.*`)이 이 문서에서 꺼내어 모든 CPU 종류로 컴파일하고(RISC-V는 문법 검사만), 호스트에서 실행한다.
+
+### 1. 클래스 등록
+
+`dts/bindings/classes.json`에 한 줄을 더한다. 번호는 바이너리 인터페이스이므로 한 번 정하면 바꾸거나 다시 쓰지 않는다.
+
+```json
+"digest":   {"id": 40, "mandatory-ops": 1, "sources": ["digest/digest_core.c"]},
+```
+
+### 2. 클래스 헤더
+
+<!-- file: include/kw/drivers/digest.h -->
+```c
+/* Class "digest" (KW_CLASS_DIGEST): units that compute a check sum of a memory block. */
+#ifndef KW_DRIVERS_DIGEST_H
+#define KW_DRIVERS_DIGEST_H
+
+#include "kw/device.h"
+
+/* Operations of a digest driver. The mandatory ones come first: "mandatory-ops": 1 in classes.json. New operations are
+ * appended; none is ever removed, moved or made to depend on an option. */
+struct kw_digest_ops {
+    int (*sum)(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum);  /* thread, boot */
+    int (*set_seed)(const struct kw_device *dev, uint32_t seed);                            /* optional; thread, boot */
+};
+
+/* Computes the sum of `len` bytes at `buf` (any alignment, len > 0) and stores it in *sum. Blocks until it is done.
+ * KW_OK, KW_EINVAL, KW_ENODEV (device not ready), KW_ETIMEOUT, KW_EIO (the unit reports a bus error). Thread, boot. */
+static inline int kw_digest_sum(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum)
+{
+    return KW_CLASS_OPS(dev, struct kw_digest_ops)->sum(dev, buf, len, sum);
+}
+/* Sets the start value of all later sums. KW_OK, KW_ENODEV, KW_ENOTSUP (this unit has none). Thread, boot. */
+static inline int kw_digest_set_seed(const struct kw_device *dev, uint32_t seed)
+{
+    const struct kw_digest_ops *ops = KW_CLASS_OPS(dev, struct kw_digest_ops);
+
+    return ops->set_seed != NULL ? ops->set_seed(dev, seed) : KW_ENOTSUP;
+}
+
+#if KW_CFG_DRIVER_MODULES
+/* What a loadable digest driver calls instead of kw_driver_register(), whose contract it has. Thread. */
+int kw_digest_driver_register(const struct kw_driver *drv, uint32_t compat);
+#endif
+
+/* Class token: ties a module that uses this header to the structures its inline functions were compiled with. */
+extern const uint8_t kw_digest_abi;
+#ifdef KW_MODULE_BUILD
+#include "kw/kw_module.h"
+KW_MODULE_NEEDS(kw_digest_abi);
+#endif
+
+#endif /* KW_DRIVERS_DIGEST_H */
+```
+
+### 3. 클래스 코어
+
+<!-- file: drivers/digest/digest_core.c -->
+```c
+/* Class core "digest": what all digest drivers share. */
+#include "kw/drivers/digest.h"
+
+#if KW_CFG_DRIVER_MODULES
+/* A function of its own, so that its export key covers struct kw_digest_ops. */
+int kw_digest_driver_register(const struct kw_driver *drv, uint32_t compat)
+{
+    return kw_driver_register(drv, compat);
+}
+#endif
+
+#if KW_CFG_MODULES
+const uint8_t kw_digest_abi = 0;        /* only its export key matters */
+#endif
+```
+
+### 4. 내보내기 목록
+
+`drivers/digest/digest.exp`는 클래스를 쓰는 모듈을, `digest_drv.exp`는 드라이버 모듈을 위한 것이다. 첫째는 `KW_CFG_MODULES=1`, 둘째는 `KW_CFG_DRIVER_MODULES=1`인 이미지가 이름을 적는다.
+
+```
+# drivers/digest/digest.exp
+include kw/drivers/digest.h
+kw_digest_abi data uses=kw_device,kw_devstate,kw_driver,kw_digest_ops
+```
+```
+# drivers/digest/digest_drv.exp
+include kw/drivers/digest.h
+kw_digest_driver_register uses=kw_device,kw_devstate,kw_driver,kw_digest_ops
+```
+
+`uses=`는 헤더의 인라인 함수가 모듈 안에 컴파일해 넣는 구조체를 그 함수의 키에 넣는다. 그 구조체가 바뀐 펌웨어는 옛 모듈을 거절한다. 장치나 드라이버의 포인터가 나오는 줄에는 앞의 셋을 늘 적는다.
+
+### 5. 바인딩
+
+디바이스트리 노드의 속성이 드라이버 설정의 어느 멤버가 되는지 적는다.
+
+<!-- file: dts/bindings/digest/xdigest.json -->
+```json
+{
+  "doc": "EXAMPLE of doc/drivers.md: an invented unit that adds up the bytes of a memory block",
+  "compatible": "acme,digest",
+  "driver": "xdigest",
+  "class": "digest",
+  "sources": ["digest/xdigest.c"],
+  "header": "digest/xdigest.h",
+  "data": "struct xdigest_data",
+  "data-words": 48,
+  "isr": true,
+  "fields": [
+    {"name": "res",   "type": "res"},
+    {"name": "burst", "type": "u8", "prop": "acme,burst-words", "default": 1, "enum": [1, 4, 8, 16]}
+  ]
+}
+```
+
+생성기는 이것만으로 `kw/dtcfg/xdigest.h`를 만든다. 손으로 쓰지 않는다.
+
+<!-- file: kw/dtcfg/xdigest.h -->
+```c
+/* GENERATED by kwdtgen.py from digest/xdigest.json. Do not edit. */
+#ifndef KW_DTCFG_XDIGEST_H
+#define KW_DTCFG_XDIGEST_H
+
+#include "kw/device.h"
+
+/* Id of "acme,digest" and of the layout of struct xdigest_cfg below. */
+#define KW_DT_COMPAT_XDIGEST 0x3acde672u
+/* Words of per-device data the firmware reserves when this driver is a loadable module. */
+#define KW_DT_DATA_WORDS_XDIGEST 48u
+
+struct xdigest_cfg {
+    struct kw_res res;                  /* reg 0; clocks 0 */
+    uint8_t burst;                      /* acme,burst-words, default 1: 1, 4, 8, 16 */
+};
+
+#if KW_CFG_DRIVER_MODEL
+extern const struct kw_driver kw_drv_xdigest;
+#endif
+
+#endif /* KW_DTCFG_XDIGEST_H */
+```
+
+### 6. 드라이버
+
+<!-- file: drivers/digest/xdigest.h -->
+```c
+/* Data of the digest driver, one object per device. The generated devicetree code reserves it, zeroed. */
+#ifndef XDIGEST_H
+#define XDIGEST_H
+
+#include "kw/dma_map.h"
+#include "kw/drv_os.h"
+
+#define XDIGEST_BOUNCE 64u              /* bytes of a buffer that is not aligned for DMA go through here */
+
+struct xdigest_data {
+    kw_drv_mutex_t lock;                /* one operation at a time; suspend and remove take it, too */
+    kw_drv_spin_t irq_lock;             /* between the interrupt handler and the thread */
+    struct kw_drv_wait wait;
+    uint32_t cause;                     /* status bits of the operation, written by the handler */
+    uint32_t seed;
+    uint8_t on;                         /* clock on and unit enabled */
+    KW_DMA_BUF(bounce, XDIGEST_BOUNCE);
+};
+
+#endif /* XDIGEST_H */
+```
+
+<!-- file: drivers/digest/xdigest.c -->
+```c
+/* Driver of the digest unit "acme,digest". The unit is INVENTED for this example. */
+#include <string.h>
+#include "digest/xdigest.h"
+#include "kw/drivers/clock.h"
+#include "kw/drivers/digest.h"
+#include "kw/dtcfg/xdigest.h"
+#include "kw/reg.h"
+
+#define XD_ID           0x00u           /* RO: XD_ID_VALUE */
+#define XD_ID_VALUE         0x44494731u
+#define XD_CTRL         0x04u           /* RW */
+#define XD_CTRL_EN          KW_BIT(0)   /* 0 stops an operation at once */
+#define XD_CTRL_IRQ_EN      KW_BIT(1)
+#define XD_CTRL_BURST       KW_MASK(12, 8)
+#define XD_SRC          0x08u           /* RW: bus address of the block */
+#define XD_LEN          0x0Cu           /* RW: its length in bytes */
+#define XD_START        0x10u           /* WO: 1 starts the operation */
+#define XD_STATUS       0x14u           /* write 1 to clear */
+#define XD_STATUS_DONE      KW_BIT(0)
+#define XD_STATUS_ERR       KW_BIT(1)   /* bus error */
+#define XD_STATUS_ALL       (XD_STATUS_DONE | XD_STATUS_ERR)
+#define XD_SUM          0x18u           /* RW: the sum so far */
+
+#define XD_TIMEOUT_US   100000u         /* far more than the largest block takes */
+
+/* Brings the hardware up. Touches nothing but the hardware and can be repeated: probe and resume use it. */
+static int xdigest_hw_init(const struct kw_device *dev)
+{
+    const struct xdigest_cfg *cfg = dev->cfg;
+    int r = kw_clk_enable(&cfg->res.clk);
+
+    if (r < 0)
+        return r;
+    if (kw_reg_read32(cfg->res.base + XD_ID) != XD_ID_VALUE) {
+        (void)kw_clk_disable(&cfg->res.clk);
+        return KW_ENODEV;               /* no such unit here: the device is absent, which is no error */
+    }
+    kw_reg_write32(cfg->res.base + XD_CTRL, 0u);
+    kw_reg_write32(cfg->res.base + XD_STATUS, XD_STATUS_ALL);
+    kw_reg_write32(cfg->res.base + XD_CTRL,
+                   XD_CTRL_EN | XD_CTRL_IRQ_EN | KW_FIELD_PREP(XD_CTRL_BURST, cfg->burst));
+    return KW_OK;
+}
+
+/* Interrupt handler; kw_drv_wait() calls it for polling, too. Holds irq_lock from before it reads the cause until
+ * after the wake-up. */
+static int xdigest_isr(const struct kw_device *dev)
+{
+    const struct xdigest_cfg *cfg = dev->cfg;
+    struct xdigest_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    uint32_t st = kw_reg_read32(cfg->res.base + XD_STATUS) & XD_STATUS_ALL;
+
+    if (st != 0u) {
+        kw_reg_write32(cfg->res.base + XD_STATUS, st);      /* clears exactly what was seen */
+        d->cause = st;
+        kw_drv_wake(&d->wait);
+    }
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return st != 0u;
+}
+
+/* Adds `len` bytes at `p` to the sum in the unit. `p` is aligned for DMA and so is the end of its storage. Lock held. */
+static int xdigest_block(const struct kw_device *dev, const void *p, uint32_t len)
+{
+    const struct xdigest_cfg *cfg = dev->cfg;
+    struct xdigest_data *d = dev->data;
+    uint32_t bus, key;
+    int r = kw_dma_map(p, KW_DMA_SIZE(len), KW_DMA_TO_DEVICE, &bus);
+
+    if (r < 0)
+        return r;
+    kw_drv_wait_prepare(&d->wait, dev);
+    kw_reg_write32(cfg->res.base + XD_SRC, bus);
+    kw_reg_write32(cfg->res.base + XD_LEN, len);
+    kw_reg_write32(cfg->res.base + XD_START, 1u);
+    r = kw_drv_wait(&d->wait, dev, xdigest_isr, XD_TIMEOUT_US);
+    if (r == KW_OK && (d->cause & XD_STATUS_ERR) != 0u)
+        r = KW_EIO;
+    if (r != KW_OK) {
+        /* Stop the operation and take its cause away, under the lock of the handler: a late completion must not end
+         * the next wait. */
+        key = kw_drv_spin_lock(&d->irq_lock);
+        kw_reg_clear32(cfg->res.base + XD_CTRL, XD_CTRL_EN);
+        kw_reg_write32(cfg->res.base + XD_STATUS, XD_STATUS_ALL);
+        kw_reg_set32(cfg->res.base + XD_CTRL, XD_CTRL_EN);
+        kw_drv_spin_unlock(&d->irq_lock, key);
+    }
+    kw_dma_unmap(p, KW_DMA_SIZE(len), KW_DMA_TO_DEVICE, bus);       /* the unit has stopped on every path */
+    return r;
+}
+
+static int xdigest_sum(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum)
+{
+    const struct xdigest_cfg *cfg = dev->cfg;
+    struct xdigest_data *d = dev->data;
+    const uint8_t *p = buf;
+    uint32_t n;
+    int r;
+
+    if (len == 0u)
+        return KW_EINVAL;
+    if ((r = kw_drv_mutex_lock(&d->lock)) < 0)
+        return r;
+    if (!kw_dev_is_ready(dev)) {                    /* asked with the lock held, which suspend and remove take */
+        kw_drv_mutex_unlock(&d->lock);
+        return KW_ENODEV;
+    }
+    kw_reg_write32(cfg->res.base + XD_SUM, d->seed);
+    while (len != 0u && r == KW_OK) {
+        if (((uintptr_t)p & (KW_DMA_ALIGN - 1u)) == 0u && len >= KW_DMA_ALIGN) {
+            n = len & ~(KW_DMA_ALIGN - 1u);         /* straight from the caller's memory */
+            r = xdigest_block(dev, p, n);
+        } else {
+            n = len < XDIGEST_BOUNCE ? len : XDIGEST_BOUNCE;
+            memcpy(d->bounce, p, n);
+            r = xdigest_block(dev, d->bounce, n);
+        }
+        p += n;
+        len -= n;
+    }
+    if (r == KW_OK)
+        *sum = kw_reg_read32(cfg->res.base + XD_SUM);
+    kw_drv_mutex_unlock(&d->lock);
+    return r;
+}
+
+static int xdigest_set_seed(const struct kw_device *dev, uint32_t seed)
+{
+    struct xdigest_data *d = dev->data;
+    int r = kw_drv_mutex_lock(&d->lock);
+
+    if (r < 0)
+        return r;
+    if (kw_dev_is_ready(dev))
+        d->seed = seed;
+    else
+        r = KW_ENODEV;
+    kw_drv_mutex_unlock(&d->lock);
+    return r;
+}
+
+static int xdigest_resume(const struct kw_device *dev)
+{
+    struct xdigest_data *d = dev->data;
+    int r = xdigest_hw_init(dev);
+
+    d->on = r == KW_OK;
+    return r;
+}
+
+static int xdigest_probe(const struct kw_device *dev)
+{
+    struct xdigest_data *d = dev->data;
+
+    kw_drv_mutex_init(&d->lock);                    /* once, here: never in resume */
+    return xdigest_resume(dev);                     /* the core switches the interrupt line on afterwards */
+}
+
+/* Stops the unit; waits for an operation in progress, because that holds the lock. */
+static int xdigest_suspend(const struct kw_device *dev)
+{
+    const struct xdigest_cfg *cfg = dev->cfg;
+    struct xdigest_data *d = dev->data;
+    int r = kw_drv_mutex_lock(&d->lock);
+
+    if (r < 0)
+        return r;
+    if (d->on) {                                    /* off already after a resume that failed */
+        kw_reg_write32(cfg->res.base + XD_CTRL, 0u);
+        (void)kw_clk_disable(&cfg->res.clk);
+        d->on = 0;
+    }
+    kw_drv_mutex_unlock(&d->lock);
+    return KW_OK;
+}
+
+static void xdigest_remove(const struct kw_device *dev)
+{
+    (void)xdigest_suspend(dev);
+}
+
+static const struct kw_digest_ops xdigest_ops = {
+    .sum = xdigest_sum, .set_seed = xdigest_set_seed,
+};
+
+const struct kw_driver kw_drv_xdigest = {
+    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
+    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
+    .probe = xdigest_probe, .remove = xdigest_remove,
+    .suspend = xdigest_suspend, .resume = xdigest_resume,
+    .isr = xdigest_isr, .class_ops = &xdigest_ops,
+};
+
+#ifdef KW_MODULE_BUILD
+/* The firmware reserved the data of the device before it knew this driver. */
+_Static_assert(sizeof(struct xdigest_data) <= KW_DT_DATA_WORDS_XDIGEST * sizeof(uintptr_t) &&
+               _Alignof(struct xdigest_data) <= KW_DEV_DATA_ALIGN, "raise \"data-words\" in xdigest.json");
+#endif
+```
+
+눈여겨볼 곳:
+
+- `xdigest_sum()`은 정해진 순서를 따른다. 잠금을 잡는다(오류면 그대로 돌려준다), 준비되었는지 본다, `kw_drv_wait_prepare()`, 시작, `kw_drv_wait()`, 실패하면 처리기의 스핀락 아래에서 멈추고 원인을 지운다, 잠금을 놓는다.
+- 처리기가 `data`에 적은 `cause`는 `kw_drv_wait()`가 `KW_OK`를 돌려준 뒤에만 읽는다.
+- 정렬이 맞지 않는 버퍼는 실패가 아니다. 드라이버 자신의 정렬된 버퍼를 거친다.
+- `remove`는 실패한 `resume` 뒤에도 불리므로, 클록이 꺼진 장치의 레지스터를 건드리지 않도록 `on`을 본다.
+
+### 7. 보드
+
+```dts
+/ {
+	aliases {
+		digest0 = &digest0;	/* KW_DT_ALIAS_DIGEST0, /dev/digest0 */
+	};
+	soc {
+		digest0: digest@4000c000 {
+			compatible = "acme,digest";
+			reg = <0x4000c000 0x1000>;
+			interrupts = <12 2>;	/* 선 번호, 우선순위 (0이 가장 급하다) */
+			clocks = <&clkc 12>;
+			acme,burst-words = <4>;
+		};
+	};
+};
+```
+
+### 8. 쓰는 쪽
+
+<!-- file: app/check_image.c -->
+```c
+/* A user of the class: names a device, never a driver. */
+#include "devicetree_generated.h"
+#include "kw/drivers/digest.h"
+
+/* KW_OK if the bytes add up to `want`, KW_EIO if not, else the error of the device. Thread. */
+int check_image(const void *image, uint32_t len, uint32_t want);
+int check_image(const void *image, uint32_t len, uint32_t want)
+{
+    uint32_t sum;
+    int r = kw_digest_sum(KW_DT_ALIAS_DIGEST0, image, len, &sum);
+
+    if (r < 0)
+        return r;
+    return sum == want ? KW_OK : KW_EIO;
+}
+```
+
+펌웨어 안의 코드는 장치를 이름으로 찾지 않는다. `KW_DT_ALIAS_*`, `KW_DT_CONSOLE`, `&kw_dev_<label>`은 링크할 때 정해지는 상수다. `kw_dev_find("digest0")`은 셸, POSIX 계층, 모듈을 위한 것이다.
+
+## 기다리기와 잠금
+
+드라이버에는 보통 잠금이 둘 있다.
+
+| 잠금 | 지키는 것 | 잡는 쪽 |
+|------|-----------|---------|
+| `kw_drv_mutex_t` | 장치. 한 번에 연산 하나 | 연산, `suspend`, `remove` |
+| `kw_drv_spin_t` | 처리기와 나누어 쓰는 레지스터와 데이터 | 처리기, 실패 뒤의 정리 |
+
+`kw_drv_wait()`는 두 가지 방식으로 기다린다. 스케줄러가 돌고 장치의 인터럽트 선이 켜져 있으면 스레드가 잠들고 처리기의 `kw_drv_wake()`가 깨운다. 그렇지 않으면(boot, `probe`, `resume`, `remove`) 1마이크로초마다 처리기 함수를 직접 부른다. 드라이버는 어느 쪽인지 알 필요가 없다.
+
+| 결과 | 뜻 |
+|------|-----|
+| `KW_OK` | `kw_drv_wake()`가 불렸다. 성공인지 오류인지는 드라이버가 적어 둔 원인을 본다 |
+| `KW_ETIMEOUT` | 시간이 다 되었고, 마지막으로 하드웨어를 한 번 더 보아도 끝나지 않았다. 정한 시간보다 일찍 오는 일은 없다 |
+| `KW_EISR` | 인터럽트를 막았거나 스핀락을 잡은 채로 불렀다. 드라이버의 잘못이다 |
+
+인터럽트가 끝내 오지 않았는데 하드웨어는 끝나 있었다면 연산은 성공하고 `kw_drv_irq_missed`가 하나 늘어난다. 이 값이 0이 아니면 디바이스트리의 선 번호부터 의심한다.
+
+**처리기가 스핀락을 잡아야 하는 이유.** 시간이 다 되면 `kw_drv_wait()`는 스레드에서 처리기 함수를 부른다. 같은 순간에 진짜 처리기가 다른 코어에서 돌고 있을 수 있다. 잠금이 없으면 이런 일이 생긴다.
+
+1. 진짜 처리기가 원인 레지스터를 읽는다.
+2. 스레드는 시간 초과로 연산을 멈추고, 원인을 지우고, 다음 연산을 준비한다.
+3. 처리기가 1번에서 읽은 값으로 `kw_drv_wake()`를 부른다. 하드웨어는 아직 일하는 중인데 **다음** 연산이 성공으로 끝난다.
+
+처리기가 원인을 읽기 전부터 깨운 뒤까지 잠금을 잡고, 정리도 같은 잠금 아래에서 하면 2번은 3번이 끝난 뒤에만 일어난다.
+
+짧은 기다림의 기준:
+
+| 길이 | 쓸 것 |
+|------|-------|
+| 몇 마이크로초 | `kw_drv_udelay()`, `kw_reg_poll32()` |
+| 1밀리초 정도까지, 상태 비트 | `kw_reg_poll8/16/32()`. 스레드에서만 |
+| 인터럽트가 있는 연산 | `kw_drv_wait()` |
+| 인터럽트가 없는 긴 연산 (플래시 지우기) | `kw_drv_sleep()`과 상태 읽기를 되풀이. 횟수를 제한한다 |
+
+`kw_drv_sleep()`은 잠들 수 있으면 틱 단위로 잠들고, 없으면 돈다. 장치 잠금을 잡은 채로 불러도 되지만 스핀락을 잡은 채로는 안 된다.
+
+레지스터의 읽고-고쳐쓰기(`kw_reg_update32()`, `set`, `clear`, `KW_REG_FIELD_SET32()`)는 원자적이지 않다. 처리기도 같은 레지스터에 쓴다면 스핀락을 잡는다. "1을 쓰면 지워지는" 비트가 있는 레지스터에는 쓰지 않는다. 읽은 1을 그대로 써서 남의 원인까지 지우게 된다.
+
+## DMA 버퍼
+
+```
+데이터 쓰기 -> kw_dma_map() -> 시작 레지스터 쓰기 -> 완료 -> kw_dma_unmap() -> 데이터 읽기
+```
+
+- `kw_dma_map()`과 `kw_dma_unmap()` 사이에 버퍼는 장치의 것이다. CPU는 읽지도 쓰지도 않는다.
+- 시작 주소와 길이는 `KW_DMA_ALIGN`(데이터 캐시가 있는 Cortex-M7에서 32, 그 밖에는 4)의 배수여야 한다. 아니면 `KW_EINVAL`이고 아무것도 매핑되지 않는다. 이때 드라이버 자신의 `KW_DMA_BUF()`를 거치거나 DMA 없이 처리한다.
+- 네 함수는 모든 빌드에서 완전한 메모리 배리어다. 드라이버에 배리어를 따로 넣지 않는다.
+- `unmap`은 하드웨어가 멈춘 **뒤에**, 성공, 오류, 시간 초과의 모든 경로에서 부른다. `remove()` 뒤까지 남는 매핑은 없다.
+
+계속 매핑해 두는 서술자 표는 이렇게 고친다.
+
+```c
+kw_dma_sync_for_cpu(d->list_bus, sizeof d->list, KW_DMA_TO_DEVICE);
+d->list[0].src = src_bus;
+kw_dma_sync_for_device(d->list_bus, sizeof d->list, KW_DMA_TO_DEVICE);
+kw_reg_write32(base + X_START, 1u);             /* 여기서야 시작한다 */
+```
+
+## 모듈로 싣는 드라이버
+
+드라이버를 펌웨어 대신 모듈에 넣을 수 있다 (`KW_CFG_DRIVER_MODULES=1`). 소스는 같다.
+
+- 바인딩의 `data-words`만큼의 RAM을 펌웨어가 장치마다 미리 잡아 둔다. 모듈은 예제 끝의 `_Static_assert`로 그 크기와 정렬(`KW_DEV_DATA_ALIGN`)이 맞는지 검사한다.
+- 모듈의 시작 함수는 클래스의 등록 함수를, 끝 함수는 `kw_driver_unregister()`를 부른다.
+
+```c
+static int  xdigest_mod_init(void) { return kw_digest_driver_register(&kw_drv_xdigest, KW_DT_COMPAT_XDIGEST); }
+static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest); }
+```
+
+- `KW_DT_COMPAT_XDIGEST`는 compatible 문자열과 `struct xdigest_cfg`의 배치에서 나온 번호다. 바인딩이 다른 펌웨어는 이 드라이버에 장치를 주지 않는다.
+- 장치가 열려 있거나 참조(`kw_dev_get()`)가 있거나 절전 중이거나 다른 드라이버의 장치가 쓰고 있으면 `kw_driver_unregister()`는 `KW_EBUSY`이고 아무것도 바뀌지 않는다.
+- 모듈은 장치 포인터를 `probe(dev)`나 `kw_dev_find_class()`에서만 얻는다.
+- 모듈이 쓸 수 있는 함수는 `drivers/core/core.exp`에 있다. 데이터 캐시가 있는 이미지(`KW_CFG_DMA_CACHE_LINE` > 4)는 `dma_cache.exp`도 적는다.
+
+## 호스트에서 시험하기
+
+보드 `sim`에서는 `kw/reg.h`의 모든 접근이 가짜 레지스터 버스 `arch/sim/kw_sim_bus.h`로 간다. 버스는 인터럽트 컨트롤러, 지연 타이머, 장치가 보는 메모리도 겸한다. 같은 드라이버 소스를 고치지 않고 시험한다.
+
+- **모델**(`tests/models/<ip>_model.c`)이 하드웨어를 흉내 낸다. 레지스터 표(`kw_regfile.h`)와 콜백 몇 개면 된다. 가장 짧은 예는 `busmaster_model.c`, FIFO와 인터럽트와 DMA가 있는 예는 `regtest_model.c`다.
+- **커널 대역**(`tests/harness/kw_stub_kernel.h`)은 드라이버가 쓰는 커널 함수만 스레드 하나로 구현한다. 시간은 가상이고 실행할 때마다 결과가 같다.
+- **위반**(`kw_sim_violations`): 없는 레지스터, 틀린 접근 폭, 읽기 전용 비트에 쓰기, 매핑하지 않은 메모리의 DMA, 끝나지 않는 인터럽트, 처리기 안에서 기다리기를 버스와 모델과 커널 대역이 센다. 시험은 `kw_sim_violations == 0`과 `kw_sim_dma_live() == 0`으로 끝난다.
+- **방해**: `kw_sim_at_access(n, ...)`는 n번째 레지스터 접근 바로 뒤에 함수를 부른다. 이것으로 모든 자리에서 하드웨어를 죽이거나 인터럽트를 일으켜 본다.
+
+`tests/drivers/core/`가 전체 예다: 디바이스트리 오버레이, 바인딩, 드라이버, 시험.
+
+같은 모델과 드라이버를 Cortex-M0 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다.
+
+## 자주 하는 실수
+
+| 증상 | 살펴볼 곳 |
+|------|-----------|
+| 모든 연산이 시간 초과까지 걸리지만 성공하고 `kw_drv_irq_missed`가 는다 | 디바이스트리의 `interrupts` |
+| 장치가 `KW_DEV_FAILED`이고 `kw_dev_error()`가 `KW_EINVAL` | 없는 선 번호, 표현할 수 없는 우선순위 |
+| 얼마 뒤 인터럽트 선이 꺼지고 `kw_irq_spurious`가 는다 | 처리기가 원인을 지우지 않았거나, 일을 하고도 0을 돌려준다 |
+| 시간 초과가 난 다음 연산이 엉뚱한 결과로 성공한다 | 규칙 5와 7의 스핀락 |
+| `kw_drv_wait()`가 바로 `KW_EISR` | 스핀락을 잡았거나 인터럽트를 막은 채로 불렀다 |
+| `bit-field ... not an integer constant` 오류 | `KW_FIELD_*`의 마스크가 상수가 아니거나 0이다 |
+| Cortex-M7에서만 받은 데이터가 옛 값이다 | `kw_dma_unmap()` 전에 읽었거나, `kw_dma_map()`의 `KW_EINVAL`을 무시했다 |
