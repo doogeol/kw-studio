@@ -169,10 +169,10 @@ def load_classes(roots, source_dir=None):
             raise DtError("%s: classes '%s' and '%s' have the same id %d" % (path, ids[c['id']], name, c['id']))
         ids[c['id']] = name
         # A class without a mandatory operation would accept a driver without a table; the table of a device that waits for
-        # its driver has 12 entries (KW_API_NONE_OPS in kw/device.h).
-        low, high = (0, 0) if name == 'none' else (1, 12)
+        # its driver has 16 entries (KW_API_NONE_OPS in kw/device.h).
+        low, high = (0, 0) if name == 'none' else (1, 16)
         if not low <= c.setdefault('mandatory-ops', 0) <= high:
-            raise DtError("%s: class '%s': \"mandatory-ops\" must be %s" % (path, name, '1..12' if high else '0: class "none" has no operations'))
+            raise DtError("%s: class '%s': \"mandatory-ops\" must be %s" % (path, name, '1..16' if high else '0: class "none" has no operations'))
         c.setdefault('sources', [])
         _check_files(path, c['sources'], os.path.join(source_dir, 'drivers') if source_dir is not None else None)
     if 'none' not in data:

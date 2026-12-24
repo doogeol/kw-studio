@@ -1,11 +1,42 @@
-/* TEMPORARY stand-in for the header of driver spi_nor: its data type, with an invented size. */
+/* Driver spi_nor ("jedec,spi-nor"): SPI NOR flash behind class "flash", on any controller of class "spi". */
 #ifndef DRV_SPI_NOR_H
 #define DRV_SPI_NOR_H
 
 #include <stdint.h>
+#include <kw/drivers/spi.h>
 
+#define SPI_NOR_MAX_SIZE    0x01000000u     /* 16 MiB: what 3 address bytes reach */
+
+struct spi_nor_family;                      /* spi_nor_parts.h */
+
+/* Data of one chip: 32 bytes. The driver has no lock of its own: all of it changes under the lock of the bus, which every
+ * operation holds. There is no copy of the protection in force: the chip is asked each time. */
 struct spi_nor_data {
-    uint32_t state[2];
+    struct kw_spi_config spi;               /* clock: the lower one of the node and of what the chip takes */
+    uint32_t size;                          /* bytes */
+    const struct spi_nor_family *fam;       /* what this maker does; for an unknown chip one that does nothing */
+    uint16_t erase_min;                     /* 4096 or 256 */
+    uint8_t id[3];                          /* JEDEC ID */
+    uint8_t state;                          /* NOR_ST_* (spi_nor_cmd.h) */
+    uint8_t st[3];                          /* the STORED values of the status registers. The registers show volatile settings,
+                                             * too, which must never be written back for good */
+    uint8_t part;                           /* KW_NOR_*, 0: unknown */
+    uint8_t rd, wr;                         /* commands in use for reading and programming: rows of the tables in spi_nor.c */
+    uint8_t ambiguous;                      /* 1: several parts have this ID and the node names none */
+    uint8_t op_4k;                          /* opcode that erases 4 KiB; 0: there is none (an unknown chip) */
 };
+
+/* Start of a chip, for probe and resume: finds out what it is, resets it, enables four lines if the board has them, chooses
+ * the commands and applies kw,protect-at-start. Can be repeated.
+ *   KW_OK
+ *   KW_ENODEV    no chip answers (the driver core takes that for "not fitted"), or the node names a part with another ID
+ *   KW_ETIMEOUT  a chip answers but stays busy for 10 x kw,erase-timeout-ms
+ *   KW_ENOTSUP   the chip is larger than 16 MiB, or kw,protect-at-start on a chip without protection
+ *   KW_EINVAL    nothing tells the size, the chip is smaller than the node says, or a malformed kw,protect-at-start
+ *   KW_EIO       two reads of the status registers differ, or the protection did not set
+ *   KW_ERANGE, KW_EPERM, KW_EPROT   kw,protect-at-start cannot be set: kw_flash_protect()
+ *   other        an error of the bus controller, unchanged
+ * Thread or boot. */
+int spi_nor_hw_init(const struct kw_device *dev);
 
 #endif /* DRV_SPI_NOR_H */

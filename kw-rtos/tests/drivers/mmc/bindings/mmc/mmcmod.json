@@ -1,0 +1,8 @@
+{
+  "doc": "test host of class mmc whose driver arrives at run time",
+  "compatible": "kw,sim-mmcmod",
+  "driver": "mmcmod",
+  "class": "mmc",
+  "bus": "mmc",
+  "data-words": 64
+}

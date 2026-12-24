@@ -1,11 +1,11 @@
-/* TEMPORARY stand-in for the header of driver dwcmshc: its data type, with an invented size. */
+/* TEMPORARY stand-in for the header of driver dwcmshc: the part of its data that the class needs. */
 #ifndef DRV_DWCMSHC_H
 #define DRV_DWCMSHC_H
 
-#include <stdint.h>
+#include <kw/drivers/mmc.h>
 
 struct dwcmshc_data {
-    uint32_t state[2];
+    struct kw_mmc_host host;            /* first: the class finds it at dev->data */
 };
 
 #endif /* DRV_DWCMSHC_H */

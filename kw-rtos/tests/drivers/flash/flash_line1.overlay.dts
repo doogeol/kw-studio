@@ -1,0 +1,4 @@
+/*
+ * A derived chip revision: its controller has one data line. The node of the flash still says four.
+ */
+&spi0 { kw,data-lines = <1>; };

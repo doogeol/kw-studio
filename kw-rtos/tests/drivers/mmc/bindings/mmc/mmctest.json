@@ -1,0 +1,10 @@
+{
+  "doc": "test host of class mmc: an operations table without a controller behind it",
+  "compatible": "kw,sim-mmctest",
+  "driver": "mmctest",
+  "class": "mmc",
+  "bus": "mmc",
+  "sources": ["../tests/drivers/mmc/mmctest.c"],
+  "header": "../tests/drivers/mmc/mmctest.h",
+  "data": "struct mmctest_data"
+}

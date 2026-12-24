@@ -479,32 +479,26 @@
 #endif
 
 /* @kwopt KW_CFG_SPI_NOR_READ_ONLY bool
- * The SPI NOR driver has neither program nor erase: kw_flash_write() and kw_flash_erase() answer
- * KW_ENOTSUP. Saves about 220 B of code on Cortex-M3. */
+ * The SPI NOR driver writes nothing: program, erase, protection, seals, and program and erase of the
+ * security registers answer KW_ENOTSUP. It never sets the quad enable bit of the chip, uses four lines
+ * only where the bit is set already, and does not obey kw,protect-at-start. Saves about 4 KB of code. */
 #ifndef KW_CFG_SPI_NOR_READ_ONLY
 #define KW_CFG_SPI_NOR_READ_ONLY 0
 #endif
 
 /* @kwopt KW_CFG_SPI_NOR_SOFT_RESET bool
- * The SPI NOR driver resets the chip (opcodes 66h and 99h, then 100 us) before it reads the ID.
- * About 36 B of code. */
+ * The SPI NOR driver resets the chip (opcodes 66h and 99h, then 100 us) before it reads the ID, whatever
+ * the chip may be doing then. Without it the pair is sent once the chip is known and idle. About 36 B of
+ * code. */
 #ifndef KW_CFG_SPI_NOR_SOFT_RESET
 #define KW_CFG_SPI_NOR_SOFT_RESET 0
 #endif
 
-/* @kwopt KW_CFG_SPI_NOR_FAST_READ bool
- * The SPI NOR driver reads with opcode 0Bh and one dummy byte on nodes with the property
- * m25p,fast-read. 0: such a node is refused, so a board that sets the property sets this option, too.
- * About 24 B of code. */
-#ifndef KW_CFG_SPI_NOR_FAST_READ
-#define KW_CFG_SPI_NOR_FAST_READ 0
-#endif
-
-/* @kwopt KW_CFG_SPI_NOR_ERASE_64K bool
- * The SPI NOR driver erases the aligned 64 KiB pieces of a range with opcode D8h, on nodes with the
- * property kw,erase-64k. About 48 B of code. */
-#ifndef KW_CFG_SPI_NOR_ERASE_64K
-#define KW_CFG_SPI_NOR_ERASE_64K 0
+/* @kwopt KW_CFG_SPI_NOR_SFDP bool
+ * The SPI NOR driver asks a chip that is not in its table for the size and the 4 KiB erase command (SFDP,
+ * opcode 5Ah). 0: the ID and the property size decide. About 200 B of code. */
+#ifndef KW_CFG_SPI_NOR_SFDP
+#define KW_CFG_SPI_NOR_SFDP 1
 #endif
 
 /* @kwopt KW_CFG_RAMDISK_BYTES int 2048..1048576
@@ -905,11 +899,11 @@
 #endif
 
 /* eMMC */
-#if KW_CFG_EMMC && !KW_CFG_DRIVER_MODEL
-#error "KW_CFG_EMMC=1 needs KW_CFG_DRIVER_MODEL=1: the eMMC host is a device"
-#endif
 #if !KW_CFG_EMMC && (KW_CFG_MMC_DMA || KW_CFG_EMMC_CACHE || KW_CFG_EMMC_ERASE || KW_CFG_EMMC_RELIABLE || KW_CFG_EMMC_SLEEP || KW_CFG_EMMC_POWER_OFF_NOTIFY)
 #error "KW_CFG_MMC_DMA and the features KW_CFG_EMMC_* need KW_CFG_EMMC=1"
+#endif
+#if (KW_CFG_EMMC_CACHE || KW_CFG_EMMC_POWER_OFF_NOTIFY) && !KW_CFG_STORAGE
+#error "KW_CFG_EMMC_CACHE and KW_CFG_EMMC_POWER_OFF_NOTIFY need KW_CFG_STORAGE=1: a reset flushes the eMMC through kw_storage_sync_all()"
 #endif
 
 /* boot */

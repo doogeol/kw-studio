@@ -18,21 +18,11 @@
 		compatible = "mmc-card";
 		reg = <0>;
 
-		partitions {
-			compatible = "fixed-partitions";
-			#address-cells = <2>;
-			#size-cells = <2>;
-
-			partition@0 {
-				label = "fs";
-				kw,index = <0>;		/* the number it has on ref_m3 */
-				reg = <0x0 0x0 0x1 0x00000000>;
-			};
-		};
+#include <ref_m3/emmc_partitions.dtsi>
 	};
 };
 
-/* Removed: only emmc_dw used the DMA controller; this board has no watchdog. */
+/* Removed: nothing on this board uses the DMA controller, and it has no watchdog. */
 &dma0 {
 	status = "disabled";
 };

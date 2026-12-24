@@ -2,136 +2,10 @@
  * and on a simulated SPI NOR flash chip, including power cuts. */
 #include "kw_test.h"
 #include <kw/kw_fs.h>
+#include <kw/spinor.h>
+#include "spi_nor_model.h"
 
-/* ---- simulated SPI NOR flash chip -------------------------------------- */
-/* Behaves like a real part where it matters to a driver and a file system:
- * programming can only clear bits, needs a write-enable first and wraps
- * inside a 256-byte page; erase works on whole 4 KiB sectors. It can also
- * lose power in the middle of a program or erase. */
-#define NOR_SIZE (256u * 1024u)
-
-struct norsim {
-    uint8_t mem[NOR_SIZE];
-    uint8_t cmd, wel, selected, present;
-    uint8_t hdr[4];
-    uint32_t n, addr;
-    long ops_left;              /* program/erase operations until power fails */
-    int dead;                   /* power is gone: the chip ignores everything */
-    uint32_t violations, programs, erases, max_page_run;
-};
-
-static struct norsim nor;
-
-static void nor_select(void *ctx, int on)
-{
-    struct norsim *s = (struct norsim *)ctx;
-    if (on) {
-        s->n = 0;
-        s->cmd = 0;
-    } else if (s->selected && !s->dead) {
-        if (s->cmd == 0x06) {
-            s->wel = 1;
-        } else if (s->cmd == 0x20 && s->n == 4) {      /* sector erase */
-            uint32_t base = s->addr & ~4095u & (NOR_SIZE - 1), len = 4096;
-            if (!s->wel)
-                s->violations++;
-            else {
-                if (s->ops_left == 0) {                 /* power fails mid-erase */
-                    len = 1500;
-                    s->dead = 1;
-                } else if (s->ops_left > 0) {
-                    s->ops_left--;
-                }
-                memset(s->mem + base, 0xFF, len);
-                s->erases++;
-            }
-            s->wel = 0;
-        } else if (s->cmd == 0x02) {
-            s->wel = 0;
-        }
-    }
-    s->selected = (uint8_t)on;
-}
-
-static void nor_byte(struct norsim *s, uint8_t out, uint8_t *in)
-{
-    *in = 0xFF;
-    if (s->dead || !s->present)
-        return;
-    if (s->n == 0) {
-        s->cmd = out;
-        if (out == 0x02 && s->wel) {
-            if (s->ops_left == 0)
-                s->dead = 1;                            /* fails before the data */
-            else if (s->ops_left > 0)
-                s->ops_left--;
-            s->programs++;
-        }
-        s->n = 1;
-        return;
-    }
-    switch (s->cmd) {
-    case 0x9F: {
-        static const uint8_t id[3] = { 0xEF, 0x40, 0x12 };  /* 2^18 = 256 KiB */
-        if (s->n <= 3)
-            *in = id[s->n - 1];
-        break;
-    }
-    case 0x05:
-        *in = (uint8_t)(s->wel << 1);                   /* never busy */
-        break;
-    case 0x03:
-    case 0x02:
-    case 0x20:
-        if (s->n <= 3) {
-            s->hdr[s->n] = out;
-            if (s->n == 3)
-                s->addr = ((uint32_t)s->hdr[1] << 16) | ((uint32_t)s->hdr[2] << 8) | s->hdr[3];
-        } else if (s->cmd == 0x03) {
-            *in = s->mem[(s->addr++) & (NOR_SIZE - 1)];
-        } else if (s->cmd == 0x02) {
-            uint32_t a = s->addr & (NOR_SIZE - 1);
-            if (!s->wel) {
-                s->violations++;                        /* program without WREN */
-            } else {
-                if (out & ~s->mem[a])
-                    s->violations++;                    /* needs an erase first */
-                s->mem[a] &= out;
-            }
-            if (s->n - 3 > s->max_page_run)
-                s->max_page_run = s->n - 3;
-            /* The address wraps inside the page, like the real part. */
-            s->addr = (s->addr & ~255u) | ((s->addr + 1) & 255u);
-            if ((s->addr & 255u) == 0 && s->n - 3 > 0 && s->n - 3 < 256 &&
-                ((a & 255u) != 255u))
-                s->violations++;
-        }
-        break;
-    }
-    s->n++;
-    if (s->cmd == 0x20 && s->n > 4)
-        s->n = 4;
-}
-
-static void nor_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, uint32_t len)
-{
-    struct norsim *s = (struct norsim *)ctx;
-    uint32_t i;
-    for (i = 0; i < len; i++) {
-        uint8_t in;
-        nor_byte(s, tx ? tx[i] : 0xFF, &in);
-        if (rx)
-            rx[i] = in;
-    }
-}
-
-static void nor_reset(void)
-{
-    memset(&nor, 0, sizeof(nor));
-    memset(nor.mem, 0xFF, sizeof(nor.mem));
-    nor.present = 1;
-    nor.ops_left = -1;
-}
+static struct norsim nor;               /* the chip: tests/models/spi_nor_model.c */
 
 static void nor_wait(void *ctx) { (void)ctx; }     /* the model is never busy */
 
@@ -253,8 +127,8 @@ static kw_spinor_t chip;
 static void chip_setup(void)
 {
     memset(&chip, 0, sizeof(chip));
-    chip.select = nor_select;
-    chip.xfer = nor_xfer;
+    chip.select = norsim_select;
+    chip.xfer = norsim_xfer;
     chip.wait = nor_wait;
     chip.ctx = &nor;
 }
@@ -263,12 +137,12 @@ static void test_spinor(void)
 {
     static kw_fs_t fs;
 
-    nor_reset();
+    norsim_reset(&nor);
     nor.present = 0;                                    /* nothing on the bus */
     chip_setup();
     CHECK(kw_spinor_init(&chip, 0) == KW_EIO);
 
-    nor_reset();
+    norsim_reset(&nor);
     chip_setup();
     CHECK(kw_spinor_init(&chip, 0) == KW_OK);
     CHECK(chip.size == NOR_SIZE && chip.id[0] == 0xEF);         /* size from JEDEC ID */
@@ -291,7 +165,7 @@ static void test_power_loss(void)
 
     memset(va, 'A', sizeof(va));
     memset(vb, 'B', sizeof(vb));
-    nor_reset();
+    norsim_reset(&nor);
     chip_setup();
     CHECK(kw_spinor_init(&chip, 0) == KW_OK);
     CHECK(kw_fs_mount(&fs, &chip.dev, 1) == KW_OK);
@@ -688,7 +562,7 @@ static void test_purge_power_loss(void)
     int cuts = 0, finished = 0, saw_old = 0, saw_new = 0, saw_part = 0, saw_all = 0;
 
     memset(vb, 'B', sizeof(vb));
-    nor_reset();
+    norsim_reset(&nor);
     chip_setup();
     CHECK(kw_spinor_init(&chip, 0) == KW_OK && kw_fs_mount(&fs, &chip.dev, 1) == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/cfg", "old", 3) == KW_OK && kw_fs_write_file(&fs, "/log", "one,", 4) == KW_OK);

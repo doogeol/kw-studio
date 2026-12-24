@@ -202,28 +202,6 @@ int kw_fs_write_file(kw_fs_t *fs, const char *path, const void *buf, uint32_t si
  * system. KW_OK, or KW_EINVAL for NULL. Thread context, or before the scheduler starts. */
 int kw_fs_shell_init(kw_fs_t *fs);
 
-/* ---- drivers ----------------------------------------------------------- */
-/* JEDEC SPI NOR flash (3-byte addresses, up to 16 MiB, 4 KiB sectors). */
-typedef struct kw_spinor {
-    /* Drive chip select: on = 1 asserts (low), 0 releases. */
-    void (*select)(void *ctx, int on);
-    /* Clock `len` bytes. tx == NULL sends 0xFF; rx == NULL discards. */
-    void (*xfer)(void *ctx, const uint8_t *tx, uint8_t *rx, uint32_t len);
-    /* Called while the chip is busy (erase ~50 ms, page program ~1 ms).
-     * NULL = kw_thread_yield(). */
-    void (*wait)(void *ctx);
-    void *ctx;
-    uint32_t size;              /* bytes; filled in by kw_spinor_init */
-    uint8_t id[3];              /* JEDEC manufacturer, type, capacity */
-    kw_blockdev_t dev;          /* pass &dev to kw_fs_mount() */
-} kw_spinor_t;
-/* Detect the chip and fill in `nor->dev`. Set select, xfer, wait and ctx first; `nor` must stay valid while its device
- * is in use.
- *   size_bytes   size of the chip, a multiple of 4 KiB up to 16 MiB; 0: take it from the JEDEC ID
- * KW_OK; KW_EIO if no flash answers or it stays busy; KW_EINVAL for a size that is out of range or, with 0, not told by
- * the chip. Thread context. */
-int kw_spinor_init(kw_spinor_t *nor, uint32_t size_bytes);
-
 #ifdef __cplusplus
 }
 #endif

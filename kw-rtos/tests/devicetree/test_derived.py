@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dt_run
 from dt_run import ROOT
 
-TREE = ('scripts', 'dts', 'soc', 'boards', 'drivers', 'include')
+TREE = ('scripts', 'dts', 'soc', 'boards', 'drivers', 'include', 'subsys/emmc')         # classes.json names files of the last one
 ARM = 'arm-none-eabi-gcc'
 
 

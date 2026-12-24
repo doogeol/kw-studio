@@ -55,9 +55,9 @@ function(_kw_dts_bindings)
 endfunction()
 
 # _kw_dts_search_path(<out>): -I options. "soc.dtsi" is the file of the SoC that is built or of its nearest base that has
-# one; <soc/soc.dtsi> and <board/board.dts> name a base.
+# one; <soc/soc.dtsi> and <board/board.dts> name a base. <kw/dt-bindings/*.h> has the numbers of a binding.
 function(_kw_dts_search_path out)
-  set(path ${KW_ROOT}/dts/common ${KW_SOC_DIRS})
+  set(path ${KW_ROOT}/dts/common ${KW_ROOT}/include ${KW_SOC_DIRS})      # include: <kw/dt-bindings/...>
   foreach(root ${KW_ROOTS})
     list(APPEND path ${root}/soc ${root}/boards)
   endforeach()

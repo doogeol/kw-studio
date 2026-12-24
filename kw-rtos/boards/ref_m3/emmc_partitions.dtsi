@@ -1,0 +1,54 @@
+/*
+ * The partitions of the eMMC, included in the card node below the host: by this board and by a derived board with another
+ * host (ref_m3_s). reg is in bytes, multiples of 512.
+ *
+ * Slots 1 to 4 (kw,index) lie in the boot areas, and their places and sizes are those of the boot contract: the ROM and the
+ * updater accept no other. They need boot areas of 512 KiB each.
+ */
+		partitions {			/* user area */
+			compatible = "fixed-partitions";
+			#address-cells = <2>;	/* two cells: a partition may lie above 4 GiB */
+			#size-cells = <2>;
+
+			partition@100000 {
+				label = "fs";
+				kw,index = <8>;
+				reg = <0x0 0x00100000 0x0 0x04000000>;
+			};
+		};
+
+		partitions-boot1 {		/* boot area 1 */
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "bl1-a";
+				kw,index = <1>;
+				reg = <0x00000000 0x00010000>;
+			};
+
+			partition@10000 {
+				label = "fw-a";
+				kw,index = <3>;
+				reg = <0x00010000 0x00070000>;
+			};
+		};
+
+		partitions-boot2 {		/* boot area 2 */
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "bl1-b";
+				kw,index = <2>;
+				reg = <0x00000000 0x00010000>;
+			};
+
+			partition@10000 {
+				label = "fw-b";
+				kw,index = <4>;
+				reg = <0x00010000 0x00070000>;
+			};
+		};

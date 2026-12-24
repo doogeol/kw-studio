@@ -5,19 +5,18 @@
 #include <kw/device.h>
 
 /* Id of "snps,dw-mshc" and of the layout of struct dw_mshc_cfg below. */
-#define KW_DT_COMPAT_DW_MSHC 0xd5c65a22u
+#define KW_DT_COMPAT_DW_MSHC 0x32140c5fu
 
-#define DW_MSHC_F_NONREMOVABLE 0x00000001u
-#define DW_MSHC_F_HS           0x00000002u
+#define DW_MSHC_F_HS           0x00000001u
+#define DW_MSHC_F_HW_RESET     0x00000002u
+#define DW_MSHC_F_INTERNAL_DMA 0x00000004u
 
 struct dw_mshc_cfg {
     struct kw_res res;                  /* reg 0; clocks "biu" */
     struct kw_clk_ref clk_ciu;          /* clocks "ciu" */
-    const struct kw_device *dma;        /* dmas "rx-tx" (class dma), NULL if absent */
-    uint32_t max_hz;                    /* max-frequency, default 26000000, ..200000000 */
-    uint16_t fifo_depth;                /* fifo-depth, default 0 */
-    uint8_t dma_chan;                   /* dmas "rx-tx", number 0 */
-    uint8_t dma_req;                    /* dmas "rx-tx", number 1 */
+    uint32_t max_hz;                    /* max-frequency, default 26000000, 400000..52000000 */
+    uint16_t fifo_depth;                /* fifo-depth, 4..4096 */
+    uint16_t data_addr;                 /* data-addr, default 0: 0, 256, 512 */
     uint8_t bus_width;                  /* bus-width, default 1: 1, 4, 8 */
     uint8_t flags;                      /* DW_MSHC_F_* */
 };

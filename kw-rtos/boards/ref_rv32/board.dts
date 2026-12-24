@@ -1,6 +1,7 @@
 /* Reference board, RV32IMC: console, NOR flash, watchdog. The SoC is made up: see soc/kwref_rv32/soc.dtsi. */
 /dts-v1/;
 #include "soc.dtsi"
+#include <kw/dt-bindings/spi_nor.h>
 
 #define KB(n) ((n) * 1024)
 
@@ -26,11 +27,17 @@
 &spi0 {
 	status = "okay";
 
+	/* TEMPORARY, as the rest of the board: Puya PY25Q64HA: 64 Mbit, found by its ID. */
 	nor0: flash@0 {
 		compatible = "jedec,spi-nor";
 		reg = <0>;
-		size = <KB(1024)>;		/* capacity in BYTES: the partitions are checked against it */
+		size = <KB(8192)>;		/* capacity in BYTES: the partitions are checked against it */
 		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;		/* IO2 and IO3 go to the controller only */
+		spi-tx-bus-width = <4>;
+		/* Isolated programs may use the chip, but not set a permanent lock. */
+		kw,user-access = <(KW_NOR_USER_READ | KW_NOR_USER_WRITE | KW_NOR_USER_PROT |
+				   KW_NOR_USER_SEC_READ | KW_NOR_USER_SEC_WRITE)>;
 
 		partitions {
 			compatible = "fixed-partitions";

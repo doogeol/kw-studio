@@ -1,0 +1,65 @@
+/*
+ * SPI NOR chips behind the controllers of tests/drivers/spi/spi.overlay.dts, which stands before this file.
+ */
+#include <kw/dt-bindings/spi_nor.h>
+
+/ {
+	aliases {
+		nor0 = &nor0;
+	};
+};
+
+&spi0 {
+	nor0: flash@0 {			/* four lines; the boot slots of a board */
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		size = <0x400000>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <4>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "bl1-a"; kw,index = <1>; reg = <0x00000 0x10000>; read-only; };
+			partition@10000 { label = "bl1-b"; kw,index = <2>; reg = <0x10000 0x10000>; read-only; };
+			partition@20000 { label = "fw-a"; kw,index = <3>; reg = <0x20000 0x70000>; };
+			partition@90000 { label = "fw-b"; kw,index = <4>; reg = <0x90000 0x70000>; };
+		};
+	};
+
+	nor1: flash@1 {			/* shares the bus; nothing about it but the clock */
+		compatible = "jedec,spi-nor";
+		reg = <1>;
+		spi-max-frequency = <20000000>;
+		kw,program-timeout-ms = <5>;
+		kw,erase-timeout-ms = <40>;
+	};
+};
+
+&spi1 {
+	nor2: flash@0 {			/* a read-only device */
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <4>;
+		read-only;
+		kw,permanent-locks;
+		kw,user-opcodes = <0x5A9F0000>;
+	};
+};
+
+&spi3 {
+	nor3: flash@0 {			/* the part is named; a protected range at every start */
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <4>;
+		kw,part = <KW_NOR_GD25Q64H>;
+		kw,protect-at-start = <0x0 0x100000>;
+	};
+};

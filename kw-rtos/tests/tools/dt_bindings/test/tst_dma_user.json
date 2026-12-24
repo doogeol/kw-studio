@@ -1,0 +1,12 @@
+{
+  "doc": "tests of the generator: a consumer of a DMA channel",
+  "compatible": "kw,test-dma-user",
+  "driver": "tst_dma_user",
+  "class": "test",
+  "isr": true,
+  "fields": [
+    {"name": "res",      "type": "res", "clock": null},
+    {"name": "dma",      "type": "dev", "phandles": "dmas", "entry": "rx-tx", "class": "dma", "optional": true},
+    {"name": "dma_chan", "type": "u8",  "phandles": "dmas", "entry": "rx-tx", "cell": 0, "default": 0}
+  ]
+}

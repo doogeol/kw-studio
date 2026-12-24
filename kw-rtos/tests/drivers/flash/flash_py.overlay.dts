@@ -1,0 +1,4 @@
+/*
+ * A derived board: another maker's chip that shares its ID with others. One line.
+ */
+&nor0 { kw,part = <KW_NOR_P25Q32SH>; };

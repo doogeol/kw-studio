@@ -182,6 +182,7 @@ alias too long for a name in /dev | t.dts:5: error: alias 'abcdefghijklmnop' is 
 /chosen with a number 0 | t.dts:5: error: chosen 'kw,irq-lines' must not be 0
 memory regions overlap | t.dts:5: error: memory regions /memory@10000000 and /rom@10010000 overlap
 flash size with three cells | t.dts:15: error: 'size' of /soc/spi@40004000/flash@0 must be one or two cells: the capacity in bytes
+flash size with three cells, read by the driver | t.dts:15: error: property 'size' of /soc/spi@40004000/flash@0 must be exactly one cell <n>
 partition without reg | t.dts:16: error: partition /soc/spi@40004000/flash@0/partitions/p needs exactly one 'reg' entry <offset size>
 partition that is no multiple of a block | t.dts:13: error: partition "fs": offset 0x0 and size 0x1001 must be non-zero multiples of 512 bytes (unit of /soc/mmc@40005000)
 partition above 32 bits of blocks | t.dts:13: error: partition "fs" does not fit in 32-bit unit numbers
@@ -275,9 +276,9 @@ class without an id | error: classes.json: class 'a' needs "id": 1..254 (0 is re
 id 0 for another class | error: classes.json: class 'a' needs "id": 1..254 (0 is reserved for class "none")
 id of the wrong type | error: classes.json: class 'a': "id" must be a whole number
 two classes with one id | error: classes.json: classes 'a' and 'b' have the same id 1
-number of operations | error: classes.json: class 'a': "mandatory-ops" must be 1..12
-more operations than a waiting device refuses | error: classes.json: class 'a': "mandatory-ops" must be 1..12
-class without operations | error: classes.json: class 'a': "mandatory-ops" must be 1..12
+number of operations | error: classes.json: class 'a': "mandatory-ops" must be 1..16
+more operations than a waiting device refuses | error: classes.json: class 'a': "mandatory-ops" must be 1..16
+class without operations | error: classes.json: class 'a': "mandatory-ops" must be 1..16
 operations for class none | error: classes.json: class 'none': "mandatory-ops" must be 0: class "none" has no operations
 class none missing | error: classes.json: class "none" (id 0) is missing
 class core that does not exist | error: classes.json: file a/a_core.c does not exist below the drivers directory

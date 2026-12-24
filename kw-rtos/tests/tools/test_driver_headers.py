@@ -19,7 +19,8 @@ GCC = shutil.which('arm-none-eabi-gcc')
 CLANG = shutil.which('clang')
 STUB = os.path.join(ROOT, 'tests', 'drivers', 'example', 'stub')
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
-HEADERS = ('kw/device.h', 'kw/partition.h', 'kw/drv_arch.h', 'kw/reg.h', 'kw/drv_os.h', 'kw/dma_map.h')
+HEADERS = ('kw/device.h', 'kw/partition.h', 'kw/drv_arch.h', 'kw/reg.h', 'kw/drv_os.h', 'kw/dma_map.h', 'kw/spinor.h',
+           'kw/dt-bindings/spi_nor.h')
 
 
 def read(*path):
@@ -141,10 +142,47 @@ class Headers(Compile):
                 with self.subTest(header=name, kind=kind):
                     self.accepted(kind, f'#include "{name}"\n', generated)
 
+    def test_emmc(self):
+        """kw/emmc.h with the class header of the hosts: alone, with every option, as a module reads it; the sizes that both state."""
+        self.expect(self.run_tool('kwdtgen.py', 'bindings', '-b', os.path.join(ROOT, 'dts', 'bindings'), '-o', self.path('gen')), 0)
+        generated = f'-I{self.path("gen")}'
+        on = ('-DKW_CFG_EMMC=1', '-DKW_CFG_STORAGE=1')
+        options = [f'-DKW_CFG_{name}=1' for name in ('MMC_DMA', 'EMMC_CACHE', 'EMMC_ERASE', 'EMMC_RELIABLE', 'EMMC_SLEEP',
+                                                     'EMMC_POWER_OFF_NOTIFY')]
+        same = ('#include <kw/emmc.h>\n_Static_assert(sizeof(struct kw_mmc_ios) == 8 && sizeof(struct kw_emmc_card) == 44, "size");\n'
+                '_Static_assert(sizeof(struct kw_emmc_info) == 32, "size");\n')
+        target = same + ('_Static_assert(sizeof(struct kw_mmc_req) == 32, "size");\n'
+                         '_Static_assert(sizeof(struct kw_mmc_host) == 68 + sizeof(kw_mutex_t), "size");\n')
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                text = same if kind == 'host' else target
+                for flags in ((), options, *((option,) for option in options)):
+                    self.accepted(kind, text, generated, *on, *flags)
+                    self.accepted(kind, text, generated, *on, *flags, '-DKW_MODULE_BUILD')
+                self.accepted(kind, text, generated, *on, *options, *cores(4), '-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1')
+        # No module sees a jump through the table of a host, and the result of the lock must be used.
+        head = '#include <kw/emmc.h>\nint t(const struct kw_device *d);\nint t(const struct kw_device *d) '
+        self.accepted('cortex-m3', head + '{ return kw_mmc_card_busy(d); }\n', generated, *on)
+        self.rejected('cortex-m3', head + '{ return kw_mmc_card_busy(d); }\n', 'kw_mmc_card_busy', generated, *on, '-DKW_MODULE_BUILD')
+        self.rejected('cortex-m3', head + '{ kw_mmc_host_lock(d); return 0; }\n', 'unused', generated, *on)
+
     def test_storage_geometry(self):
         for kind in KINDS:
             self.accepted(kind, '#include <kw/drivers/storage.h>\n_Static_assert(sizeof(struct kw_storage_geometry) == 16, "size");\n'
                                 '_Static_assert((KW_STORAGE_F_READ_ONLY & KW_STORAGE_F_AND_WRITE) == 0, "flags");\n')
+
+    def test_flash_interfaces(self):
+        """Sizes that a program compiles in; and the flash behind callbacks, which a firmware without the driver model uses, too."""
+        self.expect(self.run_tool('kwdtgen.py', 'bindings', '-b', os.path.join(ROOT, 'dts', 'bindings'), '-o', self.path('gen')), 0)
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                if kind != 'host':
+                    self.accepted(kind, '#include <kw/drivers/flash.h>\n_Static_assert(sizeof(struct kw_flash_info) == 24 && sizeof(struct kw_flash_prot) == 20 '
+                                        '&& sizeof(struct kw_flash_cmd) == 16 && sizeof(struct kw_spi_mem_op) == 16 && sizeof(struct kw_spi_config) == 8 '
+                                        '&& sizeof(struct kw_spi_buf) == 12, "size");\n', f'-I{self.path("gen")}')
+                    self.accepted(kind, '#include <kw/spinor.h>\n_Static_assert(sizeof(kw_spinor_t) == 60, "size");\n', '-DKW_CFG_DRIVER_MODEL=0')
+                for model in (1, 0):
+                    self.accepted(kind, 'drivers/flash/spinor_cb.c', f'-DKW_CFG_DRIVER_MODEL={model}')
 
     def test_core_sources(self):
         for kind in KINDS:

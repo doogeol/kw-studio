@@ -152,14 +152,14 @@ class Conf(ToolTest):
                 ('KW_CFG_SERIAL_RX_RING=48', rings), ('KW_CFG_SERIAL_TX_RING=100', rings), ('KW_CFG_SERIAL_RX_RING=8192', 'must be 0..4096'),
                 ('KW_CFG_RAMDISK_BYTES=8000', 'must be a multiple of 512'),
                 ('KW_CFG_TICK_FROM_SYSTIMER=1,KW_CFG_DRIVER_MODEL=0', tick), ('KW_CFG_TICK_FROM_SYSTIMER=1,KW_CFG_TICKLESS=1', tick),
-                ('KW_CFG_EMMC=1,KW_CFG_DRIVER_MODEL=0', 'the eMMC host is a device'),
                 *((name + '=1', 'need KW_CFG_EMMC=1') for name in ('KW_CFG_MMC_DMA', 'KW_CFG_EMMC_CACHE', 'KW_CFG_EMMC_ERASE', 'KW_CFG_EMMC_RELIABLE',
                                                                    'KW_CFG_EMMC_SLEEP', 'KW_CFG_EMMC_POWER_OFF_NOTIFY')),
+                *(('KW_CFG_EMMC=1,%s=1' % name, 'need KW_CFG_STORAGE=1') for name in ('KW_CFG_EMMC_CACHE', 'KW_CFG_EMMC_POWER_OFF_NOTIFY')),
                 ('KW_CFG_DMA_CHANNELS=33', 'must be 1..32'), ('KW_CFG_DMA_TIMEOUT_US=79', 'must be 80..100000'),
                 ('KW_CFG_SERIAL_RX_RING=1,KW_CFG_SERIAL_TX_RING=4096,KW_CFG_TICK_FROM_SYSTIMER=1', ''),
-                ('KW_CFG_EMMC=1,KW_CFG_MMC_DMA=1,KW_CFG_EMMC_CACHE=1', ''),
+                ('KW_CFG_EMMC=1,KW_CFG_MMC_DMA=1,KW_CFG_EMMC_CACHE=1,KW_CFG_EMMC_POWER_OFF_NOTIFY=1,KW_CFG_STORAGE=1', ''),
                 # the options of a board reach its firmware without devices, too
-                ('KW_CFG_DRIVER_MODEL=0,KW_CFG_SERIAL_RX_RING=64,KW_CFG_I2C_TARGET=1,KW_CFG_WDT_SERVICE=1,KW_CFG_STORAGE=1', '')):
+                ('KW_CFG_DRIVER_MODEL=0,KW_CFG_SERIAL_RX_RING=64,KW_CFG_I2C_TARGET=1,KW_CFG_WDT_SERVICE=1,KW_CFG_STORAGE=1,KW_CFG_EMMC=1', '')):
             with self.subTest(given):
                 self.expect(self.resolve(SOC, 'board b:' + one + given), 1 if text else 0, text)
         self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=2,KW_CFG_TICK_FROM_SYSTIMER=1'), 1, tick)

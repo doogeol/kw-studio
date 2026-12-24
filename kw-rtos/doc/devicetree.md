@@ -251,7 +251,7 @@ static const struct acme_uart_cfg com0_cfg = {
 `#include`는 다음 순서로 찾는다.
 
 1. `#include "..."`이면 그 파일이 있는 디렉터리
-2. `dts/common`
+2. `dts/common`, 그다음 `include` (바인딩의 숫자를 담은 `<kw/dt-bindings/spi_nor.h>` 같은 헤더)
 3. 빌드하는 칩의 디렉터리, 그 바탕 칩의 디렉터리, 그 바탕의 바탕 ... (`KW_SOC_BASE`)
 4. 이 트리의 `soc`와 `boards`, 그다음 `KW_EXTRA_ROOTS`에 적은 디렉터리마다 `soc`와 `boards`
 
@@ -483,9 +483,9 @@ nor0: flash@0 {
 | `reg` | `<시작 크기>`, **바이트**. 장치의 단위(NOR 1바이트, eMMC 512바이트)의 배수 |
 | `read-only;` | 쓰기와 지우기를 거부한다 |
 
-파티션은 시작 주소 순서로 쓰고 겹치지 않아야 한다. 장치 노드에 `size`가 있으면 끝이 그 안에 있는지 검사한다. 여기서 `size`는 바이트다 (Zephyr의 같은 이름은 비트다).
+파티션은 시작 주소 순서로 쓰고 겹치지 않아야 한다. SPI NOR 플래시 노드의 다른 속성은 [spi-flash.md](spi-flash.md)에 있다. 장치 노드에 `size`가 있으면 끝이 그 안에 있는지 검사한다. 여기서 `size`는 바이트다 (Zephyr의 같은 이름은 비트다).
 
-eMMC는 `card@0`(`compatible = "mmc-card"`) 안에 쓴다. 노드 이름이 하드웨어 영역을 고른다: `partitions`는 사용자 영역, `partitions-boot1`과 `partitions-boot2`는 부트 영역이다. 4 GiB가 넘는 영역은 두 셀을 쓴다 (`boards/ref_m3/board.dts`의 `fs`).
+eMMC는 `card@0`(`compatible = "mmc-card"`) 안에 쓴다. 노드 이름이 하드웨어 영역을 고른다: `partitions`는 사용자 영역, `partitions-boot1`과 `partitions-boot2`는 부트 영역이다. 4 GiB가 넘는 영역은 두 셀을 쓴다 (`boards/ref_m7f/board.dts`의 `fs`). 호스트가 다른 파생 보드가 같은 표를 쓰면 표를 파일 하나로 떼어 두 보드의 `card@0` 안에서 `#include`한다: `boards/ref_m3/emmc_partitions.dtsi`.
 
 파티션이 있는 저장 장치의 드라이버는 이미지에 들어 있어야 한다. 파티션을 읽는 코드와 마운트한 파일 시스템은 장치의 참조를 잡지 않으므로, 그 드라이버를 `DT_MODULES`로 돌리면 구성이 멈춘다.
 
@@ -616,7 +616,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 |------|------|
 | 이름 | 소문자로 시작하는 12자 이하. `drivers/`, `dts/bindings/`의 디렉터리 이름이고 `KW_CLASS_<이름>`이 된다 |
 | `id` | 1~254. 한 번 정하면 바꾸지 않는다. 0은 `none`뿐이다 |
-| `mandatory-ops` | 클래스 함수 표에서 반드시 채워야 하는 앞쪽 함수의 수. 1~12이고, `none`은 쓰지 않는다 |
+| `mandatory-ops` | 클래스 함수 표에서 반드시 채워야 하는 앞쪽 함수의 수. 1~16이고, `none`은 쓰지 않는다 |
 | `sources` | 클래스의 공통 코드. 그 클래스의 장치가 있는 이미지에 들어간다 |
 | `doc` | 설명 |
 

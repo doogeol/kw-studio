@@ -1,0 +1,4 @@
+# The format is in scripts/kwgate.py --help.
+# Whoever reaches the bus reaches every chip on it, past the rights that the board gives on a flash memory.
+deny kw_spi_transfer kw_spi_transfer_held kw_spi_mem kw_spi_mem_held kw_spi_lock kw_spi_unlock
+deny kw_spi_driver_register kw_spi_bus_init kw_spi_bus_lock kw_spi_bus_unlock

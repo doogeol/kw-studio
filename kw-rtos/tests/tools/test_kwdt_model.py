@@ -51,9 +51,10 @@ SPI = """spi0: spi@40004000 { compatible = "kw,placeholder-spi"; reg = <0x400040
 DMA = ('dma0: dma-controller@40007000 { compatible = "arm,pl080"; reg = <0x40007000 0x1000>; interrupts = <7 1>;'
        ' clocks = <&clkc 7>; #dma-cells = <2>; %s };')
 MMC = ('mmc@40005000 { compatible = "snps,dw-mshc"; reg = <0x40005000 0x1000>; interrupts = <5 1>;'
-       ' clocks = <&clkc 5>, <&clkc 6>; clock-names = "biu", "ciu"; %s };')
+       ' clocks = <&clkc 5>, <&clkc 6>; clock-names = "biu", "ciu"; fifo-depth = <32>; %s };')
+DMAUSER = ('mmc@40005000 { compatible = "kw,test-dma-user"; reg = <0x40005000 0x1000>; interrupts = <5 1>; %s };')
 SDHCI = ('mmc@40006000 { compatible = "snps,dwcmshc-sdhci"; reg = <0x40006000 0x1000>; interrupts = <6 1>;'
-         ' clocks = <&clkc 6>; %s };')
+         ' clocks = <&clkc 6>; clock-names = "core"; %s };')
 WDT = 'w@40008000 { compatible = "kw,placeholder-wdt"; reg = <0x40008000 0x1000>; %s };'
 IPI = 'ipi: ipi@4000b000 { compatible = "kw,placeholder-ipi"; reg = <0x4000b000 0x1000>; %s };'
 TIMER = ('t: timer@40009000 { compatible = "kw,placeholder-timer"; reg = <0x40009000 0x1000>; interrupts = <9 2>;'
@@ -69,6 +70,8 @@ A = 'partition@0 { label = "a"; kw,index = <7>; reg = <0 0x1000>; };'
 CARD = MMC % ('#address-cells = <1>; #size-cells = <0>; card@0 { compatible = "mmc-card"; reg = <0>; partitions {'
               ' compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; ' + A.replace('"a"', '"fs"') + ' }; };')
 # Bindings of a few cases below (option more).
+NOR2 = {"compatible": "acme,nor", "driver": "acme_nor", "class": "flash", "on-bus": "spi", "partition-unit": 1,
+        "fields": [{"name": "bus", "type": "dev", "parent": True, "class": "spi"}], "ignore": ["size", "spi-max-frequency"]}
 CLK2 = {"compatible": "acme,clk2", "driver": "acme_clk", "class": "clock"}
 ODD = {'none/odd': {"compatible": "acme,odd", "driver": "odd", "fields": [
     {"name": "second", "type": "addr", "reg": 1}, {"name": "ref", "type": "dev", "phandle": "acme,ref", "class": "serial"},
@@ -89,10 +92,10 @@ BOARD_ERRORS = [
     ('flag written with a value', ('', 'hw-flow-control = <1>;', ''), {}),
     ('required property missing', ('', '', SPI.replace('spi-max-frequency = <1000000>;', '') % ''), {}),
     ('number where a string list is expected', ('', 'status = <1>;', ''), {}),
-    ('device needs a disabled node', ('', '', DMA % 'status = "disabled";' + MMC % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {}),
+    ('device needs a disabled node', ('', '', DMA % 'status = "disabled";' + DMAUSER % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {}),
     ('device on the wrong kind of bus', ('', '', 'p@50000000 { compatible = "kw,placeholder-pmic"; reg = <0x50000000 4>; };'), {}),
     ('address too large for the field', ('', '', I2C % 'p@2dd { compatible = "kw,placeholder-pmic"; reg = <0x2dd>; };'), {}),
-    ('provider without the matching #...-cells', ('', '', MMC % 'dmas = <&clkc 1>; dma-names = "rx-tx";'), {}),
+    ('provider without the matching #...-cells', ('', '', DMAUSER % 'dmas = <&clkc 1>; dma-names = "rx-tx";'), {}),
     ('wrong number of specifier cells', ('', '', WDT % 'clocks = <&clkc>;'), {}),
     ('names list of the wrong length', ('', 'clock-names = "a", "b";', ''), {}),
     ('interrupt line used twice', ('', '', I2C.replace('interrupts = <3 2>', 'interrupts = <1 2>') % ''), {}),
@@ -109,14 +112,14 @@ BOARD_ERRORS = [
     ('enabled node without a binding', ('', '', 'x@40009000 { compatible = "acme,unknown"; reg = <0x40009000 0x100>; };'), {}),
     ('enabled node under a disabled bus', ('', '', I2C.replace('#size-cells = <0>;', '#size-cells = <0>; status = "disabled";')
                                            % 'p@2d { compatible = "kw,placeholder-pmic"; reg = <0x2d>; status = "okay"; };'), {}),
-    ('provider of the wrong class', ('', '', I2C % '#dma-cells = <2>;' + MMC % 'dmas = <&i2c0 3 0>; dma-names = "rx-tx";'), {}),
+    ('provider of the wrong class', ('', '', I2C % '#dma-cells = <2>;' + DMAUSER % 'dmas = <&i2c0 3 0>; dma-names = "rx-tx";'), {}),
     ('clock that is not a clock controller', ('', '', I2C % '#clock-cells = <1>;' + WDT % 'clocks = <&i2c0 1>;'), {}),
     ('register ranges overlap', ('', '', WDT.replace('0x40008000 0x1000', '0x40001800 0x1000').replace('w@40008000', 'w@40001800') % 'clocks = <&clkc 8>;'), {}),
     ('driver with a handler, node without interrupts', ('', '', I2C.replace('interrupts = <3 2>;', '') % ''), {}),
     ('interrupt priority out of range', ('', '', I2C.replace('interrupts = <3 2>', 'interrupts = <3 8>') % ''), {}),
     ('alias of an enabled node without a driver', ('aliases { osc0 = &osc; };', '', ''), {}),
     ('chosen device that is disabled', ('chosen { stdout-path = &w; };', '', 'w: ' + WDT % 'clocks = <&clkc 8>; status = "disabled";'), {}),
-    ('built-in device needs a loadable driver', ('', '', DMA % '' + MMC % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {'modules': ['pl080']}),
+    ('built-in device needs a loadable driver', ('', '', DMA % '' + DMAUSER % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {'modules': ['pl080']}),
     ('unknown driver in --modules', ('', '', ''), {'modules': ['xuartt']}),
     ('partitions on a device without a unit', ('', '', WDT % 'clocks = <&clkc 8>; partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>; partition@0 { reg = <0 16>; }; };'), {}),
     # ---- exclusive groups, IPI, interrupt controller, facts ----
@@ -208,7 +211,8 @@ BOARD_ERRORS = [
     ('/chosen with a path that does not exist', ('chosen { stdout-path = "/soc/uart"; };', '', ''), {}),
     ('/chosen with a number 0', ('chosen { kw,irq-lines = <0>; };', '', ''), {}),
     ('memory regions overlap', ('rom: rom@10010000 { reg = <0x10010000 0x20000>; }; chosen { kw,rom = &rom; };', '', ''), {}),
-    ('flash size with three cells', ('', '', SPI.replace('size = <0x100000>', 'size = <0 0 1>') % A), {}),
+    ('flash size with three cells', ('', '', SPI.replace('size = <0x100000>', 'size = <0 0 1>') % A), {'more': {'flash/acme_nor': NOR2}, 'swap': ('jedec,spi-nor', 'acme,nor')}),
+    ('flash size with three cells, read by the driver', ('', '', SPI.replace('size = <0x100000>', 'size = <0 0 1>') % A), {}),
     ('partition without reg', ('', '', SPI % 'p { label = "a"; };'), {}),
     ('partition that is no multiple of a block', ('', '', CARD.replace('reg = <0 0x1000>', 'reg = <0 0x1001>')), {}),
     ('partition above 32 bits of blocks', ('', '', CARD.replace('partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <1>;', 'partitions { compatible = "fixed-partitions"; #address-cells = <1>; #size-cells = <2>;').replace('reg = <0 0x1000>', 'reg = <0 0x200 0>')), {}),
@@ -323,7 +327,7 @@ BAD_CLASSES = [
     ('id of the wrong type', {"none": {"id": 0}, "a": {"id": "1"}}),
     ('two classes with one id', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 1}, "b": {"id": 1, "mandatory-ops": 1}}),
     ('number of operations', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 256}}),
-    ('more operations than a waiting device refuses', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 13}}),
+    ('more operations than a waiting device refuses', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 17}}),
     ('class without operations', {"none": {"id": 0}, "a": {"id": 1}}),
     ('operations for class none', {"none": {"id": 0, "mandatory-ops": 1}}),
     ('class none missing', {"a": {"id": 1, "mandatory-ops": 1}}),
@@ -810,7 +814,7 @@ class Boards(unittest.TestCase):
         self.assertEqual(re.findall(r'#include (.*)', outside), ['"devicetree_facts.h"', '<kw/class.h>'])
         self.assertNotIn('kw_', outside)
         self.assertEqual(sorted(re.findall(r'#define KW_DT_(\w+)', outside)), [
-            'CLKC_REG_BASE', 'CLKC_REG_SIZE', 'SPI0_IRQ', 'SPI0_REG_BASE', 'SPI0_REG_SIZE', 'UART0_IRQ', 'UART0_REG_BASE', 'UART0_REG_SIZE'])
+            'CLKC_REG_BASE', 'CLKC_REG_SIZE', 'SPI0_REG_BASE', 'SPI0_REG_SIZE', 'UART0_IRQ', 'UART0_REG_BASE', 'UART0_REG_SIZE'])
 
     def test_data_of_a_loadable_driver_is_aligned(self):
         spmi = 'sp: spmi@40009000 { compatible = "kw,placeholder-spmi"; reg = <0x40009000 0x1000>; interrupts = <9 2>; clocks = <&clkc 9>; };'

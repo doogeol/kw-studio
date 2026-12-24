@@ -64,8 +64,8 @@ subsys/module/          동적 모듈 로더
 subsys/shell/           마이크로 쉘
 dts/                    디바이스트리: 코어 공통 파일(common/), 드라이버 바인딩(bindings/)
 drivers/core/           드라이버 코어: 장치 켜기, 인터럽트 배분, 절전, 모듈 드라이버, 기다리기, 레지스터 폴링, DMA 매핑
-drivers/<클래스>/       장치 드라이버. 지금은 대부분 링크만 되는 임시 파일이다 (drivers/block/ramdisk.c는 RAM 디스크)
-subsys/fs/              파일 시스템 연결 계층, SPI NOR 드라이버, 파일 쉘 명령
+drivers/<클래스>/       장치 드라이버. `spi`와 `flash`가 있고, 나머지는 대부분 링크만 되는 임시 파일이다 (drivers/block/ramdisk.c는 RAM 디스크)
+subsys/fs/              파일 시스템 연결 계층, 파일 쉘 명령
 third_party/littlefs/   littlefs v2.11.3 (외부 코드, BSD-3-Clause)
 arch/common/            링커 스크립트 틀(image.ld.in), 원자 연산과 코어 간 락 (kw_atomic_emul.c, kw_swlock.c, kw_synclock.c),
                         다른 코어 시작(kw_smp_start.c)
@@ -82,7 +82,7 @@ samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
 scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), DMA-330 프로그램 해석(kwpl330.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
-doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), drivers.md(드라이버 작성 안내서), serial.md(직렬 포트와 콘솔), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), serial.md(직렬 포트와 콘솔), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
 CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
@@ -505,6 +505,9 @@ SPI 플래시 등에 파일을 저장한다. 파일 시스템 본체는 [littlef
 - **스레드 안전**: 파일 시스템마다 뮤텍스 하나로 보호하고, 호출마다 한 번만 잡는다. 여러 스레드가 파일 하나를 함께 써도 된다 (위치를 공유한다). 읽는 중에 다른 스레드가 닫으면, 닫기가 읽기를 기다리고 그다음 읽기는 `KW_EINVAL`을 받는다.
 
 ```c
+#include <kw/kw_fs.h>
+#include <kw/spinor.h>
+
 static kw_spinor_t nor = { .select = spi_cs, .xfer = spi_xfer, .ctx = &spi1 };
 static kw_fs_t fs;
 
@@ -519,7 +522,7 @@ kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
 |------|------|
 | 파일 API | `kw_fs_open` `read` `write` `seek` `size` `sync` `close`, `kw_fs_read_file` `write_file` |
 | 이름 API | `kw_fs_remove` `rename` `mkdir` `stat` `opendir` `readdir` `closedir` `usage` |
-| SPI NOR 드라이버 | `kw_spinor_init`: 표준 JEDEC 명령(읽기 03h, 페이지 쓰기 02h, 4KB 섹터 지우기 20h), 3바이트 주소, 16MB까지. SPI 전송 함수와 칩 선택 함수만 주면 된다 |
+| SPI NOR 칩 | `kw_spinor_init` (`kw/spinor.h`): 표준 JEDEC 명령(읽기 03h, 페이지 쓰기 02h, 4KB 섹터 지우기 20h), 3바이트 주소, 16MB까지. SPI 전송 함수와 칩 선택 함수만 주면 된다. 디바이스트리에 적은 플래시는 드라이버 `spi_nor`가 맡는다: 물리 주소로 읽고 쓰기, 쓰기 보호, 네 줄, 보안 레지스터 ([doc/spi-flash.md](doc/spi-flash.md)) |
 | RAM 디스크 | `kw_ramdisk_init` (`kw/blockdev.h`): 테스트용 |
 | 다른 저장 장치 | `kw_blockdev_t`에 읽기, 쓰기, 지우기 함수를 채우면 된다 (내장 플래시 등) |
 | 모듈 연동 (`kw/kw_module.h`) | `kw_fs_load_module(fs, path, flags, argc, argv, &key)`, `kw_fs_load_modules(fs, dir, report, ctx)` |

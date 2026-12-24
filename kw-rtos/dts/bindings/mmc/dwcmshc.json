@@ -10,11 +10,17 @@
   "isr": true,
   "partition-unit": 512,
   "fields": [
-    {"name": "res",       "type": "res"},
-    {"name": "max_hz",    "type": "u32", "prop": "max-frequency", "default": 26000000, "max": 200000000},
-    {"name": "bus_width", "type": "u8",  "prop": "bus-width", "default": 1, "enum": [1, 4, 8]},
-    {"name": "flags",     "type": "flags", "width": "u8",
-     "bits": [["non-removable", "NONREMOVABLE"], ["cap-mmc-highspeed", "HS"]]}
+    {"name": "res",         "type": "res", "clock": "bus", "optional": true},
+    {"name": "clk_core",    "type": "clk", "clock": "core"},
+    {"name": "max_hz",      "type": "u32", "prop": "max-frequency", "default": 26000000, "min": 400000, "max": 52000000},
+    {"name": "vendor_base", "type": "u16", "prop": "kw,vendor-base", "default": 0, "max": 4092, "hex": true},
+    {"name": "bus_width",   "type": "u8",  "prop": "bus-width", "default": 1, "enum": [1, 4, 8]},
+    {"name": "power_ctl",   "type": "u8",  "prop": "kw,power-control", "default": 15, "hex": true},
+    {"name": "flags",       "type": "flags", "width": "u8",
+     "bits": [["cap-mmc-highspeed", "HS"], ["cap-mmc-hw-reset", "HW_RESET"], ["kw,internal-dma", "INTERNAL_DMA"],
+              ["kw,card-is-emmc", "CARD_IS_EMMC"], ["kw,force-card-detect", "FORCE_CD"],
+              ["kw,clock-pll-enable", "PLL_EN"], ["kw,clock-via-provider", "CLK_PROVIDER"]]}
   ],
-  "ignore": ["no-sd", "no-sdio"]
+  "ignore": ["non-removable", "no-sd", "no-sdio"],
+  "doc": "Synopsys DWC_mshc, SDHCI register map, eMMC only. The kw, properties state what the SoC integration does."
 }

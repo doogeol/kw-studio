@@ -19,13 +19,12 @@
 #define KW_DT_I2C0_IRQ         3
 #define KW_DT_SPI0_REG_BASE    0x40004000u
 #define KW_DT_SPI0_REG_SIZE    0x00001000u
-#define KW_DT_SPI0_IRQ         4
-#define KW_DT_DMA0_REG_BASE    0x40007000u
-#define KW_DT_DMA0_REG_SIZE    0x00001000u
-#define KW_DT_DMA0_IRQ         7
 #define KW_DT_EMMC_DW_REG_BASE 0x40005000u
 #define KW_DT_EMMC_DW_REG_SIZE 0x00001000u
 #define KW_DT_EMMC_DW_IRQ      5
+#define KW_DT_DMA0_REG_BASE    0x40007000u
+#define KW_DT_DMA0_REG_SIZE    0x00001000u
+#define KW_DT_DMA0_IRQ         7
 #define KW_DT_TIMER0_REG_BASE  0x4000a000u
 #define KW_DT_TIMER0_REG_SIZE  0x00001000u
 #define KW_DT_TIMER0_IRQ       10
@@ -47,8 +46,8 @@ extern const struct kw_device kw_dev_i2c0;      /*  3  /soc/i2c@40003000 */
 extern const struct kw_device kw_dev_pmic;      /*  4  /soc/i2c@40003000/pmic@2d */
 extern const struct kw_device kw_dev_spi0;      /*  5  /soc/spi@40004000 */
 extern const struct kw_device kw_dev_nor0;      /*  6  /soc/spi@40004000/flash@0 */
-extern const struct kw_device kw_dev_dma0;      /*  7  /soc/dma-controller@40007000 */
-extern const struct kw_device kw_dev_emmc_dw;   /*  8  /soc/mmc@40005000 */
+extern const struct kw_device kw_dev_emmc_dw;   /*  7  /soc/mmc@40005000 */
+extern const struct kw_device kw_dev_dma0;      /*  8  /soc/dma-controller@40007000 */
 extern const struct kw_device kw_dev_timer0;    /*  9  /soc/timer@4000a000 */
 extern struct kw_device kw_dev_spmi0;           /* 10  /soc/spmi@40009000: waits for a loadable driver */
 extern const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES];
@@ -57,7 +56,7 @@ extern const uint8_t kw_dev_class[KW_DT_NUM_DEVICES];
 
 /* What each device needs: device i needs kw_devices[kw_dev_deps[k]] for
  * k = kw_dev_dep_end[i - 1] (0 for i = 0) .. kw_dev_dep_end[i] - 1. */
-#define KW_DT_NUM_DEPS 11
+#define KW_DT_NUM_DEPS 10
 extern const uint8_t kw_dev_dep_end[KW_DT_NUM_DEVICES];
 extern const uint8_t kw_dev_deps[KW_DT_NUM_DEPS];
 
@@ -82,7 +81,7 @@ extern const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES];
 #define KW_DT_CLASS_TEST     0
 
 /* Highest DMA channel that an enabled node names in its dmas property + 1. */
-#define KW_DT_DMA_SLOTS 1
+#define KW_DT_DMA_SLOTS 0
 
 /* Interrupt line -> its device (NULL: none), and its priority (0 = most urgent).
  * KW_DT_NUM_IRQS is in devicetree_facts.h. */
@@ -110,52 +109,58 @@ extern const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND];
 /* Fixed partitions as numbers: START and SIZE in units of the storage device, AREA = eMMC hardware
  * area, INDEX = kw,index of the board file: the same in every image, release and derived board.
  * DEVICE and CLASS (kw/class.h) say where the partition is. */
-#define KW_DT_PART_BL1_A_START  0x00000000u   /* "bl1-a" on nor0 */
-#define KW_DT_PART_BL1_A_SIZE   0x00010000u
-#define KW_DT_PART_BL1_A_AREA   0u
-#define KW_DT_PART_BL1_A_INDEX  1u
-#define KW_DT_PART_BL1_A_DEVICE (&kw_dev_nor0)
-#define KW_DT_PART_BL1_A_CLASS  KW_CLASS_FLASH
-#define KW_DT_PART_BL1_B_START  0x00010000u   /* "bl1-b" on nor0 */
-#define KW_DT_PART_BL1_B_SIZE   0x00010000u
-#define KW_DT_PART_BL1_B_AREA   0u
-#define KW_DT_PART_BL1_B_INDEX  2u
-#define KW_DT_PART_BL1_B_DEVICE (&kw_dev_nor0)
-#define KW_DT_PART_BL1_B_CLASS  KW_CLASS_FLASH
-#define KW_DT_PART_FW_A_START   0x00020000u   /* "fw-a" on nor0 */
-#define KW_DT_PART_FW_A_SIZE    0x00070000u
-#define KW_DT_PART_FW_A_AREA    0u
-#define KW_DT_PART_FW_A_INDEX   3u
-#define KW_DT_PART_FW_A_DEVICE  (&kw_dev_nor0)
-#define KW_DT_PART_FW_A_CLASS   KW_CLASS_FLASH
-#define KW_DT_PART_FW_B_START   0x00090000u   /* "fw-b" on nor0 */
-#define KW_DT_PART_FW_B_SIZE    0x00070000u
-#define KW_DT_PART_FW_B_AREA    0u
-#define KW_DT_PART_FW_B_INDEX   4u
-#define KW_DT_PART_FW_B_DEVICE  (&kw_dev_nor0)
-#define KW_DT_PART_FW_B_CLASS   KW_CLASS_FLASH
-#define KW_DT_PART_FS_START     0x00000000u   /* "fs" on emmc_dw */
-#define KW_DT_PART_FS_SIZE      0x00800000u
-#define KW_DT_PART_FS_AREA      0u
-#define KW_DT_PART_FS_INDEX     0u
-#define KW_DT_PART_FS_DEVICE    (&kw_dev_emmc_dw)
-#define KW_DT_PART_FS_CLASS     KW_CLASS_MMC
+#define KW_DT_PART_NOR_DATA_START  0x00000000u   /* "nor-data" on nor0 */
+#define KW_DT_PART_NOR_DATA_SIZE   0x00100000u
+#define KW_DT_PART_NOR_DATA_AREA   0u
+#define KW_DT_PART_NOR_DATA_INDEX  9u
+#define KW_DT_PART_NOR_DATA_DEVICE (&kw_dev_nor0)
+#define KW_DT_PART_NOR_DATA_CLASS  KW_CLASS_FLASH
+#define KW_DT_PART_FS_START        0x00000800u   /* "fs" on emmc_dw */
+#define KW_DT_PART_FS_SIZE         0x00020000u
+#define KW_DT_PART_FS_AREA         0u
+#define KW_DT_PART_FS_INDEX        8u
+#define KW_DT_PART_FS_DEVICE       (&kw_dev_emmc_dw)
+#define KW_DT_PART_FS_CLASS        KW_CLASS_MMC
+#define KW_DT_PART_BL1_A_START     0x00000000u   /* "bl1-a" on emmc_dw */
+#define KW_DT_PART_BL1_A_SIZE      0x00000080u
+#define KW_DT_PART_BL1_A_AREA      1u
+#define KW_DT_PART_BL1_A_INDEX     1u
+#define KW_DT_PART_BL1_A_DEVICE    (&kw_dev_emmc_dw)
+#define KW_DT_PART_BL1_A_CLASS     KW_CLASS_MMC
+#define KW_DT_PART_FW_A_START      0x00000080u   /* "fw-a" on emmc_dw */
+#define KW_DT_PART_FW_A_SIZE       0x00000380u
+#define KW_DT_PART_FW_A_AREA       1u
+#define KW_DT_PART_FW_A_INDEX      3u
+#define KW_DT_PART_FW_A_DEVICE     (&kw_dev_emmc_dw)
+#define KW_DT_PART_FW_A_CLASS      KW_CLASS_MMC
+#define KW_DT_PART_BL1_B_START     0x00000000u   /* "bl1-b" on emmc_dw */
+#define KW_DT_PART_BL1_B_SIZE      0x00000080u
+#define KW_DT_PART_BL1_B_AREA      2u
+#define KW_DT_PART_BL1_B_INDEX     2u
+#define KW_DT_PART_BL1_B_DEVICE    (&kw_dev_emmc_dw)
+#define KW_DT_PART_BL1_B_CLASS     KW_CLASS_MMC
+#define KW_DT_PART_FW_B_START      0x00000080u   /* "fw-b" on emmc_dw */
+#define KW_DT_PART_FW_B_SIZE       0x00000380u
+#define KW_DT_PART_FW_B_AREA       2u
+#define KW_DT_PART_FW_B_INDEX      4u
+#define KW_DT_PART_FW_B_DEVICE     (&kw_dev_emmc_dw)
+#define KW_DT_PART_FW_B_CLASS      KW_CLASS_MMC
 
 /* Boot slots: the partitions with kw,index 1 to 4, for the static check of the updater. UNIT: bytes of one
  * unit of START and COUNT, the same for all. A slot that the board does not have has no macros. */
-#define KW_DT_SLOT_UNIT    1u
+#define KW_DT_SLOT_UNIT    512u
 #define KW_DT_SLOT1_START  0x00000000u
-#define KW_DT_SLOT1_COUNT  0x00010000u
-#define KW_DT_SLOT1_HWPART 0u
-#define KW_DT_SLOT2_START  0x00010000u
-#define KW_DT_SLOT2_COUNT  0x00010000u
-#define KW_DT_SLOT2_HWPART 0u
-#define KW_DT_SLOT3_START  0x00020000u
-#define KW_DT_SLOT3_COUNT  0x00070000u
-#define KW_DT_SLOT3_HWPART 0u
-#define KW_DT_SLOT4_START  0x00090000u
-#define KW_DT_SLOT4_COUNT  0x00070000u
-#define KW_DT_SLOT4_HWPART 0u
+#define KW_DT_SLOT1_COUNT  0x00000080u
+#define KW_DT_SLOT1_HWPART 1u
+#define KW_DT_SLOT2_START  0x00000000u
+#define KW_DT_SLOT2_COUNT  0x00000080u
+#define KW_DT_SLOT2_HWPART 2u
+#define KW_DT_SLOT3_START  0x00000080u
+#define KW_DT_SLOT3_COUNT  0x00000380u
+#define KW_DT_SLOT3_HWPART 1u
+#define KW_DT_SLOT4_START  0x00000080u
+#define KW_DT_SLOT4_COUNT  0x00000380u
+#define KW_DT_SLOT4_HWPART 2u
 
 /* The same as a table, for code that takes a partition as a parameter. */
 enum kw_dt_storage {
@@ -168,13 +173,14 @@ extern const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE];
 extern const uint8_t kw_storage_class[KW_DT_NUM_STORAGE];
 /* The enumerator is the index into kw_partitions[] of THIS image: never pass it to another image. */
 enum kw_dt_partition {
-    KW_PART_BL1_A,
-    KW_PART_BL1_B,
-    KW_PART_FW_A,
-    KW_PART_FW_B,
+    KW_PART_NOR_DATA,
     KW_PART_FS,
+    KW_PART_BL1_A,
+    KW_PART_FW_A,
+    KW_PART_BL1_B,
+    KW_PART_FW_B,
 };
-#define KW_DT_NUM_PARTITIONS 5
+#define KW_DT_NUM_PARTITIONS 6
 extern const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS];
 
 #endif /* KW_CFG_DRIVER_MODEL */

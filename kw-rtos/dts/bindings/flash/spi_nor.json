@@ -1,16 +1,31 @@
 {
+  "doc": "SPI NOR flash with 3 address bytes, up to 16 MiB. What the chip can do comes from the table of the driver, found by the ID of the chip; kw,part (kw/dt-bindings/spi_nor.h) names the exact part where several share an ID. size and the two time-outs count for a chip without an entry only. kw,protect-at-start and kw,user-range have two cells, offset and length in bytes",
   "compatible": "jedec,spi-nor",
   "driver": "spi_nor",
   "class": "flash",
   "on-bus": "spi",
-  "sources": ["flash/spi_nor.c"],
+  "sources": ["flash/spi_nor.c", "flash/spi_nor_parts.c"],
   "header": "flash/spi_nor.h",
   "data": "struct spi_nor_data",
   "partition-unit": 1,
   "fields": [
-    {"name": "bus",    "type": "dev", "parent": true, "class": "spi"},
-    {"name": "max_hz", "type": "u32", "prop": "spi-max-frequency", "max": 133000000},
-    {"name": "cs",     "type": "u8",  "reg": 0, "local": true, "max": 3}
+    {"name": "bus",          "type": "dev", "parent": true, "class": "spi"},
+    {"name": "size",         "type": "u32", "prop": "size", "default": 0, "max": 16777216, "hex": true},
+    {"name": "max_hz",       "type": "u32", "prop": "spi-max-frequency", "min": 1, "max": 1000000000},
+    {"name": "prog_ms",      "type": "u16", "prop": "kw,program-timeout-ms", "default": 100, "min": 1, "max": 60000},
+    {"name": "erase_ms",     "type": "u16", "prop": "kw,erase-timeout-ms", "default": 3000, "min": 1, "max": 60000},
+    {"name": "protect",      "type": "u32-array", "prop": "kw,protect-at-start", "optional": true},
+    {"name": "n_protect",    "type": "count", "of": "protect"},
+    {"name": "user_range",   "type": "u32-array", "prop": "kw,user-range", "optional": true},
+    {"name": "n_user_range", "type": "count", "of": "user_range"},
+    {"name": "user_ops",     "type": "u32", "prop": "kw,user-opcodes", "default": 0, "hex": true},
+    {"name": "user_access",  "type": "u8", "prop": "kw,user-access", "default": 0, "max": 63},
+    {"name": "part",         "type": "u8", "prop": "kw,part", "default": 0},
+    {"name": "rx_width",     "type": "u8", "prop": "spi-rx-bus-width", "default": 1, "enum": [1, 2, 4]},
+    {"name": "tx_width",     "type": "u8", "prop": "spi-tx-bus-width", "default": 1, "enum": [1, 2, 4]},
+    {"name": "cs",           "type": "u8", "reg": 0, "local": true, "max": 7},
+    {"name": "flags",        "type": "flags", "width": "u8",
+     "bits": [["m25p,fast-read", "FAST_READ"], ["read-only", "RO"], ["kw,permanent-locks", "PERM"]]}
   ],
-  "ignore": ["size", "m25p,fast-read"]
+  "ignore": ["broken-flash-reset", "no-wp"]
 }

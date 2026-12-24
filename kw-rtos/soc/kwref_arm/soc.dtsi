@@ -202,6 +202,8 @@
 			reg = <0x40004000 0x1000>;
 			interrupts = <4 2>;
 			clocks = <&clkc KWREF_CLK_SPI0>;
+			num-cs = <2>;
+			kw,data-lines = <4>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -225,6 +227,7 @@
 			reg = <0x40006000 0x1000>;
 			interrupts = <6 2>;
 			clocks = <&clkc KWREF_CLK_MMC_CIU>;
+			clock-names = "core";
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";

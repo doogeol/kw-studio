@@ -48,6 +48,7 @@
 		compatible = "mmc-card";
 		reg = <0>;
 
+		/* The places of the slots 1 to 4 are those of the boot contract. */
 		partitions-boot1 {
 			compatible = "fixed-partitions";
 			#address-cells = <1>;
@@ -57,7 +58,12 @@
 				label = "bl1-a";
 				kw,index = <1>;
 				reg = <0x00000000 KB(64)>;
-				read-only;
+			};
+
+			partition@10000 {
+				label = "fw-a";
+				kw,index = <3>;
+				reg = <0x00010000 KB(448)>;
 			};
 		};
 
@@ -70,7 +76,12 @@
 				label = "bl1-b";
 				kw,index = <2>;
 				reg = <0x00000000 KB(64)>;
-				read-only;
+			};
+
+			partition@10000 {
+				label = "fw-b";
+				kw,index = <4>;
+				reg = <0x00010000 KB(448)>;
 			};
 		};
 
@@ -78,18 +89,6 @@
 			compatible = "fixed-partitions";
 			#address-cells = <2>;
 			#size-cells = <2>;
-
-			partition@0 {
-				label = "fw-a";
-				kw,index = <3>;
-				reg = <0x0 0x00000000 0x0 KB(448)>;
-			};
-
-			partition@70000 {
-				label = "fw-b";
-				kw,index = <4>;
-				reg = <0x0 0x00070000 0x0 KB(448)>;
-			};
 
 			partition@e0000 {
 				label = "fs";

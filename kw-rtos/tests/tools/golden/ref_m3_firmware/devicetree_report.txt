@@ -6,10 +6,10 @@ devices, in probe order:
    2  wdt0      /soc/watchdog@40008000               xwdt      class watchdog   early  always on  alias wdt0
    3  i2c0      /soc/i2c@40003000                    xi2c      class i2c        irq 3  alias i2c0
    4  pmic      /soc/i2c@40003000/pmic@2d            xpmic     class none
-   5  spi0      /soc/spi@40004000                    xspi      class spi        irq 4
+   5  spi0      /soc/spi@40004000                    xspi      class spi
    6  nor0      /soc/spi@40004000/flash@0            spi_nor   class flash      alias nor0
-   7  dma0      /soc/dma-controller@40007000         pl080     class dma        irq 7
-   8  emmc_dw   /soc/mmc@40005000                    dw_mshc   class mmc        irq 5  alias mmc0
+   7  emmc_dw   /soc/mmc@40005000                    dw_mshc   class mmc        irq 5  alias mmc0
+   8  dma0      /soc/dma-controller@40007000         pl080     class dma        irq 7
    9  timer0    /soc/timer@4000a000                  xtimer    class timer      irq 10
   10  spmi0     /soc/spmi@40009000                   xspmi     class spmi       irq 9  [loadable driver]  alias spmi0
 
@@ -20,14 +20,15 @@ nodes that were left out:
   /soc/serial@40002000                         status = "disabled"
   /soc/mmc@40006000                            status = "disabled"
 
-interrupt lines: 11 table rows of 5 bytes for 7 used lines
+interrupt lines: 11 table rows of 5 bytes for 6 used lines
 
 partitions:
-    1  bl1-a      on nor0     area 0  start 0x00000000  count 0x00010000  read-only
-    2  bl1-b      on nor0     area 0  start 0x00010000  count 0x00010000  read-only
-    3  fw-a       on nor0     area 0  start 0x00020000  count 0x00070000
-    4  fw-b       on nor0     area 0  start 0x00090000  count 0x00070000
-    0  fs         on emmc_dw  area 0  start 0x00000000  count 0x00800000
+    9  nor-data   on nor0     area 0  start 0x00000000  count 0x00100000
+    8  fs         on emmc_dw  area 0  start 0x00000800  count 0x00020000
+    1  bl1-a      on emmc_dw  area 1  start 0x00000000  count 0x00000080
+    3  fw-a       on emmc_dw  area 1  start 0x00000080  count 0x00000380
+    2  bl1-b      on emmc_dw  area 2  start 0x00000000  count 0x00000080
+    4  fw-b       on emmc_dw  area 2  start 0x00000080  count 0x00000380
 
 notes:
-  (none)
+  /soc/spi@40004000: 'interrupts' is not used: driver "xspi" has no interrupt handler

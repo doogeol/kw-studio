@@ -1,0 +1,38 @@
+/* TEST drivers: the two kinds of controllers that lack one of the two operations of class "spi", made of the model
+ * controller. "spiplain" has transfer only; "spimemonly" runs whole memory commands only. Their configuration has the
+ * members of struct xspi_cfg, so the operations of xspi run on their devices. */
+#include <kw/dtcfg/spimemonly.h>
+#include <kw/dtcfg/spiplain.h>
+#include <kw/dtcfg/xspi.h>
+#include "spi/xspi.h"
+
+_Static_assert(sizeof(struct spiplain_cfg) == sizeof(struct xspi_cfg) && offsetof(struct spiplain_cfg, lines) == offsetof(struct xspi_cfg, lines) &&
+               sizeof(struct spimemonly_cfg) == sizeof(struct xspi_cfg) && offsetof(struct spimemonly_cfg, lines) == offsetof(struct xspi_cfg, lines),
+               "the bindings differ");
+
+static int probe(const struct kw_device *dev) { return kw_drv_xspi.probe(dev); }
+static void remove_(const struct kw_device *dev) { kw_drv_xspi.remove(dev); }
+static int suspend(const struct kw_device *dev) { return kw_drv_xspi.suspend(dev); }
+static int resume(const struct kw_device *dev) { return kw_drv_xspi.resume(dev); }
+static int transfer(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n)
+{
+    return xspi_api.transfer(dev, cfg, bufs, n);
+}
+static int mem(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
+{
+    return xspi_api.mem(dev, cfg, op);
+}
+static int no_transfer(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n)
+{
+    (void)dev; (void)cfg; (void)bufs; (void)n;
+    return KW_ENOTSUP;
+}
+
+const struct kw_spi_ops spiplain_api = { .transfer = transfer };
+const struct kw_driver kw_drv_spiplain = {
+    .probe = probe, .remove = remove_, .suspend = suspend, .resume = resume, .api = &spiplain_api,
+};
+const struct kw_spi_ops spimemonly_api = { .transfer = no_transfer, .mem = mem };
+const struct kw_driver kw_drv_spimemonly = {
+    .probe = probe, .remove = remove_, .suspend = suspend, .resume = resume, .api = &spimemonly_api,
+};

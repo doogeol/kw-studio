@@ -128,6 +128,8 @@
 			reg = <0x40004000 0x1000>;
 			interrupts = <4 4>;
 			clocks = <&clkc 4>;
+			num-cs = <2>;
+			kw,data-lines = <4>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";

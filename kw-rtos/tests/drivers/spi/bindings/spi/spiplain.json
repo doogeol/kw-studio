@@ -1,0 +1,16 @@
+{
+  "doc": "TEST controller: the model controller xspi without memory commands",
+  "compatible": "kw,sim-spi-plain",
+  "driver": "spiplain",
+  "class": "spi",
+  "bus": "spi",
+  "sources": ["../tests/drivers/spi/spi_kinds.c", "spi/xspi.c"],
+  "header": "spi/xspi.h",
+  "data": "struct xspi_data",
+  "data-words": 24,
+  "fields": [
+    {"name": "res",    "type": "res"},
+    {"name": "num_cs", "type": "u8", "prop": "num-cs", "default": 1, "min": 1, "max": 8},
+    {"name": "lines",  "type": "u8", "prop": "kw,data-lines", "default": 1, "enum": [1, 2, 4]}
+  ]
+}

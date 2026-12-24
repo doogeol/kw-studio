@@ -63,6 +63,9 @@ enum kw_export_group {
     KW_XG_mmc,              /* emmc */
     KW_XG_mmc_drv,          /* emmc */
     KW_XG_flash,            /* bus-class */
+    KW_XG_flash_prot,       /* bus-class */
+    KW_XG_flash_sec,        /* bus-class */
+    KW_XG_flash_cmd,        /* bus-class */
     KW_XG_flash_drv,        /* bus-class */
     KW_XG_block,            /* bus-class */
     KW_XG_block_drv,        /* bus-class */

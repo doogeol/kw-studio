@@ -779,3 +779,435 @@ test_drv_example.c	309	test_polled	xdigest_isr(DEV) == 0
 test_drv_example.c	312	test_polled	kw_digest_sum(DEV, block, 64, (uint32_t[1]){ 0 }) == KW_ETIMEOUT
 test_drv_example.c	314	test_polled	running == 0 && mapped == NULL && violations == 0
 test_drv_example.c	316	test_polled	clock_on == 0 && violations == 0
+test_flash_chips.c	38	started	nor_start_() == KW_OK
+test_flash_chips.c	45	info	kw_flash_info(&nor, &fi) == KW_OK
+test_flash_chips.c	55	prot	kw_flash_protection(&nor, &q) == KW_OK
+test_flash_chips.c	70	power_and_start	nor_start_() == KW_OK
+test_flash_chips.c	75	end	nor_hw.one_time_sets == once && nor_hw.violations == 0u && nor_hw.bad_mode_bytes == 0u && kw_sim_violations == 0u && nor_buses_free()
+test_flash_chips.c	97	test_array	nor_start_() == KW_OK
+test_flash_chips.c	102	test_array	fi.size == size && fi.part == P->kw_part && memcmp(fi.id, P->id, 3) == 0
+test_flash_chips.c	103	test_array	fi.lines_rd == lines(width, 0) && fi.lines_wr == lines(width, 1)
+test_flash_chips.c	104	test_array	fi.sec_count == (mx() ? P->otp : P->nsec) && fi.sec_size == (mx() ? 512u : P->secsz) && fi.uid_len == P->uid
+test_flash_chips.c	105	test_array	fi.erase_min == (P->page ? 256u : 4096u) && fi.ms_erase_64k * 1000u >= nor_hw.t_64k && fi.ms_erase_4k * 1000u >= nor_hw.t_4k
+test_flash_chips.c	106	test_array	!has(&fi, KW_FLASH_CAP_UNKNOWN) && !has(&fi, KW_FLASH_CAP_AMBIGUOUS) && has(&fi, KW_FLASH_CAP_PROT) && has(&fi, KW_FLASH_CAP_QUAD)
+test_flash_chips.c	107	test_array	has(&fi, KW_FLASH_CAP_PROT_VOLATILE) == P->vol && has(&fi, KW_FLASH_CAP_UNITS) == (P->wps || P->dpb)
+test_flash_chips.c	108	test_array	has(&fi, KW_FLASH_CAP_FAIL_BITS) == (P->fail2 || mx()) && has(&fi, KW_FLASH_CAP_SEC) && has(&fi, KW_FLASH_CAP_SEC_ERASE) == !mx()
+test_flash_chips.c	109	test_array	has(&fi, KW_FLASH_CAP_BOTTOM_ONEWAY) == mx() && has(&fi, KW_FLASH_CAP_UNITS_ONEWAY) == P->dpb
+test_flash_chips.c	110	test_array	has(&fi, KW_FLASH_CAP_SEAL_POWER) == !mx() && has(&fi, KW_FLASH_CAP_SEAL_PERM) == P->perm
+test_flash_chips.c	111	test_array	has(&fi, KW_FLASH_CAP_ERASE_PAGE) == P->page && has(&fi, KW_FLASH_CAP_ERASE_64K) && has(&fi, KW_FLASH_CAP_ERASE_32K)
+test_flash_chips.c	117	test_array	kw_flash_write(&nor, base, a, 600u) == KW_OK && kw_flash_read(&nor, base, b + 1, 600u) == KW_OK
+test_flash_chips.c	118	test_array	memcmp(a, b + 1, 600u) == 0 && memcmp(a, nor_array + base, 600u) == 0
+test_flash_chips.c	121	test_array	n == 3u + 3u + 3u && nor_hw.count[lines(width, 1) == 1u ? 0x02 : mx() ? 0x38 : 0x32] == n
+test_flash_chips.c	122	test_array	nor_hw.count[lines(width, 0) == 1u ? 0x0B : lines(width, 0) == 2u ? 0x3B : 0xEB] == 3u
+test_flash_chips.c	125	test_array	kw_flash_erase(&nor, 0u, 0x21000u) == KW_OK
+test_flash_chips.c	126	test_array	nor_hw.count[0xD8] == 2u && nor_hw.count[0x20] == 1u && nor_hw.count[0x52] == 0u && nor_hw.count[0x06] == 3u
+test_flash_chips.c	127	test_array	nor_array[0] == 0xFFu && nor_array[0x20FFFu] == 0xFFu && nor_array[size - 1u] == a[599]
+test_flash_chips.c	128	test_array	kw_flash_erase(&nor, size - 0x9000u, 0x9000u) == KW_OK && nor_hw.count[0x52] + nor_hw.count[0x20] == 3u && nor_array[size - 1u] == 0xFFu
+test_flash_chips.c	130	test_array	kw_flash_write(&nor, 0u, a, 768u) == KW_OK && kw_flash_erase(&nor, 256u, 256u) == KW_OK && nor_hw.count[0x81] == 1u
+test_flash_chips.c	131	test_array	memcmp(nor_array, a, 256) == 0 && memcmp(nor_array + 512, a + 512, 256) == 0 && nor_array[256] == 0xFF && nor_array[511] == 0xFF
+test_flash_chips.c	132	test_array	kw_flash_erase(&nor, 0u, size) == KW_OK && nor_hw.count[0xC7] == 1u && nor_hw.count[0xD8] == 2u && nor_array[0] == 0xFF
+test_flash_chips.c	134	test_array	kw_flash_erase(&nor, 256u, 256u) == KW_EINVAL
+test_flash_chips.c	139	test_array	kw_flash_erase(&nor, 0u, 4096u) == KW_OK && kw_flash_write(&nor, 5u, a, 1u) == KW_OK && kw_flash_write(&nor, 5u, a + 1, 1u) == KW_OK
+test_flash_chips.c	140	test_array	kw_flash_read(&nor, 5u, b, 1u) == KW_OK && b[0] == 0x0C
+test_flash_chips.c	151	test_quad	nor_start_() == KW_OK && nor_sr_commands() == 1u && (nor_hw.nv[r] & qe) != 0u
+test_flash_chips.c	152	test_quad	nor_start_() == KW_OK && nor_sr_commands() == 1u
+test_flash_chips.c	154	test_quad	nor_sr_commands() == 1u && nor_hw.count[0x35] * (uint32_t)mx() == 0u
+test_flash_chips.c	159	test_quad	nor_start_() == KW_OK && nor_sr_commands() == 0u
+test_flash_chips.c	161	test_quad	info().lines_rd == n
+test_flash_chips.c	165	test_quad	nor_start_() == KW_OK && nor_sr_commands() == 0u && nor_hw.nv[r] == 0u && info().lines_rd == lines(2, 0) && info().lines_wr == 1u
+test_flash_chips.c	169	test_quad	nor_start_() == KW_OK && info().lines_rd == lines(4, 0) && info().lines_wr == 1u
+test_flash_chips.c	170	test_quad	kw_flash_read(&nor, 0u, b, 8u) == KW_OK && nor_hw.count[0xEB] == 0u && nor_hw.count[0x6B] == (P->cr2 ? 0u : 1u)
+test_flash_chips.c	178	test_quad	nor_start_() == KW_OK && nor_hw.nv[1] == 0u && info().lines_rd == 2u && info().lines_wr == 1u
+test_flash_chips.c	179	test_quad	kw_flash_read(&nor, 7u, b, 1u) == KW_OK && b[0] == 0x5A && prot(0, 0).sr_lock == KW_FLASH_SR_PIN
+test_flash_chips.c	180	test_quad	protect(0u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_EPROT
+test_flash_chips.c	188	test_quad	nor_start_() == KW_OK && info().lines_rd == 4u && kw_flash_read(&nor, 7u, b, 1u) == KW_OK && b[0] == 0xA5
+test_flash_chips.c	189	test_quad	nor_hw.count[0xEB] == 0u && nor_hw.count[0x6B] == 1u && (nor_hw.nv[P->dc - 1u] & (P->dc == 2u ? 0x10 : 0x01)) != 0u
+test_flash_chips.c	196	test_quad	nor_start_() == KW_OK && info().erase_min == 4096u && nor_hw.nv[2] == 0x80u && kw_flash_erase(&nor, 256u, 256u) == KW_EINVAL
+test_flash_chips.c	202	test_quad	nor_start_() == KW_OK && (info().caps & (KW_FLASH_CAP_AMBIGUOUS | KW_FLASH_CAP_SEAL_PERM)) == KW_FLASH_CAP_AMBIGUOUS
+test_flash_chips.c	203	test_quad	info().part == (P->maker == 'G' ? KW_NOR_GD25Q64E : mx() ? KW_NOR_MX25L12835F : KW_NOR_P25Q32H)
+test_flash_chips.c	204	test_quad	seal(KW_FLASH_SEAL_SEC(0)) == KW_EPERM
+test_flash_chips.c	207	test_quad	nor_hw.one_time_sets == 0u
+test_flash_chips.c	226	test_protect	protect(w[0], w[1] - w[0], how) == KW_ENOTSUP
+test_flash_chips.c	231	test_protect	kw_flash_protect(&nor, &r, how) == KW_EPERM && r.off == 0u && r.len == w[1]
+test_flash_chips.c	234	test_protect	protect(w[0], w[1] - w[0], how) == KW_OK
+test_flash_chips.c	236	test_protect	q.range.off == w[0] && q.range.len == w[1] - w[0] && q.scheme == KW_FLASH_SCHEME_RANGE && q.sr_lock == KW_FLASH_SR_OPEN
+test_flash_chips.c	237	test_protect	q.hit == nor_chip_protected(&nor_hw, 0x5000u, 1u) && q.hit == (w[0] <= 0x5000u && w[1] > 0x5000u) && q.sec_locked == 0u
+test_flash_chips.c	240	test_protect	kw_flash_write(&nor, w[0], a, 4u) == KW_EPROT && kw_flash_write(&nor, w[1] - 4u, a, 4u) == KW_EPROT
+test_flash_chips.c	241	test_protect	kw_flash_erase(&nor, w[0], 4096u) == KW_EPROT && nor_hw.count[0x06] == n
+test_flash_chips.c	244	test_protect	kw_flash_write(&nor, w[0] - 4u, a, 4u) == KW_OK && nor_hw.count[0x06] == n + 1u
+test_flash_chips.c	245	test_protect	kw_flash_write(&nor, w[0] - 4u, a, 8u) == KW_EPROT
+test_flash_chips.c	249	test_protect	protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK
+test_flash_chips.c	251	test_protect	protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK && nor_sr_commands() == n
+test_flash_chips.c	255	test_protect	kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_ERANGE && nor_sr_commands() == n
+test_flash_chips.c	256	test_protect	r.off <= 0x11000u && r.off + r.len >= 0x13000u && kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_OK
+test_flash_chips.c	257	test_protect	protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK
+test_flash_chips.c	260	test_protect	kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_EPERM && r.len == 0x90000u
+test_flash_chips.c	262	test_protect	kw_flash_protect(&nor, &r, KW_FLASH_PROT_VOLATILE) == KW_ERANGE && r.off == 0u && r.len == 0x100000u
+test_flash_chips.c	266	test_protect	protect(nor_hw.size, 4096u, KW_FLASH_PROT_STORED) == KW_EINVAL && protect(0u, nor_hw.size + 1u, KW_FLASH_PROT_STORED) == KW_EINVAL
+test_flash_chips.c	267	test_protect	protect(0u, 0u, 0u) == KW_EINVAL && protect(0u, 0u, 3u) == KW_EINVAL && protect(0u, 0u, 0x0Du) == KW_EINVAL && protect(0u, 0u, 0x42u) == KW_EINVAL
+test_flash_chips.c	268	test_protect	kw_flash_protect(&nor, NULL, KW_FLASH_PROT_STORED) == KW_EINVAL && protect(0u, 4096u, KW_FLASH_PROT_STORED | KW_FLASH_PROT_ADD) == KW_ENOTSUP
+test_flash_chips.c	269	test_protect	nor_sr_commands() == n
+test_flash_chips.c	275	test_protect	protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_OK
+test_flash_chips.c	276	test_protect	protect(0x1000u, nor_hw.size - 0x1000u, KW_FLASH_PROT_VOLATILE) == KW_OK
+test_flash_chips.c	277	test_protect	seal(KW_FLASH_SEAL_SEC(0)) == KW_OK && nor_hw.one_time_sets == 1u
+test_flash_chips.c	279	test_protect	q.range.off == 0x1000u && q.sec_locked == 1u
+test_flash_chips.c	281	test_protect	seal(KW_FLASH_SEAL_SEC(0)) == KW_OK && nor_sr_commands() == n
+test_flash_chips.c	284	test_protect	q.range.off == nor_hw.size / 2u && q.range.len == nor_hw.size / 2u
+test_flash_chips.c	286	test_protect	protect(0u, nor_hw.size / 2u, KW_FLASH_PROT_VOLATILE) == KW_OK && protect(0u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_OK
+test_flash_chips.c	289	test_protect	q.range.off == 0u && q.range.len == nor_hw.size / 2u
+test_flash_chips.c	300	test_protect	nor_start_() == KW_OK && prot(0u, 0u).range.off == half[0]
+test_flash_chips.c	302	test_protect	nor_start_() == KW_OK && nor_hw.sr_writes == n && prot(half[0], 1u).hit == 1u
+test_flash_chips.c	304	test_protect	nor_start_() == KW_ERANGE
+test_flash_chips.c	307	test_protect	nor_start_() == KW_EINVAL
+test_flash_chips.c	310	test_protect	nor_start_() == KW_OK && prot(0u, nor_hw.size).hit == 0u
+test_flash_chips.c	332	test_units	kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_UNITS) == KW_ENOTSUP && seal(KW_FLASH_SEAL_UNITS) == KW_ENOTSUP
+test_flash_chips.c	333	test_units	kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_RANGE) == KW_OK
+test_flash_chips.c	338	test_units	kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_UNITS) == KW_EPERM
+test_flash_chips.c	339	test_units	seal(KW_FLASH_SEAL_UNITS) == KW_EPERM && nor_hw.count[0x68] == 0u
+test_flash_chips.c	340	test_units	seal_slots(KW_FLASH_SEAL_UNITS) == KW_OK && seal(KW_FLASH_SEAL_UNITS) == KW_OK && nor_hw.count[0x68] == 1u
+test_flash_chips.c	341	test_units	kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_RANGE) == KW_ENOTSUP
+test_flash_chips.c	343	test_units	kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_UNITS) == KW_OK
+test_flash_chips.c	344	test_units	prot(size / 2u, 1u).scheme == KW_FLASH_SCHEME_UNITS && prot(size / 2u, 1u).hit == 1u && wrong_units(0u, size, 0u, 0u) == 0u
+test_flash_chips.c	345	test_units	kw_flash_write(&nor, 0x30000u, a, 4u) == KW_EPROT && kw_flash_erase(&nor, 0x30000u, 0x10000u) == KW_EPROT
+test_flash_chips.c	346	test_units	protect(0x3000u, 0x2D000u, KW_FLASH_PROT_VOLATILE) == KW_OK && wrong_units(0x3000u, 0x30000u, 0u, 0u) == 0u
+test_flash_chips.c	347	test_units	protect(0x3000u, 0x1000u, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_REMOVE) == KW_OK && wrong_units(0x4000u, 0x30000u, 0u, 0u) == 0u
+test_flash_chips.c	348	test_units	kw_flash_write(&nor, 0x3FF0u, a, 16u) == KW_OK && kw_flash_write(&nor, 0x3FF0u, a, 17u) == KW_EPROT
+test_flash_chips.c	350	test_units	kw_flash_protect(&nor, &r, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_ADD) == KW_ERANGE && r.off == 0x30000u && r.len == 0x10000u
+test_flash_chips.c	351	test_units	protect(size - 0x2000u, 0x2000u, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_ADD) == KW_OK && wrong_units(0x4000u, 0x30000u, size - 0x2000u, size) == 0u
+test_flash_chips.c	352	test_units	prot(0x10000u, 0x10000u).hit == 1u && prot(0x40000u, 0x100000u).hit == 0u && prot(0x40000u, 0x100000u).range.len == 0u
+test_flash_chips.c	353	test_units	protect(0x1000u, size - 0x1000u, KW_FLASH_PROT_VOLATILE) == KW_OK && wrong_units(0x1000u, size, 0u, 0u) == 0u
+test_flash_chips.c	354	test_units	protect(0u, 0u, KW_FLASH_PROT_VOLATILE) == KW_OK && wrong_units(0u, 0u, 0u, 0u) == 0u
+test_flash_chips.c	355	test_units	protect(0u, size, KW_FLASH_PROT_STORED) == KW_ENOTSUP
+test_flash_chips.c	360	test_units	kw_flash_protect(&nor, NULL, KW_FLASH_PROT_STORED | KW_FLASH_PROT_SCHEME_UNITS) == KW_OK
+test_flash_chips.c	365	test_units	wrong_units(0u, size, 0u, 0u) == 0u
+test_flash_chips.c	371	test_units	nor_start_() == KW_OK && wrong_units(0u, 0x20000u, 0u, 0u) == 0u
+test_flash_chips.c	374	test_units	kw_flash_protect(&nor, NULL, KW_FLASH_PROT_STORED | KW_FLASH_PROT_SCHEME_RANGE) == KW_OK && prot(0u, size).hit == 0u
+test_flash_chips.c	385	test_seals	kw_flash_seal(&nor, KW_FLASH_SEAL_SR_POWER, 0u) == KW_EINVAL && kw_flash_seal(&nor, KW_FLASH_SEAL_SEC(0), KW_FLASH_SEAL_KEY(KW_FLASH_SEAL_SEC(1))) == KW_EINVAL
+test_flash_chips.c	386	test_seals	seal(0u) == KW_EINVAL && seal(5u) == KW_EINVAL && seal(0x20u) == KW_EINVAL
+test_flash_chips.c	389	test_seals	seal(k) == KW_EPERM
+test_flash_chips.c	390	test_seals	seal(KW_FLASH_SEAL_SEC(0)) == KW_EPERM
+test_flash_chips.c	392	test_seals	seal(KW_FLASH_SEAL_SEC(0)) == KW_EPERM && nor_hw.cycles == cycles
+test_flash_chips.c	394	test_seals	seal(KW_FLASH_SEAL_SEC(3)) == KW_ENOTSUP
+test_flash_chips.c	398	test_seals	seal(KW_FLASH_SEAL_SR_POWER) == KW_ENOTSUP && seal(KW_FLASH_SEAL_SR_PERM) == KW_ENOTSUP && seal(KW_FLASH_SEAL_SEC(1)) == KW_ENOTSUP
+test_flash_chips.c	399	test_seals	seal(KW_FLASH_SEAL_BOTTOM) == KW_OK && nor_hw.one_time_sets == 1u
+test_flash_chips.c	401	test_seals	seal(KW_FLASH_SEAL_BOTTOM) == KW_OK && nor_sr_commands() == n
+test_flash_chips.c	402	test_seals	protect(0u, 0x100000u, KW_FLASH_PROT_STORED) == KW_OK && nor_chip_protected(&nor_hw, 0u, 1u) && !nor_chip_protected(&nor_hw, 0x100000u, 0x100000u)
+test_flash_chips.c	403	test_seals	protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_ERANGE
+test_flash_chips.c	407	test_seals	seal(KW_FLASH_SEAL_BOTTOM) == KW_ENOTSUP
+test_flash_chips.c	413	test_seals	nor_start_() == KW_OK && seal(KW_FLASH_SEAL_SR_POWER) == KW_OK && nor_hw.perm_locked == 0u && prot(0u, 0u).sr_lock == KW_FLASH_SR_POWER
+test_flash_chips.c	414	test_seals	protect(0u, nor_hw.size, KW_FLASH_PROT_VOLATILE) == KW_EPROT && protect(0u, nor_hw.size, KW_FLASH_PROT_STORED) == KW_EPROT
+test_flash_chips.c	416	test_seals	seal(KW_FLASH_SEAL_SR_POWER) == KW_OK && nor_sr_commands() == n
+test_flash_chips.c	418	test_seals	seal(KW_FLASH_SEAL_SR_PERM) == KW_EPROT
+test_flash_chips.c	420	test_seals	protect(0u, nor_hw.size, KW_FLASH_PROT_STORED) == KW_OK
+test_flash_chips.c	424	test_seals	seal(KW_FLASH_SEAL_SR_POWER) == KW_EPERM && prot(0u, 0u).sr_lock == KW_FLASH_SR_OPEN
+test_flash_chips.c	425	test_seals	protect(nor_hw.size - 0x8000u, 0x8000u, KW_FLASH_PROT_STORED) == KW_OK && seal(KW_FLASH_SEAL_SR_POWER) == KW_OK
+test_flash_chips.c	427	test_seals	protect(0u, nor_hw.size, KW_FLASH_PROT_STORED) == KW_OK && seal_slots(KW_FLASH_SEAL_SR_POWER) == KW_OK
+test_flash_chips.c	430	test_seals	seal(KW_FLASH_SEAL_SR_PERM) == (P->perm ? KW_EPERM : KW_ENOTSUP) && protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK
+test_flash_chips.c	431	test_seals	seal(KW_FLASH_SEAL_SR_PERM) == (P->perm ? KW_OK : KW_ENOTSUP) && nor_hw.perm_locked == P->perm
+test_flash_chips.c	433	test_seals	prot(0u, 0u).sr_lock == KW_FLASH_SR_PERM && seal(KW_FLASH_SEAL_SR_PERM) == KW_OK
+test_flash_chips.c	451	test_security	kw_flash_sec_write(&nor, 200u, a, len) == KW_OK && nor_hw.otp_mode == 0u
+test_flash_chips.c	453	test_security	nor_hw.count[mx() ? 0x02 : 0x42] == 2u
+test_flash_chips.c	455	test_security	kw_flash_sec_read(&nor, 200u, b, len) == KW_OK && memcmp(a, b, len) == 0 && nor_hw.otp_mode == 0u
+test_flash_chips.c	456	test_security	nor_hw.sec[0][200] == a[0] && nor_hw.sec[(199u + len) / n][(199u + len) % n] == a[len - 1u]
+test_flash_chips.c	457	test_security	kw_flash_sec_read(&nor, all, b, 1u) == KW_EINVAL && kw_flash_sec_read(&nor, 0u, b, all + 1u) == KW_EINVAL
+test_flash_chips.c	458	test_security	kw_flash_sec_read(&nor, 0u, b, 0u) == KW_EINVAL && kw_flash_sec_read(&nor, 0u, NULL, 1u) == KW_EINVAL && kw_flash_sec_write(&nor, 0u, NULL, 1u) == KW_EINVAL
+test_flash_chips.c	460	test_security	kw_flash_sec_erase(&nor, 0u, n) == KW_ENOTSUP
+test_flash_chips.c	462	test_security	kw_flash_sec_erase(&nor, 1u, n) == KW_EINVAL && kw_flash_sec_erase(&nor, 0u, n - 1u) == KW_EINVAL
+test_flash_chips.c	464	test_security	kw_flash_sec_erase(&nor, 0u, n) == KW_OK && nor_hw.sec[0][200] == 0xFF && nor_hw.sec[1][0] == 0u
+test_flash_chips.c	466	test_security	seal(KW_FLASH_SEAL_SEC(0)) == KW_OK && nor_hw.one_time_sets == 1u
+test_flash_chips.c	468	test_security	kw_flash_sec_write(&nor, 0u, a, 4u) == KW_EPROT && nor_hw.count[0x06] == k && nor_hw.otp_mode == 0u
+test_flash_chips.c	470	test_security	kw_flash_sec_write(&nor, n, a, 4u) == KW_OK && kw_flash_sec_write(&nor, n - 1u, a, 2u) == KW_EPROT
+test_flash_chips.c	472	test_security	kw_flash_sec_erase(&nor, 0u, 2u * n) == KW_EPROT && kw_flash_sec_erase(&nor, n, n) == KW_OK
+test_flash_chips.c	474	test_security	(nor_hw.nv[1] & 0x10u) == 0u
+test_flash_chips.c	475	test_security	kw_flash_uid(&nor, b, 16u) == (P->uid ? KW_OK : KW_ENOTSUP)
+test_flash_chips.c	477	test_security	b[0] == 0xA0u && b[P->uid - 1u] == 0xA0u + P->uid - 1u && kw_flash_uid(&nor, b, P->uid - 1u) == KW_EINVAL && kw_flash_uid(&nor, NULL, 16u) == KW_EINVAL
+test_flash_chips.c	490	test_sreg	protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_VOLATILE) == KW_OK
+test_flash_chips.c	492	test_sreg	r == (can ? KW_OK : !mx() && !P->cr31 ? KW_ENOTSUP : KW_EPERM)
+test_flash_chips.c	494	test_sreg	(now & mask) != 0u && (nor_hw.vv[reg - 1u] & mask) != 0u && kw_flash_sreg(&nor, reg, mask << 8, &now) == KW_OK && (now & mask) == 0u
+test_flash_chips.c	496	test_sreg	prot(0u, 0u).range.off == nor_hw.size / 2u
+test_flash_chips.c	498	test_sreg	kw_flash_sreg(&nor, reg | KW_FLASH_SREG_VOLATILE, mask << 8 | mask, &now) == KW_OK && (now & mask) != 0u
+test_flash_chips.c	500	test_sreg	kw_flash_sreg(&nor, reg, 0u, &now) == KW_OK && (now & mask) == 0u
+test_flash_chips.c	503	test_sreg	kw_flash_sreg(&nor, 1u | KW_FLASH_SREG_VOLATILE, 0u, &now) == KW_ENOTSUP
+test_flash_chips.c	505	test_sreg	kw_flash_sreg(&nor, 1u, 0u, &now) == KW_OK && now == nor_hw.vv[0]
+test_flash_chips.c	506	test_sreg	kw_flash_sreg(&nor, 1u, 0x8080u, &now) == KW_EPERM && kw_flash_sreg(&nor, 2u, mx() ? 0x0808u : 0x0202u, &now) == KW_EPERM
+test_flash_chips.c	507	test_sreg	kw_flash_sreg(&nor, 0u, 0u, &now) == KW_EINVAL && kw_flash_sreg(&nor, 4u, 0u, &now) == KW_EINVAL && kw_flash_sreg(&nor, 1u, 0x0102u, &now) == KW_EINVAL
+test_flash_chips.c	508	test_sreg	kw_flash_sreg(&nor, 0x201u, 0u, &now) == KW_EINVAL && kw_flash_sreg(&nor, 1u, 0x10000u, &now) == KW_EINVAL && kw_flash_sreg(&nor, 1u, 0u, NULL) == KW_EINVAL
+test_flash_chips.c	520	test_sreg	nor_hw.one_time_sets == 0u && nor_hw.perm_locked == 0u && nor_hw.violations == 0u
+test_flash_chips.c	521	test_sreg	protect(0u, 0u, how) == KW_OK
+test_flash_chips.c	526	test_sreg	protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) != KW_OK && (int)nor_sr_commands() == r
+test_flash_chips.c	527	test_sreg	protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_VOLATILE) == (P->vol ? KW_EIO : KW_ENOTSUP) && (int)nor_sr_commands() == r
+test_flash_chips.c	529	test_sreg	protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_OK
+test_flash_chips.c	541	test_cmd	kw_flash_cmd(&nor, &c) == KW_EPERM && kw_flash_cmd(&nor, NULL) == KW_EINVAL && nor_hw.cycles == n
+test_flash_chips.c	543	test_cmd	kw_flash_cmd(&nor, &c) == KW_OK && memcmp(b, P->id, 3) == 0
+test_flash_chips.c	545	test_cmd	kw_flash_cmd(&nor, &c) == KW_EINVAL
+test_flash_chips.c	547	test_cmd	kw_flash_cmd(&nor, &c) == KW_EPERM
+test_flash_chips.c	551	test_cmd	kw_flash_cmd(&nor, &c) == KW_OK && nor_array[0x7123] == 0xFF && nor_hw.count[0x06] == 1u && !nor_chip_busy(&nor_hw)
+test_flash_chips.c	553	test_cmd	kw_flash_cmd(&nor, &c) == KW_ENOTSUP && nor_hw.count[0x06] == 1u && nor_hw.wel == 0u
+test_flash_chips.c	556	test_cmd	kw_flash_cmd(&nor, &c) == KW_OK && nor_hw.count[0x06] == 1u && nor_hw.count[0x20] == 1u
+test_flash_chips.c	559	test_cmd	kw_flash_cmd(&nor, &c) == KW_EPERM && nor_hw.count[0x06] == 1u
+test_flash_chips.c	565	test_cmd	kw_flash_cmd(&nor, &c) == KW_EPERM
+test_flash_chips.c	567	test_cmd	nor_hw.cycles == n
+test_flash_chips.c	579	test_failure	kw_flash_write(&nor, 0x100u, a, 16u) == (says ? KW_EIO : KW_OK) && kw_flash_write(&nor, 0x100u, a, 16u) == KW_OK
+test_flash_chips.c	581	test_failure	kw_flash_erase(&nor, 0u, 4096u) == (says ? KW_EIO : KW_OK) && kw_flash_erase(&nor, 0u, 4096u) == KW_OK
+test_flash_chips.c	584	test_failure	kw_flash_write(&nor, 0u, a, 16u) == KW_EIO && kw_flash_erase(&nor, 0u, 4096u) == KW_EIO
+test_flash_chips.c	585	test_failure	nor_hw.count[0x02] + nor_hw.count[0x32] + nor_hw.count[0x38] + nor_hw.count[0x20] == 0u
+test_flash_chips.c	597	test_failure	r == (spi_hw[3].lose == 0u ? KW_ETIMEOUT : KW_OK)
+test_flash_chips.c	601	test_failure	r == KW_ETIMEOUT || (r == KW_OK && b[0] == 0x5A)
+test_flash_chips.c	603	test_failure	kw_flash_read(&nor, 0u, b, 1u) == KW_OK && b[0] == 0x5A && nor_hw.otp_mode == 0u
+test_flash_chips.c	606	test_failure	lost >= 10u
+test_flash_chips.c	644	test_random	nor_hw.one_time_sets == 0u && nor_hw.perm_locked == 0u && nor_buses_free() && ((mx() ? nor_hw.nv[0] >> 5 : nor_hw.nv[1]) & 2u) != 0u
+test_flash_chips.c	709	test_cut	nor_start_() == KW_OK
+test_flash_chips.c	719	test_cut	nor_start_() == KW_OK
+test_flash_chips.c	725	test_cut	rom_reads(IMAGE, a, 32u)
+test_flash_chips.c	727	test_cut	status_cut || once <= (what == CUT_SEAL)
+test_flash_chips.c	735	test_cut	nor_start_() == KW_OK
+test_flash_chips.c	741	test_cut	nor_start_() == KW_OK
+test_flash_chips.c	744	test_cut	q.range.off == w[0] && q.range.len == w[1] - w[0] && nor_hw.one_time_sets <= (what == CUT_SEAL)
+test_flash_chips.c	745	test_cut	protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK && prot(0u, nor_hw.size).hit == 0u && info().lines_rd == lines(4, 0)
+test_flash_chips.c	746	test_cut	kw_sim_violations == 0u
+test_flash_chips.c	763	test_unknown	nor_start_() == KW_OK
+test_flash_chips.c	765	test_unknown	fi.size == 262144u && fi.caps == KW_FLASH_CAP_UNKNOWN && fi.part == 0u && fi.lines_rd == 1u && fi.lines_wr == 1u && fi.sec_count == 0u
+test_flash_chips.c	766	test_unknown	fi.erase_min == 4096u && fi.ms_erase_4k == 400u && fi.ms_erase_64k == 400u
+test_flash_chips.c	767	test_unknown	kw_flash_write(&nor, 250u, a, 700u) == KW_OK && kw_flash_read(&nor, 250u, b, 700u) == KW_OK && memcmp(a, b, 700) == 0
+test_flash_chips.c	768	test_unknown	nor_hw.count[0x02] == 4u && nor_hw.count[0x03] == 1u
+test_flash_chips.c	769	test_unknown	kw_flash_erase(&nor, 0u, 0x10000u) == KW_OK && nor_hw.count[0x20] == 16u && nor_array[300] == 0xFF
+test_flash_chips.c	770	test_unknown	kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_ENOTSUP && kw_flash_protection(&nor, &q) == KW_ENOTSUP
+test_flash_chips.c	771	test_unknown	kw_flash_sreg(&nor, 1u, 0u, &v) == KW_ENOTSUP && seal(KW_FLASH_SEAL_SR_POWER) == KW_ENOTSUP && seal(KW_FLASH_SEAL_SEC(0)) == KW_ENOTSUP
+test_flash_chips.c	772	test_unknown	seal(KW_FLASH_SEAL_UNITS) == KW_ENOTSUP && seal(KW_FLASH_SEAL_BOTTOM) == KW_ENOTSUP
+test_flash_chips.c	773	test_unknown	kw_flash_sec_read(&nor, 0u, b, 1u) == KW_ENOTSUP && kw_flash_uid(&nor, b, 16u) == KW_ENOTSUP
+test_flash_chips.c	774	test_unknown	kw_flash_cmd(&nor, &(struct kw_flash_cmd){ .opcode = 0x9F, .data = b, .len = 3u }) == KW_ENOTSUP
+test_flash_chips.c	777	test_unknown	nor_start_() == KW_OK && kw_flash_read(&nor, 0u, b, 4u) == KW_OK && nor_hw.count[0x0B] == 1u
+test_flash_chips.c	779	test_unknown	nor_start_() == KW_EINVAL
+test_flash_chips.c	781	test_unknown	nor_start_() == KW_OK && info().size == 262144u
+test_flash_chips.c	785	test_unknown	nor_start_() == (KW_CFG_SPI_NOR_SFDP ? KW_OK : KW_EINVAL)
+test_flash_chips.c	787	test_unknown	info().size == 4u << 20 && kw_flash_erase(&nor, 0u, 4096u) == KW_OK
+test_flash_chips.c	790	test_unknown	nor_start_() == KW_EINVAL
+test_flash_chips.c	792	test_unknown	nor_start_() == KW_OK && info().size == 4u << 20 && kw_flash_write(&nor, 0u, a, 4u) == KW_OK
+test_flash_chips.c	795	test_unknown	nor_start_() == KW_ENOTSUP
+test_flash_chips.c	799	test_unknown	nor_start_() == KW_ENODEV
+test_flash_chips.c	801	test_unknown	nor_start_() == KW_ENODEV && nor_sr_commands() == 0u
+test_flash_chips.c	814	test_left_behind	nor_start_() == KW_OK && info().part == P->kw_part
+test_flash_chips.c	817	test_left_behind	kw_flash_read(&nor, 0u, b, 4u) == KW_OK
+test_flash_chips.c	821	test_left_behind	protect(0u, nor_hw.size, KW_FLASH_PROT_VOLATILE) == KW_OK
+test_flash_chips.c	823	test_left_behind	nor_start_() == KW_OK && prot(0u, nor_hw.size).hit == 0u && nor_hw.sr_writes == v
+test_flash_dev.c	86	ready	kw_dev_init(0) == 0 && kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_nor0)
+test_flash_dev.c	103	test_probe	kw_flash_info(&kw_dev_nor0, &fi) == KW_OK && fi.size == 0x400000u && fi.part == nor_hw.p->kw_part && fi.lines_rd == lines && fi.lines_wr == (ro != 0u ? 1u : lines)
+test_flash_dev.c	104	test_probe	kw_flash_geometry(&kw_dev_nor0, &g) == KW_OK && g.unit == 1u && g.count == 0x400000u && g.erase_units == 4096u && g.flags == (KW_STORAGE_F_AND_WRITE | (ro != 0u ? KW_STORAGE_F_READ_ONLY : 0u))
+test_flash_dev.c	105	test_probe	kw_flash_info(&kw_dev_nor1, &fi) == KW_OK && fi.size == 262144u && fi.caps == KW_FLASH_CAP_UNKNOWN && fi.ms_erase_4k == 40u
+test_flash_dev.c	106	test_probe	kw_flash_geometry(&kw_dev_nor1, &g) == KW_OK && g.count == 262144u
+test_flash_dev.c	107	test_probe	kw_flash_info(&kw_dev_nor2, &fi) == KW_OK && fi.part == KW_NOR_MX25L3233F && fi.lines_rd == 1u
+test_flash_dev.c	108	test_probe	kw_flash_geometry(&kw_dev_nor2, &g) == KW_OK && g.flags == (KW_STORAGE_F_AND_WRITE | KW_STORAGE_F_READ_ONLY)
+test_flash_dev.c	109	test_probe	kw_flash_info(&kw_dev_nor3, &fi) == KW_OK && fi.part == KW_NOR_GD25Q64H && fi.lines_rd == four
+test_flash_dev.c	111	test_probe	kw_flash_protection(&kw_dev_nor3, &q) == KW_OK && q.hit == 1u && q.range.off == 0u && q.range.len == 0x100000u
+test_flash_dev.c	115	test_probe	kw_dev_find("nor0") == &kw_dev_nor0 && sizeof(struct kw_flash_info) == 24u && sizeof(struct spi_nor_family) == 16u
+test_flash_dev.c	127	test_absent	kw_dev_init(0) == 0 && kw_dev_init(1) == 0
+test_flash_dev.c	128	test_absent	kw_dev_state(&kw_dev_nor0) == KW_DEV_FAILED && kw_dev_error(&kw_dev_nor0) == KW_ENODEV && kw_dev_is_ready(&kw_dev_nor1)
+test_flash_dev.c	129	test_absent	kw_flash_read(&kw_dev_nor0, 0u, b, 1u) == KW_ENODEV && kw_flash_info(&kw_dev_nor0, &(struct kw_flash_info){ 0 }) == KW_ENODEV
+test_flash_dev.c	130	test_absent	kw_flash_geometry(&kw_dev_nor0, &(struct kw_storage_geometry){ 0 }) == KW_ENODEV
+test_flash_dev.c	131	test_absent	kw_sim_time_us() - t0 < 100000u
+test_flash_dev.c	135	test_absent	nor_start_() == KW_ENODEV && spi_hw[0].selects == 3u + 2u * KW_CFG_SPI_NOR_SOFT_RESET
+test_flash_dev.c	138	test_absent	nor_start_() == KW_ENODEV && spi_hw[0].selects == 4u + 2u * KW_CFG_SPI_NOR_SOFT_RESET
+test_flash_dev.c	154	test_busy_at_probe	nor_start_() == KW_OK && (KW_CFG_SPI_NOR_SOFT_RESET || kw_sim_time_us() >= busy[i]) && nor_priv.id[2] == 0x16u
+test_flash_dev.c	162	test_busy_at_probe	r == KW_OK
+test_flash_dev.c	166	test_busy_at_probe	ok == 89u
+test_flash_dev.c	170	test_busy_at_probe	kw_dev_init(0) == 0 && kw_dev_init(1) == 1
+test_flash_dev.c	171	test_busy_at_probe	kw_dev_state(&kw_dev_nor0) == KW_DEV_FAILED && kw_dev_error(&kw_dev_nor0) == KW_ETIMEOUT && kw_sim_time_us() - t0 >= 10000u * cfg0()->erase_ms
+test_flash_dev.c	183	test_arguments	kw_flash_read(&kw_dev_nor0, size, b, 1u) == KW_EINVAL && kw_flash_read(&kw_dev_nor0, size - 1u, b, 2u) == KW_EINVAL
+test_flash_dev.c	184	test_arguments	kw_flash_read(&kw_dev_nor0, 0u, b, 0u) == KW_EINVAL && kw_flash_read(&kw_dev_nor0, 0u, NULL, 1u) == KW_EINVAL
+test_flash_dev.c	185	test_arguments	kw_flash_read(&kw_dev_nor0, 16u, b, 0xFFFFFFF8u) == KW_EINVAL && kw_flash_read(&kw_dev_nor0, 0xFFFFFFFFu, b, 1u) == KW_EINVAL
+test_flash_dev.c	187	test_arguments	kw_flash_write(&kw_dev_nor0, size - 1u, a, 2u) == KW_EINVAL && kw_flash_write(&kw_dev_nor0, 0u, a, 0u) == KW_EINVAL && kw_flash_write(&kw_dev_nor0, 0u, NULL, 4u) == KW_EINVAL
+test_flash_dev.c	188	test_arguments	kw_flash_erase(&kw_dev_nor0, 100u, 4096u) == KW_EINVAL && kw_flash_erase(&kw_dev_nor0, 0u, 100u) == KW_EINVAL && kw_flash_erase(&kw_dev_nor0, 0u, 0u) == KW_EINVAL
+test_flash_dev.c	189	test_arguments	kw_flash_erase(&kw_dev_nor0, size, 4096u) == KW_EINVAL && kw_flash_protection(&kw_dev_nor0, NULL) == KW_EINVAL
+test_flash_dev.c	191	test_arguments	nor_hw.cycles == cycles && locks == 0u
+test_flash_dev.c	195	test_arguments	kw_flash_write(&kw_dev_nor2, 0u, a, 4u) == KW_EPERM && kw_flash_erase(&kw_dev_nor2, 0u, 4096u) == KW_EPERM
+test_flash_dev.c	196	test_arguments	kw_flash_sec_write(&kw_dev_nor2, 0u, a, 4u) == KW_EPERM && kw_flash_sec_erase(&kw_dev_nor2, 0u, 512u) == KW_EPERM
+test_flash_dev.c	197	test_arguments	third.cycles == cycles
+test_flash_dev.c	198	test_arguments	kw_flash_seal(&kw_dev_nor2, KW_FLASH_SEAL_SEC(0), KW_FLASH_SEAL_KEY(KW_FLASH_SEAL_SEC(0))) == KW_EPERM && third.cycles == cycles
+test_flash_dev.c	199	test_arguments	kw_flash_protect(&kw_dev_nor2, &(struct kw_flash_range){ 0x200000u, 0x200000u }, KW_FLASH_PROT_STORED) == KW_OK && nor_chip_protected(&third, 0x200000u, 1u)
+test_flash_dev.c	201	test_arguments	kw_flash_write(&kw_dev_nor0, 0u, a, 4u) == KW_ENOTSUP && kw_flash_erase(&kw_dev_nor0, 0u, 4096u) == KW_ENOTSUP
+test_flash_dev.c	202	test_arguments	kw_flash_protect(&kw_dev_nor0, &(struct kw_flash_range){ 0u, 0u }, KW_FLASH_PROT_STORED) == KW_ENOTSUP
+test_flash_dev.c	203	test_arguments	kw_flash_seal(&kw_dev_nor0, KW_FLASH_SEAL_SR_POWER, KW_FLASH_SEAL_KEY(KW_FLASH_SEAL_SR_POWER)) == KW_ENOTSUP
+test_flash_dev.c	204	test_arguments	kw_flash_sec_write(&kw_dev_nor0, 0u, a, 4u) == KW_ENOTSUP && kw_flash_sec_erase(&kw_dev_nor0, 0u, 256u) == KW_ENOTSUP
+test_flash_dev.c	205	test_arguments	third.cycles == cycles
+test_flash_dev.c	207	test_arguments	kw_flash_cmd(&kw_dev_nor2, &(struct kw_flash_cmd){ .opcode = 0x9F, .data = b, .len = 3u }) == KW_OK && b[0] == 0xC2 && b[2] == 0x16
+test_flash_dev.c	208	test_arguments	kw_flash_cmd(&kw_dev_nor2, &(struct kw_flash_cmd){ .opcode = 0x9F, .data = b, .len = 3u, .flags = KW_FLASH_CMD_WREN }) == KW_EPERM
+test_flash_dev.c	209	test_arguments	kw_flash_sec_read(&kw_dev_nor2, 0u, b, 16u) == KW_OK && b[0] == 0xFF && third.otp_mode == 0u
+test_flash_dev.c	220	test_read_only_image	nor_hw.sr_writes == 0u && fourth.sr_writes == 0u
+test_flash_dev.c	221	test_read_only_image	kw_flash_sreg(&kw_dev_nor0, 1u, 0u, &v) == KW_OK && v == 0u && kw_flash_sreg(&kw_dev_nor0, 3u, 0x2020u, &v) == KW_ENOTSUP
+test_flash_dev.c	222	test_read_only_image	kw_flash_protection(&kw_dev_nor0, &q) == KW_OK && q.hit == 0u && kw_flash_uid(&kw_dev_nor0, b, 16u) == KW_OK
+test_flash_dev.c	235	test_time	kw_flash_write(&kw_dev_nor0, 0u, a, 4u) == KW_ETIMEOUT && kw_sim_time_us() - t0 >= 3000u && kw_sim_time_us() - t0 < 60000u
+test_flash_dev.c	237	test_time	polls <= 2u + 10u + 5u
+test_flash_dev.c	238	test_time	kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_ETIMEOUT && nor_hw.count[0x05] == polls + 1u
+test_flash_dev.c	239	test_time	nor_hw.count[0xEB] + nor_hw.count[0x0B] == 0u
+test_flash_dev.c	247	test_time	kw_flash_erase(&kw_dev_nor1, 0u, 4096u) == ((kw_sim_time_us() - t0) < 45000u ? KW_ETIMEOUT : KW_OK)
+test_flash_dev.c	251	test_time	kw_flash_read(&kw_dev_nor1, 0x8000u, b, 4u) == KW_ETIMEOUT && second.count[0x05] == 1u && second.count[0x03] == 0u
+test_flash_dev.c	253	test_time	kw_flash_read(&kw_dev_nor1, 0x8000u, b, 4u) == KW_OK && b[0] == 0x11
+test_flash_dev.c	265	test_locks	kw_flash_read(&kw_dev_nor0, 3u, b, sizeof b) == KW_OK && locks == 1u && spi_hw[0].selects > 0u
+test_flash_dev.c	267	test_locks	kw_flash_write(&kw_dev_nor0, 0x20F00u, a, 0x100u + 4096u + 1u) == KW_OK && locks == 3u
+test_flash_dev.c	268	test_locks	kw_flash_read(&kw_dev_nor0, 0x20F00u, b, 0x100u + 4096u + 1u) == KW_OK && memcmp(a, b, 0x100u + 4096u + 1u) == 0
+test_flash_dev.c	270	test_locks	kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x32000u) == KW_OK && locks == 5u
+test_flash_dev.c	275	test_locks	kw_flash_erase(&kw_dev_nor0, 0u, 0x20000u) == KW_EISR && locks == 2u && unlocks == 1u && nor_buses_free()
+test_flash_dev.c	277	test_locks	kw_flash_read(&kw_dev_nor0, 0u, b, 1u) == KW_EISR && unlocks == 1u
+test_flash_dev.c	279	test_locks	kw_flash_read(&kw_dev_nor0, 0u, b, 1u) == KW_OK
+test_flash_dev.c	284	test_locks	kw_flash_read(&kw_dev_nor0, 0x1000u, b, 256u) == KW_OK && spi_hw[0].selects == i + 1u && nor_hw.count[0x05] == 0u
+test_flash_dev.c	287	test_locks	kw_flash_read(&kw_dev_nor0, 0x1000u, b, 256u) == KW_OK && spi_hw[0].clocks == 532u
+test_flash_dev.c	299	test_power	kw_flash_write(&kw_dev_nor0, 0x5000u, "kept", 4u) == KW_OK && kw_flash_protect(&kw_dev_nor0, &r, KW_FLASH_PROT_VOLATILE) == KW_OK
+test_flash_dev.c	300	test_power	kw_pm_suspend() == KW_OK
+test_flash_dev.c	302	test_power	kw_flash_read(&kw_dev_nor0, 0u, b, 1u) == KW_ENODEV && kw_flash_write(&kw_dev_nor0, 0u, a, 1u) == KW_ENODEV && kw_flash_protection(&kw_dev_nor0, &q) == KW_ENODEV
+test_flash_dev.c	303	test_power	kw_flash_uid(&kw_dev_nor0, b, 16u) == KW_ENODEV && nor_hw.cycles == cycles
+test_flash_dev.c	306	test_power	kw_pm_resume() == 0 && kw_flash_read(&kw_dev_nor0, 0x5000u, b, 4u) == KW_OK && memcmp(b, "kept", 4) == 0
+test_flash_dev.c	307	test_power	kw_flash_protection(&kw_dev_nor0, &q) == KW_OK && q.hit == 0u
+test_flash_dev.c	309	test_power	kw_flash_protection(&kw_dev_nor3, &q) == KW_OK && q.hit == 1u
+test_flash_dev.c	310	test_power	kw_pm_suspend() == KW_OK
+test_flash_dev.c	312	test_power	kw_pm_resume() == 1 && kw_flash_read(&kw_dev_nor0, 0u, b, 1u) == KW_ENODEV
+test_flash_dev.c	317	test_power	kw_drv_spi_nor.suspend(&kw_dev_nor0) == KW_OK && ((struct kw_spi_bus *)kw_dev_spi0.data)->lock.owner == NULL
+test_flash_dev.c	320	test_power	((struct kw_spi_bus *)kw_dev_spi0.data)->lock.owner == NULL
+test_flash_dev.c	350	test_fault_sweep	operation(which) == KW_OK
+test_flash_dev.c	362	test_fault_sweep	kw_sim_time_us() - t0 < 20000u * cfg0()->erase_ms + 1000000u && locks == unlocks && nor_buses_free() && nor_hw.one_time_sets == 0u
+test_flash_dev.c	363	test_fault_sweep	r <= 0 && kw_drv_spi_nor.suspend(&kw_dev_nor0) == KW_OK
+test_flash_dev.c	367	test_fault_sweep	bad > runs / 2u
+test_flash_dev.c	377	test_board_part	nor_start_() == KW_EINVAL
+test_flash_dev.c	379	test_board_part	nor_start_() == KW_OK && kw_flash_info(&nor, &fi) == KW_OK && fi.part == 0xC0u && fi.size == 4u << 20
+test_flash_dev.c	380	test_board_part	fi.lines_wr == 1u && fi.ms_erase_4k == 400u && nor_hw.count[0x5A] == 0u && kw_flash_read(&nor, 0u, b, 4u) == KW_OK
+test_flash_dev.c	382	test_board_part	kw_flash_erase(&nor, 0u, 0x10000u) == KW_OK && nor_hw.count[0x20] == 16u && kw_flash_write(&nor, 0u, a, 4u) == KW_OK
+test_flash_dev.c	385	test_board_part	nor_start_() == KW_OK
+test_flash_dev.c	405	test_order	nor_start_() == KW_OK
+test_flash_dev.c	408	test_order	first_ops[0] == 0xFFu && first_ops[1] == 0x66u && first_ops[2] == 0x99u && first_ops[3] == 0x9Fu
+test_flash_dev.c	410	test_order	first_ops[0] == 0xFFu && first_ops[1] == 0x9Fu && first_ops[2] == 0x05u && first_ops[3] == 0x66u && first_ops[4] == 0x99u
+test_flash_dev.c	430	main	data0()->size == 0x400000u
+test_flash_kernel.c	34	sleep_until	get(p) >= n
+test_flash_kernel.c	58	kw_test_boot	kw_dev_init(0) == 0
+test_flash_kernel.c	64	test_probe	kw_timer_start(&clock_timer, 1, 1) == KW_OK
+test_flash_kernel.c	65	test_probe	kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_nor0) && kw_dev_is_ready(&kw_dev_nor1) && kw_dev_is_ready(&kw_dev_nor3)
+test_flash_kernel.c	130	test_shared_bus	erase_result == KW_OK && erased() == PIECES && wrong == 0
+test_flash_kernel.c	131	test_shared_bus	reads >= 2 && reads2 >= 2
+test_flash_kernel.c	132	test_shared_bus	kw_sim_violations == 0u && hw0.violations == 0u
+test_flash_kernel.c	142	test_protected_meanwhile	kw_flash_protect(&kw_dev_nor0, &r, KW_FLASH_PROT_VOLATILE) == KW_OK
+test_flash_kernel.c	147	test_protected_meanwhile	erase_result == KW_EPROT && n == 16u && array0[0x200000u] == 0x55 && wrong == 0
+test_flash_kernel.c	149	test_protected_meanwhile	kw_flash_protect(&kw_dev_nor0, &r, KW_FLASH_PROT_VOLATILE) == KW_OK && kw_sim_violations == 0u
+test_flash_kernel.c	159	test_suspend	kw_pm_suspend() == KW_OK
+test_flash_kernel.c	160	test_suspend	!nor_chip_busy(&hw0) && kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_ENODEV
+test_flash_kernel.c	165	test_suspend	erase_result == KW_ENODEV && n < PIECES && array0[0x100000u + n * 0x10000u + 0xFFFFu] == 0x55
+test_flash_kernel.c	166	test_suspend	kw_pm_resume() == 0 && kw_flash_read(&kw_dev_nor0, 0x2000u, b, 4u) == KW_OK && b[0] == 0x30 && kw_sim_violations == 0u
+test_flash_kernel.c	178	other	kw_spi_mem(&kw_dev_spi0, &conf, &op) == KW_OK
+test_flash_kernel.c	186	suspender	kw_pm_suspend() == KW_OK
+test_flash_kernel.c	198	sequence	kw_spi_lock(&kw_dev_spi0) == KW_OK
+test_flash_kernel.c	202	sequence	kw_spi_transfer_held(&kw_dev_spi0, &conf, bufs, 2u) == KW_OK && id[0] == 0xEF && id[2] == 0x12
+test_flash_kernel.c	215	test_locked_sequence	other_at == 3 && id[0] == 0xEF
+test_flash_kernel.c	218	test_locked_sequence	suspended_at == 3 && kw_spi_lock(&kw_dev_spi0) == KW_ENODEV
+test_flash_kernel.c	219	test_locked_sequence	kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_nor0) && kw_sim_violations == 0u && kw_sim_dma_live() == 0u
+test_flash_kernel.c	220	test_locked_sequence	kw_timer_stop(&clock_timer) == KW_OK
+test_nor_ranges.c	62	main	N == 1300u && differ == 0u && twisted == 4u
+test_nor_ranges.c	100	main	chips == 24u && (sizes & 0x1C00000u) == 0x1C00000u
+test_nor_ranges.c	101	main	wrong == 0u && exact > 1000u
+test_spinor_cb.c	58	test_work	kw_spinor_init(&chip, 0) == KW_OK && chip.size == 262144u && chip.id[1] == 0x40 && chip.dev.block_count == 64u
+test_spinor_cb.c	61	test_work	chip.dev.prog(chip.dev.ctx, 3, 200, a, 700) == 0 && hw.count[0x02] == 4u
+test_spinor_cb.c	62	test_work	chip.dev.read(chip.dev.ctx, 3, 200, b, 700) == 0 && memcmp(a, b, 700) == 0
+test_spinor_cb.c	63	test_work	chip.dev.erase(chip.dev.ctx, 3) == 0 && array[3 * 4096 + 300] == 0xFF && hw.count[0x20] == 1u
+test_spinor_cb.c	64	test_work	kw_sim_time_us() >= 4u * 400u + 45000u && kw_sim_violations == 0u
+test_spinor_cb.c	72	test_init	kw_spinor_init(NULL, 0) == KW_EINVAL
+test_spinor_cb.c	73	test_init	kw_spinor_init(&chip, 1u << 25) == KW_EINVAL && kw_spinor_init(&chip, 8192) == KW_EINVAL && kw_spinor_init(&chip, 100001) == KW_EINVAL
+test_spinor_cb.c	74	test_init	kw_spinor_init(&chip, 1u << 17) == KW_OK && chip.dev.block_count == 32u
+test_spinor_cb.c	76	test_init	kw_spinor_init(&chip, 0) == KW_EINVAL
+test_spinor_cb.c	79	test_init	kw_spinor_init(&chip, 0) == KW_EIO && kw_sim_time_us() == 0u
+test_spinor_cb.c	82	test_init	kw_spinor_init(&chip, 0) == KW_OK && kw_sim_time_us() >= 30000u
+test_spinor_cb.c	86	test_init	kw_spinor_init(&chip, 0) == KW_EIO && kw_sim_time_us() - t0 >= 30000000u
+test_spinor_cb.c	87	test_init	kw_sim_violations == 0u
+test_spinor_cb.c	96	test_wait	kw_spinor_init(&chip, 0) == KW_OK
+test_spinor_cb.c	98	test_wait	chip.dev.erase(chip.dev.ctx, 1) == 0 && waits > 1000u
+test_spinor_cb.c	103	test_wait	chip.dev.erase(chip.dev.ctx, 1) < 0
+test_spinor_cb.c	104	test_wait	kw_sim_violations != 0u
+test_spinor_cb.c	106	test_wait	kw_spinor_init(&chip, 0) == KW_OK
+test_spinor_cb.c	108	test_wait	chip.dev.erase(chip.dev.ctx, 1) == KW_ETIMEOUT && waits == 4000000u
+test_spinor_cb.c	112	test_wait	kw_spinor_init(&chip, 0) == KW_OK
+test_spinor_cb.c	115	test_wait	chip.dev.prog(chip.dev.ctx, 0, 0, a, 4) == KW_ETIMEOUT && kw_sim_time_us() - t0 >= 100000u && kw_sim_time_us() - t0 < 300000u
+test_spinor_cb.c	117	test_wait	chip.dev.read(chip.dev.ctx, 1, 0, b, 4) == KW_ETIMEOUT && hw.count[0x03] == 0u && hw.count[0x05] == 1u
+test_spinor_cb.c	118	test_wait	chip.dev.prog(chip.dev.ctx, 1, 0, a, 4) == KW_ETIMEOUT && chip.dev.erase(chip.dev.ctx, 1) == KW_ETIMEOUT
+test_spinor_cb.c	120	test_wait	chip.dev.read(chip.dev.ctx, 0, 0, b, 4) == 0 && memcmp(a, b, 4) == 0
+test_spinor_cb.c	122	test_wait	chip.dev.prog(chip.dev.ctx, 0, 8, a, 4) == KW_EIO && hw.count[0x02] == 0u && chip.dev.erase(chip.dev.ctx, 1) == KW_EIO
+test_spinor_cb.c	123	test_wait	kw_sim_violations == 0u
+test_spi.c	80	unbind	kw_driver_unregister(&kw_drv_spiplain) == KW_OK && kw_spi_lock(&kw_dev_spi2) == KW_ENODEV
+test_spi.c	85	bind	kw_spi_lock(&kw_dev_spi2) == KW_ENODEV && kw_spi_driver_register(&kw_drv_spiplain, KW_DT_COMPAT_SPIPLAIN) == KW_OK
+test_spi.c	111	world	kw_dev_init(0) == 0
+test_spi.c	113	world	kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_spi0)
+test_spi.c	132	test_transfer	kw_spi_transfer(&kw_dev_spi0, &slow, bufs, 2u) == KW_OK
+test_spi.c	133	test_transfer	dev0.on == 1u && dev0.off == 1u && dev0.n == 8u && dev0.hz == 1000000u && dev0.mode == 0u && dev1.on == 0u
+test_spi.c	134	test_transfer	memcmp(dev0.in, "\x11\x22\x33\xFF\xFF\xFF\xFF\xFF", 8) == 0
+test_spi.c	135	test_transfer	rx[0] == 0x5A && rx[1] == 0xEE && rx[2] == 0xDD && rx[3] == 0xCC && rx[4] == 0x00 && rx[7] == 0x00
+test_spi.c	136	test_transfer	kw_spi_write_then_read(&kw_dev_spi0, &slow, tx, 3u, rx, 2u) == KW_OK && dev0.n == 5u && rx[0] == 0xCC
+test_spi.c	137	test_transfer	kw_spi_write_then_read(&kw_dev_spi0, &slow, tx, 1u, NULL, 0u) == KW_OK && dev0.n == 1u
+test_spi.c	148	one	kw_spi_transfer(bus, &cfg, &buf, 1u) == want
+test_spi.c	159	test_config	spi_hw[0].setups == 1u && writes_ctrl == 3u
+test_spi.c	161	test_config	spi_hw[0].setups == 1u && writes_ctrl == 5u
+test_spi.c	164	test_config	spi_hw[0].setups == 2u + 2u * i && dev1.mode == 3u && dev1.hz <= 4000000u && dev1.hz > 3800000u
+test_spi.c	166	test_config	spi_hw[0].setups == 3u + 2u * i && dev0.mode == 0u && dev0.hz == 1000000u
+test_spi.c	169	test_config	kw_spi_transfer(&kw_dev_spi0, &cfg, &buf, 1u) == KW_OK && spi_hw[0].setups == i
+test_spi.c	171	test_config	kw_spi_transfer(&kw_dev_spi0, &cfg, &buf, 1u) == KW_OK && spi_hw[0].setups == i + 1u && dev0.hz == 2000000u
+test_spi.c	174	test_config	kw_spi_transfer(&kw_dev_spi0, &cfg, &buf, 1u) == KW_OK && dev0.in[0] == 0x80 && dev0.mode == 0x0Cu
+test_spi.c	187	test_limits	dev0.hz == 50000000u
+test_spi.c	189	test_limits	dev0.hz == 50000000u
+test_spi.c	191	test_limits	dev0.hz == 50000000u
+test_spi.c	193	test_limits	dev0.hz == 25000000u
+test_spi.c	196	test_limits	accesses == before && data(&kw_dev_spi0)->bus.cur.hz == 0u
+test_spi.c	203	test_limits	kw_spi_transfer(&kw_dev_spi0, &cfg, buf, 1u) == KW_ENOTSUP
+test_spi.c	204	test_limits	kw_spi_transfer(&kw_dev_spi0, NULL, buf, 1u) == KW_EINVAL && kw_spi_transfer(&kw_dev_spi0, &slow, NULL, 1u) == KW_EINVAL
+test_spi.c	205	test_limits	kw_spi_transfer(&kw_dev_spi0, &slow, buf, 0u) == KW_EINVAL && kw_spi_transfer(&kw_dev_spi0, &slow, buf, 2u) == KW_EINVAL
+test_spi.c	206	test_limits	accesses == before
+test_spi.c	221	test_time	kw_spi_transfer(&kw_dev_spi0, &cfg, &buf, 1u) == KW_OK && rx == 0x5A && kw_sim_time_us() - t0 >= 2000u
+test_spi.c	224	test_time	kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_ETIMEOUT
+test_spi.c	225	test_time	kw_sim_time_us() - t0 >= 108u && kw_sim_time_us() - t0 <= 130u && dev0.off == dev0.on
+test_spi.c	227	test_time	kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_OK
+test_spi.c	240	test_held	kw_spi_transfer_held(&kw_dev_spi0, &slow, &buf, 1u) == KW_EPERM && kw_spi_mem_held(&kw_dev_spi0, &slow, &op) == KW_EPERM
+test_spi.c	241	test_held	accesses == 0u
+test_spi.c	242	test_held	kw_spi_lock(&kw_dev_spi0) == KW_OK && kw_spi_lock(&kw_dev_spi0) == KW_OK
+test_spi.c	243	test_held	kw_spi_transfer_held(&kw_dev_spi0, &slow, &buf, 1u) == KW_OK && kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_OK
+test_spi.c	244	test_held	kw_spi_mem_held(&kw_dev_spi0, &slow, &op) == KW_OK && kw_spi_transfer_held(&kw_dev_spi0, &slow, &buf, 0u) == KW_EINVAL
+test_spi.c	246	test_held	kw_spi_transfer_held(&kw_dev_spi0, &slow, &buf, 1u) == KW_OK
+test_spi.c	248	test_held	kw_spi_transfer_held(&kw_dev_spi0, &slow, &buf, 1u) == KW_EPERM
+test_spi.c	250	test_held	kw_pm_suspend() == KW_OK
+test_spi.c	252	test_held	kw_spi_lock(&kw_dev_spi0) == KW_ENODEV && kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_ENODEV
+test_spi.c	253	test_held	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_ENODEV && kw_spi_transfer_held(&kw_dev_spi0, &slow, &buf, 1u) == KW_EPERM
+test_spi.c	254	test_held	accesses == 0u
+test_spi.c	255	test_held	kw_pm_resume() == 0
+test_spi.c	256	test_held	kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_OK && dev0.hz == 1000000u
+test_spi.c	259	test_held	kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_OK
+test_spi.c	261	test_held	is_free(&kw_dev_spi0)
+test_spi.c	276	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_OK && dev0.on == 1u && dev0.n == 8u && memcmp(dev0.in, "\x03\x12\x34\x56\xFF\xFF\xFF\xFF", 8) == 0
+test_spi.c	277	test_mem_fallback	rx[0] == 0xA9 && rx[1] == 0x00
+test_spi.c	279	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_OK && dev0.n == 6u && memcmp(dev0.in, "\x0B\xAB\xCD\xEF\xFF\xFF", 6) == 0
+test_spi.c	281	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_OK && dev0.n == 7u && memcmp(dev0.in, "\xE1\x01\x23\x45\x67\xC3\x99", 7) == 0
+test_spi.c	283	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_OK && dev0.n == 1u && dev0.in[0] == 0x06
+test_spi.c	285	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_OK && dev0.n == 9u
+test_spi.c	290	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_ENOTSUP
+test_spi.c	292	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_ENOTSUP
+test_spi.c	294	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_ENOTSUP
+test_spi.c	296	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_OK
+test_spi.c	298	test_mem_fallback	kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_ENOTSUP
+test_spi.c	299	test_mem_fallback	accesses == 0u && dev0.on == n
+test_spi.c	314	test_mem	kw_spi_mem(&kw_dev_spi3, &slow, &op) == KW_OK && dev0.on == 1u && dev0.off == 1u && dev0.clocks == 8u + 6u + 6u + 4u
+test_spi.c	321	test_mem	ok == 16u && rx[0] == 0xAA && rx[1] == 0xAA
+test_spi.c	323	test_mem	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_OK && dev0.clocks == 8u + 24u + 4u && dev0.lines[32] == 0xFCu && dev0.lines[35] == 0xF9u
+test_spi.c	325	test_mem	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_OK && dev0.clocks == 8u + 24u + 8u + 4u && rx[0] == 0xAA
+test_spi.c	327	test_mem	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_OK && memcmp(dev0.in, "\x03\x12\x34\x56", 4) == 0
+test_spi.c	332	test_mem	kw_spi_mem(&kw_dev_spi1, &slow, &op) == KW_ENOTSUP
+test_spi.c	334	test_mem	kw_spi_mem(&kw_dev_spi1, &slow, &op) == KW_ENOTSUP && kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_OK
+test_spi.c	336	test_mem	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_OK
+test_spi.c	338	test_mem	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_EINVAL
+test_spi.c	340	test_mem	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_ENOTSUP
+test_spi.c	342	test_mem	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_ENOTSUP
+test_spi.c	344	test_mem	kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_EINVAL
+test_spi.c	346	test_mem	kw_spi_mem(&kw_dev_spi0, NULL, &op) == KW_EINVAL && kw_spi_mem(&kw_dev_spi0, &slow, NULL) == KW_EINVAL
+test_spi.c	348	test_mem	kw_spi_mem(&kw_dev_spi0, &cfg, &op) == KW_EINVAL
+test_spi.c	351	test_mem	kw_spi_mem(&kw_dev_spi0, &cfg, &op) == KW_ENOTSUP
+test_spi.c	352	test_mem	accesses == 0u
+test_spi.c	353	test_mem	kw_spi_transfer(&kw_dev_spi3, &slow, &buf, 1u) == KW_ENOTSUP && accesses == 0u
+test_spi.c	375	test_fault_sweep	r == KW_OK || r == KW_ETIMEOUT
+test_spi.c	378	test_fault_sweep	is_free(&kw_dev_spi0) && kw_pm_suspend() == KW_OK
+test_spi.c	381	test_fault_sweep	r_ok > 0u && r_time > 0u
+test_spi.c	396	test_life	kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_ENODEV && kw_spi_lock(&kw_dev_spi0) == KW_ENODEV
+test_spi.c	397	test_life	kw_sim_access_count() == 0u && data(&kw_dev_spi0)->bus.lock.owner == (kw_thread_t *)&dev0
+test_spi.c	399	test_life	kw_dev_init(0) == 0 && kw_dev_init(1) == 0
+test_spi.c	400	test_life	kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u) == KW_OK
+test_spi.c	401	test_life	kw_drv_xspi.suspend(&kw_dev_spi0) == KW_OK && kw_sim_violations == 0
+test_spi.c	403	test_life	kw_sim_violations == 0 && is_free(&kw_dev_spi0)
+test_spi.c	404	test_life	sizeof(struct kw_spi_config) == 8u && sizeof(struct kw_spi_mem_op) <= 24u
