@@ -9,7 +9,6 @@ set(pio CONFIG KW_CFG_EMMC=1)
 
 # Below the subsystem: registers, polled. DEFINES MMC_TEST_ATTACHED=1 adds the cases that need the protocol of subsys/emmc.
 set(below VARIANTS c01 SOURCES test_dwcmshc.c ${world} ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc ${tree})
-kw_add_host_test(drv_mmc_sdhci ${below} ${pio})
 
 # From probe to remove, with interrupts and DMA. The test is the subsystem: its own kw_emmc_attach() and kw_emmc_detach() take
 # the place of the sources that class mmc brings from subsys/emmc.
@@ -32,6 +31,7 @@ function(sdhci_test area)
   sdhci_alone(${area} ${ARGN})
 endfunction()
 
+sdhci_test(drv_mmc_sdhci ${below} ${pio})
 set(line VARIANTS c01 SOURCES test_dwcmshc_line.c ${world} ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc ${tree})
 sdhci_test(drv_mmc_sdhci_line ${line} ${pio})
 sdhci_test(drv_mmc_sdhci_dma ${line} ${dma})
@@ -56,8 +56,11 @@ sdhci_test(drv_mmc_sdhci_smp_dma VARIANTS c02 c04 ${smp} ${dma})
 set(driver ${KW_ROOT}/drivers/mmc/dwcmshc.c)
 kw_dma_control(drv_mmc_sdhci_reset_control ${driver} "    if (req->err != 0u)\n        sdh_recover(b);"
                "    if (0)\n        sdh_recover(b);" ${below} ${pio})
+sdhci_alone(drv_mmc_sdhci_reset_control ${below})
 kw_dma_control(drv_mmc_sdhci_long_control ${driver} "w << 8 | below >> 24" "w | (below & 0u)" ${below} ${pio})
+sdhci_alone(drv_mmc_sdhci_long_control ${below})
 kw_dma_control(drv_mmc_sdhci_both_control ${driver} "es &= ~SDH_EIS_DAT_TOUT;" "es |= 0u;" ${below} ${pio})
+sdhci_alone(drv_mmc_sdhci_both_control ${below})
 kw_dma_control(drv_mmc_sdhci_busy_control ${driver} "? SDH_EIE_WRITE : SDH_EIE_ALL" "? SDH_EIE_ALL : SDH_EIE_ALL" ${line} ${pio})
 sdhci_alone(drv_mmc_sdhci_busy_control ${line})
 kw_dma_control(drv_mmc_sdhci_late_control ${driver} "            d->blocks--;\n"

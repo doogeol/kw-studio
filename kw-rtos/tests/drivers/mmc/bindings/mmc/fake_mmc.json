@@ -1,0 +1,16 @@
+{
+  "doc": "eMMC host without registers: its operations act on the model of an eMMC device at once",
+  "compatible": "kw,sim-mmc",
+  "driver": "fake_mmc",
+  "class": "mmc",
+  "bus": "mmc",
+  "sources": ["../tests/drivers/mmc/fake_mmc.c"],
+  "header": "../tests/drivers/mmc/fake_mmc.h",
+  "data": "struct fake_mmc_data",
+  "partition-unit": 512,
+  "fields": [
+    {"name": "max_hz",    "type": "u32", "prop": "max-frequency", "default": 26000000, "min": 400000, "max": 52000000},
+    {"name": "bus_width", "type": "u8",  "prop": "bus-width", "default": 1, "enum": [1, 4, 8]},
+    {"name": "flags",     "type": "flags", "width": "u8", "bits": [["cap-mmc-highspeed", "HS"], ["cap-mmc-hw-reset", "HW_RESET"]]}
+  ]
+}

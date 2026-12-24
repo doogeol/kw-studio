@@ -29,6 +29,12 @@ static struct kw_device dev;
 static struct dwcmshc_data *d;
 static uint8_t out[256u * 512u + 8u], in[256u * 512u + 8u];
 
+#if !MMC_TEST_ATTACHED
+/* The end of a probe without the subsystem: nothing is found, and no command has been sent before the first one of a test. */
+int kw_emmc_attach(const struct kw_device *host) { (void)host; return KW_ENODEV; }
+int kw_emmc_detach(const struct kw_device *host, int park) { (void)host; (void)park; return KW_OK; }
+#endif
+
 /* The chip has booted and no device was found. */
 static void boot(char part, void (*adjust)(struct kw_sim_model_cfg *c))
 {

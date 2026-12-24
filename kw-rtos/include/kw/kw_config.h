@@ -642,7 +642,7 @@
 /* @kwopt KW_CFG_EMMC bool
  * The eMMC subsystem (subsys/emmc): protocol, kw_emmc_*(). Must be 1 in every image
  * whose devicetree has a device of class mmc; the devicetree compiles the sources. Cost when on: about
- * 3,100 / 2,950 B of code (Cortex-M0 / M3), 0 B of RAM beyond the host's data. No such device: 0 B,
+ * 3,200 B of code (Cortex-M0 and M3), 0 B of RAM beyond the host's data. No such device: 0 B,
  * whatever the value. */
 #ifndef KW_CFG_EMMC
 #define KW_CFG_EMMC 0
@@ -665,7 +665,7 @@
 
 /* @kwopt KW_CFG_EMMC_CACHE bool
  * The write cache of the eMMC device is switched on. kw_emmc_sync() flushes it (up to 30 s), suspend and
- * kw_emmc_quiesce(), too; data that is lost all the same is reported once. About 200 B of code. */
+ * kw_emmc_quiesce(), too; data that is lost all the same is reported once. About 350 B of code. */
 #ifndef KW_CFG_EMMC_CACHE
 #define KW_CFG_EMMC_CACHE 0
 #endif
@@ -684,14 +684,14 @@
 #endif
 
 /* @kwopt KW_CFG_EMMC_SLEEP bool
- * kw_pm_suspend() puts the eMMC device to sleep (CMD5). About 90 B of code. */
+ * kw_pm_suspend() puts the eMMC device to sleep (CMD5). About 60 B of code. */
 #ifndef KW_CFG_EMMC_SLEEP
 #define KW_CFG_EMMC_SLEEP 0
 #endif
 
 /* @kwopt KW_CFG_EMMC_POWER_OFF_NOTIFY bool
  * The eMMC device is told before its power goes away: on suspend and in kw_emmc_quiesce(). About
- * 170 B of code. */
+ * 120 B of code. */
 #ifndef KW_CFG_EMMC_POWER_OFF_NOTIFY
 #define KW_CFG_EMMC_POWER_OFF_NOTIFY 0
 #endif

@@ -1369,3 +1369,309 @@ test_storage_sync.c	92	main	kw_storage_sync_all() == KW_OK
 test_storage_sync.c	93	main	kw_dev_init(1) == (KW_DT_CLASS_BLOCK > 0)
 test_storage_sync.c	94	main	kw_storage_sync_all() == KW_OK
 test_storage_sync.c	102	main	kw_sim_violations == 0u && kw_sim_dma_live() == 0u
+mmc_fixture.c	65	mmc_power_on	mmc_clean()
+mmc_fixture.c	85	mmc_start	mmc_probe() == 0
+mmc_fixture.c	92	mmc_reattach	kw_pm_suspend() == KW_OK
+mmc_fixture.c	258	mmc_run	mmc_clean()
+mmc_fixture.c	298	main	kw_dev_init(0) == 0
+mmc_fixture.c	304	main	mmc_clean()
+mmc_fixture.c	316	kw_test_boot	kw_dev_init(0) == 0
+test_emmc_core.c	27	test_order	mmc_probe() == 0 && kw_dev_is_ready(HOST) && kw_dev_state(NO_CARD) == KW_DEV_FAILED && kw_dev_error(NO_CARD) == KW_ENODEV
+test_emmc_core.c	28	test_order	mmc_logged(IDENTIFY "B26000000/1/0 7:10000 13:10000 8:0 6:3B90100 B26000000/1/1 13:10000 B52000000/1/1 6:3B70200 " "B52000000/8/1 13:10000" ON_ERASE ON_NOTIFY " 8:0")
+test_emmc_core.c	30	test_order	kw_emmc_get_info(HOST, &i) == KW_OK && mmc_card.nlog == 0u
+test_emmc_core.c	31	test_order	i.sec_count == A_BLOCKS && i.boot_blocks == A_BOOT && i.clock_hz == mmc_hw_hz(52000000) && i.ext_csd_rev == 8u
+test_emmc_core.c	32	test_order	i.bus_width == 8u && i.timing == KW_MMC_TIMING_HS && (i.flags & KW_EMMC_F_SECTOR) && (i.flags & KW_EMMC_F_REL_WR)
+test_emmc_core.c	33	test_order	(i.flags & KW_EMMC_F_TRIM) && (i.flags & KW_EMMC_F_DISCARD) && !(i.flags & (KW_EMMC_F_RST_N | KW_EMMC_F_CACHE))
+test_emmc_core.c	34	test_order	i.cid[3] == mmc_card.cid[3] && i.cid[2] == mmc_card.cid[2] && i.cid[1] == mmc_card.cid[1] && i.cid[0] == (mmc_card.cid[0] & 0xFFFFFF00u)
+test_emmc_core.c	38	test_order	mmc_probe() == 0 && kw_dev_is_ready(HOST)
+test_emmc_core.c	39	test_order	mmc_logged(IDENTIFY "B26000000/1/0 7:10000 13:10000 8:0 6:3B90100 B26000000/1/1 13:10000 6:3B70200 " "B26000000/8/1 13:10000" ON_ERASE " 8:0")
+test_emmc_core.c	41	test_order	kw_emmc_get_info(HOST, &i) == KW_OK && i.sec_count == B_BLOCKS && i.boot_blocks == 0u && i.clock_hz == mmc_hw_hz(26000000)
+test_emmc_core.c	42	test_order	!(i.flags & (KW_EMMC_F_SECTOR | KW_EMMC_F_REL_WR | KW_EMMC_F_DISCARD | KW_EMMC_F_NOTIFY)) && i.ext_csd_rev == 5u
+test_emmc_core.c	44	test_order	kw_emmc_read(HOST, USER, 0x1234, mmc_back, 1) == KW_OK && mmc_same(mmc_back, 1, 7)
+test_emmc_core.c	45	test_order	mmc_logged("17:246800 13:10000")
+test_emmc_core.c	46	test_order	kw_emmc_write(HOST, USER, B_BLOCKS - 2u, mmc_back, 2) == KW_OK && mmc_logged("23:2 25:3FFFFC00 13:10000")
+test_emmc_core.c	55	test_capacity	mmc_probe() == 0 && kw_emmc_get_info(HOST, &i) == KW_OK && i.sec_count == B_BLOCKS
+test_emmc_core.c	57	test_capacity	kw_emmc_write(HOST, USER, B_BLOCKS - 1u, mmc_buf, 1) == KW_OK && mmc_holds(USER, B_BLOCKS - 1u, 1, 3)
+test_emmc_core.c	58	test_capacity	kw_emmc_read(HOST, USER, B_BLOCKS - 1u, mmc_back, 1) == KW_OK && mmc_same(mmc_back, 1, 3)
+test_emmc_core.c	59	test_capacity	kw_emmc_read(HOST, USER, B_BLOCKS, mmc_back, 1) == KW_EINVAL && mmc_sound()
+test_emmc_core.c	63	test_capacity	mmc_probe() == 1 && kw_dev_error(HOST) == KW_ENOTSUP
+test_emmc_core.c	66	test_capacity	mmc_probe() == 1 && kw_dev_error(HOST) == KW_ENOTSUP && mmc_card.commands[8] == 0u
+test_emmc_core.c	69	test_capacity	mmc_probe() == 1 && kw_dev_error(HOST) == KW_ENOTSUP && mmc_card.commands[0] == 1u && mmc_card.hz == 0u
+test_emmc_core.c	77	test_supply	mmc_probe() == 0 && kw_dev_is_ready(HOST) && mmc_card.commands[1] == 6u && mmc_card.commands[0] == 1u
+test_emmc_core.c	80	test_supply	mmc_probe() == 0 && kw_dev_is_ready(HOST) && mmc_card.commands[1] > 1u
+test_emmc_core.c	83	test_supply	mmc_probe() == 0 && kw_dev_state(HOST) == KW_DEV_FAILED && kw_dev_error(HOST) == KW_ENODEV && mmc_card.hz == 0u
+test_emmc_core.c	84	test_supply	kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_ENODEV && kw_emmc_get_info(HOST, (void *)mmc_back) == KW_ENODEV
+test_emmc_core.c	87	test_supply	mmc_probe() == 1 && kw_dev_error(HOST) == KW_ETIMEOUT
+test_emmc_core.c	98	probe_ms	mmc_probe() == failures && kw_dev_error(HOST) == error
+test_emmc_core.c	111	test_supply_limits	other >= 50u && other <= 50u + CMD1_LATE
+test_emmc_core.c	115	test_supply_limits	t >= tries * 1000u && t <= tries * (1000u + CMD1_LATE + 6u * TICK_MS) && mmc_card.commands[0] == tries
+test_emmc_core.c	118	test_supply_limits	probe_ms(1, KW_ETIMEOUT) >= 1000u
+test_emmc_core.c	124	test_supply_limits	mmc_probe() == 0 && kw_dev_is_ready(HOST)
+test_emmc_core.c	128	test_supply_limits	starts == 21u
+test_emmc_core.c	155	test_modes	mmc_start(t[i].part) == KW_DEV_READY
+test_emmc_core.c	157	test_modes	mmc_reattach() == KW_DEV_READY && mmc_sound()
+test_emmc_core.c	158	test_modes	kw_emmc_get_info(HOST, &n) == KW_OK && n.clock_hz == mmc_hw_hz(t[i].hz) && n.bus_width == width && n.timing == t[i].timing
+test_emmc_core.c	159	test_modes	mmc_count(6, 0x03B90100u) == t[i].timing && mmc_count(6, 0x03B70000u | (width / 4u) << 8) == (width != 1u) && mmc_count(6, 0x03BB0000u | t[i].power << 8) == (t[i].power != 0u)
+test_emmc_core.c	161	test_modes	mmc_card.commands[6] == switches + (KW_CFG_EMMC_ERASE != 0) + (KW_CFG_EMMC_POWER_OFF_NOTIFY != 0 && t[i].part != 'B') && ext[187] == t[i].power
+test_emmc_core.c	164	test_modes	kw_emmc_write(HOST, USER, 100, mmc_buf, 3) == KW_OK && kw_emmc_read(HOST, USER, 100, mmc_back, 3) == KW_OK && mmc_same(mmc_back, 3, i) && mmc_sound()
+test_emmc_core.c	167	test_modes	mmc_start('C') == KW_DEV_READY
+test_emmc_core.c	168	test_modes	kw_emmc_restart(HOST) == KW_OK
+test_emmc_core.c	169	test_modes	mmc_logged(IDENTIFY "B26000000/1/0 7:10000 13:10000 6:3B90100 B26000000/1/1 13:10000 B52000000/1/1 6:3BB0100 13:10000 6:3B70200 " "B52000000/8/1 13:10000" ON_ERASE ON_NOTIFY)
+test_emmc_core.c	174	test_modes	mmc_probe() == 0 && H->actual_hz == mmc_hw_hz(52000000)
+test_emmc_core.c	177	test_modes	i < mmc_card.nlog && mmc_card.log[i].hz == mmc_hw_hz(20000000)
+test_emmc_core.c	185	test_broken_line	mmc_probe() == 1 && kw_dev_error(HOST) == KW_EIO && mmc_card.commands[0] == KW_CFG_EMMC_RETRIES + 1u && mmc_card.hz == 0u
+test_emmc_core.c	186	test_broken_line	mmc_start('A') == KW_DEV_READY
+test_emmc_core.c	189	test_broken_line	mmc_reattach() == KW_DEV_READY && mmc_sound()
+test_emmc_core.c	202	test_ranges	mmc_start('A') == KW_DEV_READY
+test_emmc_core.c	207	test_ranges	kw_emmc_write(HOST, area, last, mmc_buf, n) == KW_OK && mmc_holds(area, last, n, i + 77u)
+test_emmc_core.c	209	test_ranges	commands == (n + most - 1u) / most && mmc_card.commands[12] == 0u
+test_emmc_core.c	211	test_ranges	kw_emmc_read(HOST, area, 0, mmc_back, n) == KW_OK && mmc_same(mmc_back, n, i + 1u)
+test_emmc_core.c	212	test_ranges	kw_emmc_read(HOST, area, last, mmc_back, n) == KW_OK && mmc_same(mmc_back, n, i + 77u)
+test_emmc_core.c	213	test_ranges	mmc_card.commands[23] == mmc_card.commands[18] + mmc_card.commands[25] && mmc_card.commands[12] == 0u
+test_emmc_core.c	214	test_ranges	mmc_sound()
+test_emmc_core.c	217	test_ranges	mmc_start('A') == KW_DEV_READY
+test_emmc_core.c	220	test_ranges	kw_emmc_write(HOST, USER, 0x100000, mmc_buf + 1, 129) == KW_OK
+test_emmc_core.c	221	test_ranges	mmc_logged("23:40 25:100000 13:10000 23:40 25:100040 13:10000 24:100080 13:10000")
+test_emmc_core.c	223	test_ranges	kw_emmc_read(HOST, USER, 0x100000, mmc_back + 3, 129) == KW_OK && mmc_same(mmc_back + 3, 129, 5)
+test_emmc_core.c	224	test_ranges	mmc_logged("23:40 18:100000 13:10000 23:40 18:100040 13:10000 17:100080 13:10000")
+test_emmc_core.c	225	test_ranges	mmc_back[2] == 0xEE && mmc_back[3u + 129u * 512u] == 0xEE && mmc_sound()
+test_emmc_core.c	232	test_address_error	mmc_start('A') == KW_DEV_READY
+test_emmc_core.c	238	test_address_error	kw_emmc_read(HOST, USER, 5, mmc_back, n) == KW_EINVAL
+test_emmc_core.c	240	test_address_error	kw_emmc_write(HOST, i & 1u ? BOOT1 : USER, 5, mmc_buf, n) == KW_EINVAL
+test_emmc_core.c	241	test_address_error	mmc_card.commands[17] + mmc_card.commands[18] + mmc_card.commands[24] + mmc_card.commands[25] == 1u && mmc_card.commands[0] == 0u && mmc_card.commands[12] == 0u && mmc_sound()
+test_emmc_core.c	245	test_address_error	kw_emmc_read(HOST, USER, 5, mmc_back, 4) == KW_OK
+test_emmc_core.c	252	test_boot_areas	mmc_probe() == 0
+test_emmc_core.c	256	test_boot_areas	kw_emmc_write(HOST, BOOT1, 16, mmc_buf, 4) == KW_OK
+test_emmc_core.c	257	test_boot_areas	mmc_logged("6:1B30100 13:10000 23:4 25:10 13:10000 6:2B30700 13:10000")
+test_emmc_core.c	259	test_boot_areas	kw_emmc_write(HOST, BOOT2, 16, mmc_buf, 4) == KW_OK && ext[179] == 0x48u
+test_emmc_core.c	261	test_boot_areas	kw_emmc_read(HOST, BOOT2, 16, mmc_back, 4) == KW_OK && mmc_same(mmc_back, 4, 3)
+test_emmc_core.c	262	test_boot_areas	mmc_logged("6:1B30200 13:10000 23:4 18:10 13:10000 6:2B30700 13:10000")
+test_emmc_core.c	263	test_boot_areas	kw_emmc_read(HOST, BOOT1, 16, mmc_back, 4) == KW_OK && mmc_same(mmc_back, 4, 2)
+test_emmc_core.c	264	test_boot_areas	kw_emmc_read(HOST, USER, 16, mmc_back, 4) == KW_OK && mmc_same(mmc_back, 4, 1)
+test_emmc_core.c	265	test_boot_areas	mmc_holds(USER, 16, 4, 1) && mmc_holds(BOOT1, 16, 4, 2) && mmc_holds(BOOT2, 16, 4, 3) && ext[179] == 0x48u
+test_emmc_core.c	279	test_arguments	mmc_start('A') == KW_DEV_READY
+test_emmc_core.c	281	test_arguments	kw_emmc_read(HOST, t[i].area, t[i].block, mmc_back, t[i].count) == t[i].r
+test_emmc_core.c	282	test_arguments	kw_emmc_write(HOST, t[i].area, t[i].block, mmc_buf, t[i].count) == t[i].r
+test_emmc_core.c	284	test_arguments	kw_emmc_write_reliable(HOST, t[i].area, t[i].block, mmc_buf, t[i].count) == t[i].r
+test_emmc_core.c	287	test_arguments	kw_emmc_read(HOST, USER, 0, NULL, 1) == KW_EINVAL && kw_emmc_write(HOST, USER, 0, NULL, 1) == KW_EINVAL
+test_emmc_core.c	288	test_arguments	kw_emmc_get_info(HOST, NULL) == KW_EINVAL && kw_emmc_get_ext_csd(HOST, NULL) == KW_EINVAL
+test_emmc_core.c	289	test_arguments	kw_emmc_get_status(HOST, NULL) == KW_EINVAL
+test_emmc_core.c	291	test_arguments	kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_EISR && kw_emmc_write(HOST, USER, 0, mmc_buf, 1) == KW_EISR
+test_emmc_core.c	292	test_arguments	kw_emmc_sync(HOST) == KW_EISR && kw_emmc_quiesce(HOST) == KW_EISR && kw_emmc_restart(HOST) == KW_EISR
+test_emmc_core.c	293	test_arguments	kw_emmc_attach(HOST) == KW_EISR && kw_emmc_get_status(HOST, &status) == KW_EISR
+test_emmc_core.c	295	test_arguments	kw_emmc_read(NO_CARD, USER, 0, mmc_back, 1) == KW_ENODEV && kw_emmc_write(NO_CARD, USER, 0, mmc_buf, 1) == KW_ENODEV
+test_emmc_core.c	296	test_arguments	kw_emmc_sync(NO_CARD) == KW_ENODEV && kw_emmc_get_status(NO_CARD, &status) == KW_ENODEV
+test_emmc_core.c	297	test_arguments	mmc_card.nlog == 0u && mmc_sound()
+test_emmc_core.c	299	test_arguments	mmc_start('B') == KW_DEV_READY
+test_emmc_core.c	300	test_arguments	kw_emmc_read(HOST, BOOT1, 0, mmc_back, 1) == KW_EINVAL && kw_emmc_read(HOST, BOOT2, 0, mmc_back, 0) == KW_EINVAL
+test_emmc_core.c	301	test_arguments	mmc_card.nlog == 0u
+test_emmc_core.c	309	test_facts	mmc_start('A') == KW_DEV_READY
+test_emmc_core.c	314	test_facts	kw_emmc_get_ext_csd(HOST, mmc_back + i) == KW_OK && memcmp(mmc_back + i, want, 512) == 0 && mmc_back[512u + i] == 0xEE
+test_emmc_core.c	316	test_facts	mmc_logged("8:0 13:10000 8:0 13:10000")
+test_emmc_core.c	317	test_facts	kw_emmc_get_status(HOST, &status) == KW_OK && status == 0x900u && mmc_logged("13:10000") && kw_emmc_sync(HOST) == KW_OK
+test_emmc_core.c	318	test_facts	mmc_card.nlog == 0u
+test_emmc_core.c	320	test_facts	kw_emmc_get_ext_csd(HOST, mmc_back) == KW_OK && memcmp(mmc_back, want, 512) == 0 && mmc_sound()
+test_emmc_core.c	322	test_facts	kw_emmc_get_ext_csd(HOST, mmc_back) == KW_OK && mmc_card.commands[12] == 1u && mmc_sound()
+test_emmc_core.c	325	test_facts	kw_emmc_get_status(HOST, &status) == KW_OK && (status & 0x1F00u) == 0x900u && mmc_sound()
+test_emmc_core.c	327	test_facts	kw_emmc_get_status(HOST, &status) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_STALE
+test_emmc_core.c	329	test_facts	kw_emmc_get_status(HOST, &status) == KW_OK && mmc_sound()
+test_emmc_core.c	331	test_facts	kw_emmc_get_ext_csd(HOST, mmc_back) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_STALE
+test_emmc_core.c	340	test_partitions	mmc_start('A') == KW_DEV_READY
+test_emmc_core.c	341	test_partitions	data == &kw_partitions[KW_PART_DATA] && facts == &kw_partitions[KW_PART_FACTS] && a != NULL && b != NULL
+test_emmc_core.c	342	test_partitions	kw_part_geometry(data, &g) == KW_OK && g.unit == 512u && g.count == 32u && g.erase_units == 0u && g.flags == 0u
+test_emmc_core.c	343	test_partitions	kw_part_geometry(facts, &g) == KW_OK && g.count == 8u && g.flags == KW_STORAGE_F_READ_ONLY
+test_emmc_core.c	344	test_partitions	kw_part_geometry(b, &g) == KW_OK && g.count == 0x380u
+test_emmc_core.c	346	test_partitions	kw_part_write(data, 0, mmc_buf, 32) == KW_OK && mmc_holds(USER, 0x1000, 32, 9)
+test_emmc_core.c	347	test_partitions	kw_part_read(data, 0, mmc_back, 32) == KW_OK && mmc_same(mmc_back, 32, 9)
+test_emmc_core.c	349	test_partitions	kw_part_write(a, 0x37E, mmc_buf, 2) == KW_OK && mmc_holds(BOOT1, 0x80u + 0x37Eu, 2, 10)
+test_emmc_core.c	351	test_partitions	kw_part_write(b, 0, mmc_buf, 2) == KW_OK && mmc_holds(BOOT2, 0x80, 2, 11) && mmc_holds(USER, 0x1000, 32, 9)
+test_emmc_core.c	354	test_partitions	kw_part_read(facts, 0, mmc_back, 8) == KW_OK && mmc_same(mmc_back, 8, 12) && mmc_card.commands[18] == 1u
+test_emmc_core.c	356	test_partitions	kw_part_write(facts, 0, mmc_buf, 1) == KW_EPERM && kw_part_write(data, 31, mmc_buf, 2) == KW_EINVAL
+test_emmc_core.c	357	test_partitions	kw_part_read(data, 0xFFFFFFFFu, mmc_back, 2) == KW_EINVAL && kw_part_erase(data, 0, 32) == KW_OK
+test_emmc_core.c	358	test_partitions	kw_part_sync(data) == KW_OK && mmc_card.nlog == 0u
+test_emmc_core.c	392	test_threads	mmc_start('A') == KW_DEV_READY
+test_emmc_core.c	397	test_threads	wrong == 0u && mmc_sound()
+test_emmc_errors.c	21	test_attach_one_fault	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	22	test_attach_one_fault	mmc_reattach() == KW_DEV_READY && mmc_card.nlog < 64u
+test_emmc_errors.c	26	test_attach_one_fault	n >= 13u && order[0] == 0u && order[1] == 1u && order[n - 1u] == 8u
+test_emmc_errors.c	35	test_attach_one_fault	kw_pm_suspend() == KW_OK
+test_emmc_errors.c	44	test_attach_one_fault	(resume ? kw_pm_resume() : mmc_probe()) == 0 && kw_dev_is_ready(HOST) && mmc_sound()
+test_emmc_errors.c	47	test_attach_one_fault	mmc_card.commands[0] == 1u + twice
+test_emmc_errors.c	62	test_attach_every_time	mmc_probe() == 1 && kw_dev_state(HOST) == KW_DEV_FAILED && kw_dev_error(HOST) == (kind == FAULT_CRC ? KW_EIO : KW_ETIMEOUT)
+test_emmc_errors.c	64	test_attach_every_time	mmc_card.commands[0] == TRIES && mmc_card.hz == 0u && H->actual_hz == 0u && mmc_clean()
+test_emmc_errors.c	68	test_attach_every_time	mmc_probe() == 0 && kw_dev_error(HOST) == KW_ENODEV
+test_emmc_errors.c	72	test_attach_every_time	mmc_probe() == 0 && kw_dev_error(HOST) == KW_ENODEV && mmc_card.commands[0] > 1u
+test_emmc_errors.c	83	test_switch_error	mmc_probe() == 1 && kw_dev_error(HOST) == KW_EIO && mmc_card.commands[0] == TRIES
+test_emmc_errors.c	85	test_switch_error	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	87	test_switch_error	kw_emmc_read(HOST, BOOT1, 0, mmc_back, 1) == KW_EIO && mmc_count(6, 0x01B30100u) == 2u && transfers() == 0u
+test_emmc_errors.c	88	test_switch_error	mmc_card.commands[8] == 0u && mmc_sound()
+test_emmc_errors.c	89	test_switch_error	kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_OK
+test_emmc_errors.c	91	test_switch_error	kw_emmc_read(HOST, BOOT1, 0, mmc_back, 1) == KW_OK && mmc_sound()
+test_emmc_errors.c	104	test_data_crc	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	107	test_data_crc	kw_emmc_read(HOST, area, 64, mmc_back, n) == KW_OK && mmc_same(mmc_back, n, i) && mmc_sound()
+test_emmc_errors.c	108	test_data_crc	transfers() == 2u && mmc_card.commands[0] == 0u && mmc_card.commands[12] == (cases[i][1] != n - 1u)
+test_emmc_errors.c	112	test_data_crc	kw_emmc_write(HOST, area, 64, mmc_buf, n) == KW_OK && mmc_holds(area, 64, n, i + 50u) && mmc_sound()
+test_emmc_errors.c	113	test_data_crc	transfers() == 2u && mmc_card.commands[0] == 0u
+test_emmc_errors.c	115	test_data_crc	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	117	test_data_crc	kw_emmc_read(HOST, USER, 8, mmc_back, 4) == KW_OK
+test_emmc_errors.c	118	test_data_crc	mmc_logged("23:4 18:8 13:10000 12:0 13:10000 23:4 18:8 13:10000")
+test_emmc_errors.c	128	test_command_fault	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	131	test_command_fault	kw_emmc_read(HOST, USER, 5, mmc_back, 3) == KW_OK && mmc_same(mmc_back, 3, 1) && mmc_sound()
+test_emmc_errors.c	134	test_command_fault	kw_emmc_write(HOST, USER, 5, mmc_buf, 3) == KW_OK && mmc_holds(USER, 5, 3, 2) && mmc_sound()
+test_emmc_errors.c	135	test_command_fault	mmc_card.commands[0] == 0u
+test_emmc_errors.c	142	test_command_fault	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	145	test_command_fault	kw_emmc_read(HOST, BOOT2, 7, mmc_back, 2) == KW_OK && mmc_same(mmc_back, 2, 3) && mmc_sound()
+test_emmc_errors.c	146	test_command_fault	mmc_card.commands[0] == 1u && transfers() == 1u && mmc_count(6, 0x01B30200u) == (i < 2u ? 2u : 1u)
+test_emmc_errors.c	176	test_campaign	mmc_probe() == 0
+test_emmc_errors.c	200	test_campaign	kw_emmc_sync(HOST) == KW_OK && mmc_card.ncached == 0u
+test_emmc_errors.c	204	test_campaign	failed == 0u && wrong == 0u && unsound == 0u && hit > CALLS / 4u && mmc_sound()
+test_emmc_errors.c	214	test_ladder	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	216	test_ladder	mmc_reattach() == KW_DEV_READY && H->actual_hz == mmc_hw_hz(f_max[i])
+test_emmc_errors.c	219	test_ladder	kw_emmc_read(HOST, USER, 3, mmc_back, 1) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_STALE
+test_emmc_errors.c	220	test_ladder	mmc_card.commands[17] == TRIES + 1u && mmc_card.commands[0] == 1u && mmc_card.commands[8] == 0u
+test_emmc_errors.c	221	test_ladder	mmc_card.hz == mmc_hw_hz(f_max[i]) && H->actual_hz == mmc_card.hz && mmc_card.width == 8u && mmc_card.hs == 1u
+test_emmc_errors.c	223	test_ladder	kw_emmc_read(HOST, USER, 3, mmc_back, 1) == KW_OK && mmc_card.commands[0] == 2u && mmc_sound()
+test_emmc_errors.c	226	test_ladder	kw_emmc_write(HOST, BOOT1, 3, mmc_buf, 2) == KW_OK && mmc_holds(BOOT1, 3, 2, 9) && mmc_sound()
+test_emmc_errors.c	227	test_ladder	mmc_card.commands[0] == 3u && mmc_count(6, 0x01B30100u) == 2u
+test_emmc_errors.c	234	test_dead_device	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	237	test_dead_device	kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_STALE && H->card.fails == 1u
+test_emmc_errors.c	238	test_dead_device	kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_EIO && H->card.state == KW_EMMC_ST_FAILED
+test_emmc_errors.c	240	test_dead_device	kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_EIO && kw_emmc_write(HOST, BOOT1, 1, mmc_buf, 1) == KW_EIO
+test_emmc_errors.c	241	test_dead_device	kw_emmc_sync(HOST) == KW_EIO && mmc_card.nlog == 0u && kw_dev_is_ready(HOST)
+test_emmc_errors.c	242	test_dead_device	kw_emmc_restart(HOST) == KW_EIO && H->card.state == KW_EMMC_ST_STALE
+test_emmc_errors.c	245	test_dead_device	kw_emmc_restart(HOST) == KW_OK && mmc_sound()
+test_emmc_errors.c	246	test_dead_device	kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_OK && mmc_same(mmc_back, 1, 4)
+test_emmc_errors.c	249	test_dead_device	kw_emmc_write(HOST, BOOT2, 1, mmc_buf, 1) == KW_ETIMEOUT && kw_emmc_write(HOST, BOOT2, 1, mmc_buf, 1) == KW_EIO
+test_emmc_errors.c	250	test_dead_device	H->card.state == KW_EMMC_ST_FAILED
+test_emmc_errors.c	252	test_dead_device	kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && mmc_sound()
+test_emmc_errors.c	256	test_dead_device	kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_EIO && kw_dev_is_ready(HOST)
+test_emmc_errors.c	258	test_dead_device	kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_OK && mmc_sound()
+test_emmc_errors.c	261	test_dead_device	kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_ETIMEOUT && kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_ETIMEOUT
+test_emmc_errors.c	262	test_dead_device	kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_EIO
+test_emmc_errors.c	264	test_dead_device	kw_emmc_restart(HOST) == KW_OK && kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_OK && mmc_sound()
+test_emmc_errors.c	271	test_busy_switch	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	274	test_busy_switch	kw_emmc_read(HOST, BOOT1, 0, mmc_back, 1) == KW_OK && mmc_card.commands[0] == 1u && mmc_clean()
+test_emmc_errors.c	284	test_stuck	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	288	test_stuck	kw_emmc_write(HOST, USER, 9, mmc_buf, 1) == KW_OK && mmc_holds(USER, 9, 1, 1) && mmc_sound()
+test_emmc_errors.c	290	test_stuck	start >= 2500u + 60000u + 500u && start <= 63000u + 3u * LATE + 4000u
+test_emmc_errors.c	291	test_stuck	mmc_card.commands[0] == 1u && transfers() == 2u
+test_emmc_errors.c	293	test_stuck	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	295	test_stuck	mmc_reattach() == KW_DEV_READY && (H->card.flags & KW_EMMC_F_RST_N) && mmc_count(EMMC_EV_RST_N, 0) == 1u
+test_emmc_errors.c	298	test_stuck	kw_emmc_write(HOST, USER, 9, mmc_buf, 2) == KW_OK && mmc_sound()
+test_emmc_errors.c	299	test_stuck	mmc_logged("23:2 25:9 13:10000 R B400000/1/0 0:0 1:40FF8080 2:0 3:10000 9:10000 B26000000/1/0 7:10000 13:10000 " "6:3B90100 B26000000/1/1 13:10000 B52000000/1/1 6:3B70200 B52000000/8/1 13:10000" #if KW_CFG_EMMC_ERASE " 6:3AF0100 13:10000" #endif #if KW_CFG_EMMC_POWER_OFF_NOTIFY " 6:3220100 13:10000" #endif " 23:2 25:9 13:10000")
+test_emmc_errors.c	309	test_stuck	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	311	test_stuck	kw_emmc_write(HOST, USER, 9, mmc_buf, 1) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_STALE
+test_emmc_errors.c	312	test_stuck	kw_emmc_write(HOST, USER, 9, mmc_buf, 1) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_FAILED
+test_emmc_errors.c	314	test_stuck	kw_emmc_restart(HOST) == KW_OK && mmc_sound()
+test_emmc_errors.c	322	test_limit	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	327	test_limit	kw_mmc_host_lock(HOST) == KW_OK && kw_emmc_wait_busy(HOST, limits[i]) == KW_ETIMEOUT
+test_emmc_errors.c	330	test_limit	took >= limits[i] && took <= limits[i] + LATE
+test_emmc_errors.c	344	cut	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	349	cut	(reliable ? kw_emmc_write_reliable(HOST, USER, 40, mmc_buf, 4) : kw_emmc_write(HOST, USER, 40, mmc_buf, 4)) != KW_OK
+test_emmc_errors.c	351	cut	kw_emmc_write(HOST, USER, 40, mmc_buf, 4) != KW_OK
+test_emmc_errors.c	353	cut	H->card.state == KW_EMMC_ST_STALE
+test_emmc_errors.c	355	cut	kw_emmc_restart(HOST) == KW_OK && mmc_sound()
+test_emmc_errors.c	357	cut	kw_emmc_read(HOST, USER, 40u + i, one, 1) == KW_OK
+test_emmc_errors.c	362	cut	i < k ? now : i > k || reliable ? was : !now && !was
+test_emmc_errors.c	364	cut	spoilt == !reliable
+test_emmc_errors.c	383	test_write_protect	mmc_start('A') == KW_DEV_READY
+test_emmc_errors.c	389	test_write_protect	kw_emmc_write(HOST, BOOT1, 0, mmc_buf, n) == KW_EPERM && transfers() == 1u && mmc_card.commands[0] == 0u && mmc_sound()
+test_emmc_errors.c	391	test_write_protect	mmc_holds(BOOT1, 0, 3, 6) && kw_emmc_read(HOST, BOOT1, 0, mmc_back, 3) == KW_OK && mmc_same(mmc_back, 3, 6)
+test_emmc_errors.c	392	test_write_protect	kw_emmc_write(HOST, BOOT2, 0, mmc_buf, 3) == KW_OK && mmc_holds(BOOT2, 0, 3, 7)
+test_emmc_pm.c	22	make_stale	kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_ETIMEOUT && H->card.state == KW_EMMC_ST_STALE
+test_emmc_pm.c	30	test_suspend	mmc_start('A') == KW_DEV_READY
+test_emmc_pm.c	32	test_suspend	kw_emmc_write(HOST, USER, 77, mmc_buf, 2) == KW_OK
+test_emmc_pm.c	33	test_suspend	kw_pm_suspend() == KW_OK && mmc_card.hz == 0u && H->actual_hz == 0u && H->card.state == KW_EMMC_ST_NONE
+test_emmc_pm.c	34	test_suspend	kw_emmc_read(HOST, USER, 77, mmc_back, 2) == KW_ENODEV && kw_emmc_write(HOST, USER, 77, mmc_buf, 2) == KW_ENODEV
+test_emmc_pm.c	35	test_suspend	kw_emmc_sync(HOST) == KW_ENODEV && kw_emmc_quiesce(HOST) == KW_ENODEV && kw_emmc_restart(HOST) == KW_ENODEV
+test_emmc_pm.c	36	test_suspend	kw_emmc_get_ext_csd(HOST, mmc_back) == KW_ENODEV && kw_emmc_get_info(HOST, (void *)mmc_back) == KW_ENODEV
+test_emmc_pm.c	37	test_suspend	kw_pm_resume() == 0 && mmc_sound()
+test_emmc_pm.c	38	test_suspend	kw_emmc_read(HOST, USER, 77, mmc_back, 2) == KW_OK && mmc_same(mmc_back, 2, 1)
+test_emmc_pm.c	41	test_suspend	kw_pm_suspend() == KW_OK && mmc_logged("B0") && mmc_card.hz == 0u
+test_emmc_pm.c	42	test_suspend	kw_pm_resume() == 0 && mmc_sound()
+test_emmc_pm.c	44	test_suspend	kw_pm_suspend() == KW_OK
+test_emmc_pm.c	46	test_suspend	kw_pm_resume() == 1 && kw_dev_state(HOST) == KW_DEV_FAILED && kw_dev_error(HOST) == KW_ENODEV && mmc_card.hz == 0u
+test_emmc_pm.c	47	test_suspend	kw_emmc_read(HOST, USER, 77, mmc_back, 1) == KW_ENODEV && kw_emmc_quiesce(HOST) == KW_ENODEV
+test_emmc_pm.c	48	test_suspend	H->lock.owner == NULL && H->card.state == KW_EMMC_ST_NONE
+test_emmc_pm.c	54	test_give_up	mmc_start('A') == KW_DEV_READY
+test_emmc_pm.c	55	test_give_up	kw_mmc_host_lock(HOST) == KW_OK && kw_emmc_detach(HOST, 0) == KW_OK && kw_emmc_detach(HOST, 0) == KW_OK
+test_emmc_pm.c	57	test_give_up	mmc_card.nlog == 0u && H->card.state == KW_EMMC_ST_NONE
+test_emmc_pm.c	58	test_give_up	kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_ENODEV && kw_emmc_restart(HOST) == KW_ENODEV && mmc_card.nlog == 0u
+test_emmc_pm.c	60	test_give_up	kw_emmc_attach(HOST) == KW_ENODEV && mmc_card.hz == 0u && H->actual_hz == 0u && H->card.state == KW_EMMC_ST_NONE
+test_emmc_pm.c	62	test_give_up	kw_emmc_attach(HOST) == KW_OK && mmc_sound()
+test_emmc_pm.c	71	test_quiesce	kw_emmc_quiesce(HOST) == KW_ENODEV && kw_emmc_restart(HOST) == KW_ENODEV && H->lock.owner == NULL && mmc_card.nlog == 0u
+test_emmc_pm.c	73	test_quiesce	mmc_start('A') == KW_DEV_READY
+test_emmc_pm.c	74	test_quiesce	kw_emmc_write(HOST, BOOT1, 0, mmc_buf, 1) == KW_OK
+test_emmc_pm.c	76	test_quiesce	kw_emmc_quiesce(HOST) == KW_OK && mmc_card.state == EMMC_TRAN && !mmc_card.busy && !(mmc_card.ext_csd[179] & 7u)
+test_emmc_pm.c	78	test_quiesce	last_is(6, 0x03220200u) && mmc_card.ext_csd[34] == 2u
+test_emmc_pm.c	80	test_quiesce	mmc_card.nlog == (KW_CFG_EMMC_POWER_OFF_NOTIFY != 0) && mmc_card.hz == mmc_hw_hz(52000000)
+test_emmc_pm.c	82	test_quiesce	kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_ENODEV && kw_emmc_write(HOST, USER, 0, mmc_buf, 1) == KW_ENODEV
+test_emmc_pm.c	83	test_quiesce	kw_emmc_sync(HOST) == KW_ENODEV && kw_emmc_get_status(HOST, &status) == KW_ENODEV && kw_emmc_quiesce(HOST) == KW_OK
+test_emmc_pm.c	84	test_quiesce	mmc_card.nlog == 0u
+test_emmc_pm.c	85	test_quiesce	kw_emmc_restart(HOST) == KW_OK && mmc_sound() && kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_OK
+test_emmc_pm.c	86	test_quiesce	kw_emmc_quiesce(HOST) == KW_OK && kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && mmc_sound()
+test_emmc_pm.c	89	test_quiesce	kw_emmc_quiesce(HOST) == KW_OK && mmc_card.nlog == 0u && H->card.state == KW_EMMC_ST_QUIET
+test_emmc_pm.c	90	test_quiesce	kw_emmc_restart(HOST) == KW_OK && mmc_sound()
+test_emmc_pm.c	97	test_sync_all	mmc_start('A') == KW_DEV_READY && kw_dev_is_ready(&kw_dev_ramdisk0) && !kw_dev_is_ready(NO_CARD)
+test_emmc_pm.c	98	test_sync_all	kw_storage_sync_all() == KW_OK && BLOCKS_SYNCED == before + 1u && H->card.state == KW_EMMC_ST_QUIET
+test_emmc_pm.c	99	test_sync_all	mmc_card.commands[6] == (KW_CFG_EMMC_POWER_OFF_NOTIFY != 0)
+test_emmc_pm.c	100	test_sync_all	kw_storage_sync_all() == KW_OK && kw_emmc_restart(HOST) == KW_OK && mmc_sound()
+test_emmc_pm.c	102	test_sync_all	kw_storage_sync_all() == KW_OK && mmc_card.nlog == 0u
+test_emmc_pm.c	114	start_cached	mmc_probe() == 0 && (H->card.flags & KW_EMMC_F_CACHE) && mmc_card.ext_csd[33] == 1u && mmc_count(6, 0x03210100u) == 1u
+test_emmc_pm.c	121	write_cached	kw_emmc_write(HOST, USER, 30, mmc_buf, 2) == KW_OK && mmc_card.ncached == 2u && (H->card.flags & KW_EMMC_F_DIRTY)
+test_emmc_pm.c	128	test_cache	kw_emmc_sync(HOST) == KW_OK && mmc_card.nlog == 0u
+test_emmc_pm.c	130	test_cache	kw_emmc_sync(HOST) == KW_OK && mmc_logged("6:3200100 13:10000") && mmc_card.ncached == 0u
+test_emmc_pm.c	131	test_cache	kw_emmc_sync(HOST) == KW_OK && mmc_card.nlog == 0u
+test_emmc_pm.c	133	test_cache	kw_part_sync(kw_part_find(9)) == KW_OK && mmc_card.ncached == 0u
+test_emmc_pm.c	135	test_cache	kw_pm_suspend() == KW_OK && mmc_card.log[0].what == 6u && mmc_card.log[0].arg == FLUSH && mmc_card.ncached == 0u
+test_emmc_pm.c	136	test_cache	kw_pm_resume() == 0 && mmc_sound() && mmc_holds(USER, 30, 2, 3) && mmc_card.ext_csd[33] == 1u
+test_emmc_pm.c	138	test_cache	kw_emmc_quiesce(HOST) == KW_OK && mmc_count(6, FLUSH) == 1u && mmc_card.ncached == 0u && kw_emmc_restart(HOST) == KW_OK
+test_emmc_pm.c	141	test_cache	kw_emmc_sync(HOST) == KW_OK && mmc_count(6, FLUSH) == 2u && mmc_card.ncached == 0u && mmc_sound()
+test_emmc_pm.c	143	test_cache	kw_emmc_write_reliable(HOST, USER, 30, mmc_buf, 1) == KW_OK && !(H->card.flags & KW_EMMC_F_DIRTY) && mmc_card.ncached == 0u
+test_emmc_pm.c	145	test_cache	mmc_start('A') == KW_DEV_READY && !(H->card.flags & KW_EMMC_F_CACHE)
+test_emmc_pm.c	146	test_cache	kw_emmc_write(HOST, USER, 30, mmc_buf, 2) == KW_OK && !(H->card.flags & KW_EMMC_F_DIRTY)
+test_emmc_pm.c	156	test_cache_flush_error	kw_emmc_sync(HOST) == KW_EIO && mmc_sound()
+test_emmc_pm.c	157	test_cache_flush_error	kw_pm_suspend() == KW_EIO && kw_dev_is_ready(HOST) && mmc_sound() && mmc_card.ncached == 2u
+test_emmc_pm.c	158	test_cache_flush_error	kw_emmc_read(HOST, USER, 30, mmc_back, 2) == KW_OK && mmc_same(mmc_back, 2, 1)
+test_emmc_pm.c	160	test_cache_flush_error	kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && mmc_holds(USER, 30, 2, 1) && mmc_sound()
+test_emmc_pm.c	165	test_cache_flush_error	kw_storage_sync_all() == KW_EIO && BLOCKS_SYNCED == before + 1u && H->card.state == KW_EMMC_ST_QUIET
+test_emmc_pm.c	167	test_cache_flush_error	kw_emmc_restart(HOST) == KW_OK && mmc_count(6, FLUSH) != 0u && mmc_card.ncached == 0u && kw_emmc_sync(HOST) == KW_OK
+test_emmc_pm.c	178	test_cache_and_reset	mmc_card.ncached == 0u && mmc_holds(USER, 30, 2, 1) && kw_emmc_sync(HOST) == KW_OK && mmc_sound()
+test_emmc_pm.c	187	test_cache_and_reset	mmc_holds(USER, 30, 2, 9) && H->card.lost == 1u
+test_emmc_pm.c	189	test_cache_and_reset	kw_emmc_sync(HOST) == KW_EIO && kw_emmc_sync(HOST) == KW_OK && mmc_sound()
+test_emmc_pm.c	191	test_cache_and_reset	kw_emmc_quiesce(HOST) == KW_EIO && mmc_card.nlog == 0u && kw_emmc_restart(HOST) == KW_OK && kw_emmc_sync(HOST) == KW_OK
+test_emmc_pm.c	197	test_cache_and_reset	kw_pm_suspend() == KW_EIO && mmc_card.nlog == 0u && kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && mmc_sound()
+test_emmc_pm.c	208	test_cache_stuck	kw_emmc_write(HOST, USER, 60, mmc_buf, 2) == KW_OK && mmc_count(6, FLUSH) == 0u && mmc_sound()
+test_emmc_pm.c	209	test_cache_stuck	kw_emmc_sync(HOST) == KW_EIO && kw_emmc_sync(HOST) == KW_OK && mmc_holds(USER, 60, 2, 2)
+test_emmc_pm.c	217	test_sleep	mmc_start('A') == KW_DEV_READY
+test_emmc_pm.c	218	test_sleep	kw_pm_suspend() == KW_OK && mmc_card.state == EMMC_SLP
+test_emmc_pm.c	220	test_sleep	mmc_card.ext_csd[34] == 4u && mmc_logged("6:3220400 7:0 5:18000 B0")
+test_emmc_pm.c	222	test_sleep	mmc_logged("7:0 5:18000 B0")
+test_emmc_pm.c	224	test_sleep	kw_pm_resume() == 0 && mmc_sound()
+test_emmc_pm.c	228	test_sleep	kw_pm_suspend() == KW_OK && mmc_logged("6:3220400 B0")
+test_emmc_pm.c	230	test_sleep	kw_pm_resume() == 0 && mmc_sound()
+test_emmc_pm.c	232	test_sleep	mmc_start('B') == KW_DEV_READY && kw_pm_suspend() == KW_OK && mmc_logged("7:0 5:18000 B0")
+test_emmc_pm.c	233	test_sleep	kw_pm_resume() == 0 && mmc_sound()
+test_emmc_pm.c	242	test_reliable	mmc_start('A') == KW_DEV_READY
+test_emmc_pm.c	244	test_reliable	kw_part_write(data, 1, mmc_buf, 1) == KW_OK && mmc_logged("23:80000001 25:1001 13:10000") && mmc_holds(USER, 0x1001, 1, 1)
+test_emmc_pm.c	245	test_reliable	kw_part_write(b, 0, mmc_buf, 1) == KW_OK
+test_emmc_pm.c	246	test_reliable	mmc_logged("6:1B30200 13:10000 23:80000001 25:80 13:10000 6:2B30700 13:10000")
+test_emmc_pm.c	247	test_reliable	kw_emmc_write(HOST, USER, 9, mmc_buf, 2) == KW_OK && mmc_logged("23:2 25:9 13:10000")
+test_emmc_pm.c	248	test_reliable	kw_emmc_write_reliable(HOST, USER, 9, mmc_buf, 3) == KW_OK && mmc_logged("23:80000003 25:9 13:10000")
+test_emmc_pm.c	249	test_reliable	mmc_start('B') == KW_DEV_READY
+test_emmc_pm.c	250	test_reliable	kw_emmc_write(HOST, USER, 9, mmc_buf, 1) == KW_OK && mmc_logged("24:1200 13:10000")
+test_emmc_pm.c	251	test_reliable	kw_emmc_write_reliable(HOST, USER, 9, mmc_buf, 1) == KW_ENOTSUP && mmc_card.nlog == 0u && mmc_sound()
+test_emmc_fs.c	11	open_partition	mmc_start('A') == KW_DEV_READY
+test_emmc_fs.c	12	open_partition	kw_blockdev_from_partition(&kw_partitions[KW_PART_FS], &pb, 0) == KW_OK && pb.bd.read_size == 512u && pb.bd.prog_size == 512u && pb.bd.block_size == 4096u && pb.bd.block_count == 64u
+test_emmc_fs.c	28	test_files	kw_fs_mount(&fs, &pb.bd, 1) == KW_OK
+test_emmc_fs.c	31	test_files	kw_fs_write_file(&fs, i & 1u ? "/odd" : "/even", mmc_buf, 9u * 512u) == KW_OK
+test_emmc_fs.c	33	test_files	kw_fs_unmount(&fs) == KW_OK && kw_pm_suspend() == KW_OK && kw_pm_resume() == 0
+test_emmc_fs.c	34	test_files	kw_fs_mount(&fs, &pb.bd, 0) == KW_OK && holds("/odd", 9, 5) && holds("/even", 9, 4)
+test_emmc_fs.c	35	test_files	kw_fs_unmount(&fs) == KW_OK && kw_part_sync(&kw_partitions[KW_PART_FS]) == KW_OK && mmc_sound()
+test_emmc_fs.c	50	test_power_cut	mmc_probe() == 0 && (H->card.flags & KW_EMMC_F_CACHE)
+test_emmc_fs.c	53	test_power_cut	kw_fs_mount(&fs, &pb.bd, 1) == KW_OK && kw_fs_write_file(&fs, "/cfg", mmc_buf, 2560) == KW_OK
+test_emmc_fs.c	55	test_power_cut	kw_fs_write_file(&fs, "/cfg", mmc_buf, 2560) == KW_OK
+test_emmc_fs.c	57	test_power_cut	total >= 6u
+test_emmc_fs.c	79	test_power_cut	bad == 0u && old != 0u && mmc_clean()
+test_emmc_fs.c	81	test_power_cut	kw_fs_unmount(&fs) == KW_OK
+test_emmc_fs.c	88	test_small_cache	kw_fs_mount(&fs, &pb.bd, 1) == KW_EINVAL && kw_fs_format(&fs, &pb.bd) == KW_EINVAL && mmc_card.nlog == 0u

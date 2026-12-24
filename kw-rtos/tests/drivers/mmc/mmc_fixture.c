@@ -1,0 +1,318 @@
+/* See mmc_fixture.h. */
+#include "mmc_fixture.h"
+
+struct emmc_card mmc_card;
+uint8_t mmc_buf[BUF_BLOCKS * 512u + 8u], mmc_back[BUF_BLOCKS * 512u + 8u];
+static uint8_t pool[256u * EMMC_CHUNK_BYTES];
+static uint32_t good_hz;
+
+uint64_t mmc_now_ms(void) { return kw_sim_time_us() / 1000u; }
+
+/* ---- faults ---- */
+static struct { uint8_t index; int kind; uint32_t skip, times; } fault;
+
+static void hook(void *arg, struct emmc_card *c, uint8_t index, uint32_t cmd_arg)
+{
+    (void)arg; (void)cmd_arg;
+    if (fault.times == 0u || index != fault.index)
+        return;
+    if (fault.skip != 0u) {
+        fault.skip--;
+        return;
+    }
+    fault.times--;
+    *(fault.kind == FAULT_CRC ? &c->fault.rsp_crc_cmd : &c->fault.silent_cmd) = 0;
+}
+
+void mmc_fault_on(uint8_t index, int kind, uint32_t skip, uint32_t times)
+{
+    fault.index = index;
+    fault.kind = kind;
+    fault.skip = skip;
+    fault.times = times;
+}
+
+/* ---- the device and the chip ---- */
+static void new_card(void *arg)
+{
+    emmc_card_fixture(&mmc_card, *(const char *)arg, pool, sizeof pool / EMMC_CHUNK_BYTES);
+    mmc_card.env = &kw_sim_host_env;
+    mmc_card.hook = hook;
+}
+
+static void cycle(void *arg)
+{
+    (void)arg;
+    emmc_card_power_cycle(&mmc_card, kw_sim_host_env.now_us(kw_sim_host_env.host));
+}
+
+void mmc_power_cycle(void) { kw_sim_bus_call(cycle, NULL); }
+
+int mmc_clean(void)
+{
+    int clean = kw_sim_violations == 0u && kw_sim_dma_live() == 0u && emmc_card_violations(&mmc_card) == 0u;
+
+    if (!clean)
+        printf("  violation: %s | %s\n", kw_sim_last_violation(), mmc_card.what != NULL ? mmc_card.what : "none of the device");
+    return clean;
+}
+
+void mmc_power_on(char part)
+{
+    static const struct kw_device *const hosts[] = { HOST, NO_CARD };
+    uint32_t i;
+
+    CHECK(mmc_clean());
+    kw_sim_violations = 0;
+    mmc_fault_on(0, 0, 0, 0);
+    for (i = 0; i < 2u; i++)
+        memset(hosts[i]->state, 0, sizeof *hosts[i]->state);
+    kw_sim_bus_call(new_card, &part);
+    mmc_hw_power_on();
+}
+
+int mmc_probe(void)
+{
+    int failed = kw_dev_init(1);
+
+    good_hz = H->actual_hz;
+    return failed;
+}
+
+uint32_t mmc_start(char part)
+{
+    mmc_power_on(part);
+    CHECK(mmc_probe() == 0);
+    emmc_card_log_clear(&mmc_card);
+    return kw_dev_state(HOST);
+}
+
+uint32_t mmc_reattach(void)
+{
+    CHECK(kw_pm_suspend() == KW_OK);
+    emmc_card_log_clear(&mmc_card);
+    (void)kw_pm_resume();
+    good_hz = H->actual_hz;
+    return kw_dev_state(HOST);
+}
+
+int mmc_sound(void)
+{
+    static const uint8_t lines[3] = { 1, 4, 8 };
+    const struct kw_emmc_card *k = &H->card;
+    int modes = k->width == lines[mmc_card.ext_csd[183] % 3u] && k->timing == (mmc_card.ext_csd[185] & 15u) &&
+                mmc_card.width == k->width && mmc_card.hs == k->timing && k->power_class == mmc_card.ext_csd[187];
+    int sound = k->state == KW_EMMC_ST_READY && k->fails == 0u && !mmc_card.busy && mmc_card.state == EMMC_TRAN &&
+                !(mmc_card.ext_csd[179] & 7u) && modes && H->actual_hz == good_hz && mmc_card.hz == good_hz &&
+                H->lock.owner == NULL && mmc_clean();
+
+    if (!sound)
+        printf("  card state %u, fails %u; device: state %u, busy %u, area %u, width %u, timing %u, %u Hz; host %u Hz\n", k->state,
+               k->fails, mmc_card.state, mmc_card.busy, mmc_card.ext_csd[179] & 7u, mmc_card.width, mmc_card.hs, mmc_card.hz,
+               H->actual_hz);
+    return sound;
+}
+
+/* ---- log ---- */
+#define TEXT (EMMC_LOG_MAX * 24u)
+
+int mmc_logged(const char *want)
+{
+    static char text[TEXT], asked[TEXT];
+    const struct emmc_card_event *bus = NULL;
+    static struct emmc_card_event log[EMMC_LOG_MAX];
+    int resets = strchr(want, 'R') != NULL;
+    size_t at = 0;
+    char *end;
+    uint32_t i, n = 0;
+    int same;
+
+    for (; *want != 0 && at < TEXT - 24u; ) {
+        if (*want == 'B' && (at == 0u || asked[at - 1u] == ' ')) {
+            uint32_t hz = (uint32_t)strtoul(want + 1, &end, 10);
+
+            at += (size_t)snprintf(asked + at, TEXT - at, "B%u", hz != 0u ? mmc_hw_hz(hz) : 0u);
+            want = end;
+        } else {
+            asked[at++] = *want++;
+        }
+    }
+    asked[at] = 0;
+    at = 0;
+    text[0] = 0;
+    for (i = 0; i < mmc_card.nlog && i < EMMC_LOG_MAX; i++) {
+        if (mmc_card.log[i].what == EMMC_EV_RST_N && !resets)
+            continue;
+        if (n != 0u && log[n - 1u].what == EMMC_EV_BUS && mmc_card.log[i].what == EMMC_EV_BUS)
+            n--;                                        /* only what the next command meets */
+        log[n++] = mmc_card.log[i];
+    }
+    for (i = 0; i < n; i++) {
+        const struct emmc_card_event *e = &log[i];
+        const char *space = at != 0u ? " " : "";
+
+        if (e->what < 64u) {
+            at += (size_t)snprintf(text + at, TEXT - at, "%s%u:%X", space, e->what, e->arg);
+        } else if (e->what == EMMC_EV_RST_N) {
+            at += (size_t)snprintf(text + at, TEXT - at, "%sR", space);
+        } else if (e->what == EMMC_EV_POWER) {
+            at += (size_t)snprintf(text + at, TEXT - at, "%sP", space);
+        } else {
+            if (e->hz == 0u)
+                at += (size_t)snprintf(text + at, TEXT - at, "%sB0", space);
+            else if (bus == NULL || bus->hz != e->hz || bus->width != e->width || bus->hs != e->hs)
+                at += (size_t)snprintf(text + at, TEXT - at, "%sB%u/%u/%u", space, e->hz, e->width, e->hs);
+            bus = e;
+        }
+    }
+    same = mmc_card.nlog <= EMMC_LOG_MAX && strcmp(text, asked) == 0;
+    if (!same)
+        printf("  want %s\n  got  %s\n", asked, text);
+    emmc_card_log_clear(&mmc_card);
+    return same;
+}
+
+uint32_t mmc_count(uint8_t command, uint32_t arg)
+{
+    uint32_t i, n = 0;
+
+    for (i = 0; i < mmc_card.nlog && i < EMMC_LOG_MAX; i++)
+        n += mmc_card.log[i].what == command && mmc_card.log[i].arg == arg;
+    return n;
+}
+
+/* ---- data ---- */
+static uint8_t byte_of(uint32_t seed, uint32_t block, uint32_t i)
+{
+    uint32_t x = (seed + block) * 2654435761u ^ i * 40503u;
+
+    return (uint8_t)(x >> 11 ^ x >> 3);
+}
+
+static void fill_one(uint8_t *p, uint32_t seed, uint32_t block)
+{
+    uint32_t i;
+
+    for (i = 0; i < 512u; i++)
+        p[i] = byte_of(seed, block, i);
+}
+
+void mmc_fill(uint8_t *buf, uint32_t blocks, uint32_t seed)
+{
+    uint32_t b;
+
+    for (b = 0; b < blocks; b++)
+        fill_one(buf + b * 512u, seed, b);
+}
+
+int mmc_same(const uint8_t *buf, uint32_t blocks, uint32_t seed)
+{
+    uint8_t one[512];
+    uint32_t b;
+
+    for (b = 0; b < blocks; b++) {
+        fill_one(one, seed, b);
+        if (memcmp(one, buf + b * 512u, sizeof one) != 0)
+            return 0;
+    }
+    return 1;
+}
+
+void mmc_put(uint32_t area, uint32_t block, uint32_t blocks, uint32_t seed)
+{
+    uint8_t one[512];
+    uint32_t b;
+
+    for (b = 0; b < blocks; b++) {
+        fill_one(one, seed, b);
+        emmc_card_poke(&mmc_card, area, block + b, one);
+    }
+}
+
+int mmc_holds(uint32_t area, uint32_t block, uint32_t blocks, uint32_t seed)
+{
+    uint8_t one[512], got[512];
+    uint32_t b;
+
+    for (b = 0; b < blocks; b++) {
+        fill_one(one, seed, b);
+        emmc_card_peek(&mmc_card, area, block + b, got);
+        if (memcmp(one, got, sizeof one) != 0)
+            return 0;
+    }
+    return 1;
+}
+
+/* ---- running ---- */
+void mmc_run(const struct kw_test *tests, unsigned n)
+{
+    unsigned i;
+
+    printf("\n");
+    for (i = 0; i < n; i++) {
+        int before = kw_test_failures;
+
+        printf("  %-26s", tests[i].name);
+        fflush(stdout);
+        tests[i].fn();
+        CHECK(mmc_clean());
+        if (kw_test_failures == before)
+            printf("ok\n");
+        else
+            printf("  %-26sFAILED\n", tests[i].name);
+        fflush(stdout);
+    }
+    printf("%-28s", "");
+}
+
+KW_TESTS_BEGIN
+#if MMC_WITH_FS != 2
+    KW_TEST(emmc_core)
+    KW_TEST(emmc_errors)
+    KW_TEST(emmc_pm)
+#endif
+#if MMC_WITH_FS
+    KW_TEST(emmc_fs)
+#endif
+KW_TESTS_END
+
+#if MMC_STAND_IN
+#include "kw_stub_kernel.h"
+
+int kw_test_checks, kw_test_failures;
+
+void kw_test_fail(const char *file, int line, const char *condition)
+{
+    kw_test_failures++;
+    printf("  FAIL %s:%d: %s\n", file, line, condition);
+    fflush(stdout);
+}
+
+int main(void)
+{
+    unsigned i;
+
+    kw_sim_bus_reset();
+    kw_stub_reset();
+    mmc_hw_map();
+    CHECK(kw_dev_init(0) == 0);
+    kw_stub_start();
+    for (i = 0; i < kw_ntests; i++) {
+        printf("%s", kw_tests[i].name);
+        kw_tests[i].fn();
+    }
+    CHECK(mmc_clean());
+    printf("\n%d cores, %d checks, %d failures\n", NCORES, kw_test_checks, kw_test_failures);
+    return kw_test_failures != 0;
+}
+#else
+const void *kw_mod_base(const void *addr);
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
+
+void kw_test_boot(void)
+{
+    kw_sim_bus_reset();
+    mmc_hw_map();
+    CHECK(kw_dev_init(0) == 0);
+}
+#endif
