@@ -169,6 +169,35 @@ class Size(ToolTest):
             self.assertEqual(found, objects)
         self.expect(self.check(image(), more=('--map', self.write('x.map', 'no map'))), 2, 'x.map: not a GNU ld map file')
 
+    def test_drivers(self):
+        """Bytes per source of a driver: a column for each set of images, the largest image counts."""
+        self.expect(self.check(image(), more=('--map', self.write('x.map', self.map()))), 0)
+        with open(self.path('size.json')) as f:
+            size = json.load(f)
+        row = dict.fromkeys(kwsize.CATEGORIES, 0)
+        for name, objects in (('one', {'uart.c.obj': (100, 20), 'main.c.obj': (900, 0)}), ('two', {'uart.c.obj': (130, 0), 'kw_emmc.c.obj': (7, 1)}),
+                              ('three', {'uart.c.obj': (50, 0)})):
+            size['objects'] = [{**row, 'object': o, 'code': code, 'rodata': rodata} for o, (code, rodata) in objects.items()]
+            self.write(name + '.json', json.dumps(size))
+        for path in ('drivers/serial/uart.c', 'drivers/serial/unused.c', 'subsys/emmc/kw_emmc.c', 'kernel/main.c'):
+            self.write('tree/' + path, '')
+        args = ('kwsize.py', 'drivers', '--root', self.path('tree'), '--column', 'a b', self.path('one.json'), self.path('two.json'),
+                '--column', 'c', self.path('three.json'))
+        r = self.run_tool(*args)
+        self.expect(r, 0)
+        self.assertEqual([line.split() for line in r.stdout.splitlines()],
+                         [['class', 'source', 'a', 'b', 'c'], ['serial', 'uart.c', '130', '50'], ['subsys/emmc', 'kw_emmc.c', '8', '-']])
+        self.expect(self.run_tool(*args, '--md', '-o', self.path('d.md')), 0)
+        with open(self.path('d.md')) as f:
+            self.assertIn('\n| serial | uart.c | 130 | 50 |\n', f.read())
+        self.expect(self.run_tool(*args[:4], '--column', 'nothing'), 2, 'expected a size.json')
+        self.write('tree/drivers/spi/uart.c', '')
+        self.expect(self.run_tool(*args), 2, 'uart.c: .*has the same name')
+        self.expect(self.run_tool('kwsize.py', 'drivers', '--root', self.path('nowhere'), '--column', 'a', self.path('one.json')), 2, 'no sources')
+        size['objects'] = 'link-time optimisation'
+        self.write('one.json', json.dumps({k: v for k, v in size.items() if k != 'objects'}))
+        self.expect(self.run_tool('kwsize.py', 'drivers', '--root', self.path('tree'), '--column', 'a', self.path('one.json')), 2)
+
     def test_module_suggest_report(self):
         kwm = bytearray(60)
         kwm[0:4] = b'KW\x02\x03'
@@ -217,9 +246,10 @@ class Size(ToolTest):
         load, ram = re.search(r'\| (\d+) / 114688 \| (\d+) / 65472', good).groups()
         for old, new, status, text in (
                 (f'| {load} / 114688', f'| {int(load) + 5} / 114688', 0, ''),                      # another compiler
-                (f'| {load} / 114688', '| 1 / 114688', 1, rf'b app: load or file {load}, ram {ram}; the table says 1 and {ram}'),
-                (f'| {ram} / 65472', f'| {2 * int(ram)} / 65472', 1, 'b app: load or file'),
-                ('| b (placeholder) | m | 60 |', '| b (placeholder) | m | 90 |', 1, 'b m: load or file 60'),
+                (f'| {load} / 114688', '| 1 / 114688', 1, rf'b app: load is {load}, the table says 1 kwsize'),
+                (f'| {ram} / 65472', f'| {2 * int(ram)} / 65472', 1, f'b app: ram is {ram}, the table says {2 * int(ram)}'),
+                ('| b (placeholder) | m | 60 |', '| b (placeholder) | m | 200 |', 1, 'b m: file is 60, the table says 200'),
+                ('| app | ', '| app | 9', 1, 'b app: code is'),
                 ('| b (placeholder) | m |', '| b (placeholder) | n |', 1, 'b m: is not in the table .* b n: is in the table and was not built .* build the target doc-sizes'),
                 ('| b (placeholder) | m |', '| other | m |', 1, 'b m: is not in the table'),
                 ('| b (placeholder) | m | 60 |', '| b (placeholder) | m | sixty |', 2, 'not a table of kwsize.py report --md')):

@@ -8,7 +8,7 @@ uint32_t clockless;
 static void watch(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
 {
     (void)arg; (void)width; (void)value; (void)is_write;
-    if (addr - KW_DT_I2C0_REG_BASE < KW_DT_I2C0_REG_SIZE && simclk_on[0] <= 0)
+    if (addr - KW_DT_I2C0_REG_BASE < KW_DT_I2C0_REG_SIZE && simclk_on[BUS_CLOCK] <= 0)
         clockless++;
 }
 

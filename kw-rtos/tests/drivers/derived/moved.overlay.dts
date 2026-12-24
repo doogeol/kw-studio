@@ -1,0 +1,46 @@
+/* A derived chip: UART, I2C controller, timer and clock controller at other addresses, on other lines, with other clocks. */
+/delete-node/ &uart0;
+/delete-node/ &i2c0;
+/delete-node/ &tim0;
+
+&clkc {
+	/delete-node/ clock@2;
+
+	clock@9 {				/* i2c0 now: another number, another register */
+		reg = <9>;
+		kw,parent = <0>;
+		kw,gate-reg = <0x18>;
+		kw,gate-bit = <30>;
+	};
+	clock@3 {				/* tim0: the bit has moved */
+		kw,gate-bit = <17>;
+	};
+};
+
+&bus {
+	uart0: serial@19000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x19000 0x10>;
+		interrupts = <33 2>;
+		clocks = <&clkc 6>;
+		current-speed = <1000000>;
+	};
+
+	i2c0: i2c@12000 {
+		compatible = "kw,placeholder-i2c";
+		reg = <0x12000 0x100>;
+		interrupts = <21 1>;
+		clocks = <&clkc 9>;
+		clock-frequency = <400000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	tim0: timer@13000 {
+		compatible = "kw,placeholder-timer";
+		reg = <0x13000 0x20>;
+		interrupts = <40 1>;
+		clocks = <&clkc 3>;
+		kw,prescale = <8>;
+	};
+};

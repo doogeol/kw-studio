@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <kw/drivers/i2c.h>
+#include <kw/dtcfg/xi2c.h>
 #include "devicetree_generated.h"
 #include "i2c/xi2c.h"
 #include "i2c_regdev_model.h"
@@ -25,6 +26,7 @@ extern int checks, failures;
 #endif
 
 #define BUS     (&kw_dev_i2c0)
+#define BUS_CLOCK (((const struct xi2c_cfg *)kw_dev_i2c0.cfg)->res.clk.id)    /* its clock at the controller of simclk.c */
 #define ADDR    0x2Du                                       /* the chip on the bus, which is also the device pmic */
 #define OWN     0x42u                                       /* address of the target role */
 

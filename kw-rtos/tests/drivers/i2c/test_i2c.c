@@ -44,7 +44,7 @@ static void test_time(void)
 
     /* before the kernel runs every wait polls: the time on the wires and a microsecond per command, no more */
     world_reset(1);
-    CHECK(simclk_on[0] == 1);
+    CHECK(simclk_on[BUS_CLOCK] == 1);
     t0 = kw_sim_time_us();
     CHECK(kw_i2c_write(BUS, ADDR, "\x10\x01", 2) == KW_OK);
     CHECK(kw_sim_time_us() - t0 >= 290u && kw_sim_time_us() - t0 <= 300u);
@@ -222,18 +222,18 @@ static void test_life(void)
     CHECK(kw_pm_resume() >= 1 && kw_dev_state(BUS) == KW_DEV_FAILED && kw_dev_error(BUS) == KW_ETIMEOUT);
     CHECK(kw_i2c_read(BUS, ADDR, b, 1) == KW_ENODEV);
     BUS->drv->remove(BUS);                        /* also behind a failed resume(): nothing to stop */
-    CHECK(simclk_on[0] == 0 && clockless == 0u);
+    CHECK(simclk_on[BUS_CLOCK] == 0 && clockless == 0u);
 
     /* nothing answers at the address: absent, and the clock is off again */
     world_reset(0);
     CHECK(kw_pm_suspend() == KW_OK);
     xi2c_model_kill(&hw);
-    CHECK(kw_pm_resume() >= 1 && kw_dev_error(BUS) == KW_ENODEV && simclk_on[0] == 0 && clockless == 0u);
+    CHECK(kw_pm_resume() >= 1 && kw_dev_error(BUS) == KW_ENODEV && simclk_on[BUS_CLOCK] == 0 && clockless == 0u);
 
     /* remove() of a device that works */
     world_reset(0);
     BUS->drv->remove(BUS);
-    CHECK(simclk_on[0] == 0 && clockless == 0u && kw_regfile_get(&hw.regs, XI2C_CTRL) == 0u);
+    CHECK(simclk_on[BUS_CLOCK] == 0 && clockless == 0u && kw_regfile_get(&hw.regs, XI2C_CTRL) == 0u);
     CHECK(kw_sim_violations == 0u);
 }
 

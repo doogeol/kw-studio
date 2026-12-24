@@ -145,7 +145,7 @@ static void test_suspend_under_load(void)
     spawn("load1", load, NULL, 12, KW_CORE(NCORES - 1));
     for (i = 0; i < 40; i++) {
         (void)kw_thread_sleep(3);
-        CHECK(kw_pm_suspend() == KW_OK && simclk_on[0] == 0);
+        CHECK(kw_pm_suspend() == KW_OK && simclk_on[BUS_CLOCK] == 0);
         (void)kw_thread_sleep(2);
         CHECK(kw_pm_resume() == 0);
     }

@@ -1,0 +1,2 @@
+/* The devices for tests/emu/kernel/run_drv.py. */
+#include "devices.dtsi"

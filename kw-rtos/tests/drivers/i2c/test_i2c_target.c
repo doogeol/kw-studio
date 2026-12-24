@@ -502,12 +502,12 @@ static void test_power(void)
 
     /* asleep: the address asks for the system, the clock is held until the controller is back, and nothing is lost */
     script_reset();
-    CHECK(kw_pm_suspend() == KW_OK && simclk_on[0] == 0 && hw.wake == 0u);
+    CHECK(kw_pm_suspend() == KW_OK && simclk_on[BUS_CLOCK] == 0 && hw.wake == 0u);
     CHECK(kw_i2c_write(BUS, ADDR, "\x10", 1) == KW_ENODEV);
     other_begin(XI2C_EXT_START, A1 << 1 | 1u);
     bench_pass_ms(100);
     CHECK(hw.wake == 1u && hw.ext != XI2C_EXT_NONE && S1.log[0] == '\0');
-    CHECK(kw_pm_resume() == 0 && other_wait() == 1 && hw.wake == 0u && simclk_on[0] == 1);
+    CHECK(kw_pm_resume() == 0 && other_wait() == 1 && hw.wake == 0u && simclk_on[BUS_CLOCK] == 1);
     in[0] = (uint8_t)other_read(0);
     other_stop();
     CHECK(in[0] == 0xD0 && strcmp(S1.log, "RP") == 0);

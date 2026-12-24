@@ -17,6 +17,7 @@ kw_mod_load_begin       # memset() of a kw_mod_loader_t
 path_call               # tests/target/paths: where the runner finds the measured call
 run_irq_lock            # the measured calls of the same program, on several cores
 run_self
+path_wait_serial        # the same program: prepares a measurement, for its module, too
 
 # Callbacks: reached through a pointer to a function of another type.
 dwork_expired           # timer callback of a delayed work item
@@ -54,3 +55,20 @@ kw_watchdog_driver_register # as in class i2c
 kw_wdt_start            # real copy for modules, as kw_block_read; the next two likewise
 kw_wdt_feed
 kw_wdt_set_timeout
+xwdt_time_left          # operation of the driver: names the register for the function that all queries share
+
+# Class serial.
+kw_serial_rx_avail      # the ring is in the data of a driver, which a consumer does not see
+xuart_remove            # as in class i2c
+
+# Class spi and its controllers.
+kw_spi_unlock           # as kw_i2c_unlock, and the next one as kw_i2c_bus_unlock
+kw_spi_bus_unlock
+xspi_remove             # as in class i2c; the next one likewise
+xqspi_remove
+
+# Class flash.
+kw_flash_read           # real copy for modules, as kw_block_read; the next two likewise
+kw_flash_geometry
+kw_flash_info
+spi_nor_remove          # as in class i2c

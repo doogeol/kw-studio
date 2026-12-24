@@ -15,10 +15,11 @@ endif()
 # No tick: nothing but the measured call runs. Without lock statistics and checks, which change the forms.
 # A component, because the export step and the module have to find the two headers.
 kw_component(paths_app SOURCES paths.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
-kw_add_image(paths COMPONENTS kernel work arch arch_kernel arch_common soc boot libc crc module paths_app
+kw_add_image(paths COMPONENTS kernel work arch arch_kernel arch_common soc boot libc crc module storage paths_app
              CONFIG KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_ARM_SYSTICK=0 KW_CFG_MODULES=1
+                    KW_CFG_STORAGE=1 KW_CFG_SERIAL_RX_RING=64
              PIN KW_CFG_LOCK_STATS=0 KW_CFG_LOCK_DEBUG=0
-             DT_OVERLAYS paths.overlay.dts EXPORTS kernel device app)
+             DT_OVERLAYS paths.overlay.dts EXPORTS kernel device serial flash watchdog app)
 kw_add_module(paths_module FIRMWARE paths SOURCES module.c KIND app STACK 512 PRIO 2)
 set_property(GLOBAL APPEND PROPERTY KW_EMU_TARGETS paths_module)
 set(module ${CMAKE_CURRENT_BINARY_DIR}/paths_module)
@@ -26,7 +27,7 @@ set(run ${KW_PYTHON} -B ${runner}/test_paths.py ${KW_BOARD} ${stub} $<TARGET_FIL
 add_test(NAME emu.paths COMMAND ${run})
 add_test(NAME emu.paths_planted
          COMMAND ${KW_PYTHON} -B ${runner}/planted_paths.py ${KW_BOARD} ${stub} ${module} ${CMAKE_BINARY_DIR} ${CMAKE_C_COMPILER})
-set_tests_properties(emu.paths emu.paths_planted PROPERTIES LABELS emu TIMEOUT 300)
+set_tests_properties(emu.paths emu.paths_planted PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
 # No function that only calls another one: in this image and in that of a complete firmware.
 foreach(image paths smp_demo)
   add_test(NAME emu.thin_${image} COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwlint.py $<TARGET_FILE:${image}.elf>

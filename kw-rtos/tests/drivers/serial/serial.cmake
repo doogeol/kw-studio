@@ -8,6 +8,8 @@ set(serial
 kw_add_host_test(drv_serial       VARIANTS c01 c04 ${serial})
 kw_add_host_test(drv_serial_rings VARIANTS c01 c04 ${serial} CONFIG KW_CFG_SERIAL_RX_RING=64 KW_CFG_SERIAL_TX_RING=16)
 kw_add_host_test(drv_serial_tx2   VARIANTS c01 c04 ${serial} CONFIG KW_CFG_SERIAL_TX_RING=2)
+# On a derived chip whose ports lie elsewhere.
+kw_add_host_test(drv_serial_moved_suite VARIANTS c01 ${serial} ${KW_ROOT}/tests/drivers/derived/moved_serial.overlay.dts)
 kw_add_host_test(drv_serial_tx4   VARIANTS c04     ${serial} CONFIG KW_CFG_SERIAL_RX_RING=16 KW_CFG_SERIAL_TX_RING=4)
 
 # The two paths of the class that wait, in every interleaving: a model, with its own planted mistakes.

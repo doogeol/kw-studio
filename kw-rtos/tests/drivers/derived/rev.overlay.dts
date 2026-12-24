@@ -1,0 +1,8 @@
+/* A later revision of the chip: the transmitter of its UARTs has an erratum, and the devicetree says so. */
+&uart0 {
+	kw,erratum-tx-stall;
+};
+
+&uart1 {
+	kw,erratum-tx-stall;
+};

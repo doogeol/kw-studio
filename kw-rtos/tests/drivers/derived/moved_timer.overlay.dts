@@ -1,0 +1,23 @@
+/* timer.overlay.dts on a derived chip: the timer at another address, on another interrupt line, with another clock number, whose
+ * gate is another bit of another register. */
+/delete-node/ &tm0;
+
+&clkc {
+	/delete-node/ clock@1;
+
+	clock@6 {
+		reg = <6>;
+		kw,gate-reg = <0x1c>;
+		kw,gate-bit = <31>;
+	};
+};
+
+&bus {
+	tm0: timer@1c000 {
+		compatible = "kw,placeholder-timer";
+		reg = <0x1c000 0x20>;
+		interrupts = <35 1>;
+		clocks = <&clkc 6>;
+		kw,prescale = <2>;
+	};
+};

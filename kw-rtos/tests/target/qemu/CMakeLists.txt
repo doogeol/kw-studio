@@ -243,6 +243,7 @@ endif()
 
 # ---- drivers of controllers that these machines do not have: built for this CPU, linted and measured, run by nobody
 add_subdirectory(../dma250 dma250)
+add_subdirectory(../dma dma)
 
 # ---- planted defects: the programs above must find them
 if(KW_QEMU_ARM)

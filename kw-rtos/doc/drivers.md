@@ -1,17 +1,22 @@
-# 드라이버 작성 안내서
+# 드라이버 안내서: 쓰기와 만들기
 
-kw-rtos에 장치 드라이버를 새로 쓰거나 고치는 사람을 위한 문서다. 함수 하나하나의 자세한 계약(인자, 반환값, 부를 수 있는 곳)은 헤더의 주석에 있다. 이 문서는 전체 구조, 지켜야 할 규칙과 그 이유, 처음부터 끝까지 이어지는 예제 하나를 다룬다.
+장치를 쓰는 사람은 [클래스를 쓰는 법](#클래스를-쓰는-법)만 읽으면 된다. 나머지는 장치 드라이버를 새로 쓰거나 고치는 사람을 위한 것이다. 함수 하나하나의 자세한 계약(인자, 반환값, 부를 수 있는 곳)은 헤더의 주석에 있다. 이 문서는 전체 구조, 지켜야 할 규칙과 그 이유, 처음부터 끝까지 이어지는 예제 하나를 다룬다.
 
 - [구조](#구조)
+- [클래스를 쓰는 법](#클래스를-쓰는-법)
 - [헤더](#헤더)
 - [장치의 일생](#장치의-일생)
 - [규칙](#규칙)
 - [클래스의 틀](#클래스의-틀)
 - [완전한 예제](#완전한-예제)
+- [버스 위의 장치](#버스-위의-장치)
+- [I2C 타깃](#i2c-타깃)
 - [기다리기와 잠금](#기다리기와-잠금)
 - [DMA 버퍼](#dma-버퍼)
 - [DMA 컨트롤러를 쓰는 드라이버](#dma-컨트롤러를-쓰는-드라이버)
 - [모듈로 싣는 드라이버](#모듈로-싣는-드라이버)
+- [파생 칩과 보드](#파생-칩과-보드)
+- [호스트에서 시험하기](#호스트에서-시험하기)
 - [자주 하는 실수](#자주-하는-실수)
 
 ## 구조
@@ -33,6 +38,185 @@ struct kw_device  --api-->  struct kw_<class>_ops <driver>_api      클래스의
 - **드라이버 코어**(`drivers/core/`)는 정해진 순서로 장치를 켜고, 인터럽트 선을 켜고 끄고, 절전과 모듈 드라이버의 등록을 맡는다.
 
 `KW_CFG_DRIVER_MODEL=0`은 드라이버가 없는 작은 펌웨어를 위한 스위치다. 그러면 드라이버 코어, 장치, `kw_drv_wait()`가 모두 빠진다. 드라이버와 클래스 헤더의 형태는 하나뿐이고, 이 옵션에 맞춘 다른 형태는 없다.
+
+## 클래스를 쓰는 법
+
+애플리케이션, 서브시스템, 다른 드라이버가 장치를 쓰는 길이다. 드라이버를 쓸 사람만 있다면 [헤더](#헤더)로 넘어가도 된다.
+
+**장치 고르기.** 펌웨어 안에서는 `KW_DT_ALIAS_NOR0`, `KW_DT_CONSOLE`, `&kw_dev_uart1` 같은 상수를 쓴다. 이름이 틀리면 링크가 실패하므로 `NULL`을 볼 일이 없다. 모듈은 `kw_dev_find_class("nor0", KW_CLASS_FLASH)`로 찾는다. 드라이버도 모듈일 수 있는 장치라면 쓰기 전에 `kw_dev_get()`, 다 쓰고 `kw_dev_put()`을 부른다.
+
+**결과.** 모든 함수가 성공이면 `KW_OK`나 개수, 실패면 음수를 돌려준다. `KW_ENODEV`는 "준비되지 않았다"이다. 아직 `kw_dev_init()` 앞이거나, `probe`가 실패했거나, 절전 중이다. 준비되지 않은 장치를 불러도 멈추거나 폴트가 나지는 않는다.
+
+| 클래스 | 헤더 | 쓰는 함수 | 부를 수 있는 곳 | 한 번에 지켜지는 단위 |
+|--------|------|-----------|-----------------|----------------------|
+| clock | `kw/drivers/clock.h` | `kw_clk_enable()`, `kw_clk_disable()`, `kw_clk_get_rate()`, `kw_clk_set_rate()`. 켜고 끄는 것은 드라이버의 일이다 | any | 호출 하나. 켠 수를 센다 |
+| serial | `kw/drivers/serial.h`, 콘솔은 `kw/console.h`, 형식 있는 글자는 `kw/fmt.h` | `kw_serial_read()`, `kw_serial_write()`, `kw_serial_write_atomic()`, `kw_printf()` | 읽기: thread. 쓰기: any | `kw_serial_write()`는 16바이트. 줄 전체는 `kw_serial_write_atomic()`과 `kw_printf()` |
+| i2c | `kw/drivers/i2c.h` | `kw_i2c_write_read()`, `kw_i2c_write()`, `kw_i2c_read()`, `kw_i2c_transfer()`, `kw_i2c_lock()` | thread, boot | 전송 하나(START부터 STOP). 여럿은 `kw_i2c_lock()` |
+| spi | `kw/drivers/spi.h` | `kw_spi_transfer()`, `kw_spi_lock()`, `kw_spi_transfer_held()` | thread, boot | 칩 선택 한 번. 여럿은 `kw_spi_lock()` |
+| spmi | `kw/drivers/spmi.h` | `kw_spmi_read()`, `kw_spmi_write()`, `kw_spmi_update()` | thread, boot | 호출 하나. `update`는 읽기와 쓰기를 함께 |
+| flash | `kw/drivers/flash.h` ([설명](spi-flash.md)) | `kw_flash_read()`, `kw_flash_write()`, `kw_flash_erase()` | thread, boot | 읽기는 호출 하나. 긴 쓰기와 지우기는 조각(4 KiB) 사이에 버스를 놓는다 |
+| block | `kw/drivers/block.h` ([설명](storage.md)) | `kw_block_read()`, `kw_block_write()` | thread, boot | 없다. 부르는 쪽이 잠근다 |
+| mmc | `kw/emmc.h` ([설명](drivers/mmc.md)) | `kw_emmc_read()`, `kw_emmc_write()`, `kw_emmc_sync()` | thread | 호출 하나 |
+| timer | `kw/drivers/timer.h` | `kw_hwtimer_read()`, `kw_hwtimer_set_alarm()`, `kw_hwtimer_set_periodic()`, `kw_hwtimer_cancel_alarm()` | any. 취소는 thread, boot, 자기 콜백 | 호출 하나. 알람은 타이머마다 하나 |
+| watchdog | `kw/drivers/watchdog.h` | `kw_wdt_start()`, `kw_wdt_feed()`, 먹이는 스레드 `kw_wdt_service_start()` | `feed`: any | 호출 하나 |
+| dma | `kw/drivers/dma.h` | 드라이버만 쓴다: [DMA 컨트롤러를 쓰는 드라이버](#dma-컨트롤러를-쓰는-드라이버) | - | - |
+
+파티션이나 파일이 필요하면 flash, block, mmc를 직접 부르지 말고 `kw/storage.h`나 `kw/kw_fs.h`를 쓴다. 어느 저장 장치인지 몰라도 된다.
+
+각 클래스의 가장 흔한 쓰임이다. 이 파일은 시험에서 모든 CPU용으로 컴파일된다.
+
+<!-- file: app/use_classes.c -->
+```c
+/* The most common use of each class. Every function: a thread that may wait; KW_OK or a negative code. */
+#include <kw/device.h>
+#include <kw/drivers/flash.h>
+#include <kw/drivers/i2c.h>
+#include <kw/drivers/serial.h>
+#include <kw/drivers/spi.h>
+#include <kw/drivers/spmi.h>
+#include <kw/drivers/timer.h>
+#include <kw/drivers/watchdog.h>
+#include <kw/kw.h>
+#include "use_classes.h"
+
+/* serial: one line, up to 100 ms between two bytes. Returns its length. */
+int read_line(const struct kw_device *uart, char *line, uint32_t size)
+{
+    uint32_t n = 0;
+    int r;
+
+    while (n + 1u < size) {
+        r = kw_serial_read(uart, &line[n], 1, KW_MS(100));      /* 1 or more; 0 never comes */
+        if (r < 0)
+            return r;
+        if (line[n] == '\n')
+            break;
+        n++;
+    }
+    line[n] = 0;
+    return (int)n;
+}
+
+/* i2c: a register of 16 bits, high byte first. */
+int read_sensor(const struct kw_device *bus, uint16_t addr, uint8_t reg, uint16_t *value)
+{
+    uint8_t in[2];
+    int r = kw_i2c_write_read(bus, addr, &reg, 1, in, sizeof in);
+
+    if (r == KW_OK)
+        *value = (uint16_t)(in[0] << 8 | in[1]);
+    return r;                                                   /* KW_ENODEV: also "nobody answers at this address" */
+}
+
+/* spi: a command and its answer in one chip-select cycle. */
+int read_id(const struct kw_device *bus, uint8_t cs, uint8_t id[3])
+{
+    const struct kw_spi_config cfg = { .hz = 10000000u, .mode = KW_SPI_MODE_0, .bits = 8, .cs = cs };
+    const uint8_t command = 0x9Fu;
+    const struct kw_spi_buf bufs[] = { { .tx = &command, .len = 1 }, { .rx = id, .len = 3 } };
+
+    return kw_spi_transfer(bus, &cfg, bufs, 2);
+}
+
+/* spmi: two bits of a register; nobody else gets in between the read and the write. */
+int set_mode(const struct kw_device *bus, uint8_t sid, uint8_t mode)
+{
+    return kw_spmi_update(bus, sid, 0x0045u, 0x03u, mode);
+}
+
+/* flash: a sector is erased, then written. A power cut in between leaves it empty. */
+int replace_sector(const struct kw_device *flash, uint32_t off, const void *data, uint32_t len)
+{
+    int r = kw_flash_erase(flash, off, 4096u);
+
+    return r == KW_OK ? kw_flash_write(flash, off, data, len) : r;
+}
+
+/* timer: a semaphore after `us` microseconds, finer than the tick. */
+static void alarm(void *arg)
+{
+    (void)kw_sem_give((kw_sem_t *)arg);                         /* the interrupt handler of the timer */
+}
+
+int wait_us(const struct kw_device *timer, uint32_t us, kw_sem_t *sem)
+{
+    uint32_t now = kw_hwtimer_read(timer);
+    int r = kw_hwtimer_set_alarm(timer, now + kw_hwtimer_us_to_counts(timer, us), alarm, sem);
+
+    return r == KW_OK ? kw_sem_take(sem, KW_FOREVER) : r;
+}
+
+/* watchdog: started once, then fed from the loop whose life it proves. */
+int guard(const struct kw_device *wdt, int (*round)(void))
+{
+    int r = kw_wdt_set_timeout(wdt, 2000);
+
+    if (r == KW_OK)
+        r = kw_wdt_start(wdt);
+    while (r == KW_OK) {
+        r = round();
+        if (r == KW_OK)
+            r = kw_wdt_feed(wdt);
+    }
+    return r;                                                   /* nobody feeds any more: the chip resets */
+}
+```
+
+<!-- file: app/use_classes.h -->
+```c
+#ifndef USE_CLASSES_H
+#define USE_CLASSES_H
+
+#include <kw/device.h>
+#include <kw/kw.h>
+
+int read_line(const struct kw_device *uart, char *line, uint32_t size);
+int read_sensor(const struct kw_device *bus, uint16_t addr, uint8_t reg, uint16_t *value);
+int read_id(const struct kw_device *bus, uint8_t cs, uint8_t id[3]);
+int set_mode(const struct kw_device *bus, uint8_t sid, uint8_t mode);
+int replace_sector(const struct kw_device *flash, uint32_t off, const void *data, uint32_t len);
+int wait_us(const struct kw_device *timer, uint32_t us, kw_sem_t *sem);
+int guard(const struct kw_device *wdt, int (*round)(void));
+
+#endif /* USE_CLASSES_H */
+```
+
+### 두 스레드가 한 장치를 쓸 때
+
+돌아가는 예제가 `samples/two_users`다. 스레드 하나는 SPI 플래시에 기록을 쓰고, 다른 하나는 그것을 읽어 콘솔에 찍는다. 콘솔은 둘 다 쓴다.
+
+- **호출 하나는 드라이버가 지킨다.** 위 표의 "한 번에 지켜지는 단위" 안에서는 다른 스레드가 끼어들지 않는다. 지우기가 도는 동안 읽으러 온 스레드는 칩이 끝날 때까지 잠들어 기다린다. 스레드마다 따로 잠금을 둘 필요도, 누가 함께 쓰는지 알 필요도 없다.
+- **여러 호출이 한 덩어리면 쓰는 쪽이 지킨다.** 지운 뒤 쓰기 전의 자리는 0xFF이고, "가장 새 기록은 여기"라는 변수는 플래시보다 늦게 바뀐다. 드라이버는 이 관계를 모른다. 예제의 `log_lock`이 그것을 지킨다.
+- 버스에는 덩어리를 위한 잠금이 따로 있다. `kw_i2c_lock()`과 `kw_spi_lock()`은 같은 버스의 **다른 장치를 쓰는 스레드까지** 막는다. 쥐고 있는 동안 오래 자지 않는다. SPI에서는 쥔 동안 `kw_spi_transfer_held()`를 부르면 잠금을 다시 거치지 않는다.
+- 자기 잠금을 잡은 채로 드라이버를 부르는 것은 괜찮다. 반대로 드라이버가 부르는 콜백(수신, 알람, DMA 완료) 안에서는 뮤텍스를 잡을 수 없다. 세마포어나 메시지 큐로 스레드에 넘긴다.
+- 인터럽트를 막았거나 스핀락을 잡은 채로 기다리는 함수를 부르면 `KW_EISR`이다.
+
+**스택.** 부르는 스레드가 그 호출 아래에 쓰는 바이트다. 시험 `emu.drv_*`가 시뮬레이터에서 잰 값이고, 560을 넘으면 시험이 실패한다. 스레드를 바꿀 때 저장하는 레지스터가 들어 있다.
+
+| 호출 | Cortex-M0, 1코어 | Cortex-M0, 2코어 | Cortex-M3, 1코어 | Cortex-M3, 2코어 |
+|------|---:|---:|---:|---:|
+| `kw_dev_init(1)`, 플래시 칩 둘 | 508 | 516 | 404 | 404 |
+| 클록, UART, SPI의 함수 | 172 | 252 | 148 | 172 |
+| 플래시 지우기, 쓰기, 읽기 | 508 | 516 | 388 | 388 |
+
+eMMC는 더 쓴다([mmc.md](drivers/mmc.md)). `kw_printf()`는 320바이트다. 처리기는 스레드의 스택이 아니라 코어마다 하나인 처리기 스택을 쓴다.
+
+### 비용
+
+호출 하나의 사이클, 인터럽트를 막는 시간, 지나는 바이트, 함수 포인터와 잠금의 수는 [generated/paths.md](generated/paths.md)에 있고, 예산을 넘으면 시험 `emu.paths`가 실패한다. 드라이버와 클래스마다 차지하는 바이트는 [generated/drivers.md](generated/drivers.md)에 있다. 쓰지 않는 클래스와 드라이버는 0바이트다. 디바이스트리에 장치가 없으면 소스가 컴파일되지 않는다.
+
+### 모듈에서
+
+모듈은 묶음(`EXPORTS`) 단위로 허락된 함수만 부를 수 있다. 이름과 바이트는 [generated/exports.md](generated/exports.md)에 있다.
+
+| 묶음 | 누구에게 |
+|------|----------|
+| `device`, `serial`, `i2c`, `spi`, `spmi`, `flash`, `block`, `mmc`, `timer`, `watchdog`, `dma`, `storage` | 프로그램과 드라이버 |
+| `clock` | 프로그램과 드라이버. 속도를 읽는 함수뿐이다 |
+| `flash_prot`, `flash_sec`, `flash_cmd` | 쓰기 보호, 보안 레지스터, 임의의 명령. 믿는 모듈에만 연다 |
+| `<class>_drv` | 드라이버 모듈. `KW_CFG_DRIVER_MODULES=1`인 펌웨어에만 있다 |
+
+`clock_drv`를 내보내지 않는 펌웨어는 클록을 켜려는 프로그램을 싣기 전에 거절한다. 강제로 끝난 프로그램이 켜 둔 클록은 아무도 끄지 않기 때문이다. 묶음은 이미지에 그 클래스의 장치가 있을 때만 있다. 파생 보드에서 마지막 워치독을 없애면 `watchdog` 묶음도 없어지고, 그것을 쓰는 모듈은 `kwmod.py check`에서 걸린다.
 
 ## 헤더
 
@@ -838,6 +1022,33 @@ static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest)
 - 모듈은 장치 포인터를 `probe(dev)`나 `kw_dev_find_class()`에서만 얻는다.
 - 모듈이 쓸 수 있는 함수는 묶음 `device`와 `device_drv`다. 줄은 `drivers/core/*.c`의 함수 옆에 있다. `KW_API()`로 표를 읽는 코드는 모듈에 두지 않는다.
 
+## 파생 칩과 보드
+
+바탕과 거의 같은 칩이나 보드는 **다른 것만** 디바이스트리에 적는다. 드라이버의 C 소스는 한 줄도 바뀌지 않는다. 문법과 명령은 [디바이스트리 안내서](devicetree.md#파생-칩과-보드)에 있고, 여기서는 드라이버 쪽에서 본 것만 적는다.
+
+| 파생에서 달라진 것 | 적는 곳 | 드라이버가 할 일 |
+|--------------------|---------|------------------|
+| 주소, 인터럽트 선, 클록 번호 | 노드를 지우고 같은 라벨로 다시 | 없다. 모두 `cfg`에서 온다 |
+| 클록이 더 많거나 적다, 게이트 비트가 다르다 | `kw,reg-clocks` 노드의 자식 | 없다. 표가 따라간다. 지운 클록이 남의 부모면 `probe`가 `KW_EINVAL` |
+| 장치가 없어졌다 | `status = "disabled"`, 별명도 지운다 | 없다. 마지막 장치면 클래스 코드와 묶음까지 이미지에서 빠진다 |
+| 같은 클래스의 다른 IP가 하나 더 있다 | 새 노드와 그 드라이버 | 없다. 장치마다 자기 표로 간다 |
+| FIFO 깊이, 채널 수처럼 IP를 만들 때 정하는 값 | 하드웨어가 알려 주면 읽는다. 아니면 바인딩의 속성 | 상수로 적지 않는다 |
+| 이름만 다른 변형 | 바인딩에 `compatible`을 더하고 값은 `by-compatible` | `cfg`의 값을 쓴다 |
+| 실리콘 개정판의 결함 | 그 개정판의 `soc.dtsi`에 `<회사>,erratum-<이름>;` | 바인딩의 `flags`에 비트 하나, 코드에 `if (cfg->flags & ...)` 하나 |
+| 버퍼 크기, 선택 기능 | `KW_SOC_CONFIG`, `KW_BOARD_CONFIG`의 옵션 | 옵션으로 연산 표나 `cfg`의 배치를 바꾸지 않는다 |
+
+칩이나 보드의 이름을 묻는 코드는 어디에도 쓰지 않는다(규칙 13). 이름을 묻는 순간 다음 파생마다 소스를 고쳐야 한다.
+
+새 드라이버가 이것을 지키는지는 파생을 하나 만들어 같은 시험을 다시 돌려 보면 안다. 오버레이 하나와 CMake 한 줄이다.
+
+```cmake
+kw_add_host_test(drivers_timer_moved ${stub} ${KW_ROOT}/tests/drivers/derived/moved_timer.overlay.dts)
+```
+
+- 시험은 모델을 `KW_DT_<라벨>_REG_BASE`, `_IRQ`와 생성된 `cfg`의 값에 맞추어 놓는다. 주소나 번호를 시험에 적으면 이 줄은 통과하지 못한다.
+- `tests/drivers/derived/test_chip.c`는 다섯 클래스를 쓰는 애플리케이션 하나를 바탕 칩, 자리를 옮긴 칩, 작은 칩, 결함이 있는 개정판에서 고치지 않고 돌린다. 결함 속성을 빼면 실패하는 것도 확인한다.
+- 트리 안의 예: `soc/kwref_arm_s`와 `boards/ref_m3_s`(I2C가 옮겨 가고 UART 하나와 워치독이 없다), `soc/kwref_arm_r1`(결함이 있는 UART), `soc/kwref_arm_b`(다른 DMA 컨트롤러).
+
 ## 호스트에서 시험하기
 
 보드 `sim`에서는 `kw/reg.h`의 모든 접근이 가짜 레지스터 버스 `arch/sim/kw_sim_bus.h`로 간다. 버스는 인터럽트 컨트롤러, 지연 타이머, 장치가 보는 메모리도 겸한다. 같은 드라이버 소스를 고치지 않고 시험한다.
@@ -850,7 +1061,7 @@ static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest)
 
 `tests/drivers/core/`가 전체 예다: 디바이스트리 오버레이, 바인딩, 드라이버, 시험. 새 드라이버의 시험은 `tests/drivers/<class>/`에 두고, 거기에 `<드라이버>.cmake`를 더한다. 있는 `CMakeLists.txt`는 고치지 않는다.
 
-같은 모델과 드라이버를 Cortex-M3과 Cortex-M0의 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 컨트롤러 뒤의 카드처럼 레지스터가 없는 모델은 주소 없이 `attach()`하고, 컨트롤러를 붙일 때 `link=[카드]`로 넘긴다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다. 드라이버를 모듈로 싣고 커널 전체와 함께 돌리는 예는 `tests/target/drvmod/`와 `tests/emu/run_drvmod.py`다.
+같은 모델과 드라이버를 Cortex-M3과 Cortex-M0의 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 컨트롤러 뒤의 카드처럼 레지스터가 없는 모델은 주소 없이 `attach()`하고, 컨트롤러를 붙일 때 `link=[카드]`로 넘긴다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다. 커널 전체와 함께 돌리는 예는 `tests/target/drv/`와 `tests/emu/kernel/run_drv.py`이고, 드라이버를 모듈로 싣는 예는 `tests/target/drvmod/`와 `tests/emu/run_drvmod.py`다.
 
 ## 자주 하는 실수
 

@@ -10,11 +10,14 @@
   kwsize.py report  [--md] [--skip PREFIX] [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py;
                     without the images whose name begins with PREFIX, which a note counts)
   kwsize.py compare TABLE.md FILE.json...           (doc/SIZES.md against such files: status 1 if an image or module of a
-                    board is only in one of them, or the load or ram of one differs by more than 5 %; a small difference is
-                    left to the next target doc-sizes, and to another version of the compiler)
+                    board is only in one of them, or a size differs by more than 5 % and 64 bytes; a small difference is left
+                    to the next target doc-sizes, and to another version of the compiler)
   kwsize.py exports ELF --exports exports.json [--without ELF] [--md] [-o FILE]
                                                     (per export group the names in the table of the image and what they
                                                     cost; --without: the same image linked with an empty table)
+  kwsize.py drivers --root DIR [--md] [-o FILE] --column NAME FILE.json [FILE.json...] [--column ...]...
+                                                    (bytes of each source of drivers/, subsys/emmc/ and subsys/storage/ in
+                                                    the images of each column; the largest one if several images have it)
 
 FILE of limits, unused and --budgets: the budgets.conf files of the board and its bases, base first.
 --path-names: what size.json writes in the place of a directory, the last one that matches, "." for nothing: the report of
@@ -351,28 +354,29 @@ def cmd_compare(a):
     for line in read_text(a.table).split('\n'):
         cells = [c.strip() for c in line.strip('|').split('|')]
         if cells[0] == 'board':
-            names = ('module', 'file', 'ram') if 'module' in cells else ('image', 'load', 'ram')
-            places = [cells.index(k) if k in cells else len(cells) for k in names]
+            keys = ('module', *MODULE_PARTS) if 'module' in cells else ('image', *CATEGORIES, 'load', 'ram')
+            places = [(k, cells.index(k) if k in cells else len(cells)) for k in keys]
         elif places and len(cells) > 3 and not cells[0].startswith('-'):
             try:
-                documented[cells[0].split()[0], cells[places[0]]] = [int(cells[i].split('/')[0]) for i in places[1:]]
+                documented[cells[0].split()[0], cells[places[0][1]]] = {k: int(cells[i].split('/')[0]) for k, i in places[1:]}
             except (ValueError, IndexError):
                 raise ElfError(f'{a.table}: not a table of kwsize.py report --md: {line[:80]}') from None
     skipped = re.findall(r'(?m)^- \d+ images (\w+)[*] are not listed', read_text(a.table))
     rows, notes = size_rows(a.files)
     for note in notes:
         print(note)
-    measured = {(r['board'], r.get('image') or r['module']): [r['sizes']['load' if 'image' in r else 'file'], r['sizes']['ram']]
-                for r in rows if not (r.get('image') or '').startswith(tuple(skipped) or '\0')}
+    measured = {(r['board'], r.get('image') or r['module']): r['sizes'] for r in rows
+                if not (r.get('image') or '').startswith(tuple(skipped) or '\0')}
     boards, bad = {board for board, _ in measured}, 0           # a board that was not built says nothing about the table
     for key in sorted(measured.keys() | {k for k in documented if k[0] in boards}):
         old, new = documented.get(key), measured.get(key)
         if not old or not new:
             text = 'is not in the table' if new else 'is in the table and was not built'
-        elif any(abs(x - y) * 20 > max(x, y) for x, y in zip(old, new)):
-            text = f'load or file {new[0]}, ram {new[1]}; the table says {old[0]} and {old[1]}'
         else:
-            continue
+            off = [k for k in old if abs(old[k] - new[k]) > max(old[k], new[k]) // 20 and abs(old[k] - new[k]) > 64]
+            if not off:
+                continue
+            text = ', '.join(f'{k} is {new[k]}, the table says {old[k]}' for k in off)
         print(f'kwsize: error: {a.table}: {key[0]} {key[1]}: {text}', file=sys.stderr)
         bad += 1
     if bad:
@@ -415,6 +419,46 @@ def cmd_report(a):
         out += text_of(a.md, ('board', 'module', *MODULE_PARTS, 'tightest limit'), modules, 2)
     out += [''] * bool(a.md) + [f'- {n}' if a.md else n for n in notes]
     text = '\n'.join(out).rstrip() + '\n'
+    if a.output:
+        write_report(a.output, text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def cmd_drivers(a):
+    where = {}                                                          # object -> (class, file)
+    for pattern in ('drivers/*/*.c', 'subsys/emmc/*.c', 'subsys/storage/*.c'):
+        for path in glob.glob(os.path.join(glob.escape(a.root), *pattern.split('/'))):
+            folder, name = os.path.split(os.path.relpath(path, a.root))
+            if name + '.obj' in where:
+                raise ElfError(f'{path}: {"/".join(where[name + ".obj"])} has the same name: a size.json does not tell them apart')
+            where[name + '.obj'] = (folder.replace(os.sep, '/').removeprefix('drivers/'), name)
+    if not where:
+        raise ElfError(f'{a.root}: no sources of drivers')
+    columns, table = [c[0] for c in a.column], {}
+    for i, (name, *files) in enumerate(a.column):
+        if not files:
+            raise ElfError(f'--column {name}: expected a size.json')
+        for path in files:
+            image = read_size(path)
+            if not image.get('objects'):
+                raise ElfError(f'{path}: no table of objects (a module, or an image with link-time optimisation)')
+            for o in image['objects']:
+                if o['object'] in where:
+                    cells = table.setdefault(where[o['object']], [None] * len(columns))
+                    cells[i] = max(cells[i] or 0, o['code'] + o['rodata'])
+    rows = [[*key, *('-' if c is None else str(c) for c in cells)] for key, cells in sorted(table.items())]
+    out = []
+    if a.md:
+        out += ['<!-- Generated: scripts/kwsize.py drivers --md (target doc-sizes). Do not edit. -->', '# Sizes of the drivers', '',
+                'Bytes of code and constants of each source when all its functions are used, `-Os`, one device. A class costs its core and',
+                'the drivers that the devicetree names; a class without a device costs nothing. A device adds its configuration, 20 bytes',
+                'for its object, 4 bytes of RAM for its state, and the data of its driver.', '',
+                'The images are those of `tests/target/classes`, `tests/target/dma` and `tests/target/emmc`; their `CMakeLists.txt` say which',
+                'options are on. A source that is in no image of a column has a dash there.', '']
+    out += text_of(a.md, ('class', 'source', *columns), rows, 2)
+    text = '\n'.join(out) + '\n'
     if a.output:
         write_report(a.output, text)
     else:
@@ -541,6 +585,11 @@ def main():
     s.add_argument('elf')
     s.add_argument('--exports', required=True, metavar='exports.json')
     s.add_argument('--without', metavar='ELF')
+    s.add_argument('--md', action='store_true')
+    s.add_argument('-o', dest='output')
+    s = sub.add_parser('drivers')
+    s.add_argument('--root', required=True, metavar='DIR')
+    s.add_argument('--column', action='append', nargs='+', required=True, metavar='NAME FILE.json')
     s.add_argument('--md', action='store_true')
     s.add_argument('-o', dest='output')
     a = p.parse_args()

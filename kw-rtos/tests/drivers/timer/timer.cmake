@@ -5,9 +5,11 @@ set(hw ${models}/xtimer_model.c ${models}/clk_reg_model.c ${models}/kw_regfile.c
 
 # On the stand-in of the kernel: one host thread, the counter passes a value at an exact place.
 set(stub VARIANTS c01 COMPONENTS arch soc DTS full SOURCES test_timer.c ${hw} ${KW_TEST_STUB_KERNEL}
-    DT_OVERLAYS ${dir}/timer.overlay.dts ${dir}/loadable.overlay.dts DT_MODULES timmod
-    CONFIG KW_CFG_DRIVER_MODULES=1 KW_CFG_MODULES=1)
+    DT_MODULES timmod CONFIG KW_CFG_DRIVER_MODULES=1 KW_CFG_MODULES=1
+    DT_OVERLAYS ${dir}/timer.overlay.dts ${dir}/loadable.overlay.dts)
 kw_add_host_test(drivers_timer ${stub})
+# On a derived chip whose timer lies elsewhere, behind another gate.
+kw_add_host_test(drivers_timer_moved ${stub} ${KW_ROOT}/tests/drivers/derived/moved_timer.overlay.dts)
 
 # On the kernel: a cancel from one core while the callback runs on another.
 set(kernel COMPONENTS kernel work arch arch_kernel arch_common soc DTS full)

@@ -1,0 +1,23 @@
+/* i2c.overlay.dts on a derived chip: the controller at another address, on another interrupt line, behind another clock. The devices
+ * on its bus went with the old node and are written again. */
+/delete-node/ &i2c0;
+
+&bus {
+	i2c0: i2c@13000 {
+		compatible = "kw,placeholder-i2c";
+		reg = <0x13000 0x100>;
+		interrupts = <34 1>;
+		clocks = <&clks 3>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pmic: pmic@2d {
+			compatible = "kw,placeholder-pmic";
+			reg = <0x2d>;
+		};
+		absent: pmic@2f {			/* nobody is at this address */
+			compatible = "kw,placeholder-pmic";
+			reg = <0x2f>;
+		};
+	};
+};

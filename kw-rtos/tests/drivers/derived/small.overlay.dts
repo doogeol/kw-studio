@@ -1,0 +1,21 @@
+/* A smaller derived chip: one UART, no watchdog, and the clocks 4 to 6 of both and of nobody do not exist. */
+/ {
+	aliases {
+		/delete-property/ uart1;
+		/delete-property/ wdt0;
+	};
+};
+
+&uart1 {
+	status = "disabled";
+};
+
+&wdt0 {
+	status = "disabled";
+};
+
+&clkc {
+	/delete-node/ clock@4;
+	/delete-node/ clock@5;
+	/delete-node/ clock@6;
+};

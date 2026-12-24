@@ -13,21 +13,25 @@ MODULE: the files MODULE.kwm and MODULE.elf of the loadable program. One line of
                  or down, with every compiler. A repeated test, a second lock or a wrapper costs few cycles, but shows here.
 
 The window of a path is everything between the first instruction in front of the call, the set-up of its arguments, and the
-instruction behind its return. "line to handler" starts when the line becomes pending.
+instruction behind its return. "line to handler" starts when the line becomes pending, "byte to its reader and back" when a
+byte has arrived at the UART. The devices of the classes are the C models of ../kernel/drv_hw.py; "reads" counts the state
+objects of all devices.
 
 --table     prints the measurements; --measured  prints lines for budgets.tsv: limits 2 % above the measurement, at least 4
 --doc       writes the page of the documentation from the results of all boards (--json). With --check it only compares the
             rows, columns and exact numbers of FILE with budgets.tsv, not the cycles.
-Exit status: 0 good, 1 a path is outside its budget or the firmware has failed, 2 usage."""
+Exit status: 0 good, 1 a path is outside its budget or the firmware has failed, 2 usage, 77 no host compiler for the models."""
 import argparse
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..', 'kernel')]
+from drv_hw import DrvHw, library                                               # noqa: E402
 from kwrun import Board, Elf, EmuError, Image                                   # noqa: E402
 from tracer import Tracer                                                       # noqa: E402
 
@@ -37,6 +41,9 @@ MARGIN, LEAST, LOOSE = 0.02, 4, 0.15
 NAMES = {'cycles': 'Cycles', 'masked': 'Masked', 'bytes': 'Bytes', 'jumps': 'Jumps', 'locks': 'Locks', 'reads': 'State reads'}
 LOCKS = {'KW_ATOMIC_SWLOCK': 'software lock', 'KW_ATOMIC_SYNCLOCK': 'lock cell', 'KW_ATOMIC_NATIVE': 'exclusive accesses'}
 LINE_ROW = 'line to handler'                                                    # ends at the first instruction of the handler
+BYTE_ROW = 'byte to its reader and back'
+STATE = 4                                                                       # sizeof(struct kw_devstate)
+SLICE = 32                                                                      # steps between two looks of the models at the time
 IMPORT_ROW = 'import of a module, extra'                                        # what the call of a function costs more there
 
 
@@ -73,6 +80,10 @@ def functions_of(elf):
     return [(v & ~1, elf.sizes[n], n) for n, v in elf.symbols.items() if v & 1 and elf.sizes[n]]
 
 
+class NoCompiler(Exception):
+    pass
+
+
 def measure(stub, firmware, module):
     """Runs the firmware. Returns {path: {column: number, 'functions': [name, ...]}} in the order of the calls."""
     image = Image(firmware)
@@ -91,9 +102,15 @@ def measure(stub, firmware, module):
         raise EmuError('kw_lock() or kw_spin_acquire() is no function of this image: the locks cannot be counted')
     tracer = Tracer(m, lambda: m.read32(word), takes, image.cores > 1)
 
-    # The state object of the device: fourth member of struct kw_device.
-    state = m.read32(symbol('kw_dev_path0') + 12)
-    tracer.watch(state, 8)
+    tracer.functions(functions_of(fw))
+    with tempfile.TemporaryDirectory(prefix='kwpaths-') as out:
+        models = library(out)
+        if models is None:
+            raise NoCompiler
+        hw = DrvHw(m, image, models)
+
+    for i in range(fw.sizes['kw_devices'] // 4):                # the state object: fourth member of struct kw_device
+        tracer.watch(m.read32(m.var('kw_devices', i) + 12), STATE)
 
     def pend():                                                 # like hardware, during the NOP of run_line(): 1 cycle
         m.cores[0].set_pending(m.var('path_line'))
@@ -101,9 +118,21 @@ def measure(stub, firmware, module):
     tracer.on_start[LINE_ROW] = pend
     tracer.ends_at[LINE_ROW] = symbol('pathdev_isr') & ~1
 
+    def arrive():                                               # the same with the line of the UART
+        if hw.feed(b'x') != 1:
+            raise EmuError('the UART had no room for a byte')
+        hw.sim.tick()
+        return 1
+    tracer.on_start[BYTE_ROW] = arrive
+
     # The tables of the firmware and of the module are complete when the first path is called.
-    if m.run(20_000_000, until=symbol('path_call')) != 'until':
-        raise EmuError(f'the firmware has not come to its first path, exit code {m.exit_code}')
+    for _ in range(20_000_000 // SLICE):
+        why = m.run(SLICE, until=symbol('path_call'))
+        if why != 'max_steps':
+            break
+        hw.sim.tick()
+    if why != 'until':
+        raise EmuError(f'the firmware has not come to its first path: {why}, exit code {m.exit_code}, {hw.sim.violations[:3]}')
     order, where = [], list(functions_of(fw))
     for table in range(2):
         rows, count = m.var('path_rows', table), m.var('path_counts', table)
@@ -113,9 +142,9 @@ def measure(stub, firmware, module):
         for i in range(count):
             order.append(text_at(m, m.read32(rows + 16 * i)))
             tracer.calls[m.read32(rows + 16 * i + 8) & ~1] = order[-1]
-    m.run(20_000_000)
-    if m.exit_code != 0:
-        raise EmuError(f'exit code {m.exit_code}, row {m.var("failed_row")}')
+    hw.sim.run(20_000_000, SLICE)
+    if m.exit_code != 0 or hw.sim.violations:
+        raise EmuError(f'exit code {m.exit_code}, row {m.var("failed_row")}, {hw.sim.violations[:3]}')
     out = {}
     for name in order:
         r = tracer.results[name]
@@ -172,6 +201,9 @@ A path is everything from the set-up of the arguments in the caller to the instr
 - **Cycles**, **Masked** (the longest stretch with interrupts masked, in cycles), **Bytes** (all functions on the way).
 - **Jumps** through a pointer, **Locks** (outermost lock sections) and **State reads** (of the state object of the device)
   are exact numbers: the test `emu.paths` fails when one of them changes.
+
+The rows of the device classes contain the work of the drivers (`xuart`, `xspi`, `xqspi`, `spi_nor`, `xwdt`, `xtimer`, `pl080`), but no
+time of the hardware: the FIFO of the UART has room, and a byte on the wires of SPI takes less than one look at the status.
 
 The cycles of the Cortex-M3 are those of its manual. Where that gives a range they are nearly always its upper end, and
 the refill after a taken branch is an estimate: a chip may be a little faster.'''
@@ -256,6 +288,9 @@ def main():
     except EmuError as e:
         print(f'FAILED {board}: {e}')
         return 1
+    except NoCompiler:
+        print('no C compiler of the host')
+        return 77
     if a.json:
         o = Image(firmware).options
         cores = f'{o["NUM_CORES"]} cores, {LOCKS[o["ATOMIC_BACKEND"]]}' if o['NUM_CORES'] > 1 else 'one core'

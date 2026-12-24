@@ -31,6 +31,10 @@ CASES = {
               ' nop\n cpsie i\n bx lr', 4 + 1 + 1 + 4 + 1 + 4 + 1 + 1 + 4 + 1 + 1, 4 + 1 + 1 + 4 + 1 + 1, 0, 2, 0),
     'reads': ('ldr r1, =watched\n ldr r2, [r1, #0]\n ldrb r2, [r1, #5]\n ldr r2, [r1, #8]\n str r2, [r1, #4]\n ldmia r1!, {r2, r3}\n'
               ' bx lr', 2 + 2 + 2 + 2 + 2 + 3, 0, 0, 0, 4),
+    # What the compiler makes of a jump farther than 2 KB, and of a switch, for a Cortex-M0.
+    'far_jump': ('push {r4, lr}\n bl 1f\n nop\n1: nop\n pop {r4, pc}', 4 + 1, 0, 0, 0, 0),
+    'switch': ('push {r4, lr}\n movs r0, #1\n bl __gnu_thumb1_case_uqi\n .byte 1, 2\n nop\n pop {r4, pc}',
+               1 + 4 + 2 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 3, 0, 1, 0, 0),
     # A handler in the middle: 16 cycles of entry, its call and return, and one more jump than the interrupted code has.
     'interrupted': ('push {r4, lr}\n nop\n bl leaf\n pop {r4, pc}', 1 + 16 + (3 + 2 + 3 + 3 + 6) + 4 + 3, 0, 1, 0, 0),
 }
@@ -71,6 +75,18 @@ outer: push {r4, lr}
     bl leaf
     pop {r4, pc}
     .thumb_func
+    .global __gnu_thumb1_case_uqi
+__gnu_thumb1_case_uqi: push {r1}
+    mov r1, lr
+    lsrs r1, r1, #1
+    lsls r1, r1, #1
+    ldrb r1, [r1, r0]
+    lsls r1, r1, #1
+    add lr, r1
+    pop {r1}
+    bx lr
+    .size __gnu_thumb1_case_uqi, . - __gnu_thumb1_case_uqi
+    .thumb_func
 handler: push {r4, lr}
     ldr r3, =leaf
     blx r3
@@ -86,7 +102,7 @@ def run(cpu, cases, helpers):
         text += [f'bl {name}']
     text += ['bkpt 0', helpers]
     for name, (code, *_) in cases.items():
-        text += ['.thumb_func', f'{name}: {code}']
+        text += ['.thumb_func', f'{name}: {code}', f'.size {name}, . - {name}']
     text += ['.ltorg', '.data', '.balign 256', 'watched: .space 16', '']
     with tempfile.TemporaryDirectory(prefix='kwtrace-') as out:
         source, elf = os.path.join(out, 'a.S'), os.path.join(out, 'a.elf')
@@ -101,6 +117,7 @@ def run(cpu, cases, helpers):
     m.reset()
     t = Tracer(m, lambda: 0)
     t.calls = {image.symbol(name) & ~1: name for name in cases}
+    t.functions([(v & ~1, image.sizes[n], n) for n, v in image.symbols.items() if v & 1 and image.sizes[n]])
     t.watch(image.symbol('watched'), 8)
     t.on_start['interrupted'] = lambda: m.cores[0].set_pending(LINE) or 0
     m.on_bkpt = lambda cpu, n: m.stop('done') or True
@@ -123,7 +140,7 @@ def main():
         print('no ' + CC)
         return 77
     bad = run('cortex-m0', CASES, HELPERS)
-    exact = ('direct', 'veneer', 'tail_pointer', 'locks', 'reads', 'interrupted')
+    exact = ('direct', 'far_jump', 'switch', 'veneer', 'tail_pointer', 'locks', 'reads', 'interrupted')
     bad += run('cortex-m3', {**{n: (CASES[n][0], None, None, *CASES[n][3:]) for n in exact}, **CASES_V7M}, HELPERS + HELPERS_V7M)
     return 1 if bad else 0
 

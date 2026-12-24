@@ -95,7 +95,8 @@ def plant(tree, compiler, row, fpu, out):
         sys.exit(2)
     # What the runner reads beside an ELF file, and the same link as in kw_add_image().
     os.makedirs(os.path.join(out, 'gen'), exist_ok=True)
-    shutil.copy(os.path.join(folder, 'gen', 'devicetree_facts.h'), os.path.join(out, 'gen'))
+    for name in ('devicetree_facts.h', 'devicetree_generated.h'):
+        shutil.copy(os.path.join(folder, 'gen', name), os.path.join(out, 'gen'))
     shutil.copy(os.path.join(folder, 'kw_autoconf.cmake'), out)
     elf = os.path.join(out, image + '.elf')
     must([compiler, *(w for w in flags if w.startswith('-m')), '-nostdlib', '-nostartfiles', '-Wl,--gc-sections',

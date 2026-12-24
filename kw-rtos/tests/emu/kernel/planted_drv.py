@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Does tests/target/drv find a defect in the drivers that it runs? Each row plants one in one source file, compiles that with the
+exact command line of the image drv_1, links the image again and runs it as run_drv.py does: the run has to fail.
+
+  planted_drv.py STUB BUILD-TREE COMPILER [ROW...]        ROW: numbers of the rows to run; default: all
+
+Nothing in the build tree changes. Exit status: 0 every defect was noticed, 1 one was not, 2 a row does not fit the source any
+more, 77 no host compiler for the models."""
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'qemu'))
+import planted                                                                  # noqa: E402
+
+# what is wrong, image, file, text, text in its place, -
+DEFECTS = [
+    ('a clock is never switched off', 'drv_1', 'drivers/clock/clk_reg.c', 'if (r->gate_reg != CLK_REG_NO_REG)\n',
+     'if (r->gate_reg != CLK_REG_NO_REG && on != 0u)\n', None),
+    ('the UART takes bytes for which its FIFO has no room', 'drv_1', 'drivers/serial/xuart.c',
+     'n < len && (kw_reg_read32(base + XUART_STATUS) & XUART_ST_TXNF) != 0u; n++', 'n < len; n++', None),
+    ('suspend leaves the clock of the UART on', 'drv_1', 'drivers/serial/xuart.c', '    (void)kw_clk_disable(&cfg->res.clk);\n',
+     '    (void)cfg;\n', None),
+    ('a program command goes over the border of a page', 'drv_1', 'drivers/flash/spi_nor.c',
+     '            n = NOR_PAGE - (off & (NOR_PAGE - 1u));\n            if (n > piece)', '            n = NOR_PAGE;\n            if (n > piece)', None),
+    ('the chip select stays on behind a transfer', 'drv_1', 'drivers/spi/xspi.c',
+     '    kw_reg_write32(base + XSPI_CTRL, d->ctrl);\n    return r;', '    kw_reg_write32(base + XSPI_CTRL, d->ctrl | XSPI_CTRL_CSON);\n    return r;', None),
+    ('bytes are stored as a word wherever the buffer begins', 'drv_1', 'drivers/spi/xspi.c',
+     '            while (k-- != 0u)\n                *rx++ = (uint8_t)kw_reg_read32(base + XSPI_DATA);',
+     '            while (k-- != 0u) {\n                *(volatile uint32_t *)(uintptr_t)rx = kw_reg_read32(base + XSPI_DATA);\n                rx++;\n            }', None),
+    ('the interrupt of the timer is not cleared', 'drv_1', 'drivers/timer/xtimer.c',
+     '    wr(base, XTIMER_STATUS, XTIMER_STATUS_MATCH);\n    cb = d->cb;', '    cb = d->cb;', None),
+    ('the watchdog is fed with a wrong value', 'drv_1', 'drivers/watchdog/xwdt.c', '    if (r == KW_OK)\n        wr(base_of(dev), XWDT_FEED, XWDT_FEED_VALUE);\n    kw',
+     '    if (r == KW_OK)\n        wr(base_of(dev), XWDT_FEED, XWDT_FEED_VALUE + 1u);\n    kw', None),
+    ('a copy by DMA leaves out its last word', 'drv_1', 'drivers/dma/dma_core.c', '(dev, chan, x, wl);',
+     '(dev, chan, &(struct kw_dma_xfer){ x->src, x->dst, x->len - x->width, x->dir, x->width, x->burst, x->flags }, wl);', None),
+]
+
+
+def main(args):
+    if len(args) < 3:
+        print(__doc__)
+        return 2
+    stub, tree, compiler, only = args[0], os.path.abspath(args[1]), args[2], [int(n) for n in args[3:]]
+    missed = 0
+    for i, row in enumerate(DEFECTS):
+        if only and i not in only:
+            continue
+        with tempfile.TemporaryDirectory(prefix='kwplant-') as out:
+            elf = planted.plant(tree, compiler, row, False, out)
+            r = subprocess.run([sys.executable, '-B', os.path.join(HERE, 'run_drv.py'), stub, elf, '--out', out], capture_output=True,
+                               text=True)
+        if r.returncode == 77:
+            print(r.stdout.strip())
+            return 77
+        found = r.returncode == 1 and 'FAILED' in r.stdout                      # by the test, not by an accident of the runner
+        missed += not found
+        lines = (r.stdout if found else r.stdout + r.stderr[-600:]).strip().split('\n')
+        print(f'{"noticed" if found else "MISSED "} {i} {row[0]}: {lines[0].strip()[:140]}', flush=True)
+    return 1 if missed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

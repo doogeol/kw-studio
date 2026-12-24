@@ -1,0 +1,170 @@
+/*
+ * One device of each class that a simulated board can use, for tests/target/drv and tests/target/paths: two SPI controllers of
+ * different kinds with a NOR flash each, a UART, a timer, a watchdog, a DMA controller, and the clock controller that they all
+ * hang on. tests/emu/kernel/drv_hw.py attaches their C models. The addresses are made up.
+ *
+ * SCK runs so fast that a byte on the wire takes no whole microsecond, the unit of the models: what a transfer costs here is
+ * the work of the CPU.
+ */
+/ {
+	kw,placeholder;				/* model IPs */
+
+	aliases {
+		uart0 = &uart0;
+		nor0 = &nor0;
+		nor1 = &nor1;
+		wdt0 = &wdt0;
+		tim0 = &tim0;
+	};
+
+	chosen {
+		stdout-path = &uart0;
+	};
+
+	osc: clock-104000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <104000000>;
+	};
+
+	soc {
+		clkc: clock-controller@50010000 {
+			compatible = "kw,reg-clocks";
+			reg = <0x50010000 0x100>;
+			clocks = <&osc>;
+			#clock-cells = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			clock@0 {			/* the bus: a divider, no gate, always on */
+				reg = <0>;
+				kw,div-reg = <0x04>;
+				kw,div-width = <4>;
+				kw,critical;
+			};
+			clock@1 {			/* uart0 */
+				reg = <1>;
+				kw,parent = <0>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <1>;
+			};
+			clock@2 {			/* spi0 */
+				reg = <2>;
+				kw,parent = <0>;
+				kw,div-reg = <0x08>;
+				kw,div-width = <3>;
+				kw,div-power-of-two;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <2>;
+			};
+			clock@3 {			/* qspi0 */
+				reg = <3>;
+				kw,parent = <0>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <3>;
+			};
+			clock@4 {			/* wdt0 */
+				reg = <4>;
+				kw,parent = <0>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <4>;
+			};
+			clock@5 {			/* tim0 */
+				reg = <5>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <5>;
+			};
+			clock@6 {			/* dma0 */
+				reg = <6>;
+				kw,parent = <0>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <6>;
+			};
+			clock@7 {			/* nobody's: for the program */
+				reg = <7>;
+				kw,parent = <0>;
+				kw,div-reg = <0x0c>;
+				kw,div-width = <8>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <7>;
+			};
+		};
+
+		uart0: serial@50011000 {
+			compatible = "kw,placeholder-uart";
+			reg = <0x50011000 0x10>;
+			interrupts = <8 1>;
+			clocks = <&clkc 1>;
+			current-speed = <1000000>;
+		};
+
+		spi0: spi@50012000 {
+			compatible = "kw,placeholder-spi";
+			reg = <0x50012000 0x20>;
+			clocks = <&clkc 2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			nor0: flash@0 {			/* Winbond W25Q32JV */
+				compatible = "jedec,spi-nor";
+				reg = <0>;
+				spi-max-frequency = <52000000>;
+
+				partitions {
+					compatible = "fixed-partitions";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					partition@100000 {
+						label = "nor-data";
+						kw,index = <9>;
+						reg = <0x100000 0x40000>;
+					};
+				};
+			};
+		};
+
+		qspi0: spi@50013000 {
+			compatible = "kw,placeholder-qspi";
+			reg = <0x50013000 0x24>;
+			interrupts = <9 1>;
+			clocks = <&clkc 3>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			nor1: flash@0 {			/* the same part on four lines */
+				compatible = "jedec,spi-nor";
+				reg = <0>;
+				spi-max-frequency = <52000000>;
+				spi-rx-bus-width = <4>;
+				spi-tx-bus-width = <4>;
+			};
+		};
+
+		wdt0: watchdog@50014000 {
+			compatible = "kw,placeholder-wdt";
+			reg = <0x50014000 0x20>;
+			clocks = <&clkc 4>;
+			timeout-sec = <2>;
+		};
+
+		tim0: timer@50015000 {			/* one count per microsecond */
+			compatible = "kw,placeholder-timer";
+			reg = <0x50015000 0x20>;
+			interrupts = <10 1>;
+			clocks = <&clkc 5>;
+			kw,prescale = <104>;
+		};
+
+		dma0: dma-controller@50016000 {
+			compatible = "arm,pl080", "arm,primecell";
+			reg = <0x50016000 0x1000>;
+			interrupts = <11 1>;
+			clocks = <&clkc 6>;
+			clock-names = "apb_pclk";
+			#dma-cells = <2>;
+			lli-bus-interface-ahb1;
+			mem-bus-interface-ahb1;
+		};
+	};
+};

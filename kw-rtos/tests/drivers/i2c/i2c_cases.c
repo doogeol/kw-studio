@@ -314,7 +314,7 @@ static void target_role(void)
     CHECK(works() && rec_is(""));
 
     /* a controller with a target is not suspended, and nothing is lost by the attempt */
-    CHECK(kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(BUS) && simclk_on[0] == 1);
+    CHECK(kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(BUS) && simclk_on[BUS_CLOCK] == 1);
     CHECK(other_start(OWN, 0) == 1);
     other_stop();
     CHECK(rec_is("WP") && works());
@@ -371,8 +371,8 @@ static void power(void)
 {
     uint64_t before;
 
-    CHECK(kw_i2c_set_speed(BUS, 400000) == KW_OK && simclk_on[0] == 1);
-    CHECK(kw_pm_suspend() == KW_OK && simclk_on[0] == 0);
+    CHECK(kw_i2c_set_speed(BUS, 400000) == KW_OK && simclk_on[BUS_CLOCK] == 1);
+    CHECK(kw_pm_suspend() == KW_OK && simclk_on[BUS_CLOCK] == 0);
     before = kw_sim_access_count();
     CHECK(kw_i2c_write(BUS, ADDR, "\x10", 1) == KW_ENODEV && kw_i2c_set_speed(BUS, 100000) == KW_ENODEV);
     CHECK(kw_i2c_set_timeout(BUS, 5) == KW_ENODEV && kw_i2c_recover(BUS) == KW_ENODEV && kw_i2c_lock(BUS) == KW_ENODEV);
@@ -381,7 +381,7 @@ static void power(void)
 #endif
     CHECK(kw_sim_access_count() == before);
     kw_regfile_set(&hw.regs, XI2C_CLKDIV, 0);               /* the registers lose their contents */
-    CHECK(kw_pm_resume() == 0 && simclk_on[0] == 1 && kw_dev_is_ready(BUS));
+    CHECK(kw_pm_resume() == 0 && simclk_on[BUS_CLOCK] == 1 && kw_dev_is_ready(BUS));
     CHECK(kw_regfile_get(&hw.regs, XI2C_CLKDIV) == 9u);     /* the speed in force, not that of the devicetree */
     CHECK(works());
     CHECK(kw_i2c_set_speed(BUS, 100000) == KW_OK);

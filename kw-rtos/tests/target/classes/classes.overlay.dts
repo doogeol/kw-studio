@@ -1,0 +1,53 @@
+/* A device of every class that has a driver in the tree. TEMPORARY: the addresses are placeholders. */
+#include "../drv/devices.dtsi"
+
+/ {
+	aliases {
+		i2c0 = &i2c0;
+		spmi0 = &spmi0;
+		mmc0 = &emmc0;
+	};
+
+	ramdisk0: ramdisk {
+		compatible = "kw,ramdisk";
+	};
+
+	soc {
+		i2c0: i2c@50017000 {
+			compatible = "kw,placeholder-i2c";
+			reg = <0x50017000 0x100>;
+			interrupts = <12 1>;
+			clocks = <&clkc 7>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			pmic: pmic@2d {
+				compatible = "kw,placeholder-pmic";
+				reg = <0x2d>;
+			};
+		};
+
+		spmi0: spmi@50018000 {
+			compatible = "kw,placeholder-spmi";
+			reg = <0x50018000 0x100>;
+			interrupts = <13 1>;
+			clocks = <&clkc 7>;
+			#address-cells = <2>;
+			#size-cells = <0>;
+		};
+
+		emmc0: mmc@50019000 {
+			compatible = "snps,dw-mshc";
+			reg = <0x50019000 0x1000>;
+			interrupts = <14 1>;
+			clocks = <&clkc 7>, <&osc>;
+			clock-names = "biu", "ciu";
+			bus-width = <8>;
+			fifo-depth = <128>;
+			max-frequency = <52000000>;
+			cap-mmc-highspeed;
+			cap-mmc-hw-reset;
+			kw,internal-dma;
+		};
+	};
+};

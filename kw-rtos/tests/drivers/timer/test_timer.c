@@ -17,8 +17,11 @@
 
 #define TM      (&kw_dev_tm0)
 #define DATA    ((struct xtimer_data *)TM->data)
-#define GATE    0x10u, 1u
-#define COUNT_OF_CLOCK (((const struct clk_reg_data *)kw_dev_clkc.data)->count[1])
+/* The clock of the timer: its number, and the gate as its row in the devicetree says. */
+#define CLOCK   (((const struct xtimer_cfg *)kw_dev_tm0.cfg)->res.clk.id)
+#define ROW     (((const struct clk_reg_cfg *)kw_dev_clkc.cfg)->clocks[CLOCK])
+#define GATE    ROW.gate_reg, ROW.gate_bit
+#define COUNT_OF_CLOCK (((const struct clk_reg_data *)kw_dev_clkc.data)->count[CLOCK])
 
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)

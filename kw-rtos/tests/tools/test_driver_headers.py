@@ -539,7 +539,7 @@ class Example(Compile):
 
     def test_compiles(self):
         sources = [name for name in self.files if name.endswith('.c')]
-        self.assertEqual(len(sources), 3)
+        self.assertEqual(len(sources), 4)
         for kind in KINDS:
             with self.subTest(kind=kind):
                 for source in sources:

@@ -9,6 +9,9 @@ set(all DTS full DT_OVERLAYS ${dts} ${CMAKE_CURRENT_SOURCE_DIR}/i2c_mod.overlay.
 set(stub VARIANTS c01 COMPONENTS arch soc SOURCES test_i2c.c ${world} ${KW_TEST_STUB_KERNEL})
 kw_add_host_test(drivers_i2c ${stub} ${all})
 kw_add_host_test(drivers_i2c_plain ${stub} DTS full DT_OVERLAYS ${dts} CONFIG KW_CFG_I2C_TARGET=0 KW_CFG_DRIVER_MODULES=0)
+# On a derived chip whose controller lies elsewhere.
+kw_add_host_test(drivers_i2c_moved ${stub} DTS full CONFIG KW_CFG_I2C_TARGET=0 KW_CFG_DRIVER_MODULES=0
+                 DT_OVERLAYS ${dts} ${KW_ROOT}/tests/drivers/derived/moved_i2c.overlay.dts)
 
 # On the real kernel: threads that block, handlers on another core.
 kw_add_host_test(drivers_i2c_kernel VARIANTS c01 c04 c04-swlock SOURCES test_i2c_kernel.c ${world} ${KW_TEST_POOL}

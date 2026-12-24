@@ -4,8 +4,18 @@
  * the table and a row in budgets.tsv. */
 #include "../kernel/test_image.h"
 #include "devicetree_generated.h"
+#include <kw/drv_os.h>
 #include <kw/kw_export.h>
 #include <kw/kw_module.h>
+#include <kw/dma_map.h>
+#include <kw/drivers/clock.h>
+#include <kw/drivers/dma.h>
+#include <kw/drivers/flash.h>
+#include <kw/drivers/serial.h>
+#include <kw/drivers/spi.h>
+#include <kw/drivers/timer.h>
+#include <kw/drivers/watchdog.h>
+#include <kw/storage.h>
 #include "pathdev.h"
 #include "paths.h"
 
@@ -21,8 +31,9 @@ KW_USED volatile uint32_t failed_row;
 KW_USED volatile uint32_t path_line;
 
 static KW_NOINIT uint8_t arena[4096] __attribute__((aligned(8)));
-static kw_thread_t main_t, high_t;
-static uint32_t main_stack[256], high_stack[128];
+static kw_thread_t main_t, high_t, reader_t, tick_t;
+static uint32_t main_stack[256], high_stack[128], reader_stack[192], tick_stack[128];
+static volatile uint32_t started;               /* the devices are */
 
 static kw_spinlock_t lock;
 static kw_atomic_t word, other;
@@ -31,6 +42,25 @@ static kw_mutex_t mutex;
 static kw_msgq_t queue;
 static uint32_t queue_buf[4], in[4] = { 1, 2, 3, 4 }, out[4];
 static uint32_t woken;
+
+static const char text[] = "0123456789abcdef";
+static uint8_t bytes[256];
+static uint32_t copy_from[16], copy_to[16];
+static struct kw_dma_xfer copy = { .len = sizeof copy_to, .width = 4u };
+static volatile uint32_t received;
+static const struct kw_spi_config spi_cfg = { .hz = 52000000u, .bits = 8 };
+static const uint8_t spi_out[4] = { 0x9F };              /* the ID of the flash chip */
+static uint8_t spi_in[4];
+static const struct kw_spi_buf spi_bufs[] = { { .tx = spi_out, .rx = spi_in, .len = 4 } };
+
+/* How often each path runs. The way through the software lock of two cores depends on whose turn it is, and each operation
+ * passes the turn on. A path may do that an odd number of times itself: with two runs both could start from the same state.
+ * The longest run counts. */
+#if KW_CFG_NUM_CORES > 1
+#define TURNS 4u
+#else
+#define TURNS 1u
+#endif
 
 FATAL_ENDS_THE_RUN
 
@@ -46,6 +76,22 @@ PATH(run_msgq, (void)kw_msgq_send(&queue, in, KW_FOREVER); (void)kw_msgq_recv(&q
 PATH(run_wake, (void)kw_sem_give(&gate))
 PATH(run_device, (void)kw_path_set(&kw_dev_path0, 7))
 PATH(run_line, __asm volatile("nop"))          /* the runner raises the line meanwhile */
+/* The classes. What a device behind them does in its own time is no part of it: the FIFO of the UART has room, and a byte on
+ * the wires of SPI takes less than the CPU needs to look (devices.dtsi). */
+PATH(run_clock, (void)kw_clkdev_enable(&kw_dev_clkc, 7); (void)kw_clkdev_disable(&kw_dev_clkc, 7))
+PATH(run_write1, (void)kw_serial_write(&kw_dev_uart0, text, 1))
+PATH(run_write16, (void)kw_serial_write(&kw_dev_uart0, text, 16))
+PATH(run_atomic16, (void)kw_serial_write_atomic(&kw_dev_uart0, text, 16))
+PATH(run_byte, __asm volatile("nop"))           /* a byte arrives; the thread that waits for it runs and waits again */
+PATH(run_spi, (void)kw_spi_transfer(&kw_dev_spi0, &spi_cfg, spi_bufs, 1))
+PATH(run_spi_held, (void)kw_spi_transfer_held(&kw_dev_spi0, &spi_cfg, spi_bufs, 1))
+PATH(run_flash16, (void)kw_flash_read(&kw_dev_nor0, 0x100000u, bytes, 16))
+PATH(run_flash256, (void)kw_flash_read(&kw_dev_nor0, 0x100000u, bytes, 256))
+PATH(run_quad256, (void)kw_flash_read(&kw_dev_nor1, 0x100000u, bytes, 256))
+PATH(run_part16, (void)kw_part_read(&kw_partitions[KW_PART_NOR_DATA], 0, bytes, 16))
+PATH(run_feed, (void)kw_wdt_feed(&kw_dev_wdt0))
+PATH(run_count, (void)kw_hwtimer_read(&kw_dev_tim0))
+PATH(run_dma, (void)kw_dma_start(&kw_dev_dma0, 7, &copy))
 
 /* ---- around them --------------------------------------------------------------------------------- */
 static void before_atomic(void) { kw_atomic_set(&word, 0); }
@@ -64,6 +110,26 @@ static void before_device(void) { DATA->value = 0; }
 static int after_device(void) { return DATA->value == 7u; }
 static void before_line(void) { DATA->handled = 0; }
 static int after_line(void) { return DATA->handled == 1u; }
+static void before_byte(void) { received = 0; }
+static int after_byte(void) { return received == 1u; }
+/* The first transfer programs the controller for this device: that is not on the way of the others. */
+static void before_spi(void) { (void)kw_spi_transfer(&kw_dev_spi0, &spi_cfg, spi_bufs, 1); spi_in[1] = 0; }
+static int after_spi(void) { return spi_in[1] == 0xEFu; }
+static void before_held(void) { before_spi(); (void)!kw_spi_lock(&kw_dev_spi0); }
+static int after_held(void) { kw_spi_unlock(&kw_dev_spi0); return spi_in[1] == 0xEFu; }
+static void before_flash(void)
+{
+    (void)kw_flash_read(&kw_dev_nor0, 0, bytes, 1);     /* as before_spi() */
+    (void)kw_flash_read(&kw_dev_nor1, 0, bytes, 1);
+    bytes[15] = bytes[255] = 0;
+}
+static int after_16(void) { return bytes[15] == 0xFFu && bytes[255] == 0u; }
+static int after_256(void) { return bytes[15] == 0xFFu && bytes[255] == 0xFFu; }
+static void before_dma(void) { copy_from[15] = 5; copy_to[15] = 0; }
+static int after_dma(void)
+{
+    return kw_dma_wait(&kw_dev_dma0, 7, 1000) == KW_OK && kw_dma_stop(&kw_dev_dma0, 7, NULL) == KW_OK && copy_to[15] == 5u;
+}
 
 static const struct path rows[] = {
     { "kw_irq_lock+unlock",     NULL,          run_irq_lock, NULL },
@@ -77,6 +143,20 @@ static const struct path rows[] = {
     { "wake and back",          before_wake,   run_wake,     after_wake },
     { "one-jump class call",    before_device, run_device,   after_device },
     { "line to handler",        before_line,   run_line,     after_line },
+    { "kw_clkdev_enable+disable",    NULL,          run_clock,    NULL },
+    { "kw_serial_write 1 B",         path_wait_serial, run_write1,   NULL },
+    { "kw_serial_write 16 B",        path_wait_serial, run_write16,  NULL },
+    { "kw_serial_write_atomic 16 B", path_wait_serial, run_atomic16, NULL },
+    { "byte to its reader and back", before_byte,   run_byte,     after_byte },
+    { "kw_spi_transfer 4 B",         before_spi,    run_spi,      after_spi },
+    { "kw_spi_transfer_held 4 B",    before_held,   run_spi_held, after_held },
+    { "kw_flash_read 16 B",          before_flash,  run_flash16,  after_16 },
+    { "kw_flash_read 256 B",         before_flash,  run_flash256, after_256 },
+    { "kw_flash_read 256 B, quad",   before_flash,  run_quad256,  after_256 },
+    { "kw_part_read 16 B",           before_flash,  run_part16,   after_16 },
+    { "kw_wdt_feed",                 NULL,          run_feed,     NULL },
+    { "kw_hwtimer_read",             NULL,          run_count,    NULL },
+    { "kw_dma_start 64 B",           before_dma,    run_dma,      after_dma },
 };
 
 /* ---- what the module uses ------------------------------------------------------------------------ */
@@ -86,6 +166,9 @@ void path_add(const struct path *more, uint32_t count)
     path_counts[1] = count;
 }
 
+/* No tick, so nothing that sleeps. */
+void path_wait_serial(void) { kw_drv_udelay(200); }
+
 /* More urgent than the thread that measures: it runs as soon as the gate opens, and waits there again. */
 static void high_thread(void *arg)
 {
@@ -94,6 +177,32 @@ static void high_thread(void *arg)
         (void)kw_sem_take(&gate, KW_FOREVER);
         woken++;
     }
+}
+
+/* The drivers sleep while they start their devices, but the image has no tick, so that nothing disturbs the paths. Until then
+ * this thread, the least urgent one, makes the ticks. */
+static void tick_thread(void *arg)
+{
+    uint32_t key;
+
+    (void)arg;
+    while (!started) {
+        kw_drv_udelay(1000000u / KW_CFG_TICK_HZ);
+        key = kw_irq_lock();
+        kw_tick_isr();
+        kw_irq_unlock(key);
+    }
+}
+
+/* As high_thread(), but it waits for the UART. */
+static void reader_thread(void *arg)
+{
+    uint8_t byte;
+
+    (void)arg;
+    for (;;)
+        if (kw_serial_read(&kw_dev_uart0, &byte, 1, KW_FOREVER) == 1)
+            received++;
 }
 
 /* The runner measures from the entry of run() to its return. */
@@ -111,24 +220,31 @@ static void main_thread(void *arg)
     path_line = KW_DT_PATH0_IRQ;
     if (kw_dev_init(1) != 0)
         finish(1);
+    started = 1;
+    (void)kw_thread_join(&tick_t, KW_FOREVER);          /* a thread that is ready is work for the scheduler */
+    copy.burst = (uint8_t)kw_dma_burst(&kw_dev_dma0, 4, 8);
+    if (kw_dma_map(copy_from, sizeof copy_from, KW_DMA_TO_DEVICE, &copy.src) != KW_OK ||
+        kw_dma_map(copy_to, sizeof copy_to, KW_DMA_FROM_DEVICE, &copy.dst) != KW_OK ||
+        kw_dma_request(&kw_dev_dma0, 7, 0, NULL, NULL) != KW_OK ||
+        kw_thread_create(&reader_t, "reader", reader_thread, NULL, reader_stack, sizeof(reader_stack), 1, KW_CORE(0)) != KW_OK)
+        finish(6);
     if (path_file_size != 0u &&
         (kw_mod_init(arena, sizeof(arena)) != KW_OK || kw_mod_load(path_file, path_file_size, 0, NULL) != KW_OK))
         finish(2);
-    kw_thread_yield();                          /* the thread of the module adds its rows and waits */
+    kw_thread_yield();                          /* the thread of the module adds its rows and waits: here, or ... */
+    kw_drv_udelay(2000);                        /* ... on another core, which has nothing to do then */
     if (path_file_size != 0u && path_counts[1] == 0u)
         finish(3);
     path_rows[0] = rows;
     path_counts[0] = sizeof(rows) / sizeof(rows[0]);
     for (t = 0; t < 2u; t++)
-        for (i = 0; i < path_counts[t] * KW_CFG_NUM_CORES; i++) {
-            const struct path *p = &path_rows[t][i / KW_CFG_NUM_CORES];
+        for (i = 0; i < path_counts[t] * TURNS; i++) {
+            const struct path *p = &path_rows[t][i / TURNS];
 
-            failed_row = 100u * t + i / KW_CFG_NUM_CORES + 1u;
+            failed_row = 100u * t + i / TURNS + 1u;
             if (p->before != NULL)
                 p->before();
-            /* The way through the software lock depends on whose turn it is, and each operation passes the turn on: every
-             * path runs once for each. */
-            for (turn = i % KW_CFG_NUM_CORES; turn != 0u; turn--)
+            for (turn = i % TURNS; turn != 0u; turn--)
                 (void)kw_atomic_inc(&other);
             path_call(p->run);
             if (p->after != NULL && !p->after())
@@ -146,6 +262,7 @@ int main(void)
     kw_sem_init(&gate, 0, 1);
     (void)kw_thread_create(&high_t, "high", high_thread, NULL, high_stack, sizeof(high_stack), 1, KW_CORE(0));
     (void)kw_thread_create(&main_t, "main", main_thread, NULL, main_stack, sizeof(main_stack), 3, KW_CORE(0));
+    (void)kw_thread_create(&tick_t, "tick", tick_thread, NULL, tick_stack, sizeof(tick_stack), KW_PRIO_LOWEST - 1, KW_CORE(0));
     (void)kw_arch_start_secondaries();
     kw_kernel_start();
     return 0;
@@ -155,4 +272,5 @@ int main(void)
 KW_EXPORT_HEADER(app, "paths.h");
 KW_EXPORT_HEADER(app, "pathdev.h");
 KW_EXPORT(app, path_add);
+KW_EXPORT(app, path_wait_serial);
 KW_EXPORT_THIN(app, kw_path_set);

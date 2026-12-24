@@ -6,7 +6,7 @@ named path must miss its budget in the named column.
   planted_paths.py BOARD STUB MODULE BUILD-TREE COMPILER
 
 Nothing in the build tree changes. Exit status: 0 every defect was noticed, 1 one was not, 2 a row does not fit the source
-any more."""
+any more, 77 no host compiler for the models of the devices."""
 import io
 import os
 import subprocess
@@ -18,8 +18,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..', 'qemu')]
 import planted                                                  # noqa: E402
 import test_paths                                                               # noqa: E402
+import drv_hw                                                                   # noqa: E402  (test_paths adds its path)
 
-SYNC, IRQ = 'kernel/kw_sync.c', 'drivers/core/kw_irq.c'
+SYNC, IRQ, SERIAL, SPI = 'kernel/kw_sync.c', 'drivers/core/kw_irq.c', 'drivers/serial/serial_core.c', 'drivers/spi/xspi.c'
 GIVE = 'int kw_sem_give(kw_sem_t *s)\n{\n'
 # what is wrong, image, file, text, text in its place, -, path, column
 DEFECTS = [
@@ -32,6 +33,11 @@ DEFECTS = [
      'if (dev != NULL && kw_dev_is_ready(dev)) {          /* a line is on', None, 'line to handler', 'reads'),
     ('a call has become slower', 'paths', SYNC, GIVE, GIVE + '    kw_barrier();\n    if (*(volatile uint32_t *)&s->max == 7u || '
      '*(volatile uint32_t *)&s->max == 9u)\n        return KW_EINVAL;\n', None, 'kw_sem_give', 'cycles'),
+    ('a class asks for the state of its device again', 'paths', SERIAL, '    if (len > 0x7FFFFFFFu)\n        return KW_EINVAL;\n    while (done',
+     '    if (len > 0x7FFFFFFFu || !kw_dev_is_ready(dev))\n        return KW_EINVAL;\n    while (done', None, 'kw_serial_write 1 B', 'reads'),
+    ('a driver programs its controller for every transfer', 'paths', SPI, 'if (!kw_spi_cfg_is_new(&d->bus, cfg))',
+     'if (!kw_spi_cfg_is_new(&d->bus, cfg) && cfg == NULL)', None,
+     'kw_spi_transfer_held 4 B', 'cycles'),
 ]
 
 
@@ -42,6 +48,9 @@ def main(args):
     board, stub, module, tree, compiler = args
     budgets, missed = test_paths.Budgets(), 0
     version = subprocess.run([compiler, '--version'], capture_output=True, text=True, check=True).stdout.split('\n')[0]
+    if drv_hw.compiler() is None:
+        print('no C compiler of the host')
+        return 77
     for row in DEFECTS:
         path, column = row[6:]
         if column in test_paths.LIMITS and version != budgets.compiler:

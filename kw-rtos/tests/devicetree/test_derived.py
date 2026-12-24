@@ -97,6 +97,21 @@ class Derived(unittest.TestCase):
         self.assertEqual({p['label']: p['storage'] for p in found['partitions']}['fs'], 'emmc_sdhci')
         self.compile('small')
 
+    def test_larger_ram_and_the_context_memory_of_a_dma_controller(self):
+        """The memory in which a DMA-250 keeps its channels lies behind the data RAM of the base chip. A derived chip with more RAM has to
+        move it: the generator refuses the overlap, and the driver gets the new address from the devicetree."""
+        ram = '#include <ref_m0/board.dts>\n&data_ram {\n\treg = <0x20000000 0x18000>;\n};\n&dma0 {\n\tstatus = "okay";\n%s};\n'
+        search = dt_run.search_path(['kwref_arm'], ['ref_m0'])
+        pre = dt_run.preprocess(self.path('large'), [self.put('large.dts', ram % '')], search)
+        status, text = dt_run.run([*dt_run.TOOL, 'check', pre, '-b', in_tree('dts/bindings'), '--source-dir', ROOT])
+        self.assertEqual(status, 1, text)
+        self.assertRegex(text, r'register range 0x20010000\.\.0x200101ff of /soc/dma-controller@40010000 lies in the memory /memory@20000000 ')
+        moved = self.put('moved.dts', ram % '\treg = <0x40010000 0x4000>, <0x20018000 0x200>;\n')
+        facts, _, c = self.make('moved', moved, ['kwref_arm'], boards=('ref_m0',))
+        self.assertEqual(facts['KW_DT_DATA_RAM_SIZE'], '0x00018000')
+        self.assertRegex(c, r'\.ctx_base = 0x20018000u')
+        self.compile('moved')
+
     def test_silicon_revision_with_an_erratum(self):
         texts = {}
         for name, socs in (('old', ['kwref_arm']), ('r1', ['kwref_arm_r1', 'kwref_arm'])):

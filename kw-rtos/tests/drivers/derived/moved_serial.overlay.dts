@@ -1,0 +1,22 @@
+/* serial.overlay.dts on a derived chip: the two ports in use at other addresses and on other interrupt lines. */
+/delete-node/ &uart0;
+/delete-node/ &uart1;
+
+&bus {
+	uart0: serial@1a000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x1a000 0x10>;
+		interrupts = <33 1>;
+		clocks = <&uclk 0>;
+		current-speed = <115200>;
+	};
+
+	uart1: serial@1b000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x1b000 0x10>;
+		interrupts = <22 1>;
+		clocks = <&uclk 1>;
+		current-speed = <1000000>;
+		hw-flow-control;
+	};
+};

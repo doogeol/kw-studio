@@ -14,10 +14,28 @@ emu_m3_s	kw_msgq_send+recv 16 B	294	111	636	0	2	0	first measurement
 emu_m3_s	wake and back	1206	294	1472	0	7	0	first measurement
 emu_m3_s	one-jump class call	25	0	32	1	0	0	first measurement
 emu_m3_s	line to handler	42	0	108	2	0	0	first measurement
+emu_m3_s	kw_clkdev_enable+disable	521	112	516	2	2	2	first measurement
+emu_m3_s	kw_serial_write 1 B	120	58	176	1	1	1	first measurement
+emu_m3_s	kw_serial_write 16 B	363	299	176	1	1	1	first measurement
+emu_m3_s	kw_serial_write_atomic 16 B	589	299	579	1	4	1	first measurement
+emu_m3_s	byte to its reader and back	1877	298	2484	3	10	2	first measurement
+emu_m3_s	kw_spi_transfer 4 B	690	35	1093	1	2	2	first measurement
+emu_m3_s	kw_spi_transfer_held 4 B	545	0	824	1	0	0	first measurement
+emu_m3_s	kw_flash_read 16 B	1536	35	3863	2	2	4	first measurement
+emu_m3_s	kw_flash_read 256 B	6676	35	3867	2	2	4	first measurement
+emu_m3_s	kw_flash_read 256 B, quad	3241	35	3498	2	2	4	first measurement
+emu_m3_s	kw_part_read 16 B	1570	35	3929	2	2	4	first measurement
+emu_m3_s	kw_wdt_feed	44	22	60	1	1	1	first measurement
+emu_m3_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
+emu_m3_s	kw_dma_start 64 B	631	240	940	3	2	1	first measurement
 emu_m3_s	kw_spin_lock+unlock, module	34	16	54	2	1	0	first measurement
 emu_m3_s	kw_sem_give, module	43	21	82	1	1	0	first measurement
 emu_m3_s	kw_mutex_lock+unlock, module	122	35	265	2	2	0	first measurement
 emu_m3_s	one-jump class call, module	29	0	42	2	0	0	first measurement
+emu_m3_s	kw_serial_write 1 B, module	121	58	180	2	1	1	first measurement
+emu_m3_s	kw_serial_write 16 B, module	364	299	180	2	1	1	first measurement
+emu_m3_s	kw_flash_read 16 B, module	1547	35	3876	3	2	4	first measurement
+emu_m3_s	kw_wdt_feed, module	48	22	70	2	1	1	first measurement
 emu_m3_s	import of a module, extra	3	0	4	1	0	0	two cycles on a Cortex-M3; more than three is another way to call
 emu_m3	kw_irq_lock+unlock	25	12	34	0	0	0	first measurement
 emu_m3	kw_spin_lock+unlock	152	133	287	0	1	0	first measurement
@@ -30,10 +48,28 @@ emu_m3	kw_msgq_send+recv 16 B	579	239	903	0	2	0	first measurement
 emu_m3	wake and back	3275	870	2805	0	4	0	first measurement
 emu_m3	one-jump class call	25	0	32	1	0	0	first measurement
 emu_m3	line to handler	42	0	108	2	0	0	first measurement
+emu_m3	kw_clkdev_enable+disable	803	240	793	2	2	2	first measurement
+emu_m3	kw_serial_write 1 B	271	189	454	1	1	1	first measurement
+emu_m3	kw_serial_write 16 B	516	433	454	1	1	1	first measurement
+emu_m3	kw_serial_write_atomic 16 B	1276	433	1077	1	4	1	first measurement
+emu_m3	byte to its reader and back	4373	874	3873	3	7	2	first measurement
+emu_m3	kw_spi_transfer 4 B	1003	175	1362	1	2	2	first measurement
+emu_m3	kw_spi_transfer_held 4 B	580	22	844	1	0	0	first measurement
+emu_m3	kw_flash_read 16 B	1890	175	4155	2	2	4	first measurement
+emu_m3	kw_flash_read 256 B	7030	175	4159	2	2	4	first measurement
+emu_m3	kw_flash_read 256 B, quad	3595	175	3790	2	2	4	first measurement
+emu_m3	kw_part_read 16 B	1924	175	4220	2	2	4	first measurement
+emu_m3	kw_wdt_feed	194	149	328	1	1	1	first measurement
+emu_m3	kw_hwtimer_read	25	0	28	1	0	0	first measurement
+emu_m3	kw_dma_start 64 B	925	386	1217	3	2	1	first measurement
 emu_m3	kw_spin_lock+unlock, module	156	135	295	2	1	0	first measurement
 emu_m3	kw_sem_give, module	184	145	348	1	1	0	first measurement
 emu_m3	kw_mutex_lock+unlock, module	433	172	534	2	2	0	first measurement
 emu_m3	one-jump class call, module	29	0	42	2	0	0	first measurement
+emu_m3	kw_serial_write 1 B, module	272	189	459	2	1	1	first measurement
+emu_m3	kw_serial_write 16 B, module	517	433	459	2	1	1	first measurement
+emu_m3	kw_flash_read 16 B, module	1901	175	4167	3	2	4	first measurement
+emu_m3	kw_wdt_feed, module	198	149	338	2	1	1	first measurement
 emu_m3	import of a module, extra	3	0	4	1	0	0	two cycles on a Cortex-M3; more than three is another way to call
 emu_m0_s	kw_irq_lock+unlock	17	8	20	0	1	0	first measurement
 emu_m0_s	kw_spin_lock+unlock	17	8	20	0	1	0	first measurement
@@ -46,24 +82,60 @@ emu_m0_s	kw_msgq_send+recv 16 B	325	122	656	0	2	0	first measurement
 emu_m0_s	wake and back	1689	437	1627	2	7	0	first measurement
 emu_m0_s	one-jump class call	25	0	32	1	0	0	first measurement
 emu_m0_s	line to handler	66	0	108	3	0	0	first measurement
+emu_m0_s	kw_clkdev_enable+disable	625	142	532	2	2	2	first measurement
+emu_m0_s	kw_serial_write 1 B	141	71	182	1	1	1	first measurement
+emu_m0_s	kw_serial_write 16 B	384	313	182	1	1	1	first measurement
+emu_m0_s	kw_serial_write_atomic 16 B	670	313	591	1	4	1	first measurement
+emu_m0_s	byte to its reader and back	2529	441	2652	6	10	2	first measurement
+emu_m0_s	kw_spi_transfer 4 B	878	41	1128	1	2	2	first measurement
+emu_m0_s	kw_spi_transfer_held 4 B	693	0	846	1	0	0	first measurement
+emu_m0_s	kw_flash_read 16 B	1896	41	4000	2	2	4	first measurement
+emu_m0_s	kw_flash_read 256 B	8154	41	4004	2	2	4	first measurement
+emu_m0_s	kw_flash_read 256 B, quad	3990	41	3661	2	2	4	first measurement
+emu_m0_s	kw_part_read 16 B	1933	41	4061	2	2	4	first measurement
+emu_m0_s	kw_wdt_feed	46	22	60	1	1	1	first measurement
+emu_m0_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
+emu_m0_s	kw_dma_start 64 B	802	324	940	4	2	1	first measurement
 emu_m0_s	kw_spin_lock+unlock, module	38	18	54	2	1	0	first measurement
 emu_m0_s	kw_sem_give, module	52	24	82	1	1	0	first measurement
 emu_m0_s	kw_mutex_lock+unlock, module	146	41	269	2	2	0	first measurement
 emu_m0_s	one-jump class call, module	41	0	46	2	0	0	first measurement
+emu_m0_s	kw_serial_write 1 B, module	147	71	186	2	1	1	first measurement
+emu_m0_s	kw_serial_write 16 B, module	390	313	186	2	1	1	first measurement
+emu_m0_s	kw_flash_read 16 B, module	1912	41	4014	3	2	4	first measurement
+emu_m0_s	kw_wdt_feed, module	62	22	74	2	1	1	first measurement
 emu_m0_s	import of a module, extra	2	0	4	1	0	0	one cycle on a Cortex-M0; more than two is another way to call
 emu_m0	kw_irq_lock+unlock	31	15	34	0	0	0	first measurement
 emu_m0	kw_spin_lock+unlock	205	183	287	0	1	0	first measurement
 emu_m0	kw_thread_self	48	26	34	0	0	0	first measurement
 emu_m0	kw_atomic_inc	192	145	269	0	0	0	first measurement
-emu_m0	kw_sem_give	238	192	346	0	1	0	first measurement
+emu_m0	kw_sem_give	244	198	346	0	1	0	also measured from the other state of the software lock
 emu_m0	kw_sem_take	252	196	357	0	1	0	first measurement
 emu_m0	kw_mutex_lock+unlock	572	232	544	0	2	0	first measurement
 emu_m0	kw_msgq_send+recv 16 B	710	301	922	0	2	0	first measurement
 emu_m0	wake and back	4528	1258	3045	2	4	0	first measurement
 emu_m0	one-jump class call	25	0	32	1	0	0	first measurement
 emu_m0	line to handler	66	0	108	3	0	0	first measurement
+emu_m0	kw_clkdev_enable+disable	998	317	797	2	2	2	first measurement
+emu_m0	kw_serial_write 1 B	336	251	461	1	1	1	first measurement
+emu_m0	kw_serial_write 16 B	581	496	461	1	1	1	first measurement
+emu_m0	kw_serial_write_atomic 16 B	1583	496	1103	1	4	1	first measurement
+emu_m0	byte to its reader and back	5979	1262	4106	6	7	2	first measurement
+emu_m0	kw_spi_transfer 4 B	1307	232	1411	1	2	2	first measurement
+emu_m0	kw_spi_transfer_held 4 B	740	26	860	1	0	0	first measurement
+emu_m0	kw_flash_read 16 B	2372	232	4302	2	2	4	first measurement
+emu_m0	kw_flash_read 256 B	8631	232	4306	2	2	4	first measurement
+emu_m0	kw_flash_read 256 B, quad	4466	232	3963	2	2	4	first measurement
+emu_m0	kw_part_read 16 B	2410	232	4363	2	2	4	first measurement
+emu_m0	kw_wdt_feed	246	197	328	1	1	1	first measurement
+emu_m0	kw_hwtimer_read	25	0	28	1	0	0	first measurement
+emu_m0	kw_dma_start 64 B	1155	500	1213	4	2	1	first measurement
 emu_m0	kw_spin_lock+unlock, module	207	184	295	2	1	0	first measurement
-emu_m0	kw_sem_give, module	239	192	350	1	1	0	first measurement
+emu_m0	kw_sem_give, module	245	198	350	1	1	0	also measured from the other state of the software lock
 emu_m0	kw_mutex_lock+unlock, module	574	232	552	2	2	0	first measurement
 emu_m0	one-jump class call, module	41	0	46	2	0	0	first measurement
+emu_m0	kw_serial_write 1 B, module	342	251	465	2	1	1	first measurement
+emu_m0	kw_serial_write 16 B, module	587	496	465	2	1	1	first measurement
+emu_m0	kw_flash_read 16 B, module	2388	232	4316	3	2	4	first measurement
+emu_m0	kw_wdt_feed, module	263	197	342	2	1	1	first measurement
 emu_m0	import of a module, extra	2	0	4	1	0	0	one cycle on a Cortex-M0; more than two is another way to call

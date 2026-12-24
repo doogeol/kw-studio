@@ -1,0 +1,116 @@
+/* A made-up chip on a board: the base of the overlays beside it, each of which is a chip or a revision derived from it. */
+/ {
+	kw,placeholder;				/* the controllers are model IPs */
+
+	aliases {
+		uart0 = &uart0;
+		uart1 = &uart1;
+		i2c0 = &i2c0;
+		tim0 = &tim0;
+		wdt0 = &wdt0;
+	};
+
+	chosen {
+		stdout-path = &uart0;
+	};
+
+	osc: clock-8000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <8000000>;
+	};
+};
+
+&bus {
+	clkc: clock-controller@1000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x1000 0x100>;
+		clocks = <&osc>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {			/* the bus */
+			reg = <0>;
+			kw,div-reg = <0x04>;
+			kw,div-width = <4>;
+			kw,critical;
+		};
+		clock@1 {			/* uart0 */
+			reg = <1>;
+			kw,parent = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <1>;
+		};
+		clock@2 {			/* i2c0 */
+			reg = <2>;
+			kw,parent = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <2>;
+		};
+		clock@3 {			/* tim0 */
+			reg = <3>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <3>;
+		};
+		clock@4 {			/* uart1 */
+			reg = <4>;
+			kw,parent = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <4>;
+		};
+		clock@5 {			/* wdt0 */
+			reg = <5>;
+			kw,parent = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <5>;
+		};
+		clock@6 {			/* nobody's */
+			reg = <6>;
+			kw,parent = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <6>;
+		};
+	};
+
+	uart0: serial@2000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x2000 0x10>;
+		interrupts = <4 1>;
+		clocks = <&clkc 1>;
+		current-speed = <1000000>;
+	};
+
+	uart1: serial@3000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x3000 0x10>;
+		interrupts = <5 1>;
+		clocks = <&clkc 4>;
+		current-speed = <1000000>;
+	};
+
+	i2c0: i2c@4000 {
+		compatible = "kw,placeholder-i2c";
+		reg = <0x4000 0x100>;
+		interrupts = <6 1>;
+		clocks = <&clkc 2>;
+		clock-frequency = <400000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	tim0: timer@5000 {			/* one count per microsecond */
+		compatible = "kw,placeholder-timer";
+		reg = <0x5000 0x20>;
+		interrupts = <7 1>;
+		clocks = <&clkc 3>;
+		kw,prescale = <8>;
+	};
+
+	wdt0: watchdog@6000 {
+		compatible = "kw,placeholder-wdt";
+		reg = <0x6000 0x20>;
+		clocks = <&clkc 5>;
+		timeout-sec = <4>;
+	};
+};

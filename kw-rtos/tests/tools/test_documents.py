@@ -59,9 +59,14 @@ class Documents(unittest.TestCase):
 
     def test_names_of_the_code(self):
         """Functions, macros and options. `kw_sem_` and `kw_fifo` stand for all names that begin so."""
+        options = set(re.findall(r'@kwopt (KW_CFG_\w+)', read(os.path.join(ROOT, 'include', 'kw', 'kw_config.h'))))
+        options |= {'KW_CFG_X'} | {w[:m.end()] for w in options for m in re.finditer('_', w)}
         bad = []
         for place, m in self.each(r'(?<![\w<>./-])(?:(?:kw|KW)_\w+|\w+_(?:IRQ)?Handler\b)'):
             word = m.group()
+            if word.startswith('KW_CFG_') and word not in options:                  # a test may name one that does not exist
+                bad.append(place)
+                continue
             if word in self.words or word in self.starts or word + '_' in self.starts or re.fullmatch(EXAMPLES, word):
                 continue
             if word.startswith('KW_SOC_') and re.search(rf'#define {word}\b', m.string):          # the header of an example

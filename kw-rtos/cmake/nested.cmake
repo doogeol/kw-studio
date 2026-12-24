@@ -75,17 +75,27 @@ endif()
 add_custom_target(check-qemu ${qemu_here} COMMAND ${qemu} USES_TERMINAL VERBATIM)      # Cortex-M3, M4F and M7F code
 
 # The generated documents, which are committed. exports.md: what a module may call in a firmware with everything (modhost).
+# drivers.md: what each driver takes, from the images in which nothing of it is left out by the linker.
 set(kw_suffix)
 if(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
   set(kw_suffix -make)
 endif()
 set(kw_dir ${KW_ROOT}/build/${KW_CROSS_BOARD}${kw_suffix}/images/modhost)
+set(kw_columns)
+foreach(kw_board emu_m0 emu_m3)
+  string(REGEX REPLACE "^emu_m([03])$" "Cortex-M\\1" kw_cpu ${kw_board})
+  set(kw_i ${KW_ROOT}/build/${kw_board}${kw_suffix}/images)
+  list(APPEND kw_columns --column ${kw_cpu} ${kw_i}/classes/size.json ${kw_i}/dma/size.json ${kw_i}/emmc_sdhci_1/size.json
+       --column "${kw_cpu}, options on" ${kw_i}/classes_options/size.json ${kw_i}/dma_options/size.json)
+endforeach()
 add_custom_target(doc-sizes
   COMMAND ${all}
   COMMAND ${sizes} --md --skip kern_ -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
   COMMAND ${cross} --target modhost --target modhost.bare.elf
   COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py exports ${kw_dir}/modhost.elf --exports ${kw_dir}/exports.json
           --without ${kw_dir}/modhost.bare.elf --md -o ${KW_ROOT}/doc/generated/exports.md
+  COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py drivers --root ${KW_ROOT} --md
+          -o ${KW_ROOT}/doc/generated/drivers.md ${kw_columns}
   USES_TERMINAL VERBATIM)
 if(kw_lines)
   list(TRANSFORM kw_lines REPLACE "^(.+)$" "${KW_ROOT}/build/\\1${kw_suffix}/paths.json" OUTPUT_VARIABLE kw_files)

@@ -8,7 +8,7 @@ foreach(file ${kw_files})
 endforeach()
 # They configure and build copies of the tree with two jobs, once per generator: a few minutes each on an idle machine,
 # more than an hour on one that is busy or pauses them: the limit is for a case that hangs.
-set_tests_properties(tool.build_system tool.build_devicetree tool.build_image_file tool.build_exports
+set_tests_properties(tool.build_system tool.build_devicetree tool.build_derived tool.build_image_file tool.build_exports
                      tool.kw_boards tool.kw_cli tool.heap_boards
                      tool.map tool.app_outside tool.incremental
                      PROPERTIES TIMEOUT 7200 PROCESSORS 2)

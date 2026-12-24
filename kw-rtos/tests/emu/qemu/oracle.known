@@ -32,6 +32,14 @@
 ^vector read error: exception, HFSR.VECTTBL
 ^last_halfword: CaseError
 ^bad_base: a load that faults leaves its base register alone
+^(ld|st)[a-z.]+ r4!?, \{.*\} with r4 = 0x2001fff[0-9a-f]: no exception
+
+# --- The machine has 32 interrupt lines (AN385), and the bits of the others read as zero.
+^interrupt (3[2-9]|[4-9][0-9]|[12][0-9][0-9]) (enabled|pending|through ISPR)\b
+
+# --- QEMU keeps the address of a MemManage fault and that of a BusFault apart. The Cortex-M3 has one register for both, so the
+# second fault takes away the VALID bit of the first (Cortex-M3 TRM, notes on MMFAR and BFAR).
+^loads from (0x20008000 and 0x30000000|0x30000000 and 0x20008000): CFSR and address after the second
 
 # --- The debugger port steps over the instruction behind a YIELD, too.
 ^(it \w+; )?yield\S* : pc

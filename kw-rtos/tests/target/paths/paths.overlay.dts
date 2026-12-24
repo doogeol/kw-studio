@@ -1,4 +1,5 @@
-/* The device of pathdev.c. Its line is raised by the program itself, in the interrupt controller. */
+/* The device of pathdev.c, whose line the runner raises in the interrupt controller, and a device of the classes. */
+#include "../drv/devices.dtsi"
 / {
 	aliases {
 		path0 = &path0;

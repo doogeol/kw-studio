@@ -3,10 +3,13 @@ stretch with interrupts masked, the functions it went through, jumps through a p
 
 A jump through a pointer is every write to the program counter that is neither a direct branch nor the return of the
 innermost open call. A shadow stack of return addresses tells the two apart: one for each thread, one for the handlers. So
-BLX counts, a BX to another place than the caller, and a veneer that ends in POP {r0, pc}.
+BLX counts, a BX to another place than the caller, and a veneer that ends in POP {r0, pc}. So does a switch that jumps
+through a table: TBB and TBH, or the helper of the compiler for a CPU without them, which is called and never returns. A BL
+into the middle of its own function is no call: that is how a Cortex-M0 jumps farther than 2 KB.
 
 A lock is an outermost lock section. With one core that is every change from interrupts on to interrupts masked, whoever
 makes it. With several cores a masked stretch counts if a spinlock or the kernel lock is taken in it."""
+import bisect
 import re
 
 EXC_RETURN = 0xF0000000                                         # and above: the end of a handler
@@ -34,11 +37,23 @@ class Tracer:
         self.lock_functions, self.several = {a & ~1 for a in lock_functions}, several
         self.stacks, self.handler, self.active = {}, [], []
         self.calls, self.results, self.reads = {}, {}, [0]
+        self.starts, self.ends = [], []                         # of the functions, by address: functions()
+        self.switches = ()                                      # [(first, behind the last address)] of __gnu_thumb1_case_*
         self.on_start = {}                                      # name: function that is called at the first instruction
         self.ends_at = {}                                       # name: address whose first instruction ends the window
         self.open = None                                        # the call that is being measured
         self.masked_since = None
         machine.trace = self.hook
+
+    def functions(self, table):
+        """[(address, size, name)] of the firmware: what tells a far jump from a call."""
+        table = sorted(table)
+        self.starts, self.ends = [a for a, _, _ in table], [a + size for a, size, _ in table]
+        self.switches = [(a, a + size) for a, size, name in table if name.startswith('__gnu_thumb1_case_')]
+
+    def far_jump(self, pc, target):
+        i = bisect.bisect(self.starts, pc) - 1
+        return i >= 0 and pc < self.ends[i] and self.starts[i] < target < self.ends[i]
 
     def watch(self, lo, size):
         """Counts reads of these bytes from now on."""
@@ -70,7 +85,8 @@ class Tracer:
         op, _, rest = text.partition(' ')
         op = op.removesuffix('.w').removesuffix('.n')
         if op == 'bl':
-            stack.append(pc + 4)
+            if not self.far_jump(pc, int(rest, 16)):
+                stack.append(pc + 4)
         elif op == 'blx':
             stack.append(pc + 2)
             self.jump(call)
@@ -83,6 +99,8 @@ class Tracer:
                     pass
                 self.active.pop()
             elif target == 'table' or stack and stack[-1] != target & ~1:
+                if any(lo <= pc < hi for lo, hi in self.switches):
+                    stack.pop()                                 # what the BL to the helper has put there
                 self.jump(call)
             else:                                               # a return; an empty stack is the first frame of a thread
                 if call is not None and stack is call['stack'] and len(stack) == call['depth']:
@@ -154,5 +172,6 @@ class Tracer:
             before[key] = max(before[key], have[key])
         before['addresses'] |= have['addresses']
         if any(before[key] != have[key] for key in ('jumps', 'locks', 'reads')):
-            raise ValueError(f'{call["name"]}: jumps, locks or reads differ from one call to the next')
+            raise ValueError(f'{call["name"]}: jumps, locks or reads differ from one call to the next: ' +
+                             ', '.join(f'{key} {before[key]} and {have[key]}' for key in ('jumps', 'locks', 'reads')))
         self.open = None

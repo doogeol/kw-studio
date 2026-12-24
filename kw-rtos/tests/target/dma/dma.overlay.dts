@@ -1,0 +1,30 @@
+/* TEMPORARY: addresses and interrupt lines are placeholders; the context memory of the DMA-250 lies in none of the memories of the
+ * image. No node of the board uses a controller: main.c is their user. */
+/ {
+	soc {
+		dma_a: dma@50000000 {
+			compatible = "arm,pl080", "arm,primecell";
+			reg = <0x50000000 0x1000>;
+			interrupts = <12 3>;			/* the combined line */
+			#dma-cells = <2>;			/* channel, request line */
+			lli-bus-interface-ahb1;
+			mem-bus-interface-ahb1;
+		};
+
+		dma_b: dma@50010000 {
+			compatible = "arm,pl330";
+			reg = <0x50010000 0x1000>;
+			interrupts = <13 3>, <14 3>;		/* all events on one line, irq_abort on another */
+			#dma-cells = <2>;			/* channel, request interface */
+		};
+
+		dma_c: dma@50020000 {
+			compatible = "arm,dma-250";
+			reg = <0x50020000 0x4000>, <0x2fff0000 0x800>;
+			reg-names = "regs", "context";
+			interrupts = <15 3>;			/* the combined line */
+			#dma-cells = <2>;			/* channel, priority */
+			kw,trigger-blocks;
+		};
+	};
+};

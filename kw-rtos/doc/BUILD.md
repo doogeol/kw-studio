@@ -130,7 +130,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `size-report` | 모든 보드를 빌드하고 크기 표 출력 |
 | `check-all` | 모든 CTest 테스트, `check-emu`, `test-modules`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. `doc/SIZES.md`가 잰 값과 5 % 넘게 다르거나 이미지가 다르면 실패한다. 처음 실패에서 멈춘다 |
 | `path-report` | 자주 쓰는 호출의 비용 표: 사이클, 인터럽트를 막는 시간, 바이트, 함수 포인터 호출, 락, 장치 상태 읽기. `tests/emu/paths/budgets.tsv`에 줄이 있는 보드마다 하나 |
-| `doc-options`, `doc-sizes`, `doc-paths` | `doc/OPTIONS.md`를, `doc/SIZES.md`와 `doc/generated/exports.md`(모듈이 부를 수 있는 이름과 바이트, `modhost`)를, `doc/generated/paths.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
+| `doc-options`, `doc-sizes`, `doc-paths` | `doc/OPTIONS.md`를, `doc/SIZES.md`와 `doc/generated/exports.md`(모듈이 부를 수 있는 이름과 바이트, `modhost`), `doc/generated/drivers.md`(드라이버 소스마다의 바이트)를, `doc/generated/paths.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
 
 보드 트리:
 
@@ -193,6 +193,8 @@ cmake --build build/emu_m3-make --target check-emu
 ```sh
 ctest --test-dir build/emu_m3-make -R '^emu\.kern_app_2_SWLOCK_lockstep$' -V
 ```
+
+드라이버도 진짜 커널 위의 기계어로 돈다. `emu.drv_*`(`tests/target/drv/`)는 클록, UART, SPI, NOR 플래시, 타이머, 워치독, PL080을 두 스레드로 쓰는 펌웨어이고, `emu.two_users_*`는 예제 `samples/two_users`다. 장치는 `tests/models/`의 C 모델이다. 실행 스크립트 `run_drv.py`가 UART의 상대가 되고, 끝난 뒤 칩에 남은 데이터, 클록 게이트, 워치독, 처리기와 스레드의 스택을 확인한다. eMMC와 I2C 타깃은 `emu.emmc_*`, `emu.i2ct_*`에 따로 있다. `emu.classes`(`tests/target/classes/`)는 모든 클래스의 장치가 있는 펌웨어를 만들어, 내보내는 줄이 모두 표에 들어갔는지, 드라이버 모델을 끈 펌웨어에 드라이버가 남지 않는지 본다.
 
 보드마다 도는 시험이 다르다.
 
@@ -334,7 +336,7 @@ cmake --build build/host-make --target doc-sizes
 
 ## 호출 비용과 한도
 
-가장 자주 쓰는 호출(세마포어, 뮤텍스, 메시지 큐, 스레드 전환, 장치 호출, 인터럽트가 드라이버에 닿기까지)의 비용은 테스트 `emu.paths`가 지킨다. 시험 펌웨어 `tests/target/paths/`를 시뮬레이터에서 돌리며 명령어를 하나씩 따라가고, 결과를 `tests/emu/paths/budgets.tsv`와 비교한다.
+가장 자주 쓰는 호출(세마포어, 뮤텍스, 메시지 큐, 스레드 전환, 장치 호출, 인터럽트가 드라이버에 닿기까지, 그리고 클래스마다의 읽기와 쓰기)의 비용은 테스트 `emu.paths`가 지킨다. 시험 펌웨어 `tests/target/paths/`를 시뮬레이터에서 돌리며 명령어를 하나씩 따라가고, 결과를 `tests/emu/paths/budgets.tsv`와 비교한다.
 
 | 열 | 뜻 | 비교 |
 |----|----|------|
@@ -345,6 +347,7 @@ cmake --build build/host-make --target doc-sizes
 | `locks` | 락을 잡은 구간의 수. 한 코어에서는 인터럽트를 막은 구간 | 다르면 실패 |
 | `reads` | 장치 상태 객체를 읽은 횟수 | 다르면 실패 |
 
+- 클래스의 줄에는 예제 드라이버의 일이 들어 있고, 하드웨어가 걸리는 시간은 들어 있지 않다. UART의 FIFO에는 자리가 있고, SPI의 한 바이트는 CPU가 상태를 읽는 것보다 빨리 끝난다.
 - 앞의 세 열은 파일 첫 줄에 적힌 컴파일러에서만 비교한다. 다른 컴파일러에서는 알리고 건너뛴다. 뒤의 세 열은 언제나 비교한다.
 - 한도보다 15% 넘게 작아지면 `tighten`이라고 알린다.
 - 숫자를 바꿀 때는 같은 줄의 마지막 칸에 이유를 적는다. 빈칸이면 테스트가 멈춘다. `test_paths.py ... --measured`가 새 줄을 만들어 준다 (측정값 + 2%, 적어도 4).

@@ -20,4 +20,7 @@ struct path {
 /* Adds the rows of a module to those of the firmware. They must stay where they are. Thread. */
 void path_add(const struct path *more, uint32_t count);
 
+/* Returns when the UART has sent 16 bytes: its FIFO is empty. Thread. */
+void path_wait_serial(void);
+
 #endif /* PATHS_H */
