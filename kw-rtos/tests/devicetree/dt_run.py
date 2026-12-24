@@ -12,6 +12,7 @@ Exit status: 0 good, 1 bad, 77 a compiler is missing."""
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -87,8 +88,14 @@ def compile_generated(out, include, cc, flags, drivers=(), root=ROOT):
     with open(os.path.join(out, 'devicetree_generated.json'), encoding='utf-8') as f:
         waiting = [d['name'] for d in json.load(f)['devices'] if d['loadable']]
     source = os.path.join(out, 'devicetree_generated.c')
-    dirs = [out, include, os.path.join(root, 'include'), os.path.join(root, 'drivers'), *drivers]
+    # The headers of drivers reach kw_arch_cpu.h of the architecture that is compiled for, and that a kw_soc.h: any will do.
+    words = ' '.join([cc, *flags])
+    arch, soc = ('riscv', 'kwref_rv32') if 'riscv' in words else ('arm', 'kwref_arm') if '-mcpu=cortex' in words else ('sim', 'sim')
+    dirs = [out, include, *(os.path.join(root, d) for d in ('include', 'arch/%s/include' % arch, 'soc/' + soc, 'drivers')), *drivers]
     base = [cc, *WARN, *flags, *('-I' + d for d in dirs), '-include', 'kw/kw_config.h', '-DKW_CFG_NUM_CORES=1']
+    if arch == 'arm':                                   # no macro of the compiler tells a Cortex-M7 from a Cortex-M4
+        cpu = re.search(r'-mcpu=cortex-(\w+)', words).group(1).upper().replace('PLUS', 'P')
+        base.append('-DKW_CPU_KIND=KW_CPU_KIND_C%s%s' % (cpu, 'F' if '-mfloat-abi=hard' in words else ''))
     for value in (1, 0):
         must([*base, '-DKW_CFG_DRIVER_MODEL=%d' % value, '-c', source, '-o', os.path.join(out, 'generated%d.o' % value)])
     test = os.path.join(out, 'aligned.c')

@@ -164,6 +164,38 @@ static void test_late_completion(void)
     CHECK(late > 10u);
 }
 
+/* ---- the end of a registration ------------------------------------------------------------------------------- */
+#if KW_CFG_I2C_TARGET
+/* The other controller sends a byte in the middle of kw_i2c_target_unregister(): its interrupt comes as soon as the driver
+ * releases its lock, while the class still knows the callback. */
+static void byte_arrives(void *arg)
+{
+    (void)arg;
+    xi2c_model_ext_begin(&hw, XI2C_EXT_WRITE, 5);
+    kw_sim_time_advance(1);
+}
+
+static void test_unregister(void)
+{
+    struct recorder rec;
+    uint32_t n;
+    int ack;
+
+    for (n = 1; n <= 2u; n++) {                     /* unregister() writes two registers */
+        memset(&rec, 0, sizeof rec);
+        world_reset(0);
+        CHECK(kw_i2c_target_register(BUS, OWN, recorder_cb, &rec) == KW_OK && other_start(OWN, 0) == 1);
+        kw_sim_at_access(n, byte_arrives, NULL);
+        CHECK(kw_i2c_target_unregister(BUS) == KW_OK && strcmp(rec.log, "W") == 0);
+        world_step();
+        CHECK(xi2c_model_ext_done(&hw, &ack) == 1 && ack == 0);         /* refused, not left hanging */
+        CHECK(kw_sim_violations == 0u);
+    }
+}
+#else
+static void test_unregister(void) { }
+#endif
+
 /* ---- contexts --------------------------------------------------------------------------------------------------- */
 static void test_masked(void)
 {
@@ -212,6 +244,7 @@ int main(void)
     test_fault_sweep();
     test_interrupt_position_sweep();
     test_late_completion();
+    test_unregister();
     test_masked();
     test_life();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
