@@ -644,9 +644,9 @@ def read_exports(path):
     return d, d["exports"]
 
 
-def select(d, exports, groups, modules, say=print):
+def select(d, exports, groups, modules):
     """The exports that the tables of an image hold: those of `groups` ("ALL", names of groups, separated by commas) and, if
-    `modules` names module files, of them only what these files import. kwgate.py makes the same choice with it."""
+    `modules` names module files, of them only what these files import."""
     chosen, words = set(), [w for w in groups.split(",") if w]
     for word in words:
         if word == "ALL":
@@ -654,7 +654,7 @@ def select(d, exports, groups, modules, say=print):
         elif word in d["groups"]:
             chosen.add(word)
             if not any(e["group"] == word for e in exports):
-                say(f"note: this image has nothing of group {word}")
+                print(f"note: this image has nothing of group {word}")
         else:
             raise Fail(f"'{word}' is no group: ALL {' '.join(d['groups'])}")
     left = {e["group"] for e in exports} - chosen
@@ -674,7 +674,7 @@ def select(d, exports, groups, modules, say=print):
                 wanted.add(key | 1)
         taken = [e for e in taken if int(e["key"], 16) in wanted]
     elif words and left:
-        say(f"note: not in the table, but in the SDK: group {' '.join(sorted(left))}")
+        print(f"note: not in the table, but in the SDK: group {' '.join(sorted(left))}")
     return taken
 
 

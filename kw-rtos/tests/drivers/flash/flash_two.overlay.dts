@@ -1,0 +1,4 @@
+/*
+ * A third device on the bus of the first two chips: a slow one that is no flash memory.
+ */
+&spi0 { num-cs = <3>; };

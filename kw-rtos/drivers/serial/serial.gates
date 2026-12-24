@@ -1,8 +1,0 @@
-# The format is in scripts/kwgate.py --help.
-# Devices belong to drivers and to modules without isolation: an isolated program writes with POSIX.
-deny kw_serial_read kw_serial_write kw_serial_write_polled kw_serial_flush kw_serial_configure kw_serial_get_config
-deny kw_serial_get_stats kw_serial_set_rx_callback kw_serial_rx_avail
-
-# For drivers: a driver module always runs with the rights of the kernel.
-deny kw_serial_driver_register kw_serial_port_init kw_serial_port_resume kw_serial_port_stop kw_serial_rx_service
-deny kw_serial_tx_service

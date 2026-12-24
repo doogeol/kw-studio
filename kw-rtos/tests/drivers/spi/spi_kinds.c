@@ -6,8 +6,8 @@
 #include <kw/dtcfg/xspi.h>
 #include "spi/xspi.h"
 
-_Static_assert(sizeof(struct spiplain_cfg) == sizeof(struct xspi_cfg) && offsetof(struct spiplain_cfg, lines) == offsetof(struct xspi_cfg, lines) &&
-               sizeof(struct spimemonly_cfg) == sizeof(struct xspi_cfg) && offsetof(struct spimemonly_cfg, lines) == offsetof(struct xspi_cfg, lines),
+_Static_assert(sizeof(struct spiplain_cfg) == sizeof(struct xspi_cfg) && offsetof(struct spiplain_cfg, dma_tx_req) == offsetof(struct xspi_cfg, dma_tx_req) &&
+               sizeof(struct spimemonly_cfg) == sizeof(struct xspi_cfg) && offsetof(struct spimemonly_cfg, dma_tx_req) == offsetof(struct xspi_cfg, dma_tx_req),
                "the bindings differ");
 
 static int probe(const struct kw_device *dev) { return kw_drv_xspi.probe(dev); }

@@ -17,14 +17,14 @@
 #define KW_DT_I2C0_REG_BASE    0x40003000u
 #define KW_DT_I2C0_REG_SIZE    0x00001000u
 #define KW_DT_I2C0_IRQ         3
-#define KW_DT_SPI0_REG_BASE    0x40004000u
-#define KW_DT_SPI0_REG_SIZE    0x00001000u
 #define KW_DT_EMMC_DW_REG_BASE 0x40005000u
 #define KW_DT_EMMC_DW_REG_SIZE 0x00001000u
 #define KW_DT_EMMC_DW_IRQ      5
 #define KW_DT_DMA0_REG_BASE    0x40007000u
 #define KW_DT_DMA0_REG_SIZE    0x00001000u
 #define KW_DT_DMA0_IRQ         7
+#define KW_DT_SPI0_REG_BASE    0x40004000u
+#define KW_DT_SPI0_REG_SIZE    0x00001000u
 #define KW_DT_TIMER0_REG_BASE  0x4000a000u
 #define KW_DT_TIMER0_REG_SIZE  0x00001000u
 #define KW_DT_TIMER0_IRQ       10
@@ -44,10 +44,10 @@ extern const struct kw_device kw_dev_uart0;     /*  1  /soc/serial@40001000 */
 extern const struct kw_device kw_dev_wdt0;      /*  2  /soc/watchdog@40008000 */
 extern const struct kw_device kw_dev_i2c0;      /*  3  /soc/i2c@40003000 */
 extern const struct kw_device kw_dev_pmic;      /*  4  /soc/i2c@40003000/pmic@2d */
-extern const struct kw_device kw_dev_spi0;      /*  5  /soc/spi@40004000 */
-extern const struct kw_device kw_dev_nor0;      /*  6  /soc/spi@40004000/flash@0 */
-extern const struct kw_device kw_dev_emmc_dw;   /*  7  /soc/mmc@40005000 */
-extern const struct kw_device kw_dev_dma0;      /*  8  /soc/dma-controller@40007000 */
+extern const struct kw_device kw_dev_emmc_dw;   /*  5  /soc/mmc@40005000 */
+extern const struct kw_device kw_dev_dma0;      /*  6  /soc/dma-controller@40007000 */
+extern const struct kw_device kw_dev_spi0;      /*  7  /soc/spi@40004000 */
+extern const struct kw_device kw_dev_nor0;      /*  8  /soc/spi@40004000/flash@0 */
 extern const struct kw_device kw_dev_timer0;    /*  9  /soc/timer@4000a000 */
 extern struct kw_device kw_dev_spmi0;           /* 10  /soc/spmi@40009000: waits for a loadable driver */
 extern const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES];
@@ -56,7 +56,7 @@ extern const uint8_t kw_dev_class[KW_DT_NUM_DEVICES];
 
 /* What each device needs: device i needs kw_devices[kw_dev_deps[k]] for
  * k = kw_dev_dep_end[i - 1] (0 for i = 0) .. kw_dev_dep_end[i] - 1. */
-#define KW_DT_NUM_DEPS 10
+#define KW_DT_NUM_DEPS 11
 extern const uint8_t kw_dev_dep_end[KW_DT_NUM_DEVICES];
 extern const uint8_t kw_dev_deps[KW_DT_NUM_DEPS];
 
@@ -81,7 +81,7 @@ extern const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES];
 #define KW_DT_CLASS_TEST     0
 
 /* Highest DMA channel that an enabled node names in its dmas property + 1. */
-#define KW_DT_DMA_SLOTS 0
+#define KW_DT_DMA_SLOTS 4
 
 /* Interrupt line -> its device (NULL: none), and its priority (0 = most urgent).
  * KW_DT_NUM_IRQS is in devicetree_facts.h. */

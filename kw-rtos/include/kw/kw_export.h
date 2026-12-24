@@ -81,7 +81,6 @@ enum kw_export_group {
     KW_XG_module,           /* modules-symbols */
     KW_XG_boot,             /* boot-firmware */
     KW_XG_diag,             /* systems */
-    KW_XG_posix,            /* posix-isolation */
     KW_XG_app               /* the application of the firmware */
 };
 

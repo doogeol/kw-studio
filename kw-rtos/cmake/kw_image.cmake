@@ -120,7 +120,6 @@ function(kw_add_objects set)
     get_filename_component(file "${file}" ABSOLUTE)
     list(APPEND normal ${file})
   endforeach()
-  set(own ${normal})
   get_property(known GLOBAL PROPERTY KW_COMPONENTS)
   foreach(c ${A_COMPONENTS})
     if(NOT c IN_LIST known)
@@ -226,7 +225,6 @@ function(kw_add_objects set)
   set_property(GLOBAL PROPERTY KW_SET_${set}_DIR ${dir})
   set_property(GLOBAL PROPERTY KW_SET_${set}_OBJECTS "${objects}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_SOURCES "${normal}")
-  set_property(GLOBAL PROPERTY KW_SET_${set}_OWN_SOURCES "${own}")       # those of the argument SOURCES
   set_property(GLOBAL PROPERTY KW_SET_${set}_DRIVERS "${drivers}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_TARGETS "${targets}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_FLAGS "${common};${KW_C_FLAGS}")
@@ -255,15 +253,13 @@ function(kw_placeholder_warning)
 endfunction()
 
 # kw_add_image(<name> <every argument of kw_add_objects> [EXPORTS ALL | <group>... [EXPORTS_FOR <module>...]]
-#              [GATES <file>...] [LINT_CPU <kind>])
+#              [LINT_CPU <kind>])
 #
 # EXPORTS: the image has an export table for loadable modules (kw/kw_export.h, scripts/kwmod.py) and the target <name>.sdk
 # with all that kw_add_module(... FIRMWARE <name> ...) needs. ALL: every group that the image has, for an image that takes
 # modules nobody knows yet; groups that ALL does not contain may stand beside it. Else these groups; one that this image
 # does not have is a note, a word that is no group an error.
 # EXPORTS_FOR: the table holds only what these modules (targets of kw_add_module()) import. Another module cannot be loaded.
-# GATES: the *.gates files for the exports of the files in SOURCES (group app); those of a component are found beside its
-# sources. Read only with KW_CFG_USERSPACE=1 (cmake/kw_posix.cmake).
 # LINT_CPU: for a test image that the simulator runs on a core with more registers than the board's (Cortex-M0+).
 #
 # Target <name> (part of all) = <dir>/<name>.elf, .map, .bin, .img (kw_boot_image) and three gates that must exist:
@@ -277,15 +273,14 @@ function(kw_add_image name)
     message(STATUS "kw-rtos: image ${name} is not built (KW_BOARD_SKIP_IMAGES)")
     return()
   endif()
-  # EXPORTS, EXPORTS_FOR, GATES and LINT_CPU are ours, everything else goes to kw_add_objects().
+  # EXPORTS, EXPORTS_FOR and LINT_CPU are ours, everything else goes to kw_add_objects().
   set(exports)
   set(exports_for)
-  set(gates)
   set(lint_cpu)
   set(rest)
   set(to rest)
   foreach(arg ${ARGN})
-    if(arg STREQUAL "EXPORTS" OR arg STREQUAL "EXPORTS_FOR" OR arg STREQUAL "GATES" OR arg STREQUAL "LINT_CPU")
+    if(arg STREQUAL "EXPORTS" OR arg STREQUAL "EXPORTS_FOR" OR arg STREQUAL "LINT_CPU")
       string(TOLOWER ${arg} to)
     else()
       if(arg IN_LIST KW_SET_KEYWORDS)
@@ -301,20 +296,11 @@ function(kw_add_image name)
     message(FATAL_ERROR "${name}: expected EXPORTS ALL or EXPORTS <group>..., and behind it EXPORTS_FOR <module>... or nothing")
   elseif(exports_for AND NOT exports)
     message(FATAL_ERROR "${name}: EXPORTS_FOR needs EXPORTS")
-  elseif("GATES" IN_LIST ARGN AND NOT (gates AND exports))
-    message(FATAL_ERROR "${name}: expected GATES <file>... of an image with EXPORTS")
   endif()
-  list(TRANSFORM gates PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/ REGEX "^[^/]")
-  foreach(file ${gates})                               # also while nothing reads them
-    if(NOT EXISTS ${file})
-      message(FATAL_ERROR "${name}: GATES: no file ${file}")
-    endif()
-  endforeach()
   # Two groups cost so much that ALL does not contain them: the sources with their lines are in the set on demand.
   foreach(group libgcc64 libgcc64s)
     if(group IN_LIST exports)
       list(APPEND rest SOURCES ${KW_ROOT}/lib/libgcc/kw_${group}.c)
-      list(APPEND gates ${KW_ROOT}/lib/libgcc/${group}.gates)
     endif()
   endforeach()
   cmake_parse_arguments(A "" "DTS" "" ${rest})
@@ -328,7 +314,6 @@ function(kw_add_image name)
   endif()
 
   kw_add_objects(${name} ${rest})
-  set_property(GLOBAL PROPERTY KW_SET_${name}_GATES "${gates}")
   foreach(key DIR OBJECTS SOURCES DRIVERS FLAGS INCLUDES)
     get_property(${key} GLOBAL PROPERTY KW_SET_${name}_${key})
   endforeach()
@@ -426,8 +411,7 @@ function(kw_add_image name)
     file(CONFIGURE OUTPUT ${DIR}/no_exports.c @ONLY CONTENT
          "#include <kw/kw_export.h>\nconst kw_export_t kw_export_table[] = { { 0u, 0 } };\nconst uint32_t kw_export_count = 0u;\n")
     list(FILTER FLAGS EXCLUDE REGEX "^-flto")
-    get_property(bare_gates GLOBAL PROPERTY KW_SET_${name}_BARE_GATES)      # empty without KW_CFG_USERSPACE
-    add_executable(${name}.bare.elf EXCLUDE_FROM_ALL ${without_table} ${bare_gates} ${DIR}/no_exports.c ${ld})
+    add_executable(${name}.bare.elf EXCLUDE_FROM_ALL ${without_table} ${DIR}/no_exports.c ${ld})
     set_target_properties(${name}.bare.elf PROPERTIES OUTPUT_NAME ${name}.bare SUFFIX .elf LINKER_LANGUAGE C
                           RUNTIME_OUTPUT_DIRECTORY ${DIR} LINK_DEPENDS ${ld})
     target_include_directories(${name}.bare.elf PRIVATE ${include_dirs})

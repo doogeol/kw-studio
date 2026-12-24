@@ -119,12 +119,10 @@ static void test_heap_blocks(void)
     char *a, *b, *c, *p;
     uint32_t i;
 
-    *kwl_errno() = 0;
-    CHECK(kwl_malloc(LARGEST + 1) == NULL && *kwl_errno() == ENOMEM);
+    CHECK(kwl_malloc(LARGEST + 1) == NULL);
     p = kwl_malloc(LARGEST);                    /* the whole heap */
     CHECK(p == kwl_heap + 8);
-    *kwl_errno() = 0;
-    CHECK(kwl_malloc(0) == NULL && *kwl_errno() == ENOMEM);
+    CHECK(kwl_malloc(0) == NULL);
     kwl_free(p);
     a = kwl_malloc(1);
     b = kwl_malloc(4);
@@ -157,8 +155,7 @@ static void test_heap_calloc_realloc(void)
     char *p, *q;
     uint32_t i, sum = 0;
 
-    *kwl_errno() = 0;
-    CHECK(kwl_calloc((size_t)-1, 2) == NULL && *kwl_errno() == ENOMEM);
+    CHECK(kwl_calloc((size_t)-1, 2) == NULL);
     CHECK(kwl_calloc((size_t)1 << (sizeof(size_t) * 4), (size_t)1 << (sizeof(size_t) * 4)) == NULL);
     CHECK(kwl_calloc(KWL_HEAP_BYTES, KWL_HEAP_BYTES) == NULL);
     p = kwl_calloc(10, 10);                     /* memory that test_heap_blocks() filled with 0xFF */
@@ -179,8 +176,7 @@ static void test_heap_calloc_realloc(void)
     CHECK(q != NULL && q != p && q[0] == 0 && q[19] == 19);
     p = kwl_realloc(q, 8);
     CHECK(p != NULL && p[0] == 0 && p[7] == 7);
-    *kwl_errno() = 0;
-    CHECK(kwl_realloc(p, LARGEST) == NULL && *kwl_errno() == ENOMEM && p[7] == 7);
+    CHECK(kwl_realloc(p, LARGEST) == NULL && p[7] == 7);
     kwl_free(p);
     p = kwl_malloc(LARGEST);
     CHECK(p != NULL);

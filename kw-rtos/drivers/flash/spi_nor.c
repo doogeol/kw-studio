@@ -4,6 +4,9 @@
  * Rules that the code below keeps:
  *   - The lock of the bus is held from the first command of a piece to the end of its wait: a write enable and its command, a
  *     change of a status register from the read to the read-back, the OTP mode of Macronix from entry to exit.
+ *   - Except for the wait of an erase, which lasts long: the bus is free meanwhile for the other chip and the other devices,
+ *     and is taken for one look at the status now and then. The chip is marked in the state byte (NOR_ST_ERASE). The mark has
+ *     no owner: whoever finds the chip ready removes it, so a thread that is killed in the wait leaves nothing behind.
  *   - Between two pieces of a long program or erase the bus is free for others. Whatever was known before is asked again
  *     afterwards: state of the device, chip busy, protection.
  *   - A protected address is found out before anything is sent. Many chips ignore such a command without a sign.
@@ -85,6 +88,16 @@ static uint8_t *nor_state(nor_dev_t dev) { return &nor_data(dev)->state; }
 static uint32_t nor_is_mx(const struct spi_nor_family *f) { return (f->sr & NOR_QE_MASK) == NOR_QE_S1B6; }
 static uint32_t nor_rule_b(const struct spi_nor_family *f) { return (f->prot & NOR_P_B) != 0u; }
 
+/* Longest times in milliseconds: of the data sheet, or of the node for a chip without an entry. */
+#define NOR_MS_CHIP     1000u               /* C7h, where it is used: NOR_M_FASTCE */
+
+static uint32_t nor_ms_4k(nor_dev_t dev)
+{
+    uint32_t t = nor_data(dev)->fam->t_4k;
+
+    return t != 0u ? t * 10u : nor_cfg(dev)->erase_ms;
+}
+
 /* First step of every operation: a chip that is still at work, or that may still be in the OTP mode, where a read gives the
  * bytes of the OTP area. */
 static int nor_ready(nor_dev_t dev)
@@ -101,19 +114,13 @@ static int nor_ready(nor_dev_t dev)
 }
 
 #if !KW_CFG_SPI_NOR_READ_ONLY
-/* Write enable, one command that changes the chip, the wait, and the sign of failure if the chip has one. */
-static int nor_act(nor_dev_t dev, uint32_t cmd, uint32_t addr, const void *data, uint32_t len, uint32_t ms)
+/* The sign of failure of the last program or erase, if the chip has one: KW_EIO. */
+static int nor_verdict(nor_dev_t dev)
 {
     const struct spi_nor_family *f = nor_data(dev)->fam;
     uint8_t v;
-    int r = nor_wren(dev);
+    int r = KW_OK;
 
-    if (r == KW_OK)
-        r = nor_io(dev, cmd | NOR_OUT, addr, (void *)(uintptr_t)data, len);
-    if (r == KW_OK)
-        r = nor_wait(dev, ms);
-    if (r != KW_OK)
-        return r;
     if ((f->prot & NOR_P_FAIL2) != 0u) {
         r = nor_get(dev, NOR_OP_RDSR2, &v, 1u);
         if (r == KW_OK && (v & NOR_SR2_FAIL) != 0u)
@@ -126,7 +133,109 @@ static int nor_act(nor_dev_t dev, uint32_t cmd, uint32_t addr, const void *data,
     }
     return r;
 }
+
+static int nor_begin(nor_dev_t dev, uint32_t cmd, uint32_t addr, const void *data, uint32_t len)
+{
+    int r = nor_wren(dev);
+
+    return r == KW_OK ? nor_io(dev, cmd | NOR_OUT, addr, (void *)(uintptr_t)data, len) : r;
+}
+
+/* Write enable, one command that changes the chip, the wait with the bus held, and the sign of failure. */
+static int nor_act(nor_dev_t dev, uint32_t cmd, uint32_t addr, const void *data, uint32_t len, uint32_t ms)
+{
+    int r = nor_begin(dev, cmd, addr, data, len);
+
+    if (r == KW_OK)
+        r = nor_wait(dev, ms);
+    return r == KW_OK ? nor_verdict(dev) : r;
+}
+
+/* ---- an erase that leaves the bus free ------------------------------------------------------------- */
+#define NOR_TICK_US     (1000000u / KW_CFG_TICK_HZ)
+
+/* The erase that was marked has ended with r, or nobody waits for its end any more. */
+static void nor_erase_ended(nor_dev_t dev, int r)
+{
+    struct spi_nor_data *d = nor_data(dev);
+
+    d->state &= (uint8_t)~NOR_ST_ERASE;
+    d->failed = (uint8_t)((uint32_t)d->failed << 1 | (r != KW_OK));
+    d->ended++;
+}
+
+/* One look at a chip that is marked. *busy = 1: it still works. Else the mark is gone and the result is recorded for the thread
+ * that began the erase. Returns an error of the bus, with the mark left as it was. */
+static int nor_erase_look(nor_dev_t dev, uint32_t *busy)
+{
+    uint8_t sr;
+    int r = nor_get(dev, NOR_OP_RDSR, &sr, 1u);
+
+    *busy = r == KW_OK && (sr & NOR_SR_WIP) != 0u;
+    if (r != KW_OK || *busy != 0u)
+        return r;
+    nor_data(dev)->state &= (uint8_t)~NOR_ST_BUSY;
+    nor_erase_ended(dev, nor_verdict(dev));
+    return KW_OK;
+}
+
+/* Longest time in milliseconds that somebody else waits for an erase of this chip: ten times that of its slowest command. */
+static uint32_t nor_patience(nor_dev_t dev)
+{
+    const struct spi_nor_family *f = nor_data(dev)->fam;
+    uint32_t ms = (f->misc & NOR_M_FASTCE) != 0u ? NOR_MS_CHIP : 0u;
+
+    if (ms < f->t_64k * 100u)
+        ms = f->t_64k * 100u;
+    if (ms < nor_ms_4k(dev))
+        ms = nor_ms_4k(dev);
+    return 10u * ms;
+}
 #endif
+
+/* Takes the bus for an operation on this chip, when no erase runs on it and the device is ready. *held = 1: the caller has to
+ * release the bus, also after an error; 0: the bus could not be locked. */
+static int nor_enter(nor_dev_t dev, uint32_t *held)
+{
+    const struct kw_device *bus = nor_cfg(dev)->bus;
+#if !KW_CFG_SPI_NOR_READ_ONLY
+    struct spi_nor_data *d = nor_data(dev);
+    uint32_t waited = 0u, busy;
+#endif
+    int r;
+
+    for (;;) {
+        r = kw_spi_lock(bus);
+        *held = r == KW_OK;
+        if (r != KW_OK)
+            return r;
+        if (!kw_dev_is_ready(dev))
+            return KW_ENODEV;
+#if !KW_CFG_SPI_NOR_READ_ONLY
+        if ((d->state & NOR_ST_ERASE) != 0u) {
+            r = nor_erase_look(dev, &busy);
+            if (r != KW_OK)
+                return r;
+            if (busy != 0u) {
+                if (waited >= nor_patience(dev) * 1000u) {
+                    nor_erase_ended(dev, KW_ETIMEOUT);          /* NOR_ST_BUSY stays: the next one looks once and gives up */
+                    return KW_ETIMEOUT;
+                }
+                d->state |= NOR_ST_ASKED;
+                if (kw_drv_can_block()) {
+                    kw_spi_unlock(bus);
+                    waited += nor_pause(dev, NOR_TICK_US);
+                } else {
+                    waited += nor_pause(dev, 100u);             /* the thread of the erase cannot run either */
+                    kw_spi_unlock(bus);
+                }
+                continue;
+            }
+        }
+#endif
+        return nor_ready(dev);
+    }
+}
 
 /* ---- status registers ----------------------------------------------------------------------------- */
 /* Registers 1 to 3 as the chip shows them, without the bits that only report something. For nor_sr_read(). */
@@ -518,14 +627,6 @@ static int nor_read(nor_dev_t dev, uint32_t off, void *buf, uint32_t len)
     return nor_io(dev, nor_reads[nor_data(dev)->rd], off, buf, len);
 }
 
-/* Longest times in milliseconds: of the data sheet, or of the node for a chip without an entry. */
-static uint32_t nor_ms_4k(nor_dev_t dev)
-{
-    uint32_t t = nor_data(dev)->fam->t_4k;
-
-    return t != 0u ? t * 10u : nor_cfg(dev)->erase_ms;
-}
-
 #if !KW_CFG_SPI_NOR_READ_ONLY
 static uint32_t nor_ms_program(nor_dev_t dev)
 {
@@ -534,18 +635,64 @@ static uint32_t nor_ms_program(nor_dev_t dev)
     return t != 0u ? t : nor_cfg(dev)->prog_ms;
 }
 
-/* Lets others use the bus between two pieces. *held = 0: the bus could not be locked again, the caller must not unlock it. */
+/* Lets others use the bus and the chip between two pieces. *held = 0: the bus could not be locked again, the caller must not
+ * unlock it. */
 static int nor_breathe(nor_dev_t dev, uint32_t *held)
 {
+    struct spi_nor_data *d = nor_data(dev);
+    uint32_t asked = d->state & NOR_ST_ASKED;
+
+    d->state &= (uint8_t)~NOR_ST_ASKED;
+    kw_spi_unlock(nor_cfg(dev)->bus);
+    if (asked != 0u && kw_drv_can_block())
+        (void)nor_pause(dev, 2u * NOR_TICK_US);         /* whoever has asked sleeps, too, up to two ticks: he comes first */
+    return nor_enter(dev, held);
+}
+
+/* One erase command. Where the caller can sleep the bus is free while the chip works. *held as nor_breathe(): it is 1 at the
+ * start. */
+static int nor_erase_piece(nor_dev_t dev, uint32_t cmd, uint32_t addr, uint32_t ms, uint32_t *held)
+{
     const struct kw_device *bus = nor_cfg(dev)->bus;
+    struct spi_nor_data *d = nor_data(dev);
+    uint32_t waited = 0u, step = 2000u, busy, later;
+    uint8_t mine;
     int r;
 
-    kw_spi_unlock(bus);
-    r = kw_spi_lock(bus);
-    *held = r == KW_OK;
+    if (!kw_drv_can_block())
+        return nor_act(dev, cmd, addr, NULL, 0u, ms);
+    r = nor_begin(dev, cmd, addr, NULL, 0u);
     if (r != KW_OK)
         return r;
-    return kw_dev_is_ready(dev) ? nor_ready(dev) : KW_ENODEV;
+    d->state = (uint8_t)((d->state | NOR_ST_ERASE) & ~NOR_ST_ASKED);
+    mine = ++d->begun;
+    for (;;) {
+        kw_spi_unlock(bus);
+        waited += nor_pause(dev, step);
+        if (step < 10000u)
+            step += NOR_TICK_US;
+        r = kw_spi_lock(bus);
+        *held = r == KW_OK;
+        if (r != KW_OK)
+            return r;                                   /* the mark stays: the next user of the chip finishes the wait */
+        later = (uint8_t)(d->ended - mine);             /* erases that have ended behind this one; it runs: 255 */
+        if (later == 255u) {
+            if (!kw_dev_is_ready(dev))
+                return KW_ENODEV;
+            r = nor_erase_look(dev, &busy);
+            if (r != KW_OK)
+                return r;
+            if (busy != 0u) {
+                if (waited < ms * 1000u)
+                    continue;
+                nor_erase_ended(dev, KW_ETIMEOUT);
+                return KW_ETIMEOUT;
+            }
+            later = 0u;
+        }
+        /* With eight or more behind it nobody knows any more how it ended: an error says so. */
+        return later < 8u && (d->failed >> later & 1u) == 0u ? KW_OK : KW_EIO;
+    }
 }
 
 static int nor_guard(nor_dev_t dev, uint32_t off, uint32_t len)
@@ -598,7 +745,7 @@ static int nor_erase(nor_dev_t dev, uint32_t off, uint32_t len, uint32_t *held)
         if (len == d->size && (f->misc & NOR_M_FASTCE) != 0u) {
             cmd = NOR_CMD(0xC7u, 0u, 0u, 0u);
             n = len;
-            ms = 1000u;
+            ms = NOR_MS_CHIP;
         } else if (large != 0u && (off & 0xFFFFu) == 0u && len >= 0x10000u) {
             cmd = NOR_CMD(0xD8u, 3u, 0u, 0u);
             n = 0x10000u;
@@ -613,7 +760,7 @@ static int nor_erase(nor_dev_t dev, uint32_t off, uint32_t len, uint32_t *held)
         }
         r = nor_guard(dev, off, n);
         if (r == KW_OK)
-            r = nor_act(dev, cmd, off, NULL, 0u, ms);
+            r = nor_erase_piece(dev, cmd, off, ms, held);
         off += n;
         len -= n;
         if (len != 0u && r == KW_OK)
@@ -626,7 +773,18 @@ static int nor_erase(nor_dev_t dev, uint32_t off, uint32_t len, uint32_t *held)
 /* ---- security registers and unique ID ------------------------------------------------------------- */
 enum { SEC_READ, SEC_WRITE, SEC_ERASE };
 
-static int nor_sec(nor_dev_t dev, uint32_t what, uint32_t off, uint8_t *buf, uint32_t len)
+#if !KW_CFG_SPI_NOR_READ_ONLY
+/* KW_EPROT if one of the registers first to last is locked. */
+static int nor_sec_guard(nor_dev_t dev, uint32_t first, uint32_t last)
+{
+    uint8_t locked;
+    int r = nor_sec_locks(dev, &locked);
+
+    return r == KW_OK && ((uint32_t)locked >> first & ((2u << (last - first)) - 1u)) != 0u ? KW_EPROT : r;
+}
+#endif
+
+static int nor_sec(nor_dev_t dev, uint32_t what, uint32_t off, uint8_t *buf, uint32_t len, uint32_t *held)
 {
     struct spi_nor_data *d = nor_data(dev);
     const struct spi_nor_family *f = d->fam;
@@ -640,14 +798,10 @@ static int nor_sec(nor_dev_t dev, uint32_t what, uint32_t off, uint8_t *buf, uin
     if (what == SEC_ERASE && ((off | len) & (size - 1u)) != 0u)
         return KW_EINVAL;
 #if !KW_CFG_SPI_NOR_READ_ONLY
-    if (what != SEC_READ) {
-        uint8_t locked;
-
-        r = nor_sec_locks(dev, &locked);
-        for (n = off >> lg; n <= (off + len - 1u) >> lg && r == KW_OK; n++)
-            if ((locked >> n & 1u) != 0u)
-                r = KW_EPROT;
-    }
+    if (what != SEC_READ)
+        r = nor_sec_guard(dev, off >> lg, (off + len - 1u) >> lg);
+#else
+    (void)held;
 #endif
     if (r == KW_OK && otp != 0u) {
         d->state |= NOR_ST_OTP;                         /* until the way back has been acknowledged by the bus */
@@ -661,9 +815,13 @@ static int nor_sec(nor_dev_t dev, uint32_t what, uint32_t off, uint8_t *buf, uin
             n = len;
         addr = otp != 0u ? off : ((f->sec2 & 15u) + (off >> lg)) << 12 | (off & (size - 1u));
 #if !KW_CFG_SPI_NOR_READ_ONLY
-        if (what == SEC_ERASE)
-            r = nor_act(dev, NOR_CMD(0x44u, 3u, 0u, 0u), addr, NULL, 0u, nor_ms_4k(dev));
-        else if (what == SEC_WRITE)
+        if (what == SEC_ERASE) {
+            r = nor_erase_piece(dev, NOR_CMD(0x44u, 3u, 0u, 0u), addr, nor_ms_4k(dev), held);
+            if (len != n && r == KW_OK)
+                r = nor_breathe(dev, held);
+            if (len != n && r == KW_OK)                 /* others have had the chip meanwhile */
+                r = nor_sec_guard(dev, (off + n) >> lg, (off + len - 1u) >> lg);
+        } else if (what == SEC_WRITE)
             r = nor_act(dev, NOR_CMD(otp != 0u ? NOR_OP_PP : 0x42u, 3u, 0u, 0u), addr, buf, n, nor_ms_program(dev));
         else
 #endif
@@ -911,16 +1069,13 @@ static int nor_op(nor_dev_t dev, uint32_t kind, uint32_t a, void *p, uint32_t b)
     }
     if (p == NULL && kind != OP_ERASE && kind != OP_SEC_ERASE && kind != OP_PROTECT && kind != OP_SEAL)
         return KW_EINVAL;
-    r = kw_spi_lock(bus);
-    if (r != KW_OK)
-        return r;
-    r = kw_dev_is_ready(dev) ? nor_ready(dev) : KW_ENODEV;
+    r = nor_enter(dev, &held);
     if (r == KW_OK) {
         switch (kind) {
         case OP_READ:       r = nor_read(dev, a, p, b); break;
         case OP_PROTECTION: r = nor_protection(dev, p); break;
         case OP_UID:        r = nor_uid(dev, p, b); break;
-        case OP_SEC_READ:   r = nor_sec(dev, SEC_READ, a, p, b); break;
+        case OP_SEC_READ:   r = nor_sec(dev, SEC_READ, a, p, b, &held); break;
         case OP_SREG:       r = nor_sreg(dev, a, b, p); break;
         case OP_CMD:        r = nor_user_cmd(dev, p); break;
 #if !KW_CFG_SPI_NOR_READ_ONLY
@@ -928,8 +1083,8 @@ static int nor_op(nor_dev_t dev, uint32_t kind, uint32_t a, void *p, uint32_t b)
         case OP_SEAL:       r = nor_seal(dev, a, b); break;
         case OP_WRITE:      r = nor_write(dev, a, p, b, &held); break;
         case OP_ERASE:      r = nor_erase(dev, a, b, &held); break;
-        case OP_SEC_WRITE:  r = nor_sec(dev, SEC_WRITE, a, p, b); break;
-        case OP_SEC_ERASE:  r = nor_sec(dev, SEC_ERASE, a, NULL, b); break;
+        case OP_SEC_WRITE:  r = nor_sec(dev, SEC_WRITE, a, p, b, &held); break;
+        case OP_SEC_ERASE:  r = nor_sec(dev, SEC_ERASE, a, NULL, b, &held); break;
 #endif
         default:            r = KW_ENOTSUP; break;
         }
@@ -1184,6 +1339,10 @@ static int nor_start(nor_dev_t dev)
 
     d->spi = (struct kw_spi_config){ .hz = cfg->max_hz < START_HZ ? cfg->max_hz : START_HZ, .mode = KW_SPI_MODE_0,
                                      .bits = 8u, .cs = cfg->cs };
+#if !KW_CFG_SPI_NOR_READ_ONLY
+    if (d->begun != d->ended)                           /* nobody saw the end of an erase: the suspend gave up */
+        nor_erase_ended(dev, KW_EIO);
+#endif
     d->state = NOR_ST_READY;
     d->fam = &unknown;
     d->part = 0u;
@@ -1238,15 +1397,31 @@ int spi_nor_hw_init(const struct kw_device *dev)
     return r;
 }
 
-/* Every operation holds the bus: taking it waits for the piece that runs. The next piece finds a device that is not ready. */
+/* Waits for the piece that runs: by taking the bus, and for an erase until the chip is ready. The next piece finds a device that
+ * is not ready. A chip that does not come to an end, or that cannot be asked, does not keep the system from sleeping. */
 static int spi_nor_suspend(const struct kw_device *dev)
 {
     const struct kw_device *bus = nor_cfg(dev)->bus;
-    int r = kw_spi_bus_lock(bus);
+#if !KW_CFG_SPI_NOR_READ_ONLY
+    uint32_t waited = 0u, busy;
+#endif
+    int r;
 
-    if (r == KW_OK)
+    for (;;) {
+        r = kw_spi_bus_lock(bus);
+        if (r != KW_OK)
+            return r;
+#if !KW_CFG_SPI_NOR_READ_ONLY
+        if ((nor_data(dev)->state & NOR_ST_ERASE) != 0u && nor_erase_look(dev, &busy) == KW_OK && busy != 0u &&
+            waited < nor_patience(dev) * 1000u) {
+            kw_spi_bus_unlock(bus);
+            waited += nor_pause(dev, NOR_TICK_US);
+            continue;
+        }
+#endif
         kw_spi_bus_unlock(bus);
-    return r;
+        return KW_OK;
+    }
 }
 
 static void spi_nor_remove(const struct kw_device *dev) { (void)spi_nor_suspend(dev); }

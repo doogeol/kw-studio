@@ -1,7 +1,0 @@
-# The format is in scripts/kwgate.py --help.
-# Devices belong to drivers and to modules without isolation.
-deny kw_i2c_transfer kw_i2c_write kw_i2c_read kw_i2c_write_read kw_i2c_set_speed kw_i2c_set_timeout kw_i2c_recover
-deny kw_i2c_lock kw_i2c_unlock kw_i2c_target_register kw_i2c_target_unregister
-
-# For drivers: a driver module always runs with the rights of the kernel.
-deny kw_i2c_driver_register kw_i2c_bus_init kw_i2c_bus_lock kw_i2c_bus_unlock

@@ -35,9 +35,6 @@
 		spi-max-frequency = <50000000>;
 		spi-rx-bus-width = <4>;		/* IO2 and IO3 go to the controller only */
 		spi-tx-bus-width = <4>;
-		/* Isolated programs may use the chip, but not set a permanent lock. */
-		kw,user-access = <(KW_NOR_USER_READ | KW_NOR_USER_WRITE | KW_NOR_USER_PROT |
-				   KW_NOR_USER_SEC_READ | KW_NOR_USER_SEC_WRITE)>;
 
 		partitions {
 			compatible = "fixed-partitions";

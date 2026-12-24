@@ -54,7 +54,7 @@ include/kw/device.h     드라이버 모델. reg.h(레지스터), drv_os.h(잠�
                         dma_map.h(DMA 버퍼), partition.h와 함께 드라이버가 쓰는 헤더
 include/kw/kw_export.h  모듈에 내보내는 함수의 줄(KW_EXPORT)과 묶음
 include/kw/arch/        CPU 특수 레지스터 (아키텍처, SoC, 보드 코드용)
-include/kw/posix.h      POSIX 계층의 호출. posix_abi.h(프로그램과 약속한 숫자와 구조), heap_impl.h(프로그램 안의 malloc)
+include/kw/heap_impl.h  프로그램 안의 malloc
 kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출,
                         데이터 패싱(kw_ipc.c), 힙(kw_heap.c, kw_sys_heap.c), 워크큐(kw_work.c)
 arch/arm/               Cortex-M 포트: 시작 코드, 벡터 표, 문맥 전환, 인터럽트 선, 폴트, 스택 가드, 캐시
@@ -74,9 +74,8 @@ arch/common/            링커 스크립트 틀(image.ld.in), 원자 연산과 �
 arch/riscv/             RISC-V(RV32, 머신 모드) 포트. 어셈블도 실행도 해 보지 못했다
 soc/<칩>/               칩: soc.cmake, 하드웨어 기술(soc.dtsi), 레지스터와 훅(kw_soc.h, kw_soc_asm.inc, soc_*.c)
 boards/<보드>/          보드: board.cmake, 하드웨어 기술(board.dts), 크기 한도(budgets.conf)
-lib/libc/               이미지에 들어가는 문자열 함수와 숫자 변환(strtol)
+lib/libc/               이미지에 들어가는 문자열 함수와 숫자 변환(strtol), C 표준 헤더(include/)
 lib/libgcc/             모듈이 펌웨어와 함께 쓰는 컴파일러 도움 함수의 내보내기 줄
-lib/posix/              사용자 프로그램이 쓰는 표준 헤더(include/). 호출 자체는 아직 구현하지 않았다
 lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h), 문자열 서식 (kw/fmt.h)
 samples/native/         첫 애플리케이션: 같은 소스를 펌웨어에 넣기도, 프로그램 파일로 만들기도 한다
 samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제

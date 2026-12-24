@@ -1,0 +1,156 @@
+/* One data phase of an SPI controller by DMA (kw/drivers/spi_dma.h). In the image only if a driver calls it. */
+#include "devicetree_generated.h"
+#include <kw/drivers/spi_dma.h>
+
+#if KW_DT_CLASS_DMA > 0
+/* Callback of both channels. The lock of the DMA controller is held: it guards `pending` and the wake-up. */
+static void spi_dma_done(void *arg, int status)
+{
+    struct kw_spi_dma *s = arg;
+
+    if (status != KW_OK || --s->pending == 0u)
+        kw_drv_wake(&s->wait);
+}
+
+int kw_spi_dma_init(struct kw_spi_dma *s, const struct kw_device *dma, uint32_t rx, uint32_t tx, uint32_t depth, uint32_t min)
+{
+    int r;
+
+    s->min = UINT32_MAX;
+    s->dma = NULL;
+    if (dma == NULL)
+        return KW_OK;
+    r = kw_dma_request(dma, rx & 0xFFu, rx >> 8, spi_dma_done, s);
+    if (r != KW_OK)
+        return r;
+    if (tx != rx) {
+        r = kw_dma_request(dma, tx & 0xFFu, tx >> 8, spi_dma_done, s);
+        if (r != KW_OK) {
+            (void)kw_dma_release(dma, rx & 0xFFu);
+            return r;
+        }
+    }
+    s->chan[0] = (uint8_t)rx;
+    s->chan[1] = (uint8_t)tx;
+    s->burst = (uint8_t)kw_dma_burst(dma, 1u, depth / 2u);
+    s->dma = dma;
+    s->min = min;
+    return KW_OK;
+}
+
+void kw_spi_dma_exit(struct kw_spi_dma *s)
+{
+    if (s->dma == NULL)
+        return;
+    (void)kw_dma_release(s->dma, s->chan[0]);
+    if (s->chan[1] != s->chan[0])
+        (void)kw_dma_release(s->dma, s->chan[1]);
+    s->dma = NULL;
+    s->min = UINT32_MAX;
+}
+
+/* Memory of side i (0 receive, 1 transmit) and the length to map: the buffer, or the fixed unit. */
+static const void *spi_dma_mem(const struct kw_spi_dma *s, const struct kw_spi_dma_job *j, uint32_t i, uint32_t *len)
+{
+    const void *p = i != 0u ? (const void *)j->tx : (const void *)j->rx;
+
+    *len = j->n;
+    if (p == NULL) {
+        p = s->scratch;
+        *len = sizeof s->scratch;
+    }
+    return p;
+}
+
+static enum kw_dma_dir spi_dma_dir(uint32_t i)
+{
+    return i != 0u ? KW_DMA_TO_DEVICE : KW_DMA_FROM_DEVICE;
+}
+
+/* End the channel of side i and take its buffer back. r: what to say when bytes are left. */
+static int spi_dma_stop(struct kw_spi_dma *s, const struct kw_spi_dma_job *j, uint32_t i, int r)
+{
+    uint32_t left = 0u, len;
+    const void *p;
+    int st = kw_dma_stop(s->dma, s->chan[i], &left);
+
+    if (st == KW_ETIMEOUT)
+        return KW_EIO;                  /* the controller may still use the buffer: it stays mapped */
+    p = spi_dma_mem(s, j, i, &len);
+    kw_dma_unmap(p, len, spi_dma_dir(i), j->bus[i]);
+    return st != KW_OK ? st : left != 0u ? r : KW_OK;
+}
+
+uint32_t kw_spi_dma_begin(struct kw_spi_dma *s, struct kw_spi_dma_job *j)
+{
+    struct kw_dma_xfer x;
+    const void *p;
+    uint32_t i, len;
+
+    if (j->len < s->min || (((uintptr_t)j->tx | (uintptr_t)j->rx) & (KW_DMA_ALIGN - 1u)) != 0u ||
+        (j->sides == (KW_SPI_DMA_RX | KW_SPI_DMA_TX) && j->tx == j->rx) || !kw_drv_can_block())
+        return 0u;
+    /* No list, no single requests, no part of a cache line: what is left over goes by the loop of the driver. */
+    j->n = (j->len < KW_SPI_DMA_MAX ? j->len : KW_SPI_DMA_MAX) & ~((s->burst - 1u) | (KW_DMA_ALIGN - 1u));
+    s->pending = (uint8_t)((j->sides + 1u) >> 1);       /* one or two channels; no callback can come now */
+    kw_drv_wait_prepare(&s->wait, s->dma);              /* the DMA controller: its interrupt lines wake the thread */
+    x.len = j->n;
+    x.width = 1u;
+    x.burst = s->burst;
+    for (i = 0u; i < 2u; i++) {
+        if ((j->sides & (1u << i)) == 0u)
+            continue;
+        p = spi_dma_mem(s, j, i, &len);
+        if (p == s->scratch)
+            s->scratch[0] = 0xFFu;
+        if (kw_dma_map(p, len, spi_dma_dir(i), &j->bus[i]) != KW_OK)
+            break;                                      /* a buffer DMA may not take: DMA stays in use */
+        if (i == 0u) {
+            x.src = j->reg;
+            x.dst = j->bus[0];
+            x.dir = KW_DMA_DEV_TO_MEM;
+        } else {
+            x.src = j->bus[1];
+            x.dst = j->reg;
+            x.dir = KW_DMA_MEM_TO_DEV;
+        }
+        x.flags = p != s->scratch ? 0u : i == 0u ? KW_DMA_F_DST_FIXED : KW_DMA_F_SRC_FIXED;
+        if (kw_dma_start(s->dma, s->chan[i], &x) != KW_OK) {
+            kw_dma_unmap(p, len, spi_dma_dir(i), j->bus[i]);
+            s->min = UINT32_MAX;
+            break;
+        }
+    }
+    if (i == 2u)
+        return j->n;
+    if (i == 1u && (j->sides & KW_SPI_DMA_RX) != 0u && spi_dma_stop(s, j, 0u, KW_OK) != KW_OK)
+        s->min = UINT32_MAX;
+    return 0u;
+}
+
+int kw_spi_dma_end(struct kw_spi_dma *s, struct kw_spi_dma_job *j, int r)
+{
+    uint32_t i;
+    int st, res = KW_OK;
+
+    if (r == KW_OK)
+        r = KW_EIO;                     /* for a channel with bytes left: an error event ended the wait */
+    for (i = 2u; i-- != 0u;) {
+        if ((j->sides & (1u << i)) == 0u)
+            continue;
+        st = spi_dma_stop(s, j, i, r);
+        if (st != KW_OK && res != KW_EIO)
+            res = st;
+    }
+    if (res != KW_OK) {
+        s->min = UINT32_MAX;
+        return res;
+    }
+    j->len -= j->n;
+    if (j->tx != NULL)
+        j->tx += j->n;
+    if (j->rx != NULL)
+        j->rx += j->n;
+    return KW_OK;
+}
+#endif

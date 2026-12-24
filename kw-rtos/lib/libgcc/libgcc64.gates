@@ -1,3 +1,0 @@
-# The format is in scripts/kwgate.py --help.
-# Helpers that the compiler calls: they use registers and their stack only.
-__aeabi_uldivmod      pure

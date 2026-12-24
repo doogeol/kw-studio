@@ -60,7 +60,6 @@
 | `KW_CFG_MODULES` | bool | 0 or 1 | 0 | Loadable modules: loader and registry (component module), and what kernel, drivers and shell need for an unload. |
 | `KW_CFG_MOD_KILL_WAIT_MS` | int | 1..10000 | 100 | Longest time that an unload waits for threads and work handlers of the module to end, milliseconds. |
 | `KW_CFG_MOD_APP_PRIO` | int | 0..255 | 255 | Priority of a program whose file names none; below KW_CFG_PRIO_LEVELS. 255: the lowest priority - 2. |
-| `KW_CFG_USERSPACE` | bool | 0 or 1 | 0 | User programs run unprivileged behind system calls. Not implemented yet: must be 0. |
 | `KW_CFG_DRIVER_MODEL` | bool | 0 or 1 | 1 | 1: driver objects, device states and tables, kw_dev_*, kw_irq_dispatch(). 0: a small firmware without devices leaves all of it out. |
 | `KW_CFG_DRIVER_MODULES` | bool | 0 or 1 | 0 | kw_driver_register() and friends: drivers that arrive in a loadable module. An image whose devicetree has a device that waits for one (DT_MODULES) must set it. |
 | `KW_CFG_DRIVER_DEBUG` | bool | 0 or 1 | 0 | Count class calls to devices that are not ready (kw_dev_unready_calls). |
@@ -95,12 +94,7 @@
 | `KW_CFG_EMMC_RELIABLE` | bool | 0 or 1 | 0 | kw_emmc_write_reliable(); and kw_part_write() of a single block is a reliable write (the block holds the old or the new data after a loss of power). About 60 B of code. |
 | `KW_CFG_EMMC_SLEEP` | bool | 0 or 1 | 0 | kw_pm_suspend() puts the eMMC device to sleep (CMD5). About 90 B of code. |
 | `KW_CFG_EMMC_POWER_OFF_NOTIFY` | bool | 0 or 1 | 0 | The eMMC device is told before its power goes away: on suspend and in kw_emmc_quiesce(). About 170 B of code. |
-| `KW_CFG_POSIX` | bool | 0 or 1 | 0 | POSIX-named calls for user programs (kw/posix.h). Not implemented yet: must be 0. |
-| `KW_CFG_POSIX_FILES` | int | 0..8 | 2 or 0 (depends on other options) | Files that open() can have open at the same time, for all programs and the firmware together. 0: only the descriptors 0, 1 and 2, the console. |
-| `KW_CFG_POSIX_TIER2` | bool | 0 or 1 | 0 | The less common calls: perror fsync fstat isatty strtol strtoul atoi strrchr strnlen, with files also mkdir rmdir rename. |
-| `KW_CFG_POSIX_THREADS` | bool | 0 or 1 | 0 | Threads, mutexes, condition variables and semaphores for programs: pthread.h, sched.h, semaphore.h. |
-| `KW_CFG_POSIX_DIR` | bool | 0 or 1 | 0 | Reading of directories: dirent.h. |
-| `KW_CFG_FMT_LL` | bool | 0 or 1 | 0 | 64-bit conversions (%lld %llu %llx) in kw_vfmt(), the formatter of the shell and of printf(). About 240 bytes of code (Cortex-M0; 130 on Cortex-M3) and 72 bytes of stack. |
+| `KW_CFG_FMT_LL` | bool | 0 or 1 | 0 | 64-bit conversions (%lld %llu %llx) in kw_vfmt(), the formatter of the shell. About 240 bytes of code (Cortex-M0; 130 on Cortex-M3) and 72 bytes of stack. |
 | `KW_CFG_BOOT` | bool | 0 or 1 | 0 or 1 (depends on other options) | Start from the information block that the stage before the firmware leaves at the base of data RAM (component boot, kw/boot.h): cores that wait, clock, requests between two starts. 0: for a chip without such a stage; the image then looks for every core it is built for. |
 | `KW_CFG_BOOT_REQUIRE_INFO` | bool | 0 or 1 | 0 | A start without a valid information block ends in kw_fatal_hook(6). 0: the firmware runs, on core 0 alone. |
 | `KW_CFG_BOARD_CLOCK_INIT` | bool | 0 or 1 | 0 | The board defines kw_board_clock_init() (kw/board_clock.h), and every start calls it. 0: the firmware runs with the clocks it finds. |

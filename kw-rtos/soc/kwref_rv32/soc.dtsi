@@ -129,7 +129,6 @@
 			interrupts = <4 4>;
 			clocks = <&clkc 4>;
 			num-cs = <2>;
-			kw,data-lines = <4>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";

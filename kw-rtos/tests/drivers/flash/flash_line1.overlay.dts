@@ -1,4 +1,5 @@
 /*
- * A derived chip revision: its controller has one data line. The node of the flash still says four.
+ * A derived chip revision: its controller has one data line, short FIFOs and no CTRL.RXDIS (flash.cmake tells the model). The node
+ * of the flash still says four lines, and there is nothing to say here: the driver of the controller asks the controller.
  */
-&spi0 { kw,data-lines = <1>; };
+/ { };

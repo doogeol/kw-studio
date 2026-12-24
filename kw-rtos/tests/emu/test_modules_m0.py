@@ -42,8 +42,7 @@ from kwemu import EmuError, Machine, bootstub, devices                          
 CC = 'arm-none-eabi-gcc'
 KINDS = {'cortex-m0': 'KW_CPU_KIND_CM0', 'cortex-m3': 'KW_CPU_KIND_CM3'}
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
-OPTIONS = ('KW_CFG_MODULES=1 KW_CFG_SHELL=0 KW_CFG_FS=0 KW_CFG_WORKQ=0 KW_CFG_DRIVER_MODEL=0 KW_CFG_DRIVER_MODULES=0 '
-           'KW_CFG_POSIX=0 KW_CFG_USERSPACE=0').split()
+OPTIONS = ('KW_CFG_MODULES=1 KW_CFG_SHELL=0 KW_CFG_FS=0 KW_CFG_WORKQ=0 KW_CFG_DRIVER_MODEL=0 KW_CFG_DRIVER_MODULES=0').split()
 ONE_CORE = ('-DKW_CFG_NUM_CORES=1',)
 LOADER = ('subsys/module/kw_module.c', 'subsys/module/kw_export.c', 'lib/utils/kw_crc.c')
 LIBGCC = ('lib/libgcc/kw_libgcc.c', 'lib/libgcc/kw_libgcc64.c', 'lib/libgcc/kw_libgcc64s.c')      # their export lines
@@ -66,7 +65,7 @@ DEFECTS = (
      'ld->cur = (uint32_t)(uintptr_t)m;'),
     ('a fix-up one word behind the image', LOADER[0], 'index >= ld->hdr.image_words', 'index > ld->hdr.image_words'),
     ('no weak imports', LOADER[0], 'if (!ld->cur && (w & 1u) && !ld->miss)', 'if (!ld->cur && !ld->miss)'),
-    ('a weak import is not looked up', LOADER[0], 'RESOLVE(ld, w | 1u)', 'RESOLVE(ld, w)'),
+    ('a weak import is not looked up', LOADER[0], 'kw_export_find(w | 1u)', 'kw_export_find(w)'),
     ('a missing import is 0', LOADER[0], 'ld->miss = w; ', 'w = 0; '),
     ('the last missing import is reported', LOADER[0], '(w & 1u) && !ld->miss)', '(w & 1u))'),
     ('the image is aligned to 8 only', LOADER[0], '(uintptr_t)1 << m->align;', '8u;'),

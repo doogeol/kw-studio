@@ -1,0 +1,29 @@
+/*
+ * A PL080 for the controllers of spi.overlay.dts, which stands before this file. The receive direction of each has the more
+ * urgent channel.
+ */
+&bus {
+	dma0: dma@20000 {
+		compatible = "arm,pl080", "arm,primecell";
+		reg = <0x20000 0x1000>;
+		interrupts = <41 2>;
+		clocks = <&spiclk>;
+		clock-names = "apb_pclk";
+		#dma-cells = <2>;			/* channel, request line */
+	};
+};
+
+&spi0 {
+	dmas = <&dma0 0 4>, <&dma0 1 5>;
+	dma-names = "rx", "tx";
+};
+
+&spi1 {
+	dmas = <&dma0 2 6>, <&dma0 3 7>;
+	dma-names = "rx", "tx";
+};
+
+&spi3 {
+	dmas = <&dma0 4 8>, <&dma0 5 9>;
+	dma-names = "rx", "tx";
+};

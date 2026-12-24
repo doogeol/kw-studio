@@ -1,5 +1,4 @@
-/* strtol(), strtoul(), atoi(), written for size. They keep no state and do not set errno, so that a program may call them
- * without the firmware knowing the thread. */
+/* strtol(), strtoul(), atoi(), written for size. They keep no state; there is no errno. */
 #include <limits.h>
 #include <stdlib.h>
 #include <kw/kw_export.h>

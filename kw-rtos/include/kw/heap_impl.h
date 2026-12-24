@@ -13,7 +13,6 @@
 #ifndef KW_HEAP_IMPL_H
 #define KW_HEAP_IMPL_H
 
-#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,8 +59,6 @@ void *malloc(size_t n)
         }
         KW_HEAP_UNLOCK();
     }
-    if (!p)
-        errno = ENOMEM;
     return p;
 }
 
@@ -78,7 +75,7 @@ void *calloc(size_t n, size_t size)
 {
     void *p;
 
-    n = size == 0 || n <= KW_HEAP_BYTES / size ? n * size : KW_HEAP_BYTES;      /* too much: malloc() refuses it, sets errno */
+    n = size == 0 || n <= KW_HEAP_BYTES / size ? n * size : KW_HEAP_BYTES;      /* too much: malloc() refuses it */
     p = malloc(n);
     return p ? memset(p, 0, n) : NULL;
 }

@@ -120,8 +120,7 @@ struct kw_unbound {
  * are absent, KW_ENODEV, and devices that need a failed one), or KW_EBUSY: another sequence is running. */
 int kw_dev_init(uint32_t phase);
 
-/* The next three are read in place by built-in code and are real functions for a module (KW_THIN in kw/linker.h): the state
- * lies in RAM of the kernel, which an isolated program cannot read. */
+/* The next three are read in place by built-in code and are real functions for a module (KW_THIN in kw/linker.h). */
 /* Returns the state of the device, KW_DEV_*. It may change right after. Any context. */
 KW_THIN uint32_t kw_dev_state(const struct kw_device *dev);
 /* Returns 1 if the device is KW_DEV_READY, else 0. An operation asks twice: before it takes the lock of the driver, which

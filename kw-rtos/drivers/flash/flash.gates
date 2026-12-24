@@ -1,9 +1,0 @@
-# The format is in scripts/kwgate.py --help.
-# The rights of a program on a flash memory are properties of the node (kw,user-access, kw,user-range). The services that
-# apply them come with the system calls of KW_CFG_USERSPACE; until then an isolated program reaches no flash memory.
-deny kw_flash_read kw_flash_geometry kw_flash_info kw_flash_write kw_flash_erase kw_flash_uid
-deny kw_flash_protect kw_flash_protection kw_flash_sreg
-deny kw_flash_sec_read kw_flash_sec_write kw_flash_sec_erase kw_flash_cmd
-
-# Never for an isolated program: locks that nobody can take back, and drivers.
-deny kw_flash_seal kw_flash_driver_register

@@ -358,7 +358,7 @@ kw_add_image(hello
 kw_component(ring SOURCES ring.c INCLUDES include)
 ```
 
-지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board boot libc libgcc crc fmt err print posix_headers`다. `shell`에는 `fmt`와 `err`가, `print`(`kw_printf()`)에는 `fmt`와 직렬 장치가 있어야 한다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `boot`는 시작 코드가 부르는 정보 블록 읽기이고 `crc`를 쓴다. 이미지에는 둘 다 적는다 (`KW_CFG_BOOT=0`이면 `boot`는 빠진다). `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. `posix_headers`는 사용자 프로그램의 표준 헤더(`lib/posix/include`)와 그 내보내기 줄이고, `KW_CFG_POSIX=1`인 이미지에만 들어간다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
+지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board boot libc libgcc crc fmt err print`다. `shell`에는 `fmt`와 `err`가, `print`(`kw_printf()`)에는 `fmt`와 직렬 장치가 있어야 한다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `boot`는 시작 코드가 부르는 정보 블록 읽기이고 `crc`를 쓴다. 이미지에는 둘 다 적는다 (`KW_CFG_BOOT=0`이면 `boot`는 빠진다). `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
 
 덧붙는 기능은 기본으로 꺼져 있다: `KW_CFG_FW`, `KW_CFG_SHELL`, `KW_CFG_FS`, `KW_CFG_MODULES`, `KW_CFG_DRIVER_MODULES`. 꺼진 기능의 컴포넌트는 목록에 적어도 컴파일하지 않는다. 쓰는 이미지가 `CONFIG`에 켠다. `shell`은 아직 `KW_CFG_MODULES=1`도 있어야 하고, 모듈로 오는 드라이버를 받으려면 `KW_CFG_DRIVER_MODULES=1`도 준다.
 
@@ -424,38 +424,6 @@ kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 | `write all const rules of a group into one file` | 한 묶음의 `const` 줄은 한 파일에 모은다. 키가 소스 순서에 달리지 않게 하기 위해서다 |
 
 예제 모듈(`samples/modules`)은 아직 옛 파일 형식(`kw_add_module_v1()`, `kwmod_v1.py`)으로 빌드된다. 로더는 새 형식만 읽으므로 그 파일은 거절된다.
-
-### 게이트 파일
-
-`KW_CFG_USERSPACE=1`인 펌웨어에서는 프로그램이 특권 없이 돈다(이 옵션은 아직 구현 전이라 1로 두면 빌드가 멈춘다). 그때 내보낸 함수마다 무엇을 허락할지는 소스 옆의 `*.gates` 파일이 정한다. **내보내기 줄을 쓴 사람이 같은 디렉터리의 `.gates` 파일에 그 이름을 한 번 적는다.** 옵션이 0인 이미지는 이 파일을 읽지 않고, 코드도 데이터도 늘지 않는다.
-
-```text
-# drivers/sensor/sensor.gates
-deny sensor_calibrate sensor_reset          # 격리된 프로그램은 못 쓴다. 살펴보지 않은 함수는 모두 이렇게 적는다
-sensor_scale    pure                        # 인자와 스택만 쓴다: 프로그램의 권한으로 그대로 실행한다
-sensor_read     gate:kw  sensor_read  dev:any wbuf:2 val       # 시스템 호출: 인자마다 검사 방법 하나
-```
-
-- 장치를 받는 인자(`const struct kw_device *`)에는 `dev:<클래스>`나 `dev:any`만 쓸 수 있다. 커널은 내장 드라이버가 맡은 진짜 장치인지 확인한 다음에 함수를 부른다.
-- 클래스 뒤의 말은 인자가 틀렸을 때의 답을 정한다. `KW_E...`를 돌려주는 함수는 `gate:kw`다.
-- 줄 끝의 `+이름`은 그 함수가 스스로 거치는 게이트다(`printf ufn kw_user_printf +write`). `keep 이름`은 시작 코드가 거치는 게이트다.
-
-줄의 모든 형식은 `python3 scripts/kwgate.py --help`에 있다. 이름이 어느 파일에도 없거나 두 번 있으면, 또는 검사 방법이 함수의 선언과 맞지 않으면 `kwgate.py`가 오류로 알린다. 테스트 `tool.kwgate`는 옵션과 관계없이 트리의 모든 내보내기 줄에 짝이 있는지 본다.
-
-컴포넌트의 `.gates` 파일은 빌드가 소스 옆에서 찾는다. `kw_add_image()`의 `SOURCES`에 적은 소스의 것은 이름을 적어 준다.
-
-```cmake
-kw_add_image(my_app COMPONENTS ... SOURCES main.c EXPORTS ALL GATES my_app.gates)
-```
-
-옵션이 1인 이미지에서는 빌드가 게이트 표 `gen/kw_gates.c`와 스텁 `gen/kw_gate_stubs.S`를 만들어 함께 링크한다. 표에는 `EXPORTS`와 `EXPORTS_FOR`가 고른 이름과 그 이름에 필요한 게이트만 들어간다. 줄이 있는지는 고르지 않은 이름까지 모두 본다. 이미지가 내보내지 않는 이름의 줄은 건너뛴다. 옵션을 켜지 않고 줄만 확인하려면 손으로 부른다.
-
-```sh
-IMAGE=build/ref_m3/images/my_app            # EXPORTS가 있는 이미지. 먼저 my_app.sdk를 빌드한다
-python3 scripts/kwgate.py gen --json $IMAGE/exports.json --groups ALL --keys $IMAGE/sdk/exports.keys --abi $IMAGE/sdk/exports.abi --classes dts/bindings/classes.json --arch arm -o $IMAGE/gates $(find arch drivers kernel lib subsys -name '*.gates')
-```
-
-예제 모듈(`samples/modules`)은 아직 옛 파일 형식(`kw_add_module_v1()`, `kwmod_v1.py`)을 쓴다. 로더가 새 형식을 읽게 되면 옮긴다.
 
 ## 파생 칩과 보드
 

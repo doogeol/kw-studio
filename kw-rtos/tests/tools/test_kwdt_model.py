@@ -85,6 +85,11 @@ MODE = {'none/mode': {"compatible": "acme,mode", "driver": "mode", "fields": [
 HOST = 'mmc@40006000 { compatible = "acme,host"; reg = <0x40006000 0x1000>; %s };'
 NAMED = {'mmc/acme_host': {"compatible": "acme,host", "driver": "acme_host", "class": "mmc", "fields": [
     {"name": "res", "type": "res", "clock": "bus"}, {"name": "clk_core", "type": "clk", "clock": "core", "optional": True}]}}
+# A device that cannot do without its DMA channel, and an SPI controller with two channels that it may have.
+NEEDS_DMA = {'test/acme_dma': {"compatible": "acme,dma-user", "driver": "acme_dma", "class": "test", "isr": True, "fields": [
+    {"name": "res", "type": "res", "clock": None}, {"name": "dma", "type": "dev", "phandles": "dmas", "entry": "rx-tx", "class": "dma"}]}}
+SPI_DMA = 's: spi@4000e000 { compatible = "kw,placeholder-spi"; reg = <0x4000e000 0x100>; clocks = <&clkc 4>; #address-cells = <1>; #size-cells = <0>; %s };'
+DMA2 = DMA.replace('dma0:', 'dma1:').replace('40007000', '4000d000').replace('interrupts = <7 1>', 'interrupts = <13 1>')
 # (what is wrong, (root text, uart text, soc text), options of the generator; swap: (old, new) in the whole text;
 #  more: further binding files)
 BOARD_ERRORS = [
@@ -94,7 +99,7 @@ BOARD_ERRORS = [
     ('flag written with a value', ('', 'hw-flow-control = <1>;', ''), {}),
     ('required property missing', ('', '', SPI.replace('spi-max-frequency = <1000000>;', '') % ''), {}),
     ('number where a string list is expected', ('', 'status = <1>;', ''), {}),
-    ('device needs a disabled node', ('', '', DMA % 'status = "disabled";' + DMAUSER % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {}),
+    ('device needs a disabled node', ('', '', DMA % 'status = "disabled";' + DMAUSER.replace('kw,test-', 'acme,') % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {'more': NEEDS_DMA}),
     ('device on the wrong kind of bus', ('', '', 'p@50000000 { compatible = "kw,placeholder-pmic"; reg = <0x50000000 4>; };'), {}),
     ('address too large for the field', ('', '', I2C % 'p@2dd { compatible = "kw,placeholder-pmic"; reg = <0x2dd>; };'), {}),
     ('provider without the matching #...-cells', ('', '', DMAUSER % 'dmas = <&clkc 1>; dma-names = "rx-tx";'), {}),
@@ -178,6 +183,11 @@ BOARD_ERRORS = [
     ('name for a clock behind the one that a field takes', ('', 'clock-names = "a", "b";', ''), {'swap': ('clocks = <&clkc 1>;', 'clocks = <&clkc 1>, <&clkc 2>;')}),
     ('clock name in a row', ('', '', SPARSE % 'g@0 { reg = <0>; kw,bit = <1>; clocks = <&clkc 1>, <&clkc 2>; clock-names = "in", "out"; };'), {}),
     ('two users of one DMA channel', ('', 'dmas = <&dma0 3 1>;', DMA % '' + MMC % 'dmas = <&dma0 3 0>; dma-names = "rx-tx";'), {}),
+    ('one of two DMA channels that belong together', ('', '', DMA % '' + SPI_DMA % 'dmas = <&dma0 3 1>; dma-names = "tx";'), {}),
+    ('DMA channels without names', ('', '', DMA % '' + SPI_DMA % 'dmas = <&dma0 3 1>, <&dma0 2 1>;'), {}),
+    ('DMA channel with a name that nobody knows', ('', '', DMA % '' + SPI_DMA % 'dmas = <&dma0 3 1>, <&dma0 2 1>; dma-names = "rx", "txx";'), {}),
+    ('DMA channels of two controllers', ('', '', DMA % '' + DMA2 % '' + SPI_DMA % 'dmas = <&dma0 3 1>, <&dma1 2 1>; dma-names = "rx", "tx";'), {}),
+    ('DMA for the header of a command', ('', '', SPI_DMA % 'kw,dma-min = <15>;'), {}),
     ('one user that names a DMA channel twice', ('', 'dmas = <&dma0 3 1>, <&dma0 3 2>;', DMA % ''), {}),
     ('device inside the data RAM', (DATA, '', WDT.replace('40008000 0x1000', '20007000 0x1000').replace('@40008000', '@20007000') % 'clocks = <&clkc 8>;'), {}),
     ('device that begins below the shared RAM', (DATA.replace('data-ram', 'shared-ram'), '', WDT.replace('40008000 0x1000', '1ffff000 0x1004').replace('@40008000', '@1ffff000') % 'clocks = <&clkc 8>;'), {}),
@@ -676,7 +686,8 @@ class Boards(unittest.TestCase):
         """<DRIVER>_<MEMBER>_MAX in the kw/dtcfg/<driver>.h of the image: a driver sizes its data with it."""
         def largest(*parts, **kw):
             outs = generate(('', '', ' '.join(parts)), **kw)[1]
-            return {name: re.findall(r'#define (\w+_MAX) (\d+)u\n', text) for name, text in outs.items() if name.startswith('kw/dtcfg/tst_')}
+            return {name: re.findall(r'#define (\w+_MAX) (\d+)u\n', text) for name, text in outs.items()
+                    if name.startswith(('kw/dtcfg/tst_table', 'kw/dtcfg/tst_sparse'))}
         two = 's2: sparse2 { compatible = "kw,test-sparse"; #address-cells = <1>; #size-cells = <0>; %s };'
         row = 'g@%d { reg = <%d>; kw,bit = <1>; };'
         self.assertEqual(largest(SPARSE % (row % (1, 1)), two % (row % (4, 4)), TAB % 'kw,weights = <1 2 3>;'),     # empty rows count
@@ -692,6 +703,26 @@ class Boards(unittest.TestCase):
         self.assertEqual(code[0], [x for x in code[1] if '_MAX' not in x])
         # it is no part of the layout: the id of a driver does not depend on a board
         self.assertNotIn('MAX', id_text(BINDINGS['kw,test-sparse']))
+
+    def test_optional_dma(self):
+        """A device that may have a DMA controller: without one, or with a disabled one, it gets NULL and the defaults and a note, and
+        <DRIVER>_ANY_DMA of the image tells its driver whether to contain that code."""
+        two = SPI_DMA % 'dmas = <&dma0 2 4>, <&dma0 3 5>; dma-names = "rx", "tx"; kw,dma-min = <16>;'
+
+        def run(*parts, **kw):
+            outs = generate(('', '', ' '.join(parts)), **kw)[1]
+            c = outs['devicetree_generated.c']
+            config = c[c.index('xspi_cfg s_cfg'):] if 'xspi_cfg s_cfg' in c else c
+            members = dict(re.findall(r'\.(dma\w*) = ([^,\n]+),', config[:config.index('};')]))
+            return members, re.findall(r'#define XSPI_ANY_DMA (\d)\n', outs.get('kw/dtcfg/xspi.h', '')), 'without DMA' in outs['devicetree_report.txt']
+        none = {'dma': 'NULL', 'dma_min': '128u', 'dma_rx_chan': '255u', 'dma_rx_req': '0u', 'dma_tx_chan': '255u', 'dma_tx_req': '0u'}
+        self.assertEqual(run(DMA % '', SPI_DMA % ''), (none, ['0'], False))
+        self.assertEqual(run(DMA % '', two), ({'dma': '&kw_dev_dma0', 'dma_min': '16u', 'dma_rx_chan': '2u', 'dma_rx_req': '4u',
+                                               'dma_tx_chan': '3u', 'dma_tx_req': '5u'}, ['1'], False))
+        self.assertEqual(run(DMA % 'status = "disabled";', two), (dict(none, dma_min='16u'), ['0'], True))
+        self.assertEqual(run(DMA % '', two.replace('dmas', 'status = "disabled"; dmas'))[1], ['0'])         # nobody uses it
+        self.assertEqual(run(DMA % '', SPI_DMA % '', modules=['xspi'])[1], [])                              # a loadable driver has none
+        self.assertNotIn('#define XSPI_ANY_DMA', emit_dtcfg(BINDINGS['kw,placeholder-spi']))
 
     def test_dma_channels(self):
         """KW_DT_DMA_SLOTS: what KW_CFG_DMA_CHANNELS has to reach."""

@@ -121,7 +121,7 @@ int kw_fs_unmount(kw_fs_t *fs);
 /* Write an empty file system: ERASES the device. `fs` is work space and must not be mounted; mount it afterwards. */
 int kw_fs_format(kw_fs_t *fs, const kw_blockdev_t *dev);
 
-/* Name the root file system, the one that loadable modules and the POSIX functions use. Called by the code that mounts
+/* Name the root file system, the one that loadable modules use. Called by the code that mounts
  * it, after kw_fs_mount(); NULL: there is none, as at the start. It takes no lock and does not look at `fs`. Any
  * context. */
 void kw_fs_set_root(kw_fs_t *fs);

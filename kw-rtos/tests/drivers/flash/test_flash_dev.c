@@ -6,7 +6,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <kw/drivers/flash.h>
-#include <kw/dtcfg/xspi.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "nor_world.h"
@@ -71,6 +70,9 @@ static void world(const char *name)
     xspi_model_attach(&spi_hw[3], 0, &fourth.pins);
     for (i = 0; i < KW_DT_NUM_DEVICES; i++)
         memset(kw_devices[i]->state, 0, sizeof *kw_devices[i]->state);
+#if KW_DT_CLASS_DMA > 0
+    spi_world_unclaim();                                    /* nor_world() has probed the controllers already */
+#endif
     locks = unlocks = refuse = 0;
 }
 /* The same with the controllers ready, for tests that start `nor` alone. */
@@ -96,7 +98,7 @@ static void test_probe(void)
     struct kw_storage_geometry g;
     struct kw_flash_prot q = { { 0u, 1u }, { 0u, 0u }, 0, 0, 0, 0 };
     const uint32_t ro = KW_CFG_SPI_NOR_READ_ONLY;           /* such an image never sets the quad enable bit */
-    uint32_t lines = ((const struct xspi_cfg *)kw_dev_spi0.cfg)->lines, four = ro != 0u ? 2u : 4u;
+    uint32_t lines = SPI_WORLD_LINES, four = ro != 0u ? 2u : 4u;
 
     lines = lines > four ? four : lines;
     ready(fitted());
@@ -257,7 +259,7 @@ static void test_time(void)
 /* ---- the lock of the bus --------------------------------------------------------------------------------- */
 static void test_locks(void)
 {
-    uint32_t i;
+    uint32_t i, polls;
 
     ready(fitted());
     for (i = 0; i < sizeof a; i++)
@@ -266,8 +268,17 @@ static void test_locks(void)
     locks = unlocks = 0;
     CHECK(kw_flash_write(&kw_dev_nor0, 0x20F00u, a, 0x100u + 4096u + 1u) == KW_OK && locks == 3u);      /* 256, 4096, 1 */
     CHECK(kw_flash_read(&kw_dev_nor0, 0x20F00u, b, 0x100u + 4096u + 1u) == KW_OK && memcmp(a, b, 0x100u + 4096u + 1u) == 0);
+    /* 3 x 64 KiB, 2 x 4 KiB. Where the caller cannot sleep: one lock for each. */
     locks = unlocks = 0;
-    CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x32000u) == KW_OK && locks == 5u);     /* 3 x 64 KiB, 2 x 4 KiB */
+    kw_stub_reset();                                        /* as before the scheduler */
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x32000u) == KW_OK && locks == 5u);
+    kw_stub_start();
+    locks = unlocks = 0;
+    polls = nor_hw.count[0x05];
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x32000u) == KW_OK);
+    /* A thread: one more for every look at the chip while it works. Three more status reads of
+     * each piece are for the protection (two) and for the write enable. */
+    CHECK(locks == 5u + (nor_hw.count[0x05] - polls - 15u) && nor_hw.count[0x05] - polls >= 20u);
     CLEAN();
     /* The bus is not granted a second time: the operation ends with that result and does not release what it lacks. */
     locks = unlocks = 0;
@@ -282,7 +293,7 @@ static void test_locks(void)
     memset(nor_hw.count, 0, sizeof nor_hw.count);
     i = spi_hw[0].selects;
     CHECK(kw_flash_read(&kw_dev_nor0, 0x1000u, b, 256u) == KW_OK && spi_hw[0].selects == i + 1u && nor_hw.count[0x05] == 0u);
-    if (((const struct xspi_cfg *)kw_dev_spi0.cfg)->lines == 4u) {
+    if (SPI_WORLD_LINES == 4u) {
         spi_hw[0].clocks = 0;
         CHECK(kw_flash_read(&kw_dev_nor0, 0x1000u, b, 256u) == KW_OK && spi_hw[0].clocks == 532u);
     }

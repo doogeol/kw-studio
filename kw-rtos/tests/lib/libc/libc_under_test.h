@@ -20,7 +20,6 @@ void *kwl_malloc(size_t n);
 void kwl_free(void *p);
 void *kwl_calloc(size_t n, size_t size);
 void *kwl_realloc(void *p, size_t n);
-int *kwl_errno(void);                   /* errno of the heap functions */
 extern int kwl_locked, kwl_lock_calls;  /* KW_HEAP_LOCK() without KW_HEAP_UNLOCK(); calls of the first */
 extern const char *const kwl_heap;      /* first byte of the array */
 

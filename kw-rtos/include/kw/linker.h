@@ -15,8 +15,7 @@
 
 /* KW_THIN: in front of a function that does nothing but one jump or a few instructions, such as the class functions that
  * jump through the table of the device (kw/drivers/<class>.h). Built-in code gets the body in place: no call, no frame. A
- * loadable module calls the real function, so that it compiles no table of the firmware into its code and one module file
- * runs with and without isolation. The header has the prototype once for both views, and the body for built-in code:
+ * loadable module calls the real function, so that it compiles no table of the firmware into its code. The header has the prototype once for both views, and the body for built-in code:
  *
  *     KW_THIN int kw_x_go(const struct kw_device *dev);
  *     #ifndef KW_MODULE_BUILD

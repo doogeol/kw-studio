@@ -1,3 +1,0 @@
-# The format is in scripts/kwgate.py --help.
-# The functions of this application for its driver modules.
-deny demo_dev_register demo_dev_unregister demo_report

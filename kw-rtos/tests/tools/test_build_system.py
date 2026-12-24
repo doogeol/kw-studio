@@ -247,11 +247,6 @@ class ConfigureRefused(BuildSystem):
             with self.subTest(pattern), self.edit('cmake/kw_cpu.cmake', swap=[(old, new)]):
                 self.refuse(pattern, 'ref_m3')
 
-    def test_options_that_nothing_implements(self):
-        for option in ('KW_CFG_USERSPACE', 'KW_CFG_POSIX'):
-            with self.subTest(option):
-                self.refuse(f'{option}=1: .*not implemented yet', 'ref_m3', f'-D{option}=1')
-
     def test_tick_that_the_timer_cannot_count(self):
         for board, *args in (('ref_m3', '-DKW_CFG_TICK_HZ=5'), ('emu_m0', '-DKW_CFG_TICK_HZ=5'),
                              ('ref_m3', '-DKW_CFG_CPU_HZ=400000000', '-DKW_CFG_TICK_HZ=23'),

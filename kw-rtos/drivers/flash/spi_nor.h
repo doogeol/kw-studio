@@ -9,7 +9,7 @@
 
 struct spi_nor_family;                      /* spi_nor_parts.h */
 
-/* Data of one chip: 32 bytes. The driver has no lock of its own: all of it changes under the lock of the bus, which every
+/* Data of one chip: 36 bytes. The driver has no lock of its own: all of it changes under the lock of the bus, which every
  * operation holds. There is no copy of the protection in force: the chip is asked each time. */
 struct spi_nor_data {
     struct kw_spi_config spi;               /* clock: the lower one of the node and of what the chip takes */
@@ -24,6 +24,10 @@ struct spi_nor_data {
     uint8_t rd, wr;                         /* commands in use for reading and programming: rows of the tables in spi_nor.c */
     uint8_t ambiguous;                      /* 1: several parts have this ID and the node names none */
     uint8_t op_4k;                          /* opcode that erases 4 KiB; 0: there is none (an unknown chip) */
+    /* Erase commands of this chip whose wait leaves the bus free, counted modulo 256. At most one runs: begun == ended, or
+     * begun == ended + 1. Whoever sees its end first counts it, which need not be the thread that began it. */
+    uint8_t begun, ended;
+    uint8_t failed;                         /* how the last eight ended, the newest in bit 0; 1: with an error */
 };
 
 /* Start of a chip, for probe and resume: finds out what it is, resets it, enables four lines if the board has them, chooses

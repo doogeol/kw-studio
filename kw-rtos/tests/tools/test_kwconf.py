@@ -138,7 +138,7 @@ class Conf(ToolTest):
 
     def test_additional_features_are_off(self):
         """An image that wants one of them says so."""
-        names = ('FW', 'SHELL', 'FS', 'MODULES', 'DRIVER_MODULES', 'POSIX', 'USERSPACE')
+        names = ('FW', 'SHELL', 'FS', 'MODULES', 'DRIVER_MODULES')
         self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=2'), 0)
         for name in names:
             self.assertIn(f'set(CFG_{name} "0")', self.text('a.cmake'))

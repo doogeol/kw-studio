@@ -429,12 +429,6 @@
 #define KW_CFG_MOD_APP_PRIO 255
 #endif
 
-/* @kwopt KW_CFG_USERSPACE bool
- * User programs run unprivileged behind system calls. Not implemented yet: must be 0. */
-#ifndef KW_CFG_USERSPACE
-#define KW_CFG_USERSPACE 0
-#endif
-
 /* ==== dt-driver-model ==== */
 
 /* @kwopt KW_CFG_DRIVER_MODEL bool
@@ -712,45 +706,10 @@
 #define KW_CFG_EMMC_POWER_OFF_NOTIFY 0
 #endif
 
-/* ==== posix ==== */
-
-/* @kwopt KW_CFG_POSIX bool
- * POSIX-named calls for user programs (kw/posix.h). Not implemented yet: must be 0. */
-#ifndef KW_CFG_POSIX
-#define KW_CFG_POSIX 0
-#endif
-
-/* @kwopt KW_CFG_POSIX_FILES int 0..8
- * Files that open() can have open at the same time, for all programs and the firmware together. 0: only the descriptors 0, 1
- * and 2, the console. */
-#ifndef KW_CFG_POSIX_FILES
-#if KW_CFG_FS
-#define KW_CFG_POSIX_FILES 2
-#else
-#define KW_CFG_POSIX_FILES 0
-#endif
-#endif
-
-/* @kwopt KW_CFG_POSIX_TIER2 bool
- * The less common calls: perror fsync fstat isatty strtol strtoul atoi strrchr strnlen, with files also mkdir rmdir rename. */
-#ifndef KW_CFG_POSIX_TIER2
-#define KW_CFG_POSIX_TIER2 0
-#endif
-
-/* @kwopt KW_CFG_POSIX_THREADS bool
- * Threads, mutexes, condition variables and semaphores for programs: pthread.h, sched.h, semaphore.h. */
-#ifndef KW_CFG_POSIX_THREADS
-#define KW_CFG_POSIX_THREADS 0
-#endif
-
-/* @kwopt KW_CFG_POSIX_DIR bool
- * Reading of directories: dirent.h. */
-#ifndef KW_CFG_POSIX_DIR
-#define KW_CFG_POSIX_DIR 0
-#endif
+/* ==== fmt ==== */
 
 /* @kwopt KW_CFG_FMT_LL bool
- * 64-bit conversions (%lld %llu %llx) in kw_vfmt(), the formatter of the shell and of printf(). About 240 bytes of
+ * 64-bit conversions (%lld %llu %llx) in kw_vfmt(), the formatter of the shell. About 240 bytes of
  * code (Cortex-M0; 130 on Cortex-M3) and 72 bytes of stack. */
 #ifndef KW_CFG_FMT_LL
 #define KW_CFG_FMT_LL 0
@@ -994,23 +953,8 @@
 #if KW_CFG_FS_BLOCK_CYCLES == 0
 #error "KW_CFG_FS_BLOCK_CYCLES must not be 0, which littlefs does not support: -1 switches the wear levelling of metadata off"
 #endif
-#if KW_CFG_USERSPACE
-#error "KW_CFG_USERSPACE=1: user programs behind system calls are not implemented yet"
-#endif
-#if KW_CFG_POSIX
-#error "KW_CFG_POSIX=1: the POSIX-named calls are not implemented yet"
-#endif
 #if KW_CFG_MOD_APP_PRIO != 255 && KW_CFG_MOD_APP_PRIO >= KW_CFG_PRIO_LEVELS
 #error "KW_CFG_MOD_APP_PRIO must be below KW_CFG_PRIO_LEVELS, or 255"
-#endif
-#if (KW_CFG_POSIX_TIER2 || KW_CFG_POSIX_THREADS || KW_CFG_POSIX_DIR) && !KW_CFG_POSIX
-#error "KW_CFG_POSIX_TIER2, KW_CFG_POSIX_THREADS and KW_CFG_POSIX_DIR need KW_CFG_POSIX=1"
-#endif
-#if KW_CFG_POSIX && KW_CFG_POSIX_FILES > 0 && !KW_CFG_FS
-#error "KW_CFG_POSIX_FILES above 0 needs the file system: KW_CFG_FS=1"
-#endif
-#if KW_CFG_POSIX_DIR && (KW_CFG_POSIX_FILES == 0 || KW_CFG_FS_NAME_MAX > 63)
-#error "KW_CFG_POSIX_DIR=1 needs KW_CFG_POSIX_FILES of at least 1 and KW_CFG_FS_NAME_MAX of at most 63"
 #endif
 
 #endif /* KW_CONFIG_H */

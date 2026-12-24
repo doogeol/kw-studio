@@ -1,6 +1,6 @@
 /*
- * Four controllers: the model controller with four data lines and with one, and the two test kinds. An overlay of
- * boards/sim/board.dts.
+ * Four controllers: the model controller twice, of which the first has four data lines and the second one line (spi_world.c),
+ * and the two test kinds. An overlay of boards/sim/board.dts.
  */
 / {
 	kw,placeholder;			/* the model controller stands for hardware that is not known */
@@ -15,17 +15,16 @@
 &bus {
 	spi0: spi@1000 {
 		compatible = "kw,placeholder-spi";
-		reg = <0x1000 0x10>;
+		reg = <0x1000 0x20>;
 		clocks = <&spiclk>;
 		num-cs = <2>;
-		kw,data-lines = <4>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 	};
 
 	spi1: spi@2000 {
 		compatible = "kw,placeholder-spi";
-		reg = <0x2000 0x10>;
+		reg = <0x2000 0x20>;
 		clocks = <&spiclk>;
 		num-cs = <2>;
 		#address-cells = <1>;
@@ -34,20 +33,18 @@
 
 	spi2: spi@3000 {
 		compatible = "kw,sim-spi-plain";
-		reg = <0x3000 0x10>;
+		reg = <0x3000 0x20>;
 		clocks = <&spiclk>;
 		num-cs = <2>;
-		kw,data-lines = <4>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 	};
 
 	spi3: spi@4000 {
 		compatible = "kw,sim-spi-memonly";
-		reg = <0x4000 0x10>;
+		reg = <0x4000 0x20>;
 		clocks = <&spiclk>;
 		num-cs = <2>;
-		kw,data-lines = <4>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 	};

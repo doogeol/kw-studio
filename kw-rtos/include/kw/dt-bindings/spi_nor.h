@@ -45,12 +45,4 @@
 #define KW_NOR_MX25U12832F      54      /* 1.8 V, C2 25 38 */
 #define KW_NOR_MX25R6435F       55      /* 8 MiB, low power, C2 28 17 */
 
-/* kw,user-access: what isolated programs may do with the chip; a sum. 0 (the default): only ask what it is. */
-#define KW_NOR_USER_READ        1       /* read the array, inside kw,user-range, and the unique ID */
-#define KW_NOR_USER_WRITE       2       /* program and erase, inside kw,user-range */
-#define KW_NOR_USER_PROT        4       /* protection and status registers, of the whole chip */
-#define KW_NOR_USER_SEC_READ    8       /* read the security registers */
-#define KW_NOR_USER_SEC_WRITE   16      /* program and erase them */
-#define KW_NOR_USER_CMD         32      /* the commands listed in kw,user-opcodes */
-
 #endif /* KW_DT_BINDINGS_SPI_NOR_H */

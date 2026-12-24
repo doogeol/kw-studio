@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from .binding import emit_dtcfg
+from .binding import emit_dtcfg, may_use_dma
 from .model import c_ident, node_ident
 from .stdprops import cpu_address, reg_entries, why_disabled
 
@@ -407,13 +407,16 @@ def emit(gen, src_name, src_dir='.'):
     # A driver may size its data by the largest table of the image. One that is loadable here may not: see emit_dtcfg().
     own = {}
     for b in gen.bindings.values():
-        if b['driver'] and b['driver'] not in gen.modules and any(m['_kind'] == 'children' for m in b['_members']):
-            rows = {}
+        if b['driver'] and b['driver'] not in gen.modules and (may_use_dma(b) or
+                                                                   any(m['_kind'] == 'children' for m in b['_members'])):
+            rows, any_dma = {}, False
             for d in devs:
                 if d.binding is b:
                     for name, n in d.rows.items():
                         rows[name] = max(rows.get(name, 0), n)
-            own['kw/dtcfg/%s.h' % b['driver']] = emit_dtcfg(b, rows, gen.image)
+                    any_dma |= any(m['_kind'] == 'dev' and m.get('phandles') == 'dmas' and d.values[m['name']][0] != 'NULL'
+                                   for m in b['_members'])
+            own['kw/dtcfg/%s.h' % b['driver']] = emit_dtcfg(b, rows, gen.image, any_dma)
     return {
         **own,
         'devicetree_facts.h': '\n'.join(f) + '\n',

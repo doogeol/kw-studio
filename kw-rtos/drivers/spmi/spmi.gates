@@ -1,7 +1,0 @@
-# The format is in scripts/kwgate.py --help.
-# Devices belong to drivers and to modules without isolation.
-deny kw_spmi_read kw_spmi_write kw_spmi_update kw_spmi_command kw_spmi_reg_read kw_spmi_reg_write kw_spmi_reg0_write
-deny kw_spmi_ext_read kw_spmi_ext_write kw_spmi_extl_read kw_spmi_extl_write
-
-# For drivers: a driver module always runs with the rights of the kernel.
-deny kw_spmi_driver_register kw_spmi_bus_init kw_spmi_bus_lock kw_spmi_bus_unlock

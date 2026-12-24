@@ -1,3 +1,0 @@
-# The format is in scripts/kwgate.py --help.
-# A command of the shell is called by the kernel side, with its rights.
-deny kw_shell_puts kw_shell_printf kw_shell_register kw_shell_unregister

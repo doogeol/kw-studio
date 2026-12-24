@@ -21,7 +21,6 @@
 #define free    kwl_free
 #define calloc  kwl_calloc
 #define realloc kwl_realloc
-#define __errno kwl_errno
 
 #include <limits.h>
 #ifdef KWL_DEFECT                       /* for the negative control: a wrong limit, a lock that is never opened */
@@ -42,9 +41,4 @@ int kwl_locked, kwl_lock_calls;
 #endif
 #include <kw/heap_impl.h>
 
-static int heap_errno;
-int *kwl_errno(void)
-{
-    return &heap_errno;
-}
 const char *const kwl_heap = (const char *)kw_heap_w;

@@ -207,7 +207,7 @@ class Derived(unittest.TestCase):
                                cwd=self.dir if i else ROOT, env={**os.environ, 'PYTHONHASHSEED': str(i)}, capture_output=True, text=True, timeout=60)
             self.assertEqual((r.returncode, r.stderr), (0, ''))
             outs.append({os.path.relpath(os.path.join(d, name), made): read(d, name) for d, _, names in os.walk(made) for name in names})
-        self.assertEqual(len(outs[0]), 7)                       # one is kw/dtcfg/clk_reg.h, with the longest table of the image
+        self.assertEqual(len(outs[0]), 8)       # two are of kw/dtcfg: clk_reg.h with the longest table, xspi.h with XSPI_ANY_DMA
         self.assertEqual(outs[0], outs[1])
         self.assertEqual(outs[0], outs[2])
 

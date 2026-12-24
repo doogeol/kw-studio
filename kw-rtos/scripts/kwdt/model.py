@@ -248,6 +248,17 @@ class Generator:
             return '0x%0*xu' % ({1: 8, 2: 4, 3: 2}[rank], v)
         return '%du' % v if v >= 0 else '%d' % v
 
+    def dma_is_off(self, at, m, provider):
+        """An optional use of DMA whose controller is no device of this image: the consumer moves its data itself."""
+        if m['phandles'] != 'dmas' or self.by_node.get(provider) is not None or not any(
+                x['_kind'] == 'dev' and x.get('phandles') == 'dmas' and x.get('optional') for x in at.dev.binding['_members']):
+            return False
+        note = "%s: runs without DMA, because %s is not a device: %s" % (
+            at.node.path(), provider.path(), why_disabled(provider) or 'it has no driver')
+        if note not in self.notes:
+            self.notes.append(note)
+        return True
+
     def absent(self, at, m, what):
         if 'default' in m:
             return self.number(at, m, m['default'])
@@ -344,6 +355,8 @@ class Generator:
                               node.loc)
             if prop == 'clocks':
                 at.clocks.add(i)
+            if m.get('optional') and self.dma_is_off(at, m, lst[i][0]):
+                return 'NULL', None
             return '&' + self.need_device(dev, lst[i][0], "'%s' entry %s" % (prop, json.dumps(m.get('entry', 0))),
                                           m['class']).sym, None
         if k == 'flags':
@@ -379,6 +392,8 @@ class Generator:
             if prop == 'clocks':
                 at.clocks.add(i)
             provider, cells = lst[i]
+            if 'default' in m and self.dma_is_off(at, m, provider):
+                return self.number(at, m, m['default']), None
             self.need_device(dev, provider, "'%s' entry %s" % (prop, json.dumps(m.get('entry', 0))))
             if m['cell'] >= len(cells):
                 raise DtError("%s wants number %d of a '%s' entry, but %s gives only %d"
@@ -503,6 +518,30 @@ class Generator:
                               % (at.node.path(), at.dev.compat, name, near(name, [k for k in known if isinstance(k, str)]),
                                  at.dev.binding['_file']), names.loc)
 
+    def check_dma_entries(self, at, members):
+        """The 'dmas' of a node whose binding takes them by name: every name is known, all entries that the binding knows are
+        there or none is, and all are of one controller, because the driver has one member for it."""
+        node, want = at.node, []
+        for m in members:
+            if m.get('phandles') == 'dmas' and isinstance(m.get('entry'), str) and m['entry'] not in want:
+                want.append(m['entry'])
+        if not want or 'dmas' not in node.props:
+            return
+        loc, entries = node.props['dmas'].loc, specifier_list(node, 'dmas')
+        names = node.props['dma-names'].strings() if 'dma-names' in node.props else []
+        for name in names:
+            if name not in want:
+                raise DtError("'dma-names' of %s: no field of the binding of \"%s\" uses the entry \"%s\"%s (binding: %s)"
+                              % (node.path(), at.dev.compat, name, near(name, want), at.dev.binding['_file']), loc)
+        if sorted(names) != sorted(want) or len(entries) != len(want):
+            raise DtError("%s has %d 'dmas' and the names %s: \"%s\" takes the entries %s, all of them or none"
+                          % (node.path(), len(entries), ', '.join(names) or '(none)', at.dev.compat, ', '.join(want)), loc)
+        if len([m for m in members if m['_kind'] == 'dev' and m.get('phandles') == 'dmas']) == 1:
+            for provider, _ in entries:
+                if provider is not entries[0][0]:
+                    raise DtError("'dmas' of %s name %s and %s: driver \"%s\" uses one controller for all entries"
+                                  % (node.path(), entries[0][0].path(), provider.path(), at.dev.binding['driver']), loc)
+
     def irq_specs(self, node):
         """[(line, priority or None)] of a node, checked against the controller."""
         out = []
@@ -568,6 +607,7 @@ class Generator:
             self.check_unknown(at, set(b.get('ignore', [])))
             if 'clock-names' not in b.get('ignore', []):
                 self.check_clock_names(at, b['_members'])
+            self.check_dma_entries(at, b['_members'])
         todo = [d for d in self.devices if d.awake]
         while todo:                             # what an always-on device needs stays on with it
             for dep in todo.pop().deps:

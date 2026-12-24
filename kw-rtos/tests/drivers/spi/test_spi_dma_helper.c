@@ -1,0 +1,330 @@
+/* Host test of the DMA helper of the SPI controller drivers (drivers/spi/spi_dma.c) against a scripted class dma: which phases
+ * use DMA, the pieces, the order of the calls, every outcome of a piece, what is given back after a failure. */
+#include <stdio.h>
+#include <string.h>
+#include "devicetree_generated.h"
+#include <kw/drivers/spi_dma.h>
+#include "kw_sim_bus.h"
+#include "kw_stub_kernel.h"
+
+static int checks, failures;
+#define CHECK(c) do { checks++; if (!(c)) { if (++failures < 40) printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+/* ---- the scripted class ------------------------------------------------------------------------------- */
+#define NCHAN 8u
+static struct {
+    void (*done)(void *, int);
+    void *arg;
+    uint32_t req, left;                                     /* left, stop: what kw_dma_stop() says */
+    int stop, request, start;                               /* results */
+    struct kw_dma_xfer x;
+} ch[NCHAN];
+static char order[64];                                      /* q request, l release, s start, p stop, each with the channel */
+static uint32_t norder, burst_max;
+
+static void did(char what, uint32_t chan)
+{
+    if (norder < sizeof order - 3u) {
+        order[norder++] = what;
+        order[norder++] = (char)('0' + chan);
+        order[norder] = 0;
+    }
+}
+static int is(const char *want)                             /* the calls since the last question */
+{
+    int r = strcmp(order, want) == 0;
+
+    if (!r)
+        printf("calls: %s, expected: %s\n", order, want);
+    norder = 0;
+    order[0] = 0;
+    return r;
+}
+
+static int fake_request(const struct kw_device *dev, uint32_t chan, uint32_t req, void (*done)(void *, int), void *arg)
+{
+    CHECK(dev == &kw_dev_dma0 && chan < NCHAN && done != NULL);
+    did('q', chan);
+    if (ch[chan].request == KW_OK && ch[chan].done != NULL)
+        return KW_EBUSY;
+    if (ch[chan].request == KW_OK) {
+        ch[chan].done = done;
+        ch[chan].arg = arg;
+        ch[chan].req = req;
+    }
+    return ch[chan].request;
+}
+static int fake_release(const struct kw_device *dev, uint32_t chan)
+{
+    CHECK(dev == &kw_dev_dma0 && ch[chan].done != NULL);
+    did('l', chan);
+    ch[chan].done = NULL;
+    return KW_OK;
+}
+static uint32_t fake_burst(const struct kw_device *dev, uint32_t width, uint32_t want)
+{
+    CHECK(dev == &kw_dev_dma0 && width == 1u);
+    return want < burst_max ? want : burst_max;
+}
+static int fake_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
+{
+    CHECK(dev == &kw_dev_dma0 && ch[chan].done != NULL);
+    did('s', chan);
+    ch[chan].x = *x;
+    return ch[chan].start;
+}
+static int fake_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
+{
+    CHECK(dev == &kw_dev_dma0);
+    did('p', chan);
+    if (ch[chan].stop == KW_OK)
+        *left = ch[chan].left;                              /* with another result the class does not write it */
+    return ch[chan].stop;
+}
+
+#define kw_dma_request fake_request
+#define kw_dma_release fake_release
+#define kw_dma_burst   fake_burst
+#define kw_dma_start   fake_start
+#define kw_dma_stop    fake_stop
+#include "../../../drivers/spi/spi_dma.c"
+
+/* ---- the world ----------------------------------------------------------------------------------------- */
+#define RX 2u
+#define TX 3u
+#define BOTH (KW_SPI_DMA_RX | KW_SPI_DMA_TX)
+static struct kw_spi_dma s;
+static uint8_t a[6000] __attribute__((aligned(32))), b[6000] __attribute__((aligned(32)));
+
+static void world(uint32_t burst)
+{
+    kw_sim_bus_reset();
+    kw_stub_reset();
+    kw_stub_start();
+    memset(ch, 0, sizeof ch);
+    memset(&s, 0, sizeof s);
+    norder = 0;
+    burst_max = burst;
+    CHECK(kw_spi_dma_init(&s, &kw_dev_dma0, RX | 4u << 8, TX | 5u << 8, 16u, 128u) == KW_OK && is("q2q3"));
+    CHECK(ch[RX].req == 4u && ch[TX].req == 5u && s.burst == (burst < 8u ? burst : 8u) && s.dma == &kw_dev_dma0);
+}
+static struct kw_spi_dma_job job(const uint8_t *tx, uint8_t *rx, uint32_t len, uint32_t sides)
+{
+    return (struct kw_spi_dma_job){ .tx = tx, .rx = rx, .len = len, .reg = 0x1008u, .sides = sides };
+}
+#define CLEAN(live) CHECK(kw_sim_violations == 0u && kw_sim_dma_live() == (live))
+
+/* ---- tests ----------------------------------------------------------------------------------------------- */
+static void test_init(void)
+{
+    struct kw_spi_dma_job j = job(a, b, 4096u, BOTH);
+
+    world(8u);
+    kw_spi_dma_exit(&s);
+    CHECK(is("l2l3") && kw_spi_dma_begin(&s, &j) == 0u && is(""));
+    kw_spi_dma_exit(&s);                                    /* twice: nothing to give back */
+    CHECK(is(""));
+
+    CHECK(kw_spi_dma_init(&s, NULL, 255u, 255u, 16u, 128u) == KW_OK && s.dma == NULL && is(""));        /* no dmas in the node */
+    CHECK(kw_spi_dma_begin(&s, &j) == 0u && is(""));
+    kw_spi_dma_exit(&s);
+
+    ch[RX].done = spi_dma_done;                             /* the first channel belongs to another node; the second */
+    CHECK(kw_spi_dma_init(&s, &kw_dev_dma0, RX, TX, 16u, 128u) == KW_EBUSY && is("q2") && s.dma == NULL && ch[RX].done != NULL);
+    ch[RX].done = NULL;
+    ch[TX].done = spi_dma_done;
+    CHECK(kw_spi_dma_init(&s, &kw_dev_dma0, RX, TX, 16u, 128u) == KW_EBUSY && is("q2q3l2") && s.dma == NULL && ch[TX].done != NULL);
+    CHECK(ch[RX].done == NULL && kw_spi_dma_begin(&s, &j) == 0u);
+    ch[TX].done = NULL;
+    CHECK(kw_spi_dma_init(&s, &kw_dev_dma0, RX | 9u << 8, RX | 9u << 8, 16u, 128u) == KW_OK && is("q2") && ch[RX].req == 9u);
+    kw_spi_dma_exit(&s);                                    /* one channel for both directions */
+    CHECK(is("l2"));
+}
+
+/* Which phases use DMA, and how long the first piece is. */
+static void test_choice(void)
+{
+    static const uint32_t bursts[4] = { 1u, 2u, 4u, 8u };
+    uint32_t i, len, want, step, key;
+    struct kw_spi_dma_job j;
+
+    for (i = 0; i < 4u; i++) {
+        world(bursts[i]);
+        step = bursts[i] > KW_DMA_ALIGN ? bursts[i] : KW_DMA_ALIGN;
+        for (len = 1u; len < 5000u; len += len < 300u || (len > 4080u && len < 4110u) ? 1u : 97u) {
+            j = job(NULL, b, len, BOTH);
+            want = len < 128u ? 0u : (len < 4095u ? len : 4095u) / step * step;
+            CHECK(kw_spi_dma_begin(&s, &j) == want);
+            if (want != 0u) {
+                CHECK(j.n == want && is("s2s3") && kw_spi_dma_end(&s, &j, KW_OK) == KW_OK && is("p3p2"));
+                CHECK(j.len == len - want && j.rx == b + want && j.tx == NULL);
+            }
+            CHECK(is(""));
+        }
+    }
+    for (i = 1u; i < KW_DMA_ALIGN; i++) {                   /* one end off the grid */
+        j = job(a, b + i, 1024u, BOTH);
+        CHECK(kw_spi_dma_begin(&s, &j) == 0u);
+        j = job(a + i, b, 1024u, BOTH);
+        CHECK(kw_spi_dma_begin(&s, &j) == 0u);
+    }
+    j = job(b, b, 1024u, BOTH);                             /* in place: transmit could overtake receive */
+    CHECK(kw_spi_dma_begin(&s, &j) == 0u);
+    j = job(NULL, NULL, 1024u, BOTH);
+    CHECK(kw_spi_dma_begin(&s, &j) == 0u);
+    j = job(a, b, 1024u, BOTH);
+    key = kw_irq_lock();
+    CHECK(kw_spi_dma_begin(&s, &j) == 0u);
+    kw_irq_unlock(key);
+    CHECK(s.min == 128u && is("") && kw_spi_dma_begin(&s, &j) == 1024u && kw_spi_dma_end(&s, &j, KW_OK) == KW_OK);
+    CLEAN(0u);
+    kw_stub_reset();                                        /* before the scheduler */
+    j = job(a, b, 1024u, BOTH);
+    CHECK(kw_spi_dma_begin(&s, &j) == 0u);
+}
+
+/* What the controller is told, for every combination of sides and buffers. */
+static void test_transfer(void)
+{
+    struct kw_spi_dma_job j;
+    const struct kw_dma_xfer *r = &ch[RX].x, *t = &ch[TX].x;
+
+    world(8u);
+    j = job(a, b, 256u, BOTH);
+    CHECK(kw_spi_dma_begin(&s, &j) == 256u && s.pending == 2u && kw_sim_dma_live() == 2u && is("s2s3"));
+    CHECK(r->src == 0x1008u && r->dst == j.bus[0] && r->len == 256u && r->dir == KW_DMA_DEV_TO_MEM && r->width == 1u && r->burst == 8u && r->flags == 0u);
+    CHECK(t->src == j.bus[1] && t->dst == 0x1008u && t->len == 256u && t->dir == KW_DMA_MEM_TO_DEV && t->width == 1u && t->burst == 8u && t->flags == 0u);
+    ch[TX].done(ch[TX].arg, KW_OK);
+    CHECK(!s.wait.done);                                    /* one of two */
+    ch[RX].done(ch[RX].arg, KW_OK);
+    CHECK(s.wait.done && kw_spi_dma_end(&s, &j, KW_OK) == KW_OK && j.tx == a + 256 && j.rx == b + 256 && j.len == 0u && is("p3p2"));
+    CLEAN(0u);
+    j = job(NULL, b, 256u, BOTH);
+    s.scratch[0] = 0u;
+    CHECK(kw_spi_dma_begin(&s, &j) == 256u && t->flags == KW_DMA_F_SRC_FIXED && r->flags == 0u && s.scratch[0] == 0xFFu);
+    CHECK(kw_spi_dma_end(&s, &j, KW_OK) == KW_OK && j.tx == NULL);
+    j = job(a, NULL, 256u, BOTH);
+    CHECK(kw_spi_dma_begin(&s, &j) == 256u && t->flags == 0u && r->flags == KW_DMA_F_DST_FIXED && kw_spi_dma_end(&s, &j, KW_OK) == KW_OK && j.rx == NULL);
+    CHECK(is("s2s3p3p2s2s3p3p2"));
+    j = job(a, NULL, 256u, KW_SPI_DMA_TX);
+    CHECK(kw_spi_dma_begin(&s, &j) == 256u && s.pending == 1u && is("s3"));
+    ch[TX].done(ch[TX].arg, KW_OK);
+    CHECK(s.wait.done && kw_spi_dma_end(&s, &j, KW_OK) == KW_OK && is("p3") && j.tx == a + 256);
+    j = job(NULL, b, 256u, KW_SPI_DMA_RX);
+    CHECK(kw_spi_dma_begin(&s, &j) == 256u && s.pending == 1u && is("s2") && kw_spi_dma_end(&s, &j, KW_OK) == KW_OK && is("p2"));
+    j = job(a, b, 256u, BOTH);                              /* an error of either channel ends the wait at once */
+    CHECK(kw_spi_dma_begin(&s, &j) == 256u && !s.wait.done);
+    ch[RX].done(ch[RX].arg, KW_EIO);
+    CHECK(s.wait.done);
+    ch[RX].stop = KW_EIO;
+    ch[TX].left = 100u;
+    CHECK(kw_spi_dma_end(&s, &j, KW_OK) == KW_EIO);
+    CLEAN(0u);
+}
+
+/* Every pair of outcomes of the two channels, with the wait ended and timed out. */
+static void test_outcomes(void)
+{
+    static const struct { int stop; uint32_t left; } say[4] = { { KW_OK, 0u }, { KW_OK, 9u }, { KW_EIO, 0u }, { KW_ETIMEOUT, 0u } };
+    struct kw_spi_dma_job j;
+    uint32_t rx, tx, late, sides, live;
+    int want, got;
+
+    for (sides = 1u; sides <= 3u; sides++) {
+        for (rx = 0; rx < 4u; rx++) {
+            for (tx = 0; tx < 4u; tx++) {
+                for (late = 0; late < 2u; late++) {
+                    if ((sides == KW_SPI_DMA_RX && tx != 0u) || (sides == KW_SPI_DMA_TX && rx != 0u))
+                        continue;
+                    world(8u);
+                    ch[RX].stop = say[rx].stop;
+                    ch[RX].left = say[rx].left;
+                    ch[TX].stop = say[tx].stop;
+                    ch[TX].left = say[tx].left;
+                    j = job(a, b, 300u, sides);
+                    CHECK(kw_spi_dma_begin(&s, &j) == 296u);
+                    norder = 0;
+                    got = kw_spi_dma_end(&s, &j, late ? KW_ETIMEOUT : KW_OK);
+                    want = rx >= 2u || tx >= 2u ? KW_EIO : rx + tx == 0u ? KW_OK : late ? KW_ETIMEOUT : KW_EIO;
+                    live = (rx == 3u) + (tx == 3u);
+                    CHECK(got == want && is(sides == 3u ? "p3p2" : sides == KW_SPI_DMA_RX ? "p2" : "p3"));
+                    CHECK(j.len == (want == KW_OK ? 4u : 300u) && j.tx == (want == KW_OK ? a + 296 : a) && j.rx == (want == KW_OK ? b + 296 : b));
+                    CLEAN(live);                            /* what a channel may still use stays mapped */
+                    j = job(a, b, 300u, sides);             /* given up after any error */
+                    CHECK((kw_spi_dma_begin(&s, &j) != 0u) == (want == KW_OK));
+                }
+            }
+        }
+    }
+}
+
+static void test_refused(void)
+{
+    struct kw_spi_dma_job j;
+    uint32_t bus[16], i, stop;
+
+    world(8u);
+    ch[RX].start = KW_EINVAL;                               /* the first start */
+    j = job(a, b, 256u, BOTH);
+    CHECK(kw_spi_dma_begin(&s, &j) == 0u && is("s2") && s.min == UINT32_MAX && j.len == 256u);
+    CLEAN(0u);
+    for (stop = 0; stop < 2u; stop++) {                     /* the second one; the first channel stops, or it does not */
+        world(8u);
+        ch[TX].start = KW_ETIMEOUT;
+        ch[RX].left = 256u;
+        ch[RX].stop = stop != 0u ? KW_ETIMEOUT : KW_OK;
+        j = job(a, b, 256u, BOTH);
+        CHECK(kw_spi_dma_begin(&s, &j) == 0u && is("s2s3p2") && s.min == UINT32_MAX && kw_spi_dma_begin(&s, &j) == 0u && is(""));
+        CLEAN(stop);
+    }
+    /* A buffer that cannot be mapped, the first or the second: DMA stays in use. */
+    for (i = 0; i < 2u; i++) {
+        uint32_t n;
+
+        world(8u);
+        for (n = 0; n < 16u - i; n++)
+            CHECK(kw_dma_map(a + 2048u + 32u * n, 32u, KW_DMA_TO_DEVICE, &bus[n]) == KW_OK);
+        ch[RX].left = 256u;
+        j = job(a, b, 256u, BOTH);
+        CHECK(kw_spi_dma_begin(&s, &j) == 0u && is(i == 0u ? "" : "s2p2") && s.min == 128u && kw_sim_dma_live() == 16u - i);
+        for (n = 0; n < 16u - i; n++)
+            kw_dma_unmap(a + 2048u + 32u * n, 32u, KW_DMA_TO_DEVICE, bus[n]);
+        CHECK(kw_spi_dma_begin(&s, &j) == 256u);
+        ch[RX].left = 0u;
+        CHECK(kw_spi_dma_end(&s, &j, KW_OK) == KW_OK && kw_sim_dma_live() == 0u);
+    }
+}
+
+/* The end comes when the wait has just run out: what the stop finds counts. */
+static void test_late_end(void)
+{
+    struct kw_spi_dma_job j = job(a, b, 1000u, BOTH);
+    uint32_t pieces = 0;
+
+    world(8u);
+    CHECK(kw_spi_dma_begin(&s, &j) == 1000u);
+    CHECK(kw_drv_wait(&s.wait, s.dma, kw_dma_poll, 10u) == KW_ETIMEOUT);
+    ch[TX].done(ch[TX].arg, KW_OK);
+    ch[RX].done(ch[RX].arg, KW_OK);
+    CHECK(kw_spi_dma_end(&s, &j, KW_ETIMEOUT) == KW_OK && s.min == 128u);
+    j = job(a, b, 5992u, BOTH);                             /* that late wake-up does not end the wait of the next piece */
+    CHECK(kw_spi_dma_begin(&s, &j) == 4088u && !s.wait.done && s.pending == 2u);
+    CHECK(kw_drv_wait(&s.wait, s.dma, kw_dma_poll, 10u) == KW_ETIMEOUT);
+    CHECK(kw_spi_dma_end(&s, &j, KW_ETIMEOUT) == KW_OK && j.len == 1904u);
+    while (kw_spi_dma_begin(&s, &j) != 0u && pieces++ < 9u)
+        CHECK(kw_spi_dma_end(&s, &j, KW_OK) == KW_OK);
+    CHECK(pieces == 1u && j.len == 0u);
+    CLEAN(0u);
+}
+
+int main(void)
+{
+    test_init();
+    test_choice();
+    test_transfer();
+    test_outcomes();
+    test_refused();
+    test_late_end();
+    printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
+    return failures != 0;
+}

@@ -6,10 +6,10 @@ devices, in probe order:
    2  wdt0      /soc/watchdog@40008000               xwdt      class watchdog   early  always on  alias wdt0
    3  i2c0      /soc/i2c@40003000                    xi2c      class i2c        irq 3  alias i2c0
    4  pmic      /soc/i2c@40003000/pmic@2d            xpmic     class none
-   5  spi0      /soc/spi@40004000                    xspi      class spi
-   6  nor0      /soc/spi@40004000/flash@0            spi_nor   class flash      alias nor0
-   7  emmc_dw   /soc/mmc@40005000                    dw_mshc   class mmc        irq 5  alias mmc0
-   8  dma0      /soc/dma-controller@40007000         pl080     class dma        irq 7
+   5  emmc_dw   /soc/mmc@40005000                    dw_mshc   class mmc        irq 5  alias mmc0
+   6  dma0      /soc/dma-controller@40007000         pl080     class dma        irq 7
+   7  spi0      /soc/spi@40004000                    xspi      class spi
+   8  nor0      /soc/spi@40004000/flash@0            spi_nor   class flash      alias nor0
    9  timer0    /soc/timer@4000a000                  xtimer    class timer      irq 10
   10  spmi0     /soc/spmi@40009000                   xspmi     class spmi       irq 9  [loadable driver]  alias spmi0
 

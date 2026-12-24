@@ -297,18 +297,24 @@ int main(int argc, char **argv)
     return 0;
 }
 ''')
+        self.put(os.path.join(self.src, folder, 'heap.c'), '''#define KW_HEAP_BYTES 64
+#include <kw/heap_impl.h>
+#include <ctype.h>
+int main(int argc, char **argv) { return malloc((size_t)argc) ? toupper(argv[0][0]) : 1; }
+''')
         text = f'''kw_add_image(l COMPONENTS {PARTS} fs littlefs shell fmt err module SOURCES loader.c {HOST} KW_CFG_FS=1 KW_CFG_SHELL=1 EXPORTS ALL)
 kw_add_module(ends FIRMWARE l SOURCES ends.c KIND app STACK 512)
+kw_add_module(heap FIRMWARE l SOURCES heap.c KIND app STACK 512)
 '''
         with self.edit(LAYOUT, text):
             self.expect(self.cmake(self.at('l'), '-DKW_BOARD=emu_m0'), 0)
-            r = self.build(self.at('l'), 'l', 'ends')
+            r = self.build(self.at('l'), 'l', 'ends', 'heap')
             self.expect(r, 0)
         self.assertNotIn('abi-', r.text)                                    # the lines of the loader answer every note
         self.assertLess({'kw_app_exit', 'kw_mod_exit', 'kw_mod_unload', 'kw_shell_register', 'kw_fs_open', 'kw_dev_get_from',
                          'kw_dev_is_ready'}, self.table('l', 'l'))
         self.assertNotIn('kw_mod_init', self.table('l', 'l'))
-        self.assertNotIn('exit', self.table('l', 'l'))                      # a standard name comes with the POSIX layer only
+        self.assertNotIn('exit', self.table('l', 'l'))                      # a program ends with kw_app_exit()
         self.assertNotIn('kw_dev_get', self.table('l', 'l'))
         # kw_dev_get() of a module passes the start of the module, so it may be the last thing that a function does
         r = run(['arm-none-eabi-nm', self.at('l', folder, 'ends.elf')])

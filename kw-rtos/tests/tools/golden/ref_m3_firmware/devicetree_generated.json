@@ -128,49 +128,6 @@
    "symbol": "kw_dev_pmic"
   },
   {
-   "aliases": [],
-   "always_on": false,
-   "class": "spi",
-   "compatible": "kw,placeholder-spi",
-   "driver": "xspi",
-   "early": false,
-   "index": 5,
-   "irqs": [],
-   "loadable": false,
-   "name": "spi0",
-   "needs": [
-    "clkc"
-   ],
-   "path": "/soc/spi@40004000",
-   "reg": [
-    [
-     1073758208,
-     4096
-    ]
-   ],
-   "symbol": "kw_dev_spi0"
-  },
-  {
-   "aliases": [
-    "nor0"
-   ],
-   "always_on": false,
-   "class": "flash",
-   "compatible": "jedec,spi-nor",
-   "driver": "spi_nor",
-   "early": false,
-   "index": 6,
-   "irqs": [],
-   "loadable": false,
-   "name": "nor0",
-   "needs": [
-    "spi0"
-   ],
-   "path": "/soc/spi@40004000/flash@0",
-   "reg": [],
-   "symbol": "kw_dev_nor0"
-  },
-  {
    "aliases": [
     "mmc0"
    ],
@@ -179,7 +136,7 @@
    "compatible": "snps,dw-mshc",
    "driver": "dw_mshc",
    "early": false,
-   "index": 7,
+   "index": 5,
    "irqs": [
     [
      5,
@@ -207,7 +164,7 @@
    "compatible": "arm,pl080",
    "driver": "pl080",
    "early": false,
-   "index": 8,
+   "index": 6,
    "irqs": [
     [
      7,
@@ -227,6 +184,50 @@
     ]
    ],
    "symbol": "kw_dev_dma0"
+  },
+  {
+   "aliases": [],
+   "always_on": false,
+   "class": "spi",
+   "compatible": "kw,placeholder-spi",
+   "driver": "xspi",
+   "early": false,
+   "index": 7,
+   "irqs": [],
+   "loadable": false,
+   "name": "spi0",
+   "needs": [
+    "clkc",
+    "dma0"
+   ],
+   "path": "/soc/spi@40004000",
+   "reg": [
+    [
+     1073758208,
+     4096
+    ]
+   ],
+   "symbol": "kw_dev_spi0"
+  },
+  {
+   "aliases": [
+    "nor0"
+   ],
+   "always_on": false,
+   "class": "flash",
+   "compatible": "jedec,spi-nor",
+   "driver": "spi_nor",
+   "early": false,
+   "index": 8,
+   "irqs": [],
+   "loadable": false,
+   "name": "nor0",
+   "needs": [
+    "spi0"
+   ],
+   "path": "/soc/spi@40004000/flash@0",
+   "reg": [],
+   "symbol": "kw_dev_nor0"
   },
   {
    "aliases": [],
@@ -470,14 +471,14 @@
    "reg": "soc/kwref_arm/soc.dtsi:168"
   },
   "/soc/dma-controller@40007000": {
-   "#dma-cells": "soc/kwref_arm/soc.dtsi:242",
-   "clock-names": "soc/kwref_arm/soc.dtsi:241",
-   "clocks": "soc/kwref_arm/soc.dtsi:240",
-   "compatible": "soc/kwref_arm/soc.dtsi:237",
-   "interrupts": "soc/kwref_arm/soc.dtsi:239",
-   "lli-bus-interface-ahb1": "soc/kwref_arm/soc.dtsi:243",
-   "mem-bus-interface-ahb1": "soc/kwref_arm/soc.dtsi:244",
-   "reg": "soc/kwref_arm/soc.dtsi:238",
+   "#dma-cells": "soc/kwref_arm/soc.dtsi:244",
+   "clock-names": "soc/kwref_arm/soc.dtsi:243",
+   "clocks": "soc/kwref_arm/soc.dtsi:242",
+   "compatible": "soc/kwref_arm/soc.dtsi:239",
+   "interrupts": "soc/kwref_arm/soc.dtsi:241",
+   "lli-bus-interface-ahb1": "soc/kwref_arm/soc.dtsi:245",
+   "mem-bus-interface-ahb1": "soc/kwref_arm/soc.dtsi:246",
+   "reg": "soc/kwref_arm/soc.dtsi:240",
    "status": "boards/ref_m3/board.dts:43"
   },
   "/soc/i2c@40003000": {
@@ -502,25 +503,25 @@
    "reg": "dts/common/armv7-m.dtsi:9"
   },
   "/soc/ipi@4000b000": {
-   "compatible": "soc/kwref_arm/soc.dtsi:275",
-   "interrupts": "soc/kwref_arm/soc.dtsi:277",
-   "reg": "soc/kwref_arm/soc.dtsi:276"
+   "compatible": "soc/kwref_arm/soc.dtsi:277",
+   "interrupts": "soc/kwref_arm/soc.dtsi:279",
+   "reg": "soc/kwref_arm/soc.dtsi:278"
   },
   "/soc/mmc@40005000": {
-   "#address-cells": "soc/kwref_arm/soc.dtsi:220",
-   "#size-cells": "soc/kwref_arm/soc.dtsi:221",
+   "#address-cells": "soc/kwref_arm/soc.dtsi:222",
+   "#size-cells": "soc/kwref_arm/soc.dtsi:223",
    "bus-width": "boards/ref_m3/board.dts:49",
    "cap-mmc-highspeed": "boards/ref_m3/board.dts:52",
-   "clock-names": "soc/kwref_arm/soc.dtsi:218",
-   "clocks": "soc/kwref_arm/soc.dtsi:217",
-   "compatible": "soc/kwref_arm/soc.dtsi:214",
-   "fifo-depth": "soc/kwref_arm/soc.dtsi:219",
-   "interrupts": "soc/kwref_arm/soc.dtsi:216",
+   "clock-names": "soc/kwref_arm/soc.dtsi:220",
+   "clocks": "soc/kwref_arm/soc.dtsi:219",
+   "compatible": "soc/kwref_arm/soc.dtsi:216",
+   "fifo-depth": "soc/kwref_arm/soc.dtsi:221",
+   "interrupts": "soc/kwref_arm/soc.dtsi:218",
    "max-frequency": "boards/ref_m3/board.dts:50",
    "no-sd": "boards/ref_m3/board.dts:53",
    "no-sdio": "boards/ref_m3/board.dts:54",
    "non-removable": "boards/ref_m3/board.dts:51",
-   "reg": "soc/kwref_arm/soc.dtsi:215",
+   "reg": "soc/kwref_arm/soc.dtsi:217",
    "status": "boards/ref_m3/board.dts:48"
   },
   "/soc/mmc@40005000/card@0": {
@@ -576,19 +577,19 @@
    "status": "boards/ref_m3/board.dts:28"
   },
   "/soc/spi@40004000": {
-   "#address-cells": "soc/kwref_arm/soc.dtsi:207",
-   "#size-cells": "soc/kwref_arm/soc.dtsi:208",
+   "#address-cells": "soc/kwref_arm/soc.dtsi:209",
+   "#size-cells": "soc/kwref_arm/soc.dtsi:210",
    "clocks": "soc/kwref_arm/soc.dtsi:204",
    "compatible": "soc/kwref_arm/soc.dtsi:201",
+   "dma-names": "soc/kwref_arm/soc.dtsi:208",
+   "dmas": "soc/kwref_arm/soc.dtsi:207",
    "interrupts": "soc/kwref_arm/soc.dtsi:203",
-   "kw,data-lines": "soc/kwref_arm/soc.dtsi:206",
    "num-cs": "soc/kwref_arm/soc.dtsi:205",
    "reg": "soc/kwref_arm/soc.dtsi:202",
    "status": "boards/ref_m3/board.dts:65"
   },
   "/soc/spi@40004000/flash@0": {
    "compatible": "boards/ref_m3/board.dts:69",
-   "kw,user-access": "boards/ref_m3/board.dts:76",
    "reg": "boards/ref_m3/board.dts:70",
    "size": "boards/ref_m3/board.dts:71",
    "spi-max-frequency": "boards/ref_m3/board.dts:72",
@@ -596,38 +597,38 @@
    "spi-tx-bus-width": "boards/ref_m3/board.dts:74"
   },
   "/soc/spi@40004000/flash@0/partitions": {
-   "#address-cells": "boards/ref_m3/board.dts:81",
-   "#size-cells": "boards/ref_m3/board.dts:82",
-   "compatible": "boards/ref_m3/board.dts:80"
+   "#address-cells": "boards/ref_m3/board.dts:78",
+   "#size-cells": "boards/ref_m3/board.dts:79",
+   "compatible": "boards/ref_m3/board.dts:77"
   },
   "/soc/spi@40004000/flash@0/partitions/partition@0": {
-   "kw,index": "boards/ref_m3/board.dts:86",
-   "label": "boards/ref_m3/board.dts:85",
-   "reg": "boards/ref_m3/board.dts:87"
+   "kw,index": "boards/ref_m3/board.dts:83",
+   "label": "boards/ref_m3/board.dts:82",
+   "reg": "boards/ref_m3/board.dts:84"
   },
   "/soc/spmi@40009000": {
-   "#address-cells": "soc/kwref_arm/soc.dtsi:260",
-   "#size-cells": "soc/kwref_arm/soc.dtsi:261",
-   "clocks": "soc/kwref_arm/soc.dtsi:259",
-   "compatible": "soc/kwref_arm/soc.dtsi:256",
-   "interrupts": "soc/kwref_arm/soc.dtsi:258",
-   "reg": "soc/kwref_arm/soc.dtsi:257",
-   "status": "boards/ref_m3/board.dts:105"
+   "#address-cells": "soc/kwref_arm/soc.dtsi:262",
+   "#size-cells": "soc/kwref_arm/soc.dtsi:263",
+   "clocks": "soc/kwref_arm/soc.dtsi:261",
+   "compatible": "soc/kwref_arm/soc.dtsi:258",
+   "interrupts": "soc/kwref_arm/soc.dtsi:260",
+   "reg": "soc/kwref_arm/soc.dtsi:259",
+   "status": "boards/ref_m3/board.dts:102"
   },
   "/soc/timer@4000a000": {
-   "clocks": "soc/kwref_arm/soc.dtsi:269",
-   "compatible": "soc/kwref_arm/soc.dtsi:266",
-   "interrupts": "soc/kwref_arm/soc.dtsi:268",
-   "reg": "soc/kwref_arm/soc.dtsi:267",
-   "status": "boards/ref_m3/board.dts:94"
+   "clocks": "soc/kwref_arm/soc.dtsi:271",
+   "compatible": "soc/kwref_arm/soc.dtsi:268",
+   "interrupts": "soc/kwref_arm/soc.dtsi:270",
+   "reg": "soc/kwref_arm/soc.dtsi:269",
+   "status": "boards/ref_m3/board.dts:91"
   },
   "/soc/watchdog@40008000": {
-   "clocks": "soc/kwref_arm/soc.dtsi:251",
-   "compatible": "soc/kwref_arm/soc.dtsi:249",
-   "kw,always-on": "boards/ref_m3/board.dts:100",
-   "reg": "soc/kwref_arm/soc.dtsi:250",
-   "status": "boards/ref_m3/board.dts:98",
-   "timeout-sec": "boards/ref_m3/board.dts:99"
+   "clocks": "soc/kwref_arm/soc.dtsi:253",
+   "compatible": "soc/kwref_arm/soc.dtsi:251",
+   "kw,always-on": "boards/ref_m3/board.dts:97",
+   "reg": "soc/kwref_arm/soc.dtsi:252",
+   "status": "boards/ref_m3/board.dts:95",
+   "timeout-sec": "boards/ref_m3/board.dts:96"
   }
  },
  "partitions": [

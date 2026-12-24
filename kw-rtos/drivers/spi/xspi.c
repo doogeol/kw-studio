@@ -1,7 +1,7 @@
-/* Driver of the MODEL SPI controller "kw,placeholder-spi" (xspi.h): polled, words of 8 bits. The lock of the bus, held by
- * the class core around both operations, is the only lock it needs. */
+/* Driver of the MODEL SPI controller "kw,placeholder-spi" (xspi.h): words of 8 bits, long phases by DMA if the devicetree
+ * names channels, the rest by a loop over the FIFOs. The lock of the bus, held by the class core around both operations, is
+ * the only lock it needs. */
 #include <kw/drivers/clock.h>
-#include <kw/dtcfg/xspi.h>
 #include "spi/xspi.h"
 
 /* ---- configuration -------------------------------------------------------------------------------- */
@@ -31,7 +31,8 @@ static int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *c
     div = cfg->hz >= half ? 1u : (half - 1u) / cfg->hz + 1u;    /* rate / (2 x div) <= hz, without overflow for any hz */
     if (div <= 0x10000u)
         sck = rate / 2u / div;
-    if (sck == 0u) {                                            /* no clock, or slower than CLKDIV can make */
+    if (sck < 16u) {                                            /* no clock, slower than CLKDIV can make, or so slow that the
+                                                                 * time limit of a piece by DMA does not fit 32 bits */
         kw_spi_cfg_forget(&d->bus);
         return KW_EINVAL;
     }
@@ -52,34 +53,107 @@ static int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *c
 }
 
 /* ---- one phase ------------------------------------------------------------------------------------ */
-/* Exchanges len bytes with the chip select asserted. tx NULL: FFh; rx NULL: what comes in is dropped. KW_ETIMEOUT: a byte
- * did not end. */
-static int xspi_bytes(const struct kw_device *dev, const uint8_t *tx, uint8_t *rx, uint32_t len)
+/* Moves one phase of the running chip-select cycle, asserting the chip select if it is the first. mode: the bits LINES, DIROUT
+ * and RXDIS of CTRL for it. tx NULL: FFh; rx NULL: what comes in is dropped.
+ *
+ * The clock runs as soon as there is something to send and never waits for the receiver, so the loop never has more bytes on
+ * their way than the receive FIFO holds. A byte that was lost all the same is a missing byte: KW_ETIMEOUT, as when the
+ * controller does not finish one. */
+static int xspi_move(const struct kw_device *dev, uint32_t mode, const uint8_t *tx, uint8_t *rx, uint32_t len)
+{
+    const uintptr_t base = ((const struct xspi_cfg *)dev->cfg)->res.base;
+    struct xspi_data *d = dev->data;
+    uint32_t rxon, sent, got, st, k, room, bit;
+#if XSPI_ANY_DMA
+    struct kw_spi_dma_job j;
+    uint32_t n;
+#endif
+    int r;
+
+    if ((d->caps & XSPI_CAPS_RXDIS) == 0u)
+        mode &= ~XSPI_CTRL_RXDIS;                               /* it receives and the bytes are dropped */
+    rxon = (mode & (XSPI_CTRL_RXDIS | XSPI_CTRL_DIROUT)) == 0u;
+    /* Lines and direction change on an idle wire. */
+    r = kw_reg_poll32(base + XSPI_STATUS, XSPI_STATUS_BUSY, 0u, d->byte_us * d->depth);
+    if (r != KW_OK)
+        return r;
+    kw_reg_write32(base + XSPI_CTRL, d->ctrl | XSPI_CTRL_CSON | mode);
+#if XSPI_ANY_DMA
+    j.tx = tx;
+    j.rx = rx;
+    j.len = len;
+    j.reg = (uint32_t)base + XSPI_DATA;
+    j.sides = rxon != 0u ? KW_SPI_DMA_RX | KW_SPI_DMA_TX : KW_SPI_DMA_TX;
+    while ((n = kw_spi_dma_begin(&d->dma, &j)) != 0u) {
+        kw_reg_write32(base + XSPI_FIFOCFG, KW_FIELD_PREP(XSPI_FIFOCFG_RXTHR, d->dma.burst) | KW_FIELD_PREP(XSPI_FIFOCFG_TXTHR, d->dma.burst) |
+                       XSPI_FIFOCFG_TXDMAEN | (rxon != 0u ? XSPI_FIFOCFG_RXDMAEN : 0u));
+        /* 1 ms and twice the time on the wire. This controller has no interrupt line: those of the DMA controller wake. */
+        r = kw_drv_wait(&d->dma.wait, d->dma.dma, kw_dma_poll, 1000u + n * (d->byte_us - 99u));
+        kw_reg_write32(base + XSPI_FIFOCFG, 0u);
+        r = kw_spi_dma_end(&d->dma, &j, r);
+        if (r != KW_OK)
+            return r;
+    }
+    tx = j.tx;                                                  /* the tail, or everything */
+    rx = j.rx;
+    len = j.len;
+#endif
+    sent = 0u;
+    got = rxon != 0u ? 0u : len;
+    bit = rxon != 0u ? XSPI_STATUS_RXVALID : XSPI_STATUS_TXNF;
+    while (got < len || sent < len) {
+        st = kw_reg_read32(base + XSPI_STATUS);
+        k = rxon != 0u ? KW_FIELD_GET(XSPI_STATUS_RXLVL, st) : 0u;
+        if (k > sent - got && rxon != 0u)
+            k = sent - got;                                     /* a dead bus reads as ones: rx ends at len */
+        got += k;
+        room = d->depth - (rxon != 0u ? sent - got : KW_FIELD_GET(XSPI_STATUS_TXLVL, st));
+        if (room > len - sent)
+            room = len - sent;
+        if (k == 0u && room == 0u) {
+            r = kw_reg_poll32(base + XSPI_STATUS, bit, bit, d->byte_us);
+            if (r != KW_OK)
+                return r;
+            continue;
+        }
+        if (rx != NULL) {                                       /* four loops: the tests for NULL cost more in them */
+            while (k-- != 0u)
+                *rx++ = (uint8_t)kw_reg_read32(base + XSPI_DATA);
+        } else {
+            while (k-- != 0u)
+                (void)kw_reg_read32(base + XSPI_DATA);
+        }
+        sent += room;
+        if (tx != NULL) {
+            while (room-- != 0u)
+                kw_reg_write32(base + XSPI_DATA, *tx++);
+        } else {
+            while (room-- != 0u)
+                kw_reg_write32(base + XSPI_DATA, 0xFFu);
+        }
+    }
+    return KW_OK;
+}
+
+/* Ends the chip-select cycle on every path: not before the last bit is on the wire; after an error with empty FIFOs. */
+static int xspi_end(const struct kw_device *dev, int r)
 {
     const uintptr_t base = ((const struct xspi_cfg *)dev->cfg)->res.base;
     const struct xspi_data *d = dev->data;
-    uint32_t i, v;
-    int r;
 
-    for (i = 0u; i < len; i++) {
-        kw_reg_write32(base + XSPI_DATA, tx != NULL ? tx[i] : 0xFFu);
-        if ((kw_reg_read32(base + XSPI_STATUS) & XSPI_STATUS_RXVALID) == 0u) {
-            r = kw_reg_poll32(base + XSPI_STATUS, XSPI_STATUS_RXVALID, XSPI_STATUS_RXVALID, d->byte_us);
-            if (r != KW_OK)
-                return r;
-        }
-        v = kw_reg_read32(base + XSPI_DATA);
-        if (rx != NULL)
-            rx[i] = (uint8_t)v;
+    if (r == KW_OK)
+        r = kw_reg_poll32(base + XSPI_STATUS, XSPI_STATUS_BUSY, 0u, d->byte_us * d->depth);
+    if (r != KW_OK) {
+        kw_reg_write32(base + XSPI_CTRL, d->ctrl & ~XSPI_CTRL_EN);
+        kw_reg_write32(base + XSPI_STATUS, XSPI_STATUS_RXOVR);
     }
-    return KW_OK;
+    kw_reg_write32(base + XSPI_CTRL, d->ctrl);
+    return r;
 }
 
 /* ---- operations ----------------------------------------------------------------------------------- */
 static int xspi_transfer(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n)
 {
-    const struct xspi_cfg *x = dev->cfg;
-    const struct xspi_data *d = dev->data;
     uint32_t i;
     int r = xspi_can(dev, cfg);
 
@@ -87,96 +161,124 @@ static int xspi_transfer(const struct kw_device *dev, const struct kw_spi_config
         r = xspi_setup(dev, cfg);
     if (r != KW_OK)
         return r;
-    kw_reg_write32(x->res.base + XSPI_CTRL, d->ctrl | XSPI_CTRL_CSON);
     for (i = 0u; i < n && r == KW_OK; i++)
-        r = xspi_bytes(dev, bufs[i].tx, bufs[i].rx, bufs[i].len);
-    kw_reg_write32(x->res.base + XSPI_CTRL, d->ctrl);           /* the chip select is released on every path */
-    return r;
+        r = xspi_move(dev, bufs[i].rx == NULL ? XSPI_CTRL_RXDIS : 0u, bufs[i].tx, bufs[i].rx, bufs[i].len);
+    return xspi_end(dev, r);
 }
 
-/* Lines of a phase as the field LINES: two flag bits, "2" and "4", in the lowest bits of `flags`. */
-static uint32_t xspi_lines(uint32_t flags) { return (flags & 3u) == 3u ? 3u : flags & 3u; }
+#define XSPI_HDR 13u                        /* opcode, 4 address bytes, 8 dummy bytes: below the least kw,dma-min of 16 */
 
 static int xspi_mem(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
 {
-    const struct xspi_cfg *x = dev->cfg;
     const struct xspi_data *d = dev->data;
-    uint32_t a = xspi_lines(op->flags), l = xspi_lines((uint32_t)op->flags >> 2), clocks = 8u >> a, i, on;
-    uint8_t addr[4];
+    /* Lines of address and data as the field LINES; both flags of a phase set make 3, which no controller has. */
+    uint32_t a = op->flags & 3u, l = ((uint32_t)op->flags >> 2) & 3u, most = d->caps & XSPI_CAPS_LINES;
+    uint32_t bits = (uint32_t)op->dummy << a, n = 1u, i;        /* dummy clocks are whole bytes of FFh on the lines of the address */
+    uint8_t h[XSPI_HDR];
     int r = xspi_can(dev, cfg);
 
-    /* Dummy clocks are whole bytes of FFh on the lines of the address. */
-    if (r != KW_OK || a > 2u || l > 2u || (1u << a) > x->lines || (1u << l) > x->lines || op->dummy % clocks != 0u ||
-        ((a | l) != 0u && (cfg->mode & KW_SPI_LSB_FIRST) != 0u))
+    if (r != KW_OK || a == 3u || l == 3u || a > most || l > most || (bits & 7u) != 0u || bits > 64u ||
+        (op->addr_len != 0u && op->addr_len != 3u && op->addr_len != 4u) || ((a | l) != 0u && (cfg->mode & KW_SPI_LSB_FIRST) != 0u))
         return KW_ENOTSUP;
     if ((op->flags & KW_SPI_MEM_CHECK) != 0u)
         return KW_OK;
     r = xspi_setup(dev, cfg);
     if (r != KW_OK)
         return r;
-    on = d->ctrl | XSPI_CTRL_CSON;
-    for (i = 0u; i < op->addr_len; i++)
-        addr[i] = (uint8_t)(op->addr >> (8u * (op->addr_len - 1u - i)));
-    kw_reg_write32(x->res.base + XSPI_CTRL, on);
-    r = xspi_bytes(dev, &op->opcode, NULL, 1u);
-    if (a != 0u && r == KW_OK)
-        kw_reg_write32(x->res.base + XSPI_CTRL, on | KW_FIELD_PREP(XSPI_CTRL_LINES, a));
-    if (r == KW_OK)
-        r = xspi_bytes(dev, addr, NULL, op->addr_len);
-    if (r == KW_OK)
-        r = xspi_bytes(dev, NULL, NULL, op->dummy / clocks);
-    if (op->len != 0u && r == KW_OK) {
-        if ((a | l) != 0u)
-            kw_reg_write32(x->res.base + XSPI_CTRL, on | KW_FIELD_PREP(XSPI_CTRL_LINES, l) |
-                           (l != 0u && (op->flags & KW_SPI_MEM_OUT) == 0u ? XSPI_CTRL_IN : 0u));
-        if ((op->flags & KW_SPI_MEM_OUT) != 0u)
-            r = xspi_bytes(dev, op->data.out, NULL, op->len);
+    h[0] = op->opcode;
+    for (i = op->addr_len; i-- != 0u;)
+        h[n++] = (uint8_t)(op->addr >> (8u * i));
+    for (i = bits / 8u; i-- != 0u;)
+        h[n++] = 0xFFu;
+    i = a == 0u ? n : 1u;                                       /* the opcode is on one line, the rest maybe on more */
+    r = xspi_move(dev, XSPI_CTRL_RXDIS, h, NULL, i);
+    if (r == KW_OK && i != n)
+        r = xspi_move(dev, KW_FIELD_PREP(XSPI_CTRL_LINES, a) | XSPI_CTRL_DIROUT, h + 1, NULL, n - 1u);
+    if (r == KW_OK && op->len != 0u) {
+        if ((op->flags & KW_SPI_MEM_OUT) == 0u)
+            r = xspi_move(dev, KW_FIELD_PREP(XSPI_CTRL_LINES, l), NULL, op->data.in, op->len);
         else
-            r = xspi_bytes(dev, NULL, op->data.in, op->len);
+            r = xspi_move(dev, l != 0u ? KW_FIELD_PREP(XSPI_CTRL_LINES, l) | XSPI_CTRL_DIROUT : XSPI_CTRL_RXDIS,
+                          op->data.out, NULL, op->len);
     }
-    kw_reg_write32(x->res.base + XSPI_CTRL, d->ctrl);
-    return r;
+    return xspi_end(dev, r);
 }
 
 /* ---- life cycle ----------------------------------------------------------------------------------- */
+static void xspi_off(const struct kw_device *dev)
+{
+    const struct xspi_cfg *x = dev->cfg;
+    struct xspi_data *d = dev->data;
+
+    if (d->on == 0u)
+        return;
+    kw_reg_write32(x->res.base + XSPI_CTRL, 0u);
+    (void)kw_clk_disable(&x->res.clk);
+    d->on = 0u;
+}
+
 static int xspi_resume(const struct kw_device *dev)
 {
     const struct xspi_cfg *x = dev->cfg;
     struct xspi_data *d = dev->data;
+    uint32_t caps;
     int r = kw_clk_enable(&x->res.clk);
 
     d->on = r == KW_OK;
     if (r != KW_OK)
         return r;
     kw_reg_write32(x->res.base + XSPI_CTRL, 0u);
+    kw_reg_write32(x->res.base + XSPI_FIFOCFG, 0u);
+    caps = kw_reg_read32(x->res.base + XSPI_CAPS);
+    d->depth = (uint8_t)KW_FIELD_GET(XSPI_CAPS_DEPTH, caps);
+    d->caps = (uint8_t)(caps >> 8);
     kw_spi_cfg_forget(&d->bus);
+    if (d->depth < 4u || d->depth > 32u) {                      /* no such controller answers here */
+        xspi_off(dev);
+        return KW_EIO;
+    }
     return KW_OK;
 }
 
 static int xspi_probe(const struct kw_device *dev)
 {
+    int r;
+
     kw_spi_bus_init(dev);
-    return xspi_resume(dev);
+    r = xspi_resume(dev);
+#if XSPI_ANY_DMA
+    if (r == KW_OK) {
+        const struct xspi_cfg *x = dev->cfg;
+        struct xspi_data *d = dev->data;
+
+        r = kw_spi_dma_init(&d->dma, x->dma, x->dma_rx_chan | (uint32_t)x->dma_rx_req << 8,
+                            x->dma_tx_chan | (uint32_t)x->dma_tx_req << 8, d->depth, x->dma_min);
+        if (r != KW_OK)
+            xspi_off(dev);
+    }
+#endif
+    return r;
 }
 
 static int xspi_suspend(const struct kw_device *dev)
 {
-    const struct xspi_cfg *x = dev->cfg;
-    struct xspi_data *d = dev->data;
     int r = kw_spi_bus_lock(dev);                               /* waits for the running transfer */
 
     if (r != KW_OK)
         return r;
-    if (d->on) {                                                /* it is off after a resume that failed */
-        kw_reg_write32(x->res.base + XSPI_CTRL, 0u);
-        (void)kw_clk_disable(&x->res.clk);
-        d->on = 0u;
-    }
+    xspi_off(dev);                                              /* it is off already after a resume that failed */
     kw_spi_bus_unlock(dev);
     return KW_OK;
 }
 
-static void xspi_remove(const struct kw_device *dev) { (void)xspi_suspend(dev); }
+static void xspi_remove(const struct kw_device *dev)
+{
+    if (xspi_suspend(dev) != KW_OK)
+        return;
+#if XSPI_ANY_DMA
+    kw_spi_dma_exit(&((struct xspi_data *)dev->data)->dma);     /* no transfer runs or can start any more */
+#endif
+}
 
 const struct kw_spi_ops xspi_api = { .transfer = xspi_transfer, .mem = xspi_mem };
 

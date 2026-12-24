@@ -203,7 +203,9 @@
 			interrupts = <4 2>;
 			clocks = <&clkc KWREF_CLK_SPI0>;
 			num-cs = <2>;
-			kw,data-lines = <4>;
+			/* PLACEHOLDER: channel, request line. Receive on the more urgent channel: SCK does not wait for it. */
+			dmas = <&dma0 2 4>, <&dma0 3 5>;
+			dma-names = "rx", "tx";
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -294,5 +296,8 @@
 			status = "disabled";
 		};
 	};
+};
+&spi0 {
+	dmas = <&dma0 2 9>, <&dma0 3 8>;		/* the second number is a priority here: receive is the more urgent one */
 };
 #endif

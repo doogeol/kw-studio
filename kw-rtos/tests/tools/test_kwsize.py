@@ -176,10 +176,10 @@ class Exports(ToolTest):
     def setUp(self):
         super().setUp()
         self.exports = [dict(name=n, target=t, group=g, owner=o, key=f'0x{k:08x}', v=v, kind='func', nodecl=False, file='a.c', line=1)
-                        for n, t, g, o, k, v in (('f', 'f', 'kernel', 'core', 5, 0), ('alias', 'f', 'posix', 'px', 9, 2), ('g', 'g', 'kernel', 'core', 7, 0),
-                                                 ('h', 'h', 'posix', 'px', 11, 0))]
+                        for n, t, g, o, k, v in (('f', 'f', 'kernel', 'core', 5, 0), ('alias', 'f', 'fs', 'px', 9, 2), ('g', 'g', 'kernel', 'core', 7, 0),
+                                                 ('h', 'h', 'fs', 'px', 11, 0))]
         self.write('x.json', json.dumps({'format': 1, 'cpu': 'cortex-m0', 'exports': self.exports,
-                                         'groups': {g: {'all': True, 'headers': []} for g in ('kernel', 'posix')}}))
+                                         'groups': {g: {'all': True, 'headers': []} for g in ('kernel', 'fs')}}))
 
     def elf(self, name, keys, functions, code=200, table=True):
         entries = b''.join(struct.pack('<2I', key, self.CODE + 1) for key in keys) or bytes(8)
@@ -198,14 +198,14 @@ class Exports(ToolTest):
         self.elf('bare.elf', [], [('g', 40, 30), ('main', 120, 10)], code=136)
         r = self.report('--without', self.path('bare.elf'))
         self.expect(r, 0, r'^Exports of x \(cortex-m0\): 3 of the 4 that the image has group owner names table functions only for modules '
-                          r'kernel core 2 16 70 40 posix px 1 8 0 0 all 3 24 70 40 What only these functions call: 24 bytes more\. '
-                          r'The load image is 80 bytes larger than with an empty table\. kernel: f 40, g 30 posix: alias 40 \(= f\) v=2 $'.rstrip(' $') + '$')
+                          r'kernel core 2 16 70 40 fs px 1 8 0 0 all 3 24 70 40 What only these functions call: 24 bytes more\. '
+                          r'The load image is 80 bytes larger than with an empty table\. kernel: f 40, g 30 fs: alias 40 \(= f\) v=2 $'.rstrip(' $') + '$')
         self.expect(self.report('--md', '-o', self.path('e.md'), '--without', self.path('bare.elf')), 0)
         with open(self.path('e.md')) as f:
             text = f.read()
         self.assertIn('| kernel | core | 2 | 16 | 70 | 40 |', text)
-        self.assertIn('- **posix**: `alias` 40 (= f) v=2', text)
-        self.expect(self.report(), 0, r'kernel core 2 16 70 - posix px 1 8 0 - ')
+        self.assertIn('- **fs**: `alias` 40 (= f) v=2', text)
+        self.expect(self.report(), 0, r'kernel core 2 16 70 - fs px 1 8 0 - ')
 
     def test_what_is_no_image_with_exports(self):
         self.elf('x.elf', [5], [('f', 0, 40)], table=False)

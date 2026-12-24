@@ -31,8 +31,6 @@ RAM, TEXT = 0x20000000, 0x20002000
 HEAP_BYTES = 512
 PROGRAM = f'''#define KW_HEAP_BYTES {HEAP_BYTES}
 #include <kw/heap_impl.h>
-int error;
-int *__errno(void) {{ return &error; }}
 void *const keep[] = {{ (void *)strtol, (void *)strtoul, (void *)atoi, (void *)strrchr, (void *)strnlen, (void *)malloc,
                         (void *)free, (void *)calloc, (void *)realloc, kw_heap_w }};
 '''
@@ -84,8 +82,8 @@ def build(out, defect=None, cpu='cortex-m0'):
     with open(os.path.join(ROOT, 'lib', 'libc', 'CMakeLists.txt'), encoding='utf-8') as f:
         options = re.findall(r'-f[\w-]+', re.sub(r'#.*', '', f.read()))
     elf = os.path.join(out, 'libc_m0.elf')
-    must([ARM_CC, '-mcpu=' + cpu, *CFLAGS, *options, '-DKW_CPU_KIND=1', '-DKW_CFG_POSIX=0', '-DKW_CFG_POSIX_TIER2=0', '-nostdlib', '-I' + out,
-          *('-I' + os.path.join(ROOT, d) for d in ('lib/posix/include', 'lib/libc/include', 'include')),
+    must([ARM_CC, '-mcpu=' + cpu, *CFLAGS, *options, '-DKW_CPU_KIND=1', '-nostdlib', '-I' + out,
+          *('-I' + os.path.join(ROOT, d) for d in ('lib/libc/include', 'include')),
           '-Wl,-Ttext=0,-Tdata=0x20001000,-Tbss=0x20001100,-e,strtol,--gc-sections,-u,keep',
           *(os.path.join(out, n) for n in ('program.c', 'string.c', 'stdlib.c')), '-lgcc', '-o', elf])
     return elf
@@ -129,12 +127,6 @@ class Code:
     def word(self, addr):
         return int.from_bytes(self.machine.read_bytes(addr, 4), 'little')
 
-    def error(self):
-        """errno, which is 0 afterwards"""
-        value = self.word(self.elf.symbol('error'))
-        self.machine.write_bytes(self.elf.symbol('error'), bytes(4))
-        return value
-
 
 def texts(rand):
     yield from (b'', b'0', b'-0', b'0x', b'0xg', b'-0x', b' \t\n\v\f\r-12z', b'+-1', b'\x081', b'08', b'0b1', b'\xff1', b'1\xff')
@@ -167,8 +159,6 @@ def conversions(code):
     for base in (1, 37, -1, 2 ** 31):
         if (code.call('strtoul', TEXT, end_at, base), code.word(end_at)) != (0, TEXT):
             yield f'base {base} is taken'
-    if code.error():
-        yield 'errno was changed'
     print(f'  {count} conversions')
 
 
@@ -204,9 +194,8 @@ def heap(code):
     if not all_free():
         yield 'the whole heap is not one block'
     for n in (largest + 1, HEAP_BYTES, 2 ** 32 - 1, 2 ** 32 - 4, 2 ** 32 - 11, 2 ** 32 - 12):
-        code.error()
-        if code.call('malloc', n) != 0 or code.error() != 12:
-            yield f'malloc({n:#x}) does not fail with ENOMEM'
+        if code.call('malloc', n) != 0:
+            yield f'malloc({n:#x}) does not fail'
     for n, size in ((2 ** 16, 2 ** 16), (2 ** 32 - 1, 2), (HEAP_BYTES, HEAP_BYTES), (1, largest + 1)):
         if code.call('calloc', n, size) != 0:
             yield f'calloc({n:#x}, {size:#x}) succeeds'

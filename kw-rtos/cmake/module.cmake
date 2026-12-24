@@ -17,8 +17,7 @@ endif()
 # <groups>: the words of EXPORTS; <modules>: the targets of EXPORTS_FOR, or empty.
 # Two commands, so that the build graph has no cycle: "exports" makes keys, SDK and exports.json from the sources, and
 # the modules are built from the keys; "table" makes kw_exports.c from exports.json and, with EXPORTS_FOR, from the
-# finished module files. Appends the object of the table (with KW_CFG_USERSPACE=1 also those of the gate tables) to
-# <objects-var> and creates the target <image>.sdk: <dir>/sdk/, all that a module build needs.
+# finished module files. Appends the object of the table to <objects-var> and creates the target <image>.sdk: <dir>/sdk/, all that a module build needs.
 function(kw_image_exports image dir groups modules objects_var)
   get_property(flags GLOBAL PROPERTY KW_SET_${image}_FLAGS)
   get_property(includes GLOBAL PROPERTY KW_SET_${image}_INCLUDES)
@@ -123,10 +122,6 @@ function(kw_image_exports image dir groups modules objects_var)
             -o ${dir}/kw_exports.c
     DEPENDS ${dir}/exports.json ${kwms} ${modules} ${scripts}/kwmod.py
     COMMENT "Export table of ${image}" VERBATIM)
-  kw_get_config(${image} KW_CFG_USERSPACE isolated)
-  if(isolated)                                         # the gate tables, for the same choice of names
-    kw_user_gates(${image} ${dir} "${groups}" "${kwms}" ${objects_var})
-  endif()
 
   # 4. the object of the table: flags of the image, never LTO (the linker must see its references)
   list(FILTER flags EXCLUDE REGEX "^-flto")

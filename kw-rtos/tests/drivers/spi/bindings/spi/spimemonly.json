@@ -9,7 +9,12 @@
   "data": "struct xspi_data",
   "fields": [
     {"name": "res",    "type": "res"},
-    {"name": "num_cs", "type": "u8", "prop": "num-cs", "default": 1, "min": 1, "max": 8},
-    {"name": "lines",  "type": "u8", "prop": "kw,data-lines", "default": 1, "enum": [1, 2, 4]}
+    {"name": "dma",         "type": "dev", "phandles": "dmas", "entry": "rx", "class": "dma", "optional": true},
+    {"name": "dma_min",     "type": "u16", "prop": "kw,dma-min", "default": 128, "min": 16},
+    {"name": "num_cs",      "type": "u8",  "prop": "num-cs", "default": 1, "min": 1, "max": 8},
+    {"name": "dma_rx_chan", "type": "u8",  "phandles": "dmas", "entry": "rx", "cell": 0, "default": 255},
+    {"name": "dma_rx_req",  "type": "u8",  "phandles": "dmas", "entry": "rx", "cell": 1, "default": 0},
+    {"name": "dma_tx_chan", "type": "u8",  "phandles": "dmas", "entry": "tx", "cell": 0, "default": 255},
+    {"name": "dma_tx_req",  "type": "u8",  "phandles": "dmas", "entry": "tx", "cell": 1, "default": 0}
   ]
 }

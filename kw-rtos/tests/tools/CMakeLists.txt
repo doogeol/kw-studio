@@ -8,8 +8,7 @@ foreach(file ${kw_files})
 endforeach()
 # They configure and build copies of the tree with two jobs, once per generator: a few minutes each.
 set_tests_properties(tool.build_system tool.build_devicetree tool.build_image_file tool.build_exports
-                     tool.kw_boards tool.kw_cli tool.kwgate tool.heap_boards
-                     tool.posix_sdk
+                     tool.kw_boards tool.kw_cli tool.heap_boards
                      PROPERTIES TIMEOUT 1800 PROCESSORS 2)
 
 # Source rules on the real tree, all of them.

@@ -80,7 +80,8 @@ def lint_file(path, name, bindings=None):
     def line_at(offset):
         return text.count('\n', 0, offset) + 1
     wake, waits = re.search(r'\bkw_drv_wake\s*\(', text), re.search(r'\bkw_drv_(?:mutex_lock|wait)\s*\(', text)
-    if wake and not re.search(r'\bkw_drv_spin_lock\s*\(', text):
+    # A callback given to kw_dma_request() runs with the lock of the DMA controller held, which does the same.
+    if wake and not re.search(r'\bkw_drv_spin_lock\s*\(|\bkw_dma_request\s*\(', text):
         say(line_of(wake), 'wake-lock', 'kw_drv_wake() without kw_drv_spin_lock(): the handler holds the lock of the driver '
             'from before it reads the cause until after the wake-up')
     objects, callbacks = list(re.finditer(r'const\s+struct\s+kw_driver\s+(\w+)\s*=\s*\{(.*?)\n?\}\s*;', text, re.S)), True

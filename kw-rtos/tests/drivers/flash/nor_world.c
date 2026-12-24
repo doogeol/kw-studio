@@ -21,6 +21,11 @@ static void world(const struct kw_device *bus, uint32_t part, uint32_t keep)
     kw_stub_reset();
     spi_world_map(&kw_sim_host_env);
     nor_chip_init(&nor_hw, &kw_sim_host_env, &cfg);
+#if KW_DT_CLASS_DMA > 0
+    if (kw_dev_dma0.drv->probe(&kw_dev_dma0) != KW_OK)
+        kw_sim_violation("nor_world: the DMA controller does not start", 0, 0);
+    kw_dev_dma0.state->state = KW_DEV_READY;
+#endif
     for (i = 0; i < 4u; i++) {
         xspi_model_attach(&spi_hw[i], 0, &nor_hw.pins);
         memset(buses[i]->state, 0, sizeof *buses[i]->state);

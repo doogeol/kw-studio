@@ -23,9 +23,18 @@ kw_irq_dev|KW_IRQ_NO_DEVICE	kw_irq_devs[]: the device of a line, or NULL
 # ---- layers that other parts lose
 kw_storage_ops|kw_[a-z0-9]+_storage_ops	a branch on kw_storage_class[]
 tx_hold|tx_held	nothing: a write takes the lock once for up to 16 bytes
-kw_px_get|kw_px_put|kw_px_final	descriptor 3 + i is file object i
-KW_O_NONBLOCK	nothing: a descriptor is a file or the console
 kw_shell_strerror	kw_err_text() of kw/kw_err.h
+
+# ---- no POSIX layer and no isolated programs: a program calls the kw_* functions
+KW_CFG_POSIX(_\w+)?|KW_CFG_USERSPACE	nothing: there is no such layer
+kw_posix_\w+|kw_px_\w+|KW_PX_\w+|KW_O_\w+|KW_XG_posix|posix_headers	the kw_* functions
+kw/posix\.h|posix_abi|kw/user\.h|lib/posix	kw/kw.h; C headers: lib/libc/include
+kwgate|kw_user_gates|kw_syscall_gate_find|kw_gate_stubs	nothing: a program calls the function itself
+KW_NOR_USER_\w+|kw,user-(access|range)	nothing: every program may use the whole chip; read-only and kw,protect-at-start protect it
+file:*.gates	nothing: KW_EXPORT() alone makes a function callable from a module
+file:kwgate.py	nothing
+
+# ---- build
 EXPORTS_IF	EXPORTS with the names of groups
 kw_i2c_target_(event|cb_t)|kw_i2c_bus_has_target|KW_I2C_(CAP_TARGET|TARGET_(READ|WRITE|STOP)\w*)|XI2C_OWNADDR	the four events of kw_i2c_target_fn, kw_i2c_target_init(), kw_i2c_target_suspend(), XI2C_OWN(n)
 file:*.exp	KW_EXPORT() beside the function (kw/kw_export.h)

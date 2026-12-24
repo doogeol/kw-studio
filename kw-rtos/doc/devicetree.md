@@ -614,7 +614,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 |------|------|------|
 | `res` | `struct kw_res` | 레지스터 주소와 클록. `reg`: 항목의 번호나 이름(기본 0), `clock`: 항목의 번호나 이름(기본 0) 또는 `null`(클록 없음), `optional`: 클록이 없어도 된다 |
 | `clk` | `struct kw_clk_ref` | 또 다른 클록. `clock`(필수), `optional`. 고정 클록은 `{ NULL, 주파수 }`, 나머지는 `{ &장치, 번호 }` |
-| `dev` | `const struct kw_device *` | 다른 장치. 셋 중 하나: `phandles`와 `entry`(`dmas` 같은 목록의 항목), `phandle`(`<&노드>` 하나가 든 속성), `"parent": true`(부모 버스). `class`(필수), `optional`이면 없을 때 `NULL` |
+| `dev` | `const struct kw_device *` | 다른 장치. 셋 중 하나: `phandles`와 `entry`(`dmas` 같은 목록의 항목), `phandle`(`<&노드>` 하나가 든 속성), `"parent": true`(부모 버스). `class`(필수), `optional`이면 없을 때 `NULL`. `optional`인 `dmas`의 컨트롤러가 꺼져 있으면 오류가 아니다: `NULL`, 셀의 기본값, 보고서의 note 한 줄이 되고 이미지의 `kw/dtcfg/<driver>.h`에 `<DRIVER>_ANY_DMA 0`이 적힌다 |
 | `addr` | `uintptr_t` | 또 다른 레지스터 블록. `reg`: 번호나 이름, `optional`이면 없을 때 0 |
 | `u8 u16 u32 i8 i16 i32` | `uint8_t` ... | 아래 "숫자" |
 | `flags` | `uint8_t`, `uint16_t`, `uint32_t` | `bits`: `[["속성", "이름"], ...]`. 속성이 있으면 그 비트가 1이다. 상수 `<드라이버>_F_<이름>`이 생긴다 (필드 이름이 `flags`가 아니면 `<드라이버>_<필드>_<이름>`). `width`: `u8`, `u16`, `u32`(기본) |
@@ -839,6 +839,9 @@ status 1
 | `register range … of … lies in the memory … (…)` | 장치의 주소가 RAM 안에 있다. 주소를 고치거나 메모리 노드의 `reg`를 줄인다 |
 | `register range … of … lies in the memory …, which /chosen gives to the images (…)` | 장치의 주소가 이미지의 RAM 안에 있다. 주소를 고치거나 메모리 노드의 `reg`를 줄인다 |
 | `channel … of … is named by two 'dmas' entries, of … and of …: a channel has one user` | 한 항목에 다른 채널을 준다. 쓰지 않는 장치면 끈다 |
+| `… has … 'dmas' and the names …: "…" takes the entries …, all of them or none` | 바인딩이 아는 채널을 모두 이름과 함께 적거나 하나도 적지 않는다 |
+| `'dma-names' of …: no field of the binding of "…" uses the entry "…"` | 이름을 바인딩의 것으로 고친다 |
+| `'dmas' of … name … and …: driver "…" uses one controller for all entries` | 한 노드의 채널은 모두 한 DMA 컨트롤러의 것이어야 한다 |
 | `entry … of '…' in … must start with a &reference to the provider` | `clocks = <&clkc 1>;`처럼 참조로 시작한다. 앞 항목의 숫자가 너무 많을 때도 나온다 |
 | `… is used in '…' of … but has no … property` | 제공자에 `#clock-cells`나 `#dma-cells`를 쓴다 |
 | `entry … of '…' in …: … needs … number(s) after the reference (…)` | 제공자가 말하는 수만큼 숫자를 쓴다 |

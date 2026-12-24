@@ -19,9 +19,6 @@
 #if KW_CFG_FS
 #include <kw/kw_fs.h>               /* kw_fs_purge() */
 #endif
-#if KW_CFG_POSIX
-#include <kw/posix.h>               /* kw_posix_purge() */
-#endif
 
 /* The first four bytes of a file that this firmware can load. */
 #define MAGIC      ((uint32_t)'K' | (uint32_t)'W' << 8 | (uint32_t)KW_MOD_ABI << 16 | (uint32_t)KW_CPU_KIND << 24)
@@ -32,14 +29,6 @@
 _Static_assert(APP_PRIO >= 0 && APP_PRIO < KW_CFG_PRIO_LEVELS, "KW_CFG_MOD_APP_PRIO");
 _Static_assert(sizeof(kw_mod_header_t) == KW_MOD_HDR_SIZE, "file header");
 _Static_assert(sizeof(kw_thread_t) % 8u == 0, "the image follows the thread object");
-
-/* With isolation the imports of a program resolve to system calls, those of a driver to functions. */
-#if KW_CFG_USERSPACE
-uint32_t kw_syscall_gate_find(uint32_t key);
-#define RESOLVE(ld, key) ((ld)->hdr.type == KW_MOD_APP ? kw_syscall_gate_find(key) : kw_export_find(key))
-#else
-#define RESOLVE(ld, key) kw_export_find(key)
-#endif
 
 #if KW_CPU_KIND == KW_CPU_KIND_HOST
 uintptr_t kw_mod_host_fn(uint32_t index);       /* supplied by the test: the image holds no code of the host */
@@ -199,9 +188,6 @@ static uint32_t purge(uintptr_t lo, uintptr_t hi)
 #if KW_CFG_SHELL
     kw_shell_purge(lo, hi);
 #endif
-#if KW_CFG_POSIX
-    alive += kw_posix_purge(lo, hi);
-#endif
     (void)kw_timer_purge_range(lo, hi);
 #if KW_CFG_WORKQ
     alive += kw_work_purge_range(lo, hi) < 0;
@@ -336,7 +322,7 @@ static int unit(kw_mod_loader_t *ld, uint32_t u)
     p = (uint32_t *)(void *)image(ld->mod) + index;
     w = *p;
     if (u & 0x8000u) {                  /* import: the word holds the key */
-        ld->cur = RESOLVE(ld, w | 1u);
+        ld->cur = kw_export_find(w | 1u);
         if (!ld->cur && (w & 1u) && !ld->miss)
             ld->miss = w;               /* reported at the end: a damaged key looks the same until the CRC is known */
         w = 0;

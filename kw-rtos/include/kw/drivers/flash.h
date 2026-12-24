@@ -40,7 +40,7 @@ struct kw_flash_info {
     uint16_t erase_min;             /* smallest erase, and the alignment of kw_flash_erase(): 4096, or 256 with
                                      * KW_FLASH_CAP_ERASE_PAGE */
     uint16_t ms_erase_4k;           /* longest time of a 4 KiB erase command in milliseconds, */
-    uint16_t ms_erase_64k;          /* and of a 64 KiB one: the longest that another user of the bus has to wait */
+    uint16_t ms_erase_64k;          /* and of a 64 KiB one: as long may another user of the same chip have to wait */
 };
 /* Bits of kw_flash_info.caps. */
 #define KW_FLASH_CAP_ERASE_32K     0x0001u  /* erase command for 32 KiB */
@@ -152,7 +152,10 @@ KW_THIN int kw_flash_info(const struct kw_device *dev, struct kw_flash_info *fi)
  * earlier pieces stay written; KW_EIO: the chip refused the write enable or reported a failure; KW_EPERM: read-only device. */
 KW_THIN int kw_flash_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len);
 /* Erases `len` bytes at `off`, both multiples of kw_flash_info.erase_min, with the largest command that fits at each address.
- * Between two commands other users of the bus get their turn. Results as kw_flash_write(). */
+ * While the chip works the bus is free: other chips and devices on it go on. Another caller for the same chip waits for the
+ * command that runs, and comes before the next one; he gives up with KW_ETIMEOUT after ten times the longest time of the chip.
+ * A thread that is killed in here leaves nothing locked. Before the scheduler starts the bus is held. Results as
+ * kw_flash_write(). */
 KW_THIN int kw_flash_erase(const struct kw_device *dev, uint32_t off, uint32_t len);
 
 /* ---- write protection ----------------------------------------------------------------------------- */
