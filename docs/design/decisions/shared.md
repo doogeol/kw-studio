@@ -882,3 +882,10 @@ depend on it (clock divider, model controller with one line, move of the chip mo
 4. [C] One source of an application builds as part of the firmware and as a loadable module without `#if`; isolated (option) it needs no change either (`kw_dev_get()`/`kw_dev_put()` were `deny` there: to be settled in `native-apps.md`).
 5. [C] Tests with `KW_CFG_POSIX=0`: no POSIX name in image, export table, SDK or module; samples and guides show the native way first.
 
+**Entry 17:45 (form of an include; question of the owner 17:40: "include는 "" 사용하네? <>사용안하나?").**
+0. [USER, 17:47] "아냐 <>권장해": `<>` is confirmed.
+1. [C] As in Zephyr: a PUBLIC header (everything below `include/`, so every `kw/...`) and a header found by the include path of a chip or board (`kw_soc.h`, `kw_soc_asm.inc`) is included with `<>`: `#include <kw/kw.h>`, `#include <kw/drivers/serial.h>`. A header beside its source or private to its folder keeps quotes: `#include "kw_internal.h"`.
+   Standard headers: `<stdint.h>`. This replaces the quoted `"kw/..."` of all older examples in the designs.
+2. [C] New files are written this way from now on. The existing lines (350 in 278 files of kw-rtos) are changed by the conductor with one script in one step when the running packages are merged, together with the generators (`kwdt/emit.py`, `kwmod.py`, `kwgate.py`, `kwconf.py`), the SDK, samples and guides, and a check in `kwcheck.py`
+   (`include-form`). Proof: every image is byte-identical before and after. kw-rom and kw-bl1 follow the same rule for their own headers.
+

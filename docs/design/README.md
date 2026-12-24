@@ -31,5 +31,6 @@ Precedence: `SEPARATION.md`, then the last entry of `decisions/shared.md` sectio
 | [decisions/modules-symbols.md](decisions/modules-symbols.md) | record of the first decisions, superseded where the area document differs |
 | [decisions/tree-build.md](decisions/tree-build.md) | record of the first decisions, superseded where the area document differs |
 | [docs-plan.md](docs-plan.md) | record of the first decisions, superseded where the area document differs |
+| [native-apps.md](native-apps.md) | record of the first decisions, superseded where the area document differs |
 | [nor-user.md](nor-user.md) | record of the first decisions, superseded where the area document differs |
 | [spi-dma.md](spi-dma.md) | record of the first decisions, superseded where the area document differs |
