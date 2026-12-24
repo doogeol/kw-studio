@@ -1,0 +1,10 @@
+{
+  "about": "The placeholder derived chip of boot contract 9.2: less RAM, one core. PLACEHOLDER numbers.",
+  "name": "kwc1s",
+  "id": "0x4B02",
+  "cpu_kinds": [1],
+  "rom": ["0x00000000", "0x4000"],
+  "code_ram": ["0x10000000", "0x18000"],
+  "data_ram": ["0x20000000", "0xC000"],
+  "loader_area": 16384
+}

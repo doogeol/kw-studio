@@ -1,0 +1,41 @@
+# NOT ACTIVE: GitHub reads workflows only from .github/workflows/ at the top of the repository. To enable, on the owner's word:
+# copy this file there, replace every PIN-ME by the commit id of the action's release, and make sure that
+#   - the workflow of each project uploads its finished files under the artifact name used below: "kw-rtos" (the directory
+#     `release` in it), "kw-rom" (rom.bin and MANIFEST.txt) and "kw-bl1" (bl1.img);
+#   - all three were built for the chip of CHIP.
+# It joins finished files. It builds nothing and runs nothing of a project.
+name: product
+on:
+  workflow_dispatch:
+    inputs:
+      rom_run: {description: 'id of the workflow run that made kw-rom', required: true}
+      bl1_run: {description: 'id of the workflow run that made kw-bl1', required: true}
+      fw_run: {description: 'id of the workflow run that made kw-rtos', required: true}
+permissions: {contents: read, actions: read}
+concurrency: {group: 'product-${{ github.ref }}', cancel-in-progress: false}
+env: {CHIP: kwc1}
+jobs:
+  product:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@PIN-ME-40-hex-commit-id
+      - uses: actions/download-artifact@PIN-ME-40-hex-commit-id
+        with: {name: kw-rom, path: in/rom, run-id: '${{ inputs.rom_run }}', github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@PIN-ME-40-hex-commit-id
+        with: {name: kw-bl1, path: in/bl1, run-id: '${{ inputs.bl1_run }}', github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@PIN-ME-40-hex-commit-id
+        with: {name: kw-rtos, path: in/fw, run-id: '${{ inputs.fw_run }}', github-token: '${{ github.token }}'}
+      - run: python3 release/selftest.py
+      # The chain test is a gate: its command, status and the hash of its output stand in the manifest. The scenarios are those that
+      # need no second build of a firmware or BL1.
+      - run: |
+          python3 release/kwrelease.py assemble -o out/product --rom in/rom --bl1 in/bl1 --fw in/fw/release \
+            --chip release/chips/$CHIP.json \
+            --gate "python3 chain-test/run.py --chip $CHIP --rom {rom} --bl1 {bl1} --fw {fw} --scenario good trial-bl1path stream"
+      - run: python3 release/kwrelease.py verify out/product
+      - uses: actions/upload-artifact@PIN-ME-40-hex-commit-id
+        with:
+          name: product
+          if-no-files-found: error
+          path: out/product
