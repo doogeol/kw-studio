@@ -356,8 +356,10 @@ class Generator:
                 return self.absent(at, m, "'reg' entry %s" % json.dumps(m['reg'])), None
             if m.get('part') == 'size':
                 return self.number(at, dict(m, hex=True), e[1]), None
-            if m.get('local'):
-                return self.number(at, m, e[0]), None      # address on a bus that is not memory mapped
+            if m.get('local'):                              # address on a bus that is not memory mapped
+                # Two cells of which the first alone names the device, as in its unit address (SPMI): only that cell.
+                first = e[0] >> 32
+                return self.number(at, m, first if first != 0 and first == int(node.unit, 16) else e[0]), None
             return self.number(at, dict(m, hex=True), self.mapped(at, m, e[0])), None
         if 'phandles' in m:
             prop = m['phandles']

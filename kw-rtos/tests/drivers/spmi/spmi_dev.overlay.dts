@@ -1,0 +1,18 @@
+/*
+ * Devices on the bus: <number of the slave, 0>.
+ */
+&spmi0 {
+	new: slave@3 {
+		compatible = "kw,sim-spmi-dev";
+		reg = <3 0>;
+	};
+	old: slave@5 {
+		compatible = "kw,sim-spmi-dev";
+		reg = <5 0>;
+		kw,spmi-v1;
+	};
+	mistaken: slave@6 {				/* a slave of version 1.0 whose node does not say so */
+		compatible = "kw,sim-spmi-dev";
+		reg = <6 0>;
+	};
+};

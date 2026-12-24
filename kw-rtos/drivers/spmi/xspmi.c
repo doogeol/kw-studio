@@ -1,25 +1,177 @@
-/* TEMPORARY stand-in for driver xspmi (placeholder SPMI controller): the driver is not written yet. It lets the
- * generated tables link, and its devices answer "no such device". */
+/* Driver xspmi: an SPMI controller that sends one whole sequence per command. THE IP IS INVENTED, see xspmi.h. */
+#include <stddef.h>
+#include "spmi/xspmi.h"
+#include <kw/drivers/clock.h>
 #include <kw/dtcfg/xspmi.h>
+
+#define XSPMI_TIMEOUT_US 20000u         /* a sequence has at most 19 frames: some microseconds on every bus speed */
+
+static uintptr_t xspmi_base(const struct kw_device *dev) { return ((const struct xspmi_cfg *)dev->cfg)->res.base; }
+
+/* Interrupt handler; kw_drv_wait() calls it for polling, too. */
+static int xspmi_isr(const struct kw_device *dev)
+{
+    struct xspmi_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    uint32_t st = kw_reg_read32(xspmi_base(dev) + XSPMI_STATUS);
+    int work = (st & XSPMI_ST_DONE) != 0u;
+
+    if (work) {
+        kw_reg_write32(xspmi_base(dev) + XSPMI_STATUS, XSPMI_ST_DONE);
+        d->status = st;
+        kw_drv_wake(&d->wait);
+    }
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return work;
+}
+
+/* The register that holds byte i, for a block of data registers that begins at `first`. */
+static uintptr_t word_at(const struct kw_device *dev, uint32_t first, uint32_t i) { return xspmi_base(dev) + first + (i & ~3u); }
+
+/* Runs one sequence with the bus lock held. Bytes to send stand in WDATA already; d0: the first of them. st: STATUS of the
+ * sequence. KW_OK: it has run; else it was stopped and the controller is idle. */
+static int xspmi_run(const struct kw_device *dev, uint8_t opcode, uint8_t sid, uint16_t addr, uint32_t len, uint8_t d0,
+                     uint32_t *st)
+{
+    struct xspmi_data *d = dev->data;
+    uintptr_t base = xspmi_base(dev);
+    uint32_t cmd = kw_spmi_wire_cmd(opcode, addr, len, d0) | KW_FIELD_PREP(XSPMI_CMD_SID, sid & 15u), key;
+    int r;
+
+    if (sid & KW_SPMI_SID_GROUP)
+        cmd |= XSPMI_CMD_GROUP;
+    kw_reg_write32(base + XSPMI_ADDR, addr);
+    kw_drv_wait_prepare(&d->wait, dev);
+    kw_reg_write32(base + XSPMI_CMD, cmd);
+    r = kw_drv_wait(&d->wait, dev, xspmi_isr, XSPMI_TIMEOUT_US);
+    if (r == KW_OK) {
+        *st = d->status;
+        return KW_OK;
+    }
+    key = kw_drv_spin_lock(&d->irq_lock);               /* the sequence may still run, or end now */
+    kw_reg_write32(base + XSPMI_CMD, XSPMI_CMD_ABORT);
+    kw_reg_write32(base + XSPMI_STATUS, XSPMI_ST_DONE);
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return r;
+}
+
+/* What the ACK bit of a write or a command means. */
+static int xspmi_answer(uint8_t sid, uint32_t st)
+{
+    int ack = (st & XSPMI_ST_ACKBIT) != 0u;
+
+    if (sid & KW_SPMI_SID_NOACK)
+        return KW_OK;
+    if (sid & KW_SPMI_SID_GROUP)
+        ack = !ack;                                     /* only a member that saw an error drives the bit */
+    return ack ? KW_OK : KW_EIO;
+}
+
+static int xspmi_cmd(const struct kw_device *dev, uint8_t opcode, uint8_t sid)
+{
+    uint32_t st;
+    int r = xspmi_run(dev, opcode, sid, 0u, 1u, 0u, &st);
+
+    return r == KW_OK ? xspmi_answer(sid, st) : r;
+}
+
+static int xspmi_write_cmd(const struct kw_device *dev, uint8_t opcode, uint8_t sid, uint16_t addr, const uint8_t *buf,
+                           uint32_t len)
+{
+    uint32_t i, word = 0, st;
+    int r;
+
+    for (i = 0; i < len; i++) {
+        word |= (uint32_t)buf[i] << (8u * (i & 3u));
+        if ((i & 3u) == 3u || i + 1u == len) {
+            kw_reg_write32(word_at(dev, XSPMI_WDATA0, i), word);
+            word = 0;
+        }
+    }
+    r = xspmi_run(dev, opcode, sid, addr, len, buf[0], &st);
+    return r == KW_OK ? xspmi_answer(sid, st) : r;
+}
+
+static int xspmi_read_cmd(const struct kw_device *dev, uint8_t opcode, uint8_t sid, uint16_t addr, uint8_t *buf, uint32_t len)
+{
+    uint32_t i, word = 0, st;
+    int r = xspmi_run(dev, opcode, sid, addr, len, 0u, &st);
+
+    if (r != KW_OK)
+        return r;
+    if (st & XSPMI_ST_RDERR)
+        return KW_EIO;
+    for (i = 0; i < len; i++) {
+        if ((i & 3u) == 0u)
+            word = kw_reg_read32(word_at(dev, XSPMI_RDATA0, i));
+        buf[i] = (uint8_t)(word >> (8u * (i & 3u)));
+    }
+    return KW_OK;
+}
+
+/* ---- life cycle ------------------------------------------------------------------------------------------- */
+/* Brings the hardware up and can be repeated: resume uses it, too. */
+static int xspmi_hw_init(const struct kw_device *dev)
+{
+    const struct xspmi_cfg *cfg = dev->cfg;
+    struct xspmi_data *d = dev->data;
+    uintptr_t base = cfg->res.base;
+    int r = kw_clk_enable(&cfg->res.clk);
+
+    d->on = 0;
+    if (r != KW_OK)
+        return r;
+    kw_reg_write32(base + XSPMI_CTRL, 0u);
+    if (kw_reg_read32(base + XSPMI_CTRL) != 0u) {
+        (void)kw_clk_disable(&cfg->res.clk);
+        return KW_ENODEV;                               /* nothing answers at this address */
+    }
+    kw_reg_write32(base + XSPMI_STATUS, XSPMI_ST_DONE);
+    kw_reg_write32(base + XSPMI_CTRL, XSPMI_CTRL_EN | XSPMI_CTRL_IE);
+    d->on = 1;
+    return KW_OK;
+}
 
 static int xspmi_probe(const struct kw_device *dev)
 {
-    (void)dev;
-    return KW_ENODEV;
+    kw_spmi_bus_init(dev);
+    return xspmi_hw_init(dev);
 }
 
-static int xspmi_isr(const struct kw_device *dev)
+/* No SLEEP or SHUTDOWN goes to the slaves: what they do while the system sleeps is the board's decision. */
+static int xspmi_suspend(const struct kw_device *dev)
 {
-    (void)dev;
-    return 0;
+    const struct xspmi_cfg *cfg = dev->cfg;
+    struct xspmi_data *d = dev->data;
+    int r = kw_spmi_bus_lock(dev);                      /* waits for a call that is running */
+
+    if (r != KW_OK)
+        return r;
+    if (d->on) {                                        /* else off already, after a resume that failed */
+        kw_reg_write32(cfg->res.base + XSPMI_CTRL, 0u);
+        (void)kw_clk_disable(&cfg->res.clk);
+        d->on = 0;
+    }
+    kw_spmi_bus_unlock(dev);
+    return KW_OK;
 }
 
-/* The header of the class, which is not written yet, has the real table. */
-struct kw_spmi_ops {
-    int (*absent)(const struct kw_device *dev);
+static void xspmi_remove(const struct kw_device *dev)
+{
+    (void)xspmi_suspend(dev);
+}
+
+const struct kw_spmi_ops xspmi_api = {                  /* not static: the generated device objects point to it */
+    .cmd = xspmi_cmd, .read_cmd = xspmi_read_cmd, .write_cmd = xspmi_write_cmd,
 };
-const struct kw_spmi_ops xspmi_api = { .absent = xspmi_probe };
 
 const struct kw_driver kw_drv_xspmi = {
-    .isr = xspmi_isr, .probe = xspmi_probe, .api = &xspmi_api,
+    .isr = xspmi_isr, .probe = xspmi_probe, .remove = xspmi_remove, .suspend = xspmi_suspend, .resume = xspmi_hw_init,
+    .api = &xspmi_api,
 };
+
+#ifdef KW_MODULE_BUILD
+/* The firmware reserved the data of the device before it knew this driver. */
+_Static_assert(sizeof(struct xspmi_data) <= KW_DT_DATA_WORDS_XSPMI * sizeof(uintptr_t) &&
+               _Alignof(struct xspmi_data) <= KW_DEV_DATA_ALIGN, "raise \"data-words\" in xspmi.json");
+#endif

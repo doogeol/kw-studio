@@ -5,9 +5,9 @@
 #include <kw/device.h>
 
 /* Id of "kw,placeholder-spmi" and of the layout of struct xspmi_cfg below. */
-#define KW_DT_COMPAT_XSPMI 0xf8f3a377u
+#define KW_DT_COMPAT_XSPMI 0xaf8660bcu
 /* Words of per-device data the firmware reserves when this driver is a loadable module. */
-#define KW_DT_DATA_WORDS_XSPMI 4u
+#define KW_DT_DATA_WORDS_XSPMI 16u
 
 struct xspmi_cfg {
     struct kw_res res;                  /* reg 0; clocks 0 */

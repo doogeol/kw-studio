@@ -1,12 +1,14 @@
 {
-  "doc": "PLACEHOLDER SPMI controller: the real IP is not known",
+  "doc": "MODEL IP: an SPMI controller that exists only as a register model (doc/drivers.md); the real IP is not known",
   "compatible": "kw,placeholder-spmi",
   "driver": "xspmi",
   "class": "spmi",
   "bus": "spmi",
   "sources": ["spmi/xspmi.c"],
+  "header": "spmi/xspmi.h",
+  "data": "struct xspmi_data",
+  "data-words": 16,
   "isr": true,
-  "data-words": 4,
   "fields": [
     {"name": "res", "type": "res"}
   ]

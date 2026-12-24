@@ -555,6 +555,30 @@ int check_image(const void *image, uint32_t len, uint32_t want)
 
 펌웨어 안의 코드는 장치를 이름으로 찾지 않는다. `KW_DT_ALIAS_*`, `KW_DT_CONSOLE`, `&kw_dev_<label>`은 링크할 때 정해지는 상수다. `kw_dev_find("digest0")`은 셸과 모듈을 위한 것이다. 모듈은 시작할 때 한 번 찾고, 드라이버도 모듈일 수 있는 장치라면 쓰기 전에 `kw_dev_get()`, 다 쓴 뒤에 `kw_dev_put()`을 부른다.
 
+## 버스 위의 장치
+
+I2C와 SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고, 버스와 그 위의 번호로 정해진다. 칩의 드라이버는 둘을 바인딩에서 받아 클래스 함수에 넘긴다. 칩에 자기 클래스가 없으면 클래스는 `none`이다.
+
+| 버스 | 바인딩의 필드 | 쓰는 함수 |
+|------|---------------|-----------|
+| I2C (`"on-bus": "i2c"`) | `{"name": "bus", "type": "dev", "parent": true, "class": "i2c"}`, `{"name": "addr", "type": "u8", "reg": 0, "local": true, "max": 127}` | `kw_i2c_write_read(cfg->bus, cfg->addr, &reg, 1, buf, len)`, `kw_i2c_write()`, `kw_i2c_read()`, `kw_i2c_transfer()` |
+| SPMI (`"on-bus": "spmi"`, 노드는 `reg = <번호 0>`) | `{"name": "bus", "type": "dev", "parent": true, "class": "spmi"}`, `{"name": "sid", "type": "u8", "reg": 0, "local": true, "max": 15}` | `kw_spmi_read(cfg->bus, cfg->sid, addr, buf, len)`, `kw_spmi_write()`, `kw_spmi_update()` |
+
+- 클래스 함수가 버스를 잠그고 상태를 본다. 칩의 드라이버는 자기 잠금이 없어도 된다. 여러 전송이 한 덩어리여야 하면 `kw_i2c_lock()`과 `kw_i2c_unlock()` 사이에 둔다. 레지스터의 비트 몇 개만 고칠 때는 `kw_spmi_update()`가 읽기와 쓰기를 한 번에 잠근다.
+- I2C에서 `KW_ENODEV`는 "그 주소에 아무도 없다"이기도 하다. `probe()`가 그대로 돌려주면 코어는 "없는 장치"로 안다.
+- 클래스는 실패한 전송을 다시 하지 않는다. `KW_EAGAIN`(다른 컨트롤러가 버스를 이겼다)은 다시 해도 되고, `KW_EBUSY`가 이어지면 `kw_i2c_recover()`를 부른다.
+- SPMI 1.0 슬레이브는 쓰기에 답하지 않는다. 그런 칩의 `sid`에는 `KW_SPMI_SID_NOACK`를 더한다. 플래그 속성 `kw,spmi-v1`로 나타낸다.
+- `KW_CFG_I2C_TARGET=1`이면 칩 자신이 I2C 타깃(슬레이브)도 된다. `kw_i2c_target_register()`가 받는 콜백은 인터럽트 처리기 안에서, 버스의 클록이 멈춘 동안 불린다. 짧아야 하고 같은 버스의 함수를 부르지 않는다. 타깃이 있는 컨트롤러는 절전에 들어가지 않는다.
+
+본보기는 `drivers/none/xpmic.c`(I2C 위의 칩)와 `tests/drivers/spmi/spmidev.c`(SPMI 위의 칩)다.
+
+버스 컨트롤러의 본보기는 `drivers/i2c/xi2c.c`(바이트마다 인터럽트)와 `drivers/spmi/xspmi.c`(명령마다 인터럽트)다. **이 두 IP의 레지스터는 지어낸 것이다.** 진짜 컨트롤러의 드라이버를 쓸 때는 이렇게 한다.
+
+1. 바인딩을 복사해 `compatible`과 필드를 바꾸고 `"bus"`를 남긴다. 데이터 구조체의 **첫 멤버**는 클래스의 몫(`struct kw_i2c_bus`, `struct kw_spmi_bus`)이다.
+2. `probe()`는 하드웨어를 켠 뒤 `kw_i2c_bus_init()`(속도, 할 수 있는 것, 한계) 또는 `kw_spmi_bus_init()`을 부른다. `resume()`은 그것을 다시 부르지 않는다.
+3. 표의 연산은 버스가 잠기고 인자가 검사된 뒤에 불린다. 상태 검사도 잠금도 넣지 않는다. `suspend()`와 `remove()`는 `kw_i2c_bus_lock()` / `kw_spmi_bus_lock()`으로 진행 중인 전송을 기다린다.
+4. 시간이 다 되면 규칙 7대로 멈춘다. 그 뒤의 전송이 성공하는지를 모델에 결함을 넣어 시험한다. `tests/drivers/i2c/`와 `tests/drivers/spmi/`의 경우들은 모델만 바꾸면 그대로 쓸 수 있다.
+
 ## 기다리기와 잠금
 
 드라이버에는 보통 잠금이 둘 있다.

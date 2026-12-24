@@ -594,7 +594,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 |------|------|
 | `prop` | 셀이 하나인 속성. `default`가 없으면 노드에 꼭 있어야 한다. `min`, `max`, `enum`(허용 값 목록), `scale`(곱할 수)로 검사하고 바꾼다. `map`: `[["문자열", "이름"], ...]`이면 속성은 문자열이고 값은 순서 번호이며 상수 `<드라이버>_<필드>_<이름>`이 생긴다 |
 | `phandles`, `entry`, `cell` | 목록의 항목에서 참조 뒤 `cell`번째 숫자. `default`는 항목이 없을 때의 값 |
-| `reg` | 레지스터 블록의 주소. `"part": "size"`면 크기, `"local": true`면 메모리에 놓이지 않은 버스(I2C, SPI)의 주소 |
+| `reg` | 레지스터 블록의 주소. `"part": "size"`면 크기, `"local": true`면 메모리에 놓이지 않은 버스(I2C, SPI, SPMI)의 주소. 주소가 두 셀이고 유닛 주소가 첫 셀뿐이면(SPMI의 슬레이브 번호) 첫 셀만 |
 | `const` | 항상 이 값 |
 | `by-compatible` | `{"문자열": 값, ...}`: 노드가 바인딩을 고른 문자열의 값. 바인딩의 모든 `compatible` 문자열이 있어야 한다 |
 

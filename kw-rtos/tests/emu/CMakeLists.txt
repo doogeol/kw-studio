@@ -41,3 +41,7 @@ set_tests_properties(emu.arm_cache PROPERTIES LABELS emu TIMEOUT 120 SKIP_RETURN
 add_test(NAME emu.module_calls COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_module_calls_m0.py
          --out ${CMAKE_BINARY_DIR}/emu-module-calls)
 set_tests_properties(emu.module_calls PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
+
+# The Cortex-M3 of the simulator against the architecture manual and the host; without --quick it takes two minutes.
+add_test(NAME emu.v7m COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/v7m/run.py --quick --out ${CMAKE_BINARY_DIR}/emu-v7m)
+set_tests_properties(emu.v7m PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)

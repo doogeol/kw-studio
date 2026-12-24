@@ -599,6 +599,21 @@ class Boards(unittest.TestCase):
         self.assertRegex(c, r'\nstruct kw_device kw_dev_tab = { kw_api_none, &tab_cfg, NULL, &tab_state, NULL };')
         self.assertRegex(c, r'{ KW_DT_COMPAT_TST_TABLE, &kw_dev_tab, 0, 0 },')
 
+    def test_address_of_two_cells(self):
+        """On an SPMI bus the first cell of reg alone names the device, as its unit address does; elsewhere both count."""
+        slave = {'none/slave': {"compatible": "acme,slave", "driver": "slave", "on-bus": "spmi", "fields": [
+            {"name": "bus", "type": "dev", "parent": True, "class": "spmi"},
+            {"name": "sid", "type": "u8", "reg": 0, "local": True, "max": 15}]}}
+        bus = ('spmi@40009000 { compatible = "kw,placeholder-spmi"; reg = <0x40009000 0x1000>; interrupts = <9 1>; clocks = <&clkc 9>;'
+               ' #address-cells = <2>; #size-cells = <0>; %s };')
+        for node, value in (('s: s@3 { compatible = "acme,slave"; reg = <3 0>; };', '3u'),
+                            ('s: s@0 { compatible = "acme,slave"; reg = <0 0>; };', '0u')):
+            c = with_bindings(slave, lambda roots: generate(('', '', bus % node), bindings=load_bindings(roots, CLASSES))[1]['devicetree_generated.c'])
+            self.assertRegex(c, r'static const struct slave_cfg s_cfg = {[^}]*\.sid = %s,' % value)
+        self.assertRegex(board_message(('', '', bus % 's@10 { compatible = "acme,slave"; reg = <16 0>; };'), more=slave), 'value 16 is')
+        self.assertRegex(board_message(('', '', bus % 's@300000001 { compatible = "acme,slave"; reg = <3 1>; };'), more=slave),
+                         'value 12884901889 does not fit in uint8_t')
+
     def test_two_drivers_of_one_class(self):
         """Each device carries the table of its own driver; the class appears once."""
         more = {'test/thing': _b(**{'class': 'test', 'isr': True, 'fields': []})}

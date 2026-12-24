@@ -1,0 +1,13 @@
+{
+  "doc": "test: a device on an SPMI bus, as the driver of a power management chip sees it",
+  "compatible": "kw,sim-spmi-dev",
+  "driver": "spmidev",
+  "class": "none",
+  "on-bus": "spmi",
+  "sources": ["../tests/drivers/spmi/spmidev.c"],
+  "fields": [
+    {"name": "bus", "type": "dev", "parent": true, "class": "spmi"},
+    {"name": "sid", "type": "u8", "reg": 0, "local": true, "max": 15},
+    {"name": "flags", "type": "flags", "width": "u8", "bits": [["kw,spmi-v1", "V1"]]}
+  ]
+}

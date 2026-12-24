@@ -1,0 +1,24 @@
+/*
+ * Devices of the tests of class spmi: an overlay of boards/sim/board.dts.
+ */
+/ {
+	kw,placeholder;				/* the controller is a model IP */
+	aliases { spmi0 = &spmi0; };
+
+	clks: clock-controller {
+		compatible = "kw,sim-clk";
+		#clock-cells = <1>;
+		clock-frequency = <24000000>;
+	};
+};
+
+&bus {
+	spmi0: spmi@9000 {
+		compatible = "kw,placeholder-spmi";
+		reg = <0x9000 0x100>;
+		interrupts = <9 1>;
+		clocks = <&clks 1>;
+		#address-cells = <2>;
+		#size-cells = <0>;
+	};
+};
