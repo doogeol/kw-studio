@@ -173,12 +173,10 @@ function(kw_add_objects set)
     set(KW_DT_DRIVER_SOURCES)
     set(KW_DT_CLASS_SOURCES)
   endif()
-  foreach(file ${KW_DT_DRIVER_SOURCES} ${KW_DT_CLASS_SOURCES})
-    if(IS_ABSOLUTE "${file}")                        # the driver of a root outside the tree
-      list(APPEND normal ${file})
-    else()
-      list(APPEND normal ${KW_ROOT}/drivers/${file})
-    endif()
+  set(drivers ${KW_DT_DRIVER_SOURCES})
+  foreach(list drivers KW_DT_CLASS_SOURCES)            # absolute: the driver of a root outside the tree
+    list(TRANSFORM ${list} PREPEND ${KW_ROOT}/drivers/ REGEX "^[^/]")
+    list(APPEND normal ${${list}})
   endforeach()
   # Unix Makefiles does not see a forced include in assembly. Append: another set of this directory may
   # compile the same file.
@@ -210,6 +208,7 @@ function(kw_add_objects set)
   set_property(GLOBAL PROPERTY KW_SET_${set}_DIR ${dir})
   set_property(GLOBAL PROPERTY KW_SET_${set}_OBJECTS "${objects}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_SOURCES "${normal}")
+  set_property(GLOBAL PROPERTY KW_SET_${set}_DRIVERS "${drivers}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_TARGETS "${targets}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_FLAGS "${common};${KW_C_FLAGS}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_INCLUDES "${includes}")
@@ -236,11 +235,17 @@ function(kw_placeholder_warning)
   endif()
 endfunction()
 
-# kw_add_image(<name> <every argument of kw_add_objects> [EXPORTS <manifest.exp>...] [LINT_CPU <kind>])
+# kw_add_image(<name> <every argument of kw_add_objects> [EXPORTS ALL | <group>... [EXPORTS_FOR <module>...]]
+#              [LINT_CPU <kind>])
 #
+# EXPORTS: the image has an export table for loadable modules (kw/kw_export.h, scripts/kwmod.py) and the target <name>.sdk
+# with all that kw_add_module(... FIRMWARE <name> ...) needs. ALL: every group that the image has, for an image that takes
+# modules nobody knows yet; groups that ALL does not contain may stand beside it. Else these groups; one that this image
+# does not have is a note, a word that is no group an error.
+# EXPORTS_FOR: the table holds only what these modules (targets of kw_add_module()) import. Another module cannot be loaded.
 # LINT_CPU: for a test image that the simulator runs on a core with more registers than the board's (Cortex-M0+).
 #
-# Target <name> (part of all) = <dir>/<name>.elf, .map, .bin and three gates that must exist:
+# Target <name> (part of all) = <dir>/<name>.elf, .map, .bin, .img (kw_boot_image) and three gates that must exist:
 # size.json, lint.txt, map.ok. A tool that finds something writes no report, so the next build fails again.
 function(kw_add_image name)
   if(KW_ARCH STREQUAL "sim")
@@ -250,16 +255,15 @@ function(kw_add_image name)
     message(STATUS "kw-rtos: image ${name} is not built (KW_BOARD_SKIP_IMAGES)")
     return()
   endif()
-  # EXPORTS and LINT_CPU are ours, everything else goes to kw_add_objects().
+  # EXPORTS, EXPORTS_FOR and LINT_CPU are ours, everything else goes to kw_add_objects().
   set(exports)
+  set(exports_for)
   set(lint_cpu)
   set(rest)
   set(to rest)
   foreach(arg ${ARGN})
-    if(arg STREQUAL "EXPORTS")
-      set(to exports)
-    elseif(arg STREQUAL "LINT_CPU")
-      set(to lint_cpu)
+    if(arg STREQUAL "EXPORTS" OR arg STREQUAL "EXPORTS_FOR" OR arg STREQUAL "LINT_CPU")
+      string(TOLOWER ${arg} to)
     else()
       if(arg IN_LIST KW_SET_KEYWORDS)
         set(to rest)
@@ -270,6 +274,17 @@ function(kw_add_image name)
   if(NOT lint_cpu)
     set(lint_cpu ${KW_CPU})
   endif()
+  if("EXPORTS" IN_LIST ARGN AND NOT exports OR "EXPORTS_FOR" IN_LIST ARGN AND NOT exports_for)
+    message(FATAL_ERROR "${name}: expected EXPORTS ALL or EXPORTS <group>..., and behind it EXPORTS_FOR <module>... or nothing")
+  elseif(exports_for AND NOT exports)
+    message(FATAL_ERROR "${name}: EXPORTS_FOR needs EXPORTS")
+  endif()
+  # Two groups cost so much that ALL does not contain them: the sources with their lines are in the set on demand.
+  foreach(group libgcc64 libgcc64s)
+    if(group IN_LIST exports)
+      list(APPEND rest SOURCES ${KW_ROOT}/lib/libgcc/kw_${group}.c)
+    endif()
+  endforeach()
   cmake_parse_arguments(A "" "DTS" "" ${rest})
   if(A_DTS STREQUAL "none")
     message(FATAL_ERROR "${name}: DTS none is for object sets; an image needs the memory map of the board")
@@ -281,18 +296,24 @@ function(kw_add_image name)
   endif()
 
   kw_add_objects(${name} ${rest})
-  foreach(key DIR OBJECTS SOURCES FLAGS INCLUDES)
+  foreach(key DIR OBJECTS SOURCES DRIVERS FLAGS INCLUDES)
     get_property(${key} GLOBAL PROPERTY KW_SET_${name}_${key})
   endforeach()
+  set(include_dirs ${INCLUDES})
   list(TRANSFORM INCLUDES PREPEND -I)
   set(compile ${FLAGS} ${INCLUDES})                    # the exact C compile line of the image
   list(JOIN compile "\n" text)
   file(GENERATE OUTPUT ${DIR}/cflags.txt CONTENT "${text}\n")
+  list(JOIN SOURCES "\n" text)
+  file(GENERATE OUTPUT ${DIR}/sources.txt CONTENT "${text}\n")
   set(tool ${KW_PYTHON} -B ${KW_ROOT}/scripts)
 
   # export table and module SDK
+  set(without_table ${OBJECTS})
   if(exports)
-    kw_image_exports(${name} ${DIR} "${exports}" OBJECTS)
+    list(JOIN DRIVERS "\n" text)
+    file(GENERATE OUTPUT ${DIR}/drivers.txt CONTENT "${text}\n")
+    kw_image_exports(${name} ${DIR} "${exports}" "${exports_for}" OBJECTS)
   endif()
 
   # link
@@ -315,11 +336,9 @@ function(kw_add_image name)
   # gates
   set(elf $<TARGET_FILE:${name}.elf>)
   # No load image of an image that a gate refuses: the link and every gate remove it first.
-  set(drop ${CMAKE_COMMAND} -E rm -f ${DIR}/${name}.bin)
+  set(drop ${CMAKE_COMMAND} -E rm -f ${DIR}/${name}.bin ${DIR}/${name}.img)
   add_custom_command(TARGET ${name}.elf PRE_LINK COMMAND ${drop} VERBATIM)
   file(GENERATE OUTPUT ${DIR}/objects.txt CONTENT "$<JOIN:${OBJECTS},\n>\n")
-  list(JOIN SOURCES "\n" text)
-  file(GENERATE OUTPUT ${DIR}/sources.txt CONTENT "${text}\n")
   add_custom_command(OUTPUT ${DIR}/size.json
     COMMAND ${drop}
     COMMAND ${tool}/kwsize.py check ${elf} --image ${name} --board ${KW_BOARD} --cpu ${KW_CPU}
@@ -352,9 +371,74 @@ function(kw_add_image name)
     COMMAND ${CMAKE_OBJCOPY} -O binary ${elf} ${DIR}/${name}.bin
     DEPENDS ${name}.elf ${DIR}/size.json ${DIR}/lint.txt ${DIR}/map.ok
     COMMENT "Load image of ${name}" VERBATIM)
+  kw_boot_image(${name} img)
   add_custom_target(${name} ALL
-    DEPENDS ${DIR}/size.json ${DIR}/lint.txt ${DIR}/map.ok ${DIR}/${name}.bin)
+    DEPENDS ${DIR}/size.json ${DIR}/lint.txt ${DIR}/map.ok ${DIR}/${name}.bin ${img})
   set_property(GLOBAL APPEND PROPERTY KW_IMAGES ${name})
+
+  # For the target export-report only: the same image with an empty table. What it does not contain is in the image for
+  # modules alone.
+  if(exports)
+    file(CONFIGURE OUTPUT ${DIR}/no_exports.c @ONLY CONTENT
+         "#include \"kw/kw_export.h\"\nconst kw_export_t kw_export_table[] = { { 0u, 0 } };\nconst uint32_t kw_export_count = 0u;\n")
+    list(FILTER FLAGS EXCLUDE REGEX "^-flto")
+    add_executable(${name}.bare.elf EXCLUDE_FROM_ALL ${without_table} ${DIR}/no_exports.c ${ld})
+    set_target_properties(${name}.bare.elf PROPERTIES OUTPUT_NAME ${name}.bare SUFFIX .elf LINKER_LANGUAGE C
+                          RUNTIME_OUTPUT_DIRECTORY ${DIR} LINK_DEPENDS ${ld})
+    target_include_directories(${name}.bare.elf PRIVATE ${include_dirs})
+    target_compile_options(${name}.bare.elf PRIVATE ${FLAGS})
+    target_link_options(${name}.bare.elf PRIVATE ${link} ${KW_LINK_FLAGS} -Wl,-T${ld})
+    target_link_libraries(${name}.bare.elf PRIVATE -lgcc)
+    set_property(GLOBAL APPEND PROPERTY KW_EXPORT_IMAGES ${name})
+  endif()
+endfunction()
+
+# kw_boot_image(<image> <out>), called by kw_add_image()
+#
+# The file that a loader starts and the updater installs: <dir>/<image>.img = the load image behind a header with the
+# version, the CPU kind and the identity of the board (scripts/kwimg.py). <out>: its path, or empty when
+# KW_CFG_BOOT_VERSION is 0. The identity:
+#   KW_BOARD_BOOT_CHIP_ID   (soc.cmake)    number of the chip, 1..0xFFFE
+#   KW_BOARD_BOOT_BOARD_ID  (board.cmake)  number of the board; 0: the image runs on every board of the chip
+#   KW_BOARD_BOOT_ALSO      (board.cmake)  list of further identities <chip>:<board> that the image may run on
+function(kw_boot_image image out)
+  set(${out} "" PARENT_SCOPE)
+  foreach(name VERSION MIN_BL1 MIN_ROM ROLLBACK_LEVEL)
+    kw_get_config(${image} KW_CFG_BOOT_${name} ${name})
+  endforeach()
+  if(VERSION EQUAL 0)
+    return()
+  endif()
+  foreach(name CHIP_ID BOARD_ID)
+    if("${KW_BOARD_BOOT_${name}}" STREQUAL "")
+      message(FATAL_ERROR "${image}: KW_CFG_BOOT_VERSION asks for an image file, but no file of SoC ${KW_SOC} and board "
+                          "${KW_BOARD} sets KW_BOARD_BOOT_${name}")
+    endif()
+  endforeach()
+  set(ids)
+  foreach(id ${KW_BOARD_BOOT_CHIP_ID}:${KW_BOARD_BOOT_BOARD_ID} ${KW_BOARD_BOOT_ALSO})
+    list(APPEND ids --id ${id})
+  endforeach()
+  get_property(dir GLOBAL PROPERTY KW_SET_${image}_DIR)
+  include(${dir}/gen/devicetree_generated.cmake)       # the memory map
+  set(img ${dir}/${image}.img)
+  add_custom_command(OUTPUT ${img}
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwimg.py pack $<TARGET_FILE:${image}.elf> -o ${img} --cpu ${KW_CPU} ${ids}
+            --version ${VERSION} --min-bl1 ${MIN_BL1} --min-rom ${MIN_ROM} --rollback ${ROLLBACK_LEVEL}
+            --code-ram ${KW_DT_CODE_RAM_BASE}:${KW_DT_CODE_RAM_SIZE} --loader-size ${KW_DT_LOADER_RAM_SIZE}
+            --data-ram ${KW_DT_DATA_RAM_BASE}:${KW_DT_DATA_RAM_SIZE}
+    DEPENDS ${image}.elf ${dir}/${image}.bin ${KW_ROOT}/scripts/kwimg.py ${KW_ROOT}/scripts/kwelf.py ${KW_ROOT}/scripts/kwmod.py
+    COMMENT "Image file of ${image}" VERBATIM)
+  set(${out} ${img} PARENT_SCOPE)
+  # A derivative without a number of its own has that of its base: say where the numbers come from.
+  get_property(told GLOBAL PROPERTY KW_BOOT_ID_TOLD)
+  if(NOT told)
+    set_property(GLOBAL PROPERTY KW_BOOT_ID_TOLD TRUE)
+    kw_chain_origin(SOC KW_BOARD_BOOT_CHIP_ID chip)
+    kw_chain_origin(BOARD KW_BOARD_BOOT_BOARD_ID board)
+    message(STATUS "kw-rtos: image files are for chip ${KW_BOARD_BOOT_CHIP_ID} (${chip}), "
+                   "board ${KW_BOARD_BOOT_BOARD_ID} (${board}) ${KW_BOARD_BOOT_ALSO}")
+  endif()
 endfunction()
 
 # A static archive silently drops objects that nobody refers to: none may exist in this tree.
@@ -399,8 +483,25 @@ function(kw_finish)
     list(TRANSFORM reports REPLACE "^(.+)$" "${CMAKE_BINARY_DIR}/images/\\1/size.json")
     set(report ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py report ${reports})
   endif()
-  add_custom_target(size-report COMMAND ${report} USES_TERMINAL VERBATIM)
+  # export-report: per image with EXPORTS what its export table holds and what it costs.
+  get_property(names GLOBAL PROPERTY KW_EXPORT_IMAGES)
+  set(reports)
+  set(depends)
+  foreach(image ${names})
+    set(dir ${CMAKE_BINARY_DIR}/images/${image})
+    list(APPEND reports COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py exports ${dir}/${image}.elf
+         --exports ${dir}/exports.json --without ${dir}/${image}.bare.elf)
+    list(APPEND depends ${image} ${image}.bare.elf)
+  endforeach()
+  add_custom_target(size-report COMMAND ${report} ${reports} USES_TERMINAL VERBATIM)
+  if(NOT reports)
+    set(reports COMMAND ${CMAKE_COMMAND} -E echo "No image with EXPORTS in this tree")
+  endif()
+  add_custom_target(export-report ${reports} USES_TERMINAL VERBATIM)
   if(images)
-    add_dependencies(size-report ${images})
+    add_dependencies(size-report ${images} ${depends})
+  endif()
+  if(depends)
+    add_dependencies(export-report ${depends})
   endif()
 endfunction()

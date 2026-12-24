@@ -440,10 +440,44 @@
 #define KW_CFG_POSIX 0
 #endif
 
+/* @kwopt KW_CFG_FMT_LL bool
+ * 64-bit conversions (%lld %llu %llx) in kw_vfmt(), the formatter of the shell and of printf(). About 240 bytes of
+ * code (Cortex-M0; 130 on Cortex-M3) and 72 bytes of stack. */
+#ifndef KW_CFG_FMT_LL
+#define KW_CFG_FMT_LL 0
+#endif
+
+/* ==== boot ==== */
+
+/* @kwopt KW_CFG_BOOT_VERSION int 0..4294967295
+ * Version of the firmware in the header of its image file (IMAGE.img). A later release has a higher number: loaders
+ * prefer it and the updater refuses a lower one. 0: none, the build makes no image file. */
+#ifndef KW_CFG_BOOT_VERSION
+#define KW_CFG_BOOT_VERSION 0u
+#endif
+
+/* @kwopt KW_CFG_BOOT_MIN_BL1 int 0..4294967295
+ * Image header: lowest version of the BL1 that may load this firmware. 0: any BL1, and the ROM may start the firmware
+ * directly; a firmware that must not run without a BL1 says at least 1. */
+#ifndef KW_CFG_BOOT_MIN_BL1
+#define KW_CFG_BOOT_MIN_BL1 0u
+#endif
+
+/* @kwopt KW_CFG_BOOT_MIN_ROM int 0..65535
+ * Image header: lowest version of the ROM code that this firmware runs with. 0: any. */
+#ifndef KW_CFG_BOOT_MIN_ROM
+#define KW_CFG_BOOT_MIN_ROM 0
+#endif
+
+/* @kwopt KW_CFG_BOOT_ROLLBACK_LEVEL int 0..4294967295
+ * Image header: anti-rollback level. A loader that keeps a floor refuses an image whose level is lower. */
+#ifndef KW_CFG_BOOT_ROLLBACK_LEVEL
+#define KW_CFG_BOOT_ROLLBACK_LEVEL 0u
+#endif
+
 /* ==== derived values: the littlefs options, for lfs.c and every user of kw/kw_fs.h ==== */
 #if KW_CFG_FS
 #define LFS_NO_MALLOC
-#define LFS_THREADSAFE
 #define LFS_NO_ASSERT
 #define LFS_NO_DEBUG
 #define LFS_NO_WARN

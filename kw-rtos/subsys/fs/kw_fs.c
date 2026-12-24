@@ -1,6 +1,23 @@
-/* kw-rtos file system: littlefs glue and SPI NOR flash driver. */
+/* kw-rtos file system: littlefs glue and SPI NOR flash driver.
+ *
+ * Locks: every call takes the mutex of its file system once, here and not inside littlefs. Under it stand littlefs'
+ * state, `mounted`, the lists of open objects and their flag `open`. mounts_lock protects the list of mounted file
+ * systems; who needs both takes mounts_lock first. */
 #include <string.h>
 #include "kw/kw_fs.h"
+#include "kw/kw_export.h"
+
+/* Not exported: mounting, formatting and kw_fs_set_root(). A module works on kw_fs_root(). */
+KW_EXPORT_HEADER(fs, "kw/kw_fs.h");
+KW_EXPORT_RULE(fs, "opaque kw_fs");                 /* modules hand the pointer on */
+KW_EXPORT_RULE(fs, "nofollow lfs_file_config lfs_attr");       /* pointers of littlefs inside an open file */
+KW_EXPORT_RULE(fs, "const KW_FS_O_RDONLY KW_FS_O_WRONLY KW_FS_O_RDWR KW_FS_O_CREAT KW_FS_O_EXCL KW_FS_O_TRUNC KW_FS_O_APPEND");
+KW_EXPORT_RULE(fs, "const KW_FS_SEEK_SET KW_FS_SEEK_CUR KW_FS_SEEK_END");
+
+static kw_fs_t *mounts;                     /* linked by kw_fs_t.next */
+/* Initialised here, because kw_fs_mount() may be the first call of all: an empty wait queue points to itself. */
+static kw_mutex_t mounts_lock = { .waitq = { &mounts_lock.waitq, &mounts_lock.waitq } };
+static kw_fs_t *volatile root;              /* one aligned word */
 
 /* ---- littlefs <-> block device ----------------------------------------- */
 static int bd_read(const struct lfs_config *c, lfs_block_t block, lfs_off_t off,
@@ -29,16 +46,6 @@ static int bd_sync(const struct lfs_config *c)
     return (d->sync && d->sync(d->ctx)) ? LFS_ERR_IO : 0;
 }
 
-static int bd_lock(const struct lfs_config *c)
-{
-    return kw_mutex_lock(&((kw_fs_t *)c->context)->lock, KW_FOREVER) ? LFS_ERR_IO : 0;
-}
-
-static int bd_unlock(const struct lfs_config *c)
-{
-    return kw_mutex_unlock(&((kw_fs_t *)c->context)->lock) ? LFS_ERR_IO : 0;
-}
-
 /* littlefs result -> kw result. Non-negative values pass through. */
 static int map(int r)
 {
@@ -60,6 +67,62 @@ static int map(int r)
     return KW_EIO;
 }
 
+/* ---- locks ------------------------------------------------------------- */
+/* KW_OK: `fs` is mounted and its mutex is held. The first test keeps the call away from the mutex of an object that was
+ * never mounted, the second one sees an unmount that this call has waited for. */
+static int lock_fs(kw_fs_t *fs)
+{
+    int r;
+
+    if (!fs || !fs->mounted)
+        return KW_EINVAL;
+    r = kw_mutex_lock(&fs->lock, KW_FOREVER);
+    if (r == KW_OK && !fs->mounted) {
+        (void)kw_mutex_unlock(&fs->lock);
+        r = KW_EINVAL;
+    }
+    return r;
+}
+
+/* The end of a call that holds the mutex: gives it back and translates littlefs' result. */
+static int leave(kw_fs_t *fs, int r)
+{
+    (void)kw_mutex_unlock(&fs->lock);
+    return map(r);
+}
+
+/* lock_fs() for a call on an open object, whose flag is `open`. */
+static int lock_open(kw_fs_t *fs, const uint8_t *open)
+{
+    int r = lock_fs(fs);
+
+    if (r == KW_OK && !*open)
+        r = leave(fs, LFS_ERR_BADF);
+    return r;
+}
+
+/* ---- mount ------------------------------------------------------------- */
+/* Takes `fs` out of the list of mounted file systems, if it is in it. What is open on it ends here, and nothing is
+ * written. mounts_lock is held. */
+static void forget(kw_fs_t *fs)
+{
+    kw_fs_t **link = &mounts;
+    kw_file_t *f;
+    kw_dir_t *d;
+
+    while (*link && *link != fs)
+        link = &(*link)->next;
+    if (!*link)
+        return;
+    *link = fs->next;
+    fs->mounted = 0;
+    for (f = fs->files; f; f = f->next)
+        f->open = 0;
+    for (d = fs->dirs; d; d = d->next)
+        d->open = 0;
+}
+
+/* Checks `dev` and fills in `fs`, which may be mounted still: a second mount without an unmount. mounts_lock is held. */
 static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
 {
     struct lfs_config *c = &fs->cfg;
@@ -70,6 +133,7 @@ static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
         KW_CFG_FS_CACHE % dev->read_size || KW_CFG_FS_CACHE % dev->prog_size ||
         dev->block_size % KW_CFG_FS_CACHE || (KW_CFG_FS_LOOKAHEAD & 7))
         return KW_EINVAL;
+    forget(fs);
     memset(fs, 0, sizeof(*fs));
     kw_mutex_init(&fs->lock);
     fs->dev = dev;
@@ -78,8 +142,6 @@ static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
     c->prog = bd_prog;
     c->erase = bd_erase;
     c->sync = bd_sync;
-    c->lock = bd_lock;
-    c->unlock = bd_unlock;
     c->read_size = dev->read_size;
     c->prog_size = dev->prog_size;
     c->block_size = dev->block_size;
@@ -95,92 +157,209 @@ static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
 
 int kw_fs_format(kw_fs_t *fs, const kw_blockdev_t *dev)
 {
-    int r = setup(fs, dev);
-    return r ? r : map(lfs_format(&fs->lfs, &fs->cfg));
+    int r = kw_mutex_lock(&mounts_lock, KW_FOREVER);
+
+    if (r)
+        return r;
+    r = setup(fs, dev);
+    if (!r)
+        r = map(lfs_format(&fs->lfs, &fs->cfg));
+    (void)kw_mutex_unlock(&mounts_lock);
+    return r;
 }
 
 int kw_fs_mount(kw_fs_t *fs, const kw_blockdev_t *dev, int format_if_needed)
 {
-    int r = setup(fs, dev);
+    int r = kw_mutex_lock(&mounts_lock, KW_FOREVER);
+
     if (r)
         return r;
-    r = lfs_mount(&fs->lfs, &fs->cfg);
-    if (r && format_if_needed) {
-        r = lfs_format(&fs->lfs, &fs->cfg);
-        if (!r)
-            r = lfs_mount(&fs->lfs, &fs->cfg);
+    r = setup(fs, dev);
+    if (!r) {
+        r = lfs_mount(&fs->lfs, &fs->cfg);
+        if (r && format_if_needed) {
+            r = lfs_format(&fs->lfs, &fs->cfg);
+            if (!r)
+                r = lfs_mount(&fs->lfs, &fs->cfg);
+        }
+        if (!r) {
+            fs->next = mounts;
+            mounts = fs;
+            fs->mounted = 1;
+        }
+        r = map(r);
     }
-    fs->mounted = (r == 0);
-    return map(r);
+    (void)kw_mutex_unlock(&mounts_lock);
+    return r;
 }
 
 int kw_fs_unmount(kw_fs_t *fs)
 {
-    if (!fs->mounted)
-        return KW_EINVAL;
-    fs->mounted = 0;
-    return map(lfs_unmount(&fs->lfs));
+    int r = kw_mutex_lock(&mounts_lock, KW_FOREVER);
+
+    if (r)
+        return r;
+    r = lock_fs(fs);
+    if (r == KW_OK) {
+        forget(fs);
+        r = leave(fs, lfs_unmount(&fs->lfs));
+    }
+    (void)kw_mutex_unlock(&mounts_lock);
+    return r;
 }
+
+void kw_fs_set_root(kw_fs_t *fs) { root = fs; }
+kw_fs_t *kw_fs_root(void) { return root; }
+KW_EXPORT(fs, kw_fs_root);
 
 /* ---- files ------------------------------------------------------------- */
 int kw_fs_open(kw_fs_t *fs, kw_file_t *file, const char *path, int flags)
 {
-    if (!fs || !fs->mounted || !file || !path)
+    kw_file_t *f;
+    int r;
+
+    if (!file || !path || !(flags & KW_FS_O_RDWR))
         return KW_EINVAL;
+    file->fs = fs;                  /* before the mutex, and never cleared: a call on the object finds the right mutex */
+    r = lock_fs(fs);
+    if (r)
+        return r;
+    for (f = fs->files; f; f = f->next)
+        if (f == file) {            /* a second link would close the lists of this file and of littlefs to a circle */
+            (void)kw_mutex_unlock(&fs->lock);
+            return KW_EBUSY;
+        }
     memset(&file->cfg, 0, sizeof(file->cfg));
     file->cfg.buffer = file->buf;
-    file->fs = fs;
-    file->flags = flags;
-    return map(lfs_file_opencfg(&fs->lfs, &file->f, path, flags, &file->cfg));
+    r = lfs_file_opencfg(&fs->lfs, &file->f, path, flags, &file->cfg);
+    file->open = r == 0;
+    if (!r) {
+        file->next = fs->files;
+        fs->files = file;
+    }
+    return leave(fs, r);
+}
+KW_EXPORT(fs, kw_fs_open);
+
+/* The mutex is held and the file is open. littlefs lets go of the file also when its last write fails. */
+static int close_file(kw_fs_t *fs, kw_file_t *file)
+{
+    kw_file_t **link = &fs->files;
+
+    while (*link && *link != file)
+        link = &(*link)->next;
+    if (*link)
+        *link = file->next;
+    file->open = 0;
+    return lfs_file_close(&fs->lfs, &file->f);
 }
 
-int kw_fs_close(kw_file_t *f) { return map(lfs_file_close(&f->fs->lfs, &f->f)); }
-int kw_fs_sync(kw_file_t *f)  { return map(lfs_file_sync(&f->fs->lfs, &f->f)); }
-int kw_fs_size(kw_file_t *f)  { return map((int)lfs_file_size(&f->fs->lfs, &f->f)); }
+static int close_dir(kw_fs_t *fs, kw_dir_t *dir)
+{
+    kw_dir_t **link = &fs->dirs;
+
+    while (*link && *link != dir)
+        link = &(*link)->next;
+    if (*link)
+        *link = dir->next;
+    dir->open = 0;
+    return lfs_dir_close(&fs->lfs, &dir->d);
+}
+
+int kw_fs_close(kw_file_t *f)
+{
+    kw_fs_t *fs = f->fs;
+    int r = lock_open(fs, &f->open);
+
+    return r ? r : leave(fs, close_file(fs, f));
+}
+KW_EXPORT(fs, kw_fs_close);
+
+int kw_fs_sync(kw_file_t *f)
+{
+    kw_fs_t *fs = f->fs;
+    int r = lock_open(fs, &f->open);
+
+    return r ? r : leave(fs, lfs_file_sync(&fs->lfs, &f->f));
+}
+KW_EXPORT(fs, kw_fs_sync);
+
+int kw_fs_size(kw_file_t *f)
+{
+    kw_fs_t *fs = f->fs;
+    int r = lock_open(fs, &f->open);
+
+    return r ? r : leave(fs, (int)lfs_file_size(&fs->lfs, &f->f));
+}
+KW_EXPORT(fs, kw_fs_size);
 
 /* littlefs only asserts on access-mode misuse, and asserts are compiled
  * out here, so the mode is enforced in this layer. */
 int kw_fs_read(kw_file_t *f, void *buf, uint32_t size)
 {
-    if (!(f->flags & LFS_O_RDONLY))
+    kw_fs_t *fs = f->fs;
+    int r = lock_open(fs, &f->open);
+
+    if (r)
+        return r;
+    if (!(f->f.flags & LFS_O_RDONLY)) {
+        (void)kw_mutex_unlock(&fs->lock);
         return KW_EPERM;
-    return map((int)lfs_file_read(&f->fs->lfs, &f->f, buf, size));
+    }
+    return leave(fs, (int)lfs_file_read(&fs->lfs, &f->f, buf, size));
 }
+KW_EXPORT(fs, kw_fs_read);
 
 int kw_fs_write(kw_file_t *f, const void *buf, uint32_t size)
 {
-    if (!(f->flags & LFS_O_WRONLY))
+    kw_fs_t *fs = f->fs;
+    int r = lock_open(fs, &f->open);
+
+    if (r)
+        return r;
+    if (!(f->f.flags & LFS_O_WRONLY)) {
+        (void)kw_mutex_unlock(&fs->lock);
         return KW_EPERM;
-    return map((int)lfs_file_write(&f->fs->lfs, &f->f, buf, size));
+    }
+    return leave(fs, (int)lfs_file_write(&fs->lfs, &f->f, buf, size));
 }
+KW_EXPORT(fs, kw_fs_write);
 
 int kw_fs_seek(kw_file_t *f, int32_t off, int whence)
 {
-    return map((int)lfs_file_seek(&f->fs->lfs, &f->f, off, whence));
+    kw_fs_t *fs = f->fs;
+    int r = lock_open(fs, &f->open);
+
+    return r ? r : leave(fs, (int)lfs_file_seek(&fs->lfs, &f->f, off, whence));
 }
+KW_EXPORT(fs, kw_fs_seek);
 
 /* ---- names ------------------------------------------------------------- */
-#define CHECK_FS(fs) do { if (!(fs) || !(fs)->mounted) return KW_EINVAL; } while (0)
-
 int kw_fs_remove(kw_fs_t *fs, const char *path)
 {
-    CHECK_FS(fs);
-    return map(lfs_remove(&fs->lfs, path));
+    int r = lock_fs(fs);
+
+    return r ? r : leave(fs, lfs_remove(&fs->lfs, path));
 }
+KW_EXPORT(fs, kw_fs_remove);
 
 int kw_fs_rename(kw_fs_t *fs, const char *from, const char *to)
 {
-    CHECK_FS(fs);
-    return map(lfs_rename(&fs->lfs, from, to));
+    int r = lock_fs(fs);
+
+    return r ? r : leave(fs, lfs_rename(&fs->lfs, from, to));
 }
+KW_EXPORT(fs, kw_fs_rename);
 
 int kw_fs_mkdir(kw_fs_t *fs, const char *path)
 {
-    CHECK_FS(fs);
-    return map(lfs_mkdir(&fs->lfs, path));
-}
+    int r = lock_fs(fs);
 
-static void to_dirent(const struct lfs_info *in, kw_dirent_t *out)
+    return r ? r : leave(fs, lfs_mkdir(&fs->lfs, path));
+}
+KW_EXPORT(fs, kw_fs_mkdir);
+
+static void to_dirent(const struct lfs_info *in, kw_fs_dirent_t *out)
 {
     strncpy(out->name, in->name, LFS_NAME_MAX);
     out->name[LFS_NAME_MAX] = 0;
@@ -188,76 +367,148 @@ static void to_dirent(const struct lfs_info *in, kw_dirent_t *out)
     out->is_dir = in->type == LFS_TYPE_DIR;
 }
 
-int kw_fs_stat(kw_fs_t *fs, const char *path, kw_dirent_t *out)
+int kw_fs_stat(kw_fs_t *fs, const char *path, kw_fs_dirent_t *out)
 {
     struct lfs_info info;
-    int r;
-    CHECK_FS(fs);
-    r = lfs_stat(&fs->lfs, path, &info);
+    int r = lock_fs(fs);
+
+    if (r)
+        return r;
+    r = leave(fs, lfs_stat(&fs->lfs, path, &info));
     if (!r && out)
         to_dirent(&info, out);
-    return map(r);
+    return r;
 }
+KW_EXPORT(fs, kw_fs_stat);
 
 int kw_fs_opendir(kw_fs_t *fs, kw_dir_t *dir, const char *path)
 {
-    CHECK_FS(fs);
-    dir->fs = fs;
-    return map(lfs_dir_open(&fs->lfs, &dir->d, path));
-}
+    kw_dir_t *d;
+    int r;
 
-int kw_fs_readdir(kw_dir_t *dir, kw_dirent_t *out)
-{
-    struct lfs_info info;
-    for (;;) {
-        int r = lfs_dir_read(&dir->fs->lfs, &dir->d, &info);
-        if (r <= 0)
-            return map(r);
-        if (strcmp(info.name, ".") == 0 || strcmp(info.name, "..") == 0)
-            continue;
-        to_dirent(&info, out);
-        return 1;
+    dir->fs = fs;                   /* as in kw_fs_open() */
+    r = lock_fs(fs);
+    if (r)
+        return r;
+    for (d = fs->dirs; d; d = d->next)
+        if (d == dir) {
+            (void)kw_mutex_unlock(&fs->lock);
+            return KW_EBUSY;
+        }
+    r = lfs_dir_open(&fs->lfs, &dir->d, path);
+    dir->open = r == 0;
+    if (!r) {
+        dir->next = fs->dirs;
+        fs->dirs = dir;
     }
+    return leave(fs, r);
 }
+KW_EXPORT(fs, kw_fs_opendir);
 
-int kw_fs_closedir(kw_dir_t *dir) { return map(lfs_dir_close(&dir->fs->lfs, &dir->d)); }
+int kw_fs_readdir(kw_dir_t *dir, kw_fs_dirent_t *out)
+{
+    kw_fs_t *fs = dir->fs;
+    struct lfs_info info;
+    int r = lock_open(fs, &dir->open);
+
+    if (r)
+        return r;
+    do
+        r = lfs_dir_read(&fs->lfs, &dir->d, &info);
+    while (r > 0 && (strcmp(info.name, ".") == 0 || strcmp(info.name, "..") == 0));
+    r = leave(fs, r);
+    if (r > 0)
+        to_dirent(&info, out);
+    return r;
+}
+KW_EXPORT(fs, kw_fs_readdir);
+
+int kw_fs_closedir(kw_dir_t *dir)
+{
+    kw_fs_t *fs = dir->fs;
+    int r = lock_open(fs, &dir->open);
+
+    return r ? r : leave(fs, close_dir(fs, dir));
+}
+KW_EXPORT(fs, kw_fs_closedir);
 
 int kw_fs_usage(kw_fs_t *fs, uint32_t *used_blocks, uint32_t *total_blocks)
 {
-    lfs_ssize_t used;
-    CHECK_FS(fs);
-    used = lfs_fs_size(&fs->lfs);
-    if (used < 0)
-        return map((int)used);
+    uint32_t total;
+    int r = lock_fs(fs);
+
+    if (r)
+        return r;
+    total = fs->cfg.block_count;
+    r = leave(fs, (int)lfs_fs_size(&fs->lfs));
+    if (r < 0)
+        return r;
     if (used_blocks)
-        *used_blocks = (uint32_t)used;
+        *used_blocks = (uint32_t)r;
     if (total_blocks)
-        *total_blocks = fs->dev->block_count;
+        *total_blocks = total;
     return KW_OK;
+}
+KW_EXPORT(fs, kw_fs_usage);
+
+/* ---- the end of a module ----------------------------------------------- */
+uint32_t kw_fs_purge(uintptr_t lo, uintptr_t hi)
+{
+    kw_fs_t *fs;
+    uint32_t count = 0;
+
+    if (kw_mutex_lock(&mounts_lock, KW_FOREVER) != KW_OK)
+        return 0;
+    for (fs = mounts; fs; fs = fs->next) {
+        kw_file_t *f, *next_file;
+        kw_dir_t *d, *next_dir;
+
+        if (lock_fs(fs) != KW_OK)
+            continue;
+        for (f = fs->files; f; f = next_file) {
+            next_file = f->next;
+            if ((uintptr_t)f >= lo && (uintptr_t)f < hi) {
+                (void)close_file(fs, f);    /* an error of the device: the file is closed all the same */
+                count++;
+            }
+        }
+        for (d = fs->dirs; d; d = next_dir) {
+            next_dir = d->next;
+            if ((uintptr_t)d >= lo && (uintptr_t)d < hi) {
+                (void)close_dir(fs, d);
+                count++;
+            }
+        }
+        (void)kw_mutex_unlock(&fs->lock);
+    }
+    (void)kw_mutex_unlock(&mounts_lock);
+    return count;
 }
 
 /* ---- whole-file helpers ------------------------------------------------ */
 int kw_fs_read_file(kw_fs_t *fs, const char *path, void *buf, uint32_t max)
 {
     kw_file_t f;
-    int r = kw_fs_open(fs, &f, path, KW_O_RDONLY), c;
+    int r = kw_fs_open(fs, &f, path, KW_FS_O_RDONLY), c;
     if (r)
         return r;
     r = kw_fs_read(&f, buf, max);
     c = kw_fs_close(&f);
     return r < 0 ? r : (c ? c : r);
 }
+KW_EXPORT(fs, kw_fs_read_file);
 
 int kw_fs_write_file(kw_fs_t *fs, const char *path, const void *buf, uint32_t size)
 {
     kw_file_t f;
-    int r = kw_fs_open(fs, &f, path, KW_O_WRONLY | KW_O_CREAT | KW_O_TRUNC), c;
+    int r = kw_fs_open(fs, &f, path, KW_FS_O_WRONLY | KW_FS_O_CREAT | KW_FS_O_TRUNC), c;
     if (r)
         return r;
     r = kw_fs_write(&f, buf, size);
     c = kw_fs_close(&f);            /* the new content becomes visible here */
     return r < 0 ? r : (c ? c : KW_OK);
 }
+KW_EXPORT(fs, kw_fs_write_file);
 
 /* ---- SPI NOR flash ----------------------------------------------------- */
 #define NOR_WREN        0x06u   /* write enable */

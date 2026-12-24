@@ -4,10 +4,12 @@
 
 - [필요한 도구](#필요한-도구)
 - [빌드 트리와 보드](#빌드-트리와-보드)
+- [kw 명령](#kw-명령)
 - [타깃](#타깃)
 - [테스트 골라 돌리기](#테스트-골라-돌리기)
 - [설정](#설정)
 - [결과 파일과 검사](#결과-파일과-검사)
+- [부팅용 이미지 파일](#부팅용-이미지-파일)
 - [크기 보고서와 한도](#크기-보고서와-한도)
 - [이미지, 컴포넌트, 테스트 추가하기](#이미지-컴포넌트-테스트-추가하기)
 - [파생 칩과 보드](#파생-칩과-보드)
@@ -66,8 +68,35 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `KW_ALLOW_PLACEHOLDER` | `ON` | `OFF`면 임시 보드를 거부 |
 | `KW_CFG_<X>`, `<이미지>_KW_CFG_<X>` | 없음 | 설정 옵션 |
 | `CMAKE_C_FLAGS` | 없음 | C와 어셈블리에 더할 플래그. 옵션(`KW_CFG_`)은 안 된다 |
-| `KW_CROSS_BOARD` | `ref_m3` | 호스트 트리: `arm`, `modules`, `test-modules-unicorn`의 보드 |
+| `KW_CROSS_BOARD` | `ref_m3` | 호스트 트리: `arm`, `modules`, `test-modules-unicorn`, `export-report`의 보드 |
 | `KW_TEST_LOCK` | 없음 | 호스트 트리: 테스트를 하나씩 돌리는 데 쓰는 잠금 파일 |
+
+## kw 명령
+
+`scripts/kw`는 이 문서의 명령들을 대신 쳐 주는 얇은 앞단이다. `cmake`, `ctest`, `kwbuild.py` 같은 명령줄을 만들어 `kw: $ <명령>`으로 보여 주고 실행한다. 나온 줄을 그대로 붙여 넣어도 같은 일을 한다. `-n`은 보여 주기만 한다.
+
+```sh
+python3 scripts/kw doctor                   # 이 컴퓨터에 있는 도구, 빌드할 수 있는 보드
+python3 scripts/kw list boards --tree       # 보드와 파생 보드
+python3 scripts/kw build ref_m3 -t smp_demo
+python3 scripts/kw show board ref_m3_s      # 모든 설정과 사실, 그리고 그 값을 적은 파일
+python3 scripts/kw diff board ref_m3_s ref_m3
+python3 scripts/kw affected soc/kwref_arm/kw_soc.h
+python3 scripts/kw test -R '^crc[.]'        # 고른 테스트만 빌드하고 실행
+```
+
+모든 명령과 인자는 [COMMANDS.md](COMMANDS.md)에 있다. 이 문서는 명령 표에서 만든다(`kw doc`). 명령 표에는 있지만 아직 이 트리에 없는 기능은 그렇다고 알리고 종료 상태 2로 끝난다.
+
+`run`, `flash`, `debug`, `console`은 보드의 `board.cmake`가 정한 명령을 실행한다. 정하지 않은 보드에서는 종료 상태 2로 끝난다. 이 트리에는 실제 프로브의 값이 없다. 파생 보드는 값마다 물려받고, 빈 값 `""`으로 지운다.
+
+```cmake
+set(KW_RUNNER_FLASH   "<프로그램과 인자> {img}")
+set(KW_RUNNER_DEBUG   "<프로그램과 인자> {elf}")
+set(KW_RUNNER_CONSOLE "<프로그램과 인자> {port} {baud}")
+set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 scripts/kwemu
+```
+
+쓸 수 있는 자리 표시: `{elf} {bin} {img} {map} {dt} {image} {board} {build} {root} {port} {baud} {python}`. 다른 이름은 오류다. 셸처럼 낱말로 나누지만 셸을 거치지 않는다. 따옴표 안에 문자열 하나로 적고 `${...}`는 쓰지 않는다.
 
 ## 타깃
 
@@ -79,13 +108,14 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `check` | 호스트 테스트를 빌드하고 하나씩 실행 |
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어(UP), 소프트웨어 락, 락 IP |
 | `check-tools` | Python 도구, 소스 규칙, 테스트 목록, 빌드 시스템의 테스트 |
-| `check-emu` | 시뮬레이터의 자체 테스트와 드라이버 코어 시험(`emu.drv_core`), 그다음 `emu_m0`과 파생 보드의 `check-emu` |
+| `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 문자열 서식 시험(`emu.fmt`), 그다음 `emu_m0`과 파생 보드의 `check-emu` |
 | `arm`, `modules` | `KW_CROSS_BOARD`의 이미지 전체와 크기 표, 예제 모듈 |
 | `test-modules-unicorn` | 예제 모듈을 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |
+| `export-report` | `KW_CROSS_BOARD`의 `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트 |
 | `boards` | `sim`과, `board.cmake`에 `KW_BOARD_NOT_IN_ALL`이 있는 보드를 뺀 모든 보드. 하나가 실패해도 끝까지 간다 |
 | `size-report` | 모든 보드를 빌드하고 크기 표 출력 |
 | `check-all` | 모든 CTest 테스트, `check-emu`, 모든 보드, 크기 표. 처음 실패에서 멈춘다 |
-| `doc-options`, `doc-sizes` | `doc/OPTIONS.md`, `doc/SIZES.md`를 다시 만든다 |
+| `doc-options`, `doc-sizes` | `doc/OPTIONS.md`, `doc/SIZES.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
 
 보드 트리:
 
@@ -93,7 +123,9 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 |------|---------|
 | `all` | 이미지(검사 포함), 모듈, 컴파일만 하는 설정 묶음(`chk_*`) |
 | `<이미지>` | 이미지 하나와 그 검사 |
-| `size-report` | 이 보드의 크기 표 |
+| `size-report` | 이 보드의 크기 표와, `EXPORTS`가 있는 이미지의 내보내기 표 |
+| `export-report` | `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트. 모듈만을 위해 남은 코드의 크기는 빈 표로 한 번 더 링크해서 잰다 |
+| `<이미지>.sdk` | 모듈을 만드는 데 필요한 모든 것 (`EXPORTS`가 있는 이미지) |
 | `modules`, `test-modules-unicorn` | `modhost`를 빌드하는 보드에만 있다 |
 | `check-emu` | `emu_m0`과 파생 보드에만 있다. 시험 펌웨어를 시뮬레이터에서 실행 |
 
@@ -117,7 +149,7 @@ ctest --test-dir build/host-make -R '^sched\.c04$'
 ctest --test-dir build/host-make -L '^cores-01$' -LE '^tickless$'
 ```
 
-테스트 이름은 `<영역>.<변형>`이다. 영역은 `kernel ipc sched fs fw module shell`과 드라이버의 `drivers_<이름>`, 변형은 `c01 c02 c04 c16 c01t c04t c16t`다(코어 수, `t`는 틱리스). 레이블은 `area-<영역>`, `cores-<두 자리>`, `tickless`다. 도구와 디바이스트리(`dt.*`) 테스트는 레이블 `tool`, 시뮬레이터 자체 테스트는 `emu-self`, 시뮬레이터에서 도는 시험 펌웨어는 `emu`다. `ctest`는 빌드하지 않으므로 먼저 빌드한다.
+테스트 이름은 `<영역>.<변형>`이다. 영역은 `kernel ipc sched fs fw module shell fmt`과 드라이버의 `drivers_<이름>`, 변형은 `c01 c02 c04 c16 c01t c04t c16t`다(코어 수, `t`는 틱리스). 레이블은 `area-<영역>`, `cores-<두 자리>`, `tickless`다. 도구와 디바이스트리(`dt.*`) 테스트는 레이블 `tool`, 시뮬레이터 자체 테스트는 `emu-self`, 시뮬레이터에서 도는 시험 펌웨어는 `emu`다. `ctest`는 빌드하지 않으므로 먼저 빌드한다.
 
 호스트 테스트는 시간에 민감해서 `ctest -j`를 주어도 사용자마다 한 번에 하나만 돈다. 다른 빌드 트리에서 도는 테스트와도 서로 기다린다. 시간 한도는 150초이고 CPU를 쓴 시간만 센다. 멈춰 있던 시간을 뺀 전체 시간의 한도는 그 네 배다(`scripts/kwtest.py`).
 
@@ -177,11 +209,13 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 | 파일 | 내용 |
 |------|------|
 | `<이미지>.elf`, `.map` | 링크 결과 |
-| `<이미지>.bin` | 저장 장치에 쓸 이미지. **세 검사를 모두 통과해야 생긴다** |
+| `<이미지>.bin` | 코드 RAM에 올라갈 바이트 그대로. **세 검사를 모두 통과해야 생긴다** |
+| `<이미지>.img` | 저장 장치에 쓸 파일: `.bin`의 내용 앞에 헤더가 있다. 아래 [부팅용 이미지 파일](#부팅용-이미지-파일) |
 | `size.json` | 크기 검사 결과 (`kwsize.py`) |
 | `lint.txt` | 명령어 검사 결과 (`kwlint.py`) |
 | `map.ok` | 링커가 버린 섹션 검사 결과 (`kwcheck.py`) |
 | `kw_autoconf.h` | 이미지의 설정. 값마다 정한 파일이 적혀 있다 |
+| `exports.json`, `kw_exports.c`, `sdk/` | `EXPORTS`가 있을 때: 내보낼 수 있는 모든 이름, 링크되는 표, 모듈 SDK |
 | `cflags.txt` | 컴파일 플래그 전체 |
 | `image.ld` | 이 이미지의 링커 스크립트 (`arch/common/image.ld.in`에서 만든다) |
 
@@ -192,6 +226,43 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 | 버린 섹션 | 철자가 틀린 `.kw_*` 섹션, 링커가 버린 `KW_USED` 객체 |
 
 `modhost`는 아직 이 방식이 아니다. 자기 링커 스크립트로 링크하며 크기 한도와 검사가 없고, 크기 표에도 나오지 않는다. 결과는 `samples/modhost/modhost.elf`, 모듈은 `samples/modules/*.kwm`이다.
+
+## 부팅용 이미지 파일
+
+`<이미지>.img`는 ROM이나 BL1이 읽어서 시작하고, 업데이트가 저장 장치에 쓰는 파일이다. 헤더에 버전, CPU 종류, 올라갈 주소, 돌아도 되는 칩과 보드, CRC가 들어 있다. `scripts/kwimg.py`가 만들고 검사한다. 이 스크립트는 펌웨어 이미지만 다룬다. CRC는 깨진 파일만 찾아낸다. 누가 만들었는지는 확인하지 않는다.
+
+```sh
+python3 scripts/kwimg.py info build/ref_m3-make/images/smp_demo/smp_demo.img
+python3 scripts/kwimg.py verify build/ref_m3-make/images/smp_demo/smp_demo.img --chip 0x4B70 --board 0x0011 --rom 1
+```
+
+`info`는 헤더를 보여 준다. `verify`는 그 칩과 보드의 로더가 이 파일을 시작할지 알려 준다. 시작하지 않으면 거부 코드와 이유가 나오고 종료 상태가 1이다. 옵션을 주지 않아 확인하지 못한 항목은 `not checked`로 나온다.
+
+| 헤더에 들어가는 값 | 적는 곳 |
+|--------------------|---------|
+| 버전 | `KW_CFG_BOOT_VERSION`. 0이면 `.img`를 만들지 않는다. 이 트리의 보드는 모두 1이다. 배포할 때 `-DKW_CFG_BOOT_VERSION=<번호>`로 주고, 새 배포일수록 크게 한다 |
+| 칩 번호 | `soc.cmake`의 `KW_BOARD_BOOT_CHIP_ID` |
+| 보드 번호 | `board.cmake`의 `KW_BOARD_BOOT_BOARD_ID`. 0이면 그 칩의 모든 보드 |
+| 함께 돌 수 있는 다른 칩과 보드 | `board.cmake`의 `KW_BOARD_BOOT_ALSO`. `<칩>:<보드>`의 목록, 모두 합쳐 여덟 개까지 |
+| 필요한 BL1과 ROM의 버전, 되돌리기 방지 단계 | `KW_CFG_BOOT_MIN_BL1`, `KW_CFG_BOOT_MIN_ROM`, `KW_CFG_BOOT_ROLLBACK_LEVEL` |
+
+지금 있는 칩과 보드의 번호는 모두 임시 값이다. 서명 방식은 아직 정하지 않았고 자리만 있다. 같은 인자로 두 번 부른다. 첫 번째는 서명할 바이트를 파일로 쓰고, 두 번째는 서명 블록을 넣는다. 블록은 방식 번호 2바이트(0은 안 된다), 데이터 길이 2바이트, 데이터 순서다.
+
+```sh
+FW=build/ref_m3-make/images/smp_demo/smp_demo.elf
+ARGS="--version 2 --cpu cortex-m3 --id 0x4B70:0x0011 --code-ram 0x10000000:0x20000 --loader-size 0x4000"
+python3 scripts/kwimg.py pack $FW -o build/signed.img $ARGS --sig-size 68 --to-sign build/to-sign.bin
+python3 -c "import sys; sys.stdout.buffer.write(b'\x01\x80\x40\x00' + bytes(64))" > build/sig.bin
+python3 scripts/kwimg.py pack $FW -o build/signed.img $ARGS --sig build/sig.bin
+```
+
+셋째 줄은 서명 도구 자리에 있는 예다. 0만 64바이트 쓴다. zsh에서는 `$ARGS` 대신 `${=ARGS}`로 적는다.
+
+`kwimg.py medium`은 공장에서 쓸 파일을 만든다. 펌웨어 슬롯 3과 4만 담고, 파일마다 쓸 주소를 출력한다.
+
+```sh
+python3 scripts/kwimg.py medium --layout 3 -o build/nor.bin --slot 3=build/ref_m3-make/images/smp_demo/smp_demo.img
+```
 
 ## 크기 보고서와 한도
 
@@ -245,7 +316,7 @@ kw_add_image(hello
 kw_component(ring SOURCES ring.c INCLUDES include)
 ```
 
-지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board libc crc`다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `libc`와 `crc`는 커널 없이도 링크된다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
+지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board libc libgcc crc fmt`다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
 
 ```cmake
 # tests/subsys/ring/CMakeLists.txt
@@ -257,13 +328,57 @@ kw_add_host_test(ring SOURCES test_ring.c VARIANTS c01 c04
 
 일부러 결함을 심은 테스트에는 `EXPECT FAIL`이나 `EXPECT TIMEOUT`을 준다. `FAIL`은 테스트가 실패한 검사를 알리고 스스로 끝나야 통과이고, `TIMEOUT`은 시간 한도에 걸려야 통과다. 충돌로 죽거나 그냥 통과하면 실패다. 결함은 `DEFINES <매크로>`로 심는다. 이 매크로는 그 실행 파일의 모든 소스에 들어간다. `NO_HARNESS`는 테스트가 `main()`을 직접 가질 때 쓴다. 두 인자 모두 `COMPONENTS`가 있어야 한다.
 
+## 모듈에 함수를 내보내기
+
+동적 모듈은 펌웨어의 함수를 이름으로 부른다. 부를 수 있는 이름은 함수 옆의 한 줄이 정한다. 줄은 코드도 데이터도 만들지 않는다.
+
+```c
+#include "kw/kw_export.h"
+
+KW_EXPORT_HEADER(app, "sensor.h");      /* 선언이 있는 헤더: 묶음마다 한 번 */
+
+int sensor_read(int channel)
+{
+    ...
+}
+KW_EXPORT(app, sensor_read);
+```
+
+첫 인자는 묶음이다. 목록과 줄의 종류는 `include/kw/kw_export.h`에 있고, 응용의 함수는 `app`이다. 줄은 함수 바로 뒤나 파일 끝의 묶음에, 함수와 같은 `#if` 안에 둔다. 헤더와 드라이버 소스에는 둘 수 없다.
+
+이미지는 묶음을 고른다.
+
+```cmake
+kw_add_image(host COMPONENTS ... SOURCES main.c EXPORTS ALL)                   # 아직 모르는 모듈도 받는다
+kw_add_image(product COMPONENTS ... SOURCES main.c EXPORTS ALL EXPORTS_FOR sensor_drv logger)
+
+kw_add_module(sensor_drv FIRMWARE product SOURCES sensor_drv.c)
+kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
+```
+
+- `ALL`은 이미지에 코드가 있는 모든 묶음이다. 64비트 나눗셈(`libgcc64`, `libgcc64s`)만은 커서 이름을 함께 적어야 한다. 묶음 이름을 나열하면 그 묶음만 싣는다.
+- `EXPORTS_FOR`는 적은 모듈이 실제로 쓰는 이름만 표에 넣는다. 다른 모듈은 `KW_ENOSYM`으로 거절되고, 아무도 쓰지 않는 함수는 이미지에서 빠진다.
+- `build/<트리>/images/<이미지>/sdk/`를 복사하면 이 트리 없이도 모듈을 빌드한다(`include(sdk/module.cmake)`, `kw_add_module(... SDK sdk ...)`).
+
+모듈 파일은 이름 대신 키를 갖는다. 키는 이름, 함수의 선언, 선언이 쓰는 구조체로 만든 해시다. 그래서 펌웨어를 다시 빌드해도 모듈 파일은 그대로 쓰고, 선언이나 구조체가 바뀐 함수를 쓰는 모듈만 거절된다. 출시한 펌웨어의 키를 `boards/<보드>/abi/<이미지>.keys`에 넣어 두면, 나가 있는 모듈을 깨뜨리는 변경에서 빌드가 멈춘다.
+
+도구가 알려 주는 것:
+
+| 메시지 | 할 일 |
+|--------|-------|
+| `abi-link: T` | 내보낸 함수가 받는 구조체 안에 `T`를 가리키는 포인터가 있다. 모듈이 `T`를 읽거나 채우면 그 줄에 `uses=T`를, 아니면 `KW_EXPORT_RULE(묶음, "nofollow T")`를 적는다 |
+| `abi-blind: T` | `T`에 공용체나 비트 필드가 있어 키가 배치를 보지 못한다. 바꿀 때 `v=`를 올린다 |
+| `write all const rules of a group into one file` | 한 묶음의 `const` 줄은 한 파일에 모은다. 키가 소스 순서에 달리지 않게 하기 위해서다 |
+
+예제 모듈(`samples/modules`)은 아직 옛 파일 형식(`kw_add_module_v1()`, `kwmod_v1.py`)을 쓴다. 로더가 새 형식을 읽게 되면 옮긴다.
+
 ## 파생 칩과 보드
 
 파생은 **차이만** 적는다. `soc.cmake`는 `KW_SOC_BASE`로, `board.cmake`는 `KW_BOARD_BASE`로 바탕을 하나 가리킨다. 없는 파일과 변수는 바탕에서 온다. 사슬은 이름 넷까지다.
 
 | 파일 | 규칙 |
 |------|------|
-| `soc.cmake`, `board.cmake` | 변수마다 파생 쪽이 이긴다. `KW_SOC_CONFIG`와 `KW_BOARD_CONFIG`에는 다른 옵션만 적는다 |
+| `soc.cmake`, `board.cmake` | 변수마다 파생 쪽이 이긴다. `KW_SOC_CONFIG`와 `KW_BOARD_CONFIG`에는 다른 옵션만 적는다. 새 칩과 새 보드는 자기 번호(`KW_BOARD_BOOT_CHIP_ID`, `KW_BOARD_BOOT_BOARD_ID`)를 적는다. 적지 않으면 바탕의 번호가 `.img`에 들어간다. 어느 파일의 번호인지는 구성할 때 한 줄로 나온다 |
 | `kw_soc.h`, 칩과 보드 디렉터리의 다른 헤더 | 파생 쪽 파일을 쓴다. 하위 디렉터리의 헤더도 같다(`<clk/clk.h>`). `#include <바탕/kw_soc.h>` 뒤에 `#undef`, `#define`으로 고친다 |
 | `soc.c`, `board.c`, 그 밖의 `*.c`, `*.S` | 파일 이름마다 파생 쪽이 이긴다 |
 | `budgets.conf` | 모두 읽고, 항목마다 파생 쪽이 이긴다 |
@@ -282,6 +397,7 @@ kw_add_host_test(ring SOURCES test_ring.c VARIANTS c01 c04
 mkdir -p ../my-chips/soc/mychip ../my-chips/boards/myboard
 cat > ../my-chips/soc/mychip/soc.cmake <<'EOF'
 set(KW_SOC_BASE kwref_arm)
+set(KW_BOARD_BOOT_CHIP_ID 0x4B74)
 EOF
 cat > ../my-chips/soc/mychip/soc.dtsi <<'EOF'
 #include <kwref_arm/soc.dtsi>
@@ -305,6 +421,7 @@ cat > ../my-chips/boards/myboard/board.cmake <<'EOF'
 set(KW_BOARD_BASE   ref_m3)
 set(KW_SOC          mychip)
 set(KW_BOARD_CONFIG KW_CFG_NUM_CORES=2)
+set(KW_BOARD_BOOT_BOARD_ID 0x0020)
 EOF
 echo 'image:* load=81920' > ../my-chips/boards/myboard/budgets.conf
 python3 scripts/kwbuild.py --root ../my-chips --boards myboard
@@ -337,6 +454,7 @@ cmake --build build/myboard --target smp_demo
 | `no board.dts in ...` | 보드나 바탕 보드에 `board.dts`가 없다 |
 | `larger than the number of cpu nodes` | `KW_CFG_NUM_CORES`가 디바이스트리의 코어 수보다 크다 |
 | `KW_NOT_BUILT: no arm-none-eabi-gcc` | 툴체인을 설치하거나 `KW_CROSS_COMPILE`을 준다 |
+| `KW_CFG_BOOT_VERSION asks for an image file, but no file of ... sets KW_BOARD_BOOT_...` | 칩이나 보드에 번호가 없다. `soc.cmake`나 `board.cmake`에 적거나 `KW_CFG_BOOT_VERSION=0`으로 `.img`를 만들지 않는다 |
 | `load is ... bytes, budget ...` | 한도를 넘었다. 옆에 한도를 적은 파일과 줄이 나온다. 줄이거나 한도를 올린다 |
 | `unplaced orphan section` | `image.ld.in`에 없는 섹션 이름을 썼다 |
 | `attempt to store non-zero value in section '.kw_noinit'` | `KW_NOINIT`, `KW_ARCH_SHARED_DATA` 변수에 초기값을 주었다. 아무도 그 값을 넣지 않으므로 코드에서 넣는다 |

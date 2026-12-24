@@ -1,1 +1,9 @@
 # old identifier<TAB>new identifier, whole words, applied to the baseline conditions
+file_user	holder
+KW_O_RDONLY	KW_FS_O_RDONLY
+KW_O_WRONLY	KW_FS_O_WRONLY
+KW_O_CREAT	KW_FS_O_CREAT
+KW_O_EXCL	KW_FS_O_EXCL
+KW_O_APPEND	KW_FS_O_APPEND
+KW_SEEK_SET	KW_FS_SEEK_SET
+KW_SEEK_END	KW_FS_SEEK_END

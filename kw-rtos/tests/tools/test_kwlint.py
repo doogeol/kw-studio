@@ -237,6 +237,37 @@ class Lint(ToolTest):
         # plain nm sees only a marker in an LTO object
         self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', nm=os.path.join(os.path.dirname(GCC), 'arm-none-eabi-nm'))), 2, 'give the gcc-nm')
 
+    def test_functions_that_only_call(self):
+        allow = self.write('allow.txt', '# names\n\nlayer    # the reason\n')
+        bl, blx, end = [0xF000, 0xF800], [0x4798], [0xBD10]                         # bl .+4; blx r3; pop {r4, pc}
+
+        def elf(words, name='f', size=None, marks=()):
+            body = b''.join(struct.pack('<H', w) for w in [*words, 0xBF00, 0xBF00])
+            return build([('.text', 1, A | X, 0x1000, 0x1000, body)], [('$t', 0x1000, 0, 0, '.text'), *marks, (
+                name, 0x1001, 2 * len(words) if size is None else size, 0x02, '.text')])
+
+        for words, want in (([0xB510, *bl, *end], 'function of 8 bytes'), ([0xB510, 0x4B01, *blx, *end], 'function of 8 bytes'),
+                            ([0xB510, 0x2101, *bl, 0x2000, *end], 'function of 12 bytes'), ([0xB510, 0x2101, *bl, 0x2000, 0x3001, *end], None),
+                            ([0x2000, 0x4770], None), ([0xE7FE], None), ([*bl, *bl], 'function of 8 bytes')):       # a branch is no call
+            for name, there in (('f', want), ('layer', None), ('layer.lto_priv.0', None)):
+                with self.subTest(words=words, name=name):
+                    self.expect(self.lint(elf(words, name), '--thin', allow), 1 if there else 0,
+                                f'0x00001000 <{name}>: a {there} that only calls another one: make it inline' if there else '')
+        self.expect(self.lint(elf([0xB510, *bl, *end])), 0)                         # only on demand
+        literal = elf([0x4770, 0xBF00, 0x4798, 0x4798], marks=[('$d', 0x1004, 0, 0, '.text')])
+        self.expect(self.lint(literal, '--thin', allow), 0)                         # an address that looks like BLX
+        self.expect(self.lint(elf([0xB510, *bl, *end]), '--thin', self.path('none')), 2, 'none')
+
+    @unittest.skipUnless(GCC, 'needs arm-none-eabi-gcc')
+    def test_layers_of_the_compiler(self):
+        text = 'int g(int a);\nint layer(int a);\nint layer(int a) { return g(a); }\n' \
+            'int work(int a, int b);\nint work(int a, int b) { return g(a + 1) * g(b) + a; }\n'
+        self.compile('x.o', text)
+        with open(self.path('x.o'), 'rb') as f:
+            data = f.read()
+        self.expect(self.lint(data, '--thin', self.write('no.txt', '')), 1, '<layer>: a function of 8 bytes that only calls another one')
+        self.expect(self.lint(data, '--thin', self.write('no.txt', 'layer\n')), 0)
+
     def test_damaged_files(self):
         """One wrong byte or a cut anywhere: status 0, 1 or 2, never an exception."""
         rng, good = random.Random(1), code([0xBF00, 0xF000, 0xF800, 0x4770], symbols=[('$d', 0x1006, 0, 0, '.text')])
@@ -244,7 +275,7 @@ class Lint(ToolTest):
             bad = bytearray(good)
             bad[rng.choice((rng.randrange(52), rng.randrange(len(bad))))] = rng.choice((0, 1, 255, rng.randrange(256)))
             self.write('x.elf', bytes(bad[:rng.choice((len(bad), len(bad), rng.randrange(len(bad))))]))
-            self.assertIn(self.run_in_process(kwlint, self.path('x.elf'), '--isa', 'v6m', '--cpu', 'cortex-m0'), (0, 1, 2))
+            self.assertIn(self.run_in_process(kwlint, self.path('x.elf'), '--isa', 'v6m', '--cpu', 'cortex-m0', '--thin', self.write('no.txt', '')), (0, 1, 2))
 
 
 if __name__ == '__main__':

@@ -1,0 +1,10 @@
+/*
+ * What a board that is derived from the base states: a second port, of another kind. Nothing else differs.
+ */
+/ {
+	aliases { port1 = &p1; };
+};
+
+&bus {
+	p1: port1 { compatible = "kw,sim-port-far"; kw,number = <5>; interrupts = <9 1>; };
+};

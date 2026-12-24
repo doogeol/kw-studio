@@ -1,1 +1,47 @@
 # condition<TAB>reason, one line per removed CHECK of the baseline
+# the driver model without file calls, ioctl numbers and init() of a driver
+KW_IOC_DIR(KW_IOWR('U', 7, uint32_t)) == 3 && KW_IOC_SIZE(KW_IOWR('U', 7, uint32_t)) == 4 && KW_IOC_GROUP(KW_IOWR('U', 7, uint32_t)) == 'U' && KW_IOC_NR(KW_IOWR('U', 7, uint32_t)) == 7	there are no ioctl numbers any more
+cons_inits == 1 && aon_probed == 1	struct kw_driver has no init(): nothing runs once per driver; a failing probe() is tested
+kw_dev_close(&f) == KW_EINVAL && kw_dev_open(&kw_dev_rt1, &f, 0) == KW_ENODEV	there is no open file whose fields could be wrong; references: refs 1 after kw_dev_get(), 0 after kw_dev_put(), KW_ENODEV for rt1
+kw_dev_close(&f) == KW_OK && kw_dev_aon.state->refs == 0	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
+kw_dev_close(&f) == KW_OK && kw_dev_rt0.state->refs == 0 && kw_dev_read(&f, back, 8) == KW_EINVAL	there is no open file whose fields could be wrong; references: refs 1 after kw_dev_get(), 0 after kw_dev_put(), KW_ENODEV for rt1
+kw_dev_close(&g) == KW_OK && kw_dev_get(&kw_dev_dyn0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
+kw_dev_dyn0.drv == NULL && kw_dev_dyn2.drv == NULL && kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND	struct kw_driver has no init(): nothing runs once per driver; a failing probe() is tested
+kw_dev_init(1) == 1 && cons_inits == 1 && cons_probed == 0 && aon_probed == 0	struct kw_driver has no init(): nothing runs once per driver; a failing probe() is tested
+kw_dev_ioctl(&f, KW_IO('t', 1), NULL) == KW_ENOTSUP	no ioctl; an operation that the driver does not have: kw_test_put(&kw_dev_dyn0, words, 2) == KW_ENOTSUP
+kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_is_ready(&kw_dev_dyn1) && kw_dev_is_ready(&kw_dev_dyn2) && rtmod_exits == 0	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_dev_is_ready(&kw_dev_tab0) && kw_dev_open(&kw_dev_aon, &f, 0) == KW_ENODEV	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
+kw_dev_open(&kw_dev_aon, &f, 0) == KW_ENOMEM && f.dev == NULL && kw_dev_aon.state->refs == 0	there is no open file whose fields could be wrong; references: refs 1 after kw_dev_get(), 0 after kw_dev_put(), KW_ENODEV for rt1
+kw_dev_open(&kw_dev_aon, &f, 0x1234u) == KW_OK && f.pos == 0 && f.priv == NULL && f.flags == 0x1234u	there is no open file whose fields could be wrong; references: refs 1 after kw_dev_get(), 0 after kw_dev_put(), KW_ENODEV for rt1
+kw_dev_open(&kw_dev_dyn0, &g, 0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
+kw_dev_open(&kw_dev_dyn2, &f, 0) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_EBUSY	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
+kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
+kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK && kw_dev_rt0.state->refs == 1	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
+kw_dev_open(&kw_dev_rt1, &g, 0) == KW_ENODEV && g.dev == NULL && kw_dev_close(&g) == KW_EINVAL	there is no open file whose fields could be wrong; references: refs 1 after kw_dev_get(), 0 after kw_dev_put(), KW_ENODEV for rt1
+kw_dev_open(NULL, &f, 0) == KW_EINVAL && kw_dev_read(&f, NULL, 0) == KW_EINVAL && kw_dev_close(&f) == KW_EINVAL	no file calls; a board without devices refuses a reference: kw_dev_get(NULL) == KW_ENODEV
+kw_dev_open(NULL, &g, 0) == KW_EINVAL && g.dev == NULL && kw_dev_read(&g, &i, 4) == KW_EINVAL	there is no open file whose fields could be wrong; references: refs 1 after kw_dev_get(), 0 after kw_dev_put(), KW_ENODEV for rt1
+kw_dev_read(&f, back, 8) == KW_ENODEV && kw_dev_open(&kw_dev_rt0, &g, 0) == KW_ENODEV	a suspended device refuses a class call and a reference: kw_test_get(&kw_dev_rt0, back, 2) == KW_ENODEV, kw_dev_get(&kw_dev_rt0) == KW_ENODEV
+kw_dev_state(&kw_dev_aon) == KW_DEV_FAILED && kw_dev_error(&kw_dev_aon) == KW_EIO && kw_dev_is_ready(&kw_dev_rt2)	struct kw_driver has no init(): nothing runs once per driver; a failing probe() is tested
+kw_dev_state(&kw_dev_cons) == KW_DEV_FAILED && kw_dev_error(&kw_dev_cons) == KW_EIO	struct kw_driver has no init(): nothing runs once per driver; a failing probe() is tested
+kw_dev_write(&f, words, 4) == 4 && kw_dev_read(&f, back, 4) == 4 && kw_dev_close(&f) == KW_OK	the FIFO is reached by class operations now: kw_test_put(), kw_test_get(), with the same data and, over a suspend, with a reference held
+kw_dev_write(&f, words, 8) == 8 && kw_dev_read(&f, back, 8) == 8 && memcmp(words, back, 8) == 0	the FIFO is reached by class operations now: kw_test_put(), kw_test_get(), with the same data and, over a suspend, with a reference held
+kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL && rtmod_inits == 0	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_register(&image.mod, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_OK && rtmod_exits == 2	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "iprx") == 0	the letters i and x of init() and exit() are gone from the log; the rest is compared as before
+kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "iprx") == 0	the letters i and x of init() and exit() are gone from the log; the rest is compared as before
+kw_driver_register(&rtmod_drv, 0x12345678u) == KW_ENODEV && rtmod_inits == 0	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_inits == 2	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_inits == 3 && rtmod_exits == 2	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EIO && rtmod_inits == 1 && rtmod_exits == 1	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_ENOMEM && rtmod_inits == 1 && rtmod_exits == 0	struct kw_driver has no init(): nothing runs once per driver; a failing probe() is tested
+kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_inits == 3	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_inits == 3 && kw_dev_is_ready(&kw_dev_dyn2)	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "ipsurx") == 0 && look_wrong == 0	the letters i and x of init() and exit() are gone from the log; the rest is compared as before
+kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "urx") == 0 && look_running == 0 && look_wrong == 0	the letters i and x of init() and exit() are gone from the log; the rest is compared as before
+kw_driver_unregister(&rtmod_drv) == KW_OK && kw_dev_dyn0.drv == NULL && rtmod_exits == 2	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_unregister(&rtmod_drv) == KW_OK && rtmod_exits == 3	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_driver_unregister_range(lo, hi) == KW_OK && rtmod_exits == 1	no init() and exit() to count; the same case counts probe() (rtmod_probes) or asks waits(): api and drv are those of a device without a driver
+kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN0_IRQ	a driver without a handler cannot be bound to a device with a line any more (KW_EINVAL), so the dispatch does not ask; a line without a device is tested
+kw_irq_spurious == 2 && kw_irq_spurious_line == 200 && soc_irqs == 1	the dispatch is not called by hand for a device without a driver any more: its line is off (!line_is_on(KW_DT_DYN0_IRQ)); so one line less is counted
+kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && kw_dev_close(&f) == KW_OK	the same case with a reference instead of an open file: kw_dev_get(), kw_dev_put()
+ok == 254 && kw_dev_aon.state->refs == 255 && kw_dev_open(&kw_dev_aon, &g, 0) == KW_EBUSY && g.dev == NULL	the same with references only: ok == 255 && refs == 255, the next one KW_EBUSY

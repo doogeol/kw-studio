@@ -1,8 +1,10 @@
 /* The part of <string.h> that lib/libc/string.c implements, with the meaning the C standard gives it.
  *
  * Every function may be called from any context: threads, interrupts, start code before .data and .bss
- * are set up. None blocks, keeps state or checks its arguments. All work byte by byte, so nothing needs to
- * be aligned, and the time grows with the length. */
+ * are set up. None blocks, keeps state or checks its arguments, and the time grows with the length. Nothing needs
+ * to be aligned. memcpy(), memmove() and memset() move words where they can: two regions at the same place inside
+ * a word, best both at a multiple of 4, are copied three to four times as fast. In which order and how wide they
+ * access the memory is not defined, so they are not for device registers. */
 #ifndef KW_LIBC_STRING_H
 #define KW_LIBC_STRING_H
 

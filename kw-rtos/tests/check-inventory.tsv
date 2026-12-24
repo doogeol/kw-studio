@@ -472,3 +472,310 @@ test_sched.c	882	test_fault_report	strstr(fault_text, "stack overflow") && strst
 test_sched.c	890	test_fault_report	kw_fault_handle(&f, 0) == KW_FAULT_HALT && !f.recoverable
 test_sched.c	891	test_fault_report	strcmp(kw_fault_reason(&f), "division by zero") == 0
 test_sched.c	895	test_fault_report	strstr(fault_text, "UsageFault") && strstr(fault_text, "not recoverable")
+test_drv_core.c	186	world_reset	kw_sim_bus_map(&r0) == KW_OK && kw_sim_bus_map(&r1) == KW_OK && kw_sim_bus_map(&r2) == KW_OK
+test_drv_core.c	187	world_reset	kw_sim_bus_map(&rb) == KW_OK
+test_drv_core.c	188	world_reset	kw_sim_bus_map(&r3) == KW_OK && kw_sim_bus_map(&r4) == KW_OK && kw_sim_bus_map(&r5) == KW_OK
+test_drv_core.c	245	test_life	kw_sim_bus_map(&overlap) == KW_EEXIST && kw_sim_bus_map(&in_dma_window) == KW_EEXIST
+test_drv_core.c	248	test_life	kw_dev_init(0) == 0 && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_state(&kw_dev_rt1) == KW_DEV_UNBOUND
+test_drv_core.c	249	test_life	kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && rt0_data()->irqs == 1 && kw_stub_isr_count() == 0
+test_drv_core.c	250	test_life	kw_sim_time_us() >= 300 && kw_sim_time_us() < 400
+test_drv_core.c	252	test_life	kw_dev_init(1) == 0
+test_drv_core.c	253	test_life	kw_dev_state(&kw_dev_rt1) == KW_DEV_FAILED && kw_dev_error(&kw_dev_rt1) == KW_ENODEV
+test_drv_core.c	254	test_life	kw_dev_state(&kw_dev_cons) == KW_DEV_FAILED && kw_dev_error(&kw_dev_cons) == KW_ENODEV && cons_probed == 0
+test_drv_core.c	255	test_life	kw_dev_is_ready(&kw_dev_rt2) && kw_dev_is_ready(&kw_dev_aon) && aon_probed == 1 && kw_dev_is_ready(&kw_dev_tab0)
+test_drv_core.c	256	test_life	kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_dyn0.drv == NULL
+test_drv_core.c	257	test_life	kw_dev_init(1) == 0 && kw_sim_violations == 0
+test_drv_core.c	258	test_life	cons_inits == 1 && aon_probed == 1
+test_drv_core.c	261	test_life	kw_dev_find("rt0") == &kw_dev_rt0 && kw_dev_find("rt") == NULL && kw_dev_find("rt00") == NULL
+test_drv_core.c	262	test_life	kw_dev_find_class("rt0", KW_CLASS_TEST) == &kw_dev_rt0 && kw_dev_find_class("rt0", KW_CLASS_SERIAL) == NULL
+test_drv_core.c	263	test_life	KW_DT_CONSOLE == &kw_dev_rt0 && KW_DT_ALIAS_DYN0 == &kw_dev_dyn0
+test_drv_core.c	266	test_life	kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK && kw_dev_rt0.state->refs == 1
+test_drv_core.c	267	test_life	kw_dev_write(&f, words, 8) == 8 && kw_dev_read(&f, back, 8) == 8 && memcmp(words, back, 8) == 0
+test_drv_core.c	268	test_life	kw_dev_ioctl(&f, KW_IO('t', 1), NULL) == KW_ENOTSUP
+test_drv_core.c	269	test_life	kw_dev_close(&f) == KW_OK && kw_dev_rt0.state->refs == 0 && kw_dev_read(&f, back, 8) == KW_EINVAL
+test_drv_core.c	270	test_life	kw_dev_close(&f) == KW_EINVAL && kw_dev_open(&kw_dev_rt1, &f, 0) == KW_ENODEV
+test_drv_core.c	271	test_life	KW_IOC_DIR(KW_IOWR('U', 7, uint32_t)) == 3 && KW_IOC_SIZE(KW_IOWR('U', 7, uint32_t)) == 4 && KW_IOC_GROUP(KW_IOWR('U', 7, uint32_t)) == 'U' && KW_IOC_NR(KW_IOWR('U', 7, uint32_t)) == 7
+test_drv_core.c	277	test_life	kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && rt0_data()->irqs == 2 && kw_stub_isr_count() == isrs + 1
+test_drv_core.c	278	test_life	kw_sim_time_us() - t0 == 1000 && kw_drv_irq_missed == 0
+test_drv_core.c	282	test_life	kw_test_run(&kw_dev_rt0, 0, 1000) == KW_ETIMEOUT && kw_sim_time_us() - t0 >= 1000
+test_drv_core.c	284	test_life	rt0_data()->irqs == 2 && regtest_model_reg(&m0, RT_STATUS) == 0 && kw_sim_irq_level(KW_DT_RT0_IRQ) == 0
+test_drv_core.c	288	test_life	kw_test_run(&kw_dev_rt0, 0, 5000) == KW_OK && kw_drv_irq_missed == 1
+test_drv_core.c	289	test_life	kw_arch_irq_enable(KW_DT_RT0_IRQ, 1) == KW_OK
+test_drv_core.c	290	test_life	kw_test_run(&kw_dev_rt0, 0, 5000) == KW_OK && kw_drv_irq_missed == 1 && kw_sim_violations == 0
+test_drv_core.c	293	test_life	kw_dma_map(buf + 1, 64, KW_DMA_FROM_DEVICE, &bus) == KW_EINVAL && kw_dma_map(buf, 0, KW_DMA_FROM_DEVICE, &bus) == KW_EINVAL
+test_drv_core.c	294	test_life	kw_sim_violations == 0 && kw_sim_dma_live() == 0
+test_drv_core.c	296	test_life	kw_dma_map(buf, 64, KW_DMA_FROM_DEVICE, &bus) == KW_OK && (bus & (KW_DMA_ALIGN - 1u)) == 0 && kw_sim_dma_live() == 1
+test_drv_core.c	298	test_life	kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_RX, 10000) == KW_OK
+test_drv_core.c	299	test_life	buf[0] == 0xDD && buf[63] == 0xDD
+test_drv_core.c	301	test_life	buf[0] == 0x40 && buf[63] == 0x7F && kw_sim_violations == 0 && kw_sim_dma_live() == 0
+test_drv_core.c	306	test_life	kw_dma_map(buf, 64, KW_DMA_TO_DEVICE, &bus) == KW_OK
+test_drv_core.c	309	test_life	kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_TX, 10000) == KW_OK && kw_reg_read32(rt0_base() + RT_SUM) == sum
+test_drv_core.c	310	test_life	kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_RX, 10000) == KW_EIO
+test_drv_core.c	311	test_life	kw_sim_violations == 1 && kw_reg_read32(rt0_base() + RT_STATUS) == 0
+test_drv_core.c	313	test_life	kw_test_run(&kw_dev_rt0, RT_CTRL_DMA_TX, 10000) == KW_EIO
+test_drv_core.c	314	test_life	kw_sim_violations == 2
+test_drv_core.c	316	test_life	kw_sim_violations == 3
+test_drv_core.c	320	test_life	UNREADY(0)
+test_drv_core.c	321	test_life	kw_reg_read16(rt0_base() + RT_CFG16 + 1) == 0xFFFF && kw_sim_violations == 1
+test_drv_core.c	322	test_life	kw_reg_read32(rt0_base() + 0x1E) == 0xFFFFFFFFu && kw_sim_violations == 2
+test_drv_core.c	323	test_life	kw_reg_read32(0x9000u) == 0xFFFFFFFFu && kw_sim_violations == 3
+test_drv_core.c	325	test_life	kw_sim_violations == 4 && strstr(kw_sim_last_violation(), "read-only register") != NULL
+test_drv_core.c	327	test_life	kw_reg_read8(rt0_base() + 0x1C) == 0xFF && kw_sim_violations == 5
+test_drv_core.c	328	test_life	kw_reg_read16(rt0_base() + RT_CTRL) == 0xFFFF && kw_sim_violations == 6
+test_drv_core.c	330	test_life	kw_sim_violations == 7 && kw_reg_read16(rt0_base() + RT_CFG16) == 0
+test_drv_core.c	332	test_life	kw_sim_violations == 8 && strstr(kw_sim_last_violation(), "reserved bit") != NULL
+test_drv_core.c	333	test_life	(kw_reg_read32(rt0_base() + RT_CTRL) & KW_BIT(31)) == 0u
+test_drv_core.c	337	test_life	kw_reg_read16(rt0_base() + RT_CFG16) == 0xBEEF && kw_reg_read8(rt0_base() + RT_CFG8) == 0x5A
+test_drv_core.c	341	test_life	kw_reg_read16(rt0_base() + RT_CFG16) == 0xBE5F && kw_reg_read8(rt0_base() + RT_CFG8) == 0xD8
+test_drv_core.c	342	test_life	kw_reg_poll8(rt0_base() + RT_BUSY8, 1, 0, 0) == KW_OK && kw_reg_poll16(rt0_base() + RT_CFG16, 0xF, 0xE, 20) == KW_ETIMEOUT
+test_drv_core.c	343	test_life	m0.starts == 9
+test_drv_core.c	344	test_life	KW_FIELD_GET(RT_CTRL_DELAY, 0x1234u) == 0x12 && KW_FIELD_PREP(RT_CTRL_DELAY, 0x1FFu) == 0xFF00u && KW_FIELD_MAX(RT_CTRL_DELAY) == 255 && KW_FIELD_FIT(RT_CTRL_DELAY, 255) && !KW_FIELD_FIT(RT_CTRL_DELAY, 256) && KW_MASK(31, 0) == 0xFFFFFFFFu && KW_MASK(0, 0) == 1u && KW_MASK(31, 31) == 0x80000000u
+test_drv_core.c	347	test_life	kw_sim_violations == 4
+test_drv_core.c	353	test_life	kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL
+test_drv_core.c	356	test_life	kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL && rtmod_inits == 0
+test_drv_core.c	357	test_life	kw_driver_register(&rtmod_drv, 0x12345678u) == KW_ENODEV && rtmod_inits == 0
+test_drv_core.c	358	test_life	kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_ENODEV && kw_dev_dyn1.drv == NULL
+test_drv_core.c	360	test_life	kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EIO && rtmod_inits == 1 && rtmod_exits == 1
+test_drv_core.c	361	test_life	kw_dev_state(&kw_dev_dyn0) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn0) == KW_EIO && kw_dev_dyn0.drv == NULL
+test_drv_core.c	364	test_life	kw_test_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_dyn0.drv == &rtmod_drv
+test_drv_core.c	365	test_life	kw_dev_is_ready(&kw_dev_dyn2) && (kw_dev_dyn0.state->flags & KW_DEV_F_IRQ)
+test_drv_core.c	366	test_life	kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_inits == 2
+test_drv_core.c	367	test_life	kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK && ((struct rtmod_data *)kw_dev_dyn0.data)->irqs == 1
+test_drv_core.c	368	test_life	kw_dev_open(&kw_dev_dyn0, &g, 0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY
+test_drv_core.c	369	test_life	kw_dev_close(&g) == KW_OK && kw_dev_get(&kw_dev_dyn0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY
+test_drv_core.c	371	test_life	kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK
+test_drv_core.c	372	test_life	kw_driver_unregister(&rtmod_drv) == KW_EBUSY && kw_dev_is_ready(&kw_dev_dyn0)
+test_drv_core.c	376	test_life	rtbad_isrs == KW_IRQ_IDLE_LIMIT && kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN1_IRQ
+test_drv_core.c	377	test_life	kw_sim_violations == 0 && kw_sim_irq_level(KW_DT_DYN1_IRQ) == 1
+test_drv_core.c	379	test_life	kw_driver_unregister(&rtbad_drv) == KW_OK && kw_dev_dyn1.drv == NULL
+test_drv_core.c	380	test_life	kw_driver_unregister(&rtmod_drv) == KW_OK && kw_dev_dyn0.drv == NULL && rtmod_exits == 2
+test_drv_core.c	381	test_life	kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && regtest_model_reg(&m3, RT_CTRL) == 0 && kw_driver_unregister(&rtmod_drv) == KW_ENODEV
+test_drv_core.c	382	test_life	kw_driver_unregister(&kw_drv_regtest) == KW_ENODEV
+test_drv_core.c	383	test_life	kw_sim_irq_level(KW_DT_DYN1_IRQ) == 1
+test_drv_core.c	387	test_life	kw_irq_spurious == 2 && kw_irq_spurious_line == 200 && soc_irqs == 1
+test_drv_core.c	388	test_life	kw_arch_irq_enable(64, 0) == KW_EINVAL
+test_drv_core.c	390	test_life	kw_driver_register(&rtline_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && kw_dev_dyn3.drv == NULL
+test_drv_core.c	391	test_life	kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_dev_dyn3.state->flags == 0
+test_drv_core.c	394	test_life	kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_inits == 3
+test_drv_core.c	395	test_life	kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_state(&kw_dev_dyn2) == KW_DEV_FAILED && kw_dev_dyn2.drv == NULL
+test_drv_core.c	396	test_life	kw_dev_error(&kw_dev_dyn2) == KW_ENODEV
+test_drv_core.c	398	test_life	kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_inits == 3 && kw_dev_is_ready(&kw_dev_dyn2)
+test_drv_core.c	399	test_life	kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_inits == 3 && rtmod_exits == 2
+test_drv_core.c	400	test_life	kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && ((struct rtmod_data *)kw_dev_dyn2.data)->irqs == 1
+test_drv_core.c	403	test_life	kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK
+test_drv_core.c	406	test_life	kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_is_ready(&kw_dev_dyn0)
+test_drv_core.c	407	test_life	kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK
+test_drv_core.c	409	test_life	kw_pm_suspend() == KW_OK && kw_dev_state(&kw_dev_rt0) == KW_DEV_SUSPENDED && kw_dev_state(&kw_dev_dyn0) == KW_DEV_SUSPENDED
+test_drv_core.c	410	test_life	kw_dev_state(&kw_dev_rt1) == KW_DEV_FAILED && !(kw_dev_rt0.state->flags & KW_DEV_F_IRQ)
+test_drv_core.c	412	test_life	kw_dev_is_ready(&kw_dev_aon) && kw_dev_is_ready(&kw_dev_rt2) && kw_test_run(&kw_dev_rt2, 0, 10000) == KW_OK && UNREADY(0)
+test_drv_core.c	413	test_life	kw_dev_read(&f, back, 8) == KW_ENODEV && kw_dev_open(&kw_dev_rt0, &g, 0) == KW_ENODEV
+test_drv_core.c	414	test_life	kw_test_run(&kw_dev_rt0, 0, 1000) == KW_ENODEV && UNREADY(1) && kw_driver_unregister(&rtmod_drv) == KW_EBUSY
+test_drv_core.c	415	test_life	kw_driver_unregister_range(&rtmod_drv, &rtmod_drv + 1) == KW_EBUSY
+test_drv_core.c	416	test_life	kw_pm_suspend() == KW_OK
+test_drv_core.c	417	test_life	kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_is_ready(&kw_dev_dyn0)
+test_drv_core.c	419	test_life	kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK
+test_drv_core.c	420	test_life	kw_dev_write(&f, words, 4) == 4 && kw_dev_read(&f, back, 4) == 4 && kw_dev_close(&f) == KW_OK
+test_drv_core.c	423	test_life	kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK && kw_pm_suspend() == KW_OK
+test_drv_core.c	425	test_life	kw_pm_resume() == 2 && kw_dev_state(&kw_dev_dyn0) == KW_DEV_FAILED && kw_dev_state(&kw_dev_dyn1) == KW_DEV_FAILED
+test_drv_core.c	426	test_life	kw_dev_error(&kw_dev_dyn0) == KW_ENODEV && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_is_ready(&kw_dev_dyn2)
+test_drv_core.c	428	test_life	kw_driver_unregister(&rtmod_drv) == KW_EBUSY
+test_drv_core.c	429	test_life	kw_driver_unregister_range(&rtmod_drv, &rtmod_drv + 1) == KW_EBUSY && kw_dev_dyn0.drv == &rtmod_drv
+test_drv_core.c	430	test_life	kw_driver_unregister(&rtbad_drv) == KW_OK && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND
+test_drv_core.c	431	test_life	kw_driver_unregister(&rtmod_drv) == KW_OK && rtmod_exits == 3
+test_drv_core.c	432	test_life	kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_state(&kw_dev_dyn2) == KW_DEV_UNBOUND && regtest_model_reg(&m5, RT_CTRL) == 0
+test_drv_core.c	433	test_life	kw_sim_violations == 0 && kw_sim_dma_live() == 0
+test_drv_core.c	447	range_remove	kw_dev_dyn0.drv == &image.mod
+test_drv_core.c	467	test_range	kw_driver_unregister_range(lo, hi) == KW_OK
+test_drv_core.c	468	test_range	kw_driver_register(&image.mod, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_register(&image.bad, KW_DT_COMPAT_RTBAD) == KW_OK
+test_drv_core.c	470	test_range	kw_dev_open(&kw_dev_dyn2, &f, 0) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_EBUSY
+test_drv_core.c	471	test_range	kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_is_ready(&kw_dev_dyn1) && kw_dev_is_ready(&kw_dev_dyn2) && rtmod_exits == 0
+test_drv_core.c	472	test_range	kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && kw_dev_close(&f) == KW_OK
+test_drv_core.c	474	test_range	kw_driver_unregister_range(&image.mod, hi) == KW_EBUSY && kw_dev_dyn0.drv == &image.mod
+test_drv_core.c	476	test_range	kw_driver_unregister_range(lo, hi) == KW_OK && rtmod_exits == 1
+test_drv_core.c	477	test_range	n == 3 && strcmp(pm_log, order) == 0 && strchr(pm_log, 'b') < strchr(pm_log, 'a')
+test_drv_core.c	478	test_range	kw_dev_dyn0.drv == NULL && kw_dev_dyn1.drv == NULL && kw_dev_dyn2.drv == NULL && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND
+test_drv_core.c	479	test_range	regtest_model_reg(&m3, RT_CTRL) == 0 && regtest_model_reg(&m5, RT_CTRL) == 0 && kw_dev_dyn0.state->flags == 0
+test_drv_core.c	480	test_range	kw_driver_unregister(&image.mod) == KW_ENODEV
+test_drv_core.c	481	test_range	kw_driver_register(&image.mod, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_OK && rtmod_exits == 2
+test_drv_core.c	482	test_range	kw_sim_violations == 0
+test_drv_core.c	494	test_errors	kw_dev_init(0) == 0
+test_drv_core.c	496	test_errors	kw_dev_init(1) == 1 && cons_inits == 1 && cons_probed == 0 && aon_probed == 0
+test_drv_core.c	497	test_errors	kw_dev_state(&kw_dev_cons) == KW_DEV_FAILED && kw_dev_error(&kw_dev_cons) == KW_EIO
+test_drv_core.c	498	test_errors	kw_dev_state(&kw_dev_aon) == KW_DEV_FAILED && kw_dev_error(&kw_dev_aon) == KW_EIO && kw_dev_is_ready(&kw_dev_rt2)
+test_drv_core.c	504	test_errors	kw_dev_init(1) == 1 && aon_probed == 1 && kw_dev_state(&kw_dev_aon) == KW_DEV_FAILED && kw_dev_error(&kw_dev_aon) == KW_EIO
+test_drv_core.c	505	test_errors	kw_dev_is_ready(&kw_dev_tab0) && kw_dev_open(&kw_dev_aon, &f, 0) == KW_ENODEV
+test_drv_core.c	510	test_errors	kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_aon)
+test_drv_core.c	512	test_errors	kw_dev_open(&kw_dev_aon, &f, 0) == KW_ENOMEM && f.dev == NULL && kw_dev_aon.state->refs == 0
+test_drv_core.c	514	test_errors	kw_dev_open(&kw_dev_aon, &f, 0x1234u) == KW_OK && f.pos == 0 && f.priv == NULL && f.flags == 0x1234u
+test_drv_core.c	517	test_errors	kw_dev_open(NULL, &g, 0) == KW_EINVAL && g.dev == NULL && kw_dev_read(&g, &i, 4) == KW_EINVAL
+test_drv_core.c	519	test_errors	kw_dev_open(&kw_dev_rt1, &g, 0) == KW_ENODEV && g.dev == NULL && kw_dev_close(&g) == KW_EINVAL
+test_drv_core.c	524	test_errors	ok == 254 && kw_dev_aon.state->refs == 255 && kw_dev_open(&kw_dev_aon, &g, 0) == KW_EBUSY && g.dev == NULL
+test_drv_core.c	527	test_errors	kw_dev_close(&f) == KW_OK && kw_dev_aon.state->refs == 0
+test_drv_core.c	530	test_errors	kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_ENOMEM && rtmod_inits == 1 && rtmod_exits == 0
+test_drv_core.c	531	test_errors	kw_dev_dyn0.drv == NULL && kw_dev_dyn2.drv == NULL && kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND
+test_drv_core.c	534	test_errors	kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK
+test_drv_core.c	535	test_errors	kw_pm_suspend() == KW_OK && kw_pm_resume() == 0
+test_drv_core.c	537	test_errors	strlen(pm_log) == 6 && strchr(pm_log, 'b') < strchr(pm_log, 'a') && strchr(pm_log, 'A') < strchr(pm_log, 'B')
+test_drv_core.c	539	test_errors	pm_log[i] - 'a' == pm_log[5u - i] - 'A'
+test_drv_core.c	543	test_errors	kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_is_ready(&kw_dev_dyn1) && kw_dev_is_ready(&kw_dev_dyn2)
+test_drv_core.c	545	test_errors	strchr(pm_log, 'A') == NULL && strchr(pm_log, 'b') != NULL && strchr(pm_log, 'B') != NULL && kw_dev_is_ready(&kw_dev_rt0)
+test_drv_core.c	546	test_errors	kw_sim_violations == 0
+test_drv_core.c	604	test_callbacks	kw_driver_register(&look_drv, KW_DT_COMPAT_RTBAD) == KW_ENODEV && look_log[0] == 0 && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND
+test_drv_core.c	606	test_callbacks	kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_dev_dyn0.state->flags == KW_DEV_F_IRQ
+test_drv_core.c	607	test_callbacks	kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_dyn0)
+test_drv_core.c	608	test_callbacks	kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "ipsurx") == 0 && look_wrong == 0
+test_drv_core.c	609	test_callbacks	kw_pm_resume() == 0 && kw_sim_violations == 0
+test_drv_core.c	624	test_refused_line	kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "iprx") == 0
+test_drv_core.c	625	test_refused_line	look_running == 0 && look_wrong == 0 && kw_dev_dyn3.drv == NULL && kw_dev_dyn3.state->flags == 0
+test_drv_core.c	626	test_refused_line	kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_irq_spurious == 0
+test_drv_core.c	627	test_refused_line	!line_is_on(DYN3_GOOD_LINE)
+test_drv_core.c	630	test_refused_line	kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "iprx") == 0
+test_drv_core.c	636	test_refused_line	kw_pm_resume() == 1 && strcmp(look_log, "u") == 0 && kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED
+test_drv_core.c	637	test_refused_line	kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_dev_dyn3.drv == &look_drv && kw_dev_dyn3.state->flags == 0
+test_drv_core.c	638	test_refused_line	!line_is_on(DYN3_GOOD_LINE)
+test_drv_core.c	639	test_refused_line	kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "urx") == 0 && look_running == 0 && look_wrong == 0
+test_drv_core.c	640	test_refused_line	kw_dev_state(&kw_dev_dyn3) == KW_DEV_UNBOUND && kw_dev_error(&kw_dev_dyn3) == 0 && kw_sim_violations == 0
+test_drv_core.c	649	empty_runs	kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK
+test_drv_core.c	657	empty_runs	rtbad_isrs == i && kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN1_IRQ
+test_drv_core.c	658	empty_runs	!line_is_on(KW_DT_DYN1_IRQ) && line_is_on(KW_DT_DYN0_IRQ)
+test_drv_core.c	666	test_idle_guard	empty_runs(0) == KW_IRQ_IDLE_LIMIT
+test_drv_core.c	667	test_idle_guard	empty_runs(50) == KW_IRQ_IDLE_LIMIT && empty_runs(99) == KW_IRQ_IDLE_LIMIT && empty_runs(1) == KW_IRQ_IDLE_LIMIT
+test_drv_core.c	670	test_idle_guard	kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK
+test_drv_core.c	675	test_idle_guard	kw_irq_spurious == 0
+test_drv_core.c	679	test_idle_guard	kw_irq_spurious == 0
+test_drv_core.c	681	test_idle_guard	kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN0_IRQ && kw_dev_is_ready(&kw_dev_dyn0)
+test_drv_core.c	685	test_idle_guard	kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK
+test_drv_core.c	690	test_idle_guard	rounds == 2u * KW_IRQ_IDLE_LIMIT && kw_irq_spurious == 0
+test_drv_core.c	693	test_idle_guard	kw_irq_spurious == 1 && !line_is_on(KW_DT_DYN0_IRQ)
+test_drv_core.c	697	test_idle_guard	kw_pm_suspend() == KW_OK && kw_pm_resume() == 0
+test_drv_core.c	698	test_idle_guard	line_is_on(KW_DT_DYN0_IRQ) && kw_irq_spurious == 0 && kw_sim_violations == 0
+test_drv_core.c	705	test_idle_guard	soc_irqs == 3 && kw_irq_spurious == 0 && line_is_on(KW_DT_DYN0_IRQ)
+test_drv_core.c	709	test_idle_guard	kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN0_IRQ
+test_drv_core.c	712	test_idle_guard	kw_irq_spurious == 2 && kw_irq_spurious_line == KW_DT_NUM_IRQS
+test_drv_core.c	720	test_tables	c->nweights == 3 && c->weights[0] == 1 && c->weights[2] == 0xFFFF && c->extra == NULL && c->nextra == 0
+test_drv_core.c	721	test_tables	c->ngates == 3 && c->gates[0].bit == 3 && c->gates[0].src == &kw_dev_rt0 && c->gates[0].flags == RTTAB_GATES_F_CRITICAL
+test_drv_core.c	722	test_tables	c->gates[1].bit == 5 && c->gates[1].div == 4 && c->gates[1].flags == RTTAB_GATES_F_INV && c->gates[2].bit == 9 && c->gates[2].div == 1 && c->gates[2].src == NULL
+test_drv_core.c	733	nest_read	kw_sim_host_env.master_read(NULL, 0x80000000u + nested_len, 4, &v) == KW_EINVAL
+test_drv_core.c	757	test_bus_master	kw_sim_req_get(NULL, 12) == 1 && kw_sim_req_get(NULL, 13) == 0
+test_drv_core.c	762	test_bus_master	kw_dma_map(a, sizeof a, KW_DMA_TO_DEVICE, &src) == KW_OK && kw_dma_map(b, sizeof b, KW_DMA_FROM_DEVICE, &dst) == KW_OK
+test_drv_core.c	764	test_bus_master	kw_reg_read32(KW_DT_BM0_REG_BASE + BM_COUNT) == 12
+test_drv_core.c	765	test_bus_master	kw_reg_poll32(KW_DT_BM0_REG_BASE + BM_STATUS, BM_STATUS_DONE, BM_STATUS_DONE, 20) == KW_OK && kw_sim_irq_level(KW_DT_BM0_IRQ) == 1
+test_drv_core.c	767	test_bus_master	memcmp(a, b, 48) == 0 && kw_sim_violations == 0
+test_drv_core.c	773	test_bus_master	kw_reg_read32(KW_DT_BM0_REG_BASE + BM_COUNT) == 4 && kw_sim_req_get(NULL, 12) == 0
+test_drv_core.c	776	test_bus_master	kw_reg_read32(KW_DT_RT0_REG_BASE + RT_DATA) == v
+test_drv_core.c	780	test_bus_master	kw_reg_read32(KW_DT_BM0_REG_BASE + BM_STATUS) == BM_STATUS_DONE && kw_sim_violations == 0
+test_drv_core.c	785	test_bus_master	kw_reg_read32(KW_DT_BM0_REG_BASE + BM_STATUS) == BM_STATUS_ERR && kw_sim_violations == 1
+test_drv_core.c	788	test_bus_master	kw_sim_violations == 2
+test_drv_core.c	791	test_bus_master	kw_sim_violations == 3 && strstr(kw_sim_last_violation(), "KW_DMA_FROM_DEVICE") != NULL
+test_drv_core.c	793	test_bus_master	kw_sim_bus_map(&rn) == KW_OK
+test_drv_core.c	797	test_bus_master	kw_sim_violations == 4 && kw_reg_read32(KW_DT_RT0_REG_BASE + RT_DATA) == 0
+test_drv_core.c	799	test_bus_master	kw_sim_bus_master_read(NULL, src, 4, &v) == KW_EINVAL && v == 0 && kw_sim_violations == 5
+test_drv_core.c	801	test_bus_master	kw_sim_dma_live() == 0
+test_drv_core.c	806	test_bus_master	kw_dma_map(a, sizeof a, KW_DMA_BIDIRECTIONAL, &src) == KW_OK && a[0] == 0xDD
+test_drv_core.c	808	test_bus_master	a[0] == 0 && a[47] == 0
+test_drv_core.c	812	test_bus_master	kw_reg_read32(KW_DT_RT0_REG_BASE + RT_DATA) == 0
+test_drv_core.c	816	test_bus_master	kw_reg_read32(KW_DT_RT0_REG_BASE + RT_DATA) == 0x5A && a[0] == 0xDD
+test_drv_core.c	817	test_bus_master	kw_sim_violations == 0
+test_drv_core.c	821	test_bus_master	kw_sim_violations == 3
+test_drv_core.c	823	test_bus_master	a[KW_DMA_ALIGN % 48u] == 0x5A && kw_sim_dma_live() == 0
+test_drv_core.c	831	test_bus_master	kw_stub_isr_count() == v
+test_drv_core.c	833	test_bus_master	kw_stub_isr_count() == v + 1 && kw_sim_irq_next() < 0 && kw_irq_spurious == 0
+test_drv_core.c	838	test_bus_master	kw_sim_irq_level(KW_DT_BM0_IRQ) == 0 && kw_arch_irq_enable(KW_DT_BM0_IRQ, 0) == KW_OK
+test_drv_core.c	841	test_bus_master	soc_irqs == v + 1 && kw_irq_spurious == 0
+test_drv_core.c	844	test_bus_master	soc_irqs == v + 2 && kw_irq_spurious == 0
+test_drv_core.c	869	faulty_run	kw_dma_map(buf, 64, KW_DMA_FROM_DEVICE, &bus) == KW_OK
+test_drv_core.c	878	faulty_run	r == KW_OK || r == KW_EIO || r == KW_ETIMEOUT
+test_drv_core.c	879	faulty_run	kw_sim_dma_live() == 0
+test_drv_core.c	883	faulty_run	fault == freeze_model && kw_sim_violations == 1 && strstr(kw_sim_last_violation(), "storm") != NULL
+test_drv_core.c	886	faulty_run	((struct regtest_data *)kw_dev_rt0.data)->lock.nest == 0 && kw_dev_is_ready(&kw_dev_rt0)
+test_drv_core.c	888	faulty_run	buf[0] == 0x40 && buf[63] == 0x7F
+test_drv_core.c	898	test_fault_sweep	faulty_run(0, NULL, (int)boot, &total) == KW_OK
+test_drv_core.c	910	test_fault_sweep	ok >= 1 && eio >= 1 && timeout >= 1 && storms == 1
+test_drv_core.c	930	test_interrupt_position_sweep	kw_test_run(&kw_dev_rt0, 0, 30000) == KW_OK
+test_drv_core.c	931	test_interrupt_position_sweep	rt0_data()->irqs == 1 && m0.starts == 1 && kw_sim_violations == 0 && kw_drv_irq_missed == 0
+test_drv_core.c	932	test_interrupt_position_sweep	kw_sim_irq_level(KW_DT_RT0_IRQ) == 0 && regtest_model_reg(&m0, RT_STATUS) == 0
+test_drv_core.c	949	test_rule_checks	kw_sim_violations == 1
+test_drv_core.c	950	test_rule_checks	kw_thread_notify_wait(1, 1, &bits) == KW_EISR && kw_sim_violations == 2
+test_drv_core.c	954	test_rule_checks	kw_mutex_unlock(&mu) == KW_EPERM && kw_sim_violations == 3
+test_drv_core.c	961	test_rule_checks	kw_test_run(&kw_dev_rt0, 0, 10000) == KW_EISR && kw_sim_time_us() == t0
+test_drv_core.c	964	test_rule_checks	rt0_data()->irqs == 0 && kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && rt0_data()->irqs == 1
+test_drv_race.c	118	test_sequences	pthread_create(&t[i], NULL, sequences, &s[i]) == 0
+test_drv_race.c	124	test_sequences	s[0].wrong == 0 && s[1].wrong == 0 && s[0].won > 0 && s[1].won > 0
+test_drv_race.c	125	test_sequences	kw_pm_resume() == 0
+test_drv_race.c	188	test_module	kw_irq_spurious == 0
+test_drv_race.c	191	test_module	pthread_create(&irq, NULL, interrupt_core, &line) == 0
+test_drv_race.c	193	test_module	pthread_create(&t[i], NULL, module_user, &used[i]) == 0
+test_drv_race.c	217	test_module	r == KW_OK && loads == LOADS && bad_calls == 0
+test_drv_race.c	218	test_module	kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_dyn0.state->refs == 0
+test_drv_race.c	219	test_module	kw_dev_dyn0.state->flags == 0 && kw_dev_dyn0.drv == NULL
+test_drv_race.c	220	test_module	busy > 0 && used[0] + used[1] + used[2] > 100 && isr_calls > 100
+test_drv_race.c	221	test_module	kw_irq_spurious == 0
+test_drv_race.c	342	test_power	pthread_create(&irq, NULL, interrupt_core, &line) == 0
+test_drv_race.c	344	test_power	pthread_create(&t[i], NULL, file_user, &used[i]) == 0
+test_drv_race.c	345	test_power	pthread_create(&t[2], NULL, loader, &loads) == 0
+test_drv_race.c	364	test_power	failed == 0 && wrong_result == 0 && no_power == 0 && stray_irqs == 0
+test_drv_race.c	365	test_power	suspended > ROUNDS / 10 && loads > 10 && used[0] + used[1] > 100 && ops_done > 100
+test_drv_race.c	367	test_power	r == KW_OK || r == KW_ENODEV
+test_drv_race.c	368	test_power	kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_dyn0.state->refs == 0
+test_drv_race.c	369	test_power	kw_dev_dyn0.state->flags == 0 && !get(&hw_on)
+test_drv_race.c	370	test_power	kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_rt0) && kw_irq_spurious == 0
+test_drv_race.c	424	test_provider	pthread_create(&t[i], NULL, load_and_unload, &l[i]) == 0
+test_drv_race.c	428	test_provider	r == KW_OK || r == KW_ENODEV
+test_drv_race.c	430	test_provider	r == KW_OK || r == KW_ENODEV
+test_drv_race.c	433	test_provider	l[0].wrong == 0 && l[1].wrong == 0 && provider_gone == 0
+test_drv_race.c	434	test_provider	l[0].loads > 10 && l[0].refused > 0 && l[1].loads > 10 && consumers == l[1].loads
+test_drv_race.c	435	test_provider	kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND
+test_drv_race.c	455	main	kw_sim_bus_map(&r[i]) == KW_OK
+test_drv_race.c	457	main	kw_dev_init(0) == 0 && kw_dev_init(1) == 0
+test_drv_race.c	464	main	kw_sim_violations == 0
+test_empty.c	25	main	KW_DT_NUM_DEVICES == 0 && KW_DT_NUM_UNBOUND == 0 && KW_DT_NUM_EARLY_DEVICES == 0
+test_empty.c	26	main	kw_dev_init(0) == 0
+test_empty.c	28	main	kw_dev_init(1) == 0
+test_empty.c	29	main	kw_dev_find("uart0") == NULL && kw_dev_find_class("uart0", KW_CLASS_SERIAL) == NULL
+test_empty.c	30	main	kw_dev_open(NULL, &f, 0) == KW_EINVAL && kw_dev_read(&f, NULL, 0) == KW_EINVAL && kw_dev_close(&f) == KW_EINVAL
+test_empty.c	31	main	kw_pm_suspend() == KW_OK && kw_pm_resume() == 0
+test_empty.c	33	main	kw_arch_irq_enable(3, 0) == KW_OK && kw_arch_irq_enable(4, 0) == KW_OK
+test_empty.c	36	main	kw_irq_spurious == 1 && kw_irq_spurious_line == 3 && kw_stub_isr_count() == 1
+test_empty.c	39	main	kw_irq_spurious == 1 && kw_stub_isr_count() == 1
+test_empty.c	42	main	kw_irq_spurious == 2 && kw_irq_spurious_line == 4
+test_empty.c	44	main	kw_driver_register(&drv, 0x12345678u) == KW_ENODEV && kw_driver_unregister(&drv) == KW_ENODEV
+test_empty.c	46	main	kw_driver_unregister_range(&drv, &drv + 1) == KW_OK
+test_empty.c	47	main	kw_sim_violations == 0
+test_drv_example.c	218	sums	kw_digest_sum(DEV, block + off, lens[i], &sum) == KW_OK
+test_drv_example.c	219	sums	sum == expected(block + off, lens[i], data.seed)
+test_drv_example.c	221	sums	mapped == NULL && violations == 0
+test_drv_example.c	231	test_probe	bring_up(DEV->drv->probe) == KW_ENODEV
+test_drv_example.c	232	test_probe	clock_on == 0
+test_drv_example.c	234	test_probe	bring_up(DEV->drv->probe) == KW_OK
+test_drv_example.c	235	test_probe	clock_on == 1 && ctrl == (XD_CTRL_EN | XD_CTRL_IRQ_EN | (4u << 8))
+test_drv_example.c	236	test_probe	violations == 0
+test_drv_example.c	247	test_blocking	kw_digest_set_seed(DEV, 1000) == KW_OK
+test_drv_example.c	249	test_blocking	kw_digest_sum(DEV, block, 256, &sum) == KW_OK && sum == expected(block, 256, 1000)
+test_drv_example.c	250	test_blocking	starts == before + 1
+test_drv_example.c	251	test_blocking	kw_digest_set_seed(DEV, 0) == KW_OK
+test_drv_example.c	252	test_blocking	check_image(block, 100, expected(block, 100, 0)) == KW_OK
+test_drv_example.c	253	test_blocking	check_image(block, 100, 1) == KW_EIO
+test_drv_example.c	254	test_blocking	kw_digest_sum(DEV, block, 0, &sum) == KW_EINVAL
+test_drv_example.c	255	test_blocking	kw_drv_irq_missed == 0
+test_drv_example.c	263	test_failures	kw_digest_sum(DEV, block, 64, &sum) == KW_EIO
+test_drv_example.c	264	test_failures	sum == 77 && mapped == NULL && status == 0
+test_drv_example.c	266	test_failures	kw_digest_sum(DEV, block, 64, &sum) == KW_ETIMEOUT
+test_drv_example.c	267	test_failures	running == 0 && mapped == NULL && (ctrl & XD_CTRL_EN) != 0u
+test_drv_example.c	269	test_failures	kw_digest_sum(DEV, block, 64, &sum) == KW_OK && sum == expected(block, 64, 0)
+test_drv_example.c	270	test_failures	violations == 0
+test_drv_example.c	279	test_suspend	take_down() == KW_OK
+test_drv_example.c	280	test_suspend	clock_on == 0
+test_drv_example.c	281	test_suspend	kw_digest_sum(DEV, block, 64, &sum) == KW_ENODEV
+test_drv_example.c	282	test_suspend	kw_digest_set_seed(DEV, 5) == KW_ENODEV
+test_drv_example.c	283	test_suspend	starts == before
+test_drv_example.c	285	test_suspend	bring_up(DEV->drv->resume) == KW_EIO
+test_drv_example.c	288	test_suspend	clock_on == 0 && violations == 0
+test_drv_example.c	289	test_suspend	bring_up(DEV->drv->resume) == KW_OK
+test_drv_example.c	290	test_suspend	clock_on == 1 && maps != 0 && violations == 0
+test_drv_example.c	299	test_polled	kw_dma_map(block, 64, KW_DMA_TO_DEVICE, &bus) == KW_OK
+test_drv_example.c	306	test_polled	r == KW_OK && data.cause == XD_STATUS_DONE
+test_drv_example.c	308	test_polled	kw_reg_read32(BASE + XD_SUM) == expected(block, 64, 0)
+test_drv_example.c	309	test_polled	xdigest_isr(DEV) == 0
+test_drv_example.c	312	test_polled	kw_digest_sum(DEV, block, 64, (uint32_t[1]){ 0 }) == KW_ETIMEOUT
+test_drv_example.c	314	test_polled	running == 0 && mapped == NULL && violations == 0
+test_drv_example.c	316	test_polled	clock_on == 0 && violations == 0

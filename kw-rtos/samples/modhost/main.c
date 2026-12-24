@@ -11,6 +11,9 @@
 #include "kw/kw_fs.h"
 #include "kw/linker.h"
 #include "modhost.h"
+#include "kw/kw_export.h"
+
+KW_EXPORT_HEADER(app, "modhost.h");
 
 /* The build ID is not stored in the image: the linker defines this symbol
  * AT the ID value (see CMakeLists.txt), so embedding it cannot move any code. */
@@ -30,14 +33,17 @@ int demo_dev_register(const demo_ops_t *ops)
     device = ops;
     return KW_OK;
 }
+KW_EXPORT(app, demo_dev_register);
 
 void demo_dev_unregister(const demo_ops_t *ops)
 {
     if (device == ops)
         device = NULL;
 }
+KW_EXPORT(app, demo_dev_unregister);
 
 void demo_report(int value) { last_report = value; }
+KW_EXPORT(app, demo_report);
 
 /* ---- entry points ------------------------------------------------------ */
 uint32_t emu_boot(uint32_t arena_offset)

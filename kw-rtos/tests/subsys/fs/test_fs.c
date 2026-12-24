@@ -142,13 +142,13 @@ static void exercise(kw_fs_t *fs, const kw_blockdev_t *dev)
 {
     kw_file_t f;
     kw_dir_t d;
-    kw_dirent_t e;
+    kw_fs_dirent_t e;
     uint32_t used0 = 0, used1 = 0, total = 0, i;
     char buf[64];
     int n, files = 0, dirs = 0;
 
     CHECK(kw_fs_mount(fs, dev, 0) != KW_OK);            /* blank device */
-    CHECK(kw_fs_open(fs, &f, "/x", KW_O_RDONLY) == KW_EINVAL);  /* not mounted */
+    CHECK(kw_fs_open(fs, &f, "/x", KW_FS_O_RDONLY) == KW_EINVAL);  /* not mounted */
     CHECK(kw_fs_mount(fs, dev, 1) == KW_OK);            /* formats, then mounts */
     CHECK(kw_fs_usage(fs, &used0, &total) == KW_OK && total == dev->block_count);
 
@@ -159,19 +159,19 @@ static void exercise(kw_fs_t *fs, const kw_blockdev_t *dev)
     CHECK(strcmp(buf, "hello world") == 0);
 
     /* Append, seek, partial read. */
-    CHECK(kw_fs_open(fs, &f, "/hello.txt", KW_O_WRONLY | KW_O_APPEND) == KW_OK);
+    CHECK(kw_fs_open(fs, &f, "/hello.txt", KW_FS_O_WRONLY | KW_FS_O_APPEND) == KW_OK);
     CHECK(kw_fs_write(&f, "!!", 2) == 2);
     CHECK(kw_fs_close(&f) == KW_OK);
-    CHECK(kw_fs_open(fs, &f, "/hello.txt", KW_O_RDONLY) == KW_OK);
+    CHECK(kw_fs_open(fs, &f, "/hello.txt", KW_FS_O_RDONLY) == KW_OK);
     CHECK(kw_fs_size(&f) == 13);
-    CHECK(kw_fs_seek(&f, 6, KW_SEEK_SET) == 6);
+    CHECK(kw_fs_seek(&f, 6, KW_FS_SEEK_SET) == 6);
     CHECK(kw_fs_read(&f, buf, 5) == 5 && memcmp(buf, "world", 5) == 0);
-    CHECK(kw_fs_seek(&f, -2, KW_SEEK_END) == 11);
+    CHECK(kw_fs_seek(&f, -2, KW_FS_SEEK_END) == 11);
     CHECK(kw_fs_read(&f, buf, 10) == 2 && memcmp(buf, "!!", 2) == 0);
     CHECK(kw_fs_read(&f, buf, 10) == 0);                /* end of file */
     CHECK(kw_fs_write(&f, "x", 1) == KW_EPERM);         /* opened read-only */
     CHECK(kw_fs_close(&f) == KW_OK);
-    CHECK(kw_fs_open(fs, &f, "/hello.txt", KW_O_WRONLY | KW_O_CREAT | KW_O_EXCL) == KW_EEXIST);
+    CHECK(kw_fs_open(fs, &f, "/hello.txt", KW_FS_O_WRONLY | KW_FS_O_CREAT | KW_FS_O_EXCL) == KW_EEXIST);
 
     /* Directories. */
     CHECK(kw_fs_mkdir(fs, "/mod") == KW_OK);
@@ -391,9 +391,365 @@ static void test_fs_threads(void)
     CHECK(kw_fs_unmount(&shared_fs) == KW_OK);
 }
 
+/* ---- 5. objects that are not open -------------------------------------- */
+static uint8_t disk_a[64 * 1024], disk_b[32 * 1024];
+static kw_ramdisk_t ram_a, ram_b;
+static kw_fs_t fs_a, fs_b;
+
+/* Two empty file systems, /ten with ten digits on the first one. */
+static void two_disks(void)
+{
+    memset(disk_a, 0xFF, sizeof(disk_a));
+    memset(disk_b, 0xFF, sizeof(disk_b));
+    kw_ramdisk_init(&ram_a, disk_a, 512, sizeof(disk_a) / 512);
+    kw_ramdisk_init(&ram_b, disk_b, 512, sizeof(disk_b) / 512);
+    CHECK(kw_fs_mount(&fs_a, &ram_a.dev, 1) == KW_OK && kw_fs_mount(&fs_b, &ram_b.dev, 1) == KW_OK);
+    CHECK(kw_fs_write_file(&fs_a, "/ten", "0123456789", 10) == KW_OK);
+}
+
+/* Every call on a file that is not open is refused. */
+static void refused(kw_file_t *f)
+{
+    char c = 0;
+
+    CHECK(kw_fs_read(f, &c, 1) == KW_EINVAL);
+    CHECK(kw_fs_write(f, &c, 1) == KW_EINVAL);
+    CHECK(kw_fs_seek(f, 0, KW_FS_SEEK_SET) == KW_EINVAL);
+    CHECK(kw_fs_size(f) == KW_EINVAL);
+    CHECK(kw_fs_sync(f) == KW_EINVAL);
+    CHECK(kw_fs_close(f) == KW_EINVAL);
+}
+
+static void test_not_open(void)
+{
+    static kw_file_t f, g;                  /* zeroed: never opened */
+    static kw_dir_t d;
+    static kw_fs_t never;                   /* never mounted: its mutex must not be touched */
+    kw_fs_dirent_t e;
+    char c;
+
+    refused(&f);
+    CHECK(kw_fs_readdir(&d, &e) == KW_EINVAL && kw_fs_closedir(&d) == KW_EINVAL);
+    CHECK(kw_fs_unmount(NULL) == KW_EINVAL && kw_fs_unmount(&never) == KW_EINVAL);
+    CHECK(kw_fs_open(NULL, &f, "/ten", KW_FS_O_RDONLY) == KW_EINVAL);
+    CHECK(kw_fs_open(&never, &f, "/ten", KW_FS_O_RDONLY) == KW_EINVAL);
+    refused(&f);
+
+    two_disks();
+    CHECK(kw_fs_root() == NULL);
+    kw_fs_set_root(&fs_a);
+    CHECK(kw_fs_root() == &fs_a);
+    kw_fs_set_root(NULL);
+    CHECK(kw_fs_root() == NULL);
+
+    CHECK(kw_fs_open(&fs_a, &f, "/ten", 0) == KW_EINVAL);       /* no access mode: O_RDONLY of <fcntl.h> */
+    CHECK(kw_fs_open(&fs_a, &f, "/no", KW_FS_O_CREAT) == KW_EINVAL && kw_fs_stat(&fs_a, "/no", NULL) == KW_ENOENT);
+    CHECK(kw_fs_open(&fs_a, &f, "/no", KW_FS_O_RDONLY) == KW_ENOENT);
+    refused(&f);
+    CHECK(kw_fs_open(&fs_a, &f, "/ten", KW_FS_O_RDONLY) == KW_OK && kw_fs_close(&f) == KW_OK);
+    refused(&f);
+    CHECK(kw_fs_opendir(&fs_a, &d, "/ten") == KW_EINVAL && kw_fs_closedir(&d) == KW_EINVAL);
+    CHECK(kw_fs_opendir(&fs_a, &d, "/") == KW_OK && kw_fs_closedir(&d) == KW_OK);
+    CHECK(kw_fs_readdir(&d, &e) == KW_EINVAL && kw_fs_closedir(&d) == KW_EINVAL);
+
+    /* An object that is open stays the one it is. */
+    CHECK(kw_fs_open(&fs_a, &g, "/ten", KW_FS_O_RDONLY) == KW_OK && kw_fs_open(&fs_a, &f, "/ten", KW_FS_O_RDONLY) == KW_OK);
+    CHECK(kw_fs_read(&g, &c, 1) == 1 && kw_fs_open(&fs_a, &g, "/ten", KW_FS_O_RDONLY) == KW_EBUSY);
+    CHECK(kw_fs_read(&g, &c, 1) == 1 && c == '1');
+    CHECK(kw_fs_opendir(&fs_a, &d, "/") == KW_OK && kw_fs_opendir(&fs_a, &d, "/") == KW_EBUSY);
+    CHECK(kw_fs_readdir(&d, &e) == 1);
+
+    /* An unmount, and a mount without one, end what is open, on this file system only. */
+    CHECK(kw_fs_close(&f) == KW_OK && kw_fs_open(&fs_b, &f, "/b", KW_FS_O_RDWR | KW_FS_O_CREAT) == KW_OK);
+    CHECK(kw_fs_unmount(&fs_a) == KW_OK && kw_fs_unmount(&fs_a) == KW_EINVAL);
+    refused(&g);
+    CHECK(kw_fs_readdir(&d, &e) == KW_EINVAL && kw_fs_closedir(&d) == KW_EINVAL);
+    CHECK(kw_fs_write(&f, "b", 1) == 1 && kw_fs_sync(&f) == KW_OK);
+    CHECK(kw_fs_mount(&fs_b, &ram_b.dev, 0) == KW_OK);
+    refused(&f);
+    CHECK(kw_fs_read_file(&fs_b, "/b", &c, 1) == 1 && c == 'b');
+    CHECK(kw_fs_unmount(&fs_b) == KW_OK);
+}
+
+/* ---- 6. the end of a file while another thread reads it ----------------- */
+/* A device on which a read waits when somebody asks for it. */
+static kw_blockdev_t gate_dev;
+static kw_sem_t gate_reached, gate_open;
+static volatile int gate_armed;
+static kw_file_t gate_file;
+static volatile int gate_result, gate_after, gate_ended;
+static kw_thread_t gate_thr[2];
+static uint32_t gate_stk[2][2048];
+
+static int gate_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
+{
+    if (gate_armed) {
+        gate_armed = 0;
+        kw_sem_give(&gate_reached);
+        kw_sem_take(&gate_open, 20000);
+    }
+    return ram_a.dev.read(ctx, block, off, buf, size);
+}
+
+static void gate_reader(void *arg)
+{
+    (void)arg;
+    memset(back, 0, 4000);
+    gate_result = kw_fs_read(&gate_file, back, 4000);
+    gate_after = kw_fs_read(&gate_file, back + 4000, 4000);     /* the closer has waited longer for the mutex */
+    kw_sem_give(&fs_done);
+}
+
+static void gate_closer(void *arg)
+{
+    if (arg)
+        gate_ended = kw_fs_purge((uintptr_t)&gate_file, (uintptr_t)(&gate_file + 1)) == 1 ? 1 : -1;
+    else
+        gate_ended = kw_fs_close(&gate_file) == KW_OK ? 1 : -1;
+    kw_sem_give(&fs_done);
+}
+
+static void test_close_during_read(void)
+{
+    uintptr_t way;
+    unsigned i;
+
+    two_disks();
+    CHECK(kw_fs_unmount(&fs_a) == KW_OK);
+    gate_dev = ram_a.dev;
+    gate_dev.read = gate_read;
+    for (i = 0; i < 8000; i++)
+        big[i] = (uint8_t)(i * 11u + (i >> 8));
+    CHECK(kw_fs_mount(&fs_a, &gate_dev, 0) == KW_OK && kw_fs_write_file(&fs_a, "/big", big, 8000) == KW_OK);
+    for (way = 0; way < 2; way++) {                             /* closed by kw_fs_close(), then by kw_fs_purge() */
+        kw_sem_init(&fs_done, 0, 0);
+        kw_sem_init(&gate_reached, 0, 0);
+        kw_sem_init(&gate_open, 0, 0);
+        gate_result = gate_after = gate_ended = 0;
+        CHECK(kw_fs_open(&fs_a, &gate_file, "/big", KW_FS_O_RDONLY) == KW_OK);
+        gate_armed = 1;
+        CHECK(kw_thread_create(&gate_thr[0], "reader", gate_reader, NULL, gate_stk[0], sizeof(gate_stk[0]), 12,
+                               KW_AFFINITY_ANY) == KW_OK);
+        CHECK(kw_sem_take(&gate_reached, 20000) == KW_OK);      /* it is inside the device, with the mutex */
+        CHECK(kw_thread_create(&gate_thr[1], "closer", gate_closer, (void *)way, gate_stk[1], sizeof(gate_stk[1]), 11,
+                               KW_AFFINITY_ANY) == KW_OK);
+        CHECK(kw_thread_sleep(20) == KW_OK);
+        CHECK(gate_ended == 0 && gate_result == 0);             /* the close waits for the read */
+        CHECK(kw_sem_give(&gate_open) == KW_OK);
+        CHECK(kw_sem_take(&fs_done, 20000) == KW_OK && kw_sem_take(&fs_done, 20000) == KW_OK);
+        CHECK(kw_thread_join(&gate_thr[0], 2000) == KW_OK && kw_thread_join(&gate_thr[1], 2000) == KW_OK);
+        CHECK(gate_result == 4000 && memcmp(back, big, 4000) == 0);
+        CHECK(gate_ended == 1);
+        /* The second read came before or behind the close, never into the middle of it. */
+        CHECK(gate_after == KW_EINVAL || (gate_after == 4000 && memcmp(back, big, 8000) == 0));
+        refused(&gate_file);
+    }
+    CHECK(kw_fs_unmount(&fs_a) == KW_OK && kw_fs_unmount(&fs_b) == KW_OK);
+}
+
+/* ---- 7. two threads on one file ---------------------------------------- */
+#define PAIR_RECORDS 400
+static kw_file_t pair_file;
+static volatile int pair_bad;
+static uint32_t pair_seen[2][PAIR_RECORDS];
+
+static void pair_writer(void *arg)
+{
+    uint32_t rec[4], i;
+
+    for (i = 0; i < PAIR_RECORDS; i++) {
+        rec[0] = (uint32_t)(uintptr_t)arg;
+        rec[1] = i;
+        rec[2] = ~i;
+        rec[3] = i * 0x01010101u;
+        if (kw_fs_write(&pair_file, rec, sizeof(rec)) != (int)sizeof(rec))
+            pair_bad = 1;
+    }
+    kw_sem_give(&fs_done);
+}
+
+static void pair_reader(void *arg)
+{
+    uint32_t rec[4];
+    int n;
+
+    (void)arg;
+    while ((n = kw_fs_read(&pair_file, rec, sizeof(rec))) == (int)sizeof(rec)) {
+        if (rec[0] > 1 || rec[1] >= PAIR_RECORDS || rec[2] != ~rec[1] || rec[3] != rec[1] * 0x01010101u) {
+            pair_bad = 1;
+            break;
+        }
+        (void)__atomic_add_fetch(&pair_seen[rec[0]][rec[1]], 1, __ATOMIC_RELAXED);
+    }
+    if (n != 0)
+        pair_bad = 1;
+    kw_sem_give(&fs_done);
+}
+
+static void pair_run(void (*fn)(void *))
+{
+    uintptr_t i;
+
+    kw_sem_init(&fs_done, 0, 0);
+    for (i = 0; i < 2; i++)
+        CHECK(kw_thread_create(&gate_thr[i], "pair", fn, (void *)i, gate_stk[i], sizeof(gate_stk[i]), 12,
+                               KW_AFFINITY_ANY) == KW_OK);
+    for (i = 0; i < 2; i++)
+        CHECK(kw_sem_take(&fs_done, 60000) == KW_OK);
+    for (i = 0; i < 2; i++)
+        CHECK(kw_thread_join(&gate_thr[i], 2000) == KW_OK);
+}
+
+static void test_shared_file(void)
+{
+    uint32_t next[2] = { 0, 0 }, rec[4], i, order = 0, once = 0;
+
+    two_disks();
+    pair_bad = 0;
+    CHECK(kw_fs_open(&fs_a, &pair_file, "/pair", KW_FS_O_RDWR | KW_FS_O_CREAT) == KW_OK);
+    pair_run(pair_writer);
+    CHECK(pair_bad == 0 && kw_fs_size(&pair_file) == 2 * PAIR_RECORDS * (int)sizeof(rec));
+
+    /* One position for both: every record is there, whole, in the order of its writer. */
+    CHECK(kw_fs_seek(&pair_file, 0, KW_FS_SEEK_SET) == 0);
+    for (i = 0; i < 2 * PAIR_RECORDS && kw_fs_read(&pair_file, rec, sizeof(rec)) == (int)sizeof(rec); i++)
+        order += rec[0] < 2 && rec[1] == next[rec[0]]++ && rec[2] == ~rec[1];
+    CHECK(order == 2 * PAIR_RECORDS);
+
+    /* And every record goes to one of two readers. */
+    CHECK(kw_fs_seek(&pair_file, 0, KW_FS_SEEK_SET) == 0);
+    memset(pair_seen, 0, sizeof(pair_seen));
+    pair_run(pair_reader);
+    for (i = 0; i < 2 * PAIR_RECORDS; i++)
+        once += pair_seen[i / PAIR_RECORDS][i % PAIR_RECORDS] == 1;
+    CHECK(pair_bad == 0 && once == 2 * PAIR_RECORDS);
+    CHECK(kw_fs_close(&pair_file) == KW_OK);
+    CHECK(kw_fs_unmount(&fs_a) == KW_OK && kw_fs_unmount(&fs_b) == KW_OK);
+}
+
+/* ---- 8. purge ---------------------------------------------------------- */
+/* The memory of a module, with objects of its own, and the neighbours behind and in front of it. */
+struct module_block {
+    kw_file_t f[3];
+    kw_dir_t d[2];
+};
+static struct { kw_file_t before; struct module_block module; kw_file_t behind; } mem;
+#define MODULE_LO ((uintptr_t)&mem.module)
+#define MODULE_HI ((uintptr_t)(&mem.module + 1))
+
+static void test_purge(void)
+{
+    struct module_block *m = &mem.module;
+    kw_fs_dirent_t e;
+    char buf[16];
+
+    CHECK(kw_fs_purge(0, UINTPTR_MAX) == 0);                    /* nothing is mounted */
+    two_disks();
+    memset(&mem, 0, sizeof(mem));
+    CHECK(kw_fs_open(&fs_a, &mem.before, "/ten", KW_FS_O_RDONLY) == KW_OK);
+    CHECK(kw_fs_open(&fs_a, &m->f[0], "/new", KW_FS_O_WRONLY | KW_FS_O_CREAT) == KW_OK);
+    CHECK(kw_fs_open(&fs_a, &mem.behind, "/log", KW_FS_O_RDWR | KW_FS_O_CREAT) == KW_OK);
+    CHECK(kw_fs_open(&fs_b, &m->f[1], "/new", KW_FS_O_WRONLY | KW_FS_O_CREAT) == KW_OK);
+    CHECK(kw_fs_open(&fs_a, &m->f[2], "/ten", KW_FS_O_RDONLY) == KW_OK && kw_fs_close(&m->f[2]) == KW_OK);
+    CHECK(kw_fs_opendir(&fs_a, &m->d[0], "/") == KW_OK && kw_fs_opendir(&fs_b, &m->d[1], "/") == KW_OK);
+    CHECK(kw_fs_readdir(&m->d[0], &e) == 1);
+    CHECK(kw_fs_write(&m->f[0], "from a", 6) == 6 && kw_fs_write(&m->f[1], "from b", 6) == 6);
+    CHECK(kw_fs_read(&mem.before, buf, 4) == 4 && kw_fs_write(&mem.behind, "log", 3) == 3);
+    CHECK(kw_fs_stat(&fs_a, "/new", &e) == KW_OK && e.size == 0);           /* not committed yet */
+
+    CHECK(kw_fs_purge(MODULE_HI, MODULE_LO) == 0 && kw_fs_purge(MODULE_LO, MODULE_LO) == 0);
+    CHECK(kw_fs_purge(MODULE_LO, MODULE_HI) == 4);              /* two files and two directories, the closed file not */
+    CHECK(kw_fs_purge(MODULE_LO, MODULE_HI) == 0);
+    refused(&m->f[0]);
+    CHECK(kw_fs_readdir(&m->d[1], &e) == KW_EINVAL);
+
+    /* The heap gives the memory to somebody else, and nobody follows a list into it. */
+    memset(m, 0x5A, sizeof(*m));
+    CHECK(kw_fs_mkdir(&fs_a, "/dir") == KW_OK && kw_fs_mkdir(&fs_b, "/dir") == KW_OK);
+    CHECK(kw_fs_read_file(&fs_a, "/new", buf, sizeof(buf)) == 6 && memcmp(buf, "from a", 6) == 0);
+    CHECK(kw_fs_read_file(&fs_b, "/new", buf, sizeof(buf)) == 6 && memcmp(buf, "from b", 6) == 0);
+
+    /* The neighbours have kept their files and positions. */
+    CHECK(kw_fs_read(&mem.before, buf, sizeof(buf)) == 6 && memcmp(buf, "456789", 6) == 0);
+    CHECK(kw_fs_write(&mem.behind, "book", 4) == 4 && kw_fs_close(&mem.behind) == KW_OK && kw_fs_close(&mem.before) == KW_OK);
+    CHECK(kw_fs_read_file(&fs_a, "/log", buf, sizeof(buf)) == 7 && memcmp(buf, "logbook", 7) == 0);
+    CHECK(kw_fs_unmount(&fs_a) == KW_OK && kw_fs_unmount(&fs_b) == KW_OK);
+}
+
+/* ---- 9. power loss with open files, up to the end of a purge ------------- */
+/* A module replaces /cfg and appends to /log, commits a part of the log, and is unloaded. The power fails at every
+ * possible flash operation of that. */
+static void test_purge_power_loss(void)
+{
+    static uint8_t baseline[NOR_SIZE], vb[300], got[400];
+    static kw_fs_t fs;
+    struct module_block *m = &mem.module;
+    long cut;
+    int cuts = 0, finished = 0, saw_old = 0, saw_new = 0, saw_part = 0, saw_all = 0;
+
+    memset(vb, 'B', sizeof(vb));
+    nor_reset();
+    chip_setup();
+    CHECK(kw_spinor_init(&chip, 0) == KW_OK && kw_fs_mount(&fs, &chip.dev, 1) == KW_OK);
+    CHECK(kw_fs_write_file(&fs, "/cfg", "old", 3) == KW_OK && kw_fs_write_file(&fs, "/log", "one,", 4) == KW_OK);
+    CHECK(kw_fs_unmount(&fs) == KW_OK);
+    memcpy(baseline, nor.mem, NOR_SIZE);
+
+    for (cut = 0; cut < 400 && !finished; cut++) {
+        int synced, n;
+
+        memcpy(nor.mem, baseline, NOR_SIZE);
+        CHECK(kw_fs_mount(&fs, &chip.dev, 0) == KW_OK);
+        memset(&mem, 0, sizeof(mem));
+        CHECK(kw_fs_open(&fs, &m->f[0], "/cfg", KW_FS_O_WRONLY | KW_FS_O_TRUNC) == KW_OK);
+        CHECK(kw_fs_open(&fs, &m->f[1], "/log", KW_FS_O_WRONLY | KW_FS_O_APPEND) == KW_OK);
+        CHECK(kw_fs_opendir(&fs, &m->d[0], "/") == KW_OK);
+        nor.ops_left = cut;
+        (void)kw_fs_write(&m->f[0], vb, sizeof(vb));
+        (void)kw_fs_write(&m->f[1], "two,", 4);
+        synced = kw_fs_sync(&m->f[1]) == KW_OK && !nor.dead;
+        (void)kw_fs_write(&m->f[1], "three", 5);
+        CHECK(kw_fs_purge(MODULE_LO, MODULE_HI) == 3);          /* also when the device is dead */
+        CHECK(kw_fs_close(&m->f[0]) == KW_EINVAL && kw_fs_closedir(&m->d[0]) == KW_EINVAL);
+        finished = !nor.dead;
+        cuts += nor.dead;
+
+        nor.dead = 0;                                           /* power back on */
+        nor.wel = 0;
+        nor.ops_left = -1;
+        memset(m, 0x5A, sizeof(*m));
+        if (kw_fs_mount(&fs, &chip.dev, 0) != KW_OK) {
+            CHECK(!"mount after power loss");
+            break;
+        }
+        n = kw_fs_read_file(&fs, "/cfg", got, sizeof(got));
+        if (n == 3 && memcmp(got, "old", 3) == 0)
+            saw_old++;
+        else if (n == (int)sizeof(vb) && memcmp(got, vb, sizeof(vb)) == 0)
+            saw_new++;
+        else
+            CHECK(!"/cfg is neither old nor new");
+        n = kw_fs_read_file(&fs, "/log", got, sizeof(got));
+        CHECK(n >= 4 && memcmp(got, "one,two,three", (size_t)n) == 0 && (n == 4 || n == 8 || n == 13));
+        CHECK(!synced || n >= 8);                               /* what was committed stays */
+        CHECK(!finished || n == 13);
+        saw_part += n == 8;
+        saw_all += n == 13;
+        CHECK(kw_fs_write_file(&fs, "/after", "ok", 2) == KW_OK && kw_fs_unmount(&fs) == KW_OK);
+    }
+    CHECK(finished && cuts >= 5 && saw_old >= 1 && saw_new >= 1 && saw_part >= 1 && saw_all >= 1);
+    CHECK(nor.violations == 0);
+    printf("(%d cut points) ", cuts);
+}
+
 KW_TESTS_BEGIN
     KW_TEST_NAMED("test_fs_ramdisk", test_ramdisk)
     KW_TEST_NAMED("test_fs_spinor", test_spinor)
     KW_TEST_NAMED("test_fs_power_loss", test_power_loss)
     KW_TEST_NAMED("test_fs_threads", test_fs_threads)
+    KW_TEST_NAMED("test_fs_not_open", test_not_open)
+    KW_TEST_NAMED("test_fs_close_during_read", test_close_during_read)
+    KW_TEST_NAMED("test_fs_shared_file", test_shared_file)
+    KW_TEST_NAMED("test_fs_purge", test_purge)
+    KW_TEST_NAMED("test_fs_purge_power_loss", test_purge_power_loss)
 KW_TESTS_END

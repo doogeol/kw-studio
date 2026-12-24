@@ -69,6 +69,26 @@ uint32_t kw_core_id(void) { return 0u; }
 kw_thread_t *kw_thread_self(void) { return &the_thread; }
 kw_tick_t kw_tick_get(void) { return kw_sim_time_us() / TICK_US; }
 
+static struct { const char *lo, *hi; } modules[2];
+void kw_stub_module(uint32_t n, const void *lo, const void *hi)
+{
+    if ((uintptr_t)lo & 3u)
+        kw_sim_violation("the block of a module is not aligned", (uintptr_t)lo, 0);
+    modules[n].lo = lo;
+    modules[n].hi = hi;
+}
+
+const void *kw_mod_base(const void *addr);      /* the loader to come declares it in kw/kw_module.h */
+const void *kw_mod_base(const void *addr)
+{
+    uint32_t n;
+
+    for (n = 0; n < 2u; n++)
+        if (modules[n].hi != NULL && (const char *)addr >= modules[n].lo && (const char *)addr < modules[n].hi)
+            return modules[n].lo;
+    return NULL;
+}
+
 static int may_block(const char *what)
 {
     if (in_isr) {

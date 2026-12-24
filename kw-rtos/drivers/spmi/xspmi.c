@@ -14,8 +14,12 @@ static int xspmi_isr(const struct kw_device *dev)
     return 0;
 }
 
+/* The header of the class, which is not written yet, has the real table. */
+struct kw_spmi_ops {
+    int (*absent)(const struct kw_device *dev);
+};
+const struct kw_spmi_ops xspmi_api = { .absent = xspmi_probe };
+
 const struct kw_driver kw_drv_xspmi = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = xspmi_probe, .isr = xspmi_isr,
+    .isr = xspmi_isr, .probe = xspmi_probe, .api = &xspmi_api,
 };

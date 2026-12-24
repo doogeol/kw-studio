@@ -9,7 +9,7 @@ from kwid import id32
 from . import DtError
 from .source import read_text
 
-SIG_VERSION = 'kwdt1'       # part of every compatible id. Bump it when struct kw_device, kw_devstate, kw_ofile, kw_res
+SIG_VERSION = 'kwdt2'       # part of every compatible id. Bump it when struct kw_driver, kw_device, kw_devstate, kw_res
                             # or kw_clk_ref change (kw/device.h; kw_device.c has a static assertion that reminds)
 
 # type name -> (C type, rank for the member order, lowest value, highest value)
@@ -167,8 +167,11 @@ def load_classes(roots, source_dir=None):
         if c['id'] in ids:
             raise DtError("%s: classes '%s' and '%s' have the same id %d" % (path, ids[c['id']], name, c['id']))
         ids[c['id']] = name
-        if not 0 <= c.setdefault('mandatory-ops', 0) <= 255:
-            raise DtError("%s: class '%s': \"mandatory-ops\" must be 0..255" % (path, name))
+        # A class without a mandatory operation would accept a driver without a table; the table of a device that waits for
+        # its driver has 12 entries (KW_API_NONE_OPS in kw/device.h).
+        low, high = (0, 0) if name == 'none' else (1, 12)
+        if not low <= c.setdefault('mandatory-ops', 0) <= high:
+            raise DtError("%s: class '%s': \"mandatory-ops\" must be %s" % (path, name, '1..12' if high else '0: class "none" has no operations'))
         c.setdefault('sources', [])
         _check_files(path, c['sources'], os.path.join(source_dir, 'drivers') if source_dir is not None else None)
     if 'none' not in data:
@@ -414,7 +417,10 @@ def emit_dtcfg(b):
             o += _struct(t['_rowtype'], t['_row'])
     if b['_members']:
         o += _struct('struct %s_cfg' % drv, b['_members'])
-    o += ['#if KW_CFG_DRIVER_MODEL', 'extern const struct kw_driver kw_drv_%s;' % drv, '#endif']
+    o += ['#if KW_CFG_DRIVER_MODEL', 'extern const struct kw_driver kw_drv_%s;' % drv]
+    if b['class'] != 'none':        # that class has no operations; the type may stay incomplete here
+        o.append('extern const struct kw_%s_ops %s_api;' % (b['class'], drv))
+    o.append('#endif')
     o += ['', '#endif /* KW_DTCFG_%s_H */' % up, '']
     return '\n'.join(o)
 

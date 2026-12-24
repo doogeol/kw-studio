@@ -197,10 +197,14 @@ static int acme_uart_isr(const struct kw_device *dev)
     return 0;
 }
 
+/* TEMPORARY: the header of class "serial" is not written yet; it brings this structure. */
+struct kw_serial_ops {
+    int (*absent)(const struct kw_device *dev);
+};
+const struct kw_serial_ops acme_uart_api = { .absent = acme_uart_probe };
+
 const struct kw_driver kw_drv_acme_uart = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = acme_uart_probe, .isr = acme_uart_isr,
+    .isr = acme_uart_isr, .probe = acme_uart_probe, .api = &acme_uart_api,
 };
 EOF
 ```
@@ -216,7 +220,7 @@ cmake -S . -B build/demo -G "Unix Makefiles" -DKW_BOARD=demo_board "-DKW_EXTRA_R
 ```console
 $ sed -n 3,4p build/demo/images/smp_demo/gen/devicetree_report.txt
 devices, in probe order:
-   0  com0      /soc/serial@40001000                 acme_uart class serial     irq 5  early  /dev/console
+   0  com0      /soc/serial@40001000                 acme_uart class serial     irq 5  early  alias console
 ```
 
 드라이버가 받는 설정은 `devicetree_generated.c`에 있다.
@@ -383,7 +387,7 @@ uart0: serial@40001000 {
 
 ### `/aliases`
 
-`이름 = &라벨;`이 `/dev` 이름을 만든다. 꺾쇠를 쓰지 않는다. 이름은 15자 이하의 소문자, 숫자, `-`다. 별명이 없는 장치는 셸과 파일 함수에서 보이지 않지만 동작한다. 꺼진 장치를 가리키는 별명은 말없이 빠지고 보고서에 남는다. C 코드에는 `KW_DT_ALIAS_<이름>`이 생긴다.
+`이름 = &라벨;`이 `kw_dev_find("이름")`이 찾는 이름을 만든다. 모듈과 셸은 이 이름으로 장치를 찾는다. 꺾쇠를 쓰지 않는다. 이름은 15자 이하의 소문자, 숫자, `-`다. 별명이 없는 장치는 이름으로 찾을 수 없을 뿐 그대로 동작한다. 파생 보드는 이름을 그대로 두고 그 뒤의 장치를 바꾸므로, 모듈 파일 하나가 여러 보드에서 돈다. 꺼진 장치를 가리키는 별명은 말없이 빠지고 보고서에 남는다. C 코드에는 `KW_DT_ALIAS_<이름>`이 생긴다.
 
 ### 루트 노드
 
@@ -494,7 +498,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 | 키 | 뜻 |
 |------|------|
 | `compatible` | 필수. 문자열 또는 목록. 첫 문자열이 대표이고 드라이버의 식별 번호에 들어간다 |
-| `driver` | 필수. 소문자 C 식별자. `kw_drv_<이름>`, `struct <이름>_cfg`, `kw/dtcfg/<이름>.h`가 된다. `null`이면 드라이버 없이 알려진 하드웨어이고 `compatible`과 `doc`만 쓰며, 파일은 `none/`에 자유로운 이름으로 둔다 |
+| `driver` | 필수. 소문자 C 식별자. 드라이버 객체 `kw_drv_<이름>`, 연산 표 `<이름>_api`(클래스 `none`에는 없다), `struct <이름>_cfg`, `kw/dtcfg/<이름>.h`가 된다. `null`이면 드라이버 없이 알려진 하드웨어이고 `compatible`과 `doc`만 쓰며, 파일은 `none/`에 자유로운 이름으로 둔다 |
 | `class` | 기본값 `none`. 디렉터리와 같아야 한다 |
 | `sources`, `header` | 그 바인딩이 있는 루트의 `drivers/`에 상대적인 이름. `<루트>/dts/bindings`의 바인딩은 `<루트>/drivers`다. 파일이 있어야 한다 |
 | `data` | 장치마다 하나씩 0으로 채워 두는 RAM의 C 타입. `header`에 선언한다 |
@@ -543,7 +547,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 
 **구조체의 순서.** 멤버는 포인터와 구조체, 32비트, 16비트, 8비트 순으로 놓인다. 그래서 빈틈이 없다. 같은 폭에서는 바인딩에 쓴 순서다. `compatible`의 첫 문자열, 클래스, 멤버의 타입과 이름과 순서, 상수에서 32비트 식별 번호 `KW_DT_COMPAT_<드라이버>`가 나온다. 하나라도 바꾸면 번호가 바뀌고, 옛 구조체로 만든 드라이버 모듈은 새 펌웨어에 붙지 않는다.
 
-바인딩에서 만들어진 헤더는 `<빌드 트리>/gen/include/kw/dtcfg/<드라이버>.h`다. 드라이버는 이것 하나를 읽으면 된다.
+바인딩에서 만들어진 헤더는 `<빌드 트리>/gen/include/kw/dtcfg/<드라이버>.h`다. 드라이버는 이것 하나를 읽으면 된다. 설정 구조체와 함께 드라이버 객체와 연산 표의 선언이 들어 있어, 드라이버가 다른 타입으로 정의하면 컴파일 오류가 난다.
 
 ## 장치 클래스
 
@@ -553,7 +557,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 |------|------|
 | 이름 | 소문자로 시작하는 12자 이하. `drivers/`, `dts/bindings/`의 디렉터리 이름이고 `KW_CLASS_<이름>`이 된다 |
 | `id` | 1~254. 한 번 정하면 바꾸지 않는다. 0은 `none`뿐이다 |
-| `mandatory-ops` | 클래스 함수 표에서 반드시 채워야 하는 앞쪽 함수의 수 |
+| `mandatory-ops` | 클래스 함수 표에서 반드시 채워야 하는 앞쪽 함수의 수. 1~12이고, `none`은 쓰지 않는다 |
 | `sources` | 클래스의 공통 코드. 그 클래스의 장치가 있는 이미지에 들어간다 |
 | `doc` | 설명 |
 
@@ -567,9 +571,9 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 |------|------|
 | `devicetree_facts.h` | 접미사 없는 숫자. C, 어셈블리, 링커 스크립트가 읽는다. 아래 표 |
 | `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
-| `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트, `/dev` 이름, 모듈을 기다리는 장치, 파티션의 표 |
+| `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 파티션의 표 |
 | `devicetree_generated.cmake` | 드라이버와 클래스의 소스 목록, 메모리 크기 |
-| `devicetree_generated.json` | 같은 내용. 도구와 테스트가 읽는다 |
+| `devicetree_generated.json` | 같은 내용. 도구와 테스트가 읽는다. `origin`에는 켜진 노드의 속성마다 그 값을 적은 파일과 줄이 있다 (`kw show board`) |
 | `devicetree_report.txt` | 사람이 읽을 요약: 켜는 순서, 빠진 노드와 이유, 파티션, 쓰이지 않은 속성 |
 
 | 사실 (`devicetree_facts.h`) | 뜻 |
@@ -812,7 +816,7 @@ status 1
 | `chosen 'kw,loader-ram-size' = … does not fit into the code RAM (kw,code-ram)` | 코드 RAM보다 작아야 한다 |
 | `alias name '…': 1 to 31 characters from [0-9a-z-]` | 소문자로 쓴다 |
 | `alias '…' must be a node path: …` | `<&uart0>`이 아니라 `&uart0` |
-| `alias '…' points to …, which is enabled but has no driver: …` | 드라이버가 있는 장치만 `/dev` 이름을 가진다 |
+| `alias '…' points to …, which is enabled but has no driver: …` | 드라이버가 있는 장치만 `kw_dev_find()`로 찾을 수 있다 |
 | `alias '…' is longer than 15 characters: …` | 줄인다 |
 | `… holds partitions, but no node above it is a storage device with a driver` | 저장 장치 노드 안에 둔다 |
 | `… holds partitions, but the binding of driver "…" has no "partition-unit"` | 저장 장치가 아니다 |
@@ -886,5 +890,5 @@ status 1
 | `class '…' must be a JSON object` | |
 | `class '…' needs "id": …` | 1~254의 새 번호를 준다 |
 | `classes '…' and '…' have the same id …` | 새 클래스에 새 번호를 준다 |
-| `class '…': "mandatory-ops" must be 0..255` | |
+| `class '…': "mandatory-ops" must be …` | 1~12. 필수 함수가 없는 클래스는 표가 없는 드라이버를 받게 된다. `none`에는 쓰지 않는다 |
 | `class "none" (id 0) is missing` | `none`은 항상 있다 |

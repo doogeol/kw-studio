@@ -1,7 +1,9 @@
+import os
+import re
 import shutil
 import unittest
 
-from tooltest import ToolTest
+from tooltest import ROOT, ToolTest
 
 MAP = '''Archive member included
 
@@ -86,7 +88,8 @@ class Check(ToolTest):
                 self.expect(against(text + '    CHECK(b == 2);\n'), 1, r'lost check, 1 x: CHECK\(a == 1\)')
         for text in ('    CHECK(a == 1); // why\n', '#if N > 1\n    CHECK(a == 1);\n#endif\n', '#if 0\n    x();\n#else\n    CHECK(a == 1);\n#endif\n',
                      '    if (x) CHECK(a == 1);\n', '    do { f("//"); } while (0);\n    CHECK(a == 1);\n', '    f("/*"); CHECK(a /* c */ == 1);\n',
-                     '    if (0) f();\n    CHECK(a == 1);\n', '    if (0) { f(); }\n    CHECK(a == 1);\n'):
+                     '    if (0) f();\n    CHECK(a == 1);\n', '    if (0) { f(); }\n    CHECK(a == 1);\n',
+                     '#define M(c) do { f(c); } while (0)\n    { CHECK(a == 1); }\n', '#define M(c) do { \\\n f(c); \\\n } while (0)\n    { CHECK(a == 1); }\n'):
             with self.subTest(text):
                 self.expect(against(text + '    CHECK(b == 2);\n'), 0, '0 missing')
 
@@ -133,6 +136,86 @@ class Check(ToolTest):
             self.assertEqual({line.split(': ')[3] for line in r.stderr.strip().split('\n')}, {rule})
         self.expect(self.run_tool('kwcheck.py', 'sources', self.path('nowhere')), 2, 'nowhere: none of the directories')
 
+    def removed(self, *args):
+        return self.run_tool('kwcheck.py', 'sources', self.path('r'), *args)
+
+    def test_removed_names(self):
+        """A name of the list is found as a whole word in every kind of file, and in no file that has to name it."""
+        only = ('--rule', 'removed-names')
+        self.write('r/kernel/a.c', 'int old_name;\n')
+        self.expect(self.removed(), 0)                                  # a tree without the list
+        self.expect(self.removed(*only), 2, 'removed-names.txt')
+        self.write('r/tests/removed-names.txt', '# comment\nold_name|OLD_\\w+\ta new one\nfile:*.old\tlines\n')
+        self.write('r/tests/check-inventory.removed', 'old_name\tgone\n')
+        self.write('r/tests/check-inventory.tsv', 'a.c\t1\tf\told_name\n')
+        self.write('r/kernel/a.c', 'int my_old_name, old_names, OLD;\n')
+        self.expect(self.removed(), 0)
+        places = ('kernel/b.c', 'include/kw/b.h', 'scripts/b.py', 'doc/b.md', 'tests/tools/b.txt', 'dts/b.json', 'cmake/b.cmake', 'README.md')
+        for place in places:
+            self.write('r/' + place, 'x\n(old_name)\n')
+        self.write('r/drivers/c.old', 'OLD_THING OLD_OTHER\n')
+        for args in ((), only):
+            r = self.removed(*args)
+            self.expect(r, 1)
+            found = r.stderr.strip().split('\n')
+            for place in places:
+                self.assertIn(f'kwcheck: error: {place}:2: removed-names: old_name is gone; instead: a new one', found)
+            self.assertIn('kwcheck: error: drivers/c.old: removed-names: there is no file *.old any more; instead: lines', found)
+            self.assertEqual(len(found), len(places) + 3)
+        self.write('r/tests/removed-names.txt', 'old_(name\ta new one\n')
+        self.expect(self.removed(*only), 2, 'removed-names.txt:1: "old_\\(name" is no regular expression')
+        self.write('r/tests/removed-names.txt', '# nothing\n')
+        self.expect(self.removed(*only), 2, 'no name in it')
+
+    def test_the_removed_names_of_the_tree(self):
+        """The list knows the names that the driver core lost; in two parts here, so that this file does not contain them."""
+        with open(os.path.join(ROOT, 'tests', 'removed-names.txt'), encoding='utf-8') as f:
+            self.write('r/tests/removed-names.txt', f.read())
+        gone = ['kw_' + n for n in ('ofile', 'dev_open', 'dev_close', 'dev_read', 'dev_write', 'dev_ioctl', 'drv_init_ok', 'drv_open_ok', 'drv_read_nosup',
+                                    'ioc_geometry', 'dev_class_ops', 'serial_fopen', 'mmc_fioctl', 'irq_dev', 'digest_ioc_x', 'watchdog_abi',
+                                    'storage_ops', 'flash_storage_ops', 'px_get')]
+        gone += ['KW_' + n for n in ('IOC', 'IOC_READ', 'IOC_GEOMETRY', 'IO', 'IOR', 'IOW', 'IOWR', 'UART_IOC_FLUSH', 'CLASS_OPS', 'CFG_SERIAL_FILE',
+                                     'IRQ_NO_DEVICE', 'O_NONBLOCK')] + ['class' + '_ops', 'tx' + '_hold', 'EXPORTS' + '_IF']
+        kept = ['kw_dev_get', 'kw_dev_put', 'kw_irq_devs', 'kw_dev_abi', 'kw_fs_open', 'KW_EIO', 'KW_API', 'kw_dev_class', 'kw_storage_class', 'kw_dev_error']
+        self.write('r/kernel/a.c', '\n'.join(gone + kept) + '\n')
+        r = self.removed('--rule', 'removed-names')
+        self.expect(r, 1)
+        self.assertEqual([line.split(': ')[4].split(' ')[0] for line in r.stderr.strip().split('\n')], gone)
+
+    def test_places_of_export_lines(self):
+        f, g = 'int f(int a)\n{\n    return a;\n}\n', '__attribute__((noinline)) static int g(void) { return 1; }\n'
+        line = 'KW_EXPORT(kernel, f);\n'
+        inside = f'the export line of f stands neither directly behind f nor in the block at the end of the file'
+        same = 'f is compiled only with "if A", its export line without'
+        halves = 'int f(int a)\n{\n#if A\n    if (a) {\n#else\n    {\n#endif\n    }\n    return 0;\n}\n'      # more { than }
+        for text, want in (
+                (f + line + g, None), (f + '\n/* c */\n' + line + 'KW_EXPORT_AS(ipc, h, f);\n' + g, None),
+                (f + g + line, None), (f + g + '#include "x.h"\n' + line + '/* end { */\n', None),       # the block at the end
+                (f + g + line + 'int v;\n', inside), (line + f, inside), ('int f(int a);\n' + line + f, inside),
+                (f + g + 'KW_EXPORT_HEADER(kernel, "f.h");\nKW_EXPORT_RULE(kernel, "const f");\n' + g, None),
+                (f'#if A\n{f}{line}#endif\n{g}', None), (f'#if A\n{f}#endif\n#if A\n{line}#endif\n', None),
+                (f'#if A\n{f}#endif\n{line}', same), (f'#if A\n{f}#endif\n#if B\n{line}#endif\n', same),
+                (f'#if A\n{f}#else\n{f}#endif\n{line}', None), (f'#if A\nint x;\n#else\n{f}#endif\n{line}', 'only with "else "'),
+                ('const uint8_t v[] = { 1, 2 };\nKW_EXPORT_ATTR(app, v, v, "data");\n' + g, None),
+                ('KW_EXPORT_THIN(kernel, h);\n', None), ('KW_EXPORT_THIN(kernel, h);\n' + g, 'line of h stands neither'),
+                ('int f(int a)\n{\n    ' + line + '    return a;\n}\n', 'an export line inside a function'),
+                (halves + line + g, None), (halves + g + line + g, inside),
+                ('/* ' + line.strip() + ' */\n#define X KW_EXPORT(kernel, f);\nconst char *s = "KW_EXPORT(kernel, f);";\n' + f, None)):
+            self.write('t/kernel/a.c', text)
+            r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'export-place')
+            with self.subTest(text):
+                self.expect(r, 1 if want else 0, want or '')
+                if want:
+                    self.assertRegex(r.stderr, r'kernel/a\.c:\d+: export-place: ')
+                    at = next(n for n, x in enumerate(text.split('\n'), 1) if re.match(r'\s*KW_EXPORT(_THIN)?\(', x))
+                    self.assertIn(f'a.c:{at}:', r.stderr)
+        self.write('t/kernel/a.c', f + line)
+        self.write('t/include/kw/kw_export.h', '#define KW_EXPORT(a, b) x\nKW_EXPORT(kernel, f);\n')
+        for name in ('drivers/x/x.h', 'arch/arm/a.S'):
+            self.write('t/' + name, '\n' + line)
+        r = self.run_tool('kwcheck.py', 'sources', self.path('t'))
+        self.expect(r, 1, r'arch/arm/a\.S:2: export-place: .*drivers/x/x\.h:2: export-place: an export line stands in a C source')
+        self.assertEqual(r.stderr.count('export-place'), 2)
 
     def chain(self, files, soc=('d', 'b'), board=('e',)):
         """The tool on a chain of chips and of boards, derivative first."""

@@ -2,15 +2,17 @@
 """kwlint: may this ELF file run on its CPU?
 
   kwlint.py ELF --isa v6m|v7m|v7m-fp|none --cpu NAME [--attrs TAG=VALUE,!TAG,...] [--objects LIST --nm PROGRAM]
-            [--vectors SYMBOL [--facts devicetree_facts.h]] [--max N] [-o lint.txt]
+            [--vectors SYMBOL [--facts devicetree_facts.h]] [--thin ALLOW] [--max N] [-o lint.txt]
 
 Findings: Thumb instructions that the CPU does not have; ARM-state code; addresses of system registers that
 ARMv6-M reserves (in literal pools); build attributes of another CPU or float ABI; undefined weak symbols of the
 objects; with --vectors, words of the vector table at SYMBOL that do not lead to the handler
 of their exception (VECTORS below) or, behind them, of their interrupt line: the facts name the line of the
-inter-processor interrupt.  LIST is a text file with the object files of the image, one per line; only the
-line ends separate them.  PROGRAM is the gcc-nm of the compiler, which also reads objects built with LTO.  With
---isa none only the weak references are checked.
+inter-processor interrupt; with --thin, functions of at most 12 bytes that contain a call.  Such a function only passes
+its arguments on: 13 cycles, 8 bytes of code and 8 of stack on ARMv6-M, where GCC makes no tail call.  ALLOW is a text
+file with the names of those that must exist, one per line, # comments.
+LIST is a text file with the object files of the image, one per line; only the line ends separate them.  PROGRAM is the
+gcc-nm of the compiler, which also reads objects built with LTO.  With --isa none only the weak references are checked.
 Exit status: 0 clean (the report is written), 1 findings, 2 bad input.
 """
 import argparse
@@ -267,6 +269,34 @@ def lint_lines(elf, base, functions, entries, ipi):
     return out
 
 
+THIN = 12                               # bytes: push {r4, lr}; bl; movs r0, #n; pop {r4, pc} and one instruction more
+
+
+def lint_thin(elf, path):
+    """Every function that is a layer of nothing but a call, and that the file `path` does not name."""
+    allowed = {line.split('#')[0].strip() for line in read_text(path).split('\n')}
+    out, data = [], {s.index: (s, sorted((y.value & ~1, y.name[:2]) for y in elf.symbols if y.shndx == s.index and
+                                         y.name[:2] in ('$t', '$d', '$a') and y.name[2:3] in ('', '.')))
+                     for s in elf.sections if s.stored and s.flags & SHF_EXECINSTR}
+    for y in sorted(elf.symbols, key=lambda y: (y.value, y.name)):
+        if y.type != STT_FUNC or y.shndx not in data or not 0 < y.size <= THIN or y.name.split('.')[0] in allowed:
+            continue
+        sec, marks = data[y.shndx]
+        at, end = y.value & ~1, (y.value & ~1) + y.size
+        while at + 2 <= end:
+            i = bisect.bisect_right(marks, (at, '~')) - 1
+            if i < 0 or marks[i][1] != '$t':
+                break                                       # literals: no code behind them
+            place = sec.offset + at - (0 if elf.type == ET_REL else sec.addr)
+            hw1, hw2 = struct.unpack_from('<HH', elf.data + bytes(4), place)
+            if hw1 & 0xFF87 == 0x4780 or wide(hw1) and hw1 >> 11 == 0b11110 and hw2 & 0xD000 == 0xD000:         # BLX, BL
+                out.append(f'{y.value & ~1:#010x} <{y.name}>: a function of {y.size} bytes that only calls another one: make it '
+                           f'inline or an alias (KW_EXPORT_AS), or name it in {path}')
+                break
+            at += 4 if wide(hw1) else 2
+    return out
+
+
 def object_symbols(path, program):
     """(object, letter, name) for every symbol of the objects in the file path, as PROGRAM prints them."""
     objects = [line for line in read_text(path).split('\n') if line.strip()]
@@ -318,6 +348,8 @@ def lint(a):
             out += lint_attributes(elf, want)
         if a.vectors:
             out += intact(a.elf, lint_vectors, elf, a.vectors, a.isa, ipi_line(a.facts))
+        if a.thin:
+            out += intact(a.elf, lint_thin, elf, a.thin)
         summary = f'{a.elf}: {count} instructions, all in {a.isa}' + (f'; attributes {a.attrs}' if want else '')
     if a.objects:
         out += lint_weak(elf, object_symbols(a.objects, a.nm))
@@ -334,6 +366,7 @@ def main():
     p.add_argument('--nm', metavar='PROGRAM')
     p.add_argument('--vectors', metavar='SYMBOL')
     p.add_argument('--facts', metavar='FILE', help='devicetree_facts.h: the line of the inter-processor interrupt')
+    p.add_argument('--thin', metavar='ALLOW')
     p.add_argument('--max', type=int, default=10)
     p.add_argument('-o', dest='output')
     a = p.parse_args()

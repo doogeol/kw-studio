@@ -1,0 +1,27 @@
+# Names that no source, header, script, test or document of kw-rtos uses any more: scripts/kwcheck.py sources --rule
+# removed-names. A line that comes back would bring back what its name stood for.
+#
+# <regular expression for a whole word> TAB <what to use instead>
+# file:<pattern of file names> TAB <what to use instead>
+#
+# Not looked at: this file and the inventory of the checks (tests/check-inventory.*), which keeps old conditions.
+
+# ---- one jump through the table of the device: no common open, read, write, ioctl
+kw_ofile	a device is used by the functions of its class; kw_dev_get() and kw_dev_put() hold it
+KW_IOC(_\w+)?|KW_IO|KW_IO[RW]|KW_IOWR|kw_ioc_\w+	a function of the class
+KW_[A-Z0-9]+_IOC_\w+|kw_[a-z0-9]+_ioc_\w+	a function of the class
+kw_dev_(open|close|read|write|ioctl)	the functions of the class: dev->api->op()
+kw_drv_\w+_(ok|nosup)	nothing: struct kw_driver has no callback that needs a default
+class_ops|KW_CLASS_OPS|kw_dev_class_ops	the member api of struct kw_device and struct kw_driver, KW_API()
+kw_[a-z0-9]+_f(open|close|read|write|ioctl)	a class has no file functions
+KW_CFG_\w+_FILE	nothing: a class has no file functions
+kw_(clock|timer|serial|i2c|spi|spmi|dma|mmc|flash|block|watchdog|hwlock)_abi	kw_dev_abi, the one token of kw/device.h
+kw_irq_dev|KW_IRQ_NO_DEVICE	kw_irq_devs[]: the device of a line, or NULL
+
+# ---- layers that other parts lose
+kw_storage_ops|kw_[a-z0-9]+_storage_ops	a branch on kw_storage_class[]
+tx_hold|tx_held	nothing: a write takes the lock once for up to 16 bytes
+kw_px_get|kw_px_put|kw_px_final	descriptor 3 + i is file object i
+KW_O_NONBLOCK	nothing: a descriptor is a file or the console
+EXPORTS_IF	EXPORTS with the names of groups
+file:*.exp	KW_EXPORT() beside the function (kw/kw_export.h)

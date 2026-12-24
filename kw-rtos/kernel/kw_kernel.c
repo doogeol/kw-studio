@@ -1504,3 +1504,32 @@ uint32_t kw_timer_status_sync(kw_timer_t *t)
     kw_unlock(key);
     return s;
 }
+
+/* ---- exports for loadable modules ------------------------------------------------------------------ */
+#include "kw/kw_export.h"
+KW_EXPORT_HEADER(kernel, "kw/kw.h");
+KW_EXPORT_HEADER(kernel, "kw/kw_atomic.h");
+KW_EXPORT_RULE(kernel, "nofollow kw_thread kw_mutex kw_node");     /* bookkeeping inside public objects */
+KW_EXPORT_RULE(kernel, "const KW_CFG_TICK_HZ KW_CFG_PRIO_LEVELS"); /* in modules through KW_MS() and KW_PRIO_LOWEST */
+KW_EXPORT_RULE(kernel, "const KW_NO_WAIT KW_FOREVER KW_AFFINITY_ANY KW_EVT_ANY KW_EVT_ALL KW_EVT_CLEAR");
+KW_EXPORT_RULE(kernel, "const KW_ETIMEOUT KW_EAGAIN KW_EINVAL KW_EISR KW_EPERM KW_ENOMEM KW_EBUSY KW_EEXIST");
+KW_EXPORT(kernel, kw_tick_get);
+KW_EXPORT(kernel, kw_uptime_ms);
+KW_EXPORT(kernel, kw_irq_lock);
+KW_EXPORT(kernel, kw_irq_unlock);
+KW_EXPORT(kernel, kw_is_in_isr);
+KW_EXPORT(kernel, kw_spin_lock);
+KW_EXPORT(kernel, kw_spin_unlock);
+KW_EXPORT(kernel, kw_thread_create);
+KW_EXPORT(kernel, kw_thread_self);
+KW_EXPORT(kernel, kw_thread_yield);
+KW_EXPORT(kernel, kw_thread_sleep);
+KW_EXPORT(kernel, kw_thread_join);
+KW_EXPORT(kernel, kw_thread_exit);
+KW_EXPORT(kernel, kw_thread_notify);
+KW_EXPORT(kernel, kw_thread_notify_wait);
+KW_EXPORT(kernel, kw_timer_init);
+KW_EXPORT(kernel, kw_timer_start);
+KW_EXPORT(kernel, kw_timer_stop);
+KW_EXPORT(kernel, kw_timer_status_get);
+KW_EXPORT(kernel, kw_timer_status_sync);

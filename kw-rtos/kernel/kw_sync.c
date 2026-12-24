@@ -777,3 +777,29 @@ void kw_pool_free(kw_pool_t *p, void *blk)
     p->nfree++;
     kw_spin_unlock(&p->lock, key);
 }
+
+/* ---- exports for loadable modules ------------------------------------------------------------------ */
+#include "kw/kw_export.h"
+KW_EXPORT(kernel, kw_sem_init);
+KW_EXPORT(kernel, kw_sem_take);
+KW_EXPORT(kernel, kw_sem_give);
+KW_EXPORT(kernel, kw_mutex_init);
+KW_EXPORT(kernel, kw_mutex_lock);
+KW_EXPORT(kernel, kw_mutex_unlock);
+KW_EXPORT(kernel, kw_cond_init);
+KW_EXPORT(kernel, kw_cond_wait);
+KW_EXPORT(kernel, kw_cond_signal);
+KW_EXPORT(kernel, kw_cond_broadcast);
+KW_EXPORT(kernel, kw_evt_init);
+KW_EXPORT(kernel, kw_evt_set);
+KW_EXPORT(kernel, kw_evt_clear);
+KW_EXPORT(kernel, kw_evt_wait);
+KW_EXPORT(ipc, kw_msgq_init);
+KW_EXPORT(ipc, kw_msgq_send);
+KW_EXPORT(ipc, kw_msgq_recv);
+KW_EXPORT(ipc, kw_msgq_count);
+KW_EXPORT(ipc, kw_msgq_peek);
+KW_EXPORT(ipc, kw_msgq_purge);
+KW_EXPORT(ipc, kw_pool_init);
+KW_EXPORT(ipc, kw_pool_alloc);
+KW_EXPORT(ipc, kw_pool_free);

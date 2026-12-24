@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import struct
 import unittest
 
 from elfbuild import build
@@ -166,6 +167,57 @@ class Size(ToolTest):
         self.expect(self.run_tool('kwsize.py', 'report', '--skip', 'kern_', self.path('size.json')), 0, r'b \(placeholder\) +cortex-m3 +app ')
         self.expect(self.check(image(data=0, bss=12), 'image:* load=1000 data=0\n'), 0)          # a limit of 0 bytes
         self.expect(self.run_tool('kwsize.py', 'report', self.path('size.json')), 0, r'108 / 114688 1056 / 65472 load 11 %')
+
+
+class Exports(ToolTest):
+    """An image with a table of three exports: two functions, one of them under a second name, and one that others use, too."""
+    CODE = 0x10000000
+
+    def setUp(self):
+        super().setUp()
+        self.exports = [dict(name=n, target=t, group=g, owner=o, key=f'0x{k:08x}', v=v, kind='func', nodecl=False, file='a.c', line=1)
+                        for n, t, g, o, k, v in (('f', 'f', 'kernel', 'core', 5, 0), ('alias', 'f', 'posix', 'px', 9, 2), ('g', 'g', 'kernel', 'core', 7, 0),
+                                                 ('h', 'h', 'posix', 'px', 11, 0))]
+        self.write('x.json', json.dumps({'format': 1, 'cpu': 'cortex-m0', 'exports': self.exports,
+                                         'groups': {g: {'all': True, 'headers': []} for g in ('kernel', 'posix')}}))
+
+    def elf(self, name, keys, functions, code=200, table=True):
+        entries = b''.join(struct.pack('<2I', key, self.CODE + 1) for key in keys) or bytes(8)
+        body = bytes(code) + entries + struct.pack('<I', len(keys))
+        symbols = [(n, self.CODE + at + 1, size, 0x12, '.text') for n, at, size in functions]
+        if table:
+            symbols += [('kw_export_table', self.CODE + code, len(entries), 0x11, '.text'),
+                        ('kw_export_count', self.CODE + code + len(entries), 4, 0x11, '.text')]
+        return self.write(name, build([('.text', 1, A | X, self.CODE, self.CODE, body)], symbols))
+
+    def report(self, *args):
+        return self.run_tool('kwsize.py', 'exports', self.path('x.elf'), '--exports', self.path('x.json'), *args)
+
+    def test_report(self):
+        self.elf('x.elf', [5, 7, 9], [('f', 0, 40), ('g', 40, 30), ('helper', 80, 24), ('main', 120, 10)])
+        self.elf('bare.elf', [], [('g', 40, 30), ('main', 120, 10)], code=136)
+        r = self.report('--without', self.path('bare.elf'))
+        self.expect(r, 0, r'^Exports of x \(cortex-m0\): 3 of the 4 that the image has group owner names table functions only for modules '
+                          r'kernel core 2 16 70 40 posix px 1 8 0 0 all 3 24 70 40 What only these functions call: 24 bytes more\. '
+                          r'The load image is 80 bytes larger than with an empty table\. kernel: f 40, g 30 posix: alias 40 \(= f\) v=2 $'.rstrip(' $') + '$')
+        self.expect(self.report('--md', '-o', self.path('e.md'), '--without', self.path('bare.elf')), 0)
+        with open(self.path('e.md')) as f:
+            text = f.read()
+        self.assertIn('| kernel | core | 2 | 16 | 70 | 40 |', text)
+        self.assertIn('- **posix**: `alias` 40 (= f) v=2', text)
+        self.expect(self.report(), 0, r'kernel core 2 16 70 - posix px 1 8 0 - ')
+
+    def test_what_is_no_image_with_exports(self):
+        self.elf('x.elf', [5], [('f', 0, 40)], table=False)
+        self.expect(self.report(), 2, r'x\.elf: no export table: link an image with EXPORTS whose module loader refers to it')
+        self.elf('x.elf', [5, 6], [('f', 0, 40)])
+        self.expect(self.report(), 2, r'key 0x00000006 of the table is not in .*x\.json')
+        for text in ('{}', '[]', '3', '{"exports": [1], "groups": {}, "cpu": "x"}', '{', '{"exports": [], "groups": 3, "cpu": 1}'):
+            self.write('x.json', text)
+            self.expect(self.report(), 2, r'x\.json: not a')
+        self.elf('x.elf', [], [('main', 0, 4)])
+        self.write('x.json', '{"exports": [], "groups": {}, "cpu": "cortex-m0"}')
+        self.expect(self.report(), 0, 'Exports of x .cortex-m0.: 0 of the 0')
 
 
 if __name__ == '__main__':

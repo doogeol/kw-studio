@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Export tables of images, the module SDK and kw_add_module() in the build system: what is refused, what is built again
+after a change, the same keys on a chip and its derivative, modules built outside the tree. Works on copies of the tree,
+as test_build_system.py, whose steps it uses. Needs cmake and arm-none-eabi-gcc; without them the exit status is 77."""
+import json
+import os
+import re
+import shutil
+import sys
+import unittest
+
+import test_build_system as base
+from test_build_system import BuildSystem, run
+from tooltest import SCRIPTS
+
+FOLDER = 'tests/target/xmod'
+PARTS = 'kernel work arch arch_kernel arch_common soc board libc libgcc'
+# A firmware whose main() looks a key up, so that the linker keeps the table. private.h decides an #if around a line.
+FILES = {
+    'CMakeLists.txt': f'''kw_component(xapi SOURCES fw.c INCLUDES .)
+kw_add_image(xfw COMPONENTS xapi {PARTS} SOURCES main.c EXPORTS ALL EXPORTS_FOR xone xtwo)
+kw_add_module(xone FIRMWARE xfw SOURCES one.c KIND app STACK 256)
+kw_add_module(xtwo FIRMWARE xfw SOURCES two_a.c two_b.c)
+''',
+    'xfw.h': '''#ifndef XFW_H
+#define XFW_H
+int fw_add(int a, int b);
+int fw_sub(int a, int b);
+int fw_mul(int a, int b);
+#endif
+''',
+    'private.h': '#define WITH_MUL 1\n',
+    'fw.c': '''#include "xfw.h"
+#include "private.h"
+#include "kw/kw_export.h"
+KW_EXPORT_HEADER(app, "xfw.h");
+int fw_add(int a, int b) { return a + b; }
+KW_EXPORT(app, fw_add);
+int fw_sub(int a, int b) { return a - b; }
+KW_EXPORT(app, fw_sub);
+#if WITH_MUL
+static int helper(int a) { __asm__ volatile("nop\\n nop\\n nop"); return a; }
+int fw_mul(int a, int b) { return helper(a) * helper(b) + helper(a ^ b); }
+KW_EXPORT(app, fw_mul);
+#endif
+''',
+    'main.c': '''#include "kw/kw.h"
+#include "kw/kw_export.h"
+int main(void);
+uint32_t kw_export_find(uint32_t key)
+{
+    uint32_t i = 0;
+
+    while (i < kw_export_count && kw_export_table[i].key != key)
+        i++;
+    return i < kw_export_count ? (uint32_t)(uintptr_t)kw_export_table[i].addr : 0u;
+}
+int main(void)
+{
+    kw_kernel_init();
+    if (kw_export_find(1u) == 0u)
+        kw_kernel_start();
+    return 0;
+}
+''',
+    'one.c': '''#include <string.h>
+#include "xfw.h"
+int main(int argc, char **argv) { return fw_add(argc, (int)strlen(argv[0])); }
+''',
+    'two_a.c': '''#include "kw/kw_module.h"
+int two(int a);
+static int init(void) { return two(3); }
+KW_MODULE("two", 1, init, 0);
+''',
+    'two_b.c': '#include "xfw.h"\nint two(int a);\nint two(int a) { return fw_sub(a, 3); }\n',
+}
+LAYOUT = base.LAYOUT
+
+
+class Exports(BuildSystem):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        for name, text in FILES.items():
+            cls.write_file(os.path.join(cls.src, FOLDER, name), text)
+
+    @staticmethod
+    def write_file(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def table(self, image, tree='t'):
+        """Names of the exports in the generated table."""
+        return set(re.findall(r'(?m)^ +\{ 0x\w+u, kw_exp_\d+ \}, +/\* (\w+)', self.read(tree, f'images/{image}/kw_exports.c')))
+
+    def keys(self, image, tree):
+        return dict(reversed(line.split()[:3:2]) for line in self.read(tree, f'images/{image}/sdk/exports.keys').splitlines()[1:])
+
+
+class Refused(Exports):
+    boards, builds = ('emu_m0',), False
+
+    def test_declarations(self):
+        image = f'kw_add_image(b COMPONENTS {PARTS} SOURCES main.c {{}})\n'
+        module = image.format('EXPORTS ALL') + 'kw_add_module(m {})\n'
+        for pattern, text in (
+                ('expected EXPORTS ALL or EXPORTS <group>', image.format('EXPORTS')),
+                ('EXPORTS_FOR needs EXPORTS', image.format('EXPORTS_FOR m')),
+                ('expected EXPORTS ALL or EXPORTS <group>', image.format('EXPORTS ALL EXPORTS_FOR')),
+                ('no_such_module', image.format('EXPORTS ALL EXPORTS_FOR no_such_module')),
+                (r'layout is not an image with EXPORTS', f'kw_add_image(layout COMPONENTS {PARTS} SOURCES main.c)\n'
+                                                         'kw_add_module(m FIRMWARE layout SOURCES main.c)\n'),
+                ('expected FIRMWARE <image> or SDK <directory>, and SOURCES', module.format('FIRMWARE b')),
+                ('expected FIRMWARE <image> or SDK <directory>, and SOURCES', module.format('SOURCES main.c')),
+                ('KIND app needs STACK', module.format('FIRMWARE b SOURCES main.c KIND app')),
+                ('STACK, PRIO and VERSION belong to KIND app', module.format('FIRMWARE b SOURCES main.c STACK 256')),
+                ('is not a module SDK', module.format('SDK nowhere SOURCES main.c'))):
+            with self.subTest(text), self.edit(LAYOUT, text):
+                self.refuse(pattern, 'emu_m0')
+
+    def test_helpers_of_64_bit_division(self):
+        """Their sources are in the set when the image names the group, also beside ALL."""
+        for words, want in (('ALL', []), ('ALL libgcc64', ['kw_libgcc64.c']), ('libgcc64s libgcc64', ['kw_libgcc64.c', 'kw_libgcc64s.c'])):
+            with self.edit(LAYOUT, f'kw_add_image(b COMPONENTS {PARTS} SOURCES main.c EXPORTS {words})\n'):
+                self.expect(self.configure('emu_m0'), 0)
+            have = sorted(os.path.basename(s) for s in self.read('emu_m0/images/b/sources.txt').splitlines() if 'libgcc' in s)
+            self.assertEqual(have, ['kw_libgcc.c', *want])
+
+
+class Built(Exports):
+    KEYS = {'exports': 'Exports of xfw', 'table': 'Export table of xfw', 'module': 'Module x', 'link': 'Linking C'}
+
+    def again(self, name, *patterns, held=None, status=0, **want):
+        """Builds the image; `want`: how often each step runs; `held`: exports in its table."""
+        with self.subTest(name):
+            r = self.build(self.at('t'), 'xfw')
+            self.expect(r, status, *patterns)
+            self.assertNotRegex(r.text, r'(?i)circular')
+            if not status:
+                self.assertEqual({k: r.count(text) for k, text in self.KEYS.items()}, {**dict.fromkeys(self.KEYS, 0), **want})
+            if held:
+                self.assertEqual(self.table('xfw'), held)
+
+    def change(self, name, a, b):
+        path = os.path.join(self.src, FOLDER, name)
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn(a, text)
+        self.put(path, text.replace(a, b))
+
+    def test_what_is_built_again(self):
+        """The table is never older than a source, a header that decides an #if around a line, or a module."""
+        self.expect(self.cmake(self.at('t'), '-DKW_BOARD=emu_m0'), 0)
+        two = {'fw_add', 'strlen', 'fw_sub'}
+        everything = dict(exports=1, table=1, module=2, link=1)
+        self.again('first build: the modules come before the table of their firmware', held=two, **everything)
+        self.assertEqual({'fw_mul', 'memcpy', '__aeabi_lmul'} - self.keys('xfw', 't').keys(), set())     # the SDK has every key
+        self.again('nothing changed')
+        self.change('main.c', 'uint32_t i = 0;', 'uint32_t i = 0;     /* changed */')
+        self.again('a source', held=two, exports=1, table=1, link=1)
+        self.change('one.c', 'return ', 'return fw_mul(argc, 3) + ')
+        self.again('a module that imports more', held={*two, 'fw_mul'}, table=1, module=1, link=1)
+        self.report()
+        self.change('private.h', '1', '0')
+        self.again('a private header that switches a line off', "undefined reference to `fw_mul'", status=1)
+        self.change('one.c', 'fw_mul(argc, 3) + ', '')
+        self.expect(self.build(self.at('t'), 'xtwo'), 0)                # the build that failed may have been here already
+        self.again('and the module without it', held=two, table=1, module=1, link=1)
+        self.change('fw.c', '#endif', '#endif\nKW_EXPORT(app, fw_add);')
+        self.again('a line twice', r'fw\.c:\d+: fw_add is exported already \(\S*fw\.c:6\)', status=1)
+        self.assertFalse(os.path.exists(self.at('t/images/xfw/exports.json')))
+        self.again('still twice', 'fw_add is exported already', status=1)
+        self.change('fw.c', '#endif\nKW_EXPORT(app, fw_add);', '#endif')
+        self.again('repaired', held=two, exports=1, table=1, link=1)
+        old = self.keys('xfw', 't')
+        released = os.path.join(self.src, 'boards/emu_m0/abi/xfw.keys')     # the keys of a firmware in the field
+        self.put(released, self.read('t/images/xfw/sdk/exports.keys'))
+        for name in ('xfw.h', 'fw.c'):
+            self.change(name, 'fw_sub(int a, int b)', 'fw_sub(int a, short b)')
+        self.again('a prototype that breaks released modules', r'abi/xfw\.keys: changed: fw_sub .* 1 exports break modules in the field', status=1)
+        self.tick()
+        shutil.rmtree(os.path.dirname(released))
+        self.expect(self.build(self.at('t'), 'xtwo', 'xone'), 0)            # the failing step may have changed the keys only
+        self.again('without the gate', held=two, table=1, link=1)
+        self.assertEqual([n for n, key in self.keys('xfw', 't').items() if key != old[n]], ['fw_sub'])
+        self.again('nothing changed since')
+        self.outside()
+
+    def report(self):
+        """export-report: names and bytes per group, and what the image without modules would not contain."""
+        r = self.build(self.at('t'), 'export-report')
+        self.expect(r, 0, r'Exports of xfw \(cortex-m0\): 4 of the \d+ that the image has', r'\bapp the application of the firmware 3 24 ',
+                    r'What only these functions call: \d+ bytes more', r'app: fw_add \d+, fw_mul \d+, fw_sub \d+')
+        numbers = re.search(r'(?m)^all +(\d+) +(\d+) +(\d+) +(\d+)$', r.text).groups()
+        self.assertEqual((numbers[0], numbers[1], numbers[2]), ('4', '32', numbers[3]))         # nothing else calls one of them
+        larger = int(re.search(r'The load image is (\d+) bytes larger', r.text)[1])
+        self.assertGreaterEqual(larger, 24 + int(numbers[3]))
+
+    def outside(self):
+        """The SDK alone, copied away, builds the same module file."""
+        sdk = self.at('elsewhere/sdk')
+        shutil.copytree(self.at('t/images/xfw/sdk'), sdk)
+        for name in ('two_a.c', 'two_b.c'):
+            shutil.copy(os.path.join(self.src, FOLDER, name), self.at('elsewhere'))
+        with open(self.at('elsewhere/CMakeLists.txt'), 'w', encoding='utf-8') as f:
+            f.write('cmake_minimum_required(VERSION 3.21)\nproject(m C ASM)\ninclude(sdk/module.cmake)\n'
+                    'kw_add_module(xtwo SDK sdk SOURCES two_a.c two_b.c)\n')
+        with open(self.at('elsewhere/arm.cmake'), 'w', encoding='utf-8') as f:
+            f.write('set(CMAKE_SYSTEM_NAME Generic)\nset(CMAKE_C_COMPILER arm-none-eabi-gcc)\nset(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)\n')
+        out = self.at('elsewhere/b')
+        self.expect(run(['cmake', '-S', self.at('elsewhere'), '-B', out, '-G', self.generator, '--toolchain', self.at('elsewhere/arm.cmake')]), 0)
+        self.expect(self.build(out), 0)
+        with open(os.path.join(out, 'xtwo.kwm'), 'rb') as a, open(self.at('t', FOLDER, 'xtwo.kwm'), 'rb') as b:
+            self.assertEqual(a.read(), b.read())
+
+    def test_groups(self):
+        """The words of EXPORTS: a word that is no group stops the build, a group that the image lacks does not."""
+        image, file = f'kw_add_image(g COMPONENTS xapi {PARTS} SOURCES main.c EXPORTS {{}})\n', f'{FOLDER}/CMakeLists.txt'
+        with self.edit(file, image.format('app watchdog')):
+            self.expect(self.cmake(self.at('g'), '-DKW_BOARD=emu_m0'), 0)
+            self.expect(self.build(self.at('g'), 'g'), 0, 'note: this image has nothing of group watchdog')
+            self.assertLess({'fw_add', 'fw_sub'}, self.table('g', 'g') | {'fw_mul'})
+            self.assertNotIn('strlen', self.table('g', 'g'))
+        with self.edit(file, image.format('app watchdogs')):
+            self.expect(self.build(self.at('g'), 'g'), 1, "'watchdogs' is no group: ALL kernel ipc")
+
+
+class Keys(Exports):
+    def test_chip_and_its_derivative(self):
+        """Two cores with a software lock, one core with inline locks: a module file of one board loads on the other."""
+        text = f'''kw_add_image(k COMPONENTS {PARTS} fs littlefs shell fmt SOURCES main.c EXPORTS ALL)
+kw_add_module(prog FIRMWARE k SOURCES prog.c KIND app STACK 512)
+'''
+        self.put(os.path.join(self.src, 'tests/target/layout/prog.c'), '''#include "kw/kw.h"
+#include "kw/kw_atomic.h"
+int main(void)
+{
+    static kw_sem_t sem;
+    static kw_atomic_t count;
+    uint32_t key = kw_irq_lock();
+
+    kw_irq_unlock(key);
+    kw_sem_init(&sem, 0, 1);
+    (void)kw_atomic_inc(&count);
+    return kw_sem_take(&sem, KW_MS(5)) + (int)(uintptr_t)kw_thread_self();
+}
+''')
+        with self.edit(LAYOUT, text):
+            for board in ('emu_m0', 'emu_m0_s'):
+                self.expect(self.cmake(self.at(board), f'-DKW_BOARD={board}'), 0)
+                self.expect(self.build(self.at(board), 'prog'), 0)
+                self.assertNotIn('abi-', self.build(self.at(board), 'k.sdk').text)
+        two, one = (self.keys('k', board) for board in ('emu_m0', 'emu_m0_s'))
+        self.assertIn('#define KW_CFG_NUM_CORES 2', self.read('emu_m0/images/k/kw_autoconf.h'))
+        self.assertIn('#define KW_CFG_NUM_CORES 1', self.read('emu_m0_s/images/k/kw_autoconf.h'))
+        common = two.keys() & one.keys()
+        self.assertGreater(len(common), 80)
+        self.assertEqual({n: two[n] for n in common}, {n: one[n] for n in common})
+        kwmod = os.path.join(SCRIPTS, 'kwmod.py')
+        for made, used in (('emu_m0', 'emu_m0_s'), ('emu_m0_s', 'emu_m0')):
+            self.expect(run([sys.executable, '-B', kwmod, 'check', '--keys', self.at(used, 'images/k/sdk/exports.keys'),
+                             self.at(made, 'tests/target/layout/prog.kwm')]), 0, 'prog.kwm: ok')
+
+    def test_same_bytes_in_two_directories(self):
+        """Nothing of the build machine is in a file that is compared, loaded or committed."""
+        other = self.at('another place')
+        shutil.copytree(self.src, os.path.join(other, 'src'))
+        results = []
+        for source, tree in ((self.src, self.at('first')), (os.path.join(other, 'src'), os.path.join(other, 'tree'))):
+            self.expect(run(['cmake', '-S', source, '-B', tree, '-G', self.generator, '-DKW_BOARD=emu_m0']), 0)
+            self.expect(self.build(tree, 'xfw'), 0)
+            names = [f'images/xfw/{n}' for n in ('exports.json', 'sdk/exports.keys', 'sdk/exports.abi', 'kw_exports.c', 'xfw.bin')] + \
+                [f'{FOLDER}/{m}.kwm' for m in ('xone', 'xtwo')]
+            have = {}
+            for name in names:
+                with open(os.path.join(tree, name), 'rb') as f:
+                    have[name] = f.read()
+            results.append(have)
+        self.assertEqual(results[0], results[1])
+        files = {e['file'] for e in json.loads(results[0]['images/xfw/exports.json'])['exports']}
+        self.assertLess({'lib/libc/string.c', 'lib/libgcc/kw_libgcc.c', f'{FOLDER}/fw.c'}, files)
+
+
+for _generator in base.GENERATORS:
+    for _part in (Refused, Built, Keys):
+        _name = _part.__name__ + ('Ninja' if _generator == base.NINJA else 'Make')
+        globals()[_name] = type(_name, (_part, unittest.TestCase), {'generator': _generator, '__module__': __name__})
+
+if __name__ == '__main__':
+    if not (base.GENERATORS and shutil.which('cmake') and shutil.which('arm-none-eabi-gcc')):
+        print('skipped: needs cmake, make or ninja, and arm-none-eabi-gcc')
+        sys.exit(77)
+    unittest.main()

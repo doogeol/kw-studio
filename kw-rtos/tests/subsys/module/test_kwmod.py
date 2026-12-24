@@ -1,8 +1,9 @@
-"""Tests of scripts/kwmod.py: manifests and keys, import stubs, module files, damaged input.
+"""Tests of scripts/kwmod.py: export lines, keys and tables, import stubs, module files, damaged input.
 
 The Arm cases compile with arm-none-eabi-gcc and are skipped without it. The RISC-V cases work on ELF files written
 here: they check how relocation records are classified, not what a compiler emits."""
 import itertools
+import json
 import os
 import random
 import re
@@ -39,8 +40,29 @@ FLAGS = {m[1]: m[2].split() for m in re.finditer(
     r'kw_cpu_row\((\S+)\s+ARCH arm .*?FLAGS (.*?)\s+ATTRS', tree_text('cmake/kw_cpu.cmake'), re.S)}
 # Kinds whose build attributes are the same: their files differ only in the byte that --cpu gives.
 ALIKE = ({'cortex-m0', 'cortex-m0plus'}, {'cortex-m4', 'cortex-m7'})
-MODULE_CFLAGS = ['-DKW_MODULE_BUILD=1', '-mword-relocations', '-fno-common', '-fno-pic', '-fno-unwind-tables',
+MODULE_CFLAGS = ['-DKW_MODULE_BUILD=1', '-mlong-calls', '-mword-relocations', '-fno-common', '-fno-pic', '-fno-unwind-tables',
                  '-fno-asynchronous-unwind-tables', '-fno-function-sections', '-fno-data-sections']
+VENEERS = ['-mno-long-calls']           # the form of the files that were made before a call was a literal and BLX
+
+
+def lines_of(text, group='kernel'):
+    """The C source with the export lines for text in the form that the tool has inside: line n stands for line n."""
+    out = []
+    for line in text.split('\n'):
+        w = line.split('#')[0].split(None, 1)
+        if not w:
+            out.append('')
+        elif w[0] == 'include':
+            out.append(f'KW_EXPORT_HEADER({group}, "{w[1].strip()}");')
+        elif w[0] in ('const', 'opaque', 'nofollow'):
+            out.append(f'KW_EXPORT_RULE({group}, "{" ".join(w)}");')
+        elif len(w) == 1:
+            out.append(f'KW_EXPORT({group}, {w[0]});')
+        else:
+            target, attr = re.fullmatch(r'(?:=\s*(\S+))?\s*(.*)', w[1]).groups()
+            out.append(f'KW_EXPORT_ATTR({group}, {w[0]}, {target or w[0]}, "{attr.strip()}");' if attr.strip() else
+                       f'KW_EXPORT_AS({group}, {w[0]}, {target});')
+    return '\n'.join(out)
 
 
 def id_of(name, tag=''):
@@ -73,15 +95,27 @@ class Case(ToolTest):
         self.assertIn(text, r.stderr)
         return r
 
-    def exports(self, header, manifest, *more, status=0, text='', cpu='cortex-m0', out='t', cflags=(), here=True):
-        """Runs kwmod.py exports on h.h and m.exp. -> {export: (key, tag)}; the output stays in self.said"""
+    def exports(self, header, lines, *more, status=0, text='', cpu='cortex-m0', out='t', cflags=(), here=True, other=''):
+        """Runs kwmod.py exports on h.h, m.c with `lines` in group kernel and other.c with `other` in group ipc, then
+        kwmod.py table. -> {export: (key, tag)}; the output of the first stays in self.said"""
         self.write('h.h', header)
-        flags = self.write('cflags.txt', '\n'.join([*FLAGS[cpu], *['-I' + self.dir.name] * here, *cflags]) + '\n')
-        r = self.kwmod('exports', '--cpu', cpu, '-o', self.path(out + '.c'), '--keys', self.path(out + '.keys'),
-                       '--abi-text', self.path(out + '.abi'), '--cc', CC, '--cflags-file', flags, *more,
-                       self.write('m.exp', manifest), status=status, text=text)
+        flags = self.write('cflags.txt', '\n'.join([*FLAGS[cpu], *['-I' + self.dir.name] * here, f'-I{ROOT}/include', '-include',
+                                                    'kw/kw_export.h', *cflags]) + '\n')
+        sources = self.write('sources.txt', '\n'.join([self.write('m.c', lines_of(lines)),
+                                                       self.write('other.c', lines_of(other, 'ipc'))]) + '\n')
+        r = self.kwmod('exports', '--cpu', cpu, '--json', self.path(out + '.json'), '--keys', self.path(out + '.keys'),
+                       '--abi-text', self.path(out + '.abi'), '--cc', CC, '--cflags-file', flags, *more, '--sources', sources,
+                       status=status, text=text)
         self.said = r.stdout
-        return {} if status else self.abi(out)
+        if status:
+            self.assertFalse(os.path.exists(self.path(out + '.json')))              # so the next build runs it again
+            return {}
+        self.table(out)
+        return self.abi(out)
+
+    def table(self, out='t', *more, groups='ALL', status=0, text=''):
+        return self.kwmod('table', '--json', self.path(out + '.json'), '--groups', groups, *more, '-o', self.path(out + '.c'),
+                          status=status, text=text)
 
     def abi(self, out='t'):
         lines = self.read(out + '.abi').decode().splitlines()
@@ -104,19 +138,23 @@ class Tables(ToolTest):
 
     def test_keys_without_a_compiler(self):
         """--no-digest: only name, kind and v= count; the file says so with tagalg=0."""
-        exp = self.write('m.exp', '# comment\ninclude h.h\nconst N\nf   # one\nv data\ng = h nodecl v=2\n')
-        r = self.run_tool('kwmod.py', 'exports', '--cpu', 'host', '--no-digest', '-o', self.path('t.c'), '--keys',
-                          self.path('t.keys'), '--depfile', self.path('a b.d'), exp)
-        self.expect(r, 0, 'exports: 3 symbols, 28 bytes of table')
+        source = self.write('m.c', '#include "kw/kw_export.h"\n' +
+                            lines_of('# comment\ninclude h.h\nconst N\nf   # one\nv data\ng = h nodecl v=2\n'))
+        r = self.run_tool('kwmod.py', 'exports', '--cpu', 'host', '--no-digest', '--json', self.path('t.json'), '--keys',
+                          self.path('t.keys'), '--depfile', self.path('a b.d'), '--cc', 'cc', '--cflags-file',
+                          self.write('flags', f'-I{ROOT}/include\n'), '--sources', self.write('list', source + '\n'))
+        self.expect(r, 0, 'exports: 3 symbols in 1 groups')
         with open(self.path('t.keys')) as f:
             self.assertEqual(f.read(), f'kwkeys 1 cpu=host tagalg=0\n{id_of("f", "v=0;func;;"):08x} func f\n'
                              f'{id_of("g", "v=2;func;;"):08x} func g v=2\n{id_of("v", "v=0;data;;"):08x} data v\n')
 
     def test_command_line(self):
-        out = ('-o', self.path('t.c'), '--keys', self.path('t.keys'))
-        for args in ((), ('nothing',), ('exports', '--cpu', 'cortex-m9', *out), ('exports', '--cpu', 'host', *out),
-                     ('exports', '--cpu', 'host', '--cc', 'gcc', *out),
-                     ('exports', '--cpu', 'host', '--no-digest', '--sdk-include', 'x', *out)):
+        out = ('--json', self.path('t.json'), '--keys', self.path('t.keys'), '--sources', 'x')
+        cc = ('--cc', 'gcc', '--cflags-file', 'x')
+        for args in ((), ('nothing',), ('exports', '--cpu', 'cortex-m9', *cc, *out), ('exports', '--cpu', 'host', *cc, *out),
+                     ('exports', '--cpu', 'cortex-m0', '--cc', 'gcc', *out), ('exports', '--cpu', 'cortex-m0', *cc, *out[:4]),
+                     ('exports', '--cpu', 'host', '--no-digest', '--sdk-include', 'x', *cc, *out),
+                     ('table', '--json', 'x', '-o', 'y')):
             r = self.run_tool('kwmod.py', *args)
             self.expect(r, 2, 'usage: kwmod.py')
 
@@ -132,7 +170,7 @@ struct dev {
     const struct ops *fops;
     const ops_t *t;
     int (*cb)(struct big *b, ...);
-    const void *class_ops;
+    const void *table;
     short a[2];
 };
 struct cls { int (*op)(void); };
@@ -149,7 +187,7 @@ class Exports(Case):
         ops = 'ops{rd func(*byte)int32;wr func(int32);}#8'
         have = self.exports(HEADER, 'include h.h\nf\nv data\n')
         self.assertEqual(have['f'][1], 'v=0;func;func(*dev{n node{next *node;}#4;link *big;fops *' + ops + ';t *' + ops +
-                         ';cb func(*big{x [9]int32;}#36,...)int32;class_ops *byte;a [2]int16;}#28,uint8)int32;')
+                         ';cb func(*big{x [9]int32;}#36,...)int32;table *byte;a [2]int16;}#28,uint8)int32;')
         self.assertEqual(have['v'][1], 'v=0;data;var int32;')
         self.assertEqual(have['v'][0], f'{id_of("v", "v=0;data;var int32;"):08x}')
 
@@ -191,28 +229,28 @@ class Exports(Case):
     def test_constants_versions_and_nodecl(self):
         have = self.exports('#define N 5\nenum { M = -2 };\nint f(void);\n', 'include h.h\nconst N M\nf v=3\ng nodecl\n')
         self.assertEqual((have['f'][1], have['g'][1]), ('v=3;func;func()int32;N=5,M=-2,', 'v=0;func;;N=5,M=-2,'))
-        # The constants of a manifest enter only its own keys.
-        other = self.write('other.exp', 'include h.h\nconst N\nk\n')
+        # The constants of a group enter only its own keys.
+        other = 'include h.h\nconst N\nk\n'
         header = '#define N 5\nint f(void);\nint k(void);\n'
-        a = self.exports(header, 'include h.h\nf\n', other)
-        b = self.exports(header.replace('5', '6'), 'include h.h\nf\n', other)
+        a = self.exports(header, 'include h.h\nf\n', other=other)
+        b = self.exports(header.replace('5', '6'), 'include h.h\nf\n', other=other)
         self.assertEqual((a['f'] == b['f'], a['k'] == b['k']), (True, False))
 
     def test_errors_name_file_and_line(self):
         header = 'int f(void);\nextern int v;\n#define TEXT "x"\n'
         for manifest, text in (
-                ('include h.h\nf bogus\n', "m.exp:2: unknown word 'bogus'"),
-                ('include h.h\nf\nf\n', 'm.exp:3: f is exported already'),
-                ('include h.h\nnope\n', 'm.exp:2: no included header declares nope'),
-                ('include h.h\nf data\n', 'm.exp:2: f is declared as a function'),
-                ('include h.h\nv\n', 'm.exp:2: v is declared as a variable'),
-                ('include h.h\nf uses=nix\n', 'm.exp:2: no included header defines the type nix'),
-                ('include h.h\nf uses=,\n', "m.exp:2: '' is not a C identifier"),
-                ('include h.h\n9x\n', "m.exp:2: '9x' is not a C identifier"),
-                ('include h.h\nconst N+1\nf\n', r"m.exp:2: 'N\+1' is not a C identifier"),
-                ('include h.h\nconst TEXT\nf\n', r'm.exp:2:\d+: error: .* is not an integer constant'),
-                ('include none.h\nf\n', r'the probe does not compile: .*m.exp:1:\d+: .*none\.h'),
-                ('__aeabi_idiv nodecl\n', r'm.exp:1: __aeabi_idiv is exported without __aeabi_idivmod \(same libgcc member '
+                ('include h.h\nf bogus\n', "m.c:2: unknown word 'bogus'"),
+                ('include h.h\nf\nf\n', 'm.c:3: f is exported already'),
+                ('include h.h\nnope\n', 'm.c:2: no included header declares nope'),
+                ('include h.h\nf data\n', 'm.c:2: f is declared as a function'),
+                ('include h.h\nv\n', 'm.c:2: v is declared as a variable'),
+                ('include h.h\nf uses=nix\n', 'm.c:2: no included header defines the type nix'),
+                ('include h.h\nf uses=,\n', "m.c:2: '' is not a C identifier"),
+                ('include h.h\n9x\n', "m.c:2: '9x' is not a C identifier"),
+                ('include h.h\nconst N+1\nf\n', r"m.c:2: 'N\+1' is not a C identifier"),
+                ('include h.h\nconst TEXT\nf\n', r'm.c:2:\d+: error: .* is not an integer constant'),
+                ('include none.h\nf\n', r'the probe does not compile: .*m.c:1:\d+: .*none\.h'),
+                ('__aeabi_idiv nodecl\n', r'm.c:1: __aeabi_idiv is exported without __aeabi_idivmod \(same libgcc member '
                                           r'_divsi3.o\): export both or neither')):
             self.exports(header, manifest, status=1, text=text)
         self.exports(header, '__aeabi_idiv nodecl\n__aeabi_idivmod nodecl\n__aeabi_lmul nodecl\n')
@@ -221,7 +259,7 @@ class Exports(Case):
         header = 'struct s { int a; } __attribute__((aligned(32)));\nint f(struct s *s);\ntypedef int fn_t(int);\nint g(fn_t *x);\n'
         for name in 'fg':
             self.exports(header, f'include h.h\n{name}\n', status=1,
-                         text=f'm.exp:2: GCC cannot describe a type in the declaration of {name} ')
+                         text=f'm.c:2: GCC cannot describe a type in the declaration of {name} ')
 
     def test_unions_and_bit_fields_are_reported(self):
         self.exports('union u { int a; char b[4]; };\ntypedef struct { unsigned x:3, y:5; } bf_t;\n'
@@ -264,10 +302,12 @@ class Exports(Case):
         self.cc(*FLAGS['cortex-m0'], *flags)
 
     def test_two_exports_with_one_key(self):
-        exp = self.write('m.exp', 'a nodecl\nb nodecl v=1\n')
-        args = ('exports', '--cpu', 'host', '--no-digest', '-o', self.path('t.c'), '--keys', self.path('t.keys'), exp)
-        for value, text in ((0x1234, 'm.exp:2: b has the key of a: add v=2 to one of them'),
-                            (0, 'm.exp:1: a has the key of no symbol: add v=1')):
+        source = self.write('m.c', lines_of('a nodecl\nb nodecl v=1\n'))
+        args = ('exports', '--cpu', 'host', '--no-digest', '--json', self.path('t.json'), '--keys', self.path('t.keys'), '--cc', CC,
+                '--cflags-file', self.write('flags', f'-I{ROOT}/include\n-include\nkw/kw_export.h\n'),
+                '--sources', self.write('list', source + '\n'))
+        for value, text in ((0x1234, 'm.c:2: b has the key of a: add v=2 to one of them'),
+                            (0, 'm.c:1: a has the key of no symbol: add v=1')):
             with mock.patch.object(kwmod, 'id32', lambda _, value=value: value), \
                     mock.patch('builtins.print') as said:
                 self.assertEqual(self.run_in_process(kwmod, *args), 1)
@@ -281,9 +321,7 @@ class Exports(Case):
         self.exports(header, manifest, *gate, '--strict')
         self.exports(header + 'int i(void);\n', manifest + 'i\n', *gate, '--strict')
         self.exports(grown, manifest, *gate)                                                # only told
-        os.unlink(self.path('t.c'))
         self.exports(grown, manifest, *gate, '--strict', status=1, text='changed: f .*1 exports break modules')
-        self.assertFalse(os.path.exists(self.path('t.c')))                                  # so the next build runs it again
         self.exports(header, 'include h.h\nf\nh\n', *gate, '--strict', status=1, text='removed: g')
         self.exports(grown, manifest.replace('f\n', 'f v=1\n'), *gate, '--strict')
         self.assertIn(b' func f v=1\n', self.read('t.keys'))
@@ -294,19 +332,19 @@ class Exports(Case):
         self.kwmod('abidiff', self.path('old.keys'), self.path('m3.keys'), status=1, text='not comparable')
 
     def test_headers_of_the_sdk(self):
-        """What the headers of the manifests include goes into the SDK, except below --sdk-skip."""
+        """What the headers of the export lines include goes into the SDK, except below --sdk-skip."""
         top = self.path('a tree')                                       # a blank, as a build directory may have
         for name, text in (('inc/pub.h', '#include "deep/more.h"\n#include "chip.h"\nstruct s { more_t m; };\nint f(struct s *p);\n'),
                            ('inc/deep/more.h', '#include <stdint.h>\ntypedef int32_t more_t;\n'), ('chip/chip.h', '#define CHIP 1\n')):
             self.write(f'a tree/{name}', text)
         dep = self.path('a tree/out/t.d')
         self.write('a tree/out/x', '')
-        args = ('--depfile', dep, '--sdk-include', f'{top}/sdk', '--sdk-skip', f'{top}/chip')
+        args = ('--depfile', dep, '--sdk-include', f'{top}/sdk', '--sdk-skip', f'{top}/chip', '--sdk-skip', f'{ROOT}/include')
         flags = [f'-I{top}/inc', '-I', f'{top}/chip', f'-I{top}/out']
         self.exports('', 'include pub.h\nf\n', *args, out='a tree/out/t', cflags=flags, here=False)
         have = sorted(os.path.relpath(os.path.join(d, n), f'{top}/sdk') for d, _, names in os.walk(f'{top}/sdk') for n in names)
         self.assertEqual(have, ['deep/more.h', 'pub.h'])
-        self.assertTrue(self.read('a tree/out/t.d').decode().startswith(f'{top}/out/t.c:'.replace(' ', '\\ ')))
+        self.assertTrue(self.read('a tree/out/t.d').decode().startswith(f'{top}/out/t.json:'.replace(' ', '\\ ')))
         os.utime(f'{top}/sdk/pub.h', (1, 1))
         os.utime(f'{top}/sdk/deep/more.h', (1, 1))
         self.write('a tree/inc/deep/more.h', 'typedef int more_t;\n')
@@ -405,7 +443,7 @@ KW_MODULE("m", 3, in, ex);
 
     def test_bytes_of_the_file(self):
         """Every field of a small driver, against the format and not against the tool's own reader."""
-        self.module('cortex-m3', DRIVER)
+        self.module('cortex-m3', DRIVER, extra=VENEERS)
         d = self.read('m.kwm')
         magic, abi, cpu, image, text, bss, units, entry, exit_, stack, kind, prio, version, align, flags = \
             struct.unpack_from('<2sBBHHHHHHHBBHBB', d)
@@ -421,7 +459,7 @@ KW_MODULE("m", 3, in, ex);
         self.assertEqual(d[slot - 4:slot + 4], bytes.fromhex('dff800f0') + struct.pack('<I', id_of('fw_f')))    # ldr.w pc, [pc]
 
     def test_veneer_of_armv6m(self):
-        m = self.module('cortex-m0', DRIVER)
+        m = self.module('cortex-m0', DRIVER, extra=VENEERS)
         (slot, key, sites), = m.imports
         self.assertEqual((key, sites), (id_of('fw_f'), []))
         at = 40 + slot
@@ -435,10 +473,15 @@ KW_MODULE("m", 3, in, ex);
         names = {f'fn{i:03}': 'func' for i in range(520)}
         source = ''.join(f'int {n}(void);\n' for n in names) + 'static int in(void) { return ' + ' + '.join(f'{n}()' for n in names) + \
             '; }\nKW_MODULE("m", 1, in, 0);\n'
-        m = self.module('cortex-m0', source, keys=self.keys('cortex-m0', names))
-        self.assertEqual((len(m.imports), self.stubs.stdout.strip()), (520, 'stubs: 520 veneers, 0 slots'))
+        m = self.module('cortex-m0', source, keys=self.keys('cortex-m0', names), extra=VENEERS)
+        self.assertEqual((len(m.imports), self.stubs.stdout.strip()), (520, 'stubs: 520 veneers, 0 slots, 0 literals'))
         self.assertEqual(self.read('s.S').count(b'__kwm_tail2:'), 1)
         self.assertEqual({key for _, key, _ in m.imports}, {id_of(n) for n in names})
+        old = m.image
+        m = self.module('cortex-m0', source, keys=self.keys('cortex-m0', names))
+        self.assertEqual((len(m.imports), self.stubs.stdout.strip()), (520, 'stubs: 0 veneers, 0 slots, 520 literals'))
+        self.assertEqual({key for _, key, _ in m.imports}, {id_of(n) for n in names})
+        self.assertLess(m.image, old)
 
     def test_libgcc_member_that_uses_an_export(self):
         """_divdf3.o of ARMv6-M calls __aeabi_uidivmod, while the module itself calls only __aeabi_uidiv."""
@@ -475,7 +518,8 @@ static int in(void) { return *p[0] + q(1) + fw_f(2); }
 KW_MODULE("m", 1, in, 0);
 ''')
         addends = {key: [word for _, word in sites] for _, key, sites in m.imports}
-        self.assertEqual(addends, {id_of('fw_a'): [12], id_of('fw_v'): [0], id_of('fw_f'): [0]})
+        # One word of fw_v and one of fw_f holds the key; no word of fw_a can, because each one has an addend.
+        self.assertEqual(addends, {id_of('fw_a'): [12], id_of('fw_v'): [], id_of('fw_f'): [0]})
         self.assertIn(kwelf.Elf(self.path('m.elf')).symbol('d'), [word for _, word in m.base])
 
     def test_order_of_the_fix_ups(self):
@@ -488,8 +532,8 @@ KW_MODULE("m", 1, in, 0);
         self.assertGreaterEqual(len(offsets), count)
         self.assertEqual((offsets, slots), (sorted(offsets), sorted(slots)))
         sites = {key: words for _, key, words in m.imports}
-        self.assertEqual([word for _, word in sites[id_of('fw_a')]], [4, 8, 0])
-        self.assertEqual([word for _, word in sites[id_of('fw_v')]], [0, 0])
+        self.assertEqual([word for _, word in sites[id_of('fw_a')]], [4, 8])        # the word of &fw_a[0] is the slot
+        self.assertEqual([word for _, word in sites[id_of('fw_v')]], [0])
 
     def test_address_of_an_import_relative_to_the_code(self):
         """The distance to an import is unknown until the module is loaded."""
@@ -515,7 +559,7 @@ KW_MODULE("feeder", 1, in, 0);
 ''', extra=['-I' + self.dir.name])
         self.link('cortex-m0', o, keys=self.path('t.keys'))
         m = self.pack('cortex-m0')
-        self.assertIn([0], [[word for _, word in sites] for _, _, sites in m.imports])
+        self.assertIn(int(self.abi()['wdt_abi'][0], 16), [key for _, key, _ in m.imports])
         self.kwmod('check', '--keys', self.path('t.keys'), self.path('m.kwm'))
         for old, new in (('int (*feed)', 'int (*stop)(void); int (*feed)'), ('const void *ops;', 'int slot; const void *ops;')):
             token = self.exports(header.replace(old, new), manifest, out='new')['wdt_abi'][0]
@@ -571,7 +615,7 @@ KW_MODULE("tab", 1, in, 0);
                 (DRIVER + 'int big[4] __attribute__((aligned(64)));\n', 'alignment 64', ()),
                 (DRIVER + 'int huge[0x10001];\n', 'bss 262148 bytes', ()),
                 (DRIVER + 'int huge[0x8000] = { 1 };\n', 'image 1310', ()),
-                ('KW_MODULE("m", 1, fw_n, 0);\n', functions, ()),
+                ('int code(void);\nint code(void) { return 0; }\nKW_MODULE("m", 1, fw_n, 0);\n', functions, ()),
                 (DRIVER.replace(', 0)', ', (void (*)(void))0x2001)'), functions, ()),
                 ('static void ex(void) { }\nKW_MODULE("m", 1, 0, ex);\n', r'no init\(\)', ()),
                 ('static int in(void) { return 0; }\nKW_MODULE("a b", 1, in, 0);\n', '1 to 15 printable', ()),
@@ -599,7 +643,8 @@ KW_MODULE("tab", 1, in, 0);
 
     def test_errors_of_the_stubs(self):
         o = self.compile('cortex-m0', API + 'extern void fw_v2(void);\nKW_IMPORT_DATA(int, fw_x);\n'
-                                            'static int in(void) { fw_v2(); return KW_DATA(fw_x); }\nKW_MODULE("m", 1, in, 0);\n')
+                                            'static int in(void) { fw_v2(); return KW_DATA(fw_x); }\nKW_MODULE("m", 1, in, 0);\n',
+                         extra=VENEERS)                             # only a branch shows that data is called
         head, line = 'kwkeys 1 cpu=cortex-m0 tagalg=1\n', '00000003 data fw_v2\n'
         out = ('-o', self.path('s.S'), o)
         for cpu, keys, text in (
@@ -635,6 +680,312 @@ KW_MODULE("tab", 1, in, 0);
             body[at:at + len(value)] = value
             self.write('m.kwm', bytes(body) + struct.pack('<I', zlib.crc32(body)))
             self.kwmod('check', '--keys', keys, kwm, status=1, text=text)
+
+
+@unittest.skipUnless(shutil.which(CC), f'needs {CC}')
+class Lines(ModuleCase):
+    """The export lines in C sources: what a normal compile makes of them, and what the scan of an image finds."""
+
+    def scan(self, *flags, status=0, text='', out='t', cpu='cortex-m0', drivers=(), order=None, **files):
+        """Runs kwmod.py exports on a tree with these files (a_c='...' is a.c) and the lines of h.h. -> exports.json"""
+        for name, content in files.items():
+            self.write('src/' + re.sub(r'_(c|h|S)$', r'.\1', name), content)
+        sources = [self.path('src/' + re.sub(r'_(c|h|S)$', r'.\1', n)) for n in order or files if not n.endswith('_h')]
+        cflags = [*FLAGS[cpu], f'-I{ROOT}/include', '-I' + self.path('src'), *flags]
+        r = self.kwmod('exports', '--cpu', cpu, '--json', self.path(out + '.json'), '--keys', self.path(out + '.keys'), '--abi-text',
+                       self.path(out + '.abi'), '--depfile', self.path(out + '.d'), '--cc', CC, '--cflags-file',
+                       self.write('flags', '\n'.join(cflags) + '\n'), '--sources', self.write('list', '\n'.join(sources) + '\n'),
+                       *(['--driver-sources', self.write('drivers', '\n'.join(self.path('src/' + d) for d in drivers))] if drivers else []),
+                       status=status, text=text)
+        self.said = r.stdout
+        if status:
+            self.assertFalse(os.path.exists(self.path(out + '.json')))
+            return None
+        with open(self.path(out + '.json'), encoding='utf-8') as f:
+            return json.load(f)
+
+    HEADER = '#ifndef H_H\n#define H_H\nint f(int a);\nint g(int a);\nint gone(int a);\n#endif\n'
+    HEAD = '#include "kw/kw_export.h"\n#include "h.h"\n'
+    A = HEAD + 'KW_EXPORT_HEADER(kernel, "h.h");\nint f(int a) { return a; }\nKW_EXPORT(kernel, f);\n'
+
+    def names(self, d):
+        return [e['name'] for e in d['exports']]
+
+    def test_line_of_an_option(self):
+        """A line exists exactly when its code does: inside the #if of an option, and in the sources of the image only."""
+        b = self.HEAD + '#if OPT\nint g(int a) { return a; }\nKW_EXPORT(ipc, g);\n#endif\nKW_EXPORT_HEADER(ipc, "h.h");\n'
+        c = self.HEAD + 'int gone(int a) { return a; }\nKW_EXPORT(kernel, gone);\n'
+        files = dict(h_h=self.HEADER, a_c=self.A, b_c=b, c_c=c)
+        self.assertEqual(self.names(self.scan('-DOPT=1', order=['a_c', 'b_c'], **files)), ['f', 'g'])
+        d = self.scan('-DOPT=0', order=['a_c', 'b_c'], **files)
+        self.assertEqual(self.names(d), ['f'])
+        self.table(groups='kernel,ipc', text='note: this image has nothing of group ipc')
+
+    def test_record_of_an_export(self):
+        d = self.scan(f'-ffile-prefix-map={self.path("src")}=.', h_h=self.HEADER, a_c=self.A + 'KW_EXPORT_ATTR(app, h, f, "nodecl v=2");\n')
+        f, h = d['exports']
+        self.assertEqual(f, {'name': 'f', 'target': 'f', 'group': 'kernel', 'owner': 'arch-locks', 'file': 'a.c', 'line': 5,
+                             'key': '0x' + self.abi()['f'][0], 'v': 0, 'kind': 'func', 'nodecl': False})
+        self.assertEqual((h['target'], h['group'], h['v'], h['nodecl'], h['line']), ('f', 'app', 2, True, 6))
+        self.assertEqual((d['cpu'], d['format'], d['groups']['kernel']), ('cortex-m0', 1, {'all': True, 'headers': ['h.h']}))
+
+    def test_refused_places(self):
+        line = '\nKW_EXPORT(kernel, f);\n'
+        self.scan(h_h=self.HEADER.replace('#endif', line + '#endif'), a_c=self.A, status=1, text=r'src/h.h:7: an export line in a file that .*a.c includes')
+        self.scan(h_h=self.HEADER, a_c=self.A, drivers=['a.c'], status=1, text=r'src/a.c:3: an export line in the source of a driver')
+        self.scan(h_h=self.HEADER, a_c=self.A, b_c='int x;\n', drivers=['b.c'])
+        self.scan(h_h=self.HEADER, a_c=self.A, s_S='@ see KW_EXPORT\n')                         # only a comment
+        self.scan(h_h=self.HEADER, a_c=self.A, s_S='KW_EXPORT(kernel, f);\n', status=1, text='s.S: export lines stand in C sources')
+
+    def test_refused_lines(self):
+        for line, text in (('KW_EXPORT(kernel, f);', r'a.c:6: f is exported already \(.*a.c:5\)'),
+                           ('KW_EXPORT_AS(ipc, f, g);', r'a.c:6: f is exported already'),
+                           ('KW_EXPORT(kernal, g);', r"a.c:6: 'kernal' is no group of .*include/kw/kw_export.h"),
+                           ('KW_EXPORT(kernel, nope);', r'a.c:6: no included header declares nope'),
+                           ('KW_EXPORT_RULE(kernel, const N);', r'a.c:6: the last argument of this export line is not a string'),
+                           ('KW_EXPORT_RULE(kernel, "");', r'a.c:6: an export line without text'),
+                           ('#error stop', r'a.c: cannot be preprocessed: .*stop')):
+            self.scan(h_h=self.HEADER, a_c=self.A + line + '\n', status=1, text=text)
+
+    def test_constants_in_two_files(self):
+        """The order of the constants is part of every key of a group, and the order of the sources is that of the image."""
+        rule = self.HEAD + 'KW_EXPORT_RULE({}, "const N");\n'
+        self.scan('-DN=1', h_h=self.HEADER, a_c=self.A + 'KW_EXPORT_RULE(kernel, "const M");\n', b_c=rule.format('kernel'), status=1,
+                  text=r'b.c:3: the constants of group kernel stand in .*a.c:6: write all const rules of a group into one file')
+        files = dict(h_h=self.HEADER, a_c=self.A + 'KW_EXPORT_RULE(kernel, "const N");\n', b_c=rule.format('ipc') + 'KW_EXPORT(ipc, g);\n')
+        self.scan('-DN=1', **files)
+        keys = self.read('t.keys')
+        self.scan('-DN=1', order=['b_c', 'a_c'], **files)
+        self.assertEqual(self.read('t.keys'), keys)
+
+    def test_view_of_a_module(self):
+        """The firmware has f() inline, a module calls it: one line for both, and the key does not see the inline form."""
+        plain = 'int f(int a);\n'
+        thin = f'#ifdef KW_MODULE_BUILD\n#define THIN\n#else\n#define THIN inline __attribute__((always_inline))\n#endif\nTHIN {plain}' \
+            '#ifndef KW_MODULE_BUILD\nTHIN int f(int a) { return a + 1; }\n#endif\n'
+        a = self.HEAD + 'KW_EXPORT_HEADER(kernel, "h.h");\n{}\n'
+        first = self.scan(h_h=plain, a_c=a.format('int f(int a) { return a; }\nKW_EXPORT(kernel, f);'))
+        second = self.scan(h_h=thin, a_c=a.format('KW_EXPORT_THIN(kernel, f);'))
+        self.assertEqual(first['exports'][0]['key'], second['exports'][0]['key'])
+        # The file with the line holds the real function; a caller has the body in place.
+        flags = [*WARNINGS, '-std=c11', '-Os', '-ffreestanding', f'-I{ROOT}/include', '-I' + self.path('src')]
+        user = self.write('src/user.c', '#include "h.h"\nint user(int a);\nint user(int a) { return f(a) + 1; }\n')
+        for cpu in ('cortex-m0', 'cortex-m3'):
+            for source, want in ((self.path('src/a.c'), {'f'}), (user, {'user'})):
+                self.cc(*FLAGS[cpu], *flags, '-c', source, '-o', self.path('x.o'))
+                symbols = [y for y in kwelf.Elf(self.path('x.o')).symbols if y.bind]
+                self.assertEqual({y.name for y in symbols}, want)
+        self.cc(*flags, '-c', self.path('src/a.c'), '-o', self.path('x.o'), compiler='cc')
+        self.scan(h_h='#ifdef KW_MODULE_BUILD\nstruct s { int a; };\n#else\nstruct s { int a, own; };\n#endif\nint f(struct s *p);\n',
+                  a_c=a.format('KW_EXPORT(kernel, f);'), out='view')
+        self.assertIn('s{a int32;}#4', self.abi('view')['f'][1])
+
+    def test_every_header_that_was_read_is_in_the_depfile(self):
+        """Also a private one that decides the #if around a line: else a change there would leave a stale table."""
+        files = dict(h_h=self.HEADER, private_h='#define OPT 1\n', deep_h='typedef int deep_t;\n',
+                     a_c='#include "private.h"\n' + self.A.replace('KW_EXPORT(kernel, f);', '#if OPT\nKW_EXPORT(kernel, f);\n#endif'))
+        files['h_h'] = files['h_h'].replace('int f', '#include "deep.h"\nint f')
+        self.scan(**files)
+        dep = self.read('t.d').decode()
+        self.assertTrue(dep.startswith(self.path('t.json:')))
+        for name in ('src/a.c', 'src/private.h', 'src/h.h', 'src/deep.h'):
+            self.assertIn(' ' + self.path(name), dep)
+        self.assertIn(f'{ROOT}/include/kw/kw_export.h', dep)
+        self.assertNotIn('kwabi_', dep)                                             # the files that the tool writes itself
+        files['private_h'] = '#define OPT 0\n'
+        self.assertEqual(self.names(self.scan(**files)), [])
+
+    def test_groups_of_the_header(self):
+        """The tool reads every enumerator, and each one has an owner."""
+        d = self.scan(h_h=self.HEADER, a_c=self.A)
+        self.assertEqual(list(d['groups']), re.findall(r'(?m)^ +KW_XG_(\w+)', tree_text('include/kw/kw_export.h')))
+        self.assertEqual([g for g, x in d['groups'].items() if not x['all']], ['libgcc64', 'libgcc64s'])
+        self.assertNotIn('', {owner for _, owner, _ in kwmod.GROUP.findall(tree_text('include/kw/kw_export.h'))})
+
+    def test_a_normal_compile(self):
+        """Every form of a line compiles to nothing, and the compiler refuses a wrong group and an undeclared name."""
+        lines = '''KW_EXPORT_HEADER(kernel, "h.h");
+KW_EXPORT_RULE(kernel, "const N");
+int f(int a) { return a; }
+KW_EXPORT(kernel, f);
+KW_EXPORT_AS(ipc, other, f);
+int v[3];
+KW_EXPORT_ATTR(app, v, v, "data v=1");
+KW_EXPORT(app, v);
+'''
+        self.write('h.h', self.HEADER)
+        flags = [*WARNINGS, '-Wredundant-decls', '-std=c11', '-Os', '-ffreestanding', f'-I{ROOT}/include', '-I' + self.dir.name, '-c']
+        for compiler, cpu in ((CC, FLAGS['cortex-m0']), (CC, FLAGS['cortex-m7f']), ('cc', [])):
+            o = self.path('x.o')
+            self.cc(*cpu, *flags, self.write('x.c', self.HEAD + lines), '-o', o, compiler=compiler)
+            with_lines = self.read('x.o')
+            blank = re.sub(r'(?m)^KW_EXPORT.*', '', lines)
+            self.cc(*cpu, *flags, self.write('x.c', self.HEAD + blank), '-o', o, compiler=compiler)
+            self.assertEqual(self.read('x.o'), with_lines)
+            for bad, text in (('KW_EXPORT(kernal, f);', 'KW_XG_kernal'), ('KW_EXPORT_AS(kernal, x, f);', 'KW_XG_kernal'),
+                              ('KW_EXPORT_RULE(kernal, "const N");', 'KW_XG_kernal'), ('KW_EXPORT(kernel, nope);', 'nope'),
+                              ('KW_EXPORT_AS(kernel, x, nope);', 'nope'), ('KW_EXPORT_THIN(kernel, nope);', 'nope')):
+                self.cc(*cpu, *flags, self.write('x.c', self.HEAD + lines + bad + '\n'), '-o', o, compiler=compiler, status=1, text=text)
+
+    def test_table(self):
+        """Which exports the table of the image holds."""
+        source = self.HEAD + ''.join(f'KW_EXPORT_HEADER({g}, "h.h");\n' for g in ('kernel', 'ipc')) + \
+            'KW_EXPORT(kernel, f);\nKW_EXPORT(ipc, g);\nKW_EXPORT_AS(ipc, gone, g);\nKW_EXPORT_ATTR(libgcc64, __aeabi_uldivmod, __aeabi_uldivmod, "nodecl");\n'
+        self.scan(h_h=self.HEADER, a_c=source)
+        keys = {n: int(k, 16) for n, (k, _) in self.abi().items()}
+
+        def held(*more, groups='ALL', text=''):
+            self.table('t', *more, groups=groups, text=text)
+            c = self.read('t.c').decode()
+            self.cc(*FLAGS['cortex-m0'], *WARNINGS, '-std=c11', f'-I{ROOT}/include', '-I' + self.path('src'), '-c', self.path('t.c'), '-o',
+                    self.path('t.o'))
+            found = {int(k, 16) for k in re.findall(r'\{ 0x(\w{8})u,', c)}
+            self.assertIn(f'kw_export_count = {len(found)}u;', c)
+            return {n for n, k in keys.items() if k in found}
+
+        self.assertEqual(held(text='not in the table, but in the SDK: group libgcc64'), {'f', 'g', 'gone'})
+        self.assertEqual(held(groups='ALL,libgcc64'), {*keys})
+        self.assertEqual(held(groups='ipc,watchdog', text='note: this image has nothing of group watchdog'), {'g', 'gone'})
+        self.assertIn('#include "h.h"', self.read('t.c').decode())
+        self.assertEqual(held(groups='kernel'), {'f'})
+        self.assertNotIn('#include "h.h"', self.read('t.c').decode())                   # only the groups with an alias
+        self.assertEqual(held(groups=''), set())
+        self.table(groups='kernel,kernal', status=1, text="'kernal' is no group: ALL kernel ipc")
+
+    def test_table_for_modules(self):
+        """EXPORTS_FOR: exactly what the module files import."""
+        header = 'int fw_f(int x);\nextern int fw_v, fw_a[4];\nint fw_w(void);\nint fw_n(void);\n'
+        source = '#include "kw/kw_export.h"\nKW_EXPORT_HEADER(app, "h.h");\n' + \
+            ''.join(f'KW_EXPORT_ATTR({g}, {n}, {n}, "{a}");\n' for g, n, a in (('app', 'fw_f', ''), ('app', 'fw_v', 'data'), ('app', 'fw_a', 'data'),
+                                                                                 ('ipc', 'fw_w', '')))
+        self.scan(h_h=header, a_c=source)
+        self.module('cortex-m0', DRIVER, keys=self.path('t.keys'))
+        os.rename(self.path('m.kwm'), self.path('one.kwm'))
+        self.module('cortex-m0', 'static int in(void) { return fw_a[1] + (fw_w ? fw_w() : 0) + (fw_n ? 1 : 0); }\n'
+                                             'KW_MODULE("m", 1, in, 0);\n', keys=self.path('t.keys'))
+        os.rename(self.path('m.kwm'), self.path('two.kwm'))
+
+        def held(*files, groups='ALL', **kw):
+            self.table('t', '--for', ','.join(self.path(f) for f in files), groups=groups, **kw)
+            return set(re.findall(r'\}, +/\* (\w+)', self.read('t.c').decode()))
+
+        self.assertEqual(held('one.kwm'), {'fw_f'})
+        self.assertEqual(held('one.kwm', 'two.kwm'), {'fw_f', 'fw_a', 'fw_w'})           # and not fw_v, which nobody imports
+        self.assertEqual(held('one.kwm', 'two.kwm', groups='app'), {'fw_f', 'fw_a'})     # a weak import may stay out
+        held('one.kwm', groups='ipc', status=1, text='one.kwm: imports fw_f of group app, which EXPORTS does not name')
+        self.scan(h_h=header.replace('int fw_f(int x)', 'int fw_f(short x)'), a_c=source)
+        held('one.kwm', status=1, text=r'one.kwm: import 0x\w{8} is no export of this image')
+        self.scan(h_h=header, a_c=source, cpu='cortex-m3')
+        held('one.kwm', status=1, text='one.kwm: made for another CPU than cortex-m3')
+        self.write('two.kwm', self.read('one.kwm')[:-2])
+        held('two.kwm', status=1, text='two.kwm: damaged')
+
+
+# One call of an import in each of two functions of their own; f2() is a function of the module.
+TWO = '''int one(int x);
+int two(int x);
+int one(int x) { return fw_f(x) + 1; }
+int two(int x) { return fw_f(x) + 2; }
+static int in(void) { return one(3); }
+KW_MODULE("m", 1, in, 0);
+'''
+
+
+@unittest.skipUnless(shutil.which(CC), f'needs {CC}')
+class Literals(ModuleCase):
+    """A call of an import loads its address from a literal of the caller and branches there with BLX."""
+    LOAD_AND_BLX = re.compile(rb'(?s)(.)[\x48-\x4f](?:..){0,3}?[\x80-\xb8]\x47')     # ldr rN, [pc, #n] ... blx rN, rN < 8
+
+    def imports(self, m):
+        return {key: (slot, [word for _, word in sites]) for slot, key, sites in m.imports}
+
+    def test_one_literal(self):
+        for cpu in ('cortex-m0', 'cortex-m3'):
+            m = self.module(cpu, 'static int in(void) { return fw_f(1) + 1; }\nKW_MODULE("m", 1, in, 0);\n')
+            self.assertEqual(self.stubs.stdout.strip(), 'stubs: 0 veneers, 0 slots, 1 literals')
+            (slot, key, sites), = m.imports
+            self.assertEqual((key, sites, len(m.base)), (id_of('fw_f'), [], 0))
+            self.assertEqual(struct.unpack_from('<I', m.data, 40 + slot)[0], key)
+            self.assertLess(slot, m.text)
+            code = m.data[40:40 + slot]
+            call = self.LOAD_AND_BLX.search(code)
+            self.assertTrue(call, code.hex())
+            self.assertEqual(((call.start() + 4) & ~3) + 4 * call[1][0], slot)      # the literal that the call loads is the slot
+            self.assertEqual(m.image, slot + 4)                                     # and nothing else is in the image
+
+    def test_two_literals_in_two_functions(self):
+        for cpu in ('cortex-m0', 'cortex-m3'):
+            m = self.module(cpu, TWO)
+            slot, words = self.imports(m)[id_of('fw_f')]
+            self.assertEqual((words, m.image % 4), ([0], 0))
+            self.assertLess(slot, m.imports[0][2][0][0])                            # the first word is the slot
+
+    def test_veneer_and_literal_for_one_name(self):
+        """Hand-written assembly branches to the import: its veneer has the slot, and the literals of the C calls follow it."""
+        for cpu in ('cortex-m0', 'cortex-m3'):
+            m = self.module(cpu, TWO + '__asm__(".text\\n.thumb_func\\n.global asm_call\\nasm_call: push {r4, lr}\\n bl fw_f\\n'
+                                       ' pop {r4, pc}\\n");\n')
+            self.assertEqual(self.stubs.stdout.strip(), 'stubs: 1 veneers, 0 slots, 0 literals')
+            elf = kwelf.Elf(self.path('m.elf'))
+            self.assertEqual(self.imports(m), {id_of('fw_f'): (elf.symbol('__kwi_fw_f'), [0, 0])})
+
+    def test_only_words_with_an_addend(self):
+        m = self.module('cortex-m0', 'int *volatile p[] = { &fw_a[1], &fw_a[3] };\n' + DRIVER)
+        self.assertEqual(self.stubs.stdout.strip(), 'stubs: 0 veneers, 1 slots, 1 literals')
+        slot, words = self.imports(m)[id_of('fw_a')]
+        self.assertEqual((slot, words), (kwelf.Elf(self.path('m.elf')).symbol('__kwi_fw_a'), [4, 12]))
+        self.assertLess(slot, m.text)
+
+    def test_import_named_through_its_slot(self):
+        """KW_IMPORTED() and KW_DATA() read the word __kwi_NAME in C, so it must exist; a call goes through its literal."""
+        m = self.module('cortex-m0', 'KW_IMPORT_DATA(int, fw_v);\n'
+                        'static int in(void) { return KW_IMPORTED(fw_w) ? fw_w() + KW_DATA(fw_v) : 0; }\nKW_MODULE("m", 1, in, 0);\n')
+        self.assertEqual(self.stubs.stdout.strip(), 'stubs: 0 veneers, 2 slots, 0 literals')
+        elf = kwelf.Elf(self.path('m.elf'))
+        self.assertEqual(self.imports(m), {id_of('fw_w') & ~1: (elf.symbol('__kwi_fw_w'), [0]),
+                                           id_of('fw_v'): (elf.symbol('__kwi_fw_v'), [])})
+
+    def link_with(self, source, **symbols):
+        """Links API + source for Cortex-M0 with absolute symbols in the place of the stubs."""
+        o = self.compile('cortex-m0', API + source)
+        own = self.write('own.S', ''.join(f'.global {n}\n.set {n}, {v}\n' for n, v in symbols.items()))
+        self.cc(*FLAGS['cortex-m0'], '-nostdlib', '-nostartfiles', '-Wl,-q', '-Wl,-e,0', f'-Wl,-T{ROOT}/scripts/kwmod.ld', o, own,
+                '-o', self.path('m.elf'))
+
+    def test_absolute_symbol_without_a_key(self):
+        source = 'extern int nowhere;\nint *volatile p = &nowhere;\nstatic int in(void) { return *p; }\nKW_MODULE("m", 1, in, 0);\n'
+        self.link_with(source, nowhere=0x100)
+        self.pack('cortex-m0', status=1, text="reference to something outside the module at .data.*'nowhere'")
+        self.link_with(source, nowhere=0, __kwk_nowhere=0x1235)                     # with a key it is an import
+        self.assertEqual(self.imports(self.pack('cortex-m0')), {0x1235: (mock.ANY, [])})
+
+    def test_stubs_of_another_object(self):
+        """The object changed behind the back of the stubs: every word has an addend now."""
+        self.link_with('int *volatile p = &fw_a[1];\n' + DRIVER, fw_a=0, __kwk_fw_a=id_of('fw_a'), fw_f=0, __kwk_fw_f=id_of('fw_f'))
+        self.pack('cortex-m0', status=1, text="no word can hold the key of import 'fw_a'")
+
+    def test_file_with_veneers(self):
+        """A file made before calls went through literals has the same format: every reader takes it."""
+        sizes = {}
+        for cpu in ('cortex-m0', 'cortex-m3'):
+            for extra in (VENEERS, ()):
+                m = self.module(cpu, TWO, extra=extra)
+                self.kwmod('check', '--keys', self.path('k.keys'), self.path('m.kwm'), text='m.kwm: ok')
+                self.assertEqual([key for _, key, _ in m.imports], [id_of('fw_f')])
+                sizes[cpu, bool(extra)] = m.image
+        self.assertLess(sizes['cortex-m0', False], sizes['cortex-m0', True])
+
+    def test_switch_helper_keeps_its_veneer(self):
+        """__gnu_thumb1_case_uqi finds its table through LR: it is reached by BL whatever the option says."""
+        source = 'static int in(void) { switch (fw_v) {' + ''.join(f' case {i}: return fw_f({i * i % 7});' for i in range(9)) + \
+            ' } return fw_v / 3; }\nKW_MODULE("m", 1, in, 0);\n'
+        helpers = {n: 'func' for n in ('__gnu_thumb1_case_uqi', '__gnu_thumb1_case_sqi', '__gnu_thumb1_case_uhi', '__gnu_thumb1_case_shi',
+                                       '__aeabi_idiv', '__aeabi_idivmod')}
+        m = self.module('cortex-m0', source, keys=self.keys('cortex-m0', KEYS | helpers), extra=['-fno-tree-switch-conversion'])
+        self.assertIn('stubs: 1 veneers, 0 slots', self.stubs.stdout)
+        self.assertIn(id_of('__aeabi_idiv'), self.imports(m))
+        case = next(id_of(n) for n in helpers if 'case' in n and id_of(n) in self.imports(m))
+        self.assertEqual(m.data[40 + self.imports(m)[case][0] - 4:][:2], bytes.fromhex('fc46'))       # mov ip, pc
 
 
 FIRMWARE = '''include kw/kw.h
@@ -683,6 +1034,36 @@ class Samples(ModuleCase):
                 if name == 'hello_drv':
                     self.assertGreaterEqual({key for _, key, _ in m.imports},
                                             {int(self.abi()[n][0], 16) for n in ('kw_mutex_lock', 'kw_tick_get', 'demo_dev_register')})
+
+    def lines_of_the_tree(self, cpu, out, *cflags):
+        """The export lines of kernel, libraries, shell and samples/modhost as an image of all of them has them."""
+        folders = ('kernel', 'arch/common', 'lib/libc', 'lib/libgcc', 'subsys/shell', 'samples/modhost')
+        sources = [os.path.join(ROOT, d, f) for d in folders for f in sorted(os.listdir(os.path.join(ROOT, d))) if f.endswith('.c')]
+        self.write('soc/kw_soc.h', '/* what the preprocessor asks a chip for */\n#define KW_SOC_HAS_GLOBAL_MONITOR 1\n')
+        flags = [*image_cflags(cpu), '-DKW_DT_IRQ_PRIO_BITS=3', '-DKW_DT_IRQ_LINES=32', '-I' + self.path('soc'),
+                 *(f'-I{ROOT}/{d}' for d in ('kernel', 'samples/modhost', 'third_party/littlefs')), *cflags]
+        r = self.kwmod('exports', '--cpu', cpu, '--json', self.path(out + '.json'), '--keys', self.path(out + '.keys'), '--abi-text',
+                       self.path(out + '.abi'), '--cc', CC, '--cflags-file', self.write('flags', '\n'.join(flags) + '\n'),
+                       '--sources', self.write('list', '\n'.join(sources) + '\n'))
+        self.assertNotIn('abi-', r.stdout)                              # each note has its answer in a line
+        return self.abi(out)
+
+    def test_lines_of_the_tree(self):
+        """They compile and name declared functions for every kind; the samples find all their imports among them."""
+        for cpu in FLAGS:
+            have = self.lines_of_the_tree(cpu, 't')
+            self.assertLess({'kw_thread_notify', 'kw_timer_start', 'kw_atomic_rmw', 'kw_heap_alloc', 'memcpy', 'kw_shell_printf', 'demo_report'}, set(have))
+            self.assertEqual('__aeabi_uidiv' in have, cpu.startswith('cortex-m0'))
+            for name in self.NAMES:
+                self.sample(cpu, name, self.path('t.keys'))
+                self.kwmod('check', '--keys', self.path('t.keys'), self.path('m.kwm'))
+
+    def test_number_of_cores_is_in_no_key(self):
+        """One core or several, whatever lock backend: the same module files."""
+        one = self.lines_of_the_tree('cortex-m3', 'one')
+        two = self.lines_of_the_tree('cortex-m3', 'two', '-UKW_CFG_NUM_CORES', '-DKW_CFG_NUM_CORES=2', '-UKW_CFG_ATOMIC_BACKEND',
+                                     '-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE')
+        self.assertEqual(one, two)
 
     def test_other_firmware(self):
         """The file outlives a firmware with other options, until something that its imports use changes."""
@@ -921,9 +1302,39 @@ class Damaged(ModuleCase):
         with open(keys, 'rb') as f:
             good = f.read()
         self.run_mutants('x.keys', good, 5, ('abidiff', keys), ('abidiff', self.path('x.keys')))
-        manifest = b'# c\ninclude h.h\nconst N M\nopaque x\nf = g v=3 uses=a,b\nv data\nw nodecl\n'
-        host = ('exports', '--cpu', 'host', '--no-digest', '-o', self.path('x.c'), '--keys', self.path('y.keys'))
-        self.run_mutants('x.exp', manifest, 6, host)
+        # What the preprocessor leaves of export lines, read by the parser of the scan and by that of the lines.
+        lines = ['include h.h', 'const N M', 'opaque x', 'f = g v=3 uses=a,b', 'v = v data', 'w = w nodecl']
+        text = ''.join(f'int a{n};\n__kw_export__ "a \\"b.c" {n} "kernel" " " "{line}" ;\n' for n, line in enumerate(lines))
+        count = [0, 0]
+        for d in (text.encode(), *self.mutants(text.encode(), 6)):
+            try:
+                groups = {}
+                for group, item, path, n in kwmod.markers(d.decode('latin-1'), 'a.c'):
+                    groups.setdefault(group, []).append((item, path, n))
+                kwmod.Manifests(groups)
+                count[0] += 1
+            except kwmod.Fail:
+                count[1] += 1
+        self.assertGreater(min(count), self.ROUNDS // 20)
+        table = {'format': 1, 'cpu': 'rv32imc', 'groups': {'kernel': {'all': True, 'headers': ['h.h']}}, 'exports': [
+            {'name': n, 'target': t, 'group': 'kernel', 'key': k, 'nodecl': False} for n, t, k in (('fw_f', 'x', '0x00000011'), ('v', 'v', '0x00000013'))]}
+        command = ('table', '--groups', 'ALL', '-o', self.path('x.c'), '--json')
+        self.assertEqual(self.run_in_process(kwmod, *command, self.write('x.json', json.dumps(table))), 0)
+        self.assertGreater(self.run_mutants('x.json', json.dumps(table).encode(), 8, command)[1], self.ROUNDS // 4)
+
+        def places(node, at=()):                            # valid JSON of another shape: every value replaced
+            for key, value in node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ():
+                yield (*at, key)
+                yield from places(value, (*at, key))
+
+        for *path, last in places(table):
+            for other in (None, 3, 'x', [], [1], {}, {'a': 1}):
+                copy = json.loads(json.dumps(table))
+                node = copy
+                for key in path:
+                    node = node[key]
+                node[last] = other
+                self.assertIn(self.run_in_process(kwmod, *command, self.write('x.json', json.dumps(copy))), (0, 1))
         archive = b'!<arch>\n' + b'a.o/'.ljust(48) + str(len(o)).encode().ljust(10) + b'`\n' + o
         self.write('good.o', o)
         self.run_mutants('x.a', archive, 7, ('stubs', '--cpu', 'rv32imc', '--keys', keys, '-o', self.path('x.S'), self.path('good.o'), '--libgcc'),

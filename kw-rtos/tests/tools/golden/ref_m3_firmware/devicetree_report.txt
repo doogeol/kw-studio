@@ -2,16 +2,16 @@ devicetree report for boards/ref_m3/board.dts  (image 'firmware')
 
 devices, in probe order:
    0  clkc      /soc/clock-controller@40000000       clkc      class clock      early  always on
-   1  uart0     /soc/serial@40001000                 xuart     class serial     irq 1  early  /dev/uart0
-   2  i2c0      /soc/i2c@40003000                    xi2c      class i2c        irq 3  /dev/i2c0
+   1  uart0     /soc/serial@40001000                 xuart     class serial     irq 1  early  alias uart0
+   2  i2c0      /soc/i2c@40003000                    xi2c      class i2c        irq 3  alias i2c0
    3  pmic      /soc/i2c@40003000/pmic@2d            xpmic     class none
    4  spi0      /soc/spi@40004000                    xspi      class spi        irq 4
-   5  nor0      /soc/spi@40004000/flash@0            spi_nor   class flash      /dev/nor0
+   5  nor0      /soc/spi@40004000/flash@0            spi_nor   class flash      alias nor0
    6  dma0      /soc/dma-controller@40007000         pl080     class dma        irq 7
-   7  emmc_dw   /soc/mmc@40005000                    dw_mshc   class mmc        irq 5  /dev/mmc0
-   8  wdt0      /soc/watchdog@40008000               xwdt      class watchdog   always on  /dev/wdt0
+   7  emmc_dw   /soc/mmc@40005000                    dw_mshc   class mmc        irq 5  alias mmc0
+   8  wdt0      /soc/watchdog@40008000               xwdt      class watchdog   always on  alias wdt0
    9  timer0    /soc/timer@4000a000                  xtimer    class timer      irq 10
-  10  spmi0     /soc/spmi@40009000                   xspmi     class spmi       irq 9  [loadable driver]  /dev/spmi0
+  10  spmi0     /soc/spmi@40009000                   xspmi     class spmi       irq 9  [loadable driver]  alias spmi0
 
 hardware without a driver:
   /soc/ipi@4000b000                            irq 31 prio 3
@@ -20,7 +20,7 @@ nodes that were left out:
   /soc/serial@40002000                         status = "disabled"
   /soc/mmc@40006000                            status = "disabled"
 
-interrupt lines: 11 table rows of 2 bytes for 7 used lines
+interrupt lines: 11 table rows of 5 bytes for 7 used lines
 
 partitions:
     1  bl1-a      on nor0     area 0  start 0x00000000  count 0x00010000  read-only

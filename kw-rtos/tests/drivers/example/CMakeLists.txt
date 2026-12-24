@@ -13,5 +13,7 @@ kw_add_host_test(drivers_example SOURCES test_drv_example.c ${KW_TEST_POOL} VARI
 foreach(name c01 c02 c04)
   target_include_directories(t_drivers_example_${name} PRIVATE ${dir}/include ${dir}/drivers ${dir})
   target_include_directories(t_drivers_example_${name} AFTER PRIVATE stub)
+  # the two export groups that the document tells the author of a class to add to kw/kw_export.h
+  target_compile_definitions(t_drivers_example_${name} PRIVATE KW_XG_digest=1 KW_XG_digest_drv=1)
   target_include_directories(t_drivers_example_${name} BEFORE PRIVATE ${dir}/devicetree)
 endforeach()

@@ -5,6 +5,8 @@
 > statement below about image kinds `bl0` / `bl1`, "kernel-less" or "boot-safe" drivers, `--model none`, a shared slot selection, `boot/common`, or about reusing
 > kw-rtos code in a boot loader is VOID.
 
+> "(INT-n)" marks the corrections of the integration review of 2026-12-24 (drivers and storage); they win over older text.
+
 Area `tree-build`. It turns the decision records `decisions/shared.md` and `decisions/tree-build.md` into something that
 can be implemented without reading the proposals, and it answers the owner's requirement of 2026-12-24 that chips and boards
 will be derived from earlier ones (`FRAME.md` 8a; D30, 4.11). Paths are relative to `kw-rtos/` unless they start with `/`.
@@ -389,7 +391,7 @@ kw-rtos/
     bl0/  bl1/           the two boot images; forbidden.txt = deny list of the lint
     common/              image header, slot selection: the same source in both
   include/kw/            public headers; drivers/<class>.h = class interfaces
-  samples/               smp_demo/  modhost/  modules/
+  samples/               smp_demo/  modhost/  modules/  product/ (everything a product has, for the size gate: bus-class W11; INT-15)
   scripts/               kwconf.py kwelf.py kwsize.py kwlint.py kwcheck.py kwtest.py kwbuild.py (this area)
                          kwdtgen.py kwdt/ (devicetree)  kwid.py kwmod.py kwmod.ld (modules)  kwemu/ (simulator)
   tests/
@@ -471,7 +473,7 @@ A build tree: `images/<set>/` (table 3.2.6), `gen/include/` (headers made from t
 | `tests/target/CMakeLists.txt`, `tests/target/layout/*`, `tests/emu/run_layout.py`, `tests/emu/CMakeLists.txt` | 6.4 |
 | `tests/tools/CMakeLists.txt`, `tooltest.py`, `elfbuild.py`, `test_*.py` | 6.1, 6.2; complete in EXP except `test_build_system.py` |
 | `boot/bl0/forbidden.txt`, `boot/bl1/forbidden.txt` | `lfs_*`, `kw_thread_*`, `kw_kernel_*`, `kw_shell_*`, `kw_mod_*`, `kw_heap_*`, `*printf*`, `malloc`, `free`, one per line |
-| `doc/BUILD.md`, `doc/OPTIONS.md`, `doc/SIZES.md` | how to build and read the reports; generated tables |
+| `doc/BUILD.md`, `doc/OPTIONS.md`, `doc/SIZES.md` | how to build and read the reports (`BUILD.md` says that `EXPORTS ALL` is for development images on a chip with 128 KB of code RAM and a product names its modules with `EXPORTS_FOR`: 7.1, INT-15); generated tables |
 
 ### 2.4 Naming rules for new files
 
@@ -937,7 +939,7 @@ Only preprocessor lines: the assembler and the linker script template read it to
 numbers without suffix, what this area uses: `KW_DT_ROM_BASE/SIZE`, `KW_DT_CODE_RAM_BASE/SIZE`, `KW_DT_DATA_RAM_BASE/SIZE`,
 `KW_DT_BL1_RAM_SIZE`, `KW_DT_NUM_CPUS`, `KW_DT_IRQ_LINES`, `KW_DT_NUM_IRQS`, optional `KW_DT_SHARED_RAM_BASE/SIZE`,
 `KW_DT_PLACEHOLDER`, `KW_DT_IRQ_PRIO_BITS`, `KW_DT_IRQ_PRIO_MIN`. In a set without devicetree it defines only `KW_DT_NUM_IRQS 0` and, from the generator on,
-`KW_DT_NUM_HW_IRQS 0` [step F3; amended 2026-12-24, cross-area]; the generator's further facts (`KW_DT_IRQ_PRIO_LEVELS`, `KW_DT_IPI_*` and the like): devicetree document, 3.3.
+`KW_DT_NUM_HW_IRQS 0` and `KW_DT_IRQ_DEV_LEVELS 0` [step F3; amended 2026-12-24, cross-area; the last by the integration review, INT-04]; the generator's further facts (`KW_DT_IRQ_PRIO_LEVELS`, `KW_DT_IPI_*` and the like): devicetree document, 3.3.
 
 #### 3.1.3 `include/kw/cpu_kind.h`
 
@@ -2975,7 +2977,7 @@ Cortex-M3 [N], unless marked. A component switch that is 1 costs nothing in an i
 
 Blocks that other areas add under their banner, with their rules: arch-locks (F4) `KW_CFG_SWLOCK_VARIANT`, `KW_CFG_SWLOCK_WORD_FLAGS`, `KW_CFG_KLOCK_FAIR`, `KW_CFG_SMP_BARRIER`,
 `KW_CFG_SMP_START_POLLS`, `KW_CFG_VECTOR_MODE`, `KW_CFG_IRQ_CORE`, `KW_CFG_FPU` (rules: idle stack at least 256; `KW_CFG_FPU=1` needs `__ARM_FP`, not the reverse), `KW_CFG_ARM_CACHE`, `KW_CFG_ARM_DCACHE`, `KW_CFG_ATOMIC_SELFTEST`,
-`KW_CFG_LOCK_DEBUG`, `KW_CFG_SYNCLOCK_STUB` and the rest of its list; dt-driver-model (F3) `KW_CFG_DRIVER_MODULES`, `KW_CFG_DRIVER_DEBUG`, `KW_CFG_DMA_CACHE_LINE`; modules-symbols (F6)
+`KW_CFG_LOCK_DEBUG`, `KW_CFG_SYNCLOCK_STUB` and the rest of its list; dt-driver-model (F3) `KW_CFG_DRIVER_MODULES` (default 0: INT; an image with `DT_MODULES` sets it), `KW_CFG_DRIVER_DEBUG`, `KW_CFG_DMA_CACHE_LINE`; modules-symbols (F6)
 `KW_CFG_MOD_KILL_WAIT_MS`, `KW_CFG_MOD_APP_PRIO`. The rule about `KW_CFG_SHELL` without `KW_CFG_MODULES` is deleted in F6, when the module commands leave `kw_shell.c`. "NATIVE on several ARM
 cores needs `KW_SOC_HAS_GLOBAL_MONITOR`" is tested in C by the architecture code, because the table does not see `kw_soc.h`; so is "the core of this SoC has an MPU".
 
@@ -3132,6 +3134,9 @@ The build system adds no code. What this area adds to an image:
 `smp_demo` 7,908 / 0 / 31,984 plus 16,384 hidden handler stacks, `modhost` 46,428 / 128 / 59,200 (its script keeps everything) [N].
 
 Exports move the firmware more than any flag: 7 exports 30,344, the 105 functions of `kw/kw.h` 38,540, everything 44,528 [J].
+
+The gate for the sum of all areas is the image `samples/product` (bus-class 7 has the sum: 63 to 66 KB of 114,688 B, about 20 KB of 65,472 B; package W11 there; INT-15). Its lines in `boards/<board>/budgets.conf` until the first measurement:
+`product load=72000 ram=22000` on Cortex-M3, `product load=75000 ram=22000` on Cortex-M0; then the measured value + 3 % (`kwsize.py suggest`).
 
 ### 7.2 Per image kind and CPU class
 

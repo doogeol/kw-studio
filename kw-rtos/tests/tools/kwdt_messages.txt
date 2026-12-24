@@ -99,7 +99,7 @@ clock that is not a clock controller | t.dts:14: error: /soc/w@40008000: 'clocks
 register ranges overlap | t.dts:13: error: register ranges overlap: /soc/serial@40001000 (0x40001000..0x40001fff) and /soc/w@40001800 (0x40001800..0x400027ff)
 driver with a handler, node without interrupts | t.dts:13: error: /soc/i2c@40003000: driver "xi2c" has an interrupt handler, but the node has no 'interrupts' property
 interrupt priority out of range | t.dts:13: error: interrupt 3 of /soc/i2c@40003000: priority 8 is outside 0..7 (/soc/interrupt-controller@e000e100 has arm,num-irq-priority-bits = <3>)
-alias of an enabled node without a driver | t.dts:5: error: alias 'osc0' points to /clock-1, which is enabled but has no driver: no /dev name is possible
+alias of an enabled node without a driver | t.dts:5: error: alias 'osc0' points to /clock-1, which is enabled but has no driver: kw_dev_find() finds devices only
 chosen device that is disabled | t.dts:5: error: chosen 'stdout-path' points to /soc/w@40008000, which is not a device: status = "disabled"
 built-in device needs a loadable driver | t.dts:13: error: /soc/mmc@40005000 is built in but needs /soc/dma-controller@40007000, whose driver "pl080" is a loadable module
 unknown driver in --modules | error: --modules xuartt: no binding names a driver "xuartt" (did you mean 'xuart'?)
@@ -165,7 +165,7 @@ one name for two clocks | t.dts:13: error: 'clock-names' of /soc/mmc@40005000 co
 devices that need each other | t.dts:9: error: devices depend on each other in a loop: /soc/clock-controller@40000000 -> /soc/c@40010000 -> /soc/clock-controller@40000000
 255 devices | error: 255 devices: at most 254 are supported
 256 dependencies | error: more than 255 dependencies between devices
-alias too long for a name in /dev | t.dts:5: error: alias 'abcdefghijklmnop' is longer than 15 characters: too long for a /dev name
+alias too long for a name in /dev | t.dts:5: error: alias 'abcdefghijklmnop' is longer than 15 characters: too long for the name of a device
 /chosen with a path that does not exist | t.dts:5: error: path "/soc/uart" does not exist (no 'uart' in /soc)
 /chosen with a number 0 | t.dts:5: error: chosen 'kw,irq-lines' must not be 0
 memory regions overlap | t.dts:5: error: memory regions /memory@10000000 and /rom@10010000 overlap
@@ -263,7 +263,10 @@ class without an id | error: classes.json: class 'a' needs "id": 1..254 (0 is re
 id 0 for another class | error: classes.json: class 'a' needs "id": 1..254 (0 is reserved for class "none")
 id of the wrong type | error: classes.json: class 'a': "id" must be a whole number
 two classes with one id | error: classes.json: classes 'a' and 'b' have the same id 1
-number of operations | error: classes.json: class 'a': "mandatory-ops" must be 0..255
+number of operations | error: classes.json: class 'a': "mandatory-ops" must be 1..12
+more operations than a waiting device refuses | error: classes.json: class 'a': "mandatory-ops" must be 1..12
+class without operations | error: classes.json: class 'a': "mandatory-ops" must be 1..12
+operations for class none | error: classes.json: class 'none': "mandatory-ops" must be 0: class "none" has no operations
 class none missing | error: classes.json: class "none" (id 0) is missing
 class core that does not exist | error: classes.json: file a/a_core.c does not exist below the drivers directory
 

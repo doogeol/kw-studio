@@ -5,6 +5,7 @@
 
 #include "kw/device.h"
 #include "kw/drv_os.h"
+#include "kw/linker.h"
 #include "kw/reg.h"
 #include "kw/dtcfg/regtest.h"
 
@@ -35,16 +36,38 @@ struct regtest_data {
     uint8_t error;
 };
 
-/* ---- class "test": one operation ------------------------------------------- */
-/* Start an operation and wait for it. ctrl: RT_CTRL_DMA_RX / RT_CTRL_DMA_TX or 0.
- * Thread or boot context. KW_OK, KW_ETIMEOUT, KW_EIO, KW_ENODEV. */
+/* ---- class "test" ----------------------------------------------------------- */
 struct kw_test_ops {
-    int (*run)(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_us);
+    int (*run)(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_us);    /* thread, boot */
+    int (*put)(const struct kw_device *dev, const void *buf, uint32_t words);     /* optional; thread, boot */
+    int (*get)(const struct kw_device *dev, void *buf, uint32_t words);           /* optional; thread, boot */
 };
-static inline int kw_test_run(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_us)
+_Static_assert(sizeof(struct kw_test_ops) <= KW_API_NONE_OPS * sizeof(void *), "kw_api_none of the driver core is too short");
+
+/* Starts an operation and waits for it. ctrl: RT_CTRL_DMA_RX / RT_CTRL_DMA_TX or 0.
+ * KW_OK, KW_ETIMEOUT, KW_EIO, KW_ENODEV. */
+KW_THIN int kw_test_run(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_us);
+/* Writes 32-bit words to the FIFO, reads them from it. KW_OK, KW_ENODEV, KW_ENOTSUP. */
+KW_THIN int kw_test_put(const struct kw_device *dev, const void *buf, uint32_t words);
+KW_THIN int kw_test_get(const struct kw_device *dev, void *buf, uint32_t words);
+#ifndef KW_MODULE_BUILD
+KW_THIN int kw_test_run(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_us)
 {
-    return KW_CLASS_OPS(dev, struct kw_test_ops)->run(dev, ctrl, timeout_us);
+    return KW_API(dev, struct kw_test_ops)->run(dev, ctrl, timeout_us);
 }
+KW_THIN int kw_test_put(const struct kw_device *dev, const void *buf, uint32_t words)
+{
+    const struct kw_test_ops *ops = KW_API(dev, struct kw_test_ops);
+
+    return ops->put != NULL ? ops->put(dev, buf, words) : KW_ENOTSUP;
+}
+KW_THIN int kw_test_get(const struct kw_device *dev, void *buf, uint32_t words)
+{
+    const struct kw_test_ops *ops = KW_API(dev, struct kw_test_ops);
+
+    return ops->get != NULL ? ops->get(dev, buf, words) : KW_ENOTSUP;
+}
+#endif
 #if KW_CFG_DRIVER_MODULES
 /* Registers a loadable driver of the class; result and context as kw_driver_register(). */
 int kw_test_driver_register(const struct kw_driver *drv, uint32_t compat);

@@ -2,3 +2,4 @@
 set(KW_BOARD_BASE   emu_m0)
 set(KW_SOC          emu_m0_s)
 set(KW_BOARD_CONFIG KW_CFG_NUM_CORES=1)
+set(KW_BOARD_BOOT_BOARD_ID 0x0002)

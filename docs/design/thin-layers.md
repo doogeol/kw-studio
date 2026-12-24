@@ -2,7 +2,8 @@
 
 Area `thin-layers`, 2026-12-24. Orders behind it: `decisions/shared.md` section 21, entry 11:20 (seven points, binding) and the three messages of the owner
 of about 11:00 (POSIX is heavy, calls into kernel, subsystems and drivers cost too much, function pointers; loadable modules; exported symbols).
-**The decisions of `decisions/shared.md` 21, entry 13:25, answer its section 15 and win over it; they are carried in and marked "(13:25)".**
+**The decisions of `decisions/shared.md` 21, entry 13:25, answer its section 15 and win over it; they are carried in and marked "(13:25)".** "(INT-n)" marks the corrections of the
+integration review of 2026-12-24 (drivers and storage), which win over older text here.
 **This document wins over the area documents wherever it differs from them; section 12 lists the changed places, and the test of removed names at its end finds what a list misses.** Firmware only (`SEPARATION.md`).
 
 Tags. **[M]** measured in `research/call-cost.md`: the layers of the present design as Cortex-M0 code on `scripts/kwemu`. **[T]** measured by a model on
@@ -120,7 +121,7 @@ struct kw_device {                                  /* 20 B (was 16), and 4 B of
     const struct kw_driver *drv;    /* NULL: waits for a loadable driver */
 };
 #define KW_API(dev, type) ((const type *)(dev)->api)        /* replaces KW_CLASS_OPS() */
-extern const void *const kw_api_none[KW_API_NONE_OPS];      /* 12 entries: one function that returns KW_ENODEV */
+extern const void *const kw_api_none[KW_API_NONE_OPS];      /* 16 entries (INT-13): one function that returns KW_ENODEV */
 ```
 
 - **Gone:** `struct kw_ofile`, `KW_IOC*`, `struct kw_ioc_geometry`, `kw_dev_open() _close() _read() _write() _ioctl()`, the five default functions
@@ -133,21 +134,21 @@ extern const void *const kw_api_none[KW_API_NONE_OPS];      /* 12 entries: one f
   case of the generator tests). (Zephyr hands the table to its device macro
   in the driver file; here the generator writes the device objects, so the table needs a name the generator can form.)
 - **A device that waits for a loadable driver** is an object in RAM, `{ kw_api_none, cfg, data, &state, NULL }`. A call on it returns -14 instead of
-  jumping through address 0 into the ROM, which is what `dev->drv->class_ops` did. `kw_api_none` (56 B) exists only in images with
-  `KW_DT_NUM_UNBOUND > 0`. Calling its one function through pointers of other types is outside ISO C; on the Arm and RISC-V calling conventions it is
+  jumping through address 0 into the ROM, which is what `dev->drv->class_ops` did. `kw_api_none` (72 B) exists only in images with
+  `KW_DT_NUM_UNBOUND > 0`; every class core asserts that its table is not longer (INT-13). Calling its one function through pointers of other types is outside ISO C; on the Arm and RISC-V calling conventions it is
   exact (arguments ignored, result in the first register). The six one-jump functions that return `uint32_t` (for example `kw_clkdev_get_rate()`,
   `kw_hwtimer_get_freq()`, `kw_wdt_time_left()`, `kw_wdt_status()`) return 0xFFFFFFF2 there, not the 0 that their contracts give for "unknown" or
   "not running" [T check/e12]. Rule: the user of such a device calls `kw_dev_get()` first (3.4; it answers `KW_ENODEV` while no driver is bound)
   and makes no query without it. A refusing table per class with a second function that answers 0 would remove the trap for one table and 8 B
   per class; not built.
 - **`dev->api` is written in three places**, each time together with `dev->drv`. Bind, in `kw_driver_register()`: `table_ok()`, a device with
-  interrupt lines needs `drv->isr`, then `dev->api = drv->api; dev->drv = drv`, then `probe()`. A `probe()` of a loadable driver that fails:
+  interrupt lines needs `drv->isr`, then the reserved data of the device is zeroed (INT-06), then `dev->api = drv->api` (class none: `kw_api_none` stays, INT-14); `dev->drv = drv`, then `probe()`. A `probe()` of a loadable driver that fails:
   `dev->api = kw_api_none; dev->drv = NULL` (the implemented failure path clears only `drv`; the loader frees the block next, and a class call,
   which tests no state, would jump into it). Unbind: lines off and synced, `remove()`, `dev->api = kw_api_none; dev->drv = NULL`. A built-in
   device whose probe fails keeps its table: the code stays in the image and driver rule 6 answers `KW_ENODEV`.
 - **Bytes:** a board with D devices and R drivers: `+4 D - 28 R` (12 devices, 8 drivers: -176 B); driver core about -300 B [E: the file calls are
   32 B each + 30 shared (research 3.1), plus open, close and five default functions]; no file functions per class (20 B per class with
-  `KW_CFG_DRIVER_MODULES`, which is the default configuration).
+  `KW_CFG_DRIVER_MODULES`, which was the default configuration; its default is 0 now: INT).
 
 ### 2.2 The class function
 
@@ -194,7 +195,8 @@ assembler can read); the table access compiled into driver modules only (26; two
 Decided (N5, 13:25): the real copy stays; the owner is told, and the inline form (26) stays possible later.
 
 Three kinds of class functions, one rule each:
-1. **One-jump functions for consumers** (`KW_THIN`, exported for modules): clock `kw_clkdev_enable disable get_rate set_rate`; timer: the five of
+1. **One-jump functions for consumers** (`KW_THIN`, exported for modules): clock `kw_clkdev_enable disable get_rate set_rate` (group `clock` has `get_rate` only, the other three are in `clock_drv`: a program that is
+   killed would leave an enable count behind, a driver has its `remove()`; INT-07); timer: the five of
    bus-class 3.5 (for a module two of them are the functions of 3.4 item 4 under the same names); watchdog `kw_wdt_start feed set_timeout stop
    get_timeout time_left status`; flash `kw_flash_read geometry write erase`; block `kw_block_read write geometry sync`. The kernel's one-core
    forms use the same pattern (section 7).
@@ -255,7 +257,7 @@ file of a flash or block device from writing over a read-only partition, goes wi
 | Class | open / close | Now |
 |---|---|---|
 | every class | held the reference to the device while the file was open | `kw_dev_get()` / `kw_dev_put()` by a module that uses a device of a loadable driver (3.4) |
-| serial | `kw_serial_start()` / `kw_serial_stop()`: the receiver and its interrupt are on only while the port has a user; with a receive ring nothing arrives before | the user calls the two functions; the POSIX console in `kw_posix_init()` and `kw_posix_console()` (5); the shell adapter as before |
+| serial | `kw_serial_start()` / `kw_serial_stop()`: the receiver and its interrupt were on only while the port had a user | gone, without a replacement (INT-07): a user that is killed would leave its count behind. The receive interrupt of a ready port is on exactly while the port has a receive ring or an installed callback (bus-class 4.3) |
 | watchdog | start / stop (no stop with `KW_CFG_WDT_NOWAYOUT`) | `kw_wdt_start()`, `kw_wdt_stop()`; nothing stops a watchdog implicitly any more |
 | mmc | positioned the file on an area (`KW_MMC_IOC_WINDOW` moved it) | the area is an argument of the `kw_emmc_*()` calls |
 
@@ -297,6 +299,9 @@ veneer. Not built. This departs from the wording of point 7; N1 is accepted and 
 What changes:
 - **Compile arguments of a module, Arm:** `-mlong-calls -mword-relocations` (was `-mword-relocations`). Result on M0 and M3: `ldr r3,[pc,#n]; blx r3`
   and one `R_ARM_ABS32` word [T].
+- **Every module, Arm and RISC-V, also `-fno-optimize-sibling-calls`** (INT-05). Without it GCC ends `int f(void) { return kw_dev_get(dev); }` with `bx r3` on ARMv7-M [T `tmp-integ/tail.c`], and the return address that the driver
+  core looks at (3.4 item 3) is that of f's caller, which may be firmware code: the reference is noted for nobody, or a hold of somebody else is dropped. Cost: nothing on ARMv6-M for imports (GCC makes no sibling call there), 4 B and
+  about 6 cycles at a call in tail position on ARMv7-M. Rejected: an empty `asm` behind the call in a macro of the module view: it holds only for the functions that have such a macro.
 - **`kwmod.py stubs`** (`cmd_stubs`, `stub_text`). Today an import that is used but is no branch target gets a slot word
   (`NAME: __kwi_NAME: .word key`), which is linked into the image before `pack` runs; with `-mlong-calls` alone every import would keep that
   word besides its literals [T check/e10: 8 B per import, not 4]. New rule: such an import gets no word. `stubs` defines `NAME` as the absolute
@@ -345,14 +350,14 @@ The paths above and below the jump are the same code for both; a class has nothi
 2. **Driver of a one-jump class** (clock, timer, watchdog, flash, block): the user takes a reference, `kw_dev_get(dev)` before its first call and
    `kw_dev_put(dev)` after its last (68 and 62 cycles [M], twice in the life of the user). `kw_driver_unregister_range()` answers `KW_EBUSY` while one
    exists. A built-in consumer that the devicetree names (a field of type `dev`) needs none: the core refuses to unbind a provider that a bound
-   device needs.
+   device needs. The partition layer and a mounted file system need none either: the generator refuses partitions on a storage device whose driver is loadable (dt-driver-model 4.1.3; INT-09).
 3. **A reference of a module that dies or forgets it.** An open file used to hold the reference and the POSIX purge released it; without files
    the driver core keeps the list itself (with `KW_CFG_MODULES`, also when no driver is loadable: a killed program must not leave a count behind
    that ends in `KW_EBUSY` for everybody). The owner of a reference is the module that contains the CALL, not the calling thread: `init()` and
    `exit()` of a module run in the loader's thread, callbacks in firmware threads, and `kw_dev_get()` is allowed in a handler [TLC-05].
    `kw_dev_get()` looks at its return address. Inside the firmware image (two compares, the whole cost for built-in callers): nothing more.
    Outside: `base = kw_mod_base(__builtin_return_address(0))`, which holds in every context because the call of a module is its own literal and
-   `BLX`, or its own veneer. `base != NULL`: the reference is noted as `{dev, base}` in `kw_dev_holds[8]` under the driver core's spinlock
+   `BLX`, or its own veneer; a module is compiled without sibling calls (3.1; INT-05), so the return address of an import lies in the function that wrote the call. `base != NULL`: the reference is noted as `{dev, base}` in `kw_dev_holds[8]` under the driver core's spinlock
    (`KW_ENOMEM` when full). `kw_dev_put()` from module code clears one entry with that device and that base and drops the reference; without such
    an entry it changes nothing, so a module cannot drop a reference that it does not hold. A get from firmware code is never noted, also one that
    a class core takes for its caller (`kw_dma_request()`, `kw_i2c_target_register()`): the firmware function that took it gives it back (item 4).
@@ -575,15 +580,13 @@ of open objects, `kw_fs_purge()`, `kw_fs_root()` and `kw_fs_set_root()` of 3.4 i
   finishes it first because it holds the mutex. With none left it calls `kw_fs_close()` on every slot of the process, frees slots, synchronisation
   objects and directories, and returns 0. `exit()` of a program without pool threads closes its files itself.
 
-**Console.** `kw_posix_init()` sets `px_con` to `KW_DT_CONSOLE` if the devicetree has one and calls `kw_serial_start()` on it: on a port with a
-receive ring nothing arrives before that call. The file open made it; without it `read(0)` would wait for ever [TLC-10]. If the start fails,
-`px_con` stays NULL. `int kw_posix_console(dev)` changes the console: `kw_serial_start(dev)` first, and an error is the result with the old
-console kept; then `px_con = dev` and `kw_serial_stop()` on the old one. `dev == NULL`: the null device.
+**Console.** `kw_posix_init()` sets `px_con` to `KW_DT_CONSOLE` if the devicetree has one, and does nothing else for it: a port with a receive ring receives from its probe on (INT-07; before, a start call was
+needed, without which `read(0)` waited for ever [TLC-10]). `int kw_posix_console(dev)` changes the console: `if (dev != NULL && !kw_dev_is_ready(dev)) return KW_ENODEV; px_con = dev; return KW_OK;`. `dev == NULL`: the null device.
 `write(1 or 2)`: `px_con == NULL`: result `len` (one load and test). Else the buffer is cut at every line feed:
 `kw_serial_write(dev, piece, n)`, then `kw_serial_write(dev, "\r\n", 2)`; the scan is about 6 cycles per byte and a line costs one more serial
 write of about 140 cycles, which holds no mutex on its fast path. `KW_ENODEV` (console suspended or failed): result `len`; another error: -1 and
 `errno`. `read(0)`: `kw_serial_read(dev, buf, len, KW_FOREVER)`, CR becomes LF in the result. `close(0..2)` 0, `lseek` `ESPIPE`, `fsync` `EINVAL` with a console
-and on the null device (13:25), `isatty` `px_con != NULL`. No entry and no state besides the pointer (4 B of RAM); the layer is one user of the port from the start to the change.
+and on the null device (13:25), `isatty` `px_con != NULL`. No entry and no state besides the pointer (4 B of RAM); nothing of the port is switched, so nothing is left behind (INT-07).
 
 **What else changes in the layer.** `kw_posix_mount()` goes: paths are files of `kw_fs_root()` (13:25). `struct kw_px_proc` gets `uint8_t threads_made` (set by the first
 `pthread_create()` of the program; it decides at `close()` whether a slot goes back to the pool), and other sources of the layer reach a slot with
@@ -613,7 +616,7 @@ get and put alone 144 -> 68 B [T research]); RAM -144 B (table 128, console entr
 | `kw_serial_write()`, up to 16 B | length; ready, under the lock | 1 spinlock | 1 | mutex, "may I block", and per BYTE a spinlock, a state test, a jump |
 | `kw_serial_read()`, up to 16 B waiting | length; ready, callback, under the lock | 1 spinlock | 1 | 1 spinlock, 16 jumps, 947 cycles masked |
 | `kw_spi_transfer()`, `kw_i2c_transfer()`, `kw_spmi_read()` | arguments; ready before and under the lock | 1 mutex | 1 | the same; SPI NOR took the bus mutex twice |
-| `kw_spi_transfer_held()` under the caller's `kw_spi_lock()` | arguments; owner of the lock; ready | 0 (the caller's, once per sequence) | 1 | - |
+| `kw_spi_transfer_held()` under the caller's `kw_spi_lock()` | arguments; owner of the lock (ready was tested by `kw_spi_lock()`: INT) | 0 (the caller's, once per sequence) | 1 | - |
 | `kw_wdt_feed()`, `kw_flash_read()`, `kw_clkdev_enable()` | none in the layer (driver rule 6) | 0 in the layer | 1 | 0 |
 | `kw_part_read()` | window; class of the device | 0 in the layer | 1 | 2 (storage table and glue, then the device) |
 | `kw_emmc_read()` | arguments; ready before and under the lock; card state, range | 1 mutex | 1 per command | the same |
@@ -668,7 +671,8 @@ if (held) kw_drv_mutex_unlock(&p->tx_lock)
 return done != 0 ? done : n < 0 ? n : KW_ETIMEOUT           /* nothing sent and no error: KW_ETIMEOUT as in bus-class, never 0 */
 ```
 
-- **`tx_lock` stays in the port, but only a writer that must wait takes it.** The first form of this section had no mutex, a count of waiters
+- **`tx_lock` stays in a port with a transmit ring, but only a writer that must wait takes it** (and flush and configure). Without a transmit ring the port has no mutex (INT-07: 32 B of RAM per port): no writer ever waits
+  for another, flush and configure do their work in pieces under the port lock and test readiness in each. The first form of this section had no mutex, a count of waiters
   and a chain of gives; with two writers it lost wake-ups at stop and at kill, and its count ran below zero [T check/e5: 12, 4 and 6 stuck
   states]. Now the fast path (the bytes fit) is one port-lock hold and nothing else. A writer in ring mode that finds the ring full takes
   `tx_lock`, so at most one thread per port waits for `tx_sem`; `tx_wait` stays the flag of bus-class 4.3, written by that thread under the port
@@ -710,15 +714,15 @@ nothing ended the claim of a dead program [TLC-02]. What stays is the part of th
 
 ```c
 /* For the holder of kw_spi_lock(bus): kw_spi_transfer() without its own lock round trip. Parameters, argument checks and results of
- * kw_spi_transfer(); the state is tested once, under the caller's lock. KW_EPERM: the caller does not hold the bus lock (one compare
- * with the owner that the recursive mutex keeps). Thread. */
+ * kw_spi_transfer(), but no state test and never KW_ENODEV (INT): kw_spi_lock() found the bus ready under this lock, and suspend and
+ * remove wait for it. KW_EPERM: the caller does not hold the bus lock (one compare with the owner that the recursive mutex keeps). Thread. */
 int kw_spi_transfer_held(/* the parameters of kw_spi_transfer() */);
 ```
 
-`kw_spi_transfer()` is: lock, the same body, unlock (one body with two entries, no second copy). `spi_nor_op()` (BC 4.6) keeps `kw_spi_lock()`
+`kw_spi_transfer()` is: lock, state test, the same body, unlock (one body with two entries, no second copy). `spi_nor_op()` (BC 4.6) keeps `kw_spi_lock()`
 for the whole operation, as today, and its detection takes the same lock (13:25); both call `kw_spi_transfer_held()` inside instead of `kw_spi_transfer()`: one mutex round trip per operation
 instead of one per operation plus one per transfer; its suspend and remove are unchanged. Gain per transfer inside an operation: the recursive
-mutex round trip and one of the two state tests, about 210 of the 678 cycles of a 4-byte SPI transfer on one core, about 620 on two cores with
+mutex round trip and both state tests, about 215 of the 678 cycles of a 4-byte SPI transfer on one core, about 620 on two cores with
 the software lock [E from M]. A program or a loadable driver uses the same pair; under `kw_spi_lock()` it holds a mutex, so the unload scan
 does not abort it inside a transfer. The controller operations (`kw_spi_ctlr_transfer()` and the like) stay what bus-class made them: called by
 the core only, lock held, arguments checked, not exported (2.2, kind 2). I2C and SPMI get no `_held` form: no consumer of the designs holds
@@ -860,7 +864,7 @@ one state read) are added when the first run writes the row.
 | `write(1, buf, n)` 1 B; 16 B, module | 879; 2,229 | 175; 500 | 200; 560 | 2 | 1 | 1 | 310 |
 | `printf("%d\n", 12345)`, module | 3,158 | 1,150 | 1,300 | 4 | 2 | 2 | 130 |
 | `read()` 16 B of a cached file, module | 1,088 | 690 | 780 | 1 | 2 | 0 | 55 |
-| `kw_spi_transfer()` 4 B; `kw_spi_transfer_held()` under `kw_spi_lock()` | 678; - | 630; 420 | 700; 470 | 1 | 2; 0 | 2; 1 | 55 |
+| `kw_spi_transfer()` 4 B; `kw_spi_transfer_held()` under `kw_spi_lock()` | 678; - | 630; 415 | 700; 465 | 1 | 2; 0 | 2; 0 | 55 |
 | `kw_part_read()` 16 B, SPI NOR | 2,262 | 1,200 | 1,350 | 2 | 2 | 2 | 55 |
 | interrupt line to the driver's handler | 71 | 63 | 68 | relay and entry, + 1 | 0 | 0 | - |
 | received byte to the return of `kw_serial_read()` | 1,665 | 1,500 | 1,650 | + 2 | 3 | 2 | 320 |
@@ -883,8 +887,8 @@ the partition row one mutex round trip of the NOR driver per operation (6.2); th
 | file functions of a class in the default configuration | 20 B per class | 0 |
 | class tokens | 8 B per class in the firmware, a slot per including source in a module | one token, 8 B |
 | real copies of one-jump functions | 0 | about 15 B + 8 B of table each on M0, only in images with modules and only for exported groups. Measured for the 31 functions of the first form: 468 B + 248 B of table = 716 B on M0, 608 B on M3 [T check/e2]; 24 class functions now: about 550 B [E] |
-| `kw_api_none` | 0 | 56 B, only in an image with a device that waits for a module |
-| serial port | a mutex per port, taken by every write; `tx_hold`, `tx_held`; write path 78 B in the model | the mutex stays and only a writer that must wait takes it; no held byte; write path about 100 B [E] (the fast path alone: 68 B in the model) |
+| `kw_api_none` | 0 | 72 B (16 entries: INT-13), only in an image with a device that waits for a module |
+| serial port | a mutex per port, taken by every write; `tx_hold`, `tx_held`; write path 78 B in the model | the mutex exists only with a transmit ring and only a writer that must wait takes it (INT-07: a port without rings is 32 B, was 64); no held byte; write path about 100 B [E] (the fast path alone: 68 B in the model) |
 | POSIX tier 1 without files | about 3,190 B, RAM 160 B | about 2,400 B [E], RAM 24 B (13:25: 8 B per process slot) |
 | imports of 9 modules, M0 / M3 | 516 / 376 B | 324 / 320 B [T research] |
 | `memcpy`, `memset` | 18 B each | 58 B each |
@@ -929,7 +933,7 @@ Declarations stand in the section named. "void": the text no longer holds. DT = 
 | PX D2, D9 to D13, D19, D20, 4.1, 4.2 | tiers; descriptors, console, paths, blocking, end of a program, ioctl | tier 1 `open close read write lseek`, tier 2 `perror fsync fstat isatty`; section 5 |
 | PX 3.1, 3.2, 3.3 | `KW_O_NONBLOCK KW_O_FILE_ KW_O_TTY_ KW_O_BUSY_ KW_F_GETFL KW_F_SETFL`; `kw_posix_ioctl() _fcntl()`, `kw_px_get() _put() _final()`; `sys/ioctl.h`, `fcntl()` | removed, `KW_O_USER_MASK 0x0E0B`; removed, `struct kw_px_file` (5), which `kw_px_file_*()` take; removed |
 | PX 3.4, 3.5, 3.6, 3.8, 3.9, 5 | `kw_vfmt()`; manifests; union `px_errno`; gate class `KW_GA_IOC` and the line `ioctl`; `KW_POSIX_EXPORTS`; `KW_CFG_POSIX_OPEN_MAX` | 5; lines; a plain `int px_errno`, and `uintptr_t px_uerr` only with isolation (13:25) (`kwmod.py` reported `abi-blind: kw_thread`); removed; removed; removed |
-| PX D4, D14, D15, D26, D31, 3.7, 3.10, 3.11, 4.3, 4.8, 4.13, 6, 8 (grep) | text, tests and sizes that rest on descriptors of devices, `ioctl`, the descriptor table or its reference count | section 5: process 0 keeps its slots, `kw_posix_init()` writes `KW_PX_FREE`, `kw_posix_console()` starts and stops the port |
+| PX D4, D14, D15, D26, D31, 3.7, 3.10, 3.11, 4.3, 4.8, 4.13, 6, 8 (grep) | text, tests and sizes that rest on descriptors of devices, `ioctl`, the descriptor table or its reference count | section 5: process 0 keeps its slots, `kw_posix_init()` writes `KW_PX_FREE`; no call starts or stops the port (INT-07) |
 | MS D1, D2, D9, M6 | veneers; manifests; class tokens | 3.1; 4.2; `kw_dev_abi` |
 | MS 3.5 to 3.9 | `*.exp` files; `exports <manifests>`; compile arguments; `kw_image_exports()` | lines (the grammar stays inside the tool); 4.2: two commands, `exports` (keys, SDK; depends on the sources and the depfiles of the scan) and `table` (groups and `--for`; depends on `exports.json` and the `.kwm` files); 3.1; `kw_image_exports(<image> <dir> "<groups>" "<modules>" <objects-var>)` makes both |
 | MS 4.1.2, 4.3, 4.4 | probe; `cmd_exports`, `cmd_stubs`, `stub_text`, `cmd_pack`, `relocate`; unload; `kw_mod_base()` | compiled with `-DKW_MODULE_BUILD=1`; the scan of 4.2 with markers that carry file and line, new `cmd_table`, `__kwk_NAME` and the first literal as slot (3.1); `kw_dev_cb_purge()`, `kw_dev_purge()`, `kw_fs_purge()`; answers in every context and for an entry in every state (3.4 item 3) |
@@ -944,7 +948,7 @@ Declarations stand in the section named. "void": the text no longer holds. DT = 
 **The list is checked, not trusted.** The rows marked (grep) were found in the design check by a search for the removed names over the
 documents and the implemented tree; they were not read line by line here. `tests/removed-names.txt` holds those names (`kw_ofile`, `KW_IOC`,
 `kw_dev_open _close _read _write _ioctl`, `kw_drv_*_ok`, `_nosup`, `class_ops`, `KW_CLASS_OPS`, `kw_<class>_f*`, `KW_CFG_*_FILE`,
-`kw_storage_ops`, `tx_hold`, `kw_px_get`, `KW_O_NONBLOCK`, `EXPORTS_IF`, files `*.exp`). `kwcheck.py sources --rule removed-names` fails for
+`kw_storage_ops`, `tx_hold`, `kw_serial_start`, `kw_serial_stop` (INT-07), `kw_px_get`, `KW_O_NONBLOCK`, `EXPORTS_IF`, files `*.exp`). `kwcheck.py sources --rule removed-names` fails for
 one of them in a source, header, script, test or `doc/` file of kw-rtos outside `tests/check-inventory.removed`. The conductor runs the same
 list over the design documents once; every hit there is corrected or is a row above.
 

@@ -12,13 +12,11 @@
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
+static int probe(const struct kw_device *dev) { (void)dev; return KW_OK; }
+
 int main(void)
 {
-    static const struct kw_driver drv = {
-        .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-        .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    };
-    struct kw_ofile f = { 0 };
+    static const struct kw_driver drv = { .probe = probe };
 
     kw_sim_bus_reset();
     kw_stub_reset();
@@ -27,7 +25,11 @@ int main(void)
     kw_stub_start();
     CHECK(kw_dev_init(1) == 0);
     CHECK(kw_dev_find("uart0") == NULL && kw_dev_find_class("uart0", KW_CLASS_SERIAL) == NULL);
-    CHECK(kw_dev_open(NULL, &f, 0) == KW_EINVAL && kw_dev_read(&f, NULL, 0) == KW_EINVAL && kw_dev_close(&f) == KW_EINVAL);
+    CHECK(kw_dev_get(NULL) == KW_ENODEV);       /* nobody can have a device */
+    kw_dev_put(NULL);
+#if KW_CFG_MODULES                              /* the loader asks at every unload */
+    CHECK(kw_dev_cb_purge(1, UINTPTR_MAX) == 0 && kw_dev_purge(1, UINTPTR_MAX) == 0);
+#endif
     CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);
     /* an interrupt that belongs to nobody: counted, and its line is off afterwards */
     CHECK(kw_arch_irq_enable(3, 0) == KW_OK && kw_arch_irq_enable(4, 0) == KW_OK);

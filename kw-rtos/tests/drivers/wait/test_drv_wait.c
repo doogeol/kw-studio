@@ -78,7 +78,7 @@ struct t_data {
 };
 static struct t_data data;
 static struct kw_devstate state;
-static const struct kw_device dev = { NULL, NULL, &data, &state };
+static const struct kw_device dev = { .data = &data, .state = &state };
 
 static int t_isr(const struct kw_device *d)
 {

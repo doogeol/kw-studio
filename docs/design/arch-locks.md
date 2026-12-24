@@ -5,6 +5,8 @@
 > statement below about image kinds `bl0` / `bl1`, "kernel-less" or "boot-safe" drivers, `--model none`, a shared slot selection, `boot/common`, or about reusing
 > kw-rtos code in a boot loader is VOID.
 
+> "(INT-n)" marks the corrections of the integration review of 2026-12-24 (drivers and storage); they win over older text.
+
 Scope: `include/kw/kw_arch.h`, `kw_atomic.h`, `boot_share.h`, `arch/*`, `soc/*/kw_soc.h`, the kernel's lock layer,
 the six kernel defects, four kernel functions for the module loader. Binding input: `decisions/shared.md` as amended on
 2026-12-24 (cited sh-N; where it differs from an area's record it wins), `decisions/arch-locks.md` (a-N), `FRAME.md` 8a; S:n = line n of
@@ -100,7 +102,8 @@ forms ran on 4 cores [M].
 
 **D14. Stacks (a-3.9).** `kw_arch_hstack[cores][size]` in `.kw_hstack`, idle stacks in `.kw_noinit`; MSP returns to the top when a core
 becomes idle. Small profile 512 + 128. High-water marks on M0: handler 216 with SysTick, IPI, PendSV, a device line and
-the fault path, 232 with the time events of `smp_demo`; idle 72 [M]. Budget of device handlers: 512 - 232 - 3 x 32 = 184 over all levels.
+the fault path, 232 with the time events of `smp_demo`; idle 72 [M]. Budget of device handlers: 512 - 232 - 3 x 32 = 184 for ONE priority
+level of device lines; every further level can nest on top and needs 216 B more (184 + frame; 288 with the FPU). The generator counts the levels and `drivers/core/kw_irq.c` refuses a stack that is too small on Arm (dt-driver-model 4.2; INT-04; on RISC-V handlers do not nest, 4.9).
 
 **D15. Starting the other cores (a-3.10).** Every image parks every core but 0 in its reset code, without a stack, on a gate in the
 boot share block; the firmware releases them by a STOP / SEEN / GO handshake with a time-out. Reason: stale RAM after a warm
@@ -884,6 +887,7 @@ suffix, the include guard holds the SoC's name. Hooks are macros, or inline func
 | `kw_soc_synclock_release(cell, core)` | SYNCLOCK | masked, by the owner |
 | `KW_SOC_HAS_GLOBAL_MONITOR`; `KW_SOC_HAS_MPU` | NATIVE, several Arm cores; stack guard | defined if LDREX / STREX work between cores on kernel RAM; if the core was built with an MPU |
 | `KW_SOC_HAS_SHARED_COUNTER`, `kw_soc_clock_ticks()`, `kw_soc_alarm_set(tick)` | tickless on Arm | contract of `kw_arch_clock_ticks()`, `kw_arch_alarm_set()`; owner: timer area |
+| `kw_soc_clock_start()` | optional macro; a counter that has to be started, or a tick that is no CPU timer | called once by `kw_kernel_start()` on core 0, masked, before any core schedules (4.7; INT-02) |
 | `KW_SOC_ERRATUM_<NAME>` | known errata | 0, 1, or an expression; tested with `if ()` in `soc/` and `arch/` only |
 | `kw_soc_core_init()` | optional macro; default: nothing | every core at its start, masked, before its first interrupt (Arm: `kw_arm_start_prepare()`, RISC-V: `kw_arch_start()`): register writes that an erratum needs on every core |
 | `KW_SOC_CLINT_MSIP_BASE`, `_MTIMECMP_BASE`, `_MTIME_ADDR`, `KW_SOC_MTIME_PER_TICK`, `_TICK_SHIFT`, `KW_SOC_PLIC_BASE`, `KW_SOC_MTVEC_ALIGN`, `kw_soc_hart_index(core)`, `kw_soc_plic_context(core)` | RISC-V | `soc/kwref_rv32/kw_soc.h`, all values TEMPORARY |
@@ -2386,6 +2390,18 @@ goes online when `main()` calls `kw_kernel_start()` after `kw_arch_start_seconda
 (the time-out for an absent core and the self-test are long), `kw_cores_online()` is 0 during the whole boot context, and the first thread finds core 0
 online whichever core runs it. Without the rule the first thread ran on core 1 with cores 0x2 online and `kw_arch_irq_enable()` returned `KW_EINVAL`, in the
 thread and in boot context after `kw_arch_start_secondaries()`; with it both return 0, on 3 and 4 cores, with the self-test and with an absent core [M].
+
+**Start of a shared time base** (INT-02; bus-class R-AL-1). `kw_kernel_start()` on core 0 calls `kw_soc_clock_start()`, if `kw_soc.h` defines it and the image has `KW_CFG_TICKLESS` or `KW_CFG_TICK_FROM_SYSTIMER`, before it takes the kernel lock and marks the
+core online:
+
+```c
+#if defined(kw_soc_clock_start) && (KW_CFG_TICKLESS || KW_CFG_TICK_FROM_SYSTIMER)
+    if (kw_arch_core_id() == 0u)
+        kw_soc_clock_start();       /* kw_soc.h maps it to kw_systimer_start() (bus-class 3.5) */
+#endif
+```
+
+So the clock runs before any core schedules and before the tick of core 0 is programmed. It cannot stand in `kw_arch_start()`: core 0 is online by then and the others may read the clock. It ends in `kw_fatal_hook(5)` when `main()` has not called `kw_dev_init(0)`.
 
 **Cores the image cannot do without.** Kernel time lives on core `KW_CFG_TICK_CORE`, the device interrupts on core `KW_CFG_IRQ_CORE`. If one of the two is
 not core 0 and did not answer, `kw_arch_start_secondaries()` ends in `kw_fatal_hook(5)`: a kernel without time would hang without a word (3 cores, tick core 1
@@ -3935,7 +3951,7 @@ mutex, read-write lock and pipe -20 / +6; the timer status 14 / 8; `resched_core
 | `kw_sim_bus.c` | 3.8; the integrator makes it the source of `arch` on `sim` and takes `kw_arch_busy_wait()` out of the port with F3 (tree-build 4.4); the storm limit should count the deliveries of a line without a new `kw_sim_irq_raise()` between them, not every delivery (1.3, point 17) |
 | boot area | `uint32_t` field for `KW_BOOT_SHARE_VERSION` in `struct kw_boot_info`, at a place that never moves (proposal: its first word), written by BL0; the check in BL1 and in the firmware before `kw_arch_start_secondaries()`; optionally a strong `void kw_boot_exception(void)`; `kw_arch_dcache_clean()` on the block before a reset that the firmware asks for through `req[]` (3.6) |
 | BL0's `main()` | jumps to an image with interrupts masked, through its vector table's word 1; the image sets its own stack |
-| timer area | on Arm with tickless: `KW_SOC_HAS_SHARED_COUNTER`, `kw_soc_clock_ticks()`, `kw_soc_alarm_set()` |
+| timer area | on Arm with tickless: `KW_SOC_HAS_SHARED_COUNTER`, `kw_soc_clock_ticks()`, `kw_soc_alarm_set()`, `kw_soc_clock_start()` (its call in `kernel/kw_kernel.c`, 4.7, comes with package W8 of bus-class; INT-02) |
 | modules | `KW_MODULE_BUILD` = 1 on module compile lines; `kw_arch_cpu.h` of the CPU in the SDK (without `kw_soc.h` it offers `kw_arch_mb()`, `KW_ARCH_CACHE_LINE` and the types of `kw.h` [M]); purge calls every tick until two passes in a row find nothing; `kw_atomic_load`, `kw_atomic_rmw`, `kw_atomic_cas_val` as lines of the group `kernel` (thin-layers); the contract of `kw_thread_scan_range()` as in 3.10: woken waiters count, but the owner of a mutex of the range and a caller that does not wait are the business of the pin count, which modules 4.5 and 8 must say; the budget of 600 B (sh-16) |
 | isolation | `kw_arm_svc` (vector 11) with `KW_CFG_USERSPACE` |
 | every firmware `main()` | `kw_kernel_init()`, creation of threads, `kw_arch_start_secondaries()`, `kw_kernel_start()`: no thread runs before the last call (4.7) |
@@ -3978,7 +3994,7 @@ to compile. Of the states between the packages none was built here: the referenc
 8. Is it acceptable that a core may wait without bound for an object spinlock while others saturate it? [yes]
 9. What should the other cores do when one core stops or is reset alone? [watchdog reset of all cores together]
 10. RISC-V core: extensions, vectored-only `mtvec` and its alignment, PLIC contexts, CLINT layout? [RV32IMC, table for both modes, 64 bytes, standard layouts]
-11. How deep do device handlers nest, and how much stack do they need? [512 B per core: 184 B for device handlers over 4 levels]
+11. How deep do device handlers nest, and how much stack do they need? [512 B per core with one priority level of device lines (184 B for its handlers), 216 B more per further level; INT-04]
 12. Is `kw_sem_t` growing by 4 B acceptable for the closed lifetime defect? [yes]
 13. Who provides a board or an emulator for the first run of ARMv7-M code? [owner]
 14. Will one ROM serve derived chips with more interrupt lines or more cores? [lines: yes, the ROM table of a Cortex-M0 has all 32 lines of the architecture, 4 B per line that the chip lacks. Cores: no, the parking loop is built for its own chip's number; cores that the ROM does not know stay parked]

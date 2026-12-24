@@ -308,7 +308,8 @@ renamed to the table above. Linker symbols: `kw/linker.h` in tb-3.11.
   IPI by itself); `KW_DT_NUM_HW_IRQS` = number of lines of `"driver": null` nodes other than `ipi`;
   `KW_DT_IRQ_PRIO_BITS` (Arm) and `KW_DT_IRQ_PRIO_LEVELS` = priority bits and levels of the CPU's
   interrupt controller, stated by `soc.dtsi` and the ONLY source of that number (there is no
-  `KW_SOC_NVIC_PRIO_BITS`). Priorities in the devicetree are levels, 0 = most urgent, on every
+  `KW_SOC_NVIC_PRIO_BITS`); `KW_DT_IRQ_DEV_LEVELS` = number of different priorities of device lines, without the IPI and the
+  `kw,system-timer` device, for the handler stack rule of `drivers/core/kw_irq.c` (integration review, INT-04). Priorities in the devicetree are levels, 0 = most urgent, on every
   architecture; the architecture converts them. `KW_DT_IRQ_PRIO_MIN` = numerically smallest level
   of a line (255 if none); the rule "`KW_CFG_KERNEL_IRQ_PRIO` != 0 implies
   `(KW_DT_IRQ_PRIO_MIN << (8 - KW_DT_IRQ_PRIO_BITS)) >= KW_CFG_KERNEL_IRQ_PRIO`" is an `#error` in
@@ -403,7 +404,7 @@ renamed to the table above. Linker symbols: `kw/linker.h` in tb-3.11.
   first place; a device that waits for a loadable driver: `{ kw_api_none, cfg, data, &state, NULL }` in RAM. `kw/dtcfg/<driver>.h` declares
   `extern const struct kw_<class>_ops <driver>_api;` (nothing for class `none`). Tables: `kw_devices[]`, `const uint8_t kw_dev_class[]` (one class byte per device,
   in the order of `kw_devices[]`), `kw_irq_devs[]`, `kw_storage[]`, `const uint8_t kw_storage_class[]` (one class byte per entry of `kw_storage[]`),
-  `kw_partitions[]` (`struct kw_partition` has no class member), `kw_unbound[]` with the member `api_ops` (number of mandatory operations of the class). There is no table of
+  `kw_partitions[]` (`struct kw_partition` has no class member), `kw_unbound[]` with the members `api_ops` (number of mandatory operations of the class) and `data_bytes` (cleared before every `probe()`; INT-06). There is no table of
   storage operations. `/aliases` gives the names of `kw_dev_find()`, not paths. `SIG_VERSION` is `kwdt2`.
 - CMake variables of the fragment: `KW_DT_DRIVERS`, `KW_DT_MODULE_DRIVERS`, `KW_DT_CLASSES`,
   `KW_DT_DRIVER_SOURCES`, `KW_DT_CLASS_SOURCES` (both relative to `${KW_ROOT}/drivers`, class
@@ -413,7 +414,7 @@ renamed to the table above. Linker symbols: `kw/linker.h` in tb-3.11.
   `KW_DT_PLACEHOLDER`. `kw_add_objects()` compiles exactly these sources; `drivers/` has no
   CMake file.
 - Images without a board file (host kernel tests): the generator is run with no input and writes
-  empty tables; `devicetree_facts.h` then defines only `KW_DT_NUM_IRQS 0` and `KW_DT_NUM_HW_IRQS 0`.
+  empty tables; `devicetree_facts.h` then defines only `KW_DT_NUM_IRQS 0`, `KW_DT_NUM_HW_IRQS 0` and `KW_DT_IRQ_DEV_LEVELS 0` (INT-04).
 - Derived SoCs and boards: search path of the devicetree preprocessor as tree-build 3.5
   (`dts/common`, the SoC directories of the chain, `soc/` and `boards/` of every root); partitions
   are numbered by their property `kw,index`, not by their place in the text (amended 2026-12-24, dt-driver-model design review).
@@ -437,7 +438,7 @@ renamed to the table above. Linker symbols: `kw/linker.h` in tb-3.11.
   2. `kwmod.py table --json <dir>/exports.json --groups <groups> [--for <a.kwm>,...] -o <dir>/kw_exports.c`: the table of the chosen groups, with `EXPORTS_FOR` only the keys
      that those module files import (target property `KW_MODULE_FILE` of `kw_add_module()`).
   `kw_exports.c` is compiled with the image's flags but never with LTO. No hash of options exists.
-- **What a module calls**: real functions only, through a literal of the caller and `BLX` on Arm (`-mlong-calls -mword-relocations`; + 1 cycle on M0, + 2 on M3), at any
+- **What a module calls**: real functions only, through a literal of the caller and `BLX` on Arm (`-mlong-calls -mword-relocations`, and on every CPU `-fno-optimize-sibling-calls`: INT-05; + 1 cycle on M0, + 2 on M3), at any
   distance; the loader writes literals and patches no instruction. The declarations of the keys are taken in the module's view (`-DKW_MODULE_BUILD=1`).
   `KW_IMPORTED()` and `KW_IMPORT_DATA()` keep a slot word. The real copy of a one-jump class function (40 cycles from a module on M0) stays, because one module
   file runs with and without isolation and no program depends on a class table.
@@ -792,4 +793,45 @@ older entries of this section; this entry wins over `thin-layers.md`.
     (owner known to waiters, priority inheritance, `KW_EISR`, abort, 1 to 4 cores, every lock backend) holds; else it reports why not.
 13. A guard below the kernel stack of a user thread is part of the isolation package, with a test that overflows it.
 14. Order: TL1, TL3a, TL3b, TL5 and the memory functions of TL2 now; the kernel part of TL2 and TL4 after the last package of F4 and before the review of F3/F4, which then reviews the thin form.
+
+2026-12-24 15:05, ORDER OF THE OWNER: "상위 유저에서 spiflash를 파일시스템없이 물리주소 그대로 접근이 가능해야하고 프로텍션 설정 및 quad 기능 및 시큐리티 레지스터 필수 포함이야" (an upper-level user must be able to
+access the SPI flash without a file system, by its physical address as it is; setting of the protection, quad mode and the security registers are mandatory). It replaces the
+rejections in `bus-class.md` ("status register writes (protection)", quad, SFDP as far as needed). The conductor's reading [C]:
+1. User programs, driver modules and built-in code read, program and erase the SPI NOR flash by its physical address (0 .. size - 1, no partition, no translation, no file system) with class functions
+   of `flash`, exported to modules. Partitions and the file system stay as other ways to the same chip. With isolation on, the same calls exist through gates; which programs may use them is a rule
+   of the board, not a missing function.
+2. Protection: set, clear, read and lock write protection for a range of addresses, and the state of the status registers; block protection bits and, where the chip has them, individual block locks. An
+   irreversible or power-cycle lock needs a call or flag of its own that cannot be hit by mistake.
+3. Quad: quad output and quad I/O read, quad page program, the quad-enable bit of the different makers; the SPI class carries transfers whose phases use 1, 2 or 4 lines; a controller or board without four
+   lines works as before.
+4. Security registers: read, program, erase, and the permanent lock with the same care as in 2.
+5. These parts are built in for every board with an `spi_nor` device ("mandatory" is the owner's word), not options that are off. A chip that lacks one answers `KW_ENOTSUP`.
+Design: `nor-user.md` (being written). It wins over `bus-class.md` 3.7, 3.8, 4.5, 4.6, 6.4, 6.5. Whoever implements SPI or flash reads it first; as long as the file does not exist, do the parts that do not
+depend on it (clock divider, model controller with one line, move of the chip model) and look again.
+6. [USER, 15:06] "puya도 들어감 업체마다 지원기능해야됨": Puya is one of the makers; the functions of each maker have to be supported. [C] Mandatory makers: Winbond, GigaDevice, Macronix, Puya. Each one's own form of protection, quad mode
+   and security registers (or OTP area) works behind the same calls; a program can ask what the fitted chip has. Others by a table entry.
+7. [USER, 15:06] "기본적으로 대부분 32mbit 64mbit 128mbit사용해": the parts in use are mostly 32, 64 and 128 Mbit (4, 8 and 16 MiB). [C] These three sizes of the four mandatory makers are the main case: each stands in the chip table, in the
+   protection range rules and in the test matrix (4 makers x 3 sizes); the reference boards take 128, 64 and 32 Mbit in turn. All three need 3 address bytes only: no 4-byte address mode in the first version; a larger
+   chip is refused with a clear message, not cut.
+8. [USER, 15:07] "그리고 spi controller가 dma pl080 dma250 dma330을 연결해서 사용하기도해": the SPI controller is also used with a DMA controller: PL080, DMA-250 or DMA-330. [C] Every SPI controller driver can take a `dmas` pair (names "tx" and "rx") to
+   any of the three controllers from the devicetree; nothing in the SPI class, in the controller driver or in the NOR driver knows which one it is (class `dma`, consumer pattern of `dma.md` 4.5, declarations of `dma.md` 3.1: the designer of
+   `nor-user.md` reads both). Without `dmas` the driver moves the data itself. Below a length that the driver states, for a buffer that `kw_dma_map()` refuses, before the scheduler runs and after a DMA failure the transfer goes without DMA,
+   with the same result. Both directions at once (full duplex: the receive channel is started first), one direction with a fixed dummy, quad data phases; the command and address phases are never moved by DMA. The model controller `xspi` gets
+   request lines and thresholds. Tests: the same SPI and NOR suites on each of the three controllers and without one, 1-line and quad, odd lengths and addresses, an error in the middle of either channel, a time-out, suspend during a transfer,
+   two devices on one bus, two cores; cycles and bytes of a 4 KiB read with and without DMA. A derived board changes the controller by its devicetree only.
+9. [USER, 15:08] "커스탐 칸트롤러라 예시 2개 해줘" (it is a custom controller, so make two examples): the real SPI controller is an IP of the owner. [C] Two complete example drivers, each with a model IP, binding, tests and a page in doc/ that explains how
+   to turn it into the driver of a real controller, for the two usual kinds:
+   (a) `xspi`: a shift register with transmit and receive FIFO, chip select under software control, line count and direction per phase, thresholds, request lines for DMA: the driver walks through the phases of a transfer;
+   (b) `xqspi`: a flash controller that takes a whole command (opcode, address, mode and dummy cycles, data length, lines per phase) in registers and runs it alone, chip select by hardware, data through a FIFO or DMA.
+   The SPI class serves both: besides the free transfer there is one operation for a whole memory command (as spi-mem in Linux); a controller that lacks it is served by the class core through the free transfer, a controller that has only
+   the memory command answers `KW_ENOTSUP` to a free transfer. The NOR driver uses the memory command only and does not know the kind. The designer of `nor-user.md` settles the declarations. Both examples run on each of the three DMA
+   controllers and without one (point 8), and pass the same NOR suites. Register names and bits are invented for the examples and marked so.
+
+2026-12-24 15:50, ORDER OF THE OWNER: "cortexm3가 주 사용이야" (the Cortex-M3 is the main one in use). The conductor's reading [C]:
+1. The Cortex-M3 is the first CPU of every decision: where M0 and M3 pull apart, the M3 wins as long as the M0 still works and keeps its limits. Sizes, cycles and budgets are stated for the M3 first; `ref_m3` is the default board of presets,
+   examples and documents.
+2. Until now no Cortex-M3 machine code has been executed anywhere. That ends: `scripts/kwemu` gets an ARMv7-M core (Cortex-M3), there are boards `emu_m3` (two cores, software lock) and `emu_m3_s` (one core), and every suite that runs on `emu_m0`
+   runs on them, too. The path budgets of `thin-layers.md` 10 get columns for the M3. kw-rom, kw-bl1 and the chain test get the same, each with its own copy.
+3. Locks between cores on the M3 stay the software lock (or synclock) until the owner says that the bus has a global exclusive monitor; then the NATIVE backend (LDREX / STREX) is one line in `soc.cmake`. Both are tested on the simulated M3.
+4. Work that starts from now on measures on the M3 as soon as the simulator has it; before that it counts instructions as `research/call-cost.md` does.
 

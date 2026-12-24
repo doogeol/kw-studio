@@ -1,0 +1,14 @@
+# Functions of at most 12 bytes that contain a call and must exist all the same (scripts/kwlint.py --thin): one name per
+# line, the reason behind it. One list for every image: a name that an image does not have is no mistake.
+#
+# Entry points: hardware, start code or the kernel's first switch to a thread goes there, no C call.
+SysTick_Handler         # exception of the tick timer: calls kw_tick_isr()
+kw_idle_loop            # the idle thread of a core: calls kw_arch_idle() for ever
+kw_thread_trampoline    # first instructions of every thread: calls its function, then ends the thread
+thread_return_trap      # where a thread arrives that returns from what never returns
+
+# Callbacks: reached through a pointer to a function of another type.
+dwork_expired           # timer callback of a delayed work item
+flush_fn                # work item of kw_work_flush()
+insmod_write            # receives the bytes of a module file from the shell
+serve_here              # body of a cross-core call

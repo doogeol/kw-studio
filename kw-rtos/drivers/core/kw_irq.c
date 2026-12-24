@@ -24,8 +24,8 @@ static void irq_flag(const struct kw_device *dev, uint32_t on)
     kw_spin_unlock(&kw_core_lock, key);
 }
 
-/* what: 0 disable, 1 enable, 2 wait for running handlers. Returns the number
- * of lines of the device, or the first error of an enable. */
+/* what: 0 disable, 1 enable, 2 wait for running handlers, 3 only count. Returns
+ * the number of lines of the device, or the first error of an enable. */
 static int irq_lines(const struct kw_device *dev, uint32_t what)
 {
     int n = 0;
@@ -33,10 +33,9 @@ static int irq_lines(const struct kw_device *dev, uint32_t what)
     uint32_t line;
 
     for (line = 0; line < KW_DT_NUM_IRQS; line++) {
-        uint32_t i = kw_irq_dev[line];
         int e = KW_OK;
 
-        if (i >= KW_DT_NUM_DEVICES || kw_devices[i] != dev)
+        if (kw_irq_devs[line] != dev)
             continue;
         if (what == 1u) {
             /* What was polled in probe() or resume() may still be pending at the controller: one empty
@@ -45,7 +44,7 @@ static int irq_lines(const struct kw_device *dev, uint32_t what)
             e = kw_arch_irq_enable(line, kw_irq_prio[line]);
         } else if (what == 0u) {
             kw_arch_irq_disable(line);
-        } else {
+        } else if (what == 2u) {
             kw_arch_irq_sync(line);
         }
         if (n >= 0)
@@ -56,6 +55,8 @@ static int irq_lines(const struct kw_device *dev, uint32_t what)
 #endif
     return n;
 }
+
+int kw_core_has_lines(const struct kw_device *dev) { return irq_lines(dev, 3u) != 0; }
 
 void kw_core_lines_off(const struct kw_device *dev)
 {
@@ -83,21 +84,16 @@ void kw_irq_dispatch(uint32_t line)
 {
 #if KW_DT_NUM_IRQS > 0 && KW_DT_NUM_DEVICES > 0
     if (line < KW_DT_NUM_IRQS) {
-        uint32_t i = kw_irq_dev[line];
+        const struct kw_device *dev = kw_irq_devs[line];
 
-        if (i < KW_DT_NUM_DEVICES) {
-            const struct kw_device *dev = kw_devices[i];
-            const struct kw_driver *drv = dev->drv;
-
-            if (drv != NULL && drv->isr != NULL) {
-                if (drv->isr(dev) != 0) {
-                    idle_count[line] = 0;
-                    return;
-                }
-                if (++idle_count[line] < KW_IRQ_IDLE_LIMIT)
-                    return;         /* once in a while is normal: the cause was served before */
+        if (dev != NULL) {          /* a line is on only between a successful probe and the unbind: drv and isr are set */
+            if (dev->drv->isr(dev) != 0) {
                 idle_count[line] = 0;
+                return;
             }
+            if (++idle_count[line] < KW_IRQ_IDLE_LIMIT)
+                return;             /* once in a while is normal: the cause was served before */
+            idle_count[line] = 0;
         }
     }
 #endif

@@ -1,7 +1,9 @@
 /* kw-rtos micro shell. Built only on public kernel and module APIs. */
 #include <stdarg.h>
 #include <string.h>
+#include "kw/fmt.h"
 #include "kw/kw_shell.h"
+#include "kw/kw_export.h"
 
 #define PROMPT "kw> "
 #define RAW_TIMEOUT KW_MS(3000)     /* silence that aborts a module transfer */
@@ -9,108 +11,44 @@
 static kw_shell_cmd_t *extra_cmds;
 static kw_spinlock_t cmd_lock;
 
+KW_EXPORT_HEADER(shell, "kw/kw_shell.h");
+KW_EXPORT_RULE(shell, "opaque kw_shell");       /* its size follows the options of the shell */
+
 /* ---- output ------------------------------------------------------------ */
-static void out(kw_shell_t *sh, char c)
+/* Every line feed goes out as CR LF. */
+static void out(kw_shell_t *sh, const char *s, uint32_t len)
 {
-    if (c == '\n')
-        sh->io.putc(sh->io.ctx, '\r');
-    sh->io.putc(sh->io.ctx, c);
+    for (; len; len--, s++) {
+        if (*s == '\n')
+            sh->io.putc(sh->io.ctx, '\r');
+        sh->io.putc(sh->io.ctx, *s);
+    }
 }
 
 void kw_shell_puts(kw_shell_t *sh, const char *s)
 {
-    while (*s)
-        out(sh, *s++);
+    out(sh, s, (uint32_t)strlen(s));
 }
+KW_EXPORT(shell, kw_shell_puts);
 
-static void put_num(kw_shell_t *sh, uint32_t v, unsigned base, int neg,
-                    int width, int left, char pad)
+static int flush_fmt(struct kw_fmt_out *o)
 {
-    char tmp[12];
-    int n = 0, len;
-
-    do {
-        tmp[n++] = "0123456789abcdef"[v % base];
-        v /= base;
-    } while (v);
-    if (neg)
-        tmp[n++] = '-';
-    len = n;
-    if (!left)
-        for (; len < width; len++)
-            out(sh, pad);
-    while (n)
-        out(sh, tmp[--n]);
-    for (; len < width; len++)
-        out(sh, ' ');
+    out((kw_shell_t *)o->ctx, o->buf, o->len);
+    o->len = 0;
+    return 0;
 }
 
 void kw_shell_printf(kw_shell_t *sh, const char *fmt, ...)
 {
+    char buf[32];
+    struct kw_fmt_out o = { buf, 0, sizeof(buf), flush_fmt, sh };
     va_list ap;
 
     va_start(ap, fmt);
-    for (; *fmt; fmt++) {
-        int left = 0, width = 0;
-        char pad = ' ';
-
-        if (*fmt != '%') {
-            out(sh, *fmt);
-            continue;
-        }
-        fmt++;
-        if (*fmt == '-') {
-            left = 1;
-            fmt++;
-        }
-        if (*fmt == '0') {
-            pad = '0';
-            fmt++;
-        }
-        while (*fmt >= '0' && *fmt <= '9')
-            width = width * 10 + (*fmt++ - '0');
-        if (*fmt == 'l')
-            fmt++;
-        switch (*fmt) {
-        case 's': {
-            const char *s = va_arg(ap, const char *);
-            int len = (int)strlen(s ? s : (s = "(null)"));
-            if (!left)
-                for (; len < width; len++)
-                    out(sh, ' ');
-            kw_shell_puts(sh, s);
-            for (; len < width; len++)
-                out(sh, ' ');
-            break;
-        }
-        case 'c':
-            out(sh, (char)va_arg(ap, int));
-            break;
-        case 'd': {
-            int v = va_arg(ap, int);
-            put_num(sh, v < 0 ? 0u - (uint32_t)v : (uint32_t)v, 10, v < 0,
-                    width, left, pad);
-            break;
-        }
-        case 'u':
-            put_num(sh, va_arg(ap, unsigned), 10, 0, width, left, pad);
-            break;
-        case 'x':
-            put_num(sh, va_arg(ap, unsigned), 16, 0, width, left, pad);
-            break;
-        case 'p':
-            put_num(sh, (uint32_t)(uintptr_t)va_arg(ap, void *), 16, 0, 8, 0, '0');
-            break;
-        case '%':
-            out(sh, '%');
-            break;
-        default:
-            goto done;          /* unknown conversion: stop, do not misread args */
-        }
-    }
-done:
+    (void)kw_vfmt(&o, fmt, ap);
     va_end(ap);
 }
+KW_EXPORT(shell, kw_shell_printf);
 
 /* ---- helpers ----------------------------------------------------------- */
 static const char *err_name(int r)
@@ -300,7 +238,7 @@ static int cmd_echo(kw_shell_t *sh, int argc, char **argv)
     int i;
     for (i = 1; i < argc; i++)
         kw_shell_printf(sh, "%s%s", i > 1 ? " " : "", argv[i]);
-    out(sh, '\n');
+    kw_shell_puts(sh, "\n");
     return KW_OK;
 }
 
@@ -414,6 +352,7 @@ int kw_shell_register(kw_shell_cmd_t *cmd)
     kw_spin_unlock(&cmd_lock, key);
     return KW_OK;
 }
+KW_EXPORT(shell, kw_shell_register);
 
 int kw_shell_unregister(kw_shell_cmd_t *cmd)
 {
@@ -430,6 +369,7 @@ int kw_shell_unregister(kw_shell_cmd_t *cmd)
     kw_spin_unlock(&cmd_lock, key);
     return r;
 }
+KW_EXPORT(shell, kw_shell_unregister);
 
 static kw_shell_fn lookup(const char *name)
 {
@@ -523,7 +463,7 @@ static void run_line(kw_shell_t *sh)
 {
     sh->line[sh->len] = 0;
     if (sh->echo)
-        out(sh, '\n');
+        kw_shell_puts(sh, "\n");
 #if KW_CFG_SHELL_HISTORY > 0
     if (sh->len)
         history_add(sh);
@@ -610,7 +550,7 @@ void kw_shell_feed(kw_shell_t *sh, char c)
         if (c >= 0x20 && c < 0x7f && sh->len < KW_CFG_SHELL_LINE - 1) {
             sh->line[sh->len++] = c;
             if (sh->echo)
-                out(sh, c);
+                out(sh, &c, 1);
         }
         break;
     }

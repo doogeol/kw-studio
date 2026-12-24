@@ -60,3 +60,8 @@
 | `KW_CFG_SIM_BUS` | bool | 0 or 1 | 0 | Register accesses, interrupt lines, delays and DMA mappings go to the simulated bus of arch/sim. Pinned to 1 in the host tree. |
 | `KW_CFG_DMA_CACHE_LINE` | int | 4..128 | 32 or 4 (depends on other options) | Alignment in bytes of buffers shared with a DMA-capable device: the line of the data cache (32 on a Cortex-M7 with the data cache on), 4 without one. More than 4: kw_dma_map() cleans and invalidates the data cache. |
 | `KW_CFG_POSIX` | bool | 0 or 1 | 0 | POSIX-named calls for user programs. Not implemented yet: must be 0. |
+| `KW_CFG_FMT_LL` | bool | 0 or 1 | 0 | 64-bit conversions (%lld %llu %llx) in kw_vfmt(), the formatter of the shell and of printf(). About 240 bytes of code (Cortex-M0; 130 on Cortex-M3) and 72 bytes of stack. |
+| `KW_CFG_BOOT_VERSION` | int | 0..4294967295 | 0u | Version of the firmware in the header of its image file (IMAGE.img). A later release has a higher number: loaders prefer it and the updater refuses a lower one. 0: none, the build makes no image file. |
+| `KW_CFG_BOOT_MIN_BL1` | int | 0..4294967295 | 0u | Image header: lowest version of the BL1 that may load this firmware. 0: any BL1, and the ROM may start the firmware directly; a firmware that must not run without a BL1 says at least 1. |
+| `KW_CFG_BOOT_MIN_ROM` | int | 0..65535 | 0 | Image header: lowest version of the ROM code that this firmware runs with. 0: any. |
+| `KW_CFG_BOOT_ROLLBACK_LEVEL` | int | 0..4294967295 | 0u | Image header: anti-rollback level. A loader that keeps a floor refuses an image whose level is lower. |

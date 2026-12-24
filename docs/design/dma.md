@@ -5,7 +5,7 @@ kw-rtos. This document therefore describes FIRMWARE only; every form for a boot 
 
 Order of the owner of 2026-12-24, 11:20 and 11:24 (thin-layers): a driver call is one jump through the table that hangs on the device
 (`dev->api->op`); devices have no open, close, read, write or ioctl; exports are lines beside the functions. `thin-layers.md` wins over this document; its section
-12 is carried in here and every changed place is marked "(thin-layers)"; "(13:25)" marks the decisions of `decisions/shared.md` 21, entry 13:25. The changed parts of the C code of sections 3 and 4 were compiled again (header, core, tables and driver objects); the sizes
+12 is carried in here and every changed place is marked "(thin-layers)"; "(13:25)" marks the decisions of `decisions/shared.md` 21, entry 13:25, "(INT-n)" the corrections of the integration review of 2026-12-24. The changed parts of the C code of sections 3 and 4 were compiled again (header, core, tables and driver objects); the sizes
 of section 7 were measured before.
 
 Inputs: `FRAME.md`, `briefs/foundation.md` (the foundation digest, cited as **FD n**), `briefs/dma.md` (the checked facts, cited as
@@ -921,7 +921,7 @@ Example nodes. Every address, line and request number is a TEMPORARY placeholder
 	dma0: dma@40020000 {
 		compatible = "arm,pl330";
 		reg = <0x40020000 0x1000>;
-		interrupts = <8 2>, <9 2>, <10 2>, <11 2>, <12 1>;	/* irq[0..3], irq_abort */
+		interrupts = <8 2>, <9 2>, <10 2>, <11 2>, <12 2>;	/* irq[0..3], irq_abort: one priority for all (INT-04) */
 		clocks = <&clkc 5>;
 		#dma-cells = <2>;			/* <channel peripheral-request-interface> */
 	};
@@ -1042,6 +1042,10 @@ the handler, bounded as D7 says.
 #include <stddef.h>
 #include "kw/reg.h"
 #include "kw/drivers/dma.h"
+
+/* A call on a device that waits for its driver indexes kw_api_none[] (bus-class 3.1; INT-13). */
+_Static_assert(sizeof(struct kw_dma_ops) <= KW_API_NONE_OPS * sizeof(void *),
+               "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
 
 #define DMA_OP(dev, op)     (KW_API(dev, struct kw_dma_ops)->op)       /* one jump, the core only (thin-layers) */
 #define DMA_SERVICE(dev)    ((dev)->drv->isr(dev))
@@ -3456,7 +3460,7 @@ DMA-250 context memory: 64 B per channel of the hardware, outside the image (dev
 Stack (Cortex-M0, `-fstack-usage`, everything on): handler paths `pl330_isr` 56 + `pl330_go` 32 + `pl330_kill` 24 +
 `pl330_exec` 24 = 136 before `kw_reg_poll32()` (a ring whose restart is taken late; a fault: 56 + 24 + 24 = 104);
 `pl080_isr` 48 + `pl080_halt` 16, `dma250_isr` 56 + `dma250_halt` 8; the callback is entered 56 to 64 B below the
-handler's entry. All inside the 184 B a device handler has (FD 15) as long as the poll helper needs less than about 48.
+handler's entry. All inside the 184 B of one priority level (FD 15; the lines of all devices have one priority, a second level needs 216 B of handler stack more: dt-driver-model 4.2, INT-04) as long as the poll helper needs less than about 48.
 Thread paths: `kw_dma_start` 40 + `pl080_start` 104, or + `pl330_start` 88 + `pl330_go` 32 + `pl330_kill` 24 +
 `pl330_exec` 24 = 208; `kw_dma_stop` 40 + `pl330_stop` 56 + `pl330_kill` 24 + `pl330_exec` 24 = 144.
 

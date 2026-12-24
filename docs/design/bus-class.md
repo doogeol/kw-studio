@@ -17,7 +17,8 @@ kw-rtos. This document therefore describes FIRMWARE only; every form for a boot 
 Order of the owner of 2026-12-24, 11:20 and 11:24 (thin-layers): a class call is ONE jump through the table that hangs on the device (`dev->api->op`);
 the common open, close, read, write and ioctl of devices are gone, and with them every file interface of a class, every `KW_*_IOC_*` number and ten
 `KW_CFG_<CLASS>_FILE` options. `thin-layers.md` wins over this document; its section 12 is carried in here and every changed place is marked "(thin-layers)".
-Places marked "(13:25)" carry the decisions of `decisions/shared.md` 21, entry 13:25, which win over `thin-layers.md`.
+Places marked "(13:25)" carry the decisions of `decisions/shared.md` 21, entry 13:25, which win over `thin-layers.md`. Places marked "(INT-n)" carry the
+corrections of the integration review of 2026-12-24 (drivers and storage); they win over older text of this document.
 
 Nothing in this document states a fact about real hardware of the owner's chip. The UART, I2C, SPI, SPMI, timer, watchdog and
 clock controller IPs are UNKNOWN. Every register of an `x*` driver below belongs to a **model IP** that exists only as a host
@@ -79,7 +80,7 @@ controller that is not ready; both mean "do not retry".
 
 **D7. No file interface (thin-layers; order of 11:24).** A class has no open, close, read, write or ioctl and no `/dev` path; the ten options `KW_CFG_<CLASS>_FILE` are gone. What an ioctl did is a function of the
 class (thin-layers.md 2.4). Consumers, built in or loaded, call the class functions; a module finds its device with `kw_dev_find("<alias>")`. POSIX descriptors 0, 1, 2 use the functions of the serial class. What open and close of a device
-file did: the reference to the device is `kw_dev_get()` / `kw_dev_put()` by a module that uses a device of a loadable driver; the receiver of a port is switched by `kw_serial_start()` / `_stop()`, called by its user; a watchdog is started and stopped by
+file did: the reference to the device is `kw_dev_get()` / `kw_dev_put()` by a module that uses a device of a loadable driver; nobody starts or stops a port: its receive interrupt follows the receive ring and the callback (4.3; INT-07); a watchdog is started and stopped by
 `kw_wdt_start()` / `_stop()` only.
 
 **D8. Clock: reference `{device, id}` (foundation), a fixed clock is no device, ONE generic driver `clk_reg` for
@@ -101,11 +102,12 @@ firmware (set_rate 204, enable 184, hw_init 150, disable 144, get_rate 140, help
 `KW_CFG_BOARD_CLOCK_INIT=1`; on every other board the call is an empty inline. (No weak default: its home would have to be
 a file that every image links, and the clock class is not compiled on a board whose clocks are all fixed. It is declared
 in `kw/board_clock.h`, which needs neither a clock device nor the driver model.) The firmware calls it itself, from
-`kw_soc_early_init()`, when the information block at the base of data RAM says that no earlier stage set the clocks
-(R-BT-1); the resume path calls it before the devices resume; it can run any number of times. The
+`kw_soc_early_init()`, at EVERY start, whatever the information block at the base of data RAM says (`shared.md` 21, 10:50 A.3; INT-10): a loader
+that set the same CPU rate but other peripheral clocks would otherwise give wrong baud rates without a word. The hook first selects a source
+that runs in every state of the chip, then programs the tree. `kw_pm_resume()` does not call it (4.14). The
 devicetree describes the clocks *as the firmware runs*: the PLL output is a `fixed-clock` whose value is what the
 hook programs (one place per board: the hook and the `.dts` line beside it), dividers and muxes behind it are read back by
-`clk_reg`. An earlier stage that says "clocks set" has brought them to exactly this state. `KW_CFG_CPU_HZ` is the PLL rate.
+`clk_reg`. `KW_CFG_CPU_HZ` is the PLL rate. A board without the hook runs on the clock it finds: only there `clk_hz` and flag 5 of the block are read (R-BT-1).
 Rejected: an invented PLL driver; a hook that returns Hz (a second place for a rate that the devicetree states); rewriting
 `fixed-clock` values at run time (they are rodata). Cost: 0 B of shared code.
 
@@ -123,8 +125,9 @@ the port lock itself); DMA / block transfers (no IP known). Cost: one indirect c
 `KW_CFG_SERIAL_RX_RING` = 0: reads poll the hardware FIFO once per tick (enough to type, loses bytes at line rate);
 > 0: the handler fills the ring, readers block on a semaphore, or a user callback takes every byte in the handler instead.
 `KW_CFG_SERIAL_TX_RING` = 0: a write fills the FIFO and busy-waits for room; > 0: the handler drains the ring. **A write of at most 16 bytes that fits is one piece;
-longer writes of two threads to one port may mix at 16-byte borders** (thin-layers; N4 accepted, 13:25; before, one mutex made every write of a thread atomic). The mutex `tx_lock` stays in the port and only a
-writer that must wait for the ring takes it. Wake-ups: the receive semaphore (maximum 1) is given after EVERY
+longer writes of two threads to one port may mix at 16-byte borders** (thin-layers; N4 accepted, 13:25; before, one mutex made every write of a thread atomic). The mutex `tx_lock` exists only in a port with a transmit ring, and only a
+writer that must wait for the ring, flush and configure take it (without a ring nobody waits for one: INT-07). The receive interrupt of a ready port with interrupt operations is on exactly while
+`KW_CFG_SERIAL_RX_RING > 0` or a receive callback is installed; there is no count of users, which a killed program would leave behind (INT-07). Wake-ups: the receive semaphore (maximum 1) is given after EVERY
 handler entry that stored a byte, never only on the transition "empty to not empty"; a writer that finds the transmit
 ring full is woken when half of it is free. At most 16 bytes are copied per lock hold (`KW_SERIAL_BURST`, was 32): the masked stretch. Rejected: `kw_pipe` (spinlock +
 wake per byte in the handler); sizes per device from the devicetree (the binding format has no per-device RAM array:
@@ -232,8 +235,8 @@ table would add an indirect call per tick. This area adds what a board can choos
 timer-class device, and `drivers/timer/timer_sys.c` builds on it (a) the shared monotonic clock and one-shot alarm that
 tickless mode needs on Arm (`kw_soc_clock_ticks()` / `kw_soc_alarm_set()` of AL map to `kw_systimer_ticks()` /
 `kw_systimer_alarm_set()`), (b) with `KW_CFG_TICK_FROM_SYSTIMER` the periodic tick of a one-core chip whose CPU has no
-SysTick (optional on ARMv6-M [V]). Both are started by ONE explicit call, `kw_systimer_start()`, on core 0 before the
-other cores run; nothing is started lazily by the first reader (4.11). 64-bit time without a 64-bit division: a
+SysTick (optional on ARMv6-M [V]). Both are started by ONE explicit call, `kw_systimer_start()`, which `kw_kernel_start()` makes on core 0 before
+any core schedules (R-AL-1; INT-02); nothing is started lazily by the first reader (4.11). 64-bit time without a 64-bit division: a
 seqlock-protected epoch and a 32-bit division of the distance (a shift when counts per tick is a power of two). This area
 also supplies register models of SysTick and CLINT for the emulator and the host. Rejected: SysTick / CLINT as
 timer-class devices that feed the kernel (conflicts with AL, slower tick); the kernel time base in counter units
@@ -254,7 +257,9 @@ when the call returns. Rejected: feeding from a kernel timer callback (proves on
 
 **D27. A watchdog that runs already.** An earlier boot stage may have armed the watchdog before it jumped (boot contract).
 The firmware's driver finds the hardware running (`status`), never stops it during `probe`, programs the
-devicetree time-out and feeds once; from then on the application or the service feeds.
+devicetree time-out and feeds once. Every watchdog is an early device (DT 4.1.6; INT-03), so this happens in `kw_dev_init(0)`. From then on somebody must feed, and
+the rest of the probes can last longer than the time-out (SPI NOR up to 10 x `kw,erase-timeout-ms`, eMMC several seconds): a firmware whose loader may have armed the watchdog
+starts the service in `main()`, between `kw_dev_init(0)` and `kw_kernel_start()` (3.12, 4.13).
 
 **D28. Suspend / resume per class** (section 4.14): bus controllers finish the running transfer (bus lock) and gate their
 clock; the console and a watchdog that cannot stop are `kw,always-on`; a stoppable watchdog that was running is stopped
@@ -287,7 +292,7 @@ which only driver modules import. An exported function exists whatever the optio
 | N | `include/kw/drivers/flash.h` | flash class: table, `kw_flash_*` |
 | N | `include/kw/drivers/block.h` | block class: table, `kw_block_*` |
 | N | `include/kw/drivers/storage.h` | type shared by the storage classes: `struct kw_storage_geometry` (thin-layers: no `struct kw_storage_ops`) |
-| N | `include/kw/storage.h` | partition layer: `kw_part_*`, `struct kw_part_blockdev`, `kw_blockdev_from_partition()` |
+| N | `include/kw/storage.h` | partition layer: `kw_part_*`, `struct kw_part_blockdev`, `kw_blockdev_from_partition()`; `kw_storage_sync_all()` for the reset path (INT-01) |
 | N | `include/kw/spinor.h` | `kw_spinor_t`, `kw_spinor_init()` taken unchanged out of `kw_fs.h` |
 | N | `include/kw/drivers/spmi.h` | SPMI class: opcodes, slave id flags, wire encoder, table, API |
 | N | `include/kw/drivers/timer.h` | timer class: table, `kw_hwtimer_*` |
@@ -362,19 +367,20 @@ arm-none-eabi-gcc for the Cortex-M0 and by the host compiler: `tmp-bus-class-w2/
 | `KW_EIO` | the bus or device reported a failure: I2C data not acknowledged, SPMI no response / parity / NACK, flash write enable refused; legacy `kw_spinor_init()`: no chip or a chip that stays busy |
 | `KW_ETIMEOUT` | the hardware did not finish in the allowed time (I2C clock held low, flash stays busy, also at probe and for the operation after a wait that timed out, controller never completes, a polled serial write that could not send one byte) |
 | `KW_EAGAIN` | nothing available now (non-blocking read); I2C: arbitration lost (the caller may repeat) |
-| `KW_EBUSY` | I2C bus busy before START, or a STOP is still owed; target already registered; suspend refused; watchdog cannot be stopped while running; a timer alarm set while a cancel waits; the 256th enable of a clock or user of a port |
+| `KW_EBUSY` | I2C bus busy before START, or a STOP is still owed; target already registered; suspend refused; watchdog cannot be stopped while running; a timer alarm set while a cancel waits; the 256th enable of a clock |
 | `KW_EPERM` | write or erase of a read-only partition or device; `kw_wdt_stop()` with `KW_CFG_WDT_NOWAYOUT`; `kw_spi_transfer_held()` without the bus lock; a module's timer alarm without `kw_dev_get()` (thin-layers) |
 | `KW_EISR` | the call would have to block and may not (handler, interrupts masked, spinlock held) |
 
 **Firmware without the driver model** (`KW_CFG_DRIVER_MODEL=0`, a small firmware): it has no devices. No source of
 `drivers/` that belongs to a class or a node is compiled (R-DT-9), and nothing includes a header of `include/kw/drivers/`: those
-have one form, need the driver model and do not test the option. Three headers of this area serve such a firmware too and
-compile without the model: `kw/console.h` (then the empty inlines), `kw/board_clock.h` and `kw/spinor.h`.
+have one form, need the driver model and do not test the option. Four headers of this area serve such a firmware too and
+compile without the model: `kw/console.h` (then the empty inlines), `kw/board_clock.h`, `kw/spinor.h` and `kw/storage.h` (then `kw_storage_sync_all()` is an empty inline,
+so the reset path has no `#if`; of `include/kw/drivers/` it includes `storage.h` only, which holds nothing but one structure; INT-01).
 
 **Three kinds of class functions (thin-layers; DT 3.12, thin-layers.md 2.2).** `KW_THIN` is in `kw/linker.h`: nothing in a module build, `inline __attribute__((always_inline))` in built-in code.
 
 1. *One jump, for consumers*: one prototype line `KW_THIN int kw_x_op(...);` for both views, and under `#ifndef KW_MODULE_BUILD` the body `{ return KW_API(dev, struct kw_x_ops)->op(dev, ...); }`; the class core holds
-   `KW_EXPORT_THIN(<class>, kw_x_op);` inside `#if KW_CFG_MODULES`. Built-in code gets two loads and one jump in place, a module calls the real function. Clock `kw_clkdev_enable disable get_rate set_rate`; timer `kw_hwtimer_read get_freq set_alarm
+   `KW_EXPORT_THIN(<class>, kw_x_op);` inside `#if KW_CFG_MODULES`. Built-in code gets two loads and one jump in place, a module calls the real function. Clock `kw_clkdev_enable disable get_rate set_rate` (the first two and the last for driver modules only: 3.14; INT-07); timer `kw_hwtimer_read get_freq set_alarm
    cancel_alarm set_periodic` (for a module two of them are the functions of `timer_mod.c`, 3.5); watchdog `kw_wdt_start feed set_timeout stop get_timeout time_left status`; flash `kw_flash_read geometry write erase`; block `kw_block_read write geometry sync`.
 2. *One jump, called by a class core only*: `static inline __attribute__((always_inline))` inside `#ifndef KW_MODULE_BUILD`, never exported: `kw_uart_fifo_fill fifo_read configure rx_irq tx_irq tx_idle`, `kw_i2c_ctlr_*`, `kw_spi_ctlr_transfer`, `kw_spmi_ctlr_*`.
 3. *Functions with a body in the class core*: real functions for everybody, exported by a line beside them; nothing is wrapped around them.
@@ -389,6 +395,13 @@ calls `kw_dev_get()` before its first call and `kw_dev_put()` after its last whe
 int kw_<class>_driver_register(const struct kw_driver *drv, uint32_t compat) { return kw_driver_register(drv, compat); }
 KW_EXPORT_ATTR(<class>_drv, kw_<class>_driver_register, kw_<class>_driver_register, "uses=kw_driver,kw_<class>_ops,<class part>");
 #endif
+```
+
+In every `<class>_core.c` also, outside every `#if` (0 B; INT-13): a class call on a device that waits for a loadable driver indexes `kw_api_none[]` with the slot of its operation, so no table may be longer than that one.
+
+```c
+_Static_assert(sizeof(struct kw_<class>_ops) <= KW_API_NONE_OPS * sizeof(void *),
+               "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
 ```
 
 The class part is the structure that a driver embeds first in its data: `kw_serial_port`, `kw_i2c_bus`, `kw_spi_bus`, `kw_spmi_bus`; clock, timer, flash, block and watchdog have none. A driver has the table
@@ -420,7 +433,9 @@ struct kw_clock_ops {
 };
 
 /* Controller calls: the operations above through the table of the controller's driver; same
- * results and contexts. kw_clkdev_set_rate() answers KW_ENOTSUP for a NULL slot. */
+ * results and contexts. kw_clkdev_set_rate() answers KW_ENOTSUP for a NULL slot. A program (module without a
+ * driver) can link kw_clkdev_get_rate() only: an enable count has no owner that the unload of a program
+ * could ask, while remove() of a driver always runs (3.14, INT-07). */
 KW_THIN int kw_clkdev_enable(const struct kw_device *dev, uint32_t id);
 KW_THIN int kw_clkdev_disable(const struct kw_device *dev, uint32_t id);
 KW_THIN uint32_t kw_clkdev_get_rate(const struct kw_device *dev, uint32_t id);
@@ -488,11 +503,11 @@ without the driver model needs it too):
 #include "kw/kw_err.h"
 
 /* Board hook: bring the chip's oscillators, PLLs and clock tree to the state the devicetree of the
- * firmware describes. Called by the firmware itself: from kw_soc_early_init(), when the information
- * block at the base of data RAM says that no earlier stage set the clocks, and by the resume path
- * before the devices resume; it must tolerate being called when the work is already done. Boot
- * context, one core, interrupts masked. KW_OK or a negative code (the caller stops the boot). A
- * board that has the hook sets KW_CFG_BOARD_CLOCK_INIT=1 and defines the function; on every other
+ * firmware describes. Called by kw_soc_early_init() at every start of a firmware whose board has the
+ * hook, whatever the information block says. It first selects a source that runs in every state the
+ * chip can be in (reset state, any tree a loader left), then programs the tree that the devicetree
+ * describes. Not called by kw_pm_resume(). Boot context, one core, interrupts masked. KW_OK or a
+ * negative code (the caller stops the boot). A board that has the hook sets KW_CFG_BOARD_CLOCK_INIT=1 and defines the function; on every other
  * board the call is the empty inline (0 B, no weak symbol whose home would have to be linked into
  * every image). */
 #if KW_CFG_BOARD_CLOCK_INIT
@@ -588,24 +603,23 @@ static inline __attribute__((always_inline)) int kw_uart_configure(const struct 
 #endif
 
 /* Handler-context callback for received bytes: status = KW_UART_RX_* of this byte. Runs in the
- * interrupt handler with no lock held (184 B of stack in the small profile): store the byte and
- * return. It must not call kw_serial_set_rx_callback(). */
+ * interrupt handler with no lock held (all handlers of one priority level share 184 B of stack in the
+ * small profile, 4.11): store the byte and return. It must not call kw_serial_set_rx_callback(). */
 typedef void (*kw_serial_rx_cb_t)(void *arg, uint8_t c, uint32_t status);
 
 /* Class part of a port: FIRST member of struct <driver>_data of every serial driver. Written by
- * the serial core only. 64 B without rings; each ring adds 48 B + its size. */
+ * the serial core only. 32 B without rings; the receive ring adds 48 B + its size, the transmit ring
+ * 80 B + its size (INT-07). What it holds (the receive callback, the settings in force) ends with the
+ * binding: the data of a loadable driver is zeroed before every probe (INT-06). */
 struct kw_serial_port {
     kw_drv_spin_t  lock;            /* everything below except tx_lock and panic, and EVERY access to the hardware
                                      * (fifo_fill, fifo_read, configure, rx_irq, tx_irq) */
-    kw_drv_mutex_t tx_lock;         /* taken only by a writer that must wait for the ring, by flush and configure; suspend / remove
-                                     * pass through it (thin-layers) */
     kw_serial_rx_cb_t rx_cb;        /* NULL: received bytes go to the ring (or are polled) */
     void    *rx_arg;
     struct kw_uart_config cfg;      /* settings in force */
     uint16_t rx_overruns;           /* bytes lost in the hardware (KW_UART_RX_OVERRUN seen) */
     uint16_t rx_dropped;            /* bytes lost because the receive ring was full */
     uint16_t rx_errors;             /* bytes with framing or parity error, and breaks */
-    uint8_t  users;                 /* kw_serial_start() calls without kw_serial_stop() */
     uint8_t  flags;                 /* KW_SERIAL_PF_*; under the lock */
     uint8_t  panic;                 /* 1 between kw_console_fault_putc() and _fault_end(): written by plain stores of
                                      * the fault path (a byte of its own, so no lock is needed), read under the lock */
@@ -617,6 +631,8 @@ struct kw_serial_port {
     uint8_t   rx_buf[KW_CFG_SERIAL_RX_RING];
 #endif
 #if KW_CFG_SERIAL_TX_RING > 0
+    kw_drv_mutex_t tx_lock;         /* taken only by a writer that must wait for the ring, by flush and configure; suspend / remove
+                                     * pass through it (thin-layers; only with a ring: INT-07) */
     kw_sem_t  tx_sem;               /* maximum 1; given when a waiting writer finds half of the ring free */
     kw_ring_t tx_ring;
     uint8_t   tx_buf[KW_CFG_SERIAL_TX_RING];
@@ -627,18 +643,19 @@ struct kw_serial_port {
 
 /* ---- what a serial driver calls ---- */
 /* probe, after the block is clocked: initialise the class part (the driver core zeroed the data)
- * and apply cfg with the driver's configure. KW_OK or the result of configure. Boot or thread. */
+ * and apply cfg with the driver's configure; with a receive ring switch the receive interrupt on (the
+ * line of the device is still off). KW_OK or the result of configure. Boot or thread. */
 int  kw_serial_port_init(const struct kw_device *dev, const struct kw_uart_config *cfg);
 /* resume, after the block is clocked again: apply the settings that were in force (not the
- * devicetree's), switch the receive interrupt on if the port has users and a ring or a callback,
- * the transmit interrupt if the ring holds bytes. Kernel objects, users and the callback are kept.
+ * devicetree's), switch the receive interrupt on if there is a receive ring or a callback,
+ * the transmit interrupt if the ring holds bytes. Kernel objects and the callback are kept.
  * KW_OK or the result of configure. Thread. */
 int  kw_serial_port_resume(const struct kw_device *dev);
 /* First step of suspend and remove (the driver core has set the state to "stopping"): both
  * interrupts off; every blocked reader and writer wakes and returns KW_ENODEV; when it returns no
  * thread is inside a write and no context touches the hardware through the core any more, so the
- * driver may switch the block and its clock off. Thread; may block (it passes through the
- * waiting writers' lock). */
+ * driver may switch the block and its clock off. Thread; may block with a transmit ring (it passes
+ * through the waiting writers' lock). */
 void kw_serial_port_stop(const struct kw_device *dev);
 /* From the interrupt handler when received bytes wait and the receive interrupt is enabled: takes
  * up to KW_SERIAL_BURST bytes out of the hardware with fifo_read and hands them to the callback or the ring. The
@@ -650,18 +667,12 @@ void kw_serial_rx_service(const struct kw_device *dev);
 void kw_serial_tx_service(const struct kw_device *dev);
 
 /* ---- consumer API ---- */
-/* Use the receiver. While a port has users, and a ring or a callback, its receive interrupt is on.
- * KW_OK; KW_ENODEV; KW_EBUSY at 255 users. Thread or boot. The user of the port calls it (thin-layers:
- * no file open does it any more). */
-int  kw_serial_start(const struct kw_device *dev);
-/* Release it: one per successful kw_serial_start(). The last one switches the receive interrupt
- * off and empties the ring. Works on a stopped device too. KW_OK; KW_EINVAL no user is counted.
- * Thread or boot. */
-int  kw_serial_stop(const struct kw_device *dev);
+/* Nobody starts or stops a port (INT-07): with a receive ring it receives from its probe on, without
+ * one it receives into its hardware FIFO, and with a callback the bytes go there. */
 /* Read 1..len bytes. Returns as soon as at least one byte is there, with as many as are there.
- * timeout in ticks: KW_NO_WAIT, n, KW_FOREVER. On a port with a ring nothing arrives before
- * kw_serial_start(): the call then waits for its time-out. Without a ring it polls the hardware
- * FIFO once per tick and needs no start. Returns the count (>= 1); KW_EAGAIN (KW_NO_WAIT and nothing
+ * timeout in ticks: KW_NO_WAIT, n, KW_FOREVER. A ring holds what arrived since probe or since the
+ * last read; a reader that wants only new bytes first reads with KW_NO_WAIT until KW_EAGAIN. Without a
+ * ring the call polls the hardware FIFO once per tick. Returns the count (>= 1); KW_EAGAIN (KW_NO_WAIT and nothing
  * there); KW_ETIMEOUT; KW_ENODEV (not ready, or stopped while waiting); KW_EISR (would block in a
  * context that may not); KW_EINVAL (len 0; a receive callback is installed, also when that happens
  * while the call waits). Thread; boot and handler with KW_NO_WAIT. */
@@ -727,6 +738,7 @@ defined; the fd 0 policy between the shell and a program is the POSIX area's (R-
 #include "devicetree_generated.h"   /* FIRST line: KW_DT_CONSOLE below decides which half of this header a source
                                      * gets. Without this include a source that had not included the generated
                                      * header itself would silently get the empty inlines and lose all its output */
+#include <stdint.h>                 /* the generated header does not bring it without the driver model */
 #include "kw/kw_config.h"
 
 #if KW_CFG_DRIVER_MODEL && defined(KW_DT_CONSOLE)   /* /chosen/stdout-path names a serial device */
@@ -776,14 +788,14 @@ without any serial device must not keep a reference to `kw_serial_*` either.
 #include "kw/kw_shell.h"
 #include "kw/device.h"
 
-/* Fill io so that a shell talks over a serial device, and call kw_serial_start(dev).
+/* Fill io so that a shell talks over a serial device.
  * getc: kw_serial_read() of one byte with the shell's time-out in ticks. A time-out (KW_ETIMEOUT, or
  * KW_EAGAIN of a call that does not wait) returns its negative code at once. Any other failure (KW_ENODEV: the port is suspended, removed or failed;
  * KW_EINVAL: a receive callback is installed) is returned only after a sleep of 100 ms (at least one
  * tick), because the shell calls getc again immediately and would otherwise spin at its priority,
  * for example against the thread that is suspending the system.
  * putc: kw_serial_write() of one byte.
- * KW_OK; the error of kw_serial_start() (KW_ENODEV, KW_EBUSY). Thread or boot.
+ * KW_OK, also for a port that is not ready: getc then answers as above (INT-07). Thread or boot.
  * Typical: kw_shell_serial_io(&io, KW_DT_CONSOLE); kw_shell_init(&sh, &io); kw_shell_start(...). */
 int kw_shell_serial_io(kw_shell_io_t *io, const struct kw_device *dev);
 ```
@@ -881,9 +893,11 @@ int kw_timer_mod_set_periodic(const struct kw_device *dev, uint32_t period, kw_h
  *     #define kw_soc_clock_ticks()      kw_systimer_ticks()
  *     #define kw_soc_alarm_set(tick)    kw_systimer_alarm_set(tick)
  */
-/* Start the time base. Called ONCE by the start code of the architecture on core 0: boot context,
- * interrupts masked, after kw_dev_init(0) and before the other cores start (R-AL-1). Without
- * KW_CFG_TICK_FROM_SYSTIMER it starts the shared clock; with it (one core, not tickless) it makes
+/* Start the time base. Called ONCE by kw_kernel_start() on core 0, through kw_soc_clock_start(), in an
+ * image with KW_CFG_TICKLESS or KW_CFG_TICK_FROM_SYSTIMER: boot context, interrupts masked, before core 0
+ * goes online (R-AL-1, INT-02). kw_dev_init(0) must have run before kw_kernel_start(), else
+ * kw_fatal_hook(5, NULL). main() may have released the other cores already: none schedules and none reads
+ * the clock before core 0 is online (shared.md 10 rule 3). Without KW_CFG_TICK_FROM_SYSTIMER it starts the shared clock; with it (one core, not tickless) it makes
  * the timer device call kw_tick_isr() KW_CFG_TICK_HZ times per second. No result: it stops the boot
  * with kw_fatal_hook(5, NULL) when the timer device is not ready, when its rate is no multiple of
  * KW_CFG_TICK_HZ, or when it lacks the periodic mode that the tick needs. */
@@ -1008,9 +1022,6 @@ __attribute__((warn_unused_result)) int kw_i2c_bus_lock(const struct kw_device *
 void kw_i2c_bus_unlock(const struct kw_device *dev);
 /* suspend: 1 if a target is registered (the driver then returns KW_EBUSY), else 0. Thread. */
 int  kw_i2c_bus_has_target(const struct kw_device *dev);
-/* remove, after the driver disabled its address match: forget the registered target and give its
- * device reference back. Thread. */
-void kw_i2c_bus_drop_target(const struct kw_device *dev);
 /* From the interrupt handler in target mode: hand one event to the registered target and return
  * its result. With no target registered: KW_ENODEV for KW_I2C_TARGET_WRITE_REQUESTED and
  * _WRITE_RECEIVED (the driver answers NACK), 0 for the other events with *val untouched (the driver
@@ -1068,6 +1079,10 @@ int kw_i2c_driver_register(const struct kw_driver *drv, uint32_t compat);
 ```
 
 ### 3.7 SPI: `include/kw/drivers/spi.h`
+
+> **ORDER OF THE OWNER, 2026-12-24 15:05 (`decisions/shared.md` section 21, last entry): user programs access the SPI NOR flash by physical address without a file system; protection, quad mode and security registers
+> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. If that file does not exist yet, do the parts that do not depend on it and look again before you go on.**
+
 
 ```c
 /* How to talk to one device of the bus: 8 bytes. A controller compares the CONTENTS with what it
@@ -1155,8 +1170,8 @@ __attribute__((warn_unused_result)) int kw_spi_lock(const struct kw_device *bus)
 /* Release what kw_spi_lock() took: once per successful lock. Thread. */
 void kw_spi_unlock(const struct kw_device *bus);
 /* For the holder of kw_spi_lock(bus): kw_spi_transfer() without its own lock round trip (thin-layers).
- * Parameters, argument checks and results of kw_spi_transfer(); the state is tested once, under the
- * caller's lock. KW_EPERM: the caller does not hold the bus lock (one compare with the owner that the
+ * Parameters, argument checks and results of kw_spi_transfer(), but never KW_ENODEV: kw_spi_lock() found
+ * the bus ready, and suspend and remove wait for that lock (4.1). KW_EPERM: the caller does not hold the bus lock (one compare with the owner that the
  * recursive mutex keeps). Thread. */
 int kw_spi_transfer_held(const struct kw_device *bus, const struct kw_spi_config *cfg,
                          const struct kw_spi_buf *bufs, uint32_t n);
@@ -1177,6 +1192,10 @@ static inline int kw_spi_write_then_read(const struct kw_device *bus, const stru
 ```
 
 ### 3.8 Storage types, flash class, SPI NOR
+
+> **ORDER OF THE OWNER, 2026-12-24 15:05 (`decisions/shared.md` section 21, last entry): user programs access the SPI NOR flash by physical address without a file system; protection, quad mode and security registers
+> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. If that file does not exist yet, do the parts that do not depend on it and look again before you go on.**
+
 
 `include/kw/drivers/storage.h` (types shared by the storage classes `flash`, `block`, `mmc`):
 
@@ -1395,7 +1414,20 @@ struct kw_part_blockdev {
  * the erase block, or less than one block fits; KW_ENODEV. Thread or boot. The callbacks of pb->bd
  * return 0 or a negative code, never a positive value. */
 int kw_blockdev_from_partition(const struct kw_partition *p, struct kw_part_blockdev *pb, uint32_t block_bytes);
+
+#if KW_CFG_STORAGE && KW_CFG_DRIVER_MODEL
+/* Before a requested reset or power-off (INT-01): kw_block_sync() on every ready device of class block,
+ * kw_emmc_quiesce() on every device of class mmc (afterwards every kw_emmc_*() call answers KW_ENODEV
+ * until kw_emmc_restart() or the reset); flash: nothing, a write has returned only when the chip was
+ * ready. With or without partitions. Every device is tried. KW_OK, or the first result that is neither
+ * KW_OK nor KW_ENODEV (a host or device that is not ready is skipped). Thread. Not exported. */
+int kw_storage_sync_all(void);
+#else
+static inline int kw_storage_sync_all(void) { return KW_OK; }
+#endif
 ```
+
+`kw/storage.h` also includes `kw/kw_config.h` and `kw/kw_err.h`. The caller is `kw_boot_reset()` (boot-firmware 4.1), which calls it without an `#if`.
 
 The file system's cache size must be a multiple of `read_size`; with 512-byte units that is the fs / eMMC areas' choice
 (bigger cache or a bouncing adapter of theirs, brief 6.5): this function reports the true geometry and `kw_fs_mount()` refuses
@@ -1587,7 +1619,12 @@ KW_THIN uint32_t kw_wdt_status(const struct kw_device *dev)
 /* Feeder (KW_CFG_WDT_SERVICE; one per image): a thread of priority prio on the caller's stack that
  * starts the watchdog and feeds it every period_ms (use at most half the time-out). A low priority
  * proves that threads of that priority still run. KW_OK; KW_EBUSY already running; KW_EINVAL;
- * KW_ENODEV. Thread or boot (before kw_kernel_start()). */
+ * KW_ENODEV: the device is not ready. Thread or boot (before kw_kernel_start()).
+ * A firmware whose loader may have armed the watchdog (KW_BOOT_F_WDT) calls it in main() between
+ * kw_dev_init(0) and kw_kernel_start(), because kw_dev_init(1) can last longer than the time-out (SPI NOR
+ * up to 10 x kw,erase-timeout-ms, eMMC several seconds). The longest stretch in which a probe polls
+ * without sleeping is about 1 s (data time-out of the eMMC CMD8): on one core period_ms + 1 s must be below
+ * the time-out, or the feeder runs above the priority of the thread that calls kw_dev_init(1) (INT-03). */
 int kw_wdt_service_start(const struct kw_device *dev, uint32_t period_ms, void *stack,
                          uint32_t stack_size, uint8_t prio);
 /* End the feeder thread and wait for it: when this returns the thread has ended and the stack given
@@ -1831,7 +1868,7 @@ is in an image exactly when the class core is compiled: a derivative that loses 
 
 **What a key covers.** The declarations are taken in the module's view. A consumer calls real functions only, so its keys cover the prototypes and the argument structures of what it calls, not the table of operations and not the class part of a bus or
 port. That layout follows `KW_CFG_SERIAL_RX_RING` / `_TX_RING`, `KW_CFG_I2C_TARGET` and the size of `kw_mutex_t` (a serial port
-is 64 to 288 B); consumers never touch it; and a module that only USES a class must keep loading when a board changes a
+is 32 to 288 B); consumers never touch it; and a module that only USES a class must keep loading when a board changes a
 ring size (the owner's requirement that modules survive a rebuilt firmware; FRAME 8a rule 6; 3.15 names exactly these
 options as what a derived board changes) or when a class appends an operation. Only a controller DRIVER embeds that structure in its data and fills the table, so both are
 in the key of `kw_<class>_driver_register`, which only driver modules import.
@@ -1844,14 +1881,14 @@ KW_EXPORT(i2c, kw_i2c_transfer);            /* and kw_i2c_write _read _write_rea
 #if KW_CFG_DRIVER_MODULES
 KW_EXPORT_HEADER(i2c_drv, "kw/drivers/i2c.h");
 KW_EXPORT_ATTR(i2c_drv, kw_i2c_driver_register, kw_i2c_driver_register, "uses=kw_driver,kw_i2c_ops,kw_i2c_bus");
-KW_EXPORT(i2c_drv, kw_i2c_bus_init);        /* and kw_i2c_bus_lock _bus_unlock _bus_has_target _bus_drop_target, kw_i2c_target_event */
+KW_EXPORT(i2c_drv, kw_i2c_bus_init);        /* and kw_i2c_bus_lock _bus_unlock _bus_has_target, kw_i2c_target_event */
 #endif
 ```
 
 | Class | Group `<class>` (`T` = `KW_EXPORT_THIN`) | Group `<class>_drv`: `kw_<class>_driver_register` with `uses=kw_driver,` ...; functions |
 |---|---|---|
-| clock | T `kw_clkdev_enable _disable _get_rate _set_rate` | `kw_clock_ops`; - |
-| serial | `kw_serial_start _stop _read _write _write_polled _flush _configure _get_config _get_stats _set_rx_callback _rx_avail` | `kw_serial_ops,kw_serial_port`; `kw_serial_port_init _port_resume _port_stop _rx_service _tx_service` |
+| clock | T `kw_clkdev_get_rate` | `kw_clock_ops`; T `kw_clkdev_enable _disable _set_rate` (INT-07: only drivers gate clocks, and their `remove()` always runs; a count that a killed program left behind would keep a clock on for ever) |
+| serial | `kw_serial_read _write _write_polled _flush _configure _get_config _get_stats _set_rx_callback _rx_avail` | `kw_serial_ops,kw_serial_port`; `kw_serial_port_init _port_resume _port_stop _rx_service _tx_service` |
 | i2c | above; the messages behind `kw_i2c_transfer` need `uses=kw_i2c_msg` if the note `abi-link` names them | above |
 | spi | `kw_spi_transfer _transfer_held _lock _unlock` | `kw_spi_ops,kw_spi_bus`; `kw_spi_bus_init _bus_lock _bus_unlock` |
 | flash | T `kw_flash_read _geometry _write _erase` | `kw_flash_ops`; - |
@@ -1862,7 +1899,7 @@ KW_EXPORT(i2c_drv, kw_i2c_bus_init);        /* and kw_i2c_bus_lock _bus_unlock _
 
 Group `storage` (`subsys/storage/kw_storage.c`, header `kw/storage.h`): `kw_part_find`, `kw_part_read`, `kw_part_write`, `kw_part_erase`,
 `kw_part_sync`, `kw_part_geometry`, `kw_blockdev_from_partition` (keys cover `kw_partition`, `kw_storage_geometry`,
-`kw_part_blockdev`). `kw_console_*`, `kw_systimer_*` and the purge functions are not exported.
+`kw_part_blockdev`). `kw_storage_sync_all()` (INT-01), `kw_console_*`, `kw_systimer_*` and the purge functions are not exported.
 
 ### 3.15 Derived chips, revisions and boards (FRAME 8a)
 
@@ -1880,6 +1917,7 @@ Group `storage` (`subsys/storage/kw_storage.c`, header `kw/storage.h`): `kw_part
 | a UART / I2C / SPI IP variant (FIFO depth, missing feature) | `"by-compatible"` data or a property of the binding; class limits through `kw_i2c_bus_init()` caps | none |
 | a CPU without SysTick | no `arm,armv6m-systick` node, `KW_SOC_HAS_SYSTICK 0` in `kw_soc.h`, `/chosen/kw,system-timer`, `KW_CFG_TICK_FROM_SYSTIMER=1` in the SoC's options | none (R-AL-1 once) |
 | other RAM budget | `KW_CFG_SERIAL_RX_RING`, `_TX_RING`, `KW_CFG_RAMDISK_BYTES` in `KW_SOC_CONFIG` / `KW_BOARD_CONFIG`; modules that only use a class keep loading (3.14) | none |
+| interrupt lines with more than one priority level among the devices | `interrupts` cells of the derived `soc.dtsi` and `KW_CFG_HANDLER_STACK_SIZE` of the SoC or board (4.11; INT-04); too small a stack does not compile | none |
 | board revision with another PLL set-up | the board's `kw_board_clock_init()` (file-by-file inheritance, `KW_CFG_BOARD_CLOCK_INIT=1`) and the `fixed-clock` value beside it | none |
 | no clock controller at all (every clock a `fixed-clock`), no partitions | the nodes are simply absent | none: `kw_board_clock_init()` is an empty inline unless the board sets `KW_CFG_BOARD_CLOCK_INIT`; `KW_CFG_STORAGE` leaves stubs (4.8) |
 
@@ -1990,19 +2028,17 @@ static int spi_transfer(const struct kw_device *bus, const struct kw_spi_config 
         if (the owner of b->lock is not kw_thread_self()) {
             return KW_EPERM;                        /* one compare; the owner is a field of the recursive mutex */
         }
-    } else {
-        if (!kw_dev_is_ready(bus)) {                /* 2. state BEFORE the lock: one load */
-            return KW_ENODEV;
-        }
-        r = kw_drv_mutex_lock(&b->lock);            /* 3. the bus lock; KW_EISR is returned, never ignored */
-        if (r != KW_OK) {
-            return r;
-        }
+        return kw_spi_ctlr_transfer(bus, cfg, bufs, n);     /* no state test: kw_spi_lock() made it under this lock (a) */
+    }
+    if (!kw_dev_is_ready(bus)) {                    /* 2. state BEFORE the lock: one load */
+        return KW_ENODEV;
+    }
+    r = kw_drv_mutex_lock(&b->lock);                /* 3. the bus lock; KW_EISR is returned, never ignored */
+    if (r != KW_OK) {
+        return r;
     }
     r = kw_dev_is_ready(bus) ? kw_spi_ctlr_transfer(bus, cfg, bufs, n) : KW_ENODEV;   /* 4. state, under the lock */
-    if (!held) {
-        kw_drv_mutex_unlock(&b->lock);
-    }
+    kw_drv_mutex_unlock(&b->lock);
     return r;
 }
 ```
@@ -2010,7 +2046,8 @@ static int spi_transfer(const struct kw_device *bus, const struct kw_spi_config 
 `kw_spi_transfer()` = lock, that body, unlock; the entries of I2C and SPMI have the same shape without the `held` form.
 
 Invariants. (a) The driver core sets the state to `KW_DEV_STOPPING` before it calls `suspend` / `remove`, and those take the
-bus lock: a transfer that holds the lock finishes on live hardware, every later one sees "not ready" in step 4. (b) A
+bus lock: a transfer that holds the lock finishes on live hardware, every later one sees "not ready" in step 4. The holder of `kw_spi_lock()` has step 4 behind it, so its whole
+locked sequence runs on live hardware and is not cut in the middle by a suspend request; the held entry reads no state (simplified, INT). (b) A
 controller operation is entered only with the lock held, so a controller driver needs no lock of its own for its transfer
 state; it needs the spinlock of driver rule 5 only for what it shares with its handler. For a loadable controller driver the same lock is what keeps the module loaded while a call is inside it: no reference per user is needed (thin-layers). (c) `kw_<class>_lock()` is steps 2
 to 4 without the call (on "not ready" after the lock it unlocks and returns `KW_ENODEV`). (d) A device's own `probe` talks
@@ -2201,6 +2238,7 @@ int kw_serial_write(dev, buf, len)                          /* thin-layers.md 6.
         if (!ringmode)                                          /* polled wait, at most KW_SERIAL_POLL_TIMEOUT_US without progress */
             idle += KW_SERIAL_POLL_STEP_US;  if (idle > KW_SERIAL_POLL_TIMEOUT_US) break
             kw_drv_udelay(KW_SERIAL_POLL_STEP_US)
+        /* the rest of the round, and `held`, are compiled only with a transmit ring: without one ringmode is always 0 (INT-07) */
         else if (held) (void)kw_sem_take(&p->tx_sem, ticks of 1 s)          /* token or safety time-out: look again */
         else if (!kw_drv_can_block()) poll = 1                  /* handler, interrupts masked, boot: this call drains the ring itself */
         else { n = kw_drv_mutex_lock(&p->tx_lock);  if (n != KW_OK) break;  held = 1 }  /* one waiter per port; the next round sets tx_wait */
@@ -2219,24 +2257,19 @@ void kw_serial_tx_service(dev)                              /* handler; one lock
 #endif
     spin_unlock;  if (wake) (void)kw_sem_give(&p->tx_sem)
 
-static void serial_rx_irq_update(dev)                       /* port lock held */
-    if ((p->flags & KW_SERIAL_PF_IRQ) && kw_dev_is_ready(dev))
-        kw_uart_rx_irq(dev, p->users > 0 && (KW_CFG_SERIAL_RX_RING > 0 || p->rx_cb != NULL))
-int kw_serial_start(dev):   if (!kw_dev_is_ready(dev)) return KW_ENODEV
-    key = spin_lock;  if (p->users == 255) r = KW_EBUSY;  else { p->users++; serial_rx_irq_update(dev); r = KW_OK; }  spin_unlock
-int kw_serial_stop(dev):    key = spin_lock                 /* works on a stopped device too: only the count changes */
-    if (p->users == 0) r = KW_EINVAL
-    else { if (--p->users == 0) empty the receive ring;  serial_rx_irq_update(dev);  r = KW_OK; }  spin_unlock
+static void serial_rx_irq_update(dev)                       /* port lock held; the ONE rule for the receive interrupt (INT-07) */
+    if (p->flags & KW_SERIAL_PF_IRQ) kw_uart_rx_irq(dev, KW_CFG_SERIAL_RX_RING > 0 || p->rx_cb != NULL)
 int kw_serial_set_rx_callback(dev, cb, arg):
     if (!kw_dev_is_ready(dev)) return KW_ENODEV;  if (!(p->flags & KW_SERIAL_PF_IRQ)) return KW_ENOTSUP
-    key = spin_lock;  p->rx_cb = cb;  p->rx_arg = arg;  serial_rx_irq_update(dev);  spin_unlock   /* the pair in one piece */
+    key = spin_lock;  p->rx_cb = cb;  p->rx_arg = arg;  if (kw_dev_is_ready(dev)) serial_rx_irq_update(dev);  spin_unlock   /* the pair in one piece */
     ring: (void)kw_sem_give(&p->rx_sem)                     /* blocked readers find the callback and return KW_EINVAL */
     for (;;) { key = spin_lock;  busy = p->flags & KW_SERIAL_PF_IN_CB;  spin_unlock;  if (!busy) return KW_OK;  kw_drv_udelay(1); }
     /* a handler that copied the OLD pair is still inside rx_service; when the flag is clear every later byte is
      * delivered with the new pair. Bounded by one handler entry (KW_SERIAL_BURST bytes). */
 int kw_serial_flush(dev, timeout_ms):                       /* timeout_ms > 60000: KW_EINVAL */
+    if (!kw_dev_is_ready(dev)) return KW_ENODEV             /* 4.1 (e): the mutex and the flags of a port that was never probed are zeroed RAM (INT-11) */
     if (!(p->flags & KW_SERIAL_PF_IRQ)) return KW_ENOTSUP   /* no tx_idle operation: "empty" cannot be seen */
-    r = kw_drv_mutex_lock(&p->tx_lock);  if (r != KW_OK) return r
+    ring: r = kw_drv_mutex_lock(&p->tx_lock);  if (r != KW_OK) return r     /* here and below, "ring:" of tx_lock = with a transmit ring; else there is no mutex */
     for (waited = 0; ; waited += 1000)
         key = spin_lock
         if (!kw_dev_is_ready(dev)) r = KW_ENODEV
@@ -2246,13 +2279,16 @@ int kw_serial_flush(dev, timeout_ms):                       /* timeout_ms > 6000
         spin_unlock
         if (r != KW_EAGAIN) break
         kw_drv_sleep(1000)
-    kw_drv_mutex_unlock(&p->tx_lock);  return r
+    ring: kw_drv_mutex_unlock(&p->tx_lock)
+    return r
 int kw_serial_configure(dev, cfg):
+    if (!kw_dev_is_ready(dev)) return KW_ENODEV             /* as in flush, whose result the next line drops (INT-11) */
     (void)kw_serial_flush(dev, 100)                         /* best effort: a line held by flow control must not
                                                              * make a reconfiguration impossible */
-    r = kw_drv_mutex_lock(&p->tx_lock);  if (r != KW_OK) return r
+    ring: r = kw_drv_mutex_lock(&p->tx_lock);  if (r != KW_OK) return r
     key = spin_lock;  r = kw_dev_is_ready(dev) ? kw_uart_configure(dev, cfg) : KW_ENODEV;  if (r == KW_OK) p->cfg = *cfg;  spin_unlock
-    kw_drv_mutex_unlock(&p->tx_lock);  return r
+    ring: kw_drv_mutex_unlock(&p->tx_lock)
+    return r
 int kw_serial_get_config(dev, cfg), kw_serial_get_stats(dev, st):       /* thin-layers: in the place of two ioctls */
     key = spin_lock;  r = kw_dev_is_ready(dev) ? KW_OK : KW_ENODEV;  if (r == KW_OK) copy p->cfg / the three counters;  spin_unlock;  return r
 uint32_t kw_serial_purge(lo, hi):                           /* thin-layers; KW_CFG_MODULES */
@@ -2260,14 +2296,15 @@ uint32_t kw_serial_purge(lo, hi):                           /* thin-layers; KW_C
         read the pair under the port lock;  rx_cb or rx_arg in [lo, hi) -> kw_serial_set_rx_callback(dev, NULL, NULL), counted;
         its KW_ENODEV (suspended, stopped: no handler runs) -> rx_cb = NULL, rx_arg = NULL under the port lock, counted
 
-int kw_serial_port_init(dev, cfg):                          /* probe; the driver core zeroed *p */
-    kw_drv_mutex_init(&p->tx_lock);  semaphores (initial 0, maximum 1) and rings;  the zeroed spinlock is unlocked
+int kw_serial_port_init(dev, cfg):                          /* probe; the driver core zeroed *p before EVERY probe (DT 3.15 rule 2; INT-06) */
+    ring: kw_drv_mutex_init(&p->tx_lock);  semaphores (initial 0, maximum 1) and rings;  the zeroed spinlock is unlocked
     if (the table has rx_irq, tx_irq and tx_idle) p->flags = KW_SERIAL_PF_IRQ
-    key = spin_lock;  r = kw_uart_configure(dev, cfg);  if (r == KW_OK) p->cfg = *cfg;  spin_unlock;  return r
+    key = spin_lock;  r = kw_uart_configure(dev, cfg);  if (r == KW_OK) { p->cfg = *cfg;  serial_rx_irq_update(dev); }  spin_unlock;  return r
+                                                            /* the core switches the line of the device on only after probe */
 int kw_serial_port_resume(dev):                             /* resume, after the driver's hw_init; nothing is initialised again */
     key = spin_lock;  r = kw_uart_configure(dev, &p->cfg)   /* the settings in force, not the devicetree's */
     if (r == KW_OK && (p->flags & KW_SERIAL_PF_IRQ))
-        kw_uart_rx_irq(dev, p->users > 0 && (KW_CFG_SERIAL_RX_RING > 0 || p->rx_cb != NULL))
+        serial_rx_irq_update(dev)
         ring: if (ring not empty) kw_uart_tx_irq(dev, 1)
     spin_unlock;  return r
 void kw_serial_port_stop(dev):                              /* suspend, remove: the state is "stopping" already */
@@ -2275,7 +2312,7 @@ void kw_serial_port_stop(dev):                              /* suspend, remove: 
     if (p->flags & KW_SERIAL_PF_IRQ) { kw_uart_rx_irq(dev, 0);  kw_uart_tx_irq(dev, 0); }
     spin_unlock                                             /* from here on every access of the core sees "not ready" */
     rings: (void)kw_sem_give(&p->rx_sem);  (void)kw_sem_give(&p->tx_sem)   /* first link of the reader chain; the writer */
-    r = kw_drv_mutex_lock(&p->tx_lock);  if (r == KW_OK) kw_drv_mutex_unlock(&p->tx_lock)   /* the waiting writer has left; those that
+    ring: r = kw_drv_mutex_lock(&p->tx_lock);  if (r == KW_OK) kw_drv_mutex_unlock(&p->tx_lock)   /* the waiting writer has left; those that
                                                              * queue for the mutex get it one after the other and see "not ready" */
 ```
 
@@ -2300,7 +2337,10 @@ with and without stop and with the kill of a writer that holds no mutex, 48 conf
 - **Stop.** After the first lock hold of `kw_serial_port_stop()` no context touches the hardware through the core. One
   give per semaphore wakes one waiter; a reader that finds "not ready" gives the semaphore on before it returns, so any
   number of readers wake one after the other. A thread inside a write tests readiness under the port lock on every round
-  and leaves; taking `tx_lock` waits for the writer that waits for the ring. The driver then switches the block and its clock off.
+  and leaves; taking `tx_lock` (with a transmit ring) waits for the writer that waits for the ring. Without one nobody waits for a writer: writer, flush and configure test
+  readiness under the port lock on every round and touch nothing of the port between two rounds. The driver then switches the block and its clock off.
+- **Receiving without a reader** (INT-07). With a receive ring the port receives from its probe on. A port that nobody reads takes one interrupt per burst while bytes arrive, and
+  bytes that find the ring full are counted in `rx_dropped`; a board disables the node of a port it does not use. Nothing of this can be left behind by a program that is killed.
 - **Rings** are single-producer / single-consumer: the handler on one side, threads serialised by the port lock on the
   other; here both sides hold the port lock anyway. No more than `KW_SERIAL_BURST` bytes are copied per lock hold, so
   interrupts are masked for a bounded, short time whatever the length of a read or write.
@@ -2491,6 +2531,10 @@ target_disable(dev):      lock;  d->ctrl &= ~TGT_EN;  write32(CTRL, d->ctrl);  w
 
 ### 4.5 SPI model controller
 
+> **ORDER OF THE OWNER, 2026-12-24 15:05 (`decisions/shared.md` section 21, last entry): user programs access the SPI NOR flash by physical address without a file system; protection, quad mode and security registers
+> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. If that file does not exist yet, do the parts that do not depend on it and look again before you go on.**
+
+
 ```c
 struct xspi_data { struct kw_spi_bus bus; uint32_t ctrl; uint32_t byte_us; };
 
@@ -2522,6 +2566,10 @@ A real driver follows the same two-step rule (configuration with the chip select
 every time limit from the rate in force, never from a constant.
 
 ### 4.6 SPI NOR command engine (`spi_nor_cmd.h`)
+
+> **ORDER OF THE OWNER, 2026-12-24 15:05 (`decisions/shared.md` section 21, last entry): user programs access the SPI NOR flash by physical address without a file system; protection, quad mode and security registers
+> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. If that file does not exist yet, do the parts that do not depend on it and look again before you go on.**
+
 
 The including file defines `nor_dev_t`, `static int nor_io(nor_dev_t d, const uint8_t *hdr, uint32_t hdr_len,
 const void *tx, void *rx, uint32_t len)` (ONE chip-select cycle: send `hdr`, then, if `len != 0`, exchange `len` data bytes),
@@ -2696,7 +2744,8 @@ callers test); `nor_size()`, 0 -> `KW_EINVAL`; size outside 16 KiB..16 MiB or no
 ### 4.7 Flash and block class cores
 
 (thin-layers) The cores hold the real copies of the one-jump functions, the registration and the export lines. The file read and write, `file_ro()` and the
-tables `kw_flash_storage_ops`, `kw_block_storage_ops` with their glue functions are gone.
+tables `kw_flash_storage_ops`, `kw_block_storage_ops` with their glue functions are gone. The static assertion of 3.1 on `KW_API_NONE_OPS` matters here most: the flash table
+of `nor-user.md` is the longest of all classes (14 operations; INT-13).
 
 `ramdev`: `read` / `write` = bounds check + `memcpy` on `d->mem`, geometry `{512, KW_CFG_RAMDISK_BYTES / 512, 0, 0}`.
 
@@ -2726,8 +2775,8 @@ int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_
 /* kw_part_write, kw_part_erase: the same, after  if (p->flags & KW_PART_RO) return KW_EPERM;
  *
  *           flash                 block               mmc
- * write     kw_flash_write        kw_block_write      kw_emmc_write; with KW_CFG_EMMC_RELIABLE a write of ONE block is a reliable
- *                                                     write where the device offers it (emmc.md 4.6)
+ * write     kw_flash_write        kw_block_write      kw_emmc_write (a single block is made reliable there, emmc.md 4.6; INT-08):
+ *                                                     case KW_CLASS_MMC: return kw_emmc_write(dev, p->hw_part, p->start + unit, buf, count);
  * erase     kw_flash_erase        KW_OK, nothing      KW_OK, nothing
  * sync      KW_OK                 kw_block_sync       kw_emmc_sync
  * geometry  kw_flash_geometry     kw_block_geometry   unit 512, count = sec_count or boot_blocks of kw_emmc_get_info(), erase_units 0,
@@ -2749,6 +2798,49 @@ pb_prog: the same with kw_part_write;  pb_erase(ctx, block): kw_part_erase(pb->p
 pb_sync: kw_part_sync(pb->part)
 ```
 
+The call of the reset path (INT-01). It walks the devices, not `kw_storage[]`, which does not exist without partitions; it stands outside the partition part of the file:
+
+```c
+int kw_storage_sync_all(void)
+{
+    int first = KW_OK;
+#if KW_DT_CLASS_BLOCK > 0 || KW_DT_CLASS_MMC > 0
+    uint32_t i;
+
+    for (i = 0; i < KW_DT_NUM_DEVICES; i++) {
+        const struct kw_device *dev = kw_devices[i];
+        int r;
+
+        switch (kw_dev_class[i]) {
+#if KW_DT_CLASS_BLOCK > 0
+        case KW_CLASS_BLOCK:
+            r = kw_dev_get(dev);                /* KW_ENODEV unless ready; holds a loadable driver during the call */
+            if (r == KW_OK) {
+                r = kw_block_sync(dev);
+                kw_dev_put(dev);
+            }
+            break;
+#endif
+#if KW_DT_CLASS_MMC > 0
+        case KW_CLASS_MMC:
+            r = kw_emmc_quiesce(dev);           /* tests the state itself, before and under the host lock */
+            break;
+#endif
+        default:
+            continue;
+        }
+        if (r != KW_OK && r != KW_ENODEV && first == KW_OK)
+            first = r;
+    }
+#endif
+    return first;
+}
+```
+
+**No reference for a partition** (INT-09). flash and block are one-jump classes: whoever uses a device that a module drives holds `kw_dev_get()` (DT 4.3 R3), and neither the partition layer nor a file system mounted
+through `kw_blockdev_from_partition()` does. So every device of `kw_storage[]` has a built-in driver: the generator refuses a storage device with partitions that waits for a loadable
+one (DT 4.1.3). A loadable flash or block driver stays possible for users that call `kw_flash_*()` / `kw_block_*()` themselves, under `kw_dev_get()`.
+
 The class of the storage device is the generated byte `kw_storage_class[]`, parallel to `kw_storage[]` (13:25; DT 3.4, 4.1.7); `struct kw_partition` (DT 3.7.3) keeps its 12 bytes.
 
 The eMMC hardware area is passed with every call, so nobody depends on which area the previous user selected; the class
@@ -2757,7 +2849,7 @@ that owns the device switches under its own lock (eMMC area).
 A devicetree without partitions (`KW_DT_NUM_PARTITIONS == 0`: a derivative that inherited `KW_CFG_STORAGE=1`) has no
 `kw_partitions[]`, no `kw_storage[]` and no `kw_storage_class[]`. `kw_storage.c` then compiles `kw_part_find()` as `return NULL`
 and every other function as `return KW_EINVAL` (nobody can hold a partition pointer; they must exist because
-the group `storage` exports them): no table is referenced and the image links.
+the group `storage` exports them): no table is referenced and the image links. `kw_storage_sync_all()` keeps its body there: a RAM disk or an eMMC without partitions is synced too.
 
 ### 4.9 SPMI core and model controller
 
@@ -2915,13 +3007,13 @@ static struct {                 /* 48 B */
     uint32_t cpt;               /* counts per tick = frequency / KW_CFG_TICK_HZ */
     uint32_t max_ticks;         /* 0x7FFFFFFF / cpt: longest distance programmed in one go */
     uint8_t  shift;             /* log2(cpt), or 0xFF: divide */
-    uint8_t  up;                /* set once by kw_systimer_start(), before any other core runs */
+    uint8_t  up;                /* set once by kw_systimer_start(), before any core schedules */
 } st = { .deadline = UINT64_MAX };
 
 static uint32_t to_ticks(uint32_t counts) { return st.shift != 0xFFu ? counts >> st.shift : counts / st.cpt; }
 
-void kw_systimer_start(void)                        /* ONCE: core 0, boot, interrupts masked, after kw_dev_init(0),
-                                                     * before kw_arch_start_secondaries() (R-AL-1) */
+void kw_systimer_start(void)                        /* ONCE: from kw_kernel_start() on core 0, boot, interrupts masked,
+                                                     * after kw_dev_init(0), before core 0 is online (R-AL-1, INT-02) */
     f = kw_dev_is_ready(DEV) ? kw_hwtimer_get_freq(DEV) : 0
     if (f < KW_CFG_TICK_HZ || f % KW_CFG_TICK_HZ != 0) kw_fatal_hook(5, NULL)      /* no device, or a rate the tick does
                                                      * not divide: the image cannot keep time; does not return */
@@ -2971,7 +3063,7 @@ cycles [E]; a SoC that cares chooses its prescaler so that `cpt` is a power of t
 one place and on one core. The first version started it lazily from whoever read the clock first; on several cores the
 first readers come at the same instant without the kernel lock (`kw_tick_isr()`, `kw_tick_get()`), and the second one
 would have reset `base`, `mark` and `deadline` behind the first one's alarm. Now `up`, `cpt`, `shift` are written once
-before a second core exists, and everything else only under `st.lock`. A missing or unsuitable device stops the boot
+before any core schedules (`kw_kernel_start()` calls the start before it marks core 0 online, and the other cores wait for that mark, AL 4.7; INT-02), and everything else only under `st.lock`. A missing or unsuitable device stops the boot
 with `kw_fatal_hook(5, NULL)` instead of leaving a system whose time stands still.
 
 `KW_CFG_TICK_FROM_SYSTIMER`: `kw_systimer_start()` makes the device call `kw_tick_isr()` `KW_CFG_TICK_HZ` times per second.
@@ -2981,9 +3073,13 @@ level, so the tick does not preempt the switch handler (kernel invariant I16).
 **Handler stack.** With `kw,system-timer` the kernel's time events (`kw_alarm_isr()`, or `kw_tick_isr()` with all timer
 callbacks) run INSIDE the handler of the timer device, two frames deeper (`xtimer_isr`, `systimer_cb` / `tick_cb`: about
 48 B [E]) than when SysTick starts them, and a more urgent device handler can nest on top. AL's budget of 512 B (232 B
-high-water mark, 184 B for device handlers) was measured with SysTick as the source and does not cover this.
-`timer_sys.c` therefore refuses to compile with `KW_CFG_HANDLER_STACK_SIZE < 640` [E: 512 + 2 frames + one more nesting
-level of 32 B, rounded up]; the number is replaced by the high-water mark the emulator measures (6.9, R-AL-4).
+high-water mark, 184 B for device handlers) was measured with SysTick as the source and does not cover this: an image with
+`kw,system-timer` needs 640 B [E: 512 + 2 frames + one more nesting level of 32 B, rounded up]; the number is replaced by the high-water mark the emulator measures (6.9, R-AL-4).
+
+**One rule for the handler stack** (INT-04), in ONE place, `drivers/core/kw_irq.c` (DT 4.2 has the text; `timer_sys.c` tests nothing any more). The 184 B are the budget of ONE priority level of device lines, because a
+handler of another level nests on top with its own 184 B and an exception frame. The generator counts the levels (`KW_DT_IRQ_DEV_LEVELS`, without the IPI and the lines of the system timer), and on Arm the
+build demands 512 B (640 with `kw,system-timer`) for one level and 216 B (288 with the FPU) for each further one. No design of the project needs two levels: the reference SoC gives every device line the same
+priority, and a chip or board that wants two states the larger stack in its options.
 
 ### 4.12 Delays
 
@@ -3032,7 +3128,11 @@ ignored; the driver restarts the watchdog on resume). `kw_wdt_service_stop()`: `
 
 Hand-over. An earlier stage may have armed the watchdog as its last step before the jump (boot contract). `probe` (=
 `xwdt_hw_init`) feeds a running watchdog and
-sets the devicetree time-out; `main()` starts the feeder before `kw_kernel_start()` or the application feeds; if
+sets the devicetree time-out, in `kw_dev_init(0)`, because every watchdog is an early device (DT 4.1.6; INT-03). A firmware whose loader may have armed the watchdog (`KW_BOOT_F_WDT`: a trial start, or a
+watchdog that runs from reset) calls `kw_wdt_service_start()` in `main()` between `kw_dev_init(0)` and `kw_kernel_start()`, or starts a thread there that feeds, because `kw_dev_init(1)` can last longer than the
+time-out: `spi_nor` may sleep 10 x `kw,erase-timeout-ms` on a chip that was reset in an erase, an eMMC attach may take `KW_CFG_EMMC_RETRIES + 1` sequences of several seconds. Those waits sleep, so on one core the
+feeder runs in between; the longest stretch in which a probe polls without sleeping is about 1 s (data time-out of the eMMC CMD8), so the feeder period plus 1 s must be below the time-out, or the feeder runs above
+the priority of the thread that calls `kw_dev_init(1)`. If
 `kw_wdt_status()` shows `KW_WDT_ST_RESET_CAUSE`, the information block says the same (its field). The model records an
 expiry instead of ending the test process (6.10).
 
@@ -3040,8 +3140,8 @@ expiry instead of ending the test process (6.10).
 
 | Class / driver | `suspend` | `resume` |
 |---|---|---|
-| `clk_reg` | none (consumers are suspended first and have released their clocks) | `clk_reg_hw_init()`: mux selections, then the gates of every clock with a count, parents first (critical clocks always have one). Dividers are NOT restored by `clk_reg`: the board hook runs again before the devices resume (R-DT-8) and a driver that set a rate sets it again in its `hw_init`; a rate set by a consumer that does not set it again is lost |
-| serial (`xuart`) | `kw_serial_port_stop()` (4.3), wait for `tx_idle` (100 ms), `CTRL = 0`, clock off. Bytes still in the transmit ring stay there. The console is `kw,always-on` on a board that prints while suspended | `hw_init`, then `kw_serial_port_resume()`: the settings in force, receive interrupt on if `users > 0`, transmit interrupt on if the ring holds bytes |
+| `clk_reg` | none (consumers are suspended first and have released their clocks) | `clk_reg_hw_init()`: mux selections, then the gates of every clock with a count, parents first (critical clocks always have one). Dividers are not restored by `clk_reg`: a driver that set a rate sets it again in its `hw_init`. Code that puts the chip into a state that loses the clock tree calls `kw_board_clock_init()` itself after the wake-up and before `kw_pm_resume()`; such a board has no always-on device on that tree (R-DT-8 withdrawn; INT-10) |
+| serial (`xuart`) | `kw_serial_port_stop()` (4.3), wait for `tx_idle` (100 ms), `CTRL = 0`, clock off. Bytes still in the transmit ring stay there. The console is `kw,always-on` on a board that prints while suspended | `hw_init`, then `kw_serial_port_resume()`: the settings in force, receive interrupt on with a receive ring or a callback (INT-07), transmit interrupt on if the ring holds bytes |
 | I2C (`xi2c`) | `kw_i2c_bus_has_target()` -> `KW_EBUSY`; `kw_i2c_bus_lock()`, `CTRL = 0`, clock off, unlock | `hw_init` with the speed in force (`d->bus.hz`); an owed STOP is forgotten, the engine starts idle |
 | SPI (`xspi`) | `kw_spi_bus_lock()`, `CTRL = 0`, clock off, unlock | `hw_init`, `kw_spi_cfg_forget()` |
 | `spi_nor` | take and release the bus lock (waits for a running program / erase). No deep power-down command (unverified) | `spi_nor_hw_init()` |
@@ -3050,8 +3150,8 @@ expiry instead of ending the test process (6.10).
 | watchdog (`xwdt`) | running: `xwdt_stop()`; if that fails `KW_EBUSY` (the node then needs `kw,always-on` and something must wake up to feed). Then: remember "was running", clock off | `hw_init` (clock on, the time-out in force), then `xwdt_start()` if it was running: no resume leaves the system without its watchdog |
 | `ramdev`, `xpmic` | none | none |
 
-`remove` of every bus controller: bus lock, stop the IP, clear its causes under the handler lock, clock off, unlock; a
-registered I2C target is dropped (`kw_i2c_bus_drop_target()`).
+`remove` of every bus controller: bus lock, stop the IP, clear its causes under the handler lock, clock off, unlock. It never meets a
+registered I2C target: that one holds a device reference, and an unbind refuses while `refs != 0`.
 
 ## 5. Configuration
 
@@ -3081,7 +3181,7 @@ written out, the rest as a table (same form). The options `KW_CFG_CLOCK_FILE SER
 | `KW_CFG_SPI_NOR_FAST_READ` | bool | 0 | 0Bh + one dummy byte for nodes with `m25p,fast-read`. Without the option such a node is refused (`KW_ENOTSUP` from `spi_nor_hw_init()`), so a board that sets the property sets the option in `KW_BOARD_CONFIG` | about 24 [E] |
 | `KW_CFG_SPI_NOR_ERASE_64K` | bool | 0 | D8h for aligned 64 KiB pieces of an erase, only on nodes with `kw,erase-64k` | about 48 [E] |
 | `KW_CFG_RAMDISK_BYTES` | int 2048..1048576 | 8192 | memory of each `kw,ramdisk` device (multiple of 512); used only when such a node is enabled | the value, in `.bss`, per device |
-| `KW_CFG_STORAGE` | bool | 0 | component `storage`: `kw_part_*`, `kw_blockdev_from_partition()`. On a devicetree without partitions only refusing stubs remain (4.8) | 604 / 548 [P] |
+| `KW_CFG_STORAGE` | bool | 0 | component `storage`: `kw_part_*`, `kw_blockdev_from_partition()`, `kw_storage_sync_all()`. On a devicetree without partitions only refusing stubs and `kw_storage_sync_all()` remain (4.8); without the option that one is an empty inline | 604 / 548 [P] |
 | `KW_CFG_TICK_FROM_SYSTIMER` | bool | 0 | the kernel tick comes from the device of `kw,system-timer` instead of the CPU's timer (one core, not tickless) | about 60 [E]; the system timer glue itself is compiled only when `kw,system-timer` exists: about 360 [E], 48 B RAM |
 | `KW_CFG_WDT_NOWAYOUT` | bool | 0 | `kw_wdt_stop()` returns `KW_EPERM`, for built-in code and for modules (thin-layers) | 0 |
 | `KW_CFG_WDT_SERVICE` | bool | 0 | feeder thread (3.12) | about 190 [E]; one thread object, one semaphore + the caller's stack |
@@ -3099,8 +3199,7 @@ timer device nobody would make the tick, so it is an error without the driver mo
 
 `#error` rules at the end of the block: `KW_CFG_SERIAL_RX_RING` / `_TX_RING` not 0 and not a power of two;
 `KW_CFG_RAMDISK_BYTES % 512 != 0`; `KW_CFG_TICK_FROM_SYSTIMER && (!KW_CFG_DRIVER_MODEL || KW_CFG_NUM_CORES > 1 ||
-KW_CFG_TICKLESS)`. One more stands in `drivers/timer/timer_sys.c`, where the devicetree is visible: `KW_DT_SYSTEM_TIMER`
-defined and `KW_CFG_HANDLER_STACK_SIZE < 640` (4.11).
+KW_CFG_TICKLESS)`. The rule on `KW_CFG_HANDLER_STACK_SIZE` stands in `drivers/core/kw_irq.c`, where the devicetree is visible (4.11, DT 4.2; INT-04).
 
 A class as a whole costs nothing on a board that enables no node of it (the generator selects class and driver sources).
 No option of this list is in a profile or a pin; host test sets pass what they need as `CONFIG`.
@@ -3161,6 +3260,9 @@ a `DATA` write while that clock is off is a violation.
 | `kw_console_write("hello\n", 6)` before the scheduler | model took exactly `68 65 6c 6c 6f 0a` (no CR added); no interrupt enabled |
 | polled read, ring 0: feed 5 bytes, `kw_serial_read(buf, 16, KW_NO_WAIT)` | returns 5; again `KW_EAGAIN`; with time-out 3 ticks and nothing fed `KW_ETIMEOUT` after >= 3 ticks |
 | ring 64: reader blocks `KW_FOREVER`, feed 1 byte | reader returns 1; `STATUS.RXNE` drained by the handler; the count of `rx_sem` never exceeds 1 |
+| ring 64: 20 bytes fed after the probe and before the first `kw_serial_read()`; ring 0, no callback; a callback installed and removed (INT-07) | the 20 bytes are read in order (`RXIE` set by the probe); `RXIE` clear; set while the callback is installed |
+| ring 64: a thread of a program blocks in `kw_serial_read(KW_FOREVER)` and is killed; then another thread reads (INT-07) | `RXIE` unchanged, `KW_EBUSY` never appears, the second reader gets every byte that is fed after the kill: nothing was left behind |
+| `kw_serial_configure()` and `kw_serial_flush()`, each from two threads at once, on a port that waits for its driver and on a port whose probe failed; ring 0 and ring 16 (INT-11) | `KW_ENODEV` every time, no register access, the mutex is never touched |
 | ring 64: feed 300 bytes in bursts of 16 while a reader copies | all 300 in order, `rx_dropped == 0`; with the reader stopped: 64 kept, `rx_dropped == 236` |
 | RX wake-up stress: ring 64, 2 simulated cores, one reader with `KW_FOREVER`, 10^6 bytes fed in bursts of 1 to 3 with the handler line delayed by 0..8 accesses; again with 2 readers | every byte is delivered exactly once and in order; no reader stays blocked while the ring holds a byte (a monitor thread checks every 10 ms of virtual time) |
 | model FIFO overflow (handler line held back by `kw_sim_at_access`) | `KW_UART_RX_OVERRUN` reported once, `rx_overruns == 1` |
@@ -3237,7 +3339,7 @@ without chip select, chip select changed while busy, mode changed while selected
 | hz above the clock / 2; hz 0; hz 0x80000000 and 0xFFFFFFFF; 16-bit words; cs 5 of 2 | highest possible rate used; `KW_EINVAL`; highest possible rate (no wrap-around); `KW_ENOTSUP`; `KW_ENOTSUP` |
 | model never finishes a byte at SCK 1 MHz; a healthy model at SCK 4 kHz | `KW_ETIMEOUT` after 100 us + two byte times per byte, chip select released; the slow transfer completes with `KW_OK` |
 | `kw_spi_lock()` across three transfers, second thread transfers | the second thread's transfer comes after the third |
-| `kw_spi_transfer_held()` (thin-layers) | without the lock `KW_EPERM`, no register access; under `kw_spi_lock()` as `kw_spi_transfer()`, with no lock round trip of its own; on a suspended bus `KW_ENODEV` |
+| `kw_spi_transfer_held()` (thin-layers) | without the lock `KW_EPERM`, no register access; under `kw_spi_lock()` as `kw_spi_transfer()`, with no lock round trip and no state read of its own; on a suspended bus `kw_spi_lock()` answers `KW_ENODEV` and the held call `KW_EPERM`; `kw_pm_suspend()` from another thread in the middle of a locked sequence: every transfer of the sequence is `KW_OK`, the suspend returns after the unlock |
 
 ### 6.5 Flash and SPI NOR (`spi_nor_model`: the existing chip model, moved; behaviour byte for byte as brief 7)
 
@@ -3295,6 +3397,7 @@ partition (index 7).
 | block_bytes 6000; a partition that starts at 1000; a partition larger than the model chip; block_bytes 8192 | `KW_EINVAL` x3; `KW_OK` with 16 blocks |
 | RAM disk partition | read / prog size 512, block 4096, erase is a no-op |
 | two file systems on two partitions of one chip, two threads | both pass their round trips (bus lock) |
+| `kw_storage_sync_all()` (INT-01): NOR + a block device of the test whose table has a counting `sync`; that device failed at its probe; its `sync` returns `KW_EIO` in front of a second one; NOR only; no storage device at all; `KW_CFG_STORAGE=0`; a devicetree without partitions | `KW_OK`, one sync, no command to the NOR; `KW_OK`, no call; `KW_EIO` and the second device is synced all the same; `KW_OK`; `KW_OK`; links and returns `KW_OK`; the block device is synced. The rows with an eMMC are C14 of emmc.md 6.5 |
 | every function on every storage class of the image (thin-layers) | the branch reaches the right class; one indirect jump per call; an image without class `mmc` holds no reference to `kw_emmc_*` |
 
 ### 6.8 SPMI (`spmi_bus_model` + `xspmi_model`)
@@ -3341,9 +3444,10 @@ interrupt level. Injection: start value of the counter (`param[0]`, e.g. 0xFFFFF
 | `kw_systimer_alarm_set(t)` for t = now + 5, now, now - 3, all ones | `kw_alarm_isr()` once at tick now + 5; at once; at once; never |
 | kernel suite `c01t c04t` with the tickless clock on `xtimer` (R-AL-3: the sim port maps `kw_arch_clock_ticks` / `_alarm_set` to `kw_systimer_*` in this set) | every existing tickless check passes |
 | `kw_systimer_start()` with the timer device failed; with a clock that is no multiple of `TICK_HZ`; under `KW_CFG_TICK_FROM_SYSTIMER` with a driver without `set_periodic` | `kw_fatal_hook(5, NULL)` each (hook replaced by the test). Before the start `kw_systimer_ticks()` is 0 and an alarm set early is kept and fires after the start |
+| place of the start (INT-02): 1 and 2 cores, tickless, the secondary core released before `kw_kernel_start()`; `main()` without `kw_dev_init(0)` | `kw_systimer_start()` runs once, on core 0, while `kw_cores_online()` is 0, and time runs on both cores; `kw_fatal_hook(5, NULL)` |
 | 4 simulated cores read `kw_systimer_ticks()` and set alarms from their first instruction on | time never steps back; no alarm is lost: each fires within one tick of its time, none waits for a guard hop |
 | `kw_hwtimer_us_to_counts()`: 1 MHz x 1 s; 32,768 Hz x 1,000,000 us; 32,768 Hz x 1 us; 3 MHz x 0xFFFFFFFF us; 999,999 Hz x 999,999 us | 1,000,000; 32,768; 1 (rounded up); 0x7FFFFFFF (saturated); 999,999 (exact value 999,998.000001); equal to 64-bit arithmetic for 10^6 random pairs |
-| emulator, Cortex-M0, system timer as the tickless clock: handler stack high-water mark | at least 64 B below `KW_CFG_HANDLER_STACK_SIZE`; the measured mark replaces the estimate of 4.11 (R-AL-4) |
+| emulator, Cortex-M0, system timer as the tickless clock: handler stack high-water mark | at least 64 B below `KW_CFG_HANDLER_STACK_SIZE`; the measured mark replaces the 640 of the rule in `kw_irq.c` (4.11, R-AL-4) |
 | `KW_CFG_TICK_FROM_SYSTIMER` (c01) | `kw_tick_isr()` called 1000 times per virtual second; kernel suite `c01` passes on it |
 
 `systick_model` (registers and bits of brief 2.8 [V]: `CSR` ENABLE / TICKINT / CLKSOURCE / COUNTFLAG with clear-on-read,
@@ -3364,6 +3468,8 @@ State: 3.16; counts down in virtual time while `EN`; at 0: `expired++`, `CAUSE.W
 | start, feed every 4 s for 20 s, then stop feeding | no expiry while fed; `time_left` falls; exactly one expiry 5 s after the last feed |
 | stop on a stoppable / non-stoppable instance | `KW_OK`, no expiry later / `KW_ENOTSUP`, still running, 0 violations beyond the documented one |
 | running at boot with 2000 ms: probe | not stopped, `LOAD` reprogrammed, fed (count back to the new time-out); `status` = RUNNING |
+| the watchdog is an early device (INT-03): running at boot with 2000 ms, `timeout-sec = <2>`, NOR model busy for 5 s at its detection in `kw_dev_init(1)`, one core; with `kw_wdt_service_start(.., 500, ..)` in `main()` between `kw_dev_init(0)` and `kw_kernel_start()`; without it | no expiry, the NOR is ready; one expiry (negative control) |
+| `kw_wdt_service_start()` before `kw_dev_init(0)`, and on a watchdog that waits for a loadable driver | `KW_ENODEV` |
 | reboot after an expiry | `status` has RESET_CAUSE |
 | feed from a handler | `KW_OK` |
 | service: period 1 s, priority lowest; then a higher-priority thread spins for 6 s | no expiry in 30 s of normal run; expiry while the spinner runs (the service proves scheduling); `kw_wdt_service_stop()` returns only after the thread has ended (the test overwrites the stack at once) |
@@ -3375,8 +3481,8 @@ State: 3.16; counts down in virtual time while `EN`; at 0: `expired++`, `CAUSE.W
 ### 6.11 Headers, options, cross-compilation, modules
 
 - Headers: every header of section 3 is compiled alone (a translation unit that includes nothing else) by
-  arm-none-eabi-gcc and by the host compiler, with the warning flags of the tree; `kw/console.h`, `kw/board_clock.h` and
-  `kw/spinor.h` also with `KW_CFG_DRIVER_MODEL=0`. Two more units include `kw/console.h` as the first and as the last header
+  arm-none-eabi-gcc and by the host compiler, with the warning flags of the tree; `kw/console.h`, `kw/board_clock.h`,
+  `kw/spinor.h` and `kw/storage.h` (a unit that calls `kw_storage_sync_all()`; INT-01) also with `KW_CFG_DRIVER_MODEL=0`. Two more units include `kw/console.h` as the first and as the last header
   and call `kw_console_puts()`: both objects must hold the undefined symbol (the call may not be compiled away).
 - Option layers: a firmware of `ref_m0` with `KW_CFG_DRIVER_MODEL=0` is built once more with `KW_CFG_POSIX=1`,
   `KW_CFG_WDT_SERVICE`, `KW_CFG_I2C_TARGET` and both ring sizes set in `KW_BOARD_CONFIG`: it
@@ -3394,6 +3500,8 @@ State: 3.16; counts down in virtual time while `EN`; at 0: `expired++`, `CAUSE.W
   `KW_CFG_SERIAL_RX_RING=64`, loads into a firmware with ring 128 and with `KW_CFG_I2C_TARGET=1`
   (its keys do not cover the bus structures); a DRIVER module `xuart` built against ring 64 is refused by the firmware
   with ring 128, one built with ring 0 by the firmware with ring 64.
+- Clock of a module (INT-07): a program that calls `kw_clk_enable()` is refused at build time by `kwmod.py check` in an image without `KW_CFG_DRIVER_MODULES` (group `clock` has `kw_clkdev_get_rate` only); a driver module that
+  calls it loads into one with the option, and after its unload the count of its clock is back.
 - Timer alarm of a module (thin-layers): `kw_hwtimer_set_alarm()` without `kw_dev_get()` `KW_EPERM`; with it the alarm runs; unloading the module cancels it, and the device's reference count is back at 0.
 - Paths (thin-layers.md 10): each package adds its rows to `tests/emu/paths/budgets.tsv`.
 
@@ -3442,8 +3550,8 @@ configuration + 4 B RAM (thin-layers). In an image with modules each exported on
 | Piece | M0 / M3 | RAM |
 |---|---|---|
 | `clk_reg` (enable 184, disable 144, get_rate 140, set_rate 204, hw_init 150, helpers 200) | 1,022 / 1,014 [P] + about 60 [E] (chains of critical clocks, floor, checks at probe) | 4 + 1 per clock row (`CLK_REG_CLOCKS_MAX`); rodata 18 per clock |
-| serial core: polled read / write, start / stop, port init / resume / stop, callback, flush, configure | about 420 [E] | 64 per port (32 of it the mutex of a waiting writer; thin-layers) |
-| + receive ring / + transmit ring | about 300 / about 240 [E] | + 48 + ring / + 48 + ring per port (`kw_sem_t` 32 after F4, `kw_ring_t` 16) |
+| serial core: polled read / write, port init / resume / stop, callback, flush, configure | about 300 [E] (INT-07: 420 with the count of users and the mutex) | 32 per port [meas] |
+| + receive ring / + transmit ring | about 300 / about 290 [E] | + 48 + ring / + 80 + ring per port [meas] (32 of the 80: the mutex of a waiting writer; `kw_sem_t` 32, `kw_ring_t` 16) |
 | console (`kw_console_*`) | about 100 [E] | 0 |
 | `xuart` (model): configure 220 / 200 [meas-f], hw_init 58, fifo_fill and fifo_read (not measured; the two poll functions were 22 each), handler, interrupt operations, suspend / resume, table | about 480 [E] | 0 beyond the port |
 | I2C core: transfer + write / read / write_read | 264 / 252 [P] + about 30 [E] | 44 per bus |
@@ -3456,6 +3564,7 @@ configuration + 4 B RAM (thin-layers). In an image with modules each exported on
 | `spinor_cb.c` (legacy API; linked only where `kw_spinor_init()` is called) | about 730 [E] | in `kw_spinor_t` (60, unchanged) |
 | flash core / block core + `ramdev` (thin-layers: no storage tables) | 0 / about 110 [E], without the real copies | `KW_CFG_RAMDISK_BYTES` per RAM disk |
 | partition layer (`KW_CFG_STORAGE`) | 604 / 548 [P] | 44 per mounted partition |
+| `kw_storage_sync_all()` (INT-01) | 92 / 96 [meas] with classes block and mmc, 4 without both | |
 | SPMI core: read, write, update, command | 462 / 440 [P] + about 20 [E] | 32 per bus |
 | + the seven exact-command calls (linked only when called or exported) | about 200 [E] | |
 | `xspmi` (model; with the handler lock and abort) | about 330 [E] | 16 beyond the bus (48 B in all; the binding reserves 16 words = 64 B for a module-loaded driver, so a larger `kw_mutex_t` still fits) |
@@ -3463,8 +3572,25 @@ configuration + 4 B RAM (thin-layers). In an image with modules each exported on
 | system timer glue (only with `kw,system-timer`) | about 360 [E] | 48 |
 | `xwdt` (model) / feeder service | about 200 / about 190 [E] | 8 / thread object + semaphore + the caller's stack |
 
-A firmware with clock controller, console with a 64-byte receive ring, I2C, SPI + NOR, partitions and a watchdog: about 6.0 KB of code and about 400 B of RAM on M0 [P + E], 5.2 % of the 114,688-byte budget; with SPMI, timer,
+A firmware with clock controller, console with a 64-byte receive ring, I2C, SPI + NOR, partitions and a watchdog: about 5.9 KB of code and about 370 B of RAM on M0 [P + E], 5.2 % of the 114,688-byte budget; with SPMI, timer,
 system timer, target mode and both rings about 8 KB (thin-layers: no file operations). The research target was 30,000 for all drivers.
+
+**The areas added up** (INT-15; sum of the numbers of all documents, [E] unless marked, Cortex-M3, one core), for an image with kernel, shell, console, NOR, eMMC, file system, loader, POSIX and update:
+
+| Part | Code + rodata | | Part | Data RAM |
+|---|---|---|---|---|
+| kernel, shell, littlefs, loader (`modhost` as measured by modules-symbols, [C]) | 36.5 KB | | static data | 3 KB |
+| driver core and tables | 3.2 KB | | drivers | 0.8 KB |
+| clock, console with a 64-byte ring, I2C, SPI + NOR, partitions, watchdog; timer and system timer | 6.0 + 0.7 KB | | file system: 1.3 KB per mount, 616 B per open file, because the eMMC forces the 512-byte cache on every mount (two mounts, four files) | 5.1 KB |
+| eMMC with one host (cache, reliable write, notification + 0.45) | 5.2 KB | | update | 1.6 KB |
+| POSIX tier 1 with files | 3.1 KB | | handler stacks, 640 B per core | 0.6 KB |
+| update | 3.3 KB | | threads: 900 B above `kw_dev_init(1)` for the first one, about 2.6 KB for each one with file I/O on the eMMC, shell 3 KB | about 9 KB |
+| flash by physical address with protection, quad and security registers (`nor-user.md` replaces this number) | 3 to 4 KB | | | |
+| export table and real copies of the class groups | 1.5 KB | | | |
+| **sum** | **63 to 66 KB = 55 to 58 % of 114,688 B**; Cortex-M0 about 2 KB more | | **sum** | **about 20 KB = 30 % of 65,472 B**; about 45 KB stay for the module arena |
+
+It fits. Three things move it: `EXPORTS ALL` (+ 8 to + 14 KB on `modhost`, tree-build 7.1), the 2.6 KB of stack per thread with eMMC file I/O, and every option together (isolation 2.9, DMA with a PL080 2.5, SPMI 0.8,
+field profile 4.6: about 91 KB of code). The gate is the image `samples/product` (package W11).
 
 **Modules.** A driver module carries its driver (for example `xspmi` about 330 + 64 object) and imports the core through the
 two groups of its class: 8 B of export table per exported symbol in the firmware (I2C: 18 symbols = 144 B when both groups are
@@ -3502,9 +3628,9 @@ part of the image; thin-layers).
 - **R-DT-7 (host platforms).** `tests/harness/kw_stub_kernel` gains `kw_thread_sleep()` (virtual time passes tick by tick,
   as for a blocked thread): `kw_drv_sleep()` needs it. Nothing else is added: suites that need semaphores, rings or threads
   run on the kernel simulation (6.0).
-- **R-DT-8 (power management).** The resume path calls `kw_board_clock_init()` before it resumes the first device, because
-  a resume must assume that the clock registers are lost (section 10 item 12). `clk_reg` then restores mux selections and
-  gates; every driver programs its own dividers again in its `hw_init` (4.14).
+- **R-DT-8: withdrawn (INT-10).** It asked `kw_pm_resume()` to call `kw_board_clock_init()`. That cannot be right: the system timer must be `kw,always-on` (R-DT-4), by invariant I5 of DT 4.2 its clock
+  controller stays on with it, so `kw_pm_suspend()` never loses the clock tree, and a hook that switches the source would change the rate under a running time base and console (`cpt` of 4.11 is computed once). Code that puts the
+  chip into a state that does lose the tree calls the hook itself (4.14). `clk_reg` restores mux selections and gates; every driver programs its own dividers again in its `hw_init`.
 - **R-DT-9 (firmware without the driver model; follows from the order of the owner).** With `KW_CFG_DRIVER_MODEL=0` the
   generator still writes `devicetree_generated.h` (facts, partition constants, no device object) and selects no driver and
   no class source. `kw/drv_os.h` has one form: `kw_drv_udelay()`, `kw_drv_can_block()` and `kw_drv_sleep()` work on the kernel
@@ -3513,21 +3639,31 @@ part of the image; thin-layers).
   there.
 - **R-AL-1 (`arch/arm`, kernel start).** (a) A feature macro `KW_SOC_HAS_SYSTICK` (default 1) and the option
   `KW_CFG_TICK_FROM_SYSTIMER`: when the option is 1 the port neither programs nor stops SysTick; `KW_SOC_HAS_SYSTICK == 0`
-  without the option is an `#error` in an image with the kernel port. (b) ONE call: on core 0, after `kw_dev_init(0)` and
-  before `kw_arch_start_secondaries()`, the start code calls `kw_soc_clock_start()` if `kw_soc.h` defines it; the recipe of
-  3.5 maps it to `kw_systimer_start()`, which starts the shared clock or the tick. Four `#if`. Why: SysTick is optional on
+  without the option is an `#error` in an image with the kernel port. (b) ONE call (place corrected: INT-02), in `kw_kernel_start()` of the kernel, after a core other than 0 has waited for core 0 and before
+  `kw_lock()`, that is before core 0 is marked online and before `kw_arch_start()` programs the tick of the core:
+
+  ```c
+  #if defined(kw_soc_clock_start) && (KW_CFG_TICKLESS || KW_CFG_TICK_FROM_SYSTIMER)
+      if (kw_arch_core_id() == 0u)
+          kw_soc_clock_start();       /* kw_soc.h maps it to kw_systimer_start() (3.5) */
+  #endif
+  ```
+
+  Not in `kw_arch_start()`, where SysTick is programmed: core 0 is online by then and the others may already read the clock. Not in `main()`: `kw_dev_init(0)` and `kw_arch_start_secondaries()` are calls of the application, and no
+  code of the architecture runs between them. The test of the two options lets a board without `/chosen/kw,system-timer` link on a SoC whose `kw_soc.h` has the recipe. `kw_dev_init(0)` before `kw_kernel_start()` is therefore
+  mandatory on a board with a system timer (DT 3.7.2). Compiled in the kernel of today for Cortex-M0 and the host, 1 and 2 cores [T]. Four `#if`. Why: SysTick is optional on
   ARMv6-M [V] and a derived chip without it must still tick (FRAME 8a); a time base that the first reader starts lazily is
   a race on several cores (4.11). Everything else of AL D24 stays.
 - **R-AL-2 (emulator).** `scripts/kwemu` maps one `systick_model` object per core at 0xE000E010 (or keeps its own SysTick
   and this area's model is used on the host only): to be agreed with the owner of the emulator.
 - **R-AL-3 (`arch/sim`).** `kw_arch_clock_ticks()`, `kw_arch_alarm_set()` and `kw_arch_clock_skip()` are functions of
   `kw_arch_sim.c`. For the tickless row of 6.9 the sim port needs a compile option (proposal `KW_SIM_CLOCK_FROM_SOC`) that
-  maps the first two to `kw_soc_clock_ticks()` / `kw_soc_alarm_set()` as `arch/arm` does and makes the call of R-AL-1 (b).
+  maps the first two to `kw_soc_clock_ticks()` / `kw_soc_alarm_set()` as `arch/arm` does; the call of R-AL-1 (b) is made by `kw_kernel_start()` there too, once `kw_soc.h` of the simulation defines `kw_soc_clock_start` with that option.
   Without it that row is dropped and the system timer is proven by the timer suite and the emulator only.
 - **R-AL-4 (handler stack).** AL's budget (high-water mark 232 B with time events that SysTick starts, 184 B left for
-  device handlers) does not cover time events that start inside a device handler. With `/chosen/kw,system-timer`,
-  `timer_sys.c` demands `KW_CFG_HANDLER_STACK_SIZE >= 640` by `#error` (4.11) [E]; AL confirms or corrects the number with
-  the emulator measurement of 6.9.
+  device handlers) does not cover time events that start inside a device handler. With `/chosen/kw,system-timer`
+  the rule of `drivers/core/kw_irq.c` starts from 640 B instead of 512 (4.11) [E]; AL confirms or corrects the number with
+  the emulator measurement of 6.9. The 184 B are per priority level of device lines (INT-04).
 
 **Requires (no change to a design, but a decision or a symbol of the other area).**
 
@@ -3538,16 +3674,16 @@ part of the image; thin-layers).
 - **R-MS-1 (modules / kernel).** A thread must not be aborted while it holds a driver mutex (bus lock, serial write lock):
   unload must stop threads only at points where they hold none, or the kernel must release the mutexes of an aborted
   thread. Otherwise an unloaded program can leave a bus locked for good (brief 6.13).
-- **R-PX-1: void (thin-layers).** No descriptor of a device exists; a read with a time-out is `kw_serial_read()`. What the POSIX console needs from the serial class: `kw_serial_start() _stop() _read() _write()`.
+- **R-PX-1: void (thin-layers).** No descriptor of a device exists; a read with a time-out is `kw_serial_read()`. What the POSIX console needs from the serial class: `kw_serial_read() _write()` (INT-07: no start, no stop).
 - **R-PX-2 (POSIX).** Policy for descriptor 0 when the shell and a program both read the console.
 - **R-EM-1 (eMMC; thin-layers: no table, the arm of 4.8 calls `kw_emmc_*()`).** Unit 512, the hardware area chosen per call
   under the eMMC lock (never left selected across a hand-over), `erase_units` 0 or its erase group; the choice between a
   512-byte littlefs cache and a bouncing adapter (brief 6.5).
-- **R-BT-1 (boot contract; data only, no code of a boot loader).** The information block tells the firmware (a) whether an
-  earlier stage has set the clocks. "Set" means: exactly the state that the firmware's devicetree describes (D9). If not,
-  `kw_soc_early_init()` calls `kw_board_clock_init()` (an empty inline on a board without the hook). (b) The reset cause,
+- **R-BT-1 (boot contract; data only, no code of a boot loader).** (a) `kw_soc_early_init()` calls `kw_board_clock_init()` at every start of a firmware whose board has the hook, whatever the information
+  block says (D9; `shared.md` 21, 10:50 A.3; INT-10). `clk_hz` and flag 5 of the block are read only on a board without the hook: a rate other than `KW_CFG_CPU_HZ` is fatal there (`kw_boot_clock_ready()`,
+  boot-firmware F18). The information block tells the firmware (b) the reset cause,
   if an earlier stage read and cleared it; else `kw_wdt_status()` shows it. Whether the watchdog runs is read from the
-  hardware (D27). Both cases of (a) are tested by the start tests of kw-rtos with their stub that writes the block
+  hardware (D27). (a) is tested by the start tests of kw-rtos (the hook started from the reset state and from a foreign tree; a board without the hook) with their stub that writes the block
   (`SEPARATION.md` 3).
 - **R-FS-1 (file system).** `kw_fs.c` keeps only the littlefs glue; mounts on partitions go through
   `kw_blockdev_from_partition()`; a cache that is no multiple of `read_size` is refused by `kw_fs_mount()`.
@@ -3571,14 +3707,15 @@ all existing suites pass after every merge. W0 holds only what compiles alone.
 | **W3 I2C** | `kw/drivers/i2c.h`, `drivers/i2c/*`, `drivers/none/xpmic.c`, bindings, `xi2c_model.*`, `i2c_regdev_model.*`, `tests/drivers/i2c/*`. Shared hunks: line `i2c`, nodes | W0 |
 | **W4 SPI** | `kw/drivers/spi.h`, `drivers/spi/*`, `xspi.json`, `xspi_model.*`, `tests/drivers/spi/*`. Shared hunks: line `spi`, nodes | W0 |
 | **W5 flash + NOR** | `kw/drivers/flash.h`, `kw/spinor.h`, `drivers/flash/*`, `spi_nor.json`, move of the chip model to `tests/models/spi_nor_model.*`, `tests/drivers/flash/*`; in ONE commit: the SPI NOR code leaves `kw_fs.c` / `kw_fs.h`, `test_fs.c` includes the moved model, and `spinor_cb.c` enters the component `fs` (hunk of `subsys/fs/CMakeLists.txt`), so `kw_spinor_init()` is defined exactly once at every commit. Shared hunks: line `flash`, NOR node | merged after W4 (the work can start against W4's header) |
-| **W6 block + partitions** | `kw/drivers/block.h`, `kw/storage.h`, `drivers/block/block_core.c`, `ramdev.*`, `ramdev.json`, `subsys/storage/*`, `tests/drivers/block/*`, `tests/subsys/storage/*`. Shared hunks: line `block`, component `storage` in `subsys/CMakeLists.txt`, RAM disk node | W0 (R-DT-2); merged after W5 (NOR cases) |
+| **W6 block + partitions** | `kw/drivers/block.h`, `kw/storage.h` with `kw_storage_sync_all()` (3.10, 4.8: `kw_boot_reset()` of the boot area needs it; INT-01), `drivers/block/block_core.c`, `ramdev.*`, `ramdev.json`, `subsys/storage/*`, `tests/drivers/block/*`, `tests/subsys/storage/*`. Shared hunks: line `block`, component `storage` in `subsys/CMakeLists.txt`, RAM disk node | W0 (R-DT-2); merged after W5 (NOR cases) |
 | **W7 SPMI** | `kw/drivers/spmi.h`, `drivers/spmi/*`, `xspmi.json`, `spmi_bus_model.*`, `xspmi_model.*`, `tests/drivers/spmi/*`. Shared hunks: line `spmi`, nodes | W0 |
-| **W8 timer** | `kw/drivers/timer.h`, `kw/systimer.h`, `drivers/timer/*`, `xtimer.json`, `arm_systick.json`, `riscv_clint.json`, `xtimer_model.*`, `systick_model.*`, `clint_model.*`, `tests/drivers/timer/*`; R-AL-1, R-AL-3, R-AL-4 with the AL owner. Shared hunks: line `timer`, nodes | W0, F4 |
-| **W9 watchdog** | `kw/drivers/watchdog.h`, `drivers/watchdog/*`, `xwdt.json`, `xwdt_model.*`, `tests/drivers/watchdog/*`. Shared hunks: line `watchdog`, nodes | W0 |
+| **W8 timer** | `kw/drivers/timer.h`, `kw/systimer.h`, `drivers/timer/*`, `xtimer.json`, `arm_systick.json`, `riscv_clint.json`, `xtimer_model.*`, `systick_model.*`, `clint_model.*`, `tests/drivers/timer/*`; R-AL-1 (with its lines in `kernel/kw_kernel.c`), R-AL-3, R-AL-4 with the AL owner. Shared hunks: line `timer`, nodes | W0, F4 |
+| **W9 watchdog** | `kw/drivers/watchdog.h`, `drivers/watchdog/*`, `xwdt.json`, `xwdt_model.*`, `tests/drivers/watchdog/*`. Shared hunks: line `watchdog`, nodes | W0; the row of 6.10 with the busy NOR after W5 and the early set of DT 4.1.6 |
 | **W10 cross-cutting proof** | `tests/drivers/derived/*`, `tests/drivers/headers/*`, the header and option-layer builds of 6.11, size table in `doc/` | W1 to W9 |
+| **W11 product image** (INT-15) | `samples/product` for the placeholder SoC as Cortex-M3 and Cortex-M0: kernel, shell, console with a 64-byte ring, `clk_reg`, SPI + NOR with partitions, eMMC with the DW host and littlefs on its `fs` partition, loader, POSIX tier 1 with 4 files, update, watchdog with feeder (started as 4.13 says), `EXPORTS_FOR` two sample programs. Lines `product` in `budgets.conf` of the two boards until the first measurement: `load=72000 ram=22000` (M3), `load=75000 ram=22000` (M0), without the module arena, which is the unused rest; then the measured value + 3 % as for every image. `doc/BUILD.md`: `EXPORTS ALL` is for development images on a chip with 128 KB of code RAM | W1 to W9; emmc E3, E4; TL5; POSIX tier 1; the loader half of F6; boot-firmware W3 |
 
 Order: W0 first. W1, W2, W3, W4, W7, W8 and W9 are then worked on in parallel: their own files are disjoint and their
-shared hunks are separate lines, merged one package at a time. W5 is merged after W4, W6 after W5, W10 last. Files that
+shared hunks are separate lines, merged one package at a time. W5 is merged after W4, W6 after W5, W10 after all of them; W11 waits for packages of other areas and blocks none. Files that
 only the integrator commits: `dts/bindings/classes.json`, `include/kw/kw_config.h`, `subsys/fs/CMakeLists.txt`,
 `subsys/CMakeLists.txt`, the placeholder SoC files, `boards/sim/board.dts`, the pinned generator outputs,
 `tests/check-inventory.*` (no CHECK is removed; new ones are added by each package). `include/kw/kw_fs.h` and
@@ -3599,7 +3736,7 @@ Each with the default this design uses until the owner answers.
    register fields enough, or does the chip need update bits, tables, fractional dividers, PLL sequences? Default: the
    generic description + the board hook; anything else is a SoC driver behind the same `{device, id}` references.
 3. **Clocks when the firmware starts.** Does an earlier stage set oscillators, PLLs and dividers, or the firmware? Default:
-   either; the information block says which, and the board hook does the work when nobody did (R-BT-1).
+   the firmware, always, when its board has the clock hook; without the hook it runs on what it finds (R-BT-1; INT-10).
 4. **NOR part.** Type, capacity, longest page program and 4 KiB erase time, highest SCK for opcode 03h, number of dummy
    cycles of 0Bh (this design sends one dummy byte [M]), whether D8h erases exactly 64 KiB (it is sent only for a node
    with `kw,erase-64k`), support and recovery time of 66h / 99h, does 9Fh or 05h answer while the chip is busy, block
@@ -3630,7 +3767,7 @@ Each with the default this design uses until the owner answers.
     (10 s when absent); feeding by the application.
 12. **Suspend.** Which devices stay on (`kw,always-on`): console, watchdog, system timer? Default: none marked; a
     non-stoppable watchdog refuses suspend. Does the chip lose the registers of the clock controller and of the peripherals
-    in its sleep state? Default: yes is assumed everywhere (every resume reprograms; R-DT-8).
+    in its sleep state? Default: every device resume reprograms its own registers; `kw_pm_suspend()` itself never loses the clock tree, and code that enters a deeper state calls the clock hook after the wake-up (4.14; INT-10).
 13. Settled (11:24): no `/dev` nodes. Settled (13:25, N4): serial writes of two threads longer than 16 bytes may mix; the comment of `kw_serial_write()` (3.3) says so.
 14. **RAM disk.** Needed in a product? Default: test and sample device only, 8 KiB.
 15. **Reset state of a NOR left in a special mode** by the previous run (4-byte mode, continuous read): this design never

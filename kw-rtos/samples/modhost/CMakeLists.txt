@@ -13,7 +13,7 @@ endif()
 # images. The handler stack and the delay of kw_arm_boot.c come along.
 kw_component(modhost_app SOURCES main.c ${KW_ROOT}/arch/arm/kw_arm_boot.c)
 kw_add_objects(modhost
-  COMPONENTS kernel fw work fs littlefs module shell arch_kernel arch_common modhost_app
+  COMPONENTS kernel fw work fs littlefs module shell fmt arch_kernel arch_common modhost_app
   PIN        ${KW_PINS_ONE_CORE}
   DTS        none)
 foreach(key OBJECTS TARGETS FLAGS INCLUDES)

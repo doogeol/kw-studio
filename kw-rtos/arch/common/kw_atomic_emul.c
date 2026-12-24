@@ -74,3 +74,11 @@ uint32_t kw_atomic_cas_val(kw_atomic_t *a, uint32_t expect, uint32_t desired)
 #if KW_CFG_MODULES
 uint32_t kw_atomic_load(const kw_atomic_t *a) { return kw_atomic_get(a); }
 #endif
+
+/* ---- exports for loadable modules ------------------------------------------------------------------ */
+#include "kw/kw_export.h"
+#if KW_CFG_MODULES
+KW_EXPORT(kernel, kw_atomic_load);
+KW_EXPORT(kernel, kw_atomic_rmw);
+KW_EXPORT(kernel, kw_atomic_cas_val);
+#endif

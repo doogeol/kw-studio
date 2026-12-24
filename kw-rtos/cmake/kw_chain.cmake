@@ -13,10 +13,14 @@ endforeach()
 
 # Every variable that the two files may set. A derivative with a misspelt one would silently get the value of its base,
 # so another name that begins with KW_ is an error (kw_chain_check).
-set(KW_SOC_VARIABLES   KW_SOC_BASE KW_SOC_CONFIG)
+# KW_BOARD_BOOT_*: the identity in the header of an image file (kw_boot_image() in cmake/kw_image.cmake).
+set(KW_SOC_VARIABLES   KW_SOC_BASE KW_SOC_CONFIG KW_BOARD_BOOT_CHIP_ID)
+# KW_RUNNER_*: command lines for "kw run|flash|debug|console"; only scripts/kw reads them (doc/BUILD.md).
+# KW_BOARD_SAME_IDENTITY <base>: a silicon revision that has the identity numbers of its base on purpose.
 # KW_BOARD_NOT_IN_ALL, a reason: "all boards" of scripts/kwbuild.py leaves the board out; only that script reads it.
 set(KW_BOARD_VARIABLES KW_BOARD_BASE KW_SOC KW_CPU_DEFAULT KW_CPU_CHOICES KW_BOARD_CONFIG KW_BOARD_SKIP_IMAGES
-                       KW_BOARD_NOT_IN_ALL)
+                       KW_BOARD_NOT_IN_ALL KW_BOARD_BOOT_BOARD_ID KW_BOARD_BOOT_ALSO KW_BOARD_SAME_IDENTITY
+                       KW_RUNNER_RUN KW_RUNNER_FLASH KW_RUNNER_DEBUG KW_RUNNER_CONSOLE)
 
 # kw_find_dir(<soc|board> <name> <out-dir> <who>): the directory with <name>/<kind>.cmake.
 function(kw_find_dir kind name out who)
@@ -161,6 +165,20 @@ function(kw_boards_of_soc soc out)
     endforeach()
   endforeach()
   set(${out} ${boards} PARENT_SCOPE)
+endfunction()
+
+# kw_chain_origin(<SOC|BOARD> <variable> <out>): the soc.cmake or board.cmake of the chain that decides the variable.
+function(kw_chain_origin KIND variable out)
+  string(TOLOWER ${KIND} kind)
+  foreach(dir ${KW_${KIND}_DIRS})
+    file(STRINGS ${dir}/${kind}.cmake lines REGEX "^[ \t]*set[(][ \t]*${variable}[ \t)]")
+    if(lines)
+      kw_short_path(${dir}/${kind}.cmake dir)
+      set(${out} ${dir} PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+  set(${out} "?" PARENT_SCOPE)
 endfunction()
 
 # kw_short_path(<path> <out>): relative to this tree when it is inside.

@@ -9,7 +9,8 @@
 > (`dev->api->op`); the common open, close, read, write and ioctl of devices are gone. `thin-layers.md` wins over this document; its section 12 is
 > carried in here and every changed place is marked "(thin-layers)". REV, EXP and CHK still hold the form before this order: where a
 > marked place and REV differ, the marked place is what gets built. Numbers with [E] at a marked place are computed, not measured.
-> Places marked "(13:25)" carry the decisions of `decisions/shared.md` 21, entry 13:25, which win over `thin-layers.md`.
+> Places marked "(13:25)" carry the decisions of `decisions/shared.md` 21, entry 13:25, which win over `thin-layers.md`. Places marked "(INT-n)" carry the
+> corrections of the integration review of 2026-12-24 (drivers and storage); they win over older text.
 
 Area `dt-driver-model`. Binding inputs: `decisions/shared.md` and `decisions/dt-driver-model.md`, both as amended by the design review of
 2026-12-24 (1.2, 1.3), and `FRAME.md` 8a (derived chips and boards: 3.17). Paths are relative to
@@ -113,7 +114,7 @@ device when a node has the property.
 **D15. Loadable drivers are checked at the door, bound device by device, unbound all or nothing.** The firmware's binding
 reserves the module's data words, so one source is built in or loaded; a module drives only hardware the firmware's
 devicetree describes. Rejected: undo of a partial bind (a device that was ready may already be in use). Cost: 628 / 624 B code
-with `KW_CFG_DRIVER_MODULES`; per waiting device 20 B data + 20 B load image + 12 B rodata, and 56 B once for `kw_api_none` (thin-layers); its reserved data is aligned to 8 B.
+with `KW_CFG_DRIVER_MODULES` (default 0: INT); per waiting device 20 B data + 20 B load image + 12 B rodata, and 72 B once for `kw_api_none` (thin-layers; INT-13); its reserved data is aligned to 8 B.
 
 **D16. A class = typed const ops table, mandatory operations first, thin functions (`KW_THIN`) of one jump `dev->api->op`, one core source with
 `kw_<class>_driver_register()`** (thin-layers: 3.12). There is one binding, the table of the device; no class is bound at build time. Class numbers and counts live in `dts/bindings/classes.json`. Rejected: a class member in
@@ -370,7 +371,7 @@ Meaning:
   `/`, `/aliases`, `/chosen`, `/cpus`, the memory nodes named in `/chosen`, the children of a `fixed-partitions` node and the child
   nodes that a `children` member of the parent's binding reads. The root node may have `#address-cells`, `#size-cells`, `model`,
   `compatible`, `interrupt-parent`, `kw,placeholder`; anything else there is an error with a spelling suggestion.
-- **`/aliases`**: `name = &label;` (no angle brackets), at most 15 characters `0-9a-z-`: the name under which `kw_dev_find()` finds the device (8 B per alias; no `/dev` path exists; thin-layers).
+- **`/aliases`**: `name = &label;` (no angle brackets), at most 15 characters `0-9a-z-`: the name under which `kw_dev_find()` finds the device (8 B per alias; no `/dev` path exists; thin-layers). One device kind has one name on every reference board, because one module file serves a family of boards: `uart0 i2c0 mmc0 nor0 wdt0 spmi0 ram0`; `doc/devicetree.md` lists them as the names that modules may rely on (INT-12).
 - **`kw,placeholder;`** in the root: `KW_DT_PLACEHOLDER`. **`kw,always-on;`** in a device node: 4.2.
 - **Label `ipi`**: the node of the inter-processor interrupt; its binding has `"driver": null`; no line of the board may
   be less urgent (equal is allowed).
@@ -386,7 +387,7 @@ Meaning:
 |---|---|---|
 | `stdout-path` | `&label` or path | `KW_DT_CONSOLE`; the device and its needs are early; default root of kernel-less images |
 | `kw,boot-device` | `&label` | `KW_DT_BOOT_DEVICE`; default root of kernel-less images |
-| `kw,system-timer` | `&label` | `KW_DT_SYSTEM_TIMER`; early |
+| `kw,system-timer` | `&label` | `KW_DT_SYSTEM_TIMER`; early (so is every device of class `watchdog`, without a property: 4.1.6; INT-03) |
 | `kw,rom`, `kw,code-ram`, `kw,data-ram`, `kw,shared-ram` | `&label` of an enabled node with one `reg` entry | facts `KW_DT_<ROM, CODE_RAM, DATA_RAM, SHARED_RAM>_BASE` / `_SIZE`; must not overlap |
 | `kw,bl1-ram-size`, `kw,irq-lines` | one cell | facts `KW_DT_BL1_RAM_SIZE` (less than the code RAM), `KW_DT_IRQ_LINES` (no line may reach it) |
 
@@ -423,6 +424,7 @@ Messages added by the review; they join the pinned list in step F3 (9.1):
 | not text; include loop; binding value of the wrong type (DT-21) | `not UTF-8 text (byte 0xbf at offset 17)`; `/include/ "./loop.dts": the file includes itself`; `dts/bindings/x/y.json: "sources" must be a list of strings` |
 | row missing (DT-23) | `rows of /soc/clock-controller@40000000 (member 'gates'): unit address 1 is missing or disabled, and no row member of the binding has a non-zero "const" by which the driver could tell an empty row` |
 | value for a compatible missing (DT-01) | `field 'channels' of dts/bindings/dma/pl080.json: "by-compatible" has no entry for "arm,pl081"` |
+| partitions on a storage device whose driver is loadable (INT-09) | `/soc/spi@40004000/flash@0: a storage device with partitions needs a built-in driver ("spi_nor" is a loadable module)` |
 | driver in two roots (DT-01) | `driver "acme_uart" is defined by /ext/dts/bindings/serial/acme_uart.json and by dts/bindings/serial/acme_uart.json` |
 
 Not an error: a node without `status` under a disabled parent. It is left out and listed in the report.
@@ -590,7 +592,7 @@ stamp, written to a temporary file and renamed, untouched when the content is th
 
 | File | Content |
 |---|---|
-| `devicetree_facts.h` | plain numbers without suffix, for C, assembly and link script: `KW_DT_PLACEHOLDER`, memory regions, `KW_DT_BL1_RAM_SIZE`, `KW_DT_NUM_CPUS`, `KW_DT_IRQ_LINES`, `KW_DT_NUM_IRQS`, `KW_DT_NUM_HW_IRQS` (lines of enabled `"driver": null` nodes other than `ipi`; always defined), `KW_DT_IRQ_PRIO_BITS` (Arm controllers only), `KW_DT_IRQ_PRIO_LEVELS`, `KW_DT_IRQ_PRIO_MIN` (smallest priority number of a line counted in `KW_DT_NUM_IRQS`; 255 without a line), and per enabled `"driver": null` node `KW_DT_<LABEL>_REG_BASE`, `_REG_SIZE`, `_IRQ`, `_IRQ_PRIO` (further lines `_IRQ_1` ...). A fact that the board does not state is not defined. Without a board file only `KW_DT_NUM_IRQS 0` and `KW_DT_NUM_HW_IRQS 0` |
+| `devicetree_facts.h` | plain numbers without suffix, for C, assembly and link script: `KW_DT_PLACEHOLDER`, memory regions, `KW_DT_BL1_RAM_SIZE`, `KW_DT_NUM_CPUS`, `KW_DT_IRQ_LINES`, `KW_DT_NUM_IRQS`, `KW_DT_NUM_HW_IRQS` (lines of enabled `"driver": null` nodes other than `ipi`; always defined), `KW_DT_IRQ_PRIO_BITS` (Arm controllers only), `KW_DT_IRQ_PRIO_LEVELS`, `KW_DT_IRQ_PRIO_MIN` (smallest priority number of a line counted in `KW_DT_NUM_IRQS`; 255 without a line), `KW_DT_IRQ_DEV_LEVELS` (number of DIFFERENT priorities among the lines of the image's devices and of hardware without a driver; the IPI and the lines of the `/chosen/kw,system-timer` device are not counted; 0 without lines; for the handler stack rule of 4.2; INT-04), and per enabled `"driver": null` node `KW_DT_<LABEL>_REG_BASE`, `_REG_SIZE`, `_IRQ`, `_IRQ_PRIO` (further lines `_IRQ_1` ...). A fact that the board does not state is not defined. Without a board file only `KW_DT_NUM_IRQS 0`, `KW_DT_NUM_HW_IRQS 0` and `KW_DT_IRQ_DEV_LEVELS 0` |
 | `devicetree_generated.h` | includes the facts; devices, tables, `/chosen` and alias macros, partitions; only object-like macros |
 | `devicetree_generated.c` | one configuration, data, state and device object per device, then the tables |
 | `devicetree_generated.cmake` | `KW_DT_DRIVERS`, `KW_DT_MODULE_DRIVERS`, `KW_DT_CLASSES`, `KW_DT_DRIVER_SOURCES`, `KW_DT_CLASS_SOURCES` (both relative to `drivers/` of the tree; a file of another root is an absolute path, 3.17; the second starts with the four `core/*.c`, in a kernel-less image with `core/kw_drv_wait.c core/kw_dma_map.c`, OPEN POINT 11), `KW_DT_NUM_CPUS`, `KW_DT_NUM_IRQS`, `KW_DT_PLACEHOLDER`; and, where known, `KW_DT_CPU_COMPATIBLE`, the memory regions, `KW_DT_BL1_RAM_SIZE` |
@@ -660,7 +662,7 @@ a `fixed-clock` `osc` of 24 MHz and the peripherals `clkc uart0 uart1 i2c0 spi0 
 		emmc_dw: mmc@40005000 {
 			compatible = "snps,dw-mshc";
 			reg = <0x40005000 0x1000>;
-			interrupts = <5 1>;
+			interrupts = <5 2>;		/* every device line has one priority: 4.2, handler stack (INT-04) */
 			clocks = <&clkc KWREF_CLK_MMC_BIU>, <&clkc KWREF_CLK_MMC_CIU>;
 			clock-names = "biu", "ciu";
 			fifo-depth = <128>;
@@ -672,7 +674,7 @@ a `fixed-clock` `osc` of 24 MHz and the peripherals `clkc uart0 uart1 i2c0 spi0 
 		emmc_sdhci: mmc@40006000 {
 			compatible = "snps,dwcmshc-sdhci";
 			reg = <0x40006000 0x1000>;
-			interrupts = <6 1>;
+			interrupts = <6 2>;
 			clocks = <&clkc KWREF_CLK_MMC_CIU>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -841,7 +843,8 @@ Call: `kw_dts_generate(firmware BOARD_DTS boards/ref_m3/board.dts MODEL full MOD
 #define KW_DT_NUM_HW_IRQS     0            /* lines of hardware without a driver, the IPI apart */
 #define KW_DT_IRQ_PRIO_BITS   3            /* /soc/interrupt-controller@e000e100 */
 #define KW_DT_IRQ_PRIO_LEVELS 8            /* priorities 0 (most urgent) .. 7 */
-#define KW_DT_IRQ_PRIO_MIN    1            /* most urgent priority of a line of this image */
+#define KW_DT_IRQ_PRIO_MIN    2            /* most urgent priority of a line of this image */
+#define KW_DT_IRQ_DEV_LEVELS  1            /* different priorities of device lines, without the IPI and the system timer */
 
 /* Hardware without a driver ("driver": null): for architecture, SoC and board code. */
 #define KW_DT_IPI_REG_BASE 0x4000b000   /* /soc/ipi@4000b000 */
@@ -866,16 +869,16 @@ Call: `kw_dts_generate(firmware BOARD_DTS boards/ref_m3/board.dts MODEL full MOD
 
 /* Devices. kw_devices[] is in probe order: a device comes after everything it needs. */
 #define KW_DT_NUM_DEVICES       11
-#define KW_DT_NUM_EARLY_DEVICES 2   /* the first 2 are probed before the scheduler starts */
+#define KW_DT_NUM_EARLY_DEVICES 3   /* the first 3 are probed before the scheduler starts */
 extern const struct kw_device kw_dev_clkc;      /*  0  /soc/clock-controller@40000000 */
 extern const struct kw_device kw_dev_uart0;     /*  1  /soc/serial@40001000 */
-extern const struct kw_device kw_dev_i2c0;      /*  2  /soc/i2c@40003000 */
-extern const struct kw_device kw_dev_pmic;      /*  3  /soc/i2c@40003000/pmic@2d */
-extern const struct kw_device kw_dev_spi0;      /*  4  /soc/spi@40004000 */
-extern const struct kw_device kw_dev_nor0;      /*  5  /soc/spi@40004000/flash@0 */
-extern const struct kw_device kw_dev_dma0;      /*  6  /soc/dma-controller@40007000 */
-extern const struct kw_device kw_dev_emmc_dw;   /*  7  /soc/mmc@40005000 */
-extern const struct kw_device kw_dev_wdt0;      /*  8  /soc/watchdog@40008000 */
+extern const struct kw_device kw_dev_wdt0;      /*  2  /soc/watchdog@40008000 */
+extern const struct kw_device kw_dev_i2c0;      /*  3  /soc/i2c@40003000 */
+extern const struct kw_device kw_dev_pmic;      /*  4  /soc/i2c@40003000/pmic@2d */
+extern const struct kw_device kw_dev_spi0;      /*  5  /soc/spi@40004000 */
+extern const struct kw_device kw_dev_nor0;      /*  6  /soc/spi@40004000/flash@0 */
+extern const struct kw_device kw_dev_dma0;      /*  7  /soc/dma-controller@40007000 */
+extern const struct kw_device kw_dev_emmc_dw;   /*  8  /soc/mmc@40005000 */
 extern const struct kw_device kw_dev_timer0;    /*  9  /soc/timer@4000a000 */
 extern struct kw_device kw_dev_spmi0;           /* 10  /soc/spmi@40009000: waits for a loadable driver */
 extern const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES];
@@ -898,6 +901,8 @@ extern const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES];
 #define KW_DT_UART0_REG_BASE   0x40001000u
 #define KW_DT_UART0_REG_SIZE   0x00001000u
 #define KW_DT_UART0_IRQ        1
+#define KW_DT_WDT0_REG_BASE    0x40008000u
+#define KW_DT_WDT0_REG_SIZE    0x00001000u
 #define KW_DT_I2C0_REG_BASE    0x40003000u
 #define KW_DT_I2C0_REG_SIZE    0x00001000u
 #define KW_DT_I2C0_IRQ         3
@@ -910,8 +915,6 @@ extern const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES];
 #define KW_DT_EMMC_DW_REG_BASE 0x40005000u
 #define KW_DT_EMMC_DW_REG_SIZE 0x00001000u
 #define KW_DT_EMMC_DW_IRQ      5
-#define KW_DT_WDT0_REG_BASE    0x40008000u
-#define KW_DT_WDT0_REG_SIZE    0x00001000u
 #define KW_DT_TIMER0_REG_BASE  0x4000a000u
 #define KW_DT_TIMER0_REG_SIZE  0x00001000u
 #define KW_DT_TIMER0_IRQ       10
@@ -1009,6 +1012,7 @@ extern const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS];
 #include "kw/dtcfg/clkc.h"
 #include "kw/dtcfg/xuart.h"
 #include "serial/xuart.h"
+#include "kw/dtcfg/xwdt.h"
 #include "kw/dtcfg/xi2c.h"
 #include "i2c/xi2c.h"
 #include "kw/dtcfg/xpmic.h"
@@ -1020,7 +1024,6 @@ extern const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS];
 #include "dma/pl080.h"
 #include "kw/dtcfg/dw_mshc.h"
 #include "mmc/dw_mshc.h"
-#include "kw/dtcfg/xwdt.h"
 #include "kw/dtcfg/xtimer.h"
 #include "kw/dtcfg/xspmi.h"
 
@@ -1041,7 +1044,15 @@ static struct xuart_data uart0_data;
 static struct kw_devstate uart0_state;
 const struct kw_device kw_dev_uart0 = { &xuart_api, &uart0_cfg, &uart0_data, &uart0_state, &kw_drv_xuart };
 
-/*  2  /soc/i2c@40003000   (soc/kwref_arm/soc.dtsi:105)   "kw,placeholder-i2c" */
+/*  2  /soc/watchdog@40008000   (soc/kwref_arm/soc.dtsi:160)   "kw,placeholder-wdt" */
+static const struct xwdt_cfg wdt0_cfg = {
+    .res = { .base = 0x40008000u, .clk = { &kw_dev_clkc, 8u } },
+    .timeout_ms = 5000u,
+};
+static struct kw_devstate wdt0_state;
+const struct kw_device kw_dev_wdt0 = { &xwdt_api, &wdt0_cfg, NULL, &wdt0_state, &kw_drv_xwdt };
+
+/*  3  /soc/i2c@40003000   (soc/kwref_arm/soc.dtsi:105)   "kw,placeholder-i2c" */
 static const struct xi2c_cfg i2c0_cfg = {
     .res = { .base = 0x40003000u, .clk = { &kw_dev_clkc, 3u } },
     .bus_hz = 400000u,
@@ -1050,7 +1061,7 @@ static struct xi2c_data i2c0_data;
 static struct kw_devstate i2c0_state;
 const struct kw_device kw_dev_i2c0 = { &xi2c_api, &i2c0_cfg, &i2c0_data, &i2c0_state, &kw_drv_xi2c };
 
-/*  3  /soc/i2c@40003000/pmic@2d   (boards/ref_m3/board.dts:36)   "kw,placeholder-pmic" */
+/*  4  /soc/i2c@40003000/pmic@2d   (boards/ref_m3/board.dts:36)   "kw,placeholder-pmic" */
 static const struct xpmic_cfg pmic_cfg = {
     .bus = &kw_dev_i2c0,
     .addr = 0x2du,
@@ -1058,7 +1069,7 @@ static const struct xpmic_cfg pmic_cfg = {
 static struct kw_devstate pmic_state;
 const struct kw_device kw_dev_pmic = { NULL, &pmic_cfg, NULL, &pmic_state, &kw_drv_xpmic };   /* class none: no table */
 
-/*  4  /soc/spi@40004000   (soc/kwref_arm/soc.dtsi:115)   "kw,placeholder-spi" */
+/*  5  /soc/spi@40004000   (soc/kwref_arm/soc.dtsi:115)   "kw,placeholder-spi" */
 static const struct xspi_cfg spi0_cfg = {
     .res = { .base = 0x40004000u, .clk = { &kw_dev_clkc, 4u } },
 };
@@ -1066,7 +1077,7 @@ static struct xspi_data spi0_data;
 static struct kw_devstate spi0_state;
 const struct kw_device kw_dev_spi0 = { &xspi_api, &spi0_cfg, &spi0_data, &spi0_state, &kw_drv_xspi };
 
-/*  5  /soc/spi@40004000/flash@0   (boards/ref_m3/board.dts:79)   "jedec,spi-nor" */
+/*  6  /soc/spi@40004000/flash@0   (boards/ref_m3/board.dts:79)   "jedec,spi-nor" */
 static const struct spi_nor_cfg nor0_cfg = {
     .bus = &kw_dev_spi0,
     .max_hz = 50000000u,
@@ -1076,7 +1087,7 @@ static struct spi_nor_data nor0_data;
 static struct kw_devstate nor0_state;
 const struct kw_device kw_dev_nor0 = { &spi_nor_api, &nor0_cfg, &nor0_data, &nor0_state, &kw_drv_spi_nor };
 
-/*  6  /soc/dma-controller@40007000   (soc/kwref_arm/soc.dtsi:148)   "arm,pl080" */
+/*  7  /soc/dma-controller@40007000   (soc/kwref_arm/soc.dtsi:148)   "arm,pl080" */
 static const struct pl080_cfg dma0_cfg = {
     .res = { .base = 0x40007000u, .clk = { &kw_dev_clkc, 7u } },
     .memcpy_burst = 1u,
@@ -1087,7 +1098,7 @@ static struct pl080_data dma0_data;
 static struct kw_devstate dma0_state;
 const struct kw_device kw_dev_dma0 = { &pl080_api, &dma0_cfg, &dma0_data, &dma0_state, &kw_drv_pl080 };
 
-/*  7  /soc/mmc@40005000   (soc/kwref_arm/soc.dtsi:126)   "snps,dw-mshc" */
+/*  8  /soc/mmc@40005000   (soc/kwref_arm/soc.dtsi:126)   "snps,dw-mshc" */
 static const struct dw_mshc_cfg emmc_dw_cfg = {
     .res = { .base = 0x40005000u, .clk = { &kw_dev_clkc, 5u } },
     .clk_ciu = { &kw_dev_clkc, 6u },
@@ -1101,14 +1112,6 @@ static const struct dw_mshc_cfg emmc_dw_cfg = {
 static struct dw_mshc_data emmc_dw_data;
 static struct kw_devstate emmc_dw_state;
 const struct kw_device kw_dev_emmc_dw = { &dw_mshc_api, &emmc_dw_cfg, &emmc_dw_data, &emmc_dw_state, &kw_drv_dw_mshc };
-
-/*  8  /soc/watchdog@40008000   (soc/kwref_arm/soc.dtsi:160)   "kw,placeholder-wdt" */
-static const struct xwdt_cfg wdt0_cfg = {
-    .res = { .base = 0x40008000u, .clk = { &kw_dev_clkc, 8u } },
-    .timeout_ms = 5000u,
-};
-static struct kw_devstate wdt0_state;
-const struct kw_device kw_dev_wdt0 = { &xwdt_api, &wdt0_cfg, NULL, &wdt0_state, &kw_drv_xwdt };
 
 /*  9  /soc/timer@4000a000   (soc/kwref_arm/soc.dtsi:177)   "kw,placeholder-timer" */
 static const struct xtimer_cfg timer0_cfg = {
@@ -1129,44 +1132,44 @@ struct kw_device kw_dev_spmi0 = { kw_api_none, &spmi0_cfg, spmi0_data, &spmi0_st
 const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES] = {
     &kw_dev_clkc,      /*  0 */
     &kw_dev_uart0,     /*  1  needs: clkc */
-    &kw_dev_i2c0,      /*  2  needs: clkc */
-    &kw_dev_pmic,      /*  3  needs: i2c0 */
-    &kw_dev_spi0,      /*  4  needs: clkc */
-    &kw_dev_nor0,      /*  5  needs: spi0 */
-    &kw_dev_dma0,      /*  6  needs: clkc */
-    &kw_dev_emmc_dw,   /*  7  needs: clkc, dma0 */
-    &kw_dev_wdt0,      /*  8  needs: clkc */
+    &kw_dev_wdt0,      /*  2  needs: clkc */
+    &kw_dev_i2c0,      /*  3  needs: clkc */
+    &kw_dev_pmic,      /*  4  needs: i2c0 */
+    &kw_dev_spi0,      /*  5  needs: clkc */
+    &kw_dev_nor0,      /*  6  needs: spi0 */
+    &kw_dev_dma0,      /*  7  needs: clkc */
+    &kw_dev_emmc_dw,   /*  8  needs: clkc, dma0 */
     &kw_dev_timer0,    /*  9  needs: clkc */
     &kw_dev_spmi0,     /* 10  needs: clkc */
 };
 const uint8_t kw_dev_class[KW_DT_NUM_DEVICES] = {                   /* (13:25) */
     KW_CLASS_CLOCK,     /*  0 clkc */
     KW_CLASS_SERIAL,    /*  1 uart0 */
-    KW_CLASS_I2C,       /*  2 i2c0 */
-    KW_CLASS_NONE,      /*  3 pmic */
-    KW_CLASS_SPI,       /*  4 spi0 */
-    KW_CLASS_FLASH,     /*  5 nor0 */
-    KW_CLASS_DMA,       /*  6 dma0 */
-    KW_CLASS_MMC,       /*  7 emmc_dw */
-    KW_CLASS_WATCHDOG,  /*  8 wdt0 */
+    KW_CLASS_WATCHDOG,  /*  2 wdt0 */
+    KW_CLASS_I2C,       /*  3 i2c0 */
+    KW_CLASS_NONE,      /*  4 pmic */
+    KW_CLASS_SPI,       /*  5 spi0 */
+    KW_CLASS_FLASH,     /*  6 nor0 */
+    KW_CLASS_DMA,       /*  7 dma0 */
+    KW_CLASS_MMC,       /*  8 emmc_dw */
     KW_CLASS_TIMER,     /*  9 timer0 */
     KW_CLASS_SPMI,      /* 10 spmi0 */
 };
 
-const uint8_t kw_dev_dep_end[KW_DT_NUM_DEVICES] = { 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11 };
+const uint8_t kw_dev_dep_end[KW_DT_NUM_DEVICES] = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11 };
 const uint8_t kw_dev_deps[KW_DT_NUM_DEPS] = {
     0,      /*  1 uart0 */
-    0,      /*  2 i2c0 */
-    2,      /*  3 pmic */
-    0,      /*  4 spi0 */
-    4,      /*  5 nor0 */
-    0,      /*  6 dma0 */
-    0, 6,   /*  7 emmc_dw */
-    0,      /*  8 wdt0 */
+    0,      /*  2 wdt0 */
+    0,      /*  3 i2c0 */
+    3,      /*  4 pmic */
+    0,      /*  5 spi0 */
+    5,      /*  6 nor0 */
+    0,      /*  7 dma0 */
+    0, 7,   /*  8 emmc_dw */
     0,      /*  9 timer0 */
     0,      /* 10 spmi0 */
 };
-const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES] = { KW_DEV_CF_ALWAYS_ON, 0, 0, 0, 0, 0, 0, 0, KW_DEV_CF_ALWAYS_ON, 0, 0 };
+const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES] = { KW_DEV_CF_ALWAYS_ON, 0, KW_DEV_CF_ALWAYS_ON, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS] = {       /* (thin-layers) */
     NULL,               /*  0 */
@@ -1181,7 +1184,7 @@ const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS] = {       /* (thin-lay
     &kw_dev_spmi0,      /*  9 */
     &kw_dev_timer0,     /* 10 */
 };
-const uint8_t kw_irq_prio[KW_DT_NUM_IRQS] = { 0, 2, 0, 2, 2, 1, 0, 1, 0, 2, 2 };
+const uint8_t kw_irq_prio[KW_DT_NUM_IRQS] = { 0, 2, 0, 2, 2, 2, 0, 2, 0, 2, 2 };
 
 const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES] = {
     { "i2c0", &kw_dev_i2c0 },
@@ -1196,7 +1199,7 @@ const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES] = {
 };
 
 const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND] = {
-    { KW_DT_COMPAT_XSPMI, &kw_dev_spmi0, 3 },   /* "kw,placeholder-spmi", class spmi */
+    { KW_DT_COMPAT_XSPMI, &kw_dev_spmi0, 3, 4 * sizeof(void *) },   /* "kw,placeholder-spmi", class spmi */
 };
 
 const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE] = {
@@ -1221,14 +1224,15 @@ From `devicetree_generated.cmake`:
 
 ```cmake
 set(KW_DT_MODULE_DRIVERS xspmi)
-set(KW_DT_CLASSES clock serial i2c spi flash dma mmc watchdog timer spmi)
-set(KW_DT_DRIVER_SOURCES clock/clkc.c serial/xuart.c i2c/xi2c.c none/xpmic.c spi/xspi.c flash/spi_nor.c dma/pl080.c mmc/dw_mshc.c watchdog/xwdt.c timer/xtimer.c)
-set(KW_DT_CLASS_SOURCES core/kw_device.c core/kw_irq.c core/kw_drv_wait.c core/kw_dma_map.c clock/clock_core.c serial/serial_core.c i2c/i2c_core.c spi/spi_core.c flash/flash_core.c dma/dma_core.c mmc/mmc_core.c watchdog/watchdog_core.c timer/timer_core.c spmi/spmi_core.c)
+set(KW_DT_CLASSES clock serial watchdog i2c spi flash dma mmc timer spmi)
+set(KW_DT_DRIVER_SOURCES clock/clkc.c serial/xuart.c watchdog/xwdt.c i2c/xi2c.c none/xpmic.c spi/xspi.c flash/spi_nor.c dma/pl080.c mmc/dw_mshc.c timer/xtimer.c)
+set(KW_DT_CLASS_SOURCES core/kw_device.c core/kw_irq.c core/kw_drv_wait.c core/kw_dma_map.c clock/clock_core.c serial/serial_core.c watchdog/watchdog_core.c i2c/i2c_core.c spi/spi_core.c flash/flash_core.c dma/dma_core.c mmc/mmc_core.c timer/timer_core.c spmi/spmi_core.c)
 ```
 
 Reading guide: `emmc_dw` is written before `dma0` in the SoC file and probed after it, because it needs it. `emmc_sdhci` and `uart1` leave no byte, and `mmc/dwcmshc.c` is not in the source list: this is how the board picks
 one host. The oscillator is not a device; its rate sits in the configuration of `clkc`. `spmi0` waits for a module and is
-the one RAM device object. `wdt0` is always on, therefore `clkc` is too. Size (thin-layers, computed; 13:25: + 13 B for the two class tables): 683 B rodata, 20 B data, 114 B bss (70 of
+the one RAM device object. `wdt0` is always on, therefore `clkc` is too; it is an early device because it is a watchdog (4.1.6; INT-03).
+(The order, the numbers and the two facts changed by INT-03, INT-04 and INT-06 were taken from a run of the implemented generator with these changes on `ref_m3` [M].) Size (thin-layers, computed; 13:25: + 13 B for the two class tables): 683 B rodata, 20 B data, 114 B bss (70 of
 them stand-in driver data) on all four CPUs [M]; the alignment of `spmi0_data` can add 4 B of bss.
 
 ### 3.5 The same board for BL0
@@ -1425,14 +1429,17 @@ struct kw_devstate {
 struct kw_device {
     const void *api;                /* const struct kw_<class>_ops * of the driver that serves the device; NULL only for class none */
     const void *cfg;                /* const struct <driver>_cfg *; NULL if the binding has no fields */
-    void *data;                     /* struct <driver>_data *, zeroed RAM; NULL if the driver has none */
+    void *data;                     /* struct <driver>_data *, RAM that is zero before every probe(); NULL if the driver has none */
     struct kw_devstate *state;
     const struct kw_driver *drv;    /* NULL: waits for a loadable driver */
 };
 
 /* The table of a device that waits for a loadable driver: every entry is one function that returns
- * KW_ENODEV. Exists (56 B with its function) only when KW_DT_NUM_UNBOUND > 0. */
-#define KW_API_NONE_OPS 12u
+ * KW_ENODEV. Exists (72 B with its function) only when KW_DT_NUM_UNBOUND > 0. A device that a loadable
+ * driver of class none serves keeps it: the api of a waiting device object is never NULL (INT-14).
+ * 16: the longest table is that of class flash, 14 operations; the core of every class asserts that its table
+ * fits (bus-class 3.1; INT-13). */
+#define KW_API_NONE_OPS 16u
 extern const void *const kw_api_none[KW_API_NONE_OPS];
 
 /* ---- generated tables (devicetree_generated.c) ---- */
@@ -1443,7 +1450,8 @@ struct kw_devname {                 /* 8 bytes: one alias, for kw_dev_find() */
 struct kw_unbound {                 /* 12 bytes: one device that waits for a loadable driver */
     uint32_t compat;                /* KW_DT_COMPAT_<DRIVER> */
     struct kw_device *dev;
-    uint8_t api_ops;                /* number of mandatory operations of its class: checked in drv->api (13:25; was class_ops) */
+    uint8_t api_ops;                /* number of mandatory operations of its class, 0 for class none: checked in drv->api (13:25; was class_ops) */
+    uint16_t data_bytes;            /* size of what dev->data points at, 0 without data: cleared before every probe() (INT-06) */
 };
 #define KW_DEV_CF_ALWAYS_ON 0x01u   /* kw_dev_cflags[]: kw_pm_suspend() leaves the device on */
 /* Alignment of the RAM the firmware reserves for the data of a loadable driver ("data-words"). */
@@ -1493,10 +1501,11 @@ int kw_pm_resume(void);
 #if KW_CFG_DRIVER_MODULES
 /* Bind a loadable driver to every waiting device with the id compat (KW_DT_COMPAT_<DRIVER>) whose
  * providers are ready. KW_OK: at least one more device is bound. Otherwise nothing new is bound
- * and the result is KW_EINVAL (no probe, no table, a mandatory class operation NULL, or a device
- * with interrupt lines and no isr), the first error of probe(), KW_EEXIST (all bound already), KW_ENODEV (no device
+ * and the result is KW_EINVAL (no probe, no table for a device of a class, a table for one of class none, a
+ * mandatory class operation NULL, or a device with interrupt lines and no isr), the first error of probe(), KW_EEXIST (all bound already), KW_ENODEV (no device
  * for this id, or its providers are not ready), KW_EBUSY (another sequence runs). A device whose
- * probe failed is KW_DEV_FAILED and is tried again by the next call. Thread context.
+ * probe failed is KW_DEV_FAILED and is tried again by the next call. The data of the device is zeroed
+ * before every probe(). Thread context.
  * Drivers of a class call kw_<class>_driver_register() (same contract): its export key covers the
  * ops table of the class. */
 int kw_driver_register(const struct kw_driver *drv, uint32_t compat);
@@ -1574,7 +1583,11 @@ Boot sequence of a firmware image (call sites belong to its `main()`):
 int main(void)                      /* boot core, before the scheduler */
 {
     kw_kernel_init();
-    (void)kw_dev_init(0);           /* early devices: console and what it needs; polling only */
+    (void)kw_dev_init(0);           /* early devices: console, system timer, watchdogs and what they need; polling only.
+                                     * Before kw_kernel_start() it is mandatory on a board with /chosen/kw,system-timer, whose
+                                     * time base kw_kernel_start() starts (else kw_fatal_hook(5, NULL); bus-class R-AL-1, INT-02) */
+    /* a watchdog that a loader may have armed: kw_wdt_service_start() here, because kw_dev_init(1) can last
+     * longer than its time-out (bus-class 4.13; INT-03) */
     /* create the first thread, start the secondary cores */
     kw_kernel_start();              /* never returns */
 }
@@ -1948,6 +1961,10 @@ int kw_watchdog_driver_register(const struct kw_driver *drv, uint32_t compat);
 #include "kw/drivers/watchdog.h"
 #include "kw/kw_export.h"
 
+/* In the core of every class (INT-13), 0 B: a call on a device that waits for its driver indexes kw_api_none[]. */
+_Static_assert(sizeof(struct kw_watchdog_ops) <= KW_API_NONE_OPS * sizeof(void *),
+               "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
+
 #if KW_CFG_MODULES
 KW_EXPORT_HEADER(watchdog, "kw/drivers/watchdog.h");
 KW_EXPORT_THIN(watchdog, kw_wdt_start);     /* this file holds the real function (C11 6.7.4p7), and exports it */
@@ -2263,7 +2280,8 @@ storage area.
 
 1. Registers only through `kw/reg.h` at `base + offset`, the base from the configuration. No `volatile`, literal address,
    register struct, inline assembly, architecture header or `kw_arch_*` call. (lint; bus violation)
-2. Configuration is `dev->cfg` (const), state is `dev->data` (zeroed). No file-scope variables: a second device must work.
+2. Configuration is `dev->cfg` (const), state is `dev->data`: zeroed before every `probe()` of a loadable driver, once at reset for a built-in device; `resume` never clears (INT-06). So "all zero = free"
+   of a `kw_drv_spin_t` and "all zero = not set yet" hold in `probe()` also when the device had another driver before. No file-scope variables: a second device must work.
 3. `<driver>_hw_init()` touches hardware only and can be run again (resume, a second try) with the same result. It may assume that
    nothing uses the device while it runs: the callers see to that (3.5, 4.2). Locks are created in `probe`, never there.
 4. `probe` returns `KW_ENODEV` when another or no IP answers, another error when the IP does not work; a `probe` that fails undoes
@@ -2552,7 +2570,8 @@ Before any device is dropped: at most one driver per exclusive group; every `int
 controller of the CPU, and that node states its number of levels (3.1); every line used by one node only (devices with a
 handler and `"driver": null` nodes); line below `kw,irq-lines`, priority below the number of levels; no line less
 urgent than the node labelled `ipi`; no overlapping `reg` ranges of two devices; a `fixed-clock` and a memory node of `/chosen` that
-are used are enabled; `kw,index` present and unique among the partitions of all enabled storage devices of the board.
+are used are enabled; `kw,index` present and unique among the partitions of all enabled storage devices of the board; no device with
+partitions (an entry of `kw_storage[]`) waits for a loadable driver, because the partition layer and a mounted file system jump through its table without holding a reference (4.3 R3, bus-class 4.8; INT-09).
 
 #### 4.1.4 Kernel-less image
 
@@ -2608,10 +2627,12 @@ DW_MSHC_F_HS=2
 edges of a device: providers named by clk / dev members and by integer members with "phandles" (fixed clocks: none),
         also those of its rows; the parent for "parent": true. A reference to itself is no edge.
 ERROR if a built-in device needs a device of a loadable driver
-early = closure of { stdout-path, kw,system-timer, bindings with "early" } without loadable devices
+early = closure of { stdout-path, kw,system-timer, every enabled device of class watchdog, bindings with "early" } without loadable devices
 todo  = devices sorted by (loadable, not early, place in the source);  done = []
 while todo: move the first device whose needs are all in done;  none: ERROR, the message lists the loop
 ```
+
+A watchdog is early because a loader may have armed it, and the probes of the other devices can last longer than its time-out (bus-class 4.13; INT-03). `KW_CFG_IRQ_CORE` must then be 0 on a board with a watchdog (4.2, DT-16).
 
 (O1) every device comes after everything it needs; (O2) the early devices are the first `KW_DT_NUM_EARLY_DEVICES`; (O3)
 loadable ones are last; (O4) otherwise the order is that of the source.
@@ -2623,7 +2644,7 @@ loadable ones are last; (O4) otherwise the order is that of the source.
   driver, in RAM: `{ kw_api_none, cfg, data, &state, NULL }`.
 - `kw_irq_devs[line]` (device pointers; no device: NULL; thin-layers), `kw_irq_prio[line]` for lines 0 .. `KW_DT_NUM_IRQS` - 1.
 - `kw_dev_cflags[i]` only when some node has `kw,always-on;`: bit 0 for that device and everything it needs.
-- `kw_devnames[]` sorted by name, `kw_devname_class[]` parallel; `kw_unbound[]` in probe order.
+- `kw_devnames[]` sorted by name, `kw_devname_class[]` parallel; `kw_unbound[]` in probe order; its `data_bytes` = `data-words` x `sizeof(void *)`, 0 without `data-words` (at most 4,096 words: fits 16 bits; INT-06).
 - Class of a device at run time (13:25): `kw_dev_class[i]` = `KW_CLASS_*` of `kw_devices[i]` (`KW_CLASS_NONE` for class `none`; a device that waits for a loadable
   driver has the class of its binding), and `kw_storage_class[i]` = that of `kw_storage[i]`, one byte each. Both are always written, beside the table they belong
   to; the linker drops one that nothing reads. `struct kw_partition` has no member for the class.
@@ -2711,13 +2732,14 @@ Loadable drivers (`dev_index(dev)` = its place in `kw_devices[]`):
 
 ```
 kw_driver_register(drv, compat):
-    drv, drv->probe or drv->api NULL -> KW_EINVAL;  core_enter                       (thin-layers)
+    drv or drv->probe NULL -> KW_EINVAL;  core_enter                                 (thin-layers; a driver of class none has no table: INT-14)
     active = some device of kw_unbound[] is bound to drv already
     for each row of kw_unbound[] with this compat whose device has drv == NULL:
-        not table_ok(drv->api, row.api_ops) -> err = KW_EINVAL, stop
+        not table_ok(drv->api, row.api_ops) -> err = KW_EINVAL, stop                (also a table for class none)
         the device has interrupt lines and drv->isr is NULL -> err = KW_EINVAL, stop
         not deps_ready(i) -> next row                                               stays unbound: load its provider first
-        dev->api = drv->api; dev->drv = drv; start_one(i, probe): KW_OK -> bound++
+        row.data_bytes != 0 -> memset(dev->data, 0, row.data_bytes)                 what the last driver, or a failed probe, left (INT-06)
+        dev->api = row.api_ops != 0 ? drv->api : kw_api_none; dev->drv = drv; start_one(i, probe): KW_OK -> bound++
             else dev->api = kw_api_none; dev->drv = NULL; err = the first such error        the loader frees the block next
     core_leave
     result: bound ? KW_OK : err ? err : active ? KW_EEXIST : KW_ENODEV
@@ -2836,7 +2858,7 @@ int kw_dev_init(uint32_t phase)
 }
 ```
 
-`table_ok(table, n)`: 1 if `table` and its first n words, function pointers, are not NULL; it reads the table as an array
+`table_ok(table, n)`: n = 0 (class none): 1 if `table` is NULL (INT-14); else 1 if `table` and its first n words, function pointers, are not NULL; it reads the table as an array
 of `void (*)(void)`, which holds on every supported CPU and the host. (thin-layers: `kw_dev_init()` has no `init()` of a driver any more.)
 
 `kw_api_none` (thin-layers; only with `KW_DT_NUM_UNBOUND > 0`):
@@ -2847,7 +2869,7 @@ of `void (*)(void)`, which holds on every supported CPU and the host. (thin-laye
  * conventions (arguments ignored, result in the first register). */
 static int api_none(void) { return KW_ENODEV; }
 #define NONE4 (const void *)api_none, (const void *)api_none, (const void *)api_none, (const void *)api_none
-const void *const kw_api_none[KW_API_NONE_OPS] = { NONE4, NONE4, NONE4 };
+const void *const kw_api_none[KW_API_NONE_OPS] = { NONE4, NONE4, NONE4, NONE4 };
 #endif
 ```
 
@@ -2911,6 +2933,25 @@ void kw_irq_dispatch(uint32_t line)
 }
 ```
 
+`kw_irq.c` also owns the ONE rule for the handler stack (INT-04; the test on 640 B leaves `drivers/timer/timer_sys.c`):
+
+```c
+#if defined(__arm__) && !KW_CFG_SIM_BUS         /* RISC-V: handlers do not nest (arch-locks 4.9); the host has other stacks */
+#ifdef KW_DT_SYSTEM_TIMER
+#define KW_IRQ_STACK_BASE 640u                  /* bus-class 4.11, R-AL-4 */
+#else
+#define KW_IRQ_STACK_BASE 512u                  /* arch-locks D14: 232 for the kernel, 184 for one level of device lines, frames */
+#endif
+#define KW_IRQ_STACK_LEVEL (KW_CFG_FPU ? 288u : 216u)   /* 184 B + the exception frame, 32 B or 104 B */
+#if KW_CFG_HANDLER_STACK_SIZE < KW_IRQ_STACK_BASE + KW_IRQ_STACK_LEVEL * (KW_DT_IRQ_DEV_LEVELS > 1 ? KW_DT_IRQ_DEV_LEVELS - 1 : 0)
+#error "handler stack: 512 B (640 with kw,system-timer) hold one priority level of device lines; every further level needs 216 B (288 with the FPU): give the lines one priority or raise KW_CFG_HANDLER_STACK_SIZE"
+#endif
+#endif
+```
+
+Why: a line of another priority preempts, so a handler of each level can stand on the stack at the same time with its 184 B. With the two levels that the reference SoC had (eMMC and DMA above the others) kernel, serial handler and
+SDHCI handler added up to 560 B on 512. All its device lines have priority 2 now; no design needs two levels (a late eMMC handler stops the card clock: emmc D4). A chip or board that wants several states the larger stack in its options.
+
 `kw_core.h` declares `kw_core_lock`, `kw_core_lines_on()`, `kw_core_lines_off()` for these two files only, and `kw_dev_hold_mark()` (4.2; 13:25) for `drivers/timer/timer_mod.c`. `kw_device.c` also has
 
 ```c
@@ -2936,7 +2977,7 @@ Setting: several cores, threads and handlers, a loadable driver whose code disap
 - **R3 Call in flight against unregister** (thin-layers). A class with a core lock (serial, i2c, spi, spmi, mmc, dma): the core enters the driver only under its lock and
   after the state test under that lock; unbind stores STOPPING, then `remove()` takes the same lock (rule 6), so nobody is inside and nobody can enter: nothing
   per call, nothing for the user to do. A one-jump class (clock, timer, watchdog, flash, block): a consumer of a module-driven device holds `kw_dev_get()` from before
-  its first call to after its last; consumers named in the devicetree are covered by R4. The reference of a module that dies or forgets it is dropped by `kw_dev_purge()`.
+  its first call to after its last; consumers named in the devicetree are covered by R4. The partition layer holds no reference: a storage device with partitions always has a built-in driver (4.1.3; INT-09). The reference of a module that dies or forgets it is dropped by `kw_dev_purge()`.
   An unload has no priority over users: while references overlap without a gap every attempt returns `KW_EBUSY` (three
   threads that used a device without pauses kept its driver loaded for all of their 3,000 uses [M]). Who unloads stops the
   users first.
@@ -3177,13 +3218,10 @@ Blocks for `include/kw/kw_config.h`, under the banner of this area and after the
 #endif
 
 /* @kwopt KW_CFG_DRIVER_MODULES bool
- * kw_driver_register() and friends: drivers that arrive in a loadable module. */
+ * kw_driver_register() and friends: drivers that arrive in a loadable module. Must be 1 in every image whose
+ * devicetree has a device that waits for one (DT_MODULES; #error in drivers/core/kw_device.c). */
 #ifndef KW_CFG_DRIVER_MODULES
-#if KW_CFG_DRIVER_MODEL && KW_CFG_MODULES
-#define KW_CFG_DRIVER_MODULES 1
-#else
 #define KW_CFG_DRIVER_MODULES 0
-#endif
 #endif
 
 /* @kwopt KW_CFG_DRIVER_DEBUG bool
@@ -3225,7 +3263,7 @@ Blocks for `include/kw/kw_config.h`, under the banner of this area and after the
 | Option | Pinned by | Cost when on / off |
 |---|---|---|
 | `KW_CFG_DRIVER_MODEL` | `bl0`, `bl1`: 0 | on: core about 1,010 B (was 1,314 / 1,306 with file calls [E], thin-layers), waits 270 / 244 B (292 / 268 B with several cores), 24 B per driver, 25 B + configuration per device, 11 B + 5 B per line + 4 B bss. off: 8 B per device, 0 B of core |
-| `KW_CFG_DRIVER_MODULES` | - | on: +628 / +624 B, only what is referenced is linked; per waiting device 20 B data, 20 B load image, 12 B rodata, 4 B bss + its data words, and 56 B once for `kw_api_none` (thin-layers). With `KW_CFG_MODULES`, whatever this option is: about 220 B and 64 B of RAM for the holds [E]. off: `kw_driver_unregister_range()` is an empty inline |
+| `KW_CFG_DRIVER_MODULES` | - | default 0 (additional features are off, order of the owner; before the integration review: 1 whenever `KW_CFG_MODULES`). on: +672 / +668 B (+44 for INT-06 and INT-14 [M]), only what is referenced is linked; per waiting device 20 B data, 20 B load image, 12 B rodata, 4 B bss + its data words, and 72 B once for `kw_api_none` (thin-layers; INT-13); the registration functions of all classes and, with `EXPORTS ALL`, the names of the groups `<class>_drv`, about 400 B [E]. With `KW_CFG_MODULES`, whatever this option is: about 220 B and 64 B of RAM for the holds [E]. off: `kw_driver_unregister_range()` is an empty inline |
 | `KW_CFG_DRIVER_DEBUG` | driver test sets: 1 | on: 8 B RAM, 36 B once, up to 4 B per call site. off: 0 |
 | `KW_CFG_SIM_BUS` | `host`: 1 | host only |
 | `KW_CFG_DMA_CACHE_LINE` | - (default: OPEN POINT 8) | 4: inline, 36 / 30 B per map. 32 (M7): 86 B once + the cache functions; buffers padded to 32 B |
@@ -3256,7 +3294,7 @@ DMA drivers also with `KW_CFG_DMA_CACHE_LINE=32`.
 | Test | Cases | Expected |
 |---|---|---|
 | `test_kwdt_parse.py` (passes, 9) | values, 22 expression results of dtc's arithmetic, merge and delete, line markers, standard properties, no input file; 41 rejected inputs. New: the five cases of DT-02 (reference deleted with its property, reference overridden, node deleted after its alias and `/chosen` entries were removed), a label deleted and written again, input that is not UTF-8, a file that includes itself | exact values; exact messages |
-| `test_kwdt_model.py` (passes, 17) | 51 board and image mistakes, 21 binding mistakes; closure and init functions per root; two drivers of one class; order and phases; always-on closure; facts with and without a board; partition INDEX in firmware, BL0 and with an overlay that deletes and adds; rows and arrays; id vectors `id32(b"") = 0x42c4b0e3`, `id32(b"abc") = 0xbf1678ba`; id changes with member order, member type, row member type; no padding; determinism; writer keeps the time stamp. New: every message added by the review (3.1); `kw,index` missing, twice, kept by a derived board; `by-compatible`; empty rows with and without a `const` member; a device shared by two roots; a line of hardware without a driver; levels of the four controllers; alignment of reserved data. New (thin-layers): the declaration of `<driver>_api` in `kw/dtcfg/<driver>.h`, none and NULL for a driver of class `none`; the five members of a device object, built in and waiting; `kw_irq_devs[]` | exact messages and results |
+| `test_kwdt_model.py` (passes, 17) | 51 board and image mistakes, 21 binding mistakes; closure and init functions per root; two drivers of one class; order and phases; always-on closure; facts with and without a board; partition INDEX in firmware, BL0 and with an overlay that deletes and adds; rows and arrays; id vectors `id32(b"") = 0x42c4b0e3`, `id32(b"abc") = 0xbf1678ba`; id changes with member order, member type, row member type; no padding; determinism; writer keeps the time stamp. New: every message added by the review (3.1); `kw,index` missing, twice, kept by a derived board; `by-compatible`; empty rows with and without a `const` member; a device shared by two roots; a line of hardware without a driver; levels of the four controllers; alignment of reserved data. New (thin-layers): the declaration of `<driver>_api` in `kw/dtcfg/<driver>.h`, none and NULL for a driver of class `none`; the five members of a device object, built in and waiting; `kw_irq_devs[]`. New (INT): a watchdog and its clock are early, a loadable one is not, a derived board without one has two early devices again; `KW_DT_IRQ_DEV_LEVELS` for one level, two levels, two levels of which one is the system timer only, hardware without a driver, no line, no board; partitions on a storage device of a loadable driver are refused, on the same device with a built-in driver accepted; `data_bytes` with and without `data-words` | exact messages and results |
 | `test_kwdt_lint.py` (passes, 3) | one bad file per rule of 6.5, a clean one, the example drivers | finding with file, line, rule |
 | `test_kwdt_golden.py` (new) | `ref_m3` firmware (`--modules xspmi`) and BL0 | byte-identical to the pinned files, which were compared once with 3.4 / 3.5; a deliberate change regenerates them in the same commit |
 | `dt.check.<board>` (new) | `kwdtgen.py check` for every `boards/*/board.dts` | exit 0 |
@@ -3286,7 +3324,10 @@ four devices of loadable drivers, a bus master without a driver; written in an o
 | bus master | memory to memory, one word per tick; memory to an 8-word FIFO stops at the request line and goes on when the CPU reads; unmapped address, own register, wrong direction, nested access, access outside `tick()`: violation, value 0 |
 | latched line | raising runs nothing; delivered once at the next unmask |
 | bus and register file checks | misaligned, past the end, unmapped, read-only register, wrong width, reserved bit |
-| register at the door | no `probe`, no table, a mandatory class operation NULL, a device with lines and no `isr`: `KW_EINVAL` without `probe()`; unknown id, provider not ready `KW_ENODEV`; probe error returned (thin-layers) |
+| zeroed data (new, INT-06) | bind, the driver fills all of its data and takes its spinlock in it, unregister, bind again, and a `probe()` that fails after it wrote: every `probe()` sees zeros; a built-in device keeps its data over suspend and resume |
+| driver of class none (new, INT-14) | a module without a table binds and its device shows `api == kw_api_none`; one with a table: `KW_EINVAL` without `probe()` |
+| get and put from a module function in tail position (new, INT-05; the module code is compiled with the arguments of `kw_add_module()`) | get in a function that the loader calls, put in a thread of the module: `refs` 0 and no hold left |
+| register at the door | no `probe`, no table for a device of a class, a mandatory class operation NULL, a device with lines and no `isr`: `KW_EINVAL` without `probe()`; unknown id, provider not ready `KW_ENODEV`; probe error returned (thin-layers) |
 | bind, busy rules, unbind | twice: `KW_EEXIST`; referenced / needed: `KW_EBUSY`; a missing second device is picked up later |
 | range | nothing bound: `KW_OK`; one device referenced: `KW_EBUSY` and all three devices still work; provider alone: `KW_EBUSY`; both drivers: consumer first; then `kw_driver_unregister()` gives `KW_ENODEV` |
 | idle guard, foreign lines | 100 empty runs mask the line; line without device, without driver, beyond the table: counted. New (`CHK/idle/t.c`): the line is also masked after 100 empty runs while another line finds work after every 50 or every 99 of them |
@@ -3364,7 +3405,7 @@ Follow-up when the port and the kernel run under `kwemu`: the same program witho
 Core with and without modules, 1, 2, 4 cores, debug; waits in both configurations (the kernel-less object has one undefined
 symbol, `kw_arch_busy_wait`); field macros in an initialiser, `_Static_assert` and `case` label (gcc and clang), a variable
 and a zero mask rejected; the two aliasing patterns of D21; cache variant on M7, `#error` with two cores and for modules
-without the model; `kw_arm_basepri_*` on M0 rejected; every generated file of every board (so far `ref_m3`). RISC-V: `clang --target=riscv32-unknown-elf -fsyntax-only` accepts the core, the generated
+without the model; two priority levels of device lines with a handler stack of 512 B rejected, with 728 B accepted, one level with 512 B accepted, one level with `kw,system-timer` and 512 B rejected (INT-04); `kw_arm_basepri_*` on M0 rejected; every generated file of every board (so far `ref_m3`). RISC-V: `clang --target=riscv32-unknown-elf -fsyntax-only` accepts the core, the generated
 sample, the example driver and `csr.h` (`checks/riscv.sh`); nothing RISC-V was assembled or run. REV adds `measure.sh` to
 `measure4.sh` (numbers of section 7 and of question 14). The set `chk_o2_up` stays as a warning check of the core for a board without devices; images are built with `-Os` (thin-layers).
 
@@ -3387,14 +3428,14 @@ and defaults out (about 300 B), driver object 24 B, device object 20 B, one word
 | boot: `kw_dev_init`, `start_one`, `deps_ready`, `core_enter` + `leave` | 144, 104, 64, 64 | 148, 100, 64, 60 | firmware |
 | `kw_dev_get` + `put` | 92 | 92 | if referenced |
 | holds, `kw_dev_purge()`, `kw_dev_cb_purge()` (thin-layers) | about 220 [E], 64 B RAM | about 220 [E], 64 B RAM | `KW_CFG_MODULES` |
-| `kw_api_none` (thin-layers) | 56 | 56 | `KW_DT_NUM_UNBOUND > 0` |
+| `kw_api_none` (thin-layers; INT-13: 16 entries) | 72 | 72 | `KW_DT_NUM_UNBOUND > 0` |
 | `kw_dev_find_class` | 72 | 72 | if referenced |
 | switching of lines; `kw_irq_dispatch` (thin-layers: 88 -> 72 B on M0 in the model [T]) | 216; 100 -> about 84 | 232; 96 -> about 80 | firmware |
 | `kw_soc_irq()` asked by the dispatch | +12 | +12 | boards with `KW_DT_NUM_HW_IRQS > 0` |
 | `kw_pm_suspend`, `kw_pm_resume` | 148, 60 | 148, 64 | if called |
 | **core without modules** (thin-layers) | **about 1,010 [E]** (was 1,314) | **about 1,010 [E]** (was 1,306) | |
-| `kw_driver_register`; `unbind` + two entries | 264; 348 | 252; 352 | with modules |
-| **core with modules** (thin-layers) | **about 1,860 [E]** (was 1,942) | **about 1,850 [E]** (was 1,930) | |
+| `kw_driver_register` (+44 for the zeroing and the choice of the table: INT-06, INT-14 [M]); `unbind` + two entries | 308; 348 | 296; 352 | with modules |
+| **core with modules** (thin-layers) | **about 1,900 [E]** (was 1,942) | **about 1,890 [E]** (was 1,930) | |
 | board without devices: `kw_dev_init` + `kw_irq_dispatch` | 4 + 28 | 4 + 24 | kernel tests |
 | `kw_reg_poll8 / 16 / 32` | 40 each | 40, 48, 40 | if used |
 | `read_rep8, write_rep8, read_rep32, write_rep32` | 16, 16, 30, 36 | 16, 16, 36, 14 | if used |
@@ -3424,7 +3465,7 @@ line 5 B and 1 B of RAM up to the highest used one; alias 9 B + string; partitio
 |---|---|
 | **BL0** (16 KB ROM) | equal toy BL0 (clock, SPI, NOR drivers, 64-byte read): 648 / 632 B text + rodata, 452 / 404 B with LTO, the default of BL0. Framework inside it: init function 64, poll 40, devices and configurations 60. It has one root; a console as second root adds its own drivers and 36 B for the shared clock |
 | **BL1** | the same structure with its own roots |
-| **firmware**, sample board | (thin-layers, [E]) core about 1,860 + tables 690 + `kw_api_none` 56 + ten driver objects 240 = about 2,850 B (2.2 % of 128 KB code RAM; was 3,075 / 3,063); waits and one poll function add about 300 B. RAM: 20 B data + 70 B bss + 64 B for the holds without driver data (0.1 % of 64 KB) |
+| **firmware**, sample board | (thin-layers, [E]) core about 1,900 + tables 690 + `kw_api_none` 72 + ten driver objects 240 = about 2,900 B (2.2 % of 128 KB code RAM; was 3,075 / 3,063); waits and one poll function add about 300 B. RAM: 20 B data + 70 B bss + 64 B for the holds without driver data (0.1 % of 64 KB) |
 | **driver module** | its driver object, class table, code; nothing of the core. RISC-V: not measured |
 
 ## 8. Requires from other areas
@@ -3449,7 +3490,7 @@ of the kernel); mutex and spinlock work uncontended between `kw_kernel_init()` a
 `kw_thread_notify_wait()` and a contended `kw_mutex_lock()` return `KW_EISR` when interrupts are masked or a spinlock is
 held, and the mutex is then not owned; `kw/kw.h` includes `kw/kw_err.h`.
 
-**Every firmware `main()`**: `kw_dev_init(0)` before `kw_kernel_start()`, `kw_dev_init(1)` in the first thread; no guard for
+**Every firmware `main()`**: `kw_dev_init(0)` before `kw_kernel_start()` (mandatory on a board with `/chosen/kw,system-timer`: INT-02), the feeder of a watchdog that a loader may have armed between the two (INT-03), `kw_dev_init(1)` in the first thread; no guard for
 boards without devices.
 
 **Build (tree-build).** `kw_add_objects()` calls `kw_dts_generate()` before it resolves options (`DTS full` -> `MODEL full`,
@@ -3519,6 +3560,10 @@ grows), `tests/CMakeLists.txt`, `kw_image.cmake` (section 8), the CTest entries 
 the port both defined `kw_arch_busy_wait()`; the option block needed two options of step F4; package C needed the barriers of step
 F4 and could not link a BL0 alone; D and E needed each other; the example driver, its devicetree and `subsys/CMakeLists.txt` had no
 owner; `kw.h` had two.
+
+**Changes of the integration review (INT) to what is built already.** Generator (owner of `scripts/kwdt`): early set with class `watchdog`, `KW_DT_IRQ_DEV_LEVELS`, `data_bytes`, the refusal of partitions on a loadable
+storage device, lines 5, 6, 7 of `soc/kwref_arm/soc.dtsi` with priority 2; the pinned files of `ref_m3` are written again in the same commit. Driver core: `struct kw_unbound`, `KW_API_NONE_OPS` 16, `kw_driver_register()`,
+the rule in `kw_irq.c`, the default of `KW_CFG_DRIVER_MODULES` (an image or test set with `DT_MODULES` sets the option), with the new rows of 6.1, 6.2 and 6.7.
 
 ### 9.1 Decided by the review, not yet in REV
 

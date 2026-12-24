@@ -19,8 +19,8 @@ kw-rtos에 장치 드라이버를 새로 쓰거나 고치는 사람을 위한 �
 디바이스트리 (.dts) + 바인딩 (.json)
         |  빌드할 때 생성
         v
-struct kw_device  --drv-->  struct kw_driver  --class_ops-->  struct kw_<class>_ops
-   cfg  (const)               probe, isr, ...                    클래스의 연산
+struct kw_device  --api-->  struct kw_<class>_ops <driver>_api      클래스의 연산: 부를 때 거치는 유일한 표
+   cfg  (const)   --drv-->  struct kw_driver kw_drv_<driver>       장치의 일생: isr, probe, remove, suspend, resume
    data (RAM)
    state
 ```
@@ -28,6 +28,7 @@ struct kw_device  --drv-->  struct kw_driver  --class_ops-->  struct kw_<class>_
 - **장치**(`struct kw_device`)는 하드웨어 하나다. 디바이스트리에서 만들어지며, 레지스터 주소와 클록 같은 설정(`cfg`)은 상수, 상태(`data`)는 0으로 채운 RAM이다. 실행 중에 디바이스트리를 읽는 코드는 없다.
 - **드라이버**(`struct kw_driver`)는 같은 종류의 하드웨어를 다루는 코드 하나다. 이름은 `kw_drv_<driver>`다.
 - **클래스**는 쓰는 쪽에서 본 기능(`serial`, `i2c`, `watchdog` ...)이다. 쓰는 쪽은 장치와 클래스 함수만 알고 드라이버 이름은 모른다.
+- **부르는 길은 점프 한 번이다.** 클래스 함수는 `dev->api->op(dev, ...)` 하나다. 펌웨어 안의 코드에서는 부르는 자리에 그대로 펼쳐지므로 함수 호출도, 층도 더 없다. 표가 장치에 달려 있으니 한 클래스에 드라이버가 여럿이어도 장치마다 자기 드라이버로 간다. 모든 장치에 공통인 open, read, write, ioctl은 없다.
 - **드라이버 코어**(`drivers/core/`)는 정해진 순서로 장치를 켜고, 인터럽트 선을 켜고 끄고, 절전과 모듈 드라이버의 등록을 맡는다.
 
 `KW_CFG_DRIVER_MODEL=0`은 드라이버가 없는 작은 펌웨어를 위한 스위치다. 그러면 드라이버 코어, 장치, `kw_drv_wait()`가 모두 빠진다. 드라이버와 클래스 헤더의 형태는 하나뿐이고, 이 옵션에 맞춘 다른 형태는 없다.
@@ -39,7 +40,8 @@ struct kw_device  --drv-->  struct kw_driver  --class_ops-->  struct kw_<class>_
 | 헤더 | 내용 |
 |------|------|
 | `kw/kw_err.h` | 결과 코드. 성공은 0이나 개수, 실패는 음수 |
-| `kw/device.h` | 장치, 드라이버, 파일 호출, ioctl 번호 |
+| `kw/device.h` | 장치, 드라이버, 장치 찾기와 참조, `KW_API()` |
+| `kw/linker.h` | `KW_THIN`: 점프 한 번짜리 클래스 함수의 표시 |
 | `kw/reg.h` | 레지스터 접근, 비트 필드, FIFO, 짧은 폴링 |
 | `kw/drv_os.h` | 지연, 잠들기, 잠금, 인터럽트 기다리기 |
 | `kw/dma_map.h` | 버스 마스터와 나누어 쓰는 버퍼 |
@@ -62,18 +64,18 @@ struct kw_device  --drv-->  struct kw_driver  --class_ops-->  struct kw_<class>_
 
 | 때 | 코어가 부르는 것 | 인터럽트 선 | 맥락 |
 |----|------------------|-------------|------|
-| 드라이버의 첫 장치 앞 | `init()` 한 번 | - | boot 또는 thread |
 | 시작 | `probe(dev)` 장치마다 한 번 | 꺼짐. 성공하면 코어가 켠다 | `early` 장치는 boot, 나머지는 thread |
-| 동작 중 | `isr(dev)`, 클래스 연산, `open` `read` `write` `ioctl` `close` | 켜짐 | - |
+| 동작 중 | `isr(dev)`. 클래스 연산은 코어를 거치지 않는다 | 켜짐 | - |
 | 절전 | `suspend(dev)`, 쓰는 쪽 장치부터 | 켜진 채로 부르고, 성공하면 끈다 | thread |
 | 깨어남 | `resume(dev)`, 주는 쪽 장치부터 | 꺼짐. 성공하면 켠다 | thread |
-| 모듈 드라이버의 해제 | `remove(dev)`, 마지막에 `exit()` | 끈 뒤에 부른다 | thread |
+| 모듈 드라이버의 해제 | `remove(dev)` | 끈 뒤에 부른다 | thread |
 
 펌웨어의 `main()`은 `kw_kernel_start()` 앞에서 `kw_dev_init(0)`을, 첫 스레드에서 `kw_dev_init(1)`을 부른다.
 
 - `probe`가 `KW_ENODEV`를 돌려주면 "그런 하드웨어가 없다"는 뜻이고 실패로 세지 않는다. 다른 오류는 장치를 `KW_DEV_FAILED`로 만든다. 펌웨어에 들어 있는 드라이버는 다시 시도되지 않는다.
 - 어떤 장치가 실패하면 그것을 쓰는 장치는 `probe`되지 않는다.
-- 필수 콜백은 `init`, `open`, `close`, `read`, `write`, `ioctl` 여섯이다. 할 일이 없으면 `kw_drv_init_ok`, `kw_drv_open_ok`(open과 close), `kw_drv_read_nosup`, `kw_drv_write_nosup`, `kw_drv_ioctl_nosup`을 적는다. 나머지 콜백은 `NULL`이어도 된다.
+- `probe`는 언제나 있다. 디바이스트리에 `interrupts`가 있는 장치의 드라이버에는 `isr`이 있어야 한다. 인터럽트 분배는 묻지 않고 그 함수로 뛴다. `remove`, `suspend`, `resume`은 할 일이 없으면 `NULL`로 둔다.
+- 드라이버마다 한 번 부르는 함수는 없다. 모듈 드라이버에는 모듈의 `init()`과 `exit()`가 있다.
 
 ## 규칙
 
@@ -84,14 +86,15 @@ struct kw_device  --drv-->  struct kw_driver  --class_ops-->  struct kw_<class>_
 3. **`<driver>_hw_init()`은 하드웨어만 건드리고 여러 번 불러도 결과가 같다.** `probe`와 `resume`이 함께 쓴다. 하드웨어에서 읽은 값을 `data`에 적는 것은 괜찮다. 도는 동안 아무도 장치를 쓰지 않는다고 믿어도 된다. 잠금은 여기가 아니라 `probe`에서 만든다.
 4. **`probe`는 하드웨어가 없거나 다른 것이면 `KW_ENODEV`, 있는데 동작하지 않으면 다른 오류를 돌려준다.** 실패할 때는 자기가 시작한 것을 되돌린다. `resume`은 `probe`에서 한 번만 하는 일을 뺀 것이다. 드라이버는 인터럽트 선을 켜거나 끄지 않는다.
 5. **처리기는 할 일이 있었으면 1, 없었으면 0을 돌려준다.** 읽은 원인만 정확히 지우고, 절대 기다리지 않는다. 할 일이 없는 것은 정상이다. `kw_drv_wait()`가 폴링할 때도 이 함수를 부르기 때문이다. **원인을 읽기 전부터 `kw_drv_wake()` 뒤까지 `kw_drv_spin_t`를 잡고 있는다.** 스레드 쪽도 처리기와 나누어 쓰는 것을 만질 때 같은 잠금을 잡는다. ([이유](#기다리기와-잠금))
-6. **연산은 잠금을 잡은 뒤 `kw_dev_is_ready(dev)`를 보고, 아니면 `KW_ENODEV`를 돌려준다.** `kw_drv_mutex_t`가 있거나 `kw_drv_wait()`를 부르는 드라이버는 `suspend`와 `remove`를 모두 가지며, 둘 다 다른 할 일이 없어도 그 잠금을 잡는다. 진행 중인 연산을 기다리게 하는 것이 바로 그 잠금이다. `close`는 어떤 상태에서도 동작하고, 준비된 장치일 때만 하드웨어를 건드린다.
+6. **연산은 잠금을 잡은 뒤 `kw_dev_is_ready(dev)`를 보고, 아니면 `KW_ENODEV`를 돌려준다.** `kw_drv_mutex_t`가 있거나 `kw_drv_wait()`를 부르는 드라이버는 `suspend`와 `remove`를 모두 가지며, 둘 다 다른 할 일이 없어도 그 잠금을 잡는다. 진행 중인 연산을 기다리게 하는 것이 바로 그 잠금이다. 클래스 함수도 코어도 상태를 보지 않으므로 여기가 유일한 검사다.
 7. **`kw_drv_wait()`가 `KW_OK`가 아니면 연산을 멈추고 인터럽트 원인을 지운다.** 5번의 스핀락을 잡고, 장치 잠금을 놓기 전에 한다. 그래야 늦게 온 완료가 다음 기다림을 끝내지 않는다.
 8. **`kw_drv_mutex_lock()`의 결과를 반드시 본다.** 기다릴 때는 `kw_drv_wait()`, `kw_reg_poll*()`, `kw_drv_sleep()`만 쓴다. 끝이 없는 기다림은 없고, 스핀락을 잡은 채로나 처리기 안에서는 기다리지 않는다.
 9. **하드웨어에 주는 버퍼는 `kw_dma_map()`을 거친다.** 모든 경로에서 `kw_dma_unmap()`을 부른다.
 10. **[헤더](#헤더) 표에 있는 것만 쓴다.** `early` 장치는 스케줄러가 시작하기 전에 켜지는데, 거기서도 동작하는 것이 이 함수들이다.
 11. **`remove`는 드라이버가 시작한 것을 모두 멈춘다.** 불릴 때는 장치를 쓰는 사람도, 도는 처리기도 없다. 모듈 해제 때(실패한 `resume` 뒤일 수도 있다), 그리고 `probe`는 성공했지만 인터럽트 컨트롤러가 선을 거절했을 때 불린다. `early` 장치라면 뒤의 경우는 boot 맥락이다.
-12. **드라이버 객체는 필수 콜백 여섯을 멤버 이름으로 적는다** (`.init = ...`).
+12. **드라이버 객체는 `probe`와 `api`를 멤버 이름으로 적는다.** 표의 이름은 `<driver>_api`이고 `static`이 아니며, 클래스의 필수 연산이 모두 들어 있다. 생성된 장치 객체가 그 이름을 가리킨다. 클래스 `none`의 드라이버는 `probe`만 적는다. 바인딩에 `"isr": true`가 있으면 `isr`도 적는다.
 13. **칩이나 보드 이름을 쓰지 않는다.** 이름에 대한 `#ifdef`도 비교도 없다. `KW_SOC_HAS_*`가 아닌 `KW_SOC_*`, `KW_BOARD_*` 매크로도 쓰지 않는다. 변형은 디바이스트리 속성, 바인딩의 `by-compatible` 값, 설정에 든 오류(erratum) 플래그로 나타낸다.
+14. **폴링 함수는 느린 길에서만 부른다.** 전송 루프는 상태 레지스터를 그 자리에서 한 번 읽어 보고, 아직이면 그때 `kw_reg_poll32()`를 부른다.
 
 ## 클래스의 틀
 
@@ -100,15 +103,25 @@ struct kw_device  --drv-->  struct kw_driver  --class_ops-->  struct kw_<class>_
 | 무엇 | 어디 |
 |------|------|
 | 번호와 필수 연산의 수 | `dts/bindings/classes.json`의 한 줄 |
-| 연산 표 `struct kw_<class>_ops`와 인라인 래퍼 | `include/kw/drivers/<class>.h` |
-| 드라이버들이 나누어 쓰는 코드, 등록 함수, 클래스 토큰 | `drivers/<class>/<class>_core.c` |
-| 모듈에 내보내는 목록 | `drivers/<class>/<class>.exp`, `<class>_drv.exp` |
+| 연산 표 `struct kw_<class>_ops`와 클래스 함수 | `include/kw/drivers/<class>.h` |
+| 드라이버들이 나누어 쓰는 코드, 등록 함수, 모듈이 부르는 진짜 함수 | `drivers/<class>/<class>_core.c` |
+| 모듈에 내보내는 줄 | 함수 옆의 `KW_EXPORT...()`, 묶음 `<class>`와 `<class>_drv` (`include/kw/kw_export.h`) |
 
 - `<class>`는 `classes.json`의 이름 그대로다. 쓰는 쪽 함수는 더 짧은 앞머리를 가질 수 있다 (`kw_wdt_`, `kw_clk_`).
 - 연산 표는 바이너리 인터페이스다. 필수 연산이 앞에 오고, 새 연산은 끝에 붙인다. 옵션에 따라 빼거나 옮기지 않는다. 필요 없는 연산은 구현만 빼고 칸은 `NULL`로 둔다.
-- 필수 연산의 래퍼는 검사 없이 바로 부른다. 선택 연산의 래퍼는 `NULL`이면 `KW_ENOTSUP`을 돌려준다.
-- 래퍼는 장치 상태를 검사하지 않는다. 드라이버가 6번 규칙대로 한다. `KW_CFG_DRIVER_DEBUG=1`이면 준비되지 않은 장치에 대한 호출을 `kw_dev_unready_calls`에 센다.
-- 토큰 `kw_<class>_abi`는 `KW_CFG_MODULES=1`일 때 클래스 코어에 있다. 이 헤더의 인라인 함수는 모듈 안에 컴파일되므로, 구조체가 바뀐 펌웨어가 옛 모듈을 거절하게 하는 장치다.
+- 연산은 12개까지다(`KW_API_NONE_OPS`). 드라이버 모듈을 기다리는 장치에는 `KW_ENODEV`만 돌려주는 12칸짜리 표가 달려 있다.
+- 필수 연산의 클래스 함수는 검사 없이 바로 뛴다. 선택 연산의 함수는 `NULL`이면 `KW_ENOTSUP`을 돌려준다.
+- 클래스 함수는 장치 상태를 검사하지 않는다. 드라이버가 6번 규칙대로 한다. `KW_CFG_DRIVER_DEBUG=1`이면 준비되지 않은 장치에 대한 호출을 `kw_dev_unready_calls`에 센다.
+
+클래스 함수는 세 가지다.
+
+| 종류 | 꼴 | 모듈에서 |
+|------|-----|----------|
+| 쓰는 쪽이 부르는 점프 한 번 | `KW_THIN` 원형 한 줄, `#ifndef KW_MODULE_BUILD` 안에 본문 | 클래스 코어의 진짜 함수를 부른다 |
+| 클래스 코어만 부르는 점프 한 번 | `#ifndef KW_MODULE_BUILD` 안의 `static inline __attribute__((always_inline))` | 보이지 않는다 |
+| 클래스 코어에 본문이 있는 함수(잠금, 버퍼) | 보통 함수. 감싸는 함수를 더 두지 않는다 | 같은 함수를 부른다 |
+
+모듈은 클래스의 표를 컴파일해 넣지 않는다. 그래서 클래스가 연산을 더해도 옛 모듈이 그대로 돌고, 격리를 켜든 끄든 모듈 파일이 같다.
 
 다른 장치에 대한 참조는 생성된 설정 안의 장치 포인터와 번호다. 클록은 `kw_clk_enable(&cfg->res.clk)`, 버스는 `cfg->bus`와 주소나 칩 선택 번호, DMA는 `cfg->dma`와 요청 번호의 꼴이다.
 
@@ -133,6 +146,7 @@ struct kw_device  --drv-->  struct kw_driver  --class_ops-->  struct kw_<class>_
 #define KW_DRIVERS_DIGEST_H
 
 #include "kw/device.h"
+#include "kw/linker.h"
 
 /* Operations of a digest driver. The mandatory ones come first: "mandatory-ops": 1 in classes.json. New operations are
  * appended; none is ever removed, moved or made to depend on an option. */
@@ -140,31 +154,31 @@ struct kw_digest_ops {
     int (*sum)(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum);  /* thread, boot */
     int (*set_seed)(const struct kw_device *dev, uint32_t seed);                            /* optional; thread, boot */
 };
+_Static_assert(sizeof(struct kw_digest_ops) <= KW_API_NONE_OPS * sizeof(void *), "kw_api_none of the driver core is too short");
 
 /* Computes the sum of `len` bytes at `buf` (any alignment, len > 0) and stores it in *sum. Blocks until it is done.
  * KW_OK, KW_EINVAL, KW_ENODEV (device not ready), KW_ETIMEOUT, KW_EIO (the unit reports a bus error). Thread, boot. */
-static inline int kw_digest_sum(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum)
-{
-    return KW_CLASS_OPS(dev, struct kw_digest_ops)->sum(dev, buf, len, sum);
-}
+KW_THIN int kw_digest_sum(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum);
 /* Sets the start value of all later sums. KW_OK, KW_ENODEV, KW_ENOTSUP (this unit has none). Thread, boot. */
-static inline int kw_digest_set_seed(const struct kw_device *dev, uint32_t seed)
+KW_THIN int kw_digest_set_seed(const struct kw_device *dev, uint32_t seed);
+
+#ifndef KW_MODULE_BUILD
+/* Built-in code: one jump through the table of the device, in the place of the call. The state is asked by the driver. */
+KW_THIN int kw_digest_sum(const struct kw_device *dev, const void *buf, uint32_t len, uint32_t *sum)
 {
-    const struct kw_digest_ops *ops = KW_CLASS_OPS(dev, struct kw_digest_ops);
+    return KW_API(dev, struct kw_digest_ops)->sum(dev, buf, len, sum);
+}
+KW_THIN int kw_digest_set_seed(const struct kw_device *dev, uint32_t seed)
+{
+    const struct kw_digest_ops *ops = KW_API(dev, struct kw_digest_ops);
 
     return ops->set_seed != NULL ? ops->set_seed(dev, seed) : KW_ENOTSUP;
 }
+#endif
 
 #if KW_CFG_DRIVER_MODULES
 /* What a loadable digest driver calls instead of kw_driver_register(), whose contract it has. Thread. */
 int kw_digest_driver_register(const struct kw_driver *drv, uint32_t compat);
-#endif
-
-/* Class token: ties a module that uses this header to the structures its inline functions were compiled with. */
-extern const uint8_t kw_digest_abi;
-#ifdef KW_MODULE_BUILD
-#include "kw/kw_module.h"
-KW_MODULE_NEEDS(kw_digest_abi);
 #endif
 
 #endif /* KW_DRIVERS_DIGEST_H */
@@ -176,6 +190,7 @@ KW_MODULE_NEEDS(kw_digest_abi);
 ```c
 /* Class core "digest": what all digest drivers share. */
 #include "kw/drivers/digest.h"
+#include "kw/kw_export.h"
 
 #if KW_CFG_DRIVER_MODULES
 /* A function of its own, so that its export key covers struct kw_digest_ops. */
@@ -183,29 +198,30 @@ int kw_digest_driver_register(const struct kw_driver *drv, uint32_t compat)
 {
     return kw_driver_register(drv, compat);
 }
+KW_EXPORT_HEADER(digest_drv, "kw/drivers/digest.h");
+KW_EXPORT_ATTR(digest_drv, kw_digest_driver_register, kw_digest_driver_register, "uses=kw_driver,kw_digest_ops");
 #endif
 
 #if KW_CFG_MODULES
-const uint8_t kw_digest_abi = 0;        /* only its export key matters */
+/* This file holds the real functions that a module calls, made of the text in the header, and exports them. */
+KW_EXPORT_HEADER(digest, "kw/drivers/digest.h");
+KW_EXPORT_THIN(digest, kw_digest_sum);
+KW_EXPORT_THIN(digest, kw_digest_set_seed);
 #endif
 ```
 
-### 4. 내보내기 목록
+### 4. 내보내기 묶음
 
-`drivers/digest/digest.exp`는 클래스를 쓰는 모듈을, `digest_drv.exp`는 드라이버 모듈을 위한 것이다. 첫째는 `KW_CFG_MODULES=1`, 둘째는 `KW_CFG_DRIVER_MODULES=1`인 이미지가 이름을 적는다.
+모듈이 부를 수 있는 함수는 그 옆의 `KW_EXPORT...()` 줄이 정한다. 위의 파일에 이미 있다. 클래스를 쓰는 모듈의 함수는 묶음 `<class>`, 드라이버 모듈의 함수는 `<class>_drv`에 넣는다. 새 클래스는 `include/kw/kw_export.h`의 목록에 두 묶음을 더한다. 이미지는 줄이 있는 코드를 담으면 묶음도 갖는다.
 
-```
-# drivers/digest/digest.exp
-include kw/drivers/digest.h
-kw_digest_abi data uses=kw_device,kw_devstate,kw_driver,kw_digest_ops
-```
-```
-# drivers/digest/digest_drv.exp
-include kw/drivers/digest.h
-kw_digest_driver_register uses=kw_device,kw_devstate,kw_driver,kw_digest_ops
+```c
+    KW_XG_digest,           /* 담당 영역 */
+    KW_XG_digest_drv,       /* 담당 영역 */
 ```
 
-`uses=`는 헤더의 인라인 함수가 모듈 안에 컴파일해 넣는 구조체를 그 함수의 키에 넣는다. 그 구조체가 바뀐 펌웨어는 옛 모듈을 거절한다. 장치나 드라이버의 포인터가 나오는 줄에는 앞의 셋을 늘 적는다.
+드라이버의 소스에는 줄을 두지 않는다. 모듈은 드라이버가 아니라 클래스의 함수를 부른다.
+
+`uses=`는 드라이버 모듈이 자기 안에 컴파일해 넣는 구조체를 그 함수의 키에 넣는다. 그 구조체가 바뀐 펌웨어는 옛 드라이버 모듈을 거절한다. 드라이버가 데이터의 첫 멤버로 품는 구조체(`kw_serial_port` 같은 것)가 있는 클래스는 그것도 적는다. 클래스를 쓰기만 하는 모듈은 `kw/device.h`의 토큰 `kw_dev_abi` 하나로 충분하다.
 
 ### 5. 바인딩
 
@@ -241,7 +257,7 @@ kw_digest_driver_register uses=kw_device,kw_devstate,kw_driver,kw_digest_ops
 #include "kw/device.h"
 
 /* Id of "acme,digest" and of the layout of struct xdigest_cfg below. */
-#define KW_DT_COMPAT_XDIGEST 0x3acde672u
+#define KW_DT_COMPAT_XDIGEST 0x6499bf80u
 /* Words of per-device data the firmware reserves when this driver is a loadable module. */
 #define KW_DT_DATA_WORDS_XDIGEST 48u
 
@@ -252,6 +268,7 @@ struct xdigest_cfg {
 
 #if KW_CFG_DRIVER_MODEL
 extern const struct kw_driver kw_drv_xdigest;
+extern const struct kw_digest_ops xdigest_api;
 #endif
 
 #endif /* KW_DTCFG_XDIGEST_H */
@@ -467,16 +484,14 @@ static void xdigest_remove(const struct kw_device *dev)
     (void)xdigest_suspend(dev);
 }
 
-static const struct kw_digest_ops xdigest_ops = {
+const struct kw_digest_ops xdigest_api = {          /* not static: the generated device objects point to it */
     .sum = xdigest_sum, .set_seed = xdigest_set_seed,
 };
 
 const struct kw_driver kw_drv_xdigest = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = xdigest_probe, .remove = xdigest_remove,
+    .isr = xdigest_isr, .probe = xdigest_probe, .remove = xdigest_remove,
     .suspend = xdigest_suspend, .resume = xdigest_resume,
-    .isr = xdigest_isr, .class_ops = &xdigest_ops,
+    .api = &xdigest_api,
 };
 
 #ifdef KW_MODULE_BUILD
@@ -498,7 +513,7 @@ _Static_assert(sizeof(struct xdigest_data) <= KW_DT_DATA_WORDS_XDIGEST * sizeof(
 ```dts
 / {
 	aliases {
-		digest0 = &digest0;	/* KW_DT_ALIAS_DIGEST0, /dev/digest0 */
+		digest0 = &digest0;	/* KW_DT_ALIAS_DIGEST0, kw_dev_find("digest0") */
 	};
 	soc {
 		digest0: digest@4000c000 {
@@ -533,7 +548,7 @@ int check_image(const void *image, uint32_t len, uint32_t want)
 }
 ```
 
-펌웨어 안의 코드는 장치를 이름으로 찾지 않는다. `KW_DT_ALIAS_*`, `KW_DT_CONSOLE`, `&kw_dev_<label>`은 링크할 때 정해지는 상수다. `kw_dev_find("digest0")`은 셸, POSIX 계층, 모듈을 위한 것이다.
+펌웨어 안의 코드는 장치를 이름으로 찾지 않는다. `KW_DT_ALIAS_*`, `KW_DT_CONSOLE`, `&kw_dev_<label>`은 링크할 때 정해지는 상수다. `kw_dev_find("digest0")`은 셸과 모듈을 위한 것이다. 모듈은 시작할 때 한 번 찾고, 드라이버도 모듈일 수 있는 장치라면 쓰기 전에 `kw_dev_get()`, 다 쓴 뒤에 `kw_dev_put()`을 부른다.
 
 ## 기다리기와 잠금
 
@@ -608,9 +623,11 @@ static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest)
 ```
 
 - `KW_DT_COMPAT_XDIGEST`는 compatible 문자열과 `struct xdigest_cfg`의 배치에서 나온 번호다. 바인딩이 다른 펌웨어는 이 드라이버에 장치를 주지 않는다.
-- 장치가 열려 있거나 참조(`kw_dev_get()`)가 있거나 절전 중이거나 다른 드라이버의 장치가 쓰고 있으면 `kw_driver_unregister()`는 `KW_EBUSY`이고 아무것도 바뀌지 않는다.
+- 드라이버를 기다리는 장치에 대한 클래스 호출은 `KW_ENODEV`를 돌려준다. 등록하면 드라이버의 표가 장치에 걸리고, `probe`가 실패하거나 드라이버가 내려가면 다시 떼어진다.
+- 참조(`kw_dev_get()`)가 있거나 절전 중이거나 다른 드라이버의 장치가 쓰고 있으면 `kw_driver_unregister()`는 `KW_EBUSY`이고 아무것도 바뀌지 않는다.
+- 모듈의 코드가 잡은 참조는 코어가 그 모듈의 것으로 적어 둔다(모듈 전체에서 8개까지). 부른 스레드가 아니라 부른 코드가 속한 모듈이 주인이다. 프로그램이 강제로 끝나면 적재기가 `kw_dev_purge()`로 되돌리고, 클래스에 남긴 콜백과 타이머 알람은 `kw_dev_cb_purge()`가 거둔다.
 - 모듈은 장치 포인터를 `probe(dev)`나 `kw_dev_find_class()`에서만 얻는다.
-- 모듈이 쓸 수 있는 함수는 `drivers/core/core.exp`에 있다. 데이터 캐시가 있는 이미지(`KW_CFG_DMA_CACHE_LINE` > 4)는 `dma_cache.exp`도 적는다.
+- 모듈이 쓸 수 있는 함수는 묶음 `device`와 `device_drv`다. 줄은 `drivers/core/*.c`의 함수 옆에 있다. `KW_API()`로 표를 읽는 코드는 모듈에 두지 않는다.
 
 ## 호스트에서 시험하기
 
@@ -630,6 +647,8 @@ static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest)
 | 증상 | 살펴볼 곳 |
 |------|-----------|
 | 모든 연산이 시간 초과까지 걸리지만 성공하고 `kw_drv_irq_missed`가 는다 | 디바이스트리의 `interrupts` |
+| `undefined reference to '<driver>_api'` | 표의 이름이 다르거나 `static`이다 (규칙 12) |
+| `kw_driver_register()`가 `KW_EINVAL` | `probe`나 표가 없다, 필수 연산이 `NULL`이다, 인터럽트 선이 있는데 `isr`이 없다 |
 | 장치가 `KW_DEV_FAILED`이고 `kw_dev_error()`가 `KW_EINVAL` | 없는 선 번호, 표현할 수 없는 우선순위 |
 | 얼마 뒤 인터럽트 선이 꺼지고 `kw_irq_spurious`가 는다 | 처리기가 원인을 지우지 않았거나, 일을 하고도 0을 돌려준다 |
 | 시간 초과가 난 다음 연산이 엉뚱한 결과로 성공한다 | 규칙 5와 7의 스핀락 |

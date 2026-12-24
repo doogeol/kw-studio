@@ -14,8 +14,12 @@ static int pl080_isr(const struct kw_device *dev)
     return 0;
 }
 
+/* The header of the class, which is not written yet, has the real table. */
+struct kw_dma_ops {
+    int (*absent)(const struct kw_device *dev);
+};
+const struct kw_dma_ops pl080_api = { .absent = pl080_probe };
+
 const struct kw_driver kw_drv_pl080 = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = pl080_probe, .isr = pl080_isr,
+    .isr = pl080_isr, .probe = pl080_probe, .api = &pl080_api,
 };

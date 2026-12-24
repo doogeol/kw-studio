@@ -5,8 +5,6 @@ import re
 from . import DtError
 from .source import read_text
 
-MANDATORY = ('init', 'open', 'close', 'read', 'write', 'ioctl')
-
 
 def strip(text):
     """Blank out comments and string literals; line numbers stay. Names of included files stay."""
@@ -34,8 +32,9 @@ def strip(text):
     return ''.join(out)
 
 
-def lint_file(path, name):
-    """Returns ['file:line: rule: text', ...]."""
+def lint_file(path, name, bindings=None):
+    """Returns (['file:line: rule: text', ...], names of the drivers that the file defines).
+    bindings: {driver: binding} of the bindings that name the file; None: not known, every driver has a table then."""
     text = strip(read_text(path))
     lines, bad = text.split('\n'), []
 
@@ -64,8 +63,16 @@ def lint_file(path, name):
     for m in re.finditer(r'const\s+struct\s+kw_driver\s+(\w+)\s*=\s*\{(.*?)\n?\}\s*;', text, re.S):
         def without(names):
             return ', '.join('.' + c for c in names if not re.search(r'\.%s\s*=' % c, m.group(2)))
-        if without(MANDATORY):
-            say(line_of(m), 'mandatory', '%s does not name %s' % (m.group(1), without(MANDATORY)))
+        driver = m.group(1)[7:] if m.group(1).startswith('kw_drv_') else None
+        b = (bindings or {}).get(driver)
+        table = driver is not None and (bindings is None if b is None else b['class'] != 'none')
+        if without(('probe', 'api') if table else ('probe',)):
+            say(line_of(m), 'mandatory', '%s does not name %s' % (m.group(1), without(('probe', 'api') if table else ('probe',))))
+        elif table and not re.search(r'\.api\s*=\s*&\s*%s_api\b' % driver, m.group(2)):
+            say(line_of(m), 'mandatory', '%s: .api must be &%s_api: the generated device objects point to that name' % (m.group(1), driver))
+        if b is not None and b.get('isr') and without(('isr',)):
+            say(line_of(m), 'mandatory', '%s does not name .isr, but its binding has "isr": true: the dispatch of the interrupt '
+                'line calls it without a test' % m.group(1))
         if waits and without(('suspend', 'remove')):
             say(line_of(m), 'lock-callbacks', '%s does not name %s, but the driver uses %s: both callbacks take its lock and '
                 'so wait for an operation in flight' % (m.group(1), without(('suspend', 'remove')),
@@ -92,7 +99,7 @@ def lint(bindings, source_dir, paths=()):
     for f in files:
         name = os.path.relpath(f, source_dir)
         users = of_source.get(os.path.abspath(f), [])
-        out, objects = lint_file(f, name)
+        out, objects = lint_file(f, name, {b['driver']: b for b in users})
         bad += out
         for d in objects:
             defined[d] = name

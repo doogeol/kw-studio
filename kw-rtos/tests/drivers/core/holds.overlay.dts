@@ -1,0 +1,10 @@
+/*
+ * Devices of test_drv_holds.c: what modules hold references on and leave callbacks at.
+ */
+&bus {
+	tm0: tm0 { compatible = "kw,sim-hotimer"; interrupts = <4 1>; };
+	tm1: tm1 { compatible = "kw,sim-hotimer"; interrupts = <5 1>; };
+	ser0: ser0 { compatible = "kw,sim-hoserial"; };
+	bus0: bus0 { compatible = "kw,sim-hoi2c"; };
+	dma0: dma0 { compatible = "kw,sim-hodma"; };
+};

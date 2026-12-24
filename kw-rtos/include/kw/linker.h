@@ -1,6 +1,6 @@
-/* What the link does with objects and sections: the attributes that place an object in a section of
- * arch/common/image.ld.in, and the symbols that this script defines. For architecture code, start code and an
- * application that hands unused memory to an allocator or to the module loader. */
+/* What the link does with functions, objects and sections: KW_THIN for functions that are one jump, the attributes that
+ * place an object in a section of arch/common/image.ld.in, and the symbols that this script defines. The last two are for
+ * architecture code, start code and an application that hands unused memory to an allocator or to the module loader. */
 #ifndef KW_LINKER_H
 #define KW_LINKER_H
 
@@ -12,6 +12,27 @@
  * of the definition. The linker may still drop the section of an object that nothing refers to; the build
  * (scripts/kwcheck.py) stops when that happens. */
 #define KW_USED __attribute__((used))
+
+/* KW_THIN: in front of a function that does nothing but one jump or a few instructions, such as the class functions that
+ * jump through the table of the device (kw/drivers/<class>.h). Built-in code gets the body in place: no call, no frame. A
+ * loadable module calls the real function, so that it compiles no table of the firmware into its code and one module file
+ * runs with and without isolation. The header has the prototype once for both views, and the body for built-in code:
+ *
+ *     KW_THIN int kw_x_go(const struct kw_device *dev);
+ *     #ifndef KW_MODULE_BUILD
+ *     KW_THIN int kw_x_go(const struct kw_device *dev) { return KW_API(dev, struct kw_x_ops)->go(dev); }
+ *     #endif
+ *
+ * One source file of the firmware makes the real function out of the same text (C11 6.7.4p7), with
+ *
+ *     extern inline __typeof__(kw_x_go) kw_x_go;
+ *
+ * Without that line an image where somebody takes the address of the function does not link. */
+#ifdef KW_MODULE_BUILD
+#define KW_THIN
+#else
+#define KW_THIN inline __attribute__((always_inline))
+#endif
 
 #if KW_CFG_SIM_BUS                      /* host: the object format has its own section rules */
 #define KW_NOINIT

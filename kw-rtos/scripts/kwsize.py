@@ -9,6 +9,9 @@
   kwsize.py suggest SIZE.json...                    (budget lines: measured + 3 %, rounded up to 64)
   kwsize.py report  [--md] [--skip PREFIX] [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py;
                     without the images whose name begins with PREFIX, which a note counts)
+  kwsize.py exports ELF --exports exports.json [--without ELF] [--md] [-o FILE]
+                                                    (per export group the names in the table of the image and what they
+                                                    cost; --without: the same image linked with an empty table)
 
 FILE of limits, unused and --budgets: the budgets.conf files of the board and its bases, base first.
 Exit status: 0 ok, 1 a limit is exceeded or a line names nothing, 2 bad input.  size.json is written only when
@@ -23,7 +26,8 @@ import re
 import struct
 import sys
 
-from kwelf import Elf, ElfError, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, remove_report, write_report
+from kwelf import (Elf, ElfError, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, STT_FUNC, STT_OBJECT, remove_report,
+                   write_report)
 
 CATEGORIES = ('code', 'rodata', 'data', 'bss', 'stacks', 'noinit', 'shared')
 IMAGE_KEYS = ('load', 'ram') + CATEGORIES[:-1]
@@ -333,6 +337,87 @@ def cmd_report(a):
     return 0
 
 
+def exported_keys(elf):
+    """The keys in kw_export_table[] of an image."""
+    at = {name: elf.symbol(name) for name in ('kw_export_table', 'kw_export_count')}
+    if None in at.values():
+        raise ElfError(f'{elf.path}: no export table: link an image with EXPORTS whose module loader refers to it '
+                       '(kw_export_find())')
+
+    def words(addr, count):
+        for s in elf.sections:
+            if s.stored and s.addr <= addr and addr + 4 * count <= s.addr + s.size:
+                return struct.unpack_from(f'<{count}I', elf.data, s.offset + addr - s.addr)
+        raise ElfError(f'{elf.path}: the export table is not in the image')
+
+    return words(at['kw_export_table'], 2 * words(at['kw_export_count'], 1)[0])[::2]
+
+
+def cmd_exports(a):
+    """Names, bytes of the table and of the functions, and what nothing but the table keeps in the image."""
+    elf, listed = read_elf(a.elf), read_json(a.exports)
+    try:
+        exports = {int(e['key'], 16): (e['group'], e['owner'], e['name'], e['target'], e['v'] + 0) for e in listed['exports']}
+        order = list(listed['groups'])
+        cpu = listed['cpu'] + ''
+        [order.index(e[0]) for e in exports.values()]
+    except (KeyError, TypeError, ValueError):
+        raise ElfError(f'{a.exports}: not an exports.json of kwmod.py: build the image again') from None
+    keys = exported_keys(elf)
+    unknown = [k for k in keys if k not in exports]
+    if unknown:
+        raise ElfError(f'{a.elf}: key {unknown[0]:#010x} of the table is not in {a.exports}: build the image again')
+
+    def sizes(image):
+        return {y.name: y.size for y in image.symbols if y.shndx and y.size and y.type in (STT_FUNC, STT_OBJECT)}
+
+    have, address = sizes(elf), {y.name: y.value for y in elf.symbols if y.shndx}
+    bare = read_elf(a.without) if a.without else None
+    kept = have.keys() - sizes(bare).keys() if bare else set()
+    groups = {}
+    for key in keys:
+        group, owner, name, target, version = exports[key]
+        groups.setdefault(group, (owner, []))[1].append((name, target, version))
+    rows, lists, counted = [], [], set()
+    for group in sorted(groups, key=order.index):
+        owner, names = groups[group]
+        code = only = 0
+        for _, target, _ in names:
+            if address.get(target) not in counted:              # an alias costs its place in the table and nothing more
+                counted.add(address.get(target))
+                code += have.get(target, 0)
+                only += have.get(target, 0) if target in kept else 0
+        rows.append([group, owner, len(names), 8 * len(names), code, only if bare else '-'])
+        lists.append((group, [f'{name} {have.get(target, 0)}' + (f' (= {target})' if target != name else '') +
+                              (f' v={version}' if version else '') for name, target, version in sorted(names)]))
+    rows.append(['all', '', *(sum(r[i] for r in rows) for i in (2, 3, 4)), sum(r[5] for r in rows) if bare else '-'])
+    notes = []
+    if bare:
+        table = {'kw_export_table', 'kw_export_count'}
+        helpers = sum(have[n] for n in kept - table) - rows[-1][5]
+        (low, high), (low2, high2) = elf.load_range(), bare.load_range()
+        notes = [f'What only these functions call: {helpers} bytes more.',
+                 f'The load image is {high - low - (high2 - low2)} bytes larger than with an empty table.']
+    name = os.path.splitext(os.path.basename(a.elf))[0]
+    title = f'Exports of {name} ({cpu}): {len(keys)} of the {len(exports)} that the image has'
+    head = ('group', 'owner', 'names', 'table', 'functions', 'only for modules')
+    if a.md:
+        out = [f'## {title}', '', '| ' + ' | '.join(head) + ' |', '|---|---|---:|---:|---:|---:|']
+        out += ['| ' + ' | '.join(map(str, r)) + ' |' for r in rows] + ['', *notes, '']
+        out += [f'- **{group}**: ' + ', '.join(f'`{n.split()[0]}`{n[len(n.split()[0]):]}' for n in names) for group, names in lists]
+    else:
+        cells = [list(head)] + [list(map(str, r)) for r in rows]
+        width = [max(len(c[i]) for c in cells) for i in range(len(head))]
+        out = [title] + ['  '.join(c.ljust(w) if i < 2 else c.rjust(w) for i, (c, w) in enumerate(zip(row, width))).rstrip()
+                         for row in cells] + notes + [f'{group}: ' + ', '.join(names) for group, names in lists]
+    text = '\n'.join(out) + '\n'
+    if a.output:
+        write_report(a.output, text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser(prog='kwsize.py', description=__doc__.split('\n')[0])
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -362,6 +447,12 @@ def main():
     s.add_argument('--skip', metavar='PREFIX')
     s.add_argument('-o', dest='output')
     s.add_argument('files', nargs='+')
+    s = sub.add_parser('exports')
+    s.add_argument('elf')
+    s.add_argument('--exports', required=True, metavar='exports.json')
+    s.add_argument('--without', metavar='ELF')
+    s.add_argument('--md', action='store_true')
+    s.add_argument('-o', dest='output')
     a = p.parse_args()
     try:
         return globals()['cmd_' + a.cmd](a)

@@ -6,7 +6,8 @@
   kwcheck.py inventory --baseline FILE.tsv [--renames FILE] [--removed FILE] FILE.c...
         fails when a CHECK() condition of the baseline is missing in the test sources
   kwcheck.py inventory --list FILE.c...           prints the inventory (file, line, function, condition)
-  kwcheck.py sources ROOT [--rule NAME]...        source rules, see RULES
+  kwcheck.py sources ROOT [--rule NAME]...        source rules, see RULES and PLACES; removed-names: the names that
+        ROOT/tests/removed-names.txt lists must not come back
   kwcheck.py chain ROOT --soc-variables A,B --board-variables C,D [--soc DIR]... [--board DIR]...
         mistakes in the files of a derived chip or board that would silently give it what its base has.  DIR: the
         directories of the chain, derivative first.  Prints "<name>=<file>" for every file that a source of the
@@ -17,6 +18,7 @@ Exit status: 0 ok, 1 findings, 2 bad input.
 import argparse
 import collections
 import difflib
+import fnmatch
 import os
 import re
 import sys
@@ -115,6 +117,11 @@ def active(text):
     text = '\n'.join(out)
     plain = blank_strings(text)
     for m in NEVER.finditer(plain):
+        start = plain.rfind('\n', 0, m.start()) + 1
+        while plain.endswith('\\\n', 0, start):
+            start = plain.rfind('\n', 0, start - 1) + 1
+        if re.match(r'\s*#', plain[start:]):     # do { ... } while (0) of a macro: what follows is not its statement
+            continue
         end, depth = m.end(), 0
         while end < len(plain):                 # to the end of the statement or of the block
             depth += (plain[end] == '{') - (plain[end] == '}')
@@ -223,13 +230,127 @@ RULES = {
 }
 
 
-def tree_files(root):
+# The rule removed-names looks at scripts and documents, too, but not at the lists that have to name what is gone.
+REMOVED = 'removed-names'
+REMOVED_LIST = 'tests/removed-names.txt'
+REMOVED_TOPS = (*TOPS, 'doc', 'dts', 'scripts')
+REMOVED_NOT = re.compile(r'^tests/(removed-names\.txt|check-inventory\.\w+)$|(^|/)__pycache__/')
+
+
+EXPORT_LINE = re.compile(r'\bKW_EXPORT(\w*)\s*\(([^;]*)\)\s*;')
+
+
+def conditions(lines):
+    """Per line the texts of the #if branches around it, outermost first."""
+    levels, out = [], []
+    for line in lines:
+        m = re.match(r'\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b\s*(.*?)\s*$', line)
+        word, text = m.groups() if m else ('', '')
+        if word in ('if', 'ifdef', 'ifndef'):
+            levels.append([f'{word} {text}'])
+        elif word in ('elif', 'else') and levels:
+            levels[-1] = [f'not {levels[-1][-1]}', f'{word} {text}']
+        elif word == 'endif' and levels:
+            levels.pop()
+        out.append([c for level in levels for c in level])
+    return out
+
+
+def export_place(path, text):
+    """(line, message) for every export line that does not stand where a reader looks for it."""
+    if path == 'include/kw/kw_export.h' or 'KW_EXPORT' not in text:
+        return
+    text = blank_strings(strip_comments(text))
+    around = conditions(text.split('\n'))
+    text = re.sub(r'(?m)^[ \t]*#(?:.*\\\n)*.*$', lambda m: re.sub(r'[^\n]', ' ', m.group()), text)
+
+    def number(at):
+        return text.count('\n', 0, at) + 1
+
+    if not path.endswith('.c'):
+        for m in EXPORT_LINE.finditer(text):
+            yield number(m.start()), 'an export line stands in a C source, behind its function; those of assembly in a C file of its component'
+        return
+    items, start, depth = [], 0, 0              # what stands at file scope: (kind, names, offset)
+    for m in re.finditer(r'[{};()]', text):
+        c, body = m.group(), text[start:m.end()]
+        depth += (c in '({') - (c in ')}')
+        if c == '}' and text[m.start() - 1:m.start()] == '\n':
+            depth = 0                           # the end of a function, whatever the branches of an #if in it did to the count
+        head = ATTRIBUTE.sub('', body.split('{')[0])
+        function = c == '}' and '(' in head and '=' not in head
+        if depth or not (c == ';' or function):
+            continue
+        line = EXPORT_LINE.search(body)
+        inside = 'KW_EXPORT' in body[:line.start()] if line else 'KW_EXPORT' in body
+        at = start + len(body) - len(body.lstrip())
+        if inside or function and line:
+            yield number(start + body.index('KW_EXPORT')), 'an export line inside a function or a declaration: write it at file scope'
+        elif line:
+            words = [w.strip() for w in line[2].split(',')]
+            if line[1] not in ('_HEADER', '_RULE'):
+                items.append(('thin' if line[1] == '_THIN' else 'line', {words[2 if line[1] in ('_AS', '_ATTR') and len(words) > 2 else -1]},
+                              start + line.start()))
+        elif function or '=' in head or not re.search(r'\(|\b(extern|typedef)\b', head):
+            items.append(('code', set(re.findall(r'\w+', head.split('=')[0])), at))
+        else:
+            items.append(('other', set(), at))
+        start = m.end()
+    last = max((i for i, item in enumerate(items) if item[0] in ('code', 'other')), default=-1)
+    for i, (kind, names, at) in enumerate(items):
+        if kind not in ('line', 'thin'):
+            continue
+        name = ''.join(names)
+        code = next((item for item in reversed(items[:i]) if item[0] in ('code', 'other')), ('', set(), 0))
+        if i < last and name not in code[1]:
+            yield number(at), f'the export line of {name} stands neither directly behind {name} nor in the block at the end of the file'
+        places = [around[number(where) - 1] for k, n, where in items if k == 'code' and name in n]
+        here = around[number(at) - 1]
+        if len(places) == 1 and not set(places[0]) <= set(here):
+            yield number(at), f'{name} is compiled only with "{places[0][-1]}", its export line without: write it inside the same #if'
+
+
+# Rules that need more than one line: {name: function(path, text) -> [(line, message)]}
+PLACES = {'export-place': export_place}
+
+
+def tree_files(root, tops=TOPS):
     """Path below root of every file that the source rules look at, sorted."""
-    for top in TOPS:
+    for top in tops:
         for folder, folders, files in os.walk(os.path.join(root, top)):
             folders.sort()
             for file in sorted(files):
                 yield os.path.relpath(os.path.join(folder, file), root)
+
+
+def removed_names(root, asked):
+    """Findings of the rule removed-names. asked: the rule was named, so a tree without the list is a mistake."""
+    if not asked and not os.path.exists(os.path.join(root, REMOVED_LIST)):
+        return []
+    names, files = [], []
+    for number, (what, instead) in read_table(os.path.join(root, REMOVED_LIST), ('name', 'what to use instead')):
+        if what.startswith('file:'):
+            files.append((what[5:], instead))
+            continue
+        try:
+            names.append((re.compile(rf'(?<!\w)(?:{what})(?!\w)'), instead))
+        except re.error as e:
+            raise CheckError(f'{REMOVED_LIST}:{number}: "{what}" is no regular expression: {e}') from None
+    if not names:
+        raise CheckError(f'{REMOVED_LIST}: no name in it')
+    findings = []
+    top = sorted(f for f in os.listdir(root) if os.path.isfile(os.path.join(root, f)))
+    for path in [*top, *tree_files(root, REMOVED_TOPS)]:
+        if REMOVED_NOT.search(path.replace(os.sep, '/')):
+            continue
+        findings += [f'{path}: {REMOVED}: there is no file {pattern} any more; instead: {instead}' for pattern, instead in files
+                     if fnmatch.fnmatch(os.path.basename(path), pattern)]
+        with open(os.path.join(root, path), encoding='utf-8', errors='replace') as f:
+            text = f.read()
+        lines = text.split('\n') if any(name.search(text) for name, _ in names) else ()
+        findings += [f'{path}:{n}: {REMOVED}: {m.group(0)} is gone; instead: {instead}' for n, line in enumerate(lines, 1)
+                     for name, instead in names for m in name.finditer(line)]
+    return findings
 
 
 def sources(a):
@@ -240,16 +361,28 @@ def sources(a):
              if os.path.isdir(os.path.join(a.root, kind, name))}
     chips = '|'.join(sorted(re.escape(n) for n in chips - {'sim'})) or '(?!)'         # sim: also arch/sim, kw_sim_*
     findings, texts = [], {}
-    for name in a.rule or RULES:
+
+    def lines_of(path):
+        if path not in texts:
+            with open(os.path.join(a.root, path), encoding='utf-8', errors='replace') as f:
+                texts[path] = f.read().split('\n')
+        return texts[path]
+
+    for name in a.rule or (*RULES, *PLACES, REMOVED):
+        if name in PLACES:
+            for path in tree_files(a.root):
+                if re.search(r'\.(c|h|S|inc)$', path):
+                    findings += [f'{path}:{n}: {name}: {message}' for n, message in PLACES[name](path, '\n'.join(lines_of(path)))]
+            continue
+        if name == REMOVED:
+            findings += removed_names(a.root, bool(a.rule))
+            continue
         files, exceptions, pattern, message = RULES[name]
         pattern = re.compile(pattern.replace('@NAMES@', rf'(?i:(?<![a-z0-9])({chips})(?![a-z0-9]))'))
         for path in tree_files(a.root):
             if not re.search(files, path) or re.search(exceptions, path):
                 continue
-            if path not in texts:
-                with open(os.path.join(a.root, path), encoding='utf-8', errors='replace') as f:
-                    texts[path] = f.read().split('\n')
-            findings += [f'{path}:{n}: {name}: {message}' for n, line in enumerate(texts[path], 1) if pattern.search(line)]
+            findings += [f'{path}:{n}: {name}: {message}' for n, line in enumerate(lines_of(path), 1) if pattern.search(line)]
     for line in findings:
         print(f'kwcheck: error: {line}', file=sys.stderr)
     return 1 if findings else 0
@@ -359,7 +492,7 @@ def main():
     s = sub.add_parser('sources')
     s.set_defaults(fn=sources)
     s.add_argument('root')
-    s.add_argument('--rule', action='append', choices=sorted(RULES))
+    s.add_argument('--rule', action='append', choices=sorted((*RULES, *PLACES, REMOVED)))
     s = sub.add_parser('chain')
     s.set_defaults(fn=chain)
     s.add_argument('root')

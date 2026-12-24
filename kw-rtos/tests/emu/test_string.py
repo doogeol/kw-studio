@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""memcpy(), memmove() and memset() of lib/libc/string.c against a reference that works byte by byte (Python's slices),
+and their price in cycles.
+
+  test_string.py --on m0 | host [--out DIR]
+
+Every length to 80 with every pair of places inside a word, every overlap in both directions, and the bytes around the
+target: none may change.
+  m0    the Cortex-M0 machine code, built with the options of lib/libc/CMakeLists.txt, on scripts/kwemu. An access across
+        a word border faults there as it does on the chip. Prints the cycles of a call and compares them with LIMITS.
+  host  the same source for this computer in a shared library, where such an access ends the program (sanitizer trap).
+Both run two planted defects as well, which the comparison has to find.
+
+Exit status: 0 good, 1 bad, 77 a compiler is missing."""
+import argparse
+import ctypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+from kwemu import EmuError, Machine                                             # noqa: E402
+
+ARM_CC = 'arm-none-eabi-gcc'
+LIBC = os.path.join(ROOT, 'lib', 'libc')
+KW_INCLUDE = os.path.join(ROOT, 'include')         # string.c names its exports with kw/kw_export.h
+WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes'.split()
+FUNCTIONS = ('memcpy', 'memmove', 'memset')
+LONGEST = 80
+SIZE = 512                                      # bytes of the memory that a call works in
+MIDDLE = 256
+
+# Cycles of one Cortex-M0 call, first to last instruction of the function, memory without wait states, for these numbers
+# of bytes: what the loops of single bytes took, and what a change of string.c may take at most.
+LENGTHS = (1, 4, 16, 64, 512)
+BYTE_LOOPS = {
+    'memcpy, aligned':          (24, 60, 204, 780, 6156),
+    'memcpy, places 0 and 1':   (24, 60, 204, 780, 6156),
+    'memmove, up by 4':         (26, 50, 146, 530, 4114),
+    'memmove, down by 4':       (26, 53, 161, 593, 4625),
+    'memmove, down by 1':       (26, 53, 161, 593, 4625),
+    'memmove, no overlap':      (26, 50, 146, 530, 4114),
+    'memset, aligned':          (17, 47, 167, 647, 5127),
+    'memset, place 1':          (17, 47, 167, 647, 5127),
+}
+LIMITS = {
+    'memcpy, aligned':          (18, 36, 74, 180, 1200),
+    'memcpy, places 0 and 1':   (18, 50, 150, 540, 4200),
+    'memmove, up by 4':         (26, 45, 75, 185, 1200),
+    'memmove, down by 4':       (26, 45, 65, 175, 1190),
+    'memmove, no overlap':      (26, 45, 75, 185, 1200),
+    'memmove, down by 1':       (26, 64, 190, 680, 5200),
+    'memset, aligned':          (17, 36, 65, 145, 940),
+    'memset, place 1':          (17, 54, 75, 165, 960),
+}
+CALLS = {                                       # target, source or value: offsets in the memory of the calls
+    'memcpy, aligned':          ('memcpy', 0, 2048),
+    'memcpy, places 0 and 1':   ('memcpy', 0, 2049),
+    'memmove, up by 4':         ('memmove', 4, 0),
+    'memmove, down by 4':       ('memmove', 0, 4),
+    'memmove, down by 1':       ('memmove', 0, 1),
+    'memmove, no overlap':      ('memmove', 0, 2048),
+    'memset, aligned':          ('memset', 0, None),
+    'memset, place 1':          ('memset', 1, None),
+}
+
+# Planted defects: (what is wrong, text of string.c, text in its place).
+DEFECTS = (
+    ('memmove() copies every overlap from the end', '(uintptr_t)q - (uintptr_t)p >= n', 'n + 1 != 0'),
+    ('words are moved to and from any address', 'n >= 4 && !unaligned((uintptr_t)d ^ (uintptr_t)s)', 'n >= 4'),
+)
+
+
+def must(command):
+    result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    if result.returncode:
+        raise SystemExit(' '.join(command) + '\n' + result.stderr + result.stdout)
+    return result.stdout
+
+
+def source_of(out, name, defect):
+    """string.c in a file of its own, with a defect or as it is."""
+    with open(os.path.join(LIBC, 'string.c'), encoding='utf-8') as f:
+        text = f.read()
+    if defect:
+        assert text.count(defect[1]) == 1, f'string.c has no single place for the defect "{defect[0]}"'
+        text = text.replace(defect[1], defect[2])
+    path = os.path.join(out, name + '.c')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+    return path
+
+
+class M0:
+    """The functions as Cortex-M0 code. Memory of the calls: SIZE bytes, seen as offsets."""
+    BASE = 0x20000000
+
+    def __init__(self, out, name, defect=None):
+        with open(os.path.join(LIBC, 'CMakeLists.txt'), encoding='utf-8') as f:
+            options = re.findall(r'-f[\w-]+', re.sub(r'#.*', '', f.read()))
+        elf = os.path.join(out, name + '.elf')
+        must([ARM_CC, '-mcpu=cortex-m0', '-mthumb', '-Os', '-ffreestanding', '-ffunction-sections', '-nostdlib', *WARN,
+              *options, '-I' + os.path.join(LIBC, 'include'), '-I' + KW_INCLUDE, '-Wl,-Ttext=0,-e,memcpy', source_of(out, name, defect), '-o', elf])
+        self.machine = Machine(schedule='cycles')
+        self.machine.map_rom(0, 0x1000)
+        self.machine.map_ram(self.BASE, 0x4000)
+        self.elf, self.core = self.machine.load_elf(elf), self.machine.cores[0]
+        self.core.sp = self.BASE + 0x4000
+        sizes = (line.split() for line in must(['arm-none-eabi-nm', '-S', elf]).splitlines())
+        self.sizes = {s[3]: int(s[1], 16) for s in sizes if len(s) == 4 and s[3] in FUNCTIONS}
+
+    def write(self, data):
+        self.machine.write_bytes(self.BASE, data)
+
+    def read(self):
+        return bytes(self.machine.read_bytes(self.BASE, SIZE))
+
+    def call(self, function, target, other, n):
+        """Returns the result as an offset, or None if the code faulted."""
+        try:
+            return self.core.call(self.elf.symbol(function), self.BASE + target,
+                                  other if function == 'memset' else self.BASE + other, n) - self.BASE
+        except EmuError:
+            return None
+
+    def cycles(self, function, target, other, n):
+        before = self.core.cycles
+        self.call(function, target, other, n)
+        return self.core.cycles - before
+
+
+class Host:
+    """The functions as code of this computer."""
+
+    def __init__(self, out, name, defect=None):
+        library = os.path.join(out, name + '.so')
+        with open(os.path.join(LIBC, 'include', 'string.h'), encoding='utf-8') as f:
+            names = re.findall(r'^\S.*?(\w+)\(.*\);$', f.read(), re.M)           # none may meet the C library's
+        must([host_cc(), '-shared', '-fPIC', '-O1', '-fno-builtin', '-ffreestanding', *WARN, '-I' + os.path.join(LIBC, 'include'), '-I' + KW_INCLUDE,
+              '-fsanitize=undefined', '-fsanitize-undefined-trap-on-error',
+              *(f'-D{f}=kw_test_{f}' for f in names), source_of(out, name, defect), '-o', library])
+        self.library = ctypes.CDLL(library)
+        self.memory = ctypes.create_string_buffer(SIZE + 16)
+        self.base = ctypes.addressof(self.memory) + 15 & ~15
+        for f in FUNCTIONS:
+            function = getattr(self.library, 'kw_test_' + f)
+            function.restype = ctypes.c_void_p
+            function.argtypes = [ctypes.c_void_p, ctypes.c_int if f == 'memset' else ctypes.c_void_p, ctypes.c_size_t]
+
+    def write(self, data):
+        ctypes.memmove(self.base, data, len(data))
+
+    def read(self):
+        return ctypes.string_at(self.base, SIZE)
+
+    def call(self, function, target, other, n):
+        return getattr(self.library, 'kw_test_' + function)(
+            self.base + target, other if function == 'memset' else self.base + other, n) - self.base
+
+
+def host_cc():
+    return next((c for c in (os.environ.get('CC'), 'cc', 'gcc', 'clang') if c and shutil.which(c)), None)
+
+
+def cases():
+    """(function, target, source or value, length)."""
+    for n in range(LONGEST + 1):
+        for to in range(4):
+            for source in range(4):
+                yield 'memcpy', MIDDLE + to, 64 + source, n
+            for value in (0, 0xA5, 0x17F, -2):
+                yield 'memset', MIDDLE + to, value, n
+            for distance in range(-n - 1, n + 2):                               # every overlap, and just none
+                yield 'memmove', MIDDLE + to, MIDDLE + to + distance, n
+
+
+def compare(code, stop_at_first=False):
+    """(calls, failures as text)."""
+    fresh = bytes((i * 167 + (i >> 8) * 13 + 5) & 0xFF for i in range(SIZE))    # neighbours differ, 256 values
+    count, bad = 0, []
+    for function, target, other, n in cases():
+        want = bytearray(fresh)
+        want[target:target + n] = bytes([other & 0xFF]) * n if function == 'memset' else fresh[other:other + n]
+        code.write(fresh)
+        result = code.call(function, target, other, n)
+        count += 1
+        if result != target or code.read() != want:
+            bad.append(f'{function}(+{target}, {other}, {n}): ' + (
+                'fault' if result is None else 'wrong result' if result != target else 'wrong bytes'))
+            if stop_at_first:
+                break
+    return count, bad
+
+
+def price(code):
+    print('bytes of code: ' + ', '.join(f'{f} {code.sizes[f]}' for f in FUNCTIONS))
+    print(f'cycles {"":24}' + ''.join(f'{f"{n} B":>14}' for n in LENGTHS) + '   (byte loops, now)')
+    bad = []
+    for name, (function, target, source) in CALLS.items():
+        now = [code.cycles(function, target, 0 if source is None else source, n) for n in LENGTHS]
+        print(f'  {name:29}' + ''.join(f'{f"{old} {new}":>14}' for old, new in zip(BYTE_LOOPS[name], now)))
+        bad += [f'{name}, {n} bytes: {c} cycles, limit {limit}' for n, c, limit in zip(LENGTHS, now, LIMITS[name]) if c > limit]
+    return bad
+
+
+def finds(kind, number, out):
+    """Whether the comparison sees planted defect <number>. In a process of its own, because on the host it may trap: the
+    process ends with 3 or by a signal, and with something else if the test itself went wrong."""
+    command = [sys.executable, '-B', os.path.abspath(__file__), '--on', kind, '--defect', str(number), '--out', out]
+    code = subprocess.run(command, capture_output=True, timeout=300).returncode
+    return code == 3 or code < 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    p.add_argument('--on', required=True, choices=('m0', 'host'))
+    p.add_argument('--out', help='directory for the files that are built; default: a temporary one')
+    p.add_argument('--defect', type=int, choices=range(len(DEFECTS)), help=argparse.SUPPRESS)
+    a = p.parse_args()
+    if not (shutil.which(ARM_CC) if a.on == 'm0' else host_cc()):
+        print('no ' + (ARM_CC if a.on == 'm0' else 'C compiler of the host'))
+        return 77
+    build = M0 if a.on == 'm0' else Host
+    with tempfile.TemporaryDirectory(prefix='kwstring-') as temporary:
+        out = a.out or temporary
+        os.makedirs(out, exist_ok=True)
+        if a.defect is not None:
+            return 3 if compare(build(out, f'defect{a.defect}_{a.on}', DEFECTS[a.defect]), True)[1] else 0
+        code = build(out, 'string_' + a.on)
+        count, bad = compare(code)
+        if a.on == 'm0':
+            bad += price(code)
+        for number, defect in enumerate(DEFECTS):
+            if not finds(a.on, number, out):
+                bad.append('planted defect not found: ' + defect[0])
+    print('\n'.join(bad[:20]) + ('\n' if bad else '') +
+          f'{a.on}: {count} calls, {len(DEFECTS)} planted defects, {len(bad)} failures')
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

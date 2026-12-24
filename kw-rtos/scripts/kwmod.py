@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""kwmod.py - export tables of firmware images, import stubs and files of loadable modules.
+"""kwmod.py - exports of firmware images, imports and files of loadable modules.
 
-  exports   manifests (*.exp) -> kw_exports.c, exports.keys, exports.abi of one firmware image
-  stubs     objects of a module + exports.keys -> assembly file with veneers and import slots
+  exports   the export lines (kw/kw_export.h) in the C sources of an image -> exports.json, exports.keys, exports.abi
+  table     exports.json + the groups that the image chooses -> kw_exports.c, the table that the image links
+  stubs     objects of a module + exports.keys -> assembly file with the keys of the imports, veneers where needed
   pack      linked module ELF -> .kwm file
   info      print a .kwm file
   check     would the firmware that wrote this key file load this .kwm file?
@@ -13,6 +14,7 @@ format 2; the files of format KWM1 belong to scripts/kwmod_v1.py.
 Every message is one line "kwmod: <file>[:<line>]: <text>" on standard error; exit status 1 on errors, a damaged
 input file included. The same input gives byte-identical output. Python standard library only."""
 import argparse
+import json
 import os
 import re
 import struct
@@ -31,6 +33,7 @@ MAX_IMAGE, MAX_BSS = 0x20000, 0x3FFFC
 HEADER = struct.Struct("<2sBBHHHHHHHBBHBB")
 INFO = struct.Struct("<16sIHHIIII")                     # kw_mod_info_t
 VENEERS_PER_TAIL = 250
+JSON_FORMAT = 1                 # of exports.json
 
 # The numbers are those of kw/cpu_kind.h (tests/subsys/module/test_kwmod.py compares them); an SDK carries this file.
 # kind: number, machine, veneer, ELF flags (mask, value), build attributes (None = absent)
@@ -127,56 +130,65 @@ def compare_keys(old, new):
     return out + [("changed", n) for n in changed if new.names[n][2] <= old.names[n][2]]
 
 
-# ---- manifests -------------------------------------------------------------------------------------------
+# ---- export lines ----------------------------------------------------------------------------------------
+# Inside this tool the lines of a group are text, one item per line:
+#   include HEADER          declares exports of the group
+#   opaque NAME...          structure tags or typedef names whose layout modules do not see
+#   nofollow NAME...        types that other structures point to and modules never follow
+#   const NAME...           integer constants: their values enter every key of the group
+#   NAME [= TARGET] {data | nodecl | v=N | uses=TYPE[,TYPE...]}
 class Export:
-    def __init__(self, name, target, where):
-        self.name, self.target, self.where = name, target, where
+    def __init__(self, name, target, group, where):
+        self.name, self.target, self.group, self.where = name, target, group, where
         self.kind, self.nodecl, self.v, self.uses, self.consts = "func", False, 0, [], []
 
 
 class Manifests:
+    """groups: {group: [(text, file, line)]}, in the order in which the sources of the image have them."""
     IDENT = re.compile(r"[A-Za-z_]\w*\Z", re.ASCII)
 
-    def __init__(self, paths):
-        self.exports, self.opaque, self.nofollow, self.files, self.alias_headers = [], set(), set(), [], []
-        self.lines = {}                         # header or constant: (manifest, line) that names it first
+    def __init__(self, groups):
+        self.exports, self.opaque, self.nofollow, self.files = [], set(), set(), []
+        self.lines = {}                         # header or constant: (file, line) that names it first
         seen = {}
-        for path in paths:
-            headers, consts, mine = [], [], []
-            for n, line in enumerate(read_text(path).split("\n"), 1):
-                w = line.split("#")[0].replace("=", " = ").split()
+        for group, lines in groups.items():
+            headers, consts, mine, place = [], [], [], None
+            for text, path, n in lines:
+                w = text.split("#")[0].replace("=", " = ").split()
                 where = f"{path}:{n}"
                 if not w:
-                    continue
+                    raise Fail(f"{where}: an export line without text")
                 if w[0] == "include" and len(w) == 2:
-                    headers.append(w[1])
+                    headers += [w[1]] if w[1] not in headers else []
                     self.lines.setdefault(w[1], (path, n))
                 elif w[0] in ("opaque", "nofollow") and len(w) > 1 and w[1] != "=":
                     (self.opaque if w[0] == "opaque" else self.nofollow).update(w[1:])
                 elif w[0] == "const" and len(w) > 1 and w[1] != "=":
                     self.identifiers(w[1:], where)
+                    if place and place[0] != path:      # else the keys would follow the order of the sources
+                        raise Fail(f"{where}: the constants of group {group} stand in {place[0]}:{place[1]}: write all "
+                                   "const rules of a group into one file")
+                    place = place or (path, n)
                     consts.extend(w[1:])
                     for name in w[1:]:
                         self.lines.setdefault(name, (path, n))
                 else:
-                    mine.append(self.export(w, where))
+                    mine.append(self.export(w, group, where))
                     if mine[-1].name in seen:
                         raise Fail(f"{where}: {mine[-1].name} is exported already ({seen[mine[-1].name]})")
                     seen[mine[-1].name] = where
             for e in mine:
                 e.consts = consts
             self.exports += mine
-            self.files.append((path, headers, consts))
-            if any(e.name != e.target and not e.nodecl for e in mine):
-                self.alias_headers += [h for h in headers if h not in self.alias_headers]
+            self.files.append((group, headers, consts))
 
     def identifiers(self, names, where):
         for name in names:
             if not self.IDENT.match(name):
                 raise Fail(f"{where}: '{name}' is not a C identifier")
 
-    def export(self, w, where):
-        e = Export(w[0], w[0], where)
+    def export(self, w, group, where):
+        e = Export(w[0], w[0], group, where)
         w = w[1:]
         if len(w) > 1 and w[0] == "=" and not (len(w) > 2 and w[2] == "="):
             e.target, w = w[1], w[2:]
@@ -384,13 +396,102 @@ def compiler(*cmd):
     return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
 
 
-def probe(man, args, cflags):
-    """Compile the headers of the manifests with the image's own compiler line -> Dump"""
-    base = os.path.join(os.path.dirname(os.path.abspath(args.output)), "kwabi_probe")
+STRING = r'"(?:[^"\\\n]|\\.)*"'
+MARKER = re.compile(rf"__kw_export__\s*({STRING})\s*(\d+)\s*((?:{STRING}\s*)+);")
+GROUP = re.compile(r"\bKW_XG_(\w+)\b(?:\s*=\s*\w+)?\s*,?\s*/\*\s*(.*?)\s*(\(by name\))?\s*\*/")
+
+
+def markers(text, source):
+    """The export lines in one preprocessed C source -> [(group, text, file, line)]"""
+    def join(strings):
+        return "".join(re.sub(r"\\(.)", r"\1", x[1:-1]) for x in re.findall(STRING, strings))
+
+    found, at = [], 0
+    while True:
+        at = text.find("__kw_export__", at)
+        if at < 0:
+            return found
+        m = MARKER.match(text, at)
+        if not m:
+            line = re.match(rf"__kw_export__\s*{STRING}\s*(\d+)", text[at:at + 5000])
+            raise Fail(f"{source}{':' + line[1] if line else ''}: the last argument of this export line is not a string")
+        group, _, item = join(m[3]).partition(" ")
+        found.append((group, item, join(m[1]), int(m[2])))
+        at = m.end()
+
+
+def read_deps(path):
+    """The files that a depfile of the compiler names"""
+    text = re.split(r":\s", read_text(path), maxsplit=1)[-1].replace("\\\n", " ")
+    return [re.sub(r"\\([ #])", r"\1", d).replace("$$", "$") for d in re.findall(r"(?:\\.|\S)+", text)]
+
+
+def write_deps(path, target, deps):
+    def quote(name):
+        return re.sub(r"([ #])", r"\\\1", name.replace("$", "$$"))
+    write(path, f"{quote(target)}:" + "".join(f" \\\n  {quote(d)}" for d in deps) + "\n")
+
+
+def scan_sources(args, cflags, base):
+    """Preprocess every source with an export line -> ({group of kw/kw_export.h: (owner, in ALL)},
+    {group: [(text, file, line)]}, the files that were read)"""
+    own, deps = base + ".c", {}
+    # Without the options that shorten paths: __FILE__ of a line in a source is then the name that this tool gives.
+    cc = [args.cc, *(a for a in cflags if not re.match(r"-f(file|macro)-prefix-map=", a)), "-w", "-E", "-P",
+          "-DKW_EXPORT_SCAN=1", "-MD", "-MF", base + ".d", "-MT", "x"]
+
+    def preprocess(source):
+        r = compiler(*cc, source)
+        if r.returncode:
+            raise Fail(f"{source}: cannot be preprocessed:\n{r.stderr.strip()}")
+        files = [d for d in read_deps(base + ".d") if d != own]
+        deps.update(dict.fromkeys(files))
+        return r.stdout, files
+
+    write_if_changed(own, '/* generated by kwmod.py exports */\n#include "kw/kw_export.h"\n')
+    header = next(d for d in preprocess(own)[1] if d.replace(os.sep, "/").endswith("kw/kw_export.h"))
+    known = {name: (owner, not by_name) for name, owner, by_name in GROUP.findall(read_text(header))}
+    if not known:
+        raise Fail(f"{header}: no group KW_XG_<name>, /* owner */ in this file")
+
+    drivers, groups = set(), {}
+    if args.driver_sources:
+        drivers = {os.path.realpath(line) for line in read_text(args.driver_sources).splitlines() if line}
+    for source in filter(None, read_text(args.sources).splitlines()):
+        data = read(source)
+        if not source.endswith(".c"):
+            if re.search(rb"(?m)^\s*KW_EXPORT\w*\s*\(", data):
+                raise Fail(f"{source}: export lines stand in C sources: write those of assembly into a C file of its "
+                           "component, with nodecl")
+        elif b"KW_EXPORT" in data:
+            for group, text, path, n in markers(preprocess(source)[0], source):
+                if path != source:
+                    raise Fail(f"{path}:{n}: an export line in a file that {source} includes: write it in the C source, "
+                               "behind the function")
+                if os.path.realpath(source) in drivers:
+                    raise Fail(f"{path}:{n}: an export line in the source of a driver: modules call the functions of its class")
+                if group not in known:
+                    raise Fail(f"{path}:{n}: '{group}' is no group of {header}")
+                groups.setdefault(group, []).append((text, path, n))
+    return known, groups, list(deps)
+
+
+def short_name(path, cflags):
+    """A source as exports.json names it: like the compiler with -ffile-prefix-map, so without the build machine."""
+    for a in reversed(cflags):
+        m = re.match(r"-f(?:file|macro)-prefix-map=(.*)=(.*)", a)
+        if m and path.startswith(m[1]):
+            return os.path.normpath(m[2] + path[len(m[1]):]).replace(os.sep, "/")
+    return path
+
+
+def probe(man, args, cflags, base):
+    """Compile the headers of the export lines as a module sees them, with the compiler line of the image
+    -> (Dump, the files that were read)"""
     consts = list(dict.fromkeys(c for _, _, cs in man.files for c in cs))
     headers = list(dict.fromkeys(h for _, hs, _ in man.files for h in hs))
 
-    def at(name):                               # the compiler reports errors for the line of the manifest
+    def at(name):                               # the compiler reports errors for the export line
         path, n = man.lines[name]
         return '#line {} "{}"'.format(n, path.replace("\\", "\\\\").replace('"', '\\"'))
 
@@ -403,14 +504,15 @@ def probe(man, args, cflags):
             lines += [at(c), f"    kwabi_c{i} = ({c}),"]
         lines += ["};"]
     write_if_changed(base + ".c", "\n".join(lines) + "\n")
-    cc = [args.cc, *cflags, "-fno-lto", "-w", "-x", "c"]
-    dep = ["-MD", "-MF", args.depfile, "-MQ", args.output] if args.depfile else []
+    cc = [args.cc, *cflags, "-DKW_MODULE_BUILD=1", "-fno-lto", "-w", "-x", "c"]
+    dep = ["-MD", "-MF", base + ".d", "-MT", "x"]
     for extra in (["-S", "-o", base + ".s", f"-fdump-go-spec={base}.go", *dep], ["-E", "-P", "-o", base + ".i"]):
         r = compiler(*cc, *extra, base + ".c")
         if r.returncode:
             raise Fail(f"{base}.c: the probe does not compile:\n{r.stderr.strip()}")
+    deps = [d for d in read_deps(base + ".d") if d != base + ".c"]
     if args.sdk_include:
-        sdk_headers(args, cflags, os.path.realpath(base + ".c"))
+        sdk_headers(args, cflags, deps)
     try:
         dump = Dump(read_text(base + ".go"), man.opaque, blind_types(read_text(base + ".i")), man.nofollow)
     except (IndexError, ValueError) as x:
@@ -419,12 +521,12 @@ def probe(man, args, cflags):
         if not re.fullmatch(r"-?(\d+|0x[0-9a-fA-F]+)", dump.consts.get(f"kwabi_c{i}", "")):
             raise Fail("{}:{}: {} is not an integer constant".format(*man.lines[c], c))
         dump.consts[c] = int(dump.consts[f"kwabi_c{i}"], 0)
-    return dump
+    return dump, deps
 
 
-def sdk_headers(args, cflags, probe_file):
+def sdk_headers(args, cflags, deps):
     """Copy every header that the probe read through an include directory of the image to
-    --sdk-include/<its path below that directory>: the SDK then holds what the headers of the manifests
+    --sdk-include/<its path below that directory>: the SDK then holds what the headers of the export lines
     include, public or not. Headers of the compiler stay out, and so does everything below a directory of
     --sdk-skip (what the build copies itself; chip and board headers, which no key covers)."""
     roots = []
@@ -434,8 +536,7 @@ def sdk_headers(args, cflags, probe_file):
         elif a.startswith("-I"):
             roots.append(os.path.realpath(a[2:]))
     skip = tuple(os.path.realpath(d) + os.sep for d in args.sdk_skip or ())
-    deps = re.findall(r"(?:\\.|\S)+", re.split(r":\s", read_text(args.depfile), maxsplit=1)[1].replace("\\\n", " "))
-    for path in sorted({os.path.realpath(re.sub(r"\\([ #])", r"\1", d).replace("$$", "$")) for d in deps} - {probe_file}):
+    for path in sorted({os.path.realpath(d) for d in deps}):
         for root in roots if not path.startswith(skip) else ():
             if path.startswith(root + os.sep):          # under every root: the name used is not known
                 to = os.path.join(args.sdk_include, os.path.relpath(path, root))
@@ -461,9 +562,15 @@ def check_libgcc(man, path):
 
 
 def cmd_exports(args):
-    man = Manifests(args.manifest)
-    cflags = [a for a in read_text(args.cflags_file).splitlines() if a] if args.cflags_file else []
-    dump = None if args.no_digest else probe(man, args, cflags)
+    if os.path.exists(args.json):               # an error leaves none, so the next build runs this step again
+        os.unlink(args.json)
+    cflags = [a for a in read_text(args.cflags_file).splitlines() if a]
+    base = os.path.join(os.path.dirname(os.path.abspath(args.json)), "kwabi_")
+    known, groups, deps = scan_sources(args, cflags, base + "scan")
+    man, dump = Manifests(groups), None
+    if not args.no_digest:
+        dump, more = probe(man, args, cflags, base + "probe")
+        deps = list(dict.fromkeys(deps + more))
     tags, by_key = {}, {}
     for e in man.exports:
         text = dump.text(e) if dump and not e.nodecl else ""
@@ -475,7 +582,7 @@ def cmd_exports(args):
                        f"add v={e.v + 1} to one of them")
         by_key[e.key] = e.name
     libgcc = args.libgcc
-    if not libgcc and args.cc:
+    if not libgcc and dump:
         r = compiler(args.cc, *cflags, "-print-libgcc-file-name")
         libgcc = r.stdout.strip()
         if r.returncode or not libgcc:
@@ -486,48 +593,125 @@ def cmd_exports(args):
         print(f"abi-blind: {name}")
     for name in sorted(dump.links) if dump else ():
         print(f"abi-link: {name} (a pointer member leads to it; first in the declaration of {dump.links[name]})")
+    by_name = sorted(man.exports, key=lambda e: e.name)
     write_if_changed(args.keys, f"kwkeys 1 cpu={args.cpu} tagalg={TAGALG if dump else 0}\n" + "".join(
-        f"{e.key:08x} {e.kind} {e.name}{f' v={e.v}' if e.v else ''}\n"
-        for e in sorted(man.exports, key=lambda e: e.name)))
-    if args.depfile and not dump:
-        write(args.depfile, re.sub(r"([ #])", r"\\\1", args.output.replace("$", "$$")) + ":\n")
+        f"{e.key:08x} {e.kind} {e.name}{f' v={e.v}' if e.v else ''}\n" for e in by_name))
     if args.abi_text:
-        write_if_changed(args.abi_text, "".join(f"{e.name} {e.key:08x} {tags[e.name]}\n"
-                                                for e in sorted(man.exports, key=lambda e: e.name)))
+        write_if_changed(args.abi_text, "".join(f"{e.name} {e.key:08x} {tags[e.name]}\n" for e in by_name))
     if args.baseline:
         problems = compare_keys(Keys(args.baseline), Keys(args.keys))
         for what, name in problems:
             print(f"kwmod: {args.baseline}: {what}: {name}", file=sys.stderr)
         if problems and args.strict:
             raise Fail(f"{args.baseline}: {len(problems)} exports break modules in the field: raise v= in the "
-                       "manifest, or replace the baseline on purpose")
-    write_table(man, args)
-    print(f"exports: {len(man.exports)} symbols, {8 * max(1, len(man.exports)) + 4} bytes of table")
+                       "export line, or replace the baseline on purpose")
+    if args.depfile:
+        write_deps(args.depfile, args.json, deps)
+    headers = {group: names for group, names, _ in man.files}
+
+    def record(e):
+        path, line = e.where.rsplit(":", 1)
+        return {"name": e.name, "target": e.target, "group": e.group, "owner": known[e.group][0],
+                "file": short_name(path, cflags), "line": int(line), "key": f"0x{e.key:08x}", "v": e.v, "kind": e.kind,
+                "nodecl": e.nodecl}
+
+    write(args.json, json.dumps({
+        "format": JSON_FORMAT, "cpu": args.cpu, "tagalg": TAGALG if dump else 0,
+        "groups": {g: {"all": known[g][1], "headers": headers.get(g, [])} for g in known},
+        "exports": [record(e) for e in by_name]}, indent=1) + "\n")
+    print(f"exports: {len(man.exports)} symbols in {len(groups)} groups")
 
 
-def write_table(man, args):
-    out = ["/* Generated by kwmod.py exports from: " + " ".join(os.path.basename(p) for p, _, _ in man.files) +
+# ---- table -----------------------------------------------------------------------------------------------
+def read_exports(path):
+    """exports.json -> (the whole object, its exports); a file of another shape is an error with its name."""
+    try:
+        d = json.loads(read_text(path))
+        good = d["format"] == JSON_FORMAT and d["cpu"] in KINDS and all(
+            isinstance(g["all"], bool) and all(isinstance(h, str) for h in g["headers"]) for g in d["groups"].values())
+        for e in d["exports"]:
+            good = good and all(Manifests.IDENT.match(e[k]) for k in ("name", "target")) and e["group"] in d["groups"] and \
+                re.fullmatch(r"0x[0-9a-f]{7}[13579bdf]", e["key"]) and isinstance(e["nodecl"], bool)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        good = False
+    if not good:
+        raise Fail(f"{path}: not an exports.json of this tool: build the image again")
+    return d, d["exports"]
+
+
+def cmd_table(args):
+    d, exports = read_exports(args.json)
+    chosen, words = set(), [w for w in args.groups.split(",") if w]
+    for word in words:
+        if word == "ALL":
+            chosen |= {g for g, x in d["groups"].items() if x["all"]}
+        elif word in d["groups"]:
+            chosen.add(word)
+            if not any(e["group"] == word for e in exports):
+                print(f"note: this image has nothing of group {word}")
+        else:
+            raise Fail(f"'{word}' is no group: ALL {' '.join(d['groups'])}")
+    left = {e["group"] for e in exports} - chosen
+    taken = [e for e in exports if e["group"] in chosen]
+    if args.modules:
+        by_key, wanted = {int(e["key"], 16): e for e in exports}, set()
+        for path in args.modules.split(","):
+            m = Kwm(path)
+            if m.fault or m.cpu != KINDS[d["cpu"]][0]:
+                raise Fail(f"{path}: {m.fault or f'made for another CPU than ' + d['cpu']}")
+            for _, key, _ in m.imports:
+                e = by_key.get(key | 1)
+                if key & 1 and not e:
+                    raise Fail(f"{path}: import 0x{key:08x} is no export of this image: build the module against its SDK")
+                if key & 1 and e["group"] not in chosen:
+                    raise Fail(f"{path}: imports {e['name']} of group {e['group']}, which EXPORTS does not name")
+                wanted.add(key | 1)
+        taken = [e for e in taken if int(e["key"], 16) in wanted]
+    elif words and left:
+        print(f"note: not in the table, but in the SDK: group {' '.join(sorted(left))}")
+    write_table(args, d, taken, words)
+    print(f"table: {len(taken)} of {len(exports)} exports, {8 * max(1, len(taken)) + 4} bytes")
+
+
+def write_table(args, d, exports, words):
+    alias = [e for e in exports if e["name"] != e["target"] and not e["nodecl"]]
+    out = ["/* Generated by kwmod.py table from " + os.path.basename(args.json) + ", groups: " + " ".join(words or ["none"]) +
+           (", for " + " ".join(os.path.basename(p) for p in args.modules.split(",")) if args.modules else "") +
            ". Do not edit. */", '#include "kw/kw_export.h"']
-    out += [f'#include "{h}"' for h in man.alias_headers]
+    groups = [g for g in d["groups"] if any(e["group"] == g for e in alias)]
+    out += [f'#include "{h}"' for h in dict.fromkeys(h for g in groups for h in d["groups"][g]["headers"])]
     out += ["#define KW_EXP_STR2(x) #x", "#define KW_EXP_STR(x) KW_EXP_STR2(x)", "#define KW_EXP(n, sym) \\",
             "    extern const char kw_exp_##n[] __asm__(KW_EXP_STR(__USER_LABEL_PREFIX__) sym)", ""]
-    out += [f'_Static_assert(__builtin_types_compatible_p(__typeof__({e.name}), __typeof__({e.target})),\n'
-            f'               "export {e.name}: prototype differs from {e.target}");'
-            for e in man.exports if e.name != e.target and not e.nodecl]
-    order = sorted(man.exports, key=lambda e: e.key)
-    out += [f'KW_EXP({n}, "{e.target}");' for n, e in enumerate(order)]
+    out += [f'_Static_assert(__builtin_types_compatible_p(__typeof__({e["name"]}), __typeof__({e["target"]})),\n'
+            f'               "export {e["name"]}: prototype differs from {e["target"]}");' for e in alias]
+    order = sorted(exports, key=lambda e: int(e["key"], 16))
+    out += [f'KW_EXP({n}, "{e["target"]}");' for n, e in enumerate(order)]
     out += ["", "const kw_export_t kw_export_table[] = {"]
-    out += [f"    {{ 0x{e.key:08x}u, kw_exp_{n} }},      /* {e.name}" +
-            (f" = {e.target}" if e.target != e.name else "") + " */" for n, e in enumerate(order)]
+    out += [f'    {{ {e["key"]}u, kw_exp_{n} }},      /* {e["name"]}' +
+            (f' = {e["target"]}' if e["target"] != e["name"] else "") + " */" for n, e in enumerate(order)]
     out += [] if order else ["    { 0u, 0 }                         /* C has no empty arrays */"]
     out += ["};", f"const uint32_t kw_export_count = {len(order)}u;", ""]
     write(args.output, "\n".join(out))          # always: a build tool compares its time stamp
 
 
 # ---- stubs -----------------------------------------------------------------------------------------------
+# How the key of an import gets into a module. One of the words that hold the address of the import is its slot: it holds
+# the key in the file and the address after loading. On Arm that is a word of the module itself, normally the literal
+# from which a function loads the address before its call; stubs only hands the key over, in the absolute symbol
+# __kwk_NAME, and pack writes it. stubs makes a word __kwi_NAME for the key
+#   - behind a veneer, for an import that is the target of a branch (assembly, helpers that the compiler calls so),
+#   - for an import whose words all carry an addend (&table[1]): none of them can hold the key,
+#   - for an import that C code names through __kwi_NAME (KW_IMPORTED(), KW_IMPORT_DATA()),
+#   - for every import on RISC-V.
 class Use:
+    """What the objects of a module do with one undefined name."""
+
     def __init__(self):
-        self.weak, self.branch, self.used, self.slot = True, False, False, False
+        self.weak = True                        # every reference is weak
+        self.branch = False                     # target of a branch
+        self.used = False                       # some loaded word or instruction refers to it
+        self.slot = False                       # named through __kwi_NAME
+        self.plain = False                      # there is a word that is its address without an addend
 
 
 def scan(elf, cpu, defined, und):
@@ -535,12 +719,15 @@ def scan(elf, cpu, defined, und):
     machine = KINDS[cpu][1]
     if elf.machine != machine or elf.type != ET_REL:
         raise Fail(f"{elf.path}: not an object for {cpu}")
-    classes, branch, used, strong = RELOC[machine], set(), set(), set()
-    for sec, _, rtype, sym, _ in elf.relocations():
+    classes, branch, used, plain, strong = RELOC[machine], set(), set(), set(), set()
+    for sec, off, rtype, sym, addend in elf.relocations():
         if sec.flags & SHF_ALLOC:
             used.add(sym.name)
             if classes.get(rtype) == "branch":
                 branch.add(sym.name)
+            elif classes.get(rtype) == "word" and addend is None:
+                if not any(elf.data[sec.offset + off:sec.offset + off + 4]):
+                    plain.add(sym.name)
     for y in elf.symbols:
         if not y.name or y.bind == 0:
             continue
@@ -555,6 +742,7 @@ def scan(elf, cpu, defined, und):
         u.branch |= not via_slot and y.name in branch
         u.used |= via_slot or y.name in used
         u.slot |= via_slot
+        u.plain |= not via_slot and y.name in plain
         if y.bind != 2 and y.name in used:
             strong.add(y.name)
     return strong
@@ -582,7 +770,7 @@ def cmd_stubs(args):
             if name not in keys.names and name not in defined and index.get(name, -1) not in taken | {-1}:
                 taken.add(index[name])
                 todo |= scan(members[index[name]][1], args.cpu, defined, und)
-    calls, slots, parked = [], [], []
+    calls, slots, words, parked = [], [], [], []
     for name in sorted(set(und) - defined):
         u = und[name]
         if name not in keys.names:
@@ -596,12 +784,13 @@ def cmd_stubs(args):
         key, kind, _ = keys.names[name]
         if u.branch and kind == "data":
             raise Fail(f"{name} is exported as data but called as a function")
-        (calls if u.branch else slots if u.used else parked).append((name, key & ~1 if u.weak else key))
-    write_if_changed(args.output, stub_text(veneer, calls, slots, parked))
-    print(f"stubs: {len(calls)} veneers, {len(slots)} slots")
+        (calls if u.branch else parked if not u.used else slots if u.slot or not u.plain or veneer == "rv32" else
+         words).append((name, key & ~1 if u.weak else key))
+    write_if_changed(args.output, stub_text(veneer, calls, slots, words, parked))
+    print(f"stubs: {len(calls)} veneers, {len(slots)} slots, {len(words)} literals")
 
 
-def stub_text(veneer, calls, slots, parked):
+def stub_text(veneer, calls, slots, words, parked):
     arm = veneer != "rv32"
     fn, at = ("%function", "%progbits") if arm else ("@function", "@progbits")
     out = ["/* generated by kwmod.py stubs: do not edit */"]
@@ -620,6 +809,8 @@ def stub_text(veneer, calls, slots, parked):
     for name, key in slots:
         out += ["\t.balign 4", f"\t.global {name}", f"\t.global __kwi_{name}", f"{name}:", f"__kwi_{name}:",
                 f"\t.word 0x{key:08x}"]
+    for name, key in words:                     # pack writes the key into a word of the module
+        out += [f"\t.global {name}", f"\t.set {name}, 0", f"\t.global __kwk_{name}", f"\t.set __kwk_{name}, 0x{key:08x}"]
     for name, _ in parked:                      # mentioned by the compiler, used by nothing
         out += [f"\t.global {name}", f"\t.set {name}, 0"]
     return "\n".join(out) + "\n"
@@ -672,9 +863,19 @@ def cmd_pack(args):
     for name in slot:
         if slot[name] & 3 or slot[name] + 4 > text_size:
             raise fail(f"the slot of import '{name}' is not a word of the text part")
+    given = {y.name[6:]: y.value for y in elf.symbols if y.name.startswith("__kwk_") and y.shndx == SHN_ABS}
+    base, site = relocate(elf, image, slot, given, image_size, fail)
+    for name in sorted(site.keys() - slot.keys()):      # the first word without an addend becomes the slot
+        words = sorted(site[name])
+        slot[name] = next((off for off in words if image[off:off + 4] == bytes(4)), None)
+        if slot[name] is None:
+            raise fail(f"no word can hold the key of import '{name}': each one carries an addend, but {args.elf} was linked "
+                       "with stubs of other objects")
+        site[name].remove(slot[name])
+        struct.pack_into("<I", image, slot[name], given[name])
+    for name in slot:
         if not struct.unpack_from("<I", image, slot[name])[0]:
             warn(f"{args.elf}: weak import '{name}' is in no key file: always absent")
-    base, site = relocate(elf, image, slot, image_size, fail)
     units = [off // 4 for off in base]
     for name in sorted(slot, key=slot.get):
         units.append(0x8000 | slot[name] // 4)
@@ -692,9 +893,10 @@ def cmd_pack(args):
           f"{len(slot)} imports, {len(units)} fix-ups")
 
 
-def relocate(elf, image, slot, image_size, fail):
+def relocate(elf, image, slot, given, image_size, fail):
     """Classify every relocation record of a loaded section -> (offsets of internal address words, ascending;
-    {import: [offsets of the words that hold its address]}); the words of the latter become the addend."""
+    {import: [offsets of the words that hold its address]}); the words of the latter become the addend.
+    slot: {import with a word of its own: offset}; given: {import without one: key}"""
     base, site, classes = set(), {n: [] for n in slot}, RELOC[elf.machine]
     kind_ok = SHT_REL if elf.machine == EM_ARM else SHT_RELA
     if any(s.type in (SHT_REL, SHT_RELA) and s.type != kind_ok for s in elf.sections):
@@ -707,23 +909,24 @@ def relocate(elf, image, slot, image_size, fail):
         where = f"{sec.name}+0x{off - sec.addr:x}, symbol '{target}'"
         if cls == "refused":
             raise fail(f"unsupported relocation type {rtype} at {where}: {REFUSED[elf.machine]}")
-        if sym.shndx in (SHN_UNDEF, SHN_ABS):
+        imported = sym.name in slot or sym.name in given and sym.shndx == SHN_ABS
+        if sym.shndx in (SHN_UNDEF, SHN_ABS) and (not imported or cls == "branch"):
             raise fail(f"reference to something outside the module at {where}")
         if cls == "branch":
             continue
         if cls == "pcrel":
-            if sym.name in slot:
+            if imported:
                 raise fail(f"address of an import formed by code at {where}: use KW_IMPORT_ADDR() for a "
                            "function, KW_IMPORT_DATA() and KW_DATA() for a variable")
             continue
         if off & 3 or off + 4 > image_size:
             raise fail(f"address word that is not aligned, or outside the image, at {where}")
         word, = struct.unpack_from("<I", image, off)
-        if sym.name in slot:
+        if imported:
             if addend is None:              # REL: the linker has stored S + A, with the Thumb bit of a function
                 addend = (word & ~1) - (sym.value & ~1) if sym.type == 2 else word - sym.value
             struct.pack_into("<I", image, off, addend & 0xFFFFFFFF)
-            site[sym.name].append(off)
+            site.setdefault(sym.name, []).append(off)
         else:
             base.add(off)
     return sorted(base), site
@@ -871,19 +1074,25 @@ def main():
     cpu = dict(required=True, choices=list(KINDS), metavar="KIND")
     p = sub.add_parser("exports")
     p.add_argument("--cpu", **cpu)
-    p.add_argument("-o", dest="output", required=True, metavar="TABLE.c")
+    p.add_argument("--json", required=True, metavar="OUT.json")
     p.add_argument("--keys", required=True)
     p.add_argument("--abi-text")
     p.add_argument("--depfile")
-    p.add_argument("--cc")
-    p.add_argument("--cflags-file")
+    p.add_argument("--cc", required=True)
+    p.add_argument("--cflags-file", required=True)
     p.add_argument("--no-digest", action="store_true")
     p.add_argument("--libgcc")
     p.add_argument("--sdk-include")
     p.add_argument("--sdk-skip", action="append")
     p.add_argument("--baseline")
     p.add_argument("--strict", action="store_true")
-    p.add_argument("manifest", nargs="*")
+    p.add_argument("--driver-sources", metavar="LIST")
+    p.add_argument("--sources", required=True, metavar="LIST")
+    p = sub.add_parser("table")
+    p.add_argument("--json", required=True)
+    p.add_argument("--groups", required=True, metavar="ALL|GROUP[,...]")
+    p.add_argument("--for", dest="modules", metavar="A.kwm[,...]")
+    p.add_argument("-o", dest="output", required=True, metavar="TABLE.c")
     p = sub.add_parser("stubs")
     p.add_argument("--cpu", **cpu)
     p.add_argument("--keys", required=True)
@@ -908,13 +1117,13 @@ def main():
     p.add_argument("old")
     p.add_argument("new")
     args = ap.parse_args()
-    if args.cmd == "exports" and (args.no_digest == bool(args.cc) or bool(args.cc) != bool(args.cflags_file)):
-        ap.error("exports needs either --cc with --cflags-file, or --no-digest")
-    if args.cmd == "exports" and args.sdk_include and not (args.cc and args.depfile):
-        ap.error("--sdk-include needs --cc and --depfile")
+    if args.cmd == "exports" and args.cpu == "host" and not args.no_digest:
+        ap.error("--cpu host needs --no-digest: only GCC for a target describes the declarations")
+    if args.cmd == "exports" and args.sdk_include and args.no_digest:
+        ap.error("--sdk-include needs the declarations: not with --no-digest")
     try:
-        {"exports": cmd_exports, "stubs": cmd_stubs, "pack": cmd_pack, "info": cmd_info, "check": cmd_check,
-         "abidiff": cmd_abidiff}[args.cmd](args)
+        {"exports": cmd_exports, "table": cmd_table, "stubs": cmd_stubs, "pack": cmd_pack, "info": cmd_info,
+         "check": cmd_check, "abidiff": cmd_abidiff}[args.cmd](args)
     except (Fail, ElfError, OSError) as x:
         print(f"kwmod: {x}", file=sys.stderr)
         return 1

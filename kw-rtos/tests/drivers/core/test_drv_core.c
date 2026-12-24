@@ -23,27 +23,19 @@ static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 /* ---- rtcons: built-in driver without hardware; needs another device --------- */
-static int cons_inits, cons_probed, aon_probed, cons_init_error, cons_probe_error, cons_open_error;
-static int cons_init(void) { cons_inits++; return cons_init_error; }
+static int cons_probed, aon_probed, cons_probe_error;
 static int cons_probe(const struct kw_device *dev) { if (dev == &kw_dev_aon) aon_probed++; else cons_probed++; return cons_probe_error; }
-static int cons_open(struct kw_ofile *f) { (void)f; return cons_open_error; }
-const struct kw_driver kw_drv_rtcons = {
-    .init = cons_init, .open = cons_open, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = cons_probe,
-};
+const struct kw_driver kw_drv_rtcons = { .probe = cons_probe };
 
-/* ---- rttab: arrays and rows in the configuration; no probe ------------------- */
-const struct kw_driver kw_drv_rttab = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-};
+/* ---- rttab: arrays and rows in the configuration ---------------------------- */
+static int tab_probe(const struct kw_device *dev) { (void)dev; return KW_OK; }
+const struct kw_driver kw_drv_rttab = { .probe = tab_probe };
 
 /* ---- rtmod: a driver that arrives at run time (as a module would) ----------- */
 struct rtmod_data { struct kw_drv_wait wait; uint32_t irqs; };
 _Static_assert(sizeof(struct rtmod_data) <= KW_DT_DATA_WORDS_RTMOD * sizeof(uintptr_t),
                "rtmod: raise data-words in dts/bindings/test/rtmod.json");
-static int rtmod_inits, rtmod_exits, rtmod_probe_error, rtmod_init_error, rtmod_refuse;
+static int rtmod_probes, rtmod_probe_error, rtmod_refuse;
 static char pm_log[32];         /* suspend(): lower case, resume(): upper case; a, b, c = dyn0, dyn1, dyn2 */
 static int pm_note(const struct kw_device *dev, char first)
 {
@@ -54,12 +46,11 @@ static int pm_note(const struct kw_device *dev, char first)
     return KW_OK;
 }
 
-static int rtmod_init(void) { rtmod_inits++; return rtmod_init_error; }
-static void rtmod_exit(void) { rtmod_exits++; }
 static int rtmod_probe(const struct kw_device *dev)
 {
     const struct rtmod_cfg *cfg = dev->cfg;
 
+    rtmod_probes++;
     if (rtmod_probe_error)
         return rtmod_probe_error;
     if (kw_reg_read32(cfg->res.base + RT_ID) != RT_ID_VALUE)
@@ -107,12 +98,10 @@ static int rtmod_run(const struct kw_device *dev, uint32_t ctrl, uint32_t timeou
     kw_reg_set32(cfg->res.base + RT_CTRL, RT_CTRL_START);
     return kw_drv_wait(&d->wait, dev, rtmod_isr, timeout_us);
 }
-static const struct kw_test_ops rtmod_ops = { rtmod_run };
+static const struct kw_test_ops rtmod_ops = { .run = rtmod_run };       /* without the optional operations */
 static const struct kw_driver rtmod_drv = {
-    .init = rtmod_init, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .exit = rtmod_exit, .probe = rtmod_probe, .remove = rtmod_remove, .suspend = rtmod_suspend, .resume = rtmod_resume, .isr = rtmod_isr,
-    .class_ops = &rtmod_ops,
+    .isr = rtmod_isr, .probe = rtmod_probe, .remove = rtmod_remove, .suspend = rtmod_suspend, .resume = rtmod_resume,
+    .api = &rtmod_ops,
 };
 
 /* ---- rtbad: a broken driver; its handler never finds the cause of the interrupt ---- */
@@ -127,18 +116,12 @@ static int rtbad_suspend(const struct kw_device *dev) { return pm_note(dev, 'a')
 static int rtbad_resume(const struct kw_device *dev) { return pm_note(dev, 'A'); }
 static uint32_t rtbad_isrs;
 static int rtbad_isr(const struct kw_device *dev) { (void)dev; rtbad_isrs++; return 0; }
-static const struct kw_driver rtbad_drv = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = rtbad_probe, .suspend = rtbad_suspend, .resume = rtbad_resume, .isr = rtbad_isr,
+static const struct kw_driver rtbad_drv = {        /* class none: no table */
+    .isr = rtbad_isr, .probe = rtbad_probe, .suspend = rtbad_suspend, .resume = rtbad_resume,
 };
 
 /* ---- rtline: a device whose interrupt line the interrupt controller does not have ---- */
-static const struct kw_driver rtline_drv = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .isr = rtbad_isr,
-};
+static const struct kw_driver rtline_drv = { .isr = rtbad_isr, .probe = tab_probe };
 
 /* ---- the simulated world ------------------------------------------------------ */
 static struct regtest_model m0, m1, m2, m3, m4, m5;
@@ -168,8 +151,10 @@ static void world_reset(void)
     kw_stub_reset();
     for (i = 0; i < KW_DT_NUM_DEVICES; i++)
         memset(kw_devices[i]->state, 0, sizeof(struct kw_devstate));
-    for (i = 0; i < KW_DT_NUM_UNBOUND; i++)
+    for (i = 0; i < KW_DT_NUM_UNBOUND; i++) {
+        kw_unbound[i].dev->api = kw_api_none;
         kw_unbound[i].dev->drv = NULL;
+    }
     memset(kw_dev_rt0.data, 0, sizeof(struct regtest_data));
     memset(kw_dev_rt1.data, 0, sizeof(struct regtest_data));
     memset(kw_dev_rt2.data, 0, sizeof(struct regtest_data));
@@ -186,8 +171,8 @@ static void world_reset(void)
     CHECK(kw_sim_bus_map(&r0) == KW_OK && kw_sim_bus_map(&r1) == KW_OK && kw_sim_bus_map(&r2) == KW_OK);
     CHECK(kw_sim_bus_map(&rb) == KW_OK);
     CHECK(kw_sim_bus_map(&r3) == KW_OK && kw_sim_bus_map(&r4) == KW_OK && kw_sim_bus_map(&r5) == KW_OK);
-    cons_init_error = 0; cons_probe_error = 0; cons_open_error = 0; rtmod_init_error = 0; rtmod_refuse = 0; pm_log[0] = 0;
-    cons_inits = 0; cons_probed = 0; aon_probed = 0; rtmod_inits = 0; rtmod_exits = 0; rtmod_probe_error = 0; rtbad_isrs = 0;
+    cons_probe_error = 0; rtmod_refuse = 0; pm_log[0] = 0;
+    cons_probed = 0; aon_probed = 0; rtmod_probes = 0; rtmod_probe_error = 0; rtbad_isrs = 0;
     kw_drv_irq_missed = 0; kw_irq_spurious = 0;
 #if KW_CFG_DRIVER_DEBUG
     kw_dev_unready_calls = 0;
@@ -211,6 +196,22 @@ static uint32_t unready(void)
 static struct regtest_data *rt0_data(void) { return kw_dev_rt0.data; }
 static uintptr_t rt0_base(void) { return ((const struct regtest_cfg *)kw_dev_rt0.cfg)->res.base; }
 static void set_delay(uint32_t d) { KW_REG_FIELD_SET32(rt0_base() + RT_CTRL, RT_CTRL_DELAY, d); }
+
+/* A device that waits for a loadable driver: no driver, and the table whose every entry answers KW_ENODEV. */
+static int waits(const struct kw_device *dev)
+{
+    uint32_t i, others = 0;
+
+    for (i = 0; i < KW_API_NONE_OPS; i++)
+        others += ((const void *const *)dev->api)[i] == NULL;
+    return dev->drv == NULL && dev->api == kw_api_none && others == 0u;
+}
+
+static int line_is_on(uint32_t line)            /* takes the interrupt, if it is */
+{
+    kw_sim_irq_raise(line);
+    return kw_sim_irq_next() == (int)line;
+}
 
 /* The test board has hardware without a driver that owns a line (the bus master, "driver": null),
  * so the dispatch asks the hook of the SoC before it masks a line that no device handler served. */
@@ -236,7 +237,7 @@ static void test_life(void)
     static const struct kw_sim_region in_dma_window = { 0x80000000u, 0x20u, &regtest_model_ops, &m0, "y" };
     static KW_DMA_BUF(buf, 64);
     static struct kw_driver broken;
-    struct kw_ofile f, g;
+    static struct kw_test_ops no_run;
     uint32_t words[2] = { 0x11223344u, 0xAABBCCDDu }, back[2] = { 0, 0 }, i, sum = 0, isrs;
     uint64_t t0;
     uint32_t bus = 0;
@@ -255,21 +256,29 @@ static void test_life(void)
     CHECK(kw_dev_is_ready(&kw_dev_rt2) && kw_dev_is_ready(&kw_dev_aon) && aon_probed == 1 && kw_dev_is_ready(&kw_dev_tab0));
     CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_dyn0.drv == NULL);
     CHECK(kw_dev_init(1) == 0 && kw_sim_violations == 0);
-    CHECK(cons_inits == 1 && aon_probed == 1);      /* one init() for two devices, and nothing again in a second round */
+    CHECK(cons_probed == 0 && aon_probed == 1);     /* nothing again in a second round */
+    /* a built-in device has the table of its driver from the start, and keeps it when its probe fails; class none has none */
+    CHECK(kw_dev_rt0.api == &regtest_api && kw_dev_rt1.api == &regtest_api && kw_dev_rt1.drv == &kw_drv_regtest);
+    CHECK(kw_dev_aon.api == NULL && kw_dev_aon.drv == &kw_drv_rtcons);
+    CHECK(kw_test_run(&kw_dev_rt1, 0, 1000) == KW_ENODEV && UNREADY(1));    /* absent: the driver says so (rule 6) */
+    /* a device that waits for its driver refuses every class call, the optional ones, too */
+    CHECK(waits(&kw_dev_dyn0) && waits(&kw_dev_dyn1) && waits(&kw_dev_dyn2) && waits(&kw_dev_dyn3));
+    CHECK(kw_test_run(&kw_dev_dyn0, 0, 1000) == KW_ENODEV && kw_test_put(&kw_dev_dyn0, words, 2) == KW_ENODEV && UNREADY(2));
 
     /* names */
     CHECK(kw_dev_find("rt0") == &kw_dev_rt0 && kw_dev_find("rt") == NULL && kw_dev_find("rt00") == NULL);
     CHECK(kw_dev_find_class("rt0", KW_CLASS_TEST) == &kw_dev_rt0 && kw_dev_find_class("rt0", KW_CLASS_SERIAL) == NULL);
     CHECK(KW_DT_CONSOLE == &kw_dev_rt0 && KW_DT_ALIAS_DYN0 == &kw_dev_dyn0);
 
-    /* file operations */
-    CHECK(kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK && kw_dev_rt0.state->refs == 1);
-    CHECK(kw_dev_write(&f, words, 8) == 8 && kw_dev_read(&f, back, 8) == 8 && memcmp(words, back, 8) == 0);
-    CHECK(kw_dev_ioctl(&f, KW_IO('t', 1), NULL) == KW_ENOTSUP);
-    CHECK(kw_dev_close(&f) == KW_OK && kw_dev_rt0.state->refs == 0 && kw_dev_read(&f, back, 8) == KW_EINVAL);
-    CHECK(kw_dev_close(&f) == KW_EINVAL && kw_dev_open(&kw_dev_rt1, &f, 0) == KW_ENODEV);
-    CHECK(KW_IOC_DIR(KW_IOWR('U', 7, uint32_t)) == 3 && KW_IOC_SIZE(KW_IOWR('U', 7, uint32_t)) == 4 &&
-          KW_IOC_GROUP(KW_IOWR('U', 7, uint32_t)) == 'U' && KW_IOC_NR(KW_IOWR('U', 7, uint32_t)) == 7);
+    /* more operations of the class: optional, and refused by a device that is not ready */
+    CHECK(kw_test_put(&kw_dev_rt0, words, 2) == KW_OK && kw_test_get(&kw_dev_rt0, back, 2) == KW_OK && memcmp(words, back, 8) == 0);
+    CHECK(kw_test_get(&kw_dev_rt1, back, 2) == KW_ENODEV && UNREADY(1) && UNREADY(0));
+
+    /* references */
+    CHECK(kw_dev_get(&kw_dev_rt0) == KW_OK && kw_dev_rt0.state->refs == 1);
+    kw_dev_put(&kw_dev_rt0);
+    CHECK(kw_dev_rt0.state->refs == 0 && kw_dev_get(&kw_dev_rt1) == KW_ENODEV && kw_dev_rt1.state->refs == 0);
+    CHECK(kw_dev_get(&kw_dev_dyn0) == KW_ENODEV && kw_dev_dyn0.state->refs == 0);      /* it waits for its driver */
 
     /* a class call that blocks until the interrupt handler wakes it; time passes in ticks */
     t0 = kw_sim_time_us();
@@ -348,25 +357,34 @@ static void test_life(void)
     kw_sim_violations = 0;
 
     /* loadable drivers: checks at the door */
+    CHECK(kw_driver_register(NULL, KW_DT_COMPAT_RTMOD) == KW_EINVAL);
     broken = rtmod_drv;
-    broken.ioctl = NULL;
-    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL);            /* mandatory callback missing */
+    broken.probe = NULL;
+    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL);            /* no init function of a device */
     broken = rtmod_drv;
-    broken.class_ops = NULL;
-    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL && rtmod_inits == 0);    /* class operation missing */
-    CHECK(kw_driver_register(&rtmod_drv, 0x12345678u) == KW_ENODEV && rtmod_inits == 0);        /* other binding version */
+    broken.api = NULL;
+    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL && rtmod_probes == 0);   /* no table */
+    broken.api = &no_run;
+    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL && rtmod_probes == 0);   /* class operation missing */
+    broken = rtmod_drv;
+    broken.isr = NULL;
+    CHECK(kw_driver_register(&broken, KW_DT_COMPAT_RTMOD) == KW_EINVAL && rtmod_probes == 0);   /* the device has a line */
+    CHECK(waits(&kw_dev_dyn0) && waits(&kw_dev_dyn2) && kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND);
+    CHECK(kw_driver_register(&rtmod_drv, 0x12345678u) == KW_ENODEV && rtmod_probes == 0);       /* other binding version */
     CHECK(kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_ENODEV && kw_dev_dyn1.drv == NULL);  /* its provider is not ready */
     rtmod_probe_error = KW_EIO;
-    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EIO && rtmod_inits == 1 && rtmod_exits == 1);
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EIO && rtmod_probes == 2);   /* both devices were tried */
     CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn0) == KW_EIO && kw_dev_dyn0.drv == NULL);
+    /* the driver is freed next: nothing leads to its table any more */
+    CHECK(waits(&kw_dev_dyn0) && waits(&kw_dev_dyn2) && kw_test_run(&kw_dev_dyn0, 0, 1000) == KW_ENODEV && UNREADY(1));
     rtmod_probe_error = 0;
     /* bind, use, busy rules, unbind */
     CHECK(kw_test_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_dyn0.drv == &rtmod_drv);
     CHECK(kw_dev_is_ready(&kw_dev_dyn2) && (kw_dev_dyn0.state->flags & KW_DEV_F_IRQ));          /* both devices; the core switched the lines on */
-    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_inits == 2);
+    CHECK(kw_dev_dyn0.api == &rtmod_ops && kw_dev_dyn2.api == &rtmod_ops && kw_test_put(&kw_dev_dyn0, words, 2) == KW_ENOTSUP);
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_probes == 4);
     CHECK(kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK && ((struct rtmod_data *)kw_dev_dyn0.data)->irqs == 1);
-    CHECK(kw_dev_open(&kw_dev_dyn0, &g, 0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY);
-    CHECK(kw_dev_close(&g) == KW_OK && kw_dev_get(&kw_dev_dyn0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY);
+    CHECK(kw_dev_get(&kw_dev_dyn0) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_EBUSY && kw_dev_is_ready(&kw_dev_dyn0));
     kw_dev_put(&kw_dev_dyn0);
     CHECK(kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK);             /* dyn1 needs dyn0 */
     CHECK(kw_driver_unregister(&rtmod_drv) == KW_EBUSY && kw_dev_is_ready(&kw_dev_dyn0));   /* a bound device needs it */
@@ -377,30 +395,32 @@ static void test_life(void)
     CHECK(kw_sim_violations == 0 && kw_sim_irq_level(KW_DT_DYN1_IRQ) == 1);
     kw_irq_spurious = 0;
     CHECK(kw_driver_unregister(&rtbad_drv) == KW_OK && kw_dev_dyn1.drv == NULL);
-    CHECK(kw_driver_unregister(&rtmod_drv) == KW_OK && kw_dev_dyn0.drv == NULL && rtmod_exits == 2);
+    CHECK(kw_driver_unregister(&rtmod_drv) == KW_OK && kw_dev_dyn0.drv == NULL && waits(&kw_dev_dyn2));
+    CHECK(waits(&kw_dev_dyn0) && UNREADY(0) && kw_test_run(&kw_dev_dyn0, 0, 1000) == KW_ENODEV && UNREADY(1));
     CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && regtest_model_reg(&m3, RT_CTRL) == 0 && kw_driver_unregister(&rtmod_drv) == KW_ENODEV);
     CHECK(kw_driver_unregister(&kw_drv_regtest) == KW_ENODEV);                      /* a built-in driver cannot be removed */
     CHECK(kw_sim_irq_level(KW_DT_DYN1_IRQ) == 1);                                   /* still asserted, but nobody listens */
-    kw_irq_dispatch(KW_DT_DYN0_IRQ);                                                /* a device without a driver */
+    CHECK(!line_is_on(KW_DT_DYN0_IRQ));                                             /* a device without a driver: its line is off */
     kw_irq_dispatch(KW_DT_BM0_IRQ);                                                 /* a line of hardware without a driver: the SoC hook */
     kw_irq_dispatch(200);                                                           /* a line beyond the table */
-    CHECK(kw_irq_spurious == 2 && kw_irq_spurious_line == 200 && soc_irqs == 1);
+    CHECK(kw_irq_spurious == 1 && kw_irq_spurious_line == 200 && soc_irqs == 1);
     CHECK(kw_arch_irq_enable(64, 0) == KW_EINVAL);                                  /* the controller has 64 lines */
     /* an interrupt line the controller does not have: the device fails with the controller's error */
     CHECK(kw_driver_register(&rtline_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && kw_dev_dyn3.drv == NULL);
     CHECK(kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_dev_dyn3.state->flags == 0);
-    /* a driver with two devices: one is missing now and is bound by a later register, without a second init() */
+    /* a driver with two devices: one is missing now and is bound by a later register */
     regtest_model_kill(&m5);
-    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_inits == 3);
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_probes == 6);
     CHECK(kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_state(&kw_dev_dyn2) == KW_DEV_FAILED && kw_dev_dyn2.drv == NULL);
     CHECK(kw_dev_error(&kw_dev_dyn2) == KW_ENODEV);
+    CHECK(waits(&kw_dev_dyn2) && kw_dev_dyn0.api == &rtmod_ops);
     model(&m5, KW_DT_DYN2_IRQ);                                                     /* the hardware is there after all */
-    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_inits == 3 && kw_dev_is_ready(&kw_dev_dyn2));
-    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_inits == 3 && rtmod_exits == 2);
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && rtmod_probes == 7 && kw_dev_is_ready(&kw_dev_dyn2));
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && rtmod_probes == 7);
     CHECK(kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && ((struct rtmod_data *)kw_dev_dyn2.data)->irqs == 1);
 
     /* suspend and resume */
-    CHECK(kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK);
+    CHECK(kw_dev_get(&kw_dev_rt0) == KW_OK);                                        /* held over the whole round */
     set_delay(50);
     kw_reg_update32(rt0_base() + RT_CTRL, RT_CTRL_START | RT_CTRL_DMA_RX | RT_CTRL_DMA_TX, RT_CTRL_START);
     CHECK(kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_is_ready(&kw_dev_dyn0));    /* undone */
@@ -410,14 +430,15 @@ static void test_life(void)
     CHECK(kw_dev_state(&kw_dev_rt1) == KW_DEV_FAILED && !(kw_dev_rt0.state->flags & KW_DEV_F_IRQ));
     /* always on: "aon" by its property, rt2 because aon needs it. It works through its interrupt meanwhile. */
     CHECK(kw_dev_is_ready(&kw_dev_aon) && kw_dev_is_ready(&kw_dev_rt2) && kw_test_run(&kw_dev_rt2, 0, 10000) == KW_OK && UNREADY(0));
-    CHECK(kw_dev_read(&f, back, 8) == KW_ENODEV && kw_dev_open(&kw_dev_rt0, &g, 0) == KW_ENODEV);
+    CHECK(kw_test_get(&kw_dev_rt0, back, 2) == KW_ENODEV && UNREADY(1) && kw_dev_get(&kw_dev_rt0) == KW_ENODEV);
     CHECK(kw_test_run(&kw_dev_rt0, 0, 1000) == KW_ENODEV && UNREADY(1) && kw_driver_unregister(&rtmod_drv) == KW_EBUSY);
     CHECK(kw_driver_unregister_range(&rtmod_drv, &rtmod_drv + 1) == KW_EBUSY);                  /* suspended: not now */
     CHECK(kw_pm_suspend() == KW_OK);                                                /* nothing left to do */
     CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_rt0) && kw_dev_is_ready(&kw_dev_dyn0));
     set_delay(3);
     CHECK(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK);
-    CHECK(kw_dev_write(&f, words, 4) == 4 && kw_dev_read(&f, back, 4) == 4 && kw_dev_close(&f) == KW_OK);
+    CHECK(kw_test_put(&kw_dev_rt0, words, 1) == KW_OK && kw_test_get(&kw_dev_rt0, back, 1) == KW_OK && kw_dev_rt0.state->refs == 1);
+    kw_dev_put(&kw_dev_rt0);                                                        /* the reference has survived */
     /* a provider that does not come back takes its consumer down with it */
     model(&m4, KW_DT_DYN1_IRQ);                                                     /* power cycle: its old interrupt cause is gone */
     CHECK(kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK && kw_pm_suspend() == KW_OK);
@@ -428,7 +449,7 @@ static void test_life(void)
     CHECK(kw_driver_unregister(&rtmod_drv) == KW_EBUSY);                            /* dyn1 is still bound to rtbad and needs dyn0 */
     CHECK(kw_driver_unregister_range(&rtmod_drv, &rtmod_drv + 1) == KW_EBUSY && kw_dev_dyn0.drv == &rtmod_drv);
     CHECK(kw_driver_unregister(&rtbad_drv) == KW_OK && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND);
-    CHECK(kw_driver_unregister(&rtmod_drv) == KW_OK && rtmod_exits == 3);
+    CHECK(kw_driver_unregister(&rtmod_drv) == KW_OK && waits(&kw_dev_dyn0) && waits(&kw_dev_dyn2));
     CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_state(&kw_dev_dyn2) == KW_DEV_UNBOUND && regtest_model_reg(&m5, RT_CTRL) == 0);
     CHECK(kw_sim_violations == 0 && kw_sim_dma_live() == 0);
     if (kw_sim_violations)
@@ -443,14 +464,15 @@ static void range_remove(const struct kw_device *dev)
     (void)pm_note(dev, 'a');
     if (dev != &kw_dev_dyn1)
         rtmod_remove(dev);
-    else
+    else {
         CHECK(kw_dev_dyn0.drv == &image.mod);   /* what it needs is still bound */
+        CHECK(kw_dev_dyn0.api == &rtmod_ops);
+    }
 }
 
 static void test_range(void)
 {
     const void *lo = &image, *hi = &image + 1;
-    struct kw_ofile f;
     char order[4] = "";
     uint32_t i, n = 0;
 
@@ -466,70 +488,48 @@ static void test_range(void)
     (void)kw_dev_init(1);
     CHECK(kw_driver_unregister_range(lo, hi) == KW_OK);                 /* nothing is bound to the range */
     CHECK(kw_driver_register(&image.mod, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_register(&image.bad, KW_DT_COMPAT_RTBAD) == KW_OK);
-    /* refused while a device is open: nothing changes, also not for the devices that are free */
-    CHECK(kw_dev_open(&kw_dev_dyn2, &f, 0) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_EBUSY);
-    CHECK(kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_is_ready(&kw_dev_dyn1) && kw_dev_is_ready(&kw_dev_dyn2) && rtmod_exits == 0);
-    CHECK(kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && kw_dev_close(&f) == KW_OK);
+    /* refused while a device is referenced: nothing changes, also not for the devices that are free */
+    CHECK(kw_dev_get(&kw_dev_dyn2) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_EBUSY);
+    CHECK(kw_dev_is_ready(&kw_dev_dyn0) && kw_dev_is_ready(&kw_dev_dyn1) && kw_dev_is_ready(&kw_dev_dyn2) && pm_log[0] == 0);
+    CHECK(kw_test_run(&kw_dev_dyn2, 0, 10000) == KW_OK && kw_test_run(&kw_dev_dyn0, 0, 10000) == KW_OK);
+    kw_dev_put(&kw_dev_dyn2);
     /* a range that covers only the provider is refused, because dyn1 (another driver) needs dyn0 */
     CHECK(kw_driver_unregister_range(&image.mod, hi) == KW_EBUSY && kw_dev_dyn0.drv == &image.mod);
-    /* consumer and provider in one range: the consumer goes first, each exit() runs once */
-    CHECK(kw_driver_unregister_range(lo, hi) == KW_OK && rtmod_exits == 1);
+    /* consumer and provider in one range: the consumer goes first */
+    CHECK(kw_driver_unregister_range(lo, hi) == KW_OK && waits(&kw_dev_dyn0) && waits(&kw_dev_dyn1) && waits(&kw_dev_dyn2));
     CHECK(n == 3 && strcmp(pm_log, order) == 0 && strchr(pm_log, 'b') < strchr(pm_log, 'a'));
     CHECK(kw_dev_dyn0.drv == NULL && kw_dev_dyn1.drv == NULL && kw_dev_dyn2.drv == NULL && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND);
     CHECK(regtest_model_reg(&m3, RT_CTRL) == 0 && regtest_model_reg(&m5, RT_CTRL) == 0 && kw_dev_dyn0.state->flags == 0);
     CHECK(kw_driver_unregister(&image.mod) == KW_ENODEV);               /* what the module's own exit() then sees */
-    CHECK(kw_driver_register(&image.mod, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_OK && rtmod_exits == 2);
+    CHECK(kw_driver_register(&image.mod, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_unregister_range(lo, hi) == KW_OK && waits(&kw_dev_dyn0));
     CHECK(kw_sim_violations == 0);
 }
 
 /* ---- 1b2: errors of drivers at boot, reference limit, order of suspend and resume -------- */
 static void test_errors(void)
 {
-    struct kw_ofile f, g;
     uint32_t i, ok = 0;
 
-    /* init() of a built-in driver fails: none of its devices is probed, all carry the error, it counts once */
-    world_reset();
-    cons_init_error = KW_EIO;
-    CHECK(kw_dev_init(0) == 0);
-    kw_stub_start();
-    CHECK(kw_dev_init(1) == 1 && cons_inits == 1 && cons_probed == 0 && aon_probed == 0);
-    CHECK(kw_dev_state(&kw_dev_cons) == KW_DEV_FAILED && kw_dev_error(&kw_dev_cons) == KW_EIO);
-    CHECK(kw_dev_state(&kw_dev_aon) == KW_DEV_FAILED && kw_dev_error(&kw_dev_aon) == KW_EIO && kw_dev_is_ready(&kw_dev_rt2));
     /* probe() of a built-in device fails with something else than KW_ENODEV: a failure, the others go on */
     world_reset();
     cons_probe_error = KW_EIO;
     (void)kw_dev_init(0);
     kw_stub_start();
     CHECK(kw_dev_init(1) == 1 && aon_probed == 1 && kw_dev_state(&kw_dev_aon) == KW_DEV_FAILED && kw_dev_error(&kw_dev_aon) == KW_EIO);
-    CHECK(kw_dev_is_ready(&kw_dev_tab0) && kw_dev_open(&kw_dev_aon, &f, 0) == KW_ENODEV);
-    /* open() of the driver fails: its error, the file is closed, no reference is left */
+    CHECK(kw_dev_is_ready(&kw_dev_tab0) && kw_dev_get(&kw_dev_aon) == KW_ENODEV);
+    /* 255 references; the next one is refused and changes nothing */
     world_reset();
     (void)kw_dev_init(0);
     kw_stub_start();
     CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_aon));
-    cons_open_error = KW_ENOMEM;
-    CHECK(kw_dev_open(&kw_dev_aon, &f, 0) == KW_ENOMEM && f.dev == NULL && kw_dev_aon.state->refs == 0);
-    cons_open_error = 0;
-    CHECK(kw_dev_open(&kw_dev_aon, &f, 0x1234u) == KW_OK && f.pos == 0 && f.priv == NULL && f.flags == 0x1234u);
-    /* whatever makes an open fail leaves a closed file, not what was in the caller's memory before */
-    memset(&g, 0x5A, sizeof g);
-    CHECK(kw_dev_open(NULL, &g, 0) == KW_EINVAL && g.dev == NULL && kw_dev_read(&g, &i, 4) == KW_EINVAL);
-    memset(&g, 0x5A, sizeof g);
-    CHECK(kw_dev_open(&kw_dev_rt1, &g, 0) == KW_ENODEV && g.dev == NULL && kw_dev_close(&g) == KW_EINVAL);
-    memset(&g, 0x5A, sizeof g);
-    /* 255 references; the next one is refused and changes nothing */
     for (i = 0; i < 300; i++)
         ok += kw_dev_get(&kw_dev_aon) == KW_OK;
-    CHECK(ok == 254 && kw_dev_aon.state->refs == 255 && kw_dev_open(&kw_dev_aon, &g, 0) == KW_EBUSY && g.dev == NULL);
+    CHECK(ok == 255 && kw_dev_aon.state->refs == 255 && kw_dev_get(&kw_dev_aon) == KW_EBUSY && kw_dev_aon.state->refs == 255);
     while (ok-- > 0u)
         kw_dev_put(&kw_dev_aon);
-    CHECK(kw_dev_close(&f) == KW_OK && kw_dev_aon.state->refs == 0);
-    /* init() of a loadable driver fails: its error, nothing bound, exit() not called */
-    rtmod_init_error = KW_ENOMEM;
-    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_ENOMEM && rtmod_inits == 1 && rtmod_exits == 0);
-    CHECK(kw_dev_dyn0.drv == NULL && kw_dev_dyn2.drv == NULL && kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND);
-    rtmod_init_error = 0;
+    CHECK(kw_dev_aon.state->refs == 0);
+    kw_dev_put(&kw_dev_aon);                    /* one too many: the count stays at 0 */
+    CHECK(kw_dev_aon.state->refs == 0);
     /* suspend runs in reverse probe order, resume in probe order */
     CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK);
     CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);
@@ -547,7 +547,7 @@ static void test_errors(void)
 }
 
 /* ---- 1b3: a driver that looks at its device from inside its callbacks ---------------------- */
-static char look_log[16];       /* i, p, s, u, r, x: init, probe, suspend, resume, remove, exit */
+static char look_log[16];       /* p, s, u, r: probe, suspend, resume, remove */
 static int look_wrong, look_running, look_result;
 static void look_note(char c)
 {
@@ -559,16 +559,12 @@ static void look_note(char c)
 /* What the core promises about the device while a callback of the driver runs. */
 static void look(const struct kw_device *dev, char c, uint32_t state, uint32_t flags)
 {
-    struct kw_ofile f;
-
     look_note(c);
     look_wrong += kw_dev_state(dev) != state || dev->state->flags != flags || dev->state->refs != 0u;
-    look_wrong += kw_dev_get(dev) != KW_ENODEV || kw_dev_open(dev, &f, 0) != KW_ENODEV;     /* nobody gets hold of it now */
+    look_wrong += kw_dev_get(dev) != KW_ENODEV || dev->api != dev->drv->api;    /* nobody gets hold of it now */
     look_wrong += kw_pm_suspend() != KW_EBUSY || kw_pm_resume() != KW_EBUSY || kw_dev_init(1) != KW_EBUSY;
     look_wrong += kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) != KW_EBUSY || kw_driver_unregister(dev->drv) != KW_EBUSY;
 }
-static int look_init(void) { look_note('i'); return KW_OK; }
-static void look_exit(void) { look_note('x'); look_wrong += look_running; }
 static int look_probe(const struct kw_device *dev) { look(dev, 'p', KW_DEV_STARTING, 0); look_running = 1; return KW_OK; }
 static int look_suspend(const struct kw_device *dev) { look(dev, 's', KW_DEV_STOPPING, KW_DEV_F_IRQ); look_running = 0; return KW_OK; }
 static int look_resume(const struct kw_device *dev) { look(dev, 'u', KW_DEV_STARTING, 0); look_running = 1; return KW_OK; }
@@ -580,10 +576,8 @@ static void look_remove(const struct kw_device *dev)
 }
 static int look_isr(const struct kw_device *dev) { (void)dev; return look_result; }
 static struct kw_driver look_drv = {            /* not const: a test takes a callback away */
-    .init = look_init, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .exit = look_exit, .probe = look_probe, .remove = look_remove, .suspend = look_suspend, .resume = look_resume, .isr = look_isr,
-    .class_ops = &rtmod_ops,
+    .isr = look_isr, .probe = look_probe, .remove = look_remove, .suspend = look_suspend, .resume = look_resume,
+    .api = &rtmod_ops,
 };
 
 static void look_start(void)
@@ -600,43 +594,38 @@ static void look_start(void)
 static void test_callbacks(void)
 {
     look_start();
-    /* a device whose provider is not ready: the driver is not even initialised, and the device goes on waiting */
+    /* a device whose provider is not ready: probe() does not run, and the device goes on waiting */
     CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTBAD) == KW_ENODEV && look_log[0] == 0 && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND);
     kw_dev_dyn2.drv = &rtmod_drv;               /* one device for the driver: the letters are those of dyn0 */
     CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_dev_dyn0.state->flags == KW_DEV_F_IRQ);
     CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_dyn0));
-    CHECK(kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "ipsurx") == 0 && look_wrong == 0);
+    CHECK(kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "psur") == 0 && look_wrong == 0);
     CHECK(kw_pm_resume() == 0 && kw_sim_violations == 0);           /* the refused calls have left nothing behind */
 }
 
 /* ---- 1b4: the interrupt controller refuses a line of a device ----------------------------- */
 #define DYN3_GOOD_LINE 11                       /* the first line of dyn3; it does not have the second one, 70 */
-static int line_is_on(uint32_t line)            /* takes the interrupt, if it is */
-{
-    kw_sim_irq_raise(line);
-    return kw_sim_irq_next() == (int)line;
-}
-
 static void test_refused_line(void)
 {
     /* probe() has succeeded and started something: the core has it stopped before the driver goes away */
     look_start();
-    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "iprx") == 0);
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "pr") == 0);
     CHECK(look_running == 0 && look_wrong == 0 && kw_dev_dyn3.drv == NULL && kw_dev_dyn3.state->flags == 0);
     CHECK(kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_irq_spurious == 0);
     CHECK(!line_is_on(DYN3_GOOD_LINE));         /* it had been switched on before the other one was refused */
     /* the next try starts from the beginning */
     look_log[0] = 0;
-    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "iprx") == 0);
+    CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "pr") == 0);
     /* After resume() the device stays bound instead, and remove() comes with the unregister. No line of the simulated
      * controller works at probe() and is refused later: the test makes a suspended device by hand. */
     look_log[0] = 0;
+    kw_dev_dyn3.api = look_drv.api;
     kw_dev_dyn3.drv = &look_drv;
     kw_dev_dyn3.state->state = KW_DEV_SUSPENDED;
     CHECK(kw_pm_resume() == 1 && strcmp(look_log, "u") == 0 && kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED);
     CHECK(kw_dev_error(&kw_dev_dyn3) == KW_EINVAL && kw_dev_dyn3.drv == &look_drv && kw_dev_dyn3.state->flags == 0);
     CHECK(!line_is_on(DYN3_GOOD_LINE));
-    CHECK(kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "urx") == 0 && look_running == 0 && look_wrong == 0);
+    CHECK(kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "ur") == 0 && look_running == 0 && look_wrong == 0);
     CHECK(kw_dev_state(&kw_dev_dyn3) == KW_DEV_UNBOUND && kw_dev_error(&kw_dev_dyn3) == 0 && kw_sim_violations == 0);
 }
 
@@ -704,10 +693,8 @@ static void test_idle_guard(void)
         kw_irq_dispatch(KW_DT_DYN0_IRQ);
     CHECK(soc_irqs == 3 && kw_irq_spurious == 0 && line_is_on(KW_DT_DYN0_IRQ));
     soc_shares = 0xFFFFFFFFu;
-    look_drv.isr = NULL;                        /* a driver without a handler, whose line fires: masked at once */
-    kw_irq_dispatch(KW_DT_DYN0_IRQ);
-    CHECK(kw_irq_spurious == 1 && kw_irq_spurious_line == KW_DT_DYN0_IRQ);
-    look_drv.isr = look_isr;
+    kw_irq_dispatch(1);                         /* a line below the end of the table that belongs to nobody: masked at once */
+    CHECK(kw_irq_devs[1] == NULL && kw_irq_spurious == 1 && kw_irq_spurious_line == 1);
     kw_irq_dispatch(KW_DT_NUM_IRQS);            /* the first line that the tables do not have */
     CHECK(kw_irq_spurious == 2 && kw_irq_spurious_line == KW_DT_NUM_IRQS);
 }

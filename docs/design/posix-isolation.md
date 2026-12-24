@@ -13,7 +13,7 @@ files in `arch/`). `KW_CFG_USERSPACE=1` needs `KW_CFG_POSIX=1` and `KW_CFG_MODUL
 Order of the owner of 2026-12-24, 11:20 and 11:24 (thin-layers): the native functions are the normal interface and nothing below this layer knows it; POSIX descriptors exist
 for files of the file system and for the console only; a device cannot be opened by a path, and there is no `ioctl()`. `thin-layers.md` (5, 9) wins over this document; its section 12
 is carried in here and every changed place is marked "(thin-layers)"; places marked "(13:25)" carry the decisions of `decisions/shared.md` 21, entry 13:25, which win over
-`thin-layers.md`. The new forms of 4.1 and 4.2 are models and sums [E], not compiled code.
+`thin-layers.md`; "(INT-n)" marks the corrections of the integration review of 2026-12-24. The new forms of 4.1 and 4.2 are models and sums [E], not compiled code.
 
 ## 1. Decisions
 
@@ -94,8 +94,8 @@ mutex in this layer; the mutex of the file system is the one lock (4.1). *Reason
 program that never called `pthread_create()`; a slot of a program with threads stays with it until it ends, a slot of process 0 stays with process 0 for good: so no thread can reach a file that ANOTHER process opened under the same number. *Cost:* 2 B of RAM per file object of the layer;
 `KW_CFG_POSIX_FILES` must be the largest number of files that process 0 ever has open at one time plus those of the programs. `KW_CFG_POSIX_OPEN_MAX` is gone.
 
-**D10. Descriptors 0, 1, 2 are the console** (thin-layers): `static const struct kw_device *px_con`, the serial device of `/chosen/stdout-path`; NULL is the null device (`write` returns `len`, `read` returns 0). `kw_posix_init()` sets it and calls `kw_serial_start()` on it: on a
-port with a receive ring nothing arrives before that call. `kw_posix_console(dev)` starts the new port, then stops the old one; the layer is one user of the port. `close(0..2)` succeeds and does nothing. The layer translates the line feed itself: the buffer is cut at every `"\n"` and CR LF is written (a
+**D10. Descriptors 0, 1, 2 are the console** (thin-layers): `static const struct kw_device *px_con`, the serial device of `/chosen/stdout-path`; NULL is the null device (`write` returns `len`, `read` returns 0). `kw_posix_init()` sets it. Nothing of the port is
+started or stopped: a port with a receive ring receives from its probe on (BC 4.3; INT-07), so a program that is killed leaves nothing behind. `kw_posix_console(dev)` changes the pointer to a port that is ready. `close(0..2)` succeeds and does nothing. The layer translates the line feed itself: the buffer is cut at every `"\n"` and CR LF is written (a
 terminal's behaviour; BC D12 has no translation below). Input gets the matching rule: a CR read from 0 arrives as LF, because a terminal sends CR for the Enter key and `fgets()` waits for LF (about 24 B [E]); there is no echo and no line editing, and a program that needs the bytes unchanged calls `kw_serial_read()`. No console on the board or no driver
 model: the null device. *Input policy (answer to BC R-PX-2):* a byte goes to exactly one reader (BC 3.3); the shell does not read while its
 `run` command waits for a program, so a foreground program owns the input; a program started in the background (`load`) must not read descriptor
@@ -407,14 +407,14 @@ struct kw_pthread_attr {  /* pthread_attr_t: 32 bytes on a target, newlib's layo
  */
 
 /* ---- set-up (firmware) ---- */
-/* Put descriptors 0, 1, 2 on the console (KW_DT_CONSOLE), call kw_serial_start() on it and mark every file
- * slot free. Call once, from the first thread, after kw_dev_init(1). KW_OK; else the code of
- * kw_serial_start(): 0, 1, 2 are then the null device (write returns len, read returns 0), as on a board
- * without console. "\n" is sent as CR LF; a CR read from 0 arrives as LF; nothing is echoed. (thin-layers) */
+/* Put descriptors 0, 1, 2 on the console (KW_DT_CONSOLE) and mark every file slot free. Call once, from
+ * the first thread, after kw_dev_init(1). KW_OK (INT-07: nothing is started, nothing can fail). On a board
+ * without console 0, 1, 2 are the null device (write returns len, read returns 0); on a console whose probe
+ * failed write returns len and read ENODEV. What arrived before the first read is delivered. "\n" is sent as CR LF; a CR read from 0 arrives as LF; nothing is echoed. (thin-layers) */
 int kw_posix_init(void);
-/* Put descriptors 0, 1, 2 on another serial device, or on the null device (dev == NULL). The new port is
- * started first; on an error the old console is kept and the code returned. Then the old port is stopped.
- * KW_OK or the code of kw_serial_start(). Thread; not while another thread is inside a call on 0, 1, 2. */
+/* Put descriptors 0, 1, 2 on another serial device, or on the null device (dev == NULL). KW_OK; KW_ENODEV:
+ * dev is not ready, the old console is kept (INT-07). Thread; not while another thread is inside a call on
+ * 0, 1, 2. */
 struct kw_device;
 int kw_posix_console(const struct kw_device *dev);
 /* Paths are files of kw_fs_root(): the firmware mounts a file system and names it with kw_fs_set_root() of
@@ -1174,8 +1174,8 @@ it takes the mutex and nothing clears it afterwards; every file call answers `KW
 | `fstat` (tier 2) | zeroed; `S_IFREG`; `kw_fs_size()` | zeroed; `S_IFCHR` | `S_IFCHR` |
 | `isatty` (tier 2) | 0, `ENOTTY` | 1 | 0, `ENOTTY` |
 
-`kw_posix_init()`: `KW_PX_FREE` into every `owner`; then the console: `KW_DT_CONSOLE` if the generated header defines it and the driver model is on: `kw_serial_start()` on it, then `px_con`; if the start fails, `px_con` stays NULL. Without the start `read(0)` would wait for ever on a port with a receive ring.
-`kw_posix_console(dev)`: `kw_serial_start(dev)` first, an error is the result with the old console kept; then `px_con = dev` and `kw_serial_stop()` on the old one; `dev == NULL`: the null device. The layer is one user of the port from the start to the change.
+`kw_posix_init()`: `KW_PX_FREE` into every `owner`; then the console: `px_con = KW_DT_CONSOLE` if the generated header defines it and the driver model is on, else NULL; the result is `KW_OK` (INT-07: no port is started).
+`kw_posix_console(dev)`: `if (dev != NULL && !kw_dev_is_ready(dev)) return KW_ENODEV; px_con = dev; return KW_OK;`; `dev == NULL`: the null device.
 `stat(path)`: `kw_fs_stat()`: `S_IFDIR` or `S_IFREG` and the size.
 
 ### 4.2 Purge and exit (`kw_posix_proc.c`)
@@ -1786,9 +1786,9 @@ slot and purge. Every option of this area is on in these sets.
 | P1 | three opens with `KW_CFG_POSIX_FILES=3`; close the middle one; open; one open more | 3, 4, 5; 4 again; -1 `ENFILE` |
 | P2 | `read` on -1, 3 (never opened, also directly after `kw_posix_init()`), 99, a closed number; `read` on a write-only, `write` on a read-only descriptor; `read` and `write` of 0 bytes with a NULL buffer on a good descriptor | each -1 `EBADF`; the medium is not touched; 0 without a call of the file system |
 | P3 | open `""`, `/dev/uart0`, access mode 3, flags 0x10000 and 0x4000 (the former `O_NONBLOCK`), a file before `kw_fs_set_root()` | `ENOENT`, `ENOENT`, `EINVAL`, `EINVAL`, `EINVAL`, `ENOENT`; no slot stays taken |
-| P4 | console area: `read(0)` with nothing there, fed from the handler, on a port with a receive ring; `read(0)` while the port is suspended | returns after the feed (the layer started the receiver); `ENODEV` |
+| P4 | console area: `read(0)` with nothing there, fed from the handler, on a port with a receive ring; bytes fed before `kw_posix_init()`; `read(0)` while the port is suspended | returns after the feed; the first `read(0)` delivers them (INT-07); `ENODEV` |
 | P5 | `lseek` on a file: `SEEK_SET 10`, `SEEK_CUR 6`, `SEEK_END -1`, before the start; on 0, 1, 2; whence 7 | 10, 16, size - 1, `EINVAL`; `ESPIPE`; `EINVAL` |
-| P6 | `kw_posix_console()`: to a second port, to one whose start fails, to NULL | the new port is started, the old one stopped once; the old console stays and the code is returned; `write` returns its length |
+| P6 | `kw_posix_console()`: to a second port, to one that is not ready, to NULL | reads and writes go there, no register of the old port is touched (INT-07); `KW_ENODEV` and the old console stays; `write` returns its length |
 | P7 | files: `O_CREAT|O_EXCL` twice; write, close, open, read; `O_APPEND`; `O_TRUNC`; one open file more than there are slots; `lseek`, `fstat`; `unlink`, open; `stat` of file and directory | `EEXIST`; contents equal; appended; length 0; `ENFILE`; size; `ENOENT`; `S_IFREG`, `S_IFDIR` |
 | P8 | flag translation: `open()` of a file with each access mode and with each of `O_CREAT O_EXCL O_TRUNC O_APPEND`, `kw_fs_open()` wrapped by the test | the wrapper sees 1, 2, 3 and 0x0100, 0x0200, 0x0400, 0x0800 (`KW_FS_O_*`); a direct `kw_fs_open(.., KW_O_RDONLY)` (value 0) is `KW_EINVAL`, so a caller that CR-FS-1 forgot cannot pass unnoticed |
 | P9 | a descriptor of program A used by a firmware thread and by program B; both write to 1 | `EBADF` twice; both outputs arrive |
@@ -1916,14 +1916,14 @@ third above the first version of this table, whose [P] numbers came from a probe
 
 RAM: tier 1 (thin-layers; 13:25): 4 (console) + 4 (lock) + 16 (two processes) + 340 (two file objects with their two bytes; up to 8 more each in `kw_file_t`) + 8 per thread. Isolation: 4 per core, 4 more per thread, 36 more per process slot, and per
 running program its kernel stack (768 or 2,304) + 24 + the rounding of D28, and once less than 1/64 of the code RAM region between image and arena (4.9). Handler stack: the SVC path adds 40 B below the lowest
-priority; `KW_CFG_HANDLER_STACK_SIZE` of the small profile (512) keeps 184 B for device handlers only if raised by 64 (CR-TB-1); a SoC that derives the core number from MSP needs a power of two there (AL) and takes 1024.
+priority; `KW_CFG_HANDLER_STACK_SIZE` of the small profile (512) keeps 184 B for device handlers (of one priority level: dt-driver-model 4.2, INT-04) only if raised by 64 (CR-TB-1); a SoC that derives the core number from MSP needs a power of two there (AL) and takes 1024.
 Module side: an import costs 4 B per function of the program that calls it (thin-layers; before 16 / 8 B per function used); `kw/heap_impl.h` 192 / 150 B [T]; the block of an isolated program is
 its file sizes + `sizeof(kw_thread_t)` + 24 + kernel stack + 24 + at most 3 grid steps. Cortex-M0 has the POSIX layer only; FPU builds
 add about 60 B [E]; RV32 is not measured.
 
 ## 8. Requires from other areas / Change requests to foundation designs
 
-**Requires (as designed there; thin-layers):** `KW_DT_CONSOLE`; `kw_serial_start() _stop() _read() _write()` (BC 3.3); `kw_fs_*` with R-FS-2 and R-FS-3 (4.1); `kw_mod_base()`, `kw_mod_exit()`, the purge call in every pass,
+**Requires (as designed there; thin-layers):** `KW_DT_CONSOLE`; `kw_serial_read() _write()` (BC 3.3; INT-07: no start, no stop); `kw_fs_*` with R-FS-2 and R-FS-3 (4.1); `kw_mod_base()`, `kw_mod_exit()`, the purge call in every pass,
 `RESOLVE()`, `kw_mod_host_fn()`, `exports.keys`, `exports.abi` (MS); `kw_thread_scan_range()` for ANY address range, `kw_smp_call()`,
 the fault record and the return to thread mode of `kw_arm_fault()`, vector 11, `kw_fs_closedir()`, the accessors of `sysreg.h`, semaphores that may be destroyed after their wait (AL);
 `SOURCES_IF` with an integer option (TB).

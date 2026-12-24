@@ -18,10 +18,11 @@ GOOD = """/* volatile in a comment, __asm in "a string" */
 #include "kw/drv_os.h"
 static int xx_probe(const struct kw_device *dev) { return kw_reg_read32(((const struct xx_cfg *)dev->cfg)->res.base) ? 0 : KW_ENODEV; }
 const struct kw_driver kw_drv_xx = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup, .probe = xx_probe,
+    .probe = xx_probe,
 };
 """
+WITH_TABLE = GOOD.replace('const struct kw_driver', 'const struct kw_thing_ops xx_api = { xx_go };\nconst struct kw_driver').replace(
+    '.probe = xx_probe,', '.probe = xx_probe, .api = &xx_api,')
 LOCKED = '.probe = xx_probe, .suspend = xx_down, .remove = xx_down,'     # what a driver with a lock names
 DOWN = 'static int xx_down(const struct kw_device *dev) { kw_drv_mutex_lock(&D(dev)->lock); kw_drv_mutex_unlock(&D(dev)->lock); return 0; }\n'
 ISR = 'static int xx_isr(const struct kw_device *dev) { kw_drv_spin_lock(&D(dev)->spin); kw_drv_wake(&D(dev)->wait); return 1; }\n'
@@ -44,23 +45,25 @@ CASES = [   # (rule, line the message must name, text to insert after line 2, or
     ('lock-callbacks', 5, DOWN),
     ('lock-callbacks', 5, lambda s: body(s, DOWN).replace('.probe = xx_probe,', LOCKED.replace(' .remove = xx_down,', ''))),
     ('lock-callbacks', 5, 'static int xx_do(const struct kw_device *dev) { return kw_drv_wait(&D(dev)->wait, 100); }\n'),
-    ('mandatory', 4, lambda s: s.replace('.ioctl = kw_drv_ioctl_nosup, ', '')),
+    ('mandatory', 4, lambda s: s.replace('.probe = xx_probe,', '.resume = xx_probe,')),
     ('binding', 1, lambda s: s.replace('kw_drv_xx ', 'kw_drv_yy ')),
 ]
 
 
 class Lint(unittest.TestCase):
-    def run_on(self, text):
+    def run_on(self, text, **binding):
+        """The findings for drivers/none/xx.c with a binding of its own; binding: more of its keys, "class" included."""
         d = tempfile.mkdtemp()
         try:
-            for sub in ('drivers/none', 'b/none'):
+            of_class = binding.get('class', 'none')
+            for sub in ('drivers/none', 'b/' + of_class):
                 os.makedirs(os.path.join(d, sub))
             with open(os.path.join(d, 'drivers/none/xx.c'), 'w') as f:
                 f.write(text)
             with open(os.path.join(d, 'b/classes.json'), 'w') as f:
-                json.dump({'none': {'id': 0}}, f)
-            with open(os.path.join(d, 'b/none/xx.json'), 'w') as f:
-                json.dump({'compatible': 'a,b', 'driver': 'xx', 'sources': ['none/xx.c']}, f)
+                json.dump({'none': {'id': 0}, 'thing': {'id': 1, 'mandatory-ops': 1}}, f)
+            with open(os.path.join(d, 'b', of_class, 'xx.json'), 'w') as f:
+                json.dump({'compatible': 'a,b', 'driver': 'xx', 'sources': ['none/xx.c'], **binding}, f)
             roots = [os.path.join(d, 'b')]
             return lint(load_bindings(roots, load_classes(roots)), d)
         finally:
@@ -75,6 +78,23 @@ class Lint(unittest.TestCase):
             got = self.run_on(change(GOOD) if callable(change) else body(GOOD, change))
             self.assertTrue(any(m.startswith('drivers/none/xx.c:%d: %s: ' % (line, rule)) for m in got), (rule, got))
             self.assertTrue(all(': %s: ' % rule in m for m in got), (rule, got))
+
+    def test_what_a_driver_object_names(self):
+        """The table of its class under the name that the generated devices use, and the handler that the dispatch calls."""
+        thing, handler = {'class': 'thing'}, {'isr': True}
+        self.assertEqual(self.run_on(WITH_TABLE, **thing), [])
+        self.assertEqual(self.run_on(WITH_TABLE.replace('.probe', '.isr = xx_isr, .probe'), **thing, **handler), [])
+        for text, binding, what in (
+                (GOOD, thing, 'kw_drv_xx does not name .api'),
+                (WITH_TABLE.replace('.probe', '.resume'), thing, 'kw_drv_xx does not name .probe'),
+                (WITH_TABLE.replace('&xx_api', '&other_api'), thing, 'kw_drv_xx: .api must be &xx_api: the generated'),
+                (WITH_TABLE.replace('&xx_api', '&xx_api_v2'), thing, 'kw_drv_xx: .api must be &xx_api: the generated'),
+                (WITH_TABLE.replace('&xx_api', 'NULL'), thing, 'kw_drv_xx: .api must be &xx_api: the generated'),
+                (GOOD, handler, 'kw_drv_xx does not name .isr, but its binding has "isr": true')):
+            with self.subTest(what):
+                found = self.run_on(text, **binding)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(': mandatory: ' + what, found[0])
 
     def test_a_binding_whose_file_does_not_define_the_driver(self):
         self.assertEqual(self.run_on('int x;\n'),
@@ -101,7 +121,9 @@ class Lint(unittest.TestCase):
             for rule, old, new in (('wake-lock', 'kw_drv_spin_lock(&d->irq_lock)', '0'),
                                    ('lock-callbacks', '.remove = regtest_remove,', ''),
                                    ('lock-callbacks', '.suspend = regtest_suspend,', ''),
-                                   ('mandatory', '.write = regtest_write,', ''),
+                                   ('mandatory', '.probe = regtest_probe,', ''),
+                                   ('mandatory', '.api = &regtest_api,', ''),
+                                   ('mandatory', '.api = &regtest_api,', '.api = &regtest_ops,'),
                                    ('reg-only', 'struct regtest_data *d', 'volatile struct regtest_data *d')):
                 self.assertIn(old, text)
                 with open(changed, 'w', encoding='utf-8') as f:

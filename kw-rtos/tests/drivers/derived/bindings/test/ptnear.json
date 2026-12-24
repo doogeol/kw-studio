@@ -1,0 +1,11 @@
+{
+  "doc": "a port with its own driver",
+  "compatible": "kw,sim-port-near",
+  "driver": "ptnear",
+  "class": "test",
+  "sources": ["../tests/drivers/derived/ptnear.c"],
+  "isr": true,
+  "fields": [
+    {"name": "number", "type": "u8", "prop": "kw,number"}
+  ]
+}

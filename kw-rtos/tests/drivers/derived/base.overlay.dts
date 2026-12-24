@@ -1,0 +1,10 @@
+/*
+ * The base board of test_drv_derived.c: one port.
+ */
+/ {
+	aliases { port0 = &p0; };
+};
+
+&bus {
+	p0: port0 { compatible = "kw,sim-port-near"; kw,number = <3>; interrupts = <4 1>; };
+};

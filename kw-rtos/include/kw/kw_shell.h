@@ -79,8 +79,9 @@ void kw_shell_receive(kw_shell_t *sh, uint32_t size,
 int kw_shell_register(kw_shell_cmd_t *cmd);
 int kw_shell_unregister(kw_shell_cmd_t *cmd);
 
-/* Output for command handlers. Supports %s %c %d %u %x %p %%, a width,
- * '-' (left align) and '0' (zero pad). */
+/* Output for command handlers, in the thread of the shell; a line feed is sent as CR LF. kw_shell_printf() takes the
+ * conversions of kw_vfmt() (kw/fmt.h), hands every character to io->putc() before it returns and needs about 200 bytes
+ * of stack besides putc(). kw_shell_puts() sends `s` as it is. */
 void kw_shell_printf(kw_shell_t *sh, const char *fmt, ...);
 void kw_shell_puts(kw_shell_t *sh, const char *s);
 

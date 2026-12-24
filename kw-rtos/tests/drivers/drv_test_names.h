@@ -27,10 +27,5 @@
 #define kw_drv_wake             t_drv_wake
 /* the driver core */
 #define kw_driver_register      t_driver_register
-#define kw_drv_init_ok          t_drv_init_ok
-#define kw_drv_open_ok          t_drv_open_ok
-#define kw_drv_read_nosup       t_drv_read_nosup
-#define kw_drv_write_nosup      t_drv_write_nosup
-#define kw_drv_ioctl_nosup      t_drv_ioctl_nosup
 
 #endif /* DRV_TEST_NAMES_H */

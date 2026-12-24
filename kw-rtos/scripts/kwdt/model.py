@@ -56,7 +56,7 @@ class Device:
         self.irqs = []          # [(line, priority or None)]
         self.regs = []          # [(cpu address, size)] of memory-mapped entries
         self.is_module = False  # driver is a loadable module: bound at run time
-        self.names = []         # /dev names (aliases)
+        self.names = []         # aliases: names for kw_dev_find()
         self.early = False
         self.awake = False      # kw,always-on, or needed by such a device
 
@@ -671,12 +671,12 @@ class Generator:
             dev = self.by_node.get(node)
             if dev is None:
                 if not why_disabled(node):
-                    raise DtError("alias '%s' points to %s, which is enabled but has no driver: no /dev name "
-                                  "is possible" % (name, node.path()), p.loc)
+                    raise DtError("alias '%s' points to %s, which is enabled but has no driver: "
+                                  "kw_dev_find() finds devices only" % (name, node.path()), p.loc)
                 self.notes.append("alias '%s' points to %s, which is not a device of this image" % (name, node.path()))
                 continue
             if len(name) > 15:
-                raise DtError("alias '%s' is longer than 15 characters: too long for a /dev name" % name, p.loc)
+                raise DtError("alias '%s' is longer than 15 characters: too long for the name of a device" % name, p.loc)
             dev.names.append(name)
             out.append((name, dev))
         return sorted(out, key=lambda x: x[0])

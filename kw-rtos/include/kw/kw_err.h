@@ -21,7 +21,7 @@
 #define KW_ENOSPC   (-12)   /* no space left on the device */
 #define KW_EIO      (-13)   /* device error or corrupted file system */
 #define KW_ENODEV   (-14)   /* no such device: not fitted, unbound, failed, suspended; driver id mismatch */
-#define KW_ENOTSUP  (-15)   /* operation or ioctl command not supported */
+#define KW_ENOTSUP  (-15)   /* operation not supported by this device or driver */
 #define KW_ENOSYM   (-16)   /* module imports a symbol this firmware does not export */
 
 #endif /* KW_ERR_H */

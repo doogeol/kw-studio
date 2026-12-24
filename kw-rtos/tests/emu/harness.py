@@ -123,7 +123,7 @@ def machine_for(elf_path, ncores=1, fill=0, **options):
 # ---- differential C tests: the same source for Cortex-M0 (run in the simulator) and for the host ---------
 
 CRT = os.path.join(HERE, 'crt')
-C_FLAGS = ['-std=c11', '-fwrapv', '-fno-strict-aliasing', '-funsigned-char', '-Wall', '-I', CRT]
+C_FLAGS = ['-std=c11', '-fwrapv', '-fno-strict-aliasing', '-funsigned-char', '-Wall', '-I', CRT, '-I', os.path.join(ROOT, 'include')]       # kw/kw_export.h, for lib/libc/string.c
 
 
 def build_arm(out, name, source, level, defines=()):

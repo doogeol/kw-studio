@@ -5,7 +5,7 @@ API with shell commands, start and confirmation of a trial, optional anti-rollba
 `kw-bl1`) that share nothing with kw-rtos; the only link is the written boot contract (`docs/boot-contract.md`, version 1.0, "contract"
 below). Nothing here includes, builds, copies or runs a file of those projects, and kw-rtos builds no boot loader. Storage is reached
 only through the partition interface of the bus area (`kw_part_*`). Places marked "(thin-layers)" follow `thin-layers.md` (order of the owner of 2026-12-24,
-11:20: direct calls, exports as lines beside the functions); nothing here ever used a device file or an ioctl. Tags: [A] assumed, [E] size estimate (nothing of this document
+11:20: direct calls, exports as lines beside the functions); nothing here ever used a device file or an ioctl; "(INT-n)" marks the corrections of the integration review of 2026-12-24. Tags: [A] assumed, [E] size estimate (nothing of this document
 was compiled by its author), [C] decided by the contract, [S: check] compiled or run by the second check on a sketch of the first form.
 
 Revision 2, after two adversarial checks. What changed: the place of `kw_boot_init()` and one rule for core counts (F2), the clock
@@ -101,7 +101,8 @@ enforce it only if they were built with a floor.
 checks from the contract and is tested against the contract's byte vectors.
 
 **F13. A loader's watchdog is the application's business.** Flag 2 of the information block says one runs at the jump, whoever started
-it [C]; the application serves or stops it through the watchdog class.
+it [C]; the application serves or stops it through the watchdog class: `kw_wdt_service_start()` (or `kw_sup_start()`) in `main()` between `kw_dev_init(0)`, which probes every watchdog, and `kw_kernel_start()`, because
+`kw_dev_init(1)` can last longer than the time-out (bus-class 4.13; INT-03).
 
 **F14. Tests use a stub**, `tests/subsys/boot/boot_stub.c`, that writes an information block (and, on the simulator, parks cores) as the
 contract says. It is not a boot loader and is not called BL0 or BL1.
@@ -120,8 +121,8 @@ a reset) an image the ROM loads can only be installed with its confirm word writ
 otherwise. There is no automatic return then [C 4.3].
 
 **F18. Clock hand-over.** `kw_boot_clock_ready()` = a valid block has flag 5 and its `clk_hz` equals `KW_CFG_CPU_HZ`: an earlier stage
-left exactly the clock this image was built for. `kw_soc_early_init()` of the bus area calls `kw_board_clock_init()` only when the
-answer is 0; that hook must work from any state a BL1 may leave. A board without the hook runs with the clock it gets, and a
+left exactly the clock this image was built for. It is asked only on a board WITHOUT the clock hook (`shared.md` 21, 10:50 A.3 and 10:55 point 2; INT-10): with the hook `kw_soc_early_init()` calls `kw_board_clock_init()` at every
+start, whatever the block says, and that hook works from any state a BL1 may leave. A board without the hook runs with the clock it gets, and a
 mismatch is fatal (`kw_fatal_hook(6, NULL)`): wrong ticks and baud rates would otherwise appear without a word.
 
 ## 2 Files
@@ -210,8 +211,8 @@ const struct kw_boot_info *kw_boot_info(void);
 /* Cores that exist for kw_arch_start_secondaries(): min(cores of the block, KW_BOOT_NUM_CPUS); 1 without a
  * valid block. Any context. */
 uint32_t kw_boot_cores(void);
-/* 1 = an earlier stage set the clock tree and the CPU clock is KW_CFG_CPU_HZ (flag 5 and clk_hz): the clock
- * code of the board has nothing to do. 0 otherwise. Boot context, for kw_soc_early_init() (F18). */
+/* 1 = an earlier stage set the clock tree and the CPU clock is KW_CFG_CPU_HZ (flag 5 and clk_hz). 0 otherwise.
+ * Asked by kw_soc_early_init() on a board without a clock hook only (F18, INT-10). Boot context. */
 int kw_boot_clock_ready(void);
 /* Bits 31:16 of the request found at this start (KW_BOOT_REQ_NO_MODULES ...). Any context. */
 uint32_t kw_boot_request_bits(void);
@@ -388,15 +389,15 @@ order of arch-locks: `main()` calls `kw_arch_start_secondaries()` after `kw_kern
 1 .. `kw_boot_cores()` - 1 only. Without a valid block it releases none on a port whose cores wait in a ROM (the simulation port
 starts its cores itself and is not affected).
 
-Clock: `kw_soc_early_init()` (bus area, R-BT-1) asks `kw_boot_clock_ready()`. 1: nothing to do. 0: it calls `kw_board_clock_init()`,
-which starts by selecting the reset clock source, so that it works whatever tree a BL1 left (a BL1 built for another PLL rate is
-the case "flag 5 set, `clk_hz` different"). A board without that hook runs with the clock it gets; `kw_soc_early_init()` then
+Clock: on a board with the clock hook `kw_soc_early_init()` (bus area, R-BT-1) always calls `kw_board_clock_init()` and does not ask the block (INT-10). The hook
+starts by selecting a source that runs in every state, so that it works from the reset state and whatever tree a BL1 left (a BL1 built for another PLL rate is
+the case "flag 5 set, `clk_hz` different"). A board without that hook runs with the clock it gets; `kw_soc_early_init()` then asks `kw_boot_clock_ready()`, that is, it
 compares the clock at the jump (`clk_hz`; without flag 5 or without a block the reset clock of the SoC file) with `KW_CFG_CPU_HZ`
 and calls `kw_fatal_hook(6, NULL)` when they differ.
 
 `kw_boot_request()` reads the current word if valid (else 0), applies `clear` and `set`, writes magic, cmd, check and calls
-`kw_arch_dcache_clean()` on the 12 bytes. `kw_boot_reset()`: with `KW_CFG_STORAGE` one call of the storage component that syncs
-every storage device and quiesces an eMMC (`kw_storage_sync_all()`, component `storage` of the bus area); then `kw_arch_reset()`.
+`kw_arch_dcache_clean()` on the 12 bytes. `kw_boot_reset()`: one call that syncs
+every storage device and quiesces an eMMC (`kw_storage_sync_all()` of `kw/storage.h`, component `storage` of the bus area; an empty inline without `KW_CFG_STORAGE` or without the driver model, so no `#if` stands here; INT-01); then `kw_arch_reset()`.
 
 ### 4.2 Slot places and states
 
@@ -615,7 +616,7 @@ written holds garbage).
 
 | Test | Cases | Expected |
 |---|---|---|
-| U1 start | contract I1..I4; `cores` below, equal to and above the build's; requests R1..R4; a start with `fw_how` 2; clock: flag 5 with the right rate, with a wrong rate, without flag 5; board without clock hook and a wrong rate | fields equal / NULL and `KW_ENOENT`; `kw_boot_cores()` = the smaller number / fatal 6; firmware bits returned and the request word cleared, bit 17 kept only in the trial start; `kw_boot_clock_ready()` 1, 0, 0; fatal 6 |
+| U1 start | contract I1..I4; `cores` below, equal to and above the build's; requests R1..R4; a start with `fw_how` 2; clock, board without the hook: flag 5 with the right rate, with a wrong rate, without flag 5; board with the hook: the same three, from the reset state and from a foreign tree (INT-10) | fields equal / NULL and `KW_ENOENT`; `kw_boot_cores()` = the smaller number / fatal 6; firmware bits returned and the request word cleared, bit 17 kept only in the trial start; `kw_boot_clock_ready()` 1, 0, 0 and fatal 6 for a wrong rate; the hook runs once in every case |
 | U2 states | contract E1..E9 in a slot, each state word combination at the 16-byte offsets | state and reject code |
 | U3 places | a partition one block off, wrong area, wrong size; every medium; a start from another medium and by stream; `medium` 0, 4 and an unknown code | `KW_EINVAL`, no write call; no slot counts as running; the table is never indexed out of range |
 | U4 update | both media x both types x chunk sizes 1, 7, 512, 4096 | PENDING; medium equals the file except the state block; header block written last; no write to the running slot |
@@ -655,9 +656,9 @@ estimates above add the checks of F10, F15 and F16 and the mirror to those numbe
   block although required, too many cores, wrong clock without a clock hook): code 6 joins the list of arch-locks 3.9.
 - Build area (tree-build): `KW_DT_BL1_RAM_SIZE` (16 KiB) is the contract's loader area; `kw_boot_image()` and `scripts/kwimg.py`
   replace any earlier boot image tool; image kinds `bl0` / `bl1`, `boot/` and boot-loader tests are gone (SEPARATION 3).
-- Bus area: `kw_part_*` as designed; AND-write on NOR; erase block of the NOR class divides 4096; `kw_soc_early_init()` asks
-  `kw_boot_clock_ready()` before it calls `kw_board_clock_init()` (R-BT-1; the two cases and a wrong rate are tested in U1); one call
-  that syncs every storage device and quiesces an eMMC, for `kw_boot_reset()` (`kw_storage_sync_all()`; granted, `decisions/shared.md` 21). BL1 partitions
+- Bus area: `kw_part_*` as designed; AND-write on NOR; erase block of the NOR class divides 4096; `kw_soc_early_init()` calls
+  `kw_board_clock_init()` at every start on a board with the hook and asks `kw_boot_clock_ready()` on a board without it (R-BT-1, INT-10; tested in U1); one call
+  that syncs every storage device and quiesces an eMMC, for `kw_boot_reset()` (`kw_storage_sync_all()`; granted, `decisions/shared.md` 21; bus-class 3.10, 4.8, package W6; INT-01). BL1 partitions
   (`kw,index` 1, 2) are not `read-only` on boards that update BL1 in the field: the reference board marks both read-only today, which
   must change, or its BL1 is provisioned with the confirm word and never updated.
 - eMMC area: storage operations for the boot areas (`hw_part` 1, 2) including writes; a single-block write uses a reliable write

@@ -164,6 +164,28 @@ static void test_shell(void)
     CHECK(kw_thread_abort(&shell.thread) == KW_OK && kw_thread_join(&shell.thread, 2000) == KW_OK);
 }
 
+/* kw_shell_printf() without a thread: everything is out when it returns, and where its buffer ends does not show. */
+static void test_shell_printf(void)
+{
+    kw_shell_io_t io = { NULL, sh_putc, NULL };
+    char text[80], want[100];
+    uint32_t len, n;
+
+    kw_shell_init(&shell, &io);
+    for (len = 0; len < sizeof(text); len++) {      /* the line feeds at every place of the buffer */
+        memset(text, 'x', len);
+        text[len] = 0;
+        n = (uint32_t)snprintf(want, sizeof(want), "\r\n%s\r\n\r\n-0042", text);
+        sh_out_len = 0;
+        kw_shell_printf(&shell, "\n%s\n\n%05d", text, -42);
+        CHECK(sh_out_len == n && memcmp(sh_out, want, n) == 0);
+    }
+    sh_out_len = 0;
+    kw_shell_printf(&shell, "%d %q %d\n", 1, 2);    /* the rest of a format it does not know is copied */
+    CHECK(sh_out_len == 9 && memcmp(sh_out, "1 %q %d\r\n", 9) == 0);
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_shell)
+    KW_TEST(test_shell_printf)
 KW_TESTS_END

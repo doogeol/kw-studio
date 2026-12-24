@@ -124,16 +124,11 @@ static int clk_disable(const struct kw_device *dev, uint32_t id)
 static uint32_t clk_get_rate(const struct kw_device *dev, uint32_t id) { (void)dev; (void)id; return 1000000u; }
 
 static const struct kw_clock_ops clk_ops = { .enable = clk_enable, .disable = clk_disable, .get_rate = clk_get_rate };
-static const struct kw_driver clk_drv = { .class_ops = &clk_ops };
+static const struct kw_driver clk_drv = { .api = &clk_ops };
 static struct kw_devstate clk_state = { .state = KW_DEV_READY };
-static const struct kw_device clkc = { &clk_drv, NULL, NULL, &clk_state };
+static const struct kw_device clkc = { &clk_ops, NULL, NULL, &clk_state, &clk_drv };
 
 /* ---- the driver core and the generated device ------------------------------------------------------------ */
-int t_drv_init_ok(void) { return KW_OK; }
-int t_drv_open_ok(struct kw_ofile *f) { (void)f; return KW_OK; }
-int t_drv_read_nosup(struct kw_ofile *f, void *buf, uint32_t len) { (void)f; (void)buf; (void)len; return KW_ENOTSUP; }
-int t_drv_write_nosup(struct kw_ofile *f, const void *buf, uint32_t len) { (void)f; (void)buf; (void)len; return KW_ENOTSUP; }
-int t_drv_ioctl_nosup(struct kw_ofile *f, uint32_t cmd, void *arg) { (void)f; (void)cmd; (void)arg; return KW_ENOTSUP; }
 #if KW_CFG_DRIVER_MODULES
 int t_driver_register(const struct kw_driver *drv, uint32_t compat)
 {
@@ -144,7 +139,7 @@ int t_driver_register(const struct kw_driver *drv, uint32_t compat)
 static const struct xdigest_cfg cfg = { .res = { BASE, { &clkc, 12 } }, .burst = 4 };
 static struct xdigest_data data;
 static struct kw_devstate state;
-const struct kw_device kw_dev_digest0 = { &kw_drv_xdigest, &cfg, &data, &state };
+const struct kw_device kw_dev_digest0 = { &xdigest_api, &cfg, &data, &state, &kw_drv_xdigest };      /* as the generator writes it */
 #define DEV (&kw_dev_digest0)
 
 /* probe() or resume(), then the lines go on, as the driver core does it. */
@@ -233,6 +228,7 @@ static void test_probe(void)
     id_reg = XD_ID_VALUE;
     CHECK(bring_up(DEV->drv->probe) == KW_OK);
     CHECK(clock_on == 1 && ctrl == (XD_CTRL_EN | XD_CTRL_IRQ_EN | (4u << 8)));
+    CHECK(DEV->drv->api == DEV->api && DEV->drv->isr != NULL);     /* what registration of a loadable driver asks for */
     CHECK(violations == 0);
 }
 

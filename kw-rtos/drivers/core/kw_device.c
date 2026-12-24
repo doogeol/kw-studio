@@ -1,8 +1,11 @@
-/* kw-rtos driver core: device life cycle, file operations, look-up, power
- * management, run-time binding of loadable drivers. */
+/* kw-rtos driver core: device life cycle, references, look-up, power
+ * management, run-time binding of loadable drivers, what a module that goes
+ * has left behind. */
 #include "devicetree_generated.h"
 #include "kw/kw_arch.h"
 #include "kw/kw_atomic.h"
+#include "kw/kw_export.h"
+#include "kw/linker.h"
 #include "kw_core.h"
 
 #if KW_CFG_DRIVER_MODEL
@@ -19,18 +22,111 @@
 #if KW_CFG_DRIVER_MODULES
 /* Loadable drivers are compiled against these layouts. If one changes, change this line AND bump
  * SIG_VERSION in scripts/kwdt/binding.py: then every module built before is refused (KW_ENODEV). */
-_Static_assert(sizeof(struct kw_driver) == 13u * sizeof(void *) && sizeof(struct kw_device) == 4u * sizeof(void *) &&
-               sizeof(struct kw_devstate) == 4u && offsetof(struct kw_ofile, priv) == 2u * sizeof(void *) &&
-               offsetof(struct kw_ofile, flags) == 3u * sizeof(void *) && sizeof(struct kw_res) == 3u * sizeof(void *),
-               "driver module ABI changed: bump SIG_VERSION");
+_Static_assert(sizeof(struct kw_driver) == 6u * sizeof(void *) && sizeof(struct kw_device) == 5u * sizeof(void *) &&
+               offsetof(struct kw_device, api) == 0u && sizeof(struct kw_devstate) == 4u &&
+               sizeof(struct kw_res) == 3u * sizeof(void *), "driver module ABI changed: bump SIG_VERSION");
 #endif
 
 kw_spinlock_t kw_core_lock;
 
+#if KW_CFG_MODULES
+const uint8_t kw_dev_abi = 0;           /* only its export key matters */
+#endif
+
+#if KW_DT_NUM_UNBOUND > 0
+/* Called through pointers of other types. That is outside ISO C, and exact with the calling conventions of Arm, RISC-V
+ * and the hosts: the arguments are ignored and the result is in the first register. */
+static int api_none(void) { return KW_ENODEV; }
+#define NONE4 (const void *)api_none, (const void *)api_none, (const void *)api_none, (const void *)api_none
+const void *const kw_api_none[KW_API_NONE_OPS] = { NONE4, NONE4, NONE4 };
+#endif
+
+#if KW_CFG_DRIVER_DEBUG
+uint32_t kw_dev_unready_calls;
+const struct kw_device *kw_dev_unready_last;
+
+const void *kw_dev_api(const struct kw_device *dev)
+{
+    if (dev->state->state != KW_DEV_READY) {
+        kw_dev_unready_calls++;
+        kw_dev_unready_last = dev;
+    }
+    return dev->api;
+}
+#endif
+
+#if KW_DT_NUM_DEVICES > 0
 /* ---- references ------------------------------------------------------------ */
-int kw_dev_get(const struct kw_device *dev)
+#if KW_CFG_MODULES
+/* The references that modules hold, one entry each, under kw_core_lock: a program that is killed or a module that forgets
+ * one must not keep the driver of the device loaded for ever. The owner is the module that contains the CALL, not the
+ * calling thread: init() and exit() of a module run in the thread of the loader, its callbacks in threads and handlers of
+ * the firmware. base: address of the block of the module; its two lowest bits, 0 in the address, are marks. */
+#define HOLD_ALARM 1u       /* the module has set the alarm of this device, which is of class "timer" */
+#define HOLD_IDLE  2u       /* the reference is given back; because of the alarm the entry stays until kw_dev_purge() */
+struct hold {
+    const struct kw_device *dev;        /* NULL: free, base is 0 */
+    uintptr_t base;
+};
+static struct hold kw_dev_holds[8];
+#define HOLDS_END (kw_dev_holds + sizeof kw_dev_holds / sizeof kw_dev_holds[0])
+
+/* Block of the module whose code contains the return address ra; 0: code of the firmware image. */
+static uintptr_t module_of(const void *ra)
+{
+#if !KW_CFG_SIM_BUS                     /* the link of the host has no such symbols: there the loader always answers */
+    if ((uintptr_t)ra >= (uintptr_t)__kw_image_start && (uintptr_t)ra < (uintptr_t)__kw_image_end)
+        return 0u;
+#endif
+    return (uintptr_t)kw_mod_base(ra);
+}
+
+/* The first entry { dev, base } becomes { dev2, base2 }. 0: there is none. { NULL, 0 } is a free entry. */
+static int hold_change(const struct kw_device *dev, uintptr_t base, const struct kw_device *dev2, uintptr_t base2)
+{
+    struct hold *h;
+
+    for (h = kw_dev_holds; h < HOLDS_END; h++)
+        if (h->dev == dev && h->base == base) {
+            h->dev = dev2;
+            h->base = base2;
+            return 1;
+        }
+    return 0;
+}
+
+/* The module takes a reference: its entry that waits because of an alarm is used again, else a free one. 0: none. */
+static int hold_add(const struct kw_device *dev, uintptr_t base)
+{
+    return hold_change(dev, base | HOLD_ALARM | HOLD_IDLE, dev, base | HOLD_ALARM) || hold_change(NULL, 0u, dev, base);
+}
+
+/* It gives one back; the one with the alarm goes last. 0: the module holds no reference on this device. */
+static int hold_drop(const struct kw_device *dev, uintptr_t base)
+{
+    return hold_change(dev, base, NULL, 0u) || hold_change(dev, base | HOLD_ALARM, dev, base | HOLD_ALARM | HOLD_IDLE);
+}
+
+int kw_dev_hold_mark(const struct kw_device *dev, const void *caller)
+{
+    uintptr_t base = module_of(caller);
+    uint32_t key = kw_spin_lock(&kw_core_lock);
+    int found = hold_change(dev, base | HOLD_ALARM, dev, base | HOLD_ALARM) || hold_change(dev, base, dev, base | HOLD_ALARM);
+
+    kw_spin_unlock(&kw_core_lock, key);
+    return found ? KW_OK : KW_ENOENT;
+}
+#else
+#define module_of(ra)       0u
+#define hold_add(dev, base) 1
+#define hold_drop(dev, base) 1
+#endif
+
+/* The next two are never inlined: their return address says who calls. */
+__attribute__((noinline)) int kw_dev_get(const struct kw_device *dev)
 {
     struct kw_devstate *st = dev->state;
+    uintptr_t base = module_of(__builtin_return_address(0));
     uint32_t key = kw_spin_lock(&kw_core_lock);
     int r = KW_OK;
 
@@ -38,111 +134,26 @@ int kw_dev_get(const struct kw_device *dev)
         r = KW_ENODEV;
     else if (st->refs == 0xFFu)
         r = KW_EBUSY;
+    else if (base != 0u && !hold_add(dev, base))
+        r = KW_ENOMEM;
     else
         st->refs++;
     kw_spin_unlock(&kw_core_lock, key);
     return r;
 }
 
-void kw_dev_put(const struct kw_device *dev)
+__attribute__((noinline)) void kw_dev_put(const struct kw_device *dev)
 {
     struct kw_devstate *st = dev->state;
+    uintptr_t base = module_of(__builtin_return_address(0));
     uint32_t key = kw_spin_lock(&kw_core_lock);
 
-    if (st->refs != 0u)
+    if (st->refs != 0u && (base == 0u || hold_drop(dev, base)))
         st->refs--;
     kw_spin_unlock(&kw_core_lock, key);
 }
 
-/* ---- file operations ------------------------------------------------------- */
-int kw_dev_open(const struct kw_device *dev, struct kw_ofile *f, uint32_t flags)
-{
-    int r;
-
-    if (f == NULL)
-        return KW_EINVAL;
-    f->dev = NULL;                  /* whatever fails from here on leaves a closed file */
-    if (dev == NULL)
-        return KW_EINVAL;
-    if ((r = kw_dev_get(dev)) < 0)
-        return r;
-    /* refs > 0 from here on: the driver cannot be unregistered, so drv stays valid. */
-    f->dev = dev;
-    f->pos = 0;
-    f->priv = NULL;
-    f->flags = (uint16_t)flags;
-    r = dev->drv->open(f);
-    if (r < 0) {
-        f->dev = NULL;
-        kw_dev_put(dev);
-        return r;
-    }
-    return KW_OK;
-}
-
-int kw_dev_close(struct kw_ofile *f)
-{
-    const struct kw_device *dev;
-    int r;
-
-    if (f == NULL || (dev = f->dev) == NULL)
-        return KW_EINVAL;
-    r = dev->drv->close(f);
-    f->dev = NULL;                  /* closed even if the driver reported an error */
-    kw_dev_put(dev);
-    return r;
-}
-
-/* KW_OK if the file is open and its device can do I/O now. */
-static int file_ok(const struct kw_ofile *f)
-{
-    if (f == NULL || f->dev == NULL)
-        return KW_EINVAL;
-    return f->dev->state->state == KW_DEV_READY ? KW_OK : KW_ENODEV;
-}
-
-int kw_dev_read(struct kw_ofile *f, void *buf, uint32_t len)
-{
-    int r = file_ok(f);
-
-    return r < 0 ? r : f->dev->drv->read(f, buf, len);
-}
-
-int kw_dev_write(struct kw_ofile *f, const void *buf, uint32_t len)
-{
-    int r = file_ok(f);
-
-    return r < 0 ? r : f->dev->drv->write(f, buf, len);
-}
-
-int kw_dev_ioctl(struct kw_ofile *f, uint32_t cmd, void *arg)
-{
-    int r = file_ok(f);
-
-    return r < 0 ? r : f->dev->drv->ioctl(f, cmd, arg);
-}
-
-int kw_drv_init_ok(void) { return KW_OK; }
-int kw_drv_open_ok(struct kw_ofile *f) { (void)f; return KW_OK; }
-int kw_drv_read_nosup(struct kw_ofile *f, void *buf, uint32_t len) { (void)f; (void)buf; (void)len; return KW_ENOTSUP; }
-int kw_drv_write_nosup(struct kw_ofile *f, const void *buf, uint32_t len) { (void)f; (void)buf; (void)len; return KW_ENOTSUP; }
-int kw_drv_ioctl_nosup(struct kw_ofile *f, uint32_t cmd, void *arg) { (void)f; (void)cmd; (void)arg; return KW_ENOTSUP; }
-
-#if KW_CFG_DRIVER_DEBUG
-uint32_t kw_dev_unready_calls;
-const struct kw_device *kw_dev_unready_last;
-
-const void *kw_dev_class_ops(const struct kw_device *dev)
-{
-    if (dev->state->state != KW_DEV_READY) {
-        kw_dev_unready_calls++;
-        kw_dev_unready_last = dev;
-    }
-    return dev->drv->class_ops;
-}
-#endif
-
-#if KW_DT_NUM_DEVICES > 0
+/* ---- sequences ------------------------------------------------------------- */
 /* One boot / register / unregister / suspend / resume sequence at a time.
  * Its holder is the only writer of every state byte.
  *
@@ -227,7 +238,6 @@ int kw_dev_init(uint32_t phase)
 {
     uint32_t i = phase ? KW_DT_NUM_EARLY_DEVICES : 0u;
     uint32_t end = phase ? KW_DT_NUM_DEVICES : KW_DT_NUM_EARLY_DEVICES;
-    uint32_t j;
     int failed = 0;
     int r = core_enter();
 
@@ -238,17 +248,7 @@ int kw_dev_init(uint32_t phase)
         const struct kw_driver *drv = dev->drv;
 
         if (drv == NULL || dev->state->state != KW_DEV_UNBOUND)
-            continue;               /* waits for a loadable driver, or its driver failed */
-        for (j = 0; j < i && kw_devices[j]->drv != drv; j++)
-            ;
-        if (j == i && (r = drv->init()) < 0) {
-            /* First device of this driver: the driver itself failed. */
-            for (j = i; j < KW_DT_NUM_DEVICES; j++)
-                if (kw_devices[j]->drv == drv)
-                    st_set(kw_devices[j], KW_DEV_FAILED, r);
-            failed++;
-            continue;
-        }
+            continue;               /* waits for a loadable driver */
         r = start_one(i, drv->probe);
         if (r < 0 && r != KW_ENODEV)
             failed++;
@@ -297,7 +297,7 @@ int kw_pm_suspend(void)
         if (kw_dev_cflags[i] & KW_DEV_CF_ALWAYS_ON)
             continue;
 #endif
-        st_set(dev, KW_DEV_STOPPING, 0);    /* from now on file operations get KW_ENODEV */
+        st_set(dev, KW_DEV_STOPPING, 0);    /* from now on the operations of the driver answer KW_ENODEV */
         if (dev->drv->suspend != NULL && (r = dev->drv->suspend(dev)) < 0) {
             st_set(dev, KW_DEV_READY, 0);   /* it refused, so it is still fully working */
             /* Undo: everything behind i that was suspended comes back, providers first. */
@@ -340,6 +340,13 @@ static uint32_t dev_index(const struct kw_device *dev)
     return i;
 }
 
+/* The device waits for a driver again. */
+static void detach(struct kw_device *dev)
+{
+    dev->api = kw_api_none;
+    dev->drv = NULL;
+}
+
 /* 1 if the first n words of a table of function pointers are all non-NULL. */
 static int table_ok(const void *table, uint32_t n)
 {
@@ -358,12 +365,11 @@ int kw_driver_register(const struct kw_driver *drv, uint32_t compat)
 {
     uint32_t u;
     uint32_t bound = 0;
-    int active = 0;                 /* a device is bound to it since an earlier call: init() has run */
-    int inited = 0;                 /* init() was called here */
+    int active = 0;                 /* a device is bound to it since an earlier call */
     int err = KW_OK;                /* the first error */
     int r;
 
-    if (drv == NULL || !table_ok(drv, 6u))      /* init, open, close, read, write, ioctl */
+    if (drv == NULL || drv->probe == NULL)
         return KW_EINVAL;
     if ((r = core_enter()) < 0)
         return r;
@@ -376,32 +382,26 @@ int kw_driver_register(const struct kw_driver *drv, uint32_t compat)
 
         if (kw_unbound[u].compat != compat || dev->drv != NULL)
             continue;               /* not for this driver, or bound already */
-        if (!table_ok(drv->class_ops, kw_unbound[u].class_ops)) {
+        if (!table_ok(drv->api, kw_unbound[u].api_ops) || (drv->isr == NULL && kw_core_has_lines(dev))) {
             err = KW_EINVAL;
             break;
         }
         i = dev_index(dev);
         if (!deps_ready(i))
             continue;               /* stays unbound: load the driver of its provider first */
-        if (!active && !inited) {
-            if ((r = drv->init()) < 0) {
-                err = r;
-                break;
-            }
-            inited = 1;
-        }
+        dev->api = drv->api;
         dev->drv = drv;
         r = start_one(i, drv->probe);
         if (r == KW_OK) {
             bound++;
         } else {
-            dev->drv = NULL;        /* KW_DEV_FAILED, its err says why; a later register tries again */
+            /* KW_DEV_FAILED, its err says why; a later register tries again. The loader frees the driver next: a
+             * class call, which does not ask for the state, must not find its table any more. */
+            detach(dev);
             if (err == KW_OK)
                 err = r;
         }
     }
-    if (bound == 0u && inited && drv->exit != NULL)
-        drv->exit();                /* nothing is bound to it: undo init() */
     core_leave();
     if (bound != 0u)
         return KW_OK;
@@ -418,7 +418,7 @@ static int bound_in(const struct kw_device *dev, uintptr_t lo, uintptr_t hi)
  * none. KW_OK, KW_ENODEV (there is no such device) or KW_EBUSY. */
 static int unbind(uintptr_t lo, uintptr_t hi)
 {
-    uint32_t u, v, i, key;
+    uint32_t u, i, key;
     int found = 0;
     int busy = 0;
     int r;
@@ -461,19 +461,14 @@ static int unbind(uintptr_t lo, uintptr_t hi)
     r = !found ? KW_ENODEV : busy ? KW_EBUSY : KW_OK;
     for (u = KW_DT_NUM_UNBOUND; r == KW_OK && u-- > 0u; ) {     /* last probed, first removed */
         struct kw_device *dev = kw_unbound[u].dev;
-        const struct kw_driver *drv = dev->drv;
 
         if (!bound_in(dev, lo, hi))
             continue;
         kw_core_lines_off(dev);                     /* waits for a running handler */
-        if (drv->remove != NULL)
-            drv->remove(dev);
-        dev->drv = NULL;
+        if (dev->drv->remove != NULL)
+            dev->drv->remove(dev);
+        detach(dev);
         st_set(dev, KW_DEV_UNBOUND, 0);
-        for (v = 0; v < KW_DT_NUM_UNBOUND && kw_unbound[v].dev->drv != drv; v++)
-            ;
-        if (v == KW_DT_NUM_UNBOUND && drv->exit != NULL)
-            drv->exit();                            /* that was its last device */
     }
     core_leave();
     return r;
@@ -492,13 +487,89 @@ int kw_driver_unregister_range(const void *lo, const void *hi)
 }
 #endif
 
+/* ---- a module that goes ---------------------------------------------------- */
+#if KW_CFG_MODULES
+/* What the classes that keep callbacks have for the purge, each in the core of its class whenever KW_CFG_MODULES is 1. The
+ * driver core includes no header of a class. The first cancels the alarm of a timer device and waits for a callback that
+ * is running; the others cancel what they have in [lo, hi) and return its number. */
+int kw_hwtimer_cancel_alarm(const struct kw_device *dev);
+uint32_t kw_serial_purge(uintptr_t lo, uintptr_t hi);
+uint32_t kw_i2c_target_purge(uintptr_t lo, uintptr_t hi);
+uint32_t kw_dma_purge(uintptr_t lo, uintptr_t hi);
+
+uint32_t kw_dev_cb_purge(uintptr_t lo, uintptr_t hi)
+{
+    uint32_t n = 0;
+#if KW_DT_CLASS_TIMER > 0
+    struct hold *h;
+
+    if (core_enter() < 0)               /* inside the sequence no device changes its state or loses its driver */
+        return 1u;                      /* somebody else's runs: ask again */
+    for (h = kw_dev_holds; h < HOLDS_END; h++) {
+        uint32_t state, key = kw_spin_lock(&kw_core_lock);
+        const struct kw_device *dev = (h->base & HOLD_ALARM) && h->base - lo < hi - lo ? h->dev : NULL;
+
+        /* The mark goes before the alarm: one that the module sets from now on marks the entry again. In a device that
+         * is suspended nothing can be cancelled, and the alarm would come after the resume: the mark stays. */
+        if (dev != NULL && kw_dev_state(dev) != KW_DEV_SUSPENDED)
+            h->base &= ~(uintptr_t)HOLD_ALARM;
+        kw_spin_unlock(&kw_core_lock, key);
+        if (dev == NULL)
+            continue;
+        state = kw_dev_state(dev);
+        if (state == KW_DEV_READY)                                  /* else its registers may have no clock */
+            (void)kw_hwtimer_cancel_alarm(dev);
+        n += state == KW_DEV_READY || state == KW_DEV_SUSPENDED;    /* else it has failed or lost its driver: silent */
+    }
+    core_leave();
+#endif
+#if KW_DT_CLASS_SERIAL > 0
+    n += kw_serial_purge(lo, hi);
+#endif
+#if KW_DT_CLASS_I2C > 0
+    n += kw_i2c_target_purge(lo, hi);
+#endif
+#if KW_DT_CLASS_DMA > 0
+    n += kw_dma_purge(lo, hi);
+#endif
+    (void)lo; (void)hi;
+    return n;
+}
+
+uint32_t kw_dev_purge(uintptr_t lo, uintptr_t hi)
+{
+    uint32_t key = kw_spin_lock(&kw_core_lock);
+    uint32_t n = 0;
+    struct hold *h;
+
+    for (h = kw_dev_holds; h < HOLDS_END; h++) {
+        if (h->base - lo >= hi - lo)                    /* not in the range; the base of a free entry is 0 */
+            continue;
+        if (!(h->base & HOLD_IDLE)) {
+            h->dev->state->refs--;
+            n++;
+        }
+        h->dev = NULL;
+        h->base = 0u;
+    }
+    kw_spin_unlock(&kw_core_lock, key);
+    return n;
+}
+#endif
+
 #else /* KW_DT_NUM_DEVICES == 0 */
 /* ---- a board without devices ------------------------------------------------ */
 /* No device can be found, so nothing above is ever reached with one. */
 int kw_dev_init(uint32_t phase) { (void)phase; return 0; }
 const struct kw_device *kw_dev_find_class(const char *name, uint32_t class_id) { (void)name; (void)class_id; return NULL; }
+int kw_dev_get(const struct kw_device *dev) { (void)dev; return KW_ENODEV; }
+void kw_dev_put(const struct kw_device *dev) { (void)dev; }
 int kw_pm_suspend(void) { return KW_OK; }
 int kw_pm_resume(void) { return 0; }
+#if KW_CFG_MODULES
+uint32_t kw_dev_cb_purge(uintptr_t lo, uintptr_t hi) { (void)lo; (void)hi; return 0; }
+uint32_t kw_dev_purge(uintptr_t lo, uintptr_t hi) { (void)lo; (void)hi; return 0; }
+#endif
 #endif /* KW_DT_NUM_DEVICES */
 
 #if KW_CFG_DRIVER_MODULES && KW_DT_NUM_UNBOUND == 0
@@ -508,4 +579,18 @@ int kw_driver_unregister(const struct kw_driver *drv) { (void)drv; return KW_ENO
 int kw_driver_unregister_range(const void *lo, const void *hi) { (void)lo; (void)hi; return KW_OK; }
 #endif
 
+/* ---- exports for loadable modules ------------------------------------------------------------------ */
+KW_EXPORT_HEADER(device, "kw/device.h");
+KW_EXPORT_RULE(device, "const KW_DEV_READY");               /* in modules through kw_dev_is_ready() */
+KW_EXPORT_RULE(device, "nofollow kw_driver kw_devstate");   /* the token covers what modules read */
+#if KW_CFG_MODULES
+KW_EXPORT_ATTR(device, kw_dev_abi, kw_dev_abi, "data uses=kw_device,kw_devstate");
+#endif
+KW_EXPORT(device, kw_dev_find_class);
+KW_EXPORT(device, kw_dev_get);
+KW_EXPORT(device, kw_dev_put);
+#if KW_CFG_DRIVER_MODULES
+KW_EXPORT(device_drv, kw_driver_register);
+KW_EXPORT(device_drv, kw_driver_unregister);
+#endif
 #endif /* KW_CFG_DRIVER_MODEL */

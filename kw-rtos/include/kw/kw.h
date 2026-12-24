@@ -616,6 +616,16 @@ uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len);
 uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len);
 /* Bytes in the buffer now. Any context. */
 uint32_t kw_ring_used(const kw_ring_t *r);
+/* The consumer's way without a copy: hand the bytes in place to a FIFO or a DMA
+ * channel, then drop what it has taken.
+ * kw_ring_span() returns the address of the oldest byte and sets *len to the
+ * number of bytes that follow each other in memory from there: 0 if the ring is
+ * empty, fewer than kw_ring_used() where the contents go round the end of the
+ * buffer. They stay valid until the consumer drops them.
+ * kw_ring_skip() drops the `len` oldest bytes, or all if there are fewer, and
+ * returns how many. Consumer only, as kw_ring_get(). Any context. */
+const void *kw_ring_span(const kw_ring_t *r, uint32_t *len);
+uint32_t kw_ring_skip(kw_ring_t *r, uint32_t len);
 
 /* ---- heap (variable-size blocks) --------------------------------------- */
 /* Blocks of any size out of one memory area, aligned to 8 bytes, with 8 bytes

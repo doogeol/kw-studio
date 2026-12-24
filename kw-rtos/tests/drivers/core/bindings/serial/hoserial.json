@@ -1,0 +1,7 @@
+{
+  "doc": "nothing but a device of class serial, whose core has a purge for the callbacks of modules",
+  "compatible": "kw,sim-hoserial",
+  "driver": "hoserial",
+  "class": "serial",
+  "sources": ["../tests/drivers/core/test_drv_holds.c"]
+}

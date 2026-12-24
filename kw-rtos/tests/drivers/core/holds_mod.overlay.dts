@@ -1,0 +1,6 @@
+/*
+ * The same with a timer whose driver is a module.
+ */
+&bus {
+	tm2: tm2 { compatible = "kw,sim-hotmod"; interrupts = <6 1>; };
+};

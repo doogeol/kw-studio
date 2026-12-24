@@ -218,6 +218,23 @@ static void ring_reader(void *arg)
     }
 }
 
+/* The same in place. The buffer holds whole words, so a span does, too. */
+static void ring_span_reader(void *arg)
+{
+    const uint32_t *v;
+    uint32_t n, i;
+
+    (void)arg;
+    while (ring_got < RING_WORDS) {
+        v = kw_ring_span(&ring, &n);
+        for (i = 0; i < n / sizeof(v[0]); i++)
+            ring_bad += v[i] != ring_got++;
+        (void)kw_ring_skip(&ring, n);
+        if (!n)
+            kw_arch_cpu_relax();
+    }
+}
+
 static void test_ring_order(void)
 {
     static uint32_t buf[1024];
@@ -231,6 +248,12 @@ static void test_ring_order(void)
     for (i = 0; i < RING_WORDS; )
         i += kw_ring_put(&ring, &i, sizeof(i)) == sizeof(i);
     CHECK(kw_thread_join(&th[0], KW_FOREVER) == KW_OK);
+    CHECK(ring_got == RING_WORDS && ring_bad == 0);
+    ring_got = 0;
+    start(1, ring_span_reader, 1u << (NCORES - 1));
+    for (i = 0; i < RING_WORDS; )
+        i += kw_ring_put(&ring, &i, sizeof(i)) == sizeof(i);
+    CHECK(kw_thread_join(&th[1], KW_FOREVER) == KW_OK);
     CHECK(ring_got == RING_WORDS && ring_bad == 0);
     stay(KW_AFFINITY_ANY);
 }

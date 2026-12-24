@@ -3,6 +3,14 @@
 #include "kw/kw_arch.h"
 #include "kw/kw_atomic.h"
 #include "kw/reg.h"
+#include "kw/kw_export.h"
+
+KW_EXPORT_HEADER(device_drv, "kw/device.h");
+KW_EXPORT_HEADER(device_drv, "kw/drv_os.h");
+KW_EXPORT_HEADER(device_drv, "kw/reg.h");
+KW_EXPORT_HEADER(device_drv, "kw/dma_map.h");
+KW_EXPORT_RULE(device_drv, "const KW_CFG_DMA_CACHE_LINE");      /* in modules through KW_DMA_ALIGN and kw_dma_map() */
+KW_EXPORT_RULE(device_drv, "nofollow kw_thread");               /* struct kw_drv_wait points to it */
 
 /* ---- register polling -------------------------------------------------------------------------------- */
 int kw_reg_poll8(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeout_us)
@@ -14,6 +22,7 @@ int kw_reg_poll8(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeout
     }
     return KW_OK;
 }
+KW_EXPORT(device_drv, kw_reg_poll8);
 
 int kw_reg_poll16(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeout_us)
 {
@@ -24,6 +33,7 @@ int kw_reg_poll16(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeou
     }
     return KW_OK;
 }
+KW_EXPORT(device_drv, kw_reg_poll16);
 
 int kw_reg_poll32(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeout_us)
 {
@@ -34,6 +44,7 @@ int kw_reg_poll32(uintptr_t addr, uint32_t mask, uint32_t value, uint32_t timeou
     }
     return KW_OK;
 }
+KW_EXPORT(device_drv, kw_reg_poll32);
 
 /* ---- FIFO registers ---------------------------------------------------------------------------------- */
 void kw_reg_read_rep8(uintptr_t addr, uint8_t *buf, uint32_t count)
@@ -41,12 +52,14 @@ void kw_reg_read_rep8(uintptr_t addr, uint8_t *buf, uint32_t count)
     while (count-- != 0u)
         *buf++ = kw_reg_read8(addr);
 }
+KW_EXPORT(device_drv, kw_reg_read_rep8);
 
 void kw_reg_write_rep8(uintptr_t addr, const uint8_t *buf, uint32_t count)
 {
     while (count-- != 0u)
         kw_reg_write8(addr, *buf++);
 }
+KW_EXPORT(device_drv, kw_reg_write_rep8);
 
 void kw_reg_read_rep32(uintptr_t addr, uint8_t *buf, uint32_t words)
 {
@@ -60,12 +73,14 @@ void kw_reg_read_rep32(uintptr_t addr, uint8_t *buf, uint32_t words)
         buf[3] = (uint8_t)(w >> 24);
     }
 }
+KW_EXPORT(device_drv, kw_reg_read_rep32);
 
 void kw_reg_write_rep32(uintptr_t addr, const uint8_t *buf, uint32_t words)
 {
     for (; words != 0u; words--, buf += 4)
         kw_reg_write32(addr, (uint32_t)buf[0] | ((uint32_t)buf[1] << 8) | ((uint32_t)buf[2] << 16) | ((uint32_t)buf[3] << 24));
 }
+KW_EXPORT(device_drv, kw_reg_write_rep32);
 
 /* ---- sleeps ------------------------------------------------------------------------------------------ */
 #define TICK_US (1000000u / KW_CFG_TICK_HZ)
@@ -78,6 +93,7 @@ int kw_drv_can_block(void)
     kw_irq_unlock(key);
     return yes;
 }
+KW_EXPORT(device_drv, kw_drv_can_block);
 
 void kw_drv_sleep(uint32_t us)
 {
@@ -94,6 +110,7 @@ void kw_drv_sleep(uint32_t us)
     }
     kw_drv_udelay(us);
 }
+KW_EXPORT(device_drv, kw_drv_sleep);
 
 /* ---- waits ------------------------------------------------------------------------------------------- */
 #if KW_CFG_DRIVER_MODEL
@@ -131,6 +148,7 @@ void kw_drv_wait_prepare(struct kw_drv_wait *w, const struct kw_device *dev)
                  (dev->state->flags & KW_DEV_F_IRQ)) ? kw_thread_self() : NULL;
     kw_smp_mb();                    /* both stores are visible before the hardware is started */
 }
+KW_EXPORT(device_drv, kw_drv_wait_prepare);
 
 int kw_drv_wait(struct kw_drv_wait *w, const struct kw_device *dev,
                 int (*service)(const struct kw_device *dev), uint32_t timeout_us)
@@ -162,6 +180,7 @@ int kw_drv_wait(struct kw_drv_wait *w, const struct kw_device *dev,
 #endif
     return KW_OK;
 }
+KW_EXPORT(device_drv, kw_drv_wait);
 
 void kw_drv_wake(struct kw_drv_wait *w)
 {
@@ -176,4 +195,8 @@ void kw_drv_wake(struct kw_drv_wait *w)
     w->done = 2;                    /* the waiting thread is not touched any more: it may go on */
 #endif
 }
+KW_EXPORT(device_drv, kw_drv_wake);
 #endif /* KW_CFG_DRIVER_MODEL */
+
+/* A function of the architecture: kw_drv_udelay() is inline in modules, too. */
+KW_EXPORT(device_drv, kw_arch_busy_wait);

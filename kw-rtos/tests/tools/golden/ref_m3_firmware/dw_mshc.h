@@ -5,7 +5,7 @@
 #include "kw/device.h"
 
 /* Id of "snps,dw-mshc" and of the layout of struct dw_mshc_cfg below. */
-#define KW_DT_COMPAT_DW_MSHC 0x041a3a25u
+#define KW_DT_COMPAT_DW_MSHC 0xd5c65a22u
 
 #define DW_MSHC_F_NONREMOVABLE 0x00000001u
 #define DW_MSHC_F_HS           0x00000002u
@@ -24,6 +24,7 @@ struct dw_mshc_cfg {
 
 #if KW_CFG_DRIVER_MODEL
 extern const struct kw_driver kw_drv_dw_mshc;
+extern const struct kw_mmc_ops dw_mshc_api;
 #endif
 
 #endif /* KW_DTCFG_DW_MSHC_H */

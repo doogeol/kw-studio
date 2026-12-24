@@ -14,8 +14,12 @@ static int dwcmshc_isr(const struct kw_device *dev)
     return 0;
 }
 
+/* The header of the class, which is not written yet, has the real table. */
+struct kw_mmc_ops {
+    int (*absent)(const struct kw_device *dev);
+};
+const struct kw_mmc_ops dwcmshc_api = { .absent = dwcmshc_probe };
+
 const struct kw_driver kw_drv_dwcmshc = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = dwcmshc_probe, .isr = dwcmshc_isr,
+    .isr = dwcmshc_isr, .probe = dwcmshc_probe, .api = &dwcmshc_api,
 };

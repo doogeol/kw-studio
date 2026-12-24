@@ -8,8 +8,12 @@ static int clkc_probe(const struct kw_device *dev)
     return KW_ENODEV;
 }
 
+/* The header of the class, which is not written yet, has the real table. */
+struct kw_clock_ops {
+    int (*absent)(const struct kw_device *dev);
+};
+const struct kw_clock_ops clkc_api = { .absent = clkc_probe };
+
 const struct kw_driver kw_drv_clkc = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = clkc_probe,
+    .probe = clkc_probe, .api = &clkc_api,
 };

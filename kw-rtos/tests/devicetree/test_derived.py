@@ -142,6 +142,9 @@ class Derived(unittest.TestCase):
         self.assertEqual((device['driver'], device['early'], device['index'], found['chosen']), ('acme_uart', True, 1, {'console': 'com0'}))
         self.assertIn('    .version = 2u,', c)
         self.assertIn('    .fifo = 64u,', c)
+        # two drivers of one class: every port carries the table of its own
+        self.assertRegex(c, r'\nconst struct kw_device kw_dev_com0 = { &acme_uart_api, [^\n]*, &kw_drv_acme_uart };')
+        self.assertRegex(c, r'\nconst struct kw_device kw_dev_uart0 = { &xuart_api, [^\n]*, &kw_drv_xuart };')
         sources = self.cmake_list('out', 'KW_DT_DRIVER_SOURCES')
         self.assertEqual([s for s in sources if os.path.isabs(s)], [self.path('acme/drivers/serial/acme_uart.c')])
         self.assertIn('serial/xuart.c', sources)

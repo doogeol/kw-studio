@@ -1,5 +1,5 @@
 {
-  "none":     {"id": 0,  "doc": "no class interface: file operations only"},
+  "none":     {"id": 0,  "doc": "no class interface: a driver without a table"},
   "clock":    {"id": 1,  "mandatory-ops": 3, "sources": ["clock/clock_core.c"]},
   "timer":    {"id": 2,  "mandatory-ops": 2, "sources": ["timer/timer_core.c"]},
   "serial":   {"id": 3,  "mandatory-ops": 5, "sources": ["serial/serial_core.c"]},

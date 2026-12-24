@@ -117,6 +117,39 @@ int kw_thread_notify_wait(uint32_t mask, uint32_t timeout, uint32_t *out)
     return got ? KW_OK : KW_ETIMEOUT;
 }
 
+/* ---- stand-in for the module loader: one module, the code at the start of the data RAM (start_irq.S) ----- */
+extern const char module_start[], module_end[];
+__attribute__((long_call)) int module_get(const struct kw_device *dev);
+__attribute__((long_call)) void module_put(const struct kw_device *dev);
+
+const void *kw_mod_base(const void *addr);      /* the loader to come declares it in kw/kw_module.h */
+const void *kw_mod_base(const void *addr)
+{
+    return (const char *)addr >= module_start && (const char *)addr < module_end ? module_start : NULL;
+}
+
+/* ---- paths whose cycles test_drv_m0.py measures ----------------------------------------------------------- */
+/* The device of a driver that does nothing: what is left of the time is the path to it. noipa: the compiler looks at no
+ * function of the path from outside, as if each came from a file of its own. */
+#define PATH __attribute__((noipa))
+PATH static int nothing(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_us)
+{
+    (void)dev; (void)ctrl; (void)timeout_us;
+    return KW_OK;
+}
+static const struct kw_test_ops nothing_api = { .run = nothing };
+static struct kw_devstate nothing_state = { .state = KW_DEV_READY };
+static const struct kw_device nothing_dev = { &nothing_api, NULL, NULL, &nothing_state, NULL };
+
+int path_direct(const struct kw_device *dev);
+int path_class_call(const struct kw_device *dev);
+int path_get(const struct kw_device *dev);
+void path_put(const struct kw_device *dev);
+PATH int path_direct(const struct kw_device *dev) { return nothing(dev, 0, 0); }        /* the driver without its table */
+PATH int path_class_call(const struct kw_device *dev) { return kw_test_run(dev, 0, 0); }
+PATH int path_get(const struct kw_device *dev) { return kw_dev_get(dev); }
+PATH void path_put(const struct kw_device *dev) { kw_dev_put(dev); }
+
 /* ---- test ------------------------------------------------------------------------------------------------ */
 static KW_DMA_BUF(buf, 64);
 
@@ -184,9 +217,27 @@ static int bus_master(int by_irq)
     return 0;
 }
 
+/* References: this image is the firmware, module_get() and module_put() are code outside of it. */
+static int references(void)
+{
+    uint32_t i;
+
+    MUST(kw_dev_get(&kw_dev_rt0) == KW_OK && kw_dev_rt0.state->refs == 1);
+    module_put(&kw_dev_rt0);                    /* not its reference */
+    MUST(kw_dev_rt0.state->refs == 1 && kw_dev_purge((uintptr_t)module_start, (uintptr_t)module_end) == 0u);
+    MUST(module_get(&kw_dev_rt0) == KW_OK && kw_dev_rt0.state->refs == 2);
+    module_put(&kw_dev_rt0);
+    MUST(kw_dev_rt0.state->refs == 1);
+    for (i = 0; i < 8u; i++)
+        MUST(module_get(&kw_dev_rt0) == KW_OK);
+    MUST(module_get(&kw_dev_rt0) == KW_ENOMEM && kw_dev_rt0.state->refs == 9);
+    MUST(kw_dev_purge((uintptr_t)module_start, (uintptr_t)module_end) == 8u && kw_dev_rt0.state->refs == 1);
+    MUST(kw_dev_cb_purge((uintptr_t)module_start, (uintptr_t)module_end) == 0u);
+    return 0;                                   /* the reference of the firmware is kept */
+}
+
 int test_main(void)
 {
-    struct kw_ofile f;
     uint32_t words[2] = { 0x11223344u, 0xAABBCCDDu }, back[2] = { 0, 0 }, runs = 0;
     int r;
 
@@ -215,10 +266,11 @@ int test_main(void)
         return r;
     MUST(kw_irq_spurious == 0u && (NVIC_ISER & (1u << KW_DT_BM0_IRQ)) != 0u);
 
-    /* file operations */
-    MUST(kw_dev_open(&kw_dev_rt0, &f, 0) == KW_OK && kw_dev_rt0.state->refs == 1);
-    MUST(kw_dev_write(&f, words, 8) == 8 && kw_dev_read(&f, back, 8) == 8 && back[0] == words[0] && back[1] == words[1]);
-    MUST(kw_dev_ioctl(&f, KW_IO('t', 1), NULL) == KW_ENOTSUP);
+    /* more operations of the class; references of the firmware and of a module */
+    MUST(kw_test_put(&kw_dev_rt0, words, 2) == KW_OK && kw_test_get(&kw_dev_rt0, back, 2) == KW_OK);
+    MUST(back[0] == words[0] && back[1] == words[1] && kw_test_put(&nothing_dev, words, 1) == KW_ENOTSUP);
+    if ((r = references()) != 0)
+        return r;
 
     /* the line masked behind the driver's back: slow, counted, correct */
     kw_arch_irq_disable(KW_DT_RT0_IRQ);
@@ -226,13 +278,18 @@ int test_main(void)
     MUST(kw_arch_irq_enable(KW_DT_RT0_IRQ, kw_irq_prio[KW_DT_RT0_IRQ]) == KW_OK);
     MUST(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && kw_drv_irq_missed == 1u);
 
-    /* suspend and resume with the file open */
+    /* suspend and resume with a reference held */
     MUST(kw_pm_suspend() == KW_OK && kw_dev_state(&kw_dev_rt0) == KW_DEV_SUSPENDED);
-    MUST(kw_dev_read(&f, back, 8) == KW_ENODEV && kw_test_run(&kw_dev_rt0, 0, 1000) == KW_ENODEV);
+    MUST(kw_test_get(&kw_dev_rt0, back, 2) == KW_ENODEV && kw_test_run(&kw_dev_rt0, 0, 1000) == KW_ENODEV);
+    MUST(kw_dev_get(&kw_dev_rt0) == KW_ENODEV);
     MUST((NVIC_ISER & (1u << KW_DT_RT0_IRQ)) == 0u);                            /* its line is off */
     MUST(kw_pm_resume() == 0 && (NVIC_ISER & (1u << KW_DT_RT0_IRQ)) != 0u);
     MUST(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && kw_drv_irq_missed == 1u);
-    MUST(kw_dev_close(&f) == KW_OK && kw_dev_rt0.state->refs == 0);
+    kw_dev_put(&kw_dev_rt0);
+    MUST(kw_dev_rt0.state->refs == 0);
+    MUST(path_direct(&nothing_dev) == KW_OK && path_class_call(&nothing_dev) == KW_OK && path_get(&nothing_dev) == KW_OK);
+    path_put(&nothing_dev);
+    MUST(nothing_state.refs == 0);
 
     /* an interrupt that nobody handles: counted, its line off */
     MUST(kw_arch_irq_enable(FREE_LINE, 3) == KW_OK);

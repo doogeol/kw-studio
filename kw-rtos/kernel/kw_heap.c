@@ -161,3 +161,9 @@ void kw_heap_free(kw_heap_t *h, void *ptr)
         kw_unblock(kw_waitq_first(&h->waitq), KW_OK);
     kw_unlock(key);
 }
+
+/* ---- exports for loadable modules ------------------------------------------------------------------ */
+#include "kw/kw_export.h"
+KW_EXPORT(ipc, kw_heap_init);
+KW_EXPORT(ipc, kw_heap_alloc);
+KW_EXPORT(ipc, kw_heap_free);

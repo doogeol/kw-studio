@@ -38,6 +38,29 @@ reset_handler:
     str r0, [r1]
     b .
 
+@ Code outside of the image, in the data RAM, as that of a loaded module. It calls through a literal and BLX.
+    .section .data.module, "awx"        @ x: else the assembler takes the two functions for data
+    .balign 4
+    .global module_start, module_end
+module_start:
+    .thumb_func
+    .global module_get
+module_get:                         @ int module_get(const struct kw_device *dev)
+    push {r4, lr}
+    ldr r3, =kw_dev_get
+    blx r3
+    pop {r4, pc}
+    .thumb_func
+    .global module_put
+module_put:                         @ void module_put(const struct kw_device *dev)
+    push {r4, lr}
+    ldr r3, =kw_dev_put
+    blx r3
+    pop {r4, pc}
+    .ltorg
+module_end:
+
+    .text
     .thumb_func
 fault_handler:
     ldr r1, =0x40000004

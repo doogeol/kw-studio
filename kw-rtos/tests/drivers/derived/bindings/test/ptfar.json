@@ -1,0 +1,11 @@
+{
+  "doc": "another kind of port, with another driver",
+  "compatible": "kw,sim-port-far",
+  "driver": "ptfar",
+  "class": "test",
+  "sources": ["../tests/drivers/derived/ptfar.c"],
+  "isr": true,
+  "fields": [
+    {"name": "number", "type": "u8", "prop": "kw,number"}
+  ]
+}

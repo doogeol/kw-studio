@@ -1,0 +1,8 @@
+{
+  "doc": "the same timer with a driver that is loaded at run time",
+  "compatible": "kw,sim-hotmod",
+  "driver": "hotmod",
+  "class": "timer",
+  "sources": ["../tests/drivers/core/test_drv_holds.c"],
+  "isr": true
+}

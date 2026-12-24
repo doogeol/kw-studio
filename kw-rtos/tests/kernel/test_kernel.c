@@ -889,6 +889,28 @@ static void ring_consumer(void *arg)
     kw_sem_give(&done);
 }
 
+/* The same without a copy. */
+static void ring_span_consumer(void *arg)
+{
+    uint32_t got = 0;
+    (void)arg;
+    while (got < RING_TOTAL) {
+        uint32_t n, i;
+        const uint8_t *b = kw_ring_span(&ring, &n);
+        if (n > 7)
+            n = 7;
+        for (i = 0; i < n; i++)
+            if (b[i] != (uint8_t)(got + i))
+                ring_bad = 1;
+        if (kw_ring_skip(&ring, n) != n)
+            ring_bad = 1;
+        got += n;
+        if (!n)
+            kw_thread_yield();
+    }
+    kw_sem_give(&done);
+}
+
 static void long_sleeper(void *arg)
 {
     (void)arg;
@@ -965,6 +987,43 @@ static void test_timer_time_misc(void)
     CHECK(ring_bad == 0 && kw_ring_used(&ring) == 0);
 }
 
+static void test_ring_span(void)
+{
+    static const char text[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    char out[32];
+    uint32_t n = 99;
+
+    CHECK(kw_ring_init(&ring, ring_buf, sizeof(ring_buf)) == KW_OK);
+    CHECK(kw_ring_span(&ring, &n) == ring_buf && n == 0);
+    CHECK(kw_ring_skip(&ring, 5) == 0 && kw_ring_used(&ring) == 0);         /* empty: nothing to drop */
+    CHECK(kw_ring_put(&ring, text, 20) == 20);
+    CHECK(kw_ring_span(&ring, &n) == ring_buf && n == 20);
+    CHECK(kw_ring_skip(&ring, 0) == 0 && kw_ring_skip(&ring, 18) == 18 && kw_ring_used(&ring) == 2);
+
+    /* Round the end of the buffer: two spans, then full. */
+    CHECK(kw_ring_put(&ring, text + 20, 16) == 16);
+    CHECK(kw_ring_span(&ring, &n) == ring_buf + 18 && n == 14 && memcmp(ring_buf + 18, text + 18, 14) == 0);
+    CHECK(kw_ring_skip(&ring, n) == 14);
+    CHECK(kw_ring_span(&ring, &n) == ring_buf && n == 4 && memcmp(ring_buf, text + 32, 4) == 0);
+    CHECK(kw_ring_put(&ring, text, 36) == 28 && kw_ring_put(&ring, text, 1) == 0);
+    CHECK(kw_ring_span(&ring, &n) == ring_buf && n == 32);
+    CHECK(kw_ring_skip(&ring, 4) == 4 && kw_ring_get(&ring, out, 3) == 3 && memcmp(out, text, 3) == 0);
+    CHECK(kw_ring_skip(&ring, 0xFFFFFFFFu) == 25 && kw_ring_used(&ring) == 0);
+
+    /* The counters of the ring run over: 32-bit numbers of bytes. */
+    ring.head = ring.tail = 0xFFFFFFFEu;
+    CHECK(kw_ring_put(&ring, text, 5) == 5 && kw_ring_span(&ring, &n) == ring_buf + 30 && n == 2);
+    CHECK(kw_ring_skip(&ring, 2) == 2 && kw_ring_span(&ring, &n) == ring_buf && n == 3);
+    CHECK(kw_ring_skip(&ring, 9) == 3 && ring.tail == 3);
+
+    CHECK(kw_ring_init(&ring, ring_buf, sizeof(ring_buf)) == KW_OK);
+    ring_bad = 0;
+    spawn("ring-p", ring_producer, NULL, 12, KW_AFFINITY_ANY);
+    spawn("ring-s", ring_span_consumer, NULL, 12, KW_AFFINITY_ANY);
+    wait_done(2);
+    CHECK(ring_bad == 0 && kw_ring_used(&ring) == 0);
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_sem_timeout)
     KW_TEST(test_isr_wakeup)
@@ -986,4 +1045,5 @@ KW_TESTS_BEGIN
     KW_TEST(test_sched_lock)
     KW_TEST(test_abort_wakeup)
     KW_TEST(test_timer_time_misc)
+    KW_TEST(test_ring_span)
 KW_TESTS_END

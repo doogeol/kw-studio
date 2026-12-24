@@ -1,0 +1,7 @@
+{
+  "doc": "nothing but a device of class i2c, whose core has a purge for the callbacks of modules",
+  "compatible": "kw,sim-hoi2c",
+  "driver": "hoi2c",
+  "class": "i2c",
+  "sources": ["../tests/drivers/core/test_drv_holds.c"]
+}

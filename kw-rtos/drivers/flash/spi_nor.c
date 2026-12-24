@@ -8,8 +8,12 @@ static int spi_nor_probe(const struct kw_device *dev)
     return KW_ENODEV;
 }
 
+/* The header of the class, which is not written yet, has the real table. */
+struct kw_flash_ops {
+    int (*absent)(const struct kw_device *dev);
+};
+const struct kw_flash_ops spi_nor_api = { .absent = spi_nor_probe };
+
 const struct kw_driver kw_drv_spi_nor = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = spi_nor_probe,
+    .probe = spi_nor_probe, .api = &spi_nor_api,
 };

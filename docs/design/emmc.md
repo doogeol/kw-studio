@@ -10,7 +10,8 @@ Everything that rests on an [A] or UNKNOWN fact is confined to a function or pro
 
 Order of the owner of 2026-12-24, 11:20 and 11:24 (thin-layers): a driver call is one jump through the table that hangs on the device; the common open, close,
 read, write and ioctl of devices are gone, and with them the device file of the eMMC. `thin-layers.md` wins over this document; its section 12 is carried in here and
-every changed place is marked "(thin-layers)"; "(13:25)" marks the decisions of `decisions/shared.md` 21, entry 13:25.
+every changed place is marked "(thin-layers)"; "(13:25)" marks the decisions of `decisions/shared.md` 21, entry 13:25; "(INT-n)" marks the corrections of the
+integration review of 2026-12-24, which win over older text.
 
 ## 1. Decisions
 
@@ -54,7 +55,7 @@ Reason: no core is held for the length of a transfer; PIO exists on both IPs and
 Rejected: (a) a polling loop in the thread as the default: occupies a core for up to seconds of busy and data time;
 (b) a firmware build option "polling only": the handler would still be needed as the service routine, nothing is saved;
 (c) data moved by a work item: one more context and a queue for no gain. Cost: driver rules 5 to 7 (+38 / +42 B, 4 B RAM);
-handler stack 128 to 168 B [M] of the 184 available (DW / SDHCI, one core / two cores with the software lock; the margin
+handler stack 128 to 168 B [M] of the 184 B of one priority level (all device lines together share it; a line of another level needs a larger handler stack: DT 4.2, INT-04) (DW / SDHCI, one core / two cores with the software lock; the margin
 of 16 B is a gate of 6.7); worst handler run = one block of 128 words, about 13 us at 100 MHz [E], whatever `fifo-depth`
 is: a DW FIFO of 4,096 words is emptied in 32 runs, because Data Transfer Over stays pending until the last word has
 moved (4.11). With a slow handler the controller stops the card clock (DW: FIFO full) or holds the block
@@ -134,8 +135,8 @@ Default behaviour: the volatile cache is off after CMD0, so "busy ended + clean 
 to do; the storage `erase` returns `KW_OK` and does nothing (BC 3.8 allows it; littlefs does not need erased blocks);
 suspend stops the clock and resume re-initialises from CMD0. Options: `KW_CFG_EMMC_CACHE` (cache on at init, `sync` =
 flush), `KW_CFG_EMMC_ERASE` (trim or discard of sector ranges, never group erase; sets ERASE_GROUP_DEF like Linux),
-`KW_CFG_EMMC_RELIABLE` (CMD23 bit 31: each sector old or new after a power cut [V B 6.1 item 8]; `kw_emmc_write_reliable()`, and every
-single-block write that comes from `kw_part_write()`, which is how the update code reaches it; thin-layers),
+`KW_CFG_EMMC_RELIABLE` (CMD23 bit 31: each sector old or new after a power cut [V B 6.1 item 8]; `kw_emmc_write_reliable()`; and `kw_emmc_write()` sends every write of ONE block
+as a reliable write where the device has EN_REL_WR, which is how the update code and littlefs reach it through `kw_part_write()`; INT-08),
 `KW_CFG_EMMC_SLEEP` (CMD7 deselect + CMD5 on suspend), `KW_CFG_EMMC_POWER_OFF_NOTIFY` ([34] = 1 at init, 2 on
 suspend / quiesce, sent as the LAST command: any later command sets the byte back to 1 [V]). With the cache on, a
 re-initialisation (CMD0) drops what the device had not stored: the core keeps a "dirty" mark, tries a flush before every
@@ -450,7 +451,7 @@ int kw_mmc_driver_register(const struct kw_driver *drv, uint32_t compat);
 
 ### 3.2 Consumer API: `include/kw/emmc.h`
 
-`dev` is always the HOST device (`&kw_dev_<label>`, `KW_DT_ALIAS_EMMC0`, `KW_DT_PART_<X>_DEVICE`). Built-in code normally
+`dev` is always the HOST device (`&kw_dev_<label>`, `KW_DT_ALIAS_MMC0`, `KW_DT_PART_<X>_DEVICE`; for a module `kw_dev_find("mmc0")`; INT-12). Built-in code normally
 goes through `kw_part_*()` (BC 3.10), whose branch for class `mmc` calls the functions below directly (BC 4.8; thin-layers).
 
 ```c
@@ -472,13 +473,15 @@ goes through `kw_part_*()` (BC 3.10), whose branch for class `mmc` calls the fun
 int kw_emmc_read(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t count);
 /* Write count blocks. Returns when the device has finished programming and reports no error: with
  * the cache off (default) the data is then on the medium. An interrupted write (power cut) may leave
- * the addressed blocks undefined. */
+ * the addressed blocks undefined. With KW_CFG_EMMC_RELIABLE a write of ONE block is sent as a reliable
+ * write where the device has EN_REL_WR, whoever calls (kw_part_write() included), and as a plain write
+ * where it has not (INT-08). */
 int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count);
 #if KW_CFG_EMMC_RELIABLE
 /* As kw_emmc_write(), with the reliable-write request: after a power cut every block holds either
  * its old or its new content, and the cache is bypassed. KW_ENOTSUP: the device lacks EN_REL_WR.
- * With this option kw_part_write() also sends every write of ONE block in this way where the
- * device has EN_REL_WR, and as a plain write where it has not. */
+ * For writes of several blocks, and for a caller that must know: a single block written with
+ * kw_emmc_write() is reliable already where the device can. */
 int kw_emmc_write_reliable(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf,
                            uint32_t count);
 #endif
@@ -526,8 +529,7 @@ int kw_emmc_quiesce(const struct kw_device *dev);
 int kw_emmc_restart(const struct kw_device *dev);
 
 /* What kw_part_*() (kw/storage.h) make of a partition on this device (thin-layers: no table): unit 512, area =
- * KW_EMMC_AREA_*, erase_units 0, flags 0. read / write = the calls above (KW_CFG_EMMC_RELIABLE: a write of one block is
- * a reliable write where the device offers it); erase returns KW_OK and does nothing; sync = kw_emmc_sync(); geometry:
+ * KW_EMMC_AREA_*, erase_units 0, flags 0. read / write = the calls above, without anything added; erase returns KW_OK and does nothing; sync = kw_emmc_sync(); geometry:
  * count = sec_count or boot_blocks, KW_EINVAL for an area the device lacks, KW_ENODEV for a host that is not ready. */
 ```
 
@@ -774,7 +776,7 @@ Example (placeholder numbers, `soc/kwref_arm/soc.dtsi` and a board):
 	emmc_dw: mmc@40005000 {
 		compatible = "snps,dw-mshc";
 		reg = <0x40005000 0x1000>;
-		interrupts = <5 1>;
+		interrupts = <5 2>;             /* the priority of every device line: DT 4.2, handler stack (INT-04) */
 		clocks = <&clkc KWREF_CLK_MMC_BIU>, <&clkc KWREF_CLK_MMC_CIU>;
 		clock-names = "biu", "ciu";
 		fifo-depth = <128>;
@@ -785,7 +787,7 @@ Example (placeholder numbers, `soc/kwref_arm/soc.dtsi` and a board):
 	emmc_sdhci: mmc@40006000 {
 		compatible = "snps,dwcmshc-sdhci";
 		reg = <0x40006000 0x1000>;
-		interrupts = <6 1>;
+		interrupts = <6 2>;
 		clocks = <&clkc KWREF_CLK_MMC_CIU>;
 		clock-names = "core";
 		#address-cells = <1>;
@@ -793,7 +795,7 @@ Example (placeholder numbers, `soc/kwref_arm/soc.dtsi` and a board):
 		status = "disabled";
 	};
 /* board.dts */
-/ { aliases { emmc0 = &emmc_dw; }; };
+/ { aliases { mmc0 = &emmc_dw; }; };         /* one name on every board: a module finds the host with kw_dev_find("mmc0") (INT-12) */
 &emmc_dw {
 	status = "okay";
 	bus-width = <8>;
@@ -867,6 +869,8 @@ KW_EXPORT_ATTR(mmc_drv, kw_mmc_driver_register, kw_mmc_driver_register, "uses=kw
 KW_EXPORT(mmc_drv, kw_mmc_host_init);   /* and kw_mmc_host_lock, kw_mmc_host_unlock, kw_emmc_attach, kw_emmc_detach */
 #endif
 ```
+
+`mmc_core.c` also holds the assertion of BC 3.1 that `struct kw_mmc_ops` fits `kw_api_none[]` (INT-13).
 
 `struct kw_mmc_host` (with `kw_emmc_card` and the size of `kw_mutex_t`) and the table are only in the key of the registration: a module
 that USES the eMMC keeps loading when they change. The optional functions `kw_emmc_erase` and
@@ -1149,8 +1153,9 @@ result is that of the re-initialisation. A card that a chunk left STALE gets no 
 An address or protection error of the device is not retried: it is read from the R1 of the data command, because the
 device then sends or takes no data and the host can only report a time-out (after 0.32 s on DW at 52 MHz, at the software
 limit on SDHCI). `emmc_enter()` has checked the range before, so this path means that device and EXT_CSD disagree.
-With `KW_CFG_EMMC_RELIABLE` a write that comes from `kw_part_write()` (BC 4.8; thin-layers) passes `EMMC_OP_WRITE_REL` for `count == 1` when
-`KW_EMMC_F_REL_WR` is set (CMD23 with bit 31 + CMD25 instead of CMD24). A request moves at most `h->max_blocks`
+With `KW_CFG_EMMC_RELIABLE` `kw_emmc_write()` chooses the operation itself, under the host lock and after `emmc_enter()` (INT-08): `op = (count == 1u && (c->flags & KW_EMMC_F_REL_WR)) ?
+EMMC_OP_WRITE_REL : EMMC_OP_WRITE` (CMD23 with bit 31 + CMD25 instead of CMD24); without the option `op` is the constant `EMMC_OP_WRITE`. So the partition layer calls `kw_emmc_write()` and
+knows nothing of it, and no caller has to try twice. A request moves at most `h->max_blocks`
 A retried write repeats the whole chunk: blocks of the failed attempt are undefined until then ([V]; a reliable write
 leaves each one old or new). Worst case of one call: `(RETRIES + 2)` attempts and one re-initialisation per chunk.
 
@@ -1262,7 +1267,7 @@ a clock twice, and a suspend keeps the mapping: the table lies in the driver dat
 
 ### 4.9 What the firmware leaves for kw-rom / kw-bl1 and what it may find
 
-Before a REQUESTED reset the reset path (boot area) calls `kw_emmc_quiesce()` for every eMMC: cache flushed, power-off
+Before a REQUESTED reset the reset path calls `kw_storage_sync_all()` (BC 3.10; INT-01), which quiesces every eMMC with `kw_emmc_quiesce()`: cache flushed, power-off
 notification sent if in use, device idle in transfer state, user area selected, no command running. After an UNEXPECTED
 reset (watchdog, fault) the device is in whatever state the cut found it: the user area is selected unless the reset hit
 the few commands of one boot-area call (I-AREA), a write in flight may be undefined, and the bus may be 8-bit HS; a next
@@ -1605,15 +1610,16 @@ Banner `/* ==== emmc ==== */` in `include/kw/kw_config.h`, form of F 2. No optio
 | `KW_CFG_MMC_DMA` | bool 0 | IDMAC / ADMA2 for aligned buffers on nodes with `kw,internal-dma` | DW 410 / 364 [M] + 136 B RAM; SDHCI 232 / 244 [M] + 40 B RAM (x cache line on M7); 0 |
 | `KW_CFG_EMMC_CACHE` | bool 0 | device cache on at init; `sync` flushes what is dirty (30 s limit); flush on suspend / quiesce and before a re-initialisation; a loss is reported once (4.8) | about 200 / 190 [M 160 / 148 + E 40]; 0 |
 | `KW_CFG_EMMC_ERASE` | bool 0 | `kw_emmc_erase()` (trim / discard), ERASE_GROUP_DEF = 1 at init | 260 / 240; 0 |
-| `KW_CFG_EMMC_RELIABLE` | bool 0 | `kw_emmc_write_reliable()`; a single-block `kw_part_write()` is a reliable write | 60 / 56 [E]; 0 |
+| `KW_CFG_EMMC_RELIABLE` | bool 0 | `kw_emmc_write_reliable()`; `kw_emmc_write()` of one block is a reliable write where the device has EN_REL_WR (INT-08) | 60 / 56 [E]; 0 |
 | `KW_CFG_EMMC_SLEEP` | bool 0 | CMD7 deselect + CMD5 on suspend | 90 / 80; 0 |
 | `KW_CFG_EMMC_POWER_OFF_NOTIFY` | bool 0 | [34] = 1 at init; 2 (or 4 before sleep) on suspend / quiesce, as the last command (4.8) | about 170 / 165 [M 150 / 146 + E 20]; 0 |
 
 `#error` rules: at the end of the block: `KW_CFG_EMMC && !KW_CFG_DRIVER_MODEL`; any `KW_CFG_EMMC_*` feature or
-`KW_CFG_MMC_DMA` set while `KW_CFG_EMMC` is 0. In `drivers/mmc/mmc_core.c`: `!KW_CFG_EMMC` ("a devicetree with
+`KW_CFG_MMC_DMA` set while `KW_CFG_EMMC` is 0; `(KW_CFG_EMMC_CACHE || KW_CFG_EMMC_POWER_OFF_NOTIFY) && !KW_CFG_STORAGE` ("the reset path flushes the eMMC
+through kw_storage_sync_all(): set KW_CFG_STORAGE=1"; the block stands behind that of bus-class, which defines the option; INT-01). In `drivers/mmc/mmc_core.c`: `!KW_CFG_EMMC` ("a devicetree with
 an eMMC host needs KW_CFG_EMMC=1"). In `subsys/fs/kw_fs.c` nothing changes: a mount on an eMMC partition with a cache
-that is no multiple of 512 is refused at run time (`KW_EINVAL`, BC R-FS-1). The handler needs up to 168 B [M] of the 184 B a device
-handler has (D4); no option enlarges the handler stack, and the DMA option must not add to the handler's use (gate of 6.7).
+that is no multiple of 512 is refused at run time (`KW_EINVAL`, BC R-FS-1). The handler needs up to 168 B [M] of the 184 B of one priority
+level (D4; INT-04); no option enlarges the handler stack, and the DMA option must not add to the handler's use (gate of 6.7).
 
 ## 6. Test plan
 
@@ -1754,8 +1760,8 @@ Force Event sets error bits. HC2 mode field and HC1 width feed `emmc_card_bus()`
 | C11 | power cut at block k of a write, then `kw_emmc_restart()` | plain write: block k garbage, blocks < k new; `kw_emmc_write_reliable()`: every block old or new |
 | C12 | write-protected boot area (`boot_wp`) | `KW_EPERM`, no retry |
 | C13 | two threads on different areas, 4 cores | no command of one inside the sequence of the other (log), I-AREA at every unlock |
-| C14 | quiesce, then read; restart; quiesce and restart on a host that was never probed; quiesce of a STALE card | flush / notification as the options say, `KW_ENODEV`, then works; access bits 0 and device in tran at quiesce; with the notification option the LAST command is CMD6 `0x03220200` and the model's [34] is 2 afterwards; `KW_ENODEV` without touching the lock; `KW_OK` and no command |
-| C15 | options: cache (flush on sync only when dirty, and on suspend; flush fails -> suspend refused, card still READY; a write, then a fault that ends in a re-initialisation: flush seen before CMD0, sync `KW_OK`, data on the medium; the same with `flush_fails`: the next sync returns `KW_EIO` once, then `KW_OK`; quiesce of a STALE card with dirty data: `KW_EIO`), erase (trim, discard, mode the device lacks ([231] patched to 0), unknown mode `KW_EINVAL`, range pieces), sleep (CMD7(0), CMD5, CMD0 wakes), notify (value 4 with the limit from [216], then only CMD7 and CMD5; a limit that passes: no CMD7), reliable (`kw_part_write()` of one block = CMD23 with bit 31 + CMD25; of two blocks: plain) | as 4.6 / 4.8 / 4.13 |
+| C14 | quiesce, then read; restart; quiesce and restart on a host that was never probed; quiesce of a STALE card; the same through `kw_storage_sync_all()` (INT-01) with NOR, RAM disk and eMMC, with a host that is not ready, with a flush error of the eMMC (cache option), and on an eMMC without partitions | flush / notification as the options say, `KW_ENODEV`, then works; access bits 0 and device in tran at quiesce; with the notification option the LAST command is CMD6 `0x03220200` and the model's [34] is 2 afterwards; `KW_ENODEV` without touching the lock; `KW_OK` and no command; `kw_storage_sync_all()`: one quiesce and `KW_OK`, `KW_OK`, the error of the flush with the block devices synced all the same, one quiesce |
+| C15 | options: cache (flush on sync only when dirty, and on suspend; flush fails -> suspend refused, card still READY; a write, then a fault that ends in a re-initialisation: flush seen before CMD0, sync `KW_OK`, data on the medium; the same with `flush_fails`: the next sync returns `KW_EIO` once, then `KW_OK`; quiesce of a STALE card with dirty data: `KW_EIO`), erase (trim, discard, mode the device lacks ([231] patched to 0), unknown mode `KW_EINVAL`, range pieces), sleep (CMD7(0), CMD5, CMD0 wakes), notify (value 4 with the limit from [216], then only CMD7 and CMD5; a limit that passes: no CMD7), reliable (`kw_emmc_write()` called directly, and `kw_part_write()`, of one block = CMD23 with bit 31 + CMD25 on a card with EN_REL_WR, CMD24 on one without; of two blocks: plain; INT-08) | as 4.6 / 4.8 / 4.13 |
 | C16 | (thin-layers) `kw_emmc_get_ext_csd()` into an aligned and an odd buffer, `kw_emmc_get_status()`, `kw_emmc_get_info()`; the same on a suspended host and after `kw_emmc_quiesce()`; `kw_emmc_erase()` with block 0xFFFFFFF0 and count 0x20 | the bytes of the card model; status "transfer state, ready"; `KW_ENODEV`; `KW_EINVAL` and no command for the wrapping erase |
 | C17 | littlefs on partition `fs` through `kw_blockdev_from_partition()` with `KW_CFG_FS_CACHE=512`; and with 64 | mount, write, remount, read; `KW_EINVAL` for 64 |
 | C18 | `kw_part_*()` on user and boot partitions, `kw,index` lookup | BC 6.7 cases pass on the eMMC |
@@ -1772,7 +1778,7 @@ only together with Command Done must fail D4; a core that writes `c->hz` in `emm
 
 | Overlay | Change | Expected |
 |---|---|---|
-| `other_host.overlay.dts` | the DW node disabled, the SDHCI node enabled under alias `emmc0` | suite 6.5 passes; `mmc/dw_mshc.c` is not in the source list (generator output) |
+| `other_host.overlay.dts` | the DW node disabled, the SDHCI node enabled under the same alias `mmc0` (INT-12) | suite 6.5 passes; `mmc/dw_mshc.c` is not in the source list (generator output) |
 | `moved.overlay.dts` | host at another address, interrupt and clock numbers | passes; models mapped from `KW_DT_*` |
 | `small.overlay.dts` | DW: FIFO 16, VERID 2.10a, 4-bit, 26 MHz, no HS; card fixture B | passes with the modes of C3 |
 | `tc.overlay.dts` | SDHCI: vendor base 0x180 without reset bits, `core` clock from a `fixed-clock` node, `kw,force-card-detect` | passes; `hw_reset` `KW_ENOTSUP` |
@@ -1789,13 +1795,13 @@ changes.
 - `check-emu`: `tests/emu/emmc_smoke` for `emu_m0` (Cortex-M0 code under `kwemu`, C models through `kwsim.py`): attach,
   write 3 blocks from an odd address, read back into an odd address, compare, one injected CRC error; proves the PIO
   loops and the handler on ARMv6-M (no unaligned word access). Gates, not prints: handler stack high-water mark at most
-  176 B of the 184 B, for both hosts, one and two cores, DMA option off and on; stack of the calling thread at most 900 B
+  176 B of the 184 B of one priority level (INT-04), for both hosts, one and two cores, DMA option off and on; stack of the calling thread at most 900 B
   in attach and 640 B in the I/O call with the injected error. Needs CR-6 (two linked models under `kwsim.py`).
 - Cross-compilation of both drivers, the core and every option combination of section 5 (all off, each alone, all on)
   for cortex-m0, m3, m4f, m7f; `kwlint.py` and `kwcheck.py sources` clean; RISC-V: written, NOT compiled here.
 - Headers compile alone, with and without `KW_MODULE_BUILD`; a module that calls `kw_emmc_read()` loads, and still loads
   after `struct kw_emmc_card` grew by one member (its keys unchanged; `kwmod.py abidiff`); a host driver module is refused (thin-layers).
-- The default configuration of the header (`KW_CFG_MODULES=1`, hence `KW_CFG_DRIVER_MODULES=1`)
+- The default configuration of the header (`KW_CFG_MODULES=1`, `KW_CFG_DRIVER_MODULES=0`: INT), and the same with `KW_CFG_DRIVER_MODULES=1`,
   links with each host and with `EXPORTS ALL` (thin-layers).
 - Size: `samples/emmc_fs` and a variant without the node; the difference is written into section 7.
 
@@ -1838,7 +1844,7 @@ Stack [M on the transcription; Cortex-M0, one core / two cores with the software
 | `kw_emmc_attach()` (probe, resume: the handler runs on this stack) | 832 / 856 | 848 / 872 | 900 |
 | `kw_emmc_read()` / `kw_emmc_write()` without an error | about 424 | about 424 | 430 |
 | the same, ending in a re-initialisation | 584 / 608 | 600 / 624 | 640 |
-| interrupt handler, of the 184 B a device handler has | 128 / 152 | 144 / 168 | gate 176 (6.7) |
+| interrupt handler, of the 184 B of one priority level (INT-04) | 128 / 152 | 144 / 168 | gate 176 (6.7) |
 
 This revision adds 8 B (`struct emmc_id`) to the re-initialisation and takes the 16-byte array out of the SDHCI
 handler; the gates of 6.5 C9 and 6.7 hold the numbers. The first thread, which runs `kw_dev_init(1)`, and the thread that
@@ -1865,13 +1871,13 @@ Polled operation: 0 B extra (D4). HS200 would add about 1,200 to 1,800 B over bo
 - **CR-4 (fs area).** A file system on an eMMC partition needs `KW_CFG_FS_CACHE=512` (D14) and thread stacks for
   littlefs + 640 B (an I/O call that ends in a re-initialisation, section 7; the 160 B of the previous revision were
   wrong); `block_cycles = -1` and block size 4,096 are recommended (wear levelling is the device's job).
-- **CR-5 (firmware side of the boot contract, boot area).** (a) The requested-reset path calls `kw_emmc_quiesce()` for
-  every `mmc` device before `kw_arch_dcache_clean()` and the reset. (b) The contract text should state that every stage
+- **CR-5 (firmware side of the boot contract, boot area).** (a) The requested-reset path calls `kw_storage_sync_all()` (BC 3.10; INT-01), which calls `kw_emmc_quiesce()` for
+  every `mmc` device, before `kw_arch_dcache_clean()` and the reset. (b) The contract text should state that every stage
   starts the eMMC with CMD0 at 400 kHz or below and assumes nothing about width, timing and selected area (4.9). (c) The
   update code keeps to `kw_part_*()`, as its design says. Its wish "a single-block write should use reliable write where
-  the device offers it" is met without a new call: with `KW_CFG_EMMC_RELIABLE=1` every single-block write of the storage
-  table is a reliable write (3.2). A board that updates on the eMMC sets the option, or relies on the CRCs of the
-  contract. (d) `kw_emmc_quiesce()` answers `KW_ENODEV` for a host that is not ready: the reset path ignores that code.
+  the device offers it" is met without a new call: with `KW_CFG_EMMC_RELIABLE=1` every single-block `kw_emmc_write()`, that of the partition layer included,
+  is a reliable write where the device can (3.2; INT-08). A board that updates on the eMMC sets the option, or relies on the CRCs of the
+  contract. (d) `kw_emmc_quiesce()` answers `KW_ENODEV` for a host that is not ready: `kw_storage_sync_all()` ignores that code.
 - **CR-6 (emulator, `kwsim.py`).** `KwSim.attach()` gets an argument `link=[<model instance>, ...]` that fills `link[]`
   of the attached model, and accepts a model without a register window; `emmc_card_model` gets the descriptor of such a
   model. Why: `tests/emu/emmc_smoke` runs a controller model that talks to the card model (6.7). Cost: the script and
@@ -1890,7 +1896,7 @@ Polled operation: 0 B extra (D4). HS200 would add about 1,200 to 1,800 B over bo
   and `kw_blockdev_from_partition()`, `kw_clk_enable / disable / get_rate / set_rate`, export
   lines (3.7). This document answers R-EM-1 (3.2, D10, D14).
 - POSIX: nothing (thin-layers: a device cannot be opened by a path).
-- Power management: clock providers resume before the host (`providers first`), and the board clock hook before them.
+- Power management: clock providers resume before the host (`providers first`). `kw_pm_resume()` does not call the board clock hook (BC 4.14; INT-10).
 - Kernel / modules: a thread aborted inside an eMMC call leaves the host lock taken and the device in mid-sequence
   (the open point of bus-class about mutexes of aborted threads); until that is solved, a program module that uses
   the eMMC must not be killed while it is inside a call. The next `resume` or `kw_emmc_restart()` repairs the device.
@@ -1946,7 +1952,7 @@ pass on `c01 c04` with 0 violations, the existing suites still pass, the four Ar
 13. Does suspend remove the device's power; is sleep (CMD5) or a power-off notification wanted; do CMD7 (deselect) and CMD5 after SLEEP_NOTIFICATION leave the notification in force [A]. [clock stopped, full re-initialisation on resume; both options off]
 14. Error mask 0xFDF90080 and the software limits of D7 are the note author's values [A]. [as stated]
 15. An interrupt line for the host exists. [yes: the bindings require `interrupts`; without the line running the same code polls]
-16. Alias under which a module finds the host with `kw_dev_find()` (thin-layers: no `/dev` name). [the board's alias; reference boards use `emmc0`]
+16. Alias under which a module finds the host with `kw_dev_find()` (thin-layers: no `/dev` name). [`mmc0` on every reference board (INT-12)]
 17. SDHCI: TMCLK; and that with the Data Timeout Error status enable off the controller keeps waiting for the end of a write's busy phase and then reports transfer complete [A]. [yes: `SDH_EIE_WRITE` in `dwcmshc_request()`. If not, the request has to end when all blocks are taken and leave the rest to the core's busy poll: one place]
 18. DW: width of a FIFO word (`HCON[9:7]`). [32 bits; anything else is refused at probe with `KW_ENOTSUP`]
 19. DW: CLKDIV divides by 2 x n; some integrations use another encoding. [2 x n, in `dw_mshc_set_ios()`; another one needs a property in the shared binding, 3.6]

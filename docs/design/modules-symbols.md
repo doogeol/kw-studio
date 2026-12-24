@@ -9,7 +9,7 @@
 > beside the function, in groups. `thin-layers.md` (3, 4) wins over this document; its section 12 is carried in here and every changed place is marked
 > "(thin-layers)". `EXP` and `CHIEF` hold the form before this order (veneers for every import, `*.exp` manifests, class tokens): where a marked place and
 > a listing differ, the marked place is what gets built. The changes of `stubs`, `pack` and `table` have not been run as code. The module-call half (package TL3b: `-mlong-calls`,
-> `stubs`, `pack`) goes ahead: N1 of thin-layers.md 15 is accepted (`decisions/shared.md` 21, entry 13:25, whose decisions are marked "(13:25)" here). Files of either form load.
+> `stubs`, `pack`) goes ahead: N1 of thin-layers.md 15 is accepted (`decisions/shared.md` 21, entry 13:25, whose decisions are marked "(13:25)" here). Files of either form load. "(INT-n)" marks the corrections of the integration review of 2026-12-24.
 
 Area `modules-symbols`. Binding inputs: `decisions/shared.md`, `decisions/modules-symbols.md` ("record"; M1..M23 are its
 items). Paths are relative to `kw-rtos` unless they start with `/`.
@@ -46,7 +46,7 @@ module is refused with `KW_ENOSYM` instead of crashing. What no key can see is l
 
 ### 1.1 List
 
-**D1 (M1, M2; replaced by thin-layers.md 3.1). On Arm an import is a word fix-up like data and address-of: modules are compiled with `-mlong-calls -mword-relocations`, a call is
+**D1 (M1, M2; replaced by thin-layers.md 3.1). On Arm an import is a word fix-up like data and address-of: modules are compiled with `-mlong-calls -mword-relocations` (and, on every CPU, `-fno-optimize-sibling-calls`: 3.8, INT-05), a call is
 `ldr r3,[pc,#n]; blx r3`, and the loader writes the function's address into the literal of the caller.** Cost per call: + 1 cycle on M0 and + 2 on M3 [T] instead of + 18 and + 5
 through a veneer; RAM 4 B per function that calls the import instead of 8 B per import and 12 B once. Nine modules: import RAM 516 -> 324 B on M0, 376 -> 320 B on M3 [T]. Loader engine and file format
 are unchanged. **A veneer with its slot (D2) remains** for an import that is the target of a branch relocation (hand-written assembly; the switch helpers `__gnu_thumb1_case_*`, which find their
@@ -990,11 +990,14 @@ them:
 
 | | Compile | Link |
 |---|---|---|
-| all | `-DKW_MODULE_BUILD=1 -fno-common -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-function-sections -fno-data-sections -include <sdk>/kw_autoconf.h -I<sdk>/include -I<sdk>` | `-nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T<sdk>/kwmod.ld -Wl,--no-warn-rwx-segments -Wl,--fatal-warnings <objects> <stubs> -lgcc` |
+| all | `-DKW_MODULE_BUILD=1 -fno-optimize-sibling-calls -fno-common -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-function-sections -fno-data-sections -include <sdk>/kw_autoconf.h -I<sdk>/include -I<sdk>` | `-nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T<sdk>/kwmod.ld -Wl,--no-warn-rwx-segments -Wl,--fatal-warnings <objects> <stubs> -lgcc` |
 | Arm | `-mlong-calls -mword-relocations` (thin-layers) | |
 | RV32 [A] | `-mcmodel=medany -mno-relax -msmall-data-limit=0` | `-Wl,--no-relax` |
 
 `-fno-function-sections`: a section per function costs 4 to 16 B of padding per module and removes nothing that is used [P].
+`-fno-optimize-sibling-calls` (INT-05): the driver core finds the owner of a reference and of a timer alarm from the return address of the call (`kw_dev_get()`, `kw_dev_put()`, `kw_timer_mod_*()`; thin-layers.md 3.4 item 3). A sibling call
+(`bx r3` on ARMv7-M for `return kw_dev_get(dev);`) would hand over the return address of the caller's caller. With the option it lies in the function that wrote the call. Cost: 0 on ARMv6-M for imports, 4 B and about 6 cycles at a call in tail position on
+ARMv7-M [T `tmp-integ/tail.c`].
 
 ### 3.9 CMake: `cmake/module.cmake`
 
@@ -1189,7 +1192,8 @@ function(kw_add_module name)
 
   # A module is one relocatable block: no sections per function (they only add padding), addresses in whole
   # 32-bit words (Arm) or formed PC-relatively (RISC-V), no linker relaxation.
-  set(compile -DKW_MODULE_BUILD=1 -fno-function-sections -fno-data-sections -fno-common -fno-pic
+  # -fno-optimize-sibling-calls: the return address of an import names the module that wrote the call (INT-05).
+  set(compile -DKW_MODULE_BUILD=1 -fno-optimize-sibling-calls -fno-function-sections -fno-data-sections -fno-common -fno-pic
               -fno-unwind-tables -fno-asynchronous-unwind-tables)
   set(link -nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T${sdk}/kwmod.ld -Wl,--no-warn-rwx-segments
            -Wl,--fatal-warnings)
@@ -3579,6 +3583,8 @@ one fixed seed. The model (70 lines, `EXP/test/kwm_model.py`) is table 3.4 and t
 - **New (thin-layers).** Literals: one; two in two functions; veneer and literal for one name; an import with only words that carry an addend; an absolute symbol without a key (refused); an import named through
   `__kwi_NAME`; a file packed the old way still loads. Scan: a line whose option is off is absent; twice exported; a line in a header and in a driver's source; an unknown group; a changed option test in a private header
   runs the step again. `table`: `ALL`, `ALL,libgcc64` (without the second word the two 64-bit helpers are in neither key file nor table; 13:25), a list with a group the image does not have (note), a word that is no group (error), `--for` with two module files. The tests on manifest text run on the internal form.
+- **Return address of an import (INT-05).** A module source `int f(const struct kw_device *d) { return kw_dev_get(d); }` built with the arguments of `kw_add_module()` for cortex-m3 and cortex-m7 contains no `bx r3`, and the call is followed by the return of `f`;
+  built without `-fno-optimize-sibling-calls` it does (negative control).
 - **Derivatives (thin-layers).** The key files of `emu_m0` (two cores) and `emu_m0_s` (one core, inline locks) are equal in every common name, and one program file built for `emu_m0` loads and runs on both; `ref_m3_s` with `EXPORTS ALL` builds
   without an edit and has no group `watchdog`, and `kwmod.py check` refuses a module that imports `kw_wdt_feed`; a serial driver module built with `KW_CFG_SERIAL_RX_RING=0` does not load into a firmware with ring 64.
 - Modules for all eight Arm kinds with float code: header, veneer bytes; `pack` for another kind is refused (except the

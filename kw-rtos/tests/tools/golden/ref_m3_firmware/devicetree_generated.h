@@ -52,6 +52,8 @@ extern const struct kw_device kw_dev_wdt0;      /*  8  /soc/watchdog@40008000 */
 extern const struct kw_device kw_dev_timer0;    /*  9  /soc/timer@4000a000 */
 extern struct kw_device kw_dev_spmi0;           /* 10  /soc/spmi@40009000: waits for a loadable driver */
 extern const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES];
+/* Class of each device (KW_CLASS_* of kw/class.h), in the same order. */
+extern const uint8_t kw_dev_class[KW_DT_NUM_DEVICES];
 
 /* What each device needs: device i needs kw_devices[kw_dev_deps[k]] for
  * k = kw_dev_dep_end[i - 1] (0 for i = 0) .. kw_dev_dep_end[i] - 1. */
@@ -79,15 +81,15 @@ extern const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES];
 #define KW_DT_CLASS_HWLOCK   0
 #define KW_DT_CLASS_TEST     0
 
-/* Interrupt line -> number of its device in kw_devices[] (KW_IRQ_NO_DEVICE: none), and its
- * priority (0 = most urgent). KW_DT_NUM_IRQS is in devicetree_facts.h. */
-extern const uint8_t kw_irq_dev[KW_DT_NUM_IRQS];
+/* Interrupt line -> its device (NULL: none), and its priority (0 = most urgent).
+ * KW_DT_NUM_IRQS is in devicetree_facts.h. */
+extern const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS];
 extern const uint8_t kw_irq_prio[KW_DT_NUM_IRQS];
 
 /* Devices picked in /chosen. */
 #define KW_DT_CONSOLE (&kw_dev_uart0)
 
-/* /dev names (from /aliases), sorted by name, and the class of each device. */
+/* Names for kw_dev_find() (from /aliases), sorted by name, and the class of each device. */
 #define KW_DT_NUM_DEVNAMES 6
 extern const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES];
 extern const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES];
@@ -143,6 +145,8 @@ enum kw_dt_storage {
     KW_DT_NUM_STORAGE
 };
 extern const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE];
+/* Class of each of them (KW_CLASS_*): which class function reaches it. */
+extern const uint8_t kw_storage_class[KW_DT_NUM_STORAGE];
 /* The enumerator is the index into kw_partitions[] of THIS image: never pass it to another image. */
 enum kw_dt_partition {
     KW_PART_BL1_A,

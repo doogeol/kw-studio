@@ -137,21 +137,67 @@ class Headers(Compile):
     def test_layout(self):
         """The sizes that the documents promise for a 32-bit target."""
         text = ''.join(f'_Static_assert(sizeof({t}) == {n}, "{t}");\n' for t, n in (
-            ('struct kw_clk_ref', 8), ('struct kw_res', 12), ('struct kw_ofile', 16), ('struct kw_driver', 52),
-            ('struct kw_devstate', 4), ('struct kw_device', 16), ('struct kw_devname', 8), ('struct kw_unbound', 12),
-            ('struct kw_ioc_geometry', 8), ('struct kw_partition', 12), ('struct kw_drv_wait', 8)))
+            ('struct kw_clk_ref', 8), ('struct kw_res', 12), ('struct kw_driver', 24),
+            ('struct kw_devstate', 4), ('struct kw_device', 20), ('struct kw_devname', 8), ('struct kw_unbound', 12),
+            ('struct kw_partition', 12), ('struct kw_drv_wait', 8)))
         text = '#include "kw/drv_os.h"\n#include "kw/partition.h"\n' + text
+        # the table and the handler are the first members: a class call and the dispatch load them without an offset
+        text += ('_Static_assert(offsetof(struct kw_device, api) == 0 && offsetof(struct kw_driver, isr) == 0, "first members");\n'
+                 '_Static_assert(sizeof(kw_api_none) == 4 * KW_API_NONE_OPS, "");\n')
         for kind in KINDS:
             if kind != 'host':
                 with self.subTest(kind=kind):
                     self.accepted(kind, text)
 
-    def test_ioctl_numbers(self):
-        self.accepted('host', '''#include "kw/device.h"
-_Static_assert(KW_IOC_GEOMETRY == 0x80084B01u && KW_IOC_SYNC == 0x4B02u, "numbers are a binary interface");
-_Static_assert(KW_IOC_DIR(KW_IOWR('X', 7, uint32_t)) == 3u && KW_IOC_SIZE(KW_IOWR('X', 7, uint32_t)) == 4u, "");
-_Static_assert(KW_IOC_GROUP(KW_IOW('X', 7, uint16_t)) == 'X' && KW_IOC_NR(KW_IOW('X', 7, uint16_t)) == 7u, "");
-''')
+    # A class of two operations as kw/drivers/<class>.h writes it, and a user of it.
+    CLASS = '''#include "kw/device.h"
+#include "kw/linker.h"
+struct kw_x_ops {
+    int (*first)(const struct kw_device *dev);
+    int (*go)(const struct kw_device *dev, uint32_t n);
+};
+KW_THIN int kw_x_go(const struct kw_device *dev, uint32_t n);
+#ifndef KW_MODULE_BUILD
+KW_THIN int kw_x_go(const struct kw_device *dev, uint32_t n) { return KW_API(dev, struct kw_x_ops)->go(dev, n); }
+#endif
+int user(const struct kw_device *dev, uint32_t n);
+int user(const struct kw_device *dev, uint32_t n) { return kw_x_go(dev, n) + 1; }
+int user2(const struct kw_device *dev, uint32_t n);
+int user2(const struct kw_device *dev, uint32_t n) { return kw_x_go(dev, n) + kw_x_go(dev, n + 1u); }
+'''
+
+    def undefined(self, obj):
+        text = subprocess.run(['arm-none-eabi-nm', '-u', obj], capture_output=True, text=True, check=True).stdout
+        return set(text.split()) - {'U'}
+
+    def test_a_class_call_is_one_jump(self):
+        """Two loads and a jump in the place of the call; nothing is called on the way, also at -Os with two users."""
+        for kind in ARM:
+            with self.subTest(kind=kind):
+                obj = self.accepted(kind, self.CLASS)
+                code = self.functions(obj)
+                self.assertEqual(sorted(code), ['user', 'user2'])
+                self.assertEqual(self.undefined(obj), set())
+                loads = [i for i in code['user'] if re.match(r'ldr\S* r\d+, \[r\d', i)]
+                self.assertEqual((len(loads), len([i for i in code['user'] if re.match('blx? ', i)])), (2, 1), code['user'])
+                self.assertRegex(loads[0], r'\[r\d(, #0)?\]')             # dev->api
+                self.assertRegex(loads[1], r'\[r\d, #4\]')                 # ->go
+        # the debug form counts first
+        self.assertEqual(self.undefined(self.accepted('cortex-m0', self.CLASS, '-DKW_CFG_DRIVER_DEBUG=1')), {'kw_dev_api'})
+
+    def test_a_module_calls_the_real_function(self):
+        """The view of a module has the prototype only: it reads no table. One line makes the function in the firmware."""
+        real = self.CLASS + 'extern inline __typeof__(kw_x_go) kw_x_go;\n'
+        for kind in ('cortex-m0', 'cortex-m3'):
+            for debug in ('0', '1'):
+                obj = self.accepted(kind, self.CLASS, '-DKW_MODULE_BUILD', f'-DKW_CFG_DRIVER_DEBUG={debug}')
+                self.assertEqual(self.undefined(obj), {'kw_x_go'})
+                self.assertFalse([i for i in self.functions(obj)['user'] if re.match(r'ldr\S* r\d+, \[r[0-3]', i)])
+            code = self.functions(self.accepted(kind, real))
+            self.assertEqual(sorted(code), ['kw_x_go', 'user', 'user2'])
+            self.assertIn('ldr', code['kw_x_go'][0] + code['kw_x_go'][1])
+        self.accepted('host', real)
+        self.accepted('rv32imc', real)
 
     def test_without_the_model(self):
         """Delays, sleeps, locks and registers are left; devices and waits are not."""
@@ -405,6 +451,7 @@ class Example(Compile):
         self.files = docblocks.blocks(read('doc', 'drivers.md'))
         docblocks.write(self.files, self.path('doc'))
         self.flags = [f'-I{self.path(d)}' for d in ('doc', 'doc/include', 'doc/drivers')]
+        self.flags += ['-DKW_XG_digest=1', '-DKW_XG_digest_drv=1']      # the document tells to add them to kw/kw_export.h
 
     def test_compiles(self):
         sources = [name for name in self.files if name.endswith('.c')]

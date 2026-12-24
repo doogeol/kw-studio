@@ -132,6 +132,8 @@ def emit(gen, src_name, src_dir='.'):
                 for i, d in enumerate(devs)]
         h += _cols(rows)
         h.append('extern const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES];')
+        h.append('/* Class of each device (KW_CLASS_* of kw/class.h), in the same order. */')
+        h.append('extern const uint8_t kw_dev_class[KW_DT_NUM_DEVICES];')
         h.append('')
         h.append('/* What each device needs: device i needs kw_devices[kw_dev_deps[k]] for')
         h.append(' * k = kw_dev_dep_end[i - 1] (0 for i = 0) .. kw_dev_dep_end[i] - 1. */')
@@ -149,15 +151,15 @@ def emit(gen, src_name, src_dir='.'):
     h += _defs([('KW_DT_CLASS_' + name.upper(), '%d' % len([d for d in devs if d.binding['class'] == name]), None)
                 for name, _ in sorted(gen.classes.items(), key=lambda kv: kv[1]['id'])]) + ['']
     if n_irqs:
-        h.append('/* Interrupt line -> number of its device in kw_devices[] (KW_IRQ_NO_DEVICE: none), and its')
-        h.append(' * priority (0 = most urgent). KW_DT_NUM_IRQS is in devicetree_facts.h. */')
-        h.append('extern const uint8_t kw_irq_dev[KW_DT_NUM_IRQS];')
+        h.append('/* Interrupt line -> its device (NULL: none), and its priority (0 = most urgent).')
+        h.append(' * KW_DT_NUM_IRQS is in devicetree_facts.h. */')
+        h.append('extern const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS];')
         h.append('extern const uint8_t kw_irq_prio[KW_DT_NUM_IRQS];')
         h.append('')
     if gen.chosen_info['dev']:
         h.append('/* Devices picked in /chosen. */')
         h += _defs([('KW_DT_' + key, '(&%s)' % dev.sym, None) for key, dev in gen.chosen_info['dev']]) + ['']
-    h.append('/* /dev names (from /aliases), sorted by name, and the class of each device. */')
+    h.append('/* Names for kw_dev_find() (from /aliases), sorted by name, and the class of each device. */')
     h.append('#define KW_DT_NUM_DEVNAMES %d' % len(gen.alias_list))
     if gen.alias_list:
         h.append('extern const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES];')
@@ -186,6 +188,8 @@ def emit(gen, src_name, src_dir='.'):
         h += _cols([('    KW_STORAGE_%s,' % d.ident.upper(), d.node.path()) for d in storage])
         h += ['    KW_DT_NUM_STORAGE', '};']
         h.append('extern const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE];')
+        h.append('/* Class of each of them (KW_CLASS_*): which class function reaches it. */')
+        h.append('extern const uint8_t kw_storage_class[KW_DT_NUM_STORAGE];')
         h.append('/* The enumerator is the index into kw_partitions[] of THIS image: never pass it to another image. */')
         h.append('enum kw_dt_partition {')
         h += ['    %s,' % p['enum'] for p in gen.partitions]
@@ -227,17 +231,20 @@ def emit(gen, src_name, src_dir='.'):
             data = '&%s_data' % d.ident
         c.append('static struct kw_devstate %s_state;' % d.ident)
         if d.is_module:
-            c.append('struct kw_device %s = { NULL, %s, %s, &%s_state };   /* in RAM: bound when its driver registers */'
+            c.append('struct kw_device %s = { kw_api_none, %s, %s, &%s_state, NULL };   /* in RAM: bound when its driver registers */'
                      % (d.sym, cfg, data, d.ident))
         else:
-            c.append('const struct kw_device %s = { &kw_drv_%s, %s, %s, &%s_state };'
-                     % (d.sym, b['driver'], cfg, data, d.ident))
+            c.append('const struct kw_device %s = { %s, %s, %s, &%s_state, &kw_drv_%s };'
+                     % (d.sym, 'NULL' if b['class'] == 'none' else '&%s_api' % b['driver'], cfg, data, d.ident, b['driver']))
         c.append('')
     if devs:
         c.append('/* Probe order. */')
         c.append('const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES] = {')
         c += _cols([('    &%s,' % d.sym, '%2d%s' % (i, '  needs: ' + ', '.join(x.ident for x in d.deps) if d.deps else ''))
                     for i, d in enumerate(devs)])
+        c.append('};')
+        c.append('const uint8_t kw_dev_class[KW_DT_NUM_DEVICES] = {')
+        c += _cols([('    KW_CLASS_%s,' % d.binding['class'].upper(), '%2d %s' % (i, d.ident)) for i, d in enumerate(devs)])
         c += ['};', '']
         ends, total = [], 0
         for d in devs:
@@ -254,9 +261,8 @@ def emit(gen, src_name, src_dir='.'):
                      % ', '.join('KW_DEV_CF_ALWAYS_ON' if d.awake else '0' for d in devs))
         c.append('')
     if n_irqs:
-        c.append('const uint8_t kw_irq_dev[KW_DT_NUM_IRQS] = {')
-        c += _cols([('    %s,' % (index[irq_owner[n]] if n in irq_owner else 'KW_IRQ_NO_DEVICE'),
-                     '%2d%s' % (n, ' ' + irq_owner[n].ident if n in irq_owner else '')) for n in range(n_irqs)])
+        c.append('const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS] = {')
+        c += _cols([('    %s,' % ('&' + irq_owner[n].sym if n in irq_owner else 'NULL'), '%2d' % n) for n in range(n_irqs)])
         c.append('};')
         c.append('const uint8_t kw_irq_prio[KW_DT_NUM_IRQS] = { %s };'
                  % ', '.join(str(irq_prio.get(n, 0)) for n in range(n_irqs)))
@@ -281,6 +287,10 @@ def emit(gen, src_name, src_dir='.'):
         c.append('const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE] = {')
         for d in storage:
             c.append('    [KW_STORAGE_%s] = &%s,' % (d.ident.upper(), d.sym))
+        c.append('};')
+        c.append('const uint8_t kw_storage_class[KW_DT_NUM_STORAGE] = {')
+        for d in storage:
+            c.append('    [KW_STORAGE_%s] = KW_CLASS_%s,' % (d.ident.upper(), d.binding['class'].upper()))
         c += ['};', '']
         c.append('const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS] = {')
         width = max(len(p['enum']) for p in gen.partitions)
@@ -347,6 +357,8 @@ def emit(gen, src_name, src_dir='.'):
                         'hw_part': p['hw'], 'start': p['start'], 'count': p['count'], 'read_only': p['ro']}
                        for p in gen.partitions],
         'left_out': [[n.path(), why] for n, why in gen.skipped],
+        'origin': dict((n.path(), dict((name, _src(p, src_dir)) for name, p in n.props.items()))
+                       for n in gen.root.walk() if n.props and not why_disabled(n)),
     }
 
     # ---- report ----
@@ -358,14 +370,14 @@ def emit(gen, src_name, src_dir='.'):
             '  early' if d.early else '',
             '  always on' if d.awake else '',
             '  [loadable driver]' if d.is_module else '',
-            ''.join('  /dev/' + n for n in d.names))).rstrip())
+            '  alias ' + ', '.join(d.names) if d.names else '')).rstrip())
     rep += ['', 'hardware without a driver:']
     rep += ['  %-44s %s' % (n.path(), ' '.join('irq %d prio %d' % (l, gen.prio(p)) for l, p in specs))
             for n, specs in gen.hw_irqs] or ['  (none)']
     rep += ['', 'nodes that were left out:']
     rep += ['  %-44s %s' % (node.path(), why) for node, why in gen.skipped] or ['  (none)']
     if n_irqs:
-        rep += ['', 'interrupt lines: %d table rows of 2 bytes for %d used lines' % (n_irqs, len(irq_owner))]
+        rep += ['', 'interrupt lines: %d table rows of 5 bytes for %d used lines' % (n_irqs, len(irq_owner))]
     if gen.partitions:
         rep += ['', 'partitions:']
         rep += ['  %3d  %-10s on %-8s area %d  start 0x%08x  count 0x%08x%s'

@@ -1,0 +1,7 @@
+{
+  "doc": "nothing but a device of class dma, whose core has a purge for the callbacks of modules",
+  "compatible": "kw,sim-hodma",
+  "driver": "hodma",
+  "class": "dma",
+  "sources": ["../tests/drivers/core/test_drv_holds.c"]
+}

@@ -301,10 +301,13 @@ BAD_CLASSES = [
     ('class without an id', {"none": {"id": 0}, "a": {}}),
     ('id 0 for another class', {"none": {"id": 0}, "a": {"id": 0}}),
     ('id of the wrong type', {"none": {"id": 0}, "a": {"id": "1"}}),
-    ('two classes with one id', {"none": {"id": 0}, "a": {"id": 1}, "b": {"id": 1}}),
+    ('two classes with one id', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 1}, "b": {"id": 1, "mandatory-ops": 1}}),
     ('number of operations', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 256}}),
-    ('class none missing', {"a": {"id": 1}}),
-    ('class core that does not exist', {"none": {"id": 0}, "a": {"id": 1, "sources": ["a/a_core.c"]}}),
+    ('more operations than a waiting device refuses', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 13}}),
+    ('class without operations', {"none": {"id": 0}, "a": {"id": 1}}),
+    ('operations for class none', {"none": {"id": 0, "mandatory-ops": 1}}),
+    ('class none missing', {"a": {"id": 1, "mandatory-ops": 1}}),
+    ('class core that does not exist', {"none": {"id": 0}, "a": {"id": 1, "mandatory-ops": 1, "sources": ["a/a_core.c"]}}),
 ]
 
 
@@ -486,6 +489,46 @@ class Boards(unittest.TestCase):
         moved = over.replace('"c"; kw,index = <1>', '"a"; kw,index = <4>')          # deleted and written again elsewhere
         self.assertEqual(numbers(moved)[0], {'A': '4', 'B': '0', 'FS': '7'})
 
+    def test_class_of_each_storage_device(self):
+        """kw_storage_class[] goes with kw_storage[]: the partition layer branches on it."""
+        nor = 'partition@0 { label = "a"; kw,index = <4>; reg = <0 0x1000>; };'
+        outs = generate(('', '', SPI % nor + 'm: ' + CARD))[1]
+        c, h = outs['devicetree_generated.c'], outs['devicetree_generated.h']
+        self.assertIn('extern const uint8_t kw_storage_class[KW_DT_NUM_STORAGE];', h)
+        self.assertEqual(re.findall(r'\[(KW_STORAGE_\w+)\] = &(\w+),', c), [('KW_STORAGE_NOR0', 'kw_dev_nor0'), ('KW_STORAGE_M', 'kw_dev_m')])
+        self.assertEqual(re.findall(r'\[(KW_STORAGE_\w+)\] = (KW_CLASS_\w+),', c), [('KW_STORAGE_NOR0', 'KW_CLASS_FLASH'), ('KW_STORAGE_M', 'KW_CLASS_MMC')])
+
+    def test_device_objects(self):
+        """The table of the driver is the first member: built in, with a driver of class none, and waiting for its driver."""
+        gpio = 'g: g { compatible = "kw,test-any"; interrupts = <5 2>; };'
+        tab = TAB % 'kw,weights = <7>; g@0 { reg = <0>; kw,bit = <1>; };'
+        spmi = 'sp: spmi@40009000 { compatible = "kw,placeholder-spmi"; reg = <0x40009000 0x1000>; interrupts = <9 1>; clocks = <&clkc 9>; };'
+        c = generate(('', '', gpio + tab + spmi), modules=['xspmi'])[1]['devicetree_generated.c']
+        self.assertIn('const struct kw_device kw_dev_uart0 = { &xuart_api, &uart0_cfg, &uart0_data, &uart0_state, &kw_drv_xuart };', c)
+        self.assertRegex(c, r'\nconst struct kw_device kw_dev_tab = { NULL, &tab_cfg, NULL, &tab_state, &kw_drv_tst_table };')
+        self.assertRegex(c, r'\nstruct kw_device kw_dev_sp = { kw_api_none, &sp_cfg, sp_data, &sp_state, NULL };')
+        order = re.findall(r'^    &kw_dev_(\w+),', c[c.index('kw_devices[KW_DT_NUM_DEVICES] = {'):c.index('kw_dev_class[')], re.M)
+        classes = re.findall(r'KW_CLASS_(\w+), +/\* +\d+ (\w+) \*/', c[c.index('kw_dev_class['):])
+        self.assertEqual([ident for _, ident in classes], order)
+        self.assertEqual({ident: name for name, ident in classes}, {'clkc': 'CLOCK', 'uart0': 'SERIAL', 'g': 'TEST', 'tab': 'NONE', 'sp': 'SPMI'})
+        table = c[c.index('const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS] = {'):]
+        lines = [x.strip() for x in table[table.index('\n'):table.index('};')].replace('/*', ' /*').split('\n') if x.strip()]
+        self.assertEqual([x.split(',')[0] for x in lines], ['NULL', '&kw_dev_uart0', 'NULL', 'NULL', 'NULL', '&kw_dev_g', 'NULL', 'NULL', 'NULL', '&kw_dev_sp'])
+        self.assertRegex(c, r'{ KW_DT_COMPAT_XSPMI, &kw_dev_sp, 3 },')
+
+    def test_two_drivers_of_one_class(self):
+        """Each device carries the table of its own driver; the class appears once."""
+        more = {'test/thing': _b(**{'class': 'test', 'isr': True, 'fields': []})}
+        text = HEAD + BOARD % ('', '', ' t: t { compatible = "kw,test-any"; interrupts = <5 2>; }; u: u { compatible = "acme,thing"; interrupts = <6 2>; };')
+
+        def run(roots):
+            return emit(Generator(parse_text(text, 't.dts'), load_bindings(roots, CLASSES), CLASSES).run(), 't.dts')
+        outs = with_bindings(more, run)
+        c = outs['devicetree_generated.c']
+        self.assertRegex(c, r'kw_dev_t = { &tst_any_api, [^\n]*&kw_drv_tst_any };')
+        self.assertRegex(c, r'kw_dev_u = { &thing_api, [^\n]*&kw_drv_thing };')
+        self.assertIn('#define KW_DT_CLASS_TEST     2\n', outs['devicetree_generated.h'])
+
     def test_rows_and_arrays(self):
         c = generate(('', '', TAB % 'kw,weights = <7 9>; g@1 { reg = <1>; kw,bit = <2>; }; g@0 { reg = <0>; kw,bit = <1>; kw,critical; kw,source = <&uart0>; };'))[1]['devicetree_generated.c']
         self.assertIn('static const uint16_t tab_weights[2] = { 7u, 9u };', c)
@@ -592,7 +635,7 @@ class Boards(unittest.TestCase):
         facts = dict(re.findall(r'#define KW_DT_(\w+) +(\S+)', outs['devicetree_facts.h']))
         self.assertEqual({k: facts[k] for k in ('NUM_IRQS', 'NUM_HW_IRQS', 'GPIO_IRQ', 'GPIO_IRQ_PRIO', 'GPIO_REG_BASE', 'IPI_IRQ')},
                          {'NUM_IRQS': '13', 'NUM_HW_IRQS': '1', 'GPIO_IRQ': '12', 'GPIO_IRQ_PRIO': '2', 'GPIO_REG_BASE': '0x4000c000', 'IPI_IRQ': '31'})
-        self.assertRegex(outs['devicetree_generated.c'], r'KW_IRQ_NO_DEVICE, +/\* 12 \*/\n};')
+        self.assertRegex(outs['devicetree_generated.c'], r'NULL, +/\* 12 \*/\n};')
         self.assertIn('/soc/gpio@4000c000', outs['devicetree_report.txt'])
 
     def test_devices_of_a_class(self):
@@ -649,7 +692,7 @@ class Bindings(unittest.TestCase):
         self.assertEqual(len(set(ids)), 5)      # member order, member type and the type of a row member each change the id
 
     def test_the_id_of_the_specification(self):
-        """The text that the id is made of is binary interface: this binding has had the id 0x931fd51a from the beginning."""
+        """The text that the id is made of is binary interface: this binding has the id 0x2309b155 with text version kwdt2."""
         b = {"compatible": "snps,dw-mshc", "driver": "dw_mshc", "class": "mmc", "fields": [
             {"name": "res", "type": "res", "clock": "biu"}, {"name": "clk_ciu", "type": "clk", "clock": "ciu"},
             {"name": "dma", "type": "dev", "phandles": "dmas", "entry": "rx-tx", "class": "dma", "optional": True},
@@ -661,7 +704,7 @@ class Bindings(unittest.TestCase):
             os.mkdir(os.path.join(d, 'mmc'))
             with open(os.path.join(d, 'mmc', 'dw_mshc.json'), 'w', encoding='utf-8') as f:
                 json.dump(b, f)
-            self.assertEqual(load_bindings([d], CLASSES)['snps,dw-mshc']['_id'], 0x931FD51A)
+            self.assertEqual(load_bindings([d], CLASSES)['snps,dw-mshc']['_id'], 0x2309B155)
 
     def test_ids_that_cannot_be_used(self):
         for value, pattern in ((0, 'the id of driver "thing2?" is 0: change one field name'),
@@ -677,7 +720,10 @@ class Bindings(unittest.TestCase):
             for members in [b['_members']] + [m['_row'] for m in b['_members'] if m['_kind'] == 'children']:
                 sizes = [size.get(m['_ctype'], 8) for m in members]
                 self.assertEqual(sizes, sorted(sizes, reverse=True), b['driver'])
-            self.assertIn('kw_drv_%s;' % b['driver'], emit_dtcfg(b))
+            header = emit_dtcfg(b)
+            self.assertIn('extern const struct kw_driver kw_drv_%s;\n' % b['driver'], header)
+            table = re.findall(r'^extern const struct (\w+) (\w+_api);$', header, re.M)       # what a class none has not
+            self.assertEqual(table, [] if b['class'] == 'none' else [('kw_%s_ops' % b['class'], b['driver'] + '_api')])
 
     def test_output_is_deterministic(self):
         self.assertEqual(generate(('', '', I2C % ''))[1], generate(('', '', I2C % ''))[1])

@@ -51,6 +51,7 @@ include/kw/kw_fw.h      이벤트 프레임워크 API
 include/kw/kw_config.h  설정 옵션 표: 기본값, 범위, 설명
 include/kw/device.h     드라이버 모델. reg.h(레지스터), drv_os.h(잠금, 기다리기),
                         dma_map.h(DMA 버퍼), partition.h와 함께 드라이버가 쓰는 헤더
+include/kw/kw_export.h  모듈에 내보내는 함수의 줄(KW_EXPORT)과 묶음
 include/kw/arch/        CPU 특수 레지스터 (아키텍처, SoC, 보드 코드용)
 kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출,
                         데이터 패싱(kw_ipc.c), 힙(kw_heap.c), 워크큐(kw_work.c)
@@ -70,12 +71,13 @@ arch/riscv/             RISC-V(RV32, 머신 모드) 포트. 어셈블도 실행�
 soc/<칩>/               칩: soc.cmake, 하드웨어 기술(soc.dtsi), 레지스터와 훅(kw_soc.h, kw_soc_asm.inc, soc_*.c)
 boards/<보드>/          보드: board.cmake, 하드웨어 기술(board.dts), 크기 한도(budgets.conf)
 lib/libc/               이미지에 들어가는 문자열 함수
-lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h)
+lib/libgcc/             모듈이 펌웨어와 함께 쓰는 컴파일러 도움 함수의 내보내기 줄
+lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h), 문자열 서식 (kw/fmt.h)
 samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제
 samples/modhost/        모듈을 받는 펌웨어 예제
 samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
-scripts/                설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 보드 일괄 빌드, 모듈 변환 도구, Cortex-M0 시뮬레이터(kwemu)
+scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
 doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), drivers.md(드라이버 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
@@ -118,7 +120,8 @@ cmake --build build/ref_m3-make --target size-report
 - **설정**: 옵션은 `-DKW_CFG_이름=값`으로 준다. 이미지 하나에만 줄 때는 `-D<이미지>_KW_CFG_이름=값`이다. 이름이나 값이 틀리면 오류로 멈춘다. `CMAKE_C_FLAGS`로 옵션을 주면 거부한다. 모든 옵션은 [doc/OPTIONS.md](doc/OPTIONS.md)에 있다.
 - **컴파일러 플래그**: 셸의 `CFLAGS`, `LDFLAGS`, `CMAKE_TOOLCHAIN_FILE`은 무시한다. 더할 플래그는 `-DCMAKE_C_FLAGS=...`로 준다.
 - **ARM 툴체인**: `PATH`에서 찾는다. 없으면 트리를 처음 만들 때 `-DKW_CROSS_COMPILE=/path/to/bin/arm-none-eabi-`를 준다.
-- **검사**: 보드용 이미지는 링크한 뒤 크기 한도, CPU에 없는 명령어, 링커가 버린 섹션을 검사한다. 하나라도 걸리면 빌드가 실패하고 `.bin`을 만들지 않는다.
+- **검사**: 보드용 이미지는 링크한 뒤 크기 한도, CPU에 없는 명령어, 링커가 버린 섹션을 검사한다. 하나라도 걸리면 빌드가 실패하고 `.bin`과 `.img`를 만들지 않는다.
+- **부팅용 파일**: 저장 장치에 쓸 파일은 `<이미지>.img`다. 버전은 `-DKW_CFG_BOOT_VERSION=<번호>`로 준다. 자세한 것은 [doc/BUILD.md](doc/BUILD.md)의 "부팅용 이미지 파일"에 있다.
 - **크기**: 보드마다 잰 값은 [doc/SIZES.md](doc/SIZES.md)에 있다.
 
 ## 내 SoC에 올리기
@@ -185,7 +188,7 @@ int main(void) {
 | 스택 `kw_stack` | 워드 값 | 고정 크기, 후입선출 | 가능 |
 | 파이프 `kw_pipe` | 바이트 스트림 | 부분 읽기/쓰기, 쓰는 쪽은 다 쓸 때까지 대기 | `KW_NO_WAIT`일 때 가능 |
 | 메일박스 `kw_mbox` | 가변 크기, 동기 | 수신자가 받아야 송신이 끝남. 상대 스레드 지정 가능 | 불가 |
-| 링 버퍼 `kw_ring` | 바이트 | 락 없음. 생산자 하나, 소비자 하나 전용. 대기 없음 | 가능 |
+| 링 버퍼 `kw_ring` | 바이트 | 락 없음. 생산자 하나, 소비자 하나 전용. 대기 없음. `kw_ring_span`과 `kw_ring_skip`으로 복사 없이 꺼낼 수 있음 (FIFO, DMA) | 가능 |
 | 액터 이벤트 | 풀 이벤트 포인터 | 발행/구독, 참조 계수 자동 반환 | 가능 |
 
 ISR 안에서, 또는 인터럽트를 막거나 (`kw_irq_lock`) 스핀락을 잡은 (`kw_spin_lock`) 동안에는 대기할 수 없다. 그때 대기해야 하는 호출은 아무것도 바꾸지 않고 바로 `KW_EISR`을 돌려준다 (포인터를 돌려주는 호출은 `NULL`, `kw_pipe_read`와 `kw_pipe_write`는 그때까지 옮긴 바이트 수나 `KW_ETIMEOUT`).
@@ -394,11 +397,11 @@ cmake --build build/host-make --target test-modules-unicorn
 
 `modules`는 펌웨어(`modhost`)와 예제 모듈을 `build/ref_m3-make/samples/`에 만든다. `test-modules-unicorn`은 그것을 Cortex-M3 에뮬레이터에서 로드하고 실행하며, Python 패키지 `unicorn`이 필요하다 (`pip install unicorn`).
 
-지금 로더가 읽는 파일 형식은 KWM1이고 그 도구가 `kwmod_v1.py`다. `kwmod.py`는 펌웨어 심볼을 이름과 선언의 해시로 찾는 형식 2의 도구로, 로더가 바뀔 때까지 빌드는 쓰지 않는다.
+지금 로더가 읽는 파일 형식은 KWM1이고 그 도구가 `kwmod_v1.py`다. `kwmod.py`는 펌웨어 심볼을 이름과 선언의 해시로 찾는 형식 2의 도구다. 빌드 쪽(`EXPORTS`, `kw_add_module()`)은 준비되었고([빌드 설명서](doc/BUILD.md#모듈에-함수를-내보내기)), 예제와 `modhost`는 로더가 바뀔 때 옮긴다.
 
 모듈 도구(`kwmod_v1.py`)와 `test-modules-unicorn`를 돌릴 파이썬은 `KW_PYTHON`으로 정한다 (예: `-DKW_PYTHON=/home/me/venv/bin/python`). 프로그램 이름이나 절대 경로를 준다.
 
-모듈 컴파일 옵션은 `-mlong-calls -mword-relocations`가 필수다. 펌웨어는 `--gc-sections` 없이 링크해야 모듈이 쓸 커널 함수가 빠지지 않는다. 전체 옵션은 `cmake/module.cmake`(모듈)와 `samples/modhost/CMakeLists.txt`(펌웨어)를 참고한다.
+모듈 컴파일 옵션은 `-mlong-calls -mword-relocations`가 필수다. 펌웨어는 `--gc-sections` 없이 링크해야 모듈이 쓸 커널 함수가 빠지지 않는다. 전체 옵션은 `cmake/module_v1.cmake`(모듈)와 `samples/modhost/CMakeLists.txt`(펌웨어)를 참고한다.
 
 **검증 범위**
 
@@ -415,7 +418,7 @@ cmake --build build/host-make --target test-modules-unicorn
 
 ## 마이크로 쉘
 
-UART 같은 문자 스트림 위에서 도는 작은 명령줄이다 (`kw/kw_shell.h`, 코드 약 4.9KB).
+UART 같은 문자 스트림 위에서 도는 작은 명령줄이다 (`kw/kw_shell.h`, 코드 약 5.3KB).
 
 ```
 kw> ps
@@ -487,7 +490,7 @@ SPI 플래시 등에 파일을 저장한다. 파일 시스템 본체는 [littlef
 - **전원 차단 안전**: 파일을 쓰다 전원이 끊겨도 재부팅하면 이전 내용이나 새 내용 중 하나가 온전히 남는다.
 - **마모 평준화**, 디렉터리, 임의 위치 읽기/쓰기.
 - **동적 할당 없음**: 버퍼는 `kw_fs_t`, `kw_file_t` 안에 있다.
-- **스레드 안전**: 파일 시스템마다 뮤텍스 하나로 보호한다.
+- **스레드 안전**: 파일 시스템마다 뮤텍스 하나로 보호하고, 호출마다 한 번만 잡는다. 여러 스레드가 파일 하나를 함께 써도 된다 (위치를 공유한다). 읽는 중에 다른 스레드가 닫으면, 닫기가 읽기를 기다리고 그다음 읽기는 `KW_EINVAL`을 받는다.
 
 ```c
 static kw_spinor_t nor = { .select = spi_cs, .xfer = spi_xfer, .ctx = &spi1 };
@@ -508,6 +511,8 @@ kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
 | RAM 디스크 | `kw_ramdisk_init` (`kw/blockdev.h`): 테스트용 |
 | 다른 저장 장치 | `kw_blockdev_t`에 읽기, 쓰기, 지우기 함수를 채우면 된다 (내장 플래시 등) |
 | 모듈 연동 | `kw_fs_load_module(fs, path, arg)`, `kw_fs_load_modules(fs, dir)` |
+| 루트 파일 시스템 | `kw_fs_set_root(&fs)`로 정하고 `kw_fs_root()`로 얻는다. 모듈은 이 함수로 파일 시스템을 찾는다 |
+| 모듈 정리 | `kw_fs_purge(lo, hi)`: 그 메모리 범위에 있는 열린 파일과 디렉터리를 모두 닫는다. 모듈 메모리를 반납하기 전에 부른다 |
 
 쉘 명령 (`kw_fs_shell_init` 호출 시 추가):
 
@@ -533,13 +538,16 @@ ok
 
 - 호스트: RAM 디스크와 **SPI NOR 칩 모델** 위에서 파일/디렉터리 조작, 20KB 파일, 재마운트, 디스크 가득 참과 복구, 4개 스레드 동시 사용. 칩 모델은 "쓰기 허용 없이 쓰기", "지우지 않은 곳에 쓰기", "페이지 경계 넘기"를 위반으로 세는데 0건이었다.
 - 전원 차단: 파일을 교체하는 도중 플래시 동작 17개 지점마다 전원을 끊고 재부팅했다. 매번 포맷 없이 마운트되고, 파일은 이전 내용 그대로였으며, 다른 파일도 온전했다.
+- 닫기와 정리: 읽는 도중의 `close`와 `purge`, 두 스레드가 쓰고 읽는 파일 하나, 모듈 메모리 안의 파일과 디렉터리를 정리한 뒤 그 메모리를 덮어쓰기, 정리가 끝날 때까지의 모든 플래시 동작에서 전원 차단.
 - 에뮬레이터: 쉘로 파일 올리기, `ls`/`cat`/`mv`/`rm`, 파일에서 모듈 로드, 재부팅 후 자동 로드, 디스크 가득 참.
 - **확인하지 못한 것**: 실제 SPI 플래시 칩. 칩 모델은 바쁨 상태(지우기 약 50ms)를 흉내 내지 않고, 칩마다 다른 보호 비트나 4바이트 주소 모드도 다루지 않는다.
 
 **제한**
 
 - 파일을 닫거나 `kw_fs_sync`를 해야 내용이 플래시에 확정된다.
-- 닫은 파일 핸들을 다시 쓰거나 같은 핸들을 두 번 여는 실수는 막아 주지 않는다 (littlefs의 검사를 크기 때문에 껐다).
+- 열리지 않은 파일이나 이미 닫은 파일을 쓰면 `KW_EINVAL`, 열려 있는 `kw_file_t`를 같은 파일 시스템에서 다시 열면 `KW_EBUSY`다. 초기화하지 않은 `kw_file_t`와, 한 파일 시스템에서 연 채로 다른 파일 시스템에서 다시 여는 실수는 잡지 못한다.
+- 여는 방식(`KW_FS_O_RDONLY`, `KW_FS_O_WRONLY`, `KW_FS_O_RDWR`)은 꼭 하나를 줘야 한다. POSIX의 `O_RDONLY`(0)를 주면 `KW_EINVAL`이다.
+- 파일을 연 채로 `kw_fs_unmount`하면 확정하지 않은 내용은 사라지고, 그 파일은 닫힌 것이 된다.
 - 파일 이름은 63자까지.
 - littlefs는 스택을 많이 쓴다. 파일 시스템을 부르는 스레드(쉘 포함)는 스택을 2KB 이상 잡는다. 정확한 필요량은 실기에서 `ps`의 STACK-FREE로 확인한다.
 - 지우기를 기다리는 동안 기본 동작은 `kw_thread_yield` 반복이라 우선순위가 낮은 스레드는 그동안 못 돈다. `wait` 함수에 `kw_thread_sleep(1)`을 넣으면 해결된다.

@@ -1,7 +1,7 @@
 # Compile-only sets: configurations that broke the build before. Part of all, never linked. DTS none: the
 # rule "not more cores than cpu nodes" is about images. Every set pins its own backend: the one of the board may
 # be right for its number of cores only.
-set(portable kernel work fw fs littlefs module shell arch_common libc)
+set(portable kernel work fw fs littlefs module shell fmt arch_common libc)
 set(up ${KW_PINS_ONE_CORE})
 if(KW_ARCH STREQUAL "sim")
   # -Warray-bounds of the host clang; the other breakers show with ARM GCC only.

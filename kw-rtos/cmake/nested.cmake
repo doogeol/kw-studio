@@ -4,7 +4,7 @@
 #
 # How many jobs a board gets: environment variable CMAKE_BUILD_PARALLEL_LEVEL, else one per CPU. A -j of this
 # tree does not reach them.
-set(KW_CROSS_BOARD ref_m3 CACHE STRING "Board that the targets arm, modules and test-modules-unicorn build")
+set(KW_CROSS_BOARD ref_m3 CACHE STRING "Board that the targets arm, modules, test-modules-unicorn and export-report build")
 # The name is also that of a directory that kwbuild.py may clear: a path here could point anywhere.
 kw_find_dir(board "${KW_CROSS_BOARD}" kw_dir KW_CROSS_BOARD)
 set(KW_CROSS_COMPILE "" CACHE STRING
@@ -30,6 +30,7 @@ set(ctest ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} --no-tests=error
 add_custom_target(arm     COMMAND ${cross} --target all --target size-report USES_TERMINAL VERBATIM)
 add_custom_target(modules COMMAND ${cross} --target modules USES_TERMINAL VERBATIM)
 add_custom_target(test-modules-unicorn COMMAND ${cross} --target test-modules-unicorn USES_TERMINAL VERBATIM)
+add_custom_target(export-report COMMAND ${cross} --target export-report USES_TERMINAL VERBATIM)
 
 # Every board.
 add_custom_target(boards  COMMAND ${all} USES_TERMINAL VERBATIM)

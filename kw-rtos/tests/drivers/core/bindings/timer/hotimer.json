@@ -1,0 +1,8 @@
+{
+  "doc": "a timer with an alarm, for what modules hold and leave behind",
+  "compatible": "kw,sim-hotimer",
+  "driver": "hotimer",
+  "class": "timer",
+  "sources": ["../tests/drivers/core/test_drv_holds.c"],
+  "isr": true
+}

@@ -85,21 +85,27 @@ static void regtest_remove(const struct kw_device *dev)
     }
 }
 
-static int regtest_write(struct kw_ofile *f, const void *buf, uint32_t len)
+/* One FIFO access under the lock of the device; one of the two pointers is NULL. */
+static int regtest_fifo(const struct kw_device *dev, const void *out, void *in, uint32_t words)
 {
-    const struct regtest_cfg *cfg = f->dev->cfg;
+    const struct regtest_cfg *cfg = dev->cfg;
+    struct regtest_data *d = dev->data;
+    int r = kw_drv_mutex_lock(&d->lock);
 
-    kw_reg_write_rep32(cfg->res.base + RT_DATA, buf, len / 4u);
-    return (int)(len & ~3u);
+    if (r < 0)
+        return r;
+    if (!kw_dev_is_ready(dev))
+        r = KW_ENODEV;
+    else if (out != NULL)
+        kw_reg_write_rep32(cfg->res.base + RT_DATA, out, words);
+    else
+        kw_reg_read_rep32(cfg->res.base + RT_DATA, in, words);
+    kw_drv_mutex_unlock(&d->lock);
+    return r;
 }
 
-static int regtest_read(struct kw_ofile *f, void *buf, uint32_t len)
-{
-    const struct regtest_cfg *cfg = f->dev->cfg;
-
-    kw_reg_read_rep32(cfg->res.base + RT_DATA, buf, len / 4u);
-    return (int)(len & ~3u);
-}
+static int regtest_put(const struct kw_device *dev, const void *buf, uint32_t words) { return regtest_fifo(dev, buf, NULL, words); }
+static int regtest_get(const struct kw_device *dev, void *buf, uint32_t words) { return regtest_fifo(dev, NULL, buf, words); }
 
 static int regtest_suspend(const struct kw_device *dev)
 {
@@ -117,18 +123,22 @@ static int regtest_suspend(const struct kw_device *dev)
     return r;
 }
 
-static const struct kw_test_ops regtest_ops = { regtest_run };
+const struct kw_test_ops regtest_api = { .run = regtest_run, .put = regtest_put, .get = regtest_get };     /* rule 12 */
 
 const struct kw_driver kw_drv_regtest = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = regtest_read, .write = regtest_write, .ioctl = kw_drv_ioctl_nosup,
-    .probe = regtest_probe, .remove = regtest_remove,
+    .isr = regtest_isr, .probe = regtest_probe, .remove = regtest_remove,
     .suspend = regtest_suspend, .resume = regtest_hw_init,
-    .isr = regtest_isr, .class_ops = &regtest_ops,
+    .api = &regtest_api,
 };
 
+/* ---- the class core of class "test" ---------------------------------------- */
+#if KW_CFG_MODULES
+extern inline __typeof__(kw_test_run) kw_test_run;      /* the real functions, which a module calls */
+extern inline __typeof__(kw_test_put) kw_test_put;
+extern inline __typeof__(kw_test_get) kw_test_get;
+#endif
 #if KW_CFG_DRIVER_MODULES
-int kw_test_driver_register(const struct kw_driver *drv, uint32_t compat)   /* the class core of class "test" */
+int kw_test_driver_register(const struct kw_driver *drv, uint32_t compat)
 {
     return kw_driver_register(drv, compat);
 }

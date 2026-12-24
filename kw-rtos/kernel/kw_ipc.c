@@ -680,3 +680,41 @@ uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len)
     kw_arch_store(&r->tail, tail + len);
     return len;
 }
+
+const void *kw_ring_span(const kw_ring_t *r, uint32_t *len)
+{
+    uint32_t tail = r->tail;
+    uint32_t used = kw_atomic_get_relaxed(&r->head) - tail;
+    uint32_t off = tail & (r->size - 1), first = r->size - off;
+
+    kw_smp_mb();                /* the index before the data behind it */
+    *len = used < first ? used : first;
+    return r->buf + off;
+}
+
+uint32_t kw_ring_skip(kw_ring_t *r, uint32_t len)
+{
+    uint32_t tail = r->tail;
+    uint32_t used = kw_atomic_get_relaxed(&r->head) - tail;
+
+    if (len > used)
+        len = used;
+    kw_smp_mb();                /* the data has been read before the space is free */
+    kw_arch_store(&r->tail, tail + len);
+    return len;
+}
+
+/* ---- exports for loadable modules ------------------------------------------------------------------ */
+#include "kw/kw_export.h"
+KW_EXPORT_HEADER(ipc, "kw/kw.h");
+KW_EXPORT_RULE(ipc, "const KW_CFG_TICK_HZ");
+KW_EXPORT(ipc, kw_queue_init);
+KW_EXPORT(ipc, kw_queue_append);
+KW_EXPORT(ipc, kw_queue_prepend);
+KW_EXPORT(ipc, kw_queue_get);
+KW_EXPORT(ipc, kw_queue_peek);
+KW_EXPORT(ipc, kw_queue_remove);
+KW_EXPORT(ipc, kw_queue_is_empty);
+KW_EXPORT(ipc, kw_pipe_init);
+KW_EXPORT(ipc, kw_pipe_write);
+KW_EXPORT(ipc, kw_pipe_read);

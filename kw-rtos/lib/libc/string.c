@@ -1,40 +1,108 @@
-/* The string routines of kw-rtos: byte loops, written for size (kw-rtos copies little, and seldom). */
+/* The string routines of kw-rtos, written for size. memcpy(), memmove() and memset() move words where the addresses
+ * allow it, because message queues, file caches and frame buffers go through them; everything else is a byte loop. */
+#include <stdint.h>
 #include <string.h>
+#include "kw/kw_export.h"
 
-/* No restrict: memmove() uses it on regions that overlap. */
-static void copy_up(unsigned char *d, const unsigned char *s, size_t n)
+KW_EXPORT_HEADER(libc, "string.h");
+
+/* A word of whatever the memory holds: may_alias, because the callers' objects have types of their own. */
+typedef uint32_t __attribute__((may_alias)) word_t;
+
+/* Non-zero if a is no multiple of 4. A shift, because ARMv6-M has no instruction that tests against a constant. */
+static inline uint32_t unaligned(uintptr_t a)
 {
-    while (n--)
-        *d++ = *s++;
+    return (uint32_t)a << 30;
+}
+
+/* A value that waits in one of r8 to r15. An overlapping memmove() needs a fifth register; GCC takes r4 and saves it at
+ * the entry, also for the calls that go another way, although r12 is as free as r0 to r3. */
+#ifdef __thumb__
+#define PUT_ASIDE(place, value)   __asm__("mov %0, %1" : "=h"(place) : "r"(value))
+#define TAKE_BACK(value, place)   __asm__("mov %0, %1" : "=r"(value) : "h"(place))
+#else
+#define PUT_ASIDE(place, value)   ((place) = (value))
+#define TAKE_BACK(value, place)   ((value) = (place))
+#endif
+
+/* From the last byte to the first: a base and a falling index need no register beyond the four that a function may use
+ * freely, so a short copy pays for no push and pop. Right for regions that do not overlap, and for d above s. Regions
+ * that lie differently inside their words go byte by byte: ARMv6-M cannot load across a word border.
+ * Changes here are measured by tests/emu/test_string.py. */
+static inline __attribute__((always_inline)) void copy_down(unsigned char *d, const unsigned char *s, size_t n)
+{
+    ptrdiff_t i;
+
+    if (n >= 4 && !unaligned((uintptr_t)d ^ (uintptr_t)s)) {
+        while (unaligned((uintptr_t)d + n)) {
+            n--;
+            d[n] = s[n];
+        }
+        while (n >= 4) {
+            n -= 4;
+            *(word_t *)(void *)(d + n) = *(const word_t *)(const void *)(s + n);
+        }
+    }
+    for (i = (ptrdiff_t)n; --i >= 0; )
+        d[i] = s[i];
 }
 
 void *memcpy(void *restrict d, const void *restrict s, size_t n)
 {
-    copy_up(d, s, n);
+    copy_down(d, s, n);
     return d;
 }
+KW_EXPORT(libc, memcpy);
 
 void *memmove(void *d, const void *s, size_t n)
 {
     unsigned char *p = d;
     const unsigned char *q = s;
+    ptrdiff_t i;
+    void *keep;
 
-    if (p <= q)
-        copy_up(p, q, n);
-    else
-        while (n--)
-            p[n] = q[n];
+    if ((uintptr_t)q - (uintptr_t)p >= n) {     /* s is below d, or they do not overlap */
+        copy_down(p, q, n);
+        return d;
+    }
+    PUT_ASIDE(keep, d);
+    if (n >= 4 && !unaligned((uintptr_t)p | (uintptr_t)q))
+        do {
+            *(word_t *)(void *)p = *(const word_t *)(const void *)q;
+            p += 4;
+            q += 4;
+            n -= 4;
+        } while (n >= 4);
+    for (i = (ptrdiff_t)n; --i >= 0; )
+        *p++ = *q++;
+    TAKE_BACK(d, keep);
     return d;
 }
+KW_EXPORT(libc, memmove);
 
 void *memset(void *d, int c, size_t n)
 {
     unsigned char *p = d;
+    ptrdiff_t i;
 
-    while (n--)
-        *p++ = (unsigned char)c;
+    if (n >= 4) {
+        while (unaligned((uintptr_t)p + n)) {
+            n--;
+            p[n] = (unsigned char)c;
+        }
+        c = (unsigned char)c;
+        c |= c << 8;
+        c |= (int)((uint32_t)c << 16);
+        while (n >= 4) {
+            n -= 4;
+            *(word_t *)(void *)(p + n) = (uint32_t)c;
+        }
+    }
+    for (i = (ptrdiff_t)n; --i >= 0; )
+        p[i] = (unsigned char)c;
     return d;
 }
+KW_EXPORT(libc, memset);
 
 int memcmp(const void *a, const void *b, size_t n)
 {
@@ -45,6 +113,7 @@ int memcmp(const void *a, const void *b, size_t n)
             return *p - *q;
     return 0;
 }
+KW_EXPORT(libc, memcmp);
 
 void *memchr(const void *s, int c, size_t n)
 {
@@ -64,6 +133,7 @@ size_t strlen(const char *s)
         p++;
     return (size_t)(p - s);
 }
+KW_EXPORT(libc, strlen);
 
 int strncmp(const char *a, const char *b, size_t n)
 {
@@ -75,11 +145,13 @@ int strncmp(const char *a, const char *b, size_t n)
     }
     return 0;
 }
+KW_EXPORT(libc, strncmp);
 
 int strcmp(const char *a, const char *b)
 {
     return strncmp(a, b, (size_t)-1);
 }
+KW_EXPORT(libc, strcmp);
 
 char *strcpy(char *restrict d, const char *restrict s)
 {

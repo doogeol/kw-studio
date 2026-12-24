@@ -7,7 +7,9 @@ foreach(file ${kw_files})
   set_tests_properties(tool.${name} PROPERTIES LABELS tool TIMEOUT 600 SKIP_RETURN_CODE 77)
 endforeach()
 # They configure and build copies of the tree with two jobs, once per generator: a few minutes each.
-set_tests_properties(tool.build_system tool.build_devicetree PROPERTIES TIMEOUT 1800 PROCESSORS 2)
+set_tests_properties(tool.build_system tool.build_devicetree tool.build_image_file tool.build_exports
+                     tool.kw_boards tool.kw_cli
+                     PROPERTIES TIMEOUT 1800 PROCESSORS 2)
 
 # Source rules on the real tree, all of them.
 add_test(NAME tool.sources COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwcheck.py sources ${KW_ROOT})

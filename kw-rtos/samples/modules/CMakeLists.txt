@@ -5,7 +5,7 @@ endif()
 set(names hello_drv counter_app shellcmd_drv)
 set(kwms)
 foreach(name IN LISTS names)
-  kw_add_module(${name} modhost ${name}.c)
+  kw_add_module_v1(${name} modhost ${name}.c)
   list(APPEND kwms ${CMAKE_CURRENT_BINARY_DIR}/${name}.kwm)
 endforeach()
 

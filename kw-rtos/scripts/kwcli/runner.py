@@ -1,0 +1,86 @@
+"""kw run, flash, debug and console: the command templates of a board (KW_RUNNER_* in board.cmake). Nothing here knows a
+probe or a terminal program; the one built-in runner is the simulator scripts/kwemu."""
+import glob
+import os
+import re
+import shlex
+import sys
+
+from . import boards
+from .run import Stop
+
+FILES = {'elf': '.elf', 'bin': '.bin', 'img': '.img', 'map': '.map'}
+BUILT_IN = 'kwemu'
+
+
+def image_folder(ctx, board, image):
+    """(name, directory) of a linked image of the board."""
+    tree = ctx.tree(board)
+    built = {os.path.basename(f)[:-4]: os.path.dirname(f)
+             for f in glob.glob(os.path.join(glob.escape(tree), 'images', '*', '*.elf'))}
+    if image is None and len(built) == 1:
+        image = next(iter(built))
+    if image in built:
+        return image, built[image]
+    if not built:
+        raise Stop(f'{ctx.path(tree)} holds no image, build it first: kw build {board}')
+    raise Stop((f'no image "{image}" in {ctx.path(tree)}' if image else f'name the image: {ctx.path(tree)} has several')
+               + f'. There are: {" ".join(sorted(built))}')
+
+
+def fill(ctx, template, board, name, folder, a):
+    """The words of a template with every {placeholder} replaced. The split comes first: a path may hold blanks."""
+    known = {key: os.path.join(folder, name + ending) for key, ending in FILES.items()}
+    known.update(dt=os.path.join(folder, 'gen', 'devicetree_generated.json'), image=name, board=board, build=ctx.tree(board),
+                 root=ctx.root, port=getattr(a, 'port', None), baud=str(getattr(a, 'baud', None) or 115200), python=sys.executable)
+
+    def value(m):
+        key = m.group(1)
+        if key not in known:
+            raise Stop(f'the runner uses {{{key}}}. There are: {" ".join("{" + k + "}" for k in known)}', 1)
+        if known[key] is None:
+            raise Stop('this runner needs --port DEVICE')
+        if key in (*FILES, 'dt') and not os.path.exists(known[key]):
+            raise Stop(f'{ctx.path(known[key])} is missing, build the image first: kw build {board} -t {name}')
+        return known[key]
+    try:
+        words = shlex.split(template)
+    except ValueError as e:
+        raise Stop(f'the runner "{template}" cannot be split into words: {e}', 1) from None
+    return [re.sub(r'\{([^{}]*)\}', value, word) for word in words]
+
+
+def command(ctx, kind, a):
+    """The command line of one runner of the board."""
+    board = boards.find(ctx, a.board)
+    if board.arch == 'sim':
+        raise Stop(f'board {board.name} is this computer: its programs are the host tests, see "kw help test"')
+    template, file, words = board.values.get('KW_RUNNER_' + kind, ('', '', 0))
+    if not template:
+        raise Stop(f'board {board.name} has no runner for this: set KW_RUNNER_{kind} in its board.cmake '
+                   '(doc/BUILD.md, "kw")')
+    if words > 1 or '${' in template:               # a CMake list or variable: what CMake makes of it is not known here
+        raise Stop(f'{file}: write KW_RUNNER_{kind} as one string in quotes, without ${{...}}', 1)
+    simulator = kind == 'RUN' and template == BUILT_IN
+    if simulator and not os.path.exists(os.path.join(ctx.root, 'scripts', 'kwemu', '__main__.py')):
+        raise Stop('run: not built yet: this tree has no scripts/kwemu/__main__.py (package P0b)')
+    name, folder = image_folder(ctx, board.name, a.image)
+    if simulator:
+        return ctx.python('kwemu', *fill(ctx, '{elf} --dt {dt}', board.name, name, folder, a))
+    return fill(ctx, template, board.name, name, folder, a)
+
+
+def run(ctx, a):
+    return ctx.run([*command(ctx, 'RUN', a), *a.rest], limit=a.timeout, terminal=True)
+
+
+def flash(ctx, a):
+    return ctx.run(command(ctx, 'FLASH', a), terminal=True, log=a.log)
+
+
+def debug(ctx, a):
+    return ctx.run(command(ctx, 'DEBUG', a), terminal=True, log=a.log)
+
+
+def console(ctx, a):
+    return ctx.run(command(ctx, 'CONSOLE', a), terminal=True, log=a.log)

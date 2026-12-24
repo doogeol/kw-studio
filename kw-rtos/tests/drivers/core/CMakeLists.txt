@@ -16,6 +16,19 @@ set(empty VARIANTS c01 SOURCES test_empty.c ${KW_TEST_STUB_KERNEL} COMPONENTS ar
 kw_add_host_test(drivers_empty ${empty} CONFIG KW_CFG_DRIVER_MODULES=1)
 kw_add_host_test(drivers_empty_builtin ${empty} CONFIG KW_CFG_DRIVER_MODULES=0)
 
+# What modules hold and leave behind, with drivers in modules and without. The test brings the cores of the classes that
+# keep callbacks (their real ones, or the stand-ins, are taken out of the object set), and "modules" of its own.
+set(holds VARIANTS c01 SOURCES ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc DTS full)
+set(dts ${CMAKE_CURRENT_SOURCE_DIR}/holds.overlay.dts)
+kw_add_host_test(drivers_holds ${holds} DT_OVERLAYS ${dts} ${CMAKE_CURRENT_SOURCE_DIR}/holds_mod.overlay.dts DT_MODULES hotmod
+                 CONFIG KW_CFG_DRIVER_MODULES=1)
+kw_add_host_test(drivers_holds_builtin ${holds} DT_OVERLAYS ${dts} CONFIG KW_CFG_DRIVER_MODULES=0)
+foreach(area drivers_holds drivers_holds_builtin)
+  get_target_property(files host_${area}_c01.normal SOURCES)
+  list(FILTER files EXCLUDE REGEX "/drivers/(timer|serial|i2c|dma)/[^/]*$")
+  set_property(TARGET host_${area}_c01.normal PROPERTY SOURCES ${files})
+endforeach()
+
 # The driver core used by several host threads at once. The test brings the kernel calls itself.
 set(core ${KW_ROOT}/drivers/core/kw_device.c)
 set(race VARIANTS c02

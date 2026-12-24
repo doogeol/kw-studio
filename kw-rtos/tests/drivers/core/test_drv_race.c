@@ -3,10 +3,10 @@
  * interrupts of the simulated bus. What must hold whatever the threads do:
  *
  *   sequences   two of them at once: one gets KW_EBUSY, and the core is not left "busy" for ever
- *   module      a driver comes and goes while its device is opened, referenced and interrupts: after
- *               kw_driver_unregister_range() has returned KW_OK nothing calls into it any more
- *   power       operations and open files against suspend, resume, load and unload: no operation finds the device
- *               without power, no handler runs for a device that is suspended or gone, a file can always be closed
+ *   module      a driver comes and goes while its device is referenced, called and interrupts: after
+ *               kw_driver_unregister_range() has returned KW_OK nothing calls into it any more, and nothing reads its table
+ *   power       operations and references against suspend, resume, load and unload: no operation finds the device
+ *               without power, no handler runs for a device that is suspended or gone, a reference can always be given back
  *   provider    a device and the device that it needs, whose drivers come and go independently: the provider is there
  *               from the consumer's probe() to the end of its remove()
  *
@@ -71,6 +71,8 @@ int kw_thread_notify_wait(uint32_t mask, uint32_t timeout, uint32_t *out)
 void kw_mutex_init(kw_mutex_t *m) { m->lock.locked = 0; }
 int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout) { (void)timeout; (void)kw_spin_lock(&m->lock); return KW_OK; }
 int kw_mutex_unlock(kw_mutex_t *m) { kw_spin_unlock(&m->lock, 0); return KW_OK; }
+const void *kw_mod_base(const void *addr);
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
 
 /* ---- the interrupt core --------------------------------------------------------------------------------- */
 /* The device never stops asking for service: its line is latched again before every look. The simulated controller
@@ -126,7 +128,7 @@ static void test_sequences(void)
 }
 
 /* ---- 2: a module comes and goes while its device is used ----------------------------------------------------- */
-static struct kw_driver image;          /* the driver object of the "module": overwritten after every unload */
+static struct { struct kw_driver drv; struct kw_test_ops api; } image;   /* of the "module": overwritten after every unload */
 static int loaded;                      /* 1 from before the load until the unload has returned */
 static int bad_calls, isr_calls;
 
@@ -140,35 +142,29 @@ static int in_module(void)
         count(&bad_calls);
     return KW_OK;
 }
-static int mod_open(struct kw_ofile *f) { (void)f; return in_module(); }
-static int mod_read(struct kw_ofile *f, void *buf, uint32_t len) { (void)f; (void)buf; (void)in_module(); return (int)len; }
+static int mod_probe(const struct kw_device *dev) { (void)dev; return in_module(); }
+static int mod_get(const struct kw_device *dev, void *buf, uint32_t words) { (void)dev; (void)buf; (void)words; return in_module(); }
 static int mod_isr(const struct kw_device *dev) { (void)dev; count(&isr_calls); (void)in_module(); return 1; }
 static int mod_run(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_us)
 {
     (void)dev; (void)ctrl; (void)timeout_us;
     return in_module();
 }
-static const struct kw_test_ops mod_ops = { mod_run };
 
-/* An open file, or a reference around a class call; now and then nobody uses the device, so that the module can go. */
+/* A reference around one class call or around two; now and then nobody uses the device, so that the module can go. */
 static void *module_user(void *arg)
 {
-    struct kw_ofile f;
     int *used = arg, r;
-    char b[4];
+    uint32_t w;
 
     while (get(&go)) {
-        if (*used & 1) {
-            r = kw_dev_get(&kw_dev_dyn0);
-            if (r == KW_OK) {
-                if (kw_test_run(&kw_dev_dyn0, 0, 0) != KW_OK)
-                    count(&bad_calls);
-                kw_dev_put(&kw_dev_dyn0);
-            }
-        } else {
-            r = kw_dev_open(&kw_dev_dyn0, &f, 0);
-            if (r == KW_OK && (kw_dev_read(&f, b, 4) != 4 || kw_dev_close(&f) != KW_OK))
+        r = kw_dev_get(&kw_dev_dyn0);
+        if (r == KW_OK) {
+            if (kw_test_run(&kw_dev_dyn0, 0, 0) != KW_OK)
                 count(&bad_calls);
+            if (!(*used & 1) && kw_test_get(&kw_dev_dyn0, &w, 1) != KW_OK)
+                count(&bad_calls);
+            kw_dev_put(&kw_dev_dyn0);
         }
         if (r == KW_OK && (++*used & 3) == 0)
             usleep(20);
@@ -192,10 +188,10 @@ static void test_module(void)
     for (i = 0; i < 3; i++)
         CHECK(pthread_create(&t[i], NULL, module_user, &used[i]) == 0);
     for (i = 0; i < LOADS && r == KW_OK; i++) {
-        image = (struct kw_driver){ .init = kw_drv_init_ok, .open = mod_open, .close = mod_open, .read = mod_read,
-            .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup, .isr = mod_isr, .class_ops = &mod_ops };
+        image.api = (struct kw_test_ops){ .run = mod_run, .get = mod_get };
+        image.drv = (struct kw_driver){ .isr = mod_isr, .probe = mod_probe, .api = &image.api };
         set(&loaded, 1);
-        if ((r = kw_driver_register(&image, KW_DT_COMPAT_RTMOD)) != KW_OK)
+        if ((r = kw_driver_register(&image.drv, KW_DT_COMPAT_RTMOD)) != KW_OK)
             break;
         loads++;
         sched_yield();
@@ -217,11 +213,12 @@ static void test_module(void)
     CHECK(r == KW_OK && loads == LOADS && bad_calls == 0);
     CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_dyn0.state->refs == 0);
     CHECK(kw_dev_dyn0.state->flags == 0 && kw_dev_dyn0.drv == NULL);
+    CHECK(kw_dev_dyn0.api == kw_api_none && kw_test_run(&kw_dev_dyn0, 0, 0) == KW_ENODEV);
     CHECK(busy > 0 && used[0] + used[1] + used[2] > 100 && isr_calls > 100);    /* else the run has shown nothing */
     CHECK(kw_irq_spurious == 0);        /* no interrupt came for a device without a driver */
 }
 
-/* ---- 3: operations and files against suspend, resume, load and unload --------------------------------------- */
+/* ---- 3: operations and references against suspend, resume, load and unload ----------------------------------- */
 static kw_drv_mutex_t hw_lock;
 static int hw_on;                       /* the device has power: written by the callbacks, read by operations */
 static int no_power, stray_irqs, ops_done, wrong_result;
@@ -261,13 +258,6 @@ static int pw_run(const struct kw_device *dev, uint32_t ctrl, uint32_t timeout_u
     kw_drv_mutex_unlock(&hw_lock);
     return r;
 }
-static int pw_read(struct kw_ofile *f, void *buf, uint32_t len)
-{
-    int r = pw_run(f->dev, 0, 0);
-
-    (void)buf;
-    return r < 0 ? r : (int)len;
-}
 /* The lines are on from the end of probe() or resume() to the end of suspend() or the start of remove(). */
 static int pw_isr(const struct kw_device *dev)
 {
@@ -277,31 +267,27 @@ static int pw_isr(const struct kw_device *dev)
         count(&stray_irqs);
     return 1;
 }
-static const struct kw_test_ops pw_ops = { pw_run };
+static const struct kw_test_ops pw_ops = { .run = pw_run };
 static const struct kw_driver pw_drv = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = pw_read, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = pw_up, .remove = pw_remove, .suspend = pw_suspend, .resume = pw_up, .isr = pw_isr, .class_ops = &pw_ops,
+    .isr = pw_isr, .probe = pw_up, .remove = pw_remove, .suspend = pw_suspend, .resume = pw_up, .api = &pw_ops,
 };
 
-/* Keeps a file open for a few reads: the device may be suspended, resumed or closed in any state meanwhile. */
-static void *file_user(void *arg)
+/* Holds a reference for a few operations: the device may be suspended and resumed meanwhile, and the reference is given
+ * back in any state. */
+static void *holder(void *arg)
 {
-    struct kw_ofile f;
     int *used = arg, i, r;
-    char b[4];
 
     while (get(&go)) {
-        r = kw_dev_open(&kw_dev_dyn0, &f, 0);
+        r = kw_dev_get(&kw_dev_dyn0);
         if (r == KW_OK) {
             for (i = 0; i < 3; i++) {
-                r = kw_dev_read(&f, b, 4);
-                if (r != 4 && r != KW_ENODEV)
+                r = kw_test_run(&kw_dev_dyn0, 0, 0);
+                if (r != KW_OK && r != KW_ENODEV)
                     count(&wrong_result);
                 sched_yield();
             }
-            if (kw_dev_close(&f) != KW_OK)
-                count(&wrong_result);
+            kw_dev_put(&kw_dev_dyn0);
             if ((++*used & 3) == 0)
                 usleep(20);
         } else if (r != KW_ENODEV) {
@@ -341,7 +327,7 @@ static void test_power(void)
     set(&irq_stop, 0);
     CHECK(pthread_create(&irq, NULL, interrupt_core, &line) == 0);
     for (i = 0; i < 2; i++)
-        CHECK(pthread_create(&t[i], NULL, file_user, &used[i]) == 0);
+        CHECK(pthread_create(&t[i], NULL, holder, &used[i]) == 0);
     CHECK(pthread_create(&t[2], NULL, loader, &loads) == 0);
     for (i = 0; i < ROUNDS; i++) {
         r = kw_pm_suspend();
@@ -359,7 +345,7 @@ static void test_power(void)
         pthread_join(t[i], NULL);
     set(&irq_stop, 1);
     pthread_join(irq, NULL);
-    printf("power: %d rounds, %d refused, %d loads, %d files, %d operations\n", suspended, busy, loads, used[0] + used[1],
+    printf("power: %d rounds, %d refused, %d loads, %d references, %d operations\n", suspended, busy, loads, used[0] + used[1],
            ops_done);
     CHECK(failed == 0 && wrong_result == 0 && no_power == 0 && stray_irqs == 0);
     CHECK(suspended > ROUNDS / 10 && loads > 10 && used[0] + used[1] > 100 && ops_done > 100);
@@ -388,11 +374,8 @@ static void need_provider(const struct kw_device *dev)
 }
 static int co_probe(const struct kw_device *dev) { need_provider(dev); return KW_OK; }
 static void co_remove(const struct kw_device *dev) { need_provider(dev); consumers++; }
-static const struct kw_driver co_drv = {
-    .init = kw_drv_init_ok, .open = kw_drv_open_ok, .close = kw_drv_open_ok,
-    .read = kw_drv_read_nosup, .write = kw_drv_write_nosup, .ioctl = kw_drv_ioctl_nosup,
-    .probe = co_probe, .remove = co_remove,
-};
+static int co_isr(const struct kw_device *dev) { (void)dev; return 0; }    /* its device has a line, so it needs one */
+static const struct kw_driver co_drv = { .isr = co_isr, .probe = co_probe, .remove = co_remove };
 
 struct load { const struct kw_driver *drv; uint32_t compat; int loads, refused, wrong; };
 static void *load_and_unload(void *arg)

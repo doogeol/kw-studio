@@ -13,7 +13,7 @@ int kw_fs_load_module(kw_fs_t *fs, const char *path, void *arg)
     uint8_t buf[64];
     int r, n = 0;
 
-    r = kw_fs_open(fs, &file, path, KW_O_RDONLY);
+    r = kw_fs_open(fs, &file, path, KW_FS_O_RDONLY);
     if (r == KW_OK) {
         kw_mod_load_begin(&ld);
         while ((n = kw_fs_read(&file, buf, sizeof(buf))) > 0)
@@ -30,7 +30,7 @@ int kw_fs_load_module(kw_fs_t *fs, const char *path, void *arg)
 int kw_fs_load_modules(kw_fs_t *fs, const char *dir)
 {
     kw_dir_t d;
-    kw_dirent_t e;
+    kw_fs_dirent_t e;
     char path[2 * LFS_NAME_MAX + 4];
     int loaded = 0, r = kw_fs_opendir(fs, &d, dir);
 
@@ -90,7 +90,7 @@ static int done(kw_shell_t *sh, int r)
 static int cmd_ls(kw_shell_t *sh, int argc, char **argv)
 {
     kw_dir_t d;
-    kw_dirent_t e;
+    kw_fs_dirent_t e;
     int r = kw_fs_opendir(sh_fs, &d, argc > 1 ? argv[1] : "/");
 
     if (r)
@@ -115,7 +115,7 @@ static int cmd_cat(kw_shell_t *sh, int argc, char **argv)
         kw_shell_puts(sh, "usage: cat <file>\n");
         return KW_EINVAL;
     }
-    r = kw_fs_open(sh_fs, &f, argv[1], KW_O_RDONLY);
+    r = kw_fs_open(sh_fs, &f, argv[1], KW_FS_O_RDONLY);
     if (r)
         return fail(sh, r);
     while ((n = kw_fs_read(&f, buf, sizeof(buf))) > 0)
@@ -206,7 +206,7 @@ static int cmd_put(kw_shell_t *sh, int argc, char **argv)
     }
     if (put_busy)
         return fail(sh, KW_EBUSY);
-    r = kw_fs_open(sh_fs, &put_file, argv[1], KW_O_WRONLY | KW_O_CREAT | KW_O_TRUNC);
+    r = kw_fs_open(sh_fs, &put_file, argv[1], KW_FS_O_WRONLY | KW_FS_O_CREAT | KW_FS_O_TRUNC);
     if (r)
         return fail(sh, r);
     put_busy = 1;

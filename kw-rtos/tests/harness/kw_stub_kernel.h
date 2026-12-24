@@ -4,7 +4,8 @@
  * It defines, with the prototypes and types of kw/kw.h, exactly the kernel calls that drivers and the driver core may use:
  * kw_irq_lock, kw_irq_unlock, kw_spin_lock, kw_spin_unlock, kw_is_in_isr, kw_cores_online, kw_core_id, kw_thread_self,
  * kw_tick_get, kw_thread_sleep, kw_mutex_init, kw_mutex_lock, kw_mutex_unlock, kw_thread_notify, kw_thread_notify_wait.
- * A driver that needs another one does not link.
+ * A driver that needs another one does not link. With KW_CFG_MODULES also the one call of the module loader that the driver
+ * core makes, kw_mod_base().
  *
  * There is ONE host thread and the virtual time of the simulated bus. A thread that "blocks" lets virtual time pass, tick
  * by tick, until it is woken or its time is up. Interrupts of the bus are taken at every unmask, register access and step
@@ -15,6 +16,11 @@
 #define KW_STUB_KERNEL_H
 
 #include <stdint.h>
+
+/* The module loader as the driver core sees it: kw_mod_base() returns `lo` for an address in [lo, hi) of module n (0 or 1),
+ * and NULL for every other one, so for all code of a test that names no module. hi == NULL: the module is gone. `lo` is a
+ * multiple of 4. kw_stub_reset() does not change it. */
+void kw_stub_module(uint32_t n, const void *lo, const void *hi);
 
 /* Boot context: the scheduler does not run, no interrupt is taken, nothing is notified. Connects the stand-in to the bus:
  * call it after kw_sim_bus_reset(). */
