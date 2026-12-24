@@ -218,6 +218,7 @@ static void second_start(void (*fn)(void *), uint8_t prio)
     CHECK(kw_thread_create((kw_thread_t *)(void *)b, "second", fn, NULL, b + 512, 2048, prio, KW_AFFINITY_ANY) == KW_OK);
 }
 #define SECOND_WORDS 1024u                              /* .bss for it */
+#define PROBE_TICKS  (KW_MS(KW_CFG_MOD_KILL_WAIT_MS) + 100u)
 
 static void counter(void *arg)
 {
@@ -367,6 +368,32 @@ static int d_driver(void)
     return kw_driver_register(d, KW_DT_COMPAT_MODDEV);
 }
 static void d_driver_exit(void) { note('x'); }
+
+/* A program whose second thread registers a driver with a probe() that sleeps, longer than an unload waits. */
+static int slow_probe(const struct kw_device *dev) { (void)dev; note('p'); (void)kw_thread_sleep(PROBE_TICKS); note('P'); return KW_OK; }
+static void registers(void *arg)
+{
+    struct kw_driver *d = (struct kw_driver *)(void *)((uint8_t *)own() + 3000);
+
+    (void)arg;
+    d->probe = slow_probe;
+    d->remove = dev_remove;
+    (void)kw_driver_register(d, KW_DT_COMPAT_MODDEV);
+    for (;;)
+        (void)kw_thread_sleep(10);
+}
+static int a_register(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    second_start(registers, 11);
+    AWAIT(kw_dev_state(&kw_dev_mdev) == KW_DEV_STARTING);
+    return 0;
+}
+
+/* Its second thread ends with a code of its own after main() has returned 5. */
+static void ends_with_77(void *arg) { (void)arg; (void)kw_thread_sleep(5); COUNT(late); kw_mod_exit(77); }
+static int a_code(int argc, char **argv) { (void)argc; (void)argv; second_start(ends_with_77, 11); return 5; }
 static int d_driver_fails(void) { CHECK(d_driver() == KW_OK && kw_dev_get(&kw_dev_mdev) == KW_OK); return -5; }
 
 /* A program that leaves a file and a directory open, both objects in its memory. */
@@ -386,7 +413,8 @@ static int a_files(int argc, char **argv)
 enum {
     D_OK, D_EXIT, D_ERROR, D_POSITIVE, D_SLOW, D_SELF, D_SELF_EXIT, D_TIMER, D_WORK, D_POLL, D_POLL_EXIT, D_QUEUE, D_FILL,
     D_COMMAND, D_COMMAND_FAILS, D_DRIVER, D_DRIVER_EXIT, D_DRIVER_FAILS,
-    A_ARGS, A_THREAD_EXIT, A_EXIT9, A_SLEEP, A_SELF, A_SECOND, A_HOLDER, A_REAPER, A_FILES, FUNCTIONS
+    A_ARGS, A_THREAD_EXIT, A_EXIT9, A_SLEEP, A_SELF, A_SECOND, A_HOLDER, A_REAPER, A_FILES, A_REGISTER, A_CODE,
+    FUNCTIONS
 };
 #define FN(f) (uintptr_t)(f)
 uintptr_t kw_mod_host_fn(uint32_t index);
@@ -400,6 +428,7 @@ uintptr_t kw_mod_host_fn(uint32_t index)
         [D_DRIVER_EXIT] = FN(d_driver_exit), [D_DRIVER_FAILS] = FN(d_driver_fails), [A_ARGS] = FN(a_args),
         [A_THREAD_EXIT] = FN(a_thread_exit), [A_EXIT9] = FN(a_exit9), [A_SLEEP] = FN(a_sleep), [A_SELF] = FN(a_self),
         [A_SECOND] = FN(a_second), [A_HOLDER] = FN(a_holder), [A_REAPER] = FN(a_reaper), [A_FILES] = FN(a_files),
+        [A_REGISTER] = FN(a_register), [A_CODE] = FN(a_code),
     };
 
     return code[index];
@@ -681,6 +710,34 @@ static void test_programs(void)
     count = GET(runs);
     (void)kw_thread_sleep(10);
     CHECK(count > 0 && GET(runs) == count);
+
+    /* the exit code is that of the main thread, whenever and however another one ends */
+    PUT(late, 0);
+    n = make(f1, "app", KW_MOD_APP, A_CODE, -1, SECOND_WORDS);
+    CHECK(load_file1(n) == KW_OK);
+    AWAIT(GET(late) == 1);
+    (void)kw_thread_sleep(10);
+    CHECK(kw_mod_wait("app", &code, 2000) == KW_OK && code == 5);
+    ALL_FREE();
+}
+
+/* A load takes memory and releases nothing; kw_mod_reap() before it makes room. */
+static void test_reaping(void)
+{
+    uint32_t n, n2 = make(f2, "drv", KW_MOD_DRIVER, D_OK, D_EXIT, 3000);
+
+    n = make(f1, "app", KW_MOD_APP, A_ARGS, -1, (free0 - 24000u) / 4u);
+    CHECK(load(f1, n, KW_MOD_COMMIT | KW_MOD_DETACH, 64, NULL) == KW_OK);
+    AWAIT(state("app", NULL) == KW_MOD_STATE_EXITED);
+    CHECK(kw_mod_free_bytes() < 12000u);
+    CHECK(load(f2, n2, KW_MOD_COMMIT, 64, NULL) == KW_ENOMEM && state("app", NULL) == KW_MOD_STATE_EXITED);
+    kw_mod_reap();
+    CHECK(!state("app", NULL) && load(f2, n2, KW_MOD_COMMIT, 64, NULL) == KW_OK && kw_mod_unload("drv") == KW_OK);
+    ALL_FREE();
+    CHECK(load(f1, n, KW_MOD_COMMIT | KW_MOD_DETACH, 64, NULL) == KW_OK);
+    AWAIT(state("app", NULL) == KW_MOD_STATE_EXITED);
+    CHECK(kw_mod_load(f2, n2, 0, NULL) == KW_OK && !state("app", NULL) && kw_mod_unload("drv") == KW_OK);
+    ALL_FREE();
 }
 
 static int waited, wait_code;
@@ -808,6 +865,26 @@ static void test_driver_core(void)
     kw_dev_put(&kw_dev_mdev);
     kw_mod_reap();
     CHECK(!state("bad", NULL) && strcmp(order, "pr") == 0 && kw_dev_mdev.drv == NULL);
+    ALL_FREE();
+}
+
+/* The program ends while a thread of it is inside a sequence of the driver core. The thread goes when the sequence is
+ * over: the core stays usable, and the module can go. */
+static void test_sequence_of_a_module(void)
+{
+    uint32_t n = make(f1, "seq", KW_MOD_APP, A_REGISTER, -1, SECOND_WORDS);
+
+    memset(order, 0, sizeof(order));
+    CHECK(load(f1, n, KW_MOD_COMMIT | KW_MOD_DETACH, 64, NULL) == KW_OK);
+    AWAIT(state("seq", NULL) == KW_MOD_STATE_EXITED);
+    kw_mod_reap();
+    CHECK(state("seq", NULL) == KW_MOD_STATE_STUCK && strcmp(order, "p") == 0 && kw_pm_resume() == KW_EBUSY);
+    AWAIT((kw_mod_reap(), !state("seq", NULL)));
+    CHECK(strcmp(order, "pPr") == 0 && kw_dev_state(&kw_dev_mdev) == KW_DEV_UNBOUND);
+    ALL_FREE();
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);
+    n = make(f1, "drv", KW_MOD_DRIVER, D_DRIVER, D_DRIVER_EXIT, 64);
+    CHECK(load_file1(n) == KW_OK && kw_dev_is_ready(&kw_dev_mdev) && kw_mod_unload("drv") == KW_OK);
     ALL_FREE();
 }
 
@@ -1054,6 +1131,22 @@ static uint32_t commands(const char *name)
     return n;
 }
 
+/* A command whose node lies in memory of the firmware and whose handler lies in the module goes with it, too. */
+static void test_command_outside_the_block(void)
+{
+    static kw_shell_cmd_t cmd = { "outside", "h", NULL, NULL }, stays = { "stays", "h", cmd_fn, NULL };
+    uint32_t n = make(f1, "drv", KW_MOD_DRIVER, D_OK, D_EXIT, 0);
+    kw_mod_status_t s;
+
+    CHECK(load_file1(n) == KW_OK && state("drv", &s) == KW_MOD_STATE_LIVE);
+    cmd.fn = (kw_shell_fn)(uintptr_t)s.base;
+    CHECK(kw_shell_register(&stays) == KW_OK && kw_shell_register(&cmd) == KW_OK);
+    CHECK(sh("help") == KW_OK && commands("outside") == 1 && commands("stays") == 1);
+    CHECK(kw_mod_unload("drv") == KW_OK);
+    CHECK(sh("help") == KW_OK && commands("outside") == 0 && commands("stays") == 1);
+    ALL_FREE();
+}
+
 static void test_shell_init(void)
 {
     CHECK(kw_mod_shell_init(NULL) == KW_OK && kw_mod_shell_init(NULL) == KW_OK);
@@ -1180,6 +1273,51 @@ static void test_module_files(void)
     TYPE(&shell, "\r");
     CHECK(strcmp(seen, "bg|q|") == 0 && !state("bg", NULL));
     ALL_FREE();
+}
+
+/* Read number `reads_left` of the device below the file system fails, or it works and the file system is gone behind it. */
+static uint32_t reads_left;
+static int fs_goes;
+static kw_fs_t bad_fs;
+static int flaky_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
+{
+    if (reads_left == 0u) {
+        if (!fs_goes)
+            return KW_EIO;
+        bad_fs.mounted = 0;
+    }
+    reads_left--;
+    return disk.dev.read(ctx, block, off, buf, size);
+}
+
+/* A file that cannot be read to its end is not started, not even when every byte of it has arrived. */
+static void test_read_error(void)
+{
+    kw_blockdev_t flaky = disk.dev;
+    uint32_t n = make(f1, "fdrv", KW_MOD_DRIVER, D_OK, D_EXIT, 0), i, errors;
+    int in0, r;
+
+    flaky.read = flaky_read;
+    CHECK(kw_fs_write_file(&fs, "/flaky.kwm", f1, n) >= 0);
+    for (fs_goes = 0; fs_goes < 2; fs_goes++) {
+        for (i = errors = 0, r = KW_EIO; i < 100u && r != KW_OK; i++) {
+            reads_left = 0xFFFFFFFFu;
+            CHECK(kw_fs_mount(&bad_fs, &flaky, 0) == KW_OK);
+            reads_left = i;
+            in0 = inits;
+            r = kw_fs_load_module(&bad_fs, "/flaky.kwm", KW_MOD_COMMIT, 0, NULL, NULL);
+            if (r != KW_OK) {
+                errors++;
+                CHECK(inits == in0 && !state("fdrv", NULL) && kw_mod_free_bytes() == free0);
+                if (fs_goes)
+                    bad_fs.files = NULL;                /* the file was on the stack of the loader */
+            }
+            bad_fs.mounted = 1;
+            CHECK(kw_fs_unmount(&bad_fs) == KW_OK);
+        }
+        CHECK(r == KW_OK && errors > 0u && kw_mod_unload("fdrv") == KW_OK);
+        ALL_FREE();
+    }
 }
 
 /* A file and a directory that a program has left open are closed before its memory is used again. */
@@ -1318,10 +1456,12 @@ KW_TESTS_BEGIN
     KW_TEST(test_header_fields)
     KW_TEST(test_drivers)
     KW_TEST(test_programs)
+    KW_TEST(test_reaping)
     KW_TEST(test_waiting)
     KW_TEST(test_pins)
     KW_TEST(test_leftovers)
     KW_TEST(test_driver_core)
+    KW_TEST(test_sequence_of_a_module)
     KW_TEST(test_work_running)
     KW_TEST(test_work_handed_over)
     KW_TEST(test_work_rearms)
@@ -1329,10 +1469,12 @@ KW_TESTS_BEGIN
     KW_TEST(test_stuck)
     KW_TEST(test_reaper_inside)
     KW_TEST(test_shell_commands_of_modules)
+    KW_TEST(test_command_outside_the_block)
     KW_TEST(test_shell_threads)
     KW_TEST(test_shell_init)
     KW_TEST(test_insmod)
     KW_TEST(test_module_files)
+    KW_TEST(test_read_error)
     KW_TEST(test_open_files)
     KW_TEST(test_two_loads)
     KW_TEST(test_stress)

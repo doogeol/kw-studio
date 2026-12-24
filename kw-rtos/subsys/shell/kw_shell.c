@@ -17,6 +17,7 @@ static kw_shell_cmd_t *extra_cmds;
 static kw_spinlock_t cmd_lock;
 
 KW_EXPORT_HEADER(shell, "kw/kw_shell.h");
+KW_EXPORT_RULE(shell, "const " KW_EXPORT_CODES);
 KW_EXPORT_RULE(shell, "opaque kw_shell");       /* its size follows the options of the shell */
 
 /* ---- output ------------------------------------------------------------ */

@@ -8,6 +8,9 @@ _Static_assert(sizeof(struct kw_spi_ops) <= KW_API_NONE_OPS * sizeof(void *),
                "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
 
 KW_EXPORT_HEADER(spi, "kw/drivers/spi.h");
+KW_EXPORT_RULE(spi, "const " KW_EXPORT_CODES
+               " KW_SPI_CPHA KW_SPI_CPOL KW_SPI_MODE_0 KW_SPI_MODE_3 KW_SPI_CS_HIGH KW_SPI_LSB_FIRST KW_SPI_MEM_ADDR_2 "
+               "KW_SPI_MEM_ADDR_4 KW_SPI_MEM_DATA_2 KW_SPI_MEM_DATA_4 KW_SPI_MEM_LINES KW_SPI_MEM_OUT KW_SPI_MEM_CHECK");
 
 /* ---- the lock ------------------------------------------------------------------------------------- */
 void kw_spi_bus_init(const struct kw_device *dev)
@@ -93,7 +96,7 @@ KW_EXPORT(spi, kw_spi_transfer_held);
 static int spi_mem_is_bad(const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
 {
     return cfg == NULL || cfg->hz == 0u || op == NULL || op->addr_len > 4u ||
-           (op->len != 0u && op->data.in == NULL && (op->flags & KW_SPI_MEM_CHECK) == 0u);
+           (op->len != 0u && op->data == NULL && (op->flags & KW_SPI_MEM_CHECK) == 0u);
 }
 
 /* A memory command as a transfer: opcode, address and one FFh per 8 dummy clocks go into a header on the stack. */
@@ -114,9 +117,9 @@ static int spi_mem_as_transfer(const struct kw_device *bus, const struct kw_spi_
     bufs[0].tx = hdr;
     bufs[0].len = n;
     if ((op->flags & KW_SPI_MEM_OUT) != 0u)
-        bufs[1].tx = op->data.out;
+        bufs[1].tx = op->data;
     else
-        bufs[1].rx = op->data.in;
+        bufs[1].rx = op->data;
     bufs[1].len = op->len;
     return kw_spi_ctlr_transfer(bus, cfg, bufs, op->len != 0u ? 2u : 1u);
 }
@@ -157,6 +160,9 @@ int kw_spi_driver_register(const struct kw_driver *drv, uint32_t compat)
     return kw_driver_register(drv, compat);
 }
 KW_EXPORT_HEADER(spi_drv, "kw/drivers/spi.h");
+KW_EXPORT_RULE(spi_drv, "const " KW_EXPORT_CODES
+               " KW_SPI_CPHA KW_SPI_CPOL KW_SPI_MODE_0 KW_SPI_MODE_3 KW_SPI_CS_HIGH KW_SPI_LSB_FIRST KW_SPI_MEM_ADDR_2 "
+               "KW_SPI_MEM_ADDR_4 KW_SPI_MEM_DATA_2 KW_SPI_MEM_DATA_4 KW_SPI_MEM_LINES KW_SPI_MEM_OUT KW_SPI_MEM_CHECK");
 KW_EXPORT_ATTR(spi_drv, kw_spi_driver_register, kw_spi_driver_register, "uses=kw_driver,kw_spi_ops,kw_spi_bus");
 KW_EXPORT(spi_drv, kw_spi_bus_init);
 KW_EXPORT(spi_drv, kw_spi_bus_lock);

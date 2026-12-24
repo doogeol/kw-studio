@@ -172,7 +172,7 @@ static int step, other_at, suspended_at, locked;
 
 static void other(void *arg)
 {
-    const struct kw_spi_mem_op op = { .opcode = 0x9F, .data.in = arg, .len = 3u };
+    const struct kw_spi_mem_op op = { .opcode = 0x9F, .data = arg, .len = 3u };
 
     sleep_until(&locked, 1);
     CHECK(kw_spi_mem(&kw_dev_spi0, &conf, &op) == KW_OK);

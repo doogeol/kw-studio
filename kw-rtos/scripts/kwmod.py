@@ -31,6 +31,7 @@ ABI = 2                         # KW_MOD_ABI
 TAGALG = 1                      # version of the tag text below; 0 = no digests
 CRC_GOOD = 0x2144DF1C           # CRC-32 of a file that ends with its own CRC-32
 MAX_IMAGE, MAX_BSS = 0x20000, 0x3FFFC
+PRIO_DEFAULT = 0xFF             # KW_MOD_PRIO_DEFAULT: the firmware chooses
 HEADER = struct.Struct("<2sBBHHHHHHHBBHBB")
 INFO = struct.Struct("<16sIHHIIII")                     # kw_mod_info_t
 VENEERS_PER_TAIL = 250
@@ -107,10 +108,11 @@ class Keys:
 
     def __init__(self, path):
         lines = read_text(path).splitlines()
-        head = re.fullmatch(r"kwkeys 1 cpu=(\S+) tagalg=(\d+)", lines[0] if lines else "")
+        head = re.fullmatch(r"kwkeys 1 cpu=(\S+) tagalg=(\d+)(?: prios=(\d+))?", lines[0] if lines else "")
         if not head:
             raise Fail(f"{path}: not a key file of version 1")
         self.path, self.cpu, self.tagalg, self.names = path, head[1], int(head[2]), {}
+        self.prios = int(head[3]) if head[3] else 256       # priority levels of the firmware; 256: the file does not say
         for n, line in enumerate(lines[1:], 2):
             line = line.split("#")[0].strip()
             f = re.fullmatch(r"([0-9a-f]{8}) (func|data) ([A-Za-z_]\w*)(?: v=(\d+))?", line, re.ASCII)
@@ -122,6 +124,12 @@ class Keys:
     def need_cpu(self, cpu):
         if self.cpu != cpu:
             raise Fail(f"{self.path}: made for CPU kind {self.cpu}, not {cpu}")
+
+    def bad_prio(self, mtype, prio):
+        """Why the loader of this firmware refuses a program with this priority, or None."""
+        if mtype == 2 and self.prios <= prio < PRIO_DEFAULT:
+            return f"priority {prio}: the firmware has 0 to {self.prios - 1}"
+        return None
 
 
 def compare_keys(old, new):
@@ -222,6 +230,7 @@ class Dump:
         self.types, self.funcs, self.vars, self.sizes, self.consts = {}, {}, {}, {}, {}
         self.opaque, self.blind, self.blind_seen, self.trees = set(opaque), set(blind), set(), {}
         self.nofollow, self.links, self.found, self.unsaid = set(nofollow), {}, set(), set()
+        self.shown = set()                          # structures whose layout is in the text of the export at work
         for line in text.splitlines():
             m = re.match(r'(// )?func _(\w+) (\(.*?)(?: __asm__\("(\w+)"\))?$', line)
             if m and m[1]:
@@ -339,6 +348,7 @@ class Dump:
             self.blind_seen.add(name)
         tree = self.parse(self.types[name])
         if tree[0] == "struct":
+            self.shown.add(name)
             return f"{name}{self.canon(tree, False, stack + (name,))}#{self.sizes.get(name, '?')}"
         return self.canon(tree, direct, stack + (name,))
 
@@ -353,13 +363,13 @@ class Dump:
                            f"GCC cannot describe a type in the declaration of {e.name} (a struct with an "
                            "alignment attribute, or a typedef of a function type): change the type"
                            if e.name in self.unsaid else f"no included header declares {e.name}")
-            self.found = set()
+            self.found, self.shown = set(), set()
             text = self.canon(self.parse(table[e.name]), e.kind == "func")
             for u in e.uses:
                 if u not in self.types:
                     raise Fail(f"no included header defines the type {u}")
                 text += ";" + self.canon(("named", u), True)
-            for name in self.found - {self.resolve(("named", u))[0] for u in e.uses}:
+            for name in self.found - self.shown:    # the type of a pointer may be laid open elsewhere in the text
                 self.links.setdefault(name, e.name)
         except Fail as x:
             raise Fail(f"{e.where}: {x}; or mark the export nodecl") from None
@@ -509,6 +519,7 @@ def probe(man, args, cflags, base):
         for i, c in enumerate(consts):
             lines += [at(c), f"    kwabi_c{i} = ({c}),"]
         lines += ["};"]
+    lines += ["#ifdef KW_CFG_PRIO_LEVELS", "enum { kwabi_cprios = (KW_CFG_PRIO_LEVELS) };", "#endif"]
     write_if_changed(base + ".c", "\n".join(lines) + "\n")
     cc = [args.cc, *cflags, "-DKW_MODULE_BUILD=1", "-fno-lto", "-w", "-x", "c"]
     dep = ["-MD", "-MF", base + ".d", "-MT", "x"]
@@ -600,7 +611,8 @@ def cmd_exports(args):
     for name in sorted(dump.links) if dump else ():
         print(f"abi-link: {name} (a pointer member leads to it; first in the declaration of {dump.links[name]})")
     by_name = sorted(man.exports, key=lambda e: e.name)
-    write_if_changed(args.keys, f"kwkeys 1 cpu={args.cpu} tagalg={TAGALG if dump else 0}\n" + "".join(
+    prios = f" prios={int(dump.consts['kwabi_cprios'], 0)}" if dump and "kwabi_cprios" in dump.consts else ""
+    write_if_changed(args.keys, f"kwkeys 1 cpu={args.cpu} tagalg={TAGALG if dump else 0}{prios}\n" + "".join(
         f"{e.key:08x} {e.kind} {e.name}{f' v={e.v}' if e.v else ''}\n" for e in by_name))
     if args.abi_text:
         write_if_changed(args.abi_text, "".join(f"{e.name} {e.key:08x} {tags[e.name]}\n" for e in by_name))
@@ -898,6 +910,8 @@ def cmd_pack(args):
     if len(units) > 0xFFFF:
         raise fail("more than 65,535 fix-ups")
     name, version, mtype, prio, stack, entry, exit_ = describe(elf, args, slot, text_size, fail)
+    if args.keys and Keys(args.keys).bad_prio(mtype, prio):
+        raise fail(Keys(args.keys).bad_prio(mtype, prio))
     body = HEADER.pack(b"KW", ABI, cpu, image_size // 4, text_size // 4, bss_size // 4, len(units), entry // 2,
                        exit_, stack // 4, mtype, prio, version, align.bit_length() - 1, 0)
     body += name.ljust(16, b"\0") + image + struct.pack(f"<{len(units)}H", *units)
@@ -956,7 +970,7 @@ def describe(elf, args, slot, text_size, fail):
         if main is None:
             raise fail("no main()")
         name, version, mtype, stack = args.name.encode(), args.version or 0, 2, args.stack
-        prio, entry, exit_ = 0xFF if args.prio is None else args.prio, main.value & ~1, None
+        prio, entry, exit_ = PRIO_DEFAULT if args.prio is None else args.prio, main.value & ~1, None
     else:
         if given:
             raise fail(f"--{given[0]}: the module describes itself with KW_MODULE() or KW_APP()")
@@ -1093,6 +1107,8 @@ def cmd_check(args):
         bad.append(f"abi {m.abi}, cpu 0x{m.cpu:02x} ({m.kind}), flags {m.flags}: the firmware has abi {ABI}, cpu {keys.cpu}")
     if m.fault:
         bad.append(m.fault)
+    elif keys.bad_prio(m.type, m.prio):
+        bad.append(keys.bad_prio(m.type, m.prio))
     if m.cpu == number:                                 # else no key means anything
         known = {k for k, _, _ in keys.names.values()}
         bad += [why_missing(key, keys, built) for _, key, _ in m.imports if key & 1 and key not in known]
@@ -1147,6 +1163,7 @@ def main():
     p = sub.add_parser("pack")
     p.add_argument("--cpu", **cpu)
     p.add_argument("-o", dest="output", required=True, metavar="OUT.kwm")
+    p.add_argument("--keys", help="key file of the firmware: refuses a priority that it does not have")
     p.add_argument("--type", choices=["app"])
     p.add_argument("--name")
     for o in ("--stack", "--prio", "--version"):

@@ -44,7 +44,7 @@ static struct spi_slave ones = { sel, clock };
 static int read_from(uint32_t i)                    /* 512 bytes, by DMA */
 {
     static const struct kw_spi_config cfg = { 25000000u, KW_SPI_MODE_0, 8u, 0u, 0u };
-    const struct kw_spi_mem_op op = { .opcode = 0x03u, .addr_len = 3u, .data.in = in, .len = 512u };
+    const struct kw_spi_mem_op op = { .opcode = 0x03u, .addr_len = 3u, .data = in, .len = 512u };
     int r;
 
     memset(in, 0, sizeof in);

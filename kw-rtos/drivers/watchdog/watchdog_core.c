@@ -98,12 +98,14 @@ int kw_watchdog_driver_register(const struct kw_driver *drv, uint32_t compat)
     return kw_driver_register(drv, compat);
 }
 KW_EXPORT_HEADER(watchdog_drv, "kw/drivers/watchdog.h");
+KW_EXPORT_RULE(watchdog_drv, "const " KW_EXPORT_CODES " KW_WDT_ST_RUNNING KW_WDT_ST_RESET_CAUSE");
 KW_EXPORT_ATTR(watchdog_drv, kw_watchdog_driver_register, kw_watchdog_driver_register, "uses=kw_driver,kw_watchdog_ops");
 KW_EXPORT(watchdog_drv, kw_wdt_trial_hold);
 #endif
 
 #if KW_CFG_MODULES
 KW_EXPORT_HEADER(watchdog, "kw/drivers/watchdog.h");
+KW_EXPORT_RULE(watchdog, "const " KW_EXPORT_CODES " KW_WDT_ST_RUNNING KW_WDT_ST_RESET_CAUSE");
 KW_EXPORT_THIN(watchdog, kw_wdt_start);
 KW_EXPORT_THIN(watchdog, kw_wdt_feed);
 KW_EXPORT_THIN(watchdog, kw_wdt_set_timeout);

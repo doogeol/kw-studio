@@ -42,7 +42,7 @@ static int nor_io(nor_dev_t dev, uint32_t cmd, uint32_t addr, void *data, uint32
     op.dummy = (uint8_t)(cmd >> 16);
     op.flags = (uint8_t)(cmd >> 24);
     op.addr = addr;
-    op.data.in = data;
+    op.data = data;
     op.len = len;
     return kw_spi_mem_held(nor_cfg(dev)->bus, &nor_data(dev)->spi, &op);
 }

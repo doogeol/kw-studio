@@ -176,8 +176,9 @@ typedef struct kw_mod_loader {
 void kw_mod_load_begin(kw_mod_loader_t *ld);
 
 /* The next `len` bytes of the file, any number. KW_OK or the first error, see kw_mod_load_end(), which must be called in
- * either case; after an error the data is ignored. The call that completes the header calls kw_mod_reap(). Thread context;
- * it may wait KW_CFG_MOD_KILL_WAIT_MS per program that has ended. */
+ * either case; after an error the data is ignored. The call that completes the header takes the memory of the module and
+ * answers KW_ENOMEM if there is none: it releases nothing, so call kw_mod_reap() before the load if programs that have ended
+ * are to make room. It does not wait. Thread context. */
 int kw_mod_load_write(kw_mod_loader_t *ld, const void *data, uint32_t len);
 
 /* Flags of kw_mod_load_end(). */
@@ -202,13 +203,14 @@ int kw_mod_load_write(kw_mod_loader_t *ld, const void *data, uint32_t len);
  * next reset; the same holds for kw_mod_unload(). */
 int kw_mod_load_end(kw_mod_loader_t *ld, uint32_t flags, int argc, char *const argv[]);
 
-/* The three calls above for a complete file of `size` bytes in memory, with KW_MOD_COMMIT. The file is not needed
- * afterwards. */
+/* kw_mod_reap(), then the three calls above for a complete file of `size` bytes in memory, with KW_MOD_COMMIT. The file is
+ * not needed afterwards. */
 int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[]);
 
 /* Unload the module `name`. A driver: its device drivers are unregistered, then exit() is called; a program: its threads
  * are ended. Then everything that still leads into its block is removed: device drivers, callbacks, timers, work, shell
- * commands, threads, device references, open files. Then the block is freed.
+ * commands, threads, device references, open files. The same goes for the blocks that it has from kw_malloc(), which gives it
+ * no more from here on. Then all its memory is freed.
  *   KW_EINVAL    no such module, or the caller is a thread of it
  *   KW_EBUSY     it is pinned, or being loaded or unloaded, or a driver without exit(), or one of its devices is in use.
  *                Nothing has changed. Or a thread has the lock of the class of a device longer than
@@ -231,8 +233,8 @@ int kw_mod_wait(const char *name, int *code, uint32_t timeout);
 uint32_t kw_mod_list(kw_mod_status_t *buf, uint32_t max);
 
 /* Release detached programs that have ended, and try once more to release every STUCK block. A block in which the calling
- * thread lives is left alone. Every load calls it, and the shell before each prompt. Thread context; it may wait
- * KW_CFG_MOD_KILL_WAIT_MS per program. */
+ * thread lives is left alone. kw_mod_load(), kw_fs_load_module() and the shell command insmod call it first, and the shell
+ * before each prompt. Thread context; it may wait KW_CFG_MOD_KILL_WAIT_MS per program. */
 void kw_mod_reap(void);
 
 /* Pin (delta 1) or unpin (delta -1) the module whose memory contains `addr`. A pinned module is neither unloaded nor
@@ -246,9 +248,9 @@ int kw_mod_ref(const void *addr, int delta);
  * whatever the state of the module. Any context. */
 const void *kw_mod_base(const void *addr);
 
-/* End the calling thread and record `code` as the exit code of its program. Modules call it by the name kw_app_exit()
- * (kw/app.h). A program ends with its main thread: called in another thread of it, only that thread ends. Does not return.
- * Thread context. */
+/* End the calling thread. In the main thread of a program, `code` becomes the exit code of the program, which ends with this
+ * thread; in any other thread, only that thread ends and `code` is not looked at. Modules call it by the name kw_app_exit()
+ * (kw/app.h). Does not return. Thread context. */
 void kw_mod_exit(int code);
 
 /* Bytes that are free for modules; one block may get less. Any context. */
@@ -263,7 +265,7 @@ struct kw_fs;
  *   key     the missing import if error is KW_ENOSYM, else 0 */
 typedef void (*kw_mod_report_fn)(void *ctx, const char *path, int error, uint32_t key);
 
-/* Load the module file `path`, as the calls above do.
+/* Load the module file `path`, as the calls above do. kw_mod_reap() runs before the file is opened.
  *   flags, argc, argv   see kw_mod_load_end()
  *   key                 receives the missing import for KW_ENOSYM, else 0; may be NULL
  * KW_OK, or the error of the file system or of the loader. Thread context; the file object is on the caller's stack

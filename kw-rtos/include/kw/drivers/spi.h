@@ -48,10 +48,8 @@ struct kw_spi_mem_op {
                                      * or released */
     uint8_t  flags;                 /* KW_SPI_MEM_*; bits 6 and 7 belong to the caller: a controller ignores them */
     uint32_t addr;                  /* most significant byte first on the bus */
-    union {
-        const void *out;            /* with KW_SPI_MEM_OUT */
-        void *in;                   /* without it */
-    } data;
+    void    *data;                  /* where the data go; with KW_SPI_MEM_OUT where they come from, and nothing is written
+                                     * there: a constant buffer needs a cast */
     uint32_t len;                   /* data bytes; 0: no data phase */
 };
 /* Bits of kw_spi_mem_op.flags. */

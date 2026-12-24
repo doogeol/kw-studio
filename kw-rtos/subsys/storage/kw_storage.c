@@ -277,6 +277,7 @@ int kw_storage_sync_all(void)
 }
 
 KW_EXPORT_HEADER(storage, "kw/storage.h");
+KW_EXPORT_RULE(storage, "const " KW_EXPORT_CODES);
 KW_EXPORT(storage, kw_part_find);
 KW_EXPORT(storage, kw_part_read);
 KW_EXPORT(storage, kw_part_write);

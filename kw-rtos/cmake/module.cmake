@@ -182,6 +182,8 @@ function(kw_add_module name)
     file(STRINGS ${sdk}/exports.keys line LIMIT_COUNT 1)
     string(REGEX REPLACE "^.* cpu=([^ ]+).*$" "\\1" cpu "${line}")
     set(after)
+    # Both are read while CMake configures: an SDK that is renewed in place configures the project again.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sdk}/exports.keys ${sdk}/cflags.txt)
   endif()
   file(STRINGS ${sdk}/cflags.txt flags)
 
@@ -227,7 +229,7 @@ function(kw_add_module name)
             $<TARGET_OBJECTS:${name}.obj>
     COMMAND ${CMAKE_C_COMPILER} ${flags} ${link} -Wl,-Map=${out}.map $<TARGET_OBJECTS:${name}.obj>
             ${out}.stubs.S -lgcc -o ${out}.elf
-    COMMAND ${kwmod} pack --cpu ${cpu} ${pack} -o ${out}.kwm ${out}.elf
+    COMMAND ${kwmod} pack --cpu ${cpu} --keys ${sdk}/exports.keys ${pack} -o ${out}.kwm ${out}.elf
     DEPENDS ${name}.obj $<TARGET_OBJECTS:${name}.obj> ${after} ${sdk}/exports.keys ${sdk}/kwmod.ld
             ${sdk}/kwmod.py ${sdk}/kwelf.py
     COMMENT "Module ${name}" COMMAND_EXPAND_LISTS VERBATIM)

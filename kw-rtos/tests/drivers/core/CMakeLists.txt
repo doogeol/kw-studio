@@ -73,7 +73,7 @@ function(kw_replace_source set source)
   get_filename_component(dir ${source} DIRECTORY)
   target_include_directories(${set}.normal PRIVATE ${dir})                    # the headers beside it
 endfunction()
-kw_plant_defect(two_owners ${core} "    if (!busy)  " "    if (1)      ")
+kw_plant_defect(two_owners ${core} "    if (!busy) {" "    if (1) {    ")
 kw_replace_source(host_drivers_race_control_c02 ${core} ${two_owners})
 # The negative control of drivers_holds: the core takes the return address of the call for the module, not what it is told.
 kw_plant_defect(by_return ${core} "kw_mod_base(self)" "kw_mod_base(self != NULL ? __builtin_return_address(0) : NULL)")

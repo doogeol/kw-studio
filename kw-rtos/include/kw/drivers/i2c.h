@@ -31,8 +31,9 @@ struct kw_i2c_msg {
 #define KW_I2C_CAP_ZERO_LEN 0x01u   /* messages of length 0 */
 #define KW_I2C_CAP_RECOVER  0x02u   /* has the operation recover */
 
-#if KW_CFG_I2C_TARGET
 /* ---- the system as target: events ------------------------------------------------------------------------ */
+/* Values and types stand here with every KW_CFG_I2C_TARGET: the keys of the class are then the same with and without it. */
+
 /* What another controller does with one of our addresses is an EXCHANGE: from its START to STOP, to a repeated START or to an
  * error. The handler of the address is told about it in blocks of bytes; a byte is a block of 1. The handler says with every
  * answer how many bytes the next event covers, and inside a block nobody calls it. */
@@ -115,7 +116,6 @@ struct kw_i2c_tstat {
 #define KW_I2C_TCAP_WAKE      0x20u /* see its address while the controller is suspended */
 #define KW_I2C_TCAP_SENT      0x40u /* tell that the byte fetched last was not sent. Without: x->count of a read is an upper
                                      * bound */
-#endif
 
 /* Operations of a controller driver. The mandatory ones come first: "mandatory-ops": 2 in classes.json. */
 struct kw_i2c_ops {

@@ -27,6 +27,10 @@
 _Static_assert(sizeof(struct kw_driver) == 6u * sizeof(void *) && sizeof(struct kw_device) == 5u * sizeof(void *) &&
                offsetof(struct kw_device, api) == 0u && sizeof(struct kw_devstate) == 4u &&
                sizeof(struct kw_res) == 3u * sizeof(void *), "driver module ABI changed: bump SIG_VERSION");
+/* No key covers these two: they lie in the configuration of a driver, and its binding id has only the names of their types. */
+_Static_assert(offsetof(struct kw_res, base) == 0u && offsetof(struct kw_res, clk) == sizeof(void *) &&
+               sizeof(struct kw_clk_ref) == 2u * sizeof(void *) && offsetof(struct kw_clk_ref, dev) == 0u &&
+               offsetof(struct kw_clk_ref, id) == sizeof(void *), "driver module ABI changed: bump SIG_VERSION");
 #endif
 
 kw_spinlock_t kw_core_lock;
@@ -170,6 +174,14 @@ void kw_dev_put_from(const struct kw_device *dev, const void *self)
  * which kw_spin_unlock() begins. */
 static uint8_t core_busy;
 
+#if KW_CFG_MODULES
+/* The thread that runs a sequence owns this mutex from the store of core_busy to its clearing, both with interrupts masked:
+ * kw_thread_scan_range() ends no thread that owns a mutex. A thread of a module, for example in kw_driver_register() with a
+ * probe() that sleeps, goes behind the sequence and not inside it, where core_busy would stay for ever. Nobody waits for
+ * the mutex: core_busy decides. */
+static kw_mutex_t core_keep;        /* as kw_mutex_init() leaves it, but for the queue, which stays unused */
+#endif
+
 /* state and err have one writer, the sequence, and are stored without the lock; flags and refs
  * of the same word are written under kw_core_lock by any core. Like all C code for several
  * cores this needs a RAM that takes byte stores and leaves the neighbouring bytes alone. */
@@ -190,17 +202,29 @@ static int core_enter(void)
     uint32_t key = kw_spin_lock(&kw_core_lock);
     int busy = core_busy;
 
-    if (!busy)                      /* a loser must not touch the flag: the holder clears it without the lock */
+    if (!busy) {                    /* a loser must not touch the flag: the holder clears it without the lock */
         core_busy = 1;
+#if KW_CFG_MODULES
+        (void)kw_mutex_lock(&core_keep, KW_NO_WAIT);    /* free: core_leave() releases it before it clears the flag */
+#endif
+    }
     kw_spin_unlock(&kw_core_lock, key);
     return busy ? KW_EBUSY : KW_OK;
 }
 
 static void core_leave(void)
 {
+#if KW_CFG_MODULES
+    uint32_t key = kw_irq_lock();
+
+    (void)kw_mutex_unlock(&core_keep);      /* a thread that is to go does so when the interrupts are unmasked */
+#endif
     kw_smp_mb();                    /* the next sequence sees everything this one has written. No test on a host has shown
                                      * what goes wrong without it: it stands here by the rule above */
     core_busy = 0;                  /* a single byte store; core_enter() reads it under the lock */
+#if KW_CFG_MODULES
+    kw_irq_unlock(key);
+#endif
 }
 
 /* ---- probe and resume ------------------------------------------------------- */
@@ -667,8 +691,12 @@ int kw_driver_unregister_range(const void *lo, const void *hi) { (void)lo; (void
 
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
 KW_EXPORT_HEADER(device, "kw/device.h");
-KW_EXPORT_RULE(device, "const KW_DEV_UNBOUND KW_DEV_STARTING KW_DEV_READY KW_DEV_STOPPING KW_DEV_SUSPENDED KW_DEV_FAILED");
+KW_EXPORT_RULE(device, "const " KW_EXPORT_CODES
+               " KW_DEV_UNBOUND KW_DEV_STARTING KW_DEV_READY KW_DEV_STOPPING KW_DEV_SUSPENDED KW_DEV_FAILED");
 KW_EXPORT_RULE(device, "nofollow kw_driver kw_devstate");   /* no module reads them: the state through the functions below */
+/* A device in a structure, the bus of an exchange for example, is only handed on: to a function that takes a device, whose key
+ * covers the layout. */
+KW_EXPORT_RULE(device, "nofollow kw_device");
 #if KW_CFG_MODULES
 KW_EXPORT_THIN(device, kw_dev_state);
 KW_EXPORT_THIN(device, kw_dev_is_ready);

@@ -17,10 +17,12 @@ static int load_file(kw_fs_t *fs, const char *path, uint32_t flags, int argc, ch
     kw_file_t file;
     kw_mod_loader_t ld;
     uint8_t buf[64];                    /* more than header and name, so that the first piece has both */
-    int n, r = kw_fs_open(fs, &file, path, KW_FS_O_RDONLY);
+    int n, r;
 
     if (key)
         *key = 0;
+    kw_mod_reap();                      /* makes room, and closes the files of what it releases, before this file is open */
+    r = kw_fs_open(fs, &file, path, KW_FS_O_RDONLY);
     if (r != KW_OK)
         return r;
     kw_mod_load_begin(&ld);
@@ -167,6 +169,7 @@ static int cmd_insmod(kw_shell_t *sh, int argc, char **argv)
     transfer.argc = argc - 2;
     for (i = 0; i < transfer.argc; i++)
         transfer.argv[i] = argv[i + 2];
+    kw_mod_reap();                      /* before the first byte: the loader itself releases nothing, and does not wait */
     kw_mod_load_begin(&transfer.ld);
     kw_shell_receive(sh, size, transfer_write, transfer_end, sh);
     return KW_OK;

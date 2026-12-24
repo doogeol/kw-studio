@@ -4,13 +4,44 @@ A document that names something that does not exist sends its reader the wrong w
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
-from tooltest import ROOT
+from tooltest import ROOT, SCRIPTS
 
 GENERATED = ('doc/SIZES.md', 'doc/OPTIONS.md', 'doc/COMMANDS.md', 'doc/generated')
 TEXT = ('.c', '.h', '.S', '.py', '.cmake', '.txt', '.in', '.ld', '.dts', '.dtsi', '.json', '.yaml', '.conf', '')
 # Made-up names of the examples that are not written down as code in the same document.
+CC = 'arm-none-eabi-gcc'
+# What the C examples of README.md leave to their reader, in front of all of them.
+AROUND = '''#include <string.h>
+#include <kw/device.h>
+#include <kw/kw.h>
+#include <kw/kw_arch.h>
+#include <kw/kw_fault.h>
+#include <kw/kw_fs.h>
+#include <kw/kw_fw.h>
+#include <kw/kw_shell.h>
+#include <kw/kw_work.h>
+#include "modhost.h"
+'''
+# Names that one example uses and does not declare: {a name in the example: declarations}.
+MISSING = {
+    'rx_queue': 'extern kw_msgq_t rx_queue; extern kw_sem_t stop_sem; extern int msg;',
+    'ctrl_main': 'extern void ctrl_main(void *arg);',
+    'kw_thread_migrate(': 'extern kw_thread_t t;',
+    'my_init': 'extern const demo_ops_t ops;',
+    'arena': 'extern uint8_t arena[8192], file[64]; extern uint32_t size; extern int argc, code; extern char **argv; '
+             'extern kw_mod_status_t status[8]; extern kw_fs_t fs; '
+             'extern void report(void *ctx, const char *path, int error, uint32_t key);',
+    'spi_cs': '#include <kw/spinor.h>\nextern void spi_cs(void *ctx, int on); '
+              'extern void spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, uint32_t len); extern int spi1, cfg;',
+    'kw_fault_hook': 'extern void uart_putc(void *ctx, char c);',
+}
+INCLUDED = {'my_init': 'kw/kw_module.h', 'arena': 'kw/kw_module.h'}       # headers that the text around the example names
 EXAMPLES = r'KW_CLASS_DIGEST|KW_DRIVERS_DIGEST_H|kw_digest_\w+|KW_DTCFG_\w+|KW_DT_\w+'         # KW_DT_: made by the generator
 
 
@@ -25,6 +56,19 @@ def files():
 def read(path):
     with open(path, encoding='utf-8', errors='replace') as f:
         return f.read()
+
+
+def pieces(block):
+    """A C example in declarations, functions and statements: a piece ends outside all brackets with a ";" or a "}", or is a
+    line of the preprocessor."""
+    out, piece = [], ''
+    for line in block.splitlines():
+        piece += line + '\n'
+        code = re.sub(r"/\*.*?\*/|\"(?:\\\\.|[^\"])*\"|'(?:\\\\.|[^'])*'", ' ', piece, flags=re.S).rstrip()
+        if code.endswith((';', '}')) and all(code.count(a) == code.count(b) for a, b in ('()', '{}', '[]')) or line.startswith('#'):
+            out.append(piece)
+            piece = ''
+    return [*out, piece] if piece.strip() else out
 
 
 class Documents(unittest.TestCase):
@@ -99,6 +143,84 @@ class Documents(unittest.TestCase):
     def of_a_list(self, word):
         """drvmod_1 of kw_add_module(drvmod_${n} ...) or kw_add_image(${name} ...): the word or its stem is in a build file."""
         return re.search(rf'(?<![\w-]){re.escape(word)}(?![\w-])|(?<![\w-]){re.escape(word.rpartition("_")[0] or word)}_\$', self.build)
+
+    def test_tables(self):
+        """A row without a header and a line of dashes in front of it is shown as plain text with bars."""
+        bad, count = [], 0
+        for name, text in self.docs.items():
+            code, before = False, []
+            for n, line in enumerate(text.split('\n'), 1):
+                code ^= line.lstrip().startswith('```')
+                if code or not line.startswith('|'):
+                    if len(before) == 1:
+                        bad.append(f'{name}:{n - 1}: {before[0][:60]}')
+                    before = []
+                    continue
+                before.append(line)
+                count += 1
+                if len(before) == 2 and not re.fullmatch(r'[|:\- ]+', line):
+                    bad.append(f'{name}:{n - 1}: {before[0][:60]}')
+        self.assertGreater(count, 300)
+        self.check(bad)
+
+    def test_tables_of_targets(self):
+        """The first column of every table with the head "target"."""
+        targets = set(re.findall(r'add_custom_target\((\w[\w-]*)', self.build)) | {'all', 'clean', 'test'}
+        bad, count = [], 0
+        for name, text in self.docs.items():
+            for table in re.findall(r'(?m)^\| 타깃 \|.*\n\|[-| ]+\n((?:\|.*\n)+)', text):
+                for row in table.splitlines():
+                    for word in re.findall(r'`([^`]+)`', row.split('|')[1]):
+                        count += 1
+                        if '<' not in word and word not in targets and not self.of_a_list(word):
+                            bad.append(f'{name}: {word}')
+        self.assertGreater(count, 20)
+        self.check(bad)
+
+    def test_commands_of_kw(self):
+        r = subprocess.run([sys.executable, '-B', os.path.join(SCRIPTS, 'kw'), '--help'], capture_output=True, encoding='utf-8', timeout=60)
+        commands = {}
+        for first, second in re.findall(r'(?m)^  ([a-z]+)(?: ([a-z]+))?  +\S', r.stdout):
+            commands.setdefault(first, set()).add(second)
+        self.assertIn('build', commands)
+        bad, count = [], 0
+        for place, m in self.each(r'(?:scripts/|[`$] ?)kw((?: --?\w+(?: \.*/\S+)?)*) ([a-z]\w*)(?: ([a-z]\w*))?'):
+            count += 1
+            if m[2] not in commands or '' not in commands[m[2]] and m[3] not in commands[m[2]]:
+                bad.append(place)
+        self.assertGreater(count, 10)
+        self.check(bad)
+
+    @unittest.skipUnless(shutil.which(CC), f'needs {CC}')
+    def test_examples_of_the_readme(self):
+        """The C examples compile with the warnings of the tree: what a line at the left edge calls or assigns goes into a function."""
+        blocks = re.findall(r'(?ms)^```c\n(.*?)^```', self.docs['README.md'])
+        self.assertGreater(len(blocks), 10)
+        folder = tempfile.mkdtemp(prefix='kwreadme')
+        self.addCleanup(shutil.rmtree, folder)
+        include = ('include', 'arch/arm/include', 'lib/libc/include', 'soc/kwref_arm', 'soc', 'samples/modhost', 'third_party/littlefs')
+        flags = ['-mcpu=cortex-m3', '-mthumb', '-std=c11', '-Os', '-ffreestanding', '-fsyntax-only', '-Wall', '-Wextra', '-Werror', '-Wshadow',
+                 '-Wstrict-prototypes', '-Wno-unused', '-Wno-return-type', '-DKW_CPU_KIND=KW_CPU_KIND_CM3', '-DKW_CFG_NUM_CORES=4', '-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SWLOCK',
+                 *(f'-DKW_CFG_{n}=1' for n in ('MODULES', 'SHELL', 'FS', 'FW', 'WORKQ')), '-include', 'kw/kw_config.h',
+                 *(f'-I{ROOT}/{d}' for d in include)]
+        for n, block in enumerate(blocks, 1):
+            module = 'KW_MODULE(' in block
+            headers = AROUND + ''.join(f'#include "{h}"\n' for name, h in INCLUDED.items() if name in block)
+            if '#include' in block:                             # it says itself what it needs
+                headers = ''
+            outside, inside = [], []
+            for piece in pieces(block):
+                call = re.match(r'(?:/\*.*?\*/\s*)*(?:kw_\w+\(|if \()', piece.lstrip(), re.S)
+                (inside if call else outside).append(piece.replace('...', ''))
+            missing = [text for name, text in MISSING.items() if name in block]
+            source = '\n'.join([headers, *(x for x in outside if x.startswith('#include')), *missing,
+                                *(x for x in outside if not x.startswith('#include')), 'void example(void);', 'void example(void)', '{', *inside, '}', ''])
+            path = os.path.join(folder, f'example{n}.c')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(source)
+            with self.subTest(block.split('\n', 1)[0]):
+                r = subprocess.run([CC, *flags, *(['-DKW_MODULE_BUILD=1'] if module else []), path], capture_output=True, encoding='utf-8', timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr[:1500])
 
     def test_paths(self):
         bad = [place for place, m in self.each(

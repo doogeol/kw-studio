@@ -83,8 +83,8 @@ static int xqspi_mem(const struct kw_device *dev, const struct kw_spi_config *cf
     /* Lines of address and data as the fields of CMD; both flags of a phase set make 3, which no controller has. */
     uint32_t a = op->flags & 3u, l = ((uint32_t)op->flags >> 2) & 3u, out = op->flags & KW_SPI_MEM_OUT;
     uint32_t go, limit, len = op->len, k, bit;
-    const uint8_t *tx = out != 0u ? op->data.out : NULL;
-    uint8_t *rx = out != 0u ? NULL : op->data.in;
+    const uint8_t *tx = out != 0u ? op->data : NULL;
+    uint8_t *rx = out != 0u ? NULL : op->data;
 #if XQSPI_ANY_DMA
     struct kw_spi_dma_job j;
     uint32_t n, key;

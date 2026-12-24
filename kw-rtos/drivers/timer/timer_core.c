@@ -25,11 +25,13 @@ int kw_timer_driver_register(const struct kw_driver *drv, uint32_t compat)
     return kw_driver_register(drv, compat);
 }
 KW_EXPORT_HEADER(timer_drv, "kw/drivers/timer.h");
+KW_EXPORT_RULE(timer_drv, "const " KW_EXPORT_CODES);
 KW_EXPORT_ATTR(timer_drv, kw_timer_driver_register, kw_timer_driver_register, "uses=kw_driver,kw_timer_ops");
 #endif
 
 #if KW_CFG_MODULES                      /* kw_hwtimer_set_alarm and kw_hwtimer_set_periodic: timer_mod.c */
 KW_EXPORT_HEADER(timer, "kw/drivers/timer.h");
+KW_EXPORT_RULE(timer, "const " KW_EXPORT_CODES);
 KW_EXPORT(timer, kw_hwtimer_us_to_counts);
 KW_EXPORT_THIN(timer, kw_hwtimer_read);
 KW_EXPORT_THIN(timer, kw_hwtimer_get_freq);

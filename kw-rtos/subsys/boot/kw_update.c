@@ -512,6 +512,10 @@ enum kw_update_result kw_update_result(void)
     return (enum kw_update_result)upd.result;
 }
 KW_EXPORT_HEADER(boot, "kw/update.h");
+KW_EXPORT_RULE(boot, "const " KW_EXPORT_CODES
+               " KW_UPDATE_BL1 KW_UPDATE_FIRMWARE KW_UPDATE_F_DOWNGRADE KW_UPDATE_F_FORCE KW_UPDATE_F_CONFIRMED "
+               "KW_UPD_EMPTY KW_UPD_INVALID KW_UPD_NEW KW_UPD_PENDING KW_UPD_TRIED KW_UPD_CONFIRMED KW_UPD_R_NONE "
+               "KW_UPD_R_TRIAL KW_UPD_R_LAST_RESORT KW_UPD_R_RETURNED");
 KW_EXPORT(boot, kw_update_result);
 
 int kw_update_slot(uint32_t slot, struct kw_update_slot *out)

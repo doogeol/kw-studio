@@ -109,7 +109,18 @@ enum kw_export_group {
  *                                            nofollow TYPE...  modules never follow a pointer to these types that another
  *                                                              structure holds (answers the note abi-link)
  *
- * The compiler refuses a group that does not exist and a name that is not declared. scripts/kwmod.py refuses the rest. */
+ * The compiler refuses a group that does not exist and a name that is not declared. scripts/kwmod.py refuses the rest.
+ *
+ * A key sees declarations and no meaning: a flag, an error code or an option that a module compiles in is seen only where a
+ * const line names it. So a group names every constant of its header that callers or drivers use, and KW_CFG_TICK_HZ if one of
+ * its functions takes a time in ticks (tests/tools/test_export_rules.py). */
+
+/* For the text of KW_EXPORT_RULE(group, "const " KW_EXPORT_CODES " ..."): the error codes that the functions of drivers, file
+ * system, shell and loader return. A word more changes the key of every function of these groups: name a code that is new in
+ * the group that returns it. */
+#define KW_EXPORT_CODES \
+    "KW_OK KW_ETIMEOUT KW_EAGAIN KW_EINVAL KW_EISR KW_EPERM KW_ENOMEM KW_EBUSY KW_EEXIST KW_ENOENT KW_ENOSPC KW_EIO KW_ENODEV " \
+    "KW_ENOTSUP KW_EPROT KW_ERANGE"
 #ifdef KW_EXPORT_SCAN                   /* set by the export step, which only preprocesses the sources of an image */
 #define KW_EXPORT(group, sym)                   __kw_export__ __FILE__ __LINE__ #group " " #sym ;
 #define KW_EXPORT_AS(group, name, sym)          __kw_export__ __FILE__ __LINE__ #group " " #name " = " #sym ;

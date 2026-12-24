@@ -22,4 +22,5 @@ const char *kw_err_text(int code)
     return s;
 }
 KW_EXPORT_HEADER(text, "kw/kw_err.h");
+KW_EXPORT_RULE(text, "const " KW_EXPORT_CODES " KW_ENOEXEC KW_EVERSION KW_ENOSYM");
 KW_EXPORT(text, kw_err_text);

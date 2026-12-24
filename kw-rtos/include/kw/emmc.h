@@ -58,10 +58,10 @@ int kw_emmc_write_reliable(const struct kw_device *dev, uint32_t area, uint32_t 
  * option also the error of the flush, and KW_EIO once when a re-initialisation of the device has
  * dropped data that an earlier kw_emmc_write() had acknowledged. */
 int kw_emmc_sync(const struct kw_device *dev);
-#if KW_CFG_EMMC_ERASE
 /* Values of the argument mode of kw_emmc_erase(). */
 #define KW_EMMC_ERASE_TRIM    1u        /* the range then reads as ERASED_MEM_CONT (0x00 or 0xFF) */
 #define KW_EMMC_ERASE_DISCARD 3u        /* the range may read old data or erased data */
+#if KW_CFG_EMMC_ERASE
 /* Tells the device that count blocks from block on hold no data; mode: KW_EMMC_ERASE_*. The range goes out in pieces of 512 KiB.
  * An error ends the call at once, nothing is repeated, and the front of the range may be erased then. KW_OK; the common results,
  * KW_EPERM also when only some of the blocks are write-protected, KW_EINVAL also for another mode; KW_ENOTSUP: the device lacks

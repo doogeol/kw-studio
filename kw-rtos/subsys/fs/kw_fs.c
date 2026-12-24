@@ -11,7 +11,8 @@
 KW_EXPORT_HEADER(fs, "kw/kw_fs.h");
 KW_EXPORT_RULE(fs, "opaque kw_fs");                 /* modules hand the pointer on */
 KW_EXPORT_RULE(fs, "nofollow lfs_file_config lfs_attr");       /* pointers of littlefs inside an open file */
-KW_EXPORT_RULE(fs, "const KW_FS_O_RDONLY KW_FS_O_WRONLY KW_FS_O_RDWR KW_FS_O_CREAT KW_FS_O_EXCL KW_FS_O_TRUNC KW_FS_O_APPEND");
+KW_EXPORT_RULE(fs, "const " KW_EXPORT_CODES
+               " KW_FS_O_RDONLY KW_FS_O_WRONLY KW_FS_O_RDWR KW_FS_O_CREAT KW_FS_O_EXCL KW_FS_O_TRUNC KW_FS_O_APPEND");
 KW_EXPORT_RULE(fs, "const KW_FS_SEEK_SET KW_FS_SEEK_CUR KW_FS_SEEK_END");
 
 static kw_fs_t *mounts;                     /* linked by kw_fs_t.next */

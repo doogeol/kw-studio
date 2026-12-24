@@ -233,7 +233,7 @@ static void test_held(void)
 {
     uint8_t b = 7;
     const struct kw_spi_buf buf = { &b, NULL, 1u };
-    const struct kw_spi_mem_op op = { .opcode = 0x9F, .data.in = &b, .len = 1u };
+    const struct kw_spi_mem_op op = { .opcode = 0x9F, .data = &b, .len = 1u };
     uint32_t key;
 
     world();
@@ -263,7 +263,7 @@ static void test_held(void)
 
 /* ---- memory commands ---------------------------------------------------------------------------------- */
 #define MEM(op_, al, a, d, f, p, l) \
-    (struct kw_spi_mem_op){ .opcode = (op_), .addr_len = (al), .dummy = (d), .flags = (f), .addr = (a), .data.in = (p), .len = (l) }
+    (struct kw_spi_mem_op){ .opcode = (op_), .addr_len = (al), .dummy = (d), .flags = (f), .addr = (a), .data = (p), .len = (l) }
 
 static void test_mem_fallback(void)
 {
@@ -332,7 +332,7 @@ static void test_mem(void)
     CHECK(kw_spi_mem(&kw_dev_spi1, &slow, &op) == KW_ENOTSUP);      /* one line */
     op.flags |= KW_SPI_MEM_CHECK;
     CHECK(kw_spi_mem(&kw_dev_spi1, &slow, &op) == KW_ENOTSUP && kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_OK);
-    op.data.in = NULL;
+    op.data = NULL;
     CHECK(kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_OK);
     op.flags &= (uint8_t)~KW_SPI_MEM_CHECK;
     CHECK(kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_EINVAL);

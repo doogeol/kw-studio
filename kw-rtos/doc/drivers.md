@@ -384,12 +384,14 @@ int kw_digest_driver_register(const struct kw_driver *drv, uint32_t compat)
     return kw_driver_register(drv, compat);
 }
 KW_EXPORT_HEADER(digest_drv, "kw/drivers/digest.h");
+KW_EXPORT_RULE(digest_drv, "const " KW_EXPORT_CODES);
 KW_EXPORT_ATTR(digest_drv, kw_digest_driver_register, kw_digest_driver_register, "uses=kw_driver,kw_digest_ops");
 #endif
 
 #if KW_CFG_MODULES
 /* This file holds the real functions that a module calls, made of the text in the header, and exports them. */
 KW_EXPORT_HEADER(digest, "kw/drivers/digest.h");
+KW_EXPORT_RULE(digest, "const " KW_EXPORT_CODES);
 KW_EXPORT_THIN(digest, kw_digest_sum);
 KW_EXPORT_THIN(digest, kw_digest_set_seed);
 #endif
@@ -397,7 +399,7 @@ KW_EXPORT_THIN(digest, kw_digest_set_seed);
 
 ### 4. 내보내기 묶음
 
-모듈이 부를 수 있는 함수는 그 옆의 `KW_EXPORT...()` 줄이 정한다. 위의 파일에 이미 있다. 클래스를 쓰는 모듈의 함수는 묶음 `<class>`, 드라이버 모듈의 함수는 `<class>_drv`에 넣는다. 새 클래스는 `include/kw/kw_export.h`의 목록에 두 묶음을 더한다. 이미지는 줄이 있는 코드를 담으면 묶음도 갖는다.
+모듈이 부를 수 있는 함수는 그 옆의 `KW_EXPORT...()` 줄이 정한다. 위의 파일에 이미 있다. 클래스를 쓰는 모듈의 함수는 묶음 `<class>`, 드라이버 모듈의 함수는 `<class>_drv`에 넣는다. 새 클래스는 `include/kw/kw_export.h`의 목록에 두 묶음을 더한다. 이미지는 줄이 있는 코드를 담으면 묶음도 갖는다. 키는 선언만 본다. 모듈에 값으로 굳어 들어가는 것은 두 묶음의 `const` 줄에 이름을 적는다: `KW_EXPORT_CODES`(오류 코드), 헤더의 플래그와 열거 값 모두, 틱으로 시간을 받는 함수가 있으면 `KW_CFG_TICK_HZ KW_NO_WAIT KW_FOREVER`. 빠진 이름은 `tests/tools/test_export_rules.py`가 찾는다.
 
 ```c
     KW_XG_digest,           /* 담당 영역 */

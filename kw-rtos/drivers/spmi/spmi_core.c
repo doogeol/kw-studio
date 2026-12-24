@@ -6,6 +6,10 @@
 _Static_assert(sizeof(struct kw_spmi_ops) <= KW_API_NONE_OPS * sizeof(void *),
                "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
 KW_EXPORT_HEADER(spmi, "kw/drivers/spmi.h");
+KW_EXPORT_RULE(spmi, "const " KW_EXPORT_CODES
+               " KW_SPMI_CMD_EXT_WRITE KW_SPMI_CMD_RESET KW_SPMI_CMD_SLEEP KW_SPMI_CMD_SHUTDOWN KW_SPMI_CMD_WAKEUP "
+               "KW_SPMI_CMD_EXT_READ KW_SPMI_CMD_EXT_WRITEL KW_SPMI_CMD_EXT_READL KW_SPMI_CMD_WRITE KW_SPMI_CMD_READ "
+               "KW_SPMI_CMD_ZERO_WRITE KW_SPMI_SID_GROUP KW_SPMI_SID_NOACK");
 
 /* ---- the lock of the bus --------------------------------------------------------------------------------- */
 void kw_spmi_bus_init(const struct kw_device *dev)
@@ -203,6 +207,10 @@ int kw_spmi_driver_register(const struct kw_driver *drv, uint32_t compat)
     return kw_driver_register(drv, compat);
 }
 KW_EXPORT_HEADER(spmi_drv, "kw/drivers/spmi.h");
+KW_EXPORT_RULE(spmi_drv, "const " KW_EXPORT_CODES
+               " KW_SPMI_CMD_EXT_WRITE KW_SPMI_CMD_RESET KW_SPMI_CMD_SLEEP KW_SPMI_CMD_SHUTDOWN KW_SPMI_CMD_WAKEUP "
+               "KW_SPMI_CMD_EXT_READ KW_SPMI_CMD_EXT_WRITEL KW_SPMI_CMD_EXT_READL KW_SPMI_CMD_WRITE KW_SPMI_CMD_READ "
+               "KW_SPMI_CMD_ZERO_WRITE KW_SPMI_SID_GROUP KW_SPMI_SID_NOACK");
 KW_EXPORT_ATTR(spmi_drv, kw_spmi_driver_register, kw_spmi_driver_register, "uses=kw_driver,kw_spmi_ops,kw_spmi_bus");
 KW_EXPORT(spmi_drv, kw_spmi_bus_init);
 KW_EXPORT(spmi_drv, kw_spmi_bus_lock);

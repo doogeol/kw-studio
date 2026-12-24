@@ -282,6 +282,10 @@ class Exports(Case):
         self.assertNotIn('abi-link', self.said)
         self.exports(header, 'include h.h\nk2 uses=msg\nk\n')
         self.assertIn('first in the declaration of k)', self.said)      # uses= answers for its own export only
+        # the same structure is a parameter, or one of an operation, elsewhere in the declaration: the key covers it
+        self.exports('struct msg { int len; };\nstruct xfer { struct msg *msgs; };\nstruct ops { int (*set)(struct msg *m); };\n'
+                     'int k(struct xfer *x, struct ops *o);\nint k2(struct xfer *x, struct msg *m);\n', 'include h.h\nk\nk2\n')
+        self.assertNotIn('abi-link', self.said)
 
     def test_table(self):
         flags = [*WARNINGS, '-std=c11', '-I' + self.dir.name, f'-I{ROOT}/include', '-c', self.path('t.c'), '-o', self.path('t.o')]
@@ -700,6 +704,7 @@ KW_MODULE("tab", 1, in, 0);
         self.kwmod('check', '--keys', keys, self.write('m.kwm', good[:-2]), status=1, text='damaged: .* bytes instead of')
         self.write('m.kwm', good)
         self.why_not()
+        self.priorities(good)
         # Files with a correct CRC that the loader refuses all the same.
         for at, value, text in ((3, b'\x02', 'the firmware has abi 2'), (23, b'\1', 'flags 1'), (6, b'\xff\xff', 'size of the image'),
                                 (12, b'\xff\xff', 'entry point'), (14, b'\xfe\xff', r'exit\(\) outside'), (18, b'\3', 'type 3'),
@@ -709,6 +714,16 @@ KW_MODULE("tab", 1, in, 0);
             body[at:at + len(value)] = value
             self.write('m.kwm', bytes(body) + struct.pack('<I', zlib.crc32(body)))
             self.kwmod('check', '--keys', keys, kwm, status=1, text=text)
+
+    def priorities(self, driver):
+        """A program whose priority the firmware does not have; a key file of an older tool does not say how many it has."""
+        few = self.write('few.keys', 'kwkeys 1 cpu=cortex-m0 tagalg=1 prios=8\n' + f"{id_of('fw_f'):08x} func fw_f\n")
+        for prio, status in ((7, 0), (8, 1), (200, 1), (255, 0)):
+            body = bytearray(driver[:-4])
+            body[14:20] = struct.pack('<HHBB', 0xFFFF, 128, 2, prio)            # no exit(), 512 bytes of stack, a program
+            path = self.write('p.kwm', bytes(body) + struct.pack('<I', zlib.crc32(body)))
+            self.kwmod('check', '--keys', few, path, status=status, text=f'priority {prio}: the firmware has 0 to 7' if status else 'ok')
+            self.kwmod('check', '--keys', self.path('sdk/exports.keys'), path)
 
     def why_not(self):
         """With the keys that the module was built with the tool names what is missing, and what is declared in another way."""

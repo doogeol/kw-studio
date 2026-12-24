@@ -831,7 +831,7 @@ int kw_i2c_port_attach(struct kw_i2c_port *p, struct kw_i2c_use *u, const struct
     kw_drv_spin_unlock(&bus_of(p)->irq_lock, key);
     return r;
 }
-KW_EXPORT(i2c_map, kw_i2c_port_attach);
+KW_EXPORT_ATTR(i2c_map, kw_i2c_port_attach, kw_i2c_port_attach, "uses=kw_i2c_cmd");       /* the table of the unit */
 
 /* The frame of p is refused, but not by an answer of its handler: the block that the driver fills or sends becomes one
  * byte of ours, or nothing. irq_lock held. */
@@ -1003,4 +1003,12 @@ int kw_i2c_do_msgq(struct kw_i2c_frame *f, uint32_t ev)
 }
 KW_EXPORT(i2c_map, kw_i2c_do_msgq);
 KW_EXPORT_HEADER(i2c_map, "kw/drivers/i2c_map.h");
+/* Whoever has a table of commands calls kw_i2c_port_attach(): the layout of all four is in its key. */
+KW_EXPORT_RULE(i2c_map, "nofollow kw_i2c_cmd kw_i2c_port kw_i2c_unit kw_i2c_use");
+KW_EXPORT_RULE(i2c_map, "const " KW_EXPORT_CODES
+               " KW_I2C_AT_SUB KW_I2C_AT_BYTE KW_I2C_AT_LEN KW_I2C_AT_PARA KW_I2C_AT_DATA KW_I2C_AT_READ KW_I2C_AT_TX "
+               "KW_I2C_AT_STOP KW_I2C_AT_ERR KW_I2C_F_PASS KW_I2C_C_R KW_I2C_C_W KW_I2C_C_RW KW_I2C_C_VAR "
+               "KW_I2C_C_LEN_ALL KW_I2C_C_AT_STOP KW_I2C_C_RUN KW_I2C_C_RCOUNT KW_I2C_C_PEC KW_I2C_C_HOLD KW_I2C_C_PVAR "
+               "KW_I2C_U_SUB_LE KW_I2C_FAIL_UNKNOWN KW_I2C_FAIL_ACCESS KW_I2C_FAIL_LENGTH KW_I2C_FAIL_REFUSED "
+               "KW_I2C_FAIL_CHECK KW_I2C_FAIL_ABORT KW_I2C_FAIL_N");
 #endif /* KW_CFG_I2C_MAP */

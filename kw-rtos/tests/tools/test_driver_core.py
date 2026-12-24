@@ -1,6 +1,7 @@
 """Compile checks of drivers/core/kw_device.c and kw_irq.c with the devicetree of a board: every Arm CPU kind, numbers of
 cores, with and without loadable drivers, a board without devices; configurations that must not compile; code sizes."""
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -68,6 +69,19 @@ class Core(headers.Compile):
         self.both('cortex-m3', *empty, *other_core)                             # no early device
         self.both('cortex-m3', *builtin, *other_core, '-DKW_CFG_DRIVER_MODEL=0', '-DKW_CFG_DRIVER_MODULES=0')
         self.rejected('cortex-m3', SOURCES[0], 'has devices for loadable drivers', *loadable, *PROGRAMS)
+
+    def test_layouts_without_a_key(self):
+        """A structure in the configuration of a driver that no key covers: another order of its members, which leaves the size,
+        reminds of SIG_VERSION."""
+        loadable = self.tree('loadable', '--modules', 'xspmi')
+        with open(os.path.join(ROOT, 'include/kw/device.h'), encoding='utf-8') as f:
+            text = f.read()
+        for members in (r'    uintptr_t base;.*\n', r'    const struct kw_device \*dev;    /\* clock.*\n(?: {8}.*\n)*'):
+            new, n = re.subn(rf'({members})((?:    [^}}].*\n)+)', r'\2\1', text, count=1)
+            self.assertEqual(n, 1)
+            self.write('swapped/kw/device.h', new)
+            self.rejected('cortex-m3', SOURCES[0], 'driver module ABI changed: bump SIG_VERSION', '-I' + self.path('swapped'), *loadable, *MODULES)
+        self.accepted('cortex-m3', SOURCES[0], *loadable, *MODULES)
 
     def test_handler_stack(self):
         """One priority level of device lines on 512 bytes, 640 with a device as system timer; 216 for each further one, 288

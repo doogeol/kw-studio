@@ -815,7 +815,13 @@ extern const uint32_t kw_heap_npieces;
  * any address inside the module. The loader keeps the blocks of a module in a list
  * and frees what is left when the module goes, so a block must be freed by its
  * module, not by the firmware or another module. 8 bytes per block more. NULL also
- * if `self` lies in no module. Any context. */
+ * if `self` lies in no module. Any context.
+ * A block may hold a kernel object, a thread stack or an open file: when the module
+ * goes, the loader ends or cancels what it finds there, as in the .bss of the
+ * module. From the start of that on the calls give nothing more (NULL), and
+ * kw_mod_free() leaves the block to the loader. It does not look into memory that
+ * the module has from somewhere else, a heap or a pool of the firmware: an object
+ * there must be ended by the module itself, in exit() or before main() returns. */
 void *kw_mod_malloc(uint32_t size, const void *self);
 void kw_mod_free(void *ptr);
 void *kw_mod_calloc(uint32_t n, uint32_t size, const void *self);

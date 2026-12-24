@@ -5,7 +5,9 @@
  * The pieces of the system heap are named here in place of the build. */
 #include "kw_test.h"
 #include <kw/crc.h>
+#include <kw/kw_fs.h>
 #include <kw/kw_module.h>
+#include <kw/kw_work.h>
 
 #define ELEMENTS(a) (sizeof(a) / sizeof((a)[0]))
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
@@ -29,7 +31,8 @@ void kw_fatal_hook(int code, kw_thread_t *thread)
 }
 
 /* ---- files */
-#define IMAGE_WORDS 4u
+#define IMAGE_WORDS 8u
+#define HEAP_STACK  16384u
 static uint8_t file[256];
 
 static uint32_t make(const char *name, int type, int entry, int exit_fn)
@@ -115,6 +118,52 @@ static int a_two_threads(int argc, char **argv)
     return 0;
 }
 
+/* The object and the stack of the second thread come from kw_malloc(). */
+static int a_heap_thread(int argc, char **argv)
+{
+    void *self = own();
+    kw_thread_t *t = (kw_thread_t *)kw_mod_malloc(sizeof(*t), self);
+    uint8_t *stack = (uint8_t *)kw_mod_malloc_aligned(16, HEAP_STACK, self);
+
+    (void)argv;
+    CHECK(t && stack && kw_thread_create(t, "second", work, self, stack, HEAP_STACK, 12, KW_AFFINITY_ANY) == KW_OK);
+    while (argc > 1)                                    /* with an argument it works, too, until it is killed */
+        work(self);
+    (void)kw_thread_sleep(5);
+    return 0;
+}
+
+static volatile uint32_t late;
+static void work_fn(kw_work_t *w) { (void)w; late++; }
+static void timer_fn(void *arg) { (void)arg; late++; }
+
+/* Delayed work, whose timer calls a function of the firmware, and a timer: both left behind. */
+static int d_objects(void)
+{
+    const void *self = own();
+    kw_dwork_t *d = (kw_dwork_t *)kw_mod_malloc(sizeof(*d), self);
+    kw_timer_t *t = (kw_timer_t *)kw_mod_malloc_aligned(64, sizeof(*t), self);
+
+    CHECK(d && t);
+    kw_dwork_init(d, work_fn);
+    CHECK(kw_dwork_schedule(&kw_sys_workq, d, 60) >= 0);
+    kw_timer_init(t, timer_fn, NULL);
+    kw_timer_start(t, 60, 0);
+    return 0;
+}
+
+static kw_fs_t fs;
+
+static int a_open_file(int argc, char **argv)
+{
+    kw_file_t *f = (kw_file_t *)kw_mod_malloc(sizeof(*f), own());
+
+    (void)argc;
+    (void)argv;
+    CHECK(f && kw_fs_open(&fs, f, "/x", KW_FS_O_WRONLY | KW_FS_O_CREAT) == KW_OK && kw_fs_write(f, "abcd", 4) == 4);
+    return 0;
+}
+
 static uint8_t *left;
 
 static int d_init(void)
@@ -156,7 +205,8 @@ static void d_leave(void) { }
 static int d_fail(void) { return kw_mod_malloc(500, own()) ? -9 : 0; }
 
 static const uintptr_t code[] = { (uintptr_t)d_init, (uintptr_t)d_exit, (uintptr_t)d_fail, (uintptr_t)a_two_threads,
-                                  (uintptr_t)d_nothing, (uintptr_t)d_leave };
+                                  (uintptr_t)d_nothing, (uintptr_t)d_leave, (uintptr_t)a_heap_thread, (uintptr_t)d_objects,
+                                  (uintptr_t)a_open_file };
 uintptr_t kw_mod_host_fn(uint32_t index) { return index < ELEMENTS(code) ? code[index] : 0; }
 
 /* ---- the tests */
@@ -240,15 +290,83 @@ static void test_bad_calls(void)
     fatal = 0;
 }
 
-/* A program that is killed while its two threads allocate and free on all cores: whatever a thread was doing, no block is
- * lost and none is freed twice. */
-static void test_killed_at_work(void)
+/* What a module leaves behind in the memory that it has from kw_malloc() goes with it, before that memory is free. */
+static void test_objects_in_the_heap(void)
 {
-    uint32_t before = kw_sys_heap.free_bytes, n = make("app", KW_MOD_APP, 3, -1), i, seen;
+    static uint8_t disk_mem[64 * 512];
+    static kw_ramdisk_t disk;
+    uint32_t before = kw_sys_heap.free_bytes, n = make("ht", KW_MOD_APP, 6, -1), seen;
+    int result = 9;
+    void *p;
+
+    CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK && kw_mod_wait("ht", &result, 2000) == KW_OK && result == 0);
+    seen = GET(rounds);
+    CHECK(seen > 0u && kw_sys_heap.free_bytes == before);
+    (void)kw_thread_sleep(20);
+    CHECK(GET(rounds) == seen);                         /* the thread has ended, too */
+
+    CHECK(kw_sys_workq_start() == KW_OK);
+    n = make("dw", KW_MOD_DRIVER, 7, 5);
+    CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK && kw_mod_unload("dw") == KW_OK);
+    CHECK(kw_sys_heap.free_bytes == before);
+    (void)kw_thread_sleep(100);
+    CHECK(late == 0u);
+
+    memset(disk_mem, 0xFF, sizeof(disk_mem));
+    kw_ramdisk_init(&disk, disk_mem, 512, 64);
+    CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK);
+    n = make("fi", KW_MOD_APP, 8, -1);
+    CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK && kw_mod_wait("fi", &result, 2000) == KW_OK && result == 0);
+    CHECK(fs.files == NULL && kw_sys_heap.free_bytes == before);
+    p = kw_malloc(60000);
+    CHECK(p != NULL);
+    if (p)
+        memset(p, 0x5A, 60000);
+    CHECK(kw_fs_write_file(&fs, "/other", "y", 1) >= 0);
+    kw_free(p);
+    CHECK(kw_fs_unmount(&fs) == KW_OK && fatal == 0);
+}
+
+/* A thread of the firmware that waits at a semaphore in a block of the module. */
+static kw_sem_t *in_block;
+static void waiter(void *arg) { (void)arg; (void)kw_sem_take(in_block, KW_FOREVER); }
+
+/* A module that is stuck gets nothing more and gives nothing back: its blocks are the same until it can go. */
+static void test_stuck_module(void)
+{
+    static kw_thread_t t;
+    static uint8_t stack[HEAP_STACK] __attribute__((aligned(16)));
+    uint32_t before = kw_sys_heap.free_bytes, n = make("dw", KW_MOD_DRIVER, 7, 5), held;
+    kw_mod_status_t st;
+    uint8_t *p;
+
+    late = 0;
+    CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK);
+    p = (uint8_t *)kw_mod_malloc(2000, own());
+    in_block = (kw_sem_t *)(void *)p;
+    CHECK(p != NULL);
+    kw_sem_init(in_block, 0, 1);
+    CHECK(kw_thread_create(&t, "waiter", waiter, NULL, stack, sizeof(stack), 5, KW_AFFINITY_ANY) == KW_OK);
+    (void)kw_thread_sleep(3);
+    CHECK(kw_mod_unload("dw") == KW_ETIMEOUT && kw_mod_list(&st, 1) == 1u && st.state == KW_MOD_STATE_STUCK);
+    held = kw_sys_heap.free_bytes;
+    CHECK(kw_mod_malloc(8, own()) == NULL && kw_mod_realloc(p, 8, own()) == NULL && kw_mod_realloc(p, 4000, own()) == NULL);
+    kw_mod_free(p);
+    CHECK(kw_sys_heap.free_bytes == held && fatal == 0);
+    CHECK(kw_sem_give(in_block) == KW_OK && kw_thread_join(&t, 2000) == KW_OK);
+    CHECK(kw_mod_unload("dw") == KW_OK && kw_sys_heap.free_bytes == before && late == 0u);
+}
+
+/* A program that is killed while its two threads allocate and free on all cores: whatever a thread was doing, no block is
+ * lost and none is freed twice. program: number of its main() in code[]; one has its second thread in a heap block. */
+static void killed_at_work(int program, uint32_t times)
+{
+    char *arg[] = { "x" };
+    uint32_t before = kw_sys_heap.free_bytes, n = make("app", KW_MOD_APP, program, -1), i, seen;
     struct kw_heap_info info;
 
-    for (i = 0; i < 40u; i++) {
-        CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK);
+    for (i = 0; i < times; i++) {
+        CHECK(kw_mod_load(file, n, 1, arg) == KW_OK);
         seen = GET(rounds);
         while (GET(rounds) - seen < 200u + 37u * i)
             (void)kw_thread_sleep(1);
@@ -256,14 +374,19 @@ static void test_killed_at_work(void)
         if (kw_sys_heap.free_bytes != before)
             break;
     }
-    CHECK(i == 40u);
+    CHECK(i == times);
     CHECK(kw_heap_info(&kw_sys_heap, KW_HEAP_ALL, &info) == KW_OK);
     CHECK(info.used_blocks == 0u && info.free_blocks == 3u);
     CHECK(fatal == 0);
 }
+static void test_killed_at_work(void) { killed_at_work(3, 40); }
+static void test_killed_in_the_heap(void) { killed_at_work(6, 40); }
 
 KW_TESTS_BEGIN
     KW_TEST(test_blocks_of_a_driver)
     KW_TEST(test_bad_calls)
+    KW_TEST(test_objects_in_the_heap)
+    KW_TEST(test_stuck_module)
     KW_TEST(test_killed_at_work)
+    KW_TEST(test_killed_in_the_heap)
 KW_TESTS_END

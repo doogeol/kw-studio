@@ -6,6 +6,7 @@
 #include "kw_internal.h"
 #include "kw_sim.h"
 #include "kw_sim_bus.h"
+#include <kw/kw_fault.h>
 #include <kw/kw_work.h>
 
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
@@ -411,6 +412,20 @@ static void urgent(void (*fn)(void *))      /* th[1], on the core of the caller 
 
 #define UNTIL(cond) do { while (!(cond)) usleep(50); } while (0)
 
+/* Could the thread be ended if it had faulted just now? */
+static int could_end(kw_thread_t *t)
+{
+    static kw_fault_info_t f;
+
+    memset(&f, 0, sizeof(f));
+    f.thread = t;
+    f.from_thread = f.frame_valid = 1;
+    f.sp = (uint32_t)(uintptr_t)t->stack_base + t->stack_size / 2u;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_HALT);     /* what kw_fault_hook() of the kernel wants */
+    CHECK(!f.stack_overflow);
+    return f.recoverable;
+}
+
 static void test_smp_call_abort(void)
 {
     enum { WAITS, PREEMPTED, SUSPENDED, QUEUED, WAYS } way;
@@ -435,6 +450,8 @@ static void test_smp_call_abort(void)
             CHECK(kw_thread_abort(&th[1]) == KW_OK);
             UNTIL(kw_thread_join(&th[1], KW_NO_WAIT) == KW_OK);
         }
+        CHECK(!could_end(&th[0]));          /* other cores still use what lies on its stack */
+        CHECK(could_end(kw_thread_self()));
         CHECK(kw_thread_abort(&th[0]) == KW_OK);
         usleep(5000);
         CHECK(kw_thread_join(&th[0], KW_NO_WAIT) == KW_EAGAIN);

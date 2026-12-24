@@ -327,6 +327,9 @@ class Guide(unittest.TestCase):
                 for script, want in steps:
                     r = run(['sh', '-ec', script], cwd=tree)
                     self.assertEqual(r.status, 0, script[:300] + '\n' + r.text[-3000:])
+                    if 'cp -R' in script:                           # the reader does it again with every new SDK
+                        self.assertEqual(run(['sh', '-ec', script], cwd=tree).status, 0)
+                        self.assertFalse(os.path.exists(os.path.join(d, 'my-modules/sdk/sdk')))
                     if want is not None:
                         self.assertEqual(r.text, want, script)
                     said += r.text

@@ -678,6 +678,10 @@ uint32_t kw_serial_purge(uintptr_t lo, uintptr_t hi)
 
 /* ---- for modules ---------------------------------------------------------------------------------- */
 KW_EXPORT_HEADER(serial, "kw/drivers/serial.h");
+KW_EXPORT_RULE(serial, "const " KW_EXPORT_CODES
+               " KW_CFG_TICK_HZ KW_NO_WAIT KW_FOREVER KW_UART_PARITY_NONE KW_UART_PARITY_ODD KW_UART_PARITY_EVEN "
+               "KW_UART_FLOW_NONE KW_UART_FLOW_RTSCTS KW_UART_RX_FRAME KW_UART_RX_PARITY KW_UART_RX_BREAK "
+               "KW_UART_RX_OVERRUN");     /* a time of kw_serial_read() is in ticks */
 
 #if KW_CFG_DRIVER_MODULES
 /* A function of its own, so that its export key covers the table and the class part, which a driver compiles in. */
@@ -686,6 +690,10 @@ int kw_serial_driver_register(const struct kw_driver *drv, uint32_t compat)
     return kw_driver_register(drv, compat);
 }
 KW_EXPORT_HEADER(serial_drv, "kw/drivers/serial.h");
+KW_EXPORT_RULE(serial_drv, "const " KW_EXPORT_CODES
+               " KW_UART_PARITY_NONE KW_UART_PARITY_ODD KW_UART_PARITY_EVEN KW_UART_FLOW_NONE KW_UART_FLOW_RTSCTS "
+               "KW_UART_RX_FRAME KW_UART_RX_PARITY KW_UART_RX_BREAK KW_UART_RX_OVERRUN KW_SERIAL_BURST KW_SERIAL_PF_IRQ "
+               "KW_SERIAL_PF_IN_CB KW_SERIAL_PF_OLD_CB");
 KW_EXPORT_ATTR(serial_drv, kw_serial_driver_register, kw_serial_driver_register, "uses=kw_driver,kw_serial_ops,kw_serial_port");
 KW_EXPORT(serial_drv, kw_serial_port_init);
 KW_EXPORT(serial_drv, kw_serial_port_resume);

@@ -31,6 +31,8 @@ kw_posix_\w+|kw_px_\w+|KW_PX_\w+|KW_O_\w+|KW_XG_posix|posix_headers	the kw_* fun
 kw/posix\.h|posix_abi|kw/user\.h|lib/posix	kw/kw.h; C headers: lib/libc/include
 kwgate|kw_user_gates|kw_syscall_gate_find|kw_gate_stubs	nothing: a program calls the function itself
 KW_NOR_USER_\w+|kw,user-(access|range)	nothing: every program may use the whole chip; read-only and kw,protect-at-start protect it
+file:*.orig	delete it: a patch run has left it
+file:*.rej	put its lines in by hand and delete it: a patch run could not
 file:*.gates	nothing: KW_EXPORT() alone makes a function callable from a module
 file:kwgate.py	nothing
 

@@ -373,7 +373,7 @@ def cmd_compare(a):
         if not old or not new:
             text = 'is not in the table' if new else 'is in the table and was not built'
         else:
-            off = [k for k in old if abs(old[k] - new[k]) > max(old[k], new[k]) // 20 and abs(old[k] - new[k]) > 64]
+            off = [k for k in old if far(old[k], new[k])]
             if not off:
                 continue
             text = ', '.join(f'{k} is {new[k]}, the table says {old[k]}' for k in off)
@@ -482,6 +482,11 @@ def exported_keys(elf):
     return words(at['kw_export_table'], 2 * words(at['kw_export_count'], 1)[0])[::2]
 
 
+def far(old, new):
+    """More than 5 % and 64 bytes apart: a document with the old size is out of date."""
+    return abs(old - new) > max(old, new) // 20 and abs(old - new) > 64
+
+
 def cmd_exports(a):
     """Names, bytes of the table and of the functions, and what nothing but the table keeps in the image."""
     elf, listed = read_elf(a.elf), read_json(a.exports)
@@ -540,6 +545,20 @@ def cmd_exports(a):
         out = [title] + ['  '.join(c.ljust(w) if i < 2 else c.rjust(w) for i, (c, w) in enumerate(zip(row, width))).rstrip()
                          for row in cells] + notes + [f'{group}: ' + ', '.join(names) for group, names in lists]
     text = '\n'.join(out) + '\n'
+    if a.compare:                       # the same words in the same places; a number that stands alone may be a little off
+        old, new = read_text(a.compare).split(), text.split()
+        number = re.compile(r'(\d+)(,?)')
+
+        def same(x, y):
+            m, n = number.fullmatch(x), number.fullmatch(y)
+            return x == y or bool(m and n and m[2] == n[2] and not far(int(m[1]), int(n[1])))
+
+        at = next((i for i, pair in enumerate(zip(old, new)) if not same(*pair)), min(len(old), len(new)))
+        if at < max(len(old), len(new)):
+            print(f"kwsize: error: {a.compare} is out of date: it says '{' '.join(old[max(at - 3, 0):at + 2])}', this image "
+                  f"'{' '.join(new[max(at - 3, 0):at + 2])}': build the target doc-sizes", file=sys.stderr)
+            return 1
+        return 0
     if a.output:
         write_report(a.output, text)
     else:
@@ -586,6 +605,7 @@ def main():
     s.add_argument('--exports', required=True, metavar='exports.json')
     s.add_argument('--without', metavar='ELF')
     s.add_argument('--md', action='store_true')
+    s.add_argument('--compare', metavar='FILE.md', help='an earlier report with --md: is it still true?')
     s.add_argument('-o', dest='output')
     s = sub.add_parser('drivers')
     s.add_argument('--root', required=True, metavar='DIR')

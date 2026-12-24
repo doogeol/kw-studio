@@ -41,6 +41,13 @@ int kw_mmc_driver_register(const struct kw_driver *drv, uint32_t compat)
     return kw_driver_register(drv, compat);
 }
 KW_EXPORT_HEADER(mmc_drv, "kw/drivers/mmc.h");
+KW_EXPORT_RULE(mmc_drv, "const " KW_EXPORT_CODES
+               " KW_MMC_BLOCK KW_MMC_RSP_PRESENT KW_MMC_RSP_136 KW_MMC_RSP_CRC KW_MMC_RSP_BUSY KW_MMC_RSP_OPCODE "
+               "KW_MMC_RSP_NONE KW_MMC_RSP_R1 KW_MMC_RSP_R1B KW_MMC_RSP_R2 KW_MMC_RSP_R3 KW_MMC_DATA_READ "
+               "KW_MMC_DATA_WRITE KW_MMC_F_INIT KW_MMC_ERR_RSP_TIMEOUT KW_MMC_ERR_RSP_CRC KW_MMC_ERR_RSP_BAD "
+               "KW_MMC_ERR_DATA_TIMEOUT KW_MMC_ERR_DATA_CRC KW_MMC_ERR_DATA_END KW_MMC_ERR_FIFO KW_MMC_ERR_HOST "
+               "KW_MMC_TIMING_LEGACY KW_MMC_TIMING_HS KW_MMC_POWER_OFF KW_MMC_POWER_ON KW_MMC_CAP_4BIT KW_MMC_CAP_8BIT "
+               "KW_MMC_CAP_HS KW_MMC_CAP_HW_RESET KW_MMC_CAP_DMA");
 KW_EXPORT_ATTR(mmc_drv, kw_mmc_driver_register, kw_mmc_driver_register, "uses=kw_driver,kw_mmc_ops,kw_mmc_host");
 KW_EXPORT(mmc_drv, kw_mmc_host_init);
 KW_EXPORT(mmc_drv, kw_mmc_host_lock);

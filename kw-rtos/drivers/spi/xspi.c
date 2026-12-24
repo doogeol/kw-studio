@@ -196,10 +196,10 @@ static int xspi_mem(const struct kw_device *dev, const struct kw_spi_config *cfg
         r = xspi_move(dev, KW_FIELD_PREP(XSPI_CTRL_LINES, a) | XSPI_CTRL_DIROUT, h + 1, NULL, n - 1u);
     if (r == KW_OK && op->len != 0u) {
         if ((op->flags & KW_SPI_MEM_OUT) == 0u)
-            r = xspi_move(dev, KW_FIELD_PREP(XSPI_CTRL_LINES, l), NULL, op->data.in, op->len);
+            r = xspi_move(dev, KW_FIELD_PREP(XSPI_CTRL_LINES, l), NULL, op->data, op->len);
         else
             r = xspi_move(dev, l != 0u ? KW_FIELD_PREP(XSPI_CTRL_LINES, l) | XSPI_CTRL_DIROUT : XSPI_CTRL_RXDIS,
-                          op->data.out, NULL, op->len);
+                          op->data, NULL, op->len);
     }
     return xspi_end(dev, r);
 }

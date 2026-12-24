@@ -9,7 +9,8 @@ KW_EXPORT_HEADER(device_drv, "kw/device.h");
 KW_EXPORT_HEADER(device_drv, "kw/drv_os.h");
 KW_EXPORT_HEADER(device_drv, "kw/reg.h");
 KW_EXPORT_HEADER(device_drv, "kw/dma_map.h");
-KW_EXPORT_RULE(device_drv, "const KW_CFG_DMA_CACHE_LINE");      /* in modules through KW_DMA_ALIGN and kw_dma_map() */
+KW_EXPORT_RULE(device_drv, "const " KW_EXPORT_CODES " KW_CFG_DMA_CACHE_LINE "      /* through KW_DMA_ALIGN and kw_dma_map() */
+               "KW_DMA_TO_DEVICE KW_DMA_FROM_DEVICE KW_DMA_BIDIRECTIONAL KW_NOTIFY_DRV");
 KW_EXPORT_RULE(device_drv, "nofollow kw_thread");               /* struct kw_drv_wait points to it */
 
 /* ---- register polling -------------------------------------------------------------------------------- */

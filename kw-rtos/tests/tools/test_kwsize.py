@@ -301,6 +301,17 @@ class Exports(ToolTest):
         self.assertIn('- **fs**: `alias` 40 (= f) v=2', text)
         self.expect(self.report(), 0, r'kernel core 2 16 70 - fs px 1 8 0 - ')
 
+        # --compare: what check-all does with doc/generated/exports.md. Sizes may be a little off, names and groups not.
+        def compare(old, new):
+            self.assertIn(old, text)
+            return self.report('--md', '--without', self.path('bare.elf'), '--compare', self.write('old.md', text.replace(old, new)))
+        self.expect(compare('| 70 |', '| 70 |'), 0)
+        self.expect(compare('`f` 40', '`f` 90'), 0)
+        self.expect(compare('`f` 40', '`f` 400'), 1, r"old\.md is out of date: it says '.*`f` 400,.*', this image '.*`f` 40,.*': build the target doc-sizes")
+        self.expect(compare('`g` 30', '`gg` 30'), 1, 'is out of date')
+        self.expect(compare('(= f) v=2', '(= f) v=3'), 1, 'is out of date')
+        self.expect(compare(', `g` 30', ''), 1, 'is out of date')
+
     def test_what_is_no_image_with_exports(self):
         self.elf('x.elf', [5], [('f', 0, 40)], table=False)
         self.expect(self.report(), 2, r'x\.elf: no export table: link an image with EXPORTS whose module loader refers to it')

@@ -180,12 +180,12 @@ static int call(enum form f, const struct kw_spi_config *cfg, uint32_t len, uint
         op.opcode = 0x6B;
         op.dummy = 8u;
         op.flags = f == MEM_READ ? (uint8_t)fl : 0u;
-        op.data.in = in + offset;
+        op.data = in + offset;
         return kw_spi_mem(SPI, cfg, &op);
     default:
         op.opcode = 0x32;
         op.flags = (uint8_t)(KW_SPI_MEM_OUT | (f == MEM_WRITE ? fl : 0u));
-        op.data.out = out + offset;
+        op.data = out + offset;
         return kw_spi_mem(SPI, cfg, &op);
     }
     return kw_spi_transfer(SPI, cfg, &b, 1u);
@@ -337,7 +337,7 @@ static void test_slow(void)
 {
     static const uint32_t hz[4] = { 4000u, 25000u, 100000u, 400000u };
     struct kw_spi_config cfg = slow;
-    struct kw_spi_mem_op op = { .opcode = 0x5A, .addr_len = 4u, .dummy = Q ? 31u : 64u, .addr = 0x01020304u, .data.in = in, .len = 3u };
+    struct kw_spi_mem_op op = { .opcode = 0x5A, .addr_len = 4u, .dummy = Q ? 31u : 64u, .addr = 0x01020304u, .data = in, .len = 3u };
     uint32_t i;
 
     world();
@@ -647,7 +647,7 @@ static void test_error(void)
 /* What this controller cannot do is refused before a register is touched. */
 static void test_refused_commands(void)
 {
-    struct kw_spi_mem_op op = { .opcode = 0x03, .addr_len = 3u, .data.in = in, .len = 4u };
+    struct kw_spi_mem_op op = { .opcode = 0x03, .addr_len = 3u, .data = in, .len = 4u };
     struct kw_spi_config cfg;
     uint32_t i, n;
 

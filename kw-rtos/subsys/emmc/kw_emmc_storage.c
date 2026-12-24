@@ -6,6 +6,11 @@
 #include "kw_emmc_priv.h"
 
 KW_EXPORT_HEADER(mmc, "kw/emmc.h");
+KW_EXPORT_RULE(mmc, "const " KW_EXPORT_CODES
+               " KW_EMMC_AREA_USER KW_EMMC_AREA_BOOT1 KW_EMMC_AREA_BOOT2 KW_EMMC_ERASE_TRIM KW_EMMC_ERASE_DISCARD "
+               "KW_EMMC_ST_NONE KW_EMMC_ST_READY KW_EMMC_ST_STALE KW_EMMC_ST_QUIET KW_EMMC_ST_FAILED KW_EMMC_F_SECTOR "
+               "KW_EMMC_F_CACHE KW_EMMC_F_TRIM KW_EMMC_F_DISCARD KW_EMMC_F_RST_N KW_EMMC_F_NOTIFY KW_EMMC_F_REL_WR "
+               "KW_EMMC_F_DIRTY");
 
 int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count)
 {

@@ -434,7 +434,7 @@ static void talker(void *arg)
     static const struct kw_spi_config slow = { 10000000u, KW_SPI_MODE_0, 8u, 2u, 0u }, fast = { 25000000u, KW_SPI_MODE_0, 8u, 0u, 0u };
     struct work *w = arg;
     const struct kw_spi_buf buf = { NULL, w->buf, w->len };
-    const struct kw_spi_mem_op op = { .opcode = 0x03u, .addr_len = 3u, .addr = 0x300000u, .data.in = w->buf, .len = w->len };
+    const struct kw_spi_mem_op op = { .opcode = 0x03u, .addr_len = 3u, .addr = 0x300000u, .data = w->buf, .len = w->len };
     int r;
 
     do {

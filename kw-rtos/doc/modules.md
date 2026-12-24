@@ -71,6 +71,7 @@ cmake --build build/emu_m3-make --target test-modules -j2
 
 ```sh
 mkdir -p ../my-modules
+rm -rf ../my-modules/sdk
 cp -R build/ref_m3-make/images/modhost/sdk ../my-modules/sdk
 
 cat > ../my-modules/arm.cmake <<'EOF'
@@ -87,6 +88,8 @@ kw_add_module(lamp_drv SDK sdk SOURCES lamp_drv.c)
 kw_add_module(average  SDK sdk SOURCES average.c)
 EOF
 ```
+
+새 펌웨어의 SDK로 바꿀 때는 `rm`과 `cp` 두 줄을 다시 실행하고 다시 빌드한다. `rm`이 없으면 `cp`가 새 SDK를 `sdk/sdk`에 넣고, 모듈은 옛 SDK로 만들어진다.
 
 `arm.cmake`가 툴체인 파일이다. 컴파일러의 이름만 적는다. CPU와 플래그는 SDK에 있다. 두 소스는 아래에서 만든다.
 
@@ -136,7 +139,7 @@ EOF
 - `KW_APP("이름", 버전, main, 스택, 우선순위)`가 프로그램의 모든 것을 적는다. 같은 소스를 펌웨어에 넣을 수도 있다. 우선순위로 `KW_MOD_PRIO_DEFAULT`를 쓰면 펌웨어의 `KW_CFG_MOD_APP_PRIO`가 된다.
 - 고칠 수 없는 소스에 보통의 `main()`이 있으면 `KW_APP()` 대신 CMake에 적는다: `kw_add_module(tool SDK sdk SOURCES tool.c KIND app STACK 1024)`. 이름은 타깃의 이름이다.
 - `argv[0]`은 모듈의 이름이다. 인자는 프로그램의 스택으로 복사된다. 스택 크기는 16의 배수이고 256 이상이다.
-- `main`의 반환값이 종료 코드다. 깊은 곳에서는 `kw_app_exit(코드)`로 끝낸다. 프로그램이 끝나면 그 프로그램이 만든 다른 스레드도 끝난다.
+- `main`의 반환값이 종료 코드다. 깊은 곳에서는 `kw_app_exit(코드)`로 끝낸다. 프로그램이 끝나면 그 프로그램이 만든 다른 스레드도 끝난다. 스레드와 스택이 `.bss`에 있든 `kw_malloc()`으로 받은 블록에 있든 같다. 다른 스레드가 `kw_app_exit()`를 부르면 그 스레드만 끝나고 그 코드는 쓰이지 않는다.
 - 언제든 강제로 끝날 수 있는 프로그램은 펌웨어의 뮤텍스를 오래 쥐지 않는다. 뮤텍스를 쥔 스레드는 끊지 않으므로, 그동안 내리기는 `KW_ETIMEOUT`이다.
 
 ## 드라이버
@@ -167,7 +170,7 @@ EOF
 
 - `init()`은 모듈을 싣는 스레드에서 돈다. 0이 아닌 값을 돌려주면 실리지 않고, 음수는 그대로 `insmod`의 오류가 된다. 그 전에 등록한 것은 로더가 거둔다.
 - `exit()`는 등록한 것을 돌려주고, 타이머와 작업과 하드웨어를 멈춘다. `exit` 자리에 0을 쓰면 리셋할 때까지 내릴 수 없다.
-- 잊고 남긴 것은 로더가 모듈의 주소 범위로 찾아 없앤다: 장치 드라이버, 콜백, 타이머, 작업, 쉘 명령, 스레드, 장치 참조, 열린 파일. 이것은 그물이지 `exit()`를 대신하지 않는다.
+- 잊고 남긴 것은 로더가 모듈의 주소 범위와 모듈이 `kw_malloc()`으로 받은 블록에서 찾아 없앤다: 장치 드라이버, 콜백, 타이머, 작업, 쉘 명령, 스레드, 장치 참조, 열린 파일. 펌웨어의 다른 힙이나 풀에서 받은 메모리는 뒤지지 않는다. 이것은 그물이지 `exit()`를 대신하지 않는다.
 - 두 함수 모두 자기 모듈을 내리거나 기다리지 않는다.
 
 이제 둘을 빌드하고, 펌웨어가 받을지 확인한다.
@@ -184,7 +187,7 @@ $ python3 scripts/kwmod.py check --keys build/ref_m3-make/images/modhost/sdk/exp
 ../my-modules/build/average.kwm: ok
 ```
 
-`check`는 키 파일의 펌웨어가 이 모듈을 실을지를 보드 없이 답한다. 메모리가 모자라는지, `init()`이 성공하는지는 실어 봐야 안다.
+`check`는 키 파일의 펌웨어가 이 모듈을 실을지를 보드 없이 답한다. 메모리가 모자라는지, `init()`이 성공하는지는 실어 봐야 안다. 키가 보지 못하는 변경도 있다([언제까지 쓸 수 있나](#언제까지-쓸-수-있나)).
 
 ### 디바이스트리의 장치를 맡는 드라이버
 
@@ -343,9 +346,14 @@ kw_add_image(host
 |--------------------|---------|
 | 함수의 몸, 새 함수, 모듈이 쓰지 않는 함수의 삭제, 코어 수, 잠금 방식 | 실린다 |
 | 모듈이 부르는 함수의 인자나 반환형, 그 함수에 넘기는 공개 구조체 | 거절. 그 함수를 쓰는 모듈만 |
-| 틱의 주기(`KW_CFG_TICK_HZ`), 우선순위 단계 수 | 거절. 커널 함수를 쓰는 모든 모듈 |
+| 틱의 주기(`KW_CFG_TICK_HZ`) | 거절. 커널 함수나 틱으로 시간을 받는 함수(`kw_serial_read()`)를 쓰는 모든 모듈 |
+| 우선순위 단계 수 | 거절. 커널 함수를 쓰는 모든 모듈과, 펌웨어에 없는 우선순위를 적은 프로그램 |
+| 모듈이 쓰는 클래스의 플래그 값, 오류 코드의 값 | 거절. 그 묶음의 함수를 쓰는 모듈 |
 | 클래스의 연산 표, `struct kw_driver`, 드라이버가 품는 클래스의 구조체 | 거절. **그 클래스의 드라이버 모듈만.** 클래스를 쓰는 프로그램은 실린다 |
 | CPU 종류 | 거절 |
+| **아무도 알아채지 못한다**: 모듈의 소스가 직접 쓴 `KW_CFG_...`의 값, 헤더의 인라인 함수의 몸, 묶음의 `const` 줄에 이름이 없는 매크로와 열거 값, 공용체와 비트 필드의 배치, 선언은 그대로인데 달라진 함수의 뜻 | **실리고, 옛 값과 옛 뜻으로 돈다** |
+
+`check`의 `ok`는 이 표의 마지막 줄까지 보증하지 않는다. `KW_CFG_...`를 소스에 쓴 모듈은 펌웨어의 설정이 바뀌면 `check`의 답과 상관없이 새 SDK로 다시 빌드한다. 응용이 내보내는 함수의 플래그는 `KW_EXPORT_RULE(app, "const ...")`에 이름을 적어 키에 넣는다.
 
 거절된 모듈은 아무것도 실행하지 않고 메모리도 남기지 않는다. 새 SDK로 다시 빌드하면 된다. 이유는 모듈을 만들 때 쓴 SDK의 키 파일(`--built`)을 함께 주면 나온다. 다음은 틱이 다른 펌웨어를 만들어 비교한다.
 
@@ -398,6 +406,7 @@ python3 scripts/kwmod.py check --keys build/ref_m3_s-make/images/modhost/sdk/exp
 | `init(), exit() and main() must be functions of the module` | 펌웨어의 함수를 그대로 쓰지 말고 모듈의 함수로 감싼다 |
 | `the module name needs 1 to 15 printable characters` | 이름을 줄인다. `KIND app`이면 타깃의 이름이다 |
 | `a multiple of 16 from 256 to 262128 is needed` | 스택 크기를 고친다 |
+| `the firmware has 0 to` | 우선순위(`PRIO`)가 펌웨어의 `KW_CFG_PRIO_LEVELS`보다 작아야 한다. 숫자가 클수록 덜 급하다 |
 | `alignment … is not supported` | 정렬은 32바이트까지다. DMA 버퍼는 펌웨어의 풀에서 얻는다 |
 | `address of an import formed by code` | `KW_IMPORT_ADDR()`나 `KW_IMPORT_DATA()`를 쓴다 |
 | `unsupported relocation type` | 줄에 적힌 컴파일러 옵션 때문이다. SDK의 플래그에 옵션을 더하지 않는다 |

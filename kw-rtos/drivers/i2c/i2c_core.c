@@ -7,6 +7,12 @@
 _Static_assert(sizeof(struct kw_i2c_ops) <= KW_API_NONE_OPS * sizeof(void *),
                "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
 KW_EXPORT_HEADER(i2c, "kw/drivers/i2c.h");
+KW_EXPORT_RULE(i2c, "const " KW_EXPORT_CODES
+               " KW_I2C_M_WRITE KW_I2C_M_READ KW_I2C_CAP_ZERO_LEN KW_I2C_CAP_RECOVER KW_I2C_TEV_START KW_I2C_TEV_RX "
+               "KW_I2C_TEV_TX KW_I2C_TEV_END KW_I2C_T_ACK KW_I2C_T_HOLD KW_I2C_T_NACK KW_I2C_TF_READ KW_I2C_TF_RESTART "
+               "KW_I2C_TF_GENCALL KW_I2C_END_STOP KW_I2C_END_RESTART KW_I2C_TGT_GENCALL KW_I2C_TGT_WAKE "
+               "KW_I2C_TCAP_HOLD KW_I2C_TCAP_ADDR_NACK KW_I2C_TCAP_BYTE_NACK KW_I2C_TCAP_MASK KW_I2C_TCAP_GENCALL "
+               "KW_I2C_TCAP_WAKE KW_I2C_TCAP_SENT");
 
 /* ---- the lock of the bus ------------------------------------------------------------------------------ */
 int kw_i2c_lock(const struct kw_device *bus)
@@ -192,6 +198,15 @@ int kw_i2c_driver_register(const struct kw_driver *drv, uint32_t compat)
     return kw_driver_register(drv, compat);
 }
 KW_EXPORT_HEADER(i2c_drv, "kw/drivers/i2c.h");
+KW_EXPORT_RULE(i2c_drv, "const " KW_EXPORT_CODES
+               " KW_I2C_M_WRITE KW_I2C_M_READ KW_I2C_CAP_ZERO_LEN KW_I2C_CAP_RECOVER KW_I2C_TEV_START KW_I2C_TEV_RX "
+               "KW_I2C_TEV_TX KW_I2C_TEV_END KW_I2C_T_ACK KW_I2C_T_HOLD KW_I2C_T_NACK KW_I2C_TF_READ KW_I2C_TF_RESTART "
+               "KW_I2C_TF_GENCALL KW_I2C_END_STOP KW_I2C_END_RESTART KW_I2C_TGT_GENCALL KW_I2C_TGT_WAKE "
+               "KW_I2C_TCAP_HOLD KW_I2C_TCAP_ADDR_NACK KW_I2C_TCAP_BYTE_NACK KW_I2C_TCAP_MASK KW_I2C_TCAP_GENCALL "
+               "KW_I2C_TCAP_WAKE KW_I2C_TCAP_SENT KW_I2C_MIN_HZ");
+#if KW_CFG_I2C_TARGET
+KW_EXPORT_RULE(i2c_drv, "const KW_I2C_TX_HOLD KW_I2C_TST_IDLE KW_I2C_TST_OPEN KW_I2C_TST_MUTE KW_I2C_TST_DEAD KW_I2C_TST_HELD");
+#endif
 KW_EXPORT_ATTR(i2c_drv, kw_i2c_driver_register, kw_i2c_driver_register, "uses=kw_driver,kw_i2c_ops,kw_i2c_bus");
 KW_EXPORT(i2c_drv, kw_i2c_bus_init);
 KW_EXPORT(i2c_drv, kw_i2c_bus_lock);

@@ -161,9 +161,8 @@ void kw_mutex_init(kw_mutex_t *m)
 
 int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
 {
-    int r = may_block("mutex taken in an interrupt handler");
+    int r = timeout == KW_NO_WAIT && !in_isr ? KW_OK : may_block("mutex taken in an interrupt handler");
 
-    (void)timeout;
     if (r < 0 && in_isr)
         return r;                   /* masked but free, as here: the real kernel grants it */
     m->owner = &the_thread;         /* one thread: never contended */

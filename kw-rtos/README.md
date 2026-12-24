@@ -118,7 +118,7 @@ cmake --build build/host-make --target arm
 | `boards` | 모든 보드를 빌드하고 결과를 한 표로 출력 (한 번도 돌려 보지 못한 `ref_rv32`는 뺀다) |
 | `check-emu` | Cortex-M3, M0 시뮬레이터의 자체 테스트와, 그 위에서 도는 드라이버 코어 시험과 시험 펌웨어 |
 | `check-qemu` | Cortex-M3, M4F, M7F 기계어 시험을 QEMU에서 실행 (`qemu-system-arm` 필요) |
-| `check-all` | 모든 테스트, 모든 보드, 크기 표 (몇 분 걸린다) |
+| `check-all` | 모든 테스트, 모든 보드, 크기 표. 한 시간이 넘게 걸리고, 다른 일로 바쁜 컴퓨터에서는 몇 시간이 걸린다. 평소에는 `check`를 쓴다 |
 
 **QEMU로 1분 안에 돌려 보기.** `qemu-system-arm`이 있으면 보드 없이 Cortex-M3 펌웨어를 돌린다. 자세한 것은 [doc/qemu.md](doc/qemu.md)에 있다.
 
@@ -197,6 +197,12 @@ int main(void) {
 | 직접 알림 | `kw_thread_notify` `kw_thread_notify_wait` (스레드마다 알림 비트 32개, 객체 불필요. 비트 31은 드라이버의 것) | `notify` 가능 |
 | 읽기-쓰기 락 | `kw_rwlock_init` `read_lock` `write_lock` `unlock` (쓰는 쪽 우선) | 불가 |
 | 스레드 추가 제어 | `kw_thread_abort` `wakeup` `set_data` `get_data`, `kw_sched_lock` `unlock` | `abort` `wakeup` 가능 |
+| 세마포어 | `kw_sem_init` `take` `give` | `give` 가능 |
+| 뮤텍스 | `kw_mutex_init` `lock` `unlock` (재귀, 우선순위 상속) | 불가 |
+| 이벤트 플래그 | `kw_evt_init` `set` `clear` `wait` (ANY/ALL, CLEAR) | `set` `clear` 가능 |
+| 메시지 큐 | `kw_msgq_init` `send` `recv` | `KW_NO_WAIT`일 때 가능 |
+| 메모리 풀 | `kw_pool_init` `alloc` `free` | 가능 |
+| 타이머 | `kw_timer_init` `start` `stop` (콜백은 틱 ISR 문맥) | 가능 |
 | 조건 변수 | `kw_cond_init` `wait` `signal` `broadcast` | `signal` `broadcast` 가능 |
 | 여러 객체 대기 | `kw_poll`, `kw_poll_signal_raise` `reset` | `raise` 가능 |
 | 스핀락, 인터럽트 | `kw_spin_lock` `unlock`, `kw_irq_lock` `unlock`, `kw_is_in_isr` | 가능 |
@@ -205,6 +211,16 @@ int main(void) {
 | 힙 ([doc/heap.md](doc/heap.md)) | `kw_heap_init` `add` `alloc` `free` `realloc` `alloc_aligned` `info` | `init` `add` `info` 제외, `KW_NO_WAIT`일 때 가능 |
 | 남는 RAM 전체의 힙 (`KW_CFG_SYS_HEAP`) | `kw_malloc` `kw_free` `kw_calloc` `kw_realloc` `kw_malloc_aligned` | 가능 |
 | 워크큐 | `kw_work_submit` `cancel`, `kw_dwork_schedule`, `kw_workq_flush`, `kw_sys_workq` (`kw/kw_work.h`) | `submit` `schedule` 가능 |
+| 모듈 로더용 정리 | `kw_timer_purge_range` `kw_work_purge_range` `kw_thread_scan_range` (주소 범위 안의 타이머, 작업, 스레드를 없애고 남은 것을 센다. `KW_CFG_MODULES`) | 불가 |
+
+스레드 생성 시 `affinity`로 실행 가능한 코어를 비트마스크로 지정한다 (`KW_AFFINITY_ANY`, `KW_CORE(n)`).
+
+```c
+static kw_thread_t t;
+static uint32_t stack[256];
+kw_thread_create(&t, "ctrl", ctrl_main, NULL, stack, sizeof(stack),
+                 5 /* 우선순위 */, KW_CORE(2) | KW_CORE(3));
+```
 
 ## 데이터 패싱
 
@@ -247,22 +263,6 @@ static int my_uart_isr(const struct kw_device *dev)
 ```
 
 정해진 이름의 함수(CMSIS의 `..._IRQHandler`)를 만들어도 인터럽트에 연결되지 않는다. 벡터 표는 빌드가 디바이스트리로 만들고, 선마다 그 장치의 드라이버가 등록한 처리기를 부른다. 드라이버가 없는 하드웨어의 선은 칩 코드의 `kw_soc_irq(line)`가 받는다 ([디바이스트리 안내서, 인터럽트](doc/devicetree.md#인터럽트), [드라이버 안내서](doc/drivers.md)).
-| 세마포어 | `kw_sem_init` `take` `give` | `give` 가능 |
-| 뮤텍스 | `kw_mutex_init` `lock` `unlock` (재귀, 우선순위 상속) | 불가 |
-| 이벤트 플래그 | `kw_evt_init` `set` `clear` `wait` (ANY/ALL, CLEAR) | `set` `clear` 가능 |
-| 메시지 큐 | `kw_msgq_init` `send` `recv` | `KW_NO_WAIT`일 때 가능 |
-| 메모리 풀 | `kw_pool_init` `alloc` `free` | 가능 |
-| 타이머 | `kw_timer_init` `start` `stop` (콜백은 틱 ISR 문맥) | 가능 |
-| 모듈 로더용 정리 | `kw_timer_purge_range` `kw_work_purge_range` `kw_thread_scan_range` (주소 범위 안의 타이머, 작업, 스레드를 없애고 남은 것을 센다. `KW_CFG_MODULES`) | 불가 |
-
-스레드 생성 시 `affinity`로 실행 가능한 코어를 비트마스크로 지정한다 (`KW_AFFINITY_ANY`, `KW_CORE(n)`).
-
-```c
-static kw_thread_t t;
-static uint32_t stack[256];
-kw_thread_create(&t, "ctrl", ctrl_main, NULL, stack, sizeof(stack),
-                 5 /* 우선순위 */, KW_CORE(2) | KW_CORE(3));
-```
 
 ## 이벤트에 의한 선점
 
@@ -424,7 +424,7 @@ kw_mod_wait("prog", &code, KW_FOREVER);                 /* 프로그램이 끝�
 kw_mod_list(status, 8);                                 /* lsmod */
 kw_mod_unload("mydrv");                                 /* rmmod */
 kw_mod_shell_init(&fs);                                 /* 쉘 명령 lsmod insmod rmmod load run */
-kw_fs_load_modules(&fs, "/mod", report, NULL);          /* /mod/*.kwm 자동 로드. 거절된 파일마다 report() */
+kw_fs_load_modules(&fs, "/mod", report, NULL);          /* /mod의 .kwm 파일을 모두 싣는다. 거절된 파일마다 report() */
 ```
 
 UART처럼 조각으로 들어오는 경우 `kw_mod_load_begin` / `write` / `end`를 쓴다. 파일을 따로 저장하지 않고 받은 바이트를 바로 최종 위치에 쓴다.
@@ -455,7 +455,7 @@ UART 같은 문자 스트림 위에서 도는 작은 명령줄이다 (`kw/kw_she
 
 ```
 kw> ps
-ID       NAME         STATE     PRI CPU AFFINITY STACK-FREE SWITCHES TICKS
+ID       NAME         STATE     PRI CPU AFFINITY STACK-FREE SWITCHES CPU-MS
 20000a10 worker       running    20   3 0000ffff        412     1840 5210
 20000b58 shell        running     6   0 0000ffff       2104      312 4
 kw> taskset worker 0x3
@@ -471,7 +471,7 @@ hello             3 driver live       0 20002308 408
 | 명령 | 내용 |
 |------|------|
 | `help` | 명령 목록 (등록된 명령 포함) |
-| `ps` | 스레드 목록: 상태, 우선순위, 코어, 허용 코어, 스택 여유, 전환 횟수, 실행 틱 |
+| `ps` | 스레드 목록: 상태, 우선순위, 코어, 허용 코어, 스택 여유, 전환 횟수, 실행 시간 (밀리초) |
 | `cores` | 코어별 상태, 실행 중인 스레드, 전환 횟수, 유휴 비율 |
 | `kill` `suspend` `resume` `<스레드>` | 스레드 종료, 정지, 재개 |
 | `prio <스레드> <n>` | 우선순위 변경 |
@@ -534,6 +534,7 @@ SPI 플래시 등에 파일을 저장한다. 파일 시스템 본체는 [littlef
 
 ```c
 #include <kw/kw_fs.h>
+#include <kw/kw_module.h>                   /* kw_fs_load_modules() */
 #include <kw/spinor.h>
 
 static kw_spinor_t nor = { .select = spi_cs, .xfer = spi_xfer, .ctx = &spi1 };
@@ -542,7 +543,7 @@ static kw_fs_t fs;
 kw_spinor_init(&nor, 0);                    /* JEDEC ID로 용량 인식 */
 kw_fs_mount(&fs, &nor.dev, 1);              /* 포맷 안 된 칩이면 포맷 */
 kw_fs_write_file(&fs, "/cfg", &cfg, sizeof(cfg));
-kw_fs_load_modules(&fs, "/mod", NULL, NULL);  /* 부팅 시 /mod/*.kwm 자동 로드 */
+kw_fs_load_modules(&fs, "/mod", NULL, NULL);  /* /mod의 .kwm 파일을 모두 싣는다 */
 kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
 ```
 
@@ -573,7 +574,7 @@ ok
 
 **빌드**: `lfs.c`와 `kw/kw_fs.h`를 포함하는 모든 파일에 같은 littlefs 옵션을 줘야 한다. 다르면 구조체 크기가 어긋난다. 옵션은 `include/kw/kw_config.h`에만 있다. CMake 빌드는 그 헤더를 모든 파일(`lfs.c` 포함)에 강제로 포함시키고, 옵션이 빠지면 `kw/kw_fs.h`가 컴파일을 멈춘다.
 
-**크기** (Cortex-M3, `-Os`): littlefs 약 16.1KB, 연결 계층과 드라이버 약 2.0KB, 쉘 명령 약 2.0KB. RAM은 파일 시스템당 약 0.4KB, 열린 파일당 약 0.2KB.
+**크기** (Cortex-M3, `-Os`): littlefs 약 16.1KB, 연결 계층과 드라이버 약 2.9KB, 쉘 명령 약 1.6KB. RAM은 파일 시스템당 약 0.4KB, 열린 파일당 약 0.2KB.
 
 **검증**
 

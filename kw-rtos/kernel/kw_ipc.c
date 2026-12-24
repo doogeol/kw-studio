@@ -705,7 +705,8 @@ uint32_t kw_ring_skip(kw_ring_t *r, uint32_t len)
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
 #include <kw/kw_export.h>
 KW_EXPORT_HEADER(ipc, "kw/kw.h");
-KW_EXPORT_RULE(ipc, "const KW_CFG_TICK_HZ");
+KW_EXPORT_RULE(ipc, "const KW_CFG_TICK_HZ KW_NO_WAIT KW_FOREVER KW_HEAP_ALL KW_POLL_SEM KW_POLL_MSGQ KW_POLL_EVT KW_POLL_QUEUE KW_POLL_SIGNAL");
+KW_EXPORT_RULE(ipc, "const KW_ETIMEOUT KW_EAGAIN KW_EINVAL KW_EISR KW_EPERM KW_ENOMEM KW_EBUSY KW_EEXIST");
 KW_EXPORT(ipc, kw_queue_init);
 KW_EXPORT(ipc, kw_queue_append);
 KW_EXPORT(ipc, kw_queue_prepend);

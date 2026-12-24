@@ -109,8 +109,8 @@ add_custom_target(doc-options
   VERBATIM)
 
 # check-all: one step after another, stops at the first that fails. The tests are built before the first step:
-# nothing here builds in this tree while its own build tool runs. The run over all boards is the last one: the size
-# table reads the summary.json that it leaves.
+# nothing here builds in this tree while its own build tool runs. Behind the run over all boards come the checks of the
+# committed tables: doc/SIZES.md against the summary.json that it leaves, doc/generated/exports.md against the image modhost.
 add_custom_target(check-all
   COMMAND ${ctest}
   COMMAND ${emu} --target check-emu --target test-modules
@@ -118,6 +118,9 @@ add_custom_target(check-all
   COMMAND ${all}
   COMMAND ${sizes} ${KW_ROOT}/build/summary.json
   COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py compare ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
+  COMMAND ${cross} --target modhost --target modhost.bare.elf
+  COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py exports ${kw_dir}/modhost.elf --exports ${kw_dir}/exports.json
+          --without ${kw_dir}/modhost.bare.elf --md --compare ${KW_ROOT}/doc/generated/exports.md
   USES_TERMINAL VERBATIM)
 get_property(kw_tests GLOBAL PROPERTY KW_HOST_TESTS)
 get_property(kw_more GLOBAL PROPERTY KW_BACKEND_TESTS)

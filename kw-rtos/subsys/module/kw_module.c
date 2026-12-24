@@ -35,12 +35,15 @@ uintptr_t kw_mod_host_fn(uint32_t index);       /* supplied by the test: the ima
 #endif
 
 #if KW_CFG_SYS_HEAP
-/* In front of every block that a module has from kw_mod_malloc(). `link`: address of the pointer that leads here; bit 0 is set for a block with an alignment above
- * 8, where the word in front of this structure holds the number of bytes from the start of the heap block to the memory. */
+/* In front of every block that a module has from kw_mod_malloc(). `link`: address of the pointer that leads here, and two
+ * marks in its lowest bits. */
 struct blk {
     struct blk *next;
     uintptr_t link;
 };
+#define BLK_LEAD  1u    /* alignment above 8: the word in front holds the bytes from the start of the heap block to the memory */
+#define BLK_HELD  2u    /* the module is being released: the block stays until release() frees it */
+#define BLK_MARKS (BLK_LEAD | BLK_HELD)
 _Static_assert(sizeof(struct blk) % 8u == 0, "the memory follows");
 #endif
 
@@ -70,6 +73,7 @@ _Static_assert(sizeof(struct kw_mod) % 8u == 0, "the thread object follows");
 enum { ST_LIVE = KW_MOD_STATE_LIVE, ST_STUCK = KW_MOD_STATE_STUCK, ST_BUSY = KW_MOD_STATE_BUSY };
 #define F_DETACH 1u                 /* kw_mod_reap() releases it when its main thread has ended */
 #define F_RETRY  2u                 /* STUCK: the kw_mod_reap() that is running has still to try it */
+#define F_HELD   4u                 /* being released: kw_mod_malloc() refuses, its blocks are BLK_HELD */
 
 struct app_args {                   /* at the top of the stack of a program */
     int argc;
@@ -174,10 +178,10 @@ static int ended(struct kw_mod *m)
     return m->type == KW_MOD_APP && THREAD(m)->state == KW_THREAD_DEAD;
 }
 
-/* One pass of the unload: remove what leads into the block and end its threads. Drivers and callbacks go first, because
- * they start work; the threads go last, because they may register something. Returns 0 if nothing of the module was
- * alive. A cancelled callback counts: it may have been on its way. */
-static uint32_t purge(uintptr_t lo, uintptr_t hi)
+/* Remove what leads into [lo, hi) and end the threads there. Drivers and callbacks go first, because they start work; the
+ * threads go last, because they may register something. Returns 0 if nothing in the range was alive. A cancelled callback
+ * counts: it may have been on its way. */
+static uint32_t purge_range(uintptr_t lo, uintptr_t hi)
 {
     uint32_t alive = 0;
 
@@ -195,21 +199,84 @@ static uint32_t purge(uintptr_t lo, uintptr_t hi)
     return alive + kw_thread_scan_range(lo, hi, 1u);
 }
 
+#if KW_CFG_SYS_HEAP
+/* Bytes from the start of the heap block to the memory of the module. */
+static uint32_t lead_of(const struct blk *b)
+{
+    return b->link & BLK_LEAD ? ((const uint32_t *)(const void *)b)[-1] : (uint32_t)sizeof(*b);
+}
+
+static struct blk **link_of(const struct blk *b)
+{
+    return (struct blk **)(b->link & ~(uintptr_t)BLK_MARKS);
+}
+
+/* The block to which *pp leads, or NULL at the end of the list and where the module has written over it. */
+static struct blk *follow(struct blk **pp)
+{
+    return *pp && link_of(*pp) == pp ? *pp : NULL;
+}
+
+static struct blk *first_block(struct kw_mod *m) { return follow(&m->blocks); }
+static struct blk *next_block(struct blk *b) { return follow(&b->next); }
+
+/* The address behind the memory of the block. No block can grow to that size: the call only tells what this one holds. */
+static uintptr_t block_end(struct blk *b)
+{
+    uint8_t *start = (uint8_t *)(b + 1) - lead_of(b);
+    uint32_t size = 0;
+
+    (void)kw_heap_resize(&kw_sys_heap, start, 0xFFFFFFFFu, &size);
+    return (uintptr_t)start + size;
+}
+
+/* From now on the module gets nothing more from kw_mod_malloc(), and what it has stays as it is whatever it still calls: no
+ * object of somebody else can come to lie in memory that purge() has just taken for the module's. */
+static void hold_blocks(struct kw_mod *m)
+{
+    struct blk *b;
+
+    lock();
+    m->flags |= F_HELD;
+    for (b = first_block(m); b; b = next_block(b))
+        b->link |= BLK_HELD;
+    unlock();
+}
+#endif
+
+/* One pass of the unload, over all memory of the module: its block, and what it has from kw_mod_malloc(), where a thread, a
+ * timer or an open file can lie as well. 0: nothing of the module was alive. */
+static uint32_t purge(struct kw_mod *m)
+{
+    uint32_t alive = purge_range((uintptr_t)m, (uintptr_t)m + m->size);
+#if KW_CFG_SYS_HEAP
+    struct blk *b;
+
+    for (b = first_block(m); b; b = next_block(b))
+        alive += purge_range((uintptr_t)(b + 1), block_end(b));
+#endif
+    return alive;
+}
+
 /* `m` is BUSY and belongs to this thread; no lock is held. Free the block, or keep it (STUCK) if something of it still
  * runs after `ticks`. The block goes only after two passes in a row that found nothing alive: what a thread registered
  * just before it ended must not stay behind. */
 static int release(struct kw_mod *m, uint32_t ticks)
 {
+#if KW_CFG_DRIVER_MODEL || KW_CFG_FS
     uintptr_t lo = (uintptr_t)m, hi = lo + m->size;
+#endif
     uint32_t alive = 1, before;
     struct kw_mod **pp;
 #if KW_CFG_SYS_HEAP
     struct blk *b;
+
+    hold_blocks(m);
 #endif
 
     do {
         before = alive;
-        alive = purge(lo, hi);
+        alive = purge(m);
         if (alive) {
             if (!ticks--) {
                 set_state(m, ST_STUCK);
@@ -219,22 +286,28 @@ static int release(struct kw_mod *m, uint32_t ticks)
         }
     } while (alive | before);
     /* Nobody is left who could use them: device references and open files that the module did not give back. The file
-     * system would follow its list of open files into the block. */
+     * system would follow its list of open files into the memory of the module. A reference has the block as its owner. */
 #if KW_CFG_DRIVER_MODEL
     (void)kw_dev_purge(lo, hi);
 #endif
 #if KW_CFG_FS
     (void)kw_fs_purge(lo, hi);
+#if KW_CFG_SYS_HEAP
+    for (b = first_block(m); b; b = next_block(b))
+        (void)kw_fs_purge((uintptr_t)(b + 1), block_end(b));
+#endif
 #endif
     lock();
     for (pp = &g.list; *pp != m; pp = &(*pp)->next) { }
     *pp = m->next;
     unlock();
 #if KW_CFG_SYS_HEAP
-    for (b = NULL; m->blocks && m->blocks != b; ) {     /* what the module has not given back */
-        b = m->blocks;
-        kw_mod_free(b + 1);         /* refused if the module has written over the list: the blocks from here on are lost */
+    while ((b = first_block(m)) != NULL) {              /* what the module has not given back */
+        b->link &= ~(uintptr_t)BLK_HELD;
+        kw_mod_free(b + 1);
     }
+    if (m->blocks)                  /* the module has written over the list: the blocks from here on are lost */
+        kw_fatal_hook(3, NULL);
 #endif
     kw_heap_free(HEAP, m);
     return KW_OK;
@@ -302,7 +375,6 @@ static int header_done(kw_mod_loader_t *ld)
     }
     /* The heap returns multiples of 8, the image may want more. Below 1 MiB, whatever the header says. */
     size += head_size(h->type) + (1u << h->align) - 8u + MEM(h);
-    kw_mod_reap();                  /* what has ended must not cause KW_ENOMEM */
     m = (struct kw_mod *)kw_heap_alloc(HEAP, size, KW_NO_WAIT);
     if (!m)
         return KW_ENOMEM;
@@ -484,6 +556,7 @@ int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[])
 {
     kw_mod_loader_t ld;
 
+    kw_mod_reap();                  /* what has ended must not cause KW_ENOMEM */
     kw_mod_load_begin(&ld);
     (void)kw_mod_load_write(&ld, file, size);
     return kw_mod_load_end(&ld, KW_MOD_COMMIT, argc, argv);
@@ -587,11 +660,12 @@ const void *kw_mod_base(const void *addr)
 
 void kw_mod_exit(int code)
 {
+    const kw_thread_t *self = kw_thread_self();
     struct kw_mod *m;
 
     lock();
-    m = by_addr(kw_thread_self());
-    if (m)
+    m = by_addr(self);
+    if (m && self == THREAD(m))     /* another thread of the program ends alone: its code is nobody's */
         m->exit_code = code;
     unlock();
     kw_thread_exit();
@@ -619,11 +693,6 @@ uint32_t kw_mod_list(kw_mod_status_t *buf, uint32_t max)
 
 /* ---- kw_malloc() for modules ------------------------------------------------ */
 #if KW_CFG_SYS_HEAP
-static uint32_t lead_of(const struct blk *b)
-{
-    return b->link & 1u ? ((const uint32_t *)(const void *)b)[-1] : (uint32_t)sizeof(*b);
-}
-
 /* Interrupts stay masked from the heap to the list and back: a thread that is ended between the two would leave a block
  * that nobody knows. */
 static void *mod_alloc(uint32_t align, uint32_t size, const void *self)
@@ -644,13 +713,15 @@ static void *mod_alloc(uint32_t align, uint32_t size, const void *self)
         b = (struct blk *)(void *)(p + lead) - 1;
         lock();
         m = by_addr(self);
+        if (m && (m->flags & F_HELD))
+            m = NULL;
         if (m) {
             b->next = m->blocks;
             b->link = (uintptr_t)&m->blocks;
             if (b->next)
-                b->next->link = (uintptr_t)&b->next | (b->next->link & 1u);
+                b->next->link = (uintptr_t)&b->next | (b->next->link & BLK_MARKS);
             if (align > 8u) {
-                b->link |= 1u;
+                b->link |= BLK_LEAD;
                 ((uint32_t *)(void *)b)[-1] = lead;
             }
             m->blocks = b;
@@ -693,17 +764,19 @@ void kw_mod_free(void *ptr)
         return;
     key = kw_irq_lock();
     lock();
-    link = (struct blk **)(b->link & ~(uintptr_t)1);
-    if (!link || *link != b) {              /* freed before, or not a block of a module */
+    link = link_of(b);
+    if (!link || *link != b || (b->link & BLK_HELD)) {
+        lead = b->link & BLK_HELD;
         unlock();
         kw_irq_unlock(key);
-        kw_fatal_hook(3, NULL);
+        if (!lead)                          /* freed before, or not a block of a module */
+            kw_fatal_hook(3, NULL);
         return;
     }
     lead = lead_of(b);
     *link = b->next;
     if (b->next)
-        b->next->link = (uintptr_t)link | (b->next->link & 1u);
+        b->next->link = (uintptr_t)link | (b->next->link & BLK_MARKS);
     b->link = 0;
     unlock();
     kw_heap_free(&kw_sys_heap, (uint8_t *)ptr - lead);
@@ -725,7 +798,10 @@ void *kw_mod_realloc(void *ptr, uint32_t size, const void *self)
     lead = lead_of((struct blk *)ptr - 1);
     if (size > 0x3FFFFFFFu)
         return NULL;
-    r = kw_heap_resize(&kw_sys_heap, (uint8_t *)ptr - lead, lead + size, &old);
+    lock();                         /* the size of a held block does not change */
+    r = ((struct blk *)ptr - 1)->link & BLK_HELD ? KW_EBUSY :
+        kw_heap_resize(&kw_sys_heap, (uint8_t *)ptr - lead, lead + size, &old);
+    unlock();
     if (r != KW_ENOMEM)
         return r == KW_OK ? ptr : NULL;
     p = mod_alloc(8, size, self);
@@ -748,7 +824,8 @@ KW_EXPORT(ipc, kw_mod_malloc_aligned);
  * a module would be ended there when its own program is unloaded, and the other module would stay BUSY until the next reset. A
  * firmware that lets a program start others has a function of its own (group app) that hands the load to one of its threads. */
 KW_EXPORT_HEADER(module, "kw/kw_module.h");
-KW_EXPORT_RULE(module, "const KW_MOD_KILLED KW_MOD_STATE_LIVE KW_MOD_STATE_EXITED KW_MOD_STATE_STUCK KW_MOD_STATE_BUSY");
+KW_EXPORT_RULE(module, "const " KW_EXPORT_CODES
+               " KW_MOD_KILLED KW_MOD_STATE_LIVE KW_MOD_STATE_EXITED KW_MOD_STATE_STUCK KW_MOD_STATE_BUSY");
 KW_EXPORT(module, kw_mod_list);
 KW_EXPORT(module, kw_mod_ref);
 KW_EXPORT(module, kw_mod_free_bytes);

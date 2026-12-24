@@ -215,6 +215,21 @@ class Built(Exports):
         self.expect(self.build(out), 0)
         with open(os.path.join(out, 'xtwo.kwm'), 'rb') as a, open(self.at('t', FOLDER, 'xtwo.kwm'), 'rb') as b:
             self.assertEqual(a.read(), b.read())
+        # An SDK that is renewed in place: its flags are read while CMake configures, so the build configures again.
+        with open(os.path.join(sdk, 'cflags.txt'), encoding='utf-8') as f:
+            flags = f.read()
+        self.write_file(os.path.join(sdk, 'cflags.txt'), flags.replace('-Os\n', '-O1\n'))
+        later = os.stat(os.path.join(out, 'CMakeCache.txt')).st_mtime + 5
+        os.utime(os.path.join(sdk, 'cflags.txt'), (later, later))
+        self.expect(self.build(out), 0)
+        with open(os.path.join(out, 'compile_commands.json') if os.path.exists(os.path.join(out, 'compile_commands.json')) else
+                  os.path.join(out, 'CMakeFiles/xtwo.obj.dir/flags.make'), encoding='utf-8') as f:
+            self.assertIn(' -O1', f.read())
+        # A priority that the firmware does not have is refused by the build, not by the board.
+        self.write_file(self.at('elsewhere/plain.c'), 'int main(void) { return 0; }\n')
+        with open(self.at('elsewhere/CMakeLists.txt'), 'a', encoding='utf-8') as f:
+            f.write('kw_add_module(low SDK sdk SOURCES plain.c KIND app STACK 256 PRIO 200)\n')
+        self.expect(self.build(out), 1, 'priority 200: the firmware has 0 to')
 
     def test_groups(self):
         """The words of EXPORTS: a word that is no group stops the build, a group that the image lacks does not."""

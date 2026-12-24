@@ -305,6 +305,9 @@ uint32_t kw_dma_purge(uintptr_t lo, uintptr_t hi)
 
 /* ---- exports for loadable modules ------------------------------------------------------------------- */
 KW_EXPORT_HEADER(dma, "kw/drivers/dma.h");
+KW_EXPORT_RULE(dma, "const " KW_EXPORT_CODES
+               " KW_DMA_MEM_TO_MEM KW_DMA_MEM_TO_DEV KW_DMA_DEV_TO_MEM KW_DMA_F_SRC_FIXED KW_DMA_F_DST_FIXED "
+               "KW_DMA_F_CYCLIC KW_DMA_F_DEV_FC KW_DMA_BUSY");
 KW_EXPORT(dma, kw_dma_request);
 KW_EXPORT(dma, kw_dma_release);
 KW_EXPORT(dma, kw_dma_burst);
@@ -315,6 +318,9 @@ KW_EXPORT(dma, kw_dma_poll);
 KW_EXPORT(dma, kw_dma_wait);
 #if KW_CFG_DRIVER_MODULES
 KW_EXPORT_HEADER(dma_drv, "kw/drivers/dma.h");
+KW_EXPORT_RULE(dma_drv, "const " KW_EXPORT_CODES
+               " KW_DMA_MEM_TO_MEM KW_DMA_MEM_TO_DEV KW_DMA_DEV_TO_MEM KW_DMA_F_SRC_FIXED KW_DMA_F_DST_FIXED "
+               "KW_DMA_F_CYCLIC KW_DMA_F_DEV_FC KW_DMA_BUSY KW_DMA_CH_FREE KW_DMA_CH_IDLE KW_DMA_CH_BUSY");
 KW_EXPORT_ATTR(dma_drv, kw_dma_driver_register, kw_dma_driver_register, "uses=kw_driver,kw_dma_ops,kw_dma_ctlr");
 KW_EXPORT(dma_drv, kw_dma_complete);
 KW_EXPORT(dma_drv, kw_dma_busy);

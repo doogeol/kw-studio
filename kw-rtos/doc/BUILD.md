@@ -128,7 +128,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `export-report` | `KW_CROSS_BOARD`의 `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트 |
 | `boards` | `sim`과, `board.cmake`에 `KW_BOARD_NOT_IN_ALL`이 있는 보드를 뺀 모든 보드. 하나가 실패해도 끝까지 간다 |
 | `size-report` | 모든 보드를 빌드하고 크기 표 출력 |
-| `check-all` | 모든 CTest 테스트, `check-emu`, `test-modules`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. `doc/SIZES.md`가 잰 값과 5 % 넘게 다르거나 이미지가 다르면 실패한다. 처음 실패에서 멈춘다 |
+| `check-all` | 모든 CTest 테스트, `check-emu`, `test-modules`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. `doc/SIZES.md`나 `doc/generated/exports.md`가 잰 값과 5 % 넘게 다르거나 이미지나 이름이 다르면 실패한다. 한 시간이 넘게 걸린다. 처음 실패에서 멈춘다 |
 | `path-report` | 자주 쓰는 호출의 비용 표: 사이클, 인터럽트를 막는 시간, 바이트, 함수 포인터 호출, 락, 장치 상태 읽기. `tests/emu/paths/budgets.tsv`에 줄이 있는 보드마다 하나 |
 | `doc-options`, `doc-sizes`, `doc-paths` | `doc/OPTIONS.md`를, `doc/SIZES.md`와 `doc/generated/exports.md`(모듈이 부를 수 있는 이름과 바이트, `modhost`), `doc/generated/drivers.md`(드라이버 소스마다의 바이트)를, `doc/generated/paths.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
 
@@ -492,13 +492,13 @@ kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 - 모듈은 SDK의 헤더와 컴파일러 자체 헤더(`<stdint.h>` 등)만 본다 (`-nostdinc`). 도구에 딸린 C 라이브러리의 `<stdio.h>`는 찾지 못한다. 프로그램은 `kw_printf()`를 쓴다 ([애플리케이션 안내서](applications.md)).
 - `build/<트리>/images/<이미지>/sdk/`를 복사하면 이 트리 없이도 모듈을 빌드한다(`include(sdk/module.cmake)`, `kw_add_module(... SDK sdk ...)`).
 
-모듈 파일은 이름 대신 키를 갖는다. 키는 이름, 함수의 선언, 선언이 쓰는 구조체로 만든 해시다. 그래서 펌웨어를 다시 빌드해도 모듈 파일은 그대로 쓰고, 선언이나 구조체가 바뀐 함수를 쓰는 모듈만 거절된다. 출시한 펌웨어의 키를 `boards/<보드>/abi/<이미지>.keys`에 넣어 두면, 나가 있는 모듈을 깨뜨리는 변경에서 빌드가 멈춘다.
+모듈 파일은 이름 대신 키를 갖는다. 키는 이름, 함수의 선언, 선언이 쓰는 구조체, 그리고 묶음의 `KW_EXPORT_RULE(묶음, "const 이름...")` 줄에 적은 상수의 값으로 만든 해시다. 모듈이 쓰는 플래그와 오류 코드(`KW_EXPORT_CODES`)는 그 줄에 적어야 값이 바뀔 때 옛 모듈이 거절된다. 그래서 펌웨어를 다시 빌드해도 모듈 파일은 그대로 쓰고, 선언이나 구조체가 바뀐 함수를 쓰는 모듈만 거절된다. 출시한 펌웨어의 키를 `boards/<보드>/abi/<이미지>.keys`에 넣어 두면, 나가 있는 모듈을 깨뜨리는 변경에서 빌드가 멈춘다.
 
 도구가 알려 주는 것:
 
 | 메시지 | 할 일 |
 |--------|-------|
-| `abi-link: T` | 내보낸 함수가 받는 구조체 안에 `T`를 가리키는 포인터가 있다. 모듈이 `T`를 읽거나 채우면 그 줄에 `uses=T`를, 아니면 `KW_EXPORT_RULE(묶음, "nofollow T")`를 적는다 |
+| `abi-link: T` | 내보낸 함수가 받는 구조체 안에 `T`를 가리키는 포인터가 있고, 그 함수의 키에 `T`의 배치가 없다. 모듈이 `T`를 읽거나 채우면 그 줄에 `uses=T`를, 아니면 `KW_EXPORT_RULE(묶음, "nofollow T")`를 적는다 |
 | `abi-blind: T` | `T`에 공용체나 비트 필드가 있어 키가 배치를 보지 못한다. 바꿀 때 `v=`를 올린다 |
 | `write all const rules of a group into one file` | 한 묶음의 `const` 줄은 한 파일에 모은다. 키가 소스 순서에 달리지 않게 하기 위해서다 |
 
