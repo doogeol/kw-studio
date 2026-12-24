@@ -171,11 +171,18 @@ A path is everything from the set-up of the arguments in the caller to the instr
 
 - **Cycles**, **Masked** (the longest stretch with interrupts masked, in cycles), **Bytes** (all functions on the way).
 - **Jumps** through a pointer, **Locks** (outermost lock sections) and **State reads** (of the state object of the device)
-  are exact numbers: the test `emu.paths` fails when one of them changes.'''
+  are exact numbers: the test `emu.paths` fails when one of them changes.
+
+The cycles of the Cortex-M3 are those of its manual. Where that gives a range they are nearly always its upper end, and
+the refill after a taken branch is an estimate: a chip may be a little faster.'''
 
 
 def page(results, budgets):
-    out = [HEAD.format(compiler=budgets.compiler)]
+    out = [HEAD.format(compiler=budgets.compiler), '\n## Cycles on all boards\n']
+    boards = [b for b in budgets.boards if b in results]
+    out += ['| Path | ' + ' | '.join(results[b]['what'] for b in boards) + ' |', '|---|' + '---|' * len(boards)]
+    out += [f'| {name} | ' + ' | '.join(str(results[b]['paths'][name]['cycles']) for b in boards) + ' |'
+            for name in budgets.boards[boards[0]]] if boards else []
     for board, rows in budgets.boards.items():
         if board not in results:
             raise SystemExit(f'no results of board {board}: build its target path-report')

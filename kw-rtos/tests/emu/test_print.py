@@ -45,7 +45,7 @@ CASES = [
 
 def build(out, cpu):
     elf = os.path.join(out, f'print.{cpu}.elf')
-    include = [f'-I{os.path.join(ROOT, d)}' for d in ('tests/emu/print', 'include', 'arch/arm/include')]
+    include = [f'-I{os.path.join(ROOT, d)}' for d in ('tests/emu/print', 'include', 'arch/arm/include', 'soc/emu_m0')]
     dt_run.must([ARM_CC, '-mcpu=' + cpu, *CFLAGS, *include, '-Wl,-T,' + os.path.join(ROOT, 'tests/emu/crt/link.ld'), '-Wl,-e,test_main',
                  *(os.path.join(ROOT, f) for f in ('tests/emu/print/print.c', 'lib/utils/kw_print.c', 'lib/utils/kw_fmt.c')),
                  '-lgcc', '-o', elf])

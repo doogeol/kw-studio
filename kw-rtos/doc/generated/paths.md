@@ -8,6 +8,30 @@ A path is everything from the set-up of the arguments in the caller to the instr
 - **Jumps** through a pointer, **Locks** (outermost lock sections) and **State reads** (of the state object of the device)
   are exact numbers: the test `emu.paths` fails when one of them changes.
 
+The cycles of the Cortex-M3 are those of its manual. Where that gives a range they are nearly always its upper end, and
+the refill after a taken branch is an estimate: a chip may be a little faster.
+
+## Cycles on all boards
+
+| Path | cortex-m3, one core | cortex-m3, 2 cores, software lock | cortex-m0, one core | cortex-m0, 2 cores, software lock |
+|---|---|---|---|---|
+| kw_irq_lock+unlock | 9 | 21 | 13 | 27 |
+| kw_spin_lock+unlock | 9 | 148 | 13 | 201 |
+| kw_thread_self | 4 | 36 | 4 | 44 |
+| kw_atomic_inc | 16 | 134 | 20 | 188 |
+| kw_sem_give | 37 | 178 | 47 | 234 |
+| kw_sem_take | 37 | 183 | 50 | 248 |
+| kw_mutex_lock+unlock | 114 | 421 | 140 | 561 |
+| kw_msgq_send+recv 16 B | 289 | 568 | 319 | 697 |
+| wake and back | 1183 | 3211 | 1656 | 4440 |
+| one-jump class call | 21 | 21 | 21 | 21 |
+| line to handler | 38 | 38 | 62 | 62 |
+| kw_spin_lock+unlock, module | 30 | 152 | 34 | 203 |
+| kw_sem_give, module | 39 | 180 | 48 | 235 |
+| kw_mutex_lock+unlock, module | 118 | 425 | 142 | 563 |
+| one-jump class call, module | 25 | 25 | 37 | 37 |
+| import of a module, extra | 2 | 2 | 1 | 1 |
+
 ## emu_m3_s: cortex-m3, one core
 
 | Path | Cycles | Masked | Bytes | Jumps | Locks | State reads |
