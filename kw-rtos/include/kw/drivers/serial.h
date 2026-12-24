@@ -165,6 +165,11 @@ void kw_serial_tx_service(const struct kw_device *dev);
  * free: moves bytes from the ring to the hardware at once, so that there will be such an event. Nothing without a ring.
  * Any context, port lock held. */
 void kw_serial_tx_start(const struct kw_device *dev);
+/* For rx_irq(dev, 1) of a driver whose hardware reports that a byte HAS ARRIVED, and not that one waits: with a byte waiting
+ * already, asks for one run of the interrupt handler, which has to look at the state of the receiver and not only at the
+ * requests. While the lines of the device are off it comes when they go on. Without effect on RISC-V (kw_arch_irq_pend()
+ * in kw/drv_arch.h). Any context, port lock held. */
+void kw_serial_rx_start(const struct kw_device *dev);
 
 /* ---- consumer calls ------------------------------------------------------------------------------- */
 /* Reads 1 to `len` bytes: returns as soon as at least one byte is there, with as many as are there. timeout: ticks,

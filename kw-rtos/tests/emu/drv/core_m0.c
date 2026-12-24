@@ -38,6 +38,7 @@ int kw_arch_irq_enable(uint32_t line, uint32_t prio)
 }
 void kw_arch_irq_disable(uint32_t line) { if (line < KW_DT_IRQ_LINES) NVIC_ICER = 1u << line; }
 void kw_arch_irq_sync(uint32_t line) { (void)line; }
+void kw_arch_irq_pend(uint32_t line) { (void)line; }                /* no driver of this image asks for it */
 void kw_arch_busy_wait(uint32_t us)
 {
     uint32_t t = TIME_US;

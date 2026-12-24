@@ -5,7 +5,7 @@
  * These numbers are not placeholders. Sources:
  *   AN385  Arm DAI 0385D, Cortex-M3 SMM on V2M-MPS2     table 3-1 memory map, 3-3 APB, 4-2 clocks, 5-1 interrupts
  *   AN386  Arm DAI 0386C, Cortex-M4 SMM on V2M-MPS2     the same tables
- *   AN500  Arm DAI 0500B, Cortex-M7 SMM on V2M-MPS2+    the same tables
+ *   AN500  Arm DAI 0500B, Cortex-M7 SMM on V2M-MPS2+    the same tables, without UART1
  *   CMSDK  Arm DDI 0479D, Cortex-M System Design Kit    4.2 APB timer, 4.3 APB UART, 4.4 dual timer
  * QEMU has the three as machines mps2-an385, mps2-an386 and mps2-an500.
  *

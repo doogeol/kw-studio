@@ -123,6 +123,7 @@ static void runner(void *arg)
         printf(kw_test_failures == before ? "ok\n" : "FAILED\n");
         tests_run++;
     }
+    CHECK(tests_run == kw_ntests);
     CHECK(kw_thread_stack_unused(&runner_thread) > 0);
     printf("%d checks, %d failures\n", kw_test_checks, kw_test_failures);
     exit(kw_test_failures ? 1 : 0);

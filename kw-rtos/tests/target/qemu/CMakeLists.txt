@@ -57,7 +57,7 @@ endfunction()
 set(suite ${KW_PROFILE_TEST})
 list(FILTER suite EXCLUDE REGEX "KW_CFG_(FW|SHELL|FS|MODULES)")
 # suite_image(<name> <source>... <arguments of kw_add_image>): a suite with the harness. suite_test(<name> <n> [<argument>...]):
-# more than n tests ran
+# n tests ran, or more: the number at the time of writing, so that none gets lost. suite.c compares with the list of the suite
 function(suite_image name)
   kw_add_image(${name} COMPONENTS ${components} fmt SOURCES suite.c ${ARGN} PIN ${KW_PINS_ONE_CORE}
     DT_OVERLAYS bench.overlay.dts)
@@ -69,7 +69,8 @@ function(suite_image name)
   endforeach()
 endfunction()
 macro(suite_test name tests)
-  qemu_test(${name} ${name} shift=5,7 "expect=kw_test_failures:0,kw_test_checks:>50,tests_run:>${tests}" ${ARGN})
+  math(EXPR less "${tests} - 1")
+  qemu_test(${name} ${name} shift=5,7 "expect=kw_test_failures:0,kw_test_checks:>50,tests_run:>${less}" ${ARGN})
 endmacro()
 # ---- the heap. KW_QEMU_HEAP_ONLY: nothing else, for the boards of ../heap/boards (tests/tools/test_heap_boards.py)
 include(../heap/images.cmake)
@@ -82,18 +83,21 @@ qemu_image(kern_app ../kernel/app.c)
 qemu_test(kern_app kern_app shift=5,6,7 expect=started:1,stage:3,lines_seen:3)
 
 # ---- faults: every kind with its record, and its ends (faults.c)
-foreach(last 0 1 2 3 4 6)
+foreach(last 0 1 2 3 4 6 7)
   set(config)
+  set(least 10)
   if(last EQUAL 2)
     set(config CONFIG KW_CFG_DRIVER_MODEL=0)        # the program has the handler of the line
+  elseif(last EQUAL 7)
+    set(least 0)                                    # this one ends in main()
   endif()
   qemu_image(kern_faults_${last} faults.c DEFINES LAST=${last} ${config})
-  qemu_test(kern_faults_${last} kern_faults_${last} expect=kinds:>8,failed_at:0)
+  qemu_test(kern_faults_${last} kern_faults_${last} expect=kinds:>${least},failed_at:0)
 endforeach()
 if(KW_CPU_ISA STREQUAL "v7m-fp")
-  # A CPU with an FPU that the firmware leaves off: an FP instruction is a fault of the thread.
+  # A CPU with an FPU that the firmware switches off, an earlier stage had it on: an FP instruction is a fault of the thread.
   qemu_image(kern_faults_nofpu faults.c DEFINES LAST=0 CONFIG KW_CFG_FPU=0)
-  qemu_test(kern_faults_nofpu kern_faults_nofpu expect=kinds:10,failed_at:0)
+  qemu_test(kern_faults_nofpu kern_faults_nofpu entry=bench_entry expect=kinds:12,failed_at:0)
 endif()
 
 # ---- the kernel masks with BASEPRI instead of PRIMASK: 0x20, the levels 1 to 7 of the devicetree
@@ -106,7 +110,7 @@ foreach(last 1 2 3 6)
     list(APPEND config KW_CFG_DRIVER_MODEL=0)
   endif()
   qemu_image(kern_faults_basepri_${last} faults.c DEFINES LAST=${last} ${config})
-  qemu_test(kern_faults_basepri_${last} kern_faults_basepri_${last} expect=kinds:>9,failed_at:0)
+  qemu_test(kern_faults_basepri_${last} kern_faults_basepri_${last} expect=kinds:>11,failed_at:0)
 endforeach()
 # What is masked, with either register, and with the form for the erratum of early Cortex-M7.
 qemu_image(kern_mask_primask mask.c CONFIG KW_CFG_DRIVER_MODEL=0)
@@ -144,6 +148,9 @@ qemu_test(kern_edge kern_edge shift=5,6 expect=failed_at:0,survived:+,removed:+)
 
 # ---- the kernel suites of the host as firmware: tests/kernel/test_{kernel,ipc,sched}.c with the harness suite.c. The suites
 # are written for the memory of a host, and these machines have 4 MB: budgets.conf of the board leaves them out.
+set(kernel_tests 22)
+set(ipc_tests 6)
+set(sched_tests 11)
 foreach(area kernel ipc sched)
   set(pool)
   set(options ${suite})
@@ -153,7 +160,7 @@ foreach(area kernel ipc sched)
   endif()
   suite_image(kern_suite_${area} ${KW_ROOT}/tests/kernel/test_${area}.c ${pool}
     CONFIG ${options} KW_CFG_DRIVER_MODEL=0 KW_CFG_HANDLER_STACK_SIZE=1024)
-  suite_test(kern_suite_${area} 5)
+  suite_test(kern_suite_${area} ${${area}_tests})
 endforeach()
 
 # ---- start code and single facts
@@ -186,6 +193,8 @@ qemu_test(kern_warm kern_warm ram=no expect=count:3,bits:65536,wrong:0)
 # The first thread enables a line at once; the memory of a module is quiet when the functions of the loader say so.
 qemu_image(kern_first ../kernel/first.c)
 qemu_test(kern_first kern_first expect=r_first:0,r_later:0)
+qemu_image(kern_pend ../kernel/pend.c CONFIG KW_CFG_DRIVER_MODEL=0)
+qemu_test(kern_pend kern_pend expect=failed_at:0,rounds:200)
 qemu_image(kern_range ../kernel/range.c CONFIG KW_CFG_MODULES=1)
 qemu_test(kern_range kern_range shift=5,7 expect=rounds:24,stopped:24,left_locked:0,late:0,changed:0)
 
@@ -221,6 +230,11 @@ foreach(rings 0 512)
   qemu_test(kern_uart_${rings} kern_uart_${rings} "input=${text}\\n" expect=failed_at:0,echoed:361
             "text=boot\\nline 00\\nline 01\\n|line 39\\n${text}\\nagain\\n|crash|end\\n")
 endforeach()
+
+# A byte that came before the receive interrupt was on.
+kw_add_image(kern_uart_early COMPONENTS ${components} SOURCES early.c PIN ${KW_PINS_ONE_CORE}
+             CONFIG KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_SERIAL_RX_RING=0)
+qemu_test(kern_uart_early kern_uart_early input=abcdef expect=failed_at:0,got:6)
 
 # ---- applications
 if(EXISTS ${KW_ROOT}/drivers/serial/cmsdk_uart.c)       # their console is the UART of the machine

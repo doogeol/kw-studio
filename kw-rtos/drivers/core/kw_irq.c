@@ -87,6 +87,21 @@ void kw_core_lines_off(const struct kw_device *dev)
     irq_flag(dev, 0u);
 }
 
+void kw_core_line_pend(const struct kw_device *dev)
+{
+#if KW_DT_NUM_IRQS > 0
+    uint32_t line;
+
+    for (line = 0; line < KW_DT_NUM_IRQS; line++) {
+        if (kw_irq_devs[line] == dev) {
+            kw_arch_irq_pend(line);
+            return;
+        }
+    }
+#endif
+    (void)dev;
+}
+
 int kw_core_lines_on(const struct kw_device *dev)
 {
     int n;

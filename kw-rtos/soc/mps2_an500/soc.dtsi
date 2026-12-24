@@ -2,3 +2,6 @@
 #include <mps2/soc.dtsi>
 
 &cpu0 { compatible = "arm,cortex-m7"; };
+
+/* Table 3-3: 0x40005000 is not used. (QEMU has a UART there on this machine, too.) */
+/delete-node/ &uart1;

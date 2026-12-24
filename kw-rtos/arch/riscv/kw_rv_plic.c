@@ -92,3 +92,5 @@ void kw_arch_irq_sync(uint32_t line)
         (void)kw_smp_call(1u << KW_CFG_IRQ_CORE, nothing, NULL);
 }
 #endif
+
+void kw_arch_irq_pend(uint32_t line) { (void)line; }            /* the PLIC takes requests from the devices only */

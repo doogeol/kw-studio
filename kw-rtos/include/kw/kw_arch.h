@@ -186,6 +186,9 @@ void     kw_arch_irq_disable(uint32_t line);
 /* After kw_arch_irq_disable(line): returns when no handler of the line runs or can start on any core. Thread or
  * boot. */
 void     kw_arch_irq_sync(uint32_t line);
+/* Asks for one run of the handler of a line, as if the device had raised a request; while the line is off or masked it waits.
+ * Requests made before the handler has started count as one. No effect on RISC-V. Any context. */
+void     kw_arch_irq_pend(uint32_t line);
 
 /* The data address that a fault was about. Returns 1 and sets *addr, or 0 if the hardware has not reported one. Any
  * context. */

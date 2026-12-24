@@ -18,6 +18,11 @@ void kw_arch_irq_disable(uint32_t line);
 /* After kw_arch_irq_disable(line): returns when the line is masked and no handler of it runs on any core. Thread or
  * boot. */
 void kw_arch_irq_sync(uint32_t line);
+/* Asks for one run of the handler of `line`, as if the device had raised a request: at once, or when the line is on and
+ * nothing masks it. It does not wait, and calls made before the handler has started count as one. Nothing for a line that
+ * does not exist or that is the inter-processor interrupt. Without effect on RISC-V, whose PLIC has no such request. Any
+ * context, also with interrupts masked and a lock held. */
+void kw_arch_irq_pend(uint32_t line);
 /* Spins for AT LEAST `us` microseconds. Any context, also masked and before kw_kernel_init(). */
 void kw_arch_busy_wait(uint32_t us);
 

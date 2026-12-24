@@ -326,6 +326,14 @@ void kw_arch_irq_disable(uint32_t line)
     pthread_mutex_unlock(&bus_mu);
 }
 
+void kw_arch_irq_pend(uint32_t line)
+{
+    if (line >= MAX_LINES)
+        return;
+    kw_sim_irq_raise(line);
+    poll_irqs();
+}
+
 /* The platform calls kw_sim_irq_next() again when a handler has returned: until then it may be running. */
 void kw_arch_irq_sync(uint32_t line)
 {

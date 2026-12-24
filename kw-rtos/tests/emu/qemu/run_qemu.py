@@ -8,7 +8,8 @@
     ram=no          the data RAM in use is not filled with 0xA5 before the start (QEMU would fill it again at every reset)
     block=<field>:<value>[,...]     information block of the stage before (kw/boot_share.h) with these fields; the CRC fits,
                     unless crc is among them. block=no: none. Default: a valid block of a chip with one core
-    entry=reset     the CPU starts at kw_reset, not through a vector table at address 0: for an image in another place
+    entry=reset     the CPU starts at kw_reset, not through a vector table at address 0: for an image in another place.
+                    entry=<symbol>: at this function
     exit=<code>     exit code that the firmware must write (default 0)
     expect=<symbol>:<value>[,...]   32-bit variables of the firmware and the values they must have at the end; <symbol>
                     may be an array element, a[1]; the value + means "not 0", <n and >n a comparison
@@ -136,8 +137,11 @@ def one_run(machine, image, options, shift):
             with open(os.path.join(folder, 'before'), 'wb') as f:
                 f.write(before)
             more += ['-device', f'loader,file=before,addr={base:#x},force-raw=on']
-        if options.get('entry') == 'reset':
-            more += ['-device', f'loader,addr={image.elf.symbol("kw_reset") | 1:#x},cpu-num=0']
+        if options.get('entry'):
+            entry = image.elf.symbol('kw_reset' if options['entry'] == 'reset' else options['entry'])
+            if entry is None:
+                return [f'{options["entry"]}: no such function'], ''
+            more += ['-device', f'loader,addr={entry | 1:#x},cpu-num=0']
         for i, path in enumerate(filter(None, options.get('files', '').split(','))):
             at = PSRAM.get(machine, PSRAM_ELSE) + 0x10000 * i
             more += ['-device', f'loader,addr={at:#x},data={os.path.getsize(path)},data-len=4',
@@ -151,7 +155,7 @@ def one_run(machine, image, options, shift):
             with open(os.path.join(folder, 'ram'), 'rb') as f:
                 ram = f.read()
             with open(os.path.join(folder, 'end'), 'rb') as f:
-                code, msp, psp, control, ipsr, vtor, ccr, shcsr = struct.unpack('<8I', f.read())
+                code, msp, psp, control, _, vtor, _, _ = struct.unpack('<8I', f.read())
         except (OSError, struct.error):
             return [f'the firmware did not end: {status if isinstance(status, str) else f"exit status {status}"}; output: '
                     f'{text[-600:]!r}'], ''

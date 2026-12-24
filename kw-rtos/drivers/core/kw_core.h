@@ -1,5 +1,5 @@
 /* Shared by the files of drivers/core. Of the others only two class cores use it: "timer" for kw_dev_hold_mark(), "serial"
- * for kw_core_lines_off(). */
+ * for kw_core_lines_off() and kw_core_line_pend(). */
 #ifndef KW_CORE_H
 #define KW_CORE_H
 
@@ -18,6 +18,9 @@ int  kw_core_lines_on(const struct kw_device *dev);
 /* The interrupt lines of a device go off: masked, no handler running any
  * more, then the flag. Nothing to do if they are off already. Thread or boot context. */
 void kw_core_lines_off(const struct kw_device *dev);
+/* Asks for one run of the handler of the device on the first of its lines (kw_arch_irq_pend()); if the lines are off, when
+ * they go on. Nothing for a device without lines. Any context, also with a lock held. */
+void kw_core_line_pend(const struct kw_device *dev);
 
 /* 1 if the device has an interrupt line, else 0. Any context. */
 int  kw_core_has_lines(const struct kw_device *dev);

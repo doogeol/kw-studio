@@ -17,14 +17,17 @@ class Incremental(BuildSystem):
     BOARD = 'emu_m0_s'                      # derived from emu_m0
 
     def sources(self, *endings):
-        """How many objects are compiled from the sources with these endings, over all sets."""
-        return sum(e['file'].endswith(endings) for e in json.loads(self.read('t/compile_commands.json')))
+        """How many objects a build of all compiles from the sources with these endings, over all sets. no_exports.c belongs
+        to the target export-report only."""
+        files = [e['file'] for e in json.loads(self.read('t/compile_commands.json'))]
+        return sum(name.endswith(endings) and not name.endswith('/no_exports.c') for name in files)
 
-    def images(self, ending):
-        """How many images hold a source with this ending."""
+    def images(self, ending, beside='sources.txt'):
+        """How many images hold a source with this ending. beside='exports.json': those of them that export functions; their
+        table is made and compiled again after a change of any source, because the lines of the exports stand in the sources."""
         folder = self.at('t/images')
-        lists = [os.path.join(folder, name, 'sources.txt') for name in os.listdir(folder)]      # only an image has this file
-        return sum(ending in self.read(path) for path in lists if os.path.exists(path))
+        return sum(ending in self.read(folder, name, 'sources.txt') for name in os.listdir(folder)
+                   if os.path.exists(os.path.join(folder, name, 'sources.txt')) and os.path.exists(os.path.join(folder, name, beside)))
 
     def again(self, name, objects, links, configured=False):
         with self.subTest(name):
@@ -47,13 +50,13 @@ class Incremental(BuildSystem):
         self.again('nothing changed', 0, 0)
         self.tick()
         os.utime(os.path.join(self.src, 'kernel/kw_sync.c'))
-        self.again('one source of the kernel', self.sources('/kernel/kw_sync.c'), images)
+        self.again('one source of the kernel', self.sources('/kernel/kw_sync.c') + self.images('/kernel/kw_sync.c', 'exports.json'), images)
         self.tick()
         os.utime(os.path.join(self.src, 'subsys/fw/kw_fw.c'))
         some = self.images('/subsys/fw/kw_fw.c')
         self.assertTrue(0 < some < images)
         self.assertGreater(self.sources('/subsys/fw/kw_fw.c'), some)    # also in the sets that are never linked
-        self.again('a component that some images have', self.sources('/subsys/fw/kw_fw.c'), some)
+        self.again('a component that some images have', self.sources('/subsys/fw/kw_fw.c') + self.images('/subsys/fw/kw_fw.c', 'exports.json'), some)
         # The forced header of every source includes the option table: any other text of it is another configuration.
         self.change('include/kw/kw_config.h', '/* kw-rtos configuration:', '/* kw-rtos configuration (another comment):')
         self.again('a comment in the option table', everything, images, configured=True)

@@ -9,6 +9,7 @@
 #define SYST_CVR    KW_SCS(0xE000E018u)
 #define NVIC_ISER   (&KW_SCS(0xE000E100u))
 #define NVIC_ICER   (&KW_SCS(0xE000E180u))
+#define NVIC_ISPR   (&KW_SCS(0xE000E200u))
 #define NVIC_IPR    (&KW_SCS(0xE000E400u))
 #define SCB_CCR     KW_SCS(0xE000ED14u)
 #define SCB_SHPR3   KW_SCS(0xE000ED20u)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Do the programs of tests/target/qemu find what they are made for? Each row plants one defect in one source file of
-arch/arm, compiles that file with the exact command line of an image, links the image again with the object in the place of
+arch/arm or of a driver, compiles that file with the exact command line of an image, links the image again with the object in the place of
 the right one and runs it with the arguments of its test: the run has to fail.
 
   planted.py MACHINE BUILD-TREE COMPILER [ROW...]        ROW: numbers of the rows to run; default: all that fit the CPU
@@ -34,6 +34,16 @@ DEFECTS = [
      '< KW_CFG_KERNEL_IRQ_PRIO)', '< 0)', EDGE),
     ('the stack guard is off', 'kern_guard_1', MPU, '| size | 1u;', '| size | 0u;', {'expect': 'faults:5,overflows:5'}),
     ('a thread without room for a switch stops the system', 'kern_edge', FAULT, 'in_switch_save(frame[6])', '0', EDGE),
+    ('PRIMASK does not count where the kernel masks with BASEPRI', 'kern_faults_basepri_6', FAULT, 'mask |= i;', 'mask = i;', EDGE),
+    ('BASEPRI does not count where the kernel masks with PRIMASK', 'kern_faults_6', FAULT, 'mask |= i;', '', EDGE),
+    ('an NMI is a fault of the thread', 'kern_faults_4', FAULT, 'mask != 0 || ipsr < 3u', 'mask != 0', EDGE),
+    ('the fault entry takes the wrong bit for the stack', 'kern_faults_7', V7M, 'tst   lr, #4 ', 'tst   lr, #8 ', EDGE),
+    ('a frame that a bus error kept from memory is taken as good', 'kern_faults_0', FAULT, '(1u << 4) | (1u << 12)', '1u << 4', EDGE),
+    ('the record has no address of an MPU fault', 'kern_faults_0', FAULT, 'f.mmfar = SCB_MMFAR;', '', EDGE),
+    ('regions of an earlier stage stay on', 'kern_guard_1', MPU, 'MPU_RNR = i;\n        MPU_RASR = 0;', '', {'expect': 'faults:5,overflows:5'}),
+    ('a byte that came before the receive interrupt starts no handler', 'kern_uart_early', 'drivers/serial/cmsdk_uart.c',
+     'kw_serial_rx_start(dev); ', '(void)0; ', {'input': 'abcdef', **EDGE}),
+    ('STKALIGN stays as the reset left it', 'kern_faults_0', 'arch/arm/kw_arm_port.c', 'SCB_CCR |= 1u << 9;', '', EDGE),
 ]
 DEFECTS_FPU = [
     ('a switch forgets s16 to s31', 'kern_fpu', V7M, 'vstmdbeq r0!, {s16-s31} ', 'subeq    r0, #64 ', EDGE),
@@ -41,6 +51,10 @@ DEFECTS_FPU = [
     ('a lazy save into the frame of a dead thread stays open', 'kern_fpu', FAULT,
      'SCB_FPCCR &= ~1u;               /* LSPACT: no lazy save into the dead frame */', '', EDGE),
     ('the guard is narrower than a frame with FP registers', 'kern_edge', MPU, 'if (t->stack_base) {', 'if (0) {', EDGE),
+    ('the frame of a thread with FP context is measured too short', 'kern_fpu', FAULT, 'below = 104u;', 'below = 96u;', EDGE),
+    ('the registers s16 to s31 of a failed switch are not counted', 'kern_edge', FAULT, '? 4u : 68u', '? 4u : 4u', EDGE),
+    ('an FPU that an earlier stage has switched on stays on', 'kern_faults_nofpu', 'arch/arm/kw_arm_boot.c', 'SCB_CPACR &= ~(0xFu << 20);', '',
+     {'entry': 'bench_entry', **EDGE}),
     ('the FPU stays off', 'kern_fpu', 'arch/arm/kw_arm_boot.c', 'SCB_CPACR |= 0xFu << 20;', '', EDGE),
 ]
 

@@ -213,6 +213,14 @@ foreach(gap 300 350 400 600)                             # 300: the interrupt co
   kern_test(kern_sync_own_${gap} run_checks.py kern_sync_own seed=${gap} line=${gap}
             expect=v_start:0,v_end:0,v_late:0,v_alone:0,rounds:3000,served:+)
 endforeach()
+# A request for a line that software makes, on every core: kw_arch_irq_pend().
+# An image for one core without a device has no lines at all: the overlay gives it some.
+kern_image(kern_pend_1 pend.c 1 CONFIG KW_CFG_DRIVER_MODEL=0 DT_OVERLAYS lines.overlay.dts)
+kern_test(kern_pend_1 run_checks.py kern_pend_1 expect=failed_at:0,rounds:200)
+kern_image(kern_pend_2 pend.c 2 CONFIG KW_CFG_DRIVER_MODEL=0)
+kern_test(kern_pend_2 run_checks.py kern_pend_2 expect=failed_at:0,rounds:400)
+kern_image(kern_pend_irq2 pend.c 3 CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_IRQ_CORE=2)
+kern_test(kern_pend_irq2 run_checks.py kern_pend_irq2 expect=failed_at:0,rounds:600)
 # The thread moves to the interrupt core before its request arrives there.
 kern_image(kern_sync_move sync.c 2 CONFIG KW_CFG_ARM_SYSTICK=0 KW_CFG_DRIVER_MODEL=0)
 kern_defines(kern_sync_move MOVES)

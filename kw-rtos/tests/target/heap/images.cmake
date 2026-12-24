@@ -25,7 +25,7 @@ foreach(tlsf 0 1)
   list(GET engines ${tlsf} engine)
   suite_image(kern_heap_${engine} ${tests}/test_heap.c ${KW_ROOT}/tests/harness/kw_test_pool.c
     CONFIG ${heap_config} KW_CFG_HEAP_TLSF=${tlsf})
-  suite_test(kern_heap_${engine} 8)
+  suite_test(kern_heap_${engine} 9)
 endforeach()
 set_source_files_properties(${tests}/heap_engine_tlsf.c PROPERTIES COMPILE_OPTIONS -I${KW_ROOT}/third_party/tlsf/libc)
 suite_image(kern_heap_engines ${tests}/test_heap_engines.c ${tests}/heap_engine_list.c ${tests}/heap_engine_tlsf.c

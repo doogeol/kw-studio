@@ -4,7 +4,11 @@
  *            pending whenever the controller lets it through;
  *   timer 1  ends a program that does not end by itself after BENCH_LIMIT_MS milliseconds of the chip, with BENCH_LIMIT_CODE.
  *
- * Both start before main(). With interrupts masked for ever only the runner ends the run. */
+ * Both start before main(). It also leaves behind what a stage before the firmware, or another CPU, may leave and what a
+ * reset of QEMU does not: CCR.STKALIGN clear (an early Cortex-M3) and an enabled region of the MPU without access over the
+ * whole RAM, with the MPU off. An image that starts at bench_entry (entry=bench_entry of the runner) finds the FPU on.
+ *
+ * With interrupts masked for ever only the runner ends the run. */
 #include <kw/kw_arch.h>
 #include <kw/drv_arch.h>
 #include "../test_host.h"
@@ -35,9 +39,28 @@ static void start(uint32_t base, uint32_t cycles)
     REG(base, CTRL) = 9;
 }
 
+#define CCR       REG(0xE000ED00u, 0x14u)
+#define MPU_RNR   REG(0xE000ED00u, 0x98u)
+#define MPU_RBAR  REG(0xE000ED00u, 0x9Cu)
+#define MPU_RASR  REG(0xE000ED00u, 0xA0u)
+
+/* CPACR: full access to CP10 and CP11; then the reset code. No stack, no data. */
+void bench_entry(void);
+KW_USED __attribute__((naked)) void bench_entry(void)
+{
+    __asm volatile(".syntax unified\n"
+                   "    ldr  r0, =0xE000ED88\n    ldr  r1, [r0]\n    orr  r1, #0xF00000\n    str  r1, [r0]\n"
+                   "    dsb\n    isb\n    ldr  r0, =kw_reset\n    bx   r0\n    .ltorg\n");
+}
+
 void kw_soc_early_init(void);
 void kw_soc_early_init(void)
 {
+    __asm volatile("" : : "r"(bench_entry));    /* the linker keeps it */
+    CCR &= ~(1u << 9);
+    MPU_RNR = 7;
+    MPU_RBAR = KW_DT_DATA_RAM_BASE;
+    MPU_RASR = 1u << 28 | 21u << 1 | 1u;        /* execute never, no access, 4 MB */
     start(KW_DT_TIMER0_REG_BASE, BENCH_LINE_CYCLES);
     start(KW_DT_TIMER1_REG_BASE, CLOCK_HZ / 1000u * BENCH_LIMIT_MS);
     (void)kw_arch_irq_enable(KW_DT_TIMER1_IRQ, KW_DT_TIMER1_IRQ_PRIO);

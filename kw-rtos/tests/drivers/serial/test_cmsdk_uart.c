@@ -145,6 +145,15 @@ static void on_byte(void *arg, uint8_t c, uint32_t status)
     cb_status |= status;
 }
 
+static int wait_bytes(uint32_t n)
+{
+    uint32_t i;
+
+    for (i = 0; i < 2000u && __atomic_load_n(&cb_n, __ATOMIC_SEQ_CST) != n; i++)
+        (void)kw_thread_sleep(1);
+    return __atomic_load_n(&cb_n, __ATOMIC_SEQ_CST) == n;
+}
+
 static void test_receive(void)
 {
     uint8_t b[4];
@@ -163,6 +172,25 @@ static void test_receive(void)
     }
     CHECK(cb_sum == 435u && cb_status == 0u);
     CHECK(kw_serial_set_rx_callback(UART, NULL, NULL) == KW_OK);
+}
+
+/* A byte that came while the receive interrupt was off has raised no request: the callback gets it all the same. */
+static void test_early_byte(void)
+{
+    uint32_t i, n;
+
+    if (RX > 0)
+        return;                                 /* the interrupt is on from the probe */
+    for (i = 0; i < 20u; i++) {
+        n = __atomic_load_n(&cb_n, __ATOMIC_SEQ_CST);
+        CHECK(feed((uint8_t)i) == 1u);
+        CHECK(kw_serial_set_rx_callback(UART, on_byte, NULL) == KW_OK);
+        CHECK(wait_bytes(n + 1u));
+        CHECK(feed((uint8_t)i) == 1u);          /* the buffer is free again, and requests come as usual */
+        CHECK(wait_bytes(n + 2u));
+        CHECK(kw_serial_set_rx_callback(UART, NULL, NULL) == KW_OK);
+    }
+    CHECK(cb_status == 0u && kw_irq_spurious == 0u);
 }
 
 /* A byte that nobody has taken is replaced by the next one, which says so. */
@@ -225,6 +253,16 @@ static void test_suspend(void)
     CHECK(feed('r') == 1u && kw_serial_read(UART, b, 1, 1000) == 1 && b[0] == 'r');
 }
 
+/* Suspend gives the last bytes the time that they need at this baud rate. */
+static void test_suspend_slow(void)
+{
+    set_baud(50);                               /* 200 ms for a byte */
+    CHECK(kw_serial_write(UART, "z", 1) == 1 && kw_pm_suspend() == KW_OK);
+    CHECK(take(in, 4) == 1u && in[0] == 'z');
+    CHECK(kw_pm_resume() == 0);
+    set_baud(1562500);
+}
+
 static void test_no_violation(void)
 {
     if (kw_sim_violations != 0u)
@@ -237,8 +275,10 @@ KW_TESTS_BEGIN
     KW_TEST(test_write)
     KW_TEST(test_flush)
     KW_TEST(test_receive)
+    KW_TEST(test_early_byte)
     KW_TEST(test_overrun)
     KW_TEST(test_both_directions)
     KW_TEST(test_suspend)
+    KW_TEST(test_suspend_slow)
     KW_TEST(test_no_violation)
 KW_TESTS_END

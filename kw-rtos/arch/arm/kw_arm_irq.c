@@ -72,12 +72,21 @@ void kw_arch_irq_disable(uint32_t line)
     (void)line;
 }
 void kw_arch_irq_sync(uint32_t line) { (void)line; }
+void kw_arch_irq_pend(uint32_t line)
+{
+#if KW_ARCH_NUM_IRQS
+    if (line < KW_ARCH_NUM_IRQS)
+        NVIC_ISPR[line / 32u] = 1u << (line % 32u);
+#endif
+    (void)line;
+}
 void kw_arm_irq_init(void) { }
 
 #else /* several cores: the NVIC is private to its core */
 
-/* Lines that other cores want masked. The interrupt core serves them in its IPI handler. */
+/* Lines that other cores want masked, or pending. The interrupt core serves them in its IPI handler. */
 static uint32_t off_req[(KW_ARCH_NUM_IRQS + 31) / 32];
+static uint32_t pend_req[(KW_ARCH_NUM_IRQS + 31) / 32];
 
 static void serve_off_req(void)         /* on the interrupt core, interrupts masked or in a handler */
 {
@@ -85,6 +94,30 @@ static void serve_off_req(void)         /* on the interrupt core, interrupts mas
     for (w = 0; w < sizeof(off_req) / sizeof(off_req[0]); w++)
         if (kw_arch_load(&off_req[w]))
             nvic_mask(w, kw_atomic_xchg(&off_req[w], 0u));
+}
+
+static void serve_pend_req(void)        /* likewise */
+{
+    uint32_t w;
+    for (w = 0; w < sizeof(pend_req) / sizeof(pend_req[0]); w++)
+        if (kw_arch_load(&pend_req[w]))
+            NVIC_ISPR[w] = kw_atomic_xchg(&pend_req[w], 0u);
+}
+
+void kw_arch_irq_pend(uint32_t line)
+{
+    kw_key_t key;
+
+    if (line >= KW_ARCH_NUM_IRQS || line == KW_DT_IPI_IRQ)
+        return;
+    key = kw_arch_irq_save();
+    if (kw_arch_core_id() == KW_CFG_IRQ_CORE) {
+        NVIC_ISPR[line / 32u] = 1u << (line % 32u);
+    } else {
+        (void)kw_atomic_or(&pend_req[line / 32u], 1u << (line % 32u));
+        kw_arch_ipi(KW_CFG_IRQ_CORE);
+    }
+    kw_arch_irq_restore(key);
 }
 
 void kw_arch_irq_disable(uint32_t line)
@@ -122,6 +155,8 @@ void kw_arm_irq_init(void)              /* every core, from kw_arm_start_prepare
 {
     nvic_set_prio(KW_DT_IPI_IRQ, KW_DT_IPI_IRQ_PRIO);
     NVIC_ISER[KW_DT_IPI_IRQ / 32u] = 1u << (KW_DT_IPI_IRQ % 32u);
+    if (kw_arch_core_id() == KW_CFG_IRQ_CORE)
+        serve_pend_req();               /* of boot code on another core, before this one took interrupts */
 }
 
 void kw_arm_ipi_isr(void);              /* vector of line KW_DT_IPI_IRQ */
@@ -129,8 +164,10 @@ KW_USED void kw_arm_ipi_isr(void)
 {
     kw_soc_ipi_ack();                   /* first: a request raised from here on interrupts again */
     kw_arch_mb();
-    if (kw_arch_core_id() == KW_CFG_IRQ_CORE)
+    if (kw_arch_core_id() == KW_CFG_IRQ_CORE) {
         serve_off_req();
+        serve_pend_req();
+    }
     kw_ipi_isr();
 }
 #endif

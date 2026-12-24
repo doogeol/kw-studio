@@ -40,6 +40,7 @@ int kw_mutex_unlock(kw_mutex_t *m) { (void)m; return KW_OK; }
 int kw_arch_irq_enable(uint32_t line, uint32_t prio) { (void)line; (void)prio; return KW_OK; }     /* it stays off */
 void kw_arch_irq_disable(uint32_t line) { (void)line; }
 void kw_arch_irq_sync(uint32_t line) { (void)line; }
+void kw_arch_irq_pend(uint32_t line) { (void)line; }
 void kw_arch_busy_wait(uint32_t us)
 {
     uint32_t t = TIME_US;

@@ -20,7 +20,7 @@ python3 scripts/kw build qemu_m3 -t kern_suite_kernel
 python3 scripts/kw run qemu_m3 kern_suite_kernel
 ```
 
-커널의 호스트 테스트 스위트가 펌웨어로 돈다. 테스트마다 한 줄이 나오고, `6418 checks, 0 failures`로 끝나며, 종료 상태는 0이다.
+커널의 호스트 테스트 스위트가 펌웨어로 돈다. 테스트마다 한 줄이 나오고, `0 failures`가 든 줄로 끝나며, 종료 상태는 0이다.
 
 예제는 콘솔로 말한다. 첫 UART가 이 터미널이다. 끝나지 않으므로 `Ctrl-A`를 누른 뒤 `X`를 눌러 끝낸다.
 
@@ -61,17 +61,18 @@ cmake --build build/host-make --target check-qemu             # 세 보드 모�
 | `kern_heap_list`, `kern_heap_tlsf`, `kern_heap_engines`, `kern_heap_model` | 힙 테스트를 두 엔진으로, 두 엔진에 같은 연산 200만 번, 모든 블록의 자리를 따로 만든 모델과 비교 ([heap.md](heap.md)). 크기 계산이 32비트 CPU에서만 다른 곳이 있다 |
 | `kern_malloc_list`, `kern_malloc_tlsf` | 이미지가 남긴 RAM 전체를 `kw_malloc()`으로: 펌웨어, 펌웨어에 넣은 애플리케이션, 불러온 모듈 둘 |
 | `kern_app*` | 커널 전체: 스레드, 세마포어, 뮤텍스, 레지스터 보존, 워크 큐, 장치 인터럽트 선, 폴트로 제거되는 스레드. `PRIMASK`와 `BASEPRI`, 스택 가드, 옮긴 벡터 표로도 돈다 |
-| `kern_faults_*` | 폴트의 종류마다 기록의 모든 필드. 복구할 수 없는 폴트 네 가지(인터럽트 잠금 중, 처리기 안, 잠금 중의 `SVC`, NMI) |
+| `kern_faults_*` | 폴트의 종류마다 기록의 모든 필드. 복구할 수 없는 폴트 여섯 가지(인터럽트 잠금 중, 커널이 쓰지 않는 마스크 레지스터로 막은 중, 처리기 안, 잠금 중의 `SVC`, NMI, 커널이 시작하기 전) |
 | `kern_mask_*` | `PRIMASK`, `BASEPRI`, M7 에라타용 형태가 막는 것과 막지 않는 것 |
 | `kern_fpu*` | 스레드 셋과 겹친 처리기 둘이 FP 레지스터 전부를 동시에 쓴다. 늦은 저장(lazy stacking)이 남은 채로 스레드가 제거될 때도 본다 |
 | `kern_guard_*`, `kern_edge` | 스택 넘침. `kern_edge`는 스택 포인터와 가드 사이의 거리를 0에서 256바이트까지 모두 돌린다 |
 | `kern_drv` | 실제 타이머와 인터럽트 선으로 도는 드라이버 코어 |
-| `kern_uart_*` | 콘솔과 CMSDK UART 드라이버: 폴링과 인터럽트, 링, 절전, 폴트 기록 출력 |
+| `kern_uart_*` | 콘솔과 CMSDK UART 드라이버: 폴링과 인터럽트, 링, 절전, 폴트 기록 출력. `kern_uart_early`는 콜백을 달기 전에 온 바이트도 받는지 본다 |
+| `kern_pend` | 소프트웨어가 인터럽트 선에 거는 요청 `kw_arch_irq_pend()` |
 | `kern_atomic_*`, `kern_lib` | `LDREX`/`STREX`와 마스크 방식의 원자 연산, 문자열 함수, 숫자 변환, 서식 |
 | `layout*`, `kern_info*`, `kern_hook`, `kern_warm` | 링커 스크립트, 시작 코드, 정보 블록, 펌웨어가 요청한 리셋 |
 | `kern_cpu` | 틱의 주기, 예외 우선순위, RAM에 쓴 코드의 실행 |
 | `kern_demo` | 예제 `smp_demo` |
-| `planted` | 아키텍처 코드에 결함을 하나씩 심고(보드에 따라 10개 또는 15개) 위 프로그램이 찾아내는지 본다 |
+| `planted` | 아키텍처 코드와 드라이버에 결함을 하나씩 심고(보드에 따라 19개 또는 27개) 위 프로그램이 찾아내는지 본다 |
 
 ## 시간과 재현
 
@@ -93,6 +94,7 @@ QEMU 11.2에서 확인했다. 오른쪽은 ARMv7-M 설명서(DDI 0403)의 동작
 | 정렬되지 않은 접근이 MPU 영역의 경계를 넘어도 통과한다 | 양쪽 영역이 모두 허락해야 한다 (B3.5) |
 | 디버거 없는 `BKPT`가 `HFSR.FORCED` | `HFSR.DEBUGEVT`, `DFSR.BKPT` (B3.2.16) |
 | MPU 영역에서 꺼 둔 하위 영역(SRD)에 한 번 접근하고 나면, 바로 옆의 켜진 하위 영역에서도 폴트가 나지 않는다 | 하위 영역마다 따로 적용된다 (B3.5) |
+| 리셋 뒤 `CCR.STKALIGN`이 1이다 | 초기 Cortex-M3는 0이다. `bench.c`가 시작할 때 지워서 포트가 켜는지 본다 |
 | 캐시가 없다. 유지 명령은 아무 일도 하지 않고 `CCR.IC`, `CCR.DC`는 0으로 읽힌다 | M7은 캐시가 있다 |
 | 버스 폴트가 모두 정확하다(`PRECISERR`) | 버퍼에 들어간 저장은 `IMPRECISERR`일 수 있다 |
 | 우선순위 비트 8개, 명령어마다 같은 시간 | 칩마다 3~8개, 사이클 수는 CPU와 메모리에 달렸다 |

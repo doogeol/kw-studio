@@ -554,7 +554,10 @@ static void test_lines(void)
         for (i = 0; i < 50; i++) {
             CHECK(kw_arch_irq_enable(line_of(i), 1) == KW_OK);
             key = kw_spin_lock(&sl);
-            kw_sim_irq_raise(line_of(i));                   /* as the model of a device would, masked */
+            if ((i & 2u) != 0u)
+                kw_arch_irq_pend(line_of(i));               /* a request of software, or */
+            else
+                kw_sim_irq_raise(line_of(i));               /* as the model of a device would, masked */
             CHECK(c != KW_CFG_IRQ_CORE || RUNS() == n);     /* latched only */
             kw_spin_unlock(&sl, key);
             CHECK(c != KW_CFG_IRQ_CORE || RUNS() == n + 1u);        /* taken at the unlock, not some time later */

@@ -21,6 +21,7 @@ KW_USED volatile uint32_t failed_at, lost, handled, nested, kills, plain_frame, 
 
 static volatile uint32_t done[THREADS], stop, depth, plain_rounds;
 static kw_fault_info_t record;
+static volatile uint32_t sp_before;             /* of the thread, at the instruction that faults */
 static kw_thread_t tf[THREADS], tplain, tmain, tbad;
 static uint32_t sf[THREADS][256], splain[96], smain[256], sbad[256];
 
@@ -127,7 +128,7 @@ static void bad_thread(void *arg)
 {
     if (arg)
         (void)fp_spin(0xBAD00000u, 0, 2, NULL);         /* an FP context from here on */
-    __asm volatile("udf #1");
+    __asm volatile("str sp, [%0]\n    udf #1" : : "r"(&sp_before) : "memory");
 }
 
 static void main_thread(void *arg)
@@ -158,7 +159,7 @@ static void main_thread(void *arg)
         MUST(record.vector == KW_FAULT_USAGE && record.recoverable && record.frame_valid && !record.stack_overflow);
         /* The frame of a thread with FP context is 72 bytes longer; the record has the stack pointer before it. */
         MUST(record.exc_return == (fp ? 0xFFFFFFEDu : 0xFFFFFFFDu));
-        MUST(record.sp > (uint32_t)(uintptr_t)sbad + sizeof(sbad) - 64u && record.sp <= (uint32_t)(uintptr_t)(sbad + 256));
+        MUST(record.sp == sp_before);
         key = kw_irq_lock();
         MUST((FPCCR & 1u) == 0u || fpca());     /* no save is open that points into the dead stack */
         kw_irq_unlock(key);

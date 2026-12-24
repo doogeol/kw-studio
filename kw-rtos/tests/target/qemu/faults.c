@@ -6,13 +6,16 @@
  * same and must not get it: kw_fatal_hook(4) has to come.
  *   1 in a thread that has locked the interrupts   2 in an interrupt handler   3 SVC with the interrupts locked
  *   4 the watchdog of the chip raises NMI          5 the FPU is off (KW_CFG_FPU=0): not fatal, the program ends well
- *   6 in a thread that has set the mask that the kernel does not use: PRIMASK with KW_CFG_KERNEL_IRQ_PRIO, else BASEPRI */
+ *   6 in a thread that has set the mask that the kernel does not use: PRIMASK with KW_CFG_KERNEL_IRQ_PRIO, else BASEPRI
+ *   7 in main(), before the kernel starts */
 #include "../kernel/test_image.h"
 #include <kw/kw_fault.h>
 #include <kw/drv_arch.h>
 
 /* CFSR, HFSR */
 #define IACCVIOL    (1u << 0)
+#define DACCVIOL    (1u << 1)
+#define MMARVALID   (1u << 7)
 #define IBUSERR     (1u << 8)
 #define PRECISERR   (1u << 9)
 #define BFARVALID   (1u << 15)
@@ -25,6 +28,10 @@
 #define DEBUGEVT    (1u << 31)
 #define CFSR        (*(volatile uint32_t *)0xE000ED28u)
 #define HFSR        (*(volatile uint32_t *)0xE000ED2Cu)
+#define MPU_CTRL    (*(volatile uint32_t *)0xE000ED94u)
+#define MPU_RNR     (*(volatile uint32_t *)0xE000ED98u)
+#define MPU_RBAR    (*(volatile uint32_t *)0xE000ED9Cu)
+#define MPU_RASR    (*(volatile uint32_t *)0xE000EDA0u)
 
 #define NOTHING     0x70000000u     /* the chip has nothing there */
 #define PERIPHERAL  0x40000000u     /* execute never in the memory map of the architecture */
@@ -38,6 +45,7 @@ static kw_fault_info_t record;
 static kw_thread_t victim, tmain, tother;
 static uint32_t svictim[128], smain[200], sother[96];
 static uint32_t words[4] = { 1, 2, 3, 4 };
+KW_USED uint32_t fenced[8] __attribute__((aligned(32)));        /* no access, see fence() */
 
 /* Known registers, then `set`, then one instruction at the label <name>_at, which the record must name. r4 to r11 are not
  * in the record. */
@@ -61,6 +69,7 @@ VICTIM(v_never,      "ldr r0, =0x40000001", "bx r0")
  * that is no multiple of 4 QEMU 11.2 reports UNALIGNED; the manual, B1.5.14, has INVSTATE for every one.) */
 VICTIM(v_null,       "mov r0, #0", "bx r0")
 VICTIM(v_unaligned,  "ldr r0, =words + 1", "ldm r0, {r1, r2}")
+VICTIM(v_fenced,     "ldr r0, =fenced + 12", "ldr r1, [r0]")
 VICTIM(v_svc,        "mov r0, #0", "svc #3")
 VICTIM(v_debug,      "mov r0, #0", "bkpt #1")                   /* 0xAB is the call of the host */
 VICTIM(v_pad,        "mov r0, #0\n    ldr r1, =sp_before\n    sub sp, #4\n    mov r2, sp\n    str r2, [r1]\n"
@@ -73,6 +82,20 @@ __attribute__((unused)) static void v_nocp(void *arg)
 {
     (void)arg;
     ((void (*)(uint32_t))((uintptr_t)fp_code | 1u))(1);
+}
+
+/* A region of the MPU over `fenced`; everything else keeps the default map. */
+static void fence(uint32_t on)
+{
+    MPU_CTRL = 0;
+    MPU_RNR = 7;
+    MPU_RASR = 0;
+    if (on) {
+        MPU_RBAR = (uint32_t)(uintptr_t)fenced;
+        MPU_RASR = 1u << 28 | 4u << 1 | 1u;     /* execute never, no access, 32 bytes */
+        MPU_CTRL = 5u;                          /* ENABLE, PRIVDEFENA */
+    }
+    __asm volatile("dsb\n isb" : : : "memory");
 }
 
 static void bad(uint32_t line)
@@ -178,7 +201,8 @@ static void watchdog(void)
 }
 #endif
 
-static uint32_t last_running;
+static uint32_t last_running, seen_before_last;
+static void last_begins(void) { seen_before_last = seen; last_running = 1; }
 void kw_fatal_hook(int code, kw_thread_t *thread)
 {
     const kw_fault_info_t *f = &record;
@@ -186,6 +210,7 @@ void kw_fatal_hook(int code, kw_thread_t *thread)
     (void)thread;
     if (!last_running || code != 4)
         finish(0xF000u + (uint32_t)code);
+    MUST(seen == seen_before_last + 1u);        /* the first one: none has been taken for one of a thread that can go */
     MUST(!f->recoverable && f->frame_valid && !f->stack_overflow && kw_fault_count == seen);
 #if LAST == 1 || LAST == 6
     MUST(f->from_thread && f->pc == ((uint32_t)(uintptr_t)v_read_at & ~1u) && f->bfar == NOTHING && f->sp == sp_before);
@@ -208,6 +233,10 @@ void kw_fatal_hook(int code, kw_thread_t *thread)
     MUST(f->pc == ((uint32_t)(uintptr_t)v_svc_at & ~1u) || f->pc == ((uint32_t)(uintptr_t)v_svc_at & ~1u) + 2u);
 #elif LAST == 4
     MUST(f->vector == 2 && f->hfsr == 0 && f->cfsr == 0);
+#elif LAST == 7                                 /* interrupts are masked, and UsageFault is not on yet */
+    MUST(f->vector == KW_FAULT_HARD && f->hfsr == FORCED && f->cfsr == UNDEFINSTR && f->from_thread);
+    MUST((f->exc_return | 0x10u) == 0xFFFFFFF9u && f->sp == sp_before);         /* thread mode on MSP */
+    MUST(f->pc == ((uint32_t)(uintptr_t)v_undefined_at & ~1u) && f->r1 == 0x11111111u && f->lr == 0xEEEEEEEEu);
 #endif
     kinds++;
     finish(0);
@@ -234,6 +263,10 @@ static void main_thread(void *arg)
     check(v_never, KW_FAULT_MEM, IACCVIOL, 0, PERIPHERAL, PERIPHERAL | thumb);
     check(v_null, KW_FAULT_USAGE, INVSTATE, 0, 0, 0);
     check(v_unaligned, KW_FAULT_USAGE, UNALIGNED, 0, (uint32_t)(uintptr_t)v_unaligned_at, (uint32_t)(uintptr_t)words + 1u);
+    fence(1);
+    check(v_fenced, KW_FAULT_MEM, DACCVIOL | MMARVALID, 0, (uint32_t)(uintptr_t)v_fenced_at, (uint32_t)(uintptr_t)fenced + 12u);
+    fence(0);
+    MUST(record.mmfar == (uint32_t)(uintptr_t)fenced + 12u);
     check(v_pad, KW_FAULT_USAGE, UNDEFINSTR, 0, (uint32_t)(uintptr_t)v_pad_at, 0);
     MUST(record.xpsr & (1u << 9));                      /* the CPU has put a word below the 4-byte aligned stack */
     /* An SVC is no system call here: a fault of the thread. The return address is that of the next instruction. */
@@ -249,7 +282,7 @@ static void main_thread(void *arg)
     others = 0;
     (void)kw_thread_sleep(3);
     MUST(others != 0);
-    last_running = 1;
+    last_begins();
 #if LAST == 1 || LAST == 3 || LAST == 6
     MUST(kw_thread_create(&victim, "vic", locked, NULL, svictim, sizeof(svictim), 3, KW_AFFINITY_ANY) == KW_OK);
 #elif LAST == 2
@@ -266,6 +299,10 @@ static void main_thread(void *arg)
 int main(void)
 {
     kw_kernel_init();
+#if LAST == 7
+    last_begins();
+    v_undefined(NULL);
+#endif
     (void)kw_thread_create(&tmain, "main", main_thread, NULL, smain, sizeof(smain), 4, KW_AFFINITY_ANY);
     (void)kw_thread_create(&tother, "other", other, NULL, sother, sizeof(sother), 9, KW_AFFINITY_ANY);
     (void)kw_arch_start_secondaries();

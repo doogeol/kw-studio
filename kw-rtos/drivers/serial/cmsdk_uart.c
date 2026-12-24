@@ -4,7 +4,8 @@
  * Two things differ from what the class describes, and are made up for here:
  *   - A request is raised by an EVENT, the transmit buffer becoming free or a byte arriving, and stays until it is cleared.
  *     Switching the transmit interrupt on while the buffer is free raises none, so tx_irq() starts the ring itself. A byte
- *     that waits when the receive interrupt goes on raises none either: the next one does, and says that one was lost.
+ *     that waits when the receive interrupt goes on raises none either, so rx_irq() asks for a run of the handler, and the
+ *     handler looks at the receive buffer as well as at the requests.
  *   - Receive and transmit have a line each. One run of the handler serves what it finds, for both lines. */
 #include "serial/cmsdk_uart.h"
 #include <kw/drivers/clock.h>
@@ -12,7 +13,6 @@
 #include <kw/kw.h>
 
 #define FRAME_BITS 10u                      /* start, 8 data, stop */
-#define IDLE_POLLS 100u                     /* milliseconds that suspend and remove give the last bytes */
 
 static uintptr_t base_of(const struct kw_device *dev) { return ((const struct cmsdk_uart_cfg *)dev->cfg)->res.base; }
 
@@ -82,6 +82,8 @@ static void irq_switch(const struct kw_device *dev, uint32_t enable, uint32_t re
 static void cmsdk_uart_rx_irq(const struct kw_device *dev, int on)
 {
     irq_switch(dev, CMSDK_UART_CTRL_RXIE, CMSDK_UART_INT_RX, on);
+    if (on && (kw_reg_read32(base_of(dev) + CMSDK_UART_STATE) & CMSDK_UART_ST_RXFULL) != 0u)
+        kw_serial_rx_start(dev);            /* it came before the interrupt was on: no request */
 }
 
 static void cmsdk_uart_tx_irq(const struct kw_device *dev, int on)
@@ -107,15 +109,28 @@ static int cmsdk_uart_isr(const struct kw_device *dev)
     struct cmsdk_uart_data *d = dev->data;
     uintptr_t base = base_of(dev);
     uint32_t st = kw_reg_read32(base + CMSDK_UART_INT) & (CMSDK_UART_INT_TX | CMSDK_UART_INT_RX);
-    int work = st != 0u || d->owed != 0u;   /* without `owed` the driver core would take a busy port for a storm */
+    int rx, work;
 
-    d->owed = st == (CMSDK_UART_INT_TX | CMSDK_UART_INT_RX);
     kw_reg_write32(base + CMSDK_UART_INT, st);      /* first: an event from here on raises the request again */
-    if ((st & CMSDK_UART_INT_RX) != 0u)
+    rx = (st & CMSDK_UART_INT_RX) != 0u ||          /* or a byte without a request, see rx_irq(). With RXIE off it is not */
+         ((kw_reg_read32(base + CMSDK_UART_CTRL) & CMSDK_UART_CTRL_RXIE) != 0u &&       /* for the handler */
+          (kw_reg_read32(base + CMSDK_UART_STATE) & CMSDK_UART_ST_RXFULL) != 0u);
+    work = st != 0u || rx || d->owed != 0u; /* without `owed` the driver core would take a busy port for a storm */
+    d->owed = rx && (st & CMSDK_UART_INT_TX) != 0u;
+    if (rx)
         kw_serial_rx_service(dev);
     if ((st & CMSDK_UART_INT_TX) != 0u)
         kw_serial_tx_service(dev);
     return work;
+}
+
+/* Milliseconds that suspend and remove give the last bytes: what tx_idle() asks for at the baud rate in force, two frames
+ * and two ticks, and the ticks that have begun already. */
+static uint32_t idle_limit_ms(const struct kw_device *dev)
+{
+    const struct cmsdk_uart_data *d = dev->data;
+
+    return 2u * FRAME_BITS * 1000u / d->port.cfg.baud + 4000u / KW_CFG_TICK_HZ + 2u;
 }
 
 /* ---- life cycle ------------------------------------------------------------------------------------ */
@@ -166,12 +181,13 @@ static int cmsdk_uart_resume(const struct kw_device *dev)
 static int cmsdk_uart_suspend(const struct kw_device *dev)
 {
     struct cmsdk_uart_data *d = dev->data;
-    uint32_t i;
+    uint32_t i, limit;
 
     if (d->on == 0u)                        /* off already: remove() after a resume() that failed */
         return KW_OK;
     kw_serial_port_stop(dev);
-    for (i = 0; i < IDLE_POLLS && !cmsdk_uart_tx_idle(dev); i++)
+    limit = idle_limit_ms(dev);
+    for (i = 0; i < limit && !cmsdk_uart_tx_idle(dev); i++)
         kw_drv_sleep(1000);                 /* the last bytes; a line that stands still must not keep the system awake */
     cmsdk_uart_off(dev);
     return KW_OK;

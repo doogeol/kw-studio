@@ -196,6 +196,8 @@ static void rx_irq_update(const struct kw_device *dev)
         kw_uart_rx_irq(dev, RX_RING || p->rx_cb != NULL);
 }
 
+void kw_serial_rx_start(const struct kw_device *dev) { kw_core_line_pend(dev); }
+
 int kw_serial_set_rx_callback(const struct kw_device *dev, kw_serial_rx_cb_t cb, void *arg)
 {
     struct kw_serial_port *p = dev->data;
@@ -691,4 +693,5 @@ KW_EXPORT(serial_drv, kw_serial_port_stop);
 KW_EXPORT(serial_drv, kw_serial_rx_service);
 KW_EXPORT(serial_drv, kw_serial_tx_service);
 KW_EXPORT(serial_drv, kw_serial_tx_start);
+KW_EXPORT(serial_drv, kw_serial_rx_start);
 #endif
