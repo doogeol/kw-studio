@@ -11,7 +11,7 @@
 /* The runner reads these. */
 KW_USED volatile uint32_t failed_at, survived, removed, last_removed, first_survived;
 
-static volatile uint32_t passed, turns, room;
+static volatile uint32_t passed, turns, room, with_fp;
 static kw_thread_t tedge, tother, tmain;
 #define SPACE 128u                              /* words below the stack that nobody may write */
 static uint32_t m[SPACE + 64u + WORDS] __attribute__((aligned(256)));
@@ -32,6 +32,25 @@ void kw_fatal_hook(int code, kw_thread_t *thread)
     finish(0xF000u + (uint32_t)code);
 }
 
+/* The end of the guard, as in kw_arm_mpu.c: 32 bytes from the first border of 32 above the magic word on; with an FPU 128
+ * bytes. */
+static uint32_t guard_end(void)
+{
+    uint32_t base = (uint32_t)(uintptr_t)stack_of_edge;
+
+    return KW_CFG_FPU ? ((base + 127u) & ~127u) + 128u : ((base + 35u) & ~31u) + 32u;
+}
+
+/* The stack pointer in the record. If the frame of the CPU did not fit: the one before it. If that did and the registers of
+ * the switch did not: the one that the switch needed, below r4 to r11, with an FPU also the exception return value and, for
+ * a thread with an FP context, s16 to s31. */
+static uint32_t sp_of_record(int frame_fits)
+{
+    uint32_t size = with_fp ? 104u : 32u, frame = (guard_end() + room - size) & ~7u;
+
+    return frame_fits ? frame - 32u - (KW_CFG_FPU ? 4u : 0u) - (with_fp ? 64u : 0u) : frame + size;
+}
+
 int kw_fault_hook(const kw_fault_info_t *f)
 {
 #if KW_CFG_FPU
@@ -42,6 +61,8 @@ int kw_fault_hook(const kw_fault_info_t *f)
 #endif
     if (f->thread != &tedge || !f->stack_overflow || !f->from_thread || !f->recoverable)
         finish(0xE001);
+    if (f->sp != sp_of_record(f->frame_valid))
+        finish(0xE004);
     return KW_FAULT_KILL_THREAD;
 }
 
@@ -80,11 +101,7 @@ __attribute__((naked, noinline)) static uint32_t sit(uint32_t sp, volatile uint3
 
 static void edge(void *arg)
 {
-    /* As kw_arm_mpu.c: 32 bytes from the first border of 32 above the magic word on; with an FPU 128 bytes. */
-    uint32_t base = (uint32_t)(uintptr_t)stack_of_edge;
-    uint32_t top = KW_CFG_FPU ? ((base + 127u) & ~127u) + 128u : ((base + 35u) & ~31u) + 32u;
-
-    if (sit(top + room, &turns, (uint32_t)(uintptr_t)arg) != 0u)
+    if (sit(guard_end() + room, &turns, (uint32_t)(uintptr_t)arg) != 0u)
         finish(0xE002);
     passed = 1;
 }
@@ -102,6 +119,7 @@ static void every_room(uint32_t fp)
     uint32_t i;
 
     first_survived = 0;
+    with_fp = fp;
     for (room = 0; room <= 256u; room += 4u) {
         passed = 0;
         MUST(kw_thread_create(&tedge, "edge", edge, (void *)(uintptr_t)fp, stack_of_edge, 4u * WORDS, 8, KW_AFFINITY_ANY) == KW_OK);

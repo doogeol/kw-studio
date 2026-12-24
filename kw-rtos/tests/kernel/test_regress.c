@@ -10,6 +10,8 @@
  *   test_late_ipi              a core that blocks switches although the interrupt of another core is still on its way
  *   test_start_order           no core schedules a thread before core 0 is online
  *   test_boost_of_ended        a waiter that is ended between the end of its time limit and its next run lends no priority
+ *   test_cond_announced        who releases the mutex in kw_cond_wait() counts as a waiter before anybody else can have it
+ *   test_dwork_at_once         delayed work that is wanted at once runs once, not again at the end of the old delay
  *   test_mutex_storm           a mutex under every kind of call at once has one owner and is as new afterwards
  *
  * Most of them need a second core and do nothing with one. A test stops after a few bad rounds, so that a kernel
@@ -17,6 +19,8 @@
  * where a test waits for something that must happen, it waits without a limit of its own or for many seconds. */
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "kw_test.h"
@@ -907,6 +911,90 @@ static void test_start_order(void)
     CHECK(start_status == 0);
 }
 
+/* ---- kw_cond_wait() against a signal ------------------------------------ */
+/* The step in question is a store into the condition variable. Its page is read-only, so the store traps, and the handler
+ * holds the waiter there for a while: if the mutex were already free, the signaller would find nobody waiting. */
+static struct { kw_cond_t cond; } *u_page;
+static size_t u_page_size;
+static kw_mutex_t u_mutex;
+static volatile int u_set, u_tries;
+static volatile sig_atomic_t u_traps;
+
+static void u_trap(int sig)
+{
+    (void)sig;
+    if (u_traps++)                          /* anything but the one store: a real fault */
+        _exit(3);
+    usleep(20000);
+    (void)mprotect(u_page, u_page_size, PROT_READ | PROT_WRITE);
+}
+
+static void u_signaller(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        if (kw_mutex_lock(&u_mutex, KW_NO_WAIT) != KW_OK) {
+            PUT(u_tries, 1);
+            continue;
+        }
+        if (GET(u_set)) {
+            PUT(u_set, 0);
+            CHECK(kw_cond_signal(&u_page->cond) == KW_OK);
+            (void)kw_mutex_unlock(&u_mutex);
+            return;
+        }
+        (void)kw_mutex_unlock(&u_mutex);
+    }
+}
+
+static void test_cond_announced(void)
+{
+    struct sigaction act, old[2];
+
+    if (NC < 2)
+        return;
+    u_page_size = (size_t)sysconf(_SC_PAGESIZE);
+    u_page = mmap(NULL, u_page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    CHECK(u_page != MAP_FAILED);
+    kw_cond_init(&u_page->cond);
+    kw_mutex_init(&u_mutex);
+    memset(&act, 0, sizeof(act));
+    act.sa_handler = u_trap;
+    (void)sigaction(SIGBUS, &act, &old[0]);
+    (void)sigaction(SIGSEGV, &act, &old[1]);
+    (void)kw_thread_set_affinity(NULL, KW_CORE(0));
+    CHECK(kw_mutex_lock(&u_mutex, KW_FOREVER) == KW_OK);
+    start(1, u_signaller, NULL, 5, KW_CORE(1));
+    while (!GET(u_tries))
+        (void)kw_thread_sleep(1);           /* from here on it needs nothing but the mutex */
+    (void)mprotect(u_page, u_page_size, PROT_READ);
+    PUT(u_set, 1);
+    CHECK(kw_cond_wait(&u_page->cond, &u_mutex, 3000) == KW_OK);
+    CHECK(u_traps == 1 && !GET(u_set));
+    CHECK(kw_mutex_unlock(&u_mutex) == KW_OK);
+    CHECK(kw_thread_join(&th[1], KW_FOREVER) == KW_OK);
+    (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
+    (void)sigaction(SIGBUS, &old[0], NULL);
+    (void)sigaction(SIGSEGV, &old[1], NULL);
+    (void)munmap(u_page, u_page_size);
+}
+
+/* ---- delayed work, wanted at once --------------------------------------- */
+static uint32_t dwork_runs;
+static void dwork_count(kw_work_t *w) { (void)w; (void)__atomic_add_fetch(&dwork_runs, 1, __ATOMIC_SEQ_CST); }
+
+static void test_dwork_at_once(void)
+{
+    static kw_dwork_t d;
+
+    kw_dwork_init(&d, dwork_count);
+    CHECK(kw_dwork_schedule(&kw_sys_workq, &d, 20) == KW_OK);
+    CHECK(kw_dwork_schedule(&kw_sys_workq, &d, 0) == 1);
+    CHECK(!d.timer.to.active);
+    (void)kw_thread_sleep(60);
+    CHECK(GET(dwork_runs) == 1);
+}
+
 void kw_test_area_init(void) { CHECK(kw_sys_workq_start() == KW_OK); }
 
 KW_TESTS_BEGIN
@@ -925,6 +1013,8 @@ KW_TESTS_BEGIN
     KW_TEST(test_lifetime_msgq)
     KW_TEST(test_sem_give_full)
     KW_TEST(test_boost_of_ended)
+    KW_TEST(test_cond_announced)
+    KW_TEST(test_dwork_at_once)
     KW_TEST(test_mutex_storm)
     KW_TEST(test_flush_lifetime)
 KW_TESTS_END

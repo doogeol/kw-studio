@@ -9,7 +9,14 @@
 #include "kw_arm_scs.h"
 
 #if KW_CFG_MPU_STACK_GUARD
-#define READ_ONLY ((1u << 28) | (6u << 24))     /* RASR: XN, AP = read-only */
+/* RASR: XN, AP = read-only, and the memory type that the default map gives the RAM below the region: Normal, write-back,
+ * not shareable. With the type bits left 0 it would be Strongly-ordered, and a Cortex-M7 would read the RAM past the data
+ * cache: the magic word and the fill pattern that kw_thread_create() wrote can still be in the cache only. */
+#if KW_ARM_V6M
+#define READ_ONLY ((1u << 28) | (6u << 24) | (3u << 16))                /* C, B; TEX does not exist */
+#else
+#define READ_ONLY ((1u << 28) | (6u << 24) | (1u << 19) | (3u << 16))   /* TEX = 1, C, B: write-allocate */
+#endif
 
 void kw_arm_mpu_guard(kw_thread_t *t)           /* from kw_sched_swap(): the exception return replaces ISB */
 {

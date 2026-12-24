@@ -160,8 +160,10 @@ void kw_dwork_init(kw_dwork_t *dw, kw_work_fn fn)
 int kw_dwork_schedule(kw_workq_t *wq, kw_dwork_t *dw, uint32_t delay)
 {
     dw->wq = wq;
-    if (delay == 0)
+    if (delay == 0) {
+        (void)kw_timer_stop(&dw->timer);        /* a delay that still runs would submit it once more */
         return kw_work_submit(wq, &dw->work);
+    }
     return kw_timer_start(&dw->timer, delay, 0);
 }
 

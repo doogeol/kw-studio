@@ -8,7 +8,7 @@
     ipi=<steps>     every inter-processor interrupt arrives that many steps after it was raised
     line=<gap>      the device line is pended again and again, gap/2 to 3*gap/2 steps apart
     start=direct    no stub: scripts/kwemu/bootstub.py writes the block, every core starts at the image and waits in its
-                    kw_arch_park. The block then stands for the last of the RAM before the start: block= changes it, too
+                    kw_arch_park; one that the devicetree does not know stands still there. The block then stands for the last of the RAM before the start: block= changes it, too
     absent=<core>   that core never leaves reset
     slow=<core>     that core answers at start, but then stands still for 50000 steps on its way into the kernel
     cell=open       the hardware lock lets everybody in
@@ -66,6 +66,13 @@ def main(args):
             m.at(m.steps + rnd.randrange(gap // 2, gap * 3 // 2), pend)
         m.at(3000, pend)
     m.cell.open = options.get('cell') == 'open'
+    places = {}                                 # core that the devicetree does not know -> where it was seen in the image
+    if m.direct:
+        def look():
+            for core in m.cores[image.facts['KW_DT_NUM_CPUS']:]:
+                places.setdefault(core.index, set()).add(core.pc)
+            m.at(m.steps + 997, look)
+        m.at(500, look)
     if 'slow' in options:
         core = m.cores[int(options['slow'])]
 
@@ -108,8 +115,10 @@ def main(args):
         have = signed(have)
         seen.append(f'{item.split(":")[0]} = {have}')
         good = good and (have != 0 if value == '+' else have == int(value, 0))
+    lost = [f'core {core} has no gate and should stand still, but was seen at {", ".join(m.symbolize(a) for a in sorted(at))}'
+            for core, at in places.items() if len(at) != 1 or not m.symbolize(min(at)).startswith('kw_arch_park')]
     return verdict(good, f'{image.name}: {len(m.cores)} cores {" ".join(args[2:])}: {why}, exit code '
-                         f'{m.exit_code if m.exit_code is None else hex(m.exit_code)}, {m.steps} steps; {", ".join(seen)}')
+                         f'{m.exit_code if m.exit_code is None else hex(m.exit_code)}, {m.steps} steps; {", ".join(seen)}', lost)
 
 
 if __name__ == '__main__':

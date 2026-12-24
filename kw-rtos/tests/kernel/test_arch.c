@@ -193,7 +193,8 @@ static void test_parallel(void)
 }
 
 /* A store of one core while another one adds: a store that falls between the load and the store of an emulated add would
- * be lost, and the word would show a value from before the store. */
+ * be lost, and the word would show a value from before the store. The host shows it rarely: the proof is the image
+ * kern_setrace on the emulator, which has a control with a plain store. */
 static kw_atomic_t set_word;
 static uint32_t stop_add;
 
@@ -349,6 +350,116 @@ static void test_smp_call_data(void)
     CHECK(bad == 0);
 }
 
+/* The call returns when every core is done, not when every core has begun; fn runs with interrupts masked, on the cores
+ * that got the interrupt too (kern_app_* on the emulator: a handler of the simulation always has them masked); and where the
+ * caller cannot wait nothing is started. */
+static uint32_t slow_done;
+
+static void slow_fn(void *arg)
+{
+    volatile uint32_t spin;
+
+    for (spin = 0; spin < 3000000u; spin++) { }
+    (void)__atomic_add_fetch((uint32_t *)arg, 1, __ATOMIC_SEQ_CST);
+}
+
+static void test_smp_call_complete(void)
+{
+    uint32_t key;
+
+    CHECK(kw_smp_call(KW_AFFINITY_ANY, slow_fn, &slow_done) == KW_OK);
+    CHECK(GET(slow_done) == NCORES);
+    key = kw_irq_lock();
+    CHECK(kw_smp_call(KW_AFFINITY_ANY, slow_fn, &slow_done) == KW_EISR);
+    kw_irq_unlock(key);
+    CHECK(GET(slow_done) == NCORES);
+}
+
+/* A thread is ended inside kw_smp_call(). Its argument is on its stack, so it may not be gone before the function is done;
+ * and the next call must work. While the function runs, core 1 is in a handler: the simulation has no ticks then. */
+#if KW_CFG_NUM_CORES > 2
+static uint32_t held_in, held_go, held_arg;
+
+static void held_fn(void *arg)
+{
+    PUT(held_in, 1);
+    while (!GET(held_go))
+        kw_arch_cpu_relax();
+    PUT(held_arg, *(uint32_t *)arg);
+}
+
+static void held_caller(void *arg)
+{
+    uint32_t mine = 0x600Du;
+
+    (void)arg;
+    (void)kw_smp_call(KW_CORE(1), held_fn, &mine);
+    PUT(held_in, 99);                       /* not reached by a caller that is ended in the call */
+}
+
+static void core_user(void *arg)
+{
+    (void)arg;
+    while (!GET(held_go))
+        (void)kw_tick_get();                /* on the host a thread can be preempted only in a call */
+}
+
+static void urgent(void (*fn)(void *))      /* th[1], on the core of the caller */
+{
+    CHECK(kw_thread_create(&th[1], "t", fn, NULL, stacks[1], sizeof(stacks[1]), 5, KW_CORE(2)) == KW_OK);
+}
+
+#define UNTIL(cond) do { while (!(cond)) usleep(50); } while (0)
+
+static void test_smp_call_abort(void)
+{
+    enum { WAITS, PREEMPTED, SUSPENDED, QUEUED, WAYS } way;
+    uint32_t i;
+
+    stay(KW_CORE(0));
+    for (way = WAITS; way < WAYS; way++) {
+        held_in = held_go = held_arg = 0;
+        start(0, held_caller, KW_CORE(2));
+        UNTIL(GET(held_in));
+        if (way == PREEMPTED) {
+            urgent(core_user);
+            UNTIL(kw_thread_state(&th[0]) == KW_THREAD_READY);
+        }
+        if (way == SUSPENDED) {
+            CHECK(kw_thread_suspend(&th[0]) == KW_OK);
+            UNTIL(GET(th[0].cpu) == KW_CPU_NONE);
+        }
+        if (way == QUEUED) {                /* the second caller has not begun: it goes at once */
+            urgent(held_caller);
+            UNTIL(kw_thread_state(&th[1]) == KW_THREAD_BLOCKED);
+            CHECK(kw_thread_abort(&th[1]) == KW_OK);
+            UNTIL(kw_thread_join(&th[1], KW_NO_WAIT) == KW_OK);
+        }
+        CHECK(kw_thread_abort(&th[0]) == KW_OK);
+        usleep(5000);
+        CHECK(kw_thread_join(&th[0], KW_NO_WAIT) == KW_EAGAIN);
+        PUT(held_go, 1);
+        CHECK(kw_thread_join(&th[0], KW_FOREVER) == KW_OK);
+        CHECK(GET(held_arg) == 0x600Du && GET(held_in) == 1u);
+        if (way == PREEMPTED)
+            CHECK(kw_thread_join(&th[1], KW_FOREVER) == KW_OK);
+        start(2, held_caller, KW_CORE(2));  /* held_go is 1: it only has to come through */
+        CHECK(kw_thread_join(&th[2], KW_FOREVER) == KW_OK);
+        CHECK(GET(held_in) == 99u);
+    }
+    for (i = 0; i < 200u; i++) {            /* the abort meets the way into the call, too */
+        held_in = held_arg = 0;
+        start(0, held_caller, KW_CORE(2));
+        kw_busy_wait(i % 40u);
+        CHECK(kw_thread_abort(&th[0]) == KW_OK);
+        CHECK(kw_thread_join(&th[0], KW_FOREVER) == KW_OK);
+        CHECK(GET(held_arg) == (GET(held_in) ? 0x600Du : 0u));
+    }
+    CHECK(kw_smp_call(KW_AFFINITY_ANY, call_fn, &call_arg) == KW_OK);
+    stay(KW_AFFINITY_ANY);
+}
+#endif
+
 /* ---- masking ------------------------------------------------------------ */
 /* Two host threads raise interrupts on the core of the runner. No handler may run while the runner has them masked, and
  * never two at once. */
@@ -485,6 +596,10 @@ KW_TESTS_BEGIN
     KW_TEST(test_work_resubmit)
     KW_TEST(test_ring_order)
     KW_TEST(test_smp_call_data)
+    KW_TEST(test_smp_call_complete)
+#if KW_CFG_NUM_CORES > 2
+    KW_TEST(test_smp_call_abort)
+#endif
     KW_TEST(test_masking)
     KW_TEST(test_lines)
 KW_TESTS_END

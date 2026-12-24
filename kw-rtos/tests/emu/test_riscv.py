@@ -542,7 +542,8 @@ class FrontEnd(unittest.TestCase):
             for file in files:
                 if file.endswith('kw_synclock.c'):      # needs hooks for a lock cell, which this SoC does not have
                     continue
-                r = clang(march, defines, *self.WARN, '-include', 'kw/kw_config.h', os.path.join(ROOT, file))
+                own = {'KW_CFG_SYS_HEAP': 1} if file.endswith('kw_sys_heap.c') else {}      # only built with it
+                r = clang(march, {**defines, **own}, *self.WARN, '-include', 'kw/kw_config.h', os.path.join(ROOT, file))
                 self.assertEqual(r.returncode, 0, f'{file} {defines}\n{r.stderr[:2000]}')
 
     def test_refused_configurations(self):

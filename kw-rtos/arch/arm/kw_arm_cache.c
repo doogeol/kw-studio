@@ -53,7 +53,8 @@ void kw_arch_code_sync(const void *addr, uint32_t len)
     r.addr = (uint32_t)(uintptr_t)addr;
     r.len = len;
 #if KW_CFG_NUM_CORES > 1
-    (void)kw_smp_call(0xFFFFFFFFu, code_sync_here, &r);         /* every core has its own cache */
+    if (kw_smp_call(0xFFFFFFFFu, code_sync_here, &r) != KW_OK)  /* every core has its own cache */
+        code_sync_here(&r);                     /* before the kernel runs: the others clear theirs when they start */
 #else
     code_sync_here(&r);
 #endif

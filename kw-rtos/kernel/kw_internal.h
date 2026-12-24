@@ -20,6 +20,9 @@ enum { KW_TO_THREAD = 0, KW_TO_TIMER };
 #define KW_STACK_MAGIC 0xC0DEFACEu
 #define KW_STACK_FILL  0xA5A5A5A5u
 
+/* A function for what seldom happens: the code around the call needs no registers for it. */
+#define KW_SLOW static __attribute__((noinline))
+
 #define KW_CONTAINER(ptr, type, member) \
     ((type *)((char *)(ptr) - offsetof(type, member)))
 
@@ -33,7 +36,7 @@ struct kw_cpu {
     uint32_t ready_map;         /* bit p set: ready_q[p] is not empty */
     uint32_t nr_ready;
     uint32_t switches;
-    uint32_t busy_ticks;        /* ticks seen running a thread (not idle) */
+    kw_tick_t busy_ticks;       /* ticks seen running a thread (not idle) */
     uint32_t stamp;             /* port cycle counter at the last accounting */
     uint8_t online;
     uint8_t resched;
@@ -187,13 +190,28 @@ void kw_poll_notify(kw_list_t *pollq);
 void kw_poll_cancel(kw_thread_t *t);
 /* Fully release a mutex owned by `cur`. Kernel lock and m->lock held. */
 void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur);
-/* Wake a blocked thread with the given result. */
+/* Wake a blocked thread with the given result. With any but KW_OK the caller holds no object lock. */
 void kw_unblock(kw_thread_t *t, int result);
+/* A thread has left the wait queue of m, or the writer queue of l, without the lock: time limit, abort or KW_EISR. It
+ * still counts in nwait, so the object is there. Kernel lock held, no object lock. */
+void kw_mutex_waiter_left(kw_mutex_t *m);
+void kw_rwlock_writer_left(kw_rwlock_t *l);
+#define KW_WAIT_WRITER 0x80u    /* kw_thread_t.wait_opt while a thread is on kw_rwlock_t.wq; no KW_EVT_* option */
 /* Recompute a thread's effective priority from its base priority and the
  * waiters of the mutexes it owns, then propagate along the blocking chain. */
 void kw_prio_update(kw_thread_t *t);
 
 void kw_smp_init(void);
+/* True while t is inside kw_smp_call() and other cores may use what it gave them. It must not end then: its stack may
+ * hold the argument, and nobody else could begin a call. Kernel lock held, or t is the thread that runs here. */
+#if KW_CFG_NUM_CORES > 1
+int kw_smp_calling(const kw_thread_t *t);
+#else
+#define kw_smp_calling(t) ((void)(t), 0)
+#endif
+/* kw_thread_t.abort_req: a thread that is to end, but not yet. Its own core looks in kw_sched_swap(). */
+#define KW_ABORT_NO_MUTEX 1u    /* as soon as it owns no mutex: kw_thread_scan_range() */
+#define KW_ABORT_NO_CALL  2u    /* as soon as it has left kw_smp_call(): kw_thread_abort() */
 #if KW_CFG_SYS_HEAP
 void kw_sys_heap_init(void);     /* kw_sys_heap.c */
 #endif

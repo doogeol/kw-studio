@@ -7,8 +7,8 @@ The firmware is tests/target/kernel/mutex.c. Whenever no core has interrupts mas
 of the mutex, and then:
   - with somebody in the queue the mutex has an owner, which is alive, linked and not in the queue itself;
   - the number of mutexes of each thread is right;
-  - the owner is at least as urgent as everybody in the queue, and not more urgent than that or its own priority once every
-    waiter that gave up is out of its call; all others have their own priority;
+  - the owner has the priority of the first in the queue or its own, whichever is more urgent, and all others have their
+    own: a waiter that gives up takes its boost along at once; and the mutex is linked only while somebody waits;
   - the count of waiters is not below the length of the queue.
 Exit status 0 iff all of that held, and the firmware has seen every way out of a call and has ended well."""
 import argparse
@@ -43,6 +43,8 @@ class Watched(Board):
         wrong = []
         if queue and (not owner or owner in queue or not linked or self.read8(owner + state) == DEAD):
             wrong.append('the queue has no good owner')
+        if linked and not queue:
+            wrong.append('the mutex is linked and nobody waits')
         if waiting < len(queue):
             wrong.append('too few waiters are counted')
         for thread in t[9:]:
@@ -53,7 +55,7 @@ class Watched(Board):
                 want = min([own] + [self.read8(w + prio) for w in queue])
                 if have > want:
                     wrong.append('the owner is less urgent than a waiter')
-                elif have < want and waiting == len(queue):
+                elif have < want:
                     wrong.append('the owner keeps the priority of a waiter that has gone')
             elif have != own:
                 wrong.append(f'thread {thread:#x} has priority {have}, its own is {own}')

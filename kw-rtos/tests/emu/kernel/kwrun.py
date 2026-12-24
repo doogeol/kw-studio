@@ -22,7 +22,8 @@ NO_TABLE = 0xFFFFFF00                                                           
 STKALIGN = 0x200                                                                # in the register CCR of ARMv7-M
 SLEEP_CHECK = 1009                                                              # steps between two looks at sleeping cores
 HOSTILE = 1 << 28 | 31 << 1 | 1                                                 # RASR: all 4 GB, no access, execute never
-GUARD = 1 << 28 | 6 << 24 | 1                                                   # RASR: execute never, read-only, on
+GUARD = 1 << 28 | 6 << 24 | 3 << 16 | 1                                         # RASR: execute never, read-only, C, B, on
+TEX_RAM = 1 << 19                                                               # with C and B: write-allocate; not ARMv6-M
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')                                    # handler and idle stacks, one per core
 
 
@@ -125,7 +126,8 @@ class Board(Machine):
 
     def look_at_idle(self):
         """Every SLEEP_CHECK steps: a core that sleeps in its idle thread has the stack guard in the idle stack of its own,
-        32 read-only bytes behind the word at the bottom, which nobody may execute."""
+        32 read-only bytes behind the word at the bottom, which nobody may execute. The memory type is that of the RAM below:
+        with another one a Cortex-M7 would read past its data cache, which no simulator shows."""
         size = self.fw.sizes['kw_arm_istack'] // self.image.cores
         for i, core in enumerate(self.cores[:self.image.cores]):
             bottom = self.fw.symbol('kw_arm_istack') + i * size
@@ -136,7 +138,7 @@ class Board(Machine):
             if self.cpu != 'cortex-m3':                                         # 256 bytes, all but one eighth switched off
                 want, own = want & ~255, 7 << 1 | (0xFF & ~(1 << (want >> 5 & 7))) << 8
             else:
-                own = 4 << 1
+                own = 4 << 1 | TEX_RAM
             if (base, rasr) != (want, own | GUARD) and len(self.idle_wrong) < 3:
                 self.idle_wrong.append(f'core {i} is idle with region 0 at {base:#x}, RASR {rasr:#x}; expected {want:#x}, '
                                        f'{own | GUARD:#x}')

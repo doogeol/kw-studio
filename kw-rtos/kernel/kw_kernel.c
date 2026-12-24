@@ -350,7 +350,8 @@ static kw_thread_t *steal(uint32_t core, uint32_t limit, int equal_ok)
 }
 
 /* Push: threads left waiting in this core's queue move to any other core
- * that can run them now. Bounded work per call. */
+ * that can run them now. Bounded work per call. It only saves time: a core
+ * that gets free looks in all queues itself, steal(). */
 static void push_waiting(uint32_t core)
 {
     struct kw_cpu *cpu = kw_cpu_ptr(core);
@@ -533,11 +534,20 @@ void kw_wait_prepare(kw_list_t *q, uint32_t timeout)
     kw_wait_prepare_abs(q, timeout != KW_FOREVER, cur_time() + timeout);
 }
 
+/* No switch can happen. KW_EISR also for a thread that was ended meanwhile: it goes when it unmasks, and got nothing. */
+KW_SLOW int undo_wait(kw_key_t key, kw_thread_t *cur)
+{
+    if (cur->state == KW_ST_BLOCKED)
+        kw_unblock(cur, KW_EISR);
+    kw_unlock(key);
+    return KW_EISR;
+}
+
 int kw_wait_commit(kw_key_t key)
 {
     kw_thread_t *cur = kw_current();
-    if (!KW_ARCH_KEY_UNMASKED(key) && cur->state == KW_ST_BLOCKED)
-        kw_unblock(cur, KW_EISR);   /* no switch can happen: undo the wait */
+    if (!KW_ARCH_KEY_UNMASKED(key))
+        return undo_wait(key, cur);
     kw_unlock(key);             /* the context switch happens here */
     return cur->wait_result;
 }
@@ -567,15 +577,36 @@ int kw_wait_finish(kw_key_t key, kw_spinlock_t *l, uint32_t *nwait)
     return r;
 }
 
+/* Take a thread off the queue on which it waits (t->waitq) without what it waits for. Whoever it held back or urged on
+ * learns it here and not when the thread runs next: that can be long after, or never. */
+KW_SLOW void leave_queue(kw_thread_t *t)
+{
+    kw_list_t *q = t->waitq;
+    kw_mutex_t *m = t->blocked_on;
+
+    kw_list_remove(&t->node);
+    t->waitq = NULL;
+    t->blocked_on = NULL;
+    if (m) {
+        kw_mutex_waiter_left(m);
+    } else if (t->wait_opt == KW_WAIT_WRITER) {
+        t->wait_opt = 0;
+        kw_rwlock_writer_left(KW_CONTAINER(q, kw_rwlock_t, wq));
+    }
+}
+
 void kw_unblock(kw_thread_t *t, int result)
 {
     if (t->waitq) {
-        kw_list_remove(&t->node);
-        t->waitq = NULL;
+        if (result != KW_OK) {
+            leave_queue(t);
+        } else {
+            kw_list_remove(&t->node);
+            t->waitq = NULL;
+            t->blocked_on = NULL;
+        }
     }
     timeout_cancel(&t->timeout);
-    if (result == KW_OK)                /* else it gives up a mutex: it tells the owner when it runs, or abort_locked() does */
-        t->blocked_on = NULL;
     t->wait_result = result;
     make_ready(t);
 }
@@ -595,8 +626,24 @@ static void thread_reap(kw_thread_t *t)
         kw_unblock(kw_waitq_first(&t->joinq), KW_OK);
 }
 
-#if KW_CFG_MODULES
+#define ABORT_LATER (KW_CFG_MODULES || KW_CFG_NUM_CORES > 1)
+#if ABORT_LATER
 static void abort_locked(kw_thread_t *t);
+
+/* `cur`, the thread that runs on this core, is dead or is to go. Its context is saved, so it is not inside a mutex call and
+ * its count is right. With a mutex in its hands or a cross-core call under way it stays until kw_mutex_unlock() or the end
+ * of the call. */
+KW_SLOW void end_if_due(kw_thread_t *cur)
+{
+    if (kw_smp_calling(cur)) {
+        if (cur->state == KW_ST_DEAD) {     /* an abort from another core met it on its way into the call: take it back */
+            cur->state = KW_ST_RUNNING;
+            cur->abort_req |= KW_ABORT_NO_CALL;
+        }
+    } else if (cur->abort_req && (!cur->mutexes || (cur->abort_req & KW_ABORT_NO_CALL))) {
+        abort_locked(cur);
+    }
+}
 #endif
 
 /* ---- context switch ---------------------------------------------------- */
@@ -618,11 +665,9 @@ KW_USED void *kw_sched_swap(void *sp)
     account(cpu, cur);
     if (cur->stack_base && cur->stack_base[0] != KW_STACK_MAGIC)
         kw_fatal_hook(1, cur);
-#if KW_CFG_MODULES
-    /* kw_thread_scan_range() has asked this thread to go. Here, with its context saved, it is not inside a mutex
-     * call, so its count is right. With a mutex in its hands it stays until kw_mutex_unlock(). */
-    if (cur->abort_req && !cur->mutexes)
-        abort_locked(cur);
+#if ABORT_LATER
+    if (cur->state == KW_ST_DEAD || cur->abort_req)
+        end_if_due(cur);
 #endif
 
     /* May the current thread keep this core? Not if it stopped running or
@@ -856,6 +901,20 @@ void kw_sched_unlock(void)
     kw_unlock(key);
 }
 
+/* A counter of ticks that only this core writes. Others read it under the kernel lock, in two halves: so the step that
+ * changes both takes it. */
+static void count_tick(kw_tick_t *n)
+{
+    if ((uint32_t)*n != 0xFFFFFFFFu) {
+        ++*n;
+    } else {
+        kw_key_t key = kw_lock();
+
+        ++*n;
+        kw_unlock(key);
+    }
+}
+
 /* Periodic tick, on every core that is running a thread. Written to stay
  * off the kernel lock: per-core counters are touched only by this core
  * (the scheduler cannot run on it while this handler does), and the lock is
@@ -883,10 +942,10 @@ void kw_tick_isr(void)
 #endif
 
     cur = kw_cpu_current(cpu);
-    cur->run_ticks++;
+    count_tick(&cur->run_ticks);
     if (cur == &cpu->idle)
         return;
-    cpu->busy_ticks++;
+    count_tick(&cpu->busy_ticks);
 #if KW_CFG_TIME_SLICE_TICKS > 0
     if (cur->slice_left)
         cur->slice_left--;
@@ -1184,16 +1243,21 @@ int kw_thread_set_priority(kw_thread_t *t, uint8_t prio)
 int kw_thread_suspend(kw_thread_t *t)
 {
     kw_key_t key;
+    int self = !t;
 
-    if (!t && kw_arch_in_isr())
+    if (self && kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
-    if (!t)
+    if (self)
         t = kw_current();
     if (t->state == KW_ST_DEAD || t->state == KW_THREAD_INACTIVE ||
         t->prio == KW_PRIO_IDLE) {
         kw_unlock(key);
         return KW_EINVAL;
+    }
+    if (self && kw_noblock(key)) {      /* it would run on, suspended by name only */
+        kw_unlock(key);
+        return KW_EISR;
     }
     t->suspend_req = 1;
     if (t->state == KW_ST_READY) {
@@ -1253,20 +1317,12 @@ int kw_thread_join(kw_thread_t *t, uint32_t timeout)
  * nothing changes. The caller of kw_thread_abort() does not end itself here: it must not come back. */
 static void abort_locked(kw_thread_t *t)
 {
-    kw_mutex_t *m;
-
     if (t->state == KW_ST_READY)
         ready_remove(t);
-    if (t->waitq) {
-        kw_list_remove(&t->node);
-        t->waitq = NULL;
-    }
     timeout_cancel(&t->timeout);
-    m = t->blocked_on;
-    t->blocked_on = NULL;
     t->state = KW_ST_DEAD;
-    if (m && m->owner)
-        kw_prio_update(m->owner);   /* it no longer lends its priority */
+    if (t->waitq)
+        leave_queue(t);
     if (t->cpu != KW_CPU_NONE)
         resched_core(t->cpu);       /* its core drops and reaps it */
     else
@@ -1281,14 +1337,22 @@ int kw_thread_abort(kw_thread_t *t)
     if (!t)
         return KW_EINVAL;
     key = kw_lock();
-    if (!kw_arch_in_isr() && t == kw_current()) {
+    if (!kw_noblock(key) && t == kw_current()) {
         kw_unlock(key);
         kw_thread_exit();
     }
     if (t->prio == KW_PRIO_IDLE || t->state == KW_THREAD_INACTIVE)
         r = KW_EINVAL;
-    else if (t->state != KW_ST_DEAD)
+    else if (kw_smp_calling(t)) {
+        t->abort_req |= KW_ABORT_NO_CALL;       /* kw_smp_call() yields when it is done */
+        t->suspend_req = 0;                     /* and it has to get there */
+        if (t->state == KW_ST_SUSPENDED)
+            make_ready(t);
+        if (t->cpu != KW_CPU_NONE)              /* or it is done just now and has not seen the request */
+            resched_core(t->cpu);
+    } else if (t->state != KW_ST_DEAD) {
         abort_locked(t);
+    }
     kw_unlock(key);
     return r;
 }
@@ -1308,7 +1372,7 @@ uint32_t kw_thread_scan_range(uintptr_t lo, uintptr_t hi, uint32_t flags)
             n++;
             if (!(flags & 1u) || t == kw_current())
                 continue;
-            t->abort_req = 1;
+            t->abort_req |= KW_ABORT_NO_MUTEX;
             if (t->cpu != KW_CPU_NONE)  /* it may be taking a mutex right now: its own core decides */
                 resched_core(t->cpu);
             else if (!t->mutexes)       /* else at the unlock of the last one */
@@ -1396,18 +1460,23 @@ void *kw_thread_get_data(const kw_thread_t *t) { return t->user_data; }
 int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity)
 {
     kw_key_t key;
+    int self = !t;
 
     affinity &= KW_CORE_MASK_ALL;
     if (!affinity)
         return KW_EINVAL;
-    if (!t && kw_arch_in_isr())
+    if (self && kw_arch_in_isr())
         return KW_EISR;
     key = kw_lock();
-    if (!t)
+    if (self)
         t = kw_current();
     if (t->prio == KW_PRIO_IDLE) {
         kw_unlock(key);
         return KW_EINVAL;
+    }
+    if (self && !(affinity & (1u << kw_arch_core_id())) && kw_noblock(key)) {
+        kw_unlock(key);         /* it would have to leave this core before the call returns */
+        return KW_EISR;
     }
     t->affinity = affinity;
     if (t->state == KW_ST_READY) {
@@ -1442,13 +1511,17 @@ void kw_copy_name(char *to, const char *name)
     to[i] = 0;
 }
 
+/* enum kw_thread_state. Kernel lock held. */
+static uint8_t state_of(const kw_thread_t *t)
+{
+    return t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n && !t->notify_wait ? KW_THREAD_SLEEPING : t->state;
+}
+
 static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
 {
     info->thread = t;
     kw_copy_name(info->name, t->name);
-    info->state = t->state;
-    if (t->state == KW_ST_BLOCKED && !t->waitq && !t->poll_n && !t->notify_wait)
-        info->state = KW_THREAD_SLEEPING;
+    info->state = state_of(t);
     info->prio = t->prio;
     info->base_prio = t->base_prio;
     info->cpu = t->cpu != KW_CPU_NONE ? t->cpu : t->last_cpu;
@@ -1464,12 +1537,15 @@ static void fill_info(const kw_thread_t *t, kw_thread_info_t *info)
 
 int kw_thread_state(const kw_thread_t *t)
 {
-    kw_thread_info_t info;
+    kw_key_t key;
+    int state;
+
     if (!t)
         return KW_THREAD_INACTIVE;
-    if (kw_thread_get_info(t, &info) != KW_OK)
-        return KW_THREAD_INACTIVE;
-    return info.state;
+    key = kw_lock();
+    state = state_of(t);
+    kw_unlock(key);
+    return state;
 }
 
 int kw_thread_get_info(const kw_thread_t *t, kw_thread_info_t *info)

@@ -4,6 +4,8 @@ kw_add_host_test(ipc SOURCES test_ipc.c ${KW_TEST_POOL})
 kw_add_host_test(sched SOURCES test_sched.c)
 # The defects of the wait and wake paths, the start order: one test each.
 kw_add_host_test(regress SOURCES test_regress.c)
+# What a wait leaves behind that ends without success: priorities, readers behind a writer, results.
+kw_add_host_test(waits SOURCES test_waits.c)
 
 # The same on one core without lock statistics: only then do kernel and tests have the spinlock, the interrupt lock and
 # kw_thread_self() in place (KW_LOCKS_IN_PLACE in kw/kw.h). test_sched.c counts locks and needs the statistics.

@@ -160,6 +160,14 @@ static void locked(void *arg)
 }
 #endif
 
+/* A thread that has run over the end of its stack before it faults. */
+static void overrun(void *arg)
+{
+    (void)arg;
+    svictim[0] = 0;
+    v_read(NULL);
+}
+
 #if LAST == 4
 /* CMSDK watchdog (Arm DDI 0479D, 4.5) at 0x40008000: its first time-out is the NMI of the core (AN385, table 5-1). */
 static void watchdog(void)
@@ -235,6 +243,9 @@ static void main_thread(void *arg)
 #if !KW_CFG_FPU
     check(v_nocp, KW_FAULT_USAGE, NOCP, 0, (uint32_t)(uintptr_t)fp_code, 1);
 #endif
+    /* The word at the end of the stack is gone: the switch away from the thread must not stop the system for it. */
+    MUST(kw_thread_create(&victim, "vic", overrun, NULL, svictim, sizeof(svictim), 3, KW_AFFINITY_ANY) == KW_OK);
+    MUST(kw_thread_join(&victim, 200) == KW_OK && kw_fault_count == seen && record.recoverable);
     others = 0;
     (void)kw_thread_sleep(3);
     MUST(others != 0);

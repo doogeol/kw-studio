@@ -132,6 +132,8 @@ void kw_irq_dispatch(uint32_t line)
 static void on_core(void *arg)
 {
     (void)arg;
+    if (KW_ARCH_KEY_UNMASKED(kw_arch_irq_save()))           /* a handler of a device could come in between */
+        finish(0xE015);
     (void)kw_atomic_or(&called, 1u << kw_arch_core_id());
 }
 
@@ -196,6 +198,8 @@ static void check_calls(void)
     key = kw_irq_lock();
     if (kw_sem_take(&sem, 5) != KW_EISR || kw_thread_sleep(5) != KW_EISR || kw_workq_flush(&wq, 5) != KW_EISR)
         finish(0xE00A);
+    if (kw_smp_call(0xFFFFFFFFu, on_core, NULL) != KW_EISR)
+        finish(0xE016);
     kw_irq_unlock(key);
 }
 

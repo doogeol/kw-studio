@@ -7,6 +7,15 @@
  * the interrupt, the target clears it when the function has returned. */
 #include "kw_internal.h"
 
+static int cannot_wait(void)
+{
+    kw_key_t key = kw_arch_irq_save();
+    int no = kw_noblock(key);
+
+    kw_arch_irq_restore(key);
+    return no;
+}
+
 #if KW_CFG_NUM_CORES > 1
 static kw_mutex_t call_mutex;           /* one cross-core call at a time */
 static void (*call_fn)(void *);
@@ -23,14 +32,22 @@ void kw_smp_init(void)
     kw_mutex_init(&call_mutex);
 }
 
-/* IPI interrupt entry, on the target core. */
+int kw_smp_calling(const kw_thread_t *t)
+{
+    return call_mutex.owner == t;
+}
+
+/* IPI interrupt entry, on the target core. Its priority is the least urgent one, so fn needs the mask here too. */
 void kw_ipi_isr(void)
 {
     uint32_t core = kw_arch_core_id();
+    kw_key_t key;
 
     if (kw_atomic_get_relaxed(&call_pending[core])) {
         kw_smp_mb();                    /* the flag was written after fn and arg */
+        key = kw_arch_irq_save();
         call_fn(call_arg);
+        kw_arch_irq_restore(key);
         kw_smp_mb();
         kw_arch_store(&call_pending[core], 0u);
     }
@@ -43,19 +60,15 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg)
     uint32_t self, c;
     int r;
 
-    if (!fn)
+    core_mask &= kw_cores_online();
+    if (!fn || !core_mask)
         return KW_EINVAL;
-    if (kw_arch_in_isr())
+    if (cannot_wait())                  /* with interrupts masked another core that waits for us would never answer */
         return KW_EISR;
     r = kw_mutex_lock(&call_mutex, KW_FOREVER);
     if (r != KW_OK)
         return r;
 
-    core_mask &= kw_cores_online();
-    if (!core_mask) {
-        (void)kw_mutex_unlock(&call_mutex);
-        return KW_EINVAL;
-    }
     call_fn = fn;
     call_arg = arg;
     kw_smp_mb();
@@ -80,7 +93,13 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg)
             kw_arch_irq_restore(kw_arch_irq_save());
             kw_arch_cpu_relax();
         }
-    return kw_mutex_unlock(&call_mutex);
+    r = kw_mutex_unlock(&call_mutex);
+    key = kw_arch_irq_save();
+    c = kw_current()->abort_req;
+    kw_arch_irq_restore(key);
+    if (c)
+        kw_thread_yield();              /* an abort has waited for this: kw_sched_swap() takes the thread out */
+    return r;
 }
 
 #else /* one core */
@@ -91,12 +110,10 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg)
 {
     kw_key_t key;
 
-    if (!fn)
+    if (!fn || !(core_mask & kw_cores_online()))
         return KW_EINVAL;
-    if (kw_arch_in_isr())
+    if (cannot_wait())
         return KW_EISR;
-    if (!(core_mask & kw_cores_online()))
-        return KW_EINVAL;
     key = kw_arch_irq_save();
     fn(arg);
     kw_arch_irq_restore(key);

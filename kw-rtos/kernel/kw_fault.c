@@ -35,13 +35,17 @@ int kw_fault_handle(kw_fault_info_t *f, int in_critical_section)
      * any kernel critical section: otherwise kernel state may be half
      * updated or a lock held. */
     f->recoverable = (uint8_t)(f->from_thread && t && t->stack_base &&
-                               !in_critical_section);
+                               !in_critical_section && !kw_smp_calling(t));
     kw_copy_name(f->name, t ? t->name : NULL);
     kw_last_fault = *f;
     kw_fault_count++;
     action = kw_fault_hook(f);
     if (action != KW_FAULT_KILL_THREAD || !f->recoverable)
         return KW_FAULT_HALT;
+    /* An overflow that has run over the magic word is dealt with: kw_sched_swap() must not stop the core for it when
+     * it takes the thread out. Written only if it is wrong: a stack guard makes it read-only, and then it is right. */
+    if (t->stack_base[0] != KW_STACK_MAGIC)
+        t->stack_base[0] = KW_STACK_MAGIC;
     kw_fault_end_thread(t);             /* recoverable: the thread is in no critical section, so the locks may be taken */
     return KW_FAULT_KILL_THREAD;
 }

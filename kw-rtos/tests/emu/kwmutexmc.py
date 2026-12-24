@@ -14,19 +14,20 @@ one core nobody else moves meanwhile.
 Checked in every state:
   owner     with somebody in the queue the mutex has an owner, which is alive and not in the queue itself
   exclusive nobody but the owner is between a successful lock and its unlock
-  urgent    with the kernel lock free the owner is at least as urgent as the first in the queue, and exactly that or its own
-            priority, whichever is higher, once no waiter that gave up is still on its way out; everybody else has its own
+  urgent    with the kernel lock free the owner has the priority of the first in the queue or its own, whichever is more
+            urgent, and everybody else has its own. So a waiter that gives up takes its boost along at once, whenever it runs
+  linked    with the kernel lock free the mutex is linked to its owner exactly while somebody is in the queue
   count     the number of mutexes a thread owns is right whenever its core could switch: a thread is ended by that number
-  answer    KW_EAGAIN and KW_EISR come only while another thread owns the mutex
   rest      with no call under way: nobody counted as a waiter, no boost, nothing linked
   ends      from every state there is a way to a state with all threads outside and the mutex free
+KW_EAGAIN and KW_EISR need no check: they are given under the object lock, after the look at the owner.
 
 Algorithms: "short", which the kernel has: lock takes a mutex without an owner, unlock looks whether it is linked to the boosts
 of its owner, which it is from the first waiter to the hand-over; "present", which looks at the number of waiters as well;
 "word", for several cores: compare-and-swap of the owner word, which has a bit for "somebody waits", and no object lock. The
 others have a defect each and must be found. Expected results: kwmutexmc.expect. Three threads never have more than three cores
-masked at once, so "cores 3" stands for more. By hand: "short --threads 4 --cores 4" has 2,748,979 states, all good, and needs
-1.7 GB."""
+masked at once, so "cores 3" stands for more. "short --threads 4 --cores 4" has millions of states and needs more than 1 GB: by
+hand only."""
 import argparse
 import os
 import sys
@@ -56,8 +57,9 @@ class Mutex:
     looks = False               # both calls look at the number of waiters, too: see "present"
     count_late = False          # defect: the number of owned mutexes changes behind the unmask
     no_boost = False            # defect: a waiter does not lend its priority
-    keeps_boost = False         # defect: a waiter that gives up leaves the boost
-    dead_boost = False          # defect: a waiter whose time has run out and that is ended before it runs leaves the boost
+    keeps_boost = False         # defect: a waiter that gives up leaves the boost, until it runs or for ever
+    dead_boost = False          # defect: a waiter that is ended leaves the boost
+    keeps_link = False          # defect: the mutex stays linked when the last waiter gives up
     forgets_link = False        # defect: unlock does not see that somebody waits
     leaves_open = False         # defect: the mutex is free between the owner and the waiter it wakes
 
@@ -145,31 +147,20 @@ class Mutex:
         if pc == 's3':
             if s.owner == 0:
                 return [(self.own(s, i), ('x0', 'own', 1))]
-            if op == TRY:
+            if op in (TRY, MASKED):                             # KW_EAGAIN, KW_EISR
                 return [(s, ('x0', OUT, 0))]
             s = s._replace(queue=s.queue | 1 << i, linked=1)
             return [(s if self.no_boost else self.update(s, s.owner - 1), ('s4', op, 0))]
         if pc == 's4':
             return [(s._replace(mlock=0), ('s5', op, 0))]
-        if op == MASKED:                                        # s5: no switch is possible, the wait is undone
-            if not s.owner:
-                raise Wrong('answer')
-            return [(s._replace(queue=s.queue & ~(1 << i), klock=0), ('w0', MASKED, 0))]
-        return [(s._replace(klock=0), (BLOCKED, op, 0))]
+        return [(s._replace(klock=0), (BLOCKED, op, 0))]        # s5
 
     def wake(self, s, i, thread):
-        """The end of mutex_lock_slow(), behind kw_wait_commit()"""
+        """The end of kw_wait_finish(), behind kw_wait_commit()"""
         pc, result, _ = thread
-        me = i + 1
         if pc == 'w0':
-            return [] if s.klock else [(s._replace(klock=me), ('w1', result, 0))]
-        if pc == 'w1':
-            if result == 'ok':
-                return [(s._replace(nwait=s.nwait - 1), ('kr', 'own', 1))]
-            return [] if s.mlock else [(s._replace(mlock=me), ('w2', result, 0))]
-        if s.owner and not self.keeps_boost:                    # w2
-            s = self.update(s, s.owner - 1)
-        return [(s, ('x0', OUT, 0))]
+            return [] if s.klock else [(s._replace(klock=i + 1), ('w1', result, 0))]
+        return [(s._replace(nwait=s.nwait - 1), ('kr', 'own', 1) if result == 'ok' else ('kr', OUT, 0))]     # w1
 
     def unlock(self, s, i, thread):
         """kw_mutex_unlock() and mutex_unlock_slow()"""
@@ -210,7 +201,7 @@ class Mutex:
 
     STEPS = {OUT: 'begin', 'own': 'begin', 'fr': 'leave', 'kr': 'end', 'late': 'late'}
     STEPS.update({k: 'lock' for k in ('f0', 'f1', 'f2')}, **{k: 'wait' for k in ('s0', 's1', 's2', 's3', 's4', 's5')},
-                 **{k: 'wake' for k in ('w0', 'w1', 'w2')}, **{k: 'end' for k in ('x0', 'x1')},
+                 **{k: 'wake' for k in ('w0', 'w1')}, **{k: 'end' for k in ('x0', 'x1')},
                  **{k: 'unlock' for k in ('u0', 'u1', 'u2', 'v0', 'v1', 'v2', 'v3')})
 
     # ---- everything that may happen next ------------------------------------------------------------------------------
@@ -224,22 +215,27 @@ class Mutex:
         if s.klock or sum(masked) >= cores:                     # the tick and kw_thread_scan_range() need a core and the lock
             return
         for i, (pc, op, _) in enumerate(s.threads):
+            if pc == BLOCKED and s.mlock:                       # both need the object lock, too
+                continue
             if pc == BLOCKED and op == TIMED:
-                yield self.gone(s._replace(queue=s.queue & ~(1 << i), threads=put(s.threads, i, ('w0', TIMED, 0))))
+                yield self.left(s, i, not self.keeps_boost)._replace(threads=put(s.threads, i, ('w0', TIMED, 0)))
             if pc != DEAD and not masked[i] and s.count[i] == 0:
                 yield self.ended(s, i, pc)
 
-    def gone(self, s):
-        return s
+    def left(self, s, i, drop):
+        """leave_queue() without the mutex, kw_mutex_waiter_left()"""
+        s = s._replace(queue=s.queue & ~(1 << i))
+        if not s.queue and not self.keeps_link:
+            s = s._replace(linked=0)
+        return self.update(s, s.owner - 1) if s.owner and drop else s
 
     def ended(self, s, i, pc):
         """abort_locked() and thread_reap()"""
-        s = s._replace(queue=s.queue & ~(1 << i), threads=put(s.threads, i, (DEAD, '', 0)))
+        if pc == BLOCKED:
+            s = self.left(s, i, not self.dead_boost)
         if pc in (BLOCKED, 'w0'):
             s = s._replace(nwait=s.nwait - 1)
-        if s.owner and (pc == BLOCKED or pc == 'w0' and not self.dead_boost):
-            s = self.update(s, s.owner - 1)
-        return s
+        return s._replace(threads=put(s.threads, i, (DEAD, '', 0)))
 
     # ---- the properties -----------------------------------------------------------------------------------------------
     def check(self, s):
@@ -253,11 +249,12 @@ class Mutex:
             if thread[0] != DEAD and not self.masked(thread) and s.count[i] != (s.owner == i + 1):
                 raise Wrong('count')
         if not s.klock:
-            leaving = any(t[0] == 'w0' and t[1] != 'ok' for t in s.threads)
             for i, thread in enumerate(s.threads):
                 want = min(i, first(s.queue)) if s.owner == i + 1 and s.queue else i
-                if thread[0] != DEAD and s.prio[i] != want and (s.prio[i] > want or not (leaving and s.owner == i + 1)):
+                if thread[0] != DEAD and s.prio[i] != want:
                     raise Wrong('urgent')
+            if s.linked != bool(s.queue):
+                raise Wrong('linked')
         if self.quiet(s) and (s.nwait or s.queue or s.linked or s.klock or s.mlock or s.bit or
                               any(p != i for i, p in enumerate(s.prio) if s.threads[i][0] != DEAD)):
             raise Wrong('rest')
@@ -292,6 +289,8 @@ class Word(Mutex):
         if pc == 's1':                                          # one compare-and-swap: take it, or set the bit
             if s.owner == 0:
                 return [(self.own(s, i), ('kr', 'own', 1))]
+            if op == MASKED:
+                return [(s, ('kr', OUT, 0))]
             return [(s if self.no_bit else s._replace(bit=1), ('s3', op, 0))]
         if pc == 's3':
             if s.owner == 0:
@@ -304,8 +303,6 @@ class Word(Mutex):
         pc, result, _ = thread
         if pc == 'w0':
             return [] if s.klock else [(s._replace(klock=i + 1), ('w1', result, 0))]
-        if result != 'ok' and s.owner:
-            s = self.update(s, s.owner - 1)
         return [(s, ('kr', 'own', 1) if result == 'ok' else ('kr', OUT, 0))]
 
     def unlock(self, s, i, thread):
@@ -340,6 +337,7 @@ ALGORITHMS = {
     # what must be found, on the way that the kernel goes
     'late-count': variant(Mutex, count_late=True), 'no-boost': variant(Mutex, no_boost=True),
     'keeps-boost': variant(Mutex, keeps_boost=True), 'dead-boost': variant(Mutex, dead_boost=True),
+    'keeps-link': variant(Mutex, keeps_link=True),
     'forgets-link': variant(Mutex, forgets_link=True), 'left-open': variant(Mutex, leaves_open=True),
     'word-no-bit': variant(Word, no_bit=True),
 }

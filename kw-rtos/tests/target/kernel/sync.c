@@ -3,10 +3,17 @@
  * reschedule requests keep the IPI handler of core 0 busy (run_checks.py ... line=<gap>).
  *
  * v_late: a handler ran to its end after a sync. Without the driver core the handler is the one here and sees more:
- * v_start: it started, v_end: it still ran. v_alone: it ran long after a disable without a sync. All must stay 0. */
+ * v_start: it started, v_end: it still ran. v_alone: it ran long after a disable without a sync. All must stay 0.
+ *
+ * With MOVES the thread goes to the interrupt core between the disable and the sync, faster than its request, which the
+ * runner holds back (ipi=<steps>): the sync then has to serve the request itself. */
 #include "test_image.h"
 
+#ifdef MOVES
+#define ROUNDS 300u
+#else
 #define ROUNDS 3000u
+#endif
 #define HANDLER_TURNS 40u
 
 KW_USED volatile uint32_t v_start, v_end, v_late, v_alone, rounds, served;
@@ -47,8 +54,12 @@ static void fk(void *arg)
 {
     (void)arg;
     for (;;) {
+#ifdef MOVES
+        kw_thread_yield();                      /* core 0 looks for threads without being asked */
+#else
         (void)kw_sem_take(&k, KW_FOREVER);
         woken++;
+#endif
     }
 }
 
@@ -66,6 +77,9 @@ static void fa(void *arg)
         (void)kw_sem_give(&k);                  /* an ordinary reschedule request for core 0 */
         spin(i % 31u);
         kw_arch_irq_disable(TEST_LINE);         /* what the driver core does before remove() */
+#ifdef MOVES
+        (void)kw_thread_migrate(NULL, 0);
+#endif
         kw_arch_irq_sync(TEST_LINE);
         gone = 1;                               /* remove(), then the memory of the driver goes */
         kw_arch_mb();
@@ -73,6 +87,9 @@ static void fa(void *arg)
         spin(300u);
         if (line_runs() != n)
             v_late++;
+#ifdef MOVES
+        (void)kw_thread_migrate(NULL, 1);
+#endif
         rounds++;
     }
     served = line_runs();

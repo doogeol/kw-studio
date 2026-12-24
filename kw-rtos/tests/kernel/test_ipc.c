@@ -402,6 +402,73 @@ static void test_heap(void)
     kw_heap_free(&heap, a);
 }
 
+/* ---- everybody who can go on is woken ---------------------------------- */
+static kw_msgq_t purge_q;
+static int purge_result;
+
+static void purge_sender(void *arg)
+{
+    uint32_t v = 2;
+
+    (void)arg;
+    purge_result = kw_msgq_send(&purge_q, &v, KW_FOREVER);
+    kw_sem_give(&done);
+}
+
+/* The item of a sender that waits when the queue is purged is not in the queue, and the sender hears so. */
+static void test_msgq_purge(void)
+{
+    static uint32_t buf[1];
+    uint32_t v = 1;
+    kw_thread_t *t;
+
+    kw_msgq_init(&purge_q, buf, sizeof(v), 1);
+    CHECK(kw_msgq_send(&purge_q, &v, KW_NO_WAIT) == KW_OK);
+    purge_result = 99;
+    t = spawn("purged", purge_sender, NULL, 5, KW_AFFINITY_ANY);
+    while (kw_thread_state(t) != KW_THREAD_BLOCKED)
+        kw_thread_sleep(1);
+    kw_msgq_purge(&purge_q);
+    wait_done(1);
+    CHECK(purge_result == KW_EAGAIN);
+    CHECK(kw_msgq_recv(&purge_q, &v, KW_NO_WAIT) == KW_EAGAIN);
+}
+
+static kw_heap_t wake_heap;
+static uint32_t wake_got;
+
+static void wake_waiter(void *arg)
+{
+    if (kw_heap_alloc(&wake_heap, 64, 5000))
+        (void)__atomic_add_fetch(&wake_got, 1, __ATOMIC_SEQ_CST);
+    (void)arg;
+    kw_sem_give(&done);
+}
+
+/* One block that is given back has room for two waiters: both get theirs. */
+static void test_heap_wakes_all(void)
+{
+    static _Alignas(8) uint8_t mem[2048 + KW_HEAP_OVERHEAD];
+    kw_thread_t *t[2];
+    void *big;
+    int i;
+
+    CHECK(kw_heap_init(&wake_heap, mem, sizeof(mem)) == KW_OK);
+    big = kw_heap_alloc(&wake_heap, 512, KW_NO_WAIT);
+    CHECK(big != NULL);
+    while (kw_heap_alloc(&wake_heap, 32, KW_NO_WAIT)) { }
+    for (i = 0; i < 2; i++) {
+        t[i] = spawn("wake", wake_waiter, NULL, 5, KW_AFFINITY_ANY);
+        while (kw_thread_state(t[i]) == KW_THREAD_READY || kw_thread_state(t[i]) == KW_THREAD_RUNNING)
+            kw_thread_sleep(1);
+    }
+    CHECK(wake_got == 0);
+    kw_heap_free(&wake_heap, big);
+    kw_thread_sleep(20);
+    CHECK(__atomic_load_n(&wake_got, __ATOMIC_SEQ_CST) == 2);
+    wait_done(2);
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_condvar)
     KW_TEST(test_queue_stack)
@@ -409,4 +476,6 @@ KW_TESTS_BEGIN
     KW_TEST(test_mailbox)
     KW_TEST(test_poll)
     KW_TEST(test_heap)
+    KW_TEST(test_msgq_purge)
+    KW_TEST(test_heap_wakes_all)
 KW_TESTS_END

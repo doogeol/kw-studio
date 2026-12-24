@@ -26,6 +26,8 @@ ARM_CC = 'arm-none-eabi-gcc'
 FLAGS = '-mthumb -Os -std=c11 -ffreestanding -ffunction-sections -Wall -Wextra -Werror -Wundef'.split()
 SYSTEM, MODEL = 0xE000E000, 0x40100000                                          # the system control space and its stand-in
 CCR, CCSIDR, CSSELR, DCISW, DCCMVAC, DCCSW = 0xD14, 0xD80, 0xD84, 0xF60, 0xF68, 0xF6C
+ICIALLU, ICIMVAU, DCIMVAC, DCCMVAU = 0xF50, 0xF58, 0xF5C, 0xF64
+IC, DC = 1 << 17, 1 << 16                                                       # in CCR
 RAM, SP = 0x20000000, 0x20001000
 
 # The registers are ordinary words elsewhere. kw_internal.h and the options are those of an M7, which this compiler run is not.
@@ -34,7 +36,7 @@ WRAPPER = '''#include <stdint.h>
 #define KW_INTERNAL_H
 #define KW_CFG_ARM_CACHE 1
 #define KW_CFG_ARM_DCACHE 1
-#define KW_CFG_ARM_ICACHE 0
+#define KW_CFG_ARM_ICACHE 1
 #define KW_CFG_NUM_CORES 1
 #include "kw_arm_scs.h"
 #undef KW_SCS
@@ -55,11 +57,13 @@ class Cache:
     def __init__(self, machine, size):
         self.sets, self.selected, self.on = size // 128, None, False
         self.dirty = {(s, w) for s in range(self.sets) for w in range(4)}
-        self.log = []
+        self.log, self.ccr, self.code_stale = [], 0, True
         machine.map_mmio(MODEL, 0x1000, self.read, self.write)
 
     def read(self, addr, size, core):
         at = addr - MODEL
+        if at == CCR:
+            return self.ccr
         if at == CCSIDR:
             assert self.selected == 0, 'CCSIDR was read before CSSELR has selected the data cache'
             return (self.sets - 1) << 13 | 3 << 3 | 1                           # line size 1: 8 words
@@ -75,11 +79,16 @@ class Cache:
             self.log.append((at, line))
             assert not (at == DCISW and self.on), 'changed lines are thrown away'
             self.dirty.discard(line)
-        elif at == DCCMVAC:
+        elif at in (DCCMVAC, DCIMVAC, DCCMVAU, ICIMVAU):
             self.log.append((at, value))
+        elif at == ICIALLU:
+            self.code_stale = False
         elif at == CCR:
-            assert not self.dirty, 'the cache is switched on with random contents'
-            self.on = bool(value >> 16 & 1)
+            assert not value & DC or not self.dirty, 'the data cache is switched on with random contents'
+            assert not value & IC or not self.code_stale, 'the instruction cache is switched on with random contents'
+            self.ccr, self.on = value, bool(value & DC)
+        else:
+            raise AssertionError(f'write of {value:#x} to the unknown register {at:#x}')
 
 
 def compile_source(out, name, text, *flags):
@@ -118,12 +127,20 @@ def model(out, source):
                 problems.append(f'{size} bytes: {len(cache.dirty)} changed lines are left after {len(cache.log)} operations')
             m, cache = fresh()
             call(m, 'kw_arm_cache_init')
-            if not cache.on or len(cache.log) != cache.sets * 4 or {at for at, _ in cache.log} != {DCISW}:
-                problems.append(f'{size} bytes: start: on {cache.on}, {len(cache.log)} operations')
+            if cache.ccr != IC | DC or len(cache.log) != cache.sets * 4 or {at for at, _ in cache.log} != {DCISW}:
+                problems.append(f'{size} bytes: start: CCR {cache.ccr:#x}, {len(cache.log)} operations')
             m, cache = fresh()
             call(m, 'kw_arch_dcache_clean', RAM + 40, 32)
             if cache.log != [(DCCMVAC, RAM + 32), (DCCMVAC, RAM + 64)]:
                 problems.append(f'clean of a range: {cache.log}')
+            m, cache = fresh()
+            call(m, 'kw_arch_dcache_invalidate', RAM + 64, 64)
+            if cache.log != [(DCIMVAC, RAM + 64), (DCIMVAC, RAM + 96)]:
+                problems.append(f'invalidate of a range: {cache.log}')
+            m, cache = fresh()
+            call(m, 'kw_arch_code_sync', RAM + 2, 40)       # memory first, then the instruction cache reads it again
+            if cache.log != [(DCCMVAU, RAM), (DCCMVAU, RAM + 32), (ICIMVAU, RAM), (ICIMVAU, RAM + 32)]:
+                problems.append(f'new code: {cache.log}')
         except AssertionError as e:
             problems.append(f'{size} bytes: {e}')
     return problems
@@ -153,7 +170,11 @@ def main():
             good = f.read()
         problems = model(out, source)
         for old, new in (('(w << 30)', '(w << 29)'), ('s < sets', 's + 1u < sets'), ('w < ways', 'w + 2u < ways'),
-                         ('every_line(&SCB_DCCSW)', 'every_line(&SCB_DCISW)')):
+                         ('every_line(&SCB_DCCSW)', 'every_line(&SCB_DCISW)'),
+                         ('by_line(&SCB_DCIMVAC,', 'by_line(&SCB_DCCMVAC,'),
+                         ('    by_line(&SCB_DCCMVAU, r->addr, r->len);', ''),
+                         ('    by_line(&SCB_ICIMVAU, r->addr, r->len);', ''),
+                         ('SCB_ICIALLU = 0;', ''), ('SCB_CCR |= 1u << 17;', ''), ('SCB_CCR |= 1u << 16;', '')):
             bad = os.path.join(out, 'defect.c')
             with open(bad, 'w', encoding='utf-8') as f:
                 f.write(good.replace(old, new))

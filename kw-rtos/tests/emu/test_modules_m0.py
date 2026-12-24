@@ -42,7 +42,8 @@ from kwemu import EmuError, Machine, bootstub, devices                          
 CC = 'arm-none-eabi-gcc'
 KINDS = {'cortex-m0': 'KW_CPU_KIND_CM0', 'cortex-m3': 'KW_CPU_KIND_CM3'}
 WARN = '-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wundef'.split()
-OPTIONS = ('KW_CFG_MODULES=1 KW_CFG_SHELL=0 KW_CFG_FS=0 KW_CFG_WORKQ=0 KW_CFG_DRIVER_MODEL=0 KW_CFG_DRIVER_MODULES=0').split()
+OPTIONS = ('KW_CFG_MODULES=1 KW_CFG_SHELL=0 KW_CFG_FS=0 KW_CFG_WORKQ=0 KW_CFG_DRIVER_MODEL=0 KW_CFG_DRIVER_MODULES=0 '
+           'KW_CFG_LOCK_STATS=1').split()              # fw.c defines the locks: not in place
 ONE_CORE = ('-DKW_CFG_NUM_CORES=1',)
 LOADER = ('subsys/module/kw_module.c', 'subsys/module/kw_export.c', 'lib/utils/kw_crc.c')
 LIBGCC = ('lib/libgcc/kw_libgcc.c', 'lib/libgcc/kw_libgcc64.c', 'lib/libgcc/kw_libgcc64s.c')      # their export lines

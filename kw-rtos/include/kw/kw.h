@@ -105,7 +105,7 @@ typedef struct kw_thread {
     uint64_t run_cycles;         /* CPU time, in port cycle units */
     uint32_t notify_bits;        /* pending direct notifications */
     uint8_t sched_lock;          /* kw_sched_lock() nesting */
-    uint8_t abort_req;           /* kw_thread_scan_range() asks it to end as soon as it owns no mutex */
+    uint8_t abort_req;           /* it is to end as soon as it can: KW_ABORT_* in the kernel */
     uint16_t mutexes;            /* mutexes it owns, contended or not */
     void *user_data;             /* kw_thread_set_data() */
     void *poll_ev;               /* events registered by kw_poll() */
@@ -114,7 +114,7 @@ typedef struct kw_thread {
     kw_node_t all_node;          /* link in the list of all threads */
     uint32_t switches;           /* times scheduled in */
     uint32_t migrations;         /* times resumed on a different core */
-    uint32_t run_ticks;          /* ticks observed running (coarse CPU time) */
+    kw_tick_t run_ticks;         /* ticks observed running (coarse CPU time) */
 } kw_thread_t;
 
 /* Thread states as reported by kw_thread_state() / kw_thread_get_info(). */
@@ -221,8 +221,10 @@ int kw_core_get_info(uint32_t core, kw_core_info_t *info);
  * interrupts masked (interrupt context on the other cores), and return when
  * all of them are done. Cores that are not online are left out. fn must be
  * short and may use only what an interrupt handler may. One call at a time:
- * a second caller waits. KW_OK; KW_EINVAL without fn or when no core of
- * core_mask is online; KW_EISR. Thread context, interrupts enabled. */
+ * a second caller waits. A caller that is aborted meanwhile ends when the
+ * call is complete, so arg may point into its stack. KW_OK; KW_EINVAL without
+ * fn or when no core of core_mask is online; KW_EISR. Thread context,
+ * interrupts enabled. */
 int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg);
 /* Fatal error hook. The weak default stops the calling core with interrupts
  * masked; an application may define its own, for a report and a reset. code:
@@ -245,9 +247,12 @@ void kw_fatal_hook(int code, kw_thread_t *thread);
 /* ---- threads ----------------------------------------------------------- */
 /* Create a thread that runs entry(arg) and ends when that returns. It is ready
  * at once. name: kept as a pointer, may be NULL. stack: word-aligned buffer of
- * stack_size bytes, at least 128. prio: 0 = highest. affinity: bit mask of
- * allowed cores, or KW_AFFINITY_ANY. KW_OK or KW_EINVAL. Any context; the time
- * it takes grows with the stack, which is filled with a pattern. */
+ * stack_size bytes, at least 4 * KW_ARCH_STACK_MIN_WORDS (kw/kw_arch.h): 128 on
+ * a Cortex-M without FPU, 288 with FPU, 320 with FPU and stack guard, 256 on
+ * RISC-V. That is room for the saved registers and hardly more. prio: 0 =
+ * highest. affinity: bit mask of allowed cores, or KW_AFFINITY_ANY. KW_OK or
+ * KW_EINVAL. Any context; the time it takes grows with the stack, which is
+ * filled with a pattern. */
 int kw_thread_create(kw_thread_t *t, const char *name, void (*entry)(void *),
                      void *arg, void *stack, uint32_t stack_size, uint8_t prio,
                      uint32_t affinity);
@@ -267,9 +272,10 @@ KW_THIN_UP kw_thread_t *kw_thread_self(void) { return kw_cur_up; }      /* one a
 /* Let the other ready threads of the same priority run first. Thread context;
  * no effect in an interrupt handler. */
 void kw_thread_yield(void);
-/* Block the caller for `ticks` ticks (0: only yield), or until the tick
- * `deadline` (in the past: return at once). KW_OK, also when
- * kw_thread_wakeup() ended it early, or KW_EISR. Thread context. */
+/* Block the caller for `ticks` ticks (0: only yield; KW_FOREVER, the largest
+ * number: until kw_thread_wakeup()), or until the tick `deadline` (in the past:
+ * return at once). KW_OK, also when kw_thread_wakeup() ended it early, or
+ * KW_EISR. Thread context. */
 int kw_thread_sleep(uint32_t ticks);
 int kw_thread_sleep_until(kw_tick_t deadline);
 /* End the calling thread. It must not hold a mutex that others wait for
@@ -281,18 +287,21 @@ void kw_thread_exit(void);
 int kw_thread_set_priority(kw_thread_t *t, uint8_t prio);
 /* Stop a thread from running until kw_thread_resume(). t == NULL: the
  * caller (thread context). A blocked thread keeps waiting and is parked when it
- * wakes up. Do not suspend a thread that holds a mutex. KW_OK, KW_EINVAL for a
- * thread that has ended, KW_EISR for the caller of an interrupt handler. Any
- * context for other threads. */
+ * wakes up. Do not suspend a thread that holds a mutex or is inside
+ * kw_smp_call(): others wait until it goes on. KW_OK, KW_EINVAL for a thread
+ * that has ended, KW_EISR for NULL in an interrupt handler or with interrupts
+ * masked. Any context for other threads. */
 int kw_thread_suspend(kw_thread_t *t);
 /* Undo kw_thread_suspend(); no effect on a thread that is not suspended. KW_OK
  * or KW_EINVAL. Any context. */
 int kw_thread_resume(kw_thread_t *t);
 /* Terminate another thread (or the caller), whatever it does: a wait it is in,
  * or about to begin, ends with it. Mutexes it holds are NOT released. A thread
- * on another core still runs for a moment: follow with kw_thread_join() before
- * reusing its stack. KW_OK, also if it had ended before; KW_EINVAL. Any
- * context. */
+ * on another core, one that has interrupts masked and one inside kw_smp_call()
+ * still run for a moment: follow with kw_thread_join() before reusing the stack.
+ * The caller itself does not come back, unless it has interrupts masked: then
+ * it ends when it unmasks them. KW_OK, also if it had ended before; KW_EINVAL.
+ * Any context. */
 int kw_thread_abort(kw_thread_t *t);
 /* End a kw_thread_sleep() early; no effect on a thread that does not sleep.
  * KW_OK or KW_EINVAL. Any context. */
@@ -319,8 +328,8 @@ int kw_thread_join(kw_thread_t *t, uint32_t timeout);
  * immediately: a thread running on a core that is no longer allowed is moved
  * off it. When a thread changes its own affinity (t == NULL), the call returns
  * on an allowed core. KW_OK, KW_EINVAL if no core of this chip is allowed,
- * KW_EISR for the caller of an interrupt handler. Any context for other
- * threads. */
+ * KW_EISR for NULL in an interrupt handler, or with interrupts masked where the
+ * caller would have to move. Any context for other threads. */
 int kw_thread_set_affinity(kw_thread_t *t, uint32_t affinity);
 /* The cores a thread may run on; 0 for NULL. Any context. */
 uint32_t kw_thread_get_affinity(const kw_thread_t *t);

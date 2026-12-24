@@ -4,8 +4,7 @@
 #include "kw_internal.h"
 
 /* The calls that a program makes most often are in two parts: what is done at once under the object's own lock, and the rest in a
- * function of its own. So the first part needs few registers and saves none for the second one. */
-#define KW_SLOW static __attribute__((noinline))
+ * function of its own (KW_SLOW). So the first part needs few registers and saves none for the second one. */
 
 /* ---- semaphore --------------------------------------------------------- */
 void kw_sem_init(kw_sem_t *s, uint32_t initial, uint32_t max)
@@ -150,7 +149,6 @@ KW_SLOW int mutex_lock_slow(kw_mutex_t *m, uint32_t timeout)
 {
     kw_key_t key = kw_lock();
     kw_thread_t *cur = kw_current();
-    int r;
 
     kw_slow_enter(&m->lock, &m->nwait);
     if (!m->owner) {                    /* released in the meantime */
@@ -159,24 +157,32 @@ KW_SLOW int mutex_lock_slow(kw_mutex_t *m, uint32_t timeout)
         kw_unlock(key);
         return KW_OK;
     }
-    kw_wait_prepare(&m->waitq, timeout);
-    cur->blocked_on = m;
-    mutex_link(m, m->owner);
-    kw_prio_update(m->owner);           /* priority inheritance */
-    r = kw_wait_block(&key, &m->lock, &m->nwait);
-    if (r != KW_OK) {
-        /* Gave up: the owner may no longer need the boosted priority. In the
-         * hold that ends the wait: afterwards the mutex may be gone. */
-        kw_raw_lock(&m->lock);
-        cur->blocked_on = NULL;
-        if (m->owner)
-            kw_prio_update(m->owner);
+    if (kw_noblock(key)) {
         kw_slow_leave(&m->lock, &m->nwait);
-    } else {
-        kw_nwait_dec(&m->nwait);
+        kw_unlock(key);
+        return KW_EISR;
     }
-    kw_unlock(key);
-    return r;
+    kw_wait_prepare(&m->waitq, timeout);
+    if (cur->waitq) {                   /* else it has been ended meanwhile and does not come back */
+        cur->blocked_on = m;
+        mutex_link(m, m->owner);
+        kw_prio_update(m->owner);       /* priority inheritance */
+    }
+    return kw_wait_finish(key, &m->lock, &m->nwait);
+}
+
+void kw_mutex_waiter_left(kw_mutex_t *m)
+{
+    kw_thread_t *owner;
+
+    kw_raw_lock(&m->lock);
+    owner = m->owner;
+    if (owner) {
+        if (kw_list_empty(&m->waitq))   /* else kw_thread_exit() would believe that somebody waits */
+            mutex_unlink(m, owner);
+        kw_prio_update(owner);
+    }
+    kw_raw_unlock(&m->lock);
 }
 
 /* Neither call looks at nwait: a mutex on whose queue somebody waits is never free, because it is handed over
@@ -315,6 +321,14 @@ static void rw_admit_readers(kw_rwlock_t *l)
     }
 }
 
+void kw_rwlock_writer_left(kw_rwlock_t *l)
+{
+    kw_raw_lock(&l->lock);
+    if (!l->writer && kw_list_empty(&l->wq))
+        rw_admit_readers(l);            /* they had queued behind it */
+    kw_raw_unlock(&l->lock);
+}
+
 int kw_rwlock_read_lock(kw_rwlock_t *l, uint32_t timeout)
 {
     kw_key_t key;
@@ -344,10 +358,10 @@ int kw_rwlock_read_lock(kw_rwlock_t *l, uint32_t timeout)
         kw_unlock(key);
         return KW_OK;
     }
-    if (timeout == KW_NO_WAIT) {
+    if (timeout == KW_NO_WAIT || kw_noblock(key)) {
         kw_slow_leave(&l->lock, &l->nwait);
         kw_unlock(key);
-        return KW_EAGAIN;
+        return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
     }
     kw_wait_prepare(&l->rq, timeout);
     return kw_wait_finish(key, &l->lock, &l->nwait);    /* the releaser counted us in */
@@ -356,6 +370,7 @@ int kw_rwlock_read_lock(kw_rwlock_t *l, uint32_t timeout)
 int kw_rwlock_write_lock(kw_rwlock_t *l, uint32_t timeout)
 {
     kw_key_t key;
+    kw_thread_t *cur;
     uint32_t skey;
     int r;
 
@@ -383,24 +398,17 @@ int kw_rwlock_write_lock(kw_rwlock_t *l, uint32_t timeout)
         kw_unlock(key);
         return KW_OK;
     }
-    if (timeout == KW_NO_WAIT) {
+    if (timeout == KW_NO_WAIT || kw_noblock(key)) {
         kw_slow_leave(&l->lock, &l->nwait);
         kw_unlock(key);
-        return KW_EAGAIN;
+        return timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
     }
+    cur = kw_current();
     kw_wait_prepare(&l->wq, timeout);
-    r = kw_wait_block(&key, &l->lock, &l->nwait);   /* on success we are the writer */
-    if (r != KW_OK) {
-        /* We gave up. Readers that queued behind us may enter now. In the
-         * hold that ends the wait: afterwards the lock may be gone. */
-        kw_raw_lock(&l->lock);
-        if (!l->writer && kw_list_empty(&l->wq))
-            rw_admit_readers(l);
-        kw_slow_leave(&l->lock, &l->nwait);
-    } else {
-        kw_nwait_dec(&l->nwait);
-    }
-    kw_unlock(key);
+    if (cur->waitq)                     /* else it has been ended meanwhile and does not come back */
+        cur->wait_opt = KW_WAIT_WRITER;
+    r = kw_wait_finish(key, &l->lock, &l->nwait);       /* KW_OK: we are the writer */
+    cur->wait_opt = 0;                  /* before this thread waits for anything else */
     return r;
 }
 
@@ -626,7 +634,7 @@ int kw_evt_wait(kw_evt_t *e, uint32_t bits, uint8_t opt, uint32_t timeout,
     }
     cur = kw_current();
     cur->wait_bits = bits;
-    cur->wait_opt = opt;
+    cur->wait_opt = (uint8_t)(opt & (KW_EVT_ALL | KW_EVT_CLEAR));    /* the kernel uses other bits: KW_WAIT_WRITER */
     kw_wait_prepare(&e->waitq, timeout);
     r = kw_wait_finish(key, &e->lock, &e->nwait);
     if (r == KW_OK && out)

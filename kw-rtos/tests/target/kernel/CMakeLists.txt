@@ -164,6 +164,9 @@ kern_test(kern_bootstub test_bootstub.py kern_info)
 # A chip without such a stage: the image asks every core it is built for, whatever lies in RAM.
 kern_image(kern_no_boot start.c 2 PIN KW_CFG_BOOT=0)
 kern_test(kern_no_boot run_checks.py kern_no_boot start=direct block=crc:0 expect=steps:13,has_info:0,cores:2,mask:3,online:3)
+# More cores than the devicetree has: where their gates would be is RAM of the image, which they must not even read.
+kern_test(kern_no_boot_larger_chip run_checks.py kern_no_boot start=direct cores=4 block=crc:0
+          expect=steps:13,has_info:0,cores:2,mask:3,online:3)
 # A board without a clock hook runs at the rate it is built for or not at all.
 kern_test(kern_info_clock run_checks.py kern_info block=flags:0x20,clk_hz:6000000 expect=steps:13,ready:1,mask:3)
 kern_test(kern_info_clock_wrong run_checks.py kern_info block=flags:0x20,clk_hz:8000000 exit=0xF006 expect=steps:0)
@@ -210,6 +213,11 @@ foreach(gap 300 350 400 600)                             # 300: the interrupt co
   kern_test(kern_sync_own_${gap} run_checks.py kern_sync_own seed=${gap} line=${gap}
             expect=v_start:0,v_end:0,v_late:0,v_alone:0,rounds:3000,served:+)
 endforeach()
+# The thread moves to the interrupt core before its request arrives there.
+kern_image(kern_sync_move sync.c 2 CONFIG KW_CFG_ARM_SYSTICK=0 KW_CFG_DRIVER_MODEL=0)
+kern_defines(kern_sync_move MOVES)
+kern_test(kern_sync_move run_checks.py kern_sync_move ipi=1500 line=300
+          expect=v_start:0,v_end:0,v_late:0,v_alone:0,rounds:300,served:+)
 # A blocking call while the inter-processor interrupt of another core is still on its way.
 foreach(backend ${backends})
   kern_image(kern_ipi_${backend} ipi.c 2 CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_${backend})

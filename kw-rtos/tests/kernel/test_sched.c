@@ -795,6 +795,212 @@ static void test_tickless(void)
 }
 #endif
 
+/* ---- priority, affinity and turn of a thread that does not run --------- */
+#define AT(x)     __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
+#define TO(x, v)  __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)
+static uint32_t held, ran, first;
+
+static void churn_owner(void *arg)
+{
+    (void)arg;
+    (void)kw_mutex_lock(&churn_mtx, KW_FOREVER);
+    TO(held, 1);
+    (void)kw_sem_take(&churn_sem, KW_FOREVER);
+    (void)kw_mutex_unlock(&churn_mtx);
+}
+
+static void churn_locker(void *arg)
+{
+    (void)arg;
+    if (kw_mutex_lock(&churn_mtx, KW_FOREVER) == KW_OK)
+        (void)kw_mutex_unlock(&churn_mtx);
+}
+
+/* A new priority of the application does not take away the one inherited from a waiter. */
+static void test_set_priority_boosted(void)
+{
+    kw_thread_t *o, *w;
+
+    held = 0;
+    kw_mutex_init(&churn_mtx);
+    kw_sem_init(&churn_sem, 0, 0);
+    o = start(churn_owner, NULL, 20, KW_AFFINITY_ANY);
+    while (!AT(held))
+        kw_thread_sleep(1);
+    w = start(churn_locker, NULL, 2, KW_AFFINITY_ANY);
+    while (kw_thread_state(w) != KW_THREAD_BLOCKED)
+        kw_thread_sleep(1);
+    CHECK(kw_thread_set_priority(o, 15) == KW_OK);
+    CHECK(o->prio == 2 && o->base_prio == 15);
+    CHECK(kw_thread_set_priority(w, 17) == KW_OK);
+    CHECK(o->prio == 15);                   /* the waiter is less urgent now, and the new base counts */
+    kw_sem_give(&churn_sem);
+    join_all();
+}
+
+static void first_taker(void *arg)
+{
+    if (kw_sem_take(&churn_sem, KW_FOREVER) == KW_OK && !__atomic_fetch_add(&ran, 1, __ATOMIC_SEQ_CST))
+        TO(first, (uint32_t)(uintptr_t)arg);
+}
+
+/* A waiter moves in the queue when its priority changes, in both directions. */
+static void test_set_priority_waiting(void)
+{
+    kw_thread_t *t[3];
+    uint32_t i;
+
+    ran = first = 0;
+    kw_sem_init(&churn_sem, 0, 0);
+    for (i = 0; i < 3; i++) {
+        t[i] = start(first_taker, (void *)(uintptr_t)(i + 1u), (uint8_t)(12 + i), KW_AFFINITY_ANY);
+        while (kw_thread_state(t[i]) != KW_THREAD_BLOCKED)
+            kw_thread_sleep(1);
+    }
+    CHECK(kw_thread_set_priority(t[2], 4) == KW_OK);        /* 3 1 2 */
+    CHECK(kw_thread_set_priority(t[0], 16) == KW_OK);       /* 3 2 1 */
+    CHECK(kw_waitq_first(&churn_sem.waitq) == t[2] && churn_sem.waitq.prev == &t[0]->node);
+    kw_sem_give(&churn_sem);
+    while (!AT(first))
+        kw_thread_sleep(1);
+    CHECK(first == 3);
+    kw_sem_give(&churn_sem);
+    kw_sem_give(&churn_sem);
+    join_all();
+}
+
+static void hold_core(void *arg)
+{
+    (void)arg;
+    TO(held, 1);
+    while (!stop)
+        (void)kw_tick_get();                /* on the host a thread can be preempted only in a call */
+}
+
+static void mark(void *arg) { TO(*(uint32_t *)arg, 1); }
+
+/* A ready thread behind a busy core runs as soon as it may use a free one. */
+static void test_affinity_ready(void)
+{
+    kw_thread_t *t;
+
+    if (NC < 3)
+        return;
+    stop = 0;
+    held = ran = 0;
+    (void)kw_thread_set_affinity(NULL, KW_CORE(0));
+    start(hold_core, NULL, 5, KW_CORE(1));
+    while (!AT(held))
+        kw_thread_sleep(1);
+    t = start(mark, &ran, 9, KW_CORE(1));
+    kw_thread_sleep(5);
+    CHECK(!AT(ran) && kw_thread_state(t) == KW_THREAD_READY);
+    CHECK(kw_thread_set_affinity(t, KW_CORE(2)) == KW_OK);
+    CHECK(kw_thread_join(t, 20000) == KW_OK);
+    CHECK(AT(ran) == 1);
+    stop = 1;
+    join_all();
+    (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
+}
+
+static void take_once(void *arg) { (void)arg; (void)kw_sem_take(&churn_sem, KW_FOREVER); }
+
+/* A thread that is preempted goes on before an equal one that waits: its time slice is not over. A tick that ends the slice
+ * just then is no defect, hence more than one try. */
+static void test_preempted_keeps_turn(void)
+{
+    uint32_t i, kept = 0;
+
+    (void)kw_thread_set_affinity(NULL, KW_CORE(0));
+    for (i = 0; i < 8; i++) {
+        kw_thread_t *u;
+
+        ran = 0;
+        kw_sem_init(&churn_sem, 0, 0);
+        u = start(take_once, NULL, 3, KW_CORE(0));
+        kw_thread_sleep(2);                 /* a new slice for the runner */
+        start(mark, &ran, 10, KW_CORE(0));
+        kw_sem_give(&churn_sem);            /* u preempts the runner and ends */
+        kept += kw_thread_state(u) == KW_ST_DEAD && !AT(ran);
+        join_all();
+    }
+    CHECK(kept >= 4);
+    (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
+}
+
+#if KW_CFG_TIME_SLICE_TICKS > 0
+/* One thread more than cores: also the one that is alone on its core gives way at the end of its slice. */
+static void test_slice_across_cores(void)
+{
+    kw_thread_t *t[17];
+    uint32_t i, before[17];
+
+    if (NC < 2 || NC > 16)
+        return;
+    stop = 0;
+    for (i = 0; i <= NC; i++)
+        t[i] = start(hold_core, NULL, 18, KW_AFFINITY_ANY);
+    kw_thread_sleep(5);
+    for (i = 0; i <= NC; i++)
+        before[i] = AT(t[i]->switches);
+    kw_thread_sleep(40u * (NC + 1u) * KW_CFG_TIME_SLICE_TICKS / 4u);
+    for (i = 0; i <= NC; i++)
+        CHECK(AT(t[i]->switches) - before[i] >= 4u);
+    stop = 1;
+    join_all();
+}
+#endif
+
+/* ---- introspection ----------------------------------------------------- */
+/* The tick counters do not wrap at 32 bits, neither that of a thread nor the busy time of a core. */
+static void test_tick_counters(void)
+{
+    kw_thread_info_t info;
+    kw_thread_t *t;
+    kw_tick_t busy;
+    uint32_t core = NC - 1u, key;
+
+    stop = 0;
+    held = 0;
+    (void)kw_thread_set_affinity(NULL, KW_CORE(0));
+    t = start(hold_core, NULL, 18, KW_CORE(core));
+    while (!AT(held))
+        kw_thread_sleep(1);
+    key = (uint32_t)kw_lock();
+    busy = kw_cpus[core].busy_ticks;
+    t->run_ticks = kw_cpus[core].busy_ticks = 0xFFFFFFFEu;
+    kw_unlock((kw_key_t)key);
+    kw_thread_sleep(30);
+    CHECK(kw_thread_get_info(t, &info) == KW_OK);
+    CHECK(info.run_ticks > 0xFFFFFFFFu && info.run_ticks < 0x100010000u);
+    CHECK(kw_cpus[core].busy_ticks > 0xFFFFFFFFu);
+    key = (uint32_t)kw_lock();
+    kw_cpus[core].busy_ticks = busy;
+    kw_unlock((kw_key_t)key);
+    stop = 1;
+    join_all();
+    (void)kw_thread_set_affinity(NULL, KW_AFFINITY_ANY);
+}
+
+/* kw_thread_state() reads the state and nothing else: here the stack that it must not search is not there. */
+static void test_state_only(void)
+{
+    kw_thread_t *t;
+    uint32_t *base;
+
+    kw_sem_init(&churn_sem, 0, 0);
+    t = start(take_once, NULL, 9, KW_AFFINITY_ANY);
+    while (kw_thread_state(t) != KW_THREAD_BLOCKED)
+        kw_thread_sleep(1);
+    base = t->stack_base;
+    t->stack_base = (uint32_t *)(uintptr_t)16;
+    CHECK(kw_thread_state(t) == KW_THREAD_BLOCKED);
+    t->stack_base = base;
+    kw_sem_give(&churn_sem);
+    join_all();
+    CHECK(kw_thread_state(t) == KW_ST_DEAD && kw_thread_state(NULL) == KW_THREAD_INACTIVE);
+}
+
 /* ---- fault reports ----------------------------------------------------- */
 static int fault_action;
 int kw_fault_hook(const kw_fault_info_t *info)     /* overrides the weak default */
@@ -883,6 +1089,21 @@ static void test_fault_report(void)
     fake.name = "gone";
     CHECK(strcmp(kw_last_fault.name, "a name that is ") == 0 && sizeof(kw_last_fault.name) == KW_THREAD_NAME_LEN);
 
+    /* Below a stack without a guard there may be no memory at all: a bus fault with its address, and sp not yet low. On
+     * the way there the thread has run over its magic word, which must not stop the core when the thread is taken out. */
+    f.cfsr = (1u << 9) | (1u << 15);
+    f.bfar = base - 32;
+    f.sp = base + 128;
+    f.vector = KW_FAULT_BUS;
+    fake_stack[0] = 0;
+    fault_action = KW_FAULT_HALT;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_HALT && f.stack_overflow && fake_stack[0] == 0);
+    fault_action = KW_FAULT_KILL_THREAD;
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD && f.stack_overflow);
+    CHECK(fake_stack[0] == KW_STACK_MAGIC);
+    f.cfsr = 1u << 9;                       /* the same without an address: only the message is poorer */
+    CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD && !f.stack_overflow);
+
     /* In an interrupt handler: nothing to kill. */
     memset(&f, 0, sizeof(f));
     f.thread = &fake;
@@ -913,5 +1134,14 @@ KW_TESTS_BEGIN
 #if KW_CFG_TICKLESS
     KW_TEST_NAMED("test_tickless", test_tickless)
 #endif
+    KW_TEST(test_set_priority_boosted)
+    KW_TEST(test_set_priority_waiting)
+    KW_TEST(test_affinity_ready)
+    KW_TEST(test_preempted_keeps_turn)
+#if KW_CFG_TIME_SLICE_TICKS > 0
+    KW_TEST(test_slice_across_cores)
+#endif
+    KW_TEST(test_tick_counters)
+    KW_TEST(test_state_only)
     KW_TEST_NAMED("test_fault_report", test_fault_report)
 KW_TESTS_END

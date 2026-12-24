@@ -8,9 +8,12 @@
 
 int kw_arch_fault_data_addr(const kw_fault_info_t *f, uint32_t *addr)
 {
-    if (!(f->cfsr & CFSR_MMARVALID))
+    if (f->cfsr & CFSR_MMARVALID)
+        *addr = f->mmfar;
+    else if (f->cfsr & CFSR_BFARVALID)
+        *addr = f->bfar;
+    else
         return 0;
-    *addr = f->mmfar;
     return 1;
 }
 
