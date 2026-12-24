@@ -112,7 +112,7 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `check` | 호스트 테스트를 빌드하고 하나씩 실행 |
 | `check-backends` | 같은 호스트 테스트를 다른 락 방식으로 실행: 한 코어(UP), 소프트웨어 락, 락 IP |
 | `check-tools` | Python 도구, 소스 규칙, 테스트 목록, 빌드 시스템의 테스트 |
-| `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 문자열 서식 시험(`emu.fmt`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m0`과 파생 보드의 `check-emu` |
+| `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 모듈 로더 시험(`module.emu_m0`, `module.emu_m3`), 문자열 서식 시험(`emu.fmt`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m0`과 파생 보드의 `check-emu` |
 | `check-qemu` | `qemu_m3`, `qemu_m4f`, `qemu_m7f`의 `check-qemu`. QEMU가 없으면 빌드만 한다 |
 | `arm`, `modules` | `KW_CROSS_BOARD`의 이미지 전체와 크기 표, 예제 모듈 |
 | `test-modules-unicorn` | 예제 모듈을 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |

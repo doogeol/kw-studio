@@ -47,6 +47,14 @@ add_test(NAME emu.module_calls COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DI
          --out ${CMAKE_BINARY_DIR}/emu-module-calls)
 set_tests_properties(emu.module_calls PROPERTIES LABELS emu TIMEOUT 300 SKIP_RETURN_CODE 77)
 
+# The loader (subsys/module) as Cortex-M0 and as Cortex-M3 code: modules that are built once run in firmwares that differ, or are
+# refused for the right reason; planted defects. The time is for a busy machine, a run takes ten seconds.
+foreach(kind m0 m3)
+  add_test(NAME module.emu_${kind} COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_modules_m0.py --cpu cortex-${kind}
+           --out ${CMAKE_BINARY_DIR}/emu-modules-${kind})
+  set_tests_properties(module.emu_${kind} PROPERTIES LABELS emu TIMEOUT 1800 SKIP_RETURN_CODE 77)
+endforeach()
+
 # The Cortex-M3 of the simulator against the architecture manual and the host; without --quick it takes two minutes.
 add_test(NAME emu.v7m COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/v7m/run.py --quick --out ${CMAKE_BINARY_DIR}/emu-v7m)
 set_tests_properties(emu.v7m PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
