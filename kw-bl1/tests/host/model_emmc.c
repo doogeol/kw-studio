@@ -1,0 +1,233 @@
+/* kw-bl1 host tests: the eMMC device, as far as contract 3.1 and the write of one block use it (JEDEC eMMC 5.1).
+ *
+ * States idle, ready, ident, stby, tran, data, rcv, prg. A command that is illegal in the present state gets no answer
+ * and sets ILLEGAL_COMMAND in the next status. Properties that matter to BL1:
+ * - CMD0 works in every state and selects the user area again;
+ * - a block refused with a negative CRC status, or for write protection, leaves the device in the receive state until
+ *   CMD0 or CMD12;
+ * - DAT0 is let go only by card clocks, so a device that was cut off inside a block stays "busy" while they are off.
+ * What BL1 has no business sending (erase, CMD6 on anything but the access bits, CMD8) fails the test. */
+#include "host.h"
+
+#define E_ILLEGAL  0x00400000u
+#define E_SWITCH   0x00000080u
+#define E_PROTECT  0x04000000u
+#define CLEARED_BY_READ (E_ILLEGAL | E_SWITCH | E_PROTECT)
+
+struct emmc_knobs emmc_k;
+struct emmc_seen emmc_seen;
+static struct {
+    int state, need_clocks, multi, reliable;
+    uint32_t area, busy, errors, addr, count, polls;
+} d;
+
+void emmc_power_on(void)
+{
+    memset(&d, 0, sizeof(d));
+    d.need_clocks = 1;
+}
+
+void emmc_leave(int state, uint32_t area, uint32_t busy)
+{
+    d.state = state;
+    d.area = area;
+    d.busy = busy;
+}
+
+int emmc_state(void)
+{
+    return d.state;
+}
+
+void emmc_clock(void)
+{
+    if (d.busy && d.busy != FOR_EVER && !--d.busy && d.state == ST_PRG)
+        d.state = ST_TRAN;
+}
+
+int emmc_dat0_low(void)
+{
+    return !emmc_k.absent && d.busy;
+}
+
+static int switch_byte(uint32_t arg)
+{
+    uint32_t access = arg >> 24, index = arg >> 16 & 0xFFu, value = arg >> 8 & 0xFFu;
+
+    if (index != 179 || (access != 1 && access != 2) || value > 7 || (arg & 0xFFu)) {
+        t_fail("CMD6 %08X: only the access bits of PARTITION_CONFIG are BL1's", arg);
+        return 0;
+    }
+    d.state = ST_PRG;
+    d.busy = 5;
+    if (++emmc_seen.switches == emmc_k.switch_error_at || emmc_k.switch_error_at == FOR_EVER) {
+        d.errors |= E_SWITCH;                           /* the answer to CMD6 comes before, the next status tells it */
+        return 1;
+    }
+    d.area = access == 1 ? d.area | value : d.area & ~value;
+    if (d.area > 2) {
+        d.area = 0;
+        d.errors |= E_SWITCH;
+    }
+    return 1;
+}
+
+/* Executes a command: 1 = legal in this state. */
+static int execute(uint32_t idx, uint32_t arg, uint32_t *resp)
+{
+    int state = d.state;
+    uint32_t count = d.count, block = emmc_k.by_byte ? arg / 512 : arg;
+
+    *resp = d.errors | (uint32_t)state << 9 | (state == ST_PRG ? 0 : 0x100u);
+    d.count = 0;
+    switch (idx) {
+    case 0:
+        d.state = ST_IDLE;
+        d.area = d.busy = d.errors = d.polls = 0;
+        return 1;
+    case 1:
+        if (state != ST_IDLE)
+            return 0;
+        CHECK(arg == 0x40FF8080u, "CMD1 with argument %08X", arg);
+        *resp = 0x00FF8080u | (emmc_k.by_byte ? 0 : 0x40000000u);
+        if (d.polls++ >= emmc_k.ready_after) {
+            *resp |= 0x80000000u;
+            d.state = ST_READY;
+        }
+        return 1;
+    case 2:
+        if (state != ST_READY)
+            return 0;
+        d.state = ST_IDENT;
+        return 1;
+    case 3:
+        if (state != ST_IDENT)
+            return 0;
+        CHECK(arg == 0x10000u, "CMD3 with argument %08X", arg);
+        d.state = ST_STBY;
+        return 1;
+    case 6:
+        return state == ST_TRAN && switch_byte(arg);
+    case 7:
+        if (state != ST_STBY || arg != 0x10000u)
+            return 0;
+        d.state = ST_TRAN;
+        return 1;
+    case 12:
+        if (state != ST_RCV && state != ST_DATA)
+            return 0;
+        d.state = ST_TRAN;
+        return 1;
+    case 13:
+        return state >= ST_STBY && arg == 0x10000u;
+    case 17:
+    case 24:
+    case 25:
+        if (state != ST_TRAN)
+            return 0;
+        CHECK(!emmc_k.by_byte || arg % 512 == 0, "CMD%u: byte address %X", idx, arg);
+        CHECK(idx != 25 || count == 1, "CMD25 without a CMD23 for one block: it would never end");
+        d.addr = block * 512;
+        d.reliable = idx == 25 && d.reliable;
+        d.multi = idx == 25;
+        d.state = idx == 17 ? ST_DATA : ST_RCV;
+        return 1;
+    case 23:
+        if (state != ST_TRAN || emmc_k.no_cmd23)
+            return 0;
+        d.count = arg & 0xFFFFu;
+        d.reliable = arg >> 31 != 0;
+        return 1;
+    default:
+        t_fail("CMD%u %08X is not a command of BL1", idx, arg);
+        return 0;
+    }
+}
+
+int emmc_cmd(uint32_t idx, uint32_t arg, uint32_t *resp, uint32_t flags)
+{
+    int legal, lost;
+
+    lost = ++emmc_seen.cmds == emmc_k.lost_at || emmc_seen.cmds <= emmc_k.silent_first;
+    emmc_seen.last = idx;
+    emmc_seen.idx[idx & 63u]++;
+    *resp = 0;
+    if (emmc_k.absent)
+        return 0;
+    CHECK((flags & EMMC_SLOW) || d.state >= ST_STBY, "CMD%u above 400 kHz before the device is identified", idx);
+    if (d.need_clocks && !(flags & EMMC_74CLK))
+        return 0;                                       /* it is not awake yet */
+    if (lost && !(emmc_k.lost_done && emmc_seen.cmds == emmc_k.lost_at))
+        return 0;
+    d.need_clocks = 0;
+    legal = execute(idx, arg, resp);
+    if (legal)
+        d.errors &= ~(*resp & CLEARED_BY_READ);
+    else
+        d.errors |= E_ILLEGAL;
+    return legal && !lost && idx != 0 && idx != emmc_k.mute;
+}
+
+int emmc_bad_answer(int has_crc)
+{
+    if (emmc_seen.cmds != emmc_k.bad_answer_at || (!emmc_k.bad_answer_kind && !has_crc))
+        return 0;
+    emmc_seen.bad_answers++;
+    return 1;
+}
+
+int emmc_block_out(uint8_t *dst)
+{
+    uint32_t n = ++emmc_seen.reads;
+
+    if (d.state != ST_DATA)
+        return 2;
+    memcpy(dst, storage_read(KW_BL1_EMMC, d.area, d.addr), 512);
+    d.state = ST_TRAN;
+    if (n - emmc_k.bad_read_at < emmc_k.bad_reads) {
+        dst[17] ^= 0x10;
+        return 1 + emmc_k.bad_read_kind;
+    }
+    return 0;
+}
+
+int emmc_block_in(const uint8_t *src)
+{
+    uint8_t *p;
+    uint32_t i;
+
+    if (d.state != ST_RCV)
+        return 0;
+    p = storage_write(KW_BL1_EMMC, d.area, d.addr, src, 512);
+    emmc_seen.writes++;
+    if (emmc_seen.writes <= emmc_k.refuse)
+        return 0;                                       /* negative CRC status: still waiting for a good block */
+    if (emmc_k.protect && p == slot_ptr(KW_BL1_EMMC, emmc_k.protect) + 512) {
+        d.errors |= E_PROTECT;
+        if (!emmc_k.protect_rcv) {
+            d.state = ST_PRG;
+            d.busy = 5;
+        }
+        return 1;
+    }
+    /* Only a reliable write leaves the old or the new block; a plain one that is cut leaves neither. */
+    switch ((emmc_k.cut == CUT_OLD || emmc_k.cut == CUT_NEW) && !d.reliable ? CUT_GARBAGE : emmc_k.cut) {
+    case CUT_NONE:
+        break;
+    case CUT_GARBAGE:
+        for (i = 0; i < 512; i++)
+            p[i] = (uint8_t)(i * 29u + 0x3Cu);
+        cut_power();
+    case CUT_NEW:
+    case CUT_AFTER:
+        memcpy(p, src, 512);
+        cut_power();
+    default:                                            /* CUT_BEFORE, CUT_OLD: the old block stays */
+        cut_power();
+    }
+    if (!emmc_k.drop_writes)
+        memcpy(p, src, 512);
+    d.state = ST_PRG;
+    d.busy = !emmc_k.write_ms ? 200 : emmc_k.write_ms == FOR_EVER ? FOR_EVER : emmc_k.write_ms * KW_POLLS_PER_MS;
+    return 1;
+}
