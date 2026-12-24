@@ -274,6 +274,7 @@ C = create, M = modify. Nothing is deleted or renamed.
 | M | `lib/libc/` | `include/string.h` (M), `include/stdlib.h` (C), `string.c` (+ `strrchr strnlen`), `stdlib.c` (C: `strtol strtoul atoi`) |
 | - | export lines of the group `posix` in the sources of `lib/posix`, of `libc` in `lib/libc` | 3.5 (thin-layers: no `*.exp`) |
 | C | `lib/posix/*.gates`, `lib/libc/*.gates`, `lib/libgcc_armv6m.gates`, `lib/libgcc64.gates`, `lib/libgcc64s.gates` | 3.8 |
+| C | `drivers/flash/flash.gates`, `drivers/flash/flash_gate.c` | (nor-user) thirteen gates, eleven services; owned by the flash area |
 | C | `*.gates` beside the sources of every other component that exports (`kernel/`, `drivers/core/`, `drivers/<class>/`, `subsys/*/`) | the `deny` lines of its names, or their gates; owned by the area of the component (3.8; 13:25) |
 | C | `include/kw/user.h`, `subsys/user/CMakeLists.txt`, `subsys/user/kw_user.c` | isolation, architecture-neutral (component `user`) |
 | C | `arch/arm/kw_arm_user.c`, `kw_arm_user_asm.S` | 4.7, 4.9 |
@@ -1049,6 +1050,9 @@ deny kw_dev_get_from kw_dev_put_from kw_dev_state kw_dev_is_ready kw_dev_error
 # form of a class line, for the area of the class (nor-user.md owns the lines of flash):
 #   kw_flash_read  gate:kw  kw_flash_read  dev:flash val wbuf:3 val
 ```
+
+(nor-user) `drivers/flash/flash.gates` stands in `nor-user.md` section 8: thirteen gates and `deny kw_flash_seal kw_flash_driver_register`. Eleven of them enter a service `kw_user_flash_*` (`drivers/flash/flash_gate.c`), which applies the rule of the board (`kw,user-access`, `kw,user-range` of the node: what programs may do with
+this chip) before it calls the class. A structure with an inner pointer (`struct kw_flash_cmd`) comes copied (`in:4`), and the service checks the inner pointer and length of the COPY with `kw_user_ok()`; `protect`, `protection` and `sreg` take `ptr`, because their argument is read and written, may be NULL, or is one byte.
 
 `SPEC`: `val` (an integer), `ptr` (a pointer the service checks itself or only stores; same byte as `val`), `str`, `in:WORDS`,
 `inopt:WORDS`, `out:WORDS` (the pointer must be a multiple of 4), `rbuf:ARG`, `wbuf:ARG` (thin-layers: no `ioc:ARG`), `dev:CLASS` (a class name of `classes.json`, or `any`; the only SPEC for a parameter of type `const struct kw_device *`: `ptr` would let

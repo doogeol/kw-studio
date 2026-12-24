@@ -860,3 +860,12 @@ depend on it (clock divider, model controller with one line, move of the chip mo
    application opens and closes the range before `kw_update_begin()` and before `kw_update_confirm()`. (For `nor-user.md`.)
 9. The array of threads in the shell is decided with package P11 of the systems.
 
+2026-12-24 16:20, decisions of the conductor on `nor-user.md` (final after its check). It wins over `bus-class.md` for SPI and flash.
+1. `KW_EPROT` (-17) and `KW_ERANGE` (-18) join `include/kw/kw_err.h` with the flash package.
+2. All four makers are in every image with an SPI NOR (about 8.2 KB in all); no option to choose makers in the first version. The option `KW_CFG_SPI_NOR_READ_ONLY` stays.
+3. The bus is released between pieces (4 KiB) of a long erase or program: accepted, changes the line of `thin-layers.md` 6.2 for this driver.
+4. Reference boards: `kw,user-access` with everything but permanent locks, so that the owner's order holds with isolation on, too; no `kw,protect-at-start` (a board whose BL1 records trials must be able to write the state records); 128, 64 and 32 Mbit parts of
+   different makers on the reference boards, Winbond first.
+5. A program may not use permanent locks when isolated; modules and built-in code may, with the key and the node property `kw,permanent-locks`.
+6. DMA and the second example controller (points 8 and 9 of entry 15:05) are not in `nor-user.md`: `spi-dma.md` designs them.
+

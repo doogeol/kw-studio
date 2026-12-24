@@ -170,11 +170,12 @@ or speed when an object was rewritten in place or when the object of a newly
 loaded module landed at the address of an old one. Sequences of several calls are made atomic with `kw_spi_lock()`, and inside it `kw_spi_transfer_held()` transfers without a second lock round trip (thin-layers).
 Rejected: `setup` + `xfer`
 (per-device state in the controller); a `set_cs` operation and a "hold chip select" flag (no user; a controller that drops
-chip select when its FIFO runs empty needs a GPIO class this plan does not have: stated in section 10); `mem_exec` for
-controllers with a flash command engine (none known; a new operation can be appended later); idle output 0x00 as Linux
+chip select when its FIFO runs empty needs a GPIO class this plan does not have: stated in section 10); idle output 0x00 as Linux
 (the existing NOR model and tests expect 0xFF).
 
-**D16. SPI NOR: one command engine, two transports.** `drivers/flash/spi_nor_cmd.h` holds the JEDEC sequences as `static`
+(nor-user) A second, optional operation `mem()` takes one whole memory command (opcode, address, dummy clocks, data, lines per phase); the core serves a controller without it through `transfer()` (3.7).
+
+**D16. SPI NOR: one command engine, two transports.** (nor-user: points (a) to (d) and the legacy transport stay; (e), the command set of `spi_nor.c` and the rejections of SFDP and of status register writes are replaced by `nor-user.md`.) `drivers/flash/spi_nor_cmd.h` holds the JEDEC sequences as `static`
 functions over three functions the including file supplies (`nor_io()`, `nor_pause()`, `nor_state()`). `spi_nor.c`
 instantiates it over the SPI class (devicetree device, class `flash`); `spinor_cb.c` instantiates it over the
 `select` / `xfer` callbacks of today's `kw_spinor_t`, whose `kw_spinor_init()` and behaviour stay (FRAME 1; the type gains
@@ -387,7 +388,7 @@ so the reset path has no `#if`; of `include/kw/drivers/` it includes `storage.h`
 
 1. *One jump, for consumers*: one prototype line `KW_THIN int kw_x_op(...);` for both views, and under `#ifndef KW_MODULE_BUILD` the body `{ return KW_API(dev, struct kw_x_ops)->op(dev, ...); }`; the class core holds
    `KW_EXPORT_THIN(<class>, kw_x_op);` inside `#if KW_CFG_MODULES`. Built-in code gets two loads and one jump in place, a module calls the real function. Clock `kw_clkdev_enable disable get_rate set_rate` (the first two and the last for driver modules only: 3.14; INT-07); timer `kw_hwtimer_read get_freq set_alarm
-   cancel_alarm set_periodic` (for a module two of them are the functions of `timer_mod.c`, 3.5); watchdog `kw_wdt_start feed set_timeout stop get_timeout time_left status`; flash `kw_flash_read geometry write erase`; block `kw_block_read write geometry sync`.
+   cancel_alarm set_periodic` (for a module two of them are the functions of `timer_mod.c`, 3.5); watchdog `kw_wdt_start feed set_timeout stop get_timeout time_left status`; flash the fourteen `kw_flash_read geometry info write erase protect protection sreg seal sec_read sec_write sec_erase uid cmd` (nor-user); block `kw_block_read write geometry sync`.
 2. *One jump, called by a class core only*: `static inline __attribute__((always_inline))` inside `#ifndef KW_MODULE_BUILD`, never exported: `kw_uart_fifo_fill fifo_read configure rx_irq tx_irq tx_idle`, `kw_i2c_ctlr_*`, `kw_spi_ctlr_transfer`, `kw_spmi_ctlr_*`.
 3. *Functions with a body in the class core*: real functions for everybody, exported by a line beside them; nothing is wrapped around them.
 
@@ -1092,7 +1093,7 @@ int kw_i2c_driver_register(const struct kw_driver *drv, uint32_t compat);
 ### 3.7 SPI: `include/kw/drivers/spi.h`
 
 > **ORDER OF THE OWNER, 2026-12-24 15:05 (`decisions/shared.md` section 21, last entry): user programs access the SPI NOR flash by physical address without a file system; protection, quad mode and security registers
-> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. If that file does not exist yet, do the parts that do not depend on it and look again before you go on.**
+> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. The file exists and was checked: build from it; what it changes here is marked "(nor-user)". (nor-user)**
 
 
 ```c
@@ -1121,6 +1122,25 @@ struct kw_spi_buf {
     uint32_t    len;                /* bytes; a multiple of the word size in bytes; words in CPU byte order */
 };
 
+/* (nor-user) One memory command. */
+struct kw_spi_mem_op { /* 16 bytes, on the caller's stack */
+    uint8_t  opcode; /* always on one line (no QPI) */
+    uint8_t  addr_len; /* address bytes: 0, 3, or 4 (Macronix E0h, E1h; no 4-byte mode is entered) */
+    uint8_t  dummy; /* clocks between address and data, mode clocks included. The lines of the address phase
+        * are driven HIGH for at least the first two (a mode byte reads FFh), then high or released */
+    uint8_t  flags; /* KW_SPI_MEM_*; bits 6, 7 belong to the caller, a controller ignores them */
+    uint32_t addr;
+    union { const void *out; void *in; } data;
+    uint32_t len; /* data bytes; 0 = no data phase */
+};
+#define KW_SPI_MEM_ADDR_2 0x01u /* address and dummy phase on 2 lines; */
+#define KW_SPI_MEM_ADDR_4 0x02u /* ... on 4; neither: 1 */
+#define KW_SPI_MEM_DATA_2 0x04u /* data phase on 2 lines; */
+#define KW_SPI_MEM_DATA_4 0x08u /* ... on 4; neither: 1 */
+#define KW_SPI_MEM_OUT    0x10u /* data go to the device; else they are read */
+#define KW_SPI_MEM_CHECK  0x20u /* touch nothing: KW_OK if this controller can run exactly this command with cfg, else KW_ENOTSUP;
+                                 * data may be NULL */
+
 struct kw_spi_ops {
     /* Mandatory. Program the controller for cfg if it differs from what is programmed (with the chip
      * select released), assert the chip select of cfg, exchange bufs[0..n-1] back to back, release
@@ -1129,6 +1149,9 @@ struct kw_spi_ops {
      * finish a word). Called by the core with the bus lock held. Thread or boot. */
     int (*transfer)(const struct kw_device *dev, const struct kw_spi_config *cfg,
                     const struct kw_spi_buf *bufs, uint32_t n);
+    /* (nor-user) Optional (NULL): one chip-select cycle for op; configuration handling, time-outs and
+     * results as transfer. Bus lock held. A controller that runs only memory commands answers KW_ENOTSUP in transfer. */
+    int (*mem)(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op);
 };
 
 /* Class part of a bus: FIRST member of struct <driver>_data of every SPI controller driver. */
@@ -1186,6 +1209,11 @@ void kw_spi_unlock(const struct kw_device *bus);
  * recursive mutex keeps). Thread. */
 int kw_spi_transfer_held(const struct kw_device *bus, const struct kw_spi_config *cfg,
                          const struct kw_spi_buf *bufs, uint32_t n);
+/* (nor-user) Consumers: one memory command. kw_spi_mem() takes the bus lock; _held() is for the holder of kw_spi_lock() (KW_EPERM
+ * otherwise). KW_OK; KW_ENOTSUP lines, dummy clocks or address length the controller cannot make; KW_EINVAL (op or cfg NULL,
+ * hz 0, data NULL with len != 0); KW_ENODEV; KW_EISR; results of the controller. Thread or boot. */
+int kw_spi_mem(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op);
+int kw_spi_mem_held(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op);
 
 #if KW_CFG_DRIVER_MODULES
 /* What a loadable SPI controller driver calls instead of kw_driver_register(): same arguments, results, context. */
@@ -1205,7 +1233,7 @@ static inline int kw_spi_write_then_read(const struct kw_device *bus, const stru
 ### 3.8 Storage types, flash class, SPI NOR
 
 > **ORDER OF THE OWNER, 2026-12-24 15:05 (`decisions/shared.md` section 21, last entry): user programs access the SPI NOR flash by physical address without a file system; protection, quad mode and security registers
-> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. If that file does not exist yet, do the parts that do not depend on it and look again before you go on.**
+> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. The file exists and was checked: build from it; what it changes here is marked "(nor-user)". (nor-user)**
 
 
 `include/kw/drivers/storage.h` (types shared by the storage classes `flash`, `block`, `mmc`):
@@ -1224,61 +1252,8 @@ struct kw_storage_geometry {        /* 16 bytes */
  * functions of the class of the device. */
 ```
 
-`include/kw/drivers/flash.h`:
-
-```c
-#include "kw/drivers/storage.h"
-
-/* A byte-addressed flash device (NOR). Offsets and lengths in bytes. */
-struct kw_flash_ops {
-    /* Mandatory. */
-    /* Read len bytes at off. KW_OK; KW_EINVAL beyond the device; KW_ENODEV; bus errors. */
-    int (*read)(const struct kw_device *dev, uint32_t off, void *buf, uint32_t len);
-    /* unit 1, count = capacity in bytes, erase_units = erase block in bytes,
-     * flags KW_STORAGE_F_AND_WRITE (| KW_STORAGE_F_READ_ONLY). KW_OK; KW_ENODEV. */
-    int (*geometry)(const struct kw_device *dev, struct kw_storage_geometry *g);
-    /* Optional: NULL in a read-only driver. */
-    /* Program len bytes at off; any offset and length (the driver splits at page boundaries). No
-     * erase: every bit ends as old AND new. Returns when the chip is ready again. KW_OK; KW_EINVAL;
-     * KW_ETIMEOUT the chip stays busy; KW_EIO write enable refused; KW_ENODEV. */
-    int (*write)(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len);
-    /* Erase [off, off + len): both multiples of the erase block. KW_OK; KW_EINVAL; KW_ETIMEOUT;
-     * KW_EIO; KW_ENODEV. */
-    int (*erase)(const struct kw_device *dev, uint32_t off, uint32_t len);
-};
-
-/* Consumer calls: the operations above through the table of the device's driver, same results. Thread or boot. */
-KW_THIN int kw_flash_read(const struct kw_device *dev, uint32_t off, void *buf, uint32_t len);
-KW_THIN int kw_flash_geometry(const struct kw_device *dev, struct kw_storage_geometry *g);
-KW_THIN int kw_flash_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len);
-KW_THIN int kw_flash_erase(const struct kw_device *dev, uint32_t off, uint32_t len);
-#ifndef KW_MODULE_BUILD
-KW_THIN int kw_flash_read(const struct kw_device *dev, uint32_t off, void *buf, uint32_t len)
-{
-    return KW_API(dev, struct kw_flash_ops)->read(dev, off, buf, len);
-}
-KW_THIN int kw_flash_geometry(const struct kw_device *dev, struct kw_storage_geometry *g)
-{
-    return KW_API(dev, struct kw_flash_ops)->geometry(dev, g);
-}
-/* KW_ENOTSUP when the driver is read-only (NULL slot). */
-KW_THIN int kw_flash_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len)
-{
-    const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
-    return ops->write != NULL ? ops->write(dev, off, buf, len) : KW_ENOTSUP;
-}
-KW_THIN int kw_flash_erase(const struct kw_device *dev, uint32_t off, uint32_t len)
-{
-    const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
-    return ops->erase != NULL ? ops->erase(dev, off, len) : KW_ENOTSUP;
-}
-#endif
-
-#if KW_CFG_DRIVER_MODULES
-/* What a loadable flash driver calls instead of kw_driver_register(): same arguments, results, context. */
-int kw_flash_driver_register(const struct kw_driver *drv, uint32_t compat);
-#endif
-```
+`include/kw/drivers/flash.h` (nor-user): the header of `nor-user.md` section 2, complete there: fourteen operations, of which `read`, `geometry`, `info` are the first three and mandatory; every other one answers `KW_ENOTSUP` when its slot is NULL. After the
+declarations stand `struct kw_flash_ops`, the inline bodies in the form of 3.1, and `int kw_flash_driver_register(const struct kw_driver *drv, uint32_t compat);` under `#if KW_CFG_DRIVER_MODULES`.
 
 `drivers/flash/spi_nor.h` (driver `spi_nor`, `compatible = "jedec,spi-nor"`):
 
@@ -1287,17 +1262,24 @@ int kw_flash_driver_register(const struct kw_driver *drv, uint32_t compat);
 #define SPI_NOR_SECTOR      4096u       /* erase block of opcode 20h */
 #define SPI_NOR_MAX_SIZE    0x01000000u /* 3 address bytes */
 
-struct spi_nor_data {                   /* 16 bytes */
-    struct kw_spi_config spi;           /* built by spi_nor_hw_init() from max_hz and cs */
-    uint32_t size;                      /* bytes: devicetree `size`, or 1 << id[2] when that is 0 */
+struct spi_nor_data {                   /* 32 bytes (nor-user) */
+    struct kw_spi_config spi;           /* built by spi_nor_hw_init(); hz: the entry's limit or max_hz, whichever is lower */
+    uint32_t size;                      /* bytes: 1 << id[2]; devicetree `size` only when the id does not tell */
+    const struct spi_nor_family *fam;   /* what this maker does (spi_nor_parts.h); the empty family for an unknown chip */
+    uint16_t erase_min;                 /* 4096 or 256 */
     uint8_t  id[3];                     /* manufacturer, type, capacity code */
-    uint8_t  state;                     /* 0 not initialised; NOR_ST_READY; NOR_ST_BUSY: a program or erase timed
-                                         * out and the chip may still be working (4.6) */
+    uint8_t  state;                     /* 0 not initialised; NOR_ST_READY; or-ed NOR_ST_BUSY: a wait timed out (4.6);
+                                         * NOR_ST_OTP: the chip may still be in the Macronix OTP mode, C1h comes first */
+    uint8_t  st[3];                     /* the STORED status registers (nor-user 3.2) */
+    uint8_t  part;                      /* KW_NOR_*, 0 unknown */
+    uint8_t  rd, wr;                    /* read and program command in use */
+    uint8_t  ambiguous;                 /* shared id, no kw,part */
 };
 /* Bring-up (probe, resume): optional reset, read and check the ID (after a busy wait
  * if the status shows one), settle the size. KW_OK; KW_ENODEV no chip answers (the driver core takes
  * this as "not fitted"); KW_ETIMEOUT a chip answers but stays busy for 10 x kw,erase-timeout-ms;
- * KW_ENOTSUP the node has m25p,fast-read and the image was built without KW_CFG_SPI_NOR_FAST_READ;
+ * KW_ENOTSUP a chip above 16 MiB; KW_ENODEV also kw,part names a chip with another id; KW_EPERM, KW_EPROT, KW_ERANGE
+ * kw,protect-at-start cannot be set (nor-user 4.2, 4.3);
  * KW_EINVAL unknown capacity code with size 0, or the chip is smaller than the devicetree says; a
  * bus error of the controller is returned unchanged. Thread or boot. */
 int spi_nor_hw_init(const struct kw_device *dev);
@@ -1665,7 +1647,7 @@ int kw_watchdog_driver_register(const struct kw_driver *drv, uint32_t compat);
   "i2c":      {"id": 4,  "mandatory-ops": 2, "sources": ["i2c/i2c_core.c"]},
   "spi":      {"id": 5,  "mandatory-ops": 1, "sources": ["spi/spi_core.c"]},
   "spmi":     {"id": 6,  "mandatory-ops": 3, "sources": ["spmi/spmi_core.c"]},
-  "flash":    {"id": 9,  "mandatory-ops": 2, "sources": ["flash/flash_core.c"]},
+  "flash":    {"id": 9,  "mandatory-ops": 3, "sources": ["flash/flash_core.c"]},
   "block":    {"id": 10, "mandatory-ops": 3, "sources": ["block/block_core.c"]},
   "watchdog": {"id": 11, "mandatory-ops": 3, "sources": ["watchdog/watchdog_core.c"]}
 ```
@@ -1821,11 +1803,20 @@ bindings that a boot image could use): a driver declares it in its own header, a
     {"name": "max_hz",   "type": "u32", "prop": "spi-max-frequency", "min": 1, "max": 1000000000},
     {"name": "prog_ms",  "type": "u16", "prop": "kw,program-timeout-ms", "default": 100,  "min": 1, "max": 60000},
     {"name": "erase_ms", "type": "u16", "prop": "kw,erase-timeout-ms",   "default": 3000, "min": 1, "max": 60000},
+    {"name": "protect",    "type": "u32-array", "prop": "kw,protect-at-start", "optional": true},
+    {"name": "n_protect",  "type": "count", "of": "protect"},
+    {"name": "user_range", "type": "u32-array", "prop": "kw,user-range", "optional": true},
+    {"name": "n_user_range", "type": "count", "of": "user_range"},
+    {"name": "user_ops",    "type": "u32", "prop": "kw,user-opcodes", "default": 0, "hex": true},
+    {"name": "user_access", "type": "u8",  "prop": "kw,user-access",  "default": 0, "max": 63},
+    {"name": "part",     "type": "u8",  "prop": "kw,part", "default": 0},
+    {"name": "rx_width", "type": "u8",  "prop": "spi-rx-bus-width", "default": 1, "enum": [1, 2, 4]},
+    {"name": "tx_width", "type": "u8",  "prop": "spi-tx-bus-width", "default": 1, "enum": [1, 2, 4]},
     {"name": "cs",       "type": "u8",  "reg": 0, "local": true, "max": 7},
     {"name": "flags",    "type": "flags", "width": "u8",
-     "bits": [["m25p,fast-read", "FAST_READ"], ["read-only", "RO"], ["kw,erase-64k", "ERASE_64K"]]} ],
+     "bits": [["m25p,fast-read", "FAST_READ"], ["read-only", "RO"], ["kw,permanent-locks", "PERM"]]} ],
   "ignore": ["broken-flash-reset", "no-wp"],
-  "doc": "JEDEC SPI NOR flash, 3-byte addresses (up to 16 MiB). size: capacity in bytes, 0 = from the ID. The two time-outs are limits for one page program and one 4 KiB erase of the fitted part. m25p,fast-read: spi-max-frequency is meant for opcode 0Bh; the image needs KW_CFG_SPI_NOR_FAST_READ, else the device is refused. kw,erase-64k: opcode D8h erases exactly 64 KiB on this part (used with KW_CFG_SPI_NOR_ERASE_64K)." }
+  "doc": "SPI NOR flash with 3-byte addresses, 4 to 16 MiB; what the chip can do comes from the driver's table by its id (nor-user.md 4.2, 6). kw,part names the exact part where several share an id. size and the two time-outs count only for a chip without an entry. The two ranges have two cells, offset and length." }
 ```
 
 **`dts/bindings/block/ramdev.json`**: `{ "compatible": "kw,ramdisk", "driver": "ramdev", "class": "block", "sources":
@@ -1906,8 +1897,8 @@ KW_EXPORT(i2c_drv, kw_i2c_bus_init);        /* and kw_i2c_bus_lock _bus_unlock _
 | clock | T `kw_clkdev_get_rate` | `kw_clock_ops`; T `kw_clkdev_enable _disable _set_rate` (INT-07: only drivers gate clocks, and their `remove()` always runs; a count that a killed program left behind would keep a clock on for ever) |
 | serial | `kw_serial_read _write _write_polled _flush _configure _get_config _get_stats _set_rx_callback _rx_avail` | `kw_serial_ops,kw_serial_port`; `kw_serial_port_init _port_resume _port_stop _rx_service _tx_service` |
 | i2c | above; the messages behind `kw_i2c_transfer` need `uses=kw_i2c_msg` if the note `abi-link` names them | above |
-| spi | `kw_spi_transfer _transfer_held _lock _unlock` | `kw_spi_ops,kw_spi_bus`; `kw_spi_bus_init _bus_lock _bus_unlock` |
-| flash | T `kw_flash_read _geometry _write _erase` | `kw_flash_ops`; - |
+| spi | `kw_spi_transfer _transfer_held _lock _unlock _mem _mem_held` (nor-user) | `kw_spi_ops,kw_spi_bus`; `kw_spi_bus_init _bus_lock _bus_unlock` |
+| flash | (nor-user) group `flash`: T `kw_flash_read _geometry _info _write _erase _uid`; group `flash_prot`: T `_protect _protection _sreg _seal`; `flash_sec`: T `_sec_read _sec_write _sec_erase`; `flash_cmd`: T `_cmd` | `kw_flash_ops`; - |
 | block | T `kw_block_read _write _geometry _sync` | `kw_block_ops`; - |
 | spmi | `kw_spmi_read _write _update _command _reg_read _reg_write _reg0_write _ext_read _ext_write _extl_read _extl_write` | `kw_spmi_ops,kw_spmi_bus`; `kw_spmi_bus_init _bus_lock _bus_unlock` |
 | timer | T `kw_hwtimer_read _get_freq _cancel_alarm`; `kw_hwtimer_us_to_counts`; `KW_EXPORT_AS` `kw_hwtimer_set_alarm`, `kw_hwtimer_set_periodic` (`timer_mod.c`) | `kw_timer_ops`; - |
@@ -1926,8 +1917,9 @@ Group `storage` (`subsys/storage/kw_storage.c`, header `kw/storage.h`): `kw_part
 | another console or system timer | `/chosen` of the board | none (`KW_DT_CONSOLE`, `KW_DT_SYSTEM_TIMER`); no console = empty inlines |
 | more / fewer clocks, other gate bits, another divider encoding | child nodes of the `kw,reg-clocks` node (`/delete-node/ clock@5`, changed properties); a row of zeros answers `KW_EINVAL`; the count array follows the table (`CLK_REG_CLOCKS_MAX`); a deleted clock that is still somebody's parent is refused at probe | none |
 | a real clock controller replaces the described one | same label, other `compatible`, its own binding and driver (`KW_EXTRA_ROOTS` possible) | none: consumers hold `{device, id}` |
-| another flash part: capacity, speed, erase time | `size`, `spi-max-frequency`, `kw,erase-timeout-ms` of the board's node | none |
-| a flash part that must be read with 0Bh at its speed, or that erases 64 KiB with D8h | `m25p,fast-read` / `kw,erase-64k` on the node (what the PART can do) AND `KW_CFG_SPI_NOR_FAST_READ=1` / `KW_CFG_SPI_NOR_ERASE_64K=1` in `KW_BOARD_CONFIG` (the code in the board's images). A fast-read node on an image built without the option is refused at probe, never read wrongly. | none |
+| (nor-user) another flash part, also of another maker | nothing if its id is in the table and unique; `kw,part` for a shared id; `spi-max-frequency`; `kw,protect-at-start` is looked at again (range rules and size differ) | none |
+| (nor-user) a part that is not in the table | `boards/<board>/nor_parts.c`; without it the chip works on one line with `size` and the time-outs of the node | none |
+| (nor-user) fewer data lines on the board, or a controller without four lines | `spi-rx-bus-width`, `spi-tx-bus-width`; the controller's answer to `KW_SPI_MEM_CHECK` | none |
 | other partition layout | the board's `partitions` node; `kw,index` keeps the meaning | none |
 | an erratum of a silicon revision | a flag property `<vendor>,erratum-<name>` in the binding's `flags`, set by the revision's `soc.dtsi`; the driver tests `cfg->flags`. Example: `kw,erratum-tx-stall` of the model UART (invented, 4.3) | the one driver, +1 flag test |
 | a UART / I2C / SPI IP variant (FIFO depth, missing feature) | `"by-compatible"` data or a property of the binding; class limits through `kw_i2c_bus_init()` caps | none |
@@ -2555,7 +2547,7 @@ target_disable(dev):      lock;  d->ctrl &= ~TGT_EN;  write32(CTRL, d->ctrl);  w
 ### 4.5 SPI model controller
 
 > **ORDER OF THE OWNER, 2026-12-24 15:05 (`decisions/shared.md` section 21, last entry): user programs access the SPI NOR flash by physical address without a file system; protection, quad mode and security registers
-> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. If that file does not exist yet, do the parts that do not depend on it and look again before you go on.**
+> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. The file exists and was checked: build from it; what it changes here is marked "(nor-user)". (nor-user)**
 
 
 ```c
@@ -2588,11 +2580,16 @@ probe:              hw_init, kw_spi_bus_init(dev)
 A real driver follows the same two-step rule (configuration with the chip select released, then the select) and derives
 every time limit from the rate in force, never from a constant.
 
+(nor-user) `xspi` also has `mem`: the phases opcode, address, dummy, data of ONE chip-select cycle, each with its number of lines; in the dummy phase the lines of the address phase are high for at least two clocks. With `KW_SPI_MEM_CHECK` it returns before any register access.
+
 ### 4.6 SPI NOR command engine (`spi_nor_cmd.h`)
 
 > **ORDER OF THE OWNER, 2026-12-24 15:05 (`decisions/shared.md` section 21, last entry): user programs access the SPI NOR flash by physical address without a file system; protection, quad mode and security registers
-> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. If that file does not exist yet, do the parts that do not depend on it and look again before you go on.**
+> are mandatory. `nor-user.md` holds the interfaces and wins over this section. Main sizes: 32, 64, 128 Mbit. Two example controllers (xspi, xqspi), DMA. The file exists and was checked: build from it; what it changes here is marked "(nor-user)". (nor-user)**
 
+
+(nor-user) This engine stays as written for transport 2 (`spinor_cb.c`), and `nor_wait_ready()`, `nor_busy()`, `nor_settle()`, `nor_write_enable()`, `nor_detect()`, `nor_size()` for both. In transport 1 `nor_io()` becomes one `kw_spi_mem_held()`; read, program and erase take opcode, lines, dummy clocks
+and limits from the entry, test the protection before each piece and release the bus between pieces (nor-user 3.5, 7); `spi_nor_hw_init()` is nor-user 4.3; `nor_settle()` also ends a Macronix OTP mode. The options `FAST_READ` and `ERASE_64K` and the property `kw,erase-64k` below are gone.
 
 The including file defines `nor_dev_t`, `static int nor_io(nor_dev_t d, const uint8_t *hdr, uint32_t hdr_len,
 const void *tx, void *rx, uint32_t len)` (ONE chip-select cycle: send `hdr`, then, if `len != 0`, exchange `len` data bytes),
@@ -3204,10 +3201,10 @@ written out, the rest as a table (same form). The options `KW_CFG_CLOCK_FILE SER
 | `KW_CFG_SERIAL_TX_RING` | int 0..4096 | 0 | transmit ring (0 or a power of two); 0: a write fills the FIFO and busy-waits for room | code about 240 [E]; RAM value + 48 per port |
 | `KW_CFG_I2C_TARGET` | bool | 0 | target (slave) mode: registry in the core, the two operations in the drivers | core about 110 [E], model driver about 180 [E]; 8 B RAM per bus |
 | `KW_CFG_I2C_TIMEOUT_MS` | int 1..60000 | 100 | allowance per message until `kw_i2c_set_timeout()` changes it | 0 |
-| `KW_CFG_SPI_NOR_READ_ONLY` | bool | 0 | `spi_nor` without program, erase and busy mark (`write` / `erase` slots NULL) | saves about 222 on M3 [meas] |
-| `KW_CFG_SPI_NOR_SOFT_RESET` | bool | 0 | 66h + 99h and 100 us before the ID | about 36 [E] |
-| `KW_CFG_SPI_NOR_FAST_READ` | bool | 0 | 0Bh + one dummy byte for nodes with `m25p,fast-read`. Without the option such a node is refused (`KW_ENOTSUP` from `spi_nor_hw_init()`), so a board that sets the property sets the option in `KW_BOARD_CONFIG` | about 24 [E] |
-| `KW_CFG_SPI_NOR_ERASE_64K` | bool | 0 | D8h for aligned 64 KiB pieces of an erase, only on nodes with `kw,erase-64k` | about 48 [E] |
+| `KW_CFG_SPI_NOR_READ_ONLY` | bool | 0 | `spi_nor` without program, erase, status writes and busy mark (the writing slots NULL) | saves about 4 KB [E] (nor-user) |
+| `KW_CFG_SPI_NOR_SOFT_RESET` | bool | 0 | 66h + 99h and 100 us before the ID; the pair AFTER the ID, sent to an idle known chip, is no option (nor-user 4.3) | about 36 [E] |
+| `KW_CFG_SPI_NOR_MAKERS` (nor-user) | bit mask | 0x0F | Winbond 1, GigaDevice 2, Macronix 4, Puya 8: table lines and code of the makers | without Macronix about -0.9 KB |
+| `KW_CFG_SPI_NOR_SFDP` (nor-user) | bool | 1 | 5Ah for size and 4 KiB erase of a chip without entry | about 200 [E] |
 | `KW_CFG_RAMDISK_BYTES` | int 2048..1048576 | 8192 | memory of each `kw,ramdisk` device (multiple of 512); used only when such a node is enabled | the value, in `.bss`, per device |
 | `KW_CFG_STORAGE` | bool | 0 | component `storage`: `kw_part_*`, `kw_blockdev_from_partition()`, `kw_storage_sync_all()`. On a devicetree without partitions only refusing stubs and `kw_storage_sync_all()` remain (4.8); without the option that one is an empty inline | 604 / 548 [P] |
 | `KW_CFG_TICK_FROM_SYSTIMER` | bool | 0 | the kernel tick comes from the device of `kw,system-timer` instead of the CPU's timer (one core, not tickless) | about 60 [E]; the system timer glue itself is compiled only when `kw,system-timer` exists: about 360 [E], 48 B RAM |
@@ -3369,6 +3366,9 @@ without chip select, chip select changed while busy, mode changed while selected
 | model never finishes a byte at SCK 1 MHz; a healthy model at SCK 4 kHz | `KW_ETIMEOUT` after 100 us + two byte times per byte, chip select released; the slow transfer completes with `KW_OK` |
 | `kw_spi_lock()` across three transfers, second thread transfers | the second thread's transfer comes after the third |
 | `kw_spi_transfer_held()` (thin-layers) | without the lock `KW_EPERM`, no register access; under `kw_spi_lock()` as `kw_spi_transfer()`, with no lock round trip and no state read of its own; on a suspended bus `kw_spi_lock()` answers `KW_ENODEV` and the held call `KW_EPERM`; `kw_pm_suspend()` from another thread in the middle of a locked sequence: every transfer of the sequence is `KW_OK`, the suspend returns after the unlock |
+| (nor-user) `kw_spi_mem()` on a controller without `mem`: 03h, 0Bh with 8 dummy clocks, E0h with four address bytes, 05h; four lines; 6 dummy clocks | one `transfer` with the header bytes and FFh per dummy byte; `KW_ENOTSUP` x2 without register access |
+| (nor-user) `KW_SPI_MEM_CHECK`, data NULL; the same command without the flag | `KW_OK` or `KW_ENOTSUP`, no register access; `KW_EINVAL` for NULL data |
+| (nor-user) a controller with `mem` only (`xqspi`) | every row of 6.5 passes; `kw_spi_transfer()` `KW_ENOTSUP`; without the lock `kw_spi_mem_held()` `KW_EPERM` |
 
 ### 6.5 Flash and SPI NOR (`spi_nor_model`: the existing chip model, moved; behaviour byte for byte as brief 7)
 
@@ -3390,8 +3390,6 @@ behind `xspi_model`:
 | write across a page with the fixed page-wrap check of the model (new check, brief 6.11) | 0 violations with the driver; a hand-made 300-byte program at offset 200 gives violations (the check works) |
 | write 0x0C over 0x3C without erase | reads 0x0C; no violation (the data only clears bits: the unchanged model counts every attempt to turn a 0 into a 1) |
 | erase(4096, 8192); erase(100, 4096); erase(0, 100) | two 20h commands; `KW_EINVAL` x2 without bus traffic |
-| `KW_CFG_SPI_NOR_ERASE_64K` and `kw,erase-64k` on the node: erase(0, 128 KiB) / erase(4096, 64 KiB); the option without the property | two D8h / sixteen 20h; only 20h |
-| `m25p,fast-read` + option; the property on a build without the option | reads use 0Bh and 5 header bytes, data identical; probe `KW_ENOTSUP` (never 03h at the fast-read speed) |
 | `KW_CFG_SPI_NOR_SOFT_RESET` | 66h, 99h precede 9Fh |
 | chip stays busy (program) | `KW_ETIMEOUT` not before `kw,program-timeout-ms` of virtual time; polls: 10 fast + about 1 per ms |
 | erase limit 40 ms, the erase takes 45 ms; then a read of ANOTHER sector at once, and again 10 ms later | erase `KW_ETIMEOUT`; first read `KW_ETIMEOUT` after one status read (no 03h sent, nothing returned as data); second read `KW_OK` with the true contents |
@@ -3401,7 +3399,8 @@ behind `xspi_model`:
 | thread A erases 16 blocks, thread B reads on another core | B's read comes between two erase commands or after, never inside a WREN / erase pair; both `KW_OK` |
 | power cut sweep through `kw_fs` on the device path (partition block device, 6.7) | the same invariant as `test_power_loss`: after every cut point the file is the old or the new one |
 | suspend during an erase | `kw_pm_suspend()` returns after the erase finished |
-| locks (thin-layers) | one bus-lock round trip per read, program or erase, whatever the number of transfers; the same results when the NOR is alone on the bus and beside a second device (base and derivative) |
+| (nor-user) all rows of `nor-user.md` section 10 | as there; they replace the rows for fast read and 64 KiB erase |
+| locks (thin-layers) | one bus-lock round trip per read and per PIECE of a program (4 KiB) or erase (one command) (nor-user), whatever the number of transfers; the same results when the NOR is alone on the bus and beside a second device (base and derivative) |
 
 ### 6.6 Block class and RAM disk
 
@@ -3591,7 +3590,8 @@ configuration + 4 B RAM (thin-layers). In an image with modules each exported on
 | `xi2c` (model). The checker's build of the first version without target mode, suspend, remove and recover was 658 / 614 + 72 of objects; with STOP through the state machine, abort and the owed STOP | about 800 [E] | 28 |
 | SPI core: transfer with its held entry (thin-layers), lock, unlock | 156 / 148 [P] + about 20 [E] | 40 per bus |
 | `xspi` (model, polled): transfer 308 / 292, hw_init 24 / 20 [meas-f]; + table, suspend, resume | about 420 [E] | 8 |
-| `spi_nor` (detect + init 218, operation frame with read / program / erase 356, wait 76, write enable 58, io 48, status 28, entries 70) | 854 / 864 [P] + about 70 [E] (detection rules, busy mark) | 16 |
+| (nor-user) `spi_nor` with protection, quad, security registers, tables of four makers: 7,150 / 7,184 [T sketch] + range rules 302 / 300 [T] + detection 200, SFDP 200 [E] | about 7,850 / 7,880 | 32 |
+| (nor-user) SPI core: `kw_spi_mem()`, `kw_spi_mem_held()` with the way through `transfer` | 298 / 304 [T] | 0 |
 | `spinor_cb.c` (legacy API; linked only where `kw_spinor_init()` is called) | about 730 [E] | in `kw_spinor_t` (60, unchanged) |
 | flash core / block core + `ramdev` (thin-layers: no storage tables) | 0 / about 110 [E], without the real copies | `KW_CFG_RAMDISK_BYTES` per RAM disk |
 | partition layer (`KW_CFG_STORAGE`) | 604 / 548 [P] | 44 per mounted partition |
@@ -3616,7 +3616,7 @@ system timer, target mode and both rings about 8 KB (thin-layers: no file operat
 | eMMC with one host (cache, reliable write, notification + 0.45) | 5.2 KB | | update | 1.6 KB |
 | POSIX tier 1 with files | 3.1 KB | | handler stacks, 640 B per core | 0.6 KB |
 | update | 3.3 KB | | threads: 900 B above `kw_dev_init(1)` for the first one, about 2.6 KB for each one with file I/O on the eMMC, shell 3 KB | about 9 KB |
-| flash by physical address with protection, quad and security registers (`nor-user.md` replaces this number) | 3 to 4 KB | | | |
+| flash by physical address with protection, quad and security registers (nor-user: measured on a sketch; 1 KB of it stood in the row "SPI + NOR" already) | about 7.2 KB | | | |
 | export table and real copies of the class groups | 1.5 KB | | | |
 | **sum** | **63 to 66 KB = 55 to 58 % of 114,688 B**; Cortex-M0 about 2 KB more | | **sum** | **about 20 KB = 30 % of 65,472 B**; about 45 KB stay for the module arena |
 
@@ -3768,11 +3768,7 @@ Each with the default this design uses until the owner answers.
    generic description + the board hook; anything else is a SoC driver behind the same `{device, id}` references.
 3. **Clocks when the firmware starts.** Does an earlier stage set oscillators, PLLs and dividers, or the firmware? Default:
    the firmware, always, when its board has the clock hook; without the hook it runs on what it finds (R-BT-1; INT-10).
-4. **NOR part.** Type, capacity, longest page program and 4 KiB erase time, highest SCK for opcode 03h, number of dummy
-   cycles of 0Bh (this design sends one dummy byte [M]), whether D8h erases exactly 64 KiB (it is sent only for a node
-   with `kw,erase-64k`), support and recovery time of 66h / 99h, does 9Fh or 05h answer while the chip is busy, block
-   protection after power-up. Defaults: 100 ms and 3,000 ms limits, plain read at `spi-max-frequency`, no fast read, no
-   64 KiB erase, no reset command, no protection handling.
+4. **NOR part.** (nor-user) Which part of which maker is fitted on each board (table of `nor-user.md` 6; the exact part where the id is shared), and whether CS# has a pull-up. Limits, dummy clocks and opcodes come from the table.
 5. **"No chip" rule.** An invalid ID together with a status of 0xFF is taken as "no flash fitted" without waiting; with
    any other status the ID is read once more, after the busy wait when the status shows WIP [A]. Confirm that the fitted
    part cannot show status 0xFF while it is busy.
