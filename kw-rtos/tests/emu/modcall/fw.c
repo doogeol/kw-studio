@@ -1,6 +1,6 @@
 /* A firmware stub: functions that a module calls, the export table, and what a loader does with a module file. */
 #include "fw.h"
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 KW_EXPORT_HEADER(app, "fw.h");
 

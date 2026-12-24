@@ -7,7 +7,7 @@
 #ifndef KW_FAULT_H
 #define KW_FAULT_H
 
-#include "kw/kw.h"
+#include <kw/kw.h>
 
 #ifdef __cplusplus
 extern "C" {

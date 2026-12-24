@@ -2,7 +2,7 @@
  * allow it, because message queues, file caches and frame buffers go through them; everything else is a byte loop. */
 #include <stdint.h>
 #include <string.h>
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 KW_EXPORT_HEADER(libc, "string.h");
 

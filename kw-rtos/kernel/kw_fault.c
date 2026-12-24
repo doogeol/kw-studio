@@ -1,7 +1,7 @@
 /* kw-rtos CPU fault reporting: the policy. See kw/kw_fault.h. Collecting the record, naming the cause and printing it
  * belong to the architecture. */
 #include "kw_internal.h"
-#include "kw/kw_fault.h"
+#include <kw/kw_fault.h>
 
 kw_fault_info_t kw_last_fault;
 uint32_t kw_fault_count;

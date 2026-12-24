@@ -16,12 +16,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-#include "kw/kw.h"
-#include "kw/kw_atomic.h"
-#include "kw/device.h"
+#include <kw/kw.h>
+#include <kw/kw_atomic.h>
+#include <kw/device.h>
 #include "devicetree_generated.h"
-#include "kw/dtcfg/rtbad.h"
-#include "kw/dtcfg/rtmod.h"
+#include <kw/dtcfg/rtbad.h>
+#include <kw/dtcfg/rtmod.h>
 #include "regtest.h"
 #include "regtest_model.h"
 #include "kw_sim_bus.h"

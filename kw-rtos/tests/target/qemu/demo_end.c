@@ -1,5 +1,5 @@
 /* Ends the sample smp_demo, which runs for ever, after 300 ms: timer 1 of the chip (bench.c describes it). */
-#include "kw/drv_arch.h"
+#include <kw/drv_arch.h>
 #include "../test_host.h"
 
 #define TIMER1 ((volatile uint32_t *)KW_DT_TIMER1_REG_BASE)      /* CTRL, VALUE, RELOAD, INTCLEAR */

@@ -2,11 +2,11 @@
  * subsys/module/kw_module_shell.c. */
 #include <stdarg.h>
 #include <string.h>
-#include "kw/fmt.h"
-#include "kw/kw_shell.h"
-#include "kw/kw_export.h"
+#include <kw/fmt.h>
+#include <kw/kw_shell.h>
+#include <kw/kw_export.h>
 #if KW_CFG_MODULES
-#include "kw/kw_module.h"           /* kw_mod_ref(), kw_mod_reap() */
+#include <kw/kw_module.h>           /* kw_mod_ref(), kw_mod_reap() */
 #endif
 
 #define PROMPT "kw> "

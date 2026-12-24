@@ -68,7 +68,7 @@
 #define KW_RV_HART_SIZE   32
 
 #ifndef __ASSEMBLER__
-#include "kw/arch/riscv/csr.h"
+#include <kw/arch/riscv/csr.h>
 
 /* Not static: kernel functions with external linkage may be inline, too, and use these. */
 #define KW_RV_INLINE inline __attribute__((always_inline))

@@ -3,8 +3,8 @@
  * driver, and the driver of a kind that the board does not have is not in the image. */
 #include <stdio.h>
 #include <string.h>
-#include "kw/kw.h"
-#include "kw/class.h"
+#include <kw/kw.h>
+#include <kw/class.h>
 #include "../core/regtest.h"
 #include "devicetree_generated.h"
 #include "kw_sim_bus.h"

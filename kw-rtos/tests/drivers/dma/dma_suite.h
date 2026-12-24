@@ -3,8 +3,8 @@
 #define DMA_SUITE_H
 
 #include <stdint.h>
-#include "kw/dma_map.h"
-#include "kw/drivers/dma.h"
+#include <kw/dma_map.h>
+#include <kw/drivers/dma.h>
 #include "devicetree_generated.h"
 #include "dma_bench.h"
 #include "kw_sim_bus.h"

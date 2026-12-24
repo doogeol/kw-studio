@@ -1,8 +1,8 @@
 /* kw-rtos host tests: event framework, work queues. */
 #include "kw_test_pool.h"
-#include "kw/kw_fw.h"
-#include "kw/kw_work.h"
-#include "kw/kw_arch.h"
+#include <kw/kw_fw.h>
+#include <kw/kw_work.h>
+#include <kw/kw_arch.h>
 
 /* ---- 11. event framework ----------------------------------------------- */
 enum { SIG_PING = KW_SIG_USER, SIG_PONG, SIG_NEWS, SIG_TICK, SIG_SHARED };

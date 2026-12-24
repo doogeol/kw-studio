@@ -1,7 +1,7 @@
 /* Example module that adds a shell command while it is loaded. */
-#include "kw/kw.h"
-#include "kw/kw_module.h"
-#include "kw/kw_shell.h"
+#include <kw/kw.h>
+#include <kw/kw_module.h>
+#include <kw/kw_shell.h>
 
 static int calls;
 

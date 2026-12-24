@@ -3,7 +3,7 @@
 #ifndef KW_POSIX_TIME_H
 #define KW_POSIX_TIME_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 #include "sys/types.h"
 
 #define CLOCK_REALTIME  KW_CLOCK_REALTIME

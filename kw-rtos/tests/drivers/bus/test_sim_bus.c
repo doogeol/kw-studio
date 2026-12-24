@@ -4,11 +4,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-#include "kw/kw.h"
-#include "kw/dma_map.h"
-#include "kw/device.h"
-#include "kw/drv_arch.h"
-#include "kw/reg.h"
+#include <kw/kw.h>
+#include <kw/dma_map.h>
+#include <kw/device.h>
+#include <kw/drv_arch.h>
+#include <kw/reg.h>
 #include "kw_regfile.h"
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"

@@ -499,7 +499,7 @@ class Boards(unittest.TestCase):
             return found, h
         found, h = numbers()
         self.assertEqual(found, {'A': '4', 'B': '0', 'FS': '7'})
-        for text_ in ('#include "kw/class.h"', 'KW_DT_PART_B_DEVICE  (&kw_dev_nor0)', 'KW_DT_PART_B_CLASS   KW_CLASS_FLASH',
+        for text_ in ('#include <kw/class.h>', 'KW_DT_PART_B_DEVICE  (&kw_dev_nor0)', 'KW_DT_PART_B_CLASS   KW_CLASS_FLASH',
                       'KW_DT_PART_FS_DEVICE (&kw_dev_m)', 'KW_DT_PART_FS_CLASS  KW_CLASS_MMC'):
             self.assertIn(text_, h)
         over = '\n/delete-node/ &a;\n&nor0 { partitions { partition@4000 { label = "c"; kw,index = <1>; reg = <0x4000 0x1000>; }; }; };'
@@ -729,7 +729,7 @@ class Boards(unittest.TestCase):
         code = [x for x in c.split('\n') if x and not x.startswith(('/*', ' *'))]
         self.assertEqual(code[:2] + code[-1:], ['#include "devicetree_generated.h"', '#if KW_CFG_DRIVER_MODEL', '#endif /* KW_CFG_DRIVER_MODEL */'])
         outside = h[:h.index('#if KW_CFG_DRIVER_MODEL\n')] + h[h.index('#endif /* KW_CFG_DRIVER_MODEL */'):]
-        self.assertEqual(re.findall(r'#include (.*)', outside), ['"devicetree_facts.h"', '"kw/class.h"'])
+        self.assertEqual(re.findall(r'#include (.*)', outside), ['"devicetree_facts.h"', '<kw/class.h>'])
         self.assertNotIn('kw_', outside)
         self.assertEqual(sorted(re.findall(r'#define KW_DT_(\w+)', outside)), [
             'CLKC_REG_BASE', 'CLKC_REG_SIZE', 'SPI0_IRQ', 'SPI0_REG_BASE', 'SPI0_REG_SIZE', 'UART0_IRQ', 'UART0_REG_BASE', 'UART0_REG_SIZE'])

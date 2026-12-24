@@ -1,5 +1,5 @@
 /* kw-rtos: text formatting (kw/fmt.h). */
-#include "kw/fmt.h"
+#include <kw/fmt.h>
 
 #if KW_CFG_FMT_LL
 typedef uint64_t num_t;

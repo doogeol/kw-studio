@@ -1,6 +1,6 @@
 /* kw-rtos, Cortex-M: entry of a released core, and the step from boot code to the idle thread. ARMv6-M instructions, used
  * on every Cortex-M. */
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
     .syntax unified
     .thumb
 

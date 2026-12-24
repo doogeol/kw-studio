@@ -1,5 +1,5 @@
 /* kw-rtos, ARMv7-M and ARMv7E-M (Cortex-M3, M4, M7): context switch and fault entry. */
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 #if !KW_ARM_V6M
     .syntax unified
     .thumb

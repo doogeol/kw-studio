@@ -1,7 +1,7 @@
 /* kw-rtos, RV32: collects the fault record, removes a killed thread, names the cause and prints it. See kw/kw_fault.h.
  * Never compiled for the target: a compiler front end has checked it. */
 #include "kw_internal.h"
-#include "kw/kw_fault.h"
+#include <kw/kw_fault.h>
 
 int kw_arch_fault_data_addr(const kw_fault_info_t *f, uint32_t *addr)
 {

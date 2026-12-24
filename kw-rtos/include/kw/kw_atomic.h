@@ -18,7 +18,7 @@
 #define KW_ATOMIC_H
 
 #include <stdint.h>
-#include "kw/kw_config.h"
+#include <kw/kw_config.h>
 
 /* A word that only the functions below write while it is shared. */
 typedef uint32_t kw_atomic_t;
@@ -38,7 +38,7 @@ uint32_t kw_atomic_rmw(kw_atomic_t *a, uint32_t and_mask, uint32_t xor_mask, uin
 uint32_t kw_atomic_cas_val(kw_atomic_t *a, uint32_t expect, uint32_t desired);
 
 #ifndef KW_MODULE_BUILD                 /* a module is built for any number of cores: it uses the functions only */
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 /* Full barrier between cores: every earlier load and store of this core is ordered before every later one, as the
  * other cores see them. Any context. With one core, or with KW_CFG_SMP_BARRIER=0, only the compiler is held back
  * (the simulation always makes a real barrier): towards devices and bus masters use kw_arch_mb(). */

@@ -1,6 +1,6 @@
 /* kw-rtos host tests: condition variable, queues, pipe, mailbox, poll, heap. */
 #include "kw_test_pool.h"
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 
 /* ---- 18. condition variable: bounded buffer ---------------------------- */
 static kw_mutex_t bb_mtx;

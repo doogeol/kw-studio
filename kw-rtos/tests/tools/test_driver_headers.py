@@ -143,7 +143,7 @@ class Headers(Compile):
 
     def test_storage_geometry(self):
         for kind in KINDS:
-            self.accepted(kind, '#include "kw/drivers/storage.h"\n_Static_assert(sizeof(struct kw_storage_geometry) == 16, "size");\n'
+            self.accepted(kind, '#include <kw/drivers/storage.h>\n_Static_assert(sizeof(struct kw_storage_geometry) == 16, "size");\n'
                                 '_Static_assert((KW_STORAGE_F_READ_ONLY & KW_STORAGE_F_AND_WRITE) == 0, "flags");\n')
 
     def test_core_sources(self):
@@ -163,7 +163,7 @@ class Headers(Compile):
             ('struct kw_clk_ref', 8), ('struct kw_res', 12), ('struct kw_driver', 24),
             ('struct kw_devstate', 4), ('struct kw_device', 20), ('struct kw_devname', 8), ('struct kw_unbound', 12),
             ('struct kw_partition', 12), ('struct kw_drv_wait', 8)))
-        text = '#include "kw/drv_os.h"\n#include "kw/partition.h"\n' + text
+        text = '#include <kw/drv_os.h>\n#include <kw/partition.h>\n' + text
         # the table and the handler are the first members: a class call and the dispatch load them without an offset
         text += ('_Static_assert(offsetof(struct kw_device, api) == 0 && offsetof(struct kw_driver, isr) == 0, "first members");\n'
                  '_Static_assert(sizeof(kw_api_none) == 4 * KW_API_NONE_OPS, "");\n')
@@ -173,8 +173,8 @@ class Headers(Compile):
                     self.accepted(kind, text)
 
     # A class of two operations as kw/drivers/<class>.h writes it, and a user of it.
-    CLASS = '''#include "kw/device.h"
-#include "kw/linker.h"
+    CLASS = '''#include <kw/device.h>
+#include <kw/linker.h>
 struct kw_x_ops {
     int (*first)(const struct kw_device *dev);
     int (*go)(const struct kw_device *dev, uint32_t n);
@@ -226,17 +226,17 @@ int user2(const struct kw_device *dev, uint32_t n) { return kw_x_go(dev, n) + kw
     def test_without_the_model(self):
         """Delays, sleeps, locks and registers are left; devices and waits are not."""
         no_model = '-DKW_CFG_DRIVER_MODEL=0'
-        self.accepted('cortex-m3', '''#include "kw/drv_os.h"
+        self.accepted('cortex-m3', '''#include <kw/drv_os.h>
 int f(kw_drv_mutex_t *m);
 int f(kw_drv_mutex_t *m) { kw_drv_sleep(10); return kw_drv_mutex_lock(m); }
 ''', no_model)
-        self.rejected('cortex-m3', '#include "kw/drv_os.h"\nstruct kw_drv_wait w;\nint n = sizeof w;\n',
+        self.rejected('cortex-m3', '#include <kw/drv_os.h>\nstruct kw_drv_wait w;\nint n = sizeof w;\n',
                       'incomplete type|storage size', no_model)
-        self.rejected('cortex-m3', '#include "kw/device.h"\n\n', 'loadable drivers need the driver model', no_model,
+        self.rejected('cortex-m3', '#include <kw/device.h>\n\n', 'loadable drivers need the driver model', no_model,
                       '-DKW_CFG_DRIVER_MODULES=1')
 
     def test_lock_result_must_be_used(self):
-        self.rejected('cortex-m3', '''#include "kw/drv_os.h"
+        self.rejected('cortex-m3', '''#include <kw/drv_os.h>
 void f(kw_drv_mutex_t *m);
 void f(kw_drv_mutex_t *m) { kw_drv_mutex_lock(m); }
 ''', 'unused.result')
@@ -256,7 +256,7 @@ void f(kw_drv_mutex_t *m) { kw_drv_mutex_lock(m); }
 
 
 class Registers(Compile):
-    FIELD = '#include "kw/reg.h"\n#define F_DIV KW_MASK(15, 8)\n'
+    FIELD = '#include <kw/reg.h>\n#define F_DIV KW_MASK(15, 8)\n'
 
     def test_field_macros(self):
         good = self.FIELD + '''
@@ -300,7 +300,7 @@ uint32_t prep(uint32_t v) { return KW_FIELD_PREP(F_DIV, v); }
 
     def test_one_access_of_the_named_width(self):
         """The target form of every access is one load or store that the compiler does not drop or widen."""
-        text = '#include "kw/reg.h"\n'
+        text = '#include <kw/reg.h>\n'
         for bits in (8, 16, 32):
             text += f'void r{bits}(uintptr_t a);\nvoid r{bits}(uintptr_t a) {{ (void)kw_reg_read{bits}(a); }}\n'
             text += f'void w{bits}(uintptr_t a);\nvoid w{bits}(uintptr_t a) {{ kw_reg_write{bits}(a, 1u); kw_reg_write{bits}(a, 1u); }}\n'
@@ -314,8 +314,8 @@ uint32_t prep(uint32_t v) { return KW_FIELD_PREP(F_DIV, v); }
 
 
 class DmaMap(Compile):
-    PATTERNS = '''#include "kw/dma_map.h"
-#include "kw/reg.h"
+    PATTERNS = '''#include <kw/dma_map.h>
+#include <kw/reg.h>
 struct hdr { uint16_t len; uint16_t type; };
 static KW_DMA_BUF(buf, 64);
 int rx(uintptr_t base), tx(uintptr_t base);
@@ -374,14 +374,14 @@ int tx(uintptr_t base)
         self.assertLessEqual(sum(self.sizes(cached).values()), 86 * 1.05)
         self.assertEqual(self.sizes(self.accepted('cortex-m7', 'drivers/core/kw_dma_map.c')), {})
         self.rejected('cortex-m7', 'drivers/core/kw_dma_map.c', 'data caches? coherent|keeps them coherent', *DCACHE, *cores(2))
-        self.accepted('cortex-m7', '#include "kw/dma_map.h"\n'
+        self.accepted('cortex-m7', '#include <kw/dma_map.h>\n'
                       'static KW_DMA_BUF(b, 33);\n_Static_assert(sizeof b == 64 && _Alignof(b) == 32, "");\n'
                       'void *p(void);\nvoid *p(void) { return b; }\n', *DCACHE)
 
     def test_cache_order(self):
         """Which lines are cleaned and invalidated, and on which side of the barrier: kw_dma_map.c runs on the host."""
         program = '''#include <stdio.h>
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 static void t_clean(const void *a, uint32_t n) { printf("clean %x+%u ", (unsigned)(uintptr_t)a, (unsigned)n); }
 static void t_inval(void *a, uint32_t n) { printf("inval %x+%u ", (unsigned)(uintptr_t)a, (unsigned)n); }
 static void t_mb(void) { printf("mb "); }
@@ -421,7 +421,7 @@ int main(void)
 
 class SpecialRegisters(Compile):
     def test_arm(self):
-        text = '''#include "kw/arch/arm/sysreg.h"
+        text = '''#include <kw/arch/arm/sysreg.h>
 uint32_t save(void), ipsr(void);
 void restore(uint32_t k), control(uint32_t v), stacks(void), barriers(void);
 uint32_t save(void) { return kw_arm_primask_save(); }
@@ -451,7 +451,7 @@ uint32_t masks(void) { kw_arm_basepri_set(0); kw_arm_faultmask_set(0); return kw
                     self.assertRegex(' | '.join(code['raise_mask']), r'(?i)^msr basepri_max, r0')
 
     def test_riscv(self):
-        self.accepted('rv32imc', '''#include "kw/arch/riscv/csr.h"
+        self.accepted('rv32imc', '''#include <kw/arch/riscv/csr.h>
 uint32_t f(uint32_t v);
 uint32_t f(uint32_t v)
 {

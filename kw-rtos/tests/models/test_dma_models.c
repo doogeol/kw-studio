@@ -2,8 +2,8 @@
  * trusts them to see a mistake of a driver: here every mistake is made. */
 #include <stdio.h>
 #include <string.h>
-#include "kw/dma_map.h"
-#include "kw/reg.h"
+#include <kw/dma_map.h>
+#include <kw/reg.h>
 #include "dmadev_model.h"
 #include "kw_sim_bus.h"
 #include "ram_model.h"

@@ -1,6 +1,6 @@
 /* kw-rtos, RV32: the one trap entry and exit, with the context switch; the step from boot code to the idle thread; entry of
  * a released core. NEVER ASSEMBLED, NEVER RUN on a CPU: tests/emu/test_riscv.py interprets the text. */
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 
     .macro frame op                     # \op = sw or lw: every register but sp, gp, tp and t0
     \op   ra,   0(sp)

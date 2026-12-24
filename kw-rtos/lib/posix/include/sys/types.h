@@ -2,7 +2,7 @@
 #ifndef KW_POSIX_SYS_TYPES_H
 #define KW_POSIX_SYS_TYPES_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 
 typedef kw_ssize_t      ssize_t;
 typedef kw_off_t        off_t;

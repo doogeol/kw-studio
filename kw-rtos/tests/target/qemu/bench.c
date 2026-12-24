@@ -5,8 +5,8 @@
  *   timer 1  ends a program that does not end by itself after BENCH_LIMIT_MS milliseconds of the chip, with BENCH_LIMIT_CODE.
  *
  * Both start before main(). With interrupts masked for ever only the runner ends the run. */
-#include "kw/kw_arch.h"
-#include "kw/drv_arch.h"
+#include <kw/kw_arch.h>
+#include <kw/drv_arch.h>
 #include "../test_host.h"
 
 #ifndef BENCH_LIMIT_MS

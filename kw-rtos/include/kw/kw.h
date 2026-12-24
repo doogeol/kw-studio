@@ -17,8 +17,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "kw/kw_config.h"
-#include "kw/kw_err.h"           /* KW_OK, KW_E...: the result codes */
+#include <kw/kw_config.h>
+#include <kw/kw_err.h>           /* KW_OK, KW_E...: the result codes */
 
 #ifdef __cplusplus
 extern "C" {

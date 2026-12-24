@@ -3,8 +3,8 @@
  *
  * With KW_CFG_BOARD_CLOCK_INIT the program is a board with a clock hook. HOOK_RESULT: what the hook returns. */
 #include "test_image.h"
-#include "kw/board_clock.h"
-#include "kw/boot.h"
+#include <kw/board_clock.h>
+#include <kw/boot.h>
 
 #ifndef HOOK_RESULT
 #define HOOK_RESULT KW_OK

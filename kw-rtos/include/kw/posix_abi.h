@@ -12,7 +12,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "kw/cpu_kind.h"
+#include <kw/cpu_kind.h>
 
 /* ---- open flags: second argument of open() ---- */
 #define KW_O_RDONLY     0x0000  /* read only */

@@ -7,15 +7,15 @@
 #include "kw_test.h"
 #include "kw_sim.h"
 #include "devicetree_generated.h"
-#include "kw/crc.h"
-#include "kw/device.h"
-#include "kw/dtcfg/moddev.h"
-#include "kw/kw_arch.h"
-#include "kw/kw_export.h"
-#include "kw/kw_fs.h"
-#include "kw/kw_module.h"
-#include "kw/kw_shell.h"
-#include "kw/kw_work.h"
+#include <kw/crc.h>
+#include <kw/device.h>
+#include <kw/dtcfg/moddev.h>
+#include <kw/kw_arch.h>
+#include <kw/kw_export.h>
+#include <kw/kw_fs.h>
+#include <kw/kw_module.h>
+#include <kw/kw_shell.h>
+#include <kw/kw_work.h>
 
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
 #define PUT(x, v) __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)

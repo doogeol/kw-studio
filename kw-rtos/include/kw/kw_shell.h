@@ -5,7 +5,7 @@
 #ifndef KW_SHELL_H
 #define KW_SHELL_H
 
-#include "kw/kw.h"
+#include <kw/kw.h>
 
 #ifdef __cplusplus
 extern "C" {

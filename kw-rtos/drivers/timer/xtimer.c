@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver xtimer (placeholder hardware timer): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/xtimer.h"
+#include <kw/dtcfg/xtimer.h>
 
 static int xtimer_probe(const struct kw_device *dev)
 {

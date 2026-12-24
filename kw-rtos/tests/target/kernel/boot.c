@@ -4,8 +4,8 @@
  *   - kw_arch_irq_enable() works in boot context, before and after kw_arch_start_secondaries(), and from a thread;
  *   - no core is online before kw_kernel_start(). */
 #include "test_image.h"
-#include "kw/boot_share.h"
-#include "kw/crc.h"
+#include <kw/boot_share.h>
+#include <kw/crc.h>
 
 KW_USED volatile int r_before = -99, r_after = -99, r_call = -99, r_thread = -99;
 KW_USED volatile uint32_t online = 99, info_ok, cores;

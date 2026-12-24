@@ -6,9 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "kw/kw.h"
-#include "kw/kw_arch.h"
-#include "kw/kw_module.h"
+#include <kw/kw.h>
+#include <kw/kw_arch.h>
+#include <kw/kw_module.h>
 
 /* The loader did something that no input may make it do: the test ends at once. */
 static void stub_fail(const char *what)

@@ -1,6 +1,6 @@
 /* kw-rtos driver core: interrupt lines of the devices and their dispatch. */
 #include "devicetree_generated.h"
-#include "kw/drv_arch.h"
+#include <kw/drv_arch.h>
 #include "kw_core.h"
 
 #if KW_CFG_DRIVER_MODEL

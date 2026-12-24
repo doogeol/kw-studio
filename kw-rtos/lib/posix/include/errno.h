@@ -2,7 +2,7 @@
 #ifndef KW_POSIX_ERRNO_H
 #define KW_POSIX_ERRNO_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 
 /* Address of errno of the calling thread: kw_posix_errno(). */
 int *__errno(void);

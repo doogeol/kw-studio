@@ -4,7 +4,7 @@
  * On a CPU without VTOR it is the table in RAM to which the ROM forwards: the ROM reads its address from the relay word
  * of kw/boot_share.h and jumps to the word of the exception with LR and the stacked frame untouched. Its first two words
  * are not handlers; a ROM or loader may take the start address from word 1. */
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
     .syntax unified
     .thumb
 

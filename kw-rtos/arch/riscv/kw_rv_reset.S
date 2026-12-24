@@ -1,7 +1,7 @@
 /* kw-rtos, RV32: entry of the image, trap table, parking of the other cores. NEVER ASSEMBLED, NEVER RUN on a CPU:
  * tests/emu/test_riscv.py interprets the text. */
-#include "kw/kw_arch.h"
-#include "kw/boot_share.h"
+#include <kw/kw_arch.h>
+#include <kw/boot_share.h>
 #include <kw_soc_asm.inc>
 
     .section .kw_vectors, "ax", @progbits

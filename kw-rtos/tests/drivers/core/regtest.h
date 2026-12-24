@@ -3,11 +3,11 @@
 #ifndef REGTEST_H
 #define REGTEST_H
 
-#include "kw/device.h"
-#include "kw/drv_os.h"
-#include "kw/linker.h"
-#include "kw/reg.h"
-#include "kw/dtcfg/regtest.h"
+#include <kw/device.h>
+#include <kw/drv_os.h>
+#include <kw/linker.h>
+#include <kw/reg.h>
+#include <kw/dtcfg/regtest.h>
 
 #define RT_ID       0x00u           /* RO 32: RT_ID_VALUE */
 #define RT_CTRL     0x04u           /* RW 32 */

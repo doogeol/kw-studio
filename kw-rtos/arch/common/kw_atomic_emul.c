@@ -76,7 +76,7 @@ uint32_t kw_atomic_load(const kw_atomic_t *a) { return kw_atomic_get(a); }
 #endif
 
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 #if KW_CFG_MODULES
 KW_EXPORT(kernel, kw_atomic_load);
 KW_EXPORT(kernel, kw_atomic_rmw);

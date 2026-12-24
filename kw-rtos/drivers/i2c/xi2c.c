@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver xi2c (placeholder I2C controller): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/xi2c.h"
+#include <kw/dtcfg/xi2c.h>
 
 static int xi2c_probe(const struct kw_device *dev)
 {

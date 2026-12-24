@@ -1,11 +1,11 @@
 /* kw-rtos: the firmware's side of the shared block at the base of data RAM (kw/boot_share.h): checks and copies the
  * information block, takes the request of the last run, writes the one for the next start. */
 #include <stddef.h>
-#include "kw/boot.h"
-#include "kw/crc.h"
-#include "kw/kw_arch.h"
-#include "kw/kw_err.h"
-#include "kw/kw_export.h"
+#include <kw/boot.h>
+#include <kw/crc.h>
+#include <kw/kw_arch.h>
+#include <kw/kw_err.h>
+#include <kw/kw_export.h>
 
 static struct kw_boot_info info;        /* version 0: there was no valid block */
 static uint32_t request_bits;

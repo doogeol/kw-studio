@@ -1,6 +1,6 @@
 /* kw-rtos, RV32: what an image needs besides its reset code and what needs no kernel: the handler stacks and a delay.
  * Never compiled for the target: a compiler front end has checked it. */
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 
 /* Core c uses the bytes from its top, kw_arch_hstack[c] + KW_CFG_HANDLER_STACK_SIZE, downwards. The linker script
  * places the array and checks its size. */

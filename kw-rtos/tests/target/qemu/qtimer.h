@@ -3,10 +3,10 @@
 #ifndef QTIMER_H
 #define QTIMER_H
 
-#include "kw/device.h"
-#include "kw/drv_os.h"
-#include "kw/linker.h"
-#include "kw/reg.h"
+#include <kw/device.h>
+#include <kw/drv_os.h>
+#include <kw/linker.h>
+#include <kw/reg.h>
 
 #define QT_CTRL      0x0u
 #define QT_CTRL_EN      KW_BIT(0)

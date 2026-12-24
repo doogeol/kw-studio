@@ -5,7 +5,7 @@
  * never run. */
 #include <string.h>
 #include "test_image.h"
-#include "kw/kw_work.h"
+#include <kw/kw_work.h>
 
 #define ROUNDS 24u
 #define FREED  0x5A5A5A5Au

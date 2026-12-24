@@ -5,7 +5,7 @@
 #ifndef KW_POSIX_STDIO_H
 #define KW_POSIX_STDIO_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 #include <stdarg.h>
 #include "fcntl.h"
 #include "sys/types.h"

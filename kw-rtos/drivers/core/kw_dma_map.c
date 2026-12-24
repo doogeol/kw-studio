@@ -3,8 +3,8 @@
  *
  * Whole cache lines only, hence the alignment rule of kw_dma_map(): a line that the buffer shares with other data would
  * lose their last writes when it is invalidated. */
-#include "kw/dma_map.h"
-#include "kw/kw_export.h"
+#include <kw/dma_map.h>
+#include <kw/kw_export.h>
 
 #if KW_CFG_DMA_CACHE_LINE > 4 && !KW_CFG_SIM_BUS
 

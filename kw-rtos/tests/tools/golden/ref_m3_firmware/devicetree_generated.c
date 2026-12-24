@@ -2,23 +2,23 @@
 #include "devicetree_generated.h"
 
 #if KW_CFG_DRIVER_MODEL
-#include "kw/dtcfg/clkc.h"
-#include "kw/dtcfg/xuart.h"
+#include <kw/dtcfg/clkc.h>
+#include <kw/dtcfg/xuart.h>
 #include "serial/xuart.h"
-#include "kw/dtcfg/xi2c.h"
+#include <kw/dtcfg/xi2c.h>
 #include "i2c/xi2c.h"
-#include "kw/dtcfg/xpmic.h"
-#include "kw/dtcfg/xspi.h"
+#include <kw/dtcfg/xpmic.h>
+#include <kw/dtcfg/xspi.h>
 #include "spi/xspi.h"
-#include "kw/dtcfg/spi_nor.h"
+#include <kw/dtcfg/spi_nor.h>
 #include "flash/spi_nor.h"
-#include "kw/dtcfg/pl080.h"
+#include <kw/dtcfg/pl080.h>
 #include "dma/pl080.h"
-#include "kw/dtcfg/dw_mshc.h"
+#include <kw/dtcfg/dw_mshc.h>
 #include "mmc/dw_mshc.h"
-#include "kw/dtcfg/xwdt.h"
-#include "kw/dtcfg/xtimer.h"
-#include "kw/dtcfg/xspmi.h"
+#include <kw/dtcfg/xwdt.h>
+#include <kw/dtcfg/xtimer.h>
+#include <kw/dtcfg/xspmi.h>
 
 /*  0  /soc/clock-controller@40000000   (soc/kwref_arm/soc.dtsi:82)   "kw,placeholder-clkc" */
 static const struct clkc_cfg clkc_cfg = {

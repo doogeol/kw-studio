@@ -2,7 +2,7 @@
 #ifndef KW_DTCFG_DW_MSHC_H
 #define KW_DTCFG_DW_MSHC_H
 
-#include "kw/device.h"
+#include <kw/device.h>
 
 /* Id of "snps,dw-mshc" and of the layout of struct dw_mshc_cfg below. */
 #define KW_DT_COMPAT_DW_MSHC 0xd5c65a22u

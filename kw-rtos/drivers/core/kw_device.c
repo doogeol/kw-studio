@@ -2,10 +2,10 @@
  * management, run-time binding of loadable drivers, what a module that goes
  * has left behind. */
 #include "devicetree_generated.h"
-#include "kw/kw_arch.h"
-#include "kw/kw_atomic.h"
-#include "kw/kw_export.h"
-#include "kw/linker.h"
+#include <kw/kw_arch.h>
+#include <kw/kw_atomic.h>
+#include <kw/kw_export.h>
+#include <kw/linker.h>
 #include "kw_core.h"
 
 #if KW_CFG_DRIVER_MODEL

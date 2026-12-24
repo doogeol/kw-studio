@@ -8,12 +8,12 @@
  *
  * One pass over a module is DCSTWH. The block is freed after two passes in a row that found nothing alive. */
 #include "loader_stubs.h"
-#include "kw/crc.h"
-#include "kw/device.h"
-#include "kw/kw_export.h"
-#include "kw/kw_fs.h"
-#include "kw/kw_shell.h"
-#include "kw/kw_work.h"
+#include <kw/crc.h>
+#include <kw/device.h>
+#include <kw/kw_export.h>
+#include <kw/kw_fs.h>
+#include <kw/kw_shell.h>
+#include <kw/kw_work.h>
 
 static int checks, failures;
 #define CHECK(cond) do { \

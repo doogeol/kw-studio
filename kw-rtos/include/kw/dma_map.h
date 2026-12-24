@@ -11,9 +11,9 @@
 #define KW_DMA_MAP_H
 
 #include <stdint.h>
-#include "kw/kw_config.h"
-#include "kw/kw_arch.h"         /* kw_barrier(), kw_arch_mb() */
-#include "kw/kw_err.h"
+#include <kw/kw_config.h>
+#include <kw/kw_arch.h>         /* kw_barrier(), kw_arch_mb() */
+#include <kw/kw_err.h>
 
 /* Who reads and who writes the buffer while it is mapped. */
 enum kw_dma_dir {

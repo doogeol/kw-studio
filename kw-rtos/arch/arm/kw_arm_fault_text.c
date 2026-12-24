@@ -1,7 +1,7 @@
 /* kw-rtos, Cortex-M: fault cause and dump as text. Also compiled into the host simulation, whose
  * tests check the ARMv7-M decoder. */
-#include "kw/kw_arch.h"
-#include "kw/kw_fault.h"
+#include <kw/kw_arch.h>
+#include <kw/kw_fault.h>
 
 #define CFSR_MMARVALID  (1u << 7)
 #define CFSR_BFARVALID  (1u << 15)

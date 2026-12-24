@@ -2,7 +2,7 @@
  * dma_bench.h. One host thread and virtual time: every run is the same. */
 #include <stdio.h>
 #include <string.h>
-#include "kw/drv_arch.h"
+#include <kw/drv_arch.h>
 #include "dma_suite.h"
 #include "dmatest.h"
 

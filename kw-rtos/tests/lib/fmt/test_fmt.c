@@ -1,7 +1,7 @@
 /* kw_vfmt(): every conversion against its expected text and against snprintf() of the host, the two kinds of output
  * (a buffer that is emptied, a buffer that ends), and what must not be read or written. */
 #include <limits.h>
-#include "kw/fmt.h"
+#include <kw/fmt.h>
 #include "kw_test.h"
 
 #define GUARD 0x5A

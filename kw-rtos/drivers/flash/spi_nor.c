@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver spi_nor ("jedec,spi-nor"): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/spi_nor.h"
+#include <kw/dtcfg/spi_nor.h>
 
 static int spi_nor_probe(const struct kw_device *dev)
 {

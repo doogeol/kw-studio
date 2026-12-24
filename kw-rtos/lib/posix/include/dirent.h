@@ -2,7 +2,7 @@
 #ifndef KW_POSIX_DIRENT_H
 #define KW_POSIX_DIRENT_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 
 typedef struct kw_px_dir DIR;           /* never defined */
 

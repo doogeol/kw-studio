@@ -3,8 +3,8 @@
  * (2) a device line that is enabled, disabled and synchronised from every core, (3) a thread that is removed after a CPU
  * fault. Exit code 0 = all right; every check has a code of its own. Runners: run_kernel.py, run_checks.py. */
 #include "test_image.h"
-#include "kw/kw_fault.h"
-#include "kw/kw_work.h"
+#include <kw/kw_fault.h>
+#include <kw/kw_work.h>
 
 #define N KW_CFG_NUM_CORES
 #define ROUNDS 40u
@@ -115,7 +115,7 @@ static void bad_thread(void *arg)
 
 /* Whoever takes the line masks and counts it: the driver core, or the handler here. */
 #if KW_CFG_DRIVER_MODEL
-#include "kw/device.h"
+#include <kw/device.h>
 static uint32_t line_runs(void) { return *(volatile uint32_t *)&kw_irq_spurious; }
 #else
 static volatile uint32_t runs;

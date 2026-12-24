@@ -22,7 +22,7 @@
 #include <unistd.h>
 #include "kw_test.h"
 #include "kw_internal.h"
-#include "kw/kw_work.h"
+#include <kw/kw_work.h>
 
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
 #define PUT(x, v) __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)

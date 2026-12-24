@@ -1,7 +1,7 @@
 /* kw-rtos host tests: shell. */
 #include "kw_test_pool.h"
-#include "kw/kw_shell.h"
-#include "kw/kw_module.h"
+#include <kw/kw_shell.h>
+#include <kw/kw_module.h>
 
 /* ---- 29. shell --------------------------------------------------------- */
 static kw_shell_t shell;

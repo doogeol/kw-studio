@@ -3,16 +3,16 @@
  * bindings beside it, so it is their source file, too. */
 #include <stdio.h>
 #include <string.h>
-#include "kw/kw.h"
-#include "kw/class.h"
-#include "kw/dma_map.h"
-#include "kw/drv_arch.h"
+#include <kw/kw.h>
+#include <kw/class.h>
+#include <kw/dma_map.h>
+#include <kw/drv_arch.h>
 #include "devicetree_generated.h"
-#include "kw/dtcfg/rtcons.h"
-#include "kw/dtcfg/rtmod.h"
-#include "kw/dtcfg/rtbad.h"
-#include "kw/dtcfg/rtline.h"
-#include "kw/dtcfg/rttab.h"
+#include <kw/dtcfg/rtcons.h>
+#include <kw/dtcfg/rtmod.h>
+#include <kw/dtcfg/rtbad.h>
+#include <kw/dtcfg/rtline.h>
+#include <kw/dtcfg/rttab.h>
 #include "busmaster_model.h"
 #include "regtest.h"
 #include "regtest_model.h"

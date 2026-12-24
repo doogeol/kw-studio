@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver xspi (placeholder SPI controller): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/xspi.h"
+#include <kw/dtcfg/xspi.h>
 
 static int xspi_probe(const struct kw_device *dev)
 {

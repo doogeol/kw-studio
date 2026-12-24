@@ -1,7 +1,7 @@
 /* kw-rtos, Cortex-M: entry of the image and parking of the other cores. ARMv6-M instructions only: used on every
  * Cortex-M. */
-#include "kw/kw_arch.h"
-#include "kw/boot_share.h"
+#include <kw/kw_arch.h>
+#include <kw/boot_share.h>
 #include <kw_soc_asm.inc>
     .syntax unified
     .thumb

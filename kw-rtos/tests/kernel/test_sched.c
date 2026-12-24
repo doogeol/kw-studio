@@ -4,7 +4,7 @@
  * kernel, so it includes the internal header. */
 #include "kw_test.h"
 #include "kw_internal.h"
-#include "kw/kw_fault.h"
+#include <kw/kw_fault.h>
 
 #define NC KW_CFG_NUM_CORES
 

@@ -2,7 +2,7 @@
 #ifndef KW_DTCFG_XSPMI_H
 #define KW_DTCFG_XSPMI_H
 
-#include "kw/device.h"
+#include <kw/device.h>
 
 /* Id of "kw,placeholder-spmi" and of the layout of struct xspmi_cfg below. */
 #define KW_DT_COMPAT_XSPMI 0xf8f3a377u

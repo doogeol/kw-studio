@@ -3,7 +3,7 @@
 #ifndef KW_WORK_H
 #define KW_WORK_H
 
-#include "kw/kw.h"
+#include <kw/kw.h>
 
 #ifdef __cplusplus
 extern "C" {

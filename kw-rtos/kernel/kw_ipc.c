@@ -703,7 +703,7 @@ uint32_t kw_ring_skip(kw_ring_t *r, uint32_t len)
 }
 
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 KW_EXPORT_HEADER(ipc, "kw/kw.h");
 KW_EXPORT_RULE(ipc, "const KW_CFG_TICK_HZ");
 KW_EXPORT(ipc, kw_queue_init);

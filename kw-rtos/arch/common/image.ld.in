@@ -12,7 +12,7 @@
 #ifndef __ASSEMBLER__
 #define __ASSEMBLER__ 1
 #endif
-#include "kw/boot_share.h"
+#include <kw/boot_share.h>
 /* A loader may run in the last bytes of code RAM while it loads the firmware into the rest. */
 #define KW_LOADER_BASE (KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE - KW_DT_LOADER_RAM_SIZE)
 MEMORY

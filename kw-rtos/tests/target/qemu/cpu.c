@@ -5,7 +5,7 @@
  *   cache     the maintenance by address leaves the contents alone (QEMU has no caches: this shows no more)
  *   control   threads are privileged and run on PSP, handlers on MSP */
 #include "../kernel/test_image.h"
-#include "kw/drv_arch.h"
+#include <kw/drv_arch.h>
 
 #define SHPR3     (*(volatile uint32_t *)0xE000ED20u)
 #define IPR(line) (((volatile uint8_t *)0xE000E400u)[line])

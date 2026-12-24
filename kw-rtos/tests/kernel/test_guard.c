@@ -4,8 +4,8 @@
  * control for the barriers, too (KW_SIM_NO_BARRIER). */
 #include <pthread.h>
 #include "kw_test.h"
-#include "kw/kw_arch.h"
-#include "kw/kw_atomic.h"
+#include <kw/kw_arch.h>
+#include <kw/kw_atomic.h>
 #include "kw_sim.h"
 
 #define NTHREADS (NCORES > 1 ? NCORES : 2)      /* one core: two sources of interrupts take turns on it */

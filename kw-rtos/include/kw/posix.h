@@ -18,8 +18,8 @@
 #define KW_POSIX_H
 
 #include <stdarg.h>
-#include "kw/kw_config.h"
-#include "kw/posix_abi.h"
+#include <kw/kw_config.h>
+#include <kw/posix_abi.h>
 
 #ifdef __cplusplus
 extern "C" {

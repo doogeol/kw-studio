@@ -1,13 +1,13 @@
 /* kw/boot_share.h against the byte vectors that the boot contract prints: the block is written by programs that share no
  * code with this one, so only its bytes count. */
 #include <string.h>
-#include "kw/crc.h"
+#include <kw/crc.h>
 #include "kw_test.h"
 
 static uint32_t ram[32];
 #define KW_BOOT_SHARE_BASE ram
 #define KW_BOOT_NUM_CPUS   4
-#include "kw/boot_share.h"
+#include <kw/boot_share.h>
 #include "../../subsys/boot/vectors.h"
 
 static int valid(const struct kw_boot_info *i)

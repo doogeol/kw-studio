@@ -5,8 +5,8 @@
  * compile in. The numbers stand outside of every #if, because they are part of every key of the group: a program that does
  * not use an option must load into a firmware with it and into one without it. */
 #include <stddef.h>
-#include "kw/kw_export.h"
-#include "kw/posix.h"
+#include <kw/kw_export.h>
+#include <kw/posix.h>
 #include "assert.h"
 #include "ctype.h"
 #include "dirent.h"

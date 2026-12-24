@@ -4,7 +4,7 @@
  * ctypes, by the instruction simulator. Every misuse by the driver is
  * reported with env->violation(). */
 #include <string.h>
-#include "kw/reg.h"
+#include <kw/reg.h>
 #include "regtest_model.h"
 
 /* The register definitions of regtest.h, without its driver-side parts. */

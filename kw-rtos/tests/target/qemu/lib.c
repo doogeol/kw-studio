@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../kernel/test_image.h"
-#include "kw/fmt.h"
+#include <kw/fmt.h>
 
 #define LONGEST 80u
 #define CCR     (*(volatile uint32_t *)0xE000ED14u)

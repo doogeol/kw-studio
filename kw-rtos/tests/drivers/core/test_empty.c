@@ -1,10 +1,10 @@
 /* Host test: the driver core of an image whose board has no devices. It still links, and everything that can be asked of
  * it has an answer. Built with and without loadable drivers. */
 #include <stdio.h>
-#include "kw/kw.h"
-#include "kw/class.h"
-#include "kw/device.h"
-#include "kw/drv_arch.h"
+#include <kw/kw.h>
+#include <kw/class.h>
+#include <kw/device.h>
+#include <kw/drv_arch.h>
 #include "devicetree_generated.h"
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"

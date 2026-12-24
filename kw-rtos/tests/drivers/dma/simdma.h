@@ -3,7 +3,7 @@
 #ifndef SIMDMA_H
 #define SIMDMA_H
 
-#include "kw/drivers/dma.h"
+#include <kw/drivers/dma.h>
 
 struct simdma_data {
     struct kw_dma_ctlr ctlr;            /* first: the class finds it here */

@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver xspmi (placeholder SPMI controller): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/xspmi.h"
+#include <kw/dtcfg/xspmi.h>
 
 static int xspmi_probe(const struct kw_device *dev)
 {

@@ -2,11 +2,11 @@
  * machine code, with interrupts through the vector table and the NVIC, against the C models of tests/models.
  * The two stand-ins below are what the architecture layer and the kernel give an image; the rest is the test.
  * test_main() returns 0, or the number of the line whose check failed. */
-#include "kw/kw.h"
-#include "kw/arch/arm/sysreg.h"
-#include "kw/dma_map.h"
-#include "kw/kw_module.h"               /* kw_mod_base() */
-#include "kw/drv_arch.h"
+#include <kw/kw.h>
+#include <kw/arch/arm/sysreg.h>
+#include <kw/dma_map.h>
+#include <kw/kw_module.h>               /* kw_mod_base() */
+#include <kw/drv_arch.h>
 #include "devicetree_generated.h"
 #include "busmaster_model.h"            /* the registers of the bus master */
 #include "regtest.h"

@@ -7,9 +7,9 @@
  *
  * Boot flow, the one of every firmware: core 0 runs main(), creates the threads, starts the other cores with
  * kw_arch_start_secondaries() and enters the scheduler. No thread runs before that last call, on any core. */
-#include "kw/kw.h"
-#include "kw/kw_arch.h"
-#include "kw/kw_fw.h"
+#include <kw/kw.h>
+#include <kw/kw_arch.h>
+#include <kw/kw_fw.h>
 
 /* Relative to the lowest, because a board chooses the number of levels. The sensor, whose samples have a period, comes
  * before everything else; the workers are always ready to run. */

@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver xuart (placeholder UART): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/xuart.h"
+#include <kw/dtcfg/xuart.h>
 
 static int xuart_probe(const struct kw_device *dev)
 {

@@ -1,6 +1,6 @@
 /* kw-rtos, Cortex-M: collects the fault record and removes a killed thread. See kw/kw_fault.h. */
 #include "kw_internal.h"
-#include "kw/kw_fault.h"
+#include <kw/kw_fault.h>
 #include "kw_arm_scs.h"
 
 static void parked(void)                /* where a killed thread is sent until PendSV removes it */

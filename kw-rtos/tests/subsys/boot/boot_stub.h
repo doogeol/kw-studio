@@ -12,7 +12,7 @@
 extern uint32_t boot_stub_ram[BOOT_STUB_WORDS];
 #define KW_BOOT_SHARE_BASE  boot_stub_ram
 #define KW_BOOT_NUM_CPUS    KW_CFG_NUM_CORES    /* the cores of the test variant */
-#include "kw/boot_share.h"
+#include <kw/boot_share.h>
 
 /* RAM after the power has come back: random, the same for the same seed. */
 void boot_stub_power_on(uint32_t seed);

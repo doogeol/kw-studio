@@ -3,8 +3,8 @@
  * module can have, so that loading at any address is exercised:
  * initialized data, zeroed data, constant tables of pointers, a table of
  * function pointers, kernel calls and compiler helper code. */
-#include "kw/kw.h"
-#include "kw/kw_module.h"
+#include <kw/kw.h>
+#include <kw/kw_module.h>
 #include "modhost.h"
 
 static const char *const names[] = { "zero", "one", "two" };  /* pointers in rodata */

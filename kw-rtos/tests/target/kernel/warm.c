@@ -1,7 +1,7 @@
 /* Resets that the firmware asks for itself: a request and KW_RETAINED data come through, everything else starts anew. The
  * runner keeps the RAM and starts the chip again from the stub. */
 #include "test_image.h"
-#include "kw/boot.h"
+#include <kw/boot.h>
 
 #define RESETS 3u
 #define MARK   0x6B656570u

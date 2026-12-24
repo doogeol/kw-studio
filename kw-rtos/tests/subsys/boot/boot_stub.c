@@ -1,7 +1,7 @@
 /* See boot_stub.h. */
 #include <stddef.h>
 #include "boot_stub.h"
-#include "kw/crc.h"
+#include <kw/crc.h>
 
 uint32_t boot_stub_ram[BOOT_STUB_WORDS];
 

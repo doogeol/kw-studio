@@ -2,8 +2,8 @@
  * on a chip. The runner takes the number of checks and of failures from the variables. */
 #include <stdarg.h>
 #include "kw_test.h"
-#include "kw/fmt.h"
-#include "kw/drv_arch.h"
+#include <kw/fmt.h>
+#include <kw/drv_arch.h>
 #include "kw_internal.h"
 #include "../test_host.h"
 

@@ -2,7 +2,7 @@
  * without the firmware knowing the thread. */
 #include <limits.h>
 #include <stdlib.h>
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 #define HALF ((unsigned)sizeof(long) * 4u)      /* bits of half a long */
 

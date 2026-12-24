@@ -33,7 +33,7 @@ int fw_mul(int a, int b);
     'private.h': '#define WITH_MUL 1\n',
     'fw.c': '''#include "xfw.h"
 #include "private.h"
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 KW_EXPORT_HEADER(app, "xfw.h");
 int fw_add(int a, int b) { return a + b; }
 KW_EXPORT(app, fw_add);
@@ -45,8 +45,8 @@ int fw_mul(int a, int b) { return helper(a) * helper(b) + helper(a ^ b); }
 KW_EXPORT(app, fw_mul);
 #endif
 ''',
-    'main.c': '''#include "kw/kw.h"
-#include "kw/kw_export.h"
+    'main.c': '''#include <kw/kw.h>
+#include <kw/kw_export.h>
 int main(void);
 uint32_t kw_export_find(uint32_t key)
 {
@@ -68,7 +68,7 @@ int main(void)
 #include "xfw.h"
 int main(int argc, char **argv) { return fw_add(argc, (int)strlen(argv[0])); }
 ''',
-    'two_a.c': '''#include "kw/kw_module.h"
+    'two_a.c': '''#include <kw/kw_module.h>
 int two(int a);
 static int init(void) { return two(3); }
 KW_MODULE("two", 1, init, 0);
@@ -233,8 +233,8 @@ class Keys(Exports):
         text = f'''kw_add_image(k COMPONENTS {PARTS} fs littlefs shell fmt SOURCES main.c {HOST} KW_CFG_FS=1 KW_CFG_SHELL=1 EXPORTS ALL)
 kw_add_module(prog FIRMWARE k SOURCES prog.c KIND app STACK 512)
 '''
-        self.put(os.path.join(self.src, 'tests/target/layout/prog.c'), '''#include "kw/kw.h"
-#include "kw/kw_atomic.h"
+        self.put(os.path.join(self.src, 'tests/target/layout/prog.c'), '''#include <kw/kw.h>
+#include <kw/kw_atomic.h>
 int main(void)
 {
     static kw_sem_t sem;
@@ -266,9 +266,9 @@ int main(void)
     def test_image_with_the_loader(self):
         """The loader, its shell commands and the whole table link for a target; a program that ends with exit() fits it."""
         folder = 'tests/target/layout'
-        self.put(os.path.join(self.src, folder, 'loader.c'), '''#include "kw/kw.h"
-#include "kw/kw_module.h"
-#include "kw/kw_shell.h"
+        self.put(os.path.join(self.src, folder, 'loader.c'), '''#include <kw/kw.h>
+#include <kw/kw_module.h>
+#include <kw/kw_shell.h>
 int main(void);
 static uint32_t arena[1024];
 static kw_shell_t shell;
@@ -286,7 +286,7 @@ int main(void)
 }
 ''')
         self.put(os.path.join(self.src, folder, 'ends.c'), '''#include <stdlib.h>
-#include "kw/device.h"
+#include <kw/device.h>
 int last(const struct kw_device *dev);
 int last(const struct kw_device *dev) { return kw_dev_get(dev); }
 int main(int argc, char **argv)

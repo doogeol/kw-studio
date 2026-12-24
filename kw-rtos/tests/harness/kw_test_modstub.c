@@ -2,7 +2,7 @@
  * executable with the component module gets this file; these stand-ins are weak, a test of modules brings its own. */
 #include <stdlib.h>
 #include "kw_test.h"
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 /* An empty table, as an image without exports has it. */
 __attribute__((weak)) const kw_export_t kw_export_table[1] = { { 0, NULL } };

@@ -4,7 +4,7 @@
 #ifndef KW_GUARD_H
 #define KW_GUARD_H
 
-#include "kw/kw_atomic.h"
+#include <kw/kw_atomic.h>
 
 #if KW_CFG_ATOMIC_BACKEND == KW_ATOMIC_SWLOCK || KW_CFG_ATOMIC_BACKEND == KW_ATOMIC_SYNCLOCK
 /* Takes the guard, spinning, and gives it back; both are full barriers towards the protected accesses.

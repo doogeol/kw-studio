@@ -1,6 +1,6 @@
 /* The writer behind kw_vfmt() for test_fmt_m0.py, which calls kw_vfmt() itself. It hands the text to the host in two
  * stores, so that next to nothing of the measured time is its own. */
-#include "kw/fmt.h"
+#include <kw/fmt.h>
 
 #define PORT ((volatile uint32_t *)0x40002000)          /* +0: address of the text; +4: length, the host takes it now */
 

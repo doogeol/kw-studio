@@ -43,10 +43,10 @@
 #define KW_DRIVERS_DMA_H
 
 #include <stdint.h>
-#include "kw/kw_config.h"
-#include "kw/kw_err.h"
-#include "kw/device.h"
-#include "kw/drv_os.h"
+#include <kw/kw_config.h>
+#include <kw/kw_err.h>
+#include <kw/device.h>
+#include <kw/drv_os.h>
 
 /* ---- one transfer --------------------------------------------------------------------------------- */
 

@@ -204,7 +204,7 @@ def cmd_resolve(a, options):
         text.append(f'#include "{os.path.basename(a.facts)}"')
     text.append(f'#define KW_CPU_KIND {kinds[a.cpu_kind]} /* {a.cpu_kind} */')
     text += [f'#define {n} {value[n][0]} /* {value[n][1]} */' for n in options if n in value]
-    text = '\n'.join(text + ['#include "kw/kw_config.h"', '#endif', ''])
+    text = '\n'.join(text + ['#include <kw/kw_config.h>', '#endif', ''])
     # the compiler must accept a header before it becomes the one the build uses
     trial = a.output + '.new'
     write_if_changed(trial, text)

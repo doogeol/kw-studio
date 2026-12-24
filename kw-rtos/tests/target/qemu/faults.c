@@ -7,8 +7,8 @@
  *   1 in a thread that has locked the interrupts   2 in an interrupt handler   3 SVC with the interrupts locked
  *   4 the watchdog of the chip raises NMI          5 the FPU is off (KW_CFG_FPU=0): not fatal, the program ends well */
 #include "../kernel/test_image.h"
-#include "kw/kw_fault.h"
-#include "kw/drv_arch.h"
+#include <kw/kw_fault.h>
+#include <kw/drv_arch.h>
 
 /* CFSR, HFSR */
 #define IACCVIOL    (1u << 0)

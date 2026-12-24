@@ -5,11 +5,11 @@
  * after it has seen SEEN following its own ack = 0; (3) only a core that has seen STOP writes SEEN. So a GO of an earlier
  * boot starts nobody, a SEEN of an earlier boot releases nobody, and a core that leaves reset late still finds STOP. */
 #include <stddef.h>
-#include "kw/kw_arch.h"
-#include "kw/kw_atomic.h"
+#include <kw/kw_arch.h>
+#include <kw/kw_atomic.h>
 
 #if KW_CFG_NUM_CORES > 1 && !KW_CFG_SIM_BUS && defined(KW_DT_DATA_RAM_BASE)     /* the simulation starts its cores itself */
-#include "kw/boot.h"
+#include <kw/boot.h>
 
 __attribute__((weak)) void kw_soc_core_release(uint32_t core) { (void)core; }
 

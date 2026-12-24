@@ -12,8 +12,8 @@
 #define KW_BOOT_H
 
 #include <stdint.h>
-#include "kw/boot_share.h"
-#include "kw/kw_config.h"
+#include <kw/boot_share.h>
+#include <kw/kw_config.h>
 
 #ifdef __cplusplus
 extern "C" {

@@ -160,8 +160,8 @@ cmake --build build/ref_m3-make --target size-report
 시작 순서는 어느 보드나 같다. `main()`은 0번 코어에서만 돌고, 마지막 줄 전에는 어느 코어에서도 스레드가 돌지 않는다.
 
 ```c
-#include "kw/kw.h"
-#include "kw/kw_arch.h"
+#include <kw/kw.h>
+#include <kw/kw_arch.h>
 
 int main(void) {
     kw_kernel_init();

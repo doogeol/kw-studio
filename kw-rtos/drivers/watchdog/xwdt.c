@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver xwdt (placeholder watchdog): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/xwdt.h"
+#include <kw/dtcfg/xwdt.h>
 
 static int xwdt_probe(const struct kw_device *dev)
 {

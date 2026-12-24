@@ -4,9 +4,9 @@
 #ifndef DMATEST_H
 #define DMATEST_H
 
-#include "kw/device.h"
-#include "kw/drv_os.h"
-#include "kw/linker.h"
+#include <kw/device.h>
+#include <kw/drv_os.h>
+#include <kw/linker.h>
 
 /* ---- class "test" ---- */
 struct kw_test_ops {

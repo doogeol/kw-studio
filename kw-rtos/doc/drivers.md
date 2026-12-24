@@ -146,8 +146,8 @@ struct kw_device  --api-->  struct kw_<class>_ops <driver>_api      클래스의
 #ifndef KW_DRIVERS_DIGEST_H
 #define KW_DRIVERS_DIGEST_H
 
-#include "kw/device.h"
-#include "kw/linker.h"
+#include <kw/device.h>
+#include <kw/linker.h>
 
 /* Operations of a digest driver. The mandatory ones come first: "mandatory-ops": 1 in classes.json. New operations are
  * appended; none is ever removed, moved or made to depend on an option. */
@@ -190,8 +190,8 @@ int kw_digest_driver_register(const struct kw_driver *drv, uint32_t compat);
 <!-- file: drivers/digest/digest_core.c -->
 ```c
 /* Class core "digest": what all digest drivers share. */
-#include "kw/drivers/digest.h"
-#include "kw/kw_export.h"
+#include <kw/drivers/digest.h>
+#include <kw/kw_export.h>
 
 #if KW_CFG_DRIVER_MODULES
 /* A function of its own, so that its export key covers struct kw_digest_ops. */
@@ -255,7 +255,7 @@ KW_EXPORT_THIN(digest, kw_digest_set_seed);
 #ifndef KW_DTCFG_XDIGEST_H
 #define KW_DTCFG_XDIGEST_H
 
-#include "kw/device.h"
+#include <kw/device.h>
 
 /* Id of "acme,digest" and of the layout of struct xdigest_cfg below. */
 #define KW_DT_COMPAT_XDIGEST 0x6499bf80u
@@ -283,8 +283,8 @@ extern const struct kw_digest_ops xdigest_api;
 #ifndef XDIGEST_H
 #define XDIGEST_H
 
-#include "kw/dma_map.h"
-#include "kw/drv_os.h"
+#include <kw/dma_map.h>
+#include <kw/drv_os.h>
 
 #define XDIGEST_BOUNCE 64u              /* bytes of a buffer that is not aligned for DMA go through here */
 
@@ -306,10 +306,10 @@ struct xdigest_data {
 /* Driver of the digest unit "acme,digest". The unit is INVENTED for this example. */
 #include <string.h>
 #include "digest/xdigest.h"
-#include "kw/drivers/clock.h"
-#include "kw/drivers/digest.h"
-#include "kw/dtcfg/xdigest.h"
-#include "kw/reg.h"
+#include <kw/drivers/clock.h>
+#include <kw/drivers/digest.h>
+#include <kw/dtcfg/xdigest.h>
+#include <kw/reg.h>
 
 #define XD_ID           0x00u           /* RO: XD_ID_VALUE */
 #define XD_ID_VALUE         0x44494731u
@@ -538,7 +538,7 @@ _Static_assert(sizeof(struct xdigest_data) <= KW_DT_DATA_WORDS_XDIGEST * sizeof(
 ```c
 /* A user of the class: names a device, never a driver. */
 #include "devicetree_generated.h"
-#include "kw/drivers/digest.h"
+#include <kw/drivers/digest.h>
 
 /* KW_OK if the bytes add up to `want`, KW_EIO if not, else the error of the device. Thread. */
 int check_image(const void *image, uint32_t len, uint32_t want);

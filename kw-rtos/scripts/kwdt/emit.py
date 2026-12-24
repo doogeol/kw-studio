@@ -106,7 +106,7 @@ def emit(gen, src_name, src_dir='.'):
 
     # ---- header ----
     h = [banner, '#ifndef KW_DEVICETREE_GENERATED_H', '#define KW_DEVICETREE_GENERATED_H', '',
-         '#include "devicetree_facts.h"', '#include "kw/class.h"', '']
+         '#include "devicetree_facts.h"', '#include <kw/class.h>', '']
     rows = []
     for d in devs:
         up = d.ident.upper()
@@ -119,7 +119,7 @@ def emit(gen, src_name, src_dir='.'):
         h.append('/* Register blocks and interrupt lines, for tests, tools and a firmware without the driver model.')
         h.append(' * Drivers use their configuration. */')
         h += _defs(rows) + ['']
-    h += ['#if KW_CFG_DRIVER_MODEL', '#include "kw/device.h"', '#include "kw/partition.h"', '']
+    h += ['#if KW_CFG_DRIVER_MODEL', '#include <kw/device.h>', '#include <kw/partition.h>', '']
     if not devs:
         h += ['/* This board has no device with a driver: there are no tables, and the driver core compiles to its empty form. */',
               '#define KW_DT_NUM_DEVICES       0', '#define KW_DT_NUM_EARLY_DEVICES 0', '#define KW_DT_NUM_DEPS 0', '']
@@ -211,7 +211,7 @@ def emit(gen, src_name, src_dir='.'):
         for inc in ['kw/dtcfg/%s.h' % b['driver']] + ([b['header']] if 'data' in b and not d.is_module else []):
             if inc not in seen:
                 seen.append(inc)
-                c.append('#include "%s"' % inc)
+                c.append(('#include <%s>' if inc.startswith('kw/') else '#include "%s"') % inc)
     c.append('')
     for i, d in enumerate(devs):
         b = d.binding

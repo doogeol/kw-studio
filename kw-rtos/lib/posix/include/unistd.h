@@ -2,7 +2,7 @@
 #ifndef KW_POSIX_UNISTD_H
 #define KW_POSIX_UNISTD_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 #include "sys/types.h"
 
 #define STDIN_FILENO    0

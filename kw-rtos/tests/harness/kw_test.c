@@ -3,11 +3,11 @@
 #include <time.h>
 #include <unistd.h>
 #include "kw_test.h"
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 
 /* KW_TEST_FW comes from kw_add_host_test(): 1 when the component fw is in the list of the executable. */
 #if KW_TEST_FW
-#include "kw/kw_fw.h"
+#include <kw/kw_fw.h>
 #endif
 
 /* A hang is a failure after TIME_LIMIT seconds. No alarm(): it would also count the time in which the whole

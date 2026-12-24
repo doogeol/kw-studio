@@ -15,8 +15,8 @@
 #ifndef KW_MODULE_H
 #define KW_MODULE_H
 
-#include "kw/kw.h"
-#include "kw/cpu_kind.h"
+#include <kw/kw.h>
+#include <kw/cpu_kind.h>
 
 #ifdef __cplusplus
 extern "C" {

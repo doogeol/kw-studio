@@ -1,6 +1,6 @@
 /* Driver of the near port of test_drv_derived.c. Its operation returns 100 + the number of the port. */
 #include "../core/regtest.h"
-#include "kw/dtcfg/ptnear.h"
+#include <kw/dtcfg/ptnear.h>
 #include "ports.h"
 
 uint32_t ptnear_interrupts;

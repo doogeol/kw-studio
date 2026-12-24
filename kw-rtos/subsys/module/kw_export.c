@@ -1,5 +1,5 @@
 /* kw-rtos: lookup in the generated export table (kw/kw_export.h). */
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 /* A binary search: about 160 cycles on a Cortex-M0. It runs only while a module is loaded. */
 uint32_t kw_export_find(uint32_t key)

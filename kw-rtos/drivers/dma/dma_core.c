@@ -12,10 +12,10 @@
  *   driver clears the causes of the channel before the lock is released, so there is no callback after a stop.
  * - Lock order: the controller, then any lock of a consumer. The core takes no lock of a consumer and never sleeps. */
 #include <stddef.h>
-#include "kw/class.h"
-#include "kw/drivers/dma.h"
-#include "kw/kw_export.h"
-#include "kw/reg.h"
+#include <kw/class.h>
+#include <kw/drivers/dma.h>
+#include <kw/kw_export.h>
+#include <kw/reg.h>
 #include "devicetree_generated.h"
 
 /* A call on a device that waits for its driver indexes kw_api_none[]. */

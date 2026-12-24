@@ -1,8 +1,8 @@
 /* kw-rtos file system: shell commands (ls, cat, rm, mv, mkdir, df, put). Those for module files (load, run) are in
  * subsys/module/kw_module_shell.c. */
 #include <string.h>
-#include "kw/kw_fs.h"
-#include "kw/kw_shell.h"
+#include <kw/kw_fs.h>
+#include <kw/kw_shell.h>
 
 /* ---- shell commands ---------------------------------------------------- */
 static kw_fs_t *sh_fs;

@@ -1,8 +1,8 @@
 /* See dmatest.h. */
-#include "kw/dma_map.h"
-#include "kw/drivers/dma.h"
-#include "kw/reg.h"
-#include "kw/dtcfg/dmatest.h"
+#include <kw/dma_map.h>
+#include <kw/drivers/dma.h>
+#include <kw/reg.h>
+#include <kw/dtcfg/dmatest.h>
 #include "dmatest.h"
 #include "devicetree_generated.h"
 #include "dmadev_model.h"               /* the registers */

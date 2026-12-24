@@ -1,6 +1,6 @@
 /* kw-rtos event framework. Built only on the public kernel API. */
-#include "kw/kw_fw.h"
-#include "kw/kw_atomic.h"
+#include <kw/kw_fw.h>
+#include <kw/kw_atomic.h>
 
 static kw_pool_t pools[KW_CFG_FW_MAX_POOLS];
 static uint32_t npools;

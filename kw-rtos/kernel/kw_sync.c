@@ -796,7 +796,7 @@ void kw_pool_free(kw_pool_t *p, void *blk)
 }
 
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 KW_EXPORT(kernel, kw_sem_init);
 KW_EXPORT(kernel, kw_sem_take);
 KW_EXPORT(kernel, kw_sem_give);

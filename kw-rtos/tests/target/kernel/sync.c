@@ -25,7 +25,7 @@ static void spin(uint32_t n)
 }
 
 #if KW_CFG_DRIVER_MODEL                 /* the driver core masks and counts a line that nobody serves */
-#include "kw/device.h"
+#include <kw/device.h>
 static uint32_t line_runs(void) { return *(volatile uint32_t *)&kw_irq_spurious; }
 #else
 static volatile uint32_t runs;

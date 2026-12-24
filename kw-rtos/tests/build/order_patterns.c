@@ -1,6 +1,6 @@
 /* Compiled, never run: kw_atomic_get() and kw_atomic_set() are compiler barriers in every build, so the compiler must keep
  * the plain accesses on both sides of them. order_patterns.py counts the accesses in the object. */
-#include "kw/kw_atomic.h"
+#include <kw/kw_atomic.h>
 
 extern uint32_t data;
 extern kw_atomic_t flag;

@@ -1,5 +1,5 @@
 /* The bench of the synthetic DMA controller. See dma_bench.h. */
-#include "kw/device.h"
+#include <kw/device.h>
 #include "devicetree_generated.h"
 #include "dma_bench.h"
 #include "dmatest.h"

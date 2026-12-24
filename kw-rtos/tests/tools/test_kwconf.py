@@ -11,7 +11,7 @@ SOC = 'soc x:KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SWLOCK'
 
 class Conf(ToolTest):
     def resolve(self, *layers, header=HEADER, facts='', cpu='cortex-m3', more=(), macros=()):
-        self.write('flags.txt', '\n'.join(('-std=c11', '-Wundef', '-Werror', f'-I{os.path.join(ROOT, "include")}', *macros, '')))
+        self.write('flags.txt', '\n'.join(('-std=c11', '-Wundef', '-Werror', f'-I{self.path("")}', f'-I{os.path.join(ROOT, "include")}', *macros, '')))
         self.write('devicetree_facts.h', facts)
         args = [x for layer in layers for x in ('--layer', layer)]
         return self.run_tool('kwconf.py', 'resolve', '--header', header, '--set', 'app', '--cpu-kind', cpu,

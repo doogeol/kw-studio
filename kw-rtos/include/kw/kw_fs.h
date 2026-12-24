@@ -10,8 +10,8 @@
 #ifndef KW_FS_H
 #define KW_FS_H
 
-#include "kw/blockdev.h"               /* kw_blockdev_t, the RAM disk */
-#include "kw/kw.h"
+#include <kw/blockdev.h>               /* kw_blockdev_t, the RAM disk */
+#include <kw/kw.h>
 
 #if !KW_CFG_FS
 #error "kw/kw_fs.h needs KW_CFG_FS=1"

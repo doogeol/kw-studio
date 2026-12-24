@@ -3,7 +3,7 @@
 #define KW_DEVICETREE_GENERATED_H
 
 #include "devicetree_facts.h"
-#include "kw/class.h"
+#include <kw/class.h>
 
 /* Register blocks and interrupt lines, for tests, tools and a firmware without the driver model.
  * Drivers use their configuration. */
@@ -34,8 +34,8 @@
 #define KW_DT_SPMI0_IRQ        9
 
 #if KW_CFG_DRIVER_MODEL
-#include "kw/device.h"
-#include "kw/partition.h"
+#include <kw/device.h>
+#include <kw/partition.h>
 
 /* Devices. kw_devices[] is in probe order: a device comes after everything it needs. */
 #define KW_DT_NUM_DEVICES       11

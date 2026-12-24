@@ -182,7 +182,7 @@ struct acme_uart_data {
 #endif
 EOF
 cat > ../my-hw/drivers/serial/acme_uart.c <<'EOF'
-#include "kw/dtcfg/acme_uart.h"
+#include <kw/dtcfg/acme_uart.h>
 
 static int acme_uart_probe(const struct kw_device *dev)
 {

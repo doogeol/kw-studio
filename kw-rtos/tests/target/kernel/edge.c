@@ -4,7 +4,7 @@
  * thread goes on with its registers whole, or it is reported as out of stack and removed. The system goes on in both, and
  * nothing is written below the stack. */
 #include "test_image.h"
-#include "kw/kw_fault.h"
+#include <kw/kw_fault.h>
 
 #define WORDS 240u
 

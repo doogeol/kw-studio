@@ -163,7 +163,7 @@ void kw_heap_free(kw_heap_t *h, void *ptr)
 }
 
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 KW_EXPORT(ipc, kw_heap_init);
 KW_EXPORT(ipc, kw_heap_alloc);
 KW_EXPORT(ipc, kw_heap_free);

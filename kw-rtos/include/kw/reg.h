@@ -11,7 +11,7 @@
 #define KW_REG_H
 
 #include <stdint.h>
-#include "kw/kw_config.h"
+#include <kw/kw_config.h>
 
 /* ---- bits and fields ------------------------------------------------------------------------------ */
 /* Bit n, 0 <= n <= 31. */

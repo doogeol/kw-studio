@@ -6,8 +6,8 @@
  * Then a thread with an FP context faults and is removed while that lazy save is still open: the frame it points to is gone,
  * and no register of another thread may go with it. */
 #include "../kernel/test_image.h"
-#include "kw/kw_fault.h"
-#include "kw/drv_arch.h"
+#include <kw/kw_fault.h>
+#include <kw/drv_arch.h>
 
 #define FPCCR     (*(volatile uint32_t *)0xE000EF34u)
 #define TIMER0    ((volatile uint32_t *)KW_DT_TIMER0_REG_BASE)      /* CTRL, VALUE, RELOAD, INTCLEAR */

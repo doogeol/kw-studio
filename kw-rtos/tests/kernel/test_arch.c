@@ -6,7 +6,7 @@
 #include "kw_internal.h"
 #include "kw_sim.h"
 #include "kw_sim_bus.h"
-#include "kw/kw_work.h"
+#include <kw/kw_work.h>
 
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)
 #define PUT(x, v) __atomic_store_n(&(x), (v), __ATOMIC_SEQ_CST)
@@ -340,7 +340,7 @@ static void test_masking(void)
 
 /* ---- interrupt lines ---------------------------------------------------- */
 #if KW_CFG_DRIVER_MODEL                 /* the driver core masks and counts a line that no driver serves */
-#include "kw/device.h"
+#include <kw/device.h>
 #define RUNS() GET(kw_irq_spurious)
 #else                                   /* without it the port calls this one, which also looks at the context */
 static uint32_t line_runs;

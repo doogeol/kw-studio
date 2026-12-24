@@ -2,7 +2,7 @@
 #ifndef DRV_PL080_H
 #define DRV_PL080_H
 
-#include "kw/drivers/dma.h"
+#include <kw/drivers/dma.h>
 
 struct pl080_data {
     struct kw_dma_ctlr ctlr;

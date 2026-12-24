@@ -2,9 +2,9 @@
  * driver. One host thread, virtual time. */
 #include <stdio.h>
 #include <string.h>
-#include "kw/dma_map.h"
+#include <kw/dma_map.h>
 #include "devicetree_generated.h"
-#include "kw/dtcfg/simdma.h"
+#include <kw/dtcfg/simdma.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "simdma.h"

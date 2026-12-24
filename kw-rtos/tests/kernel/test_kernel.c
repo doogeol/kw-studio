@@ -1,7 +1,7 @@
 /* kw-rtos host tests: threads, scheduling, synchronisation objects, timers. */
 #include "kw_test_pool.h"
-#include "kw/kw_atomic.h"
-#include "kw/kw_arch.h"
+#include <kw/kw_atomic.h>
+#include <kw/kw_arch.h>
 
 /* ---- 1. semaphore, timeout, sleep -------------------------------------- */
 static void test_sem_timeout(void)

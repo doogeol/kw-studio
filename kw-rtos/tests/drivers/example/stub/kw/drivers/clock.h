@@ -3,8 +3,8 @@
 #ifndef KW_DRIVERS_CLOCK_H
 #define KW_DRIVERS_CLOCK_H
 
-#include "kw/device.h"
-#include "kw/linker.h"
+#include <kw/device.h>
+#include <kw/linker.h>
 
 struct kw_clock_ops {
     int      (*enable)(const struct kw_device *dev, uint32_t id);

@@ -1,8 +1,8 @@
 /* Checks from inside what arch/common/image.ld.in and the start contract promise. Each failed check sets a
  * bit of the exit code. The test (tests/emu/run_layout.py) fills RAM with 0xA5 before the start. */
 #include <string.h>
-#include "kw/kw_arch.h"
-#include "kw/boot_share.h"
+#include <kw/kw_arch.h>
+#include <kw/boot_share.h>
 #include "../test_host.h"
 
 /* Size of the block at the base of data RAM, by the text of the boot contract and not by the header. */

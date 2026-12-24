@@ -1,7 +1,7 @@
 /* A one-thread stand-in for the kernel. See kw_stub_kernel.h. */
-#include "kw/kw.h"
-#include "kw/device.h"
-#include "kw/kw_module.h"               /* kw_mod_base() */
+#include <kw/kw.h>
+#include <kw/device.h>
+#include <kw/kw_module.h>               /* kw_mod_base() */
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 

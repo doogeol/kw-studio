@@ -215,8 +215,8 @@ class Headers(ToolTest):
         texts['heap'] = '#define KW_HEAP_BYTES 256\n#include <kw/heap_impl.h>\n' + program(['stdlib.h'])
         texts['heap_lock'] = '#include <pthread.h>\nstatic pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\n' \
             '#define KW_HEAP_LOCK() pthread_mutex_lock(&m)\n#define KW_HEAP_UNLOCK() pthread_mutex_unlock(&m)\n' + texts['heap']
-        texts['native_first'] = '#include "kw/posix.h"\n' + texts['all']
-        texts['native_last'] = texts['all'] + '#include "kw/posix.h"\n'
+        texts['native_first'] = '#include <kw/posix.h>\n' + texts['all']
+        texts['native_last'] = texts['all'] + '#include <kw/posix.h>\n'
         return [self.write(f'{n}.c', t) for n, t in texts.items()]
 
     def orders(self, more=()):
@@ -328,7 +328,7 @@ int both(kw_file_t *f, struct kw_fs_dirent *a, struct kw_dirent *b, struct kw_st
                 self.write(os.path.join(changed, header), text.replace(old, new))
                 self.bad(pattern, GCC, ['-I' + changed, *flags], [source])
         # The names of the file system, were they those of this layer again.
-        self.write('old_fs.c', '#include "kw/posix.h"\n#include "kw/kw_fs.h"\n#define KW_O_RDONLY LFS_O_RDONLY\n')
+        self.write('old_fs.c', '#include <kw/posix.h>\n#include <kw/kw_fs.h>\n#define KW_O_RDONLY LFS_O_RDONLY\n')
         self.bad('redefined', GCC, [*flags, *includes('third_party/littlefs')], ['old_fs.c'])
 
 
@@ -349,8 +349,8 @@ kw_add_module(everything FIRMWARE pfw SOURCES everything.c KIND app STACK 1024)
 kw_add_module(hello FIRMWARE pfw_small SOURCES hello.c KIND app STACK 512)
 kw_add_module(late FIRMWARE pfw_small SOURCES late.c KIND app STACK 512)
 ''',
-    'main.c': '''#include "kw/kw.h"
-#include "kw/kw_export.h"
+    'main.c': '''#include <kw/kw.h>
+#include <kw/kw_export.h>
 int main(void);
 uint32_t kw_export_find(uint32_t key)
 {
@@ -389,7 +389,7 @@ BY_NAME = ('vprintf', 'vdprintf', 'vsnprintf')      # a va_list: the key sees th
 def calls():
     """A stand-in for the code of the layer: each function that kw_posix_abi.c compares, one instruction long, with its export
     line, inside the same #if."""
-    out = ['#include "kw/kw_export.h"', '#include "kw/posix.h"']
+    out = ['#include <kw/kw_export.h>', '#include <kw/posix.h>']
     for line in text_of('lib/posix/kw_posix_abi.c').split('/* ---- prototypes')[1].split('SAME(open);', 1)[1].split('\n'):
         m = re.fullmatch(r'SAME(?:_AS)?\((\w+)(?:, (\w+))?\);', line)
         if m:
@@ -402,7 +402,7 @@ def calls():
         elif line.startswith('#'):
             out.append(line)
     text = '\n'.join(out) + '\n'
-    return text.replace('#include "kw/posix.h"\n', '#include "kw/posix.h"\n' + '\n'.join(
+    return text.replace('#include <kw/posix.h>\n', '#include <kw/posix.h>\n' + '\n'.join(
         ['__asm__(".pushsection .text.kw_posix_open,\\"ax\\",%progbits\\n.global kw_posix_open\\n.thumb_func\\n'
          '.type kw_posix_open,%function\\nkw_posix_open: bx lr\\n.popsection");', 'KW_EXPORT_AS(posix, open, kw_posix_open);']) + '\n', 1)
 

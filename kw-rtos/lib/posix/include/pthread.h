@@ -4,7 +4,7 @@
 #ifndef KW_POSIX_PTHREAD_H
 #define KW_POSIX_PTHREAD_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 #include "errno.h"
 #include "sched.h"
 #include "time.h"

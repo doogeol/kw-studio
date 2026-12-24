@@ -2,7 +2,7 @@
 #ifndef KW_POSIX_FCNTL_H
 #define KW_POSIX_FCNTL_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 
 #define O_RDONLY    KW_O_RDONLY
 #define O_WRONLY    KW_O_WRONLY

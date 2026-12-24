@@ -3,7 +3,7 @@
 #define KW_BLOCKDEV_H
 
 #include <stdint.h>
-#include "kw/kw_err.h"
+#include <kw/kw_err.h>
 
 #ifdef __cplusplus
 extern "C" {

@@ -1,7 +1,7 @@
 /* Driver of the test device of qtimer.h, by the rules of doc/drivers.md. */
 #include "qtimer.h"
-#include "kw/dtcfg/qtimer.h"
-#include "kw/kw.h"
+#include <kw/dtcfg/qtimer.h>
+#include <kw/kw.h>
 
 static uintptr_t base_of(const struct kw_device *dev) { return ((const struct qtimer_cfg *)dev->cfg)->res.base; }
 

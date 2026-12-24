@@ -1,6 +1,6 @@
 /* Driver of the far port of test_drv_derived.c. Its operation returns 200 + the number of the port. */
 #include "../core/regtest.h"
-#include "kw/dtcfg/ptfar.h"
+#include <kw/dtcfg/ptfar.h>
 #include "ports.h"
 
 uint32_t ptfar_interrupts;

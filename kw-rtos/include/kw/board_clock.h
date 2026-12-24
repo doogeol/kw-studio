@@ -3,8 +3,8 @@
 #ifndef KW_CLOCK_HOOK_H
 #define KW_CLOCK_HOOK_H
 
-#include "kw/kw_config.h"
-#include "kw/kw_err.h"
+#include <kw/kw_config.h>
+#include <kw/kw_err.h>
 
 #ifdef __cplusplus
 extern "C" {

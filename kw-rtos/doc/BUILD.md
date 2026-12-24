@@ -348,7 +348,7 @@ kw_add_host_test(ring SOURCES test_ring.c VARIANTS c01 c04
 동적 모듈은 펌웨어의 함수를 이름으로 부른다. 부를 수 있는 이름은 함수 옆의 한 줄이 정한다. 줄은 코드도 데이터도 만들지 않는다.
 
 ```c
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 KW_EXPORT_HEADER(app, "sensor.h");      /* 선언이 있는 헤더: 묶음마다 한 번 */
 

@@ -262,7 +262,7 @@ class Check(ToolTest):
     def test_chain_accepted(self):
         self.expect(self.chain({'soc/d/kw_soc.h': '#include <b/kw_soc.h>\n#undef KW_SOC_A\n#define KW_SOC_A 2\n#undef KW_SOC_ERRATUM_X\n#define KW_SOC_ERRATUM_X 1\n'
                                                   '#define KW_SOC_NEW 1\n#undef KW_SOC_NEW\n/* KW_SOC_ERRATUM_Q "kw_soc.h" */\n',
-                                'soc/b/soc.c': '#include "kw/kw.h"\n#include "kw_board.h"\n#include <kw_soc.h>\n// #include "kw_soc.h"\n',
+                                'soc/b/soc.c': '#include <kw/kw.h>\n#include "kw_board.h"\n#include <kw_soc.h>\n// #include "kw_soc.h"\n',
                                 'boards/e/board.dts': '#include "soc.dtsi"\n', 'soc/b/soc.dtsi': ''}), 0)
 
 

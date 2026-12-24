@@ -1,5 +1,5 @@
 /* kw_crc32(): published vectors, pieces, alignment, the constant that every checked file ends in. */
-#include "kw/crc.h"
+#include <kw/crc.h>
 #include "kw_test.h"
 
 /* Check value of CRC-32/ISO-HDLC, and zlib.crc32() of the other texts. */

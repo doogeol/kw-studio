@@ -2,7 +2,7 @@
 #ifndef KW_POSIX_SYS_STAT_H
 #define KW_POSIX_SYS_STAT_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 #include "sys/types.h"
 
 #define S_IFMT      KW_S_IFMT

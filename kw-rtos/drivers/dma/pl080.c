@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver pl080 ("arm,pl080"): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/pl080.h"
+#include <kw/dtcfg/pl080.h>
 #include "pl080.h"
 
 static int pl080_probe(const struct kw_device *dev)

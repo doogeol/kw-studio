@@ -15,7 +15,7 @@ from kwdt.binding import load_bindings, load_classes
 from kwdt.lint import lint, lint_file
 
 GOOD = """/* volatile in a comment, __asm in "a string" */
-#include "kw/drv_os.h"
+#include <kw/drv_os.h>
 static int xx_probe(const struct kw_device *dev) { return kw_reg_read32(((const struct xx_cfg *)dev->cfg)->res.base) ? 0 : KW_ENODEV; }
 const struct kw_driver kw_drv_xx = {
     .probe = xx_probe,
@@ -41,9 +41,9 @@ CASES = [   # (rule, line the message must name, text to insert after line 2, or
     ('reg-only', 3, 'static volatile int flag;\n'),
     ('reg-only', 3, 'static int peek(void) { return *(int *)0x40001000; }\n'),
     ('no-asm', 3, 'static void nop(void) { __asm__("nop"); }\n'),
-    ('no-arch', 3, '#include "kw/arch/arm/sysreg.h"\n'),
+    ('no-arch', 3, '#include <kw/arch/arm/sysreg.h>\n'),
     ('no-arch', 3, 'static void off(void) { kw_arch_irq_disable(3); }\n'),
-    ('no-arch', 3, '#include "kw/drv_arch.h"\n'),
+    ('no-arch', 3, '#include <kw/drv_arch.h>\n'),
     ('wake-lock', 3, ISR.replace('kw_drv_spin_lock(&D(dev)->spin); ', '')),
     ('lock-callbacks', 5, DOWN),
     ('lock-callbacks', 5, lambda s: body(s, DOWN).replace('.probe = xx_probe,', LOCKED.replace(' .remove = xx_down,', ''))),

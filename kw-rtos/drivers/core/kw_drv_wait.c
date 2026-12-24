@@ -1,9 +1,9 @@
 /* kw-rtos: register polling, FIFO helpers, sleeps and waits of drivers. */
-#include "kw/drv_os.h"
-#include "kw/kw_arch.h"
-#include "kw/kw_atomic.h"
-#include "kw/reg.h"
-#include "kw/kw_export.h"
+#include <kw/drv_os.h>
+#include <kw/kw_arch.h>
+#include <kw/kw_atomic.h>
+#include <kw/reg.h>
+#include <kw/kw_export.h>
 
 KW_EXPORT_HEADER(device_drv, "kw/device.h");
 KW_EXPORT_HEADER(device_drv, "kw/drv_os.h");

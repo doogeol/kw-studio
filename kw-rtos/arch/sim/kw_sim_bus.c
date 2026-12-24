@@ -9,9 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "kw/kw_err.h"
-#include "kw/dma_map.h"
-#include "kw/drv_arch.h"
+#include <kw/kw_err.h>
+#include <kw/dma_map.h>
+#include <kw/drv_arch.h>
 #include "kw_sim_bus.h"
 
 #define MAX_REGIONS 32

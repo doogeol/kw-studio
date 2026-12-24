@@ -1,12 +1,12 @@
 /* kw-rtos modules: files (*.kwm in a file system) and shell commands (kw/kw_module.h). */
 #include <string.h>
-#include "kw/kw_module.h"
+#include <kw/kw_module.h>
 #if KW_CFG_FS
-#include "kw/kw_fs.h"
+#include <kw/kw_fs.h>
 #endif
 #if KW_CFG_SHELL
-#include "kw/kw_atomic.h"
-#include "kw/kw_shell.h"
+#include <kw/kw_atomic.h>
+#include <kw/kw_shell.h>
 #endif
 
 #if KW_CFG_FS

@@ -1,5 +1,5 @@
 /* kw-rtos, ARMv6-M (Cortex-M0, M0+): context switch and fault entry. */
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 #if KW_ARM_V6M
     .syntax unified
     .thumb

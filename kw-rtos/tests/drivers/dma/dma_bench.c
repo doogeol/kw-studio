@@ -1,7 +1,7 @@
 /* The common part of the bench. See dma_bench.h. */
 #include <string.h>
-#include "kw/device.h"
-#include "kw/drv_arch.h"
+#include <kw/device.h>
+#include <kw/drv_arch.h>
 #include "devicetree_generated.h"
 #include "dma_bench.h"
 #include "dmatest.h"

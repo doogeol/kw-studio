@@ -1,6 +1,6 @@
 /* kw-rtos: RAM disk behind the block device interface. */
 #include <string.h>
-#include "kw/blockdev.h"
+#include <kw/blockdev.h>
 
 static int ram_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
 {

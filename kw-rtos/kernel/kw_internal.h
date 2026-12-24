@@ -2,9 +2,9 @@
 #ifndef KW_INTERNAL_H
 #define KW_INTERNAL_H
 
-#include "kw/kw.h"
-#include "kw/kw_arch.h"
-#include "kw/kw_atomic.h"
+#include <kw/kw.h>
+#include <kw/kw_arch.h>
+#include <kw/kw_atomic.h>
 
 #define KW_ST_READY     KW_THREAD_READY
 #define KW_ST_RUNNING   KW_THREAD_RUNNING

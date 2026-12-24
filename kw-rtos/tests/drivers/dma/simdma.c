@@ -1,6 +1,6 @@
 /* See simdma.h. */
-#include "kw/reg.h"
-#include "kw/dtcfg/simdma.h"
+#include <kw/reg.h>
+#include <kw/dtcfg/simdma.h>
 #include "simdma.h"
 #include "simdma_model.h"               /* the registers */
 

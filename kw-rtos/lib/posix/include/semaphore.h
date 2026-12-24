@@ -2,7 +2,7 @@
 #ifndef KW_POSIX_SEMAPHORE_H
 #define KW_POSIX_SEMAPHORE_H
 
-#include "kw/posix_abi.h"
+#include <kw/posix_abi.h>
 #include "time.h"
 
 typedef kw_px_handle_t sem_t;

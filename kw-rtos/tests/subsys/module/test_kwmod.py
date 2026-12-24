@@ -139,7 +139,7 @@ class Tables(ToolTest):
 
     def test_keys_without_a_compiler(self):
         """--no-digest: only name, kind and v= count; the file says so with tagalg=0."""
-        source = self.write('m.c', '#include "kw/kw_export.h"\n' +
+        source = self.write('m.c', '#include <kw/kw_export.h>\n' +
                             lines_of('# comment\ninclude h.h\nconst N\nf   # one\nv data\ng = h nodecl v=2\n'))
         r = self.run_tool('kwmod.py', 'exports', '--cpu', 'host', '--no-digest', '--json', self.path('t.json'), '--keys',
                           self.path('t.keys'), '--depfile', self.path('a b.d'), '--cc', 'cc', '--cflags-file',
@@ -356,7 +356,7 @@ class Exports(Case):
 
 # Declarations of an invented firmware. The macros without a definition in kw/kw_module.h of the tree come with its
 # loader for format 2; the text is that of the format's header.
-API = '''#include "kw/kw_module.h"
+API = '''#include <kw/kw_module.h>
 #ifndef KW_IMPORTED
 #define KW_IMPORTED(fn) (__extension__({ extern void *const __kwi_##fn __attribute__((weak)); __kwi_##fn != (void *)0; }))
 #endif
@@ -706,7 +706,7 @@ class Lines(ModuleCase):
             return json.load(f)
 
     HEADER = '#ifndef H_H\n#define H_H\nint f(int a);\nint g(int a);\nint gone(int a);\n#endif\n'
-    HEAD = '#include "kw/kw_export.h"\n#include "h.h"\n'
+    HEAD = '#include <kw/kw_export.h>\n#include "h.h"\n'
     A = HEAD + 'KW_EXPORT_HEADER(kernel, "h.h");\nint f(int a) { return a; }\nKW_EXPORT(kernel, f);\n'
 
     def names(self, d):
@@ -856,7 +856,7 @@ KW_EXPORT(app, v);
     def test_table_for_modules(self):
         """EXPORTS_FOR: exactly what the module files import."""
         header = 'int fw_f(int x);\nextern int fw_v, fw_a[4];\nint fw_w(void);\nint fw_n(void);\n'
-        source = '#include "kw/kw_export.h"\nKW_EXPORT_HEADER(app, "h.h");\n' + \
+        source = '#include <kw/kw_export.h>\nKW_EXPORT_HEADER(app, "h.h");\n' + \
             ''.join(f'KW_EXPORT_ATTR({g}, {n}, {n}, "{a}");\n' for g, n, a in (('app', 'fw_f', ''), ('app', 'fw_v', 'data'), ('app', 'fw_a', 'data'),
                                                                                  ('ipc', 'fw_w', '')))
         self.scan(h_h=header, a_c=source)

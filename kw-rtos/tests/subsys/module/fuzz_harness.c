@@ -4,7 +4,7 @@
  *   <result> <missing key> <address of the image, 32 bits> [<image and bss, hex>] live <blocks in use>
  * Exit status: 0; 5 after a driver that cannot be unloaded, the rest of the input is not read; others: an error. */
 #include "loader_stubs.h"
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 const kw_export_t kw_export_table[] = {
     { 0x11u, (void *)0x101 }, { 0x2223u, (void *)0x20000005 }, { 0x80000001u, (void *)0xFFFFFFF0 }

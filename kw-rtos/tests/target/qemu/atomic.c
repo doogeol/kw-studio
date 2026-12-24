@@ -3,7 +3,7 @@
  * The handler comes from a timer whose period has nothing to do with the loop, so it meets every instruction of an
  * operation, also the one between LDREX and STREX. */
 #include "../kernel/test_image.h"
-#include "kw/drv_arch.h"
+#include <kw/drv_arch.h>
 
 #define ADDS     60000u
 #define THREADS  3u

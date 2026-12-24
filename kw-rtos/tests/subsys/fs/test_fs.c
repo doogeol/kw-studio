@@ -1,7 +1,7 @@
 /* kw-rtos file system tests (host): littlefs through kw_fs on a RAM disk
  * and on a simulated SPI NOR flash chip, including power cuts. */
 #include "kw_test.h"
-#include "kw/kw_fs.h"
+#include <kw/kw_fs.h>
 
 /* ---- simulated SPI NOR flash chip -------------------------------------- */
 /* Behaves like a real part where it matters to a driver and a file system:

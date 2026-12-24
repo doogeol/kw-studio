@@ -1,6 +1,6 @@
 /* TEMPORARY stand-in for driver dwcmshc ("snps,dwcmshc-sdhci"): the driver is not written yet. It lets the
  * generated tables link, and its devices answer "no such device". */
-#include "kw/dtcfg/dwcmshc.h"
+#include <kw/dtcfg/dwcmshc.h>
 
 static int dwcmshc_probe(const struct kw_device *dev)
 {

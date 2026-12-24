@@ -1,6 +1,6 @@
 /* Example application module: main() runs in its own thread; its return value is the exit code. */
-#include "kw/kw.h"
-#include "kw/kw_module.h"
+#include <kw/kw.h>
+#include <kw/kw_module.h>
 #include "modhost.h"
 
 static const int weights[] = { 3, 5, 7, 11 };

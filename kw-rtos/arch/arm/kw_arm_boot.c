@@ -1,6 +1,6 @@
 /* kw-rtos, Cortex-M: what an image needs besides its reset code and what needs no kernel: the handler stacks, a delay,
  * the FPU switch. */
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 #include "kw_arm_scs.h"
 
 /* Core c uses the bytes from its top, kw_arch_hstack[c] + KW_CFG_HANDLER_STACK_SIZE, downwards. The linker script

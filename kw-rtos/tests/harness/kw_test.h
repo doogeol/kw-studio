@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "kw/kw.h"
+#include <kw/kw.h>
 
 #define NCORES KW_CFG_NUM_CORES
 

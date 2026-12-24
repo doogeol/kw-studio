@@ -3,24 +3,24 @@
  * A file comes from outside the chip. All its numbers have 16 bits and are checked before they are used, so no sum here
  * can overflow; nothing of the file runs before its CRC is known to be right. */
 #include <string.h>
-#include "kw/kw_module.h"
-#include "kw/kw_export.h"
-#include "kw/kw_arch.h"             /* kw_arch_code_sync() */
-#include "kw/crc.h"
+#include <kw/kw_module.h>
+#include <kw/kw_export.h>
+#include <kw/kw_arch.h>             /* kw_arch_code_sync() */
+#include <kw/crc.h>
 #if KW_CFG_SHELL
-#include "kw/kw_shell.h"            /* kw_shell_purge() */
+#include <kw/kw_shell.h>            /* kw_shell_purge() */
 #endif
 #if KW_CFG_WORKQ
-#include "kw/kw_work.h"             /* kw_work_purge_range() */
+#include <kw/kw_work.h>             /* kw_work_purge_range() */
 #endif
 #if KW_CFG_DRIVER_MODEL
-#include "kw/device.h"              /* kw_driver_unregister_range(), kw_dev_cb_purge(), kw_dev_purge() */
+#include <kw/device.h>              /* kw_driver_unregister_range(), kw_dev_cb_purge(), kw_dev_purge() */
 #endif
 #if KW_CFG_FS
-#include "kw/kw_fs.h"               /* kw_fs_purge() */
+#include <kw/kw_fs.h>               /* kw_fs_purge() */
 #endif
 #if KW_CFG_POSIX
-#include "kw/posix.h"               /* kw_posix_purge() */
+#include <kw/posix.h>               /* kw_posix_purge() */
 #endif
 
 /* The first four bytes of a file that this firmware can load. */

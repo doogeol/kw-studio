@@ -4,8 +4,8 @@
  * state, `mounted`, the lists of open objects and their flag `open`. mounts_lock protects the list of mounted file
  * systems; who needs both takes mounts_lock first. */
 #include <string.h>
-#include "kw/kw_fs.h"
-#include "kw/kw_export.h"
+#include <kw/kw_fs.h>
+#include <kw/kw_export.h>
 
 /* Not exported: mounting, formatting and kw_fs_set_root(). A module works on kw_fs_root(). */
 KW_EXPORT_HEADER(fs, "kw/kw_fs.h");

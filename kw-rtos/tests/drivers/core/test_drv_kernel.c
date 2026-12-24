@@ -14,9 +14,9 @@
  * process changes no result. */
 #include <unistd.h>
 #include "kw_test_pool.h"
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 #include "devicetree_generated.h"
-#include "kw/dtcfg/rtmod.h"
+#include <kw/dtcfg/rtmod.h>
 #include "regtest.h"
 #include "regtest_model.h"
 #include "kw_sim.h"

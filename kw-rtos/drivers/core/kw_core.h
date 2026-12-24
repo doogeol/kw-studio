@@ -2,8 +2,8 @@
 #ifndef KW_CORE_H
 #define KW_CORE_H
 
-#include "kw/kw.h"
-#include "kw/device.h"
+#include <kw/kw.h>
+#include <kw/device.h>
 
 /* Protects the refs and flags bytes of every device, the step of a loadable
  * driver's devices to STOPPING, core_busy and the list of the references that

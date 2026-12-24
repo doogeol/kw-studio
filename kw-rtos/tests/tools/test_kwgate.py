@@ -490,7 +490,7 @@ class Output(Case):
             lines.append(f'KW_EXPORT_ATTR(posix, {n}, {target}, "nodecl");' if n.startswith('v') else f'KW_EXPORT_AS(posix, {n}, {target});')
         self.write('inc/posix.h', POSIX_H)
         self.write('inc/kw/user.h', USER_H)
-        sources = [self.write('part/posix.c', '#include "kw/kw_export.h"\n#include "posix.h"\n' + '\n'.join(lines) + '\n'),
+        sources = [self.write('part/posix.c', '#include <kw/kw_export.h>\n#include "posix.h"\n' + '\n'.join(lines) + '\n'),
                    os.path.join(ROOT, 'lib/libc/string.c'), os.path.join(ROOT, 'lib/libgcc/kw_libgcc.c')]
         self.flags = [*FLAGS[cpu], '-std=c11', '-Os', '-ffreestanding', '-ffunction-sections', '-fdata-sections', *WARNINGS,
                       '-I' + self.path('inc'), f'-I{ROOT}/include', f'-I{ROOT}/lib/libc/include']
@@ -561,7 +561,7 @@ class Output(Case):
                  'nanosleep gate kw_user_nanosleep in:4 ptr\njoin gate:num kw_user_pthread_join val ptr\n'
                  'fetch gate:kw my_fetch dev:any wbuf:2 val\n', arch='host')
         self.write('inc/kw/user.h', USER_H)
-        main = self.write('main.c', '''#include "kw/user.h"
+        main = self.write('main.c', '''#include <kw/user.h>
 extern const int seen;
 intptr_t kw_gate_read(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3);
 int my_read(int fd, void *buf, size_t n); void *my_opendir(const char *s); int my_getpid(void);
@@ -716,8 +716,8 @@ int mine(void);
 #endif
 """,
         'api/api.c': """#include "api.h"
-#include "kw/kw_export.h"
-#include "kw/user.h"
+#include <kw/kw_export.h>
+#include <kw/user.h>
 KW_EXPORT_HEADER(app, "api.h");
 int x_wr(int fd, const void *p, uint32_t n);
 int x_rd(int fd, void *p, uint32_t n);
@@ -756,9 +756,9 @@ stop   gate     x_stop  val
 twice  pure
 """,
         'main.gates': 'deny mine\n',
-        'main.c': """#include "kw/kw.h"
-#include "kw/kw_export.h"
-#include "kw/user.h"
+        'main.c': """#include <kw/kw.h>
+#include <kw/kw_export.h>
+#include <kw/user.h>
 #include "api.h"
 int main(void);
 intptr_t kw_gate_stop(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3);

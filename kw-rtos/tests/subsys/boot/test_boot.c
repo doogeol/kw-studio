@@ -6,9 +6,9 @@
 #include <setjmp.h>
 #include "boot_stub.h"
 #include "kw_test.h"
-#include "kw/boot.h"
-#include "kw/crc.h"
-#include "kw/kw_arch.h"
+#include <kw/boot.h>
+#include <kw/crc.h>
+#include <kw/kw_arch.h>
 #include "vectors.h"
 
 #define CPUS     KW_BOOT_NUM_CPUS

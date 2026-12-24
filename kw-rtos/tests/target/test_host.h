@@ -13,7 +13,7 @@
 #define TEST_HOST_H
 
 #include <stdint.h>
-#include "kw/kw_arch.h"
+#include <kw/kw_arch.h>
 
 #ifdef KW_SOC_CONSOLE_ADDR
 

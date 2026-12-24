@@ -8,9 +8,9 @@
 #define KW_DRV_OS_H
 
 #include <stdint.h>
-#include "kw/device.h"
-#include "kw/drv_arch.h"
-#include "kw/kw.h"
+#include <kw/device.h>
+#include <kw/drv_arch.h>
+#include <kw/kw.h>
 
 /* ---- delays --------------------------------------------------------------------------------------- */
 /* Spins for at least `us` microseconds. `us` times the core clock in MHz must fit 32 bits. Any context. */

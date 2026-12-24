@@ -19,7 +19,7 @@
 #include <unistd.h>
 #include "kw_test.h"
 #include "kw_internal.h"
-#include "kw/kw_work.h"
+#include <kw/kw_work.h>
 
 #define NC KW_CFG_NUM_CORES
 #define GET(x)    __atomic_load_n(&(x), __ATOMIC_SEQ_CST)

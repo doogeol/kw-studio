@@ -14,8 +14,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "kw/kw_config.h"
-#include "kw/kw_err.h"
+#include <kw/kw_config.h>
+#include <kw/kw_err.h>
 
 struct kw_device;
 
@@ -229,7 +229,7 @@ const void *kw_dev_api(const struct kw_device *dev);
  * so a firmware with another layout refuses the module. Exists with KW_CFG_MODULES; its value means nothing. */
 extern const uint8_t kw_dev_abi;
 #ifdef KW_MODULE_BUILD
-#include "kw/kw_module.h"
+#include <kw/kw_module.h>
 KW_MODULE_NEEDS(kw_dev_abi);
 #endif
 

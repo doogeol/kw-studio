@@ -5,13 +5,13 @@
  * points the emulator test drives; on real hardware the same calls would sit
  * behind a shell or a download protocol (insmod / rmmod / lsmod). */
 #include <string.h>
-#include "kw/kw.h"
-#include "kw/kw_module.h"
-#include "kw/kw_shell.h"
-#include "kw/kw_fs.h"
-#include "kw/linker.h"
+#include <kw/kw.h>
+#include <kw/kw_module.h>
+#include <kw/kw_shell.h>
+#include <kw/kw_fs.h>
+#include <kw/linker.h>
 #include "modhost.h"
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 KW_EXPORT_HEADER(app, "modhost.h");
 

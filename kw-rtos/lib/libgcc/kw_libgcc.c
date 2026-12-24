@@ -3,7 +3,7 @@
  *
  * The helpers have no prototype in C (nodecl). Every function of a libgcc member must be exported with the others:
  * a module that needs one that is missing would link the member with copies of all. scripts/kwmod.py checks it. */
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 
 #if defined(__ARM_ARCH_6M__)
 KW_EXPORT_ATTR(libgcc, __aeabi_uidiv, __aeabi_uidiv, "nodecl");

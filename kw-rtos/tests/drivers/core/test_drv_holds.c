@@ -6,15 +6,15 @@
  * of the call. The cores of the classes with callbacks and a timer driver are part of this file. */
 #include <stdio.h>
 #include <string.h>
-#include "kw/kw.h"
-#include "kw/device.h"
+#include <kw/kw.h>
+#include <kw/device.h>
 #include "core/kw_core.h"
 #include "devicetree_generated.h"
-#include "kw/dtcfg/hodma.h"
-#include "kw/dtcfg/hoi2c.h"
-#include "kw/dtcfg/hoserial.h"
-#include "kw/dtcfg/hotimer.h"
-#include "kw/dtcfg/hotmod.h"
+#include <kw/dtcfg/hodma.h>
+#include <kw/dtcfg/hoi2c.h>
+#include <kw/dtcfg/hoserial.h>
+#include <kw/dtcfg/hotimer.h>
+#include <kw/dtcfg/hotmod.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 

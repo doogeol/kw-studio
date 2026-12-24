@@ -5,7 +5,7 @@
 #define KW_LINKER_H
 
 #include <stdint.h>
-#include "kw/kw_config.h"
+#include <kw/kw_config.h>
 
 /* Keep although no C code refers to it: a function that only assembly calls, an object that only
  * a test or a debugger reads. Without it link-time optimisation removes the object. Goes in front

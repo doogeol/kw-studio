@@ -101,8 +101,8 @@
 #ifndef KW_ARCH_H
 #define KW_ARCH_H
 
-#include "kw/kw_config.h"
-#include "kw/cpu_kind.h"
+#include <kw/kw_config.h>
+#include <kw/cpu_kind.h>
 
 /* Lines of the interrupt controller this image has vectors for. Needs the facts of a devicetree. */
 #if defined(KW_DT_IPI_IRQ) && KW_CFG_NUM_CORES > 1 && KW_DT_IPI_IRQ >= KW_DT_NUM_IRQS
@@ -130,7 +130,7 @@ typedef uint32_t kw_key_t;
 #include "kw_arch_cpu.h"                /* the inline half and the constants; needs kw_key_t */
 
 #ifndef __ASSEMBLER__
-#include "kw/linker.h"                  /* KW_ARCH_SHARED_DATA, KW_NOINIT, KW_USED */
+#include <kw/linker.h>                  /* KW_ARCH_SHARED_DATA, KW_NOINIT, KW_USED */
 
 #ifndef KW_ARCH_STACK_BASE_ALIGN
 #define KW_ARCH_STACK_BASE_ALIGN 8

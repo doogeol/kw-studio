@@ -1,6 +1,6 @@
 /* kw-rtos work queues. */
 #include "kw_internal.h"
-#include "kw/kw_work.h"
+#include <kw/kw_work.h>
 
 #if KW_CFG_SYS_WORKQ_PRIO == 255        /* "one above the lowest", whatever the number of levels is */
 #define SYS_WORKQ_PRIO (KW_PRIO_LOWEST - 1)

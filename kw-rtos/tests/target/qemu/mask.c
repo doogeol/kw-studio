@@ -3,7 +3,7 @@
  * counts as masked; a stricter mask of somebody else stays. With BASEPRI a line that is more urgent than the kernel is
  * refused, and if it is switched on behind the back of the kernel it interrupts the kernel, too. */
 #include "../kernel/test_image.h"
-#include "kw/drv_arch.h"
+#include <kw/drv_arch.h>
 
 #define ICSR      (*(volatile uint32_t *)0xE000ED04u)
 #define PENDSVSET (1u << 28)

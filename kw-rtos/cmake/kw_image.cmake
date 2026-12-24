@@ -395,7 +395,7 @@ function(kw_add_image name)
   # modules alone.
   if(exports)
     file(CONFIGURE OUTPUT ${DIR}/no_exports.c @ONLY CONTENT
-         "#include \"kw/kw_export.h\"\nconst kw_export_t kw_export_table[] = { { 0u, 0 } };\nconst uint32_t kw_export_count = 0u;\n")
+         "#include <kw/kw_export.h>\nconst kw_export_t kw_export_table[] = { { 0u, 0 } };\nconst uint32_t kw_export_count = 0u;\n")
     list(FILTER FLAGS EXCLUDE REGEX "^-flto")
     get_property(bare_gates GLOBAL PROPERTY KW_SET_${name}_BARE_GATES)      # empty without KW_CFG_USERSPACE
     add_executable(${name}.bare.elf EXCLUDE_FROM_ALL ${without_table} ${bare_gates} ${DIR}/no_exports.c ${ld})

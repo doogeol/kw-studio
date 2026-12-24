@@ -2,7 +2,7 @@
  * with five alignments of the stack, and the rest goes on. FRAME_WORDS: words that a call leaves unwritten; 8 or more
  * could jump over the 32 bytes of the guard, which is the known limit of such a guard. Runner: run_guard.py. */
 #include "test_image.h"
-#include "kw/kw_fault.h"
+#include <kw/kw_fault.h>
 
 /* The runner reads these. */
 KW_USED volatile uint32_t faults, overflows, saved, highest, resumed;

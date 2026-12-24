@@ -12,7 +12,7 @@
  *    core can resume a context that is still live.
  */
 #include "kw_internal.h"
-#include "kw/linker.h"
+#include <kw/linker.h>
 
 struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
 
@@ -1644,7 +1644,7 @@ uint32_t kw_timer_status_sync(kw_timer_t *t)
 }
 
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
-#include "kw/kw_export.h"
+#include <kw/kw_export.h>
 KW_EXPORT_HEADER(kernel, "kw/kw.h");
 KW_EXPORT_HEADER(kernel, "kw/kw_atomic.h");
 KW_EXPORT_RULE(kernel, "nofollow kw_thread kw_mutex kw_node");     /* bookkeeping inside public objects */

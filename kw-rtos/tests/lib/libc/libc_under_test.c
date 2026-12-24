@@ -40,7 +40,7 @@ int kwl_locked, kwl_lock_calls;
 #else
 #define KW_HEAP_UNLOCK()    (kwl_locked--)
 #endif
-#include "kw/heap_impl.h"
+#include <kw/heap_impl.h>
 
 static int heap_errno;
 int *kwl_errno(void)
