@@ -1,0 +1,34 @@
+/*
+ * The four boot slots in the boot areas of an eMMC, medium 1 of the boot contract. An overlay of boards/sim/board.dts; the
+ * eMMC calls are those of the test.
+ */
+/ {
+	host0: host0 {
+		compatible = "kw,sim-mmcpart";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		card@0 {
+			compatible = "mmc-card";
+			reg = <0>;
+
+			partitions-boot1 {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@0 { label = "bl1-a"; kw,index = <1>; reg = <0x0 0x10000>; };
+				partition@10000 { label = "fw-a"; kw,index = <3>; reg = <0x10000 0x70000>; };
+			};
+
+			partitions-boot2 {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@0 { label = "bl1-b"; kw,index = <2>; reg = <0x0 0x10000>; };
+				partition@10000 { label = "fw-b"; kw,index = <4>; reg = <0x10000 0x70000>; };
+			};
+		};
+	};
+};

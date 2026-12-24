@@ -1,0 +1,290 @@
+/* The world of the update tests: a medium with four slots, image files, and the stages before the firmware as the boot contract
+ * describes them (4.1), read by this test from the bytes of the medium. No loader, and nothing of one. */
+#ifndef UPDATE_WORLD_H
+#define UPDATE_WORLD_H
+
+#include <setjmp.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "boot_stub.h"
+#include <devicetree_generated.h>
+#include <kw/boot.h>
+#include <kw/crc.h>
+#include <kw/storage.h>
+#include "kw_sim_bus.h"
+#include "kw_stub_kernel.h"
+
+static int checks, failures;
+#define CHECK(cond) do { \
+        checks++; \
+        if (!(cond) && ++failures < 40) \
+            printf("  FAIL %s:%d: %s   [%s]\n", __FILE__, __LINE__, #cond, kw_sim_last_violation()); \
+    } while (0)
+
+/* ---- medium ---- */
+#if KW_DT_CLASS_FLASH > 0
+#include <kw/drivers/flash.h>
+#include "nor_chip_model.h"
+#include "spi_world.h"
+#ifndef UPDATE_NOR_PART
+#define UPDATE_NOR_PART "W25Q128JV"
+#endif
+#define MEDIUM KW_BOOT_MEDIUM_NOR
+#define NOR    1
+static struct nor_chip hw;
+static uint8_t nor_bytes[1 << 24];
+static uint8_t *raw(uint32_t slot)
+{
+    static const uint32_t at[5] = { 0, 0x00000, 0x10000, 0x20000, 0x90000 };
+
+    return nor_bytes + at[slot];
+}
+#else
+#include <kw/emmc.h>
+#define NOR 0
+#if KW_DT_SLOT3_HWPART == 1
+#define MEDIUM KW_BOOT_MEDIUM_EMMC_BOOT
+#else
+#define MEDIUM KW_BOOT_MEDIUM_EMMC_USER
+#endif
+static uint8_t area_bytes[3][0x200000];
+static uint8_t *raw(uint32_t slot)
+{
+    static const uint32_t boot[5] = { 0, 0, 0, 0x10000, 0x10000 }, user[5] = { 0, 0x100000, 0x110000, 0x120000, 0x190000 };
+
+    return MEDIUM == KW_BOOT_MEDIUM_EMMC_BOOT ? area_bytes[2u - slot % 2u] + boot[slot] : area_bytes[0] + user[slot];
+}
+int kw_emmc_read(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t count)
+{
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    memcpy(buf, area_bytes[area] + block * 512u, count * 512u);
+    return KW_OK;
+}
+int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count)
+{
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    memcpy(area_bytes[area] + block * 512u, buf, count * 512u);
+    return KW_OK;
+}
+int kw_emmc_sync(const struct kw_device *dev) { (void)dev; return KW_OK; }
+int kw_emmc_quiesce(const struct kw_device *dev) { (void)dev; return KW_OK; }
+int kw_emmc_get_info(const struct kw_device *dev, struct kw_emmc_info *info)
+{
+    memset(info, 0, sizeof *info);
+    info->sec_count = info->boot_blocks = sizeof area_bytes[0] / 512u;
+    return kw_dev_is_ready(dev) ? KW_OK : KW_ENODEV;
+}
+#endif
+
+static uint32_t room(uint32_t slot) { return slot <= 2u ? 0x10000u : 0x70000u; }
+
+/* The calls that the updater makes, in their order; faults come in here. */
+struct call { char op; uint8_t slot; uint32_t off, len; };
+static struct call calls[2048];
+static uint32_t ncalls;
+static uint32_t bad_slot, bad_off;      /* reads of this block of the slot give bad_result */
+static int bad_result;
+static uint32_t lose;                   /* the n-th write from now changes nothing and says KW_OK, 0: none */
+
+static uint32_t note(char op, const struct kw_partition *p, uint32_t unit, uint32_t count)
+{
+    if (ncalls < 2048u)
+        calls[ncalls] = (struct call){ op, p->index, unit * KW_DT_SLOT_UNIT, count * KW_DT_SLOT_UNIT };
+    return ncalls++;
+}
+static int t_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
+{
+    if (p->index == bad_slot && unit * KW_DT_SLOT_UNIT == bad_off)
+        return bad_result;
+    return kw_part_read(p, unit, buf, count);
+}
+static int t_write(const struct kw_partition *p, uint32_t unit, const void *buf, uint32_t count)
+{
+    note('w', p, unit, count);
+    if (lose != 0u && --lose == 0u)
+        return KW_OK;
+    return kw_part_write(p, unit, buf, count);
+}
+#if NOR
+static int t_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
+{
+    note('e', p, unit, count);
+    return kw_part_erase(p, unit, count);
+}
+#endif
+static int t_sync(const struct kw_partition *p)
+{
+    note('s', p, 0, 0);
+    return kw_part_sync(p);
+}
+/* Writes and erases of a slot since the calls were counted anew; slot 0: of all. */
+static uint32_t changes(uint32_t slot)
+{
+    uint32_t i, n = 0;
+
+    for (i = 0; i < ncalls && i < 2048u; i++)
+        n += calls[i].op != 's' && (slot == 0u || calls[i].slot == slot);
+    return n;
+}
+
+/* ---- image files ---- */
+#define FILE_MAX 0x71000u
+static uint8_t file[FILE_MAX];
+static uint32_t file_len;
+
+static uint32_t get32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static uint32_t blocks(uint32_t n) { return (n + 511u) / 512u * 512u; }
+static void seal_file(void) { put32(file + 124, kw_crc32(0, file, 124)); }
+
+enum { AT_TYPE = 5, AT_CPU = 6, AT_NIDS = 7, AT_FLAGS_OPT = 8, AT_FLAGS_REQ = 10, AT_SIZE = 12, AT_LOAD = 16, AT_ENTRY = 20, AT_VERSION = 24,
+       AT_ROLLBACK = 28, AT_MIN_BL1 = 32, AT_MIN_ROM = 36, AT_SIG = 38, AT_PCRC = 44, AT_IDS = 48 };
+/* A good image: type 1 at the loader area, type 2 at the start of code RAM, for chip 4B01 and every board. */
+static void image(uint32_t type, uint32_t version, uint32_t size)
+{
+    uint32_t i, load = type == 1u ? 0x1001C000u : 0x10000000u;
+
+    memset(file, 0xFF, sizeof file);
+    memset(file, 0, 128);
+    put32(file, 0x474D494Bu);
+    file[4] = 1;
+    file[AT_TYPE] = (uint8_t)type;
+    file[AT_CPU] = 3;
+    file[AT_NIDS] = 1;
+    put32(file + AT_SIZE, size);
+    put32(file + AT_LOAD, load);
+    put32(file + AT_ENTRY, load);
+    put32(file + AT_VERSION, version);
+    put32(file + AT_IDS, 0x4B01u);
+    for (i = 0; i < size; i++)
+        file[4096u + i] = (uint8_t)(i * 7u + (i >> 8) + version);
+    memset(file + 4096u + size, 0, blocks(size) - size);
+    put32(file + AT_PCRC, kw_crc32(0, file + 4096, size));
+    file_len = 4096u + blocks(size);
+    seal_file();
+}
+
+/* ---- slots ---- */
+enum { CONFIRM = 1, TRIAL = 2, TRIED = 4 };         /* TRIED << n: word n */
+static uint32_t word_of(uint32_t n) { return n == 0u ? 0x4B4F4B4Fu : n == 1u ? 0x4C495254u : 0x44495254u; }
+static void set_words(uint32_t slot, uint32_t words)
+{
+    uint32_t n;
+
+    for (n = 0; n < 6u; n++)
+        if ((words >> n) & 1u)
+            put32(raw(slot) + 512u + 16u * n, get32(raw(slot) + 124) ^ word_of(n));
+}
+static uint32_t get_words(uint32_t slot)
+{
+    uint32_t n, words = 0;
+
+    for (n = 0; n < 6u; n++)
+        words |= (uint32_t)(get32(raw(slot) + 512u + 16u * n) == (get32(raw(slot) + 124) ^ word_of(n))) << n;
+    return words;
+}
+/* The file lies in the slot, with these state words. */
+static void put(uint32_t slot, uint32_t words)
+{
+    memset(raw(slot), 0xFF, room(slot));
+    memcpy(raw(slot), file, file_len);
+    set_words(slot, words);
+}
+static void place(uint32_t slot, uint32_t version, uint32_t words)
+{
+    image(slot <= 2u ? 1 : 2, version, 1000);
+    put(slot, words);
+}
+static void blank(void)
+{
+    uint32_t slot;
+
+    for (slot = 1; slot <= 4u; slot++)
+        memset(raw(slot), NOR ? 0xFF : 0, room(slot));
+}
+
+/* ---- the stages before the firmware ---- */
+static struct kw_boot_info handed;      /* what they hand over */
+
+static int usable(uint32_t slot, uint32_t by_bl1, uint32_t bl1_version)
+{
+    const uint8_t *h = raw(slot);
+    uint32_t t = blocks(get32(h + AT_SIZE)), end = by_bl1 ? 0x1001C000u : 0x10020000u;
+
+    return get32(h) == 0x474D494Bu && h[4] == 1 && get32(h + 124) == kw_crc32(0, h, 124) && h[AT_TYPE] == (slot <= 2u ? 1 : 2) &&
+           get32(h + AT_IDS) << 16 == 0x4B010000u && get32(h + AT_LOAD) >= 0x10000000u && t <= end - get32(h + AT_LOAD) &&
+           (slot <= 2u || (by_bl1 ? get32(h + AT_MIN_BL1) <= bl1_version : get32(h + AT_MIN_BL1) == 0u));
+}
+static int loads(uint32_t slot)
+{
+    const uint8_t *h = raw(slot);
+
+    return kw_crc32(0, h + 4096, get32(h + AT_SIZE)) == get32(h + AT_PCRC);
+}
+/* The best slot of a pair among the classes down to `least` (3 trial, 2 confirmed, 1 the rest), or 0. asked: the slot that the
+ * request names. by_bl1: a BL1 looks, which goes by the trial word and records the start. *how as in the information block. */
+static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t by_bl1, uint32_t bl1_version, uint8_t *how_)
+{
+    uint32_t cls, slot, words, c, best;
+
+    for (cls = 3; cls >= least; cls--) {
+        uint32_t left = 3;
+
+        while (left != 0u) {
+            best = 0;
+            for (slot = a; slot <= a + 1u; slot++) {
+                if (!((left >> (slot - a)) & 1u))
+                    continue;
+                words = usable(slot, by_bl1, bl1_version) ? get_words(slot) : 0;
+                c = !usable(slot, by_bl1, bl1_version) ? 0u : (by_bl1 ? (words & 7u) == TRIAL : slot == asked) ? 3u :
+                    (words & CONFIRM) ? 2u : 1u;
+                if (c == cls && (best == 0u || get32(raw(slot) + AT_VERSION) > get32(raw(best) + AT_VERSION)))
+                    best = slot;
+            }
+            if (best == 0u)
+                break;
+            left &= ~(1u << (best - a));
+            if (by_bl1 && cls == 3u)
+                set_words(best, TRIED);
+            if (loads(best)) {
+                *how_ = (get_words(best) & CONFIRM) ? 1 : cls == 3u ? 2 : 3;
+                return best;
+            }
+        }
+    }
+    return 0;
+}
+/* A reset, up to the first instruction of the firmware. Returns the firmware slot that was started, 0: none. */
+static uint32_t loaders(uint32_t reason)
+{
+    const struct kw_boot_req *rq = &KW_BOOT_SHARE->req;
+    uint32_t cmd = rq->magic == KW_BOOT_REQ_MAGIC && rq->check == ~rq->cmd ? rq->cmd : 0, pass, bl1 = 0, fw = 0;
+    uint32_t want_fw = (cmd >> 2) & 3u;
+
+    memset(&handed, 0, sizeof handed);
+    for (pass = 0; pass < 2u && fw == 0u; pass++) {
+        bl1 = choose_from(1, pass ? 1 : 2, cmd & 3u, 0, 0, &handed.bl1_how);
+        if (bl1 != 0u) {
+            handed.bl1_version = get32(raw(bl1) + AT_VERSION);
+            fw = choose_from(3, 1, 0, 1, handed.bl1_version, &handed.fw_how);
+            break;
+        }
+        fw = choose_from(3, pass ? 1 : 2, want_fw ? want_fw + 2u : 0, 0, 0, &handed.fw_how);
+    }
+    handed.version = 1;
+    handed.rom = 0x4B010001u;
+    handed.medium = MEDIUM;
+    handed.reset = (uint8_t)reason;
+    handed.cores = 1;
+    handed.flags = (uint8_t)(((cmd & 0xFFu) ? KW_BOOT_F_REQ : 0) |
+                           ((handed.fw_how == 2u || handed.bl1_how == 2u) && (cmd & 0xFF00u) ? KW_BOOT_F_WDT : 0));
+    handed.bl1_slot = (uint8_t)bl1;
+    handed.fw_slot = (uint8_t)fw;
+    boot_stub_reset(&handed);
+    return fw;
+}
+#endif /* UPDATE_WORLD_H */

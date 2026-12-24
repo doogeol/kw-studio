@@ -305,8 +305,11 @@ def test_interrupts(group, out):
         group.equal(rig.peek(0xE000ED00) & 0xFF0FFFF0, 0x410FC230, "CPUID: a Cortex-M3")
         group.equal(rig.peek(SHCSR), 0, "SHCSR after reset")
         group.equal(rig.peek(AIRCR) & 0x700, 0, "PRIGROUP after reset")
-        rig.poke(VTOR, 0x20008080)
-        group.equal(rig.peek(VTOR), 0x20008080, "VTOR in steps of 128 bytes")
+        rig.poke(VTOR, 0x20008100)
+        group.equal(rig.peek(VTOR), 0x20008100, "VTOR")
+        small = Rig(out, 'small_table', '', interrupts=16)          # a table of 128 bytes
+        small.poke(VTOR, 0x20008080)
+        group.equal(small.peek(VTOR), 0x20008080, "VTOR in steps of 128 bytes")
 
     for case in lines, bits, user_stir, sleeping, scr, timer, identity:
         attempt(group, case.__name__, case)

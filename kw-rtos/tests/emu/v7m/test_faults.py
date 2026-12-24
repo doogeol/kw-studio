@@ -3,7 +3,7 @@
 Each case runs with the three configurable faults enabled, then disabled (HardFault, FORCED), then from an SVCall handler
 that is more urgent than the fault (HardFault again) or less urgent.  B1.5.14 and B3.2.15 of the manual.
 """
-from .rig import AREA, BAD, CCR, CFSR, FAULTS, ICSR, IPR, ISER, MSP, PSP, RAM_END, SHCSR, SHPR, VTOR, Rig, attempt, run_all
+from .rig import AREA, BAD, CCR, CFSR, FAULTS, ICSR, IPR, ISER, ISPR, MSP, PSP, RAM_END, SHCSR, SHPR, VTOR, Rig, attempt, run_all
 
 DIV_TRAP, ALIGN_TRAP, IGNORE = 1 << 4, 1 << 3, 1 << 8
 MEM, BUS, USAGE = 4, 5, 6
@@ -50,6 +50,13 @@ QUIET = {'ldr unaligned': ("ldr r0, [r4]", {4: AREA + 1}, 0), 'ldrb with the tra
          'skipped udf': ("cmp r4, r4\n it ne\n udfne.n #0", {}, 0), 'skipped nocp': ("cmp r4, r4\n it ne\n cdpne p1, #0, c0, c0, c0", {}, 0),
          'skipped load': ("cmp r4, r4\n it ne\n ldrne r0, [r4]", {4: BAD}, 0),
          'svc': ("svc #0", {}, 0)}
+# Accesses that would update their base register r4, and the base with which they fail.
+WRITE_BACK = [(text, BAD + 0x40) for text in (
+    'ldr r0, [r4], #4', 'ldr r0, [r4, #4]!', 'ldr r0, [r4, #-4]!', 'ldrb r0, [r4], #1', 'ldrh r0, [r4, #2]!', 'ldrsb r0, [r4], #1', 'ldrsh r0, [r4, #2]!',
+    'str r0, [r4], #4', 'str r0, [r4, #4]!', 'str r0, [r4], #-4', 'strb r0, [r4], #1', 'strb r0, [r4, #1]!', 'strh r0, [r4], #2', 'strh r0, [r4, #-2]!',
+    'ldrd r0, r1, [r4], #8', 'ldrd r0, r1, [r4, #8]!', 'strd r0, r1, [r4], #8', 'strd r0, r1, [r4, #-8]!',
+    'ldmia.n r4!, {r0, r1}', 'ldmia.w r4!, {r0, r1, r8}', 'ldmdb r4!, {r0, r1}', 'stmia.n r4!, {r0, r1}', 'stmia.w r4!, {r0, r1, r8}', 'stmdb r4!, {r0, r1}')]
+WRITE_BACK += [('ldmia r4!, {r0, r1, r2, r3}', RAM_END - 8), ('stmia r4!, {r0, r1, r2, r3}', RAM_END - 8)]     # the third word fails
 
 
 def code_of(cases):
@@ -201,6 +208,38 @@ skip_udf:                           @ handler of UsageFault: steps over the 16-b
     ldr r1, [r2]
     str r1, [r12]
     bx lr
+skip_keep:                          @ handler: steps over the 16-bit instruction; CFSR, MMFAR and BFAR for the record, all left alone
+    mrs r0, psp
+    ldr r1, [r0, #24]
+    adds r1, #2
+    str r1, [r0, #24]
+    ldr r12, =0x40001000
+    ldr r2, =0xE000ED28
+    ldr r1, [r2]
+    str r1, [r12]
+    ldr r1, [r2, #12]
+    str r1, [r12]
+    ldr r1, [r2, #16]
+    str r1, [r12]
+    bx lr
+two_loads:
+    ldr r0, [r4]
+    ldr r0, [r5]
+    b.w finish
+pend_at:                            @ r4 a bit, r5 the register that it is written to
+    str r4, [r5]
+    dsb
+    isb
+    b.w finish
+active_words:                       @ handler of an interrupt: the eight words of NVIC_IABR, then the recorder
+    ldr r12, =0x40001000
+    ldr r2, =0xE000E300
+    movs r1, #8
+1:  ldr r0, [r2], #4
+    str r0, [r12]
+    subs r1, #1
+    bne 1b
+    b.w record
 two_faults:
     udf #0
     b.w finish
@@ -219,6 +258,71 @@ unprivileged:                       @ r4 a system register
     ldr r0, [r4]
     b.w finish
 """
+
+
+def test_write_back(group, out):
+    """An access that fails leaves its base register alone.  A chip may report a store late: then it has gone on."""
+    keep = "\nkeep:\n ldr r12, =0x40001000\n str r4, [r12]\n b.w record\n"
+    code = '\n'.join(f".balign 4\nw{number}:\n {text}\n dsb\n b.w finish" for number, (text, _) in enumerate(WRITE_BACK))
+    rig = Rig(out, 'write_back', ".text\n" + code + keep)
+    for number, (text, base) in enumerate(WRITE_BACK):
+        for shcsr, exception in (FAULTS, BUS), (0, 3):
+            def case():
+                rig.reset()
+                rig.poke(SHCSR, shcsr)
+                rig.hook(exception, 'keep')
+                record = rig.go(f'w{number}', {4: base})
+                late = text[0] == 's' and record.cfsr == IMPRECISERR
+                group.check(record.ipsr == exception and (late or record.marks == [base]),
+                            f"{text} with r4 = {base:#x}: {record}, r4 {[hex(x) for x in record.marks]} in the handler")
+            attempt(group, text, case)
+
+
+def test_two_addresses(group, out):
+    """Two faults without a look at CFSR in between.  The Cortex-M3 has one fault address register: the second address
+    replaces the first one, and its VALID bit the other one (TRM, notes on MMFAR and BFAR)."""
+    rig = Rig(out, 'two_addresses', SPECIAL, mpu=True)
+    memory, bus = (AREA, 0x82, 1), (BAD, 0x8200, 2)                     # address, CFSR, index of its register in the marks
+    for first, second in (memory, bus), (bus, memory), (memory, memory), (bus, bus):
+        def case():
+            rig.reset()
+            rig.poke(SHCSR, FAULTS)
+            for register, value in (0xE000ED98, 0), (0xE000ED9C, AREA), (0xE000EDA0, 1 << 28 | 4 << 1 | 1), (0xE000ED94, 5):
+                rig.poke(register, value)
+            for exception in MEM, BUS:
+                rig.hook(exception, 'skip_keep')
+            record = rig.go('two_loads', {4: first[0], 5: second[0]})
+            what = f"loads from {first[0]:#x} and {second[0]:#x}"
+            if not group.check(record.done is not None and len(record.marks) == 6, f"{what}: {record}, {len(record.marks)} marks"):
+                return
+            one, two = record.marks[:3], record.marks[3:]
+            group.equal((one[0], one[first[2]]), (first[1], first[0]), f"{what}: CFSR and address after the first")
+            group.equal((two[0], two[second[2]]), (first[1] & ~0x8080 | second[1], second[0]), f"{what}: CFSR and address after the second")
+        attempt(group, 'two addresses', case)
+
+
+def test_lines(group, out):
+    """One interrupt of each word of the NVIC registers, the first and the last one of the chip."""
+    rig = Rig(out, 'lines', SPECIAL, interrupts=240)
+    icer, icpr = 0xE000E180, 0xE000E280
+
+    def words(register):
+        return [rig.peek(register + 4 * i) for i in range(8)]
+    for line in 0, 31, 32, 63, 64, 95, 96, 127, 128, 159, 160, 191, 192, 223, 224, 239:
+        def case():
+            at, bit = 4 * (line // 32), 1 << line % 32
+            only, none = [bit if i == line // 32 else 0 for i in range(8)], [0] * 8
+            rig.reset()
+            for name, on, off in ('enabled', ISER, icer), ('pending', ISPR, icpr):
+                rig.poke(on + at, bit)
+                group.equal((words(on), words(off)), (only, only), f"interrupt {line} {name}")
+                rig.poke(off + at, bit)
+                group.equal((words(on), words(off)), (none, none), f"interrupt {line} not {name} any more")
+            rig.poke(ISER + at, bit)
+            rig.hook(16 + line, 'active_words')
+            record = rig.go('pend_at', {4: bit, 5: ISPR + at})
+            group.equal((record.ipsr, record.marks), (16 + line, only), f"interrupt {line} through ISPR: exception, IABR")
+        attempt(group, f'interrupt {line}', case)
 
 
 def test_special(group, out):
@@ -283,8 +387,9 @@ def test_special(group, out):
             group.equal(record.lr, 0xFFFFFFFD, "return to no stack: LR is the failed EXC_RETURN")
 
     def vector():
-        fresh()                                     # a table whose entry for interrupt 16 is behind the end of RAM
-        table = RAM_END - 0x80
+        fresh()                                     # a table whose entry for interrupt 16 is behind the end of its memory
+        table = 0x20040000
+        rig.m.map_ram(table, 0x80)
         rig.m.write_bytes(table, rig.m.read_bytes(0, 0x80))
         rig.poke(ISER, 1 << 16)
         rig.poke(VTOR, table)
@@ -348,4 +453,5 @@ def test_special(group, out):
 
 
 def run(out, quick, seed=1):
-    return run_all("v7m faults", out, test_causes, test_stores, test_quiet, test_special)
+    return run_all("v7m faults", out, test_causes, test_stores, test_quiet, test_write_back, test_two_addresses,
+                   test_lines, test_special)

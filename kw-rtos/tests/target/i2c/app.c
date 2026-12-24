@@ -99,13 +99,14 @@ static void serve(void *arg)
 {
     static const struct kw_i2c_target echo_as = { .addr = 0x51 };
     const struct kw_device *bus = KW_DT_ALIAS_I2C0;
-    uint32_t i;
+    uint32_t i, now;
 
     (void)arg;
     MUST(kw_dev_init(1) == 0 && kw_dev_is_ready(bus));
     ready = 1;
     for (;;) {
-        switch (want) {
+        now = want;                 /* once: the runner may change it at any time */
+        switch (now) {
         case 1:
             MUST(device_start(bus) == KW_OK && buffer_start(bus) == KW_OK && control_start(bus) == KW_OK);
             break;
@@ -131,8 +132,8 @@ static void serve(void *arg)
         default:
             break;
         }
-        have = want;
-        while (want == have)
+        have = now;
+        while (want == now)
             (void)kw_thread_sleep(1);
     }
 }

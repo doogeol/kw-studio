@@ -398,6 +398,14 @@ static int pages(struct kw_i2c_frame *f, uint32_t ev)
         kw_i2c_frame_recv(f, pool, 2);
     return KW_I2C_T_ACK;
 }
+static int longer(struct kw_i2c_frame *f, uint32_t ev)              /* DATA grows, and goes on in the same room */
+{
+    if (ev == KW_I2C_AT_PARA)
+        kw_i2c_frame_recv(f, pool, 10);
+    else if (ev == KW_I2C_AT_DATA && f->d == 4u)
+        kw_i2c_frame_set(f, 1, 9);
+    return KW_I2C_T_ACK;
+}
 static uint8_t piece[4];
 static uint32_t given, per;
 static int pieces(struct kw_i2c_frame *f, uint32_t ev)
@@ -441,6 +449,9 @@ static void test_parts(void)
     CHECK(PUT("\x04\x11\x01\x02\x03") == 3 && saw("SLPDE") && st(KW_I2C_FAIL_LENGTH) == 1u);
     chunk = 4;                                                      /* DATA is complete where the room ends: one call */
     CHECK(PUT("\x03\x11\x01\x02\x03\x04") == 6 && saw("SLPDZ"));
+    act = longer;
+    CHECK(PUT("\x03\x11\x01\x02\x03\x04\x05\x06\x07\x08\x09") == 11 && saw("SLPDDZ") && got_ == 9);
+    CHECK(memcmp(pool, "\x01\x02\x03\x04\x05\x06\x07\x08\x09", 9) == 0);
     act = pieces;
     for (per = 1; per < 5u; per++) {
         CHECK(PUTS("\x02") == 1 && GET(9) == 9);
@@ -923,11 +934,58 @@ static void test_ready_made(void)
     CHECK(IS("\x0A\x0B"));
 }
 
+/* ---- the end of a frame that only the bus knows ---------------------------------------------------------------------- */
+static uint32_t sr_, p_, d_;
+static int ends(struct kw_i2c_frame *f, uint32_t ev)
+{
+    if (ev == KW_I2C_AT_READ)
+        kw_i2c_frame_set(f, 0, f->d);                               /* PARA is fixed in a read */
+    sr_ = f->sr;
+    p_ = f->p;
+    d_ = f->d;
+    return f->idx == 1u && ev == KW_I2C_AT_PARA ? KW_I2C_T_HOLD : KW_I2C_T_ACK;
+}
+static void long_wish(void)                                         /* a thread asks for more than 16 bits of DATA */
+{
+    kw_i2c_frame_set(&P.f, 0, 70001);
+    kw_i2c_frame_recv(&P.f, pool, 8);
+    CHECK(kw_i2c_frame_reply(&P, kw_i2c_port_held(&P), KW_I2C_T_ACK) == KW_OK);
+}
+
+static void test_ends(void)
+{
+    static const struct kw_i2c_cmd c[] = {
+        { .sub = 1, .flags = KW_I2C_C_RW | KW_I2C_C_PVAR | KW_I2C_C_VAR, .para = 2, .data = 2, .at = ALL & ~KW_I2C_AT_BYTE, .fn = note },
+        { .sub = 7, .span = 1, .flags = KW_I2C_C_W | KW_I2C_C_VAR, .at = KW_I2C_AT_PARA | KW_I2C_AT_STOP, .fn = note },
+    };
+    static const struct kw_i2c_unit u = { .cmds = c, .n = 2, .sub_len = 1 };
+
+    serve(&u, 12);
+    act = ends;
+    CHECK(PUT("\x01") == 1 && saw("SLZ") && p_ == 0u && sr_ == 0u);
+    CHECK(PUT("\x01\x05") == 2 && saw("SLZ") && p_ == 1u);
+    CHECK(PUT("\x01\x05\x06") == 3 && saw("SLPZ") && p_ == 2u);
+    CHECK(PUTS("\x01\x05") == 2 && GET(1) == 1 && saw("SLRTZ") && p_ == 1u && sr_ == 0u);
+    CHECK(PUTS("\x01\x05\x06\x07") == 4 && bench_start(OUR, 1) == 1 && saw("SLPZRT") && sr_ == 1u && p_ == 0u);
+    bench_stop_condition();
+    CHECK(saw("Z") && sr_ == 0u && GET(1) == 1 && saw("RTZ"));      /* the same command, alone */
+    CHECK(PUTS("\x01\x05\x06\x07") == 4 && bench_start(OUR + 1u, 0) == 0 && saw("SLPZ") && sr_ == 1u);
+    bench_stop_condition();
+    CHECK(PUTS("\x01\x05") == 2);                                   /* a bus error is no end */
+    bench_error();
+    CHECK(saw("SLE") && st(KW_I2C_FAIL_ABORT) == 1u);
+    bench_on_hold = long_wish;
+    CHECK(PUT("\x08\x01\x02") == 3 && saw("PZ") && d_ == 70001u);
+    CHECK(PUT("\x07") == 1 && saw("PZ"));
+    done_with();
+}
+
 int main(void)
 {
     test_rules();
     test_checks();
     test_points();
+    test_ends();
     test_parts();
     test_restart();
     test_units();

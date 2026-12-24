@@ -1,4 +1,7 @@
-/* The two timers that the programs of ../qemu expect, on the simulated chip: tests/emu/kernel/cmsdk.py. */
+/* The two timers that the programs of ../qemu expect, on the simulated chip: tests/emu/kernel/cmsdk.py. They
+ * take the names from the timer of soc/emu_m0/soc.dtsi, which these programs do not use. */
+/delete-node/ &timer0;
+
 / {
 	soc {
 		timer0: timer@40010000 {

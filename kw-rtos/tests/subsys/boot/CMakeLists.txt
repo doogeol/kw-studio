@@ -14,3 +14,64 @@ kw_add_host_test(boot_storage SOURCES test_boot.c boot_stub.c VARIANTS c01 ${lis
   CONFIG KW_CFG_BOOT=1 KW_CFG_CPU_HZ=48000000 KW_CFG_STORAGE=1)
 # A chip without such a stage: what kw/boot.h offers then.
 kw_add_host_test(boot_off SOURCES test_boot_off.c VARIANTS c01 c04 ${list} CONFIG KW_CFG_BOOT=0)
+
+# The updater, once per medium. The test compiles kw_update.c itself, so its object leaves the set. The chip is that of the
+# contract's examples (section 9), with two CPU kinds.
+set(spi ${KW_ROOT}/tests/drivers/spi)
+set(models ${KW_ROOT}/tests/models)
+set(nor ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/kw_regfile.c)
+set(chip KW_DT_CODE_RAM_BASE=0x10000000u KW_DT_CODE_RAM_SIZE=0x20000u KW_DT_LOADER_RAM_SIZE=0x4000u KW_BOOT_CHIP_ID=0x4B01
+         KW_BOOT_BOARD_ID=1 KW_BOOT_CPU_ACCEPT=0xAu)
+function(kw_add_update_test area)
+  cmake_parse_arguments(A "" "SOURCE;EXPECT" "OVERLAYS;CONFIG;DEFINES" ${ARGN})
+  set(rest)
+  if(A_EXPECT)
+    set(rest EXPECT ${A_EXPECT})
+  endif()
+  if(NOT A_SOURCE)
+    set(A_SOURCE test_update.c)
+  endif()
+  set(emmc)
+  list(GET A_OVERLAYS 0 first)
+  if(first STREQUAL "update_nor.overlay.dts")
+    set(world ${nor})
+    set(overlays ${spi}/spi.overlay.dts)
+  else()
+    set(world)
+    set(overlays)
+    set(emmc KW_CFG_EMMC=1)
+  endif()
+  foreach(overlay ${A_OVERLAYS})
+    list(APPEND overlays ${CMAKE_CURRENT_SOURCE_DIR}/${overlay})
+  endforeach()
+  kw_add_host_test(${area} VARIANTS c01 SOURCES ${A_SOURCE} boot_stub.c ${world} ${KW_TEST_STUB_KERNEL}
+    COMPONENTS arch soc storage boot crc DTS full DT_OVERLAYS ${overlays} ${rest} DEFINES ${chip} ${A_DEFINES}
+    CONFIG KW_CFG_BOOT=1 KW_CFG_STORAGE=1 KW_CFG_UPDATE=1 KW_CFG_CPU_HZ=48000000 KW_CFG_BOOT_VERSION=0x10002 ${emmc} ${A_CONFIG})
+  target_include_directories(t_${area}_c01 PRIVATE ${spi})
+  get_target_property(files host_${area}_c01.normal SOURCES)
+  list(FILTER files EXCLUDE REGEX "/subsys/boot/kw_update[.]c$|/subsys/emmc/|/drivers/mmc/mmc_core[.]c$")
+  set_property(TARGET host_${area}_c01.normal PROPERTY SOURCES ${files})
+endfunction()
+kw_add_update_test(update_nor  OVERLAYS update_nor.overlay.dts  CONFIG KW_CFG_BOOT_ROLLBACK=1)
+kw_add_update_test(update_boot OVERLAYS update_boot.overlay.dts CONFIG KW_CFG_BOOT_ROLLBACK=1)
+kw_add_update_test(update_user OVERLAYS update_user.overlay.dts)
+# Another maker of the flash: no volatile write protection.
+kw_add_update_test(update_nor_mx OVERLAYS update_nor.overlay.dts DEFINES UPDATE_NOR_PART="MX25L12833F")
+# A board without a second BL1 slot, and with read-only ones.
+kw_add_update_test(update_readonly OVERLAYS update_readonly.overlay.dts DEFINES UPDATE_READONLY=1)
+# A chip whose RAM does not keep the request.
+kw_add_update_test(update_nor_advance  OVERLAYS update_nor.overlay.dts  CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=1)
+kw_add_update_test(update_boot_advance OVERLAYS update_boot.overlay.dts CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=1)
+
+# Negative control: an updater that believes the payload without reading it back.
+set(updater ${KW_ROOT}/subsys/boot/kw_update.c)
+set(good "if (r == KW_OK && crc != want)")
+file(READ ${updater} text)
+string(REPLACE "${good}" "if (r == KW_OK && crc != want && want == 0u)" defect "${text}")
+if(defect STREQUAL text)
+  message(FATAL_ERROR "no text \"${good}\" in ${updater}: adapt the planted defect")
+endif()
+file(CONFIGURE OUTPUT kw_update_defect.c CONTENT "${defect}" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${updater})
+kw_add_update_test(update_control OVERLAYS update_boot.overlay.dts DEFINES UPDATE_DEFECT=1 EXPECT FAIL)
+target_include_directories(t_update_control_c01 PRIVATE ${CMAKE_CURRENT_BINARY_DIR})

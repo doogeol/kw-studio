@@ -11,7 +11,9 @@ class Fault(Exception):
 
 class Cause(str):
     """The text of a Fault on ARMv7-M with what its fault status registers need: the exception number, the bit of CFSR,
-    and the address of a data access that has failed."""
+    and the address of a data access that has failed. ici: the register of an LDM or STM whose access failed, which goes
+    into the stacked xPSR if the machine has the option of that name."""
+    ici = 0
 
     def __new__(cls, text, number, status=0, addr=None):
         self = super().__new__(cls, text)

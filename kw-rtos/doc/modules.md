@@ -267,6 +267,33 @@ cmake --build build/ref_m3-make --target spmi_host xspmi_drv pmic_read -j2
 - 장치는 별명으로 찾는다. `kw_dev_get()`이 참조를 잡고, 그동안 드라이버 모듈은 내려가지 않는다(`KW_EBUSY`).
 - 드라이버가 실리기 전에 클래스의 함수를 부르면 `KW_ENODEV`다.
 
+### 쓰는 중에 재우고 내리기
+
+드라이버 모듈의 일생은 장치를 쓰는 쪽의 참조에 달려 있다. 두 스레드가 `kw_dev_get()`으로 참조를 하나씩 잡은 장치에서는 이렇게 된다.
+
+| 하는 일 | 드라이버 모듈 | 장치 | 쓰는 스레드의 호출 |
+|---------|---------------|------|--------------------|
+| 싣기 전 | 없다 | `KW_DEV_UNBOUND` | `kw_dev_get()`과 클래스의 함수가 `KW_ENODEV` |
+| `kw_mod_load()` | 실림 | `KW_DEV_READY` | `KW_OK`. 동시에 불러도 클래스 코어가 차례를 세운다 |
+| `kw_mod_unload()` | `KW_EBUSY`, 그대로 실려 있다 | 그대로 | 아무 변화도 없다 |
+| `kw_pm_suspend()` | 그대로 | `KW_DEV_SUSPENDED` | `KW_ENODEV`. 도는 중이던 호출은 끝까지 간다. 참조는 남는다 |
+| 자는 동안 `kw_mod_unload()` | `KW_EBUSY` | 그대로 | |
+| `kw_pm_resume()` | 그대로 | `KW_DEV_READY` | 다시 `KW_OK` |
+| 한 스레드만 `kw_dev_put()` | 여전히 `KW_EBUSY` | 그대로 | 남은 스레드는 계속 쓴다 |
+| 둘 다 `kw_dev_put()` | `kw_mod_unload()`가 `KW_OK` | `KW_DEV_UNBOUND` | `KW_ENODEV` |
+
+- 첫 호출 앞에서 `kw_dev_get()`을, 마지막 호출 뒤에서 `kw_dev_put()`을 부른다. 스레드마다 한 쌍이다. 호출마다 하지 않는다.
+- `KW_ENODEV`는 끝이 아니다. 장치가 자는 동안에도 오므로, 계속 쓸 스레드는 잠시 뒤에 다시 부른다.
+- 참조를 쥔 프로그램을 `rmmod`로 끝내면 로더가 그 참조를 돌려준다. 그다음에는 드라이버도 내려간다.
+- 프로그램이 `.bss`의 스택으로 스레드를 더 만들었으면 `main()`은 `kw_thread_join()`으로 기다렸다가 끝낸다. `main()`이 끝나면 남은 스레드도 끝난다.
+
+`tests/target/drvmod/`가 이 표의 모든 줄을 그대로 돌린다. `main.c`가 펌웨어, `xspmi_drv.c`가 드라이버 모듈, `pair.c`가 두 스레드의 프로그램이다. `plain.c`는 C 라이브러리만 쓰는 프로그램으로, 자기 스택에서 도는지 함께 시험한다.
+
+```sh
+cmake --build build/emu_m3-make --target kern_stub drvmod_1 drvmod_xspmi drvmod_pair plain -j2
+ctest --test-dir build/emu_m3-make -R '^emu[.]drvmod_1$' --output-on-failure
+```
+
 ## 모듈이 쓸 수 있는 함수
 
 펌웨어가 내보낸 것만 쓴다. 이름은 SDK의 `exports.keys`에 있다. 없는 함수를 부르면 모듈의 링크가 실패하므로, 틀린 이름이 보드까지 가지 않는다.

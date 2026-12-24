@@ -20,6 +20,9 @@ TEST_LINE = 3                                                                   
 FILL = 0xA5                                                                     # of RAM before the start
 NO_TABLE = 0xFFFFFF00                                                           # in VTOR: shows who writes it
 STKALIGN = 0x200                                                                # in the register CCR of ARMv7-M
+SLEEP_CHECK = 1009                                                              # steps between two looks at sleeping cores
+HOSTILE = 1 << 28 | 31 << 1 | 1                                                 # RASR: all 4 GB, no access, execute never
+GUARD = 1 << 28 | 6 << 24 | 1                                                   # RASR: execute never, read-only, on
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')                                    # handler and idle stacks, one per core
 
 
@@ -29,6 +32,7 @@ def cpu_of(facts, options):
     if facts['KW_DT_IRQ_PRIO_BITS'] == 2:
         return {'mpu': bool(options['MPU_STACK_GUARD']), 'vtor': options['VECTOR_MODE'] == 'KW_VECTOR_VTOR'}
     return {'cpu': 'cortex-m3', 'irqs': facts['KW_DT_IRQ_LINES'], 'prio_bits': facts['KW_DT_IRQ_PRIO_BITS'], 'mpu': True,
+            'ici': True,                                                        # the frame of a faulting STM says so
             # Only for an image that needs it: with every other lock the image works on a bus without.
             'global_monitor': options['ATOMIC_BACKEND'] == 'KW_ATOMIC_NATIVE' and options['NUM_CORES'] > 1}
 
@@ -77,9 +81,10 @@ class Board(Machine):
     """The chip of soc/emu_m0, or of a board derived from it, with the stub at address 0 and the firmware in code RAM, ready
     to run from reset."""
 
-    def __init__(self, stub, image, cores=None, schedule='lockstep', seed=1, direct=False, **cpu):
-        """cores: of the chip; default: as many as the devicetree has. direct: no stub, every core starts at the image. cpu:
-        arguments of Machine() that differ from those of cpu_of()."""
+    def __init__(self, stub, image, cores=None, schedule='lockstep', seed=1, direct=False, acknowledge=False,
+                 **cpu):
+        """cores: of the chip; default: as many as the devicetree has. direct: no stub, every core starts at the image.
+        acknowledge: the interrupt between cores is a request that the handler takes back (devices.Smp). cpu: arguments of Machine() that differ from those of cpu_of()."""
         o, f = image.options, image.facts
         super().__init__(cores or f['KW_DT_NUM_CPUS'], schedule=schedule, seed=seed, **{**cpu_of(f, o), **cpu})
         self.image, self.share, self.direct = image, f['KW_DT_DATA_RAM_BASE'], direct
@@ -87,20 +92,27 @@ class Board(Machine):
         self.map_ram(f['KW_DT_CODE_RAM_BASE'], f['KW_DT_CODE_RAM_SIZE'], fill=FILL)
         self.map_ram(self.share, f['KW_DT_DATA_RAM_SIZE'], fill=FILL)
         self.console = devices.Console(CONSOLE).attach(self)
-        devices.Smp(f['KW_DT_IPI_REG_BASE'], irq=f['KW_DT_IPI_IRQ']).attach(self)
+        devices.Smp(f['KW_DT_IPI_REG_BASE'], irq=f['KW_DT_IPI_IRQ'], acknowledge=acknowledge).attach(self)
         self.cell = LockCell(self)
         self.map_more(f)
         if not direct:
             self.load_elf(stub)
         self.fw = self.load_elf(image.path)
+        self.idle_seen, self.idle_wrong = [0] * len(self.cores), []             # see look_at_idle()
+        if o['MPU_STACK_GUARD']:
+            self.at(SLEEP_CHECK, self.look_at_idle)
         self.start(bootstub.POWER_ON)
 
     def start(self, reason):
         """Every core leaves reset; RAM stays. The stub or, without one, bootstub.py writes the information block."""
         self.reset(vector_table=self.fw.symbol('kw_vectors') if self.direct else 0)
-        if self.cpu == 'cortex-m3':
-            for core in self.cores:
+        for core in self.cores:
+            if self.cpu == 'cortex-m3':
                 core.ccr &= ~STKALIGN                                           # clear after a reset before revision r2p0
+            if self.mpu:                                                        # off, but with regions of somebody else:
+                core.mpu_rasr[:] = [HOSTILE] * 8                                # switched on as they are they forbid everything
+                core.mpu_rnr = 5
+                core._mpu_changed()
         if self.direct:
             if self.image.options['VECTOR_MODE'] == 'KW_VECTOR_VTOR':
                 for core in self.cores:
@@ -110,6 +122,38 @@ class Board(Machine):
     def map_more(self, facts):
         """For a runner that needs more memory or devices."""
         cmsdk.attach(self, facts)
+
+    def look_at_idle(self):
+        """Every SLEEP_CHECK steps: a core that sleeps in its idle thread has the stack guard in the idle stack of its own,
+        32 read-only bytes behind the word at the bottom, which nobody may execute."""
+        size = self.fw.sizes['kw_arm_istack'] // self.image.cores
+        for i, core in enumerate(self.cores[:self.image.cores]):
+            bottom = self.fw.symbol('kw_arm_istack') + i * size
+            if not core.sleeping or not bottom <= core.psp <= bottom + size:
+                continue
+            self.idle_seen[i] += 1
+            base, rasr, want = core.mpu_rbar[0], core.mpu_rasr[0], bottom + 35 & ~31
+            if self.cpu != 'cortex-m3':                                         # 256 bytes, all but one eighth switched off
+                want, own = want & ~255, 7 << 1 | (0xFF & ~(1 << (want >> 5 & 7))) << 8
+            else:
+                own = 4 << 1
+            if (base, rasr) != (want, own | GUARD) and len(self.idle_wrong) < 3:
+                self.idle_wrong.append(f'core {i} is idle with region 0 at {base:#x}, RASR {rasr:#x}; expected {want:#x}, '
+                                       f'{own | GUARD:#x}')
+        self.at(self.steps + SLEEP_CHECK, self.look_at_idle)
+
+    def guard_problems(self, i):
+        """The protection unit of a core that the firmware has: only the stack guard, and off in HardFault and NMI, which
+        have to work with whatever stack is left. Without the option the firmware leaves the unit alone."""
+        core, want = self.cores[i], 5 if self.image.options['MPU_STACK_GUARD'] else 0       # PRIVDEFENA, ENABLE
+        if core.mpu_ctrl != want:
+            yield f'core {i}: MPU_CTRL is {core.mpu_ctrl}, expected {want}'
+        if want:
+            on = [n for n in range(1, 8) if core.mpu_rasr[n] & 1]
+            if on:
+                yield f'core {i}: the MPU regions {on} of somebody else are still on'
+            if not self.idle_seen[i]:
+                yield f'core {i} was never seen in its idle thread: its guard there is not checked'
 
     def var(self, name, index=0, offset=0):
         """A 32-bit variable of the firmware, or None: the image has no such symbol."""
@@ -143,12 +187,21 @@ class Board(Machine):
 
     def problems(self, started):
         """What must hold for every core at the end of a run. started: mask of the cores that the firmware has. Such a core
-        has its handler stack, aligned to 8 bytes in every handler, and with VTOR the vector table of the image; any other
-        core has not left its loop."""
-        out, table = [], self.fw.symbol('kw_vectors')
+        has its handler stack, aligned to 8 bytes in every handler, with VTOR the vector table of the image, and in an MPU
+        nothing but the stack guard; any other core has not left its loop."""
+        out, table = list(self.idle_wrong), self.fw.symbol('kw_vectors')
+        if self.image.options['VECTOR_MODE'] == 'KW_VECTOR_VTOR':
+            # The base of this image may be aligned to more than the file asks for; that of the next one need not be.
+            size, have = 128, self.fw.alignments['kw_vectors']
+            while size < self.fw.sizes['kw_vectors']:
+                size *= 2
+            if have < size:
+                out.append(f'the section of kw_vectors is aligned to {have} bytes, but VTOR takes multiples of {size}')
         size = self.image.options['HANDLER_STACK_SIZE']
         for i, core in enumerate(self.cores):
             if started >> i & 1:
+                if self.mpu:
+                    out += self.guard_problems(i)
                 top = self.fw.symbol('kw_arch_hstack') + (i + 1) * size
                 if not top - size < core.msp <= top:
                     out.append(f'core {i}: MSP {core.msp:#x} is not in its handler stack {top - size:#x}..{top:#x}')

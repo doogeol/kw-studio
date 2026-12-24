@@ -212,6 +212,37 @@ static int run(int argc, char **argv)
 KW_APP("user", 1, run, 512, KW_PRIO_LOWEST / 2);
 '''
 
+# Two firmwares of one board that differ in the ring that is a part of the data of every serial driver, and for the first of them
+# a driver (what it does is of no interest here) and a program that uses the class.
+RINGS = '''foreach(ring 0 64)
+  kw_add_image(ring${ring} COMPONENTS kernel work arch arch_kernel arch_common soc board boot libc libgcc crc module
+    SOURCES main.c CONFIG KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1 KW_CFG_SERIAL_RX_RING=${ring} EXPORTS ALL)
+endforeach()
+kw_add_module(tty   FIRMWARE ring0 SOURCES tty.c)
+kw_add_module(hello FIRMWARE ring0 SOURCES hello.c)
+'''
+TTY = '''#include <kw/device.h>
+#include <kw/drivers/serial.h>
+#include <kw/kw_module.h>
+struct tty_data { struct kw_serial_port port; uint32_t own; };
+static int probe(const struct kw_device *dev) { ((struct tty_data *)dev->data)->own = 1; return KW_OK; }
+static const struct kw_driver tty = { .probe = probe };
+static int  start(void) { return kw_serial_driver_register(&tty, 1); }
+static void stop(void)  { (void)kw_driver_unregister(&tty); }
+KW_MODULE("tty", 1, start, stop);
+'''
+HELLO = '''#include <kw/app.h>
+#include <kw/drivers/serial.h>
+static int hello(int argc, char **argv)
+{
+    const struct kw_device *dev = kw_dev_find("uart0");
+
+    (void)argc;
+    return dev == NULL ? 1 : kw_serial_write(dev, argv[0], 5);
+}
+KW_APP("hello", 1, hello, 512, KW_PRIO_LOWEST / 2);
+'''
+
 
 class DriverModule(ModuleBuild):
     """A driver of a class as a module, and a program that uses the class."""
@@ -239,6 +270,18 @@ class DriverModule(ModuleBuild):
                 self.check('old/user.kwm', 't/' + sdk)              # no program has the table, the class part or a driver in it
                 self.expect(self.build(self.at('t'), 'xspmi_drv'), 0)
                 self.check('t/samples/xspmi/xspmi_drv.kwm', 't/' + sdk)                         # built again it fits
+
+    def test_option_that_changes_the_class_part(self):
+        for name, text in (('CMakeLists.txt', RINGS), ('main.c', MAIN), ('tty.c', TTY), ('hello.c', HELLO)):
+            self.put(os.path.join(self.src, 'samples/rings', name), text)
+        self.expect(self.cmake(self.at('t'), '-DKW_BOARD=ref_m3'), 0)
+        self.again('tty', 'hello', 'ring64.sdk', exports=2, module=2)
+        own, other = ('t/images/ring%d/sdk' % n for n in (0, 64))
+        for name in ('tty', 'hello'):
+            self.check(f't/samples/rings/{name}.kwm', own, built=own)
+        r = self.check('t/samples/rings/tty.kwm', other, r'kw_serial_driver_register: declared in another way here', built=own)
+        self.assertEqual(r.count(': import 0x'), 1, r.text)
+        self.check('t/samples/rings/hello.kwm', other, built=own)               # a program has no part of the class in it
 
 
 class Guide(unittest.TestCase):

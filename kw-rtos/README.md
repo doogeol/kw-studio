@@ -13,7 +13,8 @@
 |------|------|
 | 커널, 동기화 객체, 프레임워크 로직 | PC 시뮬레이션 포트에서 1/2/4/16코어 테스트 통과 (`check` 타깃) |
 | 소프트웨어 락, 락 IP를 쓰는 커널 | PC 시뮬레이션에서 1/2/3/4/16코어 통과 (`check-backends` 타깃). 소프트웨어 락의 규칙은 2~4코어의 모든 상태를 모델로 확인했다 (`tests/emu/kwlockmc.py`). 락 IP는 레지스터 사양이 없어 모델뿐이다 |
-| 드라이버 코어 | 합성 하드웨어로 호스트에서 시험하고(스레드 하나, 여러 스레드의 경쟁), 같은 소스를 Cortex-M3과 Cortex-M0의 기계어로 `scripts/kwemu`에서 돌려 통과 (`check`, `check-emu` 타깃). 이 시험들은 커널 대신 대역을 쓴다. 실제 커널 위에서는 호스트의 `drivers_kernel`이 1~4코어로 시험한다 |
+| 드라이버 코어 | 합성 하드웨어로 호스트에서 시험하고(스레드 하나, 여러 스레드의 경쟁), 같은 소스를 Cortex-M3과 Cortex-M0의 기계어로 `scripts/kwemu`에서 돌려 통과 (`check`, `check-emu` 타깃). 이 시험들은 커널 대신 대역을 쓴다. 실제 커널 위에서는 호스트의 `drivers_kernel`이 1~4코어로, 기계어로는 `emu.drvmod_1`과 `emu.drvmod_2`가 시험한다 |
+| 동적 모듈 | 로더를 호스트에서 1/2/4코어로, 기계어로는 Cortex-M0과 M3에서 돌려 통과 (`check`, `check-emu`, `test-modules` 타깃). 드라이버 모듈의 적재, 두 스레드의 사용, 절전, 언로드까지 실제 커널 위에서 확인했다. 캐시가 있는 칩과 RISC-V에서는 확인하지 못했다 |
 | Cortex-M3 포트 (주 사용 CPU) | 커널 전체를 기계어로 시뮬레이터(`scripts/kwemu`)에서 돌려 통과 (`check-emu` 타깃, 보드 `emu_m3`, `emu_m3_s`): 1~4코어, 소프트웨어 락과 락 셀, 전역 배타 모니터가 있는 버스의 `LDREX`/`STREX`, 실행 순서 세 가지, 코어 시작의 여러 상황(이전 부팅의 찌꺼기, 늦게 오는 코어, 없는 코어), 락 포화, 인터럽트 선, `PRIMASK`와 `BASEPRI`, 폴트 기록과 스레드 제거, MPU 스택 가드, 스레드 CPU 시간. 실제 칩과는 아직 견주지 않았다 |
 | Cortex-M0, M0+ 포트 | 같은 시험을 보드 `emu_m0`, `emu_m0_s`, `emu_m0p`에서 통과 (`LDREX`/`STREX`, `BASEPRI`처럼 ARMv6-M에 없는 것은 빼고). `smp_demo`도 리셋부터 돈다 |
 | Cortex-M3, M4F, M7F를 QEMU에서 | 한 코어로 QEMU(`mps2-an385`, `an386`, `an500`)에서 돌려 통과 (`check-qemu` 타깃): 호스트의 커널 스위트와 커널 전체, 폴트 기록, `BASEPRI`, FPU 문맥, MPU 스택 가드, `LDREX`/`STREX`, 드라이버 코어. 결함을 심어 시험이 찾아내는지도 본다. **QEMU로 알 수 없는 것**: 캐시, 장벽, 사이클 수, 여러 코어 ([doc/qemu.md](doc/qemu.md)) |
@@ -59,13 +60,14 @@ kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/�
                         데이터 패싱(kw_ipc.c), 힙(kw_heap.c, kw_sys_heap.c), 워크큐(kw_work.c)
 arch/arm/               Cortex-M 포트: 시작 코드, 벡터 표, 문맥 전환, 인터럽트 선, 폴트, 스택 가드, 캐시
 arch/sim/               PC 시뮬레이션: 커널 포트(pthread), 드라이버를 시험하는 가짜 레지스터 버스(kw_sim_bus.c)
-subsys/boot/            시작: ROM이나 로더가 남긴 정보 블록 읽기, 다음 시작에 할 요청 (kw/boot.h)
+subsys/boot/            시작: ROM이나 로더가 남긴 정보 블록 읽기, 다음 시작에 할 요청 (kw/boot.h). 현장 업데이트: 이미지를 슬롯에 쓰고, 시험 시작하고, 확정한다 (kw/update.h, `KW_CFG_UPDATE`)
 subsys/fw/              이벤트 프레임워크
 subsys/module/          동적 모듈 로더
 subsys/shell/           마이크로 쉘
 dts/                    디바이스트리: 코어 공통 파일(common/), 드라이버 바인딩(bindings/)
 drivers/core/           드라이버 코어: 장치 켜기, 인터럽트 배분, 절전, 모듈 드라이버, 기다리기, 레지스터 폴링, DMA 매핑
-drivers/<클래스>/       장치 드라이버. `spi`와 `flash`가 있고, 나머지는 대부분 링크만 되는 임시 파일이다 (drivers/block/ramdev.c는 RAM 디스크 장치)
+drivers/<클래스>/       장치 드라이버: serial, i2c, spi, spmi, dma, flash(SPI NOR), mmc(eMMC), clock, block, timer, watchdog. 이름이 x로 시작하는
+                        드라이버는 지어낸 IP용 본보기다. hwlock과 mmc의 dw_mshc는 아직 링크만 되는 임시 파일이다
 subsys/fs/              파일 시스템 연결 계층, 파일 쉘 명령
 subsys/storage/         파티션: NOR, eMMC, RAM 디스크를 같은 함수로 (kw/storage.h, doc/storage.md)
 third_party/littlefs/   littlefs v2.11.3 (외부 코드, BSD-3-Clause)
@@ -421,7 +423,9 @@ UART처럼 조각으로 들어오는 경우 `kw_mod_load_begin` / `write` / `end
 
 - 호스트 시뮬레이션, 1, 2, 4코어와 틱 없는 모드: 고침 표, 손상된 파일(모든 비트, 모든 길이), 헤더의 모든 항목, 프로그램의 인자와 종료 코드, 고정(`kw_mod_ref`), 잊고 남긴 타이머, 작업, 작업 큐, 쉘 명령, 열린 파일, 남이 쓰는 장치, 뮤텍스를 쥔 스레드, 네 스레드의 동시 로드와 언로드.
 - 무작위 파일을 로더와 따로 쓴 파이썬 모델에 함께 넣어 결과와 메모리를 바이트 단위로 비교한다 (`module.fuzz`).
-- 확인하지 못한 것: 실제 ARM 기계어로 된 형식 2 모듈의 로드와 실행, 캐시가 있는 칩, RISC-V.
+- Cortex-M0과 Cortex-M3의 기계어(시뮬레이터 `scripts/kwemu`): 한 번 만든 모듈 파일을 서로 다른 펌웨어와 주소에 싣기, 거절할 파일, 심어 둔 결함 (`module.emu_m0`, `module.emu_m3`). `samples/modhost`를 리셋부터 돌려 쉘로 예제 모듈을 모두 싣는다 (`test-modules` 타깃).
+- 드라이버가 모듈인 장치 하나를 실제 커널 위에서, 한 코어와 두 코어로: 싣기, 두 스레드의 동시 사용, 절전과 복귀, 쓰는 스레드가 남아 있을 때의 언로드 거절, 참조를 쥔 프로그램의 강제 종료 (`emu.drvmod_1`, `emu.drvmod_2`, [모듈 작성 안내서](doc/modules.md#쓰는-중에-재우고-내리기)).
+- 확인하지 못한 것: 실제 칩, 캐시가 있는 칩에서의 적재(Cortex-M7의 캐시 동작은 모델로만 확인했다), RISC-V.
 
 **제한**
 

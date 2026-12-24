@@ -48,6 +48,7 @@ static uint32_t held_token;
 
 static uint8_t sent[128];                   /* the frame as it stood on the bus */
 static int nsent;
+static int bus_open;                        /* the next START is a repeated one */
 static int starting;                        /* a new START is on the bus: a STOP that comes now is for the frame before */
 
 /* What the function does at a point, itself or by a thread. */
@@ -91,6 +92,7 @@ static void act(struct kw_i2c_frame *f, uint32_t ev, struct call *c)
     }
 }
 
+static int open_para(const struct kw_i2c_frame *f);
 static int early;                           /* the function has done its part before it held */
 static int fn(struct kw_i2c_frame *f, uint32_t ev)
 {
@@ -106,6 +108,10 @@ static int fn(struct kw_i2c_frame *f, uint32_t ev)
         CHECK(((int)f->n == nsent || (ev == KW_I2C_AT_ERR && (int)f->n < nsent)) && memcmp(f->b, sent, f->n) == 0);
     else if (!(f->b[0] & 1u))
         CHECK(f->n == head && memcmp(f->b, sent, head) == 0 && memcmp(pool, sent + head, f->got) == 0);
+    if (ev == KW_I2C_AT_READ)
+        CHECK(f->sr == bus_open && (f->rd == 0u || open_para(f)));
+    if (ev == KW_I2C_AT_SUB)
+        CHECK(f->sr == bus_open);
     *c = (struct call){ .ev = ev, .got = f->got, .byte = f->byte, .why = f->why };
     if (ev == KW_I2C_AT_SUB && k->passes && (!(f->b[0] & 1u) || (dice & 1u)))
         return c->r = KW_I2C_F_PASS;
@@ -164,12 +170,16 @@ static struct {
     uint8_t data[80];
 } R;
 static uint32_t fails[KW_I2C_FAIL_N];
+static unsigned long n_open;                /* PARA whose length only its end has told */
+static int open_para(const struct kw_i2c_frame *f) { return f->p == R.p && f->rd == 1u + R.s + R.l + R.p; }
 
 static const struct kind *kind_of(void) { return R.c->obj; }
 
 static int ref_fail(uint32_t why)
 {
     fails[why]++;
+    if ((why == KW_I2C_FAIL_REFUSED || why == KW_I2C_FAIL_ABORT) && !R.read && R.c != NULL && R.kept == 1u + R.s && R.got == 0u)
+        R.last = NULL;                                      /* its SUB was refused */
     R.dead = 1;
     R.pend = 0;
     if (R.c != NULL && (R.c->at & KW_I2C_AT_ERR)) {
@@ -420,11 +430,15 @@ static void ref_end(int status)
         R.dead = 1;
         if (nsent > 1)
             (void)ref_fail(KW_I2C_FAIL_LENGTH);
-    } else if (!R.para_in || !R.len_in) {
+    } else if (!R.len_in || (!R.para_in && !(fl & KW_I2C_C_PVAR))) {
         (void)ref_fail(KW_I2C_FAIL_LENGTH);
     } else {
-        int open = (fl & KW_I2C_C_W) && R.got < R.d, var = (fl & (KW_I2C_C_VAR | KW_I2C_C_RUN)) != 0;
+        int open = R.para_in && (fl & KW_I2C_C_W) && R.got < R.d, var = (fl & (KW_I2C_C_VAR | KW_I2C_C_RUN)) != 0;
 
+        if (!R.para_in) {
+            R.p = (uint32_t)nsent - 1u - R.s - R.l;
+            n_open++;
+        }
         if (open && (R.got != 0u ? !var : !(fl & KW_I2C_C_R) && (!var || (fl & KW_I2C_C_PEC)))) {
             (void)ref_fail(KW_I2C_FAIL_LENGTH);
         } else if (open && !pec_ok()) {
@@ -534,7 +548,6 @@ static uint8_t ref_next(void)               /* the next byte that goes out */
 }
 
 /* ---- the controller -------------------------------------------------------------------------------------------------- */
-static int bus_open;                        /* the next START is a repeated one */
 static void compare(void)
 {
     uint32_t i;
@@ -582,13 +595,13 @@ static uint8_t next_byte(const struct kw_i2c_cmd *want, const struct kw_i2c_unit
 {
     uint32_t n = (uint32_t)nsent - 1u, i;
 
-    if (R.c == NULL) {                                      /* towards the command that is meant */
+    if (R.c == NULL && t->sub_len != 0u) {                  /* towards the command that is meant */
         i = n < t->sub_len ? n : 0u;
         return (uint8_t)((want->sub + rnd() % (want->span + 1u)) >> 8 * ((t->flags & KW_I2C_U_SUB_LE) ? i : t->sub_len - 1u - i));
     }
-    if (!R.len_in)
+    if (R.c != NULL && !R.len_in)
         return (uint8_t)(R.l == 2u && n == R.s ? 0u : rnd() % 12u);
-    if (R.para_in && (R.c->flags & KW_I2C_C_PEC) && R.got + 1u >= R.d && rnd() % 8u)
+    if (R.c != NULL && R.para_in && (R.c->flags & KW_I2C_C_PEC) && R.got + 1u >= R.d && rnd() % 8u)
         return crc(sent, (uint32_t)nsent, 0);
     return (uint8_t)rnd();
 }
@@ -646,6 +659,8 @@ static void write_frame(void)
     while (a && !R.broken && nsent < 60) {
         if (R.c != NULL && R.len_in && R.para_in && (R.got >= R.d || !(R.c->flags & KW_I2C_C_W) || (R.c->flags & KW_I2C_C_R))
             ? rnd() % 8u : rnd() % 48u == 0u)
+            break;
+        if (R.c != NULL && (R.c->flags & KW_I2C_C_PVAR) && R.len_in && !R.para_in && rnd() % 4u == 0u)
             break;
         if (R.dead && rnd() % 2u)
             break;
@@ -748,7 +763,7 @@ static void new_device(void)
             c->flags = (uint16_t)(1u + rnd() % 3u);                                     /* R, W or both */
             c->flags |= (uint16_t)((rnd() % 4u ? 0u : KW_I2C_C_VAR) | (rnd() % 4u ? 0u : KW_I2C_C_AT_STOP) |
                                    (rnd() % 4u ? 0u : KW_I2C_C_PEC) | (rnd() % 4u ? 0u : KW_I2C_C_RCOUNT) |
-                                   (rnd() % 5u ? 0u : KW_I2C_C_RUN));
+                                   (rnd() % 5u ? 0u : KW_I2C_C_RUN) | (rnd() % 4u ? 0u : KW_I2C_C_PVAR));
             c->len = (uint8_t)(rnd() % 2u ? 0u : 1u + rnd() % 2u);
             c->para = (uint8_t)(rnd() % 4u);
             c->data = (uint16_t)(rnd() % 9u);
@@ -798,9 +813,11 @@ static void test_random(uint32_t devices, uint32_t frames)
             for (k = 0; k < frames; k++) {
                 if (rnd() % 6u != 0u) {
                     write_frame();
-                    if (!R.broken && !R.dead && R.c != NULL && R.para_in && R.len_in && (R.c->flags & KW_I2C_C_R) && R.got == 0u &&
+                    if (!R.broken && !R.dead && R.c != NULL && R.len_in &&
+                        (R.para_in || (R.c->flags & KW_I2C_C_PVAR)) && (R.c->flags & KW_I2C_C_R) && R.got == 0u &&
                         rnd() % 4u) {
                         ref_end(KW_I2C_END_RESTART);
+                        bus_open = 1;
                         read_frame(1);
                     }
                 } else {
@@ -820,7 +837,7 @@ static void test_random(uint32_t devices, uint32_t frames)
            "access %u, length %u, refused %u, check %u, aborted %u\n", n_frames, n_bytes, (unsigned)(2u * devices), n_holds, n_late,
            n_detached, (unsigned)total[0], (unsigned)total[1], (unsigned)total[2], (unsigned)total[3], (unsigned)total[4],
            (unsigned)total[5]);
-    CHECK(n_frames >= 100000u);
+    CHECK(n_frames >= 100000u && n_open > 1000u);
     for (k = 0; k < KW_I2C_FAIL_N; k++)
         CHECK(total[k] > 500u);
 }

@@ -5,7 +5,8 @@
  * LAST: what follows, a fault behind which nothing can go on. kw_fault_hook() asks for the removal of the thread all the
  * same and must not get it: kw_fatal_hook(4) has to come.
  *   1 in a thread that has locked the interrupts   2 in an interrupt handler   3 SVC with the interrupts locked
- *   4 the watchdog of the chip raises NMI          5 the FPU is off (KW_CFG_FPU=0): not fatal, the program ends well */
+ *   4 the watchdog of the chip raises NMI          5 the FPU is off (KW_CFG_FPU=0): not fatal, the program ends well
+ *   6 in a thread that has set the mask that the kernel does not use: PRIMASK with KW_CFG_KERNEL_IRQ_PRIO, else BASEPRI */
 #include "../kernel/test_image.h"
 #include <kw/kw_fault.h>
 #include <kw/drv_arch.h>
@@ -15,6 +16,7 @@
 #define IBUSERR     (1u << 8)
 #define PRECISERR   (1u << 9)
 #define BFARVALID   (1u << 15)
+#define STKERR      (1u << 12)
 #define UNDEFINSTR  (1u << 16)
 #define INVSTATE    (1u << 17)
 #define NOCP        (1u << 19)
@@ -110,6 +112,27 @@ static void check(void (*fn)(void *), uint32_t vector, uint32_t cfsr, uint32_t h
     kinds++;
 }
 
+/* A stack pointer that leads nowhere: the next exception cannot put its frame there, and that is all there is to report. */
+__attribute__((naked, noinline, used)) static void v_no_stack(void *arg)
+{
+    (void)arg;
+    __asm volatile("mov r0, #0x70000000\n    mov sp, r0\n    b .\n");
+}
+
+static void check_no_stack(void)
+{
+    const kw_fault_info_t *f = &record;
+    uint32_t before = seen;
+
+    MUST(kw_thread_create(&victim, "vic", v_no_stack, NULL, svictim, sizeof(svictim), 3, KW_AFFINITY_ANY) == KW_OK);
+    MUST(kw_thread_join(&victim, 200) == KW_OK && seen == before + 1u && kw_fault_count == seen);
+    MUST(f->vector == KW_FAULT_BUS && f->cfsr == STKERR && f->hfsr == 0);
+    MUST(f->frame_valid == 0 && f->from_thread == 1 && f->recoverable == 1 && f->stack_overflow == 1);
+    MUST(f->thread == &victim && f->pc == 0 && f->lr == 0 && f->xpsr == 0);     /* nothing read from where no frame is */
+    MUST(CFSR == 0 && HFSR == 0);
+    kinds++;
+}
+
 /* Runs all the time, so that the removal of a thread is a switch to one with contents in its registers. */
 static void other(void *arg)
 {
@@ -118,12 +141,18 @@ static void other(void *arg)
         others++;
 }
 
-#if LAST == 1 || LAST == 3
+#if LAST == 1 || LAST == 3 || LAST == 6
 static void locked(void *arg)
 {
     (void)arg;
+#if LAST != 6
     (void)kw_irq_lock();
-#if LAST == 1
+#elif KW_CFG_KERNEL_IRQ_PRIO
+    __asm volatile("cpsid i");
+#else
+    __asm volatile("msr basepri, %0\n isb" : : "r"(0x20u));
+#endif
+#if LAST != 3
     v_read(NULL);
 #else
     v_svc(NULL);
@@ -150,9 +179,9 @@ void kw_fatal_hook(int code, kw_thread_t *thread)
     if (!last_running || code != 4)
         finish(0xF000u + (uint32_t)code);
     MUST(!f->recoverable && f->frame_valid && !f->stack_overflow && kw_fault_count == seen);
-#if LAST == 1
+#if LAST == 1 || LAST == 6
     MUST(f->from_thread && f->pc == ((uint32_t)(uintptr_t)v_read_at & ~1u) && f->bfar == NOTHING && f->sp == sp_before);
-#if KW_CFG_KERNEL_IRQ_PRIO                      /* BusFault and SVCall have priority 0: BASEPRI does not mask them */
+#if (LAST == 1) == (KW_CFG_KERNEL_IRQ_PRIO != 0)        /* BusFault and SVCall have priority 0: BASEPRI does not mask them */
     MUST(f->vector == KW_FAULT_BUS && f->hfsr == 0);
 #else                                           /* PRIMASK keeps it back: it becomes a HardFault */
     MUST(f->vector == KW_FAULT_HARD && f->hfsr == FORCED);
@@ -202,6 +231,7 @@ static void main_thread(void *arg)
     /* An SVC is no system call here: a fault of the thread. The return address is that of the next instruction. */
     check(v_svc, 11, 0, 0, (uint32_t)(uintptr_t)v_svc_at + 2u, 0);
     check(v_debug, KW_FAULT_HARD, 0, DEBUGEVT, (uint32_t)(uintptr_t)v_debug_at, 0);
+    check_no_stack();
 #if !KW_CFG_FPU
     check(v_nocp, KW_FAULT_USAGE, NOCP, 0, (uint32_t)(uintptr_t)fp_code, 1);
 #endif
@@ -209,7 +239,7 @@ static void main_thread(void *arg)
     (void)kw_thread_sleep(3);
     MUST(others != 0);
     last_running = 1;
-#if LAST == 1 || LAST == 3
+#if LAST == 1 || LAST == 3 || LAST == 6
     MUST(kw_thread_create(&victim, "vic", locked, NULL, svictim, sizeof(svictim), 3, KW_AFFINITY_ANY) == KW_OK);
 #elif LAST == 2
     MUST(kw_arch_irq_enable(TEST_LINE, 3) == KW_OK);

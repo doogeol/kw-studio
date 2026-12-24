@@ -32,11 +32,12 @@
  * first. A unit claims a SUB with its table, else with `any`; the first claim wins, and its function may pass the frame
  * on at KW_I2C_AT_SUB. Nobody: NACK. A SUB of more than 4 bytes, or one whose length its own bytes tell, belongs to a
  * unit with sub_len 0, whose function takes it as PARA. A read alone goes to the units with sub_len 0 first, else to the
- * command of the last write frame of the port.
+ * command of the last write frame of the port, unless that one was refused, or broke
+ * off, right behind its SUB.
  *
  * A write part that a repeated START ends stays open if no DATA came and the command may be read: the read that follows
  * goes on with it. The class does not see a repeated START for another device: then KW_I2C_AT_STOP comes late, at the
- * next START for this port.
+ * next START for this port. How many bytes PARA has may be known to nobody before its end: KW_I2C_C_PVAR.
  *
  * Nothing is dropped in silence. A byte behind the last one that is expected, DATA that may not be written and a byte
  * that does not fit into the room of the port are answered with NACK, as far as the controller can; a frame that ends
@@ -90,9 +91,10 @@ enum {
 struct kw_i2c_frame {
     uint8_t *b;                     /* every byte as it stood on the bus: b[0] DEV+W (or DEV+R), SUB, LEN, PARA, DATA; b[rd]
                                      * DEV+R. Without the DATA that went to the room of kw_i2c_frame_recv() */
+    uint32_t d;                     /* bytes of DATA: expected, or the answer of the rule */
+    uint32_t got;                   /* bytes of DATA received, or sent */
     uint16_t n, cap;                /* bytes in b, and its size: an answer may be built behind them (kw_i2c_frame_room()) */
-    uint16_t p, d;                  /* bytes of PARA; bytes of DATA: expected, or the answer of the rule */
-    uint16_t got;                   /* bytes of DATA received, or sent (modulo 65536) */
+    uint16_t p;                     /* bytes of PARA */
     uint16_t rd;                    /* index of DEV+R in b; 0: none, or the read came alone */
     uint8_t  s, l;                  /* bytes of SUB and of LEN */
     uint8_t  byte;                  /* the byte that has just come */
@@ -106,6 +108,8 @@ struct kw_i2c_frame {
     uint32_t token;                 /* names a hold that begins with this call; never 0 */
     uint8_t *io;                    /* class: the room or the answer, and its bytes */
     uint16_t ion;
+    uint8_t  sr;                    /* 1: the exchange began with a repeated START; at KW_I2C_AT_STOP: it ended with one. It
+                                     * tells a read right behind a write with DATA from a read alone, after a STOP */
 };
 /* Function of a command; ev: one KW_I2C_AT_* that the command asked for. Returns
  *   KW_I2C_T_ACK    go on: the byte is acknowledged
@@ -133,6 +137,9 @@ typedef int (*kw_i2c_cmd_fn)(struct kw_i2c_frame *f, uint32_t ev);
                                      * anything is stored, and makes it behind its own answer. f->d and f->got count it, LEN,
                                      * `data` and the count byte do not. Not with kw_i2c_frame_recv(): KW_I2C_FAIL_CHECK */
 #define KW_I2C_C_HOLD    0x0100u    /* the ready-made functions hold the clock: a thread calls kw_i2c_frame_reply() */
+#define KW_I2C_C_PVAR    0x0200u    /* PARA has 0 to f->p bytes: a repeated START or STOP inside it is no error. f->p is then the
+                                     * number that came, there is no DATA and no KW_I2C_AT_PARA, and the frame goes on with
+                                     * the read or with KW_I2C_AT_STOP */
 
 /* A command: 28 bytes, constant. Without fn it is the fixed rules alone. */
 struct kw_i2c_cmd {
@@ -178,7 +185,8 @@ struct kw_i2c_port {
     uint8_t  held;                  /* the clock is held */
     uint8_t  in;                    /* core that runs a function, + 1 */
     uint8_t  late;                  /* what a thread has asked for while the clock is held: */
-    uint16_t late_p, late_d, late_n;
+    uint16_t late_p, late_n;
+    uint32_t late_d;
     uint8_t *late_io;
     struct kw_i2c_use *uses, *use;  /* all; that of the frame */
     struct kw_i2c_use *last;        /* that of the last write frame, its command and SUB: for a read alone */
@@ -217,9 +225,10 @@ int kw_i2c_port_detach(struct kw_i2c_port *p, struct kw_i2c_use *u);
  * is too late. One thread at a time answers for a port. It may read &port->f meanwhile; if it takes longer than the hold
  * may last, the frame there can already be the next one, and only the result of the reply tells. */
 
-/* PARA has p bytes in all, and DATA d (with KW_I2C_C_PEC: the PEC included). At any point before STOP. Not fewer than
- * have come: such a number counts as those that have; PARA is fixed once DATA has come. A part that grows gets its point
- * again when it is complete. */
+/* PARA has p bytes in all (at most 65535), and DATA d (with KW_I2C_C_PEC: the PEC included); d UINT32_MAX and
+ * KW_I2C_C_VAR: DATA without a limit. At any point before STOP. Not fewer than have come: such a number counts as those
+ * that have; PARA is fixed once DATA has come, and in a read. A part that grows gets its point again when it is
+ * complete. */
 void kw_i2c_frame_set(struct kw_i2c_frame *f, uint32_t p, uint32_t d);
 /* The next bytes of DATA go straight to buf, up to len (at most 65535) of them, and not into f->b. Up to KW_I2C_AT_PARA,
  * or at KW_I2C_AT_DATA, which comes also when buf is full: give the next room there, else the frame is refused. buf is

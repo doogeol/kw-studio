@@ -24,7 +24,10 @@ class Machine:
     A Cortex-M3 always has VTOR and unprivileged execution.  Its options: mpu - PMSAv7 MPU with 8 regions; irqs - number of
     interrupt lines, 1 to 240; prio_bits - implemented bits of a priority, 3 to 8; global_monitor - the bus has a global
     exclusive monitor, so that LDREX and STREX work between cores; undefined - what an UNDEFINED instruction (other than
-    UDF) does: 'error' raises EmuError, 'fault' takes the UsageFault.
+    UDF) does: 'error' raises EmuError, 'fault' takes the UsageFault; cycle_counter=False - DWT_CTRL.NOCYCCNT is set: the
+    DWT unit has no CYCCNT, and switching it on is an error; ici - an LDM or STM outside an IT block that faults leaves the
+    number of the register whose access failed in the ICI bits of the stacked xPSR, as an implementation may. The simulator
+    cannot continue such an instruction: a return to the frame with these bits is an error.
 
     A machine step is one clock.  Schedules:
       'lockstep' (default)  every core that is not asleep executes exactly one instruction per step, in
@@ -38,8 +41,9 @@ class Machine:
     """
 
     def __init__(self, ncores=1, vtor=False, mpu=False, unprivileged=False, schedule='lockstep', seed=1, cpu=None,
-                 irqs=None, prio_bits=None, global_monitor=False, undefined=None):
+                 irqs=None, prio_bits=None, global_monitor=False, undefined=None, cycle_counter=True, ici=False):
         self.vtor, self.mpu, self.unprivileged = vtor, mpu, unprivileged
+        self.cycle_counter, self.ici = cycle_counter, ici
         self.cpu = cpu or ('cortex-m0plus' if vtor or mpu or unprivileged else 'cortex-m0')
         self.m0plus = self.cpu == 'cortex-m0plus'
         self.bus = Bus()
@@ -53,7 +57,7 @@ class Machine:
                 GlobalMonitor(self.bus)
         elif self.cpu not in ('cortex-m0', 'cortex-m0plus'):
             raise EmuError(f"unknown cpu {cpu!r}")
-        elif irqs or prio_bits or global_monitor or undefined or self.cpu == 'cortex-m0' and (vtor or mpu or unprivileged):
+        elif irqs or prio_bits or global_monitor or undefined or ici or not cycle_counter or self.cpu == 'cortex-m0' and (vtor or mpu or unprivileged):
             raise EmuError(f"an option that a {self.cpu} does not have")
         self.cores = [(Cpu7 if self.cpu == 'cortex-m3' else Cpu)(self, i) for i in range(ncores)]
         self.elfs = []

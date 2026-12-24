@@ -1,0 +1,40 @@
+/*
+ * An SPMI controller for a board of the simulator, whose driver is a loadable module: tests/emu/run_drvmod.py attaches the C
+ * model of the placeholder IP at spmi0, and plain memory as the registers of the clock controller.
+ */
+/ {
+	kw,placeholder;				/* the controller is a model IP */
+	aliases { spmi0 = &spmi0; };
+
+	osc: clock-6000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <6000000>;
+	};
+
+	soc {
+		clkc: clock-controller@40010000 {
+			compatible = "kw,reg-clocks";
+			reg = <0x40010000 0x20>;
+			clocks = <&osc>;
+			#clock-cells = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			clock@0 {
+				reg = <0>;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <0>;
+			};
+		};
+
+		spmi0: spmi@40011000 {
+			compatible = "kw,placeholder-spmi";
+			reg = <0x40011000 0x100>;
+			interrupts = <9 1>;
+			clocks = <&clkc 0>;
+			#address-cells = <2>;
+			#size-cells = <0>;
+		};
+	};
+};

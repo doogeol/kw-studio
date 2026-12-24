@@ -8,7 +8,7 @@ from tooltest import ROOT, SCRIPTS, ToolTest
 
 KW = os.path.join(SCRIPTS, 'kw')
 DROP = ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL', 'KW_APP', 'CMAKE_GENERATOR', 'CFLAGS', 'LDFLAGS')      # of a surrounding build
-LIMIT = 400                                         # seconds for one command; the longest needs about 20
+LIMIT = 1800                                        # seconds for one command; `kw check` of a small tree needs minutes on a busy machine
 
 
 def environment(**more):

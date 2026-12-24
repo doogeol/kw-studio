@@ -21,17 +21,23 @@ import sys
 from kwrun import EmuError, Board, Image, verdict
 
 FRAME, PAD = 32, 4
+ENTRIES = ('kw_sched_swap', 'kw_irq_dispatch', 'kw_tick_isr', 'kw_arm_ipi_isr')
 NAMES = {2: 'NMI', 3: 'HardFault', 11: 'SVCall', 14: 'PendSV', 15: 'SysTick'}
 
 
 class Follower:
-    """Trace hook: the exceptions that are active on core 0 and the deepest point of each."""
+    """Trace hook: the exceptions that are active on core 0 and the deepest point of each. Also, on every core: the stack
+    pointer is a multiple of 8 where C code is entered from the exception entries (AAPCS)."""
 
     def __init__(self, machine, top):
+        self.cores, self.entered, self.odd = machine.cores, set(), set()
+        self.entries = {machine.fw.symbol(name) & ~1: name for name in ENTRIES if machine.fw.symbol(name)}
         self.core, self.active, self.deepest, self.lowest, self.top = machine.cores[0], [], {}, top, top
         machine.trace = self.step
 
     def step(self, index, pc, text):
+        if pc in self.entries:
+            (self.odd if self.cores[index].msp & 7 else self.entered).add(self.entries[pc])
         if index:
             return
         number, sp, active = self.core.ipsr, self.core.msp, self.active
@@ -81,6 +87,10 @@ def main():
         if why != 'exit' or m.exit_code != 0 or not all(m.var('handled', n) for n in range(3)):
             return verdict(False, f'{image.name}: seed {seed}: {why}, exit code {m.exit_code}, lines '
                                   f'{[m.var("handled", n) for n in range(3)]}')
+        missing = {'kw_sched_swap', 'kw_irq_dispatch'} - follower.entered
+        if follower.odd or missing:
+            return verdict(False, f'{image.name}: seed {seed}: entered with a stack pointer that is no multiple of 8: '
+                                  f'{sorted(follower.odd)}; never entered: {sorted(missing)}')
         for number, used in follower.deepest.items():
             deepest[number] = max(used, deepest.get(number, 0))
         lowest = max(lowest, top - follower.lowest)

@@ -511,8 +511,8 @@
 /* @kwopt KW_CFG_I2C_MAP bool
  * Frames for I2C targets (kw/drivers/i2c_map.h): commands with sub-address, length, parameters and data,
  * each with a function of the application that sees and decides everything, or with fixed rules. Needs
- * KW_CFG_I2C_TARGET=1. Cost when used, Cortex-M3: up to 3.5 KB of code and 22 to 128 B for each
- * ready-made function that a command names; RAM: 124 B per own address and its room for the bytes of a
+ * KW_CFG_I2C_TARGET=1. Cost when used, Cortex-M3: up to 3.6 KB of code and 22 to 128 B for each
+ * ready-made function that a command names; RAM: 132 B per own address and its room for the bytes of a
  * frame, 12 B for each unit on it; a command is 28 B of constants. */
 #ifndef KW_CFG_I2C_MAP
 #define KW_CFG_I2C_MAP 0
@@ -637,6 +637,32 @@
 #define KW_CFG_PL080_LLI 0
 #endif
 
+/* ==== update ==== */
+
+/* @kwopt KW_CFG_UPDATE bool
+ * Firmware update in the field (component boot, kw/update.h): writes images into the boot slots, starts trials, confirms.
+ * An image that an updater is to install needs it, too: without it nobody confirms that image, and every trial of it comes
+ * back. Needs KW_CFG_BOOT, KW_CFG_STORAGE, the partitions with kw,index 3 and 4 and the identity numbers of chip and board.
+ * Cost when on: 3,600 to 3,750 B of code (Cortex-M0 and M3; the most on a NOR flash) and 556 B of RAM, and 660 B that the
+ * caller of the writer supplies. */
+#ifndef KW_CFG_UPDATE
+#define KW_CFG_UPDATE 0
+#endif
+
+/* @kwopt KW_CFG_BOOT_ROLLBACK bool
+ * The updater keeps anti-rollback floors, one per image type: it refuses an image with a lower level, and a confirmation
+ * raises the floor. The chip supplies kw_soc_rollback_get() and kw_soc_rollback_raise() (kw/update.h). */
+#ifndef KW_CFG_BOOT_ROLLBACK
+#define KW_CFG_BOOT_ROLLBACK 0
+#endif
+
+/* @kwopt KW_CFG_BOOT_NO_RETAINED_RAM bool
+ * A fact of the chip: data RAM does not keep the request to the next start over a reset. An image that the ROM loads can have
+ * no trial there; the updater installs it confirmed (KW_UPDATE_F_CONFIRMED), without a way back. */
+#ifndef KW_CFG_BOOT_NO_RETAINED_RAM
+#define KW_CFG_BOOT_NO_RETAINED_RAM 0
+#endif
+
 /* ==== emmc ==== */
 
 /* @kwopt KW_CFG_EMMC bool
@@ -678,9 +704,14 @@
 
 /* @kwopt KW_CFG_EMMC_RELIABLE bool
  * kw_emmc_write_reliable(); and kw_part_write() of a single block is a reliable write (the block holds
- * the old or the new data after a loss of power). About 60 B of code. */
+ * the old or the new data after a loss of power). About 60 B of code. On by default with KW_CFG_UPDATE, whose
+ * state records are single blocks. */
 #ifndef KW_CFG_EMMC_RELIABLE
+#if KW_CFG_EMMC && KW_CFG_UPDATE
+#define KW_CFG_EMMC_RELIABLE 1
+#else
 #define KW_CFG_EMMC_RELIABLE 0
+#endif
 #endif
 
 /* @kwopt KW_CFG_EMMC_SLEEP bool
@@ -1064,6 +1095,9 @@
 /* boot */
 #if KW_CFG_BOOT_REQUIRE_INFO && !KW_CFG_BOOT
 #error "KW_CFG_BOOT_REQUIRE_INFO=1 needs KW_CFG_BOOT=1, which reads the information block"
+#endif
+#if KW_CFG_UPDATE && (!KW_CFG_BOOT || !KW_CFG_STORAGE)
+#error "KW_CFG_UPDATE=1 needs KW_CFG_BOOT=1 and KW_CFG_STORAGE=1: the updater knows its slots from the information block and writes them through the partition layer"
 #endif
 
 /* subsystems */

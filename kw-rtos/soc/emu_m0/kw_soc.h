@@ -16,6 +16,7 @@
 #define KW_SOC_CORE_ID_ADDR    (KW_SOC_SMP_BASE + 0x00)     /* number of the reading core */
 #define KW_SOC_NUM_CORES_ADDR  (KW_SOC_SMP_BASE + 0x04)     /* cores of the machine */
 #define KW_SOC_IPI_SET_ADDR    (KW_SOC_SMP_BASE + 0x08)     /* write 1 << core: pend the line of the node there */
+#define KW_SOC_IPI_ACK_ADDR    (KW_SOC_SMP_BASE + 0x0C)     /* write 1 << core: takes the request back; see below */
 #define KW_SOC_SYNCLOCK_ADDR   0x40002000   /* lock cell: a read claims it (1) or fails (0), a write frees it. Only the
                                              * runners of tests/emu/kernel attach it */
 
@@ -34,7 +35,11 @@
 
 #define kw_soc_core_id()                    EMU_M0_REG(KW_SOC_CORE_ID_ADDR)
 #define kw_soc_ipi_send(core)               ((void)(EMU_M0_REG(KW_SOC_IPI_SET_ADDR) = 1u << (core)))
+#ifdef KW_SOC_EMU_IPI_ACK       /* only for test images: a chip that keeps the request until the handler takes it back */
+#define kw_soc_ipi_ack()                    ((void)(EMU_M0_REG(KW_SOC_IPI_ACK_ADDR) = 1u << kw_soc_core_id()))
+#else
 #define kw_soc_ipi_ack()                    ((void)0)       /* the pending bit of the NVIC clears itself */
+#endif
 #define kw_soc_synclock_try(cell, core)     ((void)(cell), (void)(core), EMU_M0_REG(KW_SOC_SYNCLOCK_ADDR) != 0u)
 #define kw_soc_synclock_release(cell, core) ((void)(cell), (void)(core), (void)(EMU_M0_REG(KW_SOC_SYNCLOCK_ADDR) = 0u))
 #endif

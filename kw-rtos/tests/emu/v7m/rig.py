@@ -24,7 +24,7 @@ HEAD = f"""
     .thumb
     .section .vectors, "a"
     .word {MSP:#x}, idle + 1
-    .rept 62
+    .rept 254
     .word through + 1
     .endr
     .text
@@ -70,7 +70,7 @@ finish:                             @ the case has come through without an excep
 1:  b 1b
     .ltorg
     .bss
-hooks: .space 256
+hooks: .space 1024
     .text
 """ % PORT
 
@@ -127,7 +127,7 @@ class Rig:
     def reset(self):
         self.marks, self.times, self.values, self.done = [], [], [], None
         self.m.reset()
-        self.m.write_bytes(self.address('hooks'), bytes(256))
+        self.m.write_bytes(self.address('hooks'), bytes(1024))
 
     def poke(self, address, value, size=4):
         """A store by the core itself: the only way to its system registers."""

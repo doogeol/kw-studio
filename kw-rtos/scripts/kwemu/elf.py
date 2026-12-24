@@ -9,7 +9,8 @@ STT_SECTION, STT_FILE = 3, 4
 
 
 class Elf:
-    """Attributes: path, entry, relocatable, symbols (name -> value), sizes (name -> size in bytes).
+    """Attributes: path, entry, relocatable, symbols (name -> value), sizes (name -> size in bytes), alignments (name ->
+    alignment of the section of the file that holds it, 0 without one).
 
     Symbol values are returned as the ELF has them: the value of a Thumb function has bit 0 set.  A name that several
     static symbols share is not in 'symbols'; symbol() raises an error for it.
@@ -36,7 +37,7 @@ class Elf:
         if not sections:                          # stripped of its section table: whole segments
             self._chunks = [(paddr, data[start:start + length]) for segment, start, _, paddr, length in segments
                             if segment == PT_LOAD and length]
-        self.symbols, self.sizes, self._ambiguous, located = {}, {}, {}, []
+        self.symbols, self.sizes, self.alignments, self._ambiguous, located = {}, {}, {}, {}, []
         for _, kind, _, _, offset, size, link, *_ in sections:
             if kind != SHT_SYMTAB:
                 continue
@@ -50,10 +51,11 @@ class Elf:
                     elif self.symbols.get(name, value) != value:
                         self._ambiguous.setdefault(name, {self.symbols[name]}).add(value)
                     self.symbols[name], self.sizes[name] = value, length
+                    self.alignments[name] = sections[shndx][8] if shndx < shnum else 0
                     if shndx < 0xFF00:            # defined in a section: usable to describe an address
                         located.append((value & ~1 if info & 15 == 2 else value, name, length))
         for name in self._ambiguous:
-            del self.symbols[name], self.sizes[name]
+            del self.symbols[name], self.sizes[name], self.alignments[name]
         self._located = sorted(located)
         self._addresses = [addr for addr, _, _ in self._located]
 

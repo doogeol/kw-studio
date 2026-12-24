@@ -647,7 +647,7 @@ r = kw_i2c_port_attach(&port, &use, &unit, &my_state, 0);
 
 | 부품 | 하는 일 |
 |------|---------|
-| `kw_i2c_frame_set(f, p, d)` | PARA는 p바이트, DATA는 d바이트라고 말한다. 언제든 다시 말할 수 있다 |
+| `kw_i2c_frame_set(f, p, d)` | PARA는 p바이트, DATA는 d바이트라고 말한다. 언제든 다시 말할 수 있다. `KW_I2C_C_VAR`와 함께 d를 `UINT32_MAX`로 주면 DATA에 끝이 없다 |
 | `kw_i2c_frame_recv(f, buf, len)` | DATA를 포트의 버퍼가 아니라 내 메모리로 바로 받는다 |
 | `kw_i2c_frame_send(f, buf, len)` | 답, 또는 답의 다음 조각 |
 | `kw_i2c_frame_para(f)`, `_data(f)`, `_room(f)` | PARA, DATA, 답을 만들 자리 |
@@ -687,15 +687,16 @@ static int vendor_fn(struct kw_i2c_frame *f, uint32_t ev)
 - `mem`: DATA를 한 번에 저장하고 읽기에는 거기서 답한다. 스레드는 `kw_i2c_val_get()`과 `kw_i2c_val_set()`으로 반쪽 값 없이 읽고 쓴다.
 - `KW_I2C_C_RUN`: `mem`이 이어진 바이트다. SUB부터 끝까지 어디서 멈춰도 된다. 이어진 레지스터는 커맨드 하나로 적는다.
 - `KW_I2C_C_VAR`: DATA가 0~d바이트이고 STOP이 끝을 정한다. 없으면 모자란 프레임은 버린다.
+- `KW_I2C_C_PVAR`: PARA가 0~p바이트이고 반복 START나 STOP이 끝을 정한다. 길이를 아무도 미리 모르는 질문에 쓴다. 끝난 뒤 `f->p`는 온 바이트 수이고, 일찍 끝나면 `KW_I2C_AT_PARA`는 오지 않는다.
 - `KW_I2C_C_AT_STOP`: STOP에서 저장한다. 넘치거나 끊긴 프레임은 아무것도 바꾸지 않는다.
 - `.len` 1 또는 2: LEN 바이트. DATA의 수이고, `KW_I2C_C_LEN_ALL`이면 PARA까지 센 수다. 2바이트면 높은 바이트가 먼저다.
 - `KW_I2C_C_RCOUNT`: 답 앞에 개수 바이트를 붙인다. `KW_I2C_C_PEC`: DATA 뒤에 SMBus PEC가 한 바이트 더 있다. `.data`, LEN, 개수 바이트는 PEC를 세지 않고, `f->d`와 `f->got`은 센다.
 
-**누가 받는가.** 붙인 순서로 묻되 `sub_len`이 짧은 유닛이 먼저다. 표에 있으면 그 커맨드가, 없으면 `any`가 받는다. 같은 길이의 표가 겹치면 `kw_i2c_port_attach()`가 `KW_EEXIST`로 거절한다. 일부러 앞에 끼우려면 `first`를 1로 준다. SUB이 4바이트보다 길거나 길이가 변하면 `sub_len` 0인 유닛이 PARA로 받는다. `sub_len` 0인 유닛에는 주소만 오는 프레임(SMBus quick command)도 온다. 읽기만 오면 `sub_len` 0인 유닛이 먼저이고, 없으면 마지막 쓰기 프레임의 커맨드가 답한다. 유닛은 실행 중에 붙이고 뗄 수 있다. `kw_i2c_port_detach()`에서 돌아오면 유닛과 그 버퍼는 더 쓰이지 않는다.
+**누가 받는가.** 붙인 순서로 묻되 `sub_len`이 짧은 유닛이 먼저다. 표에 있으면 그 커맨드가, 없으면 `any`가 받는다. 같은 길이의 표가 겹치면 `kw_i2c_port_attach()`가 `KW_EEXIST`로 거절한다. 일부러 앞에 끼우려면 `first`를 1로 준다. SUB이 4바이트보다 길거나 길이가 변하면 `sub_len` 0인 유닛이 PARA로 받는다. `sub_len` 0인 유닛에는 주소만 오는 프레임(SMBus quick command)도 온다. 읽기만 오면 `sub_len` 0인 유닛이 먼저이고, 없으면 마지막 쓰기 프레임의 커맨드가 답한다. 그 프레임이 SUB에서 거절됐으면 아무도 답하지 않는다. `f->sr`이 1이면 반복 START로 시작한 읽기다. 유닛은 실행 중에 붙이고 뗄 수 있다. `kw_i2c_port_detach()`에서 돌아오면 유닛과 그 버퍼는 더 쓰이지 않는다.
 
 **조용히 버리는 것은 없다.** 모르는 SUB, 권한 없음, 길이 오류, 거절, PEC 오류, 끊긴 프레임을 `port.stat[]`가 세고, 커맨드가 정해진 뒤의 실패는 `KW_I2C_AT_ERR`로도 온다. 커맨드가 받은 프레임은 `KW_I2C_AT_STOP`과 `KW_I2C_AT_ERR` 가운데 하나로 꼭 한 번 끝난다. 반복 START가 다른 장치로 가면 클래스가 볼 수 없어서, 읽을 수 있는 커맨드의 `KW_I2C_AT_STOP`은 우리에게 오는 다음 START에서 늦게 온다.
 
-다른 프로토콜의 본보기는 `tests/drivers/i2c/test_i2c_custom.c`에 있다. 페이지가 도는 EEPROM(이벤트로 직접), SMBus block process call, 길이가 변하는 서브 어드레스다.
+다른 프로토콜의 본보기는 `tests/drivers/i2c/test_i2c_custom.c`에 있다. 페이지가 도는 EEPROM(이벤트로 직접), SMBus block process call, 길이가 변하는 서브 어드레스다. `tests/drivers/i2c/test_i2c_devices.c`에는 반복 START가 와야 길이를 아는 질문, 버퍼 48바이트로 주고받는 14만 바이트 프레임, 한 주소를 나눠 쓰는 세 기능이 있다.
 
 ### 이벤트로 직접
 
@@ -816,13 +817,13 @@ python3 scripts/kwpl330.py check --chan 1 prog.bin             # 드라이버가
 
 ## 모듈로 싣는 드라이버
 
-드라이버를 펌웨어 대신 모듈에 넣을 수 있다 (`KW_CFG_DRIVER_MODULES=1`). 소스는 같다. 빌드하고 싣는 방법과 완전한 예는 [모듈 작성 안내서](modules.md#디바이스트리의-장치를-맡는-드라이버)에 있다.
+드라이버를 펌웨어 대신 모듈에 넣을 수 있다 (`KW_CFG_DRIVER_MODULES=1`). 소스는 같다. 빌드하고 싣는 방법과 완전한 예는 [모듈 작성 안내서](modules.md#디바이스트리의-장치를-맡는-드라이버)에 있다. 장치를 쓰는 스레드가 있을 때 절전과 언로드가 어떻게 되는지도 [거기](modules.md#쓰는-중에-재우고-내리기)에 표로 있다.
 
 - 바인딩의 `data-words`만큼의 RAM을 펌웨어가 장치마다 미리 잡아 둔다. 모듈은 예제 끝의 `_Static_assert`로 그 크기와 정렬(`KW_DEV_DATA_ALIGN`)이 맞는지 검사한다.
 - 그 RAM은 `probe`마다 0이다. 앞의 드라이버나 실패한 `probe`가 남긴 값은 코어가 먼저 지운다. `resume` 앞에서는 지우지 않는다. 내장 드라이버의 데이터는 리셋 때 한 번 0이다.
 - 데이터의 맨 앞에 클래스의 구조체가 있으면 클래스 코어가 `probe`마다 `kw_drv_class_part(dev, 크기, &잠금)`으로 알린다. 그 부분은 참조 없이 부르는 스레드도 쓴다. 드라이버가 바뀌는 순간에도 그 잠금을 기다리거나, 막 넘겨받았거나, 이제 잡으려는 스레드가 있을 수 있다. 그래서 그 부분은 첫 `probe`부터 계속 남는다. 데이터를 지울 때도 지우지 않고, 잠금도 다시 만들지 않는다. 돌려준 값이 1이면 처음이므로 세마포어 같은 다른 커널 객체도 만든다. 0이면 커널 객체는 그대로 두고 나머지 값만 새로 채운다.
 - `kw_driver_unregister()`는 `remove` 뒤에 그 잠금을 가졌거나 기다리는 스레드가 모두 나갈 때까지 기다린다. `KW_CFG_MOD_KILL_WAIT_MS` 안에 나가지 않으면 `KW_EBUSY`이고 드라이버의 모듈은 실린 채로 남는다. 장치는 이미 멈추어 `KW_DEV_FAILED`이고, 나중에 다시 부르면 이어서 끝난다. `remove`는 한 번만 불린다.
-- 모듈의 시작 함수는 클래스의 등록 함수를, 끝 함수는 `kw_driver_unregister()`를 부른다.
+- 모듈의 시작 함수는 클래스의 등록 함수를, 끝 함수는 `kw_driver_unregister()`를 부른다. 클래스의 등록 함수를 거쳐야 한다. 그 함수의 키에 `struct kw_driver`, 클래스의 연산 표, 데이터의 맨 앞에 품는 클래스의 구조체가 들어 있어서, 그중 하나라도 다른 펌웨어는 이 모듈을 싣기 전에 `KW_ENOSYM`으로 거절한다. `kw_driver_register()`를 직접 부르면 `struct kw_driver`가 다른 것만 걸린다. 그것은 클래스 `none`의 드라이버만 쓴다.
 
 ```c
 static int  xdigest_mod_init(void) { return kw_digest_driver_register(&kw_drv_xdigest, KW_DT_COMPAT_XDIGEST); }
@@ -849,7 +850,7 @@ static void xdigest_mod_exit(void) { (void)kw_driver_unregister(&kw_drv_xdigest)
 
 `tests/drivers/core/`가 전체 예다: 디바이스트리 오버레이, 바인딩, 드라이버, 시험. 새 드라이버의 시험은 `tests/drivers/<class>/`에 두고, 거기에 `<드라이버>.cmake`를 더한다. 있는 `CMakeLists.txt`는 고치지 않는다.
 
-같은 모델과 드라이버를 Cortex-M3과 Cortex-M0의 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 컨트롤러 뒤의 카드처럼 레지스터가 없는 모델은 주소 없이 `attach()`하고, 컨트롤러를 붙일 때 `link=[카드]`로 넘긴다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다.
+같은 모델과 드라이버를 Cortex-M3과 Cortex-M0의 기계어로도 시험할 수 있다. `tests/emu/kwsim.py`가 모델을 시뮬레이터 `scripts/kwemu`의 장치로 붙이고, 인터럽트는 벡터 표와 NVIC를 거쳐 온다. 컨트롤러 뒤의 카드처럼 레지스터가 없는 모델은 주소 없이 `attach()`하고, 컨트롤러를 붙일 때 `link=[카드]`로 넘긴다. 예는 `tests/emu/test_drv_m0.py`와 `tests/emu/drv/`다. 드라이버를 모듈로 싣고 커널 전체와 함께 돌리는 예는 `tests/target/drvmod/`와 `tests/emu/run_drvmod.py`다.
 
 ## 자주 하는 실수
 

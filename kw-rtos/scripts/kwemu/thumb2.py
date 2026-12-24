@@ -44,7 +44,7 @@ Section numbers refer to the ARMv7-M Architecture Reference Manual, DDI 0403E.
 from functools import lru_cache
 
 from .bus import PAGE
-from .errors import EmuError
+from .errors import EmuError, Fault
 from .thumb import COND, REG
 
 M = 0xFFFFFFFF
@@ -466,6 +466,21 @@ class Decoder:
 
         return load_words, store_words
 
+    def _continuable(self, f, call, regs):
+        """call for an LDM or STM of regs on a machine with the option ici: the Cause of a fault names the register."""
+        if f.it or not self.cpu.machine.ici:              # in an IT block these bits of xPSR hold the ITSTATE
+            return call
+
+        def access(addr, what):
+            try:
+                return call(addr, what)
+            except Fault as fault:
+                cause = fault.args[0]
+                if cause.addr is not None:
+                    cause.ici = regs[(cause.addr - addr & M) >> 2]
+                raise
+        return access
+
     # ---- data processing ----------------------------------------------------------------------------------------
 
     def _alu(self, f, name, operand, shift='', k=0, c=None):
@@ -849,13 +864,14 @@ class Decoder:
         start, cycles = 'a = R[n]' if up else 'a = R[n] - k & M', 1 + len(regs)
         if not load:
             return self._build(f, name, operands, start, 'call(a, regs)', *update, NEXT, cycles=cycles,
-                               call=self.store_words, regs=regs, k=size)
+                               call=self._continuable(f, self.store_words, regs), regs=regs, k=size)
         if 15 not in regs:
             return self._build(f, name, operands, start, 'for r, x in zip(regs, call(a, c)): R[r] = x', *update, NEXT,
-                               cycles=cycles, call=self.load_words, regs=regs, k=size, c=len(regs))
+                               cycles=cycles, call=self._continuable(f, self.load_words, regs), regs=regs, k=size, c=len(regs))
         self.ends_block(f)
         return self._build(f, name, operands, start, '*v, x = call(a, c)', 'for r, y in zip(regs, v): R[r] = y', *update, *JUMP,
-                           cycles=cycles + REFILL, call=self.load_words, regs=regs[:-1], k=size, c=len(regs))
+                           cycles=cycles + REFILL, call=self._continuable(f, self.load_words, regs), regs=regs[:-1], k=size,
+                           c=len(regs))
 
     def load_exclusive(self, f, size):
         if bad(f.t) or f.n == 15:

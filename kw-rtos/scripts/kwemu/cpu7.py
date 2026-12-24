@@ -118,8 +118,8 @@ class Cpu7(Cpu):
     def _it_state(self, psr):
         state = psr >> 25 & 3 | psr >> 8 & 0xFC
         if state and not state & 15:
-            raise EmuError(f"xPSR {psr:#010x} holds the state of an interrupted LDM or STM, which this simulator never "
-                           "creates and cannot continue", self)
+            raise EmuError(f"xPSR {psr:#010x} holds the state of an interrupted LDM or STM, which this simulator cannot "
+                           "continue; with another instruction it is UNPREDICTABLE", self)
         return state
 
     @property
@@ -421,7 +421,7 @@ class Cpu7(Cpu):
         self._note_fault(str(cause))
         if cause.number == DEBUGMON:              # a BKPT
             self.dfsr |= 2
-        self._stack(self._escalate(cause.number, cause, DEBUGEVT if cause.number == DEBUGMON else FORCED))
+        self._stack(self._escalate(cause.number, cause, DEBUGEVT if cause.number == DEBUGMON else FORCED), cause.ici << 12)
 
     def _enter(self, number):
         """Take a pending exception, between two instructions."""
@@ -432,8 +432,9 @@ class Cpu7(Cpu):
         else:
             self._stack(number)
 
-    def _stack(self, number):
-        """Exception entry: push the frame on the current stack and start the handler (B1.5.6)."""
+    def _stack(self, number, ici=0):
+        """Exception entry: push the frame on the current stack and start the handler (B1.5.6).  ici: more bits of the
+        stacked xPSR."""
         R = self._regs
         sp, aligned = R[13], self.ccr >> 9 & 1
         frame = sp - 0x20 & (0xFFFFFFF8 if aligned else 0xFFFFFFFC)
@@ -441,7 +442,7 @@ class Cpu7(Cpu):
         write32, self._moving_frame = self._access[5], True               # stacking has the rights of the interrupted code
         try:
             for i, word in enumerate((R[0], R[1], R[2], R[3], R[12], R[14], R[15] & M,
-                                      self.xpsr | (sp >> 2 & aligned) << 9)):
+                                      self.xpsr | ici | (sp >> 2 & aligned) << 9)):
                 write32(frame + 4 * i & M, word)
         except Fault as fault:
             number = self._derived(fault.args[0], number)
@@ -621,12 +622,17 @@ class Cpu7(Cpu):
             return self._scs_word(reg & ~3) >> 8 * (reg & 3) & (1 << 8 * size) - 1
         if not self.demcr & TRCENA:               # the DWT answers only when it is enabled in DEMCR
             return 0
+        if not self.machine.cycle_counter:        # NOCYCCNT
+            return 0x42000000 if addr == 0xE0001000 else 0
         return {0xE0001000: 4 << 28 | self._cyc_on, 0xE0001004: self.cyccnt}.get(addr, 0)
 
     def _ppb_write(self, addr, size, value, user=False):
         reg = self._ppb_check(addr, size, user, "write to")
         if reg >= 0:
             self._scs_store(reg, size, value)
+        elif not self.machine.cycle_counter:
+            if self.demcr & TRCENA and addr == 0xE0001000 and value & 1:
+                self._unpredictable("DWT_CTRL.CYCCNTENA of a core without a cycle counter")
         elif self.demcr & TRCENA and addr == 0xE0001000:
             self._cyc_on = value & 1
             self._cyc_switch()
@@ -726,6 +732,12 @@ class Cpu7(Cpu):
             self._pend((value >> 31 & 1) << NMI | (value >> 28 & 1) << PENDSV | (value >> 26 & 1) << SYSTICK)
             self.pending &= ~((value >> 27 & 1) << PENDSV | (value >> 25 & 1) << SYSTICK)
         elif reg == 0xD08:
+            size = 128                            # the smallest power of two that holds the table (B3.2.5)
+            while size < 4 * (16 + self.machine.irqs):
+                size *= 2
+            if value & 0xFFFFFF80 & size - 1:
+                self._unpredictable(f"VTOR {value:#010x} is no multiple of {size}, the size of a table for "
+                                    f"{self.machine.irqs} interrupts")
             self.vtor = value & 0xFFFFFF80
         elif reg == 0xD0C:
             if value >> 16 == 0x05FA:

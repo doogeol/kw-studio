@@ -105,7 +105,8 @@ A Cortex-M3 is as fast as a Cortex-M0: the same programs differ by less than a t
 
 - All 16-bit and 32-bit instructions of ARMv7-M without the DSP and floating-point extensions, IT blocks included, with exact
   N, Z, C, V, Q.
-- MSP / PSP, PRIMASK, FAULTMASK, BASEPRI, BASEPRI_MAX, CONTROL; the vector table anywhere (VTOR bits 31:7).
+- MSP / PSP, PRIMASK, FAULTMASK, BASEPRI, BASEPRI_MAX, CONTROL; the vector table anywhere (VTOR bits 31:7; an address that is no multiple
+  of the size of the table, rounded up to a power of two, is an error).
 - NMI, HardFault, MemManage, BusFault, UsageFault, SVCall, DebugMonitor (for BKPT), PendSV, SysTick and up to 240 interrupts; 3 to 8
   priority bits, priority groups, tail-chaining, late arrival, STKALIGN, NONBASETHRDENA, the ITSTATE in the stacked xPSR.
 - Faults with CFSR, HFSR, DFSR and the fault address (MMFAR and BFAR are one register, as in the chip), escalation to HardFault,
@@ -121,8 +122,8 @@ A Cortex-M3 is as fast as a Cortex-M0: the same programs differ by less than a t
 ## What is not modelled
 
 - Cortex-M3 only: imprecise bus faults (all are precise, as with ACTLR.DISDEFWBUF set), bit-banding, interrupted LDM / STM and divide
-  instructions (the ICI bits are never set), the memory attributes of MPU regions, FPB, ITM, TPIU and the comparators of the DWT. The
-  alignment of the vector table to its size is not checked. CYCCNT goes on while the core sleeps.
+  instructions (the option `ici` leaves the ICI bits of a faulting LDM or STM in the frame, but nothing continues one), the memory
+  attributes of MPU regions, FPB, ITM, TPIU and the comparators of the DWT. CYCCNT goes on while the core sleeps.
 
 - **Real time.** By default an instruction takes one clock and an exception entry or return takes none. The `'cycles'`
   schedule uses the documented counts for zero wait states and a single-cycle multiplier; for the Cortex-M3 some are bounds, see the
@@ -158,7 +159,7 @@ unallocated hints are NOPs, and an event that ends WFE is consumed. These regist
 | `Machine` | |
 |---|---|
 | `Machine(ncores=1, vtor=False, mpu=False, unprivileged=False, schedule='lockstep', seed=1, cpu=None, ...)` | `cpu`: `'cortex-m0'`, `'cortex-m0plus'` or `'cortex-m3'`; None: one of the first two, by the options |
-| `Machine(cpu='cortex-m3', mpu=False, irqs=240, prio_bits=8, global_monitor=False, undefined='error')` | the options of a Cortex-M3; VTOR and unprivileged execution are always there |
+| `Machine(cpu='cortex-m3', mpu=False, irqs=240, prio_bits=8, global_monitor=False, undefined='error', cycle_counter=True, ici=False)` | the options of a Cortex-M3; VTOR and unprivileged execution are always there |
 | `map_ram(base, size, fill=0)`, `map_rom(base, size_or_bytes, fill=0xFF)` | the CPU cannot write ROM, the host can |
 | `map_mmio(base, size, read, write)` | `read(addr, size, core) -> value`, `write(addr, size, value, core)`; `addr` is absolute. A callback may raise `kwemu.errors.Fault("...")` to signal a bus error |
 | `load_elf(path) -> Elf` | copies section contents to their load addresses; does not clear .bss |

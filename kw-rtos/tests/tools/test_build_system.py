@@ -194,8 +194,9 @@ class ConfigureRefused(BuildSystem):
 
     def test_priority_that_the_chip_cannot_hold(self):
         self.refuse('implements only the upper', 'ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x10')
-        self.refuse('more urgent than the level the kernel masks', 'ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x40')     # the board has lines of priority 1
-        self.expect(self.configure('ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x20'), 0)
+        self.refuse('more urgent than the level the kernel masks', 'ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=0x60')     # the board has lines of priority 2: 0x40
+        for good in ('0x20', '0x40'):
+            self.expect(self.configure('ref_m3', '-DKW_CFG_KERNEL_IRQ_PRIO=' + good), 0)
 
     def test_code_ram_that_cannot_hold_a_vector_table(self):
         with self.edit('soc/emu_m0/soc.dtsi', swap=[('memory@10000000', 'memory@10000040'), ('<0x10000000 0x20000>', '<0x10000040 0x10000>')]):

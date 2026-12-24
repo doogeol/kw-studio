@@ -56,6 +56,11 @@ endfunction()
 kern_image(kern_app_1 app.c 1)
 kern_test(kern_app_1 run_kernel.py kern_app_1)
 
+# ---- the priorities of four device lines in one word of the interrupt controller
+set(prio DT_OVERLAYS prio.overlay.dts CONFIG KW_CFG_DRIVER_MODEL=0)
+kern_image(kern_prio prio.c 1 ${prio})
+kern_test(kern_prio run_checks.py kern_prio expect=failed_at:0,orders:8,served:64)
+
 # ---- how deep the handlers of the kernel and of three priorities of device lines go; the rule for the size of the handler
 # stack in drivers/core/kw_irq.c rests on it
 set(hstack DT_OVERLAYS lines.overlay.dts CONFIG KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_CPU_HZ=24000000)
@@ -211,6 +216,19 @@ foreach(backend ${backends})
   foreach(late 0 300 1000)
     kern_test(kern_ipi_${backend}_${late} run_checks.py kern_ipi_${backend} ipi=${late} expect=rounds:3000,woken:+)
   endforeach()
+endforeach()
+# A chip that keeps the request until the handler takes it back: one that comes behind that point interrupts again.
+kern_image(kern_ipi_ack ipi.c 3)
+kern_image(kern_app_2_ack app.c 2)
+foreach(image kern_ipi_ack kern_app_2_ack)
+  kern_defines(${image} KW_SOC_EMU_IPI_ACK)
+endforeach()
+foreach(schedule cycles random)                         # in lockstep the requests of two cores keep their distance
+  kern_test(kern_ipi_ack_${schedule} run_checks.py kern_ipi_ack ack=yes schedule=${schedule} steps=60000000
+            expect=rounds:3000,woken:+,calls:6000)
+endforeach()
+foreach(schedule lockstep random)
+  kern_test(kern_app_2_ack_${schedule} run_kernel.py kern_app_2_ack --ack --schedule ${schedule})
 endforeach()
 kern_test(kern_app_2_ipi300 run_checks.py kern_app_2_SWLOCK ipi=300 line=700)
 kern_test(kern_app_4_ipi600 run_checks.py kern_app_4_SWLOCK ipi=600 line=700)

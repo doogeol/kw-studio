@@ -67,6 +67,9 @@ static void count(struct kw_i2c_port *p, uint32_t why)
 static int fail(struct kw_i2c_port *p, uint32_t why)
 {
     count(p, why);
+    if ((why == KW_I2C_FAIL_REFUSED || why == KW_I2C_FAIL_ABORT) && !(p->f.fl & FL_READ) &&
+        p->f.n == 1u + p->f.s && p->f.got == 0u)
+        p->last_cmd = NULL;                                 /* its SUB was refused: no read alone may get past that */
     p->pend = 0;
     p->f.why = (uint8_t)why;
     p->f.ph = PH_DEAD;
@@ -102,7 +105,10 @@ static void claim(struct kw_i2c_frame *f, struct kw_i2c_use *u, const struct kw_
     f->arg = u->arg;
     f->sub = sub;
     f->idx = (uint16_t)(sub - c->sub);
-    f->d = (uint16_t)(((c->flags & KW_I2C_C_RUN) ? c->span + 1u - f->idx : c->data) + ((c->flags & KW_I2C_C_PEC) ? 1u : 0u));
+    f->d = ((c->flags & KW_I2C_C_RUN) ? c->span + 1u - f->idx : c->data) + ((c->flags & KW_I2C_C_PEC) ? 1u : 0u);
+    f->io = NULL;                                           /* what a function wanted that has passed the frame on */
+    f->ion = 0;
+    f->fl &= (uint8_t)~FL_RECV;
 }
 
 #define R_NOBODY 3                  /* route(): no unit claims it */
@@ -265,7 +271,7 @@ static int step(struct kw_i2c_port *p, int r, uint8_t **buf, uint16_t *len, int 
                     r = KW_I2C_T_NACK;
                     continue;
                 }
-                f->d = (uint16_t)(n - para + pec_bytes(f));
+                f->d = n - para + pec_bytes(f);
             }
             continue;
         case PH_PARA:
@@ -282,7 +288,7 @@ static int step(struct kw_i2c_port *p, int r, uint8_t **buf, uint16_t *len, int 
             }
             if (f->got < f->d) {
                 if (!(f->fl & FL_RECV) || f->ion != 0u)
-                    return want(f, buf, len, (uint32_t)f->d - f->got);
+                    return want(f, buf, len, f->d - f->got);
                 r = point(f, KW_I2C_AT_DATA);               /* the room is full */
                 if (r == KW_I2C_T_ACK && f->ion == 0u && f->got < f->d) {
                     why = KW_I2C_FAIL_LENGTH;
@@ -354,6 +360,7 @@ static int start(struct kw_i2c_port *p, struct kw_i2c_txn *x)
         finish(p);
     p->held = 0;
     f->token = x->token;
+    f->sr = (x->flags & KW_I2C_TF_RESTART) ? 1u : 0u;
     f->fl = 0;
     f->got = 0;
     f->ion = 0;
@@ -363,7 +370,8 @@ static int start(struct kw_i2c_port *p, struct kw_i2c_txn *x)
         f->cmd = NULL;
         f->b[0] = (uint8_t)(x->addr << 1);
         f->n = 1;
-        f->p = f->d = f->rd = 0;
+        f->p = f->rd = 0;
+        f->d = 0;
         f->l = 0;
         f->sub = f->len = 0;
         f->ph = PH_SUB;
@@ -424,7 +432,7 @@ static int received(struct kw_i2c_port *p, struct kw_i2c_txn *x)
         return fail(p, f->ph != PH_FULL || (f->cmd->flags & KW_I2C_C_W) ? KW_I2C_FAIL_LENGTH : KW_I2C_FAIL_ACCESS);
     }
     if (f->ph == PH_DATA)
-        f->got = (uint16_t)(f->got + k);
+        f->got += k;
     if (f->ph == PH_DATA && (f->fl & FL_RECV)) {
         f->io += k;
         f->ion = (uint16_t)(f->ion - k);
@@ -444,7 +452,7 @@ static int wanted(struct kw_i2c_port *p, struct kw_i2c_txn *x)
     if (f->ph != PH_READ || !(f->cmd->at & KW_I2C_AT_TX))
         return KW_I2C_T_NACK;
     f->token = x->token;
-    f->got = x->count;
+    f->got += (uint16_t)(x->count - f->got);                /* x->count is the low half */
     f->ion = 0;
     r = run(f, KW_I2C_AT_TX);
     x->buf = f->io;
@@ -467,13 +475,18 @@ static void ended(struct kw_i2c_port *p, const struct kw_i2c_txn *x)
     if (ph == PH_DEAD)
         return;
     f->token = x->token;
+    f->sr = x->status == KW_I2C_END_RESTART;
     if (f->fl & FL_READ) {
-        f->got = x->count;
+        f->got += (uint16_t)(x->count - f->got);
     } else if (!(f->fl & FL_OVER)) {                        /* a block that the end has cut short */
         if (ph == PH_DATA)
-            f->got = (uint16_t)(f->got + x->len);
+            f->got += x->len;
         if (ph != PH_DATA || !(f->fl & FL_RECV))
             f->n = (uint16_t)(f->n + x->len);
+    }
+    if (ph == PH_PARA && (c->flags & KW_I2C_C_PVAR)) {   /* its end is what was not known */
+        f->p = (uint16_t)(f->n - 1u - f->s - f->l);
+        ph = PH_FULL;
     }
     if (x->status < 0) {
         (void)fail(p, KW_I2C_FAIL_ABORT);
@@ -535,23 +548,21 @@ void kw_i2c_frame_set(struct kw_i2c_frame *f, uint32_t para, uint32_t d)
 
     if (para > 0xFFFFu)
         para = 0xFFFFu;
-    if (d > 0xFFFFu)
-        d = 0xFFFFu;
     if (!inside(p)) {
         p->late_p = (uint16_t)para;
-        p->late_d = (uint16_t)d;
+        p->late_d = d;
         p->late |= LATE_SET;
         return;
     }
-    if (f->got != 0u) {
+    if (f->got != 0u || (f->fl & FL_READ)) {
         para = f->p;
     } else {
         have = f->n > head ? f->n - head : 0u;              /* bytes of PARA that are in */
-        if (f->ph <= PH_FULL && para < have)
+        if (para < have)
             para = have;
     }
     f->p = (uint16_t)para;
-    f->d = (uint16_t)(d < f->got ? f->got : d);
+    f->d = d < f->got ? f->got : d;
     if (f->ph == PH_DATA || f->ph == PH_FULL) {
         if (f->got == 0u && f->n < head + para)
             f->ph = PH_PARA;

@@ -27,13 +27,17 @@ endfunction()
 
 kern_image(kern_basepri_1 app.c 1 CONFIG ${basepri})
 kern_test(kern_basepri_1 run_kernel.py kern_basepri_1 --schedule cycles)
+# A DWT unit without the cycle counter: the start leaves it alone.
+kern_test(kern_no_cycle_counter run_checks.py kern_basepri_1 counter=no line=700 expect=started:1,stage:3)
+kern_image(kern_prio_basepri prio.c 1 ${prio} ${basepri})
+kern_test(kern_prio_basepri run_checks.py kern_prio_basepri expect=failed_at:0,orders:8,served:64)
 
 # ---- the CPU time of threads: the cycle counter is that of the DWT unit
 kern_image(kern_cputime_1 cputime.c 1)
 kern_test(kern_cputime_1 run_checks.py kern_cputime_1 schedule=cycles expect=failed_at:0,busy_us:+)
 
-# ---- every kind of fault with its record, and five faults behind which nothing can go on (LAST: ../qemu/faults.c)
-foreach(last 0 1 2 3 4)
+# ---- every kind of fault with its record, and the faults behind which nothing can go on (LAST: ../qemu/faults.c)
+foreach(last 0 1 2 3 4 6)
   set(config)
   if(last EQUAL 2)
     set(config KW_CFG_DRIVER_MODEL=0)                    # the program has the handler of the line
@@ -41,7 +45,7 @@ foreach(last 0 1 2 3 4)
   v7m_image(kern_faults_${last} faults.c DEFINES LAST=${last} CONFIG ${config})
   kern_test(kern_faults_${last} run_checks.py kern_faults_${last} steps=5000000 expect=kinds:+,failed_at:0)
 endforeach()
-foreach(last 1 2 3)
+foreach(last 1 2 3 6)
   set(config ${basepri})
   if(last EQUAL 2)
     list(APPEND config KW_CFG_DRIVER_MODEL=0)

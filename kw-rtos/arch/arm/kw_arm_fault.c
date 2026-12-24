@@ -54,10 +54,11 @@ KW_USED uint32_t kw_arm_fault(uint32_t *frame, uint32_t exc_return)
     for (i = 0; i < sizeof(f); i++)
         ((volatile uint8_t *)&f)[i] = 0;
     __asm volatile("mrs %0, ipsr" : "=r"(ipsr));
-#if KW_CFG_KERNEL_IRQ_PRIO
-    __asm volatile("mrs %0, basepri" : "=r"(mask));     /* handlers do not change it: state at the fault */
-#else
-    __asm volatile("mrs %0, primask" : "=r"(mask));
+    __asm volatile("mrs %0, primask" : "=r"(mask));     /* handlers do not change it: state at the fault */
+#if !KW_ARM_V6M
+    /* Both, whichever the kernel uses: either one keeps the switch back that removes the thread. */
+    __asm volatile("mrs %0, basepri" : "=r"(i));
+    mask |= i;
 #endif
     f.vector = (uint8_t)ipsr;
     f.core = (uint8_t)core;

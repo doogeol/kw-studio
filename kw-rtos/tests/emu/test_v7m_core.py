@@ -516,6 +516,56 @@ def test_it(group, out):
 
 # ---- exceptions -----------------------------------------------------------------------------------------------------
 
+# LDM and STM that fail at a register, in and outside of an IT block.
+PARTS = """
+.thumb_func
+stores:     stmia r1!, {r4-r7}
+            b .
+.thumb_func
+wide:       stmdb r1!, {r4-r11}
+            b .
+.thumb_func
+loads:      ldmia.w r1, {r0, r2, r9, pc}
+            b .
+.thumb_func
+in_block:   it eq
+            stmiaeq r1!, {r4-r7}
+            b .
+.thumb_func
+pair:       strd r4, r5, [r1]
+            b .
+"""
+
+
+def test_ici(group, out):
+    """The option ici: the frame of an LDM or STM that faults names the register whose access failed, and the core does not
+    return to it."""
+    end = RAM + 0x40000
+    for label, r1, number, bits in (('stores', end, 5, 4 << 12), ('stores', end - 8, 5, 6 << 12), ('wide', UNMAPPED + 0x100, 5, 4 << 12),
+                                    ('wide', end + 0x20 - 4, 5, 5 << 12), ('loads', end - 8, 5, 9 << 12), ('loads', end - 12, 5, 15 << 12),
+                                    ('loads', end, 5, 0), ('stores', RAM + 2, 6, 0), ('in_block', end - 8, 5, None), ('pair', end - 4, 5, 0)):
+        for ici in (False, True):
+            m = machine(ici=ici)
+            m.symbol = m.load_elf(assemble(out, 'parts', PARTS)).symbol
+            m.write_bytes(RAM + 0x400, struct.pack('<256I', *[m.symbol('pair') + 5] * 256))
+            m.reset()
+            cpu = m.cores[0]
+            cpu.vtor, cpu.sp, cpu.xpsr = RAM + 0x400, RAM + 0x2000, 0x41000000
+            scs(cpu, 0xD24, 7 << 16)
+            start(m, label, r1=r1)
+            for _ in range(3):
+                if not cpu.ipsr:
+                    m.step()
+            what = f"{label} with r1 = {r1:#x}, ici={ici}"
+            psr = frame(m, cpu)[7]
+            if bits is None:
+                group.equal((cpu.ipsr, psr & 0x0600FC00), (number, 1 << 11), f"{what}: ITSTATE")       # IT EQ, its only instruction
+                continue
+            group.equal((cpu.ipsr, psr & 0x0600FC00, cpu.regs[1]), (number, bits if ici else 0, r1), f"{what}: ICI bits, base")
+            if ici and bits:
+                group.raises(lambda: cpu._exc_return(cpu.lr), "cannot continue", what)
+
+
 # Code for the tests below.  Handler n of the vector table is "bx lr" at handlers + 4 * n; a test looks at the core before it runs.
 RIG = """
 vectors:
@@ -1151,11 +1201,33 @@ def test_registers(group, out):
         cpu._service()
         group.equal((cpu.ipsr, scs(cpu, 0x300 + irq // 32 * 4), scs(cpu, 0xD04) & 0xFFF), (irq + 16, 1 << irq % 32, 0x800 | irq + 16), f"interrupt {irq} active")
         m.step()
+        at, bit = irq // 32 * 4, 1 << irq % 32
+        scs(cpu, 0x180 + at, bit)                 # ICER, then ISPR and ICPR
+        scs(cpu, 0x200 + at, bit)
+        group.equal((scs(cpu, 0x100 + at), scs(cpu, 0x180 + at), scs(cpu, 0x200 + at), cpu.pending), (0, 0, bit, 1 << irq + 16), f"interrupt {irq}: ICER, ISPR")
+        scs(cpu, 0x280 + at, bit)
+        group.equal((scs(cpu, 0x200 + at), cpu.pending), (0, 0), f"interrupt {irq}: ICPR")
     scs(cpu, 0xD24, 1 << 15 | 7 << 16 | 1 << 11)
     group.equal((cpu.pending, cpu.active, scs(cpu, 0xD24)), (1 << 11, 1 << 15, 1 << 15 | 7 << 16 | 1 << 11), "SHCSR")
     scs(cpu, 0xD24, 0)
     scs(cpu, 0xD08, 0x2000007F)
     group.equal(scs(cpu, 0xD08), 0x20000000, "VTOR: bits 6:0 do not exist")
+    for irqs, size in ((16, 128), (17, 256), (48, 256), (49, 512), (112, 512), (240, 1024)):
+        one = rig(out, irqs=irqs).cores[0]
+        scs(one, 0xD08, RAM + size)
+        group.equal(scs(one, 0xD08), RAM + size, f"VTOR with {irqs} interrupts")
+        if size > 128:
+            group.raises(lambda: scs(one, 0xD08, RAM + size // 2), f"no multiple of {size}", f"VTOR with {irqs} interrupts")
+    # every core has a table of its own: here entry n of the second one leads to handler n + 100
+    m = rig(out, 2)
+    m.write_bytes(RAM + 0x2000, struct.pack('<256I', *(m.symbol('handlers') + 4 * (n + 100) | 1 for n in range(256))))
+    scs(m.cores[1], 0xD08, RAM + 0x2000)
+    for one, shift in zip(m.cores, (0, 100)):
+        start(m, 'start', one)
+        scs(one, 0x100, 1)
+        scs(one, 0x200, 1)
+        one._service()
+        group.equal((one.ipsr, one.pc), (16, m.symbol('handlers') + 4 * (16 + shift)), f"core {one.index}: handler from its own table")
     for value in (1, 2):
         group.raises(lambda: scs(cpu, 0xD0C, 0x05FA0000 | value), "AIRCR", f"AIRCR bit {value - 1}")
     scs(cpu, 0xD0C, 0x12340700)
@@ -1175,8 +1247,27 @@ def test_registers(group, out):
     write(0xE0001000, 0)
     m.run(10)
     group.equal(read(0xE0001004), 110, "CYCCNT stopped")
+    write(0xE0001000, 1)
+    m.run(5)
+    scs(cpu, 0xDFC, 0)
+    m.run(10)
+    group.equal((read(0xE0001000), read(0xE0001004)), (0, 0), "DWT behind TRCENA again")
+    scs(cpu, 0xDFC, 1 << 24)
+    group.equal((read(0xE0001000), read(0xE0001004)), (0x40000001, 115), "CYCCNT has stood still without TRCENA")
+    m.run(5)
+    group.equal(read(0xE0001004), 120, "CYCCNT goes on with TRCENA")
+    m = rig(out, cycle_counter=False)
+    cpu = m.cores[0]
+    write, read = cpu._access[5], cpu._access[2]
+    scs(cpu, 0xDFC, 1 << 24)
+    write(0xE0001000, 0)
+    write(0xE0001004, 100)
+    m.run(10)
+    group.equal((read(0xE0001000), read(0xE0001004)), (0x42000000, 0), "a DWT without CYCCNT: NOCYCCNT")
+    group.raises(lambda: write(0xE0001000, 1), "without a cycle counter", "CYCCNTENA of a DWT without CYCCNT")
     for options, why in (({'irqs': 241}, "240 interrupts"), ({'prio_bits': 2}, "priority bits"), ({'cpu': 'cortex-m9'}, "unknown cpu"),
-                         ({'cpu': 'cortex-m0', 'mpu': True}, "does not have"), ({'cpu': 'cortex-m0plus', 'irqs': 8}, "does not have")):
+                         ({'cpu': 'cortex-m0', 'mpu': True}, "does not have"), ({'cpu': 'cortex-m0plus', 'irqs': 8}, "does not have"),
+                         ({'cpu': 'cortex-m0', 'ici': True}, "does not have"), ({'cpu': 'cortex-m0', 'cycle_counter': False}, "does not have")):
         group.raises(lambda: Machine(**{'cpu': 'cortex-m3', **options}), why, f"Machine({options})")
     group.check(Machine(cpu='cortex-m0plus').m0plus and not Machine(cpu='cortex-m0').m0plus and Machine(vtor=True).cpu == 'cortex-m0plus', "names of the other CPUs")
 
@@ -1316,7 +1407,7 @@ def run(out, quick, seed=1):
         test_interrupted(group, out, quick)
     groups = []
     for name, *tests in (("Cortex-M3: decoder vs objdump", test_decoder_16, decoder_32), ("Cortex-M3: data processing vs manual", test_data_processing),
-                         ("Cortex-M3: directed cases", test_cases, test_it), ("Cortex-M3: faults", test_faults),
+                         ("Cortex-M3: directed cases", test_cases, test_it), ("Cortex-M3: faults", test_faults, test_ici),
                          ("Cortex-M3: priorities, entry, return", test_priorities, test_entry_and_return, test_sleep, test_host), ("Cortex-M3: MPU", test_mpu),
                          ("Cortex-M3: exclusive accesses", test_exclusive), ("Cortex-M3: registers and cycles", test_registers, test_cycles),
                          ("Cortex-M3: programs vs host", programs, interrupted)):

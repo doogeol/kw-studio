@@ -26,10 +26,11 @@ def main():
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--scenario', choices=('plain', 'stale_go', 'stale_stop', 'late', 'absent', 'direct'), default='plain')
     p.add_argument('--cores', type=int, help='cores of the chip; default: as many as the devicetree of the image has')
+    p.add_argument('--ack', action='store_true', help='the interrupt between cores has to be acknowledged (KW_SOC_EMU_IPI_ACK)')
     p.add_argument('--steps', type=int, default=60_000_000)
     a = p.parse_args()
     image = Image(a.firmware)
-    m = Board(a.stub, image, a.cores, a.schedule, a.seed, direct=a.scenario == 'direct')
+    m = Board(a.stub, image, a.cores, a.schedule, a.seed, direct=a.scenario == 'direct', acknowledge=a.ack)
     others = range(1, len(m.cores))
     if a.scenario in ('stale_go', 'late', 'absent'):
         m.write32(m.share, image.facts['KW_DT_CODE_RAM_BASE'])

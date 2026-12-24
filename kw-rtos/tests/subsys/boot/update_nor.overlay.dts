@@ -1,0 +1,22 @@
+/*
+ * The four boot slots on a NOR chip, medium 3 of the boot contract. Behind boards/sim/board.dts and
+ * tests/drivers/spi/spi.overlay.dts.
+ */
+&spi0 {
+	nor0: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "bl1-a"; kw,index = <1>; reg = <0x00000 0x10000>; };
+			partition@10000 { label = "bl1-b"; kw,index = <2>; reg = <0x10000 0x10000>; };
+			partition@20000 { label = "fw-a"; kw,index = <3>; reg = <0x20000 0x70000>; };
+			partition@90000 { label = "fw-b"; kw,index = <4>; reg = <0x90000 0x70000>; };
+		};
+	};
+};

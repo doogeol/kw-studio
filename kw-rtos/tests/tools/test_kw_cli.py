@@ -454,9 +454,11 @@ class ForReal(ToolTest):
         scratch = tempfile.TemporaryDirectory(prefix='kw-cli-')
         cls.addClassCleanup(scratch.cleanup)
         cls.src = os.path.join(os.path.realpath(scratch.name), 'src')
+        tests = os.path.join(ROOT, 'tests')
+        kept = {tests: ('CMakeLists.txt', 'lib', 'build', 'target', 'harness', 'models', 'subsys'),
+                os.path.join(tests, 'subsys'): ('boot',), os.path.join(tests, 'subsys', 'boot'): ('vectors.h',)}      # of tests/lib/boot_share
         shutil.copytree(ROOT, cls.src, ignore=lambda folder, names: [
-            n for n in names if n in ('__pycache__', '.git') or (n == 'build' and folder == ROOT)
-            or (folder == os.path.join(ROOT, 'tests') and n not in ('CMakeLists.txt', 'lib', 'build', 'target', 'harness', 'models'))])
+            n for n in names if n in ('__pycache__', '.git') or (n == 'build' and folder == ROOT) or n not in kept.get(folder, names)])
         cls.env = environment(CMAKE_BUILD_PARALLEL_LEVEL='2')
 
     def go(self, *args, status=0):

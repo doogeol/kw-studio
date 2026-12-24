@@ -13,6 +13,9 @@
     slow=<core>     that core answers at start, but then stands still for 50000 steps on its way into the kernel
     cell=open       the hardware lock lets everybody in
     monitor=no      the bus has no global exclusive monitor (Cortex-M3), although the image is built for one
+    counter=no      the DWT unit has no cycle counter (Cortex-M3)
+    ack=yes         the interrupt between cores is a request that the handler takes back: for an image that is built with
+                    KW_SOC_EMU_IPI_ACK
     block=<field>:<value>[,...]     the information block that the image finds differs from that of the stub in these
                     fields: version, cores, flags, bl1_how, fw_how, clk_hz; the CRC fits, unless crc is among them
     resets=<n>      the firmware asks for n resets; each one starts the chip again as the first time, the RAM stays
@@ -28,7 +31,7 @@ import sys
 
 from kwrun import EmuError, GATES, GATE_SIZE, GO, TEST_LINE, Board, Image, bootstub, verdict
 
-NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'start', 'absent', 'slow', 'cell', 'monitor', 'block', 'resets', 'exit',
+NAMES = ('schedule', 'seed', 'cores', 'ipi', 'line', 'start', 'absent', 'slow', 'cell', 'monitor', 'counter', 'ack', 'block', 'resets', 'exit',
          'expect', 'steps')
 
 
@@ -45,7 +48,9 @@ def main(args):
               (('seed', '1'), ('cores', '0'), ('ipi', '0'), ('line', '0'), ('steps', '60000000'))}
     image = Image(args[1])
     m = Board(args[0], image, number['cores'] or None, options.get('schedule', 'lockstep'), number['seed'],
-              direct=options.get('start') == 'direct', **({'global_monitor': False} if options.get('monitor') == 'no' else {}))
+              direct=options.get('start') == 'direct', acknowledge=options.get('ack') == 'yes',
+              **({'global_monitor': False} if options.get('monitor') == 'no' else {}),
+              **({'cycle_counter': False} if options.get('counter') == 'no' else {}))
     rnd, delay, gap = random.Random(number['seed']), number['ipi'], number['line']
     if delay:
         for cpu in m.cores:
