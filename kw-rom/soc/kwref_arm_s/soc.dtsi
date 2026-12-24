@@ -1,0 +1,25 @@
+/* SoC "kwref_arm_s", PLACEHOLDER derived chip: kwref_arm with less RAM, one core, and DWC_mshc at another address in place of
+ * DW MSHC. */
+#include <kwref_arm/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B02>;
+    kw,rom-version = <3>;               /* one register across all chips: contract 9.2 */
+};
+&code_ram { reg = <0x10000000 0x18000>; };
+&data_ram { reg = <0x20000000 0xC000>; };
+/delete-node/ &cpu1;
+
+/* The host has moved. A node is named after its address, so it is written again. */
+/delete-node/ &emmc0;
+&soc {
+    emmc0: mmc@40018000 {
+        compatible = "snps,dwcmshc-sdhci";
+        reg = <0x40018000 0x1000>;
+        kw,power-byte = <0x0F>;         /* 3.3 V on */
+        kw,div-id = <10>;
+        kw,div-xfer = <0>;
+        kw,power-ms = <36>;
+        status = "disabled";
+    };
+};

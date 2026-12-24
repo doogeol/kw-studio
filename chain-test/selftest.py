@@ -53,7 +53,7 @@ E8 = image_of("""4B 49 4D 47 01 02 01 02 00 00 00 00 10 00 00 00  00 00 00 10 00
 E9 = image_of("""4B 49 4D 47 01 02 01 01 00 00 00 00 10 00 00 00  00 00 00 10 00 00 00 10 02 00 01 00 00 00 00 00
                  00 00 00 00 00 00 00 00 24 12 26 20 28 78 6C 14  01 4B 01 00""", "22 DC 78 BE", FW_PAYLOAD,
               [(0x210, "76 8E 31 F2"), (0x220, "76 8E 31 FA")])
-CHIP = load_chip("kwc1")
+CHIP = load_chip("kwref_arm")
 ROM = c.Loader("rom", CHIP, 0, CHIP.window())
 EMPTY = b"\xFF" * 0x1000
 
@@ -589,6 +589,13 @@ def uart_and_sender():
     while not uart.read(4, 4) & 2:
         world.now += 8
     equal(sender.answers, ["K", "E1A"], "E and its code")
+    before = len(world.notes)
+    uart.write(8, 4, 69)
+    equal((uart.sending(), len(world.notes)), (False, before), "set up again after the last byte is allowed")
+    put(0x3F)
+    equal(uart.sending(), True, "a byte is on the line")
+    uart.write(12, 4, 3)
+    _noted(world, "cut off")
     uart.write(8, 4, 60)
     put(0x3F)
     _noted(world, "divider")
@@ -617,12 +624,12 @@ def bench_sees_writes():
 
 @test
 def chip_files():
-    for name in ("kwc1", "kwc1s", "kwc1h"):
+    for name in ("kwref_arm", "kwref_arm_s", "kwref_arm_h"):
         chip = load_chip(name)
         equal((chip.name, chip.loader_area, chip.loader_data), (name, 16384, 4096), name)
     equal((CHIP.id, CHIP.rom_version, CHIP.cores, CHIP.code_ram, CHIP.data_ram, CHIP.clock_hz),
           (0x4B01, 1, 2, (0x10000000, 0x20000), (0x20000000, 0x10000), 8_000_000), "contract 9.3")
-    equal((load_chip("kwc1s").id, load_chip("kwc1s").rom_version), (0x4B02, 3), "contract 9.2")
+    equal((load_chip("kwref_arm_s").id, load_chip("kwref_arm_s").rom_version), (0x4B02, 3), "contract 9.2")
 
 
 def main():

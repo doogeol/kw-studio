@@ -1,0 +1,18 @@
+/* The arguments of "scripts/bl1img.py pack" that belong to a board and its chip, as macro names. The build expands this
+ * file with the compiler's preprocessor, the include path and the options of BL1, so the image header and the code always have
+ * the same numbers. Only lines that begin with "--" count. */
+#include <devicetree_facts.h>
+#include <kw/kw_config.h>
+#if defined __ARM_ARCH_6M__ && KW_DT_CPU_KIND != 0x01 && KW_DT_CPU_KIND != 0x02
+#error "KW_CPU in soc.cmake (ARMv6-M) does not fit kw,cpu-kind in soc.dtsi"
+#elif (defined __ARM_ARCH_7M__ && KW_DT_CPU_KIND != 0x03) || \
+      (defined __ARM_ARCH_7EM__ && (KW_DT_CPU_KIND < 0x04 || KW_DT_CPU_KIND > 0x08)) || \
+      (defined __riscv && KW_DT_CPU_KIND != 0x10)
+#error "KW_CPU in soc.cmake does not fit kw,cpu-kind in soc.dtsi"
+#endif
+--version KW_CFG_BL1_VERSION
+--cpu KW_DT_CPU_KIND
+--id KW_DT_CHIP_ID:KW_DT_BOARD_ID
+--code-ram KW_DT_CODE_RAM_BASE:KW_DT_CODE_RAM_SIZE
+--loader-size KW_DT_LOADER_RAM_SIZE
+--data-ram KW_DT_DATA_RAM_BASE:KW_DT_DATA_RAM_SIZE

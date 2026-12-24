@@ -1,0 +1,27 @@
+/dts-v1/;
+/ {
+    kw,chip-id = <0x4B7F>; kw,cpu-accept = <2>; kw,board-id = <1>;
+    chosen {
+        kw,code-ram = &code_ram; kw,data-ram = &data_ram; kw,loader-ram-size = <0x400>;
+        kw,boot-media = <1 3>; kw,boot-mmc = &emmc0; kw,boot-flash = &nor0;
+    };
+    code_ram: memory@10000000 { reg = <0x10000000 0x1000>; };
+    data_ram: memory@20000000 { reg = <0x20000000 0x2000>; };
+    cpus: cpus {
+        kw,cpu-kind = <1>; kw,clock-hz = <8000000>; kw,poll-cycles = <9>; kw,loop-cycles = <14>;
+        cpu0: cpu@0 { compatible = "arm,cortex-m0"; reg = <0>; };
+    };
+    soc: soc {
+        emmc0: mmc@40010000 {
+            compatible = "snps,dw-mshc"; reg = <0x40010000 0x1000>; status = "okay";
+            kw,fifo-offset = <0x200>; kw,div-id = <10>; kw,div-xfer = <0>;
+        };
+        spi0: spi@40020000 {
+            compatible = "kw,placeholder-spi"; reg = <0x40020000 0x1000>; status = "okay";
+            nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; };
+        };
+        uart0: serial@40030000 {
+            compatible = "kw,placeholder-uart"; reg = <0x40030000 0x1000>; kw,divider = <69>; status = "disabled";
+        };
+    };
+};

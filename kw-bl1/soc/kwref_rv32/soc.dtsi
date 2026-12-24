@@ -1,0 +1,21 @@
+/* PLACEHOLDER test chip "kwref_rv32": the memory map of kwref_arm with an RV32IMC core. It exists for the RISC-V drafts of
+ * BL1 and is never a real part (chip ids 0x4B70..0x4B7F, contract 9.2). */
+#include <kwref_arm/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B7A>;
+    kw,cpu-accept = <0x00010000>;
+};
+&cpus {
+    /delete-property/ kw,vector-relay;          /* the CPU has mtvec */
+    kw,cpu-kind = <0x10>;
+    kw,poll-cycles = <3>;                       /* estimate, low on purpose: a bound may only get longer */
+    kw,loop-cycles = <4>;
+};
+&cpu0 { compatible = "riscv"; };
+&soc {
+    sys: syscon@40050000 {                      /* writing 1 to its first register resets the system */
+        compatible = "kw,placeholder-sys";
+        reg = <0x40050000 0x1000>;
+    };
+};

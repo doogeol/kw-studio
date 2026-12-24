@@ -1,0 +1,7 @@
+/* PLACEHOLDER test board "ref_m0_user": ref_m0 with the layout no other board here has: the slots in the user area of the
+ * eMMC. It exists to run this code as machine code and is never a real board. */
+#include <ref_m0/board.dts>
+
+/ {
+    chosen { kw,boot-media = <2 3>; };
+};

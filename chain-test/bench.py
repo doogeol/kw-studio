@@ -308,6 +308,8 @@ class Bench:
                 budget = HANG_LIMIT if entry.image.hangs else LIMIT
             elif reason == "sysresetreq":
                 self._check_protocol()
+                if self.uart.sending():
+                    self.violation("the chip is reset while the UART is still sending")
                 return True
             elif reason == "max_steps":
                 run.end = "hang" if budget == HANG_LIMIT else "limit"
@@ -384,6 +386,7 @@ class Bench:
         if commands:
             must(commands[-1][1] == 0, f"the last eMMC command was CMD{commands[-1][1]}, not CMD0")
         must(not self.nor.selected, "the NOR is selected")
+        must(not self.uart.sending(), "the UART is still sending: an image that sets it up at once cuts the byte off")
         self.marks[0], self.marks[1] = len(self.emmc.log), len(self.nor.frames)
         self.code_before = m.read_bytes(*self.chip.code_ram)
         self.stage = entry.stage

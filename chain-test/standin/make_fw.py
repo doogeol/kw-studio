@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes the stand-in firmware image (standin.c). It is NOT kw-rtos: it only takes its place until kw-rtos starts from the contract.
 
-    python3 standin/make_fw.py --chip kwc1 --version 0x10000 -o firmware.img
+    python3 standin/make_fw.py --chip kwref_arm --version 0x10000 -o firmware.img
 
 Needs arm-none-eabi-gcc and -objcopy in PATH. The image is made for every board of the chip.
 """
@@ -50,7 +50,7 @@ def main():
     def number(text):
         return int(text, 0)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--chip", default="kwc1", help="name in chips/ or path of a chip file")
+    parser.add_argument("--chip", default="kwref_arm", help="name in chips/ or path of a chip file")
     parser.add_argument("--version", type=number, default=0x10000)
     parser.add_argument("--size", type=number, default=5001, help="bytes of payload; the program is filled up to it")
     parser.add_argument("--confirm-line", default="update confirm", help="what run.py --fw-confirm has to say")

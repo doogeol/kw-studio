@@ -1,0 +1,10 @@
+{
+  "compatible": "snps,dw-mshc",
+  "driver": "dw_mshc",
+  "class": "mmc",
+  "source": "drivers/mmc/dw_mshc.c",
+  "cfg": [
+    {"name": "base", "type": "u32", "reg": 0},
+    {"name": "fifo", "type": "u16", "prop": "kw,fifo-offset", "enum": [256, 512], "offset": true}
+  ]
+}

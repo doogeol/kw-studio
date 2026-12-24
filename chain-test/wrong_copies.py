@@ -2,7 +2,7 @@
 """Does the chain test notice a mistake? This program makes copies of rom.bin and bl1.img with ONE wrong number, or with the clean-up of
 the medium taken out, and runs scenarios until one fails. A wrong copy that passes everything is a hole in the chain test.
 
-    python3 wrong_copies.py --rom rom.bin --bl1 bl1.img --fw firmware.img [--chip kwc1]
+    python3 wrong_copies.py --rom rom.bin --bl1 bl1.img --fw firmware.img [--chip kwref_arm]
 
 One line per copy with the scenario that found it. Exit status 0 = every copy was made and found. The binaries are changed in memory
 only. A number is found by its value, not by its address, so a new build of a project needs no change here as long as the compiler
@@ -125,7 +125,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ("--rom", "--bl1", "--fw"):
         parser.add_argument(name, required=True)
-    parser.add_argument("--chip", default="kwc1")
+    parser.add_argument("--chip", default="kwref_arm")
     args = parser.parse_args()
     chip = bench.load_chip(args.chip)
     with open(args.rom, "rb") as file:

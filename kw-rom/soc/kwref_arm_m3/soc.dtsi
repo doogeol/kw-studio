@@ -1,0 +1,51 @@
+/* SoC "kwref_arm_m3", PLACEHOLDER test chip, never a real part: two Cortex-M3 (with VTOR), eMMC host DW MSHC. Every address,
+ * clock and divider is invented. The comments of the reference chip, soc/kwref_arm/soc.dtsi, explain the numbers. */
+#include <armv7-m.dtsi>
+
+/ {
+    kw,chip-id = <0x4B73>;              /* 0x4B70..0x4B7F are kept for test chips: contract 9.2 */
+    kw,rom-version = <0x7F73>;          /* outside the register of real masks: a test chip gets none */
+    kw,cpu-accept = <0x00000008>;       /* CPU kind 3 = Cortex-M3. Not the Cortex-M0 kinds: their images expect the relay
+                                         * of a ROM without VTOR */
+
+    chosen {
+        kw,rom = &rom;
+        kw,code-ram = &code_ram;
+        kw,data-ram = &data_ram;
+    };
+    rom: rom@0 { reg = <0x00000000 0x4000>; };
+    code_ram: memory@10000000 { reg = <0x10000000 0x40000>; };
+    data_ram: memory@20000000 { reg = <0x20000000 0x20000>; };
+
+    cpus: cpus {
+        kw,reset-hz = <8000000>;
+        kw,poll-cycles = <5>;           /* not measured on this CPU: low guesses, which can only make the waits longer */
+        kw,loop-cycles = <7>;           /* than asked for */
+        kw,coreid-reg = <0x40000000>;
+        cpu0: cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };
+        cpu1: cpu@1 { compatible = "arm,cortex-m3"; reg = <1>; };
+    };
+
+    soc: soc {
+        emmc0: mmc@40010000 {
+            compatible = "snps,dw-mshc";
+            reg = <0x40010000 0x1000>;
+            kw,fifo-offset = <0x200>;
+            kw,div-id = <10>;
+            kw,div-xfer = <0>;
+            kw,power-ms = <36>;
+            status = "disabled";
+        };
+        spi0: spi@40020000 {
+            compatible = "kw,placeholder-spi";
+            reg = <0x40020000 0x1000>;
+            status = "disabled";
+        };
+        uart0: serial@40030000 {
+            compatible = "kw,placeholder-uart";
+            reg = <0x40030000 0x1000>;
+            kw,divider = <69>;
+            status = "disabled";
+        };
+    };
+};

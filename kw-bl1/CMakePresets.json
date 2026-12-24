@@ -24,163 +24,198 @@
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m0-dw",
-      "displayName": "kwc1: Cortex-M0, DW MSHC",
+      "name": "ref_m0",
+      "displayName": "kwref_arm: Cortex-M0, DW MSHC, SPI NOR",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "kwc1",
-        "KW_BOARD": "kwb1"
+        "KW_BOARD": "ref_m0"
       }
     },
     {
-      "name": "m0-dw-make",
-      "displayName": "kwc1: Cortex-M0, DW MSHC, Unix Makefiles",
-      "inherits": "m0-dw",
+      "name": "ref_m0-make",
+      "displayName": "kwref_arm: Cortex-M0, DW MSHC, SPI NOR, Unix Makefiles",
+      "inherits": "ref_m0",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m0-sdhci",
-      "displayName": "kwc1s: derived chip, Cortex-M0, DWC_mshc",
+      "name": "ref_m0_r2",
+      "displayName": "kwref_arm_r1: silicon revision of kwref_arm",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "kwc1s",
-        "KW_BOARD": "kwb1"
+        "KW_BOARD": "ref_m0_r2"
       }
     },
     {
-      "name": "m0-sdhci-make",
-      "displayName": "kwc1s: derived chip, Cortex-M0, DWC_mshc, Unix Makefiles",
-      "inherits": "m0-sdhci",
+      "name": "ref_m0_r2-make",
+      "displayName": "kwref_arm_r1: silicon revision of kwref_arm, Unix Makefiles",
+      "inherits": "ref_m0_r2",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m0-derived",
-      "displayName": "kwc1s with kwb1n: derived chip with derived board, SPI NOR only",
+      "name": "ref_m0_s",
+      "displayName": "kwref_arm_s: derived chip, less RAM, DWC_mshc",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "kwc1s",
-        "KW_BOARD": "kwb1n"
+        "KW_BOARD": "ref_m0_s"
       }
     },
     {
-      "name": "m0-derived-make",
-      "displayName": "kwc1s with kwb1n: derived chip with derived board, SPI NOR only, Unix Makefiles",
-      "inherits": "m0-derived",
+      "name": "ref_m0_s-make",
+      "displayName": "kwref_arm_s: derived chip, less RAM, DWC_mshc, Unix Makefiles",
+      "inherits": "ref_m0_s",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m0-r1",
-      "displayName": "kwc1_r1: silicon revision of kwc1",
+      "name": "ref_m0_n",
+      "displayName": "derived board, SPI NOR only",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "kwc1_r1",
-        "KW_BOARD": "kwb1"
+        "KW_BOARD": "ref_m0_n"
       }
     },
     {
-      "name": "m0-r1-make",
-      "displayName": "kwc1_r1: silicon revision of kwc1, Unix Makefiles",
-      "inherits": "m0-r1",
+      "name": "ref_m0_n-make",
+      "displayName": "derived board, SPI NOR only, Unix Makefiles",
+      "inherits": "ref_m0_n",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m0-recovery",
-      "displayName": "kwb1r: recovery BL1 with its own stream, Cortex-M0",
+      "name": "ref_m0_s_n",
+      "displayName": "derived chip with derived board, SPI NOR only",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "kwc1",
-        "KW_BOARD": "kwb1r"
+        "KW_BOARD": "ref_m0_s_n"
       }
     },
     {
-      "name": "m0-recovery-make",
-      "displayName": "kwb1r: recovery BL1 with its own stream, Cortex-M0, Unix Makefiles",
-      "inherits": "m0-recovery",
+      "name": "ref_m0_s_n-make",
+      "displayName": "derived chip with derived board, SPI NOR only, Unix Makefiles",
+      "inherits": "ref_m0_s_n",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m0-vtor",
-      "displayName": "test chip: Cortex-M0 code with VTOR and PLL, slots in the eMMC user area",
+      "name": "ref_m0_rec",
+      "displayName": "recovery BL1 with its own stream",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "test_m0v",
-        "KW_BOARD": "test_user"
+        "KW_BOARD": "ref_m0_rec"
       }
     },
     {
-      "name": "m0-vtor-make",
-      "displayName": "test chip: Cortex-M0 code with VTOR and PLL, slots in the eMMC user area, Unix Makefiles",
-      "inherits": "m0-vtor",
+      "name": "ref_m0_rec-make",
+      "displayName": "recovery BL1 with its own stream, Unix Makefiles",
+      "inherits": "ref_m0_rec",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m3-dw",
+      "name": "ref_m0_s_rec",
+      "displayName": "recovery BL1 for the derived chip",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "ref_m0_s_rec"
+      }
+    },
+    {
+      "name": "ref_m0_s_rec-make",
+      "displayName": "recovery BL1 for the derived chip, Unix Makefiles",
+      "inherits": "ref_m0_s_rec",
+      "generator": "Unix Makefiles"
+    },
+    {
+      "name": "ref_m0_user",
+      "displayName": "test board: slots in the eMMC user area",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "ref_m0_user"
+      }
+    },
+    {
+      "name": "ref_m0_user-make",
+      "displayName": "test board: slots in the eMMC user area, Unix Makefiles",
+      "inherits": "ref_m0_user",
+      "generator": "Unix Makefiles"
+    },
+    {
+      "name": "ref_m0_v",
+      "displayName": "test chip: VTOR and PLL, slots in the eMMC user area",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "ref_m0_v"
+      }
+    },
+    {
+      "name": "ref_m0_v-make",
+      "displayName": "test chip: VTOR and PLL, slots in the eMMC user area, Unix Makefiles",
+      "inherits": "ref_m0_v",
+      "generator": "Unix Makefiles"
+    },
+    {
+      "name": "ref_m3",
       "displayName": "test chip: Cortex-M3, DW MSHC",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "test_m3",
-        "KW_BOARD": "kwb1"
+        "KW_BOARD": "ref_m3"
       }
     },
     {
-      "name": "m3-dw-make",
+      "name": "ref_m3-make",
       "displayName": "test chip: Cortex-M3, DW MSHC, Unix Makefiles",
-      "inherits": "m3-dw",
+      "inherits": "ref_m3",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m4-sdhci",
+      "name": "ref_m4f",
       "displayName": "test chip: Cortex-M4, DWC_mshc",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "test_m4",
-        "KW_BOARD": "kwb1"
+        "KW_BOARD": "ref_m4f"
       }
     },
     {
-      "name": "m4-sdhci-make",
+      "name": "ref_m4f-make",
       "displayName": "test chip: Cortex-M4, DWC_mshc, Unix Makefiles",
-      "inherits": "m4-sdhci",
+      "inherits": "ref_m4f",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "m7-dw",
+      "name": "ref_m7f",
       "displayName": "test chip: Cortex-M7, DW MSHC",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
-        "KW_CHIP": "test_m7",
-        "KW_BOARD": "kwb1"
+        "KW_BOARD": "ref_m7f"
       }
     },
     {
-      "name": "m7-dw-make",
+      "name": "ref_m7f-make",
       "displayName": "test chip: Cortex-M7, DW MSHC, Unix Makefiles",
-      "inherits": "m7-dw",
+      "inherits": "ref_m7f",
       "generator": "Unix Makefiles"
     },
     {
-      "name": "rv32",
+      "name": "ref_rv32",
       "displayName": "test chip: RV32IMC, DW MSHC (draft; not built without a compiler)",
       "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/riscv.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/riscv.cmake",
       "cacheVariables": {
-        "KW_CHIP": "test_rv32",
-        "KW_BOARD": "kwb1"
+        "KW_BOARD": "ref_rv32"
       }
     },
     {
-      "name": "rv32-make",
+      "name": "ref_rv32-make",
       "displayName": "test chip: RV32IMC, DW MSHC (draft; not built without a compiler), Unix Makefiles",
-      "inherits": "rv32",
+      "inherits": "ref_rv32",
       "generator": "Unix Makefiles"
     }
   ],
@@ -196,103 +231,133 @@
       "jobs": 2
     },
     {
-      "name": "m0-dw",
-      "configurePreset": "m0-dw",
+      "name": "ref_m0",
+      "configurePreset": "ref_m0",
       "jobs": 2
     },
     {
-      "name": "m0-dw-make",
-      "configurePreset": "m0-dw-make",
+      "name": "ref_m0-make",
+      "configurePreset": "ref_m0-make",
       "jobs": 2
     },
     {
-      "name": "m0-sdhci",
-      "configurePreset": "m0-sdhci",
+      "name": "ref_m0_r2",
+      "configurePreset": "ref_m0_r2",
       "jobs": 2
     },
     {
-      "name": "m0-sdhci-make",
-      "configurePreset": "m0-sdhci-make",
+      "name": "ref_m0_r2-make",
+      "configurePreset": "ref_m0_r2-make",
       "jobs": 2
     },
     {
-      "name": "m0-derived",
-      "configurePreset": "m0-derived",
+      "name": "ref_m0_s",
+      "configurePreset": "ref_m0_s",
       "jobs": 2
     },
     {
-      "name": "m0-derived-make",
-      "configurePreset": "m0-derived-make",
+      "name": "ref_m0_s-make",
+      "configurePreset": "ref_m0_s-make",
       "jobs": 2
     },
     {
-      "name": "m0-r1",
-      "configurePreset": "m0-r1",
+      "name": "ref_m0_n",
+      "configurePreset": "ref_m0_n",
       "jobs": 2
     },
     {
-      "name": "m0-r1-make",
-      "configurePreset": "m0-r1-make",
+      "name": "ref_m0_n-make",
+      "configurePreset": "ref_m0_n-make",
       "jobs": 2
     },
     {
-      "name": "m0-recovery",
-      "configurePreset": "m0-recovery",
+      "name": "ref_m0_s_n",
+      "configurePreset": "ref_m0_s_n",
       "jobs": 2
     },
     {
-      "name": "m0-recovery-make",
-      "configurePreset": "m0-recovery-make",
+      "name": "ref_m0_s_n-make",
+      "configurePreset": "ref_m0_s_n-make",
       "jobs": 2
     },
     {
-      "name": "m0-vtor",
-      "configurePreset": "m0-vtor",
+      "name": "ref_m0_rec",
+      "configurePreset": "ref_m0_rec",
       "jobs": 2
     },
     {
-      "name": "m0-vtor-make",
-      "configurePreset": "m0-vtor-make",
+      "name": "ref_m0_rec-make",
+      "configurePreset": "ref_m0_rec-make",
       "jobs": 2
     },
     {
-      "name": "m3-dw",
-      "configurePreset": "m3-dw",
+      "name": "ref_m0_s_rec",
+      "configurePreset": "ref_m0_s_rec",
       "jobs": 2
     },
     {
-      "name": "m3-dw-make",
-      "configurePreset": "m3-dw-make",
+      "name": "ref_m0_s_rec-make",
+      "configurePreset": "ref_m0_s_rec-make",
       "jobs": 2
     },
     {
-      "name": "m4-sdhci",
-      "configurePreset": "m4-sdhci",
+      "name": "ref_m0_user",
+      "configurePreset": "ref_m0_user",
       "jobs": 2
     },
     {
-      "name": "m4-sdhci-make",
-      "configurePreset": "m4-sdhci-make",
+      "name": "ref_m0_user-make",
+      "configurePreset": "ref_m0_user-make",
       "jobs": 2
     },
     {
-      "name": "m7-dw",
-      "configurePreset": "m7-dw",
+      "name": "ref_m0_v",
+      "configurePreset": "ref_m0_v",
       "jobs": 2
     },
     {
-      "name": "m7-dw-make",
-      "configurePreset": "m7-dw-make",
+      "name": "ref_m0_v-make",
+      "configurePreset": "ref_m0_v-make",
       "jobs": 2
     },
     {
-      "name": "rv32",
-      "configurePreset": "rv32",
+      "name": "ref_m3",
+      "configurePreset": "ref_m3",
       "jobs": 2
     },
     {
-      "name": "rv32-make",
-      "configurePreset": "rv32-make",
+      "name": "ref_m3-make",
+      "configurePreset": "ref_m3-make",
+      "jobs": 2
+    },
+    {
+      "name": "ref_m4f",
+      "configurePreset": "ref_m4f",
+      "jobs": 2
+    },
+    {
+      "name": "ref_m4f-make",
+      "configurePreset": "ref_m4f-make",
+      "jobs": 2
+    },
+    {
+      "name": "ref_m7f",
+      "configurePreset": "ref_m7f",
+      "jobs": 2
+    },
+    {
+      "name": "ref_m7f-make",
+      "configurePreset": "ref_m7f-make",
+      "jobs": 2
+    },
+    {
+      "name": "ref_rv32",
+      "configurePreset": "ref_rv32",
+      "jobs": 2
+    },
+    {
+      "name": "ref_rv32-make",
+      "configurePreset": "ref_rv32-make",
       "jobs": 2
     }
   ],
@@ -312,141 +377,183 @@
       }
     },
     {
-      "name": "m0-dw",
-      "configurePreset": "m0-dw",
+      "name": "ref_m0",
+      "configurePreset": "ref_m0",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-dw-make",
-      "configurePreset": "m0-dw-make",
+      "name": "ref_m0-make",
+      "configurePreset": "ref_m0-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-sdhci",
-      "configurePreset": "m0-sdhci",
+      "name": "ref_m0_r2",
+      "configurePreset": "ref_m0_r2",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-sdhci-make",
-      "configurePreset": "m0-sdhci-make",
+      "name": "ref_m0_r2-make",
+      "configurePreset": "ref_m0_r2-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-derived",
-      "configurePreset": "m0-derived",
+      "name": "ref_m0_s",
+      "configurePreset": "ref_m0_s",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-derived-make",
-      "configurePreset": "m0-derived-make",
+      "name": "ref_m0_s-make",
+      "configurePreset": "ref_m0_s-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-r1",
-      "configurePreset": "m0-r1",
+      "name": "ref_m0_n",
+      "configurePreset": "ref_m0_n",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-r1-make",
-      "configurePreset": "m0-r1-make",
+      "name": "ref_m0_n-make",
+      "configurePreset": "ref_m0_n-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-recovery",
-      "configurePreset": "m0-recovery",
+      "name": "ref_m0_s_n",
+      "configurePreset": "ref_m0_s_n",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-recovery-make",
-      "configurePreset": "m0-recovery-make",
+      "name": "ref_m0_s_n-make",
+      "configurePreset": "ref_m0_s_n-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-vtor",
-      "configurePreset": "m0-vtor",
+      "name": "ref_m0_rec",
+      "configurePreset": "ref_m0_rec",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m0-vtor-make",
-      "configurePreset": "m0-vtor-make",
+      "name": "ref_m0_rec-make",
+      "configurePreset": "ref_m0_rec-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m3-dw",
-      "configurePreset": "m3-dw",
+      "name": "ref_m0_s_rec",
+      "configurePreset": "ref_m0_s_rec",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m3-dw-make",
-      "configurePreset": "m3-dw-make",
+      "name": "ref_m0_s_rec-make",
+      "configurePreset": "ref_m0_s_rec-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m4-sdhci",
-      "configurePreset": "m4-sdhci",
+      "name": "ref_m0_user",
+      "configurePreset": "ref_m0_user",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m4-sdhci-make",
-      "configurePreset": "m4-sdhci-make",
+      "name": "ref_m0_user-make",
+      "configurePreset": "ref_m0_user-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m7-dw",
-      "configurePreset": "m7-dw",
+      "name": "ref_m0_v",
+      "configurePreset": "ref_m0_v",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "m7-dw-make",
-      "configurePreset": "m7-dw-make",
+      "name": "ref_m0_v-make",
+      "configurePreset": "ref_m0_v-make",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "rv32",
-      "configurePreset": "rv32",
+      "name": "ref_m3",
+      "configurePreset": "ref_m3",
       "output": {
         "outputOnFailure": true
       }
     },
     {
-      "name": "rv32-make",
-      "configurePreset": "rv32-make",
+      "name": "ref_m3-make",
+      "configurePreset": "ref_m3-make",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_m4f",
+      "configurePreset": "ref_m4f",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_m4f-make",
+      "configurePreset": "ref_m4f-make",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_m7f",
+      "configurePreset": "ref_m7f",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_m7f-make",
+      "configurePreset": "ref_m7f-make",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_rv32",
+      "configurePreset": "ref_rv32",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_rv32-make",
+      "configurePreset": "ref_rv32-make",
       "output": {
         "outputOnFailure": true
       }

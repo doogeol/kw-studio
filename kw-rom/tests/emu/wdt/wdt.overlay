@@ -1,0 +1,4 @@
+/* kw-rom, test only: a watchdog with invented registers for any board. Its binding and its driver are in this directory. One
+ * that the board has already is switched off by a line that tests/emu/CMakeLists.txt adds. */
+&soc { test_wdt0: watchdog@40040000 { compatible = "kw,test-wdt"; reg = <0x40040000 0x100>; }; };
+/ { chosen { kw,watchdog = &test_wdt0; }; };

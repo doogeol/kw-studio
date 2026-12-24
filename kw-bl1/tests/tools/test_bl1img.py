@@ -1,4 +1,4 @@
-"""tools/bl1img.py against the byte vectors of the boot contract 1.0 (section 10) and every refusal it promises."""
+"""scripts/bl1img.py against the byte vectors of the boot contract 1.0 (section 10) and every refusal it promises."""
 import contextlib
 import io
 import os
@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.join(HERE, '..', '..', 'tools')]
+sys.path[:0] = [HERE, os.path.join(HERE, '..', '..', 'scripts')]
 import bl1img                                                   # noqa: E402
 from elfmake import make_elf                                    # noqa: E402
 

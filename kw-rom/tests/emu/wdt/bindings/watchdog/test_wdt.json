@@ -1,0 +1,4 @@
+{
+  "compatible": "kw,test-wdt", "driver": "test_wdt", "class": "watchdog", "source": "tests/emu/wdt/test_wdt.c",
+  "cfg": [{"name": "base", "type": "u32", "reg": 0}]
+}

@@ -1,0 +1,13 @@
+{
+  "compatible": "kw,placeholder-clkc",
+  "driver": "clkc",
+  "class": "clock",
+  "source": "drivers/clock/clkc.c",
+  "cfg": [
+    {"name": "base", "type": "u32", "reg": 0}
+  ],
+  "defines": [
+    {"prop": "kw,pll-hz", "default": 0},
+    "kw,erratum-pll-slow-lock"
+  ]
+}

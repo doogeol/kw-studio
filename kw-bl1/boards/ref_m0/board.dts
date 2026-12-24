@@ -1,0 +1,22 @@
+/* PLACEHOLDER reference board "ref_m0" as BL1 sees it: its identity, and which devices of the chip it uses for what.
+ * A board derived from this one includes it and states what differs. */
+/dts-v1/;
+#include <soc.dtsi>
+
+/ {
+    kw,board-id = <0x0001>;                     /* 0 = built for every board of the chip */
+    chosen {
+        /* Media with firmware slots, the one searched first when the ROM names no storage at the front:
+         * 1 boot areas of the eMMC, 2 user area of the eMMC, 3 SPI NOR (codes of contract 3) */
+        kw,boot-media = <1 3>;
+        kw,boot-mmc = &emmc0;
+        kw,boot-flash = &nor0;
+        /* No kw,recovery-uart: this BL1 has no stream of its own and asks the ROM for its recovery. */
+    };
+};
+
+&emmc0 { status = "okay"; };
+&spi0 {
+    status = "okay";
+    nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; };
+};

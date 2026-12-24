@@ -512,6 +512,10 @@ class PlaceholderUart:
         """The line goes on when the program has moved on without looking at it: the byte in the transmitter gets out."""
         self._sync()
 
+    def sending(self):
+        self._sync()
+        return self.out is not None
+
     def read(self, offset, size):
         self._sync()
         if offset == 0:
@@ -531,7 +535,9 @@ class PlaceholderUart:
             if abs(self.set_divider - self.divider) > self.divider * 0.03:
                 self.world.violation(f"UART: divider {self.set_divider}, the line needs {self.divider:.1f}")
             self.out, self.sent_at = value & 0xFF, self.world.now + self.byte_cycles
-        elif offset == 8:
+        elif self.out is not None and offset in (8, 12):
+            self.world.violation("UART: set up again while a byte is being sent, the byte is cut off")
+        if offset == 8:
             self.set_divider = value
         elif offset == 12:
             self.ctrl = value

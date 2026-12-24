@@ -1,0 +1,15 @@
+/* PLACEHOLDER test chip "kwref_arm_m3": the memory map of kwref_arm with a Cortex-M3. It exists to build and check BL1
+ * for this CPU and is never a real part (chip ids 0x4B70..0x4B7F, contract 9.2). */
+#include <kwref_arm/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B73>;
+    kw,cpu-accept = <0x00000008>;
+};
+&cpus {
+    /delete-property/ kw,vector-relay;          /* the CPU has a vector base register */
+    kw,cpu-kind = <0x03>;
+    kw,poll-cycles = <6>;                       /* estimate, low on purpose: a bound may only get longer */
+    kw,loop-cycles = <8>;
+};
+&cpu0 { compatible = "arm,cortex-m3"; };

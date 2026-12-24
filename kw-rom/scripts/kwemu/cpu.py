@@ -1,0 +1,702 @@
+"""One ARMv6-M core: registers, exception model, private system control space, and stepping.
+
+Execution model.  Decoded instructions are closures kept in a dict keyed by address (see thumb.py).  tick()
+is one clock of the core; the machine runs instructions back to back in loops of its own.  Everything that
+is not an instruction - taking a pending exception, waking from sleep, faulting on a cleared T bit - happens
+at instruction boundaries in _service(), and only when the flag 'attn' says that something may have changed.
+Whoever changes pending, enabled, priority, mask, mode or sleep state sets 'attn'.
+
+Time.  'cycles' is the clock of the core and the time base of its SysTick.  In the lockstep schedule
+it advances by one per instruction or per clock slept, and exception entry and return take no time
+of their own.  In the cycle-weighted schedule it advances by the Cortex-M0 cycle count of each instruction
+and of each exception entry.  SysTick is evaluated lazily from that clock.
+
+Section numbers in comments refer to the ARMv6-M Architecture Reference Manual, DDI 0419E.
+"""
+from collections import deque
+from collections.abc import Sequence
+
+from .errors import EmuError, Fault
+from .thumb import REG, make_decoder
+
+M = 0xFFFFFFFF
+NEVER = 1 << 62                                   # "no SysTick interrupt is scheduled"
+CALL_RETURN = 0xDEADBEEE                          # return address used by Cpu.call()
+NMI, HARDFAULT, SVCALL, PENDSV, SYSTICK = 2, 3, 11, 14, 15
+ALWAYS_ENABLED = 1 << NMI | 1 << HARDFAULT | 1 << SVCALL | 1 << PENDSV | 1 << SYSTICK
+FAULT_LEVEL = 1 << NMI | 1 << HARDFAULT           # active exceptions with a negative priority
+EXC_NAMES = {0: 'Thread', NMI: 'NMI', HARDFAULT: 'HardFault', SVCALL: 'SVCall', PENDSV: 'PendSV',
+             SYSTICK: 'SysTick'}
+# What a call() that fails puts back, besides the registers and flags: the mode, the stacks and the sleep state.
+CONTEXT = ('thumb', 'ipsr', 'active', '_primask', '_control', '_other_sp', '_psp_active', 'sleeping', '_busy')
+
+
+def exc_name(number):
+    return EXC_NAMES.get(number) or f"IRQ{number - 16}"
+
+
+def to_word(value):
+    """The 32-bit pattern of a number from outside, which may be negative."""
+    if not -1 << 31 <= value <= M:
+        raise EmuError(f"{value:#x} does not fit into a register (a 64-bit value takes two, the low word first)")
+    return value & M
+
+
+class Stop(Exception):
+    """The core is about to execute the instruction at its stop address."""
+
+
+class Registers(Sequence):
+    """cpu.regs: r0..r15 as a list of fixed length.  Like the registers themselves it holds unsigned 32-bit numbers,
+    and SP and PC have no low bits; an odd address written to the PC, such as the symbol of a function, sets the T bit.
+    (The decoded instructions work on the plain list behind it.)"""
+
+    def __init__(self, cpu):
+        self._cpu = cpu
+
+    def __len__(self):
+        return 16
+
+    def __getitem__(self, index):
+        return self._cpu._regs[index]
+
+    def __setitem__(self, index, value):
+        cpu, regs = self._cpu, self._cpu._regs[:]
+        regs[index] = map(to_word, value) if isinstance(index, slice) else to_word(value)
+        if len(regs) != 16:
+            raise EmuError(f"there are 16 registers, not {len(regs)}")
+        if regs[15] & 1:
+            cpu.thumb = 1
+        regs[13] &= 0xFFFFFFFC
+        regs[15] &= 0xFFFFFFFE
+        if regs[15] != cpu._regs[15]:
+            cpu._check_caller()
+        cpu._regs[:] = regs
+
+    def __eq__(self, other):
+        return self._cpu._regs == other
+
+    def __repr__(self):
+        return repr(self._cpu._regs)
+
+
+class Cpu:
+    def __init__(self, machine, index):
+        self.machine, self.index = machine, index
+        self.refill = 2                           # pipeline refill cycles of a taken branch
+        self._regs = [0] * 16                     # r0..r12, the active SP, LR, PC (address of the next instruction)
+        self._view = Registers(self)
+        self.flags = [0, 0, 0, 0]                 # APSR N, Z, C, V
+        self.prio = [0, -3, -2, -1] + [0] * 44    # priority by exception number
+        self.cycles = self._skew = 0              # clock; clocks that did not start an instruction
+        self._busy = self._entry_cost = 0         # cycle-weighted schedule: remaining / extra cycles
+        self._weighted = False
+        self._trace = None
+        self._stop_at = None
+        self._hist = deque(maxlen=16)             # addresses of the last executed instructions
+        self._raw = machine.bus.accessors(index, self._scs_read, self._scs_write)
+        self._code = {}                           # decoded instructions by address
+        self._decode = make_decoder(self, self._raw, machine.bus.fetch)
+        self._clear()
+
+    # ---- state ------------------------------------------------------------------------------------------
+
+    def _clear(self):
+        self._regs[:] = [0] * 14 + [M, 0]
+        self.flags[:] = 0, 0, 0, 0
+        self.thumb, self.ipsr, self._primask, self._control = 1, 0, 0, 0
+        self._other_sp, self._psp_active = 0, False          # the banked stack pointer
+        self.pending, self.active, self.enabled = 0, 0, ALWAYS_ENABLED   # bit masks by exception number
+        self.prio[4:] = [0] * 44
+        self.scr = 0
+        self.st_csr, self.st_rvr, self.st_cvr = 4, 0, 0      # SysTick as of clock st_t; CLKSOURCE is always 1
+        self.st_t, self._st_fire = self.cycles, NEVER
+        self.sleeping, self._halted, self.event = False, False, False     # sleeping: False, 'wfi' or 'wfe'
+        self.fault_reason, self._faults = None, deque(maxlen=4)           # the last fault; the last few, for report()
+        self._busy = 0
+        self.attn = True
+
+    def reset(self):
+        """Reset the core: MSP and PC are loaded from the vector table at 0.  This also releases a halted core."""
+        self._check_caller()
+        self._clear()
+        try:
+            sp, pc = self._raw[2](0), self._raw[2](4)
+        except Fault as fault:
+            raise EmuError(f"reset: {fault}", self) from None
+        self._regs[13], self._regs[15], self.thumb = sp & 0xFFFFFFFC, pc & 0xFFFFFFFE, pc & 1
+
+    def _check_caller(self):
+        """Refuse a reset or a jump that the instruction this core is just executing would undo when it ends."""
+        if self.machine.bus.caller == self.index:
+            raise EmuError(f"core {self.index} is in the middle of an instruction: the device callback or hook that it "
+                           "has called cannot reset it or set its PC.  Use machine.at(machine.steps + 1, action), or "
+                           "machine.stop('sysresetreq') and an on_sysreset hook")
+
+    @property
+    def regs(self):
+        """r0..r15, see Registers."""
+        return self._view
+
+    @regs.setter
+    def regs(self, values):
+        self._view[:] = values
+
+    sp = property(lambda self: self._regs[13], lambda self, value: self._view.__setitem__(13, value))
+    lr = property(lambda self: self._regs[14], lambda self, value: self._view.__setitem__(14, value))
+    pc = property(lambda self: self._regs[15], lambda self, value: self._view.__setitem__(15, value))
+    steps = property(lambda self: self.cycles - self._skew, doc="number of instructions executed")
+
+    @property
+    def xpsr(self):
+        n, z, c, v = self.flags
+        return n << 31 | z << 30 | c << 29 | v << 28 | self.thumb << 24 | self.ipsr
+
+    @xpsr.setter
+    def xpsr(self, value):                        # sets the flags and the T bit; IPSR is left alone
+        self.flags[:] = value >> 31 & 1, value >> 30 & 1, value >> 29 & 1, value >> 28 & 1
+        self.thumb = value >> 24 & 1
+        self.attn = True
+
+    @property
+    def primask(self):
+        return self._primask
+
+    @primask.setter
+    def primask(self, value):
+        self._primask = value & 1
+        self.attn = True
+
+    @property
+    def control(self):
+        return self._control
+
+    @control.setter
+    def control(self, value):                     # SPSEL is writable in thread mode only
+        self._control = self._control & 2 if self.ipsr else value & 2
+        self._select_sp(bool(self._control & 2))
+        self.attn = True
+
+    @property
+    def halted(self):
+        """A halted core executes nothing and takes no exception until halted is set to False again."""
+        return self._halted
+
+    @halted.setter
+    def halted(self, value):
+        self._halted = bool(value)
+        self.attn = True
+
+    def _select_sp(self, psp):
+        if psp != self._psp_active:
+            self._regs[13], self._other_sp, self._psp_active = self._other_sp, self._regs[13], psp
+
+    @property
+    def msp(self):
+        return self._other_sp if self._psp_active else self._regs[13]
+
+    @msp.setter
+    def msp(self, value):
+        if self._psp_active:
+            self._other_sp = value & 0xFFFFFFFC
+        else:
+            self._regs[13] = value & 0xFFFFFFFC
+
+    @property
+    def psp(self):
+        return self._regs[13] if self._psp_active else self._other_sp
+
+    @psp.setter
+    def psp(self, value):
+        if self._psp_active:
+            self._regs[13] = value & 0xFFFFFFFC
+        else:
+            self._other_sp = value & 0xFFFFFFFC
+
+    def set_pending(self, irq):
+        """Pend external interrupt irq (0..31).  The CMSIS numbers of the system exceptions work too:
+        -14 NMI, -5 SVCall, -2 PendSV, -1 SysTick."""
+        self._pend(self._irq_mask(irq))
+
+    def clear_pending(self, irq):
+        self.pending &= ~self._irq_mask(irq)
+
+    def _irq_mask(self, irq):
+        if not (0 <= irq < 32 or irq + 16 in (NMI, SVCALL, PENDSV, SYSTICK)):
+            raise EmuError(f"there is no interrupt {irq}")
+        return 1 << irq + 16
+
+    def _pend(self, mask):
+        if mask & ~self.pending and self.scr & 0x10:          # SCR.SEVONPEND
+            self.event = True
+        self.pending |= mask
+        self.attn = True
+
+    # ---- instruction fetch ------------------------------------------------------------------------------------------------
+
+    def _fetch(self, pc):
+        """Slow path of instruction fetch: validate and decode the instruction at pc."""
+        if pc == self._stop_at:
+            raise Stop
+        if pc >> 29 in (2, 5, 6, 7):              # peripheral, device and system regions are execute-never
+            raise Fault(f"instruction fetch at {pc:#010x} is not permitted")
+        op = self._code[pc] = self._decode(pc)
+        self.machine.bus.mark_code(pc)
+        self.machine.bus.mark_code(pc + op.size - 2)
+        return op
+
+    def _forget(self, lo, hi):
+        """Drop the decoded instructions that overlap [lo, hi).  True if there were any."""
+        hit, first, cache = False, (lo & ~1) - 2, self._code          # a 32-bit instruction may start 2 bytes earlier
+        for key in range(first, hi, 2) if hi - first < 2 * len(cache) else [k for k in cache if first <= k < hi]:
+            if key in cache and key + cache[key].size > lo:
+                del cache[key]
+                hit = True
+        return hit
+
+    # ---- exceptions ---------------------------------------------------------------------------------------
+
+    def _base_priority(self):
+        """Priority of the highest priority active exception; 256 in thread mode."""
+        active, best = self.active, 256
+        while active:
+            low = active & -active
+            best = min(best, self.prio[low.bit_length() - 1])
+            active ^= low
+        return best
+
+    def _exec_priority(self):
+        best = self._base_priority()
+        return 0 if self._primask and best > 0 else best
+
+    def _best_pending(self):
+        """Number of the pending and enabled exception that goes first (0: none)."""
+        candidates, best = self.pending & self.enabled, 0
+        while candidates:
+            low = candidates & -candidates
+            number = low.bit_length() - 1
+            if not best or self.prio[number] < self.prio[best]:
+                best = number
+            candidates ^= low
+        return best
+
+    def _ready(self, wfi=False):
+        """Number of the pending exception that can be taken now, or 0.  For WFI PRIMASK does not count."""
+        best = self._best_pending()
+        return best if best and self.prio[best] < (self._base_priority() if wfi else self._exec_priority()) else 0
+
+    def _service(self):
+        """Instruction boundary work, done when 'attn' is set: wake up, take exceptions, check the T bit.
+        Returns True when the core does not execute (halted or asleep)."""
+        if self._halted:
+            return True
+        if self.sleeping:
+            if not (self.pending & self.enabled or self.event) or not self._wakes():
+                return True
+            if self.sleeping == 'wfe':
+                self.event = False
+            self.sleeping = False
+        while self.attn:
+            self.attn = False
+            number = self._ready()
+            if number:
+                self._enter(number)
+            elif not self.thumb:
+                self._fault("execution with the T bit clear (branch to an even address)")
+        return False
+
+    def _wakes(self):
+        """True if a sleeping core wakes up at its next clock."""
+        return self._ready(wfi=True) if self.sleeping == 'wfi' else self.event or self._ready()
+
+    def quiet(self):
+        """Number of clocks from now on in which the core certainly does nothing: 0 if it runs or is about to
+        wake up, NEVER if it is halted, or asleep without a SysTick interrupt on its way."""
+        if self._halted:
+            return NEVER
+        if not self.sleeping or self._wakes():
+            return 0
+        return NEVER if self._st_fire == NEVER else self._st_fire - self.cycles - 1
+
+    def _enter(self, number):
+        """Exception entry: push the 8-word frame on the current stack and vector to the handler."""
+        R = self._regs
+        sp = R[13]
+        frame = sp - 0x20 & 0xFFFFFFF8            # 8-byte aligned: CCR.STKALIGN is always 1
+        lr = 0xFFFFFFF1 if self.ipsr else 0xFFFFFFFD if self._psp_active else 0xFFFFFFF9
+        write32 = self._raw[5]
+        try:
+            for i, word in enumerate((R[0], R[1], R[2], R[3], R[12], R[14], R[15],
+                                      self.xpsr | (sp & 4) << 7)):       # xPSR bit 9: SP was not aligned
+                write32(frame + 4 * i & M, word)
+        except Fault as fault:                    # derived exception, B1.5.11
+            if self.active & FAULT_LEVEL:
+                raise EmuError(f"lockup: {fault} while stacking for {exc_name(number)}", self) from None
+            self._note_fault(f"{fault} (stacking for {exc_name(number)})")
+            if number == NMI:                     # the NMI has the higher priority and goes first
+                self.pending |= 1 << HARDFAULT
+            else:                                 # the original exception stays pending
+                number = HARDFAULT
+        R[13] = frame
+        self._vector_to(number, lr)
+
+    def _vector_to(self, number, lr):
+        """Start the handler of an exception; lr is the EXC_RETURN value it gets."""
+        try:
+            vector = self._raw[2](4 * number)
+        except Fault as fault:                    # derived exception, too; NMI and HardFault cannot do without a vector
+            reason = f"{fault} (vector of {exc_name(number)})"
+            if number <= HARDFAULT:
+                raise EmuError(f"lockup: {reason}", self) from None
+            self._note_fault(reason)
+            self._vector_to(HARDFAULT, lr)
+            return
+        R = self._regs
+        self._control = 0
+        self._select_sp(False)
+        self.ipsr = number
+        self.active |= 1 << number
+        self.pending &= ~(1 << number)
+        R[14], R[15], self.thumb = lr, vector & 0xFFFFFFFE, vector & 1
+        self.event = True
+        self._busy += self._entry_cost
+        self.attn = True
+
+    def _exc_return(self, value):
+        """Exception return: BX or POP loaded an EXC_RETURN value into the PC in handler mode."""
+        R, number, kind = self._regs, self.ipsr, value & 0xF
+        if value >> 4 != 0xFFFFFFF or kind not in (1, 9, 13) or not self.active >> number & 1 \
+                or (kind == 1) != (bin(self.active).count('1') > 1):
+            raise EmuError(f"UNPREDICTABLE exception return from {exc_name(number)} with EXC_RETURN "
+                           f"{value:#010x} (active exceptions: {self._active_names()})", self)
+        self.active &= ~(1 << number)
+        following = self._ready()
+        if following:                             # tail-chaining, B1.5.12: the frame is not popped, valid or not
+            self._vector_to(following, value)
+            return
+        self._control = 2 if kind == 13 else 0
+        self._select_sp(kind == 13)
+        if kind != 1:
+            self.ipsr = 0
+        frame, read32 = R[13], self._raw[2]
+        try:
+            words = [read32(frame + 4 * i & M) for i in range(8)]
+        except Fault as fault:                    # B1.5.8: lockup on the main stack, else a derived HardFault
+            if kind != 13:
+                raise EmuError(f"lockup: {fault} while unstacking", self) from None
+            self._note_fault(f"{fault} (unstacking on exception return)")
+            self._vector_to(HARDFAULT, value)     # the frame stays where it is
+            return
+        R[0], R[1], R[2], R[3], R[12], R[14], pc, psr = words
+        R[13] = (frame + 0x20 | psr >> 7 & 4) & M             # xPSR bit 9: undo the alignment padding
+        R[15] = pc & 0xFFFFFFFE                               # bit 0 of the stacked PC is ignored
+        self.flags[:] = psr >> 31 & 1, psr >> 30 & 1, psr >> 29 & 1, psr >> 28 & 1
+        self.thumb, self.ipsr = psr >> 24 & 1, psr & 0x3F
+        if (kind == 1) != (self.ipsr != 0):
+            raise EmuError(f"UNPREDICTABLE exception return: EXC_RETURN {value:#010x} with IPSR "
+                           f"{self.ipsr} in the stacked xPSR", self)
+        self.event = True
+        self.attn = True
+        if kind != 1 and self.scr & 2 and not self._ready(wfi=True):       # SCR.SLEEPONEXIT
+            self.sleeping = 'wfi'
+
+    def _active_names(self):
+        return ', '.join(exc_name(n) for n in range(48) if self.active >> n & 1) or 'none'
+
+    def _note_fault(self, reason):
+        self.fault_reason = reason
+        self._faults.append((self.steps, reason, self._regs[15], exc_name(self.ipsr)))
+        if self.machine.on_fault:
+            self._hook(self.machine.on_fault, self, reason)
+
+    def _hook(self, hook, *args):
+        """Call host code in the middle of an instruction."""
+        self.machine.bus.caller = self.index
+        try:
+            return hook(*args)
+        finally:
+            self.machine.bus.caller = None
+
+    def _fault(self, reason):
+        """Synchronous fault of the current instruction: HardFault, or lockup when that is not possible."""
+        self._note_fault(reason)
+        if self.active & FAULT_LEVEL:
+            raise EmuError(f"lockup: {reason} (active exceptions: {self._active_names()})", self)
+        self._enter(HARDFAULT)
+
+    # ---- instructions that need the core --------------------------------------------------------------------
+
+    def _bx_write_pc(self, target):
+        """BXWritePC outside the common case: exception return, or an interworking branch."""
+        if target >= 0xF0000000 and self.ipsr:
+            self._exc_return(target)
+        else:
+            self._regs[15] = target & 0xFFFFFFFE
+            if not target & 1:
+                self.thumb = 0                    # faults before the next instruction
+                self.attn = True
+
+    def _svc(self):
+        reason = "SVC at a priority that does not allow SVCall"
+        if self.prio[SVCALL] < self._exec_priority():
+            self._pend(1 << SVCALL)
+        elif self.active & FAULT_LEVEL:           # lockup
+            raise Fault(reason)
+        else:                                     # B1.5.4: a HardFault, but with the return address of an SVCall
+            self._note_fault(reason)
+            self._pend(1 << HARDFAULT)
+
+    def _bkpt(self, imm):
+        hook = self.machine.on_bkpt
+        if not (hook and self._hook(hook, self, imm)):
+            raise Fault(f"BKPT #{imm} without a debugger")
+
+    def _cps(self, disable):
+        self.primask = disable
+
+    def _mrs(self, sysm):
+        if sysm < 8:                              # xPSR combinations; EPSR reads as zero
+            return (self.ipsr if sysm & 1 else 0) | (0 if sysm & 4 else self.xpsr & 0xF0000000)
+        if sysm == 20:
+            return self._control
+        return self.msp if sysm == 8 else self.psp if sysm == 9 else self._primask
+
+    def _msr(self, sysm, value):
+        if sysm < 8:
+            if not sysm & 4:
+                self.flags[:] = value >> 31 & 1, value >> 30 & 1, value >> 29 & 1, value >> 28 & 1
+        elif sysm == 8:
+            self.msp = value
+        elif sysm == 9:
+            self.psp = value
+        elif sysm == 16:
+            self.primask = value
+        else:
+            self.control = value
+
+    def _wfi(self):
+        if not self._ready(wfi=True):
+            self.sleeping = 'wfi'
+            self.attn = True
+
+    def _wfe(self):
+        if self.event:
+            self.event = False
+        elif not self._ready():
+            self.sleeping = 'wfe'
+            self.attn = True
+
+    def _sev(self):
+        for cpu in self.machine.cores:            # a sleeping core looks at it every clock
+            cpu.event = True
+
+    # ---- system control space -------------------------------------------------------------------------------
+
+    def _st_sync(self):
+        """Bring the lazily evaluated SysTick up to the current clock and schedule its next interrupt."""
+        elapsed = self.cycles - self.st_t
+        self.st_t = self.cycles
+        csr, count, reload = self.st_csr, self.st_cvr, self.st_rvr
+        self._st_fire = NEVER
+        if csr & 1:
+            first = count or reload and reload + 1            # clocks until the count next becomes zero
+            if first and elapsed >= first:                    # it did: COUNTFLAG, interrupt, maybe wrapped
+                count = reload - (elapsed - first - 1) % (reload + 1)
+                self.st_csr = csr | 0x10000
+                if csr & 2:
+                    self._pend(1 << SYSTICK)
+            elif count:
+                count -= elapsed
+            elif reload and elapsed:
+                count = reload - elapsed + 1                  # reloaded on the first clock
+            self.st_cvr = count
+            first = count or reload and reload + 1
+            if first and csr & 2:
+                self._st_fire = self.st_t + first
+
+    def _scs_read(self, addr, size):
+        if size != 4:
+            raise EmuError(f"UNPREDICTABLE: {size}-byte read of the system control space at {addr:#010x}", self)
+        reg = addr & 0xFFF
+        if reg == 0x010:                          # SYST_CSR; reading clears COUNTFLAG
+            self._st_sync()
+            value, self.st_csr = self.st_csr, self.st_csr & 7
+            return value
+        if reg == 0x014:
+            return self.st_rvr
+        if reg == 0x018:
+            self._st_sync()
+            return self.st_cvr
+        if reg == 0x01C:                          # SYST_CALIB: no reference clock, TENMS unknown
+            return 0x80000000
+        if reg in (0x100, 0x180):                 # NVIC_ISER / ICER
+            return self.enabled >> 16
+        if reg in (0x200, 0x280):                 # NVIC_ISPR / ICPR
+            return self.pending >> 16
+        if 0x400 <= reg < 0x420:                  # NVIC_IPR0-7
+            return sum(self.prio[reg - 0x400 + 16 + i] << 8 * i for i in range(4))
+        if reg == 0xD00:                          # CPUID: Cortex-M0 r0p0
+            return 0x410CC200
+        if reg == 0xD04:                          # ICSR
+            pending = self.pending
+            return ((pending >> NMI & 1) << 31 | (pending >> PENDSV & 1) << 28 | (pending >> SYSTICK & 1) << 26 |
+                    (pending >> 16 != 0) << 22 | self._best_pending() << 12 | self.ipsr)
+        if reg == 0xD0C:                          # AIRCR: VECTKEYSTAT, little endian
+            return 0xFA050000
+        if reg == 0xD10:
+            return self.scr
+        if reg == 0xD14:                          # CCR: STKALIGN and UNALIGN_TRP read as one
+            return 0x208
+        if reg == 0xD1C:
+            return self.prio[SVCALL] << 24
+        if reg == 0xD20:
+            return self.prio[PENDSV] << 16 | self.prio[SYSTICK] << 24
+        if reg == 0xD24:                          # SHCSR.SVCALLPENDED
+            return (self.pending >> SVCALL & 1) << 15
+        return 0                                  # reserved: RAZ/WI
+
+    def _scs_write(self, addr, size, value):
+        if size != 4:
+            raise EmuError(f"UNPREDICTABLE: {size}-byte write to the system control space at {addr:#010x}", self)
+        reg = addr & 0xFFF
+        self.attn = True
+        if reg in (0x010, 0x014, 0x018):          # SysTick
+            self._st_sync()
+            if reg == 0x010:
+                self.st_csr = self.st_csr & 0x10000 | value & 3 | 4
+            elif reg == 0x014:
+                self.st_rvr = value & 0xFFFFFF
+            else:                                 # any write clears the counter and COUNTFLAG
+                self.st_cvr = 0
+                self.st_csr &= 7
+            self._st_sync()
+        elif reg == 0x100:
+            self.enabled |= value << 16
+        elif reg == 0x180:
+            self.enabled &= ~(value << 16)
+        elif reg == 0x200:
+            self._pend(value << 16)
+        elif reg == 0x280:
+            self.pending &= ~(value << 16)
+        elif 0x400 <= reg < 0x420:
+            for i in range(4):
+                self.prio[reg - 0x400 + 16 + i] = value >> 8 * i & 0xC0
+        elif reg == 0xD04:                        # ICSR: NMIPENDSET, PENDSVSET/CLR, PENDSTSET/CLR
+            self._pend((value >> 31 & 1) << NMI | (value >> 28 & 1) << PENDSV | (value >> 26 & 1) << SYSTICK)
+            self.pending &= ~((value >> 27 & 1) << PENDSV | (value >> 25 & 1) << SYSTICK)
+        elif reg == 0xD0C:                        # AIRCR: only SYSRESETREQ, and only with the key
+            if value >> 16 == 0x05FA and value & 4:
+                self.machine.stop('sysresetreq')
+        elif reg == 0xD10:
+            self.scr = value & 0x16
+        elif reg == 0xD1C:
+            self.prio[SVCALL] = value >> 24 & 0xC0
+        elif reg == 0xD20:
+            self.prio[PENDSV], self.prio[SYSTICK] = value >> 16 & 0xC0, value >> 24 & 0xC0
+        elif reg == 0xD24:
+            if value >> 15 & 1:
+                self._pend(1 << SVCALL)
+            else:
+                self.pending &= ~(1 << SVCALL)
+
+    # ---- running --------------------------------------------------------------------------------------------
+
+    def tick(self):
+        """One clock of this core: start the next instruction unless the core is busy, asleep or halted.
+        Returns True when the core did something."""
+        self.cycles = now = self.cycles + 1
+        ran = bool(self._busy) or not self.attn or not self._service()
+        if not ran:                               # halted or asleep
+            self._skew += 1
+        elif self._busy:                          # cycle-weighted: inside an instruction or an exception entry
+            self._busy -= 1
+            self._skew += 1
+        else:
+            pc = self._regs[15]
+            try:
+                op = self._code.get(pc) or self._fetch(pc)
+                self._hist.append(pc)
+                if self._trace:
+                    self._hook(self._trace, self.index, pc, op.text)
+                extra = op()
+                if self._weighted:
+                    self._busy += op.cyc - 1 + (extra or 0)
+            except Fault as fault:
+                self._fault(fault.args[0])
+            except Stop:
+                self.cycles -= 1
+                raise
+        if now >= self._st_fire:
+            self._st_sync()
+        return ran
+
+    def call(self, func, *args, sp=None, max_steps=50_000_000):
+        """Call the function at 'func' on this core alone, AAPCS style, and return r0.
+
+        Up to four word arguments go to r0-r3 and the rest on the stack; a 64-bit argument is passed as
+        two words (low, high) and a 64-bit result is in r0 and r1.  The call uses the current stack
+        (or 'sp') and the current mode; interrupts of this core stay live, the other cores stand still.
+        Afterwards SP, LR and PC are as before, so run() can go on with the program that was interrupted
+        if that can stand the loss of r0-r3, r12 and the flags (an idle loop can; WFI just returns).
+        A call that does not return raises EmuError; the core is then as if it had not been called, except for
+        what the function has done to memory, devices and system registers.
+        """
+        R = self._regs
+        if sp is None and R[13] in (0, 0xFFFFFFFC):
+            raise EmuError("call: the core has no stack yet; call reset() first, or pass sp")
+        words = [to_word(arg) for arg in args]
+        before, flags, context = R[:], self.flags[:], {name: getattr(self, name) for name in CONTEXT}
+        R[13] = (R[13] if sp is None else sp) - 4 * len(words[4:]) & 0xFFFFFFF8
+        R[:len(words[:4])] = words[:4]
+        R[14], R[15], self.thumb, self.sleeping, self.attn = CALL_RETURN | 1, func & 0xFFFFFFFE, 1, False, True
+        try:
+            for i, word in enumerate(words[4:]):
+                self._raw[5](R[13] + 4 * i, word)
+            end = self.machine._advance([self], max_steps, CALL_RETURN)
+            if end != 'until':
+                why = {'max_steps': f"{max_steps} steps are used up",
+                       'idle': "the core is halted, or asleep with nothing to wake it"}
+                raise EmuError(f"call of {func:#010x} did not return: "
+                               f"{why.get(end, f'the machine was stopped ({end})')}", self)
+        except BaseException as error:
+            R[:], self.flags[:] = before, flags
+            vars(self).update(context)
+            self.pending &= ~(1 << HARDFAULT)     # one that the function has left behind
+            self.attn = True
+            if isinstance(error, Fault):
+                raise EmuError(f"call: {error} (stack arguments)", self) from None
+            raise
+        if context['_psp_active']:                # the function may have changed CONTROL.SPSEL
+            self.psp = before[13]
+        else:
+            self.msp = before[13]
+        R[14:] = before[14:]
+        return R[0]
+
+    # ---- diagnostics ----------------------------------------------------------------------------------------
+
+    def report(self, reason):
+        """Multi-line description of the core for EmuError."""
+        R, where = self._regs, self.machine.symbolize
+        lines = [f"kwemu: core {self.index}: {reason}"]
+        for row in range(0, 16, 4):
+            lines.append("  " + "  ".join(f"{REG[i]:<3} = {R[i]:08x}" for i in range(row, row + 4)))
+        flags = ''.join(c if on else c.lower() for c, on in zip("NZCV", self.flags))
+        lines.append(f"  xpsr = {self.xpsr:08x} [{flags}] {exc_name(self.ipsr)}   primask = {self._primask}   "
+                     f"control = {self._control}   msp = {self.msp:08x}   psp = {self.psp:08x}")
+        lines.append(f"  steps = {self.steps}   cycles = {self.cycles}   pending = {self.pending:#x}   "
+                     f"active = {self._active_names()}   sleeping = {self.sleeping}")
+        for step, fault, pc, mode in self._faults:            # oldest first
+            lines.append(f"  fault in step {step} ({mode}): {fault}; pc = {pc:08x} {where(pc) or ''}".rstrip())
+        for name, value in (("pc", R[15]), ("lr", R[14] & ~1)):
+            if where(value):
+                lines.append(f"  {name} is in {where(value)}")
+        for cpu in self.machine.cores:
+            if cpu is not self:
+                state = "halted" if cpu.halted else f"asleep ({cpu.sleeping})" if cpu.sleeping else "running"
+                lines.append(f"  core {cpu.index}: pc = {cpu.pc:08x} ({where(cpu.pc)}), {exc_name(cpu.ipsr)}, {state}")
+        lines.append("  last executed instructions, oldest first:")
+        for pc in self._hist:
+            op = self._code.get(pc)
+            lines.append(f"    {pc:08x}  {op.text if op else '?':<28} {where(pc) or ''}".rstrip())
+        return "\n".join(lines)

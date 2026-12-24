@@ -1,0 +1,60 @@
+/* Devicetree tests: a small tree that uses every part of the notation. test_kwdtgen.py changes one place at a time. */
+/dts-v1/;
+/ {
+    model = "small tree";
+    #address-cells = <1>;
+    kw,chip-id = <0x4B7E>;
+    kw,rom-version = <7>;
+    kw,cpu-accept = <(1 << 1 | 4)>;
+    kw,board-id = <0x12>;
+    chosen {
+        kw,rom = &rom;
+        kw,code-ram = &code_ram;
+        kw,data-ram = &data_ram;
+        kw,boot-media = <3 1>;
+        kw,boot-mmc = &emmc0;
+        kw,boot-flash = &nor0;
+        kw,recovery-uart = &uart0;
+    };
+    rom: rom@0 { reg = <0 (16 * 1024)>; };
+    code_ram: memory@10000000 { device_type = "memory"; reg = <0x10000000 (128 * 1024)>; };
+    data_ram: memory@20000000 { reg = <0x20000000 0x8000>; };
+    cpus: cpus {
+        kw,vector-relay;
+        kw,reset-hz = <8000000>;
+        kw,poll-cycles = <9>;
+        kw,loop-cycles = <14>;
+        cpu0: cpu@0 { compatible = "arm,cortex-m0"; reg = <0>; };
+        cpu1: cpu@1 { compatible = "arm,cortex-m0"; reg = <1>; };
+        cpu2: cpu@2 { compatible = "arm,cortex-m0"; reg = <2>; };
+    };
+    soc: soc {
+        ranges;
+        emmc0: mmc@40010000 {
+            compatible = "snps,dw-mshc";
+            reg = <0x40010000 0x1000>;
+            kw,fifo-offset = <0x100>;
+            kw,div-id = <10>;
+            kw,div-xfer = <0>;
+            kw,erratum-reset-twice;
+            status = "disabled";
+        };
+        emmc1: mmc@40018000 {
+            compatible = "snps,dwcmshc-sdhci";
+            reg = <0x40018000 0x1000>;
+            kw,div-id = <11>;
+            status = "disabled";
+        };
+        spi0: spi@40020000 {
+            compatible = "kw,placeholder-spi";
+            reg = <0x40020000 0x1000>;
+            nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; };
+        };
+        uart0: serial@40030000 { compatible = "kw,placeholder-uart"; reg = <0x40030000 0x1000>; kw,divider = <69>; };
+        uart1: serial@40038000 { compatible = "other,uart"; interrupts-are = "not looked at"; status = "disabled"; };
+        sys: syscon@40060000 { compatible = "kw,placeholder-sys"; reg = <0x40060000 0x1000>; };
+    };
+};
+&emmc0 { status = "okay"; kw,fifo-offset = <0x200>; };
+/delete-node/ &cpu2;
+&cpus { /delete-property/ kw,loop-cycles; kw,loop-cycles = <(30 / 2 - 1)>; };

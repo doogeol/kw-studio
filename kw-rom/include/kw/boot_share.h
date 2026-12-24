@@ -1,0 +1,55 @@
+/* kw-rom: this project's own copy of what the boot contract fixes: numbers, codes, and the structures in RAM and on the media.
+ *
+ * "contract n.m" in the comments of this project = clause n.m of the written boot contract, version 1.0, the only thing the ROM
+ * shares with the BL1 and the firmware. A ROM is frozen at tape-out, so none of these numbers can change for the chips that
+ * carry it. */
+#ifndef KW_BOOT_SHARE_H
+#define KW_BOOT_SHARE_H
+#include <stddef.h>
+#include <stdint.h>
+#include <devicetree_facts.h>
+#include <kw/reg.h>
+
+#define KW_IMG_MAGIC     0x474D494Bu
+#define KW_IMG_TYPE_BL1  1u
+#define KW_IMG_TYPE_FW   2u
+#define KW_SLOT_BL1      0x10000u
+#define KW_SLOT_FW       0x70000u
+#define KW_K_CONFIRM     0x4B4F4B4Fu
+#define KW_REQ_MAGIC     0x3151524Bu
+#define KW_REQ_RECOVERY  0x10u
+#define KW_REQ_ROUNDS    10u            /* rounds on the stream alone after a recovery request (contract 5.3) */
+#define KW_INFO_F_REQ    0x01u
+#define KW_INFO_F_RECOVERY 0x02u
+#define KW_INFO_F_WDT    0x04u
+enum { KW_RJ_NONE, KW_RJ_BOOTED, KW_RJ_USABLE, KW_RJ_READ_HDR = 0x10, KW_RJ_MAGIC, KW_RJ_HDR_VERSION, KW_RJ_HDR_CRC,
+       KW_RJ_TYPE, KW_RJ_FLAGS, KW_RJ_CPU, KW_RJ_IDENT, KW_RJ_RANGE, KW_RJ_MIN_ROM, KW_RJ_MIN_BL1, KW_RJ_ROLLBACK,
+       KW_RJ_READ_PAYLOAD = 0x20, KW_RJ_PAYLOAD_CRC, KW_RJ_SIGNATURE };
+enum { KW_MEDIUM_EMMC_BOOT = 1, KW_MEDIUM_EMMC_USER, KW_MEDIUM_NOR, KW_MEDIUM_STREAM };
+
+struct kw_img_id { uint16_t chip, board; };
+struct kw_img_hdr {
+    uint32_t magic;
+    uint8_t  hdr_version, type, cpu, n_ids;
+    uint16_t flags_opt, flags_req;
+    uint32_t payload_size, load_addr, entry, version, rollback, min_bl1;
+    uint16_t min_rom, sig_size;
+    uint32_t stamp, payload_crc;
+    struct kw_img_id ids[8];
+    uint32_t reserved[11];
+    uint32_t hdr_crc;
+};
+_Static_assert(sizeof(struct kw_img_hdr) == 128 && offsetof(struct kw_img_hdr, hdr_crc) == 124, "image header");
+
+struct kw_share {
+    volatile uint32_t vectors;
+    uint32_t version, rom;
+    uint8_t  medium, reset, cores, flags;
+    uint8_t  bl1_slot, bl1_how, fw_slot, fw_how;
+    uint8_t  reject[4];
+    uint32_t bl1_version, clk_hz, crc;
+    uint32_t req_magic, req_cmd, req_check;
+};
+_Static_assert(sizeof(struct kw_share) == 48 && offsetof(struct kw_share, crc) == 32, "share block");
+#define SHARE ((struct kw_share *)ram_ptr(KW_DT_DATA_RAM_BASE))
+#endif

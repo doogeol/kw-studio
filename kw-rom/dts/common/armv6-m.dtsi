@@ -1,0 +1,3 @@
+/* CPU without a vector base register (Cortex-M0): the vector table at the start of the ROM serves every image, so the start
+ * code hands each exception on to the table of the running image (contract 5.5). */
+/ { cpus { kw,vector-relay; }; };

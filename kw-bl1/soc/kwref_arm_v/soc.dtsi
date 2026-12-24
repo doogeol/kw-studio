@@ -1,0 +1,14 @@
+/* PLACEHOLDER test chip "kwref_arm_v": kwref_arm with a vector base register (VTOR) and a PLL target. A Cortex-M0 has no
+ * VTOR; the chip stands for the CPUs that have one. Their entry and jump are the same ARMv6-M instructions, but the simulator
+ * in scripts/kwemu cannot run the rest of a BL1 built for them. Never a real part (chip ids 0x4B70..0x4B7F, contract 9.2). */
+#include <kwref_arm/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B70>;
+    chosen { kw,clock = &clkc; };
+};
+&cpus { /delete-property/ kw,vector-relay; };
+&clkc {
+    kw,pll-hz = <8000000>;                      /* the clock set-up runs; the speed stays that of the reset */
+    status = "okay";
+};

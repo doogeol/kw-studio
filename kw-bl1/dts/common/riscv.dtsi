@@ -1,0 +1,5 @@
+/* RV32: exceptions go through mtvec, so BL1 needs no relay word. A chip derived from one without a vector base register
+ * deletes kw,vector-relay of its base. */
+/ {
+    cpus: cpus { };
+};

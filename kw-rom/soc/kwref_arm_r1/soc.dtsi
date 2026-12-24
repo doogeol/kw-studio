@@ -1,0 +1,6 @@
+/* SoC "kwref_arm_r1", PLACEHOLDER silicon revision of kwref_arm with one (invented) erratum. A revision keeps the chip id:
+ * images run on it unchanged. It has a mask of its own and therefore a ROM version of its own. */
+#include <kwref_arm/soc.dtsi>
+
+/ { kw,rom-version = <2>; };            /* one register across all chips: contract 9.2 */
+&emmc0 { kw,erratum-reset-twice; };

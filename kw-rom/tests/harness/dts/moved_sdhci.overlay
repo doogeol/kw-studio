@@ -1,0 +1,12 @@
+/* Host tests: moved.overlay for the other eMMC host: another address, power byte, dividers and supply ramp. */
+/delete-node/ &emmc0;
+&soc {
+    emmc0: mmc@50030000 {
+        compatible = "snps,dwcmshc-sdhci";
+        reg = <0x50030000 0x1000>;
+        kw,power-byte = <0x1F>;         /* 3.3 V on; bit 4 is a second supply, which means nothing to the model */
+        kw,div-id = <12>;
+        kw,div-xfer = <2>;
+        kw,power-ms = <40>;
+    };
+};

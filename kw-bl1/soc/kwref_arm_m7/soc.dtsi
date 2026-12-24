@@ -1,0 +1,15 @@
+/* PLACEHOLDER test chip "kwref_arm_m7": the memory map of kwref_arm with a Cortex-M7 (FPv5-DP). It exists to build and check BL1
+ * for this CPU and is never a real part (chip ids 0x4B70..0x4B7F, contract 9.2). */
+#include <kwref_arm/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B77>;
+    kw,cpu-accept = <0x000001C0>;               /* kinds 6, 7, 8: without FPU, FPv5-SP, FPv5-DP */
+};
+&cpus {
+    /delete-property/ kw,vector-relay;          /* the CPU has a vector base register */
+    kw,cpu-kind = <0x06>;                       /* BL1 does not use the FPU and leaves it off */
+    kw,poll-cycles = <3>;                       /* estimate, low on purpose: a bound may only get longer */
+    kw,loop-cycles = <4>;
+};
+&cpu0 { compatible = "arm,cortex-m7"; };

@@ -1,0 +1,8 @@
+/* PLACEHOLDER derived board "ref_m0_rec": the recovery BL1 of ref_m0. It asks for a firmware on its own UART when storage
+ * has none. Sent through the stream of the ROM, it brings in a firmware that the ROM itself refuses (min_bl1 of 1 or more). */
+#include <ref_m0/board.dts>
+
+/ {
+    chosen { kw,recovery-uart = &uart0; };
+};
+&uart0 { status = "okay"; };

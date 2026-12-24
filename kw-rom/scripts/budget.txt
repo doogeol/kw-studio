@@ -1,0 +1,21 @@
+# kw-rom: how many bytes of ROM each part may use. scripts/check_size.py fails the build over any line.
+#
+# The numbers are for a Cortex-M0, the CPU with the largest code of the Cortex-M family. The lines of the SPI controller,
+# the UART and the hooks are reserves: those files are placeholders until the real hardware is known.
+# There is no line for a class without a driver, the watchdog: the first one brings its own (doc/drivers.md).
+# One part per line: bytes, name, then the patterns of what belongs to it: "[.section]" = an output section of rom.ld,
+# anything else = the end of the path of a source file. A code or data byte that no line claims is an error.
+192   vectors          [.vectors]
+256   start            arch/arm/kw_arm_start.S arch/riscv/kw_rv_start.S
+512   main             subsys/boot/rom_main.c
+1024  image            subsys/boot/rom_image.c
+256   library          lib/utils/kw_crc.c lib/utils/kw_delay.c lib/libc/string.c
+320   medium-layer     subsys/boot/rom_medium.c
+640   emmc-device      drivers/mmc/mmc_core.c
+896   emmc-host        drivers/mmc/dw_mshc.c drivers/mmc/dwcmshc.c
+320   spi-nor          drivers/flash/spi_nor.c
+512   spi-controller   drivers/spi/xspi.c
+512   uart             drivers/serial/xuart.c
+192   stream           subsys/stream/stream.c
+128   devicetree       gen/devicetree_generated.c
+1024  hooks            soc/*/*.c boards/*/*.c

@@ -1,0 +1,59 @@
+/* SoC "kwref_arm", PLACEHOLDER reference chip: two Cortex-M0, eMMC host DW MSHC. No real part exists yet: every address,
+ * clock and divider below is invented and must be replaced by the numbers of the real chip.
+ *
+ * Every device is "disabled" here: a board enables what it uses. A derived SoC includes this file and states what differs.
+ * dts/bindings/ says which properties a device takes. */
+#include <armv6-m.dtsi>
+
+/ {
+    kw,chip-id = <0x4B01>;
+    kw,rom-version = <1>;               /* counted in one register across all chips: contract 9.2 */
+    kw,cpu-accept = <0x00000002>;       /* bit n: images of CPU kind n run here (1 = Cortex-M0): contract 9.1 */
+
+    /* Memory map (contract 9.3). The ROM may load to all of code RAM; it uses the last 4 KiB of data RAM itself. */
+    chosen {
+        kw,rom = &rom;
+        kw,code-ram = &code_ram;
+        kw,data-ram = &data_ram;
+    };
+    rom: rom@0 { reg = <0x00000000 0x4000>; };
+    code_ram: memory@10000000 { reg = <0x10000000 0x20000>; };
+    data_ram: memory@20000000 { reg = <0x20000000 0x10000>; };
+
+    /* Time. The two cycle counts turn milliseconds into polls and loop turns. Both are the FEWEST cycles one turn can take
+     * on this CPU with this memory: a number that is too small only makes the waits longer, one that is too large makes
+     * them too short. Measured for a Cortex-M0 without wait states; tests/emu/test_time.py measures every wait again. */
+    cpus: cpus {
+        kw,reset-hz = <8000000>;
+        kw,poll-cycles = <9>;           /* one turn of the fastest poll loop of this ROM */
+        kw,loop-cycles = <14>;          /* one turn of the loop in kw_delay_ms() */
+        kw,coreid-reg = <0x40000000>;   /* read by the invented macro of kw_soc_asm.inc only */
+        cpu0: cpu@0 { compatible = "arm,cortex-m0"; reg = <0>; };
+        cpu1: cpu@1 { compatible = "arm,cortex-m0"; reg = <1>; };
+    };
+
+    soc: soc {
+        /* The dividers are in the encoding of the host IP: both hosts divide by 2 x n, 0 = not at all. */
+        emmc0: mmc@40010000 {
+            compatible = "snps,dw-mshc";
+            reg = <0x40010000 0x1000>;
+            kw,fifo-offset = <0x200>;   /* 0x100 before version 2.40a of the IP */
+            kw,div-id = <10>;           /* 400 kHz, the most a device takes until CMD7 */
+            kw,div-xfer = <0>;          /* 8 MHz; at most 20 MHz */
+            kw,power-ms = <36>;         /* "supply on" to the first command: ramp of up to 35 ms + 1. 1 where the supply
+                                         * is up before the SoC leaves reset */
+            status = "disabled";
+        };
+        spi0: spi@40020000 {
+            compatible = "kw,placeholder-spi";
+            reg = <0x40020000 0x1000>;
+            status = "disabled";
+        };
+        uart0: serial@40030000 {
+            compatible = "kw,placeholder-uart";
+            reg = <0x40030000 0x1000>;
+            kw,divider = <69>;          /* 115200 baud, 8N1 */
+            status = "disabled";
+        };
+    };
+};

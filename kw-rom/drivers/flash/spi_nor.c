@@ -1,0 +1,58 @@
+/* kw-rom: SPI NOR on a controller of class "spi", read only: 0xAB wake, 0x66/0x99 reset, 0x05 status, 0x03 read with 3 address
+ * bytes. A controller that does not finish a byte counts as "no chip" at once: with 10 ms for every byte of a block the other
+ * media and the recovery stream would have to wait for most of a minute in every round. And the chip lacks a byte that was not
+ * finished: it would take the next one, an address, for a command. */
+#include <kw/rom.h>
+#include <kw/drivers/flash.h>
+#include <kw/drivers/spi.h>
+
+static void op(const struct kw_device *bus, uint32_t code)
+{
+    kw_spi_cs(bus, 1);
+    kw_spi_xfer(bus, code);
+    kw_spi_cs(bus, 0);
+}
+
+static int spi_nor_init(const struct kw_device *dev)
+{
+    const struct spi_nor_cfg *c = dev->cfg;
+    uint32_t n, st;
+
+    kw_spi_init(c->bus);
+    op(c->bus, 0xAB);                                   /* out of deep power-down, should a firmware have left it there */
+    kw_delay_ms(1);
+    op(c->bus, 0x66);
+    op(c->bus, 0x99);
+    for (n = 500; n; n--) {                             /* an erase cut by the reset may still run */
+        kw_delay_ms(1);
+        kw_spi_cs(c->bus, 1);
+        st = kw_spi_xfer(c->bus, 0x05);
+        if (st != KW_SPI_TIMEOUT)
+            st = kw_spi_xfer(c->bus, 0xFF);
+        kw_spi_cs(c->bus, 0);
+        if (st == KW_SPI_TIMEOUT)
+            break;
+        if (!(st & 1u))
+            return 0;
+    }
+    return -1;                                          /* no controller, no chip (0xFF) or busy for ever */
+}
+
+static int spi_nor_read(const struct kw_device *dev, uint32_t off, uint8_t *dst, uint32_t len)
+{
+    const struct spi_nor_cfg *c = dev->cfg;
+    uint32_t in, n;
+
+    kw_spi_cs(c->bus, 1);
+    in = kw_spi_xfer(c->bus, 0x03);                     /* three bytes of the address follow */
+    for (n = 3; n && in != KW_SPI_TIMEOUT; n--, off <<= 8)
+        in = kw_spi_xfer(c->bus, off >> 16);
+    for (; len && in != KW_SPI_TIMEOUT; len--) {
+        in = kw_spi_xfer(c->bus, 0xFF);
+        *dst++ = (uint8_t)in;
+    }
+    kw_spi_cs(c->bus, 0);
+    return in == KW_SPI_TIMEOUT ? -1 : 0;
+}
+
+const struct kw_flash_ops spi_nor_api = { .init = spi_nor_init, .read = spi_nor_read };

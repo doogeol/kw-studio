@@ -1,0 +1,54 @@
+/* kw-bl1, class mmc: an eMMC host controller, and the eMMC device behind it (drivers/mmc/mmc_core.c), which is the only user of
+ * the host functions. One data line, single blocks, polling. Results: 0 = done, -1 = failed. */
+#ifndef KW_DRIVERS_MMC_H
+#define KW_DRIVERS_MMC_H
+#include <kw/device.h>
+
+/* The commands BL1 sends: indices of kw_mmc_ops.word. CMD0_INIT is CMD0 behind the 74 clocks of the identification. */
+enum { KW_MMC_CMD0_INIT, KW_MMC_CMD0, KW_MMC_CMD1, KW_MMC_CMD2, KW_MMC_CMD3, KW_MMC_CMD6, KW_MMC_CMD7, KW_MMC_CMD13,
+       KW_MMC_CMD17, KW_MMC_CMD23, KW_MMC_CMD24, KW_MMC_CMD25, KW_MMC_NCMD };
+
+struct kw_mmc_ops {
+    int (*init)(const struct kw_device *dev);                           /* controller from reset; never waits for DAT0 */
+    int (*set_clock)(const struct kw_device *dev, uint32_t div);        /* div in the encoding of the IP */
+    int (*cmd)(const struct kw_device *dev, uint32_t word, uint32_t arg, uint32_t *resp);
+    int (*read512)(const struct kw_device *dev, uint8_t *dst);          /* data phase of CMD17 */
+    int (*write512)(const struct kw_device *dev, const uint8_t *src);   /* data phase of CMD24, CMD25 with the programming */
+    uint32_t word[KW_MMC_NCMD];                                         /* the host's own command word of each command */
+};
+
+KW_INLINE int kw_mmc_host_init(const struct kw_device *dev)
+{
+    return KW_API(dev, struct kw_mmc_ops)->init(dev);
+}
+
+KW_INLINE int kw_mmc_host_clock(const struct kw_device *dev, uint32_t div)
+{
+    return KW_API(dev, struct kw_mmc_ops)->set_clock(dev, div);
+}
+
+KW_INLINE int kw_mmc_host_cmd(const struct kw_device *dev, uint32_t i, uint32_t arg, uint32_t *resp)
+{
+    const struct kw_mmc_ops *o = KW_API(dev, struct kw_mmc_ops);
+
+    return o->cmd(dev, o->word[i], arg, resp);
+}
+
+KW_INLINE int kw_mmc_host_read512(const struct kw_device *dev, uint8_t *dst)
+{
+    return KW_API(dev, struct kw_mmc_ops)->read512(dev, dst);
+}
+
+KW_INLINE int kw_mmc_host_write512(const struct kw_device *dev, const uint8_t *src)
+{
+    return KW_API(dev, struct kw_mmc_ops)->write512(dev, src);
+}
+
+/* The eMMC device. area = 0 user area, 1 or 2 boot area; selected when it changes (CMD6 + CMD13). */
+int  kw_mmc_init(const struct kw_device *dev);      /* host reset, CMD0, CMD1 (about 1 s at most), CMD2, CMD3, CMD7, transfer clock */
+int  kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_t *dst);   /* one block; retried once from reset */
+/* One block: CMD23 (reliable) + CMD25, or CMD24; then CMD13. Never repeated; after an error the device is
+ * started again from reset, because a refused block can leave it in the receive state. */
+int  kw_mmc_write(const struct kw_device *dev, uint32_t area, uint32_t lba, const uint8_t *src);
+void kw_mmc_done(const struct kw_device *dev);      /* CMD0: the device is idle */
+#endif

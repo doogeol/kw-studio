@@ -1,0 +1,14 @@
+{
+  "mmc": {
+    "ops": "struct kw_mmc_ops", "header": "kw/drivers/mmc.h", "sources": ["drivers/mmc/mmc_core.c"],
+    "cfg": [
+      {"name": "div_id", "type": "u8", "prop": "kw,div-id"},
+      {"name": "div_xfer", "type": "u8", "prop": "kw,div-xfer"},
+      {"name": "power_ms", "type": "u8", "prop": "kw,power-ms", "default": 1, "min": 1}
+    ]
+  },
+  "spi": {"ops": "struct kw_spi_ops", "header": "kw/drivers/spi.h", "sources": [], "cfg": []},
+  "flash": {"ops": "struct kw_flash_ops", "header": "kw/drivers/flash.h", "sources": [], "cfg": []},
+  "serial": {"ops": "struct kw_uart_ops", "header": "kw/drivers/serial.h", "sources": [], "cfg": []},
+  "watchdog": {"ops": "struct kw_wdt_ops", "header": "kw/drivers/watchdog.h", "sources": [], "cfg": []}
+}

@@ -1,0 +1,9 @@
+{
+  "compatible": "jedec,spi-nor",
+  "driver": "spi_nor",
+  "class": "flash",
+  "source": "drivers/flash/spi_nor.c",
+  "cfg": [
+    {"name": "bus", "type": "dev", "parent": true, "class": "spi"}
+  ]
+}

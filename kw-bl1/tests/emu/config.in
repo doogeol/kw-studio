@@ -1,0 +1,59 @@
+/* The numbers of this build for the emulator tests, expanded by the compiler's preprocessor with the include path and the
+ * options of BL1, so the tests never hold a second copy. Only lines that begin with "@" count: "@name expression". A fact that
+ * a board may lack is 0 then. */
+#include <devicetree_facts.h>
+#include <kw/kw_config.h>
+#include <kw/layout.h>
+#include <kw_board.h>
+#ifndef board_medium
+#define board_medium() (KW_DT_BOOT_MEDIA & 0xFF)
+#endif
+#ifndef KW_DT_HAS_DW_MSHC
+#define KW_DT_HAS_DW_MSHC 0
+#endif
+#ifndef KW_DT_EMMC0_BASE
+#define KW_DT_EMMC0_BASE 0
+#endif
+#ifndef KW_DT_EMMC0_FIFO
+#define KW_DT_EMMC0_FIFO 0
+#endif
+#ifndef KW_DT_SPI0_BASE
+#define KW_DT_SPI0_BASE 0
+#endif
+#ifndef KW_DT_UART0_BASE
+#define KW_DT_UART0_BASE 0
+#endif
+#ifndef KW_DT_UART0_DIV
+#define KW_DT_UART0_DIV 0
+#endif
+#ifndef KW_DT_CLKC_BASE
+#define KW_DT_CLKC_BASE 0
+#endif
+#ifndef KW_DT_CLKC_PLL_HZ
+#define KW_DT_CLKC_PLL_HZ 0
+#endif
+@chip KW_DT_CHIP_ID
+@board KW_DT_BOARD_ID
+@cpu KW_DT_CPU_KIND
+@code_base KW_DT_CODE_RAM_BASE
+@code_size KW_DT_CODE_RAM_SIZE
+@data_base KW_DT_DATA_RAM_BASE
+@data_size KW_DT_DATA_RAM_SIZE
+@bl1_base KW_BL1_BASE
+@clock_hz KW_DT_CLOCK_HZ
+@dw_mshc KW_DT_HAS_DW_MSHC
+@emmc_base KW_DT_EMMC0_BASE
+@emmc_fifo KW_DT_EMMC0_FIFO
+@spi_base KW_DT_SPI0_BASE
+@uart_base KW_DT_UART0_BASE
+@uart_div KW_DT_UART0_DIV
+@clk_base KW_DT_CLKC_BASE
+@pll_hz KW_DT_CLKC_PLL_HZ
+@vector_relay KW_DT_VECTOR_RELAY
+@version KW_CFG_BL1_VERSION
+@emmc KW_DT_BOOT_EMMC
+@nor KW_DT_BOOT_NOR
+@stream KW_DT_BOOT_STREAM
+@trials KW_CFG_BL1_TRIALS
+@rounds KW_CFG_BL1_ROUNDS
+@board_medium board_medium()

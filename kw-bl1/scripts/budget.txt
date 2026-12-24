@@ -1,0 +1,17 @@
+# Bytes each part of BL1 may take in the image, checked against the linker map by scripts/check_size.py.
+# part, budget, then the sources of the part (shell patterns on the path inside the project). Every object of the
+# image belongs to exactly one part: a new source file needs a line here. The gate for the sum is KW_SIZE_BUDGET.
+entry        192  arch/arm/kw_arm_start.S arch/riscv/kw_rv_start.S
+main         448  subsys/boot/bl1_main.c
+image       1152  subsys/boot/bl1_image.c
+library      256  lib/utils/kw_crc.c lib/utils/kw_delay.c lib/libc/string.c
+medium       448  subsys/boot/bl1_medium.c
+emmc-device  768  drivers/mmc/mmc_core.c
+emmc-host   1024  drivers/mmc/dw_mshc.c drivers/mmc/dwcmshc.c
+nor          448  drivers/flash/spi_nor.c
+spi          512  drivers/spi/*.c
+uart         512  drivers/serial/*.c
+clock        256  drivers/clock/clkc.c
+devicetree   128  gen/devicetree_generated.c
+stream       192  subsys/stream/stream.c
+hooks       1536  soc/*/*.c boards/*/*.c

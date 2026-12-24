@@ -1,0 +1,14 @@
+/* SoC "kwref_arm_m7", PLACEHOLDER test chip, never a real part: kwref_arm_m3 with a Cortex-M7. */
+#include <kwref_arm_m3/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B77>;
+    kw,rom-version = <0x7F77>;
+    kw,cpu-accept = <0x000001C0>;       /* CPU kinds 6, 7, 8: Cortex-M7 without FPU, FPv5-SP, FPv5-DP */
+};
+&cpus {
+    kw,poll-cycles = <3>;               /* this CPU can finish two instructions per cycle: again low guesses, not measured */
+    kw,loop-cycles = <4>;
+};
+&cpu0 { compatible = "arm,cortex-m7"; };
+&cpu1 { compatible = "arm,cortex-m7"; };

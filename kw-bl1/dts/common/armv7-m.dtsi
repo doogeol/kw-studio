@@ -1,0 +1,5 @@
+/* Cortex-M3, M4 and M7: the CPU has a vector base register, so BL1 needs no relay word. A chip derived from one without the
+ * register deletes kw,vector-relay of its base. */
+/ {
+    cpus: cpus { };
+};

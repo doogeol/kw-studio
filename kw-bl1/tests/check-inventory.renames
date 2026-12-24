@@ -1,0 +1,28 @@
+# New names of the cases in check-inventory.tsv: kind, old, new (tests/tools/test_inventory.py explains the columns).
+ctest	host host.host_kwb1	host host.host_ref_m0
+ctest	host host.host_kwb1n	host host.host_ref_m0_s_n
+unittest	tests/tools/test_checks.py Chain.test_drivers	tests/tools/test_kwdtgen.py Notation.test_another_driver
+ctest	target sim.m0sim	target sim.kwemu
+unittest	tests/m0sim/test_m0sim.py	tests/emu/test_kwemu.py
+unittest	tests/sim/test_start.py	tests/emu/test_start.py
+unittest	tests/sim/test_waits.py	tests/emu/test_waits.py
+case	host_kwb1/T1	host_ref_m0/T1
+case	host_kwb1/T2	host_ref_m0/T2
+case	host_kwb1/T3	host_ref_m0/T3
+case	host_kwb1/T4	host_ref_m0/T4
+case	host_kwb1/T5	host_ref_m0/T5
+case	host_kwb1/T6	host_ref_m0/T6
+case	host_kwb1/T8	host_ref_m0/T8
+case	host_kwb1/T10	host_ref_m0/T10
+case	host_kwb1/T11	host_ref_m0/T11
+case	host_kwb1/T13	host_ref_m0/T13
+case	host_kwb1n/T1	host_ref_m0_s_n/T1
+case	host_kwb1n/T2	host_ref_m0_s_n/T2
+case	host_kwb1n/T3	host_ref_m0_s_n/T3
+case	host_kwb1n/T4	host_ref_m0_s_n/T4
+case	host_kwb1n/T5	host_ref_m0_s_n/T5
+case	host_kwb1n/T6	host_ref_m0_s_n/T6
+case	host_kwb1n/T8	host_ref_m0_s_n/T8
+case	host_kwb1n/T10	host_ref_m0_s_n/T10
+case	host_kwb1n/T11	host_ref_m0_s_n/T11
+case	host_kwb1n/T13	host_ref_m0_s_n/T13

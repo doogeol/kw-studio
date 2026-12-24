@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""kw-rom: tests of the programs that people start: tools/send_image.py, check_alone.py and runner.py. Python only.
+"""kw-rom: tests of the programs that people start: scripts/send_image.py, check_alone.py and runner.py, and what can be said
+about the RISC-V draft without its compiler. Python and CMake only.
 
 usage: test_programs.py"""
 import os
 import pty
+import re
 import select
 import shutil
 import subprocess
@@ -15,7 +17,7 @@ import tty
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-sys.path.insert(0, os.path.join(ROOT, 'tools'))
+sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 import check_alone      # noqa: E402
 import runner           # noqa: E402
 import send_image       # noqa: E402
@@ -107,7 +109,7 @@ class SerialPort(unittest.TestCase):
         with tempfile.NamedTemporaryFile() as file:
             file.write(bytes(700))
             file.flush()
-            program = subprocess.Popen([sys.executable, '-B', os.path.join(ROOT, 'tools', 'send_image.py'), os.ttyname(port),
+            program = subprocess.Popen([sys.executable, '-B', os.path.join(ROOT, 'scripts', 'send_image.py'), os.ttyname(port),
                                         file.name, '--timeout', '20'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
                 blocks = 0
@@ -139,16 +141,16 @@ class Alone(unittest.TestCase):
     def test_planted(self):
         """Every kind of violation is found, and what looks similar is not."""
         other = 'kw-' + 'rtos'                      # in two parts: this file is checked as well
-        bad = [('src/x.c', '#include "../' + '../other/x.h"', 'leaves'),
-               ('tools/x.py', "os.path.join(here, '..', '" + "..', 'x')", 'leaves'),
+        bad = [('lib/x.c', '#include "../' + '../other/x.h"', 'leaves'),
+               ('scripts/x.py', "os.path.join(here, '..', '" + "..', 'x')", 'leaves'),
                ('CMakeLists.txt', 'include(..' + '/common.cmake)', 'leaves'),
-               ('src/x.c', '/* see /' + 'Users/me/x.h */', 'absolute'),
+               ('lib/x.c', '/* see /' + 'Users/me/x.h */', 'absolute'),
                ('cmake/x.cmake', 'set(CC /' + 'opt/gcc/bin/gcc)', 'absolute'),
-               ('src/x.c', '/* as in %s */' % other, 'another project'),
-               ('docs/x.md', 'see %s/doc' % other, 'another project'),
+               ('lib/x.c', '/* as in %s */' % other, 'another project'),
+               ('doc/x.md', 'see %s/doc' % other, 'another project'),
                ('cmake/x.cmake', 'set(P $EN' + 'V{TOOLS})', 'environment')]
-        good = [('src/x.c', '#include "../chips/a.h"'), ('docs/x.md', 'it shares nothing with %s.' % other),
-                ('tools/x.py', "os.path.join(here, '..', 'x')"), ('src/x.c', 'a = b/home/c;')]
+        good = [('lib/x.c', '#include "../soc/a.h"'), ('doc/x.md', 'it shares nothing with %s.' % other),
+                ('scripts/x.py', "os.path.join(here, '..', 'x')"), ('lib/x.c', 'a = b/home/c;')]
         for path, line, *text in bad + good:
             with tempfile.TemporaryDirectory() as tmp:
                 os.makedirs(os.path.join(tmp, os.path.dirname(path)), exist_ok=True)
@@ -165,6 +167,33 @@ class Alone(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             os.symlink(os.path.dirname(tmp), os.path.join(tmp, 'out'))
             self.assertIn('symbolic link', check_alone.check_file(tmp, 'out')[0])
+
+
+class RiscvDraft(unittest.TestCase):
+    """The text of the draft: no RISC-V compiler is at hand. These cases replace neither assembling nor running it."""
+
+    def test_trap_has_a_stack(self):
+        """A trap may come before the reset code has set sp, and on a hart that never sets it: the way from every entry of
+        rom_trap to rom_fault(), which is C, sets it again."""
+        with open(os.path.join(ROOT, 'arch', 'riscv', 'kw_rv_start.S')) as f:
+            text = re.sub(r'/\*.*?\*/|#[^\n]*', '', f.read(), flags=re.S)
+        entry = re.search(r'rom_trap:\s*\.rept\s+32\s+j\s+(\w+)\s+\.endr', text)
+        self.assertTrue(entry, 'rom_trap is not 32 jumps')
+        self.assertRegex(text, r'\b%s:\s*li\s+sp,\s*KW_DT_DATA_RAM_BASE \+ KW_DT_DATA_RAM_SIZE\s+j\s+rom_fault\b' % entry[1])
+
+    def test_no_global_pointer(self):
+        """Nothing sets gp, so no code may be relative to it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            script = os.path.join(tmp, 'flags.cmake')
+            with open(script, 'w') as f:
+                f.write('cmake_minimum_required(VERSION 3.21)\ninclude("%s/cmake/toolchain/riscv.cmake")\nmessage(STATUS "flags: ${KW_CPU_FLAGS}")\n' % ROOT)
+            done = subprocess.run([os.environ.get('KW_CMAKE', 'cmake'), '-DKW_BOARD=ref_rv32', '-P', script], capture_output=True, text=True, timeout=600)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        flags = re.search(r'flags: (.*)', done.stdout)[1].split(';')
+        self.assertIn('-msmall-data-limit=0', flags)
+        self.assertIn('-mno-relax', flags)
+        with open(os.path.join(ROOT, 'CMakeLists.txt')) as f:
+            self.assertRegex(f.read(), r'KW_ARCH STREQUAL "riscv"\)\s+target_link_options\(rom PRIVATE -Wl,--no-relax\)')
 
 
 class Runner(unittest.TestCase):
@@ -191,11 +220,11 @@ class Runner(unittest.TestCase):
     def test_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.join(tmp, 'root')
-            for d in ('build', 'release', '.git', 'src/build', 'src/__pycache__'):
+            for d in ('build', 'release', '.git', 'lib/build', 'lib/__pycache__'):
                 os.makedirs(os.path.join(root, d))
             runner.copy_project(root, os.path.join(tmp, 'copy'))
-            self.assertEqual(sorted(os.listdir(os.path.join(tmp, 'copy'))), ['src'])
-            self.assertEqual(os.listdir(os.path.join(tmp, 'copy', 'src')), ['build'])
+            self.assertEqual(sorted(os.listdir(os.path.join(tmp, 'copy'))), ['lib'])
+            self.assertEqual(os.listdir(os.path.join(tmp, 'copy', 'lib')), ['build'])
 
 
 if __name__ == '__main__':

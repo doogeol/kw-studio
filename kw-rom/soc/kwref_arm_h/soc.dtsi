@@ -1,0 +1,13 @@
+/* SoC "kwref_arm_h", PLACEHOLDER test chip, never a real part: kwref_arm with the other eMMC host at the same address, so that
+ * both host drivers are built and tested on the smallest CPU. */
+#include <kwref_arm/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B71>;              /* 0x4B70..0x4B7F are kept for test chips: contract 9.2 */
+    kw,rom-version = <0x7F71>;          /* outside the register of real masks: a test chip gets none */
+};
+&emmc0 {
+    compatible = "snps,dwcmshc-sdhci";
+    /delete-property/ kw,fifo-offset;
+    kw,power-byte = <0x0F>;             /* 3.3 V on */
+};

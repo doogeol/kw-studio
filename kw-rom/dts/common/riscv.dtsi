@@ -1,0 +1,3 @@
+/* RISC-V with a writable mtvec: an image installs its own handler, so the ROM relays no trap: kw,vector-relay stays
+ * absent, and there is nothing to add to the tree. */
+/ { cpus { }; };

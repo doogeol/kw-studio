@@ -1,0 +1,10 @@
+{
+  "compatible": "snps,dwcmshc-sdhci",
+  "driver": "dwcmshc",
+  "class": "mmc",
+  "source": "drivers/mmc/dwcmshc.c",
+  "cfg": [
+    {"name": "base", "type": "u32", "reg": 0},
+    {"name": "pwr", "type": "u8", "prop": "kw,power-byte"}
+  ]
+}

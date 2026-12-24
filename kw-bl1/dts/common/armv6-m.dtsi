@@ -1,0 +1,7 @@
+/* Cortex-M0 and M0+ without a vector base register: exceptions reach BL1 through the relay word at the start of data RAM
+ * (contract 5.5). A chip of this architecture that has the register deletes the property. */
+/ {
+    cpus {
+        kw,vector-relay;
+    };
+};

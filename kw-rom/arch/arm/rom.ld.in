@@ -1,0 +1,31 @@
+/* kw-rom: linker script for Cortex-M. The C preprocessor makes rom.ld of it, with the numbers of the devicetree.
+ *
+ * ROM: vector table at the very start, code, read-only data, unused bytes (0xFF in rom.bin), end record in the last 16
+ * bytes; so rom.bin always has exactly the size of the ROM.
+ * RAM: only the loader data area, the last 4096 bytes of data RAM (contract 6): .bss at its start, the stack from its
+ * end down. The rest of data RAM belongs to the firmware and may hold data that survives a warm reset. */
+#include <devicetree_facts.h>
+#define LOADER_DATA 4096
+
+MEMORY
+{
+    ROM (rx) : ORIGIN = KW_DT_ROM_BASE, LENGTH = KW_DT_ROM_SIZE
+    RAM (rw) : ORIGIN = KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - LOADER_DATA, LENGTH = LOADER_DATA
+}
+ENTRY(rom_reset)
+SECTIONS
+{
+    .vectors KW_DT_ROM_BASE : { KEEP(*(.vectors)) } > ROM
+    .text : { *(.text*) } > ROM
+    .rodata : { *(.rodata*) } > ROM
+    .romend KW_DT_ROM_BASE + KW_DT_ROM_SIZE - 16 : { KEEP(*(.romend)) } > ROM
+    .data : { *(.data*) } > RAM AT > ROM
+    .bss (NOLOAD) : { . = ALIGN(4); __bss_start = .; *(.bss*) *(COMMON) . = ALIGN(4); __bss_end = .; } > RAM
+    /DISCARD/ : { *(.ARM.exidx*) *(.comment) }
+}
+ASSERT(KW_DT_DATA_RAM_SIZE >= LOADER_DATA + ((48 + 12 * (KW_DT_NUM_CPUS - 1) + 7) & ~7),
+    "data RAM is too small for the shared block (contract 5) and the loader data area")
+ASSERT(SIZEOF(.data) == 0, "the ROM must not have initialised data: nothing copies it")
+ASSERT(SIZEOF(.vectors) != 0, "the vector table is missing")
+ASSERT(SIZEOF(.romend) == 16, "the end record must be the last 16 bytes")
+ASSERT(SIZEOF(.bss) <= LOADER_DATA - 1024, "less than 1 KiB is left for the stack")

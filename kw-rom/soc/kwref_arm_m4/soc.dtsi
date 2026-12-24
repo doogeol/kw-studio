@@ -1,0 +1,15 @@
+/* SoC "kwref_arm_m4", PLACEHOLDER test chip, never a real part: kwref_arm_m3 with a Cortex-M4F and the DWC_mshc host. */
+#include <kwref_arm_m3/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B74>;
+    kw,rom-version = <0x7F74>;
+    kw,cpu-accept = <0x00000030>;       /* CPU kinds 4 and 5: Cortex-M4 without and with use of the FPU */
+};
+&cpu0 { compatible = "arm,cortex-m4"; };
+&cpu1 { compatible = "arm,cortex-m4"; };
+&emmc0 {
+    compatible = "snps,dwcmshc-sdhci";
+    /delete-property/ kw,fifo-offset;
+    kw,power-byte = <0x0F>;             /* 3.3 V on */
+};

@@ -1,0 +1,22 @@
+/* PLACEHOLDER derived chip "kwref_arm_s": kwref_arm with less RAM and a DWC_mshc eMMC host at another address. */
+#include <kwref_arm/soc.dtsi>
+
+/ {
+    kw,chip-id = <0x4B02>;
+};
+&code_ram { reg = <0x10000000 0x18000>; };
+&data_ram { reg = <0x20000000 0xC000>; };
+
+/* The host has moved, and a node is named after its address: it is written again. */
+/delete-node/ &emmc0;
+&soc {
+    emmc0: mmc@40018000 {
+        compatible = "snps,dwcmshc-sdhci";
+        reg = <0x40018000 0x1000>;
+        kw,power-byte = <0x0F>;                 /* value of the power control register */
+        kw,div-id = <10>;                       /* card clock at most 400 kHz: input clock / (2 * 10) */
+        kw,div-xfer = <0>;                      /* card clock at most 20 MHz: 0 = the input clock */
+        kw,power-ms = <1>;
+        status = "disabled";
+    };
+};

@@ -1,0 +1,11 @@
+/* Host tests: the board under test with eMMC alone: no SPI NOR, no recovery stream. */
+/ {
+    chosen {
+        kw,boot-media = <1>;
+        /delete-property/ kw,boot-flash;
+        /delete-property/ kw,recovery-uart;
+    };
+};
+&nor0 { status = "disabled"; };
+&spi0 { status = "disabled"; };
+&uart0 { status = "disabled"; };

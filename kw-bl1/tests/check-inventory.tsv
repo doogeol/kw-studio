@@ -1,0 +1,1853 @@
+# The test cases of kw-bl1: kind, place, name, how many. None of them may get lost; tests/tools/test_inventory.py explains
+# the columns and checks it. New cases need no line here; renamed ones a line in check-inventory.renames.
+ctest	host	tools.bl1img	1
+ctest	host	tools.checks	1
+ctest	host	tools.paths	1
+ctest	host	tools.static	1
+ctest	host	tools.variants	1
+ctest	host	tools.alone	1
+ctest	host	host.host_dw	1
+ctest	host	host.host_sdhci	1
+ctest	host	host.host_kwb1	1
+ctest	host	host.host_kwb1n	1
+ctest	target	tools.bl1img	1
+ctest	target	tools.checks	1
+ctest	target	tools.paths	1
+ctest	target	tools.static	1
+ctest	target	tools.build	1
+ctest	target	sim.m0sim	1
+ctest	target	sim.start	1
+ctest	target	sim.waits	1
+unittest	tests/m0sim/test_m0sim.py	Instructions.test_table	1
+unittest	tests/m0sim/test_m0sim.py	Instructions.test_every_condition	1
+unittest	tests/m0sim/test_m0sim.py	Instructions.test_undefined_and_unpredictable	1
+unittest	tests/m0sim/test_m0sim.py	Exceptions.test_hardfault_frame	1
+unittest	tests/m0sim/test_m0sim.py	Exceptions.test_causes	1
+unittest	tests/m0sim/test_m0sim.py	Exceptions.test_lockup	1
+unittest	tests/m0sim/test_m0sim.py	Exceptions.test_not_modelled	1
+unittest	tests/m0sim/test_m0sim.py	Exceptions.test_vector_base	1
+unittest	tests/m0sim/test_m0sim.py	Running.test_reset_request_needs_the_key	1
+unittest	tests/m0sim/test_m0sim.py	Running.test_until_and_call	1
+unittest	tests/m0sim/test_m0sim.py	Running.test_device	1
+unittest	tests/m0sim/test_m0sim.py	Running.test_replaced_code_is_decoded_again	1
+unittest	tests/sim/test_start.py	Machinecode.test_1_start	1
+unittest	tests/sim/test_start.py	Machinecode.test_2_trial	1
+unittest	tests/sim/test_start.py	Machinecode.test_3_bus_fault	1
+unittest	tests/sim/test_start.py	Machinecode.test_4_bl1_by_stream	1
+unittest	tests/sim/test_start.py	Machinecode.test_5_later_contract	1
+unittest	tests/sim/test_start.py	Machinecode.test_6_stream	1
+unittest	tests/sim/test_start.py	Machinecode.test_7_nothing_to_start	1
+unittest	tests/sim/test_start.py	Machinecode.test_8_stack	1
+unittest	tests/sim/test_waits.py	Waits.test_skipping_turns_gives_the_same_time	1
+unittest	tests/sim/test_waits.py	Waits.test_waits	1
+unittest	tests/tools/test_alone.py	Paths.test_right	1
+unittest	tests/tools/test_alone.py	Paths.test_wrong	1
+unittest	tests/tools/test_alone.py	Paths.test_links	1
+unittest	tests/tools/test_alone.py	Paths.test_build_directories_do_not_count	1
+unittest	tests/tools/test_bl1img.py	Pack.test_contract_example_e2	1
+unittest	tests/tools/test_bl1img.py	Pack.test_confirmed	1
+unittest	tests/tools/test_bl1img.py	Pack.test_elf_leaves_memory_without_content_out	1
+unittest	tests/tools/test_bl1img.py	Pack.test_elf_gap_is_filled_with_zero	1
+unittest	tests/tools/test_bl1img.py	Pack.test_riscv	1
+unittest	tests/tools/test_bl1img.py	Pack.test_every_field	1
+unittest	tests/tools/test_bl1img.py	Pack.test_forbidden_header_crc_moves_the_stamp	1
+unittest	tests/tools/test_bl1img.py	Pack.test_argument_file	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_machine	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_damaged_elf	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_outside_the_loader_area	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_content_in_data_ram	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_size	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_whole_blocks_end_inside_code_ram	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_signature_block	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_entry	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_vector_table	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_load_address	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_identities	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_numbers	1
+unittest	tests/tools/test_bl1img.py	Refusals.test_input	1
+unittest	tests/tools/test_bl1img.py	Verify.test_contract_examples	1
+unittest	tests/tools/test_bl1img.py	Verify.test_state_record_example	1
+unittest	tests/tools/test_bl1img.py	Verify.test_crc_vectors	1
+unittest	tests/tools/test_bl1img.py	Verify.test_defects_of_a_bl1	1
+unittest	tests/tools/test_bl1img.py	Verify.test_command	1
+unittest	tests/tools/test_bl1img.py	Verify.test_info	1
+unittest	tests/tools/test_build.py	Image.test_header_holds_the_numbers_of_chip_and_board	1
+unittest	tests/tools/test_build.py	Image.test_payload_is_the_loader_area_only	1
+unittest	tests/tools/test_build.py	Image.test_a_rom_accepts_it	1
+unittest	tests/tools/test_build.py	Image.test_vector_table	1
+unittest	tests/tools/test_build.py	Image.test_barrier_before_the_reset_request	1
+unittest	tests/tools/test_build.py	Inheritance.test_an_inherited_source_sees_the_numbers_of_the_revision	1
+unittest	tests/tools/test_checks.py	Size.test_right	1
+unittest	tests/tools/test_checks.py	Size.test_violations	1
+unittest	tests/tools/test_checks.py	Size.test_budget_of_the_project	1
+unittest	tests/tools/test_checks.py	Instructions.test_right	1
+unittest	tests/tools/test_checks.py	Instructions.test_forbidden_on_every_cortex_m	1
+unittest	tests/tools/test_checks.py	Instructions.test_missing_instructions	1
+unittest	tests/tools/test_checks.py	Instructions.test_riscv	1
+unittest	tests/tools/test_checks.py	Instructions.test_library_function	1
+unittest	tests/tools/test_checks.py	Instructions.test_data_is_not_code	1
+unittest	tests/tools/test_checks.py	Instructions.test_never_silent	1
+unittest	tests/tools/test_checks.py	Names.test_right	1
+unittest	tests/tools/test_checks.py	Names.test_violations	1
+unittest	tests/tools/test_checks.py	Names.test_new_files_are_seen	1
+unittest	tests/tools/test_checks.py	Names.test_empty_folder	1
+unittest	tests/tools/test_checks.py	Chain.test_derived_before_base	1
+unittest	tests/tools/test_checks.py	Chain.test_drivers	1
+unittest	tests/tools/test_checks.py	Chain.test_violations	1
+unittest	tests/tools/test_variants.py	Variants.test_every_product_follows_a_changed_header	1
+unittest	tests/tools/test_variants.py	Variants.test_a_chip_with_an_spi_controller_of_its_own	1
+unittest	tests/tools/test_variants.py	Variants.test_options_outside_their_range	1
+case	host_dw/T1	CRC-#	1
+case	host_dw/T1	R#: nothing to start, medium #	3
+case	host_dw/T1	E# in slot #, medium #	36
+case	host_dw/T1	E#, board # in slot #, medium #	6
+case	host_dw/T1	E#, board #, BL# # in slot #, medium #	12
+case	host_dw/T1	E#, any board, BL# # in slot #, medium #	12
+case	host_dw/T1	E#, # trial starts allowed	2
+case	host_dw/T1	I#: both confirmed, clock # MHz	1
+case	host_dw/T1	I#: slot # with a bad header, slot # as last resort	1
+case	host_dw/T1	R# as the ROM leaves it: BL# takes the seconds	1
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #FFFFFFF, slot # #xFF version #	9
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # #xFF version FFFFFFFF, slot # #xFF version #	9
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # #xFF version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #FFFFFFF, slot # #x# version #	9
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # #x# version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # #x# version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # #x# version FFFFFFFF, slot # #x# version #	9
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # #x# version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #FFFFFFF, slot # torn header version #	9
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # torn header version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # torn header version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # torn header version FFFFFFFF, slot # torn header version #	9
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # torn header version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #FFFFFFF, slot # confirmed, bad payload version #	9
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version FFFFFFFF, slot # confirmed, bad payload version #	9
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #FFFFFFF, slot # trial, bad payload version #	9
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version FFFFFFFF, slot # trial, bad payload version #	9
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #FFFFFFF, slot # new version #	9
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # new version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # new version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # new version FFFFFFFF, slot # new version #	9
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # new version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #FFFFFFF, slot # trial version #	9
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # trial version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # trial version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # trial version FFFFFFFF, slot # trial version #	9
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # trial version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # #xFF version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # #x# version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # torn header version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # confirmed, bad payload version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # trial, bad payload version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # new version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # trial version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # tried # version #	432
+case	host_dw/T2	trials #, medium #, slot # tried # version #FFFFFFF, slot # tried # version #	36
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # tried # version #FFFFFFF	36
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # tried # version FFFFFFFF	36
+case	host_dw/T2	trials #, medium #, slot # tried # version FFFFFFFF, slot # tried # version #	36
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # confirmed version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # confirmed, trial word set version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # stale words version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # tried #, the first word lost version #	108
+case	host_dw/T2	trials #, medium #, slot # tried # version #, slot # tried #, the second word lost version #	108
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #FFFFFFF, slot # confirmed version #	9
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # confirmed version FFFFFFFF, slot # confirmed version #	9
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #FFFFFFF, slot # confirmed, trial word set version #	9
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version FFFFFFFF, slot # confirmed, trial word set version #	9
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #FFFFFFF, slot # stale words version #	9
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # stale words version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # stale words version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # stale words version FFFFFFFF, slot # stale words version #	9
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # stale words version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #FFFFFFF, slot # tried #, the first word lost version #	9
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version FFFFFFFF, slot # tried #, the first word lost version #	9
+case	host_dw/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # #xFF version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # #x# version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # torn header version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # trial, bad payload version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # new version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # trial version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried # version #	108
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed, trial word set version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # stale words version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the first word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version #	27
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #FFFFFFF, slot # tried #, the second word lost version #	9
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version #FFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version FFFFFFFF	9
+case	host_dw/T2	trials #, medium #, slot # tried #, the second word lost version FFFFFFFF, slot # tried #, the second word lost version #	9
+case	host_dw/T3	trials #, medium #, slot #, trial start #	60
+case	host_dw/T4	NOR slot #, trials #, # counted, cut #	210
+case	host_dw/T4	NOR with one program per unit, slot #, trials #, # counted, cut #	48
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, before a plain write	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, before a plain write, device without CMD#	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, during a plain write	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, during a plain write, device without CMD#	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, after a plain write	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, after a plain write, device without CMD#	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, before a reliable write	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, during a reliable write, old block	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, during a reliable write, new block	12
+case	host_dw/T4	eMMC layout #, slot #, trials #, # counted, after a reliable write	12
+case	host_dw/T5	one negative CRC status: medium #, slot #, plain write	4
+case	host_dw/T5	one negative CRC status: medium #, slot #, plain write, alone	4
+case	host_dw/T5	one negative CRC status: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_dw/T5	every block refused: medium #, slot #, plain write	4
+case	host_dw/T5	every block refused: medium #, slot #, plain write, alone	4
+case	host_dw/T5	every block refused: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_dw/T5	protected, device ends in tran: medium #, slot #, plain write	4
+case	host_dw/T5	protected, device ends in tran: medium #, slot #, plain write, alone	4
+case	host_dw/T5	protected, device ends in tran: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_dw/T5	protected, device stays in rcv: medium #, slot #, plain write	4
+case	host_dw/T5	protected, device stays in rcv: medium #, slot #, plain write, alone	4
+case	host_dw/T5	protected, device stays in rcv: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_dw/T5	acknowledged, not stored: medium #, slot #, plain write	4
+case	host_dw/T5	acknowledged, not stored: medium #, slot #, plain write, alone	4
+case	host_dw/T5	acknowledged, not stored: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_dw/T5	busy for ever: medium #, slot #, plain write	4
+case	host_dw/T5	busy for ever: medium #, slot #, plain write, alone	4
+case	host_dw/T5	busy for ever: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_dw/T5	no CMD#, protected, stays in rcv: medium #, slot #, plain write	4
+case	host_dw/T5	no CMD#, protected, stays in rcv: medium #, slot #, plain write, alone	4
+case	host_dw/T5	no CMD#, protected, stays in rcv: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_dw/T5	one negative CRC status: medium #, slot #	4
+case	host_dw/T5	one negative CRC status: medium #, slot #, alone	4
+case	host_dw/T5	one negative CRC status: medium #, slot #, beside an older unconfirmed one	4
+case	host_dw/T5	every block refused: medium #, slot #	4
+case	host_dw/T5	every block refused: medium #, slot #, alone	4
+case	host_dw/T5	every block refused: medium #, slot #, beside an older unconfirmed one	4
+case	host_dw/T5	protected, device ends in tran: medium #, slot #	4
+case	host_dw/T5	protected, device ends in tran: medium #, slot #, alone	4
+case	host_dw/T5	protected, device ends in tran: medium #, slot #, beside an older unconfirmed one	4
+case	host_dw/T5	protected, device stays in rcv: medium #, slot #	4
+case	host_dw/T5	protected, device stays in rcv: medium #, slot #, alone	4
+case	host_dw/T5	protected, device stays in rcv: medium #, slot #, beside an older unconfirmed one	4
+case	host_dw/T5	acknowledged, not stored: medium #, slot #	4
+case	host_dw/T5	acknowledged, not stored: medium #, slot #, alone	4
+case	host_dw/T5	acknowledged, not stored: medium #, slot #, beside an older unconfirmed one	4
+case	host_dw/T5	busy for ever: medium #, slot #	4
+case	host_dw/T5	busy for ever: medium #, slot #, alone	4
+case	host_dw/T5	busy for ever: medium #, slot #, beside an older unconfirmed one	4
+case	host_dw/T5	no CMD#, protected, stays in rcv: medium #, slot #	4
+case	host_dw/T5	no CMD#, protected, stays in rcv: medium #, slot #, alone	4
+case	host_dw/T5	no CMD#, protected, stays in rcv: medium #, slot #, beside an older unconfirmed one	4
+case	host_dw/T5	refused: medium #, slot #	4
+case	host_dw/T5	refused: medium #, slot #, alone	4
+case	host_dw/T5	refused: medium #, slot #, beside an older unconfirmed one	4
+case	host_dw/T5	layout #, slot #: every block refused and command # of # lost	108
+case	host_dw/T5	both on trial: medium #, slot # damaged, slot # protected	6
+case	host_dw/T5	write protected: medium #, slot #	2
+case	host_dw/T5	write protected: medium #, slot #, alone	2
+case	host_dw/T5	write protected: medium #, slot #, beside an older unconfirmed one	2
+case	host_dw/T6	hdr_version #	2
+case	host_dw/T6	header CRC	1
+case	host_dw/T6	a BL# image in a firmware slot	1
+case	host_dw/T6	type #	1
+case	host_dw/T6	an unknown optional feature is ignored	1
+case	host_dw/T6	an unknown required feature, bit #	2
+case	host_dw/T6	a reserved byte is ignored	1
+case	host_dw/T6	CPU kind #	1
+case	host_dw/T6	CPU kind of another CPU	1
+case	host_dw/T6	CPU kind #: no shift by more than #	1
+case	host_dw/T6	no identity	1
+case	host_dw/T6	identity in the second entry, one valid	1
+case	host_dw/T6	identity in the second entry, two valid	1
+case	host_dw/T6	identity in the eighth entry	1
+case	host_dw/T6	# entries claimed, none fits	1
+case	host_dw/T6	another board of this chip	1
+case	host_dw/T6	the right board of another chip	1
+case	host_dw/T6	min_rom = ROM version	1
+case	host_dw/T6	min_rom = ROM version + #	1
+case	host_dw/T6	min_rom #x#: both bytes count	1
+case	host_dw/T6	min_bl# = version	1
+case	host_dw/T6	min_bl# = version + #	1
+case	host_dw/T6	payload of # bytes	6
+case	host_dw/T6	payload of #xFFFFFFFF bytes	2
+case	host_dw/T6	payload of #xFFFFFE# bytes: rounding would wrap	2
+case	host_dw/T6	payload of a slot and a byte	2
+case	host_dw/T6	payload up to BL#	2
+case	host_dw/T6	payload one byte into BL#	2
+case	host_dw/T6	last block padded up to BL#	2
+case	host_dw/T6	signature block up to BL#	2
+case	host_dw/T6	signature block into BL#	2
+case	host_dw/T6	signature block of # bytes	4
+case	host_dw/T6	load address # below BL#, one block	2
+case	host_dw/T6	load address # below BL#, # bytes: the padding counts	2
+case	host_dw/T6	padding of the signature block into BL#	2
+case	host_dw/T6	load address at BL#	2
+case	host_dw/T6	load address # behind the start of BL#	2
+case	host_dw/T6	load address below code RAM	2
+case	host_dw/T6	load address in data RAM	2
+case	host_dw/T6	load address not a multiple of #	2
+case	host_dw/T6	entry not a multiple of #	2
+case	host_dw/T6	entry below the payload	2
+case	host_dw/T6	entry: last possible table	2
+case	host_dw/T6	entry: table passes the end	2
+case	host_dw/T6	defects # and # at once	36
+case	host_dw/T6	defects # and #A at once	9
+case	host_dw/T6	signature: hook, no block	1
+case	host_dw/T6	signature: hook accepts a block	1
+case	host_dw/T6	signature: hook refuses	1
+case	host_dw/T6	signature: hook refuses an image without block	1
+case	host_dw/T6	signature: block demanded, none	1
+case	host_dw/T6	signature: block demanded and accepted	1
+case	host_dw/T6	signature: block demanded and refused	1
+case	host_dw/T6	board id of the build and of the image	9
+case	host_dw/T6	chip id from the information block	2
+case	host_dw/T6	chip id of the build	1
+case	host_dw/T6	min_rom against the ROM version	36
+case	host_dw/T6	rollback level at the floor	1
+case	host_dw/T6	rollback level below the floor	1
+case	host_dw/T6	rollback comes last	1
+case	host_dw/T7	valid block, BL# started with how #	4
+case	host_dw/T7	no valid block: r# wrong	2
+case	host_dw/T7	no valid block: CRC wrong	1
+case	host_dw/T7	no valid block: version # and r# wrong	1
+case	host_dw/T7	later contract: version #, CRC right, another medium	1
+case	host_dw/T7	later contract: version #, CRC of another kind, request valid	1
+case	host_dw/T7	later contract: version #xFFFFFFFF	1
+case	host_dw/T7	later contract: nothing to start	1
+case	host_dw/T7	PLL locks at poll #	4
+case	host_dw/T7	flags # of the ROM	100
+case	host_dw/T7	flags #A of the ROM	10
+case	host_dw/T7	flags #B of the ROM	10
+case	host_dw/T7	flags #C of the ROM	10
+case	host_dw/T7	flags #D of the ROM	10
+case	host_dw/T7	flags #E of the ROM	10
+case	host_dw/T7	flags #F of the ROM	10
+case	host_dw/T7	flags A# of the ROM	10
+case	host_dw/T7	flags AA of the ROM	1
+case	host_dw/T7	flags AB of the ROM	1
+case	host_dw/T7	flags AC of the ROM	1
+case	host_dw/T7	flags AD of the ROM	1
+case	host_dw/T7	flags AE of the ROM	1
+case	host_dw/T7	flags AF of the ROM	1
+case	host_dw/T7	flags B# of the ROM	10
+case	host_dw/T7	flags BA of the ROM	1
+case	host_dw/T7	flags BB of the ROM	1
+case	host_dw/T7	flags BC of the ROM	1
+case	host_dw/T7	flags BD of the ROM	1
+case	host_dw/T7	flags BE of the ROM	1
+case	host_dw/T7	flags BF of the ROM	1
+case	host_dw/T7	flags C# of the ROM	10
+case	host_dw/T7	flags CA of the ROM	1
+case	host_dw/T7	flags CB of the ROM	1
+case	host_dw/T7	flags CC of the ROM	1
+case	host_dw/T7	flags CD of the ROM	1
+case	host_dw/T7	flags CE of the ROM	1
+case	host_dw/T7	flags CF of the ROM	1
+case	host_dw/T7	flags D# of the ROM	10
+case	host_dw/T7	flags DA of the ROM	1
+case	host_dw/T7	flags DB of the ROM	1
+case	host_dw/T7	flags DC of the ROM	1
+case	host_dw/T7	flags DD of the ROM	1
+case	host_dw/T7	flags DE of the ROM	1
+case	host_dw/T7	flags DF of the ROM	1
+case	host_dw/T7	flags E# of the ROM	10
+case	host_dw/T7	flags EA of the ROM	1
+case	host_dw/T7	flags EB of the ROM	1
+case	host_dw/T7	flags EC of the ROM	1
+case	host_dw/T7	flags ED of the ROM	1
+case	host_dw/T7	flags EE of the ROM	1
+case	host_dw/T7	flags EF of the ROM	1
+case	host_dw/T7	flags F# of the ROM	10
+case	host_dw/T7	flags FA of the ROM	1
+case	host_dw/T7	flags FB of the ROM	1
+case	host_dw/T7	flags FC of the ROM	1
+case	host_dw/T7	flags FD of the ROM	1
+case	host_dw/T7	flags FE of the ROM	1
+case	host_dw/T7	flags FF of the ROM	1
+case	host_dw/T7	recovery flag, stream not built: passed on	1
+case	host_dw/T7	recovery flag, stream built: served	1
+case	host_dw/T7	watchdog runs from reset #, armed #	4
+case	host_dw/T7	medium # of the ROM, # of the board	8
+case	host_dw/T7	medium # of the ROM, # of the board, firmware on # only	12
+case	host_dw/T7	by stream, firmware on trial on #, that of the board (#) is empty	4
+case	host_dw/T7	by stream, firmware on #, no device on #	4
+case	host_dw/T7	by stream, firmware on #, CMD# to the eMMC is never answered	6
+case	host_dw/T7	by stream, firmware on both, # is that of the board	4
+case	host_dw/T7	the ROM names #, firmware on # only	4
+case	host_dw/T7	by stream, no firmware anywhere	4
+case	host_dw/T7	by stream, a BL# without NOR	1
+case	host_dw/T7	by stream, a BL# without eMMC	1
+case	host_dw/T8	ROM version #	4
+case	host_dw/T8	ROM version #, no valid block	1
+case	host_dw/T9	write: layout #, slot #, sector addresses, reliable #, CMD# accepted	8
+case	host_dw/T9	write: layout #, slot #, sector addresses, reliable #, CMD# refused	8
+case	host_dw/T9	write: layout #, slot #, the device programs for #.# s	8
+case	host_dw/T9	layout #: a good start	12
+case	host_dw/T9	layout #, sector addresses: command # of # not seen by the device	38
+case	host_dw/T9	layout #, sector addresses: command # of # answer lost	38
+case	host_dw/T9	layout #, sector addresses: command # of # not taken by the host	38
+case	host_dw/T9	layout #: answer to command # of # with a wrong CRC	76
+case	host_dw/T9	layout #: answer to command # of # with a wrong end bit	76
+case	host_dw/T9	layout #: switch # of # refused	12
+case	host_dw/T9	layout #, trial: switch # of # refused	8
+case	host_dw/T9	layout #: every switch refused	2
+case	host_dw/T9	layout #, trial: command # of #, kind #	168
+case	host_dw/T9	layout #: block read # has a wrong CRC	28
+case	host_dw/T9	layout #: block read # fails twice	112
+case	host_dw/T9	layout #: block read # gives no data	28
+case	host_dw/T9	layout #: block read # has no start bit	28
+case	host_dw/T9	layout #: block read # has a wrong end bit	28
+case	host_dw/T9	layout #: device left in tran	4
+case	host_dw/T9	layout #: device left in tran, boot area # selected	4
+case	host_dw/T9	layout #: device left programming	4
+case	host_dw/T9	layout #: device left busy until CMD#	4
+case	host_dw/T9	layout #: device left inside a block to the host	4
+case	host_dw/T9	layout #: device left waiting for a block	4
+case	host_dw/T9	layout #: device left in stby	4
+case	host_dw/T9	layout #: device left in ready	4
+case	host_dw/T9	layout #: ready after # answers	4
+case	host_dw/T9	layout #: the first # CMD# stay without answer	4
+case	host_dw/T9	layout #: never ready	4
+case	host_dw/T9	layout #: no device	4
+case	host_dw/T9	write: layout #, slot #, byte addresses, reliable #, CMD# accepted	8
+case	host_dw/T9	write: layout #, slot #, byte addresses, reliable #, CMD# refused	8
+case	host_dw/T9	layout #, byte addresses: command # of # not seen by the device	38
+case	host_dw/T9	layout #, byte addresses: command # of # answer lost	38
+case	host_dw/T9	layout #, byte addresses: command # of # not taken by the host	38
+case	host_dw/T10	trials #, slot #, trial start #	20
+case	host_dw/T10	trials #, slot #, after the last trial start	8
+case	host_dw/T10	a normal start	1
+case	host_dw/T10	left in deep power-down	1
+case	host_dw/T10	an erase runs for another # ms	1
+case	host_dw/T10	busy for ever	1
+case	host_dw/T10	no flash	1
+case	host_dw/T10	a program never ends	1
+case	host_dw/T10	the SPI controller never finishes a byte: # ms each, and the watchdog of # ms stays quiet	1
+case	host_dw/T11	medium #: slot # fails after loading, slot # starts	3
+case	host_dw/T11	medium #: entry inside the image, signature block, end at BL#	3
+case	host_dw/T11	medium #: request #	9
+case	host_dw/T11	medium #: request #FF#	3
+case	host_dw/T11	medium #: request FFFF#	3
+case	host_dw/T11	medium #: request ABCD#A#	3
+case	host_dw/T11	medium #: request #FF#A#, no valid information block	3
+case	host_dw/T11	medium #: request with a wrong check	3
+case	host_dw/T11	medium #: nothing to start	3
+case	host_dw/T12	storage empty, # bytes by stream, medium #	8
+case	host_dw/T12	signature block by stream	1
+case	host_dw/T12	state words of a file mean nothing	1
+case	host_dw/T12	refused: type # (BL#)	1
+case	host_dw/T12	refused: magic	1
+case	host_dw/T12	refused: header CRC	1
+case	host_dw/T12	refused: payload CRC	1
+case	host_dw/T12	refused: silent inside the header	1
+case	host_dw/T12	refused: silent inside the payload	1
+case	host_dw/T12	first byte after #.# s, a gap of #.# s	1
+case	host_dw/T12	BL# on trial, nothing on storage, silent sender	1
+case	host_dw/T12	recovery flag, silent sender: storage after # rounds	1
+case	host_dw/T12	recovery flag, image by stream although storage has one	1
+case	host_dw/T12	no recovery flag: storage first, the stream is not used	1
+case	host_dw/T13	medium #, slots empty, BL# started with how #	15
+case	host_dw/T13	medium #, firmware for another board, BL# started with how #	15
+case	host_dw/T13	medium #, firmware needs a newer BL#, BL# started with how #	15
+case	host_dw/T13	medium #, no storage device, BL# started with how #	15
+case	host_dw/T13	medium #, payloads damaged, BL# started with how #	15
+case	host_dw/T13	# rounds	5
+case	host_dw/T13	BL# on trial with a stream	1
+case	host_dw/T13	confirmed BL# with a stream goes on for ever	1
+case	host_dw/T14	medium #: request #A#, constant #, trial start	6
+case	host_dw/T14	medium #: request FFFFFF#, constant #, trial start	3
+case	host_dw/T14	medium #: request #A#, constant #, confirmed start	6
+case	host_dw/T14	medium #: request #, constant #, trial start	9
+case	host_dw/T14	medium #: the largest image, # ms	3
+case	host_dw/T14	a trial start on a chip without watchdog	1
+case	host_dw/T14	the mark fails: no trial, no watchdog	1
+case	host_dw/T14	a CRC serves the watchdog every # KiB	1
+case	host_dw/T14	a delay serves it every millisecond	1
+case	host_sdhci/T1	CRC-#	1
+case	host_sdhci/T1	R#: nothing to start, medium #	3
+case	host_sdhci/T1	E# in slot #, medium #	36
+case	host_sdhci/T1	E#, board # in slot #, medium #	6
+case	host_sdhci/T1	E#, board #, BL# # in slot #, medium #	12
+case	host_sdhci/T1	E#, any board, BL# # in slot #, medium #	12
+case	host_sdhci/T1	E#, # trial starts allowed	2
+case	host_sdhci/T1	I#: both confirmed, clock # MHz	1
+case	host_sdhci/T1	I#: slot # with a bad header, slot # as last resort	1
+case	host_sdhci/T1	R# as the ROM leaves it: BL# takes the seconds	1
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #FFFFFFF, slot # #xFF version #	9
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version FFFFFFFF, slot # #xFF version #	9
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #xFF version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #FFFFFFF, slot # #x# version #	9
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # #x# version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # #x# version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # #x# version FFFFFFFF, slot # #x# version #	9
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # #x# version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #FFFFFFF, slot # torn header version #	9
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # torn header version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # torn header version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # torn header version FFFFFFFF, slot # torn header version #	9
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # torn header version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #FFFFFFF, slot # confirmed, bad payload version #	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version FFFFFFFF, slot # confirmed, bad payload version #	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #FFFFFFF, slot # trial, bad payload version #	9
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version FFFFFFFF, slot # trial, bad payload version #	9
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #FFFFFFF, slot # new version #	9
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # new version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # new version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # new version FFFFFFFF, slot # new version #	9
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # new version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #FFFFFFF, slot # trial version #	9
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # trial version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # trial version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # trial version FFFFFFFF, slot # trial version #	9
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # trial version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # #xFF version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # #x# version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # torn header version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # confirmed, bad payload version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # trial, bad payload version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # new version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # trial version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # tried # version #	432
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #FFFFFFF, slot # tried # version #	36
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # tried # version #FFFFFFF	36
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # tried # version FFFFFFFF	36
+case	host_sdhci/T2	trials #, medium #, slot # tried # version FFFFFFFF, slot # tried # version #	36
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # confirmed version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # confirmed, trial word set version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # stale words version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # tried #, the first word lost version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried # version #, slot # tried #, the second word lost version #	108
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #FFFFFFF, slot # confirmed version #	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version FFFFFFFF, slot # confirmed version #	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #FFFFFFF, slot # confirmed, trial word set version #	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version FFFFFFFF, slot # confirmed, trial word set version #	9
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #FFFFFFF, slot # stale words version #	9
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # stale words version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # stale words version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # stale words version FFFFFFFF, slot # stale words version #	9
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # stale words version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #FFFFFFF, slot # tried #, the first word lost version #	9
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version FFFFFFFF, slot # tried #, the first word lost version #	9
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # #xFF version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # #x# version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # torn header version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # trial, bad payload version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # new version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # trial version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried # version #	108
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed, trial word set version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # stale words version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the first word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version #	27
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #FFFFFFF, slot # tried #, the second word lost version #	9
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version #FFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version FFFFFFFF	9
+case	host_sdhci/T2	trials #, medium #, slot # tried #, the second word lost version FFFFFFFF, slot # tried #, the second word lost version #	9
+case	host_sdhci/T3	trials #, medium #, slot #, trial start #	60
+case	host_sdhci/T4	NOR slot #, trials #, # counted, cut #	210
+case	host_sdhci/T4	NOR with one program per unit, slot #, trials #, # counted, cut #	48
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, before a plain write	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, before a plain write, device without CMD#	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, during a plain write	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, during a plain write, device without CMD#	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, after a plain write	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, after a plain write, device without CMD#	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, before a reliable write	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, during a reliable write, old block	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, during a reliable write, new block	12
+case	host_sdhci/T4	eMMC layout #, slot #, trials #, # counted, after a reliable write	12
+case	host_sdhci/T5	one negative CRC status: medium #, slot #, plain write	4
+case	host_sdhci/T5	one negative CRC status: medium #, slot #, plain write, alone	4
+case	host_sdhci/T5	one negative CRC status: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_sdhci/T5	every block refused: medium #, slot #, plain write	4
+case	host_sdhci/T5	every block refused: medium #, slot #, plain write, alone	4
+case	host_sdhci/T5	every block refused: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_sdhci/T5	protected, device ends in tran: medium #, slot #, plain write	4
+case	host_sdhci/T5	protected, device ends in tran: medium #, slot #, plain write, alone	4
+case	host_sdhci/T5	protected, device ends in tran: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_sdhci/T5	protected, device stays in rcv: medium #, slot #, plain write	4
+case	host_sdhci/T5	protected, device stays in rcv: medium #, slot #, plain write, alone	4
+case	host_sdhci/T5	protected, device stays in rcv: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_sdhci/T5	acknowledged, not stored: medium #, slot #, plain write	4
+case	host_sdhci/T5	acknowledged, not stored: medium #, slot #, plain write, alone	4
+case	host_sdhci/T5	acknowledged, not stored: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_sdhci/T5	busy for ever: medium #, slot #, plain write	4
+case	host_sdhci/T5	busy for ever: medium #, slot #, plain write, alone	4
+case	host_sdhci/T5	busy for ever: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_sdhci/T5	no CMD#, protected, stays in rcv: medium #, slot #, plain write	4
+case	host_sdhci/T5	no CMD#, protected, stays in rcv: medium #, slot #, plain write, alone	4
+case	host_sdhci/T5	no CMD#, protected, stays in rcv: medium #, slot #, plain write, beside an older unconfirmed one	4
+case	host_sdhci/T5	one negative CRC status: medium #, slot #	4
+case	host_sdhci/T5	one negative CRC status: medium #, slot #, alone	4
+case	host_sdhci/T5	one negative CRC status: medium #, slot #, beside an older unconfirmed one	4
+case	host_sdhci/T5	every block refused: medium #, slot #	4
+case	host_sdhci/T5	every block refused: medium #, slot #, alone	4
+case	host_sdhci/T5	every block refused: medium #, slot #, beside an older unconfirmed one	4
+case	host_sdhci/T5	protected, device ends in tran: medium #, slot #	4
+case	host_sdhci/T5	protected, device ends in tran: medium #, slot #, alone	4
+case	host_sdhci/T5	protected, device ends in tran: medium #, slot #, beside an older unconfirmed one	4
+case	host_sdhci/T5	protected, device stays in rcv: medium #, slot #	4
+case	host_sdhci/T5	protected, device stays in rcv: medium #, slot #, alone	4
+case	host_sdhci/T5	protected, device stays in rcv: medium #, slot #, beside an older unconfirmed one	4
+case	host_sdhci/T5	acknowledged, not stored: medium #, slot #	4
+case	host_sdhci/T5	acknowledged, not stored: medium #, slot #, alone	4
+case	host_sdhci/T5	acknowledged, not stored: medium #, slot #, beside an older unconfirmed one	4
+case	host_sdhci/T5	busy for ever: medium #, slot #	4
+case	host_sdhci/T5	busy for ever: medium #, slot #, alone	4
+case	host_sdhci/T5	busy for ever: medium #, slot #, beside an older unconfirmed one	4
+case	host_sdhci/T5	no CMD#, protected, stays in rcv: medium #, slot #	4
+case	host_sdhci/T5	no CMD#, protected, stays in rcv: medium #, slot #, alone	4
+case	host_sdhci/T5	no CMD#, protected, stays in rcv: medium #, slot #, beside an older unconfirmed one	4
+case	host_sdhci/T5	refused: medium #, slot #	4
+case	host_sdhci/T5	refused: medium #, slot #, alone	4
+case	host_sdhci/T5	refused: medium #, slot #, beside an older unconfirmed one	4
+case	host_sdhci/T5	layout #, slot #: every block refused and command # of # lost	108
+case	host_sdhci/T5	both on trial: medium #, slot # damaged, slot # protected	6
+case	host_sdhci/T5	write protected: medium #, slot #	2
+case	host_sdhci/T5	write protected: medium #, slot #, alone	2
+case	host_sdhci/T5	write protected: medium #, slot #, beside an older unconfirmed one	2
+case	host_sdhci/T6	hdr_version #	2
+case	host_sdhci/T6	header CRC	1
+case	host_sdhci/T6	a BL# image in a firmware slot	1
+case	host_sdhci/T6	type #	1
+case	host_sdhci/T6	an unknown optional feature is ignored	1
+case	host_sdhci/T6	an unknown required feature, bit #	2
+case	host_sdhci/T6	a reserved byte is ignored	1
+case	host_sdhci/T6	CPU kind #	1
+case	host_sdhci/T6	CPU kind of another CPU	1
+case	host_sdhci/T6	CPU kind #: no shift by more than #	1
+case	host_sdhci/T6	no identity	1
+case	host_sdhci/T6	identity in the second entry, one valid	1
+case	host_sdhci/T6	identity in the second entry, two valid	1
+case	host_sdhci/T6	identity in the eighth entry	1
+case	host_sdhci/T6	# entries claimed, none fits	1
+case	host_sdhci/T6	another board of this chip	1
+case	host_sdhci/T6	the right board of another chip	1
+case	host_sdhci/T6	min_rom = ROM version	1
+case	host_sdhci/T6	min_rom = ROM version + #	1
+case	host_sdhci/T6	min_rom #x#: both bytes count	1
+case	host_sdhci/T6	min_bl# = version	1
+case	host_sdhci/T6	min_bl# = version + #	1
+case	host_sdhci/T6	payload of # bytes	6
+case	host_sdhci/T6	payload of #xFFFFFFFF bytes	2
+case	host_sdhci/T6	payload of #xFFFFFE# bytes: rounding would wrap	2
+case	host_sdhci/T6	payload of a slot and a byte	2
+case	host_sdhci/T6	payload up to BL#	2
+case	host_sdhci/T6	payload one byte into BL#	2
+case	host_sdhci/T6	last block padded up to BL#	2
+case	host_sdhci/T6	signature block up to BL#	2
+case	host_sdhci/T6	signature block into BL#	2
+case	host_sdhci/T6	signature block of # bytes	4
+case	host_sdhci/T6	load address # below BL#, one block	2
+case	host_sdhci/T6	load address # below BL#, # bytes: the padding counts	2
+case	host_sdhci/T6	padding of the signature block into BL#	2
+case	host_sdhci/T6	load address at BL#	2
+case	host_sdhci/T6	load address # behind the start of BL#	2
+case	host_sdhci/T6	load address below code RAM	2
+case	host_sdhci/T6	load address in data RAM	2
+case	host_sdhci/T6	load address not a multiple of #	2
+case	host_sdhci/T6	entry not a multiple of #	2
+case	host_sdhci/T6	entry below the payload	2
+case	host_sdhci/T6	entry: last possible table	2
+case	host_sdhci/T6	entry: table passes the end	2
+case	host_sdhci/T6	defects # and # at once	36
+case	host_sdhci/T6	defects # and #A at once	9
+case	host_sdhci/T6	signature: hook, no block	1
+case	host_sdhci/T6	signature: hook accepts a block	1
+case	host_sdhci/T6	signature: hook refuses	1
+case	host_sdhci/T6	signature: hook refuses an image without block	1
+case	host_sdhci/T6	signature: block demanded, none	1
+case	host_sdhci/T6	signature: block demanded and accepted	1
+case	host_sdhci/T6	signature: block demanded and refused	1
+case	host_sdhci/T6	board id of the build and of the image	9
+case	host_sdhci/T6	chip id from the information block	2
+case	host_sdhci/T6	chip id of the build	1
+case	host_sdhci/T6	min_rom against the ROM version	36
+case	host_sdhci/T6	rollback level at the floor	1
+case	host_sdhci/T6	rollback level below the floor	1
+case	host_sdhci/T6	rollback comes last	1
+case	host_sdhci/T7	valid block, BL# started with how #	4
+case	host_sdhci/T7	no valid block: r# wrong	2
+case	host_sdhci/T7	no valid block: CRC wrong	1
+case	host_sdhci/T7	no valid block: version # and r# wrong	1
+case	host_sdhci/T7	later contract: version #, CRC right, another medium	1
+case	host_sdhci/T7	later contract: version #, CRC of another kind, request valid	1
+case	host_sdhci/T7	later contract: version #xFFFFFFFF	1
+case	host_sdhci/T7	later contract: nothing to start	1
+case	host_sdhci/T7	PLL locks at poll #	4
+case	host_sdhci/T7	flags # of the ROM	100
+case	host_sdhci/T7	flags #A of the ROM	10
+case	host_sdhci/T7	flags #B of the ROM	10
+case	host_sdhci/T7	flags #C of the ROM	10
+case	host_sdhci/T7	flags #D of the ROM	10
+case	host_sdhci/T7	flags #E of the ROM	10
+case	host_sdhci/T7	flags #F of the ROM	10
+case	host_sdhci/T7	flags A# of the ROM	10
+case	host_sdhci/T7	flags AA of the ROM	1
+case	host_sdhci/T7	flags AB of the ROM	1
+case	host_sdhci/T7	flags AC of the ROM	1
+case	host_sdhci/T7	flags AD of the ROM	1
+case	host_sdhci/T7	flags AE of the ROM	1
+case	host_sdhci/T7	flags AF of the ROM	1
+case	host_sdhci/T7	flags B# of the ROM	10
+case	host_sdhci/T7	flags BA of the ROM	1
+case	host_sdhci/T7	flags BB of the ROM	1
+case	host_sdhci/T7	flags BC of the ROM	1
+case	host_sdhci/T7	flags BD of the ROM	1
+case	host_sdhci/T7	flags BE of the ROM	1
+case	host_sdhci/T7	flags BF of the ROM	1
+case	host_sdhci/T7	flags C# of the ROM	10
+case	host_sdhci/T7	flags CA of the ROM	1
+case	host_sdhci/T7	flags CB of the ROM	1
+case	host_sdhci/T7	flags CC of the ROM	1
+case	host_sdhci/T7	flags CD of the ROM	1
+case	host_sdhci/T7	flags CE of the ROM	1
+case	host_sdhci/T7	flags CF of the ROM	1
+case	host_sdhci/T7	flags D# of the ROM	10
+case	host_sdhci/T7	flags DA of the ROM	1
+case	host_sdhci/T7	flags DB of the ROM	1
+case	host_sdhci/T7	flags DC of the ROM	1
+case	host_sdhci/T7	flags DD of the ROM	1
+case	host_sdhci/T7	flags DE of the ROM	1
+case	host_sdhci/T7	flags DF of the ROM	1
+case	host_sdhci/T7	flags E# of the ROM	10
+case	host_sdhci/T7	flags EA of the ROM	1
+case	host_sdhci/T7	flags EB of the ROM	1
+case	host_sdhci/T7	flags EC of the ROM	1
+case	host_sdhci/T7	flags ED of the ROM	1
+case	host_sdhci/T7	flags EE of the ROM	1
+case	host_sdhci/T7	flags EF of the ROM	1
+case	host_sdhci/T7	flags F# of the ROM	10
+case	host_sdhci/T7	flags FA of the ROM	1
+case	host_sdhci/T7	flags FB of the ROM	1
+case	host_sdhci/T7	flags FC of the ROM	1
+case	host_sdhci/T7	flags FD of the ROM	1
+case	host_sdhci/T7	flags FE of the ROM	1
+case	host_sdhci/T7	flags FF of the ROM	1
+case	host_sdhci/T7	recovery flag, stream not built: passed on	1
+case	host_sdhci/T7	recovery flag, stream built: served	1
+case	host_sdhci/T7	watchdog runs from reset #, armed #	4
+case	host_sdhci/T7	medium # of the ROM, # of the board	8
+case	host_sdhci/T7	medium # of the ROM, # of the board, firmware on # only	12
+case	host_sdhci/T7	by stream, firmware on trial on #, that of the board (#) is empty	4
+case	host_sdhci/T7	by stream, firmware on #, no device on #	4
+case	host_sdhci/T7	by stream, firmware on #, CMD# to the eMMC is never answered	6
+case	host_sdhci/T7	by stream, firmware on both, # is that of the board	4
+case	host_sdhci/T7	the ROM names #, firmware on # only	4
+case	host_sdhci/T7	by stream, no firmware anywhere	4
+case	host_sdhci/T7	by stream, a BL# without NOR	1
+case	host_sdhci/T7	by stream, a BL# without eMMC	1
+case	host_sdhci/T8	ROM version #	4
+case	host_sdhci/T8	ROM version #, no valid block	1
+case	host_sdhci/T9	write: layout #, slot #, sector addresses, reliable #, CMD# accepted	8
+case	host_sdhci/T9	write: layout #, slot #, sector addresses, reliable #, CMD# refused	8
+case	host_sdhci/T9	write: layout #, slot #, the device programs for #.# s	8
+case	host_sdhci/T9	layout #: a good start	12
+case	host_sdhci/T9	layout #, sector addresses: command # of # not seen by the device	38
+case	host_sdhci/T9	layout #, sector addresses: command # of # answer lost	38
+case	host_sdhci/T9	layout #: answer to command # of # with a wrong CRC	76
+case	host_sdhci/T9	layout #: answer to command # of # with a wrong end bit	76
+case	host_sdhci/T9	layout #: switch # of # refused	12
+case	host_sdhci/T9	layout #, trial: switch # of # refused	8
+case	host_sdhci/T9	layout #: every switch refused	2
+case	host_sdhci/T9	layout #, trial: command # of #, kind #	168
+case	host_sdhci/T9	layout #: block read # has a wrong CRC	28
+case	host_sdhci/T9	layout #: block read # fails twice	112
+case	host_sdhci/T9	layout #: block read # gives no data	28
+case	host_sdhci/T9	layout #: block read # has no start bit	28
+case	host_sdhci/T9	layout #: block read # has a wrong end bit	28
+case	host_sdhci/T9	layout #: device left in tran	4
+case	host_sdhci/T9	layout #: device left in tran, boot area # selected	4
+case	host_sdhci/T9	layout #: device left programming	4
+case	host_sdhci/T9	layout #: device left busy until CMD#	4
+case	host_sdhci/T9	layout #: device left inside a block to the host	4
+case	host_sdhci/T9	layout #: device left waiting for a block	4
+case	host_sdhci/T9	layout #: device left in stby	4
+case	host_sdhci/T9	layout #: device left in ready	4
+case	host_sdhci/T9	layout #: ready after # answers	4
+case	host_sdhci/T9	layout #: the first # CMD# stay without answer	4
+case	host_sdhci/T9	layout #: never ready	4
+case	host_sdhci/T9	layout #: no device	4
+case	host_sdhci/T9	write: layout #, slot #, byte addresses, reliable #, CMD# accepted	8
+case	host_sdhci/T9	write: layout #, slot #, byte addresses, reliable #, CMD# refused	8
+case	host_sdhci/T9	layout #, byte addresses: command # of # not seen by the device	38
+case	host_sdhci/T9	layout #, byte addresses: command # of # answer lost	38
+case	host_sdhci/T10	trials #, slot #, trial start #	20
+case	host_sdhci/T10	trials #, slot #, after the last trial start	8
+case	host_sdhci/T10	a normal start	1
+case	host_sdhci/T10	left in deep power-down	1
+case	host_sdhci/T10	an erase runs for another # ms	1
+case	host_sdhci/T10	busy for ever	1
+case	host_sdhci/T10	no flash	1
+case	host_sdhci/T10	a program never ends	1
+case	host_sdhci/T10	the SPI controller never finishes a byte: # ms each, and the watchdog of # ms stays quiet	1
+case	host_sdhci/T11	medium #: slot # fails after loading, slot # starts	3
+case	host_sdhci/T11	medium #: entry inside the image, signature block, end at BL#	3
+case	host_sdhci/T11	medium #: request #	9
+case	host_sdhci/T11	medium #: request #FF#	3
+case	host_sdhci/T11	medium #: request FFFF#	3
+case	host_sdhci/T11	medium #: request ABCD#A#	3
+case	host_sdhci/T11	medium #: request #FF#A#, no valid information block	3
+case	host_sdhci/T11	medium #: request with a wrong check	3
+case	host_sdhci/T11	medium #: nothing to start	3
+case	host_sdhci/T12	storage empty, # bytes by stream, medium #	8
+case	host_sdhci/T12	signature block by stream	1
+case	host_sdhci/T12	state words of a file mean nothing	1
+case	host_sdhci/T12	refused: type # (BL#)	1
+case	host_sdhci/T12	refused: magic	1
+case	host_sdhci/T12	refused: header CRC	1
+case	host_sdhci/T12	refused: payload CRC	1
+case	host_sdhci/T12	refused: silent inside the header	1
+case	host_sdhci/T12	refused: silent inside the payload	1
+case	host_sdhci/T12	first byte after #.# s, a gap of #.# s	1
+case	host_sdhci/T12	BL# on trial, nothing on storage, silent sender	1
+case	host_sdhci/T12	recovery flag, silent sender: storage after # rounds	1
+case	host_sdhci/T12	recovery flag, image by stream although storage has one	1
+case	host_sdhci/T12	no recovery flag: storage first, the stream is not used	1
+case	host_sdhci/T13	medium #, slots empty, BL# started with how #	15
+case	host_sdhci/T13	medium #, firmware for another board, BL# started with how #	15
+case	host_sdhci/T13	medium #, firmware needs a newer BL#, BL# started with how #	15
+case	host_sdhci/T13	medium #, no storage device, BL# started with how #	15
+case	host_sdhci/T13	medium #, payloads damaged, BL# started with how #	15
+case	host_sdhci/T13	# rounds	5
+case	host_sdhci/T13	BL# on trial with a stream	1
+case	host_sdhci/T13	confirmed BL# with a stream goes on for ever	1
+case	host_sdhci/T14	medium #: request #A#, constant #, trial start	6
+case	host_sdhci/T14	medium #: request FFFFFF#, constant #, trial start	3
+case	host_sdhci/T14	medium #: request #A#, constant #, confirmed start	6
+case	host_sdhci/T14	medium #: request #, constant #, trial start	9
+case	host_sdhci/T14	medium #: the largest image, # ms	3
+case	host_sdhci/T14	a trial start on a chip without watchdog	1
+case	host_sdhci/T14	the mark fails: no trial, no watchdog	1
+case	host_sdhci/T14	a CRC serves the watchdog every # KiB	1
+case	host_sdhci/T14	a delay serves it every millisecond	1
+case	host_kwb1/T1	CRC-#	1
+case	host_kwb1/T1	R#: nothing to start, medium #	2
+case	host_kwb1/T1	E# in slot #, medium #	24
+case	host_kwb1/T1	E#, board # in slot #, medium #	4
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #FFFFFFF, slot # #xFF version #	2
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version FFFFFFFF, slot # #xFF version #	2
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #xFF version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #FFFFFFF, slot # #x# version #	2
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # #x# version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # #x# version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # #x# version FFFFFFFF, slot # #x# version #	2
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # #x# version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #FFFFFFF, slot # torn header version #	2
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # torn header version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # torn header version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # torn header version FFFFFFFF, slot # torn header version #	2
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # torn header version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #FFFFFFF, slot # confirmed, bad payload version #	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version FFFFFFFF, slot # confirmed, bad payload version #	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #FFFFFFF, slot # trial, bad payload version #	2
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version FFFFFFFF, slot # trial, bad payload version #	2
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #FFFFFFF, slot # new version #	2
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # new version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # new version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # new version FFFFFFFF, slot # new version #	2
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # new version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #FFFFFFF, slot # trial version #	2
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # trial version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # trial version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # trial version FFFFFFFF, slot # trial version #	2
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # trial version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # #xFF version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # #x# version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # torn header version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # confirmed, bad payload version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # trial, bad payload version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # new version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # trial version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # tried # version #	96
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #FFFFFFF, slot # tried # version #	8
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # tried # version #FFFFFFF	8
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # tried # version FFFFFFFF	8
+case	host_kwb1/T2	trials #, medium #, slot # tried # version FFFFFFFF, slot # tried # version #	8
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # confirmed version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # confirmed, trial word set version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # stale words version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # tried #, the first word lost version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried # version #, slot # tried #, the second word lost version #	24
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #FFFFFFF, slot # confirmed version #	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version FFFFFFFF, slot # confirmed version #	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #FFFFFFF, slot # confirmed, trial word set version #	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version FFFFFFFF, slot # confirmed, trial word set version #	2
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #FFFFFFF, slot # stale words version #	2
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # stale words version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # stale words version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # stale words version FFFFFFFF, slot # stale words version #	2
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # stale words version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #FFFFFFF, slot # tried #, the first word lost version #	2
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version FFFFFFFF, slot # tried #, the first word lost version #	2
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # #xFF version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # #x# version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # torn header version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # trial, bad payload version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # new version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # trial version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried # version #	24
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed, trial word set version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # stale words version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the first word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version #	6
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #FFFFFFF, slot # tried #, the second word lost version #	2
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version #FFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version FFFFFFFF	2
+case	host_kwb1/T2	trials #, medium #, slot # tried #, the second word lost version FFFFFFFF, slot # tried #, the second word lost version #	2
+case	host_kwb1/T3	trials #, medium #, slot #, trial start #	4
+case	host_kwb1/T4	NOR slot #, trials #, # counted, cut #	70
+case	host_kwb1/T4	NOR with one program per unit, slot #, trials #, # counted, cut #	16
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, before a plain write	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, before a plain write, device without CMD#	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, during a plain write	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, during a plain write, device without CMD#	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, after a plain write	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, after a plain write, device without CMD#	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, before a reliable write	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, during a reliable write, old block	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, during a reliable write, new block	2
+case	host_kwb1/T4	eMMC layout #, slot #, trials #, # counted, after a reliable write	2
+case	host_kwb1/T5	both on trial: medium #, slot # damaged, slot # protected	4
+case	host_kwb1/T5	write protected: medium #, slot #	2
+case	host_kwb1/T5	write protected: medium #, slot #, alone	2
+case	host_kwb1/T5	write protected: medium #, slot #, beside an older unconfirmed one	2
+case	host_kwb1/T6	hdr_version #	2
+case	host_kwb1/T6	header CRC	1
+case	host_kwb1/T6	a BL# image in a firmware slot	1
+case	host_kwb1/T6	type #	1
+case	host_kwb1/T6	an unknown optional feature is ignored	1
+case	host_kwb1/T6	an unknown required feature, bit #	2
+case	host_kwb1/T6	a reserved byte is ignored	1
+case	host_kwb1/T6	CPU kind #	1
+case	host_kwb1/T6	CPU kind of another CPU	1
+case	host_kwb1/T6	CPU kind #: no shift by more than #	1
+case	host_kwb1/T6	no identity	1
+case	host_kwb1/T6	identity in the second entry, one valid	1
+case	host_kwb1/T6	identity in the second entry, two valid	1
+case	host_kwb1/T6	identity in the eighth entry	1
+case	host_kwb1/T6	# entries claimed, none fits	1
+case	host_kwb1/T6	another board of this chip	1
+case	host_kwb1/T6	the right board of another chip	1
+case	host_kwb1/T6	min_rom = ROM version	1
+case	host_kwb1/T6	min_rom = ROM version + #	1
+case	host_kwb1/T6	min_rom #x#: both bytes count	1
+case	host_kwb1/T6	min_bl# = version	1
+case	host_kwb1/T6	min_bl# = version + #	1
+case	host_kwb1/T6	payload of # bytes	3
+case	host_kwb1/T6	payload of #xFFFFFFFF bytes	1
+case	host_kwb1/T6	payload of #xFFFFFE# bytes: rounding would wrap	1
+case	host_kwb1/T6	payload of a slot and a byte	1
+case	host_kwb1/T6	payload up to BL#	1
+case	host_kwb1/T6	payload one byte into BL#	1
+case	host_kwb1/T6	last block padded up to BL#	1
+case	host_kwb1/T6	signature block up to BL#	1
+case	host_kwb1/T6	signature block into BL#	1
+case	host_kwb1/T6	signature block of # bytes	2
+case	host_kwb1/T6	load address # below BL#, one block	1
+case	host_kwb1/T6	load address # below BL#, # bytes: the padding counts	1
+case	host_kwb1/T6	padding of the signature block into BL#	1
+case	host_kwb1/T6	load address at BL#	1
+case	host_kwb1/T6	load address # behind the start of BL#	1
+case	host_kwb1/T6	load address below code RAM	1
+case	host_kwb1/T6	load address in data RAM	1
+case	host_kwb1/T6	load address not a multiple of #	1
+case	host_kwb1/T6	entry not a multiple of #	1
+case	host_kwb1/T6	entry below the payload	1
+case	host_kwb1/T6	entry: last possible table	1
+case	host_kwb1/T6	entry: table passes the end	1
+case	host_kwb1/T6	defects # and # at once	36
+case	host_kwb1/T6	defects # and #A at once	9
+case	host_kwb1/T6	a signature block without a hook	1
+case	host_kwb1/T8	ROM version #	4
+case	host_kwb1/T8	ROM version #, no valid block	1
+case	host_kwb1/T10	trials #, slot #, trial start #	2
+case	host_kwb1/T10	trials #, slot #, after the last trial start	2
+case	host_kwb1/T10	a normal start	1
+case	host_kwb1/T10	left in deep power-down	1
+case	host_kwb1/T10	an erase runs for another # ms	1
+case	host_kwb1/T10	busy for ever	1
+case	host_kwb1/T10	no flash	1
+case	host_kwb1/T10	a program never ends	1
+case	host_kwb1/T10	the SPI controller never finishes a byte: # ms each, and the watchdog of # ms stays quiet	1
+case	host_kwb1/T11	medium #: slot # fails after loading, slot # starts	2
+case	host_kwb1/T11	medium #: entry inside the image, signature block, end at BL#	2
+case	host_kwb1/T11	medium #: request #	6
+case	host_kwb1/T11	medium #: request #FF#	2
+case	host_kwb1/T11	medium #: request FFFF#	2
+case	host_kwb1/T11	medium #: request ABCD#A#	2
+case	host_kwb1/T11	medium #: request #FF#A#, no valid information block	2
+case	host_kwb1/T11	medium #: request with a wrong check	2
+case	host_kwb1/T11	medium #: nothing to start	2
+case	host_kwb1/T13	medium #, slots empty, BL# started with how #	10
+case	host_kwb1/T13	medium #, firmware for another board, BL# started with how #	10
+case	host_kwb1/T13	medium #, firmware needs a newer BL#, BL# started with how #	10
+case	host_kwb1/T13	medium #, no storage device, BL# started with how #	10
+case	host_kwb1/T13	medium #, payloads damaged, BL# started with how #	10
+case	host_kwb1n/T1	CRC-#	1
+case	host_kwb1n/T1	R#: nothing to start, medium #	1
+case	host_kwb1n/T1	E#, board #, BL# # in slot #, medium #	2
+case	host_kwb1n/T1	E#, board # in slot #, medium #	2
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #FFFFFFF, slot # #xFF version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # #xFF version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version FFFFFFFF, slot # #xFF version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #xFF version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #FFFFFFF, slot # #x# version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # #x# version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # #x# version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version FFFFFFFF, slot # #x# version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # #x# version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #FFFFFFF, slot # torn header version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # torn header version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # torn header version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version FFFFFFFF, slot # torn header version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # torn header version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #FFFFFFF, slot # confirmed, bad payload version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, bad payload version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version FFFFFFFF, slot # confirmed, bad payload version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, bad payload version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #FFFFFFF, slot # trial, bad payload version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial, bad payload version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version FFFFFFFF, slot # trial, bad payload version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial, bad payload version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #FFFFFFF, slot # new version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # new version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # new version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # new version FFFFFFFF, slot # new version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # new version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #FFFFFFF, slot # trial version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # trial version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # trial version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # trial version FFFFFFFF, slot # trial version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # trial version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # #xFF version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # #x# version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # torn header version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # confirmed, bad payload version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # trial, bad payload version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # new version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # trial version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # tried # version #	48
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #FFFFFFF, slot # tried # version #	4
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # tried # version #FFFFFFF	4
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # tried # version FFFFFFFF	4
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version FFFFFFFF, slot # tried # version #	4
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # confirmed version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # confirmed, trial word set version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # stale words version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # tried #, the first word lost version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried # version #, slot # tried #, the second word lost version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #FFFFFFF, slot # confirmed version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # confirmed version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version FFFFFFFF, slot # confirmed version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #FFFFFFF, slot # confirmed, trial word set version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # confirmed, trial word set version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version FFFFFFFF, slot # confirmed, trial word set version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # confirmed, trial word set version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #FFFFFFF, slot # stale words version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # stale words version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # stale words version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version FFFFFFFF, slot # stale words version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # stale words version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #FFFFFFF, slot # tried #, the first word lost version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the first word lost version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version FFFFFFFF, slot # tried #, the first word lost version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the first word lost version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # #xFF version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # #x# version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # torn header version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # trial, bad payload version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # new version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # trial version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried # version #	12
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # confirmed, trial word set version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # stale words version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the first word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version #	3
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #FFFFFFF, slot # tried #, the second word lost version #	1
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version #FFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version #, slot # tried #, the second word lost version FFFFFFFF	1
+case	host_kwb1n/T2	trials #, medium #, slot # tried #, the second word lost version FFFFFFFF, slot # tried #, the second word lost version #	1
+case	host_kwb1n/T3	trials #, medium #, slot #, trial start #	4
+case	host_kwb1n/T4	NOR slot #, trials #, # counted, cut #	140
+case	host_kwb1n/T4	NOR with one program per unit, slot #, trials #, # counted, cut #	32
+case	host_kwb1n/T5	both on trial: medium #, slot # damaged, slot # protected	2
+case	host_kwb1n/T5	write protected: medium #, slot #	2
+case	host_kwb1n/T5	write protected: medium #, slot #, alone	2
+case	host_kwb1n/T5	write protected: medium #, slot #, beside an older unconfirmed one	2
+case	host_kwb1n/T6	hdr_version #	2
+case	host_kwb1n/T6	header CRC	1
+case	host_kwb1n/T6	a BL# image in a firmware slot	1
+case	host_kwb1n/T6	type #	1
+case	host_kwb1n/T6	an unknown optional feature is ignored	1
+case	host_kwb1n/T6	an unknown required feature, bit #	2
+case	host_kwb1n/T6	a reserved byte is ignored	1
+case	host_kwb1n/T6	CPU kind #	1
+case	host_kwb1n/T6	CPU kind of another CPU	1
+case	host_kwb1n/T6	CPU kind #: no shift by more than #	1
+case	host_kwb1n/T6	no identity	1
+case	host_kwb1n/T6	identity in the second entry, one valid	1
+case	host_kwb1n/T6	identity in the second entry, two valid	1
+case	host_kwb1n/T6	identity in the eighth entry	1
+case	host_kwb1n/T6	# entries claimed, none fits	1
+case	host_kwb1n/T6	another board of this chip	1
+case	host_kwb1n/T6	the right board of another chip	1
+case	host_kwb1n/T6	min_rom = ROM version	1
+case	host_kwb1n/T6	min_rom = ROM version + #	1
+case	host_kwb1n/T6	min_rom #x#: both bytes count	1
+case	host_kwb1n/T6	min_bl# = version	1
+case	host_kwb1n/T6	min_bl# = version + #	1
+case	host_kwb1n/T6	payload of # bytes	3
+case	host_kwb1n/T6	payload of #xFFFFFFFF bytes	1
+case	host_kwb1n/T6	payload of #xFFFFFE# bytes: rounding would wrap	1
+case	host_kwb1n/T6	payload of a slot and a byte	1
+case	host_kwb1n/T6	payload up to BL#	1
+case	host_kwb1n/T6	payload one byte into BL#	1
+case	host_kwb1n/T6	last block padded up to BL#	1
+case	host_kwb1n/T6	signature block up to BL#	1
+case	host_kwb1n/T6	signature block into BL#	1
+case	host_kwb1n/T6	signature block of # bytes	2
+case	host_kwb1n/T6	load address # below BL#, one block	1
+case	host_kwb1n/T6	load address # below BL#, # bytes: the padding counts	1
+case	host_kwb1n/T6	padding of the signature block into BL#	1
+case	host_kwb1n/T6	load address at BL#	1
+case	host_kwb1n/T6	load address # behind the start of BL#	1
+case	host_kwb1n/T6	load address below code RAM	1
+case	host_kwb1n/T6	load address in data RAM	1
+case	host_kwb1n/T6	load address not a multiple of #	1
+case	host_kwb1n/T6	entry not a multiple of #	1
+case	host_kwb1n/T6	entry below the payload	1
+case	host_kwb1n/T6	entry: last possible table	1
+case	host_kwb1n/T6	entry: table passes the end	1
+case	host_kwb1n/T6	defects # and # at once	36
+case	host_kwb1n/T6	defects # and #A at once	9
+case	host_kwb1n/T6	a signature block without a hook	1
+case	host_kwb1n/T8	ROM version #	4
+case	host_kwb1n/T8	ROM version #, no valid block	1
+case	host_kwb1n/T10	trials #, slot #, trial start #	4
+case	host_kwb1n/T10	trials #, slot #, after the last trial start	2
+case	host_kwb1n/T10	a normal start	1
+case	host_kwb1n/T10	left in deep power-down	1
+case	host_kwb1n/T10	an erase runs for another # ms	1
+case	host_kwb1n/T10	busy for ever	1
+case	host_kwb1n/T10	no flash	1
+case	host_kwb1n/T10	a program never ends	1
+case	host_kwb1n/T10	the SPI controller never finishes a byte: # ms each, and the watchdog of # ms stays quiet	1
+case	host_kwb1n/T11	medium #: slot # fails after loading, slot # starts	1
+case	host_kwb1n/T11	medium #: entry inside the image, signature block, end at BL#	1
+case	host_kwb1n/T11	medium #: request #	3
+case	host_kwb1n/T11	medium #: request #FF#	1
+case	host_kwb1n/T11	medium #: request FFFF#	1
+case	host_kwb1n/T11	medium #: request ABCD#A#	1
+case	host_kwb1n/T11	medium #: request #FF#A#, no valid information block	1
+case	host_kwb1n/T11	medium #: request with a wrong check	1
+case	host_kwb1n/T11	medium #: nothing to start	1
+case	host_kwb1n/T13	medium #, slots empty, BL# started with how #	5
+case	host_kwb1n/T13	medium #, firmware for another board, BL# started with how #	5
+case	host_kwb1n/T13	medium #, firmware needs a newer BL#, BL# started with how #	5
+case	host_kwb1n/T13	medium #, no storage device, BL# started with how #	5
+case	host_kwb1n/T13	medium #, payloads damaged, BL# started with how #	5
+wait	ref_m0	delay	1
+wait	ref_m0	SPI byte	1
+wait	ref_m0	NOR reset	1
+wait	ref_m0	NOR program	1
+wait	ref_m0	controller reset	1
+wait	ref_m0	clock update	1
+wait	ref_m0	command accepted	1
+wait	ref_m0	command done	1
+wait	ref_m0	device busy	1
+wait	ref_m0	read data	1
+wait	ref_m0	read over	1
+wait	ref_m0	room for write data	1
+wait	ref_m0	write over	1
+wait	ref_m0	programming	1
+wait	ref_m0	CMD1 loop	1
+wait	ref_m0_r2	delay	1
+wait	ref_m0_r2	SPI byte	1
+wait	ref_m0_r2	NOR reset	1
+wait	ref_m0_r2	NOR program	1
+wait	ref_m0_r2	controller reset	1
+wait	ref_m0_r2	clock update	1
+wait	ref_m0_r2	command accepted	1
+wait	ref_m0_r2	command done	1
+wait	ref_m0_r2	device busy	1
+wait	ref_m0_r2	read data	1
+wait	ref_m0_r2	read over	1
+wait	ref_m0_r2	room for write data	1
+wait	ref_m0_r2	write over	1
+wait	ref_m0_r2	programming	1
+wait	ref_m0_r2	CMD1 loop	1
+wait	ref_m0_s	delay	1
+wait	ref_m0_s	SPI byte	1
+wait	ref_m0_s	NOR reset	1
+wait	ref_m0_s	NOR program	1
+wait	ref_m0_s	controller reset	1
+wait	ref_m0_s	clock stable	1
+wait	ref_m0_s	command accepted	1
+wait	ref_m0_s	command done	1
+wait	ref_m0_s	device busy	1
+wait	ref_m0_s	read data	1
+wait	ref_m0_s	read over	1
+wait	ref_m0_s	room for write data	1
+wait	ref_m0_s	programming	1
+wait	ref_m0_s	CMD1 loop	1
+wait	ref_m0_n	delay	1
+wait	ref_m0_n	SPI byte	1
+wait	ref_m0_n	NOR reset	1
+wait	ref_m0_n	NOR program	1
+wait	ref_m0_s_n	delay	1
+wait	ref_m0_s_n	SPI byte	1
+wait	ref_m0_s_n	NOR reset	1
+wait	ref_m0_s_n	NOR program	1
+wait	ref_m0_rec	delay	1
+wait	ref_m0_rec	SPI byte	1
+wait	ref_m0_rec	NOR reset	1
+wait	ref_m0_rec	NOR program	1
+wait	ref_m0_rec	UART byte	1
+wait	ref_m0_rec	room in the UART	1
+wait	ref_m0_rec	controller reset	1
+wait	ref_m0_rec	clock update	1
+wait	ref_m0_rec	command accepted	1
+wait	ref_m0_rec	command done	1
+wait	ref_m0_rec	device busy	1
+wait	ref_m0_rec	read data	1
+wait	ref_m0_rec	read over	1
+wait	ref_m0_rec	room for write data	1
+wait	ref_m0_rec	write over	1
+wait	ref_m0_rec	programming	1
+wait	ref_m0_rec	CMD1 loop	1
+wait	ref_m0_s_rec	delay	1
+wait	ref_m0_s_rec	SPI byte	1
+wait	ref_m0_s_rec	NOR reset	1
+wait	ref_m0_s_rec	NOR program	1
+wait	ref_m0_s_rec	UART byte	1
+wait	ref_m0_s_rec	room in the UART	1
+wait	ref_m0_s_rec	controller reset	1
+wait	ref_m0_s_rec	clock stable	1
+wait	ref_m0_s_rec	command accepted	1
+wait	ref_m0_s_rec	command done	1
+wait	ref_m0_s_rec	device busy	1
+wait	ref_m0_s_rec	read data	1
+wait	ref_m0_s_rec	read over	1
+wait	ref_m0_s_rec	room for write data	1
+wait	ref_m0_s_rec	programming	1
+wait	ref_m0_s_rec	CMD1 loop	1
+wait	ref_m0_user	delay	1
+wait	ref_m0_user	SPI byte	1
+wait	ref_m0_user	NOR reset	1
+wait	ref_m0_user	NOR program	1
+wait	ref_m0_user	controller reset	1
+wait	ref_m0_user	clock update	1
+wait	ref_m0_user	command accepted	1
+wait	ref_m0_user	command done	1
+wait	ref_m0_user	device busy	1
+wait	ref_m0_user	read data	1
+wait	ref_m0_user	read over	1
+wait	ref_m0_user	room for write data	1
+wait	ref_m0_user	write over	1
+wait	ref_m0_user	programming	1
+wait	ref_m0_user	CMD1 loop	1
+wait	ref_m0_v	delay	1
+wait	ref_m0_v	SPI byte	1
+wait	ref_m0_v	NOR reset	1
+wait	ref_m0_v	NOR program	1
+wait	ref_m0_v	PLL lock	1
+wait	ref_m0_v	controller reset	1
+wait	ref_m0_v	clock update	1
+wait	ref_m0_v	command accepted	1
+wait	ref_m0_v	command done	1
+wait	ref_m0_v	device busy	1
+wait	ref_m0_v	read data	1
+wait	ref_m0_v	read over	1
+wait	ref_m0_v	room for write data	1
+wait	ref_m0_v	write over	1
+wait	ref_m0_v	programming	1
+wait	ref_m0_v	CMD1 loop	1

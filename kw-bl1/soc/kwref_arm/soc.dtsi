@@ -1,0 +1,60 @@
+/* PLACEHOLDER reference chip "kwref_arm" (Cortex-M0): every address, size and clock number here is invented until a real
+ * part exists.
+ *
+ * The boot contract calls these numbers the chip table; the ROM and the firmware hold copies of their own. Chips derived
+ * from this one include it and state what differs. doc/devicetree.md explains the notation and every property. */
+#include <armv6-m.dtsi>
+
+/ {
+    /* Identity (contract 9.1, 9.2) */
+    kw,chip-id = <0x4B01>;
+    kw,cpu-accept = <0x00000002>;               /* bit n: firmware of CPU kind n runs here */
+
+    /* Memory (contract 6) */
+    chosen {
+        kw,code-ram = &code_ram;
+        kw,data-ram = &data_ram;
+        kw,loader-ram-size = <0x4000>;          /* loader area at the end of code RAM: where this BL1 lives */
+    };
+    code_ram: memory@10000000 { reg = <0x10000000 0x20000>; };
+    data_ram: memory@20000000 { reg = <0x20000000 0x10000>; };
+
+    cpus: cpus {
+        kw,cpu-kind = <0x01>;                   /* the kind this BL1 is compiled for: "cpu" of its own image header */
+        kw,clock-hz = <8000000>;                /* highest CPU clock BL1 runs with, the reset clock included */
+        /* The two cycle counts turn milliseconds into turns of a loop. A count that is too low only makes a bound or a
+         * delay longer, one that is too high makes it too short: take the lowest that the CPU can reach. */
+        kw,poll-cycles = <9>;                   /* fewest CPU cycles of one turn of a poll loop */
+        kw,loop-cycles = <14>;                  /* fewest CPU cycles of one turn of the loop in kw_delay_ms() */
+        cpu0: cpu@0 { compatible = "arm,cortex-m0"; reg = <0>; };
+    };
+
+    soc: soc {
+        clkc: clock-controller@40000000 {
+            compatible = "kw,placeholder-clkc";
+            reg = <0x40000000 0x1000>;
+            kw,pll-hz = <0>;                    /* CPU clock BL1 sets; not known yet: the reset clock stays */
+            status = "disabled";
+        };
+        emmc0: mmc@40010000 {
+            compatible = "snps,dw-mshc";
+            reg = <0x40010000 0x1000>;
+            kw,fifo-offset = <0x200>;           /* offset of the data FIFO; 0x100 before release 2.40a */
+            kw,div-id = <10>;                   /* card clock at most 400 kHz: input clock / (2 * 10) */
+            kw,div-xfer = <0>;                  /* card clock at most 20 MHz: 0 = the input clock */
+            kw,power-ms = <1>;                  /* the ROM has waited for the supply; the CMD1 loop covers the rest */
+            status = "disabled";
+        };
+        spi0: spi@40020000 {
+            compatible = "kw,placeholder-spi";
+            reg = <0x40020000 0x1000>;
+            status = "disabled";
+        };
+        uart0: serial@40030000 {
+            compatible = "kw,placeholder-uart";
+            reg = <0x40030000 0x1000>;
+            kw,divider = <69>;                  /* 115200 baud from 8 MHz */
+            status = "disabled";
+        };
+    };
+};

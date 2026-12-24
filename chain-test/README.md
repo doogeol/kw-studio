@@ -20,10 +20,10 @@ Needed: Python 3.8 or later. For the stand-in also `arm-none-eabi-gcc`.
 ```
 python3 selftest.py                                        # the test of the test; needs no binary, under a second
 
-python3 standin/make_fw.py --chip kwc1 -o fw.img
-python3 standin/make_fw.py --chip kwc1 --version 0x20000 --size 9000 -o fw2.img
+python3 standin/make_fw.py --chip kwref_arm -o fw.img
+python3 standin/make_fw.py --chip kwref_arm --version 0x20000 --size 9000 -o fw2.img
 python3 run.py --rom rom.bin --bl1 bl1.img --fw fw.img --fw2 fw2.img \
-        --bl1b bl1-version2.img --bl1b bl1-other-board.img --bl1-stream bl1-recovery.img [--medium nor] [--chip kwc1s] [-v]
+        --bl1b bl1-version2.img --bl1b bl1-other-board.img --bl1-stream bl1-recovery.img [--medium nor] [--chip kwref_arm_s] [-v]
 
 python3 wrong_copies.py --rom rom.bin --bl1 bl1.img --fw fw.img    # does it notice a wrong number?
 ```
@@ -45,15 +45,21 @@ shows every jump: registers, shared block, state words written by a loader. The 
 
 The three files must describe the same chip: the chip id, not the name of a preset, decides.
 
-| `--chip` | ROM code | BL1 |
-|---|---|---|
-| `kwc1` (0x4B01, two cores, DW MSHC) | preset `m0-dw` | presets `m0-dw`, `m0-recovery` (`--bl1-stream`); chip `kwc1` with board `kwb1n` (`--bl1b`; as `--bl1` with `--medium nor --bl1-trials 2`) |
-| `kwc1s` (0x4B02, one core, DWC_mshc) | preset `derived-emmc` | presets `m0-sdhci`, `m0-derived` (`--bl1b`); chip `kwc1s` with board `kwb1r` (`--bl1-stream`) |
-| `kwc1h` (0x4B71, two cores, DWC_mshc) | preset `m0-sdhci` | none: a test chip inside the ROM project. Without `--bl1` the scenarios `direct`, `direct-refused`, `trial-request`, `power-cycle` and, on the eMMC, `emmc-half-way` run |
+A chip has the name of its SoC in both projects (contract 9.2); a preset has the name of its board. The projects offer every preset
+also with the ending `-make`, for make instead of Ninja; the images are in `build/<preset>/` of the project.
 
-A pair without a preset is built with `cmake -S . -B build/x -G "Unix Makefiles" -DKW_CHIP=kwc1s -DKW_BOARD=kwb1r
--DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake` in the folder of the project. Equal names of presets in two projects do not mean
-the same chip: `m0-sdhci` is 0x4B71 in the ROM project and 0x4B02 in the BL1 project.
+| `--chip` | ROM code | `--bl1` | `--bl1b`, another board | `--bl1-stream` |
+|---|---|---|---|---|
+| `kwref_arm` (0x4B01, two cores, DW MSHC) | `ref_m0` | `ref_m0` | `ref_m0_n` | `ref_m0_rec` |
+| `kwref_arm_s` (0x4B02, one core, DWC_mshc) | `ref_m0_s` | `ref_m0_s` | `ref_m0_s_n` | `ref_m0_s_rec` |
+| `kwref_arm_h` (0x4B71, two cores, DWC_mshc) | `ref_m0_h` | none | - | - |
+
+- `kwref_arm_h` is a test chip inside the ROM project. Without `--bl1` the scenarios `direct`, `direct-refused`, `trial-request`,
+  `power-cycle` and, on the eMMC, `emmc-half-way` run.
+- The BL1 with a higher version (the second `--bl1b`) has no preset: build a copy of the BL1 project with `KW_CFG_BL1_VERSION=2` in
+  `boards/ref_m0/board.cmake`; the other boards inherit it.
+- The BL1 of `ref_m0_n` and `ref_m0_s_n` can also be `--bl1` with `--medium nor`. Both start a firmware on trial twice:
+  `--bl1-trials 2`.
 
 ## Files
 
@@ -68,7 +74,7 @@ the same chip: `m0-sdhci` is 0x4B71 in the ROM project and 0x4B02 in the BL1 pro
 | `chips/*.json` | the virtual chips: one more copy of the numbers |
 | `standin/` | the stand-in firmware and the program that makes it |
 | `selftest.py` | `contract.py` against every byte vector of the contract; simulator and models against small stubs |
-| `wrong_copies.py` | twenty copies of the binaries with one mistake each; every one has to be found |
+| `wrong_copies.py` | copies of the binaries (21 for `kwref_arm`) with one mistake each; every one has to be found |
 
 ## What is watched in every scenario
 
@@ -79,6 +85,7 @@ the same chip: `m0-sdhci` is 0x4B71 in the ROM project and 0x4B02 in the BL1 pro
 - Media [2.5, 3.1, 3.2, 4.2]: the ROM writes nothing and uses only the frozen commands, at most 400 kHz until CMD7 and 20 MHz
   afterwards; a BL1 writes tried words only, and no 16-byte unit of the NOR twice.
 - Controllers: commands without a card clock, FIFO misuse, registers written while they are locked, status bits left over ...
+- UART: no byte is cut off, by a new set-up, by the jump to an image or by a reset that a loader asks for.
 - Any fault of a core.
 
 The models accept every legal command sequence, not only the one of today's drivers. DMA, boot operation mode and commands outside
@@ -86,9 +93,9 @@ of the model are reported by name; they are missing here, not forbidden (the ROM
 
 ## The virtual chip
 
-`chips/kwc1.json` holds the placeholder chip of contract 9.3. The contract does not give addresses for the devices of the
-placeholder chips, a register layout for SPI controller and UART, or RAM sizes for `kwc1s`: these were read off the bus accesses,
-the machine code and the headers of the finished `rom.bin` and `bl1.img`. So for these numbers the test finds a **difference**
+`chips/kwref_arm.json` holds the placeholder chip of contract 9.3. The contract does not give addresses for the devices of the
+placeholder chips, a register layout for SPI controller and UART, or RAM sizes for `kwref_arm_s`: these were read off the bus
+accesses, the machine code and the headers of the finished `rom.bin` and `bl1.img`. So for these numbers the test finds a **difference**
 between ROM code and BL1, or a change against the day they were written down, but not a mistake both have had from the beginning.
 All of them are PLACEHOLDERS until a real chip exists.
 
@@ -96,8 +103,8 @@ The stand-in reaches the state words through a test port at 0x4FFF0000 (`TestPor
 
 ## Known result
 
-With the builds of 2026-12-24 every scenario passes for `kwc1` and `kwc1s`, on the eMMC boot areas and on SPI NOR. Two rules are easy to
-break and have scenarios of their own:
+With the builds of 2026-12-25 every scenario passes for `kwref_arm` and `kwref_arm_s`, on the eMMC boot areas and on SPI NOR, and
+the five of the direct path for `kwref_arm_h`. Two rules are easy to break and have scenarios of their own:
 
 - `stream-bl1` (story C8) with `--medium nor`: a BL1 that came by stream is told `medium` = 4 and has to find the firmware on every
   storage medium it was built for, not only on the first one of its board.
@@ -120,5 +127,5 @@ A new chip is a new file in `chips/`; another controller is a class in `hosts.py
 - After a start from the stream the contract does not say to which medium the four reject codes belong: they are not compared then.
 - The BL1 takes the chip id from the ROM's information block. A wrong number in its own table is visible here only in the header
   of its image.
-- `--medium emmc-user` needs a ROM built for that layout, and no board of the ROM project has it. The list passed once with a copy
-  of that project in which `KW_ROM_EMMC` was 2, and the BL1 of chip `kwc1` with board `test_user`.
+- `--medium emmc-user` needs a ROM built for that layout, and no board of the ROM project has it. Take a copy of that project with
+  `kw,boot-media = <2 3>` in `boards/ref_m0/board.dts`, and the BL1 of board `ref_m0_user`.

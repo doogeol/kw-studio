@@ -1,0 +1,3 @@
+/* Host tests: more code RAM: the largest firmware a slot holds does not fit into the code RAM of the reference chip, so the
+ * limit of the slot could not be told from the limit of the RAM. */
+&code_ram { reg = <0x10000000 0x100000>; };

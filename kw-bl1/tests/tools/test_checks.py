@@ -1,26 +1,27 @@
 """The checks of the build themselves: each one accepts what is right and fails on a planted violation.
 
-usage: test_checks.py [CMAKE]       CMAKE = the cmake program, for the tests of cmake/chain.cmake
+usage: test_checks.py [CMAKE]       CMAKE = the cmake program, for the tests of cmake/kw_chain.cmake
 """
 import fnmatch
 import os
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
-sys.path[:0] = [HERE, os.path.join(ROOT, 'tools')]
+sys.path[:0] = [HERE, os.path.join(ROOT, 'scripts')]
 import check_insn                                               # noqa: E402
 import check_names                                              # noqa: E402
 import check_size                                               # noqa: E402
 from bl1img import ImageError                                   # noqa: E402
+from command import run                                         # noqa: E402
 from elfmake import make_elf                                    # noqa: E402
 
 CMAKE = shutil.which('cmake')
+TOPS = ('arch', 'boards', 'cmake', 'drivers', 'dts', 'include', 'lib', 'soc', 'subsys')       # what check_names.py reads
 
 
 class Size(unittest.TestCase):
@@ -35,21 +36,21 @@ Linker script and memory map
 .text           0x1001c000       0x54
                 0x1001c000                        __bl1_start = .
  *(.vectors)
- .vectors       0x1001c000       0x40 CMakeFiles/bl1.dir/src/arm/start.S.obj
+ .vectors       0x1001c000       0x40 CMakeFiles/bl1.dir/arch/arm/kw_arm_start.S.obj
  .text.a_function_with_a_long_name
-                0x1001c040        0x6 CMakeFiles/bl1.dir/src/nor.c.obj
+                0x1001c040        0x6 CMakeFiles/bl1.dir/drivers/flash/spi_nor.c.obj
  *fill*         0x1001c046        0x2 
- .text.unused   0x1001c048        0x0 CMakeFiles/bl1.dir/src/nor.c.obj
- .rodata.x      0x1001c048        0xc CMakeFiles/bl1.dir/chips/some_chip/clock.c.obj
+ .text.unused   0x1001c048        0x0 CMakeFiles/bl1.dir/drivers/flash/spi_nor.c.obj
+ .rodata.x      0x1001c048        0xc CMakeFiles/bl1.dir/soc/some_chip/clock.c.obj
                 0x1001c054                        . = ALIGN (0x4)
                 0x1001c054                        __bl1_end = .
 
 .bss            0x2000f000        0x8
                 0x2000f000                        __bss_start = .
- .bss.x         0x2000f000        0x8 CMakeFiles/bl1.dir/src/nor.c.obj
+ .bss.x         0x2000f000        0x8 CMakeFiles/bl1.dir/drivers/flash/spi_nor.c.obj
                 0x2000f008                        __bss_end = .
 '''
-    BUDGET = 'entry 64 src/*/start.S  # comment\nnor 6 src/nor.c\nchip-board 12 chips/* boards/*\n'
+    BUDGET = 'entry 64 arch/*/*_start.S  # comment\nnor 6 drivers/flash/spi_nor.c\nhooks 12 soc/*/*.c boards/*/*.c\n'
 
     def errors(self, map_text=MAP, budget=BUDGET, gate=0x54, limit=None):
         return check_size.check(map_text, budget, gate, limit)[1]
@@ -66,19 +67,23 @@ Linker script and memory map
         one('the gate is 83', gate=0x53)
         one('the loader area 80', limit=0x50)
         one('the loader area 80', map_text=self.MAP.replace('0x00004000', '0x00000050'))
-        one('belongs to no part', budget=self.BUDGET.replace('src/nor.c', 'src/nand.c'))
-        one('belongs to nor and chip-board', budget=self.BUDGET.replace('chips/*', 'chips/* src/nor.c'))
+        one('belongs to no part', budget=self.BUDGET.replace('spi_nor.c', 'nand.c'))
+        one('belongs to nor and hooks', budget=self.BUDGET.replace('soc/*', 'drivers/flash/* soc/*'))
         one('the map lists', map_text=self.MAP.replace(' *fill* ', ' (fill) '))
 
     def test_budget_of_the_project(self):
-        with open(os.path.join(ROOT, 'tools', 'budget.txt')) as f:
+        with open(os.path.join(ROOT, 'scripts', 'budget.txt')) as f:
             budget = check_size.read_budget(f.read())
         self.assertLessEqual(sum(b for _, b, _ in budget), 8192)
-        for folder in ('src', os.path.join('src', 'arm'), os.path.join('src', 'riscv')):
-            for name in os.listdir(os.path.join(ROOT, folder)):
-                if name.endswith(('.c', '.S')):
-                    path = os.path.join(folder, name).replace(os.sep, '/')
-                    self.assertEqual(sum(any(fnmatch.fnmatch(path, p) for p in patterns) for _, _, patterns in budget), 1, path)
+        found = 0
+        for top in ('arch', 'drivers', 'lib', 'soc', 'boards', 'subsys'):
+            for folder, _, names in os.walk(os.path.join(ROOT, top)):
+                for name in names:
+                    if name.endswith(('.c', '.S')):
+                        path = os.path.relpath(os.path.join(folder, name), ROOT).replace(os.sep, '/')
+                        self.assertEqual(sum(any(fnmatch.fnmatch(path, p) for p in patterns) for _, _, patterns in budget), 1, path)
+                        found += 1
+        self.assertGreater(found, 14)
 
 
 class Instructions(unittest.TestCase):
@@ -134,8 +139,9 @@ class Names(unittest.TestCase):
 
     def errors(self, path=None, old=None, new=None):
         with tempfile.TemporaryDirectory() as d:
-            for top in ('src', 'chips', 'boards'):
+            for top in TOPS:
                 shutil.copytree(os.path.join(ROOT, top), os.path.join(d, top))
+            shutil.copy(os.path.join(ROOT, 'CMakeLists.txt'), d)
             if path:
                 full = os.path.join(d, path)
                 text = ''
@@ -152,110 +158,176 @@ class Names(unittest.TestCase):
         self.assertEqual(self.errors(), [])
 
     def test_violations(self):
-        inc = '#include "bl1.h"\n'
+        inc = '#include <kw/bl1.h>\n'
         cases = (
-            ('of a chip or board', 'src/nor.c', inc, '/* as on kwc1 */\n' + inc),
-            ('of a chip or board', 'src/arm/bl1.ld', 'MEMORY', '/* KWB1N */ MEMORY'),
-            ('compares a chip', 'src/bl1_main.c', 'hz = chip_clock_init();', 'hz = bl1_chip == 5 ? 1 : 0;'),
-            ('compares a chip', 'src/bl1_main.c', inc, inc + '#if KW_CHIP_ID\n#endif\n'),
-            ('compares a chip', 'src/bl1_dev.c', inc, inc + '#if 1 && \\\n    KW_BOARD_ID\n#endif\n'),
-            ('compares a chip', 'src/bl1_dev.c', 'dev_medium = (uint8_t)m;', 'if (board_id() == 1) m = 3;'),
-            ('compares a chip', 'src/bl1_image.c', '    c->rank = 0;', '    if (c->h.ids[0].board) return 0;'),
-            ('compares a chip', 'chips/kwc1/clock.c', '    CW(0, 1);', '    if (KW_CHIP_ID > 3) CW(0, 1);'),
-            ('write <chip.h>', 'chips/kwc1/clock.c', '#include <bl1.h>', '#include "chip.h"\n#include <bl1.h>'),
-            ('write <chip.h>', 'chips/kwc1/clock.c', '#include <bl1.h>', '#include "../kwc1/chip.h"\n#include <bl1.h>'),
-            ('write <board.h>', 'src/bl1.h', '#include <board.h>', '# include "board.h"'),
-            ('write <hooks.h>', 'chips/kwc1/chip.h', '#define KW_CHIP_KWC1_H', '#define KW_CHIP_KWC1_H\n#include "hooks.h"'),
-            ('include guard', 'chips/kwc1s/chip.h', 'KW_CHIP_KWC1S_H\n#define KW_CHIP_KWC1S_H', 'KW_CHIP_KWC1_H\n#define KW_CHIP_KWC1_H'),
-            ('include guard', 'boards/kwb1/board.h', '#ifndef KW_BOARD_KWB1_H', ''),
-            ('no use for CMD35', 'src/emmc_dw.h', '#define HC_CMD17', '#define HC_CMD35     (35u | 0x2140u)\n#define HC_CMD17'),
-            ('no use for CMD38', 'src/emmc_sdhci.h', '#define HC_CMD17', '#define HC_CMD38 HC(38, 0x1B, 0)\n#define HC_CMD17'),
-            ('begin with the index 13', 'src/emmc_dw.h', '(13u |', '(38u |'),
-            ('begin with the index 7', 'src/emmc_sdhci.h', 'HC(7,', 'HC(36,'),
-            ('write command outside', 'src/bl1_dev.c', inc, inc + 'const int x = HC_CMD24;\n'),
-            ('write command outside', 'src/emmc_dw.c', 'if (cmd & CMD_DATA)', 'if (cmd == HC_CMD25)'),
-            ('eMMC command outside', 'src/bl1_dev.c', '    dev_medium = (uint8_t)m;', '    host_cmd(3, 0, 0);'),
-            ('SPI transfer outside', 'src/bl1_dev.c', '    dev_medium = (uint8_t)m;', '    spi_xfer(0x06);'),
-            ('opcode 0x20', 'src/nor.c', 'op(0x99)', 'op(0x20)'),
-            ('opcode 0xD8', 'src/nor.c', 'spi_xfer(0x03);', 'spi_xfer(0xD8);'),
-            ('opcode 0x52', 'src/nor.c', 'spi_xfer(0x05);', 'st = spi_xfer(0x52);'),
-            ('opcode 199', 'src/nor.c', 'op(0x66)', 'op(199)'),
-            ('opcode len', 'src/nor.c', 'op(0x06)', 'op(len)'),
-            ('not followed by the opcode', 'src/nor.c', '    spi_xfer(0x02);', '    len += 0;\n    spi_xfer(0x02);'),
+            ('of a chip or board', 'drivers/flash/spi_nor.c', inc, '/* as on kwref_arm */\n' + inc),
+            ('of a chip or board', 'arch/arm/bl1.ld.in', 'MEMORY', '/* REF_M0_N */ MEMORY'),
+            ('of a chip or board', 'CMakeLists.txt', 'enable_language(C)', 'if(KW_SOC STREQUAL "kwref_arm_s")\nendif()\nenable_language(C)'),
+            ('of a chip or board', 'cmake/kw_dts.cmake', 'function(kw_dts', '# ref_m0\nfunction(kw_dts'),
+            ('compares a chip', 'subsys/boot/bl1_main.c', 'hz = kw_clock_init();', 'hz = bl1_chip == 5 ? 1 : 0;'),
+            ('compares a chip', 'subsys/boot/bl1_main.c', inc, inc + '#if KW_DT_CHIP_ID\n#endif\n'),
+            ('compares a chip', 'subsys/boot/bl1_medium.c', inc, inc + '#if 1 && \\\n    KW_DT_BOARD_ID\n#endif\n'),
+            ('compares a chip', 'subsys/boot/bl1_medium.c', 'medium_now = (uint8_t)m;', 'if (board_id() == 1) m = 3;'),
+            ('compares a chip', 'subsys/boot/bl1_image.c', '    c->rank = 0;', '    if (c->h.ids[0].board) return 0;'),
+            ('compares a chip', 'drivers/clock/clkc.c', '    wr32(c->base + CONTROL, 1);', '    if (KW_DT_CHIP_ID > 3) wr32(c->base + CONTROL, 1);'),
+            ('write <devicetree_facts.h>', 'drivers/clock/clkc.c', inc, '#include "devicetree_facts.h"\n' + inc),
+            ('write <kw_soc.h>', 'soc/kwref_arm/fixups.c', inc, '#include "../kwref_arm/kw_soc.h"\n' + inc),
+            ('write <kw_board.h>', 'include/kw/bl1.h', '#include <kw_board.h>', '# include "kw_board.h"'),
+            ('write <kw_soc.h>', 'boards/ref_m0/kw_board.h', '#define KW_BOARD_REF_M0_H', '#define KW_BOARD_REF_M0_H\n#include "kw_soc.h"'),
+            ('include guard', 'soc/kwref_rv32/kw_soc.h', 'KW_SOC_KWREF_RV32_H\n#define KW_SOC_KWREF_RV32_H',
+             'KW_SOC_KWREF_ARM_H\n#define KW_SOC_KWREF_ARM_H'),
+            ('include guard', 'boards/ref_m0/kw_board.h', '#ifndef KW_BOARD_REF_M0_H', ''),
+            ('its base is kwref_arm', 'soc/kwref_arm_s/soc.dtsi', '#include <kwref_arm/soc.dtsi>', ''),
+            ('KW_DT_SPI0_BASE is a number of one device', 'drivers/spi/xspi.c', 'c->base + CONTROL, 1', 'KW_DT_SPI0_BASE, 1'),
+            ('KW_DT_EMMC0_POWER_MS is a number of one device', 'drivers/mmc/mmc_core.c', 'c->power_ms', 'KW_DT_EMMC0_POWER_MS'),
+            ('KW_DT_SYS_BASE is a number of one device', 'subsys/boot/bl1_main.c', inc, inc + 'const int x = KW_DT_SYS_BASE;\n'),
+            ('past the functions of its class', 'subsys/boot/bl1_medium.c', '    medium_now = (uint8_t)m;', '    KW_API(d, struct kw_mmc_ops)->cmd(d, 38, 0, 0);'),
+            ('past the functions of its class', 'drivers/mmc/mmc_core.c', '    area_now = 0;', '    ((const struct kw_mmc_ops *)dev->api)->cmd(dev, 38, 0, 0);'),
+            ('its base is kwref_arm', 'soc/kwref_arm_s/soc.dtsi', '#include <kwref_arm/soc.dtsi>', '#include <kwref_arm_v/soc.dtsi>'),
+            ('its base is kwref_arm', 'soc/kwref_rv32/kw_soc.h', '#include <kwref_arm/kw_soc.h>', ''),
+            ('its base is ref_m0', 'boards/ref_m0_n/board.dts', '#include <ref_m0/board.dts>', '#include <ref_m0_rec/board.dts>'),
+            ('its base is none', 'soc/kwref_arm/soc.dtsi', '#include <armv6-m.dtsi>', '#include <kwref_arm_s/soc.dtsi>'),
+            ('no use for CMD35', 'drivers/mmc/dw_mshc.h', '#define HC_CMD17', '#define HC_CMD35     (35u | 0x2140u)\n#define HC_CMD17'),
+            ('no use for CMD38', 'drivers/mmc/dwcmshc.h', '#define HC_CMD17', '#define HC_CMD38 HC(38, 0x1B, 0)\n#define HC_CMD17'),
+            ('begin with the index 13', 'drivers/mmc/dw_mshc.h', '(13u |', '(38u |'),
+            ('begin with the index 7', 'drivers/mmc/dwcmshc.h', 'HC(7,', 'HC(36,'),
+            ('write command outside', 'subsys/boot/bl1_medium.c', inc, inc + 'const int x = HC_CMD24;\n'),
+            ('write command outside', 'subsys/boot/bl1_medium.c', inc, inc + 'const int x = KW_MMC_CMD23;\n'),
+            ('write command outside', 'drivers/mmc/dw_mshc.c', 'if (word & CMD_DATA)', 'if (word == HC_CMD25)'),
+            ('has to be HC_CMD13', 'drivers/mmc/dw_mshc.c', '[KW_MMC_CMD13] = HC_CMD13', '[KW_MMC_CMD13] = HC_CMD6'),
+            ('has to be HC_CMD7', 'drivers/mmc/dwcmshc.c', '[KW_MMC_CMD7] = HC_CMD7', '[KW_MMC_CMD7] = HC_CMD7 | 1'),
+            ('not one word for each', 'drivers/mmc/dwcmshc.c', '        [KW_MMC_CMD0_INIT] = HC_CMD0_INIT,\n', ''),
+            ('is no name KW_MMC_CMD*', 'drivers/mmc/mmc_core.c', 'kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0)', 'kw_mmc_host_cmd(dev, 9, 0, 0)'),
+            ('is no name KW_MMC_CMD*', 'drivers/mmc/mmc_core.c', 'kw_mmc_host_cmd(dev, KW_MMC_CMD6, arg', 'kw_mmc_host_cmd(dev, cmd, arg'),
+            ('is no name KW_MMC_CMD*', 'drivers/mmc/mmc_core.c', 'cmd = KW_MMC_CMD25;', 'cmd = KW_MMC_CMD25 + 1;'),
+            ('is no name KW_MMC_CMD*', 'drivers/mmc/mmc_core.c', 'cmd = KW_MMC_CMD25;', 'cmd++;'),
+            ('eMMC command outside', 'subsys/boot/bl1_medium.c', '    medium_now = (uint8_t)m;', '    kw_mmc_host_cmd(0, KW_MMC_CMD3, 0, 0);'),
+            ('eMMC command outside', 'drivers/mmc/dw_mshc.c', '    soc_emmc_clock_on();', '    dw_mshc_cmd(dev, 38u, 0, 0);'),
+            ('SPI transfer outside', 'subsys/boot/bl1_medium.c', '    medium_now = (uint8_t)m;', '    kw_spi_xfer(0, 0x06);'),
+            ('SPI transfer outside', 'drivers/spi/xspi.c', '    wr32(c->base + CONTROL, 1);', '    xspi_xfer(dev, 0x06);'),
+            ('opcode 0x20', 'drivers/flash/spi_nor.c', 'bus, 0x99)', 'bus, 0x20)'),
+            ('opcode 0xD8', 'drivers/flash/spi_nor.c', 'bus, 0x03);', 'bus, 0xD8);'),
+            ('opcode 0x52', 'drivers/flash/spi_nor.c', 'bus, 0x05);', 'bus, 0x52);'),
+            ('opcode 199', 'drivers/flash/spi_nor.c', 'bus, 0x66)', 'bus, 199)'),
+            ('opcode len', 'drivers/flash/spi_nor.c', 'bus, 0x06)', 'bus, len)'),
+            ('not followed by the opcode', 'drivers/flash/spi_nor.c', '    r = kw_spi_xfer(c->bus, 0x02);', '    len += 0;\n    r = kw_spi_xfer(c->bus, 0x02);'),
+            ('not followed by the opcode', 'drivers/flash/spi_nor.c', '    r = kw_spi_xfer(c->bus, 0x02);', '    r = kw_spi_xfer(other, 0x02);'),
+            ('not followed by the opcode', 'drivers/flash/spi_nor.c', 'kw_spi_cs(c->bus, 1);\n    r = kw_spi_xfer(c->bus, 0x02);', 'kw_spi_cs(c->bus, len);\n    r = kw_spi_xfer(c->bus, 0x02);'),
+            ('is not the bus', 'drivers/flash/spi_nor.c', 'op(c->bus, 0x99)', 'op(other, 0x99)'),
         )
         for text, path, old, new in cases:
             errors = self.errors(path, old, new)
             self.assertTrue(errors and all(text in e for e in errors), (path, new, errors))
 
+    def test_tables(self):
+        """Every function of the class is in the table of a driver, under the name the tests look for."""
+        for text, path, old, new in (
+                ('no function .cs', 'drivers/spi/xspi.c', '    .cs = xspi_cs,\n', ''),
+                ('no function .init', 'drivers/clock/clkc.c', '    .init = clkc_init,\n', ''),
+                ('no function .write512', 'drivers/mmc/dwcmshc.c', '    .write512 = dwcmshc_write512,\n', ''),
+                ('no function .getc', 'drivers/serial/xuart.c', '    .getc = xuart_getc,\n', '    /* .getc = xuart_getc, */\n'),
+                ('has to be called xspi_xfer, not exchange', 'drivers/spi/xspi.c', '.xfer = xspi_xfer', '.xfer = exchange'),
+                ('has to be called dw_mshc_cmd, not 0', 'drivers/mmc/dw_mshc.c', '.cmd = dw_mshc_cmd', '.cmd = 0'),
+                ('has to be called xspi_api', 'drivers/spi/xspi.c', 'kw_spi_ops xspi_api', 'kw_spi_ops spi_api')):
+            errors = self.errors(path, old, new)
+            self.assertTrue(len(errors) == 1 and text in errors[0], (path, new, errors))
+        errors = self.errors('drivers/spi/myspi.c', None, 'const struct kw_spi_ops myspi_api = { .cs = select_it, .xfer = exchange };\n')
+        self.assertEqual(len(errors), 3, errors)
+
+    def test_names_of_a_new_board(self):
+        """A name counts as a word and as a part of an identifier, not inside another word."""
+        board = 'set(KW_BOARD_BASE ref_m0)\n'
+        for name in ('d_base', 'pro', 'car', 'mini'):
+            self.assertEqual(self.errors('boards/%s/board.cmake' % name, None, board), [], name)
+        errors = self.errors('boards/core/board.cmake', None, board)                    # as in mmc_core.c
+        self.assertTrue(errors and all('name "core" of a chip or board, a directory of soc/ or boards/' in e for e in errors), errors)
+        for text in ('kwref_arm_early_init();', 'BOARD_REF_M0_H', 'x-ref_m0.dts'):
+            errors = self.errors('subsys/boot/bl1_medium.c', '#include <kw/bl1.h>\n', '#include <kw/bl1.h>\n/* %s */\n' % text)
+            self.assertEqual(len(errors), 1, text)
+
     def test_new_files_are_seen(self):
-        self.assertTrue(self.errors('chips/kwc1/extra/other.c', None, '#include "chip.h"\n'))
+        self.assertTrue(self.errors('soc/kwref_arm/extra/other.c', None, '#include "kw_soc.h"\n'))
 
     def test_empty_folder(self):
         with tempfile.TemporaryDirectory() as d:
-            for top in ('src', 'chips', 'boards'):
+            for top in TOPS:
                 os.mkdir(os.path.join(d, top))
             self.assertTrue(check_names.check(d)[1])
 
 
 class Chain(unittest.TestCase):
-    """cmake/chain.cmake with small trees of chips and boards."""
+    """cmake/kw_chain.cmake with small trees of SoCs and boards."""
 
-    def config(self, chips, boards, chip='a', board='x', drivers=('ph_spi', 'ph_uart')):
-        """(exit status, output) of kw_config(); chips and boards: {name: lines of its cmake file}; drivers: files of src/"""
+    def config(self, socs, boards, board='x', soc=''):
+        """(exit status, output) of kw_chain(); socs and boards: {name: lines of its cmake file}"""
         with tempfile.TemporaryDirectory() as d:
-            os.mkdir(os.path.join(d, 'src'))
-            for name in drivers:
-                open(os.path.join(d, 'src', name + '.c'), 'w').close()
-            for kind, tree in (('chip', chips), ('board', boards)):
+            for folder, kind, tree in (('soc', 'soc', socs), ('boards', 'board', boards)):
                 for name, lines in tree.items():
-                    folder = os.path.join(d, kind + 's', name)
-                    os.makedirs(folder)
-                    open(os.path.join(folder, kind + '.h'), 'w').close()
-                    with open(os.path.join(folder, kind + '.cmake'), 'w') as f:
+                    os.makedirs(os.path.join(d, folder, name))
+                    with open(os.path.join(d, folder, name, kind + '.cmake'), 'w') as f:
                         f.write(lines)
+            os.makedirs(os.path.join(d, 'include', 'kw'))
+            with open(os.path.join(d, 'include', 'kw', 'kw_config.h'), 'w') as f:
+                f.write('/* KW_CFG_D */\n' + ''.join('#ifndef KW_CFG_%s\n#define KW_CFG_%s  0\n#endif\n' % (x, x) for x in 'ABC'))
             script = os.path.join(d, 'run.cmake')
             with open(script, 'w') as f:
-                f.write('cmake_minimum_required(VERSION 3.21)\nset(KW_CHAIN_ROOT "%s")\ninclude("%s/cmake/chain.cmake")\nkw_config(T %s %s)\n'
-                        'foreach(v INCLUDES SOURCES CPU ARCH EMMC_HOST CHIPS DRIVERS)\n  message("${v}=${T_${v}}")\nendforeach()\n'
-                        % (d.replace('\\', '/'), ROOT.replace('\\', '/'), chip, board))
-            r = subprocess.run([CMAKE, '-P', script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
-            return r.returncode, r.stdout.decode().replace(d.replace('\\', '/') + '/', '')
+                f.write('cmake_minimum_required(VERSION 3.21)\nset(KW_CHAIN_ROOT "%s")\ninclude("%s/cmake/kw_chain.cmake")\nkw_chain(T "%s" %s)\n'
+                        'foreach(v INCLUDES SOURCES CPU ARCH BOARD SOC CONFIG FILES)\n  message("${v}=${T_${v}}")\nendforeach()\n'
+                        % (d.replace('\\', '/'), ROOT.replace('\\', '/'), board, soc))
+            status, text = run([CMAKE, '-P', script])
+            return status, text.replace(d.replace('\\', '/') + '/', '')
 
-    ROOT_CHIP = 'set(KW_ARCH arm)\nset(KW_CPU c0)\nset(KW_EMMC_HOST dw)\nset(KW_SPI ph)\nset(KW_UART ph)\nset(KW_CHIP_SOURCES f.c)\n'
+    ROOT_SOC = 'set(KW_ARCH arm)\nset(KW_CPU c0)\nset(KW_SOC_SOURCES f.c)\n'
 
     def test_derived_before_base(self):
-        status, text = self.config({'a': 'set(KW_CHIP_BASE b)\nset(KW_EMMC_HOST sdhci)', 'b': 'set(KW_CHIP_BASE c)\nset(KW_CHIP_SOURCES g.c)',
-                                    'c': self.ROOT_CHIP}, {'x': 'set(KW_BOARD_BASE y)', 'y': ''})
-        self.assertEqual((status, text.split('\n')[:7]),
-                         (0, ['INCLUDES=boards/x;boards/y;chips/a;chips/b;chips/c', 'SOURCES=chips/c/f.c;chips/b/g.c', 'CPU=c0',
-                              'ARCH=arm', 'EMMC_HOST=sdhci', 'CHIPS=a;b;c',
-                              'DRIVERS=src/emmc_sdhci.c;src/ph_spi.c;src/ph_uart.c']))
+        status, text = self.config({'a': 'set(KW_SOC_BASE b)\nset(KW_CPU c3)', 'b': 'set(KW_SOC_BASE c)\nset(KW_SOC_SOURCES g.c)',
+                                    'c': self.ROOT_SOC},
+                                   {'x': 'set(KW_BOARD_BASE y)\nset(KW_BOARD_SOURCES h.c)', 'y': 'set(KW_SOC a)\nset(KW_BOARD_SOURCES i.c)'})
+        self.assertEqual((status, text.split('\n')[:8]),
+                         (0, ['INCLUDES=soc/a;soc/b;soc/c;soc;boards/x;boards/y;boards;arch/arm/include;include',
+                              'SOURCES=soc/c/f.c;soc/b/g.c;boards/y/i.c;boards/x/h.c', 'CPU=c3', 'ARCH=arm', 'BOARD=x', 'SOC=a', 'CONFIG=',
+                              'FILES=boards/x/board.cmake;boards/y/board.cmake;soc/a/soc.cmake;soc/b/soc.cmake;soc/c/soc.cmake']))
 
-    def test_drivers(self):
-        """A derived chip names another driver of the project, or brings its own; the other controllers stay inherited."""
-        for line, drivers in (('set(KW_SPI fast)', 'src/emmc_dw.c;src/fast_spi.c;src/ph_uart.c'),
-                              ('set(KW_SPI chip)', 'src/emmc_dw.c;src/ph_uart.c'),
-                              ('set(KW_UART chip)', 'src/emmc_dw.c;src/ph_spi.c')):
-            status, text = self.config({'a': 'set(KW_CHIP_BASE b)\n' + line, 'b': self.ROOT_CHIP}, {'x': ''},
-                                       drivers=('ph_spi', 'ph_uart', 'fast_spi'))
-            self.assertEqual((status, text.split('\n')[6]), (0, 'DRIVERS=' + drivers), line)
+    def test_the_soc_of_a_board(self):
+        """The level nearest to the board names it; a third argument replaces it."""
+        socs = {'a': self.ROOT_SOC, 'b': 'set(KW_SOC_BASE a)', 'c': 'set(KW_SOC_BASE b)'}
+        boards = {'x': 'set(KW_BOARD_BASE y)\nset(KW_SOC b)', 'y': 'set(KW_SOC a)'}
+        for soc, want in (('', 'b'), ('c', 'c')):
+            status, text = self.config(socs, boards, soc=soc)
+            self.assertEqual((status, text.split('\n')[5]), (0, 'SOC=' + want))
+
+    def test_options(self):
+        """One value for each name: that of the level nearest to the board."""
+        status, text = self.config({'a': self.ROOT_SOC}, {
+            'x': 'set(KW_BOARD_BASE y)\nset(KW_BOARD_CONFIG KW_CFG_A=1 KW_CFG_B=2)', 'y': 'set(KW_SOC a)\nset(KW_BOARD_CONFIG KW_CFG_C=3 KW_CFG_A=4)'})
+        self.assertEqual((status, text.split('\n')[6]), (0, 'CONFIG=KW_CFG_A=1;KW_CFG_B=2;KW_CFG_C=3'))
 
     def test_violations(self):
-        base = {'a': self.ROOT_CHIP}
-        for text, chips, boards, more in (
-                ('unknown chip "nope"', base, {'x': ''}, {'chip': 'nope'}),
-                ('unknown board "nope"', base, {'x': ''}, {'board': 'nope'}),
-                ('unknown chip "gone"', {'a': 'set(KW_CHIP_BASE gone)'}, {'x': ''}, {}),
-                ('unknown chip "../a"', base, {'x': ''}, {'chip': '../a'}),
-                ('derived from itself', {'a': 'set(KW_CHIP_BASE b)', 'b': 'set(KW_CHIP_BASE a)'}, {'x': ''}, {}),
+        base, board = {'a': self.ROOT_SOC}, 'set(KW_SOC a)\n'
+        for text, socs, boards, more in (
+                ('unknown soc "nope"', base, {'x': 'set(KW_SOC nope)'}, {}),
+                ('unknown soc "nope"', base, {'x': board}, {'soc': 'nope'}),
+                ('unknown board "nope"', base, {'x': board}, {'board': 'nope'}),
+                ('no board is named', base, {'x': board}, {'board': ''}),
+                ('unknown soc "gone"', {'a': 'set(KW_SOC_BASE gone)'}, {'x': board}, {}),
+                ('unknown board "../x"', base, {'x': board}, {'board': '../x'}),
+                ('derived from itself', {'a': 'set(KW_SOC_BASE b)', 'b': 'set(KW_SOC_BASE a)'}, {'x': board}, {}),
                 ('derived from itself', base, {'x': 'set(KW_BOARD_BASE x)'}, {}),
-                ('at most three levels', {'a': 'set(KW_CHIP_BASE b)', 'b': 'set(KW_CHIP_BASE c)', 'c': 'set(KW_CHIP_BASE d)',
-                                          'd': self.ROOT_CHIP}, {'x': ''}, {}),
-                ('sets KW_CPU', {'a': 'set(KW_ARCH arm)\nset(KW_EMMC_HOST dw)'}, {'x': ''}, {}),
-                ('sets KW_SPI', {'a': self.ROOT_CHIP.replace('set(KW_SPI ph)', '')}, {'x': ''}, {}),
-                ('KW_UART "usb" is neither', {'a': self.ROOT_CHIP.replace('UART ph', 'UART usb')}, {'x': ''}, {}),
-                ('dw or sdhci', {'a': self.ROOT_CHIP.replace('dw', 'usb')}, {'x': ''}, {})):
-            status, out = self.config(chips, boards, **more)
+                ('at most three levels', {'a': 'set(KW_SOC_BASE b)', 'b': 'set(KW_SOC_BASE c)', 'c': 'set(KW_SOC_BASE d)',
+                                          'd': self.ROOT_SOC}, {'x': board}, {}),
+                ('sets KW_CPU', {'a': 'set(KW_ARCH arm)'}, {'x': board}, {}),
+                ('sets KW_ARCH', {'a': 'set(KW_CPU c0)'}, {'x': board}, {}),
+                ('sets KW_SOC', base, {'x': ''}, {}),
+                ('sets KW_EMMC_HOST', {'a': self.ROOT_SOC + 'set(KW_EMMC_HOST dw)'}, {'x': board}, {}),
+                ('sets KW_CPU', base, {'x': board + 'set(KW_CPU c3)'}, {}),
+                ('sets KW_CHAIN_ROOT', base, {'x': board + 'set(KW_CHAIN_ROOT /)'}, {}),
+                ('sets KW_CFG_D: include/kw/kw_config.h has no such option', base,
+                 {'x': board + 'set(KW_BOARD_CONFIG KW_CFG_A=1 KW_CFG_D=2)'}, {}),
+                ('sets KW_CFG_AB: include/kw', base, {'x': board + 'set(KW_BOARD_CONFIG KW_CFG_AB=1)'}, {}),
+                ('sets KW_CFG_A twice', base, {'x': board + 'set(KW_BOARD_CONFIG KW_CFG_A=1 KW_CFG_A=2)'}, {}),
+                ('not KW_CFG_<NAME>=<VALUE>', base, {'x': board + 'set(KW_BOARD_CONFIG TRIALS=2)'}, {}),
+                ('not KW_CFG_<NAME>=<VALUE>', base, {'x': board + 'set(KW_BOARD_CONFIG KW_CFG_A)'}, {})):
+            status, out = self.config(socs, boards, **more)
             self.assertNotEqual(status, 0, text)
             self.assertIn(text, ' '.join(out.split()))
 

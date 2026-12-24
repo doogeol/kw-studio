@@ -1,0 +1,10 @@
+{
+  "compatible": "kw,placeholder-uart",
+  "driver": "xuart",
+  "class": "serial",
+  "source": "drivers/serial/xuart.c",
+  "cfg": [
+    {"name": "base", "type": "u32", "reg": 0},
+    {"name": "div", "type": "u16", "prop": "kw,divider", "min": 1}
+  ]
+}

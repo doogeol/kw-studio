@@ -1,0 +1,12 @@
+/* Behind all.overlay: the DWC_mshc of the host tests, with other numbers than on the chips of this project. */
+/delete-node/ &emmc0;
+&soc {
+    emmc0: mmc@48010000 {
+        compatible = "snps,dwcmshc-sdhci";
+        reg = <0x48010000 0x1000>;
+        kw,power-byte = <0x0D>;                 /* 3.0 V */
+        kw,div-id = <60>;                       /* 48 MHz / (2 * 60) = 400 kHz */
+        kw,div-xfer = <2>;                      /* 48 MHz / (2 * 2) = 12 MHz */
+        kw,power-ms = <3>;
+    };
+};

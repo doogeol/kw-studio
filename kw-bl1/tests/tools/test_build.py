@@ -1,5 +1,5 @@
 """What one build of BL1 for a target produced: the packed image against the linked file, the numbers of chip and
-board, and a chip source that a silicon revision inherits.
+board, the names that drivers offer, and a driver that a silicon revision shares with its base.
 
 usage: test_build.py BUILD_DIR BASE_OBJECT REVISION_OBJECT
 """
@@ -10,7 +10,7 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools'))
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'scripts'))
 import bl1img                                                   # noqa: E402
 
 BUILD, BASE_OBJECT, REVISION_OBJECT = sys.argv[1:4]
@@ -85,6 +85,24 @@ class Image(unittest.TestCase):
         self.assertGreater(found, 0, 'no reset request found in bl1.lst')
 
 
+class Drivers(unittest.TestCase):
+    def test_a_driver_offers_its_table_only(self):
+        """Nobody can call a function of a driver by name: the source of a driver offers <driver>_api and nothing else, the
+        common code of a class, <class>_core.c, the functions kw_<class>_*()."""
+        top, found = os.path.join(BUILD, 'CMakeFiles', 'bl1.dir', 'drivers'), 0
+        for folder, _, names in os.walk(top):
+            for name in names:
+                m = re.fullmatch(r'(\w+)\.c\.o(?:bj)?', name)
+                if m:
+                    elf = bl1img.Elf(read(os.path.join(folder, name)))
+                    core = re.fullmatch(r'(\w+)_core', m.group(1))
+                    want = r'kw_%s_\w+' % core.group(1) if core else m.group(1) + '_api'
+                    self.assertTrue(elf.offered, name)
+                    self.assertEqual([n for n in elf.offered if not re.fullmatch(want, n)], [], name)
+                    found += 1
+        self.assertGreater(found, 1)
+
+
 class Inheritance(unittest.TestCase):
     def test_an_inherited_source_sees_the_numbers_of_the_revision(self):
         code = []
@@ -93,7 +111,7 @@ class Inheritance(unittest.TestCase):
             code.append([(name, body) for name, _, flags, _, body in elf.sections if flags & 4 and body])
             self.assertTrue(code[-1], 'no code in ' + path)
         self.assertEqual([n for n, _ in code[0]], [n for n, _ in code[1]])
-        self.assertNotEqual(code[0], code[1], 'the erratum flag of the revision did not reach the source of its base')
+        self.assertNotEqual(code[0], code[1], 'the erratum flag of the revision did not reach the driver')
 
 
 if __name__ == '__main__':

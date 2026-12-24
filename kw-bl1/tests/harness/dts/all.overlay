@@ -1,0 +1,36 @@
+/* The board of the host tests that sweep the options of BL1: every device that BL1 can use is there. The PLL gets a target, so
+ * that its driver is compiled. The cycle counts grow with the clock: a millisecond stays about 900 polls.
+ *
+ * No device has an address or a number it has on a chip of this project: a driver that uses one of those instead of the numbers
+ * of its device object fails in these tests. The eMMC host is in emmc_dw.overlay or emmc_sdhci.overlay. */
+/delete-node/ &clkc;
+/delete-node/ &spi0;
+/delete-node/ &uart0;
+&soc {
+    clkc: clock-controller@48000000 {
+        compatible = "kw,placeholder-clkc";
+        reg = <0x48000000 0x1000>;
+        kw,pll-hz = <48000000>;
+    };
+    spi0: spi@48020000 {
+        compatible = "kw,placeholder-spi";
+        reg = <0x48020000 0x1000>;
+        nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; };
+    };
+    uart0: serial@48030000 {
+        compatible = "kw,placeholder-uart";
+        reg = <0x48030000 0x1000>;
+        kw,divider = <417>;                     /* 115200 baud from 48 MHz */
+    };
+};
+/ {
+    chosen {
+        kw,recovery-uart = &uart0;
+        kw,clock = &clkc;
+    };
+};
+&cpus {
+    kw,clock-hz = <48000000>;
+    kw,poll-cycles = <54>;
+    kw,loop-cycles = <84>;
+};

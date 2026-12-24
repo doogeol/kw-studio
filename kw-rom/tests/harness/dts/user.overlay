@@ -1,0 +1,2 @@
+/* Host tests: the board under test with its eMMC slots in the user area (medium 2) in place of the boot areas. */
+/ { chosen { kw,boot-media = <2 3>; }; };

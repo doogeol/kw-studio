@@ -1,0 +1,7 @@
+/* PLACEHOLDER silicon revision of "kwref_arm": same identity (a revision has no chip id of its own, contract 9.2), one
+ * erratum. The drivers of the base see it as a fact of their device. */
+#include <kwref_arm/soc.dtsi>
+
+&clkc {
+    kw,erratum-pll-slow-lock;                   /* the PLL needs up to 10 ms instead of 1 ms to lock */
+};

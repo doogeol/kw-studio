@@ -1,0 +1,8 @@
+/* Board "ref_m0_t", PLACEHOLDER test board: ref_m0 whose order of the media and whose recovery button are read from straps. It is
+ * the example of a board that decides something at run time: kw_board.h, board.c. */
+#include <ref_m0/board.dts>
+
+/* Invented register, used by board.c only: bit 0 = SPI NOR before eMMC, bit 1 = recovery button pressed. */
+&soc {
+    strap: strap@40070000 { compatible = "kw,placeholder-sys"; reg = <0x40070000 0x1000>; };
+};

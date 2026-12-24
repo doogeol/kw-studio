@@ -1,0 +1,8 @@
+/* The clock controller in use, with the clock of the reset as its target. */
+/ {
+    chosen { kw,clock = &clkc; };
+};
+&clkc {
+    kw,pll-hz = <8000000>;
+    status = "okay";
+};

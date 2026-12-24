@@ -1,0 +1,10 @@
+# Names in check-inventory.tsv and what they are called today: builds, ctest names and cases. Everything else kept its name.
+m0-dw	ref_m0
+m0-sdhci	ref_m0_h
+rev	ref_m0_r2
+derived-emmc	ref_m0_s
+derived	ref_m0_s_n
+hooks	ref_m0_t
+m3-dw	ref_m3
+m4-sdhci	ref_m4f
+m7-dw	ref_m7f

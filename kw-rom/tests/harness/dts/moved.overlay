@@ -1,0 +1,21 @@
+/* Host tests: the board under test with every number of its devices changed: addresses, FIFO offset, dividers, supply ramp. A
+ * number of the reference chip that a driver holds itself, in place of its cfg, meets no device here or the wrong value. */
+/delete-node/ &emmc0;
+/delete-node/ &spi0;
+/delete-node/ &uart0;
+&soc {
+    emmc0: mmc@50030000 {
+        compatible = "snps,dw-mshc";
+        reg = <0x50030000 0x1000>;
+        kw,fifo-offset = <0x100>;
+        kw,div-id = <12>;               /* 333 kHz */
+        kw,div-xfer = <2>;              /* 2 MHz */
+        kw,power-ms = <40>;
+    };
+    spi0: spi@50010000 {
+        compatible = "kw,placeholder-spi";
+        reg = <0x50010000 0x1000>;
+        nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; };
+    };
+    uart0: serial@50020000 { compatible = "kw,placeholder-uart"; reg = <0x50020000 0x1000>; kw,divider = <75>; };
+};

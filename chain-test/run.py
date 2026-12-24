@@ -2,7 +2,7 @@
 """Chain test: the finished ROM code, BL1 and firmware, one after the other, as machine code against models of the storage.
 
     python3 run.py --rom rom.bin --bl1 bl1.img --fw firmware.img [--fw2 newer.img] [--bl1b other.img ...] [--bl1-stream rec.img]
-            [--chip kwc1] [--medium emmc-boot|emmc-user|nor] [--scenario NAME ...] [-v]
+            [--chip kwref_arm] [--medium emmc-boot|emmc-user|nor] [--scenario NAME ...] [-v]
 
 One line per scenario. Exit status 0: every chosen scenario passed; 1: one failed; 2: none failed, but one could not run because an
 image file was not given. README.md explains the scenarios and the virtual chips.
@@ -57,7 +57,7 @@ def main():
     parser.add_argument("--bl1-stream", help="a BL1 that can receive a firmware on its own stream")
     parser.add_argument("--bl1-trials", type=int, choices=(1, 2, 3, 4), default=1, metavar="N",
                         help="how often --bl1 starts a firmware on trial: a build option of the BL1, 1 to 4 (contract 4.1)")
-    parser.add_argument("--chip", default="kwc1", help="name in chips/ or path of a chip file")
+    parser.add_argument("--chip", default="kwref_arm", help="name in chips/ or path of a chip file")
     parser.add_argument("--medium", choices=MEDIA, default="emmc-boot")
     parser.add_argument("--scenario", action="append", nargs="+", default=[], metavar="NAME", help="default: all of them; `nor` = "
                         "all of them on the SPI NOR layout")
