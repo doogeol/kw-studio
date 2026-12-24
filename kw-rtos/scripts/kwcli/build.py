@@ -85,7 +85,8 @@ def size(ctx, a):
         raise Stop('BOARD and --all exclude each other')
     files = []
     for name in named(ctx, a.board) or every_board(ctx):
-        found = sorted(glob.glob(os.path.join(glob.escape(ctx.tree(name)), 'images', '*', 'size.json')))
+        images = os.path.join(glob.escape(ctx.tree(name)), 'images', '*')
+        found = [f for pattern in ('size.json', 'modules/*.size.json') for f in sorted(glob.glob(os.path.join(images, pattern)))]
         files += map(ctx.path, found)
         if not found:
             ctx.say(f'{name}: nothing measured yet, build it first: kw build {name}')

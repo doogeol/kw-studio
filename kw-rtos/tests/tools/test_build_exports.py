@@ -311,11 +311,12 @@ kw_add_module(heap FIRMWARE l SOURCES heap.c KIND app STACK 512)
             r = self.build(self.at('l'), 'l', 'ends', 'heap')
             self.expect(r, 0)
         self.assertNotIn('abi-', r.text)                                    # the lines of the loader answer every note
-        self.assertLess({'kw_app_exit', 'kw_mod_exit', 'kw_mod_unload', 'kw_shell_register', 'kw_fs_open', 'kw_dev_get_from',
+        self.assertLess({'kw_app_exit', 'kw_mod_ref', 'kw_mod_list', 'kw_shell_register', 'kw_fs_open', 'kw_dev_get_from',
                          'kw_dev_is_ready'}, self.table('l', 'l'))
-        self.assertNotIn('kw_mod_init', self.table('l', 'l'))
+        # no thread of a module may be inside the loader, and kw_dev_get() of a module is another function
+        self.assertFalse({'kw_dev_get', *(f'kw_mod_{n}' for n in ('init', 'load', 'load_begin', 'load_write', 'load_end', 'unload', 'wait',
+                                                                  'reap', 'base', 'exit', 'shell_init'))} & self.table('l', 'l'))
         self.assertNotIn('exit', self.table('l', 'l'))                      # a program ends with kw_app_exit()
-        self.assertNotIn('kw_dev_get', self.table('l', 'l'))
         # kw_dev_get() of a module passes the start of the module, so it may be the last thing that a function does
         r = run(['arm-none-eabi-nm', self.at('l', folder, 'ends.elf')])
         self.assertRegex(r.text, r'(?m)^00000000 \w __kwm_self$')

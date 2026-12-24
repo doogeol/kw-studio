@@ -492,21 +492,20 @@ class Image:
     """The image modhost on a board of the simulator: what samples.py needs of a host."""
     data = 0x60000000                                           # RAM of the test, unknown to the image
 
-    def __init__(self, path):
-        self.path = path
-        arch = (kwelf.Elf(path).attributes() or {}).get(6)      # Tag_CPU_arch: 10 is ARMv7-M
-        self.cpu, self.machine = 'cortex-m3' if arch == 10 else 'cortex-m0', None
+    def __init__(self, path, number):
+        self.path, self.machine = path, None
+        self.cpu = {2: 'cortex-m0plus', 3: 'cortex-m3'}.get(number, 'cortex-m0')         # KW_CPU_KIND_xxx
 
     def start(self, machine=None):
         """Resets core 0 into the image, in a new machine or again in this one, RAM as it is, and runs its start code up to
         main() -> (machine, symbol)"""
         m, reason = machine, bootstub.SOFTWARE
         if not m:
-            m, reason = Machine(cpu=self.cpu), bootstub.POWER_ON
+            m, reason = Machine(cpu=self.cpu, **(dict(vtor=True, mpu=True) if self.cpu == 'cortex-m0plus' else {})), bootstub.POWER_ON
             m.map_rom(0, 0x4000)
             for base, size in ((0x10000000, 0x20000), (0x20000000, 0x10000), (self.data, 0x40000)):
                 m.map_ram(base, size, fill=0xA5)
-            if self.cpu == 'cortex-m0':
+            if self.cpu != 'cortex-m3':
                 devices.Console(0x40000000).attach(m)           # soc/emu_m0
                 devices.Smp(0x40001000, irq=31).attach(m)
             else:
@@ -540,11 +539,12 @@ class Image:
 
 def test_modhost(path, folder):
     """The image modhost of a build with its modules -> exit status"""
-    check, files, image = Checks(), samples.read_modules(folder), Image(path)
+    check, files = Checks(), samples.read_modules(folder)
     missing = [n for n in ('hello', 'counter', 'shellcmd', 'twofile') if n not in files]
     if missing:
         print(f'{folder}: no module file of {", ".join(missing)}')
         return 1
+    image = Image(path, files['hello'][3])
     image.start()
     samples.single_calls(check, image, files)
     print(f'function by function: {check.count} checks, {check.bad} bad')

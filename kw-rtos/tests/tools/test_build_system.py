@@ -314,11 +314,11 @@ class ConfigureRefused(BuildSystem):
     def test_budgets(self):
         name = 'boards/emu_m0/budgets.conf'
         with self.edit(name, swap=[('image:*', '# image:*')]):
-            self.refuse(r'no line for native or image:\*', 'emu_m0')
+            self.refuse(r'no line for \w+ or image:\*', 'emu_m0')
         with self.edit(name, 'layouts load=100\n'):
             self.refuse(r"budgets\.conf:\d+: no image or module 'layouts'", 'emu_m0')
-        with self.edit(name, 'modhost load=100\n'):                     # in KW_BOARD_SKIP_IMAGES
-            self.expect(self.configure('emu_m0'), 0)
+        with self.edit('boards/emu_m0/board.cmake', 'set(KW_BOARD_SKIP_IMAGES modhost)\n'), self.edit(name, 'modhost load=100\n'):
+            self.expect(self.configure('emu_m0'), 0, 'image modhost is not built', 'module hello_drv is not built: board emu_m0 skips modhost')
 
 
 class ConfigureAccepted(BuildSystem):
@@ -413,7 +413,7 @@ class ConfigureAccepted(BuildSystem):
         self.expect(self.cmake(tree, '-DKW_BOARD=ref_m3'), 0)
         self.expect(self.build(tree), 0)
         for name in ('images/smp_demo/smp_demo.bin', 'images/smp_demo_lto/smp_demo_lto.bin',
-                     'samples/modhost/modhost.elf', 'samples/modules/hello_drv.kwm',
+                     'images/modhost/modhost.bin', 'samples/modules/hello_drv.kwm', 'samples/modules/twofile_drv.kwm',
                      'samples/modules/counter_app.kwm', 'samples/modules/shellcmd_drv.kwm'):
             self.assertTrue(os.path.getsize(os.path.join(tree, name)), name)
 
@@ -669,7 +669,7 @@ class Derived(BuildSystem):
                  '#ifndef KW_SOC_MYC_H\n#define KW_SOC_MYC_H\n#include <kwref_arm/kw_soc.h>\n#undef  KW_SOC_IPI_SET_ADDR\n'
                  '#define KW_SOC_IPI_SET_ADDR 0x40000104\n#endif\n')
         budgets = os.path.join(far, 'boards/mine/budgets.conf')
-        self.put(budgets, 'smp_demo load=12000\n')
+        self.put(budgets, 'smp_demo load=60000\n')
         before, tree = tree_hash(self.src), self.at('mine')
         self.expect(self.cmake(tree, '-DKW_BOARD=mine', f'-DKW_EXTRA_ROOTS={far}'), 0,
                     'board ref_m3 <- ref_m3_r2 <- mine, SoC kwref_arm <- myc')
@@ -682,7 +682,7 @@ class Derived(BuildSystem):
         self.assertRegex(config, r'PRIO_LEVELS 8 /\* board ref_m3 in boards/ref_m3/board\.cmake \*/')
         self.assertRegex(config, r'SWLOCK /\* soc kwref_arm in soc/kwref_arm/soc\.cmake')
         limits = {x['key']: x for x in json.loads(self.read('mine/images/smp_demo/size.json'))['limits']}
-        self.assertEqual(limits['load']['limit'], 12000)
+        self.assertEqual(limits['load']['limit'], 60000)
         self.assertRegex(limits['load']['where'], r'/boards/mine/budgets\.conf:1$')
         self.assertRegex(limits['ram']['where'], r'src/boards/ref_m3/budgets\.conf:\d+$')
         # the architecture sees the header of the derivative (0x104 = 260)
@@ -804,7 +804,7 @@ class Derived(BuildSystem):
         elf = os.path.join(tree, 'images/smp_demo/smp_demo.elf')
         self.expect(self.cmake(tree, '-DKW_BOARD=ref_m3_r2', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'), 0)
         self.expect(self.build(tree, *targets), 0)
-        everything = self.compiled('r2', '(smp_demo|modhost)(?=[.])')
+        everything = self.compiled('r2', '(smp_demo|modhost)(?=[.])') + 1       # and the export table of modhost
         self.assertGreater(everything, 20)
         with_erratum = self.function(elf, 'kw_arm_ipi_isr')
         with open(header, encoding='utf-8') as f:

@@ -86,7 +86,7 @@ samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
 scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), DMA-330 프로그램 해석(kwpl330.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M3, M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
-doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), storage.md(저장 장치와 파티션), serial.md(직렬 포트와 콘솔), heap.md(힙과 `kw_malloc`), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버 작성 안내서), spi-flash.md(SPI와 SPI NOR 플래시), storage.md(저장 장치와 파티션), serial.md(직렬 포트와 콘솔), heap.md(힙과 `kw_malloc`), modules.md(모듈 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
 CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
@@ -415,7 +415,7 @@ UART처럼 조각으로 들어오는 경우 `kw_mod_load_begin` / `write` / `end
 
 **언로드**: 그 모듈의 장치 드라이버를 떼고(쓰는 곳이 있으면 `KW_EBUSY`, 아무것도 바뀌지 않는다) `exit()`를 부른 뒤, 모듈 메모리를 가리키는 콜백, 쉘 명령, 타이머, 작업, 스레드, 장치 참조, 열린 파일을 주소 범위로 찾아 없애고 메모리를 반납한다. `KW_CFG_MOD_KILL_WAIT_MS` 안에 끝나지 않는 것이 있으면(예: 펌웨어의 뮤텍스를 쥔 스레드) 메모리를 남겨 두고 `KW_ETIMEOUT`을 돌려준다. `lsmod`에 `stuck`으로 보이고, 다음 `kw_mod_reap()`이나 `kw_mod_unload()`가 다시 시도한다.
 
-**빌드**: `kw_add_image(... EXPORTS ALL)`과 `kw_add_module()`을 쓴다 ([빌드 설명서](doc/BUILD.md#모듈에-함수를-내보내기)). 예제(`samples/modhost`, `samples/modules`)는 아직 옛 형식(KWM1, `kwmod_v1.py`)으로 빌드되며, 그 모듈 파일은 지금 로더가 거절한다. `test-modules-unicorn`도 예제를 옮길 때까지 통과하지 않는다. 모듈 도구를 돌릴 파이썬은 `KW_PYTHON`으로 정한다.
+**빌드**: `kw_add_image(... EXPORTS ALL)`과 `kw_add_module()`을 쓴다 ([빌드 설명서](doc/BUILD.md#모듈에-함수를-내보내기)). 예제는 `samples/modhost`와 `samples/modules`에 있고, 만드는 법과 오류의 뜻은 [모듈 작성 안내서](doc/modules.md)에 있다. 모듈 도구를 돌릴 파이썬은 `KW_PYTHON`으로 정한다.
 
 **검증 범위**
 

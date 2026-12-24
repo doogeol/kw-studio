@@ -67,6 +67,7 @@ add_custom_target(check-emu                            # the simulator itself fi
   COMMAND ${ctest} -L "^emu(-self)?$"
   COMMAND ${emu} --target check-emu
   USES_TERMINAL VERBATIM)
+add_custom_target(test-modules COMMAND ${emu} --target test-modules USES_TERMINAL VERBATIM)     # samples/modules in their firmware
 set(qemu_here)                                         # the cases of tests/emu/v7m on it
 if(KW_QEMU_ARM)
   set(qemu_here COMMAND ${ctest} -L "^qemu$")
@@ -98,7 +99,7 @@ add_custom_target(doc-options
 # table reads the summary.json that it leaves.
 add_custom_target(check-all
   COMMAND ${ctest}
-  COMMAND ${emu} --target check-emu
+  COMMAND ${emu} --target check-emu --target test-modules
   ${qemu_of_all}
   COMMAND ${all}
   COMMAND ${sizes} ${KW_ROOT}/build/summary.json

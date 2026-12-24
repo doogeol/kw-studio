@@ -153,6 +153,10 @@ class Size(ToolTest):
         args = ('kwsize.py', 'module', self.path('m.kwm'), '--board', 'b', '--budgets', self.path('b.conf'), '-o', self.path('m.json'))
         self.expect(self.run_tool(*args, '--name', 'm'), 0, r'file 60 ram 280 \(image 16, bss 8, stack 256\)')
         self.expect(self.run_tool('kwsize.py', 'suggest', self.path('m.json')), 0, 'module:m file=64 ram=320')
+        self.expect(self.run_tool('kwsize.py', 'report', self.path('m.json')), 0, r'board module file image bss stack ram tightest limit b m 60 16 8 256 280 ram 100 %')
+        self.write('t/images/x/modules/m.size.json', open(self.path('m.json')).read())                # where a build tree has it
+        self.write('sum.json', json.dumps({'boards': [{'board': 'b', 'state': 'PASS', 'detail': '', 'tree': self.path('t')}]}))
+        self.expect(self.run_tool('kwsize.py', 'report', '--md', self.path('sum.json')), 0, r'## Loadable modules .* \| b \| m \| 60 \| 16 \| 8 \| 256 \| 280 \|')
         self.expect(self.run_tool(*args, '--name', 'big'), 1, 'ram is 280 bytes, budget 100')
         self.expect(self.run_tool('kwsize.py', 'report', self.path('m.json')), 2, 'm.json')         # deleted by the failed check
         for data in (bytes(kwm[:43]), b'KWM1' + bytes(56)):

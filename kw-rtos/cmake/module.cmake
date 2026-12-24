@@ -133,7 +133,7 @@ function(kw_image_exports image dir groups modules objects_var)
 endfunction()
 
 # kw_add_module(<name> FIRMWARE <image> | SDK <directory>
-#               SOURCES <file>...
+#               SOURCES <file>... [INCLUDES <directory>...]
 #               [KIND <driver|app>] [STACK <bytes>] [PRIO <n>] [VERSION <n>])
 #
 # Target <name> (part of all): ${CMAKE_CURRENT_BINARY_DIR}/<name>.kwm, <name>.elf, <name>.map.
@@ -141,8 +141,9 @@ endfunction()
 # KIND app: a program with a plain main(); its name is <name>, STACK is mandatory, PRIO defaults to the
 # firmware's KW_CFG_MOD_APP_PRIO, VERSION to 0. Without KIND (or KIND driver) the source holds KW_MODULE() or
 # KW_APP(), which says all this itself.
+# INCLUDES: where the module has headers of its own, besides the directory of the source; the headers of the SDK come first.
 function(kw_add_module name)
-  cmake_parse_arguments(PARSE_ARGV 1 A "" "FIRMWARE;SDK;KIND;STACK;PRIO;VERSION" "SOURCES")
+  cmake_parse_arguments(PARSE_ARGV 1 A "" "FIRMWARE;SDK;KIND;STACK;PRIO;VERSION" "SOURCES;INCLUDES")
   if(A_UNPARSED_ARGUMENTS OR NOT A_SOURCES OR (A_FIRMWARE AND A_SDK) OR NOT (A_FIRMWARE OR A_SDK))
     message(FATAL_ERROR "kw_add_module(${name}): expected FIRMWARE <image> or SDK <directory>, and SOURCES <file>...")
   endif()
@@ -211,7 +212,7 @@ function(kw_add_module name)
   endif()
   add_library(${name}.obj OBJECT ${A_SOURCES})
   target_compile_options(${name}.obj PRIVATE ${flags} ${compile} "SHELL:-include \"${sdk}/kw_autoconf.h\"")
-  target_include_directories(${name}.obj PRIVATE ${sdk}/include ${sdk})
+  target_include_directories(${name}.obj PRIVATE ${sdk}/include ${sdk} ${A_INCLUDES})
   if(after)
     add_dependencies(${name}.obj ${after})
   endif()
@@ -236,16 +237,23 @@ function(kw_add_module name)
   if(DEFINED KW_CPU_ISA AND EXISTS "${KW_ROOT}/scripts/kwlint.py")
     set(tool ${KW_PYTHON} -B ${KW_ROOT}/scripts)
     set(budgets ${KW_BUDGETS})                         # of the board and of its bases
+    set(size ${out}.size.json)
+    if(A_FIRMWARE)                                     # the size table finds it beside the report of the image
+      get_filename_component(size "${sdk}/../modules" ABSOLUTE)
+      file(MAKE_DIRECTORY ${size})
+      string(APPEND size /${name}.size.json)
+    endif()
     add_custom_command(OUTPUT ${out}.lint.txt
       COMMAND ${tool}/kwlint.py ${out}.elf --isa ${KW_CPU_ISA} --cpu ${KW_CPU} -o ${out}.lint.txt
       DEPENDS ${out}.kwm ${KW_ROOT}/scripts/kwlint.py
       COMMENT "Instructions of module ${name}" VERBATIM)
-    add_custom_command(OUTPUT ${out}.size.json
+    add_custom_command(OUTPUT ${size}
       COMMAND ${tool}/kwsize.py module ${out}.kwm --name ${name} --board ${KW_BOARD} --budgets ${budgets}
-              -o ${out}.size.json
+              -o ${size}
       DEPENDS ${out}.kwm ${budgets} ${KW_ROOT}/scripts/kwsize.py
       COMMENT "Size of module ${name}" VERBATIM)
-    list(APPEND files ${out}.lint.txt ${out}.size.json)
+    list(APPEND files ${out}.lint.txt ${size})
+    set_property(GLOBAL APPEND PROPERTY KW_MODULE_SIZES ${size})
   endif()
   add_custom_target(${name} ALL DEPENDS ${files})
   set_target_properties(${name} PROPERTIES KW_MODULE_FILE ${out}.kwm)       # for EXPORTS_FOR

@@ -744,20 +744,13 @@ KW_EXPORT(ipc, kw_mod_malloc_aligned);
 #endif
 
 /* ---- exports for loadable modules ------------------------------------------- */
-/* Not exported: kw_mod_init(), the arena belongs to the firmware. */
+/* No other function of this file and of kw_module_shell.c is exported: a thread of a program that loads, unloads or waits for
+ * a module would be ended there when its own program is unloaded, and the other module would stay BUSY until the next reset. A
+ * firmware that lets a program start others has a function of its own (group app) that hands the load to one of its threads. */
 KW_EXPORT_HEADER(module, "kw/kw_module.h");
-KW_EXPORT_RULE(module, "const KW_MOD_COMMIT KW_MOD_DETACH KW_MOD_KILLED");
-KW_EXPORT(module, kw_mod_load_begin);
-KW_EXPORT(module, kw_mod_load_write);
-KW_EXPORT(module, kw_mod_load_end);
-KW_EXPORT(module, kw_mod_load);
-KW_EXPORT(module, kw_mod_unload);
-KW_EXPORT(module, kw_mod_wait);
+KW_EXPORT_RULE(module, "const KW_MOD_KILLED KW_MOD_STATE_LIVE KW_MOD_STATE_EXITED KW_MOD_STATE_STUCK KW_MOD_STATE_BUSY");
 KW_EXPORT(module, kw_mod_list);
-KW_EXPORT(module, kw_mod_reap);
 KW_EXPORT(module, kw_mod_ref);
-KW_EXPORT(module, kw_mod_base);
-KW_EXPORT(module, kw_mod_exit);
 KW_EXPORT(module, kw_mod_free_bytes);
 KW_EXPORT_HEADER(module, "kw/app.h");
 KW_EXPORT_AS(module, kw_app_exit, kw_mod_exit);

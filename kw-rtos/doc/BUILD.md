@@ -55,7 +55,7 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `qemu_m4f` | `mps2_an386` | `cortex-m4f` (또는 `cortex-m4`) | 1 | 같음. FPU |
 | `qemu_m7f` | `mps2_an500` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 1 | 같음. FPU, 캐시 |
 | `ref_m0` | `kwref_arm` | `cortex-m0` | 2 | 예제 |
-| `ref_m3` | `kwref_arm` | `cortex-m3` | 4 | 모든 예제. `modhost`와 모듈은 이 보드와 파생 보드에서만 |
+| `ref_m3` | `kwref_arm` | `cortex-m3` | 4 | 모든 예제 |
 | `ref_m3_r2` | `kwref_arm_r1` | `cortex-m3` | 4 | 파생 예: 칩 개정판을 쓰는 보드 개정판 |
 | `ref_m4f` | `kwref_arm` | `cortex-m4f` (또는 `cortex-m4`) | 2 | 예제 |
 | `ref_m7f` | `kwref_arm` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 2 | 예제 |
@@ -117,11 +117,12 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 | `check-emu` | 시뮬레이터의 자체 테스트, 드라이버 코어 시험(`emu.drv_core`), 모듈 호출 시험(`emu.module_calls`), 모듈 로더 시험(`module.emu_m0`, `module.emu_m3`), 문자열 서식 시험(`emu.fmt`, `emu.print`), 숫자 변환과 프로그램 힙 시험(`emu.libc`), 그다음 `emu_m3`, `emu_m0`과 파생 보드의 `check-emu` |
 | `check-qemu` | `qemu_m3`, `qemu_m4f`, `qemu_m7f`의 `check-qemu`. QEMU가 없으면 빌드만 한다 |
 | `arm`, `modules` | `KW_CROSS_BOARD`의 이미지 전체와 크기 표, 예제 모듈 |
-| `test-modules-unicorn` | 예제 모듈을 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |
+| `test-modules` | `emu_m3`, `emu_m0`과 파생 보드에서 `modhost`와 예제 모듈을 시뮬레이터로 실행 |
+| `test-modules-unicorn` | 예제 모듈을 다른 Cortex-M3 에뮬레이터에서 실행. Python 패키지 `unicorn` 필요 |
 | `export-report` | `KW_CROSS_BOARD`의 `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트 |
 | `boards` | `sim`과, `board.cmake`에 `KW_BOARD_NOT_IN_ALL`이 있는 보드를 뺀 모든 보드. 하나가 실패해도 끝까지 간다 |
 | `size-report` | 모든 보드를 빌드하고 크기 표 출력 |
-| `check-all` | 모든 CTest 테스트, `check-emu`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. 처음 실패에서 멈춘다 |
+| `check-all` | 모든 CTest 테스트, `check-emu`, `test-modules`, QEMU가 있으면 `check-qemu`, 모든 보드, 크기 표. 처음 실패에서 멈춘다 |
 | `path-report` | 자주 쓰는 호출의 비용 표: 사이클, 인터럽트를 막는 시간, 바이트, 함수 포인터 호출, 락, 장치 상태 읽기. `tests/emu/paths/budgets.tsv`에 줄이 있는 보드마다 하나 |
 | `doc-options`, `doc-sizes`, `doc-paths` | `doc/OPTIONS.md`, `doc/SIZES.md`, `doc/generated/paths.md`를 다시 만든다. `doc/COMMANDS.md`는 `kw doc`이 만든다 |
 
@@ -131,10 +132,12 @@ set(KW_RUNNER_RUN     kwemu)        # 하나뿐인 내장 값: 시뮬레이터 s
 |------|---------|
 | `all` | 이미지(검사 포함), 모듈, 컴파일만 하는 설정 묶음(`chk_*`) |
 | `<이미지>` | 이미지 하나와 그 검사 |
-| `size-report` | 이 보드의 크기 표와, `EXPORTS`가 있는 이미지의 내보내기 표 |
+| `size-report` | 이 보드의 이미지와 모듈의 크기 표와, `EXPORTS`가 있는 이미지의 내보내기 표 |
 | `export-report` | `EXPORTS`가 있는 이미지마다 내보내는 이름과 바이트. 모듈만을 위해 남은 코드의 크기는 빈 표로 한 번 더 링크해서 잰다 |
 | `<이미지>.sdk` | 모듈을 만드는 데 필요한 모든 것 (`EXPORTS`가 있는 이미지) |
-| `modules`, `test-modules-unicorn` | `modhost`를 빌드하는 보드에만 있다 |
+| `modules` | 모듈을 모두 빌드 |
+| `test-modules` | `emu_m3`, `emu_m0`과 파생 보드에만 있다. `modhost`와 예제 모듈을 시뮬레이터에서 실행 |
+| `test-modules-unicorn` | Cortex-M3 보드에만 있다 |
 | `check-emu` | `emu_m3`, `emu_m0`과 파생 보드에만 있다. 시험 펌웨어를 시뮬레이터에서 실행 |
 | `check-qemu`, `check-qemu-quick` | `qemu_*` 보드에만 있다. 시험 펌웨어를 QEMU에서 실행. 뒤의 것은 종류마다 하나씩 |
 
@@ -245,7 +248,7 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 | 명령어 | CPU에 없는 명령어, 특수 레지스터, 시스템 레지스터 주소. 벡터 표에서 자기 핸들러를 가리키지 않는 자리(인터럽트 선과 IPI 선까지). 정의가 없는 weak 심볼. `KW_CFG_FPU=0`인 이미지의 FPU 명령어 |
 | 버린 섹션 | 철자가 틀린 `.kw_*` 섹션, 링커가 버린 `KW_USED` 객체 |
 
-`modhost`는 아직 이 방식이 아니다. 자기 링커 스크립트로 링크하며 크기 한도와 검사가 없고, 크기 표에도 나오지 않는다. 결과는 `samples/modhost/modhost.elf`, 모듈은 `samples/modules/*.kwm`이다.
+모듈(`kw_add_module()`)도 크기 한도(`module:` 줄)와 명령어를 검사한다. 결과는 타깃을 선언한 디렉터리의 `<이름>.kwm`이고, 크기는 `images/<펌웨어>/modules/<이름>.size.json`에 남아 크기 표에 함께 나온다.
 
 ## 부팅용 이미지 파일
 
@@ -423,7 +426,7 @@ kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 | `abi-blind: T` | `T`에 공용체나 비트 필드가 있어 키가 배치를 보지 못한다. 바꿀 때 `v=`를 올린다 |
 | `write all const rules of a group into one file` | 한 묶음의 `const` 줄은 한 파일에 모은다. 키가 소스 순서에 달리지 않게 하기 위해서다 |
 
-예제 모듈(`samples/modules`)은 아직 옛 파일 형식(`kw_add_module_v1()`, `kwmod_v1.py`)으로 빌드된다. 로더는 새 형식만 읽으므로 그 파일은 거절된다.
+모듈을 만드는 쪽의 안내서는 [modules.md](modules.md)다: 프로그램과 드라이버, SDK, 거절된 이유 찾기, 오류 메시지. 예제는 `samples/modhost`와 `samples/modules`에 있다.
 
 ## 파생 칩과 보드
 

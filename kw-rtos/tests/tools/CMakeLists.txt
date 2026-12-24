@@ -10,6 +10,7 @@ endforeach()
 set_tests_properties(tool.build_system tool.build_devicetree tool.build_image_file tool.build_exports
                      tool.kw_boards tool.kw_cli tool.heap_boards
                      PROPERTIES TIMEOUT 1800 PROCESSORS 2)
+set_tests_properties(tool.build_modules PROPERTIES TIMEOUT 3600 PROCESSORS 2)
 
 # Source rules on the real tree, all of them.
 add_test(NAME tool.sources COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwcheck.py sources ${KW_ROOT})

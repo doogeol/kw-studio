@@ -119,8 +119,6 @@ void fw_code_sync(const void *addr, uint32_t len)
 KW_EXPORT_HEADER(app, "fwapi.h");
 KW_EXPORT_HEADER(kernel, "kw/kw.h");
 KW_EXPORT_HEADER(libc, "string.h");
-KW_EXPORT(libc, memcpy);
-KW_EXPORT(libc, memset);
 
 kw_tick_t kw_tick_get(void) { return 0x100000002ull; }
 KW_EXPORT(kernel, kw_tick_get);
@@ -134,13 +132,15 @@ KW_EXPORT_ATTR(app, fw_var2, fw_var2, "data");
 
 #ifdef FW_C
 int fw_six(int a, int b, int c, int d, int e, int f, int g) { return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + g; }
+KW_EXPORT(app, fw_six);
 uint32_t fw_obj_sum(const struct fw_obj *o) { return o->a + o->added + o->b + o->c; }
+KW_EXPORT(app, fw_obj_sum);
 #else
 int fw_six(int a, int b, int c, int d, int e, int f) { return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f; }
-uint32_t fw_obj_sum(const struct fw_obj *o) { return o->a + o->b + o->c; }
-#endif
 KW_EXPORT(app, fw_six);
+uint32_t fw_obj_sum(const struct fw_obj *o) { return o->a + o->b + o->c; }
 KW_EXPORT(app, fw_obj_sum);
+#endif
 
 uint64_t fw_wide(uint32_t hi, uint32_t lo) { return (uint64_t)hi << 32 | lo; }
 #ifndef FW_D
@@ -168,13 +168,6 @@ KW_EXPORT_AS(app, fw_present_weak, fw_present);
 
 int fw_tail(int x) { return x * 3; }
 KW_EXPORT(app, fw_tail);
-
-#ifdef FW_X
-KW_EXPORT(app, fw_missing);
-KW_EXPORT(app, fw_missing_too);
-KW_EXPORT(app, fw_absent);
-KW_EXPORT(app, fw_only_tested);
-#endif
 
 /* ---- entry points for the test ---------------------------------------- */
 #define EMU __attribute__((used, section(".text.keep")))
@@ -288,4 +281,14 @@ EMU uint32_t emu_get(uint32_t what)
 #ifdef FW_B
 __attribute__((section(".pad"), used)) static const uint8_t pad[1532] = { 1 };
 __attribute__((section(".datapad"), used)) static int data_pad[25] = { 1 };
+#endif
+
+/* The functions of the compiler library or of nobody. */
+KW_EXPORT(libc, memcpy);
+KW_EXPORT(libc, memset);
+#ifdef FW_X
+KW_EXPORT(app, fw_missing);
+KW_EXPORT(app, fw_missing_too);
+KW_EXPORT(app, fw_absent);
+KW_EXPORT(app, fw_only_tested);
 #endif

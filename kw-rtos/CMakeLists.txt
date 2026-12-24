@@ -133,7 +133,6 @@ if(KW_ARCH STREQUAL "sim")
 else()
   include(cmake/cross.cmake)
   include(cmake/module.cmake)
-  include(cmake/module_v1.cmake)
   add_subdirectory(samples)
   if("emu_m0" IN_LIST KW_SOC_CHAIN)
     add_subdirectory(tests/target)   # test firmware that runs on scripts/kwemu

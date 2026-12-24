@@ -698,6 +698,8 @@ KW_MODULE("tab", 1, in, 0);
         damaged[50] ^= 1
         self.kwmod('check', '--keys', keys, self.write('m.kwm', bytes(damaged)), status=1, text='damaged: wrong CRC')
         self.kwmod('check', '--keys', keys, self.write('m.kwm', good[:-2]), status=1, text='damaged: .* bytes instead of')
+        self.write('m.kwm', good)
+        self.why_not()
         # Files with a correct CRC that the loader refuses all the same.
         for at, value, text in ((3, b'\x02', 'the firmware has abi 2'), (23, b'\1', 'flags 1'), (6, b'\xff\xff', 'size of the image'),
                                 (12, b'\xff\xff', 'entry point'), (14, b'\xfe\xff', r'exit\(\) outside'), (18, b'\3', 'type 3'),
@@ -707,6 +709,22 @@ KW_MODULE("tab", 1, in, 0);
             body[at:at + len(value)] = value
             self.write('m.kwm', bytes(body) + struct.pack('<I', zlib.crc32(body)))
             self.kwmod('check', '--keys', keys, kwm, status=1, text=text)
+
+    def why_not(self):
+        """With the keys that the module was built with the tool names what is missing, and what is declared in another way."""
+        key, m = f"{id_of('fw_f'):08x}", self.path('m.kwm')
+        built = self.keys('cortex-m0', name='sdk/exports.keys')
+        self.write('sdk/exports.abi', f"fw_f {key} v=0;func;{'x' * 90}(int32)int32;\n")
+        less = self.keys('cortex-m0', {'fw_v': 'data'}, 'less/exports.keys')
+        other = self.write('other/exports.keys', 'kwkeys 1 cpu=cortex-m0 tagalg=1\n00000001 func fw_f\n')
+        for keys, sdk, text in (
+                (less, built, f'import 0x{key} fw_f: this firmware does not export it'),
+                (less, less, rf'import 0x{key} is not exported, and it is not in \S*less/exports\.keys'),
+                (other, built, rf'import 0x{key} fw_f: declared in another way here \(0x00000001\) kwmod:')):
+            self.kwmod('check', '--keys', keys, '--built', sdk, m, status=1, text=text)
+        self.write('other/exports.abi', f"fw_f 00000001 v=0;func;{'x' * 90}(int16)int32;\n")
+        self.kwmod('check', '--keys', other, '--built', built, m, status=1,
+                   text=r'here \(0x00000001\)\. The module has `\.\.\.x+\(int32\)int32;`, the firmware `\.\.\.x+\(int16\)int32;`')
 
 
 @unittest.skipUnless(shutil.which(CC), f'needs {CC}')
@@ -1079,8 +1097,9 @@ class Samples(ModuleCase):
         """They compile and name declared functions for every kind; the samples find all their imports among them."""
         for cpu in FLAGS:
             have = self.lines_of_the_tree(cpu, 't')
-            self.assertLess({'kw_thread_notify', 'kw_timer_start', 'kw_atomic_rmw', 'kw_heap_alloc', 'memcpy', 'kw_shell_printf', 'demo_report', 'kw_mod_load', 'kw_app_exit'}, set(have))
+            self.assertLess({'kw_thread_notify', 'kw_timer_start', 'kw_atomic_rmw', 'kw_heap_alloc', 'memcpy', 'kw_shell_printf', 'demo_report', 'kw_mod_ref', 'kw_app_exit'}, set(have))
             self.assertNotIn('exit', have)
+            self.assertNotIn('kw_mod_load', have)                       # nor any other call that runs a thread in the loader
             self.assertEqual('__aeabi_uidiv' in have, cpu.startswith('cortex-m0'))
             for name in self.NAMES:
                 self.sample(cpu, name, self.path('t.keys'))

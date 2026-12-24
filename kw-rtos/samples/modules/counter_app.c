@@ -1,4 +1,4 @@
-/* Example application module: main() runs in its own thread; its return value is the exit code. */
+/* Example program: `run /mod/counter_app.kwm 3` in the shell of modhost prints its exit code, 79. */
 #include <kw/kw.h>
 #include <kw/kw_module.h>
 #include "modhost.h"

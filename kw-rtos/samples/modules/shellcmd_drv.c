@@ -1,4 +1,4 @@
-/* Example module that adds a shell command while it is loaded. */
+/* Example driver module that adds a command to the shell of the firmware while it is loaded. */
 #include <kw/kw.h>
 #include <kw/kw_module.h>
 #include <kw/kw_shell.h>

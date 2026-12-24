@@ -10,6 +10,9 @@
  *
  * Modules are built with kw_add_module() (cmake/module.cmake).
  *
+ * Of the functions below a module can call kw_mod_ref(), kw_mod_list(), kw_mod_free_bytes() and, by the name
+ * kw_app_exit(), kw_mod_exit(). All others are for the firmware: no thread of a module may be inside the loader.
+ *
  * The loader checks every field of a file before it uses it, and runs nothing of a file whose CRC-32 is wrong. The CRC
  * finds damage, not intent: there is no signature, so whoever can write a module file can run code. */
 #ifndef KW_MODULE_H

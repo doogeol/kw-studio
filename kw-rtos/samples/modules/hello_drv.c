@@ -1,8 +1,7 @@
-/* Example resident module ("device driver"): insmod registers a device with
- * the firmware, rmmod removes it. It deliberately uses every kind of data a
- * module can have, so that loading at any address is exercised:
- * initialized data, zeroed data, constant tables of pointers, a table of
- * function pointers, kernel calls and compiler helper code. */
+/* Example driver module: insmod registers a device with the firmware, rmmod removes it.
+ *
+ * It uses every kind of data that a module can have, so that loading it at any address is a test: initialised and zeroed data,
+ * tables of pointers to constants and to functions, an object of the kernel, helper code of the compiler. */
 #include <kw/kw.h>
 #include <kw/kw_module.h>
 #include "modhost.h"
@@ -25,7 +24,8 @@ static int op_add(int a)
 static int op_name(int i)  { return names[i][0] * 256 + names[i][1]; }
 static int op_hist(int i)  { return history[i]; }
 static int op_ticks(int a) { return (int)kw_tick_get() + a; }
-/* 64-bit division: pulls a libgcc helper into the module image. */
+/* 64-bit division is a function of the compiler library: the one of the firmware if it exports it (group libgcc64), else a copy
+ * in the module. */
 static int op_div(int a)   { return (int)(((uint64_t)(uint32_t)a * 1000003u) / divisor); }
 
 static int (*const table[])(int) = { op_add, op_name, op_hist, op_ticks, op_div };

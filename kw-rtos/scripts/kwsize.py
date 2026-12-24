@@ -32,6 +32,7 @@ from kwelf import (Elf, ElfError, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBIT
 CATEGORIES = ('code', 'rodata', 'data', 'bss', 'stacks', 'noinit', 'shared')
 IMAGE_KEYS = ('load', 'ram') + CATEGORIES[:-1]
 MODULE_KEYS = ('file', 'ram')
+MODULE_PARTS = ('file', 'image', 'bss', 'stack', 'ram')
 MODULE_FORMAT = 2                       # byte 2 of a .kwm file
 FACTS = ('KW_DT_CODE_RAM_BASE', 'KW_DT_CODE_RAM_SIZE', 'KW_DT_LOADER_RAM_SIZE',
          'KW_DT_DATA_RAM_BASE', 'KW_DT_DATA_RAM_SIZE', 'KW_DT_NUM_CPUS')
@@ -291,6 +292,22 @@ def cmd_suggest(a):
     return 0
 
 
+def size_files(tree):
+    """The reports in the build tree of a board: of its images, and of the modules beside the image they are made for."""
+    folder = os.path.join(glob.escape(tree), 'images', '*')
+    return [f for pattern in ('size.json', 'modules/*.size.json') for f in sorted(glob.glob(os.path.join(folder, pattern)))]
+
+
+def text_of(md, head, table, left):
+    """Lines of a table; the first `left` columns hold names, the others numbers."""
+    if md:
+        return ['| ' + ' | '.join(head) + ' |', '|' + '---|' * left + '---:|' * (len(head) - left),
+                *('| ' + ' | '.join(row) + ' |' for row in table)]
+    width = [max(len(row[i]) for row in [list(head)] + table) for i in range(len(head))]
+    return ['  '.join(c.ljust(w) if i < left else c.rjust(w) for i, (c, w) in enumerate(zip(row, width))).rstrip()
+            for row in [list(head)] + table]
+
+
 def cmd_report(a):
     rows, notes = [], []
     for path in a.files:
@@ -299,36 +316,46 @@ def cmd_report(a):
             rows.append(read_size(path))
             continue
         try:
-            boards = [(b['board'], b['state'], b['detail'], os.path.join(b['tree'], 'images', '*', 'size.json'))
+            boards = [(b['board'], b['state'], b['detail'], size_files(b['tree']))
                       for b in r['boards']]
         except (KeyError, TypeError):
             raise ElfError(f'{path}: not a summary.json of kwbuild.py: run kwbuild.py again') from None
         for board, state, detail, found in boards:
             if state != 'PASS':
                 notes.append(f'{board}: {state} {detail}'.rstrip())
-            rows += map(read_size, sorted(glob.glob(found)))
+            rows += map(read_size, found)
     if a.skip:
         kept = [r for r in rows if not (r.get('image') or '').startswith(a.skip)]
         if len(kept) < len(rows):
             notes.append(f'{len(rows) - len(kept)} images {a.skip}* are not listed: programs of the tests')
         rows = kept
     rows.sort(key=lambda r: (r['board'], 'module' in r, r.get('image') or r['module']))
-    head = ('board', 'cpu', 'image') + CATEGORIES + ('load', 'ram', 'tightest limit')
-    table = []
-    for r in (r for r in rows if 'image' in r):
+    temporary = {r['board'] for r in rows if r.get('placeholder')}
+
+    def of(r):
         used, key = max((row['used'] / max(row['limit'], 1), row['key']) for row in r['limits'])
-        table.append([r['board'] + (' (placeholder)' if r['placeholder'] else ''), r['cpu'], r['image'],
-                      *(str(r['sizes'][k]) for k in CATEGORIES), f'{r["sizes"]["load"]} / {r["room"]["load"]}',
-                      f'{r["sizes"]["ram"]} / {r["room"]["ram"]}', f'{key} {100 * used:.0f} %'])
+        return r['board'] + (' (placeholder)' if r['board'] in temporary else ''), f'{key} {100 * used:.0f} %'
+
+    images, modules = [], []
+    for r in rows:
+        board, tightest = of(r)
+        sizes = r['sizes']
+        if 'image' in r:
+            images.append([board, r['cpu'], r['image'], *(str(sizes[k]) for k in CATEGORIES), f'{sizes["load"]} / {r["room"]["load"]}',
+                           f'{sizes["ram"]} / {r["room"]["ram"]}', tightest])
+        else:
+            modules.append([board, r['module'], *(str(sizes[k]) for k in MODULE_PARTS), tightest])
+    out = []
     if a.md:
-        out = ['<!-- Generated: scripts/kwsize.py report --md (target doc-sizes). Do not edit. -->', '# Image sizes', '',
-               'Bytes. load: stored image against its region. ram: data RAM against the part behind the boot share block.', '',
-               '| ' + ' | '.join(head) + ' |', '|' + '---|' * 3 + '---:|' * (len(head) - 3)]
-        out += ['| ' + ' | '.join(row) + ' |' for row in table] + [''] + [f'- {n}' for n in notes]
-    else:
-        width = [max(len(row[i]) for row in [list(head)] + table) for i in range(len(head))]
-        out = ['  '.join(c.ljust(w) if i < 3 else c.rjust(w) for i, (c, w) in enumerate(zip(row, width))).rstrip()
-               for row in [list(head)] + table] + notes
+        out += ['<!-- Generated: scripts/kwsize.py report --md (target doc-sizes). Do not edit. -->', '# Image sizes', '',
+                'Bytes. load: stored image against its region. ram: data RAM against the part behind the boot share block.', '']
+    out += text_of(a.md, ('board', 'cpu', 'image', *CATEGORIES, 'load', 'ram', 'tightest limit'), images, 3)
+    if modules:
+        out += [''] + (['## Loadable modules', '',
+                        'Bytes. file: the .kwm file. ram: image, bss and stack; the loader adds its entry of 40 bytes and the header of '
+                        'the block, and to a program the thread object.', ''] if a.md else [])
+        out += text_of(a.md, ('board', 'module', *MODULE_PARTS, 'tightest limit'), modules, 2)
+    out += [''] * bool(a.md) + [f'- {n}' if a.md else n for n in notes]
     text = '\n'.join(out).rstrip() + '\n'
     if a.output:
         write_report(a.output, text)

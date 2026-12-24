@@ -743,7 +743,7 @@ python3 scripts/kwpl330.py check --chan 1 prog.bin             # 드라이버가
 
 ## 모듈로 싣는 드라이버
 
-드라이버를 펌웨어 대신 모듈에 넣을 수 있다 (`KW_CFG_DRIVER_MODULES=1`). 소스는 같다.
+드라이버를 펌웨어 대신 모듈에 넣을 수 있다 (`KW_CFG_DRIVER_MODULES=1`). 소스는 같다. 빌드하고 싣는 방법과 완전한 예는 [모듈 작성 안내서](modules.md#디바이스트리의-장치를-맡는-드라이버)에 있다.
 
 - 바인딩의 `data-words`만큼의 RAM을 펌웨어가 장치마다 미리 잡아 둔다. 모듈은 예제 끝의 `_Static_assert`로 그 크기와 정렬(`KW_DEV_DATA_ALIGN`)이 맞는지 검사한다.
 - 그 RAM은 `probe`마다 0이다. 앞의 드라이버나 실패한 `probe`가 남긴 값은 코어가 먼저 지운다. `resume` 앞에서는 지우지 않는다. 내장 드라이버의 데이터는 리셋 때 한 번 0이다.

@@ -294,6 +294,8 @@ class Lines(SmallTree):
         self.write('build/base-make/images/app/size.json', '{}')
         r = self.kw('-n', 'size', '--md', '-o', 'x.md')
         self.assertRegex(self.lines(r)[0], r'kwsize.py report --md -o x.md build/base-make/images/app/size.json$')
+        self.write('build/base-make/images/app/modules/drv.size.json', '{}')    # the module of an image behind it
+        self.assertRegex(self.lines(self.kw('-n', 'size'))[0], r'images/app/size.json build/base-make/images/app/modules/drv.size.json$')
         self.assertIn('other: nothing measured yet', r.stderr)
         self.assertNotIn('riscy', r.stderr)                             # "all" leaves it out
 

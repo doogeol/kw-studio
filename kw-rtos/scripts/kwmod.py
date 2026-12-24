@@ -6,11 +6,12 @@
   stubs     objects of a module + exports.keys -> assembly file with the keys of the imports, veneers where needed
   pack      linked module ELF -> .kwm file
   info      print a .kwm file
-  check     would the firmware that wrote this key file load this .kwm file?
+  check     would the firmware that wrote this key file load this .kwm file? With the key file of the SDK that the module
+            was built with (--built) it says why not: what is missing, what is declared in another way
   abidiff   compare two key files
 
 A module is linked at address 0 with scripts/kwmod.ld and keeps its relocation records (-Wl,-q). Module files have
-format 2; the files of format KWM1 belong to scripts/kwmod_v1.py.
+format 2.
 Every message is one line "kwmod: <file>[:<line>]: <text>" on standard error; exit status 1 on errors, a damaged
 input file included. The same input gives byte-identical output. Python standard library only."""
 import argparse
@@ -1006,6 +1007,7 @@ class Kwm:
          self.flags) = HEADER.unpack_from(d)
         self.name = "".join(chr(c) if 0x20 < c < 0x7F else f"\\x{c:02x}" for c in d[24:40].split(b"\0")[0])
         self.image, self.text, self.bss, self.stack = 4 * iw, 4 * tw, 4 * bw, 4 * sw
+        self.kind = next((k for k, v in KINDS.items() if v[0] == self.cpu), "unknown")
         self.entry, self.exit = 2 * entry, None if exit_ == 0xFFFF else 2 * exit_
         self.base, self.imports = [], []            # imports: [slot offset, key, [site offsets]]
         self.fault = self.judge(44 + self.image + 2 * nu)
@@ -1042,9 +1044,8 @@ class Kwm:
 def cmd_info(args):
     m = Kwm(args.kwm)
     names = {k: n for n, (k, _, _) in Keys(args.keys).names.items()} if args.keys else {}
-    kind = next((k for k, v in KINDS.items() if v[0] == m.cpu), "unknown")
     print(f"{m.name}: {'driver' if m.type == 1 else 'program'}, version {m.version}, abi {m.abi}, "
-          f"cpu 0x{m.cpu:02x} ({kind}), flags {m.flags}, {m.fault or 'CRC and length ok'}")
+          f"cpu 0x{m.cpu:02x} ({m.kind}), flags {m.flags}, {m.fault or 'CRC and length ok'}")
     print(f"  file {len(m.data)}  image {m.image} (text {m.text})  bss {m.bss}  align {1 << m.align}  stack {m.stack}"
           f"  prio {m.prio}  entry 0x{m.entry:x}  exit {'none' if m.exit is None else hex(m.exit)}")
     print(f"  {len(m.base)} internal address words: " + " ".join(f"0x{o:x}" for o, _ in m.base))
@@ -1054,15 +1055,47 @@ def cmd_info(args):
               + (", address words " + " ".join(f"0x{o:x}+{w}" for o, w in sites) if sites else ""))
 
 
+def abi_text(keys):
+    """{name: tag} of the file exports.abi beside a key file; empty without one."""
+    path = os.path.join(os.path.dirname(keys.path), "exports.abi")
+    if not os.path.exists(path):
+        return {}
+    return {f[0]: f[2] for f in (line.split(" ", 2) for line in read_text(path).splitlines()) if len(f) == 3}
+
+
+def difference(old, new):
+    """The place where two tags part, with a little text around it."""
+    n = next((i for i, (a, b) in enumerate(zip(old, new)) if a != b), min(len(old), len(new)))
+    start = max(n - 30, 0)
+    return tuple(("..." if start else "") + t[start:n + 40] + ("..." if n + 40 < len(t) else "") for t in (old, new))
+
+
+def why_missing(key, keys, built):
+    """Text about an import that the firmware of `keys` does not have; `built`: the keys the module was built with, or None."""
+    text = f"import 0x{key:08x}"
+    name = next((n for n, (k, _, _) in built.names.items() if k == key), None) if built else None
+    if name is None:
+        return f"{text} is not exported" + (f", and it is not in {built.path}" if built else "")
+    if name not in keys.names:
+        return f"{text} {name}: this firmware does not export it"
+    text += f" {name}: declared in another way here (0x{keys.names[name][0]:08x})"
+    old, new = abi_text(built).get(name), abi_text(keys).get(name)
+    if old and new and old != new:
+        text += ". The module has `{}`, the firmware `{}`".format(*difference(old, new))
+    return text
+
+
 def cmd_check(args):
     m, keys, bad = Kwm(args.kwm), Keys(args.keys), []
+    built = Keys(args.built) if args.built else None
     number = KINDS.get(keys.cpu, (None,))[0]
     if m.cpu != number or m.flags:
-        bad.append(f"abi {m.abi}, cpu 0x{m.cpu:02x}, flags {m.flags}: the firmware has abi {ABI}, cpu {keys.cpu}")
+        bad.append(f"abi {m.abi}, cpu 0x{m.cpu:02x} ({m.kind}), flags {m.flags}: the firmware has abi {ABI}, cpu {keys.cpu}")
     if m.fault:
         bad.append(m.fault)
-    known = {k for k, _, _ in keys.names.values()}
-    bad += [f"import 0x{key:08x} is not exported" for _, key, _ in m.imports if key & 1 and key not in known]
+    if m.cpu == number:                                 # else no key means anything
+        known = {k for k, _, _ in keys.names.values()}
+        bad += [why_missing(key, keys, built) for _, key, _ in m.imports if key & 1 and key not in known]
     for text in bad:
         print(f"kwmod: {args.kwm}: {text}", file=sys.stderr)
     if bad:
@@ -1123,7 +1156,8 @@ def main():
     p.add_argument("--keys")
     p.add_argument("kwm")
     p = sub.add_parser("check")
-    p.add_argument("--keys", required=True)
+    p.add_argument("--keys", required=True, metavar="FIRMWARE.keys")
+    p.add_argument("--built", metavar="SDK.keys", help="keys of the SDK that the module was built with: names what is missing")
     p.add_argument("kwm")
     p = sub.add_parser("abidiff")
     p.add_argument("old")
