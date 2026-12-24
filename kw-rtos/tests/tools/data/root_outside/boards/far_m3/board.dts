@@ -1,0 +1,6 @@
+#include <ref_m3/board.dts>
+
+&latch0 {
+	status = "okay";
+	initial-value = <5>;
+};

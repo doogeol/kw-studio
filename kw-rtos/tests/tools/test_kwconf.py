@@ -138,7 +138,9 @@ class Conf(ToolTest):
 
     def test_additional_features_are_off(self):
         """An image that wants one of them says so."""
-        names = ('FW', 'SHELL', 'FS', 'MODULES', 'DRIVER_MODULES')
+        names = ('FW', 'SHELL', 'FS', 'MODULES', 'DRIVER_MODULES',
+                 'IMAGE_INFO', 'LOG_LEVEL', 'LOG_KEEP', 'LOG_SYNC', 'COUNTERS', 'MEM_STATS', 'CRASH_RECORD', 'CRASH_SAVE', 'SUPERVISE', 'RECOVERY',
+                 'DIAG_SHELL', 'XFER')
         self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=2'), 0)
         for name in names:
             self.assertIn(f'set(CFG_{name} "0")', self.text('a.cmake'))
@@ -163,6 +165,46 @@ class Conf(ToolTest):
             with self.subTest(given):
                 self.expect(self.resolve(SOC, 'board b:' + one + given), 1 if text else 0, text)
         self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=2,KW_CFG_TICK_FROM_SYSTIMER=1'), 1, tick)
+
+    def test_rules_of_the_systems(self):
+        """Every option alone, with exactly what the rules demand for it, and what is missing without that."""
+        info, record = 'KW_CFG_IMAGE_INFO=1', 'KW_CFG_IMAGE_INFO=1,KW_CFG_CRASH_RECORD=1'
+        shell, modules = 'KW_CFG_SHELL=1,KW_CFG_MODULES=1', 'KW_CFG_MODULES=1,KW_CFG_WORKQ=1'
+        recovery = record + ',KW_CFG_RECOVERY=1'
+        files = ',KW_CFG_FS=1,KW_CFG_SYS_WORKQ_STACK_SIZE='
+        for given, text in (
+                (info, ''), ('KW_CFG_COUNTERS=1', ''), ('KW_CFG_MEM_STATS=1', ''), ('KW_CFG_SUPERVISE=1', ''),
+                ('KW_CFG_LOG_RING=384', 'KW_CFG_LOG_RING must be a power of two'), ('KW_CFG_LOG_RING=64', r'must be 128\.\.4096'),
+                ('KW_CFG_LOG_LEVEL=2', 'the texts are found by the build id'), ('KW_CFG_LOG_LEVEL=2,KW_CFG_LOG_TEXT=1', ''),
+                ('KW_CFG_LOG_LEVEL=5', r'must be 0\.\.4'), (info + ',KW_CFG_LOG_LEVEL=4', ''),
+                ('KW_CFG_LOG_KEEP=1', 'a kept log belongs to one image'), (info + ',KW_CFG_LOG_KEEP=1', ''),
+                ('KW_CFG_LOG_DICT_BASE=0xFFE80000', 'must be a multiple of 1 MiB'), ('KW_CFG_LOG_DICT_BASE=0', r'must be 0x100000\.\.0xfff00000'),
+                ('KW_CFG_CRASH_RECORD=1', 'names its image by the build id'), (record, ''), ('KW_CFG_CRASH_SIZE=254', 'must be a multiple of 4'),
+                (record + ',KW_CFG_CRASH_SAVE=1', 'KW_CFG_STORAGE=1'), ('KW_CFG_CRASH_SAVE=1,KW_CFG_STORAGE=1', 'KW_CFG_CRASH_RECORD=1'),
+                (record + ',KW_CFG_CRASH_SAVE=1,KW_CFG_STORAGE=1', ''),
+                (info + ',KW_CFG_RECOVERY=1', 'counts the abnormal starts'), (recovery, ''),
+                ('KW_CFG_RECOVERY_HALT_AFTER=3', 'must be larger than KW_CFG_RECOVERY_SAFE_AFTER'),
+                (recovery + ',KW_CFG_MODULES=1,KW_CFG_WORKQ=0', 'the system work queue unloads a module'),
+                (recovery + ',' + modules + ',KW_CFG_SYS_WORKQ_STACK_SIZE=512', 'of at least 1024'),
+                (recovery + ',' + modules + ',KW_CFG_SYS_WORKQ_STACK_SIZE=1024', ''),
+                (recovery + ',' + modules + files + '2296', 'of at least 2304'), (recovery + ',' + modules + files + '2304', ''),
+                (recovery + files + '512', ''),                              # without modules nothing is unloaded there
+                ('KW_CFG_SUPERVISE=1,KW_CFG_WDT_SERVICE=1', 'would both feed the watchdog'),
+                ('KW_CFG_XFER=1', 'they need KW_CFG_SHELL=1'), (info + ',KW_CFG_DIAG_SHELL=1', 'they need KW_CFG_SHELL=1'),
+                (shell + ',KW_CFG_XFER=1', ''), (shell + ',KW_CFG_DIAG_SHELL=1', 'the command version prints it'),
+                (shell + ',KW_CFG_DIAG_SHELL=1,' + info, '')):
+            with self.subTest(given):
+                self.expect(self.resolve(SOC, 'board b:KW_CFG_NUM_CORES=2,' + given), 1 if text else 0, text)
+
+    def test_address(self):
+        """An option whose range is written in hex: the linker script reads it, and it does not fit into a signed number."""
+        self.expect(self.resolve(SOC, 'board b:KW_CFG_LOG_DICT_BASE=2146435072u'), 0)
+        self.assertIn('#define KW_CFG_LOG_DICT_BASE 0x7ff00000 /* board b */', self.text('kw_autoconf.h'))
+        self.expect(self.resolve(SOC), 0)
+        self.assertIn(f'set(CFG_LOG_DICT_BASE "{0xFFF00000}")', self.text('a.cmake'))
+        for default, text in (('0x80000000', ''), ('0x80000000u', 'write an address in hex, without a suffix'), ('4096', 'write an address in hex')):
+            header = self.table('/* @kwopt KW_CFG_A int 0x1000..0xFFFFF000\n * Help. */\n#ifndef KW_CFG_A\n#define KW_CFG_A ' + default + '\n#endif')
+            self.expect(self.run_tool('kwconf.py', 'vars', '--header', header, '-o', self.path('o')), 1 if text else 0, text)
 
     def test_cpu_kind(self):
         """The number of the row of cpu_kind.h, not of any other row."""

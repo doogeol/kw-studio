@@ -11,6 +11,28 @@ foreach(kw_dir ${KW_EXTRA_ROOTS})
   endif()
 endforeach()
 
+# KW_PATH_NAMES: "<directory>=<name>": what a build writes in the place of a directory of this computer, in debug information
+# (kw_image.cmake), in the origin of a value (kw_short_path) and in size.json (scripts/kwsize.py). Two trees in different
+# directories give the same files, and none of them tells where they were made. This tree is ".", an application outside of
+# it "app", the n-th directory of KW_EXTRA_ROOTS "extra<n>". The last entry that matches a path wins, as with
+# -ffile-prefix-map: extra roots first, then the application and this tree, the one that may lie inside the other last.
+set(KW_PATH_NAMES)
+set(kw_n 0)
+foreach(kw_dir ${KW_EXTRA_ROOTS})
+  math(EXPR kw_n "${kw_n} + 1")
+  list(APPEND KW_PATH_NAMES ${kw_dir}=extra${kw_n})
+endforeach()
+if(CMAKE_SOURCE_DIR STREQUAL KW_ROOT)
+  list(APPEND KW_PATH_NAMES ${KW_ROOT}=.)
+else()
+  string(FIND "${CMAKE_SOURCE_DIR}/" "${KW_ROOT}/" kw_n)
+  if(kw_n EQUAL 0)
+    list(APPEND KW_PATH_NAMES ${KW_ROOT}=. ${CMAKE_SOURCE_DIR}=app)
+  else()
+    list(APPEND KW_PATH_NAMES ${CMAKE_SOURCE_DIR}=app ${KW_ROOT}=.)
+  endif()
+endif()
+
 # Every variable that the two files may set. A derivative with a misspelt one would silently get the value of its base,
 # so another name that begins with KW_ is an error (kw_chain_check).
 # KW_BOARD_BOOT_*: the identity in the header of an image file (kw_boot_image() in cmake/kw_image.cmake) and, as numbers,
@@ -136,7 +158,14 @@ function(kw_chain_check)
     message(FATAL_ERROR "Board ${KW_BOARD}: no board.cmake of ${KW_BOARD_CHAIN} sets KW_SOC")
   endif()
   string(REPLACE "\n" ";" uses "${uses}")
-  set(KW_CHAIN_USES ${uses} PARENT_SCOPE)
+  set(named)
+  foreach(use ${uses})
+    string(REGEX MATCH "^([^=]*)=(.*)$" use "${use}")
+    set(name "${CMAKE_MATCH_1}")
+    kw_short_path("${CMAKE_MATCH_2}" file)
+    list(APPEND named "${name}=${file}")
+  endforeach()
+  set(KW_CHAIN_USES ${named} PARENT_SCOPE)
 endfunction()
 
 # kw_chain_watch(): called once by the top-level file. The next build configures again when a file appears in or leaves
@@ -145,9 +174,9 @@ function(kw_chain_watch)
   foreach(dir ${KW_SOC_DIRS} ${KW_BOARD_DIRS})
     file(GLOB_RECURSE found CONFIGURE_DEPENDS ${dir}/*)
     list(FILTER found INCLUDE REGEX "[.](c|S|h|inc)$")
-    set_property(DIRECTORY ${KW_ROOT} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${found})
+    set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${found})
   endforeach()
-  set_property(DIRECTORY ${KW_ROOT} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KW_ROOT}/scripts/kwcheck.py)
+  set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KW_ROOT}/scripts/kwcheck.py)
 endfunction()
 
 # kw_boards_of_soc(<soc> <out>): every board whose SoC is <soc> or derived from it. Reads every board there is.
@@ -183,8 +212,22 @@ function(kw_chain_origin KIND variable out)
   set(${out} "?" PARENT_SCOPE)
 endfunction()
 
-# kw_short_path(<path> <out>): relative to this tree when it is inside.
+# kw_short_path(<path> <out>): relative to this tree when it is inside, below app/ or extra<n>/ in the directories outside
+# (KW_PATH_NAMES).
 function(kw_short_path path out)
-  string(REPLACE "${KW_ROOT}/" "" path "${path}")
   set(${out} "${path}" PARENT_SCOPE)
+  foreach(entry ${KW_PATH_NAMES})
+    string(REGEX MATCH "^(.*)=([^=]*)$" entry "${entry}")
+    set(dir "${CMAKE_MATCH_1}/")
+    set(name "${CMAKE_MATCH_2}/")
+    string(FIND "${path}" "${dir}" at)
+    if(at EQUAL 0)
+      string(LENGTH "${dir}" n)
+      string(SUBSTRING "${path}" ${n} -1 rest)
+      if(name STREQUAL "./")
+        set(name "")
+      endif()
+      set(${out} "${name}${rest}" PARENT_SCOPE)
+    endif()
+  endforeach()
 endfunction()

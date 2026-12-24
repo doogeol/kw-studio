@@ -114,6 +114,10 @@ def report(elf, ram, o, image):
         parts = [(a, b, 'image', what) for a, b, what in used(elf, node)]
         for offset, size in node['keep_out']:
             parts.append((lo + offset, lo + offset + size, 'out', 'kw,heap-keep-out'))
+        if node['use'] == 'data_ram':                   # empty without KW_CFG_CRASH_RECORD: kw/linker.h
+            start, end = elf.symbol('__kw_data_top_start'), elf.symbol('__kw_data_top_end')
+            if start is not None and end is not None:
+                parts.append((start, end, 'out', 'behind the crash record: every start overwrites it'))
         for start, end in rows[number]:
             if start > end:
                 raise NoRoom(f'{image}: the image reaches 0x{start - 1:08x} in {node["path"]}, but the memory from 0x{end:08x} on '

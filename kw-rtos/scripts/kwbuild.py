@@ -2,9 +2,11 @@
 """kwbuild: configure and build the trees of several boards, one after another, and print one table.
 
   kwbuild.py [--boards A,B|all] [--root DIR]... [--generator NAME] [--target T]... [--keep-going] [--require-all]
-             [-j N] [-D NAME=VALUE]...
+             [-j N] [-D NAME=VALUE]... [--source DIR]
 
-Tree of a board: build/<board>, or build/<board>-make with Unix Makefiles; its log is kwbuild.log in there.  An option,
+--source: an application outside the tree (cmake/KwRtosConfig.cmake); its boards count, too.  Default: the tree itself.
+Tree of a board: <source>/build/<board>, or build/<board>-make with Unix Makefiles; its log is kwbuild.log in there.
+Every command is printed as "kwbuild: $ <command>" before it runs.  An option,
 a CPU kind or a C flag that an earlier configure run left in its cache and that no -D of this call names is an error:
 the result would not be that of the board.
 all: every directory of boards/ except sim, derived boards included; --root adds those of DIR/boards/
@@ -13,7 +15,7 @@ when it is named.  Default: every board, Ninja when it is in PATH, target all, a
 variable CMAKE_BUILD_PARALLEL_LEVEL says, else one per CPU.
 States: PASS, FAIL (with the first CMake error or the last error line), NOT BUILT (no toolchain), FRONT END ONLY
 (RISC-V sources parsed by the host clang), SKIPPED (an earlier board failed and --keep-going is not given).
-Writes build/summary.json.  Exit status 0 ok, 1 on any FAIL, or on NOT BUILT / FRONT END ONLY with --require-all,
+Writes <source>/build/summary.json.  Exit status 0 ok, 1 on any FAIL, or on NOT BUILT / FRONT END ONLY with --require-all,
 2 bad usage.
 """
 import argparse
@@ -54,6 +56,7 @@ class OtherTree(Failed):
 def run(cmd, log):
     """Runs a command, shows and keeps its output; raises Failed with the first error line."""
     log.write('$ ' + shlex.join(cmd) + '\n')
+    print('kwbuild: $ ' + shlex.join(cmd), flush=True)
     env = {k: v for k, v in os.environ.items() if k not in UNSET}
     try:
         child = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', env=env)
@@ -117,7 +120,9 @@ def empty(tree):
 def configure(board, tree, a, log, extra=()):
     """A tree that kwbuild configured with other arguments starts from scratch: an existing build tree would
     keep its compiler.  A tree that somebody else configured is only configured again."""
-    args = ['-S', ROOT, '-B', tree, '-G', a.generator, f'-DKW_BOARD={board}', *(f'-D{d}' for d in a.define), *extra]
+    args = ['-S', a.source, '-B', tree, '-G', a.generator, f'-DKW_BOARD={board}', *(f'-D{d}' for d in a.define), *extra]
+    if a.source != ROOT:
+        args.append('-DKwRtos_DIR=' + os.path.join(ROOT, 'cmake'))
     if a.root:
         args.append('-DKW_EXTRA_ROOTS=' + ';'.join(a.root))
     record, cache = os.path.join(tree, '.kwbuild.args'), os.path.join(tree, 'CMakeCache.txt')
@@ -150,7 +155,7 @@ def configure(board, tree, a, log, extra=()):
 
 
 def build(board, a):
-    tree = os.path.join(ROOT, 'build', board + ('-make' if a.generator == 'Unix Makefiles' else ''))
+    tree = os.path.join(a.source, 'build', board + ('-make' if a.generator == 'Unix Makefiles' else ''))
     os.makedirs(tree, exist_ok=True)
     row = {'board': board, 'tree': tree, 'state': 'PASS', 'detail': '', 'seconds': 0.0}
     start = time.monotonic()
@@ -210,6 +215,7 @@ def main():
     p = argparse.ArgumentParser(prog='kwbuild.py', description=__doc__.split('\n')[0])
     p.add_argument('--boards', default='all')
     p.add_argument('--root', action='append', default=[], type=os.path.abspath)
+    p.add_argument('--source', default=ROOT, type=os.path.abspath, metavar='DIR')
     p.add_argument('--generator', default='Ninja' if shutil.which('ninja') else 'Unix Makefiles',
                    choices=('Ninja', 'Unix Makefiles'))
     p.add_argument('--target', action='append')
@@ -224,7 +230,11 @@ def main():
     for root in a.root:
         if not os.path.isdir(root):
             p.error(f'--root {root}: no such directory')
-    folders = [os.path.join(root, 'boards') for root in [ROOT] + a.root]
+    if os.path.realpath(a.source) == os.path.realpath(ROOT):
+        a.source = ROOT
+    elif not os.path.isfile(os.path.join(a.source, 'CMakeLists.txt')):
+        p.error(f'--source {a.source}: no CMakeLists.txt there')
+    folders = [os.path.join(root, 'boards') for root in dict.fromkeys([ROOT, *a.root, a.source])]
     known = sorted(d for folder in folders if os.path.isdir(folder) for d in os.listdir(folder)
                    if os.path.exists(os.path.join(folder, d, 'board.cmake')))
     left_out = {}
@@ -243,8 +253,8 @@ def main():
             continue
         rows.append(build(b, a))
         stop = rows[-1]['state'] == 'FAIL' and not a.keep_going
-    os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
-    path = os.path.join(ROOT, 'build', 'summary.json')
+    os.makedirs(os.path.join(a.source, 'build'), exist_ok=True)
+    path = os.path.join(a.source, 'build', 'summary.json')
     with open(path + '.tmp', 'w', encoding='utf-8') as f:
         json.dump({'format': 1, 'generator': a.generator, 'targets': a.target or ['all'], 'boards': rows}, f, indent=1)
     os.replace(path + '.tmp', path)

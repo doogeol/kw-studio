@@ -45,7 +45,14 @@ int main(void)
     bad |= ((uintptr_t)kw_arch_hstack != KW_DT_DATA_RAM_BASE + BOOT_SHARE_SIZE || sizeof(struct kw_boot_share) > BOOT_SHARE_SIZE) << 5;
     bad |= (shared_word != 0) << 6;
     bad |= (strlen(text) != 10) << 7;
-    bad |= ((uintptr_t)__kw_data_free_end != KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE) << 8;
+    /* Free data RAM goes to the end, or to the crash record in front of the area that every start overwrites. */
+    bad |= (at(__kw_data_top_end) != KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE) << 8;
+#if KW_CFG_CRASH_RECORD
+    bad |= (at(__kw_data_top_start) != at(__kw_data_top_end) - 4096u) << 8;
+    bad |= (at(__kw_data_free_end) != at(__kw_data_top_start) - KW_CFG_CRASH_SIZE) << 8;
+#else
+    bad |= (at(__kw_data_top_start) != at(__kw_data_top_end) || at(__kw_data_free_end) != at(__kw_data_top_end)) << 8;
+#endif
     bad |= ((uintptr_t)__kw_code_free_end != KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE) << 9;
     /* Free memory starts behind everything in use, and at most 7 bytes later. */
     bad |= (at(__kw_code_free_start) != ((at(__kw_image_end) + 7u) & ~7u)) << 10;

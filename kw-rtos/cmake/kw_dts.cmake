@@ -32,7 +32,7 @@ endfunction()
 
 # Everything that decides the output makes CMake configure again when it changes.
 function(_kw_dts_depend)
-  set_property(DIRECTORY ${KW_ROOT} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ARGN})
+  set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ARGN})
 endfunction()
 
 # What follows from the bindings alone, once per configure run.

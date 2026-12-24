@@ -73,7 +73,11 @@ extern uint32_t __kw_shared_start[], __kw_shared_end[];       /* KW_ARCH_SHARED_
 extern uint8_t  __kw_hstack_start[], __kw_hstack_end[];       /* handler stacks of all cores, core 0 first */
 #if !KW_CFG_SYS_HEAP                    /* else the system heap has it: kw_malloc() */
 extern uint8_t  __kw_code_free_start[], __kw_code_free_end[]; /* rest of code RAM, area of the loader included */
-extern uint8_t  __kw_data_free_start[], __kw_data_free_end[]; /* rest of data RAM */
+extern uint8_t  __kw_data_free_start[], __kw_data_free_end[]; /* rest of data RAM, below the crash record if there is one */
+/* With KW_CFG_CRASH_RECORD a second piece of free data RAM, the last KW_BOOT_LOADER_DATA_SIZE bytes; empty without it. Every
+ * start overwrites it: not for anything that must survive a reset. Nothing uses it unless the application does, for example as
+ * a heap of its own (kw_heap_init()) or as the memory of the module loader. */
+extern uint8_t  __kw_data_top_start[], __kw_data_top_end[];
 #ifdef KW_DT_SHARED_RAM_BASE
 extern uint8_t  __kw_shared_free_start[], __kw_shared_free_end[]; /* rest of the uncached RAM, a region of its own */
 #endif

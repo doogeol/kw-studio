@@ -10,6 +10,7 @@
 
 Exit status: 0 ok, 1 the table or a value is wrong, 2 usage.  Notices go to standard output, errors to
 standard error.  The defaults and the rules of the table are evaluated by the compiler, never here.
+An option whose range is written with hex numbers is an address: hex and without a suffix wherever it is written.
 """
 import argparse
 import difflib
@@ -31,16 +32,18 @@ class Option:
     def __init__(self, name, kind, low, high, symbols, where):
         self.name, self.type, self.low, self.high, self.symbols, self.where = name, kind, low, high, symbols, where
         self.help, self.block = '', []
+        self.address = False                            # its range is written in hex
 
     @property
     def spec(self):
-        return {'bool': '0 or 1', 'int': f'{self.low}..{self.high}', 'enum': ', '.join(self.symbols)}[self.type]
+        low, high = (f'{n:#x}' if self.address else n for n in (self.low, self.high))
+        return {'bool': '0 or 1', 'int': f'{low}..{high}', 'enum': ', '.join(self.symbols)}[self.type]
 
     @property
     def suffix(self):
         """An option that can exceed INT_MAX is unsigned in C. No other option has a suffix, so that the assembler
-        and the linker script can read it."""
-        return 'u' if self.type == 'int' and self.high > 2147483647 else ''
+        and the linker script can read it; an address needs none, because a hex literal is unsigned by itself."""
+        return 'u' if self.type == 'int' and self.high > 2147483647 and not self.address else ''
 
     @property
     def default(self):
@@ -76,6 +79,7 @@ def parse_header(path):
             if low is None or high is None or low > high:
                 raise ConfError(f'{where}: {name}: bad range {m.group(4)}..{m.group(5)}')
         o = Option(name, m.group(2) or m.group(3) or m.group(6), low, high, (m.group(7) or '').split(','), where)
+        o.address = bool(m.group(3)) and m.group(5).lower().startswith('0x')
         text = []
         i += 1
         while i < len(lines) and not lines[i].endswith('*/'):
@@ -103,6 +107,8 @@ def parse_header(path):
             raise ConfError(f'{where}: {name}: the default block does not end or defines nothing')
         for line in o.block:
             words = line.split(None, 2)
+            if o.address and words[0] == '#define' and not re.fullmatch('0x[0-9a-fA-F]+', words[2]):
+                raise ConfError(f'{where}: {name}: default {words[2]}: write an address in hex, without a suffix')
             if words[0] == '#define' and len(words) == 3 and integer(words[2]) is not None and \
                     words[2].lstrip('+-').lower().endswith('u') != bool(o.suffix):
                 raise ConfError(f'{where}: {name}: default {words[2]}: write it '
@@ -128,8 +134,8 @@ def check(o, value, origin):
 
 
 def spelling(o, value):
-    """The one text of a value in the generated header: decimal, with the suffix of the option."""
-    return value if o.type == 'enum' else f'{integer(value)}{o.suffix}'
+    """The one text of a value in the generated header: decimal, with the suffix of the option; an address in hex."""
+    return value if o.type == 'enum' else f'{integer(value):#x}' if o.address else f'{integer(value)}{o.suffix}'
 
 
 def write_if_changed(path, text):

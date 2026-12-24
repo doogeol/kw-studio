@@ -107,12 +107,6 @@
 #define KW_CFG_SYS_HEAP 0
 #endif
 
-/* @kwopt KW_CFG_MEM_STATS bool
- * Low-water marks of memory: kw_heap_info() reports the least number of bytes that a heap ever had free. */
-#ifndef KW_CFG_MEM_STATS
-#define KW_CFG_MEM_STATS 0
-#endif
-
 /* ==== arch-locks ==== */
 
 #define KW_ATOMIC_NATIVE    1       /* LDREX/STREX, LR/SC, host compiler builtins */
@@ -764,6 +758,136 @@
 #define KW_CFG_BOOT_ROLLBACK_LEVEL 0u
 #endif
 
+/* ==== systems ==== (kw/ident.h, log.h, counters.h, crash.h, supervise.h, recovery.h, diag.h, xfer.h: devices in use) */
+
+/* @kwopt KW_CFG_IMAGE_INFO bool
+ * The image says who it is (kw/ident.h): 28 bytes with versions, commit, chip and board, and behind them the build id, 20
+ * bytes that the linker computes over the finished image. 64 bytes of the load image. */
+#ifndef KW_CFG_IMAGE_INFO
+#define KW_CFG_IMAGE_INFO 0
+#endif
+
+/* @kwopt KW_CFG_LOG_LEVEL int 0..4
+ * Highest level of the log (kw/log.h) that is compiled in: 1 errors, 2 warnings, 3 information, 4 debug. 0: no code at all.
+ * About 1200 bytes of code, 15 for a call with one argument, 4 for every further one. */
+#ifndef KW_CFG_LOG_LEVEL
+#define KW_CFG_LOG_LEVEL 0
+#endif
+
+/* @kwopt KW_CFG_LOG_RING int 128..4096
+ * Bytes of RAM for log records that are not output yet; a power of two. When it is full the oldest record goes. */
+#ifndef KW_CFG_LOG_RING
+#define KW_CFG_LOG_RING 512
+#endif
+
+/* @kwopt KW_CFG_LOG_TEXT bool
+ * The texts of the log are in the image, about 25 bytes per call, and a terminal shows them. 0: the image holds numbers, and
+ * the tool "kw log" finds the texts in the ELF file of the same build id. */
+#ifndef KW_CFG_LOG_TEXT
+#define KW_CFG_LOG_TEXT 0
+#endif
+
+/* @kwopt KW_CFG_LOG_DICT_BASE int 0x00100000..0xFFF00000
+ * Address that stands for the first text of the log while KW_CFG_LOG_TEXT is 0. One megabyte from there on is used for
+ * numbers only and must hold no memory: a chip that has some there names another free one in soc.cmake. A multiple of 1 MiB. */
+#ifndef KW_CFG_LOG_DICT_BASE
+#define KW_CFG_LOG_DICT_BASE 0xFFF00000
+#endif
+
+/* @kwopt KW_CFG_LOG_KEEP bool
+ * The log of the run before a reset stays readable, for the same image and if the chip keeps its RAM. */
+#ifndef KW_CFG_LOG_KEEP
+#define KW_CFG_LOG_KEEP 0
+#endif
+
+/* @kwopt KW_CFG_LOG_SYNC bool
+ * A log call of a thread that may block writes its line at once, for the first steps of a port. 0: the system work queue
+ * writes it later. */
+#ifndef KW_CFG_LOG_SYNC
+#define KW_CFG_LOG_SYNC 0
+#endif
+
+/* @kwopt KW_CFG_COUNTERS bool
+ * Counters with a name for drivers and applications (KW_COUNTER() in kw/counters.h). 4 bytes of RAM each. */
+#ifndef KW_CFG_COUNTERS
+#define KW_CFG_COUNTERS 0
+#endif
+
+/* @kwopt KW_CFG_MEM_STATS bool
+ * Low-water marks of heaps and of the module memory and high-water marks of queues, shown by the shell command status. */
+#ifndef KW_CFG_MEM_STATS
+#define KW_CFG_MEM_STATS 0
+#endif
+
+/* @kwopt KW_CFG_CRASH_RECORD bool
+ * Cause, registers and part of the stack of a crash are kept over the reset, at a fixed place that the next image finds,
+ * whichever it is (kw/crash.h). The main free area of data RAM ends that much and 4096 bytes earlier; the 4096 are free
+ * memory of their own, __kw_data_top_start in kw/linker.h. */
+#ifndef KW_CFG_CRASH_RECORD
+#define KW_CFG_CRASH_RECORD 0
+#endif
+
+/* @kwopt KW_CFG_CRASH_SIZE int 128..1024
+ * Bytes of data RAM for the crash record, a multiple of 4; of 512 to save it on an eMMC. */
+#ifndef KW_CFG_CRASH_SIZE
+#define KW_CFG_CRASH_SIZE 256
+#endif
+
+/* @kwopt KW_CFG_CRASH_SAVE bool
+ * The start after a crash copies the record to the partition "crash", where it survives a loss of power. */
+#ifndef KW_CFG_CRASH_SAVE
+#define KW_CFG_CRASH_SAVE 0
+#endif
+
+/* @kwopt KW_CFG_SUPERVISE bool
+ * Threads report within a time limit, and the hardware watchdog is fed only while all of them do (kw/supervise.h). */
+#ifndef KW_CFG_SUPERVISE
+#define KW_CFG_SUPERVISE 0
+#endif
+
+/* @kwopt KW_CFG_SUP_CLIENTS int 1..16
+ * Threads that can be supervised at the same time. 8 bytes of RAM each. */
+#ifndef KW_CFG_SUP_CLIENTS
+#define KW_CFG_SUP_CLIENTS 4
+#endif
+
+/* @kwopt KW_CFG_RECOVERY bool
+ * A table says what follows a fault or a fatal error: halt, end the thread, unload the module, reset (kw/recovery.h). The
+ * subsystem defines kw_fault_hook() and kw_fatal_hook() then. */
+#ifndef KW_CFG_RECOVERY
+#define KW_CFG_RECOVERY 0
+#endif
+
+/* @kwopt KW_CFG_RECOVERY_SAFE_AFTER int 1..255
+ * After so many abnormal starts in a row the system starts without its optional parts, loadable modules first. */
+#ifndef KW_CFG_RECOVERY_SAFE_AFTER
+#define KW_CFG_RECOVERY_SAFE_AFTER 3
+#endif
+
+/* @kwopt KW_CFG_RECOVERY_HALT_AFTER int 2..255
+ * After so many abnormal starts in a row a failure stops the core instead of resetting the system. */
+#ifndef KW_CFG_RECOVERY_HALT_AFTER
+#define KW_CFG_RECOVERY_HALT_AFTER 6
+#endif
+
+/* @kwopt KW_CFG_DIAG_SHELL bool
+ * Shell commands version, status, log, crash and reset, which "kw status", "kw log" and "kw crash" use, too. */
+#ifndef KW_CFG_DIAG_SHELL
+#define KW_CFG_DIAG_SHELL 0
+#endif
+
+/* @kwopt KW_CFG_XFER bool
+ * Shell command xfer: binary data for another command, in blocks that are checked and asked for again (kw/xfer.h). */
+#ifndef KW_CFG_XFER
+#define KW_CFG_XFER 0
+#endif
+
+/* @kwopt KW_CFG_XFER_BLOCK int 16..1024
+ * First size of such a block, bytes on the stack of the shell. After errors the blocks become smaller. */
+#ifndef KW_CFG_XFER_BLOCK
+#define KW_CFG_XFER_BLOCK 128
+#endif
+
 /* ==== derived values: the littlefs options, for lfs.c and every user of kw/kw_fs.h ==== */
 #if KW_CFG_FS
 #define LFS_NO_MALLOC
@@ -951,6 +1075,53 @@
 #endif
 #if KW_CFG_MOD_APP_PRIO != 255 && KW_CFG_MOD_APP_PRIO >= KW_CFG_PRIO_LEVELS
 #error "KW_CFG_MOD_APP_PRIO must be below KW_CFG_PRIO_LEVELS, or 255"
+#endif
+
+/* systems */
+#if (KW_CFG_LOG_RING & (KW_CFG_LOG_RING - 1)) != 0
+#error "KW_CFG_LOG_RING must be a power of two"
+#endif
+#if KW_CFG_LOG_DICT_BASE % 0x100000 != 0
+#error "KW_CFG_LOG_DICT_BASE must be a multiple of 1 MiB (0x100000)"
+#endif
+#if KW_CFG_LOG_LEVEL > 0 && !KW_CFG_LOG_TEXT && !KW_CFG_IMAGE_INFO
+#error "KW_CFG_LOG_LEVEL above 0 with KW_CFG_LOG_TEXT=0 needs KW_CFG_IMAGE_INFO=1: the texts are found by the build id"
+#endif
+#if KW_CFG_LOG_KEEP && !KW_CFG_IMAGE_INFO
+#error "KW_CFG_LOG_KEEP=1 needs KW_CFG_IMAGE_INFO=1: a kept log belongs to one image, known by its build id"
+#endif
+#if KW_CFG_CRASH_SIZE % 4 != 0
+#error "KW_CFG_CRASH_SIZE must be a multiple of 4"
+#endif
+#if KW_CFG_CRASH_RECORD && !KW_CFG_IMAGE_INFO
+#error "KW_CFG_CRASH_RECORD=1 needs KW_CFG_IMAGE_INFO=1: the record names its image by the build id"
+#endif
+#if KW_CFG_CRASH_SAVE && !(KW_CFG_CRASH_RECORD && KW_CFG_STORAGE)
+#error "KW_CFG_CRASH_SAVE=1 needs KW_CFG_CRASH_RECORD=1 and KW_CFG_STORAGE=1"
+#endif
+#if KW_CFG_RECOVERY && !KW_CFG_CRASH_RECORD
+#error "KW_CFG_RECOVERY=1 needs KW_CFG_CRASH_RECORD=1, which counts the abnormal starts"
+#endif
+#if KW_CFG_RECOVERY_HALT_AFTER <= KW_CFG_RECOVERY_SAFE_AFTER
+#error "KW_CFG_RECOVERY_HALT_AFTER must be larger than KW_CFG_RECOVERY_SAFE_AFTER"
+#endif
+#if KW_CFG_RECOVERY && KW_CFG_MODULES && !KW_CFG_WORKQ
+#error "KW_CFG_RECOVERY=1 with KW_CFG_MODULES=1 needs KW_CFG_WORKQ=1: the system work queue unloads a module that failed"
+#endif
+#if KW_CFG_RECOVERY && KW_CFG_MODULES && KW_CFG_SYS_WORKQ_STACK_SIZE < 1024
+#error "KW_CFG_RECOVERY=1 with KW_CFG_MODULES=1 needs KW_CFG_SYS_WORKQ_STACK_SIZE of at least 1024: a module is unloaded there"
+#endif
+#if KW_CFG_RECOVERY && KW_CFG_MODULES && KW_CFG_FS && KW_CFG_SYS_WORKQ_STACK_SIZE < 2304
+#error "KW_CFG_RECOVERY=1 with KW_CFG_MODULES=1 and KW_CFG_FS=1 needs KW_CFG_SYS_WORKQ_STACK_SIZE of at least 2304: the files of a module are closed there"
+#endif
+#if KW_CFG_SUPERVISE && KW_CFG_WDT_SERVICE
+#error "KW_CFG_SUPERVISE=1 and KW_CFG_WDT_SERVICE=1 would both feed the watchdog: choose one"
+#endif
+#if (KW_CFG_DIAG_SHELL || KW_CFG_XFER) && !KW_CFG_SHELL
+#error "KW_CFG_DIAG_SHELL=1 and KW_CFG_XFER=1 add shell commands: they need KW_CFG_SHELL=1"
+#endif
+#if KW_CFG_DIAG_SHELL && !KW_CFG_IMAGE_INFO
+#error "KW_CFG_DIAG_SHELL=1 needs KW_CFG_IMAGE_INFO=1: the command version prints it"
 #endif
 
 #endif /* KW_CONFIG_H */

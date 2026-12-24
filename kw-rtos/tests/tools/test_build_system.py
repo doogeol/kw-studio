@@ -684,7 +684,7 @@ class Derived(BuildSystem):
         limits = {x['key']: x for x in json.loads(self.read('mine/images/smp_demo/size.json'))['limits']}
         self.assertEqual(limits['load']['limit'], 60000)
         self.assertRegex(limits['load']['where'], r'/boards/mine/budgets\.conf:1$')
-        self.assertRegex(limits['ram']['where'], r'src/boards/ref_m3/budgets\.conf:\d+$')
+        self.assertRegex(limits['ram']['where'], r'^boards/ref_m3/budgets\.conf:\d+$')
         # the architecture sees the header of the derivative (0x104 = 260)
         self.assertIn('#260', self.function(os.path.join(tree, 'images/smp_demo/smp_demo.elf'), 'kw_arch_irq_disable'))
 

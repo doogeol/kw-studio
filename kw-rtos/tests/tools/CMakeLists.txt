@@ -9,6 +9,7 @@ endforeach()
 # They configure and build copies of the tree with two jobs, once per generator: a few minutes each.
 set_tests_properties(tool.build_system tool.build_devicetree tool.build_image_file tool.build_exports
                      tool.kw_boards tool.kw_cli tool.heap_boards
+                     tool.map tool.app_outside tool.incremental
                      PROPERTIES TIMEOUT 1800 PROCESSORS 2)
 set_tests_properties(tool.build_modules PROPERTIES TIMEOUT 3600 PROCESSORS 2)
 

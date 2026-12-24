@@ -13,6 +13,11 @@ set(KW_TEST_POOL ${KW_ROOT}/tests/harness/kw_test_pool.c)      # for areas that 
 # For areas without the component kernel: the calls that drivers use, on one host thread (kw_stub_kernel.h).
 set(KW_TEST_STUB_KERNEL ${KW_ROOT}/tests/harness/kw_stub_kernel.c)
 set(KW_TEST_COMPONENTS kernel work fw fs littlefs module crc shell fmt err arch arch_kernel arch_common soc)
+foreach(kw_name mline diag)                                    # as soon as their directories exist
+  if(kw_name IN_LIST KW_FIRMWARE_COMPONENTS)
+    list(APPEND KW_TEST_COMPONENTS ${kw_name})
+  endif()
+endforeach()
 set(KW_TEST_LOCK "" CACHE FILEPATH "Lock file of the host tests; empty: one per user in the temporary directory")
 
 # kw_add_host_test(<area> SOURCES <file>... [VARIANTS <name>...] [EXPECT FAIL|TIMEOUT]
@@ -111,7 +116,7 @@ function(kw_add_host_test area)
       get_property(${key} GLOBAL PROPERTY KW_SET_${set}_${key})
     endforeach()
 
-    set(harness ${KW_ROOT}/tests/harness/kw_test.c)
+    set(harness ${KW_ROOT}/tests/harness/kw_test.c ${KW_ROOT}/tests/harness/kw_test_image.c)
     if(A_NO_HARNESS OR (A_COMPONENTS AND NOT "kernel" IN_LIST A_COMPONENTS))
       set(harness)
     endif()

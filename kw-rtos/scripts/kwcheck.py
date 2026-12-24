@@ -26,8 +26,8 @@ import sys
 from kwelf import remove_report, write_report
 
 # Section names of arch/common/image.ld.in (kw/linker.h). .kw_noinit holds ordinary objects: ld may collect
-# them like any other object.
-COLLECTED = re.compile(r'\.kw_noinit(\..*)?$')
+# them like any other object. .kw_logstr holds the texts of log calls: those of a function that nobody calls go with it.
+COLLECTED = re.compile(r'\.kw_(noinit|logstr)(\..*)?$')
 USED = re.compile(r'^(?:static\s+)?KW_USED\b((?:[^;{=(\[]*\(\s*\*)?[^;{=(\[]*)[;{=(\[]', re.M)      # (*name[]): a table of functions
 ATTRIBUTE = re.compile(r'__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)')     # may stand between KW_USED and the name
 

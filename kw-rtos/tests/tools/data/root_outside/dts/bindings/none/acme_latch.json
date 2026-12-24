@@ -1,0 +1,11 @@
+{
+  "doc": "a register that keeps a value; made up for the tests of a root outside the tree",
+  "compatible": "acme,latch",
+  "driver": "acme_latch",
+  "class": "none",
+  "sources": ["none/acme_latch.c"],
+  "fields": [
+    {"name": "res", "type": "res"},
+    {"name": "value", "type": "u32", "prop": "initial-value"}
+  ]
+}

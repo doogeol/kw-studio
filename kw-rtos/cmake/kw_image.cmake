@@ -5,25 +5,26 @@
 
 set(KW_C_FLAGS      -std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes)
 # -Werror=undef: for assembly -Werror does not make an error of -Wundef.
-# -ffile-prefix-map: no directory of the build machine in an image; debug information names files from the root,
-# those of the n-th directory of KW_EXTRA_ROOTS as extra<n>/... The last option that matches a path wins, and an extra
-# root may be a directory above this tree: its option comes first.
+# -ffile-prefix-map: no directory of the build machine in an image; debug information names files as KW_PATH_NAMES does
+# (cmake/kw_chain.cmake). The build id of an image covers the debug information, too.
 set(KW_ALL_FLAGS    -g -fno-common -Werror=undef -Werror=date-time)
-set(kw_n 0)
-foreach(kw_dir ${KW_EXTRA_ROOTS})
-  math(EXPR kw_n "${kw_n} + 1")
-  list(APPEND KW_ALL_FLAGS -ffile-prefix-map=${kw_dir}=extra${kw_n})
+foreach(kw_entry ${KW_PATH_NAMES} ${CMAKE_BINARY_DIR}=build)
+  list(APPEND KW_ALL_FLAGS -ffile-prefix-map=${kw_entry})
 endforeach()
-list(APPEND KW_ALL_FLAGS -ffile-prefix-map=${KW_ROOT}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
 set(KW_TARGET_FLAGS -ffreestanding -ffunction-sections)
 set(KW_LINK_FLAGS   -nostdlib -nostartfiles -Wl,--gc-sections -Wl,--sort-section=alignment
                     -Wl,--orphan-handling=error -Wl,--fatal-warnings)
-# KW_BUDGETS: budgets.conf of the board and its bases, base first. Every call of kwsize.py gets all of them.
+# KW_BUDGETS: budgets.conf of the board and its bases, base first, then that of an application outside this tree. Every call
+# of kwsize.py gets all of them.
 set(KW_BUDGETS)
 foreach(kw_dir ${KW_BOARD_DIRS})
   file(GLOB kw_file CONFIGURE_DEPENDS ${kw_dir}/budgets.conf)
   list(PREPEND KW_BUDGETS ${kw_file})
 endforeach()
+if(NOT CMAKE_SOURCE_DIR STREQUAL KW_ROOT)
+  file(GLOB kw_file CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/budgets.conf)
+  list(APPEND KW_BUDGETS ${kw_file})
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KW_BUDGETS})
 set(KW_SET_KEYWORDS COMPONENTS SOURCES CONFIG PIN DTS DT_OVERLAYS DT_MODULES LTO DATA_SECTIONS OPTIMIZE)
 
@@ -195,6 +196,10 @@ function(kw_add_objects set)
     list(TRANSFORM ${list} PREPEND ${KW_ROOT}/drivers/ REGEX "^[^/]")
     list(APPEND normal ${${list}})
   endforeach()
+  if(CFG_IMAGE_INFO AND NOT KW_ARCH STREQUAL "sim")   # kw_build_info.h: which commit this is
+    list(APPEND includes ${CMAKE_BINARY_DIR}/gen/source)
+    kw_source_id_target()
+  endif()
   # Unix Makefiles does not see a forced include in assembly. Append: another set of this directory may
   # compile the same file.
   foreach(file ${normal})
@@ -215,6 +220,9 @@ function(kw_add_objects set)
       add_library(${set}.${part} OBJECT ${${part}})
       target_include_directories(${set}.${part} PRIVATE ${includes})
       target_compile_options(${set}.${part} PRIVATE ${flags_${part}})
+      if(CFG_IMAGE_INFO AND TARGET kw_source_id)
+        add_dependencies(${set}.${part} kw_source_id)
+      endif()
       list(APPEND targets ${set}.${part})
       list(APPEND objects $<TARGET_OBJECTS:${set}.${part}>)
     endif()
@@ -239,6 +247,22 @@ macro(kw_config_value option out)
   endif()
   set(${out} "${CFG_${kw_name}}")
 endmacro()
+
+# kw_source_id_target(): the target kw_source_id, once per build tree. In EVERY build it looks up the commit of the sources
+# and writes <build>/gen/source/kw_build_info.h, but only when the text changes: an unchanged commit compiles nothing.
+# Only sets with KW_CFG_IMAGE_INFO depend on it.
+function(kw_source_id_target)
+  if(TARGET kw_source_id)
+    return()
+  endif()
+  set(roots ${KW_ROOT} ${KW_EXTRA_ROOTS} ${CMAKE_SOURCE_DIR})
+  list(REMOVE_DUPLICATES roots)
+  set(out ${CMAKE_BINARY_DIR}/gen/source/kw_build_info.h)
+  add_custom_target(kw_source_id
+    COMMAND ${CMAKE_COMMAND} "-DROOTS=${roots}" -DOUT=${out} -P ${KW_ROOT}/cmake/script/source_id.cmake
+    BYPRODUCTS ${out}
+    COMMENT "Commit of the sources" VERBATIM)
+endfunction()
 
 # Once per configure run.
 function(kw_placeholder_warning)
@@ -348,7 +372,12 @@ function(kw_add_image name)
   set_target_properties(${name}.elf PROPERTIES OUTPUT_NAME ${name} SUFFIX .elf LINKER_LANGUAGE C
                         RUNTIME_OUTPUT_DIRECTORY ${DIR} LINK_DEPENDS ${ld})
   set(map ${DIR}/${name}.map)
-  target_link_options(${name}.elf PRIVATE ${link} ${KW_LINK_FLAGS} -Wl,-T${ld} -Wl,-Map=${map})
+  kw_get_config(${name} KW_CFG_IMAGE_INFO info)
+  set(build_id -Wl,--build-id=none)                    # a compiler may be built to write one by itself
+  if(info)
+    set(build_id -Wl,--build-id=sha1)                  # 20 bytes over the finished image: arch/common/image.ld.in
+  endif()
+  target_link_options(${name}.elf PRIVATE ${link} ${KW_LINK_FLAGS} ${build_id} -Wl,-T${ld} -Wl,-Map=${map})
   target_link_libraries(${name}.elf PRIVATE -lgcc)
 
   # gates
@@ -360,7 +389,8 @@ function(kw_add_image name)
   add_custom_command(OUTPUT ${DIR}/size.json
     COMMAND ${drop}
     COMMAND ${tool}/kwsize.py check ${elf} --image ${name} --board ${KW_BOARD} --cpu ${KW_CPU}
-            --facts ${DIR}/gen/devicetree_facts.h --map ${map} --budgets ${KW_BUDGETS} -o ${DIR}/size.json
+            --facts ${DIR}/gen/devicetree_facts.h --map ${map} --budgets ${KW_BUDGETS}
+            --path-names ${KW_PATH_NAMES} -o ${DIR}/size.json
     DEPENDS ${name}.elf ${KW_BUDGETS} ${DIR}/gen/devicetree_facts.h
             ${KW_ROOT}/scripts/kwsize.py ${KW_ROOT}/scripts/kwelf.py
     COMMENT "Size of ${name}" VERBATIM)
@@ -416,7 +446,7 @@ function(kw_add_image name)
                           RUNTIME_OUTPUT_DIRECTORY ${DIR} LINK_DEPENDS ${ld})
     target_include_directories(${name}.bare.elf PRIVATE ${include_dirs})
     target_compile_options(${name}.bare.elf PRIVATE ${FLAGS})
-    target_link_options(${name}.bare.elf PRIVATE ${link} ${KW_LINK_FLAGS} -Wl,-T${ld})
+    target_link_options(${name}.bare.elf PRIVATE ${link} ${KW_LINK_FLAGS} ${build_id} -Wl,-T${ld})
     target_link_libraries(${name}.bare.elf PRIVATE -lgcc)
     set_property(GLOBAL APPEND PROPERTY KW_EXPORT_IMAGES ${name})
   endif()
@@ -481,7 +511,7 @@ endfunction()
 
 # A static archive silently drops objects that nobody refers to: none may exist in this tree.
 function(kw_forbid_static_libraries)
-  set(todo ${KW_ROOT})
+  set(todo ${CMAKE_SOURCE_DIR})
   while(todo)
     list(POP_FRONT todo dir)
     get_property(sub DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
@@ -509,12 +539,21 @@ function(kw_finish)
   if(modules)
     add_dependencies(modules ${modules})
   endif()
-  if(KW_BUDGETS)                                       # a line for a misspelt name would never be applied
+  # A line for a misspelt name would never be applied. The files of this tree name the images of this tree: a tree of an
+  # application, which has others, looks at its own files only.
+  set(budgets)
+  foreach(file ${KW_BUDGETS})
+    string(FIND "${file}" "${CMAKE_SOURCE_DIR}/" at)
+    if(at EQUAL 0 OR CMAKE_SOURCE_DIR STREQUAL KW_ROOT)
+      list(APPEND budgets ${file})
+    endif()
+  endforeach()
+  if(budgets)
     set(names ${modules})
     list(TRANSFORM names PREPEND "module:")
     list(PREPEND names ${images} ${KW_BOARD_SKIP_IMAGES})
     list(JOIN names "," names)
-    execute_process(COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py unused --names=${names} ${KW_BUDGETS}
+    execute_process(COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py unused --names=${names} ${budgets}
                     RESULT_VARIABLE rc OUTPUT_QUIET ERROR_VARIABLE err)
     if(rc)
       message(FATAL_ERROR "${err}")

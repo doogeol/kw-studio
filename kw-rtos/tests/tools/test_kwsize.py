@@ -88,6 +88,25 @@ class Size(ToolTest):
                               (b'image:* load=1\n\xff', 'b.conf: byte 15 is not UTF-8')):
             self.expect(self.check(image(), text), 2, message)
 
+    def test_names_of_directories(self):
+        """size.json is the same wherever the build ran; a message names the file as it is."""
+        names = ('--path-names', self.path('') + 'x=extra1', self.dir.name + '=app', '/nowhere=no', self.dir.name + '=.')
+        for more, where in (((), self.path('b.conf')), (names[:4], 'app/b.conf'), (names, 'b.conf')):
+            self.expect(self.check(image(), more=more), 0)
+            with open(self.path('size.json')) as f:
+                self.assertEqual({x['where'] for x in json.load(f)['limits']}, {where + ':1'})
+        self.expect(self.check(image(), 'image:* load=1\n', more=names), 1, r'budget 1 \(' + self.path('b.conf') + ':1')
+
+    def test_crash_record(self):
+        """Counted as data that no start clears; the map has no object file for it."""
+        extra = [('.kw_crash', 8, A | W, 0x2000EF00, 0x2000EF00, 256), ('.note.gnu.build-id', 7, A, 0x10000070, 0x10000070, bytes(36))]
+        self.expect(self.check(image(extra=extra), more=('--map', self.write('x.map', self.map()))), 0)
+        with open(self.path('size.json')) as f:
+            r = json.load(f)
+        self.assertEqual((r['sizes']['noinit'], r['sizes']['rodata'], r['sizes']['load']), (272, 44, 148))
+        self.assertIsInstance(r['objects'], list)
+        self.expect(self.check(image(extra=[('.kw_crash', 8, A | W, 0x2000FF80, 0x2000FF80, 256)])), 1, 'section .kw_crash .* is not inside data RAM')
+
     def test_regions(self):
         self.expect(self.check(image(bss=70000), 'image:* load=1000\n'), 1, 'section .bss .* is not inside data RAM')
         self.expect(self.check(image(extra=[('.x', 8, A | W, 0x30000000, 0x30000000, 4)])), 1, 'section .x')
@@ -120,7 +139,8 @@ class Size(ToolTest):
                 kwsize, 'check', self.path('x.elf'), '--image', 'app', '--board', 'b', '--cpu', 'x', '--facts',
                 self.path('f.h'), '--budgets', self.path('b.conf'), '-o', self.path('size.json')), (0, 1, 2))
 
-    def test_object_table(self):
+    def map(self):
+        """A linker map of image() with two object files."""
         rows = [(' .text', 0x10000000, 60, 'dir a/kernel.c.obj'), (' .text.a_function_with_a_long_name', 0x1000003C, 36, 'dir a/kernel.c.obj'),
                 (' *fill*', 0x10000060, 4, ''), (' .rodata', 0x10000064, 8, 'main.c.obj'), (' .data', 0x20000440, 4, 'main.c.obj'),
                 (' .bss', 0x20000444, 8, 'main.c.obj'), (' .kw_hstack', 0x20000040, 1024, 'start.c.obj'),
@@ -131,6 +151,10 @@ class Size(ToolTest):
                 out = name.strip()
                 text += f'{out:<15} {at:#x} {0x64 if out == ".text" else size:#x}\n'
             text += (f'{name:<15}' if len(name) < 16 else name + '\n' + ' ' * 15) + f' {at:#018x} {size:#10x} {where}\n'
+        return text
+
+    def test_object_table(self):
+        text = self.map()
         for change, objects in (
                 (('', ''), {'kernel.c.obj': {'code': 96}, 'start.c.obj': {'stacks': 1024},
                             'main.c.obj': {'rodata': 8, 'data': 4, 'bss': 8, 'noinit': 16, 'shared': 4}}),

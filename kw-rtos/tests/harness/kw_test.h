@@ -51,4 +51,10 @@ void kw_test_area_init(void);
 
 extern kw_thread_t runner_thread;                /* thread "runner": priority 10, any core */
 
+/* Stand-ins for symbols of the linker script (kw_test_image.c). __kw_build_id: 20 fixed bytes, the first four read as the
+ * number 0x1d010203. The counters: an array that a test of kw/counters.h fills, zero at the start. */
+#define KW_TEST_COUNTERS 8
+extern const uint8_t __kw_build_id[20];
+extern uint32_t __kw_cnt_start[KW_TEST_COUNTERS], __kw_cnt_end[];
+
 #endif /* KW_TEST_H */

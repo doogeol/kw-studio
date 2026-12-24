@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -162,6 +163,27 @@ class Driver(ToolTest):
         self.assertEqual(states, {'b1': 'PASS', 'b2': 'PASS', 'b3': 'PASS', 'mine': 'PASS'})
         with open(self.path('build/mine-make/kwbuild.log')) as f:
             self.assertIn('-DKW_EXTRA_ROOTS=' + os.path.realpath(self.path('far')), f.read().replace(self.path('far'), os.path.realpath(self.path('far'))))
+
+    def test_application_outside_the_tree(self):
+        """--source: its directory is configured, its boards count, its build/ gets the trees and the summary."""
+        app = os.path.realpath(self.dir.name) + '/my app'
+        self.write('my app/boards/own/board.cmake', 'set(KW_BOARD_BASE b1)\n')
+        self.go({}, '--boards', 'b1')
+        self.expect(self.go({}, '--boards', 'b1', '--source', app)[0], 2, 'no CMakeLists.txt there')
+        self.write('my app/CMakeLists.txt', '')
+        self.expect(self.go({}, '--boards', 'own')[0], 2, 'no board "own"')
+        r, _ = self.go({}, '--boards', 'own,b1', '--source', app, '--target', 'hello')
+        self.expect(r, 0, 'own PASS .*b1 PASS')
+        self.assertEqual(sorted(os.listdir(app + '/build')), ['b1-make', 'own-make', 'summary.json'])
+        root = self.dir.name
+        lines = [shlex.split(line[len('kwbuild: $ '):]) for line in r.stdout.split('\n') if line.startswith('kwbuild: $ ')]
+        self.assertEqual(lines[0][:5], ['cmake', '-S', app, '-B', app + '/build/own-make'])
+        self.assertEqual([os.path.realpath(w[len('-DKwRtos_DIR='):]) for w in lines[0] if w.startswith('-DKwRtos_DIR=')], [os.path.realpath(root) + '/cmake'])
+        self.assertEqual(lines[1][:5], ['cmake', '--build', app + '/build/own-make', '--target', 'hello'])
+        self.assertEqual(len(lines), 4)                                     # every command is shown, ready to be pasted
+        r, _ = self.go({}, '--boards', 'b1', '--source', self.dir.name)     # the tree itself is no application
+        self.expect(r, 0)
+        self.assertNotIn('KwRtos_DIR', r.stdout)
 
     def test_board_that_is_built_only_by_name(self):
         """KW_BOARD_NOT_IN_ALL: a derived board inherits it and may take it back with an empty value."""

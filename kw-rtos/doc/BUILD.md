@@ -12,6 +12,7 @@
 - [부팅용 이미지 파일](#부팅용-이미지-파일)
 - [크기 보고서와 한도](#크기-보고서와-한도)
 - [이미지, 컴포넌트, 테스트 추가하기](#이미지-컴포넌트-테스트-추가하기)
+- [트리 밖의 애플리케이션](#트리-밖의-애플리케이션)
 - [파생 칩과 보드](#파생-칩과-보드)
 - [자주 보는 오류](#자주-보는-오류)
 - [확인한 환경](#확인한-환경)
@@ -40,6 +41,8 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 첫째는 프리셋, 둘째는 직접 지정(파생 보드나 다른 CPU 종류), 셋째는 여러 보드를 차례로 구성하고 빌드하는 스크립트다. `kwbuild.py`는 보드 `<b>`의 트리를 `build/<b>`에, Unix Makefiles를 쓰면 `build/<b>-make`에 둔다. 프리셋도 같은 곳을 쓴다.
 
 `kwbuild.py`(와 이를 쓰는 타깃 `boards`, `size-report`, `check-all`, `doc-sizes`)는 그 트리의 캐시에 앞서 준 옵션(`KW_CFG_*`, `KW_CPU`, `CMAKE_C_FLAGS`)이 남아 있으면 `FAIL`로 끝낸다. 보드의 설정이 아닌 것을 보드의 결과로 알리지 않기 위해서다. 옵션을 바꿔 보는 트리는 다른 디렉터리에 만들거나(`cmake -S . -B build/try -DKW_BOARD=ref_m3 -DKW_CFG_...`), 메시지에 나온 `cmake -U<이름> <트리>`로 지운다.
+
+`kwbuild.py`는 실행하는 명령을 하나씩 `kwbuild: $ <명령>`으로 보여 준다. 그 줄을 그대로 붙여 넣어도 같은 일을 한다. 트리마다 편집기가 쓰는 `compile_commands.json`도 생긴다.
 
 동시에 돌릴 작업 수는 환경 변수 `CMAKE_BUILD_PARALLEL_LEVEL`로 정한다. `cmake --build`와 `kwbuild.py`가 모두 따른다. 없으면 make는 하나씩, `kwbuild.py`는 CPU 수만큼 돌린다.
 
@@ -222,6 +225,8 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 
 데이터 RAM이 64 KB인 칩은 기본값이 아니라 `KW_PROFILE_SMALL`(`cmake/profile/small.cmake`)에서 시작한다. 모든 기준 보드가 그렇게 한다. 기본값은 16코어용이라 커널만으로 RAM의 절반을 쓴다.
 
+제품에 넣어 내보낸 뒤 살펴보고 고치는 데 쓰는 옵션(이미지 신원, 로그, 충돌 기록, 복구, 진단 명령, 검사하며 받는 전송)은 `KW_PROFILE_FIELD`(`cmake/profile/field.cmake`)에 모여 있다. 모두 기본으로 꺼져 있고, 이 묶음을 쓰는 보드는 아직 없다. 보드가 `KW_BOARD_CONFIG`에 `${KW_PROFILE_FIELD}`를 더하면 켜진다. 그 보드의 이미지에는 `KW_CFG_SHELL=1`도 있어야 한다.
+
 코드에서 옵션을 볼 때는 항상 `#if KW_CFG_X`로 쓴다. `#ifdef KW_CFG_X`와 다른 헤더에서의 선언은 `check-tools`가 찾아낸다.
 
 ## 결과 파일과 검사
@@ -241,6 +246,12 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 | `exports.json`, `kw_exports.c`, `sdk/` | `EXPORTS`가 있을 때: 내보낼 수 있는 모든 이름, 링크되는 표, 모듈 SDK |
 | `cflags.txt` | 컴파일 플래그 전체 |
 | `image.ld` | 이 이미지의 링커 스크립트 (`arch/common/image.ld.in`에서 만든다) |
+
+이 파일들에는 빌드한 컴퓨터의 경로가 남지 않는다(`cflags.txt`, `sources.txt`, `.map`처럼 빌드 자체가 쓰는 파일은 다르다). 디버그 정보, `kw_autoconf.h`, `size.json`에서 이 트리의 파일은 트리에서 시작하는 경로로, 트리 밖 애플리케이션의 파일은 `app/...`으로, `KW_EXTRA_ROOTS`의 n번째 디렉터리의 파일은 `extra<n>/...`으로 나온다. 그래서 다른 디렉터리에서 빌드해도 같은 파일이 나온다.
+
+`KW_CFG_IMAGE_INFO=1`이면 이미지에 64바이트의 신원이 들어간다. 28바이트의 블록과, 링커가 완성된 이미지로 계산한 빌드 ID다. 빌드할 때마다 소스의 커밋을 찾아 `build/<트리>/gen/source/kw_build_info.h`에 적는다. 커밋이 그대로면 다시 컴파일하지 않는다. 저장소가 없는 사본에서는 환경 변수 `KW_SOURCE_ID`(16진수 8자리 이상)와 `KW_SOURCE_FLAGS`로 준다.
+
+`KW_CFG_CRASH_RECORD=1`이면 데이터 RAM의 끝이 달라진다. 충돌 기록(`KW_CFG_CRASH_SIZE`)과, 시작할 때마다 앞 단계가 덮어쓰는 마지막 4096바이트가 남는 메모리에서 빠진다. 뒤의 4096바이트는 두 번째 남는 메모리(`__kw_data_top_start`, `kw/linker.h`)이고, 애플리케이션이 직접 써야 쓰인다.
 
 | 검사 | 막는 것 |
 |------|---------|
@@ -382,6 +393,58 @@ kw_add_host_test(ring SOURCES test_ring.c VARIANTS c01 c04
 
 일부러 결함을 심은 테스트에는 `EXPECT FAIL`이나 `EXPECT TIMEOUT`을 준다. `FAIL`은 테스트가 실패한 검사를 알리고 스스로 끝나야 통과이고, `TIMEOUT`은 시간 한도에 걸려야 통과다. 충돌로 죽거나 그냥 통과하면 실패다. 결함은 `DEFINES <매크로>`로 심는다. 이 매크로는 그 실행 파일의 모든 소스에 들어간다. `NO_HARNESS`는 테스트가 `main()`을 직접 가질 때 쓴다. 두 인자 모두 `COMPONENTS`가 있어야 한다.
 
+## 트리 밖의 애플리케이션
+
+제품의 코드는 이 소스 트리를 고치지 않고 자기 디렉터리에 둘 수 있다. 다음은 완전한 예다. `CMakeLists.txt`는 이것이 전부다.
+
+```sh
+mkdir -p ../hello
+cat > ../hello/CMakeLists.txt <<'EOF'
+cmake_minimum_required(VERSION 3.21)
+find_package(KwRtos REQUIRED HINTS $ENV{KW_ROOT})
+project(hello LANGUAGES C ASM)
+kw_add_image(hello COMPONENTS ${KW_FIRMWARE_COMPONENTS} SOURCES main.c)
+EOF
+cat > ../hello/main.c <<'EOF'
+#include <kw/kw.h>
+#include <kw/kw_arch.h>
+
+static kw_thread_t thread;
+static uint32_t stack[128];
+
+static void run(void *arg)
+{
+    (void)arg;
+    for (;;)
+        kw_thread_sleep(KW_MS(1000));
+}
+
+int main(void);
+int main(void)
+{
+    kw_kernel_init();
+    if (kw_thread_create(&thread, "hello", run, 0, stack, sizeof(stack), 1, KW_AFFINITY_ANY) != KW_OK)
+        kw_fatal_hook(2, &thread);
+    (void)kw_arch_start_secondaries();
+    kw_kernel_start();
+    return 0;
+}
+EOF
+KW_ROOT=$PWD cmake -S ../hello -B ../hello/build/try -DKW_BOARD=ref_m3
+cmake --build ../hello/build/try
+python3 scripts/kw --app ../hello build ref_m3
+```
+
+끝의 두 방법(`cmake` 두 줄, `kw` 한 줄) 중 하나만 쓰면 된다. `kw --app <디렉터리>`는 `build`, `size`, `show`, `config`, `run` 같은 명령을 그 애플리케이션에 쓴다. 결과는 모두 `../hello/build/` 아래에 생기고 이 트리에는 아무것도 쓰지 않는다. `kwbuild.py --source <디렉터리>`도 같다.
+
+- `find_package()`는 `project()`보다 앞에 온다. 보드가 컴파일러를 정하기 때문이다. `-DKW_BOARD`는 꼭 준다. 기본 보드 `sim`은 호스트 테스트만 빌드한다.
+- `kw_add_image()`, `kw_add_module()`, `kw_component()`는 트리 안에서와 같다. `KW_FIRMWARE_COMPONENTS`는 이 트리의 모든 컴포넌트다. 꺼진 기능의 컴포넌트는 아무것도 더하지 않고, 부르지 않는 함수는 링커가 뺀다.
+- 애플리케이션 디렉터리에 `boards/`, `soc/`, `dts/bindings/`, `drivers/`가 있으면 그 디렉터리는 스스로 `KW_EXTRA_ROOTS`의 하나가 된다. 다른 디렉터리에 둔 것은 `-DKW_EXTRA_ROOTS=<절대 경로>`나 `kw --root <디렉터리>`로 더한다.
+- `CMakeLists.txt` 옆의 `budgets.conf`는 보드의 한도보다 우선한다.
+- 이 트리의 예제와 테스트는 들어가지 않는다.
+
+모듈만 만드는 프로젝트에는 이 트리도 필요 없다. 펌웨어의 `sdk/`만 있으면 된다 (`cmake/module.cmake`의 머리 주석).
+
 ## 모듈에 함수를 내보내기
 
 동적 모듈은 펌웨어의 함수를 이름으로 부른다. 부를 수 있는 이름은 함수 옆의 한 줄이 정한다. 줄은 코드도 데이터도 만들지 않는다.
@@ -521,6 +584,8 @@ cmake --build build/myboard --target smp_demo
 | `KW_BOARD_BOOT_ALSO: ... names another chip id` | 목록에는 같은 칩의 다른 보드만 적는다. 다른 칩에는 이미지를 따로 만든다 |
 | `KW_BOARD_BOOT_CPU_ACCEPT: no CPU kind ...`, `... does not name ...` | 이름이 `kw/cpu_kind.h`에 없거나, 지금 빌드하는 CPU 종류가 목록에 없다 |
 | ``undefined reference to `kw_fw_init'``, `kw_shell_init`, `kw_mod_...` | 기능이 꺼져 있다. 이미지의 `CONFIG`에 `KW_CFG_FW=1`, `KW_CFG_SHELL=1`, `KW_CFG_MODULES=1`을 적는다 |
+| `KwRtos: set KW_BOARD to a target board` | 트리 밖의 애플리케이션을 `-DKW_BOARD=<보드>` 없이 구성했다 |
+| `data RAM is full: ...` | 데이터 RAM이 모자란다. `KW_CFG_CRASH_RECORD=1`이면 충돌 기록과 마지막 4096바이트도 뺀 크기다 |
 | `KW_RETAINED data reaches the last bytes of data RAM` | 리셋 뒤에도 남길 변수가 데이터 RAM의 마지막 4096바이트에 닿았다. 시작할 때마다 앞 단계가 그곳을 쓴다. 다른 데이터를 줄인다 |
 | `undefined reference to ...` (문자열 함수) | 이미지는 툴체인의 C 라이브러리를 쓰지 않는다. `lib/libc/string.c`에 있는 함수만 쓸 수 있다 |
 

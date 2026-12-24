@@ -2,8 +2,8 @@
 """kwsize: how many bytes an image takes, against the memory regions and the budgets of the board.
 
   kwsize.py check   ELF --image NAME --board NAME --cpu NAME --facts devicetree_facts.h
-                    [--map FILE] --budgets FILE... -o size.json
-  kwsize.py module  FILE.kwm --name NAME --board NAME --budgets FILE... -o size.json
+                    [--map FILE] --budgets FILE... [--path-names DIR=NAME...] -o size.json
+  kwsize.py module  FILE.kwm --name NAME --board NAME --budgets FILE... [--path-names DIR=NAME...] -o size.json
   kwsize.py limits  NAME FILE...                    (the merged limits of an image; status 2 if no line matches)
   kwsize.py unused  --names NAME[,NAME]... FILE...  (status 1 if a line names an image or module that is not among NAME)
   kwsize.py suggest SIZE.json...                    (budget lines: measured + 3 %, rounded up to 64)
@@ -14,6 +14,8 @@
                                                     cost; --without: the same image linked with an empty table)
 
 FILE of limits, unused and --budgets: the budgets.conf files of the board and its bases, base first.
+--path-names: what size.json writes in the place of a directory, the last one that matches, "." for nothing: the report of
+a build does not depend on where it was made.  Messages keep the path of the file.
 Exit status: 0 ok, 1 a limit is exceeded or a line names nothing, 2 bad input.  size.json is written only when
 every limit holds.
 """
@@ -36,7 +38,10 @@ MODULE_PARTS = ('file', 'image', 'bss', 'stack', 'ram')
 MODULE_FORMAT = 2                       # byte 2 of a .kwm file
 FACTS = ('KW_DT_CODE_RAM_BASE', 'KW_DT_CODE_RAM_SIZE', 'KW_DT_LOADER_RAM_SIZE',
          'KW_DT_DATA_RAM_BASE', 'KW_DT_DATA_RAM_SIZE', 'KW_DT_NUM_CPUS')
-BY_NAME = {'.kw_hstack': 'stacks', '.kw_noinit': 'noinit', '.kw_shared': 'shared', '.kw_boot_share': 'boot_share'}
+BY_NAME = {'.kw_hstack': 'stacks', '.kw_noinit': 'noinit', '.kw_shared': 'shared', '.kw_boot_share': 'boot_share',
+           '.kw_crash': 'noinit'}
+# What the linker script or the linker itself makes: no object file, or none that the map names, accounts for it.
+NO_OBJECT = ('.kw_boot_share', '.kw_crash', '.kw_info', '.note.gnu.build-id')
 
 
 def read_text(path):
@@ -171,7 +176,7 @@ def objects_of(path, sizes):
         if re.fullmatch(r' ?[.\w][^\s*()]*', line):         # a long name stands alone on its line
             pending = line
             continue
-        m = re.match(r'(\.[\w.]+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)', line)
+        m = re.match(r'(\.[\w.-]+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)', line)
         if m:
             out = m.group(1)
             continue
@@ -185,17 +190,27 @@ def objects_of(path, sizes):
                 kind = sizes[out][0]
                 if kind in row:
                     row[kind] += size
-    for name, (kind, size) in sizes.items():
+    for name, (_, size) in sizes.items():
         # merged strings are listed at their size before merging: the inputs may be larger, never smaller
-        if total.get(name, 0) < size and kind != 'boot_share':
+        if total.get(name, 0) < size and name not in NO_OBJECT:
             return f'the map does not account for {name}: {total.get(name, 0)} of {size} bytes'
     return [dict(object=k, **v) for k, v in sorted(table.items(), key=lambda i: -sum(i[1].values()))]
 
 
-def judge(name, sizes, limits, errors, extra, output):
+def named(path, names):
+    """The path with the name that stands for its directory (--path-names)."""
+    text = path
+    for entry in names:
+        folder, _, name = entry.rpartition('=')
+        if path.startswith(folder + '/'):
+            text = path[len(folder) + 1:] if name == '.' else name + path[len(folder):]
+    return text
+
+
+def judge(name, sizes, limits, errors, extra, output, names=()):
     rows = []
     for key, (limit, where) in sorted(limits.items()):
-        rows.append({'key': key, 'limit': limit, 'used': sizes[key], 'where': where})
+        rows.append({'key': key, 'limit': limit, 'used': sizes[key], 'where': named(where, names)})
         if sizes[key] > limit:
             errors.append(f'{key} is {sizes[key]} bytes, budget {limit} ({where}): {sizes[key] - limit} bytes over: '
                           'make it smaller or raise the budget')
@@ -229,7 +244,7 @@ def cmd_check(a):
              'sections': [{'name': s.name, 'category': category(s), 'vma': s.addr, 'lma': s.lma, 'size': s.size}
                           for s in elf.sections if s.flags & SHF_ALLOC and s.size],
              'objects': objects_of(a.map, sections) if a.map else 'no map'}
-    return judge(a.image, sizes, limits, errors, extra, a.output)
+    return judge(a.image, sizes, limits, errors, extra, a.output, a.path_names)
 
 
 def cmd_module(a):
@@ -244,7 +259,7 @@ def cmd_module(a):
     sizes = {'file': len(d), 'ram': image + bss + stack, 'image': image, 'bss': bss, 'stack': stack}
     print(f'kwsize: module {a.name} ({a.board}): file {len(d)}  ram {sizes["ram"]} (image {image}, bss {bss}, stack {stack})')
     return judge(a.name, sizes, read_budgets(a.budgets, a.name, module=True), [],
-                 {'module': a.name, 'board': a.board, 'cpu_kind': d[3]}, a.output)
+                 {'module': a.name, 'board': a.board, 'cpu_kind': d[3]}, a.output, a.path_names)
 
 
 def cmd_limits(a):
@@ -454,12 +469,14 @@ def main():
         s.add_argument('--' + name, required=True)
     s.add_argument('--budgets', nargs='+', required=True)
     s.add_argument('--map')
+    s.add_argument('--path-names', nargs='*', default=[], metavar='DIR=NAME')
     s.add_argument('-o', dest='output', required=True)
     s = sub.add_parser('module')
     s.add_argument('elf', metavar='FILE.kwm')
     for name in ('name', 'board'):
         s.add_argument('--' + name, required=True)
     s.add_argument('--budgets', nargs='+', required=True)
+    s.add_argument('--path-names', nargs='*', default=[], metavar='DIR=NAME')
     s.add_argument('-o', dest='output', required=True)
     s = sub.add_parser('limits')
     s.add_argument('name')

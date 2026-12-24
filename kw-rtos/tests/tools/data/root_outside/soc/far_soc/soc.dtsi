@@ -1,0 +1,11 @@
+/* The chip of the base with one device more. The device and its place are made up for this test. */
+#include <kwref_arm/soc.dtsi>
+
+&{/soc} {
+	latch0: latch@40030000 {
+		compatible = "acme,latch";
+		reg = <0x40030000 0x10>;
+		clocks = <&clkc 1>;
+		status = "disabled";
+	};
+};

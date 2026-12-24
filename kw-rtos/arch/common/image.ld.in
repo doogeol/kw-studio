@@ -4,8 +4,10 @@
  * Every section name that code may use is listed here. Any other name stops the link (--orphan-handling=error), or
  * the map check (scripts/kwcheck.py) when nothing refers to it. include/kw/linker.h declares the symbols.
  *
- * Load image: .text, .rodata and the initial values of .data, without a gap, in region LOAD.
- * Data RAM, ascending: boot share block, handler stacks, .data, .bss, .kw_noinit, free memory. */
+ * Load image: .text, .rodata, the identity of the image (KW_CFG_IMAGE_INFO) and the initial values of .data, without a gap, in
+ * region LOAD.
+ * Data RAM, ascending: boot share block, handler stacks, .data, .bss, .kw_noinit, free memory. With KW_CFG_CRASH_RECORD the
+ * free memory ends at the crash record, and behind that lies the area which every start overwrites. */
 
 /* The block at the base of data RAM through which the stage that ran before passes information to the firmware: only its
  * numbers, as for assembly. */
@@ -48,6 +50,12 @@ SECTIONS
         KEEP(*(.kw_apps))                          /* records of KW_APP(), kw/app.h */
         __kw_apps_end = .;
     } > LOAD
+#if KW_CFG_IMAGE_INFO
+    /* Together, in this order: a tool finds both in a raw image by the fixed first bytes of each. */
+    .kw_info : ALIGN(4) { KEEP(*(.kw_info)) } > LOAD
+    .note.gnu.build-id : { __kw_build_note = .; KEEP(*(.note.gnu.build-id)) } > LOAD
+    __kw_build_id = __kw_build_note + 16;      /* behind the header of the note and the name "GNU" */
+#endif
     /* Empty sections that only name what is not supported: start code runs no constructor and no resolver. */
     .kw_ctors : { KEEP(*(.preinit_array .preinit_array.* .init_array .init_array.* .fini_array .fini_array.* .ctors .ctors.* .dtors .dtors.*)) } > LOAD
     ASSERT(SIZEOF(.kw_ctors) == 0, "constructors and destructors are not supported")
@@ -84,6 +92,11 @@ SECTIONS
     .bss (NOLOAD) : ALIGN(4)
     {
         __kw_bss_start = .;
+#if KW_CFG_COUNTERS
+        __kw_cnt_start = .;                        /* the counters of kw/counters.h, together: status prints them all */
+        *(SORT(.bss.kw_cnt.*))
+        __kw_cnt_end = .;
+#endif
         *(.bss .bss.*)
 #ifdef __riscv
         *(.sbss .sbss.*)
@@ -101,7 +114,6 @@ SECTIONS
         . = ALIGN(8);
     } > DATA
     __kw_data_free_start = .;
-    __kw_data_free_end = ORIGIN(DATA) + LENGTH(DATA);
     .kw_shared (NOLOAD) : ALIGN(4)
     {
         __kw_shared_start = .;
@@ -116,12 +128,30 @@ SECTIONS
     __kw_shared_free_start = .;
     __kw_shared_free_end = ORIGIN(SHARED) + LENGTH(SHARED);
 #endif
+    /* Behind both assignments of __kw_data_free_start, and constants only: .kw_crash moves the location counter to the end of
+     * data RAM. The place of the record follows from the memory map alone, so an image finds the record of another one. */
+    __kw_data_top_end = ORIGIN(DATA) + LENGTH(DATA);
+#if KW_CFG_CRASH_RECORD
+    __kw_data_top_start = __kw_data_top_end - KW_BOOT_LOADER_DATA_SIZE;
+    __kw_data_free_end = __kw_data_top_start - KW_CFG_CRASH_SIZE;
+    .kw_crash __kw_data_free_end (NOLOAD) : { . += KW_CFG_CRASH_SIZE; } > DATA
+#else
+    __kw_data_top_start = __kw_data_top_end;       /* empty: the free memory is one piece */
+    __kw_data_free_end = __kw_data_top_end;
+#endif
     __kw_code_free_start = ALIGN(__kw_image_end, 8);
     __kw_code_free_end = KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE;
     ASSERT(__kw_image_end <= KW_LOADER_BASE, "the load image reaches the area of the loader at the end of code RAM")
     ASSERT(__kw_retained_end == __kw_retained_start || __kw_retained_end <= KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - KW_BOOT_LOADER_DATA_SIZE, "KW_RETAINED data reaches the last bytes of data RAM, which every start overwrites")
     ASSERT(__kw_hstack_end - __kw_hstack_start == KW_CFG_NUM_CORES * KW_CFG_HANDLER_STACK_SIZE, "handler stack array does not match the configuration")
     ASSERT(__kw_boot_share == KW_DT_DATA_RAM_BASE, "boot share block must be the first bytes of data RAM")
+    ASSERT(__kw_data_free_start <= __kw_data_free_end, "data RAM is full: the sections reach the crash record or the end of data RAM")
+    /* Not loaded, at addresses that are numbers only. The first 16 bytes stay free: the numbers 0 to 15 have meanings of their
+     * own in a log record. */
+#if KW_CFG_LOG_LEVEL > 0 && !KW_CFG_LOG_TEXT
+    .kw_logstr KW_CFG_LOG_DICT_BASE (INFO) : { LONG(0) LONG(0) LONG(0) LONG(0) *(.kw_logstr) }
+#endif
+    .kw_todo 0 (INFO) : { KEEP(*(.kw_todo)) }      /* KW_PORT_TODO() of kw/port.h: unfinished parts of a port */
     /* Unwind tables and compiler notes. The build attributes stay, not loaded: scripts/kwlint.py reads them. */
     /DISCARD/ : { *(.ARM.exidx* .ARM.extab* .comment .note.GNU-stack .eh_frame*) }
     .ARM.attributes 0 : { KEEP(*(.ARM.attributes)) }

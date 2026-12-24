@@ -32,6 +32,8 @@ class Check(ToolTest):
             self.assertIn('2 sections discarded', f.read())
         self.expect(self.discarded(' .kw_vectorz    0x00000000       0x04 a.o'), 1, r'\.kw_vectorz of a.o was thrown away')
         self.expect(self.discarded(' .kw_a_very_long_section_name\n                0x00000000       0x04 a.o'), 1, 'very_long')
+        for section, status in (('.kw_logstr', 0), ('.kw_logstr.x', 0), ('.kw_logstring', 1), ('.kw_info', 1), ('.kw_todo', 1)):
+            self.expect(self.discarded(f' {section:<15} 0x00000000       0x04 a.o'), status)
         self.expect(self.discarded(' .kw_empty      0x00000000       0x00 a.o'), 0)
         source = 'KW_USED void *kw_sched_swap(void *sp)\n{\n}\nKW_USED char shell_out[4096];\nstatic KW_USED int x = 1;\n'
         self.expect(self.discarded(' .bss.shell_out 0x00000000     0x1000 a.o', source), 1, 'shell_out is marked KW_USED')

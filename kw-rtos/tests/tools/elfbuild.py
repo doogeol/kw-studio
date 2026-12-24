@@ -5,7 +5,7 @@ import struct
 def build(sections, symbols=(), machine=40, etype=2, entry=1, flags=0x05000200, elfclass=1, data=1):
     """sections: (name, type, flags, addr, lma, contents or size); symbols: (name, value, size, info, section name or None)."""
     names, blob, headers, segments = b'\0', b'', [(0,) * 10], []
-    offset = 52 + 32 * sum(1 for s in sections if s[1] == 1 and s[2] & 2)
+    offset = 52 + 32 * sum(1 for s in sections if s[1] != 8 and s[2] & 2)
     index = {}
 
     def name_at(text):

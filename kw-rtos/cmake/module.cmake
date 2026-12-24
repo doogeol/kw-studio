@@ -249,7 +249,7 @@ function(kw_add_module name)
       COMMENT "Instructions of module ${name}" VERBATIM)
     add_custom_command(OUTPUT ${size}
       COMMAND ${tool}/kwsize.py module ${out}.kwm --name ${name} --board ${KW_BOARD} --budgets ${budgets}
-              -o ${size}
+              --path-names ${KW_PATH_NAMES} -o ${size}
       DEPENDS ${out}.kwm ${budgets} ${KW_ROOT}/scripts/kwsize.py
       COMMENT "Size of module ${name}" VERBATIM)
     list(APPEND files ${out}.lint.txt ${size})

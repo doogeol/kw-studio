@@ -17,7 +17,6 @@
 | `KW_CFG_HEAP_TLSF_MAX_LOG2` | int | 10..30 | 17 | TLSF: log2 of the bytes of the largest region and block of any heap; a larger region is cut. 36 bytes of every heap per step when KW_CFG_HEAP_TLSF_SL_LOG2 is 3. |
 | `KW_CFG_HEAP_TLSF_SL_LOG2` | int | 2..5 | 3 | TLSF: log2 of the number of lists per doubling of the block size. 3 suits a heap of 16 KB, 4 one of 64 KB and more. |
 | `KW_CFG_SYS_HEAP` | bool | 0 or 1 | 0 | The system heap: kw_malloc() and kw_free() on all RAM that the image leaves free, every memory node of the devicetree included (doc/heap.md). |
-| `KW_CFG_MEM_STATS` | bool | 0 or 1 | 0 | Low-water marks of memory: kw_heap_info() reports the least number of bytes that a heap ever had free. |
 | `KW_CFG_ATOMIC_BACKEND` | enum | KW_ATOMIC_NATIVE, KW_ATOMIC_UP, KW_ATOMIC_SWLOCK, KW_ATOMIC_SYNCLOCK | KW_ATOMIC_UP (depends on other options) | How 32-bit atomic operations and lock words between cores are made. NATIVE: exclusive accesses of the CPU; with several cores the bus needs a global exclusive monitor. SWLOCK: one software lock made of plain accesses. SYNCLOCK: one cell of the hardware lock of the SoC. UP: one core, interrupts masked. One core: UP. Several cores: the SoC or board must choose. |
 | `KW_CFG_HANDLER_STACK_SIZE` | int | 256..65536 | 1024 | Handler (exception) stack per core, bytes; start code and main() run on it, too. No u suffix: the linker script reads the value. |
 | `KW_CFG_IDLE_STACK_SIZE` | int | 96..65536 | 512 | Idle thread stack per core, bytes. |
@@ -101,3 +100,23 @@
 | `KW_CFG_BOOT_MIN_BL1` | int | 0..4294967295 | 0u | Image header: lowest version of the BL1 that may load this firmware. 0: any BL1, and the ROM may start the firmware directly; a firmware that must not run without a BL1 says at least 1. |
 | `KW_CFG_BOOT_MIN_ROM` | int | 0..65535 | 0 | Image header: lowest version of the ROM code that this firmware runs with. 0: any. |
 | `KW_CFG_BOOT_ROLLBACK_LEVEL` | int | 0..4294967295 | 0u | Image header: anti-rollback level. A loader that keeps a floor refuses an image whose level is lower. |
+| `KW_CFG_IMAGE_INFO` | bool | 0 or 1 | 0 | The image says who it is (kw/ident.h): 28 bytes with versions, commit, chip and board, and behind them the build id, 20 bytes that the linker computes over the finished image. 64 bytes of the load image. |
+| `KW_CFG_LOG_LEVEL` | int | 0..4 | 0 | Highest level of the log (kw/log.h) that is compiled in: 1 errors, 2 warnings, 3 information, 4 debug. 0: no code at all. About 1200 bytes of code, 15 for a call with one argument, 4 for every further one. |
+| `KW_CFG_LOG_RING` | int | 128..4096 | 512 | Bytes of RAM for log records that are not output yet; a power of two. When it is full the oldest record goes. |
+| `KW_CFG_LOG_TEXT` | bool | 0 or 1 | 0 | The texts of the log are in the image, about 25 bytes per call, and a terminal shows them. 0: the image holds numbers, and the tool "kw log" finds the texts in the ELF file of the same build id. |
+| `KW_CFG_LOG_DICT_BASE` | int | 0x100000..0xfff00000 | 0xFFF00000 | Address that stands for the first text of the log while KW_CFG_LOG_TEXT is 0. One megabyte from there on is used for numbers only and must hold no memory: a chip that has some there names another free one in soc.cmake. A multiple of 1 MiB. |
+| `KW_CFG_LOG_KEEP` | bool | 0 or 1 | 0 | The log of the run before a reset stays readable, for the same image and if the chip keeps its RAM. |
+| `KW_CFG_LOG_SYNC` | bool | 0 or 1 | 0 | A log call of a thread that may block writes its line at once, for the first steps of a port. 0: the system work queue writes it later. |
+| `KW_CFG_COUNTERS` | bool | 0 or 1 | 0 | Counters with a name for drivers and applications (KW_COUNTER() in kw/counters.h). 4 bytes of RAM each. |
+| `KW_CFG_MEM_STATS` | bool | 0 or 1 | 0 | Low-water marks of heaps and of the module memory and high-water marks of queues, shown by the shell command status. |
+| `KW_CFG_CRASH_RECORD` | bool | 0 or 1 | 0 | Cause, registers and part of the stack of a crash are kept over the reset, at a fixed place that the next image finds, whichever it is (kw/crash.h). The main free area of data RAM ends that much and 4096 bytes earlier; the 4096 are free memory of their own, __kw_data_top_start in kw/linker.h. |
+| `KW_CFG_CRASH_SIZE` | int | 128..1024 | 256 | Bytes of data RAM for the crash record, a multiple of 4; of 512 to save it on an eMMC. |
+| `KW_CFG_CRASH_SAVE` | bool | 0 or 1 | 0 | The start after a crash copies the record to the partition "crash", where it survives a loss of power. |
+| `KW_CFG_SUPERVISE` | bool | 0 or 1 | 0 | Threads report within a time limit, and the hardware watchdog is fed only while all of them do (kw/supervise.h). |
+| `KW_CFG_SUP_CLIENTS` | int | 1..16 | 4 | Threads that can be supervised at the same time. 8 bytes of RAM each. |
+| `KW_CFG_RECOVERY` | bool | 0 or 1 | 0 | A table says what follows a fault or a fatal error: halt, end the thread, unload the module, reset (kw/recovery.h). The subsystem defines kw_fault_hook() and kw_fatal_hook() then. |
+| `KW_CFG_RECOVERY_SAFE_AFTER` | int | 1..255 | 3 | After so many abnormal starts in a row the system starts without its optional parts, loadable modules first. |
+| `KW_CFG_RECOVERY_HALT_AFTER` | int | 2..255 | 6 | After so many abnormal starts in a row a failure stops the core instead of resetting the system. |
+| `KW_CFG_DIAG_SHELL` | bool | 0 or 1 | 0 | Shell commands version, status, log, crash and reset, which "kw status", "kw log" and "kw crash" use, too. |
+| `KW_CFG_XFER` | bool | 0 or 1 | 0 | Shell command xfer: binary data for another command, in blocks that are checked and asked for again (kw/xfer.h). |
+| `KW_CFG_XFER_BLOCK` | int | 16..1024 | 128 | First size of such a block, bytes on the stack of the shell. After errors the blocks become smaller. |
