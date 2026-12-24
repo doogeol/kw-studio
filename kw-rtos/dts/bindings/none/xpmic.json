@@ -1,5 +1,5 @@
 {
-  "doc": "PLACEHOLDER device on an I2C bus",
+  "doc": "MODEL device on an I2C bus: 256 registers of 8 bits (doc/drivers.md); the real chip is not known",
   "compatible": "kw,placeholder-pmic",
   "driver": "xpmic",
   "class": "none",

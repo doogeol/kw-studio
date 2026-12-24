@@ -1,0 +1,136 @@
+/* The simulated bus of the tests of class i2c, see i2c_world.h. */
+#include "i2c_world.h"
+
+struct xi2c_model hw;
+struct i2c_regdev_model chip;
+uint32_t clockless;
+
+static void watch(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
+{
+    (void)arg; (void)width; (void)value; (void)is_write;
+    if (addr - KW_DT_I2C0_REG_BASE < KW_DT_I2C0_REG_SIZE && simclk_on[0] <= 0)
+        clockless++;
+}
+
+void world_power_on(void)
+{
+    static const struct kw_sim_region region = {
+        KW_DT_I2C0_REG_BASE, KW_DT_I2C0_REG_SIZE, &xi2c_model_ops, &hw, "i2c0"
+    };
+    const struct kw_sim_model_cfg chip_cfg = { .param = { ADDR } };
+    const struct kw_sim_model_cfg cfg = { .irq = { KW_DT_I2C0_IRQ }, .param = { 16000000 }, .link = { &chip } };
+    uint32_t i;
+
+    i2c_regdev_model_init(&chip, &kw_sim_host_env, &chip_cfg);
+    for (i = 0; i < 0x20u; i++)
+        chip.reg[0x10u + i] = (uint8_t)(0xA0u + i);
+    xi2c_model_init(&hw, &kw_sim_host_env, &cfg);
+    CHECK(kw_sim_bus_map(&region) == KW_OK);
+    kw_sim_watch(watch, NULL);
+    clockless = 0;
+    memset(simclk_on, 0, sizeof simclk_on);
+    simclk_fail = KW_OK;
+}
+
+void world_fresh(void)
+{
+    xi2c_model_hold_scl(&hw, 0);
+    xi2c_model_hold_sda(&hw, 0);
+    xi2c_model_bus_busy(&hw, 0);
+    hw.arb_at = hw.hold_at = 0;
+    chip.absent = 0;
+    chip.nack_at = 0;
+    chip.bus.stretch_us = 0;
+    xi2c_model_log_clear(&hw);
+}
+
+/* ---- the other controller --------------------------------------------------------------------------------- */
+static int other(enum xi2c_model_ext what, uint32_t arg)
+{
+    uint32_t left = 10000;
+    int r = -1;
+
+    xi2c_model_ext_begin(&hw, what, arg);
+    while (!xi2c_model_ext_done(&hw, &r) && left-- != 0u)
+        world_step();
+    return r;
+}
+
+int  other_start(uint32_t addr, int read) { return other(XI2C_EXT_START, addr << 1 | (read != 0)); }
+int  other_write(uint32_t byte)           { return other(XI2C_EXT_WRITE, byte); }
+int  other_read(int ack)                  { return other(XI2C_EXT_READ, ack != 0); }
+
+void other_stop(void)
+{
+    uint32_t left = 10000;
+
+    CHECK(other(XI2C_EXT_STOP, 0) == 0);
+    while (kw_sim_irq_level(KW_DT_I2C0_IRQ) && left-- != 0u)
+        world_step();                           /* the driver has taken the STOP, too */
+}
+
+/* ---- a target ------------------------------------------------------------------------------------------------ */
+int recorder_cb(void *arg, uint32_t event, uint8_t *val)
+{
+    struct recorder *r = arg;
+    char text[8];
+    int result = KW_OK;
+
+    switch (event) {
+    case KW_I2C_TARGET_READ_REQUESTED:
+        strcpy(text, "R");
+        *val = r->reply++;
+        break;
+    case KW_I2C_TARGET_READ_PROCESSED:
+        strcpy(text, "r");
+        *val = r->reply++;
+        break;
+    case KW_I2C_TARGET_WRITE_REQUESTED:
+        strcpy(text, "W");
+        r->received = 0;
+        result = r->refuse_start ? KW_EBUSY : KW_OK;
+        break;
+    case KW_I2C_TARGET_WRITE_RECEIVED:
+        snprintf(text, sizeof text, "w%02X", *val);
+        result = ++r->received == r->refuse_at ? KW_EIO : KW_OK;
+        break;
+    default:
+        strcpy(text, "P");
+        break;
+    }
+    if (!kw_is_in_isr())
+        strcpy(text, "!");
+    if (strlen(r->log) + strlen(text) < sizeof r->log)
+        strcat(r->log, text);
+    return result;
+}
+
+/* ---- i2c1: a controller that has nothing but the mandatory operations ------------------------------------------- */
+#if KW_CFG_DRIVER_MODULES
+struct i2cbasic_data { struct kw_i2c_bus bus; };
+_Static_assert(sizeof(struct i2cbasic_data) <= KW_DT_DATA_WORDS_I2CBASIC * sizeof(uintptr_t), "raise data-words in i2cbasic.json");
+uint32_t i2cbasic_xfers;
+
+static int basic_xfer(const struct kw_device *dev, uint16_t addr, const struct kw_i2c_msg *msgs, uint32_t num)
+{
+    (void)dev; (void)addr; (void)msgs; (void)num;
+    i2cbasic_xfers++;
+    return KW_OK;
+}
+static int basic_set_speed(const struct kw_device *dev, uint32_t hz) { (void)dev; return hz < 1000u ? KW_EINVAL : KW_OK; }
+static int basic_probe(const struct kw_device *dev) { return kw_i2c_bus_init(dev, 100000, 0, 8, 2); }
+static int basic_suspend(const struct kw_device *dev)
+{
+    int r = kw_i2c_bus_lock(dev);
+
+    if (r == KW_OK)
+        kw_i2c_bus_unlock(dev);
+    return r;
+}
+static void basic_remove(const struct kw_device *dev) { (void)basic_suspend(dev); }
+
+const struct kw_i2c_ops i2cbasic_api = { .xfer = basic_xfer, .set_speed = basic_set_speed };
+const struct kw_driver i2cbasic_drv = {
+    .probe = basic_probe, .remove = basic_remove, .suspend = basic_suspend, .api = &i2cbasic_api,
+};
+#endif

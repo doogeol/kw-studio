@@ -1,0 +1,10 @@
+/*
+ * A second bus, whose driver is loaded at run time.
+ */
+&bus {
+	i2c1: i2c {
+		compatible = "kw,sim-i2c-basic";
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};

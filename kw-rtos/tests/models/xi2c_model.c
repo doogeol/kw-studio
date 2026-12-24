@@ -1,0 +1,489 @@
+/* Behavioural model of the invented I2C controller, see xi2c_model.h. The registers are those of the table in its
+ * specification, written down here a second time: a wrong number in the header of the driver is found. */
+#include <string.h>
+#include <kw/reg.h>
+#include "xi2c_model.h"
+
+#define CTRL    0x00u
+#define CTRL_EN     KW_BIT(0)
+#define CTRL_IE     KW_BIT(1)
+#define CTRL_TGT_EN KW_BIT(2)
+#define CLKDIV  0x04u
+#define DATA    0x08u
+#define CMD     0x0Cu
+#define C_START     KW_BIT(0)
+#define C_WRITE     KW_BIT(1)
+#define C_READ      KW_BIT(2)
+#define C_STOP      KW_BIT(3)
+#define C_NACK      KW_BIT(4)
+#define C_RECOVER   KW_BIT(5)
+#define C_ABORT     KW_BIT(6)
+#define STATUS  0x10u
+#define S_DONE      KW_BIT(0)
+#define S_NACK      KW_BIT(1)
+#define S_ARB       KW_BIT(2)
+#define S_BUSBUSY   KW_BIT(3)
+#define S_SCLLOW    KW_BIT(4)
+#define S_ACTIVE    KW_BIT(5)
+#define S_T_ADDR    KW_BIT(8)
+#define S_T_READ    KW_BIT(9)
+#define S_T_RX      KW_BIT(10)
+#define S_T_TX      KW_BIT(11)
+#define S_T_STOP    KW_BIT(12)
+#define S_W1C       (S_DONE | S_ARB | S_T_ADDR | S_T_STOP)
+#define OWNADDR 0x14u
+#define TDATA   0x18u
+#define TACK    0x1Cu
+
+enum { FREE, US, OTHER };
+#define EVER ((uint64_t)-1)
+
+static const struct kw_regdef xi2c_defs[8] = {
+    { .off = CTRL,    .width = 4, .rw = CTRL_EN | CTRL_IE | CTRL_TGT_EN },
+    { .off = CLKDIV,  .width = 4, .rw = 0xFFFFu },
+    { .off = DATA,    .width = 4, .rw = 0xFFu },
+    { .off = CMD,     .width = 4, .wo = 0x7Fu },
+    { .off = STATUS,  .width = 4, .w1c = S_W1C },
+    { .off = OWNADDR, .width = 4, .rw = 0x7Fu },
+    { .off = TDATA,   .width = 4, .rw = 0xFFu },
+    { .off = TACK,    .width = 4, .wo = 1u },
+};
+
+static uint32_t get(const struct xi2c_model *m, uint32_t off) { return kw_regfile_get(&m->regs, off); }
+static uint64_t now_ns(const struct xi2c_model *m) { return m->env->now_us(m->env->host) * 1000u; }
+static void bad(struct xi2c_model *m, const char *what, uint32_t a) { m->env->violation(m->env->host, what, a, m->cmd); }
+static void flag(struct xi2c_model *m, uint32_t bits) { kw_regfile_set(&m->regs, STATUS, get(m, STATUS) | bits); }
+
+static void note(struct xi2c_model *m, const char *text)
+{
+    uint32_t n = (uint32_t)strlen(text);
+
+    if (m->log_len + n + 1u < sizeof m->log) {
+        memcpy(m->log + m->log_len, text, n + 1u);
+        m->log_len += n;
+    }
+}
+
+static void note_byte(struct xi2c_model *m, uint8_t byte, int ack)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    const char text[4] = { hex[byte >> 4], hex[byte & 15u], ack ? '+' : '-', '\0' };
+
+    note(m, text);
+}
+
+/* The target role holds SCL until the driver has answered. */
+static int scl_free(const struct xi2c_model *m) { return !(get(m, STATUS) & S_T_ADDR) && !m->t_rx && !m->t_tx; }
+
+static uint32_t status(struct xi2c_model *m)
+{
+    return get(m, STATUS) | (m->nack ? S_NACK : 0u) | (m->busy ? S_BUSBUSY : 0u) |
+           (now_ns(m) < m->scl_until_ns || !scl_free(m) ? S_SCLLOW : 0u) | (m->cmd != 0u ? S_ACTIVE : 0u) |
+           (m->t_read ? S_T_READ : 0u) | (m->t_rx ? S_T_RX : 0u) | (m->t_tx ? S_T_TX : 0u);
+}
+
+static void update_irq(struct xi2c_model *m)
+{
+    m->env->irq_set(m->env->host, m->line, (get(m, CTRL) & CTRL_EN) != 0u && (get(m, CTRL) & CTRL_IE) != 0u &&
+                    (status(m) & (S_W1C | S_T_RX | S_T_TX)) != 0u);
+}
+
+/* ---- the engine ----------------------------------------------------------------------------------------- */
+uint32_t xi2c_model_scl_ns(const struct xi2c_model *m)
+{
+    return (uint32_t)(4000000000ull * (get(m, CLKDIV) + 1u) / m->clk_hz);
+}
+
+static void select_target(struct xi2c_model *m, uint8_t byte)
+{
+    uint32_t i;
+
+    m->selected = NULL;
+    for (i = 0; i < 4u; i++)
+        if (m->target[i] != NULL && m->target[i]->start(m->target[i], byte >> 1, byte & 1) && m->selected == NULL)
+            m->selected = m->target[i];
+}
+
+static void stop_condition(struct xi2c_model *m)
+{
+    uint32_t i;
+
+    note(m, "P");
+    m->stops++;
+    m->owner = FREE;
+    m->busy = 0;
+    m->selected = NULL;
+    m->aborted = 0;
+    m->last_acked = 0;
+    for (i = 0; i < 4u; i++)
+        if (m->target[i] != NULL)
+            m->target[i]->stop(m->target[i]);
+}
+
+/* A command that is not started is not completed either: the driver sees a time-out. */
+static void command(struct xi2c_model *m, uint32_t v)
+{
+    uint32_t what = v & ~C_NACK, bits = 9, target_us = 0;
+
+    if ((what & (what - 1u)) != 0u || what == 0u || ((v & C_NACK) && what != C_READ)) {
+        bad(m, "xi2c: CMD needs exactly one command", v);
+        return;
+    }
+    if (!(get(m, CTRL) & CTRL_EN)) {
+        bad(m, "xi2c: CMD while the IP is off", v);
+        return;
+    }
+    if (what == C_ABORT) {
+        if (m->cmd != 0u) {
+            m->cmd = 0;
+            m->aborted = 1;
+        }
+        m->aborts++;
+        note(m, "!");
+        return;
+    }
+    if (m->cmd != 0u) {
+        bad(m, "xi2c: CMD while a command is ACTIVE", v);
+        return;
+    }
+    if (get(m, STATUS) & (S_DONE | S_ARB))
+        bad(m, "xi2c: CMD before the end of the last one was taken", v);
+    if (m->last_acked && !m->aborted && (what == C_START || what == C_STOP))
+        bad(m, "xi2c: START or STOP behind a byte answered with ACK: the target still drives SDA", v);
+    m->nack = 0;
+    switch (what) {
+    case C_START:
+        if (m->owner == OTHER || (m->busy && m->owner != US) || m->aborted) {
+            bad(m, "xi2c: START on a busy bus", v);
+            return;
+        }
+        bits = 10;
+        if (m->owner == FREE)
+            m->bytes = 0;
+        note(m, m->owner == US ? "R" : "S");
+        m->owner = US;
+        m->busy = 1;
+        m->starts++;
+        m->last_acked = 0;
+        break;
+    case C_WRITE:
+    case C_READ:
+        if (m->owner != US || m->aborted || m->selected == NULL || m->reading != (what == C_READ)) {
+            bad(m, "xi2c: a data byte without a target that waits for it", v);
+            return;
+        }
+        break;
+    case C_STOP:
+        if (m->owner == OTHER) {
+            bad(m, "xi2c: STOP on the bus of another controller", v);
+            return;
+        }
+        bits = 1;
+        m->stop_us = m->env->now_us(m->env->host);
+        break;
+    default:
+        bits = 10;
+        break;
+    }
+    if (what == C_START || what == C_WRITE || what == C_READ) {
+        if (m->hold_at != 0u && m->bytes + 1u == m->hold_at) {
+            xi2c_model_hold_scl(m, m->hold_us);
+            m->hold_at = 0;
+        }
+        if (m->selected != NULL && what != C_START)
+            target_us = m->selected->stretch_us;
+    }
+    m->cmd = v;
+    m->done_ns = now_ns(m) + (uint64_t)bits * xi2c_model_scl_ns(m) + 1000ull * target_us;
+}
+
+/* The running command ends when its time has come and nobody holds SCL. */
+static void engine(struct xi2c_model *m)
+{
+    uint32_t v = m->cmd;
+    uint8_t byte;
+    int ack;
+
+    if (v == 0u || m->regs.mode != KW_REGFILE_LIVE || now_ns(m) < m->done_ns || now_ns(m) < m->scl_until_ns)
+        return;
+    m->cmd = 0;
+    if (v & (C_START | C_WRITE | C_READ)) {
+        m->bytes++;
+        if ((m->arb_at != 0u && m->bytes == m->arb_at) || (m->sda_pulses != 0u && !(v & C_READ))) {
+            m->arb_at = 0;
+            m->owner = m->sda_pulses != 0u ? FREE : OTHER;
+            m->selected = NULL;
+            note(m, "A");
+            flag(m, S_ARB);
+            return;
+        }
+    }
+    if (v & C_READ) {
+        ack = !(v & C_NACK);
+        byte = m->selected->read(m->selected);
+        kw_regfile_set(&m->regs, DATA, byte);
+        note_byte(m, byte, ack);
+        m->last_acked = (uint8_t)ack;
+    } else if (v & (C_START | C_WRITE)) {
+        byte = (uint8_t)get(m, DATA);
+        if (v & C_START) {
+            select_target(m, byte);
+            m->reading = byte & 1u;
+            ack = m->selected != NULL;
+        } else {
+            ack = m->selected->write(m->selected, byte);
+        }
+        note_byte(m, byte, ack);
+        m->nack = !ack;
+        if (!ack)
+            m->selected = NULL;             /* nobody waits for more */
+    } else {
+        if (v & C_RECOVER) {
+            note(m, "C");
+            if (m->sda_pulses != ~0u)
+                m->sda_pulses -= m->sda_pulses < 9u ? m->sda_pulses : 9u;
+        }
+        if (m->sda_pulses == 0u)            /* else SDA cannot rise: no STOP comes out */
+            stop_condition(m);
+    }
+    flag(m, S_DONE);
+}
+
+/* ---- the other controller -------------------------------------------------------------------------------------- */
+static void other_done(struct xi2c_model *m, int result)
+{
+    m->ext_result = result;
+    __atomic_store_n(&m->ext, XI2C_EXT_NONE, __ATOMIC_RELEASE);
+}
+
+static void end_exchange(struct xi2c_model *m)
+{
+    if (m->matched)
+        flag(m, S_T_STOP);
+    m->matched = 0;
+}
+
+static void other(struct xi2c_model *m)
+{
+    uint32_t what = __atomic_load_n(&m->ext, __ATOMIC_ACQUIRE);
+
+    if (what == XI2C_EXT_NONE || m->regs.mode != KW_REGFILE_LIVE || !scl_free(m))
+        return;
+    if (m->ext_begun) {                                 /* the IP has answered */
+        m->ext_begun = 0;
+        other_done(m, what == XI2C_EXT_START ? 1 : m->t_ack);
+        return;
+    }
+    switch (what) {
+    case XI2C_EXT_START:
+        if (m->owner == US || (m->busy && m->owner != OTHER)) {
+            bad(m, "test: the other controller has started on a busy bus", 0);
+            break;
+        }
+        end_exchange(m);
+        m->owner = OTHER;
+        m->busy = 1;
+        if ((get(m, CTRL) & CTRL_EN) && (get(m, CTRL) & CTRL_TGT_EN) && m->ext_arg >> 1 == get(m, OWNADDR)) {
+            m->matched = 1;
+            m->t_read = m->ext_arg & 1u;
+            m->t_valid = 0;
+            flag(m, S_T_ADDR);
+            m->ext_begun = 1;
+            return;
+        }
+        break;
+    case XI2C_EXT_WRITE:
+        if (m->matched && !m->t_read) {
+            kw_regfile_set(&m->regs, TDATA, m->ext_arg);
+            m->t_rx = 1;
+            m->ext_begun = 1;
+            return;
+        }
+        break;
+    case XI2C_EXT_READ:
+        if (m->matched && m->t_read) {
+            if (!m->t_valid)
+                bad(m, "xi2c: no byte to send", 0);
+            m->t_valid = 0;
+            m->t_tx = m->ext_arg != 0u;                 /* after an ACK the next byte is fetched at once */
+            other_done(m, (int)get(m, TDATA));
+            return;
+        }
+        other_done(m, 0xFF);
+        return;
+    default:
+        end_exchange(m);
+        m->owner = FREE;
+        m->busy = 0;
+        break;
+    }
+    other_done(m, 0);
+}
+
+/* ---- registers ----------------------------------------------------------------------------------------------------- */
+static void off(struct xi2c_model *m)
+{
+    m->cmd = 0;
+    m->aborted = 0;
+    m->nack = m->matched = m->t_read = m->t_rx = m->t_tx = 0;
+    kw_regfile_set(&m->regs, STATUS, 0u);
+    if (m->owner == US) {
+        m->owner = FREE;                    /* both lines rise: the bus takes it for a STOP */
+        m->busy = 0;
+        m->last_acked = 0;
+    }
+}
+
+static void on_write(struct kw_regfile *f, uint32_t at, uint32_t old, uint32_t v)
+{
+    struct xi2c_model *m = f->owner;
+
+    if (at == CTRL && !(v & CTRL_EN)) {
+        if (m->cmd != 0u)
+            bad(m, "xi2c: switched off while a command is ACTIVE", v);
+        off(m);
+    } else if ((at == CLKDIV || at == DATA) && m->cmd != 0u) {
+        bad(m, "xi2c: register written while a command is ACTIVE", at);
+    } else if (at == CMD) {
+        command(m, v);
+    } else if (at == STATUS && (v & S_T_ADDR) && (old & S_T_ADDR) && m->t_read && !m->t_valid) {
+        bad(m, "xi2c: T_ADDR cleared before the first byte is in TDATA", v);
+    } else if (at == TDATA) {
+        if (!m->t_tx && !((get(m, STATUS) & S_T_ADDR) && m->t_read))
+            bad(m, "xi2c: TDATA written although no byte is needed", v);
+        m->t_tx = 0;
+        m->t_valid = 1;
+    } else if (at == TACK) {
+        if (!m->t_rx)
+            bad(m, "xi2c: TACK without a byte", v);
+        m->t_rx = 0;
+        m->t_ack = !(v & 1u);
+    }
+}
+
+static uint32_t on_read(struct kw_regfile *f, uint32_t at, uint32_t val)
+{
+    struct xi2c_model *m = f->owner;
+
+    if (at == STATUS)
+        return status(m);
+    if (at == DATA && m->cmd != 0u)
+        bad(m, "xi2c: DATA read while a command is ACTIVE", at);
+    return val;
+}
+
+static uint32_t rd(void *model, uint32_t at, uint32_t width)
+{
+    struct xi2c_model *m = model;
+
+    engine(m);
+    return kw_regfile_read(&m->regs, at, width);
+}
+
+static void refresh(struct xi2c_model *m)
+{
+    if (m->regs.mode == KW_REGFILE_LIVE)
+        update_irq(m);
+}
+
+static void wr(void *model, uint32_t at, uint32_t width, uint32_t v)
+{
+    struct xi2c_model *m = model;
+
+    engine(m);
+    kw_regfile_write(&m->regs, at, width, v);
+    refresh(m);
+}
+
+static void tick(void *model)
+{
+    struct xi2c_model *m = model;
+
+    engine(m);
+    other(m);
+    refresh(m);
+}
+
+/* ---- the test ------------------------------------------------------------------------------------------------------------ */
+const char *xi2c_model_log(const struct xi2c_model *m) { return m->log; }
+void xi2c_model_log_clear(struct xi2c_model *m) { m->log_len = 0; m->log[0] = '\0'; }
+
+void xi2c_model_lose_at(struct xi2c_model *m, uint32_t byte) { m->arb_at = byte + 1u; }
+
+void xi2c_model_hold_at(struct xi2c_model *m, uint32_t byte, uint32_t us)
+{
+    m->hold_us = us;
+    m->hold_at = byte + 1u;
+}
+
+void xi2c_model_hold_scl(struct xi2c_model *m, uint32_t us)
+{
+    m->scl_until_ns = us == ~0u ? EVER : us == 0u ? 0u : now_ns(m) + 1000ull * us;
+}
+
+void xi2c_model_hold_sda(struct xi2c_model *m, uint32_t pulses)
+{
+    m->sda_pulses = pulses;
+    m->busy = pulses != 0u;                 /* SDA falls while SCL is high: a START for whoever listens */
+}
+
+void xi2c_model_bus_busy(struct xi2c_model *m, int busy)
+{
+    m->busy = busy != 0;
+    m->owner = busy ? OTHER : FREE;
+}
+
+void xi2c_model_ext_begin(struct xi2c_model *m, enum xi2c_model_ext what, uint32_t arg)
+{
+    m->ext_arg = arg;
+    m->ext_begun = 0;
+    __atomic_store_n(&m->ext, (uint32_t)what, __ATOMIC_RELEASE);
+}
+
+int xi2c_model_ext_done(const struct xi2c_model *m, int *result)
+{
+    if (__atomic_load_n(&m->ext, __ATOMIC_ACQUIRE) != XI2C_EXT_NONE)
+        return 0;
+    *result = m->ext_result;
+    return 1;
+}
+
+void xi2c_model_kill(void *model)
+{
+    struct xi2c_model *m = model;
+
+    m->regs.mode = KW_REGFILE_DEAD;
+    m->env->irq_set(m->env->host, m->line, 0);
+}
+
+void xi2c_model_freeze(void *model) { ((struct xi2c_model *)model)->regs.mode = KW_REGFILE_FROZEN; }
+
+void xi2c_model_attach(struct xi2c_model *m, struct i2c_target *t)
+{
+    uint32_t i;
+
+    for (i = 0; i < 4u; i++)
+        if (m->target[i] == NULL) {
+            m->target[i] = t;
+            return;
+        }
+    bad(m, "test: more than four targets", 0);
+}
+
+void xi2c_model_init(void *model, const struct kw_sim_env *env, const struct kw_sim_model_cfg *cfg)
+{
+    struct xi2c_model *m = model;
+
+    memset(m, 0, sizeof *m);
+    m->env = env;
+    m->line = cfg->irq[0];
+    m->clk_hz = cfg->param[0];
+    m->target[0] = cfg->link[0];
+    m->target[1] = cfg->link[1];
+    kw_regfile_init(&m->regs, xi2c_defs, 8, m->val, env, m);
+    m->regs.on_read = on_read;
+    m->regs.on_write = on_write;
+}
+
+const struct kw_sim_model_ops xi2c_model_ops = { rd, wr, tick };
+const struct kw_sim_model_desc xi2c_model_desc = { "xi2c", sizeof(struct xi2c_model), &xi2c_model_ops, xi2c_model_init };

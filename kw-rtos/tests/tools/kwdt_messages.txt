@@ -73,7 +73,7 @@ reg cell count | t.dts:2: error: 'reg' of /n@0 has 3 cells; expected a multiple 
 
 misspelled property | t.dts:12: error: property 'curent-speed' of /soc/serial@40001000 is not known to the binding of "kw,placeholder-uart" (did you mean 'current-speed'?) (binding: dts/bindings/serial/xuart.json)
 value outside the allowed range | t.dts:11: error: field 'baud' of /soc/serial@40001000 (binding dts/bindings/serial/xuart.json): value 5000000 is outside 1200..4000000
-value not in the allowed list | t.dts:13: error: field 'bus_hz' of /soc/i2c@40003000 (binding dts/bindings/i2c/xi2c.json): value 123 is not one of [100000, 400000, 1000000]
+value not in the allowed list | t.dts:13: error: field 'bus_width' of /soc/mmc@40005000 (binding dts/bindings/mmc/dw_mshc.json): value 2 is not one of [1, 4, 8]
 flag written with a value | t.dts:12: error: property 'hw-flow-control' of /soc/serial@40001000 must be empty (a flag: write just "hw-flow-control;")
 required property missing | t.dts:15: error: field 'max_hz' of /soc/spi@40004000/flash@0 (binding dts/bindings/flash/spi_nor.json) needs property 'spi-max-frequency', and the binding gives no default
 number where a string list is expected | t.dts:12: error: property 'status' of /soc/serial@40001000 must be one or more "strings"

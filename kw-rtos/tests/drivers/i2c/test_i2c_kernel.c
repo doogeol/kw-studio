@@ -1,0 +1,222 @@
+/* Host test of class i2c on the REAL kernel, with one and with several simulated cores: the common cases, where threads
+ * sleep and interrupts wake them, and what needs several threads. Time of the hardware moves with the ticks. */
+#include "i2c_world.h"
+
+#define ROUNDS 500
+
+void world_step(void) { (void)kw_thread_sleep(1); }
+
+/* Shared between threads. */
+static int  get(const int *p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
+static void set(int *p, int v) { __atomic_store_n(p, v, __ATOMIC_SEQ_CST); }
+static int  add(int *p) { return __atomic_add_fetch(p, 1, __ATOMIC_SEQ_CST); }
+
+/* Waits, tick by tick, until the condition holds. */
+#define UNTIL(cond) do { \
+        uint32_t left_ = 20000; \
+        while (!(cond) && left_-- != 0u) \
+            (void)kw_thread_sleep(1); \
+        CHECK(cond); \
+    } while (0)
+
+/* The module loader: every caller of this test is firmware. */
+const void *kw_mod_base(const void *addr);
+const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }
+
+void kw_test_boot(void)
+{
+    kw_sim_bus_reset();
+    world_power_on();
+}
+
+static void test_probe(void)
+{
+    CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(BUS));
+    CHECK((BUS->state->flags & KW_DEV_F_IRQ) != 0u);
+}
+
+/* ---- a bus that is not there yet --------------------------------------------------------------------------- */
+static int wrong;
+
+/* Its data is zeroed memory without a mutex: two threads that met there would make the kernel follow a NULL list. */
+static void knock(void *arg)
+{
+    uint8_t b = 0;
+    int i;
+
+    (void)arg;
+    for (i = 0; i < 1000; i++)
+        if (kw_i2c_write(BASIC, 1, &b, 1) != KW_ENODEV || kw_i2c_lock(BASIC) != KW_ENODEV)
+            (void)add(&wrong);
+    (void)kw_sem_give(&done);
+}
+
+static void test_never_bound(void)
+{
+    spawn("knock0", knock, NULL, 10, KW_CORE(0));
+    spawn("knock1", knock, NULL, 10, KW_CORE(NCORES - 1));
+    wait_done(2);
+    CHECK(get(&wrong) == 0);
+}
+
+static void test_cases(void)
+{
+    CHECK(kw_drv_irq_missed == 0u);
+    i2c_cases();
+}
+
+/* ---- several threads ---------------------------------------------------------------------------------------------- */
+static void reader(void *arg)
+{
+    uint8_t reg = (uint8_t)(0x10u + (uintptr_t)arg), v;
+    int i;
+
+    for (i = 0; i < ROUNDS; i++) {
+        v = 0;
+        if (kw_i2c_write_read(BUS, ADDR, &reg, 1, &v, 1) != KW_OK || v != reg + 0x90u)
+            (void)add(&wrong);
+    }
+    (void)kw_sem_give(&done);
+}
+
+static void test_two_threads(void)
+{
+    world_fresh();
+    spawn("reader0", reader, (void *)0, 10, KW_CORE(0));
+    spawn("reader1", reader, (void *)1, 10, KW_CORE(NCORES - 1));
+    wait_done(2);
+    CHECK(get(&wrong) == 0 && i2c0_data()->bus.lock.owner == NULL);
+}
+
+static int in_line;
+static void second(void *arg)
+{
+    (void)arg;
+    CHECK(kw_i2c_write(BUS, ADDR, "\x55\x66", 2) == KW_OK);
+    set(&in_line, 0);
+    (void)kw_sem_give(&done);
+}
+
+/* A sequence under kw_i2c_lock() is not entered by anybody else. */
+static void test_lock(void)
+{
+    kw_thread_t *t;
+    uint8_t v = 0xFF;
+
+    world_fresh();
+    CHECK(kw_i2c_lock(BUS) == KW_OK);
+    CHECK(kw_i2c_write(BUS, ADDR, "\x55\x11", 2) == KW_OK);
+    set(&in_line, 1);
+    t = spawn("second", second, NULL, 8, KW_CORE(NCORES - 1));
+    UNTIL(kw_thread_state(t) == KW_THREAD_BLOCKED);
+    CHECK(kw_i2c_write_read(BUS, ADDR, "\x55", 1, &v, 1) == KW_OK && v == 0x11 && get(&in_line) == 1);
+    kw_i2c_unlock(BUS);
+    wait_done(1);
+    CHECK(chip.reg[0x55] == 0x66);
+}
+
+/* ---- power management under load -------------------------------------------------------------------------------------- */
+static int stop_load, moved;
+static void load(void *arg)
+{
+    uint8_t v;
+    int r;
+
+    (void)arg;
+    while (!get(&stop_load)) {
+        v = 0;
+        r = kw_i2c_write_read(BUS, ADDR, "\x13", 1, &v, 1);
+        if (r == KW_OK && v == 0xA3)
+            (void)add(&moved);
+        else if (r == KW_ENODEV)
+            (void)kw_thread_sleep(1);       /* a refused call reaches no point at which this port switches threads */
+        else
+            (void)add(&wrong);
+    }
+    (void)kw_sem_give(&done);
+}
+
+static void test_suspend_under_load(void)
+{
+    int i;
+
+    world_fresh();
+    spawn("load0", load, NULL, 12, KW_CORE(0));
+    spawn("load1", load, NULL, 12, KW_CORE(NCORES - 1));
+    for (i = 0; i < 40; i++) {
+        (void)kw_thread_sleep(3);
+        CHECK(kw_pm_suspend() == KW_OK && simclk_on[0] == 0);
+        (void)kw_thread_sleep(2);
+        CHECK(kw_pm_resume() == 0);
+    }
+    set(&stop_load, 1);
+    wait_done(2);
+    CHECK(get(&wrong) == 0 && get(&moved) > 0 && clockless == 0u);
+}
+
+/* ---- a target that comes and goes while the other controller talks ------------------------------------------------------ */
+static int registered, late, events;
+static int coming_cb(void *arg, uint32_t event, uint8_t *val)
+{
+    uint32_t i;
+
+    (void)arg; (void)event;
+    *val = 0;
+    if (!get(&registered))
+        (void)add(&late);
+    for (i = 0; i < 2000u; i++)         /* long enough for the other core to be somewhere else */
+        (void)get(&registered);
+    if (!get(&registered))
+        (void)add(&late);
+    (void)add(&events);
+    return KW_OK;
+}
+
+static void comes_and_goes(void *arg)
+{
+    int i;
+
+    (void)arg;
+    for (i = 0; i < 300; i++) {
+        set(&registered, 1);
+        CHECK(kw_i2c_target_register(BUS, OWN, coming_cb, NULL) == KW_OK);
+        (void)kw_thread_sleep(1u + (uint32_t)i % 3u);
+        CHECK(kw_i2c_target_unregister(BUS) == KW_OK);
+        set(&registered, 0);
+    }
+    set(&stop_load, 2);
+    (void)kw_sem_give(&done);
+}
+
+static void test_target_comes_and_goes(void)
+{
+    world_fresh();
+    spawn("target", comes_and_goes, NULL, 9, KW_CORE(NCORES - 1));
+    while (get(&stop_load) != 2) {
+        (void)other_start(OWN, 0);
+        (void)other_write(1);
+        (void)other_write(2);
+        other_stop();
+    }
+    wait_done(1);
+    CHECK(get(&late) == 0 && get(&events) > 0 && BUS->state->refs == 0u);
+}
+
+static void test_nothing_left(void)
+{
+    if (kw_sim_violations != 0u || kw_drv_irq_missed != 0u || kw_irq_spurious != 0u)
+        printf("missed %u, spurious %u; violation: %s\n", (unsigned)kw_drv_irq_missed, (unsigned)kw_irq_spurious,
+               kw_sim_last_violation());
+    CHECK(kw_sim_violations == 0u && kw_irq_spurious == 0u && kw_drv_irq_missed == 0u);
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_probe)
+    KW_TEST(test_never_bound)
+    KW_TEST(test_cases)
+    KW_TEST(test_two_threads)
+    KW_TEST(test_lock)
+    KW_TEST(test_suspend_under_load)
+    KW_TEST(test_target_comes_and_goes)
+    KW_TEST(test_nothing_left)
+KW_TESTS_END

@@ -466,7 +466,7 @@
 
 /* @kwopt KW_CFG_I2C_TARGET bool
  * Target (slave) mode of the I2C class: a register interface that another controller on the bus reads
- * and writes. Cost when on: about 110 B of code in the core and 180 B in a driver, 8 B of RAM per bus. */
+ * and writes. Cost when on: about 250 B of code in the core and 290 B in a driver, 8 B of RAM per bus. */
 #ifndef KW_CFG_I2C_TARGET
 #define KW_CFG_I2C_TARGET 0
 #endif

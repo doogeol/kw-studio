@@ -12,3 +12,14 @@ dwork_expired           # timer callback of a delayed work item
 flush_fn                # work item of kw_work_flush()
 insmod_write            # receives the bytes of a module file from the shell
 serve_here              # body of a cross-core call
+
+# Class i2c: names of the class that end in one kernel call on Cortex-M0.
+kw_i2c_unlock           # a consumer does not see the lock of the bus: it is in the data of a driver
+kw_i2c_bus_unlock       # the same for a driver, which may be a module
+kw_i2c_driver_register  # a function of its own: its export key covers the table and the class part
+xi2c_remove             # callback: remove() is suspend() without a result
+
+# Class spmi.
+kw_spmi_bus_unlock      # as in class i2c
+kw_spmi_driver_register # as in class i2c
+xspmi_remove            # as in class i2c

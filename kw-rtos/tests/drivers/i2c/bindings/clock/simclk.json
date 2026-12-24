@@ -1,0 +1,11 @@
+{
+  "doc": "test: a clock controller without registers. It counts the enables of its clocks and can be told to fail",
+  "compatible": "kw,sim-clk",
+  "driver": "simclk",
+  "class": "clock",
+  "sources": ["../tests/drivers/i2c/simclk.c"],
+  "cells": {"clock": 1},
+  "fields": [
+    {"name": "rate", "type": "u32", "prop": "clock-frequency"}
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "doc": "PLACEHOLDER I2C controller: the real IP is not known",
+  "doc": "MODEL IP: an I2C controller that exists only as a register model (doc/drivers.md); the real IP is not known",
   "compatible": "kw,placeholder-i2c",
   "driver": "xi2c",
   "class": "i2c",
@@ -10,6 +10,6 @@
   "isr": true,
   "fields": [
     {"name": "res",    "type": "res"},
-    {"name": "bus_hz", "type": "u32", "prop": "clock-frequency", "default": 100000, "enum": [100000, 400000, 1000000]}
+    {"name": "bus_hz", "type": "u32", "prop": "clock-frequency", "default": 100000, "min": 1000, "max": 1000000}
   ]
 }

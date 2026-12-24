@@ -1,0 +1,33 @@
+/*
+ * Devices of the tests of class i2c: an overlay of boards/sim/board.dts.
+ */
+/ {
+	kw,placeholder;				/* the controller is a model IP */
+	aliases { i2c0 = &i2c0; };
+
+	clks: clock-controller {
+		compatible = "kw,sim-clk";
+		#clock-cells = <1>;
+		clock-frequency = <16000000>;
+	};
+};
+
+&bus {
+	i2c0: i2c@3000 {
+		compatible = "kw,placeholder-i2c";
+		reg = <0x3000 0x100>;
+		interrupts = <4 1>;
+		clocks = <&clks 0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pmic: pmic@2d {
+			compatible = "kw,placeholder-pmic";
+			reg = <0x2d>;
+		};
+		absent: pmic@2f {			/* nobody is at this address */
+			compatible = "kw,placeholder-pmic";
+			reg = <0x2f>;
+		};
+	};
+};

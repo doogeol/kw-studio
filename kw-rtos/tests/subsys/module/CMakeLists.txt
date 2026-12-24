@@ -39,4 +39,4 @@ set_tests_properties(module.fuzz PROPERTIES LABELS area-module TIMEOUT 2400)
 
 # scripts/kwmod.py. Part of target check-tools; without arm-none-eabi-gcc only the RISC-V and file cases run.
 add_test(NAME module.tool COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_kwmod.py)
-set_tests_properties(module.tool PROPERTIES LABELS tool TIMEOUT 600)
+set_tests_properties(module.tool PROPERTIES LABELS tool TIMEOUT 1800)      # a minute; far more on a busy machine

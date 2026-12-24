@@ -1,0 +1,9 @@
+{
+  "doc": "test: a controller without any optional operation and with small limits, whose driver is loaded at run time",
+  "compatible": "kw,sim-i2c-basic",
+  "driver": "i2cbasic",
+  "class": "i2c",
+  "bus": "i2c",
+  "sources": ["../tests/drivers/i2c/i2c_world.c"],
+  "data-words": 24
+}
