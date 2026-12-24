@@ -28,16 +28,17 @@ extern "C" {
 struct kw_device;
 
 /* ---- set-up by the firmware ------------------------------------------------------------------------ */
-/* Put descriptors 0, 1 and 2 on the console of the board (/chosen/stdout-path of the devicetree), start that port with
- * kw_serial_start() and mark every file slot free. Call it once, from the first thread, after kw_dev_init(1).
- * KW_OK, or the code of kw_serial_start(): then, as on a board without a console, 0, 1 and 2 are the null device: a write
- * returns its length, a read returns 0.
+/* Put descriptors 0, 1 and 2 on the console of the board (/chosen/stdout-path of the devicetree) and mark every file slot
+ * free. Call it once, from the first thread, after kw_dev_init(1). KW_OK: nothing is started, a port receives from its
+ * probe() on, and what arrived before the first read is delivered.
+ * On a board without a console 0, 1 and 2 are the null device: a write returns its length, a read returns 0. On a console
+ * whose probe() failed, or whose loadable driver is not there, a write returns its length and a read ENODEV; both work as
+ * soon as the driver is there.
  * "\n" is sent as CR LF. A CR that is read arrives as "\n". Nothing is echoed. */
 int kw_posix_init(void);
 
-/* Put descriptors 0, 1 and 2 on another serial device, or on the null device (dev == NULL). The new port is started first;
- * if that fails the old console stays and the code of kw_serial_start() is returned. Then the old port is stopped. KW_OK.
- * Not while another thread is inside a call on 0, 1 or 2. */
+/* Put descriptors 0, 1 and 2 on another serial device, or on the null device (dev == NULL). KW_OK; KW_ENODEV: dev is not
+ * ready, and the old console stays. Thread, not while another thread is inside a call on 0, 1 or 2. */
 int kw_posix_console(const struct kw_device *dev);
 
 /* Paths are files of the file system that the firmware named with kw_fs_set_root() of kw/kw_fs.h. Without one every path is

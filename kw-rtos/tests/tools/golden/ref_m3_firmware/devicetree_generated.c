@@ -6,6 +6,7 @@
 #include "clock/clk_reg.h"
 #include <kw/dtcfg/xuart.h>
 #include "serial/xuart.h"
+#include <kw/dtcfg/xwdt.h>
 #include <kw/dtcfg/xi2c.h>
 #include "i2c/xi2c.h"
 #include <kw/dtcfg/xpmic.h>
@@ -17,7 +18,6 @@
 #include "dma/pl080.h"
 #include <kw/dtcfg/dw_mshc.h>
 #include "mmc/dw_mshc.h"
-#include <kw/dtcfg/xwdt.h>
 #include <kw/dtcfg/xtimer.h>
 #include <kw/dtcfg/xspmi.h>
 
@@ -55,7 +55,15 @@ static struct xuart_data uart0_data;
 static struct kw_devstate uart0_state;
 const struct kw_device kw_dev_uart0 = { &xuart_api, &uart0_cfg, &uart0_data, &uart0_state, &kw_drv_xuart };
 
-/*  2  /soc/i2c@40003000   (soc/kwref_arm/soc.dtsi:190)   "kw,placeholder-i2c" */
+/*  2  /soc/watchdog@40008000   (soc/kwref_arm/soc.dtsi:245)   "kw,placeholder-wdt" */
+static const struct xwdt_cfg wdt0_cfg = {
+    .res = { .base = 0x40008000u, .clk = { &kw_dev_clkc, 8u } },
+    .timeout_ms = 5000u,
+};
+static struct kw_devstate wdt0_state;
+const struct kw_device kw_dev_wdt0 = { &xwdt_api, &wdt0_cfg, NULL, &wdt0_state, &kw_drv_xwdt };
+
+/*  3  /soc/i2c@40003000   (soc/kwref_arm/soc.dtsi:190)   "kw,placeholder-i2c" */
 static const struct xi2c_cfg i2c0_cfg = {
     .res = { .base = 0x40003000u, .clk = { &kw_dev_clkc, 3u } },
     .bus_hz = 400000u,
@@ -64,7 +72,7 @@ static struct xi2c_data i2c0_data;
 static struct kw_devstate i2c0_state;
 const struct kw_device kw_dev_i2c0 = { &xi2c_api, &i2c0_cfg, &i2c0_data, &i2c0_state, &kw_drv_xi2c };
 
-/*  3  /soc/i2c@40003000/pmic@2d   (boards/ref_m3/board.dts:35)   "kw,placeholder-pmic" */
+/*  4  /soc/i2c@40003000/pmic@2d   (boards/ref_m3/board.dts:35)   "kw,placeholder-pmic" */
 static const struct xpmic_cfg pmic_cfg = {
     .bus = &kw_dev_i2c0,
     .addr = 0x2du,
@@ -72,7 +80,7 @@ static const struct xpmic_cfg pmic_cfg = {
 static struct kw_devstate pmic_state;
 const struct kw_device kw_dev_pmic = { NULL, &pmic_cfg, NULL, &pmic_state, &kw_drv_xpmic };
 
-/*  4  /soc/spi@40004000   (soc/kwref_arm/soc.dtsi:200)   "kw,placeholder-spi" */
+/*  5  /soc/spi@40004000   (soc/kwref_arm/soc.dtsi:200)   "kw,placeholder-spi" */
 static const struct xspi_cfg spi0_cfg = {
     .res = { .base = 0x40004000u, .clk = { &kw_dev_clkc, 4u } },
 };
@@ -80,7 +88,7 @@ static struct xspi_data spi0_data;
 static struct kw_devstate spi0_state;
 const struct kw_device kw_dev_spi0 = { &xspi_api, &spi0_cfg, &spi0_data, &spi0_state, &kw_drv_xspi };
 
-/*  5  /soc/spi@40004000/flash@0   (boards/ref_m3/board.dts:78)   "jedec,spi-nor" */
+/*  6  /soc/spi@40004000/flash@0   (boards/ref_m3/board.dts:78)   "jedec,spi-nor" */
 static const struct spi_nor_cfg nor0_cfg = {
     .bus = &kw_dev_spi0,
     .max_hz = 50000000u,
@@ -90,7 +98,7 @@ static struct spi_nor_data nor0_data;
 static struct kw_devstate nor0_state;
 const struct kw_device kw_dev_nor0 = { &spi_nor_api, &nor0_cfg, &nor0_data, &nor0_state, &kw_drv_spi_nor };
 
-/*  6  /soc/dma-controller@40007000   (soc/kwref_arm/soc.dtsi:233)   "arm,pl080" */
+/*  7  /soc/dma-controller@40007000   (soc/kwref_arm/soc.dtsi:233)   "arm,pl080" */
 static const struct pl080_cfg dma0_cfg = {
     .res = { .base = 0x40007000u, .clk = { &kw_dev_clkc, 7u } },
     .memcpy_burst = 1u,
@@ -101,7 +109,7 @@ static struct pl080_data dma0_data;
 static struct kw_devstate dma0_state;
 const struct kw_device kw_dev_dma0 = { &pl080_api, &dma0_cfg, &dma0_data, &dma0_state, &kw_drv_pl080 };
 
-/*  7  /soc/mmc@40005000   (soc/kwref_arm/soc.dtsi:211)   "snps,dw-mshc" */
+/*  8  /soc/mmc@40005000   (soc/kwref_arm/soc.dtsi:211)   "snps,dw-mshc" */
 static const struct dw_mshc_cfg emmc_dw_cfg = {
     .res = { .base = 0x40005000u, .clk = { &kw_dev_clkc, 5u } },
     .clk_ciu = { &kw_dev_clkc, 6u },
@@ -116,14 +124,6 @@ static const struct dw_mshc_cfg emmc_dw_cfg = {
 static struct dw_mshc_data emmc_dw_data;
 static struct kw_devstate emmc_dw_state;
 const struct kw_device kw_dev_emmc_dw = { &dw_mshc_api, &emmc_dw_cfg, &emmc_dw_data, &emmc_dw_state, &kw_drv_dw_mshc };
-
-/*  8  /soc/watchdog@40008000   (soc/kwref_arm/soc.dtsi:245)   "kw,placeholder-wdt" */
-static const struct xwdt_cfg wdt0_cfg = {
-    .res = { .base = 0x40008000u, .clk = { &kw_dev_clkc, 8u } },
-    .timeout_ms = 5000u,
-};
-static struct kw_devstate wdt0_state;
-const struct kw_device kw_dev_wdt0 = { &xwdt_api, &wdt0_cfg, NULL, &wdt0_state, &kw_drv_xwdt };
 
 /*  9  /soc/timer@4000a000   (soc/kwref_arm/soc.dtsi:262)   "kw,placeholder-timer" */
 static const struct xtimer_cfg timer0_cfg = {
@@ -144,44 +144,44 @@ struct kw_device kw_dev_spmi0 = { kw_api_none, &spmi0_cfg, spmi0_data, &spmi0_st
 const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES] = {
     &kw_dev_clkc,      /*  0 */
     &kw_dev_uart0,     /*  1  needs: clkc */
-    &kw_dev_i2c0,      /*  2  needs: clkc */
-    &kw_dev_pmic,      /*  3  needs: i2c0 */
-    &kw_dev_spi0,      /*  4  needs: clkc */
-    &kw_dev_nor0,      /*  5  needs: spi0 */
-    &kw_dev_dma0,      /*  6  needs: clkc */
-    &kw_dev_emmc_dw,   /*  7  needs: clkc, dma0 */
-    &kw_dev_wdt0,      /*  8  needs: clkc */
+    &kw_dev_wdt0,      /*  2  needs: clkc */
+    &kw_dev_i2c0,      /*  3  needs: clkc */
+    &kw_dev_pmic,      /*  4  needs: i2c0 */
+    &kw_dev_spi0,      /*  5  needs: clkc */
+    &kw_dev_nor0,      /*  6  needs: spi0 */
+    &kw_dev_dma0,      /*  7  needs: clkc */
+    &kw_dev_emmc_dw,   /*  8  needs: clkc, dma0 */
     &kw_dev_timer0,    /*  9  needs: clkc */
     &kw_dev_spmi0,     /* 10  needs: clkc */
 };
 const uint8_t kw_dev_class[KW_DT_NUM_DEVICES] = {
     KW_CLASS_CLOCK,      /*  0 clkc */
     KW_CLASS_SERIAL,     /*  1 uart0 */
-    KW_CLASS_I2C,        /*  2 i2c0 */
-    KW_CLASS_NONE,       /*  3 pmic */
-    KW_CLASS_SPI,        /*  4 spi0 */
-    KW_CLASS_FLASH,      /*  5 nor0 */
-    KW_CLASS_DMA,        /*  6 dma0 */
-    KW_CLASS_MMC,        /*  7 emmc_dw */
-    KW_CLASS_WATCHDOG,   /*  8 wdt0 */
+    KW_CLASS_WATCHDOG,   /*  2 wdt0 */
+    KW_CLASS_I2C,        /*  3 i2c0 */
+    KW_CLASS_NONE,       /*  4 pmic */
+    KW_CLASS_SPI,        /*  5 spi0 */
+    KW_CLASS_FLASH,      /*  6 nor0 */
+    KW_CLASS_DMA,        /*  7 dma0 */
+    KW_CLASS_MMC,        /*  8 emmc_dw */
     KW_CLASS_TIMER,      /*  9 timer0 */
     KW_CLASS_SPMI,       /* 10 spmi0 */
 };
 
-const uint8_t kw_dev_dep_end[KW_DT_NUM_DEVICES] = { 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11 };
+const uint8_t kw_dev_dep_end[KW_DT_NUM_DEVICES] = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11 };
 const uint8_t kw_dev_deps[KW_DT_NUM_DEPS] = {
     0,      /*  1 uart0 */
-    0,      /*  2 i2c0 */
-    2,      /*  3 pmic */
-    0,      /*  4 spi0 */
-    4,      /*  5 nor0 */
-    0,      /*  6 dma0 */
-    0, 6,   /*  7 emmc_dw */
-    0,      /*  8 wdt0 */
+    0,      /*  2 wdt0 */
+    0,      /*  3 i2c0 */
+    3,      /*  4 pmic */
+    0,      /*  5 spi0 */
+    5,      /*  6 nor0 */
+    0,      /*  7 dma0 */
+    0, 7,   /*  8 emmc_dw */
     0,      /*  9 timer0 */
     0,      /* 10 spmi0 */
 };
-const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES] = { KW_DEV_CF_ALWAYS_ON, 0, 0, 0, 0, 0, 0, 0, KW_DEV_CF_ALWAYS_ON, 0, 0 };
+const uint8_t kw_dev_cflags[KW_DT_NUM_DEVICES] = { KW_DEV_CF_ALWAYS_ON, 0, KW_DEV_CF_ALWAYS_ON, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS] = {
     NULL,              /*  0 */
@@ -196,7 +196,7 @@ const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS] = {
     &kw_dev_spmi0,     /*  9 */
     &kw_dev_timer0,    /* 10 */
 };
-const uint8_t kw_irq_prio[KW_DT_NUM_IRQS] = { 0, 2, 0, 2, 2, 1, 0, 1, 0, 2, 2 };
+const uint8_t kw_irq_prio[KW_DT_NUM_IRQS] = { 0, 2, 0, 2, 2, 2, 0, 2, 0, 2, 2 };
 
 const struct kw_devname kw_devnames[KW_DT_NUM_DEVNAMES] = {
     { "i2c0", &kw_dev_i2c0 },
@@ -211,7 +211,7 @@ const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES] = {
 };
 
 const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND] = {
-    { KW_DT_COMPAT_XSPMI, &kw_dev_spmi0, 3 },   /* "kw,placeholder-spmi", class spmi */
+    { KW_DT_COMPAT_XSPMI, &kw_dev_spmi0, 3, sizeof(spmi0_data) },   /* "kw,placeholder-spmi", class spmi */
 };
 
 const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE] = {

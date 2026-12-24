@@ -263,6 +263,15 @@ void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur)
     kw_prio_update(cur);                /* drop inherited priority */
 }
 
+int kw_mutex_idle(kw_mutex_t *m)
+{
+    uint32_t skey = kw_spin_lock(&m->lock);
+    int idle = m->owner == NULL && !kw_nwait(&m->nwait);    /* the last access of a waiter is that it counts itself out */
+
+    kw_spin_unlock(&m->lock, skey);
+    return idle;
+}
+
 /* ---- read-write lock --------------------------------------------------- */
 void kw_rwlock_init(kw_rwlock_t *l)
 {

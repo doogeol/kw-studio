@@ -29,15 +29,6 @@ void kw_drv_sleep(uint32_t us);
 typedef kw_mutex_t kw_drv_mutex_t;
 /* Creates the mutex: once, in probe(). Thread or boot. */
 static inline void kw_drv_mutex_init(kw_drv_mutex_t *m)   { kw_mutex_init(m); }
-/* The same for a mutex that threads take WITHOUT a reference on the device: the lock of a class core, in the part of the
- * device's data that every driver of the class has at the same place. Such a thread may still wait for it, or already own
- * it, when a loadable driver has been removed and the next one is probed. So it is created by the first probe() of the
- * device only, which finds the memory zeroed, and lives as long as the firmware. Thread or boot. */
-static inline void kw_drv_mutex_init_once(kw_drv_mutex_t *m)
-{
-    if (m->waitq.next == NULL)
-        kw_mutex_init(m);
-}
 /* Takes the mutex and waits for it as long as needed. KW_OK: the caller owns it. KW_EISR: it does NOT, because the mutex
  * is taken and the caller may not block (interrupts masked, spinlock held). The result must be used. Thread, or boot
  * where nobody else holds it. */
@@ -55,6 +46,32 @@ static inline uint32_t kw_drv_spin_lock(kw_drv_spin_t *l)            { return kw
 static inline void kw_drv_spin_unlock(kw_drv_spin_t *l, uint32_t k)  { kw_spin_unlock(l, k); }
 
 #if KW_CFG_DRIVER_MODEL
+#ifndef KW_MODULE_BUILD
+/* ---- the part of a class in the data of a device ---------------------------------------------------- */
+/* For the core of a class whose drivers keep a structure of the class at the start of their data (dev->data): called by the
+ * init function of the class in every probe(), before it touches that structure. bytes: its size. lock: the mutex in it that
+ * threads take for a call, or NULL; it is created here, not with kw_drv_mutex_init(). Thread or boot.
+ *
+ * Threads use this part WITHOUT a reference on the device: when a loadable driver is replaced, one may still own or wait for
+ * something in it, or be about to. So the part is kept from the first probe() on: it is not cleared with the rest of the
+ * data, and kw_driver_unregister() waits until nobody owns the lock or waits for it any more. Whoever takes the lock asks
+ * kw_dev_is_ready() before, because there is no lock before the first probe(), and again when it has it.
+ *
+ * Returns 1: the part is new and all zero; the caller creates the other kernel objects in it. 0: it exists since an earlier
+ * probe(); the caller leaves the kernel objects and spinlocks alone and sets everything else to its start value. */
+#if KW_CFG_DRIVER_MODULES
+int kw_drv_class_part(const struct kw_device *dev, uint32_t bytes, kw_drv_mutex_t *lock);
+#else
+static inline int kw_drv_class_part(const struct kw_device *dev, uint32_t bytes, kw_drv_mutex_t *lock)
+{
+    (void)dev; (void)bytes;
+    if (lock != NULL)
+        kw_mutex_init(lock);
+    return 1;                       /* the device of a built-in driver is probed once */
+}
+#endif
+#endif
+
 /* ---- waiting for the interrupt handler ------------------------------------------------------------ */
 /* State of one wait, in the data of the device: 8 bytes. Only the calls below touch it. */
 struct kw_drv_wait {

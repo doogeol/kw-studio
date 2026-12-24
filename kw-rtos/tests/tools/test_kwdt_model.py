@@ -188,6 +188,7 @@ BOARD_ERRORS = [
     ('partition label that is no name', ('', '', SPI % A.replace('"a"', '"a*/"')), {}),
     ('partitions below something that is no storage device', ('', '', 'x { compatible = "simple-bus"; partitions { compatible = "fixed-partitions"; }; };'), {}),
     ('partition node with another name', ('', '', (SPI % A).replace('partitions {', 'parts {')), {}),
+    ('partitions on a device with a loadable driver', ('', '', SPI % A), {'modules': ['spi_nor']}),
     # ---- entries, numbers and addresses that are missing or do not fit ----
     ('compatible in upper case', ('', '', WDT.replace('kw,placeholder-wdt', 'ACME,wdt') % ''), {}),
     ("'clocks' missing", ('', '', WDT % ''), {}),
@@ -465,6 +466,20 @@ class Boards(unittest.TestCase):
         self.assertEqual([(d.ident, d.early) for d in gen.devices],
                          [('clkc', True), ('uart0', True), ('i2c0', False), ('p_2d', False)])
 
+    def test_watchdog_is_early(self):
+        """With what it needs, wherever it stands: a loader may have armed it. Not one that waits for its driver."""
+        text = HEAD + BOARD % ('', '', I2C % '' + 'dog: ' + WDT % 'clocks = <&clkc 8>;')
+
+        def early(more='', **kw):
+            gen = Generator(parse_text(text + more, 't.dts'), BINDINGS, CLASSES, **kw).run()
+            n = re.search(r'#define KW_DT_NUM_EARLY_DEVICES (\d+)', emit(gen, 't.dts')['devicetree_generated.h'])[1]
+            self.assertEqual(int(n), len([d for d in gen.devices if d.early]))
+            return [d.ident for d in gen.devices][:int(n)]
+        self.assertEqual(early(), ['clkc', 'dog'])
+        self.assertEqual(early(modules=['xwdt']), [])
+        self.assertEqual(early('\n&dog { status = "disabled"; };'), [])                 # a derived board without it
+        self.assertEqual(early('\n/ { chosen { stdout-path = &uart0; }; };'), ['clkc', 'uart0', 'dog'])
+
     def test_always_on_covers_the_providers(self):
         gen, outs = generate(('', '', WDT % 'clocks = <&clkc 8>; kw,always-on;' + I2C % ''))
         self.assertEqual([d.ident for d in gen.devices if d.awake], ['clkc', 'w_40008000'])
@@ -480,10 +495,26 @@ class Boards(unittest.TestCase):
             'KW_DT_PLACEHOLDER': '1',
             'KW_DT_CODE_RAM_BASE': '0x10000000', 'KW_DT_CODE_RAM_SIZE': '0x00020000', 'KW_DT_LOADER_RAM_SIZE': '0x00004000',
             'KW_DT_NUM_CPUS': '1', 'KW_DT_IRQ_LINES': '32', 'KW_DT_NUM_IRQS': '2', 'KW_DT_NUM_HW_IRQS': '0', 'KW_DT_IRQ_PRIO_BITS': '3', 'KW_DT_IRQ_PRIO_LEVELS': '8', 'KW_DT_IRQ_PRIO_MIN': '2',
+            'KW_DT_IRQ_DEV_LEVELS': '1',
             'KW_DT_IPI_REG_BASE': '0x4000b000', 'KW_DT_IPI_REG_SIZE': '0x00001000', 'KW_DT_IPI_IRQ': '31', 'KW_DT_IPI_IRQ_PRIO': '7'})
         gen = Generator(parse_files([]), BINDINGS, CLASSES).run()
         f = emit(gen, 'no board file')['devicetree_facts.h']
-        self.assertEqual(re.findall(r'#define (KW_DT_\w+) +(\S+)', f), [('KW_DT_NUM_IRQS', '0'), ('KW_DT_NUM_HW_IRQS', '0')])
+        self.assertEqual(re.findall(r'#define (KW_DT_\w+) +(\S+)', f), [('KW_DT_NUM_IRQS', '0'), ('KW_DT_NUM_HW_IRQS', '0'), ('KW_DT_IRQ_DEV_LEVELS', '0')])
+
+    def test_priority_levels_of_the_devices(self):
+        """How many handlers of device lines can stand on the handler stack at once: not the IPI, not the system timer."""
+        def levels(*parts, chosen='', uart=''):
+            facts = generate((chosen, uart, ' '.join(parts) + IPI % 'interrupts = <31 7>;'))[1]['devicetree_facts.h']
+            return re.findall(r'#define KW_DT_IRQ_DEV_LEVELS +(\d+)', facts)
+        self.assertEqual(levels(), ['1'])
+        self.assertEqual(levels(I2C % ''), ['1'])
+        self.assertEqual(levels(I2C % '', DMA % ''), ['2'])
+        timer = (TIMER % 'kw,always-on;').replace('<9 2>', '<9 3>')
+        self.assertEqual(levels(timer), ['2'])
+        self.assertEqual(levels(timer, chosen='chosen { kw,system-timer = &t; };'), ['1'])
+        self.assertEqual(levels(GPIO), ['1'])
+        self.assertEqual(levels(GPIO.replace('<12 2>', '<12 4>')), ['2'])                       # hardware without a driver
+        self.assertEqual(levels(uart='status = "disabled";'), ['0'])                            # no line
 
     def test_partition_numbers(self):
         """kw,index is the number in every image, release and derived board, wherever the partition moves."""
@@ -562,7 +593,11 @@ class Boards(unittest.TestCase):
         table = c[c.index('const struct kw_device *const kw_irq_devs[KW_DT_NUM_IRQS] = {'):]
         lines = [x.strip() for x in table[table.index('\n'):table.index('};')].replace('/*', ' /*').split('\n') if x.strip()]
         self.assertEqual([x.split(',')[0] for x in lines], ['NULL', '&kw_dev_uart0', 'NULL', 'NULL', 'NULL', '&kw_dev_g', 'NULL', 'NULL', 'NULL', '&kw_dev_sp'])
-        self.assertRegex(c, r'{ KW_DT_COMPAT_XSPMI, &kw_dev_sp, 3 },')
+        self.assertRegex(c, r'{ KW_DT_COMPAT_XSPMI, &kw_dev_sp, 3, sizeof\(sp_data\) },')
+        # a driver without data, of class none
+        c = generate(('', '', tab), modules=['tst_table'])[1]['devicetree_generated.c']
+        self.assertRegex(c, r'\nstruct kw_device kw_dev_tab = { kw_api_none, &tab_cfg, NULL, &tab_state, NULL };')
+        self.assertRegex(c, r'{ KW_DT_COMPAT_TST_TABLE, &kw_dev_tab, 0, 0 },')
 
     def test_two_drivers_of_one_class(self):
         """Each device carries the table of its own driver; the class appears once."""

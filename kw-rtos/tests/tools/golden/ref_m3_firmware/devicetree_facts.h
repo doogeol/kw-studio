@@ -17,7 +17,8 @@
 #define KW_DT_NUM_HW_IRQS     0            /* lines of hardware without a driver, the IPI apart */
 #define KW_DT_IRQ_PRIO_BITS   3            /* /soc/interrupt-controller@e000e100 */
 #define KW_DT_IRQ_PRIO_LEVELS 8            /* priorities 0 (most urgent) .. 7 */
-#define KW_DT_IRQ_PRIO_MIN    1            /* most urgent priority of a line of this image */
+#define KW_DT_IRQ_PRIO_MIN    2            /* most urgent priority of a line of this image */
+#define KW_DT_IRQ_DEV_LEVELS  1            /* different priorities of device lines, without the IPI and the system timer */
 
 /* Hardware without a driver ("driver": null): for architecture, SoC and board code. */
 #define KW_DT_IPI_REG_BASE 0x4000b000   /* /soc/ipi@4000b000 */

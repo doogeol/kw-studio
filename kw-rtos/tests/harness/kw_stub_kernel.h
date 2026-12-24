@@ -3,7 +3,8 @@
  *
  * It defines, with the prototypes and types of kw/kw.h, exactly the kernel calls that drivers and the driver core may use:
  * kw_irq_lock, kw_irq_unlock, kw_spin_lock, kw_spin_unlock, kw_is_in_isr, kw_cores_online, kw_core_id, kw_thread_self,
- * kw_tick_get, kw_thread_sleep, kw_mutex_init, kw_mutex_lock, kw_mutex_unlock, kw_thread_notify, kw_thread_notify_wait.
+ * kw_tick_get, kw_thread_sleep, kw_mutex_init, kw_mutex_lock, kw_mutex_unlock, kw_mutex_idle, kw_thread_notify,
+ * kw_thread_notify_wait.
  * A driver that needs another one does not link. With KW_CFG_MODULES also the one call of the module loader that the driver
  * core makes, kw_mod_base().
  *

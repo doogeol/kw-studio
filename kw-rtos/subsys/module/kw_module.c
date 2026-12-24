@@ -490,7 +490,7 @@ int kw_mod_unload(const char *name)
     if (was == ST_LIVE) {               /* on the way out of STUCK exit() has been called before */
 #if KW_CFG_DRIVER_MODEL
         if (kw_driver_unregister_range(m, (const uint8_t *)m + m->size) != KW_OK) {
-            set_state(m, ST_LIVE);      /* a device is in use, and nothing has changed: exit() could not refuse */
+            set_state(m, ST_LIVE);      /* a device or the lock of its class is in use: exit() could not refuse */
             return KW_EBUSY;
         }
 #endif

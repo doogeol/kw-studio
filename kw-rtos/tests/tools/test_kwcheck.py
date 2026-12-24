@@ -173,10 +173,10 @@ class Check(ToolTest):
             self.write('r/tests/removed-names.txt', f.read())
         gone = ['kw_' + n for n in ('ofile', 'dev_open', 'dev_close', 'dev_read', 'dev_write', 'dev_ioctl', 'drv_init_ok', 'drv_open_ok', 'drv_read_nosup',
                                     'ioc_geometry', 'dev_class_ops', 'serial_fopen', 'mmc_fioctl', 'irq_dev', 'digest_ioc_x', 'watchdog_abi',
-                                    'storage_ops', 'flash_storage_ops', 'px_get')]
+                                    'storage_ops', 'flash_storage_ops', 'px_get', 'dev_abi', 'serial_start', 'serial_stop')]
         gone += ['KW_' + n for n in ('IOC', 'IOC_READ', 'IOC_GEOMETRY', 'IO', 'IOR', 'IOW', 'IOWR', 'UART_IOC_FLUSH', 'CLASS_OPS', 'CFG_SERIAL_FILE',
-                                     'IRQ_NO_DEVICE', 'O_NONBLOCK')] + ['class' + '_ops', 'tx' + '_hold', 'EXPORTS' + '_IF']
-        kept = ['kw_dev_get', 'kw_dev_put', 'kw_irq_devs', 'kw_dev_abi', 'kw_fs_open', 'KW_EIO', 'KW_API', 'kw_dev_class', 'kw_storage_class', 'kw_dev_error']
+                                     'IRQ_NO_DEVICE', 'O_NONBLOCK', 'MODULE_NEEDS')] + ['class' + '_ops', 'tx' + '_hold', 'EXPORTS' + '_IF']
+        kept = ['kw_dev_get', 'kw_dev_put', 'kw_irq_devs', 'kw_serial_port_stop', 'kw_fs_open', 'KW_EIO', 'KW_API', 'kw_dev_class', 'kw_storage_class', 'kw_dev_error']
         self.write('r/kernel/a.c', '\n'.join(gone + kept) + '\n')
         r = self.removed('--rule', 'removed-names')
         self.expect(r, 1)

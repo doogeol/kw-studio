@@ -209,19 +209,39 @@ int user2(const struct kw_device *dev, uint32_t n) { return kw_x_go(dev, n) + kw
         self.assertEqual(self.undefined(self.accepted('cortex-m0', self.CLASS, '-DKW_CFG_DRIVER_DEBUG=1')), {'kw_dev_api'})
 
     def test_a_module_calls_the_real_function(self):
-        """The view of a module has the prototype only: it reads no table, and it needs the token of kw/device.h. One line makes
-        the function in the firmware."""
+        """The view of a module has the prototype only: it reads no table. One line makes the function in the firmware."""
         real = self.CLASS + 'extern inline __typeof__(kw_x_go) kw_x_go;\n'
         for kind in ('cortex-m0', 'cortex-m3'):
             for debug in ('0', '1'):
                 obj = self.accepted(kind, self.CLASS, '-DKW_MODULE_BUILD', f'-DKW_CFG_DRIVER_DEBUG={debug}')
-                self.assertEqual(self.undefined(obj), {'kw_x_go', 'kw_dev_abi'})
+                self.assertEqual(self.undefined(obj), {'kw_x_go'})
                 self.assertFalse([i for i in self.functions(obj)['user'] if re.match(r'ldr\S* r\d+, \[r[0-3]', i)])
             code = self.functions(self.accepted(kind, real))
             self.assertEqual(sorted(code), ['kw_x_go', 'user', 'user2'])
             self.assertIn('ldr', code['kw_x_go'][0] + code['kw_x_go'][1])
         self.accepted('host', real)
         self.accepted('rv32imc', real)
+
+    def test_a_module_and_the_state_of_a_device(self):
+        """In a module the state is asked for by real functions and a reference names the module: no layout is compiled in.
+        Built-in code reads the state in place."""
+        text = '''#include <kw/device.h>
+int f(const struct kw_device *dev);
+int f(const struct kw_device *dev) { return kw_dev_is_ready(dev) + (int)kw_dev_state(dev) + kw_dev_error(dev); }
+int g(const struct kw_device *dev);
+int g(const struct kw_device *dev) { return kw_dev_get(dev); }
+void h(const struct kw_device *dev);
+void h(const struct kw_device *dev) { kw_dev_put(dev); }
+'''
+        state = {'kw_dev_is_ready', 'kw_dev_state', 'kw_dev_error'}
+        for kind in ARM:
+            with self.subTest(kind=kind):
+                obj = self.accepted(kind, text, '-DKW_MODULE_BUILD', '-DKW_CFG_MODULES=1')
+                self.assertEqual(self.undefined(obj), {*state, 'kw_dev_get_from', 'kw_dev_put_from', '__kwm_self'})
+                self.assertFalse([i for i in self.functions(obj)['f'] if re.match(r'ldr\S* r\d+, \[r[0-7]', i)])
+                self.assertEqual(self.undefined(self.accepted(kind, text)), {'kw_dev_get', 'kw_dev_put'})
+        self.accepted('host', text, '-DKW_MODULE_BUILD', '-DKW_CFG_MODULES=1')
+        self.accepted('rv32imc', text, '-DKW_MODULE_BUILD', '-DKW_CFG_MODULES=1')
 
     def test_without_the_model(self):
         """Delays, sleeps, locks and registers are left; devices and waits are not."""

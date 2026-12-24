@@ -38,7 +38,9 @@ reset_handler:
     str r0, [r1]
     b .
 
-@ Code outside of the image, in the data RAM, as that of a loaded module. It calls through a literal and BLX.
+@ Code outside of the image, in the data RAM, as that of a loaded module: it calls through literals and names itself with its
+@ start. Both functions end in the call, as GCC writes them on ARMv7-M: the return address is that of the caller, which is
+@ firmware.
     .section .data.module, "awx"        @ x: else the assembler takes the two functions for data
     .balign 4
     .global module_start, module_end
@@ -46,17 +48,15 @@ module_start:
     .thumb_func
     .global module_get
 module_get:                         @ int module_get(const struct kw_device *dev)
-    push {r4, lr}
-    ldr r3, =kw_dev_get
-    blx r3
-    pop {r4, pc}
+    ldr r1, =module_start
+    ldr r3, =kw_dev_get_from
+    bx r3
     .thumb_func
     .global module_put
 module_put:                         @ void module_put(const struct kw_device *dev)
-    push {r4, lr}
-    ldr r3, =kw_dev_put
-    blx r3
-    pop {r4, pc}
+    ldr r1, =module_start
+    ldr r3, =kw_dev_put_from
+    bx r3
     .ltorg
 module_end:
 

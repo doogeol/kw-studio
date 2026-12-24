@@ -5,6 +5,7 @@ SECTIONS
     . = 0;
     .text :
     {
+        __kwm_self = .;                             /* image word 0: how the module names itself to the firmware (kw/device.h) */
         *(.text .text.*)
         *(.glue_7) *(.glue_7t) *(.vfp11_veneer) *(.v4_bx)
         *(.kwm.imp)                                 /* generated: veneers and import slots */

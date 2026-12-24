@@ -94,6 +94,7 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
     return KW_OK;
 }
 int kw_mutex_unlock(kw_mutex_t *m) { misuse += m->nest == 0u; m->nest--; return KW_OK; }
+int kw_mutex_idle(kw_mutex_t *m) { return m->nest == 0u; }
 int kw_thread_notify(kw_thread_t *t, uint32_t bits)
 {
     misuse += t != &the_thread;
@@ -145,10 +146,14 @@ int path_direct(const struct kw_device *dev);
 int path_class_call(const struct kw_device *dev);
 int path_get(const struct kw_device *dev);
 void path_put(const struct kw_device *dev);
+int path_module_get(const struct kw_device *dev);
+void path_module_put(const struct kw_device *dev);
 PATH int path_direct(const struct kw_device *dev) { return nothing(dev, 0, 0); }        /* the driver without its table */
 PATH int path_class_call(const struct kw_device *dev) { return kw_test_run(dev, 0, 0); }
 PATH int path_get(const struct kw_device *dev) { return kw_dev_get(dev); }
 PATH void path_put(const struct kw_device *dev) { kw_dev_put(dev); }
+PATH int path_module_get(const struct kw_device *dev) { return module_get(dev); }
+PATH void path_module_put(const struct kw_device *dev) { module_put(dev); }
 
 /* ---- test ------------------------------------------------------------------------------------------------ */
 static KW_DMA_BUF(buf, 64);
@@ -217,7 +222,8 @@ static int bus_master(int by_irq)
     return 0;
 }
 
-/* References: this image is the firmware, module_get() and module_put() are code outside of it. */
+/* References: this image is the firmware, module_get() and module_put() are code outside of it, which end in a jump to the
+ * driver core: it is told who takes the reference and does not look at the return address. */
 static int references(void)
 {
     uint32_t i;
@@ -290,6 +296,9 @@ int test_main(void)
     MUST(path_direct(&nothing_dev) == KW_OK && path_class_call(&nothing_dev) == KW_OK && path_get(&nothing_dev) == KW_OK);
     path_put(&nothing_dev);
     MUST(nothing_state.refs == 0);
+    MUST(path_module_get(&nothing_dev) == KW_OK && nothing_state.refs == 1);
+    path_module_put(&nothing_dev);
+    MUST(nothing_state.refs == 0 && kw_dev_purge((uintptr_t)module_start, (uintptr_t)module_end) == 0u);
 
     /* an interrupt that nobody handles: counted, its line off */
     MUST(kw_arch_irq_enable(FREE_LINE, 3) == KW_OK);

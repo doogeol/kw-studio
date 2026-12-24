@@ -108,6 +108,52 @@ static void test_mutex(void)
     CHECK(mtx.owner == NULL);
 }
 
+/* kw_mutex_idle(): what the driver core asks before a loadable driver goes. */
+static int idle_seen;
+
+static void idle_waiter(void *arg)
+{
+    int r = kw_mutex_lock(&mtx, (uint32_t)(uintptr_t)arg);
+
+    if (r == KW_OK) {
+        idle_seen = kw_mutex_idle(&mtx);
+        kw_mutex_unlock(&mtx);
+    }
+    kw_sem_give(&done);
+}
+
+static void test_mutex_idle(void)
+{
+    kw_thread_t *t;
+
+    kw_mutex_init(&mtx);
+    CHECK(kw_mutex_idle(&mtx) == 1);
+    CHECK(kw_mutex_lock(&mtx, KW_FOREVER) == KW_OK && kw_mutex_lock(&mtx, KW_FOREVER) == KW_OK && kw_mutex_idle(&mtx) == 0);
+    CHECK(kw_mutex_unlock(&mtx) == KW_OK && kw_mutex_idle(&mtx) == 0);
+    CHECK(kw_mutex_unlock(&mtx) == KW_OK && kw_mutex_idle(&mtx) == 1);
+    /* a thread waits, then the mutex is handed to it and it does not run yet, because it is less urgent than this one */
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_CORE(0)) == KW_OK);
+    idle_seen = -1;
+    CHECK(kw_mutex_lock(&mtx, KW_FOREVER) == KW_OK);
+    t = spawn("idle", idle_waiter, (void *)(uintptr_t)KW_FOREVER, 14, KW_CORE(0));
+    while (kw_thread_state(t) != KW_THREAD_BLOCKED)
+        kw_thread_sleep(1);
+    CHECK(kw_mutex_idle(&mtx) == 0);
+    CHECK(kw_mutex_unlock(&mtx) == KW_OK && kw_mutex_idle(&mtx) == 0 && idle_seen == -1);
+    wait_done(1);
+    CHECK(idle_seen == 0 && kw_mutex_idle(&mtx) == 1);
+    /* the time of a waiting thread is up, and it has not run since: nobody owns the mutex, but the thread is still inside */
+    CHECK(kw_mutex_lock(&mtx, KW_FOREVER) == KW_OK);
+    t = spawn("idle", idle_waiter, (void *)(uintptr_t)3u, 14, KW_CORE(0));
+    while (kw_thread_state(t) != KW_THREAD_BLOCKED)
+        kw_thread_sleep(1);
+    while (kw_thread_state(t) == KW_THREAD_BLOCKED) { }
+    CHECK(kw_mutex_unlock(&mtx) == KW_OK && mtx.owner == NULL && kw_mutex_idle(&mtx) == 0);
+    wait_done(1);
+    CHECK(kw_thread_join(t, KW_FOREVER) == KW_OK && kw_mutex_idle(&mtx) == 1);
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
+}
+
 /* ---- 4. message queue: blocking producers / consumers ------------------ */
 static kw_msgq_t mq;
 static uint32_t mq_buf[4];
@@ -1029,6 +1075,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_isr_wakeup)
     KW_TEST(test_parallel)
     KW_TEST(test_mutex)
+    KW_TEST(test_mutex_idle)
     KW_TEST(test_msgq)
     KW_TEST(test_evt)
     KW_TEST(test_priority)

@@ -32,7 +32,10 @@ CPU = '-mcpu=cortex-m0 -mthumb -Os -ffreestanding -ffunction-sections -fdata-sec
 CONSOLE, TIME, REQUEST_LINE = 0x40000000, 0x40002000, 12        # as in drv/core_m0.c
 MAX_STEPS = 5_000_000                                           # the program needs about 150,000
 # Most cycles of a path, compiled by GCC 13.3 (another compiler: printed, not tested): what was measured, + 2 %.
-LIMITS = {'class call above a direct call': 3, 'dispatch, entry to the handler of the driver': 21, 'kw_dev_get()': 135, 'kw_dev_put()': 132}
+LIMITS = {'class call above a direct call': 3, 'dispatch, entry to the handler of the driver': 21, 'kw_dev_get()': 93, 'kw_dev_put()': 87,
+          'kw_dev_get() of a module': 322, 'kw_dev_put() of a module': 175}
+
+PATHS = ('path_direct', 'path_class_call', 'path_get', 'path_put', 'path_module_get', 'path_module_put')     # in drv/core_m0.c
 
 
 def path(*parts):
@@ -69,8 +72,7 @@ def build(out, host_cc):
                                               '-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1',
                                               '-include', 'kw/kw_config.h', *('-I' + d for d in dirs)]
         dt_run.must([ARM_CC, *CPU, *c, '-c', source, '-o', objects[-1]])
-    image = '-Wl,--defsym=__kw_image_start=0,--defsym=__kw_image_end=__data_load'         # kw/linker.h: what is firmware
-    dt_run.must([ARM_CC, *CPU, '-Wl,-T,' + path('tests', 'emu', 'crt', 'link.ld'), '-Wl,--gc-sections', image, *objects,
+    dt_run.must([ARM_CC, *CPU, '-Wl,-T,' + path('tests', 'emu', 'crt', 'link.ld'), '-Wl,--gc-sections', *objects,
                  '-lgcc', '-o', elf])
     return elf, library, facts
 
@@ -99,8 +101,7 @@ def run(elf, library, facts, wrong_wire=0, trace=None):
 def paths(elf, library, facts):
     """Cycles of the paths of core_m0.c: {name: cycles}."""
     symbols = Elf(elf)
-    address = {name: symbols.symbol(name) & ~1 for name in ('path_direct', 'path_class_call', 'path_get', 'path_put',
-                                                            'kw_irq_dispatch', 'regtest_isr')}
+    address = {name: symbols.symbol(name) & ~1 for name in (*PATHS, 'kw_irq_dispatch', 'regtest_isr')}
     names = {a: n for n, a in address.items()}
     begin, whole, dispatch, back = {}, {}, [], {}
 
@@ -109,17 +110,18 @@ def paths(elf, library, facts):
             done = back.pop(pc)
             whole[done] = core.cycles - begin[done]
         name = names.get(pc)
-        if name in ('path_direct', 'path_class_call', 'path_get', 'path_put'):
+        if name in PATHS:
             begin[name], back[core.lr & ~1] = core.cycles, name
         elif name == 'kw_irq_dispatch':
             begin[name] = core.cycles
         elif name == 'regtest_isr' and (symbols.symbol_at(core.lr) or ' ')[0] == 'kw_irq_dispatch':     # not a poll
             dispatch.append(core.cycles - begin['kw_irq_dispatch'])
-    if run(elf, library, facts, trace=trace) != ('exit', 0, []) or len(whole) != 4 or not dispatch or len(set(dispatch)) != 1:
+    if run(elf, library, facts, trace=trace) != ('exit', 0, []) or len(whole) != len(PATHS) or not dispatch or len(set(dispatch)) != 1:
         return None
     return {'class call above a direct call': whole['path_class_call'] - whole['path_direct'],
             'dispatch, entry to the handler of the driver': dispatch[0],
-            'kw_dev_get()': whole['path_get'], 'kw_dev_put()': whole['path_put']}
+            'kw_dev_get()': whole['path_get'], 'kw_dev_put()': whole['path_put'],
+            'kw_dev_get() of a module': whole['path_module_get'], 'kw_dev_put() of a module': whole['path_module_put']}
 
 
 def main():

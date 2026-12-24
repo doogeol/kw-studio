@@ -139,7 +139,7 @@ class Derived(unittest.TestCase):
         facts, found, c = self.make('out', board, [self.path('acme/soc/acme1'), 'kwref_arm'], more=far, bindings=bindings)
         self.assertEqual(facts['KW_DT_NUM_IRQS'], '21')
         device = next(d for d in found['devices'] if d['name'] == 'com0')
-        self.assertEqual((device['driver'], device['early'], device['index'], found['chosen']), ('acme_uart', True, 1, {'console': 'com0'}))
+        self.assertEqual((device['driver'], device['early'], device['index'], found['chosen']), ('acme_uart', True, 2, {'console': 'com0'}))     # behind clkc and the watchdog
         self.assertIn('    .version = 2u,', c)
         self.assertIn('    .fifo = 64u,', c)
         # two drivers of one class: every port carries the table of its own

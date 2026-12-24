@@ -23,10 +23,11 @@ int  kw_core_has_lines(const struct kw_device *dev);
 
 #if KW_CFG_MODULES
 /* For the functions of class "timer" that modules call to set an alarm: the
- * module that contains the address `caller` (a return address) must hold a
- * reference on the device, which is marked: kw_dev_cb_purge() then cancels the
- * alarm of the device when the module goes. KW_OK, or KW_ENOENT: the module
- * holds none. Any context. */
+ * module that contains the address `caller`, any address inside it (the
+ * callback of the alarm), must hold a reference on the device, which is
+ * marked: kw_dev_cb_purge() then cancels the alarm of the device when the
+ * module goes. KW_OK, or KW_ENOENT: the module holds none, or `caller` lies
+ * in no module. Any context. */
 int kw_dev_hold_mark(const struct kw_device *dev, const void *caller);
 
 /* The module loader: address of the block of the module that contains `addr`,

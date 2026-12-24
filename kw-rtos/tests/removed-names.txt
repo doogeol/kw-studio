@@ -15,7 +15,9 @@ kw_drv_\w+_(ok|nosup)	nothing: struct kw_driver has no callback that needs a def
 class_ops|KW_CLASS_OPS|kw_dev_class_ops	the member api of struct kw_device and struct kw_driver, KW_API()
 kw_[a-z0-9]+_f(open|close|read|write|ioctl)	a class has no file functions
 KW_CFG_\w+_FILE	nothing: a class has no file functions
-kw_(clock|timer|serial|i2c|spi|spmi|dma|mmc|flash|block|watchdog|hwlock)_abi	kw_dev_abi, the one token of kw/device.h
+kw_(dev|clock|timer|serial|i2c|spi|spmi|dma|mmc|flash|block|watchdog|hwlock)_abi|KW_MODULE_NEEDS	nothing: no layout of the firmware is compiled into a module
+kw_serial_start|kw_serial_stop	the port runs from probe() to remove()
+kw_drv_mutex_init_once	kw_drv_class_part()
 kw_irq_dev|KW_IRQ_NO_DEVICE	kw_irq_devs[]: the device of a line, or NULL
 
 # ---- layers that other parts lose

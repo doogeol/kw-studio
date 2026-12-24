@@ -88,6 +88,10 @@ def emit(gen, src_name, src_dir='.'):
             rows.append(('KW_DT_IRQ_PRIO_LEVELS', '%d' % gen.levels, 'priorities 0 (most urgent) .. %d' % (gen.levels - 1)))
         rows.append(('KW_DT_IRQ_PRIO_MIN', '%d' % min(list(irq_prio.values()) + [p for _, p in hw_lines] or [255]),
                      'most urgent priority of a line of this image'))
+    timer = dict(gen.chosen_info['dev']).get('SYSTEM_TIMER')
+    levels = {gen.prio(prio) for d in devs if d is not timer for _, prio in d.irqs} | {p for _, p in hw_lines}
+    rows.append(('KW_DT_IRQ_DEV_LEVELS', '%d' % len(levels),
+                 'different priorities of device lines, without the IPI and the system timer'))
     f += _defs(rows) + ['']
     rows = []
     for node, specs in gen.hw_irqs:
@@ -293,9 +297,9 @@ def emit(gen, src_name, src_dir='.'):
     if waiting:
         c.append('const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND] = {')
         for d in waiting:
-            c.append('    { KW_DT_COMPAT_%s, &%s, %d },   /* "%s", class %s */'
-                     % (d.binding['driver'].upper(), d.sym,
-                        gen.classes[d.binding['class']]['mandatory-ops'], d.binding['compatible'][0],
+            c.append('    { KW_DT_COMPAT_%s, &%s, %d, %s },   /* "%s", class %s */'
+                     % (d.binding['driver'].upper(), d.sym, gen.classes[d.binding['class']]['mandatory-ops'],
+                        'sizeof(%s_data)' % d.ident if d.binding['data-words'] else '0', d.binding['compatible'][0],
                         d.binding['class']))
         c += ['};', '']
     if gen.partitions:

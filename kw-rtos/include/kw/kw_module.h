@@ -116,14 +116,6 @@ typedef struct kw_mod_info {
 #define KW_IMPORT_ADDR(fn)          (&(fn))
 #endif
 
-/* KW_MODULE_NEEDS(sym); at file scope: the module loads only into firmware that exports `sym`, a variable of type
- * const uint8_t, with the key it had when the module was built. For a header whose inline functions compile the layout
- * of a structure into the module: the export line of `sym` names the structure with uses=. 4 bytes of the module per
- * source file that includes the header. */
-#define KW_MODULE_NEEDS(sym) \
-    extern const uint8_t sym; \
-    static const uint8_t *const kwm_needs_##sym __attribute__((used)) = &(sym)
-
 /* ---- loader and registry --------------------------------------------------------------------------- */
 /* kw_mod_status_t.state.
  *   LIVE     loaded; a program runs
@@ -210,7 +202,8 @@ int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[]);
  * commands, threads, device references, open files. Then the block is freed.
  *   KW_EINVAL    no such module, or the caller is a thread of it
  *   KW_EBUSY     it is pinned, or being loaded or unloaded, or a driver without exit(), or one of its devices is in use.
- *                Nothing has changed
+ *                Nothing has changed. Or a thread has the lock of the class of a device longer than
+ *                KW_CFG_MOD_KILL_WAIT_MS: the module stays, its devices have stopped (kw_driver_unregister()); call again
  *   KW_ETIMEOUT  a thread or work handler of it did not end within KW_CFG_MOD_KILL_WAIT_MS, for example because the thread
  *                holds a mutex. The module is STUCK: call again later
  * Thread context. */

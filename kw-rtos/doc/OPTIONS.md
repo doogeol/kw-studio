@@ -28,7 +28,7 @@
 | `KW_CFG_SYNCLOCK_STUB` | bool | 0 or 1 | 0 | 1 allows building a SoC whose hardware lock access is a placeholder. |
 | `KW_CFG_SIM_SYNCLOCK_STYLE` | int | 1..2 | 1 | Host model of the lock cell. 1: a read claims it. 2: write the own id, read it back. |
 | `KW_CFG_SMP_START_POLLS` | int | 1000..100000000 | 1000000 | How often core 0 looks for the answer of a core before it goes on without it. |
-| `KW_CFG_IRQ_CORE` | int | 0..31 | 0 | The core that takes all device interrupts. If it does not answer at start, kw_arch_start_secondaries() ends in kw_fatal_hook(5). |
+| `KW_CFG_IRQ_CORE` | int | 0..31 | 0 | The core that takes all device interrupts. If it does not answer at start, kw_arch_start_secondaries() ends in kw_fatal_hook(5). Must be 0 on a board with a device that is probed before the scheduler starts: console, system timer, watchdog. |
 | `KW_CFG_VECTOR_MODE` | enum | KW_VECTOR_VTOR, KW_VECTOR_RELAY, KW_VECTOR_REMAP | KW_VECTOR_RELAY or KW_VECTOR_VTOR (depends on other options) | How an Arm image installs its vector table: VTOR register, word in the boot share block that the ROM forwards through, or SoC remap. Cortex-M0+ with VTOR: set VTOR. |
 | `KW_CFG_ARM_SYSTICK` | bool | 0 or 1 | 1 | 1: SysTick is the tick of every core. 0: a SoC timer calls kw_tick_isr() on every core. |
 | `KW_CFG_FPU` | bool | 0 or 1 | 1 or 0 (depends on other options) | 1: the firmware switches the FPU on and FPU registers are part of the thread context. Default: 1 when the CPU kind has an FPU. 0 on such a kind is legal: the FPU stays off, an FP instruction faults, and the build refuses an image that holds one. 1 on a kind without FPU is refused. |

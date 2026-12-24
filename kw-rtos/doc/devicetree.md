@@ -406,6 +406,8 @@ uart0: serial@40001000 {
 
 `interrupts`를 받는 컨트롤러는 `interrupt-parent`, 없으면 가장 가까운 부모의 것이다. 그것은 **CPU의 인터럽트 컨트롤러**여야 한다. GPIO 블록이나 PMIC를 거치는 인터럽트는 지원하지 않는다. `interrupts-extended`도 받지 않는다.
 
+**장치의 선에는 모두 같은 우선순위를 준다.** 우선순위가 다른 선은 처리기 위에 또 처리기를 쌓는다. Arm에서는 단계가 하나 늘 때마다 핸들러 스택이 216바이트(FPU가 있으면 288바이트) 더 필요하고, `KW_CFG_HANDLER_STACK_SIZE`가 모자라면 컴파일이 멈춘다. 512바이트(`kw,system-timer`가 있으면 640바이트)로 한 단계가 된다. 두 단계가 정말 필요한 보드는 이 옵션을 키운다.
+
 우선순위의 수는 칩의 사실이고 컨트롤러 노드에 적는다.
 
 | 컨트롤러의 `compatible` | 우선순위의 수 | 적을 속성 |
@@ -485,6 +487,8 @@ nor0: flash@0 {
 
 eMMC는 `card@0`(`compatible = "mmc-card"`) 안에 쓴다. 노드 이름이 하드웨어 영역을 고른다: `partitions`는 사용자 영역, `partitions-boot1`과 `partitions-boot2`는 부트 영역이다. 4 GiB가 넘는 영역은 두 셀을 쓴다 (`boards/ref_m3/board.dts`의 `fs`).
 
+파티션이 있는 저장 장치의 드라이버는 이미지에 들어 있어야 한다. 파티션을 읽는 코드와 마운트한 파일 시스템은 장치의 참조를 잡지 않으므로, 그 드라이버를 `DT_MODULES`로 돌리면 구성이 멈춘다.
+
 C에서는 `KW_DT_PART_CONFIG_START`, `_SIZE`(장치의 단위), `_AREA`, `_INDEX`, `_DEVICE`, `_CLASS`를 쓰거나, 같은 값이 든 표 `kw_partitions[]`를 쓴다. `kw,index`가 1~4인 파티션은 BL1(1, 2)과 펌웨어(3, 4)의 자리다. 이름과 상관없이 `KW_DT_SLOT<번호>_START`, `_COUNT`, `_HWPART`와 단위 `KW_DT_SLOT_UNIT`(NOR 1, eMMC 512)도 나온다.
 
 ## 파생 칩과 보드
@@ -555,7 +559,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 | `class` | 기본값 `none`. 디렉터리와 같아야 한다 |
 | `sources`, `header` | 그 바인딩이 있는 루트의 `drivers/`에 상대적인 이름. `<루트>/dts/bindings`의 바인딩은 `<루트>/drivers`다. 파일이 있어야 한다 |
 | `data` | 장치마다 하나씩 0으로 채워 두는 RAM의 C 타입. `header`에 선언한다 |
-| `data-words` | 모듈로 싣는 드라이버를 위해 펌웨어가 장치마다 남겨 두는 RAM. 포인터 크기의 워드 수, 4096 이하 |
+| `data-words` | 모듈로 싣는 드라이버를 위해 펌웨어가 장치마다 남겨 두는 RAM. 포인터 크기의 워드 수, 4096 이하. `probe`마다 0으로 지운다 |
 | `isr` | `true`: 인터럽트 처리기가 있다. 노드에 `interrupts`가 있어야 한다 |
 | `early` | `true`: 스케줄러가 돌기 전에, 필요한 장치와 함께 켜진다 |
 | `exclusive` | 그룹 이름. 한 보드에서 같은 그룹의 드라이버는 하나만 켤 수 있다. 같은 드라이버의 장치 여러 개는 된다 |
@@ -642,11 +646,12 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 | `KW_DT_NUM_HW_IRQS` | 드라이버가 없는 하드웨어의 선의 수 (코어 사이 인터럽트 제외). 항상 있다 |
 | `KW_DT_IRQ_PRIO_BITS`, `KW_DT_IRQ_PRIO_LEVELS` | 우선순위의 비트 수(Arm만)와 수 |
 | `KW_DT_IRQ_PRIO_MIN` | 이미지에서 가장 급한 선의 우선순위. 선이 없으면 255 |
+| `KW_DT_IRQ_DEV_LEVELS` | 장치와 드라이버 없는 하드웨어의 선이 쓰는 서로 다른 우선순위의 수. 코어 사이 인터럽트와 시스템 타이머의 선은 세지 않는다. 항상 있다 |
 | `KW_DT_<라벨>_REG_BASE`, `_REG_SIZE`, `_IRQ`, `_IRQ_PRIO` | 드라이버가 없는 하드웨어(`"driver": null`) |
 
-보드가 적지 않은 사실은 정의되지 않는다. 디바이스트리가 없는 묶음(`DTS none`)에는 `KW_DT_NUM_IRQS`와 `KW_DT_NUM_HW_IRQS`만 있고 둘 다 0이다.
+보드가 적지 않은 사실은 정의되지 않는다. 디바이스트리가 없는 묶음(`DTS none`)에는 `KW_DT_NUM_IRQS`, `KW_DT_NUM_HW_IRQS`, `KW_DT_IRQ_DEV_LEVELS`만 있고 모두 0이다.
 
-**켜는 순서.** 필요한 장치가 항상 먼저다. 콘솔, 시스템 타이머, `early` 드라이버와 그것들이 필요로 하는 장치가 앞에 오고, 모듈을 기다리는 장치가 끝에 온다. 나머지는 파일에 쓴 순서다. 내장 드라이버의 장치가 모듈로 싣는 드라이버의 장치를 필요로 하면 오류다.
+**켜는 순서.** 필요한 장치가 항상 먼저다. 콘솔, 시스템 타이머, 와치독, `early` 드라이버와 그것들이 필요로 하는 장치가 앞에 오고, 모듈을 기다리는 장치가 끝에 온다. 나머지는 파일에 쓴 순서다. 내장 드라이버의 장치가 모듈로 싣는 드라이버의 장치를 필요로 하면 오류다. 와치독은 부트로더가 이미 켜 두었을 수 있고, 나머지 장치를 켜는 일이 그 제한 시간보다 길 수 있어서 먼저 켠다. 먼저 켜지는 장치는 부트 코어에서 켜지므로, 그런 장치가 있는 보드에서 `KW_CFG_IRQ_CORE`는 0이어야 한다. 아니면 컴파일이 멈춘다.
 
 **드라이버 모델이 없는 펌웨어** (`KW_CFG_DRIVER_MODEL=0`): 드라이버를 하나도 컴파일하지 않고 장치 객체와 표도 없다. 숫자, 곧 `devicetree_facts.h` 전체와 `devicetree_generated.h`의 레지스터 주소와 인터럽트 번호는 그대로 쓸 수 있다.
 
@@ -658,10 +663,11 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 kw_add_image(myapp COMPONENTS kernel arch arch_kernel arch_common soc board boot libc crc
   SOURCES main.c
   DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/slow.dts   # &uart0 { current-speed = <9600>; };
-  DT_MODULES xuart)
+  DT_MODULES xuart
+  CONFIG KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1)
 ```
 
-`DT_MODULES`에 적은 드라이버는 이미지에 들어가지 않는다. 그 장치는 설정과 자리만 있고, 드라이버 모듈이 실리면 붙는다.
+`DT_MODULES`에 적은 드라이버는 이미지에 들어가지 않는다. 그 장치는 설정과 자리만 있고, 드라이버 모듈이 실리면 붙는다. `KW_CFG_DRIVER_MODULES`의 기본값은 0이므로 `DT_MODULES`를 쓰는 이미지는 1로 정한다. 빠뜨리면 컴파일이 멈춘다.
 
 호스트 테스트의 기본값은 디바이스트리 없음이다. 드라이버 테스트는 `DTS full`과 오버레이를 준다. 보드 `sim`에는 빈 버스 `bus`와 선 64개의 인터럽트 컨트롤러가 있고, 테스트가 `&bus { ... };`로 장치를 올린다. 테스트만의 바인딩은 `tests/drivers/<영역>/bindings/`에 둔다.
 
@@ -880,6 +886,7 @@ status 1
 | `alias '…' is longer than 15 characters: …` | 줄인다 |
 | `… holds partitions, but no node above it is a storage device with a driver` | 저장 장치 노드 안에 둔다 |
 | `… holds partitions, but the binding of driver "…" has no "partition-unit"` | 저장 장치가 아니다 |
+| `… holds partitions, but its driver "…" is a loadable module: …` | 그 드라이버를 `DT_MODULES`에서 뺀다 |
 | `a fixed-partitions node must be named …` | 세 이름 중 하나를 쓴다 |
 | `'size' of … must be one or two cells: the capacity in bytes` | 용량을 바이트로 쓴다 |
 | `partition … needs exactly one 'reg' entry <offset size>` | 시작과 크기 하나씩 |

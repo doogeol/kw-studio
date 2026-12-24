@@ -210,7 +210,8 @@
 
 /* @kwopt KW_CFG_IRQ_CORE int 0..31
  * The core that takes all device interrupts. If it does not answer at start, kw_arch_start_secondaries()
- * ends in kw_fatal_hook(5). */
+ * ends in kw_fatal_hook(5). Must be 0 on a board with a device that is probed before the scheduler starts:
+ * console, system timer, watchdog. */
 #ifndef KW_CFG_IRQ_CORE
 #define KW_CFG_IRQ_CORE 0
 #endif

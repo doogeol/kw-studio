@@ -2,8 +2,10 @@
  * that they leave at devices. One host thread, no hardware. With and without loadable drivers: the module that holds a
  * reference needs no driver of its own.
  *
- * Two "modules" are functions in sections of their own, so that the core sees what it sees on a chip: the return address
- * of the call. The cores of the classes with callbacks and a timer driver are part of this file. */
+ * Two "modules" are functions in sections of their own. As the code of kw/device.h does in a module, they pass an address
+ * inside the module to the driver core. Their calls end the function, so the compiler makes jumps of them and the return
+ * address is that of the caller, which lies in no module, as on ARMv7-M. The cores of the classes with callbacks and a
+ * timer driver are part of this file. */
 #include <stdio.h>
 #include <string.h>
 #include <kw/kw.h>
@@ -72,7 +74,8 @@ static int tm_isr(const struct kw_device *dev)
     return 1;
 }
 #define TIMER_API { .set_alarm = tm_set, .cancel_alarm = tm_cancel, \
-    .other = { tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, tm_other } }
+    .other = { tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, tm_other, \
+               tm_other, tm_other, tm_other, tm_other } }
 const struct kw_timer_ops hotimer_api = TIMER_API;
 const struct kw_driver kw_drv_hotimer = {
     .isr = tm_isr, .probe = tm_probe, .remove = tm_remove, .suspend = tm_suspend, .api = &hotimer_api,
@@ -82,10 +85,10 @@ const struct kw_driver kw_drv_hotimer = {
 int kw_hwtimer_cancel_alarm(const struct kw_device *dev);
 int kw_hwtimer_cancel_alarm(const struct kw_device *dev) { return KW_API(dev, struct kw_timer_ops)->cancel_alarm(dev); }
 
-/* What a module gets as kw_hwtimer_set_alarm(). */
-static __attribute__((noinline)) int timer_mod_set_alarm(const struct kw_device *dev)
+/* What a module gets as kw_hwtimer_set_alarm(); cb: the callback of the alarm, a function of the module. */
+static __attribute__((noinline)) int timer_mod_set_alarm(const struct kw_device *dev, int (*cb)(const struct kw_device *dev))
 {
-    if (kw_dev_hold_mark(dev, __builtin_return_address(0)) != KW_OK)
+    if (kw_dev_hold_mark(dev, (const void *)(uintptr_t)cb) != KW_OK)
         return KW_EPERM;
     return KW_API(dev, struct kw_timer_ops)->set_alarm(dev);
 }
@@ -132,15 +135,18 @@ extern const char b_lo[] __asm__("__start_mod_b"), b_hi[] __asm__("__stop_mod_b"
 #endif
 #define A (uintptr_t)a_lo, (uintptr_t)a_hi
 #define B (uintptr_t)b_lo, (uintptr_t)b_hi
-/* Behind a call that must not become the last thing a function does: the compiler would make a jump of it, and the core
- * would see the return address of the caller of the module. Modules are compiled without that optimisation. */
-#define NOT_LAST() __asm__ volatile("")
+/* Functions of the firmware that take and give back a reference for their caller, as kw_dma_request() and kw_dma_release()
+ * do. The second one ends in kw_dev_put(). */
+static __attribute__((noinline)) int fw_request(const struct kw_device *dev) { return kw_dev_get(dev); }
+static __attribute__((noinline)) void fw_release(const struct kw_device *dev) { kw_dev_put(dev); }
 #define CODE(m) \
-static MODULE(m) int m##_get(const struct kw_device *dev) { int r = kw_dev_get(dev); NOT_LAST(); return r; } \
-static MODULE(m) void m##_put(const struct kw_device *dev) { kw_dev_put(dev); NOT_LAST(); } \
-static MODULE(m) int m##_alarm(const struct kw_device *dev) { int r = timer_mod_set_alarm(dev); NOT_LAST(); return r; }
+static MODULE(m) int m##_get(const struct kw_device *dev) { return kw_dev_get_from(dev, m##_lo + 1); } \
+static MODULE(m) void m##_put(const struct kw_device *dev) { kw_dev_put_from(dev, m##_lo + 1); } \
+static MODULE(m) int m##_alarm(const struct kw_device *dev) { return timer_mod_set_alarm(dev, m##_get); }
 CODE(a)
 CODE(b)
+static MODULE(a) int a_request(const struct kw_device *dev) { return fw_request(dev); }
+static MODULE(a) void a_release(const struct kw_device *dev) { fw_release(dev); }
 
 #define TM0 (&kw_dev_tm0)
 #define TM1 (&kw_dev_tm1)
@@ -213,6 +219,36 @@ static void test_owner(void)
     hook = NULL;
     a_put(TM1);
     CHECK(REFS(TM1) == 0 && room() == 8);
+
+    /* an address that lies in no module takes nothing and gives nothing back */
+    CHECK(a_get(TM0) == KW_OK && kw_dev_get(TM0) == KW_OK);
+    CHECK(kw_dev_get_from(TM0, (const void *)(uintptr_t)test_owner) == KW_EINVAL && kw_dev_get_from(TM0, NULL) == KW_EINVAL);
+    CHECK(REFS(TM0) == 2 && room() == 7);
+    kw_dev_put_from(TM0, (const void *)(uintptr_t)test_owner);
+    kw_dev_put_from(TM0, NULL);
+    CHECK(REFS(TM0) == 2 && room() == 7);
+    kw_dev_put(TM0);
+    a_put(TM0);
+    CHECK(REFS(TM0) == 0 && room() == 8);
+}
+
+/* The firmware takes a reference for a module that calls it, and gives it back by itself. */
+static void test_firmware_for_a_module(void)
+{
+    start();
+    CHECK(a_request(TM0) == KW_OK && REFS(TM0) == 1 && room() == 8);        /* counted, not noted */
+    a_release(TM0);
+    CHECK(REFS(TM0) == 0 && room() == 8);
+    /* beside a hold of the module itself, which stays */
+    CHECK(a_get(TM0) == KW_OK && a_request(TM0) == KW_OK && REFS(TM0) == 2 && room() == 7);
+    a_release(TM0);
+    CHECK(REFS(TM0) == 1 && room() == 7);
+    a_put(TM0);
+    CHECK(REFS(TM0) == 0 && room() == 8);
+    /* the module goes in between: its hold is given back, that of the firmware is not */
+    CHECK(a_get(TM0) == KW_OK && a_request(TM0) == KW_OK && kw_dev_purge(A) == 1 && REFS(TM0) == 1);
+    a_release(TM0);
+    CHECK(REFS(TM0) == 0 && room() == 8 && kw_sim_violations == 0);
 }
 
 static void test_refused(void)
@@ -257,6 +293,8 @@ static void test_alarm(void)
     start();
     /* only a module that holds the device sets an alarm */
     CHECK(kw_dev_hold_mark(TM0, (const void *)test_alarm) == KW_ENOENT && a_alarm(TM0) == KW_EPERM && armed == 0);
+    CHECK(kw_dev_get(TM0) == KW_OK && kw_dev_hold_mark(TM0, (const void *)test_alarm) == KW_ENOENT);    /* not noted: not marked */
+    kw_dev_put(TM0);
     CHECK(a_get(TM1) == KW_OK && a_alarm(TM0) == KW_EPERM && b_alarm(TM1) == KW_EPERM && armed == 0);
     a_put(TM1);
     CHECK(a_alarm(TM1) == KW_EPERM && room() == 8);
@@ -347,6 +385,7 @@ static void test_loadable(void)
 int main(void)
 {
     test_owner();
+    test_firmware_for_a_module();
     test_refused();
     test_purge();
     test_alarm();

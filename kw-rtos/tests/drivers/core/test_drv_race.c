@@ -71,6 +71,7 @@ int kw_thread_notify_wait(uint32_t mask, uint32_t timeout, uint32_t *out)
 void kw_mutex_init(kw_mutex_t *m) { m->lock.locked = 0; }
 int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout) { (void)timeout; (void)kw_spin_lock(&m->lock); return KW_OK; }
 int kw_mutex_unlock(kw_mutex_t *m) { kw_spin_unlock(&m->lock, 0); return KW_OK; }
+int kw_mutex_idle(kw_mutex_t *m) { return __atomic_load_n(&m->lock.locked, __ATOMIC_SEQ_CST) == 0u; }
 const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
 

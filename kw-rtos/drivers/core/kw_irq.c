@@ -5,6 +5,22 @@
 
 #if KW_CFG_DRIVER_MODEL
 
+/* The handler stack holds the handlers of the kernel and of one priority level of device lines (184 B). A line of another
+ * level preempts, so each further level needs its own 184 B and an exception frame of 32 B, 104 B with the FPU. With the
+ * time of the kernel from a device ("kw,system-timer") a handler of that device nests, too. The numbers are estimates until
+ * the high-water marks have been measured. Not on RISC-V, where handlers do not nest, and not on the host. */
+#if defined(__arm__) && !KW_CFG_SIM_BUS
+#ifdef KW_DT_SYSTEM_TIMER
+#define IRQ_STACK_BASE 640u
+#else
+#define IRQ_STACK_BASE 512u
+#endif
+#define IRQ_STACK_LEVEL (KW_CFG_FPU ? 288u : 216u)
+#if KW_CFG_HANDLER_STACK_SIZE < IRQ_STACK_BASE + IRQ_STACK_LEVEL * (KW_DT_IRQ_DEV_LEVELS > 1 ? KW_DT_IRQ_DEV_LEVELS - 1 : 0)
+#error "handler stack: 512 B (640 with kw,system-timer) hold one priority level of device lines; every further level needs 216 B (288 with the FPU): give the lines one priority or raise KW_CFG_HANDLER_STACK_SIZE"
+#endif
+#endif
+
 uint32_t kw_irq_spurious;
 uint16_t kw_irq_spurious_line;
 

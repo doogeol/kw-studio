@@ -658,8 +658,10 @@ class Generator:
                     raise DtError("%s is built in but needs %s, whose driver \"%s\" is a loadable module"
                                   % (d.node.path(), dep.node.path(), dep.binding['driver']), d.node.loc)
         # Early = probed before the scheduler starts: the console, the system
-        # timer, drivers marked "early", and everything those need.
-        todo = [d for d in self.devices if d.binding.get('early') and not d.is_module]
+        # timer, watchdogs (a loader may have armed them, and the probes of the
+        # others can last longer than their time-out), drivers marked "early",
+        # and everything those need.
+        todo = [d for d in self.devices if (d.binding.get('early') or d.binding['class'] == 'watchdog') and not d.is_module]
         for name in ('stdout-path', 'kw,system-timer'):
             d = self.by_node.get(self.chosen_node(name))
             if d is not None and not d.is_module:
@@ -785,6 +787,9 @@ class Generator:
                     break
             if owner is None:
                 raise DtError("%s holds partitions, but no node above it is a storage device with a driver" % node.path(), node.loc)
+            if owner.is_module:             # the partition layer and a mounted file system hold no reference on it
+                raise DtError("%s holds partitions, but its driver \"%s\" is a loadable module: only a built-in driver can "
+                              "serve them" % (owner.node.path(), owner.binding['driver']), node.loc)
             if node.name not in hw_names:
                 raise DtError("a fixed-partitions node must be named 'partitions', 'partitions-boot1' or "
                               "'partitions-boot2', not '%s'" % node.name, node.loc)

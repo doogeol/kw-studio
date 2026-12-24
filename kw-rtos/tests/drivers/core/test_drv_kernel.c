@@ -7,7 +7,8 @@
  *              resume under load
  *   held       the handler stands still at an exact place while a thread on another core times out, ends, suspends the
  *              device or removes its driver: places that a free run meets once in a million operations
- *   queue      threads that wait for the lock of a device: priority inheritance, a driver that is replaced meanwhile
+ *   queue      threads that wait for the lock of a device: priority inheritance, a driver that is replaced meanwhile, a
+ *              thread that does not get to run although the lock is its own
  *
  * rt0 is served by the driver of regtest_drv.c, dyn0 and dyn2 by the loadable one below. Time of the hardware moves with
  * the ticks and stops when a test wants an operation to last. Nothing here measures host time: a pause of the whole
@@ -26,6 +27,8 @@
 #define SEQUENCES 1
 #define STALE     2
 #define WAKE      3
+#define LOCK      4
+#define HELD      5
 #ifndef DRV_KERNEL_ONLY
 #define DRV_KERNEL_ONLY 0               /* all */
 #endif
@@ -35,7 +38,7 @@ static int skipped(int test) { return DRV_KERNEL_ONLY != 0 && DRV_KERNEL_ONLY !=
 static int notify_or_hold(kw_thread_t *t, uint32_t bits);
 #define kw_thread_notify notify_or_hold
 #if DRV_KERNEL_ONLY == WAKE
-#include "kw_drv_wait_defect.c"
+#include "kw_drv_wait_no_mark.c"
 #else
 #include "../../../drivers/core/kw_drv_wait.c"
 #endif
@@ -195,11 +198,17 @@ static int rtmod_run(const struct kw_device *dev, uint32_t ctrl, uint32_t timeou
     return r;
 }
 
+static void (*probe_hook)(void);        /* called once, by the next probe() */
+
 static int rtmod_probe(const struct kw_device *dev)
 {
     struct rtmod_data *d = dev->data;
+    void (*hook)(void) = probe_hook;
 
-    kw_drv_mutex_init_once(&d->lock);
+    probe_hook = NULL;
+    if (hook != NULL)
+        hook();
+    (void)kw_drv_class_part(dev, offsetof(struct rtmod_data, wait), &d->lock);
     set(gone_of(dev), 0);
     kw_reg_write32(rtmod_base(dev) + RT_STATUS, RT_STATUS_DONE | RT_STATUS_ERR);
     kw_reg_write32(rtmod_base(dev) + RT_CTRL, RT_CTRL_EN | RT_CTRL_IRQ_EN | KW_FIELD_PREP(RT_CTRL_DELAY, 1u));
@@ -269,6 +278,17 @@ static int unload(int by_range)
         image.drv = (struct kw_driver){ freed_op, freed_op, freed_remove, freed_op, freed_op, &image.api };
         image.api.run = freed_run;
     }
+    return r;
+}
+
+/* The same until no thread has the lock of a device in its hands: how long one takes to leave is up to the scheduler. */
+static int unload_all_left(int by_range)
+{
+    uint32_t tries = 100;
+    int r;
+
+    while ((r = unload(by_range)) == KW_EBUSY && --tries != 0u)
+        ;
     return r;
 }
 
@@ -800,13 +820,13 @@ static void locked_worker(void *arg)
     (void)kw_sem_give(&done);
 }
 
-/* A driver is removed while one thread works in it and others wait for the lock, and the next driver is there before the
- * waiting ones, which are less urgent, have run: whoever was given the lock still has it. */
+/* A driver is removed while one thread works in it and others wait for the lock, and the next driver is there at once: the
+ * unregister returns when the last of them has seen that the device is not ready, and has left. */
 static void test_replaced_under_waiters(void)
 {
     static const uint32_t seed[3] = { 3, 50, 1234 };
     const kw_mutex_t *lock = kw_dev_dyn2.data;
-    uint32_t round, i, met = 0;
+    uint32_t round, i;
     kw_thread_t *t[3];
 
     if (skipped(0))
@@ -826,16 +846,16 @@ static void test_replaced_under_waiters(void)
         }
         hw_hold(kw_sim_time_us() + 50000u);
         t0 = kw_tick_get();
-        CHECK(unload(1) == KW_OK && inside == 0u);
+        CHECK(unload_all_left(1) == KW_OK && inside == 0u);
         CHECK(kw_tick_get() - t0 < LONG_US / 2000u);        /* the operation ended with its event: no time-out was needed */
-        met += lock->owner == t[1];                         /* handed over; the thread has not run since */
+        CHECK(lock->owner == NULL && lock->nwait == 0u);    /* nobody is left on its way in or out */
         CHECK(load() == KW_OK);
         CHECK(locked_run(&kw_dev_dyn2) == KW_OK);
         wait_done(3);
         CHECK(lock->owner == NULL && lock->nwait == 0u);
-        CHECK(unload(0) == KW_OK);
+        CHECK(unload_all_left(0) == KW_OK);
     }
-    CHECK(n_ok + n_nodev == 15u && n_ok >= 5u && met != 0u);
+    CHECK(n_ok + n_nodev == 15u && n_ok >= 5u);
     CHECK(overlaps == 0u && late_calls == 0u);
     CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
 
@@ -847,7 +867,7 @@ static void test_replaced_under_waiters(void)
                     kw_thread_state(t[2]) != KW_THREAD_DEAD; round++) {
         CHECK(load() == KW_OK);
         (void)kw_thread_sleep(round % 5u);
-        CHECK(unload((int)(round & 1u)) == KW_OK);
+        CHECK(unload_all_left((int)(round & 1u)) == KW_OK);
     }
     wait_done(3);
     CHECK(n_ok + n_nodev == 3u * (ROUNDS / 2u) && n_ok != 0u && n_nodev != 0u);
@@ -913,6 +933,110 @@ static void test_priority(void)
     CHECK(n_ok == 2u && spin_limit_hit == 0u && low_after == 20);
 }
 
+/* ---- a thread that is held back with the lock of a device ---------------------------------------------------------------- */
+static int held;                        /* 1: the holder has the lock; 2: it gives it back */
+
+static void lock_holder(void *arg)
+{
+    kw_drv_mutex_t *lock = kw_dev_dyn2.data;
+
+    (void)arg;
+    CHECK(kw_dev_is_ready(&kw_dev_dyn2) && kw_drv_mutex_lock(lock) == KW_OK);
+    set(&held, 1);
+    while (get(&held) != 2)
+        (void)kw_thread_sleep(1);
+    CHECK(kw_mutex_unlock(lock) == KW_OK);
+    (void)kw_sem_give(&done);
+}
+
+/* A thread waits for the lock of the class and gets it, and a more urgent one keeps the core busy, so that it does not run.
+ * The unregister gives up after its time and the module stays loaded; a later one finds that the thread has left. */
+static void test_waiter_held_back(void)
+{
+    const kw_mutex_t *lock = kw_dev_dyn2.data;
+    kw_thread_t *late;
+    kw_tick_t t0;
+
+    if (skipped(HELD))
+        return;
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_CORE(LAST)) == KW_OK);
+    results_clear();
+    set(&held, 0);
+    set(&spinning, 0);
+    set(&urgent_done, 0);
+    CHECK(load() == KW_OK);
+    spawn("holder", lock_holder, NULL, 12, KW_CORE(LAST));
+    UNTIL(get(&held) == 1);
+    late = spawn("late", locked_once, NULL, 14, KW_CORE(LAST));
+    UNTIL(kw_thread_state(late) == KW_THREAD_BLOCKED && lock->nwait != 0u);
+    spawn("spinner", spinner, NULL, 13, KW_CORE(LAST));
+    UNTIL(get(&spinning));
+    set(&held, 2);                                          /* remove() waits for the holder, then the late one has the lock */
+    t0 = kw_tick_get();
+    CHECK(unload(1) == KW_EBUSY && lock->owner == late && n_nodev == 0u);
+    CHECK(kw_tick_get() - t0 >= KW_MS(KW_CFG_MOD_KILL_WAIT_MS));
+    CHECK(kw_dev_dyn2.drv == &image.drv && kw_dev_dyn0.drv == &image.drv);
+    CHECK(kw_dev_state(&kw_dev_dyn2) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn2) == KW_EBUSY && locked_run(&kw_dev_dyn2) == KW_ENODEV);
+    set(&urgent_done, 1);
+    wait_done(3);
+    CHECK(n_nodev == 1u && n_ok == 0u && spin_limit_hit == 0u && lock->owner == NULL && lock->nwait == 0u);
+    CHECK(unload(1) == KW_OK && kw_dev_state(&kw_dev_dyn2) == KW_DEV_UNBOUND && late_calls == 0u);
+    CHECK(load() == KW_OK && locked_run(&kw_dev_dyn2) == KW_OK && unload_all_left(1) == KW_OK);        /* and all is well again */
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
+}
+
+/* Another thread has found the device ready and is held back before it takes the lock. Meanwhile the driver is replaced;
+ * the thread takes the lock in the middle of that, and it stays its own: no probe() creates it a second time. */
+static kw_thread_t *early_bird;
+static int bird, bird_result;           /* 1: it has asked for the state; 2: it takes the lock; 3: it has it; 4: it gives it back */
+
+static void early_bird_fn(void *arg)
+{
+    kw_drv_mutex_t *lock = kw_dev_dyn2.data;
+
+    (void)arg;
+    CHECK(kw_dev_is_ready(&kw_dev_dyn2));
+    set(&bird, 1);
+    while (get(&bird) != 2)
+        (void)kw_thread_sleep(1);
+    CHECK(kw_drv_mutex_lock(lock) == KW_OK);
+    set(&bird, 3);
+    while (get(&bird) != 4)
+        (void)kw_thread_sleep(1);
+    bird_result = kw_mutex_unlock(lock);                    /* KW_EPERM: somebody has created it anew */
+    (void)kw_sem_give(&done);
+}
+
+static void let_it_in(void)
+{
+    set(&bird, 2);
+    UNTIL(get(&bird) == 3);
+}
+
+static void test_lock_is_created_once(void)
+{
+    const kw_mutex_t *lock = kw_dev_dyn2.data;
+    uint32_t i;
+
+    if (skipped(LOCK))
+        return;
+    results_clear();
+    set(&bird, 0);
+    CHECK(load() == KW_OK);
+    early_bird = spawn("early", early_bird_fn, NULL, 12, KW_AFFINITY_ANY);
+    UNTIL(get(&bird) == 1);
+    CHECK(unload_all_left(1) == KW_OK);
+    probe_hook = let_it_in;                                 /* in the probe of dyn0; the data of dyn2 is cleared after it */
+    CHECK(load() == KW_OK && lock->owner == early_bird);
+    spawn("late", locked_once, NULL, 12, KW_AFFINITY_ANY);
+    for (i = 0; i < 100u && lock->nwait == 0u; i++)         /* it waits for the lock; the other one gives it back then */
+        (void)kw_thread_sleep(1);
+    set(&bird, 4);
+    wait_done(2);
+    CHECK(bird_result == KW_OK && n_ok == 1u && lock->owner == NULL && lock->nwait == 0u);
+    CHECK(unload_all_left(1) == KW_OK && overlaps == 0u);
+}
+
 /* ---- the end ----------------------------------------------------------------------------------------------------------- */
 static void test_nothing_left(void)
 {
@@ -939,5 +1063,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_blocked_in_driver)
     KW_TEST(test_replaced_under_waiters)
     KW_TEST(test_priority)
+    KW_TEST(test_waiter_held_back)
+    KW_TEST(test_lock_is_created_once)
     KW_TEST(test_nothing_left)
 KW_TESTS_END

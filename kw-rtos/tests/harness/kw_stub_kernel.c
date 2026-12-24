@@ -131,6 +131,8 @@ int kw_mutex_unlock(kw_mutex_t *m)
     return KW_OK;
 }
 
+int kw_mutex_idle(kw_mutex_t *m) { return m->owner == NULL; }
+
 int kw_thread_notify(kw_thread_t *t, uint32_t bits)
 {
     if (t != &the_thread)

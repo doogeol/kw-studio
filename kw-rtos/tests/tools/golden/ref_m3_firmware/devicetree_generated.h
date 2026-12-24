@@ -12,6 +12,8 @@
 #define KW_DT_UART0_REG_BASE   0x40001000u
 #define KW_DT_UART0_REG_SIZE   0x00001000u
 #define KW_DT_UART0_IRQ        1
+#define KW_DT_WDT0_REG_BASE    0x40008000u
+#define KW_DT_WDT0_REG_SIZE    0x00001000u
 #define KW_DT_I2C0_REG_BASE    0x40003000u
 #define KW_DT_I2C0_REG_SIZE    0x00001000u
 #define KW_DT_I2C0_IRQ         3
@@ -24,8 +26,6 @@
 #define KW_DT_EMMC_DW_REG_BASE 0x40005000u
 #define KW_DT_EMMC_DW_REG_SIZE 0x00001000u
 #define KW_DT_EMMC_DW_IRQ      5
-#define KW_DT_WDT0_REG_BASE    0x40008000u
-#define KW_DT_WDT0_REG_SIZE    0x00001000u
 #define KW_DT_TIMER0_REG_BASE  0x4000a000u
 #define KW_DT_TIMER0_REG_SIZE  0x00001000u
 #define KW_DT_TIMER0_IRQ       10
@@ -39,16 +39,16 @@
 
 /* Devices. kw_devices[] is in probe order: a device comes after everything it needs. */
 #define KW_DT_NUM_DEVICES       11
-#define KW_DT_NUM_EARLY_DEVICES 2   /* the first 2 are probed before the scheduler starts */
+#define KW_DT_NUM_EARLY_DEVICES 3   /* the first 3 are probed before the scheduler starts */
 extern const struct kw_device kw_dev_clkc;      /*  0  /soc/clock-controller@40000000 */
 extern const struct kw_device kw_dev_uart0;     /*  1  /soc/serial@40001000 */
-extern const struct kw_device kw_dev_i2c0;      /*  2  /soc/i2c@40003000 */
-extern const struct kw_device kw_dev_pmic;      /*  3  /soc/i2c@40003000/pmic@2d */
-extern const struct kw_device kw_dev_spi0;      /*  4  /soc/spi@40004000 */
-extern const struct kw_device kw_dev_nor0;      /*  5  /soc/spi@40004000/flash@0 */
-extern const struct kw_device kw_dev_dma0;      /*  6  /soc/dma-controller@40007000 */
-extern const struct kw_device kw_dev_emmc_dw;   /*  7  /soc/mmc@40005000 */
-extern const struct kw_device kw_dev_wdt0;      /*  8  /soc/watchdog@40008000 */
+extern const struct kw_device kw_dev_wdt0;      /*  2  /soc/watchdog@40008000 */
+extern const struct kw_device kw_dev_i2c0;      /*  3  /soc/i2c@40003000 */
+extern const struct kw_device kw_dev_pmic;      /*  4  /soc/i2c@40003000/pmic@2d */
+extern const struct kw_device kw_dev_spi0;      /*  5  /soc/spi@40004000 */
+extern const struct kw_device kw_dev_nor0;      /*  6  /soc/spi@40004000/flash@0 */
+extern const struct kw_device kw_dev_dma0;      /*  7  /soc/dma-controller@40007000 */
+extern const struct kw_device kw_dev_emmc_dw;   /*  8  /soc/mmc@40005000 */
 extern const struct kw_device kw_dev_timer0;    /*  9  /soc/timer@4000a000 */
 extern struct kw_device kw_dev_spmi0;           /* 10  /soc/spmi@40009000: waits for a loadable driver */
 extern const struct kw_device *const kw_devices[KW_DT_NUM_DEVICES];

@@ -164,6 +164,7 @@ unknown property of a partition | t.dts:16: error: property 'kw,indx' is not sup
 partition label that is no name | t.dts:16: error: partition label "a*/": 1 to 31 characters from [A-Za-z0-9 ._+-], starting with a letter or digit
 partitions below something that is no storage device | t.dts:13: error: /soc/x/partitions holds partitions, but no node above it is a storage device with a driver
 partition node with another name | t.dts:16: error: a fixed-partitions node must be named 'partitions', 'partitions-boot1' or 'partitions-boot2', not 'parts'
+partitions on a device with a loadable driver | t.dts:16: error: /soc/spi@40004000/flash@0 holds partitions, but its driver "spi_nor" is a loadable module: only a built-in driver can serve them
 compatible in upper case | t.dts:13: error: compatible "ACME,wdt" in /soc/w@40008000: use lowercase letters, digits, '-' and one ',' after the vendor prefix
 'clocks' missing | t.dts:13: error: /soc/w@40008000 (compatible "kw,placeholder-wdt") needs 'clocks' entry 0 for field 'res' of /soc/w@40008000 (binding dts/bindings/watchdog/xwdt.json)
 clock number with two cells | t.dts:14: error: /soc/w@40008000: #clock-cells of /soc/i2c@40003000 must be 0 or 1

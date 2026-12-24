@@ -3,13 +3,13 @@ devicetree report for boards/ref_m3/board.dts  (image 'firmware')
 devices, in probe order:
    0  clkc      /soc/clock-controller@40000000       clk_reg   class clock      early  always on
    1  uart0     /soc/serial@40001000                 xuart     class serial     irq 1  early  alias uart0
-   2  i2c0      /soc/i2c@40003000                    xi2c      class i2c        irq 3  alias i2c0
-   3  pmic      /soc/i2c@40003000/pmic@2d            xpmic     class none
-   4  spi0      /soc/spi@40004000                    xspi      class spi        irq 4
-   5  nor0      /soc/spi@40004000/flash@0            spi_nor   class flash      alias nor0
-   6  dma0      /soc/dma-controller@40007000         pl080     class dma        irq 7
-   7  emmc_dw   /soc/mmc@40005000                    dw_mshc   class mmc        irq 5  alias mmc0
-   8  wdt0      /soc/watchdog@40008000               xwdt      class watchdog   always on  alias wdt0
+   2  wdt0      /soc/watchdog@40008000               xwdt      class watchdog   early  always on  alias wdt0
+   3  i2c0      /soc/i2c@40003000                    xi2c      class i2c        irq 3  alias i2c0
+   4  pmic      /soc/i2c@40003000/pmic@2d            xpmic     class none
+   5  spi0      /soc/spi@40004000                    xspi      class spi        irq 4
+   6  nor0      /soc/spi@40004000/flash@0            spi_nor   class flash      alias nor0
+   7  dma0      /soc/dma-controller@40007000         pl080     class dma        irq 7
+   8  emmc_dw   /soc/mmc@40005000                    dw_mshc   class mmc        irq 5  alias mmc0
    9  timer0    /soc/timer@4000a000                  xtimer    class timer      irq 10
   10  spmi0     /soc/spmi@40009000                   xspmi     class spmi       irq 9  [loadable driver]  alias spmi0
 

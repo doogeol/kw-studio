@@ -41,7 +41,7 @@ FLAGS = {m[1]: m[2].split() for m in re.finditer(
 # Kinds whose build attributes are the same: their files differ only in the byte that --cpu gives.
 ALIKE = ({'cortex-m0', 'cortex-m0plus'}, {'cortex-m4', 'cortex-m7'})
 MODULE_CFLAGS = ['-DKW_MODULE_BUILD=1', '-mlong-calls', '-mword-relocations', '-fno-common', '-fno-pic', '-fno-unwind-tables',
-                 '-fno-asynchronous-unwind-tables', '-fno-function-sections', '-fno-data-sections', '-fno-optimize-sibling-calls']
+                 '-fno-asynchronous-unwind-tables', '-fno-function-sections', '-fno-data-sections']
 VENEERS = ['-mno-long-calls']           # the form of the files that were made before a call was a literal and BLX
 
 
@@ -364,10 +364,6 @@ API = '''#include <kw/kw_module.h>
 #define KW_IMPORT_DATA(type, sym) extern type *const __kwi_##sym
 #define KW_DATA(sym) (*__kwi_##sym)
 #endif
-#ifndef KW_MODULE_NEEDS
-#define KW_MODULE_NEEDS(sym) extern const uint8_t sym; \\
-    static const uint8_t *const kwm_needs_##sym __attribute__((used)) = &(sym)
-#endif
 int fw_f(int x);
 extern int fw_v, fw_a[4];
 int fw_w(void) __attribute__((weak));
@@ -542,30 +538,60 @@ KW_MODULE("m", 1, in, 0);
                                           'int *volatile p = &fw_v;\n', status=1,
                     text='address of an import formed by code at .data')
 
-    def test_class_token(self):
-        """A client of a device class compiles structure layouts in; the token ties it to them."""
+    def test_driver_of_a_class(self):
+        """The registration function of a class covers the driver object, the table and the class part of the data: a change
+        refuses the driver modules of the class. A program that uses the class compiles no table and still loads."""
         header = '''#include <stdint.h>
-struct drv { const void *ops; };
-struct dev { const struct drv *drv; };
-struct wdt_ops { int (*start)(struct dev *d); int (*feed)(struct dev *d); };
-extern const uint8_t wdt_abi;
-extern struct dev wdt0;
+struct dev;
+struct drv { int (*probe)(const struct dev *d); const void *api; };
+struct wdt_ops { int (*start)(const struct dev *d); int (*feed)(const struct dev *d); };
+struct wdt_part { int lock; };
+struct dev { const void *api; void *data; };
+int wdt_register(const struct drv *d, uint32_t compat);
+int wdt_feed(const struct dev *d);
 '''
-        manifest = 'include h.h\nwdt_abi data uses=dev,drv,wdt_ops\nwdt0 data\n'
-        self.exports(header, manifest)
-        o = self.compile('cortex-m0', API + '''#include "h.h"
-KW_MODULE_NEEDS(wdt_abi);
-static int in(void) { return ((const struct wdt_ops *)wdt0.drv->ops)->feed(&wdt0); }
-KW_MODULE("feeder", 1, in, 0);
-''', extra=['-I' + self.dir.name])
-        self.link('cortex-m0', o, keys=self.path('t.keys'))
-        m = self.pack('cortex-m0')
-        self.assertIn(int(self.abi()['wdt_abi'][0], 16), [key for _, key, _ in m.imports])
-        self.kwmod('check', '--keys', self.path('t.keys'), self.path('m.kwm'))
-        for old, new in (('int (*feed)', 'int (*stop)(void); int (*feed)'), ('const void *ops;', 'int slot; const void *ops;')):
-            token = self.exports(header.replace(old, new), manifest, out='new')['wdt_abi'][0]
-            self.kwmod('check', '--keys', self.path('new.keys'), self.path('m.kwm'), status=1, text='is not exported')
-            self.assertNotEqual(token, self.abi()['wdt_abi'][0])
+        lines = 'include h.h\nwdt_register uses=drv,wdt_ops,wdt_part\nwdt_feed\n'
+        self.exports(header, lines)
+        for name, code in (('driver', '''static int go(const struct dev *d) { (void)d; return 0; }
+static const struct wdt_ops api = { go, go };
+static const struct drv x = { go, &api };
+static int in(void) { return wdt_register(&x, 7u); }
+'''), ('user', 'static int in(void) { return wdt_feed(0); }\n')):
+            source = API + '#include "h.h"\n' + code + f'KW_MODULE("{name}", 1, in, 0);\n'
+            self.link('cortex-m0', self.compile('cortex-m0', source, extra=['-I' + self.dir.name]), keys=self.path('t.keys'))
+            self.pack('cortex-m0')
+            os.rename(self.path('m.kwm'), self.path(name + '.kwm'))
+        for old, new, user in (('int (*feed)', 'int (*stop)(void); int (*feed)', 0), ('{ int lock; }', '{ int lock, ring; }', 0),
+                               ('api; };\nstruct wdt_ops', 'api; int flags; };\nstruct wdt_ops', 0),
+                               ('struct dev { const', 'struct dev { int state; const', 1)):         # a parameter of both functions
+            self.assertEqual(header.count(old), 1)
+            self.exports(header.replace(old, new), lines, out='new')
+            for name, status in (('driver', 1), ('user', user)):
+                self.kwmod('check', '--keys', self.path('new.keys'), self.path(name + '.kwm'), status=status,
+                           text='is not exported' if status else '')
+
+    def test_a_module_names_itself(self):
+        """kw_dev_get() and kw_dev_put() of a module pass the start of its image. They may end a function: nobody looks at the
+        return address, which is that of the caller then."""
+        source = '''#include <kw/device.h>
+int f(const struct kw_device *dev);
+int f(const struct kw_device *dev) { return kw_dev_get(dev); }
+void g(const struct kw_device *dev);
+void g(const struct kw_device *dev) { kw_dev_put(dev); }
+int h(const struct kw_device *dev);
+int h(const struct kw_device *dev) { return kw_dev_is_ready(dev) + kw_dev_error(dev) + (int)kw_dev_state(dev); }
+''' + DRIVER
+        names = {'kw_dev_get_from', 'kw_dev_put_from', 'kw_dev_is_ready', 'kw_dev_error', 'kw_dev_state'}
+        for cpu in ('cortex-m0', 'cortex-m3', 'cortex-m7'):
+            with self.subTest(cpu=cpu):
+                m = self.module(cpu, source, keys=self.keys(cpu, {**KEYS, **dict.fromkeys(names, 'func')}))
+                self.assertEqual({key for _, key, _ in m.imports}, {id_of(n) for n in (*names, 'fw_f')})
+                self.assertEqual(kwelf.Elf(self.path('m.elf')).symbol('__kwm_self'), 0)             # image word 0
+                self.assertTrue(m.base)                         # words to which the loader adds the load address, and nothing more
+                self.assertEqual({word for _, word in m.base}, {0})
+                code = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', self.path('m.o')], capture_output=True, text=True, check=True).stdout
+                f = re.search(r'<f>:\n(.*?)\n\n', code, re.S)[1]
+                self.assertRegex(f, r'\bblx\s+r\d' if cpu == 'cortex-m0' else r'\bbx\s+r\d')         # ARMv7-M: a tail call
 
     def test_plain_main(self):
         source = 'int main(int argc, char **argv) { return argc + argv[0][0]; }\n'

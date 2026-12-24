@@ -561,7 +561,8 @@ static void look(const struct kw_device *dev, char c, uint32_t state, uint32_t f
 {
     look_note(c);
     look_wrong += kw_dev_state(dev) != state || dev->state->flags != flags || dev->state->refs != 0u;
-    look_wrong += kw_dev_get(dev) != KW_ENODEV || dev->api != dev->drv->api;    /* nobody gets hold of it now */
+    look_wrong += kw_dev_get(dev) != KW_ENODEV;                                 /* nobody gets hold of it now */
+    look_wrong += dev->api != (dev->drv->api != NULL ? dev->drv->api : kw_api_none);    /* never NULL in a device in RAM */
     look_wrong += kw_pm_suspend() != KW_EBUSY || kw_pm_resume() != KW_EBUSY || kw_dev_init(1) != KW_EBUSY;
     look_wrong += kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) != KW_EBUSY || kw_driver_unregister(dev->drv) != KW_EBUSY;
 }
@@ -595,7 +596,9 @@ static void test_callbacks(void)
 {
     look_start();
     /* a device whose provider is not ready: probe() does not run, and the device goes on waiting */
+    look_drv.api = NULL;                        /* dyn1 is of class none */
     CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTBAD) == KW_ENODEV && look_log[0] == 0 && kw_dev_state(&kw_dev_dyn1) == KW_DEV_UNBOUND);
+    look_drv.api = &rtmod_ops;
     kw_dev_dyn2.drv = &rtmod_drv;               /* one device for the driver: the letters are those of dyn0 */
     CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_dev_dyn0.state->flags == KW_DEV_F_IRQ);
     CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && kw_dev_is_ready(&kw_dev_dyn0));
@@ -607,6 +610,7 @@ static void test_callbacks(void)
 #define DYN3_GOOD_LINE 11                       /* the first line of dyn3; it does not have the second one, 70 */
 static void test_refused_line(void)
 {
+    look_drv.api = NULL;                        /* dyn3 is of class none, which has no table */
     /* probe() has succeeded and started something: the core has it stopped before the driver goes away */
     look_start();
     CHECK(kw_driver_register(&look_drv, KW_DT_COMPAT_RTLINE) == KW_EINVAL && strcmp(look_log, "pr") == 0);
@@ -619,7 +623,6 @@ static void test_refused_line(void)
     /* After resume() the device stays bound instead, and remove() comes with the unregister. No line of the simulated
      * controller works at probe() and is refused later: the test makes a suspended device by hand. */
     look_log[0] = 0;
-    kw_dev_dyn3.api = look_drv.api;
     kw_dev_dyn3.drv = &look_drv;
     kw_dev_dyn3.state->state = KW_DEV_SUSPENDED;
     CHECK(kw_pm_resume() == 1 && strcmp(look_log, "u") == 0 && kw_dev_state(&kw_dev_dyn3) == KW_DEV_FAILED);
@@ -627,6 +630,116 @@ static void test_refused_line(void)
     CHECK(!line_is_on(DYN3_GOOD_LINE));
     CHECK(kw_driver_unregister(&look_drv) == KW_OK && strcmp(look_log, "ur") == 0 && look_running == 0 && look_wrong == 0);
     CHECK(kw_dev_state(&kw_dev_dyn3) == KW_DEV_UNBOUND && kw_dev_error(&kw_dev_dyn3) == 0 && kw_sim_violations == 0);
+    look_drv.api = &rtmod_ops;
+}
+
+/* ---- 1b4b: the data of a device between two drivers ----------------------------------------- */
+#define FILL_WORDS KW_DT_DATA_WORDS_RTMOD
+struct fill_part { uintptr_t other[2]; kw_drv_mutex_t lock; };      /* what a class would have at the start of the data */
+_Static_assert(sizeof(struct fill_part) < FILL_WORDS * sizeof(uintptr_t), "rtmod: raise data-words in rtmod.json");
+static uint32_t fill_dirty, fill_probes, fill_removes;              /* dirty: words that a probe() did not find cleared */
+static uint32_t fill_new;                                           /* how often kw_drv_class_part() said "new" */
+static int fill_error, fill_has_part;
+
+static int fill_probe(const struct kw_device *dev)
+{
+    struct fill_part *part = dev->data;
+    uintptr_t *words = dev->data;
+    kw_drv_spin_t *spin = (kw_drv_spin_t *)&words[FILL_WORDS - 1u];
+    uint32_t i, key, mine = fill_has_part ? sizeof *part / sizeof *words : 0u;      /* the first word of the driver itself */
+
+    fill_probes++;
+    if (fill_has_part) {
+        if (kw_drv_class_part(dev, sizeof *part, &part->lock)) {
+            fill_new++;
+            fill_dirty += part->other[0] != 0u || part->other[1] != 0u;
+        }
+        part->other[0]++;
+    }
+    for (i = mine; i < FILL_WORDS; i++)
+        fill_dirty += words[i] != 0u;
+    key = kw_drv_spin_lock(spin);               /* all zero = free: a lock that the last driver left taken would hang */
+    kw_drv_spin_unlock(spin, key);
+    for (i = mine; i < FILL_WORDS; i++)
+        words[i] = ~(uintptr_t)0;
+    return fill_error;
+}
+static void fill_remove(const struct kw_device *dev) { (void)dev; fill_removes++; }
+static const struct kw_driver fill_drv = { .isr = look_isr, .probe = fill_probe, .remove = fill_remove, .api = &rtmod_ops };
+
+static void test_data_cleared(void)
+{
+    static struct kw_driver none;
+    uint32_t words[2] = { 1, 2 }, i;
+
+    look_start();
+    fill_dirty = fill_probes = 0;
+    fill_has_part = 0;
+    for (i = 0; i < 3u; i++)                    /* what a driver has left, and what a probe() that failed has left */
+        CHECK(kw_driver_register(&fill_drv, KW_DT_COMPAT_RTMOD) == KW_OK && kw_driver_unregister(&fill_drv) == KW_OK);
+    fill_error = KW_EIO;
+    CHECK(kw_driver_register(&fill_drv, KW_DT_COMPAT_RTMOD) == KW_EIO && kw_driver_register(&fill_drv, KW_DT_COMPAT_RTMOD) == KW_EIO);
+    fill_error = 0;
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK && ((struct rtmod_data *)kw_dev_dyn0.data)->irqs == 0);
+    CHECK(kw_driver_unregister(&rtmod_drv) == KW_OK && fill_probes == 10 && fill_dirty == 0);
+    /* a built-in device keeps its data over a suspend; it is zero at reset only */
+    CHECK(kw_test_run(&kw_dev_rt0, 0, 10000) == KW_OK && kw_test_put(&kw_dev_rt0, words, 2) == KW_OK);
+    i = rt0_data()->irqs;
+    CHECK(i != 0u && kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && rt0_data()->irqs == i);
+
+    /* class none has no table: a driver that brings one is refused, and the device never has the api NULL */
+    CHECK(kw_driver_register(&rtmod_drv, KW_DT_COMPAT_RTMOD) == KW_OK);     /* the provider of dyn1 */
+    none = rtbad_drv;
+    none.api = &rtmod_ops;
+    none.probe = look_probe;
+    CHECK(kw_driver_register(&none, KW_DT_COMPAT_RTBAD) == KW_EINVAL && look_log[0] == 0 && waits(&kw_dev_dyn1));
+    CHECK(kw_driver_register(&rtbad_drv, KW_DT_COMPAT_RTBAD) == KW_OK && kw_dev_dyn1.api == kw_api_none && kw_dev_dyn1.drv == &rtbad_drv);
+    CHECK(kw_driver_unregister(&rtbad_drv) == KW_OK && kw_driver_unregister(&rtmod_drv) == KW_OK && kw_sim_violations == 0);
+}
+
+/* The part of a class in the data, whose lock threads take without a reference: it exists from the first probe() on, and no
+ * driver goes while somebody has the lock. */
+static void test_class_part(void)
+{
+    struct fill_part *part = kw_dev_dyn0.data;
+    kw_drv_mutex_t builtin;
+    uint64_t t0;
+
+    look_start();
+    fill_dirty = fill_probes = fill_removes = fill_new = 0;
+    fill_has_part = 1;
+    CHECK(kw_driver_register(&fill_drv, KW_DT_COMPAT_RTMOD) == KW_OK && fill_new == 2 && kw_mutex_idle(&part->lock));
+    t0 = kw_sim_time_us();
+    CHECK(kw_driver_unregister(&fill_drv) == KW_OK && kw_sim_time_us() == t0 && fill_removes == 2);     /* nobody has it: no wait */
+    /* a thread that found the device ready takes the lock now; the next probe() leaves it in its hands */
+    CHECK(kw_drv_mutex_lock(&part->lock) == KW_OK && !kw_dev_is_ready(&kw_dev_dyn0));
+    CHECK(kw_driver_register(&fill_drv, KW_DT_COMPAT_RTMOD) == KW_OK && part->lock.owner == kw_thread_self() && part->lock.nest == 1);
+    CHECK(fill_dirty == 0 && fill_probes == 4 && fill_new == 2 && part->other[0] == 2);
+    /* it does not give the lock back: the unregister waits, says so, and the driver has to stay */
+    t0 = kw_sim_time_us();
+    CHECK(kw_driver_unregister(&fill_drv) == KW_EBUSY && fill_removes == 4);
+    CHECK(kw_sim_time_us() - t0 >= KW_CFG_MOD_KILL_WAIT_MS * 1000u && kw_sim_time_us() - t0 <= (KW_CFG_MOD_KILL_WAIT_MS + 1u) * 1000u);
+    CHECK(kw_dev_state(&kw_dev_dyn0) == KW_DEV_FAILED && kw_dev_error(&kw_dev_dyn0) == KW_EBUSY && kw_dev_dyn0.drv == &fill_drv);
+    CHECK(kw_dev_state(&kw_dev_dyn2) == KW_DEV_FAILED && kw_dev_dyn2.drv == &fill_drv && kw_dev_dyn0.state->flags == 0);
+    CHECK(kw_dev_get(&kw_dev_dyn0) == KW_ENODEV && kw_driver_register(&fill_drv, KW_DT_COMPAT_RTMOD) == KW_EEXIST && fill_probes == 4);
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && kw_dev_state(&kw_dev_dyn0) == KW_DEV_FAILED);  /* no sequence is left running */
+    CHECK(kw_driver_unregister_range(&fill_drv, &fill_drv + 1) == KW_EBUSY && fill_removes == 4);      /* remove() has run */
+    kw_drv_mutex_unlock(&part->lock);
+    t0 = kw_sim_time_us();
+    CHECK(kw_driver_unregister_range(&fill_drv, &fill_drv + 1) == KW_OK && waits(&kw_dev_dyn0) && waits(&kw_dev_dyn2));
+    CHECK(kw_sim_time_us() == t0 && fill_removes == 4 && kw_dev_state(&kw_dev_dyn0) == KW_DEV_UNBOUND && kw_dev_error(&kw_dev_dyn0) == 0);
+    /* a probe() that fails leaves the part, too */
+    fill_error = KW_EIO;
+    CHECK(kw_drv_mutex_lock(&part->lock) == KW_OK && kw_driver_register(&fill_drv, KW_DT_COMPAT_RTMOD) == KW_EIO);
+    fill_error = 0;
+    CHECK(part->lock.owner == kw_thread_self() && kw_driver_register(&fill_drv, KW_DT_COMPAT_RTMOD) == KW_OK && fill_dirty == 0);
+    kw_drv_mutex_unlock(&part->lock);
+    CHECK(fill_new == 2 && kw_driver_unregister(&fill_drv) == KW_OK && fill_removes == 6);              /* removed anew */
+    /* a built-in device is probed once: its part is always new; a class without a lock */
+    memset(&builtin, 0x55, sizeof builtin);
+    CHECK(kw_drv_class_part(&kw_dev_rt0, sizeof builtin, &builtin) == 1 && kw_mutex_idle(&builtin));
+    CHECK(kw_drv_class_part(&kw_dev_rt0, 4, NULL) == 1 && kw_sim_violations == 0);
+    fill_has_part = 0;
 }
 
 /* ---- 1b5: a line that finds no work is masked, whatever the other lines do ------------------ */
@@ -989,6 +1102,8 @@ int main(void)
     test_errors();
     test_callbacks();
     test_refused_line();
+    test_data_cleared();
+    test_class_part();
     test_idle_guard();
     test_tables();
     test_bus_master();

@@ -211,7 +211,7 @@
 		emmc_dw: mmc@40005000 {
 			compatible = "snps,dw-mshc";
 			reg = <0x40005000 0x1000>;
-			interrupts = <5 1>;
+			interrupts = <5 2>;
 			clocks = <&clkc KWREF_CLK_MMC_BIU>, <&clkc KWREF_CLK_MMC_CIU>;
 			clock-names = "biu", "ciu";
 			fifo-depth = <128>;
@@ -223,7 +223,7 @@
 		emmc_sdhci: mmc@40006000 {
 			compatible = "snps,dwcmshc-sdhci";
 			reg = <0x40006000 0x1000>;
-			interrupts = <6 1>;
+			interrupts = <6 2>;
 			clocks = <&clkc KWREF_CLK_MMC_CIU>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -233,7 +233,7 @@
 		dma0: dma-controller@40007000 {
 			compatible = "arm,pl080", "arm,primecell";
 			reg = <0x40007000 0x1000>;
-			interrupts = <7 1>;
+			interrupts = <7 2>;
 			clocks = <&clkc KWREF_CLK_DMA>;
 			clock-names = "apb_pclk";
 			#dma-cells = <2>;		/* channel, request line */
