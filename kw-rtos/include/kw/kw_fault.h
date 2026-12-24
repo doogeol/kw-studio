@@ -57,8 +57,13 @@ typedef struct kw_fault_info {
 
 /* Decide what to do. Weak: override it to log, save to flash, reset...
  * KW_FAULT_KILL_THREAD is honoured only if info->recoverable. Mutexes the
- * thread holds stay locked. Runs in the fault handler: no blocking calls. */
+ * thread holds stay locked, except the line lock of the print functions
+ * (kw_fault_end_thread()). Runs in the fault handler: no blocking calls. */
 int kw_fault_hook(const kw_fault_info_t *info);
+/* Called for a thread that is removed after a fault, behind kw_fault_hook(). Weak and empty; the serial class has one that
+ * gives the line lock back (kw/fmt.h): a bad pointer behind "%s" is found while the thread holds it, and without this
+ * every other thread that prints would wait for ever. Not for applications. Fault handler. */
+void kw_fault_end_thread(kw_thread_t *t);
 
 /* Short description of the cause, e.g. "data access violation"; on ARMv6-M, which does not report causes, "hard fault"
  * or "stack overflow". Any context. */

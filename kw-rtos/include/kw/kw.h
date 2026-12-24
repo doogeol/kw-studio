@@ -388,6 +388,10 @@ int kw_mutex_unlock(kw_mutex_t *m);
  * nobody new comes and wants to know when the last one has left; a caller of
  * kw_mutex_lock() whose time is up may still be on its way out. Any context. */
 int kw_mutex_idle(kw_mutex_t *m);
+/* Takes the mutex away from `t`, however often `t` has locked it: the first waiter gets it, or it is free. Nothing happens
+ * if `t` does not own it. For a thread that a fault is about to end (kw_fault_end_thread() in kw/kw_fault.h) and for a mutex
+ * that guards nothing which the thread can have left half done; never for a thread that goes on. Any context. */
+void kw_mutex_abandon(kw_mutex_t *m, kw_thread_t *t);
 
 /* ---- read-write lock --------------------------------------------------- */
 /* Many readers or one writer. Waiting writers go first, so a stream of

@@ -17,6 +17,7 @@
 #include <kw/class.h>
 #include <kw/drivers/serial.h>
 #include <kw/kw_export.h>
+#include <kw/kw_fault.h>
 
 #define RX_RING (KW_CFG_SERIAL_RX_RING > 0)
 #define TX_RING (KW_CFG_SERIAL_TX_RING > 0)
@@ -416,6 +417,12 @@ void kw_serial_line_unlock(int held)
 {
     if (held)
         kw_drv_mutex_unlock(&serial_line);
+}
+
+/* The lock guards the order of the output only: at worst the next line begins behind a part of this one. */
+void kw_fault_end_thread(kw_thread_t *t)
+{
+    kw_mutex_abandon(&serial_line, t);
 }
 
 int kw_serial_write_atomic(const struct kw_device *dev, const void *buf, uint32_t len)

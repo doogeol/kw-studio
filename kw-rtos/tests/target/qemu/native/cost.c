@@ -8,7 +8,7 @@
 #define ROUNDS 200u
 
 enum { NOPS, PRINT_NUMBER, PRINT_TEXT, PRINT_LONG, BUFFER_NUMBER, BUFFER_TEXT, LINE_LOCK, COSTS };
-KW_USED volatile uint32_t insns[COSTS], stack_print;
+KW_USED volatile uint32_t insns[COSTS], stack_print, stack_thread;
 
 static kw_thread_t main_t, probe;
 static uint32_t main_stack[256] TEST_STACK, probe_stack[256] TEST_STACK;
@@ -68,7 +68,8 @@ static void measure(void *arg)
     MEASURE(BUFFER_NUMBER, kw_snprintf(text, sizeof text, "%d", v), loop);
     MEASURE(BUFFER_TEXT, kw_snprintf(text, sizeof text, "%s=%lu", "level", 42ul), loop);
     MEASURE(LINE_LOCK, (kw_serial_line_unlock(kw_serial_line_lock()), 0), loop);
-    stack_print = stack_of(stack_of_print) - stack_of(stack_of_write);
+    stack_thread = stack_of(stack_of_print);
+    stack_print = stack_thread - stack_of(stack_of_write);
     if (kw_serial_flush(con, 1000) != KW_OK)
         finish(__LINE__);
     finish(0);

@@ -86,7 +86,9 @@ int kw_vprint(kw_print_fn put, void *ctx, const char *fmt, va_list ap);
  * Blocks as kw_serial_write() does: a thread waits while the transmit ring is full. A caller that cannot wait (handler, boot,
  * interrupts masked) sends polled, loses nothing and takes no lock.
  * One call is one piece: threads that call these three functions or kw_serial_write_atomic() never mix their texts, because
- * one mutex for all ports is held for the whole call. A plain kw_serial_write() may fall in between.
+ * one mutex for all ports is held for the whole call. A plain kw_serial_write() may fall in between. A program that is
+ * unloaded meanwhile writes its piece to the end first; a thread that a fault ends in the call, for example because of a bad
+ * pointer behind "%s", leaves a part of its piece at most, and the others go on.
  * Returns the length of the text (a CR is not counted), or the negative result of the write that failed: KW_ENODEV,
  * KW_ETIMEOUT. Any context except a fault handler. Stack on Cortex-M3: 248 bytes and kw_serial_write(); a
  * handler has them on the stack of KW_CFG_HANDLER_STACK_SIZE, of which one print call takes about 400 bytes. */

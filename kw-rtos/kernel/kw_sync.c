@@ -275,6 +275,17 @@ void kw_mutex_release_locked(kw_mutex_t *m, kw_thread_t *cur)
     kw_prio_update(cur);                /* drop inherited priority */
 }
 
+void kw_mutex_abandon(kw_mutex_t *m, kw_thread_t *t)
+{
+    kw_key_t key = kw_lock();
+
+    kw_slow_enter(&m->lock, &m->nwait);
+    if (m->owner == t)
+        kw_mutex_release_locked(m, t);
+    kw_slow_leave(&m->lock, &m->nwait);
+    kw_unlock(key);
+}
+
 int kw_mutex_idle(kw_mutex_t *m)
 {
     uint32_t skey = kw_spin_lock(&m->lock);

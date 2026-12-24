@@ -1,8 +1,11 @@
 /* Host test: kw_serial_write_text(), kw_serial_printf(), kw_printf() and kw_console_dev() on the real kernel and the model
- * UART: line ends, results, whole lines from several threads, and callers that cannot wait. */
+ * UART: line ends, results, whole lines from several threads, threads that are ended while they print, by an unload and by
+ * a fault, and callers that cannot wait. */
 #include <limits.h>
 #include "serial_bench.h"
+#include "kw_internal.h"                /* kw_thread_scan_range(), as the loader calls it */
 #include <kw/fmt.h>
+#include <kw/kw_fault.h>
 
 const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
@@ -20,7 +23,8 @@ static int (*print)(const char *fmt, ...) = kw_printf;
 static const char *text_at(struct xuart_model *m)
 {
     CHECK(kw_serial_flush(m == &m0 ? UART0 : UART1, 5000) == KW_OK);
-    got[take_all(m, got, 1000)] = '\0';
+    UNTIL(wire_idle(m));
+    got[take(m, got, 1000)] = '\0';
     return got;
 }
 
@@ -83,6 +87,7 @@ static void test_errors(void)
 #if TX == 0
     /* The transmitter stops in the middle of a text: the call says so, although a part is out. */
     freeze(&m1, 1);
+    CHECK(kw_serial_write_text(UART1, "0123456789012345678901234567890123456789", 40) == KW_ETIMEOUT);     /* 16 were taken */
     CHECK(kw_serial_write_text(UART1, "0123456789012345678901234567890123456789\n", 41) == KW_ETIMEOUT);
     CHECK(kw_serial_printf(UART1, "%80s\n", "") == KW_ETIMEOUT);
     freeze(&m1, 0);
@@ -202,6 +207,134 @@ static void test_two_threads(void)
     CHECK(changes > 2u);                /* they did run at the same time */
 }
 
+/* ---- a program that is unloaded while it prints -------------------------------------------------------- */
+#define ROUNDS 12u
+
+/* Memory of a program: thread objects and stacks. */
+static struct program {
+    kw_thread_t t[2];
+    uint32_t stack[2][4096];
+} program __attribute__((aligned(16)));
+
+static void talk(void *arg)
+{
+    uint32_t i;
+
+    for (i = 0;; i++)
+        (void)kw_serial_printf(UART1, FRONT "%s%06lu\n", (const char *)arg, (unsigned long)i);
+}
+
+static void firmware_line(void *arg)
+{
+    if (kw_serial_printf(UART1, "unloaded %lu\n", (unsigned long)*(uint32_t *)arg) > 0)
+        (void)kw_sem_give(&done);
+}
+
+/* 1 if `got` holds whole lines of both threads, each counted from 0, and then the line of the firmware. */
+static int whole_lines(uint32_t round)
+{
+    uint32_t next[2] = { 0, 0 }, i;
+    char want[80], *p = got, *end;
+
+    for (; (end = strstr(p, "\r\n")) != NULL; p = end + 2) {
+        *end = '\0';
+        i = strlen(p) > sizeof FRONT && p[sizeof FRONT - 1u] == 'B';
+        (void)snprintf(want, sizeof want, FRONT "%c%06u", 'A' + (int)i, next[i]);
+        if (strcmp(p, want) != 0)
+            break;
+        next[i]++;
+    }
+    (void)snprintf(want, sizeof want, "unloaded %u", round);
+    return end != NULL && strcmp(p, want) == 0 && end[2] == '\0' && next[0] + next[1] != 0u;
+}
+
+/* As the unload does it: the thread that has the line writes it to the end, the one that waits for the line goes at once,
+ * and the line is free for the next one. */
+static void test_unload(void)
+{
+    static uint32_t n, round;
+    const uintptr_t lo = (uintptr_t)&program, hi = (uintptr_t)(&program + 1);
+    uint32_t i;
+
+    for (round = 0; round < ROUNDS; round++) {
+        uint32_t left = 20000;
+
+        n = 0;
+        set(&finished, 0);
+        spawn("far end", collect, &n, 5, KW_AFFINITY_ANY);
+        for (i = 0; i < 2u; i++)
+            CHECK(kw_thread_create(&program.t[i], "talker", talk, (void *)(uintptr_t)(i == 0u ? "A" : "B"), program.stack[i],
+                                   sizeof program.stack[i], 12, KW_AFFINITY_ANY) == KW_OK);
+        (void)kw_thread_sleep(2u + round % 5u);
+        while (left != 0u && kw_thread_scan_range(lo, hi, 1u) != 0u) {
+            (void)kw_thread_sleep(1);
+            left--;
+        }
+        CHECK(left != 0u);
+        memset(&program, 0x5A, sizeof program);             /* the block has gone back to the heap */
+        spawn("firmware", firmware_line, &round, 12, KW_AFFINITY_ANY);
+        wait_done(1);
+        CHECK(kw_serial_flush(UART1, 10000) == KW_OK);
+        set(&finished, 1);
+        wait_done(1);
+        CHECK(n < sizeof got - 1u);
+        got[n] = '\0';
+        CHECK(whole_lines(round));
+    }
+}
+
+/* ---- a fault while the thread has the line -------------------------------------------------------------- */
+int kw_fault_hook(const kw_fault_info_t *info) { (void)info; return KW_FAULT_KILL_THREAD; }
+
+static uint32_t crasher_has_it;
+
+static void crasher(void *arg)
+{
+    (void)arg;
+    CHECK(kw_serial_line_lock() == 1 && kw_serial_line_lock() == 1);
+    set(&crasher_has_it, 1);
+    (void)kw_thread_sleep(KW_FOREVER);
+}
+
+/* What the handler of a fault does. The thread with the line goes: one that waits gets the line, and after it the next. */
+static void test_fault(void)
+{
+    static uint32_t round = 7;
+    kw_fault_info_t f;
+    uint32_t i;
+
+    for (i = 0; i < 2u; i++) {
+        kw_thread_t *t = kw_thread_self();
+
+        set(&crasher_has_it, 0);
+        memset(&f, 0, sizeof f);
+        f.vector = KW_FAULT_MEM;
+        f.from_thread = f.frame_valid = 1;
+        f.thread = t;                                       /* a fault of a thread that has not got the line */
+        f.sp = (uint32_t)(uintptr_t)t->stack_base + t->stack_size - 64u;
+        t = spawn("crasher", crasher, NULL, 12, KW_AFFINITY_ANY);
+        UNTIL(value(&crasher_has_it) == 1u);
+        CHECK(kw_fault_handle(&f, 0) == (f.thread->stack_base != NULL ? KW_FAULT_KILL_THREAD : KW_FAULT_HALT));
+        if (i == 1u) {
+            spawn("waits", firmware_line, &round, 12, KW_AFFINITY_ANY);
+            spawn("waits", firmware_line, &round, 12, KW_AFFINITY_ANY);
+            (void)kw_thread_sleep(5);
+            CHECK(kw_sem_take(&done, 0) == KW_EAGAIN);      /* the line is still taken */
+        }
+        f.thread = t;
+        f.sp = (uint32_t)(uintptr_t)t->stack_base + t->stack_size - 64u;
+        CHECK(kw_fault_handle(&f, 1) == KW_FAULT_HALT);     /* in a critical section: nothing may be touched */
+        CHECK(t->mutexes == 1u);
+        CHECK(kw_fault_handle(&f, 0) == KW_FAULT_KILL_THREAD);
+        CHECK(t->mutexes == 0u);
+        CHECK(kw_thread_abort(t) == KW_OK && kw_thread_join(t, 2000) == KW_OK);
+        if (i == 0u)
+            spawn("firmware", firmware_line, &round, 12, KW_AFFINITY_ANY);
+        wait_done(i == 0u ? 1 : 2);
+        CHECK(strcmp(text_at(&m1), i == 0u ? "unloaded 7\r\n" : "unloaded 7\r\nunloaded 7\r\n") == 0);
+    }
+}
+
 /* ---- callers that cannot wait ------------------------------------------------------------------------ */
 static uint32_t in_handler;
 static int handler_lock, handler_result;
@@ -249,6 +382,8 @@ KW_TESTS_BEGIN
     KW_TEST(test_errors)
     KW_TEST(test_console)
     KW_TEST(test_two_threads)
+    KW_TEST(test_unload)
+    KW_TEST(test_fault)
     KW_TEST(test_handler)
     KW_TEST(test_no_violation)
 KW_TESTS_END

@@ -77,9 +77,10 @@ kw_add_module(hello_app FIRMWARE native_mod SOURCES hello.c)
 
 - 앞의 둘은 `\n`을 CR LF로 보낸다. `kw_serial_write()`는 바이트를 그대로 보낸다. 서식 없는 글은 `kw_serial_write_text()`로 보내면 CR LF가 된다.
 - **스레드의 출력 한 번은 한 덩어리다.** 두 스레드가 동시에 `kw_printf()`를 불러도 줄이 섞이지 않는다. 그 사이에 직접 부른 `kw_serial_write()`는 끼어들 수 있다.
+- 출력하는 중에 프로그램을 언로드하면 그 줄을 끝까지 쓴 다음에 끝난다. `%s`에 잘못된 포인터를 준 스레드가 폴트로 끝나도(`KW_FAULT_KILL_THREAD`) 줄 잠금은 풀리고 다른 스레드의 출력은 계속된다.
 - 스레드는 전송 링이 차면 기다린다. 인터럽트 핸들러, 부팅 코드, 인터럽트를 막은 코드에서는 잠금 없이 폴링으로 보낸다. 핸들러 스택을 약 400바이트 쓰므로 `KW_CFG_HANDLER_STACK_SIZE`를 512보다 크게 잡는다. 폴트 핸들러에서는 부르지 않는다.
 - 실수는 컴파일러가 찾는다. Arm에서 `uint32_t`는 `unsigned long`이므로 `%lu`나 `<inttypes.h>`의 `PRIu32`를 쓴다. 부동소수점 변환은 없다. 변환 목록은 `include/kw/fmt.h`에 있다.
-- 출력하는 스레드는 그만큼의 스택(약 320바이트)이 남아 있어야 한다.
+- `kw_printf()`만 부르는 스레드가 Cortex-M3에서 스택 320바이트를 쓴다(저장한 레지스터 포함). 출력하는 스레드에는 512바이트부터 준다.
 
 ## 장치 쓰기
 
@@ -124,8 +125,8 @@ Cortex-M3, GCC 13.3 `-Os`. 명령어 수는 QEMU `mps2-an385`에서 센 것이�
 | `kw_printf()`, `kw_serial_printf()`와 `v` 형태 / `kw_serial_write_text()` / 줄 잠금 | 106 B / 134 B / 48 B |
 | 애플리케이션 시작과 종료 / 애플리케이션 하나 | 154 B / 상수 24 B, RAM 164 B와 스택 |
 | `hello_app.kwm` | 178 B, 그중 실행 이미지 120 B |
-| 이미지 `native` 전체 (보드 `qemu_m3`, 커널과 직렬 드라이버 포함) | 코드와 상수 11.2 KB, RAM 3.5 KB |
-| `kw_printf("%d\n", 12345)`, `kw_serial_write()`의 몫 제외 | 691 명령어 (줄 잠금 131 포함), 스택 244 B |
+| 이미지 `native` 전체 (보드 `qemu_m3`, 커널과 직렬 드라이버 포함) | 코드와 상수 11.1 KB, RAM 3.5 KB |
+| `kw_printf("%d\n", 12345)`, `kw_serial_write()`의 몫 제외 | 645 명령어 (줄 잠금 85 포함), 스택 228 B |
 | 같은 호출에서 `kw_serial_write_text()`와 줄 잠금의 몫 제외 | 740 사이클 (M0: 903) |
 | `kw_snprintf(buf, 64, "%d", 12345)` | 350 명령어, 561 사이클 (M0: 692), 스택 144 B |
 

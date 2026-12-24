@@ -6,7 +6,8 @@
   names     no name of POSIX in the images, the export table, the module SDK and the program files; hello.kwm needs
             five calls; a source that wants such a name is refused; the checks notice a planted name. Runs nothing
   builtin   the applications as parts of the firmware: text, whole lines from two threads and exit codes
-  loader    the same sources as program files, and one that is killed with a device, a file and a timer in its hands
+  loader    the same sources as program files, one that is killed with a device, a file and a timer in its hands, one that is
+            killed while two threads of it print, and one that crashes in kw_printf()
   cost      instructions, stack and bytes of the print functions, against the limits below
 
 Exit status: 0 good, 1 bad, 77 no qemu-system-arm."""
@@ -31,12 +32,15 @@ from kwelf import Elf                                                           
 IMAGES = ('native_builtin', 'native_loader', 'native_cost')
 HELLO = r'hello: 0 argument\(s\), up \d+ ms'
 HELLO_IMPORTS = {'kw_console_dev', 'kw_dev_get_from', 'kw_dev_put_from', 'kw_printf', 'kw_uptime_ms'}
+TEXT = {'kw_vfmt', 'kw_vprint', 'kw_snprintf', 'kw_vsnprintf', 'kw_printf', 'kw_serial_printf', 'kw_serial_vprintf', 'kw_err_text'}
 LIBC = {'memchr', 'strcpy', 'strncpy', 'strchr', 'strnlen', 'strrchr', 'strtol', 'strtoul', 'atoi'}
 # Limits on the Cortex-M3, GCC 13.3 -Os: the least and the most. In the order of the enum of cost.c: 200 nop; kw_printf() of a
 # number with 5 digits and of a text with 5 letters, above kw_serial_write() and with the line lock; kw_snprintf() of the
-# number; the line lock alone. Then bytes of stack above kw_serial_write().
-INSNS = {'insns[0]': (195, 210), 'insns[1]': (100, 700), 'insns[2]': (100, 480), 'insns[4]': (100, 380), 'insns[6]': (10, 140)}
-STACK = {'stack_print': (100, 260)}
+# number; the line lock alone. Then bytes of stack: above
+# kw_serial_write(), and all of a thread that only prints a number (kw/app.h says how many).
+INSNS = {'insns[0]': (195, 210), 'insns[1]': (100, 680), 'insns[2]': (100, 480), 'insns[4]': (100, 380), 'insns[6]': (10, 90)}
+STACK = {'stack_print': (100, 240), 'stack_thread': (260, 336)}
+ENDS = 8                                                                        # as in loader.c
 BYTES = {'kw_vfmt': 794, 'kw_vsnprintf+kw_snprintf': 99, 'kw_vprint+print_flush': 99, 'kw_serial_write_text+write_whole': 142,
          'kw_serial_vprintf+kw_serial_printf+kw_printf+put_serial': 124, 'kw_console_dev': 8,
          'kw_serial_line_lock+kw_serial_line_unlock': 54}
@@ -48,7 +52,12 @@ POSIX = frozenset('''open close read write lseek unlink stat fstat fsync isatty 
     perror printf vprintf dprintf vdprintf fprintf sprintf snprintf vsnprintf puts putchar getchar clock_gettime nanosleep usleep
     sleep exit _exit abort getpid ioctl select poll malloc free calloc realloc pthread_create pthread_join pthread_exit pthread_self
     pthread_detach pthread_mutex_init pthread_mutex_lock pthread_mutex_unlock pthread_cond_wait pthread_cond_signal sched_yield
-    sem_init sem_wait sem_post sem_getvalue'''.split())
+    sem_init sem_wait sem_post sem_getvalue sem_trywait sem_timedwait sem_destroy pipe dup dup2 fcntl access truncate ftruncate chdir getcwd
+    kill raise signal sigaction alarm pause time gettimeofday clock clock_settime clock_getres clock_nanosleep environ getenv errno strerror
+    fopen fclose fread fwrite fflush fseek ftell fgetc fgets fputc fputs getc gets putc ungetc feof ferror fileno fdopen fscanf scanf sscanf
+    vfprintf vsprintf stdin stdout stderr strdup strndup atexit system mmap munmap mprotect sbrk _sbrk _write _read _open _close _lseek _fstat
+    _isatty _kill _getpid pthread_equal pthread_cancel pthread_mutex_trylock pthread_cond_init pthread_cond_timedwait pthread_cond_broadcast
+    pthread_attr_init pthread_key_create pthread_once mq_open mq_send mq_receive timer_create timer_settime'''.split())
 HEADERS = frozenset('''assert.h dirent.h errno.h fcntl.h pthread.h sched.h semaphore.h stdio.h time.h unistd.h sys/stat.h
     sys/types.h'''.split())
 
@@ -131,8 +140,10 @@ class Names:
         with open(os.path.join(self.a.images, 'native_loader', 'exports.json'), encoding='utf-8') as f:
             exports = json.load(f)['exports']
         self.must(not self.table(exports), f'export table: {self.table(exports)}')
-        names = {e['name'] for e in exports}
-        self.must(LIBC <= names, f'not exported: {sorted(LIBC - names)}')
+        for group, want in (('text', TEXT), ('libc', LIBC), ('module', {'kw_app_exit'})):       # the words of EXPORTS in the guide
+            have = {e['name'] for e in exports if e['group'] == group}
+            self.must(want <= have, f'not exported in the group {group}: {sorted(want - have)}')
+            self.must(group != 'text' or have <= want, f'also exported in the group {group}: {sorted(have - want)}')
         with open(os.path.join(self.sdk, 'exports.keys'), encoding='utf-8') as f:
             keys = set(re.findall(r'\w+', f.read()))
         self.must('kw_printf' in keys and not posix_in(keys), f'exports.keys: {posix_in(keys)}')
@@ -215,12 +226,28 @@ def builtin(a):
 
 
 def loader(a):
-    order = {next(k for k in ('hello', 'quitter', 'holder') if k in os.path.basename(m)): m for m in a.modules}
-    wrong, text = run(a, 'native_loader', [order['hello'], order['quitter'], order['holder']],
+    names = ('hello', 'quitter', 'holder', 'talker', 'crasher')            # by their numbers in loader.c
+    order = {next(k for k in names if k in os.path.basename(m)): m for m in a.modules}
+    wrong, text = run(a, 'native_loader', [order[n] for n in names],
                       expect='failed_at:0,missing:0,hello_code:0,quitter_code:7')
     lines = lines_of(text, wrong)
-    if len(lines) != 1 or not re.fullmatch(HELLO, lines[0]):
-        wrong.append(f'the text is {lines}')
+    if not lines or not re.fullmatch(HELLO, lines[0]):
+        wrong.append(f'the first line is {lines[:1]}')
+    # talker.c, ended ENDS times: each time whole lines of both threads, counted from 0, and then the line of the firmware.
+    # crasher.c, whose own line never comes: alone, and beside talker.c.
+    want = [(['second', 'talker'], 'unloaded')] * ENDS + [([], 'after the fault'), (['second', 'talker'], 'after the fault')]
+    count, at = {}, 0
+    for line in lines[1:]:
+        m = re.fullmatch(r'\[(talker|second) (\d{4})(?: 0123456789){4}\]', line)
+        if m and int(m[2]) == count.get(m[1], 0):
+            count[m[1]] = int(m[2]) + 1
+        elif at < len(want) and (sorted(count), line) == want[at]:
+            count, at = {}, at + 1
+        elif not m or at < len(want) or int(m[2]) == 0:         # the last talker.c goes on until it is unloaded
+            wrong.append(f'behind {at} ends of a program and {count}: the line {line!r}')
+            break
+    if at != len(want):
+        wrong.append(f'{at} ends of a program that prints, not {len(want)}')
     return wrong
 
 

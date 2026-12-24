@@ -12,6 +12,8 @@ __attribute__((weak)) int kw_fault_hook(const kw_fault_info_t *info)
     return KW_FAULT_HALT;
 }
 
+__attribute__((weak)) void kw_fault_end_thread(kw_thread_t *t) { (void)t; }
+
 int kw_fault_handle(kw_fault_info_t *f, int in_critical_section)
 {
     kw_thread_t *t = f->thread;
@@ -38,6 +40,8 @@ int kw_fault_handle(kw_fault_info_t *f, int in_critical_section)
     kw_last_fault = *f;
     kw_fault_count++;
     action = kw_fault_hook(f);
-    return (action == KW_FAULT_KILL_THREAD && f->recoverable)
-               ? KW_FAULT_KILL_THREAD : KW_FAULT_HALT;
+    if (action != KW_FAULT_KILL_THREAD || !f->recoverable)
+        return KW_FAULT_HALT;
+    kw_fault_end_thread(t);             /* recoverable: the thread is in no critical section, so the locks may be taken */
+    return KW_FAULT_KILL_THREAD;
 }

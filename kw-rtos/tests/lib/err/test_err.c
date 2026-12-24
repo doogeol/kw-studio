@@ -1,5 +1,6 @@
 /* kw_err_text(): every code of kw/kw_err.h has a text of its own, everything else is "failed". */
 #include <limits.h>
+#include <stdio.h>
 #include "kw_test.h"
 
 static void test_err_text(void)
@@ -25,6 +26,26 @@ static void test_err_text(void)
     CHECK(strcmp(kw_err_text(INT_MIN), "failed") == 0 && strcmp(kw_err_text(-1000), "failed") == 0);
 }
 
+/* The header itself: a code that is new there and unknown here has no text yet, and nothing else would say so. */
+static void test_header(void)
+{
+    FILE *f = fopen(ERR_HEADER, "r");
+    char line[256], name[32];
+    int code, n = 0;
+
+    CHECK(f != NULL);
+    if (f == NULL)
+        return;
+    while (fgets(line, sizeof line, f) != NULL)
+        if (sscanf(line, "#define KW_E%31[A-Z0-9] (%d)", name, &code) == 2) {
+            n++;
+            CHECK(strcmp(kw_err_text(code), "failed") != 0);
+        }
+    (void)fclose(f);
+    CHECK(n >= 18 && strcmp(kw_err_text(-n - 1), "failed") == 0);       /* each number once */
+}
+
 KW_TESTS_BEGIN
+    KW_TEST(test_header)
     KW_TEST(test_err_text)
 KW_TESTS_END

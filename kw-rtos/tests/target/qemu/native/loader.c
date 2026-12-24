@@ -3,9 +3,12 @@
 #include <kw/app.h>
 #include <kw/blockdev.h>
 #include <kw/drivers/serial.h>
+#include <kw/kw_fault.h>
 #include <kw/kw_fs.h>
 #include <kw/kw_module.h>
 #include "../../kernel/test_image.h"
+
+#define ENDS 8u                 /* unloads of talker.c; native_apps.py knows the number */
 
 /* PSRAM: 16 MB, from the build; the runner puts the files there. */
 #define FILE_AT(n) (PSRAM + 0x10000u * (n))
@@ -13,14 +16,15 @@
 KW_USED volatile uint32_t failed_at, missing;
 KW_USED volatile int32_t hello_code, quitter_code;
 
-static kw_thread_t first;
-static uint32_t first_stack[1024] TEST_STACK;
+static kw_thread_t first, after;
+static uint32_t first_stack[1024] TEST_STACK, after_stack[256] TEST_STACK;
 static uint8_t arena[16 * 1024] __attribute__((aligned(8)));
 static uint8_t disk[32 * 512];
 static kw_ramdisk_t ramdisk;
 static kw_fs_t fs;
 
 FATAL_ENDS_THE_RUN
+int kw_fault_hook(const kw_fault_info_t *info) { (void)info; return KW_FAULT_KILL_THREAD; }
 
 static void bad(uint32_t line)
 {
@@ -44,11 +48,20 @@ static int load(uint32_t n, int argc, char *const argv[])
 
 static uint32_t references(void) { return kw_console_dev()->state->refs; }
 
+static void print_line(void *arg) { MUST(kw_printf("%s\n", (const char *)arg) > 0); }
+
+/* In a thread of its own: it would wait for ever if the line lock had died with a thread of the program. */
+static void firmware_prints(const char *text)
+{
+    MUST(kw_thread_create(&after, "after", print_line, (void *)(uintptr_t)text, after_stack, sizeof after_stack, 1,
+                          KW_AFFINITY_ANY) == KW_OK && kw_thread_join(&after, KW_MS(200)) == KW_OK);
+}
+
 static void first_thread(void *arg)
 {
     const uintptr_t lo = (uintptr_t)arena, hi = lo + sizeof arena;
     kw_fs_dirent_t st;
-    uint32_t empty, before;
+    uint32_t empty, before, i;
     int code = -1;
 
     (void)arg;
@@ -75,6 +88,25 @@ static void first_thread(void *arg)
     MUST(kw_dev_purge(lo, hi) == 0u && kw_fs_purge(lo, hi) == 0u && kw_timer_purge_range(lo, hi) == 0u);
     MUST(kw_fs_stat(&fs, "/held", &st) == KW_OK && st.size == 4u);      /* closed, not only forgotten */
     MUST(kw_fs_unmount(&fs) == KW_OK);
+
+    /* Ended in the middle of a line: the line is written to its end, and the next one of the firmware comes out. */
+    for (i = 0; i < ENDS; i++) {
+        MUST(load(3, 0, NULL) == KW_OK);
+        (void)kw_thread_sleep(3u + i);
+        MUST(kw_mod_unload("talker") == KW_OK && kw_mod_free_bytes() == empty);
+        firmware_prints("unloaded");
+    }
+
+    /* A fault in kw_printf(), alone and with two threads of another program that wait for the line. */
+    for (i = 0; i < 2u; i++) {
+        MUST(i == 0u || load(3, 0, NULL) == KW_OK);
+        MUST(load(4, 0, NULL) == KW_OK);
+        (void)kw_thread_sleep(10);
+        MUST(kw_fault_count == i + 1u);
+        firmware_prints("after the fault");
+        MUST(kw_mod_unload("crasher") == KW_OK && (i == 0u || kw_mod_unload("talker") == KW_OK));
+        MUST(kw_mod_free_bytes() == empty);
+    }
     MUST(kw_serial_flush(kw_console_dev(), 1000) == KW_OK);
     finish(0);
 }

@@ -35,7 +35,8 @@ extern "C" {
  *   version      0 to 65535, shown by the loader
  *   main         int main(int argc, char **argv), under any name; may be static. argv[argc] is NULL. What it returns is the
  *                exit code
- *   stack_size   bytes for its thread: a multiple of 16, 256 to 65520. One that prints needs 320 of them for that
+ *   stack_size   bytes for its thread: a multiple of 16, 256 to 65520. On a Cortex-M3 a thread that does nothing but
+ *                call kw_printf() uses 320 of them, the saved registers included: 512 is a small stack for one that prints
  *   prio         a constant from 0, the highest, to KW_CFG_PRIO_LEVELS - 1
  * In a firmware: a thread object, the stack and a constant record of 24 bytes; argc is 1. In a program file: what the loader
  * needs to make them, and the arguments come from kw_mod_load() or the shell. */
@@ -76,8 +77,8 @@ struct kw_app {
  * thread, when kw_dev_init(1) is done. An image that does not call it does not contain it. */
 int kw_apps_start(void);
 
-/* Exit code of the application `name` of the firmware; KW_APP_RUNNING until it has ended, also before it was started;
- * KW_ENOENT: the image has no such application. Any context. For a program file: kw_mod_wait(). */
+/* Exit code of the application `name` of the firmware; KW_APP_RUNNING until it has ended, also before it was started, and
+ * for ever if a fault or kw_thread_abort() has ended its thread; KW_ENOENT: the image has no such application. Any context. For a program file: kw_mod_wait(). */
 int32_t kw_app_result(const char *name);
 #define KW_APP_RUNNING INT32_MAX    /* no exit code */
 #endif
