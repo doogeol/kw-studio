@@ -1,6 +1,6 @@
 /* kw-rtos transfer: binary data over a console in blocks that are checked and asked for again (KW_CFG_XFER). The shell command
  * `xfer <command>` runs a command that takes a file, such as insmod, and gets its data this way; "kw send" and "kw update" are
- * the other side. kw_diag_init() registers it. It needs KW_CFG_XFER_BLOCK bytes of the shell's stack and about 200 more. */
+ * the other side. kw_diag_init() registers it. It needs KW_CFG_XFER_BLOCK bytes of the shell's stack and about 300 more. */
 #ifndef KW_XFER_H
 #define KW_XFER_H
 
