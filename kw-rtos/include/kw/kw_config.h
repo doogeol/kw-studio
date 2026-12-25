@@ -890,58 +890,50 @@
 /* @kwopt KW_CFG_CRASH_RECORD bool
  * Cause, registers and part of the stack of a crash are kept over the reset, at a fixed place that the next image finds,
  * whichever it is (kw/crash.h). The main free area of data RAM ends that much and 4096 bytes earlier; the 4096 are free
- * memory of their own, __kw_data_top_start in kw/linker.h.
- * STAND-IN: there is the place in RAM, and functions that write and find nothing yet. */
+ * memory of their own, __kw_data_top_start in kw/linker.h. */
 #ifndef KW_CFG_CRASH_RECORD
 #define KW_CFG_CRASH_RECORD 0
 #endif
 
 /* @kwopt KW_CFG_CRASH_SIZE int 128..1024
- * Bytes of data RAM for the crash record, a multiple of 4; of 512 to save it on an eMMC.
- * STAND-IN: only the place in RAM yet. */
+ * Bytes of data RAM for the crash record, a multiple of 4; of 512 to save it on an eMMC. */
 #ifndef KW_CFG_CRASH_SIZE
 #define KW_CFG_CRASH_SIZE 256
 #endif
 
 /* @kwopt KW_CFG_CRASH_SAVE bool
- * The start after a crash copies the record to the partition "crash", where it survives a loss of power.
- * STAND-IN: the functions are there and do nothing yet. */
+ * The start after a crash copies the record to the partition "crash", where it survives a loss of power. */
 #ifndef KW_CFG_CRASH_SAVE
 #define KW_CFG_CRASH_SAVE 0
 #endif
 
 /* @kwopt KW_CFG_SUPERVISE bool
- * Threads report within a time limit, and the hardware watchdog is fed only while all of them do (kw/supervise.h).
- * STAND-IN: the functions are there and do nothing yet. */
+ * Threads report within a time limit, and the hardware watchdog is fed only while all of them do (kw/supervise.h). */
 #ifndef KW_CFG_SUPERVISE
 #define KW_CFG_SUPERVISE 0
 #endif
 
 /* @kwopt KW_CFG_SUP_CLIENTS int 1..16
- * Threads that can be supervised at the same time. 8 bytes of RAM each.
- * STAND-IN: the functions are there and do nothing yet. */
+ * Threads that can be supervised at the same time. 8 bytes of RAM each. */
 #ifndef KW_CFG_SUP_CLIENTS
 #define KW_CFG_SUP_CLIENTS 4
 #endif
 
 /* @kwopt KW_CFG_RECOVERY bool
  * A table says what follows a fault or a fatal error: halt, end the thread, unload the module, reset (kw/recovery.h). The
- * subsystem defines kw_fault_hook() and kw_fatal_hook() then.
- * STAND-IN: the functions are there and do nothing yet. */
+ * subsystem defines kw_fault_hook() and kw_fatal_hook() then. */
 #ifndef KW_CFG_RECOVERY
 #define KW_CFG_RECOVERY 0
 #endif
 
 /* @kwopt KW_CFG_RECOVERY_SAFE_AFTER int 1..255
- * After so many abnormal starts in a row the system starts without its optional parts, loadable modules first.
- * STAND-IN: the functions are there and do nothing yet. */
+ * After so many abnormal starts in a row the system starts without its optional parts, loadable modules first. */
 #ifndef KW_CFG_RECOVERY_SAFE_AFTER
 #define KW_CFG_RECOVERY_SAFE_AFTER 3
 #endif
 
 /* @kwopt KW_CFG_RECOVERY_HALT_AFTER int 2..255
- * After so many abnormal starts in a row a failure stops the core instead of resetting the system.
- * STAND-IN: the functions are there and do nothing yet. */
+ * After so many abnormal starts in a row a failure stops the core instead of resetting the system. */
 #ifndef KW_CFG_RECOVERY_HALT_AFTER
 #define KW_CFG_RECOVERY_HALT_AFTER 6
 #endif
@@ -1191,6 +1183,8 @@
 #if KW_CFG_RECOVERY && KW_CFG_MODULES && !KW_CFG_WORKQ
 #error "KW_CFG_RECOVERY=1 with KW_CFG_MODULES=1 needs KW_CFG_WORKQ=1: the system work queue unloads a module that failed"
 #endif
+/* The unload of a module that crashed used 1092 bytes on a Cortex-M0 and 996 on a Cortex-M3 with a file on a RAM disk to close,
+ * and 204 and 164 without one (tests/emu/test_crash.py). The rest is for the driver of a real disk and for exit() of a module. */
 #if KW_CFG_RECOVERY && KW_CFG_MODULES && KW_CFG_SYS_WORKQ_STACK_SIZE < 1024
 #error "KW_CFG_RECOVERY=1 with KW_CFG_MODULES=1 needs KW_CFG_SYS_WORKQ_STACK_SIZE of at least 1024: a module is unloaded there"
 #endif

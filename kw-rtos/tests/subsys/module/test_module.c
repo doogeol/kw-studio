@@ -823,6 +823,36 @@ static void test_pins(void)
     ALL_FREE();
 }
 
+/* Unloading by the base of the block, for which the caller has a pin: what the recovery after a crash does. Somebody who waits
+ * for the program does not save it, another pin does. */
+static void test_unload_base(void)
+{
+    uint32_t n = make(f1, "app", KW_MOD_APP, A_SLEEP, -1, 0);
+    const kw_thread_t *app = NULL;
+    const void *base;
+    kw_mod_status_t s;
+    int x0 = exits;
+
+    CHECK(load_file1(n) == KW_OK);
+    PUT(waited, 0);
+    help(waiter, NULL, 5);
+    AWAIT(state("app", &s) && s.refs == 1);
+    base = kw_mod_base(s.base);
+    CHECK(threads_named("app", &app) == 1 && kw_mod_thread_base(app) == base && kw_mod_thread_base(kw_thread_self()) == NULL);
+    CHECK(kw_mod_ref(base, 1) == KW_OK && kw_mod_unload_base(base) == KW_OK && kw_mod_base(base) == NULL);
+    helped();
+    CHECK(waited == 1 && wait_code == KW_MOD_KILLED && !state("app", NULL));
+    ALL_FREE();
+
+    n = make(f1, "drv", KW_MOD_DRIVER, D_OK, D_EXIT, 0);
+    CHECK(load_file1(n) == KW_OK && state("drv", &s));
+    base = kw_mod_base(s.base);
+    CHECK(kw_mod_ref(base, 1) == KW_OK && kw_mod_ref(base, 1) == KW_OK && kw_mod_unload_base(base) == KW_EBUSY && exits == x0);
+    CHECK(state("drv", &s) == KW_MOD_STATE_LIVE && s.refs == 1);        /* the pin of the caller is gone in every case */
+    CHECK(kw_mod_unload_base(base) == KW_OK && exits == x0 + 1);
+    ALL_FREE();
+}
+
 /* ---- what a module leaves behind --------------------------------------------------- */
 static void test_leftovers(void)
 {
@@ -1459,6 +1489,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_reaping)
     KW_TEST(test_waiting)
     KW_TEST(test_pins)
+    KW_TEST(test_unload_base)
     KW_TEST(test_leftovers)
     KW_TEST(test_driver_core)
     KW_TEST(test_sequence_of_a_module)

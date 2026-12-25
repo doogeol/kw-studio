@@ -4,10 +4,10 @@
  *   D kw_driver_unregister_range()   C kw_dev_cb_purge()   S kw_shell_purge()   T kw_timer_purge_range()
  *   W kw_work_purge_range()          H kw_thread_scan_range()                   z kw_thread_sleep()
  *   x exit() of the module           R kw_dev_purge()      F kw_fs_purge()      L kw_log_purge_range()
- *   f the block is freed
+ *   P kw_sup_purge_range()          f the block is freed
  *   s kw_arch_code_sync()            i init() of the module
  *
- * One pass over a module is DCSTWH. The block is freed after two passes in a row that found nothing alive. */
+ * One pass over a module is PDCSTWH. The block is freed after two passes in a row that found nothing alive. */
 #include "loader_stubs.h"
 #include <kw/crc.h>
 #include <kw/device.h>
@@ -16,6 +16,7 @@
 #include <kw/kw_shell.h>
 #include <kw/kw_work.h>
 #include <kw/log.h>
+#include <kw/supervise.h>
 
 static int checks, failures;
 #define CHECK(cond) do { \
@@ -29,7 +30,7 @@ static int checks, failures;
 const kw_export_t kw_export_table[] = { { 0, NULL } };
 const uint32_t kw_export_count = 0;
 
-#define PASS "DCSTWH"
+#define PASS "PDCSTWH"
 #define TICKS KW_MS(KW_CFG_MOD_KILL_WAIT_MS)
 
 static char calls[16u + 8u * 1100u];
@@ -66,6 +67,7 @@ int kw_driver_unregister_range(const void *lo, const void *hi)
     purge_call('D', (uintptr_t)lo, (uintptr_t)hi);
     return unregisters && --unregisters == 0 ? KW_EBUSY : KW_OK;
 }
+uint32_t kw_sup_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('P', lo, hi); return 1; }
 uint32_t kw_dev_cb_purge(uintptr_t lo, uintptr_t hi) { purge_call('C', lo, hi); return alive(&busy_c); }
 void kw_shell_purge(uintptr_t lo, uintptr_t hi) { purge_call('S', lo, hi); }
 uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('T', lo, hi); return 3; }       /* stopped, not alive */
@@ -176,28 +178,28 @@ int main(void)
 
     /* a driver: its device drivers go before exit(), which is the last chance to refuse; the references and files last */
     CHECK(load(KW_MOD_DRIVER) == KW_OK && called("si") && state() == KW_MOD_STATE_LIVE);
-    CHECK(unload() == KW_OK && called("Dx" PASS PASS "RFLf") && stub_live == 0);
+    CHECK(unload() == KW_OK && called("Dx" PASS PASS "RFPLf") && stub_live == 0);
     /* a device is in use: nothing else has happened */
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
     unregisters = 1;
     CHECK(unload() == KW_EBUSY && called("D") && state() == KW_MOD_STATE_LIVE);
-    CHECK(unload() == KW_OK && called("Dx" PASS PASS "RFLf"));
+    CHECK(unload() == KW_OK && called("Dx" PASS PASS "RFPLf"));
     /* a program has no exit() */
     CHECK(load(KW_MOD_APP) == KW_OK && called("s"));
-    CHECK(unload() == KW_OK && called("D" PASS PASS "RFLf") && stub_live == 0);
+    CHECK(unload() == KW_OK && called("D" PASS PASS "RFPLf") && stub_live == 0);
 
     /* each thing that may be alive starts the count of the two clean passes again */
     for (i = 0; i < 3; i++) {
         CHECK(load(KW_MOD_DRIVER) == KW_OK);
         *source[i] = 2;
-        CHECK(unload() == KW_OK && called("Dx" PASS "z" PASS "z" PASS PASS "RFLf") && stub_live == 0);
+        CHECK(unload() == KW_OK && called("Dx" PASS "z" PASS "z" PASS PASS "RFPLf") && stub_live == 0);
     }
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
     unregisters = 2;                            /* a driver that was registered again, by exit() for example */
-    CHECK(unload() == KW_OK && called("Dx" PASS "z" PASS PASS "RFLf"));
+    CHECK(unload() == KW_OK && called("Dx" PASS "z" PASS PASS "RFPLf"));
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
     unregisters = 3;                            /* a clean pass in between does not count */
-    CHECK(unload() == KW_OK && called("Dx" PASS PASS "z" PASS PASS "RFLf"));
+    CHECK(unload() == KW_OK && called("Dx" PASS PASS "z" PASS PASS "RFPLf"));
 
     /* the time is up: the block and everything in it are kept, and exit() is not called again */
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
@@ -208,20 +210,20 @@ int main(void)
     CHECK(called(PASS) && state() == KW_MOD_STATE_STUCK && busy_h == 0);
     ncalls = 0;
     kw_mod_reap();
-    CHECK(called(PASS PASS "RFLf") && state() == 0 && stub_live == 0);
+    CHECK(called(PASS PASS "RFPLf") && state() == 0 && stub_live == 0);
     CHECK(load(KW_MOD_DRIVER) == KW_OK);
     busy_w = TICKS + 1u;
     CHECK(unload() == KW_ETIMEOUT && state() == KW_MOD_STATE_STUCK);
-    CHECK(unload() == KW_OK && called(PASS PASS "RFLf"));
+    CHECK(unload() == KW_OK && called(PASS PASS "RFPLf"));
 
     /* a failed init(): the same without exit() */
     init_result = -5;
-    CHECK(load(KW_MOD_DRIVER) == -5 && called("si" PASS PASS "RFLf") && state() == 0 && stub_live == 0);
+    CHECK(load(KW_MOD_DRIVER) == -5 && called("si" PASS PASS "RFPLf") && state() == 0 && stub_live == 0);
     init_result = 1;
-    CHECK(load(KW_MOD_DRIVER) == KW_EINVAL && called("si" PASS PASS "RFLf"));
+    CHECK(load(KW_MOD_DRIVER) == KW_EINVAL && called("si" PASS PASS "RFPLf"));
     init_result = -5;
     busy_c = 1;
-    CHECK(load(KW_MOD_DRIVER) == -5 && called("si" PASS "z" PASS PASS "RFLf") && stub_live == 0);
+    CHECK(load(KW_MOD_DRIVER) == -5 && called("si" PASS "z" PASS PASS "RFPLf") && stub_live == 0);
     init_result = 0;
 
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);

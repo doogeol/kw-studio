@@ -1,0 +1,18 @@
+/* What the command "crash" sends for the two records of test_command (tests/subsys/diag/test_crash.c): a fault, a panic.
+ * tests/tools/test_crashdec.py reads them, too. */
+"$KC,fc,0,302011d,7060504,10203,0,12d687,0,0,0*5885\n"
+"$KC,fc,20,0,b000301,210e03,0,0,85a5b5a5,85a5b5a5,85a5b5a5*94a1\n"
+"$KC,fc,40,85a5b5a5,85a5b5a5,20001101,20001000,0,20000100,0,0*3c12\n"
+"$KC,fc,60,0,0,fffffffd,dffffeff,dffffefb,dffffef7,dffffef3,dffffeef*75be\n"
+"$KC,fc,80,dffffeeb,dffffee7,dffffee3,dffffedf,dffffedb,dffffed7,dffffed3,dffffecf*a2f5\n"
+"$KC,fc,a0,dffffecb,dffffec7,dffffec3,dffffebf,dffffebb,dffffeb7,dffffeb3,dffffeaf*b191\n"
+"$KC,fc,c0,dffffeab,dffffea7,dffffea3,dffffe9f,dffffe9b,dffffe97,dffffe93,dffffe8f*184e\n"
+"$KC,fc,e0,dffffe8b,dffffe87,dffffe83,dffffe7f,7f0100fc,e3178cf6,5243574b*f3be\n"
+"$KC,fc,0,302011d,7060504,10203,0,12d687,0,73206f6e,6f736e65*f8f5\n"
+"$KC,fc,20,72,6,ff,55aa,20002000,0,0,0*d914\n"
+"$KC,fc,40,0,0,0,0,0,0,0,0*7eec\n"
+"$KC,fc,60,0,0,0,0,0,0,0,0*156f\n"
+"$KC,fc,80,0,0,0,0,0,0,0,0*07e6\n"
+"$KC,fc,a0,0,0,0,0,0,0,0,0*3373\n"
+"$KC,fc,c0,0,0,0,0,0,0,0,0*58f0\n"
+"$KC,fc,e0,0,0,0,0,7f0100fc,f6c76b8a,5243574b*021a\n"

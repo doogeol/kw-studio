@@ -29,7 +29,7 @@ void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, 
     fatal_cause = cause;
     fatal_code = code;
     fatal_thread = thread;
-    CHECK(name == NULL && aux0 == 0 && aux1 == 0);
+    CHECK(name == NULL && aux0 != 0 && aux1 == 0);
     kw_arch_irq_restore(0);
     kw_thread_exit();                   /* the hook would stop the core for good */
 }

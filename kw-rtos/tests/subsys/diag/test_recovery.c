@@ -1,0 +1,358 @@
+/* Recovery: what follows a crash, for every cause, policy, state of the thread and level, with the real crash record. A reset
+ * and a core that stops come back to the test. The loader is a stand-in; tests/subsys/module/test_module.c has the real one. */
+#include <setjmp.h>
+#include <kw/kw_arch.h>
+enum { WENT_ON, RESET_HARD, RESET_SYNCED, STOPPED };
+static __attribute__((noreturn)) void leave(int how);
+static void stopped(void) { leave(STOPPED); }
+#include <kw/drv_os.h>
+#include <kw/kw_work.h>
+#include "crash_env.h"
+#define kw_arch_cpu_relax stopped
+#ifndef KW_TEST_RECOVERY_SOURCE                /* the negative control brings one with a defect */
+#define KW_TEST_RECOVERY_SOURCE "../../../subsys/diag/kw_recovery.c"
+#endif
+#include KW_TEST_RECOVERY_SOURCE
+#undef kw_arch_cpu_relax
+#include "../../../kernel/kw_internal.h"
+
+extern struct kw_recovery_rule *const policy;       /* crash_policy.c: kw_recovery_rules */
+
+/* ---- the end of a run -------------------------------------------------------------------------------------- */
+static jmp_buf back;
+static kw_thread_t *test_thread;
+static kw_sem_t worker_left;
+static volatile int worker_end;
+
+static void leave(int how)
+{
+    kw_arch_irq_restore(0);
+    if (kw_thread_self() == test_thread)
+        longjmp(back, how);
+    worker_end = how;                               /* the system work queue */
+    (void)kw_sem_give(&worker_left);
+    for (;;)
+        kw_thread_exit();
+}
+
+void kw_arch_reset(void) { leave(RESET_HARD); }
+void kw_boot_reset(void) { leave(RESET_SYNCED); }
+/* How the code that follows ends. */
+#define ENDS() setjmp(back)
+
+/* ---- the loader --------------------------------------------------------------------------------------------- */
+#define MOD_A ((const void *)0x20008000u)
+#define MOD_B ((const void *)0x2000A000u)
+#define IN_FIRMWARE 0x20001000u
+static uint32_t base_calls, pin_calls, unloads;
+static int pin_result, unload_result;
+static const void *unloaded, *thread_of;            /* thread_of: the module of every thread */
+
+const void *kw_mod_base(const void *addr)
+{
+    uint32_t a = (uint32_t)(uintptr_t)addr & 0xFFFFE000u;
+
+    base_calls++;
+    return a == 0x20008000u ? MOD_A : a == 0x2000A000u ? MOD_B : NULL;
+}
+const void *kw_mod_thread_base(const kw_thread_t *t) { CHECK(t != NULL); return thread_of; }
+int kw_mod_ref(const void *addr, int delta)
+{
+    CHECK(delta == 1 && (addr == MOD_A || addr == MOD_B));
+    pin_calls++;
+    return pin_result;
+}
+int kw_mod_unload_base(const void *base)
+{
+    unloads++;
+    unloaded = base;
+    return unload_result;
+}
+
+/* ---- helpers ------------------------------------------------------------------------------------------------- */
+static kw_thread_t thread = { .name = "victim" };
+
+static void set_policy(uint8_t cause, uint8_t action, uint8_t other)
+{
+    policy[0] = (struct kw_recovery_rule){ cause, action };
+    policy[1] = (struct kw_recovery_rule){ 0, other };
+}
+
+/* A new run whose ledger says that `abnormal` starts went wrong before it. */
+static uint32_t run_after(uint32_t abnormal)
+{
+    test_thread = kw_thread_self();
+    env_power_on(0);
+    ledger_set(abnormal, 1, 0);
+    env_reset(KW_BOOT_RESET_SOFTWARE);
+    ready = level = 0;
+    base_calls = pin_calls = unloads = 0;
+    pin_result = unload_result = KW_OK;
+    unloaded = thread_of = NULL;
+    memset(&thread, 0, sizeof(thread));
+    thread.name = "victim";
+    return kw_diag_init();
+}
+
+static uint32_t noted(void)
+{
+    const struct kw_crash_head *h = kw_crash_get(NULL);
+
+    return h != NULL ? h->action : 0x100u;
+}
+
+/* What the fault handler of the port does. */
+static int fault(const kw_fault_info_t *f, int *result)
+{
+    int how = ENDS();
+
+    if (how == WENT_ON) {
+        kw_crash_capture_fault(f);
+        *result = kw_fault_hook(f);
+    }
+    return how;
+}
+
+/* ---- the table of actions ------------------------------------------------------------------------------------- */
+enum { H = KW_RECOVER_HALT, K = KW_RECOVER_KILL, U = KW_RECOVER_UNLOAD, R = KW_RECOVER_RESET };
+static const struct state {
+    const char *what;
+    uint32_t pc;
+    uint8_t recoverable, frame, mutex, own, pinned;     /* pinned: the module can be pinned */
+    uint8_t cause, kill, unload;                        /* cause of the record; what KILL and UNLOAD of the policy become */
+} states[] = {
+    { "handler or kernel",              IN_FIRMWARE, 0, 1, 0, 0, 1, KW_CRASH_FAULT_FATAL,  R, R },
+    { "module code in a handler",       0x20008100u, 0, 1, 0, 1, 1, KW_CRASH_FAULT_FATAL,  R, R },
+    { "no room for the registers",      IN_FIRMWARE, 1, 0, 0, 0, 1, KW_CRASH_FAULT_FATAL,  R, R },
+    { "firmware",                       IN_FIRMWARE, 1, 1, 0, 0, 1, KW_CRASH_FAULT,        K, K },
+    { "firmware, holds a mutex",        IN_FIRMWARE, 1, 1, 1, 0, 1, KW_CRASH_FAULT,        R, R },
+    { "firmware code, module's thread", IN_FIRMWARE, 1, 1, 0, 1, 1, KW_CRASH_FAULT,        K, K },
+    { "module",                         0x20008100u, 1, 1, 0, 1, 1, KW_CRASH_FAULT_MODULE, K, U },
+    { "module, holds a mutex",          0x20008100u, 1, 1, 1, 1, 1, KW_CRASH_FAULT_MODULE, R, R },
+    { "module code, firmware's thread", 0x20008100u, 1, 1, 0, 0, 1, KW_CRASH_FAULT_MODULE, R, R },
+    { "module that is going",           0x20008100u, 1, 1, 0, 1, 0, KW_CRASH_FAULT_MODULE, K, R },
+};
+
+static void test_faults(void)
+{
+    uint32_t i, a, level_of, wrong = 0;
+
+    for (i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
+        const struct state *s = &states[i];
+
+        for (level_of = 0; level_of < 3; level_of++) {
+            for (a = 0; a < 8; a++) {               /* the action, in an entry of its own or as the default */
+                static const uint8_t before[] = { 0, KW_CFG_RECOVERY_SAFE_AFTER, KW_CFG_RECOVERY_HALT_AFTER };
+                kw_fault_info_t f;
+                uint32_t want = (a & 3u) == U ? s->unload : (a & 3u) == K ? s->kill : a & 3u;
+                int how, result = -1, good;
+
+                CHECK(run_after(before[level_of]) == level_of && kw_recovery_level() == level_of);
+                set_policy(a < 4 ? s->cause : KW_CRASH_PANIC, a < 4 ? (uint8_t)a : H + 1u, a < 4 ? (s->cause == 1 ? H : K) : (uint8_t)(a - 4u));
+                f = env_fault(&thread, s->pc, 0);
+                f.recoverable = s->recoverable;
+                f.frame_valid = s->frame;
+                if (s->mutex)
+                    thread.mutexes = 1;
+                thread_of = s->own ? MOD_A : NULL;
+                pin_result = s->pinned ? KW_OK : KW_EBUSY;
+                if (want == R && level_of == KW_RECOVERY_LAST)
+                    want = H;
+                how = fault(&f, &result);
+                good = noted() == want && kw_crash_get(NULL)->cause == s->cause &&
+                       (want == R ? how == RESET_HARD && result == -1 :
+                                    how == WENT_ON && result == (want == H ? KW_FAULT_HALT : KW_FAULT_KILL_THREAD)) &&
+                       (s->recoverable && s->frame ? base_calls == 2u : base_calls == 0u) &&
+                       kw_crash_resets() == before[level_of] + (want == K || want == U ? 0u : 1u);
+                if (want == U) {
+                    CHECK(kw_workq_flush(&kw_sys_workq, 2000) == KW_OK);
+                    good = good && unloads == 1 && unloaded == MOD_A && pin_calls == 1 && victim == NULL;
+                }
+                if (!good) {
+                    printf("  %s, policy %u, level %u: action %u, not %u; end %d, result %d\n", s->what, a, level_of, noted(), want, how, result);
+                    wrong++;
+                }
+            }
+        }
+    }
+    CHECK(wrong == 0);
+}
+
+/* Everything else that ends a run: KILL and UNLOAD make no sense there. */
+static void test_other_causes(void)
+{
+    static const uint8_t causes[] = { KW_CRASH_FATAL, KW_CRASH_SUPERVISION, KW_CRASH_PANIC };
+    uint32_t i, a, last;
+
+    for (i = 0; i < 3; i++) {
+        for (last = 0; last < 2; last++) {
+            for (a = 0; a < 4; a++) {
+                uint32_t want = a == H || last ? H : R;
+                int how;
+
+                (void)run_after(last ? KW_CFG_RECOVERY_HALT_AFTER : 0);
+                set_policy(causes[i], (uint8_t)a, a == H ? R : H);
+                how = ENDS();
+                if (how == WENT_ON) {
+                    if (causes[i] == KW_CRASH_FATAL)
+                        kw_fatal_hook(1, &thread);
+                    else if (causes[i] == KW_CRASH_PANIC)
+                        kw_recovery_panic("reason", 77);
+                    kw_crash_capture(KW_CRASH_SUPERVISION, 2, NULL, "client", 0, 0);
+                    kw_recovery_act(KW_CRASH_SUPERVISION);
+                }
+                CHECK(how == (want == H ? STOPPED : causes[i] == KW_CRASH_PANIC ? (KW_CFG_BOOT ? RESET_SYNCED : RESET_HARD) : RESET_HARD));
+                CHECK(noted() == want && kw_crash_get(NULL)->cause == causes[i]);
+            }
+        }
+    }
+    CHECK(kw_crash_get(NULL) != NULL && strcmp(kw_crash_get(NULL)->name, "reason") == 0 && kw_crash_get(NULL)->aux[0] == 77);
+    CHECK(base_calls == 0 && kw_crash_get(NULL)->aux[1] != 0);
+}
+
+/* ---- fatal errors ------------------------------------------------------------------------------------------------ */
+static void test_fatal_with_lock(void)
+{
+    kw_key_t key;
+    int how;
+
+    (void)run_after(0);
+    set_policy(KW_CRASH_PANIC, H, R);
+    key = kw_lock();                                /* no call that waits for the kernel, and none that syncs storage */
+    how = ENDS();
+    if (how == WENT_ON)
+        kw_fatal_hook(2, NULL);
+    kw_unlock(key);
+    CHECK(how == RESET_HARD && noted() == R && kw_crash_get(NULL)->code == 2);
+}
+
+static void test_halt_stays(void)
+{
+    kw_fault_info_t f = env_fault(&thread, IN_FIRMWARE, 0);
+    int how, result = -1, code;
+
+    for (code = 1; code <= 3; code++) {
+        (void)run_after(0);
+        set_policy(KW_CRASH_PANIC, R, H);
+        how = ENDS();
+        if (how == WENT_ON)
+            kw_fatal_hook(code, &thread);
+        CHECK(how == STOPPED && noted() == H && kw_crash_get(NULL)->code == code);
+    }
+    /* A fault with HALT: the port then calls the hook of fatal errors with code 4, which changes nothing. */
+    (void)run_after(0);
+    CHECK(fault(&f, &result) == WENT_ON && result == KW_FAULT_HALT);
+    set_policy(KW_CRASH_PANIC, R, R);
+    how = ENDS();
+    if (how == WENT_ON)
+        kw_fatal_hook(4, &thread);
+    CHECK(how == STOPPED && noted() == H && kw_crash_get(NULL)->cause == KW_CRASH_FAULT && kw_crash_resets() == 1);
+}
+
+/* A fault while the panic of this core is on its way to the reset, for example in a driver that syncs. */
+static void test_fault_after_panic(void)
+{
+    kw_fault_info_t f = env_fault(&thread, IN_FIRMWARE, 0);
+    int how, result = -1;
+
+    (void)run_after(0);
+    set_policy(KW_CRASH_FAULT, K, R);
+    how = ENDS();
+    if (how == WENT_ON)
+        kw_recovery_panic("first", 1);
+    CHECK(how != WENT_ON && noted() == R);
+    CHECK(fault(&f, &result) == WENT_ON && result == KW_FAULT_KILL_THREAD);
+    CHECK(noted() == R && kw_crash_get(NULL)->cause == KW_CRASH_PANIC && kw_crash_resets() == 1);
+}
+
+/* ---- the level --------------------------------------------------------------------------------------------------- */
+static void test_escalation(void)
+{
+    uint32_t i, lvl;
+    int how;
+
+    set_policy(KW_CRASH_PANIC, R, R);
+    env_power_on(0xFF);
+    for (i = 0; i < 7; i++) {                       /* a wrong clock: every start ends before kw_diag_init() */
+        ready = level = 0;
+        how = ENDS();
+        if (how == WENT_ON)
+            kw_fatal_hook(5, NULL);
+        CHECK(kw_crash_resets() == i + 1u && kw_crash_get(NULL)->code == 5 && kw_crash_get(NULL)->resets == i);
+        CHECK(how == (i < KW_CFG_RECOVERY_HALT_AFTER ? RESET_HARD : STOPPED) && noted() == (i < KW_CFG_RECOVERY_HALT_AFTER ? R : H));
+        env_reset(KW_BOOT_RESET_SOFTWARE);
+    }
+    /* The hardware watchdog resets, and nobody writes a record. */
+    env_power_on(0);
+    for (i = 0; i <= 7; i++) {
+        lvl = i < KW_CFG_RECOVERY_SAFE_AFTER ? KW_RECOVERY_NORMAL : i < KW_CFG_RECOVERY_HALT_AFTER ? KW_RECOVERY_SAFE : KW_RECOVERY_LAST;
+        ready = level = 0;
+        CHECK(kw_diag_init() == lvl && kw_crash_resets() == i && kw_crash_get(NULL) == NULL);
+        env_reset(KW_BOOT_RESET_WATCHDOG);
+    }
+    /* The level belongs to the start: a run that turns out well says so for the next one. */
+    ready = 0;
+    CHECK(kw_diag_init() == KW_RECOVERY_LAST);
+    kw_crash_healthy();
+    CHECK(kw_recovery_level() == KW_RECOVERY_LAST);
+    env_reset(KW_BOOT_RESET_SOFTWARE);
+    ready = 0;
+    CHECK(kw_diag_init() == KW_RECOVERY_NORMAL);
+}
+
+/* ---- unload in the work queue ---------------------------------------------------------------------------------------- */
+static kw_sem_t gate;
+static void hold(kw_work_t *w) { (void)w; (void)kw_sem_take(&gate, KW_FOREVER); }
+
+static void test_second_victim(void)
+{
+    static kw_work_t blocker;
+    kw_fault_info_t a = env_fault(&thread, 0x20008100u, 0), b = env_fault(&thread, 0x2000A100u, 0);
+    int result = -1;
+
+    (void)run_after(0);
+    set_policy(KW_CRASH_FAULT_MODULE, U, R);
+    kw_sem_init(&gate, 0, 1);
+    kw_work_init(&blocker, hold);
+    (void)kw_work_submit(&kw_sys_workq, &blocker);
+    thread_of = MOD_A;
+    CHECK(fault(&a, &result) == WENT_ON && result == KW_FAULT_KILL_THREAD && unloads == 0 && victim == MOD_A);
+    thread_of = MOD_B;
+    CHECK(fault(&b, &result) == RESET_HARD && noted() == R && pin_calls == 1 && victim == MOD_A);
+    CHECK((kw_crash_get(NULL)->flags & KW_CRASH_F_LATER) != 0u);
+    (void)kw_sem_give(&gate);
+    CHECK(kw_workq_flush(&kw_sys_workq, 2000) == KW_OK && unloads == 1 && unloaded == MOD_A && victim == NULL);
+}
+
+/* Last: the worker of the queue does not come back. */
+static void test_unload_fails(void)
+{
+    kw_fault_info_t f = env_fault(&thread, 0x20008100u, 0);
+    int result = -1;
+
+    (void)run_after(0);
+    set_policy(KW_CRASH_FAULT_MODULE, U, R);
+    kw_sem_init(&worker_left, 0, 1);
+    thread_of = MOD_A;
+    unload_result = KW_EBUSY;
+    CHECK(fault(&f, &result) == WENT_ON && result == KW_FAULT_KILL_THREAD);
+    CHECK(kw_sem_take(&worker_left, 5000) == KW_OK && worker_end == RESET_HARD);
+    CHECK(noted() == R && kw_crash_get(NULL)->cause == KW_CRASH_FAULT_MODULE && kw_crash_resets() == 1);
+}
+
+void kw_test_area_init(void)
+{
+    /* Between the crash and its action the core stays the same, as in a handler. */
+    CHECK(kw_sys_workq_start() == KW_OK && kw_thread_set_affinity(NULL, 1u) == KW_OK);
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_faults)
+    KW_TEST(test_other_causes)
+    KW_TEST(test_fatal_with_lock)
+    KW_TEST(test_halt_stays)
+    KW_TEST(test_fault_after_panic)
+    KW_TEST(test_escalation)
+    KW_TEST(test_second_victim)
+    KW_TEST(test_unload_fails)
+KW_TESTS_END

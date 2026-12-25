@@ -220,6 +220,13 @@ int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[]);
  * Thread context. */
 int kw_mod_unload(const char *name);
 
+/* The same for the module whose block starts at `base` (kw_mod_base()), which the caller has pinned once with
+ * kw_mod_ref(base, 1), so that the block cannot be released and used again meanwhile. This call gives the pin back, whatever
+ * the result. For the recovery after a crash (kw/recovery.h).
+ * A program is ended although somebody waits for it: its threads are ended, and kw_mod_wait() stores KW_MOD_KILLED. Results
+ * of kw_mod_unload(); KW_EBUSY also if another pin was not given back within KW_CFG_MOD_KILL_WAIT_MS. Thread context. */
+int kw_mod_unload_base(const void *base);
+
 /* Wait until the program `name` has ended, and release it.
  *   code      receives its exit code; may be NULL
  *   timeout   ticks, KW_NO_WAIT or KW_FOREVER
@@ -247,6 +254,11 @@ int kw_mod_ref(const void *addr, int delta);
  * the same address as `lo`. It is a multiple of 8, and the answer is the same from before init() until the block is freed,
  * whatever the state of the module. Any context. */
 const void *kw_mod_base(const void *addr);
+
+/* The block of the module that the thread belongs to: its object or its stack lies in the memory of the module, the blocks of
+ * kw_malloc() included. NULL: a thread of the firmware. The entry function does not tell: the main thread of a program starts
+ * in the loader. Any context. */
+const void *kw_mod_thread_base(const kw_thread_t *t);
 
 /* End the calling thread. In the main thread of a program, `code` becomes the exit code of the program, which ends with this
  * thread; in any other thread, only that thread ends and `code` is not looked at. Modules call it by the name kw_app_exit()
@@ -280,6 +292,8 @@ int kw_fs_load_module(struct kw_fs *fs, const char *path, uint32_t flags, int ar
 /* Load every *.kwm of the directory `dir`, for example at start-up; programs are started detached, without arguments. A
  * file that is refused does not stop the others.
  *   report, ctx   report(ctx, ...) is called for each refused file; report may be NULL
+ * Nothing is loaded, and the result is 0, when the request for this start says KW_BOOT_REQ_NO_MODULES (kw/boot.h) or
+ * kw_recovery_level() is not KW_RECOVERY_NORMAL (kw/recovery.h): a loaded module may be why the system does not stay up.
  * Returns the number of refused files, or a negative KW_E... value if the directory cannot be read. Thread context; about 200
  * bytes and 2 * KW_CFG_FS_NAME_MAX of stack more than kw_fs_load_module(). */
 int kw_fs_load_modules(struct kw_fs *fs, const char *dir, kw_mod_report_fn report, void *ctx);

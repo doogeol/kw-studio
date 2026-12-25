@@ -71,7 +71,11 @@ struct kw_crash_tail {
 };
 
 #if KW_CFG_CRASH_RECORD
-#ifndef KW_CRASH_TOP                /* a host test points it into an array */
+/* The first address behind the area. */
+#if KW_CFG_SIM_BUS                  /* host: an array that every test program has, for the largest record */
+extern uint32_t kw_crash_host_area[KW_CRASH_MAX / 4u + 1u];
+#define KW_CRASH_TOP ((uintptr_t)kw_crash_host_area + sizeof(kw_crash_host_area))
+#else
 #define KW_CRASH_TOP ((uintptr_t)(KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - 4096u))
 #endif
 /* The record in RAM, or NULL if there is none (magic, size or CRC wrong). *size, which may be NULL, gets its bytes. The

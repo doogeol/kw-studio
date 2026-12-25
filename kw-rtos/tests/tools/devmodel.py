@@ -36,9 +36,10 @@ class DeviceModel(Link):
         self.newline, self.raw_lines, self.build_id, self.block = newline, raw_lines, build_id, block
         self.clock, self.out, self.input = 0.0, bytearray(), collections.deque()
         self.samples = 0
+        self.record = b''                              # the crash record as kw_crash_get() finds it; None: there is none
         self.requests, self.received, self.expected, self.closed = 0, bytearray(), None, False
         self.sink = None                    # generator function sink(device), called after each block; its result ends up in $KX
-        self.commands = {'version': version, 'status': status, 'echo': echo, 'xfer': xfer, 'take': take}
+        self.commands = {'version': version, 'status': status, 'echo': echo, 'xfer': xfer, 'take': take, 'crash': crash}
         self.thread = self.shell()
         self.deadline = self.clock + next(self.thread)
 
@@ -125,7 +126,7 @@ def status(device, args):
     runs in 25."""
     yield from version(device, args)
     n = device.samples = device.samples + 1
-    lines = [('S', 'up', 100 * n, 1, 0, 3, 1, 1, 1), ('S', 'boot', 0x4B010007, 0x03030100, 0x00000301, 0x00000111, 0, 2),
+    lines = [('S', 'up', 100 * n, 1, 0, 3, 1 if device.record is not None else 0, 1, 1), ('S', 'boot', 0x4B010007, 0x03030100, 0x00000301, 0x00000111, 0, 2),
              ('S', 'core', 0, 1, 12 * n, 0, 75 * n - 5),
              ('S', 'thr', 0x20000100, 2 << 16 | 3 << 8, 1024, 600, 5, 25 * n, mline.Text('shell')),
              ('S', 'thr', 0x20000200, 3 << 16 | 9 << 8 | 0xFF, 512, 8, 0, 0, mline.Text('')),
@@ -137,6 +138,22 @@ def status(device, args):
             device.line('L', n, 1, mline.Text('a line of the log'))
     device.line('S', 'end', len(lines) - 1)
     return 0
+
+
+def crash(device, args):
+    """crash [clear]: the record in lines of eight words; error KW_ENOENT without one."""
+    if args == ['clear']:
+        device.record = None
+        return 0
+    if args:
+        return EINVAL
+    if not device.record:
+        return ENOENT
+    words = struct.unpack(f'<{len(device.record) // 4}I', device.record)
+    for i in range(0, len(words), 8):
+        device.line('C', len(device.record), 4 * i, *words[i:i + 8])
+    return 0
+    yield
 
 
 def echo(device, args):

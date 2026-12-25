@@ -124,9 +124,14 @@ static int a_heap_thread(int argc, char **argv)
     void *self = own();
     kw_thread_t *t = (kw_thread_t *)kw_mod_malloc(sizeof(*t), self);
     uint8_t *stack = (uint8_t *)kw_mod_malloc_aligned(16, HEAP_STACK, self);
+    static kw_thread_t elsewhere;
 
     (void)argv;
     CHECK(t && stack && kw_thread_create(t, "second", work, self, stack, HEAP_STACK, 12, KW_AFFINITY_ANY) == KW_OK);
+    memset(&elsewhere, 0, sizeof(elsewhere));               /* one whose object is not the module's, but its stack */
+    elsewhere.stack_base = (void *)stack;
+    CHECK(kw_mod_thread_base(t) == kw_mod_base(self) && kw_mod_thread_base(&elsewhere) == kw_mod_base(self));
+    CHECK(kw_mod_thread_base(kw_thread_self()) == kw_mod_base(self));
     while (argc > 1)                                    /* with an argument it works, too, until it is killed */
         work(self);
     (void)kw_thread_sleep(5);

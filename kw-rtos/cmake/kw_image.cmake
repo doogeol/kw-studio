@@ -262,6 +262,10 @@ function(kw_source_id_target)
     COMMAND ${CMAKE_COMMAND} "-DROOTS=${roots}" -DOUT=${out} -P ${KW_ROOT}/cmake/script/source_id.cmake
     BYPRODUCTS ${out}
     COMMENT "Commit of the sources" VERBATIM)
+  if(KW_FRONT_END_ONLY)              # kwbuild.py only parses the sources of this tree: no build writes the header
+    execute_process(COMMAND ${CMAKE_COMMAND} "-DROOTS=${roots}" -DOUT=${out} -P ${KW_ROOT}/cmake/script/source_id.cmake
+                    COMMAND_ERROR_IS_FATAL ANY)
+  endif()
 endfunction()
 
 # Once per configure run.

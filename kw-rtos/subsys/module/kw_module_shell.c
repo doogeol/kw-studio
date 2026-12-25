@@ -2,7 +2,9 @@
 #include <string.h>
 #include <kw/kw_module.h>
 #if KW_CFG_FS
+#include <kw/boot.h>
 #include <kw/kw_fs.h>
+#include <kw/recovery.h>
 #endif
 #if KW_CFG_SHELL
 #include <kw/kw_atomic.h>
@@ -50,8 +52,12 @@ int kw_fs_load_modules(kw_fs_t *fs, const char *dir, kw_mod_report_fn report, vo
     kw_fs_dirent_t e;
     char path[2 * LFS_NAME_MAX + 4];
     size_t dl = strlen(dir);
-    int refused = 0, r = kw_fs_opendir(fs, &d, dir);
+    int refused = 0, r;
 
+    /* Asked for by whoever requested this start, or after several crashes in a row: what is loaded may be the reason. */
+    if ((kw_boot_request_bits() & KW_BOOT_REQ_NO_MODULES) != 0u || kw_recovery_level() != KW_RECOVERY_NORMAL)
+        return 0;
+    r = kw_fs_opendir(fs, &d, dir);
     if (r != KW_OK)
         return r;
     while ((r = kw_fs_readdir(&d, &e)) == 1) {

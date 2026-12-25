@@ -56,7 +56,7 @@ Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool 
 | [`update`](#kw-update) | install an image in a slot of the device and see that it runs |
 | [`log`](#kw-log) | the log of a device as text (not built yet) |
 | [`status`](#kw-status) | threads, cores, devices and counters of a device |
-| [`crash`](#kw-crash) | decode the crash record of a device (not built yet) |
+| [`crash`](#kw-crash) | decode the crash record of a device |
 | [`doc`](#kw-doc) | write the generated documents anew |
 | [`help`](#kw-help) | this list, or everything about one command |
 
@@ -708,8 +708,6 @@ kw crash (--port DEVICE | --cmd COMMAND | --emu BOARD | --file FILE | --area FIL
 ```
 
 Decode the crash record of a device.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|

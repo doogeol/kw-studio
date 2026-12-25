@@ -38,27 +38,34 @@ const struct kw_image_info kw_image_info INFO_SECTION = {
     .tick_hz = KW_CFG_TICK_HZ,
 };
 
-#if KW_CFG_DIAG_SHELL
-/* The $KV line. The command status calls it, too: a sample begins with it. */
-int kw_diag_cmd_version(kw_shell_t *sh, int argc, char **argv)
+/* The $KV line. */
+uint32_t kw_ident_line(struct kw_mline *m)
 {
     const struct kw_image_info *info = &kw_image_info;
     const uint8_t *id = kw_build_id();
+
+    kw_mline_begin(m, 'V');
+    kw_mline_hex(m, info->kw_version);
+    kw_mline_hex(m, info->image_version);
+    kw_mline_hex(m, kw_build_word());
+    kw_mline_hex(m, (uint32_t)id[4] << 24 | (uint32_t)id[5] << 16 | (uint32_t)id[6] << 8 | id[7]);
+    kw_mline_hex(m, info->source_id);
+    kw_mline_hex(m, info->flags);
+    kw_mline_hex(m, (uint32_t)info->chip_id << 16 | info->board_id);
+    kw_mline_hex(m, info->cpu);
+    kw_mline_hex(m, info->tick_hz);
+    return kw_mline_end(m);
+}
+
+#if KW_CFG_DIAG_SHELL
+/* The command status calls it, too: a sample begins with the line. */
+int kw_diag_cmd_version(kw_shell_t *sh, int argc, char **argv)
+{
     struct kw_mline m;
 
     (void)argc;
     (void)argv;
-    kw_mline_begin(&m, 'V');
-    kw_mline_hex(&m, info->kw_version);
-    kw_mline_hex(&m, info->image_version);
-    kw_mline_hex(&m, kw_build_word());
-    kw_mline_hex(&m, (uint32_t)id[4] << 24 | (uint32_t)id[5] << 16 | (uint32_t)id[6] << 8 | id[7]);
-    kw_mline_hex(&m, info->source_id);
-    kw_mline_hex(&m, info->flags);
-    kw_mline_hex(&m, (uint32_t)info->chip_id << 16 | info->board_id);
-    kw_mline_hex(&m, info->cpu);
-    kw_mline_hex(&m, info->tick_hz);
-    kw_shell_write(sh, m.buf, kw_mline_end(&m));
+    kw_shell_write(sh, m.buf, kw_ident_line(&m));
     return KW_OK;
 }
 #endif

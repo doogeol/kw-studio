@@ -42,6 +42,9 @@ include(${KW_ROOT}/cmake/component.cmake)
 include(${KW_ROOT}/cmake/kw_config.cmake)
 # Bindings beside dts/bindings: those of the trees outside and, for the host tests, those of the tests.
 set(KW_EXTRA_BINDINGS)
+if(EXISTS ${KW_ROOT}/tests/port/irqdev/bindings)       # the test device of the conformance images, which every board has
+  list(APPEND KW_EXTRA_BINDINGS ${KW_ROOT}/tests/port/irqdev/bindings)
+endif()
 foreach(kw_dir ${KW_EXTRA_ROOTS})
   file(GLOB kw_files CONFIGURE_DEPENDS ${kw_dir}/dts/bindings)
   list(APPEND KW_EXTRA_BINDINGS ${kw_files})

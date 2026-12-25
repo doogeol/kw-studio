@@ -596,7 +596,8 @@ def judge(p, item, found):
         for d in p.soc_dirs if item['layer'] == 'soc' else p.dirs:
             if os.path.exists(os.path.join(d, name)):
                 return DONE, os.path.basename(d) + '/' + name
-        return MISSING, f'no {name} in {" ".join(p.soc_dirs if item["layer"] == "soc" else p.dirs)}'
+        dirs = p.soc_dirs if item['layer'] == 'soc' else p.dirs             # the result may be kept as evidence: no path of this machine
+        return MISSING, f'no {name} in {" ".join("/".join(d.split(os.sep)[-2:]) for d in dirs)}'
     if kind == 'set':
         return (DONE, p.values[name]) if p.values.get(name) else (MISSING, f'no file of the chain sets {name}')
     if kind == 'start':

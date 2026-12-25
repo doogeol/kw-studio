@@ -1,14 +1,26 @@
 /* Every option of component diag is on: the start of the component, its shell commands, and what the shell offers for them. */
+#include <stdlib.h>
+#include <kw/boot.h>
 #include <kw/counters.h>
 #include <kw/crash.h>
 #include <kw/diag.h>
 #include <kw/ident.h>
+#include <kw/kw_fs.h>
+#include <kw/kw_module.h>
 #include <kw/kw_shell.h>
 #include <kw/log.h>
 #include <kw/recovery.h>
 #include <kw/supervise.h>
 #include <kw/xfer.h>
+#include "../../../subsys/diag/diag.h"
 #include "kw_test.h"
+
+/* ---- stand-ins for the boot information ------------------------------------------------------------- */
+static uint32_t request;
+const struct kw_boot_info *kw_boot_info(void) { return NULL; }
+uint32_t kw_boot_cores(void) { return KW_CFG_NUM_CORES; }
+uint32_t kw_boot_request_bits(void) { return request; }
+void kw_boot_reset(void) { abort(); }
 
 /* ---- a stream that keeps the output and how it came ------------------------------------------------ */
 static char out[1024];
@@ -199,9 +211,60 @@ static void test_macros(void)
     CHECK(loops == 2);
 }
 
+/* ---- the start after crashes -------------------------------------------------------------------------- */
+static uint32_t refused;
+static void note_refused(void *ctx, const char *path, int error, uint32_t key)
+{
+    (void)ctx;
+    (void)path;
+    (void)error;
+    (void)key;
+    refused++;
+}
+
+/* The modules of the start are left out after several crashes and when the request says so. */
+static void test_start_list(void)
+{
+    static uint8_t mem[32 * 512];
+    static kw_ramdisk_t disk;
+    static kw_fs_t fs;
+    uint32_t i;
+
+    memset(mem, 0xFF, sizeof(mem));
+    kw_ramdisk_init(&disk, mem, 512, 32);
+    CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK && kw_fs_mkdir(&fs, "/mod") == KW_OK);
+    CHECK(kw_fs_write_file(&fs, "/mod/a.kwm", "no module", 9) >= 0);
+    CHECK(kw_fs_load_modules(&fs, "/mod", note_refused, NULL) == 1 && refused == 1);
+    request = KW_BOOT_REQ_NO_MODULES;
+    CHECK(kw_fs_load_modules(&fs, "/mod", note_refused, NULL) == 0 && refused == 1);
+    request = ~KW_BOOT_REQ_NO_MODULES;
+    CHECK(kw_fs_load_modules(&fs, "/mod", note_refused, NULL) == 1 && refused == 2);
+    request = 0;
+    for (i = 1; i <= KW_CFG_RECOVERY_HALT_AFTER; i++) {
+        CHECK(kw_crash_boot(1) == i);
+        kw_diag_recovery_init();
+        CHECK(kw_recovery_level() ==
+              (i < KW_CFG_RECOVERY_SAFE_AFTER ? KW_RECOVERY_NORMAL : i < KW_CFG_RECOVERY_HALT_AFTER ? KW_RECOVERY_SAFE : KW_RECOVERY_LAST));
+        CHECK(kw_fs_load_modules(&fs, "/mod", note_refused, NULL) == (i < KW_CFG_RECOVERY_SAFE_AFTER));
+    }
+    kw_crash_healthy();
+    kw_diag_recovery_init();
+    CHECK(refused == 2u + KW_CFG_RECOVERY_SAFE_AFTER - 1u && kw_recovery_level() == KW_RECOVERY_NORMAL);
+    CHECK(kw_fs_unmount(&fs) == KW_OK);
+}
+
+/* An application that has no table of its own. */
+static void test_default_policy(void)
+{
+    CHECK(kw_recovery_rules[0].cause == KW_CRASH_FAULT_MODULE && kw_recovery_rules[0].action == KW_RECOVER_UNLOAD);
+    CHECK(kw_recovery_rules[1].cause == 0 && kw_recovery_rules[1].action == KW_RECOVER_RESET);
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_diag_init)
     KW_TEST(test_shell_write)
     KW_TEST(test_shell_receive)
     KW_TEST(test_macros)
+    KW_TEST(test_start_list)
+    KW_TEST(test_default_policy)
 KW_TESTS_END

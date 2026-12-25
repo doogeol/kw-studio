@@ -75,7 +75,7 @@ static int cmd_take(kw_shell_t *sh, int argc, char **argv)
     return KW_OK;
 }
 
-/* stop: a fatal error, whose hook keeps this core for good. */
+/* stop: a fatal error, which the recovery answers with a reset. */
 static int cmd_stop(kw_shell_t *sh, int argc, char **argv)
 {
     (void)sh;

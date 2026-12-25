@@ -10,11 +10,13 @@
 #if KW_CFG_CRASH_RECORD
 /* kw_crash.c: the reset reason, then kw_crash_boot(). */
 void kw_diag_crash_init(void);
+/* kw_crash.c: abnormal starts in a row before this run, whether it has written a record by now or not. Any context. */
+uint32_t kw_diag_crash_starts(void);
 #else
 static inline void kw_diag_crash_init(void) { }
 #endif
 #if KW_CFG_RECOVERY
-/* kw_recovery.c: the level of this run, from kw_crash_resets(). */
+/* kw_recovery.c: the level of this run, from kw_diag_crash_starts(). */
 void kw_diag_recovery_init(void);
 #else
 static inline void kw_diag_recovery_init(void) { }

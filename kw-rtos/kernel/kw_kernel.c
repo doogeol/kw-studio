@@ -85,7 +85,8 @@ __attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
     (void)thread;
     (void)kw_arch_irq_save();
 #if KW_CFG_CRASH_RECORD
-    kw_crash_capture(KW_CRASH_FATAL, (uint32_t)code, thread, NULL, 0u, 0u);
+    if (code != 4)                      /* a CPU fault: kw_fault_handle() has recorded it */
+        kw_crash_capture(KW_CRASH_FATAL, (uint32_t)code, thread, NULL, (uint32_t)(uintptr_t)__builtin_return_address(0), 0u);
 #endif
     for (;;)
         kw_arch_cpu_relax();

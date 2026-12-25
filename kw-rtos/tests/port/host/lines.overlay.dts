@@ -1,0 +1,12 @@
+/* The test device of the conformance images in the host simulation, which takes pending lines by their number. */
+&bus {
+	port_irq_a: port-irq-a {
+		compatible = "kw,port-irq";
+		interrupts = <20 0>;
+	};
+
+	port_irq_b: port-irq-b {
+		compatible = "kw,port-irq";
+		interrupts = <21 1>;
+	};
+};

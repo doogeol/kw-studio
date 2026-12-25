@@ -1,0 +1,667 @@
+/* The crash record: what it holds, who may write it, what survives a reset, the copy in a partition and the command. */
+#include <pthread.h>
+#include <sched.h>
+#include <unistd.h>
+#include <kw/kw_arch.h>
+static uint32_t env_race;                               /* the cores are host threads, which the host interrupts */
+__attribute__((unused)) static void env_relax(void)     /* the record of a single core does not wait */
+{
+    if (env_race)
+        usleep(20);
+    else
+        kw_arch_cpu_relax();
+}
+#include <kw/storage.h>
+#define kw_arch_cpu_relax env_relax
+#include <stdlib.h>
+#include "crash_env.h"
+
+int kw_mod_ref(const void *addr, int delta) { (void)addr; (void)delta; return KW_EINVAL; }      /* the shell calls it */
+void kw_boot_reset(void) { abort(); }                   /* so does its command reset */
+#undef kw_arch_cpu_relax
+
+#define MODULE_LO 0x20008000u
+#define MODULE_HI 0x20009000u
+static uint32_t module_asked;
+const void *kw_mod_base(const void *addr)
+{
+    uint32_t a = (uint32_t)(uintptr_t)addr;
+
+    module_asked++;
+    return a >= MODULE_LO && a < MODULE_HI ? (const void *)(uintptr_t)MODULE_LO : NULL;
+}
+
+static kw_thread_t faulty = { .name = "a name of 20 letters" };
+
+static const uint32_t *regs_of(const struct kw_crash_head *h) { return (const uint32_t *)(const void *)(h + 1); }
+
+/* ---- the fields ---------------------------------------------------------------------------------------- */
+static void test_fault_fields(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001234u, KW_DT_DATA_RAM_BASE + 0x400u);
+    const struct kw_crash_head *h;
+    uint32_t size = 0, i, room = (KW_CFG_CRASH_SIZE - 16u - 52u) / 4u;
+
+    env_power_on(0xA5);
+    CHECK(kw_crash_get(&size) == NULL && size == 0 && kw_crash_resets() == 0);
+    CHECK(kw_diag_init() == KW_RECOVERY_NORMAL);
+    env_time_us = 5000u << 10;
+    env_block.fw_how = KW_BOOT_HOW_CONFIRMED;
+    kw_crash_capture_fault(&f);
+    env_time_us = 0;
+    h = kw_crash_get(&size);
+    CHECK(h != NULL && size == KW_CFG_CRASH_SIZE - 4u);
+    if (h == NULL)
+        return;
+    CHECK((uintptr_t)h == KW_CRASH_TOP - KW_CFG_CRASH_SIZE);
+    CHECK(memcmp(h->build_id, __kw_build_id, 8) == 0 && h->kw_version == 0x10203u && h->image_version == KW_CFG_BOOT_VERSION);
+    CHECK(h->time == 5000 && h->thread == (uint32_t)(uintptr_t)&faulty && strcmp(h->name, "a name of 2") == 0);
+    CHECK(h->cause == KW_CRASH_FAULT && h->code == KW_FAULT_HARD && h->core == kw_core_id() && h->action == 0xFF);
+    CHECK(h->flags == (KW_CRASH_F_FRAME | KW_CRASH_F_THREAD | KW_CRASH_F_RECOVER) && h->resets == 0);
+    CHECK(h->nregs == 14 && memcmp(regs_of(h), &f, 56) == 0 && h->nstack == room - 14u);
+    for (i = 0; i < h->nstack; i++)
+        CHECK(regs_of(h)[14u + i] == ENV_WORD(KW_DT_DATA_RAM_BASE + 0x400u + 4u * i));
+    CHECK(env_tail()->format == 1 && env_tail()->arch == 127 && env_tail()->magic == KW_CRASH_NEW && kw_crash_resets() == 1);
+}
+
+static const struct kw_crash_head *crash(const kw_fault_info_t *f)
+{
+    env_power_on(0);
+    (void)kw_crash_boot(0);
+    kw_crash_capture_fault(f);
+    return kw_crash_get(NULL);
+}
+
+static void test_stack_words(void)
+{
+    static const struct { uint32_t sp, words; } at[] = {
+        { KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - 4u, 1 }, { KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - 12u, 3 },
+        { KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE, 0 }, { KW_DT_DATA_RAM_BASE - 4u, 0 }, { 0, 0 }, { 0xFFFFFFFCu, 0 },
+        { KW_DT_DATA_RAM_BASE + 0x402u, 0 }, { KW_DT_DATA_RAM_BASE + 0x401u, 0 } };
+    kw_fault_info_t f = env_fault(&faulty, 0x20001234u, 0);
+    const struct kw_crash_head *h;
+    uint32_t i;
+
+    for (i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+        f.sp = at[i].sp;
+        env_ram_reads = 0;
+        h = crash(&f);
+        CHECK(h != NULL && h->nregs == 14 && h->nstack == at[i].words && env_ram_reads == at[i].words);
+    }
+    f.sp = KW_DT_DATA_RAM_BASE + 0x400u;
+    f.stack_overflow = 1;
+    env_ram_reads = 0;
+    h = crash(&f);
+    CHECK(h != NULL && h->nstack == 0 && env_ram_reads == 0 && (h->flags & KW_CRASH_F_OVERFLOW) && (h->flags & KW_CRASH_F_FRAME));
+    f.stack_overflow = f.frame_valid = 0;
+    h = crash(&f);
+    CHECK(h != NULL && h->nstack == 0 && env_ram_reads == 0 && !(h->flags & KW_CRASH_F_FRAME) && h->nregs == 14);
+    CHECK(env_ram_misses == 0);
+}
+
+static void test_causes(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, MODULE_LO + 0x20u, 0);
+    const struct kw_crash_head *h = crash(&f);
+
+    CHECK(h != NULL && h->cause == KW_CRASH_FAULT_MODULE);
+    /* The lock of the registry may be held by whom the fault hit. */
+    f.recoverable = 0;
+    module_asked = 0;
+    h = crash(&f);
+    CHECK(h != NULL && h->cause == KW_CRASH_FAULT_FATAL && module_asked == 0 && !(h->flags & KW_CRASH_F_RECOVER));
+    f.recoverable = 1;
+    f.frame_valid = 0;
+    h = crash(&f);
+    CHECK(h != NULL && h->cause == KW_CRASH_FAULT_FATAL && module_asked == 0 && (h->flags & KW_CRASH_F_RECOVER));
+
+    env_power_on(0);
+    kw_crash_capture(KW_CRASH_PANIC, 3, &faulty, "why", 0x11111111u, 0x22222222u);
+    h = kw_crash_get(NULL);
+    CHECK(h != NULL && h->cause == KW_CRASH_PANIC && h->code == 3 && strcmp(h->name, "why") == 0 && h->nregs == 0 && h->nstack == 0);
+    CHECK(h != NULL && h->aux[0] == 0x11111111u && h->aux[1] == 0x22222222u && h->flags == 0);
+    env_power_on(0);
+    env_block.fw_how = KW_BOOT_HOW_TRIAL;
+    kw_crash_capture(KW_CRASH_FATAL, 5, NULL, NULL, 0, 0);
+    h = kw_crash_get(NULL);
+    CHECK(h != NULL && h->flags == KW_CRASH_F_TRIAL && h->name[0] == '\0' && h->thread == 0);
+    env_power_on(0);
+    env_block.fw_how = KW_BOOT_HOW_CONFIRMED;
+    env_block.bl1_how = KW_BOOT_HOW_TRIAL;
+    kw_crash_capture(KW_CRASH_FATAL, 5, NULL, NULL, 0, 0);
+    CHECK(kw_crash_get(NULL) != NULL && kw_crash_get(NULL)->flags == KW_CRASH_F_TRIAL);
+}
+
+/* ---- what is a record ------------------------------------------------------------------------------------ */
+static void test_damage(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001234u, KW_DT_DATA_RAM_BASE + 0x400u);
+    uint8_t *area = (uint8_t *)(KW_CRASH_TOP - KW_CFG_CRASH_SIZE);
+    uint32_t bit, saved, found = 0, wrong_count = 0;
+
+    CHECK(crash(&f) != NULL && kw_crash_resets() == 1);
+    for (saved = 0; saved < 2; saved++) {
+        env_tail()->magic = saved ? KW_CRASH_SAVED : KW_CRASH_NEW;
+        CHECK(kw_crash_get(NULL) != NULL);
+        for (bit = 0; bit < 8u * KW_CFG_CRASH_SIZE; bit++) {
+            int ledger = bit >= 8u * (KW_CFG_CRASH_SIZE - 4u);
+
+            area[bit / 8u] ^= (uint8_t)(1u << bit % 8u);
+            found += (kw_crash_get(NULL) != NULL) != ledger;
+            wrong_count += kw_crash_resets() != (ledger ? 0u : 1u);
+            area[bit / 8u] ^= (uint8_t)(1u << bit % 8u);
+        }
+    }
+    CHECK(found == 0);
+    CHECK(wrong_count == 0);
+    CHECK(kw_crash_get(NULL) != NULL && kw_crash_resets() == 1);
+}
+
+static void test_sizes(void)
+{
+    static const struct { uint16_t size; int good; } at[] = { { 60, 0 }, { 64, 1 }, { 66, 0 }, { 1024, 1 }, { 1028, 0 }, { 0, 0 } };
+    uint32_t i, size;
+
+    for (i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+        memset(kw_crash_host_area, 0x33, sizeof(kw_crash_host_area));
+        *env_tail() = (struct kw_crash_tail){ .size = at[i].size, .format = 1, .arch = 127, .magic = KW_CRASH_NEW };
+        if (at[i].size >= 12u && at[i].size <= 1024u)
+            env_tail()->crc = kw_crc32(0, (const uint8_t *)(KW_CRASH_TOP - 4u) - at[i].size, at[i].size - 8u);
+        size = 7;
+        CHECK((kw_crash_get(&size) != NULL) == at[i].good && size == (at[i].good ? at[i].size : 7u));
+    }
+    env_tail()->size = 64;
+    env_tail()->format = 2;
+    env_tail()->crc = kw_crc32(0, (const uint8_t *)(KW_CRASH_TOP - 68u), 56);
+    CHECK(kw_crash_get(NULL) == NULL);          /* a format of the future */
+    env_power_on(0);
+}
+
+const struct kw_crash_head *big_crash_get(uint32_t *size);
+void big_crash_capture_fault(const kw_fault_info_t *info);
+uint32_t big_crash_boot(uint32_t abnormal_reset);
+
+static void test_other_image(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001234u, KW_DT_DATA_RAM_BASE + 0x400u);
+    const struct kw_crash_head *h;
+    uint32_t size;
+
+    CHECK(crash(&f) != NULL);
+    h = big_crash_get(&size);
+    CHECK(h != NULL && size == KW_CFG_CRASH_SIZE - 4u && memcmp(regs_of(h), &f, 56) == 0 && big_crash_boot(0) == 1);
+
+    env_power_on(0);
+    big_crash_capture_fault(&f);
+    h = kw_crash_get(&size);
+    CHECK(h != NULL && size == 508 && (uintptr_t)h == KW_CRASH_TOP - 512u && memcmp(regs_of(h), &f, 56) == 0);
+    CHECK(kw_crash_boot(0) == 1);
+    env_power_on(0);
+}
+
+/* ---- who may write ---------------------------------------------------------------------------------------- */
+static void test_second_crash(void)
+{
+    kw_fault_info_t a = env_fault(&faulty, 0x20001000u, 0), b = env_fault(&faulty, 0x20002000u, 0);
+    const struct kw_crash_head *h = crash(&a);
+
+    /* The first of a run that ends is the one that counts, and so is its action. */
+    kw_crash_set_action(KW_RECOVER_RESET);
+    kw_crash_capture_fault(&b);
+    kw_crash_set_action(KW_RECOVER_KILL);
+    kw_crash_capture(KW_CRASH_FATAL, 1, NULL, NULL, 0, 0);
+    kw_crash_set_action(KW_RECOVER_HALT);
+    CHECK(kw_crash_get(NULL) == h && regs_of(h)[6] == a.pc && h->action == KW_RECOVER_RESET && kw_crash_resets() == 1);
+
+    /* The same without an action: no recovery is configured. */
+    h = crash(&a);
+    kw_crash_capture_fault(&b);
+    CHECK(kw_crash_get(NULL) == h && regs_of(h)[6] == a.pc && h->action == 0xFF && kw_crash_resets() == 1);
+
+    /* A crash that was survived makes room, and the run counts once. */
+    h = crash(&a);
+    kw_crash_set_action(KW_RECOVER_KILL);
+    CHECK(kw_crash_get(NULL) == h && h->action == KW_RECOVER_KILL && kw_crash_resets() == 0 && !(h->flags & KW_CRASH_F_LATER));
+    kw_crash_capture_fault(&b);
+    CHECK(kw_crash_get(NULL) == h && regs_of(h)[6] == b.pc && (h->flags & KW_CRASH_F_LATER) && h->action == 0xFF);
+    CHECK(kw_crash_resets() == 1 && h->resets == 0);
+    kw_crash_set_action(KW_RECOVER_UNLOAD);
+    CHECK(kw_crash_resets() == 0 && h->action == KW_RECOVER_UNLOAD);
+    /* The unload failed, and somebody who did not write the record says so. */
+    kw_crash_set_action(KW_RECOVER_RESET);
+    CHECK(kw_crash_get(NULL) == h && h->action == KW_RECOVER_RESET && regs_of(h)[6] == b.pc && kw_crash_resets() == 1);
+    kw_crash_capture_fault(&a);
+    CHECK(regs_of(h)[6] == b.pc);
+
+    /* The next run writes over it. */
+    env_reset(KW_BOOT_RESET_SOFTWARE);
+    CHECK(kw_crash_boot(0) == 1);
+    kw_crash_set_action(KW_RECOVER_HALT);
+    CHECK(h->action == KW_RECOVER_RESET);                   /* not a record of this run */
+    kw_crash_capture_fault(&a);
+    CHECK(kw_crash_get(NULL) == h && regs_of(h)[6] == a.pc && !(h->flags & KW_CRASH_F_LATER) && h->resets == 1 && kw_crash_resets() == 2);
+}
+
+/* A fault while the record is written, over the one of a crash that was survived: half a record is none. */
+static void fault_inside(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20003000u, 0);
+
+    kw_crash_capture_fault(&f);
+    kw_crash_set_action(KW_RECOVER_RESET);
+    CHECK(kw_crash_get(NULL) == NULL && kw_crash_resets() == 1);
+}
+
+static void test_fault_inside(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001000u, KW_DT_DATA_RAM_BASE);
+
+    env_power_on(0);
+    kw_crash_capture_fault(&f);
+    kw_crash_set_action(KW_RECOVER_KILL);
+    env_ram_fault = fault_inside;
+    kw_crash_capture_fault(&f);
+    CHECK(env_ram_fault == NULL);
+    env_reset(KW_BOOT_RESET_SOFTWARE);
+    CHECK(kw_crash_boot(0) == 1);
+}
+
+struct racer { uint32_t core, pc, action; };
+static volatile uint32_t race_go, race_ready, race_done;
+
+static void *race_core(void *arg)
+{
+    const struct racer *r = arg;
+    kw_fault_info_t f = env_fault(NULL, r->pc, KW_DT_DATA_RAM_BASE + r->pc % 0x1000u);
+    uint32_t round;
+
+    env_core = r->core + 1u;
+    for (round = 1; race_go != ~0u; round++) {
+        (void)__atomic_add_fetch(&race_ready, 1, __ATOMIC_ACQ_REL);
+        while (__atomic_load_n(&race_go, __ATOMIC_ACQUIRE) < round)
+            sched_yield();
+        if (race_go == ~0u)
+            break;
+        kw_crash_capture_fault(&f);
+        kw_crash_set_action(r->action);
+        (void)__atomic_add_fetch(&race_done, 1, __ATOMIC_ACQ_REL);
+    }
+    return NULL;
+}
+
+/* Two cores fault at the same moment, `rounds` times: there is one record, and all of it belongs to one of them. */
+static uint32_t race(uint32_t low, uint32_t high, uint32_t act_low, uint32_t act_high, uint32_t rounds)
+{
+    struct racer r[2] = { { low, 0x20001000u, act_low }, { high, 0x20002000u, act_high } };
+    uint32_t bad = 0, i, round, survived = act_low == KW_RECOVER_KILL || act_low == KW_RECOVER_UNLOAD;
+    pthread_t t[2];
+
+    race_go = race_ready = 0;
+    env_race = 1;
+    for (i = 0; i < 2; i++)
+        if (pthread_create(&t[i], NULL, race_core, &r[i]) != 0)
+            abort();
+    for (round = 1; round <= rounds; round++) {
+        const struct kw_crash_head *h;
+
+        while (__atomic_load_n(&race_ready, __ATOMIC_ACQUIRE) < 2u * round)
+            sched_yield();
+        memset((void *)(uintptr_t)claims, 0, sizeof(claims));
+        memset((void *)(uintptr_t)verdict, 0, sizeof(verdict));
+        sealed = counted = 0;
+        memset(kw_crash_host_area, 0, sizeof(kw_crash_host_area));
+        ledger_set(0, 0, 0);
+        race_done = 0;
+        __atomic_store_n(&race_go, round, __ATOMIC_RELEASE);
+        while (__atomic_load_n(&race_done, __ATOMIC_ACQUIRE) < 2u)
+            sched_yield();
+        h = kw_crash_get(NULL);
+        i = h != NULL && h->core == high;
+        bad += h == NULL || h->core != r[i].core || regs_of(h)[6] != r[i].pc || h->action != r[i].action ||
+               (h->nstack != 0u && regs_of(h)[14] != ENV_WORD(KW_DT_DATA_RAM_BASE + r[i].pc % 0x1000u)) ||
+               kw_crash_resets() != (survived ? 0u : 1u);
+    }
+    while (__atomic_load_n(&race_ready, __ATOMIC_ACQUIRE) < 2u * round)
+        sched_yield();
+    __atomic_store_n(&race_go, ~0u, __ATOMIC_RELEASE);
+    for (i = 0; i < 2; i++)
+        (void)pthread_join(t[i], NULL);
+    env_race = 0;
+    return bad;
+}
+
+static void test_two_cores(void)
+{
+    uint32_t top = KW_CFG_NUM_CORES - 1u, n = KW_CFG_NUM_CORES > 4 ? 1000 : 5000;     /* many idle cores make the host slow */
+
+    if (KW_CFG_NUM_CORES == 1)
+        return;
+    CHECK(race(0, top, KW_RECOVER_RESET, KW_RECOVER_HALT, 4u * n) == 0);
+    CHECK(race(0, 1, KW_RECOVER_KILL, KW_RECOVER_UNLOAD, n) == 0);
+    CHECK(race(top - 1u, top, KW_RECOVER_HALT, KW_RECOVER_RESET, n) == 0);
+}
+
+/* A lower core waits for the verdict of a higher one, but not for ever; a higher one gives way at once. */
+static void test_claim_rules(void)
+{
+    if (KW_CFG_NUM_CORES == 1)
+        return;
+    env_power_on(0);
+    env_core = 1;
+    claims[1] = 1;                          /* core 1 died between claim and verdict */
+    kw_crash_capture(KW_CRASH_FATAL, 1, NULL, NULL, 0, 0);
+    CHECK(kw_crash_get(NULL) != NULL && kw_crash_get(NULL)->core == 0);
+    env_power_on(0);
+    claims[1] = 1;
+    verdict[1] = OWNER;
+    kw_crash_capture(KW_CRASH_FATAL, 1, NULL, NULL, 0, 0);
+    CHECK(kw_crash_get(NULL) == NULL && claims[0] == 0 && kw_crash_resets() == 0);
+    env_power_on(0);
+    env_core = 2;
+    claims[0] = 1;
+    kw_crash_capture(KW_CRASH_FATAL, 1, NULL, NULL, 0, 0);
+    CHECK(kw_crash_get(NULL) == NULL && claims[1] == 0);
+    env_core = 0;
+    env_power_on(0);
+}
+
+/* ---- the count of abnormal starts ---------------------------------------------------------------------------- */
+static uint32_t start(uint32_t reason)
+{
+    env_reset(reason);
+    kw_diag_crash_init();
+    return kw_crash_resets();
+}
+
+static uint32_t age(void) { return ledger_age(); }
+
+static void test_ledger(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001000u, 0);
+    uint32_t i;
+
+    env_power_on(0xFF);
+    CHECK(start(KW_BOOT_RESET_POWER) == 0 && age() == 0);
+    for (i = 1; i <= 7; i++) {
+        kw_crash_capture_fault(&f);
+        CHECK(kw_crash_resets() == i && age() == 0 && kw_crash_get(NULL)->resets == i - 1u);
+        CHECK(start(KW_BOOT_RESET_SOFTWARE) == i && age() == 1);
+    }
+    /* Nobody could write a record: the reason of the reset counts. */
+    CHECK(start(KW_BOOT_RESET_WATCHDOG) == 8 && age() == 2);
+    CHECK(start(KW_BOOT_RESET_LOCKUP) == 9 && age() == 3);
+    /* A crash before a watchdog reset is one abnormal start. */
+    kw_crash_capture_fault(&f);
+    CHECK(start(KW_BOOT_RESET_WATCHDOG) == 10 && age() == 1);
+    CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0 && age() == 2 && kw_crash_get(NULL) != NULL);
+    CHECK(start(KW_BOOT_RESET_WATCHDOG) == 1);
+    CHECK(start(KW_BOOT_RESET_PIN) == 0 && start(KW_BOOT_RESET_POWER) == 0 && start(KW_BOOT_RESET_BROWNOUT) == 0);
+    for (i = 0; i < 200; i++)
+        (void)start(KW_BOOT_RESET_SOFTWARE);
+    CHECK(age() == 127);
+    for (i = 0; i < 300; i++)
+        (void)start(KW_BOOT_RESET_WATCHDOG);
+    CHECK(kw_crash_resets() == 255);
+    kw_crash_capture_fault(&f);
+    CHECK(kw_crash_resets() == 255 && start(KW_BOOT_RESET_SOFTWARE) == 255);
+
+    kw_crash_healthy();
+    CHECK(kw_crash_resets() == 0 && age() == 1 && start(KW_BOOT_RESET_WATCHDOG) == 1);
+    /* Healthy, and a crash afterwards: counted from the beginning. */
+    kw_crash_capture_fault(&f);
+    kw_crash_healthy();
+    CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0);
+    /* Garbage, with a record that is good: its age is not known. */
+    kw_crash_capture_fault(&f);
+    env_tail()->ledger ^= 0x100u;
+    env_clean((const void *)(KW_CRASH_TOP - KW_CFG_CRASH_SIZE), KW_CFG_CRASH_SIZE);
+    CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0 && kw_crash_get(NULL) != NULL && age() == 127);
+    /* Without the information block there is no reason, so nothing is abnormal. */
+    env_reset(KW_BOOT_RESET_WATCHDOG);
+    env_block.version = 0;
+    kw_diag_crash_init();
+    CHECK(kw_crash_resets() == 0);
+    CHECK(kw_crash_clear() == KW_OK && kw_crash_get(NULL) == NULL && age() == 0);
+}
+
+static void test_cache(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001000u, KW_DT_DATA_RAM_BASE);
+
+    /* env_reset() compares RAM with what the core has stored. */
+    env_power_on(0);
+    env_cleans = 0;
+    (void)kw_crash_boot(1);
+    CHECK(env_cleans == 1);
+    kw_crash_capture_fault(&f);
+    CHECK(env_cleans == 3 && memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
+    kw_crash_set_action(KW_RECOVER_KILL);
+    CHECK(memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
+    kw_crash_healthy();
+    CHECK(memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
+    CHECK(kw_crash_clear() == KW_OK && memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
+    env_power_on(0);
+}
+
+/* ---- the copy in the partition ----------------------------------------------------------------------------------- */
+static struct {
+    struct kw_partition part;
+    uint32_t unit, erase, calls, fail_at;       /* fail_at: the power fails in that call, which does half of its work */
+    uint8_t mem[8192];
+} store = { .unit = 1, .erase = 256 };
+
+const struct kw_partition *kw_part_find(uint32_t index)
+{
+    CHECK(index == KW_DT_PART_CRASH_INDEX);
+    return &store.part;
+}
+
+int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g)
+{
+    CHECK(p == &store.part);
+    *g = (struct kw_storage_geometry){ .unit = store.unit, .count = (uint32_t)sizeof(store.mem) / store.unit, .erase_units = store.erase };
+    return KW_OK;
+}
+
+static int cut(void) { return ++store.calls == store.fail_at; }
+
+int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
+{
+    CHECK(p == &store.part && unit == 0);
+    if (cut()) {
+        memset(buf, 0x5A, count * store.unit / 2u);
+        return KW_EIO;
+    }
+    memcpy(buf, store.mem, count * store.unit);
+    return KW_OK;
+}
+
+int kw_part_write(const struct kw_partition *p, uint32_t unit, const void *buf, uint32_t count)
+{
+    uint32_t i, n = count * store.unit;
+    int r = cut() ? KW_EIO : KW_OK;
+
+    CHECK(p == &store.part && unit == 0 && (r != KW_OK || n % store.unit == 0u));
+    for (i = 0; i < (r == KW_OK ? n : n / 2u); i++)
+        store.mem[i] = store.erase != 0u ? store.mem[i] & ((const uint8_t *)buf)[i] : ((const uint8_t *)buf)[i];
+    return r;
+}
+
+int kw_part_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
+{
+    int r = cut() ? KW_EIO : KW_OK;
+
+    CHECK(p == &store.part && unit == 0 && store.erase != 0u && count % store.erase == 0u && count * store.unit <= sizeof(store.mem));
+    memset(store.mem, 0xFF, r == KW_OK ? count * store.unit : count * store.unit / 2u);
+    return r;
+}
+
+int kw_part_sync(const struct kw_partition *p)
+{
+    CHECK(p == &store.part);
+    return cut() ? KW_EIO : KW_OK;
+}
+
+static void check_save(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001000u, KW_DT_DATA_RAM_BASE);
+    uint8_t record[KW_CFG_CRASH_SIZE], *area = (uint8_t *)(KW_CRASH_TOP - KW_CFG_CRASH_SIZE);
+    uint32_t steps, cut_at;
+
+    /* Nothing to save, nothing saved. */
+    memset(store.mem, 0xFF, sizeof(store.mem));
+    store.fail_at = 0;
+    env_power_on(0xA5);
+    CHECK(start(KW_BOOT_RESET_POWER) == 0 && kw_crash_sync() == KW_OK && kw_crash_get(NULL) == NULL && kw_crash_resets() == 0);
+    kw_crash_capture_fault(&f);
+    kw_crash_set_action(KW_RECOVER_RESET);
+    CHECK(start(KW_BOOT_RESET_SOFTWARE) == 1);
+    store.calls = 0;
+    CHECK(kw_crash_sync() == KW_OK && env_tail()->magic == KW_CRASH_SAVED && kw_crash_get(NULL) != NULL);
+    steps = store.calls;
+    CHECK(steps == (store.erase != 0u ? 3u : 2u));
+    CHECK(kw_crash_sync() == KW_OK && store.calls == steps);        /* it is saved */
+    memcpy(record, area, sizeof(record));
+    CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0 && kw_crash_sync() == KW_OK && store.calls == steps);
+
+    /* The power was gone: it comes back, and the count is that of this start. */
+    env_power_on(0x5A);
+    CHECK(start(KW_BOOT_RESET_WATCHDOG) == 1 && start(KW_BOOT_RESET_WATCHDOG) == 2 && kw_crash_get(NULL) == NULL);
+    CHECK(kw_crash_sync() == KW_OK && kw_crash_get(NULL) != NULL && memcmp(area, record, sizeof(record) - 4u) == 0);
+    CHECK(kw_crash_resets() == 2 && age() == 127 && env_tail()->magic == KW_CRASH_SAVED);
+
+    /* A read that fails leaves no record and the count. */
+    env_power_on(0x5A);
+    CHECK(start(KW_BOOT_RESET_WATCHDOG) == 1);
+    store.calls = 0;
+    store.fail_at = 1;
+    CHECK(kw_crash_sync() == KW_EIO && kw_crash_get(NULL) == NULL && kw_crash_resets() == 1);
+
+    /* The power fails in every step of a save. */
+    for (cut_at = 1; cut_at <= steps; cut_at++) {
+        env_power_on(0);
+        (void)start(KW_BOOT_RESET_POWER);
+        kw_crash_capture_fault(&f);
+        CHECK(start(KW_BOOT_RESET_SOFTWARE) == 1);
+        store.calls = 0;
+        store.fail_at = cut_at;
+        CHECK(kw_crash_sync() == KW_EIO && env_tail()->magic == KW_CRASH_NEW && kw_crash_get(NULL) != NULL);
+        memcpy(record, area, sizeof(record));
+        env_power_on(0x77);
+        store.fail_at = 0;
+        CHECK(start(KW_BOOT_RESET_POWER) == 0 && kw_crash_sync() == KW_OK);
+        CHECK(cut_at == steps ? kw_crash_get(NULL) != NULL && memcmp(area, record, sizeof(record) - 8u) == 0 : kw_crash_get(NULL) == NULL);
+    }
+
+    /* Clear: both are gone. An error of the partition is told, the record in RAM is gone all the same. */
+    CHECK(kw_crash_get(NULL) != NULL && kw_crash_clear() == KW_OK && kw_crash_get(NULL) == NULL);
+    env_power_on(0);
+    CHECK(kw_crash_sync() == KW_OK && kw_crash_get(NULL) == NULL);
+    kw_crash_capture_fault(&f);
+    store.calls = 0;
+    store.fail_at = 1;
+    CHECK(kw_crash_clear() == KW_EIO && kw_crash_get(NULL) == NULL);
+    store.fail_at = 0;
+}
+
+static void test_save_nor(void)
+{
+    store.unit = 1;
+    store.erase = 4096;
+    check_save();
+    store.erase = 128;                          /* several blocks for one area */
+    check_save();
+}
+
+static void test_save_blocks(void)
+{
+    store.unit = KW_CFG_CRASH_SIZE;
+    store.erase = 0;
+    check_save();
+    store.unit = 512;                           /* the area is not a block: said, and nothing touched */
+    store.calls = 0;
+    kw_crash_capture(KW_CRASH_PANIC, 0, NULL, "x", 0, 0);
+    CHECK(kw_crash_sync() == KW_EINVAL && kw_crash_clear() == KW_EINVAL && kw_crash_get(NULL) == NULL && store.calls == 0);
+    store.unit = 1;
+}
+
+/* ---- the command -------------------------------------------------------------------------------------------------- */
+static char out[2048];
+static uint32_t out_len;
+
+static void put(void *ctx, char c)
+{
+    (void)ctx;
+    if (out_len < sizeof(out) - 1u)
+        out[out_len++] = c;
+    out[out_len] = '\0';
+}
+
+static kw_shell_t shell;
+
+static int run(const char *command)
+{
+    char line[32];
+
+    out_len = 0;
+    out[0] = '\0';
+    return kw_shell_exec(&shell, strcpy(line, command));
+}
+
+/* The records that tests/tools/test_crashdec.py decodes: what the device sends for them. */
+static const char golden[] =
+#include "../../tools/data/crash_golden.inc"
+    ;
+
+static void test_command(void)
+{
+    const kw_shell_io_t io = { .putc = put };
+    kw_fault_info_t f = env_fault(NULL, 0x20001000u, KW_DT_DATA_RAM_BASE + 0x100u);
+    static char all[sizeof(out) * 2u];
+    uint32_t core = env_core;
+
+    kw_shell_init(&shell, &io);
+    env_power_on(0);
+    (void)kw_diag_init();
+    CHECK(run("crash") == KW_ENOENT && strstr(out, "$K") == NULL);
+    env_core = 1;
+    env_time_us = 1234567u << 10;
+    kw_crash_capture_fault(&f);
+    kw_crash_set_action(KW_RECOVER_RESET);
+    CHECK(run("crash") == KW_OK && strncmp(out, "$KC,fc,0,3020", 9) == 0);
+    strcpy(all, out);
+    env_power_on(0);
+    kw_crash_capture(KW_CRASH_PANIC, 0, NULL, "no sensor", 0x55AAu, 0x20002000u);
+    env_time_us = 0;
+    env_core = core;
+    CHECK(run("crash") == KW_OK);
+    strcat(all, out);
+    if (strcmp(all, golden) != 0)
+        printf("%s", all);
+    CHECK(strcmp(all, golden) == 0);
+    CHECK(run("crash what") == KW_EINVAL && kw_crash_get(NULL) != NULL && run("crash clear now") == KW_EINVAL);
+    CHECK(run("crash clear") == KW_OK && kw_crash_get(NULL) == NULL && run("crash") == KW_ENOENT);
+}
+
+void kw_test_area_init(void)
+{
+    CHECK(kw_thread_set_affinity(NULL, 1u) == KW_OK);       /* a handler, too, stays on its core */
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_fault_fields)
+    KW_TEST(test_stack_words)
+    KW_TEST(test_causes)
+    KW_TEST(test_damage)
+    KW_TEST(test_sizes)
+    KW_TEST(test_other_image)
+    KW_TEST(test_second_crash)
+    KW_TEST(test_fault_inside)
+    KW_TEST(test_two_cores)
+    KW_TEST(test_claim_rules)
+    KW_TEST(test_ledger)
+    KW_TEST(test_cache)
+    KW_TEST(test_save_nor)
+    KW_TEST(test_save_blocks)
+    KW_TEST(test_command)
+KW_TESTS_END

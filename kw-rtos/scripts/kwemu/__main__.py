@@ -97,6 +97,8 @@ def main():
     p.add_argument('--cores', type=number, metavar='N', help='of the chip; default: those of the devicetree')
     p.add_argument('--steps', type=number, metavar='N', help='clocks after which the run ends; default: no limit')
     p.add_argument('--warm-resets', type=number, default=0, metavar='N', help='so many resets of the firmware start it again, with its RAM')
+    p.add_argument('--schedule', choices=('lockstep', 'cycles'), default='lockstep',
+                   help='lockstep: an instruction takes one clock; cycles: as many as the manual of the CPU says, for what measures time')
     p.add_argument('--fill', type=number, default=FILL, metavar='BYTE', help='what RAM holds before the first start')
     p.add_argument('--chip-id', type=number, default=0x4B7F, metavar='N', help='chip id of the information block')
     p.add_argument('--no-bootinfo', action='store_true', help='no information block: nothing has run before the firmware')
@@ -108,6 +110,7 @@ def main():
             m = Chip(a.elf, a.dt, a.cores, a.fill, a.chip_id, not a.no_bootinfo)
         except (OSError, ValueError, KeyError) as e:
             raise EmuError(f'{a.elf}, {a.dt}: not the files of a build: {e}') from None
+        m.set_schedule(a.schedule)
         with Terminal(m):
             status, text = run(m, NO_LIMIT if a.steps is None else a.steps, a.warm_resets)
     except EmuError as e:

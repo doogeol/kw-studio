@@ -52,6 +52,7 @@ static struct kw_boot_info block;
 static int have_block;
 const struct kw_boot_info *kw_boot_info(void) { return have_block ? &block : NULL; }
 void kw_boot_reset(void) { abort(); }
+uint32_t kw_boot_request_bits(void) { return 0; }
 
 /* The system heap: scripts/kwheap.py writes this table for an image. */
 static uint8_t heap_ram[4096] __attribute__((aligned(8)));

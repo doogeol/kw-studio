@@ -1,0 +1,133 @@
+/* A device of every class with a driver, for the driver items on the host: an overlay of boards/sim/board.dts. test_port_drv.c maps
+ * their models. */
+/ {
+	kw,placeholder;				/* model IPs */
+
+	osc: clock-48000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <48000000>;
+	};
+
+	ramdisk0: ramdisk0 {
+		compatible = "kw,ramdisk";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "ram-scratch"; kw,index = <9>; reg = <0x0 0x1000>; };
+		};
+	};
+};
+
+&bus {
+	clkc: clock-controller@1000 {
+		compatible = "kw,reg-clocks";
+		reg = <0x1000 0x100>;
+		clocks = <&osc>;
+		#clock-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		clock@0 {
+			reg = <0>;
+			kw,gate-reg = <0x10>;
+			kw,gate-bit = <0>;
+		};
+	};
+
+	uart0: serial@2000 {
+		compatible = "kw,placeholder-uart";
+		reg = <0x2000 0x10>;
+		interrupts = <4 1>;
+		clocks = <&clkc 0>;
+		current-speed = <1000000>;
+	};
+
+	i2c0: i2c@3000 {
+		compatible = "kw,placeholder-i2c";
+		reg = <0x3000 0x100>;
+		interrupts = <5 1>;
+		clocks = <&clkc 0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+
+	spi0: spi@4000 {
+		compatible = "kw,placeholder-spi";
+		reg = <0x4000 0x20>;
+		clocks = <&clkc 0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		nor0: flash@0 {
+			compatible = "jedec,spi-nor";
+			reg = <0>;
+			spi-max-frequency = <24000000>;
+
+			partitions {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@100000 { label = "nor-scratch"; kw,index = <8>; reg = <0x100000 0x10000>; };
+			};
+		};
+	};
+
+	spmi0: spmi@5000 {
+		compatible = "kw,placeholder-spmi";
+		reg = <0x5000 0x100>;
+		interrupts = <6 1>;
+		clocks = <&clkc 0>;
+		#address-cells = <2>;
+		#size-cells = <0>;
+	};
+
+	tim0: timer@6000 {			/* one count per microsecond */
+		compatible = "kw,placeholder-timer";
+		reg = <0x6000 0x20>;
+		interrupts = <7 1>;
+		clocks = <&clkc 0>;
+		kw,prescale = <48>;
+	};
+
+	wdt0: watchdog@7000 {
+		compatible = "kw,placeholder-wdt";
+		reg = <0x7000 0x20>;
+		clocks = <&clkc 0>;
+		timeout-sec = <2>;
+	};
+
+	dma0: dma@8000 {
+		compatible = "arm,pl080", "arm,primecell";
+		reg = <0x8000 0x1000>;
+		interrupts = <8 1>;
+		clocks = <&clkc 0>;
+		clock-names = "apb_pclk";
+		#dma-cells = <2>;
+	};
+
+	emmc: mmc@a000 {
+		compatible = "snps,dw-mshc";
+		reg = <0xa000 0x1000>;
+		interrupts = <9 1>;
+		clocks = <&clkc 0>, <&osc>;
+		clock-names = "biu", "ciu";
+		fifo-depth = <32>;
+		bus-width = <8>;
+		max-frequency = <48000000>;
+		cap-mmc-highspeed;
+		cap-mmc-hw-reset;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@200000 { label = "mmc-scratch"; kw,index = <10>; reg = <0x200000 0x20000>; };
+		};
+	};
+};

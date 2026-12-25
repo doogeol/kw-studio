@@ -1,55 +1,390 @@
-/* The crash record (kw/crash.h) and the command crash. STAND-IN: every function is there, writes nothing and finds nothing. */
+/* The crash record (kw/crash.h) and the command crash.
+ *
+ * What runs in a fault handler takes no lock, uses no atomic operation and reads no device: the fault may have hit the holder
+ * of any lock. The kernel's lock guard, a trap while a storage driver works and a second core that faults at the same moment
+ * all end here. */
+#include <string.h>
 #include "diag.h"
+#include <kw/boot.h>
 #include <kw/crash.h>
-
-_Static_assert(sizeof(struct kw_crash_head) == 52 && sizeof(struct kw_crash_tail) == 16, "every image of a chip and the tools read this layout");
-#if KW_CFG_CRASH_RECORD && !KW_CFG_SIM_BUS
-_Static_assert(offsetof(kw_fault_info_t, thread) == 14u * sizeof(uint32_t), "the registers of a record are the 14 words in front of it");
+#include <kw/crc.h>
+#include <kw/ident.h>
+#include <kw/kw_arch.h>
+#include <kw/kw_atomic.h>
+#include <kw/kw_version.h>
+#include <kw/mline.h>
+#include <kw/recovery.h>
+#include <kw/reg.h>
+#if KW_CFG_MODULES
+#include <kw/kw_module.h>
+#endif
+#if KW_CFG_CRASH_SAVE
+#include <kw/storage.h>
+#ifndef KW_DT_PART_CRASH_INDEX
+#error "KW_CFG_CRASH_SAVE=1 needs a partition with the label \"crash\" in the devicetree"
+#endif
 #endif
 
-void kw_diag_crash_init(void) { (void)kw_crash_boot(0u); }
+#ifdef KW_DT_DATA_RAM_BASE
+#define IN_DATA_RAM(a) ((a) - (uint32_t)KW_DT_DATA_RAM_BASE < (uint32_t)KW_DT_DATA_RAM_SIZE)
+#else       /* no devicetree: a host program, or objects that are compiled and never linked. A record has no stack words */
+#define KW_DT_DATA_RAM_BASE 0u
+#define KW_DT_DATA_RAM_SIZE 0u
+#define IN_DATA_RAM(a) 0
+#endif
 
-const struct kw_crash_head *kw_crash_get(uint32_t *size)
+#if defined(__riscv)
+#define ARCH 2u
+#elif defined(__arm__)
+#define ARCH 1u
+#else
+#define ARCH 127u
+#endif
+#define AREA  ((uint8_t *)(KW_CRASH_TOP - KW_CFG_CRASH_SIZE))
+#define TAIL  ((struct kw_crash_tail *)(KW_CRASH_TOP - sizeof(struct kw_crash_tail)))
+#define NREGS 14u
+/* 32-bit words for registers and stack. */
+#define ROOM  ((KW_CFG_CRASH_SIZE - sizeof(struct kw_crash_tail) - sizeof(struct kw_crash_head)) / 4u)
+/* To RAM: a reset drops what only a data cache has. */
+#define SYNC() kw_arch_dcache_clean(AREA, KW_CFG_CRASH_SIZE)
+
+_Static_assert(sizeof(struct kw_crash_head) == 52 && sizeof(struct kw_crash_tail) == 16, "every image of a chip and the tools read this layout");
+_Static_assert(offsetof(kw_fault_info_t, thread) == NREGS * sizeof(uint32_t), "the registers of a record are the words in front of it");
+_Static_assert(ROOM >= NREGS && ROOM - NREGS <= 255u, "registers fit, and the number of stack words is a byte");
+
+/* Who may write the area, one entry for each core: see claim(). */
+enum { UNDECIDED, LOST, OWNER };
+static volatile uint8_t claims[KW_CFG_NUM_CORES];   /* 1: this core wants the area or has it */
+static volatile uint8_t verdict[KW_CFG_NUM_CORES];
+static uint8_t sealed;                              /* this run has written a record */
+static uint8_t counted;                             /* this run stands in the ledger as an abnormal one */
+
+/* ---- the ledger ------------------------------------------------------------------------------------- */
+static int ledger_ok(uint32_t v)
 {
-    (void)size;
-    return NULL;
+    return v >> 24 == 0x4Bu && (((v >> 16) + (v >> 8) + v) & 0xFFu) == 0xFFu;
 }
 
-int kw_crash_clear(void) { return KW_OK; }
-
-void kw_crash_capture_fault(const kw_fault_info_t *info) { (void)info; }
-
-void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, const char *name, uint32_t aux0, uint32_t aux1)
+static uint32_t ledger_age(void)
 {
-    (void)cause;
-    (void)code;
-    (void)thread;
-    (void)name;
-    (void)aux0;
-    (void)aux1;
+    uint32_t v = TAIL->ledger;
+
+    return ledger_ok(v) ? (v >> 16) & 0x7Fu : 127u;
 }
 
-void kw_crash_set_action(uint32_t action) { (void)action; }
+static void ledger_set(uint32_t n, uint32_t is_counted, uint32_t age)
+{
+    uint32_t mid;
+
+    if (n > 255u)
+        n = 255u;
+    if (age > 127u)
+        age = 127u;
+    mid = is_counted << 7 | age;
+    TAIL->ledger = 0x4B000000u | mid << 16 | n << 8 | (~(mid + n) & 0xFFu);
+    SYNC();
+}
+
+uint32_t kw_crash_resets(void)
+{
+    uint32_t v = TAIL->ledger;
+
+    return ledger_ok(v) ? (v >> 8) & 0xFFu : 0u;
+}
+
+uint32_t kw_diag_crash_starts(void) { return kw_crash_resets() - counted; }
 
 uint32_t kw_crash_boot(uint32_t abnormal_reset)
 {
-    (void)abnormal_reset;
-    return 0u;
+    uint32_t v = TAIL->ledger, n = kw_crash_resets(), age = 0u;
+
+    if (!ledger_ok(v) || (v & 1u << 23) == 0u)      /* a crash that was recorded has been counted there and then */
+        n = abnormal_reset ? n + 1u : 0u;
+    if (kw_crash_get(NULL) != NULL)
+        age = ledger_age() + 1u;
+    ledger_set(n, 0u, age);
+    return kw_crash_resets();
 }
 
-uint32_t kw_crash_resets(void) { return 0u; }
-void kw_crash_healthy(void) { }
+void kw_crash_healthy(void)
+{
+    ledger_set(0u, 0u, ledger_age());
+    counted = 0;
+}
 
-#if KW_CFG_CRASH_SAVE
-int kw_crash_sync(void) { return KW_ENOTSUP; }
+void kw_diag_crash_init(void)
+{
+    const struct kw_boot_info *b = kw_boot_info();
+
+    (void)kw_crash_boot(b != NULL && (b->reset == KW_BOOT_RESET_WATCHDOG || b->reset == KW_BOOT_RESET_LOCKUP));
+}
+
+/* ---- the record ------------------------------------------------------------------------------------- */
+const struct kw_crash_head *kw_crash_get(uint32_t *size)
+{
+    const struct kw_crash_tail *t = TAIL;
+    uint32_t n = t->size;
+    const uint8_t *start;
+
+    if ((t->magic != KW_CRASH_NEW && t->magic != KW_CRASH_SAVED) || t->format != 1u || n < KW_CRASH_MIN || n > KW_CRASH_MAX ||
+        (n & 3u) != 0u)
+        return NULL;
+    start = (const uint8_t *)(KW_CRASH_TOP - sizeof(t->ledger) - n);
+    if (kw_crc32(0u, start, n - 8u) != t->crc)      /* up to the CRC itself */
+        return NULL;
+    if (size != NULL)
+        *size = n;
+    return (const struct kw_crash_head *)(const void *)start;
+}
+
+/* The magic is the last store, so a record that was cut off is none. */
+static void seal(void)
+{
+    struct kw_crash_tail *t = TAIL;
+
+    t->size = KW_CFG_CRASH_SIZE - sizeof(t->ledger);
+    t->format = 1;
+    t->arch = ARCH;
+    t->crc = kw_crc32(0u, AREA, KW_CFG_CRASH_SIZE - 12u);
+    kw_barrier();
+    t->magic = KW_CRASH_NEW;
+    kw_barrier();
+    SYNC();
+    sealed = 1;
+}
+
+/* Returns 1 when this core owns the area. Plain loads and stores and barriers. Of two cores that claim at the same moment
+ * each sees the other, and the higher one gives way. A higher core that owns the area has looked before the claim of the lower
+ * one was visible; so the lower one waits for its verdict, for a limited time: a core that dies before its verdict has lost. */
+static int claim(uint32_t me)
+{
+#if KW_CFG_NUM_CORES > 1
+    uint32_t j, spin;
 #endif
 
+    if (claims[me])                 /* a fault inside the capture, or the record that ends this run stands */
+        return 0;
+    verdict[me] = UNDECIDED;
+    kw_smp_mb();                    /* whoever sees the claim does not see an old verdict */
+    claims[me] = 1;
+    kw_smp_mb();                    /* the claim is visible before the look at the others */
+#if KW_CFG_NUM_CORES > 1
+    for (j = 0; j < KW_CFG_NUM_CORES; j++) {
+        if (j == me || !claims[j])
+            continue;
+        for (spin = 0; j > me && verdict[j] == UNDECIDED && spin < 1000u; spin++)
+            kw_arch_cpu_relax();
+        if (j < me || verdict[j] == OWNER) {
+            verdict[me] = LOST;
+            claims[me] = 0;
+            return 0;
+        }
+    }
+#endif
+    kw_smp_mb();                    /* what an earlier owner wrote is there */
+    verdict[me] = OWNER;
+    return 1;
+}
+
+static struct kw_crash_head *open_record(uint32_t cause, uint32_t code, const kw_thread_t *t, const char *name)
+{
+    struct kw_crash_head *h = (struct kw_crash_head *)(void *)AREA;
+    const struct kw_boot_info *b = kw_boot_info();
+    uint32_t i, me = kw_core_id();
+
+    if (!claim(me))
+        return NULL;
+    TAIL->magic = 0;                /* no record until seal() */
+    kw_barrier();
+    memset(h, 0, KW_CFG_CRASH_SIZE - sizeof(struct kw_crash_tail));
+    memcpy(h->build_id, kw_build_id(), sizeof(h->build_id));
+    h->kw_version = KW_VERSION_NUMBER;
+    h->image_version = KW_CFG_BOOT_VERSION;
+    h->time = (uint32_t)(kw_arch_time_us() >> 10);
+    h->thread = (uint32_t)(uintptr_t)t;
+    if (name == NULL && t != NULL)
+        name = t->name;
+    for (i = 0; name != NULL && i < sizeof(h->name) - 1u && name[i] != '\0'; i++)
+        h->name[i] = name[i];
+    h->cause = (uint8_t)cause;
+    h->code = (uint8_t)code;
+    h->core = (uint8_t)me;
+    if (b != NULL && (b->fw_how == KW_BOOT_HOW_TRIAL || b->bl1_how == KW_BOOT_HOW_TRIAL))
+        h->flags = KW_CRASH_F_TRIAL;
+    if (sealed)
+        h->flags |= KW_CRASH_F_LATER;
+    h->action = 0xFF;
+    h->resets = (uint8_t)kw_diag_crash_starts();            /* a run counts once, however many records it writes */
+    counted = 1;
+    ledger_set(h->resets + 1u, 1u, 0u);                     /* now: the next start must not count this crash again */
+    return h;
+}
+
+void kw_crash_capture_fault(const kw_fault_info_t *f)
+{
+    uint32_t cause = f->recoverable && f->frame_valid ? KW_CRASH_FAULT : KW_CRASH_FAULT_FATAL, n = 0, sp = f->sp;
+    struct kw_crash_head *h;
+    uint32_t *w;
+
+#if KW_CFG_MODULES
+    /* kw_mod_base() takes the lock of the registry: only where the fault did not hit somebody who holds a lock. */
+    if (cause == KW_CRASH_FAULT && kw_mod_base((const void *)(uintptr_t)f->pc) != NULL)
+        cause = KW_CRASH_FAULT_MODULE;
+#endif
+    h = open_record(cause, f->vector, f->thread, NULL);
+    if (h == NULL)
+        return;
+    h->flags |= (uint8_t)((f->frame_valid ? KW_CRASH_F_FRAME : 0u) | (f->from_thread ? KW_CRASH_F_THREAD : 0u) |
+                          (f->stack_overflow ? KW_CRASH_F_OVERFLOW : 0u) | (f->recoverable ? KW_CRASH_F_RECOVER : 0u));
+    w = (uint32_t *)(void *)(h + 1);
+    memcpy(w, f, NREGS * sizeof(uint32_t));
+    h->nregs = NREGS;
+    /* Below a stack that has overflowed lies the memory of somebody else, and a wrong read here is a second fault. */
+    if (f->frame_valid && !f->stack_overflow && (sp & 3u) == 0u) {
+        for (; n < ROOM - NREGS && IN_DATA_RAM(sp); n++, sp += 4u)
+            w[NREGS + n] = kw_reg_read32(sp);
+    }
+    h->nstack = (uint8_t)n;
+    seal();
+}
+
+void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, const char *name, uint32_t aux0, uint32_t aux1)
+{
+    uint32_t key = kw_arch_irq_save();      /* a thread stays on its core, whose claim it holds */
+    struct kw_crash_head *h = open_record(cause, code, thread, name);
+
+    if (h != NULL) {
+        h->aux[0] = aux0;
+        h->aux[1] = aux1;
+        seal();
+    }
+    kw_arch_irq_restore(key);
+}
+
+void kw_crash_set_action(uint32_t action)
+{
+    struct kw_crash_head *h = (struct kw_crash_head *)(void *)AREA;
+    uint32_t me = kw_core_id(), survived = action == KW_RECOVER_KILL || action == KW_RECOVER_UNLOAD;
+
+    if (verdict[me] == LOST) {              /* the action for a crash of this core that has no record */
+        verdict[me] = UNDECIDED;
+        return;
+    }
+    if (!sealed || TAIL->magic != KW_CRASH_NEW || h->action == KW_RECOVER_RESET || h->action == KW_RECOVER_HALT)
+        return;                             /* what ends the run is noted once: a fault on the way to the reset changes nothing */
+    /* Without the claim it is somebody who decides later about a crash that was survived. */
+    if (!(claims[me] && verdict[me] == OWNER) && !claim(me))
+        return;
+    h->action = (uint8_t)action;
+    if (survived == counted) {
+        counted = !survived;
+        ledger_set(survived ? h->resets : kw_crash_resets() + 1u, counted, 0u);
+    }
+    seal();
+    if (survived) {
+        kw_smp_mb();
+        claims[me] = 0;                     /* last: from here on a later crash may replace the record */
+    }
+}
+
+/* ---- the copy in the partition "crash" -------------------------------------------------------------- */
+#if KW_CFG_CRASH_SAVE
+/* The partition and the units of the area in it. */
+static int crash_part(const struct kw_partition **p, uint32_t *count, uint32_t *erase)
+{
+    struct kw_storage_geometry g;
+    int r;
+
+    *p = kw_part_find(KW_DT_PART_CRASH_INDEX);
+    r = kw_part_geometry(*p, &g);
+    if (r != KW_OK)
+        return r;
+    if (KW_CFG_CRASH_SIZE % g.unit != 0u)
+        return KW_EINVAL;
+    *count = KW_CFG_CRASH_SIZE / g.unit;
+    *erase = g.erase_units != 0u ? (*count + g.erase_units - 1u) / g.erase_units * g.erase_units : 0u;
+    return KW_OK;
+}
+
+static int store_area(const struct kw_partition *p, uint32_t count, uint32_t erase)
+{
+    int r = erase != 0u ? kw_part_erase(p, 0u, erase) : KW_OK;
+
+    if (r == KW_OK)
+        r = kw_part_write(p, 0u, AREA, count);
+    return r == KW_OK ? kw_part_sync(p) : r;
+}
+
+int kw_crash_sync(void)
+{
+    const struct kw_partition *p;
+    const struct kw_crash_head *h = kw_crash_get(NULL);
+    uint32_t count, erase, n;
+    int r = crash_part(&p, &count, &erase);
+
+    if (r != KW_OK || (h != NULL && TAIL->magic == KW_CRASH_SAVED))
+        return r;
+    if (h != NULL) {
+        TAIL->magic = KW_CRASH_SAVED;       /* outside the CRC; the copy says it, too */
+        r = store_area(p, count, erase);
+        if (r != KW_OK && TAIL->magic == KW_CRASH_SAVED)
+            TAIL->magic = KW_CRASH_NEW;
+        SYNC();
+        return r;
+    }
+    n = TAIL->ledger;                       /* the count belongs to this start, not to the copy */
+    r = kw_part_read(p, 0u, AREA, count);
+    TAIL->ledger = n;
+    if (r != KW_OK || kw_crash_get(NULL) == NULL)
+        TAIL->magic = 0;
+    else
+        ledger_set(kw_crash_resets(), counted, 127u);       /* nobody knows how many starts ago */
+    SYNC();
+    return r;
+}
+#endif
+
+int kw_crash_clear(void)
+{
+#if KW_CFG_CRASH_SAVE
+    const struct kw_partition *p;
+    uint32_t count, erase;
+    int r;
+#endif
+
+    TAIL->magic = 0;
+    ledger_set(kw_crash_resets(), counted, 0u);
+#if KW_CFG_CRASH_SAVE
+    r = crash_part(&p, &count, &erase);
+    return r == KW_OK ? store_area(p, count, erase) : r;    /* an area without a record */
+#else
+    return KW_OK;
+#endif
+}
+
+/* ---- the command ------------------------------------------------------------------------------------ */
 #if KW_CFG_DIAG_SHELL
 int kw_diag_cmd_crash(kw_shell_t *sh, int argc, char **argv)
 {
-    (void)sh;
-    (void)argc;
-    (void)argv;
-    return KW_ENOTSUP;
+    struct kw_mline m;
+    uint32_t size, at;
+    const uint32_t *w;
+
+    if (argc > 1)
+        return argc == 2 && strcmp(argv[1], "clear") == 0 ? kw_crash_clear() : KW_EINVAL;
+    w = (const uint32_t *)(const void *)kw_crash_get(&size);
+    if (w == NULL)
+        return KW_ENOENT;
+    for (at = 0; at < size; at += 4u) {
+        if (at % 32u == 0u) {
+            kw_mline_begin(&m, 'C');
+            kw_mline_hex(&m, size);
+            kw_mline_hex(&m, at);
+        }
+        kw_mline_hex(&m, w[at / 4u]);
+        if (at % 32u == 28u || at + 4u == size)
+            kw_shell_write(sh, m.buf, kw_mline_end(&m));
+    }
+    return KW_OK;
 }
 #endif

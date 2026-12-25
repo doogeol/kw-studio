@@ -1,0 +1,712 @@
+{
+ "format": 1,
+ "board": "emu_m3",
+ "chain": [
+  "emu_m3"
+ ],
+ "soc_chain": [
+  "emu_m0",
+  "emu_m3"
+ ],
+ "cpu": "cortex-m3",
+ "identity": [
+  19316,
+  4
+ ],
+ "placeholder": false,
+ "results": [
+  {
+   "id": "arch.irq_save",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.irq_restore",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.key_unmasked",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.core_id",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.in_isr",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.pend_switch",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.ipi",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.cpu_relax",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.mb",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.mb_always",
+   "status": "SKIP",
+   "detail": "KW_ARCH_MB_ALWAYS is not defined"
+  },
+  {
+   "id": "arch.load",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.store",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.cycles_local",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.cycles_to_us",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.clock_ticks",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_TICKLESS"
+  },
+  {
+   "id": "arch.alarm_set",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_TICKLESS"
+  },
+  {
+   "id": "arch.clock_skip",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_TICKLESS"
+  },
+  {
+   "id": "arch.idle",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.busy_wait",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.time_us",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.stack_init",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.start",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.start_secondaries",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.secondary_entry",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.atomic_selftest",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_ATOMIC_SELFTEST"
+  },
+  {
+   "id": "arch.irq_enable",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.irq_disable",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.irq_sync",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.irq_pend",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.fault_data_addr",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.code_sync",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.dcache_clean",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.dcache_invalidate",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.reset",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.stack_align",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.stack_min_words",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.cache_line",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.busy_cycles_min",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.stack_base_align",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.stack_guard_end",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.poll",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "arch.switch_hook",
+   "status": "SKIP",
+   "detail": "KW_ARCH_SWITCH_HOOK is not defined"
+  },
+  {
+   "id": "arch.start_vectors",
+   "status": "SKIP",
+   "detail": "proven by a run: boot.vectors"
+  },
+  {
+   "id": "arch.start_masked",
+   "status": "SKIP",
+   "detail": "proven by a run: boot.entry"
+  },
+  {
+   "id": "arch.start_data",
+   "status": "SKIP",
+   "detail": "proven by a run: boot.data"
+  },
+  {
+   "id": "arch.start_bss",
+   "status": "SKIP",
+   "detail": "proven by a run: boot.bss"
+  },
+  {
+   "id": "arch.start_noinit",
+   "status": "SKIP",
+   "detail": "proven by a run: crash.retain"
+  },
+  {
+   "id": "arch.start_relay",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_VECTOR_MODE=KW_VECTOR_RELAY"
+  },
+  {
+   "id": "soc.file.soc_cmake",
+   "status": "DONE",
+   "detail": "emu_m3/soc.cmake"
+  },
+  {
+   "id": "soc.file.kw_soc_h",
+   "status": "DONE",
+   "detail": "emu_m3/kw_soc.h"
+  },
+  {
+   "id": "soc.file.soc_dtsi",
+   "status": "DONE",
+   "detail": "emu_m3/soc.dtsi"
+  },
+  {
+   "id": "soc.dt.cpus",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.dt.rom",
+   "status": "DONE",
+   "detail": "soc/emu_m0/soc.dtsi:16"
+  },
+  {
+   "id": "soc.dt.code_ram",
+   "status": "DONE",
+   "detail": "soc/emu_m0/soc.dtsi:17"
+  },
+  {
+   "id": "soc.dt.data_ram",
+   "status": "DONE",
+   "detail": "soc/emu_m0/soc.dtsi:18"
+  },
+  {
+   "id": "soc.dt.irq_lines",
+   "status": "DONE",
+   "detail": "soc/emu_m0/soc.dtsi:20"
+  },
+  {
+   "id": "soc.dt.loader_ram_size",
+   "status": "DONE",
+   "detail": "soc/emu_m0/soc.dtsi:19"
+  },
+  {
+   "id": "soc.core_number",
+   "status": "DONE",
+   "detail": "soc.core_id"
+  },
+  {
+   "id": "soc.core_id",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.core_id_from_msp",
+   "status": "SKIP",
+   "detail": "KW_SOC_CORE_ID_FROM_MSP is not defined"
+  },
+  {
+   "id": "soc.core_id_asm",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.ipi_send",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.ipi_ack",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.dt.ipi",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.synclock_try",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SYNCLOCK"
+  },
+  {
+   "id": "soc.synclock_release",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_SYNCLOCK"
+  },
+  {
+   "id": "soc.has_global_monitor",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE"
+  },
+  {
+   "id": "soc.has_mpu",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_MPU_STACK_GUARD"
+  },
+  {
+   "id": "soc.has_shared_counter",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_TICKLESS"
+  },
+  {
+   "id": "soc.has_systick",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.clock_ticks",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_TICKLESS"
+  },
+  {
+   "id": "soc.alarm_set",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_TICKLESS"
+  },
+  {
+   "id": "soc.clock_start",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.early_init",
+   "status": "DONE",
+   "detail": "the default of the tree"
+  },
+  {
+   "id": "soc.core_init",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "soc.core_release",
+   "status": "DONE",
+   "detail": "the default of the tree"
+  },
+  {
+   "id": "soc.vector_remap",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_VECTOR_MODE=KW_VECTOR_REMAP"
+  },
+  {
+   "id": "soc.irq",
+   "status": "SKIP",
+   "detail": "does not apply: KW_DT_NUM_HW_IRQS>0"
+  },
+  {
+   "id": "soc.rollback_get",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_BOOT_ROLLBACK"
+  },
+  {
+   "id": "soc.rollback_raise",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_BOOT_ROLLBACK"
+  },
+  {
+   "id": "soc.clint_msip_base",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.clint_mtimecmp_base",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.clint_mtime_addr",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.mtime_per_tick",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.plic_base",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.mtvec_align",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.mtime_tick_shift",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv KW_CFG_TICKLESS"
+  },
+  {
+   "id": "soc.hart_index",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.plic_context",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.reset",
+   "status": "SKIP",
+   "detail": "does not apply: arch=riscv"
+  },
+  {
+   "id": "soc.chip_id",
+   "status": "DONE",
+   "detail": "0x4B74"
+  },
+  {
+   "id": "soc.cpu_accept",
+   "status": "SKIP",
+   "detail": "no file of the chain sets KW_BOARD_BOOT_CPU_ACCEPT"
+  },
+  {
+   "id": "board.file.board_cmake",
+   "status": "DONE",
+   "detail": "emu_m3/board.cmake"
+  },
+  {
+   "id": "board.file.board_dts",
+   "status": "DONE",
+   "detail": "emu_m3/board.dts"
+  },
+  {
+   "id": "board.file.budgets_conf",
+   "status": "DONE",
+   "detail": "emu_m3/budgets.conf"
+  },
+  {
+   "id": "board.soc",
+   "status": "DONE",
+   "detail": "emu_m3"
+  },
+  {
+   "id": "board.cpu",
+   "status": "DONE",
+   "detail": "cortex-m3"
+  },
+  {
+   "id": "board.console",
+   "status": "DONE",
+   "detail": "soc/emu_m0/console.overlay.dts:9"
+  },
+  {
+   "id": "board.clock_init",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_BOARD_CLOCK_INIT"
+  },
+  {
+   "id": "board.board_id",
+   "status": "DONE",
+   "detail": "0x0004"
+  },
+  {
+   "id": "board.boot_id",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_UPDATE"
+  },
+  {
+   "id": "board.slot_bl1_a",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_UPDATE"
+  },
+  {
+   "id": "board.slot_bl1_b",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_UPDATE"
+  },
+  {
+   "id": "board.slot_fw_a",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_UPDATE"
+  },
+  {
+   "id": "board.slot_fw_b",
+   "status": "SKIP",
+   "detail": "does not apply: KW_CFG_UPDATE"
+  },
+  {
+   "id": "board.fixture_h",
+   "status": "SKIP",
+   "detail": "no port_fixture.h in boards/emu_m3"
+  },
+  {
+   "id": "board.fixture_dtsi",
+   "status": "DONE",
+   "detail": "emu_m3/port_fixture.dtsi"
+  },
+  {
+   "id": "board.runner_run",
+   "status": "DONE",
+   "detail": "kwemu"
+  },
+  {
+   "id": "board.runner_flash",
+   "status": "SKIP",
+   "detail": "no file of the chain sets KW_RUNNER_FLASH"
+  },
+  {
+   "id": "board.runner_debug",
+   "status": "SKIP",
+   "detail": "no file of the chain sets KW_RUNNER_DEBUG"
+  },
+  {
+   "id": "board.runner_console",
+   "status": "SKIP",
+   "detail": "no file of the chain sets KW_RUNNER_CONSOLE"
+  },
+  {
+   "id": "rule.files.alone",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "rule.dt.placeholder",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "rule.mem.overlap",
+   "status": "DONE",
+   "detail": "5 blocks"
+  },
+  {
+   "id": "rule.mem.loader",
+   "status": "DONE",
+   "detail": "94900 bytes free"
+  },
+  {
+   "id": "rule.mem.share",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "rule.mem.retain",
+   "status": "SKIP",
+   "detail": "nothing is kept: !KW_CFG_CRASH_RECORD !KW_CFG_LOG_KEEP"
+  },
+  {
+   "id": "rule.irq.range",
+   "status": "DONE",
+   "detail": "3 lines"
+  },
+  {
+   "id": "rule.stack.size",
+   "status": "DONE",
+   "detail": "handler 1024, idle 128"
+  },
+  {
+   "id": "rule.vector.entry",
+   "status": "DONE",
+   "detail": "aligned to 256"
+  },
+  {
+   "id": "rule.budget.lines",
+   "status": "DONE",
+   "detail": "2 images"
+  },
+  {
+   "id": "rule.budget.ram",
+   "status": "DONE",
+   "detail": "load 19788 of 114688, ram 7416 of 65472"
+  },
+  {
+   "id": "rule.isa.lint",
+   "status": "DONE",
+   "detail": "cortex-m3"
+  },
+  {
+   "id": "rule.identity.set",
+   "status": "DONE",
+   "detail": "chip 0x4b74, board 0x0004"
+  },
+  {
+   "id": "rule.identity.unique",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "rule.options.known",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "rule.derive.dangling",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "rule.derive.budget",
+   "status": "DONE",
+   "detail": ""
+  },
+  {
+   "id": "rule.derive.erratum",
+   "status": "DONE",
+   "detail": "0 definitions"
+  },
+  {
+   "id": "rule.derive.identity",
+   "status": "SKIP",
+   "detail": "the board has no base"
+  },
+  {
+   "id": "rule.todo.list",
+   "status": "DONE",
+   "detail": ""
+  }
+ ],
+ "tests": [
+  "boot.entry",
+  "boot.data",
+  "boot.bss",
+  "boot.stack",
+  "boot.vectors",
+  "boot.info",
+  "boot.regions",
+  "time.busy_wait",
+  "console.out",
+  "tick.rate",
+  "irq.mask",
+  "irq.nest",
+  "irq.enable",
+  "ctx.callee",
+  "ctx.stack",
+  "sync.basic",
+  "idle.wake",
+  "atomic.one",
+  "fault.report",
+  "smp.online",
+  "smp.run",
+  "smp.ipi",
+  "smp.atomic",
+  "smp.spin",
+  "smp.mutex",
+  "smp.lockstep",
+  "smp.migrate",
+  "smp.tick",
+  "chain.info",
+  "chain.request"
+ ],
+ "counts": {
+  "DONE": 84,
+  "MISSING": 0,
+  "PLACEHOLDER": 0,
+  "SKIP": 47
+ }
+}

@@ -38,6 +38,11 @@ extern const struct kw_image_info kw_image_info;
 extern const uint8_t __kw_build_id[20];
 /* The 20 bytes of the GNU build id of this image. Any context, fault handlers included. */
 static inline const uint8_t *kw_build_id(void) { return __kw_build_id; }
+struct kw_mline;
+/* Writes the machine line that names this image, "$KV,..." with its line feed, into *m (kw/mline.h; the image needs component
+ * mline and crc). The fields: kw_version, image_version, the first and the second four bytes of the build id, source_id, flags,
+ * chip_id << 16 | board_id, cpu, tick_hz. Returns the number of characters in m->buf. Any context. */
+uint32_t kw_ident_line(struct kw_mline *m);
 /* The first four bytes of the build id as a number whose hex text is that of the first 8 digits of the id; 0 without
  * KW_CFG_IMAGE_INFO. Any context, fault handlers included. */
 static inline uint32_t kw_build_word(void)

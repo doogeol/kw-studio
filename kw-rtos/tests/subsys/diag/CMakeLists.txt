@@ -2,7 +2,7 @@
 kw_add_host_test(mline SOURCES test_mline.c)
 kw_add_host_test(diag SOURCES test_diag_off.c)
 set(on KW_CFG_IMAGE_INFO=1 KW_CFG_LOG_LEVEL=4 KW_CFG_COUNTERS=1 KW_CFG_CRASH_RECORD=1 KW_CFG_SUPERVISE=1 KW_CFG_RECOVERY=1
-       KW_CFG_DIAG_SHELL=1 KW_CFG_XFER=1)
+       KW_CFG_DIAG_SHELL=1 KW_CFG_XFER=1 KW_CFG_BOOT=1)
 kw_add_host_test(diag_on SOURCES test_diag_on.c ${KW_TEST_POOL} COMPONENTS ${KW_TEST_COMPONENTS}
   WITHOUT KW_CFG_SYS_WORKQ_STACK_SIZE CONFIG ${on} KW_CFG_SYS_WORKQ_STACK_SIZE=2304)     # what recovery and files need
 # Without the component: the test brings the functions that the kernel calls.
@@ -22,6 +22,59 @@ foreach(kw_variant c01 c02 c04 c02_swlock)
   list(FILTER kw_files EXCLUDE REGEX "/(kw_sup|kw_crash|kw_boot)[.]c$")
   set_property(TARGET host_status_${kw_variant}.normal PROPERTY SOURCES ${kw_files})
 endforeach()
+# The crash record, supervision and recovery. A test compiles the source that it is about itself and stands in for what that
+# calls: crash_env.h. So the sources are taken out of the sets.
+function(kw_diag_part_test area leave_out)
+  kw_add_host_test(${area} COMPONENTS kernel work arch arch_kernel arch_common soc crc err fmt mline shell diag ${ARGN})
+  get_property(kw_sets GLOBAL PROPERTY KW_SETS)
+  foreach(kw_set ${kw_sets})
+    if(kw_set MATCHES "^host_${area}_c[0-9]")
+      get_target_property(kw_files ${kw_set}.normal SOURCES)
+      list(FILTER kw_files EXCLUDE REGEX "/(${leave_out})[.]c$")
+      set_property(TARGET ${kw_set}.normal PROPERTY SOURCES ${kw_files})
+    endif()
+  endforeach()
+endfunction()
+set_source_files_properties(crash_big.c PROPERTIES COMPILE_DEFINITIONS KW_CFG_CRASH_SIZE=512)
+set(kw_crash_on CONFIG KW_CFG_IMAGE_INFO=1 KW_CFG_DIAG_SHELL=1 KW_CFG_CRASH_RECORD=1 KW_CFG_CRASH_SAVE=1 KW_CFG_STORAGE=1
+    KW_CFG_BOOT=1)
+kw_diag_part_test(crash kw_crash SOURCES test_crash.c crash_big.c DEFINES KW_DT_PART_CRASH_INDEX=9 ${kw_crash_on})
+set(kw_recovery_on KW_CFG_IMAGE_INFO=1 KW_CFG_CRASH_RECORD=1 KW_CFG_RECOVERY=1 KW_CFG_BOOT=1 KW_CFG_SYS_WORKQ_STACK_SIZE=2304)
+kw_diag_part_test(recovery kw_crash|kw_recovery SOURCES test_recovery.c crash_policy.c WITHOUT KW_CFG_SYS_WORKQ_STACK_SIZE
+  CONFIG ${kw_recovery_on})
+# Supervision with the model of the watchdog.
+set(kw_wdt ${KW_ROOT}/tests/drivers/watchdog)
+set(kw_models ${KW_ROOT}/tests/models)
+set(kw_supervise COMPONENTS kernel work arch arch_kernel arch_common soc DTS full DT_OVERLAYS ${kw_wdt}/wdt.overlay.dts
+    SOURCES test_sup.c ${kw_models}/xwdt_model.c ${kw_models}/clk_reg_model.c ${kw_models}/kw_regfile.c ${KW_TEST_POOL}
+    WITHOUT KW_CFG_SYS_WORKQ_STACK_SIZE CONFIG ${kw_recovery_on} KW_CFG_SUPERVISE=1)
+kw_add_host_test(supervise ${kw_supervise})
+
+# Negative controls. A source with a defect in the place of the real one, by the name that the test includes.
+function(kw_diag_defect name file good bad)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KW_ROOT}/subsys/diag/${file})
+  file(READ ${KW_ROOT}/subsys/diag/${file} text)
+  string(REPLACE "${good}" "${bad}" defect "${text}")
+  if(defect STREQUAL text)
+    message(FATAL_ERROR "${name}: no text \"${good}\" in ${file}: adapt the planted defect")
+  endif()
+  string(REPLACE "\"diag.h\"" "\"${KW_ROOT}/subsys/diag/diag.h\"" defect "${defect}")
+  file(CONFIGURE OUTPUT ${name}.c CONTENT "${defect}" @ONLY)
+endfunction()
+# Two cores that crash at once both write; the record says nothing of it, for each is whole.
+kw_diag_defect(crash_no_claim kw_crash.c "if (j < me || verdict[j] == OWNER) {" "if (0) {")
+kw_diag_part_test(crash_control kw_crash VARIANTS c02 SOURCES test_crash.c crash_big.c DEFINES KW_DT_PART_CRASH_INDEX=9
+  "KW_TEST_CRASH_SOURCE=\"${CMAKE_CURRENT_BINARY_DIR}/crash_no_claim.c\"" ${kw_crash_on} EXPECT FAIL)
+# A thread that holds a mutex is ended all the same.
+kw_diag_defect(recovery_mutex kw_recovery.c " && !kw_thread_holds_mutex(info->thread)" "")
+kw_diag_part_test(recovery_control kw_crash|kw_recovery VARIANTS c01 SOURCES test_recovery.c crash_policy.c
+  WITHOUT KW_CFG_SYS_WORKQ_STACK_SIZE DEFINES "KW_TEST_RECOVERY_SOURCE=\"${CMAKE_CURRENT_BINARY_DIR}/recovery_mutex.c\""
+  CONFIG ${kw_recovery_on} EXPECT FAIL)
+# The watchdog is fed on although a client is late.
+kw_diag_defect(sup_feeds kw_sup.c "    if (sup.tripped)\n        return;\n" "")
+kw_add_host_test(supervise_control VARIANTS c01 ${kw_supervise}
+  DEFINES "KW_TEST_SUP_SOURCE=\"${CMAKE_CURRENT_BINARY_DIR}/sup_feeds.c\"" EXPECT FAIL)
+
 # The log. log_bare: without the work queue, so nothing is output unless somebody asks for it, and with the smallest ring.
 # log_keep: the source of the log is part of the test.
 kw_add_host_test(log SOURCES test_log.c ${KW_TEST_POOL} VARIANTS c01 c02 c04 c01t c04t c01-up c02-swlock c04-swlock

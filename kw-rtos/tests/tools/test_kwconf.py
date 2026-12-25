@@ -249,9 +249,13 @@ class Conf(ToolTest):
         with open(HEADER, encoding='utf-8') as f:
             table = re.findall(r'(?s)/\* @kwopt (KW_CFG_\w+) (.*?)\*/', f.read())
         self.assertGreater(len(table), 100)
-        diag = os.path.join(ROOT, 'subsys', 'diag')             # sources there may be stand-ins, and then the help says it
-        stand_in = [n for n in os.listdir(diag) if 'STAND-IN' in open(os.path.join(diag, n), encoding='utf-8').read()]
-        self.assertEqual(bool(stand_in), any('STAND-IN' in text for _, text in table), stand_in)
+        # Sources may be stand-ins, and then the help says it: those of component diag, and those of the triggers.
+        def stand_ins(folder, start=''):
+            return [n for n in os.listdir(os.path.join(ROOT, folder)) if n.startswith(start) and n.endswith(('.c', '.h')) and
+                    'STAND-IN' in open(os.path.join(ROOT, folder, n), encoding='utf-8').read()]
+        for sources, trig in (stand_ins('subsys/diag'), False), (stand_ins('include/kw', 'kw_trig'), True):
+            said = [option for option, text in table if 'STAND-IN' in text and option.startswith('KW_CFG_TRIG_') == trig]
+            self.assertEqual(bool(sources), bool(said), (sources, said))
         for option, text in table:
             waits = 'NO EFFECT YET' in text
             self.assertEqual(waits, option not in used, f'{option}: "NO EFFECT YET" in its help, and used by a source')

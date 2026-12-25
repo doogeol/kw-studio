@@ -20,6 +20,9 @@
 #if KW_CFG_FS
 #include <kw/kw_fs.h>               /* kw_fs_purge() */
 #endif
+#if KW_CFG_SUPERVISE
+#include <kw/supervise.h>           /* kw_sup_purge_range() */
+#endif
 
 /* The first four bytes of a file that this firmware can load. */
 #define MAGIC      ((uint32_t)'K' | (uint32_t)'W' << 8 | (uint32_t)KW_MOD_ABI << 16 | (uint32_t)KW_CPU_KIND << 24)
@@ -190,13 +193,16 @@ static int ended(struct kw_mod *m)
     return m->type == KW_MOD_APP && THREAD(m)->state == KW_THREAD_DEAD;
 }
 
-/* Remove what leads into [lo, hi) and end the threads there. Drivers and callbacks go first, because they start work; the
- * threads go last, because they may register something. Returns 0 if nothing in the range was alive. A cancelled callback
- * counts: it may have been on its way. */
+/* Remove what leads into [lo, hi) and end the threads there. Supervision goes first, then drivers and callbacks, because they
+ * start work; the threads go last, because they may register something. Returns 0 if nothing in the range was alive. A
+ * cancelled callback counts: it may have been on its way. */
 static uint32_t purge_range(uintptr_t lo, uintptr_t hi)
 {
     uint32_t alive = 0;
 
+#if KW_CFG_SUPERVISE
+    (void)kw_sup_purge_range(lo, hi);       /* before its threads end: a client that is gone would reset the system */
+#endif
 #if KW_CFG_DRIVER_MODEL
     alive += kw_driver_unregister_range((const void *)lo, (const void *)hi) != KW_OK;
     alive += kw_dev_cb_purge(lo, hi);
@@ -275,7 +281,7 @@ static uint32_t purge(struct kw_mod *m)
  * just before it ended must not stay behind. */
 static int release(struct kw_mod *m, uint32_t ticks)
 {
-#if KW_CFG_DRIVER_MODEL || KW_CFG_FS || KW_CFG_LOG_LEVEL > 0
+#if KW_CFG_DRIVER_MODEL || KW_CFG_FS || KW_CFG_SUPERVISE || KW_CFG_LOG_LEVEL > 0
     uintptr_t lo = (uintptr_t)m, hi = lo + m->size;
 #endif
     uint32_t alive = 1, before;
@@ -308,6 +314,9 @@ static int release(struct kw_mod *m, uint32_t ticks)
     for (b = first_block(m); b; b = next_block(b))
         (void)kw_fs_purge((uintptr_t)(b + 1), block_end(b));
 #endif
+#endif
+#if KW_CFG_SUPERVISE
+    (void)kw_sup_purge_range(lo, hi);       /* what a client is called is a constant of the image */
 #endif
     /* Records whose text lies in the module. Not earlier: a dying thread still logs. */
 #if KW_CFG_LOG_LEVEL > 0
@@ -583,14 +592,12 @@ int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[])
 }
 
 /* ---- unload, wait, pin, list ------------------------------------------------ */
-int kw_mod_unload(const char *name)
+/* Called with the lock held, returns without it. m may be NULL. */
+static int unload(struct kw_mod *m)
 {
-    struct kw_mod *m;
     uint8_t was = ST_BUSY;
     int r = KW_OK;
 
-    lock();
-    m = find(name);
     if (!m || inside(m, kw_thread_self())) {
         r = KW_EINVAL;
     } else if (m->refs || m->state == ST_BUSY ||
@@ -614,6 +621,32 @@ int kw_mod_unload(const char *name)
             ((void (*)(void))m->fn)();
     }
     return release(m, KILL_TICKS);
+}
+
+int kw_mod_unload(const char *name)
+{
+    lock();
+    return unload(find(name));
+}
+
+int kw_mod_unload_base(const void *base)
+{
+    struct kw_mod *m = (struct kw_mod *)(uintptr_t)base;        /* the pin of the caller keeps it */
+    uint32_t ticks = KILL_TICKS;
+
+    for (;;) {
+        /* Whoever waits for the program has a pin, too, and gives it back when the main thread is dead. */
+        if (m->type == KW_MOD_APP)
+            (void)kw_thread_scan_range((uintptr_t)m, (uintptr_t)m + m->size, 1u);
+        lock();
+        if (m->refs == 1u || !ticks) {
+            m->refs--;
+            return unload(m);           /* KW_EBUSY if there is still another pin */
+        }
+        unlock();
+        ticks--;
+        (void)kw_thread_sleep(1);
+    }
 }
 
 /* One pin more; lock held. A pin needs LIVE, and leaving LIVE needs refs == 0, both under the lock. */
@@ -674,6 +707,35 @@ const void *kw_mod_base(const void *addr)
 
     lock();
     m = by_addr(addr);                  /* in every state: the driver core asks while init() and exit() run, too */
+    unlock();
+    return m;
+}
+
+/* The module that has `addr` in its block or in a block of kw_mod_malloc(). Lock held. */
+static const struct kw_mod *owner_of(const void *addr)
+{
+    const struct kw_mod *m = by_addr(addr);
+
+#if KW_CFG_SYS_HEAP
+    struct kw_mod *n;
+    struct blk *b;
+
+    for (n = g.list; n && !m; n = n->next)
+        for (b = first_block(n); b && !m; b = next_block(b))
+            if ((uintptr_t)addr - (uintptr_t)(b + 1) < block_end(b) - (uintptr_t)(b + 1))
+                m = n;
+#endif
+    return m;
+}
+
+const void *kw_mod_thread_base(const kw_thread_t *t)
+{
+    const struct kw_mod *m;
+
+    lock();
+    m = owner_of(t);
+    if (!m)
+        m = owner_of(t->stack_base);
     unlock();
     return m;
 }

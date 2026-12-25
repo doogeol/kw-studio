@@ -1,0 +1,11 @@
+{
+  "doc": "TEST: an interrupt line without hardware behind it, for the conformance images (tests/port). The line belongs to nobody on the board; the test asks the interrupt controller for it",
+  "compatible": "kw,port-irq",
+  "driver": "port_irq",
+  "class": "none",
+  "sources": ["../tests/port/irqdev/port_irq.c"],
+  "header": "../tests/port/irqdev/port_irq.h",
+  "data": "struct port_irq_data",
+  "isr": true,
+  "fields": []
+}

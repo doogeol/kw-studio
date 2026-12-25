@@ -7,11 +7,11 @@ A level counts only when every item of it and of the levels below has passed or 
 
 | Board | Base | Chip | CPU | Level | Next level | Failed | Skipped | Placeholders | Build | Hardware |
 |---|---|---|---|---|---|---|---|---|---|---|
-| emu_m0 |  | emu_m0 | cortex-m0 | - | no port-check.json |  |  |  |  | emulated |
-| emu_m0_s | emu_m0 | emu_m0_s <- emu_m0 | cortex-m0 | - | no port-check.json |  |  |  |  | emulated |
-| emu_m0p | emu_m0 | emu_m0p <- emu_m0 | cortex-m0plus | - | no port-check.json |  |  |  |  | emulated |
-| emu_m3 |  | emu_m3 <- emu_m0 | cortex-m3 | - | no port-check.json |  |  |  |  | emulated |
-| emu_m3_s | emu_m3 | emu_m3_s <- emu_m3 <- emu_m0 | cortex-m3 | - | no port-check.json |  |  |  |  | emulated |
+| emu_m0 |  | emu_m0 | cortex-m0 | 4 |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy fault.stack flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback spi.nor_id spmi.read tick.tickless timer.alarm wdt.feed wdt.reset | 0 | 3fb53e4af200bf8f 84a7b02f78983ead | emulated |
+| emu_m0_s | emu_m0 | emu_m0_s <- emu_m0 | cortex-m0 | 4 |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy fault.stack flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback smp.atomic smp.ipi smp.lockstep smp.migrate smp.mutex smp.online smp.run smp.spin smp.tick spi.nor_id spmi.read tick.tickless timer.alarm wdt.feed wdt.reset | 0 | 22568f648c393ff1 d8ab61db2151f31b | emulated |
+| emu_m0p | emu_m0 | emu_m0p <- emu_m0 | cortex-m0plus | 4 |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback spi.nor_id spmi.read tick.tickless timer.alarm wdt.feed wdt.reset | 0 | 7c188c862e498a8f cd98132598934a45 | emulated |
+| emu_m3 |  | emu_m3 <- emu_m0 | cortex-m3 | 4 |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy fault.stack flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback spi.nor_id spmi.read tick.tickless timer.alarm wdt.feed wdt.reset | 0 | cfa6a51b9e83a81b e98f6d041f719328 | emulated |
+| emu_m3_s | emu_m3 | emu_m3_s <- emu_m3 <- emu_m0 | cortex-m3 | 4 |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy fault.stack flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback smp.atomic smp.ipi smp.lockstep smp.migrate smp.mutex smp.online smp.run smp.spin smp.tick spi.nor_id spmi.read tick.tickless timer.alarm wdt.feed wdt.reset | 0 | bca0de9dce8eece7 3f334a43814cad95 | emulated |
 | qemu_m3 |  | mps2_an385 <- mps2 | cortex-m3 | - | no port-check.json |  |  |  |  | emulated |
 | qemu_m4f | qemu_m3 | mps2_an386 <- mps2 | cortex-m4f | - | no port-check.json |  |  |  |  | emulated |
 | qemu_m7f | qemu_m3 | mps2_an500 <- mps2 | cortex-m7f | - | no port-check.json |  |  |  |  | emulated |
