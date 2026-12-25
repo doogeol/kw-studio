@@ -6,6 +6,7 @@ set(dma250 ${dma_suite} bench_dma250.c test_dma250.c ${dma_models}/dma250_model.
 set(dma250_tied ${dma250} ${CMAKE_CURRENT_LIST_DIR}/dma250_tied.overlay.dts)
 kw_add_host_test(dma_dma250 ${dma250} CONFIG KW_CFG_DMA_CYCLIC=1 KW_CFG_DMA_CHANNELS=32 KW_CFG_DRIVER_DEBUG=1)
 kw_add_host_test(dma_dma250_min ${dma250_tied})
+kw_add_host_test(dma_dma250_slots ${dma250_tied} CONFIG KW_CFG_DMA_CHANNELS=7)      # the hardware has 8
 
 # Negative controls, each with one defect: a receive that no request paces; a stop that does not wait for the hardware; a
 # handler that does not know the context error.

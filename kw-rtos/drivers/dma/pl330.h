@@ -6,7 +6,8 @@
 #include <kw/drivers/dma.h>
 
 #define PL330_SLOTS         (KW_CFG_DMA_CHANNELS < 8 ? KW_CFG_DMA_CHANNELS : 8)     /* the hardware has at most 8 channels */
-#define PL330_PROG_BYTES    64u     /* per channel; the longest program the generator writes has 63 */
+/* Per channel: the longest program that the generator writes has 65 bytes, and no cache line belongs to two channels. */
+#define PL330_PROG_BYTES    KW_DMA_SIZE(65u)
 
 struct pl330_data {
     struct kw_dma_ctlr ctlr;                /* first: the class finds it here */
@@ -15,10 +16,10 @@ struct pl330_data {
 #if KW_CFG_DRIVER_DEBUG
     uint32_t fault[2];                      /* FTRn and CPCn of the last channel fault, read before the kill */
 #endif
-    uint8_t  bus_bytes;                     /* 4, 8 or 16: widest unit */
     uint8_t  nperiph;                       /* peripheral request interfaces, 0 = none */
     uint8_t  ns;                            /* 1: the manager is non-secure, and so are the channels */
     uint8_t  by_sar;                        /* bit n: the residue of channel n follows SARn, else DARn */
+    uint8_t  copy;                          /* bit n: channel n copies memory, no request paces it */
     /* One program per channel. The controller fetches it from here, as instructions, so this memory has to be one that it
      * can read. Mapped from the first probe that succeeds until the driver is removed. */
     uint8_t  prog[PL330_SLOTS][PL330_PROG_BYTES] __attribute__((aligned(KW_CFG_DMA_CACHE_LINE)));

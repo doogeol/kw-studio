@@ -38,6 +38,7 @@ void test_active_low(void);
 void test_parents_first(void);
 void test_shared_parent(void);
 void test_critical_behind_shared_gate(void);
+void test_stray_disable(void);
 void test_rates(void);
 void test_set_rate(void);
 void test_missing_clocks(void);
@@ -56,7 +57,8 @@ void test_chains(void);
 /* All of them, for KW_TESTS_BEGIN. */
 #define CLOCK_CASES \
     KW_TEST(test_probe) KW_TEST(test_enable_counts) KW_TEST(test_active_low) KW_TEST(test_parents_first) \
-    KW_TEST(test_shared_parent) KW_TEST(test_critical_behind_shared_gate) KW_TEST(test_rates) KW_TEST(test_set_rate) \
+    KW_TEST(test_shared_parent) KW_TEST(test_critical_behind_shared_gate) KW_TEST(test_stray_disable) \
+    KW_TEST(test_rates) KW_TEST(test_set_rate) \
     KW_TEST(test_missing_clocks) KW_TEST(test_count_limit) KW_TEST(test_fixed_clock) KW_TEST(test_second_input) \
     KW_TEST(test_controller_behind_controller) KW_TEST(test_resume) KW_TEST(test_not_ready) KW_TEST(test_masked) \
     KW_TEST(test_handler_everywhere) KW_TEST(test_dead_and_frozen) KW_TEST(test_bad_tables) KW_TEST(test_chains)

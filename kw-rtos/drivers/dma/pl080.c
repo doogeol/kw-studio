@@ -157,6 +157,7 @@ int pl080_hw_init(const struct kw_device *dev)
     d->ctlr.bursts = 0xFDu;                     /* 1, 4, 8, 16, 32, 64, 128 units */
     d->ctlr.burst_bytes = 0xFFFFu;
     d->ctlr.nchan = (uint8_t)(n < PL080_SLOTS ? n : PL080_SLOTS);
+    d->ctlr.marks = KW_DMA_M_ON;
     return KW_OK;
 fail:
     (void)kw_clk_disable(&cfg->res.clk);
@@ -335,6 +336,10 @@ static int pl080_isr(const struct kw_device *dev)
     int r, s, n = 0;
 
     key = kw_drv_spin_lock(&d->ctlr.lock);
+    if ((d->ctlr.marks & KW_DMA_M_ON) == 0u) {              /* suspended since the caller looked: no clock */
+        kw_drv_spin_unlock(&d->ctlr.lock, key);
+        return 0;
+    }
     if (pl080_glb(base, PL080_INT_STATUS) != 0u) {
         tc = kw_reg_read32(base + PL080_INT_TC_STATUS);     /* after a read: no erratum 756021 */
         err = kw_reg_read32(base + PL080_INT_ERR_STATUS);
@@ -374,6 +379,7 @@ static int pl080_isr(const struct kw_device *dev)
             n = 1;
         }
     }
+    n = kw_dma_handled(&d->ctlr, n);
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     return n;
 }
@@ -385,8 +391,10 @@ static int pl080_suspend(const struct kw_device *dev)
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
     int r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
 
-    if (r == KW_OK)
+    if (r == KW_OK) {
         kw_reg_write32(cfg->res.base + PL080_CONFIG, 0u);   /* controller off: no channel is enabled */
+        d->ctlr.marks = 0u;
+    }
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     if (r == KW_OK)
         (void)kw_clk_disable(&cfg->res.clk);
@@ -404,6 +412,7 @@ static void pl080_remove(const struct kw_device *dev)
         (void)pl080_halt(cfg->res.base, i);
     kw_reg_write32(cfg->res.base + PL080_CONFIG, 0u);
     d->ctlr.nchan = 0u;
+    d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
 #if KW_CFG_PL080_LLI > 0
     if (d->lli_bus != 0u) {

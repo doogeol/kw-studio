@@ -104,8 +104,7 @@ static void start(uint32_t mux, uint32_t bus_div, uint32_t uart, uint32_t gates,
     kw_sim_watch(hardware, NULL);
     for (i = 0; i < KW_DT_NUM_DEVICES; i++)
         *kw_devices[i]->state = (struct kw_devstate){ 0 };
-    for (i = 0; i < CLK_REG_CLOCKS_MAX; i++)
-        ((struct clk_reg_data *)kw_dev_clkc.data)->count[i] = 0u;
+    *(struct clk_reg_data *)kw_dev_clkc.data = (struct clk_reg_data){ 0 };
 
     CHECK(kw_board_clock_init() == KW_OK && crashes == 0u);
     CHECK(kw_dev_init(0) == 0);

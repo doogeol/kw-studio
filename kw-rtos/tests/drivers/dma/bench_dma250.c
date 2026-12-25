@@ -85,6 +85,7 @@ void dma_bench_reset(uint32_t variant)
         .param = { nchan, bus_log2, ntrig, variant == DMA250_TRUSTZONE, REQ_LEVELS, !large, fifo, (uint32_t)boot },
     };
     const struct kw_sim_model_cfg ram = { .param = { 0xA5u } };
+    uint32_t chan;
 
     dma_bench_begin(sizeof(struct dma250_data), REQ_LEVELS + 4u * DEV_CHAN, REQ_LEVELS + 4u * DEV_CHAN + 2u);
     lines(cfg.irq);
@@ -95,6 +96,10 @@ void dma_bench_reset(uint32_t variant)
         bench_dma250.iidr = 0x3A00043Bu;
     if (variant == DMA250_NEVER_STOPS)
         dma250_model_stop_delay(&bench_dma250, ~0u);
+    for (chan = 0u; chan < nchan && variant == DMA250_LEFT_FLAGS; chan++) {
+        bench_dma250.ch[chan].intren = 3u;
+        bench_dma250.ch[chan].status = 0x00010001u;         /* STAT_DONE and its interrupt */
+    }
     if (variant == DMA250_STALE_ERROR)
         bench_dma250.status |= 1u << 20;
     dma_bench_map(KW_DT_DMA0_REG_BASE, DMA250_MODEL_SIZE, &ops, &bench_dma250);

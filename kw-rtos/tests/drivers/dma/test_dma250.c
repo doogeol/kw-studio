@@ -277,6 +277,7 @@ static void test_clock(void)
 static void test_probe(void)
 {
     struct suite_bus b;
+    uint32_t chan;
 
     fresh(DMA250_BOOTED, 0u);
     CHECK(MODEL->ch[0].enabled == 0u && MODEL->ctrl == 0x80000001u && MODEL->ch[0].chcfg == 1u << 17 && MODEL->ch[3].chcfg == 1u << 17);
@@ -291,6 +292,12 @@ static void test_probe(void)
     CHECK(kw_dev_error(DMA) == KW_ENODEV && dma_bench_writes() == 0u && GATED(0));
     world(DMA250_NEVER_STOPS);
     CHECK(kw_dev_error(DMA) == KW_EIO && MODEL->context_writes == 0u && kw_sim_violations == 0u && GATED(0));
+    /* an earlier image has used every channel, also those that this one has no slot for: no line stays up */
+    fresh(DMA250_LEFT_FLAGS, 0u);
+    for (chan = 0u; chan < MODEL->nchan; chan++)
+        CHECK((MODEL->ch[chan].status & 0x000F0000u) == 0u);
+    CHECK(dma_bench_line() == 0 && kw_irq_spurious == 0u);
+    finish();
     /* a context error from before: the first transfer works */
     fresh(DMA250_STALE_ERROR, 0u);
     claim(0u, 0u);
@@ -469,6 +476,18 @@ static void test_context_error(void)
     CHECK(kw_dma_wait(DMA, 0u, 100u) == KW_ETIMEOUT);   /* the budget is 0; no error */
     dma_bench_hold(0);
     three_end(&b);
+    /* the driver goes with the error pending: the next one finds a clean controller */
+    b = three();
+    dma_bench_hold(1);
+    dma250_model_ctxerr(MODEL, 0u);
+    kw_sim_time_advance(2u);
+    for (chan = 0; chan < 3u; chan++)
+        CHECK(kw_dma_stop(DMA, chan, NULL) == KW_EIO);
+    unmap_both(&b);
+    finish();
+    CHECK((MODEL->status & CTXERR) == 0u);
+    for (chan = 0; chan < 3u; chan++)
+        CHECK((MODEL->ch[chan].status & 0x000F0000u) == 0u);
 }
 
 /* ---- requests of a peripheral ---- */

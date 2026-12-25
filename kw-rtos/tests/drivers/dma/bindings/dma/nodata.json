@@ -1,0 +1,8 @@
+{
+  "doc": "DMA controller of the tests whose driver never comes: its binding reserves no data",
+  "compatible": "kw,sim-dma-nodata",
+  "driver": "nodata",
+  "class": "dma",
+  "cells": {"dma": 2},
+  "fields": []
+}

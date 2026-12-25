@@ -9,11 +9,11 @@ FILE    The raw bytes of one program: a dump of prog[n] of struct pl330_data. Wh
 dis     One line per instruction: OFFSET: BYTES  MNEMONIC OPERANDS.  With --base, the bus address of the program, addresses
         take the place of the offsets, as CPCn shows them.
 check   Has the program the layout that drivers/dma/pl330.c gives to every program?  Prints the first rule that is broken, or
-        what the program moves.  --max: its longest length, 64 unless given.  --chan: the channel that it belongs to.
+        what the program moves.  --max: its longest length, 65 unless given.  --chan: the channel that it belongs to.
 
 Layout: DMAMOV DAR, 0; DMAMOV SAR; DMAMOV DAR; DMAMOV CCR; for a peripheral DMAFLUSHP, unless its interface cannot; nests of
 256 runs of the body; one loop for the other runs; the units behind the last whole burst; DMAWMB, DMASEV of the channel,
-DMAEND.  Exit status: 0 good, 1 the program is wrong, 2 usage.  Python standard library only."""
+DMAEND.  The body for a peripheral ends with DMAWMB, so that a thread that waits for a request has written everything.  Exit status: 0 good, 1 the program is wrong, 2 usage.  Python standard library only."""
 import argparse
 import sys
 
@@ -122,12 +122,13 @@ def ccr_fields(r, ccr):
 
 def device_body(r):
     """The body of a loop for a peripheral, at the place of the reader: (bytes, interface, 'single' or 'burst')."""
-    d = r.data[r.at:r.at + 5]
-    r.must(len(d) == 5 and d[0] in (0x30, 0x32), 'DMAWFP single or burst, or DMALD expected')
+    d = r.data[r.at:r.at + 6]
+    r.must(len(d) == 6 and d[0] in (0x30, 0x32), 'DMAWFP single or burst, or DMALD expected')
     k, p3 = d[0] & 2, d[1]
     receive = bytes([0x30 | k, p3, 0x25 | k, p3, 0x09 | k])
     send = bytes([0x30 | k, p3, 0x05 | k, 0x29 | k, p3])
-    r.must(d in (receive, send), 'the load and the store do not fit the DMAWFP in front of them')
+    r.must(d[:5] in (receive, send), 'the load and the store do not fit the DMAWFP in front of them')
+    r.must(d[5] == 0x13, 'DMAWMB expected behind the store: a stop would not know what is written')
     return d, p3 >> 3, 'burst' if k else 'single'
 
 
@@ -148,7 +149,7 @@ def loops(r, body):
     return runs
 
 
-def check(data, longest=64, chan=None):
+def check(data, longest=65, chan=None):
     """What the program does, as text. ProgramError: the first rule of the layout that it breaks."""
     r = Reader(data)
     decode(data)                                                # nothing but instructions, up to a DMAEND
@@ -176,7 +177,7 @@ def check(data, longest=64, chan=None):
         r.must((last ^ ccr) & ~0x003C00F0 == 0 and ccr_fields(r, last)[0] < burst, 'the last CCR 0x%08X must differ from '
                'the first one, 0x%08X, by a shorter burst and nothing else' % (last, ccr))
         r.must(form == 'burst', 'a shorter burst behind single requests')
-        r.take(body, 'one load and one store in the form of those before')
+        r.take(body if port is None else body[:-1], 'one load and one store in the form of those before')
     elif port is not None and r.ahead(b'\x20'):                 # single requests behind bursts
         at = r.at
         r.at += 2
@@ -218,7 +219,7 @@ def main():
         if name == 'dis':
             p.add_argument('--base', type=number, metavar='ADDR')
         else:
-            p.add_argument('--max', type=number, default=64, metavar='BYTES')
+            p.add_argument('--max', type=number, default=65, metavar='BYTES')
             p.add_argument('--chan', type=number, metavar='N')
     a = parser.parse_args()
     if (a.file is None) == (a.hex is None):

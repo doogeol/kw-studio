@@ -30,7 +30,8 @@ struct dma_bench_caps {
     uint8_t  dev_chan, dev_req; /* the channel and the request of dmadev0: as the node dmatest0 names them */
     uint8_t  dev_tx_req;        /* the request for the other direction, memory to dmadev0, on the same channel */
     uint8_t  lost_on_stop;      /* units that may be lost when a device-to-memory transfer is stopped */
-    uint8_t  over_on_stop;      /* units a stopped memory-to-device transfer may have written beyond len - left */
+    uint8_t  over_on_stop;      /* units a stopped transfer with a device may have written beyond len - left, */
+    uint8_t  over_on_copy;      /* and a stopped copy */
     uint8_t  ring_by_irq;       /* 1: the interrupt handler starts every round of a ring */
     uint8_t  extra_us;          /* how much longer than KW_CFG_DMA_TIMEOUT_US a start or a stop may take */
 };

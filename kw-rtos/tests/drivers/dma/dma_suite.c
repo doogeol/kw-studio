@@ -127,6 +127,15 @@ int launch(uint32_t chan, uint32_t dir, const struct suite_bus *b, uint32_t widt
     return kw_dma_start(DMA, chan, &x);
 }
 
+/* 1: a stop has left `left` bytes of len, and `moved` have arrived. Never fewer than it says, and what may be more depends on
+ * the controller. "Nothing is left" is no estimate. */
+static int residue_ok(uint32_t dir, uint32_t len, uint32_t left, uint32_t moved)
+{
+    uint32_t over = 4u * (dir == KW_DMA_MEM_TO_MEM ? dma_bench_caps.over_on_copy : dma_bench_caps.over_on_stop);
+
+    return left <= len && len - left <= moved && moved <= len - left + over && (left != 0u || moved == len);
+}
+
 /* The request for a direction. */
 static uint32_t req_of(uint32_t dir)
 {
@@ -401,7 +410,7 @@ static void test_stop(void)
                 CHECK(kw_dma_status(DMA, chan, &now) == KW_DMA_BUSY);
                 CHECK(kw_dma_stop(DMA, chan, &left) == KW_OK && left <= len && now >= left);
                 moved = dma_bench_written();
-                CHECK(len - left <= moved && moved <= len - left + 4u * dma_bench_caps.over_on_stop);
+                CHECK(residue_ok(dir, len, left, moved));
                 CHECK(at[i] != 0u || (left == len && now == len && moved == 0u));
                 if (dir == KW_DMA_DEV_TO_MEM) {
                     taken = dmadev_count(&dma_bench_dev, DMADEV_READS) - taken;
@@ -451,7 +460,7 @@ static void positions(uint32_t dir, int held)
         r = kw_dma_stop(DMA, chan, &left);
         calls = cb.calls;
         moved = dma_bench_written();
-        CHECK(r == KW_OK && calls <= 1u && len - left == moved && (calls == 0u || (left == 0u && cb.status == KW_OK)));
+        CHECK(r == KW_OK && calls <= 1u && residue_ok(dir, len, left, moved) && (calls == 0u || (left == 0u && cb.status == KW_OK)));
         by_call += calls;
         by_stop += calls == 0u && left == 0u;
         CHECK(dma_bench_line() == 0);               /* the stop has cleared every cause of the channel */
@@ -712,10 +721,53 @@ static void test_suspend(void)
     CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_ENODEV);
     CHECK(kw_dma_poll(DMA) == 0 && kw_dma_stop(DMA, MEM_CHAN, NULL) == KW_OK && kw_dma_status(DMA, MEM_CHAN, NULL) == KW_OK);
     CHECK(kw_dma_request(DMA, DEV_CHAN, 0u, done, &cb) == KW_ENODEV);
+    CHECK(DMA->drv->isr(DMA) == 0);                         /* a poll that has seen it ready just before */
     CHECK(dma_bench_accesses() == 0u);                      /* its clock may be off */
     CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(DMA));
     unmap_both(&b);
     works(MEM_CHAN, KW_DMA_MEM_TO_MEM);                     /* the channel is still this consumer's */
+    finish();
+}
+
+/* ---- C22: the interrupt of a completion that a stop or a poll has consumed ---------------------------------------- */
+/* The interrupt controller has latched it, and the handler comes when there is nothing left to do. */
+static void latched(void)
+{
+    uint32_t line;
+
+    for (line = 0u; line < KW_DT_NUM_IRQS && kw_irq_devs[line] != DMA; line++) { }
+    kw_irq_dispatch(line);
+}
+
+static void test_latched(void)
+{
+    uint32_t i, left;
+    struct suite_bus b;
+
+    fresh(0u, 0u);
+    claim(MEM_CHAN, 0u);
+    b = map_both(64u);
+    for (i = 0u; i < 300u; i++) {                           /* the driver core masks a line after 100 runs for nothing */
+        dma_bench_hold(1);
+        cb_clear();
+        CHECK(launch(MEM_CHAN, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+        dma_bench_run();
+        if (i % 2u == 0u)
+            CHECK(kw_dma_stop(DMA, MEM_CHAN, &left) == KW_OK && left == 0u && cb.calls == 0u);
+        else
+            CHECK(kw_dma_poll(DMA) == 1 && cb.calls == 1u);
+        CHECK(kw_dma_poll(DMA) == 0);                       /* says what it has done itself */
+        latched();
+        dma_bench_hold(0);
+    }
+    CHECK(kw_irq_spurious == 0u);
+    unmap_both(&b);
+    works(MEM_CHAN, KW_DMA_MEM_TO_MEM);
+    for (i = 0u; i < 100u; i++)                             /* a line that fires for nothing is masked as ever */
+        latched();
+    CHECK(kw_irq_spurious == 1u);
+    dma_bench_hold(0);
+    kw_irq_spurious = 0u;
     finish();
 }
 
@@ -1061,7 +1113,7 @@ int main(void)
         { "claim", test_claim }, { "copy", test_copy }, { "lengths", test_lengths }, { "arguments", test_arguments },
         { "receive", test_receive }, { "transmit", test_transmit }, { "tail", test_tail }, { "stop", test_stop },
         { "positions", test_positions }, { "bus error", test_bus_error }, { "polling", test_polling },
-        { "faults", test_faults }, { "suspend", test_suspend }, { "ring", test_ring }, { "stuck", test_stuck },
+        { "faults", test_faults }, { "suspend", test_suspend }, { "latched", test_latched }, { "ring", test_ring }, { "stuck", test_stuck },
         { "absent", test_absent }, { "fewer channels", test_fewer_channels }, { "consumer", test_consumer },
         { "consumer stuck", test_consumer_stuck }, { "burst", test_burst }, { "purge", test_purge },
         { "release", test_release }, { "extra", dma_bench_extra },

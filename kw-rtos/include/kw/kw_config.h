@@ -596,9 +596,9 @@
  * claimed, a higher channel number is refused with KW_EINVAL. Set it to the highest channel
  * number in use + 1 (a PL080 that copies memory on channel 7 needs 8). The value is part of
  * the key that a loadable DMA controller driver imports.
- * RAM per controller: 8 + 12 N, plus per slot (at most 8 for PL080 and DMA-330): PL080 2 (only
- * with list items), DMA-250 4, DMA-330 68. N = 8: PL080 104, DMA-250 140, DMA-330 656.
- * N = 2: 32, 44, 176. */
+ * RAM per controller: 12 + 12 N, plus per slot (at most 8 for PL080 and DMA-330): PL080 2 (only
+ * with list items), DMA-250 4, DMA-330 72. N = 8: PL080 108, DMA-250 144, DMA-330 692.
+ * N = 2: 36, 48, 188. */
 #ifndef KW_CFG_DMA_CHANNELS
 #define KW_CFG_DMA_CHANNELS 8
 #endif

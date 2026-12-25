@@ -37,6 +37,14 @@ int world_reset(int user_on)
     return kw_dev_init(1);
 }
 
+/* No enable but those of the controller itself is left, and a disable by one that never enabled the clock is refused. */
+static int stray_refused(const struct kw_device *dev, uint32_t id, const struct clk_reg_model *m, uint32_t off)
+{
+    uint32_t count = COUNT(dev, id), gates = clk_reg_model_get(m, off);
+
+    return kw_clkdev_disable(dev, id) == KW_EINVAL && COUNT(dev, id) == count && clk_reg_model_get(m, off) == gates;
+}
+
 /* 1 if write number i of the log changed exactly `bits` of register `off`, and to 1 (on) or 0. */
 static int wrote(const struct clk_reg_model *m, uint32_t i, uint32_t off, uint32_t bits, int on)
 {
@@ -132,6 +140,23 @@ void test_critical_behind_shared_gate(void)
     CHECK(COUNT(CLK1, 0) == 1u && COUNT(CLK1, 2) == 1u && clk_reg_model_get(&m1, 0x10) == (KW_BIT(2) | KW_BIT(0)));
     CHECK(kw_clkdev_enable(CLK1, 0) == KW_OK && kw_clkdev_disable(CLK1, 0) == KW_OK && COUNT(CLK1, 0) == 1u);
     CHECK(kw_sim_violations == 0u);
+}
+
+/* A disable too many of a clock that runs only because another one is behind it. */
+void test_stray_disable(void)
+{
+    CHECK(world_reset(0) == 0);
+    CHECK(kw_clkdev_enable(CLK0, 6) == KW_OK && clk_reg_model_get(&m0, GATES) == (KW_BIT(3) | KW_BIT(6)));
+    CHECK(stray_refused(CLK0, 3, &m0, GATES) && stray_refused(CLK0, 0, &m0, GATES));
+    CHECK(kw_clkdev_enable(CLK0, 3) == KW_OK && COUNT(CLK0, 3) == 2u && kw_clkdev_disable(CLK0, 3) == KW_OK);
+    CHECK(stray_refused(CLK0, 3, &m0, GATES) && COUNT(CLK0, 3) == 1u && COUNT(CLK0, 0) == 2u);
+    CHECK(kw_clkdev_disable(CLK0, 6) == KW_OK && clk_reg_model_get(&m0, GATES) == 0u);
+    CHECK(kw_clkdev_enable(CLK0, 6) == KW_OK && kw_clkdev_disable(CLK0, 6) == KW_OK);
+    close_low_gate();
+    CHECK(clk0_at_rest());
+    CHECK(stray_refused(CLK1, 2, &m1, 0x10) && stray_refused(CLK1, 0, &m1, 0x10));      /* clock 2 feeds the critical clock 0 */
+    CHECK(kw_clkdev_enable(CLK1, 2) == KW_OK && kw_clkdev_disable(CLK1, 2) == KW_OK && stray_refused(CLK1, 2, &m1, 0x10));
+    CHECK(clk_reg_model_get(&m1, 0x10) == (KW_BIT(2) | KW_BIT(0)) && kw_sim_violations == 0u);
 }
 
 void test_rates(void)
@@ -298,6 +323,7 @@ void test_resume(void)
     CHECK(world_reset(0) == 0);
     CHECK(kw_clkdev_enable(CLK0, 6) == KW_OK && kw_clkdev_enable(CLK0, 2) == KW_OK && kw_clkdev_enable(CLK0, 7) == KW_OK);
     CHECK(kw_clkdev_set_rate(CLK0, 0, 8u * MHZ) == KW_OK);
+    CHECK(kw_clkdev_enable(CLK2, 1) == KW_OK && clk_reg_model_get(&m2, 0) == 2u);              /* behind its mux: input 1 */
     CHECK(kw_pm_suspend() == KW_OK && !kw_dev_is_ready(CLK0));
     clk_reg_model_init(&m0, &kw_sim_host_env, NULL);
     clk_reg_model_init(&m1, &kw_sim_host_env, NULL);
@@ -309,7 +335,9 @@ void test_resume(void)
     CHECK(clk_reg_model_get(&m0, BUS_DIV) == 0u);               /* the owner of a rate programs it again, not the controller */
     CHECK(clk_reg_model_get(&m1, 0x10) == (KW_BIT(2) | KW_BIT(0)) && COUNT(CLK1, 0) == 1u && COUNT(CLK1, 2) == 1u);
     CHECK(wrote(&m1, 0, 0x10, KW_BIT(2), 1) && wrote(&m1, 1, 0x10, KW_BIT(0), 1));              /* parents first */
-    CHECK(clk_reg_model_get(&m2, 0x20) == 2u << 30);
+    CHECK(clk_reg_model_get(&m2, 0x20) == 2u << 30 && clk_reg_model_get(&m2, 0) == 2u);        /* also of a clock in use */
+    CHECK(kw_clkdev_get_rate(CLK2, 1) == 32768u && COUNT(CLK2, 0) == 0u && COUNT(CLK2, 1) == 1u && COUNT(CLK2, 2) == 0u);
+    CHECK(kw_clkdev_disable(CLK2, 1) == KW_OK && clk_reg_model_get(&m2, 0) == 0u);
     CHECK(kw_clkdev_disable(CLK0, 6) == KW_OK && kw_clkdev_disable(CLK0, 2) == KW_OK && kw_clkdev_disable(CLK0, 7) == KW_OK);
     CHECK(clk0_at_rest() && kw_sim_violations == 0u);
 }

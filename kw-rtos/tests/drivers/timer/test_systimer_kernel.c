@@ -13,8 +13,15 @@ const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
 
 static struct xtimer_model hw;
-static uint32_t early_alarms, early_core0, early_ticks, errors, reads, late, fired;
+static uint32_t starts, early_alarms, early_core0, early_ticks, errors, reads, late, fired;
 static uint64_t latest;
+
+/* kw_soc_clock_start() of this image. */
+void KW_SIM_CLOCK_START(void)
+{
+    (void)__atomic_add_fetch(&starts, 1u, __ATOMIC_SEQ_CST);
+    kw_systimer_start();
+}
 
 /* Every access of the timer until the first core schedules: the one that sets the alarm belongs to the start. */
 static void watch(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
@@ -50,6 +57,9 @@ static void test_start(void)
     CHECK(early_alarms == 1u && early_core0 == 1u && early_ticks == 0u);
     t = kw_systimer_ticks();
     CHECK(kw_thread_sleep(20) == KW_OK && kw_systimer_ticks() >= t + 20u);
+    while (kw_cores_online() != (1u << NCORES) - 1u)            /* a core goes online behind the place of the start */
+        (void)kw_thread_sleep(1);
+    CHECK(__atomic_load_n(&starts, __ATOMIC_SEQ_CST) == 1u);
 }
 
 /* One core lets the time pass, a tick at a time, and sets an alarm in each: it moves the epoch of the clock again and again.

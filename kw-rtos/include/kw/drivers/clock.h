@@ -27,7 +27,8 @@ struct kw_clock_ops {
     /* Switches the clock on, the clocks it depends on first. Counted: n enables need n disables. */
     int      (*enable)(const struct kw_device *dev, uint32_t id);
     /* Takes back one enable; the clock stops at the last one. A clock that the chip cannot run without keeps the enable
-     * that the controller has made for it at start: neither it nor what it depends on ever stops. */
+     * that the controller has made for it at start: neither it nor what it depends on ever stops. KW_EINVAL for a clock
+     * that runs only because clocks behind it are on: their enables are not its own. */
     int      (*disable)(const struct kw_device *dev, uint32_t id);
     /* Present rate in Hz, read from the hardware. 0: unknown, no such clock, or the controller is not ready. */
     uint32_t (*get_rate)(const struct kw_device *dev, uint32_t id);
@@ -49,8 +50,9 @@ _Static_assert(sizeof(struct kw_clock_ops) <= KW_API_NONE_OPS * sizeof(void *),
 KW_THIN int kw_clkdev_enable(const struct kw_device *dev, uint32_t id);
 
 /* Takes back one enable; the last one stops the clock.
- * KW_OK; KW_EINVAL: no such clock, it is not enabled, or only the controller's own enable of a clock is left that the chip
- * cannot run without; KW_ENODEV: the controller is not ready. Any context. */
+ * KW_OK; KW_EINVAL: no such clock, or nobody has enabled this very clock: it is off, it runs only for clocks that depend on
+ * it, or only the controller's own enable of a clock is left that the chip cannot run without; KW_ENODEV: the controller is
+ * not ready. On an error nothing has changed. Any context. */
 KW_THIN int kw_clkdev_disable(const struct kw_device *dev, uint32_t id);
 
 /* Returns the present rate in Hz, as the registers say; a clock that is off reports the rate it would have. 0: unknown, no

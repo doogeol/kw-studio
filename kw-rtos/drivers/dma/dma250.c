@@ -147,18 +147,22 @@ int dma250_hw_init(const struct kw_device *dev)
             goto fail;                          /* 64 bytes of context per channel of the hardware */
         kw_reg_write32(base + DMA250_CNTXBASE, (uint32_t)cfg->ctx_base);
     }
+    /* The flags of all channels of the hardware: an earlier image may have used more of them than this one has slots, and the
+     * handler would never clear an interrupt that such a channel holds on the common line. */
+    for (n = 0u; n < nch; n++)
+        kw_reg_write32(base + DMA250_CH(n) + DMA250_CH_STATUS, DMA250_STAT_ALL);
     if (nch > KW_CFG_DMA_CHANNELS)
         nch = KW_CFG_DMA_CHANNELS;
     for (n = 0u; n < nch; n++) {
         kw_reg_write32(base + DMA250_CHPTR, n);
         kw_reg_write32(base + DMA250_CHCFG, DMA250_CHCFG_CHPRIV);  /* frame and transfers privileged */
-        kw_reg_write32(base + DMA250_CH(n) + DMA250_CH_STATUS, DMA250_STAT_ALL);
     }
     kw_reg_write32(base + DMA250_CTRL, DMA250_CTRL_INIT);
     /* One unit per request; blocks of 1, 2, 4 .. 128 units only when the node vouches for BLKSIZE. */
     d->ctlr.bursts = (uint8_t)((cfg->flags & DMA250_F_TRIG_BLOCKS) != 0u ? 0xFFu : 0x01u);
     d->ctlr.burst_bytes = 0xFFFFu;
     d->ctlr.nchan = (uint8_t)nch;
+    d->ctlr.marks = KW_DMA_M_ON;
     return KW_OK;
 fail:
     (void)kw_clk_disable(&cfg->res.clk);
@@ -271,6 +275,10 @@ static int dma250_isr(const struct kw_device *dev)
     int n = 0;
 
     key = kw_drv_spin_lock(&d->ctlr.lock);
+    if ((d->ctlr.marks & KW_DMA_M_ON) == 0u) {              /* suspended since the caller looked: no clock */
+        kw_drv_spin_unlock(&d->ctlr.lock, key);
+        return 0;
+    }
     pend = kw_reg_read32(base + DMA250_CHINTRSTATUS0);
     /* A context-memory error: while this flag is set the controller sends EVERY channel a stop request, also one that is
      * enabled later, and a channel that is stopped that way raises none of the interrupts enabled here. So clear the flag
@@ -315,6 +323,7 @@ static int dma250_isr(const struct kw_device *dev)
             n = 1;
         }
     }
+    n = kw_dma_handled(&d->ctlr, n);
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     return n;
 }
@@ -326,8 +335,10 @@ static int dma250_suspend(const struct kw_device *dev)
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
     int r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
 
-    if (r == KW_OK)
+    if (r == KW_OK) {
         kw_reg_write32(cfg->res.base + DMA250_CTRL, 0u);    /* no interrupt; the unit may power down */
+        d->ctlr.marks = 0u;
+    }
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     if (r == KW_OK)
         (void)kw_clk_disable(&cfg->res.clk);
@@ -346,6 +357,7 @@ static void dma250_remove(const struct kw_device *dev)
         (void)dma250_halt(cfg->res.base, c);
     kw_reg_write32(cfg->res.base + DMA250_CTRL, 0u);
     d->ctlr.nchan = 0u;
+    d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     (void)kw_clk_disable(&cfg->res.clk);
 }

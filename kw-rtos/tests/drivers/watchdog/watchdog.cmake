@@ -14,6 +14,7 @@ kw_add_host_test(drivers_wdt_nowayout ${stub} KW_CFG_WDT_NOWAYOUT=1)
 set(kernel COMPONENTS kernel work arch arch_kernel arch_common soc DTS full DT_OVERLAYS ${dir}/wdt.overlay.dts
     SOURCES test_wdt_kernel.c ${hw} ${KW_TEST_POOL} CONFIG KW_CFG_BOOT=1 KW_CFG_WDT_SERVICE=1)
 kw_add_host_test(drivers_wdt_service VARIANTS c01 c02 c04 c01t c04t c02-swlock ${kernel})
+kw_add_host_test(drivers_wdt_service_100hz VARIANTS c01 WITHOUT KW_CFG_TICK_HZ ${kernel} KW_CFG_TICK_HZ=100)
 kw_add_host_test(drivers_wdt_no_feeder VARIANTS c01 ${kernel} DEFINES NO_FEEDER)
 
 # Negative control: without the lock a feed from a handler splits the two writes that stop the watchdog.

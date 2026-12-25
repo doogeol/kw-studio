@@ -70,9 +70,11 @@ void dma_bench_reset(uint32_t variant)
         .nchan = n < KW_CFG_DMA_CHANNELS ? n : KW_CFG_DMA_CHANNELS,
         /* A channel gets its share of the MFIFO less the line that an unaligned destination costs, but at least one line. A
          * copy has at most 65,791 bursts, more than any length of the suite needs. */
-        .burst_bytes = (uint16_t)((share > 1u ? share - 1u : 1u) * b->bus), .bursts = 0x1Fu,
+        .burst_bytes = (uint16_t)((share > 1u ? share - 1u : 1u) * b->bus),
+        .bursts = share >= 16u ? 0x1Fu : share >= 8u ? 0x0Fu : share >= 4u ? 0x07u : share >= 2u ? 0x03u : 0x01u,
         .max_width = b->bus > 4u ? 8u : 4u, .mem_chan = MEM_CHAN, .dev_chan = 1u, .dev_req = DEV_REQ, .dev_tx_req = DEV_TX_REQ,
         .lost_on_stop = 4u, .over_on_stop = 4u,             /* one burst: 4 units in the cases that stop a transfer */
+        .over_on_copy = 255u,                               /* the write queue: up to 16 bursts of 16 units */
         .ring_by_irq = 1u, .extra_us = 8u,                  /* what a start gives the DMAEND of the transfer before */
     };
     dma_bench_probe();

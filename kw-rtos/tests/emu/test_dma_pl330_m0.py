@@ -32,10 +32,10 @@ OPTIONS = '-mthumb -Os -ffreestanding -ffunction-sections -fdata-sections -nostd
 CONSOLE, TIME, PERIPHERAL, MEMORY = 0x40000000, 0x40002000, 0x40001000, 0x80000000     # as in main.c
 MAX_STEPS = 3_000_000
 # CPU: (its kind, arguments of the simulator, most cycles of kw_dma_start(), GCC 13.3: what was measured, + 2 %).
-CPUS = {'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {'copy': 634, 'receive': 1000}),
-        'cortex-m0': ('KW_CPU_KIND_CM0', {}, {'copy': 795, 'receive': 1240})}
+CPUS = {'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {'copy': 638, 'receive': 1048}),
+        'cortex-m0': ('KW_CPU_KIND_CM0', {}, {'copy': 824, 'receive': 1317})}
 SUMMARY = {'copy': '38 bytes, channel 0, secure, memory to memory: 0x80001000 -> 0x80002000, 1024 x 16 units of 4 bytes = 65536 bytes',
-           'receive': '61 bytes, channel 1, non-secure, burst requests of interface 3: 0x40001000 -> 0x80003000, '
+           'receive': '64 bytes, channel 1, non-secure, burst requests of interface 3: 0x40001000 -> 0x80003000, '
                       '1025 x 4 units of 1 bytes + 2 units = 4102 bytes'}
 
 
@@ -112,7 +112,7 @@ def run(cpu, elf, library, facts, what, cycles=None, channels=8):
             break
     at = int.from_bytes(machine.read_bytes(symbols.symbol('program'), 4), 'little')
     try:
-        summary = kwpl330.check(bytes(machine.read_bytes(at, 64)), 63) if at >= 0x20000000 else 'no program'
+        summary = kwpl330.check(bytes(machine.read_bytes(at, 65)), 65) if at >= 0x20000000 else 'no program'
     except kwpl330.ProgramError as e:
         summary = str(e)
     if what == 'copy':                                          # source and destination overlap: the first 4 KiB, 16 times

@@ -209,6 +209,7 @@ static uint32_t sdh_dma_start(const struct kw_device *dev, const struct kw_mmc_r
     if ((d->host.caps & KW_MMC_CAP_DMA) == 0u || kw_dma_map(req->buf, left * KW_MMC_BLOCK, sdh_dma_dir(req), &bus) != KW_OK)
         return 0u;
     d->buf_bus = bus;
+    kw_dma_sync_for_cpu(d->tbl_bus, sizeof d->adma, KW_DMA_TO_DEVICE);
     for (; left != 0u; left -= n, bus += n * KW_MMC_BLOCK) {
         n = left < SDH_ADMA_BLOCKS ? left : SDH_ADMA_BLOCKS;
         *line++ = n * KW_MMC_BLOCK << 16 | SDH_ADMA_LINE | (n == left ? SDH_ADMA_END : 0u);

@@ -47,6 +47,30 @@ static void update_irq(struct pl330_model *m)
     m->out_abort = aborted;
 }
 
+/* ---- the write queue -------------------------------------------------------------------------------- */
+/* Writes of thread n that have not reached the bus. */
+static uint32_t writes_of(const struct pl330_model *m, uint32_t n)
+{
+    uint32_t i, k = 0u;
+
+    for (i = 0u; i < m->queued; i++)
+        k += m->queue[i].chan == n;
+    return k;
+}
+
+static void drop_writes(struct pl330_model *m, const struct pl330m_chan *c)
+{
+    uint32_t i, k = 0u;
+
+    for (i = 0u; i < m->queued; i++) {
+        if (m->queue[i].chan == (uint32_t)(c - m->ch))
+            m->dropped++;
+        else if (k++ != i)
+            m->queue[k - 1u] = m->queue[i];
+    }
+    m->queued = k;
+}
+
 /* ---- threads ---------------------------------------------------------------------------------------- */
 static void stopped(struct pl330_model *m, struct pl330m_chan *c)
 {
@@ -63,8 +87,12 @@ static void end_thread(struct pl330_model *m, struct pl330m_chan *c, uint32_t st
     c->fill = 0u;
     c->delay = delay;
     m->progress++;
-    if (delay == 0u)
+    if (state == PL330M_KILLING)
+        drop_writes(m, c);
+    if (delay == 0u && writes_of(m, (uint32_t)(c - m->ch)) == 0u)
         stopped(m, c);
+    else if (delay == 0u)
+        c->delay = 1u;
 }
 
 static int fault(struct pl330_model *m, struct pl330m_chan *c, uint32_t type)
@@ -72,6 +100,7 @@ static int fault(struct pl330_model *m, struct pl330m_chan *c, uint32_t type)
     c->state = PL330M_FAULTING_COMPLETING;
     c->ftr = type;
     c->fill = 0u;
+    drop_writes(m, c);
     c->delay = 1u;
     m->progress++;
     return 1;
@@ -145,6 +174,8 @@ void pl330_debug_take(struct pl330_model *m)
             violation(m, "pl330: DMAKILL for a channel that does not exist", n, m->nchan);
         } else if (c->state != PL330M_STOPPED) {
             c->ftr = m->keep_ftr ? c->ftr : 0u;
+            if (m->erratum_784573 && c->state == PL330M_WAIT_PERIPH && c->wfp == 2u)
+                m->iface[c->wakeup].deaf = 1u;
             end_thread(m, c, PL330M_KILLING, m->kill_delay);
         }
     } else if ((op == 0xA0u || op == 0xA2u) && (m->dbg0 & 1u) == 0u) {
@@ -178,6 +209,9 @@ static void take_request(struct pl330_model *m, uint32_t p)
         return;
     burst = m->env->req_get(m->env->host, line);
     single = m->env->req_get(m->env->host, line + 1u);
+    if (i->deaf && !burst)
+        return;
+    i->deaf = 0u;
     if (burst || (single && m->burst_only))
         i->req = PL330M_BURST;
     else if (single)
@@ -239,9 +273,14 @@ static int burst(struct pl330_model *m, uint32_t addr, uint8_t *data, uint32_t s
 }
 
 /* MFIFO lines that `bytes` bytes need which the channel will store at its destination address: a line has one bus word, and
- * the data lie in it as the destination wants them. */
+ * the data lie in it as the destination wants them. For a fixed address they are split into the beats that will be stored
+ * (manual, appendix B.4.1): each of them takes a line, however narrow it is. */
 static uint32_t lines_for(const struct pl330_model *m, const struct pl330m_chan *c, uint32_t bytes)
 {
+    uint32_t size = 1u << (c->ccr >> 15 & 7u);
+
+    if ((c->ccr >> 14 & 1u) == 0u && size < m->bus_bytes)
+        return (bytes + size - 1u) / size;
     return bytes == 0u ? 0u : (bytes + (c->dar & (m->bus_bytes - 1u)) + m->bus_bytes - 1u) / m->bus_bytes;
 }
 
@@ -252,12 +291,10 @@ static int skipped(const struct pl330m_chan *c, uint32_t bs)
 }
 
 /* The acknowledge of a transfer: only the request that a DMAWFP has consumed is done with. */
-static void acknowledge(struct pl330_model *m, uint32_t arg, uint32_t bs)
+static void acknowledge(struct pl330_model *m, uint32_t port, uint32_t type)
 {
-    struct pl330m_if *i = &m->iface[arg >> 3];
-
-    if (i->ack == (bs == 3u ? PL330M_BURST : PL330M_SINGLE))
-        i->ack = PL330M_NONE;
+    if (type != PL330M_NONE && m->iface[port].ack == type)
+        m->iface[port].ack = PL330M_NONE;
 }
 
 /* DMALD, bs = 0, and the S and the B form, 1 and 3. 0: it cannot run now; 1: it has, or the thread has faulted. */
@@ -291,17 +328,22 @@ static int load(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs)
     return 1;
 }
 
-/* DMAST in its three forms; zero: DMASTZ. */
-static int store(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs, int zero)
+/* DMAST in its three forms; zero: DMASTZ; ack: the acknowledge that interface `port` gets when the write is complete. The
+ * thread goes on as soon as the write is in the queue. 0: the queue is full. */
+static int store(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs, int zero, uint32_t ack, uint32_t port)
 {
     uint32_t size = 1u << (c->ccr >> 15 & 7u), beats = bs == 1u ? 1u : dst_beats(c), bytes = beats * size;
-    uint8_t zeros[sizeof c->fifo] = { 0 };
+    struct pl330m_write *w = &m->queue[m->queued];
 
     if (!zero && c->fill < bytes)
         return fault(m, c, PL330M_F_STORE);
-    if (burst(m, c->dar, zero ? zeros : c->fifo, size, beats, (int)(c->ccr >> 14 & 1u), 1) < 0)
-        return fault(m, c, PL330M_F_WRITE);
+    if (m->queued == m->queue_len)
+        return 0;
+    m->queued++;
+    *w = (struct pl330m_write){ .addr = c->dar, .size = size, .beats = beats, .chan = (uint8_t)(c - m->ch),
+                                .inc = c->ccr >> 14 & 1u, .ack = (uint8_t)ack, .port = (uint8_t)port };
     if (!zero) {
+        memcpy(w->data, c->fifo, bytes);
         c->fill -= bytes;
         memmove(c->fifo, c->fifo + bytes, c->fill);
     }
@@ -309,6 +351,23 @@ static int store(struct pl330_model *m, struct pl330m_chan *c, uint32_t bs, int 
         c->dar += bytes;
     m->stores++;
     return 1;
+}
+
+/* The oldest writes reach the bus. An error stops their thread wherever it is by then: an imprecise abort. */
+static void drain(struct pl330_model *m, uint32_t n)
+{
+    struct pl330m_write w;
+
+    for (; n != 0u && m->queued != 0u; n--) {
+        w = m->queue[0];
+        m->queued--;
+        memmove(m->queue, m->queue + 1, m->queued * sizeof w);
+        m->progress++;
+        if (burst(m, w.addr, w.data, w.size, w.beats, w.inc, 1) < 0)
+            (void)fault(m, &m->ch[w.chan], PL330M_F_WRITE);
+        else
+            acknowledge(m, w.port, w.ack);
+    }
 }
 
 /* ---- the interpreter -------------------------------------------------------------------------------- */
@@ -462,6 +521,14 @@ static int execute(struct pl330_model *m, uint32_t n)
     uint32_t op, len, bs;
     int r = 1;
 
+    if (c->state == PL330M_BARRIER) {
+        if (writes_of(m, n) != 0u)
+            return 0;
+        c->state = PL330M_EXECUTING;                            /* the DMAWMB is complete */
+        c->pc++;
+        m->progress++;
+        return 1;
+    }
     if (c->state != PL330M_EXECUTING && c->state != PL330M_WAIT_PERIPH)
         return 0;
     if (fetch(m, c, b, 1u) < 0)
@@ -481,12 +548,18 @@ static int execute(struct pl330_model *m, uint32_t n)
         r = skipped(c, bs) ? 1 : load(m, c, bs);
         break;
     case 0x08: case 0x09: case 0x0B:                            /* DMAST, DMASTS, DMASTB */
-        r = skipped(c, bs) ? 1 : store(m, c, bs, 0);
+        r = skipped(c, bs) ? 1 : store(m, c, bs, 0, PL330M_NONE, 0u);
         break;
     case 0x0C:                                                  /* DMASTZ */
-        r = store(m, c, 0u, 1);
+        r = store(m, c, 0u, 1, PL330M_NONE, 0u);
         break;
-    case 0x12: case 0x13: case 0x18:                            /* DMARMB, DMAWMB, DMANOP: every access here is complete */
+    case 0x13:                                                  /* DMAWMB */
+        if (writes_of(m, n) == 0u)
+            break;
+        c->state = PL330M_BARRIER;
+        m->progress++;
+        return 0;
+    case 0x12: case 0x18:                                       /* DMARMB, DMANOP: every read here is complete at once */
         break;
     case 0x20: case 0x22:                                       /* DMALP */
         c->lc[op >> 1 & 1u] = b[1];
@@ -496,9 +569,13 @@ static int execute(struct pl330_model *m, uint32_t n)
             return 1;
         if (skipped(c, bs))
             break;
-        r = op < 0x28u ? load(m, c, bs) : store(m, c, bs, 0);
+        if (op >= 0x28u) {
+            r = store(m, c, bs, 0, bs == 3u ? PL330M_BURST : PL330M_SINGLE, b[1] >> 3);
+            break;
+        }
+        r = load(m, c, bs);
         if (r && !in_fault(c->state))
-            acknowledge(m, b[1], bs);
+            acknowledge(m, b[1] >> 3, bs == 3u ? PL330M_BURST : PL330M_SINGLE);
         break;
     case 0x30: case 0x31: case 0x32:                            /* DMAWFP */
         if (interface_fault(m, c, b[1]))
@@ -528,7 +605,7 @@ static int execute(struct pl330_model *m, uint32_t n)
     case 0x35:                                                  /* DMAFLUSHP */
         if (interface_fault(m, c, b[1]))
             return 1;
-        m->iface[b[1] >> 3] = (struct pl330m_if){ PL330M_NONE, PL330M_NONE, 1u };
+        m->iface[b[1] >> 3] = (struct pl330m_if){ PL330M_NONE, PL330M_NONE, 1u, m->iface[b[1] >> 3].deaf };
         m->flushes++;
         break;
     case 0x54: case 0x5C:                                       /* DMAADDH, DMAADNH */
@@ -562,8 +639,8 @@ static void delays(struct pl330_model *m)
 
         if (c->state != PL330M_COMPLETING && c->state != PL330M_KILLING && c->state != PL330M_FAULTING_COMPLETING)
             continue;
-        if (c->delay == PL330M_FOREVER)
-            continue;
+        if (c->delay == PL330M_FOREVER || writes_of(m, i) != 0u)
+            continue;                                           /* Completing waits for the writes */
         m->progress++;
         if (--c->delay != 0u)
             continue;
@@ -580,6 +657,7 @@ static void tick(void *model)
     uint32_t i, n;
     uint64_t before;
 
+    drain(m, m->slow != 0u ? m->slow : PL330M_QUEUE);
     delays(m);
     for (i = 0u; i < m->nchan; i++)
         if (m->ch[i].state != PL330M_STOPPED)
@@ -587,9 +665,12 @@ static void tick(void *model)
     if (!m->frozen) {
         for (i = 0u; i < m->nperiph; i++)
             take_request(m, i);
-        for (i = 0u, before = ~0ull; i < m->step && m->progress != before; i++)
+        for (i = 0u, before = ~0ull; i < m->step && m->progress != before; i++) {
             for (n = 0u, before = m->progress; n < m->nchan; n++)
                 (void)execute(m, n);                            /* one instruction of each thread in turn */
+            if (m->slow == 0u)
+                drain(m, PL330M_QUEUE);
+        }
     }
     /* Behind the threads: a DMAGO that is taken in this tick moves nothing before the next one. */
     if (m->dbg_busy && m->dbg_left != PL330M_FOREVER) {
@@ -768,6 +849,7 @@ void pl330_model_init(void *model, const struct kw_sim_env *env, const struct kw
     m->nperiph = (m->cr0 & 1u) != 0u ? (m->cr0 >> 12 & 0x1Fu) + 1u : 0u;
     m->bus_bytes = 1u << (m->crd & 7u);
     m->mfifo_lines = (m->crd >> 20 & 0x3FFu) + 1u;
+    m->queue_len = (m->crd >> 8 & 0xFu) + 1u;
     wired = cfg->param[4] != 0u ? cfg->param[4] : m->nevents;
     m->one_line = cfg->param[5];
     m->irq_wired = m->one_line ? 1u : 0xFFFFFFFFu >> (32u - wired);

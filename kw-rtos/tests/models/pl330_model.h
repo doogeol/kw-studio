@@ -14,11 +14,12 @@
 #define PL330M_PROG_MAX     256u    /* bytes of a program that the model remembers */
 #define PL330M_SIZE         0x1000u
 #define PL330M_FOREVER      0xFFFFFFFFu
+#define PL330M_QUEUE        16u     /* most writes that the write queue of a build can hold */
 
 /* States of a thread, bits 3:0 of CSRn and DSR. */
 enum pl330m_state {
-    PL330M_STOPPED = 0x0, PL330M_EXECUTING = 0x1, PL330M_WAIT_EVENT = 0x4, PL330M_WAIT_PERIPH = 0x7, PL330M_KILLING = 0x8,
-    PL330M_COMPLETING = 0x9, PL330M_FAULTING_COMPLETING = 0xE, PL330M_FAULTING = 0xF
+    PL330M_STOPPED = 0x0, PL330M_EXECUTING = 0x1, PL330M_WAIT_EVENT = 0x4, PL330M_BARRIER = 0x5,
+    PL330M_WAIT_PERIPH = 0x7, PL330M_KILLING = 0x8, PL330M_COMPLETING = 0x9, PL330M_FAULTING_COMPLETING = 0xE, PL330M_FAULTING = 0xF
 };
 /* Bits of FTRn and FTRD. */
 #define PL330M_F_UNDEF          (1u << 0)
@@ -54,15 +55,25 @@ struct pl330m_if {
     uint8_t req;                    /* enum pl330m_req: what the peripheral asks for and no DMAWFP has consumed */
     uint8_t ack;                    /* the type whose acknowledge is outstanding: no request is taken before it */
     uint8_t flush;                  /* DMAFLUSHP has been sent and is not answered: no request is taken before that */
+    uint8_t deaf;                   /* erratum 784573: single requests are ignored until a burst request comes */
+};
+/* A store whose write has not reached the bus yet. The address register of the thread counts it already; a kill drops it. */
+struct pl330m_write {
+    uint32_t addr, size, beats;
+    uint8_t  chan, inc;
+    uint8_t  ack, port;             /* enum pl330m_req: the acknowledge that interface `port` gets with the write response */
+    uint8_t  data[16u * 16u];
 };
 struct pl330_model {
     const struct kw_sim_env *env;
     struct pl330m_chan ch[PL330M_CHANNELS];
     struct pl330m_if iface[PL330M_INTERFACES];
+    struct pl330m_write queue[PL330M_QUEUE];
+    uint32_t queued;                /* writes in queue[], the oldest one first */
     /* build of the hardware */
     uint32_t cr0, crd, rev, req_first, irq_event, irq_abort, irq_wired, one_line;
     uint32_t out, out_abort;        /* levels that the lines have now: event lines, irq_abort if it has one of its own */
-    uint32_t nchan, nevents, nperiph, bus_bytes, mfifo_lines;
+    uint32_t nchan, nevents, nperiph, bus_bytes, mfifo_lines, queue_len;
     /* registers */
     uint32_t inten, ris, wd;
     uint32_t dbg0, dbg1, dbg_left;  /* the debug instruction; ticks until it is taken */
@@ -74,17 +85,21 @@ struct pl330_model {
     uint32_t end_delay;             /* ticks in Completing, 1 */
     uint32_t kill_delay;            /* ticks in Killing, 1; PL330M_FOREVER: a kill is never confirmed */
     uint32_t cr3, cr4;              /* bit n = 1: event n, interface n is non-secure; all ones */
+    uint32_t slow;                  /* how fast the write queue empties. 0: behind every instruction; n: n writes at the start
+                                     * of each tick, so that a thread is ahead of its writes, 0 */
     uint32_t budget;                /* units that may still be loaded; PL330M_FOREVER: no limit */
     uint8_t  frozen;                /* no thread executes anything, 0 */
     uint8_t  no_flush_ack;          /* no peripheral answers DMAFLUSHP, 0 */
     uint8_t  keep_ftr;              /* a kill leaves the fault type registers as they are, 0 */
     uint8_t  burst_only;            /* every request is a burst request, 0 */
+    uint8_t  erratum_784573;        /* r1p0, r1p1: a kill in DMAWFP burst makes the interface deaf, 0 */
     uint8_t  free_form;             /* programs of any shape, 0: for the test of the model itself */
     /* what the test can look at */
     uint64_t progress;              /* grows with everything that happens in a tick */
     uint32_t gos, kills, loads, stores, flushes;
     uint32_t last_go, last_kill;    /* DBGINST0 of the last DMAGO and of the last DMAKILL that was taken */
     uint32_t max_lines;             /* most MFIFO lines in use at a time */
+    uint32_t dropped;               /* writes that a kill or a fault has taken out of the queue */
 };
 
 /* Power-on state. cfg->irq[0]: line of event 0, event n on irq[0] + n; irq[1]: irq_abort, 0 = not wired; both may be the same
@@ -114,7 +129,7 @@ void pl330_preset_manager_fault(struct pl330_model *m);
 /* CR0 and CRD for a build. nperiph 0: no request interface; bus: bytes of the data bus, 4, 8 or 16. */
 #define PL330M_CR0(nchan, nperiph, nevents, ns) \
     ((((nevents) - 1u) << 17) | ((nperiph) != 0u ? ((nperiph) - 1u) << 12 | 1u : 0u) | (((nchan) - 1u) << 4) | ((ns) << 2))
-#define PL330M_CRD(lines, bus) \
+#define PL330M_CRD(lines, bus)      /* read and write queue: 16 entries */ \
     ((((lines) - 1u) << 20) | 0x000F7F70u | ((bus) == 4u ? 2u : (bus) == 8u ? 3u : 4u))
 
 #endif /* PL330_MODEL_H */

@@ -5,7 +5,10 @@
  * - A program is rewritten only while its thread is Stopped and no DMAGO is pending: pl330_start() makes sure of both.
  * - Event n belongs to channel n, and its INTEN bit is set from the probe to the removal. So INTMIS shows a transfer that has
  *   ended whether or not the interrupt line is on, and INTCLR, which ignores an event without that bit, always works.
- * - Every program ends with DMAWMB, DMASEV n, DMAEND: a pending event says that all data are written.
+ * - Every program ends with DMAWMB, DMASEV n, DMAEND: a pending event says that all data are written. Nothing else does: SARn
+ *   and DARn follow the instructions, their writes wait in a queue, and a kill drops what is still in there.
+ * - A program for a peripheral has a DMAWMB behind every store. So a thread that waits for a request has written everything
+ *   that it has loaded, and a receive that is stopped because no more data come knows exactly what has arrived.
  * - The threads have the security state of the manager. A transfer over an event or a request interface that the chip has made
  *   secure ends with a fault, KW_EIO, if the manager is non-secure. */
 #include <stddef.h>
@@ -30,7 +33,8 @@
 #define PL330_DBGINST1      0xD0Cu  /* WO  bytes 5..2 */
 #define PL330_CR0           0xE00u  /* RO  21:17 events - 1, 16:12 interfaces - 1, 6:4 channels - 1, 2 manager non-secure,
                                      *     0 interfaces exist */
-#define PL330_CRD           0xE14u  /* RO  29:20 MFIFO lines - 1, 2:0 log2 of the bus bytes */
+#define PL330_CRD           0xE14u  /* RO  29:20 MFIFO lines - 1, 11:8 writes in the queue - 1, 2:0 log2 of the
+                                     *     bus bytes */
 #define PL330_PERIPH_ID0    0xFE0u  /* RO  the first of four ID bytes, one per word */
 
 #define PL330_ID_MASK       0x000FFFFFu
@@ -38,7 +42,7 @@
 
 #define PL330_CSR_STATE     0xFu
 #define PL330_ST_STOPPED    0x0u
-#define PL330_ST_WAIT_PERIPH 0x7u   /* in DMAWFP: nothing is loaded that is not stored */
+#define PL330_ST_WAIT_PERIPH 0x7u   /* in DMAWFP: nothing is loaded that is not written */
 #define PL330_ST_KILLING    0x8u
 #define PL330_ST_COMPLETING 0x9u
 #define PL330_ST_FAULTING   0xEu    /* Faulting completing; 0xF is Faulting */
@@ -120,7 +124,8 @@ static uint8_t *pl330_loop(uint8_t *p, uint32_t count, const uint8_t *body, uint
     return p;
 }
 
-/* Body of a peripheral loop, 5 bytes. cb = 0: single forms (one unit per request), 2: burst forms. */
+/* Body of a peripheral loop, PL330_DEV_BODY bytes. cb = 0: single forms (one unit per request), 2: burst forms. */
+#define PL330_DEV_BODY      6u
 static void pl330_dev_body(uint8_t *b, uint32_t dir, uint32_t p3, uint32_t cb)
 {
     b[0] = (uint8_t)(0x30u | cb);       /* DMAWFP p, single / burst */
@@ -134,6 +139,7 @@ static void pl330_dev_body(uint8_t *b, uint32_t dir, uint32_t p3, uint32_t cb)
         b[3] = (uint8_t)(0x29u | cb);   /* DMASTPS / DMASTPB p: store and acknowledge */
         b[4] = (uint8_t)p3;
     }
+    b[5] = 0x13u;                       /* DMAWMB: the write is complete before the thread waits for the next request */
 }
 
 static uint32_t pl330_ccr(const struct pl330_data *d, uint32_t beats, uint32_t wl, uint32_t sinc, uint32_t dinc)
@@ -153,7 +159,7 @@ static int pl330_build(const struct kw_device *dev, uint32_t chan, const struct 
     const struct pl330_cfg *cfg = dev->cfg;
     struct pl330_data *d = dev->data;
     uint8_t *p = d->prog[chan];
-    uint8_t body[5];
+    uint8_t body[PL330_DEV_BODY];
     uint32_t p3 = (uint32_t)d->ctlr.ch[chan].req << 3;
     uint32_t sinc = (x->dir != KW_DMA_DEV_TO_MEM && (x->flags & KW_DMA_F_SRC_FIXED) == 0u) ? 1u : 0u;
     uint32_t dinc = (x->dir != KW_DMA_MEM_TO_DEV && (x->flags & KW_DMA_F_DST_FIXED) == 0u) ? 1u : 0u;
@@ -162,8 +168,9 @@ static int pl330_build(const struct kw_device *dev, uint32_t chan, const struct 
     uint32_t tail, cb;
 
     /* The burst: a power of two that fits the MFIFO share. For a peripheral it is the caller's value, which the class has
-     * checked against the same share. */
-    while (beats > 1u && ((beats << wl) > d->ctlr.burst_bytes || (x->dir != KW_DMA_MEM_TO_MEM && beats > x->burst))) {
+     * checked against the same share. Units for a fixed address are not packed: each takes a line (see pl330_hw_init()). */
+    while (beats > 1u && ((beats << wl) > d->ctlr.burst_bytes || (dinc == 0u && (d->ctlr.bursts & beats) == 0u) ||
+                          (x->dir != KW_DMA_MEM_TO_MEM && beats > x->burst))) {
         beats >>= 1;
         bs--;
     }
@@ -193,15 +200,15 @@ static int pl330_build(const struct kw_device *dev, uint32_t chan, const struct 
             *p++ = (uint8_t)p3;
         }
         pl330_dev_body(body, x->dir, p3, cb);
-        p = pl330_loop(p, units, body, 5u);
+        p = pl330_loop(p, units, body, PL330_DEV_BODY);
         if (tail != 0u) {
             if ((cfg->flags & PL330_F_PERIPH_BURST) != 0u) {
                 /* The peripheral raises burst requests only: one request moves the rest. */
                 p = pl330_mov(p, PL330_MOV_CCR, pl330_ccr(d, tail, wl, sinc, dinc));
-                p = pl330_put(p, body, 5u);
+                p = pl330_put(p, body, PL330_DEV_BODY - 1u);    /* the DMAWMB of every program follows */
             } else {
                 pl330_dev_body(body, x->dir, p3, 0u);   /* single requests: always one unit, whatever CCR says */
-                p = pl330_loop(p, tail, body, 5u);
+                p = pl330_loop(p, tail, body, PL330_DEV_BODY);
             }
         }
     }
@@ -338,19 +345,42 @@ static uint32_t pl330_pc(const struct kw_device *dev, uint32_t chan)
     return kw_reg_read32(cfg->res.base + PL330_CPC(chan)) - (d->prog_bus + chan * PL330_PROG_BYTES);
 }
 
-/* Bytes left = end of the memory side - the address the thread has reached. Until the thread has executed its four moves,
- * SARn and DARn hold the addresses of the transfer BEFORE this one (the end of the same buffer, if it is used again): then
- * the whole length is left. */
+/* Bytes left = end of the memory side - addr, the address that the thread has reached, + what may not be written yet although
+ * the address counts it: never less than what is really left. `waits`: at addr or behind it the thread waited for a request,
+ * and then all in front of addr is written. In every other state a peripheral transfer has one burst that may be loaded and
+ * not written, a copy as many as the write queue holds. */
+static uint32_t pl330_rest(const struct kw_device *dev, uint32_t chan, uint32_t addr, int waits)
+{
+    const struct pl330_cfg *cfg = dev->cfg;
+    const struct pl330_data *d = dev->data;
+    uint32_t len = pl330_len(d, chan), n = d->end[chan] - addr, ccr, burst;
+
+    if (!waits) {
+        ccr = d->prog[chan][PL330_PROG_CCR_IMM];
+        burst = (((ccr >> 4) & 0xFu) + 1u) << ((ccr >> 1) & 7u);
+        n += burst;
+        if (((d->copy >> chan) & 1u) != 0u)
+            n += burst * ((kw_reg_read32(cfg->res.base + PL330_CRD) >> 8) & 0xFu);
+    }
+    return n > len ? len : n;
+}
+
+static uint32_t pl330_state(uintptr_t base, uint32_t chan) { return kw_reg_read32(base + PL330_CSR(chan)) & PL330_CSR_STATE; }
+
+/* Until the thread has executed its four moves, SARn and DARn hold the addresses of the transfer BEFORE this one (the end of
+ * the same buffer, if it is used again): then the whole length is left. */
 static uint32_t pl330_left(const struct kw_device *dev, uint32_t chan)
 {
-    const struct pl330_data *d = dev->data;
-    uint32_t len = pl330_len(d, chan);
-    uint32_t left;
+    const struct pl330_cfg *cfg = dev->cfg;
+    uintptr_t base = cfg->res.base;
+    uint32_t addr;
 
-    if (pl330_pc(dev, chan) < PL330_PROG_BODY)  /* the counter first, the address afterwards */
-        return len;
-    left = d->end[chan] - kw_reg_read32(pl330_areg(dev, chan));
-    return left > len ? len : left;
+    if ((kw_reg_read32(base + PL330_INTMIS) & KW_BIT(chan)) != 0u)
+        return 0u;                              /* complete, and the handler has not run yet */
+    if (pl330_pc(dev, chan) < PL330_PROG_BODY)  /* the counter first, the address afterwards, the state last */
+        return pl330_len(dev->data, chan);
+    addr = kw_reg_read32(pl330_areg(dev, chan));
+    return pl330_rest(dev, chan, addr, pl330_state(base, chan) == PL330_ST_WAIT_PERIPH);
 }
 
 /* ---- operations of the class ------------------------------------------------------------------------ */
@@ -379,14 +409,17 @@ int pl330_hw_init(const struct kw_device *dev)
     nev = ((cr0 >> 17) & 0x1Fu) + 1u;
     d->nperiph = (uint8_t)((cr0 & 1u) != 0u ? ((cr0 >> 12) & 0x1Fu) + 1u : 0u);
     d->ns = (uint8_t)((cr0 >> 2) & 1u);
-    d->bus_bytes = (uint8_t)(1u << (crd & 7u));
     /* MFIFO lines per channel of the hardware; one line is kept for a destination that is not bus-aligned. No division: the
-     * helper of libgcc is not worth a call. */
+     * helper of libgcc is not worth a call.
+     * A line holds a bus word, but units for a fixed address that are narrower than the bus are not packed: each of them takes
+     * a line of its own. kw_dma_burst() is asked without a direction, so no burst has more units than the share has lines. */
     lines = ((crd >> 20) & 0x3FFu) + 1u;
     for (share = 0u; lines >= nch; lines -= nch)
         share++;
-    d->ctlr.bursts = 0x1Fu;                     /* 1, 2, 4, 8, 16 units, as far as they fit: */
-    d->ctlr.burst_bytes = (uint16_t)((share > 1u ? share - 1u : 1u) * d->bus_bytes);
+    for (n = 16u; n > 1u && n > share; n >>= 1)
+        ;
+    d->ctlr.bursts = (uint8_t)(2u * n - 1u);    /* 1, 2, 4 .. n units, n at most 16, as far as they fit: */
+    d->ctlr.burst_bytes = (uint16_t)((share > 1u ? share - 1u : 1u) << (crd & 7u));
 
     r = KW_EIO;
     if ((kw_reg_read32(base + PL330_FSRD) & 1u) != 0u && pl330_exec(base, PL330_DBG_KILL_MANAGER, 0u) != KW_OK)
@@ -406,6 +439,7 @@ int pl330_hw_init(const struct kw_device *dev)
     kw_reg_write32(base + PL330_INTEN, (1u << n) - 1u);     /* events 0 .. n-1 are interrupts, for good */
     kw_reg_write32(base + PL330_INTCLR, (1u << n) - 1u);    /* an event that was pending without its enable */
     d->ctlr.nchan = (uint8_t)n;
+    d->ctlr.marks = KW_DMA_M_ON;
     return KW_OK;
 fail:
     kw_clk_disable(&cfg->res.clk);
@@ -416,10 +450,11 @@ static int pl330_start(const struct kw_device *dev, uint32_t chan, const struct 
 {
     const struct pl330_cfg *cfg = dev->cfg;
     struct pl330_data *d = dev->data;
-    uint32_t pbus = d->prog_bus + chan * PL330_PROG_BYTES;
+    uint32_t pbus = d->prog_bus + chan * PL330_PROG_BYTES, bit = 1u << chan;
     int r;
 
-    if ((1u << wl) > d->bus_bytes || (x->dir != KW_DMA_MEM_TO_MEM && d->ctlr.ch[chan].req >= d->nperiph))
+    if ((x->dir != KW_DMA_MEM_TO_MEM && d->ctlr.ch[chan].req >= d->nperiph) ||
+        wl > (kw_reg_read32(cfg->res.base + PL330_CRD) & 7u))           /* log2 of the bus bytes */
         return KW_EINVAL;
     /* A DMAGO that an earlier start gave up on may still be pending. It must be gone before the program is written, or it
      * would run the new transfer behind the back of a start that reports an error. Then the thread: the DMAGO may just
@@ -436,11 +471,12 @@ static int pl330_start(const struct kw_device *dev, uint32_t chan, const struct 
         return r;
     if (x->dir == KW_DMA_MEM_TO_DEV) {
         d->end[chan] = x->src + x->len;
-        d->by_sar |= (uint8_t)(1u << chan);
+        d->by_sar |= (uint8_t)bit;
     } else {
         d->end[chan] = x->dst + x->len;
-        d->by_sar &= (uint8_t)~(1u << chan);
+        d->by_sar &= (uint8_t)~bit;
     }
+    d->copy = (uint8_t)(x->dir == KW_DMA_MEM_TO_MEM ? d->copy | bit : d->copy & ~bit);
     return pl330_go(dev, chan);
 }
 
@@ -449,12 +485,12 @@ static int pl330_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left
     const struct pl330_cfg *cfg = dev->cfg;
     const struct pl330_data *d = dev->data;
     uintptr_t base = cfg->res.base, areg = pl330_areg(dev, chan);
-    uint32_t len = pl330_len(d, chan);
-    /* Before the kill: afterwards the thread is Stopped and its program counter means nothing. */
-    uint32_t st = kw_reg_read32(base + PL330_CSR(chan)) & PL330_CSR_STATE;
+    /* Before the kill: afterwards the thread is Stopped and its program counter means nothing. In this order: an address that is
+     * read behind the four moves is one of this transfer, and a thread that waits after that has written all in front of it. */
     uint32_t pc = pl330_pc(dev, chan);
     uint32_t a0 = kw_reg_read32(areg);
-    uint32_t a1, ev, ccr, n;
+    uint32_t st = pl330_state(base, chan);
+    uint32_t a1, ev, n;
     int r;
 
     r = pl330_kill(dev, chan, &ev);
@@ -468,19 +504,13 @@ static int pl330_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left
     } else if (st == PL330_ST_STOPPED || st == PL330_ST_KILLING) {
         /* A thread that stops without its event was killed by a stop which had given up on it. Nobody has seen how far it had
          * come, and its address may still be that of the transfer before: nothing counts as written. */
-        n = len;
-    } else if (pc < PL330_PROG_BODY && a1 == a0) {
-        n = len;                                /* the moves have not run: an address of the transfer before */
+        n = pl330_len(d, chan);
+    } else if (pc < PL330_PROG_BODY) {          /* the moves had not run: an address of the transfer before, unless it changed */
+        n = a1 == a0 ? pl330_len(d, chan) : pl330_rest(dev, chan, a1, 0);
+    } else if (st == PL330_ST_WAIT_PERIPH) {    /* what the thread has done since then may be written or not */
+        n = pl330_rest(dev, chan, a0, 1);
     } else {
-        n = d->end[chan] - a1;
-        /* Memory to peripheral: SARn counts what was loaded. Unless the thread was waiting for a request and has not moved
-         * since, one burst may be loaded and not stored: the kill has dropped it, so count it as not written. */
-        if (((d->by_sar >> chan) & 1u) != 0u && (st != PL330_ST_WAIT_PERIPH || a1 != a0)) {
-            ccr = d->prog[chan][PL330_PROG_CCR_IMM];
-            n += (((ccr >> 4) & 0xFu) + 1u) << ((ccr >> 1) & 7u);
-        }
-        if (n > len)
-            n = len;
+        n = pl330_rest(dev, chan, a1, 0);
     }
     *left = n;
     return KW_OK;
@@ -497,6 +527,10 @@ static int pl330_isr(const struct kw_device *dev)
     int n = 0, stuck = 0;
 
     key = kw_drv_spin_lock(&d->ctlr.lock);
+    if ((d->ctlr.marks & KW_DMA_M_ON) == 0u) {              /* suspended since the caller looked: no clock */
+        kw_drv_spin_unlock(&d->ctlr.lock, key);
+        return 0;
+    }
     ev = kw_reg_read32(base + PL330_INTMIS);
     flt = kw_reg_read32(base + PL330_FSRC);
     if (ev != 0u)
@@ -533,6 +567,7 @@ static int pl330_isr(const struct kw_device *dev)
         }
 #endif
     }
+    n = kw_dma_handled(&d->ctlr, n);
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     return n;
 }
@@ -544,6 +579,8 @@ static int pl330_suspend(const struct kw_device *dev)
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
     int r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
 
+    if (r == KW_OK)
+        d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     if (r == KW_OK)
         kw_clk_disable(&cfg->res.clk);          /* a thread may still have its DMAEND to execute: the resume kills it */
@@ -561,6 +598,7 @@ static void pl330_remove(const struct kw_device *dev)
         (void)pl330_kill(dev, c, NULL);
     kw_reg_write32(cfg->res.base + PL330_INTEN, 0u);
     d->ctlr.nchan = 0u;
+    d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     if (d->prog_bus != 0u) {
         kw_dma_unmap(d->prog, sizeof d->prog, KW_DMA_TO_DEVICE, d->prog_bus);

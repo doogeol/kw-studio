@@ -65,7 +65,7 @@ typedef struct pl330_model dma_model;
 typedef struct pl330_data dma_data;
 #define dma_model_ops   pl330_model_ops
 #define dma_model_init  pl330_model_init
-#define DMA_PARAMS      { PL330M_CR0(8u, 16u, 8u, 0u), PL330M_CRD(32u, 8u), 2u, REQ_LEVELS, 0u, 1u }
+#define DMA_PARAMS      { PL330M_CR0(8u, 16u, 8u, 0u), PL330M_CRD(64u, 8u), 2u, REQ_LEVELS, 0u, 1u }
 #else
 #include "dma/pl080.h"
 #include "pl080_model.h"

@@ -20,6 +20,17 @@
 #include <kw/log.h>                 /* kw_log_kick(); this file writes no messages */
 #endif
 
+/* An image without a source of the tick would build and start, and every sleep and time-out would wait for ever. */
+#if KW_CFG_TICK_FROM_SYSTIMER
+#include "devicetree_generated.h"
+#ifndef kw_soc_clock_start
+#error "KW_CFG_TICK_FROM_SYSTIMER=1: nothing starts the tick: the kw_soc.h of the chip must define kw_soc_clock_start() (kw/systimer.h)"
+#endif
+#ifndef KW_DT_SYSTEM_TIMER
+#error "KW_CFG_TICK_FROM_SYSTIMER=1: the devicetree must name the device of the tick, /chosen/kw,system-timer (kw/systimer.h)"
+#endif
+#endif
+
 struct kw_cpu kw_cpus[KW_CFG_NUM_CORES];
 #if KW_CFG_NUM_CORES == 1
 kw_thread_t *kw_cur_up;

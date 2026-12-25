@@ -26,8 +26,8 @@ GOLDEN = [('bc0200000000bc0000100080bc0200200080bc01f5417d00200322ff04083c023806
 23: 34 00              DMASEV 0
 25: 00                 DMAEND
 ''', '38 bytes, channel 0, secure, memory to memory: 0x80001000 -> 0x80002000, 1024 x 16 units of 4 bytes = 65536 bytes'),
-          ('bc0200000000bc0000100040bc0200300080bc013043cc003518200322ff321827180b3c0538092000321827180b380520013018251809380513340800',
-           1, '''\
+          ('bc0200000000bc0000100040bc0200300080bc013043cc003518200322ff321827180b133c06380a2000321827180b13'
+           '38062001301825180913380613340800', 1, '''\
 00: bc 02 00 00 00 00  DMAMOV DAR, 0x00000000
 06: bc 00 00 10 00 40  DMAMOV SAR, 0x40001000
 0c: bc 02 00 30 00 80  DMAMOV DAR, 0x80003000
@@ -38,24 +38,27 @@ GOLDEN = [('bc0200000000bc0000100080bc0200200080bc01f5417d00200322ff04083c023806
 1e: 32 18              DMAWFP burst, 3
 20: 27 18              DMALDPB 3
 22: 0b                 DMASTB
-23: 3c 05              DMALPEND lc1, back 5
-25: 38 09              DMALPEND lc0, back 9
-27: 20 00              DMALP lc0, 1
-29: 32 18              DMAWFP burst, 3
-2b: 27 18              DMALDPB 3
-2d: 0b                 DMASTB
-2e: 38 05              DMALPEND lc0, back 5
-30: 20 01              DMALP lc0, 2
-32: 30 18              DMAWFP single, 3
-34: 25 18              DMALDPS 3
-36: 09                 DMASTS
-37: 38 05              DMALPEND lc0, back 5
+23: 13                 DMAWMB
+24: 3c 06              DMALPEND lc1, back 6
+26: 38 0a              DMALPEND lc0, back 10
+28: 20 00              DMALP lc0, 1
+2a: 32 18              DMAWFP burst, 3
+2c: 27 18              DMALDPB 3
+2e: 0b                 DMASTB
+2f: 13                 DMAWMB
+30: 38 06              DMALPEND lc0, back 6
+32: 20 01              DMALP lc0, 2
+34: 30 18              DMAWFP single, 3
+36: 25 18              DMALDPS 3
+38: 09                 DMASTS
 39: 13                 DMAWMB
-3a: 34 08              DMASEV 1
-3c: 00                 DMAEND
-''', '61 bytes, channel 1, non-secure, burst requests of interface 3: 0x40001000 -> 0x80003000, '
+3a: 38 06              DMALPEND lc0, back 6
+3c: 13                 DMAWMB
+3d: 34 08              DMASEV 1
+3f: 00                 DMAEND
+''', '64 bytes, channel 1, non-secure, burst requests of interface 3: 0x40001000 -> 0x80003000, '
            '1025 x 4 units of 1 bytes + 2 units = 4102 bytes'),
-          ('bc0200000000bc0000400080bc0200200040bc01050141003528200f3028052928380513341000', 2, '''\
+          ('bc0200000000bc0000400080bc0200200040bc01050141003528200f302805292813380613341000', 2, '''\
 00: bc 02 00 00 00 00  DMAMOV DAR, 0x00000000
 06: bc 00 00 40 00 80  DMAMOV SAR, 0x80004000
 0c: bc 02 00 20 00 40  DMAMOV DAR, 0x40002000
@@ -65,13 +68,15 @@ GOLDEN = [('bc0200000000bc0000100080bc0200200080bc01f5417d00200322ff04083c023806
 1c: 30 28              DMAWFP single, 5
 1e: 05                 DMALDS
 1f: 29 28              DMASTPS 5
-21: 38 05              DMALPEND lc0, back 5
-23: 13                 DMAWMB
-24: 34 10              DMASEV 2
-26: 00                 DMAEND
-''', '39 bytes, channel 2, secure, single requests of interface 5: 0x80004000 -> 0x40002000, 16 x 1 units of 4 bytes = 64 bytes'),
-          ('bc0200000000bc0004100040bc0200500080bc017443dd0035f8200022ff32f827f80b3c053809202b32f827f80b3805'
-           'bc012443c90032f827f80b13343000', 6, '''\
+21: 13                 DMAWMB
+22: 38 06              DMALPEND lc0, back 6
+24: 13                 DMAWMB
+25: 34 10              DMASEV 2
+27: 00                 DMAEND
+''', '40 bytes, channel 2, secure, single requests of interface 5: 0x80004000 -> 0x40002000, '
+           '16 x 1 units of 4 bytes = 64 bytes'),
+          ('bc0200000000bc0004100040bc0200500080bc017443dd0035f8200022ff32f827f80b133c06380a202b32f827f80b13'
+           '3806bc012443c90032f827f80b13343000', 6, '''\
 00: bc 02 00 00 00 00  DMAMOV DAR, 0x00000000
 06: bc 00 04 10 00 40  DMAMOV SAR, 0x40001004
 0c: bc 02 00 50 00 80  DMAMOV DAR, 0x80005000
@@ -82,21 +87,23 @@ GOLDEN = [('bc0200000000bc0000100080bc0200200080bc01f5417d00200322ff04083c023806
 1e: 32 f8              DMAWFP burst, 31
 20: 27 f8              DMALDPB 31
 22: 0b                 DMASTB
-23: 3c 05              DMALPEND lc1, back 5
-25: 38 09              DMALPEND lc0, back 9
-27: 20 2b              DMALP lc0, 44
-29: 32 f8              DMAWFP burst, 31
-2b: 27 f8              DMALDPB 31
-2d: 0b                 DMASTB
-2e: 38 05              DMALPEND lc0, back 5
-30: bc 01 24 43 c9 00  DMAMOV CCR, 0x00C94324
-36: 32 f8              DMAWFP burst, 31
-38: 27 f8              DMALDPB 31
-3a: 0b                 DMASTB
-3b: 13                 DMAWMB
-3c: 34 30              DMASEV 6
-3e: 00                 DMAEND
-''', '63 bytes, channel 6, non-secure, burst requests of interface 31: 0x40001004 -> 0x80005000, '
+23: 13                 DMAWMB
+24: 3c 06              DMALPEND lc1, back 6
+26: 38 0a              DMALPEND lc0, back 10
+28: 20 2b              DMALP lc0, 44
+2a: 32 f8              DMAWFP burst, 31
+2c: 27 f8              DMALDPB 31
+2e: 0b                 DMASTB
+2f: 13                 DMAWMB
+30: 38 06              DMALPEND lc0, back 6
+32: bc 01 24 43 c9 00  DMAMOV CCR, 0x00C94324
+38: 32 f8              DMAWFP burst, 31
+3a: 27 f8              DMALDPB 31
+3c: 0b                 DMASTB
+3d: 13                 DMAWMB
+3e: 34 30              DMASEV 6
+40: 00                 DMAEND
+''', '65 bytes, channel 6, non-secure, burst requests of interface 31: 0x40001004 -> 0x80005000, '
            '300 x 8 units of 4 bytes + 3 units = 9612 bytes')]
 COPY, RECEIVE, SEND, LONGEST = (bytes.fromhex(g[0]) for g in GOLDEN)
 
@@ -114,7 +121,7 @@ def program(way, wl, burst, units, chan=0, port=0, ns=0, burst_only=False, flush
     'send' or 'receive'."""
     def body(k):
         load, store = ([0x25 | k, port << 3], [0x09 | k]) if way == 'receive' else ([0x05 | k], [0x29 | k, port << 3])
-        return bytes([4, 8]) if way == 'copy' else bytes([0x30 | k, port << 3, *load, *store])
+        return bytes([4, 8]) if way == 'copy' else bytes([0x30 | k, port << 3, *load, *store, 0x13])
 
     def loop(count, b):
         out = b''
@@ -127,7 +134,7 @@ def program(way, wl, burst, units, chan=0, port=0, ns=0, burst_only=False, flush
     out += bytes([0x35, port << 3]) if way != 'copy' and flush else b''
     out += loop(units // burst, body(k))
     if units % burst and (way == 'copy' or burst_only):
-        out += ccr(units % burst, wl, *side, ns) + body(k)
+        out += ccr(units % burst, wl, *side, ns) + (body(k) if way == 'copy' else body(k)[:-1])
     elif units % burst:
         out += loop(units % burst, body(0))
     return out + bytes([0x13, 0x34, chan << 3, 0x00])
@@ -156,12 +163,12 @@ class TestPl330(ToolTest):
             units = rng.choice((rng.randrange(1, 40), rng.randrange(1, 5000), rng.randrange(1, 65792 * burst)))
             chan, port, ns = rng.randrange(8), rng.randrange(32), rng.randrange(2)
             data = program(way, wl, burst, units, chan, port, ns, only, rng.random() < 0.8)
-            text = kwpl330.check(data, 63, chan)
+            text = kwpl330.check(data, 65, chan)
             self.assertTrue(text.startswith('%d bytes, channel %d, ' % (len(data), chan)), text)
             self.assertTrue(text.endswith(' = %d bytes' % (units << wl)), text)
             self.assertEqual(b''.join(raw for _, raw, _ in kwpl330.decode(data)), data)
             seen, longest = seen + 1, max(longest, len(data))
-        self.assertEqual((seen, longest), (4000, 63))
+        self.assertEqual((seen, longest), (4000, 65))
 
     def test_every_byte_counts(self):
         """No byte of a program can change without a message or another summary."""
@@ -194,14 +201,15 @@ class TestPl330(ToolTest):
         self.refused(SEND[:18] + ccr(4, 2, 1, 0, 0) + SEND[24:], 'the 16 units of the tail make a whole burst')
         self.refused(COPY[:0x1F] + b'\x03' + COPY[0x20:], 'DMALPEND lc1 back to the body expected')
         self.refused(COPY[:0x21] + b'\x02' + COPY[0x22:], 'DMALPEND lc0 back to DMALP lc1 expected')
-        self.refused(SEND[:0x22] + b'\x06' + SEND[0x23:], 'DMALPEND lc0 back to the body expected')
+        self.refused(SEND[:0x23] + b'\x07' + SEND[0x24:], 'DMALPEND lc0 back to the body expected')
         self.refused(SEND[:0x1B] + b'\xff' + SEND[0x1C:], '256 runs are a nest')
         self.refused(RECEIVE[:0x21] + b'\x20' + RECEIVE[0x22:], 'do not fit the DMAWFP')
-        self.refused(RECEIVE[:0x31] + b'\x04' + RECEIVE[0x32:], 'the 5 units of the tail make a whole burst')
-        self.refused(LONGEST[:0x30] + ccr(8, 2, 0, 1, 1) + LONGEST[0x36:], 'by a shorter burst and nothing else')
-        self.refused(LONGEST[:0x30] + ccr(3, 2, 0, 0, 1) + LONGEST[0x36:], 'by a shorter burst and nothing else')
+        self.refused(SEND[:0x21] + SEND[0x22:], 'DMAWMB expected behind the store')
+        self.refused(RECEIVE[:0x33] + b'\x04' + RECEIVE[0x34:], 'the 5 units of the tail make a whole burst')
+        self.refused(LONGEST[:0x32] + ccr(8, 2, 0, 1, 1) + LONGEST[0x38:], 'by a shorter burst and nothing else')
+        self.refused(LONGEST[:0x32] + ccr(3, 2, 0, 0, 1) + LONGEST[0x38:], 'by a shorter burst and nothing else')
         self.refused(SEND[:18] + ccr(1, 2, 1, 1, 0) + SEND[24:], 'the address of the peripheral advances')
-        self.refused(LONGEST[:0x36] + b'\x30\xf8\x25\xf8\x09' + LONGEST[0x3B:], 'in the form of those before expected')
+        self.refused(LONGEST[:0x38] + b'\x30\xf8\x25\xf8\x09' + LONGEST[0x3D:], 'in the form of those before expected')
         self.refused(COPY[:24] + COPY[34:], 'DMAWFP single or burst, or DMALD expected')
         self.refused(COPY[:34] + COPY[35:], 'DMAWMB.*expected')
         self.refused(COPY[:35] + COPY[37:], 'DMASEV expected')

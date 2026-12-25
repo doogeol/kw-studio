@@ -43,6 +43,7 @@ static void test_arguments(void)
     CHECK(kw_wdt_service_start(NULL, 50, stack, sizeof stack, 8) == KW_EINVAL);
     CHECK(kw_wdt_service_start(WDT, 0, stack, sizeof stack, 8) == KW_EINVAL);
     CHECK(kw_wdt_service_start(WDT, 0xFFFFFFFFu, stack, sizeof stack, 8) == KW_EINVAL);
+    CHECK(kw_wdt_service_start(WDT, 0x7FFFFFFFu / KW_CFG_TICK_HZ + 1u, stack, sizeof stack, 8) == KW_EINVAL);
     CHECK(kw_wdt_service_start(WDT, 50, stack, 8, 8) == KW_EINVAL);         /* the thread is refused: nothing is left behind */
     trial = 1;
     boot_info.version = 1;
@@ -86,6 +87,53 @@ static void test_service(void)
     CHECK(kw_wdt_service_stop() == KW_OK && kw_wdt_stop(WDT) == KW_OK);
 }
 
+/* A caller that may not block: the feeder ends, but its stack is not free before a second call. */
+static void test_stop_masked(void)
+{
+    uint32_t key;
+
+    CHECK(kw_wdt_service_start(WDT, 100, stack, sizeof stack, 8) == KW_OK && kw_thread_sleep(10) == KW_OK);
+    key = kw_irq_lock();
+    CHECK(kw_wdt_service_stop() == KW_EISR);
+    kw_irq_unlock(key);
+    CHECK(kw_wdt_service_start(WDT, 100, stack, sizeof stack, 8) == KW_EBUSY);
+    CHECK(kw_wdt_service_stop() == KW_OK && kw_wdt_service_stop() == KW_EINVAL && kw_wdt_stop(WDT) == KW_OK);
+}
+
+/* A watchdog whose feed calls the function that waits for the end of the feeder: refused, and the feeder goes on. */
+static uint32_t own_feeds, own_errors;
+static int own_start(const struct kw_device *dev) { (void)dev; return KW_OK; }
+static int own_feed(const struct kw_device *dev)
+{
+    (void)dev;
+    if (__atomic_load_n(&own_feeds, __ATOMIC_SEQ_CST) == 0u && kw_wdt_service_stop() != KW_EINVAL)
+        (void)__atomic_add_fetch(&own_errors, 1u, __ATOMIC_SEQ_CST);
+    (void)__atomic_add_fetch(&own_feeds, 1u, __ATOMIC_SEQ_CST);
+    return KW_OK;
+}
+static const struct kw_watchdog_ops own_api = { .start = own_start, .feed = own_feed };
+static struct kw_devstate own_state = { .state = KW_DEV_READY };
+static const struct kw_device own_wdt = { .api = &own_api, .state = &own_state };
+
+static void test_stop_from_the_feeder(void)
+{
+    CHECK(kw_wdt_service_start(&own_wdt, 5, stack, sizeof stack, 8) == KW_OK && kw_thread_sleep(200) == KW_OK);
+    CHECK(__atomic_load_n(&own_feeds, __ATOMIC_SEQ_CST) > 5u && __atomic_load_n(&own_errors, __ATOMIC_SEQ_CST) == 0u);
+    CHECK(kw_wdt_service_stop() == KW_OK);
+}
+
+/* The shortest period is one tick, also when a tick is longer than a millisecond. */
+static void test_shortest_period(void)
+{
+    uint32_t feeds;
+
+    CHECK(kw_wdt_service_start(WDT, 1, stack, sizeof stack, KW_CFG_PRIO_LEVELS - 2u) == KW_OK && kw_thread_sleep(5) == KW_OK);
+    feeds = hw.feeds;
+    CHECK(kw_thread_sleep(20) == KW_OK);
+    CHECK(hw.feeds != feeds && hw.feeds - feeds <= 25u);
+    CHECK(kw_wdt_service_stop() == KW_OK && kw_wdt_stop(WDT) == KW_OK);
+}
+
 static void test_suspend(void)
 {
     uint32_t i, n = hw.expired;
@@ -99,6 +147,11 @@ static void test_suspend(void)
         CHECK(COUNT_OF_CLOCK == 1u && kw_thread_sleep(3000) == KW_OK);
     }
     CHECK(hw.expired == n && kw_wdt_service_stop() == KW_OK && kw_wdt_stop(WDT) == KW_OK);
+    /* Suspended before the feeder has run for the first time: it starts the watchdog once the device is back. */
+    CHECK(kw_wdt_service_start(WDT, 100, stack, sizeof stack, KW_CFG_PRIO_LEVELS - 2u) == KW_OK && kw_pm_suspend() == KW_OK);
+    CHECK(kw_thread_sleep(500) == KW_OK && (REG(XWDT_CTRL) & XWDT_CTRL_EN) == 0u);
+    CHECK(kw_pm_resume() == 0 && kw_thread_sleep(300) == KW_OK && kw_wdt_status(WDT) % 2u == KW_WDT_ST_RUNNING);
+    CHECK(kw_thread_sleep(1000) == KW_OK && hw.expired == n && kw_wdt_service_stop() == KW_OK && kw_wdt_stop(WDT) == KW_OK);
     CHECK(kw_sim_violations == 0u);
 }
 
@@ -106,5 +159,8 @@ KW_TESTS_BEGIN
     KW_TEST(test_long_init)
     KW_TEST(test_arguments)
     KW_TEST(test_service)
+    KW_TEST(test_stop_masked)
+    KW_TEST(test_stop_from_the_feeder)
+    KW_TEST(test_shortest_period)
     KW_TEST(test_suspend)
 KW_TESTS_END

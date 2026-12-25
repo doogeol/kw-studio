@@ -9,6 +9,7 @@
 #include "watchdog/xwdt.h"
 #include "xwdt_model.h"
 #include <kw/boot.h>
+#include <kw/drivers/clock.h>
 #include <kw/drivers/watchdog.h>
 
 #define WDT     (&kw_dev_wdt0)

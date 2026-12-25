@@ -45,11 +45,16 @@ static int step(uint32_t from, uint32_t to)
 
 static void feeder(void *arg)
 {
+    int r = KW_ENODEV;
+
     (void)arg;
-    /* A suspended device refuses, which is no reason to end: its driver starts the watchdog again when it resumes. */
-    (void)kw_wdt_start(svc.dev);
+    /* A suspended device refuses both calls, which is no reason to end. Its driver starts the watchdog again when it resumes,
+     * but only one that ran before: so the start, which feeds, too, is repeated until it has succeeded once. */
     while (kw_atomic_get(&svc.run) != 0u) {
-        (void)kw_wdt_feed(svc.dev);
+        if (r != KW_OK)
+            r = kw_wdt_start(svc.dev);
+        else
+            (void)kw_wdt_feed(svc.dev);
         (void)kw_sem_take(&svc.wake, svc.ticks);
     }
 }

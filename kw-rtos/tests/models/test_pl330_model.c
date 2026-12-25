@@ -172,6 +172,56 @@ static void test_copy(void)
     CHECK(to[8] == 0u && to[9] == 0u && to[11] == 0u && to[12] == from[12] && to[104] == 0xEEu);
 }
 
+/* A store is counted by the address register before its write reaches the bus; a kill drops what still waits. */
+static void test_queue(void)
+{
+    WORLD();
+    m.slow = 1u;                                        /* one write per tick */
+    put_at = 0u;
+    mov(SAR, src); mov(DAR, dst); mov(CCR, ccr(1u, 2u, 1u, 1u));
+    PUT(0x04, 0x08, 0x04, 0x08, 0x04, 0x08, 0x13, 0x34, 0x00, 0x00);
+    go(0u, 0u);
+    ticks(1u);
+    CHECK(reg(0x404u) == dst + 12u && m.queued == 3u && state(0u) == PL330M_BARRIER && reg(0x024u) == 0u);
+    ticks(2u);
+    CHECK(m.queued == 1u && state(0u) == PL330M_BARRIER && reg(0x024u) == 0u);
+    kill(0u);
+    CHECK(m.dropped == 1u && m.queued == 0u);
+    ticks(1u);
+    CHECK(state(0u) == PL330M_STOPPED && reg(0x404u) == dst + 12u && reg(0x024u) == 0u);
+    go(0u, 0u);                                         /* undisturbed: the event comes behind the last write */
+    ticks(3u);
+    CHECK(reg(0x024u) == 0u);
+    ticks(2u);
+    CHECK(reg(0x024u) == 1u && state(0u) == PL330M_STOPPED && m.queued == 0u);
+    put_at = 0u;                                        /* 32 stores: the thread waits in front of a full queue */
+    mov(SAR, src); mov(DAR, dst + 64u); mov(CCR, ccr(1u, 2u, 1u, 1u));
+    PUT(0x20, 31, 0x04, 0x08, 0x38, 2, 0x13, 0x00);
+    go(0u, 0u);
+    ticks(1u);
+    CHECK(m.queued == 16u && state(0u) == PL330M_EXECUTING);
+    ticks(40u);
+    CHECK(state(0u) == PL330M_STOPPED && m.queued == 0u && m.stores == 3u + 3u + 32u);
+    /* the error of a write stops the thread wherever it is by then */
+    put_at = 0u;
+    mov(SAR, src); mov(DAR, dst + 512u); mov(CCR, ccr(1u, 2u, 1u, 1u)); PUT(0x04, 0x08, 0x18, 0x18, 0x13, 0x00);
+    go(0u, 0u); ticks(3u);
+    CHECK(reg(0x040u) == PL330M_F_WRITE && one_violation() && reg(0x104u) == code_bus + 18u + 4u);
+    kill(0u); ticks(1u);
+    /* beats for a fixed address that are narrower than the bus take a line each, others are packed */
+    m.slow = 0u;
+    m.mfifo_lines = 4u;
+    RUN(ccr(8u, 0u, 1u, 1u), 0x04, 0x08, 0x00);
+    CHECK(state(0u) == PL330M_STOPPED && m.max_lines == 2u);
+    RUN(ccr(4u, 0u, 1u, 0u), 0x04, 0x08, 0x00);
+    CHECK(state(0u) == PL330M_STOPPED && m.max_lines == 4u);
+    RUN(ccr(8u, 0u, 1u, 0u), 0x04, 0x08, 0x00);
+    CHECK(reg(0x040u) == PL330M_F_MFIFO);
+    kill(0u); ticks(1u);
+    end_world();
+    CHECK(memcmp(to + 4, from + 4, 8u) == 0 && memcmp(to + 64, from, 128u) == 0 && to[192] == 0xEEu);
+}
+
 static void test_faults(void)
 {
     static const struct { uint8_t p[4]; uint32_t type; } bad[] = {
@@ -212,7 +262,7 @@ static void test_faults(void)
     put_at = 0u;
     mov(SAR, src); mov(DAR, dst + 512u); mov(CCR, ccr(1u, 2u, 1u, 1u)); PUT(0x04, 0x08, 0x00);
     go(0u, 0u); ticks(3u);
-    CHECK(reg(0x040u) == PL330M_F_WRITE && one_violation() && reg(0x404u) == dst + 512u);
+    CHECK(reg(0x040u) == PL330M_F_WRITE && one_violation() && reg(0x404u) == dst + 516u);     /* the thread had gone on */
     kill(0u); ticks(1u);
     go(0u, 0x1000u); ticks(2u);                         /* no memory there */
     CHECK(reg(0x040u) == PL330M_F_FETCH && one_violation());
@@ -402,6 +452,7 @@ int main(void)
 {
     test_registers();
     test_copy();
+    test_queue();
     test_faults();
     test_security();
     test_events();

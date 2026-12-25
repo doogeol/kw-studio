@@ -16,7 +16,8 @@ kw_add_host_test(drivers_systimer_plain ${stub} ${dir}/plain.overlay.dts CONFIG 
 # The kernel on it, instead of the clock of the simulation; and the suites of the kernel.
 set(kernel COMPONENTS kernel work arch arch_kernel arch_common soc ${dts})
 set(suites ${KW_ROOT}/tests/kernel)
-kw_add_host_test(systimer_kernel VARIANTS c01t c04t c04t-swlock ${kernel} DEFINES KW_SIM_CLOCK_FROM_SOC
+set(counted KW_SIM_CLOCK_FROM_SOC KW_SIM_CLOCK_START=counted_start)
+kw_add_host_test(systimer_kernel VARIANTS c01t c04t c04t-swlock ${kernel} DEFINES ${counted}
   SOURCES test_systimer_kernel.c ${hw} ${KW_TEST_POOL})
 foreach(suite kernel ipc)
   set(files ${suites}/test_${suite}.c systimer_boot.c ${hw} ${KW_TEST_POOL})
@@ -27,7 +28,7 @@ endforeach()
 # Readers against a writer that stands still for a while between the two halves of a new epoch: they have to try again. And
 # the negative control, readers that do not look at the sequence number.
 include(${KW_ROOT}/tests/drivers/planted.inc)
-set(slow ${kernel} DEFINES KW_SIM_CLOCK_FROM_SOC SOURCES test_systimer_kernel.c ${hw} ${KW_TEST_POOL})
+set(slow ${kernel} DEFINES ${counted} SOURCES test_systimer_kernel.c ${hw} ${KW_TEST_POOL})
 set(mark "st.mark += n * st.cpt")
 set(late_mark "kw_smp_mb(); for (volatile uint32_t w = 0; w < 20000u; w++) { } st.mark += n * st.cpt")
 kw_add_host_test(systimer_kernel_slow VARIANTS c04t ${slow})

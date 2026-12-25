@@ -371,14 +371,22 @@ static void test_dma_sync_directions(void)
 
     memset(buf, 0, UNIT);
     CHECK(kw_dma_map(buf, UNIT, KW_DMA_TO_DEVICE, &bus) == KW_OK);
+    kw_dma_sync_for_cpu(bus, UNIT, KW_DMA_TO_DEVICE);
     memcpy(buf, &word, 4);
     kw_dma_sync_for_cpu(bus, UNIT, KW_DMA_TO_DEVICE);       /* the device has nothing for the CPU */
     CHECK(memcmp(buf, &word, 4) == 0);
     CHECK(kw_sim_host_env.mem_read(NULL, bus, &seen, 4) == 0 && seen == 0);
     kw_dma_sync_for_device(bus, UNIT, KW_DMA_TO_DEVICE);
     CHECK(kw_sim_host_env.mem_read(NULL, bus, &seen, 4) == 0 && seen == word && memcmp(buf, &word, 4) == 0);
+    CHECK(kw_sim_violations == 0);
+    buf[UNIT - 1] ^= 1u;                                    /* the device may be reading it: no sync has given it back */
+    kw_dma_sync_for_device(bus, UNIT, KW_DMA_TO_DEVICE);
+    CHECK(kw_sim_violations == 1);
+    buf[0] ^= 1u;
+    kw_dma_sync_for_cpu(bus, UNIT, KW_DMA_TO_DEVICE);
+    CHECK(kw_sim_violations == 2);
     kw_dma_unmap(buf, UNIT, KW_DMA_TO_DEVICE, bus);
-    CHECK(kw_sim_dma_live() == 0 && kw_sim_violations == 0);
+    CHECK(kw_sim_dma_live() == 0 && kw_sim_violations == 2);
 }
 
 int main(void)

@@ -8,4 +8,9 @@
 		interrupts = <41 2>;
 		#dma-cells = <2>;
 	};
+
+	dma1: dma1 {			/* nobody brings its driver, and it has no data */
+		compatible = "kw,sim-dma-nodata";
+		#dma-cells = <2>;
+	};
 };

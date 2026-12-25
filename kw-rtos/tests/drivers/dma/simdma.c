@@ -37,6 +37,7 @@ int simdma_hw_init(const struct kw_device *dev)
     d->ctlr.nchan = (uint8_t)(n < KW_CFG_DMA_CHANNELS ? n : KW_CFG_DMA_CHANNELS);
     d->ctlr.bursts = (uint8_t)(caps >> 8);
     d->ctlr.burst_bytes = (uint16_t)(caps >> 16);
+    d->ctlr.marks = KW_DMA_M_ON;
     return KW_OK;
 }
 
@@ -96,9 +97,15 @@ static int simdma_isr(const struct kw_device *dev)
     struct simdma_data *d = dev->data;
     uintptr_t base = base_of(dev);
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    uint32_t done = kw_reg_read32(base + SIMDMA_DONE), err = kw_reg_read32(base + SIMDMA_ERR), active, i;
+    uint32_t done, err, active, i;
     int work = 0;
 
+    if ((d->ctlr.marks & KW_DMA_M_ON) == 0u) {              /* suspended since the caller looked: no clock */
+        kw_drv_spin_unlock(&d->ctlr.lock, key);
+        return 0;
+    }
+    done = kw_reg_read32(base + SIMDMA_DONE);
+    err = kw_reg_read32(base + SIMDMA_ERR);
     if ((done | err) != 0u) {
         kw_reg_write32(base + SIMDMA_DONE, done);
         kw_reg_write32(base + SIMDMA_ERR, err);
@@ -113,6 +120,7 @@ static int simdma_isr(const struct kw_device *dev)
         kw_dma_complete(&d->ctlr, i, (err & KW_BIT(i)) != 0u ? KW_EIO : KW_OK);
         work = 1;
     }
+    work = kw_dma_handled(&d->ctlr, work);
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     return work;
 }
@@ -123,15 +131,22 @@ static int simdma_suspend(const struct kw_device *dev)
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
     int busy = kw_dma_busy(&d->ctlr);
 
-    if (!busy)
+    if (!busy) {
         kw_reg_write32(base_of(dev) + SIMDMA_CONF, 0u);
+        d->ctlr.marks = 0u;
+    }
     kw_drv_spin_unlock(&d->ctlr.lock, key);
     return busy ? KW_EBUSY : KW_OK;
 }
 
 static void simdma_remove(const struct kw_device *dev)
 {
+    struct simdma_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
+
     kw_reg_write32(base_of(dev) + SIMDMA_CONF, 0u);
+    d->ctlr.marks = 0u;
+    kw_drv_spin_unlock(&d->ctlr.lock, key);
 }
 
 const struct kw_dma_ops simdma_api = { .start = simdma_start, .stop = simdma_stop, .left = simdma_left };

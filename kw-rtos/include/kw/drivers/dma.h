@@ -124,7 +124,8 @@ int kw_dma_release(const struct kw_device *dev, uint32_t chan);
 /*
  * The burst to use for a peripheral transfer: the largest number of units, not above `want`, that
  * controller `dev` moves for one burst request when a unit has `width` bytes. A controller has only
- * a few such values (PL080: 1, 4, 8 .. 128; DMA-330: 1, 2, 4, 8, 16 as far as its FIFO share allows;
+ * a few such values (PL080: 1, 4, 8 .. 128; DMA-330: 1, 2, 4, 8, 16 as far as its FIFO share allows,
+ * in bytes and, because units for a fixed address are not packed, in units;
  * DMA-250: 1, or 1, 2, 4 .. 128 with kw,trigger-blocks), and a derived chip may have other ones. A
  * consumer asks once (in its probe), programs the request threshold of its peripheral to the result
  * and passes the result as kw_dma_xfer.burst. A peripheral whose threshold differs from the burst
@@ -134,7 +135,8 @@ int kw_dma_release(const struct kw_device *dev, uint32_t chan);
  * Returns 1 .. 128; 1 also for a controller whose probe has failed. With a result above 1, a length that is
  * no multiple of it leaves a tail that the controller serves by single requests (PL080 receive,
  * DMA-330) or by one shorter burst (PL080 transmit; DMA-330 with arm,pl330-periph-burst): a
- * peripheral without single requests gets lengths that are multiples.
+ * peripheral without single requests gets lengths that are multiples. DMA-330 r1p0 and r1p1: see the erratum at
+ * kw_dma_stop() before a transfer with a result above 1 is stopped.
  * Context: any, behind a kw_dma_request() that has succeeded; reads no register.
  */
 uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want);
@@ -176,11 +178,18 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
  *         Units the controller had read but not yet written are lost and count as not written (PL080:
  *         at most 16 bytes; DMA-330: one burst; DMA-250: its FIFO); for KW_DMA_DEV_TO_MEM switch the
  *         request of the peripheral off before the stop.
- *         Precision. PL080: to the unit. DMA-330: to the burst; memory to peripheral the value may also
- *         count one burst as not written that has been written (never the other way round); with a
+ *         Precision. PL080: to the unit. DMA-330: exact for a peripheral transfer that waited for a
+ *         request, as a receive does whose data have stopped to come. Else the value may count data as
+ *         not written that have been written, never the other way round: one burst of a peripheral
+ *         transfer; of a copy as many bursts as the write queue of the controller holds, 1 to 16. With a
  *         fixed address on the memory side (KW_DMA_F_SRC_FIXED, KW_DMA_F_DST_FIXED) it is the whole
  *         length unless the transfer was complete. DMA-250: what the hardware reads back, which its
  *         manual calls an approximation.
+ *         DMA-330 r1p0 and r1p1 (erratum 784573): behind a stop of a transfer with a burst above 1 that
+ *         waited for a request, the controller ignores the single requests of that peripheral until it
+ *         raises a burst request. A following transfer that is shorter than one burst then never ends.
+ *         On these revisions use burst 1 for a peripheral whose transfers are stopped, or lengths of at
+ *         least one burst.
  * Returns
  *   KW_OK       the channel is idle: the transfer was stopped by this call, or it had completed
  *               (done(KW_OK) has run), or there was none;
@@ -243,13 +252,19 @@ struct kw_dma_chan {            /* 12 bytes on a 32-bit CPU */
     int8_t  result;             /* how the last transfer ended: KW_OK or KW_EIO */
 };
 
+/* Bits of kw_dma_ctlr.marks. */
+#define KW_DMA_M_ON     0x01u   /* set at the end of <driver>_hw_init(), taken away by suspend() and remove() with the lock
+                                 * held, before the clock goes off: without it the handler touches no register */
+#define KW_DMA_M_LATE   0x02u   /* a stop or a poll has done the work of an interrupt whose handler may still come */
+
 /* FIRST member of the data of every DMA controller driver: the class core finds it at dev->data. All zero
  * before the first probe(), which is right for every member. */
-struct kw_dma_ctlr {            /* 8 + 12 x KW_CFG_DMA_CHANNELS bytes */
+struct kw_dma_ctlr {            /* 12 + 12 x KW_CFG_DMA_CHANNELS bytes */
     kw_drv_spin_t lock;         /* registers shared by the channels, the slots, the driver's own data */
     uint8_t nchan;              /* usable channels: min(hardware, KW_CFG_DMA_CHANNELS); set by <driver>_hw_init() */
     uint8_t bursts;             /* bit of value b (1, 2, 4 .. 128) set: a peripheral burst of b units exists */
     uint16_t burst_bytes;       /* the most bytes one burst may hold, 0xFFFF = no limit; both set by hw_init */
+    uint8_t marks;              /* KW_DMA_M_* */
     struct kw_dma_chan ch[KW_CFG_DMA_CHANNELS];
 };
 
@@ -279,6 +294,21 @@ struct kw_dma_ops {
  * (KW_OK). Sets the slot idle (a ring with KW_OK stays busy), stores the result, calls done().
  */
 void kw_dma_complete(struct kw_dma_ctlr *c, uint32_t chan, int status);
+
+/*
+ * What the interrupt handler of a driver returns, lock held. n: 1 if this run has ended a transfer, reported a
+ * round of a ring or removed a fault, else 0. A run without work returns 1, once, when a stop or a poll has done
+ * the work: an interrupt that the interrupt controller has latched still brings the handler, and the driver core
+ * masks a line whose handler says 0 too often in a row.
+ */
+static inline int kw_dma_handled(struct kw_dma_ctlr *c, int n)
+{
+    if (n == 0 && (c->marks & KW_DMA_M_LATE) != 0u) {
+        c->marks = (uint8_t)(c->marks & ~KW_DMA_M_LATE);
+        n = 1;
+    }
+    return n;
+}
 
 /* 1 if a channel of the controller is busy, else 0 (for suspend). Lock held. */
 int kw_dma_busy(const struct kw_dma_ctlr *c);

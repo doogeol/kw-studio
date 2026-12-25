@@ -17,7 +17,7 @@ kw_add_host_test(drivers_timer_kernel VARIANTS c02 c04 c02-swlock ${kernel} SOUR
   DT_OVERLAYS ${dir}/systimer.overlay.dts)
 
 # Negative controls. The match is dropped before the new compare value is written: an old alarm that comes in between looks
-# like the new one. And a cancel that does not wait for the callback.
+# like the new one. A cancel that does not wait for the callback. And a cancel in the callback that ends the wait of a thread's cancel.
 include(${KW_ROOT}/tests/drivers/planted.inc)
 kw_add_host_test(drivers_timer_control ${stub} EXPECT FAIL)
 kw_planted_defect(host_drivers_timer_control_c01 drivers/timer/xtimer.c
@@ -26,3 +26,7 @@ kw_planted_defect(host_drivers_timer_control_c01 drivers/timer/xtimer.c
 kw_add_host_test(drivers_timer_kernel_control VARIANTS c02 ${kernel} EXPECT FAIL SOURCES test_timer_kernel.c ${hw} ${KW_TEST_POOL}
   DT_OVERLAYS ${dir}/systimer.overlay.dts)
 kw_planted_defect(host_drivers_timer_kernel_control_c02 drivers/timer/xtimer.c "while (busy != 0u)" "while (0)")
+kw_add_host_test(drivers_timer_mark_control VARIANTS c02 ${kernel} EXPECT FAIL SOURCES test_timer_kernel.c ${hw} ${KW_TEST_POOL}
+  DT_OVERLAYS ${dir}/systimer.overlay.dts)
+kw_planted_defect(host_drivers_timer_mark_control_c02 drivers/timer/xtimer.c "if (busy != 0u)\n        d->cancelling = 1;"
+  "d->cancelling = (uint8_t)busy;")

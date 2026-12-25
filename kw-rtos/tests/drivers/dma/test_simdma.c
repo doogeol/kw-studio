@@ -2,7 +2,7 @@
 #include "dma_suite.h"
 #include "simdma.h"
 
-/* A stale report: the cause is cleared, nobody is called, and the handler says that there was nothing to do. */
+/* A stale report: the cause is cleared and nobody is called. The handler says once that there was work, which the stop has done. */
 static void test_stale(void)
 {
     struct suite_bus b;
@@ -14,7 +14,7 @@ static void test_stale(void)
     dma_bench_hold(1);
     CHECK(launch(chan, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
     dma_bench_run();
-    CHECK(kw_dma_stop(DMA, chan, NULL) == KW_OK && DMA->drv->isr(DMA) == 0 && cb.calls == 0u);
+    CHECK(kw_dma_stop(DMA, chan, NULL) == KW_OK && DMA->drv->isr(DMA) == 1 && DMA->drv->isr(DMA) == 0 && cb.calls == 0u);
     dma_bench_hold(0);
     unmap_both(&b);
     CHECK(kw_irq_spurious == 0u);

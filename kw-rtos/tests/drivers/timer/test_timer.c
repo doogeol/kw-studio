@@ -21,7 +21,8 @@
 #define CLOCK   (((const struct xtimer_cfg *)kw_dev_tm0.cfg)->res.clk.id)
 #define ROW     (((const struct clk_reg_cfg *)kw_dev_clkc.cfg)->clocks[CLOCK])
 #define GATE    ROW.gate_reg, ROW.gate_bit
-#define COUNT_OF_CLOCK (((const struct clk_reg_data *)kw_dev_clkc.data)->count[CLOCK])
+#define CLOCK_DATA ((struct clk_reg_data *)kw_dev_clkc.data)
+#define COUNT_OF_CLOCK (CLOCK_DATA->count[CLOCK])
 
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -264,6 +265,13 @@ static void test_short_period(void)
     }
 }
 
+static int suspend_result;
+static void suspends(void *arg)
+{
+    note(arg);
+    suspend_result = kw_drv_xtimer.suspend(TM);     /* as from a thread on another core: the callback is running */
+}
+
 static void test_suspend(void)
 {
     uint32_t i;
@@ -271,7 +279,7 @@ static void test_suspend(void)
     CHECK(world(0) == 0);
     CHECK(kw_hwtimer_set_alarm(TM, 100, note, &new) == KW_OK && kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(TM));
     pass(100);
-    CHECK(new.calls == 1u);
+    CHECK(new.calls == 1u && kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);      /* nothing is left of an alarm that has fired */
     CHECK(kw_hwtimer_set_periodic(TM, 100, note, &new) == KW_OK && kw_pm_suspend() == KW_EBUSY);
     pass(100);
     CHECK(new.calls == 2u && kw_hwtimer_cancel_alarm(TM) == KW_OK);
@@ -285,6 +293,15 @@ static void test_suspend(void)
     CHECK(kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 10u, note, &new) == KW_OK);
     pass(10);
     CHECK(new.calls == 3u);
+    suspend_result = KW_OK;
+    CHECK(kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 10u, suspends, &new) == KW_OK);
+    pass(10);
+    CHECK(new.calls == 4u && suspend_result == KW_EBUSY && COUNT_OF_CLOCK == 1u && kw_pm_suspend() == KW_OK);
+    /* the clock is refused at the resume: the driver has no enable that it could give back */
+    CLOCK_DATA->count[CLOCK] = CLOCK_DATA->own[CLOCK] = 255u;
+    CHECK(kw_pm_resume() != 0 && !kw_dev_is_ready(TM));
+    kw_drv_xtimer.remove(TM);
+    CHECK(COUNT_OF_CLOCK == 255u && DATA->on == 0u);
 }
 
 /* remove() of a built-in driver runs only when the interrupt controller has refused the line; here it is asked directly. */
@@ -445,6 +462,54 @@ static void test_module_alarm(void)
     CHECK(kw_sim_violations == 0u);
 }
 
+/* An unload on another core takes the mark back and cancels between the mark and the alarm of a call; the driver of mod0
+ * stands for that core. purged: 1: a pass of the unload, 2: its end, too. */
+static uint32_t purged, armed;
+static uintptr_t mod_lo, mod_hi;
+static int late_set(const struct kw_device *dev, uint32_t count, kw_hwtimer_cb_t cb, void *arg)
+{
+    (void)dev; (void)count; (void)cb; (void)arg;
+    if (purged != 0u)
+        CHECK(kw_dev_cb_purge(mod_lo, mod_hi) == 1u);
+    if (purged == 2u)
+        CHECK(kw_dev_cb_purge(mod_lo, mod_hi) == 0u && kw_dev_purge(mod_lo, mod_hi) == 1u);
+    armed = 1;
+    return KW_OK;
+}
+static int late_cancel(const struct kw_device *dev) { (void)dev; armed = 0; return KW_OK; }
+static const struct kw_timer_ops late_api = {
+    .read = mod_read, .get_freq = mod_read, .set_alarm = late_set, .cancel_alarm = late_cancel, .set_periodic = late_set,
+};
+static const struct kw_driver late_drv = { .probe = mod_probe, .api = &late_api };
+
+static void test_module_alarm_against_unload(void)
+{
+    const struct kw_device *mod = &kw_dev_mod0;
+    uint32_t how;
+    int r;
+
+    mod_lo = (uintptr_t)module_cb & ~(uintptr_t)3;
+    mod_hi = mod_lo + 8u;
+    CHECK(world(0) == 0 && kw_timer_driver_register(&late_drv, KW_DT_COMPAT_TIMMOD) == KW_OK);
+    kw_stub_module(0, (const void *)mod_lo, (const void *)mod_hi);
+    for (how = 0; how < 4u; how++) {
+        purged = 1u + how / 2u;
+        armed = 0;
+        CHECK(kw_dev_get_from(mod, (const void *)mod_lo) == KW_OK);
+        r = how % 2u == 0u ? kw_timer_mod_set_alarm(mod, 10, module_cb, NULL) : kw_timer_mod_set_periodic(mod, 10, module_cb, NULL);
+        purged = 0;
+        if (how < 2u) {
+            CHECK(r == KW_OK && armed == 1u && kw_dev_cb_purge(mod_lo, mod_hi) == 1u && armed == 0u);       /* the next pass finds it */
+            CHECK(kw_dev_cb_purge(mod_lo, mod_hi) == 0u && kw_dev_purge(mod_lo, mod_hi) == 1u);
+        } else {
+            CHECK(r == KW_EPERM && armed == 0u);        /* no pass comes any more */
+        }
+        CHECK(mod->state->refs == 0u);
+    }
+    kw_stub_module(0, NULL, NULL);
+    CHECK(kw_driver_unregister(&late_drv) == KW_OK && kw_sim_violations == 0u);
+}
+
 int main(void)
 {
     static const struct { const char *name; void (*fn)(void); } tests[] = {
@@ -452,6 +517,7 @@ int main(void)
         T(test_probe), T(test_alarm), T(test_passed), T(test_near), T(test_replaced_on_the_way), T(test_wrap),
         T(test_replace_and_cancel), T(test_periodic), T(test_short_period), T(test_suspend), T(test_remove),
         T(test_dead_hardware), T(test_spurious), T(test_us_to_counts), T(test_loadable_driver), T(test_module_alarm),
+        T(test_module_alarm_against_unload),
     };
     uint32_t i;
 

@@ -39,6 +39,7 @@ static void no_driver(void)
 {
     CHECK(DMA->drv == NULL && !kw_dev_is_ready(DMA) && kw_dma_request(DMA, 0u, 0u, done, NULL) == KW_ENODEV);
     CHECK(kw_dma_poll(DMA) == 0 && kw_dma_purge(1u, ~(uintptr_t)0) == 0u && DMA->state->refs == 0u);
+    CHECK(kw_dev_dma1.drv == NULL && kw_dev_dma1.data == NULL && kw_dma_poll(&kw_dev_dma1) == 0);
 }
 
 static void copy(uint32_t chan)

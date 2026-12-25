@@ -33,7 +33,7 @@ static int running = -1;                        /* line that kw_sim_irq_next() r
 uint32_t kw_sim_violations;
 static char last[200];
 
-static struct map { uint8_t *buf, *shadow; uint32_t len; int dir; int live; } maps[MAX_MAPS];
+static struct map { uint8_t *buf, *shadow; uint32_t len; int dir; int live, cpu; } maps[MAX_MAPS];     /* cpu: a part is synced for it */
 static uint32_t next_map;
 
 static const struct kw_sim_region *ticking;     /* region whose tick() runs now: the only one that may master the bus */
@@ -408,7 +408,7 @@ int kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus
     if (r == KW_OK && m->live)
         r = KW_ENOMEM;              /* 16 live mappings: a leak in the driver, or a test that needs a larger table */
     if (r == KW_OK) {
-        m->buf = p; m->len = len; m->dir = (int)dir; m->live = 1;
+        m->buf = p; m->len = len; m->dir = (int)dir; m->live = 1; m->cpu = 0;
         m->shadow = malloc(len);
         if (m->shadow == NULL)
             abort();
@@ -458,7 +458,8 @@ void kw_dma_unmap(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t b
     kw_barrier();
 }
 
-/* Part of a buffer that stays mapped changes hands. */
+/* Part of a buffer that stays mapped changes hands. What the CPU has written into a buffer that only the device reads must lie
+ * between the two calls: on hardware the device may have read a mixture. */
 static void sync_part(uint32_t bus, uint32_t len, enum kw_dma_dir dir, int to_device)
 {
     struct map *m;
@@ -468,13 +469,16 @@ static void sync_part(uint32_t bus, uint32_t len, enum kw_dma_dir dir, int to_de
     m = find(bus, len, &off);
     if (m == NULL || len == 0u || ((off | len) & (KW_DMA_ALIGN - 1u)) != 0u || m->dir != (int)dir) {
         violation("kw_dma_sync: not an aligned part of a live mapping, or another direction, bus address", bus, len);
-    } else if (to_device) {
-        if (dir & KW_DMA_TO_DEVICE)
+    } else {
+        if (dir == KW_DMA_TO_DEVICE && !m->cpu && memcmp(m->shadow + off, m->buf + off, len) != 0)
+            violation("the CPU has written into a mapped buffer without kw_dma_sync_for_cpu(), bus address", bus, len);
+        m->cpu = !to_device;
+        if (!to_device && (dir & KW_DMA_FROM_DEVICE))
+            memcpy(m->buf + off, m->shadow + off, len);
+        if (to_device && (dir & KW_DMA_TO_DEVICE))
             memcpy(m->shadow + off, m->buf + off, len);
-        if (dir & KW_DMA_FROM_DEVICE)
+        if (to_device && (dir & KW_DMA_FROM_DEVICE))
             memset(m->buf + off, 0xDD, len);
-    } else if (dir & KW_DMA_FROM_DEVICE) {
-        memcpy(m->buf + off, m->shadow + off, len);
     }
     pthread_mutex_unlock(&bus_mu);
 }

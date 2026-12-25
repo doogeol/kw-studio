@@ -195,6 +195,11 @@ static void test_remove(void)
     kw_drv_xwdt.remove(WDT);
     kw_drv_xwdt.remove(WDT);
     CHECK(COUNT_OF_CLOCK == 0u && xwdt_model_left(&hw) == 5000u);       /* nobody stops it by the way */
+    /* suspend() has given the clock back already: the enable that is left belongs to somebody else */
+    CHECK(world(1, 0) == 0 && kw_drv_xwdt.suspend(WDT) == KW_OK && COUNT_OF_CLOCK == 0u);
+    CHECK(kw_clkdev_enable(&kw_dev_clkc, 2) == KW_OK);
+    kw_drv_xwdt.remove(WDT);
+    CHECK(COUNT_OF_CLOCK == 1u);
 }
 
 static void die(void *arg) { hw.f.mode = arg == NULL ? KW_REGFILE_DEAD : KW_REGFILE_FROZEN; }

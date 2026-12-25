@@ -109,9 +109,11 @@ static int xtimer_cancel_alarm(const struct kw_device *dev)
     d->periodic = 0;
     wr(base, XTIMER_CTRL, XTIMER_CTRL_EN);
     wr(base, XTIMER_STATUS, XTIMER_STATUS_MATCH);
-    /* In the callback itself there is nothing to wait for. A thread waits, and meanwhile the callback can set nothing. */
+    /* In the callback itself there is nothing to wait for. A thread waits, and meanwhile the callback can set nothing: its own
+     * cancel leaves the mark of the waiting thread as it is. */
     busy = !kw_is_in_isr() && d->in_cb != 0u;
-    d->cancelling = (uint8_t)busy;
+    if (busy != 0u)
+        d->cancelling = 1;
     kw_drv_spin_unlock(&d->lock, key);
     while (busy != 0u) {
         kw_drv_udelay(1);

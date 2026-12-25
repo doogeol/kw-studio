@@ -186,6 +186,13 @@ class Derived(BuildSystem):
         self.assertEqual([s for s in drivers if not s.endswith('/block/ramdisk.c')], [])
         self.assertTrue([s for s in self.read('plain/images/smp_demo_lto/sources.txt').split('\n') if s.endswith('/drivers/clock/clk_reg.c')])
 
+    def test_tick_that_nothing_makes(self):
+        """The tick is to come from a timer device, but neither the chip nor the board knows one: no image that stands still."""
+        tree = self.at('tick')
+        self.expect(self.cmake(tree, '-DKW_BOARD=ref_m3', '-Dsmp_demo_KW_CFG_TICK_FROM_SYSTIMER=1', '-Dsmp_demo_KW_CFG_NUM_CORES=1',
+                               '-Dsmp_demo_KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP'), 0)
+        self.expect(self.build(tree, 'smp_demo'), 1, r'must define kw_soc_clock_start\(\).*must name the device of the tick, /chosen/kw,system-timer')
+
 
 for _generator in base.GENERATORS:
     for _part in (Refused, Rebuilt, Derived):

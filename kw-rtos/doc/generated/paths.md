@@ -29,7 +29,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | wake and back | 1190 | 3227 | 1666 | 4461 |
 | one-jump class call | 21 | 21 | 21 | 21 |
 | line to handler | 38 | 38 | 62 | 62 |
-| kw_clkdev_enable+disable | 511 | 788 | 613 | 979 |
+| kw_clkdev_enable+disable | 513 | 792 | 611 | 978 |
 | kw_serial_write 1 B | 116 | 266 | 137 | 330 |
 | kw_serial_write 16 B | 356 | 506 | 377 | 570 |
 | kw_serial_write_atomic 16 B | 578 | 1251 | 657 | 1552 |
@@ -42,7 +42,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_part_read 16 B | 1540 | 1887 | 1896 | 2363 |
 | kw_wdt_feed | 40 | 190 | 42 | 242 |
 | kw_hwtimer_read | 21 | 21 | 21 | 21 |
-| kw_dma_start 64 B | 619 | 907 | 787 | 1133 |
+| kw_dma_start 64 B | 644 | 929 | 824 | 1159 |
 | kw_spin_lock+unlock, module | 30 | 152 | 34 | 203 |
 | kw_sem_give, module | 39 | 183 | 48 | 241 |
 | kw_mutex_lock+unlock, module | 118 | 425 | 142 | 563 |
@@ -68,7 +68,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | wake and back | 1190 | 293 | 1434 | 0 | 7 | 0 |
 | one-jump class call | 21 | 0 | 28 | 1 | 0 | 0 |
 | line to handler | 38 | 0 | 104 | 2 | 0 | 0 |
-| kw_clkdev_enable+disable | 511 | 108 | 506 | 2 | 2 | 2 |
+| kw_clkdev_enable+disable | 513 | 114 | 520 | 2 | 2 | 2 |
 | kw_serial_write 1 B | 116 | 54 | 172 | 1 | 1 | 1 |
 | kw_serial_write 16 B | 356 | 294 | 172 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 578 | 294 | 568 | 1 | 4 | 1 |
@@ -81,7 +81,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_part_read 16 B | 1540 | 31 | 3852 | 2 | 2 | 4 |
 | kw_wdt_feed | 40 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
-| kw_dma_start 64 B | 619 | 236 | 922 | 3 | 2 | 1 |
+| kw_dma_start 64 B | 644 | 236 | 936 | 3 | 2 | 1 |
 | kw_spin_lock+unlock, module | 30 | 12 | 50 | 2 | 1 | 0 |
 | kw_sem_give, module | 39 | 17 | 78 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 118 | 31 | 260 | 2 | 2 | 0 |
@@ -107,7 +107,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | wake and back | 3227 | 857 | 2752 | 0 | 4 | 0 |
 | one-jump class call | 21 | 0 | 28 | 1 | 0 | 0 |
 | line to handler | 38 | 0 | 104 | 2 | 0 | 0 |
-| kw_clkdev_enable+disable | 788 | 236 | 778 | 2 | 2 | 2 |
+| kw_clkdev_enable+disable | 792 | 247 | 788 | 2 | 2 | 2 |
 | kw_serial_write 1 B | 266 | 185 | 446 | 1 | 1 | 1 |
 | kw_serial_write 16 B | 506 | 425 | 446 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 1251 | 425 | 1056 | 1 | 4 | 1 |
@@ -120,7 +120,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_part_read 16 B | 1887 | 171 | 4138 | 2 | 2 | 4 |
 | kw_wdt_feed | 190 | 145 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
-| kw_dma_start 64 B | 907 | 379 | 1194 | 3 | 2 | 1 |
+| kw_dma_start 64 B | 929 | 377 | 1232 | 3 | 2 | 1 |
 | kw_spin_lock+unlock, module | 152 | 131 | 290 | 2 | 1 | 0 |
 | kw_sem_give, module | 183 | 144 | 342 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 425 | 171 | 524 | 2 | 2 | 0 |
@@ -146,7 +146,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | wake and back | 1666 | 433 | 1580 | 2 | 7 | 0 |
 | one-jump class call | 21 | 0 | 28 | 1 | 0 | 0 |
 | line to handler | 62 | 0 | 104 | 3 | 0 | 0 |
-| kw_clkdev_enable+disable | 613 | 138 | 522 | 2 | 2 | 2 |
+| kw_clkdev_enable+disable | 611 | 139 | 522 | 2 | 2 | 2 |
 | kw_serial_write 1 B | 137 | 67 | 178 | 1 | 1 | 1 |
 | kw_serial_write 16 B | 377 | 307 | 178 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 657 | 307 | 580 | 1 | 4 | 1 |
@@ -159,7 +159,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_part_read 16 B | 1896 | 37 | 3982 | 2 | 2 | 4 |
 | kw_wdt_feed | 42 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
-| kw_dma_start 64 B | 787 | 318 | 922 | 4 | 2 | 1 |
+| kw_dma_start 64 B | 824 | 325 | 972 | 4 | 2 | 1 |
 | kw_spin_lock+unlock, module | 34 | 14 | 50 | 2 | 1 | 0 |
 | kw_sem_give, module | 48 | 20 | 78 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 142 | 37 | 264 | 2 | 2 | 0 |
@@ -185,7 +185,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | wake and back | 4461 | 1238 | 2978 | 2 | 4 | 0 |
 | one-jump class call | 21 | 0 | 28 | 1 | 0 | 0 |
 | line to handler | 62 | 0 | 104 | 3 | 0 | 0 |
-| kw_clkdev_enable+disable | 979 | 311 | 782 | 2 | 2 | 2 |
+| kw_clkdev_enable+disable | 978 | 316 | 780 | 2 | 2 | 2 |
 | kw_serial_write 1 B | 330 | 247 | 452 | 1 | 1 | 1 |
 | kw_serial_write 16 B | 570 | 487 | 452 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 1552 | 487 | 1082 | 1 | 4 | 1 |
@@ -198,7 +198,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_part_read 16 B | 2363 | 228 | 4278 | 2 | 2 | 4 |
 | kw_wdt_feed | 242 | 193 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
-| kw_dma_start 64 B | 1133 | 491 | 1190 | 4 | 2 | 1 |
+| kw_dma_start 64 B | 1159 | 498 | 1234 | 4 | 2 | 1 |
 | kw_spin_lock+unlock, module | 203 | 180 | 290 | 2 | 1 | 0 |
 | kw_sem_give, module | 241 | 194 | 344 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 563 | 228 | 542 | 2 | 2 | 0 |

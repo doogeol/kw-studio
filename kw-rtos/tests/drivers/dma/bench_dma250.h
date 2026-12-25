@@ -5,7 +5,8 @@
 #include "dma250_model.h"
 #include "ram_model.h"
 
-/* Values for dma_bench_reset() above the two common ones. In the last four the probe or every transfer must fail. */
+/* Values for dma_bench_reset() above the two common ones. In the four from
+ * DMA250_NO_CONTEXT_RAM on the probe or every transfer must fail. */
 enum bench_dma250_variant {
     DMA250_NO_TRIGGERS = 2,         /* a build without trigger inputs */
     DMA250_BOOTED,                  /* channel 0 runs already when the driver comes */
@@ -15,6 +16,7 @@ enum bench_dma250_variant {
     DMA250_TRUSTZONE,
     DMA250_OTHER_PRODUCT,
     DMA250_NEVER_STOPS,             /* channel 0 runs already and does not confirm a stop */
+    DMA250_LEFT_FLAGS,              /* transfers of all channels have ended, and nobody has served their interrupts */
 };
 
 extern struct dma250_model bench_dma250;

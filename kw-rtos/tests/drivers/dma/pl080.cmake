@@ -10,6 +10,8 @@ kw_add_host_test(dma_pl080_l32 ${pl080} ${dir}/pl080_m2.overlay.dts
                  CONFIG KW_CFG_PL080_LLI=3 KW_CFG_DMA_CACHE_LINE=32 KW_CFG_DMA_CHANNELS=32)
 kw_add_host_test(dma_pl080_noitem ${pl080} ${dir}/pl080_periph2.overlay.dts CONFIG KW_CFG_DMA_CYCLIC=1)
 kw_add_host_test(dma_pl081 ${pl080} ${dir}/pl081.overlay.dts CONFIG KW_CFG_DMA_CHANNELS=2 KW_CFG_PL080_LLI=2)
+# Fewer slots than the hardware has channels: those above them are nobody's, but the probe has to stop them.
+kw_add_host_test(dma_pl080_slots ${pl080} ${dir}/pl080_slots.overlay.dts CONFIG KW_CFG_PL080_LLI=2 KW_CFG_DMA_CHANNELS=4)
 # The same on hardware that does everything that errata and manual allow (bench_pl080.h).
 kw_add_host_test(dma_pl080_errata ${pl080} CONFIG KW_CFG_PL080_LLI=4 KW_CFG_DMA_CYCLIC=1 DEFINES PL080_BENCH_ERRATA=1)
 

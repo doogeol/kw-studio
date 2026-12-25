@@ -78,12 +78,14 @@ int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
 /* Ends the transfer of a claimed channel; *left: bytes that were not written. Lock held. The results of kw_dma_stop(). */
 static int dma_end(const struct kw_device *dev, uint32_t chan, struct kw_dma_chan *ch, uint32_t *left)
 {
+    struct kw_dma_ctlr *c = dev->data;
     int r;
 
     if (ch->state != KW_DMA_CH_BUSY)
         return ch->result;                      /* how the last transfer ended; nothing is left */
     r = DMA_OP(dev, stop)(dev, chan, left);
     if (r != KW_ETIMEOUT) {                     /* stopped: KW_OK, or KW_EIO for an error that was pending */
+        c->marks |= KW_DMA_M_LATE;              /* its interrupt may be on its way to a handler that finds nothing */
         ch->result = (int8_t)r;
         ch->state = KW_DMA_CH_IDLE;             /* a completion that was pending is gone: no callback */
     }
@@ -207,9 +209,25 @@ int kw_dma_status(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 
 int kw_dma_poll(const struct kw_device *dev)
 {
+    struct kw_dma_ctlr *c = dev->data;
+    uint32_t key, late;
+    int r;
+
     if (!kw_dev_is_ready(dev))
-        return 0;                               /* suspended or failed: its clock may be off */
-    return dev->drv->isr(dev);
+        return 0;                               /* suspended or failed: its clock may be off. The handler looks again, locked */
+    /* The mark is for the interrupt handler: taken away for this run, so that the result says what this run has done, and set
+     * behind one that did the work of an interrupt which may still come. */
+    key = kw_drv_spin_lock(&c->lock);
+    late = c->marks & KW_DMA_M_LATE;
+    c->marks = (uint8_t)(c->marks & ~KW_DMA_M_LATE);
+    kw_drv_spin_unlock(&c->lock, key);
+    r = dev->drv->isr(dev);
+    if (r != 0 || late != 0u) {
+        key = kw_drv_spin_lock(&c->lock);
+        c->marks |= KW_DMA_M_LATE;
+        kw_drv_spin_unlock(&c->lock, key);
+    }
+    return r;
 }
 
 int kw_dma_wait(const struct kw_device *dev, uint32_t chan, uint32_t timeout_us)
@@ -320,7 +338,8 @@ KW_EXPORT(dma, kw_dma_wait);
 KW_EXPORT_HEADER(dma_drv, "kw/drivers/dma.h");
 KW_EXPORT_RULE(dma_drv, "const " KW_EXPORT_CODES
                " KW_DMA_MEM_TO_MEM KW_DMA_MEM_TO_DEV KW_DMA_DEV_TO_MEM KW_DMA_F_SRC_FIXED KW_DMA_F_DST_FIXED "
-               "KW_DMA_F_CYCLIC KW_DMA_F_DEV_FC KW_DMA_BUSY KW_DMA_CH_FREE KW_DMA_CH_IDLE KW_DMA_CH_BUSY");
+               "KW_DMA_F_CYCLIC KW_DMA_F_DEV_FC KW_DMA_BUSY KW_DMA_CH_FREE KW_DMA_CH_IDLE KW_DMA_CH_BUSY "
+               "KW_DMA_M_ON KW_DMA_M_LATE");
 KW_EXPORT_ATTR(dma_drv, kw_dma_driver_register, kw_dma_driver_register, "uses=kw_driver,kw_dma_ops,kw_dma_ctlr");
 KW_EXPORT(dma_drv, kw_dma_complete);
 KW_EXPORT(dma_drv, kw_dma_busy);

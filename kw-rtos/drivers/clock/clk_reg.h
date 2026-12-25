@@ -21,6 +21,7 @@ _Static_assert(CLK_REG_CLOCKS_MAX <= CLK_REG_PARENT_IN1, "kw,reg-clocks: the clo
 struct clk_reg_data {
     kw_drv_spin_t lock;                 /* the registers and the counts */
     uint8_t count[CLK_REG_CLOCKS_MAX];  /* enables of the clock and of all clocks behind it */
+    uint8_t own[CLK_REG_CLOCKS_MAX];    /* those that callers have made for this very clock: only they can be taken back */
 };
 
 /* Brings the hardware up for probe() and resume(): sets the muxes that the devicetree selects, opens the gates of every

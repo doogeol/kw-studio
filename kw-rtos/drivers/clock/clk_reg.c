@@ -3,8 +3,9 @@
  * table of them: the driver knows no chip.
  *
  * What makes the counts right: a mux is written only by clk_reg_hw_init(), so a clock has the same parents at its enable
- * and at its disable; count[c] > 0 means that gate c is open; and a critical clock has one enable that disable() never
- * takes back, so its gate and those of its parents stay open whatever other clocks behind them do. */
+ * and at its disable; count[c] > 0 means that gate c is open; own[c] says how many of these enables disable(c) may take
+ * back. The others belong to clocks behind c, or are the one that the controller has made for a critical clock: so a disable
+ * too many never stops a clock that something else runs on. */
 #include "clock/clk_reg.h"
 #include <kw/drivers/clock.h>
 #include <kw/reg.h>
@@ -52,8 +53,8 @@ static void clk_gate(const struct clk_reg_cfg *cfg, uint32_t id, uint32_t on)
         kw_reg_update32(cfg->res.base + r->gate_reg, KW_BIT(r->gate_bit), on << r->gate_bit);
 }
 
-/* The counted enable; clk_reg_hw_init() calls it for critical clocks. */
-static int clk_up(const struct kw_device *dev, uint32_t id)
+/* The counted enable. own: 1 for a caller, who may take it back; 0 for clk_reg_hw_init() and its critical clocks. */
+static int clk_up(const struct kw_device *dev, uint32_t id, uint32_t own)
 {
     const struct clk_reg_cfg *cfg = dev->cfg;
     struct clk_reg_data *d = dev->data;
@@ -74,6 +75,8 @@ static int clk_up(const struct kw_device *dev, uint32_t id)
     for (k = n; r == KW_OK && k-- > 0u; )               /* the parents first */
         if (d->count[chain[k]]++ == 0u)
             clk_gate(cfg, chain[k], 1u);
+    if (r == KW_OK)
+        d->own[id] = (uint8_t)(d->own[id] + own);       /* never above count[id] */
     kw_drv_spin_unlock(&d->lock, key);
     if (r != KW_OK)
         (void)kw_clk_disable(in);
@@ -82,7 +85,7 @@ static int clk_up(const struct kw_device *dev, uint32_t id)
 
 static int clk_reg_enable(const struct kw_device *dev, uint32_t id)
 {
-    return kw_dev_is_ready(dev) ? clk_up(dev, id) : KW_ENODEV;
+    return kw_dev_is_ready(dev) ? clk_up(dev, id, 1u) : KW_ENODEV;
 }
 
 static int clk_reg_disable(const struct kw_device *dev, uint32_t id)
@@ -91,19 +94,19 @@ static int clk_reg_disable(const struct kw_device *dev, uint32_t id)
     struct clk_reg_data *d = dev->data;
     const struct kw_clk_ref *in;
     uint8_t chain[MAX_DEPTH];
-    uint32_t n, k, key, floor;
+    uint32_t n, k, key;
 
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
     n = clk_chain(cfg, id, chain, &in);
     if (n == 0u)
         return KW_EINVAL;
-    floor = (cfg->clocks[id].flags & CLK_REG_CLOCKS_F_CRITICAL) != 0u ? 1u : 0u;
     key = kw_drv_spin_lock(&d->lock);
-    if (d->count[id] <= floor) {
+    if (d->own[id] == 0u) {
         kw_drv_spin_unlock(&d->lock, key);
         return KW_EINVAL;
     }
+    d->own[id]--;
     for (k = 0; k < n; k++)                             /* the clock itself first */
         if (--d->count[chain[k]] == 0u)
             clk_gate(cfg, chain[k], 0u);
@@ -201,7 +204,7 @@ int clk_reg_hw_init(const struct kw_device *dev)
             while (n-- > 0u)
                 clk_gate(cfg, chain[n], 1u);
         } else if ((cfg->clocks[id].flags & CLK_REG_CLOCKS_F_CRITICAL) != 0u) {     /* probe, or a parent has its count already */
-            err = clk_up(dev, id);
+            err = clk_up(dev, id, 0u);
             if (err != KW_OK)
                 return err;
         }

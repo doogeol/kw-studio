@@ -232,6 +232,14 @@ static void test_pool(void)
     x.len = len;
     dma_bench_step(0u);
     CHECK(kw_dma_start(DMA, MEM, &x) == KW_OK && kw_dma_stop(DMA, MEM, &left) == KW_OK && left == len && pool_full());
+    /* not before the hardware confirms: it may still fetch them, and must not find those of another transfer */
+    CHECK(kw_dma_start(DMA, MEM, &x) == KW_OK);
+    dma_bench_stuck(1);
+    left = 0x5A5Au;
+    CHECK(kw_dma_stop(DMA, MEM, &left) == KW_ETIMEOUT && left == 0x5A5Au && DATA->lli_free == 0u);
+    CHECK(kw_dma_start(DMA, DEV, &x) == KW_ENOMEM && DATA->lli_free == 0u);
+    dma_bench_stuck(0);
+    CHECK(kw_dma_stop(DMA, MEM, &left) == KW_OK && left == len && pool_full());
     CHECK(kw_dma_start(DMA, DEV, &x) == KW_OK && kw_dma_stop(DMA, MEM, NULL) == KW_OK && DATA->lli_free == 0u);
     items = pl080_model_get(&pl080_hw, PL080_COUNT_ITEMS);
     dma_bench_run();
@@ -425,14 +433,16 @@ static void test_power(void)
     /* While the controller was not ours: something has left channels running and requests pending. */
     pl080_hw.sync = 0u;
     pl080_hw.config = 1u;
-    pl080_hw.raw_tc = pl080_hw.raw_err = 3u;
-    for (n = 0u; n < 2u; n++) {
+    pl080_hw.raw_tc = pl080_hw.raw_err = (1u << pl080_hw.nchan) - 1u;
+    for (n = 0u; n < pl080_hw.nchan; n++) {     /* also above the slots of this firmware: it would go on writing to memory */
         pl080_hw.ch[n].on = 1u;
         pl080_hw.ch[n].cfg = 0xD001u;
     }
     CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(DMA) && pl080_clock_on());
     CHECK(pl080_hw.sync == 0xF0u && pl080_hw.config == 1u && (pl080_hw.raw_tc | pl080_hw.raw_err) == 0u);
-    CHECK(!pl080_hw.ch[0].on && !pl080_hw.ch[1].on && dma_bench_line() == 0);
+    for (n = 0u; n < pl080_hw.nchan; n++)
+        CHECK(!pl080_hw.ch[n].on);
+    CHECK(dma_bench_line() == 0);
     finish();
     CHECK(!pl080_clock_on() && pl080_hw.config == 0u);              /* finish() has removed the driver */
 
@@ -566,6 +576,8 @@ static void test_order(void)
     CHECK(first_of(ENBLD, 0) > last_of(TC_CLEAR, 1) && first_of(ENBLD, 0) > last_of(ERR_CLEAR, 1) && last_of(ERR_CLEAR, 1) >= 0);
 
     /* a request of a channel that nobody uses: cleared, and no work */
+    pl080_hw.raw_tc = pl080_hw.raw_err = 1u << MEM;
+    CHECK(DMA->drv->isr(DMA) == 1 && cb.calls == 1u);       /* once, for the interrupt of the transfer that the stop has ended */
     pl080_hw.raw_tc = pl080_hw.raw_err = 1u << MEM;
     CHECK(DMA->drv->isr(DMA) == 0 && cb.calls == 1u && (pl080_hw.raw_tc | pl080_hw.raw_err) == 0u);
     unmap_both(&b);

@@ -1,0 +1,6 @@
+/*
+ * A chip derived from the one of pl080.overlay.dts, whose devices use the channels 0 to 3 only.
+ */
+&dmatest0 {
+	dmas = <&dma0 3 0>, <&dma0 1 3>;
+};

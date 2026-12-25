@@ -1,5 +1,5 @@
 /* Host test of driver xtimer on the REAL kernel: a thread cancels an alarm whose callback runs on the core of the device
- * interrupts and is about to set the next one. Core 0 lets the time pass and so takes the interrupts; the canceller runs on
+ * interrupts and is about to set the next one, sometimes behind a cancel of its own. Core 0 lets the time pass and so takes the interrupts; the canceller runs on
  * another core. */
 #include <sched.h>
 #include "devicetree_generated.h"
@@ -29,6 +29,8 @@ static void again(void *arg)
     PUT(inside, 1u);
     if (GET(calls) % 3u == 0u)                  /* sometimes it takes longer than the canceller to get here */
         sched_yield();
+    if (GET(calls) % 2u == 0u && kw_hwtimer_cancel_alarm(TM) != KW_OK)      /* must not let go what the thread holds back */
+        INC(errors);
     r = kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 1u, again, arg);
     if (r == KW_EBUSY)
         INC(refused);
@@ -53,8 +55,10 @@ static void canceller(void *arg)
     (void)arg;
     for (i = 0; i < ROUNDS; i++) {
         before = GET(calls);
-        if (kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 2u, again, NULL) != KW_OK)
+        if (kw_hwtimer_set_alarm(TM, kw_hwtimer_read(TM) + 2u, again, NULL) != KW_OK) {
             INC(errors);
+            continue;                           /* no callback would come */
+        }
         while (GET(calls) == before)
             sched_yield();
         if (kw_hwtimer_cancel_alarm(TM) != KW_OK || GET(inside))
