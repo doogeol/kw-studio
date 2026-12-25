@@ -609,6 +609,7 @@ class Rebuilt(BuildSystem):
             for entry in os.scandir(os.path.join(cls.src, folder)):
                 if entry.is_dir() and entry.name not in kept:
                     shutil.rmtree(entry.path)
+        os.remove(os.path.join(cls.src, 'tests/doc/exports.cmake'))         # these images take modules
 
     def again(self, name, **want):
         with self.subTest(name):
