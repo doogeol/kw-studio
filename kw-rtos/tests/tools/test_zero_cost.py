@@ -17,10 +17,13 @@ from tooltest import ROOT
 
 from kwelf import Elf
 
+sys.path.append(os.path.join(ROOT, 'tests', 'emu'))
+import ratchet                                                                  # noqa: E402
+
 DATA = os.path.join(ROOT, 'tests', 'tools', 'data')
 PARTS = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc fmt err shell'
 BOARDS = {'ref_m3': 0, 'emu_m0': 1}                     # board -> column of its load limit
-SLACK = 1.03
+SLACK = 1.03                                            # with GCC 13.3; ratchet.py has more for the bytes of other versions
 # Names that only the components define, and the sections that go with it.
 OURS = re.compile(r'(__)?kw_(log|crash|sup|recovery|mline|xfer|diag|trig|image_info|build_(id|word))(_|$)|kw_status_')
 SECTIONS = ('.kw_info', '.note.gnu.build-id', '.kw_logstr', '.kw_crash')
@@ -101,7 +104,7 @@ class ZeroCost(BuildSystem):
                 table.append(f'{board:8} {part:10} load {load:5} of {numbers[column]:5}   ram {ram:4} of {numbers[2]:4}')
                 with self.subTest(board=board, part=part):
                     self.assertGreater(load + ram, 0, 'the option has no effect at all')
-                    self.assertLessEqual(load, numbers[column] * SLACK)
+                    self.assertLessEqual(load, ratchet.limit(numbers[column] * SLACK))
                     self.assertLessEqual(ram, numbers[2] * SLACK)
         print('\n' + '\n'.join(table), file=sys.stderr)
 

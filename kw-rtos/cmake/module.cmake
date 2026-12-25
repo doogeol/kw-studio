@@ -185,13 +185,17 @@ function(kw_add_module name)
     # Both are read while CMake configures: an SDK that is renewed in place configures the project again.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sdk}/exports.keys ${sdk}/cflags.txt)
   endif()
+  if(NOT cpu MATCHES "^rv32" AND CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 10.3)
+    message(FATAL_ERROR "kw_add_module(${name}): ${CMAKE_C_COMPILER} is GCC ${CMAKE_C_COMPILER_VERSION}, which is too old: a module "
+                        "needs arm-none-eabi-gcc 10.3 or later")
+  endif()
   file(STRINGS ${sdk}/cflags.txt flags)
 
   # A module is one relocatable block: no sections per function (they only add padding), addresses in whole
   # 32-bit words (Arm) or formed PC-relatively (RISC-V), no linker relaxation.
   set(compile -DKW_MODULE_BUILD=1 -fno-function-sections -fno-data-sections -fno-common -fno-pic
               -fno-unwind-tables -fno-asynchronous-unwind-tables)
-  set(link -nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T${sdk}/kwmod.ld -Wl,--no-warn-rwx-segments
+  set(link -nostdlib -nostartfiles -Wl,-q -Wl,-e,0 -Wl,-T${sdk}/kwmod.ld
            -Wl,--fatal-warnings)
   if(cpu MATCHES "^rv32")
     list(APPEND compile -mcmodel=medany -mno-relax -msmall-data-limit=0)

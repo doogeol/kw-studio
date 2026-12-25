@@ -82,7 +82,7 @@ static void loader_main(void *arg)
         (void)kw_thread_sleep(3);
         late += expired + worked + turns != seen;
         for (i = 0; i < sizeof(mod) / sizeof(uint32_t); i++)
-            changed += ((const uint32_t *)(const void *)&mod)[i] != FREED;
+            changed += ((const word_t *)(const void *)&mod)[i] != FREED;
         (void)kw_thread_join(&waiter, KW_FOREVER);
     }
     finish(expired && worked && turns ? 0u : 2u);

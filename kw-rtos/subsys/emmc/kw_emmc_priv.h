@@ -84,6 +84,7 @@ _Static_assert(KW_CFG_TICK_HZ <= 10000, "an eMMC needs KW_CFG_TICK_HZ of at most
 
 #define EMMC_ERASE_BLOCKS   1024u           /* most blocks of one erase sequence: 512 KiB */
 #define EMMC_BYTE_BLOCKS    0x800000u       /* 32 bits of byte address reach no further, whatever size is stored */
+#define EMMC_BLOCK_SHIFT    9u              /* kw_emmc_card.shift of a device with byte addresses: blocks of 512 bytes */
 #define EMMC_AREA_UNSURE    0xFFu           /* kw_emmc_card.area */
 
 /* What a call does. The first three: kw_emmc_transfer(). */
@@ -102,6 +103,10 @@ static inline struct kw_emmc_card *emmc_card(const struct kw_device *dev)
  * where nobody has opened the area for writing (KW_EPERM, kw_guard_write()). buf: count blocks, or for an erase
  * anything but NULL. KW_OK: the caller owns the lock and the card is ready. Otherwise nobody does. */
 int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count, uint32_t op);
+
+/* May this be done with count blocks now? KW_OK, always for a read; KW_EGUARD: a guard has tripped; KW_EPERM: a part of it is closed
+ * for writing. Asked behind the lock, for which the caller may have waited, and again between two pieces. */
+int kw_emmc_may(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count, uint32_t op);
 
 /* All functions below: thread, with the lock of the host held. Those that send a command return the result of the host, or
  * what the status of the device says: KW_EPERM, KW_EINVAL or KW_EIO.

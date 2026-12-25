@@ -11,6 +11,13 @@ set(KW_ALL_FLAGS    -g -fno-common -Werror=undef -Werror=date-time)
 foreach(kw_entry ${KW_PATH_NAMES} ${CMAKE_BINARY_DIR}=build)
   list(APPEND KW_ALL_FLAGS -ffile-prefix-map=${kw_entry})
 endforeach()
+# GCC passes these on to the assembler from version 13 on; before, an assembly file kept the directory.
+set(KW_ASM_FLAGS)
+if(KW_ARCH STREQUAL "arm" AND CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 13)
+  foreach(kw_entry ${KW_PATH_NAMES} ${CMAKE_BINARY_DIR}=build)
+    list(APPEND KW_ASM_FLAGS -Wa,--debug-prefix-map=${kw_entry})
+  endforeach()
+endif()
 set(KW_TARGET_FLAGS -ffreestanding -ffunction-sections)
 set(KW_LINK_FLAGS   -nostdlib -nostartfiles -Wl,--gc-sections -Wl,--sort-section=alignment
                     -Wl,--orphan-handling=error -Wl,--fatal-warnings)
@@ -179,6 +186,7 @@ function(kw_add_objects set)
       endif()
       list(APPEND ${part} ${file})
       get_property(own_options GLOBAL PROPERTY KW_FILE_OPTIONS_${file})
+      kw_integer_only(own_options ${file})
       if(OPTIONS OR own_options)
         set_property(SOURCE ${file} PROPERTY COMPILE_OPTIONS ${OPTIONS} ${own_options})
       endif()
@@ -206,6 +214,13 @@ function(kw_add_objects set)
   foreach(list drivers KW_DT_CLASS_SOURCES)            # absolute: the driver of a root outside the tree
     list(TRANSFORM ${list} PREPEND ${KW_ROOT}/drivers/ REGEX "^[^/]")
     list(APPEND normal ${${list}})
+    foreach(file ${${list}})
+      set(own_options)
+      kw_integer_only(own_options ${file})
+      if(own_options)
+        set_property(SOURCE ${file} PROPERTY COMPILE_OPTIONS ${own_options})
+      endif()
+    endforeach()
   endforeach()
   if(CFG_IMAGE_INFO AND NOT KW_ARCH STREQUAL "sim")   # kw_build_info.h: which commit this is
     list(APPEND includes ${CMAKE_BINARY_DIR}/gen/source)
@@ -222,7 +237,7 @@ function(kw_add_objects set)
 
   # 4. objects
   list(APPEND common -include ${dir}/kw_autoconf.h)
-  set(flags_normal ${common} "$<$<COMPILE_LANGUAGE:C>:${KW_C_FLAGS}>")
+  set(flags_normal ${common} "$<$<COMPILE_LANGUAGE:C>:${KW_C_FLAGS}>" "$<$<COMPILE_LANGUAGE:ASM>:${KW_ASM_FLAGS}>")
   set(flags_tp     ${common} -std=c99 -w)
   set(objects)
   set(targets)
@@ -248,6 +263,16 @@ function(kw_add_objects set)
   set_property(GLOBAL PROPERTY KW_SET_${set}_TARGETS "${targets}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_FLAGS "${common};${KW_C_FLAGS}")
   set_property(GLOBAL PROPERTY KW_SET_${set}_INCLUDES "${includes}")
+endfunction()
+
+# The C sources of this tree compute with integers only, but on a CPU with an FPU a compiler may still park a value in one of its
+# registers: GCC 10 and 11 do, in the heap and in the context switch among others. That gives every thread that comes by the larger
+# context, and an image with KW_CFG_FPU=0 a fault. The sources of the application may calculate as they like.
+function(kw_integer_only options file)
+  string(FIND "${file}" "${KW_ROOT}/" at)
+  if(KW_CPU_ISA STREQUAL "v7m-fp" AND at EQUAL 0 AND file MATCHES "\\.c$")
+    set(${options} "${${options}};-mgeneral-regs-only" PARENT_SCOPE)
+  endif()
 endfunction()
 
 # The value of an option inside kw_add_objects(); a component that names no option of the table is an error.

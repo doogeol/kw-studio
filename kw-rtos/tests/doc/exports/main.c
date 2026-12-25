@@ -31,4 +31,5 @@ int main(void)
         test_exit(2u);
     (void)kw_arch_start_secondaries();
     kw_kernel_start();
+    return 0;
 }

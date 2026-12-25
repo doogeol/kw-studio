@@ -135,7 +135,9 @@ int kw_spi_transfer_held(const struct kw_device *bus, const struct kw_spi_config
 /* One command of a memory chip. Takes the lock of the bus. KW_OK; KW_ENOTSUP: number of lines, dummy clocks or address
  * bytes that the controller cannot make; KW_EINVAL: cfg or op NULL, cfg->hz 0, more than 4 address bytes, an address that does
  * not fit into 3 when there are 3, data NULL with len != 0 and without KW_SPI_MEM_CHECK; KW_ENODEV; KW_EISR; the results of
- * the controller. Thread or boot. */
+ * the controller. Thread or boot.
+ * The bus does not know what is behind a chip select. This call and kw_spi_transfer() reach a flash chip past every check of its
+ * driver, its closed areas included (kw/guard.h): use them for devices that have no driver, not on the chip select of a flash. */
 int kw_spi_mem(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op);
 /* kw_spi_mem() for the holder of kw_spi_lock(bus): as kw_spi_transfer_held(). KW_EPERM: the caller does not hold the bus.
  * Thread or boot. */

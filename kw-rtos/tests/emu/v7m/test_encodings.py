@@ -24,7 +24,7 @@ setup:                              @ MemManage, BusFault and UsageFault enabled
     ldr r0, =0xE000ED24
     ldr r1, =0x00070000
     str r1, [r0]
-    b park
+    b 1f                            @ no branch to park: ld 2.45 refuses one to a global label of unknown kind
 fault:                              @ report the cause and continue at park, whatever the code was
     ldr r0, =0xE000ED28
     ldr r1, [r0]
@@ -39,7 +39,7 @@ fault:                              @ report the cause and continue at park, wha
     bx lr
     .global park
 park:
-    b park
+1:  b 1b
 """
 
 

@@ -5,6 +5,8 @@
 #include "kw_internal.h"
 #include "../test_host.h"
 
+typedef uint32_t __attribute__((may_alias)) word_t;      /* a word of an object of any type */
+
 /* Ends the simulation with this exit code; the runner expects 0 unless it says otherwise. Any context. */
 static inline void __attribute__((noreturn)) finish(uint32_t code) { test_exit(code); }
 

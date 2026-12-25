@@ -76,12 +76,12 @@ static void test_find(void)
 /* The partitions that do not fit are bad, and nothing else is the worse for it. */
 static void test_attach(void)
 {
-    static const uint32_t bad[] = { KW_PART_ODD, KW_PART_BIG, KW_PART_OFF };
+    static const uint32_t bad[] = { KW_PART_ODD, KW_PART_BIG, KW_PART_OFF, KW_PART_PART };
     uint32_t i, cycles;
 
     CHECK(kw_storage_attach() == KW_EINVAL);
     cycles = hw1.cycles;
-    for (i = 0; i < 3u; i++) {
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         const struct kw_partition *p = &kw_partitions[bad[i]];
 
         CHECK(kw_part_read(p, 0, buf, 1) == KW_EINVAL && kw_part_write(p, 0, buf, 1) == KW_EINVAL && kw_part_erase(p, 0, 0x1000) == KW_EINVAL);

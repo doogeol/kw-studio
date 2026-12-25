@@ -136,10 +136,14 @@ set(highest 104)                                    # bytes above the bottom of 
 if(KW_CPU_ISA STREQUAL "v7m-fp")
   set(highest 290)
 endif()
-foreach(frame 1 2 3 5 7)
+foreach(frame 1 2 3 5 6 7)
+  set(saved saved:0,)
+  if(frame EQUAL 7)                                 # guard.c: the overflow is found, the registers may lie below the guard
+    set(saved)
+  endif()
   qemu_image(kern_guard_${frame} ../kernel/guard.c CONFIG ${guard} DEFINES FRAME_WORDS=${frame})
   qemu_test(kern_guard_${frame} kern_guard_${frame} shift=5,7
-            expect=faults:5,overflows:5,resumed:5,saved:0,highest:>0,highest:<${highest})
+            expect=faults:5,overflows:5,resumed:5,${saved}highest:>0,highest:<${highest})
 endforeach()
 foreach(kind limits limits_guard)
   set(config)

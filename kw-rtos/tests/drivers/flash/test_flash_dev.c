@@ -675,6 +675,84 @@ static void test_exchanged(void)
     }
 }
 
+/* What happens to the device between two pieces of a long write or erase, once: the bus is free then. behind_it: the commands that
+ * change the chip up to that moment. */
+static void (*happens)(void);
+static uint32_t behind_it;
+static void once(void)
+{
+    void (*f)(void) = happens;
+
+    happens = NULL;
+    if (f != NULL) {
+        f();
+        behind_it = nor_hw.writes;
+    }
+}
+static void another_driver_trips(void) { (void)kw_guard_trip(KW_GUARD_SITE_EMMC, 1u, 1u); }
+static void slot_closes(void) { kw_guard_close(KW_DT_SLOT3_GUARD); }
+
+/* A write (from a[], zeros) or an erase that cannot go on behind its first piece: it ends as `want`, and nothing more is sent. */
+static void stops(void (*what)(void), int erase, uint32_t off, uint32_t len, int want)
+{
+    int r;
+
+    ready(fitted());
+    memset(nor_array, 0x55, 0x400000u);
+    memset(a, 0, sizeof a);
+    happens = what;
+    meanwhile = once;
+    data0()->state |= NOR_ST_ASKED;                         /* somebody waits for the chip: a write, too, lets him in */
+    r = erase != 0 ? kw_flash_erase(&kw_dev_nor0, off, len) : kw_flash_write(&kw_dev_nor0, off, a, len);
+    meanwhile = NULL;
+    CHECK(r == want && happens == NULL && nor_hw.writes == behind_it);
+    CHECK(nor_array[off] == (erase != 0 ? 0xFFu : 0u) && nor_array[off + len - 1u] == 0x55u);      /* it had begun */
+    CLEAN();
+}
+
+/* The permission for a long write or erase holds for one piece: each one asks again. */
+static void test_pieces(void)
+{
+    int erase;
+
+    for (erase = 0; erase < 2; erase++) {
+        const uint32_t len = erase != 0 ? 0x80000u : sizeof a;
+
+        if (KW_CFG_SPI_NOR_SFDP) {
+            stops(other_chip, erase, 0x100000u, len, KW_EPERM);     /* read-only now */
+            CHECK(!kw_guard_latched());
+            stops(other_chip, erase, 0x200000u - 0x10000u, 0x10000u + len, KW_EPERM);   /* the rest is not there any more: no trip */
+            CHECK(!kw_guard_latched());
+        }
+#if KW_CFG_STORAGE_GUARD_LATCH
+        stops(another_driver_trips, erase, 0x100000u, len, KW_EGUARD);
+        memset(&kw_guard_record, 0, sizeof kw_guard_record);
+#endif
+        kw_guard_all_open = 0;
+        CHECK(kw_guard_open(KW_DT_SLOT3_GUARD, KW_GUARD_KEY(KW_DT_SLOT3_GUARD)) == KW_OK);
+        stops(slot_closes, erase, 0x20000u, erase != 0 ? 0x70000u : len, KW_EPERM);
+        kw_guard_all_open = 1;
+    }
+#if KW_CFG_STORAGE_GUARD_LATCH
+    for (erase = 0; erase < 5; erase++) {                   /* the trip comes while the caller waits for the bus */
+        struct kw_flash_range q = { 0x200000u, 0x200000u };
+        uint8_t v;
+        int r;
+
+        ready(fitted());
+        in_front = another_driver_trips;
+        behind_it = nor_hw.writes;
+        r = erase == 0 ? kw_flash_write(&kw_dev_nor0, 0x100000u, a, 4u) : erase == 1 ? kw_flash_erase(&kw_dev_nor0, 0x100000u, 4096u) :
+            erase == 2 ? kw_flash_protect(&kw_dev_nor0, &q, KW_FLASH_PROT_STORED) :
+            erase == 3 ? kw_flash_sreg(&kw_dev_nor0, 1u, 0x0404u, &v) : kw_flash_sreg(&kw_dev_nor0, 3u, 0x6020u, &v);
+        /* Bits of the protected range are not for kw_flash_sreg(): the trip is told first. */
+        CHECK(r == KW_EGUARD && in_front == NULL && nor_hw.writes == behind_it);
+        memset(&kw_guard_record, 0, sizeof kw_guard_record);
+        CLEAN();
+    }
+#endif
+}
+
 /* ---- the controller fails at any place ------------------------------------------------------------------------ */
 static int operation(uint32_t which)
 {
@@ -835,6 +913,7 @@ int main(void)
     test_power();
     test_fault_sweep();
     test_exchanged();
+    test_pieces();
     test_gaps();
 #endif
     test_board_part();

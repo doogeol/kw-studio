@@ -76,17 +76,17 @@ void kw_arch_idle(void)
 {
 #if KW_CFG_TICKLESS && KW_ARM_SYSTICK
     /* PRIMASK does not prevent the wake-up; the interrupt is taken after the tick runs again. */
-    __asm volatile("cpsid i");
+    __asm volatile("cpsid i" : : : "memory");
     SYST_CSR = 0;
 #if KW_CFG_LOG_LEVEL > 0
     kw_log_kick();                      /* masked: no handler can store a record between this look and the sleep */
 #endif
-    __asm volatile("dsb sy\n wfi");
+    __asm volatile("dsb sy\n wfi" : : : "memory");
     SYST_CVR = 0;
     SYST_CSR = 7u;
-    __asm volatile("cpsie i\n isb");
+    __asm volatile("cpsie i\n isb" : : : "memory");
 #else
-    __asm volatile("dsb sy\n wfi");
+    __asm volatile("dsb sy\n wfi" : : : "memory");
 #endif
 }
 

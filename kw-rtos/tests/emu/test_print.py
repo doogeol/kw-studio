@@ -18,8 +18,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [os.path.join(ROOT, 'scripts'), os.path.join(ROOT, 'tests', 'devicetree')]
+sys.path[:0] = [os.path.join(ROOT, 'scripts'), os.path.join(ROOT, 'tests', 'devicetree'), HERE]
 import dt_run                                                                   # noqa: E402
+import ratchet                                                                  # noqa: E402
 from kwemu import Machine                                                       # noqa: E402
 
 ARM_CC = 'arm-none-eabi-gcc'
@@ -29,7 +30,8 @@ CFLAGS = ('-mthumb -Os -std=c11 -ffreestanding -ffunction-sections -fdata-sectio
 RAM, SP, BUFFER, STRINGS = (0x20000000 + n for n in (0, 0x20000, 0x30000, 0x31000))
 PORT = 0x40002000                                                               # as in print/print.c
 STACK = 1024
-# Most bytes of the functions of kw_fmt.c above kw_vfmt() and of kw_print.c, on both CPUs.
+# Most bytes of the functions of kw_fmt.c above kw_vfmt() and of kw_print.c, on both CPUs. These limits and those of the cases
+# are for GCC 13.3 (ratchet.py).
 BYTES = {('kw_vsnprintf', 'kw_snprintf'): 99, ('kw_vprint', 'print_flush'): 103,
          ('kw_serial_vprintf', 'kw_printf', 'put_serial'): 84}
 
@@ -111,17 +113,18 @@ def main():
         for cpu in ('cortex-m3', 'cortex-m0'):
             program = Program(build(out, cpu), cpu)
             for names, most in BYTES.items():
-                size = sum(program.elf.sizes[n] for n in names)
+                size, most = sum(program.elf.sizes[n] for n in names), ratchet.limit(most)
                 print(f'{cpu}: {" ".join(names)}: {size} bytes, limit {most}')
                 bad += size > most
             for function, args, want, pieces, limits in CASES:
                 measured = program.run(function, args)
-                wrong = judge(measured, want, pieces, limits[cpu])
+                limits = tuple(map(ratchet.limit, limits[cpu]))
+                wrong = judge(measured, want, pieces, limits)
                 print(f'{cpu}: {function}({args[0].decode()!r}): {measured[3]} cycles, {measured[4]} bytes of stack'
                       + (f'  FAIL {", ".join(wrong)}: {measured}' if wrong else ''))
                 bad += bool(wrong)
                 # negative controls: each of the checks notices a wrong expectation
-                controls = (judge(measured, want + '.', pieces, limits[cpu]), judge(measured, want, pieces + 1, limits[cpu]),
+                controls = (judge(measured, want + '.', pieces, limits), judge(measured, want, pieces + 1, limits),
                             judge(measured, want, pieces, (measured[3] - 1, STACK)), judge(measured, want, pieces, (10**6, measured[4] - 1)))
                 bad += [c[-1:] for c in controls] != [['result'], ['pieces'], ['cycles'], ['stack']] and not wrong
     print('FAILED' if bad else 'ok')

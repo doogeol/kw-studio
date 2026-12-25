@@ -3,6 +3,7 @@
 [README](../README.md)의 "빌드" 장을 읽은 뒤에 보는 문서다. 명령은 모두 소스 트리의 최상위 디렉터리에서 실행한다. 여기서는 Unix Makefiles용 이름(`host-make`, `build/ref_m3-make`)을 쓴다. Ninja가 있으면 `-make`를 뺀 이름을 쓴다.
 
 - [필요한 도구](#필요한-도구)
+- [컴파일러 버전](#컴파일러-버전)
 - [빌드 트리와 보드](#빌드-트리와-보드)
 - [kw 명령](#kw-명령)
 - [타깃](#타깃)
@@ -29,9 +30,43 @@
 | CMake 3.21 이상, Ninja 또는 make | 모든 빌드 |
 | Python 3.12 이상 (표준 라이브러리만) | 설정, 검사, 테스트 도구. `KW_PYTHON`으로 고른다 |
 | 호스트 C 컴파일러 (C11, POSIX 스레드) | 보드 `sim`: 호스트 테스트 |
-| `arm-none-eabi-gcc`와 같은 이름의 `gcc-nm`, `objcopy` | Cortex-M 보드 |
+| `arm-none-eabi-gcc` 10.3 이상과 같은 이름의 `gcc-nm`, `objcopy` | Cortex-M 보드 ([컴파일러 버전](#컴파일러-버전)) |
 | `qemu-system-arm` | 없어도 된다. `qemu_*` 보드의 `kw run`과 테스트 ([qemu.md](qemu.md)) |
 | RISC-V GCC (`riscv32-unknown-elf-`, `riscv64-unknown-elf-`, `riscv-none-elf-` 중 하나) | `ref_rv32`. 없으면 `kwbuild.py`가 호스트 clang으로 문법만 검사한다 |
+
+## 컴파일러 버전
+
+Cortex-M 보드는 `arm-none-eabi-gcc` 10.3(2021년)부터 15.3까지로 빌드한다. 10.3보다 오래된 컴파일러면 구성이 멈추고 `... is GCC 10.2.1, which is too old: kw-rtos needs arm-none-eabi-gcc 10.3 or later`라고 알린다. 트리 밖에서 모듈만 빌드할 때(`kw_add_module()`)도 같고, `kw doctor`도 알려 준다. 15.3보다 새 버전은 막지 않지만 돌려 본 적이 없다.
+
+컴파일러는 `PATH`에서 찾는다. 다른 것을 쓰려면 **새 빌드 디렉터리**에 `-DKW_CROSS_COMPILE=/path/to/bin/arm-none-eabi-`를 준다. 만든 트리의 컴파일러는 바꿀 수 없다. 스스로 컴파일하는 시험(`ctest`의 라벨 `emu`, `qemu`, `tool`)은 언제나 `PATH`의 컴파일러를 쓴다.
+
+여러 버전을 한 번에 돌려 보는 명령은 `kw matrix`다. 버전마다 컴파일러가 있는 디렉터리를 준다.
+
+```sh
+python3 scripts/kw matrix ~/tools/gcc-10.3.1 ~/tools/gcc-15.3 -j 4                      # Arm 보드 전부를 빌드
+python3 scripts/kw matrix ~/tools/gcc-10.3.1 ~/tools/gcc-15.3 --board qemu_m3 --board emu_m3 --test
+python3 scripts/kw matrix ~/tools/gcc-15.3 --board ref_m3 --host -o /tmp/matrix        # 스스로 컴파일하는 시험도
+```
+
+- 트리와 기록은 `build/matrix/<버전>/<보드>/`에 생긴다(`matrix.log`). `-o`로 다른 곳을 준다. 보드 하나에 40~300 MB가 든다.
+- `--test`는 빌드 뒤에 그 보드의 `check-emu`, `test-modules`, `check-qemu`를 돌린다.
+- 컴파일러나 링커가 경고를 하나라도 내면 실패다. 예외는 예제 모듈 `twofile_drv`가 일부러 보이는 `demo_new_feature` 하나다.
+- 하나라도 실패하면 종료 상태가 1이다. `--json`은 프로그램이 읽을 결과를 낸다.
+
+**한도는 두 가지다.** 보드의 메모리와 `budgets.conf`의 이미지 한도는 어느 버전에서나 그대로 지킨다. GCC 13.3에서 재고 조금만 더한 함수별 바이트, 사이클, 스택 한도는 13.3에서만 그 값으로 검사한다. 다른 버전은 코드가 조금 다르게 나오므로, 시험에 따라 값만 출력하거나 건너뛰거나 15% 넓힌 한도로 검사한다(`tests/emu/ratchet.py`). 크기와 사이클을 바꾸는 작업은 13.3으로 확인한다.
+
+**새 버전에 맞출 때 걸리는 것.** 지금까지 만난 것과 고친 방법이다.
+
+| 버전 | 증상 | 이 트리에서 한 일 |
+|------|------|-------------------|
+| 10~12 | `-ffreestanding`이면 `main()`에 `return`이 없다고 경고한다 | `kw_kernel_start()` 뒤에 `return 0;`을 둔다 |
+| 10 (ld 2.36) | `--no-warn-rwx-segments`를 모른다. ld 2.39부터는 쓰기와 실행이 함께 되는 세그먼트를 경고한다 | 옵션을 쓰지 않고 `kwmod.ld`가 세그먼트를 둘로 나눈다 |
+| 10 | Cortex-M0용 `libgcc.a`의 부호 있는 64비트 나눗셈이 C++ 되감기 코드를 끌어온다 | 링커 스크립트가 `__aeabi_unwind_cpp_pr0`, `__aeabi_unwind_cpp_pr1`을 0으로 정한다. 표 자체는 버린다 |
+| 10 | 모듈 키를 만들 때 읽는 형 설명에 typedef의 이름 대신 구조체 멤버가 나온다. 같은 소스인데 모듈 키가 달라진다 | `kwmod.py`가 이름을 되돌린다. 키는 10.3부터 15.3까지 같다 |
+| 10, 11 | FPU가 있는 CPU에서 정수 계산의 값을 FPU 레지스터에 넣어 둔다. 스레드 문맥이 커지고, `KW_CFG_FPU=0`인 이미지는 검사에 걸린다 | 이 트리의 C 소스는 `-mgeneral-regs-only`로 컴파일한다. 애플리케이션의 소스에는 붙이지 않는다 |
+| 10~12 | 어셈블리 파일의 디버그 정보에 빌드한 컴퓨터의 디렉터리가 남는다 | 어셈블러에도 `--debug-prefix-map`을 준다 |
+| 15 | 끝의 NUL이 들어가지 않는 문자열 초기값을 경고한다 | 배열 크기를 적지 않고 길이에서 1을 뺀다 |
+| 15 (ld 2.45) | 종류를 모르는 전역 레이블로 가는 Thumb 분기를 거부한다 | 어셈블리 함수에는 `.thumb_func`를 붙인다 |
 
 ## 빌드 트리와 보드
 

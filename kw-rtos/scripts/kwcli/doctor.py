@@ -16,7 +16,7 @@ TOOLS = {
     'ninja': (None, 'faster builds; without it: Unix Makefiles, trees build/<board>-make'),
     'make': (None, 'every build where Ninja is missing'),
     'cc': (None, 'host tests (board sim)'),
-    'arm-none-eabi-gcc': (None, 'boards with a cortex-* CPU'),
+    'arm-none-eabi-gcc': ((10, 3), 'boards with a cortex-* CPU'),
     'arm-none-eabi-addr2line': (None, 'source lines in "kw crash"'),
     'qemu-system-arm': (None, '"kw run" and the tests on the boards qemu_*; nothing else needs it'),
     'RISC-V GCC': (None, 'boards with an rv32* CPU'),

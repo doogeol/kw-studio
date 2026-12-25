@@ -7,6 +7,19 @@
 #include "mmc_fixture.h"
 #include "../../../subsys/emmc/kw_emmc.c"       /* compiled here: nobody gets past the entry to the last check */
 #include "../../../subsys/emmc/kw_emmc_erase.c"
+static void (*in_front)(void);                  /* what others do while a caller waits for the lock of the host, once */
+static int hooked_lock(const struct kw_device *dev)
+{
+    void (*f)(void) = in_front;
+
+    in_front = NULL;
+    if (f != NULL)
+        f();
+    return kw_mmc_host_lock(dev);
+}
+#define kw_mmc_host_lock hooked_lock
+#include "../../../subsys/emmc/kw_emmc_storage.c"
+#undef kw_mmc_host_lock
 
 static uint8_t nothing[1];
 static struct kw_sweep_medium medium = { nothing, nothing, 0, &mmc_card.nlog, 0, 0 };
@@ -149,6 +162,25 @@ static void test_buffer(void)
 #endif
 }
 
+/* A block of the device into the running firmware, whichever call reads it. */
+static void test_dest(void)
+{
+    uint32_t i, k;
+
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    memset(mmc_back, 0x5A, 2048);
+    kw_guard_code[0] = (uintptr_t)mmc_back + 512u;
+    kw_guard_code[1] = (uintptr_t)mmc_back + 1024u;
+    for (k = 1u; k < 1024u; k += 511u)              /* over its start, all of it, over its end */
+        CHECK(kw_emmc_read(HOST, USER, 0, mmc_back + k, 1) == KW_EINVAL && kw_emmc_get_ext_csd(HOST, mmc_back + k) == KW_EINVAL);
+    CHECK(mmc_card.nlog == 0u);
+    for (i = 0, k = 0; i < 2048u; i++)
+        k += mmc_back[i] != 0x5Au;
+    CHECK(k == 0u && kw_emmc_get_ext_csd(HOST, mmc_back) == KW_OK && kw_emmc_get_ext_csd(HOST, mmc_back + 1024) == KW_OK);
+    CHECK(mmc_back[1024 + 192] == mmc_card.ext_csd[192] && mmc_back[512] == 0x5A && mmc_back[1023] == 0x5A);
+    kw_guard_code[0] = kw_guard_code[1] = 0u;
+}
+
 /* ---- the last check alone ---- */
 static void test_issue(void)
 {
@@ -245,6 +277,37 @@ static void test_wild_write(void)
         kw_sweep_harm = harm;
 }
 
+/* Sector or byte addresses: with the wrong answer block 8 is block 0x1000, or block 2048 block 4. Nobody else would see it: both
+ * are good places of the device. */
+static void test_mode(void)
+{
+    uint32_t op, k;
+
+    for (op = READ; op < OPS; op++)
+        for (k = 0; k < 4u; k++) {
+            const int large = (k & 1u) == 0u;
+
+            if (op == TRIM && !KW_CFG_EMMC_ERASE)
+                continue;
+            if (k >= 2u && ((KW_GUARD_MUT) & KW_GUARD_BIT(EMMC_MODE)) != 0u)
+                continue;                       /* what the command is made of: this check alone looks at it */
+            CHECK(mmc_start(large ? 'A' : 'B') == KW_DEV_READY);
+            CHECK(ends(op, USER, large ? 8u : 2048u, 1, KW_OK));
+            emmc_card_forbid(&mmc_card, USER, large ? 0x1000u : 4u, large ? 0x1100u : 5u);
+            if (k < 2u)
+                H->card.flags ^= KW_EMMC_F_SECTOR;      /* one wild write */
+            else
+                H->card.shift = large ? 9u : 0u;
+            CHECK(ends(op, USER, large ? 8u : 2048u, 1, KW_EGUARD) && tripped(KW_GUARD_SITE_SEAL));
+            CHECK(ends(op, USER, large ? 8u : 2048u, large ? 0x28u : 8u, KW_EGUARD));
+            emmc_card_forbid(&mmc_card, USER, 0, 0);
+            H->card.flags = 0;                  /* the next attach finds it out anew */
+            CHECK(mmc_reattach() == KW_DEV_READY);
+            mmc_guard_forget();
+            CHECK(ends(op, USER, large ? 8u : 2048u, 1, KW_OK));
+        }
+}
+
 /* The area that is selected is not the one of the call. */
 static void test_wrong_area(void)
 {
@@ -280,6 +343,8 @@ static void test_broken_seal(void)
     }
 }
 #endif
+
+static int open_area(uint32_t id) { return kw_guard_open(id, KW_GUARD_KEY(id)); }
 
 /* ---- behind a trip ---- */
 /* The device refuses an address that both checks have accepted: then the size is wrong, and that is recorded. */
@@ -318,9 +383,61 @@ static void test_latch(void)
     CHECK(kw_emmc_quiesce(HOST) == KW_OK && kw_emmc_restart(HOST) == KW_OK);
 }
 
-/* ---- what no partition covers ---- */
-static int open_area(uint32_t id) { return kw_guard_open(id, KW_GUARD_KEY(id)); }
+#if KW_CFG_STORAGE_GUARD_LATCH && KW_CFG_STORAGE_GUARD > 1
+static void somebody_trips(void) { (void)kw_guard_trip(KW_GUARD_SITE_NOR, 1, 1); }
+static void slot_closes(void) { kw_guard_close(KW_GUARD_ID_FW_A); }
+static void (*happens)(void);
+static uint8_t happens_at;
+static void in_the_middle(void *arg, struct emmc_card *c, uint8_t index, uint32_t cmd_arg)
+{
+    void (*f)(void) = happens;
 
+    (void)arg; (void)c; (void)cmd_arg;
+    if (index != happens_at || f == NULL)
+        return;
+    happens = NULL;
+    f();
+}
+
+/* Another driver trips, or the owner of an area closes it: while a caller waits for the lock, and between two pieces of his request. */
+static void test_meanwhile(void)
+{
+    void (*const what[2])(void) = { somebody_trips, slot_closes };
+    uint32_t op, k;
+
+    for (op = WRITE; op < OPS; op++)
+        for (k = 0; k < 2u; k++) {
+            const int want = k == 0u ? KW_EGUARD : KW_EPERM;
+
+            if (op == TRIM && !KW_CFG_EMMC_ERASE)
+                continue;
+            CHECK(mmc_start('A') == KW_DEV_READY);
+            kw_guard_all_open = 0;
+            CHECK(open_area(KW_GUARD_ID_FW_A) == KW_OK);
+            in_front = what[k];
+            CHECK(ends(op, BOOT1, 0x80, 1, want) && in_front == NULL && mmc_card.nlog == 0u);
+            CHECK(mmc_start('A') == KW_DEV_READY);      /* forgets the trip */
+            kw_guard_all_open = 0;
+            CHECK(open_area(KW_GUARD_ID_FW_A) == KW_OK);
+            happens = what[k];
+            happens_at = op == WRITE ? 25 : 38;
+            mmc_card.hook = in_the_middle;
+            if (op == WRITE) {
+                CHECK(kw_emmc_write(HOST, BOOT1, 0x80, mmc_buf, 0x300) == want && mmc_card.commands[25] == 1u);
+            } else if (k == 0u) {               /* a slot is not longer than one piece */
+                CHECK(ask(op, USER, 0x2000, 2500) == want && mmc_card.commands[38] == 1u);
+            } else {
+                happens = NULL;
+            }
+            CHECK(happens == NULL && mmc_sound());
+            mmc_card.hook = NULL;
+        }
+    kw_guard_close(KW_GUARD_ID_FW_A);
+    kw_guard_all_open = 1;
+}
+#endif
+
+/* ---- what no partition covers ---- */
 /* Partitions do not restrict kw/emmc.h: the first and the last block of every gap between them, and of the device, can be read,
  * written and trimmed; in the boot areas behind kw_guard_open(). */
 static void test_gaps(void)
@@ -426,15 +543,20 @@ MMC_SUITE_BEGIN(emmc_guard)
     KW_TEST(test_second_reading)
     KW_TEST(test_host_without_blocks)
     KW_TEST(test_buffer)
+    KW_TEST(test_dest)
     KW_TEST(test_issue)
     KW_TEST(test_ceilings)
     KW_TEST(test_wild_write)
+    KW_TEST(test_mode)
     KW_TEST(test_wrong_area)
 #if KW_CFG_STORAGE_GUARD > 1
     KW_TEST(test_broken_seal)
 #endif
     KW_TEST(test_card_refuses)
     KW_TEST(test_latch)
+#if KW_CFG_STORAGE_GUARD_LATCH && KW_CFG_STORAGE_GUARD > 1
+    KW_TEST(test_meanwhile)
+#endif
     KW_TEST(test_gaps)
     KW_TEST(test_closed_areas)
     KW_TEST(test_verdict)

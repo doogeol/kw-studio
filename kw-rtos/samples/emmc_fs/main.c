@@ -21,7 +21,7 @@ static kw_fs_t fs;
 static struct kw_part_blockdev disk;
 static kw_file_t file;                  /* large, with a cache of 512 bytes: not on the stack */
 static kw_thread_t thread;
-/* littlefs needs about 1 KB, an eMMC call that has to initialise the device again 640 bytes, kw_dev_init(1) 900 bytes. */
+/* littlefs needs about 1 KB, an eMMC call that has to initialise the device again 640 bytes, kw_dev_init(1) 930 bytes. */
 static uint32_t stack[2048 / 4] __attribute__((aligned(KW_ARCH_STACK_BASE_ALIGN)));
 
 /* For a debugger, and for a board without a console. */

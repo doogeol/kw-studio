@@ -6,7 +6,7 @@ costs.
 
 The host tests (tests/lib/fmt) cover the conversions. Here are the points where the target differs: 32-bit pointers and
 arguments, 64-bit arguments at even word positions, on the Cortex-M0 the division of libgcc; and the limits of cycles
-(zero wait states), stack, code size and calls of flush(), each a little above the present value.
+(zero wait states), stack, code size and calls of flush(), each a little above the value with GCC 13.3 (ratchet.py).
 
 The negative controls put a wrong expectation into each of these checks: the test fails if one of them is not noticed.
 
@@ -21,8 +21,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [os.path.join(ROOT, 'scripts'), os.path.join(ROOT, 'tests', 'devicetree')]
+sys.path[:0] = [os.path.join(ROOT, 'scripts'), os.path.join(ROOT, 'tests', 'devicetree'), HERE]
 import dt_run                                                                   # noqa: E402
+import ratchet                                                                  # noqa: E402
 from kwelf import Elf as KwElf                                                  # noqa: E402
 from kwemu import Machine, devices                                              # noqa: E402
 
@@ -172,13 +173,13 @@ def main():
         out = a.out or temporary
         os.makedirs(out, exist_ok=True)
         for (at, cpu), (wide, cases) in itertools.product(enumerate(CPUS), ((0, CASES), (1, CASES_LL))):
-            limit, deepest = LIMITS[cpu][wide], 0
+            limit, deepest = {k: ratchet.limit(n) for k, n in LIMITS[cpu][wide].items()}, 0
             folder = os.path.join(out, cpu)
             os.makedirs(folder, exist_ok=True)
             elf, size = build(folder, cpu, wide)
             formatter = Formatter(elf, cpu)
             for fmt, args, want, cycles, calls in cases:
-                measured, most = formatter.run(fmt, args), cycles[at]
+                measured, most = formatter.run(fmt, args), ratchet.limit(cycles[at])
                 deepest = max(deepest, measured[3])
                 wrong = judge(measured, (want, most, calls, limit['stack']))
                 print(f'{cpu}: {fmt!r}: {measured[2]} cycles' + ''.join(f'\n  FAIL {w}' for w in wrong))

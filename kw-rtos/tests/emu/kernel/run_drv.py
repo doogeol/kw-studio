@@ -146,7 +146,7 @@ def main():
     p.add_argument('firmware')
     p.add_argument('--out', default='.')
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
-    p.add_argument('--handler', type=int, default=176)      # of the 184 bytes that a priority level has
+    p.add_argument('--handler', type=int, default=184)      # what a priority level has
     p.add_argument('--stack', type=int, default=560)        # the figure of doc/drivers.md
     p.add_argument('--records', type=int, default=12)
     p.add_argument('--fault', choices=('deaf', 'removed'))

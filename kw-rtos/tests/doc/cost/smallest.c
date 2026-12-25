@@ -22,5 +22,6 @@ int main(void)
     (void)kw_thread_create(&blink, "blink", blink_main, NULL, blink_stack, sizeof blink_stack, 1, KW_AFFINITY_ANY);
     (void)kw_arch_start_secondaries();      /* the other cores; one that does not answer is left out */
     kw_kernel_start();                      /* never returns: from here on threads run */
+    return 0;
 }
 /* doc:end main */

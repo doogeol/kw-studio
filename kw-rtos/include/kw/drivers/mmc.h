@@ -155,7 +155,9 @@ struct kw_emmc_card {
     uint8_t  area;                      /* the area that is selected, as the device has confirmed it: 0 to 2; 0xFF: a CMD6
                                          * that changes it is under way or has failed */
     uint8_t  size_doubt;                /* kw_emmc_info.size_doubt */
-    uint8_t  reserved[2];
+    uint8_t  shift;                     /* what a command says for block n is n << shift: 0 with KW_EMMC_F_SECTOR, else 9. The
+                                         * last check compares the two */
+    uint8_t  reserved;
     struct kw_seal top_user, top_boot;  /* sec_count and boot_blocks once more, from the second reading of the device: for
                                          * the last check before a command (kw/guard.h) */
 };
@@ -246,7 +248,7 @@ __attribute__((warn_unused_result)) int kw_mmc_host_lock(const struct kw_device 
 void kw_mmc_host_unlock(const struct kw_device *dev);
 /* Identify and set up the device behind a host whose controller is initialised (end of probe and of
  * resume). Takes the lock itself. After an error it repeats the sequence from CMD0, up to
- * KW_CFG_EMMC_RETRIES times. Needs 900 bytes of stack. KW_OK: the card is ready; KW_ENODEV: no device
+ * KW_CFG_EMMC_RETRIES times. Needs 930 bytes of stack. KW_OK: the card is ready; KW_ENODEV: no device
  * answers (the driver returns it from probe: "not fitted"); KW_ENOTSUP: SPEC_VERS < 4, a 4K-native
  * device, no capacity stated, or KW_CFG_EMMC_BOOT_WP and a device that does not protect its boot areas;
  * KW_EIO / KW_ETIMEOUT: a device answers but cannot be set up or states its size differently when it is

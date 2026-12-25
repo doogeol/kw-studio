@@ -41,7 +41,7 @@ extern "C" {
  * (kw_guard_open(), kw/guard.h; nothing was sent); KW_EGUARD: the last check before a command had to stop this request, or one before it: then no storage
  * is written until the next reset, and reads go on (kw/guard.h). A device that refuses an address inside the size it has stated is
  * recorded there, too (KW_GUARD_SITE_EMMC_CARD), with the same consequence. count 0 returns KW_OK after the checks.
- * All: thread; never a handler, never before the scheduler runs. Stack: 450 bytes, 640 when
+ * All: thread; never a handler, never before the scheduler runs. Stack: 480 bytes, 640 when
  * the call ends in a re-initialisation. A call may take seconds (busy times) and sleeps in between.
  * Calls of several threads are serialised. */
 
@@ -99,8 +99,8 @@ struct kw_emmc_info {
 /* Copies the facts of the attached device to info; no command is sent unless it has to be initialised again first. KW_OK; the
  * common results. Thread. */
 int kw_emmc_get_info(const struct kw_device *dev, struct kw_emmc_info *info);
-/* Reads the EXT_CSD register of the device (CMD8) into buf: 512 bytes at any alignment, byte n = index n. KW_OK; the common
- * results. Thread. */
+/* Reads the EXT_CSD register of the device (CMD8) into buf: 512 bytes at any alignment, byte n = index n. KW_OK; KW_EINVAL:
+ * buf is NULL or lies in the running firmware; the common results. Thread. */
 int kw_emmc_get_ext_csd(const struct kw_device *dev, void *buf);
 /* Asks the device for its status (CMD13): *status = the 32 bits of the response R1. KW_OK; the common results. Thread. */
 int kw_emmc_get_status(const struct kw_device *dev, uint32_t *status);

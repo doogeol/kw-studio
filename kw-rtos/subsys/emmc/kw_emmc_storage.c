@@ -12,6 +12,13 @@ KW_EXPORT_RULE(mmc, "const " KW_EXPORT_CODES
                "KW_EMMC_F_CACHE KW_EMMC_F_TRIM KW_EMMC_F_DISCARD KW_EMMC_F_RST_N KW_EMMC_F_NOTIFY KW_EMMC_F_REL_WR "
                "KW_EMMC_F_DIRTY");
 
+int kw_emmc_may(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count, uint32_t op)
+{
+    if (op == EMMC_OP_READ)
+        return KW_OK;
+    return KW_GUARD_CHECK(LATCH, !kw_guard_latched()) ? kw_guard_write(dev, area, block, count) : KW_EGUARD;
+}
+
 int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count, uint32_t op)
 {
     uint32_t bytes = 0;
@@ -28,8 +35,8 @@ int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, co
     if (r != KW_OK)
         return r;
     r = kw_emmc_enter(dev, area, block, count);
-    if (r == KW_OK && op != EMMC_OP_READ)
-        r = kw_guard_write(dev, area, block, count);
+    if (r == KW_OK)
+        r = kw_emmc_may(dev, area, block, count, op);
     if (r != KW_OK)
         kw_mmc_host_unlock(dev);
     return r;
@@ -119,7 +126,8 @@ KW_EXPORT(mmc, kw_emmc_get_info);
 int kw_emmc_get_ext_csd(const struct kw_device *dev, void *buf)
 {
     uint32_t left = KW_CFG_EMMC_RETRIES;
-    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, buf, 0, EMMC_OP_READ);
+    /* As if it were block 0: a block long is what goes to buf. */
+    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, buf, 1, EMMC_OP_READ);
 
     if (r != KW_OK)
         return r;

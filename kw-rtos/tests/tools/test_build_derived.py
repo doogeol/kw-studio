@@ -59,6 +59,7 @@ int main(void)
     if (kw_mod_init(arena, sizeof(arena)) == KW_OK)
         (void)kw_mod_load(arena, 0, 0, NULL);
     kw_kernel_start();
+    return 0;
 }
 '''
 PROGRAM = '''#include <kw/app.h>

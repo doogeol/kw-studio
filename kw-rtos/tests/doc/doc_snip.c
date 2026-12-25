@@ -87,4 +87,5 @@ int main(void)
     (void)kw_arch_start_secondaries();
     kw_kernel_start();
 #endif
+    return 0;
 }

@@ -102,7 +102,7 @@ KW_USED uint32_t kw_arm_fault(uint32_t *frame, uint32_t exc_return)
             park[i] = 0;
         park[6] = (uint32_t)(uintptr_t)parked & ~1u;
         park[7] = 0x01000000u;          /* xpsr: Thumb */
-        __asm volatile("msr psp, %0" : : "r"(park));
+        __asm volatile("msr psp, %0" : : "r"(park) : "memory");
 #if !KW_ARM_V6M
         SCB_CFSR = f.cfsr;              /* write one to clear */
         SCB_HFSR = f.hfsr;

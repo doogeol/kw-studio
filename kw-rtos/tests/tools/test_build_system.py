@@ -228,6 +228,27 @@ class ConfigureRefused(BuildSystem):
             with self.subTest(args):
                 self.expect(self.cmake(self.new_tree(), *args), 1, pattern)
 
+    def test_version_of_the_compiler(self):
+        """A compiler that says it is older than 10.3 is refused, with and without the toolchain file of the tree."""
+        real = shutil.which('arm-none-eabi-gcc')
+        self.put(self.at('own.cmake'), 'set(CMAKE_SYSTEM_NAME Generic)\nset(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)\n'
+                                       f'set(CMAKE_C_COMPILER {self.at("gcc-10.2/arm-none-eabi-gcc")})\nset(CMAKE_ASM_COMPILER ${{CMAKE_C_COMPILER}})\n'
+                                       f'set(KW_GCC_NM {real}-nm)\n')
+        for major, minor, good in ((9, 5, False), (10, 2, False), (10, 3, True)):
+            folder = self.at(f'gcc-{major}.{minor}')
+            for tool in ('ar', 'ranlib', 'objcopy', 'gcc-nm', 'gcc'):
+                path = os.path.join(folder, 'arm-none-eabi-' + tool)
+                more = f' -U__GNUC__ -D__GNUC__={major} -U__GNUC_MINOR__ -D__GNUC_MINOR__={minor}' if tool == 'gcc' else ''
+                self.put(path, f'#!/bin/sh\nexec {real[:-3]}{tool}{more} "$@"\n')
+                os.chmod(path, 0o755)
+            with self.subTest(folder):
+                r = self.cmake(self.new_tree(), '-DKW_BOARD=ref_m3', f'-DKW_CROSS_COMPILE={folder}/arm-none-eabi-')
+                if good:
+                    self.expect(r, 0)
+                else:
+                    self.expect(r, 1, rf'is GCC {major}\.{minor}\.\d+, which is too old: kw-rtos needs arm-none-eabi-gcc 10\.3 or later')
+        self.expect(self.cmake(self.new_tree(), '-DKW_BOARD=ref_m3', f'-DCMAKE_TOOLCHAIN_FILE={self.at("own.cmake")}'), 1, 'is GCC 10.2.*too old')
+
     def test_version_of_python(self):
         for version, pattern in (('3.9.6', r'is Python 3\.9\.6, but Python 3\.12 or later is needed'), ('3.11.9', r'is Python 3\.11\.9, but'),
                                  (None, r'does not run: 3')):

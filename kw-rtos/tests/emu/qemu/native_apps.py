@@ -24,8 +24,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+import ratchet                                                                  # noqa: E402
 import run_qemu                                                                 # noqa: E402
 from kwelf import Elf                                                           # noqa: E402
 
@@ -37,7 +38,8 @@ LIBC = {'memchr', 'strcpy', 'strncpy', 'strchr', 'strnlen', 'strrchr', 'strtol',
 # Limits on the Cortex-M3, GCC 13.3 -Os: the least and the most. In the order of the enum of cost.c: 200 nop; kw_printf() of a
 # number with 5 digits and of a text with 5 letters, above kw_serial_write() and with the line lock; kw_snprintf() of the
 # number; the line lock alone. Then bytes of stack: above
-# kw_serial_write(), and all of a thread that only prints a number (kw/app.h says how many).
+# kw_serial_write(), and all of a thread that only prints a number (kw/app.h says how many: the same for every compiler).
+# Another compiler gets a little more of the rest (ratchet.py).
 INSNS = {'insns[0]': (195, 210), 'insns[1]': (100, 680), 'insns[2]': (100, 480), 'insns[4]': (100, 380), 'insns[6]': (10, 90)}
 STACK = {'stack_print': (100, 240), 'stack_thread': (260, 336)}
 ENDS = 8                                                                        # as in loader.c
@@ -114,7 +116,7 @@ class Names:
         for step in ([*tool, 'stubs', '--cpu', self.a.cpu, '--keys', os.path.join(self.sdk, 'exports.keys'), '--libgcc', libgcc,
                       '-o', out + '.S', target],
                      [self.a.cc, *cpu, '-nostdlib', '-nostartfiles', '-Wl,-q', '-Wl,-e,0', '-Wl,-T' + os.path.join(self.sdk, 'kwmod.ld'),
-                      '-Wl,--no-warn-rwx-segments', '-Wl,--fatal-warnings', target, out + '.S', '-lgcc', '-o', out + '.elf'],
+                      '-Wl,--fatal-warnings', target, out + '.S', '-lgcc', '-o', out + '.elf'],
                      [*tool, 'pack', '--cpu', self.a.cpu, '-o', out + '.kwm', out + '.elf']):
             status, message = call(step)
             if status:
@@ -252,14 +254,15 @@ def loader(a):
 
 
 def cost(a):
-    expect = [f'{n}:{s}{v}' for n, (low, high) in {**INSNS, **STACK}.items() for s, v in (('>', low), ('<', high + 1))]
+    insns = {n: (low, ratchet.limit(high, a.cc)) for n, (low, high) in INSNS.items()}
+    expect = [f'{n}:{s}{v}' for n, (low, high) in {**insns, **STACK}.items() for s, v in (('>', low), ('<', high + 1))]
     wrong, _ = run(a, 'native_cost', shift=0, expect='insns[3]:+,insns[5]:+,' + ','.join(expect))
     for image, limits in (('native_cost', BYTES), ('native_builtin', APP_BYTES)):
         sizes = {}
         for s in Elf(os.path.join(a.images, image, image + '.elf')).symbols:
             sizes[s.name] = max(sizes.get(s.name, 0), s.size)
         for names, most in limits.items():
-            have = sum(sizes.get(n, 0) for n in names.split('+'))
+            have, most = sum(sizes.get(n, 0) for n in names.split('+')), ratchet.limit(most, a.cc)
             print(f'  {names}: {have} bytes')
             if not 0 < have <= most:
                 wrong.append(f'{names}: {have} bytes, the limit is {most}')

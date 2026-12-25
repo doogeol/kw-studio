@@ -147,7 +147,8 @@ int kw_fs_sync(kw_file_t *file);
 
 /* Transfer `size` bytes at the position and move it on. Return the number of bytes, which for kw_fs_read() is less than
  * `size` at the end of the file and 0 behind it, or a negative result; KW_EPERM: the file was opened for the other
- * direction only; KW_EINVAL: more bytes to write than a file can have, 2^31 - 1. */
+ * direction only; KW_EINVAL: more bytes to write than a file can have, 2^31 - 1; or a buffer to read into that is NULL or
+ * meets the running firmware (kw_guard_dest(), kw/guard.h), whether the bytes would come from the device or from a cache. */
 int kw_fs_read(kw_file_t *file, void *buf, uint32_t size);
 int kw_fs_write(kw_file_t *file, const void *buf, uint32_t size);
 

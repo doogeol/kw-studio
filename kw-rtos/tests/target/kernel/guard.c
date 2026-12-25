@@ -1,6 +1,9 @@
 /* Stack guard: a thread recurses until a push meets the guard. It is reported as a stack overflow and removed, five times
- * with five alignments of the stack, and the rest goes on. FRAME_WORDS: words that a call leaves unwritten; 8 or more
- * could jump over the 32 bytes of the guard, which is the known limit of such a guard. Runner: run_guard.py. */
+ * with five alignments of the stack, and the rest goes on. FRAME_WORDS: words that a call leaves unwritten. The compiler adds one
+ * where the stack would not stay aligned to 8 bytes, and with 8 words the known limit of such a guard is reached: the stack
+ * pointer can stand at the lower end of its 32 bytes when the first write meets them. The overflow is still found, but the CPU
+ * has saved its registers below the guard, which is what `saved` counts. With 7 that depends on where the linker puts the
+ * stack; ROOM words below it take the registers. Runner: run_guard.py. */
 #include "test_image.h"
 #include <kw/kw_fault.h>
 
@@ -9,7 +12,8 @@ KW_USED volatile uint32_t faults, overflows, saved, highest, resumed;
 
 static volatile uint32_t base;
 static kw_thread_t tr, tc;
-static uint32_t sr[KW_ARCH_STACK_MIN_WORDS + 68u], sc[KW_ARCH_STACK_MIN_WORDS + 96u];
+#define ROOM 8u
+static uint32_t sr[ROOM + KW_ARCH_STACK_MIN_WORDS + 68u], sc[KW_ARCH_STACK_MIN_WORDS + 96u];
 
 FATAL_ENDS_THE_RUN
 
@@ -45,8 +49,8 @@ static void other(void *arg)
 
     (void)arg;
     for (i = 0; i < 5; i++) {
-        base = (uint32_t)(uintptr_t)(sr + i);
-        (void)kw_thread_create(&tr, "rec", recurse, NULL, sr + i, sizeof(sr) - 32u, 3, KW_AFFINITY_ANY);
+        base = (uint32_t)(uintptr_t)(sr + ROOM + i);
+        (void)kw_thread_create(&tr, "rec", recurse, NULL, sr + ROOM + i, sizeof(sr) - 4u * ROOM - 32u, 3, KW_AFFINITY_ANY);
         if (kw_thread_join(&tr, 200) != KW_OK || faults != i + 1u)
             finish(0xE001);
         (void)kw_thread_sleep(2);

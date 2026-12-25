@@ -23,9 +23,10 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPTS = os.path.join(ROOT, 'scripts')
-sys.path.insert(0, SCRIPTS)
+sys.path[:0] = [SCRIPTS, HERE]
 import kwelf                                                                    # noqa: E402
 import kwmod                                                                    # noqa: E402
+import ratchet                                                                  # noqa: E402
 from kwemu import Machine, devices                                              # noqa: E402
 
 CC = 'arm-none-eabi-gcc'
@@ -35,7 +36,9 @@ SOURCES = os.path.join(HERE, 'modcall')
 PLACES = {'code RAM': 0x10010000, 'data RAM': 0x20004000}
 FILE = 0x20010000                                               # where the units of the file lie during the load
 WANT = {'call1': 108, 'call3': 218, 'call5': 43218, 'three_calls': 324, 'weak_calls': 70021, 'call_other_file': 215}
-LIMIT = 2                                                       # cycles that a call through a literal may cost more than BL
+# Cycles that a call through a literal may cost more than BL: measured with GCC 13.3. Another version may load an argument in
+# another order, which is one cycle; a veneer, the dearer form, costs 4 and more.
+LIMIT = 2 if ratchet.same_compiler(CC) else 3
 bad = []
 
 
@@ -103,7 +106,7 @@ def module(cpu, out, name, keys, *options):
     libgcc = run(CC, *core, '-print-libgcc-file-name').strip()
     said = tool('stubs', '--cpu', cpu, '--keys', keys, '--libgcc', libgcc, '-o', at('.S'), *objects)
     run(CC, *core, '-nostdlib', '-nostartfiles', '-Wl,-q', '-Wl,-e,0', '-Wl,-T' + os.path.join(SCRIPTS, 'kwmod.ld'),
-        '-Wl,--no-warn-rwx-segments', '-Wl,--fatal-warnings', *objects, at('.S'), '-lgcc', '-o', at('.elf'))
+        '-Wl,--fatal-warnings', *objects, at('.S'), '-lgcc', '-o', at('.elf'))
     tool('pack', '--cpu', cpu, '--type', 'app', '--name', name, '--stack', '256', '-o', at('.kwm'), at('.elf'))
     return kwmod.Kwm(at('.kwm')), kwelf.Elf(at('.elf')), said.strip()
 

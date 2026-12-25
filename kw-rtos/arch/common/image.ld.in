@@ -29,6 +29,12 @@ MEMORY
 REGION_ALIAS("SHARED", DATA)
 #endif
 ENTRY(kw_reset)
+#ifdef __arm__
+/* The unwind tables of libgcc.a, discarded below, name these. As numbers they keep the C++ unwinder out of the image: the signed
+ * 64-bit division of GCC 10 for a Cortex-M0 has such tables. */
+__aeabi_unwind_cpp_pr0 = 0;
+__aeabi_unwind_cpp_pr1 = 0;
+#endif
 SECTIONS
 {
     .text :

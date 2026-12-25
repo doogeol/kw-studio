@@ -125,8 +125,8 @@ def main():
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
     p.add_argument('--disturbed', type=int, help='reads that go wrong in a row; default: one more than the repeats of a chunk')
     p.add_argument('--handler', type=int, default=176)      # of the 184 bytes that a priority level has
-    p.add_argument('--attach', type=int, default=900)       # the figures of include/kw/emmc.h and of doc/drivers/mmc.md
-    p.add_argument('--transfer', type=int, default=450)
+    p.add_argument('--attach', type=int, default=930)       # the figures of include/kw/emmc.h and of doc/drivers/mmc.md
+    p.add_argument('--transfer', type=int, default=480)
     p.add_argument('--recovery', type=int, default=640)
     a = p.parse_args()
     image, library = Image(a.firmware), models(a.out)

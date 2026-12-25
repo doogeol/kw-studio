@@ -338,7 +338,8 @@ KW_EXPORT(fs, kw_fs_size);
 int kw_fs_read(kw_file_t *f, void *buf, uint32_t size)
 {
     kw_fs_t *fs = f->fs;
-    int r = lock_open(fs, &f->open);
+    /* Here, because a small piece comes from the cache of littlefs: no driver would see where it goes. */
+    int r = size == 0u || KW_GUARD_CHECK(MEM_M1, kw_guard_dest(buf, size)) ? lock_open(fs, &f->open) : KW_EINVAL;
 
     if (r)
         return r;

@@ -36,7 +36,8 @@ extern "C" {
 
 /* Which check has tripped. The numbers stay: they may be read from a record of an older image. */
 #define KW_GUARD_SITE_NONE      0u
-#define KW_GUARD_SITE_SEAL      1u  /* a sealed limit is broken; start, count: the request. Reads are refused, too */
+#define KW_GUARD_SITE_SEAL      1u  /* a sealed limit, or the kind of addresses of an eMMC, is broken; start, count: the request.
+                                     * Reads are refused, too */
 #define KW_GUARD_SITE_NOR       2u  /* drivers/flash/spi_nor.c; bytes */
 #define KW_GUARD_SITE_SPINOR    3u  /* drivers/flash/spinor_cb.c; bytes */
 #define KW_GUARD_SITE_EMMC      4u  /* subsys/emmc; blocks */
@@ -92,7 +93,9 @@ static inline int kw_guard_latched(void) { return 0; }
 
 /* ---- areas that are closed for writing --------------------------------------------------------------------------------------
  *
- * Closed from the start, on every medium and whichever call wants to write, erase, trim or discard:
+ * Closed from the start, on every medium and whichever call of its driver, of the partitions or above them wants to write, erase,
+ * trim or discard. Not guarded is the bus below the driver: kw_spi_mem() and kw_spi_transfer() on the chip select of a flash send
+ * what they are told (kw/drivers/spi.h).
  *
  *   KW_GUARD_ID_<LABEL>         a boot slot (partition with kw,index 1 to 4), a partition with kw,guarded, and one with read-only,
  *                               which cannot be opened
@@ -152,6 +155,7 @@ enum kw_guard_layer {
     KW_GUARD_NOR_SEC,                                                   /* spi_nor.c: a security register that nobody has opened */
     KW_GUARD_EMMC_L1, KW_GUARD_EMMC_READ2,                              /* subsys/emmc: SEC_COUNT against CSD, EXT_CSD read twice */
     KW_GUARD_EMMC_BUF, KW_GUARD_EMMC_L2, KW_GUARD_EMMC_L4,              /* buffer, entry, issue */
+    KW_GUARD_EMMC_MODE,                                                 /* sector or byte addresses, stored twice */
     KW_GUARD_EMMC_CARD,                                                 /* the device refuses an address that both have accepted */
     KW_GUARD_MEM_M1,                                                    /* kw_guard_dest() at the entry of a storage read */
     KW_GUARD_DMA_M2,                                                    /* kw_dma_map(), here that of arch/sim */

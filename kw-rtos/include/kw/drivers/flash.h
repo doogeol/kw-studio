@@ -11,7 +11,8 @@
  *   KW_ENODEV    the device is not ready
  *   KW_ENOTSUP   this chip, this controller or this build of the driver cannot do it
  *   KW_EGUARD    the last check in front of the chip has stopped a command, or has done so before for any storage of the
- *                system: then nothing is written until the next reset (kw/guard.h). No mistake of the caller
+ *                system: then nothing is written until the next reset (kw/guard.h), neither to the array nor to what a status
+ *                register keeps without power; a volatile protection can still be changed. No mistake of the caller
  *   KW_ETIMEOUT  the chip stayed busy longer than its data sheet allows. The next call asks the chip first and gives the same
  *                result, without touching the data, as long as it is still busy
  *   other        an error of the bus controller, unchanged */
@@ -168,7 +169,9 @@ KW_THIN int kw_flash_write(const struct kw_device *dev, uint32_t off, const void
  * command that runs, and comes before the next one; he gives up with KW_ETIMEOUT after ten times the longest time of the chip.
  * A thread that is killed while it sleeps between two looks at the chip leaves nothing locked. One that is killed at another
  * moment takes the lock of the bus with it, as with every mutex (kw_thread_abort()): stop such a thread, do not kill it.
- * Before the scheduler starts the bus is held. Results as kw_flash_write(). */
+ * Before the scheduler starts the bus is held. Results as kw_flash_write().
+ * Both calls ask for the permission again whenever the bus was free: KW_EPERM, KW_EINVAL or KW_EGUARD in the middle of a long range
+ * means that the area was closed, another chip was found by a resume or a guard has tripped meanwhile. What was done stays done. */
 KW_THIN int kw_flash_erase(const struct kw_device *dev, uint32_t off, uint32_t len);
 
 /* ---- write protection ----------------------------------------------------------------------------- */
@@ -199,7 +202,7 @@ KW_THIN int kw_flash_protection(const struct kw_device *dev, struct kw_flash_pro
  *   now        receives the value at the end
  * KW_OK; KW_EINVAL: no such number, value bits outside the mask, now NULL; KW_EPERM: the mask holds a bit that only the other
  * calls may change or on which the commands of the driver depend (lock bits, quad enable, scheme, dummy clocks, page size,
- * reserved bits); KW_ENOTSUP: no such register or no volatile form; KW_EPROT: locked; KW_EIO: the read-back differs, or a bit
+ * reserved bits), or any change with KW_FLASH_CAP_SIZE_DOUBT; KW_ENOTSUP: no such register or no volatile form; KW_EPROT: locked; KW_EIO: the read-back differs, or a bit
  * that can be set once only reads other than the driver remembers. */
 KW_THIN int kw_flash_sreg(const struct kw_device *dev, uint32_t reg, uint32_t mask_val, uint8_t *now);
 /* Sets a lock that a program cannot take back: the only way to one. what: KW_FLASH_SEAL_*, key: KW_FLASH_SEAL_KEY(what).
@@ -240,12 +243,15 @@ KW_THIN int kw_flash_sec_erase(const struct kw_device *dev, uint32_t off, uint32
  * KW_ENOTSUP: the chip has none (Macronix). */
 KW_THIN int kw_flash_uid(const struct kw_device *dev, uint8_t *buf, uint32_t len);
 /* Sends one command of this chip that the class does not know, between two complete operations of others. KW_OK; KW_EINVAL: c
- * NULL, data NULL with len != 0, address or address + len beyond the end of the chip, or a program or erase command with another
- * number of address bytes than the chip takes; KW_EPERM: the board does not list the
+ * NULL, data NULL with len != 0, address or address + len beyond the end of the chip, a program or erase command with another
+ * number of address bytes than the chip takes or with its address on other lines, or an address on two or four lines in a command that the
+ * driver does not know and that may change something; KW_EPERM: the board does not list the
  * opcode in kw,user-opcodes, it is one that the driver never passes on (it would change a mode, a lock, the protection or a
- * security register, erase the whole chip, or be a write enable), KW_FLASH_CMD_WREN on a read-only device, or a command that
- * may change the array (it has an address and KW_FLASH_CMD_WREN, data to the chip or no data) and whose 64 KiB block holds a part of an
- * area that is closed for writing (kw/guard.h). */
+ * security register, erase the whole chip, or be a write enable), a program or erase command or KW_FLASH_CMD_WREN on a read-only
+ * device, or a command that may change the array and whose 64 KiB block holds a part of an area that is closed for writing
+ * (kw/guard.h); KW_EGUARD: a command that may change something, behind a trip. "May change something": a program or erase command,
+ * KW_FLASH_CMD_WREN, data to the chip, or no data. An opcode that the driver does not know is judged by `addr` alone: list none
+ * that takes its address in another form. */
 KW_THIN int kw_flash_cmd(const struct kw_device *dev, const struct kw_flash_cmd *c);
 
 #ifndef KW_MODULE_BUILD

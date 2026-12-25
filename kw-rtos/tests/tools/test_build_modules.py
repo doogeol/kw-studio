@@ -154,6 +154,12 @@ kw_add_module(headers     SDK sdk SOURCES headers.c INCLUDES "my headers" KIND a
         self.expect(self.build(out), 0)
         for name in ('hello_drv', 'counter_app'):
             self.assertEqual(self.bytes_of(out, name + '.kwm'), self.bytes_of('old', name + '.kwm'))
+        gcc = os.path.join(top, 'gcc-10.2')                     # a compiler that says it is too old
+        self.put(gcc, '#!/bin/sh\nexec arm-none-eabi-gcc -U__GNUC__ -D__GNUC__=10 -U__GNUC_MINOR__ -D__GNUC_MINOR__=2 "$@"\n')
+        os.chmod(gcc, 0o755)
+        self.put(os.path.join(top, 'old.cmake'), ARM.replace('COMPILER arm-none-eabi-gcc)', f'COMPILER "{gcc}")'))
+        self.expect(run(['cmake', '-S', top, '-B', out + '-old', '-G', self.generator, '--toolchain', os.path.join(top, 'old.cmake')]), 1,
+                    r'is GCC 10\.2\.\d+, which is too old: a module needs arm-none-eabi-gcc 10\.3 or later')
         self.expect(run([sys.executable, '-B', os.path.join(top, 'sdk/kwmod.py'), 'info', '--keys', os.path.join(top, 'sdk/exports.keys'),
                          os.path.join(out, 'headers.kwm')]), 0, 'headers: program, version 7.* prio 5 .* kw_fs_root')
         depends = [os.path.join(folder, f) for folder, _, files in os.walk(out) for f in files if f.endswith(('.d', '.make', '.ninja'))]

@@ -234,8 +234,10 @@ class Lint(ToolTest):
                 self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', 'd.o', nm=nm)), 0)
             self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', nm=nm)), 1, 'undefined weak symbol absent in .*w x.o')
             self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', 'static.o', nm=nm)), 1, 'undefined weak symbol absent')
-        # plain nm sees only a marker in an LTO object
-        self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', nm=os.path.join(os.path.dirname(GCC), 'arm-none-eabi-nm'))), 2, 'give the gcc-nm')
+        # Plain nm sees only a marker in an LTO object, unless the installation has given it the plugin of GCC (xPack 10.3).
+        plain = os.path.join(os.path.dirname(GCC), 'arm-none-eabi-nm')
+        blind = '__gnu_lto_slim' in subprocess.run([plain, self.path('w x.o')], capture_output=True, text=True).stdout
+        self.expect(self.lint(code([0xBF00]), *self.objects('w x.o', nm=plain)), *((2, 'give the gcc-nm') if blind else (1, 'symbol absent')))
 
     def test_functions_that_only_call(self):
         allow = self.write('allow.txt', '# names\n\nlayer    # the reason\n')

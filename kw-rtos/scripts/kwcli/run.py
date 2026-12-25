@@ -196,6 +196,6 @@ class Context:
 
 
 def version(text):
-    """(major, minor) of the first line of a --version output, or None."""
-    m = re.search(r'(\d+)\.(\d+)', text.split('\n', 1)[0])
+    """(major, minor) of the first line of a --version output, or None. What a packager wrote in brackets does not count."""
+    m = re.search(r'(\d+)\.(\d+)', re.sub(r'\((?:[^()]|\([^()]*\))*\)', '', text.split('\n', 1)[0]))
     return (int(m.group(1)), int(m.group(2))) if m else None

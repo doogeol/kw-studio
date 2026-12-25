@@ -25,6 +25,8 @@ static int send(const struct kw_device *bus, const struct kw_spi_config *cfg, co
     (void)bus; (void)cfg;
     sent = *op;
     commands++;
+    if ((op->flags & (KW_SPI_MEM_OUT | KW_SPI_MEM_CHECK)) == 0u && op->len <= 4u)
+        memset(op->data, 0, op->len);           /* a register of the chip: the driver looks at what it has read */
     return KW_OK;
 }
 static int grant(const struct kw_device *bus) { (void)bus; return KW_OK; }

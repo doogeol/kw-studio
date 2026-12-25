@@ -25,7 +25,7 @@ static int emmc_erase_piece(const struct kw_device *dev, uint32_t area, uint32_t
         return r;
     r = emmc_erase_cmd(dev, EMMC_ERASE_FIRST, from);
     if (r == KW_OK)
-        r = emmc_erase_cmd(dev, EMMC_ERASE_LAST, from + (n - 1u) * (c->flags & KW_EMMC_F_SECTOR ? 1u : KW_MMC_BLOCK));
+        r = emmc_erase_cmd(dev, EMMC_ERASE_LAST, from + ((n - 1u) << c->shift));
     if (r == KW_OK)
         r = emmc_erase_cmd(dev, EMMC_ERASE, mode);
     if (r == KW_OK)
@@ -55,6 +55,8 @@ int kw_emmc_erase(const struct kw_device *dev, uint32_t area, uint32_t block, ui
             r = emmc_erase_piece(dev, area, block, block + n - 1u, mode);
             block += n;
             count -= n;
+            if (r == KW_OK && count != 0u)
+                r = kw_emmc_may(dev, area, block, count, EMMC_OP_ERASE);
         } while (r == KW_OK && count != 0u);
         if (r != KW_OK)                 /* not repeated: the caller has lost nothing, the blocks hold no data for him */
             kw_emmc_settle(dev);

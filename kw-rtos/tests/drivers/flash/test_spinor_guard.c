@@ -172,6 +172,7 @@ static void test_capacity(void)
     CHECK(fresh("old-256K", 0x41000u) == KW_EINVAL && fresh("old-256K", 0x3F000u) == KW_OK && chip.size == 0x3F000u);
     CHECK(fresh("big-32M", 0) == KW_EINVAL);        /* beyond three address bytes: only as much as they reach */
     CHECK(fresh("big-32M", 0x1000000u) == KW_OK && chip.dev.block_count == 4096u);
+    CHECK(fresh("big-32M", 0x1001000u) == KW_EINVAL && fresh("big-32M", 0x2000000u) == KW_EINVAL);
 }
 
 /* The last check alone, with addresses that the entry never makes. */

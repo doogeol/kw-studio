@@ -98,7 +98,8 @@ static void fa(void *arg)
         (void)kw_arch_irq_enable(TEST_LINE, 1);
         spin(1000u);
         kw_arch_irq_disable(TEST_LINE);
-        spin(1000u);                            /* the interrupt core has had time to serve the request */
+        spin(5000u);                            /* The interrupt core has had time to serve the request. Not less: its handlers
+                                                 * of the line take nearly all of its time and keep the request waiting. */
         n = line_runs();
         spin(1000u);
         if (line_runs() != n)

@@ -192,6 +192,24 @@ class Exports(Case):
         self.assertEqual(have['v'][1], 'v=0;data;var int32;')
         self.assertEqual(have['v'][0], f'{id_of("v", "v=0;data;var int32;"):08x}')
 
+    def test_names_of_structures(self):
+        """One text from every version of GCC: the dump of GCC 10 has the members where later ones have the name."""
+        header = '''
+struct s { int a; };
+struct twin { int a; };
+typedef struct s s_t, *ps_t;
+typedef const s_t s2_t;
+typedef struct { int a; } bare_t;
+typedef struct self self;
+struct self { self *next; };
+struct in { s2_t m; ps_t p; bare_t b; };
+const struct twin *f(void);
+s2_t *g(const struct in *i, const self *x);
+'''
+        have = self.exports(header, 'include h.h\nf\ng\n')
+        self.assertEqual(have['f'][1], 'v=0;func;func()*twin{a int32;}#4;')
+        self.assertEqual(have['g'][1], 'v=0;func;func(*in{m s{a int32;}#4;p *s;b bare_t{a int32;}#4;}#12,*self{next *self;}#4)*s{a int32;}#4;')
+
     def test_dump_that_ends_early(self):
         text = '*struct { a [3+1]int32; f *func(*byte, uint8) int32; n *_node; }'
         dump = kwmod.Dump('type _node struct { x int32; }\n')
@@ -400,7 +418,7 @@ class ModuleCase(Case):
         self.stubs = self.kwmod('stubs', '--cpu', kind or cpu, '--keys', keys or self.keys(kind or cpu), '--libgcc', libgcc,
                                 '-o', self.path('s.S'), *objects)
         self.cc(*FLAGS[cpu], '-nostdlib', '-nostartfiles', '-Wl,-q', '-Wl,-e,0', f'-Wl,-T{ROOT}/scripts/kwmod.ld',
-                '-Wl,--no-warn-rwx-segments', '-Wl,--fatal-warnings', *objects, self.path('s.S'), '-lgcc', '-o', self.path('m.elf'),
+                '-Wl,--fatal-warnings', *objects, self.path('s.S'), '-lgcc', '-o', self.path('m.elf'),
                 status=status, text=text)
 
     def pack(self, cpu, *args, status=0, text=''):

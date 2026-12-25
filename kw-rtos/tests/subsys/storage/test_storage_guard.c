@@ -284,10 +284,11 @@ static void test_file_system(void)
  * but in four bytes the chip reads it as 0x001400, the first boot slot. */
 static void test_hidden_address(void)
 {
-    static uint8_t where[4] = { 0x02, 0x00, 0x00, 0x00 };
+    static uint8_t where[4] = { 0x02, 0x00, 0x00, 0x00 }, low[9 + 16];
     static const uint8_t op[] = { 0x20, 0x02 };
+    static const uint32_t slot[] = { 0x020000, 0x000040 };
     struct kw_flash_cmd c;
-    uint32_t i, n;
+    uint32_t i, k, n;
 
     for (i = 0; i < 2u; i++)
         for (n = 0; n <= 5u; n++) {
@@ -298,6 +299,22 @@ static void test_hidden_address(void)
             flash.seen = hw.cycles;
             CHECK(kw_flash_cmd(NOR, &c) == KW_EINVAL && kw_sweep_refused(&flash, "hidden", op[i], n, 0, 1));
         }
+    /* An address on four or two lines of which the chip reads one: the data say the rest of it, here a closed slot. */
+    for (i = 0; i < 3u; i++) {
+        const uint32_t four = i < 2u;
+
+        memset(low, 0, sizeof low);
+        for (k = 0; four && k < 9u; k++)
+            low[k] = (uint8_t)(0xEEu | (slot[i] >> (17u - 2u * k) & 1u) << 4 | (slot[i] >> (16u - 2u * k) & 1u));
+        c = (struct kw_flash_cmd){ .opcode = op[i & 1u], .addr_len = 3, .addr = four ? 0x2E0000 : 0x2A0000, .data = low,
+                                   .len = i == 0u ? 9u : i == 1u ? sizeof low : 3u,
+                                   .flags = KW_FLASH_CMD_WREN | KW_SPI_MEM_OUT |
+                                            (four ? KW_SPI_MEM_ADDR_4 | KW_SPI_MEM_DATA_4 : KW_SPI_MEM_ADDR_2 | KW_SPI_MEM_DATA_2) };
+        if (i == 2u)
+            c.opcode = 0x20;
+        flash.seen = hw.cycles;
+        CHECK(kw_flash_cmd(NOR, &c) == KW_EINVAL && kw_sweep_refused(&flash, "lines", c.opcode, i, 0, 1));
+    }
 }
 
 int main(void)

@@ -6,6 +6,8 @@ MEMORY
     DATA (rw)  : ORIGIN = 0x20000000, LENGTH = 48K
 }
 ENTRY(emu_boot)
+__aeabi_unwind_cpp_pr0 = 0;                /* as in arch/common/image.ld.in: no unwinder for the tables of libgcc.a */
+__aeabi_unwind_cpp_pr1 = 0;
 SECTIONS
 {
     .text : { KEEP(*(.pad)) KEEP(*(.text.keep)) *(.text*) *(.rodata*) . = ALIGN(4); } > CODE

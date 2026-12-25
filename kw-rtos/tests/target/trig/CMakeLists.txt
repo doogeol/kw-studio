@@ -56,7 +56,7 @@ set(expect failed_at:0,order_frames:100,sem_runs:100,nested:90,drops:90,lates:30
 if(KW_BOARD MATCHES "^emu_m3")              # with a cycle counter
   string(APPEND expect ,tick_frames:200,ticks_held:+)
 endif()
-set(gaps 2500 4000 7000)                    # steps of all cores of the chip; at 1500 hardly a function starts in time
+set(gaps 3000 4000 7000)                    # steps of all cores of the chip; below, two slow cores rarely start one entry of a frame in time
 if(KW_BOARD MATCHES "_s$")                  # a chip with one core
   set(gaps 1200 1800 2500)
 endif()

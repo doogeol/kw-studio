@@ -4,7 +4,7 @@ kw_add_host_test(fs SOURCES test_fs.c ${KW_ROOT}/tests/models/spi_nor_model.c)
 include(${KW_ROOT}/tests/harness/guard_controls.inc)
 set(guard VARIANTS c01 SOURCES test_fs_guard.c COMPONENTS kernel work arch arch_kernel arch_common soc fs littlefs WITHOUT KW_CFG_SHELL)
 kw_add_host_test(fs_guard ${guard})
-kw_guard_controls(fs_guard LAYERS FS_L3 PATH FS_L3 RAMDISK_L2 RAMDISK_L4 TEST ${guard})
+kw_guard_controls(fs_guard LAYERS FS_L3 ALONE MEM_M1 PATH FS_L3 RAMDISK_L2 RAMDISK_L4 TEST ${guard})
 
 # The comparison of kw_fs.c with the size in the superblock stands behind the one of littlefs, so it is tested with a littlefs
 # that believes every superblock.

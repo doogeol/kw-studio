@@ -5,6 +5,8 @@ MEMORY
     RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 0x40000
 }
 ENTRY(reset_handler)
+__aeabi_unwind_cpp_pr0 = 0;                /* as in arch/common/image.ld.in: no unwinder for the tables of libgcc.a */
+__aeabi_unwind_cpp_pr1 = 0;
 SECTIONS
 {
     .text : { KEEP(*(.vectors)) *(.text*) *(.rodata*) . = ALIGN(4); } > ROM

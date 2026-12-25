@@ -104,7 +104,7 @@ CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, �
 
 ## 빌드
 
-CMake 3.21 이상, Python 3.12 이상, 호스트 C 컴파일러가 필요하다. 보드용 이미지에는 `arm-none-eabi-gcc`가 더 필요하다. Python 패키지는 필요 없다. 결과물은 모두 `build/` 아래에 생긴다. 자세한 설명은 [doc/BUILD.md](doc/BUILD.md)에 있다.
+CMake 3.21 이상, Python 3.12 이상, 호스트 C 컴파일러가 필요하다. 보드용 이미지에는 `arm-none-eabi-gcc` 10.3 이상이 더 필요하다. 10.3부터 15.3까지 돌려 보았다. Python 패키지는 필요 없다. 결과물은 모두 `build/` 아래에 생긴다. 자세한 설명은 [doc/BUILD.md](doc/BUILD.md)에 있다.
 
 ```sh
 export CMAKE_BUILD_PARALLEL_LEVEL=2
@@ -147,7 +147,7 @@ cmake --build build/ref_m3-make --target size-report
 - **`arm`, `modules`, `boards`**: 호스트 트리에서 부르지만 결과는 `build/<보드>-make`에 생긴다. 직접 만든 보드 트리와 같은 곳이다. `arm`과 `modules`의 보드는 `KW_CROSS_BOARD`로 바꾼다 (기본 `ref_m3`).
 - **설정**: 옵션은 `-DKW_CFG_이름=값`으로 준다. 이미지 하나에만 줄 때는 `-D<이미지>_KW_CFG_이름=값`이다. 이름이나 값이 틀리면 오류로 멈춘다. `CMAKE_C_FLAGS`로 옵션을 주면 거부한다. 모든 옵션은 [doc/OPTIONS.md](doc/OPTIONS.md)에 있다.
 - **컴파일러 플래그**: 셸의 `CFLAGS`, `LDFLAGS`, `CMAKE_TOOLCHAIN_FILE`은 무시한다. 더할 플래그는 `-DCMAKE_C_FLAGS=...`로 준다.
-- **ARM 툴체인**: `PATH`에서 찾는다. 없으면 트리를 처음 만들 때 `-DKW_CROSS_COMPILE=/path/to/bin/arm-none-eabi-`를 준다.
+- **ARM 툴체인**: `PATH`에서 찾는다. 없으면 트리를 처음 만들 때 `-DKW_CROSS_COMPILE=/path/to/bin/arm-none-eabi-`를 준다. 10.3보다 오래되면 구성이 멈춘다. 여러 버전을 함께 돌려 보는 명령은 `kw matrix`다 ([doc/BUILD.md](doc/BUILD.md)의 "컴파일러 버전").
 - **검사**: 보드용 이미지는 링크한 뒤 크기 한도, CPU에 없는 명령어, 링커가 버린 섹션을 검사한다. 하나라도 걸리면 빌드가 실패하고 `.bin`과 `.img`를 만들지 않는다.
 - **부팅용 파일**: 저장 장치에 쓸 파일은 `<이미지>.img`다. 버전은 `-DKW_CFG_BOOT_VERSION=<번호>`로 준다. 자세한 것은 [doc/BUILD.md](doc/BUILD.md)의 "부팅용 이미지 파일"에 있다.
 - **크기**: 보드마다 잰 값은 [doc/SIZES.md](doc/SIZES.md)에 있다.
@@ -187,6 +187,7 @@ int main(void) {
     /* 스레드, 액터 생성 */
     kw_arch_start_secondaries(); /* 대답하지 않는 코어는 빼고 간다. 받은 값: 시작한 코어의 비트 */
     kw_kernel_start();           /* 돌아오지 않음 */
+    return 0;
 }
 ```
 

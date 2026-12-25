@@ -192,7 +192,7 @@ static void check_calls(void)
         if (kw_sem_take(&j.done, KW_FOREVER) != KW_OK)
             finish(0xE008);
         for (c = 0; c < sizeof(j) / 4u; c++)
-            ((volatile uint32_t *)&j)[c] = 0xDEADBEEFu;
+            ((volatile word_t *)(void *)&j)[c] = 0xDEADBEEFu;
     }
     if (hits != 20u || kw_workq_flush(&wq, KW_FOREVER) != KW_OK)
         finish(0xE009);

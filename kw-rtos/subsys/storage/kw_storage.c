@@ -226,14 +226,15 @@ int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g
 }
 
 /* ---- a partition as a block device: offsets and sizes are multiples of read_size, which is one unit ---- */
-/* Where a piece begins in the partition, and how long it is, in units: the units of the piece lie inside the units of its block, and
- * no byte was lost in the divisions. */
+/* Where a piece begins in the partition, and how long it is, in units: the units of the piece lie inside the units of its block, no
+ * byte was lost in the divisions, and the two sizes of a block, in units and in bytes, are still the same one: with another number of
+ * units it would be another block of the partition. */
 static int pb_issue(const struct kw_part_blockdev *pb, uint32_t block, uint32_t off, uint32_t size, uint32_t *unit, uint32_t *count)
 {
-    uint32_t bytes = pb->bd.read_size, first = off / bytes, n = size / bytes;
+    uint32_t bytes = pb->bd.read_size, first = off / bytes, n = size / bytes, whole;
 
-    if (!KW_GUARD_CHECK(PB_L4, kw_span_mul(block, pb->block_units, unit) && kw_span_ok(first, n, pb->block_units) &&
-                               first * bytes == off && n * bytes == size))
+    if (!KW_GUARD_CHECK(PB_L4, kw_span_mul(pb->block_units, bytes, &whole) && whole == pb->bd.block_size && kw_span_mul(block, pb->block_units, unit) &&
+                               kw_span_ok(first, n, pb->block_units) && first * bytes == off && n * bytes == size))
         return kw_guard_trip(KW_GUARD_SITE_PART, block, n);
     *unit += first;
     *count = n;

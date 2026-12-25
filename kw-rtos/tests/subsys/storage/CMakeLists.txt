@@ -73,10 +73,11 @@ set(policy VARIANTS c01 SOURCES test_storage_guard.c ${nor} ${KW_TEST_STUB_KERNE
 kw_add_host_test(storage_policy ${policy})
 kw_add_host_test(storage_policy_small ${policy} KW_CFG_STORAGE_GUARD=1)
 kw_guard_controls(storage_policy ALONE POLICY TEST ${policy})
-# kw_flash_cmd() with the address of an erase as data, or behind a byte too many: the check of the area would look elsewhere.
+# kw_flash_cmd() with the address of an erase as data, behind a byte too many or on other lines: the check of the area would look
+# elsewhere. Without the entry check of the form the last check of the driver has to stop it.
 include(${KW_ROOT}/tests/drivers/dma/dma.inc)        # kw_dma_control()
-kw_dma_control(storage_policy_hidden_control ${KW_ROOT}/drivers/flash/spi_nor.c "nor_change[i][1] != c.addr_len" "nor_change[i][1] == 0xFFu"
-               ${policy} DEFINES KW_SWEEP_MUTANT=2)
+kw_dma_control(storage_policy_hidden_control ${KW_ROOT}/drivers/flash/spi_nor.c "(row == NULL || c.addr_len == row[1]) && (c.flags & NOR_LINES) == (row != NULL ? row[2] : 0u)" "cmd != 0u"
+               ${policy} DEFINES KW_SWEEP_MUTANT=1)
 foreach(area storage_policy storage_policy_small storage_policy_no_policy_control storage_policy_hidden_control)
   target_include_directories(t_${area}_c01 PRIVATE ${spi} ${KW_ROOT}/drivers)
 endforeach()

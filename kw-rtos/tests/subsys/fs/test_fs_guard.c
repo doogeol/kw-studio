@@ -190,6 +190,34 @@ static void test_file_pointer(void)
         CHECK(kw_fs_read_file(&fs, "/keep", got, 4) == 4 && memcmp(got, "kept", 4) == 0);
     }
     CHECK(kw_fs_unmount(&fs) == KW_OK && kw_fs_bad_requests(&fs) == 0u);
+}
+
+/* A read whose destination is the running firmware. A small piece comes from the cache of littlefs: no driver would see it. */
+static void test_dest(void)
+{
+    static const uint32_t sizes[] = { 1, 16, 64, 256, 1024 };
+    kw_file_t f;
+    uint32_t i, k;
+
+    memset(buf, 0x11, 2000);
+    CHECK(kw_fs_mount(&fs, &dev, 0) == KW_OK && kw_fs_write_file(&fs, "/a", buf, 2000) == KW_OK && kw_fs_write_file(&fs, "/s", buf, 40) == KW_OK);
+    memset(buf, 0x5A, 4096);
+    kw_guard_code[0] = (uintptr_t)buf + 1024u;
+    kw_guard_code[1] = (uintptr_t)buf + 2048u;
+    CHECK(kw_fs_open(&fs, &f, "/a", KW_FS_O_RDONLY) == KW_OK);
+    for (i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+        CHECK(kw_fs_read(&f, buf + 1024, sizes[i]) == KW_EINVAL && kw_fs_read(&f, buf + 1025u - sizes[i], sizes[i]) == KW_EINVAL);
+    if (((KW_GUARD_MUT) & KW_GUARD_BIT(MEM_M1)) == 0u)      /* else nobody stops it */
+        CHECK(kw_fs_read(&f, NULL, 4) == KW_EINVAL);
+    CHECK(kw_fs_read_file(&fs, "/s", buf + 2047, 40) == KW_EINVAL);
+    CHECK(kw_fs_read(&f, buf + 1024, 0) == 0 && kw_fs_read(&f, buf + 1008, 16) == 16 && kw_fs_read(&f, buf + 2048, 16) == 16);
+    CHECK(buf[1008] == 0x11 && buf[2063] == 0x11 && kw_fs_close(&f) == KW_OK);
+    for (i = 1024, k = 0; i < 2048u; i++)
+        k += buf[i] != 0x5Au;
+    CHECK(k == 0u);
+    kw_sweep_harm += k != 0u;
+    kw_guard_code[0] = kw_guard_code[1] = 0;
+    CHECK(kw_fs_unmount(&fs) == KW_OK);
     kw_sweep_verdict();
 }
 
@@ -198,4 +226,5 @@ KW_TESTS_BEGIN
     KW_TEST(test_geometry)
     KW_TEST(test_superblock)
     KW_TEST(test_file_pointer)
+    KW_TEST(test_dest)
 KW_TESTS_END

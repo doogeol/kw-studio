@@ -5,10 +5,14 @@ The slots of a board are compared with the boot contract by the compiler: each c
 generator writes it, with one thing wrong. The machine code needs arm-none-eabi-gcc; without one its cases are skipped."""
 import os
 import subprocess
+import sys
 import unittest
 
 from test_driver_headers import Compile, cores
 from tooltest import ROOT
+
+sys.path.append(os.path.join(ROOT, 'tests', 'emu'))
+import ratchet                                                                  # noqa: E402
 
 UPDATER = 'subsys/boot/kw_update.c'
 # Contract section 3: unit, then START, COUNT and HWPART of slot 1 to 4.
@@ -18,7 +22,7 @@ USER = 512, [(2048, 128, 0), (2176, 128, 0), (2304, 896, 0), (3200, 896, 0)]
 MEDIA = {'nor': NOR, 'boot areas': BOOT, 'user area': USER}
 CHIP = ('-DKW_DT_CODE_RAM_BASE=0x10000000u', '-DKW_DT_CODE_RAM_SIZE=0x20000u', '-DKW_DT_LOADER_RAM_SIZE=0x4000u')
 IDENTITY = ('-DKW_BOOT_CHIP_ID=0x4B01', '-DKW_BOOT_BOARD_ID=0x0001', '-DKW_BOOT_CPU_ACCEPT=0xAu')
-MOST = {'cortex-m0': 4500, 'cortex-m3': 4500}           # bytes of code, on any medium
+MOST = {'cortex-m0': 4500, 'cortex-m3': 4500}           # bytes of code with GCC 13.3, on any medium
 
 
 class Updater(Compile):
@@ -75,7 +79,7 @@ extern const uint8_t kw_storage_class[1];''', '']))
                     code, data, bss = map(int, text.splitlines()[1].split()[:3])
                     if os.environ.get('KW_SHOW_SIZES'):
                         print(f'{kind} {name}: code {code}, data {data}, bss {bss}')
-                    self.assertLessEqual(code, most)
+                    self.assertLessEqual(code, ratchet.limit(most))
                     self.assertLessEqual(data + bss, 564)
 
     def test_layout(self):

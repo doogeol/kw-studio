@@ -266,6 +266,7 @@ static int emmc_identify(const struct kw_device *dev, struct emmc_id *id)
     if (c->state == KW_EMMC_ST_NONE) {
         memcpy(c->cid, reg, sizeof c->cid);
         c->flags = (uint8_t)sector;
+        c->shift = sector != 0u ? 0u : EMMC_BLOCK_SHIFT;
     } else if (memcmp(c->cid, reg, sizeof c->cid) != 0 || (c->flags & KW_EMMC_F_SECTOR) != sector) {
         return KW_EIO;                                  /* another device: what is known of the size would be wrong */
     }
@@ -654,10 +655,12 @@ int kw_emmc_guard(const struct kw_device *dev, uint32_t area, uint32_t block, ui
     const struct kw_emmc_card *c = emmc_card(dev);
     const struct kw_seal *top = area == KW_EMMC_AREA_USER ? &c->top_user : &c->top_boot;
     uint32_t site = KW_GUARD_SITE_SEAL;
+    /* Sector or byte addresses, stored twice: by a wrong answer every request would go to another place of the device. */
+    int mode = c->shift == (c->flags & KW_EMMC_F_SECTOR ? 0u : EMMC_BLOCK_SHIFT);
 
-    if (KW_GUARD_CHECK(SEAL, kw_seal_ok(top))) {
+    if (KW_GUARD_CHECK(SEAL, kw_seal_ok(top)) && KW_GUARD_CHECK(EMMC_MODE, mode)) {
         if (KW_GUARD_CHECK(EMMC_L4, area <= KW_EMMC_AREA_BOOT2 && count != 0u && kw_span_ok(block, count, top->v) &&
-                                    ((c->flags & KW_EMMC_F_SECTOR) || kw_span_ok(block, count, EMMC_BYTE_BLOCKS))))
+                                    (c->shift == 0u || kw_span_ok(block, count, EMMC_BYTE_BLOCKS))))
             return KW_OK;
         site = KW_GUARD_SITE_EMMC;
     }
@@ -674,7 +677,7 @@ int kw_emmc_issue(const struct kw_device *dev, uint32_t area, uint32_t block, ui
         return kw_guard_trip(KW_GUARD_SITE_EMMC, block, count);
     r = kw_emmc_guard(dev, area, block, count);
     if (r == KW_OK)
-        *arg = c->flags & KW_EMMC_F_SECTOR ? block : block * KW_MMC_BLOCK;      /* below EMMC_BYTE_BLOCKS: it fits */
+        *arg = block << c->shift;                       /* below EMMC_BYTE_BLOCKS: it fits */
     return r;
 }
 
@@ -761,6 +764,8 @@ int kw_emmc_transfer(const struct kw_device *dev, uint32_t area, uint32_t block,
         block += n;
         p += n * KW_MMC_BLOCK;
         count -= n;
+        if (r == KW_OK && count != 0u)
+            r = kw_emmc_may(dev, area, block, count, op);       /* others may have tripped or closed the area meanwhile */
     }
     return area != KW_EMMC_AREA_USER ? kw_emmc_area_end(dev, r) : r;
 }

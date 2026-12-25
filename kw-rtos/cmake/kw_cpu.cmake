@@ -66,7 +66,16 @@ macro(kw_cpu_select kind)
   endif()
 endmacro()
 
+# The oldest arm-none-eabi-gcc that this tree is built and tested with (doc/BUILD.md). The same number stands in cmake/module.cmake,
+# which works without this file, and in scripts/kwcli/doctor.py; tests/tools/test_kw_doctor.py compares them.
+set(KW_GCC_OLDEST 10.3)
+
 function(kw_cpu_check)
+  if(KW_ARCH STREQUAL "arm" AND CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS KW_GCC_OLDEST)
+    message(FATAL_ERROR "${CMAKE_C_COMPILER} is GCC ${CMAKE_C_COMPILER_VERSION}, which is too old: kw-rtos needs "
+                        "arm-none-eabi-gcc ${KW_GCC_OLDEST} or later. -DKW_CROSS_COMPILE=/path/to/bin/arm-none-eabi- chooses "
+                        "another one; use a new build directory for it.")
+  endif()
   if(KW_CPU_MULTILIB AND NOT KW_FRONT_END_ONLY)
     execute_process(COMMAND ${CMAKE_C_COMPILER} ${KW_CPU_FLAGS} -print-multi-directory
                     OUTPUT_VARIABLE dir OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_VARIABLE err RESULT_VARIABLE rc)

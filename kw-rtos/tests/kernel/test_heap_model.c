@@ -149,8 +149,12 @@ static int compare(void)
 
             if (h[0] != ((b->len - head) | (b->n ? 0u : 1u) | (behind_free ? 2u : 0u)))
                 return __LINE__;
-            if (behind_free && h[-1] != (size_t)(uintptr_t)(ram + now.b[i - 1u].at) - sizeof(void *))
-                return __LINE__;
+            if (behind_free) {                      /* the last word of the free block in front of it */
+                const struct block *f = &now.b[i - 1u];
+
+                if (*(const size_t *)(void *)(ram + f->at + f->len - sizeof(size_t)) != (size_t)(uintptr_t)(ram + f->at) - sizeof(void *))
+                    return __LINE__;
+            }
         } else if (((const uint32_t *)(void *)(ram + b->at))[0] != b->len ||
                    ((const uint32_t *)(void *)(ram + b->at))[1] != (b->n ? 0xA110C8EDu : 0xF4EEB10Cu)) {
             return __LINE__;

@@ -33,6 +33,7 @@ Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool 
 | [`build`](#kw-build) | build boards and print one table |
 | [`test`](#kw-test) | build and run the host tests; without -L and -R all of them, those of the tools and of the build included |
 | [`check`](#kw-check) | everything that must pass before a change is done |
+| [`matrix`](#kw-matrix) | the boards with several versions of the Arm compiler, each in trees of its own; doc/BUILD.md has the supported ones |
 | [`run`](#kw-run) | run an image as the board says (KW_RUNNER_RUN); the exit status is that of the program |
 | [`size`](#kw-size) | the size table of images that are built |
 | [`config`](#kw-config) | effective values of options, with range, layer and file |
@@ -251,6 +252,29 @@ Everything that must pass before a change is done.
 - Runs: cmake: target check-all of the host tree, with --quick: check
 - Writes: build/
 - Status 1: something failed
+
+## kw matrix
+
+```
+kw matrix DIR... [--board BOARD]... [--test] [--host] [-o DIR] [-j N] [--make] [--json]
+```
+
+The boards with several versions of the Arm compiler, each in trees of its own; doc/BUILD.md has the supported ones.
+
+| Argument | Meaning |
+|---|---|
+| `DIR` | installations of the compiler: each holds arm-none-eabi-gcc, or bin/arm-none-eabi-gcc |
+| `--board BOARD` | this board; default: every one with an Arm CPU |
+| `--test` | run the tests of the boards on the emulators, too |
+| `--host` | also the host tree with the tests that compile for a chip by themselves (labels emu, qemu, tool) |
+| `-o, --output DIR` | where the trees go; default: build/matrix |
+| `-j, --jobs N` | parallel jobs; default: CMAKE_BUILD_PARALLEL_LEVEL, else one per CPU |
+| `--make` | Unix Makefiles, even where Ninja is there |
+| `--json` | for programs: JSON |
+
+- Runs: cmake (configure, build, targets check-emu, test-modules, check-qemu), ctest
+- Writes: &lt;output>/&lt;version>/&lt;board>
+- Status 1: a board fails, or a compiler or the linker warns
 
 ## kw run
 

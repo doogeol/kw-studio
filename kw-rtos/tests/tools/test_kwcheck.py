@@ -200,13 +200,15 @@ class Check(ToolTest):
                 '    return ramdev_issue(b);\n}\nstatic int ramdev_write(int b) { return ramdev_issue(b) + kw_guard_write(b); }\n')
         nor = ('static int nor_judge(int a) { return a; }\nstatic int nor_issue(int a) { return nor_judge(a); }\n'
                'static int nor_raw(int a) { return kw_spi_mem_held(a); }\nstatic int nor_io(int a) { return nor_raw(a); }\n'
-               'static int nor_addr_io(int a)\n{\n    return nor_issue(a) ? 1 : nor_raw(a);\n}\nstatic int nor_begin(int a) { return nor_issue(a) ? 1 : nor_raw(a); }\n')
+               'static int nor_addr_io(int a)\n{\n    return nor_issue(a) ? 1 : nor_raw(a);\n}\nstatic int nor_begin(int a) { return nor_issue(a) ? 1 : nor_raw(a); }\n'
+               'static int nor_ask(int a) { return a; }\nstatic int nor_breathe(int a) { return nor_ask(a); }\n')
         by_hand, sums = 'compared with a size by hand', 'a sum that is compared can wrap'
         for i, (path, text, want) in enumerate((
                 ('drivers/block/ramdev.c', disk, None), ('drivers/flash/spi_nor.c', nor, None),
                 ('drivers/block/ramdev.c', disk.replace('return ramdev_issue(b);', 'return 0;'), r'ramdev_read\(\) has to call ramdev_issue'),
                 ('drivers/block/ramdev.c', disk.replace(' + kw_guard_write(b)', ''), r'ramdev_write\(\) has to call kw_guard_write'),
                 ('drivers/block/ramdev.c', disk.replace('ramdev_read', 'ramdev_get'), r':1: .*ramdev_read\(\) has to call'),
+                ('drivers/flash/spi_nor.c', nor.replace('{ return nor_ask(a); }', '{ return a; }'), r'nor_breathe\(\) has to call nor_ask'),
                 ('drivers/flash/spi_nor.c', nor + 'int nor_new(int a) { return nor_raw(a); }\n', r'nor_new\(\) calls nor_raw\(\) past the check'),
                 ('drivers/flash/spi_nor.c', nor + 'int nor_new(int a)\n{\n    return kw_spi_mem_held(a);\n}\n', r'nor_new\(\) calls kw_spi_mem_held'),
                 ('drivers/flash/x.c', 'if (block + count > limit)\n', sums), ('subsys/storage/x.c', 'if (off + len <= limit)\n', sums),

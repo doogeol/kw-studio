@@ -177,7 +177,7 @@ class Build:
             objects.append(made)
         elf = os.path.join(d, 'defect.elf' if defect else 'fw.elf')
         run(CC, *self.cpu, '-nostartfiles', '--specs=nosys.specs', '-Wl,--gc-sections', '-Wl,-T' + os.path.join(d, 'fw.ld'),
-            '-Wl,--no-warn-rwx-segments', *objects, '-lc', '-lgcc', '-o', elf)
+            *objects, '-lc', '-lgcc', '-o', elf)
         return elf
 
     def module(self, name, keys, *options, form=''):
@@ -193,7 +193,7 @@ class Build:
                 '-mword-relocations', *options, '-c', os.path.join(SOURCES, source), '-o', objects[-1])
         tool('stubs', '--cpu', self.kind, '--keys', keys, '--libgcc', self.libgcc, '-o', at('.S'), *objects)
         run(CC, *self.cpu, '-nostdlib', '-nostartfiles', '-Wl,-q', '-Wl,-e,0', '-Wl,-T' + os.path.join(SCRIPTS, 'kwmod.ld'),
-            '-Wl,--no-warn-rwx-segments', '-Wl,--fatal-warnings', *objects, at('.S'), '-lgcc', '-o', at('.elf'))
+            '-Wl,--fatal-warnings', *objects, at('.S'), '-lgcc', '-o', at('.elf'))
         tool('pack', '--cpu', self.kind, *(MAIN if name == 'tmain' else ()), '-o', at('.kwm'), at('.elf'))
         return at('.kwm')
 

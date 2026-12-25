@@ -24,7 +24,7 @@ from kwcli import commands, run, tables                     # noqa: E402
 CALLS = {
     'doctor': ['--require', 'sim'], 'list boards': ['--tree'], 'list socs': [], 'list samples': [], 'list options': ['LOCK'],
     'list tests': [], 'show board': ['ref_m3'], 'diff board': ['ref_m3', 'ref_m4f'], 'affected': ['doc/BUILD.md'],
-    'build': ['ref_m3'], 'test': ['-L', 'x'], 'check': [], 'run': ['ref_m3', 'app', '--timeout', '3'], 'size': ['ref_m3'],
+    'build': ['ref_m3'], 'test': ['-L', 'x'], 'check': [], 'matrix': ['gcc-10', '--test'], 'run': ['ref_m3', 'app', '--timeout', '3'], 'size': ['ref_m3'],
     'config': ['ref_m3', 'KW_CFG_TICK_HZ'], 'compdb': ['ref_m3'], 'clean': ['ref_m3'], 'flash': ['ref_m3', '--port', 'p'],
     'debug': ['ref_m3'], 'console': ['ref_m3', '--baud', '9600'],
     'new board': ['b', '--from', 'ref_m3', '--same-identity'], 'new soc': ['s', '--chip-id', '0x4B70'],

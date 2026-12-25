@@ -38,6 +38,7 @@ static void check(uint32_t sector, uint32_t size, uint32_t boot)
 
     c->state = KW_EMMC_ST_READY;
     c->flags = (uint8_t)sector;
+    c->shift = sector ? 0u : 9u;
     c->sec_count = size;
     c->boot_blocks = boot;
     kw_seal_set(&c->top_user, size);

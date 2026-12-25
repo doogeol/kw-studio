@@ -72,4 +72,5 @@ int main(void)
     (void)kw_dev_init(0);
     (void)kw_thread_create(&thread, "first", first, NULL, stack, sizeof stack, 1, KW_AFFINITY_ANY);
     kw_kernel_start();
+    return 0;
 }

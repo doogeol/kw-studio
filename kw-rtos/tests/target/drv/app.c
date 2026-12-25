@@ -91,14 +91,14 @@ static void clocks(void)
 /* Lines that must stay whole, from two threads on one port. */
 static void lines(char who)
 {
-    char line[20] = "x 00 abcdefghijklmn\n";
+    char line[] = "x 00 abcdefghijklmn\n";
     uint32_t i;
 
     line[0] = who;
     for (i = 0; i < LINES_EACH; i++) {
         line[2] = (char)('0' + i / 10u);
         line[3] = (char)('0' + i % 10u);
-        MUST(kw_serial_write_atomic(&kw_dev_uart0, line, sizeof line) == (int)sizeof line);
+        MUST(kw_serial_write_atomic(&kw_dev_uart0, line, sizeof(line) - 1u) == (int)sizeof(line) - 1);
     }
 }
 

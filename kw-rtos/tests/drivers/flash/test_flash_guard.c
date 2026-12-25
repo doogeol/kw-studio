@@ -9,7 +9,11 @@
 #include "nor_world.h"
 #include "spi_mem_tap.h"
 #define kw_spi_mem_held spi_mem_tap_held
+#ifdef FLASH_DEFECT                                 /* a negative control: the copy with a planted defect (nor_ranges.cmake) */
+#include "spi_nor_defect.c"
+#else
 #include "../../../drivers/flash/spi_nor.c"         /* nor_issue() cannot be reached through an entry that holds */
+#endif
 #undef kw_spi_mem_held
 
 KW_SWEEP_MAIN
@@ -100,6 +104,7 @@ static void read_only_at(uint32_t size)
     struct kw_storage_geometry g;
     uint32_t writes = nor_hw.writes, wren = nor_hw.count[0x06], cycles;
     int known = info().part != 0u;
+    uint8_t v;
 
     nor_conf.user_ops = 0x20u;
     CHECK(info().size == size && (info().caps & KW_FLASH_CAP_SIZE_DOUBT) != 0u);
@@ -111,6 +116,9 @@ static void read_only_at(uint32_t size)
     CHECK(kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_EPERM && open_sec(0u) == KW_EPERM);
     CHECK(kw_flash_seal(&nor, KW_FLASH_SEAL_SEC(0), KW_FLASH_SEAL_KEY(KW_FLASH_SEAL_SEC(0))) == KW_EPERM);
     CHECK(kw_flash_protection(&nor, &q) == KW_ENOTSUP && kw_flash_cmd(&nor, &c) == (known ? KW_EPERM : KW_ENOTSUP));
+    c.flags = 0u;                                   /* a write enable may be left over */
+    CHECK(kw_flash_cmd(&nor, &c) == (known ? KW_EPERM : KW_ENOTSUP));
+    CHECK(kw_flash_sreg(&nor, 3u, 0x6020u, &v) == KW_EPERM && kw_flash_sreg(&nor, 1u | KW_FLASH_SREG_VOLATILE, 0x0404u, &v) == KW_EPERM);
     CHECK(nor_hw.cycles == cycles && nor_hw.writes == writes && nor_hw.count[0x06] == wren);
 }
 
@@ -292,6 +300,80 @@ static void test_commands(const char *part)
     CHECK(kw_flash_cmd(&nor, &(struct kw_flash_cmd){ .opcode = 0x03, .addr_len = 3u, .data = NULL, .len = 4u }) == KW_EINVAL);
 }
 
+/* Commands that change the array, as the chips take them: address bytes, and the lines of the address. */
+static const struct { uint8_t op, bytes, lines; } forms[] = {
+    { 0x02, 3, 0 }, { 0x20, 3, 0 }, { 0x32, 3, 0 }, { 0x52, 3, 0 }, { 0x81, 3, 0 }, { 0xA2, 3, 0 }, { 0xD7, 3, 0 }, { 0xD8, 3, 0 },
+    { 0x12, 4, 0 }, { 0x21, 4, 0 }, { 0x34, 4, 0 }, { 0x3E, 4, KW_SPI_MEM_ADDR_4 }, { 0x5C, 4, 0 }, { 0xDC, 4, 0 },
+};
+
+/* One command that has to be refused by its form. */
+static uint32_t bad_form(const struct kw_flash_cmd *c)
+{
+    int r;
+
+    nor_conf.user_ops = c->opcode;
+    r = kw_flash_cmd(&nor, c);
+    if (r != KW_OK)
+        return !refused_right(r, KW_EINVAL, c->opcode, c->addr_len, c->flags);
+    (void)kw_flash_read(&nor, 0u, back, 1u);        /* it looks whether the chip is at work */
+    kw_sim_time_advance(1000);
+    (void)kw_sweep_accepted(&medium, "nor_guard, a form", c->opcode, c->addr_len, c->flags, 1);
+    return 1u;
+}
+
+/* An address on more lines than the chip reads, or in other bytes: the chip takes a part of it and the rest from the data, and works
+ * where nobody has looked. The first commands are made so that it finds a whole address, which nobody may write. */
+static void test_forms(void)
+{
+    static const uint32_t targets[] = { 0x020000u, 0x000040u };
+    static uint8_t made[9 + 16];
+    struct kw_flash_cmd c;
+    uint32_t i, k, n, lines, bad = 0, refused = 0;
+
+    fresh("W25Q32JV");
+    nor_chip_forbid(&nor_hw, 0u, 0x100000u);
+    for (i = 0; i < 2u; i++) {
+        memset(made, 0, sizeof made);
+        for (k = 0; k < 9u; k++)                    /* 6 clocks have carried the address, 18 more are bits 17 to 0 on line 0 */
+            made[k] = (uint8_t)(0xEEu | (targets[i] >> (17u - 2u * k) & 1u) << 4 | (targets[i] >> (16u - 2u * k) & 1u));
+        c = (struct kw_flash_cmd){ .opcode = i == 0u ? 0x20 : 0x02, .addr_len = 3u, .addr = 0x2E0000u, .data = made, .len = i == 0u ? 9u : 25u,
+                                   .flags = KW_FLASH_CMD_WREN | KW_SPI_MEM_OUT | KW_SPI_MEM_ADDR_4 | KW_SPI_MEM_DATA_4 };
+        bad += bad_form(&c);
+    }
+    memset(made, 0, sizeof made);
+    c = (struct kw_flash_cmd){ .opcode = 0x20, .addr_len = 3u, .addr = 0x2A0000u, .data = made, .len = 3u,
+                               .flags = KW_FLASH_CMD_WREN | KW_SPI_MEM_OUT | KW_SPI_MEM_ADDR_2 | KW_SPI_MEM_DATA_2 };
+    bad += bad_form(&c);
+    for (i = 0; i <= sizeof forms / sizeof forms[0]; i++)
+        for (n = 0; n <= 4u; n++)
+            for (lines = 0; lines < 4u; lines++)
+                for (k = 0; k < 6u; k++) {          /* without data, to the chip, from it; without and with the write enable */
+                    const int known = i < sizeof forms / sizeof forms[0], out = k / 2u == 1u;
+
+                    c = (struct kw_flash_cmd){ .opcode = known ? forms[i].op : 0xC5, .addr_len = (uint8_t)n, .addr = n != 0u ? 0x2A0000u : 0u,
+                                               .data = out ? made : back, .len = k < 2u ? 0u : 4u,
+                                               .flags = (uint8_t)(lines | (out ? KW_SPI_MEM_OUT : 0u) | (k & 1u ? KW_FLASH_CMD_WREN : 0u)) };
+                    if (known ? n == forms[i].bytes && lines == forms[i].lines : lines == 0u || k == 4u)
+                        continue;
+                    refused++;
+                    bad += bad_form(&c);
+                }
+    CHECK(bad == 0u && refused > 1000u && trip().trips == 0u);
+    /* The last check alone. */
+    bad = 0;
+    for (i = 0; i <= sizeof forms / sizeof forms[0]; i++)
+        for (n = 0; n <= 4u; n++)
+            for (lines = 0; lines < 4u; lines++) {
+                const int known = i < sizeof forms / sizeof forms[0], good = known ? n == forms[i].bytes && lines == forms[i].lines : lines == 0u;
+
+                bad += nor_issue(&nor, NOR_CMD(known ? forms[i].op : 0xC5, n, 0, lines) | NOR_UNIT(NOR_USER), 0x2A0000u, 0u) !=
+                       (good ? KW_OK : KW_EGUARD);
+            }
+    CHECK(bad == 0u);
+    forget();
+    CHECK(kw_sweep_refused(&medium, "nor_guard, all forms", 0, 0, 0, 1) || !WHOLE);
+}
+
 /* ---- the security registers -------------------------------------------------------------------------------- */
 static uint8_t *cells(uint32_t off, uint32_t size) { return sec_should + off / size * sizeof nor_hw.sec[0] + off % size; }
 
@@ -355,6 +437,38 @@ static void test_security(const char *part)
                 nor_hw.sec[reg][0] = sec_should[reg * sizeof nor_hw.sec[0]];
             }
     CHECK(bad == 0u && kw_guard_seen[KW_GUARD_NOR_L4] == 0u && trip().trips == 0u && nor_hw.one_time_sets == 0u);
+}
+
+/* The first check of nor_sec(), behind an entry that does not hold: the number of the register would go round in the shift, and an
+ * erase of a part would clear all of the register. The check of each command sees nothing wrong with either. */
+static void test_sec_judge(const char *part)
+{
+    uint32_t i, cycles, held = 1u, size, all, otp;
+
+    fresh(part);
+    otp = (nor_priv.fam->sec & NOR_SEC_OTP) != 0u;
+    size = 1u << (nor_priv.fam->sec >> 4);
+    all = ((nor_priv.fam->sec >> 2) & 3u) * size;
+    CHECK(kw_spi_lock(&kw_dev_spi0) == KW_OK);
+    for (i = 0; i < 9u; i++) {
+        const struct { uint32_t what, off, len; } t[9] = {
+            { SEC_READ, size << 20, 4u }, { SEC_WRITE, size << 20, 4u }, { SEC_ERASE, size << 20, size }, { SEC_ERASE, 0u, 1u },
+            { SEC_ERASE, 0u, size - 1u }, { SEC_READ, all, 1u }, { SEC_WRITE, all - 1u, 2u }, { SEC_ERASE, all, size },
+            { SEC_READ, all - 4u, 0xFFFFFFFFu },
+        };
+
+        if (t[i].what == SEC_ERASE && otp != 0u)
+            continue;                               /* it has none */
+        nor_priv.sec_now = (uint8_t)(t[i].off / size + 1u);
+        if (t[i].off == size << 20)
+            nor_priv.sec_now = 1u;
+        cycles = nor_hw.cycles;
+        CHECK(nor_sec(&nor, t[i].what, t[i].off, back, t[i].len, &held) == KW_EGUARD && nor_hw.cycles == cycles);
+        CHECK(memcmp(nor_hw.sec, sec_should, sizeof sec_should) == 0 && nor_hw.otp_mode == 0u);
+        forget();
+    }
+    nor_priv.sec_now = 0u;
+    kw_spi_unlock(&kw_dev_spi0);
 }
 
 /* One permission, for one call, for one register. */
@@ -445,7 +559,7 @@ static void test_issue(void)
         { NOR_CMD(0x32, 3, 0, KW_SPI_MEM_DATA_4) | NOR_UNIT(8), 0, 1 },
         { NOR_CMD(0x81, 3, 0, 0) | NOR_UNIT(8), 256, 0 }, { NOR_CMD(0x20, 3, 0, 0) | NOR_UNIT(12), 4096, 0 },
         { NOR_CMD(0x52, 3, 0, 0) | NOR_UNIT(15), 0x8000, 0 }, { NOR_CMD(0xD8, 3, 0, 0) | NOR_UNIT(16), 0x10000, 0 },
-        { NOR_CMD(0x36, 3, 0, 0) | NOR_UNIT(12), 4096, 0 }, { NOR_CMD(0xE0, 4, 0, 0), 0, 0 }, { NOR_CMD(0xE1, 4, 0, 0), 0, 0 },
+        { NOR_CMD(0x36, 3, 0, 0) | NOR_UNIT(NOR_LOCK), 2048, 0 }, { NOR_CMD(0xE0, 4, 0, 0), 0, 0 }, { NOR_CMD(0xE1, 4, 0, 0), 0, 0 },
     };
     static const char *const regs[] = { "W25Q32JV", "GD25Q16E", "P25Q16H", "GD25Q32E" };
     const uint32_t sec_read = NOR_CMD(0x48, 3, 8, 0) | NOR_IN_SEC, sec_prog = NOR_CMD(0x42, 3, 0, 0) | NOR_UNIT(8) | NOR_IN_SEC;
@@ -544,6 +658,17 @@ static void test_wild_write(void)
     fresh("W25Q32JV");
     nor_priv.erase_min = 1u;
     stopped(kw_flash_erase(&nor, 0u, 100u), nor_hw.writes, KW_GUARD_SITE_NOR);
+    fresh("W25Q32JV");                              /* the opcode of the 4 KiB erase: another one erases more, or something else */
+    for (i = 1u; i < 256u; i++) {
+        if (i == 0x20u || i == 0xD7u || (((KW_GUARD_MUT) & KW_GUARD_BIT(NOR_L4)) != 0u && i != 0xD8u))
+            continue;
+        nor_priv.op_4k = (uint8_t)i;
+        stopped(kw_flash_erase(&nor, 0x200000u, 4096u), nor_hw.writes, KW_GUARD_SITE_NOR);
+    }
+    if (((KW_GUARD_MUT) & KW_GUARD_BIT(NOR_L4)) == 0u) {    /* the row of the program command: there are three */
+        nor_priv.wr = 3u;
+        stopped(kw_flash_write(&nor, 0u, data, 4u), nor_hw.writes, KW_GUARD_SITE_NOR);
+    }
     CHECK(kw_sim_violations == 0u);
 }
 
@@ -575,17 +700,28 @@ static void test_broken_seal(void)
 static void test_latch(void)
 {
     struct kw_flash_range r = { 0x200000u, 0x200000u };
-    uint32_t cycles;
+    uint32_t cycles, i;
+    uint8_t v;
 
     fresh("W25Q32JV");
-    nor_conf.user_ops = 0x209Fu;
+    nor_conf.user_ops = 0x0402209Fu;
+    /* A harmless command leaves the write enable in the chip: from here on an erase needs no flag. */
+    CHECK(kw_flash_cmd(&nor, &(struct kw_flash_cmd){ .opcode = 0x9F, .data = back, .len = 3u, .flags = KW_FLASH_CMD_WREN }) == KW_OK);
+    CHECK(nor_hw.wel != 0u);
     CHECK(open_sec(0u) == KW_OK && kw_guard_trip(KW_GUARD_SITE_RAMDEV, 1u, 2u) == KW_EGUARD);
     cycles = nor_hw.cycles;
     CHECK(kw_flash_sec_write(&nor, 0u, data, 4u) == KW_EGUARD && kw_flash_write(&nor, 0u, data, 4u) == KW_EGUARD);
     CHECK(kw_flash_erase(&nor, 0u, 4096u) == KW_EGUARD && kw_flash_sec_erase(&nor, 0u, 256u) == KW_EGUARD && open_sec(0u) == KW_EGUARD);
     CHECK(kw_flash_seal(&nor, KW_FLASH_SEAL_SEC(0), KW_FLASH_SEAL_KEY(KW_FLASH_SEAL_SEC(0))) == KW_EGUARD);
     CHECK(kw_flash_cmd(&nor, &(struct kw_flash_cmd){ .opcode = 0x20, .addr_len = 3u, .flags = KW_FLASH_CMD_WREN }) == KW_EGUARD);
-    CHECK(nor_hw.cycles == cycles && kw_guard_seen[KW_GUARD_LATCH] == 7u && nor_hw.one_time_sets == 0u);
+    for (i = 0; i < 4u; i++) {                      /* 20h; 02h with data to the chip, and with nobody who drives the line; any without data */
+        const struct kw_flash_cmd c = { .opcode = i == 0u ? 0x20 : i == 3u ? 0x04 : 0x02, .addr_len = i == 3u ? 0u : 3u, .data = back,
+                                        .len = i == 1u || i == 2u ? 4u : 0u, .flags = i == 1u ? KW_SPI_MEM_OUT : 0u };
+        CHECK(kw_flash_cmd(&nor, &c) == KW_EGUARD);
+    }
+    CHECK(kw_flash_sreg(&nor, 3u, 0x6020u, &v) == KW_EGUARD && kw_flash_protect(&nor, &r, KW_FLASH_PROT_STORED) == KW_EGUARD);
+    CHECK(nor_hw.cycles == cycles && kw_guard_seen[KW_GUARD_LATCH] == 13u && nor_hw.one_time_sets == 0u);
+    CHECK(kw_flash_sreg(&nor, 3u, 0u, &v) == KW_OK && kw_flash_sreg(&nor, 3u | KW_FLASH_SREG_VOLATILE, 0x6020u, &v) == KW_OK);
     CHECK(kw_flash_read(&nor, 5u, back, 700u) == KW_OK && memcmp(back, should + 5, 700) == 0 && kw_flash_sec_read(&nor, 0u, back, 4u) == KW_OK);
     CHECK(kw_flash_cmd(&nor, &(struct kw_flash_cmd){ .opcode = 0x9F, .data = back, .len = 3u }) == KW_OK && back[0] == 0xEFu);
     CHECK(kw_flash_protect(&nor, &r, KW_FLASH_PROT_VOLATILE) == KW_OK);
@@ -612,6 +748,12 @@ int main(void)
     test_commands("W25Q128JV");
     for (i = 0; i < sizeof sec / sizeof sec[0]; i++)
         test_security(sec[i]);
+    if (WHOLE) {                                    /* the functions behind the entry, called alone */
+        test_sec_judge("W25Q32JV");
+        test_sec_judge("GD25Q16E");
+        test_sec_judge("MX25L6433F");
+    }
+    test_forms();
     test_unlock("W25Q32JV");
     test_unlock("MX25L6433F");
     test_issue();

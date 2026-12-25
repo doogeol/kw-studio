@@ -2,10 +2,13 @@
 """scripts/kw doctor: what it says and returns with tools that are missing, too old or broken."""
 import json
 import os
+import re
 import sys
 import unittest
 
 from kwtree import SmallTree, environment, kw
+from tooltest import ROOT                                       # puts scripts/ in the path
+from kwcli import doctor                                        # noqa: E402
 
 VERSIONS = {'python3': 'Python 3.12.4', 'cmake': 'cmake version 3.21.0\n\nmore 1.0', 'make': 'GNU Make 3.81', 'cc': 'cc 21.0.0',
             'arm-none-eabi-gcc': 'arm-none-eabi-gcc (13.3.Rel1) 13.3.1', 'git': 'git version 2.50.1'}
@@ -63,6 +66,25 @@ class Doctor(SmallTree):
         self.assertIn('does not run', found['tools']['cc']['problem'])
         self.assertEqual(found['host_tests'], {'ok': False, 'reason': 'no cc'})
         self.assertEqual(self.states(found)['base'], 'OK')
+
+    def test_old_compiler(self):
+        """The version is the one behind the brackets, in which a packager writes a number of his own."""
+        name = 'arm-none-eabi-gcc'
+        for text, good in ((f'{name} (GNU Arm Embedded Toolchain 9-2020-q2-update) 9.3.1 20200408 (release)', False),
+                           (f'{name} (GNU Arm Embedded Toolchain 10-2020-q4-major) 10.2.1 20201103 (release)', False),
+                           (f'{name} (15:10.3-2021.07-4) 10.3.1 20210621 (release)', True),
+                           (f'{name} (Arm GNU Toolchain 15.3.Rel1 (Build arm-15.149)) 15.3.1 20260627', True)):
+            self.tool(name, text)
+            found = self.doctor()
+            self.assertEqual((found['tools'][name]['ok'], self.states(found)['child']), (good, 'OK' if good else 'NOT BUILT'), text)
+            if not good:
+                self.assertIn('too old: needs 10.3', found['tools'][name]['problem'])
+
+    def test_oldest_compiler_is_one_number(self):
+        oldest = '{}.{}'.format(*doctor.TOOLS['arm-none-eabi-gcc'][0])
+        for name, pattern in (('kw_cpu.cmake', r'set\(KW_GCC_OLDEST ([\d.]+)\)'), ('module.cmake', r'VERSION_LESS ([\d.]+)\)')):
+            with open(os.path.join(ROOT, 'cmake', name), encoding='utf-8') as f:
+                self.assertEqual(re.findall(pattern, f.read()), [oldest], name)
 
     def test_no_build_program(self):
         os.unlink(self.path('bin/make'))

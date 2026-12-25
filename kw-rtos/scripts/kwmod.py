@@ -250,6 +250,18 @@ class Dump:
                 name, value = line[7:].split(" = ", 1)
                 self.consts[name] = value
 
+    def name_structures(self, aliases, returned):
+        """GCC 10 writes the members of a structure for each typedef of it, and for `const struct tag *` as the type of a
+        result; later versions write the name. With the name in its place all give one text, and an export has one key."""
+        for name, tag in returned:
+            text, members = self.funcs.get(name, ""), self.types.get(tag, "")
+            if members.startswith("struct {") and text.endswith(") *" + members):
+                self.funcs[name] = text[:-len(members)] + "_" + tag
+        for name, target in aliases:
+            text = self.types.get(name, "")
+            if name != target and text.startswith("struct {") and text == self.types.get(target):
+                self.types[name] = "_" + target
+
     def parse(self, text):
         """TYPE text -> tree: ("base", b) ("named", N) ("ptr", t) ("array", n, t) ("struct", [(f, t)])
         ("func", [t], t | None)"""
@@ -379,12 +391,48 @@ class Dump:
         return ("var " if e.kind == "data" else "") + text
 
 
-def blind_types(source):
-    """Names of the types in preprocessed C whose definition holds a union or a bit-field: the dump shows
-    neither. -> set of struct / union tags and typedef names"""
+def c_tokens(source):
+    """The tokens of preprocessed C without its attributes"""
     source = re.sub(r"__attribute__\s*\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)", "",
                     re.sub(r"(?m)^#.*$", "", source))
-    tok = re.findall(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_]\w*|\d[\w.]*|\S', source)
+    return re.findall(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_]\w*|\d[\w.]*|\S', source)
+
+
+def type_aliases(tok):
+    """typedefs of a named type, the last ones first -> [(name, structure tag or typedef name that it stands for)]"""
+    found = []
+    for i, t in enumerate(tok):
+        if t != "typedef":
+            continue
+        i += 1
+        while tok[i] in ("const", "volatile", "__extension__"):
+            i += 1
+        i += tok[i] in ("struct", "union")
+        target, i = tok[i], i + 1
+        if not re.match(r"[A-Za-z_]", target):
+            continue                            # a structure without a tag
+        if tok[i] == "{":
+            depth = 1
+            while depth:
+                i += 1
+                depth += (tok[i] == "{") - (tok[i] == "}")
+            i += 1
+        declarators = [[]]
+        while tok[i] != ";":
+            declarators.append([]) if tok[i] == "," else declarators[-1].append(tok[i])
+            i += 1
+        found += [(d[0], target) for d in declarators if len(d) == 1]       # not: a pointer, an array, a function
+    return found[::-1]
+
+
+def returned_tags(tok):
+    """Functions with a pointer to a tagged structure as their result -> [(function, tag)]"""
+    return [(tok[i + 3], tok[i + 1]) for i in range(len(tok) - 4) if tok[i] == "struct" and tok[i + 2] == "*" and tok[i + 4] == "("]
+
+
+def blind_types(tok):
+    """Names of the types in the tokens of preprocessed C whose definition holds a union or a bit-field: the dump
+    shows neither. -> set of struct / union tags and typedef names"""
     blind, frames = set(), []                   # frame: [is struct or union, tag, blind, paren depth]
     for i, t in enumerate(tok):
         if t == "{":
@@ -534,7 +582,9 @@ def probe(man, args, cflags, base):
     if args.sdk_include:
         sdk_headers(args, cflags, deps)
     try:
-        dump = Dump(read_text(base + ".go"), man.opaque, blind_types(read_text(base + ".i")), man.nofollow)
+        source = c_tokens(read_text(base + ".i"))
+        dump = Dump(read_text(base + ".go"), man.opaque, blind_types(source), man.nofollow)
+        dump.name_structures(type_aliases(source), returned_tags(source))
     except (IndexError, ValueError) as x:
         raise Fail(f"{base}.go: cannot read the type dump of this compiler ({x})") from None
     for i, c in enumerate(consts):
@@ -776,13 +826,17 @@ def scan(elf, cpu, defined, und):
     return strong
 
 
+# What kwmod.ld defines: the unwind tables of libgcc.a name them, and nothing else does.
+LINKER_GIVES = "__aeabi_unwind_cpp_pr0", "__aeabi_unwind_cpp_pr1"
+
+
 def cmd_stubs(args):
     keys = Keys(args.keys)
     keys.need_cpu(args.cpu)
     veneer = KINDS[args.cpu][2]
     if not veneer:
         raise Fail(f"modules cannot be built for {args.cpu}")
-    defined, und, todo = set(), {}, set()
+    defined, und, todo = set(LINKER_GIVES), {}, set()
     for path in args.object:
         todo |= scan(Elf(path), args.cpu, defined, und)
     if args.libgcc:                 # what the linker will take from libgcc may use exported helpers, too

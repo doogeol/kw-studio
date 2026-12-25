@@ -234,7 +234,8 @@ class Map(BuildSystem):
         elf = self.image('m', INFO + 'KW_CFG_LOG_LEVEL=2')          # map.ok exists: the text of the unused function may go
         texts = self.section(elf, '.kw_logstr')
         self.assertEqual((texts.addr, texts.flags & SHF_ALLOC), (0xFFF00000, 0))
-        self.assertEqual(elf.contents(texts), bytes(16) + b'second text\0first text %u\0')
+        have = elf.contents(texts)                                  # in the order of the compiler
+        self.assertEqual((have[:16], sorted(have[16:].split(b'\0'))), (bytes(16), [b'', b'first text %u', b'second text']))
         self.assertNotIn(b' text', self.raw('m'))
         self.assertIn(struct.pack('<I', 0xFFF00010), self.raw('m'))
         self.assertRegex(self.read(self.folder, 'm.map'), r'\.kw_logstr +0x0+ +0x24 \S*lost\.c\.obj')        # dropped

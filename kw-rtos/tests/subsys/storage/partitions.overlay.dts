@@ -48,6 +48,7 @@
 
 			partition@0 { label = "cut"; kw,index = <10>; reg = <0x0 0x8000>; };
 			partition@83e8 { label = "odd"; kw,index = <11>; reg = <0x83E8 0x4000>; };	/* 33768: 1000 bytes behind a border */
+			partition@10000 { label = "part"; kw,index = <14>; reg = <0x10000 0x1800>; };	/* ends inside an erase block */
 			partition@30000 { label = "big"; kw,index = <12>; reg = <0x30000 0x11000>; };	/* ends 4 KiB behind the chip */
 			partition@80000 { label = "off"; kw,index = <13>; reg = <0x80000 0x1000>; };	/* behind the chip */
 		};

@@ -168,6 +168,31 @@ static void test_issue(void)
     CHECK(bad == 0u);
 }
 
+/* A size in the block device that somebody has overwritten. The piece would lie inside the partition, in another block of it. */
+static void test_wild_write(void)
+{
+    const struct kw_partition *p = kw_part_find(7);
+    struct kw_part_blockdev pb;
+    uint32_t i, trips;
+
+    kw_sweep_begin(&medium);
+    for (i = 0; i < 8u; i++) {
+        CHECK(kw_blockdev_from_partition(p, &pb, 1024) == KW_OK);
+        if (i < 5u)
+            pb.block_units = i == 0u ? 1u : i == 1u ? 4u : i == 2u ? 0u : i == 3u ? 0x00800002u : 0xFFFFFFFFu;  /* the fourth: 1024 modulo 2^32 */
+        else if (i < 7u)
+            pb.bd.block_size = i == 5u ? 512u : 2048u;
+        else
+            pb.bd.read_size = 256u;
+        memset(&kw_guard_record, 0, sizeof kw_guard_record);
+        trips = trip().trips;
+        CHECK(pb.bd.prog(pb.bd.ctx, 1, 0, data, B) == KW_EGUARD && pb.bd.read(pb.bd.ctx, 1, 0, back, B) == KW_EGUARD);
+        CHECK(pb.bd.erase(pb.bd.ctx, 1) == KW_EGUARD && trip().trips == trips + 3u && trip().site == KW_GUARD_SITE_PART);
+        kw_sweep_begin(&medium);                        /* in a build without the check it is right where it is asked for */
+    }
+    memset(&kw_guard_record, 0, sizeof kw_guard_record);
+}
+
 /* Blocks that no partition covers: the first and the last one of the gap, and of the device. */
 static void test_gap(void)
 {
@@ -207,6 +232,7 @@ int main(void)
     test_bad_partition();
     test_gap();
     test_issue();
+    test_wild_write();
     kw_sweep_verdict();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;
