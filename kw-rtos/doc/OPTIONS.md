@@ -16,7 +16,7 @@
 | `KW_CFG_TRIG` | bool | 0 or 1 | 0 | Triggers: work in step with frames, such as the vertical sync of a display (component trig, kw/kw_trig.h). |
 | `KW_CFG_TRIG_SOFT` | int | 0..1 | 0 | Soft stage of the triggers. 0: none. 1: on a spare interrupt line, the devicetree node with the label trig_soft. STAND-IN: the binding of that node is not there yet, so 1 does not build. |
 | `KW_CFG_TRIG_STATS` | bool | 0 or 1 | 0 | Count and time what the triggers do (stats of kw_trig_t). The size of a trigger does not change. |
-| `KW_CFG_TRIG_HORIZON` | int | 1..65535 | 2400 | How many frames ahead a job may be posted, and its longest period. 2400: 10 seconds at 240 Hz. No RAM. STAND-IN: jobs cannot be posted yet. |
+| `KW_CFG_TRIG_HORIZON` | int | 1..65535 | 2400 | How many frames ahead a job may be posted, and its longest period. 2400: 10 seconds at 240 Hz. No RAM. |
 | `KW_CFG_HEAP_TLSF` | bool | 0 or 1 | 0 | Engine of kw_heap_...(). 0: a list of the free blocks, small, its time grows with their number. 1: TLSF, a bounded time whatever the heap looks like, about 0.9 KB more code and a table at the start of every heap (doc/heap.md). |
 | `KW_CFG_HEAP_TLSF_MAX_LOG2` | int | 10..30 | 17 | TLSF: log2 of the bytes of the largest region and block of any heap; a larger region is cut. 36 bytes of every heap per step when KW_CFG_HEAP_TLSF_SL_LOG2 is 3. |
 | `KW_CFG_HEAP_TLSF_SL_LOG2` | int | 2..5 | 3 | TLSF: log2 of the number of lists per doubling of the block size. 3 suits a heap of 16 KB, 4 one of 64 KB and more. |

@@ -89,3 +89,10 @@ kw_add_host_test(trig SOURCES test_trig.c VARIANTS c01 c02 c04 c04t c04-swlock c
   CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_STATS=1)
 kw_add_host_test(trig_in_place SOURCES test_trig.c VARIANTS c01-up COMPONENTS ${port} trig WITHOUT KW_CFG_LOCK_STATS
   CONFIG KW_CFG_TRIG=1)
+# Their jobs: one property after the other, and random calls against a model. Both count the jobs that a call walks past.
+kw_add_host_test(trig_jobs SOURCES test_trig_jobs.c VARIANTS c01 c02 c04 c04t c04-swlock c04-synclock COMPONENTS ${port} trig
+  DEFINES KW_TRIG_COUNT_WALK CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_STATS=1)
+kw_add_host_test(trig_jobs_in_place SOURCES test_trig_jobs.c VARIANTS c01-up COMPONENTS ${port} trig
+  WITHOUT KW_CFG_LOCK_STATS DEFINES KW_TRIG_COUNT_WALK CONFIG KW_CFG_TRIG=1)
+kw_add_host_test(trig_model SOURCES test_trig_model.c VARIANTS c01 c04-swlock COMPONENTS ${port} trig
+  DEFINES KW_TRIG_COUNT_WALK CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_STATS=1)

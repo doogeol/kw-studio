@@ -56,7 +56,7 @@ RENUMBERED = (
     ('kw_err.h', 'KW_EIO', '(-40)', ('kw_spi_mem', 'kw_clkdev_get_rate', 'kw_hwtimer_read', 'kw_block_read', 'kw_part_read', 'kw_fs_read',
                                     'kw_dev_get_from', 'kw_reg_poll32', 'kw_err_text', 'kw_shell_register'), 'kw_mutex_lock'),
     ('kw_err.h', 'KW_ENODEV', '(-41)', ('kw_dma_start', 'kw_serial_read', 'kw_dev_find_class', 'kw_driver_register'), 'kw_mutex_lock'),
-    ('kw_err.h', 'KW_ELATE', '(-42)', ('kw_trig_destroy', 'kw_trig_set_swap', 'kw_err_text'), 'kw_dma_start'),
+    ('kw_err.h', 'KW_ELATE', '(-42)', ('kw_trig_destroy', 'kw_trig_set_swap', 'kw_trig_post', 'kw_err_text'), 'kw_dma_start'),
 )
 
 

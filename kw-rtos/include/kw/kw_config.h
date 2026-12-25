@@ -100,8 +100,7 @@
 #endif
 
 /* @kwopt KW_CFG_TRIG_HORIZON int 1..65535
- * How many frames ahead a job may be posted, and its longest period. 2400: 10 seconds at 240 Hz. No RAM.
- * STAND-IN: jobs cannot be posted yet. */
+ * How many frames ahead a job may be posted, and its longest period. 2400: 10 seconds at 240 Hz. No RAM. */
 #ifndef KW_CFG_TRIG_HORIZON
 #define KW_CFG_TRIG_HORIZON 2400
 #endif
