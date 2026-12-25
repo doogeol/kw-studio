@@ -121,7 +121,7 @@ enum kw_export_group {
  * the group that returns it. */
 #define KW_EXPORT_CODES \
     "KW_OK KW_ETIMEOUT KW_EAGAIN KW_EINVAL KW_EISR KW_EPERM KW_ENOMEM KW_EBUSY KW_EEXIST KW_ENOENT KW_ENOSPC KW_EIO KW_ENODEV " \
-    "KW_ENOTSUP KW_EPROT KW_ERANGE"
+    "KW_ENOTSUP KW_EPROT KW_ERANGE KW_EGUARD"
 #ifdef KW_EXPORT_SCAN                   /* set by the export step, which only preprocesses the sources of an image */
 #define KW_EXPORT(group, sym)                   __kw_export__ __FILE__ __LINE__ #group " " #sym ;
 #define KW_EXPORT_AS(group, name, sym)          __kw_export__ __FILE__ __LINE__ #group " " #name " = " #sym ;

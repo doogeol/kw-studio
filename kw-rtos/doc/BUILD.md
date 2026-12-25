@@ -475,7 +475,7 @@ kw_add_image(hello
 kw_component(ring SOURCES ring.c INCLUDES include)
 ```
 
-지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board boot libc libgcc crc fmt err print`다. `shell`에는 `fmt`와 `err`가, `print`(`kw_printf()`)에는 `fmt`와 직렬 장치가 있어야 한다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `boot`는 시작 코드가 부르는 정보 블록 읽기이고 `crc`를 쓴다. 이미지에는 둘 다 적는다 (`KW_CFG_BOOT=0`이면 `boot`는 빠진다). `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
+지금 있는 컴포넌트는 `kernel work fw fs littlefs module shell arch arch_kernel arch_common soc board boot libc libgcc crc fmt err print guard`다. `guard`는 저장 장치의 마지막 검사(`kw/guard.h`)이고 적지 않아도 된다: `fs`나 `storage`가 목록에 있거나 플래시, 블록, eMMC 장치가 있는 이미지에 저절로 들어간다. `shell`에는 `fmt`와 `err`가, `print`(`kw_printf()`)에는 `fmt`와 직렬 장치가 있어야 한다. `arch_common`은 원자 연산과 코어 간 락이고, 커널이 든 목록에는 늘 함께 적는다. `boot`는 시작 코드가 부르는 정보 블록 읽기이고 `crc`를 쓴다. 이미지에는 둘 다 적는다 (`KW_CFG_BOOT=0`이면 `boot`는 빠진다). `libc`, `crc`, `fmt`는 커널 없이도 링크된다. `shell`에는 `fmt`가 필요하다. `libgcc`는 모듈이 함께 쓸 컴파일러 도움 함수의 내보내기 줄이다. 인자 전체는 `cmake/component.cmake`와 `cmake/kw_image.cmake`의 머리 주석에 있다.
 
 덧붙는 기능은 기본으로 꺼져 있다: `KW_CFG_FW`, `KW_CFG_SHELL`, `KW_CFG_FS`, `KW_CFG_MODULES`, `KW_CFG_DRIVER_MODULES`. 꺼진 기능의 컴포넌트는 목록에 적어도 컴파일하지 않는다. 쓰는 이미지가 `CONFIG`에 켠다. `shell`은 아직 `KW_CFG_MODULES=1`도 있어야 하고, 모듈로 오는 드라이버를 받으려면 `KW_CFG_DRIVER_MODULES=1`도 준다.
 

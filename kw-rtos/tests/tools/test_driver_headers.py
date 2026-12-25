@@ -181,7 +181,7 @@ class Headers(Compile):
                     self.accepted(kind, '#include <kw/drivers/flash.h>\n_Static_assert(sizeof(struct kw_flash_info) == 24 && sizeof(struct kw_flash_prot) == 20 '
                                         '&& sizeof(struct kw_flash_cmd) == 16 && sizeof(struct kw_spi_mem_op) == 16 && sizeof(struct kw_spi_config) == 8 '
                                         '&& sizeof(struct kw_spi_buf) == 12, "size");\n', f'-I{self.path("gen")}')
-                    self.accepted(kind, '#include <kw/spinor.h>\n_Static_assert(sizeof(kw_spinor_t) == 60, "size");\n', '-DKW_CFG_DRIVER_MODEL=0')
+                    self.accepted(kind, '#include <kw/spinor.h>\n_Static_assert(sizeof(kw_spinor_t) == 68, "size");\n', '-DKW_CFG_DRIVER_MODEL=0')
                 for model in (1, 0):
                     self.accepted(kind, 'drivers/flash/spinor_cb.c', f'-DKW_CFG_DRIVER_MODEL={model}')
 

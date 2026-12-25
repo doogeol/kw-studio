@@ -123,7 +123,7 @@ static void test_ramdisk(void)
     kw_blockdev_t bad;
 
     memset(mem, 0xFF, sizeof(mem));
-    kw_ramdisk_init(&rd, mem, 512, sizeof(mem) / 512);
+    CHECK(kw_ramdisk_init(&rd, mem, sizeof(mem), 512, sizeof(mem) / 512) == KW_OK);
     exercise(&fs, &rd.dev);
     CHECK(kw_fs_unmount(&fs) == KW_OK);
     bad = rd.dev;
@@ -142,7 +142,7 @@ static void test_ramdisk_range(void)
     uint32_t i, changed = 0;
 
     memset(mem, 0x5A, sizeof(mem));
-    kw_ramdisk_init(&rd, mem + 512, 512, 4);
+    CHECK(kw_ramdisk_init(&rd, mem + 512, 4 * 512, 512, 4) == KW_OK);
     for (i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
         CHECK(rd.dev.erase(rd.dev.ctx, blocks[i]) == KW_EINVAL);
         CHECK(rd.dev.prog(rd.dev.ctx, blocks[i], 0, buf, 16) == KW_EINVAL);
@@ -170,7 +170,7 @@ static void test_write_too_long(void)
     kw_file_t f;
     char got[8];
 
-    kw_ramdisk_init(&rd, mem, 512, 32);
+    CHECK(kw_ramdisk_init(&rd, mem, sizeof(mem), 512, 32) == KW_OK);
     CHECK(kw_fs_mount(&fs, &rd.dev, 1) == KW_OK && kw_fs_write_file(&fs, "/f", "kept", 4) == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/f", "x", 0x80000000u) == KW_EINVAL && kw_fs_write_file(&fs, "/f", "x", 0xFFFFFFFFu) == KW_EINVAL);
     CHECK(kw_fs_read_file(&fs, "/f", got, sizeof(got)) == 4 && memcmp(got, "kept", 4) == 0);     /* not even cut to 0 */
@@ -208,7 +208,7 @@ static void test_put_size(void)
     static kw_shell_t sh;
     char got[8];
 
-    kw_ramdisk_init(&rd, mem, 512, 32);
+    CHECK(kw_ramdisk_init(&rd, mem, sizeof(mem), 512, 32) == KW_OK);
     CHECK(kw_fs_mount(&fs, &rd.dev, 1) == KW_OK && kw_fs_write_file(&fs, "/keep", "kept", 4) == KW_OK);
     CHECK(kw_fs_shell_init(&fs) == KW_OK);
     kw_shell_init(&sh, &io);
@@ -399,7 +399,7 @@ static void test_fs_threads(void)
     unsigned i;
 
     memset(mem, 0xFF, sizeof(mem));
-    kw_ramdisk_init(&rd, mem, 1024, sizeof(mem) / 1024);
+    CHECK(kw_ramdisk_init(&rd, mem, sizeof(mem), 1024, sizeof(mem) / 1024) == KW_OK);
     kw_sem_init(&fs_done, 0, 0);
     fs_bad = 0;
     CHECK(kw_fs_mount(&shared_fs, &rd.dev, 1) == KW_OK);
@@ -424,8 +424,8 @@ static void two_disks(void)
 {
     memset(disk_a, 0xFF, sizeof(disk_a));
     memset(disk_b, 0xFF, sizeof(disk_b));
-    kw_ramdisk_init(&ram_a, disk_a, 512, sizeof(disk_a) / 512);
-    kw_ramdisk_init(&ram_b, disk_b, 512, sizeof(disk_b) / 512);
+    CHECK(kw_ramdisk_init(&ram_a, disk_a, sizeof(disk_a), 512, sizeof(disk_a) / 512) == KW_OK);
+    CHECK(kw_ramdisk_init(&ram_b, disk_b, sizeof(disk_b), 512, sizeof(disk_b) / 512) == KW_OK);
     CHECK(kw_fs_mount(&fs_a, &ram_a.dev, 1) == KW_OK && kw_fs_mount(&fs_b, &ram_b.dev, 1) == KW_OK);
     CHECK(kw_fs_write_file(&fs_a, "/ten", "0123456789", 10) == KW_OK);
 }

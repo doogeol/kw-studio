@@ -7,6 +7,7 @@
 #define SPI_NOR_MODEL_H
 
 #include <stdint.h>
+#include "kw_sim_model.h"
 
 #define NOR_SIZE (256u * 1024u)
 
@@ -18,6 +19,8 @@ struct norsim {
     long ops_left;              /* program/erase operations until power fails */
     int dead;                   /* power is gone: the chip ignores everything */
     uint32_t violations, programs, erases, max_page_run;
+    uint32_t forbid_lo, forbid_hi;      /* norsim_forbid() */
+    const struct kw_sim_env *env;       /* set by the test behind norsim_reset(): a violation is also reported there. NULL: not */
 };
 
 /* The callbacks; ctx: a struct norsim. */
@@ -25,5 +28,9 @@ void norsim_select(void *ctx, int on);
 void norsim_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, uint32_t len);
 /* A new chip: erased, on the bus, with power for ever. */
 void norsim_reset(struct norsim *s);
+/* No program and no erase may touch [lo, hi) from now on; lo == hi: all may. Violations: that; a program without write enable
+ * or over bytes that are not erased; a command that names or reaches an address behind the end of the chip, which a real one
+ * takes for one at its start; an erase address that is no multiple of 4 KiB. */
+void norsim_forbid(struct norsim *s, uint32_t lo, uint32_t hi);
 
 #endif /* SPI_NOR_MODEL_H */

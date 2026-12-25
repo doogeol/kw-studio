@@ -4,10 +4,11 @@
  * state, `mounted`, the lists of open objects and their flag `open`. mounts_lock protects the list of mounted file
  * systems; who needs both takes mounts_lock first. */
 #include <string.h>
+#include <kw/guard.h>
 #include <kw/kw_fs.h>
 #include <kw/kw_export.h>
 
-/* Not exported: mounting, formatting and kw_fs_set_root(). A module works on kw_fs_root(). */
+/* Not exported: mounting, formatting, kw_fs_set_root() and kw_fs_bad_requests(). A module works on kw_fs_root(). */
 KW_EXPORT_HEADER(fs, "kw/kw_fs.h");
 KW_EXPORT_RULE(fs, "opaque kw_fs");                 /* modules hand the pointer on */
 KW_EXPORT_RULE(fs, "nofollow lfs_file_config lfs_attr");       /* pointers of littlefs inside an open file */
@@ -21,10 +22,27 @@ static kw_mutex_t mounts_lock = { .waitq = { &mounts_lock.waitq, &mounts_lock.wa
 static kw_fs_t *volatile root;              /* one aligned word */
 
 /* ---- littlefs <-> block device ----------------------------------------- */
+/* 1: the piece lies in a block of the device and is made of whole units. littlefs asks for something else only when its own
+ * state or what it has read from the medium is damaged; that must not reach a driver. Checked against the configuration that
+ * littlefs works with; the driver has a geometry of its own. */
+static __attribute__((noinline)) int bd_ok(const struct lfs_config *c, lfs_block_t block, lfs_off_t off, lfs_size_t size,
+                                           lfs_size_t unit)
+{
+    kw_fs_t *fs = c->context;
+
+    if (KW_GUARD_CHECK(FS_L3, block < c->block_count && kw_span_ok(off, size, c->block_size) && off % unit == 0u &&
+                              size % unit == 0u))
+        return 1;
+    fs->bad_requests++;
+    return 0;
+}
+
 static int bd_read(const struct lfs_config *c, lfs_block_t block, lfs_off_t off,
                    void *buf, lfs_size_t size)
 {
     const kw_blockdev_t *d = ((kw_fs_t *)c->context)->dev;
+    if (!bd_ok(c, block, off, size, c->read_size))
+        return LFS_ERR_INVAL;
     return d->read(d->ctx, block, off, buf, size) ? LFS_ERR_IO : 0;
 }
 
@@ -32,12 +50,16 @@ static int bd_prog(const struct lfs_config *c, lfs_block_t block, lfs_off_t off,
                    const void *buf, lfs_size_t size)
 {
     const kw_blockdev_t *d = ((kw_fs_t *)c->context)->dev;
+    if (!bd_ok(c, block, off, size, c->prog_size))
+        return LFS_ERR_INVAL;
     return d->prog(d->ctx, block, off, buf, size) ? LFS_ERR_IO : 0;
 }
 
 static int bd_erase(const struct lfs_config *c, lfs_block_t block)
 {
     const kw_blockdev_t *d = ((kw_fs_t *)c->context)->dev;
+    if (!bd_ok(c, block, 0u, c->block_size, 1u))
+        return LFS_ERR_INVAL;
     return d->erase(d->ctx, block) ? LFS_ERR_IO : 0;
 }
 
@@ -127,12 +149,14 @@ static void forget(kw_fs_t *fs)
 static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
 {
     struct lfs_config *c = &fs->cfg;
+    uint32_t units;
 
     if (!fs || !dev || !dev->read || !dev->prog || !dev->erase ||
         !dev->read_size || !dev->prog_size || !dev->block_size ||
         dev->block_count < 4 ||
         KW_CFG_FS_CACHE % dev->read_size || KW_CFG_FS_CACHE % dev->prog_size ||
-        dev->block_size % KW_CFG_FS_CACHE || (KW_CFG_FS_LOOKAHEAD & 7))
+        dev->block_size % KW_CFG_FS_CACHE || (KW_CFG_FS_LOOKAHEAD & 7) ||
+        !kw_span_mul(dev->block_size / dev->read_size, dev->block_count, &units))   /* a driver counts in these, with 32 bits */
         return KW_EINVAL;
     forget(fs);
     memset(fs, 0, sizeof(*fs));
@@ -156,6 +180,21 @@ static int setup(kw_fs_t *fs, const kw_blockdev_t *dev)
     return KW_OK;
 }
 
+/* Mounts what is on the medium. A file system that was made for another size of device is damage, not a wrong argument: littlefs
+ * refuses it, and so does the comparison behind it, by the number that littlefs then works with. */
+static __attribute__((noinline)) int mount_medium(kw_fs_t *fs)
+{
+    int r = lfs_mount(&fs->lfs, &fs->cfg);
+
+    if (r == LFS_ERR_INVAL)
+        return LFS_ERR_CORRUPT;
+    if (r == 0 && !KW_GUARD_CHECK(FS_L1, fs->lfs.block_count == fs->dev->block_count)) {
+        (void)lfs_unmount(&fs->lfs);
+        r = LFS_ERR_CORRUPT;
+    }
+    return r;
+}
+
 int kw_fs_format(kw_fs_t *fs, const kw_blockdev_t *dev)
 {
     int r = kw_mutex_lock(&mounts_lock, KW_FOREVER);
@@ -177,11 +216,11 @@ int kw_fs_mount(kw_fs_t *fs, const kw_blockdev_t *dev, int format_if_needed)
         return r;
     r = setup(fs, dev);
     if (!r) {
-        r = lfs_mount(&fs->lfs, &fs->cfg);
+        r = mount_medium(fs);
         if (r && format_if_needed) {
             r = lfs_format(&fs->lfs, &fs->cfg);
             if (!r)
-                r = lfs_mount(&fs->lfs, &fs->cfg);
+                r = mount_medium(fs);
         }
         if (!r) {
             fs->next = mounts;
@@ -454,6 +493,17 @@ int kw_fs_usage(kw_fs_t *fs, uint32_t *used_blocks, uint32_t *total_blocks)
     return KW_OK;
 }
 KW_EXPORT(fs, kw_fs_usage);
+
+uint32_t kw_fs_bad_requests(kw_fs_t *fs)
+{
+    uint32_t n = 0;
+
+    if (lock_fs(fs) == KW_OK) {
+        n = fs->bad_requests;
+        (void)kw_mutex_unlock(&fs->lock);
+    }
+    return n;
+}
 
 /* ---- the end of a module ----------------------------------------------- */
 uint32_t kw_fs_purge(uintptr_t lo, uintptr_t hi)

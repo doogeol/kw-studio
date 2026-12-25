@@ -365,6 +365,25 @@ static int do_select(struct emmc_card *c, uint32_t arg, uint32_t resp[4])
     return EMMC_RSP_NONE;
 }
 
+/* A command for the blocks [block, block + count) of the selected area, count not 0. */
+static void judge(struct emmc_card *c, uint8_t index, uint32_t block, uint32_t count, int write)
+{
+    uint32_t area = c->ext_csd[179] & 7u, all = area_blocks(c, area);
+
+    if (block >= all || count > all - block)
+        violation(c, "eMMC: a command behind the end of the area", index, block);
+    else if (write && area == c->forbid_area && block < c->forbid_hi && block + count > c->forbid_lo &&
+             c->forbid_lo < c->forbid_hi)
+        violation(c, "eMMC: a write to a forbidden range", index, block);
+}
+
+void emmc_card_forbid(struct emmc_card *c, uint32_t area, uint32_t lo, uint32_t hi)
+{
+    c->forbid_area = (uint8_t)area;
+    c->forbid_lo = lo;
+    c->forbid_hi = hi;
+}
+
 /* The block that an address names; adds the bits of a bad one to *bits. */
 static uint32_t block_of(const struct emmc_card *c, uint32_t arg, uint32_t *bits)
 {
@@ -389,6 +408,7 @@ static int do_transfer(struct emmc_card *c, uint8_t index, uint32_t arg, uint32_
     if (c->state != EMMC_TRAN || area > 2u || (c->ext_csd[61] == 1u && !multi))
         return illegal(c);
     block = block_of(c, arg, &bits);
+    judge(c, index, block, count != 0u ? count : 1u, write);
     if (c->ext_csd[61] == 1u && ((block | count) & 7u))
         bits |= ST_MISALIGN;
     if (hit(&c->fault.range_err_cmd))
@@ -454,19 +474,27 @@ static int do_erase(struct emmc_card *c, uint8_t index, uint32_t arg, uint32_t r
         return illegal(c);
     if (index == 35u) {
         c->erase_from = block_of(c, arg, &bits);
+        judge(c, index, c->erase_from, 1, 0);           /* what it erases is judged with its end */
         c->erase_step = bits == 0u;
     } else if (index == 36u) {
         c->erase_to = block_of(c, arg, &bits);
-        if (c->erase_step != 1u)
+        if (c->erase_step != 1u) {
             bits |= ST_ERASE_SEQ;
-        else if (bits == 0u && c->erase_to < c->erase_from)
+            violation(c, "eMMC: CMD36 without CMD35", arg, 0);
+        } else if (bits == 0u && c->erase_to < c->erase_from) {
             bits |= ST_ERASE_PARAM;
+            violation(c, "eMMC: the end of an erase lies before its start", c->erase_from, c->erase_to);
+        } else {
+            judge(c, index, c->erase_from, c->erase_to - c->erase_from + 1u, 1);
+        }
         c->erase_step = bits == 0u ? 2u : 0u;
     } else {
-        if (c->erase_step != 2u)
+        if (c->erase_step != 2u) {
             bits |= ST_ERASE_SEQ;
-        else if (!(arg == 0u || (arg == 1u && (c->ext_csd[231] & 0x10u)) || (arg == 3u && c->ext_csd[192] >= 6u)))
+            violation(c, "eMMC: CMD38 without a range", arg, 0);
+        } else if (!(arg == 0u || (arg == 1u && (c->ext_csd[231] & 0x10u)) || (arg == 3u && c->ext_csd[192] >= 6u))) {
             bits |= ST_ERASE_PARAM;
+        }
         c->erase_step = 0;
         r1(c, resp, bits);
         if (bits)

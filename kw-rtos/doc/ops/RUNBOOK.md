@@ -147,4 +147,5 @@
 | -17 | `EPROT` | write-protected in the device itself |
 | -18 | `ERANGE` | not possible exactly as asked; the call hands back the nearest that is |
 | -19 | `ELATE` | the frame asked for has already started; nothing was posted (kw/kw_trig.h) |
+| -20 | `EGUARD` | a storage guard has stopped a request that a layer above should have refused (kw/guard.h) |
 <!-- kw doc: end -->

@@ -2,6 +2,26 @@
 #include <string.h>
 #include "spi_nor_model.h"
 
+static void bad(struct norsim *s, const char *what)
+{
+    s->violations++;
+    if (s->env != NULL)
+        s->env->violation(s->env->host, what, s->cmd, s->addr);
+}
+
+/* [a, a + n) is changed. */
+static void judge(struct norsim *s, uint32_t a, uint32_t n)
+{
+    if (s->forbid_lo < s->forbid_hi && a < s->forbid_hi && a + n > s->forbid_lo)
+        bad(s, "norsim: a write to a forbidden range");
+}
+
+void norsim_forbid(struct norsim *s, uint32_t lo, uint32_t hi)
+{
+    s->forbid_lo = lo;
+    s->forbid_hi = hi;
+}
+
 void norsim_select(void *ctx, int on)
 {
     struct norsim *s = (struct norsim *)ctx;
@@ -13,9 +33,12 @@ void norsim_select(void *ctx, int on)
             s->wel = 1;
         } else if (s->cmd == 0x20 && s->n == 4) {      /* sector erase */
             uint32_t base = s->addr & ~4095u & (NOR_SIZE - 1), len = 4096;
+            if ((s->addr & 4095u) != 0u)
+                bad(s, "norsim: the address of an erase is no sector");
             if (!s->wel)
-                s->violations++;
+                bad(s, "norsim: erase without write enable");
             else {
+                judge(s, base, 4096);
                 if (s->ops_left == 0) {                 /* power fails mid-erase */
                     len = 1500;
                     s->dead = 1;
@@ -65,17 +88,23 @@ static void nor_byte(struct norsim *s, uint8_t out, uint8_t *in)
     case 0x20:
         if (s->n <= 3) {
             s->hdr[s->n] = out;
-            if (s->n == 3)
+            if (s->n == 3) {
                 s->addr = ((uint32_t)s->hdr[1] << 16) | ((uint32_t)s->hdr[2] << 8) | s->hdr[3];
+                if (s->addr >= NOR_SIZE)
+                    bad(s, "norsim: an address behind the end of the chip");
+            }
         } else if (s->cmd == 0x03) {
+            if (s->addr == NOR_SIZE)
+                bad(s, "norsim: a read over the end of the chip");
             *in = s->mem[(s->addr++) & (NOR_SIZE - 1)];
         } else if (s->cmd == 0x02) {
             uint32_t a = s->addr & (NOR_SIZE - 1);
             if (!s->wel) {
-                s->violations++;                        /* program without WREN */
+                bad(s, "norsim: program without write enable");
             } else {
                 if (out & ~s->mem[a])
-                    s->violations++;                    /* needs an erase first */
+                    bad(s, "norsim: program over bytes that are not erased");
+                judge(s, a, 1);
                 s->mem[a] &= out;
             }
             if (s->n - 3 > s->max_page_run)
@@ -84,7 +113,7 @@ static void nor_byte(struct norsim *s, uint8_t out, uint8_t *in)
             s->addr = (s->addr & ~255u) | ((s->addr + 1) & 255u);
             if ((s->addr & 255u) == 0 && s->n - 3 > 0 && s->n - 3 < 256 &&
                 ((a & 255u) != 255u))
-                s->violations++;
+                bad(s, "norsim: a page program that wraps");
         }
         break;
     }

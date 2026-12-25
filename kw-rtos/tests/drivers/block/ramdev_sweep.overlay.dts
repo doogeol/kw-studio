@@ -1,0 +1,8 @@
+/*
+ * One RAM disk: the driver is in the image. An overlay of boards/sim/board.dts.
+ */
+/ {
+	ramdisk0: ramdisk0 {
+		compatible = "kw,ramdisk";
+	};
+};

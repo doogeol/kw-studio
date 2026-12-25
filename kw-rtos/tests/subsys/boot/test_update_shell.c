@@ -455,7 +455,7 @@ static void test_file(void)
     uint32_t n;
     int r;
 
-    kw_ramdisk_init(&disk, mem, 512, 128);
+    CHECK(kw_ramdisk_init(&disk, mem, sizeof mem, 512, 128) == KW_OK);
     CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK);
     good_read = disk.dev.read;
     disk.dev.read = failing_read;

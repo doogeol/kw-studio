@@ -555,7 +555,7 @@ kw_fs_shell_init(&fs);                      /* 쉘에 ls, cat 등 추가 */
 | 이름 API | `kw_fs_remove` `rename` `mkdir` `stat` `opendir` `readdir` `closedir` `usage` |
 | SPI NOR 칩 | `kw_spinor_init` (`kw/spinor.h`): 표준 JEDEC 명령(읽기 03h, 페이지 쓰기 02h, 4KB 섹터 지우기 20h), 3바이트 주소, 16MB까지. SPI 전송 함수와 칩 선택 함수만 주면 된다. 디바이스트리에 적은 플래시는 드라이버 `spi_nor`가 맡는다: 물리 주소로 읽고 쓰기, 쓰기 보호, 네 줄, 보안 레지스터 ([doc/spi-flash.md](doc/spi-flash.md)) |
 | 파티션 | `kw_blockdev_from_partition` (`kw/storage.h`): 디바이스트리에 적은 파티션 위에 올린다. NOR, eMMC, RAM 디스크가 같다 ([doc/storage.md](doc/storage.md)) |
-| RAM 디스크 | `kw_ramdisk_init` (`kw/blockdev.h`): 테스트용 |
+| RAM 디스크 | `kw_ramdisk_init` (`kw/blockdev.h`): 테스트용. 메모리의 실제 크기를 함께 준다. 디스크가 그보다 크면 `KW_EINVAL` |
 | 다른 저장 장치 | `kw_blockdev_t`에 읽기, 쓰기, 지우기 함수를 채우면 된다 (내장 플래시 등) |
 | 모듈 연동 (`kw/kw_module.h`) | `kw_fs_load_module(fs, path, flags, argc, argv, &key)`, `kw_fs_load_modules(fs, dir, report, ctx)` |
 | 루트 파일 시스템 | `kw_fs_set_root(&fs)`로 정하고 `kw_fs_root()`로 얻는다. 모듈은 이 함수로 파일 시스템을 찾는다 |

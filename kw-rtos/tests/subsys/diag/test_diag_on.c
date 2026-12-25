@@ -231,7 +231,7 @@ static void test_start_list(void)
     uint32_t i;
 
     memset(mem, 0xFF, sizeof(mem));
-    kw_ramdisk_init(&disk, mem, 512, 32);
+    CHECK(kw_ramdisk_init(&disk, mem, sizeof(mem), 512, 32) == KW_OK);
     CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK && kw_fs_mkdir(&fs, "/mod") == KW_OK);
     CHECK(kw_fs_write_file(&fs, "/mod/a.kwm", "no module", 9) >= 0);
     CHECK(kw_fs_load_modules(&fs, "/mod", note_refused, NULL) == 1 && refused == 1);

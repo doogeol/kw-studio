@@ -41,3 +41,15 @@ target_include_directories(t_storage_mmc_c01 PRIVATE ${KW_ROOT}/tests/drivers/bl
 get_target_property(files host_storage_mmc_c01.normal SOURCES)
 list(FILTER files EXCLUDE REGEX "/subsys/emmc/|/drivers/mmc/mmc_core[.]c$")
 set_property(TARGET host_storage_mmc_c01.normal PROPERTY SOURCES ${files})
+
+# Requests that leave a partition or its block device, on the kernel stand-in; and the same without the check of the block device,
+# whose block numbers can wrap to another block of the partition.
+include(${KW_ROOT}/tests/drivers/dma/dma.inc)        # kw_dma_control()
+set(sweep VARIANTS c01 SOURCES test_storage_sweep.c ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc storage
+    DTS full DT_OVERLAYS ${dir}/sweep.overlay.dts CONFIG KW_CFG_STORAGE=1 KW_CFG_RAMDISK_BYTES=20480)
+kw_add_host_test(storage_sweep ${sweep})
+kw_dma_control(storage_sweep_control ${KW_ROOT}/subsys/storage/kw_storage.c "    return block >= pb->bd.block_count || off > "
+               "    return block == 0xFFFFFFFEu || off > " ${sweep} DEFINES KW_SWEEP_MUTANT=2)
+foreach(area storage_sweep storage_sweep_control)
+  target_include_directories(t_${area}_c01 PRIVATE ${KW_ROOT}/drivers)
+endforeach()

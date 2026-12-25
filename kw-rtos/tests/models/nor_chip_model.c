@@ -144,6 +144,33 @@ void nor_chip_range(const struct nor_chip *c, int volatile_too, uint32_t r[2])
     range_of(c, volatile_too ? c->vv : c->nv, r);
 }
 
+void nor_chip_forbid(struct nor_chip *c, uint32_t lo, uint32_t hi)
+{
+    c->forbid_lo = lo;
+    c->forbid_hi = hi;
+}
+
+void nor_chip_allow_sec(struct nor_chip *c, uint32_t registers)
+{
+    c->sec_judged = 1;
+    c->sec_allowed = (uint8_t)registers;
+}
+
+/* A command for [a, a + n) of the array: as the driver sent it, before the chip drops the bits that it does not need. */
+static void judge(struct nor_chip *c, uint32_t a, uint32_t n, int write)
+{
+    if (a >= c->size || n > c->size - a)
+        bad(c, "nor: a command behind the end of the chip", a);
+    else if (write && c->forbid_lo < c->forbid_hi && a < c->forbid_hi && a + n > c->forbid_lo)
+        bad(c, "nor: a write to a forbidden range", a);
+}
+
+static void judge_sec(struct nor_chip *c, uint32_t k)
+{
+    if (c->sec_judged && (c->sec_allowed >> k & 1u) == 0u)
+        bad(c, "nor: a command to a forbidden security register", k);
+}
+
 int nor_chip_protected(const struct nor_chip *c, uint32_t off, uint32_t len)
 {
     uint32_t r[2], a;
@@ -265,6 +292,7 @@ static void sr_command(struct nor_chip *c)
     uint32_t n = c->nin;
     int locked = (c->p->maker != 'M' && (c->vv[1] & 1u)) || ((c->vv[0] & 0x80u) && c->wp_low && !quad_on(c));
 
+    c->writes++;
     if (!c->wel && !c->vol_en) {
         bad(c, "nor: status write without write enable", n);
         return;
@@ -436,6 +464,8 @@ static uint8_t next_out(struct nor_chip *c)
     case 0xE0: return *unit(c, a) ? 0xFF : 0x00;
     case 0x48:
         k = (a >> 12) - p->sec0;
+        if (n == 0u)
+            judge_sec(c, k);
         if (k >= p->nsec || (a & 0xFFFu) + n >= p->secsz) {
             if ((a & 0xFFFu) + n != p->secsz || k >= p->nsec)
                 bad(c, "nor: read beyond a security register", a + n);
@@ -450,6 +480,8 @@ static uint8_t next_out(struct nor_chip *c)
             }
             return c->sec[(a + n) / 512u][(a + n) & 511u];
         }
+        if (n == 0u ? a >= c->size : a < c->size && n == c->size - a)      /* once in each command */
+            judge(c, a, n + 1u, 0);
         return c->mem[(a + n) % c->size];
     }
     v |= c->noise[c->op == 0x05 ? 0 : c->op == 0x35 || (p->maker == 'M' && (n & 1u) == 0u) ? 1 : 2];      /* the status registers */
@@ -476,6 +508,7 @@ static void program(struct nor_chip *c)
     uint32_t i, a = c->addr, n = c->nin, k;
     uint8_t *cell;
 
+    c->writes++;
     if (!enabled(c) || n == 0u)
         return;
     if ((a & 255u) + n > 256u)
@@ -488,6 +521,7 @@ static void program(struct nor_chip *c)
     }
     if (c->op == 0x42) {
         k = (a >> 12) - c->p->sec0;
+        judge_sec(c, k);
         if (k >= c->p->nsec || (a & 0xFFFu) >= c->p->secsz) {
             bad(c, "nor: program beyond the security registers", a);
             return;
@@ -509,6 +543,7 @@ static void program(struct nor_chip *c)
         }
         cell = &c->sec[k][a & 256u];
     } else {
+        judge(c, a, n, 1);
         a %= c->size;
         if (nor_chip_protected(c, a, n)) {
             refuse(c);
@@ -523,10 +558,14 @@ static void program(struct nor_chip *c)
 
 static void erase(struct nor_chip *c, uint32_t a, uint32_t n, uint32_t us)
 {
+    c->writes++;
     if (!enabled(c))
         return;
     if (c->otp_mode)
         bad(c, "nor: erase in the OTP mode", a);
+    if ((a & (n - 1u)) != 0u)
+        bad(c, "nor: the address of an erase is not on its unit", a);
+    judge(c, a & ~(n - 1u), n, 1);
     a = a % c->size & ~(n - 1u);
     c->fail = 0;
     if (nor_chip_protected(c, a, n) || c->fail_next) {
@@ -581,6 +620,7 @@ static void execute(struct nor_chip *c)
     case 0x81: erase(c, c->addr, c->p->cr31 && (c->vv[2] & 0x80u) ? 512 : 256, c->t_4k); break;
     case 0x44:
         k = (c->addr >> 12) - c->p->sec0;
+        judge_sec(c, k);
         if (!enabled(c))
             break;
         c->fail = 0;

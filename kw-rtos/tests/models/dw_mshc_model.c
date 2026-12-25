@@ -245,6 +245,8 @@ static int dma_block(struct dw_mshc_model *m, int to_memory)
             bad(m, "dw_mshc: LD does not mark the end of BYTCNT", m->des[0], m->bytes_left);
         m->desc = (m->des[0] & 0x10u) != 0u ? m->des[3] : m->desc + 16u;
     }
+    if (m->bytes_left == 512u && m->buf_left != 0u)
+        bad(m, "dw_mshc: a descriptor is longer than BYTCNT", m->des[1], m->buf_left);
     m->dma_blocks++;
     return 1;
 }

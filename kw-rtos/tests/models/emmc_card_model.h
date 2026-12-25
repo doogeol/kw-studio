@@ -117,6 +117,8 @@ struct emmc_card {
     uint32_t next, left;            /* block; blocks to go, 0xFFFFFFFF: until CMD12 */
     uint32_t erase_from, erase_to;
     uint8_t  erase_step;
+    uint8_t  forbid_area;           /* emmc_card_forbid() */
+    uint32_t forbid_lo, forbid_hi;
     uint32_t nchunks;
     uint32_t chunk[EMMC_CHUNKS_MAX];        /* area << 28 | number of the piece */
     uint32_t ncached;               /* what the medium still holds of blocks that are only in the cache, oldest first */
@@ -163,7 +165,14 @@ void emmc_card_rst_n(struct emmc_card *c, uint64_t now_us);
 /* Power off and on: volatile settings, cache and state are gone. */
 void emmc_card_power_cycle(struct emmc_card *c, uint64_t now_us);
 void emmc_card_log_clear(struct emmc_card *c);
+/* No write, erase, trim or discard may touch the blocks [lo, hi) of this area from now on, whatever the driver believes; lo == hi:
+ * all may. One range at a time. */
+void emmc_card_forbid(struct emmc_card *c, uint32_t area, uint32_t lo, uint32_t hi);
 /* Rules that the host has broken so far; c->what names the last one:
+ *   - CMD17, 18, 24, 25, 35 or 36 with an address behind the end of the selected area, or a CMD23 count that runs over it. The
+ *     device answers as the standard says, ADDRESS_OUT_OF_RANGE, but a driver has to know better
+ *   - a range of an erase whose end lies before its start; CMD36 or 38 out of order
+ *   - what emmc_card_forbid() names
  *   - a command or a block without a clock; a clock above 400 kHz before the end of CMD3, or above what the timing in
  *     EXT_CSD [185], DEVICE_TYPE and TRAN_SPEED allow
  *   - a block on another width or timing than the device was switched to (it is corrupted, too)

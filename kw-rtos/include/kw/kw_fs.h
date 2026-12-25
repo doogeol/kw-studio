@@ -56,6 +56,7 @@ typedef struct kw_fs {
     struct kw_file *files;      /* what is open, linked by `next` of the objects */
     struct kw_dir *dirs;
     kw_mutex_t lock;
+    uint32_t bad_requests;      /* see kw_fs_bad_requests() */
     uint8_t mounted;
     uint8_t read_buf[KW_CFG_FS_CACHE];
     uint8_t prog_buf[KW_CFG_FS_CACHE];
@@ -110,7 +111,9 @@ typedef struct kw_fs_dirent {
  *   dev                the storage; it and `fs` must stay valid until kw_fs_unmount()
  *   format_if_needed   non-zero: a device that cannot be mounted is formatted, which ERASES it, and mounted
  * If `fs` is mounted already, that mount ends as if the power had failed: nothing is written, and what was open on it
- * is not open any more. KW_EINVAL also for a device whose geometry does not fit KW_CFG_FS_CACHE. */
+ * is not open any more. KW_EINVAL also for a device whose geometry does not fit KW_CFG_FS_CACHE, or that has 2^32
+ * pieces of read_size bytes or more.
+ * KW_EIO: without format_if_needed, also for a file system that was made for a device of another size. */
 int kw_fs_mount(kw_fs_t *fs, const kw_blockdev_t *dev, int format_if_needed);
 
 /* End the use of the device. Waits for a call that is in progress. Close all files first: one that is still open loses
@@ -180,6 +183,11 @@ int kw_fs_closedir(kw_dir_t *dir);
 /* Blocks in use and in total (the size of a block is that of the device). Either pointer may be NULL. Looks at the whole
  * file system: the time grows with its contents. */
 int kw_fs_usage(kw_fs_t *fs, uint32_t *used_blocks, uint32_t *total_blocks);
+
+/* How often littlefs has asked for a block or a piece that the device does not have, since the mount; 0 if `fs` is not mounted.
+ * Such a request never reaches the driver. Anything but 0 means that the file system on the medium, or the memory of this one,
+ * is damaged: save what can still be read and format it. */
+uint32_t kw_fs_bad_requests(kw_fs_t *fs);
 
 /* Close every file and directory, on every mounted file system, whose object starts at an address in lo to hi - 1, as
  * kw_fs_close() and kw_fs_closedir() do: what was written is committed. For the unload of a module, before its memory

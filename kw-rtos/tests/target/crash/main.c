@@ -129,8 +129,7 @@ static int cmd_mount(kw_shell_t *sh, int argc, char **argv)
     (void)sh;
     (void)argc;
     (void)argv;
-    kw_ramdisk_init(&disk, disk_ram, DISK_BLOCK, DISK_BLOCKS);
-    if (kw_fs_mount(&fs, &disk.dev, 1) != KW_OK)
+    if (kw_ramdisk_init(&disk, disk_ram, sizeof disk_ram, DISK_BLOCK, DISK_BLOCKS) != KW_OK || kw_fs_mount(&fs, &disk.dev, 1) != KW_OK)
         return KW_EIO;
     kw_fs_set_root(&fs);
     return kw_mod_shell_init(&fs);

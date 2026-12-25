@@ -114,6 +114,8 @@ static int cmd_df(kw_shell_t *sh, int argc, char **argv)
     shift = total > UINT32_MAX / bs ? 10 : 0;       /* from 4 GiB on in KiB: the numbers have 32 bits */
     kw_shell_printf(sh, "%u of %u %s used (%u of %u blocks of %u)\n", (uint32_t)((uint64_t)used * bs >> shift),
                     (uint32_t)((uint64_t)total * bs >> shift), shift ? "KiB" : "bytes", used, total, bs);
+    if (kw_fs_bad_requests(sh_fs) != 0u)
+        kw_shell_printf(sh, "damaged: %u requests outside the device\n", kw_fs_bad_requests(sh_fs));
     return KW_OK;
 }
 

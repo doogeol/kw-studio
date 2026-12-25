@@ -428,6 +428,34 @@
 #define KW_CFG_FS_NAME_MAX 63
 #endif
 
+/* ==== storage-guards ==== */
+
+/* @kwopt KW_CFG_STORAGE_GUARD int 1..2
+ * What the last check before a storage command does (kw/guard.h). No value takes a check away. 2: it compares with a limit that
+ * is stored twice, and keeps a record of the first request that it had to stop. 1: it compares with a second plain copy and
+ * keeps nothing, for a firmware the size of a ROM: about 200 B of code less. */
+#ifndef KW_CFG_STORAGE_GUARD
+#define KW_CFG_STORAGE_GUARD 2
+#endif
+
+/* @kwopt KW_CFG_STORAGE_GUARD_LATCH bool
+ * After the last check has stopped a request, writes and erases of all storage return KW_EGUARD until the next reset; reads go
+ * on. Needs KW_CFG_STORAGE_GUARD=2. */
+#ifndef KW_CFG_STORAGE_GUARD_LATCH
+#if KW_CFG_STORAGE_GUARD > 1
+#define KW_CFG_STORAGE_GUARD_LATCH 1
+#else
+#define KW_CFG_STORAGE_GUARD_LATCH 0
+#endif
+#endif
+
+/* @kwopt KW_CFG_STORAGE_GUARD_BUF bool
+ * A storage read or a DMA transfer into the code or the constants of the running program is refused. NO EFFECT YET: the check
+ * comes with the guards of kw_dma_map(). */
+#ifndef KW_CFG_STORAGE_GUARD_BUF
+#define KW_CFG_STORAGE_GUARD_BUF 1
+#endif
+
 /* ==== modules-symbols ==== */
 
 /* @kwopt KW_CFG_MODULES bool
@@ -1141,6 +1169,9 @@
 #endif
 
 /* subsystems */
+#if KW_CFG_STORAGE_GUARD_LATCH && KW_CFG_STORAGE_GUARD < 2
+#error "KW_CFG_STORAGE_GUARD_LATCH=1 needs KW_CFG_STORAGE_GUARD=2, which keeps the record of the trip"
+#endif
 #if KW_CFG_FS_LOOKAHEAD % 8 != 0
 #error "KW_CFG_FS_LOOKAHEAD must be a multiple of 8"
 #endif

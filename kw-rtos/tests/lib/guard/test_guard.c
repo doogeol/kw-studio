@@ -1,0 +1,103 @@
+/* The record of a storage guard (kw/guard.h): what a trip leaves behind, the hook, the latch, trips on several cores. */
+#include <kw/guard.h>
+#include "kw_test.h"
+#include <kw/kw_atomic.h>
+
+static kw_atomic_t hooks;
+static struct kw_guard_trip told;
+void kw_guard_hook(const struct kw_guard_trip *t)
+{
+    told = *t;
+    (void)kw_atomic_inc(&hooks);
+}
+
+static void test_before(void)
+{
+    struct kw_guard_trip t = { 1, 2, 3, 4, 5, 6 };
+
+    kw_guard_get(&t);
+    CHECK(sizeof t == 16 && t.trips == 0 && t.start == 0 && t.count == 0 && t.site == KW_GUARD_SITE_NONE && t.latched == 0);
+    CHECK(!kw_guard_latched() && kw_atomic_get(&hooks) == 0);
+}
+
+static void test_trip(void)
+{
+    struct kw_guard_trip t;
+
+    CHECK(kw_guard_trip(KW_GUARD_SITE_SPINOR, 0x00FFF000u, 4096) == KW_EGUARD);
+    kw_guard_get(&t);
+#if KW_CFG_STORAGE_GUARD > 1
+    CHECK(t.trips == 1 && t.site == KW_GUARD_SITE_SPINOR && t.start == 0x00FFF000u && t.count == 4096);
+    CHECK(t.latched == KW_CFG_STORAGE_GUARD_LATCH && kw_guard_latched() == KW_CFG_STORAGE_GUARD_LATCH);
+    CHECK(kw_atomic_get(&hooks) == 1 && memcmp(&told, &t, sizeof t) == 0);
+    CHECK(kw_guard_trip(KW_GUARD_SITE_SEAL, 7, 8) == KW_EGUARD);            /* counted; the first one stays */
+    kw_guard_get(&t);
+    CHECK(t.trips == 2 && t.site == KW_GUARD_SITE_SPINOR && t.start == 0x00FFF000u && kw_atomic_get(&hooks) == 2);
+#else
+    CHECK(t.trips == 0 && t.site == KW_GUARD_SITE_NONE && kw_atomic_get(&hooks) == 0 && !kw_guard_latched());
+#endif
+}
+
+#if KW_CFG_STORAGE_GUARD_LATCH
+static void test_saturates(void)
+{
+    struct kw_guard_trip t;
+
+    kw_guard_record.trips = 0xFFFFFFFEu;
+    (void)kw_guard_trip(KW_GUARD_SITE_NOR, 1, 1);
+    (void)kw_guard_trip(KW_GUARD_SITE_NOR, 1, 1);
+    (void)kw_guard_trip(KW_GUARD_SITE_NOR, 1, 1);
+    kw_guard_get(&t);
+    CHECK(t.trips == 0xFFFFFFFFu && t.site == KW_GUARD_SITE_SPINOR);
+    memset(&kw_guard_record, 0, sizeof kw_guard_record);
+    CHECK(!kw_guard_latched());
+}
+
+/* Several cores trip at once: one of them is the first, and its three numbers belong together. */
+#define TRIPPERS 4u
+#define TIMES    500u
+static kw_thread_t threads[TRIPPERS];
+static uint32_t stacks[TRIPPERS][1024];
+
+static void tripper(void *arg)
+{
+    uint32_t id = (uint32_t)(uintptr_t)arg, i;
+
+    for (i = 0; i < TIMES; i++)
+        (void)kw_guard_trip(id, id * 100u, id * 1000u);
+}
+
+static void test_cores(void)
+{
+    struct kw_guard_trip t;
+    uint32_t i;
+
+    kw_atomic_set(&hooks, 0);
+    for (i = 0; i < TRIPPERS; i++)
+        CHECK(kw_thread_create(&threads[i], "trip", tripper, (void *)(uintptr_t)(i + 1u), stacks[i], sizeof stacks[i], 12,
+                               KW_AFFINITY_ANY) == KW_OK);
+    for (i = 0; i < TRIPPERS; i++)
+        CHECK(kw_thread_join(&threads[i], 5000) == KW_OK);
+    kw_guard_get(&t);
+    CHECK(t.trips == TRIPPERS * TIMES && kw_atomic_get(&hooks) == TRIPPERS * TIMES && t.latched == 1);
+    CHECK(t.site >= 1u && t.site <= TRIPPERS && t.start == t.site * 100u && t.count == t.site * 1000u);
+}
+#endif
+
+/* A check with a layer is its condition; the host counts the refusals. */
+static void test_check(void)
+{
+    memset(kw_guard_seen, 0, sizeof kw_guard_seen);
+    CHECK(KW_GUARD_CHECK(FS_L3, 1 == 1) == 1 && KW_GUARD_CHECK(FS_L3, 1 == 2) == 0 && KW_GUARD_CHECK(FS_L3, 0) == 0);
+    CHECK(kw_guard_seen[KW_GUARD_FS_L3] == 2 && kw_guard_seen[KW_GUARD_SEAL] == 0);
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_before)
+    KW_TEST(test_trip)
+#if KW_CFG_STORAGE_GUARD_LATCH
+    KW_TEST(test_saturates)
+    KW_TEST(test_cores)
+#endif
+    KW_TEST(test_check)
+KW_TESTS_END

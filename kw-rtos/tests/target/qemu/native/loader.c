@@ -66,7 +66,7 @@ static void first_thread(void *arg)
 
     (void)arg;
     MUST(kw_dev_init(1) == 0 && kw_mod_init(arena, sizeof arena) == KW_OK);
-    kw_ramdisk_init(&ramdisk, disk, 512, 32);
+    MUST(kw_ramdisk_init(&ramdisk, disk, sizeof disk, 512, 32) == KW_OK);
     MUST(kw_fs_mount(&fs, &ramdisk.dev, 1) == KW_OK);
     kw_fs_set_root(&fs);
     empty = kw_mod_free_bytes();

@@ -12,11 +12,11 @@ const char *kw_err_text(int code)
         "busy\0" "already exists\0" "not a valid module\0" "built for another CPU or module ABI\0"
         "no such file or directory\0" "no space left\0" "I/O error\0" "no such device\0" "not supported\0"
         "module needs a symbol this firmware does not have\0" "write-protected\0" "not possible exactly as asked\0"
-        "too late";
+        "too late\0" "stopped by a storage guard";
     const char *s = text;
     uint32_t n = 0u - (uint32_t)code;
 
-    if (n > 0u - (uint32_t)KW_ELATE)
+    if (n > 0u - (uint32_t)KW_EGUARD)
         return "failed";
     while (n-- != 0u)
         while (*s++ != '\0') { }

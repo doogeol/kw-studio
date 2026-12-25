@@ -90,11 +90,14 @@ struct nor_chip {
     uint8_t dead;                       /* the controller is cut off: nothing reaches the chip until nor_chip_reboot() */
     uint32_t tear;                      /* status write at work at a power cut: 0 new, 1 old, 2 one register old, 3 garbage */
     uint32_t seed;
+    uint32_t forbid_lo, forbid_hi;      /* nor_chip_forbid() */
+    uint8_t sec_judged, sec_allowed;    /* nor_chip_allow_sec() */
 
     /* counters */
     uint32_t one_time_sets, sr_writes, violations, cycles;
     uint32_t torn_array, torn_sr;       /* power cycles that met a program or an erase of the array, a status write at work */
     uint32_t count[256];                /* commands by opcode */
+    uint32_t writes;                    /* programs, erases and status writes that the chip was told to do, refused ones, too */
     uint32_t bad_mode_bytes;            /* EBh with a mode byte other than FFh */
 };
 extern const struct kw_sim_model_desc nor_chip_model_desc;
@@ -110,6 +113,11 @@ int nor_chip_protected(const struct nor_chip *c, uint32_t off, uint32_t len);
 /* Protected range of the block protection bits, stored (volatile_too = 0) or in force. */
 void nor_chip_range(const struct nor_chip *c, int volatile_too, uint32_t r[2]);
 int nor_chip_busy(const struct nor_chip *c);
+/* What nobody may do from now on, whatever the driver believes; each is a violation. lo == hi: every address may be written.
+ * These always are: an address, or the extent of a command, behind the end of the chip, which the chip takes for one at its
+ * start; an erase whose address is not on its unit. */
+void nor_chip_forbid(struct nor_chip *c, uint32_t lo, uint32_t hi);     /* a program or an erase in [lo, hi) */
+void nor_chip_allow_sec(struct nor_chip *c, uint32_t registers);        /* a command to a security register whose bit is 0 here */
 /* One byte on one line, for a test that drives the pins itself. */
 uint8_t nor_chip_byte(struct nor_chip *c, uint8_t tx);
 

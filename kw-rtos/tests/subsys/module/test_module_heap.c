@@ -329,7 +329,7 @@ static void test_objects_in_the_heap(void)
     CHECK(late == 0u);
 
     memset(disk_mem, 0xFF, sizeof(disk_mem));
-    kw_ramdisk_init(&disk, disk_mem, 512, 64);
+    CHECK(kw_ramdisk_init(&disk, disk_mem, sizeof(disk_mem), 512, 64) == KW_OK);
     CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK);
     n = make("fi", KW_MOD_APP, 8, -1);
     CHECK(kw_mod_load(file, n, 0, NULL) == KW_OK && kw_mod_wait("fi", &result, 2000) == KW_OK && result == 0);

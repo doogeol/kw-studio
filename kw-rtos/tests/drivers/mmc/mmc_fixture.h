@@ -4,7 +4,8 @@
  * with nothing behind it, and the block device blk0. HOST has 8 data lines, 52 MHz, high speed and the pin RST_n.
  *
  * DEFINES MMC_WITH_FS=1 adds the suite of the file system, 2 runs it alone. MMC_BOARD_ONLY=1 runs only the short one that fits a
- * board whose HOST has less, MMC_SWEEP=1 only the one that lets the controller fail.
+ * board whose HOST has less, MMC_SWEEP=1 only the one that lets the controller fail, MMC_RANGES=1 only that of the requests that
+ * leave the device.
  * An area runs on the real kernel, or, with DEFINES MMC_STAND_IN=1, on the one-thread stand-in, where time is virtual: only
  * there a limit of 60 seconds can be waited for. */
 #ifndef MMC_FIXTURE_H
@@ -24,6 +25,9 @@
 #endif
 #ifndef MMC_SWEEP
 #define MMC_SWEEP 0
+#endif
+#ifndef MMC_RANGES
+#define MMC_RANGES 0
 #endif
 #ifndef MMC_WITH_FS
 #define MMC_WITH_FS 0
@@ -129,5 +133,6 @@ void emmc_pm(void);
 void emmc_board(void);
 void emmc_fs(void);
 void mmc_sweep(void);
+void emmc_ranges(void);
 
 #endif /* MMC_FIXTURE_H */

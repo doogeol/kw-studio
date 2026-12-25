@@ -1230,7 +1230,7 @@ static void test_shell_init(void)
     CHECK(sh("help") == KW_OK && commands("insmod") == 1 && commands("rmmod") == 1 && commands("lsmod") == 1);
     CHECK(commands("load") == 0 && commands("run") == 0);
     memset(disk_mem, 0xFF, sizeof(disk_mem));
-    kw_ramdisk_init(&disk, disk_mem, 512, 64);
+    CHECK(kw_ramdisk_init(&disk, disk_mem, sizeof(disk_mem), 512, 64) == KW_OK);
     CHECK(kw_fs_mount(&fs, &disk.dev, 1) == KW_OK);
     kw_fs_set_root(&fs);
     CHECK(kw_mod_shell_init(&fs) == KW_OK && kw_mod_shell_init(&fs) == KW_OK && kw_mod_shell_init(NULL) == KW_OK);

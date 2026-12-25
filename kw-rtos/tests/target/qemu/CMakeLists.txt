@@ -215,6 +215,15 @@ qemu_test(kern_demo kern_demo expect=work_done[0]:+,samples_received:>25,last_sa
 kw_add_image(kern_lib COMPONENTS ${components} fmt SOURCES lib.c PIN ${KW_PINS_ONE_CORE}
              CONFIG KW_CFG_HANDLER_STACK_SIZE=2048 KW_CFG_FMT_LL=1)
 qemu_test(kern_lib kern_lib expect=failed_at:0,copies:2484,texts:9,numbers:8)
+# The guards of storage requests: the arithmetic of 32 bits, the RAM disk, the flash behind callbacks on its model.
+kw_add_image(kern_ranges COMPONENTS ${components} guard SOURCES ranges.c ${KW_ROOT}/drivers/block/ramdisk.c
+             ${KW_ROOT}/drivers/flash/spinor_cb.c ${KW_ROOT}/tests/models/spi_nor_model.c PIN ${KW_PINS_ONE_CORE}
+             CONFIG KW_CFG_HANDLER_STACK_SIZE=2048)
+get_property(targets GLOBAL PROPERTY KW_SET_kern_ranges_TARGETS)
+foreach(target ${targets})
+  target_include_directories(${target} PRIVATE ${KW_ROOT}/tests/models ${KW_ROOT}/arch/sim)
+endforeach()
+qemu_test(kern_ranges kern_ranges expect=failed_at:0,done:1,spans:>40000,refused:>10000)
 set(atomic KW_CFG_DRIVER_MODEL=0 KW_CFG_MODULES=1)     # with the functions that modules call
 qemu_image(kern_atomic_up atomic.c CONFIG ${atomic})
 kw_add_image(kern_atomic_native COMPONENTS ${components} SOURCES atomic.c bench.c CONFIG ${small} ${atomic}
