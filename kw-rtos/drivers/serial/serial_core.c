@@ -319,18 +319,17 @@ static void __attribute__((noinline)) write_pause(const struct kw_device *dev)
 {
 #if !TX_RING
     struct kw_serial_port *p = dev->data;
-    uint32_t left = CONFIG_TICKS, key;
+    uint32_t left = CONFIG_TICKS, key, held;
 
-    while ((*(const volatile uint8_t *)&p->flags & KW_SERIAL_PF_CONFIG) != 0u && kw_drv_can_block()) {
-        if (left == 0u) {
-            key = kw_drv_spin_lock(&p->lock);
+    for (;;) {
+        key = kw_drv_spin_lock(&p->lock);
+        if (left == 0u)
             p->flags &= (uint8_t)~KW_SERIAL_PF_CONFIG;
-            kw_drv_spin_unlock(&p->lock, key);
-        } else if (kw_thread_sleep(1) != KW_OK) {
+        held = p->flags & KW_SERIAL_PF_CONFIG;
+        kw_drv_spin_unlock(&p->lock, key);
+        if (held == 0u || !kw_drv_can_block() || kw_thread_sleep(1) != KW_OK)
             break;
-        } else {
-            left--;
-        }
+        left--;
     }
 #else
     (void)dev;
