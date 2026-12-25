@@ -41,6 +41,7 @@
 #define NOR_ST_OTP      0x04u       /* the chip may still be in the OTP mode (spi_nor.c) */
 #define NOR_ST_ERASE    0x08u       /* with NOR_ST_BUSY: an erase runs whose thread sleeps with the bus free (spi_nor.c) */
 #define NOR_ST_ASKED    0x10u       /* somebody else has wanted the chip during that erase (spi_nor.c) */
+#define NOR_ST_SIZE     0x20u       /* the ID and the table of the chip tell different sizes: it is not written (spi_nor.c) */
 
 /* Reads the status register until the chip is ready. Never gives up before `ms` milliseconds (at most 600,000) are known to
  * have passed, and looks once more after the last pause: ten looks 100 us apart, then one per millisecond. */

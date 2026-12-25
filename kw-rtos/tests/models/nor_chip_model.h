@@ -30,7 +30,7 @@ struct nor_chip_part {
     uint8_t otp, dpb, cr2;  /* Macronix: OTP areas; 68h; configuration register 2 */
     uint8_t dc;             /* bit that changes the dummy clocks of EBh: 2 SR2 bit 4, 3 SR3 bit 0 */
     uint8_t mhz, mhz4;      /* highest clock; of the commands with two or four lines */
-    uint8_t sfdp;           /* answers 5Ah */
+    uint8_t sfdp;           /* answers 5Ah: with the size that the chip has, whatever its ID says */
     uint8_t log2size;       /* 0: the capacity code of the ID */
     /* Longest times of the data sheet in milliseconds, page program in microseconds; 0: that sheet has not been read. */
     uint16_t max_w, max_pp_us, max_4k, max_64k;
@@ -75,6 +75,7 @@ struct nor_chip {
     /* set by the test: times in microseconds, and what goes wrong */
     uint32_t t_w, t_pp, t_4k, t_64k, t_chip;
     uint32_t t_rst;                     /* recovery behind the reset pair */
+    const uint8_t *sfdp;                /* 64 bytes that 5Ah gives instead of the true table; NULL: the true one */
     uint8_t absent;                     /* 1: all ones; 2: all zeros */
     uint8_t dead_busy;                  /* status 03h for ever */
     uint8_t no_wel;                     /* ignores 06h */

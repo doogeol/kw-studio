@@ -159,7 +159,8 @@
 #endif
 
 /* @kwopt KW_CFG_IDLE_STACK_SIZE int 96..65536
- * Idle thread stack per core, bytes. */
+ * Idle thread stack per core, bytes. With KW_CFG_LOG_LEVEL > 0 and KW_CFG_WORKQ=1 every core gets 240 more: the idle loop
+ * hands the log to the work queue. */
 #ifndef KW_CFG_IDLE_STACK_SIZE
 #define KW_CFG_IDLE_STACK_SIZE 512
 #endif
@@ -602,8 +603,9 @@
 #endif
 
 /* @kwopt KW_CFG_SPI_NOR_SFDP bool
- * The SPI NOR driver asks a chip that is not in its table for the size and the 4 KiB erase command (SFDP,
- * opcode 5Ah). 0: the ID and the property size decide. About 200 B of code. */
+ * The SPI NOR driver asks every chip for its size (SFDP, opcode 5Ah), the second source beside the ID: if the two
+ * differ the device is read-only. A chip that is not in its table is also asked for the 4 KiB erase command. 0: the
+ * ID and the property size decide. About 250 B of code. */
 #ifndef KW_CFG_SPI_NOR_SFDP
 #define KW_CFG_SPI_NOR_SFDP 1
 #endif
@@ -1069,8 +1071,15 @@
 #if defined(__riscv) && KW_CFG_IDLE_STACK_SIZE < 192
 #error "KW_CFG_IDLE_STACK_SIZE must be at least 192 on RISC-V"
 #endif
+/* What an idle stack really has. kw_log_kick() in the idle loop goes as deep as kw_work_submit() that wakes a thread: at most
+ * 232 bytes on a Cortex-M0, all calls added up, while KW_CFG_IDLE_STACK_SIZE is for the loop and the frame of a switch. */
+#if KW_CFG_LOG_LEVEL > 0 && KW_CFG_WORKQ
+#define KW_IDLE_STACK_BYTES (KW_CFG_IDLE_STACK_SIZE + 240)
+#else
+#define KW_IDLE_STACK_BYTES KW_CFG_IDLE_STACK_SIZE
+#endif
 #if !KW_CFG_SIM_BUS && defined(KW_DT_DATA_RAM_SIZE)
-#if KW_CFG_NUM_CORES * (KW_CFG_HANDLER_STACK_SIZE + KW_CFG_IDLE_STACK_SIZE) > KW_DT_DATA_RAM_SIZE / 2
+#if KW_CFG_NUM_CORES * (KW_CFG_HANDLER_STACK_SIZE + KW_IDLE_STACK_BYTES) > KW_DT_DATA_RAM_SIZE / 2
 #error "KW_CFG_NUM_CORES, KW_CFG_HANDLER_STACK_SIZE, KW_CFG_IDLE_STACK_SIZE: the per-core stacks take more than half of data RAM"
 #endif
 #endif

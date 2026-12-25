@@ -7,11 +7,11 @@
 
 /* ---- parts ----------------------------------------------------------------------------------------- */
 #define WINBOND .maker = 'W', .w31 = 1, .w11 = 1, .w01two = 1, .lb0 = 3, .nsec = 3, .sec0 = 1, .secsz = 256, .wps = 1, .vol = 1, \
-                .uid = 8, .mhz = 104, .mhz4 = 104
+                .uid = 8, .mhz = 104, .mhz4 = 104, .sfdp = 1
 #define GIGA(perm_) .maker = 'G', .w31 = 1, .w11 = 1, .lb0 = 3, .nsec = 3, .sec0 = 1, .secsz = 1024, .perm = perm_, .vol = 1, \
-                .uid = 16, .dc = 3, .mhz = 104, .mhz4 = 104
-#define PUYA    .maker = 'P', .nsec = 3, .lb0 = 3, .sec0 = 1, .perm = 1, .vol = 1, .uid = 16, .mhz = 104, .mhz4 = 104
-#define MXIC    .maker = 'M', .w01two = 1
+                .uid = 16, .dc = 3, .mhz = 104, .mhz4 = 104, .sfdp = 1
+#define PUYA    .maker = 'P', .nsec = 3, .lb0 = 3, .sec0 = 1, .perm = 1, .vol = 1, .uid = 16, .mhz = 104, .mhz4 = 104, .sfdp = 1
+#define MXIC    .maker = 'M', .w01two = 1, .sfdp = 1
 
 /* Longest status write (ms), page program (us), 4 KiB and 64 KiB erase (ms). */
 #define SHEET(w, pp, e4, e64) .max_w = w, .max_pp_us = pp, .max_4k = e4, .max_64k = e64
@@ -25,9 +25,9 @@ const struct nor_chip_part nor_chip_parts[] = {
     { "GD25Q64H",    { 0xC8, 0x40, 0x17 }, KW_NOR_GD25Q64H,    .shared = 1, GIGA(0), SHEET(30, 2000, 300, 1000) },
     { "GD25Q128E",   { 0xC8, 0x40, 0x18 }, KW_NOR_GD25Q128E,   GIGA(1), SHEET(30, 2400, 300, 1600) },
     { "GD25LQ128E",  { 0xC8, 0x60, 0x18 }, KW_NOR_GD25LQ128E,  .maker = 'G', .w01two = 1, .w01clear = 0x42, .lb0 = 3, .nsec = 3,
-      .sec0 = 1, .secsz = 1024, .perm = 1, .vol = 1, .uid = 16, .mhz = 104, .mhz4 = 104, SHEET(30, 2400, 400, 1200) },
+      .sec0 = 1, .secsz = 1024, .perm = 1, .vol = 1, .uid = 16, .mhz = 104, .mhz4 = 104, .sfdp = 1, SHEET(30, 2400, 400, 1200) },
     { "GD25Q16E",    { 0xC8, 0x40, 0x15 }, KW_NOR_GD25Q16E,    .maker = 'G', .w01two = 1, .w01clear = 0x42, .lb0 = 2, .nsec = 2,
-      .sec0 = 0, .secsz = 1024, .perm = 1, .vol = 1, .uid = 16, .dc = 2, .mhz = 104, .mhz4 = 104 },
+      .sec0 = 0, .secsz = 1024, .perm = 1, .vol = 1, .uid = 16, .dc = 2, .mhz = 104, .mhz4 = 104, .sfdp = 1 },
     { "P25Q16H",     { 0x85, 0x60, 0x15 }, KW_NOR_P25Q16H,     PUYA, .cr31 = 1, .w01two = 1, .w01clear = 0x43, .secsz = 512, .page = 1, SHEET(12, 3000, 20, 20) },
     { "P25Q32H",     { 0x85, 0x60, 0x16 }, KW_NOR_P25Q32H,     .shared = 1, PUYA, .w31 = 1, .w11 = 1, .w01clear = 0x43, .secsz = 1024,
       .wps = 1, .page = 1, SHEET(12, 3000, 20, 20) },
@@ -431,6 +431,8 @@ static uint8_t sfdp_byte(const struct nor_chip *c, uint32_t a)
     static const uint8_t head[16] = { 'S', 'F', 'D', 'P', 6, 1, 0, 0xFF, 0x00, 6, 1, 16, 0x30, 0, 0, 0xFF };
     uint32_t bits = c->size * 8u - 1u;
 
+    if (c->sfdp != NULL)
+        return a < 64u ? c->sfdp[a] : 0xFF;
     if (!c->p->sfdp)
         return 0xFF;
     if (a < 16u)

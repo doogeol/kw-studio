@@ -12,6 +12,7 @@ kw_add_image(doc_product COMPONENTS ${parts} SOURCES exports/main.c ${modules} E
 kw_add_module(doc_logger FIRMWARE doc_product SOURCES exports/logger.c)
 # doc:end images
 kw_add_module(doc_stranger FIRMWARE doc_open SOURCES exports/stranger.c)
+set_property(GLOBAL APPEND PROPERTY KW_DOC_TARGETS doc_logger doc_stranger)
 foreach(image doc_open doc_product)
   foreach(module doc_logger doc_stranger)
     if("emu_m0" IN_LIST KW_SOC_CHAIN)

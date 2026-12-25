@@ -18,8 +18,14 @@
 static uint32_t locks, unlocks, refuse;         /* refuse: the n-th lock from now fails */
 static void (*meanwhile)(void);                 /* what another thread does in such a sleep; not called by its own sleeps */
 static const struct kw_device *leaves;          /* is suspended while the caller waits for the lock */
+static void (*in_front)(void);                 /* what another thread does while the caller waits for the lock, once */
 static int counted_lock(const struct kw_device *bus)
 {
+    void (*first)(void) = in_front;
+
+    in_front = NULL;
+    if (first != NULL)
+        first();
     locks++;
     if (refuse != 0u && --refuse == 0u)
         return KW_EISR;
@@ -105,6 +111,9 @@ static void alone(const char *name)
     world(name);
     kw_dev_spi0.state->state = kw_dev_spi1.state->state = kw_dev_spi2.state->state = kw_dev_spi3.state->state = KW_DEV_READY;
 }
+#if !KW_CFG_SPI_NOR_READ_ONLY
+static int open0(uint32_t reg) { return kw_flash_sec_unlock(&kw_dev_nor0, reg, KW_FLASH_SEC_KEY(reg)); }
+#endif
 static struct spi_nor_data *data0(void) { return kw_dev_nor0.data; }
 static void ready(const char *name)
 {
@@ -227,6 +236,7 @@ static void test_arguments(void)
 #if !KW_CFG_SPI_NOR_READ_ONLY
     CHECK(kw_flash_write(&kw_dev_nor2, 0u, a, 4u) == KW_EPERM && kw_flash_erase(&kw_dev_nor2, 0u, 4096u) == KW_EPERM);
     CHECK(kw_flash_sec_write(&kw_dev_nor2, 0u, a, 4u) == KW_EPERM && kw_flash_sec_erase(&kw_dev_nor2, 0u, 512u) == KW_EPERM);
+    CHECK(kw_flash_sec_unlock(&kw_dev_nor2, 0u, KW_FLASH_SEC_KEY(0u)) == KW_EPERM);
     CHECK(third.cycles == cycles);
     CHECK(kw_flash_seal(&kw_dev_nor2, KW_FLASH_SEAL_SEC(0), KW_FLASH_SEAL_KEY(KW_FLASH_SEAL_SEC(0))) == KW_EPERM && third.cycles == cycles);
     CHECK(kw_flash_protect(&kw_dev_nor2, &(struct kw_flash_range){ 0x200000u, 0x200000u }, KW_FLASH_PROT_STORED) == KW_OK && nor_chip_protected(&third, 0x200000u, 1u));
@@ -235,6 +245,7 @@ static void test_arguments(void)
     CHECK(kw_flash_protect(&kw_dev_nor0, &(struct kw_flash_range){ 0u, 0u }, KW_FLASH_PROT_STORED) == KW_ENOTSUP);
     CHECK(kw_flash_seal(&kw_dev_nor0, KW_FLASH_SEAL_SR_POWER, KW_FLASH_SEAL_KEY(KW_FLASH_SEAL_SR_POWER)) == KW_ENOTSUP);
     CHECK(kw_flash_sec_write(&kw_dev_nor0, 0u, a, 4u) == KW_ENOTSUP && kw_flash_sec_erase(&kw_dev_nor0, 0u, 256u) == KW_ENOTSUP);
+    CHECK(kw_flash_sec_unlock(&kw_dev_nor0, 0u, KW_FLASH_SEC_KEY(0u)) == KW_ENOTSUP);
     CHECK(third.cycles == cycles);
 #endif
     CHECK(kw_flash_cmd(&kw_dev_nor2, &(struct kw_flash_cmd){ .opcode = 0x9F, .data = b, .len = 3u }) == KW_OK && b[0] == 0xC2 && b[2] == 0x16);
@@ -557,16 +568,17 @@ static void test_between(void)
     nor_hw.t_64k = 5000u;
     CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x10000u) == KW_OK);
     CLEAN();
-    /* Security registers: the second one gets locked while the first is erased. */
+    /* Security registers: another caller locks the second one and writes nothing: the permission was for one erase of the first. */
     if ((data0()->fam->sec & NOR_SEC_OTP) == 0u) {
         const uint32_t size = 1u << (data0()->fam->sec >> 4);
 
         ready(fitted());
         lock_bit = 2u << nor_hw.p->lb0;
-        CHECK(kw_flash_sec_write(&kw_dev_nor0, size, "b", 1u) == KW_OK);
+        CHECK(open0(1u) == KW_OK && kw_flash_sec_write(&kw_dev_nor0, size, "b", 1u) == KW_OK && open0(0u) == KW_OK);
         meanwhile = lock_the_second;
-        CHECK(kw_flash_sec_erase(&kw_dev_nor0, 0u, 2u * size) == KW_EPROT);
+        CHECK(kw_flash_sec_erase(&kw_dev_nor0, 0u, size) == KW_OK && kw_flash_sec_erase(&kw_dev_nor0, size, size) == KW_EPERM);
         meanwhile = NULL;
+        CHECK(open0(1u) == KW_OK && kw_flash_sec_erase(&kw_dev_nor0, size, size) == KW_EPROT);
         CHECK(kw_flash_sec_read(&kw_dev_nor0, size, b, 1u) == KW_OK && b[0] == (uint8_t)'b');
         CLEAN();
     }
@@ -633,17 +645,49 @@ static void test_power(void)
     CLEAN();
 }
 
+/* The system sleeps while somebody waits for the chip, and wakes with half as large a one in its place. What was right for the
+ * first is asked again for the second: nothing gets as far as the last check, whose trip would end all writes (kw/guard.h). */
+static void other_chip(void)
+{
+    CHECK(kw_pm_suspend() == KW_OK);
+    nor_hw.size = 0x200000u;
+    CHECK(kw_pm_resume() == 0 && data0()->size == (KW_CFG_SPI_NOR_SFDP ? 0x200000u : 0x400000u));
+}
+static void test_exchanged(void)
+{
+    struct kw_flash_info fi;
+    uint32_t i, writes;
+
+    for (i = 0; i < 3u && KW_CFG_SPI_NOR_SFDP; i++) {
+        ready(fitted());
+        writes = nor_hw.writes;
+        in_front = other_chip;
+        if (i == 0u)
+            CHECK(kw_flash_read(&kw_dev_nor0, 0x300000u, b, 4u) == KW_EINVAL);
+        else if (i == 1u)
+            CHECK(kw_flash_write(&kw_dev_nor0, 0x100000u, a, 4u) == KW_EPERM);
+        else
+            CHECK(kw_flash_erase(&kw_dev_nor0, 0x300000u, 0x10000u) == KW_EPERM);
+        CHECK(kw_flash_info(&kw_dev_nor0, &fi) == KW_OK && fi.size == 0x200000u && (fi.caps & KW_FLASH_CAP_SIZE_DOUBT) != 0u);
+        CHECK(in_front == NULL && nor_hw.writes == writes && kw_guard_seen[KW_GUARD_NOR_L4] == 0u && !kw_guard_latched());
+        CLEAN();
+    }
+}
+
 /* ---- the controller fails at any place ------------------------------------------------------------------------ */
 static int operation(uint32_t which)
 {
     struct kw_flash_range r = { 0x200000u, 0x200000u };
+    int r_;
 
     switch (which) {
     case 0: return kw_flash_read(&kw_dev_nor0, 0x1000u, b, 5u);
     case 1: return kw_flash_write(&kw_dev_nor0, 0x10FEu, a, 5u);
     case 2: return kw_flash_erase(&kw_dev_nor0, 0x1F000u, 0x11000u);
     case 3: return kw_flash_protect(&kw_dev_nor0, &r, KW_FLASH_PROT_STORED);
-    case 4: return kw_flash_sec_write(&kw_dev_nor0, 0xFEu, a, 4u);
+    case 4:
+        r_ = open0(0u);
+        return r_ == KW_OK ? kw_flash_sec_write(&kw_dev_nor0, 0xFCu, a, 4u) : r_;
     default: return spi_nor_hw_init(&kw_dev_nor0);
     }
 }
@@ -677,6 +721,34 @@ static void test_fault_sweep(void)
 }
 #endif
 
+/* ---- physical addresses that no partition covers --------------------------------------------------------------- */
+#if !KW_CFG_SPI_NOR_READ_ONLY
+static void unit_works(const struct kw_device *dev, const uint8_t *array, uint32_t at)
+{
+    static const uint8_t mark[4] = { 0x12, 0x34, 0x56, 0x78 };
+
+    CHECK(kw_flash_write(dev, at, mark, 4u) == KW_OK && kw_flash_write(dev, at + 4092u, mark, 4u) == KW_OK);
+    CHECK(kw_flash_read(dev, at, b, 4096u) == KW_OK && memcmp(b, mark, 4) == 0 && memcmp(b + 4092, mark, 4) == 0);
+    CHECK(memcmp(array + at, mark, 4) == 0 && memcmp(array + at + 4092u, mark, 4) == 0);
+    CHECK(kw_flash_erase(dev, at, 4096u) == KW_OK && array[at] == 0xFFu && array[at + 4095u] == 0xFFu);
+}
+
+/* A partition restricts whoever goes through it, and nobody else. The first and the last unit of the gap behind the partitions
+ * of nor0, which ends with the chip, and of a chip that has none. */
+static void test_gaps(void)
+{
+    ready(fitted());
+    memset(nor_array, 0xFF, 0x400000u);
+    memset(second_array, 0xFF, sizeof second_array);
+    unit_works(&kw_dev_nor0, nor_array, 0x100000u);
+    unit_works(&kw_dev_nor0, nor_array, 0x400000u - 4096u);
+    unit_works(&kw_dev_nor1, second_array, 0u);
+    unit_works(&kw_dev_nor1, second_array, sizeof second_array - 4096u);
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4096u) == KW_OK && kw_flash_read(&kw_dev_nor0, 0xFF000u, b, 8192u) == KW_OK);
+    CLEAN();
+}
+#endif
+
 /* ---- a part of the board, options -------------------------------------------------------------------------------- */
 static void test_board_part(void)
 {
@@ -686,7 +758,7 @@ static void test_board_part(void)
     CHECK(nor_start_() == KW_EINVAL);                       /* its ID has no capacity code */
     nor_conf.size = 4u << 20;
     CHECK(nor_start_() == KW_OK && kw_flash_info(&nor, &fi) == KW_OK && fi.part == 0xC0u && fi.size == 4u << 20);
-    CHECK(fi.lines_wr == 1u && fi.ms_erase_4k == 400u && nor_hw.count[0x5A] == 0u && kw_flash_read(&nor, 0u, b, 4u) == KW_OK);
+    CHECK(fi.lines_wr == 1u && fi.ms_erase_4k == 400u && nor_hw.count[0x5A] == 2u * KW_CFG_SPI_NOR_SFDP && kw_flash_read(&nor, 0u, b, 4u) == KW_OK);
 #if !KW_CFG_SPI_NOR_READ_ONLY
     CHECK(kw_flash_erase(&nor, 0u, 0x10000u) == KW_OK && nor_hw.count[0x20] == 16u && kw_flash_write(&nor, 0u, a, 4u) == KW_OK);
 #endif
@@ -739,6 +811,8 @@ int main(void)
     test_gate();
     test_power();
     test_fault_sweep();
+    test_exchanged();
+    test_gaps();
 #endif
     test_board_part();
     test_order();

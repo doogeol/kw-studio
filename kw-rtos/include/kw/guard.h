@@ -81,6 +81,8 @@ enum kw_guard_layer {
     KW_GUARD_SPINOR_L1, KW_GUARD_SPINOR_L2, KW_GUARD_SPINOR_L4,         /* spinor_cb.c */
     KW_GUARD_RAMDISK_L1, KW_GUARD_RAMDISK_L2, KW_GUARD_RAMDISK_L4,      /* ramdisk.c */
     KW_GUARD_FS_L1, KW_GUARD_FS_L3,                                     /* kw_fs.c: superblock, block device below littlefs */
+    KW_GUARD_NOR_L1, KW_GUARD_NOR_L2, KW_GUARD_NOR_L4,                  /* spi_nor.c */
+    KW_GUARD_NOR_SEC,                                                   /* spi_nor.c: a security register that nobody has opened */
     KW_GUARD_EMMC_L1, KW_GUARD_EMMC_READ2,                              /* subsys/emmc: SEC_COUNT against CSD, EXT_CSD read twice */
     KW_GUARD_EMMC_BUF, KW_GUARD_EMMC_L2, KW_GUARD_EMMC_L4,              /* buffer, entry, issue */
     KW_GUARD_EMMC_CARD,                                                 /* the device refuses an address that both have accepted */

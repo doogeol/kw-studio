@@ -86,4 +86,7 @@ if(KW_RUNNER_RUN STREQUAL "kwemu" AND TARGET port_drv.normal AND CMAKE_SOURCE_DI
   add_test(NAME emu.port
     COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/test_port.py ${KW_BOARD} ${CMAKE_BINARY_DIR})
   set_tests_properties(emu.port PROPERTIES LABELS emu TIMEOUT 4000)
+  if(TARGET check-emu)                 # declared before these images: it cannot have found them by itself
+    add_dependencies(check-emu port_conf port_drv)
+  endif()
 endif()

@@ -12,12 +12,17 @@
  *   - A protected address is found out before anything is sent. Many chips ignore such a command without a sign.
  *   - Status registers have one writer, nor_sr_set(). Some of their bits can be set once in the life of the chip.
  *   - No mode is entered that outlives a command, except the OTP mode: whoever starts after a reset of the CPU finds a chip
- *     that understands the plain commands. */
+ *     that understands the plain commands.
+ *   - An address passes checks that share nothing (kw/guard.h): nor_ask() and its like look at what the caller said, against
+ *     the plain size; nor_issue() looks at the command that leaves, against the sealed size and the rules of the command.
+ *     Every command with an address goes through nor_addr_io() or nor_begin(), and they through nor_issue(). */
 #include <string.h>
 #include "flash/spi_nor.h"
 #include "flash/spi_nor_parts.h"
 #include <kw/drivers/flash.h>
 #include <kw/dtcfg/spi_nor.h>
+#include <kw/guard.h>
+#include <kw/kw_atomic.h>
 #ifndef KW_MODULE_BUILD
 #include "devicetree_generated.h"           /* KW_DT_SLOT<n>_*: where the boot slots are */
 #endif
@@ -32,23 +37,33 @@ static const struct spi_nor_cfg *nor_cfg(nor_dev_t dev) { return dev->cfg; }
 #define NOR_CMD(op, addr_len, dummy, flags) \
     ((uint32_t)(op) | (uint32_t)(addr_len) << 8 | (uint32_t)(dummy) << 16 | (uint32_t)(flags) << 24)
 #define NOR_OUT     ((uint32_t)KW_SPI_MEM_OUT << 24)
+#define NOR_CHECK   ((uint32_t)KW_SPI_MEM_CHECK << 24)
+/* Or-ed to it, for nor_issue() alone. 1 << lg bytes: with data the piece that the command must not leave, without data what
+ * it changes as a whole. A command without this only touches the bytes of its data. */
+#define NOR_UNIT(lg) ((uint32_t)(lg) << 11)
+#define NOR_IN_SEC  0x80000000u             /* its address is one of the security registers, not of the array */
+#define NOR_ADDR(cmd) ((cmd) >> 8 & 7u)     /* its address bytes */
 
-static int nor_io(nor_dev_t dev, uint32_t cmd, uint32_t addr, void *data, uint32_t len)
+/* For nor_io(), nor_addr_io() and nor_begin() only. */
+static int nor_raw(nor_dev_t dev, uint32_t cmd, uint32_t addr, void *data, uint32_t len)
 {
     struct kw_spi_mem_op op;
 
     op.opcode = (uint8_t)cmd;
-    op.addr_len = (uint8_t)(cmd >> 8);
+    op.addr_len = (uint8_t)NOR_ADDR(cmd);
     op.dummy = (uint8_t)(cmd >> 16);
-    op.flags = (uint8_t)(cmd >> 24);
+    op.flags = (uint8_t)((cmd & ~NOR_IN_SEC) >> 24);
     op.addr = addr;
     op.data = data;
     op.len = len;
     return kw_spi_mem_held(nor_cfg(dev)->bus, &nor_data(dev)->spi, &op);
 }
 
-static int nor_cmd(nor_dev_t dev, uint32_t op) { return nor_io(dev, op, 0u, NULL, 0u); }
-static int nor_get(nor_dev_t dev, uint32_t op, uint8_t *v, uint32_t n) { return nor_io(dev, op, 0u, v, n); }
+/* A command without an address. */
+static int nor_io(nor_dev_t dev, uint32_t cmd, void *data, uint32_t len) { return nor_raw(dev, cmd, 0u, data, len); }
+
+static int nor_cmd(nor_dev_t dev, uint32_t op) { return nor_io(dev, op, NULL, 0u); }
+static int nor_get(nor_dev_t dev, uint32_t op, uint8_t *v, uint32_t n) { return nor_io(dev, op, v, n); }
 
 static uint32_t nor_pause(nor_dev_t dev, uint32_t us)
 {
@@ -102,6 +117,58 @@ static uint32_t nor_ms_4k(nor_dev_t dev)
     return t != 0u ? t * 10u : nor_cfg(dev)->erase_ms;
 }
 
+/* ---- the last check of an address ------------------------------------------------------------------ */
+/* KW_OK if ok, and if the sealed size is what the start of the chip has stored. Else KW_EGUARD, and the trip is recorded. */
+static __attribute__((noinline)) int nor_judge(nor_dev_t dev, int ok, uint32_t start, uint32_t count)
+{
+    uint32_t site = KW_GUARD_SITE_SEAL;
+
+    if (KW_GUARD_CHECK(SEAL, kw_seal_ok(&nor_data(dev)->top))) {
+        if (KW_GUARD_CHECK(NOR_L4, ok))
+            return KW_OK;
+        site = KW_GUARD_SITE_NOR;
+    }
+    return kw_guard_trip(site, start, count);
+}
+
+/* Issue check of a command with an address: what it touches is on the chip, or in one security register, and has the form that
+ * the command wants. The chip drops the address bits that it does not need: behind its end lies its start. */
+static __attribute__((noinline)) int nor_issue(nor_dev_t dev, uint32_t cmd, uint32_t addr, uint32_t len)
+{
+    const struct spi_nor_data *d = nor_data(dev);
+    const struct spi_nor_family *f = d->fam;
+    uint32_t unit = 1u << (cmd >> 11 & 31u), otp = (f->sec & NOR_SEC_OTP) != 0u, sec = (cmd & NOR_IN_SEC) != 0u;
+    uint32_t touched = len, in = addr, end = d->top.v < SPI_NOR_MAX_SIZE ? d->top.v : SPI_NOR_MAX_SIZE, lg, reg;
+    int ok = 1;
+
+    if (NOR_ADDR(cmd) == 0u)
+        return KW_OK;
+    if (unit != 1u) {
+        ok = len != 0u ? len <= unit - (addr & (unit - 1u)) : (addr & (unit - 1u)) == 0u;
+        if (len == 0u)
+            touched = unit;
+    } else if (len == 0u) {
+        touched = 1u;                                   /* a command of the user: it has an address, whatever it does there */
+    }
+    if (sec != 0u) {
+        lg = otp != 0u ? f->sec >> 4 : 12u;
+        reg = (addr >> lg) - (f->sec2 & 15u);
+        ok &= reg < ((f->sec >> 2) & 3u) && (unit == 1u || reg + 1u == d->sec_now);     /* changed is only the open one */
+        in = addr & ((1u << lg) - 1u);
+        end = 1u << (f->sec >> 4);
+    }
+    /* In the OTP mode the commands of the array change the OTP area, for ever. */
+    ok &= ((d->state & NOR_ST_OTP) != 0u) == (sec & otp);
+    return nor_judge(dev, ok && kw_span_ok(in, touched, end), addr, touched);
+}
+
+static int nor_addr_io(nor_dev_t dev, uint32_t cmd, uint32_t addr, void *data, uint32_t len)
+{
+    int r = nor_issue(dev, cmd, addr, len);
+
+    return r == KW_OK ? nor_raw(dev, cmd, addr, data, len) : r;
+}
+
 /* First step of every operation: a chip that is still at work, or that may still be in the OTP mode, where a read gives the
  * bytes of the OTP area. */
 static int nor_ready(nor_dev_t dev)
@@ -138,11 +205,14 @@ static int nor_verdict(nor_dev_t dev)
     return r;
 }
 
+/* The write enable and its command. A chip whose command was refused is not left with an open write enable. */
 static int nor_begin(nor_dev_t dev, uint32_t cmd, uint32_t addr, const void *data, uint32_t len)
 {
-    int r = nor_wren(dev);
+    int r = nor_issue(dev, cmd, addr, len);
 
-    return r == KW_OK ? nor_io(dev, cmd | NOR_OUT, addr, (void *)(uintptr_t)data, len) : r;
+    if (r == KW_OK)
+        r = nor_wren(dev);
+    return r == KW_OK ? nor_raw(dev, cmd | NOR_OUT, addr, (void *)(uintptr_t)data, len) : r;
 }
 
 /* Write enable, one command that changes the chip, the wait with the bus held, and the sign of failure. */
@@ -292,7 +362,7 @@ static int nor_sr_write(nor_dev_t dev, uint32_t wren, uint32_t op, const uint8_t
     int r = wren == NOR_OP_WREN_VOL ? nor_cmd(dev, wren) : nor_wren(dev);
 
     if (r == KW_OK)
-        r = nor_io(dev, op | NOR_OUT, 0u, (void *)(uintptr_t)v, n);
+        r = nor_io(dev, op | NOR_OUT, (void *)(uintptr_t)v, n);
     return r == KW_OK ? nor_wait(dev, nor_data(dev)->fam->t_w) : r;
 }
 
@@ -464,8 +534,8 @@ static uint32_t nor_unit(uint32_t size, uint32_t addr)
 static int nor_unit_get(nor_dev_t dev, uint32_t addr, uint32_t *locked)
 {
     uint8_t v = 0u;
-    int r = nor_io(dev, nor_data(dev)->fam->units == NOR_U_DPB ? NOR_CMD(0xE0u, 4u, 0u, 0u) : NOR_CMD(0x3Du, 3u, 0u, 0u),
-                   addr, &v, 1u);
+    int r = nor_addr_io(dev, nor_data(dev)->fam->units == NOR_U_DPB ? NOR_CMD(0xE0u, 4u, 0u, 0u) : NOR_CMD(0x3Du, 3u, 0u, 0u),
+                        addr, &v, 1u);
 
     *locked = v & 1u;
     return r;
@@ -489,7 +559,7 @@ static int nor_hit(nor_dev_t dev, uint32_t off, uint32_t len, uint32_t *hit)
         return r;
     if (units == 0u) {
         spi_nor_bp_range(d->size, nor_rule_b(d->fam), nor_code(d->fam, s), w);
-        *hit = off < w[1] && off + len > w[0];
+        *hit = (uint32_t)kw_span_meets(off, len, w[0], w[1] - w[0]);
         return KW_OK;
     }
     for (addr = off & ~(nor_unit(d->size, off) - 1u); addr < off + len && *hit == 0u && r == KW_OK; addr += nor_unit(d->size, addr))
@@ -531,8 +601,10 @@ static int nor_protection(nor_dev_t dev, struct kw_flash_prot *p)
 
     if (f->prot == 0u)
         return KW_ENOTSUP;
-    if (p->ask.off > d->size || p->ask.len > d->size - p->ask.off)
+    if (!kw_span_ok(p->ask.off, p->ask.len, d->size))
         return KW_EINVAL;
+    if ((d->state & NOR_ST_SIZE) != 0u)                 /* the ranges of the chip count from a size that nobody knows */
+        return KW_ENOTSUP;
     r = nor_sr_read(dev, s);
     if (r == KW_OK)
         r = nor_scheme(dev, s, &units);
@@ -560,14 +632,12 @@ static int nor_protection(nor_dev_t dev, struct kw_flash_prot *p)
 static int nor_unit_set(nor_dev_t dev, uint32_t addr, uint32_t lock)
 {
     uint8_t v = lock != 0u ? 0xFFu : 0u;
-    int r = nor_wren(dev);
+    int r;
 
-    if (r != KW_OK)
-        return r;
     if (nor_data(dev)->fam->units == NOR_U_DPB)
-        r = nor_io(dev, NOR_CMD(0xE1u, 4u, 0u, KW_SPI_MEM_OUT), addr, &v, 1u);
+        r = nor_begin(dev, NOR_CMD(0xE1u, 4u, 0u, 0u), addr, &v, 1u);
     else
-        r = nor_io(dev, lock != 0u ? NOR_CMD(0x36u, 3u, 0u, 0u) : NOR_CMD(0x39u, 3u, 0u, 0u), addr, NULL, 0u);
+        r = nor_begin(dev, NOR_CMD(lock != 0u ? 0x36u : 0x39u, 3u, 0u, 0u) | NOR_UNIT(12), addr, NULL, 0u);
     return r == KW_OK ? nor_wait(dev, 1u) : r;
 }
 
@@ -624,7 +694,7 @@ static int nor_protect(nor_dev_t dev, struct kw_flash_range *q, uint32_t how)
     if (base == 0u || base == (KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_STORED) || (op & (op - 1u)) != 0u ||
         op > KW_FLASH_PROT_SCHEME_RANGE)
         return KW_EINVAL;
-    if (op < KW_FLASH_PROT_SCHEME_UNITS && (q == NULL || q->off > d->size || q->len > d->size - q->off))
+    if (op < KW_FLASH_PROT_SCHEME_UNITS && (q == NULL || !kw_span_ok(q->off, q->len, d->size)))
         return KW_EINVAL;
     if (f->prot == 0u)
         return KW_ENOTSUP;
@@ -692,15 +762,15 @@ static const uint8_t nor_read_lines[] = { 1u, 1u, 2u, 4u, 4u };
 #if !KW_CFG_SPI_NOR_READ_ONLY
 /* Program commands (spi_nor_data.wr). */
 static const uint32_t nor_writes[] = {
-    NOR_CMD(NOR_OP_PP, 3u, 0u, 0u),
-    NOR_CMD(0x32u, 3u, 0u, KW_SPI_MEM_DATA_4),
-    NOR_CMD(0x38u, 3u, 0u, QUAD_1144),                  /* Macronix */
+    NOR_CMD(NOR_OP_PP, 3u, 0u, 0u) | NOR_UNIT(8),
+    NOR_CMD(0x32u, 3u, 0u, KW_SPI_MEM_DATA_4) | NOR_UNIT(8),
+    NOR_CMD(0x38u, 3u, 0u, QUAD_1144) | NOR_UNIT(8),    /* Macronix */
 };
 #endif
 
 static int nor_read(nor_dev_t dev, uint32_t off, void *buf, uint32_t len)
 {
-    return nor_io(dev, nor_reads[nor_data(dev)->rd], off, buf, len);
+    return nor_addr_io(dev, nor_reads[nor_data(dev)->rd], off, buf, len);
 }
 
 #if !KW_CFG_SPI_NOR_READ_ONLY
@@ -782,7 +852,8 @@ static int nor_guard(nor_dev_t dev, uint32_t off, uint32_t len)
 static int nor_write(nor_dev_t dev, uint32_t off, const uint8_t *src, uint32_t len, uint32_t *held)
 {
     uint32_t piece, n;
-    int r = KW_OK;
+    /* The whole of it before the first page: what cannot end well does not begin. */
+    int r = nor_judge(dev, kw_span_ok(off, len, nor_data(dev)->top.v), off, len);
 
     while (len != 0u && r == KW_OK) {
         piece = NOR_SECTOR - (off & (NOR_SECTOR - 1u));     /* what is programmed under one hold of the bus */
@@ -809,32 +880,35 @@ static int nor_erase(nor_dev_t dev, uint32_t off, uint32_t len, uint32_t *held)
 {
     const struct spi_nor_data *d = nor_data(dev);
     const struct spi_nor_family *f = d->fam;
-    uint32_t cmd, n, ms, large = f->t_64k != 0u;
-    int r = KW_OK;
+    uint32_t cmd, n, ms, large = f->t_64k != 0u, unit = d->erase_min == NOR_PAGE ? NOR_PAGE : NOR_SECTOR;
+    int r;
 
     if (d->op_4k == 0u)
         return KW_ENOTSUP;
+    r = nor_judge(dev, ((off | len) & (unit - 1u)) == 0u && kw_span_ok(off, len, d->top.v), off, len);
     while (len != 0u && r == KW_OK) {
-        cmd = NOR_CMD(d->op_4k, 3u, 0u, 0u);
+        cmd = NOR_CMD(d->op_4k, 3u, 0u, 0u) | NOR_UNIT(12);
         n = NOR_SECTOR;
         ms = nor_ms_4k(dev);
         if (len == d->size && (f->misc & NOR_M_FASTCE) != 0u) {
-            cmd = NOR_CMD(0xC7u, 0u, 0u, 0u);
+            cmd = NOR_CMD(0xC7u, 0u, 0u, 0u);           /* no address: nor_issue() has nothing to look at */
             n = len;
             ms = NOR_MS_CHIP;
+            r = nor_judge(dev, off == 0u && len == d->top.v, off, len);
         } else if (large != 0u && (off & 0xFFFFu) == 0u && len >= 0x10000u) {
-            cmd = NOR_CMD(0xD8u, 3u, 0u, 0u);
+            cmd = NOR_CMD(0xD8u, 3u, 0u, 0u) | NOR_UNIT(16);
             n = 0x10000u;
             ms = f->t_64k * 100u;
         } else if (large != 0u && (off & 0x7FFFu) == 0u && len >= 0x8000u) {
-            cmd = NOR_CMD(0x52u, 3u, 0u, 0u);
+            cmd = NOR_CMD(0x52u, 3u, 0u, 0u) | NOR_UNIT(15);
             n = 0x8000u;
             ms = f->t_64k * 100u;
         } else if ((off & (NOR_SECTOR - 1u)) != 0u || len < NOR_SECTOR) {
-            cmd = NOR_CMD(0x81u, 3u, 0u, 0u);
+            cmd = NOR_CMD(0x81u, 3u, 0u, 0u) | NOR_UNIT(8);
             n = NOR_PAGE;
         }
-        r = nor_guard(dev, off, n);
+        if (r == KW_OK)
+            r = nor_guard(dev, off, n);
         if (r == KW_OK)
             r = nor_erase_piece(dev, cmd, off, ms, held);
         off += n;
@@ -849,34 +923,45 @@ static int nor_erase(nor_dev_t dev, uint32_t off, uint32_t len, uint32_t *held)
 /* ---- security registers and unique ID ------------------------------------------------------------- */
 enum { SEC_READ, SEC_WRITE, SEC_ERASE };
 
-#if !KW_CFG_SPI_NOR_READ_ONLY
-/* KW_EPROT if one of the registers first to last is locked. */
-static int nor_sec_guard(nor_dev_t dev, uint32_t first, uint32_t last)
+/* May this be done with the bytes [off, off + len) of the area? open: number + 1 of the register that kw_flash_sec_unlock() has
+ * opened for this call, 0: none. KW_EPERM: another one, or more than one register. KW_EPROT: it is locked for ever. */
+static int nor_sec_ask(nor_dev_t dev, uint32_t what, uint32_t off, uint32_t len, uint32_t open)
 {
-    uint8_t locked;
-    int r = nor_sec_locks(dev, &locked);
+    const struct spi_nor_family *f = nor_data(dev)->fam;
+    uint32_t lg = f->sec >> 4, size = 1u << lg, count = (f->sec >> 2) & 3u;
 
-    return r == KW_OK && ((uint32_t)locked >> first & ((2u << (last - first)) - 1u)) != 0u ? KW_EPROT : r;
-}
+    if (count == 0u || (what == SEC_ERASE && (f->sec & NOR_SEC_OTP) != 0u))
+        return KW_ENOTSUP;
+    if (!KW_GUARD_CHECK(NOR_L2, len != 0u && kw_span_ok(off, len, count << lg) &&
+                                (what != SEC_ERASE || ((off | len) & (size - 1u)) == 0u)))
+        return KW_EINVAL;
+#if !KW_CFG_SPI_NOR_READ_ONLY
+    if (what != SEC_READ) {
+        uint8_t locked;
+        int r;
+
+        if (!KW_GUARD_CHECK(NOR_SEC, (off >> lg) + 1u == open && len <= size - (off & (size - 1u))))
+            return KW_EPERM;
+        r = nor_sec_locks(dev, &locked);
+        return r == KW_OK && ((uint32_t)locked >> (off >> lg) & 1u) != 0u ? KW_EPROT : r;
+    }
+#else
+    (void)open;
 #endif
+    return KW_OK;
+}
 
+/* Behind nor_sec_ask(). */
 static int nor_sec(nor_dev_t dev, uint32_t what, uint32_t off, uint8_t *buf, uint32_t len, uint32_t *held)
 {
     struct spi_nor_data *d = nor_data(dev);
     const struct spi_nor_family *f = d->fam;
-    uint32_t lg = f->sec >> 4, size = 1u << lg, count = (f->sec >> 2) & 3u, otp = (f->sec & NOR_SEC_OTP) != 0u, n, addr;
-    int r = KW_OK, e;
+    uint32_t lg = f->sec >> 4, size = 1u << lg, otp = (f->sec & NOR_SEC_OTP) != 0u, n, addr;
+    /* The shifts below cannot wrap, and an erase clears no more than was asked for. */
+    int r = nor_judge(dev, (what != SEC_ERASE || ((off | len) & (size - 1u)) == 0u) && kw_span_ok(off, len, ((f->sec >> 2) & 3u) << lg),
+                      off, len), e;
 
-    if (count == 0u || (what == SEC_ERASE && otp != 0u))
-        return KW_ENOTSUP;
-    if (len == 0u || off > count << lg || len > (count << lg) - off)
-        return KW_EINVAL;
-    if (what == SEC_ERASE && ((off | len) & (size - 1u)) != 0u)
-        return KW_EINVAL;
-#if !KW_CFG_SPI_NOR_READ_ONLY
-    if (what != SEC_READ)
-        r = nor_sec_guard(dev, off >> lg, (off + len - 1u) >> lg);
-#else
+#if KW_CFG_SPI_NOR_READ_ONLY
     (void)held;
 #endif
     if (r == KW_OK && otp != 0u) {
@@ -891,17 +976,14 @@ static int nor_sec(nor_dev_t dev, uint32_t what, uint32_t off, uint8_t *buf, uin
             n = len;
         addr = otp != 0u ? off : ((f->sec2 & 15u) + (off >> lg)) << 12 | (off & (size - 1u));
 #if !KW_CFG_SPI_NOR_READ_ONLY
-        if (what == SEC_ERASE) {
-            r = nor_erase_piece(dev, NOR_CMD(0x44u, 3u, 0u, 0u), addr, nor_ms_4k(dev), held);
-            if (len != n && r == KW_OK)
-                r = nor_breathe(dev, held);
-            if (len != n && r == KW_OK)                 /* others have had the chip meanwhile */
-                r = nor_sec_guard(dev, (off + n) >> lg, (off + len - 1u) >> lg);
-        } else if (what == SEC_WRITE)
-            r = nor_act(dev, NOR_CMD(otp != 0u ? NOR_OP_PP : 0x42u, 3u, 0u, 0u), addr, buf, n, nor_ms_program(dev));
+        if (what == SEC_ERASE)                          /* one register, one command */
+            r = nor_erase_piece(dev, NOR_CMD(0x44u, 3u, 0u, 0u) | NOR_UNIT(lg) | NOR_IN_SEC, addr, nor_ms_4k(dev), held);
+        else if (what == SEC_WRITE)
+            r = nor_act(dev, NOR_CMD(otp != 0u ? NOR_OP_PP : 0x42u, 3u, 0u, 0u) | NOR_UNIT(8) | NOR_IN_SEC, addr, buf, n,
+                        nor_ms_program(dev));
         else
 #endif
-            r = nor_io(dev, NOR_CMD(otp != 0u ? 0x0Bu : 0x48u, 3u, 8u, 0u), addr, buf, n);
+            r = nor_addr_io(dev, NOR_CMD(otp != 0u ? 0x0Bu : 0x48u, 3u, 8u, 0u) | NOR_IN_SEC, addr, buf, n);
         off += n;
         len -= n;
         if (what != SEC_ERASE)
@@ -916,13 +998,34 @@ static int nor_sec(nor_dev_t dev, uint32_t what, uint32_t off, uint8_t *buf, uin
     return r;
 }
 
+static int nor_sec_do(nor_dev_t dev, uint32_t what, uint32_t off, uint8_t *buf, uint32_t len, uint32_t open, uint32_t *held)
+{
+    int r = nor_sec_ask(dev, what, off, len, open);
+
+    return r == KW_OK ? nor_sec(dev, what, off, buf, len, held) : r;
+}
+
+#if !KW_CFG_SPI_NOR_READ_ONLY
+static int nor_sec_unlock(nor_dev_t dev, uint32_t reg, uint32_t key)
+{
+    struct spi_nor_data *d = nor_data(dev);
+
+    if (reg >= ((d->fam->sec >> 2) & 3u))
+        return KW_ENOTSUP;
+    if (key != KW_FLASH_SEC_KEY(reg))
+        return KW_EINVAL;
+    kw_atomic_set(&d->sec_open, reg + 1u);
+    return KW_OK;
+}
+#endif
+
 static int nor_uid(nor_dev_t dev, uint8_t *buf, uint32_t len)
 {
     uint32_t n = (nor_data(dev)->fam->misc & 3u) * 8u;
 
     if (n == 0u)
         return KW_ENOTSUP;
-    return len < n ? KW_EINVAL : nor_io(dev, NOR_CMD(0x4Bu, 3u, 8u, 0u), 0u, buf, n);
+    return len < n ? KW_EINVAL : nor_addr_io(dev, NOR_CMD(0x4Bu, 3u, 8u, 0u), 0u, buf, n);
 }
 
 /* ---- locks that a program cannot take back -------------------------------------------------------- */
@@ -951,7 +1054,8 @@ static int nor_slots(nor_dev_t dev, uint32_t any)
     int r = KW_OK;
 
     for (i = 0u; i < sizeof slots / sizeof slots[0] && hit == 0u && r == KW_OK; i++)
-        r = nor_hit(dev, slots[i][0], slots[i][1], &hit);
+        if (kw_span_ok(slots[i][0], slots[i][1], nor_data(dev)->size))      /* else: this chip does not hold it */
+            r = nor_hit(dev, slots[i][0], slots[i][1], &hit);
     return r == KW_OK && hit != 0u ? KW_EPERM : r;
 #endif
 #endif
@@ -1119,16 +1223,23 @@ static int nor_sreg(nor_dev_t dev, uint32_t reg, uint32_t mask_val, uint8_t *now
 }
 
 /* Opcodes that kw_flash_cmd() never sends, listed by the board or not: on some maker's chip they change a mode, a volatile
- * protection or a bit that can be set once, or go around nor_sr_set(). */
+ * protection or a bit that can be set once, or go around nor_sr_set(), around the unlocking of a security register (42h, 44h) or
+ * around KW_FLASH_CMD_WREN (06h), or erase the whole chip without an address that could be checked (60h, C7h). */
 static const uint8_t nor_never[] = {
-    0x01, 0x11, 0x2C, 0x2F, 0x31, 0x35, 0x38, 0x42, 0x50, 0x66, 0x68, 0x77, 0x99, 0xB1, 0xB7, 0xB9, 0xC0,
+    0x01, 0x06, 0x11, 0x2C, 0x2F, 0x31, 0x35, 0x38, 0x42, 0x44, 0x50, 0x60, 0x66, 0x68, 0x77, 0x99, 0xB1, 0xB7, 0xB9, 0xC0, 0xC7,
 };
+
+/* 1: nothing is written: the board says so, or two sources tell different sizes of the chip. */
+static uint32_t nor_fixed(nor_dev_t dev)
+{
+    return (nor_cfg(dev)->flags & SPI_NOR_F_RO) != 0u || (nor_data(dev)->state & NOR_ST_SIZE) != 0u;
+}
 
 static int nor_user_cmd(nor_dev_t dev, const struct kw_flash_cmd *user)
 {
     const struct spi_nor_cfg *cfg = nor_cfg(dev);
     const struct kw_flash_cmd c = *user;                /* what is checked is what is sent */
-    uint32_t i, ok = 0u, wren = c.flags & KW_FLASH_CMD_WREN, check = c.flags & KW_SPI_MEM_CHECK;
+    uint32_t i, ok = 0u, wren = c.flags & KW_FLASH_CMD_WREN, check = c.flags & KW_SPI_MEM_CHECK, size = nor_data(dev)->size;
     uint32_t cmd = NOR_CMD(c.opcode, c.addr_len, c.dummy, c.flags & (KW_SPI_MEM_LINES | KW_SPI_MEM_OUT));
     int r;
 
@@ -1139,15 +1250,17 @@ static int nor_user_cmd(nor_dev_t dev, const struct kw_flash_cmd *user)
     for (i = 0u; i < sizeof nor_never; i++)
         if (nor_never[i] == c.opcode)
             ok = 0u;
-    if (ok == 0u || (wren != 0u && (KW_CFG_SPI_NOR_READ_ONLY || (cfg->flags & SPI_NOR_F_RO) != 0u)))
+    if (ok == 0u || (wren != 0u && (KW_CFG_SPI_NOR_READ_ONLY || nor_fixed(dev) != 0u)))
         return KW_EPERM;
-    if (c.len != 0u && c.data == NULL && check == 0u)
+    if (wren != 0u && !KW_GUARD_CHECK(LATCH, !kw_guard_latched()))
+        return KW_EGUARD;
+    if (c.addr_len > 4u || (c.len != 0u && check == 0u && !kw_span_mem(c.data, c.len)))
         return KW_EINVAL;
     /* A chip ignores the address bits that it does not need: behind its end lies its start. */
-    if (c.addr_len != 0u && (c.addr >= nor_data(dev)->size || c.len > nor_data(dev)->size - c.addr))
+    if (!KW_GUARD_CHECK(NOR_L2, c.addr_len == 0u || (c.addr < size && kw_span_ok(c.addr, c.len, size))))
         return KW_EINVAL;
     /* Asked before the write enable, which would stay behind when the controller refuses the command. */
-    r = nor_io(dev, cmd | (uint32_t)KW_SPI_MEM_CHECK << 24, c.addr, c.data, c.len);
+    r = nor_addr_io(dev, cmd | NOR_CHECK, c.addr, c.data, c.len);
     if (r != KW_OK || check != 0u)
         return r;
     /* Whatever it is, it may have set the chip to work: also without the flag, behind a write enable that an earlier command
@@ -1156,41 +1269,59 @@ static int nor_user_cmd(nor_dev_t dev, const struct kw_flash_cmd *user)
     if (wren != 0u)
         r = nor_wren(dev);
     if (r == KW_OK)
-        r = nor_io(dev, cmd, c.addr, c.data, c.len);
+        r = nor_addr_io(dev, cmd, c.addr, c.data, c.len);
     return r == KW_OK && wren != 0u ? nor_wait(dev, nor_data(dev)->fam->t_64k * 100u) : r;
 }
 
 /* ---- the operations of the class ------------------------------------------------------------------ */
-/* One frame around all of them. The kinds from OP_WRITE on are refused on a read-only node. */
+/* One frame around all of them. In this order: nor_ask() refuses the kinds from OP_PROTECT on for a chip of doubtful size, those
+ * from OP_SEAL on behind a trip of a guard, and those from OP_WRITE on for a read-only device. */
 enum {
     OP_READ, OP_PROTECTION, OP_UID, OP_SEC_READ, OP_SREG, OP_CMD, OP_PROTECT, OP_SEAL,
-    OP_WRITE, OP_ERASE, OP_SEC_WRITE, OP_SEC_ERASE
+    OP_WRITE, OP_ERASE, OP_SEC_UNLOCK, OP_SEC_WRITE, OP_SEC_ERASE
 };
+
+/* Entry check of a device that is ready: sends nothing. */
+static int nor_ask(nor_dev_t dev, uint32_t kind, uint32_t a, const void *p, uint32_t b)
+{
+    const struct spi_nor_data *d = nor_data(dev);
+
+    if ((kind >= OP_WRITE && nor_fixed(dev) != 0u) || (kind >= OP_PROTECT && (d->state & NOR_ST_SIZE) != 0u))
+        return KW_EPERM;
+    if (kind >= OP_SEAL && !KW_GUARD_CHECK(LATCH, !kw_guard_latched()))
+        return KW_EGUARD;
+    if (kind == OP_READ || kind == OP_WRITE || kind == OP_ERASE) {
+        if (!KW_GUARD_CHECK(NOR_L2, b != 0u && kw_span_ok(a, b, d->size) &&
+                                    (kind != OP_ERASE || ((a | b) & (d->erase_min - 1u)) == 0u)))
+            return KW_EINVAL;
+    }
+    if (kind == OP_READ || kind == OP_WRITE || kind == OP_UID || kind == OP_SEC_READ || kind == OP_SEC_WRITE)
+        return kw_span_mem(p, b) ? KW_OK : KW_EINVAL;
+    return p == NULL && (kind == OP_PROTECTION || kind == OP_SREG || kind == OP_CMD) ? KW_EINVAL : KW_OK;
+}
 
 static int nor_op(nor_dev_t dev, uint32_t kind, uint32_t a, void *p, uint32_t b)
 {
-    const struct kw_device *bus = nor_cfg(dev)->bus;
-    const struct spi_nor_data *d = nor_data(dev);
-    uint32_t held = 1u;
-    int r;
+    struct spi_nor_data *d = nor_data(dev);
+    uint32_t held = 0u, open = 0u, size = d->size;
+    int r = kw_dev_is_ready(dev) ? nor_ask(dev, kind, a, p, b) : KW_ENODEV;
 
-    if (!kw_dev_is_ready(dev))
-        return KW_ENODEV;
-    if (kind >= OP_WRITE && (nor_cfg(dev)->flags & SPI_NOR_F_RO) != 0u)
-        return KW_EPERM;
-    if (kind == OP_READ || kind == OP_WRITE || kind == OP_ERASE) {
-        if (b == 0u || a >= d->size || b > d->size - a || (kind == OP_ERASE && ((a | b) & (d->erase_min - 1u)) != 0u))
-            return KW_EINVAL;
-    }
-    if (p == NULL && kind != OP_ERASE && kind != OP_SEC_ERASE && kind != OP_PROTECT && kind != OP_SEAL)
-        return KW_EINVAL;
-    r = nor_enter(dev, &held);
+    if (r == KW_OK)
+        r = nor_enter(dev, &held);
+    if (r == KW_OK && (kind >= OP_PROTECT || d->size != size))
+        r = nor_ask(dev, kind, a, p, b);                /* a resume meanwhile may have found another chip */
+    if (held != 0u && kind >= OP_SEC_WRITE)
+        open = kw_atomic_get(&d->sec_open);
+    if (held != 0u)
+        d->sec_now = (uint8_t)open;
+    if (kw_atomic_get(&d->sec_open) != 0u)
+        kw_atomic_set(&d->sec_open, 0u);                /* used up, whatever comes of this call */
     if (r == KW_OK) {
         switch (kind) {
         case OP_READ:       r = nor_read(dev, a, p, b); break;
         case OP_PROTECTION: r = nor_protection(dev, p); break;
         case OP_UID:        r = nor_uid(dev, p, b); break;
-        case OP_SEC_READ:   r = nor_sec(dev, SEC_READ, a, p, b, &held); break;
+        case OP_SEC_READ:   r = nor_sec_do(dev, SEC_READ, a, p, b, 0u, &held); break;
         case OP_SREG:       r = nor_sreg(dev, a, b, p); break;
         case OP_CMD:        r = nor_user_cmd(dev, p); break;
 #if !KW_CFG_SPI_NOR_READ_ONLY
@@ -1198,14 +1329,17 @@ static int nor_op(nor_dev_t dev, uint32_t kind, uint32_t a, void *p, uint32_t b)
         case OP_SEAL:       r = nor_seal(dev, a, b); break;
         case OP_WRITE:      r = nor_write(dev, a, p, b, &held); break;
         case OP_ERASE:      r = nor_erase(dev, a, b, &held); break;
-        case OP_SEC_WRITE:  r = nor_sec(dev, SEC_WRITE, a, p, b, &held); break;
-        case OP_SEC_ERASE:  r = nor_sec(dev, SEC_ERASE, a, NULL, b, &held); break;
+        case OP_SEC_UNLOCK: r = nor_sec_unlock(dev, a, b); break;
+        case OP_SEC_WRITE:  r = nor_sec_do(dev, SEC_WRITE, a, p, b, open, &held); break;
+        case OP_SEC_ERASE:  r = nor_sec_do(dev, SEC_ERASE, a, NULL, b, open, &held); break;
 #endif
         default:            r = KW_ENOTSUP; break;
         }
     }
-    if (held != 0u)
-        kw_spi_unlock(bus);
+    if (held != 0u) {
+        d->sec_now = 0u;
+        kw_spi_unlock(nor_cfg(dev)->bus);
+    }
     return r;
 }
 
@@ -1234,6 +1368,7 @@ static int spi_nor_sec_write(nor_dev_t dev, uint32_t off, const void *buf, uint3
     return nor_op(dev, OP_SEC_WRITE, off, (void *)(uintptr_t)buf, len);
 }
 static int spi_nor_sec_erase(nor_dev_t dev, uint32_t off, uint32_t len) { return nor_op(dev, OP_SEC_ERASE, off, NULL, len); }
+static int spi_nor_sec_unlock(nor_dev_t dev, uint32_t reg, uint32_t key) { return nor_op(dev, OP_SEC_UNLOCK, reg, NULL, key); }
 #endif
 
 /* A resume makes the description of the chip anew under the lock of the bus: who only reads it takes the lock, too, but sends
@@ -1263,7 +1398,7 @@ static int spi_nor_geometry(nor_dev_t dev, struct kw_storage_geometry *g)
     g->count = nor_data(dev)->size;
     g->erase_units = NOR_SECTOR;
     g->flags = KW_STORAGE_F_AND_WRITE;
-    if (KW_CFG_SPI_NOR_READ_ONLY || (nor_cfg(dev)->flags & SPI_NOR_F_RO) != 0u)
+    if (KW_CFG_SPI_NOR_READ_ONLY || nor_fixed(dev) != 0u)
         g->flags |= KW_STORAGE_F_READ_ONLY;
     kw_spi_unlock(nor_cfg(dev)->bus);
     return KW_OK;
@@ -1272,10 +1407,11 @@ static int spi_nor_geometry(nor_dev_t dev, struct kw_storage_geometry *g)
 static uint32_t nor_caps(const struct spi_nor_data *d)
 {
     const struct spi_nor_family *f = d->fam;
-    uint32_t c = KW_FLASH_CAP_ERASE_32K | KW_FLASH_CAP_ERASE_64K | KW_FLASH_CAP_PROT;
+    uint32_t doubt = (d->state & NOR_ST_SIZE) != 0u ? KW_FLASH_CAP_SIZE_DOUBT : 0u;
+    uint32_t c = KW_FLASH_CAP_ERASE_32K | KW_FLASH_CAP_ERASE_64K | KW_FLASH_CAP_PROT | doubt;
 
     if (d->part == 0u)
-        return KW_FLASH_CAP_UNKNOWN;
+        return KW_FLASH_CAP_UNKNOWN | doubt;
     if (d->erase_min == NOR_PAGE)
         c |= KW_FLASH_CAP_ERASE_PAGE;
     if ((f->sr & NOR_QE_MASK) != 0u)
@@ -1329,7 +1465,7 @@ static int spi_nor_info(nor_dev_t dev, struct kw_flash_info *fi)
 
 static int nor_can(nor_dev_t dev, uint32_t cmd)
 {
-    return nor_io(dev, cmd | (uint32_t)KW_SPI_MEM_CHECK << 24, 0u, NULL, 1u) == KW_OK;
+    return nor_addr_io(dev, cmd | NOR_CHECK, 0u, NULL, 1u) == KW_OK;
 }
 
 /* Chooses the read and the program command and the clock: what the board has wired, the chip has enabled and the
@@ -1377,65 +1513,79 @@ static void nor_choose(nor_dev_t dev)
 #if KW_CFG_SPI_NOR_SFDP
 static uint32_t nor_le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
-/* A chip without an entry: its table of parameters (JEDEC JESD216) tells the size and the 4 KiB erase command, nothing else
- * is taken from there. *size stays 0 if the chip has none; more than SPI_NOR_MAX_SIZE: too large. */
+/* The table of parameters of the chip (JEDEC JESD216): the size, and for a chip without an entry the 4 KiB erase command.
+ * *size stays 0 if there is no such table. */
 static int nor_sfdp(nor_dev_t dev, uint32_t *size)
 {
     const uint32_t cmd = NOR_CMD(0x5Au, 3u, 8u, 0u);
+    struct spi_nor_data *d = nor_data(dev);
     uint8_t h[16];
     uint32_t v;
-    int r = nor_io(dev, cmd, 0u, h, sizeof h);
+    int r = nor_addr_io(dev, cmd, 0u, h, sizeof h);
 
     /* Header, and the pointer to the first table, which has at least 9 words. */
     if (r != KW_OK || nor_le32(h) != 0x50444653u || h[8] != 0u || h[11] < 9u)
         return r;
-    r = nor_io(dev, cmd, nor_le32(&h[12]) & 0xFFFFFFu, h, 8u);
+    v = nor_le32(&h[12]) & 0xFFFFFFu;
+    if (!kw_span_ok(v, 8u, SPI_NOR_MAX_SIZE))
+        return KW_OK;
+    r = nor_addr_io(dev, cmd, v, h, 8u);
     if (r != KW_OK)
         return r;
     v = nor_le32(&h[4]);
     *size = (v & 0x80000000u) != 0u ? 0xFFFFFFFFu : v / 8u + 1u;            /* highest bit number, or a power of two */
-    nor_data(dev)->op_4k = (h[0] & 3u) == 1u ? h[1] : 0u;
+    if (d->part == 0u)                                  /* no other opcode is taken for one that erases 4 KiB */
+        d->op_4k = (h[0] & 3u) == 1u && (h[1] == NOR_OP_SE4K || h[1] == 0xD7u) ? h[1] : 0u;
     return KW_OK;
 }
 #endif
 
-/* The size of the chip: by the capacity code of its ID; Macronix counts from 30h on its 1.8 V parts. The node is asked
- * last, and must not say more than the chip has. */
+/* 1: a chip with 3 address bytes can have this size. */
+static uint32_t nor_plausible(uint32_t size) { return size >= 0x10000u && size <= SPI_NOR_MAX_SIZE && (size & (size - 1u)) == 0u; }
+
+/* The size of the chip, from two sources: the capacity code of its ID (Macronix counts from 30h on its 1.8 V parts) and its own
+ * table. One that is silent is no contradiction. If they differ the smaller size is taken, and nothing is written. The node is
+ * asked last: it must not say more than the chip has, and counts alone only if neither source says anything. */
 static int nor_find_size(nor_dev_t dev)
 {
     struct spi_nor_data *d = nor_data(dev);
-    uint32_t code = d->id[2], want = nor_cfg(dev)->size, size;
+    uint32_t code = d->id[2], want = nor_cfg(dev)->size, size, most, told = 0u;
     int r = KW_OK;
 
     if (d->id[0] == 0xC2u && code >= 0x30u)
         code -= 0x20u;
     size = code > 0x18u && code <= 0x22u ? 0xFFFFFFFFu : nor_size(code);
 #if KW_CFG_SPI_NOR_SFDP
-    if (d->part == 0u) {
-        uint32_t told = 0u;
-
-        r = nor_sfdp(dev, &told);
-        if (told != 0u)
-            size = told;
-    }
+    r = nor_sfdp(dev, &told);
 #endif
     if (r != KW_OK)
         return r;
+    if (size == 0u)
+        size = told;
+    most = size;
+    if (!KW_GUARD_CHECK(NOR_L1, told == 0u || told == size)) {
+        d->state |= NOR_ST_SIZE;
+        if (nor_plausible(told) != 0u && told < size)
+            size = told;
+        else if (nor_plausible(told) != 0u)
+            most = told;
+    }
     if (size > SPI_NOR_MAX_SIZE)
         return KW_ENOTSUP;
     if (size == 0u)
-        size = want;
+        size = most = want;
+    if (nor_plausible(size) == 0u || most < want)
+        return KW_EINVAL;
     d->size = size;
-    return size == 0u || size < want ? KW_EINVAL : KW_OK;
+    kw_seal_set(&d->top, size);
+    return KW_OK;
 }
 
 /* A known chip that is idle: ends whatever volatile state an earlier program has left (protection, dummy clocks, page size,
- * burst wrap, OTP mode), after which the registers show their stored values. Everything that is ever written into them is
- * made from this copy. */
-static int nor_known(nor_dev_t dev)
+ * burst wrap, OTP mode). */
+static int nor_renew(nor_dev_t dev)
 {
-    struct spi_nor_data *d = nor_data(dev);
-    const struct spi_nor_family *f = d->fam;
+    const struct spi_nor_family *f = nor_data(dev)->fam;
     int r = nor_cmd(dev, NOR_OP_RSTEN);
 
     if (r == KW_OK)
@@ -1444,10 +1594,16 @@ static int nor_known(nor_dev_t dev)
         return r;
     nor_delay(dev, NOR_RESET_US);
     r = nor_wait(dev, f->t_w);
-    if (r == KW_OK && (f->sec & NOR_SEC_OTP) != 0u)
-        r = nor_cmd(dev, NOR_OP_EXSO);
-    if (r == KW_OK)
-        r = nor_sr_read(dev, d->st);
+    return r == KW_OK && (f->sec & NOR_SEC_OTP) != 0u ? nor_cmd(dev, NOR_OP_EXSO) : r;
+}
+
+/* Behind nor_renew() the registers show their stored values. Everything that is ever written into them is made from this copy. */
+static int nor_known(nor_dev_t dev)
+{
+    struct spi_nor_data *d = nor_data(dev);
+    const struct spi_nor_family *f = d->fam;
+    int r = nor_sr_read(dev, d->st);
+
     if (r != KW_OK)
         return r;
     if ((f->misc & NOR_M_PAGE) != 0u && !((f->misc & NOR_M_DP) != 0u && (d->st[2] & 0x80u) != 0u))
@@ -1488,8 +1644,11 @@ static int nor_start(nor_dev_t dev)
     d->ambiguous = 0u;
     d->erase_min = NOR_SECTOR;
     d->op_4k = NOR_OP_SE4K;
+    kw_atomic_set(&d->sec_open, 0u);
+    d->sec_now = 0u;
+    kw_seal_set(&d->top, SPI_NOR_MAX_SIZE);             /* until the size is known: what 3 address bytes reach */
     /* Two bytes of ones end a continuous read that other software may have left; they are no command otherwise. */
-    r = nor_io(dev, NOR_CMD(0xFFu, 0u, 0u, KW_SPI_MEM_OUT), 0u, &ones, 1u);
+    r = nor_io(dev, NOR_CMD(0xFFu, 0u, 0u, KW_SPI_MEM_OUT), &ones, 1u);
     if (r == KW_OK)
         r = nor_detect(dev, d->id, 10u * cfg->erase_ms);
     if (r != KW_OK)
@@ -1502,14 +1661,17 @@ static int nor_start(nor_dev_t dev)
         d->part = p->part;
         d->ambiguous = cfg->part == 0u && (p->flags & NOR_PF_SHARED_ID) != 0u;
     }
-    r = nor_find_size(dev);
+    if (p != NULL)
+        r = nor_renew(dev);
+    if (r == KW_OK)
+        r = nor_find_size(dev);
     if (r == KW_OK && p != NULL)
         r = nor_known(dev);
     if (r != KW_OK)
         return r;
     nor_choose(dev);
 #if !KW_CFG_SPI_NOR_READ_ONLY
-    if (cfg->n_protect != 0u) {
+    if (cfg->n_protect != 0u && (d->state & NOR_ST_SIZE) == 0u) {       /* else nothing is written, and no range is known */
         struct kw_flash_range q;
 
         if (cfg->n_protect != 2u)
@@ -1570,7 +1732,7 @@ const struct kw_flash_ops spi_nor_api = {
     .protection = spi_nor_protection, .sreg = spi_nor_sreg, .sec_read = spi_nor_sec_read, .uid = spi_nor_uid, .cmd = spi_nor_cmd,
 #if !KW_CFG_SPI_NOR_READ_ONLY
     .write = spi_nor_write, .erase = spi_nor_erase, .protect = spi_nor_protect, .seal = spi_nor_seal,
-    .sec_write = spi_nor_sec_write, .sec_erase = spi_nor_sec_erase,
+    .sec_write = spi_nor_sec_write, .sec_erase = spi_nor_sec_erase, .sec_unlock = spi_nor_sec_unlock,
 #endif
 };
 

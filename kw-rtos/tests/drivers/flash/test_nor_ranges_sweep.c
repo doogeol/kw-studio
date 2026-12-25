@@ -2,17 +2,14 @@
  * _write() and _erase() either say KW_EINVAL and the chip has seen nothing, or they touch exactly the bytes that they name. The
  * address is judged twice: with all its 32 bits between the driver and the controller (spi_mem_tap.h), and in the chip.
  *
- * There are no partitions here: a physical address reaches all of the chip, its first and its last unit. */
+ * There are no partitions here: a physical address reaches all of the chip, its first and its last unit. No request may get as
+ * far as the last check of the driver (kw/guard.h): test_flash_guard.c looks at that one, and at every layer alone. */
 #include "kw_stub_kernel.h"
 #include "kw_sweep.h"
 #include "nor_world.h"
 #include "spi_mem_tap.h"
 #define kw_spi_mem_held spi_mem_tap_held
-#ifdef NOR_SOURCE                           /* a negative control: a copy with a planted defect (nor_ranges.cmake) */
-#include NOR_SOURCE
-#else
 #include "../../../drivers/flash/spi_nor.c"
-#endif
 #undef kw_spi_mem_held
 
 KW_SWEEP_MAIN
@@ -59,6 +56,8 @@ static int request(int op, uint32_t off, uint32_t len)
         return 1;
     if (KW_SWEEP_MUTANT != 0 && len > (op == ERASE ? ERASE_MOST : LONGEST))
         return 1;                           /* the buffers of the test end here */
+    if (KW_SWEEP_MUTANT == 2 && op == ERASE && (len == 0u || (off | len) % unit != 0u))
+        return 1;                           /* without any check it would never come to an end */
     r = op == READ ? kw_flash_read(&nor, off, back, len) :
         op == WRITE ? kw_flash_write(&nor, off, data, len) : kw_flash_erase(&nor, off, len);
     if (r != KW_OK)
@@ -101,6 +100,7 @@ static void test_sweep(const char *part)
     }
     bad += !kw_sweep_accepted(&medium, "spi_nor, at the end", size, 0, 0, 1);
     CHECK(bad == 0u && spi_mem_tap_addressed != 0u);
+    CHECK(kw_guard_seen[KW_GUARD_NOR_L2] > 1000u && kw_guard_seen[KW_GUARD_NOR_L4] == 0u && kw_guard_record.trips == 0u);
     /* The first and the last unit of the chip. */
     CHECK(kw_flash_erase(&nor, 0, 4096) == KW_OK && kw_flash_erase(&nor, size - 4096u, 4096) == KW_OK);
     CHECK(kw_flash_write(&nor, 0, data, 16) == KW_OK && kw_flash_write(&nor, size - 16u, data, 16) == KW_OK);
@@ -115,22 +115,22 @@ static void test_judges(void)
     fresh("W25Q32JV");
     CHECK(kw_spi_lock(&kw_dev_spi0) == KW_OK && nor_wren(&nor) == KW_OK);
     /* The chip would see sector 1. The tap stands in front of the controller, which refuses the address as well. */
-    CHECK(nor_io(&nor, NOR_CMD(0x20, 3, 0, 0), 0x01001000u, NULL, 0) == KW_EINVAL && nor_array[0x1000] == should[0x1000]);
+    CHECK(nor_raw(&nor, NOR_CMD(0x20, 3, 0, 0), 0x01001000u, NULL, 0) == KW_EINVAL && nor_array[0x1000] == should[0x1000]);
     CHECK(kw_sim_violations == 1u && strstr(kw_sim_last_violation(), "spi_mem_tap") != NULL);
     CHECK(nor_wait(&nor, 100) == KW_OK && nor_wren(&nor) == KW_OK);
     kw_sim_violations = 0;
-    CHECK(nor_io(&nor, NOR_CMD(0x20, 3, 0, 0), 0x00400000u, NULL, 0) == KW_OK && kw_sim_violations == 2u);  /* both */
+    CHECK(nor_raw(&nor, NOR_CMD(0x20, 3, 0, 0), 0x00400000u, NULL, 0) == KW_OK && kw_sim_violations == 2u);  /* both */
     CHECK(nor_wait(&nor, 100) == KW_OK && nor_wren(&nor) == KW_OK);
     kw_sim_violations = 0;
     nor_chip_forbid(&nor_hw, 0x2000u, 0x3000u);
-    CHECK(nor_io(&nor, NOR_CMD(0x20, 3, 0, 0), 0x2000u, NULL, 0) == KW_OK && kw_sim_violations == 1u);
+    CHECK(nor_raw(&nor, NOR_CMD(0x20, 3, 0, 0), 0x2000u, NULL, 0) == KW_OK && kw_sim_violations == 1u);
     CHECK(nor_wait(&nor, 100) == KW_OK);
     nor_chip_allow_sec(&nor_hw, 1u << 1);
     kw_sim_violations = 0;
-    CHECK(nor_io(&nor, NOR_CMD(0x48, 3, 8, 0), 0x2000u, &v, 4) == KW_OK && kw_sim_violations == 0u);        /* register 1 */
-    CHECK(nor_io(&nor, NOR_CMD(0x48, 3, 8, 0), 0x3000u, &v, 4) == KW_OK && kw_sim_violations == 1u);
+    CHECK(nor_raw(&nor, NOR_CMD(0x48, 3, 8, 0), 0x2000u, &v, 4) == KW_OK && kw_sim_violations == 0u);        /* register 1 */
+    CHECK(nor_raw(&nor, NOR_CMD(0x48, 3, 8, 0), 0x3000u, &v, 4) == KW_OK && kw_sim_violations == 1u);
     kw_sim_violations = 0;
-    CHECK(nor_io(&nor, NOR_CMD(0x03, 3, 0, 0), 0x003FFFFEu, &v, 4) == KW_OK && kw_sim_violations == 2u);
+    CHECK(nor_raw(&nor, NOR_CMD(0x03, 3, 0, 0), 0x003FFFFEu, &v, 4) == KW_OK && kw_sim_violations == 2u);
     kw_sim_violations = 0;
     kw_spi_unlock(&kw_dev_spi0);
 }

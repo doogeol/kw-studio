@@ -40,7 +40,7 @@ def copy(target):
             out |= {'CMakeLists.txt'}
         return out
     shutil.copytree(ROOT, target, ignore=ignore)
-    for name in ('samples', 'tests/build', 'tests/target', 'tests/target/qemu'):
+    for name in ('samples', 'tests/build', 'tests/doc', 'tests/target', 'tests/target/qemu'):
         os.makedirs(os.path.join(target, name))
         with open(os.path.join(target, name, 'CMakeLists.txt'), 'w', encoding='utf-8'):
             pass

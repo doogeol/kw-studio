@@ -78,6 +78,10 @@ def constants(header):
     return names
 
 
+# The numbers of the sites stay, because records of older images are read; the layers exist in host tests only.
+NOT_NAMED['kw/guard.h'] = dict.fromkeys(constants('kw/guard.h'), 'KW_GUARD_SITE_*: never renumbered; the rest: host only')
+
+
 class Sources:
     """The export lines of the sources of the tree."""
     def __init__(self):

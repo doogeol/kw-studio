@@ -58,3 +58,7 @@ kw_mod_load_end(&ld, 0, NULL) == KW_EINVAL	load(f1, n, 0, 64, NULL) == KW_EINVAL
 kw_mod_free_bytes() == free0	every test of test_module.c ends with this condition, as ALL_FREE()
 kw_mod_list(st, 2) == 0	state(name) == 0, which asks kw_mod_list(), after every module that is refused
 kw_mod_unload("nope") == KW_EINVAL	kw_mod_unload("nobody") == KW_EINVAL in test_drivers()
+kw_flash_sec_write(&nor, 200u, a, len) == KW_OK && nor_hw.otp_mode == 0u	a call writes one register, which is unlocked before: sec_write() in test_security() does it for each
+kw_flash_sec_write(&nor, n, a, 4u) == KW_OK && kw_flash_sec_write(&nor, n - 1u, a, 2u) == KW_EPROT	as above: sec_write() with the same offsets and results in test_security()
+kw_flash_sec_erase(&nor, 0u, 2u * n) == KW_EPROT && kw_flash_sec_erase(&nor, n, n) == KW_OK	a call erases one register: sec_erase() in test_security(), KW_EPROT for the locked one and KW_EPERM for two
+fi.lines_wr == 1u && fi.ms_erase_4k == 400u && nor_hw.count[0x5A] == 0u && kw_flash_read(&nor, 0u, b, 4u) == KW_OK	every chip is asked for its table now: the same check with count[0x5A] == 2u in test_board_part()

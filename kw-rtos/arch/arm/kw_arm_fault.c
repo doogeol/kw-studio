@@ -27,7 +27,7 @@ static int frame_in(const uint32_t *frame, const kw_thread_t *t, uint32_t core, 
 
     if (on_psp) {                       /* a thread or idle; boot code and handlers use MSP */
         lo = (uintptr_t)(t->stack_base ? t->stack_base : kw_arm_istack[core]);
-        hi = lo + (t->stack_base ? t->stack_size : KW_CFG_IDLE_STACK_SIZE);
+        hi = lo + (t->stack_base ? t->stack_size : KW_IDLE_STACK_BYTES);
 #if KW_CFG_MPU_STACK_GUARD
         lo = ((lo + 35u) & ~(uintptr_t)31u) + 32u;      /* nothing was written into the guard block */
 #endif

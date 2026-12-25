@@ -13,6 +13,7 @@
 #include <kw/drivers/spi.h>
 #include <kw/drivers/timer.h>
 #include <kw/drivers/watchdog.h>
+#include <kw/guard.h>
 #include <kw/storage.h>
 
 FATAL_ENDS_THE_RUN
@@ -139,6 +140,25 @@ static void bus(void)
     MUST(kw_spi_transfer(&kw_dev_qspi0, &cfg, bufs, 2) == KW_ENOTSUP);
 }
 
+/* Behind the end of a chip of `size` bytes, also where a sum leaves 32 bits or an address the 24 of the command: refused at the
+ * entry of the driver, as 32-bit code, too. The last check in front of the chip has had nothing to do. */
+static void refused(const struct kw_device *dev, uint32_t size)
+{
+    const uint32_t bad[][2] = {
+        { size, SECTOR }, { size - SECTOR, 2u * SECTOR }, { 0x01000000u, SECTOR }, { 0x01001000u, SECTOR },
+        { SECTOR, 0u - SECTOR }, { 0u - SECTOR, SECTOR }, { 0u - SECTOR, 2u * SECTOR }, { 0, 0x80000000u },
+    };
+    struct kw_guard_trip t;
+    uint32_t i;
+
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        MUST(kw_flash_read(dev, bad[i][0], in, bad[i][1]) == KW_EINVAL && kw_flash_write(dev, bad[i][0], out, bad[i][1]) == KW_EINVAL);
+        MUST(kw_flash_erase(dev, bad[i][0], bad[i][1]) == KW_EINVAL);
+    }
+    kw_guard_get(&t);
+    MUST(t.trips == 0u);
+}
+
 static void flash(const struct kw_device *dev, uint32_t seed)
 {
     struct kw_storage_geometry g;
@@ -156,6 +176,7 @@ static void flash(const struct kw_device *dev, uint32_t seed)
     MUST(in[2] == 0u && in[LENGTH + 3u] == 0u);
     MUST(kw_flash_read(dev, PLACE + LENGTH, in, 4) == KW_OK && in[0] == 0xFFu && in[3] == 0xFFu);
     MUST(kw_flash_read(dev, g.count - 1u, in, 2) == KW_EINVAL);
+    refused(dev, g.count);
 }
 
 static void on_alarm(void *arg)

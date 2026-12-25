@@ -50,6 +50,7 @@ static void log_twice(void) { TEXT(first, "first text %u"); TEXT(second, "second
 #if KW_CFG_LOG_LEVEL > 0
 #include <kw/log.h>
 void kw_log_kick(void) { }
+void kw_log_thread_gone(const void *thread) { (void)thread; }
 #endif
 #if KW_CFG_CRASH_RECORD
 #include <kw/crash.h>

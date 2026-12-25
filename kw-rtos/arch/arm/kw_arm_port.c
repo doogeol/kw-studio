@@ -5,7 +5,7 @@
 #endif
 #include "kw_arm_scs.h"
 
-KW_NOINIT __attribute__((aligned(8))) uint32_t kw_arm_istack[KW_CFG_NUM_CORES][KW_CFG_IDLE_STACK_SIZE / 4];
+KW_NOINIT __attribute__((aligned(8))) uint32_t kw_arm_istack[KW_CFG_NUM_CORES][KW_IDLE_STACK_BYTES / 4];
 
 static void thread_return_trap(void)
 {
@@ -59,7 +59,7 @@ KW_USED uint32_t *kw_arm_start_prepare(void)
     SYST_CVR = 0;
     SYST_CSR = 7u;                      /* core clock, interrupt, enabled */
 #endif
-    return &kw_arm_istack[core][KW_CFG_IDLE_STACK_SIZE / 4];
+    return &kw_arm_istack[core][KW_IDLE_STACK_BYTES / 4];
 }
 
 KW_USED uint32_t *kw_arm_hstack_top(void)

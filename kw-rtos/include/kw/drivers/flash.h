@@ -10,6 +10,8 @@
  *
  *   KW_ENODEV    the device is not ready
  *   KW_ENOTSUP   this chip, this controller or this build of the driver cannot do it
+ *   KW_EGUARD    the last check in front of the chip has stopped a command, or has done so before for any storage of the
+ *                system: then nothing is written until the next reset (kw/guard.h). No mistake of the caller
  *   KW_ETIMEOUT  the chip stayed busy longer than its data sheet allows. The next call asks the chip first and gives the same
  *                result, without touching the data, as long as it is still busy
  *   other        an error of the bus controller, unchanged */
@@ -62,6 +64,8 @@ struct kw_flash_info {
 #define KW_FLASH_CAP_AMBIGUOUS     0x4000u  /* several parts share this ID and the devicetree names none: what they have in common
                                              * is offered, and no permanent lock */
 #define KW_FLASH_CAP_UNKNOWN       0x8000u  /* a chip without an entry: read, program and 4 KiB erase on one line only */
+#define KW_FLASH_CAP_SIZE_DOUBT    0x10000u /* the ID of the chip and its own table (SFDP) tell different sizes: `size` is the
+                                             * smaller one, the device is read-only, and protection and locks are refused */
 
 /* The write protection in force: 20 bytes. */
 struct kw_flash_prot {
@@ -105,6 +109,9 @@ struct kw_flash_prot {
 /* The key that seals although the lock freezes the protection of a boot slot and so ends updates. */
 #define KW_FLASH_SEAL_KEY_SLOTS(what) (KW_FLASH_SEAL_KEY(what) ^ 0x00B00700u)
 
+/* `key` of kw_flash_sec_unlock(): says that this very register is meant. Not a secret. */
+#define KW_FLASH_SEC_KEY(reg)      (0x5EC0F1A5u ^ ((reg) * 0x01010101u))
+
 /* One command that the class does not know: 16 bytes. The driver works on a copy, so another thread of the caller cannot
  * change a command between its check and its use. */
 struct kw_flash_cmd {
@@ -138,6 +145,7 @@ struct kw_flash_ops {
     int (*sec_erase)(const struct kw_device *dev, uint32_t off, uint32_t len);
     int (*uid)(const struct kw_device *dev, uint8_t *buf, uint32_t len);
     int (*cmd)(const struct kw_device *dev, const struct kw_flash_cmd *c);
+    int (*sec_unlock)(const struct kw_device *dev, uint32_t reg, uint32_t key);
 };
 
 /* ---- the array ------------------------------------------------------------------------------------ */
@@ -151,7 +159,8 @@ KW_THIN int kw_flash_geometry(const struct kw_device *dev, struct kw_storage_geo
 KW_THIN int kw_flash_info(const struct kw_device *dev, struct kw_flash_info *fi);
 /* Programs `len` bytes of buf at `off`; any address, any length. Nothing is erased: each bit ends as old AND new. KW_OK;
  * KW_EINVAL as for read; KW_EPROT: a byte of the range is write-protected; nothing was sent for that piece of at most 4 KiB,
- * earlier pieces stay written; KW_EIO: the chip refused the write enable or reported a failure; KW_EPERM: read-only device. */
+ * earlier pieces stay written; KW_EIO: the chip refused the write enable or reported a failure; KW_EPERM: read-only device, or
+ * KW_FLASH_CAP_SIZE_DOUBT. Partitions do not matter here: every address of the chip can be reached. */
 KW_THIN int kw_flash_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len);
 /* Erases `len` bytes at `off`, both multiples of kw_flash_info.erase_min, with the largest command that fits at each address.
  * While the chip works the bus is free: other chips and devices on it go on. Another caller for the same chip waits for the
@@ -173,13 +182,14 @@ KW_THIN int kw_flash_erase(const struct kw_device *dev, uint32_t off, uint32_t l
  *                enable, or a bit that can be set once only reads other than the driver remembers. What is in force is not
  *                known: call again, with the same range or another one. Until a call succeeds the data of some chips
  *                go over one line only (kw_flash_info.lines_rd)
- *   KW_EPERM     possible only after kw_flash_seal() (individual locks, or a range from address 0, of Macronix); *r unchanged
+ *   KW_EPERM     possible only after kw_flash_seal() (individual locks, or a range from address 0, of Macronix), or
+ *                KW_FLASH_CAP_SIZE_DOUBT; *r unchanged
  * With individual locks every range on the grid of the units is exact. The setting belongs to the chip, not to the caller:
  * there is one range for all users, and while it is open it is open for all. Allowed on a read-only device. A resume starts
  * the chip anew: then the stored setting and kw,protect-at-start are in force, not an earlier volatile one. */
 KW_THIN int kw_flash_protect(const struct kw_device *dev, struct kw_flash_range *r, uint32_t how);
 /* Reads the protection back from the chip, never from memory, and answers the question in p->ask. KW_OK; KW_EINVAL: p NULL, or
- * p->ask beyond the end of the chip. */
+ * p->ask beyond the end of the chip; KW_ENOTSUP: also with KW_FLASH_CAP_SIZE_DOUBT, the ranges count from the true size. */
 KW_THIN int kw_flash_protection(const struct kw_device *dev, struct kw_flash_prot *p);
 /* A status register of the chip, for what the class does not cover, such as the drive strength.
  *   reg        1: read by 05h; 2: by 35h (Macronix: the configuration register, 15h); 3: the third one of the maker (15h; MX25R:
@@ -196,7 +206,7 @@ KW_THIN int kw_flash_sreg(const struct kw_device *dev, uint32_t reg, uint32_t ma
  *   KW_EINVAL    wrong key or unknown `what`; nothing was sent
  *   KW_EPERM     the lock would freeze the protection of a boot slot (KW_FLASH_SEAL_KEY_SLOTS(what) says that this is meant),
  *                or it is a permanent one and the board does not allow it (kw,permanent-locks), the chip is not known exactly
- *                (KW_FLASH_CAP_AMBIGUOUS) or the device is read-only, or the status registers would be locked with another
+ *                (KW_FLASH_CAP_AMBIGUOUS, KW_FLASH_CAP_SIZE_DOUBT) or the device is read-only, or the status registers would be locked with another
  *                range in force than that of kw,protect-at-start, which the next start could not set any more
  *   KW_ENOTSUP   the chip has no such lock
  *   KW_EPROT     the status registers are locked by something else
@@ -208,18 +218,30 @@ KW_THIN int kw_flash_seal(const struct kw_device *dev, uint32_t what, uint32_t k
 /* The security registers are one area of sec_count * sec_size bytes: register n is [n * sec_size, (n + 1) * sec_size).
  * Reads any part of the area. KW_OK; KW_EINVAL: beyond the area, len 0, buf NULL. */
 KW_THIN int kw_flash_sec_read(const struct kw_device *dev, uint32_t off, void *buf, uint32_t len);
-/* Programs any part of the area; each bit ends as old AND new. KW_OK; KW_EINVAL as above; KW_EPROT: a register of the range is
- * locked, nothing was sent; KW_EIO; KW_EPERM: read-only device. */
+/* The security registers are closed for writing. This opens register `reg` for the next call: that one may be a
+ * kw_flash_sec_write() or a kw_flash_sec_erase() of this register. Any call of this device by any thread uses the permission up,
+ * whatever comes of it, but for kw_flash_info() and kw_flash_geometry(): nothing stays open by mistake.
+ *
+ *     r = kw_flash_sec_unlock(dev, 1, KW_FLASH_SEC_KEY(1));
+ *     if (r == KW_OK)
+ *         r = kw_flash_sec_write(dev, fi.sec_size, buf, len);
+ *
+ * KW_OK; KW_EINVAL: wrong key; KW_ENOTSUP: no such register; KW_EPERM: read-only device. */
+KW_THIN int kw_flash_sec_unlock(const struct kw_device *dev, uint32_t reg, uint32_t key);
+/* Programs a part of one register; each bit ends as old AND new. KW_OK; KW_EINVAL as above; KW_EPERM: the call before this one was
+ * not the kw_flash_sec_unlock() of this register (another thread that uses the chip can come between them: repeat both), the range
+ * is in more than one register, or read-only device; KW_EPROT: the register is locked for ever; KW_EIO. Behind the first three
+ * nothing was sent. */
 KW_THIN int kw_flash_sec_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len);
-/* Erases whole registers: off and len are multiples of sec_size. Results as kw_flash_sec_write(). */
+/* Erases one register: off is a multiple of sec_size, len is sec_size. Results as kw_flash_sec_write(). */
 KW_THIN int kw_flash_sec_erase(const struct kw_device *dev, uint32_t off, uint32_t len);
 /* Reads the unique ID of the chip: uid_len bytes into buf, which has room for `len`. KW_OK; KW_EINVAL: len < uid_len, buf NULL;
  * KW_ENOTSUP: the chip has none (Macronix). */
 KW_THIN int kw_flash_uid(const struct kw_device *dev, uint8_t *buf, uint32_t len);
 /* Sends one command of this chip that the class does not know, between two complete operations of others. KW_OK; KW_EINVAL: c
  * NULL, data NULL with len != 0, address or address + len beyond the end of the chip; KW_EPERM: the board does not list the
- * opcode in kw,user-opcodes, it is one that the driver never passes on (it would change a mode, a lock or the protection), or
- * KW_FLASH_CMD_WREN on a read-only device. */
+ * opcode in kw,user-opcodes, it is one that the driver never passes on (it would change a mode, a lock, the protection or a
+ * security register, erase the whole chip, or be a write enable), or KW_FLASH_CMD_WREN on a read-only device. */
 KW_THIN int kw_flash_cmd(const struct kw_device *dev, const struct kw_flash_cmd *c);
 
 #ifndef KW_MODULE_BUILD
@@ -289,6 +311,12 @@ KW_THIN int kw_flash_sec_erase(const struct kw_device *dev, uint32_t off, uint32
     const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
 
     return ops->sec_erase != NULL ? ops->sec_erase(dev, off, len) : KW_ENOTSUP;
+}
+KW_THIN int kw_flash_sec_unlock(const struct kw_device *dev, uint32_t reg, uint32_t key)
+{
+    const struct kw_flash_ops *ops = KW_API(dev, struct kw_flash_ops);
+
+    return ops->sec_unlock != NULL ? ops->sec_unlock(dev, reg, key) : KW_ENOTSUP;
 }
 KW_THIN int kw_flash_uid(const struct kw_device *dev, uint8_t *buf, uint32_t len)
 {

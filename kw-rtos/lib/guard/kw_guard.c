@@ -1,6 +1,7 @@
 /* kw-rtos storage guard: the record of the trips (kw/guard.h). Component guard. */
 #include <kw/guard.h>
 #include <kw/kw_atomic.h>
+#include <kw/kw_export.h>
 
 #if KW_CFG_SIM_BUS
 uint32_t kw_guard_seen[KW_GUARD_LAYERS];
@@ -11,6 +12,9 @@ __attribute__((weak)) void kw_guard_hook(const struct kw_guard_trip *t) { (void)
 
 #if KW_CFG_STORAGE_GUARD > 1
 struct kw_guard_trip kw_guard_record;
+#if KW_CFG_DRIVER_MODULES && KW_CFG_STORAGE_GUARD_LATCH
+KW_EXPORT_ATTR(device_drv, kw_guard_record, kw_guard_record, "data");       /* kw_guard_latched() */
+#endif
 
 __attribute__((noinline, cold)) int kw_guard_trip(uint32_t site, uint32_t start, uint32_t count)
 {
@@ -41,4 +45,9 @@ __attribute__((noinline, cold)) int kw_guard_trip(uint32_t site, uint32_t start,
 }
 
 void kw_guard_get(struct kw_guard_trip *out) { *out = (struct kw_guard_trip){ 0 }; }
+#endif
+
+#if KW_CFG_DRIVER_MODULES                   /* the last check of a loadable storage driver */
+KW_EXPORT_HEADER(device_drv, "kw/guard.h");
+KW_EXPORT(device_drv, kw_guard_trip);
 #endif

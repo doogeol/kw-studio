@@ -65,6 +65,29 @@ static int protect(uint32_t off, uint32_t len, uint32_t how)
 
     return kw_flash_protect(&nor, &r, how);
 }
+static int open_sec(uint32_t reg) { return kw_flash_sec_unlock(&nor, reg, KW_FLASH_SEC_KEY(reg)); }
+/* One call for each register that the bytes are in. The first one that fails ends it. */
+static int sec_write(uint32_t off, const uint8_t *src, uint32_t len)
+{
+    struct kw_flash_info fi;
+    uint32_t n;
+    int r = kw_flash_info(&nor, &fi);
+
+    for (; len != 0u && r == KW_OK; off += n, src += n, len -= n) {
+        n = fi.sec_size - off % fi.sec_size;
+        n = n < len ? n : len;
+        r = open_sec(off / fi.sec_size);
+        if (r == KW_OK)
+            r = kw_flash_sec_write(&nor, off, src, n);
+    }
+    return r;
+}
+static int sec_erase(uint32_t off, uint32_t len)        /* the register of the first byte is opened */
+{
+    int r = open_sec(off / info().sec_size);
+
+    return r == KW_OK ? kw_flash_sec_erase(&nor, off, len) : r;
+}
 static int seal(uint32_t what) { return kw_flash_seal(&nor, what, KW_FLASH_SEAL_KEY(what)); }
 static int seal_slots(uint32_t what) { return kw_flash_seal(&nor, what, KW_FLASH_SEAL_KEY_SLOTS(what)); }
 static void power_and_start(void)
@@ -523,7 +546,7 @@ static void test_security(uint32_t i)
     for (k = 0; k < sizeof a; k++)
         a[k] = (uint8_t)rnd();
     memset(nor_hw.count, 0, sizeof nor_hw.count);
-    CHECK(kw_flash_sec_write(&nor, 200u, a, len) == KW_OK && nor_hw.otp_mode == 0u);
+    CHECK(sec_write(200u, a, len) == KW_OK && nor_hw.otp_mode == 0u);
     if (len == 300u)                                        /* 56 bytes to the end of the page, then 244 */
         CHECK(nor_hw.count[mx() ? 0x02 : 0x42] == 2u);
     memset(b, 0, sizeof b);
@@ -536,15 +559,17 @@ static void test_security(uint32_t i)
     } else {
         CHECK(kw_flash_sec_erase(&nor, 1u, n) == KW_EINVAL && kw_flash_sec_erase(&nor, 0u, n - 1u) == KW_EINVAL);
         memset(nor_hw.sec[1], 0, sizeof nor_hw.sec[1]);
+        CHECK(open_sec(0u) == KW_OK);
         CHECK(kw_flash_sec_erase(&nor, 0u, n) == KW_OK && nor_hw.sec[0][200] == 0xFF && nor_hw.sec[1][0] == 0u);
     }
     CHECK(seal(KW_FLASH_SEAL_SEC(0)) == KW_OK && nor_hw.one_time_sets == 1u);
     k = nor_hw.count[0x06];
+    CHECK(open_sec(0u) == KW_OK);
     CHECK(kw_flash_sec_write(&nor, 0u, a, 4u) == KW_EPROT && nor_hw.count[0x06] == k && nor_hw.otp_mode == 0u);
     if (all > n)
-        CHECK(kw_flash_sec_write(&nor, n, a, 4u) == KW_OK && kw_flash_sec_write(&nor, n - 1u, a, 2u) == KW_EPROT);
+        CHECK(sec_write(n, a, 4u) == KW_OK && sec_write(n - 1u, a, 2u) == KW_EPROT);
     if (!mx())
-        CHECK(kw_flash_sec_erase(&nor, 0u, 2u * n) == KW_EPROT && kw_flash_sec_erase(&nor, n, n) == KW_OK);
+        CHECK(sec_erase(0u, n) == KW_EPROT && sec_erase(0u, 2u * n) == KW_EPERM && sec_erase(n, n) == KW_OK);
     if (P->dc == 2u)
         CHECK((nor_hw.nv[1] & 0x10u) == 0u);                /* the bit above the lock bits of GD25Q16E is another one */
     CHECK(kw_flash_uid(&nor, b, 16u) == (P->uid ? KW_OK : KW_ENOTSUP));
@@ -608,8 +633,9 @@ static void test_sreg(uint32_t i)
 static void test_cmd(uint32_t i)
 {
     struct kw_flash_cmd c = { .opcode = 0x9F, .data = b, .len = 3u };
-    static const uint8_t never[] = {                        /* a mode, a volatile protection, a lock, a status register */
+    static const uint8_t never[] = {                        /* a mode, a volatile protection, a lock, a status register ... */
         0x01, 0x11, 0x2C, 0x2F, 0x31, 0x35, 0x38, 0x42, 0x50, 0x66, 0x68, 0x77, 0x99, 0xB1, 0xB7, 0xB9, 0xC0,
+        0x06, 0x44, 0x60, 0xC7,                             /* the write enable, a security register, the whole chip */
     };
     uint32_t k, n;
 
@@ -816,7 +842,7 @@ static void test_failure(uint32_t i)
         nor_array[0] = 0x5A;
         nor_hw.sec[0][0] = 0x77;
         spi_hw[3].lose = 1u + k / 2u;
-        r = (k & 1u) ? kw_flash_sec_read(&nor, 0u, b, 8u) : kw_flash_sec_write(&nor, 8u, a, 8u);
+        r = (k & 1u) ? kw_flash_sec_read(&nor, 0u, b, 8u) : sec_write(8u, a, 8u);
         CHECK(r == (spi_hw[3].lose == 0u ? KW_ETIMEOUT : KW_OK));
         lost += spi_hw[3].lose == 0u;
         spi_hw[3].lose = 0;
@@ -851,7 +877,11 @@ static void test_random(uint32_t i)
         case 0: case 1: (void)kw_flash_protect(&nor, &r, rnd() & 0x7Fu); break;
         case 2: (void)kw_flash_sreg(&nor, rnd() % 6u | (rnd() & 0x100u), rnd() & 0xFFFFu, &now); break;
         case 3: (void)kw_flash_seal(&nor, rnd() % 32u, rnd32()); break;
-        case 4: (void)kw_flash_sec_write(&nor, rnd() % 4096u, a, len); break;
+        case 4:
+            if ((rnd() & 7u) != 0u)
+                (void)open_sec(rnd() % 4u);
+            (void)kw_flash_sec_write(&nor, rnd() % 4096u, a, len);
+            break;
         case 5: (void)kw_flash_write(&nor, r.off, a, len); break;
         case 6:
             v = nor_hw.violations;
@@ -860,7 +890,7 @@ static void test_random(uint32_t i)
             kw_sim_violations -= nor_hw.violations - v;     /* the user may send nonsense */
             nor_hw.violations = v;
             break;
-        case 7: (void)kw_flash_sec_erase(&nor, rnd() % 4u * fi.sec_size, fi.sec_size); break;
+        case 7: (void)sec_erase(rnd() % 4u * fi.sec_size, fi.sec_size); break;
         default: (void)kw_flash_read(&nor, r.off, b, len); break;
         }
     }
@@ -880,7 +910,7 @@ static void cut_operation(uint32_t what)
     case CUT_QUAD_ENABLE: (void)nor_start_(); break;
     case CUT_PROTECT:     (void)protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_STORED); break;
     case CUT_SEAL:        (void)seal(KW_FLASH_SEAL_SEC(0)); break;
-    default:              (void)kw_flash_sec_write(&nor, 0u, a, 4u); break;
+    default:              (void)sec_write(0u, a, 4u); break;
     }
 }
 

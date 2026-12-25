@@ -83,6 +83,7 @@ if("emu_m0" IN_LIST KW_SOC_CHAIN)
     DEPENDS ${KW_ROOT}/tests/target/kernel/stub.S
     COMMENT "Stub that starts the examples of the documentation" VERBATIM)
   add_custom_target(doc_stub ALL DEPENDS ${KW_DOC_STUB})
+  set_property(GLOBAL APPEND PROPERTY KW_DOC_TARGETS doc_stub)
 endif()
 
 include(${KW_ROOT}/cmake/subdirs.cmake)
@@ -90,8 +91,9 @@ get_property(before GLOBAL PROPERTY KW_IMAGES)
 kw_include_lists()                                   # *.cmake: one list of examples per group of pages
 get_property(images GLOBAL PROPERTY KW_IMAGES)       # the tests above run with check-emu or check-qemu of this tree
 list(REMOVE_ITEM images ${before})
+get_property(more GLOBAL PROPERTY KW_DOC_TARGETS)     # what they need besides images
 foreach(check check-emu check-qemu)
   if(TARGET ${check} AND NOT KW_ARCH STREQUAL "sim" AND images)
-    add_dependencies(${check} ${images})
+    add_dependencies(${check} ${images} ${more})
   endif()
 endforeach()

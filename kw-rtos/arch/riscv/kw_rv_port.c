@@ -14,7 +14,7 @@ _Static_assert(offsetof(struct kw_rv_hart, istack_top) == KW_RV_H_ISTACK && offs
                offsetof(struct kw_rv_hart, pend) == KW_RV_H_PEND && sizeof(struct kw_rv_hart) == KW_RV_HART_SIZE,
                "the assembly files know the record by the offsets in kw_arch_cpu.h");
 
-KW_NOINIT __attribute__((aligned(16))) static uint8_t istack[KW_CFG_NUM_CORES][KW_CFG_IDLE_STACK_SIZE];
+KW_NOINIT __attribute__((aligned(16))) static uint8_t istack[KW_CFG_NUM_CORES][KW_IDLE_STACK_BYTES];
 
 static void thread_return_trap(void)
 {
@@ -135,7 +135,7 @@ void kw_arch_start(kw_thread_t *idle)
     kw_rv_plic_init(h->core);
     kw_riscv_csr_write(mie, KW_RISCV_MIE_MSIE | KW_RISCV_MIE_MTIE | KW_RISCV_MIE_MEIE);
     h->istack_top = kw_arch_hstack[h->core] + KW_CFG_HANDLER_STACK_SIZE;    /* the boot call chain ends here: handlers get */
-    kw_rv_enter_idle(istack[h->core] + KW_CFG_IDLE_STACK_SIZE);             /* the whole stack */
+    kw_rv_enter_idle(istack[h->core] + KW_IDLE_STACK_BYTES);             /* the whole stack */
 }
 
 void kw_arch_idle(void)

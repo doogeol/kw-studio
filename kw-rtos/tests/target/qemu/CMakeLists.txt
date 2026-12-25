@@ -228,6 +228,14 @@ qemu_test(kern_ranges kern_ranges expect=failed_at:0,done:1,spans:>40000,refused
 kw_add_image(kern_ranges_emmc COMPONENTS ${components} guard SOURCES ranges_emmc.c ${KW_ROOT}/subsys/emmc/kw_emmc.c
              ${KW_ROOT}/drivers/mmc/mmc_core.c PIN ${KW_PINS_ONE_CORE} CONFIG KW_CFG_HANDLER_STACK_SIZE=2048 KW_CFG_EMMC=1)
 qemu_test(kern_ranges_emmc kern_ranges_emmc expect=failed_at:0,done:1,asked:>20000,refused:>10000)
+# And for the SPI NOR driver, which the test compiles itself, on a bus that is not there.
+kw_add_image(kern_ranges_nor COMPONENTS ${components} guard SOURCES ranges_nor.c ${KW_ROOT}/drivers/flash/spi_nor_parts.c
+             PIN ${KW_PINS_ONE_CORE} CONFIG KW_CFG_HANDLER_STACK_SIZE=2048)
+get_property(targets GLOBAL PROPERTY KW_SET_kern_ranges_nor_TARGETS)
+foreach(target ${targets})
+  target_include_directories(${target} PRIVATE ${KW_ROOT}/drivers)
+endforeach()
+qemu_test(kern_ranges_nor kern_ranges_nor expect=failed_at:0,done:1,pairs:>3000,refused:>2000)
 set(atomic KW_CFG_DRIVER_MODEL=0 KW_CFG_MODULES=1)     # with the functions that modules call
 qemu_image(kern_atomic_up atomic.c CONFIG ${atomic})
 kw_add_image(kern_atomic_native COMPONENTS ${components} SOURCES atomic.c bench.c CONFIG ${small} ${atomic}
