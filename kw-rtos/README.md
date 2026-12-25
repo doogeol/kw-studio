@@ -92,7 +92,7 @@ samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
 scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), DMA-330 프로그램 해석(kwpl330.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M3, M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
-doc/                    BUILD.md(빌드 설명서), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버를 쓰고 만드는 안내서), spi-flash.md(SPI와 SPI NOR 플래시), storage.md(저장 장치와 파티션), drivers/mmc.md(eMMC), serial.md(직렬 포트와 콘솔), boot.md(부팅, 펌웨어 업데이트, 공장에서 준비할 것), heap.md(힙과 `kw_malloc`), modules.md(모듈 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+doc/                    BUILD.md(빌드 설명서), porting/(포팅 안내서와 계약), ops/(운영 안내서, 증상 표), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버를 쓰고 만드는 안내서), spi-flash.md(SPI와 SPI NOR 플래시), storage.md(저장 장치와 파티션), drivers/mmc.md(eMMC), serial.md(직렬 포트와 콘솔), boot.md(부팅, 펌웨어 업데이트, 공장에서 준비할 것), heap.md(힙과 `kw_malloc`), modules.md(모듈 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
 CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
@@ -148,6 +148,8 @@ cmake --build build/ref_m3-make --target size-report
 - **크기**: 보드마다 잰 값은 [doc/SIZES.md](doc/SIZES.md)에 있다.
 
 ## 내 SoC에 올리기
+
+처음이면 [포팅 안내서](doc/porting/GUIDE.md)를 따라 한다. 하드웨어 없이 파생 보드 하나를 끝까지 돌려 보는 것부터 시작해 새 칩, 드라이버, 아키텍처까지 순서대로 설명한다. 무엇을 만들어야 하는지는 `kw port check <보드>`가 알려 준다. 내보내고, 업데이트하고, 죽은 까닭을 알아내는 일은 [운영 안내서](doc/ops/OPERATING.md)와 [증상으로 찾는 표](doc/ops/RUNBOOK.md)에 있다.
 
 칩은 `soc/<칩>/`, 보드는 `boards/<보드>/`에 넣는다. 있는 칩과 거의 같으면 차이만 적은 파생 칩을 만들고, 이 소스 트리 밖에 두어도 된다 ([doc/BUILD.md](doc/BUILD.md)의 "파생 칩과 보드").
 

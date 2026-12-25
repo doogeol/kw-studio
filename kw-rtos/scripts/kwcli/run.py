@@ -71,7 +71,7 @@ class Context:
 
     def path(self, path):
         """As short as it can be written for somebody in the current directory."""
-        here = os.getcwd()
+        here, path = os.getcwd(), os.path.abspath(path)
         return os.path.relpath(path, here) if os.path.commonpath([here, path]) == here else path
 
     def python(self, script, *args):

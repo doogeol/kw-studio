@@ -44,13 +44,13 @@ COMMENT = re.compile(r'/\*\s*(.*?)\s*\*/', re.S)
 
 def names(text, pattern):
     """{number: (name, meaning)} of the #defines and the enumerations of a header whose name matches the pattern.
-    The meaning is the comment on the line, or ''."""
+    The meaning is the comment that begins on the line, or ''."""
     found = {}
-    for m in re.finditer(rf'^#define {pattern}\s+\(?(-?\w+)\)?[ \t]*(/\*.*)?$', text, re.M):
-        meaning = COMMENT.match(m.group(3) or '')
+    for m in re.finditer(rf'^#define {pattern}\s+\(?(-?\w+)\)?[ \t]*(?:$|(?=/\*))', text, re.M):
+        meaning = COMMENT.match(text, m.end())
         value = m.group(2).rstrip('uU')
         if re.fullmatch(r'-?(0[xX][0-9a-fA-F]+|\d+)', value):
-            found[int(value, 0)] = (m.group(1), meaning.group(1) if meaning else '')
+            found[int(value, 0)] = (m.group(1), re.sub(r'\s*\n\s*\*\s*', ' ', meaning.group(1)) if meaning else '')
     for m in re.finditer(r'\benum\s*\w*\s*\{(.*?)\}', text, re.S):
         number = 0
         for item in COMMENT.sub('', m.group(1)).split(','):

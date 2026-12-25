@@ -108,7 +108,8 @@ def status_md(ctx, extra=()):
     """(text of STATUS.md, findings in the logs)."""
     contract = kwport.load_contract()
     every, findings, runs = kwport.ports(ctx), [], collections.defaultdict(dict)
-    paths = sorted(glob.glob(os.path.join(glob.escape(ctx.root), EVIDENCE, '*', '*.log')))
+    tops = [ctx.root, *ctx.roots]                                           # a board outside the tree keeps its evidence beside itself
+    paths = [p for top in tops for p in sorted(glob.glob(os.path.join(glob.escape(top), EVIDENCE, '*', '*.log')))]
     for path in (*paths, *extra):
         try:
             run = Run(path)
@@ -143,8 +144,9 @@ def status_md(ctx, extra=()):
     for name, p in every.items():
         if p.arch == 'sim':
             continue
-        path, check = os.path.join(ctx.root, EVIDENCE, name, 'port-check.json'), None
-        if os.path.exists(path):
+        check = None
+        path = next((p for p in (os.path.join(top, EVIDENCE, name, 'port-check.json') for top in tops) if os.path.exists(p)), None)
+        if path:
             with open(path, encoding='utf-8') as f:
                 check = json.load(f)
         of_board = list(runs[name].values())
