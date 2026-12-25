@@ -2,18 +2,20 @@
  * the unchanged one with every option; what it calls are stand-ins that write a log, one letter for each call:
  *
  *   D kw_driver_unregister_range()   C kw_dev_cb_purge()   S kw_shell_purge()   T kw_timer_purge_range()
+ *   G kw_trig_purge_range()
  *   W kw_work_purge_range()          H kw_thread_scan_range()                   z kw_thread_sleep()
  *   x exit() of the module           R kw_dev_purge()      F kw_fs_purge()      L kw_log_purge_range()
  *   P kw_sup_purge_range()          f the block is freed
  *   s kw_arch_code_sync()            i init() of the module
  *
- * One pass over a module is PDCSTWH. The block is freed after two passes in a row that found nothing alive. */
+ * One pass over a module is PDCSTGWH. The block is freed after two passes in a row that found nothing alive. */
 #include "loader_stubs.h"
 #include <kw/crc.h>
 #include <kw/device.h>
 #include <kw/kw_export.h>
 #include <kw/kw_fs.h>
 #include <kw/kw_shell.h>
+#include <kw/kw_trig.h>
 #include <kw/kw_work.h>
 #include <kw/log.h>
 #include <kw/supervise.h>
@@ -30,14 +32,14 @@ static int checks, failures;
 const kw_export_t kw_export_table[] = { { 0, NULL } };
 const uint32_t kw_export_count = 0;
 
-#define PASS "PDCSTWH"
+#define PASS "PDCSTGWH"
 #define TICKS KW_MS(KW_CFG_MOD_KILL_WAIT_MS)
 
 static char calls[16u + 8u * 1100u];
 static uint32_t ncalls;
 static uintptr_t block, block_end;              /* the one module of these tests */
 static int unregisters;                         /* number of the D that is refused, 0: none */
-static uint32_t busy_c, busy_w, busy_h;         /* passes in which C, W, H report something alive */
+static uint32_t busy_c, busy_g, busy_w, busy_h; /* passes in which C, G, W, H report something alive */
 
 static void note(char c)
 {
@@ -71,6 +73,7 @@ uint32_t kw_sup_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('P', lo, hi
 uint32_t kw_dev_cb_purge(uintptr_t lo, uintptr_t hi) { purge_call('C', lo, hi); return alive(&busy_c); }
 void kw_shell_purge(uintptr_t lo, uintptr_t hi) { purge_call('S', lo, hi); }
 uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('T', lo, hi); return 3; }       /* stopped, not alive */
+int kw_trig_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('G', lo, hi); return alive(&busy_g) ? -1 : 2; }
 int kw_work_purge_range(uintptr_t lo, uintptr_t hi) { purge_call('W', lo, hi); return alive(&busy_w) ? -1 : 2; }
 uint32_t kw_thread_scan_range(uintptr_t lo, uintptr_t hi, uint32_t flags)
 {
@@ -172,7 +175,7 @@ static const char *repeated(const char *front, uint32_t n, const char *tail)
 
 int main(void)
 {
-    uint32_t *source[] = { &busy_c, &busy_w, &busy_h }, i;
+    uint32_t *source[] = { &busy_c, &busy_g, &busy_w, &busy_h }, i;
 
     (void)kw_mod_init(NULL, STUB_HEAP_MAX);
 
@@ -189,7 +192,7 @@ int main(void)
     CHECK(unload() == KW_OK && called("D" PASS PASS "RFPLf") && stub_live == 0);
 
     /* each thing that may be alive starts the count of the two clean passes again */
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < sizeof(source) / sizeof(source[0]); i++) {
         CHECK(load(KW_MOD_DRIVER) == KW_OK);
         *source[i] = 2;
         CHECK(unload() == KW_OK && called("Dx" PASS "z" PASS "z" PASS PASS "RFPLf") && stub_live == 0);

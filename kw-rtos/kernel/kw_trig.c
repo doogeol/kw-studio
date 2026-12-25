@@ -1,7 +1,8 @@
 /* kw-rtos triggers (kw/kw_trig.h).
  *
  * Each trigger has one lock, which decides what belongs to a frame; no function of a list or of a job is called with it
- * held. The list of all triggers has a lock of its own, and the two are never held together.
+ * held. The list of all triggers has a lock of its own, and the two are never held together. A trigger leaves that list only
+ * inside the kernel lock: who has that lock may look at a trigger of the list after the lock of the list is released.
  *
  * The posted jobs of a trigger stand in one line, sorted by frame, then KW_TRIG_F_FIRST before the others, then by the order
  * in which they came. Every job in it is due after the frame that runs. A walk along the line has the lock, so it visits a
@@ -15,6 +16,9 @@
 #include "kw_internal.h"
 #include <kw/kw_trig.h>
 #include <kw/kw_export.h>
+#if KW_CFG_MODULES
+#include <kw/kw_module.h>               /* kw_mod_base() */
+#endif
 #if KW_CFG_TRIG_SOFT
 #include "devicetree_facts.h"           /* the line of the soft stage */
 #endif
@@ -28,7 +32,7 @@ SIZE_IS(kw_trig_job_t, 40u);
 SIZE_IS(kw_trig_txn_t, 32u);
 SIZE_IS(kw_trig_cfg_t, 24u);
 SIZE_IS(kw_trig_stats_t, 24u);
-SIZE_IS(kw_trig_t, 148u);
+SIZE_IS(kw_trig_t, 156u);
 
 /* kw_trig_t.stage. While one of them is set kw_trig_t.done is behind seq, so kw_trig_destroy() refuses. */
 #define STAGE_ISR  0x01u        /* kw_trig_fire() is at work */
@@ -62,6 +66,12 @@ extern uint32_t kw_trig_walked;
 #define IS_SOFT(j) ((j)->e.mode == KW_TRIG_SOFT)
 #else
 #define IS_SOFT(j) 0            /* never posted */
+#endif
+/* Only the unload of a module asks what is at work. */
+#if KW_CFG_MODULES
+#define AT_WORK(x) ((void)(x))
+#else
+#define AT_WORK(x) ((void)0)
 #endif
 #define IS_FIRST(j) (((j)->e.flags & KW_TRIG_F_FIRST) != 0u)
 
@@ -109,9 +119,21 @@ int kw_trig_init(kw_trig_t *t, const kw_trig_cfg_t *cfg)
     return r;
 }
 
-int kw_trig_destroy(kw_trig_t *t)
+/* Kernel lock held. */
+static void reg_remove(const kw_trig_t *t)
 {
     kw_trig_t **p;
+
+    kw_raw_lock(&reg_lock);
+    p = reg_find(t);
+    if (*p != NULL)
+        *p = t->reg_next;
+    kw_raw_unlock(&reg_lock);
+}
+
+int kw_trig_destroy(kw_trig_t *t)
+{
+    kw_key_t k;
     uint32_t key = kw_spin_lock(&reg_lock);
     int found = t != NULL && *reg_find(t) != NULL, busy;
 
@@ -123,11 +145,9 @@ int kw_trig_destroy(kw_trig_t *t)
     kw_spin_unlock(&t->lock, key);
     if (busy)
         return KW_EBUSY;
-    key = kw_spin_lock(&reg_lock);
-    p = reg_find(t);
-    if (*p != NULL)
-        *p = t->reg_next;
-    kw_spin_unlock(&reg_lock, key);
+    k = kw_lock();
+    reg_remove(t);
+    kw_unlock(k);
     return KW_OK;
 }
 
@@ -483,6 +503,12 @@ static int check(const kw_trig_t *t, const kw_trig_job_t *j)
         return KW_ENOTSUP;
     if (j->e.mode == KW_TRIG_WORK && (!KW_CFG_WORKQ || t->cfg->wq == NULL))
         return KW_ENOTSUP;
+#if KW_CFG_MODULES
+    if ((((t->cfg->flags & KW_TRIG_MOD_NO_ISR) != 0u && j->e.mode == KW_TRIG_ISR) ||
+         ((t->cfg->flags & KW_TRIG_MOD_NO_ATTACH) != 0u && period != 0u && j->count == 0u)) &&
+        (kw_mod_base((const void *)(uintptr_t)j->e.fn) != NULL || kw_mod_base(j) != NULL))
+        return KW_EPERM;
+#endif
     return KW_OK;
 }
 
@@ -575,11 +601,36 @@ int kw_trig_post_in(kw_trig_t *t, kw_trig_job_t *j, uint32_t frames, uint32_t *g
     return post(t, j, frames, 1, got);
 }
 
+/* Take back a job that is not idle, and store in *from the first frame without it. Lock held. */
+static int withdraw(kw_trig_t *t, kw_trig_job_t *j, uint32_t *from)
+{
+    uint32_t i;
+
+    if ((j->state & JOB_LINE) != 0u) {
+        for (i = 0; i < 2u; i++)
+            if (t->hint[i] == j)
+                t->hint[i] = j->prev != NULL && j->prev->due == j->due && IS_FIRST(j->prev) == IS_FIRST(j) ? j->prev : NULL;
+        take(&t->head, &t->tail, j);
+    } else if ((j->state & JOB_RUN) != 0u) {
+        take_out(t, j);
+    }
+    if ((j->state & (JOB_LINE | JOB_RUN | JOB_SEAT)) != 0u)
+        book(t, j, -1);
+    if ((j->state & JOB_BUSY) != 0u) {      /* also if it has been posted again in the meantime */
+        *from = (IS_SOFT(j) ? t->soft_set[0].frame : t->seq) + 1u;      /* no frame starts while the ISR stage runs */
+        j->state = (uint8_t)((j->state & JOB_WAIT) | JOB_BUSY | JOB_OFF);
+        return KW_TRIG_RUNNING;
+    }
+    *from = j->due;
+    idle(j);
+    return KW_TRIG_REMOVED;
+}
+
 int kw_trig_cancel(kw_trig_job_t *j, uint32_t *from)
 {
     kw_trig_t *t;
-    uint32_t key, frame, i;
-    int r = KW_TRIG_REMOVED;
+    uint32_t key, frame;
+    int r;
 
     for (;;) {
         t = owner(j);
@@ -592,24 +643,7 @@ int kw_trig_cancel(kw_trig_job_t *j, uint32_t *from)
             break;
         kw_spin_unlock(&t->lock, key);      /* it has run and may be with another trigger by now */
     }
-    if ((j->state & JOB_LINE) != 0u) {
-        for (i = 0; i < 2u; i++)
-            if (t->hint[i] == j)
-                t->hint[i] = j->prev != NULL && j->prev->due == j->due && IS_FIRST(j->prev) == IS_FIRST(j) ? j->prev : NULL;
-        take(&t->head, &t->tail, j);
-    } else if ((j->state & JOB_RUN) != 0u) {
-        take_out(t, j);
-    }
-    if ((j->state & (JOB_LINE | JOB_RUN | JOB_SEAT)) != 0u)
-        book(t, j, -1);
-    frame = j->due;
-    if ((j->state & JOB_BUSY) != 0u) {      /* also if it has been posted again in the meantime */
-        frame = (IS_SOFT(j) ? t->soft_set[0].frame : t->seq) + 1u;      /* no frame starts while the ISR stage runs */
-        j->state = (uint8_t)((j->state & JOB_WAIT) | JOB_BUSY | JOB_OFF);
-        r = KW_TRIG_RUNNING;
-    } else {
-        idle(j);
-    }
+    r = withdraw(t, j, &frame);
     kw_spin_unlock(&t->lock, key);
     if (from != NULL)
         *from = frame;
@@ -647,6 +681,7 @@ static void begin(kw_trig_t *t, kw_trig_job_t *j)
     int on = (j->state & JOB_MUTE) == 0u;
 
     take_out(t, j);
+    AT_WORK(t->busy[IS_SOFT(j)] = j);
     if (j->period != 0u && (!on || j->count != 1u)) {
         if (on && j->count != 0u)
             j->count--;
@@ -683,6 +718,7 @@ static int move_on(const kw_trig_t *t, kw_trig_job_t *j)
 /* What j does is done. Lock held. */
 static void end(kw_trig_t *t, kw_trig_job_t *j)
 {
+    AT_WORK(t->busy[IS_SOFT(j)] = NULL);
     if ((j->state & JOB_SEAT) != 0u && move_on(t, j)) {
         j->state = JOB_LINE;
         put_in_line(t, j, place(t, j, NULL));
@@ -840,6 +876,7 @@ static void soft_turn(kw_trig_t *t)
             kw_trig_seam();
             run_soft_set(t, &c, set);
             key = kw_spin_lock(&t->lock);
+            AT_WORK(t->soft_set[0].set = NULL);
             continue;
         }
         if (j == NULL)
@@ -893,6 +930,88 @@ void kw_trig_soft_run(void)
     }
 }
 #endif /* KW_CFG_TRIG_SOFT */
+
+#if KW_CFG_MODULES
+/* ---- unload of a module ------------------------------------------------- */
+static int set_in(const kw_trig_set_t *set, uintptr_t lo, uintptr_t hi)
+{
+    return set != NULL && (KW_IN_RANGE(set) || KW_IN_RANGE(set->ent));
+}
+
+/* Take out of t what lies in the range. Returns the number of jobs, or -1 if something of the range is at work, and sets *gone
+ * if t itself lies there and nothing in it is left. Kernel lock held. */
+static int purge(kw_trig_t *t, uintptr_t lo, uintptr_t hi, int *gone)
+{
+    int own = KW_IN_RANGE(t) || KW_IN_RANGE(t->cfg), at_work, n = 0;
+    kw_trig_job_t *from[5], *j, *next;
+    uint32_t i, frame;
+
+    kw_raw_lock(&t->lock);
+    at_work = own && t->stage != 0u;
+    own = own && !at_work;
+    from[0] = t->head;
+    from[1] = t->run[0];
+    from[2] = t->soft[0];
+    from[3] = t->busy[0];                   /* these two are in no list, or in one because they were posted again */
+    from[4] = t->busy[1];
+    for (i = 0; i < 5u; i++)
+        for (j = from[i]; j != NULL; j = next) {
+            next = i < 3u ? j->next : NULL;
+            WALK();
+            if (!own && !KW_IN_RANGE(j) && !KW_IN_RANGE(j->e.fn) && !KW_IN_RANGE(j->e.arg))
+                continue;
+            if (withdraw(t, j, &frame) == KW_TRIG_RUNNING)
+                at_work = 1;
+            else
+                n++;
+        }
+    if (t->has_next != 0u && set_in(t->next_set, lo, hi))
+        t->next_set = NULL;                 /* the list before it still ends in that frame */
+    if (set_in(t->soft_set[1].set, lo, hi))
+        t->soft_set[1].set = NULL;          /* it has not begun */
+    if (set_in(t->soft_set[0].set, lo, hi))
+        at_work = 1;
+    if (set_in(t->set, lo, hi)) {
+        if ((t->stage & STAGE_ISR) != 0u)
+            at_work = 1;                    /* it stays, else the next call could not see that it is in use */
+        else
+            t->set = NULL;
+    }
+    kw_raw_unlock(&t->lock);
+    *gone = own;
+    return at_work ? -1 : n;
+}
+
+int kw_trig_purge_range(uintptr_t lo, uintptr_t hi)
+{
+    const kw_trig_t *last = NULL;
+    int n = 0, at_work = 0;
+
+    for (;;) {                              /* the locks are free between two triggers */
+        kw_key_t key = kw_lock();
+        kw_trig_t *t;
+        int r, gone;
+
+        kw_raw_lock(&reg_lock);
+        t = *reg_find(last);
+        t = t != NULL ? t->reg_next : reg_first;        /* `last` was taken out meanwhile: once more from the start */
+        kw_raw_unlock(&reg_lock);
+        if (t == NULL) {
+            kw_unlock(key);
+            return at_work ? -1 : n;
+        }
+        r = purge(t, lo, hi, &gone);
+        if (gone)
+            reg_remove(t);
+        kw_unlock(key);
+        last = t;
+        if (r < 0)
+            at_work = 1;
+        else
+            n += r;
+    }
+}
+#endif /* KW_CFG_MODULES */
 
 /* ---- the frame --------------------------------------------------------- */
 void kw_trig_fire(kw_trig_t *t)

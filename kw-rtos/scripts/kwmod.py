@@ -368,7 +368,10 @@ class Dump:
             for u in e.uses:
                 if u not in self.types:
                     raise Fail(f"no included header defines the type {u}")
+                opaque = self.opaque                # named here, the layout belongs to this export all the same
+                self.opaque = opaque - {u, self.resolve(("named", u))[0]}
                 text += ";" + self.canon(("named", u), True)
+                self.opaque = opaque
             for name in self.found - self.shown:    # the type of a pointer may be laid open elsewhere in the text
                 self.links.setdefault(name, e.name)
         except Fail as x:

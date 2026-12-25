@@ -99,7 +99,9 @@ enum kw_export_group {
  *                                                         functions with a va_list. The key then sees the name only
  *                                            v=N          manual version, 0 if absent: raise it when the meaning changes and
  *                                                         the declaration does not
- *                                            uses=T,...   the key also covers these types (structure tag or typedef name)
+ *                                            uses=T,...   the key also covers these types (structure tag or typedef name), an
+ *                                                         opaque one as well: for the function that sets up such an object
+ *                                                         in memory of the module
  *   KW_EXPORT_THIN(group, sym)             a function that built-in code has inline (KW_THIN): makes this file hold the
  *                                          real function, too, and exports it
  *   KW_EXPORT_HEADER(group, file)          the header, a string, that declares exports of the group

@@ -72,3 +72,27 @@ foreach(n ${cores})
   endforeach()
   set_tests_properties(emu.trig_soft_${n} PROPERTIES LABELS emu TIMEOUT 600)
 endforeach()
+
+# ---- modules
+# A component, because the export step has to find the header.
+kw_component(trigmod_app SOURCES trigmod.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
+foreach(n ${cores})
+  if(n EQUAL 1)
+    set(pin ${KW_PINS_ONE_CORE})
+  else()
+    set(pin KW_CFG_NUM_CORES=${n})
+  endif()
+  kw_add_image(trigmod_${n} COMPONENTS kernel work trig arch arch_kernel arch_common soc boot libc libgcc crc module trigmod_app
+    CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_MODULES=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
+    PIN ${pin} DT_OVERLAYS trig.overlay.dts ${least} EXPORTS ALL)
+endforeach()
+# The module files are built once, for the firmware with one core, and loaded by both.
+foreach(name scene left)
+  kw_add_module(trigmod_${name} FIRMWARE trigmod_1 SOURCES mod_${name}.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
+  set_property(GLOBAL APPEND PROPERTY KW_EMU_TARGETS trigmod_${name})
+endforeach()
+foreach(n ${cores})
+  add_test(NAME emu.trigmod_${n}
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/run_trigmod.py ${stub} $<TARGET_FILE:trigmod_${n}.elf> ${CMAKE_CURRENT_BINARY_DIR})
+  set_tests_properties(emu.trigmod_${n} PROPERTIES LABELS emu TIMEOUT 600)
+endforeach()

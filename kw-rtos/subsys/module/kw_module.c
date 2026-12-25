@@ -14,6 +14,9 @@
 #if KW_CFG_WORKQ
 #include <kw/kw_work.h>             /* kw_work_purge_range() */
 #endif
+#if KW_CFG_TRIG
+#include <kw/kw_trig.h>             /* kw_trig_purge_range() */
+#endif
 #if KW_CFG_DRIVER_MODEL
 #include <kw/device.h>              /* kw_driver_unregister_range(), kw_dev_cb_purge(), kw_dev_purge() */
 #endif
@@ -212,6 +215,9 @@ static uint32_t purge_range(uintptr_t lo, uintptr_t hi)
     kw_shell_purge(lo, hi);
 #endif
     (void)kw_timer_purge_range(lo, hi);
+#if KW_CFG_TRIG
+    alive += kw_trig_purge_range(lo, hi) < 0;       /* before the work: a trigger submits some */
+#endif
 #if KW_CFG_WORKQ
     alive += kw_work_purge_range(lo, hi) < 0;
 #endif

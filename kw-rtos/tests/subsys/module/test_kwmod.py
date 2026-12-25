@@ -224,6 +224,12 @@ class Exports(Case):
                          ('int (*op)(void)', 'int (*op)(void), (*op2)(void)'), ('extern int v', 'extern signed v')):
             self.assertEqual(self.changed(manifest, old, new), [], new)
         self.assertEqual(self.changed('include h.h\nopaque dev\nf\n', 'short a[2]', 'short a[3]'), [])
+        # An opaque type that a line names is covered there and nowhere else: by its tag or by its typedef name.
+        opaque = 'struct obj { int n; };\ntypedef struct obj obj_t;\nint o_init(obj_t *o);\nint o_use(obj_t *o);\n'
+        for name in ('obj', 'obj_t'):
+            lines = f'include h.h\nopaque {name}\no_init uses={name}\no_use\n'
+            self.assertEqual(self.changed(lines, 'int n', 'char n', opaque), ['o_init'], name)
+        self.assertEqual(self.changed('include h.h\nopaque obj\no_init uses=obj_t\no_use\n', 'int n', 'char n', opaque), ['o_init'])
         # A structure that is only pointed to from inside a structure is a link.
         self.assertEqual(self.changed('include h.h\nf\n', 'int x[9]', 'int x[8]', HEADER.replace('struct big *b, ...', 'int b, ...')), [])
 

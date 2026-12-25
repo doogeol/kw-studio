@@ -25,3 +25,8 @@ __asm__(".data\n.balign 4\n"
         ".globl " SYMBOL(__kw_cnt_start) "\n" SYMBOL(__kw_cnt_start) ":\n.space 4 * " TEXT(KW_TEST_COUNTERS) "\n"
         ".globl " SYMBOL(__kw_cnt_end) "\n" SAME_OBJECT(__kw_cnt_end) SYMBOL(__kw_cnt_end) ":\n.space 4\n"
         ".text\n");
+
+/* The option KW_CFG_MODULES is on in every test, the loader only where the component module is linked: elsewhere everybody
+ * is firmware. */
+const void *kw_mod_base(const void *addr);
+__attribute__((weak)) const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }

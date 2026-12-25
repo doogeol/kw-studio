@@ -144,7 +144,7 @@ class Keys(unittest.TestCase):
         gen, include = os.path.join(self.dir, 'gen'), os.path.join(self.dir, 'include')
         dt_run.headers(include)
         dt_run.generate(gen, [os.path.join(ROOT, 'boards/ref_m3/board.dts')], dt_run.search_path(['kwref_arm'], ['ref_m3']), '--image', 'x')
-        options = ('MODULES', 'DRIVER_MODULES', 'SHELL', 'FS', 'FW', 'WORKQ', 'BOOT', 'STORAGE', 'EMMC', 'UPDATE', 'I2C_TARGET', 'I2C_MAP', 'SYS_HEAP', 'TRIG')
+        options = ('MODULES', 'DRIVER_MODULES', 'SHELL', 'FS', 'FW', 'WORKQ', 'BOOT', 'STORAGE', 'EMMC', 'UPDATE', 'I2C_TARGET', 'I2C_MAP', 'SYS_HEAP', 'TRIG', 'SUPERVISE')
         self.flags = ['-mcpu=cortex-m3', '-mthumb', '-Os', '-ffreestanding', '-std=c11', '-include', 'kw/kw_config.h',
                       '-DKW_CPU_KIND=KW_CPU_KIND_CM3', '-DKW_CFG_NUM_CORES=1', '-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP', '-DKW_BOOT_CHIP_ID=1', '-DKW_BOOT_BOARD_ID=1',
                       *(f'-DKW_CFG_{n}=1' for n in options), f'-I{gen}', f'-I{include}',
@@ -189,6 +189,29 @@ class Keys(unittest.TestCase):
         master = self.keys(without=('I2C_TARGET', 'I2C_MAP'))[0]    # an option takes functions away and changes no other one
         self.assertNotIn('kw_i2c_target_register', master)
         self.assertEqual(master['kw_i2c_transfer'], have['kw_i2c_transfer'])
+
+    def test_layouts_of_the_triggers(self):
+        """A module that finds a trigger and posts to it sees nothing of kw_trig_t; one that sets up its own has memory for it. The
+        layouts of a job, of an entry and of what a function is told are in the key of each function that is given one."""
+        have = self.keys()[0]
+        text = read(os.path.join(ROOT, 'include/kw/kw_trig.h'))
+        jobs = {'kw_trig_job_init', 'kw_trig_post', 'kw_trig_post_in', 'kw_trig_cancel', 'kw_trig_job_wait'}
+        cases = (('uint32_t next_from;', 'uint16_t next_from;', {'kw_trig_init'}),
+                 ('uint32_t isr_max; ', 'uint16_t isr_max; ', {'kw_trig_init'}),            # inside of kw_trig_t
+                 ('uint32_t soft_deadline; ', 'uint16_t soft_deadline; ', {'kw_trig_init'}),
+                 ('uint8_t state, rsv;', 'uint16_t state; uint8_t rsv;', jobs),
+                 ('uint8_t mode, flags; ', 'uint16_t mode, flags; ', jobs | {'kw_trig_set_swap'}),
+                 ('uint16_t groups; ', 'uint32_t groups; ', {'kw_trig_set_swap'}),
+                 ('uint32_t t0;                /*', 'uint16_t t0;                /*', jobs | {'kw_trig_init', 'kw_trig_set_swap'}))
+        for i, (old, new, want) in enumerate(cases):
+            with self.subTest(new):
+                self.assertEqual(text.count(old), 1)
+                root = os.path.join(self.dir, f'layout{i}')
+                self.write(f'layout{i}/kw/kw_trig.h', text.replace(old, new))
+                now = self.keys('-I' + root)[0]
+                changed = {n for n in have if now[n] != have[n] and not n.startswith('kw_trig_txn_')}
+                self.assertEqual(changed, want)
+
 
 
 if __name__ == '__main__':

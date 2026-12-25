@@ -2632,3 +2632,112 @@ test_trig_model.c	447	one_bundle	kw_trig_walked == before_
 test_trig_model.c	450	one_bundle	a == b && got == (b == KW_OK ? now + d : NOTHING)
 test_trig_model.c	451	one_bundle	kw_trig_walked - before_ <= jobs + 2u * n
 test_trig_model.c	503	one_call	a == b
+test_module_trig.c	49		met_
+test_module_trig.c	76	own	kw_mod_list(&st, 1) == 1
+test_module_trig.c	134	load_mod	load("mod", 0, 1) == KW_OK
+test_module_trig.c	165	frame	kw_trig_wait(&trig, n, AWAIT_TICKS) == KW_OK
+test_module_trig.c	187	begin	kw_trig_init(&trig, &cfg) == KW_OK && kw_trig_init(&spare, &none) == KW_OK
+test_module_trig.c	188	begin	kw_arch_irq_enable(KW_DT_SOURCE_IRQ, KW_DT_SOURCE_IRQ_PRIO) == KW_OK
+test_module_trig.c	190	begin	kw_trig_attach(&trig, &j_fw, NULL) == KW_OK
+test_module_trig.c	200	gone	state() == 0 && kw_mod_free_bytes() == free0
+test_module_trig.c	201	gone	load("fill", 2, 3) == KW_OK && kw_mod_base(mem) != NULL
+test_module_trig.c	205	gone	kw_trig_purge_range(1, 2) == 0
+test_module_trig.c	206	gone	kw_trig_find("no such trigger") == NULL
+test_module_trig.c	210	gone	wrong == 0u
+test_module_trig.c	211	gone	GET(fw_runs) == before + 5u && GET(runs) == runs0
+test_module_trig.c	212	gone	kw_mod_unload("fill") == KW_OK && kw_mod_free_bytes() == free0
+test_module_trig.c	217	finish	trig.n_jobs == 1u && trig.n_rep_hard == 1u && trig.n_rep_soft == 0u
+test_module_trig.c	218	finish	kw_trig_cancel(&j_fw, NULL) == KW_TRIG_REMOVED && trig.head == NULL && trig.tail == NULL
+test_module_trig.c	219	finish	kw_trig_destroy(&trig) == KW_OK && kw_trig_destroy(&spare) == KW_OK
+test_module_trig.c	234	setup_jobs	kw_trig_attach(&trig, &j[0], NULL) == KW_OK && kw_trig_attach(&trig, &j[1], NULL) == KW_OK
+test_module_trig.c	235	setup_jobs	kw_trig_attach(&trig, &j[2], NULL) == KW_OK && kw_trig_attach(&trig, &j[3], NULL) == KW_OK
+test_module_trig.c	236	setup_jobs	kw_trig_post_in(&trig, &j[4], KW_CFG_TRIG_HORIZON, NULL) == KW_OK
+test_module_trig.c	253	test_jobs	kw_trig_attach(&trig, &to_sem, NULL) == KW_OK && kw_trig_post_in(&trig, &to_fn, 100, NULL) == KW_OK
+test_module_trig.c	254	test_jobs	kw_trig_post_in(&trig, &far, 100, NULL) == KW_OK
+test_module_trig.c	255	test_jobs	trig.n_jobs == 9u
+test_module_trig.c	260	test_jobs	GET(runs) == round * 4u && mem->sem.count >= round * 2u
+test_module_trig.c	262	test_jobs	unload_mod() == KW_OK
+test_module_trig.c	263	test_jobs	trig.n_jobs == 2u
+test_module_trig.c	264	test_jobs	kw_trig_cancel(&to_sem, NULL) == KW_TRIG_IDLE && kw_trig_cancel(&to_fn, NULL) == KW_TRIG_IDLE
+test_module_trig.c	266	test_jobs	kw_trig_cancel(&far, NULL) == KW_TRIG_REMOVED
+test_module_trig.c	267	test_jobs	GET(work_runs) == round
+test_module_trig.c	283	swap_fn	kw_trig_set_swap(c->trig, (const kw_trig_set_t *)arg, NULL) == 1
+test_module_trig.c	307	test_lists	kw_trig_set_swap(&trig, set, NULL) == 0
+test_module_trig.c	310	test_lists	GET(runs) == (round == 2u ? 0u : 4u)
+test_module_trig.c	312	test_lists	kw_trig_set_swap(&trig, &fw_set, NULL) == 0
+test_module_trig.c	314	test_lists	kw_trig_attach(&trig, &j, NULL) == KW_OK
+test_module_trig.c	316	test_lists	trig.has_next == 1u && trig.next_set == set
+test_module_trig.c	319	test_lists	unload_mod() == KW_OK
+test_module_trig.c	320	test_lists	GET(fw_runs) == before
+test_module_trig.c	321	test_lists	trig.set == (now ? NULL : &fw_set) && trig.next_set != set
+test_module_trig.c	323	test_lists	trig.set == NULL && trig.has_next == 0u
+test_module_trig.c	326	test_lists	kw_trig_set_swap(&trig, &fw_set, NULL) == 0
+test_module_trig.c	328	test_lists	unload_mod() == KW_OK && trig.set == &fw_set
+test_module_trig.c	329	test_lists	kw_trig_set_swap(&trig, NULL, NULL) == 0
+test_module_trig.c	350	long_fn	left != 0u
+test_module_trig.c	356	help	kw_thread_create(&helper, "helper", fn, arg, helper_stack, sizeof(helper_stack), prio, cores) == KW_OK
+test_module_trig.c	370	setup_long_job	kw_trig_attach(&trig, &mem->j[0], NULL) == KW_OK
+test_module_trig.c	376	setup_long_list	kw_trig_set_swap(&trig, &mem->set, NULL) == 0
+test_module_trig.c	393	test_running	kw_thread_set_affinity(NULL, OTHER_CORE) == KW_OK
+test_module_trig.c	402	test_running	unload_mod() == KW_OK
+test_module_trig.c	403	test_running	GET(ended) == 1u
+test_module_trig.c	405	test_running	kw_thread_join(&helper, AWAIT_TICKS) == KW_OK
+test_module_trig.c	406	test_running	kw_trig_wait(&trig, kw_trig_frame(&trig), AWAIT_TICKS) == KW_OK
+test_module_trig.c	407	test_running	GET(runs) == 1u
+test_module_trig.c	410	test_running	kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK
+test_module_trig.c	423	test_stuck	kw_thread_set_affinity(NULL, 1u << KW_CFG_IRQ_CORE) == KW_OK
+test_module_trig.c	431	test_stuck	unload_mod() == KW_ETIMEOUT && state() == KW_MOD_STATE_STUCK && exits == n + 1u
+test_module_trig.c	433	test_stuck	state() == KW_MOD_STATE_STUCK && GET(ended) == 0u
+test_module_trig.c	435	test_stuck	kw_thread_join(&helper, AWAIT_TICKS) == KW_OK
+test_module_trig.c	438	test_stuck	GET(runs) == 1u
+test_module_trig.c	440	test_stuck	unload_mod() == KW_OK && exits == n + 1u
+test_module_trig.c	443	test_stuck	kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK
+test_module_trig.c	452	setup_trigger	kw_trig_init(&mem->trig, &mem->cfg) == KW_OK
+test_module_trig.c	457	waiter	kw_trig_wait((kw_trig_t *)arg, 1000, 20) == KW_ETIMEOUT
+test_module_trig.c	473	test_own_trigger	t == &mem->trig
+test_module_trig.c	475	test_own_trigger	kw_trig_destroy(t) == KW_OK && kw_trig_init(&outside, &mem->cfg) == KW_OK
+test_module_trig.c	481	test_own_trigger	kw_trig_attach(t, &a[0], NULL) == KW_OK && kw_trig_post_in(t, &a[1], 9, NULL) == KW_OK
+test_module_trig.c	482	test_own_trigger	kw_trig_post_in(t, &a[2], 3, NULL) == KW_OK
+test_module_trig.c	484	test_own_trigger	kw_thread_create(&th, "wait", waiter, t, stack, sizeof(stack), 5, KW_AFFINITY_ANY) == KW_OK
+test_module_trig.c	487	test_own_trigger	unload_mod() == KW_OK
+test_module_trig.c	488	test_own_trigger	kw_trig_find("mod") == NULL
+test_module_trig.c	490	test_own_trigger	a[i].trig == NULL && kw_trig_cancel(&a[i], NULL) == KW_TRIG_IDLE
+test_module_trig.c	493	test_own_trigger	kw_thread_join(&th, AWAIT_TICKS) == KW_OK
+test_module_trig.c	494	test_own_trigger	kw_trig_destroy(&mem->trig) == KW_EINVAL && kw_trig_destroy(&outside) == KW_EINVAL
+test_module_trig.c	496	test_own_trigger	kw_trig_attach(&trig, &a[0], NULL) == KW_OK && kw_trig_cancel(&a[0], NULL) == KW_TRIG_REMOVED
+test_module_trig.c	507	test_own_trigger_runs	kw_thread_set_affinity(NULL, 1u << KW_CFG_IRQ_CORE) == KW_OK
+test_module_trig.c	511	test_own_trigger_runs	kw_trig_attach(&mem->trig, &a, NULL) == KW_OK && kw_trig_attach(&mem->trig, &b, NULL) == KW_OK
+test_module_trig.c	515	test_own_trigger_runs	unload_mod() == KW_ETIMEOUT && state() == KW_MOD_STATE_STUCK
+test_module_trig.c	516	test_own_trigger_runs	kw_trig_find("mod") == &mem->trig && mem->trig.n_jobs == 2u
+test_module_trig.c	518	test_own_trigger_runs	kw_thread_join(&helper, AWAIT_TICKS) == KW_OK
+test_module_trig.c	519	test_own_trigger_runs	mem->trig.done == 1u && GET(runs) == 2u
+test_module_trig.c	520	test_own_trigger_runs	unload_mod() == KW_OK && kw_trig_find("mod") == NULL
+test_module_trig.c	521	test_own_trigger_runs	kw_trig_cancel(&a, NULL) == KW_TRIG_IDLE && kw_trig_cancel(&b, NULL) == KW_TRIG_IDLE
+test_module_trig.c	523	test_own_trigger_runs	kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK
+test_module_trig.c	542	test_flags	kw_trig_destroy(&spare) == KW_OK
+test_module_trig.c	550	test_flags	kw_trig_init(t, &strict) == KW_OK
+test_module_trig.c	555	test_flags	POSTED(m, isr)
+test_module_trig.c	557	test_flags	POSTED(m, isr)
+test_module_trig.c	559	test_flags	POSTED(m, isr != KW_OK ? isr : ever)
+test_module_trig.c	561	test_flags	POSTED(m, ever)
+test_module_trig.c	563	test_flags	POSTED(m, KW_OK)
+test_module_trig.c	565	test_flags	POSTED(m, KW_OK)
+test_module_trig.c	567	test_flags	POSTED(m, ever)
+test_module_trig.c	570	test_flags	POSTED(&j, isr)
+test_module_trig.c	572	test_flags	POSTED(&j, ever)
+test_module_trig.c	575	test_flags	POSTED(&j, KW_OK)
+test_module_trig.c	577	test_flags	POSTED(&j, KW_OK)
+test_module_trig.c	578	test_flags	kw_trig_destroy(t) == KW_OK
+test_module_trig.c	580	test_flags	kw_trig_init(&spare, &cfg) == KW_OK
+test_module_trig.c	581	test_flags	unload_mod() == KW_OK
+test_module_trig.c	595	leave_properly	kw_trig_job_wait(&mem->j[i], AWAIT_TICKS) == KW_OK
+test_module_trig.c	605	test_exit	unload_mod() == KW_OK && GET(taken_back) == 5u
+test_module_trig.c	606	test_exit	trig.n_jobs == 1u
+test_module_trig.c	652	setup_any	kw_thread_create(&mem->thread, "any", any_main, mem, mem->stack, sizeof(mem->stack), 11, KW_AFFINITY_ANY) == KW_OK
+test_module_trig.c	664	test_any_moment	kw_timer_start(&timer, 1, 1) == KW_OK
+test_module_trig.c	684	test_any_moment	round == 200u && failed == 0u && n == 0u && GET(any_runs) > 100u
+test_module_trig.c	685	test_any_moment	GET(late_runs) == 0u
+test_module_trig.c	686	test_any_moment	kw_timer_stop(&timer) == KW_OK
+test_module_trig.c	689	test_any_moment	trig.set == NULL && trig.stage == 0u && trig.busy[0] == NULL && trig.busy[1] == NULL
+test_module_trig.c	695	kw_test_area_init	kw_mod_init(arena, sizeof(arena)) == KW_OK
+test_module_trig.c	697	kw_test_area_init	kw_sys_workq_start() == KW_OK

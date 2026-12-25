@@ -114,7 +114,9 @@ enum {
     KW_TRIG_MISS_REFIRE         /* kw_trig_fire() came before the ISR stage had ended, and did nothing */
 };
 
-/* Flags of kw_trig_cfg_t.flags: what loadable modules must not do with this trigger (KW_EPERM). */
+/* Flags of kw_trig_cfg_t.flags: what loadable modules must not do with this trigger (KW_EPERM). A job is taken for one of a
+ * module if its function, or the job itself, lies in the block that the loader has made for the module, .bss included: not
+ * the memory of kw_malloc(). Only looked at when the job is posted; standing lists are not. */
 #define KW_TRIG_MOD_NO_ISR    0x01u     /* post jobs of mode ISR */
 #define KW_TRIG_MOD_NO_ATTACH 0x02u     /* repeat without an end: period != 0 and count == 0 */
 
@@ -161,14 +163,16 @@ struct kw_trig {
     kw_trig_job_t *hint[2];             /* of the next frame: the last job without, the last with KW_TRIG_F_FIRST; NULL: not
                                          * known, or none */
     kw_trig_job_t *run[2], *soft[2];    /* first and last job taken out for the ISR stage and for the soft stage */
+    kw_trig_job_t *busy[2];             /* the job whose turn it is in the ISR stage and in the soft stage; NULL: none.
+                                         * KW_CFG_MODULES=1 only, and so is the NULL in soft_set[0] */
     const kw_trig_set_t *set;           /* the standing list; NULL: empty */
     const kw_trig_set_t *next_set;      /* replaces it from frame next_from on, if has_next */
     uint32_t next_from;
     struct {
         const kw_trig_set_t *set;
         uint32_t frame;
-    } soft_set[2];                      /* lists with SOFT entries: in work, with the frame of what the soft stage does now;
-                                         * and the latest one, NULL when it is in work or done */
+    } soft_set[2];                      /* lists with SOFT entries: the one in work, or NULL, with the frame of what the soft
+                                         * stage does now; and the latest one, NULL when it is in work or done */
     uint8_t n_jobs;                     /* posted jobs */
     uint8_t n_rep_hard, n_rep_soft;     /* repeated ones among them */
     uint8_t stage;                      /* what runs now */
@@ -338,6 +342,22 @@ void kw_trig_txn_set(kw_trig_txn_t *x, const kw_trig_set_t *set);
  * Interrupts are masked while the posted jobs, max_jobs at the most, are searched and those of the bundle are put in line. For a
  * frame behind those of all posted jobs only the latter counts. Any context. */
 int kw_trig_txn_commit(kw_trig_txn_t *x, uint32_t frame, uint32_t *got);
+
+#if KW_CFG_MODULES
+/* ---- unload of a module ------------------------------------------------ */
+/* For the module loader: take out of all triggers what lies in [lo, hi).
+ *   - A job whose object, function or argument lies there is taken back like by kw_trig_cancel(). So a job of the firmware
+ *     that wakes a thread of the module goes, too.
+ *   - A standing list that lies there, or whose entries do, gives way to an empty list; one that still waits for its frame does
+ *     so in that frame. The functions and arguments of the entries of another list are not looked at.
+ *   - A trigger that lies there, or whose kw_trig_cfg_t does, is taken out of the register, and all jobs that were posted to it,
+ *     the firmware's as well, are idle afterwards: kw_trig_cancel() returns KW_TRIG_IDLE for them. Its owner has switched its
+ *     source off before. Threads of others in kw_trig_wait() on it are left waiting; kw_thread_scan_range() counts them.
+ * Returns the number of jobs taken back; or -1 while one of these jobs or lists runs, or a stage of such a trigger has not ended:
+ * call again, a running job is not repeated any more. Interrupts are masked while the jobs of one trigger are searched. Thread
+ * context, does not block. */
+int kw_trig_purge_range(uintptr_t lo, uintptr_t hi);
+#endif
 
 #ifdef __cplusplus
 }

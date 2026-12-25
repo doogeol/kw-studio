@@ -210,15 +210,15 @@ int kw_mod_load_end(kw_mod_loader_t *ld, uint32_t flags, int argc, char *const a
 int kw_mod_load(const void *file, uint32_t size, int argc, char *const argv[]);
 
 /* Unload the module `name`. A driver: its device drivers are unregistered, then exit() is called; a program: its threads
- * are ended. Then everything that still leads into its block is removed: device drivers, callbacks, timers, work, shell
- * commands, threads, device references, open files. The same goes for the blocks that it has from kw_malloc(), which gives it
- * no more from here on. Then all its memory is freed.
+ * are ended. Then everything that still leads into its block is removed: device drivers, callbacks, timers, jobs and lists of
+ * triggers, work, shell commands, threads, device references, open files. The same goes for the blocks that it has from
+ * kw_malloc(), which gives it no more from here on. Then all its memory is freed.
  *   KW_EINVAL    no such module, or the caller is a thread of it
  *   KW_EBUSY     it is pinned, or being loaded or unloaded, or a driver without exit(), or one of its devices is in use.
  *                Nothing has changed. Or a thread has the lock of the class of a device longer than
  *                KW_CFG_MOD_KILL_WAIT_MS: the module stays, its devices have stopped (kw_driver_unregister()); call again
- *   KW_ETIMEOUT  a thread or work handler of it did not end within KW_CFG_MOD_KILL_WAIT_MS, for example because the thread
- *                holds a mutex. The module is STUCK: call again later
+ *   KW_ETIMEOUT  a thread, a work handler or a function of a trigger of it did not end within KW_CFG_MOD_KILL_WAIT_MS, for
+ *                example because the thread holds a mutex. The module is STUCK: call again later
  * Thread context. */
 int kw_mod_unload(const char *name);
 
