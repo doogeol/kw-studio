@@ -83,6 +83,11 @@ void kw_spin_unlock(kw_spinlock_t *l, uint32_t key)
     irq_poll();
 }
 
+__attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
+{
+    kw_sim_violation("kw_fatal_hook(): the default stops the system", (uintptr_t)code, thread != NULL);
+}
+
 int kw_is_in_isr(void) { return (int)in_isr; }
 uint32_t kw_cores_online(void) { return online; }
 uint32_t kw_core_id(void) { return 0u; }

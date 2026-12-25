@@ -32,8 +32,8 @@ OPTIONS = '-mthumb -Os -ffreestanding -ffunction-sections -fdata-sections -nostd
 CONSOLE, TIME, PERIPHERAL, MEMORY = 0x40000000, 0x40002000, 0x40001000, 0x80000000     # as in main.c
 MAX_STEPS = 3_000_000
 # CPU: (its kind, arguments of the simulator, most cycles of kw_dma_start(), GCC 13.3: what was measured, + 2 %).
-CPUS = {'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {'copy': 638, 'receive': 1048}),
-        'cortex-m0': ('KW_CPU_KIND_CM0', {}, {'copy': 824, 'receive': 1317})}
+CPUS = {'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {'copy': 652, 'receive': 1061}),
+        'cortex-m0': ('KW_CPU_KIND_CM0', {}, {'copy': 852, 'receive': 1341})}
 SUMMARY = {'copy': '38 bytes, channel 0, secure, memory to memory: 0x80001000 -> 0x80002000, 1024 x 16 units of 4 bytes = 65536 bytes',
            'receive': '64 bytes, channel 1, non-secure, burst requests of interface 3: 0x40001000 -> 0x80003000, '
                       '1025 x 4 units of 1 bytes + 2 units = 4102 bytes'}

@@ -72,6 +72,7 @@ cmake --build build/host-make --target check-qemu             # 세 보드 모�
 | `layout*`, `kern_info*`, `kern_hook`, `kern_warm` | 링커 스크립트, 시작 코드, 정보 블록, 펌웨어가 요청한 리셋 |
 | `kern_cpu` | 틱의 주기, 예외 우선순위, RAM에 쓴 코드의 실행 |
 | `kern_demo` | 예제 `smp_demo` |
+| `kern_trig_soft`, `doc.sample_trig_vsync` | 트리거의 soft 단계: 순서, 늦은 일, 밀린 틱. 예제 `trig_vsync`의 콘솔 출력 전체 ([trigger.md](trigger.md)) |
 | `planted` | 아키텍처 코드와 드라이버에 결함을 하나씩 심고(보드에 따라 19개 또는 27개) 위 프로그램이 찾아내는지 본다 |
 
 ## 시간과 재현

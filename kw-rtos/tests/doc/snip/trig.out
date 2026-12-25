@@ -1,0 +1,13 @@
+frame 1: lut gain
+flash will run in frame 3
+frame 2: lut meter gain
+frame 3: lut flash meter gain
+frame 3 has started already
+frame 4: lut measure gain evaluate
+night from frame 5 on
+frame 5: table night fade
+frame 6: night fade
+frame 7: night fade
+frame 8: night
+frame 9: lut gain
+missed: 0

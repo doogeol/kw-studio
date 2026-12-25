@@ -29,8 +29,8 @@ kw_dma_control(drv_mmc_dw_level_control ${driver} "    if (d->words == 0u)\n    
                "" ${suite} ${tree} ${on})
 kw_dma_control(drv_mmc_dw_late_control ${driver} "        dw_poll(b + DW_STATUS, DW_STATUS_CMD_FSM, 0u) != KW_OK ||\n" ""
                ${suite} ${tree} ${on})
-kw_dma_control(drv_mmc_dw_unmap_control ${driver} "    if (req->err != 0u)\n        dw_cleanup(dev);\n    dw_dma_end(dev, req);"
-               "    dw_dma_end(dev, req);\n    if (req->err != 0u)\n        dw_cleanup(dev);" ${suite} ${dma})
+kw_dma_control(drv_mmc_dw_unmap_control ${driver} "    if (req->err != 0u && dw_cleanup(dev) != KW_OK && d->dma != 0u)"
+               "    dw_dma_end(dev, req);\n    if (req->err != 0u && dw_cleanup(dev) != KW_OK && d->dma != 0u)" ${suite} ${dma})
 set(end "    kw_reg_write32(b + DW_INTMASK, 0u);\n    kw_reg_write32(b + DW_RINTSTS, DW_INT_ALL);\n    if (r != KW_OK)\n        req->err |= KW_MMC_ERR_HOST;\n    d->req = NULL;\n    d->phase = DW_PH_IDLE;\n")
 kw_dma_control(drv_mmc_dw_lock_control ${driver}
                "    key = kw_drv_spin_lock(&d->host.irq_lock);\n${end}    kw_drv_spin_unlock(&d->host.irq_lock, key);\n" "${end}"

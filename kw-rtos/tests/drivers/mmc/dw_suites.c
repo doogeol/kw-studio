@@ -25,10 +25,17 @@ static void init(void *arg)
     kw_regfile_set(&hw.regs, DW_TMOUT, 0x00000140u);    /* as an earlier stage left it: no data comes in one clock */
 }
 
+int mmc_hw_gated(void) { return cfg()->res.clk.dev != NULL; }
+static int bus_clock(void) { return !mmc_hw_gated() || mmcclk_on[0] > 0; }
+void mmc_hw_new_clocks(void) { mmcclk_reset(); }
+
 void mmc_hw_map(void)
 {
     static struct kw_sim_region r;
 
+    mmc_shell_clocked(bus_clock);
+    mmc_shell_reset_bits(DW_CTRL, 4, DW_CTRL_RESETS);
+    mmc_shell_reset_bits(DW_BMOD, 4, DW_BMOD_SWR);
     init(NULL);
     r = mmc_shell(&(struct kw_sim_region){ cfg()->res.base, 0x1000u, &dw_mshc_model_ops, &hw, "dw_mshc" });
     if (kw_sim_bus_map(&r) != KW_OK)
@@ -56,6 +63,8 @@ void mmc_hw_stop_dma(void)
         hw.torn = 0;                                    /* BMOD.SWR, which would have to wait for the end of the other resets */
     }
 }
+
+int mmc_hw_in_data(void) { return hw.data != 0u && hw.dma; }
 
 void mmc_hw_dead(int on) { hw.fault.drops = on ? 0xFFFFFFFFu : 0u; }
 

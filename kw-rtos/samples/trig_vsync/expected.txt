@@ -1,0 +1,17 @@
+frame  ISR stage   soft stage   thread  work
+    1  ABC01234    abcde56789   *       *
+    2  ABC01234    abcde56789   *       *
+    3  ABC!01234   abcde56789   *       *
+    4  ABCm01234   abcde56789M  *       *
+    5  ABC01234    abcde56789   *       *
+    6  TN01234     nog56789     *       *
+    7  N01234      nog56789     *       *
+    8  N01234      nog56789     *       *
+    9  N?01234     no56789      *       *
+   10  N01234      no56789      *       *
+   11  N01234      no5678       *       *
+   12  N01234      no5678       *       *
+post for frame 7 in frame 7: too late
+post for two frames later: result 0, frame 9
+cancel of job 9: removed, does not run from frame 11 on
+missed: 0

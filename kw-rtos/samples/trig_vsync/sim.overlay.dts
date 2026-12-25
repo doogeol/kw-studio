@@ -1,0 +1,13 @@
+/* The host simulation: any two lines are free. */
+&bus {
+	vsync: timer@1000 {			/* only its line is used: kw_soc_irq() in vsync.c */
+		compatible = "arm,cmsdk-timer";
+		reg = <0x1000 0x1000>;
+		interrupts = <3 1>;
+	};
+
+	trig_soft: trig-soft {
+		compatible = "kw,trig-soft";
+		interrupts = <9 3>;		/* less urgent than vsync, the least urgent of all */
+	};
+};

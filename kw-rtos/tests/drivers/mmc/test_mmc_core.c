@@ -64,6 +64,38 @@ static void test_class_part(void)
     CHECK(fresh(h) && h->lock.owner == NULL && kw_sim_violations == 0u);
 }
 
+#if KW_CFG_MMC_DMA
+/* A controller whose DMA did not confirm a stop. */
+static uint32_t fatals;
+static int fatal_code;
+void kw_fatal_hook(int code, kw_thread_t *thread)
+{
+    fatals++;
+    fatal_code = thread == NULL ? code : -1;
+}
+
+static void test_stuck_mark(void)
+{
+    static const struct { int fenced; uint32_t flags; uint8_t stuck; uint32_t fatals; } t[] = {
+        { 1, KW_MMC_DATA_READ, KW_MMC_STUCK_FENCED, 0 }, { 1, KW_MMC_DATA_WRITE, KW_MMC_STUCK_FENCED, 0 },
+        { 0, KW_MMC_DATA_WRITE, KW_MMC_STUCK_LOOSE, 0 }, { 0, KW_MMC_RSP_R1 | KW_MMC_DATA_READ, KW_MMC_STUCK_LOOSE, 1 },
+    };
+    uint32_t i;
+
+    for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+        start();
+        CHECK(d->host.stuck == 0u);
+        fatals = 0;
+        fatal_code = 0;
+        kw_mmc_host_stuck(HOST, t[i].fenced, t[i].flags);
+        CHECK(d->host.stuck == t[i].stuck && fatals == t[i].fatals && fatal_code == (t[i].fatals != 0u ? 7 : 0));
+        dirty(&d->host);
+        kw_mmc_host_init(HOST);                 /* a new probe does not make the controller better */
+        CHECK(fresh(&d->host) && d->host.stuck == t[i].stuck);
+    }
+}
+#endif
+
 static void test_lock_contexts(void)
 {
     static kw_spinlock_t other;
@@ -138,11 +170,22 @@ static void test_loadable_host(void)
     kw_mmc_host_unlock(LATE);
     CHECK(h->lock.owner == NULL);
     CHECK(kw_driver_unregister(&late) == KW_OK && kw_mmc_request(LATE, &req) == KW_ENODEV);
+#if KW_CFG_MMC_DMA
+    /* The mark of a controller that may still master the bus is there for the next driver, too. */
+    CHECK(kw_mmc_driver_register(&late, KW_DT_COMPAT_MMCMOD) == KW_OK && h->stuck == 0u);
+    kw_mmc_host_stuck(LATE, 1, KW_MMC_DATA_READ);
+    CHECK(kw_driver_unregister(&late) == KW_OK && kw_mmc_driver_register(&late, KW_DT_COMPAT_MMCMOD) == KW_OK);
+    CHECK(h->stuck == KW_MMC_STUCK_FENCED && h->f_max == 0u && kw_driver_unregister(&late) == KW_OK);
+    h->stuck = 0;
+#endif
     CHECK(kw_sim_violations == 0u && kw_sim_dma_live() == 0u);
 }
 
 KW_TESTS_BEGIN
     KW_TEST(test_class_part)
+#if KW_CFG_MMC_DMA
+    KW_TEST(test_stuck_mark)
+#endif
     KW_TEST(test_lock_contexts)
     KW_TEST(test_table)
     KW_TEST(test_loadable_host)

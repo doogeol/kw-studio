@@ -29,6 +29,13 @@ _Static_assert(SDH_MAX_BLOCKS <= DWCMSHC_ADMA_LINES * SDH_ADMA_BLOCKS, "a reques
 
 static uintptr_t dwcmshc_base(const struct kw_device *dev) { return ((const struct dwcmshc_cfg *)dev->cfg)->res.base; }
 
+#if KW_CFG_MMC_DMA
+/* The DMA of the controller has not confirmed a stop: the clocks are off for good, and no register may be touched. */
+static inline int sdh_is_stuck(const struct kw_device *dev) { return ((const struct dwcmshc_data *)dev->data)->host.stuck != 0u; }
+#else
+static inline int sdh_is_stuck(const struct kw_device *dev) { (void)dev; return 0; }
+#endif
+
 /* ---- vendor area ------------------------------------------------------------------------------------ */
 /* Offset of the vendor area; 0: there is none. The hardware has a pointer to it, because its place differs between chips. */
 static uint32_t dwcmshc_vendor_base(const struct kw_device *dev)
@@ -87,15 +94,30 @@ int dwcmshc_hw_init(const struct kw_device *dev)
     return KW_OK;
 }
 
-/* After any failed command: the controller keeps its inhibit bits until the lines are reset, whatever the error was. Afterwards
- * it masters no bus and holds no data. */
-static void sdh_recover(uintptr_t b)
+/* After any failed command: the controller keeps its inhibit bits until the lines are reset, whatever the error was. KW_OK: it
+ * masters no bus any more and holds no data. KW_ETIMEOUT: nothing says so. */
+static int sdh_recover(uintptr_t b)
 {
+#if KW_CFG_MMC_DMA
+    uint32_t v;
+    int r;
+
+    kw_reg_write8(b + SDH_SWRST, SDH_RST_CMD | SDH_RST_DAT);
+    r = kw_reg_poll8(b + SDH_SWRST, SDH_RST_CMD | SDH_RST_DAT, 0u, SDH_POLL_US);
+#else
     kw_reg_write8(b + SDH_SWRST, SDH_RST_CMD | SDH_RST_DAT);
     (void)kw_reg_poll8(b + SDH_SWRST, SDH_RST_CMD | SDH_RST_DAT, 0u, SDH_POLL_US);
+#endif
     kw_reg_write16(b + SDH_NIS, SDH_NIS_ALL);
     kw_reg_write16(b + SDH_EIS, SDH_EIS_ALL);
     kw_drv_udelay(40u);                                 /* the levels of the data lines are valid again */
+#if KW_CFG_MMC_DMA
+    /* Done is what a controller says that still answers: one without a clock reads 0 everywhere, reset bits included. */
+    v = kw_reg_read16(b + SDH_VERSION);
+    return v != 0u && v != 0xFFFFu ? r : KW_ETIMEOUT;
+#else
+    return KW_OK;
+#endif
 }
 
 /* ---- bus conditions --------------------------------------------------------------------------------- */
@@ -142,10 +164,12 @@ static int dwcmshc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios 
     uintptr_t b = cfg->res.base;
     uint32_t hc;
 
+    if (sdh_is_stuck(dev))
+        return KW_ENODEV;
     if (ios->bus_width > cfg->bus_width)
         return KW_EINVAL;
     if ((kw_reg_read32(b + SDH_PSTATE) & (SDH_PS_INHIBIT_CMD | SDH_PS_INHIBIT_DAT)) != 0u)
-        sdh_recover(b);                                 /* a transfer that hangs would keep the next commands from starting */
+        (void)sdh_recover(b);                           /* a transfer that hangs would keep the next commands from starting */
     kw_reg_clear16(b + SDH_CLK, SDH_CLK_SD_EN);         /* no edge while width or timing change */
     d->host.actual_hz = 0u;
     if (ios->power == KW_MMC_POWER_OFF) {
@@ -190,7 +214,7 @@ static int sdh_dma_setup(const struct kw_device *dev)
 
 static void sdh_dma_teardown(struct dwcmshc_data *d)
 {
-    if ((d->state & DWCMSHC_ST_TABLE) != 0u)
+    if ((d->state & DWCMSHC_ST_TABLE) != 0u && d->host.stuck != KW_MMC_STUCK_LOOSE)
         kw_dma_unmap(d->adma, sizeof d->adma, KW_DMA_TO_DEVICE, d->tbl_bus);
     d->state &= (uint8_t)~DWCMSHC_ST_TABLE;
 }
@@ -200,7 +224,8 @@ static enum kw_dma_dir sdh_dma_dir(const struct kw_mmc_req *req)
     return (req->flags & KW_MMC_DATA_READ) != 0u ? KW_DMA_FROM_DEVICE : KW_DMA_TO_DEVICE;
 }
 
-/* 1: the table describes the buffer of the request. 0: this buffer goes by PIO. */
+/* 1: the table describes the buffer of the request: from here to a reset that the controller confirms the buffer is the
+ * controller's. 0: this buffer goes by PIO. */
 static uint32_t sdh_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
 {
     struct dwcmshc_data *d = dev->data;
@@ -221,7 +246,7 @@ static uint32_t sdh_dma_start(const struct kw_device *dev, const struct kw_mmc_r
     return 1u;
 }
 
-/* The controller has finished, or its lines were reset: it does not touch the buffer any more. */
+/* The controller has finished, or has confirmed the reset of its lines: it does not touch the buffer any more. */
 static void sdh_dma_end(const struct kw_device *dev, const struct kw_mmc_req *req)
 {
     struct dwcmshc_data *d = dev->data;
@@ -351,6 +376,46 @@ static int dwcmshc_isr(const struct kw_device *dev)
     return 1;
 }
 
+/* Interrupts masked, card clock and clocks off. Nothing to do after a resume() that failed, and behind sdh_stuck(). 1: the bus
+ * clock of the node is a clock that can be switched off, and it is off now. */
+static int sdh_stop(const struct kw_device *dev)
+{
+    const struct dwcmshc_cfg *cfg = dev->cfg;
+    struct dwcmshc_data *d = dev->data;
+    uint32_t key;
+    int r;
+
+    if ((d->state & DWCMSHC_ST_CLOCKS) == 0u)
+        return 0;
+    key = kw_drv_spin_lock(&d->host.irq_lock);
+    sdh_quiet(cfg->res.base);
+    d->phase = SDH_PH_OFF;
+    kw_drv_spin_unlock(&d->host.irq_lock, key);
+    kw_reg_write16(cfg->res.base + SDH_CLK, 0u);
+    d->host.actual_hz = 0u;
+    d->state &= (uint8_t)~DWCMSHC_ST_CLOCKS;
+    (void)kw_clk_disable(&cfg->clk_core);
+    r = kw_clk_disable(&cfg->res.clk);
+    return cfg->res.clk.dev != NULL && r == KW_OK;
+}
+
+#if KW_CFG_MMC_DMA
+/* The DMA has not confirmed its stop. Only its bus clock keeps it from the bus without its consent: it goes off and never comes
+ * back. The handler is masked first. */
+static int sdh_stuck(const struct kw_device *dev, struct kw_mmc_req *req)
+{
+    struct dwcmshc_data *d = dev->data;
+    int fenced = sdh_stop(dev);
+
+    kw_mmc_host_stuck(dev, fenced, req->flags);
+    d->dma = 0u;
+    if (fenced != 0)
+        kw_dma_unmap(req->buf, req->blocks * KW_MMC_BLOCK, sdh_dma_dir(req), d->buf_bus);
+    req->err |= KW_MMC_ERR_HOST;
+    return KW_ENODEV;
+}
+#endif
+
 static int dwcmshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
 {
     struct dwcmshc_data *d = dev->data;
@@ -363,11 +428,15 @@ static int dwcmshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
         return KW_EINVAL;
     req->err = 0u;
     req->resp[0] = 0u;
+    if (sdh_is_stuck(dev)) {
+        req->err = KW_MMC_ERR_HOST;
+        return KW_ENODEV;
+    }
     if (req->opcode != 0u && req->opcode != 12u && req->opcode != 13u)
         inhibit |= SDH_PS_INHIBIT_DAT;                  /* those three are for a device that is still in a transfer */
     if ((kw_reg_read32(b + SDH_PSTATE) & inhibit) != 0u && kw_reg_poll32(b + SDH_PSTATE, inhibit, 0u, SDH_POLL_US) != KW_OK) {
         req->err = KW_MMC_ERR_HOST;
-        sdh_recover(b);
+        (void)sdh_recover(b);                           /* no request, no buffer */
         return KW_ETIMEOUT;
     }
 
@@ -411,8 +480,13 @@ static int dwcmshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
     d->req = NULL;
     d->phase = SDH_PH_IDLE;
     kw_drv_spin_unlock(&d->host.irq_lock, key);
+#if KW_CFG_MMC_DMA
+    if (req->err != 0u && sdh_recover(b) != KW_OK && d->dma != 0u)
+        return sdh_stuck(dev, req);                     /* the reset stops the DMA, too: not confirmed */
+#else
     if (req->err != 0u)
-        sdh_recover(b);                                 /* stops the DMA, too: before the buffer is unmapped */
+        (void)sdh_recover(b);
+#endif
     sdh_dma_end(dev, req);
     if (req->err == 0u)
         return KW_OK;
@@ -421,7 +495,7 @@ static int dwcmshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
 
 static int dwcmshc_card_busy(const struct kw_device *dev)
 {
-    return (kw_reg_read32(dwcmshc_base(dev) + SDH_PSTATE) & SDH_PS_DAT0) == 0u;
+    return !sdh_is_stuck(dev) && (kw_reg_read32(dwcmshc_base(dev) + SDH_PSTATE) & SDH_PS_DAT0) == 0u;
 }
 
 static int dwcmshc_hw_reset(const struct kw_device *dev)
@@ -430,6 +504,8 @@ static int dwcmshc_hw_reset(const struct kw_device *dev)
     const struct dwcmshc_data *d = dev->data;
     uintptr_t e = cfg->res.base + d->vendor + SDH_V_EMMC_CTRL;
 
+    if (sdh_is_stuck(dev))
+        return KW_ENODEV;
     if ((cfg->flags & DWCMSHC_F_HW_RESET) == 0u || d->vendor == 0u)
         return KW_ENOTSUP;
     kw_reg_set16(e, SDH_V_EMMC_RST_N | SDH_V_EMMC_RST_N_OE);    /* high before low: its level after a reset is unknown */
@@ -457,30 +533,13 @@ static int sdh_clocks_on(const struct kw_device *dev)
     return r;
 }
 
-/* Interrupts masked, card clock and clocks off. Nothing to do after a resume() that failed. */
-static void sdh_stop(const struct kw_device *dev)
-{
-    const struct dwcmshc_cfg *cfg = dev->cfg;
-    struct dwcmshc_data *d = dev->data;
-    uint32_t key;
-
-    if ((d->state & DWCMSHC_ST_CLOCKS) == 0u)
-        return;
-    key = kw_drv_spin_lock(&d->host.irq_lock);
-    sdh_quiet(cfg->res.base);
-    d->phase = SDH_PH_OFF;
-    kw_drv_spin_unlock(&d->host.irq_lock, key);
-    kw_reg_write16(cfg->res.base + SDH_CLK, 0u);
-    d->host.actual_hz = 0u;
-    d->state &= (uint8_t)~DWCMSHC_ST_CLOCKS;
-    (void)kw_clk_disable(&cfg->clk_core);
-    (void)kw_clk_disable(&cfg->res.clk);
-}
-
 static int dwcmshc_start(const struct kw_device *dev)
 {
-    int r = sdh_clocks_on(dev);
+    int r;
 
+    if (sdh_is_stuck(dev))
+        return KW_EIO;                                  /* broken, not absent. Only a reset of the system ends that */
+    r = sdh_clocks_on(dev);
     if (r != KW_OK)
         return r;
     r = dwcmshc_hw_init(dev);
@@ -489,10 +548,10 @@ static int dwcmshc_start(const struct kw_device *dev)
     if (r == KW_OK)
         r = kw_emmc_attach(dev);
     if (r != KW_OK) {
-        sdh_stop(dev);
+        (void)sdh_stop(dev);
         sdh_dma_teardown(dev->data);
     }
-    return r;
+    return sdh_is_stuck(dev) ? KW_EIO : r;              /* the attach said KW_ENODEV, which would mean "not fitted" */
 }
 
 static int dwcmshc_probe(const struct kw_device *dev)
@@ -523,7 +582,7 @@ static int dwcmshc_suspend(const struct kw_device *dev)
         return r;
     r = kw_emmc_detach(dev, 1);
     if (r == KW_OK)
-        sdh_stop(dev);
+        (void)sdh_stop(dev);
     kw_mmc_host_unlock(dev);
     return r;
 }
@@ -533,7 +592,7 @@ static void dwcmshc_remove(const struct kw_device *dev)
     if (kw_mmc_host_lock(dev) != KW_OK)
         return;
     (void)kw_emmc_detach(dev, 0);
-    sdh_stop(dev);
+    (void)sdh_stop(dev);
     sdh_dma_teardown(dev->data);
     kw_mmc_host_unlock(dev);
 }

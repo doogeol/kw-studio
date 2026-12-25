@@ -7,7 +7,7 @@
  * kw_thread_notify_wait, kw_timer_init, kw_timer_start, kw_timer_stop (one-shot, 8 at a time; the callback runs where an
  * interrupt would be taken).
  * A driver that needs another one does not link. With KW_CFG_MODULES also the one call of the module loader that the driver
- * core makes, kw_mod_base().
+ * core makes, kw_mod_base(). kw_fatal_hook() is weak, as in the kernel: here it counts as a violation and returns.
  *
  * There is ONE host thread and the virtual time of the simulated bus. A thread that "blocks" lets virtual time pass, tick
  * by tick, until it is woken or its time is up. Interrupts of the bus are taken at every unmask, register access and step

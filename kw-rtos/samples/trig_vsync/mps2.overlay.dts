@@ -1,0 +1,20 @@
+/* The machines of QEMU. They have no display: timer 1 lends its line to the vertical sync, under a name of its own. The timer
+ * stays off, and software pends the line. */
+/* doc:begin lines */
+/delete-node/ &timer1;
+
+/ {
+	soc {
+		vsync: timer@40001000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40001000 0x1000>;
+			interrupts = <9 3>;
+		};
+
+		trig_soft: trig-soft {
+			compatible = "kw,trig-soft";
+			interrupts = <30 7>;	/* less urgent than vsync, the least urgent of all */
+		};
+	};
+};
+/* doc:end lines */

@@ -100,12 +100,15 @@ struct kw_mmc_ios {
 struct kw_mmc_ops {
     /* Send one command, move its data, return when the response (and the data phase) ended. Does not
      * wait for busy, sends no other command (no stop, no CMD23) and does not retry. After any result
-     * but KW_OK the controller is idle again and clean (FIFO / lines reset, causes cleared); the
+     * but KW_OK and KW_ENODEV the controller is idle again and clean (FIFO / lines reset, causes
+     * cleared), and has said so: its reset bits read 0 from a controller that still answers. The
      * DEVICE may still be in a data state: the caller recovers it. A command with opcode 12 or 13 is
      * issued even while the previous data transfer has not ended.
      * KW_OK; KW_ETIMEOUT: no response (err RSP_TIMEOUT), the data phase timed out (DATA_TIMEOUT) or
      * the software limit passed (HOST); KW_EIO: any other KW_MMC_ERR_*; KW_EINVAL: blocks 0 or above
-     * host->max_blocks with a data flag, both data flags. Never KW_EISR: the lock has already refused a
+     * host->max_blocks with a data flag, both data flags; KW_ENODEV: the internal DMA did not confirm its
+     * stop, in this request or an earlier one. The controller is switched off until the system is reset;
+     * nothing more is sent (err HOST). The buffer is the caller's. Never KW_EISR: the lock has already refused a
      * caller that may not block. Thread; with the interrupt line off (probe, resume) it polls. */
     int (*request)(const struct kw_device *dev, struct kw_mmc_req *req);
     /* Apply the bus conditions; returns when the clock is stable. Stores the card clock really set in
@@ -114,13 +117,14 @@ struct kw_mmc_ops {
      * left the device that time. While the device is busy only the first call of an identification is allowed
      * (400 kHz, 1 line, legacy timing; CMD0 follows): a device stuck in its programming state cannot
      * be reached otherwise. KW_OK; KW_EINVAL: width the board does not wire, clock below the lowest
-     * rate; KW_ETIMEOUT: the controller did not take the clock change. Thread. */
+     * rate; KW_ETIMEOUT: the controller did not take the clock change; KW_ENODEV: as for request. Thread. */
     int (*set_ios)(const struct kw_device *dev, const struct kw_mmc_ios *ios);
-    /* Level of DAT0 now: 1 = low (the device is busy), 0 = high. Never blocks. Thread. */
+    /* Level of DAT0 now: 1 = low (the device is busy), 0 = high, or the controller is switched off for good
+     * (KW_ENODEV of request). Never blocks. Thread. */
     int (*card_busy)(const struct kw_device *dev);
     /* Optional: NULL when the controller has no reset output. Pulse RST_n: low for at least 1 us, high,
      * then at least 200 us; the clock keeps its state. The device obeys only if its EXT_CSD[162] is 1.
-     * KW_OK; KW_ENOTSUP: this instance lacks the pin control. Thread. */
+     * KW_OK; KW_ENOTSUP: this instance lacks the pin control; KW_ENODEV: as for request. Thread. */
     int (*hw_reset)(const struct kw_device *dev);
 };
 _Static_assert(sizeof(struct kw_mmc_ops) <= KW_API_NONE_OPS * sizeof(void *),
@@ -185,9 +189,13 @@ struct kw_mmc_host {
     uint32_t actual_hz;                 /* card clock in force, 0 = stopped; written by set_ios */
     uint16_t max_blocks;                /* most blocks per request, 1 .. 65535; written by the driver */
     uint8_t  caps;                      /* KW_MMC_CAP_* */
-    uint8_t  reserved;                  /* 0 */
+    uint8_t  stuck;                     /* KW_MMC_STUCK_*: the controller did not confirm a stop of its internal DMA. Its
+                                         * clocks are off until the system is reset; kept over a new probe. 0: it works */
     struct kw_emmc_card card;
 };
+/* Values of kw_mmc_host.stuck. */
+#define KW_MMC_STUCK_FENCED 1u          /* its bus clock is off at the clock controller */
+#define KW_MMC_STUCK_LOOSE  2u          /* nothing keeps it from the bus: what it was given stays mapped */
 
 #ifndef KW_MODULE_BUILD
 /* The operations through the table of the device: one jump. For the eMMC subsystem only, with the lock of the host held; not
@@ -217,9 +225,17 @@ static inline __attribute__((always_inline)) int kw_mmc_hw_reset(const struct kw
 #endif
 
 /* ---- what a host driver calls ---------------------------------------------------------------------- */
-/* Prepares the class part, struct kw_mmc_host at dev->data: the lock, card state "none", and 0 in every other member; the
- * driver fills f_max, max_blocks and caps afterwards. First thing in probe(). Thread. */
+/* Prepares the class part, struct kw_mmc_host at dev->data: the lock, card state "none", and 0 in every other member but
+ * `stuck`, which keeps its value; the driver fills f_max, max_blocks and caps afterwards. First thing in probe(). Thread. */
 void kw_mmc_host_init(const struct kw_device *dev);
+#if KW_CFG_MMC_DMA
+/* For a host driver whose internal DMA did not confirm its stop, behind its clock disables. fenced: 1 if the bus clock of the
+ * node is a clock that can be switched off and its disable returned KW_OK. flags: of the request. Latches host->stuck; from
+ * then on the driver touches no register and switches no clock on: probe() and resume() answer KW_EIO.
+ * Not fenced and a read: kw_fatal_hook(7), because the buffer of the request goes back to a caller while the controller may
+ * still write it. Thread, the lock of the host held. */
+void kw_mmc_host_stuck(const struct kw_device *dev, int fenced, uint32_t flags);
+#endif
 /* Takes the lock of the device, under which every command sequence runs. The driver takes it in suspend() and remove().
  * KW_OK; KW_EISR: NOT taken, the caller may not block (an interrupt handler, interrupts masked, a spinlock held, before the
  * scheduler runs). Thread. */

@@ -1,6 +1,7 @@
 /* A controller that dies or gets stuck behind every single register access of a read, a write and an attach, and an interrupt line
  * that is late by any number of accesses: every call comes back in bounded time and leaves a host that works as soon as the
- * hardware does. On the one-thread stand-in, whose time is virtual. */
+ * hardware does. Only a controller that had a buffer for its internal DMA and never said that it has stopped is off until the
+ * next reset of the system: test_mmc_stuck.c. On the one-thread stand-in, whose time is virtual. */
 #include "mmc_fixture.h"
 #include "mmc_shell.h"
 
@@ -33,7 +34,7 @@ static void prepare(int job)
         mmc_power_on('A');
         return;
     }
-    if (kw_dev_state(HOST) != KW_DEV_READY || H->card.state != KW_EMMC_ST_READY)
+    if (kw_dev_state(HOST) != KW_DEV_READY || H->card.state != KW_EMMC_ST_READY || H->stuck != 0u)
         CHECK(mmc_start('A') == KW_DEV_READY);
     mmc_put(USER, 100, 2, 5);
     mmc_fill(mmc_buf + ODD, 2, 6);
@@ -101,7 +102,7 @@ static void look(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int 
         worth[places] = in_row < 3u || in_row % 16u == 0u;
 }
 
-/* What masters the bus stops for good: a driver whose reset goes nowhere can only believe that it has happened. */
+/* What masters the bus stops for good. */
 static void fault(void *arg)
 {
     if (KW_CFG_MMC_DMA)
@@ -135,7 +136,10 @@ static void sweep(int job, int state)
         ok = r <= KW_OK && mmc_now_ms() - start < LONGEST_MS;
         failed += r != KW_OK;
         mmc_shell_set(SHELL_OPEN);
-        if (r != KW_OK || job != ATTACH)
+        if (H->stuck != 0u)
+            ok = ok && KW_CFG_MMC_DMA && r != KW_OK && H->stuck == KW_MMC_STUCK_FENCED && !mmc_hw_running() && mmc_hw_idle() &&
+                 H->lock.owner == NULL;
+        else if (r != KW_OK || job != ATTACH)
             ok = ok && alive(job);
         if (!ok) {
             printf("  job %d, fault %d behind access %u of %u: %d after %u ms\n", job, state, n, places, r,

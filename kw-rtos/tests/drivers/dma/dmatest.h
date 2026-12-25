@@ -33,7 +33,7 @@ struct dmatest_data {
     kw_drv_spin_t irq_lock;         /* registers of the peripheral and `wait`; taken inside the lock of the controller */
     int32_t dev_status;             /* what the peripheral reported in this operation */
     uint8_t burst;                  /* units per request, for the threshold and for every transfer */
-    uint8_t dma_dead;               /* the controller did not stop: it may still use a buffer, no DMA any more */
+    uint8_t dma_dead;               /* the controller did not stop: its channel has been given back, no DMA any more */
     uint8_t claimed;                /* DMATEST_* bits */
     uint32_t callbacks;             /* for the test: completions reported to the consumer */
     uint32_t bus;                   /* for the test: address of the last mapping */

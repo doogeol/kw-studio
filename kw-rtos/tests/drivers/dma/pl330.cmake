@@ -10,10 +10,12 @@ kw_add_host_test(dma_pl330_l32 ${pl330} ${lines} CONFIG KW_CFG_DMA_CACHE_LINE=32
 kw_add_host_test(dma_pl330_small ${pl330} ${combined} ${small} CONFIG KW_CFG_DMA_CHANNELS=4)
 
 # Negative controls. A peripheral that raises other requests than the consumer and the devicetree say; a stop that believes the
-# address register before the thread has loaded it; one that takes for written what the write queue still holds; a program without the DMAFLUSHP that drops what the interface remembers.
+# address register before the thread has loaded it; one that takes for written what the write queue still holds; a program without the DMAFLUSHP that drops what the interface remembers;
+# a stop that counts as confirmed while the debug interface still holds the DMAGO of the channel.
 kw_add_host_test(dma_pl330_unpaced_control SOURCES unpaced_pl330.c ${KW_TEST_STUB_KERNEL} ${dma_bench} bench_pl330.c
                  ${dma_models}/pl330_model.c ${dma_args} ${lines} EXPECT FAIL)
 set(driver ${KW_ROOT}/drivers/dma/pl330.c)
 kw_dma_control(dma_pl330_stale_control ${driver} "} else if (pc < PL330_PROG_BODY) {" "} else if (pc == 1u) {" ${pl330} ${lines})
 kw_dma_control(dma_pl330_queue_control ${driver} "if (!waits) {" "if (!waits && n == ~0u) {" ${pl330} ${lines})
+kw_dma_control(dma_pl330_late_control ${driver} "if (late != 0u && pl330_debug_idle(base) != KW_OK)" "if (0)" ${pl330} ${lines})
 kw_dma_control(dma_pl330_flush_control ${driver} "(cfg->flags & PL330_F_NO_FLUSHP) == 0u" "0" ${pl330} ${lines})

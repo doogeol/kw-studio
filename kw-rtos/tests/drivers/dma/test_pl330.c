@@ -414,6 +414,14 @@ static void leftovers(struct pl330_model *m)
 }
 static void unkillable(struct pl330_model *m) { pl330_preset_running(m, 3u, 0x1000u); pl330_stuck(m, 1); }
 static void deaf(struct pl330_model *m) { pl330_preset_manager_fault(m); m->dbg_delay = PL330M_FOREVER; }
+/* The DMAGO of somebody else waits in the debug interface, which does not take it. */
+static void pending(struct pl330_model *m)
+{
+    m->dbg0 = 0x03A00000u;
+    m->dbg1 = 0x1000u;
+    m->dbg_busy = 1u;
+    m->dbg_left = m->dbg_delay = PL330M_FOREVER;
+}
 
 static void test_leftovers(void)
 {
@@ -436,7 +444,37 @@ static void test_leftovers(void)
     bench_pl330_prepare = deaf;
     CHECK(probe(common) == KW_EIO);
     probe_failed(KW_EIO);
+    bench_pl330_prepare = pending;              /* it would start a thread behind the back of the driver */
+    CHECK(probe(common) == KW_EIO);
+    probe_failed(KW_EIO);
     bench_pl330_prepare = NULL;
+    custom(common);                             /* the same behind a sleep */
+    CHECK(kw_pm_suspend() == KW_OK);
+    pending(M);
+    CHECK(kw_pm_resume() != 0 && kw_dev_error(DMA) == KW_EIO && BENCH_PL330_CLOCKS == 0);
+    finish();
+}
+
+/* The programs stay mapped if the controller does not say that it has stopped. The driver core removes a driver only when no
+ * channel is claimed or lost, so this is a controller that breaks behind the last release. */
+static void test_remove(void)
+{
+    uint32_t i;
+
+    for (i = 0u; i < 3u; i++) {
+        custom(common);
+        if (i == 0u) {
+            pl330_preset_running(M, 3u, 0x1000u);
+            pl330_stuck(M, 1);
+        } else if (i == 1u) {
+            pending(M);
+        }
+        DMA->drv->remove(DMA);
+        CHECK(kw_sim_dma_live() == (i < 2u ? 1u : 0u) && BENCH_PL330_CLOCKS == 0 && kw_sim_violations == 0u);
+        CHECK((data()->prog_bus != 0u) == (i < 2u));
+        if (i < 2u)
+            kw_dma_unmap(data()->prog, sizeof data()->prog, KW_DMA_TO_DEVICE, data()->prog_bus);
+    }
 }
 
 /* ---- the debug interface ------------------------------------------------------------------------------------------------ */
@@ -449,7 +487,7 @@ static void take_now(void *arg)
 
 static void test_debug(void)
 {
-    uint32_t n, late = 0u, in_time = 0u, never = 0u, left;
+    uint32_t n, late = 0u, in_time = 0u, never = 0u, left = 0x5A5Au;
     struct suite_bus b;
     int r;
 
@@ -462,42 +500,63 @@ static void test_debug(void)
     dma_bench_run();
     CHECK(cb.calls == 1u && cb.status == KW_OK);
     cb_clear();
-    /* it takes nothing any more: the DMAGO stays pending, and no later start gives it a program */
+    /* it takes nothing any more: the DMAGO stays pending. The transfer counts as started, and nobody gets rid of the channel,
+     * the program and the buffers before the controller has taken the instruction. */
     M->dbg_delay = PL330M_FOREVER;
-    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_ETIMEOUT && prog(COPY)[0] == 0u);
-    CHECK(kw_dma_status(DMA, COPY, NULL) == KW_OK && M->gos == 1u);
-    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_ETIMEOUT && prog(COPY)[0] == 0u);
-    CHECK(launch(RX_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 0u, 0u) == KW_ETIMEOUT);
-    unmap_both(&b);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK && prog(COPY)[0] == 0u && M->gos == 1u);
+    CHECK(kw_dma_status(DMA, COPY, &left) == KW_DMA_BUSY && left == 256u);  /* the registers are those of the first transfer */
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_EBUSY);
+    dma_bench_fault(DMA_FAULT_NONE, 0u);
+    CHECK(launch(RX_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 0u, 0u) == KW_ETIMEOUT && dma_bench_writes() == 0u);
+    CHECK(kw_dma_status(DMA, RX_CHAN, NULL) == KW_OK);
+    left = 0x5A5Au;
+    CHECK(kw_dma_stop(DMA, COPY, &left) == KW_ETIMEOUT && left == 0x5A5Au);
+    CHECK(kw_dma_release(DMA, COPY) == KW_ETIMEOUT && DMA->state->refs == 2u && DMA->drv->suspend(DMA) == KW_EBUSY);
+    CHECK(kw_dma_request(DMA, COPY, 0u, NULL, NULL) == KW_EBUSY);
     n = M->loads;
-    take_now(NULL);                             /* the late start of a transfer whose buffers are gone */
+    take_now(NULL);
     dma_bench_run();
     CHECK(M->gos == 2u && M->loads == n && M->ch[COPY].state == PL330M_STOPPED && cb.calls == 0u);
-    CHECK(kw_sim_violations == 0u);
+    claim(COPY, 0u);                            /* taken over */
+    CHECK(DMA->state->refs == 2u);
+    unmap_both(&b);
+    CHECK(kw_sim_violations == 0u && kw_sim_dma_live() == 1u);
 
-    /* the DMAGO is taken at every register access of the start from the one behind it on */
+    /* the DMAGO is taken at every register access of the start from the one behind it on: the whole transfer or nothing */
     for (n = 1u; n < 400u && never == 0u; n++) {
         M->dbg_delay = PL330M_FOREVER;
         b = map_both(256u);
         cb_clear();
         kw_sim_at_access(n, take_now, NULL);
         r = launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u);
-        CHECK(r == KW_OK || r == KW_ETIMEOUT);
-        if (r == KW_OK) {
-            in_time++;
-            dma_bench_run();
-            CHECK(cb.calls == 1u && cb.status == KW_OK && dma_bench_written() == 256u);
-        }
-        never += M->dbg_busy;                   /* the hook has come before the DMAGO or not at all */
-        late += r != KW_OK && !M->dbg_busy;
-        unmap_both(&b);
-        left = M->loads;
         kw_sim_at_access(1u, NULL, NULL);
-        take_now(NULL);
+        CHECK(r == KW_OK);
         dma_bench_run();
-        CHECK(M->loads == left && dma_bench_refused() == 0u && M->ch[COPY].state == PL330M_STOPPED);
-        if (n < 10u && in_time == 0u)
-            never = 0u;
+        left = 0x5A5Au;
+        if (cb.calls != 0u) {
+            in_time++;
+            CHECK(cb.calls == 1u && cb.status == KW_OK && dma_bench_written() == 256u);
+            CHECK(kw_dma_stop(DMA, COPY, &left) == KW_OK && left == 0u);
+            pl330_budget(M, 0u);                /* nothing of it reaches the next transfer, also if the start had given up */
+            CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+            CHECK(kw_dma_stop(DMA, COPY, &left) == KW_OK && left == 256u);
+        } else {
+            if (M->dbg_busy != 0u) {            /* the hook has not come at all */
+                never++;
+                CHECK(kw_dma_stop(DMA, COPY, &left) == KW_ETIMEOUT);
+                take_now(NULL);
+                dma_bench_run();
+            } else {
+                late++;
+            }
+            CHECK(dma_bench_written() == 0u && kw_dma_stop(DMA, COPY, &left) == KW_EIO && left == 0x5A5Au && cb.calls == 0u);
+        }
+        unmap_both(&b);
+        r = (int)cb.calls;
+        left = M->loads;
+        M->dbg_delay = 1u;
+        dma_bench_run();
+        CHECK(M->loads == left && dma_bench_refused() == 0u && M->ch[COPY].state == PL330M_STOPPED && cb.calls == (uint32_t)r);
     }
     CHECK(in_time > 10u && late > 0u && never != 0u);
     finish();
@@ -982,15 +1041,35 @@ static void test_rounds(void)
     CHECK(dmadev_feed(&dma_bench_dev, src, 16u) == 16u);
     dma_bench_run();
     CHECK(cb.calls == 5u && M->gos == gos);
-    /* the next round cannot start: the ring ends with an error, and stays ended */
+    /* the DMAGO of the next round is not taken: the ring is silent and keeps its buffer until a stop finds it gone */
     cb_clear();
     CHECK(launch(RX_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, KW_DMA_F_CYCLIC) == KW_OK);
     M->dbg_delay = PL330M_FOREVER;
     dma_bench_run();
+    CHECK(cb.calls == 1u && cb.status == KW_OK && kw_dma_status(DMA, RX_CHAN, &left) == KW_DMA_BUSY && left == 64u);
+    left = 0x5A5Au;
+    CHECK(kw_dma_stop(DMA, RX_CHAN, &left) == KW_ETIMEOUT);
+    take_now(NULL);
+    CHECK(dmadev_feed(&dma_bench_dev, src, 16u) == 16u);
+    dma_bench_run();
+    CHECK(cb.calls == 1u && M->ch[RX_CHAN].state == PL330M_STOPPED && dma_bench_written() == 64u);
+    CHECK(kw_dma_stop(DMA, RX_CHAN, &left) == KW_EIO && left == 0x5A5Au);
+    unmap_both(&b);
+    dma_bench_run();
+    CHECK(cb.calls == 1u && dma_bench_refused() == 0u);
+    /* no round can start, because the interface is busy with the kill of another channel: the ring ends with an error */
+    b = map_both(64u);
+    cb_clear();
+    CHECK(launch(RX_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, KW_DMA_F_CYCLIC) == KW_OK);
+    pl330_budget(M, 0u);
+    kw_sim_time_advance(3u);                    /* its DMAGO is taken */
+    M->dbg_left = PL330M_FOREVER;
+    M->dbg0 = 0x00010301u;
+    M->dbg_busy = 1u;
+    dma_bench_run();
     CHECK(cb.calls == 2u && cb.status == KW_EIO && kw_dma_status(DMA, RX_CHAN, NULL) == KW_EIO);
     unmap_both(&b);
     take_now(NULL);
-    CHECK(dmadev_feed(&dma_bench_dev, src, 16u) == 16u);
     dma_bench_run();
     CHECK(cb.calls == 2u && dma_bench_refused() == 0u && M->ch[RX_CHAN].state == PL330M_STOPPED);
     finish();
@@ -1010,6 +1089,7 @@ void dma_bench_extra(void)
     test_builds();
     test_quirks();
     test_leftovers();
+    test_remove();
     test_debug();
     test_manager_fault();
     test_channel_fault();

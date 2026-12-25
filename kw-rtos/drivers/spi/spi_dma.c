@@ -38,6 +38,8 @@ int kw_spi_dma_init(struct kw_spi_dma *s, const struct kw_device *dma, uint32_t 
     return KW_OK;
 }
 
+/* The result of kw_dma_release() is not needed: a channel that does not stop is lost to the class, and no callback reaches s
+ * afterwards. */
 void kw_spi_dma_exit(struct kw_spi_dma *s)
 {
     if (s->dma == NULL)
@@ -67,17 +69,18 @@ static enum kw_dma_dir spi_dma_dir(uint32_t i)
     return i != 0u ? KW_DMA_TO_DEVICE : KW_DMA_FROM_DEVICE;
 }
 
-/* End the channel of side i and take its buffer back. r: what to say when bytes are left. */
+/* End the channel of side i and take its buffer back. r: what to say when bytes are left. The buffer goes back also when the
+ * stop is not confirmed: the request lines of the SPI controller are off and never go on again, because every error gives DMA
+ * up, and the channel has had the time of the stop to write what it had loaded (kw_dma_stop()). */
 static int spi_dma_stop(struct kw_spi_dma *s, const struct kw_spi_dma_job *j, uint32_t i, int r)
 {
     uint32_t left = 0u, len;
-    const void *p;
+    const void *p = spi_dma_mem(s, j, i, &len);
     int st = kw_dma_stop(s->dma, s->chan[i], &left);
 
-    if (st == KW_ETIMEOUT)
-        return KW_EIO;                  /* the controller may still use the buffer: it stays mapped */
-    p = spi_dma_mem(s, j, i, &len);
     kw_dma_unmap(p, len, spi_dma_dir(i), j->bus[i]);
+    if (st == KW_ETIMEOUT)
+        return KW_EIO;
     return st != KW_OK ? st : left != 0u ? r : KW_OK;
 }
 
@@ -86,6 +89,7 @@ uint32_t kw_spi_dma_begin(struct kw_spi_dma *s, struct kw_spi_dma_job *j)
     struct kw_dma_xfer x;
     const void *p;
     uint32_t i, len;
+    int failed = 0;
 
     if (j->len < s->min || (((uintptr_t)j->tx | (uintptr_t)j->rx) & (KW_DMA_ALIGN - 1u)) != 0u ||
         (j->sides == (KW_SPI_DMA_RX | KW_SPI_DMA_TX) && j->tx == j->rx) || !kw_drv_can_block())
@@ -119,14 +123,16 @@ uint32_t kw_spi_dma_begin(struct kw_spi_dma *s, struct kw_spi_dma_job *j)
         x.flags = p != s->scratch ? 0u : i == 0u ? KW_DMA_F_DST_FIXED : KW_DMA_F_SRC_FIXED;
         if (kw_dma_start(s->dma, s->chan[i], &x) != KW_OK) {
             kw_dma_unmap(p, len, spi_dma_dir(i), j->bus[i]);
-            s->min = UINT32_MAX;
+            failed = 1;
             break;
         }
     }
     if (i == 2u)
         return j->n;
     if (i == 1u && (j->sides & KW_SPI_DMA_RX) != 0u && spi_dma_stop(s, j, 0u, KW_OK) != KW_OK)
-        s->min = UINT32_MAX;
+        failed = 1;
+    if (failed != 0)
+        kw_spi_dma_exit(s);                             /* nothing runs any more, and nothing is mapped */
     return 0u;
 }
 
@@ -145,7 +151,7 @@ int kw_spi_dma_end(struct kw_spi_dma *s, struct kw_spi_dma_job *j, int r)
             res = st;
     }
     if (res != KW_OK) {
-        s->min = UINT32_MAX;
+        kw_spi_dma_exit(s);
         return res;
     }
     j->len -= j->n;

@@ -1,6 +1,7 @@
 /* The host of sdhci.overlay.dts, or of a board derived from it, for the suites of the eMMC subsystem: see mmc_fixture.h. Where the
  * controller is and what it has comes from the configuration of the device, so this file fits every board. */
 #include "clk_reg_model.h"
+#include "clock/clk_reg.h"
 #include "dwcmshc_model.h"
 #include <kw/dtcfg/dwcmshc.h>
 #include "mmc/dwcmshc.h"
@@ -19,7 +20,10 @@ static const struct dwcmshc_cfg *cfg(void) { return HOST->cfg; }
 
 /* The clock controller: the input / (field + 1), one gate for each of the two clocks. */
 static uint32_t core_hz(void *arg) { return OSC_HZ / ((clk_reg_model_get(arg, 0x04) & 0x3FFu) + 1u); }
-static int clocked(void *arg) { return (clk_reg_model_get(arg, 0x10) & 3u) == 3u; }
+static int clocked(void *arg) { return ((clk_reg_model_get(arg, 0x10) | !mmc_hw_gated()) & 3u) == 3u; }
+int mmc_hw_gated(void) { return cfg()->res.clk.dev != NULL; }
+static int bus_clock(void) { return !mmc_hw_gated() || (clk_reg_model_get(&clk, 0x10) & 1u) != 0u; }
+void mmc_hw_new_clocks(void) { memset(kw_dev_clk0.data, 0, sizeof(struct clk_reg_data)); }
 
 static void init(void *arg)
 {
@@ -44,6 +48,8 @@ void mmc_hw_map(void)
     static struct kw_sim_region r[2];
 
     clk_reg_model_init(&clk, &kw_sim_host_env, &none);
+    mmc_shell_clocked(bus_clock);
+    mmc_shell_reset_bits(SDH_SWRST, 1, SDH_RST_ALL | SDH_RST_CMD | SDH_RST_DAT);
     init(NULL);
     r[0] = (struct kw_sim_region){ KW_DT_CLK0_REG_BASE, 0x100u, &clk_reg_model_ops, &clk, "clk0" };
     r[1] = mmc_shell(&(struct kw_sim_region){ cfg()->res.base, DWCMSHC_MODEL_SIZE, &dwcmshc_model_ops, &hw, "dwcmshc" });
@@ -68,6 +74,8 @@ void mmc_hw_stop_dma(void)
     if (hw.cstate || hw.dstate)
         mmc_shell_poke(SDH_SWRST, 1, SDH_RST_CMD | SDH_RST_DAT);
 }
+
+int mmc_hw_in_data(void) { return hw.dstate != 0u && (hw.mode & SDH_TM_DMA) != 0u; }
 
 void mmc_hw_dead(int on) { hw.fault.inhibit_stuck = (uint8_t)on; }
 

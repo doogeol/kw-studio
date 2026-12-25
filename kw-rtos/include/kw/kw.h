@@ -240,6 +240,9 @@ int kw_smp_call(uint32_t core_mask, void (*fn)(void *), void *arg);
  *      KW_CFG_BOOT_REQUIRE_INFO asks for one, one that names more cores than the
  *      devicetree or a CPU clock other than KW_CFG_CPU_HZ (kw/boot.h), or the
  *      clock hook of the board has failed (kw/board_clock.h)
+ *   7  a device that masters the bus did not confirm its stop and cannot be kept
+ *      off the bus, while it may write a buffer that goes back to its owner
+ *      (kw/drivers/mmc.h)
  * thread: the thread concerned, or NULL. Any context; the kernel lock may be
  * held, so it must not call the kernel. */
 void kw_fatal_hook(int code, kw_thread_t *thread);

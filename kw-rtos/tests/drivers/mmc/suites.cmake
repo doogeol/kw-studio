@@ -61,10 +61,17 @@ foreach(host dw sdhci)
   mmc_suites(drv_mmc_sweep_${host} c01 ${host} STAND_IN SOURCES test_mmc_sweep.c DEFINES MMC_SWEEP=1 CONFIG KW_CFG_EMMC_RETRIES=1 TICK_HZ 100)
   mmc_suites(drv_mmc_sweep_${host}_dma c01 ${host} STAND_IN SOURCES test_mmc_sweep.c BOARD ${${host}_dma}
              DEFINES MMC_SWEEP=1 CONFIG KW_CFG_MMC_DMA=1 KW_CFG_EMMC_RETRIES=1 TICK_HZ 100)
+  # The internal DMA does not confirm its stop: with a bus clock that can be switched off, on a chip where it cannot, and with the
+  # handler on another core.
+  set(stuck SOURCES test_mmc_stuck.c DEFINES MMC_SWEEP=2 CONFIG KW_CFG_MMC_DMA=1 KW_CFG_EMMC_RETRIES=1)
+  mmc_suites(drv_mmc_stuck_${host} c01 ${host} STAND_IN BOARD ${${host}_dma} ${stuck} TICK_HZ 100)
+  mmc_suites(drv_mmc_stuck_${host}_fixed c01 ${host} STAND_IN BOARD ${${host}_dma} ${dir}/${host}_fixed.overlay.dts ${stuck} TICK_HZ 100)
+  mmc_suites(drv_mmc_stuck_${host}_kernel c02 ${host} BOARD ${${host}_dma} ${stuck})
 endforeach()
 
 # Negative controls, each with one defect: an event of the FIFO that is not cleared behind its service; a clock that counts as set
-# although the controller has died; a transfer that hangs and is left to the next command.
+# although the controller has died; a transfer that hangs and is left to the next command; a reset that counts as confirmed by a
+# controller that does not answer any more.
 set(driver ${KW_ROOT}/drivers/mmc/dw_mshc.c)
 mmc_suites(drv_mmc_dw_suites_event_control c01 dw STAND_IN CONTROL ${driver}
            "    kw_reg_write32(b + DW_RINTSTS, st & (DW_INT_RXDR | DW_INT_TXDR))" "(void)b")
@@ -73,6 +80,11 @@ mmc_suites(drv_mmc_sweep_dw_control c01 dw STAND_IN SOURCES test_mmc_sweep.c DEF
 mmc_suites(drv_mmc_sweep_sdhci_control c01 sdhci STAND_IN SOURCES test_mmc_sweep.c DEFINES MMC_SWEEP=1
            CONFIG KW_CFG_EMMC_RETRIES=1 TICK_HZ 100 CONTROL ${KW_ROOT}/drivers/mmc/dwcmshc.c
            "if ((kw_reg_read32(b + SDH_PSTATE) & (SDH_PS_INHIBIT_CMD | SDH_PS_INHIBIT_DAT)) != 0u)" "if (0)")
+
+mmc_suites(drv_mmc_stuck_dw_control c01 dw STAND_IN BOARD ${dw_dma} ${stuck} TICK_HZ 100 CONTROL ${driver}
+           "return v + 1u > 1u ? r : KW_ETIMEOUT" "return v != 0xFFFFFFFFu ? r : KW_ETIMEOUT")
+mmc_suites(drv_mmc_stuck_sdhci_control c01 sdhci STAND_IN BOARD ${sdhci_dma} ${stuck} TICK_HZ 100 CONTROL ${KW_ROOT}/drivers/mmc/dwcmshc.c
+           "return v != 0u && v != 0xFFFFu ? r : KW_ETIMEOUT" "return v != 0xFFFFu ? r : KW_ETIMEOUT")
 
 # ---- Derived boards: the same C files, only the description differs ----------------------------------------------------------
 set(derived ${dir}/derived)

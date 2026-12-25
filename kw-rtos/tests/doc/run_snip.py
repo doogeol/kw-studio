@@ -4,10 +4,14 @@
   run_snip.py EXPECTED PROGRAM                       a program of this computer
   run_snip.py EXPECTED --emu STUB FIRMWARE.elf       a firmware on scripts/kwemu, started by the stub of tests/target/kernel
   run_snip.py EXPECTED --qemu MACHINE FIRMWARE.elf   a firmware on QEMU; its time is counted in instructions
-  run_snip.py EXPECTED ... --write                   writes EXPECTED instead
+  run_snip.py EXPECTED --console MACHINE FIRMWARE.elf    the same for a firmware that speaks through the first UART and does not
+                                                     end: over when it has printed as many lines as EXPECTED has
+  run_snip.py EXPECTED ... --write                   writes EXPECTED instead (not with --console)
 
-Exit status 0 iff the program ended by itself with status 0 and printed exactly that text."""
+Exit status 0 iff the program ended by itself with status 0, or with --console did not end, and printed exactly that text."""
+import itertools
 import os
+import resource
 import signal
 import subprocess
 import sys
@@ -38,19 +42,49 @@ def on_emu(stub, firmware):
     return m.console.text + ('' if why == 'exit' else f'\n[{why}]\n'), m.exit_code if why == 'exit' else 1
 
 
+def qemu(machine, firmware, serial):
+    return ('qemu-system-arm', '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', serial, '-nic', 'none',
+            '-icount', 'shift=5,sleep=off', '-semihosting-config', 'enable=on,target=native', '-kernel', firmware)
+
+
 def on_qemu(machine, firmware):
-    text, status = on_host('qemu-system-arm', '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'none',
-                           '-nic', 'none', '-icount', 'shift=5,sleep=off', '-semihosting-config', 'enable=on,target=native',
-                           '-kernel', firmware)
+    text, status = on_host(*qemu(machine, firmware, 'none'))
     lines = text.splitlines(keepends=True)              # QEMU speaks first: a warning about the network chip without a net
     return ''.join(line for line in lines if not line.startswith('qemu-system-arm: warning:')), status
+
+
+def limits():
+    """In the child: a firmware that never prints its last line uses up its CPU time, however long the computer pauses it."""
+    resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS))
+
+
+def on_console(machine, firmware, lines):
+    p = subprocess.Popen(qemu(machine, firmware, 'stdio'), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, start_new_session=True, preexec_fn=limits)
+    try:
+        out = list(itertools.islice(p.stdout, lines))
+        status = p.poll()
+    finally:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        p.wait()
+        p.stdout.close()
+    text = b''.join(out).decode(errors='replace').replace('\r\n', '\n')
+    return text, 0 if status is None and len(out) == lines else 1
 
 
 def main(args):
     write = '--write' in args
     args = [a for a in args if a != '--write']
     where = {'--emu': on_emu, '--qemu': on_qemu}.get(args[1])
-    text, status = where(args[2], args[3]) if where else on_host(args[1])
+    if args[1] == '--console':
+        with open(args[0], encoding='utf-8') as f:
+            text, status = on_console(args[2], args[3], len(f.readlines()))
+        write = False
+    else:
+        text, status = where(args[2], args[3]) if where else on_host(args[1])
     if write and status == 0:
         with open(args[0], 'w', encoding='utf-8') as f:
             f.write(text)

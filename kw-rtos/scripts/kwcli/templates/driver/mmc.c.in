@@ -21,6 +21,13 @@ static int @NAME@_request(const struct kw_device *dev, struct kw_mmc_req *req)
     r = @NAME@_run(dev, @UP@_CMD_READ, req->opcode, &req->resp[0]);
     if (r != KW_OK)
         req->err = KW_MMC_ERR_HOST;
+    /* A host with a DMA of its own that has the buffer (KW_CFG_MMC_DMA) ends a request that failed like this:
+     *     switch the DMA off, reset, wait until the reset bits read 0, then read a register that is never 0;
+     *     confirmed: kw_dma_unmap(), return the error;
+     *     not confirmed: handler masked, clocks off, kw_mmc_host_stuck(dev, <the bus clock is off>, req->flags),
+     *     kw_dma_unmap() only if that clock is off, req->err |= KW_MMC_ERR_HOST, return KW_ENODEV.
+     * From then on, while d->host.stuck is not 0, no register is touched: request, set_ios and hw_reset return
+     * KW_ENODEV first of all, card_busy 0, probe and resume KW_EIO. */
     return r;
 }
 

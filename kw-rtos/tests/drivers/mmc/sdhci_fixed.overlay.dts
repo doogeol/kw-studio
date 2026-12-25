@@ -1,0 +1,4 @@
+/* On top of sdhci.overlay.dts: a chip whose bus clock always runs, so that nothing keeps the controller from the bus. */
+&emmc0 {
+	clocks = <&osc>, <&clk0 1>;
+};

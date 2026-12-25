@@ -59,7 +59,8 @@ include/kw/kw_export.h  모듈에 내보내는 함수의 줄(KW_EXPORT)과 묶�
 include/kw/arch/        CPU 특수 레지스터 (아키텍처, SoC, 보드 코드용)
 include/kw/heap_impl.h  프로그램 안의 malloc
 kernel/                 스케줄러, 스레드, 시간, 동기화 객체, IPI/코어 간 호출,
-                        데이터 패싱(kw_ipc.c), 힙(kw_heap.c, kw_sys_heap.c), 워크큐(kw_work.c)
+                        데이터 패싱(kw_ipc.c), 힙(kw_heap.c, kw_sys_heap.c), 워크큐(kw_work.c),
+                        프레임에 맞춘 실행(kw_trig.c)
 arch/arm/               Cortex-M 포트: 시작 코드, 벡터 표, 문맥 전환, 인터럽트 선, 폴트, 스택 가드, 캐시
 arch/sim/               PC 시뮬레이션: 커널 포트(pthread), 드라이버를 시험하는 가짜 레지스터 버스(kw_sim_bus.c)
 subsys/boot/            시작: ROM이나 로더가 남긴 정보 블록 읽기, 다음 시작에 할 요청 (kw/boot.h). 현장 업데이트: 이미지를 슬롯에 쓰고, 시험 시작하고, 확정한다 (kw/update.h, `KW_CFG_UPDATE`), 쉘 명령 `boot`와 `update` (`KW_CFG_UPDATE_SHELL`)
@@ -87,12 +88,13 @@ samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제
 samples/i2c_target/     I2C 타깃(슬레이브) 예제: 레지스터, 함수가 길이와 답을 정하는 커맨드, 스레드가 잇는 프레임
 samples/emmc_fs/        eMMC의 파티션에 파일 시스템을 올리는 예제: 켜진 횟수와 기록
 samples/two_users/      두 스레드가 플래시 칩 하나와 콘솔 하나를 함께 쓰는 예제: 드라이버가 지키는 것과 쓰는 쪽이 지킬 것
+samples/trig_vsync/     화면의 프레임에 맞춰 일하는 예제: 장면마다 목록, 붙여 둔 작업, 한 프레임에만 도는 작업
 samples/modhost/        모듈을 받는 펌웨어 예제
 samples/modules/        예제 모듈 (드라이버, 앱)
 tests/                  호스트 테스트(models/는 하드웨어 모델), 도구와 빌드 시스템 테스트, 시뮬레이터에서 도는 시험 펌웨어
 scripts/                앞단 명령(kw, doc/COMMANDS.md), 설정, 디바이스트리 생성기(kwdtgen.py), 크기, 명령어 검사, 부팅용 이미지 파일(kwimg.py), DMA-330 프로그램 해석(kwpl330.py), 보드 일괄 빌드, 모듈 변환 도구, Cortex-M3, M0 시뮬레이터(kwemu)
 cmake/                  빌드 논리 (툴체인, 컴포넌트와 이미지 함수, 설정 묶음)
-doc/                    BUILD.md(빌드 설명서), porting/(포팅 안내서와 계약), ops/(운영 안내서, 증상 표), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버를 쓰고 만드는 안내서), spi-flash.md(SPI와 SPI NOR 플래시), storage.md(저장 장치와 파티션), drivers/mmc.md(eMMC), serial.md(직렬 포트와 콘솔), boot.md(부팅, 펌웨어 업데이트, 공장에서 준비할 것), heap.md(힙과 `kw_malloc`), modules.md(모듈 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
+doc/                    BUILD.md(빌드 설명서), porting/(포팅 안내서와 계약), ops/(운영 안내서, 증상 표), devicetree.md(보드와 칩을 기술하는 법), applications.md(애플리케이션 작성 안내서), drivers.md(드라이버를 쓰고 만드는 안내서), spi-flash.md(SPI와 SPI NOR 플래시), storage.md(저장 장치와 파티션), drivers/mmc.md(eMMC), serial.md(직렬 포트와 콘솔), boot.md(부팅, 펌웨어 업데이트, 공장에서 준비할 것), trigger.md(프레임에 맞춰 일하기), heap.md(힙과 `kw_malloc`), modules.md(모듈 작성 안내서), OPTIONS.md(옵션 표)와 SIZES.md(크기 표)는 자동 생성
 CMakeLists.txt          빌드 진입점. 소스 목록은 각 디렉터리의 CMakeLists.txt에 있다
 CMakePresets.json       빌드 프리셋: host와 기준 보드마다 하나, 이름 뒤에 -make가 붙은 것은 Unix Makefiles용
 ```
@@ -213,6 +215,7 @@ int main(void) {
 | 힙 ([doc/heap.md](doc/heap.md)) | `kw_heap_init` `add` `alloc` `free` `realloc` `alloc_aligned` `info` | `init` `add` `info` 제외, `KW_NO_WAIT`일 때 가능 |
 | 남는 RAM 전체의 힙 (`KW_CFG_SYS_HEAP`) | `kw_malloc` `kw_free` `kw_calloc` `kw_realloc` `kw_malloc_aligned` | 가능 |
 | 워크큐 | `kw_work_submit` `cancel`, `kw_dwork_schedule`, `kw_workq_flush`, `kw_sys_workq` (`kw/kw_work.h`) | `submit` `schedule` 가능 |
+| 트리거 ([doc/trigger.md](doc/trigger.md), `KW_CFG_TRIG`) | `kw_trig_init` `fire` `set_swap` `post` `post_in` `attach` `cancel` `frame` `done` `wait` `job_wait`, `kw_trig_txn_*` (`kw/kw_trig.h`): vsync 같은 신호의 프레임 번호에 맞춰 함수, 깨우기, 워크를 실행 | `init` `destroy` `find` `wait` `job_wait` 제외 가능 |
 | 모듈 로더용 정리 | `kw_timer_purge_range` `kw_work_purge_range` `kw_thread_scan_range` (주소 범위 안의 타이머, 작업, 스레드를 없애고 남은 것을 센다. `KW_CFG_MODULES`) | 불가 |
 
 스레드 생성 시 `affinity`로 실행 가능한 코어를 비트마스크로 지정한다 (`KW_AFFINITY_ANY`, `KW_CORE(n)`).

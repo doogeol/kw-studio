@@ -744,8 +744,8 @@
 
 /* @kwopt KW_CFG_MMC_DMA bool
  * The DMA engine inside the eMMC host (IDMAC, ADMA2) for aligned buffers, on nodes with
- * kw,internal-dma. Cost when on: DW MSHC about 420 / 400 B of code (Cortex-M0 / M3) and 136 B of RAM,
- * DWC_mshc about 310 / 330 B and 40 B, more with a data cache. */
+ * kw,internal-dma. Cost when on: DW MSHC about 700 / 670 B of code (Cortex-M0 / M3) and 136 B of RAM,
+ * DWC_mshc about 550 / 520 B and 40 B, more with a data cache. */
 #ifndef KW_CFG_MMC_DMA
 #define KW_CFG_MMC_DMA 0
 #endif

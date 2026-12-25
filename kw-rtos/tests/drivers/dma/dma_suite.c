@@ -855,11 +855,10 @@ static void test_ring(void) { }
 #endif
 
 /* ---- C15: hardware that does not stop ---------------------------------------------------------------------------- */
-static void test_stuck(void)
+/* A receive that waits for data, on hardware that confirms no stop. */
+static struct suite_bus hang(void)
 {
-    uint32_t left = 0x5A5Au;
     struct suite_bus b;
-    uint64_t t0;
 
     fresh(0u, 0u);
     claim(DEV_CHAN, dma_bench_caps.dev_req);
@@ -867,13 +866,20 @@ static void test_stuck(void)
     CHECK(launch(DEV_CHAN, KW_DMA_DEV_TO_MEM, &b, 4u, 1u, 0u) == KW_OK);
     dmadev_requests(&dma_bench_dev, 0, 0);
     dma_bench_stuck(1);
-    t0 = kw_sim_time_us();
+    return b;
+}
+
+static void test_stuck(void)
+{
+    uint32_t left = 0x5A5Au;
+    struct suite_bus b = hang();
+    uint64_t t0 = kw_sim_time_us();
+
     CHECK(kw_dma_stop(DMA, DEV_CHAN, &left) == KW_ETIMEOUT && left == 0x5A5Au);
     CHECK(kw_sim_time_us() - t0 <= KW_CFG_DMA_TIMEOUT_US + dma_bench_caps.extra_us);
-    CHECK(kw_dma_release(DMA, DEV_CHAN) == KW_ETIMEOUT && DMA->state->refs == 1u);
     CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_DMA_BUSY && kw_dma_request(DMA, DEV_CHAN, 0u, done, &cb) == KW_EBUSY);
 #if KW_CFG_MODULES
-    /* the unload of a module sees it, too, and has to come again */
+    /* the unload of a module sees it, too, and has to come again: the channel stays this owner's */
     CHECK(kw_dma_purge((uintptr_t)&cb, (uintptr_t)&cb + sizeof cb) == 1u);
     CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_DMA_BUSY && DMA->state->refs == 1u);
 #endif
@@ -882,6 +888,71 @@ static void test_stuck(void)
     unmap_both(&b);
     works(DEV_CHAN, KW_DMA_DEV_TO_MEM);
     finish();
+}
+
+/* A channel that is released while it does not stop belongs to nobody, and its old owner never hears of it again. The next
+ * request takes it over as soon as the hardware has stopped. */
+static uint32_t second_calls;
+static void second(void *arg, int status) { second_calls += arg == &second_calls && status == KW_OK; }
+
+static void lose(void)
+{
+    static const struct kw_dma_xfer x = { .src = 0x80000000u, .dst = 0x81000000u, .len = 4u, .width = 4u };
+    uint32_t left = 0x5A5Au;
+    uint64_t t0;
+
+    CHECK(kw_dma_stop(DMA, DEV_CHAN, &left) == KW_ETIMEOUT && kw_dma_release(DMA, DEV_CHAN) == KW_ETIMEOUT);
+    unclaim(DEV_CHAN);
+    CHECK(kw_dma_stop(DMA, DEV_CHAN, &left) == KW_EINVAL && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_EINVAL);
+    CHECK(kw_dma_start(DMA, DEV_CHAN, &x) == KW_EINVAL && kw_dma_release(DMA, DEV_CHAN) == KW_EINVAL && left == 0x5A5Au);
+    CHECK(DMA->state->refs == 1u && DMA->drv->suspend(DMA) == KW_EBUSY && kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(DMA));
+    t0 = kw_sim_time_us();
+    CHECK(kw_dma_request(DMA, DEV_CHAN, 0u, second, &second_calls) == KW_EBUSY && DMA->state->refs == 1u);
+    CHECK(kw_sim_time_us() - t0 <= KW_CFG_DMA_TIMEOUT_US + dma_bench_caps.extra_us);
+}
+
+static void test_lost(void)
+{
+    const uint32_t len = 128u;
+    uint32_t data;
+    struct suite_bus b, c;
+
+    for (data = 0u; data < 2u; data++) {
+        b = hang();
+        lose();
+        if (data != 0u) {                       /* the peripheral asks again, against the rule: whatever the channel makes of it */
+            dmadev_requests(&dma_bench_dev, 1, 0);
+            dma_bench_run();
+        }
+        dma_bench_stuck(0);
+        dma_bench_run();
+        (void)kw_dma_poll(DMA);
+        dmadev_requests(&dma_bench_dev, 0, 0);
+        CHECK(cb.calls == 0u && DMA->state->refs == 1u);
+        second_calls = 0u;
+        CHECK(kw_dma_request(DMA, DEV_CHAN, dma_bench_caps.dev_req, second, &second_calls) == KW_OK && DMA->state->refs == 1u);
+        CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_OK);     /* and the new owner sees nothing of the last transfer */
+        unmap_both(&b);
+        c = map_both(len);
+        CHECK(launch(DEV_CHAN, KW_DMA_DEV_TO_MEM, &c, 4u, 1u, 0u) == KW_OK);
+        dma_bench_run();
+        unmap_both(&c);
+        CHECK(arrived(len, len + 64u) && second_calls == 1u && cb.calls == 0u);
+        CHECK(kw_dma_release(DMA, DEV_CHAN) == KW_OK && DMA->state->refs == 0u);
+        finish();
+    }
+#if KW_CFG_MODULES
+    /* the unload of the module that was its owner: the channel counts as long as the hardware has not stopped */
+    b = hang();
+    lose();
+    CHECK(kw_dma_purge((uintptr_t)&cb, (uintptr_t)&cb + sizeof cb) == 1u && DMA->state->refs == 1u);
+    CHECK(kw_dma_status(DMA, DEV_CHAN, NULL) == KW_EINVAL && kw_dma_request(DMA, DEV_CHAN, 0u, NULL, NULL) == KW_EBUSY);
+    dma_bench_stuck(0);
+    CHECK(kw_dma_purge((uintptr_t)&cb, (uintptr_t)&cb + sizeof cb) == 1u && DMA->state->refs == 0u);
+    CHECK(kw_dma_purge((uintptr_t)&cb, (uintptr_t)&cb + sizeof cb) == 0u && cb.calls == 0u);
+    unmap_both(&b);
+    finish();
+#endif
 }
 
 /* ---- C16, C17: another IP at the address; a derived chip with fewer channels ------------------------------------------ */
@@ -1016,14 +1087,18 @@ static void test_consumer_stuck(void)
     consumer_world(0u, 0u);
     dma_bench_stuck(1);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst, 64u, 5000u, &left) == KW_EIO && left == 256u);
-    CHECK(kw_sim_dma_live() >= own_maps + 1u && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_DMA_BUSY);
-    CHECK(dmadev_feed(&dma_bench_dev, src, 64u) == 64u);
+    /* the buffer is the caller's again, and the channel is nobody's */
+    CHECK(kw_sim_dma_live() == own_maps && kw_dma_status(DMA, DEV_CHAN, NULL) == KW_EINVAL && DMA->state->refs == 1u);
+    CHECK(dmadev_feed(&dma_bench_dev, src, 64u) == 64u);        /* the data comes too late: nobody asks for it */
     dma_bench_run();
     CHECK(dma_bench_refused() == 0u && dma_bench_written() == 0u && kw_sim_violations == 0u);
     CHECK(kw_test_read(&kw_dev_dmatest0, dst + 512, 64u, 5000u, &left) == KW_ENOTSUP && left == 256u);
+    kw_dev_dmatest0.drv->remove(&kw_dev_dmatest0);
     dma_bench_stuck(0);
-    CHECK(kw_dma_stop(DMA, DEV_CHAN, NULL) == KW_OK);
-    kw_dma_unmap(dst, KW_DMA_SIZE(256u), KW_DMA_FROM_DEVICE, consumer()->bus);
+    dma_bench_run();
+    CHECK(consumer()->callbacks == 0u);
+    CHECK(kw_dma_request(DMA, DEV_CHAN, 0u, NULL, NULL) == KW_OK && kw_dma_release(DMA, DEV_CHAN) == KW_OK);
+    CHECK(DMA->state->refs == 0u);
     finish();
 }
 
@@ -1130,6 +1205,7 @@ int main(void)
         { "receive", test_receive }, { "transmit", test_transmit }, { "tail", test_tail }, { "stop", test_stop },
         { "positions", test_positions }, { "bus error", test_bus_error }, { "polling", test_polling },
         { "faults", test_faults }, { "suspend", test_suspend }, { "latched", test_latched }, { "ring", test_ring }, { "stuck", test_stuck },
+        { "lost", test_lost },
         { "absent", test_absent }, { "fewer channels", test_fewer_channels }, { "consumer", test_consumer },
         { "consumer stuck", test_consumer_stuck }, { "burst", test_burst }, { "purge", test_purge },
         { "release", test_release }, { "extra", dma_bench_extra },

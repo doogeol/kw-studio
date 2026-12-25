@@ -20,6 +20,7 @@ struct pl330_data {
     uint8_t  ns;                            /* 1: the manager is non-secure, and so are the channels */
     uint8_t  by_sar;                        /* bit n: the residue of channel n follows SARn, else DARn */
     uint8_t  copy;                          /* bit n: channel n copies memory, no request paces it */
+    uint8_t  late;                          /* bit n: the DMAGO of the running transfer of channel n was not taken in time */
     /* One program per channel. The controller fetches it from here, as instructions, so this memory has to be one that it
      * can read. Mapped from the first probe that succeeds until the driver is removed. */
     uint8_t  prog[PL330_SLOTS][PL330_PROG_BYTES] __attribute__((aligned(KW_CFG_DMA_CACHE_LINE)));

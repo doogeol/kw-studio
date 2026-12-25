@@ -55,8 +55,8 @@ sdhci_test(drv_mmc_sdhci_smp_dma VARIANTS c02 c04 ${smp} ${dma})
 # the block; a failed probe that leaves the clocks on; Block Count Enable with ADMA2; a buffer that is unmapped while the
 # controller still masters the bus; a suspend that does not wait for the transfer.
 set(driver ${KW_ROOT}/drivers/mmc/dwcmshc.c)
-kw_dma_control(drv_mmc_sdhci_reset_control ${driver} "    if (req->err != 0u)\n        sdh_recover(b);"
-               "    if (0)\n        sdh_recover(b);" ${below} ${pio})
+kw_dma_control(drv_mmc_sdhci_reset_control ${driver} "    if (req->err != 0u)\n        (void)sdh_recover(b);"
+               "    if (0)\n        (void)sdh_recover(b);" ${below} ${pio})
 sdhci_alone(drv_mmc_sdhci_reset_control ${below})
 kw_dma_control(drv_mmc_sdhci_long_control ${driver} "w << 8 | below >> 24" "w | (below & 0u)" ${below} ${pio})
 sdhci_alone(drv_mmc_sdhci_long_control ${below})
@@ -67,14 +67,14 @@ sdhci_alone(drv_mmc_sdhci_busy_control ${line})
 kw_dma_control(drv_mmc_sdhci_late_control ${driver} "            d->blocks--;\n"
                "            d->blocks--;\n            kw_reg_write16(b + SDH_NIS, (uint16_t)(ns & SDH_NIS_ALL));\n" ${line} ${pio})
 sdhci_alone(drv_mmc_sdhci_late_control ${line})
-kw_dma_control(drv_mmc_sdhci_clocks_control ${driver} "        sdh_stop(dev);\n        sdh_dma_teardown(dev->data);\n    }"
+kw_dma_control(drv_mmc_sdhci_clocks_control ${driver} "        (void)sdh_stop(dev);\n        sdh_dma_teardown(dev->data);\n    }"
                "        sdh_dma_teardown(dev->data);\n    }" ${line} ${pio})
 sdhci_alone(drv_mmc_sdhci_clocks_control ${line})
 kw_dma_control(drv_mmc_sdhci_count_control ${driver} "(dma != 0u ? SDH_TM_DMA : req->blocks > 1u ? SDH_TM_BCE : 0u)"
                "(dma != 0u ? SDH_TM_DMA : 0u) | (req->blocks > 1u ? SDH_TM_BCE : 0u)" ${line} ${dma})
 sdhci_alone(drv_mmc_sdhci_count_control ${line})
-kw_dma_control(drv_mmc_sdhci_unmap_control ${driver} "    if (req->err != 0u)\n        sdh_recover(b);"
-               "    sdh_dma_end(dev, req);\n    if (req->err != 0u)\n        sdh_recover(b);" ${line} ${dma})
+kw_dma_control(drv_mmc_sdhci_unmap_control ${driver} "    if (req->err != 0u && sdh_recover(b) != KW_OK && d->dma != 0u)"
+               "    sdh_dma_end(dev, req);\n    if (req->err != 0u && sdh_recover(b) != KW_OK && d->dma != 0u)" ${line} ${dma})
 sdhci_alone(drv_mmc_sdhci_unmap_control ${line})
 kw_dma_control(drv_mmc_sdhci_smp_control ${driver}
                "    int r = kw_mmc_host_lock(dev);\n\n    if (r != KW_OK)\n        return r;\n    r = kw_emmc_detach"

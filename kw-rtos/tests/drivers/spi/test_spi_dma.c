@@ -78,6 +78,9 @@ static uint32_t talker_clock(struct spi_slave *s, uint32_t out, uint32_t driven)
 static const struct kw_spi_config fast = { 50000000u, KW_SPI_MODE_0, 8u, 0u, 0u }, slow = { 1000000u, KW_SPI_MODE_0, 8u, 0u, 0u },
                                   other = { 2000000u, KW_SPI_MODE_3, 8u, 1u, 0u };
 static uint32_t live0;                              /* mappings of the DMA controller for itself */
+#if DMA_ON
+static uint32_t refs0;                              /* channels that the controllers of spi.overlay.dts have claimed */
+#endif
 static uint32_t pause_seed;                         /* != 0: the CPU is held up between two accesses, by up to 40 us */
 
 static uint32_t is_on(void)
@@ -132,6 +135,7 @@ static void world(void)
     CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(SPI));
 #if DMA_ON
     CHECK(DM->min == 128u && DM->burst == spi_world_burst(SPI_WORLD_DEPTH));
+    refs0 = DMA->state->refs;
 #endif
     live0 = kw_sim_dma_live();
     starts = pause_seed = 0u;
@@ -240,6 +244,8 @@ static void both(enum form f, const struct kw_spi_config *cfg, uint32_t len, uin
         isr = kw_stub_isr_count();
         DM->min = i == 0u ? min : UINT32_MAX;
         r = call(f, cfg, len, offset);
+        if (i == 0u)
+            min = DM->min;                          /* a driver that has given DMA up has no channel to go back to */
         CHECK(r == KW_OK && starts == (i == 0u ? expected(f, len, offset) : 0u));
         CHECK((kw_stub_isr_count() != isr) == (starts != 0u));              /* the thread slept until the handler came */
         trace[i] = spi_hw0.trace;
@@ -354,14 +360,24 @@ static void test_slow(void)
 
 /* ---- faults ------------------------------------------------------------------------------------------------------- */
 #if DMA_ON
-/* After a failure: the chip select is released, the FIFOs are empty, the next transfers are right and use no DMA. */
-static void check_given_up(uint32_t live)
+#define CHANNELS (Q ? 1u : 2u)                      /* of spi0, from channel 0 on */
+static uint32_t state_of(uint32_t chan) { return ((const struct kw_dma_ctlr *)DMA->data)->ch[chan].state; }
+
+/* After a failure: the chip select is released, the FIFOs are empty, the channels are given back, nothing is mapped, the next
+ * transfers are right and use no DMA. lost: channels that did not confirm their stop. */
+static void check_given_up(uint32_t lost)
 {
-    uint32_t n = starts;
+    uint32_t n = starts, i, still = 0u;
+
+    for (i = 0; i < CHANNELS; i++) {
+        CHECK(state_of(i) == KW_DMA_CH_FREE || state_of(i) == KW_DMA_CH_LOST);
+        still += state_of(i) == KW_DMA_CH_LOST;
+    }
+    CHECK(still == lost && DM->dma == NULL && DMA->state->refs == refs0 - CHANNELS + lost);
 
     CHECK((spi_hw[0].val[0] & 0x10000u) == 0u && spi_hw[0].rx.n == 0u && spi_hw[0].tx.n == 0u && !spi_hw[0].busy);
     CHECK(spi_q[0].running == 0u && spi_q[0].n == 0u && spi_q[0].err == 0u && (!Q || (spi_q[0].val[0] & 0x20u) != 0u));
-    CHECK(DM->min == UINT32_MAX && BUS->lock.nest == 0u && kw_sim_dma_live() == live0 + live);
+    CHECK(DM->min == UINT32_MAX && BUS->lock.nest == 0u && kw_sim_dma_live() == live0);
     memset(in, 0xA5, 4200u);
     CHECK(call(READ, &fast, 1000u, 32u) == KW_OK && is_received(IN_READ, 32u, 1000u) && starts == n);
     CHECK(call(WRITE, &fast, 1000u, 0u) == KW_OK && memcmp(dev0.in + IN_WRITE, out, 1000u) == 0 && starts == n && kw_sim_violations == 0u);
@@ -388,18 +404,81 @@ static void test_bus_error(void)                    /* at every unit of both cha
         }
     }
     CHECK(wrong == 0u);
+    CHECK(kw_pm_suspend() == KW_OK);                /* no channel of the failed transfer keeps the DMA controller awake */
 }
 
-static void test_no_stop(void)                      /* a channel that does not confirm its stop */
+/* The data of the driver of spi0, for a driver that is gone: another one may bind to the device and use them. */
+#if SPI_WORLD_Q & 1
+#define DATA_BYTES sizeof(struct xqspi_data)
+#else
+#define DATA_BYTES sizeof(struct xspi_data)
+#endif
+static int data_is(uint8_t byte)
 {
-    uint32_t left;
+    const uint8_t *p = SPI->data;
+    uint32_t i;
 
+    for (i = 0; i < DATA_BYTES && p[i] == byte; i++)
+        ;
+    return i == DATA_BYTES;
+}
+
+/* A channel that does not confirm its stop. The buffer is the caller's all the same: the request lines are off for good. And
+ * nothing of the driver is left with the DMA controller. */
+static void test_no_stop(void)
+{
+    uint32_t i, k, untouched, lost;
+
+    for (k = 0; k < 256u; k += 32u) {
+        world();
+        spi_world_no_stop();
+        spi_hw0.stop_after[0] = k;                  /* the channels still run when the wait is over */
+        CHECK(call(READ, &fast, 256u, 0u) == KW_EIO && state_of(0) == KW_DMA_CH_LOST);
+        lost = 1u + (!Q && state_of(1) == KW_DMA_CH_LOST);      /* the transmit side may have ended by itself */
+        CHECK(kw_sim_dma_live() == live0);
+        memset(in, 0x5A, 300u);
+        spi_world_repair_at = 0u;                   /* the wire goes on: what comes now is nobody's */
+        for (i = 0; i < 50u; i++)
+            kw_sim_time_advance(20u);
+        for (i = untouched = 0; i < 300u; i++)
+            untouched += in[i] == 0x5Au;
+        CHECK(untouched == 300u && kw_sim_violations == 0u);
+        check_given_up(lost);
+        CHECK(kw_pm_suspend() == KW_EBUSY && kw_dev_is_ready(SPI));     /* the DMA controller has to stay awake */
+
+        /* The driver goes. Whatever the hardware does with the channels then, its data are not written. */
+        SPI->drv->remove(SPI);
+        memset(SPI->data, 0xA5, DATA_BYTES);
+        CHECK(DMA->state->refs == refs0 - CHANNELS + lost);
+        CHECK(DMA->drv->isr(DMA) >= 0 && data_is(0xA5));
+        spi_world_forget(0);
+        CHECK(SPI->drv->probe(SPI) == KW_EBUSY && is_on() == 0u && DMA->state->refs == refs0 - CHANNELS + lost);
+        memset(SPI->data, 0xA5, DATA_BYTES);
+        spi_world_stop_again();
+        for (i = 0; i < 10u; i++)
+            kw_sim_time_advance(20u);
+        (void)DMA->drv->isr(DMA);
+        CHECK(data_is(0xA5));
+        spi_world_forget(0);
+        CHECK(SPI->drv->probe(SPI) == KW_OK && DMA->state->refs == refs0 && DM->min == 128u);
+        spi_hw[0].overruns = 0u;                    /* of the transfer that nobody served */
+        both(READ, &fast, 256u, 0u);                /* by DMA again */
+        CLEAN();
+    }
+}
+
+/* The start of the second channel is refused, and the first one, which runs already, does not confirm its stop. */
+static void test_no_stop_at_start(void)
+{
+    if (Q)
+        return;
     world();
     spi_world_no_stop();
-    spi_hw0.stop_after[0] = 96u;                    /* the channels still run when the wait is over */
-    CHECK(call(READ, &fast, 256u, 0u) == KW_EIO && !idle());
-    check_given_up(!Q && kw_dma_status(DMA, 1u, &left) == KW_DMA_BUSY ? 2u : 1u);
-    CHECK(kw_sim_dma_live() > live0);
+    ((struct kw_dma_ctlr *)DMA->data)->ch[1].req = 200u;
+    memset(in, 0xA5, 300u);
+    CHECK(call(READ, &fast, 256u, 0u) == KW_OK && is_received(IN_READ, 0u, 256u));
+    CHECK(state_of(0) == KW_DMA_CH_LOST && state_of(1) == KW_DMA_CH_FREE);
+    check_given_up(1u);
 }
 
 /* A request line that does not rise, from the beginning (a wrong number in the devicetree) or from any unit on. */
@@ -700,6 +779,7 @@ int main(void)
 #if DMA_ON
     test_bus_error();
     test_no_stop();
+    test_no_stop_at_start();
     test_request_lines();
     if (!Q)
         test_overrun();                             /* the clock of an xqspi waits */

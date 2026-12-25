@@ -39,6 +39,7 @@ static int on_scene_change(kw_trig_t *vs)
     return r;
 }
 
+/* doc:begin exit */
 static int scene_init(void)
 {
     kw_trig_t *vs = kw_trig_find("vsync");
@@ -55,3 +56,4 @@ static void scene_exit(void)
 }
 
 KW_MODULE("scene", 1, scene_init, scene_exit);
+/* doc:end exit */

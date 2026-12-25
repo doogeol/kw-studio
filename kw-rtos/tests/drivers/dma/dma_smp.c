@@ -251,6 +251,66 @@ static void test_purge(void)
     printf("  %u of %u channels taken away\n", (unsigned)purged, CLAIMS);
 }
 
+/* ---- S4: a channel whose stop is not confirmed, given back at any place of the transfer ---- */
+#define LOSSES 3000u
+static uint32_t gone, taken_over;
+
+/* The channel moves nothing and does not go off; then it moves on, with a stop that waits for ever; then it stops. */
+enum { STILL, MOVES, STOPS };
+static void set_stuck(void *arg)
+{
+    const int how = *(const int *)arg;
+
+    pl080_model_set(&pl080_hw, PL080_KNOB_DISABLE_DELAY, how == STOPS ? 2u : ~0u);
+    pl080_model_set(&pl080_hw, PL080_KNOB_BUDGET, how == STILL ? 0u : ~0u);
+}
+
+static void loser(void *arg)
+{
+    static int still = STILL, moves = MOVES, stops = STOPS;
+    struct kw_dma_xfer x = { .len = 4u * UNITS, .width = 4u, .burst = 1u };
+    uint32_t round, before, wrong = 0u, seed = 5u;
+    int r;
+
+    (void)arg;
+    for (round = 0u; round < LOSSES; round++) {
+        wrong += kw_dma_request(DMA, MEM, 0u, copied, &calls) != KW_OK;
+        wrong += kw_dma_map(from, sizeof from, KW_DMA_TO_DEVICE, &x.src) != KW_OK;
+        wrong += kw_dma_map(to, sizeof to, KW_DMA_FROM_DEVICE, &x.dst) != KW_OK;
+        wrong += kw_dma_start(DMA, MEM, &x) != KW_OK;
+        random_delay(&seed);
+        kw_sim_bus_call(set_stuck, &still);
+        r = kw_dma_release(DMA, MEM);
+        before = value(&calls);                 /* from here on nobody calls, whatever the channel still does */
+        wrong += r != KW_OK && r != KW_ETIMEOUT;
+        kw_sim_bus_call(set_stuck, &moves);
+        random_delay(&seed);                    /* it may end now, with its interrupt */
+        if (r == KW_ETIMEOUT) {
+            gone++;
+            wrong += kw_dma_status(DMA, MEM, NULL) != KW_EINVAL || DMA->state->refs != own_refs + 1u;
+        }
+        kw_sim_bus_call(set_stuck, &stops);
+        if (r == KW_ETIMEOUT) {                 /* the copy ends or is off: only then its buffers are free */
+            wrong += kw_dma_request(DMA, MEM, 0u, NULL, NULL) != KW_OK || DMA->state->refs != own_refs + 1u;
+            wrong += kw_dma_release(DMA, MEM) != KW_OK;
+            taken_over++;
+        }
+        wrong += value(&calls) != before || DMA->state->refs != own_refs;
+        kw_dma_unmap(from, sizeof from, KW_DMA_TO_DEVICE, x.src);
+        kw_dma_unmap(to, sizeof to, KW_DMA_FROM_DEVICE, x.dst);
+    }
+    CHECK(wrong == 0u);
+    (void)kw_sem_give(&done);
+}
+
+static void test_lost(void)
+{
+    spawn("loser", loser, NULL, 12, LAST);
+    wait_done(1);
+    CHECK(gone > LOSSES / 100u && taken_over == gone && gone != LOSSES && value(&bad_calls) == 0u);
+    printf("  %u of %u channels lost and taken over\n", (unsigned)gone, LOSSES);
+}
+
 static void test_begin(void)
 {
     spawn("hardware", hardware, NULL, HW_PRIO, KW_CORE(KW_CFG_IRQ_CORE));
@@ -273,5 +333,6 @@ KW_TESTS_BEGIN
     KW_TEST(test_consumer)
     KW_TEST(test_two_channels)
     KW_TEST(test_purge)
+    KW_TEST(test_lost)
     KW_TEST(test_end)
 KW_TESTS_END

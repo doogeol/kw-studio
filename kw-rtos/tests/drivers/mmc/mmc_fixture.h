@@ -4,9 +4,9 @@
  * with nothing behind it, and the block device blk0. HOST has 8 data lines, 52 MHz, high speed and the pin RST_n.
  *
  * DEFINES MMC_WITH_FS=1 adds the suite of the file system, 2 runs it alone. MMC_BOARD_ONLY=1 runs only the short one that fits a
- * board whose HOST has less, MMC_SWEEP=1 only the one that lets the controller fail, MMC_RANGES=1 only those of the requests that
- * leave the device and of the guards, MMC_BOOT_WP=1 only that of the
- * protected boot areas.
+ * board whose HOST has less, MMC_SWEEP=1 only the one that lets the controller fail, 2 only the one in which its internal DMA does
+ * not confirm a stop, MMC_RANGES=1 only those of the requests that leave the device and of the guards, MMC_BOOT_WP=1 only that of
+ * the protected boot areas.
  * An area runs on the real kernel, or, with DEFINES MMC_STAND_IN=1, on the one-thread stand-in, where time is virtual: only
  * there a limit of 60 seconds can be waited for. */
 #ifndef MMC_FIXTURE_H
@@ -69,6 +69,12 @@ void mmc_hw_dead(int on);
 uint32_t mmc_hw_dma_blocks(void);
 /* Ends a transfer that the DMA of the controller has under way, without its driver. */
 void mmc_hw_stop_dma(void);
+/* 1: the controller has a data phase under way. Not from a callback of the bus. */
+int mmc_hw_in_data(void);
+/* 1: the bus clock of the controller can be switched off; 0: it always runs. */
+int mmc_hw_gated(void);
+/* The clocks of the chip as after a reset, for a test that starts the whole system anew; behind kw_sim_bus_reset(). */
+void mmc_hw_new_clocks(void);
 /* fn is called before every command of HOST, until mmc_hw_power_on(): other threads get their turn. A host that blocks in its
  * requests need not do anything. */
 void mmc_hw_between(void (*fn)(void));
@@ -142,6 +148,7 @@ void emmc_pm(void);
 void emmc_board(void);
 void emmc_fs(void);
 void mmc_sweep(void);
+void mmc_stuck(void);
 void emmc_ranges(void);
 void emmc_guard(void);
 void emmc_boot_wp(void);

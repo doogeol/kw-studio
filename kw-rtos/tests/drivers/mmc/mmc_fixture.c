@@ -340,7 +340,9 @@ void mmc_run(const struct kw_test *tests, unsigned n)
 }
 
 KW_TESTS_BEGIN
-#if MMC_SWEEP
+#if MMC_SWEEP == 2
+    KW_TEST(mmc_stuck)
+#elif MMC_SWEEP
     KW_TEST(mmc_sweep)
 #elif MMC_RANGES
     KW_TEST(emmc_ranges)

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 from tooltest import ROOT, SCRIPTS
@@ -42,6 +43,7 @@ MISSING = {
     'kw_fault_hook': 'extern void uart_putc(void *ctx, char c);',
 }
 INCLUDED = {'my_init': 'kw/kw_module.h', 'arena': 'kw/kw_module.h'}       # headers that the text around the example names
+ONLY_SHOWN = ('doc/trigger.md',)
 EXAMPLES = r'KW_CLASS_DIGEST|KW_DRIVERS_DIGEST_H|kw_digest_\w+|KW_DTCFG_\w+|KW_DT_\w+'         # KW_DT_: made by the generator
 
 
@@ -247,6 +249,28 @@ class Documents(unittest.TestCase):
         shown = re.search(r'`samples/native/hello.c`.*?```c\n(.*?)```', self.docs['doc/applications.md'], re.S)
         self.assertIsNotNone(shown)
         self.assertEqual(code(shown.group(1)), code(read(os.path.join(ROOT, 'samples/native/hello.c'))))
+
+    def test_shown_regions(self):
+        """`<!-- from FILE: REGION -->` in front of a block: it shows what stands in FILE, which a build compiles, between "doc:begin
+        REGION" and "doc:end REGION". A guide of ONLY_SHOWN has no other block of source. No REGION: the whole file."""
+        bad, count = [], 0
+        for name, text in self.docs.items():
+            for m in re.finditer(r'(?ms)^(?:<!-- from (\S+?)(?:: ([\w-]+))? -->\n)?```(\w*)\n(.*?)^```$', text):
+                place = f'{name}:{text.count(chr(10), 0, m.start()) + 1}'
+                if m[1] is None:
+                    if name in ONLY_SHOWN and m[3] in ('c', 'cmake', 'dts', 'text'):
+                        bad.append(f'{place}: a block of {m[3]} from nowhere')
+                    continue
+                count += 1
+                path = os.path.join(ROOT, m[1])
+                source = read(path) if os.path.exists(path) else ''
+                if m[2] is not None:
+                    region = re.findall(rf'(?ms)^[^\n]*doc:begin {re.escape(m[2])}\b[^\n]*\n(.*?)^[^\n]*doc:end {re.escape(m[2])}\b', source)
+                    source = textwrap.dedent(region[0]) if len(region) == 1 else ''
+                if source == '' or m[4] != source:
+                    bad.append(f'{place}: is not {m[1]} {m[2] or ""}')
+        self.assertGreater(count, 10)
+        self.check(bad)
 
     def test_no_number_of_checks(self):
         """Every new check makes such a number wrong."""

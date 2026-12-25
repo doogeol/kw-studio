@@ -246,7 +246,8 @@ static void test_outcomes(void)
 {
     static const struct { int stop; uint32_t left; } say[4] = { { KW_OK, 0u }, { KW_OK, 9u }, { KW_EIO, 0u }, { KW_ETIMEOUT, 0u } };
     struct kw_spi_dma_job j;
-    uint32_t rx, tx, late, sides, live;
+    uint32_t rx, tx, late, sides;
+    char calls[16];
     int want, got;
 
     for (sides = 1u; sides <= 3u; sides++) {
@@ -265,12 +266,20 @@ static void test_outcomes(void)
                     norder = 0;
                     got = kw_spi_dma_end(&s, &j, late ? KW_ETIMEOUT : KW_OK);
                     want = rx >= 2u || tx >= 2u ? KW_EIO : rx + tx == 0u ? KW_OK : late ? KW_ETIMEOUT : KW_EIO;
-                    live = (rx == 3u) + (tx == 3u);
-                    CHECK(got == want && is(sides == 3u ? "p3p2" : sides == KW_SPI_DMA_RX ? "p2" : "p3"));
+                    /* any error gives the channels back, behind the last stop */
+                    snprintf(calls, sizeof calls, "%s%s", sides == 3u ? "p3p2" : sides == KW_SPI_DMA_RX ? "p2" : "p3",
+                             want == KW_OK ? "" : "l2l3");
+                    CHECK(got == want && is(calls) && (s.dma == NULL) == (want != KW_OK));
                     CHECK(j.len == (want == KW_OK ? 300u - PIECE(300u) : 300u) && j.tx == (want == KW_OK ? a + PIECE(300u) : a) && j.rx == (want == KW_OK ? b + PIECE(300u) : b));
-                    CLEAN(live);                            /* what a channel may still use stays mapped */
+                    CLEAN(0u);                              /* also behind a stop that was not confirmed */
                     j = job(a, b, 300u, sides);             /* given up after any error */
                     CHECK((kw_spi_dma_begin(&s, &j) != 0u) == (want == KW_OK));
+                    norder = 0;
+                    order[0] = 0;
+                    if (want != KW_OK) {
+                        kw_spi_dma_exit(&s);                /* of the remove(): nothing is left to give back */
+                        CHECK(is(""));
+                    }
                 }
             }
         }
@@ -285,7 +294,7 @@ static void test_refused(void)
     world(8u);
     ch[RX].start = KW_EINVAL;                               /* the first start */
     j = job(a, b, 256u, BOTH);
-    CHECK(kw_spi_dma_begin(&s, &j) == 0u && is("s2") && s.min == UINT32_MAX && j.len == 256u);
+    CHECK(kw_spi_dma_begin(&s, &j) == 0u && is("s2l2l3") && s.min == UINT32_MAX && s.dma == NULL && j.len == 256u);
     CLEAN(0u);
     for (stop = 0; stop < 2u; stop++) {                     /* the second one; the first channel stops, or it does not */
         world(8u);
@@ -293,8 +302,8 @@ static void test_refused(void)
         ch[RX].left = 256u;
         ch[RX].stop = stop != 0u ? KW_ETIMEOUT : KW_OK;
         j = job(a, b, 256u, BOTH);
-        CHECK(kw_spi_dma_begin(&s, &j) == 0u && is("s2s3p2") && s.min == UINT32_MAX && kw_spi_dma_begin(&s, &j) == 0u && is(""));
-        CLEAN(stop);
+        CHECK(kw_spi_dma_begin(&s, &j) == 0u && is("s2s3p2l2l3") && s.min == UINT32_MAX && kw_spi_dma_begin(&s, &j) == 0u && is(""));
+        CLEAN(0u);
     }
     /* A buffer that cannot be mapped, the first or the second: DMA stays in use. */
     for (i = 0; i < 2u; i++) {

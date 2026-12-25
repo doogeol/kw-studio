@@ -84,11 +84,13 @@ static int dmatest_read(const struct kw_device *dev, void *buf, uint32_t units, 
         kw_drv_spin_unlock(&d->irq_lock, key);
         s = kw_dma_stop(cfg->dma, cfg->dma_dev_chan, left);         /* not under irq_lock; no callback after this */
         if (s == KW_ETIMEOUT) {
-            d->dma_dead = 1u;                   /* the controller may still write to buf: the mapping stays */
+            /* It did not confirm the stop. The request is off and stays so: buf goes back. The channel does, too, and no
+             * callback of it comes any more. */
+            d->dma_dead = 1u;
+            d->claimed &= (uint8_t)~DMATEST_DEV;
+            (void)kw_dma_release(cfg->dma, cfg->dma_dev_chan);
             r = KW_EIO;
-            goto unlock;
-        }
-        if (s != KW_OK)
+        } else if (s != KW_OK)
             r = s;                              /* the controller reported an error */
         else if (*left == 0u)
             r = KW_OK;                          /* complete, whatever the wait said */

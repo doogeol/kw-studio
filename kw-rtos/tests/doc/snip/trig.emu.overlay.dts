@@ -1,0 +1,15 @@
+/* Two spare lines of the chip that scripts/kwemu imitates. Software pends both; nothing answers at the address. */
+/ {
+	soc {
+		vsync: timer@40010000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40010000 0x1000>;
+			interrupts = <3 1>;
+		};
+
+		trig_soft: trig-soft {
+			compatible = "kw,trig-soft";
+			interrupts = <11 3>;
+		};
+	};
+};

@@ -2,7 +2,8 @@
  * length: each channel is a thread that runs a small program from memory, and this driver writes one program per transfer.
  *
  * What the code below relies on:
- * - A program is rewritten only while its thread is Stopped and no DMAGO is pending: pl330_start() makes sure of both.
+ * - A program is rewritten only while its thread is Stopped and no DMAGO is pending: pl330_start() makes sure of both. A DMAGO
+ *   that is pending keeps its channel busy, so neither suspend() nor remove() runs while one exists.
  * - Event n belongs to channel n, and its INTEN bit is set from the probe to the removal. So INTMIS shows a transfer that has
  *   ended whether or not the interrupt line is on, and INTCLR, which ignores an event without that bit, always works.
  * - Every program ends with DMAWMB, DMASEV n, DMAEND: a pending event says that all data are written. Nothing else does: SARn
@@ -71,7 +72,7 @@
 
 /* Time a thread gets to execute its DMAEND after the event, before it is killed instead. */
 #define PL330_END_US        8u
-/* Time-out of one poll. A start has at most eight polls and PL330_END_US, a stop three, so that no call waits longer than
+/* Time-out of one poll. A start has at most eight polls and PL330_END_US, a stop four, so that no call waits longer than
  * KW_CFG_DMA_TIMEOUT_US in total. */
 #define PL330_POLL_US       (KW_CFG_DMA_TIMEOUT_US / 10u)
 
@@ -277,9 +278,10 @@ static int pl330_kill(const struct kw_device *dev, uint32_t chan, uint32_t *ev)
     return KW_OK;
 }
 
-/* DMAGO: starts channel thread chan at its program. KW_OK, KW_ETIMEOUT or KW_EIO. After an error the thread does not run the
- * program and never will; if that is not certain, because the thread runs and does not stop, the transfer counts as started:
- * its buffers belong to the controller until a stop is confirmed. */
+/* DMAGO: starts channel thread chan at its program. The last DMAGO of the channel was taken, and its bit in `late` is 0. KW_OK,
+ * KW_ETIMEOUT (nothing was written) or KW_EIO. After an error the thread does not run the program and never will; if that is not
+ * certain, because the DMAGO was not taken in time, or the thread runs and does not stop, the transfer counts as started: its
+ * buffers belong to the controller until a stop is confirmed. */
 static int pl330_go(const struct kw_device *dev, uint32_t chan)
 {
     const struct pl330_cfg *cfg = dev->cfg;
@@ -292,19 +294,19 @@ static int pl330_go(const struct kw_device *dev, uint32_t chan)
     if (r == KW_ETIMEOUT)
         return r;
     if (r == KW_EBUSY) {
-        /* The DMAGO is pending and may be taken at any time. Let it find a program that ends at once: the next
-         * pl330_build() writes this byte again. */
+        /* The DMAGO is pending and may be taken at any time. The transfer counts as started: channel, program and the
+         * buffers of the consumer stay with the controller until a stop finds the debug interface free. It shall find a
+         * program that ends at once; a thread that started before this byte changed runs the transfer to its end. */
         kw_dma_sync_for_cpu(pbus, PL330_PROG_BYTES, KW_DMA_TO_DEVICE);
         d->prog[chan][0] = 0x00u;                               /* DMAEND */
         kw_dma_sync_for_device(pbus, PL330_PROG_BYTES, KW_DMA_TO_DEVICE);
-        r = KW_ETIMEOUT;
-    } else {
-        if ((kw_reg_read32(base + PL330_FSRD) & 1u) == 0u)
-            return KW_OK;
-        (void)pl330_exec(base, PL330_DBG_KILL_MANAGER, 0u);     /* the manager refused the DMAGO */
-        r = KW_EIO;
+        d->late |= (uint8_t)KW_BIT(chan);
+        return KW_OK;
     }
-    return pl330_kill(dev, chan, NULL) == KW_OK ? r : KW_OK;    /* it may have been taken meanwhile */
+    if ((kw_reg_read32(base + PL330_FSRD) & 1u) == 0u)
+        return KW_OK;
+    (void)pl330_exec(base, PL330_DBG_KILL_MANAGER, 0u);         /* the manager refused the DMAGO */
+    return pl330_kill(dev, chan, NULL) == KW_OK ? KW_EIO : KW_OK;
 }
 
 /* Stopped is the only state in which the program may be rewritten and DMAGO is not ignored. After its event a thread still
@@ -371,7 +373,8 @@ static uint32_t pl330_rest(const struct kw_device *dev, uint32_t chan, uint32_t 
 static uint32_t pl330_state(uintptr_t base, uint32_t chan) { return kw_reg_read32(base + PL330_CSR(chan)) & PL330_CSR_STATE; }
 
 /* Until the thread has executed its four moves, SARn and DARn hold the addresses of the transfer BEFORE this one (the end of
- * the same buffer, if it is used again): then the whole length is left. */
+ * the same buffer, if it is used again): then the whole length is left. So it is behind a late DMAGO: the thread may not have
+ * started, and its counter is that of the transfer before, too. */
 static uint32_t pl330_left(const struct kw_device *dev, uint32_t chan)
 {
     const struct pl330_cfg *cfg = dev->cfg;
@@ -380,7 +383,8 @@ static uint32_t pl330_left(const struct kw_device *dev, uint32_t chan)
 
     if ((kw_reg_read32(base + PL330_INTMIS) & KW_BIT(chan)) != 0u)
         return 0u;                              /* complete, and the handler has not run yet */
-    if (pl330_pc(dev, chan) < PL330_PROG_BODY)  /* the counter first, the address afterwards, the state last */
+    if ((((const struct pl330_data *)dev->data)->late & KW_BIT(chan)) != 0u ||
+        pl330_pc(dev, chan) < PL330_PROG_BODY)  /* the counter first, the address afterwards, the state last */
         return pl330_len(dev->data, chan);
     addr = kw_reg_read32(pl330_areg(dev, chan));
     return pl330_rest(dev, chan, addr, pl330_state(base, chan) == PL330_ST_WAIT_PERIPH);
@@ -425,6 +429,8 @@ int pl330_hw_init(const struct kw_device *dev)
     d->ctlr.burst_bytes = (uint16_t)((share > 1u ? share - 1u : 1u) << (crd & 7u));
 
     r = KW_EIO;
+    if (pl330_debug_idle(base) != KW_OK)        /* an instruction that somebody left pending would start a thread later */
+        goto fail;
     if ((kw_reg_read32(base + PL330_FSRD) & 1u) != 0u && pl330_exec(base, PL330_DBG_KILL_MANAGER, 0u) != KW_OK)
         goto fail;
     for (c = 0u; c < nch; c++)                  /* whatever was left running or faulted */
@@ -459,9 +465,8 @@ static int pl330_start(const struct kw_device *dev, uint32_t chan, const struct 
     if ((x->dir != KW_DMA_MEM_TO_MEM && d->ctlr.ch[chan].req >= d->nperiph) ||
         wl > (kw_reg_read32(cfg->res.base + PL330_CRD) & 7u))           /* log2 of the bus bytes */
         return KW_EINVAL;
-    /* A DMAGO that an earlier start gave up on may still be pending. It must be gone before the program is written, or it
-     * would run the new transfer behind the back of a start that reports an error. Then the thread: the DMAGO may just
-     * have started it. */
+    /* The debug interface may be busy with an instruction for another channel. This one has no DMAGO pending, else it would be
+     * busy. The thread: it may still have its DMAEND to execute. */
     r = pl330_debug_idle(cfg->res.base);
     if (pl330_settle(dev, chan) != KW_OK)
         return KW_EBUSY;
@@ -486,21 +491,27 @@ static int pl330_start(const struct kw_device *dev, uint32_t chan, const struct 
 static int pl330_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
     const struct pl330_cfg *cfg = dev->cfg;
-    const struct pl330_data *d = dev->data;
+    struct pl330_data *d = dev->data;
     uintptr_t base = cfg->res.base, areg = pl330_areg(dev, chan);
     /* Before the kill: afterwards the thread is Stopped and its program counter means nothing. In this order: an address that is
      * read behind the four moves is one of this transfer, and a thread that waits after that has written all in front of it. */
     uint32_t pc = pl330_pc(dev, chan);
     uint32_t a0 = kw_reg_read32(areg);
     uint32_t st = pl330_state(base, chan);
-    uint32_t a1, ev, n;
+    uint32_t late = d->late & KW_BIT(chan), a1, ev, n;
     int r;
 
+    if (late != 0u && pl330_debug_idle(base) != KW_OK)
+        return KW_ETIMEOUT;                     /* nothing is confirmed while the debug interface holds the DMAGO */
     r = pl330_kill(dev, chan, &ev);
     if (r != KW_OK)
         return r;
-    if (st >= PL330_ST_FAULTING)
-        return KW_EIO;                          /* the transfer had ended with a fault */
+    /* The transfer had ended with a fault. Or its DMAGO was late: the thread found DMAEND, or ran a part of the program, and how
+     * much it moved is unknown. */
+    if (late != 0u || st >= PL330_ST_FAULTING) {
+        d->late &= (uint8_t)~KW_BIT(chan);
+        return KW_EIO;
+    }
     a1 = kw_reg_read32(areg);
     if (ev != 0u) {
         n = 0u;                                 /* the program had passed DMAWMB and DMASEV: all is written */
@@ -538,6 +549,7 @@ static int pl330_isr(const struct kw_device *dev)
     flt = kw_reg_read32(base + PL330_FSRC);
     if (ev != 0u)
         kw_reg_write32(base + PL330_INTCLR, ev);            /* exactly what was read */
+    d->late &= (uint8_t)~(ev | flt);                        /* these threads did start, and in time */
     for (c = 0u; c < d->ctlr.nchan; c++) {
         if (((ev | flt) & KW_BIT(c)) == 0u)
             continue;
@@ -562,7 +574,8 @@ static int pl330_isr(const struct kw_device *dev)
         }
         kw_dma_complete(&d->ctlr, c, KW_OK);
 #if KW_CFG_DMA_CYCLIC
-        /* A ring: the same program again (a callback calls no kw_dma_*(), so the slot is still busy). */
+        /* A ring: the same program again (a callback calls no kw_dma_*(), so the slot is still busy). A DMAGO that is late
+         * leaves it busy and silent: the stop of the consumer answers KW_EIO. */
         if ((d->ctlr.ch[c].flags & KW_DMA_F_CYCLIC) != 0u &&
             (pl330_settle(dev, c) != KW_OK || pl330_go(dev, c) != KW_OK)) {
             d->ctlr.ch[c].flags = 0u;
@@ -596,16 +609,19 @@ static void pl330_remove(const struct kw_device *dev)
     struct pl330_data *d = dev->data;
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
     uint32_t c, on = d->ctlr.marks & KW_DMA_M_ON;
+    int drained = 1;                            /* also with the clock off: no slot was busy then, so no DMAGO is pending */
 
     if (on != 0u) {
+        drained = pl330_debug_idle(cfg->res.base) == KW_OK;
         for (c = 0u; c < d->ctlr.nchan; c++)
-            (void)pl330_kill(dev, c, NULL);
+            if (pl330_kill(dev, c, NULL) != KW_OK)
+                drained = 0;
         kw_reg_write32(cfg->res.base + PL330_INTEN, 0u);
     }
     d->ctlr.nchan = 0u;
     d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
-    if (d->prog_bus != 0u) {
+    if (drained != 0 && d->prog_bus != 0u) {    /* a controller that broke after its last release may still fetch */
         kw_dma_unmap(d->prog, sizeof d->prog, KW_DMA_TO_DEVICE, d->prog_bus);
         d->prog_bus = 0u;
     }

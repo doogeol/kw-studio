@@ -99,12 +99,14 @@ static uint32_t wire_of(uint32_t chan, uint32_t req, int transmit)
 #if SPI_WORLD_DMA == 250
 static uint64_t progress(const dma_model *m) { return dma250_model_progress(m); }
 void spi_world_no_stop(void) { dma250_model_stop_delay(&dma_hw, ~0u); }
+void spi_world_stop_again(void) { dma250_model_stop_delay(&dma_hw, 1u); }
 static int is_start(uint32_t off, uint32_t v) { return off >= 0x1000u && off < 0x1800u && (off & 0xFFu) == 0u && (v & 1u) != 0u; }
 static int is_program(uint32_t addr) { (void)addr; return 0; }
 uint32_t spi_world_burst(uint32_t depth) { return (((const struct dma250_cfg *)kw_dev_dma0.cfg)->flags & DMA250_F_TRIG_BLOCKS) != 0u ? depth / 2u : 1u; }
 #elif SPI_WORLD_DMA == 330
 static uint64_t progress(const dma_model *m) { return m->progress; }
 void spi_world_no_stop(void) { pl330_stuck(&dma_hw, 1); }
+void spi_world_stop_again(void) { pl330_stuck(&dma_hw, 0); }
 static int is_start(uint32_t off, uint32_t v) { return off == 0xD04u && v == 0u && (dma_hw.dbg0 >> 16 & 0xFDu) == 0xA0u; }    /* DMAGO */
 static int is_program(uint32_t addr)                /* a channel fetches its program with the same call as its data */
 {
@@ -116,6 +118,7 @@ uint32_t spi_world_burst(uint32_t depth) { return depth / 2u; }
 #else
 static uint64_t progress(const dma_model *m) { return pl080_model_get(m, PL080_COUNT_PROGRESS); }
 void spi_world_no_stop(void) { pl080_model_set(&dma_hw, PL080_KNOB_DISABLE_DELAY, ~0u); }
+void spi_world_stop_again(void) { pl080_model_set(&dma_hw, PL080_KNOB_DISABLE_DELAY, 0u); }
 static int is_start(uint32_t off, uint32_t v) { return off >= 0x100u && off < 0x200u && (off & 0x1Fu) == 0x10u && (v & 1u) != 0u; }
 static int is_program(uint32_t addr) { (void)addr; return 0; }
 uint32_t spi_world_burst(uint32_t depth) { return depth >= 8u ? depth / 2u : 1u; }        /* it has no burst of 2 */

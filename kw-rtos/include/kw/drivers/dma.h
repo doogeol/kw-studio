@@ -12,7 +12,9 @@
  *     ... done(arg, status) is called by the controller's interrupt handler: it wakes the thread ...
  *     <switch the DMA request of the peripheral off>
  *     r = kw_dma_stop(cfg->dma, cfg->dma_chan, &left);     how it ended (and its end, if it still ran)
- *     kw_dma_unmap(buf, len, KW_DMA_FROM_DEVICE, bus);      unless r is KW_ETIMEOUT
+ *     kw_dma_unmap(buf, len, KW_DMA_FROM_DEVICE, bus);
+ *     if (r == KW_ETIMEOUT)                                 the hardware did not confirm the stop: no DMA any more,
+ *         kw_dma_release(cfg->dma, cfg->dma_chan);          the request stays off, the channel goes back
  *
  * Controller, channel and request line are devicetree data of the consumer's node:
  *
@@ -20,7 +22,8 @@
  *
  * Addresses are 32-bit BUS addresses. A buffer is mapped by its owner before the start and
  * unmapped after the transfer has ended: when kw_dma_start() has returned an error, or
- * kw_dma_stop() anything but KW_ETIMEOUT. The data register of a peripheral is named by its
+ * kw_dma_stop() anything but KW_ETIMEOUT. Behind KW_ETIMEOUT only the buffer of a peripheral
+ * transfer goes back, under the condition given at kw_dma_stop(). The data register of a peripheral is named by its
  * register address and is never mapped.
  *
  * Locking. Every controller has one spinlock. Each function below takes it, and the completion
@@ -106,8 +109,10 @@ struct kw_dma_xfer {            /* 16 bytes, no padding */
  *         Runs in interrupt context, or inside kw_dma_poll() / kw_dma_wait(), with the controller's
  *         lock held (rules 1 to 3 at the top). NULL: no callback, ask kw_dma_status().
  *   arg   handed to done().
- * Returns KW_OK; KW_EINVAL (no such channel, req above 255); KW_EBUSY (the channel is claimed);
- * KW_ENODEV (the controller is not ready). While a channel is claimed the controller cannot be removed.
+ * Returns KW_OK; KW_EINVAL (no such channel, req above 255); KW_EBUSY (the channel is claimed, or it is
+ * lost, see kw_dma_release(), and its hardware still does not stop: found out by a busy-wait of at most
+ * KW_CFG_DMA_TIMEOUT_US, lock held); KW_ENODEV (the controller is not ready). A lost channel that has
+ * stopped is taken over. While a channel is claimed the controller cannot be removed.
  * Context: thread or boot.
  */
 int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
@@ -116,7 +121,11 @@ int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
 /*
  * Give a claimed channel back. A running transfer is stopped first, as by kw_dma_stop(), and no other
  * thread can start one in between.
- * Returns KW_OK; KW_EINVAL (not claimed); KW_ETIMEOUT (the hardware did not stop: still claimed).
+ * The channel has left the caller when the call returns, whatever the result: no callback of it runs or
+ * will be called, and the caller makes no further call for it.
+ * Returns KW_OK; KW_EINVAL (not claimed); KW_ETIMEOUT: the hardware did not confirm the stop. The class
+ * keeps the channel as lost: nobody can start it, its controller can be neither suspended nor removed until
+ * a kw_dma_request() for it finds it stopped, and the buffers of the transfer follow the rule at kw_dma_stop().
  * Context: thread or boot.
  */
 int kw_dma_release(const struct kw_device *dev, uint32_t chan);
@@ -157,10 +166,13 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
  *   KW_ENOMEM   the transfer is longer than the controller can describe now: PL080 without enough free
  *               list items (KW_CFG_PL080_LLI), DMA-330 above 65,791 bursts;
  *   KW_ENODEV   the controller is suspended or has failed;
- *   KW_ETIMEOUT, KW_EIO  the controller did not accept the start (DMA-330: debug interface busy,
- *               manager fault).
+ *   KW_ETIMEOUT, KW_EIO  the controller did not accept the start (DMA-330: the debug interface was busy
+ *               and nothing was written; manager fault).
  * After any error the transfer has not started, will not start later, and done() will not be called
- * (KW_EBUSY: what the channel was doing before goes on). Never blocks;
+ * (KW_EBUSY: what the channel was doing before goes on).
+ * DMA-330: a start whose DMAGO was written and not taken in time returns KW_OK. The transfer moves no
+ * data or all of it; kw_dma_stop() answers KW_ETIMEOUT until the controller has taken the instruction,
+ * then KW_EIO. Never blocks;
  * busy-waits (at most KW_CFG_DMA_TIMEOUT_US in total, lock held) only when the hardware does not
  * answer at once.
  * Context: thread, boot, or an interrupt handler, but never from done() of the same controller.
@@ -197,8 +209,11 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
  *   KW_EIO      the channel is idle and the transfer ended with an error: reported by done(KW_EIO)
  *               before this call, or found pending in the hardware by this call (then done() is not
  *               called). How much was moved is unknown;
- *   KW_ETIMEOUT the hardware did not confirm the abort: the channel stays busy and the controller may
- *               still use the buffers. Keep them mapped; call again, or treat the controller as failed;
+ *   KW_ETIMEOUT the hardware did not confirm the abort: the channel stays busy. The buffer of a peripheral
+ *               transfer whose request the consumer switched off at the peripheral before this call, and
+ *               keeps off, is the consumer's again: the controller has had the time of this call to write
+ *               what it had loaded and gets nothing more. Every other buffer may still be read and
+ *               written: keep it mapped. Call again, or release the channel;
  *   KW_EINVAL   not claimed.
  * Context: as kw_dma_start().
  */
@@ -242,6 +257,9 @@ int kw_dma_wait(const struct kw_device *dev, uint32_t chan, uint32_t timeout_us)
 #define KW_DMA_CH_FREE  0u      /* not claimed */
 #define KW_DMA_CH_IDLE  1u      /* claimed, no transfer */
 #define KW_DMA_CH_BUSY  2u      /* a transfer runs (a ring stays here until it is stopped) */
+#define KW_DMA_CH_LOST  3u      /* released while the hardware did not confirm the stop: it belongs to nobody, counts as
+                                 * busy, and no callback is called for it */
+_Static_assert(KW_DMA_CH_IDLE == 1u && KW_DMA_CH_BUSY == 2u && KW_DMA_CH_LOST == 3u, "dma_core.c compares these");
 
 /* One channel slot. Written under the controller's lock only. */
 struct kw_dma_chan {            /* 12 bytes on a 32-bit CPU */
@@ -272,7 +290,7 @@ struct kw_dma_ctlr {            /* 12 + 12 x KW_CFG_DMA_CHANNELS bytes */
 
 /*
  * Operations of a controller driver. All three are mandatory. The class core calls them with the
- * controller's lock held, the channel claimed and (start) idle, (stop, left) busy. They never block,
+ * controller's lock held, the channel claimed and (start) idle, (stop, left) busy; stop also when it is lost. They never block,
  * busy-wait at most KW_CFG_DMA_TIMEOUT_US per call in total, and call no callback.
  */
 struct kw_dma_ops {
@@ -312,7 +330,7 @@ static inline int kw_dma_handled(struct kw_dma_ctlr *c, int n)
     return n;
 }
 
-/* 1 if a channel of the controller is busy, else 0 (for suspend). Lock held. */
+/* 1 if a channel of the controller is busy or lost, else 0 (for suspend). Lock held. */
 int kw_dma_busy(const struct kw_dma_ctlr *c);
 
 /* The four ID bytes of an Arm PrimeCell at addr, addr + 4, + 8, + 12 (PeriphID0..3 at 0xFE0),

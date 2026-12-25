@@ -68,6 +68,8 @@ extern uint32_t spi_world_count[SPI_DMA_ACCESSES];
 extern uint32_t spi_world_starts;
 /* From now on the DMA controller confirms no stop of a channel. */
 void spi_world_no_stop(void);
+/* It does again, also a stop that has been asked for before. */
+void spi_world_stop_again(void);
 /* From this time on (microseconds of the bus) the request lines of spi0 have no fault (stop_after, hold). ~0: never. */
 extern uint64_t spi_world_repair_at;
 /* The largest burst that the drivers may use with a threshold of `depth` / 2. */
