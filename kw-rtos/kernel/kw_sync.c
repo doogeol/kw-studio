@@ -643,8 +643,20 @@ int kw_evt_wait(kw_evt_t *e, uint32_t bits, uint8_t opt, uint32_t timeout,
 }
 
 /* ---- message queue ----------------------------------------------------- */
-void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap)
+/* Without a division, which is a function of 270 bytes on a Cortex-M0. Of two factors below 2^32 whose product is, too, one is
+ * below 2^16; with it the other one, rounded up to 2^16, must not exceed 2^32. So the last 64 Ki items short of 4 GiB are
+ * refused as well. */
+int kw_area_ok(const void *mem, uint32_t size, uint32_t n)
 {
+    uint32_t a = size < n ? size : n, b = size < n ? n : size;
+
+    return mem && a <= 0xFFFFu && a * ((b >> 16) + 1u) <= 0x10000u && a * b <= UINTPTR_MAX - (uintptr_t)mem;
+}
+
+int kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap)
+{
+    if (!item_size || !kw_area_ok(buf, item_size, cap))
+        cap = 0;                        /* always full, always empty: buf is never touched */
     kw_list_init(&q->rq);
     kw_list_init(&q->sq);
     kw_list_init(&q->pollq);
@@ -657,6 +669,7 @@ void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap)
 #if KW_CFG_MEM_STATS
     q->most = 0;
 #endif
+    return cap ? KW_OK : KW_EINVAL;
 }
 
 static void msgq_put(kw_msgq_t *q, const void *item)
@@ -802,10 +815,10 @@ int kw_pool_init(kw_pool_t *p, void *mem, uint32_t blk_size, uint32_t nblk)
     uint32_t i;
     uint8_t *b = (uint8_t *)mem;
 
-    if (!p || !mem || blk_size < sizeof(void *) ||
+    if (!p || blk_size < sizeof(void *) ||
         (blk_size & (sizeof(void *) - 1)) ||
         ((uintptr_t)mem & (sizeof(void *) - 1)) ||
-        nblk > UINT32_MAX / blk_size || nblk * blk_size > UINTPTR_MAX - (uintptr_t)mem)
+        !kw_area_ok(mem, blk_size, nblk))
         return KW_EINVAL;
     p->lock.locked = 0;
     p->free = NULL;

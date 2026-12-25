@@ -1,0 +1,8 @@
+devices that failed:    0
+status lamp, level 10:  0
+status lamp, level 100: -3
+front lamp, level 100:  0
+read it back:           -15
+lamp2, not fitted:      -14
+while suspended:        -14
+after the resume:       0

@@ -1,0 +1,13 @@
+{
+  "doc": "EXAMPLE of doc/drivers/model.md: an invented lamp with one level register",
+  "compatible": ["doc,lamp", "doc,lamp-bright"],
+  "driver": "doclamp",
+  "class": "test",
+  "sources": ["../tests/drivers/doc/doclamp.c"],
+  "header": "../tests/drivers/doc/doclamp.h",
+  "data": "struct doclamp_data",
+  "fields": [
+    {"name": "res", "type": "res", "optional": true},
+    {"name": "max_level", "type": "u8", "by-compatible": {"doc,lamp": 15, "doc,lamp-bright": 255}}
+  ]
+}

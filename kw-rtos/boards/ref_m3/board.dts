@@ -97,7 +97,7 @@
 	kw,always-on;			/* keeps running in kw_pm_suspend(), and so does its clock */
 };
 
-/* Driven by a loadable driver module, not by a built-in driver. */
+/* The driver is built in, unless an image makes it a loadable module: DT_MODULES xspmi. */
 &spmi0 {
 	status = "okay";
 };

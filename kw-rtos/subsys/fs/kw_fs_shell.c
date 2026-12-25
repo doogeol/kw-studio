@@ -103,7 +103,7 @@ static int cmd_mkdir(kw_shell_t *sh, int argc, char **argv)
 
 static int cmd_df(kw_shell_t *sh, int argc, char **argv)
 {
-    uint32_t used = 0, total = 0, bs;
+    uint32_t used = 0, total = 0, bs, shift;
     int r = kw_fs_usage(sh_fs, &used, &total);
 
     (void)argc;
@@ -111,8 +111,9 @@ static int cmd_df(kw_shell_t *sh, int argc, char **argv)
     if (r)
         return fail(sh, r);
     bs = sh_fs->dev->block_size;
-    kw_shell_printf(sh, "%u of %u bytes used (%u of %u blocks of %u)\n",
-                    used * bs, total * bs, used, total, bs);
+    shift = total > UINT32_MAX / bs ? 10 : 0;       /* from 4 GiB on in KiB: the numbers have 32 bits */
+    kw_shell_printf(sh, "%u of %u %s used (%u of %u blocks of %u)\n", (uint32_t)((uint64_t)used * bs >> shift),
+                    (uint32_t)((uint64_t)total * bs >> shift), shift ? "KiB" : "bytes", used, total, bs);
     return KW_OK;
 }
 

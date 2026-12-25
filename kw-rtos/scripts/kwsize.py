@@ -7,8 +7,8 @@
   kwsize.py limits  NAME FILE...                    (the merged limits of an image; status 2 if no line matches)
   kwsize.py unused  --names NAME[,NAME]... FILE...  (status 1 if a line names an image or module that is not among NAME)
   kwsize.py suggest SIZE.json...                    (budget lines: measured + 3 %, rounded up to 64)
-  kwsize.py report  [--md] [--skip PREFIX] [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py;
-                    without the images whose name begins with PREFIX, which a note counts)
+  kwsize.py report  [--md] [--skip PREFIX]... [-o FILE] FILE.json...   (size.json files, or summary.json of kwbuild.py;
+                    without the images and modules whose name begins with PREFIX, which a note counts)
   kwsize.py compare TABLE.md FILE.json...           (doc/SIZES.md against such files: status 1 if an image or module of a
                     board is only in one of them, or a size differs by more than 5 % and 64 bytes; a small difference is left
                     to the next target doc-sizes, and to another version of the compiler)
@@ -366,7 +366,7 @@ def cmd_compare(a):
     for note in notes:
         print(note)
     measured = {(r['board'], r.get('image') or r['module']): r['sizes'] for r in rows
-                if not (r.get('image') or '').startswith(tuple(skipped) or '\0')}
+                if not (r.get('image') or r['module']).startswith(tuple(skipped) or '\0')}
     boards, bad = {board for board, _ in measured}, 0           # a board that was not built says nothing about the table
     for key in sorted(measured.keys() | {k for k in documented if k[0] in boards}):
         old, new = documented.get(key), measured.get(key)
@@ -386,10 +386,10 @@ def cmd_compare(a):
 
 def cmd_report(a):
     rows, notes = size_rows(a.files)
-    if a.skip:
-        kept = [r for r in rows if not (r.get('image') or '').startswith(a.skip)]
+    for skip in a.skip:
+        kept = [r for r in rows if not (r.get('image') or r['module']).startswith(skip)]
         if len(kept) < len(rows):
-            notes.append(f'{len(rows) - len(kept)} images {a.skip}* are not listed: programs of the tests')
+            notes.append(f'{len(rows) - len(kept)} images {skip}* are not listed: programs of the tests')
         rows = kept
     rows.sort(key=lambda r: (r['board'], 'module' in r, r.get('image') or r['module']))
     temporary = {r['board'] for r in rows if r.get('placeholder')}
@@ -594,7 +594,7 @@ def main():
     s.add_argument('files', nargs='+')
     s = sub.add_parser('report')
     s.add_argument('--md', action='store_true')
-    s.add_argument('--skip', metavar='PREFIX')
+    s.add_argument('--skip', metavar='PREFIX', action='append', default=[])
     s.add_argument('-o', dest='output')
     s.add_argument('files', nargs='+')
     s = sub.add_parser('compare')

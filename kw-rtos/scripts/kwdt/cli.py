@@ -30,6 +30,8 @@ def main(argv=None):
     common(p, '*')
     p.add_argument('--image', default='firmware', help='name of the image (for messages and comments)')
     p.add_argument('--modules', default='', help='comma list of drivers that are loadable modules')
+    p.add_argument('--devices', choices=('all', 'early'), default='all', help='early: only the devices that kw_dev_init(0) '
+                   'starts, for an image that never calls kw_dev_init(1); the others count as disabled')
     p.add_argument('--irq-prio-default', type=int, help='priority of interrupts written without one (default: lowest)')
     p.add_argument('--name', help='name of the board file in comments (default: the first input file)')
     p.add_argument('--files', metavar='FILE', help='write the paths of all devicetree files that were read, those of /include/ '
@@ -69,6 +71,8 @@ def main(argv=None):
             Generator(root, bindings, classes, modules=modules).run()
             return 0
         gen = Generator(root, bindings, classes, modules=modules, irq_prio_default=args.irq_prio_default, image=args.image).run()
+        if args.devices == 'early' and gen.drop_late():
+            gen = Generator(root, bindings, classes, modules=modules, irq_prio_default=args.irq_prio_default, image=args.image).run()
         name = args.name or (args.dts[0] if args.dts else 'no board file')
         if os.path.isabs(name):
             name = os.path.relpath(name, args.source_dir or '.')

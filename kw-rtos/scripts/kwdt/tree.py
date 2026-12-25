@@ -73,6 +73,7 @@ class Node:
     def __init__(self, name, parent, loc):
         self.name, self.parent, self.loc = name, parent, loc
         self.props, self.children, self.labels = {}, {}, []
+        self.dropped = False    # this image leaves it out (--devices early)
 
     @property
     def base_name(self):

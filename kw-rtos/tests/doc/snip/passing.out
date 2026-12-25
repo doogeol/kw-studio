@@ -1,0 +1,7 @@
+packet of 60 bytes
+packet of 1514 bytes
+abcdef
+ab
+cdef
+server: 8 bytes, info 7
+client: 8 of 13 bytes were taken

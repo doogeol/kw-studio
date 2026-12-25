@@ -22,7 +22,7 @@ python3 scripts/kw run qemu_m3 kern_suite_kernel
 
 커널의 호스트 테스트 스위트가 펌웨어로 돈다. 테스트마다 한 줄이 나오고, `0 failures`가 든 줄로 끝나며, 종료 상태는 0이다.
 
-예제는 콘솔로 말한다. 첫 UART가 이 터미널이다. 끝나지 않으므로 `Ctrl-A`를 누른 뒤 `X`를 눌러 끝낸다.
+예제는 콘솔로 말한다. 첫 UART가 이 터미널이다. 끝나지 않으므로 `Ctrl-C`를 눌러 끝낸다.
 
 ```sh
 python3 scripts/kw build qemu_m3 -t smp_demo

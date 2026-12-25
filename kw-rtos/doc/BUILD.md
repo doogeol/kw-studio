@@ -261,9 +261,9 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 
 이 파일들에는 빌드한 컴퓨터의 경로가 남지 않는다(`cflags.txt`, `sources.txt`, `.map`처럼 빌드 자체가 쓰는 파일은 다르다). 디버그 정보, `kw_autoconf.h`, `size.json`에서 이 트리의 파일은 트리에서 시작하는 경로로, 트리 밖 애플리케이션의 파일은 `app/...`으로, `KW_EXTRA_ROOTS`의 n번째 디렉터리의 파일은 `extra<n>/...`으로 나온다. 그래서 다른 디렉터리에서 빌드해도 같은 파일이 나온다.
 
-`KW_CFG_IMAGE_INFO=1`이면 링커가 완성된 이미지로 계산한 빌드 ID가 이미지에 들어간다. 그 앞에 놓일 버전, 커밋, 칩, 보드의 28바이트 블록은 아직 이 트리에 없다(자리만 있다). 빌드할 때마다 소스의 커밋을 찾아 `build/<트리>/gen/source/kw_build_info.h`에 적는다. 커밋이 그대로면 다시 컴파일하지 않는다. 저장소가 없는 사본에서는 환경 변수 `KW_SOURCE_ID`(16진수 8자리 이상)와 `KW_SOURCE_FLAGS`로 준다.
+`KW_CFG_IMAGE_INFO=1`이면 링커가 완성된 이미지로 계산한 빌드 ID가 이미지에 들어간다. 그 앞에는 버전, 커밋, 칩, 보드를 적은 28바이트 블록이 있다(`kw/ident.h`, 컴포넌트 `diag`가 있어야 한다). `python3 scripts/kw version <파일>`이 둘을 보여 준다. 빌드할 때마다 소스의 커밋을 찾아 `build/<트리>/gen/source/kw_build_info.h`에 적는다. 커밋이 그대로면 다시 컴파일하지 않는다. 저장소가 없는 사본에서는 환경 변수 `KW_SOURCE_ID`(16진수 8자리 이상)와 `KW_SOURCE_FLAGS`로 준다.
 
-`KW_CFG_CRASH_RECORD=1`이면 데이터 RAM의 끝이 달라진다. 충돌 기록(`KW_CFG_CRASH_SIZE`)과, 시작할 때마다 앞 단계가 덮어쓰는 마지막 4096바이트가 남는 메모리에서 빠진다. 뒤의 4096바이트는 두 번째 남는 메모리(`__kw_data_top_start`, `kw/linker.h`)이고, 애플리케이션이 직접 써야 쓰인다. 지금은 자리만 비워 둔다. 기록을 쓰고 읽는 코드는 아직 없다.
+`KW_CFG_CRASH_RECORD=1`이면 데이터 RAM의 끝이 달라진다. 충돌 기록(`KW_CFG_CRASH_SIZE`)과, 시작할 때마다 앞 단계가 덮어쓰는 마지막 4096바이트가 남는 메모리에서 빠진다. 뒤의 4096바이트는 두 번째 남는 메모리(`__kw_data_top_start`, `kw/linker.h`)이고, 애플리케이션이 직접 써야 쓰인다. 기록은 컴포넌트 `diag`가 쓰고 읽는다(`kw/crash.h`, `subsys/diag/kw_crash.c`).
 
 | 검사 | 막는 것 |
 |------|---------|
@@ -550,7 +550,7 @@ python3 scripts/kw --app ../hello build ref_m3
 
 ## 모듈에 함수를 내보내기
 
-동적 모듈은 펌웨어의 함수를 이름으로 부른다. 부를 수 있는 이름은 함수 옆의 한 줄이 정한다. 줄은 코드도 데이터도 만들지 않는다.
+동적 모듈은 펌웨어의 함수를 이름으로 부른다. 부를 수 있는 이름은 함수 옆의 한 줄이 정한다. 줄은 코드도 데이터도 만들지 않는다. 아래의 디렉터리는 설명을 위한 이름이고 트리에는 없다. 빌드되는 예제는 `tests/doc/exports`에 있다.
 
 ```c
 /* samples/host/sensor.c. 선언은 옆의 sensor.h에 있다 */
@@ -626,7 +626,7 @@ kw_add_module(logger     FIRMWARE product SOURCES logger.c KIND app STACK 1024)
 mkdir -p ../my-chips/soc/mychip ../my-chips/boards/myboard
 cat > ../my-chips/soc/mychip/soc.cmake <<'EOF'
 set(KW_SOC_BASE kwref_arm)
-set(KW_BOARD_BOOT_CHIP_ID 0x4B74)
+set(KW_BOARD_BOOT_CHIP_ID 0x4B7E)
 EOF
 cat > ../my-chips/soc/mychip/soc.dtsi <<'EOF'
 #include <kwref_arm/soc.dtsi>

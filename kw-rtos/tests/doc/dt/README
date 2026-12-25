@@ -1,0 +1,2 @@
+A small tree outside kw-rtos, as KW_EXTRA_ROOTS takes one: a made-up chip, a board, a driver, and a chip and a board derived from
+them. Shown in doc/drivers/devicetree.md, doc/drivers/dt-reference.md and doc/porting/derivatives.md; checked by the test doc.dt.

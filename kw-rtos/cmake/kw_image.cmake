@@ -26,16 +26,19 @@ if(NOT CMAKE_SOURCE_DIR STREQUAL KW_ROOT)
   list(APPEND KW_BUDGETS ${kw_file})
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${KW_BUDGETS})
-set(KW_SET_KEYWORDS COMPONENTS SOURCES CONFIG PIN DTS DT_OVERLAYS DT_MODULES LTO DATA_SECTIONS OPTIMIZE)
+set(KW_SET_KEYWORDS COMPONENTS SOURCES CONFIG PIN DTS DT_OVERLAYS DT_MODULES DT_DEVICES LTO DATA_SECTIONS OPTIMIZE)
 
 # kw_add_objects(<set> COMPONENTS <component>... [SOURCES <file>...]
 #     [CONFIG <NAME=VALUE>...] [PIN <NAME=VALUE>...]
-#     [DTS <full|none>] [DT_OVERLAYS <file>...] [DT_MODULES <driver>...]
+#     [DTS <full|none>] [DT_OVERLAYS <file>...] [DT_MODULES <driver>...] [DT_DEVICES <all|early>]
 #     [LTO <ON|OFF>] [DATA_SECTIONS <ON|OFF>] [OPTIMIZE <flag>])
+#
+# DT_DEVICES early: for an image that calls kw_dev_init(0) only. It has the console, the system timer, the watchdogs and what
+# they need; the drivers of the other devices of the board are not linked. Default: all.
 #
 # Defaults: DTS full and OPTIMIZE -Os in the tree of a board, DTS none and OPTIMIZE -O2 in the host tree; LTO OFF.
 function(kw_add_objects set)
-  cmake_parse_arguments(A "" "DTS;LTO;DATA_SECTIONS;OPTIMIZE"
+  cmake_parse_arguments(A "" "DTS;DT_DEVICES;LTO;DATA_SECTIONS;OPTIMIZE"
     "COMPONENTS;SOURCES;CONFIG;PIN;DT_OVERLAYS;DT_MODULES" ${ARGN})
   if(A_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "${set}: unknown argument: ${A_UNPARSED_ARGUMENTS}")
@@ -59,8 +62,11 @@ function(kw_add_objects set)
   set(dir ${CMAKE_BINARY_DIR}/images/${set})
   file(MAKE_DIRECTORY ${dir})
   # an argument that the DTS mode would ignore is an error
-  if(A_DTS STREQUAL "none" AND (A_DT_OVERLAYS OR A_DT_MODULES))
-    message(FATAL_ERROR "${set}: DT_OVERLAYS and DT_MODULES need DTS full")
+  if(A_DTS STREQUAL "none" AND (A_DT_OVERLAYS OR A_DT_MODULES OR A_DT_DEVICES))
+    message(FATAL_ERROR "${set}: DT_OVERLAYS, DT_MODULES and DT_DEVICES need DTS full")
+  endif()
+  if(A_DT_DEVICES AND NOT A_DT_DEVICES MATCHES "^(all|early)$")
+    message(FATAL_ERROR "${set}: DT_DEVICES is all or early, not '${A_DT_DEVICES}'")
   endif()
 
   # 1. devicetree: sets KW_DT_* here, writes ${dir}/gen/devicetree_*
@@ -69,7 +75,7 @@ function(kw_add_objects set)
     message(FATAL_ERROR "${set}: no board.dts in ${KW_BOARD_DIRS}: the memory map of an image comes from the devicetree")
   endif()
   if(A_DTS STREQUAL "full")
-    kw_dts_generate(${set} BOARD_DTS ${board_dts} OVERLAYS ${A_DT_OVERLAYS} MODULES ${A_DT_MODULES})
+    kw_dts_generate(${set} BOARD_DTS ${board_dts} OVERLAYS ${A_DT_OVERLAYS} MODULES ${A_DT_MODULES} DEVICES ${A_DT_DEVICES})
   elseif(A_DTS STREQUAL "none")
     kw_dts_generate(${set})
   else()

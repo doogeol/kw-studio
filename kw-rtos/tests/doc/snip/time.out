@@ -1,0 +1,5 @@
+sample 0, deadline +20 ms
+sample 1, deadline +40 ms
+sample 2, deadline +60 ms
+alarms after the stop: 0
+expired 1 time

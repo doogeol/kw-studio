@@ -1038,6 +1038,14 @@ class Generator:
         self.chosen_info = self.chosen()
         return self
 
+    def drop_late(self):
+        """Marks the devices that are not early, with all below them, for a second run on the same tree. True if there are any."""
+        late = [d.node for d in self.devices if not d.early]
+        for node in late:
+            for n in node.walk():
+                n.dropped = True
+        return bool(late)
+
 
 def check_props(node, what, known):
     for name, p in node.props.items():

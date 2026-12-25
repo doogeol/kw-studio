@@ -479,8 +479,9 @@ typedef struct kw_msgq {
     uint32_t most;               /* highest `count` so far */
 #endif
 } kw_msgq_t;
-/* buf: room for `cap` items of item_size bytes each. */
-void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap);
+/* buf: room for `cap` items of item_size bytes each. KW_OK; KW_EINVAL: buf is NULL, a number is 0, or that much memory cannot
+ * exist. The queue is then usable but has no room: it is always full and always empty. */
+int kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap);
 /* Copy an item in, waiting while the queue is full, or the oldest one out,
  * waiting while it is empty. The copy is made with interrupts masked: keep items
  * small. KW_OK, KW_ETIMEOUT, KW_EAGAIN, KW_EISR. Thread; interrupt with
@@ -585,8 +586,8 @@ typedef struct kw_stack {
     kw_spinlock_t lock;          /* protects this object's own state */
     uint32_t nwait;              /* threads waiting or polling here */
 } kw_stack_t;
-/* buf: room for `cap` values. */
-void kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap);
+/* buf: room for `cap` values. KW_OK, or KW_EINVAL as for kw_msgq_init(). */
+int kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap);
 /* KW_OK, or KW_ENOMEM if it is full. Any context. */
 int kw_stack_push(kw_stack_t *s, uintptr_t value);
 /* The newest value in *value, waiting while there is none. KW_OK, KW_ETIMEOUT,
@@ -602,8 +603,8 @@ typedef struct kw_pipe {
     kw_spinlock_t lock;          /* protects this object's own state */
     uint32_t nwait;              /* threads waiting or polling here */
 } kw_pipe_t;
-/* buf: `size` bytes. */
-void kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size);
+/* buf: `size` bytes. KW_OK, or KW_EINVAL as for kw_msgq_init(). */
+int kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size);
 /* Writes all `len` bytes, blocking while the pipe is full. Returns the
  * number of bytes written, less than len only when the time was up or blocking
  * is not allowed, or KW_ETIMEOUT (KW_EAGAIN with KW_NO_WAIT) if none could be

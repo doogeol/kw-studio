@@ -204,14 +204,17 @@ static int cmd_ps(kw_shell_t *sh, int argc, char **argv)
 
 static int cmd_cores(kw_shell_t *sh, int argc, char **argv)
 {
-    uint32_t c, now = (uint32_t)kw_tick_get();
+    uint32_t c;
 
     (void)argc;
     (void)argv;
     kw_shell_puts(sh, "CPU STATE   RUNNING      WAITING SWITCHES IDLE%\n");
     for (c = 0; c < KW_CFG_NUM_CORES; c++) {
         kw_core_info_t ci;
+        kw_tick_t now;
+
         (void)kw_core_get_info(c, &ci);
+        now = kw_tick_get();                /* after the idle ticks: a line takes ticks to print, and none may pass 100 % */
         kw_shell_printf(sh, "%3u %-7s %-12s %7u %8u %5u\n", c,
                         ci.online ? "online" : "offline", ci.current_name,
                         ci.ready, ci.switches,

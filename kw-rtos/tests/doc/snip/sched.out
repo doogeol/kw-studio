@@ -1,0 +1,4 @@
+a (priority 2) runs
+b (priority 2) runs
+c (priority 5) runs
+on the last core: yes

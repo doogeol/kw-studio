@@ -90,7 +90,7 @@ foreach(kw_board emu_m0 emu_m3)
 endforeach()
 add_custom_target(doc-sizes
   COMMAND ${all}
-  COMMAND ${sizes} --md --skip kern_ -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
+  COMMAND ${sizes} --md --skip kern_ --skip doc_ -o ${KW_ROOT}/doc/SIZES.md ${KW_ROOT}/build/summary.json
   COMMAND ${cross} --target modhost --target modhost.bare.elf
   COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwsize.py exports ${kw_dir}/modhost.elf --exports ${kw_dir}/exports.json
           --without ${kw_dir}/modhost.bare.elf --md -o ${KW_ROOT}/doc/generated/exports.md

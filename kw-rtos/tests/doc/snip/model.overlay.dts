@@ -1,0 +1,26 @@
+/* Devices of doc/snip/model.c, on the empty bus of board sim. */
+/* doc:begin nodes */
+/ {
+	aliases {
+		status-lamp = &lamp0;	/* the name for the application */
+		front-lamp = &lamp1;
+	};
+};
+
+&bus {
+	lamp0: lamp@1000 {
+		compatible = "doc,lamp";
+		reg = <0x1000 0x8>;
+	};
+
+	lamp1: lamp@2000 {
+		compatible = "doc,lamp-bright";	/* a variant: the driver gets another limit */
+		reg = <0x2000 0x8>;
+	};
+
+	lamp2: lamp@3000 {
+		compatible = "doc,lamp";	/* described, but nothing answers at this address */
+		reg = <0x3000 0x8>;
+	};
+};
+/* doc:end nodes */

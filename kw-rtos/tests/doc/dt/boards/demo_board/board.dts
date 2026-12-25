@@ -1,0 +1,47 @@
+/* doc:begin board */
+/dts-v1/;
+#include "soc.dtsi"
+
+/ {
+	model = "demo board";
+
+	aliases {
+		console = &com0;
+	};
+
+	chosen {
+		stdout-path = &com0;
+	};
+};
+
+&com0 {
+	status = "okay";
+	current-speed = <115200>;
+};
+/* doc:end board */
+
+/* doc:begin partitions */
+&spi0 {
+	status = "okay";
+
+	nor0: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		size = <0x100000>;			/* capacity in bytes */
+		spi-max-frequency = <50000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "config";
+				kw,index = <0>;
+				reg = <0x0 0x10000>;
+				read-only;
+			};
+		};
+	};
+};
+/* doc:end partitions */

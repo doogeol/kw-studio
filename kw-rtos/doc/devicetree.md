@@ -745,6 +745,8 @@ kw_add_image(myapp COMPONENTS kernel arch arch_kernel arch_common soc board boot
 
 `DT_MODULES`에 적은 드라이버는 이미지에 들어가지 않는다. 그 장치는 설정과 자리만 있고, 드라이버 모듈이 실리면 붙는다. `KW_CFG_DRIVER_MODULES`의 기본값은 0이므로 `DT_MODULES`를 쓰는 이미지는 1로 정한다. 빠뜨리면 컴파일이 멈춘다.
 
+`DT_DEVICES early`는 `kw_dev_init(0)`만 부르고 `kw_dev_init(1)`은 부르지 않는 이미지를 위한 것이다. 콘솔, 시스템 타이머, 와치독, `early` 드라이버와 그것들이 필요로 하는 장치만 남고, 보드의 나머지 장치는 꺼진 것으로 친다. 켜지 않을 장치의 드라이버가 링크되지 않으므로 이미지가 작아진다. `samples/smp_demo`가 그 예다. 보드 `ref_m3`에서 코드가 38,076바이트에서 약 15,600바이트로 줄었다. 빠진 장치는 `devicetree_report.txt`의 `nodes that were left out`에 나온다. 기본값은 `all`이다.
+
 호스트 테스트의 기본값은 디바이스트리 없음이다. 드라이버 테스트는 `DTS full`과 오버레이를 준다. 보드 `sim`에는 빈 버스 `bus`와 선 64개의 인터럽트 컨트롤러가 있고, 테스트가 `&bus { ... };`로 장치를 올린다. 테스트만의 바인딩은 `tests/drivers/<영역>/bindings/`에 둔다.
 
 `.dts`, `.dtsi`, 바인딩, 생성기 가운데 하나라도 바뀌면 다음 빌드가 스스로 다시 구성한다. 트리의 모든 보드는 `ctest -R '^dt\.'`이 검사한다: `dt.check.<보드>`, `dt.compile.<보드>.<이미지>`, `dt.derived`, `dt.doc`.
@@ -1062,5 +1064,5 @@ status 1
 | `class '…' must be a JSON object` | |
 | `class '…' needs "id": …` | 1~254의 새 번호를 준다 |
 | `classes '…' and '…' have the same id …` | 새 클래스에 새 번호를 준다 |
-| `class '…': "mandatory-ops" must be …` | 1~12. 필수 함수가 없는 클래스는 표가 없는 드라이버를 받게 된다. `none`에는 쓰지 않는다 |
+| `class '…': "mandatory-ops" must be …` | 1~16. 필수 함수가 없는 클래스는 표가 없는 드라이버를 받게 된다. `none`에는 쓰지 않는다 |
 | `class "none" (id 0) is missing` | `none`은 항상 있다 |

@@ -1,0 +1,20 @@
+/* doc:begin chip */
+#include <demo/soc.dtsi>
+
+&data_ram {
+	reg = <0x20000000 0x8000>;		/* half the data RAM */
+};
+
+/* The UART has another address: delete the node, write it again under the same label. */
+/delete-node/ &com0;
+
+&{/soc} {
+	com0: serial@40010000 {
+		compatible = "acme,uart";
+		reg = <0x40010000 0x100>;
+		interrupts = <5 3>;
+		clocks = <&osc>;
+		status = "disabled";
+	};
+};
+/* doc:end chip */

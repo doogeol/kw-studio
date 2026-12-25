@@ -1,5 +1,5 @@
 {
-  "doc": "SPI NOR flash with 3 address bytes, up to 16 MiB. What the chip can do comes from the table of the driver, found by the ID of the chip; kw,part (kw/dt-bindings/spi_nor.h) names the exact part where several share an ID. size and the two time-outs count for a chip without an entry only. kw,protect-at-start has two cells, offset and length in bytes",
+  "doc": "SPI NOR flash with 3 address bytes, up to 16 MiB. What the chip can do comes from the table of the driver, found by the ID of the chip; kw,part (kw/dt-bindings/spi_nor.h) names the exact part where several share an ID. The two time-outs count for a chip without an entry only. size is the capacity where the chip does not tell it; a chip that has less than size does not start. kw,protect-at-start has two cells, offset and length in bytes",
   "compatible": "jedec,spi-nor",
   "driver": "spi_nor",
   "class": "flash",

@@ -1,0 +1,109 @@
+/* TEMPORARY: a made-up chip. Every number is invented. */
+#include "armv7-m.dtsi"
+
+/* doc:begin nvic */
+&nvic {
+	arm,num-irq-priority-bits = <4>;	/* a fact of the chip: 3 to 8 on ARMv7-M */
+};
+/* doc:end nvic */
+
+/* doc:begin memory */
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	kw,placeholder;				/* invented numbers; a real chip does not say this */
+
+	chosen {
+		kw,code-ram = &code_ram;
+		kw,data-ram = &data_ram;
+		kw,loader-ram-size = <0x4000>;
+		kw,irq-lines = <48>;
+	};
+
+	code_ram: memory@10000000 {
+		reg = <0x10000000 0x20000>;
+	};
+
+	data_ram: memory@20000000 {
+		reg = <0x20000000 0x10000>;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			compatible = "arm,cortex-m3";
+			reg = <0>;
+		};
+	};
+};
+/* doc:end memory */
+
+/ {
+	/* doc:begin clock */
+	osc: clock-24000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+	/* doc:end clock */
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* doc:begin clkc */
+		clkc: clock-controller@40000000 {
+			compatible = "kw,reg-clocks";
+			reg = <0x40000000 0x100>;
+			clocks = <&osc>;			/* input 0; a second entry would be input 1 */
+			#clock-cells = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			clock@0 {				/* bus clock: divides the input, never switched off */
+				reg = <0>;
+				kw,div-reg = <0x04>;
+				kw,div-width = <4>;
+				kw,critical;
+			};
+			clock@1 {				/* chooses the bus clock or the input, divides it, has a gate */
+				reg = <1>;
+				kw,parent = <0>;
+				kw,parent1 = <255>;
+				kw,mux-reg = <0x08>;
+				kw,mux-shift = <4>;
+				kw,mux-width = <1>;
+				kw,div-reg = <0x08>;
+				kw,div-width = <3>;
+				kw,div-power-of-two;
+				kw,gate-reg = <0x10>;
+				kw,gate-bit = <4>;
+			};
+		};
+		/* doc:end clkc */
+
+		/* doc:begin uart */
+		com0: serial@40001000 {
+			compatible = "acme,uart";
+			reg = <0x40001000 0x100>;
+			interrupts = <5 3>;		/* line 5, priority 3; 0 is the most urgent */
+			clocks = <&osc>;
+			status = "disabled";		/* the chip has it, a board switches it on */
+		};
+		/* doc:end uart */
+
+		spi0: spi@40004000 {
+			compatible = "kw,placeholder-spi";
+			reg = <0x40004000 0x1000>;
+			interrupts = <4 2>;
+			clocks = <&clkc 1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+	};
+};

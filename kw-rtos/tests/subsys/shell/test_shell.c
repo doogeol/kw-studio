@@ -10,6 +10,7 @@ static kw_pipe_t sh_in;
 static uint8_t sh_in_buf[128];
 static char sh_out[8192];
 static volatile uint32_t sh_out_len;
+static volatile uint32_t sh_line_ticks;     /* what a line feed takes, as on a slow port */
 
 static int sh_getc(void *ctx, uint32_t timeout)
 {
@@ -23,6 +24,8 @@ static void sh_putc(void *ctx, char c)
     (void)ctx;
     if (sh_out_len < sizeof(sh_out) - 1)
         sh_out[sh_out_len++] = c;
+    if (c == '\n' && sh_line_ticks)
+        kw_thread_sleep(sh_line_ticks);
 }
 
 /* Type a line at the shell and return what it printed. */
@@ -96,6 +99,25 @@ static void kill_and_mutexes(void)
     CHECK(kw_mutex_lock(&kept, KW_NO_WAIT) == KW_OK && kw_mutex_unlock(&kept) == KW_OK);
 }
 
+/* The ticks that the port takes for the lines before it do not count as idle time of a core: no IDLE% above 100. */
+static void cores_on_a_slow_port(void)
+{
+    const char *line;
+    uint32_t c, idle;
+
+    sh_line_ticks = (uint32_t)kw_tick_get() + 100u;         /* more than all the time so far */
+    (void)sh_type("cores\n");
+    kw_thread_sleep((KW_CFG_NUM_CORES + 2u) * sh_line_ticks + 50u);     /* the echo, the title, a line per core */
+    sh_line_ticks = 0;
+    sh_out[sh_out_len] = 0;
+    line = strstr(sh_out, "IDLE%");
+    for (c = 0; c < KW_CFG_NUM_CORES; c++) {
+        line = line ? strchr(line + 1, '\n') : NULL;
+        CHECK(line && sscanf(line, "%*u %*s %*s %*u %*u %u", &idle) == 1 && idle <= 100u);
+    }
+    CHECK(line && strstr(line, "kw> "));                    /* it was the whole answer */
+}
+
 static void test_shell(void)
 {
     static uint8_t arena[2048] __attribute__((aligned(8)));
@@ -120,6 +142,7 @@ static void test_shell(void)
     CHECK(strstr(strstr(o, "kw> ") + 1, "kw> ") == NULL);   /* exactly one prompt */
     o = sh_type("cores\n");
     CHECK(strstr(o, "online") && !strstr(o, "offline"));
+    cores_on_a_slow_port();
     o = sh_type("uptime\n");
     CHECK(strstr(o, " ticks)"));
     o = sh_type("echo  one   two\n");

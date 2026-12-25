@@ -113,7 +113,7 @@ int kw_actor_start(kw_actor_t *a, const char *name, uint8_t prio,
 {
     uint32_t id;
 
-    if (!a || !qbuf || !qlen || !initial)
+    if (!a || !initial || kw_msgq_init(&a->queue, qbuf, sizeof(qbuf[0]), qlen) != KW_OK)
         return KW_EINVAL;
     id = kw_atomic_add(&nactors, 1u);
     if (id >= KW_CFG_FW_MAX_ACTORS)
@@ -123,7 +123,6 @@ int kw_actor_start(kw_actor_t *a, const char *name, uint8_t prio,
     a->id = (uint8_t)id;
     a->state = initial;
     a->next = initial;
-    kw_msgq_init(&a->queue, qbuf, sizeof(qbuf[0]), qlen);
     return kw_thread_create(&a->thread, name, actor_main, a, stack, stack_size,
                             prio, affinity);
 }

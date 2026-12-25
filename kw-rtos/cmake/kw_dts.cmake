@@ -4,7 +4,8 @@
 #     [BOARD_DTS <file>]          board file; none: a set without devices (empty tables)
 #     [OVERLAYS <file>...]        more devicetree text, preprocessed together with the board file and read after it
 #                                 (an overlay sees the macros of the board and has no /dts-v1/ line)
-#     [MODULES <driver>...])      drivers that are loadable modules
+#     [MODULES <driver>...]       drivers that are loadable modules
+#     [DEVICES <all|early>])      early: without the devices that kw_dev_init(1) starts
 #
 # Writes <build>/images/<set>/gen/devicetree_{facts.h,generated.h,generated.c,generated.cmake,generated.json}
 # and devicetree_report.txt; once per build tree <build>/gen/include/kw/class.h and kw/dtcfg/<driver>.h. A driver with a
@@ -66,7 +67,7 @@ function(_kw_dts_search_path out)
 endfunction()
 
 function(kw_dts_generate set)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "" "BOARD_DTS" "OVERLAYS;MODULES")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "BOARD_DTS;DEVICES" "OVERLAYS;MODULES")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "kw_dts_generate(${set}): unknown argument: ${arg_UNPARSED_ARGUMENTS}")
   endif()
@@ -106,6 +107,9 @@ function(kw_dts_generate set)
   if(arg_MODULES)
     list(JOIN arg_MODULES "," modules)
     list(APPEND args --modules ${modules})
+  endif()
+  if(arg_DEVICES)
+    list(APPEND args --devices ${arg_DEVICES})
   endif()
   _kw_dts_run(${set} ${KW_PYTHON} -B ${KW_DT_GENERATOR} ${args})
   if(arg_BOARD_DTS)             # the files of /include/, which the preprocessor does not know

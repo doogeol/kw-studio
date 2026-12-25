@@ -189,6 +189,8 @@ void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline);
 kw_tick_t kw_now_locked(void);
 /* Wake pollers of an object whose pollq this is. */
 void kw_poll_notify(kw_list_t *pollq);
+/* n items of `size` bytes at mem: 0 if mem is NULL or if they leave 32 bits or the address space. */
+int kw_area_ok(const void *mem, uint32_t size, uint32_t n);
 /* Unlink the poll events of a thread that is being aborted. */
 void kw_poll_cancel(kw_thread_t *t);
 /* Fully release a mutex owned by `cur`. Kernel lock and m->lock held. */

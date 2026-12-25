@@ -290,6 +290,8 @@ class ConfigureRefused(BuildSystem):
                 (r'need DTS full',
                  'kw_add_objects(b DTS none DT_OVERLAYS x.dts COMPONENTS libc)'),
                 (r'need DTS full', 'kw_add_objects(b DTS none DT_MODULES x COMPONENTS libc)'),
+                (r'need DTS full', 'kw_add_objects(b DTS none DT_DEVICES early COMPONENTS libc)'),
+                (r"DT_DEVICES is all or early, not 'some'", 'kw_add_objects(b DTS full DT_DEVICES some COMPONENTS libc)'),
                 (r"DTS is full or none, not 'some'", 'kw_add_objects(b DTS some COMPONENTS libc)'),
                 (r'an enum option needs the form', 'kw_component(cc SOURCES_IF KW_CFG_ATOMIC_BACKEND main.c)\n'
                                                    'kw_add_objects(b COMPONENTS cc)')):

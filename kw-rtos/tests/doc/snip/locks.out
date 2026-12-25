@@ -1,0 +1,8 @@
+give, nobody waits           0
+take, a token is there       0
+lock, free                   0
+unlock, nobody waits         0
+send, there is room          0
+receive, an item is there    0
+kw_tick_get()                0
+give, a thread waits         1

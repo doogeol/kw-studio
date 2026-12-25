@@ -153,14 +153,17 @@ int kw_queue_remove(kw_queue_t *q, void *item)
 }
 
 /* ---- stack ------------------------------------------------------------- */
-void kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap)
+int kw_stack_init(kw_stack_t *s, uintptr_t *buf, uint32_t cap)
 {
+    if (!kw_area_ok(buf, sizeof(*buf), cap))
+        cap = 0;                        /* always full, always empty: buf is never touched */
     kw_list_init(&s->waitq);
     s->base = buf;
     s->cap = cap;
     s->top = 0;
     s->lock.locked = 0;
     s->nwait = 0;
+    return cap ? KW_OK : KW_EINVAL;
 }
 
 int kw_stack_push(kw_stack_t *s, uintptr_t value)
@@ -232,8 +235,10 @@ int kw_stack_pop(kw_stack_t *s, uintptr_t *value, uint32_t timeout)
 }
 
 /* ---- pipe -------------------------------------------------------------- */
-void kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size)
+int kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size)
 {
+    if (!kw_area_ok(buf, 1, size))
+        size = 0;                        /* always full, always empty: buf is never touched */
     kw_list_init(&p->rq);
     kw_list_init(&p->wq);
     p->buf = (uint8_t *)buf;
@@ -241,6 +246,7 @@ void kw_pipe_init(kw_pipe_t *p, void *buf, uint32_t size)
     p->count = p->head = p->tail = 0;
     p->lock.locked = 0;
     p->nwait = 0;
+    return size ? KW_OK : KW_EINVAL;
 }
 
 static void wake_all(kw_list_t *q)
@@ -260,7 +266,7 @@ static uint32_t pipe_put(kw_pipe_t *p, const uint8_t *src, uint32_t len)
         first = n;
     memcpy(p->buf + p->tail, src, first);
     memcpy(p->buf, src + first, n - first);
-    p->tail = (p->tail + n) % p->size;
+    p->tail = n >= p->size - p->tail ? n - (p->size - p->tail) : p->tail + n;    /* also with a size of 0 */
     p->count += n;
     return n;
 }
@@ -273,7 +279,7 @@ static uint32_t pipe_take(kw_pipe_t *p, uint8_t *dst, uint32_t len)
         first = n;
     memcpy(dst, p->buf + p->head, first);
     memcpy(dst + first, p->buf, n - first);
-    p->head = (p->head + n) % p->size;
+    p->head = n >= p->size - p->head ? n - (p->size - p->head) : p->head + n;
     p->count -= n;
     return n;
 }

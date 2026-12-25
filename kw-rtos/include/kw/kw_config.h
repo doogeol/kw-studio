@@ -737,8 +737,8 @@
 
 /* @kwopt KW_CFG_EMMC_RELIABLE bool
  * kw_emmc_write_reliable(); and kw_part_write() of a single block is a reliable write (the block holds
- * the old or the new data after a loss of power). About 60 B of code. On by default with KW_CFG_UPDATE, whose
- * state records are single blocks. */
+ * the old or the new data after a loss of power). About 40 B of code, 130 with kw_emmc_write_reliable(). On by
+ * default with KW_CFG_UPDATE, whose state records are single blocks. */
 #ifndef KW_CFG_EMMC_RELIABLE
 #if KW_CFG_EMMC && KW_CFG_UPDATE
 #define KW_CFG_EMMC_RELIABLE 1

@@ -599,6 +599,22 @@ class Boards(unittest.TestCase):
         self.assertEqual(early('\n&dog { status = "disabled"; };'), [])                 # a derived board without it
         self.assertEqual(early('\n/ { chosen { stdout-path = &uart0; }; };'), ['clkc', 'uart0', 'dog'])
 
+    def test_only_early_devices(self):
+        """--devices early: the late devices count as disabled, with all below them; what is early keeps what it needs."""
+        text = HEAD + BOARD % ('aliases { bus = &i2c0; con = &uart0; };', '', I2C % '' + 'dog: ' + WDT % 'clocks = <&clkc 8>;')
+        text += '\n/ { chosen { stdout-path = &uart0; }; };'
+        root = parse_text(text, 't.dts')
+        gen = Generator(root, BINDINGS, CLASSES).run()
+        early = [d.ident for d in gen.devices if d.early]
+        self.assertLess(len(early), len(gen.devices))
+        self.assertTrue(gen.drop_late())
+        gen = Generator(root, BINDINGS, CLASSES).run()
+        self.assertEqual([d.ident for d in gen.devices], early)
+        self.assertIn(('/soc/i2c@40003000', 'the image has only early devices'), [(n.path(), why) for n, why in gen.skipped])
+        self.assertIn("alias 'bus' points to", emit(gen, 't.dts')['devicetree_report.txt'])
+        self.assertNotIn('xi2c', emit(gen, 't.dts')['devicetree_generated.cmake'])
+        self.assertFalse(gen.drop_late())
+
     def test_always_on_covers_the_providers(self):
         gen, outs = generate(('', '', WDT % 'clocks = <&clkc 8>; kw,always-on;' + I2C % ''))
         self.assertEqual([d.ident for d in gen.devices if d.awake], ['clkc', 'w_40008000'])

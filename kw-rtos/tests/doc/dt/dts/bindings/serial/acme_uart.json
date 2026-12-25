@@ -1,0 +1,15 @@
+{
+  "doc": "example UART",
+  "compatible": "acme,uart",
+  "driver": "acme_uart",
+  "class": "serial",
+  "sources": ["serial/acme_uart.c"],
+  "header": "serial/acme_uart.h",
+  "data": "struct acme_uart_data",
+  "isr": true,
+  "fields": [
+    {"name": "res",   "type": "res"},
+    {"name": "baud",  "type": "u32", "prop": "current-speed", "default": 115200, "min": 1200, "max": 4000000},
+    {"name": "flags", "type": "flags", "width": "u8", "bits": [["hw-flow-control", "RTSCTS"]]}
+  ]
+}

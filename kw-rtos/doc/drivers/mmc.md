@@ -180,13 +180,10 @@ DW MSHC는 DMA를 쓸 때 요청 하나가 64블록까지이고 다른 경우는
 
 ## 크기, 스택, 시간
 
-GCC 13.3, `-Os`, 코어 하나로 잰 코드와 상수의 바이트다.
+서브시스템, 클래스, 두 드라이버의 바이트는 빌드가 만드는 표 [generated/drivers.md](../generated/drivers.md)에 있다. 아래는 옵션 하나를 켤 때 더 드는 코드와 상수의 바이트다(GCC 13.3, `-Os`, 코어 하나).
 
-| 부분 | Cortex-M0 | Cortex-M3 |
+| 옵션 | Cortex-M0 | Cortex-M3 |
 |---|---:|---:|
-| 서브시스템과 클래스 | 3,260 | 3,194 |
-| DW MSHC 드라이버 | 2,036 | 1,962 |
-| DWC_mshc 드라이버 | 1,988 | 1,916 |
 | `KW_CFG_MMC_DMA`: DW MSHC / DWC_mshc | 416 / 308 | 402 / 326 |
 | `KW_CFG_EMMC_CACHE` | 352 | 340 |
 | `KW_CFG_EMMC_ERASE` | 360 | 352 |

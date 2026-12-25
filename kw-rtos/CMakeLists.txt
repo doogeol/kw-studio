@@ -30,6 +30,7 @@ else()
   if(kw_files)
     add_subdirectory(tests/port)     # the conformance images of a port, for every board
   endif()
+  add_subdirectory(tests/doc)        # the examples of the documentation; the host tree has them by tests/
 endif()
 add_subdirectory(tests/build)        # compile-only sets of configurations that broke before
 

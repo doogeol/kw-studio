@@ -217,8 +217,8 @@ int kw_pm_resume(void);
  * The driver of a class calls kw_<class>_driver_register() instead (same contract): its export key covers the
  * operations table of the class. */
 int kw_driver_register(const struct kw_driver *drv, uint32_t compat);
-/* Calls remove() for all devices of the driver in reverse probe order; they wait for a driver again. KW_OK; KW_ENODEV: no
- * device is bound to it; KW_EBUSY: the driver must stay loaded, because
+/* Calls remove() for all devices of the driver in reverse probe order; they wait for a driver again. KW_OK; KW_EINVAL: drv is
+ * NULL; KW_ENODEV: no device is bound to it; KW_EBUSY: the driver must stay loaded, because
  *   - one of its devices is referenced, suspended or needed by a bound device of another driver, or another sequence is
  *     running: nothing has changed;
  *   - or a thread still owns the lock of the class of a device (kw_drv_class_part() in kw/drv_os.h) or waits for it,

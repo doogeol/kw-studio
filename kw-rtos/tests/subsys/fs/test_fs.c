@@ -220,6 +220,56 @@ static void test_put_size(void)
     CHECK(kw_fs_unmount(&fs) == KW_OK);
 }
 
+/* df of 4 GiB and more: bytes do not fit 32 bits. The device holds its first blocks only and is blank behind them. */
+static uint8_t huge_mem[8 * 4096];
+static int huge_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
+{
+    (void)ctx;
+    if (block < 8)
+        memcpy(buf, huge_mem + block * 4096u + off, size);
+    else
+        memset(buf, 0xFF, size);
+    return 0;
+}
+static int huge_prog(void *ctx, uint32_t block, uint32_t off, const void *buf, uint32_t size)
+{
+    (void)ctx;
+    if (block >= 8)
+        return KW_EIO;
+    memcpy(huge_mem + block * 4096u + off, buf, size);
+    return 0;
+}
+static int huge_erase(void *ctx, uint32_t block)
+{
+    (void)ctx;
+    if (block < 8)
+        memset(huge_mem + block * 4096u, 0xFF, 4096);
+    return 0;
+}
+static void test_df_of_much(void)
+{
+    static const kw_shell_io_t io = { .putc = say };
+    static const struct { uint32_t blocks; const char *text; } row[] = {
+        { 64, "8192 of 262144 bytes used (2 of 64 blocks of 4096)" },
+        { 0xFFFFFu, "8192 of 4294963200 bytes used (2 of 1048575 blocks of 4096)" },    /* the most that has 32 bits */
+        { 0x100000u, "8 of 4194304 KiB used (2 of 1048576 blocks of 4096)" },
+        { 0x780000u, "8 of 31457280 KiB used (2 of 7864320 blocks of 4096)" } };        /* 30 GiB */
+    static kw_fs_t fs;
+    static kw_shell_t sh;
+    uint32_t i;
+
+    kw_shell_init(&sh, &io);
+    for (i = 0; i < sizeof(row) / sizeof(row[0]); i++) {
+        const kw_blockdev_t dev = { .read = huge_read, .prog = huge_prog, .erase = huge_erase, .read_size = 16, .prog_size = 16,
+                                    .block_size = 4096, .block_count = row[i].blocks };
+
+        memset(huge_mem, 0xFF, sizeof(huge_mem));
+        CHECK(kw_fs_mount(&fs, &dev, 1) == KW_OK && kw_fs_shell_init(&fs) == KW_OK);
+        CHECK(strstr(type(&sh, "df\n"), row[i].text) != NULL);
+        CHECK(kw_fs_unmount(&fs) == KW_OK);
+    }
+}
+
 /* ---- 2. SPI NOR flash driver ------------------------------------------- */
 static kw_spinor_t chip;
 
@@ -792,6 +842,7 @@ KW_TESTS_BEGIN
     KW_TEST_NAMED("test_fs_ramdisk_range", test_ramdisk_range)
     KW_TEST_NAMED("test_fs_write_too_long", test_write_too_long)
     KW_TEST_NAMED("test_fs_put_size", test_put_size)
+    KW_TEST_NAMED("test_fs_df_of_much", test_df_of_much)
     KW_TEST_NAMED("test_fs_spinor", test_spinor)
     KW_TEST_NAMED("test_fs_power_loss", test_power_loss)
     KW_TEST_NAMED("test_fs_threads", test_fs_threads)

@@ -6,6 +6,8 @@ from .tree import Ref
 
 
 def status(node):
+    if node.dropped:
+        return 'disabled'
     p = node.props.get('status')
     if p is None:
         return 'okay'
@@ -18,6 +20,8 @@ def status(node):
 
 def why_disabled(node):
     """None when the node and all its ancestors are enabled, else a reason."""
+    if node.dropped:
+        return 'the image has only early devices'
     if status(node) != 'okay':
         return 'status = "%s"' % status(node)
     for a in node.ancestors():

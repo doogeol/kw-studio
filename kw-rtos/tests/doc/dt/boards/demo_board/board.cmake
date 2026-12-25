@@ -1,0 +1,4 @@
+set(KW_SOC          demo)
+set(KW_CPU_DEFAULT  cortex-m3)
+set(KW_BOARD_CONFIG ${KW_PROFILE_SMALL} KW_CFG_NUM_CORES=1)
+set(KW_BOARD_BOOT_BOARD_ID 0x0071)

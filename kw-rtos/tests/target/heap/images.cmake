@@ -9,7 +9,7 @@ foreach(tlsf 0 1)
     PIN ${KW_PINS_ONE_CORE} EXPORTS ALL)
   foreach(module heap_drv heap_app)
     kw_add_module(${module}_${engine} FIRMWARE kern_malloc_${engine} SOURCES ../heap/${module}.c)
-    set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES ${module}_${engine})
+    add_dependencies(kern_malloc_${engine} ${module}_${engine})     # the program reads the file while it runs
     get_target_property(file_${module} ${module}_${engine} KW_MODULE_FILE)
   endforeach()
   qemu_defines(kern_malloc_${engine} "DRIVER_FILE=\"${file_heap_drv}\"" "PROGRAM_FILE=\"${file_heap_app}\"")

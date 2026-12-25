@@ -481,6 +481,54 @@ static void test_pool_range(void)
     CHECK(kw_pool_init(&p, mem, sizeof(mem[0]), 4) == KW_OK && p.nfree == 4 && kw_pool_alloc(&p) == (void *)mem[3]);
 }
 
+/* Sizes that cannot be: refused, and who does not look at the result has an object without room, not a division by zero or a
+ * write beside the buffer. */
+static void test_init_sizes(void)
+{
+    static uint32_t mem[8], item[4];
+    static uintptr_t words[4];
+    static kw_msgq_t q;
+    static kw_stack_t s;
+    static kw_pipe_t p;
+    static const struct { uint32_t item, cap; } bad[] = { { 0, 4 }, { 4, 0 }, { 16, 0x10000001u }, { 0x80000000u, 2 }, { 4, 0xFFFFFFFFu } };
+    static const uint32_t length[] = { 1, 3, 8, 5, 7 };
+    uint8_t in[8] = { 1, 2, 3, 4, 5, 6, 7, 8 }, out[8];
+    uintptr_t v;
+    uint32_t i;
+
+    memset(mem, 0xA5, sizeof mem);
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(kw_msgq_init(&q, mem, bad[i].item, bad[i].cap) == KW_EINVAL);
+        CHECK(kw_msgq_send(&q, item, KW_NO_WAIT) == KW_EAGAIN && kw_msgq_send(&q, item, 2) == KW_ETIMEOUT);
+        CHECK(kw_msgq_recv(&q, item, KW_NO_WAIT) == KW_EAGAIN && kw_msgq_count(&q) == 0);
+    }
+    CHECK(kw_msgq_init(&q, NULL, 4, 4) == KW_EINVAL && kw_msgq_send(&q, item, KW_NO_WAIT) == KW_EAGAIN);
+    CHECK(kw_msgq_init(&q, mem, 4, 8) == KW_OK && kw_msgq_send(&q, item, KW_NO_WAIT) == KW_OK);
+
+    CHECK(kw_stack_init(&s, words, 0) == KW_EINVAL && kw_stack_push(&s, 1) == KW_ENOMEM);
+    CHECK(kw_stack_init(&s, NULL, 4) == KW_EINVAL && kw_stack_push(&s, 1) == KW_ENOMEM);
+    CHECK(kw_stack_init(&s, words, 0xFFFFFFFFu) == KW_EINVAL && kw_stack_push(&s, 1) == KW_ENOMEM);
+    CHECK(kw_stack_pop(&s, &v, KW_NO_WAIT) == KW_EAGAIN);
+    CHECK(kw_stack_init(&s, words, 4) == KW_OK && kw_stack_push(&s, 1) == KW_OK);
+
+    CHECK(kw_pipe_init(&p, NULL, 8) == KW_EINVAL);
+    CHECK(kw_pipe_init(&p, mem, 0) == KW_EINVAL);
+    CHECK(kw_pipe_write(&p, in, 3, KW_NO_WAIT) == KW_EAGAIN && kw_pipe_write(&p, in, 3, 2) == KW_ETIMEOUT);
+    CHECK(kw_pipe_write(&p, in, 0, KW_NO_WAIT) == 0 && kw_pipe_read(&p, out, 0, KW_NO_WAIT) == 0);
+    CHECK(kw_pipe_read(&p, out, 3, KW_NO_WAIT) == KW_EAGAIN);
+    /* the ring goes round at every place, a full one included */
+    CHECK(kw_pipe_init(&p, &mem[4], 8) == KW_OK);
+    for (i = 0; i < 40; i++) {
+        uint32_t n = length[i % 5];
+        memset(out, 0, sizeof out);
+        CHECK(kw_pipe_write(&p, in, n, KW_NO_WAIT) == (int)n && p.tail < 8);
+        CHECK(kw_pipe_read(&p, out, 8, KW_NO_WAIT) == (int)n && p.head == p.tail && memcmp(in, out, n) == 0);
+    }
+    for (i = 1; i < 4; i++)
+        CHECK(mem[i] == 0xA5A5A5A5u);
+    CHECK(mem[6] == 0xA5A5A5A5u && mem[7] == 0xA5A5A5A5u);
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_condvar)
     KW_TEST(test_queue_stack)
@@ -491,4 +539,5 @@ KW_TESTS_BEGIN
     KW_TEST(test_msgq_purge)
     KW_TEST(test_heap_wakes_all)
     KW_TEST(test_pool_range)
+    KW_TEST(test_init_sizes)
 KW_TESTS_END

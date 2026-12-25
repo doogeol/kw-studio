@@ -95,7 +95,7 @@ class Rebuilt(BuildSystem):
         self.put(os.path.join(self.src, BOARD), board.replace('<115200>', '<9600>'))
         self.again('one property', True, 1)
         self.assertIn('.baud = 9600u,', self.read('ref_m3/images/smp_demo/gen/devicetree_generated.c'))
-        self.put(os.path.join(self.src, BOARD), board.replace('<115200>', '<9600>').replace('status = "okay";', 'status = "okay";\n', 1))
+        self.put(os.path.join(self.src, 'soc/kwref_arm/soc.dtsi'), '\n' + self.read('src/soc/kwref_arm/soc.dtsi'))     # where smp_demo's devices are
         self.again('a line number in a comment', True, 1)
         with open(path, encoding='utf-8') as f:
             text = f.read()

@@ -1,0 +1,3 @@
+KW_NO_WAIT:       -2
+after 5 ms:       -1
+under a spinlock: -4
