@@ -738,4 +738,13 @@ cmake --build build/myboard --target smp_demo
 
 ## 확인한 환경
 
-macOS, CMake 3.30, Unix Makefiles, Apple clang, `arm-none-eabi-gcc` 13.3, Python 3.12에서 돌려 보았다. Ninja, Linux, RISC-V GCC에서는 아직 돌려 보지 않았다.
+macOS, CMake 3.30, Unix Makefiles, Apple clang, Python 3.12에서 돌려 보았다. Ninja, Linux, RISC-V GCC에서는 아직 돌려 보지 않았다.
+
+`arm-none-eabi-gcc`는 다음 여섯 버전이다 (2026-12-26). 10.3.1과 11.3.1은 xPack, 나머지는 Arm의 배포판이다.
+
+| 버전 | Arm 보드 17개 빌드 | 에뮬레이터 시험 (`kw matrix --test`) | 스스로 컴파일하는 시험 (`--host`) |
+|------|------|------|------|
+| 10.3.1, 13.3.1, 15.3.1 | 했다 | `emu_*` 5개와 `qemu_*` 3개 보드 전부 | 했다 |
+| 11.3.1, 12.3.1, 14.3.1 | 했다 | Cortex-M3만: `qemu_m3`, `emu_m3` | 하지 않았다 |
+
+`ref_*` 보드는 빌드만 했다. 어느 버전도 실제 칩에서는 돌려 보지 않았다.

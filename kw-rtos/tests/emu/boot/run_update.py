@@ -137,7 +137,7 @@ class World:
 
     def read(self, seconds):
         """The output since the last call; for upload(). The time is that of the chip."""
-        end = self.now() + int(seconds * 1e6)
+        end = self.now() + max(1, int(seconds * 1e6))        # a rest below 1 us is a wait, too: else the time stands still for the caller
         while len(self.m.console.data) == 0:
             if self.now() >= end:
                 return b''
