@@ -11,7 +11,8 @@ extern "C" {
 
 /* Storage driver, supplied by the caller of kw_fs_mount(), which calls the functions in thread context, one at a time
  * per file system. They return 0 on success. Offsets and sizes passed in are multiples of read_size / prog_size. A
- * block must be erased before it is programmed; erased bytes read as 0xFF. */
+ * block must be erased before it is programmed; erased bytes read as 0xFF. Anybody may call the functions, so a driver
+ * refuses a block from block_count on and a range that leaves its block, before it computes an address: KW_EINVAL. */
 typedef struct kw_blockdev {
     int (*read)(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size);
     int (*prog)(void *ctx, uint32_t block, uint32_t off, const void *buf, uint32_t size);

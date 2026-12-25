@@ -626,6 +626,18 @@ static void test_cmd(uint32_t i)
     nor_array[0x7123] = 0;
     memset(nor_hw.count, 0, sizeof nor_hw.count);
     CHECK(kw_flash_cmd(&nor, &c) == KW_OK && nor_array[0x7123] == 0xFF && nor_hw.count[0x06] == 1u && !nor_chip_busy(&nor_hw));
+    /* Behind the end of the chip. The chip does not look at the high address bits: it would erase another sector. */
+    memset(nor_array, 0, 0x8000u);
+    n = nor_hw.cycles;
+    c.addr = nor_hw.size;
+    CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL);
+    c.addr = nor_hw.size + 0x7000u;
+    CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL);
+    c.addr = 0x1007000u;                                    /* the fourth byte would not even be sent */
+    CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL);
+    c = (struct kw_flash_cmd){ .opcode = 0x05, .addr_len = 3u, .addr = nor_hw.size - 2u, .data = b, .len = 3u };
+    CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL && nor_hw.cycles == n && nor_array[0] == 0 && nor_array[0x7123] == 0);
+    c = (struct kw_flash_cmd){ .opcode = 0x20, .addr_len = 3u, .addr = 0x7000u, .flags = KW_FLASH_CMD_WREN };
     c.dummy = SPI_WORLD_IS_Q(3) ? 32u : 3u;                 /* the controller cannot: no write enable is left behind */
     CHECK(kw_flash_cmd(&nor, &c) == KW_ENOTSUP && nor_hw.count[0x06] == 1u && nor_hw.wel == 0u);
     c.dummy = 0u;

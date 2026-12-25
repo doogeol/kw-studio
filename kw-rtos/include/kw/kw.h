@@ -504,7 +504,8 @@ typedef struct kw_pool {
     kw_spinlock_t lock;          /* own lock: never the kernel lock */
 } kw_pool_t;
 /* mem: nblk * blk_size bytes, pointer-aligned. blk_size: a multiple of
- * sizeof(void *), not 0. KW_OK or KW_EINVAL. */
+ * sizeof(void *), not 0. KW_OK; KW_EINVAL, also if nblk * blk_size does
+ * not fit the address space. */
 int kw_pool_init(kw_pool_t *p, void *mem, uint32_t blk_size, uint32_t nblk);
 /* A block, or NULL if none is free. Never blocks. Any context. */
 void *kw_pool_alloc(kw_pool_t *p);

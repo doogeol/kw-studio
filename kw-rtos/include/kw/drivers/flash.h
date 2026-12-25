@@ -217,8 +217,9 @@ KW_THIN int kw_flash_sec_erase(const struct kw_device *dev, uint32_t off, uint32
  * KW_ENOTSUP: the chip has none (Macronix). */
 KW_THIN int kw_flash_uid(const struct kw_device *dev, uint8_t *buf, uint32_t len);
 /* Sends one command of this chip that the class does not know, between two complete operations of others. KW_OK; KW_EINVAL: c
- * NULL, data NULL with len != 0; KW_EPERM: the board does not list the opcode in kw,user-opcodes, it is one that the driver
- * never passes on (it would change a mode, a lock or the protection), or KW_FLASH_CMD_WREN on a read-only device. */
+ * NULL, data NULL with len != 0, address or address + len beyond the end of the chip; KW_EPERM: the board does not list the
+ * opcode in kw,user-opcodes, it is one that the driver never passes on (it would change a mode, a lock or the protection), or
+ * KW_FLASH_CMD_WREN on a read-only device. */
 KW_THIN int kw_flash_cmd(const struct kw_device *dev, const struct kw_flash_cmd *c);
 
 #ifndef KW_MODULE_BUILD

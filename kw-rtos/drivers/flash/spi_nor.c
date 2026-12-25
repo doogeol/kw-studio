@@ -1143,6 +1143,9 @@ static int nor_user_cmd(nor_dev_t dev, const struct kw_flash_cmd *user)
         return KW_EPERM;
     if (c.len != 0u && c.data == NULL && check == 0u)
         return KW_EINVAL;
+    /* A chip ignores the address bits that it does not need: behind its end lies its start. */
+    if (c.addr_len != 0u && (c.addr >= nor_data(dev)->size || c.len > nor_data(dev)->size - c.addr))
+        return KW_EINVAL;
     /* Asked before the write enable, which would stay behind when the controller refuses the command. */
     r = nor_io(dev, cmd | (uint32_t)KW_SPI_MEM_CHECK << 24, c.addr, c.data, c.len);
     if (r != KW_OK || check != 0u)

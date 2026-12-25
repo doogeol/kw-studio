@@ -162,6 +162,27 @@ static void test_shell(void)
     CHECK(strstr(o, "error: invalid argument"));
     o = sh_type("prio victim\n");
     CHECK(strstr(o, "usage: prio"));
+    /* A number that does not fit 32 bits is none: 4294967296 would be 0, the highest priority, and 0x100000001 core 0. */
+    o = sh_type("prio victim 4294967296\n");
+    CHECK(strstr(o, "usage: prio") && v->base_prio == 9);
+    o = sh_type("prio victim 0x100000003\n");
+    CHECK(strstr(o, "usage: prio") && v->base_prio == 9);
+    o = sh_type("taskset victim 4294967297\n");
+    CHECK(strstr(o, "usage: taskset"));
+    o = sh_type("taskset victim 0xFFFFFFFF\n");             /* the largest one that does */
+    CHECK(strstr(o, "ok"));
+    o = sh_type("taskset victim 4294967295\n");
+    CHECK(strstr(o, "ok"));
+    {
+        char cmd[40];
+
+        snprintf(cmd, sizeof(cmd), "suspend 1%08x\n", (unsigned)(uintptr_t)v);     /* one digit too many */
+        o = sh_type(cmd);
+        CHECK(strstr(o, "no such thread") && !v->suspend_req);
+        snprintf(cmd, sizeof(cmd), "suspend 0%08x77\n", (unsigned)(uintptr_t)v);
+        o = sh_type(cmd);
+        CHECK(strstr(o, "no such thread") && !v->suspend_req);
+    }
     o = sh_type("kill nobody\n");
     CHECK(strstr(o, "no such thread: nobody"));
     {

@@ -96,6 +96,7 @@ KW_EXPORT(spi, kw_spi_transfer_held);
 static int spi_mem_is_bad(const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
 {
     return cfg == NULL || cfg->hz == 0u || op == NULL || op->addr_len > 4u ||
+           (op->addr_len == 3u && op->addr > 0xFFFFFFu) ||      /* the byte that is not sent makes it another address */
            (op->len != 0u && op->data == NULL && (op->flags & KW_SPI_MEM_CHECK) == 0u);
 }
 

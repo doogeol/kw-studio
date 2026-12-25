@@ -140,6 +140,42 @@ static void test_blockdev(void)
     CHECK(kw_blockdev_from_partition(ram, &pb, 1000) == KW_EINVAL && kw_blockdev_from_partition(ram, &pb, 256) == KW_EINVAL);
 }
 
+/* A block number whose unit number goes round in 32 bits, and a piece that leaves its block or does not lie on units: refused,
+ * and neither chip nor disk is touched. */
+static void test_blockdev_range(void)
+{
+    static const uint32_t parts[][2] = { { 0, 4097 }, { 4095, 2 }, { 4096, 1 }, { 4097, 0 }, { 0xFFFFFFFFu, 2 }, { 1, 0xFFFFFFFFu } };
+    static const uint32_t odd[][2] = { { 100, 512 }, { 0, 100 }, { 512, 700 }, { 3584, 1024 }, { 0xFFFFFE00u, 1024 } };
+    uint32_t i, cycles;
+
+    CHECK(kw_blockdev_from_partition(b, &pb, 0) == KW_OK && pb.bd.block_size == 4096);
+    memset(array0, 0x42, 0x60000);
+    cycles = hw0.cycles;
+    CHECK(pb.bd.erase(pb.bd.ctx, 1u << 20) == KW_EINVAL && pb.bd.erase(pb.bd.ctx, (1u << 20) + 5u) == KW_EINVAL);    /* 4 GiB */
+    CHECK(pb.bd.prog(pb.bd.ctx, 1u << 20, 0, buf, 16) == KW_EINVAL && pb.bd.read(pb.bd.ctx, 1u << 20, 0, back, 16) == KW_EINVAL);
+    CHECK(pb.bd.prog(pb.bd.ctx, 32, 0, buf, 16) == KW_EINVAL && pb.bd.erase(pb.bd.ctx, 0xFFFFFFFFu) == KW_EINVAL);
+    for (i = 0; i < sizeof parts / sizeof parts[0]; i++) {
+        CHECK(pb.bd.prog(pb.bd.ctx, 1, parts[i][0], buf, parts[i][1]) == KW_EINVAL);
+        CHECK(pb.bd.read(pb.bd.ctx, 1, parts[i][0], back, parts[i][1]) == KW_EINVAL);
+    }
+    CHECK(hw0.cycles == cycles && count_of(array0, 0x60000, 0x42) == 0x60000);
+
+    CHECK(kw_blockdev_from_partition(ram, &pb, 0) == KW_OK && pb.bd.block_size == 4096);
+    memset(buf, 0x24, 4096);
+    CHECK(kw_part_write(ram, 0, buf, 8) == KW_OK && kw_part_write(ram, 8, buf, 8) == KW_OK);
+    memset(buf, 0x99, 4096);
+    CHECK(pb.bd.prog(pb.bd.ctx, 1u << 29, 0, buf, 512) == KW_EINVAL && pb.bd.read(pb.bd.ctx, 1u << 29, 0, back, 512) == KW_EINVAL);
+    CHECK(pb.bd.erase(pb.bd.ctx, 1u << 29) == KW_EINVAL);
+    for (i = 0; i < sizeof odd / sizeof odd[0]; i++) {
+        CHECK(pb.bd.prog(pb.bd.ctx, 0, odd[i][0], buf, odd[i][1]) == KW_EINVAL);
+        CHECK(pb.bd.read(pb.bd.ctx, 0, odd[i][0], back, odd[i][1]) == KW_EINVAL);
+    }
+    CHECK(kw_part_read(ram, 0, back, 16) == KW_OK && count_of(back, 8192, 0x24) == 8192);
+    CHECK(pb.bd.prog(pb.bd.ctx, 1, 3584, buf, 512) == 0 && pb.bd.read(pb.bd.ctx, 1, 3584, back, 512) == 0 && count_of(back, 512, 0x99) == 512);
+    memset(back, 0, 8192);
+    CHECK(kw_part_write(ram, 0, back, 16) == KW_OK);        /* as the tests behind this one expect it */
+}
+
 static void test_ram_disk(void)
 {
     uint32_t i;
@@ -318,6 +354,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_flash)
     KW_TEST(test_geometry)
     KW_TEST(test_blockdev)
+    KW_TEST(test_blockdev_range)
     KW_TEST(test_ram_disk)
     KW_TEST(test_fs_on_flash)
     KW_TEST(test_fs_on_ram_disk)

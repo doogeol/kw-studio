@@ -147,7 +147,7 @@ static int cmd_put(kw_shell_t *sh, int argc, char **argv)
     const char *p;
     int r;
 
-    for (p = argc == 3 ? argv[2] : ""; *p >= '0' && *p <= '9'; p++)
+    for (p = argc == 3 ? argv[2] : ""; *p >= '0' && *p <= '9' && size < 100000000u; p++)    /* one digit more still fits */
         size = size * 10 + (uint32_t)(*p - '0');
     if (argc != 3 || *p || !size) {
         kw_shell_puts(sh, "usage: put <file> <size in bytes>\n");

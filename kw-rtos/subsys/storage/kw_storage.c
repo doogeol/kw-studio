@@ -159,11 +159,23 @@ int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g
 }
 
 /* ---- a partition as a block device: offsets and sizes are multiples of read_size, which is one unit ---- */
+/* 1: the block does not exist, or the piece leaves it or is not made of whole units. The number of the first unit could go round
+ * in 32 bits and pass the test of the partition as another block. */
+static int pb_bad(const struct kw_part_blockdev *pb, uint32_t block, uint32_t off, uint32_t size)
+{
+    uint32_t unit = pb->bd.read_size;
+
+    return block >= pb->bd.block_count || off > pb->bd.block_size || size > pb->bd.block_size - off ||
+           off % unit != 0u || size % unit != 0u;
+}
+
 static int pb_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
 {
     const struct kw_part_blockdev *pb = ctx;
     uint32_t unit = pb->bd.read_size;
 
+    if (pb_bad(pb, block, off, size))
+        return KW_EINVAL;
     return kw_part_read(pb->part, block * pb->block_units + off / unit, buf, size / unit);
 }
 
@@ -172,6 +184,8 @@ static int pb_prog(void *ctx, uint32_t block, uint32_t off, const void *buf, uin
     const struct kw_part_blockdev *pb = ctx;
     uint32_t unit = pb->bd.read_size;
 
+    if (pb_bad(pb, block, off, size))
+        return KW_EINVAL;
     return kw_part_write(pb->part, block * pb->block_units + off / unit, buf, size / unit);
 }
 
@@ -179,6 +193,8 @@ static int pb_erase(void *ctx, uint32_t block)
 {
     const struct kw_part_blockdev *pb = ctx;
 
+    if (pb_bad(pb, block, 0u, 0u))
+        return KW_EINVAL;
     return kw_part_erase(pb->part, block * pb->block_units, pb->block_units);
 }
 

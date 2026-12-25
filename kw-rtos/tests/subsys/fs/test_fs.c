@@ -2,6 +2,7 @@
  * and on a simulated SPI NOR flash chip, including power cuts. */
 #include "kw_test.h"
 #include <kw/kw_fs.h>
+#include <kw/kw_shell.h>
 #include <kw/spinor.h>
 #include "spi_nor_model.h"
 
@@ -128,6 +129,95 @@ static void test_ramdisk(void)
     bad = rd.dev;
     bad.block_size = 100;                               /* cache does not divide it */
     CHECK(kw_fs_mount(&fs, &bad, 1) == KW_EINVAL);
+}
+
+/* A request that leaves the disk or its block is refused and touches nothing. 1 << 23 blocks of 512 bytes are 4 GiB: in 32 bits
+ * that number stands for block 0. */
+static void test_ramdisk_range(void)
+{
+    static const uint32_t blocks[] = { 4u, 5u, 1u << 23, (1u << 23) + 1u, 0x80000000u, 0xFFFFFFFFu };
+    static const uint32_t parts[][2] = { { 0, 513 }, { 1, 512 }, { 512, 1 }, { 513, 0 }, { 0xFFFFFFFFu, 2 }, { 2, 0xFFFFFFFFu } };
+    static uint8_t mem[6 * 512], buf[1024];
+    kw_ramdisk_t rd;
+    uint32_t i, changed = 0;
+
+    memset(mem, 0x5A, sizeof(mem));
+    kw_ramdisk_init(&rd, mem + 512, 512, 4);
+    for (i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
+        CHECK(rd.dev.erase(rd.dev.ctx, blocks[i]) == KW_EINVAL);
+        CHECK(rd.dev.prog(rd.dev.ctx, blocks[i], 0, buf, 16) == KW_EINVAL);
+        CHECK(rd.dev.read(rd.dev.ctx, blocks[i], 0, buf, 16) == KW_EINVAL);
+    }
+    for (i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        CHECK(rd.dev.prog(rd.dev.ctx, 1, parts[i][0], buf, parts[i][1]) == KW_EINVAL);
+        CHECK(rd.dev.read(rd.dev.ctx, 1, parts[i][0], buf, parts[i][1]) == KW_EINVAL);
+    }
+    for (i = 0; i < sizeof(mem); i++)
+        changed += mem[i] != 0x5A;
+    for (i = 0; i < sizeof(buf); i++)
+        changed += buf[i] != 0;
+    CHECK(changed == 0);
+    CHECK(rd.dev.erase(rd.dev.ctx, 3) == 0 && mem[4 * 512 + 511] == 0xFF && mem[5 * 512] == 0x5A);
+    CHECK(rd.dev.prog(rd.dev.ctx, 3, 511, buf, 1) == 0 && rd.dev.read(rd.dev.ctx, 3, 0, buf, 512) == 0 && buf[510] == 0xFF && buf[511] == 0);
+}
+
+/* More bytes than a file can have. Position + size goes round in 32 bits, so littlefs would take them and read far behind buf. */
+static void test_write_too_long(void)
+{
+    static uint8_t mem[32 * 512];
+    static kw_ramdisk_t rd;
+    static kw_fs_t fs;
+    kw_file_t f;
+    char got[8];
+
+    kw_ramdisk_init(&rd, mem, 512, 32);
+    CHECK(kw_fs_mount(&fs, &rd.dev, 1) == KW_OK && kw_fs_write_file(&fs, "/f", "kept", 4) == KW_OK);
+    CHECK(kw_fs_write_file(&fs, "/f", "x", 0x80000000u) == KW_EINVAL && kw_fs_write_file(&fs, "/f", "x", 0xFFFFFFFFu) == KW_EINVAL);
+    CHECK(kw_fs_read_file(&fs, "/f", got, sizeof(got)) == 4 && memcmp(got, "kept", 4) == 0);     /* not even cut to 0 */
+    CHECK(kw_fs_open(&fs, &f, "/f", KW_FS_O_WRONLY | KW_FS_O_APPEND) == KW_OK);
+    CHECK(kw_fs_write(&f, "!", 0x80000000u) == KW_EINVAL && given_back(&fs));
+    CHECK(kw_fs_write(&f, "!", 0xFFFFFFFEu) == KW_EINVAL && given_back(&fs));
+    CHECK(kw_fs_write(&f, "!", 1) == 1 && kw_fs_close(&f) == KW_OK);
+    CHECK(kw_fs_read_file(&fs, "/f", got, sizeof(got)) == 5 && memcmp(got, "kept!", 5) == 0);
+    CHECK(kw_fs_unmount(&fs) == KW_OK);
+}
+
+/* put with a size that does not fit 32 bits: 4294967297 is 1 there, and the rest of the file would run as commands. */
+static char said[512];
+static uint32_t said_len;
+static void say(void *ctx, char c)
+{
+    (void)ctx;
+    if (said_len < sizeof(said) - 1u)
+        said[said_len++] = c;
+}
+static const char *type(kw_shell_t *sh, const char *line)
+{
+    said_len = 0;
+    memset(said, 0, sizeof(said));
+    while (*line)
+        kw_shell_feed(sh, *line++);
+    return said;
+}
+static void test_put_size(void)
+{
+    static const kw_shell_io_t io = { .putc = say };
+    static uint8_t mem[32 * 512];
+    static kw_ramdisk_t rd;
+    static kw_fs_t fs;
+    static kw_shell_t sh;
+    char got[8];
+
+    kw_ramdisk_init(&rd, mem, 512, 32);
+    CHECK(kw_fs_mount(&fs, &rd.dev, 1) == KW_OK && kw_fs_write_file(&fs, "/keep", "kept", 4) == KW_OK);
+    CHECK(kw_fs_shell_init(&fs) == KW_OK);
+    kw_shell_init(&sh, &io);
+    CHECK(strstr(type(&sh, "put /new 4294967297\nArm /keep\n"), "usage: put") != NULL);
+    CHECK(kw_fs_stat(&fs, "/keep", NULL) == KW_OK && kw_fs_stat(&fs, "/new", NULL) == KW_ENOENT);
+    CHECK(strstr(type(&sh, "put /new 4294967296\n"), "usage: put") && strstr(type(&sh, "put /new 99999999999\n"), "usage: put"));
+    CHECK(strstr(type(&sh, "put /new 3\nabc"), "ok") != NULL);
+    CHECK(kw_fs_read_file(&fs, "/new", got, sizeof(got)) == 3 && memcmp(got, "abc", 3) == 0);
+    CHECK(kw_fs_unmount(&fs) == KW_OK);
 }
 
 /* ---- 2. SPI NOR flash driver ------------------------------------------- */
@@ -699,6 +789,9 @@ static void test_purge_power_loss(void)
 
 KW_TESTS_BEGIN
     KW_TEST_NAMED("test_fs_ramdisk", test_ramdisk)
+    KW_TEST_NAMED("test_fs_ramdisk_range", test_ramdisk_range)
+    KW_TEST_NAMED("test_fs_write_too_long", test_write_too_long)
+    KW_TEST_NAMED("test_fs_put_size", test_put_size)
     KW_TEST_NAMED("test_fs_spinor", test_spinor)
     KW_TEST_NAMED("test_fs_power_loss", test_power_loss)
     KW_TEST_NAMED("test_fs_threads", test_fs_threads)

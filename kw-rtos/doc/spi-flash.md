@@ -137,7 +137,7 @@ kw_flash_seal(nor, KW_FLASH_SEAL_SEC(0), KW_FLASH_SEAL_KEY(KW_FLASH_SEAL_SEC(0))
 
 `kw_flash_sec_read()`, `_write()`, `_erase()`는 보안 레지스터 전부를 `sec_count * sec_size` 바이트의 한 영역으로 본다. Macronix의 OTP 영역은 지울 수 없다. `kw_flash_uid()`는 칩의 고유 번호를 준다(Macronix에는 없다).
 
-클래스가 모르는 명령은 보드가 `kw,user-opcodes`에 적어 두면 `kw_flash_cmd()`로 보낼 수 있다. 모드나 잠금을 바꾸는 명령은 적어도 보내지 않는다. 배열을 쓰거나 지우는 명령을 적으면 모든 주소에 닿으므로 조심한다.
+클래스가 모르는 명령은 보드가 `kw,user-opcodes`에 적어 두면 `kw_flash_cmd()`로 보낼 수 있다. 모드나 잠금을 바꾸는 명령은 적어도 보내지 않는다. 주소나 길이가 칩을 벗어나는 명령은 `KW_EINVAL`이고 보내지 않는다. 그래도 배열을 쓰거나 지우는 명령을 적으면 칩 안의 모든 주소에 닿으므로 조심한다.
 
 ## 여러 스레드, 전원, 절전
 

@@ -804,7 +804,8 @@ int kw_pool_init(kw_pool_t *p, void *mem, uint32_t blk_size, uint32_t nblk)
 
     if (!p || !mem || blk_size < sizeof(void *) ||
         (blk_size & (sizeof(void *) - 1)) ||
-        ((uintptr_t)mem & (sizeof(void *) - 1)))
+        ((uintptr_t)mem & (sizeof(void *) - 1)) ||
+        nblk > UINT32_MAX / blk_size || nblk * blk_size > UINTPTR_MAX - (uintptr_t)mem)
         return KW_EINVAL;
     p->lock.locked = 0;
     p->free = NULL;

@@ -84,13 +84,14 @@ static int usage(kw_shell_t *sh, const char *text)
     return KW_EINVAL;
 }
 
-/* Decimal or 0x-hex. Returns 0 if `s` is not a number. */
+/* Decimal or 0x-hex. Returns 0 if `s` is not a number or does not fit 32 bits. */
 static int parse_u32(const char *s, uint32_t *out_v)
 {
-    uint32_t v = 0, base = 10;
+    uint32_t v = 0, base = 10, most = 0xFFFFFFFFu / 10u;
 
     if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
         base = 16;
+        most = 0xFFFFFFFFu / 16u;
         s += 2;
     }
     if (!*s)
@@ -102,6 +103,8 @@ static int parse_u32(const char *s, uint32_t *out_v)
         else if (base == 16 && (*s | 0x20) >= 'a' && (*s | 0x20) <= 'f')
             d = (uint32_t)((*s | 0x20) - 'a') + 10;
         else
+            return 0;
+        if (v > most || v * base > 0xFFFFFFFFu - d)
             return 0;
         v = v * base + d;
     }
@@ -151,7 +154,7 @@ static kw_thread_t *look_up_thread(kw_shell_t *sh, const char *arg)
             return (kw_thread_t *)(uintptr_t)sh->threads[i].thread;
     strncpy(hex + 2, arg, sizeof(hex) - 3);     /* IDs are typed without 0x */
     hex[sizeof(hex) - 1] = 0;
-    is_num = parse_u32(hex, &id);
+    is_num = strlen(arg) <= 8u && parse_u32(hex, &id);          /* a longer one was cut: it would name another thread */
     for (i = 0; is_num && i < n; i++)
         if ((uint32_t)(uintptr_t)sh->threads[i].thread == id)
             return (kw_thread_t *)(uintptr_t)sh->threads[i].thread;

@@ -296,6 +296,8 @@ static void test_mem_fallback(void)
     CHECK(kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_OK);
     op = MEM(0xEB, 3, 0, 6, KW_SPI_MEM_CHECK | KW_SPI_MEM_ADDR_4 | KW_SPI_MEM_DATA_4, NULL, 1u);
     CHECK(kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_ENOTSUP);
+    op = MEM(0x20, 3, 0x1000000u, 0, 0, NULL, 0u);                  /* on three bytes this would be sector 0 */
+    CHECK(kw_spi_mem(&kw_dev_spi2, &slow, &op) == KW_EINVAL);
     CHECK(accesses == 0u && dev0.on == n);
     CLEAN();
 }
@@ -340,6 +342,11 @@ static void test_mem(void)
     CHECK(kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_ENOTSUP);      /* half a byte of dummy clocks */
     op = MEM(0x03, 3, 0, 0, KW_SPI_MEM_DATA_4 | KW_SPI_MEM_DATA_2, rx, 1u);
     CHECK(kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_ENOTSUP);
+    op = MEM(0x20, 3, 0x1000000u, 0, 0, NULL, 0u);                  /* more address than the command has bytes for */
+    CHECK(kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_EINVAL && kw_spi_mem(&kw_dev_spi3, &slow, &op) == KW_EINVAL);
+    op.addr = 0xFFFFFFFFu;
+    op.flags = KW_SPI_MEM_CHECK;
+    CHECK(kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_EINVAL);
     op = MEM(0x03, 5, 0, 0, 0, rx, 1u);
     CHECK(kw_spi_mem(&kw_dev_spi0, &slow, &op) == KW_EINVAL);
     op = MEM(0x03, 3, 0, 0, 0, rx, 1u);

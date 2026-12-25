@@ -469,6 +469,18 @@ static void test_heap_wakes_all(void)
     wait_done(2);
 }
 
+/* A number of blocks whose bytes do not fit the address space: refused before the first block is linked. */
+static void test_pool_range(void)
+{
+    static void *mem[4][2];
+    static kw_pool_t p;
+
+    CHECK(kw_pool_init(&p, mem, sizeof(mem[0]), 0xFFFFFFFFu) == KW_EINVAL);
+    CHECK(kw_pool_init(&p, mem, sizeof(mem[0]), 0xFFFFFFFFu / (uint32_t)sizeof(mem[0]) + 1u) == KW_EINVAL);
+    CHECK(kw_pool_init(&p, mem, 0x80000000u, 2) == KW_EINVAL);
+    CHECK(kw_pool_init(&p, mem, sizeof(mem[0]), 4) == KW_OK && p.nfree == 4 && kw_pool_alloc(&p) == (void *)mem[3]);
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_condvar)
     KW_TEST(test_queue_stack)
@@ -478,4 +490,5 @@ KW_TESTS_BEGIN
     KW_TEST(test_heap)
     KW_TEST(test_msgq_purge)
     KW_TEST(test_heap_wakes_all)
+    KW_TEST(test_pool_range)
 KW_TESTS_END

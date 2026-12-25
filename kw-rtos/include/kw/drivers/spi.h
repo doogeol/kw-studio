@@ -133,8 +133,9 @@ void kw_spi_unlock(const struct kw_device *bus);
  * hold the bus. Thread or boot. */
 int kw_spi_transfer_held(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n);
 /* One command of a memory chip. Takes the lock of the bus. KW_OK; KW_ENOTSUP: number of lines, dummy clocks or address
- * bytes that the controller cannot make; KW_EINVAL: cfg or op NULL, cfg->hz 0, more than 4 address bytes, data NULL with
- * len != 0 and without KW_SPI_MEM_CHECK; KW_ENODEV; KW_EISR; the results of the controller. Thread or boot. */
+ * bytes that the controller cannot make; KW_EINVAL: cfg or op NULL, cfg->hz 0, more than 4 address bytes, an address that does
+ * not fit into 3 when there are 3, data NULL with len != 0 and without KW_SPI_MEM_CHECK; KW_ENODEV; KW_EISR; the results of
+ * the controller. Thread or boot. */
 int kw_spi_mem(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op);
 /* kw_spi_mem() for the holder of kw_spi_lock(bus): as kw_spi_transfer_held(). KW_EPERM: the caller does not hold the bus.
  * Thread or boot. */

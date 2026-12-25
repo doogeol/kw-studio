@@ -311,10 +311,13 @@ int kw_fs_read(kw_file_t *f, void *buf, uint32_t size)
 }
 KW_EXPORT(fs, kw_fs_read);
 
+/* More bytes than a file can have. littlefs adds them to the position, which could go round in 32 bits. */
+static int too_long(uint32_t size) { return size > (uint32_t)LFS_FILE_MAX; }
+
 int kw_fs_write(kw_file_t *f, const void *buf, uint32_t size)
 {
     kw_fs_t *fs = f->fs;
-    int r = lock_open(fs, &f->open);
+    int r = too_long(size) ? KW_EINVAL : lock_open(fs, &f->open);
 
     if (r)
         return r;
@@ -502,7 +505,8 @@ KW_EXPORT(fs, kw_fs_read_file);
 int kw_fs_write_file(kw_fs_t *fs, const char *path, const void *buf, uint32_t size)
 {
     kw_file_t f;
-    int r = kw_fs_open(fs, &f, path, KW_FS_O_WRONLY | KW_FS_O_CREAT | KW_FS_O_TRUNC), c;
+    int r = too_long(size) ? KW_EINVAL :        /* before the old content is given up */
+                             kw_fs_open(fs, &f, path, KW_FS_O_WRONLY | KW_FS_O_CREAT | KW_FS_O_TRUNC), c;
     if (r)
         return r;
     r = kw_fs_write(&f, buf, size);
