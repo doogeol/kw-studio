@@ -1,10 +1,8 @@
 /* Requests of every size at every place that breaks a check, for driver ramdev: kw_block_read() and kw_block_write() either say
  * KW_EINVAL or copy exactly the blocks that they name (kw_sweep.h). The device is one of the test's own, whose memory lies between
- * two fields of a pattern. The kernel stand-in, one thread. */
-#include <kw/drivers/block.h>
-#include <kw/dtcfg/ramdev.h>
-#include "block/ramdev.h"
-#include <kw/guard.h>
+ * two fields of a pattern. Behind the entry check stands another one in front of the copy; it is called here directly. The
+ * kernel stand-in, one thread. */
+#include "../../../drivers/block/ramdev.c"
 #include "kw_stub_kernel.h"
 #include "kw_sweep.h"
 
@@ -14,7 +12,6 @@ static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { if (++failures < 30) printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 #define FIELD  8192u
-#define BLOCKS (KW_CFG_RAMDISK_BYTES / RAMDEV_BLOCK)
 static struct { uint8_t before[FIELD]; struct ramdev_data d; uint8_t after[FIELD]; } arena;
 static uint8_t should[sizeof arena], data[sizeof arena], back[sizeof arena];
 static struct kw_sweep_medium medium = { (const uint8_t *)&arena, should, sizeof arena, NULL, 0, 0 };
@@ -36,6 +33,41 @@ static int request(int write, uint32_t block, uint32_t count)
     if (good ? !write && memcmp(back, should + FIELD + at, len) != 0 : count != 0u)
         kw_sweep_harm++;
     return kw_sweep_accepted(&medium, "ramdev", block, count, 0, write) && good;
+}
+
+static struct kw_guard_trip trip(void)
+{
+    struct kw_guard_trip t;
+
+    kw_guard_get(&t);
+    return t;
+}
+
+/* The last check alone, with everything that the first one would have refused. */
+static uint32_t issue_sweep(const struct kw_sweep_set *set)
+{
+    uint32_t i, j, at, bytes, bad = 0, trips = trip().trips;
+
+    for (i = 0; i < set->n; i++)
+        for (j = 0; j < set->n; j++) {
+            const uint32_t block = set->v[i], count = set->v[j];
+            const int good = kw_sweep_in(block, count, BLOCKS);
+            const int r = ramdev_issue(block, count, &at, &bytes);
+
+            trips += !good;
+            bad += r != (good ? KW_OK : KW_EGUARD) || trip().trips != trips ||
+                   (good && (at != block * RAMDEV_BLOCK || bytes != count * RAMDEV_BLOCK));
+        }
+    return bad;
+}
+
+/* After a trip, of whatever storage: nothing is written, and reads go on. */
+static void test_latch(void)
+{
+    CHECK(trip().site == KW_GUARD_SITE_RAMDEV && trip().latched == 1u);
+    CHECK(kw_block_write(&disk, 0, data, 1) == KW_EGUARD && kw_block_write(&disk, BLOCKS, data, 1) == KW_EGUARD);
+    CHECK(kw_sweep_refused(&medium, "latch", 0, 1, 0, 1));
+    CHECK(kw_block_read(&disk, 0, back, 1) == KW_OK && memcmp(back, arena.d.mem, RAMDEV_BLOCK) == 0);
 }
 
 int main(void)
@@ -72,6 +104,9 @@ int main(void)
     CHECK(back[0] == 0x5A && back[RAMDEV_BLOCK] == 0x5A && back[2u * RAMDEV_BLOCK - 1u] == 0x5A);
     CHECK(kw_block_read(&disk, 0, back, 1) == KW_OK && back[RAMDEV_BLOCK] == 0x5A);
     kw_guard_code[0] = kw_guard_code[1] = 0u;
+    CHECK(trip().trips == 0u && kw_guard_seen[KW_GUARD_RAMDEV_L2] > 1000u && kw_guard_seen[KW_GUARD_RAMDEV_L4] == 0u);
+    CHECK(issue_sweep(&set) == 0u);
+    test_latch();
     kw_sweep_verdict();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;

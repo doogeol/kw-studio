@@ -1,6 +1,7 @@
 A disk of 8 blocks of 512 bytes, one cell per word.
 == system
 #include <string.h>
+#include <kw/guard.h>
 == include
 #include <kw/drivers/block.h>
 == members
@@ -22,8 +23,12 @@ static int @NAME@_move(const struct kw_device *dev, uint32_t cmd, uint32_t block
 
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
-    if (buf == NULL || block > @UP@_BLOCKS || count > @UP@_BLOCKS - block)      /* the sum could wrap around */
+    if (buf == NULL || !kw_span_ok(block, count, @UP@_BLOCKS))
         return KW_EINVAL;
+    if (cmd == @UP@_CMD_WRITE && kw_guard_latched())                    /* a storage guard has tripped */
+        return KW_EGUARD;
+    if (cmd == @UP@_CMD_WRITE && kw_guard_write(dev, 0, block, count) != KW_OK)
+        return KW_EPERM;                                                /* a boot slot, or another area that is closed */
     r = kw_drv_mutex_lock(&d->lock);
     if (r != KW_OK)
         return r;

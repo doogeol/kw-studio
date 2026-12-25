@@ -14,6 +14,9 @@
  *   M2  map      kw_dma_map(): RAM that the device reaches, not the running code      KW_EINVAL: bounce buffer or PIO
  *   M3  issue    before the start of the bus master: the bytes that it was given      KW_EGUARD
  *
+ * A range check cannot help when the address is valid and what lies there starts the system. So some areas are closed for
+ * writing until somebody opens them on purpose: kw_guard_write() below. The driver asks between L2 and L4: KW_EPERM.
+ *
  * L4 or M3 meets a bad request only when a layer above it is broken or memory is corrupt. That is no mistake of a caller: it is a
  * trip. The first one is kept, all are counted, and from then on every write and erase of all storage is refused until the
  * next reset (KW_CFG_STORAGE_GUARD_LATCH); reads go on, so that the system can still report and be repaired.
@@ -42,6 +45,8 @@ extern "C" {
 #define KW_GUARD_SITE_RAMDEV    7u  /* drivers/block/ramdev.c; bytes */
 #define KW_GUARD_SITE_RAMDISK   8u  /* drivers/block/ramdisk.c; bytes */
 #define KW_GUARD_SITE_DMA       9u  /* a bus master and memory; address, bytes */
+#define KW_GUARD_SITE_PART      10u /* subsys/storage: a request that has left its partition, or its block of one, after it had been
+                                     * accepted; units of the device */
 
 struct kw_guard_trip {              /* 16 bytes, one in the image */
     uint32_t trips;                 /* since the start; stops at 0xFFFFFFFF */
@@ -85,6 +90,49 @@ static inline int kw_guard_latched(void) { return *(volatile const uint8_t *)&kw
 static inline int kw_guard_latched(void) { return 0; }
 #endif
 
+/* ---- areas that are closed for writing --------------------------------------------------------------------------------------
+ *
+ * Closed from the start, on every medium and whichever call wants to write, erase, trim or discard:
+ *
+ *   KW_GUARD_ID_<LABEL>         a boot slot (partition with kw,index 1 to 4), a partition with kw,guarded, and one with read-only,
+ *                               which cannot be opened
+ *   KW_GUARD_ID_<HOST>_BOOT1    a boot area of an eMMC as a whole, with or without partitions; _BOOT2 the other one. To write a
+ *                               partition inside it, open that partition; the open area alone does not open its partitions
+ *
+ * The slots that the system runs from (KW_CFG_BOOT, information block) stay closed when they are open, but for their state
+ * block, where the updater confirms them. Everything else on a device, with or without a partition, is not concerned.
+ *
+ *     if (kw_guard_open(KW_GUARD_ID_FACTORY, KW_GUARD_KEY(KW_GUARD_ID_FACTORY)) == KW_OK) {
+ *         r = kw_part_write(&kw_partitions[KW_PART_FACTORY], 0, data, len);
+ *         kw_guard_close(KW_GUARD_ID_FACTORY);
+ *     }
+ *
+ * An open area is open for every thread. The key is no secret: it makes the opening a line of code that a reader finds. The
+ * updater opens the slot under work by itself, for the time of each of its calls. */
+#define KW_GUARD_KEY(id) (0x4B570000u ^ (uint32_t)(id) * 0x9E37u)
+
+struct kw_device;
+#if KW_CFG_DRIVER_MODEL && !defined(KW_MODULE_BUILD)
+/* For drivers of storage devices, behind the entry check of every write, erase, trim and discard. area: 0, or the boot area of an
+ * eMMC; start, count: units of the device. KW_OK, also for count 0; KW_EPERM: the range meets an area that is closed. Any
+ * context. */
+int kw_guard_write(const struct kw_device *dev, uint32_t area, uint32_t start, uint32_t count);
+/* Opens area `id` for writing until kw_guard_close(). KW_OK, also if it is open; KW_EINVAL: no such area, or key is not
+ * KW_GUARD_KEY(id); KW_EPERM: a read-only partition. Any context. */
+int kw_guard_open(uint32_t id, uint32_t key);
+/* Without effect on an area that is closed, or that does not exist. Any context. */
+void kw_guard_close(uint32_t id);
+#else   /* a device whose driver is a loadable module has no partitions, and an image without the driver model no table */
+static inline int kw_guard_write(const struct kw_device *dev, uint32_t area, uint32_t start, uint32_t count)
+{
+    (void)dev; (void)area; (void)start; (void)count;
+    return KW_OK;
+}
+#endif
+#if KW_CFG_SIM_BUS
+extern uint32_t kw_guard_all_open;      /* host: 1: nothing is closed, for a test that is about something else */
+#endif
+
 /* ---- for storage code: a check that belongs to a layer ----------------------------------------------------------------
  *
  *     if (!KW_GUARD_CHECK(RAMDISK_L2, kw_span_ok(off, size, block_size)))
@@ -108,6 +156,11 @@ enum kw_guard_layer {
     KW_GUARD_MEM_M1,                                                    /* kw_guard_dest() at the entry of a storage read */
     KW_GUARD_DMA_M2,                                                    /* kw_dma_map(), here that of arch/sim */
     KW_GUARD_DMA_M3, KW_GUARD_SPI_DMA_M3, KW_GUARD_MMC_M3,              /* dma_core.c, spi_dma.c, the hosts of drivers/mmc */
+    KW_GUARD_POLICY,                                                    /* kw_guard_write(): an area that nobody has opened */
+    KW_GUARD_RAMDEV_L2, KW_GUARD_RAMDEV_L4,                             /* ramdev.c */
+    KW_GUARD_PART_L1, KW_GUARD_PART_L3, KW_GUARD_PART_L4,               /* kw_storage.c: at attach, window, the sum behind it */
+    KW_GUARD_PB_L3, KW_GUARD_PB_L4,                                     /* its block devices: bytes of a block, units of a block */
+    KW_GUARD_UPDATE_L3, KW_GUARD_UPDATE_PIECE,                          /* kw_update.c: bytes of a slot, piece of an image file */
     KW_GUARD_LAYERS
 };
 #define KW_GUARD_BIT(layer) (1ull << KW_GUARD_##layer)

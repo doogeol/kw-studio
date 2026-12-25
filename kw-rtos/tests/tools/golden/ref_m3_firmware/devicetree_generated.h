@@ -152,15 +152,19 @@ extern const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND];
 #define KW_DT_SLOT1_START  0x00000000u
 #define KW_DT_SLOT1_COUNT  0x00000080u
 #define KW_DT_SLOT1_HWPART 1u
+#define KW_DT_SLOT1_GUARD  0u
 #define KW_DT_SLOT2_START  0x00000000u
 #define KW_DT_SLOT2_COUNT  0x00000080u
 #define KW_DT_SLOT2_HWPART 2u
+#define KW_DT_SLOT2_GUARD  2u
 #define KW_DT_SLOT3_START  0x00000080u
 #define KW_DT_SLOT3_COUNT  0x00000380u
 #define KW_DT_SLOT3_HWPART 1u
+#define KW_DT_SLOT3_GUARD  1u
 #define KW_DT_SLOT4_START  0x00000080u
 #define KW_DT_SLOT4_COUNT  0x00000380u
 #define KW_DT_SLOT4_HWPART 2u
+#define KW_DT_SLOT4_GUARD  3u
 
 /* The same as a table, for code that takes a partition as a parameter. */
 enum kw_dt_storage {
@@ -182,6 +186,19 @@ enum kw_dt_partition {
 };
 #define KW_DT_NUM_PARTITIONS 6
 extern const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS];
+
+/* Areas that are closed for writing until kw_guard_open(), kw/guard.h: boot slots, partitions with read-only or
+ * kw,guarded, and the boot areas of an eMMC as a whole. */
+enum kw_dt_guard {
+    KW_GUARD_ID_BL1_A,
+    KW_GUARD_ID_FW_A,
+    KW_GUARD_ID_BL1_B,
+    KW_GUARD_ID_FW_B,
+    KW_GUARD_ID_EMMC_DW_BOOT1,
+    KW_GUARD_ID_EMMC_DW_BOOT2,
+};
+extern const struct kw_guard_area kw_guards[6];
+#define KW_DT_NUM_GUARDS 6
 
 #endif /* KW_CFG_DRIVER_MODEL */
 

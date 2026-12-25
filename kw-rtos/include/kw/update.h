@@ -19,6 +19,10 @@
  * Confirm first, then start what feeds a watchdog: one that runs in a trial start is the deadline of the trial.
  * The power may fail at any point: the running slot is never written, but for its confirm word.
  *
+ * The slots are closed for writing (KW_PART_GUARDED, kw/guard.h). Every call below that writes opens the one slot that it has
+ * chosen and closes it before it returns, also with an error. Nobody else has to open one; who does finds all four closed behind
+ * a call of the updater.
+ *
  * Write protection of a flash chip is never changed here. An application that protects the slots opens the range
  * (kw_flash_protect() with KW_FLASH_PROT_VOLATILE) before kw_update_begin(), kw_update_trial(), kw_update_revoke() and, after
  * the restart, before kw_update_init() and kw_update_confirm(), and closes it afterwards.

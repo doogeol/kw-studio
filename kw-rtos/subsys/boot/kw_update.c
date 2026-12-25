@@ -6,6 +6,7 @@
 #include <devicetree_generated.h>
 #include <kw/boot.h>
 #include <kw/crc.h>
+#include <kw/guard.h>
 #include <kw/kw.h>
 #include <kw/kw_export.h>
 #include <kw/storage.h>
@@ -94,6 +95,7 @@ static struct {
     uint8_t ready;                      /* kw_update_init() has returned KW_OK */
     uint8_t result;                     /* enum kw_update_result */
     uint8_t tidy;                       /* the confirmation of this start still has to look at the other slots */
+    uint8_t target;                     /* the slot that the open update writes, as kw_update_begin() has chosen it */
     union {
         uint8_t b[BLOCK];
         uint32_t w[BLOCK / 4u];
@@ -107,11 +109,21 @@ __attribute__((weak)) uint32_t kw_board_boot_id(void)
 }
 
 /* ---- the medium: offsets inside a slot in bytes; on an eMMC whole blocks ---- */
+static uint32_t room_of(uint32_t slot) { return slot <= 2u ? 0x10000u : 0x70000u; }
+
+/* 1: whole units inside the slot, whose size is that of the boot contract. The partition layer compares with the devicetree. */
+static int in_slot(const struct kw_partition *p, uint32_t off, uint32_t len)
+{
+    return KW_GUARD_CHECK(UPDATE_L3, p->index - 1u < 4u && kw_span_ok(off, len, room_of(p->index)) && (off | len) % KW_DT_SLOT_UNIT == 0u);
+}
+
 /* One block, into the block buffer. Read once more after an error: too much follows from "cannot be read" for a single one. */
 static int slot_read(const struct kw_partition *p, uint32_t off)
 {
     int r, again = 1;
 
+    if (!in_slot(p, off, BLOCK))
+        return KW_EINVAL;
     do
         r = kw_part_read(p, off / KW_DT_SLOT_UNIT, upd.block.b, BLOCK / KW_DT_SLOT_UNIT);
     while (r == KW_EIO && again-- != 0);
@@ -120,22 +132,61 @@ static int slot_read(const struct kw_partition *p, uint32_t off)
 
 static int slot_write(const struct kw_partition *p, uint32_t off, const void *buf, uint32_t len)
 {
-    return kw_part_write(p, off / KW_DT_SLOT_UNIT, buf, len / KW_DT_SLOT_UNIT);
+    return in_slot(p, off, len) ? kw_part_write(p, off / KW_DT_SLOT_UNIT, buf, len / KW_DT_SLOT_UNIT) : KW_EINVAL;
 }
 
-/* KW_EPROT if the flash chip would ignore a write to these bytes of the slot. A flash that knows no protection has none. */
+#if ON_NOR
+static int slot_erase(const struct kw_partition *p, uint32_t off, uint32_t len)
+{
+    return in_slot(p, off, len) ? kw_part_erase(p, off, len) : KW_EINVAL;
+}
+#endif
+
+/* The slots are closed for writing (kw/guard.h). A call opens the one that it writes next, so at most one is open, and leave()
+ * closes it. */
+static const uint8_t slot_guard[5] = {
+    0xFFu,
+#ifdef KW_DT_SLOT1_START
+    [1] = KW_DT_SLOT1_GUARD,
+#else
+    [1] = 0xFFu,
+#endif
+#ifdef KW_DT_SLOT2_START
+    [2] = KW_DT_SLOT2_GUARD,
+#else
+    [2] = 0xFFu,
+#endif
+    [3] = KW_DT_SLOT3_GUARD, [4] = KW_DT_SLOT4_GUARD,
+};
+static void guard_close(void)
+{
+    uint32_t slot;
+
+    for (slot = 1; slot <= 4u; slot++)
+        kw_guard_close(slot_guard[slot]);
+}
+static int guard_open(uint32_t slot)
+{
+    guard_close();
+    return kw_guard_open(slot_guard[slot], KW_GUARD_KEY(slot_guard[slot]));
+}
+
+/* Opens the slot, until another one is opened or the call ends. KW_EPROT if the flash chip would ignore a write to its first len
+ * bytes. A flash that knows no protection has none. */
 static int slot_open(const struct kw_partition *p, uint32_t len)
 {
 #if ON_NOR
     struct kw_flash_prot q = { .ask = { p->start, len } };
     int r = kw_flash_protection(kw_storage[p->storage], &q);
 
-    return r == KW_ENOTSUP ? KW_OK : r != KW_OK ? r : q.hit ? KW_EPROT : KW_OK;
+    if (r != KW_OK && r != KW_ENOTSUP)
+        return r;
+    if (r == KW_OK && q.hit)
+        return KW_EPROT;
 #else
-    (void)p;
     (void)len;
-    return KW_OK;
 #endif
+    return guard_open(p->index);
 }
 
 /* Sets one word of the state record of the image with this header CRC and reads it back. */
@@ -179,13 +230,13 @@ static int wipe(const struct kw_partition *p)
 /* Destroys the header and makes room for an image file of `total` bytes. */
 static int clear_slot(const struct kw_partition *p, uint32_t total)
 {
-    int r = wipe(p);
+    int r = total >= PAYLOAD_AT && total <= room_of(p->index) ? wipe(p) : KW_EINVAL;
 
     if (r != KW_OK)
         return r;
 #if ON_NOR
-    r = kw_part_erase(p, 0, PAYLOAD_AT);
-    return r == KW_OK ? kw_part_erase(p, PAYLOAD_AT, ROUND_UP(total, 4096u) - PAYLOAD_AT) : r;
+    r = slot_erase(p, 0, PAYLOAD_AT);
+    return r == KW_OK ? slot_erase(p, PAYLOAD_AT, ROUND_UP(total, 4096u) - PAYLOAD_AT) : r;
 #else
     (void)total;
     memset(upd.block.b, 0, BLOCK);
@@ -260,7 +311,6 @@ static int seal(const struct kw_partition *p, const uint8_t *head, uint32_t conf
 /* ---- slots ---- */
 static uint32_t type_of(uint32_t slot) { return slot <= 2u ? KW_UPDATE_BL1 : KW_UPDATE_FIRMWARE; }
 static uint32_t other(uint32_t slot) { return slot <= 2u ? 3u - slot : 7u - slot; }
-static uint32_t room_of(uint32_t slot) { return slot <= 2u ? 0x10000u : 0x70000u; }
 
 /* What the information block says about the stage of this type. Behind a valid block only, like the next three. */
 static const uint8_t *stage(uint32_t type)
@@ -460,6 +510,7 @@ static int writable(uint32_t slot)
 /* ---- calls ---- */
 static int leave(int r)
 {
+    guard_close();
     (void)kw_mutex_unlock(&lock);
     return r;
 }
@@ -601,6 +652,7 @@ int kw_update_begin(struct kw_update *u, uint32_t type, uint32_t flags)
     if (r == KW_OK) {
         *u = (struct kw_update){ .part = kw_part_find(slot), .flags = flags, .slot = (uint8_t)slot, .type = (uint8_t)type };
         upd.writer = u;
+        upd.target = (uint8_t)slot;
     }
     return leave(r);
 }
@@ -652,7 +704,8 @@ static int take(struct kw_update *u, const uint8_t *data, uint32_t len)
     int r = KW_OK;
 
     for (; len != 0u && r == KW_OK; data += n, len -= n) {
-        if (u->pos == u->total && u->pos != 0u)
+        /* The rest of the file has to fit into what its header has announced. */
+        if (!KW_GUARD_CHECK(UPDATE_PIECE, u->pos < BLOCK || kw_span_ok(u->pos, len, u->total)))
             return KW_EINVAL;
         n = BLOCK - u->pos % BLOCK;
         if (n > len)
@@ -675,7 +728,9 @@ int kw_update_write(struct kw_update *u, const void *data, uint32_t len)
         return r;
     if (u == NULL || upd.writer != u)
         return leave(KW_EINVAL);
-    r = take(u, data, len);
+    r = guard_open(upd.target);
+    if (r == KW_OK)
+        r = take(u, data, len);
     if (r != KW_OK)
         upd.writer = NULL;
     return leave(r);
@@ -690,7 +745,9 @@ int kw_update_finish(struct kw_update *u)
     if (u == NULL || upd.writer != u)
         return leave(KW_EINVAL);
     upd.writer = NULL;
-    r = u->total == 0u || u->pos != u->total ? KW_EINVAL : seal(u->part, u->head, u->flags & KW_UPDATE_F_CONFIRMED);
+    r = u->total == 0u || u->pos != u->total ? KW_EINVAL : guard_open(upd.target);
+    if (r == KW_OK)
+        r = seal(u->part, u->head, u->flags & KW_UPDATE_F_CONFIRMED);
     return leave(r);
 }
 
@@ -740,6 +797,7 @@ int kw_update_trial(uint32_t slot, uint32_t wdt_s)
         return leave(r);
     (void)kw_boot_request((slot <= 2u ? KW_BOOT_REQ_TRY_BL1(slot) : KW_BOOT_REQ_TRY_FW(slot)) | KW_BOOT_REQ_WDT(wdt_s) |
                           KW_BOOT_REQ_TRIAL_SENT, KW_BOOT_REQ_LOADER_BITS);
+    guard_close();
     kw_boot_reset();                    /* the lock stays held: nobody writes to a slot any more */
 }
 
@@ -774,7 +832,9 @@ static int confirm(void)
         struct kw_update_slot *s = &v[running(type)].s;
 
         if (s->slot != 0u && s->state != KW_UPD_CONFIRMED) {
-            r = set_word(kw_part_find(s->slot), WORD_CONFIRM, s->hdr_crc);
+            r = guard_open(s->slot);
+            if (r == KW_OK)
+                r = set_word(kw_part_find(s->slot), WORD_CONFIRM, s->hdr_crc);
             if (r == KW_OK)
                 s->state = KW_UPD_CONFIRMED;
             else if (r == KW_EPERM && type == KW_UPDATE_BL1)

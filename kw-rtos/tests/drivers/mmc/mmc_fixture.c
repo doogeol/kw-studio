@@ -94,6 +94,7 @@ void mmc_power_on(char part)
     uint32_t i;
 
     CHECK(mmc_clean());
+    kw_guard_all_open = 1;                              /* the boot areas are closed for writing: test_emmc_guard.c */
     if (mmc_host_irq() != 0u)
         kw_arch_irq_disable(mmc_host_irq());
     if (H->f_max != 0u) {                               /* it was probed. A device that is still busy may not like its end */

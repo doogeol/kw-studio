@@ -62,7 +62,7 @@ static int nor_raw(nor_dev_t dev, uint32_t cmd, uint32_t addr, void *data, uint3
 /* A command without an address. */
 static int nor_io(nor_dev_t dev, uint32_t cmd, void *data, uint32_t len) { return nor_raw(dev, cmd, 0u, data, len); }
 
-static int nor_cmd(nor_dev_t dev, uint32_t op) { return nor_io(dev, op, NULL, 0u); }
+static inline __attribute__((always_inline)) int nor_cmd(nor_dev_t dev, uint32_t op) { return nor_io(dev, op, NULL, 0u); }
 static int nor_get(nor_dev_t dev, uint32_t op, uint8_t *v, uint32_t n) { return nor_io(dev, op, v, n); }
 
 static uint32_t nor_pause(nor_dev_t dev, uint32_t us)
@@ -1229,6 +1229,13 @@ static const uint8_t nor_never[] = {
     0x01, 0x06, 0x11, 0x2C, 0x2F, 0x31, 0x35, 0x38, 0x42, 0x44, 0x50, 0x60, 0x66, 0x68, 0x77, 0x99, 0xB1, 0xB7, 0xB9, 0xC0, 0xC7,
 };
 
+/* Commands that change the array, and the address bytes that the chip takes behind them. With fewer the data would be the address, with
+ * more the chip would see another address than the one that was judged. */
+static const uint8_t nor_change[][2] = {
+    { 0x02, 3 }, { 0x20, 3 }, { 0x32, 3 }, { 0x52, 3 }, { 0x81, 3 }, { 0xA2, 3 }, { 0xD8, 3 },
+    { 0x12, 4 }, { 0x21, 4 }, { 0x34, 4 }, { 0x3E, 4 }, { 0x5C, 4 }, { 0xDC, 4 },
+};
+
 /* 1: nothing is written: the board says so, or two sources tell different sizes of the chip. */
 static uint32_t nor_fixed(nor_dev_t dev)
 {
@@ -1254,6 +1261,9 @@ static int nor_user_cmd(nor_dev_t dev, const struct kw_flash_cmd *user)
         return KW_EPERM;
     if (wren != 0u && !KW_GUARD_CHECK(LATCH, !kw_guard_latched()))
         return KW_EGUARD;
+    for (i = 0u; i < sizeof nor_change / sizeof nor_change[0]; i++)
+        if (nor_change[i][0] == c.opcode && nor_change[i][1] != c.addr_len)
+            return KW_EINVAL;
     if (c.addr_len > 4u || (c.len != 0u && check == 0u && !kw_span_mem(c.data, c.len)))
         return KW_EINVAL;
     if (c.len != 0u && check == 0u && (c.flags & KW_SPI_MEM_OUT) == 0u && !KW_GUARD_CHECK(MEM_M1, kw_guard_dest(c.data, c.len)))
@@ -1261,6 +1271,10 @@ static int nor_user_cmd(nor_dev_t dev, const struct kw_flash_cmd *user)
     /* A chip ignores the address bits that it does not need: behind its end lies its start. */
     if (!KW_GUARD_CHECK(NOR_L2, c.addr_len == 0u || (c.addr < size && kw_span_ok(c.addr, c.len, size))))
         return KW_EINVAL;
+    /* What else than a read the command does is not known: at most to the 64 KiB blocks that hold its bytes. */
+    if (c.addr_len != 0u && (wren != 0u || c.len == 0u || (c.flags & KW_SPI_MEM_OUT) != 0u) &&
+        kw_guard_write(dev, 0u, c.addr & ~0xFFFFu, ((c.addr & 0xFFFFu) + (c.len != 0u ? c.len : 1u) + 0xFFFFu) & ~0xFFFFu) != KW_OK)
+        return KW_EPERM;
     /* Asked before the write enable, which would stay behind when the controller refuses the command. */
     r = nor_addr_io(dev, cmd | NOR_CHECK, c.addr, c.data, c.len);
     if (r != KW_OK || check != 0u)
@@ -1296,6 +1310,8 @@ static int nor_ask(nor_dev_t dev, uint32_t kind, uint32_t a, const void *p, uint
         if (!KW_GUARD_CHECK(NOR_L2, b != 0u && kw_span_ok(a, b, d->size) &&
                                     (kind != OP_ERASE || ((a | b) & (d->erase_min - 1u)) == 0u)))
             return KW_EINVAL;
+        if (kind != OP_READ && kw_guard_write(dev, 0u, a, b) != KW_OK)
+            return KW_EPERM;
     }
     if (kind == OP_READ || kind == OP_WRITE || kind == OP_UID || kind == OP_SEC_READ || kind == OP_SEC_WRITE)
         return kw_span_mem(p, b) &&

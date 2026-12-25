@@ -151,6 +151,12 @@ BOARD_ERRORS = [
     ('memory region without a size', ('empty: rom@0 { reg = <0 0>; }; chosen { kw,rom = &empty; };', '', ''), {}),
     ('partition behind the end of the flash', ('', '', SPI % 'partition@ff000 { label = "a"; kw,index = <0>; reg = <0xff000 0x2000>; };'), {}),
     ('partition with a reserved label', ('', '', SPI % 'partition@0 { label = "ro"; kw,index = <0>; reg = <0 0x1000>; };'), {}),
+    ('partition with the name of the other flag', ('', '', SPI % 'partition@0 { label = "guarded"; kw,index = <0>; reg = <0 0x1000>; };'), {}),
+    ('kw,guarded with a value', ('', '', SPI % A.replace('reg =', 'kw,guarded = <1>; reg =')), {}),
+    ('more areas closed for writing than a word has bits', ('', '', SPI % ' '.join(
+        'partition@%x { label = "p%d"; kw,index = <%d>; reg = <0x%x 0x1000>; %s; };' % (i * 0x1000, i, i + 10, i * 0x1000, ('read-only', 'kw,guarded')[i % 2])
+        for i in range(17))), {}),
+    ('partition with the name of a boot area', ('', '', 'm: ' + CARD.replace('"fs"', '"m-boot1"').replace('reg = <0 0x1000>;', 'reg = <0 0x1000>; kw,guarded;')), {}),
     # ---- arrays and rows ----
     ('array property missing', ('', '', TAB % ''), {}),
     ('array element too large', ('', '', TAB % 'kw,weights = <1 65536>;'), {}),
@@ -725,7 +731,7 @@ class Boards(unittest.TestCase):
         """KW_DT_SLOT<n>_*: the partitions 1 to 4, whatever they are called, in units of their one device."""
         def slots(tail):
             h = generate(('', '', tail))[1]['devicetree_generated.h']
-            return {n: int(v, 0) for n, v in re.findall(r'#define KW_DT_SLOT(\w+) +(\w+)u\n', h)}
+            return {n: int(v, 0) for n, v in re.findall(r'#define KW_DT_SLOT(\w+) +(\w+)u\n', h) if not n.endswith('_GUARD')}
 
         def part(label, number, start, size):
             return 'partition@%x { label = "%s"; kw,index = <%d>; reg = <0x%x 0x%x>; }; ' % (start, label, number, start, size)
@@ -747,6 +753,39 @@ class Boards(unittest.TestCase):
         self.assertEqual(slots(MMC % (card % (table % ('partitions', user)))),
                          {'_UNIT': 512, '3_START': 2304, '3_COUNT': 896, '3_HWPART': 0, '4_START': 3200, '4_COUNT': 896, '4_HWPART': 0})
         self.assertEqual(slots(SPI % A), {})
+
+    def test_areas_closed_for_writing(self):
+        """kw_guards[]: boot slots, kw,guarded, read-only, and the boot areas of every eMMC; what no property names stays open."""
+        nor = ('partition@0 { label = "two"; kw,index = <2>; reg = <0 0x1000>; }; partition@1000 { label = "open"; kw,index = <5>; reg = <0x1000 0x1000>; };'
+               ' partition@2000 { label = "facts"; kw,index = <6>; reg = <0x2000 0x1000>; read-only; };'
+               ' partition@3000 { label = "keys 1"; kw,index = <0>; reg = <0x3000 0x1000>; kw,guarded; };'
+               ' partition@4000 { label = "four"; kw,index = <4>; reg = <0x4000 0x1000>; };')
+        outs = generate(('', '', SPI % nor + 'm: ' + CARD))[1]
+        c, h = outs['devicetree_generated.c'], outs['devicetree_generated.h']
+        table = c[c.index('kw_guards[KW_DT_NUM_GUARDS] = {'):]
+        rows = re.findall(r'\[KW_GUARD_ID_(\w+)\] += { .start = (\w+)u, .count = (\w+)u, .dev = (\d+), .area = (\d), .flags = (\w+), .slot = (\d) }, +/\* (\w+) \*/',
+                          table[:table.index('};')])
+        self.assertEqual([(n, int(s, 0), int(k, 0), a, f, slot, d) for n, s, k, _, a, f, slot, d in rows], [
+            ('TWO', 0, 0x1000, '0', '0', '2', 'nor0'), ('FACTS', 0x2000, 0x1000, '0', 'KW_GUARD_F_RO', '0', 'nor0'),
+            ('KEYS_1', 0x3000, 0x1000, '0', '0', '0', 'nor0'), ('FOUR', 0x4000, 0x1000, '0', '0', '4', 'nor0'),
+            ('M_BOOT1', 0, 0xFFFFFFFF, '1', 'KW_GUARD_F_WHOLE', '0', 'm'), ('M_BOOT2', 0, 0xFFFFFFFF, '2', 'KW_GUARD_F_WHOLE', '0', 'm')])
+        order = re.findall(r'^    &kw_dev_(\w+),', c[c.index('kw_devices[KW_DT_NUM_DEVICES] = {'):c.index('kw_dev_class[')], re.M)
+        self.assertEqual([order[int(row[3])] for row in rows], [row[7] for row in rows])        # the index is the one of kw_devices[]
+        self.assertEqual(re.findall(r'^    KW_GUARD_ID_(\w+),$', h, re.M), [row[0] for row in rows])
+        self.assertRegex(h, r'#define KW_DT_SLOT2_GUARD +0u\n')
+        self.assertRegex(h, r'#define KW_DT_SLOT4_GUARD +3u\n')
+        self.assertRegex(h, r'#define KW_DT_NUM_GUARDS 6\n')
+        flags = dict(re.findall(r'\[KW_PART_(\w+)\] += {.*?\.flags = ([\w| ]+),', c))
+        self.assertEqual(flags, {'TWO': 'KW_PART_GUARDED', 'OPEN': '0', 'FACTS': 'KW_PART_RO | KW_PART_GUARDED', 'KEYS_1': 'KW_PART_GUARDED',
+                                 'FOUR': 'KW_PART_GUARDED', 'FS': '0'})
+        facts = json.loads(outs['devicetree_generated.json'])
+        self.assertEqual([(g['enum'], g['can_open']) for g in facts['guards']][:2], [('KW_GUARD_ID_TWO', True), ('KW_GUARD_ID_FACTS', False)])
+        # an eMMC without partitions has boot areas all the same; a board with nothing to close has no table
+        outs = generate(('', '', 'm: ' + MMC % ''))[1]
+        self.assertRegex(outs['devicetree_generated.h'], r'#define KW_DT_NUM_GUARDS 2\n')
+        outs = generate(('', '', SPI % A))[1]
+        self.assertRegex(outs['devicetree_generated.h'], r'#define KW_DT_NUM_GUARDS 0\n')
+        self.assertNotIn('kw_guards', outs['devicetree_generated.c'] + outs['devicetree_generated.h'])
 
     def test_class_of_each_storage_device(self):
         """kw_storage_class[] goes with kw_storage[]: the partition layer branches on it."""
@@ -1022,7 +1061,7 @@ class Boards(unittest.TestCase):
         self.assertEqual(set(re.findall(r'#define KW_DT_CLASS_\w+ +(\d+)', h)), {'0'})
         # every number that a header or a class core asks for exists, and nothing names a device
         self.assertEqual(set(re.findall(r'#define KW_DT_(NUM_\w+|DMA_SLOTS|HAS_DEV_CFLAGS) +(\d+)\n', h)), {
-            (n, '0') for n in ('NUM_DEVICES', 'NUM_EARLY_DEVICES', 'NUM_DEPS', 'NUM_DEVNAMES', 'NUM_UNBOUND', 'NUM_PARTITIONS',
+            (n, '0') for n in ('NUM_DEVICES', 'NUM_EARLY_DEVICES', 'NUM_DEPS', 'NUM_DEVNAMES', 'NUM_UNBOUND', 'NUM_PARTITIONS', 'NUM_GUARDS',
                                'NUM_STORAGE', 'DMA_SLOTS', 'HAS_DEV_CFLAGS')})
         self.assertNotRegex(h, 'extern|KW_DT_CONSOLE|KW_DT_SYSTEM_TIMER')
 

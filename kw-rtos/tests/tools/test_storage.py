@@ -22,6 +22,8 @@ CALLS = ('kw_part_erase', 'kw_part_find', 'kw_part_geometry', 'kw_part_read', 'k
 EMMC = {'kw_emmc_read', 'kw_emmc_write', 'kw_emmc_sync', 'kw_emmc_get_info', 'kw_emmc_quiesce'}
 TABLES = {'kw_partitions', 'kw_storage', 'kw_storage_class'}
 DEVICES = {'kw_devices', 'kw_dev_class'}
+GUARD = {'kw_guard_trip'}                           # the second check behind the window (kw/guard.h)
+ATOMIC = {'kw_atomic_rmw', 'kw_atomic_load'}        # what is known of a partition is a bit; on a CPU that has no such instruction
 
 
 class Layer(Compile):
@@ -59,10 +61,12 @@ extern const uint8_t kw_storage_class[4];
     def test_an_image_refers_to_its_own_classes_only(self):
         for kind in ('cortex-m0', 'cortex-m3'):
             with self.subTest(kind=kind):
-                self.assertEqual(self.undefined(self.layer(kind, 2, flash=1)), TABLES)
-                self.assertEqual(self.undefined(self.layer(kind, 2, block=1)), TABLES | DEVICES | {'kw_dev_get', 'kw_dev_put'})
-                self.assertEqual(self.undefined(self.layer(kind, 2, mmc=1)), TABLES | DEVICES | EMMC)
-                self.assertEqual(self.undefined(self.layer(kind, 2, flash=1, mmc=1)), TABLES | DEVICES | EMMC)
+                def names(**classes):
+                    return self.undefined(self.layer(kind, 2, **classes)) - ATOMIC
+                self.assertEqual(names(flash=1), TABLES | GUARD)
+                self.assertEqual(names(block=1), TABLES | GUARD | DEVICES | {'kw_dev_get', 'kw_dev_put'})
+                self.assertEqual(names(mmc=1), TABLES | GUARD | DEVICES | EMMC)
+                self.assertEqual(names(flash=1, mmc=1), TABLES | GUARD | DEVICES | EMMC)
 
     def test_an_image_without_partitions(self):
         for kind in ('cortex-m0', 'cortex-m3'):
@@ -74,15 +78,15 @@ extern const uint8_t kw_storage_class[4];
                                  DEVICES | {'kw_dev_get', 'kw_dev_put', 'kw_emmc_quiesce'})
 
     def test_one_jump(self):
-        """From a call of the layer to the driver: one call through the table of the device, and no function in between. GCC
-        merges the jumps of two classes whose operation has the same slot."""
+        """From a call of the layer to the driver: one call through the table of the device, and in front of it one call of the
+        window check. GCC merges the jumps of two classes whose operation has the same slot."""
         for kind in ('cortex-m0', 'cortex-m3'):
             for name, classes in (('flash', {'flash': 1}), ('block', {'block': 1}), ('both', {'flash': 1, 'block': 1})):
                 with self.subTest(kind=kind, name=name):
                     code = self.functions(self.layer(kind, 2, **classes))
                     for call in ('kw_part_read', 'kw_part_write'):
                         self.assertIn(self.jumps(code[call]), range(1, len(classes) + 1), code[call])
-                        self.assertFalse([i for i in code[call] if re.match(r'bl ', i)], code[call])
+                        self.assertLessEqual(len([i for i in code[call] if re.match(r'bl ', i)]), 1, code[call])
 
 
 class Boards(unittest.TestCase):
@@ -109,7 +113,7 @@ class Boards(unittest.TestCase):
                                      r'\.index = (\d+)', text):
                     rows[int(m[5])] = (int(m[3]), int(m[1], 16) * unit, int(m[2], 16) * unit, m[4])
                 medium = 'mmc' if unit == 512 else 'flash'
-                self.assertEqual([rows[n] for n in (1, 2, 3, 4)], [(*slot, '0') for slot in self.SLOTS[medium]])
+                self.assertEqual([rows[n] for n in (1, 2, 3, 4)], [(*slot, 'KW_PART_GUARDED') for slot in self.SLOTS[medium]])
                 seen.append(medium)
         self.assertEqual(set(seen), {'mmc', 'flash'})
 

@@ -26,10 +26,10 @@ interrupt lines: 11 table rows of 5 bytes for 6 used lines
 partitions:
     9  nor-data   on nor0     area 0  start 0x00000000  count 0x00100000
     8  fs         on emmc_dw  area 0  start 0x00000800  count 0x00020000
-    1  bl1-a      on emmc_dw  area 1  start 0x00000000  count 0x00000080
-    3  fw-a       on emmc_dw  area 1  start 0x00000080  count 0x00000380
-    2  bl1-b      on emmc_dw  area 2  start 0x00000000  count 0x00000080
-    4  fw-b       on emmc_dw  area 2  start 0x00000080  count 0x00000380
+    1  bl1-a      on emmc_dw  area 1  start 0x00000000  count 0x00000080  closed for writing
+    3  fw-a       on emmc_dw  area 1  start 0x00000080  count 0x00000380  closed for writing
+    2  bl1-b      on emmc_dw  area 2  start 0x00000000  count 0x00000080  closed for writing
+    4  fw-b       on emmc_dw  area 2  start 0x00000080  count 0x00000380  closed for writing
 
 notes:
   /soc/spi@40004000: 'interrupts' is not used: driver "xspi" has no interrupt handler

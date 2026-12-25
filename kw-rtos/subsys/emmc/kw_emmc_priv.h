@@ -98,7 +98,8 @@ static inline struct kw_emmc_card *emmc_card(const struct kw_device *dev)
 }
 
 /* The start of every call of a user: asks for the arguments and the state of the device, takes the lock and makes the checks of
- * kw_emmc_enter(). op: EMMC_OP_*; all but READ are refused after a guard has tripped (KW_EGUARD). buf: count blocks, or for an erase
+ * kw_emmc_enter(). op: EMMC_OP_*; all but READ are refused after a guard has tripped (KW_EGUARD), and
+ * where nobody has opened the area for writing (KW_EPERM, kw_guard_write()). buf: count blocks, or for an erase
  * anything but NULL. KW_OK: the caller owns the lock and the card is ready. Otherwise nobody does. */
 int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count, uint32_t op);
 

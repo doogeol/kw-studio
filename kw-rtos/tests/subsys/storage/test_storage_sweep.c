@@ -1,9 +1,8 @@
 /* Requests of every size at every place that breaks a check, through a partition and through the block device of a partition: they
  * are refused with KW_EINVAL, or they touch exactly what they name, and never another partition (kw_sweep.h). What no partition
- * covers stays within reach of the device itself. The kernel stand-in, one thread. */
-#include <kw/drivers/block.h>
-#include <kw/storage.h>
-#include <devicetree_generated.h>
+ * covers stays within reach of the device itself, and so does everything when a partition is bad. The second check of each path,
+ * behind the sum and behind the divisions, is called here directly. The kernel stand-in, one thread. */
+#include "../../../subsys/storage/kw_storage.c"
 #include "block/ramdev.h"
 #include "kw_stub_kernel.h"
 #include "kw_sweep.h"
@@ -99,12 +98,83 @@ static void test_partitions(void)
     }
 }
 
+static struct kw_guard_trip trip(void)
+{
+    struct kw_guard_trip t;
+
+    kw_guard_get(&t);
+    return t;
+}
+
+/* A partition behind the end of its device: every call refuses it, the driver is not asked, and the others and the device go on. */
+static void test_bad_partition(void)
+{
+    const struct kw_partition *p = kw_part_find(9);
+    struct kw_partition copy = *p;
+    struct kw_storage_geometry g;
+    struct kw_part_blockdev pb;
+    uint32_t round, seen = kw_guard_seen[KW_GUARD_RAMDEV_L2];
+
+    for (round = 0; round < 2u; round++) {              /* each of these seven calls asks the device; then all again */
+        CHECK(kw_part_read(p, 0, back, 1) == KW_EINVAL && kw_part_write(p, 0, data, 1) == KW_EINVAL && kw_part_erase(p, 0, 1) == KW_EINVAL);
+        CHECK(kw_part_geometry(p, &g) == KW_EINVAL && kw_part_sync(p) == KW_EINVAL && kw_part_read(p, 0, back, 0) == KW_EINVAL);
+        CHECK(kw_blockdev_from_partition(p, &pb, 0) == KW_EINVAL && kw_guard_seen[KW_GUARD_RAMDEV_L2] == seen);
+        CHECK(kw_part_geometry(kw_part_find(8), &g) == KW_OK && g.count == 8u && kw_part_read(kw_part_find(8), 7, back, 1) == KW_OK);
+        CHECK(kw_block_read(&kw_dev_ramdisk0, 39, back, 1) == KW_OK);
+        CHECK(kw_storage_attach() == KW_EINVAL && kw_guard_seen[KW_GUARD_PART_L1] == 7u * (round + 1u));
+    }
+    copy.start = 0;                                     /* a partition that somebody has made up */
+    CHECK(kw_part_read(&copy, 0, back, 1) == KW_EINVAL && kw_part_write(&copy, 0, data, 1) == KW_EINVAL && kw_part_sync(&copy) == KW_EINVAL);
+    CHECK(kw_sweep_refused(&medium, "bad partition", 0, 0, 0, 1));
+}
+
+/* What the first check would have refused arrives at the second one. */
+static void test_issue(void)
+{
+    static struct kw_sweep_set set, offs;
+    const struct kw_partition *p = kw_part_find(7);
+    struct kw_part_blockdev pb;
+    uint32_t i, j, k, unit, count, bad = 0, trips = trip().trips;
+
+    kw_sweep_edges(&set, p->count, 1);
+    kw_sweep_wraps(&set, B);
+    kw_sweep_add(&set, 0u - p->start);
+    for (i = 0; i < set.n; i++)
+        for (j = 0; j < set.n; j++) {
+            const int good = kw_sweep_in(set.v[i], set.v[j], p->count);
+            int r;
+
+            unit = set.v[i];
+            r = part_issue(p, &unit, set.v[j]);
+            trips += !good;
+            bad += r != (good ? KW_OK : KW_EGUARD) || trip().trips != trips || (good && unit != p->start + set.v[i]);
+        }
+    CHECK(bad == 0u && trip().site == KW_GUARD_SITE_PART);
+    CHECK(kw_blockdev_from_partition(p, &pb, 1024) == KW_OK);
+    kw_sweep_wraps(&set, 1024);
+    kw_sweep_wraps(&set, 2);
+    kw_sweep_edges(&offs, 1024, B);
+    for (i = 0; i < set.n; i++)
+        for (j = 0; j < offs.n; j++)
+            for (k = 0; k < offs.n; k++) {
+                const uint32_t o = offs.v[j], n = offs.v[k];
+                const int good = (uint64_t)set.v[i] * 2u <= 0xFFFFFFFFu && kw_sweep_in(o, n, 1024) && o % B == 0u && n % B == 0u;
+                const int r = pb_issue(&pb, set.v[i], o, n, &unit, &count);
+
+                trips += !good;
+                bad += r != (good ? KW_OK : KW_EGUARD) || trip().trips != trips ||
+                       (good && (unit != set.v[i] * 2u + o / B || count != n / B));
+            }
+    CHECK(bad == 0u);
+}
+
 /* Blocks that no partition covers: the first and the last one of the gap, and of the device. */
 static void test_gap(void)
 {
     static const uint32_t at[] = { 24, 31, 0, 39 };
     uint32_t i;
 
+    memset(&kw_guard_record, 0, sizeof kw_guard_record);    /* a control may have made the driver refuse all writes */
     for (i = 0; i < 4u; i++) {
         kw_sweep_begin(&medium);
         memset(data, (int)(0xC0u + i), B);
@@ -132,7 +202,11 @@ int main(void)
     medium.is = mem;
     kw_sweep_begin(&medium);
     test_partitions();
+    CHECK(trip().trips == 0u && kw_guard_seen[KW_GUARD_PART_L3] > 100u && kw_guard_seen[KW_GUARD_PB_L3] > 100u);
+    CHECK(kw_guard_seen[KW_GUARD_RAMDEV_L2] == 0u);     /* a partition refuses by itself */
+    test_bad_partition();
     test_gap();
+    test_issue();
     kw_sweep_verdict();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;

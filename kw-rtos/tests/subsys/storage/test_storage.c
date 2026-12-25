@@ -2,6 +2,8 @@
  * of a RAM disk, two file systems on one chip, and a power cut at many places of a write and in every program and erase. */
 #include "kw_test_pool.h"
 #include <devicetree_generated.h>
+#include <kw/guard.h>
+#include <kw/drivers/flash.h>
 #include <kw/kw_fs.h>
 #include <kw/storage.h>
 #include "kw_sim_bus.h"
@@ -61,6 +63,7 @@ static void test_not_ready(void)
 {
     CHECK(kw_part_read(b, 0, buf, 1) == KW_ENODEV && kw_part_geometry(b, &g) == KW_ENODEV && kw_part_geometry(ram, &g) == KW_ENODEV);
     CHECK(kw_blockdev_from_partition(b, &pb, 0) == KW_ENODEV);
+    CHECK(kw_storage_attach() == KW_ENODEV);
     CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(&kw_dev_nor0) && kw_dev_is_ready(&kw_dev_nor1) && kw_dev_is_ready(&kw_dev_ramdisk0));
 }
 
@@ -68,6 +71,31 @@ static void test_find(void)
 {
     CHECK(kw_part_find(3) == b && kw_part_find(1) == a && kw_part_find(7) == ram);
     CHECK(kw_part_find(9) == NULL && kw_part_find(0) == NULL && kw_part_find(0xFFFFFFFFu) == NULL && kw_part_find(259) == NULL);
+}
+
+/* The partitions that do not fit are bad, and nothing else is the worse for it. */
+static void test_attach(void)
+{
+    static const uint32_t bad[] = { KW_PART_ODD, KW_PART_BIG, KW_PART_OFF };
+    uint32_t i, cycles;
+
+    CHECK(kw_storage_attach() == KW_EINVAL);
+    cycles = hw1.cycles;
+    for (i = 0; i < 3u; i++) {
+        const struct kw_partition *p = &kw_partitions[bad[i]];
+
+        CHECK(kw_part_read(p, 0, buf, 1) == KW_EINVAL && kw_part_write(p, 0, buf, 1) == KW_EINVAL && kw_part_erase(p, 0, 0x1000) == KW_EINVAL);
+        CHECK(kw_part_sync(p) == KW_EINVAL && kw_part_geometry(p, &g) == KW_EINVAL);
+    }
+    CHECK(hw1.cycles == cycles);
+    CHECK(kw_part_geometry(&kw_partitions[KW_PART_CUT], &g) == KW_OK && kw_part_read(&kw_partitions[KW_PART_CUT], 0x7FFF, buf, 1) == KW_OK);
+    /* the device itself, where a bad partition begins, and its last byte */
+    CHECK(kw_flash_write(&kw_dev_nor1, 0x30000, "x", 1) == KW_OK && kw_flash_erase(&kw_dev_nor1, 0x3F000, 0x1000) == KW_OK);
+    CHECK(kw_flash_write(&kw_dev_nor1, 0x3FFFF, "y", 1) == KW_OK && array1[0x30000] == 'x' && array1[0x3FFFF] == 'y');
+    CHECK(kw_flash_erase(&kw_dev_nor1, 0x30000, 0x10000) == KW_OK);
+    /* "b" is a boot slot by its number. The tests behind this one use it as any other partition. */
+    CHECK(kw_part_write(b, 0, buf, 1) == KW_EPERM && kw_part_erase(b, 0, 0x1000) == KW_EPERM);
+    CHECK(kw_guard_open(KW_GUARD_ID_B, KW_GUARD_KEY(KW_GUARD_ID_B)) == KW_OK);
 }
 
 static void test_window(void)
@@ -350,6 +378,7 @@ static void test_clean(void)
 KW_TESTS_BEGIN
     KW_TEST(test_not_ready)
     KW_TEST(test_find)
+    KW_TEST(test_attach)
     KW_TEST(test_window)
     KW_TEST(test_flash)
     KW_TEST(test_geometry)

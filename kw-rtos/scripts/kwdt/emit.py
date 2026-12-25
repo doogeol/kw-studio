@@ -202,7 +202,8 @@ def emit(gen, src_name, src_dir='.'):
             for p in slots:
                 n = 'KW_DT_SLOT%d' % p['number']
                 rows += [(n + '_START', '0x%08xu' % p['start'], None), (n + '_COUNT', '0x%08xu' % p['count'], None),
-                         (n + '_HWPART', '%du' % p['hw'], None)]
+                         (n + '_HWPART', '%du' % p['hw'], None),
+                         (n + '_GUARD', '%du' % [g['slot'] for g in gen.guards].index(p['number']), None)]
             h += _defs(rows) + ['']
         h.append('/* The same as a table, for code that takes a partition as a parameter. */')
         h.append('enum kw_dt_storage {')
@@ -217,6 +218,13 @@ def emit(gen, src_name, src_dir='.'):
         h += ['};', '#define KW_DT_NUM_PARTITIONS %d' % len(gen.partitions)]
         h.append('extern const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS];')
         h.append('')
+    if gen.guards:
+        h.append('/* Areas that are closed for writing until kw_guard_open(), kw/guard.h: boot slots, partitions with read-only or')
+        h.append(' * kw,guarded, and the boot areas of an eMMC as a whole. */')
+        h.append('enum kw_dt_guard {')
+        h += ['    KW_GUARD_ID_%s,' % g['ident'] for g in gen.guards]
+        h += ['};', 'extern const struct kw_guard_area kw_guards[%d];' % len(gen.guards)]
+    h += ['#define KW_DT_NUM_GUARDS %d' % len(gen.guards), '']
     h += ['#endif /* KW_CFG_DRIVER_MODEL */', '', '#endif /* KW_DEVICETREE_GENERATED_H */']
 
     # ---- source ----
@@ -325,7 +333,16 @@ def emit(gen, src_name, src_dir='.'):
         for p in gen.partitions:
             c.append('    %-*s = { .start = 0x%08xu, .count = 0x%08xu, .storage = KW_STORAGE_%s, .hw_part = %d, .flags = %s, .index = %d },'
                      % (width + 2, '[%s]' % p['enum'], p['start'], p['count'], p['dev'].ident.upper(), p['hw'],
-                        'KW_PART_RO' if p['ro'] else '0', p['number']))
+                        ' | '.join((['KW_PART_RO'] if p['ro'] else []) + (['KW_PART_GUARDED'] if p['guarded'] else [])) or '0',
+                        p['number']))
+        c += ['};', '']
+    if gen.guards:
+        c.append('const struct kw_guard_area kw_guards[KW_DT_NUM_GUARDS] = {')
+        width = max(len(g['ident']) for g in gen.guards)
+        for g in gen.guards:
+            c.append('    %-*s = { .start = 0x%08xu, .count = 0x%08xu, .dev = %d, .area = %d, .flags = %s, .slot = %d },   /* %s */'
+                     % (width + 14, '[KW_GUARD_ID_%s]' % g['ident'], g['start'], g['count'], index[g['dev']], g['hw'],
+                        'KW_GUARD_F_RO' if g['ro'] else 'KW_GUARD_F_WHOLE' if g['whole'] else '0', g['slot'], g['dev'].ident))
         c += ['};', '']
     c.append('#endif /* KW_CFG_DRIVER_MODEL */')
 
@@ -383,8 +400,11 @@ def emit(gen, src_name, src_dir='.'):
         'memory': dict((k.lower(), [b_, s]) for k, b_, s, _ in gen.chosen_info['mem']),
         'ram': gen.chosen_info['ram'],
         'partitions': [{'label': p['label'], 'enum': p['enum'], 'index': p['number'], 'storage': p['dev'].ident,
-                        'hw_part': p['hw'], 'start': p['start'], 'count': p['count'], 'read_only': p['ro']}
+                        'hw_part': p['hw'], 'start': p['start'], 'count': p['count'], 'read_only': p['ro'],
+                        'guarded': p['guarded']}
                        for p in gen.partitions],
+        'guards': [{'enum': 'KW_GUARD_ID_' + g['ident'], 'storage': g['dev'].ident, 'hw_part': g['hw'], 'start': g['start'],
+                    'count': g['count'], 'slot': g['slot'], 'can_open': not g['ro']} for g in gen.guards],
         'left_out': [[n.path(), why] for n, why in gen.skipped],
         'origin': dict((n.path(), dict((name, _src(p, src_dir)) for name, p in n.props.items()))
                        for n in gen.root.walk() if n.props and not why_disabled(n)),
@@ -410,7 +430,8 @@ def emit(gen, src_name, src_dir='.'):
     if gen.partitions:
         rep += ['', 'partitions:']
         rep += ['  %3d  %-10s on %-8s area %d  start 0x%08x  count 0x%08x%s'
-                % (p['number'], p['label'], p['dev'].ident, p['hw'], p['start'], p['count'], '  read-only' if p['ro'] else '')
+                % (p['number'], p['label'], p['dev'].ident, p['hw'], p['start'], p['count'],
+                   '  read-only' if p['ro'] else '  closed for writing' if p['guarded'] else '')
                 for p in gen.partitions]
     rep += ['', 'notes:'] + (['  ' + n for n in gen.notes] or ['  (none)'])
     # A driver may size its data by the largest table of the image. One that is loadable here may not: see emit_dtcfg().

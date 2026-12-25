@@ -60,8 +60,9 @@ static void *queue_pop(kw_queue_t *q)
 
 enum { AT_TAIL, AT_HEAD, KEEP };         /* KEEP: at the tail, also if a getter waits (kw_queue_append_keep()) */
 
-/* Kernel lock held. */
-static void queue_insert_slow(kw_queue_t *q, void *item, int how)
+/* Kernel lock held. In place in both callers: a function of its own costs an interrupt that submits work a stack frame more
+ * (tests/emu/kernel/run_stack.py), and the second caller is only in images with delayed work. */
+static inline __attribute__((always_inline)) void queue_insert_slow(kw_queue_t *q, void *item, int how)
 {
     kw_thread_t *w;
 

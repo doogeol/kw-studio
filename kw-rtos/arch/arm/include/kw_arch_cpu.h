@@ -248,7 +248,7 @@ uint32_t *kw_arm_start_prepare(void);
 /* Top of the handler stack of the calling core. Boot, from kw_arch_start(). */
 uint32_t *kw_arm_hstack_top(void);
 /* The stacks of the idle threads. */
-extern uint32_t kw_arm_istack[KW_CFG_NUM_CORES][KW_IDLE_STACK_BYTES / 4];
+extern uint32_t kw_arm_istack[KW_CFG_NUM_CORES][(KW_CFG_IDLE_STACK_SIZE + KW_IDLE_STACK_LOG) / 4];
 /* Enables the line of the inter-processor interrupt on the calling core. Boot, every core. */
 void kw_arm_irq_init(void);
 /* What the fault entries call. `frame`: the 8 registers that the CPU has stacked. `exc_return`: LR of the handler. Returns

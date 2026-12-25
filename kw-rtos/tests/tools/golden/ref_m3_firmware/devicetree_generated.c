@@ -256,10 +256,19 @@ const uint8_t kw_storage_class[KW_DT_NUM_STORAGE] = {
 const struct kw_partition kw_partitions[KW_DT_NUM_PARTITIONS] = {
     [KW_PART_NOR_DATA] = { .start = 0x00000000u, .count = 0x00100000u, .storage = KW_STORAGE_NOR0, .hw_part = 0, .flags = 0, .index = 9 },
     [KW_PART_FS]       = { .start = 0x00000800u, .count = 0x00020000u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 0, .flags = 0, .index = 8 },
-    [KW_PART_BL1_A]    = { .start = 0x00000000u, .count = 0x00000080u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 1, .flags = 0, .index = 1 },
-    [KW_PART_FW_A]     = { .start = 0x00000080u, .count = 0x00000380u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 1, .flags = 0, .index = 3 },
-    [KW_PART_BL1_B]    = { .start = 0x00000000u, .count = 0x00000080u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 2, .flags = 0, .index = 2 },
-    [KW_PART_FW_B]     = { .start = 0x00000080u, .count = 0x00000380u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 2, .flags = 0, .index = 4 },
+    [KW_PART_BL1_A]    = { .start = 0x00000000u, .count = 0x00000080u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 1, .flags = KW_PART_GUARDED, .index = 1 },
+    [KW_PART_FW_A]     = { .start = 0x00000080u, .count = 0x00000380u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 1, .flags = KW_PART_GUARDED, .index = 3 },
+    [KW_PART_BL1_B]    = { .start = 0x00000000u, .count = 0x00000080u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 2, .flags = KW_PART_GUARDED, .index = 2 },
+    [KW_PART_FW_B]     = { .start = 0x00000080u, .count = 0x00000380u, .storage = KW_STORAGE_EMMC_DW, .hw_part = 2, .flags = KW_PART_GUARDED, .index = 4 },
+};
+
+const struct kw_guard_area kw_guards[KW_DT_NUM_GUARDS] = {
+    [KW_GUARD_ID_BL1_A]         = { .start = 0x00000000u, .count = 0x00000080u, .dev = 5, .area = 1, .flags = 0, .slot = 1 },   /* emmc_dw */
+    [KW_GUARD_ID_FW_A]          = { .start = 0x00000080u, .count = 0x00000380u, .dev = 5, .area = 1, .flags = 0, .slot = 3 },   /* emmc_dw */
+    [KW_GUARD_ID_BL1_B]         = { .start = 0x00000000u, .count = 0x00000080u, .dev = 5, .area = 2, .flags = 0, .slot = 2 },   /* emmc_dw */
+    [KW_GUARD_ID_FW_B]          = { .start = 0x00000080u, .count = 0x00000380u, .dev = 5, .area = 2, .flags = 0, .slot = 4 },   /* emmc_dw */
+    [KW_GUARD_ID_EMMC_DW_BOOT1] = { .start = 0x00000000u, .count = 0xffffffffu, .dev = 5, .area = 1, .flags = KW_GUARD_F_WHOLE, .slot = 0 },   /* emmc_dw */
+    [KW_GUARD_ID_EMMC_DW_BOOT2] = { .start = 0x00000000u, .count = 0xffffffffu, .dev = 5, .area = 2, .flags = KW_GUARD_F_WHOLE, .slot = 0 },   /* emmc_dw */
 };
 
 #endif /* KW_CFG_DRIVER_MODEL */

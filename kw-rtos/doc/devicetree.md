@@ -574,7 +574,8 @@ nor0: flash@0 {
 | `label` | 필수로 여긴다. 없으면 노드 이름을 쓴다. 31자 이하 `A-Za-z0-9 ._+-`, 보드에서 하나뿐. C 이름은 `KW_DT_PART_<라벨>_...` |
 | `kw,index` | 필수, 0~254, 보드에서 하나뿐. **다른 이미지와 다음 버전이 이 파티션을 아는 번호**다. 파티션을 옮겨도 번호는 그대로 두고, 한 번 쓴 번호를 다른 파티션에 주지 않는다 |
 | `reg` | `<시작 크기>`, **바이트**. 장치의 단위(NOR 1바이트, eMMC와 RAM 디스크 512바이트)의 배수 |
-| `read-only;` | 쓰기와 지우기를 거부한다 |
+| `read-only;` | 쓰기와 지우기를 거부한다. 파티션 함수만이 아니라 장치를 물리 주소로 부르는 함수도 그렇다 |
+| `kw,guarded;` | 쓰기와 지우기를 `kw_guard_open()`으로 열 때까지 거부한다. `kw,index` 1~4는 적지 않아도 그렇다 ([설명](storage.md#쓰기가-닫혀-있는-자리)) |
 
 파티션을 쓰는 코드는 [storage.md](storage.md)에 있다. 파티션은 시작 주소 순서로 쓰고 겹치지 않아야 한다. SPI NOR 플래시 노드의 다른 속성은 [spi-flash.md](spi-flash.md)에 있다. 장치 노드에 `size`가 있으면 끝이 그 안에 있는지 검사한다. 여기서 `size`는 바이트다.
 
@@ -582,7 +583,7 @@ eMMC는 `card@0`(`compatible = "mmc-card"`) 안에 쓴다. 노드 이름이 하�
 
 파티션이 있는 저장 장치의 드라이버는 이미지에 들어 있어야 한다. 파티션을 읽는 코드와 마운트한 파일 시스템은 장치의 참조를 잡지 않으므로, 그 드라이버를 `DT_MODULES`로 돌리면 구성이 멈춘다.
 
-C에서는 `KW_DT_PART_CONFIG_START`, `_SIZE`(장치의 단위), `_AREA`, `_INDEX`, `_DEVICE`, `_CLASS`를 쓰거나, 같은 값이 든 표 `kw_partitions[]`를 쓴다. `kw,index`가 1~4인 파티션은 BL1(1, 2)과 펌웨어(3, 4)의 자리다. 이름과 상관없이 `KW_DT_SLOT<번호>_START`, `_COUNT`, `_HWPART`와 단위 `KW_DT_SLOT_UNIT`(NOR 1, eMMC 512)도 나온다.
+C에서는 `KW_DT_PART_CONFIG_START`, `_SIZE`(장치의 단위), `_AREA`, `_INDEX`, `_DEVICE`, `_CLASS`를 쓰거나, 같은 값이 든 표 `kw_partitions[]`를 쓴다. `kw,index`가 1~4인 파티션은 BL1(1, 2)과 펌웨어(3, 4)의 자리다. 이름과 상관없이 `KW_DT_SLOT<번호>_START`, `_COUNT`, `_HWPART`와 단위 `KW_DT_SLOT_UNIT`(NOR 1, eMMC 512)도 나온다. 쓰기가 닫혀 있는 자리의 표는 `kw_guards[]`, 그 번호는 `KW_GUARD_ID_<라벨>`이다.
 
 ## 파생 칩과 보드
 
@@ -1008,9 +1009,11 @@ status 1
 | `a fixed-partitions node must be named …` | 세 이름 중 하나를 쓴다 |
 | `'size' of … must be one or two cells: the capacity in bytes` | 용량을 바이트로 쓴다 |
 | `partition … needs exactly one 'reg' entry <offset size>` | 시작과 크기 하나씩 |
-| `property '…' is not supported in a partition…` | 파티션의 속성은 넷뿐이다 |
+| `property '…' is not supported in a partition…` | 파티션의 속성은 다섯뿐이다 |
 | `partition label "…": 1 to 31 characters …` | 쓸 수 있는 글자로 바꾼다 |
-| `partition label "…" is reserved (KW_PART_RO is a flag)` | 다른 이름을 쓴다 |
+| `partition label "…" is reserved (KW_PART_… is a flag)` | 다른 이름을 쓴다 |
+| `the partition "…" has the name of a whole boot area: …` | eMMC의 부트 영역과 이름이 겹친다. 다른 라벨을 쓴다 |
+| `… areas are closed for writing, at most 16 can be: …` | `kw,guarded`나 `read-only`를 줄이거나 이웃한 파티션을 합친다 |
 | `partition "…" needs 'kw,index = <n>' (0 to 254): …` | 보드에서 쓰지 않은 번호를 준다 |
 | `partitions "…" (…) and "…" both have kw,index …` | 새 파티션에 새 번호를 준다. 있던 번호를 바꾸지 않는다 |
 | `boot slots (kw,index 1 to 4) lie on two devices: …` | 번호 1~4는 BL1과 펌웨어의 자리다. 네 자리를 한 저장 장치에 둔다 |

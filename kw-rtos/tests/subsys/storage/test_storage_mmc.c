@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <kw/emmc.h>
+#include <kw/guard.h>
 #include <kw/storage.h>
 #include <devicetree_generated.h>
 #include "kw_sim_bus.h"
@@ -58,6 +59,7 @@ static const struct kw_partition *user = &kw_partitions[KW_PART_USER], *bl1 = &k
 
 static void test_calls(void)
 {
+    CHECK(kw_storage_attach() == KW_OK);
     CHECK(kw_part_read(user, 3, buf, 2) == KW_OK && LAST('r', KW_EMMC_AREA_USER, 0x803u, 2) && last.buf == buf);
     CHECK(kw_part_write(user, 0x3FFF, buf, 1) == KW_OK && LAST('w', KW_EMMC_AREA_USER, 0x47FFu, 1) && last.buf == buf);
     CHECK(kw_part_read(bl1, 0, buf, 1) == KW_OK && LAST('r', KW_EMMC_AREA_BOOT1, 0u, 1));
@@ -89,17 +91,24 @@ static void test_geometry(void)
     CHECK(pb.bd.erase(pb.bd.ctx, 1) == KW_OK && calls == 0 && pb.bd.sync(pb.bd.ctx) == KW_OK && last.what == 's');
     /* The size of the area that holds the partition counts, not that of another one. */
     boot_blocks = BOOT_BLOCKS - 1;
+    CHECK(kw_storage_attach() == KW_EINVAL && kw_part_read(fw_a, 0, buf, 1) == KW_EINVAL && kw_part_read(fw_b, 0, buf, 1) == KW_EINVAL);
+    CHECK(kw_part_read(bl1, 0, buf, 1) == KW_OK && kw_part_read(user, 0, buf, 1) == KW_OK);
     CHECK(kw_blockdev_from_partition(fw_a, &pb, 0) == KW_EINVAL && kw_blockdev_from_partition(bl1, &pb, 0) == KW_OK);
     CHECK(kw_blockdev_from_partition(user, &pb, 0) == KW_OK);
     boot_blocks = 0;                                        /* a device without boot areas */
     CHECK(kw_part_geometry(fw_b, &g) == KW_EINVAL && kw_part_geometry(user, &g) == KW_OK);
+    CHECK(kw_storage_attach() == KW_EINVAL && kw_part_read(bl1, 0, buf, 1) == KW_EINVAL && kw_part_geometry(bl1, &g) == KW_EINVAL);
     boot_blocks = BOOT_BLOCKS;
+    CHECK(kw_storage_attach() == KW_OK && kw_part_geometry(bl1, &g) == KW_OK);
     sec_count = USER_BLOCKS - 1;
     CHECK(kw_blockdev_from_partition(user, &pb, 0) == KW_EINVAL && kw_blockdev_from_partition(fw_b, &pb, 0) == KW_OK);
     sec_count = USER_BLOCKS;
     result = KW_ENODEV;
     CHECK(kw_part_geometry(user, &g) == KW_ENODEV && kw_blockdev_from_partition(user, &pb, 0) == KW_ENODEV);
+    /* Nobody can say how large it is: nothing goes through its partitions, and the first call that can asks again. */
+    CHECK(kw_storage_attach() == KW_ENODEV && kw_part_erase(user, 0, 1) == KW_ENODEV && last.what == 'i');
     result = KW_OK;
+    CHECK(kw_part_read(user, 1, buf, 1) == KW_OK && LAST('r', KW_EMMC_AREA_USER, 0x801u, 1));
 }
 
 static void test_sync_all(void)

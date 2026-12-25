@@ -817,6 +817,7 @@ static void test_dest(void)
 
 int main(void)
 {
+    kw_guard_all_open = 1;                      /* boot slots are closed for writing: tests/subsys/storage/test_storage_guard.c */
     test_probe();
     test_absent();
     test_busy_at_probe();

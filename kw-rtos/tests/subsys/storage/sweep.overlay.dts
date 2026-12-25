@@ -1,6 +1,7 @@
 /*
  * A RAM disk of 40 blocks with a partition at its start, one in the middle and one at its end; the blocks 24 to 31 belong to
- * none. An overlay of boards/sim/board.dts.
+ * none, and one partition is behind the end: the devicetree does not know how large the disk is. An overlay of
+ * boards/sim/board.dts.
  */
 / {
 	ramdisk0: ramdisk {
@@ -14,6 +15,7 @@
 			partition@0 { label = "first"; kw,index = <6>; reg = <0x0000 0x1000>; };
 			partition@1000 { label = "middle"; kw,index = <7>; reg = <0x1000 0x2000>; };
 			partition@4000 { label = "last"; kw,index = <8>; reg = <0x4000 0x1000>; };
+			partition@5000 { label = "beyond"; kw,index = <9>; reg = <0x5000 0x1000>; };
 		};
 	};
 };

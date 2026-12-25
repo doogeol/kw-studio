@@ -15,6 +15,7 @@ kw_mod_load_begin       # memset() of a kw_mod_loader_t
 
 # Calls that share one function and tell it which of them it is, by one argument more.
 kw_queue_append
+kw_queue_append_keep
 kw_trig_post
 
 # Test code.

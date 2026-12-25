@@ -289,7 +289,7 @@ static void main_thread(void *arg)
 
     (void)arg;
     path_line = KW_DT_PATH0_IRQ;
-    if (kw_dev_init(1) != 0)
+    if (kw_dev_init(1) != 0 || kw_storage_attach() != KW_OK)   /* the first call on a partition would compare it with the chip */
         finish(1);
     started = 1;
     (void)kw_thread_join(&tick_t, KW_FOREVER);          /* a thread that is ready is work for the scheduler */

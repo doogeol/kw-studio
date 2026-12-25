@@ -1,0 +1,21 @@
+/*
+ * A RAM disk of 40 blocks: a partition at its start, one that is closed for writing, a gap, one that is read-only, the last one,
+ * and one behind the end.
+ */
+/ {
+	ramdisk0: ramdisk {
+		compatible = "kw,ramdisk";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "first"; kw,index = <6>; reg = <0x0000 0x1000>; };
+			partition@1000 { label = "closed"; kw,index = <7>; reg = <0x1000 0x1000>; kw,guarded; };
+			partition@3000 { label = "fixed"; kw,index = <8>; reg = <0x3000 0x1000>; read-only; };
+			partition@4000 { label = "last"; kw,index = <9>; reg = <0x4000 0x1000>; };
+			partition@5000 { label = "beyond"; kw,index = <10>; reg = <0x5000 0x1000>; };
+		};
+	};
+};

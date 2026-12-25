@@ -15,28 +15,45 @@ static int ramdev_check(const struct kw_device *dev, uint32_t block, const void 
 {
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
-    return buf == NULL || block > BLOCKS || count > BLOCKS - block ? KW_EINVAL : KW_OK;     /* the sum could wrap around */
+    return buf == NULL || !KW_GUARD_CHECK(RAMDEV_L2, kw_span_ok(block, count, BLOCKS)) ? KW_EINVAL : KW_OK;
+}
+
+/* Directly in front of the copy: the bytes, in the array itself. */
+static int ramdev_issue(uint32_t block, uint32_t count, uint32_t *at, uint32_t *bytes)
+{
+    if (KW_GUARD_CHECK(RAMDEV_L4, kw_span_mul(block, RAMDEV_BLOCK, at) && kw_span_mul(count, RAMDEV_BLOCK, bytes) &&
+                                  kw_span_ok(*at, *bytes, sizeof ((struct ramdev_data *)0)->mem)))
+        return KW_OK;
+    return kw_guard_trip(KW_GUARD_SITE_RAMDEV, block * RAMDEV_BLOCK, count * RAMDEV_BLOCK);
 }
 
 static int ramdev_read(const struct kw_device *dev, uint32_t block, void *buf, uint32_t count)
 {
     const struct ramdev_data *d = dev->data;
+    uint32_t at, bytes;
     int r = ramdev_check(dev, block, buf, count);
 
-    if (r == KW_OK && !KW_GUARD_CHECK(MEM_M1, kw_guard_dest(buf, count * RAMDEV_BLOCK)))
+    if (r == KW_OK)
+        r = ramdev_issue(block, count, &at, &bytes);
+    if (r == KW_OK && !KW_GUARD_CHECK(MEM_M1, kw_guard_dest(buf, bytes)))
         return KW_EINVAL;
     if (r == KW_OK)
-        memcpy(buf, d->mem + block * RAMDEV_BLOCK, count * RAMDEV_BLOCK);
+        memcpy(buf, d->mem + at, bytes);
     return r;
 }
 
 static int ramdev_write(const struct kw_device *dev, uint32_t block, const void *buf, uint32_t count)
 {
     struct ramdev_data *d = dev->data;
-    int r = ramdev_check(dev, block, buf, count);
+    uint32_t at, bytes;
+    int r = KW_GUARD_CHECK(LATCH, !kw_guard_latched()) ? ramdev_check(dev, block, buf, count) : KW_EGUARD;
 
     if (r == KW_OK)
-        memcpy(d->mem + block * RAMDEV_BLOCK, buf, count * RAMDEV_BLOCK);
+        r = kw_guard_write(dev, 0u, block, count);
+    if (r == KW_OK)
+        r = ramdev_issue(block, count, &at, &bytes);
+    if (r == KW_OK)
+        memcpy(d->mem + at, buf, bytes);
     return r;
 }
 

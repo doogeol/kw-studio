@@ -321,8 +321,75 @@ def export_place(path, text):
             yield number(at), f'{name} is compiled only with "{places[0][-1]}", its export line without: write it inside the same #if'
 
 
+# Storage code (include/kw/guard.h): the sources whose range checks have to be those of kw/span.h ...
+STORAGE = re.compile(r'^(drivers/(flash|block|mmc)/.*|subsys/(emmc|storage)/.*|subsys/fs/kw_fs\.c|subsys/boot/kw_update\.c|lib/guard/.*)$')
+NAME = r'[A-Za-z_][\w.]*(?:->[\w.]+)*'
+SUM_COMPARED = re.compile(rf'{NAME}\s\+\s{NAME}\)?\s(?:<=?|>=?)\s')
+SIZE_COMPARED = re.compile(r'(?:<=|(?<![->])>(?![>=]))\s*\(?\s*(?:\w+(?:->|\.))+(?:size|sec_count|boot_blocks|block_count|count|total|v)\b')
+# ... and the functions through which every address leaves for a device: file: {function: (who may call it, what it calls itself)}.
+ISSUE = {
+    'drivers/flash/spi_nor.c': {'kw_spi_mem_held': ('nor_raw', ''), 'nor_raw': ('nor_io nor_addr_io nor_begin', 'kw_spi_mem_held'),
+                                'nor_addr_io': (None, 'nor_issue'), 'nor_begin': (None, 'nor_issue'), 'nor_issue': (None, 'nor_judge')},
+    'drivers/flash/spinor_cb.c': {'nor_addr_io': (None, 'nor_issue'), 'nor_issue': ('nor_addr_io', 'kw_guard_trip')},
+    'drivers/block/ramdisk.c': {'ram_op': (None, 'ram_at'), 'ram_at': ('ram_op', 'kw_guard_trip')},
+    'drivers/block/ramdev.c': {'ramdev_read': (None, 'ramdev_issue'), 'ramdev_write': (None, 'ramdev_issue kw_guard_write')},
+    'subsys/emmc/kw_emmc.c': {'emmc_attempt': (None, 'kw_emmc_issue'), 'kw_emmc_issue': (None, 'kw_emmc_guard')},
+    'subsys/emmc/kw_emmc_erase.c': {'emmc_erase_piece': (None, 'kw_emmc_issue')},
+    'subsys/emmc/kw_emmc_storage.c': {'kw_emmc_begin': (None, 'kw_guard_write kw_guard_latched')},
+    'subsys/storage/kw_storage.c': {'kw_part_read': (None, 'inside'), 'kw_part_write': (None, 'inside'), 'kw_part_erase': (None, 'inside'),
+                                    'inside': (None, 'attached part_issue'), 'pb_piece': (None, 'pb_issue')},
+    'subsys/boot/kw_update.c': {'kw_part_read': ('slot_read', ''), 'kw_part_write': ('slot_write', ''), 'kw_part_erase': ('slot_erase', ''),
+                                'kw_guard_open': ('guard_open', '')},
+}
+BODY = re.compile(r'^(?=[A-Za-z_])[^\n;{}=]*?\b(\w+)\s*\([^;{}]*\)\s*\{([^\n]*\}[ \t]*$|.*?^\})', re.M | re.S)
+# Who may open an area that is closed for writing. A board that has such a command names its file here.
+OPENERS = re.compile(r'^(lib/guard/|include/kw/guard\.h$|subsys/boot/kw_update\.c$|tests/)')
+UNGUARDED = re.compile(r'^(include/kw/guard\.h$|arch/sim/|tests/)')
+
+
+def functions(text):
+    """[(name, offset, body)] of the functions at file scope; one that exists in two forms (#if) stands there twice."""
+    return [(m[1], m.start(1), m[2]) for m in BODY.finditer(text)]
+
+
+def storage_guard(path, text):
+    """The rules of kw/guard.h that the compiler cannot see."""
+    opens, storage, wanted = 'kw_guard_open' in text or 'KW_GUARD_MUT' in text, STORAGE.match(path), ISSUE.get(path)
+    if not (opens or storage):
+        return
+    text = ATTRIBUTE.sub(lambda m: ' ' * len(m.group()), blank_strings(strip_comments(text)))
+
+    def number(at):
+        return text.count('\n', 0, at) + 1
+
+    if not OPENERS.match(path):
+        for m in re.finditer(r'\bkw_guard_open\s*\(', text):
+            yield number(m.start()), 'an area that is closed for writing is opened by the updater and by nobody else in this tree (kw/guard.h)'
+    if not UNGUARDED.match(path):
+        for m in re.finditer(r'\bKW_GUARD_MUT\b', text):
+            yield number(m.start()), 'KW_GUARD_MUT takes a storage guard out: tests only'
+    if not storage:
+        return
+    if path != 'lib/guard/kw_guard.c':          # there it is a range of memory behind kw_span_mem()
+        for rule, message in ((SUM_COMPARED, 'a sum that is compared can wrap around: kw_span_ok() of kw/span.h'),
+                              (SIZE_COMPARED, 'the end of a range is compared with a size by hand: kw_span_ok() of kw/span.h')):
+            for m in rule.finditer(text):
+                yield number(m.start()), message
+    if wanted is None:
+        return
+    found = functions(text)
+    for name, (callers, calls) in wanted.items():
+        forms = [(at, body) for n, at, body in found if n == name]
+        for callee in calls.split():
+            if not any(re.search(rf'\b{callee}\s*\(', body) for _, body in forms):
+                yield number(forms[0][0]) if forms else 1, f'{name}() has to call {callee}(): the check in front of the device'
+        for caller, at, body in found:
+            if callers is not None and caller not in callers.split() and re.search(rf'\b{name}\s*\(', body):
+                yield number(at), f'{caller}() calls {name}() past the check in front of the device; only {callers} may'
+
+
 # Rules that need more than one line: {name: function(path, text) -> [(line, message)]}
-PLACES = {'export-place': export_place}
+PLACES = {'export-place': export_place, 'storage-guard': storage_guard}
 
 
 def tree_files(root, tops=TOPS):

@@ -27,7 +27,7 @@ struct kw_block_ops {
  * end of the device, buf NULL, or buf inside the running firmware (kw_guard_dest()); else an error of the driver. */
 KW_THIN int kw_block_read(const struct kw_device *dev, uint32_t block, void *buf, uint32_t count);
 /* Replaces `count` blocks from block number `block` on by the bytes at buf (any alignment). Results as kw_block_read();
- * KW_EPERM: a read-only device. The data are safe after kw_block_sync(). */
+ * KW_EPERM: a read-only device, or a partition that is closed for writing (kw/guard.h); KW_EGUARD: a guard has tripped. The data are safe after kw_block_sync(). */
 KW_THIN int kw_block_write(const struct kw_device *dev, uint32_t block, const void *buf, uint32_t count);
 /* Tells the size: unit = bytes of a block, count = number of blocks, erase_units 0; flags KW_STORAGE_F_READ_ONLY on a device
  * that refuses writes. KW_OK. */

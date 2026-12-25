@@ -319,14 +319,18 @@ static void test_latch(void)
 }
 
 /* ---- what no partition covers ---- */
+static int open_area(uint32_t id) { return kw_guard_open(id, KW_GUARD_KEY(id)); }
+
 /* Partitions do not restrict kw/emmc.h: the first and the last block of every gap between them, and of the device, can be read,
- * written and trimmed. */
+ * written and trimmed; in the boot areas behind kw_guard_open(). */
 static void test_gaps(void)
 {
     static const uint32_t ends_at[3] = { A_BLOCKS, A_BOOT, A_BOOT };
     uint32_t area, at, i, gaps = 0;
 
     CHECK(mmc_start('A') == KW_DEV_READY);
+    kw_guard_all_open = 0;
+    CHECK(open_area(KW_GUARD_ID_EMMC0_BOOT1) == KW_OK && open_area(KW_GUARD_ID_EMMC0_BOOT2) == KW_OK);
     for (area = USER; area <= BOOT2; area++)
         for (at = 0; at < ends_at[area]; ) {
             uint32_t next = ends_at[area], behind = next, k;
@@ -351,6 +355,68 @@ static void test_gaps(void)
             at = behind;
         }
     CHECK(gaps == 5u && trip().trips == 0u && mmc_sound());
+    kw_guard_close(KW_GUARD_ID_EMMC0_BOOT1);
+    kw_guard_close(KW_GUARD_ID_EMMC0_BOOT2);
+}
+
+/* ---- what is closed for writing ---- */
+/* Boot area 1 holds the slot fw-a in the blocks 0x80 to 0x3FF, boot area 2 the slot fw-b; 0x1020 to 0x1027 of the user area is a
+ * read-only partition. A write and a trim end as `want`; a refused one has sent nothing. */
+static void changes(uint32_t area, uint32_t block, uint32_t count, int want)
+{
+    /* The device model watches as well: without the check it would see a write where nothing may arrive. */
+    emmc_card_forbid(&mmc_card, area, want == KW_OK ? 0u : block, want == KW_OK ? 0u : block + count);
+    CHECK(ends(WRITE, area, block, count, want) && ends(TRIM, area, block, count, want));
+#if KW_CFG_EMMC_RELIABLE
+    CHECK(kw_emmc_write_reliable(HOST, area, block, mmc_buf, count) == want);
+#endif
+    emmc_card_forbid(&mmc_card, area, 0, 0);
+    CHECK(ends(READ, area, block, count, KW_OK));
+}
+
+static void test_closed_areas(void)
+{
+    static const uint32_t slots[] = { KW_GUARD_ID_FW_A, KW_GUARD_ID_FW_B }, whole[] = { KW_GUARD_ID_EMMC0_BOOT1, KW_GUARD_ID_EMMC0_BOOT2 };
+    uint32_t k;
+
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    kw_guard_all_open = 0;
+    changes(USER, 0x1010, 16, KW_OK);
+    changes(USER, 0x101F, 2, KW_EPERM);         /* over the border of a read-only partition: not a part of it either */
+    changes(USER, 0x1020, 8, KW_EPERM);
+    changes(USER, 0x1027, 1, KW_EPERM);
+    changes(USER, 0x1028, 1, KW_OK);
+    CHECK(open_area(KW_GUARD_ID_FACTS) == KW_EPERM && kw_part_write(&kw_partitions[KW_PART_FACTS], 0, mmc_buf, 1) == KW_EPERM);
+    for (k = 0; k < 2u; k++) {
+        const uint32_t area = k == 0u ? BOOT1 : BOOT2, other = 3u - area;
+        const struct kw_partition *slot = &kw_partitions[k == 0u ? KW_PART_FW_A : KW_PART_FW_B];
+
+        changes(area, 0, 1, KW_EPERM);
+        changes(area, 0x80, 4, KW_EPERM);
+        changes(area, A_BOOT - 1u, 1, KW_EPERM);
+        CHECK(kw_part_write(slot, 0, mmc_buf, 1) == KW_EPERM);
+        CHECK(open_area(whole[k]) == KW_OK);    /* the area alone: not its partitions */
+        changes(area, 0, 0x10, KW_OK);
+        changes(area, 0x7F, 1, KW_OK);
+        changes(area, 0x7F, 2, KW_EPERM);
+        changes(area, 0x3FF, 1, KW_EPERM);
+        changes(other, 0, 1, KW_EPERM);
+        CHECK(open_area(slots[k]) == KW_OK);    /* both */
+        changes(area, 0x7F, 2, KW_OK);
+        kw_guard_close(whole[k]);               /* the slot alone */
+        changes(area, 0x7F, 2, KW_EPERM);
+        changes(area, 0x80, 0x10, KW_OK);
+        changes(area, 0x3FF, 1, KW_OK);
+        changes(area, 0x7F, 1, KW_EPERM);
+        changes(other, 0x80, 1, KW_EPERM);
+        CHECK(kw_part_write(slot, 0x37F, mmc_buf, 1) == KW_OK && kw_part_write(slot, 0x380, mmc_buf, 1) == KW_EINVAL);
+        kw_guard_close(slots[k]);
+        changes(area, 0x80, 1, KW_EPERM);
+    }
+#if KW_CFG_EMMC_ERASE
+    CHECK(ends(TRIM, USER, 0, 0x2000, KW_EPERM) && ends(TRIM, BOOT1, 0, A_BOOT, KW_EPERM));
+#endif
+    CHECK(trip().trips == 0u && mmc_sound());
 }
 
 static void test_verdict(void) { kw_sweep_verdict(); }
@@ -370,5 +436,6 @@ MMC_SUITE_BEGIN(emmc_guard)
     KW_TEST(test_card_refuses)
     KW_TEST(test_latch)
     KW_TEST(test_gaps)
+    KW_TEST(test_closed_areas)
     KW_TEST(test_verdict)
 MMC_SUITE_END(emmc_guard)

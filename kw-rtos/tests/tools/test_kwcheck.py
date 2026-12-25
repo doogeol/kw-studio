@@ -194,6 +194,41 @@ class Check(ToolTest):
         self.expect(r, 1)
         self.assertEqual([line.split(': ')[4].split(' ')[0] for line in r.stderr.strip().split('\n')], gone)
 
+    def test_storage_guards(self):
+        """Range checks by hand, an address that goes past the last check, and who opens a closed area (kw/guard.h)."""
+        disk = ('static int ramdev_issue(uint32_t b)\n{\n    return b;\n}\n\nstatic int ramdev_read(int b)\n{\n    if (b) {\n        b++;\n    }\n\n'
+                '    return ramdev_issue(b);\n}\nstatic int ramdev_write(int b) { return ramdev_issue(b) + kw_guard_write(b); }\n')
+        nor = ('static int nor_judge(int a) { return a; }\nstatic int nor_issue(int a) { return nor_judge(a); }\n'
+               'static int nor_raw(int a) { return kw_spi_mem_held(a); }\nstatic int nor_io(int a) { return nor_raw(a); }\n'
+               'static int nor_addr_io(int a)\n{\n    return nor_issue(a) ? 1 : nor_raw(a);\n}\nstatic int nor_begin(int a) { return nor_issue(a) ? 1 : nor_raw(a); }\n')
+        by_hand, sums = 'compared with a size by hand', 'a sum that is compared can wrap'
+        for i, (path, text, want) in enumerate((
+                ('drivers/block/ramdev.c', disk, None), ('drivers/flash/spi_nor.c', nor, None),
+                ('drivers/block/ramdev.c', disk.replace('return ramdev_issue(b);', 'return 0;'), r'ramdev_read\(\) has to call ramdev_issue'),
+                ('drivers/block/ramdev.c', disk.replace(' + kw_guard_write(b)', ''), r'ramdev_write\(\) has to call kw_guard_write'),
+                ('drivers/block/ramdev.c', disk.replace('ramdev_read', 'ramdev_get'), r':1: .*ramdev_read\(\) has to call'),
+                ('drivers/flash/spi_nor.c', nor + 'int nor_new(int a) { return nor_raw(a); }\n', r'nor_new\(\) calls nor_raw\(\) past the check'),
+                ('drivers/flash/spi_nor.c', nor + 'int nor_new(int a)\n{\n    return kw_spi_mem_held(a);\n}\n', r'nor_new\(\) calls kw_spi_mem_held'),
+                ('drivers/flash/x.c', 'if (block + count > limit)\n', sums), ('subsys/storage/x.c', 'if (off + len <= limit)\n', sums),
+                ('subsys/emmc/x.c', 'if (count <= c->sec_count - block)\n', by_hand), ('drivers/mmc/x.c', 'x = n > (d->size - 1);\n', by_hand),
+                ('drivers/flash/x.c', '/* block + count > size */ p->size; if (block < d->block_count && a->b + 1 > 2)\n', None),
+                ('drivers/dma/x.c', 'if (block + count > d->size)\n', None),
+                ('samples/a/a.c', 'int f(void) { return kw_guard_open(1, 2); }\n', 'opened by the updater'),
+                ('subsys/boot/kw_boot.c', 'int f(void) { return kw_guard_open(1, 2); }\n', 'opened by the updater'),
+                ('subsys/boot/x.c', '/* kw_guard_open(1, 2) */\n', None), ('tests/a.c', 'x = kw_guard_open(1, 2) + KW_GUARD_MUT;\n', None),
+                ('soc/a/a.cmake', 'x', None), ('subsys/x.c', '#define KW_GUARD_MUT 1\n', 'tests only'))):
+            with self.subTest(path=path, text=text):
+                self.write(f'{i}/{path}', text)
+                r = self.run_tool('kwcheck.py', 'sources', self.path(str(i)), '--rule', 'storage-guard')
+                if want is None:
+                    self.expect(r, 0)
+                else:
+                    self.expect(r, 1)
+                    self.assertRegex(r.stderr, want)
+                    self.assertEqual(r.stderr.count('storage-guard'), 1)
+        # every function that the rule names is there: a new name in a driver needs its line in the rule
+        self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'storage-guard'), 0)
+
     def test_places_of_export_lines(self):
         f, g = 'int f(int a)\n{\n    return a;\n}\n', '__attribute__((noinline)) static int g(void) { return 1; }\n'
         line = 'KW_EXPORT(kernel, f);\n'

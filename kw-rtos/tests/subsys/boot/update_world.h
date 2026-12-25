@@ -11,6 +11,7 @@
 #include <devicetree_generated.h>
 #include <kw/boot.h>
 #include <kw/crc.h>
+#include <kw/guard.h>
 #include <kw/storage.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
@@ -99,6 +100,8 @@ int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, co
 
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
+    if (kw_guard_write(dev, area, block, count) != KW_OK)       /* as the eMMC subsystem asks */
+        return KW_EPERM;
     for (n = 0; power != NULL && n < count; n++)
         cache_note(area_bytes[area] + (block + n) * 512u);
     memcpy(area_bytes[area] + block * 512u, buf, count * 512u);
@@ -132,8 +135,21 @@ static uint32_t bad_times;              /* so many of them; 0: all */
 static uint32_t lose;                   /* the n-th write from now changes nothing and says KW_OK, 0: none */
 static uint32_t deny;                   /* the n-th write from now changes nothing and says KW_EPERM, 0: none */
 
+static uint32_t astray;                 /* 1: the test has made the updater name a slot that is not the one under work */
+/* The slots that are open for writing, slot n as bit n (kw/guard.h). */
+extern uint32_t kw_guard_open_bits;
+static uint32_t open_slots(void)
+{
+    uint32_t i, found = 0;
+
+    for (i = 0; i < KW_DT_NUM_GUARDS; i++)
+        found |= (kw_guard_open_bits >> i & 1u) << kw_guards[i].slot;
+    return found;
+}
 static uint32_t note(char op, const struct kw_partition *p, uint32_t unit, uint32_t count)
 {
+    /* While a slot is written it is the only one that is open. */
+    CHECK(op == 's' || astray != 0u || open_slots() == ((p->flags & KW_PART_RO) ? 0u : 1u << p->index));
     if (ncalls < 2048u)
         calls[ncalls] = (struct call){ op, p->index, unit * KW_DT_SLOT_UNIT, count * KW_DT_SLOT_UNIT };
     return ncalls++;

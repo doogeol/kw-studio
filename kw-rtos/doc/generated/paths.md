@@ -38,10 +38,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | byte to its reader and back | 1882 | 4327 | 2520 | 5906 |
 | kw_spi_transfer 4 B | 677 | 984 | 861 | 1282 |
 | kw_spi_transfer_held 4 B | 535 | 569 | 680 | 726 |
-| kw_flash_read 16 B | 1738 | 2087 | 2168 | 2645 |
-| kw_flash_read 256 B | 6778 | 7127 | 8304 | 8781 |
-| kw_flash_read 256 B, quad | 3410 | 3759 | 4221 | 4698 |
-| kw_part_read 16 B | 1772 | 2121 | 2205 | 2682 |
+| kw_flash_read 16 B | 1746 | 2095 | 2173 | 2650 |
+| kw_flash_read 256 B | 6786 | 7135 | 8309 | 8786 |
+| kw_flash_read 256 B, quad | 3418 | 3767 | 4226 | 4703 |
+| kw_part_read 16 B | 1856 | 2206 | 2294 | 2775 |
 | kw_wdt_feed | 40 | 190 | 42 | 242 |
 | kw_hwtimer_read | 21 | 21 | 21 | 21 |
 | kw_dma_start 64 B | 803 | 1087 | 1046 | 1387 |
@@ -57,7 +57,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 25 | 25 | 37 | 37 |
 | kw_serial_write 1 B, module | 117 | 267 | 143 | 336 |
 | kw_serial_write 16 B, module | 357 | 507 | 383 | 576 |
-| kw_flash_read 16 B, module | 1749 | 2098 | 2184 | 2661 |
+| kw_flash_read 16 B, module | 1757 | 2106 | 2189 | 2666 |
 | kw_wdt_feed, module | 44 | 194 | 58 | 258 |
 | import of a module, extra | 2 | 2 | 1 | 1 |
 
@@ -83,10 +83,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | byte to its reader and back | 1882 | 293 | 2494 | 3 | 10 | 2 |
 | kw_spi_transfer 4 B | 677 | 31 | 1072 | 1 | 2 | 2 |
 | kw_spi_transfer_held 4 B | 535 | 0 | 808 | 1 | 0 | 0 |
-| kw_flash_read 16 B | 1738 | 31 | 4526 | 2 | 2 | 4 |
-| kw_flash_read 256 B | 6778 | 31 | 4530 | 2 | 2 | 4 |
-| kw_flash_read 256 B, quad | 3410 | 31 | 4168 | 2 | 2 | 4 |
-| kw_part_read 16 B | 1772 | 31 | 4590 | 2 | 2 | 4 |
+| kw_flash_read 16 B | 1746 | 31 | 4574 | 2 | 2 | 4 |
+| kw_flash_read 256 B | 6786 | 31 | 4578 | 2 | 2 | 4 |
+| kw_flash_read 256 B, quad | 3418 | 31 | 4216 | 2 | 2 | 4 |
+| kw_part_read 16 B | 1856 | 31 | 4742 | 2 | 2 | 4 |
 | kw_wdt_feed | 40 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 803 | 262 | 1184 | 3 | 2 | 1 |
@@ -102,7 +102,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 25 | 0 | 38 | 2 | 0 | 0 |
 | kw_serial_write 1 B, module | 117 | 54 | 176 | 2 | 1 | 1 |
 | kw_serial_write 16 B, module | 357 | 294 | 176 | 2 | 1 | 1 |
-| kw_flash_read 16 B, module | 1749 | 31 | 4538 | 3 | 2 | 4 |
+| kw_flash_read 16 B, module | 1757 | 31 | 4586 | 3 | 2 | 4 |
 | kw_wdt_feed, module | 44 | 18 | 66 | 2 | 1 | 1 |
 | import of a module, extra | 2 | 0 | 4 | 1 | 0 | 0 |
 
@@ -128,10 +128,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | byte to its reader and back | 4327 | 857 | 3858 | 3 | 7 | 2 |
 | kw_spi_transfer 4 B | 984 | 171 | 1336 | 1 | 2 | 2 |
 | kw_spi_transfer_held 4 B | 569 | 18 | 828 | 1 | 0 | 0 |
-| kw_flash_read 16 B | 2087 | 171 | 4844 | 2 | 2 | 4 |
-| kw_flash_read 256 B | 7127 | 171 | 4848 | 2 | 2 | 4 |
-| kw_flash_read 256 B, quad | 3759 | 171 | 4486 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2121 | 171 | 4908 | 2 | 2 | 4 |
+| kw_flash_read 16 B | 2095 | 171 | 4892 | 2 | 2 | 4 |
+| kw_flash_read 256 B | 7135 | 171 | 4896 | 2 | 2 | 4 |
+| kw_flash_read 256 B, quad | 3767 | 171 | 4534 | 2 | 2 | 4 |
+| kw_part_read 16 B | 2206 | 171 | 5064 | 2 | 2 | 4 |
 | kw_wdt_feed | 190 | 145 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1087 | 390 | 1468 | 3 | 2 | 1 |
@@ -147,7 +147,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 25 | 0 | 38 | 2 | 0 | 0 |
 | kw_serial_write 1 B, module | 267 | 185 | 450 | 2 | 1 | 1 |
 | kw_serial_write 16 B, module | 507 | 425 | 450 | 2 | 1 | 1 |
-| kw_flash_read 16 B, module | 2098 | 171 | 4856 | 3 | 2 | 4 |
+| kw_flash_read 16 B, module | 2106 | 171 | 4904 | 3 | 2 | 4 |
 | kw_wdt_feed, module | 194 | 145 | 332 | 2 | 1 | 1 |
 | import of a module, extra | 2 | 0 | 4 | 1 | 0 | 0 |
 
@@ -173,10 +173,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | byte to its reader and back | 2520 | 433 | 2648 | 6 | 10 | 2 |
 | kw_spi_transfer 4 B | 861 | 37 | 1106 | 1 | 2 | 2 |
 | kw_spi_transfer_held 4 B | 680 | 0 | 830 | 1 | 0 | 0 |
-| kw_flash_read 16 B | 2168 | 37 | 4704 | 2 | 2 | 4 |
-| kw_flash_read 256 B | 8304 | 37 | 4708 | 2 | 2 | 4 |
-| kw_flash_read 256 B, quad | 4221 | 37 | 4372 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2205 | 37 | 4764 | 2 | 2 | 4 |
+| kw_flash_read 16 B | 2173 | 37 | 4768 | 2 | 2 | 4 |
+| kw_flash_read 256 B | 8309 | 37 | 4772 | 2 | 2 | 4 |
+| kw_flash_read 256 B, quad | 4226 | 37 | 4436 | 2 | 2 | 4 |
+| kw_part_read 16 B | 2294 | 37 | 4940 | 2 | 2 | 4 |
 | kw_wdt_feed | 42 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1046 | 371 | 1214 | 4 | 2 | 1 |
@@ -192,7 +192,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 37 | 0 | 42 | 2 | 0 | 0 |
 | kw_serial_write 1 B, module | 143 | 67 | 182 | 2 | 1 | 1 |
 | kw_serial_write 16 B, module | 383 | 307 | 182 | 2 | 1 | 1 |
-| kw_flash_read 16 B, module | 2184 | 37 | 4718 | 3 | 2 | 4 |
+| kw_flash_read 16 B, module | 2189 | 37 | 4782 | 3 | 2 | 4 |
 | kw_wdt_feed, module | 58 | 18 | 70 | 2 | 1 | 1 |
 | import of a module, extra | 1 | 0 | 4 | 1 | 0 | 0 |
 
@@ -218,10 +218,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | byte to its reader and back | 5906 | 1238 | 4078 | 6 | 7 | 2 |
 | kw_spi_transfer 4 B | 1282 | 228 | 1384 | 1 | 2 | 2 |
 | kw_spi_transfer_held 4 B | 726 | 22 | 844 | 1 | 0 | 0 |
-| kw_flash_read 16 B | 2645 | 228 | 5036 | 2 | 2 | 4 |
-| kw_flash_read 256 B | 8781 | 228 | 5040 | 2 | 2 | 4 |
-| kw_flash_read 256 B, quad | 4698 | 228 | 4704 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2682 | 228 | 5096 | 2 | 2 | 4 |
+| kw_flash_read 16 B | 2650 | 228 | 5100 | 2 | 2 | 4 |
+| kw_flash_read 256 B | 8786 | 228 | 5104 | 2 | 2 | 4 |
+| kw_flash_read 256 B, quad | 4703 | 228 | 4768 | 2 | 2 | 4 |
+| kw_part_read 16 B | 2775 | 228 | 5276 | 2 | 2 | 4 |
 | kw_wdt_feed | 242 | 193 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1387 | 514 | 1476 | 4 | 2 | 1 |
@@ -237,6 +237,6 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 37 | 0 | 42 | 2 | 0 | 0 |
 | kw_serial_write 1 B, module | 336 | 247 | 456 | 2 | 1 | 1 |
 | kw_serial_write 16 B, module | 576 | 487 | 456 | 2 | 1 | 1 |
-| kw_flash_read 16 B, module | 2661 | 228 | 5050 | 3 | 2 | 4 |
+| kw_flash_read 16 B, module | 2666 | 228 | 5114 | 3 | 2 | 4 |
 | kw_wdt_feed, module | 258 | 193 | 336 | 2 | 1 | 1 |
 | import of a module, extra | 1 | 0 | 4 | 1 | 0 | 0 |

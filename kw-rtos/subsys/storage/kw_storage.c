@@ -2,7 +2,10 @@
  *
  * Every call finds the class of the device in kw_storage_class[] and calls the function of that class: one branch, no table of
  * its own. A branch exists only for a class that the image has, so an image without an eMMC refers to none of its functions.
- * There is no lock and no state here: the classes have theirs. */
+ * There is no lock here: the classes have theirs. The only state is what is known of each partition: whether it lies inside its
+ * device. The devicetree need not know the size of a chip, so a request goes on only behind that question. */
+#include <kw/guard.h>
+#include <kw/kw_atomic.h>
 #include <kw/storage.h>
 
 #if KW_CFG_DRIVER_MODEL
@@ -30,93 +33,7 @@ const struct kw_partition *kw_part_find(uint32_t index)
     return NULL;
 }
 
-/* [unit, unit + count) lies in the partition. The sum could wrap around. */
-static int inside(const struct kw_partition *p, uint32_t unit, uint32_t count)
-{
-    return unit <= p->count && count <= p->count - unit;
-}
-
-int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
-{
-    const struct kw_device *dev = kw_storage[p->storage];
-
-    if (!inside(p, unit, count))
-        return KW_EINVAL;
-    unit += p->start;
-    switch (kw_storage_class[p->storage]) {
-#if KW_DT_CLASS_FLASH > 0
-    case KW_CLASS_FLASH: return kw_flash_read(dev, unit, buf, count);
-#endif
-#if KW_DT_CLASS_BLOCK > 0
-    case KW_CLASS_BLOCK: return kw_block_read(dev, unit, buf, count);
-#endif
-#if KW_DT_CLASS_MMC > 0
-    case KW_CLASS_MMC:   return kw_emmc_read(dev, p->hw_part, unit, buf, count);
-#endif
-    default:             return KW_ENOTSUP;
-    }
-}
-
-int kw_part_write(const struct kw_partition *p, uint32_t unit, const void *buf, uint32_t count)
-{
-    const struct kw_device *dev = kw_storage[p->storage];
-
-    if (p->flags & KW_PART_RO)
-        return KW_EPERM;
-    if (!inside(p, unit, count))
-        return KW_EINVAL;
-    unit += p->start;
-    switch (kw_storage_class[p->storage]) {
-#if KW_DT_CLASS_FLASH > 0
-    case KW_CLASS_FLASH: return kw_flash_write(dev, unit, buf, count);
-#endif
-#if KW_DT_CLASS_BLOCK > 0
-    case KW_CLASS_BLOCK: return kw_block_write(dev, unit, buf, count);
-#endif
-#if KW_DT_CLASS_MMC > 0
-    case KW_CLASS_MMC:   return kw_emmc_write(dev, p->hw_part, unit, buf, count);   /* one block: a reliable write, see there */
-#endif
-    default:             return KW_ENOTSUP;
-    }
-}
-
-int kw_part_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
-{
-    if (p->flags & KW_PART_RO)
-        return KW_EPERM;
-    if (!inside(p, unit, count))
-        return KW_EINVAL;
-    switch (kw_storage_class[p->storage]) {
-#if KW_DT_CLASS_FLASH > 0
-    case KW_CLASS_FLASH: return kw_flash_erase(kw_storage[p->storage], p->start + unit, count);
-#endif
-#if KW_DT_CLASS_BLOCK > 0
-    case KW_CLASS_BLOCK: return KW_OK;
-#endif
-#if KW_DT_CLASS_MMC > 0
-    case KW_CLASS_MMC:   return KW_OK;
-#endif
-    default:             return KW_ENOTSUP;
-    }
-}
-
-int kw_part_sync(const struct kw_partition *p)
-{
-    switch (kw_storage_class[p->storage]) {
-#if KW_DT_CLASS_FLASH > 0
-    case KW_CLASS_FLASH: return KW_OK;              /* a write returns when the chip is ready */
-#endif
-#if KW_DT_CLASS_BLOCK > 0
-    case KW_CLASS_BLOCK: return kw_block_sync(kw_storage[p->storage]);
-#endif
-#if KW_DT_CLASS_MMC > 0
-    case KW_CLASS_MMC:   return kw_emmc_sync(kw_storage[p->storage]);
-#endif
-    default:             return KW_ENOTSUP;
-    }
-}
-
-/* Of the whole device, or of the area of the eMMC that holds the partition. */
+/* Of the whole device, or of the area of the eMMC that holds the partition: count 0 if it does not have that area. */
 static int device_geometry(const struct kw_partition *p, struct kw_storage_geometry *g)
 {
     const struct kw_device *dev = kw_storage[p->storage];
@@ -136,11 +53,159 @@ static int device_geometry(const struct kw_partition *p, struct kw_storage_geome
         if (r != KW_OK)
             return r;
         g->unit = 512u;
-        g->count = p->hw_part == KW_EMMC_AREA_USER ? info.sec_count : info.boot_blocks;
+        g->count = p->hw_part == KW_EMMC_AREA_USER ? info.sec_count : p->hw_part <= KW_EMMC_AREA_BOOT2 ? info.boot_blocks : 0u;
         g->erase_units = 0u;
         g->flags = 0u;
-        return g->count != 0u ? KW_OK : KW_EINVAL;
+        return KW_OK;
     }
+#endif
+    default:             return KW_ENOTSUP;
+    }
+}
+
+/* ---- which partitions lie inside their device ---- */
+#define PART_WORDS ((KW_DT_NUM_PARTITIONS + 31) / 32)
+static kw_atomic_t part_good[PART_WORDS];           /* a bit each. 0: bad, or nobody has asked yet: the next call asks the device */
+
+/* Asks the device. KW_EINVAL: the partition is bad. */
+static __attribute__((noinline)) int attach(uint32_t i)
+{
+    const struct kw_partition *p = &kw_partitions[i];
+    struct kw_storage_geometry g;
+    int r = device_geometry(p, &g);
+
+    if (r == KW_OK && !KW_GUARD_CHECK(PART_L1, g.count != 0u && kw_span_ok(p->start, p->count, g.count) &&
+                                               (g.erase_units == 0u || (p->start % g.erase_units == 0u && p->count % g.erase_units == 0u))))
+        r = KW_EINVAL;
+    if (r == KW_OK)
+        kw_atomic_set_bit(part_good, i);
+    else
+        kw_atomic_clear_bit(part_good, i);
+    return r;
+}
+
+int kw_storage_attach(void)
+{
+    uint32_t i;
+    int first = KW_OK, r;
+
+    for (i = 0; i < KW_DT_NUM_PARTITIONS; i++) {
+        r = attach(i);
+        if (first == KW_OK)
+            first = r;
+    }
+    return first;
+}
+
+/* KW_OK: p is a partition of this image, and it lies inside its device. */
+static int attached(const struct kw_partition *p)
+{
+    uint32_t i = (uint32_t)(p - kw_partitions);
+
+    if (i >= KW_DT_NUM_PARTITIONS)
+        return KW_EINVAL;
+    return kw_atomic_test_bit(part_good, i) ? KW_OK : attach(i);
+}
+
+/* *unit, a unit of the partition, becomes one of the device. Behind the sum it is judged once more, by another rule: how far it is
+ * to the end of the partition, which attached() has compared with the size of the device. */
+static int part_issue(const struct kw_partition *p, uint32_t *unit, uint32_t count)
+{
+    uint32_t end = p->start + p->count, at = p->start + *unit;
+
+    *unit = at;
+    if (!KW_GUARD_CHECK(PART_L4, at >= p->start && at <= end && end - at >= count))
+        return kw_guard_trip(KW_GUARD_SITE_PART, at, count);
+    return KW_OK;
+}
+
+/* The window. KW_OK: *unit is a unit of the device now. */
+static int inside(const struct kw_partition *p, uint32_t *unit, uint32_t count)
+{
+    int r = attached(p);
+
+    if (r != KW_OK)
+        return r;
+    return KW_GUARD_CHECK(PART_L3, kw_span_ok(*unit, count, p->count)) ? part_issue(p, unit, count) : KW_EINVAL;
+}
+
+int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
+{
+    const struct kw_device *dev = kw_storage[p->storage];
+    int r = inside(p, &unit, count);
+
+    if (r != KW_OK)
+        return r;
+    switch (kw_storage_class[p->storage]) {
+#if KW_DT_CLASS_FLASH > 0
+    case KW_CLASS_FLASH: return kw_flash_read(dev, unit, buf, count);
+#endif
+#if KW_DT_CLASS_BLOCK > 0
+    case KW_CLASS_BLOCK: return kw_block_read(dev, unit, buf, count);
+#endif
+#if KW_DT_CLASS_MMC > 0
+    case KW_CLASS_MMC:   return kw_emmc_read(dev, p->hw_part, unit, buf, count);
+#endif
+    default:             return KW_ENOTSUP;
+    }
+}
+
+int kw_part_write(const struct kw_partition *p, uint32_t unit, const void *buf, uint32_t count)
+{
+    const struct kw_device *dev = kw_storage[p->storage];
+    int r = p->flags & KW_PART_RO ? KW_EPERM : inside(p, &unit, count);
+
+    if (r != KW_OK)
+        return r;
+    switch (kw_storage_class[p->storage]) {
+#if KW_DT_CLASS_FLASH > 0
+    case KW_CLASS_FLASH: return kw_flash_write(dev, unit, buf, count);
+#endif
+#if KW_DT_CLASS_BLOCK > 0
+    case KW_CLASS_BLOCK: return kw_block_write(dev, unit, buf, count);
+#endif
+#if KW_DT_CLASS_MMC > 0
+    case KW_CLASS_MMC:   return kw_emmc_write(dev, p->hw_part, unit, buf, count);   /* one block: a reliable write, see there */
+#endif
+    default:             return KW_ENOTSUP;
+    }
+}
+
+int kw_part_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
+{
+    int r = p->flags & KW_PART_RO ? KW_EPERM : inside(p, &unit, count);
+
+    if (r != KW_OK)
+        return r;
+    switch (kw_storage_class[p->storage]) {
+#if KW_DT_CLASS_FLASH > 0
+    case KW_CLASS_FLASH: return kw_flash_erase(kw_storage[p->storage], unit, count);
+#endif
+#if KW_DT_CLASS_BLOCK > 0
+    case KW_CLASS_BLOCK: return KW_OK;
+#endif
+#if KW_DT_CLASS_MMC > 0
+    case KW_CLASS_MMC:   return KW_OK;
+#endif
+    default:             return KW_ENOTSUP;
+    }
+}
+
+int kw_part_sync(const struct kw_partition *p)
+{
+    int r = attached(p);
+
+    if (r != KW_OK)
+        return r;
+    switch (kw_storage_class[p->storage]) {
+#if KW_DT_CLASS_FLASH > 0
+    case KW_CLASS_FLASH: return KW_OK;              /* a write returns when the chip is ready */
+#endif
+#if KW_DT_CLASS_BLOCK > 0
+    case KW_CLASS_BLOCK: return kw_block_sync(kw_storage[p->storage]);
+#endif
+#if KW_DT_CLASS_MMC > 0
+    case KW_CLASS_MMC:   return kw_emmc_sync(kw_storage[p->storage]);
 #endif
     default:             return KW_ENOTSUP;
     }
@@ -148,8 +213,10 @@ static int device_geometry(const struct kw_partition *p, struct kw_storage_geome
 
 int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g)
 {
-    int r = device_geometry(p, g);
+    int r = attached(p);
 
+    if (r == KW_OK)
+        r = device_geometry(p, g);
     if (r == KW_OK) {
         g->count = p->count;
         if (p->flags & KW_PART_RO)
@@ -159,43 +226,55 @@ int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g
 }
 
 /* ---- a partition as a block device: offsets and sizes are multiples of read_size, which is one unit ---- */
-/* 1: the block does not exist, or the piece leaves it or is not made of whole units. The number of the first unit could go round
- * in 32 bits and pass the test of the partition as another block. */
-static int pb_bad(const struct kw_part_blockdev *pb, uint32_t block, uint32_t off, uint32_t size)
+/* Where a piece begins in the partition, and how long it is, in units: the units of the piece lie inside the units of its block, and
+ * no byte was lost in the divisions. */
+static int pb_issue(const struct kw_part_blockdev *pb, uint32_t block, uint32_t off, uint32_t size, uint32_t *unit, uint32_t *count)
 {
-    uint32_t unit = pb->bd.read_size;
+    uint32_t bytes = pb->bd.read_size, first = off / bytes, n = size / bytes;
 
-    return block >= pb->bd.block_count || off > pb->bd.block_size || size > pb->bd.block_size - off ||
-           off % unit != 0u || size % unit != 0u;
+    if (!KW_GUARD_CHECK(PB_L4, kw_span_mul(block, pb->block_units, unit) && kw_span_ok(first, n, pb->block_units) &&
+                               first * bytes == off && n * bytes == size))
+        return kw_guard_trip(KW_GUARD_SITE_PART, block, n);
+    *unit += first;
+    *count = n;
+    return KW_OK;
+}
+
+/* The bytes of the piece lie inside their block. The number of the first unit could go round in 32 bits and pass the test of the
+ * partition as another block. */
+static int pb_piece(const struct kw_part_blockdev *pb, uint32_t block, uint32_t off, uint32_t size, uint32_t *unit, uint32_t *count)
+{
+    uint32_t bytes = pb->bd.read_size;
+
+    return KW_GUARD_CHECK(PB_L3, block < pb->bd.block_count && kw_span_ok(off, size, pb->bd.block_size) && off % bytes == 0u &&
+                                 size % bytes == 0u) ? pb_issue(pb, block, off, size, unit, count) : KW_EINVAL;
 }
 
 static int pb_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
 {
     const struct kw_part_blockdev *pb = ctx;
-    uint32_t unit = pb->bd.read_size;
+    uint32_t unit, count;
+    int r = pb_piece(pb, block, off, size, &unit, &count);
 
-    if (pb_bad(pb, block, off, size))
-        return KW_EINVAL;
-    return kw_part_read(pb->part, block * pb->block_units + off / unit, buf, size / unit);
+    return r == KW_OK ? kw_part_read(pb->part, unit, buf, count) : r;
 }
 
 static int pb_prog(void *ctx, uint32_t block, uint32_t off, const void *buf, uint32_t size)
 {
     const struct kw_part_blockdev *pb = ctx;
-    uint32_t unit = pb->bd.read_size;
+    uint32_t unit, count;
+    int r = pb_piece(pb, block, off, size, &unit, &count);
 
-    if (pb_bad(pb, block, off, size))
-        return KW_EINVAL;
-    return kw_part_write(pb->part, block * pb->block_units + off / unit, buf, size / unit);
+    return r == KW_OK ? kw_part_write(pb->part, unit, buf, count) : r;
 }
 
 static int pb_erase(void *ctx, uint32_t block)
 {
     const struct kw_part_blockdev *pb = ctx;
+    uint32_t unit, count;
+    int r = pb_piece(pb, block, 0u, pb->bd.block_size, &unit, &count);
 
-    if (pb_bad(pb, block, 0u, 0u))
-        return KW_EINVAL;
-    return kw_part_erase(pb->part, block * pb->block_units, pb->block_units);
+    return r == KW_OK ? kw_part_erase(pb->part, unit, count) : r;
 }
 
 static int pb_sync(void *ctx)
@@ -213,7 +292,7 @@ int kw_blockdev_from_partition(const struct kw_partition *p, struct kw_part_bloc
 
     if (r != KW_OK)
         return r;
-    if (p->start > g.count || p->count > g.count - p->start)    /* the devicetree need not know the size of the chip */
+    if (!kw_span_ok(p->start, p->count, g.count))
         return KW_EINVAL;
     erase = g.erase_units != 0u ? g.erase_units : 1u;
     if (block_bytes == 0u)
@@ -232,6 +311,7 @@ int kw_blockdev_from_partition(const struct kw_partition *p, struct kw_part_bloc
 
 #else   /* No partitions, so nobody can have one to pass. The functions exist because their export lines name them. */
 const struct kw_partition *kw_part_find(uint32_t index) { (void)index; return NULL; }
+int kw_storage_attach(void) { return KW_OK; }
 int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
 {
     (void)p; (void)unit; (void)buf; (void)count;

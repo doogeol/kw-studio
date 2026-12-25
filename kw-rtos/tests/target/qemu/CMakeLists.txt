@@ -236,6 +236,15 @@ foreach(target ${targets})
   target_include_directories(${target} PRIVATE ${KW_ROOT}/drivers)
 endforeach()
 qemu_test(kern_ranges_nor kern_ranges_nor expect=failed_at:0,done:1,pairs:>3000,refused:>2000)
+# And for partitions, driver ramdev and the areas that are closed for writing.
+kw_add_image(kern_ranges_part COMPONENTS ${components} storage SOURCES ranges_part.c PIN ${KW_PINS_ONE_CORE}
+             CONFIG KW_CFG_HANDLER_STACK_SIZE=2048 KW_CFG_STORAGE=1 KW_CFG_RAMDISK_BYTES=20480
+             DT_OVERLAYS ranges_part.overlay.dts)
+get_property(targets GLOBAL PROPERTY KW_SET_kern_ranges_part_TARGETS)
+foreach(target ${targets})
+  target_include_directories(${target} PRIVATE ${KW_ROOT}/drivers)
+endforeach()
+qemu_test(kern_ranges_part kern_ranges_part expect=failed_at:0,done:1,asked:>5000,refused:>4000)
 set(atomic KW_CFG_DRIVER_MODEL=0 KW_CFG_MODULES=1)     # with the functions that modules call
 qemu_image(kern_atomic_up atomic.c CONFIG ${atomic})
 kw_add_image(kern_atomic_native COMPONENTS ${components} SOURCES atomic.c bench.c CONFIG ${small} ${atomic}

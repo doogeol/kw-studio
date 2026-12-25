@@ -14,6 +14,12 @@ set_tests_properties(tool.build_system tool.build_devicetree tool.build_derived 
                      PROPERTIES TIMEOUT 7200 PROCESSORS 2)
 set_tests_properties(tool.build_modules PROPERTIES TIMEOUT 7200 PROCESSORS 2)
 
+# Every layer of the storage guards has a test that runs without it. The list of tests is that of this build tree; `--run` runs them.
+if(KW_ARCH STREQUAL "sim")
+  add_test(NAME tool.guard_mutants COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/guard_mutants.py ${CMAKE_BINARY_DIR})
+  set_tests_properties(tool.guard_mutants PROPERTIES LABELS tool)
+endif()
+
 # Source rules on the real tree, all of them.
 add_test(NAME tool.sources COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwcheck.py sources ${KW_ROOT})
 # The rules for driver sources that a tool can check: every driver, and the synthetic one that shows them all.

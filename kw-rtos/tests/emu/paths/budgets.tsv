@@ -21,10 +21,10 @@ emu_m3_s	kw_serial_write_atomic 16 B	589	299	579	1	4	1	first measurement
 emu_m3_s	byte to its reader and back	1919	298	2543	3	10	2	kw_ring_used(), which the reader asks before it hands its token on, reads both ends of the ring in a safe order
 emu_m3_s	kw_spi_transfer 4 B	690	35	1093	1	2	2	first measurement
 emu_m3_s	kw_spi_transfer_held 4 B	545	0	824	1	0	0	first measurement
-emu_m3_s	kw_flash_read 16 B	1747	35	4526	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m3_s	kw_flash_read 256 B	6888	35	4530	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m3_s	kw_flash_read 256 B, quad	3452	35	4161	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m3_s	kw_part_read 16 B	1781	35	4592	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3_s	kw_flash_read 16 B	1747	35	4666	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3_s	kw_flash_read 256 B	6888	35	4670	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3_s	kw_flash_read 256 B, quad	3452	35	4301	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3_s	kw_part_read 16 B	1894	35	4837	2	2	4	the partition is one that fits its device, and the unit is judged once more behind the sum (kw/guard.h): about 110 cycles on a Cortex-M3; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m3_s	kw_wdt_feed	44	22	60	1	1	1	first measurement
 emu_m3_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
 emu_m3_s	kw_dma_start 64 B	819	267	1207	3	2	1	the memory of both sides is looked at once more before the start (kw/guard.h), outside the lock: about 140 cycles; before that: start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work; masked: two values 12 apart, by the moment at which the interrupt comes, of which the larger counts
@@ -40,7 +40,7 @@ emu_m3_s	kw_mutex_lock+unlock, module	122	35	265	2	2	0	first measurement
 emu_m3_s	one-jump class call, module	29	0	42	2	0	0	first measurement
 emu_m3_s	kw_serial_write 1 B, module	121	58	180	2	1	1	first measurement
 emu_m3_s	kw_serial_write 16 B, module	364	299	180	2	1	1	first measurement
-emu_m3_s	kw_flash_read 16 B, module	1758	35	4539	3	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3_s	kw_flash_read 16 B, module	1758	35	4678	3	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m3_s	kw_wdt_feed, module	48	22	70	2	1	1	first measurement
 emu_m3_s	import of a module, extra	3	0	4	1	0	0	two cycles on a Cortex-M3; more than three is another way to call
 emu_m3	kw_irq_lock+unlock	25	12	34	0	0	0	first measurement
@@ -61,10 +61,10 @@ emu_m3	kw_serial_write_atomic 16 B	1276	433	1077	1	4	1	first measurement
 emu_m3	byte to its reader and back	4373	874	3873	3	7	2	first measurement
 emu_m3	kw_spi_transfer 4 B	1003	175	1362	1	2	2	first measurement
 emu_m3	kw_spi_transfer_held 4 B	580	22	844	1	0	0	first measurement
-emu_m3	kw_flash_read 16 B	2103	175	4855	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m3	kw_flash_read 256 B	7244	175	4859	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m3	kw_flash_read 256 B, quad	3808	175	4490	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m3	kw_part_read 16 B	2137	175	4920	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3	kw_flash_read 16 B	2103	175	4990	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3	kw_flash_read 256 B	7244	175	4994	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3	kw_flash_read 256 B, quad	3808	175	4625	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3	kw_part_read 16 B	2251	175	5166	2	2	4	the partition is one that fits its device, and the unit is judged once more behind the sum (kw/guard.h): about 110 cycles on a Cortex-M3; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m3	kw_wdt_feed	194	149	328	1	1	1	first measurement
 emu_m3	kw_hwtimer_read	25	0	28	1	0	0	first measurement
 emu_m3	kw_dma_start 64 B	1108	397	1497	3	2	1	the memory of both sides is looked at once more before the start (kw/guard.h), outside the lock: about 140 cycles; before that: start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
@@ -80,7 +80,7 @@ emu_m3	kw_mutex_lock+unlock, module	433	172	534	2	2	0	first measurement
 emu_m3	one-jump class call, module	29	0	42	2	0	0	first measurement
 emu_m3	kw_serial_write 1 B, module	272	189	459	2	1	1	first measurement
 emu_m3	kw_serial_write 16 B, module	517	433	459	2	1	1	first measurement
-emu_m3	kw_flash_read 16 B, module	2114	175	4867	3	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m3	kw_flash_read 16 B, module	2114	175	5003	3	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m3	kw_wdt_feed, module	198	149	338	2	1	1	first measurement
 emu_m3	import of a module, extra	3	0	4	1	0	0	two cycles on a Cortex-M3; more than three is another way to call
 emu_m0_s	kw_irq_lock+unlock	17	8	20	0	1	0	first measurement
@@ -101,10 +101,10 @@ emu_m0_s	kw_serial_write_atomic 16 B	670	313	591	1	4	1	first measurement
 emu_m0_s	byte to its reader and back	2529	441	2652	6	10	2	first measurement
 emu_m0_s	kw_spi_transfer 4 B	878	41	1128	1	2	2	first measurement
 emu_m0_s	kw_spi_transfer_held 4 B	693	0	846	1	0	0	first measurement
-emu_m0_s	kw_flash_read 16 B	2178	41	4745	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m0_s	kw_flash_read 256 B	8437	41	4749	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m0_s	kw_flash_read 256 B, quad	4272	41	4406	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m0_s	kw_part_read 16 B	2216	41	4806	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0_s	kw_flash_read 16 B	2178	41	4864	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0_s	kw_flash_read 256 B	8437	41	4868	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0_s	kw_flash_read 256 B, quad	4272	41	4525	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0_s	kw_part_read 16 B	2340	41	5039	2	2	4	the partition is one that fits its device, and the unit is judged once more behind the sum (kw/guard.h): about 110 cycles on a Cortex-M3; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m0_s	kw_wdt_feed	46	22	60	1	1	1	first measurement
 emu_m0_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
 emu_m0_s	kw_dma_start 64 B	1066	378	1238	4	2	1	the memory of both sides is looked at once more before the start (kw/guard.h), outside the lock: about 140 cycles; before that: start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
@@ -120,7 +120,7 @@ emu_m0_s	kw_mutex_lock+unlock, module	146	41	269	2	2	0	first measurement
 emu_m0_s	one-jump class call, module	41	0	46	2	0	0	first measurement
 emu_m0_s	kw_serial_write 1 B, module	147	71	186	2	1	1	first measurement
 emu_m0_s	kw_serial_write 16 B, module	390	313	186	2	1	1	first measurement
-emu_m0_s	kw_flash_read 16 B, module	2195	41	4759	3	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0_s	kw_flash_read 16 B, module	2195	41	4878	3	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m0_s	kw_wdt_feed, module	62	22	74	2	1	1	first measurement
 emu_m0_s	import of a module, extra	2	0	4	1	0	0	one cycle on a Cortex-M0; more than two is another way to call
 emu_m0	kw_irq_lock+unlock	31	15	34	0	0	0	first measurement
@@ -141,10 +141,10 @@ emu_m0	kw_serial_write_atomic 16 B	1583	496	1103	1	4	1	first measurement
 emu_m0	byte to its reader and back	5979	1262	4106	6	7	2	first measurement
 emu_m0	kw_spi_transfer 4 B	1307	232	1411	1	2	2	first measurement
 emu_m0	kw_spi_transfer_held 4 B	740	26	860	1	0	0	first measurement
-emu_m0	kw_flash_read 16 B	2665	232	5087	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m0	kw_flash_read 256 B	8923	232	5091	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m0	kw_flash_read 256 B, quad	4759	232	4749	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
-emu_m0	kw_part_read 16 B	2703	232	5148	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0	kw_flash_read 16 B	2665	232	5202	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0	kw_flash_read 256 B	8923	232	5207	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0	kw_flash_read 256 B, quad	4759	232	4864	2	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0	kw_part_read 16 B	2831	232	5382	2	2	4	the partition is one that fits its device, and the unit is judged once more behind the sum (kw/guard.h): about 110 cycles on a Cortex-M3; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m0	kw_wdt_feed	246	197	328	1	1	1	first measurement
 emu_m0	kw_hwtimer_read	25	0	28	1	0	0	first measurement
 emu_m0	kw_dma_start 64 B	1414	524	1505	4	2	1	the memory of both sides is looked at once more before the start (kw/guard.h), outside the lock: about 140 cycles; before that: start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
@@ -160,6 +160,6 @@ emu_m0	kw_mutex_lock+unlock, module	574	232	552	2	2	0	first measurement
 emu_m0	one-jump class call, module	41	0	46	2	0	0	first measurement
 emu_m0	kw_serial_write 1 B, module	342	251	465	2	1	1	first measurement
 emu_m0	kw_serial_write 16 B, module	587	496	465	2	1	1	first measurement
-emu_m0	kw_flash_read 16 B, module	2681	232	5102	3	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
+emu_m0	kw_flash_read 16 B, module	2681	232	5217	3	2	4	the entry of the driver also asks whether an area is closed for writing (kw/guard.h); only its size is on this way; before: the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m0	kw_wdt_feed, module	263	197	342	2	1	1	first measurement
 emu_m0	import of a module, extra	2	0	4	1	0	0	one cycle on a Cortex-M0; more than two is another way to call

@@ -160,7 +160,8 @@ KW_THIN int kw_flash_info(const struct kw_device *dev, struct kw_flash_info *fi)
 /* Programs `len` bytes of buf at `off`; any address, any length. Nothing is erased: each bit ends as old AND new. KW_OK;
  * KW_EINVAL as for read; KW_EPROT: a byte of the range is write-protected; nothing was sent for that piece of at most 4 KiB,
  * earlier pieces stay written; KW_EIO: the chip refused the write enable or reported a failure; KW_EPERM: read-only device, or
- * KW_FLASH_CAP_SIZE_DOUBT. Partitions do not matter here: every address of the chip can be reached. */
+ * KW_FLASH_CAP_SIZE_DOUBT, or the range meets a boot slot or another partition that is closed for writing (kw_guard_open(),
+ * kw/guard.h); nothing was sent. Other partitions do not matter here: every address of the chip can be reached. */
 KW_THIN int kw_flash_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len);
 /* Erases `len` bytes at `off`, both multiples of kw_flash_info.erase_min, with the largest command that fits at each address.
  * While the chip works the bus is free: other chips and devices on it go on. Another caller for the same chip waits for the
@@ -239,9 +240,12 @@ KW_THIN int kw_flash_sec_erase(const struct kw_device *dev, uint32_t off, uint32
  * KW_ENOTSUP: the chip has none (Macronix). */
 KW_THIN int kw_flash_uid(const struct kw_device *dev, uint8_t *buf, uint32_t len);
 /* Sends one command of this chip that the class does not know, between two complete operations of others. KW_OK; KW_EINVAL: c
- * NULL, data NULL with len != 0, address or address + len beyond the end of the chip; KW_EPERM: the board does not list the
+ * NULL, data NULL with len != 0, address or address + len beyond the end of the chip, or a program or erase command with another
+ * number of address bytes than the chip takes; KW_EPERM: the board does not list the
  * opcode in kw,user-opcodes, it is one that the driver never passes on (it would change a mode, a lock, the protection or a
- * security register, erase the whole chip, or be a write enable), or KW_FLASH_CMD_WREN on a read-only device. */
+ * security register, erase the whole chip, or be a write enable), KW_FLASH_CMD_WREN on a read-only device, or a command that
+ * may change the array (it has an address and KW_FLASH_CMD_WREN, data to the chip or no data) and whose 64 KiB block holds a part of an
+ * area that is closed for writing (kw/guard.h). */
 KW_THIN int kw_flash_cmd(const struct kw_device *dev, const struct kw_flash_cmd *c);
 
 #ifndef KW_MODULE_BUILD

@@ -6,6 +6,7 @@
  * the test says so, so nothing here depends on how fast the threads are. */
 #include <sched.h>
 #include "kw_test_pool.h"
+#include <kw/guard.h>
 #include "devicetree_generated.h"
 #include "flash/spi_nor.h"
 #include <kw/drivers/flash.h>
@@ -65,6 +66,7 @@ void kw_test_boot(void)
 {
     uint32_t i;
 
+    kw_guard_all_open = 1;                      /* boot slots are closed for writing: tests/subsys/storage/test_storage_guard.c */
     kw_sim_bus_reset();
     spi_world_map(&kw_sim_host_env);
     for (i = 0; i < CHIPS; i++) {

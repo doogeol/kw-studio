@@ -7,7 +7,7 @@ kw_add_host_test(drivers_block VARIANTS c01 c04 c04-swlock ${args})
 # Negative control: a bounds check whose sum wraps around. The test has to find it by its results; the defect leaves the
 # memory of the device alone, so that the program ends by itself.
 set(driver ${KW_ROOT}/drivers/block/ramdev.c)
-set(good "return buf == NULL || block > BLOCKS || count > BLOCKS - block ? KW_EINVAL : KW_OK;")
+set(good "return buf == NULL || !KW_GUARD_CHECK(RAMDEV_L2, kw_span_ok(block, count, BLOCKS)) ? KW_EINVAL : KW_OK;")
 file(READ ${driver} text)
 string(REPLACE "${good}" "return buf == NULL || block + count > BLOCKS ? KW_EINVAL : block < BLOCKS && count <= BLOCKS ? KW_OK : KW_ENOTSUP;" defect "${text}")
 if(defect STREQUAL text)

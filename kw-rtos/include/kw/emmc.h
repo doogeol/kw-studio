@@ -37,7 +37,8 @@ extern "C" {
  * was sent); KW_EIO / KW_ETIMEOUT: the device or the bus failed after all retries and one
  * re-initialisation, in which a disturbed command is forgiven once (the card is then "stale" or
  * "failed"), also when the device has died: never KW_ENODEV for that; KW_EPERM: the device reports
- * write protection; KW_EGUARD: the last check before a command had to stop this request, or one before it: then no storage
+ * write protection, or a write or erase meets a boot slot, a boot area or another area that is closed for writing
+ * (kw_guard_open(), kw/guard.h; nothing was sent); KW_EGUARD: the last check before a command had to stop this request, or one before it: then no storage
  * is written until the next reset, and reads go on (kw/guard.h). A device that refuses an address inside the size it has stated is
  * recorded there, too (KW_GUARD_SITE_EMMC_CARD), with the same consequence. count 0 returns KW_OK after the checks.
  * All: thread; never a handler, never before the scheduler runs. Stack: 450 bytes, 640 when

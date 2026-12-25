@@ -94,6 +94,11 @@ function(kw_add_update_control area good bad)
   kw_add_update_test(${area} ${ARGN} DEFINES UPDATE_DEFECT=1 EXPECT FAIL)
   target_include_directories(t_${area}_c01 PRIVATE ${dir})
 endfunction()
+# Without the check of the slot, of the piece, of the closed areas (kw/guard.h).
+foreach(layer UPDATE_L3 UPDATE_PIECE POLICY)
+  string(TOLOWER ${layer} name)
+  kw_add_update_test(update_no_${name}_control OVERLAYS update_nor.overlay.dts DEFINES "KW_GUARD_MUT=KW_GUARD_BIT(${layer})" EXPECT FAIL)
+endforeach()
 # It believes the payload without reading it back.
 kw_add_update_control(update_control "if (r == KW_OK && crc != want)" "if (r == KW_OK && crc != want && want == 0u)"
   OVERLAYS update_boot.overlay.dts)
@@ -102,7 +107,7 @@ kw_add_update_control(update_control_abort "if (u == NULL || upd.writer == u)" "
   OVERLAYS update_boot.overlay.dts)
 # It erases the head of the slot without having destroyed the header: an erase that is cut short leaves the header beside a state
 # record that has forgotten a failed trial.
-kw_add_update_control(update_cut_control "    int r = wipe(p);\n" "    int r = KW_OK;\n" ${cut} OVERLAYS update_nor.overlay.dts)
+kw_add_update_control(update_cut_control "room_of(p->index) ? wipe(p) : KW_EINVAL" "room_of(p->index) ? KW_OK : KW_EINVAL" ${cut} OVERLAYS update_nor.overlay.dts)
 # It leaves something in the write cache of an eMMC: the destroyed header, a state word, the new header, the record under it.
 set(sync "        r = kw_part_sync(p);\n    if (r == KW_OK)\n")
 set(cached ${cut} OVERLAYS update_boot.overlay.dts)

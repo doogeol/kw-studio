@@ -116,6 +116,10 @@ loader area larger than the code RAM | t.dts:5: error: chosen 'kw,loader-ram-siz
 memory region without a size | t.dts:5: error: chosen 'kw,rom' must point to a node with exactly one memory-mapped 'reg' entry
 partition behind the end of the flash | t.dts:16: error: partition "a" ends at 0x101000, but /soc/spi@40004000/flash@0 has only 0x100000 bytes (property 'size')
 partition with a reserved label | t.dts:16: error: partition label "ro" is reserved (KW_PART_RO is a flag)
+partition with the name of the other flag | t.dts:16: error: partition label "guarded" is reserved (KW_PART_GUARDED is a flag)
+kw,guarded with a value | t.dts:16: error: property 'kw,guarded' of /soc/spi@40004000/flash@0/partitions/partition@0 must be empty (a flag: write just "kw,guarded;")
+more areas closed for writing than a word has bits | t.dts:16: error: 17 areas are closed for writing, at most 16 can be: boot slots, partitions with 'read-only' or 'kw,guarded', and two for each eMMC
+partition with the name of a boot area | t.dts:13: error: the partition "M_BOOT1" has the name of a whole boot area: choose another label
 array property missing | t.dts:13: error: field 'weights' of /soc/table (binding tests/tools/dt_bindings/none/tst_table.json) needs property 'kw,weights', and the field is not optional
 array element too large | t.dts:13: error: field 'weights' of /soc/table (binding tests/tools/dt_bindings/none/tst_table.json): value 65536 does not fit in uint16_t
 row missing, and no constant to tell an empty one | t.dts:13: error: rows of /soc/table (member 'rows'): unit address 1 is missing or disabled, and no row member of the binding has a non-zero "const" by which the driver could tell an empty row

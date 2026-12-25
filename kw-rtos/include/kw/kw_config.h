@@ -159,7 +159,7 @@
 #endif
 
 /* @kwopt KW_CFG_IDLE_STACK_SIZE int 96..65536
- * Idle thread stack per core, bytes. With KW_CFG_LOG_LEVEL > 0 and KW_CFG_WORKQ=1 every core gets 240 more: the idle loop
+ * Idle thread stack per core, bytes. With KW_CFG_LOG_LEVEL > 0 and KW_CFG_WORKQ=1 every core gets 208 more: the idle loop
  * hands the log to the work queue. */
 #ifndef KW_CFG_IDLE_STACK_SIZE
 #define KW_CFG_IDLE_STACK_SIZE 512
@@ -618,8 +618,9 @@
 
 /* @kwopt KW_CFG_STORAGE bool
  * Partition layer (component storage): kw_part_*(), kw_blockdev_from_partition(), and kw_storage_sync_all() before a
- * reset. 680 to 950 B of code (Cortex-M0; 620 to 910 on Cortex-M3), by the number of storage classes in the image; on a
- * devicetree without partitions 140 B: functions that refuse, and kw_storage_sync_all(). */
+ * reset. 1,250 to 1,530 B of code (Cortex-M0; 1,120 to 1,420 on Cortex-M3), by the number of storage classes in the image, and 4 B
+ * of RAM for 32 partitions; on a devicetree without partitions 140 B: functions that refuse, and kw_storage_sync_all(). An image
+ * that opens or writes areas that are closed for writing (kw/guard.h) has about 400 B more. */
 #ifndef KW_CFG_STORAGE
 #define KW_CFG_STORAGE 0
 #endif
@@ -698,7 +699,7 @@
  * Firmware update in the field (component boot, kw/update.h): writes images into the boot slots, starts trials, confirms.
  * An image that an updater is to install needs it, too: without it nobody confirms that image, and every trial of it comes
  * back. Needs KW_CFG_BOOT, KW_CFG_STORAGE, the partitions with kw,index 3 and 4 and the identity numbers of chip and board.
- * Cost when on: 3,850 to 4,050 B of code (Cortex-M0 and M3; the most on a NOR flash) and 556 B of RAM, and 660 B that the
+ * Cost when on: 4,400 to 4,500 B of code (Cortex-M0 and M3; the most on a NOR flash) and 556 B of RAM, and 660 B that the
  * caller of the writer supplies. */
 #ifndef KW_CFG_UPDATE
 #define KW_CFG_UPDATE 0
@@ -1071,15 +1072,16 @@
 #if defined(__riscv) && KW_CFG_IDLE_STACK_SIZE < 192
 #error "KW_CFG_IDLE_STACK_SIZE must be at least 192 on RISC-V"
 #endif
-/* What an idle stack really has. kw_log_kick() in the idle loop goes as deep as kw_work_submit() that wakes a thread: at most
- * 232 bytes on a Cortex-M0, all calls added up, while KW_CFG_IDLE_STACK_SIZE is for the loop and the frame of a switch. */
+/* What an idle stack has besides KW_CFG_IDLE_STACK_SIZE, which is for the loop and the frame of a switch. kw_log_kick() in the
+ * idle loop goes as deep as kw_work_submit() that wakes a thread: at most 232 bytes on a Cortex-M0, all calls added up. With 64 for the
+ * frame of a switch and 4 for the word at the bottom that is 300: 208 besides the smallest KW_CFG_IDLE_STACK_SIZE, 96. */
 #if KW_CFG_LOG_LEVEL > 0 && KW_CFG_WORKQ
-#define KW_IDLE_STACK_BYTES (KW_CFG_IDLE_STACK_SIZE + 240)
+#define KW_IDLE_STACK_LOG 208
 #else
-#define KW_IDLE_STACK_BYTES KW_CFG_IDLE_STACK_SIZE
+#define KW_IDLE_STACK_LOG 0
 #endif
 #if !KW_CFG_SIM_BUS && defined(KW_DT_DATA_RAM_SIZE)
-#if KW_CFG_NUM_CORES * (KW_CFG_HANDLER_STACK_SIZE + KW_IDLE_STACK_BYTES) > KW_DT_DATA_RAM_SIZE / 2
+#if KW_CFG_NUM_CORES * (KW_CFG_HANDLER_STACK_SIZE + KW_CFG_IDLE_STACK_SIZE + KW_IDLE_STACK_LOG) > KW_DT_DATA_RAM_SIZE / 2
 #error "KW_CFG_NUM_CORES, KW_CFG_HANDLER_STACK_SIZE, KW_CFG_IDLE_STACK_SIZE: the per-core stacks take more than half of data RAM"
 #endif
 #endif

@@ -1,6 +1,7 @@
 /* Host test of classes spi and flash on the REAL kernel: several threads on several simulated cores, two chips on one bus,
  * suspend in the middle. The clock of the chips moves with the ticks. Nothing here measures host time. */
 #include "kw_test_pool.h"
+#include <kw/guard.h>
 #include "devicetree_generated.h"
 #include <kw/drivers/flash.h>
 #include <kw/drivers/spi.h>
@@ -47,6 +48,7 @@ static void chip(struct nor_chip *c, const char *name, uint8_t *array, uint32_t 
 
 void kw_test_boot(void)
 {
+    kw_guard_all_open = 1;                      /* boot slots are closed for writing: tests/subsys/storage/test_storage_guard.c */
     kw_sim_bus_reset();
     env = kw_sim_host_env;
     env.now_us = now;

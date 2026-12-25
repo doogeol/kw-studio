@@ -27,6 +27,127 @@ static void fresh_bl1(void)
     ncalls = 0;
 }
 
+/* ---- the slots are closed for writing (kw/guard.h) ---- */
+static int raw_write(uint32_t slot, uint32_t off, uint32_t len)
+{
+    const struct kw_partition *p = kw_part_find(slot);
+#if NOR
+    return kw_flash_write(kw_storage[p->storage], p->start + off, before, len);
+#else
+    return kw_emmc_write(kw_storage[p->storage], p->hw_part, p->start + off / 512u, before, len / 512u);
+#endif
+}
+/* Nobody writes to a slot past the updater, by the partition or by the device. */
+static void nobody_else(void)
+{
+    uint32_t slot, unit = KW_DT_SLOT_UNIT;
+
+    for (slot = 1; slot <= 4u; slot++) {
+        const struct kw_partition *p = kw_part_find(slot);
+
+        CHECK(raw_write(slot, 0, 512) == KW_EPERM && raw_write(slot, STATE_AT, 512) == KW_EPERM && raw_write(slot, room(slot) - 512u, 512) == KW_EPERM);
+        CHECK(part_write(p, 0, before, 512u / unit) == KW_EPERM && part_write(p, 4096u / unit, before, 512u / unit) == KW_EPERM);
+#if NOR
+        CHECK(kw_flash_erase(kw_storage[p->storage], p->start, 4096) == KW_EPERM);
+#endif
+        CHECK(part_erase(p, 0, 4096u / unit) == (NOR ? KW_EPERM : KW_OK));      /* an eMMC has nothing to erase, and nothing is */
+    }
+}
+static void test_guards(void)
+{
+    const struct kw_partition *p;
+    uint32_t slot, at, i;
+
+    fresh_bl1();
+    memset(before, 0, sizeof before);
+    nobody_else();
+    CHECK(look_at(3).state == KW_UPD_CONFIRMED && look_at(1).state == KW_UPD_CONFIRMED);
+    image(2, 11, 1000);
+    CHECK(kw_update_begin(&u, 2, 0) == KW_OK && u.slot == 4);
+    nobody_else();
+    for (at = 0; at < 4096u + 512u; at += 512u) {
+        CHECK(kw_update_write(&u, file + at, 512) == KW_OK);
+        nobody_else();
+    }
+    /* What the caller holds of the update is overwritten: another slot stays closed all the same. */
+    u.part = kw_part_find(3);
+    astray = 1;
+    CHECK(kw_update_write(&u, file + at, 512) == KW_EPERM && look_at(3).state == KW_UPD_CONFIRMED && kw_update_finish(&u) == KW_EINVAL);
+    astray = 0;
+    nobody_else();
+    CHECK(install(2, 0, 512) == KW_OK && holds_file(4, 0));
+    CHECK(kw_update_begin(&u, 2, 0) == KW_OK && kw_update_write(&u, file, 512) == KW_OK);
+    deny = 1;                                           /* the device fails in the middle */
+    i = 512;
+    while (i < file_len && kw_update_write(&u, file + i, 512) == KW_OK)
+        i += 512;
+    CHECK(i < file_len && open_slots() == 0u);
+    deny = 0;
+    nobody_else();
+
+    /* The checks of the offsets, against the sizes of the contract: nothing reaches the partition. */
+    ncalls = 0;
+    for (slot = 1; slot <= 4u; slot++) {
+        p = kw_part_find(slot);
+        CHECK(guard_open(slot) == KW_OK);
+        CHECK(slot_write(p, room(slot), before, 512) == KW_EINVAL && slot_write(p, room(slot) - 512u, before, 1024) == KW_EINVAL);
+        CHECK(slot_write(p, 0xFFFFFE00u, before, 1024) == KW_EINVAL && slot_write(p, 512, before, 0xFFFFFE00u) == KW_EINVAL);
+        CHECK(slot_read(p, room(slot)) == KW_EINVAL && slot_read(p, 0xFFFFFE00u) == KW_EINVAL && slot_read(p, room(slot) - 512u) == KW_OK);
+        CHECK(clear_slot(p, room(slot) + 1u) == KW_EINVAL && clear_slot(p, 0) == KW_EINVAL && clear_slot(p, 4095) == KW_EINVAL);
+        CHECK(clear_slot(p, 0xFFFFFFFFu) == KW_EINVAL);
+#if NOR
+        CHECK(slot_erase(p, room(slot), 4096) == KW_EINVAL && slot_erase(p, 4096, room(slot)) == KW_EINVAL);
+#else
+        CHECK(slot_write(p, 100, before, 512) == KW_EINVAL && slot_write(p, 0, before, 100) == KW_EINVAL);
+#endif
+        guard_close();
+    }
+    CHECK(ncalls == 0u && kw_guard_seen[KW_GUARD_UPDATE_L3] >= 24u);
+    /* The slots that run, 1 and 3: open they take their state block and nothing else. */
+    for (slot = 1; slot <= 3u; slot += 2u) {
+        CHECK(guard_open(slot) == KW_OK);
+        CHECK(raw_write(slot, 0, 512) == KW_EPERM && raw_write(slot, 1024, 512) == KW_EPERM && raw_write(slot, 512, 1024) == KW_EPERM);
+        CHECK(raw_write(slot, STATE_AT, 512) == KW_OK);
+        guard_close();
+        CHECK(look_at(slot).state == KW_UPD_NEW);
+    }
+}
+
+/* A header may say any size: what does not fit is refused, and no slot but the one under work is touched. */
+static void test_sizes(void)
+{
+    static const uint32_t sizes[] = { 0, 1, 7, 8, 511, 512, 513, 0xFFFF, 0x10000, 0x6EDFF, 0x6EE00, 0x6EE01, 0x6EFFF, 0x6F000, 0x6F001, 0x70000,
+                                      0x1C000, 0x1BFFF, 0x1C001, 0xFFFFFF, 0x1000000, 0x7FFFFFFF, 0x80000000, 0xFFFFF000, 0xFFFFFE00, 0xFFFFFFFF },
+                          sigs[] = { 0, 1, 512, 4095, 4096, 4097, 0xFFFF };
+    uint32_t i, k, bad = 0, taken = 0;
+
+    fresh_bl1();
+    memcpy(before, raw(3), room(3));
+    for (i = 0; i < sizeof sizes / sizeof sizes[0]; i++)
+        for (k = 0; k < sizeof sigs / sizeof sigs[0]; k++) {
+            const uint64_t need = ((uint64_t)sizes[i] + 511u) / 512u * 512u + (sigs[k] + 511u) / 512u * 512u;
+            const int good = sizes[i] >= 8u && sigs[k] <= 4096u && need <= 0x1C000u;       /* the code RAM below the loader */
+            int r;
+
+            image(2, 11, 1000);
+            put32(file + AT_SIZE, sizes[i]);
+            put16(file + AT_SIG, sigs[k]);
+            seal_file();
+            CHECK(kw_update_begin(&u, 2, 0) == KW_OK && u.slot == 4);
+            ncalls = 0;
+            r = kw_update_write(&u, file, 512);
+            bad += good != (r == KW_OK) || (good ? u.total != 4096u + need : ncalls != 0u) || open_slots() != 0u;
+            if (good) {                             /* one piece that is longer than the rest */
+                ncalls = 0;
+                bad += kw_update_write(&u, file + 512, (uint32_t)need + 4096u - 512u + 1u) != KW_EINVAL || ncalls != 0u;
+                taken++;
+            }
+            kw_update_abort(&u);
+        }
+    CHECK(bad == 0u && taken > 20u && memcmp(before, raw(3), room(3)) == 0 && kw_guard_seen[KW_GUARD_UPDATE_PIECE] >= taken);
+    CHECK(look_at(1).state == KW_UPD_CONFIRMED && look_at(2).state == KW_UPD_CONFIRMED);
+}
+
 /* ---- U2: states ---- */
 static void put_vector(uint32_t slot, const uint8_t *head, const uint8_t *payload)
 {
@@ -1092,6 +1213,8 @@ int main(void)
         test_readonly();
     } else {
         test_not_ready();
+        test_guards();
+        test_sizes();
         test_states();
         test_media();
         test_update();

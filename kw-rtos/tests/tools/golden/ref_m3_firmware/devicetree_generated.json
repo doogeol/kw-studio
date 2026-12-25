@@ -288,6 +288,62 @@
    "symbol": "kw_dev_spmi0"
   }
  ],
+ "guards": [
+  {
+   "can_open": true,
+   "count": 128,
+   "enum": "KW_GUARD_ID_BL1_A",
+   "hw_part": 1,
+   "slot": 1,
+   "start": 0,
+   "storage": "emmc_dw"
+  },
+  {
+   "can_open": true,
+   "count": 896,
+   "enum": "KW_GUARD_ID_FW_A",
+   "hw_part": 1,
+   "slot": 3,
+   "start": 128,
+   "storage": "emmc_dw"
+  },
+  {
+   "can_open": true,
+   "count": 128,
+   "enum": "KW_GUARD_ID_BL1_B",
+   "hw_part": 2,
+   "slot": 2,
+   "start": 0,
+   "storage": "emmc_dw"
+  },
+  {
+   "can_open": true,
+   "count": 896,
+   "enum": "KW_GUARD_ID_FW_B",
+   "hw_part": 2,
+   "slot": 4,
+   "start": 128,
+   "storage": "emmc_dw"
+  },
+  {
+   "can_open": true,
+   "count": 4294967295,
+   "enum": "KW_GUARD_ID_EMMC_DW_BOOT1",
+   "hw_part": 1,
+   "slot": 0,
+   "start": 0,
+   "storage": "emmc_dw"
+  },
+  {
+   "can_open": true,
+   "count": 4294967295,
+   "enum": "KW_GUARD_ID_EMMC_DW_BOOT2",
+   "hw_part": 2,
+   "slot": 0,
+   "start": 0,
+   "storage": "emmc_dw"
+  }
+ ],
  "hardware": [
   {
    "irqs": [
@@ -645,6 +701,7 @@
   {
    "count": 1048576,
    "enum": "KW_PART_NOR_DATA",
+   "guarded": false,
    "hw_part": 0,
    "index": 9,
    "label": "nor-data",
@@ -655,6 +712,7 @@
   {
    "count": 131072,
    "enum": "KW_PART_FS",
+   "guarded": false,
    "hw_part": 0,
    "index": 8,
    "label": "fs",
@@ -665,6 +723,7 @@
   {
    "count": 128,
    "enum": "KW_PART_BL1_A",
+   "guarded": true,
    "hw_part": 1,
    "index": 1,
    "label": "bl1-a",
@@ -675,6 +734,7 @@
   {
    "count": 896,
    "enum": "KW_PART_FW_A",
+   "guarded": true,
    "hw_part": 1,
    "index": 3,
    "label": "fw-a",
@@ -685,6 +745,7 @@
   {
    "count": 128,
    "enum": "KW_PART_BL1_B",
+   "guarded": true,
    "hw_part": 2,
    "index": 2,
    "label": "bl1-b",
@@ -695,6 +756,7 @@
   {
    "count": 896,
    "enum": "KW_PART_FW_B",
+   "guarded": true,
    "hw_part": 2,
    "index": 4,
    "label": "fw-b",

@@ -28,6 +28,8 @@ int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, co
     if (r != KW_OK)
         return r;
     r = kw_emmc_enter(dev, area, block, count);
+    if (r == KW_OK && op != EMMC_OP_READ)
+        r = kw_guard_write(dev, area, block, count);
     if (r != KW_OK)
         kw_mmc_host_unlock(dev);
     return r;

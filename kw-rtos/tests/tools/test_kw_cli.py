@@ -480,6 +480,9 @@ class ForReal(ToolTest):
                 os.path.join(tests, 'subsys'): ('boot',), os.path.join(tests, 'subsys', 'boot'): ('vectors.h',)}      # of tests/lib/boot_share
         shutil.copytree(ROOT, cls.src, ignore=lambda folder, names: [
             n for n in names if n in ('__pycache__', '.git') or (n == 'build' and folder == ROOT) or n not in kept.get(folder, names)])
+        os.makedirs(os.path.join(cls.src, 'tests', 'doc'))                 # the top-level list names it; its examples need more of tests/
+        with open(os.path.join(cls.src, 'tests', 'doc', 'CMakeLists.txt'), 'w', encoding='utf-8'):
+            pass
         cls.env = environment(CMAKE_BUILD_PARALLEL_LEVEL='2')
 
     def go(self, *args, status=0):

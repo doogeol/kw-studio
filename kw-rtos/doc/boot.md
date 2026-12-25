@@ -115,6 +115,8 @@ void bring_up(void)
 
 프로그램에서 직접 설치하려면 `kw_update_begin()`, `kw_update_write()`, `kw_update_finish()`를 차례로 부른다. 파일은 아무 크기로나 나눠 줘도 된다. 512번째 바이트를 받는 호출이 헤더를 검사하고 슬롯을 지우므로, NOR에서는 그 호출 하나가 몇 초 걸린다.
 
+**닫힌 슬롯.** 슬롯 네 개는 쓰기가 닫혀 있다([storage.md](storage.md#쓰기가-닫혀-있는-자리)). 업데이트의 함수가 자기가 쓸 슬롯 하나만 열고 돌아가기 전에 닫으므로 따로 할 일은 없다. 다른 코드가 슬롯에 쓰면 `KW_EPERM`이고, 실행 중인 슬롯은 열어도 상태 블록 말고는 쓸 수 없다.
+
 **쓰기 보호.** 업데이트는 플래시의 쓰기 보호를 스스로 풀지 않는다. 보호된 곳에는 `KW_EPROT`로 답하고 아무것도 보내지 않는다. 슬롯을 보호하는 제품은 `KW_FLASH_PROT_VOLATILE`로 잠깐 열고, 끝나면 닫는다. 업데이트 도중에 전원이 끊겨도 저장된 보호가 돌아온다. 여는 때는 `kw_update_begin()`, `kw_update_trial()`, `kw_update_revoke()` 앞과, 다시 시작한 뒤 `kw_update_init()`과 `kw_update_confirm()` 앞이다. 방법은 [spi-flash.md](spi-flash.md#쓰기-보호)에 있다.
 
 ## 쉘 명령

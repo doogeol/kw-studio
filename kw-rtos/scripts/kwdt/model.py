@@ -48,7 +48,8 @@ CHOSEN_NUMBERS = ('kw,loader-ram-size', 'kw,irq-lines')
 CHOSEN_DEVICES = ('stdout-path', 'kw,system-timer')
 MAX_DEVICES = 254           # device numbers are bytes; 0xFF means "none"
 MAX_ROWS = 65535            # a "count" member is a uint16_t
-PARTITION_PROPS = ('reg', 'label', 'read-only', 'kw,index')
+PARTITION_PROPS = ('reg', 'label', 'read-only', 'kw,index', 'kw,guarded')
+MAX_GUARDS = 16             # a bit and its complement in one word, lib/guard/kw_guard_area.c
 
 
 def c_ident(text):
@@ -97,6 +98,7 @@ class Generator:
         self.devices, self.by_node, self.skipped, self.notes = [], {}, [], []
         self.hardware = []      # enabled nodes whose binding has "driver": null
         self.partitions = []    # of all storage devices
+        self.guards = []        # areas that are closed for writing: rows of kw_guards[]
         self.more_ram = []      # enabled memory nodes that /chosen does not name
         self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
         self.levels = None
@@ -702,6 +704,7 @@ class Generator:
                 raise DtError("chosen 'kw,system-timer' names %s, which has no 'kw,always-on;': kw_pm_suspend() would stop the "
                               "time of the kernel" % dev.node.path(), self.chosen_prop(name).loc)
         self.collect_partitions()
+        self.collect_guards()
 
     def check_bus_addresses(self):
         """An address or chip select of a bus that is not memory mapped (I2C, SPI, SPMI) belongs to one device."""
@@ -966,8 +969,9 @@ class Generator:
                 if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._+-]{0,30}', label):
                     raise DtError("partition label \"%s\": 1 to 31 characters from [A-Za-z0-9 ._+-], starting with a letter or "
                                   "digit" % label, child.loc)
-                if 'read-only' in child.props:
-                    child.props['read-only'].flag()
+                for flag in ('read-only', 'kw,guarded'):
+                    if flag in child.props:
+                        child.props[flag].flag()
                 index = child.props['kw,index'].u32() if 'kw,index' in child.props else None
                 if index is None or index > 254:
                     raise DtError("partition \"%s\" needs 'kw,index = <n>' (0 to 254): the number by which other images know it"
@@ -983,12 +987,13 @@ class Generator:
                                   % (label, prev_end, owner.node.path(), capacity), child.loc)
                 if off // unit > 0xFFFFFFFF or size // unit > 0xFFFFFFFF:
                     raise DtError("partition \"%s\" does not fit in 32-bit unit numbers" % label, child.loc)
-                if c_ident(label).upper() == 'RO':
-                    raise DtError("partition label \"%s\" is reserved (KW_PART_RO is a flag)" % label, child.loc)
+                if c_ident(label).upper() in ('RO', 'GUARDED'):
+                    raise DtError("partition label \"%s\" is reserved (KW_PART_%s is a flag)" % (label, c_ident(label).upper()), child.loc)
                 self.partitions.append({
                     'label': label, 'enum': 'KW_PART_' + c_ident(label).upper(), 'dev': owner,
                     'hw': hw_names[node.name], 'start': off // unit, 'count': size // unit,
-                    'ro': 'read-only' in child.props, 'node': child, 'number': index, 'unit': unit})
+                    'ro': 'read-only' in child.props, 'node': child, 'number': index, 'unit': unit,
+                    'guarded': 'read-only' in child.props or 'kw,guarded' in child.props or 1 <= index <= 4})
         seen, numbers = {}, {}
         for p in self.partitions:                   # one number each, 0 to 254: never more than 255 partitions
             if seen.setdefault(p['enum'], p) is not p:
@@ -1002,6 +1007,24 @@ class Generator:
             if p['dev'] is not slots[0]['dev']:     # a loader reads one medium, and one unit goes for all slots
                 raise DtError('boot slots (kw,index 1 to 4) lie on two devices: "%s" on %s, "%s" on %s'
                               % (slots[0]['label'], slots[0]['dev'].node.path(), p['label'], p['dev'].node.path()), p['node'].loc)
+
+    def collect_guards(self):
+        """The areas that nobody writes until somebody opens them (kw/guard.h): the partitions first, then both boot areas of
+        every eMMC as a whole, whether they hold partitions or not."""
+        self.guards = [{'ident': c_ident(p['label']).upper(), 'dev': p['dev'], 'hw': p['hw'], 'start': p['start'], 'count': p['count'],
+                        'ro': p['ro'], 'whole': False, 'slot': p['number'] if 1 <= p['number'] <= 4 else 0, 'loc': p['node'].loc}
+                       for p in self.partitions if p['guarded']]
+        self.guards += [{'ident': '%s_BOOT%d' % (d.ident.upper(), hw), 'dev': d, 'hw': hw, 'start': 0, 'count': 0xFFFFFFFF,
+                         'ro': False, 'whole': True, 'slot': 0, 'loc': d.node.loc}
+                        for d in self.devices if d.binding['class'] == 'mmc' for hw in (1, 2)]
+        seen = set()
+        for g in self.guards:
+            if g['ident'] in seen:
+                raise DtError('the partition "%s" has the name of a whole boot area: choose another label' % g['ident'], g['loc'])
+            seen.add(g['ident'])
+        if len(self.guards) > MAX_GUARDS:
+            raise DtError("%d areas are closed for writing, at most %d can be: boot slots, partitions with 'read-only' or "
+                          "'kw,guarded', and two for each eMMC" % (len(self.guards), MAX_GUARDS), self.guards[MAX_GUARDS]['loc'])
 
     def boot_slots(self):
         """The partitions that loader and firmware copies lie in, by their numbers, whatever they are called."""

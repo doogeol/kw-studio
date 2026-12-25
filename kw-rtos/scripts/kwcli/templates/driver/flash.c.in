@@ -1,6 +1,7 @@
 A flash memory of 4 KiB, one cell per word, erased in one piece.
 == include
 #include <kw/drivers/flash.h>
+#include <kw/guard.h>
 == members
     struct kw_drv_wait wait;
     kw_drv_mutex_t lock;            /* one call at a time */
@@ -10,15 +11,20 @@ A flash memory of 4 KiB, one cell per word, erased in one piece.
 == run
 yes
 == ops
-static int @NAME@_begin(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len)
+/* change: 1 for a write and an erase. */
+static int @NAME@_begin(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len, int change)
 {
     struct @NAME@_data *d = dev->data;
     int r;
 
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
-    if (buf == NULL || off > @UP@_SIZE || len > @UP@_SIZE - off)          /* the sum could wrap around */
+    if (buf == NULL || !kw_span_ok(off, len, @UP@_SIZE))
         return KW_EINVAL;
+    if (change != 0 && kw_guard_latched())                              /* a storage guard has tripped */
+        return KW_EGUARD;
+    if (change != 0 && kw_guard_write(dev, 0, off, len) != KW_OK)
+        return KW_EPERM;                                                /* a boot slot, or another area that is closed */
     r = kw_drv_mutex_lock(&d->lock);
     if (r == KW_OK && !kw_dev_is_ready(dev)) {                          /* it may have changed meanwhile */
         kw_drv_mutex_unlock(&d->lock);
@@ -32,7 +38,7 @@ static int @NAME@_read(const struct kw_device *dev, uint32_t off, void *buf, uin
     struct @NAME@_data *d = dev->data;
     uint8_t *to = buf;
     uint32_t i, word = 0;
-    int r = @NAME@_begin(dev, off, buf, len);
+    int r = @NAME@_begin(dev, off, buf, len, 0);
 
     if (r != KW_OK)
         return r;
@@ -51,7 +57,7 @@ static int @NAME@_write(const struct kw_device *dev, uint32_t off, const void *b
     struct @NAME@_data *d = dev->data;
     const uint8_t *from = buf;
     uint32_t i, word, shift;
-    int r = @NAME@_begin(dev, off, buf, len);
+    int r = @NAME@_begin(dev, off, buf, len, 1);
 
     if (r != KW_OK)
         return r;
@@ -75,7 +81,7 @@ static int @NAME@_erase(const struct kw_device *dev, uint32_t off, uint32_t len)
 
     if (off != 0u || len != @UP@_SIZE)
         return KW_EINVAL;
-    r = @NAME@_begin(dev, off, &word, len);
+    r = @NAME@_begin(dev, off, &word, len, 1);
     if (r != KW_OK)
         return r;
     for (i = 0; r == KW_OK && i < @UP@_SIZE / 4u; i++)

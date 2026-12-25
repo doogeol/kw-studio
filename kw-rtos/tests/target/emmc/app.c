@@ -5,6 +5,7 @@
 #include "../kernel/test_image.h"
 #include "devicetree_generated.h"
 #include <kw/emmc.h>
+#include <kw/guard.h>
 
 FATAL_ENDS_THE_RUN
 
@@ -61,6 +62,9 @@ static void user(void *arg)
     MUST(kw_emmc_read(dev, KW_EMMC_AREA_USER, 100, in + 3, BLOCKS) == KW_OK && same(in + 3, BLOCKS * 512u, 1));
     MUST(in[2] == 0u && in[BLOCKS * 512u + 3u] == 0u);
     fill(aligned, sizeof aligned, 2);                   /* by DMA, where the image has it */
+    MUST(kw_emmc_write(dev, KW_EMMC_AREA_BOOT1, 8, aligned, 8) == KW_EPERM);    /* closed for writing until somebody opens it */
+    for (i = 0; i < KW_DT_NUM_GUARDS; i++)
+        MUST(kw_guard_open(i, KW_GUARD_KEY(i)) == KW_OK);
     MUST(kw_emmc_write(dev, KW_EMMC_AREA_BOOT1, 8, aligned, 8) == KW_OK);
     for (i = 0; i < sizeof aligned; i++)
         aligned[i] = 0;

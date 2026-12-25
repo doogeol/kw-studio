@@ -10,6 +10,9 @@
 static uint32_t test_board = 1;                     /* what the hook kw_board_boot_id() answers */
 #undef KW_BOOT_BOARD_ID
 #define KW_BOOT_BOARD_ID test_board
+/* What somebody else would call, not the updater. */
+static __attribute__((unused)) int part_write(const struct kw_partition *p, uint32_t unit, const void *buf, uint32_t count) { return kw_part_write(p, unit, buf, count); }
+static __attribute__((unused)) int part_erase(const struct kw_partition *p, uint32_t unit, uint32_t count) { return kw_part_erase(p, unit, count); }
 #define kw_part_read  t_read
 #define kw_part_write t_write
 #define kw_part_erase t_erase
@@ -56,12 +59,17 @@ int kw_soc_rollback_raise(uint32_t type, uint32_t level)
 /* The firmware begins: variables as after a reset. */
 static int start(void)
 {
+    int r;
+
+    kw_guard_open_bits = 0;
     memset(&upd, 0, sizeof upd);
     kw_mutex_init(&lock);
     memset(&u, 0xA5, sizeof u);
     bad_slot = bad_times = lose = deny = 0;
     CHECK(kw_boot_init() == KW_OK);
-    return kw_update_init();
+    r = kw_update_init();
+    CHECK(open_slots() == 0u);
+    return r;
 }
 static int boot(uint32_t reason, uint32_t slot)
 {
@@ -100,6 +108,7 @@ static int trial(uint32_t slot, uint32_t seconds)
         r = kw_update_trial(slot, seconds);
     else
         CHECK(locked_at_reset);
+    CHECK(open_slots() == 0u);
     return r;
 }
 static struct kw_update_slot look_at(uint32_t slot)
@@ -107,7 +116,7 @@ static struct kw_update_slot look_at(uint32_t slot)
     struct kw_update_slot s;
 
     memset(&s, 0xA5, sizeof s);
-    CHECK(kw_update_slot(slot, &s) == KW_OK && s.slot == slot);
+    CHECK(kw_update_slot(slot, &s) == KW_OK && s.slot == slot && open_slots() == 0u);
     return s;
 }
 static uint32_t state(uint32_t slot) { return look_at(slot).state; }
@@ -121,13 +130,16 @@ static int send(uint32_t chunk)
     for (at = 0; at < file_len; at += n) {
         n = file_len - at < chunk ? file_len - at : chunk;
         r = kw_update_write(&u, file + at, n);
+        CHECK(open_slots() == 0u);                          /* between two pieces, and behind an error */
         if (r != KW_OK) {
             CHECK(kw_update_finish(&u) == KW_EINVAL);       /* the error has ended the update */
             return r;
         }
     }
     CHECK(u.pos == file_len && u.total == file_len);
-    return kw_update_finish(&u);
+    r = kw_update_finish(&u);
+    CHECK(open_slots() == 0u);
+    return r;
 }
 static int install(uint32_t type, uint32_t flags, uint32_t chunk)
 {

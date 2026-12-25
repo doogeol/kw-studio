@@ -18,7 +18,7 @@ USER = 512, [(2048, 128, 0), (2176, 128, 0), (2304, 896, 0), (3200, 896, 0)]
 MEDIA = {'nor': NOR, 'boot areas': BOOT, 'user area': USER}
 CHIP = ('-DKW_DT_CODE_RAM_BASE=0x10000000u', '-DKW_DT_CODE_RAM_SIZE=0x20000u', '-DKW_DT_LOADER_RAM_SIZE=0x4000u')
 IDENTITY = ('-DKW_BOOT_CHIP_ID=0x4B01', '-DKW_BOOT_BOARD_ID=0x0001', '-DKW_BOOT_CPU_ACCEPT=0xAu')
-MOST = {'cortex-m0': 4050, 'cortex-m3': 4050}           # bytes of code, on any medium
+MOST = {'cortex-m0': 4500, 'cortex-m3': 4500}           # bytes of code, on any medium
 
 
 class Updater(Compile):
@@ -31,7 +31,7 @@ class Updater(Compile):
         rows = [f'#define KW_DT_SLOT_UNIT {unit}u']
         for n, slot in enumerate(slots, 1):
             if slot is not None:
-                rows += [f'#define KW_DT_SLOT{n}_{name} {value:#x}u' for name, value in zip(('START', 'COUNT', 'HWPART'), slot)]
+                rows += [f'#define KW_DT_SLOT{n}_{name} {value:#x}u' for name, value in zip(('START', 'COUNT', 'HWPART', 'GUARD'), (*slot, n - 1))]
         self.write('devicetree_generated.h', '\n'.join(['''#include <kw/class.h>
 #include <kw/device.h>
 #include <kw/partition.h>
