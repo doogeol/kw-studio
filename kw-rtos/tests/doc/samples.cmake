@@ -20,5 +20,7 @@ elseif(TARGET trig_vsync AND KW_RUNNER_RUN MATCHES "-M (mps2-[a-z0-9]+)")
     add_test(NAME doc.sample_trig_vsync COMMAND ${run} --console ${machine} $<TARGET_FILE:trig_vsync.elf>)
     set_tests_properties(doc.sample_trig_vsync PROPERTIES LABELS qemu TIMEOUT 600 RESOURCE_LOCK kw_qemu)
   endif()
-  add_dependencies(check-qemu trig_vsync)
+  if(TARGET check-qemu)               # a board may leave out the tests on QEMU
+    add_dependencies(check-qemu trig_vsync)
+  endif()
 endif()

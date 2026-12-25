@@ -174,7 +174,7 @@ ctest --test-dir build/host-make -R '^sched\.c04$'
 ctest --test-dir build/host-make -L '^cores-01$' -LE '^tickless$'
 ```
 
-테스트 이름은 `<영역>.<변형>`이다. 영역은 `kernel ipc sched fs fw module shell fmt libc`과 드라이버의 `drivers_<이름>`, 변형은 `c01 c02 c04 c16 c01t c04t c16t`다(코어 수, `t`는 틱리스). 레이블은 `area-<영역>`, `cores-<두 자리>`, `tickless`다. 도구와 디바이스트리(`dt.*`) 테스트는 레이블 `tool`, 시뮬레이터 자체 테스트는 `emu-self`, 시뮬레이터에서 도는 시험 펌웨어는 `emu`, QEMU에서 도는 것은 `qemu`다. `ctest`는 빌드하지 않으므로 먼저 빌드한다.
+테스트 이름은 `<영역>.<변형>`이다. 영역은 `kernel ipc sched fs fw module shell heap trig diag update_nor` 같은 이름이고, 드라이버의 것은 `drivers_<이름>`이나 `drv_<이름>`, 결함을 심은 것은 `..._control`이다. 변형은 코어 수 `c01 c02 c03 c04 c16`이고, 틱리스이면 `t`가(`c04t`), 락 방식을 바꾼 것이면 `-up`, `-swlock`, `-synclock`이 붙는다. 레이블은 `area-<영역>`, `cores-<두 자리>`, `tickless`, `backend-<락 방식>`이다. 영역의 전체 목록은 `ctest --test-dir build/host-make --print-labels`가 보여 준다. 도구와 디바이스트리(`dt.*`) 테스트는 레이블 `tool`, 시뮬레이터 자체 테스트는 `emu-self`, 시뮬레이터에서 도는 시험 펌웨어는 `emu`, QEMU에서 도는 것은 `qemu`다. `ctest`는 빌드하지 않으므로 먼저 빌드한다.
 
 호스트 테스트는 시간에 민감해서 `ctest -j`를 주어도 사용자마다 한 번에 하나만 돈다. 다른 빌드 트리에서 도는 테스트와도 서로 기다린다. 시간 한도는 150초이고 CPU를 쓴 시간만 센다. 멈춰 있던 시간을 뺀 전체 시간의 한도는 그 네 배다(`scripts/kwtest.py`).
 

@@ -141,10 +141,15 @@ static int (*print_to)(const struct kw_device *dev, const char *fmt, ...) = kw_s
         kw_thread_yield();              /* one core, no ring: nothing else would change the thread */ \
     } while (0)
 
+static uint32_t arrived;                /* threads that are ready to print */
+
 static void print_texts(void *arg)
 {
     uint32_t who = (uint32_t)(uintptr_t)arg;
 
+    (void)kw_atomic_add(&arrived, 1);
+    while (value(&arrived) < 2u)        /* on a busy computer one of them would else be done before the other has begun */
+        kw_thread_yield();
 #define EXPECT_TEXT(want, ...) ONE_LINE(want, __VA_ARGS__, 0)
 #include "../../lib/fmt/fmt_texts.h"
 #undef EXPECT_TEXT
@@ -175,6 +180,7 @@ static void test_two_threads(void)
 
     list_texts();
     CHECK(nexpected > 30u);
+    set(&arrived, 0);
     spawn("far end", collect, &n, 5, KW_AFFINITY_ANY);
     spawn("A", print_texts, (void *)0, 12, KW_AFFINITY_ANY);
     spawn("B", print_texts, (void *)1, 12, KW_AFFINITY_ANY);

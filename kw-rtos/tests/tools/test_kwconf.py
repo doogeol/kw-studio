@@ -236,18 +236,23 @@ class Conf(ToolTest):
     def test_option_without_code_says_so(self):
         """An option that no source looks at is accepted and changes nothing: its help must say NO EFFECT YET, and stop saying
         it when the code is there. The linker script and the profiles only prepare for an option. The options of the image
-        header are read by name in cmake/kw_image.cmake."""
-        used, tops = set(), ('arch', 'cmake', 'drivers', 'include', 'kernel', 'lib', 'soc', 'subsys')
+        header are read by name in cmake/kw_image.cmake. A macro that kw_config.h makes of an option stands for it."""
+        used, words, tops = set(), set(), ('arch', 'cmake', 'drivers', 'include', 'kernel', 'lib', 'soc', 'subsys')
         for folder, _, names in (step for top in tops for step in os.walk(os.path.join(ROOT, top))):
             for name in names:
                 if name not in ('kw_config.h', 'image.ld.in', 'linker.h') and os.path.basename(folder) != 'profile':
                     with open(os.path.join(folder, name), encoding='utf-8', errors='replace') as f:
                         text = f.read()
                     used.update(re.findall(r'KW_CFG_\w+', text))
+                    words.update(re.findall(r'\bKW_\w+', text))
                     if name == 'kw_image.cmake':
                         used.update('KW_CFG_BOOT_' + n for n in re.search(r'foreach\(name (VERSION [A-Z0-9_ ]*)\)', text).group(1).split())
         with open(HEADER, encoding='utf-8') as f:
-            table = re.findall(r'(?s)/\* @kwopt (KW_CFG_\w+) (.*?)\*/', f.read())
+            header = f.read()
+        for name, value in re.findall(r'(?m)^#define (KW_(?!CFG_)\w+)[ \t]+(.*KW_CFG_.*)$', header):
+            if name in words:
+                used.update(re.findall(r'KW_CFG_\w+', value))
+        table = re.findall(r'(?s)/\* @kwopt (KW_CFG_\w+) (.*?)\*/', header)
         self.assertGreater(len(table), 100)
         # Sources may be stand-ins, and then the help says it: those of component diag, and those of the triggers.
         def stand_ins(folder, start=''):

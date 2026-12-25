@@ -84,3 +84,6 @@ kw_flash_geometry
 kw_flash_info
 spi_nor_remove          # as in class i2c
 nor_cmd                 # a command without data, sent from eight places: two arguments less at each
+
+# Partitions.
+kw_storage_attach       # a loop over the partitions: an image with one of them has one call left of it

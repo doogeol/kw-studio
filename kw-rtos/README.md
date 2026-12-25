@@ -84,6 +84,7 @@ soc/<칩>/               칩: soc.cmake, 하드웨어 기술(soc.dtsi), 레지�
 boards/<보드>/          보드: board.cmake, 하드웨어 기술(board.dts), 크기 한도(budgets.conf)
 lib/libc/               이미지에 들어가는 문자열 함수와 숫자 변환(strtol), C 표준 헤더(include/)
 lib/libgcc/             모듈이 펌웨어와 함께 쓰는 컴파일러 도움 함수의 내보내기 줄
+lib/guard/              저장 장치에 명령을 내기 직전의 마지막 주소 검사가 쓰는 기록 (kw/guard.h, doc/storage.md)
 lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h), 문자열 서식 (kw/fmt.h)
 samples/native/         첫 애플리케이션: 같은 소스를 펌웨어에 넣기도, 프로그램 파일로 만들기도 한다
 samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제

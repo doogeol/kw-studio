@@ -23,7 +23,7 @@ options are on. A source that is in no image of a column has a dash there.
 | dma | pl080.c | 1048 | 1620 | 1038 | 1592 |
 | dma | pl330.c | 2720 | 2934 | 2644 | 2794 |
 | flash | flash_core.c | 278 | 270 | 228 | 224 |
-| flash | spi_nor.c | 9980 | 9980 | 9764 | 9764 |
+| flash | spi_nor.c | 9956 | 9956 | 9736 | 9736 |
 | flash | spi_nor_parts.c | 842 | 842 | 832 | 832 |
 | i2c | i2c_core.c | 642 | 614 | 610 | 580 |
 | i2c | i2c_map.c | 4558 | - | 4466 | - |
