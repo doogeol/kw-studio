@@ -72,6 +72,14 @@ static void env_log_sync(void)
     (void)__atomic_add_fetch(&env_log_syncs, 1, __ATOMIC_RELAXED);
 }
 
+/* ---- a copy of the area: whoever checks it does not read in front of it ---------------------------------- */
+static uintptr_t env_copy;                              /* where it begins; 0: there is none */
+static uint32_t env_crc32(uint32_t crc, const void *data, uint32_t len)
+{
+    CHECK((uintptr_t)data >= env_copy || (uintptr_t)data + len <= env_copy);
+    return kw_crc32(crc, data, len);
+}
+
 #undef KW_VERSION_NUMBER
 #define KW_VERSION_NUMBER 0x00010203u
 #define kw_reg_read32        env_ram_read
@@ -79,6 +87,7 @@ static void env_log_sync(void)
 #define kw_core_id           env_core_id
 #define kw_arch_time_us      env_time
 #define kw_diag_log_sync     env_log_sync
+#define kw_crc32             env_crc32
 #ifndef KW_TEST_CRASH_SOURCE            /* the negative control brings one with a defect */
 #define KW_TEST_CRASH_SOURCE "../../../subsys/diag/kw_crash.c"
 #endif
@@ -88,6 +97,7 @@ static void env_log_sync(void)
 #undef kw_core_id
 #undef kw_arch_time_us
 #undef kw_diag_log_sync
+#undef kw_crc32
 
 /* A reset: nothing is left of the run but the area, and of that only what is in RAM. reason: KW_BOOT_RESET_*. */
 static void env_reset(uint32_t reason)

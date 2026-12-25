@@ -923,7 +923,8 @@
 #endif
 
 /* @kwopt KW_CFG_CRASH_SIZE int 128..1024
- * Bytes of data RAM for the crash record, a multiple of 4; of 512 to save it on an eMMC. */
+ * Bytes of data RAM for the crash record, a multiple of 4; of 512 to save it on an eMMC; with
+ * KW_CFG_EMMC_RELIABLE=1 a power cut leaves the old record or the new. */
 #ifndef KW_CFG_CRASH_SIZE
 #define KW_CFG_CRASH_SIZE 256
 #endif

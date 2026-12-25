@@ -14,7 +14,8 @@ extern "C" {
 /* Actions. */
 #define KW_RECOVER_HALT   0u        /* the failing core stops with interrupts masked; a hardware watchdog that runs still resets */
 #define KW_RECOVER_KILL   1u        /* end the faulting thread. Only for a CPU fault that can be survived, in a thread that holds
-                                     * no mutex; for every other cause or state: KW_RECOVER_RESET */
+                                     * no mutex; for every other cause or state: KW_RECOVER_RESET. What the thread had open
+                                     * stays open: the application cleans up, for an update with kw_update_abort(NULL) */
 #define KW_RECOVER_UNLOAD 2u        /* KW_RECOVER_KILL, then unload the module, in the system work queue. Only when the thread is
                                      * the module's own and no other unload is pending, else KW_RECOVER_RESET; an unload that
                                      * fails resets. A fault outside a module: as KW_RECOVER_KILL */
@@ -36,8 +37,9 @@ extern const struct kw_recovery_rule kw_recovery_rules[];
 /* Level of this run, KW_RECOVERY_*, fixed by kw_diag_init(). The application decides what it leaves out. Any context. */
 uint32_t kw_recovery_level(void);
 /* Applies the policy for a cause that is no CPU fault: KW_RECOVER_KILL and KW_RECOVER_UNLOAD become KW_RECOVER_RESET. Notes
- * the final action in the record. Does not return. Any context, also with the kernel lock held; takes no lock and calls
- * nothing of the kernel. */
+ * the final action in the record of this run. Without one the run is counted as an abnormal start all the same; whoever wants
+ * the cause on record calls kw_crash_capture() first, as supervision does. Does not return. Any context, also with the kernel
+ * lock held; takes no lock and calls nothing of the kernel. */
 void kw_recovery_act(uint32_t cause) __attribute__((noreturn));
 /* A failure that the application found itself: a record (KW_CRASH_PANIC, reason, value), then the policy as
  * kw_recovery_act(). A reset from a context that may block goes through kw_boot_reset(), which syncs storage. reason: a short

@@ -206,6 +206,8 @@ A path is everything from the set-up of the arguments in the caller to the instr
 
 The rows of the device classes contain the work of the drivers (`xuart`, `xspi`, `xqspi`, `spi_nor`, `xwdt`, `xtimer`, `pl080`), but no
 time of the hardware: the FIFO of the UART has room, and a byte on the wires of SPI takes less than one look at the status.
+A row `frame` is one frame of a trigger (`kw/kw_trig.h`), from software that raises the line of its source to the return of the
+handler; the functions of its list and of its jobs are empty.
 
 The cycles of the Cortex-M3 are those of its manual. Where that gives a range they are nearly always its upper end, and
 the refill after a taken branch is an estimate: a chip may be a little faster.'''

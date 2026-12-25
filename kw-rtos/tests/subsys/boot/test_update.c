@@ -405,6 +405,23 @@ static void test_bad_transfers(void)
     CHECK(kw_update_begin(&u, 2, 0) == KW_OK && kw_update_write(&u, file, 511) == KW_OK && kw_update_finish(&u) == KW_EINVAL);
     CHECK(changes(0) == 0 && state(4) == KW_UPD_CONFIRMED);
 
+    /* The thread that held the update is gone: anybody may give it up, and a holder that is alive after all is told. */
+    kw_update_abort(NULL);                                              /* nothing is open */
+    CHECK(kw_update_begin(&u, 2, 0) == KW_OK && kw_update_write(&u, file, 511) == KW_OK);
+    CHECK(kw_update_begin(&other_u, 2, 0) == KW_EBUSY);
+    kw_update_abort(NULL);
+    CHECK(kw_update_begin(&other_u, 2, 0) == KW_OK);
+    CHECK(kw_update_write(&u, file + 511, 1) == KW_EINVAL && kw_update_finish(&u) == KW_EINVAL);
+    kw_update_abort(&u);
+    CHECK(kw_update_write(&other_u, file, 511) == KW_OK && changes(0) == 0 && state(4) == KW_UPD_CONFIRMED);
+    kw_update_abort(NULL);
+    CHECK(kw_update_begin(&u, 2, 0) == KW_OK && kw_update_write(&u, file, 4096u + 600u) == KW_OK);
+    CHECK(kw_update_revoke(4) == KW_EBUSY && kw_update_mirror_bl1() == KW_EBUSY);
+    kw_update_abort(NULL);
+    CHECK(state(4) < KW_UPD_NEW && kw_update_revoke(4) != KW_EBUSY && kw_update_mirror_bl1() != KW_EBUSY);
+    CHECK(kw_update_begin(&other_u, 2, 0) == KW_OK && kw_update_write(&other_u, file, file_len) == KW_OK);
+    CHECK(kw_update_finish(&other_u) == KW_OK && state(4) == KW_UPD_NEW && holds_file(4, 0));
+
     for (n = 512; n < file_len; n += 1001u) {                           /* too short */
         fresh();
         image(2, 11, 1000);
@@ -1063,6 +1080,7 @@ static void test_not_ready(void)
     CHECK(kw_update_finish(&u) == KW_ENODEV && trial(3, 0) == KW_ENODEV && kw_update_confirm() == KW_ENODEV);
     CHECK(kw_update_revoke(3) == KW_ENODEV && kw_update_mirror_bl1() == KW_ENODEV);
     kw_update_abort(&u);
+    kw_update_abort(NULL);
     dev->state->state = was;
     CHECK(kw_update_init() == KW_OK && look_at(3).running == 1);
 }

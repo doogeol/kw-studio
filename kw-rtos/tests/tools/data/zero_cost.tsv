@@ -9,8 +9,8 @@
 info        -             KW_CFG_IMAGE_INFO=1                            64      64    0
 counters    -             KW_CFG_COUNTERS=1                              24      24    8
 log         info          KW_CFG_LOG_LEVEL=4                           2000    1896  876
-crash       info          KW_CFG_CRASH_RECORD=1                        1176    1436 264
-recovery    crash         KW_CFG_RECOVERY=1                             492     512  4
+crash       info          KW_CFG_CRASH_RECORD=1                        1204    1468 272
+recovery    crash         KW_CFG_RECOVERY=1                             628     672  4
 supervise   -             KW_CFG_SUPERVISE=1                            528     852  96
 shell       info_shell    KW_CFG_DIAG_SHELL=1                          1560    1588   48
 xfer        plain_shell   KW_CFG_XFER=1                                1156    1200   16

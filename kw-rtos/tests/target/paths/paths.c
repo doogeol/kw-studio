@@ -7,6 +7,7 @@
 #include <kw/drv_os.h>
 #include <kw/kw_export.h>
 #include <kw/kw_module.h>
+#include <kw/kw_trig.h>
 #include <kw/dma_map.h>
 #include <kw/drivers/clock.h>
 #include <kw/drivers/dma.h>
@@ -53,6 +54,19 @@ static const uint8_t spi_out[4] = { 0x9F };              /* the ID of the flash 
 static uint8_t spi_in[4];
 static const struct kw_spi_buf spi_bufs[] = { { .tx = spi_out, .rx = spi_in, .len = 4 } };
 
+/* The trigger. Its line of jobs holds up to JOBS of them; the last one is that of the measured call. */
+#define JOBS 255u
+static void none(const kw_trig_ctx_t *c, void *arg) { (void)c; (void)arg; }
+static const kw_trig_cfg_t trig_cfg = { .max_hard = 10, .max_jobs = JOBS };
+static const kw_trig_ent_t e_isr = { none, NULL, 0, KW_TRIG_ISR, 0, 0 };
+static const kw_trig_ent_t trig_ent[] = {
+    { none, NULL, 0, KW_TRIG_ISR, 0, 0 }, { none, NULL, 0, KW_TRIG_ISR, 0, 0 }, { none, NULL, 0, KW_TRIG_ISR, 0, 0 },
+};
+static const kw_trig_set_t trig_set = { trig_ent, 3, 0, 0 };
+static kw_trig_t trig;
+static kw_trig_job_t jobs[JOBS];
+static uint32_t trig_due, trig_from;
+
 /* How often each path runs. The way through the software lock of two cores depends on whose turn it is, and each operation
  * passes the turn on. A path may do that an odd number of times itself: with two runs both could start from the same state.
  * The longest run counts. */
@@ -92,6 +106,14 @@ PATH(run_part16, (void)kw_part_read(&kw_partitions[KW_PART_NOR_DATA], 0, bytes, 
 PATH(run_feed, (void)kw_wdt_feed(&kw_dev_wdt0))
 PATH(run_count, (void)kw_hwtimer_read(&kw_dev_tim0))
 PATH(run_dma, (void)kw_dma_start(&kw_dev_dma0, 7, &copy))
+/* The runner knows a path by its function, so each has one of its own; the comments keep the compiler from folding them. */
+PATH(run_post, __asm volatile("/* last */"); (void)kw_trig_post(&trig, &jobs[JOBS - 1u], trig_due, NULL))
+PATH(run_post_64, __asm volatile("/* 64 */"); (void)kw_trig_post(&trig, &jobs[JOBS - 1u], trig_due, NULL))
+PATH(run_post_255, __asm volatile("/* 255 */"); (void)kw_trig_post(&trig, &jobs[JOBS - 1u], trig_due, NULL))
+PATH(run_cancel, (void)kw_trig_cancel(&jobs[JOBS - 1u], &trig_from))
+/* The driver of path0 is the source: its handler ends before the return. */
+PATH(run_nothing, __asm volatile("/* nothing */"); kw_arch_irq_pend(KW_DT_PATH0_IRQ))
+PATH(run_frame, __asm volatile("/* frame */"); kw_arch_irq_pend(KW_DT_PATH0_IRQ))
 
 /* ---- around them --------------------------------------------------------------------------------- */
 static void before_atomic(void) { kw_atomic_set(&word, 0); }
@@ -130,6 +152,49 @@ static int after_dma(void)
 {
     return kw_dma_wait(&kw_dev_dma0, 7, 1000) == KW_OK && kw_dma_stop(&kw_dev_dma0, 7, NULL) == KW_OK && copy_to[15] == 5u;
 }
+/* `others` jobs in the line, one per frame. The measured one goes behind them, or in front of the last one. */
+static void trig_line(uint32_t others, uint32_t in_front)
+{
+    uint32_t i, now = kw_trig_frame(&trig);
+
+    for (i = 0; i < JOBS; i++)
+        (void)kw_trig_cancel(&jobs[i], NULL);
+    for (i = 0; i < others; i++) {
+        kw_trig_job_init(&jobs[i], &e_isr, 0, 0);
+        (void)!kw_trig_post(&trig, &jobs[i], now + 2u + 2u * i, NULL);
+    }
+    kw_trig_job_init(&jobs[JOBS - 1u], &e_isr, 0, 0);
+    trig_due = now + 2u + 2u * others - (in_front != 0u ? 3u : 0u);
+}
+static void before_last(void) { trig_line(JOBS - 1u, 0); }
+static void before_64(void) { trig_line(63, 1); }
+static void before_255(void) { trig_line(JOBS - 1u, 1); }
+static void before_cancel(void) { before_64(); (void)!kw_trig_post(&trig, &jobs[JOBS - 1u], trig_due, NULL); }
+static int after_post(void)
+{
+    return jobs[JOBS - 1u].trig == &trig && jobs[JOBS - 1u].due == trig_due &&
+           (jobs[JOBS - 1u].next == NULL || jobs[JOBS - 1u].next->next == NULL);
+}
+static int after_cancel(void) { return trig_from == trig_due && jobs[JOBS - 1u].trig == NULL && trig.n_jobs == 63u; }
+/* A frame with nothing to do, and one with a list and 10 jobs that are attached. */
+static void before_nothing(void) { trig_line(0, 0); DATA->trig = &trig; trig_due = kw_trig_frame(&trig) + 1u; }
+static void before_frame(void)
+{
+    uint32_t i;
+
+    before_nothing();
+    (void)kw_trig_set_swap(&trig, &trig_set, NULL);
+    for (i = 0; i < 10u; i++) {
+        kw_trig_job_init(&jobs[i], &e_isr, 1, 0);
+        (void)!kw_trig_attach(&trig, &jobs[i], NULL);
+    }
+}
+static int after_nothing(void) { DATA->trig = NULL; return kw_trig_done(&trig) == trig_due; }
+static int after_frame(void)
+{
+    (void)kw_trig_set_swap(&trig, NULL, NULL);
+    return after_nothing() && jobs[0].due == trig_due + 1u && jobs[9].due == trig_due + 1u;
+}
 
 static const struct path rows[] = {
     { "kw_irq_lock+unlock",     NULL,          run_irq_lock, NULL },
@@ -157,6 +222,12 @@ static const struct path rows[] = {
     { "kw_wdt_feed",                 NULL,          run_feed,     NULL },
     { "kw_hwtimer_read",             NULL,          run_count,    NULL },
     { "kw_dma_start 64 B",           before_dma,    run_dma,      after_dma },
+    { "kw_trig_post, last",          before_last,   run_post,     after_post },
+    { "kw_trig_post, last but one of 64",  before_64,  run_post_64,  after_post },
+    { "kw_trig_post, last but one of 255", before_255, run_post_255, after_post },
+    { "kw_trig_cancel",              before_cancel, run_cancel,   after_cancel },
+    { "frame, nothing due",          before_nothing, run_nothing, after_nothing },
+    { "frame, 3 ISR and 10 jobs",    before_frame,  run_frame,    after_frame },
 };
 
 /* ---- what the module uses ------------------------------------------------------------------------ */
@@ -228,6 +299,8 @@ static void main_thread(void *arg)
         kw_dma_request(&kw_dev_dma0, 7, 0, NULL, NULL) != KW_OK ||
         kw_thread_create(&reader_t, "reader", reader_thread, NULL, reader_stack, sizeof(reader_stack), 1, KW_CORE(0)) != KW_OK)
         finish(6);
+    if (kw_trig_init(&trig, &trig_cfg) != KW_OK)
+        finish(7);
     if (path_file_size != 0u &&
         (kw_mod_init(arena, sizeof(arena)) != KW_OK || kw_mod_load(path_file, path_file_size, 0, NULL) != KW_OK))
         finish(2);

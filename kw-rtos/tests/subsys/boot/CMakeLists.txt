@@ -97,6 +97,9 @@ endfunction()
 # It believes the payload without reading it back.
 kw_add_update_control(update_control "if (r == KW_OK && crc != want)" "if (r == KW_OK && crc != want && want == 0u)"
   OVERLAYS update_boot.overlay.dts)
+# It lets only the holder give up the open update.
+kw_add_update_control(update_control_abort "if (u == NULL || upd.writer == u)" "if (upd.writer == u)"
+  OVERLAYS update_boot.overlay.dts)
 # It erases the head of the slot without having destroyed the header: an erase that is cut short leaves the header beside a state
 # record that has forgotten a failed trial.
 kw_add_update_control(update_cut_control "    int r = wipe(p);\n" "    int r = KW_OK;\n" ${cut} OVERLAYS update_nor.overlay.dts)

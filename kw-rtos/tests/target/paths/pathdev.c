@@ -2,6 +2,7 @@
 #include "pathdev.h"
 #include <kw/dtcfg/pathdev.h>
 #include <kw/kw_err.h>
+#include <kw/kw_trig.h>
 
 static int pathdev_set(const struct kw_device *dev, uint32_t value)
 {
@@ -11,13 +12,18 @@ static int pathdev_set(const struct kw_device *dev, uint32_t value)
 
 static int pathdev_isr(const struct kw_device *dev)
 {
-    ((struct pathdev_data *)dev->data)->handled++;
+    struct pathdev_data *d = dev->data;
+
+    d->handled++;
+    if (d->trig != NULL)
+        kw_trig_fire(d->trig);
     return 1;
 }
 
 static int pathdev_probe(const struct kw_device *dev)
 {
     ((struct pathdev_data *)dev->data)->handled = 0;
+    ((struct pathdev_data *)dev->data)->trig = NULL;
     return KW_OK;
 }
 

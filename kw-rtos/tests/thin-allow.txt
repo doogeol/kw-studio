@@ -13,10 +13,19 @@ kw_path_set             # tests/target/paths
 # A type and a size in place of three arguments.
 kw_mod_load_begin       # memset() of a kw_mod_loader_t
 
+# Calls that share one function and tell it which of them it is, by one argument more.
+kw_queue_append
+kw_trig_post
+
 # Test code.
 path_call               # tests/target/paths: where the runner finds the measured call
 run_irq_lock            # the measured calls of the same program, on several cores
 run_self
+run_nothing             # the same for a frame of a trigger: one call that pends its line
+run_frame
+before_last             # prepare the same: one call that fills the line; the next two likewise
+before_64
+before_255
 path_wait_serial        # the same program: prepares a measurement, for its module, too
 
 # Callbacks: reached through a pointer to a function of another type.

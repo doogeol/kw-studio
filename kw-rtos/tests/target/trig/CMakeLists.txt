@@ -35,16 +35,17 @@ foreach(n ${cores})
 endforeach()
 
 # ---- the soft stage, through the driver core
-# soft_image(<name> <source> <number of cores> [<overlay>...])
+# soft_image(<name> <source> <number of cores> [<overlay>...] [CONFIG <option>=<value>...])
 function(soft_image name source cores)
+  cmake_parse_arguments(PARSE_ARGV 3 A "" "" "CONFIG")
   if(cores EQUAL 1)
     set(pin ${KW_PINS_ONE_CORE})
   else()
     set(pin KW_CFG_NUM_CORES=${cores})
   endif()
   kw_add_image(${name} COMPONENTS kernel work trig arch arch_kernel arch_common soc boot libc crc SOURCES ${source}
-    CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
-    PIN ${pin} DT_OVERLAYS ${ARGN})
+    CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024 ${A_CONFIG}
+    PIN ${pin} DT_OVERLAYS ${A_UNPARSED_ARGUMENTS})
 endfunction()
 
 set(least)
@@ -72,6 +73,19 @@ foreach(n ${cores})
   endforeach()
   set_tests_properties(emu.trig_soft_${n} PROPERTIES LABELS emu TIMEOUT 600)
 endforeach()
+
+# ---- time
+# On the chips with one core: the lock is nothing but masked interrupts there, and what is measured is the trigger. The
+# paths of ../paths have it on several cores. Neither image has the checks and counters that change the code.
+if(KW_BOARD MATCHES "^emu_.*_s$")
+  soft_image(trig_cost cost.c 1 trig.overlay.dts ${least} CONFIG KW_CFG_ARM_SYSTICK=0)
+  soft_image(trig_rate rate.c 1 trig.overlay.dts ${least} CONFIG KW_CFG_TRIG_STATS=1)
+  set(run ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/run_trig.py)
+  add_test(NAME emu.trig_cost COMMAND ${run} cost ${stub} $<TARGET_FILE:trig_cost.elf>)
+  add_test(NAME emu.trig_rate COMMAND ${run} rate ${stub} $<TARGET_FILE:trig_rate.elf>)
+  add_test(NAME emu.trig_rate_jitter COMMAND ${run} rate ${stub} $<TARGET_FILE:trig_rate.elf> --jitter 3000 --seed 2)
+  set_tests_properties(emu.trig_cost emu.trig_rate emu.trig_rate_jitter PROPERTIES LABELS emu TIMEOUT 600)
+endif()
 
 # ---- modules
 # A component, because the export step has to find the header.

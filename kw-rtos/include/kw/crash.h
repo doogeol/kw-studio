@@ -101,9 +101,10 @@ void kw_crash_capture_fault(const kw_fault_info_t *info);
 void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, const char *name,
                       uint32_t aux0, uint32_t aux1);
 /* Notes the action (KW_RECOVER_*) in the record of this run and renews its CRC. KW_RECOVER_KILL and KW_RECOVER_UNLOAD mark the
- * crash as survived: a later one may then replace the record. Does nothing without a record of this run, or on a core that
- * did not write it while another core owns the area. With KW_RECOVER_RESET it then waits, for a limited time, until no other
- * core is in the middle of a record: a reset would leave none. Contexts as kw_crash_capture(). */
+ * crash as survived: a later one may then replace the record. Without a record of this run, or on a core that did not write it
+ * while another core owns the area, nothing is noted; an action that ends the run (KW_RECOVER_RESET, KW_RECOVER_HALT) then
+ * counts the run as an abnormal start, once. With KW_RECOVER_RESET and KW_RECOVER_HALT it also waits, for a limited time, until
+ * no other core is in the middle of a record: a reset would leave none. Contexts as kw_crash_capture(). */
 void kw_crash_set_action(uint32_t action);
 /* The start of a run: brings the ledger up to date. abnormal_reset: the reset reason is watchdog or lock-up. A crash that was
  * counted when it was captured is not counted twice; an abnormal reset without a record counts one; any other start sets the
@@ -117,8 +118,12 @@ void kw_crash_healthy(void);
 #if KW_CFG_CRASH_SAVE               /* needs a partition labelled "crash" and KW_CFG_STORAGE */
 /* Once the storage devices are ready: a record in RAM that is KW_CRASH_NEW is written to the partition and becomes
  * KW_CRASH_SAVED when the copy is complete, so a reset during the write loses nothing. If RAM holds none, because power was
- * lost, the saved one is read back. The magic inside the copy says nothing. KW_OK, also when there was nothing to
- * do; KW_EINVAL: KW_CFG_CRASH_SIZE is no multiple of the partition's unit; KW_ENOSPC: the record in RAM comes from an image with
+ * lost, the saved one is read back, by way of KW_CFG_CRASH_SIZE bytes of the caller's stack; a crash meanwhile keeps its own
+ * record. The magic inside the copy says nothing.
+ * There is one copy. A loss of power between the start of the erase and the end of the write leaves no record at all: the new one
+ * was in RAM, the old one was to be replaced. An eMMC with KW_CFG_CRASH_SIZE=512 and KW_CFG_EMMC_RELIABLE=1 keeps the old or
+ * gets the new.
+ * KW_OK, also when there was nothing to do; KW_EINVAL: KW_CFG_CRASH_SIZE is no multiple of the partition's unit; KW_ENOSPC: the record in RAM comes from an image with
  * a larger KW_CFG_CRASH_SIZE, it stays there and the partition as it is; else the result of the partition call. Thread; blocks
  * for an erase and a write. */
 int kw_crash_sync(void);

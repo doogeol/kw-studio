@@ -6,7 +6,10 @@
 #include <kw/device.h>
 #include <kw/linker.h>
 
+struct kw_trig;
+
 struct pathdev_data {
+    struct kw_trig *trig;               /* its next frame starts in the interrupt handler; NULL: none */
     uint32_t handled;                   /* calls of the interrupt handler */
     uint32_t value;                     /* last argument of kw_path_set() */
 };

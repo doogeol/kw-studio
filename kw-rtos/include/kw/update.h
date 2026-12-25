@@ -136,7 +136,8 @@ enum kw_update_result kw_update_result(void);
  *   KW_EINVAL  unknown type or flag; or the erase block of the flash does not divide 4096
  *   KW_EPERM   the running slot is not confirmed (without KW_UPDATE_F_FORCE); the target is the last confirmed slot of its pair;
  *              the partition or its device is read-only; or KW_UPDATE_F_CONFIRMED is not allowed here
- *   KW_EBUSY   an update is open already, or a slot of the other pair waits for its trial (KW_UPD_PENDING)
+ *   KW_EBUSY   an update is open already (see kw_update_abort(NULL) if its holder is gone), or a slot of the other pair waits for
+ *              its trial (KW_UPD_PENDING)
  *   KW_EPROT   a byte of the slot is write-protected in the flash chip
  *   KW_EIO     the target cannot be read and may hold the last confirmed image of its pair */
 int kw_update_begin(struct kw_update *u, uint32_t type, uint32_t flags);
@@ -167,7 +168,9 @@ int kw_update_write(struct kw_update *u, const void *data, uint32_t len);
 int kw_update_finish(struct kw_update *u);
 
 /* Gives up the open update. The slot has no header then, or the one it had if fewer than 512 bytes were taken. Without effect if
- * *u is not the open update. */
+ * *u is not the open update. u NULL: gives up the open update whoever holds it. For an application whose policy ends threads
+ * (KW_RECOVER_KILL): the thread that held the update is gone, and nobody else has its pointer. A holder that is still alive gets
+ * KW_EINVAL from its next call. */
 void kw_update_abort(struct kw_update *u);
 
 /* Asks for one start of the image in `slot` and resets. wdt_s: seconds of the watchdog that the loader starts with it, where the

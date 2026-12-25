@@ -381,6 +381,44 @@ static void test_escalation(void)
     CHECK(kw_diag_init() == KW_RECOVERY_NORMAL);
 }
 
+/* An application, or the loader, ends the run and has written no record. */
+static void test_act_without_record(void)
+{
+    kw_fault_info_t f = env_fault(&thread, IN_FIRMWARE, 0);
+    uint32_t with_init, i, lvl;
+    int how, result = -1;
+
+    for (with_init = 0; with_init < 2; with_init++) {
+        set_policy(KW_CRASH_PANIC, R, R);
+        env_power_on(0xFF);
+        for (i = 0; i < 7; i++) {
+            lvl = i < KW_CFG_RECOVERY_SAFE_AFTER ? KW_RECOVERY_NORMAL : i < KW_CFG_RECOVERY_HALT_AFTER ? KW_RECOVERY_SAFE : KW_RECOVERY_LAST;
+            ready = level = 0;
+            CHECK(!with_init || kw_diag_init() == lvl);
+            how = ENDS();
+            if (how == WENT_ON)
+                kw_recovery_act(KW_CRASH_SUPERVISION);
+            CHECK(kw_crash_resets() == i + 1u && kw_crash_get(NULL) == NULL);
+            CHECK(how == (i < KW_CFG_RECOVERY_HALT_AFTER ? RESET_HARD : STOPPED) && masked);
+            env_reset(KW_BOOT_RESET_SOFTWARE);
+        }
+    }
+
+    /* The record of a module's crash is cleared, and then the unload fails. */
+    (void)run_after(0);
+    set_policy(KW_CRASH_PANIC, R, K);
+    CHECK(fault(&f, &result) == WENT_ON && result == KW_FAULT_KILL_THREAD && kw_crash_resets() == 0);
+    CHECK(kw_crash_clear() == KW_OK);
+    set_policy(KW_CRASH_PANIC, R, R);
+    victim = MOD_A;
+    unload_result = KW_EBUSY;
+    how = ENDS();
+    if (how == WENT_ON)
+        unload_victim(&unload_work);
+    victim = NULL;
+    CHECK(how == RESET_HARD && unloads == 1 && kw_crash_get(NULL) == NULL && kw_crash_resets() == 1);
+}
+
 /* ---- unload in the work queue ---------------------------------------------------------------------------------------- */
 static kw_sem_t gate;
 static void hold(kw_work_t *w) { (void)w; (void)kw_sem_take(&gate, KW_FOREVER); }
@@ -438,6 +476,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_halt_stays)
     KW_TEST(test_fault_after_panic)
     KW_TEST(test_escalation)
+    KW_TEST(test_act_without_record)
     KW_TEST(test_second_victim)
     KW_TEST(test_unload_fails)
 KW_TESTS_END

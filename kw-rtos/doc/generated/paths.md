@@ -10,6 +10,8 @@ A path is everything from the set-up of the arguments in the caller to the instr
 
 The rows of the device classes contain the work of the drivers (`xuart`, `xspi`, `xqspi`, `spi_nor`, `xwdt`, `xtimer`, `pl080`), but no
 time of the hardware: the FIFO of the UART has room, and a byte on the wires of SPI takes less than one look at the status.
+A row `frame` is one frame of a trigger (`kw/kw_trig.h`), from software that raises the line of its source to the return of the
+handler; the functions of its list and of its jobs are empty.
 
 The cycles of the Cortex-M3 are those of its manual. Where that gives a range they are nearly always its upper end, and
 the refill after a taken branch is an estimate: a chip may be a little faster.
@@ -43,6 +45,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_wdt_feed | 40 | 190 | 42 | 242 |
 | kw_hwtimer_read | 21 | 21 | 21 | 21 |
 | kw_dma_start 64 B | 644 | 929 | 824 | 1159 |
+| kw_trig_post, last | 305 | 443 | 386 | 569 |
+| kw_trig_post, last but one of 64 | 1808 | 1946 | 2321 | 2504 |
+| kw_trig_post, last but one of 255 | 6392 | 6530 | 8242 | 8425 |
+| kw_trig_cancel | 155 | 301 | 197 | 395 |
+| frame, nothing due | 308 | 605 | 350 | 750 |
+| frame, 3 ISR and 10 jobs | 3586 | 5519 | 4475 | 7083 |
 | kw_spin_lock+unlock, module | 30 | 152 | 34 | 203 |
 | kw_sem_give, module | 39 | 183 | 48 | 241 |
 | kw_mutex_lock+unlock, module | 118 | 425 | 142 | 563 |
@@ -82,6 +90,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_wdt_feed | 40 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 644 | 248 | 936 | 3 | 2 | 1 |
+| kw_trig_post, last | 305 | 190 | 726 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 64 | 1808 | 1693 | 726 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 255 | 6392 | 6277 | 726 | 0 | 1 | 0 |
+| kw_trig_cancel | 155 | 111 | 310 | 0 | 1 | 0 |
+| frame, nothing due | 308 | 50 | 626 | 2 | 2 | 0 |
+| frame, 3 ISR and 10 jobs | 3586 | 611 | 1316 | 15 | 14 | 0 |
 | kw_spin_lock+unlock, module | 30 | 12 | 50 | 2 | 1 | 0 |
 | kw_sem_give, module | 39 | 17 | 78 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 118 | 31 | 260 | 2 | 2 | 0 |
@@ -121,6 +135,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_wdt_feed | 190 | 145 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 929 | 377 | 1232 | 3 | 2 | 1 |
+| kw_trig_post, last | 443 | 318 | 986 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 64 | 1946 | 1821 | 986 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 255 | 6530 | 6405 | 986 | 0 | 1 | 0 |
+| kw_trig_cancel | 301 | 242 | 584 | 0 | 1 | 0 |
+| frame, nothing due | 605 | 178 | 954 | 2 | 2 | 0 |
+| frame, 3 ISR and 10 jobs | 5519 | 739 | 1666 | 15 | 14 | 0 |
 | kw_spin_lock+unlock, module | 152 | 131 | 290 | 2 | 1 | 0 |
 | kw_sem_give, module | 183 | 144 | 342 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 425 | 171 | 524 | 2 | 2 | 0 |
@@ -160,6 +180,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_wdt_feed | 42 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 824 | 325 | 972 | 4 | 2 | 1 |
+| kw_trig_post, last | 386 | 266 | 786 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 64 | 2321 | 2201 | 786 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 255 | 8242 | 8122 | 786 | 0 | 1 | 0 |
+| kw_trig_cancel | 197 | 146 | 330 | 0 | 1 | 0 |
+| frame, nothing due | 350 | 65 | 630 | 3 | 2 | 0 |
+| frame, 3 ISR and 10 jobs | 4475 | 792 | 1358 | 16 | 14 | 0 |
 | kw_spin_lock+unlock, module | 34 | 14 | 50 | 2 | 1 | 0 |
 | kw_sem_give, module | 48 | 20 | 78 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 142 | 37 | 264 | 2 | 2 | 0 |
@@ -199,6 +225,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_wdt_feed | 242 | 193 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1159 | 498 | 1234 | 4 | 2 | 1 |
+| kw_trig_post, last | 569 | 438 | 1040 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 64 | 2504 | 2373 | 1040 | 0 | 1 | 0 |
+| kw_trig_post, last but one of 255 | 8425 | 8294 | 1040 | 0 | 1 | 0 |
+| kw_trig_cancel | 395 | 328 | 604 | 0 | 1 | 0 |
+| frame, nothing due | 750 | 239 | 956 | 3 | 2 | 0 |
+| frame, 3 ISR and 10 jobs | 7083 | 966 | 1706 | 16 | 14 | 0 |
 | kw_spin_lock+unlock, module | 203 | 180 | 290 | 2 | 1 | 0 |
 | kw_sem_give, module | 241 | 194 | 344 | 1 | 1 | 0 |
 | kw_mutex_lock+unlock, module | 563 | 228 | 542 | 2 | 2 | 0 |

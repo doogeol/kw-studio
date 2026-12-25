@@ -12,12 +12,13 @@ if(NOT rows)
   return()
 endif()
 
+# The triggers are without their soft stage, which would add its line to the dispatch of all others (../trig measures it).
 # No tick: nothing but the measured call runs. Without lock statistics and checks, which change the forms.
 # A component, because the export step and the module have to find the two headers.
 kw_component(paths_app SOURCES paths.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
-kw_add_image(paths COMPONENTS kernel work arch arch_kernel arch_common soc boot libc crc module storage paths_app
+kw_add_image(paths COMPONENTS kernel work trig arch arch_kernel arch_common soc boot libc crc module storage paths_app
              CONFIG KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_ARM_SYSTICK=0 KW_CFG_MODULES=1
-                    KW_CFG_STORAGE=1 KW_CFG_SERIAL_RX_RING=64
+                    KW_CFG_STORAGE=1 KW_CFG_SERIAL_RX_RING=64 KW_CFG_TRIG=1
              PIN KW_CFG_LOCK_STATS=0 KW_CFG_LOCK_DEBUG=0
              DT_OVERLAYS paths.overlay.dts EXPORTS kernel device serial flash watchdog app)
 kw_add_module(paths_module FIRMWARE paths SOURCES module.c KIND app STACK 512 PRIO 2)

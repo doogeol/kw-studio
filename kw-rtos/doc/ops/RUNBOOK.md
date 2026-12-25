@@ -15,7 +15,7 @@
 | 증상 | 명령 | 값이 말하는 것 | 할 일 |
 |---|---|---|---|
 | 업데이트를 확정하고 몇 초 뒤에 한 번 리셋된다 | `kw status <연결>`: 리셋 이유 워치독, 기록 없음 | 확정 앞에서 감시를 시작해 `KW_EPERM`을 받았다. 시험의 워치독을 아무도 이어받지 않았다 | 먼저 확정하고, 그다음에 `kw_sup_start()` |
-| 계속 리셋된다 | 리셋 사이에 `kw status <연결>`, `kw crash <연결> --release 묶음` | `$KS,up`: 비정상 시작의 수와 회복 단계. 나이가 1인 기록이 바로 앞 실행의 것 | 기록대로 고친다. `KW_CFG_RECOVERY_SAFE_AFTER`번부터 안전 단계, `KW_CFG_RECOVERY_HALT_AFTER`번부터는 다음 실패에서 멈춘다. 수는 `kw_crash_healthy()`, 전원 끄기, 정상 리셋으로 0이 된다 |
+| 계속 리셋된다 | 리셋 사이에 `kw status <연결>`, `kw crash <연결> --release 묶음` | `$KS,up`: 비정상 시작의 수와 회복 단계. 나이가 1인 기록이 바로 앞 실행의 것 | 기록대로 고친다. `KW_CFG_RECOVERY_SAFE_AFTER`번부터 안전 단계, `KW_CFG_RECOVERY_HALT_AFTER`번부터는 다음 실패에서 멈춘다. 수는 `kw_crash_healthy()`, 전원 끄기, 정상 리셋으로 0이 된다. 기록 없이 수만 오르면 워치독 리셋이거나 기록 없이 부른 `kw_recovery_act()`다. 로그의 시작 표시가 리셋 원인을 말한다 |
 | 워치독 리셋인데 앞 실행의 기록이 없다 | `kw status <연결>`: 리셋 이유, 기록이 없거나 나이가 1보다 크다. `KW_CFG_LOG_KEEP`이면 `kw log <연결> --history` | 인터럽트를 너무 오래 막았거나 틱이 죽었다. 기록을 쓸 코드가 돌지 못했다 | 그 실행의 마지막 로그가 자리를 말한다. 제한 시간을 늘리지 말고 인터럽트를 막은 구간을 찾는다 |
 | 감시가 리셋했다 | `kw crash <연결>`: 원인 5, 이름은 늦은 스레드 | 그 스레드가 제한 시간 안에 오지 않았다 | `kw status <연결> --watch 2`에서 그 스레드의 상태, 우선순위, 실행 시간: 막혔나, 밀렸나, 죽었나 |
 | 콘솔은 답하는데 제품이 서 있다 | `kw status <연결>`: 회복 단계 2 | 되풀이된 실패 끝에 멈췄다. 기록은 RAM에 있다 | `kw crash <연결>`. 고친 뒤 장치의 쉘에서 `crash clear`, 그리고 `reset`이나 전원 |
@@ -115,7 +115,7 @@
 | Code | Name | Meaning |
 | --- | --- | --- |
 | 0 | `HALT` | the failing core stops with interrupts masked; a hardware watchdog that runs still resets |
-| 1 | `KILL` | end the faulting thread. Only for a CPU fault that can be survived, in a thread that holds no mutex; for every other cause or state: KW_RECOVER_RESET |
+| 1 | `KILL` | end the faulting thread. Only for a CPU fault that can be survived, in a thread that holds no mutex; for every other cause or state: KW_RECOVER_RESET. What the thread had open stays open: the application cleans up, for an update with kw_update_abort(NULL) |
 | 2 | `UNLOAD` | KW_RECOVER_KILL, then unload the module, in the system work queue. Only when the thread is the module's own and no other unload is pending, else KW_RECOVER_RESET; an unload that fails resets. A fault outside a module: as KW_RECOVER_KILL |
 | 3 | `RESET` | system reset by kw_arch_reset(); storage is synced first (kw_boot_reset()) only from kw_recovery_panic() where kw_drv_can_block() is 1. At level KW_RECOVERY_LAST: KW_RECOVER_HALT |
 <!-- kw doc: end -->

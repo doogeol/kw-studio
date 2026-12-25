@@ -65,6 +65,15 @@ endfunction()
 kw_diag_defect(crash_no_claim kw_crash.c "if (j < me || verdict[j] == OWNER) {" "if (0) {")
 kw_diag_part_test(crash_control kw_crash VARIANTS c02 SOURCES test_crash.c crash_big.c DEFINES KW_DT_PART_CRASH_INDEX=9
   "KW_TEST_CRASH_SOURCE=\"${CMAKE_CURRENT_BINARY_DIR}/crash_no_claim.c\"" ${kw_crash_on} EXPECT FAIL)
+# What was read back replaces the record of a crash that was sealed during the read.
+kw_diag_defect(crash_load_blind kw_crash.c "        if (saving) {\n            memcpy(AREA" "        if (1) {\n            memcpy(AREA")
+kw_diag_part_test(crash_load_control kw_crash VARIANTS c01 SOURCES test_crash.c crash_big.c DEFINES KW_DT_PART_CRASH_INDEX=9
+  "KW_TEST_CRASH_SOURCE=\"${CMAKE_CURRENT_BINARY_DIR}/crash_load_blind.c\"" ${kw_crash_on} EXPECT FAIL)
+# A run that ends without a record is not counted.
+kw_diag_defect(crash_no_count kw_crash.c "            count_run();\n" "            (void)count_run;\n")
+kw_diag_part_test(recovery_count_control kw_crash|kw_recovery VARIANTS c01 SOURCES test_recovery.c crash_policy.c
+  WITHOUT KW_CFG_SYS_WORKQ_STACK_SIZE DEFINES "KW_TEST_CRASH_SOURCE=\"${CMAKE_CURRENT_BINARY_DIR}/crash_no_count.c\""
+  CONFIG ${kw_recovery_on} EXPECT FAIL)
 # A thread that holds a mutex is ended all the same.
 kw_diag_defect(recovery_mutex kw_recovery.c " && !kw_thread_holds_mutex(info->thread)" "")
 kw_diag_part_test(recovery_control kw_crash|kw_recovery VARIANTS c01 SOURCES test_recovery.c crash_policy.c

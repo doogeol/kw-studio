@@ -695,7 +695,7 @@ void kw_update_abort(struct kw_update *u)
 {
     if (enter() != KW_OK)
         return;
-    if (upd.writer == u)
+    if (u == NULL || upd.writer == u)
         upd.writer = NULL;
     (void)leave(KW_OK);
 }
