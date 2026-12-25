@@ -118,8 +118,9 @@ void kw_crash_healthy(void);
 /* Once the storage devices are ready: a record in RAM that is KW_CRASH_NEW is written to the partition and becomes
  * KW_CRASH_SAVED when the copy is complete, so a reset during the write loses nothing. If RAM holds none, because power was
  * lost, the saved one is read back. The magic inside the copy says nothing. KW_OK, also when there was nothing to
- * do; KW_EINVAL: KW_CFG_CRASH_SIZE is no multiple of the partition's unit; else the result of the partition call. Thread;
- * blocks for an erase and a write. */
+ * do; KW_EINVAL: KW_CFG_CRASH_SIZE is no multiple of the partition's unit; KW_ENOSPC: the record in RAM comes from an image with
+ * a larger KW_CFG_CRASH_SIZE, it stays there and the partition as it is; else the result of the partition call. Thread; blocks
+ * for an erase and a write. */
 int kw_crash_sync(void);
 #endif
 

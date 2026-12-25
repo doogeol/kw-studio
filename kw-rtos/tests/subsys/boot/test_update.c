@@ -125,6 +125,18 @@ static void test_media(void)
         CHECK(trial(4, 0) == KW_ENODEV && changes(0) == 0);
     }
 
+    /* A valid information CRC does not make a slot of the wrong pair a safe index. */
+    fresh();
+    CHECK(start_as(MEDIUM, 3, 1, 4, 1) == KW_ENODEV);
+    CHECK(start_as(MEDIUM, 1, 1, 2, 1) == KW_ENODEV);
+    CHECK(start_as(MEDIUM, 255, 1, 3, 1) == KW_ENODEV && changes(0) == 0);
+    /* The recovery through a BL1: it lies in a slot, and the firmware came by its stream (contract 5.2). It has to be able to
+     * write a good firmware. */
+    fresh_bl1();
+    CHECK(start_as(MEDIUM, 1, KW_BOOT_HOW_CONFIRMED, 0, KW_BOOT_HOW_STREAM) == KW_OK && look_at(1).running && !look_at(3).running);
+    CHECK(kw_update_begin(&u, 2, 0) == KW_OK && u.slot == 4);
+    kw_update_abort(&u);
+
     for (i = 0; i < sizeof foreign; i++) {
         fresh();
         CHECK(start_as(foreign[i], 1, 1, 3, 1) == KW_OK);
@@ -413,7 +425,7 @@ static void test_bad_transfers(void)
         if (install(2, 0, 512) == KW_OK)                                /* a write that another one makes good */
             CHECK(state(4) == KW_UPD_NEW && look_at(4).version == 11 && loads(4));
         else
-            CHECK(lose == 0u && state(4) < KW_UPD_NEW);
+            CHECK(lose == 0u && (n == 1u ? state(4) == KW_UPD_CONFIRMED && look_at(4).version == 9 : state(4) < KW_UPD_NEW));
         lose = 0;
         CHECK(install(2, 0, 512) == KW_OK && holds_file(4, 0));         /* and once more */
     }
@@ -895,6 +907,9 @@ static void test_in_advance(void)
     fresh();                                                            /* the word does not get there: no image that is not */
     image(2, 11, 1000);
     CHECK(kw_update_begin(&u, 2, KW_UPDATE_F_CONFIRMED) == KW_OK && kw_update_write(&u, file, file_len) == KW_OK);
+    lose = 1;                 /* the confirm word itself, before the header */
+    CHECK(kw_update_finish(&u) == KW_EIO && state(4) < KW_UPD_NEW);
+    CHECK(kw_update_begin(&u, 2, KW_UPDATE_F_CONFIRMED) == KW_OK && kw_update_write(&u, file, file_len) == KW_OK);
     lose = NOR ? 1 : 2;
     CHECK(kw_update_finish(&u) == KW_EIO && state(4) < KW_UPD_NEW);
 #endif
@@ -909,6 +924,10 @@ static void test_revoke(void)
     CHECK(get32(raw(4)) == 0 && get32(raw(4) + 124) == 0 && get_words(4) == 0);
     CHECK(get32(raw(4) + 4096) == get32(file + 4096));                  /* no erase */
     CHECK(kw_update_revoke(4) == KW_OK && power_on(3) == KW_OK);
+    fresh();
+    lose = 1;
+    CHECK(kw_update_revoke(4) == KW_EIO && state(4) == KW_UPD_CONFIRMED);
+    CHECK(kw_update_revoke(4) == KW_OK);
     /* No slot runs: the last confirmed one of the pair stays. */
     CHECK(start_as(KW_BOOT_MEDIUM_STREAM, 0, 0, 0, 4) == KW_OK && kw_update_revoke(3) == KW_EPERM);
     place(4, 9, CONFIRM);

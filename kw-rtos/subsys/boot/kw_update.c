@@ -157,14 +157,20 @@ static int set_word(const struct kw_partition *p, uint32_t word, uint32_t hdr_cr
 }
 
 /* Destroys the header. On a NOR flash by programming it to 0: an erase that is cut short may leave the old header readable
- * beside a state record that has lost its last words, and a trial that failed would start again. */
+ * beside a state record that has lost its last words, and a trial that failed would start again. KW_EIO if the old one is still
+ * there although the device said that it took the write; a header that nobody can read starts nothing either. */
 static int wipe(const struct kw_partition *p)
 {
     int r;
 
     memset(upd.block.b, 0, BLOCK);
     r = slot_write(p, 0, upd.block.b, ON_NOR ? sizeof(struct image_head) : BLOCK);
-    return r == KW_OK ? kw_part_sync(p) : r;
+    if (r == KW_OK)
+        r = kw_part_sync(p);
+    if (r != KW_OK)
+        return r;
+    r = slot_read(p, 0);
+    return r == KW_EIO ? KW_OK : r != KW_OK ? r : upd.block.head.magic == 0u ? KW_OK : KW_EIO;
 }
 
 /* Destroys the header and makes room for an image file of `total` bytes. */
@@ -179,7 +185,8 @@ static int clear_slot(const struct kw_partition *p, uint32_t total)
     return r == KW_OK ? kw_part_erase(p, PAYLOAD_AT, ROUND_UP(total, 4096u) - PAYLOAD_AT) : r;
 #else
     (void)total;
-    r = slot_write(p, STATE_AT, upd.block.b, BLOCK);        /* still zeros */
+    memset(upd.block.b, 0, BLOCK);
+    r = slot_write(p, STATE_AT, upd.block.b, BLOCK);
     return r == KW_OK ? kw_part_sync(p) : r;
 #endif
 }
@@ -226,6 +233,10 @@ static int seal(const struct kw_partition *p, const uint8_t *head, uint32_t conf
     r = slot_write(p, STATE_AT, upd.block.b, BLOCK);
     if (r == KW_OK)
         r = kw_part_sync(p);            /* a device with a cache may write the later block first */
+    if (r == KW_OK)
+        r = slot_read(p, STATE_AT);
+    if (r == KW_OK && upd.block.w[4u * WORD_CONFIRM] != (confirmed ? id ^ marks[WORD_CONFIRM] : 0xFFFFFFFFu))
+        r = KW_EIO;
     if (r == KW_OK) {
         memset(upd.block.b, 0xFF, BLOCK);
         memcpy(upd.block.b, head, sizeof(struct image_head));
@@ -465,8 +476,10 @@ static int look_at_start(void)
     uint32_t slot, waits = 0, waiting = 0, tried = 0, result = KW_UPD_R_NONE;
     int r;
 
-    if (info == NULL || info->medium < KW_BOOT_MEDIUM_EMMC_BOOT || info->medium > KW_BOOT_MEDIUM_STREAM)
-        return KW_ENODEV;               /* contract 5.2: nobody could say which slot must not be written */
+    /* Contract 5.2: nobody could say which slot must not be written. 0 is no slot: that stage came by stream. */
+    if (info == NULL || info->medium < KW_BOOT_MEDIUM_EMMC_BOOT || info->medium > KW_BOOT_MEDIUM_STREAM ||
+        (info->medium == UPDATE_MEDIUM && (info->bl1_slot > 2u || (info->fw_slot != 0u && info->fw_slot - 3u > 1u))))
+        return KW_ENODEV;
     r = scan(v);
     if (r != KW_OK)
         return r;

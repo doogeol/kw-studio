@@ -35,6 +35,7 @@ const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }
 
 /* ---- helpers --------------------------------------------------------------------------------------------- */
 /* A start of the chip. Without a watchdog no device is touched. */
+static int stoppable = 1;
 static void world(uint32_t boot_ms)
 {
     if (sup.period_ms != 0u)
@@ -46,7 +47,7 @@ static void world(uint32_t boot_ms)
     trial = 0;
     memset(&boot_info, 0, sizeof(boot_info));
     kw_sim_bus_reset();
-    chip_reset(1, boot_ms);
+    chip_reset(stoppable, boot_ms);
     devices_reset();
     CHECK(kw_dev_init(0) == 0 && kw_dev_is_ready(WDT));
 }
@@ -228,6 +229,28 @@ static void test_last_level(void)
     CHECK(run_once() == 0 && hw.feeds == 0 && run_once() == 1 && record.code == 0);
 }
 
+/* A loader has started the watchdog: a run at the last level must not end just because nobody feeds it. One that cannot be
+ * stopped is fed until a client is late. */
+static void test_last_level_running(void)
+{
+    uint32_t i;
+
+    for (stoppable = 1; stoppable >= 0; stoppable--) {
+        world(3000);
+        level_now = KW_RECOVERY_LAST;
+        CHECK(kw_wdt_status(WDT) == KW_WDT_ST_RUNNING && begin(WDT, 1000) == KW_OK && kw_sup_register("client", 1000) == 0);
+        for (i = 0; i < 10; i++) {
+            kw_sim_time_advance(1000000);
+            kw_sup_checkin(0);
+            CHECK(run_once() == 0);
+        }
+        CHECK(hw.expired == 0 && kw_wdt_status(WDT) == (stoppable ? 0u : KW_WDT_ST_RUNNING));
+        CHECK(run_once() == 1 && record.code == 0);
+    }
+    stoppable = 1;
+    kw_sim_violations = 0;                              /* the model reports the attempt to stop what cannot be stopped */
+}
+
 static void test_start_fails(void)
 {
     world(0);
@@ -296,6 +319,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_watchdog)
     KW_TEST(test_trial)
     KW_TEST(test_last_level)
+    KW_TEST(test_last_level_running)
     KW_TEST(test_start_fails)
     KW_TEST(test_two_registrations)
     KW_TEST(test_timer)

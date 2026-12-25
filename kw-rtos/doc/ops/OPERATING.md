@@ -197,7 +197,7 @@ pc  undefined_instruction at main.c
 |---|---|---|
 | 보통 | 0번부터 | 모두 시작한다 |
 | 안전 (`KW_RECOVERY_SAFE`) | `KW_CFG_RECOVERY_SAFE_AFTER`번 이어지면 | `kw_recovery_level()`을 보고 꼭 필요한 것만 시작한다. 업데이트와 콘솔은 남긴다 |
-| 마지막 (`KW_RECOVERY_LAST`) | `KW_CFG_RECOVERY_HALT_AFTER`번 이어지면 | 감시가 워치독을 켜지 않는다. 다음 실패는 리셋하지 않고 멈춘다. 기록은 RAM에 남는다 |
+| 마지막 (`KW_RECOVERY_LAST`) | `KW_CFG_RECOVERY_HALT_AFTER`번 이어지면 | 감시가 워치독을 켜지 않고, 로더가 켜 둔 것은 끈다. 끌 수 없으면 먹인다. 다음 실패는 리셋하지 않고 멈춘다. 기록은 RAM에 남는다 |
 
 `kw_crash_healthy()`가 수를 0으로 만든다. **제품이 정말 일을 하고 있을 때 부른다.** 너무 일찍 부르면 끝없이 리셋하고, 부르지 않으면 며칠에 한 번의 리셋이 쌓여 멈춘다.
 

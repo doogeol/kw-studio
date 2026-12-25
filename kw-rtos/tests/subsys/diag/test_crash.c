@@ -34,6 +34,12 @@ const void *kw_mod_base(const void *addr)
 
 static kw_thread_t faulty = { .name = "a name of 20 letters" };
 
+static struct {
+    struct kw_partition part;
+    uint32_t unit, erase, calls, fail_at;       /* fail_at: the power fails in that call, which does half of its work */
+    uint8_t mem[8192];
+} store = { .unit = 1, .erase = 256 };
+
 static const uint32_t *regs_of(const struct kw_crash_head *h) { return (const uint32_t *)(const void *)(h + 1); }
 
 /* ---- the fields ---------------------------------------------------------------------------------------- */
@@ -197,6 +203,10 @@ static void test_other_image(void)
     h = kw_crash_get(&size);
     CHECK(h != NULL && size == 508 && (uintptr_t)h == KW_CRASH_TOP - 512u && memcmp(regs_of(h), &f, 56) == 0);
     CHECK(kw_crash_boot(0) == 1);
+    /* It reaches below the area of this image: half of it in the partition is worth nothing, and what lies there stays. */
+    memset(store.mem, 0x3C, sizeof(store.mem));
+    store.calls = 0;
+    CHECK(kw_crash_sync() == KW_ENOSPC && env_tail()->magic == KW_CRASH_NEW && store.calls == 0 && kw_crash_get(NULL) == h);
     env_power_on(0);
 }
 
@@ -404,6 +414,7 @@ static void test_ledger(void)
         (void)start(KW_BOOT_RESET_WATCHDOG);
     CHECK(kw_crash_resets() == 255);
     kw_crash_capture_fault(&f);
+    CHECK(kw_diag_crash_starts() == 255);           /* KW_CFG_RECOVERY_HALT_AFTER may be 255 */
     CHECK(kw_crash_resets() == 255 && start(KW_BOOT_RESET_SOFTWARE) == 255);
 
     kw_crash_healthy();
@@ -449,11 +460,6 @@ static void test_cache(void)
 }
 
 /* ---- the copy in the partition ----------------------------------------------------------------------------------- */
-static struct {
-    struct kw_partition part;
-    uint32_t unit, erase, calls, fail_at;       /* fail_at: the power fails in that call, which does half of its work */
-    uint8_t mem[8192];
-} store = { .unit = 1, .erase = 256 };
 
 const struct kw_partition *kw_part_find(uint32_t index)
 {
@@ -633,6 +639,19 @@ static void check_save(void)
     store.fail_at = 0;
 }
 
+static void test_save_action(void)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001000u, 0);
+
+    env_power_on(0);
+    kw_crash_capture_fault(&f);
+    kw_crash_set_action(KW_RECOVER_UNLOAD);
+    CHECK(kw_crash_sync() == KW_OK);
+    kw_crash_set_action(KW_RECOVER_RESET);     /* the worker could not unload the module */
+    CHECK(kw_crash_resets() == 1 && env_tail()->magic == KW_CRASH_NEW);
+    CHECK(start(KW_BOOT_RESET_SOFTWARE) == 1 && kw_crash_get(NULL)->action == KW_RECOVER_RESET);
+}
+
 static void test_save_nor(void)
 {
     store.unit = 1;
@@ -730,6 +749,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_claim_rules)
     KW_TEST(test_ledger)
     KW_TEST(test_cache)
+    KW_TEST(test_save_action)
     KW_TEST(test_save_nor)
     KW_TEST(test_save_blocks)
     KW_TEST(test_command)

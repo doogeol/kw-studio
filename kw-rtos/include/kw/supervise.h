@@ -18,9 +18,9 @@ struct kw_device;
  * no client is late; NULL: supervision without one. KW_OK; KW_EINVAL: the period, or the time-out of wdt is known and below
  * 3 periods; KW_EBUSY: started already; KW_EPERM: wdt is not NULL and this start is a trial whose watchdog runs
  * (kw_wdt_trial_hold()), confirm first; else the result of kw_wdt_start(). At recovery level KW_RECOVERY_LAST the watchdog is
- * neither started nor fed, and the result is KW_OK all the same. A firmware whose loader may have armed the watchdog calls it
- * in main(), between kw_dev_init(0) and kw_kernel_start(): kw_dev_init(1) can last longer than the time-out. Thread or boot;
- * the timer runs once the kernel does. */
+ * not started; one that runs already is stopped, or fed if it cannot be stopped. The result is KW_OK all the same. A firmware
+ * whose loader may have armed the watchdog calls it in main(), between kw_dev_init(0) and kw_kernel_start(): kw_dev_init(1)
+ * can last longer than the time-out. Thread or boot; the timer runs once the kernel does. */
 int kw_sup_start(const struct kw_device *wdt, uint32_t period_ms);
 /* Adds a client that must check in at least every timeout_ms milliseconds, rounded up to periods, 1..255 of them. name: a
  * string that stays valid; it goes into the crash record. A module passes a string that lies in the module, else the purge

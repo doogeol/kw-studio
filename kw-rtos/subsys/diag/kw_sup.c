@@ -110,9 +110,10 @@ int kw_sup_start(const struct kw_device *wdt, uint32_t period_ms)
     if (r != KW_OK)
         return r;
 #if HAS_WDT
-    /* At the last level a failure is to halt with its record in RAM: a watchdog would end that. */
-    if (wdt != NULL && kw_recovery_level() != KW_RECOVERY_LAST) {
-        r = kw_wdt_start(wdt);
+    /* At the last level a failure is to halt with its record in RAM: a watchdog would end that. One that an earlier stage has
+     * started would end every run after its time-out, with nobody to feed it: it is stopped, or fed if that cannot be done. */
+    if (wdt != NULL && (kw_recovery_level() != KW_RECOVERY_LAST || kw_wdt_stop(wdt) != KW_OK)) {
+        r = kw_recovery_level() != KW_RECOVERY_LAST ? kw_wdt_start(wdt) : KW_OK;
         if (r != KW_OK) {
             sup.period_ms = 0;
             return r;

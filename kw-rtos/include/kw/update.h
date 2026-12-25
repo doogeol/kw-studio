@@ -114,7 +114,8 @@ struct kw_update {
  * has not returned KW_OK, nothing is remembered and it may be called again.
  *   KW_OK
  *   KW_ENODEV  no valid information block (kw_boot_info()); or it names a medium that this updater does not know (another value
- *              than KW_BOOT_MEDIUM_*), so no slot could be protected; or the storage device is not ready
+ *              than KW_BOOT_MEDIUM_*) or a slot that its pair does not have, so no slot could be protected; or the storage
+ *              device is not ready
  *   KW_EPROT   the slot of the trial that came back is write-protected and cannot be marked
  *   KW_EIO */
 int kw_update_init(void);
@@ -199,7 +200,8 @@ int kw_update_confirm(void);
  *   KW_EPERM   the system runs from the slot, it is the last confirmed one of its pair, or its partition is read-only
  *   KW_EBUSY   an update is open
  *   KW_EPROT   the first 4 KiB of the slot are write-protected
- *   KW_EIO     the slot cannot be read and may be the last confirmed one of its pair */
+ *   KW_EIO     the slot cannot be read and may be the last confirmed one of its pair.
+ *              Or its header is still there: repeat the call */
 int kw_update_revoke(uint32_t slot);
 
 /* Copies the BL1 that runs into the other BL1 slot, confirmed: the step between the confirmation of a new BL1 and a firmware that

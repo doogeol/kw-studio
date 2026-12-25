@@ -19,6 +19,7 @@ CALM = 3.5                                      # seconds without input after wh
 SETTLE = 25                                     # a device gives up an earlier transfer after 32 attempts of 550 ms
 SILENCE, SILENCE_PER_4K = 30, 0.5               # a flash is erased without a word: 400 ms for a sector of 4 KB
 CHATTER = 4                                     # times that limit, while lines come but none of them is of the transfer
+LARGEST = 1024                                  # bytes of a block: XFER_MOST of the device
 AFTER_TRIAL = 30                                # seconds for a start, besides those of the watchdog
 SLOT = re.compile(r'([1-4]) (bl1|fw) (\w+) v(\d+) (\d+)( running)?')
 
@@ -89,9 +90,9 @@ def _request(device, line, data):
         offset, size, *result = line.numbers()
     except ValueError:
         return None
-    if size == 0 and result:
+    if size == 0 and len(result) == 1:
         return offset, result[0] - (result[0] >> 31 << 32)
-    if 0 < size and offset + size <= len(data):         # what lies behind the end nobody can send: the device gives up
+    if not result and 0 < size <= LARGEST and offset + size <= len(data):   # nobody can send what lies behind: the device gives up
         device.write(frame(offset, data[offset:offset + size]))
     return None
 
@@ -191,10 +192,9 @@ def loader_check(path, data, h, boot):
     chip, board, versions = h.ids[0][0], 0, {}
     if boot and boot['rom'] >> 16:
         chip, board = boot['rom'] >> 16, boot['board'] or 0
+        versions = {'rom': boot['rom'] & 0xFFFF}                                # a BL1 asks for that of the ROM, too
         if h.type == kwimg.FIRMWARE and boot['slots'] >> 16:                    # a BL1 ran; a BL1 itself is loaded by the ROM
-            versions = {'bl1': boot['bl1_version']}
-        else:
-            versions = {'rom': boot['rom'] & 0xFFFF}
+            versions['bl1'] = boot['bl1_version']
     v = kwimg.verify(data, chip, board, image_type=h.type, **versions)
     if v.code:
         raise Stop(f'{path}: not for this device: {v.reason} (reject code {v.code:#04x}). Nothing was sent', 1)
@@ -239,10 +239,10 @@ def verdict(h, new_id, target, before, who, boot, whole):
         return 'new' if slot == target and how == trial and boot['bl1_version'] == h.version else 'other'
     if not who:
         return None
-    if new_id == before[0].build_id:                                            # the same image again: only its slot tells
-        return None if not boot else 'new' if slot == target and how == trial else 'old'
     if who.build_id != new_id:
         return 'old' if who.build_id == before[0].build_id else 'other'
+    if new_id == before[0].build_id:                                            # the same image again: only its slot tells
+        return None if not boot else 'new' if slot == target and how == trial else 'old'
     if boot:
         return 'new' if slot == target and how == trial else 'other'
     return 'new' if whole else None

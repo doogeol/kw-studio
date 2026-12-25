@@ -40,8 +40,8 @@ class Source:
         if self.git('rev-parse', '--verify', 'HEAD:./', check=False) is None:
             raise Stop(f'{path} is in no commit of a git repository: there is nothing to release', 1)
         self.commit = self.git('rev-parse', '--verify', 'HEAD').strip()
-        self.epoch = int(self.git('show', '-s', '--format=%ct', 'HEAD'))
-        self.describe = self.git('describe', '--tags', '--always', '--abbrev=12', 'HEAD').strip()
+        self.epoch = int(self.git('show', '-s', '--format=%ct', self.commit))
+        self.describe = self.git('describe', '--tags', '--always', '--abbrev=12', self.commit).strip()
         lines = [x for x in self.git('--no-optional-locks', 'status', '--porcelain', '--', '.').split('\n') if x]
         self.changes = lines
         self.untracked = [x[3:] for x in lines if x.startswith('??')]
@@ -57,7 +57,7 @@ class Source:
         os.makedirs(target)
         if not self.changes:
             archive = os.path.join(os.path.dirname(target), f'.{self.folder}.tar')
-            self.git('archive', '--format=tar', '-o', archive, 'HEAD')      # of the directory it runs in
+            self.git('archive', '--format=tar', '-o', archive, self.commit)      # of the directory it runs in
             with tarfile.open(archive) as tar:
                 tar.extractall(target, filter='tar')
             os.unlink(archive)
@@ -70,8 +70,8 @@ class Source:
 
     def notes(self):
         """The subjects of the commits since the last release tag, newest first."""
-        tag = self.git('describe', '--tags', '--abbrev=0', '--match', 'kw-rtos-*', 'HEAD', check=False)
-        since = [f'{tag.strip()}..HEAD'] if tag else []
+        tag = self.git('describe', '--tags', '--abbrev=0', '--match', 'kw-rtos-*', self.commit, check=False)
+        since = [f'{tag.strip()}..{self.commit}'] if tag else [self.commit]
         text = self.git('log', '--no-merges', '--format=- %s', *since, '--', '.')
         return (f'Changes since {tag.strip()}:\n\n' if tag else 'Changes:\n\n') + (text or '- none\n')
 
@@ -196,17 +196,21 @@ def portable_map(data, copy, compiler):
     return data
 
 
-def check_identity(path, a, found, dirty):
-    """The build id of an .img file as text; the identity in the image must be that of this release."""
-    try:
-        who = ident.of_file(path)
-    except Stop as e:
-        raise Stop(f'{e}. A released image needs the component diag in its list COMPONENTS', 1) from None
+def check_identity(path, a, found, dirty, data):
+    """(header, build id as text) of an .img file with the contents `data`. A loader has to take it, and the identity in it must
+    be that of this release."""
+    header = kwimg.Header(data) if len(data) >= kwimg.PAYLOAD_AT else None
+    verdict = kwimg.verify(data, *(header.ids[0] if header else (0,)))
+    if verdict.code or verdict.extra:
+        raise Stop(f'{path}: no loader would take it: {verdict.reason or f"{verdict.extra} bytes behind the image"}', 1)
+    who = ident.in_bytes(data[kwimg.PAYLOAD_AT:kwimg.PAYLOAD_AT + header.payload_size])
+    if not who:
+        raise Stop(f'{path}: holds no identity. A released image needs the component diag in its list COMPONENTS', 1)
     want = (a.image_version, int(found[0].commit[:8], 16), ident.DIRTY if dirty else 0)
-    if (who.image_version, who.source_id, who.flags & (ident.DIRTY | ident.NO_SOURCE)) != want:
+    if (who.image_version, who.source_id, who.flags & (ident.DIRTY | ident.NO_SOURCE)) != want or header.version != who.image_version:
         raise Stop(f'{os.path.basename(path)}: the image says version {who.image_version}, source {who.source_id:08x}, flags '
                    f'{who.flags:#x}: not what is released', 1)
-    return who.build_id.hex()
+    return header, who.build_id.hex()
 
 
 class Files:
@@ -255,9 +259,10 @@ def collect(copy, a, names, targets, found, dirty):
             row.update(cpu=size['cpu'], placeholder=size['placeholder'])
             at = os.path.join(top, image)
             img = os.path.join(at, f'{image}.img')
-            header = kwimg.Header(read(img))
+            data = read(img)
+            header, build_id = check_identity(img, a, found, dirty, data)
             store = {
-                'img': (f'{image}.img', read(img)),
+                'img': (f'{image}.img', data),
                 'bin': (f'{image}.bin', read(os.path.join(at, f'{image}.bin'))),
                 'elf': (f'{image}.elf', read(os.path.join(at, f'{image}.elf'))),
                 'map': (f'{image}.map', portable_map(read(os.path.join(at, f'{image}.map')), copy, compiler)),
@@ -269,7 +274,7 @@ def collect(copy, a, names, targets, found, dirty):
                              for here, _, inside in os.walk(sdk) for f in inside}, copy.top)
                 store['sdk'] = f'{image}-sdk.tar.gz', packed(sdk, f'{image}-sdk', epoch)
             row['images'].append({
-                'name': image, 'version': header.version, 'build_id': check_identity(img, a, found, dirty),
+                'name': image, 'version': header.version, 'build_id': build_id,
                 'cpu_kind': header.cpu, 'min_bl1': header.min_bl1, 'min_rom': header.min_rom,
                 'runs_on': [{'chip': f'0x{chip:04x}', 'board': f'0x{number:04x}'} for chip, number in header.ids[:header.n_ids]],
                 'load': {'addr': f'0x{header.load_addr:08x}', 'bytes': header.payload_size},

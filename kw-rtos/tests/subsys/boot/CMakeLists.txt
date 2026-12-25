@@ -103,8 +103,8 @@ kw_add_update_control(update_cut_control "    int r = wipe(p);\n" "    int r = K
 # It leaves something in the write cache of an eMMC: the destroyed header, a state word, the new header, the record under it.
 set(sync "        r = kw_part_sync(p);\n    if (r == KW_OK)\n")
 set(cached ${cut} OVERLAYS update_boot.overlay.dts)
-kw_add_update_control(update_cache_wipe_control "    return r == KW_OK ? kw_part_sync(p) : r;\n}\n\n/* Destroys the header and"
-  "    return r;\n}\n\n/* Destroys the header and" ${cached})
+kw_add_update_control(update_cache_wipe_control "        r = kw_part_sync(p);\n    if (r != KW_OK)\n        return r;\n    r = slot_read"
+  "        r = KW_OK;\n    if (r != KW_OK)\n        return r;\n    r = slot_read" ${cached})
 kw_add_update_control(update_cache_word_control "${sync}        r = slot_read(p, STATE_AT" "        r = slot_read(p, STATE_AT" ${cached})
 kw_add_update_control(update_cache_header_control "${sync}        r = slot_read(p, 0" "        r = slot_read(p, 0" ${cached})
 kw_add_update_control(update_cache_record_control "        r = kw_part_sync(p);            /*" "        r = KW_OK;            /*" ${cached}

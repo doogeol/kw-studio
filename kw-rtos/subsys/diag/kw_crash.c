@@ -62,6 +62,7 @@ static volatile uint8_t saving;                     /* 1: what is on its way to 
 #endif
 static uint8_t sealed;                              /* this run has written a record */
 static uint8_t counted;                             /* this run stands in the ledger as an abnormal one */
+static uint8_t starts;                              /* with `counted`: what the ledger said before; it stops at 255 */
 
 /* ---- the ledger ------------------------------------------------------------------------------------- */
 static int ledger_ok(uint32_t v)
@@ -96,7 +97,7 @@ uint32_t kw_crash_resets(void)
     return ledger_ok(v) ? (v >> 8) & 0xFFu : 0u;
 }
 
-uint32_t kw_diag_crash_starts(void) { return kw_crash_resets() - counted; }
+uint32_t kw_diag_crash_starts(void) { return counted ? starts : kw_crash_resets(); }
 
 uint32_t kw_crash_boot(uint32_t abnormal_reset)
 {
@@ -222,7 +223,7 @@ static struct kw_crash_head *open_record(uint32_t cause, uint32_t code, const kw
     if (sealed)
         h->flags |= KW_CRASH_F_LATER;
     h->action = 0xFF;
-    h->resets = (uint8_t)kw_diag_crash_starts();            /* a run counts once, however many records it writes */
+    h->resets = starts = (uint8_t)kw_diag_crash_starts();   /* a run counts once, however many records it writes */
     counted = 1;
     ledger_set(h->resets + 1u, 1u, 0u);                     /* now: the next start must not count this crash again */
     return h;
@@ -292,15 +293,20 @@ void kw_crash_set_action(uint32_t action)
         verdict[me] = UNDECIDED;
         return;
     }
-    if (!sealed || TAIL->magic != KW_CRASH_NEW || h->action == KW_RECOVER_RESET || h->action == KW_RECOVER_HALT)
-        return;                             /* what ends the run is noted once: a fault on the way to the reset changes nothing */
+    /* What ends the run is noted once: a fault on the way to the reset changes nothing. A record that was survived may be in
+     * the partition by now; the seal makes it a new one. */
+    if (!sealed || (TAIL->magic != KW_CRASH_NEW && TAIL->magic != KW_CRASH_SAVED) || h->action == KW_RECOVER_RESET ||
+        h->action == KW_RECOVER_HALT)
+        return;
     /* Without the claim it is somebody who decides later about a crash that was survived. */
     if (!(claims[me] && verdict[me] == OWNER) && !claim(me))
         return;
     h->action = (uint8_t)action;
     if (survived == counted) {
+        if (!survived)
+            starts = (uint8_t)kw_crash_resets();
         counted = !survived;
-        ledger_set(survived ? h->resets : kw_crash_resets() + 1u, counted, 0u);
+        ledger_set(survived ? h->resets : starts + 1u, counted, 0u);
     }
     seal();
     kw_smp_mb();
@@ -350,6 +356,8 @@ int kw_crash_sync(void)
     if (r != KW_OK || (h != NULL && TAIL->magic == KW_CRASH_SAVED))
         return r;
     if (h != NULL) {
+        if ((uintptr_t)h < (uintptr_t)AREA)     /* of an image with a larger area: its end alone is no record */
+            return KW_ENOSPC;
         saving = 1;
         kw_smp_mb();
         r = store_area(p, count, erase);

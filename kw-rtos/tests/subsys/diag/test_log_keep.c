@@ -155,7 +155,26 @@ static void test_keep_garbage(void)
     }
 }
 
+static void overwrite(void *ctx, const char *text, uint32_t len)
+{
+    uint32_t i;
+
+    take(ctx, text, len);
+    if (nlines == 1u)
+        for (i = 0; i < 40u; i++)
+            put(i);
+}
+
+static void test_dump_overrun(void)
+{
+    clear();
+    put(1);
+    nlines = 0;
+    CHECK(kw_log_dump(overwrite, NULL) == 1u);    /* the second record is gone, later ones belong to the next dump */
+}
+
 KW_TESTS_BEGIN
+    KW_TEST(test_dump_overrun)
     KW_TEST(test_keep_history)
     KW_TEST(test_keep_cut)
     KW_TEST(test_keep_garbage)

@@ -10,12 +10,13 @@ import subprocess
 import sys
 import tarfile
 import unittest
+from unittest import mock
 
 from kwtree import environment, kw
 from tooltest import ROOT, ToolTest
 
 import kwimg  # noqa: E402  (tooltest puts scripts/ on the path)
-from kwcli import ident  # noqa: E402
+from kwcli import ident, release, run  # noqa: E402
 
 DATA = os.path.join(ROOT, 'tests', 'tools', 'data')
 GIT = {'GIT_AUTHOR_NAME': 'a', 'GIT_AUTHOR_EMAIL': 'a@example.com', 'GIT_COMMITTER_NAME': 'a', 'GIT_COMMITTER_EMAIL': 'a@example.com',
@@ -64,6 +65,40 @@ def tree_of(folder):
             with open(os.path.join(here, name), 'rb') as f:
                 found[os.path.relpath(os.path.join(here, name), folder)] = f.read()
     return found
+
+
+class ReleaseInputs(ToolTest):
+    def test_head_is_read_once(self):
+        """Somebody may commit during a release: files, date, name and notes are those of the commit in the manifest."""
+        calls = []
+
+        def capture(cmd, limit=None):
+            what, *rest = cmd[3:]
+            calls.append(cmd[3:])
+            if what == 'archive':
+                with tarfile.open(rest[-2], 'w'):
+                    pass
+            return 0, {'rev-parse': '1' * 40, 'show': '5', 'describe': 'kw-rtos-1'}.get(what, '')
+
+        with mock.patch.object(release, 'capture', capture), mock.patch.object(release.shutil, 'which', return_value='git'):
+            source = release.Source(self.dir.name, 'tree')
+            source.export(self.path('tree'))
+            source.notes()
+        self.assertEqual([call for call in calls[2:] if 'HEAD' in ' '.join(call)], [])
+        self.assertEqual([call[0] for call in calls[2:]], ['show', 'describe', '--no-optional-locks', 'archive', 'describe', 'log'])
+
+    def test_damaged_image_with_intact_identity(self):
+        from types import SimpleNamespace
+        from test_xfer_host import image
+        data = image(11, 'B')
+        args, sources = SimpleNamespace(image_version=11), [SimpleNamespace(commit='0' * 40)]
+        header, build_id = release.check_identity('app.img', args, sources, False, data)
+        self.assertEqual((header.version, build_id), (11, '42' * 20))
+        for broken in (data[:100], data[:-1], data + bytes(1), data[:5000] + b'x' + data[5001:]):
+            with self.subTest(size=len(broken)), self.assertRaisesRegex(run.Stop, 'no loader would take it'):
+                release.check_identity('app.img', args, sources, False, broken)
+        with self.assertRaisesRegex(run.Stop, 'the image says version 8'):
+            release.check_identity('app.img', args, sources, False, image(8, 'B'))
 
 
 @unittest.skipUnless(shutil.which('git'), 'needs git')

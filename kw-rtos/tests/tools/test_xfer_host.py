@@ -45,6 +45,14 @@ class Send(tooltest.ToolTest):
         super().setUp()
         self.file = self.write('file', DATA)
 
+    def test_malformed_requests(self):
+        device = mock.Mock()
+        for fields in ((0, 65536), (0, 1025), (0, 10, 0), (5, 0, 0, 1)):
+            with self.subTest(fields=fields):
+                line, = mline.lines(mline.build('X', *fields))
+                self.assertIsNone(xfer._request(device, line, bytes(65536)))
+                device.write.assert_not_called()
+
     def test_sizes(self):
         for size in 1, 127, 128, 129, 5000:
             device, data = DeviceModel(), random.Random(size).randbytes(size)
@@ -421,6 +429,11 @@ class Update(tooltest.ToolTest):
         device = Updater(boot='none')                   # the build id is enough
         self.run_it(device, image(11, 'B'), '--trial', '60', out='on trial')
 
+    def test_same_id_in_an_unrelated_trial(self):
+        device = Updater('third')
+        self.run_it(device, image(11, 'A'), '--trial', '5', '--confirm', status=1, text='neither the new')
+        self.assertNotIn('confirm', device.said)
+
     def test_same_image_again(self):
         """The build id says nothing then: the slot does."""
         for after, status, text in ('runs', 0, ''), ('returns', 1, 'the trial came back'):
@@ -526,6 +539,9 @@ class Update(tooltest.ToolTest):
 
     def test_loader_of_the_image(self):
         """The versions count for the one who loads: BL1 for a firmware behind it, else the ROM."""
+        device = Updater(bl1=3)
+        self.run_it(device, image(11, 'B', min_rom=8), status=1, text='needs ROM version 8')
+        self.assertEqual(device.puts, [])
         self.run_it(Updater(bl1=3), image(11, 'B', min_bl1=4), status=1, text='needs BL1 version 4, this is 3')
         self.run_it(Updater(bl1=3), image(11, 'B', min_bl1=3))
         self.run_it(Updater(bl1=0), image(11, 'B', min_bl1=1), status=1, text='the ROM does not start it')

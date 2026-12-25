@@ -278,6 +278,8 @@ uint32_t kw_log_dump(void (*out)(void *ctx, const char *line, uint32_t len), voi
         key = kw_spin_lock(&log_lock);
         busy = log_dumper != NULL;                  /* one at a time, for as long as a line takes: the purge waits for one */
         got = busy ? 0u : log_take(&log_ctl, &pos, rec);
+        if ((int16_t)(uint16_t)(end - pos) < 0)
+            got = 0u;                               /* all that were left have been overwritten: this one is younger */
         if (got != 0u)
             log_dumper = kw_thread_self();
         kw_spin_unlock(&log_lock, key);
