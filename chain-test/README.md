@@ -9,9 +9,10 @@ It belongs to none of the three projects and shares nothing with them. It takes 
 this folder refers to a place outside of it. "[4.1]" in the sources is a section of the boot contract, the file `boot-contract.md`
 in the `docs` folder of the repository.
 
-> **There is no kw-rtos in this test yet.** The firmware of kw-rtos does not start from the contract today. Until it does, `--fw`
-> takes a small stand-in made by `standin/make_fw.py`. A pass therefore says something about the ROM code and the BL1 and
-> nothing about kw-rtos. `run.py` says so in every report that used a stand-in.
+> **The runs described here have no kw-rtos in them.** The BL1 accepts the `smp_demo` image that kw-rtos builds for its board
+> `emu_m0`, and the reset code of that image runs, but it then stops at its first access to 0x40001000: the chip of this test does
+> not model the devices of `emu_m0`. So `--fw` takes a small stand-in made by `standin/make_fw.py`. A pass with it says something
+> about the ROM code and the BL1 and nothing about kw-rtos. `run.py` says so in every report that used a stand-in.
 
 ## Use
 
