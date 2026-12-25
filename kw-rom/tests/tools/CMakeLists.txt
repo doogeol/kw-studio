@@ -18,6 +18,10 @@ if(CMAKE_TOOLCHAIN_FILE AND KW_ARCH STREQUAL "arm")
     add_test(NAME tools.build_checks
         COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_build_checks.py" --build "${PROJECT_BINARY_DIR}"
                 --cc "${CMAKE_C_COMPILER}" --objdump "${CMAKE_OBJDUMP}")
+    add_test(NAME tools.compiler_version
+        COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_compiler_version.py" --cc "${CMAKE_C_COMPILER}"
+                --cmake "${CMAKE_COMMAND}" --generator "${CMAKE_GENERATOR}" --board "${KW_BOARD}")
+    set_tests_properties(tools.compiler_version PROPERTIES TIMEOUT 3000)
 endif()
 
 # These three build ROMs of their own, so once is enough: in the build of the host tests. Without the cross compiler ctest

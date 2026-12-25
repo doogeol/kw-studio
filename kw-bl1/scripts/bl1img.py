@@ -75,7 +75,7 @@ class Elf:
         for i in range(phnum):
             kind, off, _, paddr, filesz, memsz = struct.unpack_from('<6I', data, phoff + i * phsize)
             if kind == 1:
-                if off + filesz > len(data):
+                if filesz and off + filesz > len(data):     # .bss has no bytes, and its offset may be anywhere
                     raise ValueError('segment %d lies outside the file' % i)
                 self.segments.append((paddr, data[off:off + filesz], memsz))
         raw = [struct.unpack_from('<10I', data, shoff + i * shsize) for i in range(shnum)]

@@ -41,6 +41,13 @@ if(NOT KW_COMPILER_FOUND)
 endif()
 
 enable_language(C ASM)
+# Compilers from 2021 on; README.md says which ones are tested, scripts/toolchains.py runs them all. The RISC-V files are a draft
+# without a tested compiler.
+set(KW_OLDEST_GCC 10.3)
+if(KW_ARCH STREQUAL "arm" AND CMAKE_C_COMPILER_VERSION VERSION_LESS KW_OLDEST_GCC)
+    message(FATAL_ERROR "kw-rom needs arm-none-eabi-gcc ${KW_OLDEST_GCC} or later, this one is ${CMAKE_C_COMPILER_VERSION}: "
+        "${CMAKE_C_COMPILER}. Put the bin directory of a newer toolchain first in PATH and use a new build directory.")
+endif()
 kw_chain(KW "${KW_BOARD}")
 set(KW_SIZE_BUDGET 8192 CACHE STRING "Most bytes the ROM may use, end record included; the ROM itself is larger")
 
@@ -80,6 +87,9 @@ target_include_directories(rom PRIVATE "${KW_GEN}" ${KW_INCLUDES})
 # The two maps keep the paths of this computer out of rom.elf; the later one wins for the build directory.
 target_compile_options(rom PRIVATE ${KW_CPU_FLAGS} -g
     "-ffile-prefix-map=${PROJECT_SOURCE_DIR}=." "-ffile-prefix-map=${PROJECT_BINARY_DIR}=build"
+    # GCC before 13 does not hand these maps to the assembler, only those of the older option.
+    $<$<COMPILE_LANGUAGE:ASM>:-fdebug-prefix-map=${PROJECT_SOURCE_DIR}=.>
+    $<$<COMPILE_LANGUAGE:ASM>:-fdebug-prefix-map=${PROJECT_BINARY_DIR}=build>
     $<$<COMPILE_LANGUAGE:C>:-Os -ffreestanding -ffunction-sections -fdata-sections -fno-common>
     $<$<COMPILE_LANGUAGE:C>:-fno-tree-loop-distribute-patterns>     # else memcpy() becomes a call of itself
     $<$<COMPILE_LANGUAGE:C>:${KW_WARNINGS}>)
@@ -112,4 +122,5 @@ add_custom_command(OUTPUT rom.bin rom.lst BYPRODUCTS rom.raw
 add_custom_target(rom_bin ALL DEPENDS rom.bin rom.lst)
 
 add_subdirectory(tests/emu)
+add_subdirectory(tests/qemu)
 add_subdirectory(tests/tools)

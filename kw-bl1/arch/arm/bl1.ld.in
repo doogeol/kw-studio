@@ -11,6 +11,12 @@ MEMORY {
     LOAD (rwx) : ORIGIN = KW_BL1_BASE, LENGTH = KW_DT_LOADER_RAM_SIZE
     DATA (rw)  : ORIGIN = KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE - 4096, LENGTH = 4096
 }
+/* Named here so that no segment holds the headers of the ELF file. Left alone, GNU ld up to 2.38 puts them in front of the image,
+ * below the loader area: a debugger that loads bl1.elf would write them there. */
+PHDRS {
+    image PT_LOAD;
+    data PT_LOAD;
+}
 ENTRY(bl1_reset)
 SECTIONS {
     .text : {
@@ -21,14 +27,14 @@ SECTIONS {
         *(.data*)
         . = ALIGN(4);
         __bl1_end = .;
-    } > LOAD
+    } > LOAD :image
     .bss (NOLOAD) : {
         __bss_start = .;
         *(.bss*)
         *(COMMON)
         . = ALIGN(4);
         __bss_end = .;
-    } > DATA
+    } > DATA :data
     __stack_top = ORIGIN(DATA) + LENGTH(DATA);
     /DISCARD/ : { *(.ARM.exidx*) *(.comment) }
 }

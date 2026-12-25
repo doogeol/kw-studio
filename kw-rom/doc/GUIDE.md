@@ -120,6 +120,11 @@ chip has a device there, move them. For the first one the build stops with error
 `tests/emu/devices.py` holds the devices, `image.S` the program that plays the next stage, `bench.py` the check of the
 state at the jump. A model that sees something forbidden stops the test and says what it was.
 
+**The other CPUs** (`tests/qemu`): on a Cortex-M3, M4 or M7 the C tests run once more, compiled by the cross compiler with the flags of
+the ROM, on the QEMU board with that CPU. They show that the compiler made right code of the C files for this CPU. The start code,
+the registers and the time are not in them, and T1 is left out: the vectors that the contract prints are for the chip id of the
+reference chip. One test by hand is the command that `ctest --preset ref_m3-make -R qemu.T4 -V` prints.
+
 **What no test here can show:** both eMMC hosts on silicon, timing and supply of real devices, the reset clock, wait states,
 missing barriers, whether RAM survives a warm reset, how a core reads its number, whether a reset reaches every core, the real
 SPI controller, UART, watchdog and straps.
@@ -292,8 +297,8 @@ For a chip or a board that stays:
        cmake --preset host-make && cmake --build --preset host-make
        ctest --preset host-make -R 'xy100|devicetree'
 
-   Without T6 if the ROM has no eMMC, without T7 if it has no SPI NOR. **For a Cortex-M3, M4 or M7 and for RISC-V this is the only
-   test of behaviour**: the emulator knows the Cortex-M0 alone.
+   Without T6 if the ROM has no eMMC, without T7 if it has no SPI NOR. **For RISC-V this is the only test of behaviour**;
+   for a Cortex-M3, M4 or M7 `tests/qemu` repeats it with the machine code of that CPU. `kwemu` knows the Cortex-M0 alone.
 4. **Bus hashes.** `tests/emu/bus_golden.txt` holds what the ROM of each board does to its devices. When the port is done, add the lines
    that the emulator tests print with `--bus-record` in place of the comparison (the command of section 4 with `--bus "<board> boot"
    --bus-record`, and so on for each script); from then on no change of the behaviour goes unseen.
@@ -322,6 +327,8 @@ A ROM that goes to a mask must be reproducible for as long as the chip is sold.
 4. Run `freeze.py make` with the board, without `--trial`, and with `--toolchain-archive` and the file the compiler was
    installed from. It builds twice in directories of different path length, compares, writes `release/<soc>-v<ROM version>/`
    and adds a line to [FROZEN.md](FROZEN.md).
+   The mask holds what this one compiler made, so take one of the versions of the table in the [README](../README.md), run the tests
+   with it (`scripts/toolchains.py`), and use the same one for every trial.
 5. Commit `release/` and `doc/FROZEN.md`. Keep the toolchain archive, and a machine that runs it, with the data of the mask.
 
 `verify` with the directory of a release builds the ROM again from the present sources. When it differs, it names the source

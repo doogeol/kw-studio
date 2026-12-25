@@ -20,8 +20,9 @@ therefore not in this folder: it is the document "Boot contract 1.0: ROM code, B
 
 ## Build and test
 
-Needed: CMake 3.21 or later, make or Ninja, Python 3.8 or later, `arm-none-eabi-gcc` 13.3.1, and a C compiler of this
-computer for the host tests. Nothing is downloaded or installed.
+Needed: CMake 3.21 or later, make or Ninja, Python 3.8 or later, `arm-none-eabi-gcc` 10.3 or later (see [Compilers](#compilers)), and
+a C compiler of this computer for the host tests. `qemu-system-arm` is wanted for the tests of the Cortex-M3, M4 and M7; without it
+ctest reports them as skipped. Nothing is downloaded or installed.
 
     cmake --preset ref_m0-make              # configure for the reference board
     cmake --build --preset ref_m0-make      # build/ref_m0-make/rom.bin: exactly the size of the ROM, all checks passed
@@ -30,7 +31,7 @@ computer for the host tests. Nothing is downloaded or installed.
     ctest --preset host-make                # the C code on this computer, freezing, and the folder built alone
 
 These presets use make. The same names without `-make` use Ninja. The tests of a Cortex-M0 preset take about 20 s of CPU time
-(`ref_m0_t` 30 s), those of `host` about a minute and a second one for `tools.alone`, which builds a copy of the folder:
+(`ref_m0_t` 30 s), those of a Cortex-M3 or M7 about three minutes, those of `host` about a minute and a second one for `tools.alone`, which builds a copy of the folder:
 `ctest --preset host-make -LE alone` leaves that one out.
 
 A preset has the name of its board, a directory of `boards/`; the board names its SoC.
@@ -43,9 +44,39 @@ A preset has the name of its board, a directory of `boards/`; the board names it
 | `ref_m0_s_n` | the derived chip on the derived board | emulator, also against both bases |
 | `ref_m0_r2` | a silicon revision with an erratum | emulator, also against its base |
 | `ref_m0_t` | a test chip with hooks and another reset clock, on a board with straps | emulator, also against both bases |
-| `ref_m3`, `ref_m4f`, `ref_m7f` | Cortex-M3, M4, M7 | build checks only: the emulator is a Cortex-M0 |
+| `ref_m3`, `ref_m4f`, `ref_m7f` | Cortex-M3, M4, M7 | the C files on QEMU, not the finished ROM: `kwemu` is a Cortex-M0 |
 | `ref_rv32` | RISC-V draft | none: reports "not built" without a RISC-V compiler |
 | `host` | - | C tests, all devicetrees, tools |
+
+## Compilers
+
+`arm-none-eabi-gcc` from 10.3 (2021) to 15.3 is supported. The configuration stops with a message for an older one. The compiler is
+the `arm-none-eabi-gcc` that comes first in `PATH` when a build directory is configured; another one needs a new directory.
+
+    python3 scripts/toolchains.py --work <dir> <toolchain> <toolchain> ...
+
+builds and tests every board with each of these toolchains, directories with `bin/arm-none-eabi-gcc`, and prints a line for each.
+`--host` adds the tests that build and freeze ROMs of their own; `--help` tells the rest.
+
+Bytes with the release of each year; every board passed all its tests with every one of them (2026-12-26):
+
+| "used" with GCC | `ref_m0` | `ref_m0_h` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_t` | `ref_m3` | `ref_m4f` | `ref_m7f` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10.3.1 | 4,156 | 4,176 | 4,172 | 4,092 | 2,780 | 2,704 | 4,280 | 3,904 | 3,924 | 3,908 |
+| 11.3.1 | 4,188 | 4,200 | 4,204 | 4,124 | 2,816 | 2,740 | 4,312 | 3,916 | 3,932 | 3,920 |
+| 12.3.1 | 4,284 | 4,304 | 4,300 | 4,228 | 2,900 | 2,828 | 4,400 | 4,000 | 4,024 | 4,012 |
+| 13.3.1 | 4,136 | 4,168 | 4,152 | 4,092 | 2,780 | 2,704 | 4,252 | 3,900 | 3,924 | 3,904 |
+| 14.3.1 | 4,148 | 4,188 | 4,164 | 4,104 | 2,788 | 2,716 | 4,268 | 3,888 | 3,904 | 3,892 |
+| 15.3.1 | 4,152 | 4,180 | 4,168 | 4,096 | 2,780 | 2,708 | 4,268 | 3,864 | 3,872 | 3,868 |
+
+- **The budgets, the 8,192 bytes and the size of the ROM hold for every version.** No measured number is a limit of a build or a test;
+  the table of the next section shows what 13.3.1 makes.
+- The bytes differ from version to version. What the ROM does to its devices does not: `tests/emu/bus_golden.txt` has one hash for all.
+- The waits are counted turns of a loop, so a compiler that made a faster loop would shorten them. `sim.time` measures them with every
+  version on a Cortex-M0. The fastest loop on a Cortex-M3, counted by hand in the listings of all six, takes 7 clocks or more; `kw,poll-cycles` says 5.
+- GCC before 13 does not hand `-ffile-prefix-map` to the assembler. The build also gives the older option, or `rom.elf` would contain
+  the path of the build directory and `freeze.py` would refuse it.
+- **A mask is made with one version**, whose archive is kept (`freeze.py make --toolchain-archive`).
 
 ## How it is built up
 
@@ -140,8 +171,8 @@ the sources that does this.
 | `soc/<soc>/`, `boards/<board>/` | numbers (`soc.dtsi`, `board.dts`) and hooks of each chip and board; a derived one holds only what differs from its base |
 | `dts/` | `bindings/`: which driver serves a device and which properties it has; `common/`: what CPUs of one kind share |
 | `cmake/` | `kw_chain.cmake`: from a board to its SoC, include path and sources; `kw_dts.cmake`: runs the devicetree generator; `toolchain/` |
-| `scripts/` | `kwdtgen.py`, the devicetree generator; checks (`check_*.py`, `budget.txt`); `romfix.py` finishes `rom.bin`; `freeze.py` makes the ROM for a mask; `send_image.py` is the other end of the recovery stream; `kwemu/`, the Cortex-M0 emulator |
-| `tests/` | `subsys`, `drivers` (C on this computer, with `harness` and `models`), `emu` (machine code on the emulator), `devicetree`, `tools` (tests of the scripts) |
+| `scripts/` | `kwdtgen.py`, the devicetree generator; checks (`check_*.py`, `budget.txt`); `romfix.py` finishes `rom.bin`; `freeze.py` makes the ROM for a mask; `send_image.py` is the other end of the recovery stream; `toolchains.py` builds and tests with several compilers; `kwemu/`, the Cortex-M0 emulator |
+| `tests/` | `subsys`, `drivers` (C on this computer, with `harness` and `models`), `emu` (machine code on the emulator), `qemu` (the C tests for the other CPUs, on QEMU), `devicetree`, `tools` (tests of the scripts) |
 | `doc/` | below |
 | `release/<soc>-v<ROM version>/` | does not exist yet: `freeze.py make` creates one for every frozen ROM: `rom.bin`, `rom.elf`, `rom.map`, `rom.lst`, `gen/`, `MANIFEST.txt`. Never changed afterwards |
 

@@ -10,7 +10,7 @@ void host_reset(void) __attribute__((noreturn));        /* tests/harness/bus.c: 
 #else
 static inline void kw_arch_reset(void)
 {
-    __asm volatile ("dsb");             /* first the failure signal of the board must have reached its device */
+    __asm volatile ("dsb" : : : "memory");      /* first the failure signal of the board must have reached its device */
     wr32(0xE000ED0Cu, 0x05FA0004u);     /* AIRCR = VECTKEY | SYSRESETREQ */
 }
 #endif

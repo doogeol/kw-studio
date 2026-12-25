@@ -137,6 +137,13 @@ class Pack(Tool):
         h = bl1img.parse(self.pack(elf, cpu='0x10')[1])
         self.assertEqual((h['cpu'], h['entry']), (0x10, BASE + 4))
 
+    def test_elf_memory_without_content_lies_anywhere(self):
+        """GNU ld up to 2.38 gives .bss, which has no bytes, an offset behind the end of the file."""
+        elf = bytearray(make_elf([('.text', BASE, E2_PAYLOAD, 7), ('.bss', 0x20000000, 64, 3)],
+                                 [('bl1_vectors', BASE, 0), ('bl1_reset', BASE, 0)]))
+        elf[52 + 32 + 4:52 + 32 + 8] = (len(elf) + 0x1000).to_bytes(4, 'little')       # p_offset of the second segment
+        self.assertEqual(bl1img.elf_payload(bl1img.Elf(bytes(elf)))[1], E2_PAYLOAD)
+
     def test_every_field(self):
         sig = bytes.fromhex('0180 0400 DEADBEEF')
         img = self.pack(E2_PAYLOAD, '--id', '0x4B02:0x0002', '--min-rom', '2', '--rollback', '5', '--stamp', '9',

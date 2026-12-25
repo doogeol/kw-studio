@@ -9,7 +9,9 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifndef __arm__
 #include <sys/resource.h>
+#endif
 
 #define CPU_SECONDS 60                  /* against an endless loop without any register access; CPU time, not the clock */
 #define MAX_SHOWN 20                    /* cases that say why they failed */
@@ -75,12 +77,13 @@ void t_fail(const char *fmt, ...)
 
 int main(int argc, char **argv)
 {
-    struct rlimit cpu = { CPU_SECONDS, CPU_SECONDS };
     uint32_t bad = 0, least;
     size_t t;
     int a;
 
-    setrlimit(RLIMIT_CPU, &cpu);
+#ifndef __arm__                          /* tests/qemu: ctest ends a program that hangs */
+    setrlimit(RLIMIT_CPU, &(struct rlimit){ CPU_SECONDS, CPU_SECONDS });
+#endif
     setvbuf(stdout, 0, _IOLBF, 0);
     for (a = 1; a < argc; a++) {
         for (t = 0; t < COUNT(tests) && strcmp(tests[t].name, argv[a]); t++)

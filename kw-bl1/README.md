@@ -18,7 +18,8 @@ folder, and the folder builds when it is copied alone; `scripts/check_alone.py` 
 ## Build and test
 
 Needed: CMake 3.21 or later, make or Ninja, Python 3.8 or later (standard library only), a C compiler for the tests of the build
-machine and `arm-none-eabi-gcc` (tested with 13.3.1) for a target. Nothing is downloaded or installed.
+machine and `arm-none-eabi-gcc` 10.3 or later (see [Compilers](#compilers)) for a target. `qemu-system-arm` is wanted for the tests
+of the Cortex-M3, M4 and M7; without it ctest reports them as skipped. Nothing is downloaded or installed.
 
 BL1 for the reference board, and its machine code on the emulator:
 
@@ -55,7 +56,7 @@ all of them:
 | `ref_m0_n`, `ref_m0_s_n` | derived board with SPI NOR only; the same with the derived chip |
 | `ref_m0_rec`, `ref_m0_s_rec` | derived board: a BL1 that can receive a firmware on its own UART; the same with the derived chip |
 | `ref_m0_user`, `ref_m0_v` | test board: slots in the user area of the eMMC; the same with a test chip: vector base register, PLL |
-| `ref_m3`, `ref_m4f`, `ref_m7f` | test chips with the other Cortex-M CPUs: built and checked, not emulated |
+| `ref_m3`, `ref_m4f`, `ref_m7f` | test chips with the other Cortex-M CPUs: built and checked; the C files run on QEMU, the finished image does not |
 | `ref_rv32` | test chip with RV32IMC: a draft that was never assembled; reports "not built" without a compiler |
 | `host` | the tests on the build machine |
 
@@ -75,6 +76,37 @@ rules of the sources (`scripts/check_names.py`). What is in it:
 python3 scripts/bl1img.py info build/ref_m0-make/bl1.img
 python3 scripts/bl1img.py verify build/ref_m0-make/bl1.img --chip 0x4B01 --board 0x0001 --rom 1
 ```
+
+## Compilers
+
+`arm-none-eabi-gcc` from 10.3 (2021) to 15.3 is supported. The configuration stops with a message for an older one. The compiler is
+the `arm-none-eabi-gcc` that comes first in `PATH` when a build directory is configured; another one needs a new directory.
+
+```
+python3 scripts/toolchains.py --work <dir> <toolchain> <toolchain> ...
+```
+
+builds and tests every board with each of these toolchains, directories with `bin/arm-none-eabi-gcc`, and prints a line for each.
+`--host` adds the test that builds changed copies of the project; `--help` tells the rest.
+
+Bytes with the release of each year; every board passed all its tests with every one of them (2026-12-26):
+
+| image with GCC | `ref_m0` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_rec` | `ref_m0_s_rec` | `ref_m0_user` | `ref_m0_v` | `ref_m3` | `ref_m4f` | `ref_m7f` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10.3.1 | 4,436 | 4,416 | 2,596 | 2,596 | 4,844 | 4,824 | 4,148 | 4,252 | 4,364 | 4,356 | 4,368 |
+| 11.3.1 | 4,496 | 4,476 | 2,656 | 2,656 | 4,908 | 4,888 | 4,208 | 4,312 | 4,376 | 4,368 | 4,380 |
+| 12.3.1 | 4,532 | 4,516 | 2,696 | 2,696 | 4,960 | 4,944 | 4,260 | 4,364 | 4,464 | 4,464 | 4,476 |
+| 13.3.1 | 4,452 | 4,448 | 2,648 | 2,648 | 4,860 | 4,856 | 4,180 | 4,284 | 4,372 | 4,372 | 4,380 |
+| 14.3.1 | 4,444 | 4,444 | 2,628 | 2,628 | 4,852 | 4,852 | 4,172 | 4,276 | 4,368 | 4,372 | 4,376 |
+| 15.3.1 | 4,448 | 4,432 | 2,632 | 2,632 | 4,856 | 4,840 | 4,176 | 4,280 | 4,360 | 4,348 | 4,372 |
+
+- **The budgets and the gate of 8,192 bytes hold for every version.** No measured size is a limit of a build or a test; the table under
+  "Sizes" shows what 13.3.1 makes.
+- The bytes differ from version to version, what BL1 does to its devices does not: `tests/emu/bus_golden.txt` has one hash for all.
+- The waits are counted turns of a loop. `sim.waits` measures them with every version on a Cortex-M0. The fastest loop on a Cortex-M3,
+  counted by hand in the listings of all six, takes 7 cycles or more; `kw,poll-cycles` says 6.
+- The linker script names the segments of `bl1.elf` itself: GNU ld up to 2.38 (GCC 10 and 11) put the headers of the file into the first one,
+  below the loader area. The option against the warning about writable and executable segments is given to the linkers that know it.
 
 ## Where to look
 

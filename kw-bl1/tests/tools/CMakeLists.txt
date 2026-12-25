@@ -36,6 +36,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
   add_test(NAME tools.build COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_build.py ${CMAKE_BINARY_DIR}
     $<TARGET_OBJECTS:clkc_kwref_arm> $<TARGET_OBJECTS:clkc_kwref_arm_r1>)
   set_tests_properties(tools.build PROPERTIES TIMEOUT 900)
+  if(KW_ARCH STREQUAL "arm")
+    add_test(NAME tools.compiler_version COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_compiler_version.py
+      --cc ${CMAKE_C_COMPILER} --cmake ${CMAKE_COMMAND} --generator ${CMAKE_GENERATOR} --board ${KW_BOARD})
+    set_tests_properties(tools.compiler_version PROPERTIES TIMEOUT 900)
+  endif()
   if(KW_CPU STREQUAL "cortex-m0")               # the other CPUs have no emulator tests, so not the whole list
     add_test(NAME tools.inventory COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test_inventory.py ${CMAKE_CTEST_COMMAND}
       ${CMAKE_BINARY_DIR} target)

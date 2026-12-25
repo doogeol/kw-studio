@@ -523,12 +523,14 @@ The ROM refuses a firmware with `min_bl1` of 1 or more on its stream. For such a
 | `sim.start` | the machine code from the entry to the first instructions of a firmware, trial, bus fault, stack, return to the ROM, a BL1 that came by stream, stream, a block of a later contract |
 | `sim.waits` | the duration in CPU cycles of every bounded wait the build contains |
 | `sim.kwemu` | the emulator itself |
+| `qemu.*` | only for a Cortex-M3, M4 and M7: the tests of `host.*` but T1, compiled for that CPU with the flags of BL1, on QEMU |
 | `devicetree.derived` | the facts of every board against their record; what a derived chip or board changes |
 | `tools.*` | packing script, devicetree generator, build checks, products of the build, layout, paths that leave the folder; `tools.inventory`: no test case got lost; `tools.alone`: a copy of the folder; `tools.variants`: copies with changed facts, options and files, a chip with an SPI controller of its own, two with a watchdog, which every wait has to serve, wrong options, the examples of the documents |
 
 The emulator runs the boards with a Cortex-M0. Two of them exist for code the others do not have: `ref_m0_rec` has the stream
 and the UART; `ref_m0_v` has the entry and the jump of a CPU with a vector base register (the same instructions as on a
-Cortex-M3, M4 or M7), a PLL, and the slots in the user area of the eMMC. The builds for the M3, M4 and M7 are checked, not run.
+Cortex-M3, M4 or M7), a PLL, and the slots in the user area of the eMMC. For the M3, M4 and M7 the C files run on QEMU (`tests/qemu`), with the harness in
+the place of the registers; the finished image is checked, not run.
 
 `sim.start` and `sim.waits` print what they measured, one line for each of S1 to S12; S8 only where the build has a stream:
 

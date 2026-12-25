@@ -62,6 +62,16 @@ also with the ending `-make`, for make instead of Ninja; the images are in `buil
 - The BL1 of `ref_m0_n` and `ref_m0_s_n` can also be `--bl1` with `--medium nor`. Both start a firmware on trial twice:
   `--bl1-trials 2`.
 
+### Several compilers
+
+```
+python3 toolchains.py --rom-builds <dir of ROM builds> --bl1-builds <dir of BL1 builds> [--across] <toolchain> ...
+```
+
+runs the list for the binaries of several releases of `arm-none-eabi-gcc`, 10.3 to 15.3, and makes the stand-in with each. The two
+directories are what the program `scripts/toolchains.py` of the ROM and of the BL1 project leaves with `--work`. `--across` also
+combines the oldest ROM with the newest BL1 and firmware and the reverse. A start of the program with `--help` says the rest.
+
 ## Files
 
 | File | Content |
@@ -74,6 +84,7 @@ also with the ending `-make`, for make instead of Ninja; the images are in `buil
 | `scenarios.py`, `run.py` | the scenarios; command line and report |
 | `chips/*.json` | the virtual chips: one more copy of the numbers |
 | `standin/` | the stand-in firmware and the program that makes it |
+| `toolchains.py` | `run.py` for the binaries of several compilers |
 | `selftest.py` | `contract.py` against every byte vector of the contract; simulator and models against small stubs |
 | `wrong_copies.py` | copies of the binaries (21 for `kwref_arm`) with one mistake each; every one has to be found |
 

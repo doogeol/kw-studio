@@ -2,7 +2,9 @@
  * one line each with the number of cases. "--cases FILE" before the names also writes the name of every case into FILE. */
 #include <stdarg.h>
 #include <stdio.h>
+#ifndef __arm__
 #include <sys/resource.h>
+#endif
 #include "host.h"
 
 struct t_opt t_opt;
@@ -104,11 +106,12 @@ int use_trials(uint32_t n)
 
 int main(int argc, char **argv)
 {
-    struct rlimit cpu = { 60, 60 };   /* a BL1 that hangs without touching a register ends here */
     uint32_t i, bad = 0;
     int a, wanted;
 
-    setrlimit(RLIMIT_CPU, &cpu);
+#ifndef __arm__                         /* tests/qemu: ctest ends a program that hangs */
+    setrlimit(RLIMIT_CPU, &(struct rlimit){ 60, 60 });    /* a BL1 that hangs without touching a register ends here */
+#endif
     if (argc > 2 && !strcmp(argv[1], "--cases")) {
         record = fopen(argv[2], "w");
         if (!record) {

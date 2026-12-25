@@ -19,6 +19,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Generic" AND NOT KW_CROSS_GCC)
 endif()
 
 enable_language(C)
+# Compilers from 2021 on; README.md says which ones are tested, scripts/toolchains.py runs them all. For the CPUs that are built:
+# the RISC-V files are a draft without a tested compiler.
+set(KW_OLDEST_GCC 10.3)
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm" AND CMAKE_SYSTEM_NAME STREQUAL "Generic" AND
+   CMAKE_C_COMPILER_VERSION VERSION_LESS KW_OLDEST_GCC)
+  message(FATAL_ERROR "kw-bl1 needs arm-none-eabi-gcc ${KW_OLDEST_GCC} or later, this one is ${CMAKE_C_COMPILER_VERSION}: "
+    "${CMAKE_C_COMPILER}. Put the bin directory of a newer toolchain first in PATH and use a new build directory.")
+endif()
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 set(KW_PYTHON ${Python3_EXECUTABLE} -B)         # -B: no __pycache__ in the source tree
 include(cmake/kw_chain.cmake)
@@ -101,9 +109,15 @@ add_custom_command(OUTPUT bl1.ld
 add_custom_target(bl1_ld DEPENDS bl1.ld)
 add_dependencies(bl1 bl1_ld)
 set_target_properties(bl1 PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/bl1.ld)
-# The loader area holds code and data that is written, so its segment is writable and executable on purpose.
+# The loader area holds code and data that is written, so its segment is writable and executable on purpose. GNU ld warns about
+# that since 2.39 and knows the option against it since then; an older one stops at the option.
+execute_process(COMMAND ${CMAKE_C_COMPILER} -nostdlib -Wl,--help OUTPUT_VARIABLE ld_help ERROR_QUIET)
+set(KW_LD_RWX "")
+if(ld_help MATCHES "--no-warn-rwx-segments")
+  set(KW_LD_RWX -Wl,--no-warn-rwx-segments)
+endif()
 target_link_options(bl1 PRIVATE ${KW_CPU_FLAGS} -nostdlib -T ${CMAKE_CURRENT_BINARY_DIR}/bl1.ld -Wl,--gc-sections
-  -Wl,--build-id=none -Wl,--no-warn-rwx-segments -Wl,--fatal-warnings -Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/bl1.map)
+  -Wl,--build-id=none ${KW_LD_RWX} -Wl,--fatal-warnings -Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/bl1.map)
 if(KW_ARCH STREQUAL "riscv")
   target_link_options(bl1 PRIVATE -Wl,-melf32lriscv -Wl,--no-relax)
 endif()
@@ -139,3 +153,4 @@ add_custom_target(image ALL DEPENDS bl1.img)
 
 add_subdirectory(tests/tools)
 add_subdirectory(tests/emu)
+add_subdirectory(tests/qemu)
