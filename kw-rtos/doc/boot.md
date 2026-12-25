@@ -156,6 +156,23 @@ kw> update status
 
 지금 펌웨어가 제대로 돌면 먼저 확정하고, `force` 없이 설치한다.
 
+## kw update
+
+펌웨어에 `KW_CFG_XFER=1`과 `KW_CFG_DIAG_SHELL=1`이 있으면 설치부터 확정까지 한 명령으로 한다.
+
+```sh
+PORT=/dev/cu.usbserial-10
+python3 scripts/kw update --port $PORT build/ref_m3-make/images/smp_demo/smp_demo.img                          # 설치만
+python3 scripts/kw update --port $PORT build/ref_m3-make/images/smp_demo/smp_demo.img --trial 60 --confirm     # 시험하고 확정
+```
+
+1. 장치에 칩, 보드, ROM과 BL1의 버전을 묻고, 그 로더가 시작하지 않을 파일이면 보내지 않는다. 지금 도는 이미지가 어느 보드용으로 빌드됐는지는 따지지 않는다. 장치가 답하지 않는 것은 검사하지 않고, 판단은 장치의 업데이터가 한다.
+2. 파일을 [검사하는 블록](BUILD.md#장치로-파일-보내기)으로 보낸다. `--downgrade`와 `--force`는 `update put`의 `down`과 `force`다([위험](#force를-쓰기-전에)).
+3. `--trial 초`면 새 이미지를 워치독과 함께 한 번 시작하고, 그 초에 30초를 더한 만큼 무엇이 도는지 묻는다. 펌웨어는 빌드 ID로, BL1은 버전과 슬롯으로 알아본다.
+4. 새 이미지가 돌고 `--confirm`이 있으면 확정한다. 없으면 애플리케이션이 스스로 확정해야 한다. BL1은 `--mirror`로 다른 슬롯에도 복사한다.
+
+옛 이미지가 돌아왔으면 장치의 상태와 슬롯이 거절된 까닭을 보여 주고 종료 상태가 1이다. 답이 없으면 `outcome unknown`이고 아무것도 더 보내지 않는다. `KW_CFG_XFER`가 없는 펌웨어에는 `--raw`를 준다. 그러면 아래의 `kwimg.py send`처럼 블록 검사 없이 보낸다.
+
 ## 콘솔로 올리기
 
 PC에서 다음과 같이 한다. 그동안 다른 터미널 프로그램이 그 포트를 읽고 있으면 안 된다.

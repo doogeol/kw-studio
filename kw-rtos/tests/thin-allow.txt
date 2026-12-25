@@ -59,6 +59,7 @@ xwdt_time_left          # operation of the driver: names the register for the fu
 
 # Class serial.
 kw_serial_rx_avail      # the ring is in the data of a driver, which a consumer does not see
+kw_serial_set_rx_callback   # the change itself is shared with the unload, which also reaches ports that are not ready
 xuart_remove            # as in class i2c
 
 # Class spi and its controllers.

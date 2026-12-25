@@ -240,6 +240,8 @@ COMMANDS = (
             rest='!COMMAND', runs='nothing', bad='the device refused it', handler='xfer:send'),
     Command('update', 'install an image in a slot of the device and see that it runs',
             (*LINK, Arg('image', 'image file (.img)'), Arg('--type', 'default: what its header says', 'TYPE', choices=('fw', 'bl1')),
+             Arg('--downgrade', 'accept a version that is not higher than the one in use'),
+             Arg('--force', 'although the firmware that runs is not confirmed: read doc/boot.md first'),
              Arg('--trial', 'watchdog of the trial start', 'SECONDS', kind=positive), Arg('--confirm', 'confirm the running trial'),
              Arg('--mirror', 'afterwards the same loader in the other slot'), Arg('--raw', 'without checked blocks')), one_of=(LINKS,),
             runs='nothing', bad='refused, or the old image came back', handler='xfer:update'),

@@ -1,7 +1,8 @@
 # What the options of component diag may cost: bytes of the load image and of data RAM that an image grows by when `on` is added
 # to `base`, with the calls of zero_cost.c in it. Checked by tests/tools/test_zero_cost.py with 3 % on top. The numbers are the
 # estimates of the design; whoever finishes a part replaces them by what it measures.
-# Measured: info, counters, shell (380 of its bytes are component mline, which the log uses, too), shell_cnt, memory.
+# Measured: info, counters, shell (380 of its bytes are component mline, which the log uses, too), shell_cnt, memory, xfer (640 of its
+# bytes are kw_xfer.c; the rest is mline, the CRC and what the shell offers for it, which the other parts share).
 # part      base          on                                        load_m3 load_m0 ram
 info        -             KW_CFG_IMAGE_INFO=1                            64      64    0
 counters    -             KW_CFG_COUNTERS=1                              24      24    8
@@ -10,6 +11,6 @@ crash       info          KW_CFG_CRASH_RECORD=1                        1000    1
 recovery    crash         KW_CFG_RECOVERY=1                             450     450   32
 supervise   -             KW_CFG_SUPERVISE=1                            460     460   80
 shell       info_shell    KW_CFG_DIAG_SHELL=1                          1560    1588   48
-xfer        plain_shell   KW_CFG_XFER=1                                 600     600   24
+xfer        plain_shell   KW_CFG_XFER=1                                1156    1200   16
 shell_cnt   shell         KW_CFG_COUNTERS=1                             124     144    8
 memory      shell         KW_CFG_MEM_STATS=1                            248     240    8

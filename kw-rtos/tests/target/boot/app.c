@@ -3,6 +3,7 @@
 #include "../kernel/test_image.h"
 #include <kw/boot.h>
 #include <kw/device.h>
+#include <kw/diag.h>
 #include <kw/kw_shell.h>
 #include <kw/update.h>
 
@@ -36,10 +37,11 @@ static void put(void *ctx, char c)
 
 static void start(void *arg)
 {
-    static const kw_shell_io_t io = { in, put, NULL };
+    static const kw_shell_io_t io = { .getc = in, .putc = put };
     int r;
 
     (void)arg;
+    (void)kw_diag_init();                       /* nothing but in the image upd_diag */
     if (kw_dev_init(1) != 0 || kw_update_shell_init(NULL) != KW_OK)
         finish(0xE001);
     r = kw_update_init();

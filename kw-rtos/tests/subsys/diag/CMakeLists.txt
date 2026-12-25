@@ -22,3 +22,8 @@ foreach(kw_variant c01 c02 c04 c02_swlock)
   list(FILTER kw_files EXCLUDE REGEX "/(kw_sup|kw_crash|kw_boot)[.]c$")
   set_property(TARGET host_status_${kw_variant}.normal PROPERTY SOURCES ${kw_files})
 endforeach()
+# The checked transfer. The same program is the device of tests/tools/test_xfer_host.py: real code at the other end of a pipe.
+kw_add_host_test(xfer SOURCES test_xfer.c COMPONENTS kernel work arch arch_kernel arch_common soc crc fmt err mline shell diag
+  WITHOUT KW_CFG_MODULES KW_CFG_FS CONFIG KW_CFG_SHELL=1 KW_CFG_XFER=1 KW_CFG_MODULES=0 KW_CFG_FS=0)
+add_test(NAME xfer.link COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/tools/test_xfer_host.py --program $<TARGET_FILE:t_xfer_c01>)
+set_tests_properties(xfer.link PROPERTIES LABELS area-xfer RESOURCE_LOCK kw_host TIMEOUT 2400)

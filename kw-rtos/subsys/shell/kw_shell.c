@@ -631,6 +631,14 @@ static void raw_abort(kw_shell_t *sh)
     raw_prompt(sh);
 }
 
+#if KW_CFG_XFER
+void kw_shell_receive_abort(kw_shell_t *sh)
+{
+    if (sh->raw_left)
+        raw_abort(sh);
+}
+#endif
+
 void kw_shell_feed(kw_shell_t *sh, char c)
 {
     if (sh->raw_left) {

@@ -37,6 +37,7 @@ class DeviceModel(Link):
         self.clock, self.out, self.input = 0.0, bytearray(), collections.deque()
         self.samples = 0
         self.requests, self.received, self.expected, self.closed = 0, bytearray(), None, False
+        self.sink = None                    # generator function sink(device), called after each block; its result ends up in $KX
         self.commands = {'version': version, 'status': status, 'echo': echo, 'xfer': xfer, 'take': take}
         self.thread = self.shell()
         self.deadline = self.clock + next(self.thread)
@@ -95,6 +96,9 @@ class DeviceModel(Link):
                     self.put(f'error {result}\n')
                 self.put(PROMPT)
                 text.clear()
+            elif c == 3:
+                text.clear()
+                self.put(b'^C\n' + PROMPT)
             elif c is not None and 0x20 <= c < 0x7F:
                 text.append(c)
                 self.put(bytes((c,)))
@@ -143,6 +147,7 @@ def echo(device, args):
 
 def take(device, args):
     """take N: a command that receives a file of N bytes, like insmod. It leaves the receiving to whoever called it."""
+    device.sink = None
     device.expected = int(args[0]) if args and args[0].isdigit() else None
     if device.expected is None:
         return EINVAL
@@ -160,10 +165,15 @@ def get_block(device, offset, size):
         data = yield from read_frame(offset, size)
         if data is not None:
             return data
-        for _ in range(4096):                           # until the line is quiet
-            if (yield 0.05) is None:
-                break
+        yield from drain()
     return None
+
+
+def drain():
+    """Until the line is quiet."""
+    for _ in range(4096):
+        if (yield 0.05) is None:
+            break
 
 
 def read_frame(offset, size):
@@ -189,16 +199,22 @@ def read_frame(offset, size):
 def xfer(device, args):
     """xfer COMMAND: runs it and gets the bytes it waits for in checked blocks."""
     device.expected, offset, block = None, 0, device.block
-    result = yield from device.execute(args)
+    result, first = (yield from device.execute(args)), 0
     while result == 0 and device.expected is not None and offset < device.expected:
         data = yield from get_block(device, offset, min(device.expected - offset, block))
         if data is not None:
             device.received += data
             offset += len(data)
+            if device.sink:
+                error = yield from device.sink(device)
+                first = first or error
         elif block > 16:
             block >>= 1
         else:
             result = ETIMEOUT
+    result = result or first
+    if offset:
+        yield from drain()
     device.line('X', offset, 0, result)
     return result
 

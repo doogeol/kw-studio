@@ -116,12 +116,13 @@ def range_error(h, code_ram, loader_size):
 Verdict = collections.namedtuple('Verdict', 'code reason crc_fits extra unchecked')
 
 
-def verify(data, chip, board=0, bl1=None, rom=None, accept=None, code_ram=None, loader_size=0, floor=None):
+def verify(data, chip, board=0, bl1=None, rom=None, accept=None, code_ram=None, loader_size=0, floor=None, image_type=FIRMWARE):
     """The checks of a loader on an image file, in its order. Returns a Verdict.
 
     chip, board: identity of the device, board 0: unknown. bl1: version of the BL1 that loads the image, None: the ROM
     does it. rom: version of the ROM. accept: numbers of the CPU kinds that the chip executes. code_ram: (base, size);
-    loader_size: bytes at its end that belong to a BL1. floor: lowest anti-rollback level."""
+    loader_size: bytes at its end that belong to a BL1. floor: lowest anti-rollback level.
+    image_type: a number of TYPES, what the slot is for."""
     if len(data) < PAYLOAD_AT:
         return Verdict(0x10, f'the file has {len(data)} bytes, the payload of an image begins at {PAYLOAD_AT}', None, 0, [])
     h, unchecked = Header(data), []
@@ -133,7 +134,7 @@ def verify(data, chip, board=0, bl1=None, rom=None, accept=None, code_ram=None, 
         yield 0x11, h.magic != MAGIC, f'{h.magic:#010x} is not {MAGIC:#010x}'
         yield 0x12, h.hdr_version != HEADER_VERSION, f'{h.hdr_version} is not {HEADER_VERSION}'
         yield 0x13, h.hdr_crc != h.computed_crc, f'computed {h.computed_crc:08X}, stored {h.hdr_crc:08X}'
-        yield 0x14, h.type != FIRMWARE, f'{h.type} ({TYPES.get(h.type, "unknown")}) is not a firmware'
+        yield 0x14, h.type != image_type, f'{h.type} ({TYPES.get(h.type, "unknown")}) is not a {TYPES[image_type]}'
         yield 0x15, h.flags_req != 0, f'unknown bits {h.flags_req:#06x}'
         if accept is None:
             unchecked.append(f'CPU kind {h.cpu:#04x} ({kind_name(h.cpu)}): needs --accept')

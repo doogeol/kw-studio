@@ -365,6 +365,19 @@ python3 scripts/kw status --emu emu_m0:diag_shell --json    # 프로그램용
 
 드라이버나 응용이 사건을 셀 때는 `KW_CFG_COUNTERS=1`과 `KW_COUNTER(이름)`, `KW_COUNT(이름)`을 쓴다(`include/kw/counters.h`). 하나에 RAM 4바이트이고 등록할 필요가 없다. `KW_CFG_MEM_STATS=1`이면 시스템 힙과 모듈 메모리가 가장 적게 남았던 크기도 나온다. 다른 힙과 큐는 `kw_diag_watch_heap()`, `kw_diag_watch_queue()`로 알려 준다(`include/kw/diag.h`).
 
+## 장치로 파일 보내기
+
+`insmod`나 `put`처럼 파일을 받는 쉘 명령에 파일을 보낸다. `--` 뒤가 장치에서 돌 명령이다. 펌웨어에 `KW_CFG_XFER=1`이 있어야 한다.
+
+```sh
+python3 scripts/kw build emu_m3 -t diag_shell
+python3 scripts/kw send --emu emu_m3:diag_shell include/kw/kw_err.h -- take $(wc -c < include/kw/kw_err.h)
+```
+
+장치가 블록을 하나씩 달라고 하고, 길이와 위치와 CRC가 맞을 때만 명령에 넘긴다. 바이트가 없어지거나 바뀌거나 두 번 오면 그 블록만 다시 받는다. 플래시를 지우느라 오래 말이 없어도 된다. 명령이 파일을 다 받고 성공했으면 종료 상태가 0이다. 거절했거나 크기가 다르거나 답이 끊겼으면 까닭을 보여 주고 1이다. 블록의 첫 크기는 `KW_CFG_XFER_BLOCK`이고, 쉘의 스택을 그만큼 더 쓴다. 잡음이 많으면 16바이트까지 줄인다. 규약은 `include/kw/xfer.h`와 `subsys/diag/kw_xfer.c`에 있다.
+
+펌웨어를 설치할 때는 `kw update`를 쓴다: [부팅과 업데이트](boot.md#kw-update).
+
 ## 크기 보고서와 한도
 
 | 열 | 뜻 |

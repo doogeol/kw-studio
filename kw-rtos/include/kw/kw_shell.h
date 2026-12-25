@@ -91,6 +91,9 @@ static inline uint32_t kw_shell_receive_pending(const kw_shell_t *sh) { return s
 /* How the last transfer went: the first error that write() returned, else what end() returned; KW_OK before the first byte.
  * The shell itself prints the result of end() and does not look at that of write(). The thread of the shell. */
 static inline int kw_shell_receive_result(const kw_shell_t *sh) { return sh->raw_result; }
+/* Ends the running transfer at once, as 3 seconds of silence do: end(ctx, 0) is called. For a handler that feeds a transfer and
+ * gives up: bytes that come later would else be data. Nothing happens if none is running. The thread of the shell. */
+void kw_shell_receive_abort(kw_shell_t *sh);
 #endif
 
 #if KW_CFG_UPDATE_SHELL

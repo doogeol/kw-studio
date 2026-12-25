@@ -128,6 +128,8 @@ def measure(stub, firmware, module):
     # The tables of the firmware and of the module are complete when the first path is called.
     for _ in range(20_000_000 // SLICE):
         why = m.run(SLICE, until=symbol('path_call'))
+        if why == 'max_steps' and m.cores[0].pc == symbol('path_call') & ~1:    # with its last step; the next run would go past it
+            why = 'until'
         if why != 'max_steps':
             break
         hw.sim.tick()

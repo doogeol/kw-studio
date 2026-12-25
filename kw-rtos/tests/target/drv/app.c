@@ -254,8 +254,10 @@ static void main_thread(void *arg)
     used_before = USED(main_t, main_stack);
     stage = FLASH;
     (void)kw_sem_give(&go);
-    for (i = 0; i < 2u; i++)
-        flash(nor[i], 1u + i);
+    /* Each chip once. The two writes of the other thread wait for an erase each if they come behind it: then it has just begun
+     * to read, and there are more rounds. One call only: a second one would change the stack that is measured here. */
+    for (i = 0; i < 2u || (i < 6u && passes < 2u); i++)
+        flash(nor[i & 1u], 1u + (i & 1u));
     used_flash = USED(main_t, main_stack);
     flash_ended = 1;
     MUST(kw_sem_take(&done, KW_FOREVER) == KW_OK && passes > 1u);

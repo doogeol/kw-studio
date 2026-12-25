@@ -14,3 +14,7 @@ add_test(NAME emu.status
   COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/test_status.py $<TARGET_FILE:diag_shell.elf>
           ${CMAKE_BINARY_DIR}/images/diag_shell/gen/devicetree_generated.json)
 set_tests_properties(emu.status PROPERTIES LABELS emu TIMEOUT 600)
+add_test(NAME emu.send
+  COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/test_send.py $<TARGET_FILE:diag_shell.elf>
+          ${CMAKE_BINARY_DIR}/images/diag_shell/gen/devicetree_generated.json)
+set_tests_properties(emu.send PROPERTIES LABELS emu TIMEOUT 1200)

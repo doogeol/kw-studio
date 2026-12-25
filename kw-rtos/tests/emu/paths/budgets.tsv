@@ -27,7 +27,7 @@ emu_m3_s	kw_flash_read 256 B, quad	3241	35	3498	2	2	4	first measurement
 emu_m3_s	kw_part_read 16 B	1570	35	3929	2	2	4	first measurement
 emu_m3_s	kw_wdt_feed	44	22	60	1	1	1	first measurement
 emu_m3_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m3_s	kw_dma_start 64 B	656	240	954	3	2	1	the handler looks under the lock whether the clock is on and whether a stop has done its work
+emu_m3_s	kw_dma_start 64 B	656	253	954	3	2	1	the handler looks under the lock whether the clock is on and whether a stop has done its work; masked: 236 or 248, by the moment at which the interrupt comes, of which the larger counts
 emu_m3_s	kw_spin_lock+unlock, module	34	16	54	2	1	0	first measurement
 emu_m3_s	kw_sem_give, module	43	21	82	1	1	0	first measurement
 emu_m3_s	kw_mutex_lock+unlock, module	122	35	265	2	2	0	first measurement

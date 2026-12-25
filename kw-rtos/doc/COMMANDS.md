@@ -52,8 +52,8 @@ Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool 
 | [`port doc`](#kw-port-doc) | the porting contract as a document |
 | [`version`](#kw-version) | the version of kw-rtos, or the identity of images |
 | [`release`](#kw-release) | build, test and pack the images of a release, twice, and compare the results |
-| [`send`](#kw-send) | run a shell command of the device that takes a file (not built yet) |
-| [`update`](#kw-update) | install an image in a slot of the device and see that it runs (not built yet) |
+| [`send`](#kw-send) | run a shell command of the device that takes a file |
+| [`update`](#kw-update) | install an image in a slot of the device and see that it runs |
 | [`log`](#kw-log) | the log of a device as text (not built yet) |
 | [`status`](#kw-status) | threads, cores, devices and counters of a device |
 | [`crash`](#kw-crash) | decode the crash record of a device (not built yet) |
@@ -616,8 +616,6 @@ kw send (--port DEVICE | --cmd COMMAND | --emu BOARD) [--baud N] FILE -- COMMAND
 
 Run a shell command of the device that takes a file.
 
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
-
 | Argument | Meaning |
 |---|---|
 | `--port DEVICE` | serial device |
@@ -633,12 +631,10 @@ Run a shell command of the device that takes a file.
 ## kw update
 
 ```
-kw update (--port DEVICE | --cmd COMMAND | --emu BOARD) [--baud N] IMAGE [--type TYPE] [--trial SECONDS] [--confirm] [--mirror] [--raw]
+kw update (--port DEVICE | --cmd COMMAND | --emu BOARD) [--baud N] IMAGE [--type TYPE] [--downgrade] [--force] [--trial SECONDS] [--confirm] [--mirror] [--raw]
 ```
 
 Install an image in a slot of the device and see that it runs.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -648,6 +644,8 @@ Install an image in a slot of the device and see that it runs.
 | `--baud N` | its speed; default 115200 |
 | `IMAGE` | image file (.img) |
 | `--type TYPE` | default: what its header says |
+| `--downgrade` | accept a version that is not higher than the one in use |
+| `--force` | although the firmware that runs is not confirmed: read doc/boot.md first |
 | `--trial SECONDS` | watchdog of the trial start |
 | `--confirm` | confirm the running trial |
 | `--mirror` | afterwards the same loader in the other slot |

@@ -122,5 +122,5 @@
 | `KW_CFG_RECOVERY_SAFE_AFTER` | int | 1..255 | 3 | After so many abnormal starts in a row the system starts without its optional parts, loadable modules first. STAND-IN: the functions are there and do nothing yet. |
 | `KW_CFG_RECOVERY_HALT_AFTER` | int | 2..255 | 6 | After so many abnormal starts in a row a failure stops the core instead of resetting the system. STAND-IN: the functions are there and do nothing yet. |
 | `KW_CFG_DIAG_SHELL` | bool | 0 or 1 | 0 | Shell commands version, status, log, crash and reset, which "kw status", "kw log" and "kw crash" use, too. |
-| `KW_CFG_XFER` | bool | 0 or 1 | 0 | Shell command xfer: binary data for another command, in blocks that are checked and asked for again (kw/xfer.h). STAND-IN: the functions are there and do nothing yet. |
-| `KW_CFG_XFER_BLOCK` | int | 16..1024 | 128 | First size of such a block, bytes on the stack of the shell. After errors the blocks become smaller. NO EFFECT YET: the code for it is not in this tree. |
+| `KW_CFG_XFER` | bool | 0 or 1 | 0 | Shell command xfer: binary data for another command, in blocks that are checked and asked for again (kw/xfer.h). |
+| `KW_CFG_XFER_BLOCK` | int | 16..1024 | 128 | First size of such a block, bytes on the stack of the shell. After errors the blocks become smaller, down to 16. |

@@ -3,15 +3,18 @@
 chip (tests/models, kwsim.py) and with this program as everything around the chip: power, watchdog, the sender of an image
 (upload() of scripts/kwimg.py) and what runs before a firmware.
 
-  run_update.py FIRMWARE update|no_block [--out DIR] [--fault ignores_request|forgets_request]
+  run_update.py FIRMWARE update|no_block|kw_update [--out DIR] [--fault ignores_request|forgets_request]
 
 update    starts from slot 3; receives an image that hangs, tries it, comes back; receives a good one, tries it, comes back
           without a confirmation; the good one once more, with the confirmation; it is still there after the power was off.
+kw_update the same with "kw update" (scripts/kwcli/xfer.py) as the sender, in checked blocks: image upd_diag.
 no_block  nobody has written an information block: one core, no updater.
 --fault   the stage before the firmware does something wrong; the run is good if that is noticed.
 Exit status: 0 good, 1 bad, 77 no compiler for the models."""
 import argparse
+import contextlib
 import ctypes
+import io
 import os
 import re
 import shutil
@@ -20,12 +23,14 @@ import subprocess
 import sys
 import time
 import zlib
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, '..', 'kernel')]
 from kwrun import EmuError, Board, Image, bootstub, verdict                     # noqa: E402
 from kwsim import KwSim                                                         # noqa: E402
 import kwimg                                                                    # noqa: E402
+from kwcli import commands, ident, link, run, xfer                              # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
 INPUT = 0x40013000                                                              # tests/target/boot/app.c
@@ -237,6 +242,87 @@ def update(w, good):
     w.say('confirmed, and started again after the power was off')
 
 
+class Chip(link.Link):
+    """The World at the other end of a link. A trial that says nothing until its seconds are over ends by the watchdog."""
+    name = 'chip'
+
+    def __init__(self, w):
+        self.w, self.write, self.starts, self.silent_from = w, w.write, len(w.starts), None
+
+    def read(self, limit):
+        w = self.w
+        data = w.read(limit)
+        if len(w.starts) > self.starts:
+            self.starts, self.silent_from = len(w.starts), w.now()
+            data = b''                                                          # said before the reset
+        elif data:
+            self.silent_from = None
+        elif self.silent_from is not None and w.now() - self.silent_from > w.seconds * 1_000_000:
+            w.start(bootstub.WATCHDOG)
+            self.starts, self.silent_from = len(w.starts), None
+        return data
+
+    def now(self):
+        return self.w.now() / 1e6
+
+
+def with_id(data, build_id):
+    """The image file as if its firmware had this build id."""
+    at = data.index(ident.NOTE) + len(ident.NOTE)
+    h, d = kwimg.Header(data), bytearray(data)
+    d[at:at + len(build_id)] = build_id
+    struct.pack_into('<I', d, 44, zlib.crc32(d[kwimg.PAYLOAD_AT:kwimg.PAYLOAD_AT + h.payload_size]))
+    struct.pack_into('<I', d, 124, zlib.crc32(d[:124]))
+    return bytes(d)
+
+
+def kw_update(w, good):
+    def kw(data, *options):
+        """(exit status, output and error) of "kw update"."""
+        path = os.path.join(good.out, f'{os.getpid()}-kw.img')
+        with open(path, 'wb') as f:
+            f.write(data)
+        out = io.StringIO()
+        a = commands.parse(['update', '--port', 'chip', path, *options])
+        try:
+            with mock.patch.object(xfer, 'open_link', lambda ctx, a: Chip(w)), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(out):
+                return commands.handler_of(a.chosen)(run.Context(ROOT), a), out.getvalue()
+        except run.Stop as e:
+            return e.status, out.getvalue() + str(e)
+        finally:
+            os.unlink(path)
+
+    def expect(result, status, *texts):
+        if result[0] != status or any(t not in result[1] for t in texts):
+            raise Wrong(f'kw update ends with {result}, expected {status} and {texts}')
+
+    data = confirmed(good(1))
+    w.nor[SLOTS[3]:SLOTS[3] + len(data)] = data
+    w.power_on()
+    w.banner('init 0, result 0, trial 0, cores online 3')
+    # Refused on the PC: another board of this chip, by the word of the device.
+    expect(kw(kw_changed_board(good.hang(2)), '--type', 'fw'), 1, 'is not in the list', 'Nothing was sent')
+    w.say('an image for another board was not sent')
+    about = data[data.index(ident.NOTE) - ident.BLOCK.size:][:ident.BLOCK.size + len(ident.NOTE)]
+    expect(kw(good.hang(2, more=about + b'H' * 20), '--trial', '3', '--confirm'), 1, 'the trial came back: the old image runs')
+    w.expect('update status', '3 fw confirmed v1', '4 fw tried v2')
+    w.say('an image that hangs came back')
+    expect(kw(with_id(good(3), b'N' * 20), '--trial', '5', '--confirm'), 0, 'version 3 runs from slot 4, confirmed')
+    w.expect('update status', '3 fw confirmed v1', '4 fw confirmed v3')
+    if [s[1:] for s in w.starts] != [(3, HOW_CONFIRMED), (4, HOW_TRIAL), (3, HOW_CONFIRMED), (4, HOW_TRIAL)]:
+        raise Wrong(f'the starts were {w.starts}')
+    w.say('a good one runs and is confirmed')
+
+
+def kw_changed_board(data):
+    """The image file for board 0x7777 of its chip alone."""
+    d = bytearray(data)
+    struct.pack_into('<H', d, 50, 0x7777)
+    struct.pack_into('<I', d, 124, zlib.crc32(d[:124]))
+    return bytes(d)
+
+
 def no_block(w, good):
     m = w.m
     m.start(bootstub.POWER_ON)
@@ -279,11 +365,12 @@ class Pack:
             self.known[version] = self.pack(version, self.chip, self.image.path)
         return self.known[version]
 
-    def hang(self, version, chip=None):
+    def hang(self, version, chip=None, more=b''):
+        """more: bytes behind the code."""
         f = self.image.facts
         base, path = f['KW_DT_CODE_RAM_BASE'], os.path.join(self.out, f'{os.getpid()}-hang.bin')
         with open(path, 'wb') as file:                                          # a vector table, then "b ." for everything
-            file.write(struct.pack('<48I', f['KW_DT_DATA_RAM_BASE'] + f['KW_DT_DATA_RAM_SIZE'], *[base + 193] * 47) + HANG)
+            file.write(struct.pack('<48I', f['KW_DT_DATA_RAM_BASE'] + f['KW_DT_DATA_RAM_SIZE'], *[base + 193] * 47) + HANG + more)
         data = self.pack(version, chip or self.chip, '--raw', path, '--load', str(base))
         os.unlink(path)
         return data
@@ -292,7 +379,7 @@ class Pack:
 def main():
     p = argparse.ArgumentParser(prog='run_update.py')
     p.add_argument('firmware')
-    p.add_argument('way', choices=('update', 'no_block'))
+    p.add_argument('way', choices=('update', 'no_block', 'kw_update'))
     p.add_argument('--out', default='.')
     p.add_argument('--fault', choices=('ignores_request', 'forgets_request'))
     a = p.parse_args()
@@ -306,7 +393,7 @@ def main():
             chip = int(re.search(r'^#define KW_BOOT_CHIP_ID (\w+)', f.read(), re.M)[1].rstrip('uU'), 0)
         w, began, why = World(image, library, chip, a.fault), time.monotonic(), None
         try:
-            {'update': update, 'no_block': no_block}[a.way](w, Pack(image, chip, a.out))
+            {'update': update, 'no_block': no_block, 'kw_update': kw_update}[a.way](w, Pack(image, chip, a.out))
         except (Wrong, EmuError, kwimg.ImageError) as e:
             why = str(e)[:1500]
         bad = [] if a.fault else [f'model: {v}' for v in w.sim.violations[:5]]

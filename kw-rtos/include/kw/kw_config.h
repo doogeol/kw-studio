@@ -933,15 +933,14 @@
 #endif
 
 /* @kwopt KW_CFG_XFER bool
- * Shell command xfer: binary data for another command, in blocks that are checked and asked for again (kw/xfer.h).
- * STAND-IN: the functions are there and do nothing yet. */
+ * Shell command xfer: binary data for another command, in blocks that are checked and asked for again (kw/xfer.h). */
 #ifndef KW_CFG_XFER
 #define KW_CFG_XFER 0
 #endif
 
 /* @kwopt KW_CFG_XFER_BLOCK int 16..1024
- * First size of such a block, bytes on the stack of the shell. After errors the blocks become smaller.
- * NO EFFECT YET: the code for it is not in this tree. */
+ * First size of such a block, bytes on the stack of the shell. After errors the blocks become smaller,
+ * down to 16. */
 #ifndef KW_CFG_XFER_BLOCK
 #define KW_CFG_XFER_BLOCK 128
 #endif
