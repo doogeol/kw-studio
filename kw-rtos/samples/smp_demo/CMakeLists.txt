@@ -1,4 +1,4 @@
 # The same demo twice: the second one keeps link-time optimisation of a firmware alive.
-set(components kernel work fw arch arch_kernel arch_common soc board boot libc crc)
+set(components kernel work fw arch arch_kernel arch_common soc board boot libc crc diag)      # diag: the identity of a release
 kw_add_image(smp_demo     COMPONENTS ${components} SOURCES main.c CONFIG KW_CFG_FW=1)
 kw_add_image(smp_demo_lto COMPONENTS ${components} SOURCES main.c CONFIG KW_CFG_FW=1 LTO ON)

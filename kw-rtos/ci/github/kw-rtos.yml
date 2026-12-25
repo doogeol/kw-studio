@@ -1,0 +1,33 @@
+# NOT ACTIVE: GitHub reads workflows only from .github/workflows/ at the top of the repository. To enable, on the
+# owner's word: copy this file there and replace every PIN-ME (python3 tests/tools/test_ci_file.py lists them), those of
+# ci/github/toolchain.sh too. Every step is a command that works the same on a desk: "kw help" explains it.
+name: kw-rtos
+on:
+  push: {paths: ['kw-rtos/**']}
+  pull_request: {paths: ['kw-rtos/**']}
+permissions: {contents: read}
+concurrency: {group: 'kw-rtos-${{ github.ref }}', cancel-in-progress: true}
+defaults: {run: {working-directory: kw-rtos}}
+env: {CMAKE_BUILD_PARALLEL_LEVEL: 2}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@PIN-ME-40-hex-commit-id   # the commit id of a release, its tag in this comment
+        with: {fetch-depth: 0}
+      - run: ./ci/github/toolchain.sh
+      - run: python3 scripts/kw doctor --require emu_m0,ref_m0,ref_m3,ref_m4f,ref_m7f
+      - run: python3 scripts/kw check --quick
+      - run: python3 scripts/kw build --all --keep-going
+      - run: python3 scripts/kw size --all --md -o build/SIZES.md
+      - run: python3 scripts/kw doc --check
+      - run: python3 scripts/kw release emu_m0 --image smp_demo --image-version 1 --allow-placeholder --skip-tests -o build/release
+      - uses: actions/upload-artifact@PIN-ME-40-hex-commit-id
+        with:
+          name: kw-rtos
+          if-no-files-found: error
+          path: |
+            kw-rtos/build/SIZES.md
+            kw-rtos/build/summary.json
+            kw-rtos/build/release

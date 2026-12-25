@@ -51,7 +51,7 @@ Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool 
 | [`port report`](#kw-port-report) | how far every port got, from the logs of its conformance runs |
 | [`port doc`](#kw-port-doc) | the porting contract as a document |
 | [`version`](#kw-version) | the version of kw-rtos, or the identity of images |
-| [`release`](#kw-release) | build, test and pack the images of a release, twice, and compare the results (not built yet) |
+| [`release`](#kw-release) | build, test and pack the images of a release, twice, and compare the results |
 | [`send`](#kw-send) | run a shell command of the device that takes a file (not built yet) |
 | [`update`](#kw-update) | install an image in a slot of the device and see that it runs (not built yet) |
 | [`log`](#kw-log) | the log of a device as text (not built yet) |
@@ -587,22 +587,20 @@ kw release (BOARD... | --family BASE) --image-version N [--image NAME]... [-o DI
 
 Build, test and pack the images of a release, twice, and compare the results.
 
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
-
 | Argument | Meaning |
 |---|---|
 | `BOARD` | boards |
 | `--family BASE` | a board and all that are derived from it |
 | `--image-version N` | version in the boot header |
-| `--image NAME` | image; without it all images of the application |
-| `-o, --output DIR` | where the release directory goes |
+| `--image NAME` | image, or module of an image that is named too; without it all of the application |
+| `-o, --output DIR` | the release directory; default: build/release/&lt;board>-v&lt;N>-kw&lt;version> |
 | `--notes FILE` | text for NOTES.md |
 | `--allow-dirty` | accept changes that are not committed |
 | `--allow-placeholder` | accept placeholder hardware |
 | `--skip-tests` | do not run the host tests |
 | `--once` | build once, compare nothing |
-| `--sign-cmd COMMAND` | program that signs {tbs} into {sig} |
-| `--sig-size N` | bytes that the signature takes |
+| `--sign-cmd COMMAND` | program that reads {signed} and writes the signature block to {sig} |
+| `--sig-size N` | bytes of the signature block |
 | `-j, --jobs N` | parallel jobs; default: CMAKE_BUILD_PARALLEL_LEVEL, else one per CPU |
 | `--dry` | print the names of the files, write nothing |
 

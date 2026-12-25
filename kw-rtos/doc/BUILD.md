@@ -10,6 +10,7 @@
 - [설정](#설정)
 - [결과 파일과 검사](#결과-파일과-검사)
 - [부팅용 이미지 파일](#부팅용-이미지-파일)
+- [배포 묶음 만들기](#배포-묶음-만들기)
 - [크기 보고서와 한도](#크기-보고서와-한도)
 - [이미지, 컴포넌트, 테스트 추가하기](#이미지-컴포넌트-테스트-추가하기)
 - [트리 밖의 애플리케이션](#트리-밖의-애플리케이션)
@@ -308,6 +309,37 @@ python3 scripts/kwimg.py pack $FW -o build/signed.img $ARGS --sig build/sig.bin
 ```sh
 python3 scripts/kwimg.py medium --layout 3 -o build/nor.bin --slot 3=build/ref_m3-make/images/smp_demo/smp_demo.img
 ```
+
+## 배포 묶음 만들기
+
+`kw release`는 커밋 하나의 소스로 이미지를 만들고, 제품에 넣을 파일과 설명을 한 디렉터리에 모은다. 작업 디렉터리의 파일이 아니라
+커밋에 있는 파일을 임시 디렉터리 두 곳에 꺼내 각각 빌드하고, 결과가 바이트까지 같은지 비교한다. 다르면 다른 파일과 위치를 알리고 끝난다.
+
+```sh
+python3 scripts/kw release emu_m0 --image smp_demo --image-version 1 --allow-placeholder --skip-tests
+```
+
+결과는 `build/release/<보드>-v<이미지 버전>-kw<kw-rtos 버전>/`에 생기고, `-o`로 다른 곳을 줄 수 있다. 이미 있는 디렉터리에는 쓰지 않는다.
+
+| 파일 | 내용 |
+|---|---|
+| `manifest.json` | 소스의 커밋, 도구 버전, 이미지마다 버전, 빌드 id, 실행할 수 있는 칩과 보드, 크기, 모든 파일의 SHA-256 |
+| `SHA256SUMS` | 같은 해시. `sha256sum -c SHA256SUMS`(macOS는 `shasum -a 256 -c SHA256SUMS`)로 확인한다 |
+| `SIZES.md`, `NOTES.md` | 크기 표와 바뀐 점. `NOTES.md`는 `--notes`로 준 파일이나 마지막 태그 `kw-rtos-*` 뒤의 커밋 제목이다 |
+| `<보드>/<이미지>.img` `.bin` `.elf` `.map` | 이미지. `.elf`는 현장에서 온 기록을 해석할 때 필요하니 꼭 보관한다 |
+| `<보드>/<이미지>.autoconf.h` `.devicetree.json` | 그 이미지에 적용된 설정과 장치 |
+| `<보드>/<이미지>-sdk.tar.gz`, `<보드>/modules/*.kwm` | 모듈을 받는 이미지의 모듈 SDK, 그리고 `--image`로 이름을 준 모듈 |
+
+- 커밋하지 않은 변경이 있으면 거절한다. `--allow-dirty`를 주면 git이 추적하는 파일을 지금 상태로 넣고, 이미지와 디렉터리 이름에 표시한다.
+- 배포할 이미지에는 버전과 커밋을 담은 식별 블록(64바이트)이 들어간다. `COMPONENTS`를 직접 적은 이미지는 목록에 `diag`가 있어야 한다.
+- 숫자가 임시인 보드(`kw,placeholder`)는 `--allow-placeholder`를 주어야 한다.
+- `--skip-tests`가 없으면 호스트 테스트(`check`)도 돌린다. 하나라도 실패하면 묶음을 만들지 않는다.
+- `--family ref_m3`은 그 보드와 거기서 파생한 모든 보드를 한 묶음에 넣는다. 내용이 같은 파일은 한 번만 저장한다.
+- `--app`으로 트리 밖의 애플리케이션을 줄 때는 `--image`를 빼도 된다. 그러면 애플리케이션의 이미지와 모듈을 모두 넣는다. 애플리케이션도 git 저장소에 커밋되어 있어야 한다.
+- 서명은 하지 않는다. `--sign-cmd '프로그램 {signed} {sig}' --sig-size N`을 주면 이미지마다 그 프로그램을 부른다. `{signed}`는 서명할 바이트(헤더의
+  앞 124바이트와 페이로드)가 든 파일이고, 프로그램은 서명 블록 N바이트를 `{sig}`에 쓴다. 블록은 방식 번호(2바이트, 0이 아님), 데이터 길이(2바이트), 데이터 순서다.
+
+`ci/github/kw-rtos.yml`은 GitHub에서 같은 명령을 돌리는 파일이고, 아직 켜지 않았다. 켜기 전에 채울 값은 `python3 tests/tools/test_ci_file.py`가 알려 준다.
 
 ## 이미지가 무엇인지 알아내기
 
