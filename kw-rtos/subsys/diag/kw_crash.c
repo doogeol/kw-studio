@@ -158,9 +158,7 @@ static void seal(void)
  * one was visible; so the lower one waits for its verdict, for a limited time: a core that dies before its verdict has lost. */
 static int claim(uint32_t me)
 {
-#if KW_CFG_NUM_CORES > 1
     uint32_t j, spin;
-#endif
 
     if (claims[me])                 /* a fault inside the capture, or the record that ends this run stands */
         return 0;
@@ -168,8 +166,7 @@ static int claim(uint32_t me)
     kw_smp_mb();                    /* whoever sees the claim does not see an old verdict */
     claims[me] = 1;
     kw_smp_mb();                    /* the claim is visible before the look at the others */
-#if KW_CFG_NUM_CORES > 1
-    for (j = 0; j < KW_CFG_NUM_CORES; j++) {
+    for (j = 0; KW_CFG_NUM_CORES > 1 && j < KW_CFG_NUM_CORES; j++) {    /* one core: gcc sees that no index is wrong */
         if (j == me || !claims[j])
             continue;
         for (spin = 0; j > me && verdict[j] == UNDECIDED && spin < 1000u; spin++)
@@ -180,7 +177,6 @@ static int claim(uint32_t me)
             return 0;
         }
     }
-#endif
     kw_smp_mb();                    /* what an earlier owner wrote is there */
     verdict[me] = OWNER;
     return 1;
