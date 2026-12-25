@@ -17,7 +17,7 @@
 struct emmc_knobs emmc_k;
 struct emmc_seen emmc_seen;
 static struct {
-    int state, need_clocks, multi, reliable;
+    int state, need_clocks, multi, reliable, odd;
     uint32_t area, busy, errors, addr, count, polls;
 } d;
 
@@ -138,8 +138,11 @@ static int execute(uint32_t idx, uint32_t arg, uint32_t *resp)
     case 25:
         if (state != ST_TRAN)
             return 0;
-        CHECK(!emmc_k.by_byte || arg % 512 == 0 || emmc_k.says_other, "CMD%u: byte address %X", idx, arg);
-        if ((emmc_k.blocks && block >= emmc_k.blocks) || (emmc_k.by_byte && arg % 512)) {
+        /* One address that is no multiple of 512 belongs to the identification: does the device refuse it? */
+        CHECK(!emmc_k.by_byte || arg % 512 == 0 || emmc_k.says_other || (idx == 17 && arg == (KW_DT_BOOT_EMMC == 2 ? 2305u : 129u)),
+              "CMD%u: byte address %X", idx, arg);
+        d.odd = emmc_k.by_byte && arg % 512;
+        if ((emmc_k.blocks && block >= emmc_k.blocks) || (d.odd && !emmc_k.misalign_ok)) {
             *resp |= 0x80000000u;                       /* OUT_OF_RANGE: no data */
             return 1;
         }
@@ -148,6 +151,8 @@ static int execute(uint32_t idx, uint32_t arg, uint32_t *resp)
         d.reliable = idx == 25 && d.reliable;
         d.multi = idx == 25;
         d.state = idx == 17 ? ST_DATA : ST_RCV;
+        if (idx == 17 && emmc_seen.asked <= sizeof(emmc_seen.ask) / sizeof(emmc_seen.ask[0]))
+            emmc_seen.ask[emmc_seen.asked - 1].data = 1;
         return 1;
     case 23:
         if (state != ST_TRAN || emmc_k.no_cmd23 == 1)
@@ -173,6 +178,11 @@ int emmc_cmd(uint32_t idx, uint32_t arg, uint32_t *resp, uint32_t flags)
     emmc_seen.last = idx;
     emmc_seen.idx[idx & 63u]++;
     *resp = 0;
+    if (idx == 17 && emmc_seen.asked++ < sizeof(emmc_seen.ask) / sizeof(emmc_seen.ask[0])) {
+        emmc_seen.ask[emmc_seen.asked - 1].area = d.area;
+        emmc_seen.ask[emmc_seen.asked - 1].arg = arg;
+        emmc_seen.ask[emmc_seen.asked - 1].data = 0;
+    }
     CHECK(now_ms() >= emmc_seen.wait_until, "CMD%u %.2f ms before the supply is up", idx, emmc_seen.wait_until - now_ms());
     if (emmc_k.absent)
         return 0;
@@ -201,11 +211,15 @@ int emmc_bad_answer(int has_crc)
 
 int emmc_block_out(uint8_t *dst)
 {
-    uint32_t n = ++emmc_seen.reads;
+    uint32_t n;
 
     if (d.state != ST_DATA)
-        return 2;
-    memcpy(dst, storage_read(KW_DT_BOOT_EMMC, d.area, d.addr), 512);
+        return 2;                                       /* a block that was refused is no read */
+    n = ++emmc_seen.reads;
+    if (d.odd)                                          /* misalign_ok: bytes of two blocks; nobody may use them */
+        memset(dst, 0x3C, 512);
+    else
+        memcpy(dst, storage_read(KW_DT_BOOT_EMMC, d.area, d.addr), 512);
     d.state = ST_TRAN;
     if (n - emmc_k.bad_read_at < emmc_k.bad_reads) {
         dst[17] ^= 0x10;

@@ -80,7 +80,9 @@ void reseal(uint8_t *slot);             /* new header CRC after a change of the 
 uint32_t tried_words(uint32_t medium, uint32_t slot);
 void erase_slot(uint32_t medium, uint32_t slot);        /* head of the slot 0xFF */
 extern uint32_t storage_medium;         /* medium of the last access of BL1 */
-/* The device models reach the storage through these. A read has to lie in slot 3 or 4. */
+/* The device models reach the storage through these. A read has to lie in slot 3 or 4. One more block is allowed, on the NOR and
+ * directly after the header block of a slot: the one 0x80000 away from it, where a flash that is smaller than the slots shows the
+ * same header again. It is no event: nothing of a slot is read. A write changes one tried word and nothing else. */
 const uint8_t *storage_read(uint32_t medium, uint32_t area, uint32_t off);
 uint8_t *storage_write(uint32_t medium, uint32_t area, uint32_t off, const uint8_t *data, uint32_t len);
 uint32_t storage_offset(uint32_t medium, uint32_t slot);                /* place of a slot inside its medium */
@@ -99,6 +101,7 @@ struct emmc_knobs {
     int says_other;                     /* CMD1 always names the wrong kind of address: "byte" for sectors and the reverse */
     uint32_t blocks;                    /* a smaller device: every area ends after so many; 0 = the size of its array */
     int no_cmd23;                       /* CMD23 is refused: 1 no answer, 2 an answer with OUT_OF_RANGE, 3 with ERROR */
+    int misalign_ok;                    /* by_byte, and it delivers a block at an address that is no multiple of 512 */
     uint32_t bit30_lost_at;             /* the n-th "ready" answer to CMD1, which has no CRC, arrives without bit 30 */
     int dat0_stuck;                     /* DAT0 stays low for ever, CMD0 or not */
     uint32_t host_dead;                 /* from the n-th command of a start on the controller has no clock: registers read as 0 */
@@ -122,7 +125,12 @@ struct emmc_knobs {
 extern struct emmc_knobs emmc_k;
 /* Of this start. inits = controller set-ups (calls of the clock hook), bad_answers = how often bad_answer_at acted, wait_until =
  * no command before this time: the supply rises after a set-up. */
-struct emmc_seen { uint32_t cmds, last, reads, writes, inits, bad_answers, switches, ready, idx[64]; double wait_until; };
+struct emmc_seen {
+    uint32_t cmds, last, reads, writes, inits, bad_answers, switches, ready, idx[64];
+    double wait_until;
+    uint32_t asked;                     /* CMD17 that the device got, in whatever state; a test may set it to 0 */
+    struct { uint32_t area, arg; int data; } ask[16];   /* the first of them: the area selected, and whether data followed */
+};
 extern struct emmc_seen emmc_seen;
 extern const int emmc_host_is_dw;
 void emmc_power_on(void);

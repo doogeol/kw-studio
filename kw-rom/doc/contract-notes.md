@@ -11,15 +11,15 @@ alone. After a tape-out neither the clause nor the code can change for the chips
 | 1 chip table | this project's copy of the numbers | `soc/*/soc.dtsi`, `boards/*/board.dts` |
 | 2.1 slot | header block = block 0, state block = block 1, payload from block 8 | `examine()`, `load()` in `subsys/boot/rom_image.c` |
 | 2.2 header | `struct kw_img_hdr` | `include/kw/boot_share.h` |
-| 2.3 checks 0x10 to 0x1B | in the order of the table, the state block after 0x1B (see below); no field is used before the header CRC matched | `examine()`, `hdr_check()` |
+| 2.3 checks 0x10 to 0x1B | in the order of the table, the state block after 0x1B (see below); no field is used before the header CRC matched. 0x10 also for a NOR that shows the header twice (see below) | `examine()`, `hdr_check()`, `medium_repeats()` |
 | 2.3 checks 0x20 to 0x22 | after loading | `load()` |
 | 2.3 codes 0x00, 0x01, 0x02 | not examined, started, passed but not loaded | `rom_boot_pair()`, `start()` |
 | 2.4 signature block | the call of a hook, if the chip names `rom_sig_check`; without one the block is loaded and ignored | `load()`, `start()` |
 | 2.5 state record | reads word 0 (confirm) only | `examine()` |
 | 2.3 check 0x18 | twice: in `hdr_check()`, and by itself in `load()` just before RAM is written | `subsys/boot/rom_image.c` |
-| 3 slot sizes | no read leaves its slot, and no address behind the last slot is sent: guards R2 and R3 of `README.md` | `medium_read()`; `kw_mmc_read()`, `kw_flash_read()` |
+| 3 slot sizes | no read leaves its slot, and no address outside of the slots is sent: guards R2 and R3 of `README.md` | `medium_read()`; `kw_mmc_read()`, `kw_flash_read()` |
 | 3 places | `slot_blk[]`; boot areas: slots 1 and 3 in area 1, 2 and 4 in area 2 | `medium_read()` in `subsys/boot/rom_medium.c` |
-| 3.1 eMMC | identification (twice for a byte-addressed device, see below), area switch, single block read, one recovery for every error, CMD0 at the end, also of an identification that gave up | `drivers/mmc/mmc_core.c`; hosts `drivers/mmc/dw_mshc.c`, `drivers/mmc/dwcmshc.c` |
+| 3.1 eMMC | identification (twice for a byte-addressed device, with a test of its addresses between, see below), area switch, single block read, one recovery for every error, CMD0 at the end, also of an identification that gave up | `drivers/mmc/mmc_core.c`; hosts `drivers/mmc/dw_mshc.c`, `drivers/mmc/dwcmshc.c` |
 | 3.2 SPI NOR | wake, reset, status, read | `drivers/flash/spi_nor.c` |
 | 3.3 stream | `?` for each block, `E` and code, `K`, which has left the line before the jump | `subsys/stream/stream.c`, `rom_main()`, `medium_close()` |
 | 4.1 classes and order | rank 3 requested, 2 confirmed, 1 unconfirmed; two passes per medium | `rom_boot_pair()`, `scan()` in `subsys/boot/rom_main.c` |
@@ -44,12 +44,26 @@ alone. After a tape-out neither the clause nor the code can change for the chips
 - **The state block is read last.** Code 0x10 stands for two blocks. The header block is read first; the state block only when the
   header has passed 0x11 to 0x1B. A slot with a bad header *and* an unreadable state block therefore has the code of the header, not
   0x10. Else the stream would ask for a second block of a file that is refused already, and each empty slot would cost a read more.
-- **Byte addressing is asked for twice.** Bit 30 of the answer to CMD1 decides what every address means, and that answer has no
-  CRC. "Byte addressing" taken for the truth on a sector-addressed device reads wrong blocks without any error, so the ROM
-  treats it like an error: once more from the controller reset, and the second answer counts. The opposite mistake shows itself,
-  because a byte-addressed device refuses an address that is no multiple of 512. *Accepted limit:* in the user area layout slot 1
-  begins at block 2048, whose number is such a multiple. One wrong bit 30 on a device of at most 2 GB then hides slot 1 in the
-  first pass of that one start: the BL1 of slot 2 or a confirmed firmware starts instead.
+- **What a device says about its addresses is tested.** Bit 30 of the answer to CMD1 decides what every address means, and that
+  answer has no CRC. "Byte addressing" taken for the truth on a sector-addressed device reads wrong blocks without any error. So
+  such a device gets a CMD17 at block 1 of slot 1, whose number is no multiple of 512: data means that it counts sectors, and it is
+  not used. Else everything is done once more from the controller reset, and the device has to say it again. The opposite mistake
+  shows itself at any other address; before a block whose number is a multiple of 512 the block behind it is therefore read, too.
+- **A NOR that is smaller than the slots** repeats its contents. After a valid header the block 0x80000 further on is read. The same
+  magic and header CRC there: code 0x10.
+
+The text of the contract does not say these last two yet. They add reads and no other command, inside the slots as the ROM addresses
+them, and need these additions, which the owner of the contract has to decide before a ROM is frozen:
+
+| Clause | Addition |
+|---|---|
+| 2.3, 0x10 | "... or the NOR shows this header again 0x80000 bytes further on" |
+| 3.1, sequence | "After an identification that says byte addressing: CMD17 at block 1 of slot 1 (a BL1: of slot 3); data = the medium is not used; then the identification again. Before a block whose number is a multiple of 512, the block behind it is read." |
+| 3.1, what the device must keep | "A device with byte addressing refuses a read that crosses a block boundary (READ_BLK_MISALIGN = 0)." |
+| 3.2 | "After a valid header the block 0x80000 bytes further on is read. The chip has at least 1 MiB." |
+
+More choices:
+
 - **Reset reason** is 0 (unknown) as long as the chip names no hook. Contract 5.2 allows that.
 - **UART receiver.** `kw_uart_init()` drops what is waiting, so that the rest of a broken transfer is not taken for the next one.
 - **Test chips** have ROM versions from 0x7F71: the register of contract 9.2 gives numbers to masks only.

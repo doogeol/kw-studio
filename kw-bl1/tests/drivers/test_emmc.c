@@ -68,11 +68,29 @@ static void lost_commands(uint32_t m)
     emmc_k.lost_at = emmc_k.hle_at = 0;
 }
 
-/* The host reports one answer as damaged, at every position: BL1 may use no such answer, so it begins again with CMD0. A device
- * that says "byte addresses" is identified twice, because nothing protects that bit; five commands each time. */
+/* How many more CMD0 a start needs when the answer to its command n is damaged. An identification is CMD0, 1, 2, 3, 7. One that
+ * breaks off at the last three ends with a CMD0 of its own, and everything begins again; a damaged answer to CMD1 costs one CMD0.
+ * A device that says "byte addresses" is identified twice, and between the two it has to refuse a block: CMD17, in the boot areas
+ * behind CMD6, 13, 6, 13. A damaged answer to that CMD17 is a refusal as well. */
+static uint32_t more_resets(uint32_t m, uint32_t n)
+{
+    const uint32_t between = m == 1 ? 5 : 1;
+
+    if (n <= 5)
+        return n <= 2 ? 1 : 2;
+    if (!emmc_k.by_byte)
+        return 1;
+    n -= 5;
+    if (n <= between)
+        return n == between ? 0 : 2;
+    n -= between;
+    return n <= 2 ? 1 : n <= 5 ? 3 : 2;
+}
+
+/* The host reports one answer as damaged, at every position: BL1 may use no such answer, so it begins again with CMD0. */
 static void damaged_answers(uint32_t m)
 {
-    uint32_t n, total, resets, hit = 0, ids = emmc_k.by_byte ? 2 : 1, more;
+    uint32_t n, total, resets, hit = 0, ids = emmc_k.by_byte ? 2 : 1;
 
     put_confirmed_pair(m);
     t_case("layout %u: a good start", m);
@@ -84,9 +102,7 @@ static void damaged_answers(uint32_t m)
             t_case("layout %u: answer to command %u of %u with a wrong %s", m, n, total, emmc_k.bad_answer_kind ? "end bit" : "CRC");
             emmc_k.bad_answer_at = n;
             start_again(m, "damaged answer");
-            /* Commands 3 to 5 are CMD2, 3 and 7: an identification that breaks off there ends with a CMD0 of its own. */
-            more = n > 5 * ids ? ids : (n - 1) % 5 < 2 ? 1 : (n - 1) / 5 + 2;
-            CHECK(emmc_seen.idx[0] == resets + emmc_seen.bad_answers * more,
+            CHECK(emmc_seen.idx[0] == resets + emmc_seen.bad_answers * more_resets(m, n),
                   "CMD0 sent %u times, in a good start %u", emmc_seen.idx[0], resets);
             hit += emmc_seen.bad_answers;
         }
@@ -133,7 +149,10 @@ static void refused_switch(uint32_t m)
         rom_block(m, 1, 1, 0);
         run();
         expect_reset(3);
-        expect_rejects(0x10, 0x10);
+        if (emmc_k.by_byte)
+            expect_rejects(0, 0);                       /* it cannot be asked whether it takes byte addresses: not opened */
+        else
+            expect_rejects(0x10, 0x10);
     }
     emmc_k.switch_error_at = 0;
 }

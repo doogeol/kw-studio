@@ -25,11 +25,14 @@ KW_INLINE int kw_mmc_host_cmd(const struct kw_device *dev, uint32_t i, uint32_t 
 { const struct kw_mmc_ops *o = KW_API(dev, struct kw_mmc_ops); return o->cmd(dev, o->word[i], arg, resp); }
 
 /* The eMMC device on a host: drivers/mmc/mmc_core.c, the only user of the four calls above. */
-/* Host reset, supply ramp, CMD0, CMD1 (about 1 s at most), CMD2, CMD3, CMD7, transfer clock. All of it twice for a device
- * that says "byte addressing", because nothing protects that answer. */
+/* Host reset, supply ramp, CMD0, CMD1 (about 1 s at most), CMD2, CMD3, CMD7, transfer clock. Nothing protects the answer "byte
+ * addressing": such a device has to refuse a CMD17 at KW_ROM_LBA_ODD, and all of it is done a second time. Overwrites rom_blk. */
 int  kw_mmc_init(const struct kw_device *dev);
-/* One block of area 0 (user area), 1 or 2 (boot area): selects the area when it changes (CMD6 + CMD13), then CMD17. After
- * any error once more from a new kw_mmc_init(). Another area, or a block from KW_ROM_LBA_CEIL on: -1, and nothing is sent. */
-int  kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_t *dst);
+/* Block blk of the slot that begins at block first of area 0 (user area), 1 or 2 (boot area): selects the area when it changes
+ * (CMD6 + CMD13), then CMD17; before a block whose number is a multiple of 512, one more CMD17 for the block behind it. After any
+ * error once more from a new kw_mmc_init(). Another area, first outside of the slots (KW_ROM_LBA_FLOOR, KW_ROM_LBA_CEIL), or a
+ * block behind their end: -1, and nothing is sent. */
+int  kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t first, uint32_t blk, uint8_t *dst);
+int  kw_mmc_known(void);                                /* 1 = a device was identified, so its host has a clock */
 void kw_mmc_done(const struct kw_device *dev);          /* CMD0: device idle, user area selected */
 #endif

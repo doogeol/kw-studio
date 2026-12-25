@@ -114,7 +114,7 @@ void rom_jump(uint32_t table) __attribute__((noreturn));
 void rom_main(void) __attribute__((noreturn));      /* called by the reset code on core 0, bss cleared */
 void rom_fault(void) __attribute__((noreturn));     /* every exception inside the ROM: signal, reset request */
 extern uint32_t rom_req;                /* bits 15:0 of the request of this start (contract 5.3), 0 = none */
-extern uint8_t rom_blk[512];            /* the one block buffer: a header block, then a state block */
+extern uint8_t rom_blk[512] __attribute__((aligned(4)));     /* the one block buffer: a header block, then a state block */
 
 /* Medium layer (rom_medium.c). */
 int  medium_open(uint32_t medium);      /* KW_MEDIUM_*: start it from reset; -1 absent, dead or not built in */
@@ -122,6 +122,9 @@ int  medium_open(uint32_t medium);      /* KW_MEDIUM_*: start it from reset; -1 
  * blk counts from the first block of the slot. The stream reads forward only. -1 without any access when a block lies outside
  * of the slot. */
 int  medium_read(uint32_t slot, uint32_t blk, uint32_t n, uint8_t *dst);
+/* 1: this NOR shows the header h of the slot a second time, half of the slots further on, so it is smaller than they are; or it
+ * could not be asked. 0: not so, and every medium that is no NOR. Overwrites rom_blk. */
+int  medium_repeats(uint32_t slot, const struct kw_img_hdr *h);
 void medium_close(void);                /* before the jump: eMMC CMD0; stream: sends 'K' and lets it leave the line */
 
 /* Recovery stream (stream.c) on the UART that the board names as KW_DEV_RECOVERY_UART. */

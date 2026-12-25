@@ -64,16 +64,16 @@ static int spi_nor_init(const struct kw_device *dev)
     return wait_ready(c->bus, 500);                     /* an erase cut by the reset may still run */
 }
 
-static int spi_nor_read(const struct kw_device *dev, uint32_t off, uint8_t *dst, uint32_t len)
+static int spi_nor_read(const struct kw_device *dev, uint32_t first, uint32_t blk, uint8_t *dst)
 {
     const struct spi_nor_cfg *c = dev->cfg;
-    uint32_t r;
+    uint32_t r, len = 512;
 
-    if (!span_ok(off, len, KW_BL1_NOR_CEIL))
+    if (first > KW_BL1_NOR_CEIL >> 9 || blk >= (KW_BL1_NOR_CEIL >> 9) - first)
         return -1;                                      /* behind the slots: nothing is sent */
     kw_spi_cs(c->bus, 1);
     r = kw_spi_xfer(c->bus, 0x03);
-    r = address(c->bus, r, off);
+    r = address(c->bus, r, (first + blk) << 9);
     for (; len && r != KW_SPI_TIMEOUT; len--) {
         r = kw_spi_xfer(c->bus, 0xFF);
         *dst++ = (uint8_t)r;

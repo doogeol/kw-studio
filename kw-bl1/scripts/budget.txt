@@ -5,13 +5,13 @@ entry        192  arch/arm/kw_arm_start.S arch/riscv/kw_rv_start.S
 main         448  subsys/boot/bl1_main.c
 image       1152  subsys/boot/bl1_image.c
 library      256  lib/utils/kw_crc.c lib/utils/kw_delay.c lib/libc/string.c
-medium       448  subsys/boot/bl1_medium.c
-emmc-device  832  drivers/mmc/mmc_core.c
-emmc-host   1024  drivers/mmc/dw_mshc.c drivers/mmc/dwcmshc.c
+medium       608  subsys/boot/bl1_medium.c
+emmc-device 1088  drivers/mmc/mmc_core.c
+emmc-host    896  drivers/mmc/dw_mshc.c drivers/mmc/dwcmshc.c
 nor          544  drivers/flash/spi_nor.c
 spi          512  drivers/spi/*.c
 uart         512  drivers/serial/*.c
 clock        256  drivers/clock/clkc.c
 devicetree   128  gen/devicetree_generated.c
 stream       192  subsys/stream/stream.c
-hooks       1536  soc/*/*.c boards/*/*.c
+hooks       1280  soc/*/*.c boards/*/*.c

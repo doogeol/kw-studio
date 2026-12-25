@@ -7,7 +7,14 @@ Takes one guard (or two) out of a copy of a source file, links the host tests wi
 (tests/subsys/test_guard.c). BL1 itself has no switch for this: there must be no way to build it without a guard.
 
 one guard out     T15 fails: a test notices it. T16 has no forbidden access: the other guards still hold.
-two guards out    T16 has a forbidden access: the judge in tests/harness is not blind, and the two really are all there is.
+two guards out    T16 has a forbidden access: the judge in tests/harness is not blind, and the two really are all there is. A place
+                  that is written on the eMMC is behind three: its driver reads the record before it writes it, and R3 stops that.
+ALONE             three guards have no partner that prevents the access, because the hardware is not what it says or what the board
+                  needs. T15 fails without each of them. What T16 shows:
+                  byte test      a sector device that says "byte" is read outside of the slots; the judge ends the start there.
+                  sector test    nothing: BL1 begins no read at a block that this one is about.
+                  NOR repeat     a NOR smaller than the slots: an image starts from the wrong copy, and a tried word is written
+                                 that belongs to the header of another slot.
 
 A guard is found by its text. If it was changed on purpose, change it here too."""
 import os
@@ -17,21 +24,25 @@ import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-IMAGE, MEDIUM = 'subsys/boot/bl1_image.c', 'subsys/boot/bl1_medium.c'
+IMAGE, MEDIUM, STREAM = 'subsys/boot/bl1_image.c', 'subsys/boot/bl1_medium.c', 'subsys/stream/stream.c'
 MMC, NOR = 'drivers/mmc/mmc_core.c', 'drivers/flash/spi_nor.c'
 SECONDS = 1800                          # wall clock, only for a program that hangs
 
-# name -> [(file, text of the condition that becomes 0)]
+# name -> [(file, text of the condition that becomes 0)]; a third text takes the place of a guard that is no condition
 GUARDS = {
     'R1 sizes': [(IMAGE, 'h->payload_size - 8u > max - 8u || h->sig_size > 4096u')],
     'R1 window': [(IMAGE, '''total > max || (h->load_addr & 3u) || h->load_addr - KW_DT_CODE_RAM_BASE > KW_BL1_BASE - KW_DT_CODE_RAM_BASE ||
         total > KW_BL1_BASE - h->load_addr''')],
     'R1 entry': [(IMAGE, '(h->entry & 3u) || h->entry - h->load_addr > h->payload_size - 8u')],
+    'I slot number': [(IMAGE, 'slot && slot - 3u > 1u')],
+    'I pair': [(IMAGE, 'i > 1u')],
     'R2 slot number': [(MEDIUM, 'slot > 4u')],
     'R2 blocks': [(MEDIUM, '!span_ok(blk, n, slot_len[slot])')],
     'R3 eMMC area': [(MMC, 'area > 2u')],
-    'R3 eMMC block': [(MMC, 'lba >= KW_BL1_LBA_CEIL')],
-    'R3 NOR': [(NOR, '!span_ok(off, len, KW_BL1_NOR_CEIL)')],
+    'R3 eMMC first': [(MMC, 'first - KW_BL1_LBA_FLOOR > KW_BL1_LBA_CEIL - KW_BL1_LBA_FLOOR')],
+    'R3 eMMC block': [(MMC, 'blk >= KW_BL1_LBA_CEIL - first')],
+    'R3 NOR first': [(NOR, 'first > KW_BL1_NOR_CEIL >> 9')],
+    'R3 NOR block': [(NOR, 'blk >= (KW_BL1_NOR_CEIL >> 9) - first')],
     'R4 sum': [(IMAGE, 'total < h->payload_size')],
     'R4 window': [(IMAGE, 'total > room || h->load_addr - KW_DT_CODE_RAM_BASE > room - total')],
     'R4 entry': [(IMAGE, '((h->load_addr | h->entry) & 3u) || h->payload_size < 8u || h->entry - h->load_addr > h->payload_size - 8u')],
@@ -41,13 +52,28 @@ GUARDS = {
     'W1 word': [(MEDIUM, 'off - 32u > 48u || (off & 15u)')],
     'W2 eMMC': [(MMC, '''KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT ? area - 1u > 1u || lba != 128u + 1u :
         area || (lba != 2048u + 256u + 1u && lba != 2048u + 1152u + 1u)''')],
+    'W2 eMMC word': [(MMC, '(off & 15u) || off - 32u > 48u')],
+    'W2 eMMC fresh': [(MMC, 'kw_mmc_read(dev, area, lba - 1u, 1u, rec)')],
     'W2 NOR length': [(NOR, 'len != 4u')],
     'W2 NOR place': [(NOR, '(off & 15u) || (off & 511u) - 32u > 48u || (off >> 9 != 256u + 1u && off >> 9 != 1152u + 1u)')],
+    'medium copy': [(MEDIUM, 'medium_is[0] != ~medium_is[1]')],
+    'eMMC given up': [(MMC, 'mmc_state[1] = mmc_state[0];        /* what', '/* what')],
+    'medium lost, idle': [(MEDIUM, 'kw_mmc_known()')],
+    'medium lost, no clock': [(MEDIUM, 'kw_mmc_known()', '1')],
+    'W2 eMMC damaged': [(MMC, '''if (damaged())
+        goto fail;                      /* asked''', '/* asked')],
+    'stream end': [(STREAM, 'blk >= KW_SLOT_FW >> 9')],
+}
+ALONE = {               # name -> (guard, whether T16 has a forbidden access, whether an image starts or a word is written)
+    'eMMC byte test': ([(MMC, '!block(dev, KW_BL1_LBA_ODD, bl1_blk)')], True, False),
+    'eMMC sector test': ([(MMC, '(mmc_state[0] & BY_SECTOR) && !(lba & 511u) && block(dev, lba + 1u, dst)')], False, False),
+    'NOR repeat': ([(MEDIUM, 'w[0] == h->magic && w[31] == h->hdr_crc')], True, True),
 }
 GUARDS['R1'] = GUARDS['R1 sizes'] + GUARDS['R1 window'] + GUARDS['R1 entry']
 GUARDS['R4'] = GUARDS['R4 sum'] + GUARDS['R4 window'] + GUARDS['R4 entry']
 GUARDS['W1'] = GUARDS['W1 slot'] + GUARDS['W1 word']
-PAIRS = (('R1', 'R4'), ('R1 entry', 'R4 entry'), ('R2 blocks', 'R3 eMMC block'), ('R2 blocks', 'R3 NOR'), ('W1', 'W2 eMMC'), ('W1', 'W2 NOR place'))
+PAIRS = (('R1', 'R4'), ('R1 entry', 'R4 entry'), ('R2 blocks', 'R3 eMMC block'), ('R2 blocks', 'R3 NOR block'),
+         ('R2 slot number', 'I slot number'), ('W1', 'W2 eMMC', 'R3 eMMC first'), ('W1', 'W2 eMMC word'), ('W1', 'W2 NOR place'))
 
 
 def run(command):
@@ -67,13 +93,16 @@ class Mutants(unittest.TestCase):
 
     def results(self, *guards):
         """((exit code, output) of T15, the same of T16) without these guards."""
+        return self.without(sum((GUARDS[g] for g in guards), []))
+
+    def without(self, conditions):
         texts = {}
-        for path, condition in sum((GUARDS[g] for g in guards), []):
+        for path, condition, *instead in conditions:
             if path not in texts:
                 with open(os.path.join(ROOT, path), encoding='utf-8') as f:
                     texts[path] = f.read()
             self.assertEqual(texts[path].count(condition), 1, '%s: %s' % (path, condition))
-            texts[path] = texts[path].replace(condition, '0')
+            texts[path] = texts[path].replace(condition, *(instead or ['0']))
         with tempfile.TemporaryDirectory() as d:
             objects = list(self.objects)
             for path, text in texts.items():
@@ -111,6 +140,14 @@ class Mutants(unittest.TestCase):
         for pair in PAIRS:
             with self.subTest(pair=pair):
                 self.assertTrue(self.forbidden(self.results(*pair)[1][1]), 'the judge sees nothing')
+
+    def test_alone(self):
+        for guard, (conditions, shown, goes_on) in ALONE.items():
+            with self.subTest(guard=guard):
+                alone, through = self.without(conditions)
+                self.assertNotEqual(alone[0], 0, 'no test notices that it is missing')
+                self.assertEqual('forbidden accesses' in through[1], shown, through[1])
+                self.assertEqual('it was not refused' in through[1] or 'it was written' in through[1], goes_on, through[1])
 
 
 if __name__ == '__main__':

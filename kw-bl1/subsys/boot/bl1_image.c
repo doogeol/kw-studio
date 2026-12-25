@@ -68,6 +68,8 @@ static uint32_t examine(uint32_t slot, struct cand *c)
     uint32_t r, i, n = 0, hcrc;
 
     c->rank = 0;
+    if (slot && slot - 3u > 1u)
+        return KW_RJ_NONE;              /* neither the stream nor slot 3 or 4: the medium layer is not asked */
     if (medium_read(slot, 0, 1, bl1_blk))
         return KW_RJ_READ_HDR;
     memcpy(&c->h, bl1_blk, sizeof(c->h));
@@ -75,7 +77,7 @@ static uint32_t examine(uint32_t slot, struct cand *c)
     if (r)
         return r;
     hcrc = c->h.hdr_crc;
-    if (medium_read(slot, 1, 1, bl1_blk))
+    if (medium_repeats(slot, &c->h) || medium_read(slot, 1, 1, bl1_blk))
         return KW_RJ_READ_HDR;
     c->conf = w[0] == (hcrc ^ KW_K_CONFIRM);
     c->rank = (uint8_t)(c->conf ? 2 : 1);
@@ -140,7 +142,7 @@ static void start(uint32_t slot, const struct cand *c)
     set_rej(slot, KW_RJ_BOOTED);
     medium_close();
     if (slot || !s->medium)
-        s->medium = medium_now;         /* the medium of the firmware slot, wherever BL1 itself came from (contract 5.2) */
+        s->medium = (uint8_t)medium_cur();     /* the medium of the firmware slot, wherever BL1 itself came from (contract 5.2) */
     s->fw_slot = (uint8_t)slot;
     s->fw_how = (uint8_t)how;
     if (kw_wdt_arm(how == 2u ? bl1_wdt : 0u))           /* starts one for a trial with seconds; 1 = a watchdog runs */
@@ -159,7 +161,7 @@ uint32_t bl1_boot_pair(uint32_t slot0, uint32_t nslots)
     c[0].h.version = 0;
     c[1].h.version = 0;
     c[1].rank = 0;
-    for (i = 0; i < nslots; i++) {
+    for (i = 0; i < nslots && !(i > 1u); i++) {     /* c[] has two, whatever the caller says */
         r = examine(slot0 + i, &c[i]);
         set_rej(slot0 + i, r);
     }

@@ -16,7 +16,7 @@ int stream_read(uint32_t blk, uint8_t *dst)
     uint32_t i;
     int c;
 
-    if (blk < pos)
+    if (blk < pos || blk >= KW_SLOT_FW >> 9)            /* gone by, or behind the largest file */
         return -1;
     for (;; pos++) {                    /* blocks before blk are received and overwritten */
         kw_uart_putc(KW_DEV_RECOVERY_UART, '?');    /* ready for the next 512 bytes: the sender waits for this (contract 3.3) */

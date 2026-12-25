@@ -21,6 +21,7 @@ static jmp_buf out;
 static uint64_t last_kick;
 static uint32_t accesses;
 static uint8_t used[5][5];              /* [medium][slot]: written since world_new() */
+static uint32_t header_of;              /* NOR: the slot whose header block was the last block read; 0 = another block */
 
 /* Every way out of the ROM. */
 static void leave(enum outcome o) __attribute__((noreturn));
@@ -262,15 +263,21 @@ void forbidden(const char *what, uint32_t a, uint32_t b)
 
 void judge_read(uint32_t medium, uint32_t area, uint32_t off)
 {
-    uint32_t s, from;
+    uint32_t s, from, partner = medium == 3 && header_of ? (uint32_t)(place(3, header_of) - nor_mem) ^ 0x80000u : 0xFFFFFFFFu;
 
+    header_of = 0;
+    if (off == partner)
+        return;
     for (s = 1; s <= 4; s++) {
         if (medium == 1 && area != 2 - s % 2)
             continue;
         from = (uint32_t)(place(medium, s) - (medium == 1 ? boot_area[area - 1] : medium == 2 ? user_area : nor_mem));
         if (off >= from && off - from < (s <= 2 ? 0x10000u : 0x70000u) &&
-            (!start.only_slot || s == start.only_slot || off - from < 1024))
+            (!start.only_slot || s == start.only_slot || off - from < 1024)) {
+            run.payload_blocks += off - from >= 4096;
+            header_of = medium == 3 && off == from ? s : 0;
             return;
+        }
     }
     forbidden(start.only_slot ? "read outside of the slot of the image" : "read outside of the slots: area, offset", area, off);
 }
@@ -410,7 +417,7 @@ static enum outcome run_rom(void (*entry)(void))
 {
     memset(&run, 0, sizeof(run));
     now = last_kick = 0;
-    accesses = crc_left = delay_left = 0;
+    accesses = crc_left = delay_left = header_of = 0;
     memset(code_ram, FILL, sizeof(code_ram));
     memset(data_ram, FILL, sizeof(data_ram));
     memset(rom_blk, FILL, sizeof(rom_blk));

@@ -19,6 +19,10 @@
  * a boot area. The drivers send no address from there on, whatever the layers above them ask for. */
 #define KW_ROM_NOR_CEIL  0x100000u
 #define KW_ROM_LBA_CEIL  (KW_DT_BOOT_EMMC == 2 ? 4096u : 1024u)
+/* Where they begin on an eMMC for the ROM: the first block of slot 1. And the block behind it, whose number is no multiple of 512: a
+ * device with byte addresses refuses it as an address (kw_mmc_init()). */
+#define KW_ROM_LBA_FLOOR (KW_DT_BOOT_EMMC == 2 ? 2048u : 0u)
+#define KW_ROM_LBA_ODD   (KW_DT_BOOT_EMMC == 2 ? 2049u : 1u)
 #define KW_K_CONFIRM     0x4B4F4B4Fu
 #define KW_REQ_MAGIC     0x3151524Bu
 #define KW_REQ_RECOVERY  0x10u

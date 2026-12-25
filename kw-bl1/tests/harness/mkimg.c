@@ -66,8 +66,14 @@ const uint8_t *storage_read(uint32_t medium, uint32_t area, uint32_t off)
 {
     uint32_t in = 0, size, slot = slot_at(medium, area, off, &in);
     uint8_t *p = medium_ptr(medium, area, &size);
+    static uint32_t header_of;                  /* NOR: the slot whose header block was the read before this one; 0 = another block */
+    uint32_t partner = medium == 3 && header_of ? place[3][header_of] ^ 0x80000u : 0xFFFFFFFFu;
 
     storage_medium = medium;
+    header_of = 0;
+    if (off == partner)
+        return p + off;
+    header_of = medium == 3 && slot && !in ? slot : 0;
     if (!slot || (only_slot && slot != only_slot && in >= 1024))
         forbidden("read outside the firmware slots: medium, area, offset", medium, area, off);
     ev_add(EV_READ, slot, in / 512);
@@ -93,7 +99,8 @@ uint8_t *storage_write(uint32_t medium, uint32_t area, uint32_t off, const uint8
         if ((at != 32 && at != 48 && at != 64 && at != 80) || le32(data + i) != (le32(base + 124) ^ 0x44495254u))
             forbidden("not a tried word of the state record: slot, value, offset", slot, le32(data + i), at);
     }
-    CHECK(changed <= 1, "slot %u: %u words changed by one write", slot, changed);
+    if (changed > 1)
+        forbidden("more than one word changed by one write: slot, words", slot, changed, 0);
     return p;
 }
 

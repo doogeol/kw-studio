@@ -38,13 +38,14 @@ static int spi_nor_init(const struct kw_device *dev)
     return -1;                                          /* no controller, no chip (0xFF) or busy for ever */
 }
 
-static int spi_nor_read(const struct kw_device *dev, uint32_t off, uint8_t *dst, uint32_t len)
+static int spi_nor_read(const struct kw_device *dev, uint32_t first, uint32_t blk, uint8_t *dst)
 {
     const struct spi_nor_cfg *c = dev->cfg;
-    uint32_t in, n;
+    uint32_t in, n, off, len = 512;
 
-    if (!span_ok(off, len, KW_ROM_NOR_CEIL))
+    if (first > KW_ROM_NOR_CEIL >> 9 || blk >= (KW_ROM_NOR_CEIL >> 9) - first)
         return -1;                                      /* behind the slots: nothing is sent */
+    off = (first + blk) << 9;
     kw_spi_cs(c->bus, 1);
     in = kw_spi_xfer(c->bus, 0x03);                     /* three bytes of the address follow */
     for (n = 3; n && in != KW_SPI_TIMEOUT; n--, off <<= 8)

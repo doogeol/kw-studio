@@ -96,27 +96,29 @@ kw_host_tests(plain rom_plain T1 T4 T6 T7)
 kw_host_tests(lean rom_lean T3 T4 T6 T12)
 kw_host_tests(hooks rom_hooks T3 T9 T11)
 
-# The guards of the storage code, each one taken out in turn: tools/test_guard_mutants.py. The file tells it how host_dw is built.
-set(compile "$<TARGET_PROPERTY:rom_dw,INTERFACE_COMPILE_OPTIONS>")
+# The guards of the storage code, each one taken out in turn: tools/test_guard_mutants.py. A file for each of host_dw and
+# host_dw_user tells it how the program is built.
 set(sysroot "")
 if(CMAKE_OSX_SYSROOT)
     set(sysroot "compile=-isysroot\ncompile=${CMAKE_OSX_SYSROOT}\nlink=-isysroot\nlink=${CMAKE_OSX_SYSROOT}\n")
 endif()
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guard_mutants.txt" CONTENT "cc=${CMAKE_C_COMPILER}
+foreach(name dw dw_user)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guard_mutants_${name}.txt" CONTENT "cc=${CMAKE_C_COMPILER}
 ${sysroot}compile=-std=c11
-compile=$<JOIN:${compile},
+compile=$<JOIN:$<TARGET_PROPERTY:rom_${name},INTERFACE_COMPILE_OPTIONS>,
 compile=>
-compile=-D$<JOIN:$<TARGET_PROPERTY:rom_dw,INTERFACE_COMPILE_DEFINITIONS>,
+compile=-D$<JOIN:$<TARGET_PROPERTY:rom_${name},INTERFACE_COMPILE_DEFINITIONS>,
 compile=-D>
-compile=-I$<JOIN:$<TARGET_PROPERTY:rom_dw,INTERFACE_INCLUDE_DIRECTORIES>,
+compile=-I$<JOIN:$<TARGET_PROPERTY:rom_${name},INTERFACE_INCLUDE_DIRECTORIES>,
 compile=-I>
-link=$<JOIN:$<TARGET_PROPERTY:rom_dw,INTERFACE_LINK_OPTIONS>,
+link=$<JOIN:$<TARGET_PROPERTY:rom_${name},INTERFACE_LINK_OPTIONS>,
 link=>
-object=$<JOIN:$<TARGET_OBJECTS:rom_dw>,
+object=$<JOIN:$<TARGET_OBJECTS:rom_${name}>,
 object=>
-object=$<JOIN:$<TARGET_OBJECTS:host_dw>,
+object=$<JOIN:$<TARGET_OBJECTS:host_${name}>,
 object=>
 ")
+endforeach()
 add_test(NAME tools.guard_mutants COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_guard_mutants.py"
-    "${CMAKE_CURRENT_BINARY_DIR}/guard_mutants.txt")
+    "${CMAKE_CURRENT_BINARY_DIR}/guard_mutants_dw.txt" "${CMAKE_CURRENT_BINARY_DIR}/guard_mutants_dw_user.txt")
 set_tests_properties(tools.guard_mutants PROPERTIES TIMEOUT 3000)

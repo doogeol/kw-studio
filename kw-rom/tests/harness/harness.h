@@ -63,6 +63,7 @@ struct card {                           /* eMMC device, model_emmc.c */
     uint32_t supply_ms;                 /* silent for that long after the supply was switched on; 0 */
     uint32_t cmd1_polls;                /* "not ready" that many times; 2 */
     int      byte_addressed;            /* 0 = sector addressing */
+    int      misalign_ok;               /* ... and it delivers a block at an address that is no multiple of 512; 0 = refused */
     uint32_t areas;                     /* boot areas the device has; 2 */
     int      warm;                      /* what the device was doing when the SoC was reset; WARM_IDLE */
     uint32_t warm_ms;                   /* WARM_WRITING: still busy for that long */
@@ -133,6 +134,10 @@ struct run {
     uint64_t touch_time[32];            /* when each of them was reached */
     uint32_t commands;                  /* eMMC commands sent to the device */
     uint32_t inits;                     /* how often the device was identified (CMD2) */
+    uint32_t asked;                     /* CMD17 that the device got, in whatever state; a test may set it to 0 */
+    struct { uint32_t area, arg; int data; } ask[16];   /* the first of them: the area selected, and whether data followed */
+    uint32_t payload_blocks;            /* blocks behind the first 8 of a slot that were read; not the ROM's question whether a
+                                         * NOR repeats its contents */
     char     answer[64];                /* what the ROM sent over the UART, 0x3F and others as they are */
     uint32_t answer_len;
     uint64_t kick_gap;                  /* longest time between two services of the watchdog */
@@ -149,7 +154,9 @@ uint32_t device_accesses(void);         /* register accesses since the start: "r
 
 /* The judge of the media. The models ask it at every read of a block with the place that the device was told. A place outside of
  * the four slots, or outside of start.only_slot, is a forbidden access: a failure that ends the start and is counted by
- * itself, so that a test of the guards can tell it from a wrong reject code (tests/tools/test_guard_mutants.py). */
+ * itself, so that a test of the guards can tell it from a wrong reject code (tests/tools/test_guard_mutants.py). One more block
+ * is allowed, on the NOR, directly after the header block of a slot: the one 0x80000 away from it, where a chip that is smaller
+ * than the slots shows the same header again. */
 void     judge_read(uint32_t medium, uint32_t area, uint32_t off);
 void     forbidden(const char *what, uint32_t a, uint32_t b) __attribute__((noreturn));
 extern uint32_t forbidden_accesses;

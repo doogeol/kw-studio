@@ -5,11 +5,12 @@
 
 struct kw_flash_ops {
     int (*init)(const struct kw_device *dev);
-    int (*read)(const struct kw_device *dev, uint32_t off, uint8_t *dst, uint32_t len);
+    int (*read)(const struct kw_device *dev, uint32_t first, uint32_t blk, uint8_t *dst);
 };
 /* Wake, reset, then up to 500 ms for "not busy"; -1 at once if the controller of the bus does not finish a byte. */
 KW_INLINE int kw_flash_init(const struct kw_device *dev) { return KW_API(dev, struct kw_flash_ops)->init(dev); }
-/* -1: the controller of the bus stopped, or, without any access, the range does not end before KW_ROM_NOR_CEIL. */
-KW_INLINE int kw_flash_read(const struct kw_device *dev, uint32_t off, uint8_t *dst, uint32_t len)
-{ return KW_API(dev, struct kw_flash_ops)->read(dev, off, dst, len); }
+/* Block blk (512 bytes) of the slot that begins at block first. -1: the controller of the bus stopped, or, without any access,
+ * the block does not end before KW_ROM_NOR_CEIL. */
+KW_INLINE int kw_flash_read(const struct kw_device *dev, uint32_t first, uint32_t blk, uint8_t *dst)
+{ return KW_API(dev, struct kw_flash_ops)->read(dev, first, blk, dst); }
 #endif

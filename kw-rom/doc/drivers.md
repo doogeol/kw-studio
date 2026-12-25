@@ -15,7 +15,7 @@ How the ROM talks to its hardware, and how to add a driver. Which device a board
 
 One call from top to bottom, on the reference board:
 
-    kw_flash_read(KW_DEV_BOOT_FLASH, off, dst, 512)     subsys/boot/rom_medium.c: names a role, knows no driver
+    kw_flash_read(KW_DEV_BOOT_FLASH, first, blk, dst)   subsys/boot/rom_medium.c: names a role, knows no driver
       -> spi_nor_api.read = spi_nor_read(dev, ...)      drivers/flash/spi_nor.c: finds its bus in dev->cfg
            kw_spi_xfer(c->bus, 0x03)
              -> xspi_api.xfer = xspi_xfer(dev, ...)     drivers/spi/xspi.c: finds its address in dev->cfg
@@ -34,7 +34,7 @@ The headers in `include/kw/drivers/` say what each function promises. In short:
 
 | Class | Functions | Drivers | What is easily missed |
 |---|---|---|---|
-| `mmc` | host: `init`, `set_clock`, `cmd`, `read512`, and the table `word`. Used by `mmc_core.c` only, which offers `kw_mmc_init()`, `kw_mmc_read()`, `kw_mmc_done()` to the ROM | `dw_mshc` (Synopsys DW MSHC), `dwcmshc` (Synopsys DWC_mshc) | `init` never waits for DAT0: a device cut off by a reset lets it go only when clocks come |
+| `mmc` | host: `init`, `set_clock`, `cmd`, `read512`, and the table `word`. Used by `mmc_core.c` only, which offers `kw_mmc_init()`, `kw_mmc_read()`, `kw_mmc_known()`, `kw_mmc_done()` to the ROM | `dw_mshc` (Synopsys DW MSHC), `dwcmshc` (Synopsys DWC_mshc) | `init` never waits for DAT0: a device cut off by a reset lets it go only when clocks come |
 | `spi` | `init`, `cs`, `xfer` | `xspi` (PLACEHOLDER) | `xfer` returns `KW_SPI_TIMEOUT` when a byte does not finish, also when the block has no clock and every register reads 0 |
 | `flash` | `init`, `read` | `spi_nor`, on a device of class `spi` | a controller that stops counts as "no chip" at once; no byte may follow one that was not finished, because the chip would take an address for a command |
 | `serial` | `init`, `putc`, `getc`, `flush` | `xuart` (PLACEHOLDER) | `init` leaves the receiver empty, FIFO included; `flush` waits for "transmission complete", not for "room in the FIFO": the image that starts next, or the next attempt of the ROM, may set up the UART in its first instructions; `putc` writes nothing when the transmitter does not get ready |
@@ -54,7 +54,7 @@ listed in `include/kw/rom.h`. The hosts call two of them, `soc_emmc_clock_on()` 
 | Every wait has a bound, `TMO(ms)`; a loop that can last longer than 1 ms calls `kw_wdt_feed()` | tests S9, S10, `host` |
 | State is in static variables of the file: there is one device per driver | error E11 of the generator |
 | A command to a medium is one of contract 3.1 and 3.2, none of which writes | `scripts/check_insn.py` |
-| A driver that puts an address on the wires refuses one behind the last slot before its first access: `KW_ROM_NOR_CEIL`, `KW_ROM_LBA_CEIL` | tests T12, T13 |
+| A driver that puts an address on the wires gets the first block of the slot and the block inside it, and checks both before its first access and before it adds them: `KW_ROM_LBA_FLOOR`, `KW_ROM_LBA_CEIL`, `KW_ROM_NOR_CEIL` | tests T12, T13 |
 | Another device is used through its class, `kw_spi_xfer(c->bus, ...)`, never through its table; the functions behind `cmd` and `xfer`, which take any command, are not called inside their driver either | `scripts/check_insn.py` |
 | An erratum is a property under `defines` of the binding, tested with a plain `if (KW_DT_<DRIVER>_ERRATUM_...)`: 0 bytes where it is absent | - |
 | Every source has a binding or a class, and the reverse | `scripts/check_tree.py` |

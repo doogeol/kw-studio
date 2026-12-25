@@ -135,13 +135,13 @@ static void cmd17(uint32_t arg)
     if (card.blocks)
         size = card.blocks;
     block = 0;
-    if (card.fault != FAULT_BIT30 && !card.says_other)                      /* that one makes the ROM send byte addresses to a sector device, once */
-        judge_read(KW_DT_BOOT_EMMC, area, lba < 0x800000u ? 512 * lba + (card.byte_addressed ? arg % 512 : 0) : 0xFFFFFFFFu);
-    if ((card.byte_addressed && arg % 512) || lba >= size) {
+    if (!(card.byte_addressed && arg % 512))            /* else the device refuses it: no block is read */
+        judge_read(KW_DT_BOOT_EMMC, area, lba < 0x800000u ? 512 * lba : 0xFFFFFFFFu);
+    if ((card.byte_addressed && arg % 512 && !card.misalign_ok) || lba >= size) {
         errors |= OUT_OF_RANGE;
         return;
     }
-    block = (area ? boot_area[area - 1] : user_area) + 512 * lba;
+    block = (area ? boot_area[area - 1] : user_area) + 512 * lba + (card.byte_addressed ? arg % 512 : 0);
     block_kind = 0;
     if (bad_left && area == card.bad_area && lba == card.bad_lba) {
         bad_left--;
@@ -166,6 +166,11 @@ int card_command(uint32_t idx, uint32_t arg, uint32_t *resp)
     }
     if (idx == 2)
         run.inits++;
+    if (idx == 17 && run.asked++ < COUNT(run.ask)) {
+        run.ask[run.asked - 1].area = part & 7u;
+        run.ask[run.asked - 1].arg = arg;
+        run.ask[run.asked - 1].data = 0;
+    }
     CHECK(!start_again || !idx, "CMD%u after an answer that was damaged or missing: CMD0 was due", idx);
     start_again = 0;
     if (!idx)
@@ -228,6 +233,8 @@ int card_command(uint32_t idx, uint32_t arg, uint32_t *resp)
         break;
     default:
         cmd17(arg);
+        if (run.asked <= COUNT(run.ask))
+            run.ask[run.asked - 1].data = block != 0;
         *resp = status();
     }
     if (idx == card.mute) {

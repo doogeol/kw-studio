@@ -14,6 +14,10 @@
  * a boot area. The drivers send no address from there on, whatever the layers above them ask for. */
 #define KW_BL1_NOR_CEIL  0x100000u
 #define KW_BL1_LBA_CEIL  (KW_DT_BOOT_EMMC == 2 ? 4096u : 1024u)
+/* Where they begin on an eMMC for BL1: the first block of slot 3. And the block behind it, whose number is no multiple of 512: a
+ * device with byte addresses refuses it as an address (kw_mmc_init()). */
+#define KW_BL1_LBA_FLOOR (KW_DT_BOOT_EMMC == 2 ? 2304u : 128u)
+#define KW_BL1_LBA_ODD   (KW_DT_BOOT_EMMC == 2 ? 2305u : 129u)
 #define KW_K_CONFIRM     0x4B4F4B4Fu
 #define KW_K_TRIAL       0x4C495254u
 #define KW_K_TRIED       0x44495254u

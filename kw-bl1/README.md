@@ -5,7 +5,7 @@ jumps to it. BL1 chooses a firmware image, checks it, loads it below itself and 
 storage, so it can be replaced in the field; that is why it carries what a ROM must not: clock set-up, work-arounds for bugs
 of the ROM, and the bookkeeping of firmware trials (a new firmware that does not confirm itself is not started again).
 
-It is about 3.7 KB of code on a Cortex-M0 with eMMC and SPI NOR ([sizes](#sizes)). The checks are CRC-32 and a hook for a
+It is about 4.3 KB of code on a Cortex-M0 with eMMC and SPI NOR ([sizes](#sizes)). The checks are CRC-32 and a hook for a
 signature check. That is integrity, not secure boot.
 
 ## A project of its own
@@ -106,25 +106,38 @@ each with a limit of its own; none of them trusts the one before. A refused requ
 | Guard | Where | Checks |
 |---|---|---|
 | R1 header | `hdr_check()` | sizes, load address and entry against the slot and the RAM below BL1: reject code 0x18 |
+| I image layer | `examine()`, `bl1_boot_pair()` | slot 3, 4 or the stream, before the medium layer is asked; at most two slots |
 | R2 window | `medium_read()` | slot 3, 4 or the stream, and the blocks of the request against the length of the slot |
-| R3 end | `kw_mmc_read()`, `kw_flash_read()` | the area, and the address against the end of the last slot (`KW_BL1_LBA_CEIL`, `KW_BL1_NOR_CEIL`) |
+| R3 driver | `kw_mmc_read()`, `kw_flash_read()`, `stream_read()` | the area; the first block of the slot and the block inside it, each by itself, against the slots on the medium (`KW_BL1_LBA_FLOOR`, `KW_BL1_LBA_CEIL`, `KW_BL1_NOR_CEIL`), so no sum can wrap; on the stream the largest file |
 | R4 RAM | `load()` | the destination against the RAM below BL1, and the entry against the payload, once more, just before RAM is written: 0x18 |
 | W1 word | `mark()`, `medium_mark()` | the number of the word, before the block in RAM is changed; slot 3 or 4, and one of the four tried words |
-| W2 list | `kw_mmc_write()`, `kw_flash_program()` | the only places BL1 writes: the state records of slot 3 and 4; on the NOR one tried word in them |
+| W2 list | `kw_mmc_write()`, `kw_flash_program()` | the only places BL1 writes: one tried word in the state records of slot 3 and 4. An eMMC takes whole blocks: its driver reads the record again itself and takes this one word from the caller |
 
-What the driver of the eMMC knows about the device (sector or byte addresses, the area selected last) gives an address its meaning
-behind these guards. It lies in RAM twice, once inverted; when the two do not fit, the driver sends no address, identifies the device
-again and refuses a write. The limits are constants of the image.
+Three things give an address its meaning behind these guards, and each is checked by itself:
+
+- **What lies in RAM**: the medium that is open, and what the driver of the eMMC knows about the device (sector or byte addresses,
+  the area selected last). Each is kept twice, once inverted. When the two do not fit there is no medium; or the driver sends no
+  address, identifies the device again and refuses a write. The limits are constants of the image.
+- **What an eMMC says about its addresses**, in an answer without a CRC. "Byte" is believed when the device refuses a block at an
+  address that is no multiple of 512, and says it a second time; a device that delivers the block counts sectors and is not used.
+  "Sector" is tested before every block whose number is a multiple of 512, a legal byte address: the block behind it is read first.
+- **The size of a SPI NOR.** One that is smaller than the slots repeats its contents. After a valid header the block 0x80000 further
+  on is read; the same header there means 512 KiB or less, and the slot is refused with 0x10.
+
+The last two read a few blocks more than contract 3.1 and 3.2 list for the ROM. They use no other command, and section 3 of the
+contract leaves it to a BL1 to add checks.
 
 `scripts/check_names.py` reads from the sources that the way to a write is `mark()`, `medium_mark()`, then one of the two
 functions with the list, and that nothing can erase. The tests T15 and T16 (`tests/subsys/test_guard.c`) ask every guard directly
 and run whole starts with numbers from the edge of every field; `tools.guard_mutants` takes each guard out of the sources in turn:
-a test must notice it, and the others must still hold. Three things have one guard: a slot number that does not exist and a first
-block so large that its address wraps (R2 alone: BL1 asks for slots 0, 3 and 4 and begins at blocks 0, 1 and 8), and on the eMMC a
-wrong word inside the right state record (W1 alone: the device gets the whole block).
+a test must notice it, and the others must still hold.
 
-BL1 does not ask a medium for its capacity. An eMMC that is too small answers with an error; a SPI NOR that is too small repeats its
-contents, so a board needs one of at least 1 MiB (contract 3).
+**Where one layer is left.** BL1 does not ask a medium for its capacity. An eMMC that is too small answers with an error. Against an
+eMMC that says the wrong kind of address every time, and against a NOR that is too small, the test above is the only thing that
+prevents the wrong access; the checks of the header and the CRC only contain a read. The tests rely on two assumptions about the
+parts: a device with byte addresses refuses a read that crosses a block (READ_BLK_MISALIGN = 0; one that delivers it is not used),
+and a serial flash ignores the address bits above its size. The value of the tried word is not checked by the driver: a wrong one
+counts as "not set", and `mark()` reads it back before a trial starts.
 
 ## Sizes
 
@@ -135,23 +148,23 @@ the loader area 16384. The variables are followed by the stack in the same 4096 
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | vectors, entry, jump | 192 | 140 | 140 | 140 | 140 | 140 | 156 | 156 | 156 | 156 |
 | main flow | 448 | 360 | 360 | 336 | 360 | 408 | 388 | 326 | 326 | 326 |
-| checks, choice, start | 1,152 | 948 | 948 | 952 | 948 | 948 | 948 | 952 | 964 | 964 |
+| checks, choice, start | 1,152 | 984 | 984 | 992 | 984 | 984 | 984 | 988 | 1,000 | 1,000 |
 | CRC-32, delay, copy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 |
-| medium layer | 448 | 376 | 376 | 254 | 376 | 428 | 384 | 388 | 388 | 388 |
-| eMMC device | 832 | 820 | 820 | 0 | 820 | 820 | 548 | 828 | 820 | 820 |
-| eMMC host | 1,024 | 590 | 586 | 0 | 590 | 590 | 590 | 552 | 540 | 552 |
-| SPI NOR | 544 | 508 | 508 | 508 | 508 | 508 | 508 | 502 | 502 | 498 |
+| medium layer | 608 | 508 | 508 | 366 | 508 | 564 | 512 | 516 | 516 | 516 |
+| eMMC device | 1,088 | 1,034 | 1,034 | 0 | 1,034 | 1,034 | 758 | 1,022 | 1,022 | 1,022 |
+| eMMC host | 896 | 590 | 586 | 0 | 590 | 590 | 590 | 552 | 540 | 552 |
+| SPI NOR | 544 | 524 | 524 | 524 | 524 | 524 | 524 | 512 | 512 | 508 |
 | SPI controller | 512 | 86 | 86 | 86 | 86 | 86 | 86 | 78 | 78 | 78 |
 | UART | 512 | 0 | 0 | 0 | 0 | 156 | 0 | 0 | 0 | 0 |
 | clock controller | 256 | 0 | 0 | 0 | 0 | 0 | 48 | 0 | 0 | 0 |
 | device objects | 128 | 44 | 44 | 24 | 44 | 60 | 56 | 44 | 44 | 44 |
-| stream | 192 | 0 | 0 | 0 | 0 | 128 | 0 | 0 | 0 | 0 |
-| hooks of chip and board | 1,536 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| padding | | 6 | 6 | 6 | 6 | 6 | 6 | 4 | 4 | 4 |
-| **image** | 8,192 | **4,052** | **4,048** | **2,480** | **4,052** | **4,452** | **3,892** | **4,004** | **3,996** | **4,004** |
-| variables in RAM | | 588 | 588 | 580 | 588 | 592 | 592 | 592 | 592 | 592 |
+| stream | 192 | 0 | 0 | 0 | 0 | 132 | 0 | 0 | 0 | 0 |
+| hooks of chip and board | 1,280 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| padding | | 8 | 8 | 6 | 8 | 8 | 8 | 4 | 4 | 4 |
+| **image** | 8,192 | **4,452** | **4,448** | **2,648** | **4,452** | **4,860** | **4,284** | **4,372** | **4,372** | **4,380** |
+| variables in RAM | | 592 | 592 | 584 | 592 | 596 | 596 | 596 | 596 | 596 |
 
-The deepest stack seen on the emulator is 512 bytes with the DW MSHC and 528 with the DWC_mshc, both in a BL1 with a stream; `sim.start` fails above 600.
+The deepest stack seen on the emulator is 560 bytes with the DW MSHC and 576 with the DWC_mshc, both in a BL1 with a stream; `sim.start` fails above 600.
 The fastest poll loop takes 9 cycles on a Cortex-M0: the wait for the end of a byte in the UART and for the
 end of busy of the DW MSHC. That is `kw,poll-cycles` in `soc/kwref_arm/soc.dtsi`; `sim.waits` shows how long each wait really lasts.
 

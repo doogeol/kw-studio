@@ -65,13 +65,15 @@ static uint32_t examine(uint32_t type, uint32_t slot, uint32_t want, struct cand
     uint32_t r;
 
     c->rank = 0;
+    if (slot > 4u)
+        return KW_RJ_NONE;              /* no such slot: the medium layer is not asked */
     if (medium_read(slot, 0, 1, rom_blk))
         return KW_RJ_READ_HDR;
     memcpy(&c->h, rom_blk, sizeof(c->h));
     r = hdr_check(&c->h, type);
     if (r)
         return r;
-    if (medium_read(slot, 1, 1, rom_blk))
+    if (medium_repeats(slot, &c->h) || medium_read(slot, 1, 1, rom_blk))
         return KW_RJ_READ_HDR;
     c->conf = *(const uint32_t *)(const void *)rom_blk == (c->h.hdr_crc ^ KW_K_CONFIRM);
     c->rank = (uint8_t)(slot && slot == want ? 3 : c->conf ? 2 : 1);
@@ -131,7 +133,7 @@ uint32_t rom_boot_pair(uint32_t type, uint32_t slot0, uint32_t nslots, uint32_t 
     c[0].h.version = 0;
     c[1].h.version = 0;
     c[1].rank = 0;
-    for (i = 0; i < nslots; i++) {
+    for (i = 0; i < nslots && !(i > 1u); i++) {     /* c[] has two, whatever the caller says */
         r = examine(type, slot0 + i, want, &c[i]);
         set_rej(slot0 + i, r);
     }

@@ -103,17 +103,20 @@ extern struct kw_share *bl1_share;      /* the shared block, or a private stand-
 extern uint32_t bl1_rom;                /* version of the ROM that started this BL1 (information block), 0 = unknown */
 extern uint32_t bl1_chip;               /* chip id this image runs on: from the information block, else of the build */
 extern uint32_t bl1_wdt;                /* watchdog seconds for a trial start: request, else KW_CFG_BL1_TRIAL_WDT_S; 0 = none */
-extern uint8_t bl1_blk[512];            /* the one block buffer: a header block, then a state block */
+extern uint8_t bl1_blk[512] __attribute__((aligned(4)));     /* the one block buffer: a header block, then a state block */
 
 /* Medium layer (subsys/boot/bl1_medium.c). */
-extern uint8_t medium_now;              /* the medium opened last (KW_MEDIUM_*) */
+uint32_t medium_cur(void);              /* the medium opened last (KW_MEDIUM_*); 0 when the two copies of it differ */
 int  medium_open(uint32_t medium);      /* KW_MEDIUM_*: start it from reset, whatever the ROM left; -1 absent or not built in */
 /* n blocks from block blk of slot 3 / 4 (0 = stream); -1 without any access for another slot or a block outside of it. */
 int  medium_read(uint32_t slot, uint32_t blk, uint32_t n, uint8_t *dst);
-/* Stores the changed state block held in bl1_blk: eMMC writes the whole block 1 of the slot, NOR programs
- * the 4 bytes at offset off of it (bits only clear). The caller reads back. -1 without any access when off is not the place of
+/* Stores the 4 bytes at offset off of bl1_blk in the state block, block 1 of the slot: NOR programs them (bits only clear), eMMC
+ * reads the block again, changes them and writes it. The caller reads back. -1 without any access when off is not the place of
  * a tried word or the slot is not 3 or 4: BL1 writes nothing else (contract 4.2). */
 int  medium_mark(uint32_t slot, uint32_t off);
+/* 1: this NOR shows the header h of the slot a second time, half of the slots further on, so it is smaller than they are; or it
+ * could not be asked. 0: not so, and every medium that is no NOR. Overwrites bl1_blk. */
+int  medium_repeats(uint32_t slot, const struct kw_img_hdr *h);
 void medium_close(void);                /* before the jump: eMMC CMD0; stream: sends 'K' */
 
 /* Own recovery stream (subsys/stream/stream.c, only with KW_DT_BOOT_STREAM) on the UART that the board calls

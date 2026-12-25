@@ -26,7 +26,7 @@ and `devicetree_generated.h` gives it the name of its role: `#define KW_DEV_BOOT
 never a label. A read of one block goes this way:
 
 ```
-subsys/boot/bl1_medium.c    kw_mmc_read(KW_DEV_BOOT_MMC, area, block, buffer)
+subsys/boot/bl1_medium.c    kw_mmc_read(KW_DEV_BOOT_MMC, area, first, block, buffer)
 drivers/mmc/mmc_core.c      kw_mmc_host_cmd(dev, KW_MMC_CMD17, ...), kw_mmc_host_read512(dev, ...)      the eMMC device
 include/kw/drivers/mmc.h    ((const struct kw_mmc_ops *)dev->api)->read512(dev, ...)                    one jump
 drivers/mmc/dw_mshc.c       dw_mshc_read512(dev, ...): const struct dw_mshc_cfg *c = dev->cfg; ...      the controller
@@ -43,14 +43,16 @@ an object that is declared and never defined: the code of the flow stands behind
 
 | Class | Header `include/kw/drivers/` | A driver provides | Who calls it | Drivers here |
 |---|---|---|---|---|
-| `mmc` | `mmc.h` | `init`, `set_clock`, `cmd`, `read512`, `write512`, the command words `word[]` | `mmc_core.c`, which offers `kw_mmc_init()`, `_read()`, `_write()`, `_done()` | `dw_mshc`, `dwcmshc` |
+| `mmc` | `mmc.h` | `init`, `set_clock`, `cmd`, `read512`, `write512`, the command words `word[]` | `mmc_core.c`, which offers `kw_mmc_init()`, `_read()`, `_write()`, `_known()`, `_done()` | `dw_mshc`, `dwcmshc` |
 | `spi` | `spi.h` | `init`, `cs`, `xfer` | the flash driver on the bus | `xspi` (PLACEHOLDER) |
 | `flash` | `flash.h` | `init`, `read`, `program` | medium layer | `spi_nor` |
 | `serial` | `serial.h` | `init`, `putc`, `flush`, `getc` | stream, medium layer, main flow | `xuart` (PLACEHOLDER) |
 | `watchdog` | `watchdog.h` | `feed`, `arm` | every loop that waits: `kw_wdt_feed()`; the start of a firmware: `kw_wdt_arm()` | none yet |
 | `clock` | `clock.h` | `init` | `bl1_main()`: `kw_clock_init()` | `clkc` (PLACEHOLDER) |
 
-The headers say what each function has to do and return. Watchdog and clock are called without a device: it is the one that the board
+The headers say what each function has to do and return. A read of the eMMC or of a flash gets the first block of the slot and the
+block inside it, and the driver checks both before it adds them. A write of the eMMC gets the block and the offset of one word; the
+rest of the block comes from the device. Watchdog and clock are called without a device: it is the one that the board
 names as `kw,watchdog` or `kw,clock`, and without one the calls are empty.
 
 What is **not** a driver: glue between an IP and its chip (clock gate and reset of the eMMC host, vendor registers) is a hook of the

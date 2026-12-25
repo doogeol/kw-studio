@@ -64,57 +64,67 @@ supplies. The ROM itself contains no name and no `if` about a chip.
 ## Size
 
 Bytes, `arm-none-eabi-gcc` 13.3.1, SPI controller and UART still placeholders. `rom.bin` has always 16,384 bytes; "used" is
-what is not filler, with the 16 bytes of the end record. RAM: 532 bytes of `.bss`, no `.data`; the deepest stack seen in the
-emulator is 528 bytes of the 1,024 guaranteed.
+what is not filler, with the 16 bytes of the end record. RAM: 536 bytes of `.bss`, no `.data`; the deepest stack seen in the
+emulator is 552 bytes of the 1,024 guaranteed.
 
 | Part | Budget | `ref_m0` | `ref_m0_h` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_t` | `ref_m3` | `ref_m4f` | `ref_m7f` |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | vector table | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 64 | 64 | 64 |
 | reset, parking, relay, jump | 256 | 164 | 164 | 164 | 92 | 164 | 92 | 164 | 140 | 140 | 140 |
 | main flow, end record | 512 | 372 | 372 | 372 | 372 | 344 | 340 | 388 | 336 | 336 | 336 |
-| images: checks, order, load, start | 1,024 | 792 | 800 | 792 | 792 | 792 | 792 | 800 | 808 | 824 | 820 |
+| images: checks, order, load, start | 1,024 | 828 | 832 | 828 | 828 | 828 | 828 | 832 | 844 | 852 | 848 |
 | CRC-32, delay, memcpy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 174 | 172 | 172 | 172 |
-| medium layer | 352 | 320 | 320 | 320 | 320 | 228 | 228 | 320 | 332 | 332 | 332 |
-| eMMC device | 640 | 560 | 560 | 560 | 560 | 0 | 0 | 560 | 552 | 552 | 552 |
+| medium layer | 512 | 452 | 452 | 452 | 452 | 344 | 344 | 452 | 456 | 456 | 456 |
+| eMMC device | 768 | 730 | 730 | 730 | 730 | 0 | 0 | 730 | 732 | 732 | 732 |
 | eMMC host | 896 | 466 | 498 | 482 | 498 | 0 | 0 | 474 | 444 | 456 | 444 |
-| SPI NOR | 320 | 304 | 304 | 304 | 304 | 304 | 304 | 304 | 316 | 318 | 316 |
+| SPI NOR | 320 | 314 | 314 | 314 | 314 | 314 | 314 | 314 | 308 | 310 | 308 |
 | SPI controller (placeholder) | 512 | 90 | 90 | 90 | 90 | 90 | 90 | 90 | 78 | 78 | 78 |
 | UART (placeholder) | 512 | 154 | 154 | 154 | 154 | 154 | 154 | 154 | 126 | 126 | 126 |
-| stream | 192 | 128 | 128 | 128 | 128 | 128 | 128 | 128 | 132 | 132 | 132 |
+| stream | 192 | 132 | 132 | 132 | 132 | 132 | 132 | 132 | 140 | 140 | 140 |
 | device objects and their numbers | 128 | 60 | 60 | 60 | 60 | 40 | 40 | 60 | 60 | 60 | 60 |
 | hooks | 1,024 | 0 | 0 | 0 | 0 | 0 | 0 | 84 | 0 | 0 | 0 |
-| padding | - | 6 | 2 | 6 | 2 | 4 | 4 | 8 | 0 | 2 | 0 |
-| **used** | 6,816 | **3,780** | **3,816** | **3,796** | **3,736** | **2,612** | **2,536** | **3,900** | **3,560** | **3,592** | **3,572** |
+| padding | - | 10 | 6 | 10 | 6 | 6 | 6 | 12 | 0 | 2 | 0 |
+| **used** | 7,104 | **4,136** | **4,168** | **4,152** | **4,092** | **2,780** | **2,704** | **4,252** | **3,900** | **3,924** | **3,904** |
 
 The budgets are in `scripts/budget.txt`; `scripts/check_size.py` fails the build over any of them, or above 8,192 bytes in all.
 
 ## The guards of a storage access
 
-No single mistake may let a number from a header reach a wrong place of a medium or of RAM. Between the header and the wires there
-are four checks, in four functions, each with a limit of its own; none of them trusts the one before.
+No single mistake may let a number from a header reach a wrong place of a medium or of RAM. Between the header and the wires lie
+several checks, in different functions, each with a limit of its own; none of them trusts the one before.
 
 | Guard | Where | Checks | Refused as |
 |---|---|---|---|
 | R1 header | `hdr_check()` | sizes, load address and entry against the slot and the code RAM | 0x18 |
+| I image layer | `examine()`, `rom_boot_pair()` | slot 0 to 4, before the medium layer is asked; at most two slots | 0x00: nothing was asked |
 | R2 window | `medium_read()` | the slot number, and the blocks of the request against the length of the slot | failed read: 0x10, 0x20 |
-| R3 end | `kw_mmc_read()`, `kw_flash_read()` | the area, and the address against the end of the last slot (`KW_ROM_LBA_CEIL`, `KW_ROM_NOR_CEIL`) | failed read: 0x10, 0x20 |
+| R3 driver | `kw_mmc_read()`, `kw_flash_read()`, `stream_read()` | the area; the first block of the slot and the block inside it, each by itself, against the slots on the medium (`KW_ROM_LBA_FLOOR`, `KW_ROM_LBA_CEIL`, `KW_ROM_NOR_CEIL`), so no sum can wrap; on the stream the largest file | failed read: 0x10, 0x20 |
 | R4 RAM | `load()` | the destination against the code RAM, and the entry against the payload, once more, just before RAM is written | 0x18 |
 
-What the driver of the eMMC knows about the device (sector or byte addresses, the area selected last) gives an address its meaning
-behind these guards. It lies in RAM twice, once inverted; when the two do not fit, the driver sends no address and identifies the
-device again. The limits themselves are constants in the ROM: there is no limit in RAM that a stray write could move.
+Three things give an address its meaning behind these guards, and each is checked by itself:
+
+- **What lies in RAM**: the medium that is open, and what the driver of the eMMC knows about the device (sector or byte addresses,
+  the area selected last). Each is kept twice, once inverted. When the two do not fit there is no medium, or the driver sends no
+  address and identifies the device again. The limits themselves are constants in the ROM: no stray write can move one.
+- **What an eMMC says about its addresses**, in an answer without a CRC. "Byte" is believed when the device refuses a block at an
+  address that is no multiple of 512, and says it a second time; a device that delivers the block counts sectors and is not used.
+  "Sector" is tested before every block whose number is a multiple of 512, a legal byte address: the block behind it is read first.
+- **The size of a SPI NOR.** One that is smaller than the slots repeats its contents. After a valid header the block 0x80000 further
+  on is read; the same header there means 512 KiB or less, and the slot is refused with 0x10.
 
 A refused request causes no access at all. `_Static_assert` in `rom_medium.c` ties R2 and R3 to the same slots.
 
-The ROM does not ask a medium for its capacity: contract 3.1 and 3.2 have no command for it. An eMMC that is too small answers the
-read with an error, and the slot is unusable. A SPI NOR that is too small gives no error, it repeats its contents: a board needs
-one of at least 1 MiB (contract 3), and only the checks of the header and the CRC of the image stand between a wrong part and a start. The same holds for an eMMC that
-says "byte addresses" in both identifications although it counts sectors: the ROM reads wrong blocks, and nothing starts from them.
+**Where one layer is left.** The ROM does not ask a medium for its capacity: contract 3.1 and 3.2 have no command for it. Against an
+eMMC that says the wrong kind of address every time, the test of its behaviour is the only thing that prevents the read of a foreign
+block; the checks of the header and the CRC of the image only keep it from starting. The test relies on two assumptions about the
+parts, to be confirmed before a mask: a device with byte addresses refuses a read that crosses a block (READ_BLK_MISALIGN = 0; one
+that delivers it is not used as a boot medium), and a serial flash ignores the address bits above its size. A flash that answers
+0xFF there instead is not found by its size; it brings no foreign data, and the CRC refuses the image.
 
 The tests T12 and T13 (`tests/subsys/test_guard.c`) ask every guard directly and run whole starts with numbers from the edge of
 every field. `tools.guard_mutants` takes each guard out of the sources in turn: a test must notice it, and the others must
-still hold. There is no switch in the sources that does this. Two places have one guard: a slot number that does not exist, and a
-first block so large that its address wraps, are seen by R2 alone; the ROM asks for slots 0 to 4 and begins at blocks 0, 1 and 8.
+still hold; for the two tests of an eMMC, which have no other behind them, it wants to see the foreign read. There is no switch in
+the sources that does this.
 
 **Before any tape-out:** these guards cannot be added to a mask later. A ROM without them (built before 2026-12-25) must not be frozen.
 

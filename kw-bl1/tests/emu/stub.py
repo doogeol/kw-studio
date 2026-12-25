@@ -143,12 +143,16 @@ class Storage:
         return self.card.blocks.get(where, bytes(512))
 
     def history(self):
-        """The reads and writes since the last call: ('read' or 'write', slot, block)."""
+        """The reads and writes since the last call: ('read' or 'write', slot, block).  On the NOR the read behind that of a header is
+        ('probe', slot, 0) when it goes 0x80000 further: does a flash that is smaller than the slots show the header again?"""
         places = {self.place(slot, block): (slot, block) for slot in (3, 4) for block in range(896)}
         log, out = self.flash.log if self.medium == NOR else self.card.log, []
         for entry in log:
             if entry[0] == 'program':
                 out.append(('write',) + places[entry[1] & ~511])
+            elif entry[0] == 'read' and self.medium == NOR and out and out[-1][0] == 'read' and out[-1][2] == 0 and \
+                    entry[1] == self.place(out[-1][1], 0) ^ 0x80000:
+                out.append(('probe', out[-1][1], 0))
             elif entry[0] in ('read', 'write'):
                 out.append((entry[0],) + places[entry[1] if self.medium == NOR else entry[1:3]])
         self.commands = [entry[1:] for entry in self.card.log if entry[0] == 'cmd']
