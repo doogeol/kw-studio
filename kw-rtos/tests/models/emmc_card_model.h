@@ -38,7 +38,7 @@ struct emmc_card_cfg {
     uint8_t  rst_n_function;        /* RST_n_FUNCTION: only 1 makes the device obey RST_n */
     uint8_t  has_cache;
     uint8_t  native_4k;             /* 1: 4 KiB sectors without emulation: no single-block commands */
-    uint8_t  boot_wp;               /* bit n: boot area n + 1 is write protected */
+    uint8_t  boot_wp;               /* bit n: boot area n + 1 is write protected, whatever BOOT_WP [173] says */
 };
 
 /* Faults, all off after emmc_card_init(). A test changes them at any time. "n-th": counted from now, 0 is the next one; -1

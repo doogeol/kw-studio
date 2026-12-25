@@ -26,6 +26,9 @@
 #else
 #define UPDATE_MEDIUM 2
 #endif
+#if KW_CFG_EMMC_BOOT_WP && UPDATE_MEDIUM == 1
+#error "KW_CFG_EMMC_BOOT_WP=1 protects the boot areas of the eMMC, and the slots of this board are there: no update could be written"
+#endif
 #define ON_NOR (UPDATE_MEDIUM == 3)
 #if ON_NOR
 #include <kw/drivers/flash.h>

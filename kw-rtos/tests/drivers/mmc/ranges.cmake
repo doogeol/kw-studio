@@ -1,15 +1,36 @@
-# Requests that leave the device, on the host without registers; and the same with an entry check that lets everything through:
-# the device model has to see it.
-include(${CMAKE_CURRENT_LIST_DIR}/../dma/dma.inc)               # kw_dma_control()
+# Requests that leave the device, and the guards of the subsystem one by one (kw/guard.h), on the host without registers. The
+# controls take one layer out: the test has to notice, and nothing may get through; without entry and issue check the device model
+# has to see it. The test compiles the subsystem itself, to reach the last check.
+include(${KW_ROOT}/tests/harness/guard_controls.inc)
 set(dir ${CMAKE_CURRENT_SOURCE_DIR})
-set(on CONFIG KW_CFG_EMMC=1 KW_CFG_STORAGE=1)
-set(ranges VARIANTS c01 SOURCES test_emmc_ranges.c mmc_fixture.c fake_fixture.c ${KW_ROOT}/tests/models/emmc_card_model.c
+set(on KW_CFG_EMMC=1 KW_CFG_STORAGE=1)
+set(test VARIANTS c01 SOURCES test_emmc_ranges.c test_emmc_guard.c mmc_fixture.c fake_fixture.c ${KW_ROOT}/tests/models/emmc_card_model.c
     ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc storage DTS full DT_OVERLAYS ${dir}/fake.overlay.dts)
-kw_add_host_test(drv_mmc_ranges ${ranges} DEFINES MMC_STAND_IN=1 MMC_RANGES=1 ${on})
-kw_add_host_test(drv_mmc_ranges_erase ${ranges} DEFINES MMC_STAND_IN=1 MMC_RANGES=1 ${on} KW_CFG_EMMC_ERASE=1)
-kw_dma_control(drv_mmc_ranges_control ${KW_ROOT}/subsys/emmc/kw_emmc.c "block > limit || count > limit - block"
-               "(block > limit && count == 0u)"
-               ${ranges} DEFINES MMC_STAND_IN=1 MMC_RANGES=1 KW_SWEEP_MUTANT=2 ${on} KW_CFG_EMMC_ERASE=1)
-foreach(area drv_mmc_ranges drv_mmc_ranges_erase drv_mmc_ranges_control)
-  target_include_directories(t_${area}_c01 PRIVATE ${KW_ROOT}/tests/drivers/block)
+set(layers EMMC_L1 EMMC_READ2 EMMC_BUF EMMC_L2 EMMC_L4 EMMC_CARD SEAL LATCH)
+kw_add_host_test(drv_mmc_ranges ${test} CONFIG ${on})
+kw_add_host_test(drv_mmc_ranges_erase ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1 KW_CFG_EMMC_RELIABLE=1)
+kw_add_host_test(drv_mmc_ranges_small ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1 KW_CFG_STORAGE_GUARD=1)
+kw_add_host_test(drv_mmc_ranges_no_latch ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1 KW_CFG_STORAGE_GUARD_LATCH=0)
+kw_guard_controls(drv_mmc_ranges LAYERS ${layers} PATH EMMC_L2 EMMC_L4 TEST ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1)
+set(areas drv_mmc_ranges drv_mmc_ranges_erase drv_mmc_ranges_small drv_mmc_ranges_no_latch drv_mmc_ranges_blind_control)
+foreach(layer ${layers})
+  string(TOLOWER ${layer} layer)
+  list(APPEND areas drv_mmc_ranges_no_${layer}_control)
 endforeach()
+foreach(area ${areas})
+  target_include_directories(t_${area}_c01 PRIVATE ${KW_ROOT}/tests/drivers/block)
+  target_compile_definitions(t_${area}_c01 PRIVATE MMC_STAND_IN=1 MMC_RANGES=1)
+  get_target_property(files host_${area}_c01.normal SOURCES)
+  set(kept ${files})
+  list(FILTER kept EXCLUDE REGEX "/subsys/emmc/kw_emmc(_erase)?[.]c$")
+  if(kept STREQUAL files)
+    message(FATAL_ERROR "${area}: the driver set has no source of subsys/emmc")
+  endif()
+  set_property(TARGET host_${area}_c01.normal PROPERTY SOURCES ${kept})
+endforeach()
+
+# The protection of the boot areas by the device.
+kw_add_host_test(drv_mmc_boot_wp VARIANTS c01 SOURCES test_emmc_boot_wp.c mmc_fixture.c fake_fixture.c
+  ${KW_ROOT}/tests/models/emmc_card_model.c ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc storage DTS full
+  DT_OVERLAYS ${dir}/fake.overlay.dts DEFINES MMC_STAND_IN=1 MMC_BOOT_WP=1 CONFIG ${on} KW_CFG_EMMC_ERASE=1 KW_CFG_EMMC_BOOT_WP=1)
+target_include_directories(t_drv_mmc_boot_wp_c01 PRIVATE ${KW_ROOT}/tests/drivers/block)

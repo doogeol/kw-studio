@@ -163,6 +163,7 @@ static void test_modes(void)
         CHECK(mmc_start(t[i].part) == KW_DEV_READY);
         board(width, t[i].hs, t[i].f_max);
         CHECK(mmc_reattach() == KW_DEV_READY && mmc_sound());
+        CHECK(mmc_card.commands[8] == 2u);                      /* the size is read twice, on one line, too */
         CHECK(kw_emmc_get_info(HOST, &n) == KW_OK && n.clock_hz == mmc_hw_hz(t[i].hz) && n.bus_width == width && n.timing == t[i].timing);
         CHECK(mmc_count(6, 0x03B90100u) == t[i].timing && mmc_count(6, 0x03B70000u | (width / 4u) << 8) == (width != 1u) &&
               mmc_count(6, 0x03BB0000u | t[i].power << 8) == (t[i].power != 0u));
@@ -246,6 +247,7 @@ static void test_address_error(void)
     for (i = 0; i < 4u; i++) {                                  /* the device refuses what EXT_CSD says it has */
         uint32_t n = 1u + (i & 1u) * 3u;
 
+        CHECK(mmc_start('A') == KW_DEV_READY);                  /* the record of the guard is gone: a write is sent again */
         mmc_card.fault.range_err_cmd = 0;
         if (i < 2u)
             CHECK(kw_emmc_read(HOST, USER, 5, mmc_back, n) == KW_EINVAL);

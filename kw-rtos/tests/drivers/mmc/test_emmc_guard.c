@@ -1,0 +1,374 @@
+/* The guards of the eMMC subsystem, one by one (kw/guard.h): what the size of a device is made of, the last check before a command
+ * alone and behind memory that somebody has overwritten, the refusal of the device itself, and the stop of all writes. The sweep
+ * over the whole of kw/emmc.h is test_emmc_ranges.c, in the same program. Without a layer (KW_GUARD_MUT) some of this fails, and
+ * still nothing leaves its area. On the one-thread stand-in. */
+#include <kw/storage.h>
+#include "kw_sweep.h"
+#include "mmc_fixture.h"
+#include "../../../subsys/emmc/kw_emmc.c"       /* compiled here: nobody gets past the entry to the last check */
+#include "../../../subsys/emmc/kw_emmc_erase.c"
+
+static uint8_t nothing[1];
+static struct kw_sweep_medium medium = { nothing, nothing, 0, &mmc_card.nlog, 0, 0 };
+
+static struct kw_guard_trip trip(void)
+{
+    struct kw_guard_trip t;
+
+    kw_guard_get(&t);
+    return t;
+}
+/* The record says `site`. A build without a record has none. */
+static int tripped(uint32_t site) { return KW_CFG_STORAGE_GUARD < 2 ? trip().trips == 0u : trip().trips != 0u && trip().site == site; }
+
+enum { READ, WRITE, TRIM, OPS };
+static int ask(uint32_t op, uint32_t area, uint32_t block, uint32_t count)
+{
+    return op == READ ? kw_emmc_read(HOST, area, block, mmc_back, count) :
+           op == WRITE ? kw_emmc_write(HOST, area, block, mmc_buf, count) :
+#if KW_CFG_EMMC_ERASE
+           kw_emmc_erase(HOST, area, block, count, KW_EMMC_ERASE_TRIM);
+#else
+           KW_ENOTSUP;
+#endif
+}
+
+/* 1: the call ends so, nothing forbidden has happened, and if it was refused the device has seen no command. */
+static int ends(uint32_t op, uint32_t area, uint32_t block, uint32_t count, int want)
+{
+    int r = KW_OK, ok;
+
+    if (op == TRIM && !KW_CFG_EMMC_ERASE)
+        return 1;
+    medium.seen = mmc_card.nlog;
+    r = ask(op, area, block, count);
+    ok = want == KW_OK ? kw_sweep_accepted(&medium, "eMMC", op << 4 | area, block, count, 0) :
+                         kw_sweep_refused(&medium, "eMMC", op << 4 | area, block, count, 0);
+    mmc_card.violations = 0;
+    if (!ok || r != want)
+        printf("  call %u, area %u, block 0x%x, count %u: %d, not %d\n", op, area, block, count, r, want);
+    return ok && r == want;
+}
+
+/* ---- the size of the device ---- */
+#define MIB2048 0x400000u
+
+/* A size in one register that the other does not confirm: the device works, the smaller one holds, and get_info() tells. */
+static void test_capacity(void)
+{
+    static const struct { char part; uint32_t blocks, stated, csd, size, doubt; } t[] = {
+        { 'B', 2097152u, 2097152u, 2097152u, 2097152u, 0 },
+        { 'B', 2097152u, 0u, 2097152u, 2097152u, 0 },               /* only the CSD states it */
+        { 'B', 2097152u + 1000u, 2097152u + 1000u, 2097152u, 2097152u + 1000u, 0 },     /* the CSD is not finer than 1 MiB */
+        { 'B', 2097152u - 1000u, 2097152u - 1000u, 2097152u, 2097152u - 1000u, 0 },
+        { 'B', 2097152u, 2097152u * 2u, 2097152u, 2097152u, 1 },
+        { 'B', 2097152u, 2097152u + 1024u, 2097152u, 2097152u, 1 },
+        { 'B', 1048576u, 1048576u, 2097152u, 1048576u, 1 },
+        { 'B', MIB2048, MIB2048, MIB2048, MIB2048, 0 },
+        { 'A', MIB2048 + 1u, MIB2048 + 1u, 0u, MIB2048 + 1u, 0 },
+        { 'A', MIB2048, MIB2048, 0u, MIB2048, 1 },                  /* small, with sector addresses: such devices exist */
+        { 'A', 30535680u, 30535680u, 2097152u, 30535680u, 1 },
+    };
+    struct kw_emmc_info info;
+    uint32_t i, op;
+
+    for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+        mmc_power_on_sized(t[i].part, t[i].blocks, t[i].stated, t[i].csd, 2);
+        CHECK(mmc_probe() == 0 && kw_emmc_get_info(HOST, &info) == KW_OK);
+        CHECK(info.sec_count == t[i].size && info.size_doubt == t[i].doubt && info.boot_blocks == 512u);
+        for (op = READ; op < OPS; op++) {
+            CHECK(ends(op, USER, t[i].size - 1u, 1, KW_OK) && ends(op, USER, 0, 1, KW_OK));
+            CHECK(ends(op, USER, t[i].size, 1, KW_EINVAL) && ends(op, USER, t[i].size - 1u, 2, KW_EINVAL));
+        }
+        CHECK(trip().trips == 0u);
+    }
+}
+
+/* What the first reading of EXT_CSD says and the second does not. */
+static uint32_t lie_at, lies, readings;
+static uint8_t lie, truth;
+static void liar(void *arg, struct emmc_card *c, uint8_t index, uint32_t cmd_arg)
+{
+    (void)arg; (void)cmd_arg;
+    if (index != 8u)
+        return;
+    c->ext_csd[lie_at] = (readings & 1u) == 0u && readings / 2u < lies ? lie : truth;
+    readings++;
+}
+
+static void test_second_reading(void)
+{
+    static const struct { uint8_t at, says; uint32_t area, end; } t[] = {
+        { 215, 0x7F, USER, A_BLOCKS }, { 226, 9, BOOT1, A_BOOT },
+    };
+    uint32_t i;
+
+    for (i = 0; i < 2u; i++) {
+        mmc_power_on('A');
+        lie_at = t[i].at;
+        lie = t[i].says;
+        truth = mmc_card.ext_csd[lie_at];
+        readings = 0;
+        lies = 1;
+        mmc_card.hook = liar;
+        CHECK(mmc_probe() == 0 && kw_dev_is_ready(HOST) && mmc_card.commands[0] == 2u && mmc_sound());      /* once: again */
+        CHECK(ends(WRITE, t[i].area, t[i].end, 1, KW_EINVAL));
+
+        mmc_power_on('A');
+        readings = 0;
+        lies = 1000;
+        mmc_card.hook = liar;
+        CHECK(mmc_probe() == 1 && kw_dev_error(HOST) == KW_EIO && mmc_card.commands[0] == KW_CFG_EMMC_RETRIES + 1u);
+        if (kw_dev_is_ready(HOST))              /* a layer is missing. The next one was made of the other reading */
+            CHECK(ends(WRITE, t[i].area, t[i].end, 1, KW_EINVAL));
+    }
+}
+
+/* A host that says it takes no block: every transfer would last for ever. */
+static void test_host_without_blocks(void)
+{
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    H->max_blocks = 0;
+    CHECK(kw_emmc_attach(HOST) == KW_EINVAL && mmc_card.nlog == 0u && H->lock.owner == NULL);
+    H->max_blocks = 256;
+}
+
+/* ---- the entry ---- */
+static void test_buffer(void)
+{
+    uint8_t *const end = (uint8_t *)(UINTPTR_MAX - 1000u);
+
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_card.fault.absent = 1;                  /* nobody touches these addresses, whatever is missing */
+    CHECK(kw_emmc_read(HOST, USER, 0, end, 2) == KW_EINVAL && kw_emmc_write(HOST, USER, 0, end, 2) == KW_EINVAL);
+    CHECK(kw_emmc_read(HOST, USER, 0, mmc_back, 1u << 23) == KW_EINVAL && kw_emmc_write(HOST, USER, 0, mmc_buf, 1u << 23) == KW_EINVAL);
+    CHECK(mmc_card.nlog == 0u);
+    mmc_card.fault.absent = 0;
+#if KW_CFG_EMMC_ERASE                           /* it has no buffer: 4 GiB and more in one call are good */
+    CHECK(mmc_start('A') == KW_DEV_READY && ends(TRIM, USER, 0, A_BLOCKS, KW_OK));
+#endif
+}
+
+/* ---- the last check alone ---- */
+static void test_issue(void)
+{
+    static struct kw_sweep_set blocks, counts;
+    static const struct { char part; uint32_t size, boot; } parts[] = { { 'A', A_BLOCKS, 4 }, { 'B', 4096u, 1 } };
+    uint32_t p, area, now, i, j, bad = 0, refused = 0;
+
+    for (p = 0; p < 2u; p++) {
+        mmc_power_on_sized(parts[p].part, parts[p].size, parts[p].size, p != 0u ? parts[p].size : 0u, parts[p].boot);
+        CHECK(mmc_probe() == 0 && kw_mmc_host_lock(HOST) == KW_OK);
+        mmc_guard_forget();
+        for (area = 0; area < 4u; area++)
+            for (now = 0; now < 3u; now++) {
+                const uint32_t limit = area > BOOT2 ? 0u : area != USER ? parts[p].boot * 256u : parts[p].size;
+
+                if (now != USER)
+                    CHECK(kw_emmc_area_begin(HOST, now) == KW_OK);
+                kw_sweep_edges(&blocks, limit, 8);
+                kw_sweep_wraps(&blocks, 512);
+                kw_sweep_edges(&counts, 256, 8);
+                kw_sweep_add(&counts, 1024);
+                kw_sweep_add(&counts, 1025);
+                for (i = 0; i < blocks.n; i++)
+                    for (j = 0; j < counts.n; j++) {
+                        const uint32_t b = blocks.v[i], n = counts.v[j], seen = mmc_card.nlog;
+                        int good = area == now && n != 0u && kw_sweep_in(b, n, limit), r;
+
+                        if (KW_GUARD_MUT != 0u && (!good || n > 256u))
+                            continue;           /* without a layer this is not only a question */
+                        mmc_card.nchunks = 0;   /* an empty medium: the pool would not hold all of them */
+                        r = emmc_attempt(HOST, area, b, mmc_buf, n, EMMC_OP_WRITE);
+                        refused += !good || n > 256u;
+                        bad += good && n <= 256u ? r != KW_OK : r != KW_EGUARD || mmc_card.nlog != seen;
+#if KW_CFG_EMMC_ERASE
+                        if (good && n <= 1024u) {
+                            bad += p == 0u && emmc_erase_piece(HOST, area, b, b + n - 1u, KW_EMMC_ERASE_TRIM) != KW_OK;
+                        } else {
+                            const uint32_t before = mmc_card.nlog;
+
+                            refused++;
+                            bad += emmc_erase_piece(HOST, area, b, b + n - 1u, KW_EMMC_ERASE_TRIM) != KW_EGUARD || mmc_card.nlog != before;
+                        }
+#endif
+                    }
+                if (now != USER)
+                    CHECK(kw_emmc_area_end(HOST, KW_OK) == KW_OK);
+            }
+        kw_mmc_host_unlock(HOST);
+        CHECK(kw_sim_violations == 0u);
+    }
+    CHECK(bad == 0u && (KW_GUARD_MUT != 0u || refused > 10000u));
+}
+
+/* Seals that are whole and wrong, and one block too many for the host. */
+static void test_ceilings(void)
+{
+    uint32_t arg = 7;
+
+    CHECK(mmc_start('B') == KW_DEV_READY && kw_mmc_host_lock(HOST) == KW_OK);
+    CHECK(kw_emmc_issue(HOST, USER, 5, 3, 8, &arg) == KW_OK && arg == 5u * 512u);
+    arg = 7;
+    kw_seal_set(&H->card.top_user, 0xFFFFFFFFu);        /* 32 bits of byte address are 4 GiB: block 0 again behind it */
+    CHECK(kw_emmc_issue(HOST, USER, 0x7FFFFF, 1, 8, &arg) == KW_OK && arg == 0xFFFFFE00u);
+    CHECK(kw_emmc_issue(HOST, USER, 0x800000, 1, 8, &arg) == KW_EGUARD && kw_emmc_issue(HOST, USER, 0x7FFFFF, 2, 8, &arg) == KW_EGUARD);
+    CHECK(kw_emmc_issue(HOST, USER, 0, 9, 8, &arg) == KW_EGUARD && arg == 0xFFFFFE00u);
+    CHECK(emmc_attempt(HOST, USER, 0x800000, mmc_buf, 1, EMMC_OP_WRITE) == KW_EGUARD && mmc_card.nlog == 0u);
+    kw_mmc_host_unlock(HOST);
+}
+
+/* ---- memory that somebody has overwritten ---- */
+/* A larger size in the plain limits, and the card is asked for what lies behind its end. With that the entry is gone; in a build
+ * without the last check nobody is left, which says nothing about the others: what gets through is not counted. */
+static void test_wild_write(void)
+{
+    const uint32_t harm = kw_sweep_harm;
+    uint32_t op, area;
+
+    for (area = USER; area <= BOOT2; area++)
+        for (op = READ; op < OPS; op++) {
+            const uint32_t end = area == USER ? A_BLOCKS : A_BOOT;
+
+            if (op == TRIM && !KW_CFG_EMMC_ERASE)
+                continue;
+            CHECK(mmc_start('A') == KW_DEV_READY);
+            H->card.sec_count = H->card.boot_blocks = 0xFFFFFFFFu;
+            CHECK(ends(op, area, end - 1u, 1, KW_OK) && trip().trips == 0u);
+            CHECK(ends(op, area, end - 3u, 4, KW_EGUARD) && tripped(KW_GUARD_SITE_EMMC));   /* nothing of it, not its front */
+            CHECK(ends(op, area, end, 1, KW_EGUARD));
+            CHECK(ends(op, area, 0xFFFFFFFEu, 1, KW_EGUARD) && mmc_sound());
+            if (KW_CFG_STORAGE_GUARD > 1)
+                CHECK(trip().start == end - 3u && trip().count == 4u);
+        }
+    if (KW_SWEEP_MUTANT == 1)
+        kw_sweep_harm = harm;
+}
+
+/* The area that is selected is not the one of the call. */
+static void test_wrong_area(void)
+{
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    H->card.area = BOOT1;
+    CHECK(ends(WRITE, USER, 5, 1, KW_EGUARD) && tripped(KW_GUARD_SITE_EMMC) && mmc_card.commands[24] == 0u);
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    CHECK(kw_mmc_host_lock(HOST) == KW_OK);
+    mmc_card.fault.switch_error_index = 179;
+    CHECK(emmc_area_set(HOST, BOOT1) != KW_OK && H->card.area == EMMC_AREA_UNSURE);
+    CHECK(emmc_attempt(HOST, BOOT1, 5, mmc_buf, 1, EMMC_OP_WRITE) == KW_EGUARD);
+    CHECK(emmc_attempt(HOST, USER, 5, mmc_buf, 1, EMMC_OP_WRITE) == KW_EGUARD && mmc_card.commands[24] == 0u);
+    kw_mmc_host_unlock(HOST);
+    mmc_card.fault.switch_error_index = 0;
+    CHECK(kw_emmc_restart(HOST) == KW_OK && H->card.area == USER && mmc_sound());
+}
+
+#if KW_CFG_STORAGE_GUARD > 1
+static void test_broken_seal(void)
+{
+    uint32_t op;
+
+    for (op = READ; op < OPS; op++) {
+        if (op == TRIM && !KW_CFG_EMMC_ERASE)
+            continue;
+        CHECK(mmc_start('A') == KW_DEV_READY);
+        H->card.top_user.v = 0xFFFFFFFFu;       /* no limit is known: no transfer, not even a read */
+        CHECK(ends(op, USER, 5, 1, KW_EGUARD) && tripped(KW_GUARD_SITE_SEAL) && mmc_card.nlog == 0u);
+        CHECK(ends(READ, BOOT1, 5, 1, KW_OK));  /* the other one is whole */
+        CHECK(mmc_start('A') == KW_DEV_READY);
+        H->card.top_boot.n = 0u;
+        CHECK(ends(op, BOOT2, 5, 1, KW_EGUARD) && tripped(KW_GUARD_SITE_SEAL) && ends(READ, USER, 5, 1, KW_OK));
+    }
+}
+#endif
+
+/* ---- behind a trip ---- */
+/* The device refuses an address that both checks have accepted: then the size is wrong, and that is recorded. */
+static void test_card_refuses(void)
+{
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_card.fault.range_err_cmd = 0;
+    CHECK(kw_emmc_read(HOST, USER, 77, mmc_back, 3) == KW_EINVAL && tripped(KW_GUARD_SITE_EMMC_CARD) && mmc_sound());
+    if (KW_CFG_STORAGE_GUARD > 1)
+        CHECK(trip().start == 77u && trip().count == 3u && trip().trips == 1u);
+#if KW_CFG_EMMC_ERASE
+    CHECK(mmc_start('A') == KW_DEV_READY && kw_mmc_host_lock(HOST) == KW_OK);
+    mmc_card.cfg.sec_count = 1000;              /* it has less than it has stated */
+    CHECK(emmc_erase_piece(HOST, USER, 990, 1010, KW_EMMC_ERASE_TRIM) == KW_EINVAL && tripped(KW_GUARD_SITE_EMMC_CARD));
+    kw_mmc_host_unlock(HOST);
+    mmc_forgive();
+#endif
+}
+
+static void test_latch(void)
+{
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_put(USER, 40, 2, 3);
+    CHECK(kw_guard_trip(KW_GUARD_SITE_NOR, 0, 0) == KW_EGUARD);         /* any storage */
+    emmc_card_log_clear(&mmc_card);
+#if KW_CFG_STORAGE_GUARD_LATCH
+    CHECK(ends(WRITE, USER, 40, 1, KW_EGUARD) && ends(WRITE, BOOT1, 40, 2, KW_EGUARD) && ends(TRIM, USER, 40, 1, KW_EGUARD));
+#if KW_CFG_EMMC_RELIABLE
+    CHECK(kw_emmc_write_reliable(HOST, USER, 40, mmc_buf, 1) == KW_EGUARD);
+#endif
+    CHECK(mmc_card.nlog == 0u && trip().trips == 1u);
+#else
+    CHECK(ends(WRITE, USER, 50, 1, KW_OK));
+#endif
+    CHECK(ends(READ, USER, 40, 2, KW_OK) && mmc_same(mmc_back, 2, 3) && kw_emmc_sync(HOST) == KW_OK && mmc_sound());
+    CHECK(kw_emmc_quiesce(HOST) == KW_OK && kw_emmc_restart(HOST) == KW_OK);
+}
+
+/* ---- what no partition covers ---- */
+/* Partitions do not restrict kw/emmc.h: the first and the last block of every gap between them, and of the device, can be read,
+ * written and trimmed. */
+static void test_gaps(void)
+{
+    static const uint32_t ends_at[3] = { A_BLOCKS, A_BOOT, A_BOOT };
+    uint32_t area, at, i, gaps = 0;
+
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    for (area = USER; area <= BOOT2; area++)
+        for (at = 0; at < ends_at[area]; ) {
+            uint32_t next = ends_at[area], behind = next, k;
+
+            for (i = 0; i < KW_DT_NUM_PARTITIONS; i++) {      /* the next partition from `at` on */
+                const struct kw_partition *p = &kw_partitions[i];
+
+                if (kw_storage[p->storage] == HOST && p->hw_part == area && p->start >= at && p->start < next) {
+                    next = p->start;
+                    behind = p->start + p->count;
+                }
+            }
+            for (k = 0; k < 2u && next > at; k++) {
+                const uint32_t b = k == 0u ? at : next - 1u;
+
+                gaps += k;
+                mmc_fill(mmc_buf, 1, b);
+                CHECK(ends(WRITE, area, b, 1, KW_OK) && mmc_holds(area, b, 1, b));
+                CHECK(ends(READ, area, b, 1, KW_OK) && mmc_same(mmc_back, 1, b) && ends(TRIM, area, b, 1, KW_OK));
+                CHECK(!KW_CFG_EMMC_ERASE || !mmc_holds(area, b, 1, b));
+            }
+            at = behind;
+        }
+    CHECK(gaps == 5u && trip().trips == 0u && mmc_sound());
+}
+
+static void test_verdict(void) { kw_sweep_verdict(); }
+
+MMC_SUITE_BEGIN(emmc_guard)
+    KW_TEST(test_capacity)
+    KW_TEST(test_second_reading)
+    KW_TEST(test_host_without_blocks)
+    KW_TEST(test_buffer)
+    KW_TEST(test_issue)
+    KW_TEST(test_ceilings)
+    KW_TEST(test_wild_write)
+    KW_TEST(test_wrong_area)
+#if KW_CFG_STORAGE_GUARD > 1
+    KW_TEST(test_broken_seal)
+#endif
+    KW_TEST(test_card_refuses)
+    KW_TEST(test_latch)
+    KW_TEST(test_gaps)
+    KW_TEST(test_verdict)
+MMC_SUITE_END(emmc_guard)

@@ -3,6 +3,7 @@
  * area (kw_sweep.h). On the one-thread stand-in. */
 #include "kw_sweep.h"
 #include "mmc_fixture.h"
+#include <kw/guard.h>
 
 KW_SWEEP_MAIN
 
@@ -15,21 +16,7 @@ static uint32_t limits[3], seed;
 /* A device with this many blocks and boot areas of 128 KiB times `boot`, attached. */
 static void attach(char part, uint32_t sec_count, uint32_t boot)
 {
-    uint8_t *e;
-    uint32_t i;
-
-    mmc_power_on(part);
-    e = emmc_card_ext_csd(&mmc_card);
-    mmc_card.cfg.sec_count = sec_count;
-    for (i = 0; i < 4u; i++)
-        e[212u + i] = (uint8_t)(sec_count >> 8u * i);
-    mmc_card.cfg.boot_mult = e[226] = (uint8_t)boot;
-    if (part == 'B') {                      /* C_SIZE: whole MiB */
-        uint32_t c_size = sec_count / 1024u - 1u, *csd = emmc_card_csd(&mmc_card);
-
-        csd[2] = (csd[2] & ~0x3FFu) | c_size >> 2;
-        csd[1] = (csd[1] & 0x3FFFFFFFu) | (c_size & 3u) << 30;
-    }
+    mmc_power_on_sized(part, sec_count, sec_count, part == 'B' ? sec_count : 0u, boot);
     CHECK(mmc_probe() == 0 && kw_dev_state(HOST) == KW_DEV_READY);
     limits[USER] = sec_count;
     limits[BOOT1] = limits[BOOT2] = boot * 256u;
@@ -122,13 +109,17 @@ static void test_ranges(void)
     static const struct { char part; uint32_t sec_count, boot; } rows[] = {
         { 'A', 30535680u, 4 }, { 'A', 0x400001u, 1 }, { 'A', 0x80000000u, 255 }, { 'A', 0xFFFFFFFFu, 0 },
         { 'B', 2097152u, 0 }, { 'B', 0x400000u, 1 },
+        { 'A', 1u, 1 }, { 'A', 4096u, 4 },
     };
+    struct kw_guard_trip t;
     uint32_t i;
 
     for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
         attach(rows[i].part, rows[i].sec_count, rows[i].boot);
         sweep();
         CHECK(mmc_sound());
+        kw_guard_get(&t);                   /* what was wrong ended at the first check, not at the last */
+        CHECK(t.trips == 0u && kw_guard_seen[KW_GUARD_EMMC_L2] > 1000u && kw_guard_seen[KW_GUARD_EMMC_L4] == 0u);
     }
 }
 
@@ -146,7 +137,6 @@ static void test_forbidden(void)
     CHECK(kw_emmc_erase(HOST, BOOT1, 0, 1024, KW_EMMC_ERASE_TRIM) == KW_OK && kw_sim_violations == 3u);
 #endif
     mmc_forgive();
-    kw_sweep_verdict();
 }
 
 MMC_SUITE_BEGIN(emmc_ranges)

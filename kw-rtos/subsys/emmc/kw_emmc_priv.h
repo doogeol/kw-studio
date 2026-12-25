@@ -3,6 +3,7 @@
 #define KW_EMMC_PRIV_H
 
 #include <kw/emmc.h>
+#include <kw/guard.h>
 
 /* Commands. */
 #define EMMC_GO_IDLE        0u
@@ -38,6 +39,7 @@
 #define EXT_DATA_SECTOR     61u
 #define EXT_RST_N           162u
 #define EXT_WR_REL_PARAM    166u
+#define EXT_BOOT_WP         173u    /* W, bit 0 only; goes with the power or RST_n, not with CMD0 */
 #define EXT_ERASE_GROUP     175u    /* W */
 #define EXT_PARTITION       179u    /* bits 2:0 only, see emmc_area_set() */
 #define EXT_BUS_WIDTH       183u    /* W, reads as 0 */
@@ -66,6 +68,8 @@
 #define ST_COM_CRC          0x00800000u     /* the command before was damaged on its way and not executed */
 #define ST_ERRORS           0xFDF90080u     /* every error bit but 15, which is above, and 13: an erase sequence was given up */
 
+#define ST_SWITCH_ERROR     0x00000080u     /* one of them: the CMD6 before was refused */
+
 /* Time limits in milliseconds, constants because the device states the others in EXT_CSD. */
 #define EMMC_RAMP_MS        50u             /* no answer to CMD1 at all: the supply may rise for 35 ms */
 #define EMMC_READY_MS       1000u           /* the device answers and is not ready */
@@ -79,11 +83,14 @@
 _Static_assert(KW_CFG_TICK_HZ <= 10000, "an eMMC needs KW_CFG_TICK_HZ of at most 10000");
 
 #define EMMC_ERASE_BLOCKS   1024u           /* most blocks of one erase sequence: 512 KiB */
+#define EMMC_BYTE_BLOCKS    0x800000u       /* 32 bits of byte address reach no further, whatever size is stored */
+#define EMMC_AREA_UNSURE    0xFFu           /* kw_emmc_card.area */
 
-/* What kw_emmc_transfer() does. */
+/* What a call does. The first three: kw_emmc_transfer(). */
 #define EMMC_OP_READ        0u
 #define EMMC_OP_WRITE       1u
 #define EMMC_OP_WRITE_REL   2u              /* with the reliable-write request */
+#define EMMC_OP_ERASE       3u              /* no buffer */
 
 static inline struct kw_emmc_card *emmc_card(const struct kw_device *dev)
 {
@@ -91,8 +98,9 @@ static inline struct kw_emmc_card *emmc_card(const struct kw_device *dev)
 }
 
 /* The start of every call of a user: asks for the arguments and the state of the device, takes the lock and makes the checks of
- * kw_emmc_enter(). KW_OK: the caller owns the lock and the card is ready. Otherwise nobody does. */
-int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count);
+ * kw_emmc_enter(). op: EMMC_OP_*; all but READ are refused after a guard has tripped (KW_EGUARD). buf: count blocks, or for an erase
+ * anything but NULL. KW_OK: the caller owns the lock and the card is ready. Otherwise nobody does. */
+int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count, uint32_t op);
 
 /* All functions below: thread, with the lock of the host held. Those that send a command return the result of the host, or
  * what the status of the device says: KW_EPERM, KW_EINVAL or KW_EIO.
@@ -102,6 +110,16 @@ int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, co
 
 /* The checks behind the lock: device ready, card in use, [block, block + count) inside the area. Sets a stale card up again. */
 int kw_emmc_enter(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count);
+/* The issue check, on its own copy of the size: [block, block + count), count not 0, lies in the area and within the reach of the
+ * addresses of the device. KW_EGUARD: it does not, or the copy is damaged. Once for a whole request before its first command, so that
+ * none stops half-way, and by kw_emmc_issue() for every piece. */
+int kw_emmc_guard(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count);
+/* The last thing before a command with an address: kw_emmc_guard(), and `area` is the one that is selected now, and count is at most
+ * `most`. KW_OK: *arg is what the command says for `block`. KW_EGUARD: nothing may be sent. */
+int kw_emmc_issue(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count, uint32_t most, uint32_t *arg);
+/* r, the answer of the device to a range that kw_emmc_issue() has accepted. KW_EINVAL means that what is known of its size is
+ * wrong: it is recorded as a trip. */
+int kw_emmc_judged(int r, uint32_t block, uint32_t count);
 /* One command without data. resp: NULL, or gets the 32 bits of the response, 0 if there is none. */
 int kw_emmc_cmd(const struct kw_device *dev, uint32_t opcode, uint32_t arg, uint32_t flags, uint32_t *resp);
 /* KW_OK, or the error that a device status names. */

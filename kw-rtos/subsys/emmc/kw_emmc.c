@@ -11,7 +11,8 @@
 /* What CMD9 tells. Never kept: the clock of the data transfer mode is not the one of the identification. */
 struct emmc_id {
     uint32_t legacy_hz;                 /* highest clock without high-speed timing */
-    uint32_t csd_blocks;                /* capacity of a device of at most 2 GiB */
+    uint16_t csd_units, csd_shift;      /* capacity of a device of at most 2 GiB: C_SIZE + 1 units of 2^shift blocks; 0 units: the
+                                         * CSD has blocks of less than 512 bytes, as no eMMC does */
 };
 
 static int emmc_reinit(const struct kw_device *dev);
@@ -138,19 +139,23 @@ static int emmc_switch(const struct kw_device *dev, uint32_t index, uint32_t val
 
 /* Bits 2:0 of PARTITION_CONFIG select the area. The others, the boot source, are not volatile and may wear out: so the bits
  * are set and cleared one by one (access modes 1 and 2), and the byte is never written as a whole. The area is 0 before. */
-static int emmc_area_set(const struct kw_device *dev, uint32_t area)
+static inline __attribute__((always_inline))            /* a frame of its own would lie on the deepest path of a read */
+int emmc_area_switch(const struct kw_device *dev, uint32_t area, uint32_t arg)
 {
-    int r = emmc_sw(dev, 0x01000000u | EXT_PARTITION << 16 | area << 8, emmc_card(dev)->part_ms);
+    struct kw_emmc_card *c = emmc_card(dev);
+    int r;
 
-    return r == KW_OK ? kw_emmc_check(dev) : r;
+    c->area = EMMC_AREA_UNSURE;                         /* until the device has said that it is done */
+    r = emmc_sw(dev, EXT_PARTITION << 16 | arg, c->part_ms);
+    if (r == KW_OK)
+        r = kw_emmc_check(dev);
+    if (r == KW_OK)
+        c->area = (uint8_t)area;
+    return r;
 }
 
-static int emmc_area_clear(const struct kw_device *dev)
-{
-    int r = emmc_sw(dev, 0x02000000u | EXT_PARTITION << 16 | 7u << 8, emmc_card(dev)->part_ms);
-
-    return r == KW_OK ? kw_emmc_check(dev) : r;
-}
+static int emmc_area_set(const struct kw_device *dev, uint32_t area) { return emmc_area_switch(dev, area, 0x01000000u | area << 8); }
+static int emmc_area_clear(const struct kw_device *dev) { return emmc_area_switch(dev, KW_EMMC_AREA_USER, 0x02000000u | 7u << 8); }
 
 int kw_emmc_area_begin(const struct kw_device *dev, uint32_t area)
 {
@@ -251,6 +256,7 @@ static int emmc_identify(const struct kw_device *dev, struct emmc_id *id)
     r = emmc_wake(dev, &ocr);
     if (r != KW_OK)
         return r;
+    c->area = KW_EMMC_AREA_USER;                        /* CMD0 */
 
     r = emmc_long_cmd(dev, EMMC_ALL_SEND_CID, 0, reg);
     if (r != KW_OK)
@@ -272,7 +278,8 @@ static int emmc_identify(const struct kw_device *dev, struct emmc_id *id)
         return KW_ENOTSUP;
     id->legacy_hz = (reg[3] & 0xFFu) == 0x32u ? 26000000u : 20000000u;          /* TRAN_SPEED */
     bl = (reg[2] >> 16) & 15u;                          /* READ_BL_LEN; then (C_SIZE + 1) x 4 x 2^C_SIZE_MULT blocks of it */
-    id->csd_blocks = bl < 9u ? 0u : (((reg[2] & 0x3FFu) << 2 | reg[1] >> 30) + 1u) << (((reg[1] >> 15) & 7u) + bl - 7u);
+    id->csd_units = (uint16_t)(bl < 9u ? 0u : ((reg[2] & 0x3FFu) << 2 | reg[1] >> 30) + 1u);
+    id->csd_shift = (uint16_t)(((reg[1] >> 15) & 7u) + bl - 7u);
 
     ios.clock_hz = min_u32(h->f_max, id->legacy_hz);
     r = emmc_set_ios(dev, &ios);
@@ -290,28 +297,67 @@ int kw_emmc_read_ext_csd(const struct kw_device *dev, void *buf)
     return r == KW_OK ? kw_emmc_status_error(q.resp[0]) : r;
 }
 
+/* The blocks of the user area, from what EXT_CSD states and what the CSD states. Writes size_doubt: do they fit together?
+ *
+ * By the standard a device above 2 GiB has sector addresses, its size in SEC_COUNT and 0xFFF in C_SIZE; a smaller one has byte
+ * addresses and its size in C_SIZE. Devices do not all keep to that: there are small ones with sector addresses and the
+ * size in SEC_COUNT only (known from U-Boot). So nothing of this refuses a device. Where both registers state a size, the
+ * smaller one holds. */
+__attribute__((noinline))                               /* the caller has a large frame already */
+static uint32_t emmc_size(struct kw_emmc_card *c, uint32_t stated, const struct emmc_id *id)
+{
+    uint32_t unit, csd;
+
+    if (c->flags & KW_EMMC_F_SECTOR) {
+        c->size_doubt = stated <= 0x400000u || id->csd_units != 4096u;
+        return stated;
+    }
+    c->size_doubt = 0;
+    if (id->csd_units == 0u)
+        return stated;
+    unit = 1u << id->csd_shift;
+    csd = (uint32_t)id->csd_units << id->csd_shift;     /* at most 2^12 units of 2^15 */
+    if (stated == 0u)
+        return csd;
+    c->size_doubt = stated - csd + unit - 1u >= 2u * unit - 1u;        /* a unit apart, or more */
+    return c->size_doubt ? min_u32(stated, csd) : stated;
+}
+
 /* Reads EXT_CSD and decides the modes; for attach only. The one function with a buffer of 512 bytes, so it must not become a
- * part of its caller. verify: the bus is on its final width, which the device cannot tell, so the bytes are compared. */
+ * part of its caller.
+ * verify: the second time, on the final width of the bus, which the device cannot tell: so the bytes are compared. The sealed
+ * limits are made of this reading, the plain ones of the first. */
 __attribute__((noinline))
 static int emmc_ext_csd(const struct kw_device *dev, const struct emmc_id *id, int verify)
 {
     struct kw_mmc_host *h = dev->data;
     struct kw_emmc_card *c = &h->card;
     uint8_t e[512];
-    uint32_t sec, row, shift, hs_hz;
+    uint32_t sec, size, boot, row, shift, hs_hz;
     int r = kw_emmc_read_ext_csd(dev, e);
 
     if (r != KW_OK)
         return r;
     sec = e[EXT_SEC_COUNT] | (uint32_t)e[EXT_SEC_COUNT + 1u] << 8 | (uint32_t)e[EXT_SEC_COUNT + 2u] << 16 |
           (uint32_t)e[EXT_SEC_COUNT + 3u] << 24;
-    if (sec == 0u && !(c->flags & KW_EMMC_F_SECTOR))
-        sec = id->csd_blocks;                           /* a device of at most 2 GiB may state its size in the CSD only */
-    if (verify)
-        return e[EXT_REV] == c->rev && e[EXT_DEVICE_TYPE] == c->device_type && sec == c->sec_count &&
-               (e[EXT_PARTITION] & 0xF8u) == c->part_cfg ? KW_OK : KW_EIO;
-    if (!(c->flags & KW_EMMC_F_SECTOR) && sec != 0u && sec - 1u > UINT32_MAX / KW_MMC_BLOCK)
+    size = emmc_size(c, sec, id);
+    boot = e[EXT_REV] >= 3u ? e[EXT_BOOT_MULT] * 256u : 0u;                     /* units of 128 KiB */
+    if (sec == 0u)
+        sec = size;                                     /* a device of at most 2 GiB may state its size in the CSD only */
+    if (!(c->flags & KW_EMMC_F_SECTOR) && sec > EMMC_BYTE_BLOCKS)
         return KW_ENOTSUP;                              /* CMD arguments cannot address the last block */
+    if (!KW_GUARD_CHECK(EMMC_L1, sec <= size))
+        sec = size;
+    if (verify) {
+        kw_seal_set(&c->top_user, size);
+        kw_seal_set(&c->top_boot, boot);
+#if KW_CFG_EMMC_BOOT_WP
+        if (boot != 0u && ((e[EXT_BOOT_WP] & 0x80u) != 0u || (e[EXT_BOOT_WP] & 0x05u) == 0u))
+            return KW_ENOTSUP;                          /* neither until power-off nor for good, or only one of the areas */
+#endif
+        return KW_GUARD_CHECK(EMMC_READ2, e[EXT_REV] == c->rev && e[EXT_DEVICE_TYPE] == c->device_type && sec == c->sec_count &&
+                              boot == c->boot_blocks && (e[EXT_PARTITION] & 0xF8u) == c->part_cfg) ? KW_OK : KW_EIO;
+    }
     if (sec == 0u || e[EXT_DATA_SECTOR] == 1u)          /* no size, or no blocks of 512 bytes */
         return KW_ENOTSUP;
 
@@ -319,7 +365,7 @@ static int emmc_ext_csd(const struct kw_device *dev, const struct emmc_id *id, i
     c->rev = e[EXT_REV];
     c->device_type = e[EXT_DEVICE_TYPE];
     c->part_cfg = e[EXT_PARTITION] & 0xF8u;
-    c->boot_blocks = c->rev >= 3u ? e[EXT_BOOT_MULT] * 256u : 0u;               /* units of 128 KiB */
+    c->boot_blocks = boot;
     c->cmd6_ms = (uint16_t)max_u32(c->rev >= 6u ? e[EXT_CMD6_TIME] * 10u : 0u, EMMC_CMD6_MIN_MS);
     c->part_ms = (uint16_t)max_u32(e[EXT_PART_SWITCH] * 10u, EMMC_CMD6_MIN_MS);
     c->trim_mult = e[EXT_TRIM_MULT];
@@ -358,16 +404,36 @@ static int emmc_ext_csd(const struct kw_device *dev, const struct emmc_id *id, i
     return KW_OK;
 }
 
+#if KW_CFG_EMMC_BOOT_WP
+/* Write protection of both boot areas until the power goes or RST_n is pulsed. CMD0 leaves it on, so the device may refuse to be told
+ * again: that is no error here, and the second reading of EXT_CSD shows whether it is on. */
+static int emmc_boot_protect(const struct kw_device *dev)
+{
+    uint32_t st;
+    int r = emmc_sw(dev, 0x01000000u | EXT_BOOT_WP << 16 | 1u << 8, emmc_card(dev)->cmd6_ms);
+
+    if (r == KW_OK)
+        r = emmc_status(dev, &st);
+    if (r != KW_OK)
+        return r;
+    return is_idle(st) ? kw_emmc_status_error(st & ~ST_SWITCH_ERROR) : KW_EIO;
+}
+#endif
+
 /* The options that are switched on in the device. */
 static int emmc_features(const struct kw_device *dev)
 {
     int r = KW_OK;
-#if KW_CFG_EMMC_ERASE || KW_CFG_EMMC_POWER_OFF_NOTIFY || KW_CFG_EMMC_CACHE
+#if KW_CFG_EMMC_BOOT_WP || KW_CFG_EMMC_ERASE || KW_CFG_EMMC_POWER_OFF_NOTIFY || KW_CFG_EMMC_CACHE
     const struct kw_emmc_card *c = emmc_card(dev);
 #endif
 
+#if KW_CFG_EMMC_BOOT_WP
+    if (c->boot_blocks != 0u)
+        r = emmc_boot_protect(dev);
+#endif
 #if KW_CFG_EMMC_ERASE
-    if (c->rev >= 3u)
+    if (r == KW_OK && c->rev >= 3u)
         r = emmc_switch(dev, EXT_ERASE_GROUP, 1, c->cmd6_ms);
 #endif
 #if KW_CFG_EMMC_POWER_OFF_NOTIFY
@@ -432,6 +498,10 @@ int kw_emmc_attach(const struct kw_device *dev)
 
     if (r != KW_OK)
         return r;
+    if (((const struct kw_mmc_host *)dev->data)->max_blocks == 0u) {
+        kw_mmc_host_unlock(dev);                        /* no transfer would ever end */
+        return KW_EINVAL;
+    }
     for (left = KW_CFG_EMMC_RETRIES; ; left--) {
         memset(c, 0, sizeof *c);
         r = emmc_identify(dev, &id);
@@ -439,7 +509,7 @@ int kw_emmc_attach(const struct kw_device *dev)
             r = emmc_ext_csd(dev, &id, 0);
         if (r == KW_OK)
             r = emmc_select_modes(dev);
-        if (r == KW_OK && c->width > 1u)
+        if (r == KW_OK)
             r = emmc_ext_csd(dev, &id, 1);              /* no way back to a narrower bus: a broken line has to be seen */
         if (!emmc_disturbed(r) || left == 0u)
             break;
@@ -574,17 +644,57 @@ int kw_emmc_enter(const struct kw_device *dev, uint32_t area, uint32_t block, ui
         return c->state == KW_EMMC_ST_FAILED ? KW_EIO : KW_ENODEV;
     }
     limit = area == KW_EMMC_AREA_USER ? c->sec_count : c->boot_blocks;
-    return limit == 0u || block > limit || count > limit - block ? KW_EINVAL : KW_OK;
+    return KW_GUARD_CHECK(EMMC_L2, limit != 0u && kw_span_ok(block, count, limit)) ? KW_OK : KW_EINVAL;
+}
+
+/* ---- the issue check --------------------------------------------------------------------------------------------------- */
+/* It shares nothing with kw_emmc_enter(): neither the numbers nor the time at which it is asked. */
+int kw_emmc_guard(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count)
+{
+    const struct kw_emmc_card *c = emmc_card(dev);
+    const struct kw_seal *top = area == KW_EMMC_AREA_USER ? &c->top_user : &c->top_boot;
+    uint32_t site = KW_GUARD_SITE_SEAL;
+
+    if (KW_GUARD_CHECK(SEAL, kw_seal_ok(top))) {
+        if (KW_GUARD_CHECK(EMMC_L4, area <= KW_EMMC_AREA_BOOT2 && count != 0u && kw_span_ok(block, count, top->v) &&
+                                    ((c->flags & KW_EMMC_F_SECTOR) || kw_span_ok(block, count, EMMC_BYTE_BLOCKS))))
+            return KW_OK;
+        site = KW_GUARD_SITE_EMMC;
+    }
+    return kw_guard_trip(site, block, count);
+}
+
+/* A selection that went wrong would send a block number of a boot area into the user area: a range that is good in both. */
+int kw_emmc_issue(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count, uint32_t most, uint32_t *arg)
+{
+    const struct kw_emmc_card *c = emmc_card(dev);
+    int r;
+
+    if (!KW_GUARD_CHECK(EMMC_L4, area == c->area && count <= most))
+        return kw_guard_trip(KW_GUARD_SITE_EMMC, block, count);
+    r = kw_emmc_guard(dev, area, block, count);
+    if (r == KW_OK)
+        *arg = c->flags & KW_EMMC_F_SECTOR ? block : block * KW_MMC_BLOCK;      /* below EMMC_BYTE_BLOCKS: it fits */
+    return r;
+}
+
+int kw_emmc_judged(int r, uint32_t block, uint32_t count)
+{
+    if (!KW_GUARD_CHECK(EMMC_CARD, r != KW_EINVAL))
+        (void)kw_guard_trip(KW_GUARD_SITE_EMMC_CARD, block, count);
+    return r;
 }
 
 /* One attempt at n blocks, at most what the host takes at once. */
-static int emmc_attempt(const struct kw_device *dev, uint32_t block, void *buf, uint32_t n, uint32_t op)
+static int emmc_attempt(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t n, uint32_t op)
 {
-    struct kw_emmc_card *c = emmc_card(dev);
+    struct kw_mmc_host *h = dev->data;
     int rel = KW_CFG_EMMC_RELIABLE && op == EMMC_OP_WRITE_REL, many = n > 1u || rel, r, said;
-    struct kw_mmc_req q = { .arg = c->flags & KW_EMMC_F_SECTOR ? block : block * KW_MMC_BLOCK, .buf = buf, .blocks = (uint16_t)n };
-    uint32_t st;
+    struct kw_mmc_req q = { .buf = buf, .blocks = (uint16_t)n };        /* max_blocks has 16 bits, and n is at most that */
 
+    r = kw_emmc_issue(dev, area, block, n, h->max_blocks, &q.arg);
+    if (r != KW_OK)
+        return r;
     if (op == EMMC_OP_READ) {
         q.opcode = many ? EMMC_READ_MANY : EMMC_READ_ONE;
         q.flags = KW_MMC_RSP_R1 | KW_MMC_DATA_READ;
@@ -594,26 +704,29 @@ static int emmc_attempt(const struct kw_device *dev, uint32_t block, void *buf, 
         q.flags = KW_MMC_RSP_R1 | KW_MMC_DATA_WRITE;
         q.timeout_ms = (uint16_t)min_u32(3000u + 600u * n, 65535u);
 #if KW_CFG_EMMC_CACHE
-        if (!rel && (c->flags & KW_EMMC_F_CACHE))
-            c->flags |= KW_EMMC_F_DIRTY;
+        if (!rel && (h->card.flags & KW_EMMC_F_CACHE))
+            h->card.flags |= KW_EMMC_F_DIRTY;
 #endif
     }
     if (many) {                                         /* the count of the very next command: nothing may come between */
-        r = kw_emmc_cmd(dev, EMMC_BLOCK_COUNT, n | (rel ? EMMC_RELIABLE_BIT : 0u), KW_MMC_RSP_R1, &st);
+        r = kw_emmc_cmd(dev, EMMC_BLOCK_COUNT, n | (rel ? EMMC_RELIABLE_BIT : 0u), KW_MMC_RSP_R1, &q.resp[0]);
         if (r == KW_OK)
-            r = kw_emmc_status_error(st);
+            r = kw_emmc_status_error(q.resp[0]);
         if (r != KW_OK)
             return r == KW_ETIMEOUT ? r : KW_EIO;       /* the address has not been sent: no such error can be meant */
     }
     r = kw_mmc_request(dev, &q);
     said = kw_emmc_status_error(q.resp[0]);
-    if (said == KW_EINVAL || said == KW_EPERM)          /* the device moved no data, for the host that is a time-out */
+    if (said == KW_EINVAL || said == KW_EPERM) {        /* the device moved no data, for the host that is a time-out */
+        (void)kw_emmc_judged(said, block, n);
         return kw_emmc_recover(dev) == KW_OK ? said : KW_EIO;
+    }
     if (r == KW_OK)
         r = said;
     if (r == KW_OK && op != EMMC_OP_READ)
         r = kw_emmc_wait_busy(dev, min_u32(2000u + 500u * n, EMMC_BUSY_MAX_MS));
-    return r == KW_OK ? kw_emmc_check(dev) : r;         /* only here the device tells of errors while it programmed */
+    /* Only here the device tells of errors while it programmed. */
+    return r == KW_OK ? kw_emmc_judged(kw_emmc_check(dev), block, n) : r;
 }
 
 /* n blocks, whatever it takes. A write is repeated as a whole: what a failed attempt left on the medium is not defined. */
@@ -623,8 +736,8 @@ static int emmc_chunk(const struct kw_device *dev, uint32_t area, uint32_t block
     int r;
 
     for (;;) {
-        r = emmc_attempt(dev, block, buf, n, op);
-        if (r == KW_OK || r == KW_EINVAL || r == KW_EPERM || !kw_emmc_again(dev, &left))
+        r = emmc_attempt(dev, area, block, buf, n, op);
+        if (r == KW_OK || r == KW_EINVAL || r == KW_EPERM || r == KW_EGUARD || !kw_emmc_again(dev, &left))
             return r;
         if (left == EMMC_RENEWED && area != KW_EMMC_AREA_USER && kw_emmc_area_begin(dev, area) != KW_OK)
             return r;                                   /* CMD0 has selected the user area */
@@ -635,17 +748,12 @@ int kw_emmc_transfer(const struct kw_device *dev, uint32_t area, uint32_t block,
 {
     const struct kw_mmc_host *h = dev->data;
     uint8_t *p = buf;
-    int r = KW_OK;
+    int r = kw_emmc_guard(dev, area, block, count);
 
-    /* Validate the entire buffer before the first chunk, even on a wider simulation host. */
-    if (count > UINT32_MAX / KW_MMC_BLOCK || count * KW_MMC_BLOCK > UINTPTR_MAX - (uintptr_t)buf)
-        return KW_EINVAL;
-
-    if (area != KW_EMMC_AREA_USER) {
+    if (r == KW_OK && area != KW_EMMC_AREA_USER)
         r = kw_emmc_area_begin(dev, area);
-        if (r != KW_OK)
-            return r;
-    }
+    if (r != KW_OK)
+        return r;
     while (r == KW_OK && count != 0u) {
         uint32_t n = min_u32(count, h->max_blocks);
 

@@ -4,8 +4,9 @@
  * with nothing behind it, and the block device blk0. HOST has 8 data lines, 52 MHz, high speed and the pin RST_n.
  *
  * DEFINES MMC_WITH_FS=1 adds the suite of the file system, 2 runs it alone. MMC_BOARD_ONLY=1 runs only the short one that fits a
- * board whose HOST has less, MMC_SWEEP=1 only the one that lets the controller fail, MMC_RANGES=1 only that of the requests that
- * leave the device.
+ * board whose HOST has less, MMC_SWEEP=1 only the one that lets the controller fail, MMC_RANGES=1 only those of the requests that
+ * leave the device and of the guards, MMC_BOOT_WP=1 only that of the
+ * protected boot areas.
  * An area runs on the real kernel, or, with DEFINES MMC_STAND_IN=1, on the one-thread stand-in, where time is virtual: only
  * there a limit of 60 seconds can be waited for. */
 #ifndef MMC_FIXTURE_H
@@ -28,6 +29,9 @@
 #endif
 #ifndef MMC_RANGES
 #define MMC_RANGES 0
+#endif
+#ifndef MMC_BOOT_WP
+#define MMC_BOOT_WP 0
 #endif
 #ifndef MMC_WITH_FS
 #define MMC_WITH_FS 0
@@ -77,6 +81,9 @@ uint64_t mmc_now_ms(void);              /* time of the bus and of the device */
 /* A new device ('A' to 'C' of emmc_card_fixture()) and power-on state of the chip; nothing is probed. The violations so far
  * must be 0, and the driver of HOST has to give everything back when it is removed. */
 void mmc_power_on(char part);
+/* A new device of another size, not probed: it has `blocks` blocks, states `sec_count` in EXT_CSD and `csd_blocks` in the CSD, in
+ * whole MiB (0: as a large device does, C_SIZE 0xFFF), and has boot areas of `boot` x 128 KiB. */
+void mmc_power_on_sized(char part, uint32_t blocks, uint32_t sec_count, uint32_t csd_blocks, uint32_t boot);
 /* The same, and the host is probed. Returns the state of HOST, KW_DEV_*. The log starts behind the probe. */
 uint32_t mmc_start(char part);
 /* The power of the device alone goes and comes back. mmc_power_cycle_at: at its n-th command from now, 0 being the next.
@@ -94,6 +101,8 @@ uint32_t mmc_reattach(void);
 int mmc_sound(void);
 /* No rule was broken: by the drivers on the bus, by the host towards the device. Prints the last one otherwise. */
 int mmc_clean(void);
+/* The record of the storage guard as after a reset (kw/guard.h): writes are allowed again. mmc_power_on() does the same. */
+void mmc_guard_forget(void);
 /* Forgets the violations: after a loss of power that the host cannot know of, its next commands break rules. */
 void mmc_forgive(void);
 
@@ -134,5 +143,7 @@ void emmc_board(void);
 void emmc_fs(void);
 void mmc_sweep(void);
 void emmc_ranges(void);
+void emmc_guard(void);
+void emmc_boot_wp(void);
 
 #endif /* MMC_FIXTURE_H */

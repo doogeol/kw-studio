@@ -21,6 +21,7 @@
 #include <kw/kw_err.h>
 #include <kw/device.h>
 #include <kw/drv_os.h>
+#include <kw/span.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -125,7 +126,7 @@ struct kw_mmc_ops {
 _Static_assert(sizeof(struct kw_mmc_ops) <= KW_API_NONE_OPS * sizeof(void *),
                "kw_api_none is shorter than this table: raise KW_API_NONE_OPS in kw/device.h");
 
-/* What the subsystem knows about the device behind a host: 44 bytes. Private to subsys/emmc. */
+/* What the subsystem knows about the device behind a host: 64 bytes. Private to subsys/emmc. */
 struct kw_emmc_card {
     uint32_t cid[4];                    /* CID as kw_mmc_req.resp; bits 7:0 of cid[0] stored as 0 */
     uint32_t sec_count;                 /* blocks of the user area */
@@ -145,6 +146,12 @@ struct kw_emmc_card {
     uint8_t  device_type;               /* DEVICE_TYPE [196] */
     uint8_t  sleep_exp;                 /* SLEEP_NOTIFICATION_TIME [216]: 10 us x 2^n (rev >= 7) */
     uint8_t  lost;                      /* cache option: a CMD0 dropped acknowledged data; reported once */
+    uint8_t  area;                      /* the area that is selected, as the device has confirmed it: 0 to 2; 0xFF: a CMD6
+                                         * that changes it is under way or has failed */
+    uint8_t  size_doubt;                /* kw_emmc_info.size_doubt */
+    uint8_t  reserved[2];
+    struct kw_seal top_user, top_boot;  /* sec_count and boot_blocks once more, from the second reading of the device: for
+                                         * the last check before a command (kw/guard.h) */
 };
 /* Values of kw_emmc_card.state. */
 #define KW_EMMC_ST_NONE     0u          /* not attached (never probed, suspended, removed) */
@@ -223,9 +230,10 @@ void kw_mmc_host_unlock(const struct kw_device *dev);
  * resume). Takes the lock itself. After an error it repeats the sequence from CMD0, up to
  * KW_CFG_EMMC_RETRIES times. Needs 900 bytes of stack. KW_OK: the card is ready; KW_ENODEV: no device
  * answers (the driver returns it from probe: "not fitted"); KW_ENOTSUP: SPEC_VERS < 4, a 4K-native
- * device, or no capacity stated; KW_EIO / KW_ETIMEOUT: a device answers but cannot be set up, or the
- * controller does not finish a command; KW_EINVAL: the host refuses the clock or the width; KW_EISR:
- * the caller may not block. Thread. */
+ * device, no capacity stated, or KW_CFG_EMMC_BOOT_WP and a device that does not protect its boot areas;
+ * KW_EIO / KW_ETIMEOUT: a device answers but cannot be set up or states its size differently when it is
+ * asked again, or the controller does not finish a command; KW_EINVAL: the host refuses the clock or the
+ * width, or its max_blocks is 0; KW_EISR: the caller may not block. Thread. */
 int kw_emmc_attach(const struct kw_device *dev);
 /* Give the device up before the controller stops (suspend, remove). The caller HOLDS the lock.
  * park != 0 (suspend): flush the cache, send the power-off notification and the sleep command as

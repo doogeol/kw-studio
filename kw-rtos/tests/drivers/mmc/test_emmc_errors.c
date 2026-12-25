@@ -177,6 +177,7 @@ static void test_status_bits(void)
             if (mask & 0x1F00u)
                 continue;                                       /* the state, and "ready" */
             emmc_card_log_clear(&mmc_card);
+            mmc_guard_forget();                                 /* a refused address stops all writes */
             told = mask;
             r = dir ? kw_emmc_write(HOST, USER, 5, mmc_buf, 1) : kw_emmc_read(HOST, USER, 5, mmc_back, 1);
             CHECK(r == (mask & refuse ? KW_EINVAL : mask & protect ? KW_EPERM : KW_OK));

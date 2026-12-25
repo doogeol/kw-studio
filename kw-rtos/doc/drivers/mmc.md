@@ -7,6 +7,7 @@
 - [파티션과 파일 시스템](#파티션과-파일-시스템)
 - [옵션](#옵션)
 - [오류와 복구](#오류와-복구)
+- [범위를 지키는 장치](#범위를-지키는-장치)
 - [절전, 리셋, 전원 끄기](#절전-리셋-전원-끄기)
 - [내용 지우기](#내용-지우기)
 - [내부 DMA](#내부-dma)
@@ -104,7 +105,7 @@ DWC_mshc는 `compatible = "snps,dwcmshc-sdhci"`이고 클록 이름이 `"bus"`(�
 | `kw,clock-pll-enable` | 카드 클록 전에 PLL Enable 비트를 켜야 한다 |
 | `kw,clock-via-provider` | IP의 분주기 대신 칩의 클록 컨트롤러가 나눈다 |
 
-장치 쪽은 적지 않는다. 용량, 타이밍, 전력 등급은 시작할 때 장치에서 읽고, 보드와 장치가 함께 할 수 있는 가장 빠른 방식을 고른다. 고른 결과는 `kw_emmc_get_info()`가 알려 준다. 폭을 바꾼 뒤에는 데이터를 한 번 더 읽어 비교하므로, 끊어진 데이터 선은 시작할 때 `KW_EIO`로 드러난다. 더 좁은 폭으로 조용히 내려가지는 않는다.
+장치 쪽은 적지 않는다. 용량, 타이밍, 전력 등급은 시작할 때 장치에서 읽고, 보드와 장치가 함께 할 수 있는 가장 빠른 방식을 고른다. 고른 결과는 `kw_emmc_get_info()`가 알려 준다. 마지막에는 EXT_CSD를 한 번 더 읽어 비교하므로, 끊어진 데이터 선은 시작할 때 `KW_EIO`로 드러난다. 더 좁은 폭으로 조용히 내려가지는 않는다.
 
 ## 파티션과 파일 시스템
 
@@ -129,6 +130,7 @@ cmake --build --preset ref_m3 --target emmc_fs
 | `KW_CFG_EMMC_CACHE` | 0 | 장치의 쓰기 캐시. 빨라지지만 `kw_emmc_sync()` 전의 데이터는 정전에 사라질 수 있다 |
 | `KW_CFG_EMMC_ERASE` | 0 | `kw_emmc_erase()` |
 | `KW_CFG_EMMC_RELIABLE` | `KW_CFG_UPDATE`와 같음 | 블록 하나짜리 쓰기를 정전에 안전하게, `kw_emmc_write_reliable()` |
+| `KW_CFG_EMMC_BOOT_WP` | 0 | 부트 영역 둘을 장치가 스스로 쓰기 보호하게 한다. 전원이 꺼지거나 RST_n이 올 때까지다. 부트 슬롯이 부트 영역에 있는 보드에서는 업데이트를 할 수 없게 되므로 빌드가 거절한다 |
 | `KW_CFG_EMMC_SLEEP` | 0 | 절전할 때 장치를 재운다 (CMD5) |
 | `KW_CFG_EMMC_POWER_OFF_NOTIFY` | 0 | 전원이 꺼진다고 장치에 미리 알린다 |
 
@@ -143,12 +145,31 @@ cmake --build --preset ref_m3 --target emmc_fs
 | `KW_EINVAL` | 범위가 영역을 벗어난다, 영역이 없다, 버퍼가 `NULL`이다 |
 | `KW_ENODEV` | 장치가 없다, 절전 중이다, `kw_emmc_quiesce()` 뒤다 |
 | `KW_EPERM` | 장치가 쓰기 보호를 알렸다 |
+| `KW_EGUARD` | 명령 바로 앞의 마지막 검사가 막았다, 또는 그런 일이 있은 뒤의 쓰기다. [범위를 지키는 장치](#범위를-지키는-장치) |
 | `KW_EIO`, `KW_ETIMEOUT` | 위의 순서를 다 해도 실패했다 |
 | `KW_EISR` | 기다릴 수 없는 곳에서 불렀다 |
 
 다시 시작시키기가 두 번 이어서 실패하면 그 뒤의 호출은 바로 `KW_EIO`다. `kw_emmc_restart()`나 절전 뒤의 재개가 다시 살린다.
 
 시작할 때 장치가 전혀 답하지 않으면 "달려 있지 않음"이다. 장치 상태는 `KW_DEV_FAILED`, 이유는 `KW_ENODEV`이고, `kw_dev_init()`은 이것을 실패로 세지 않는다. 컨트롤러가 명령을 끝내지 못하면 `KW_ETIMEOUT`이고 실패로 센다.
+
+## 범위를 지키는 장치
+
+영역 밖의 블록은 장치에 가지 않는다. 서로 다른 자리에서 서로 다른 사본의 크기로 여러 번 확인한다([storage.md](../storage.md)).
+
+| 언제 | 무엇을 | 아니면 |
+|---|---|---|
+| 연결 | 사용자 영역의 크기를 두 레지스터(EXT_CSD의 SEC_COUNT, CSD의 C_SIZE)로 견준다 | 장치는 쓴다. `info.size_doubt`가 1이고, 바이트 주소의 장치는 둘 가운데 작은 크기로 쓴다 |
+| 연결 | EXT_CSD를 두 번 읽어 크기와 부트 영역이 같은지 본다. 입구의 한도는 첫 번째, 출구의 한도는 두 번째 것으로 만든다 | 다시 연결해 보고, 끝내 다르면 `KW_EIO` |
+| 호출의 입구 | 블록과 수가 영역 안인지, 버퍼가 주소 공간의 끝을 넘지 않는지 | `KW_EINVAL` |
+| 명령 바로 앞 | 봉해 둔 한도 안인지, 지금 골라져 있는 영역이 부른 쪽의 영역인지, 한 번에 보낼 수 있는 수인지, 바이트 주소가 32비트에 들어가는지. 읽기, 쓰기, 지우기 모두 | `KW_EGUARD`, 아무것도 보내지 않는다 |
+| 장치 | 두 검사가 받아들인 주소를 장치가 거절했다: 알고 있던 크기가 틀렸다 | `KW_EINVAL`, 그리고 `KW_GUARD_SITE_EMMC_CARD`로 기록한다 |
+
+마지막 두 줄이 일어나면 리셋할 때까지 모든 저장 장치의 쓰기가 `KW_EGUARD`다(`KW_CFG_STORAGE_GUARD_LATCH`). 읽기와 `kw_emmc_sync()`는 계속된다.
+
+크기가 서로 맞지 않는다고 장치를 거절하지는 않는다. 표준은 2 GiB가 넘는 장치만 섹터 주소를 쓰고 SEC_COUNT에 크기를 적는다고 하지만, 2 GiB보다 작으면서 그렇게 하는 장치도 있다. `size_doubt`는 새 장치를 보드에 올릴 때 한 번 확인할 값이다.
+
+파티션은 이 함수들을 제한하지 않는다. 파티션이 덮지 않는 블록도 `kw_emmc_read()`, `kw_emmc_write()`, `kw_emmc_erase()`로 읽고 쓰고 지운다.
 
 ## 절전, 리셋, 전원 끄기
 
@@ -185,13 +206,14 @@ DW MSHC는 DMA를 쓸 때 요청 하나가 64블록까지이고 다른 경우는
 | 옵션 | Cortex-M0 | Cortex-M3 |
 |---|---:|---:|
 | `KW_CFG_MMC_DMA`: DW MSHC / DWC_mshc | 416 / 308 | 402 / 326 |
-| `KW_CFG_EMMC_CACHE` | 352 | 340 |
-| `KW_CFG_EMMC_ERASE` | 360 | 352 |
-| `KW_CFG_EMMC_RELIABLE`, `kw_emmc_write_reliable()`까지 | 130 | 126 |
-| `KW_CFG_EMMC_SLEEP` | 54 | 56 |
-| `KW_CFG_EMMC_POWER_OFF_NOTIFY` | 120 | 110 |
+| `KW_CFG_EMMC_CACHE` | 414 | 388 |
+| `KW_CFG_EMMC_ERASE` | 402 | 374 |
+| `KW_CFG_EMMC_RELIABLE`, `kw_emmc_write_reliable()`까지 | 132 | 100 |
+| `KW_CFG_EMMC_BOOT_WP` | 90 | 88 |
+| `KW_CFG_EMMC_SLEEP` | 52 | 54 |
+| `KW_CFG_EMMC_POWER_OFF_NOTIFY` | 118 | 108 |
 
-데이터 RAM은 호스트마다 약 120바이트이고 DMA를 켜면 DW MSHC는 136바이트, DWC_mshc는 40바이트가 더 든다.
+데이터 RAM은 호스트마다 약 140바이트이고 DMA를 켜면 DW MSHC는 136바이트, DWC_mshc는 40바이트가 더 든다.
 
 스택은 두 코어의 Cortex-M0(소프트웨어 잠금)에서 시뮬레이터로 잰 최댓값이고, 괄호 안은 시험이 지키는 한도다. 코어가 하나이거나 Cortex-M3이면 더 적다.
 

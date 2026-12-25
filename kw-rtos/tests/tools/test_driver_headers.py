@@ -149,10 +149,10 @@ class Headers(Compile):
         on = ('-DKW_CFG_EMMC=1', '-DKW_CFG_STORAGE=1')
         options = [f'-DKW_CFG_{name}=1' for name in ('MMC_DMA', 'EMMC_CACHE', 'EMMC_ERASE', 'EMMC_RELIABLE', 'EMMC_SLEEP',
                                                      'EMMC_POWER_OFF_NOTIFY')]
-        same = ('#include <kw/emmc.h>\n_Static_assert(sizeof(struct kw_mmc_ios) == 8 && sizeof(struct kw_emmc_card) == 44, "size");\n'
-                '_Static_assert(sizeof(struct kw_emmc_info) == 32, "size");\n')
+        same = ('#include <kw/emmc.h>\n_Static_assert(sizeof(struct kw_mmc_ios) == 8 && sizeof(struct kw_emmc_card) == 64, "size");\n'
+                '_Static_assert(sizeof(struct kw_emmc_info) == 36, "size");\n')
         target = same + ('_Static_assert(sizeof(struct kw_mmc_req) == 32, "size");\n'
-                         '_Static_assert(sizeof(struct kw_mmc_host) == 68 + sizeof(kw_mutex_t), "size");\n')
+                         '_Static_assert(sizeof(struct kw_mmc_host) == 88 + sizeof(kw_mutex_t), "size");\n')
         for kind in KINDS:
             with self.subTest(kind=kind):
                 text = same if kind == 'host' else target

@@ -15,7 +15,7 @@ kw_add_host_test(drv_mmc_fake_options_time ${alone} CONFIG ${on} ${options})
 # Negative controls, each with one defect: a set-up after an error that changes the clock of the data transfer; a failed transfer
 # that is not stopped; a cache that is flushed while the device is still busy.
 set(core ${KW_ROOT}/subsys/emmc/kw_emmc.c)
-kw_dma_control(drv_mmc_fake_clock_control ${core} "    id->csd_blocks = " "    c->hz = id->legacy_hz;\n    id->csd_blocks = "
+kw_dma_control(drv_mmc_fake_clock_control ${core} "    id->csd_shift = " "    c->hz = id->legacy_hz;\n    id->csd_shift = "
                ${alone} CONFIG ${on})
 kw_dma_control(drv_mmc_fake_stop_control ${core} "(void)kw_emmc_cmd(dev, EMMC_STOP, 0, KW_MMC_RSP_R1B, NULL);" ";" ${alone} CONFIG ${on})
 kw_dma_control(drv_mmc_fake_flush_control ${core} "(kw_emmc_wait_busy(dev, EMMC_FLUSH_MS) != KW_OK || " "(" ${alone}

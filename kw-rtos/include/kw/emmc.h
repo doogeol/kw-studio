@@ -5,7 +5,10 @@
  *
  * Firmware code normally goes through the partition layer, kw_part_*() of kw/storage.h, whose branch for class mmc calls the
  * functions below directly: area = hw_part of the partition, unit 512, nothing needs erasing. Writes into a read-only partition
- * are refused there; kw_emmc_write() reaches the whole device. */
+ * are refused there; kw_emmc_write() reaches the whole device.
+ *
+ * A range that leaves its area never reaches the device. Two checks see to that which share nothing (kw/guard.h): at the entry of
+ * every call, and directly before the command, in the area that is selected then and with a limit that was read a second time. */
 #ifndef KW_EMMC_H
 #define KW_EMMC_H
 
@@ -34,7 +37,10 @@ extern "C" {
  * was sent); KW_EIO / KW_ETIMEOUT: the device or the bus failed after all retries and one
  * re-initialisation, in which a disturbed command is forgiven once (the card is then "stale" or
  * "failed"), also when the device has died: never KW_ENODEV for that; KW_EPERM: the device reports
- * write protection. count 0 returns KW_OK after the checks. All: thread; never a handler, never before the scheduler runs. Stack: 450 bytes, 640 when
+ * write protection; KW_EGUARD: the last check before a command had to stop this request, or one before it: then no storage
+ * is written until the next reset, and reads go on (kw/guard.h). A device that refuses an address inside the size it has stated is
+ * recorded there, too (KW_GUARD_SITE_EMMC_CARD), with the same consequence. count 0 returns KW_OK after the checks.
+ * All: thread; never a handler, never before the scheduler runs. Stack: 450 bytes, 640 when
  * the call ends in a re-initialisation. A call may take seconds (busy times) and sleeps in between.
  * Calls of several threads are serialised. */
 
@@ -74,7 +80,7 @@ int kw_emmc_erase(const struct kw_device *dev, uint32_t area, uint32_t block, ui
 #endif
 
 /* ---- facts and state -------------------------------------------------------------------------------- */
-/* What kw_emmc_get_info() tells about the attached device: 32 bytes, no padding. */
+/* What kw_emmc_get_info() tells about the attached device: 36 bytes, no padding. */
 struct kw_emmc_info {
     uint32_t cid[4];                    /* CID register, cid[3] = bits 127:96; cid[0] bits 7:0 = 0 */
     uint32_t sec_count;                 /* blocks of the user area */
@@ -84,6 +90,10 @@ struct kw_emmc_info {
     uint8_t  bus_width;                 /* 1, 4, 8 */
     uint8_t  timing;                    /* KW_MMC_TIMING_* */
     uint8_t  flags;                     /* KW_EMMC_F_* */
+    uint8_t  size_doubt;                /* 1: the two registers that state the capacity, SEC_COUNT of EXT_CSD and C_SIZE of
+                                         * the CSD, do not fit together. The device is in use all the same, a byte-addressed
+                                         * one with the smaller of the two sizes. Worth a line in the log of the board */
+    uint8_t  reserved[3];               /* 0 */
 };
 /* Copies the facts of the attached device to info; no command is sent unless it has to be initialised again first. KW_OK; the
  * common results. Thread. */

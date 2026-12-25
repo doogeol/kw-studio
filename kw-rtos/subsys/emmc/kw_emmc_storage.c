@@ -12,11 +12,15 @@ KW_EXPORT_RULE(mmc, "const " KW_EXPORT_CODES
                "KW_EMMC_F_CACHE KW_EMMC_F_TRIM KW_EMMC_F_DISCARD KW_EMMC_F_RST_N KW_EMMC_F_NOTIFY KW_EMMC_F_REL_WR "
                "KW_EMMC_F_DIRTY");
 
-int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count)
+int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count, uint32_t op)
 {
+    uint32_t bytes = 0;
     int r;
 
-    if (buf == NULL || area > KW_EMMC_AREA_BOOT2)
+    if (op != EMMC_OP_READ && !KW_GUARD_CHECK(LATCH, !kw_guard_latched()))
+        return KW_EGUARD;
+    if (!KW_GUARD_CHECK(EMMC_BUF, (op == EMMC_OP_ERASE || kw_span_mul(count, KW_MMC_BLOCK, &bytes)) && kw_span_mem(buf, bytes)) ||
+        area > KW_EMMC_AREA_BOOT2)
         return KW_EINVAL;
     if (!kw_dev_is_ready(dev))                          /* before the lock: a host that was never probed has none */
         return KW_ENODEV;
@@ -31,7 +35,7 @@ int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, co
 
 int kw_emmc_read(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t count)
 {
-    int r = kw_emmc_begin(dev, area, block, buf, count);
+    int r = kw_emmc_begin(dev, area, block, buf, count, EMMC_OP_READ);
 
     if (r != KW_OK)
         return r;
@@ -45,7 +49,7 @@ KW_EXPORT(mmc, kw_emmc_read);
 int kw_emmc_write(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count)
 {
     uint32_t op = EMMC_OP_WRITE;
-    int r = kw_emmc_begin(dev, area, block, buf, count);
+    int r = kw_emmc_begin(dev, area, block, buf, count, op);
 
     if (r != KW_OK)
         return r;
@@ -61,7 +65,7 @@ KW_EXPORT(mmc, kw_emmc_write);
 #if KW_CFG_EMMC_RELIABLE
 int kw_emmc_write_reliable(const struct kw_device *dev, uint32_t area, uint32_t block, const void *buf, uint32_t count)
 {
-    int r = kw_emmc_begin(dev, area, block, buf, count);
+    int r = kw_emmc_begin(dev, area, block, buf, count, EMMC_OP_WRITE_REL);
 
     if (r != KW_OK)
         return r;
@@ -77,7 +81,7 @@ KW_EXPORT(mmc, kw_emmc_write_reliable);
 
 int kw_emmc_sync(const struct kw_device *dev)
 {
-    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, dev, 0);
+    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, dev, 0, EMMC_OP_READ);
 
     if (r != KW_OK)
         return r;
@@ -91,7 +95,7 @@ int kw_emmc_get_info(const struct kw_device *dev, struct kw_emmc_info *info)
 {
     const struct kw_mmc_host *h = dev->data;
     const struct kw_emmc_card *c = &h->card;
-    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, info, 0);
+    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, info, 0, EMMC_OP_READ);
 
     if (r != KW_OK)
         return r;
@@ -103,6 +107,8 @@ int kw_emmc_get_info(const struct kw_device *dev, struct kw_emmc_info *info)
     info->bus_width = c->width;
     info->timing = c->timing;
     info->flags = c->flags;
+    info->size_doubt = c->size_doubt;
+    memset(info->reserved, 0, sizeof info->reserved);
     kw_mmc_host_unlock(dev);
     return KW_OK;
 }
@@ -111,7 +117,7 @@ KW_EXPORT(mmc, kw_emmc_get_info);
 int kw_emmc_get_ext_csd(const struct kw_device *dev, void *buf)
 {
     uint32_t left = KW_CFG_EMMC_RETRIES;
-    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, buf, 0);
+    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, buf, 0, EMMC_OP_READ);
 
     if (r != KW_OK)
         return r;
@@ -130,7 +136,7 @@ KW_EXPORT(mmc, kw_emmc_get_ext_csd);
 int kw_emmc_get_status(const struct kw_device *dev, uint32_t *status)
 {
     uint32_t left = KW_CFG_EMMC_RETRIES;
-    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, status, 0);
+    int r = kw_emmc_begin(dev, KW_EMMC_AREA_USER, 0, status, 0, EMMC_OP_READ);
 
     if (r != KW_OK)
         return r;

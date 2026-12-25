@@ -1,6 +1,7 @@
 /* See mmc_fixture.h. */
 #include "fake_mmc.h"
 #include "mmc_fixture.h"
+#include <kw/guard.h>
 
 struct emmc_card mmc_card;
 uint8_t mmc_buf[BUF_BLOCKS * 512u + 8u] __attribute__((aligned(64))), mmc_back[BUF_BLOCKS * 512u + 8u] __attribute__((aligned(64)));
@@ -56,6 +57,16 @@ int mmc_power_cycles_left(void) { return cycle_in != 0u; }
 
 void mmc_forgive(void) { kw_sim_violations = mmc_card.violations = 0; }
 
+void mmc_guard_forget(void)
+{
+#if KW_CFG_STORAGE_GUARD > 1
+    extern struct kw_guard_trip kw_guard_record;        /* kw/guard.h declares it only for the latch */
+
+    memset(&kw_guard_record, 0, sizeof kw_guard_record);
+#endif
+    memset(kw_guard_seen, 0, sizeof kw_guard_seen);
+}
+
 uint32_t mmc_host_irq(void)
 {
 #if KW_DT_NUM_IRQS > 0
@@ -90,6 +101,7 @@ void mmc_power_on(char part)
         CHECK(!mmc_hw_running() && kw_sim_dma_live() == 0u && H->lock.owner == NULL);
     }
     kw_sim_violations = 0;
+    mmc_guard_forget();                                 /* data RAM of the chip */
     cycle_in = 0;
     mmc_fault_on(0, 0, 0, 0);
     for (i = 0; i < 2u; i++)
@@ -97,6 +109,20 @@ void mmc_power_on(char part)
     kw_sim_bus_call(new_card, &part);
     mmc_hw_power_on();
     memset(NO_CARD->data, 0, sizeof(struct fake_mmc_data));
+}
+
+void mmc_power_on_sized(char part, uint32_t blocks, uint32_t sec_count, uint32_t csd_blocks, uint32_t boot)
+{
+    uint8_t *e = mmc_card.ext_csd;
+    uint32_t *csd = mmc_card.csd, c_size = csd_blocks != 0u ? csd_blocks / 1024u - 1u : 0xFFFu, i;
+
+    mmc_power_on(part);
+    mmc_card.cfg.sec_count = blocks;
+    for (i = 0; i < 4u; i++)
+        e[212u + i] = (uint8_t)(sec_count >> 8u * i);
+    mmc_card.cfg.boot_mult = e[226] = (uint8_t)boot;
+    csd[2] = (csd[2] & ~0xF03FFu) | (csd_blocks != 0u ? 10u : 9u) << 16 | c_size >> 2;
+    csd[1] = (csd[1] & 0x3FFFFFFFu) | (c_size & 3u) << 30;
 }
 
 int mmc_probe(void)
@@ -318,6 +344,9 @@ KW_TESTS_BEGIN
     KW_TEST(mmc_sweep)
 #elif MMC_RANGES
     KW_TEST(emmc_ranges)
+    KW_TEST(emmc_guard)
+#elif MMC_BOOT_WP
+    KW_TEST(emmc_boot_wp)
 #elif MMC_WITH_FS != 2
 #if !MMC_BOARD_ONLY
     KW_TEST(emmc_core)

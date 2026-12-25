@@ -105,7 +105,7 @@ int mount(void)
 - 출구에서 걸렸다는 것은 부른 쪽의 실수가 아니라 위층이 고장 났거나 메모리가 깨졌다는 뜻이다. 처음 걸린 요청을 `kw_guard_get()`이 알려 주고, 그때부터 리셋할 때까지 모든 저장 장치의 쓰기와 지우기가 `KW_EGUARD`다 (`KW_CFG_STORAGE_GUARD_LATCH`). 읽기는 계속된다. 기록하거나 멈추고 싶으면 `kw_guard_hook()`을 정의한다.
 - 검사를 없애는 옵션은 없다. `KW_CFG_STORAGE_GUARD=1`은 기록과 봉인을 뺀 작은 형태다.
 - 파일 시스템이 장치에 없는 블록을 찾으면 그 요청은 드라이버에 가지 않고 `kw_fs_bad_requests()`가 센다. 쉘의 `df`도 알려 준다. 0이 아니면 매체의 파일 시스템이나 메모리가 깨진 것이다.
-- 지금 네 층을 모두 갖춘 것은 `kw/spinor.h`의 플래시와 `kw/blockdev.h`의 RAM 디스크다. 디바이스트리의 드라이버(`spi_nor`, eMMC, `kw,ramdisk`)에는 입구의 검사가 있다.
+- 지금 네 층을 모두 갖춘 것은 `kw/spinor.h`의 플래시, `kw/blockdev.h`의 RAM 디스크, eMMC다([drivers/mmc.md](drivers/mmc.md#범위를-지키는-장치)). 디바이스트리의 드라이버 `spi_nor`와 `kw,ramdisk`에는 입구의 검사가 있다.
 
 ## 어느 층을 쓸까
 

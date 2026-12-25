@@ -272,6 +272,8 @@ static int value_ok(const struct emmc_card *c, uint8_t index, uint8_t old, uint8
         return c->ext_csd[192] >= 6u && (c->cfg.has_cache || !(now & 1u));
     case 34:                            /* once it is not 0 it cannot go back; the first value is POWERED_ON [A] */
         return c->ext_csd[192] >= 6u && now <= 4u && (old != 0u ? now != 0u : now <= 1u);
+    case 173:                           /* B_PWR_WP_DIS: no protection until power-off any more */
+        return !(~old & now & 1u) || !(old & 0x40u);
     case 179:
         now &= 7u;
         return now == 0u || (now <= 2u && c->cfg.boot_mult != 0u) || (now == 3u && c->ext_csd[168] != 0u);
@@ -365,6 +367,19 @@ static int do_select(struct emmc_card *c, uint32_t arg, uint32_t resp[4])
     return EMMC_RSP_NONE;
 }
 
+/* Is a boot area write protected: by the test, or by the host in BOOT_WP, until power-off or for good? Bit 7 of that byte: for one
+ * area only. */
+static int protected(const struct emmc_card *c, uint32_t area)
+{
+    uint8_t wp = c->ext_csd[173];
+
+    if (area == 0u)
+        return 0;
+    if (c->cfg.boot_wp >> (area - 1u) & 1u)
+        return 1;
+    return ((wp & 1u) && (!(wp & 0x80u) || (wp >> 1 & 1u) == area - 1u)) || ((wp & 4u) && (!(wp & 0x80u) || (wp >> 3 & 1u) == area - 1u));
+}
+
 /* A command for the blocks [block, block + count) of the selected area, count not 0. */
 static void judge(struct emmc_card *c, uint8_t index, uint32_t block, uint32_t count, int write)
 {
@@ -419,7 +434,7 @@ static int do_transfer(struct emmc_card *c, uint8_t index, uint32_t arg, uint32_
     c->xfer_csd = 0;
     c->xfer_single = !multi;
     c->xfer_drop = 0;
-    c->xfer_wp = area != 0u && (c->cfg.boot_wp >> (area - 1u) & 1u);
+    c->xfer_wp = (uint8_t)protected(c, area);
     c->xfer_rel = write && multi && c->count_valid && c->count >> 31;
     if (c->xfer_rel && !(c->ext_csd[166] & 4u)) {
         violation(c, "eMMC: reliable write on a device without EN_REL_WR", block, count);
@@ -499,7 +514,7 @@ static int do_erase(struct emmc_card *c, uint8_t index, uint32_t arg, uint32_t r
         r1(c, resp, bits);
         if (bits)
             return EMMC_RSP_48;
-        if (area != 0u && (c->cfg.boot_wp >> (area - 1u) & 1u))
+        if (protected(c, area))
             c->latched |= ST_WP_VIOLATION;
         else
             erase(c, arg);

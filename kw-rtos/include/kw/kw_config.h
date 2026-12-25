@@ -729,7 +729,7 @@
 /* @kwopt KW_CFG_EMMC bool
  * The eMMC subsystem (subsys/emmc): protocol, kw_emmc_*(). Must be 1 in every image
  * whose devicetree has a device of class mmc; the devicetree compiles the sources. Cost when on: about
- * 3,200 B of code (Cortex-M0 and M3), 0 B of RAM beyond the host's data. No such device: 0 B,
+ * 3,900 B of code (Cortex-M0 and M3), 0 B of RAM beyond the host's data. No such device: 0 B,
  * whatever the value. */
 #ifndef KW_CFG_EMMC
 #define KW_CFG_EMMC 0
@@ -758,7 +758,7 @@
 #endif
 
 /* @kwopt KW_CFG_EMMC_ERASE bool
- * kw_emmc_erase(): trim and discard. About 360 B of code. */
+ * kw_emmc_erase(): trim and discard. About 400 B of code. */
 #ifndef KW_CFG_EMMC_ERASE
 #define KW_CFG_EMMC_ERASE 0
 #endif
@@ -773,6 +773,14 @@
 #else
 #define KW_CFG_EMMC_RELIABLE 0
 #endif
+#endif
+
+/* @kwopt KW_CFG_EMMC_BOOT_WP bool
+ * Both boot areas of the eMMC device are write-protected when it is attached, by the device itself, until its power goes or RST_n is
+ * pulsed. A write then returns KW_EPERM. Not for a board whose boot slots are in the boot areas: it could not be updated. A device
+ * that cannot do it is not attached (KW_ENOTSUP). About 90 B of code. */
+#ifndef KW_CFG_EMMC_BOOT_WP
+#define KW_CFG_EMMC_BOOT_WP 0
 #endif
 
 /* @kwopt KW_CFG_EMMC_SLEEP bool
@@ -1151,7 +1159,7 @@
 #endif
 
 /* eMMC */
-#if !KW_CFG_EMMC && (KW_CFG_MMC_DMA || KW_CFG_EMMC_CACHE || KW_CFG_EMMC_ERASE || KW_CFG_EMMC_RELIABLE || KW_CFG_EMMC_SLEEP || KW_CFG_EMMC_POWER_OFF_NOTIFY)
+#if !KW_CFG_EMMC && (KW_CFG_MMC_DMA || KW_CFG_EMMC_CACHE || KW_CFG_EMMC_ERASE || KW_CFG_EMMC_RELIABLE || KW_CFG_EMMC_BOOT_WP || KW_CFG_EMMC_SLEEP || KW_CFG_EMMC_POWER_OFF_NOTIFY)
 #error "KW_CFG_MMC_DMA and the features KW_CFG_EMMC_* need KW_CFG_EMMC=1"
 #endif
 #if (KW_CFG_EMMC_CACHE || KW_CFG_EMMC_POWER_OFF_NOTIFY) && !KW_CFG_STORAGE

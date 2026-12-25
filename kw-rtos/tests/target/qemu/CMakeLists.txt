@@ -224,6 +224,10 @@ foreach(target ${targets})
   target_include_directories(${target} PRIVATE ${KW_ROOT}/tests/models ${KW_ROOT}/arch/sim)
 endforeach()
 qemu_test(kern_ranges kern_ranges expect=failed_at:0,done:1,spans:>40000,refused:>10000)
+# The same for the eMMC subsystem, whose checks are asked directly: this board has no eMMC host.
+kw_add_image(kern_ranges_emmc COMPONENTS ${components} guard SOURCES ranges_emmc.c ${KW_ROOT}/subsys/emmc/kw_emmc.c
+             ${KW_ROOT}/drivers/mmc/mmc_core.c PIN ${KW_PINS_ONE_CORE} CONFIG KW_CFG_HANDLER_STACK_SIZE=2048 KW_CFG_EMMC=1)
+qemu_test(kern_ranges_emmc kern_ranges_emmc expect=failed_at:0,done:1,asked:>20000,refused:>10000)
 set(atomic KW_CFG_DRIVER_MODEL=0 KW_CFG_MODULES=1)     # with the functions that modules call
 qemu_image(kern_atomic_up atomic.c CONFIG ${atomic})
 kw_add_image(kern_atomic_native COMPONENTS ${components} SOURCES atomic.c bench.c CONFIG ${small} ${atomic}
