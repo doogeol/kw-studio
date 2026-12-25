@@ -59,7 +59,8 @@ struct xqspi_data {
     struct kw_spi_bus bus;                  /* first: the class part */
 #if XQSPI_ANY_DMA
     struct kw_spi_dma dma;
-    kw_drv_spin_t lock;                     /* the handler against the end of a failed command: CTRL, STATUS.ERR and the wake-up */
+    kw_drv_spin_t lock;                     /* the handler against the end of a failed command and against suspend: CTRL,
+                                             * STATUS.ERR, the wake-up and `on` */
 #endif
     uint32_t ctrl;                          /* CTRL for the configuration in force */
     uint32_t byte_us;                       /* longest time of one byte at the rate in force: 100 us and twice its own */

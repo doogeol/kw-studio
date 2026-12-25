@@ -73,7 +73,8 @@ struct xi2c_data {
     uint8_t  own;                       /* bit n: OWN(n) is on */
 #endif
     uint8_t  need_stop;                 /* a STOP is owed: SCL was held. Bus lock */
-    uint8_t  on;                        /* clock on, IP enabled. Bus lock */
+    uint8_t  on;                        /* the registers have a clock. Changed with both locks held; either one is enough to
+                                         * read it */
 };
 
 #endif /* DRV_XI2C_H */

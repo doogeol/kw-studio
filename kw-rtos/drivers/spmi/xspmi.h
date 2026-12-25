@@ -34,7 +34,7 @@ struct xspmi_data {
     struct kw_drv_wait wait;
     kw_drv_spin_t irq_lock;             /* STATUS, CMD and what follows: shared with the handler */
     uint32_t status;                    /* STATUS of the finished sequence, valid after the wait */
-    uint8_t  on;                        /* clock on, IP enabled. Bus lock */
+    uint8_t  on;                        /* clock on, IP enabled. Changed with both locks held; either one is enough to read it */
 };
 
 #endif /* DRV_XSPMI_H */

@@ -139,6 +139,7 @@ struct kw_serial_port {
 #define KW_SERIAL_PF_IRQ    0x01u   /* the driver has the three interrupt operations */
 #define KW_SERIAL_PF_IN_CB  0x02u   /* the handler is delivering bytes to the receive callback */
 #define KW_SERIAL_PF_OLD_CB 0x04u   /* ... to one that has been replaced since: somebody waits for the end of this entry */
+#define KW_SERIAL_PF_CONFIG 0x08u   /* kw_serial_configure() waits for the transmitter: writes of threads wait for it */
 
 /* ---- what a serial driver calls ------------------------------------------------------------------- */
 /* In probe(), when the block has its clock: prepares the class part, applies `cfg` with configure() and, with a receive
@@ -184,7 +185,7 @@ int  kw_serial_read(const struct kw_device *dev, void *buf, uint32_t len, uint32
  * threads may mix at borders of 16 bytes: threads whose longer messages must stay whole take a mutex of their own around
  * the call. With a transmit ring a thread blocks while the ring is full; without one, or in a caller that cannot wait
  * (interrupt, boot, interrupts masked), the call spins: it moves the ring into the hardware first, then its own bytes, so
- * nothing is lost and the order holds.
+ * nothing is lost and the order holds. A thread also waits, at most 120 ms, while kw_serial_configure() changes the settings.
  * Returns the number of bytes sent or queued: `len`, or fewer when the port was stopped meanwhile or the transmitter took
  * nothing for 20 ms; KW_ENODEV: not ready; KW_ETIMEOUT: not one byte could be sent; KW_EINVAL: `len` above 0x7FFFFFFF.
  * Any context except a fault handler. */
@@ -214,8 +215,12 @@ uint32_t kw_serial_write_polled(const struct kw_device *dev, const void *buf, ui
 /* Waits until everything written has left the shift register, at most `timeout_ms` milliseconds (up to 60000). KW_OK;
  * KW_ETIMEOUT; KW_ENODEV; KW_EINVAL: timeout_ms; KW_ENOTSUP: hardware without interrupts cannot tell; KW_EISR. Thread. */
 int  kw_serial_flush(const struct kw_device *dev, uint32_t timeout_ms);
-/* Changes the line settings; waits first, at most 100 ms, until the transmitter is empty. KW_OK; KW_ENOTSUP and KW_EINVAL as
- * configure() of the driver, the old settings are kept; KW_ENODEV; KW_EISR. Thread. */
+/* Changes the line settings; waits first, at most 100 ms, until everything written has left the shift register. What another
+ * thread writes meanwhile with kw_serial_write() waits for the new settings; without a transmit ring only once the FIFO is
+ * full, and what still found room in it leaves with the old ones. Lost are: received bytes that still stand in the hardware
+ * FIFO; what the transmit FIFO holds if flow control, a very low baud rate or polled output and handlers without a pause keep
+ * it busy for the whole 100 ms. KW_OK; KW_ENOTSUP and KW_EINVAL as configure() of the driver, the old settings are kept;
+ * KW_ENODEV; KW_EISR. Thread. */
 int  kw_serial_configure(const struct kw_device *dev, const struct kw_uart_config *cfg);
 /* Copies the settings in force. KW_OK or KW_ENODEV. Any context. */
 int  kw_serial_get_config(const struct kw_device *dev, struct kw_uart_config *cfg);
@@ -224,14 +229,17 @@ int  kw_serial_get_stats(const struct kw_device *dev, struct kw_uart_stats *st);
 /* Installs (cb != NULL), replaces or removes (cb == NULL) the receive callback; `arg` is handed to it. While one is
  * installed every received byte goes to it and kw_serial_read() returns KW_EINVAL. When the call returns, the previous
  * callback is not running and will not be called again, and none is ever called with the argument of another one. KW_OK;
- * KW_ENOTSUP: the driver has no interrupt operations; KW_ENODEV. Thread or boot, never the callback itself. */
+ * KW_ENOTSUP: the driver has no interrupt operations; KW_ENODEV: the port is not ready, and nothing has changed: a callback
+ * that was installed before a suspend stays, may still be running while the suspend is under way, and is called again after
+ * the resume. Thread or boot, never the callback itself. */
 int  kw_serial_set_rx_callback(const struct kw_device *dev, kw_serial_rx_cb_t cb, void *arg);
 /* Returns the number of bytes waiting in the receive ring; 0 without a ring. Any context. */
 uint32_t kw_serial_rx_avail(const struct kw_device *dev);
 
 #if KW_CFG_MODULES && !defined(KW_MODULE_BUILD)
 /* For the unload of a module, behind kw_dev_cb_purge(): removes every receive callback whose function or argument lies in
- * [lo, hi), on suspended ports, too. Returns their number. Thread. */
+ * [lo, hi), on suspended ports and on ports that are being suspended, too. When it returns none of them is running. Returns
+ * their number. Thread. */
 uint32_t kw_serial_purge(uintptr_t lo, uintptr_t hi);
 #endif
 

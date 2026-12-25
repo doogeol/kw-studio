@@ -270,7 +270,7 @@ eMMC는 더 쓴다([mmc.md](drivers/mmc.md)). `kw_printf()`는 320바이트다. 
 2. **설정은 `dev->cfg`, 상태는 `dev->data`에 있다.** 파일 범위 변수는 두지 않는다. 같은 하드웨어가 둘 있어도 동작해야 한다.
 3. **`<driver>_hw_init()`은 하드웨어만 건드리고 여러 번 불러도 결과가 같다.** `probe`와 `resume`이 함께 쓴다. 하드웨어에서 읽은 값을 `data`에 적는 것은 괜찮다. 도는 동안 아무도 장치를 쓰지 않는다고 믿어도 된다. 잠금은 여기가 아니라 `probe`에서 만든다.
 4. **`probe`는 하드웨어가 없거나 다른 것이면 `KW_ENODEV`, 있는데 동작하지 않으면 다른 오류를 돌려준다.** 실패할 때는 자기가 시작한 것을 되돌린다. `resume`은 `probe`에서 한 번만 하는 일을 뺀 것이다. 드라이버는 인터럽트 선을 켜거나 끄지 않는다.
-5. **처리기는 할 일이 있었으면 1, 없었으면 0을 돌려준다.** 읽은 원인만 정확히 지우고, 절대 기다리지 않는다. 할 일이 없는 것은 정상이다. `kw_drv_wait()`가 폴링할 때도 이 함수를 부르기 때문이다. **원인을 읽기 전부터 `kw_drv_wake()` 뒤까지 `kw_drv_spin_t`를 잡고 있는다.** 스레드 쪽도 처리기와 나누어 쓰는 것을 만질 때 같은 잠금을 잡는다. ([이유](#기다리기와-잠금))
+5. **처리기는 할 일이 있었으면 1, 없었으면 0을 돌려준다.** 읽은 원인만 정확히 지우고, 절대 기다리지 않는다. 할 일이 없는 것은 정상이다. `kw_drv_wait()`가 폴링할 때도 이 함수를 부르기 때문이다. **원인을 읽기 전부터 `kw_drv_wake()` 뒤까지 `kw_drv_spin_t`를 잡고 있는다.** 스레드 쪽도 처리기와 나누어 쓰는 것을 만질 때 같은 잠금을 잡는다. ([이유](#기다리기와-잠금)) 인터럽트 선은 `suspend`가 돌아온 뒤에 꺼진다. 그 전에 시작된 처리기가 잠금 앞에 서 있다가 클록이 꺼진 뒤에 들어올 수 있으므로, `suspend`는 클록을 끄기 전에 이 잠금을 잡고 `on`을 0으로 하고, 처리기는 레지스터보다 먼저 `on`을 본다.
 6. **연산은 잠금을 잡기 전과 잡은 뒤에 `kw_dev_is_ready(dev)`를 보고, 아니면 `KW_ENODEV`를 돌려준다.** 앞의 검사는 `probe`가 한 번도 돌지 않은 장치(공급자가 실패한 장치 등)를 거른다. 거기에는 잠금이 아직 없어서, 두 스레드가 만나면 커널이 없는 목록을 따라간다. 뒤의 검사는 그 사이에 시작된 절전과 해제를 거른다. `kw_drv_mutex_t`가 있거나 `kw_drv_wait()`를 부르는 드라이버는 `suspend`와 `remove`를 모두 가지며, 둘 다 다른 할 일이 없어도 그 잠금을 잡는다. 진행 중인 연산을 기다리게 하는 것이 바로 그 잠금이다. 클래스 함수도 코어도 상태를 보지 않으므로 여기가 유일한 검사다.
 7. **`kw_drv_wait()`가 `KW_OK`가 아니면 연산을 멈추고 인터럽트 원인을 지운다.** 5번의 스핀락을 잡고, 장치 잠금을 놓기 전에 한다. 그래야 늦게 온 완료가 다음 기다림을 끝내지 않는다.
 8. **`kw_drv_mutex_lock()`의 결과를 반드시 본다.** 기다릴 때는 `kw_drv_wait()`, `kw_reg_poll*()`, `kw_drv_sleep()`만 쓴다. 끝이 없는 기다림은 없고, 스핀락을 잡은 채로나 처리기 안에서는 기다리지 않는다. 예외는 하나, 클래스 `dma`의 컨트롤러 드라이버다. 채널이 멈췄는지, 디버그 명령을 받아 갔는지를 하드웨어가 확인해 줄 때까지 컨트롤러의 잠금을 잡은 채 `kw_reg_poll32()`를 불러도 된다. `kw_dma_start()`나 `kw_dma_stop()` 한 번의 폴링을 모두 더해 `KW_CFG_DMA_TIMEOUT_US`를 넘지 않는다.
@@ -480,7 +480,7 @@ struct xdigest_data {
     struct kw_drv_wait wait;
     uint32_t cause;                     /* status bits of the operation, written by the handler */
     uint32_t seed;
-    uint8_t on;                         /* clock on and unit enabled */
+    uint8_t on;                         /* clock on and unit enabled. Changed with both locks held */
     KW_DMA_BUF(bounce, XDIGEST_BOUNCE);
 };
 
@@ -534,14 +534,20 @@ static int xdigest_hw_init(const struct kw_device *dev)
 }
 
 /* Interrupt handler; kw_drv_wait() calls it for polling, too. Holds irq_lock from before it reads the cause until
- * after the wake-up. */
+ * after the wake-up. The line goes off only when suspend() has returned: an entry that began before may get the lock
+ * when the unit has no clock any more. */
 static int xdigest_isr(const struct kw_device *dev)
 {
     const struct xdigest_cfg *cfg = dev->cfg;
     struct xdigest_data *d = dev->data;
     uint32_t key = kw_drv_spin_lock(&d->irq_lock);
-    uint32_t st = kw_reg_read32(cfg->res.base + XD_STATUS) & XD_STATUS_ALL;
+    uint32_t st;
 
+    if (!d->on) {
+        kw_drv_spin_unlock(&d->irq_lock, key);
+        return 1;                       /* not a line that nobody serves */
+    }
+    st = kw_reg_read32(cfg->res.base + XD_STATUS) & XD_STATUS_ALL;
     if (st != 0u) {
         kw_reg_write32(cfg->res.base + XD_STATUS, st);      /* clears exactly what was seen */
         d->cause = st;
@@ -657,14 +663,17 @@ static int xdigest_suspend(const struct kw_device *dev)
 {
     const struct xdigest_cfg *cfg = dev->cfg;
     struct xdigest_data *d = dev->data;
+    uint32_t key;
     int r = kw_drv_mutex_lock(&d->lock);
 
     if (r < 0)
         return r;
     if (d->on) {                                    /* off already after a resume that failed */
+        key = kw_drv_spin_lock(&d->irq_lock);
         kw_reg_write32(cfg->res.base + XD_CTRL, 0u);
+        d->on = 0;                                  /* before the clock goes: the handler looks at it */
+        kw_drv_spin_unlock(&d->irq_lock, key);
         (void)kw_clk_disable(&cfg->res.clk);
-        d->on = 0;
     }
     kw_drv_mutex_unlock(&d->lock);
     return KW_OK;

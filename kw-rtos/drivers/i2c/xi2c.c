@@ -186,7 +186,8 @@ static void __attribute__((noinline)) xi2c_next(const struct kw_device *dev, uin
     }
 }
 
-/* Interrupt handler; kw_drv_wait() calls it for polling, too. */
+/* Interrupt handler; kw_drv_wait() calls it for polling, too. The lines go off only when suspend() has returned: an entry that
+ * began before may stand in front of the lock until the block has no clock any more. */
 static int xi2c_isr(const struct kw_device *dev)
 {
     struct xi2c_data *d = dev->data;
@@ -194,12 +195,10 @@ static int xi2c_isr(const struct kw_device *dev)
     uint32_t st;
     int work = 0;
 
-#if KW_CFG_I2C_TARGET
-    if (d->ctrl & XI2C_CTRL_WAKE) {                 /* suspended meanwhile: the address waits for resume() */
+    if (!d->on) {                                   /* suspended meanwhile; an address that was seen waits for resume() */
         kw_drv_spin_unlock(&d->bus.irq_lock, key);
         return 1;
     }
-#endif
     st = kw_reg_read32(xi2c_base(dev) + XI2C_STATUS);
 #if KW_CFG_I2C_TARGET
     work = xi2c_target(dev, st);
@@ -318,9 +317,9 @@ static void xi2c_off(const struct kw_device *dev)
     d->ctrl = 0u;
     kw_reg_write32(cfg->res.base + XI2C_CTRL, 0u);
     kw_reg_write32(cfg->res.base + XI2C_STATUS, CAUSES | TGT_ENDS);
+    d->on = 0;                                      /* before the clock goes, under the lock of the handler */
     kw_drv_spin_unlock(&d->bus.irq_lock, key);
     (void)kw_clk_disable(&cfg->res.clk);
-    d->on = 0;
 }
 
 /* Brings the hardware up and can be repeated: probe and resume use it. An owed STOP is forgotten: the engine is new. */
@@ -366,12 +365,11 @@ static int xi2c_doze(const struct kw_device *dev)
     if (r > 0) {
         d->ctrl = XI2C_CTRL_EN | XI2C_CTRL_TGT_EN | XI2C_CTRL_WAKE;
         kw_reg_write32(cfg->res.base + XI2C_CTRL, d->ctrl);
-    }
-    kw_drv_spin_unlock(&d->bus.irq_lock, key);
-    if (r > 0) {
-        (void)kw_clk_disable(&cfg->res.clk);
         d->on = 0;
     }
+    kw_drv_spin_unlock(&d->bus.irq_lock, key);
+    if (r > 0)
+        (void)kw_clk_disable(&cfg->res.clk);
     return r;
 }
 

@@ -7,7 +7,8 @@
  *
  * No wake-up is lost, because every token of the two semaphores means "look at the port again":
  *   receive   a reader blocks only after it has found the ring empty under the lock; every byte that is stored later is
- *             followed by a token.
+ *             followed by a token. One token stands for a whole burst: a reader that has used it up and leaves bytes behind
+ *             gives it back for the next one.
  *   transmit  only the holder of tx_lock waits for tx_sem. It sets tx_wait when its put stored nothing, that is while the
  *             ring is full; the service looks at the flag after every burst and gives the token when half of the ring is
  *             free.
@@ -31,6 +32,11 @@
 
 /* One step of kw_serial_flush(): a millisecond, or a tick that is longer. */
 #define FLUSH_STEP_MS (KW_CFG_TICK_HZ >= 1000 ? 1u : 1000u / KW_CFG_TICK_HZ)
+
+/* A line that is held by flow control must not make a change of the settings impossible. A writer that is kept out waits a
+ * little longer than that and then goes on: the thread that changes them may have been killed. */
+#define CONFIG_WAIT_MS 100u
+#define CONFIG_TICKS   KW_MS(CONFIG_WAIT_MS + 20u)
 
 /* A class call on a device that waits for a loadable driver finds kw_api_none[] in the place of the table. */
 _Static_assert(sizeof(struct kw_serial_ops) <= KW_API_NONE_OPS * sizeof(void *),
@@ -57,6 +63,16 @@ static uint32_t rx_status(struct kw_serial_port *p, uint32_t status)
     return bad;
 }
 
+/* The one rule for the receive interrupt: on with a receive ring or a callback. Lock held. Not inlined: it is not
+ * on the way of a byte. */
+static void __attribute__((noinline)) rx_irq_update(const struct kw_device *dev)
+{
+    const struct kw_serial_port *p = dev->data;
+
+    if ((p->flags & KW_SERIAL_PF_IRQ) != 0u)
+        kw_uart_rx_irq(dev, RX_RING || p->rx_cb != NULL);
+}
+
 void kw_serial_rx_service(const struct kw_device *dev)
 {
     struct kw_serial_port *p = dev->data;
@@ -69,6 +85,13 @@ void kw_serial_rx_service(const struct kw_device *dev)
 #endif
 
     key = kw_drv_spin_lock(&p->lock);
+#if !RX_RING
+    if (p->rx_cb == NULL) {             /* removed since the handler was entered: the bytes wait in the FIFO for a reader */
+        rx_irq_update(dev);             /* off: the removal has not done it on a port that is being stopped */
+        kw_drv_spin_unlock(&p->lock, key);
+        return;
+    }
+#endif
     n = kw_uart_fifo_read(dev, b, KW_SERIAL_BURST, &status);
     bad = rx_status(p, status);
     cb = p->rx_cb;                      /* the pair, under the lock: never a function with the argument of another one */
@@ -139,17 +162,17 @@ int kw_serial_read(const struct kw_device *dev, void *buf, uint32_t len, uint32_
             if (n > 0)
                 got += (uint32_t)n;
         } while ((n == (int)KW_SERIAL_BURST || again != 0u) && got < len);
+#if RX_RING
+        /* This reader has used up the one token. It hands it on to the next one that is blocked if there is something to see:
+         * bytes that it leaves behind, a port that was stopped, a callback that took over. No lock for the look at the ring:
+         * bytes that come now bring a token of their own, and one token too many only costs a look. */
+        if (waited && (n < 0 || (got != 0u && kw_ring_used(&p->rx_ring) != 0u)))
+            (void)kw_sem_give(&p->rx_sem);
+#endif
         if (got != 0u)
             return (int)got;
-        if (n < 0) {
-#if RX_RING
-            /* The port was stopped, or a callback took over: this reader has used up the one token, so it hands it on to
-             * the next one that is blocked. */
-            if (waited)
-                (void)kw_sem_give(&p->rx_sem);
-#endif
+        if (n < 0)
             return n;
-        }
         if (timeout == KW_NO_WAIT)
             return KW_EAGAIN;
         if (timeout != KW_FOREVER) {
@@ -187,32 +210,27 @@ uint32_t kw_serial_rx_avail(const struct kw_device *dev)
 }
 KW_EXPORT(serial, kw_serial_rx_avail);
 
-/* The one rule for the receive interrupt: on with a receive ring or a callback. Lock held. */
-static void rx_irq_update(const struct kw_device *dev)
-{
-    const struct kw_serial_port *p = dev->data;
-
-    if ((p->flags & KW_SERIAL_PF_IRQ) != 0u)
-        kw_uart_rx_irq(dev, RX_RING || p->rx_cb != NULL);
-}
-
 void kw_serial_rx_start(const struct kw_device *dev) { kw_core_line_pend(dev); }
 
-int kw_serial_set_rx_callback(const struct kw_device *dev, kw_serial_rx_cb_t cb, void *arg)
+/* Changes the pair and waits for the end of the old one. purge: also on a port that is not ready, whose hardware is then left
+ * alone. Such a port may be about to stop, with a handler still inside the callback. */
+static int rx_cb_change(const struct kw_device *dev, kw_serial_rx_cb_t cb, void *arg, int purge)
 {
     struct kw_serial_port *p = dev->data;
     uint32_t key, busy;
-    int r = KW_OK;
+    int r = KW_OK, ready;
 
     key = kw_drv_spin_lock(&p->lock);
-    if (!kw_dev_is_ready(dev)) {
+    ready = kw_dev_is_ready(dev);
+    if (!ready && !purge) {
         r = KW_ENODEV;
     } else if ((p->flags & KW_SERIAL_PF_IRQ) == 0u) {
         r = KW_ENOTSUP;
     } else {
         p->rx_cb = cb;
         p->rx_arg = arg;
-        rx_irq_update(dev);
+        if (ready)
+            rx_irq_update(dev);
         if ((p->flags & KW_SERIAL_PF_IN_CB) != 0u)
             p->flags |= KW_SERIAL_PF_OLD_CB;
     }
@@ -232,6 +250,11 @@ int kw_serial_set_rx_callback(const struct kw_device *dev, kw_serial_rx_cb_t cb,
             return KW_OK;
         kw_drv_udelay(1);
     }
+}
+
+int kw_serial_set_rx_callback(const struct kw_device *dev, kw_serial_rx_cb_t cb, void *arg)
+{
+    return rx_cb_change(dev, cb, arg, 0);
 }
 KW_EXPORT(serial, kw_serial_set_rx_callback);
 
@@ -288,6 +311,33 @@ void kw_serial_tx_service(const struct kw_device *dev)
 #endif
 }
 
+/* A pause of a writer that found the FIFO full. Without a ring this is also where a change of the settings keeps it out: a
+ * writer that never gets here is slower than the line, and then the transmitter runs empty by itself. So a write into a free
+ * FIFO pays nothing for it. When the time is over the mark has no owner any more: it goes, or every full FIFO would cost the
+ * same time again. A caller that cannot sleep only polls. Not inlined: it is not on the way of a byte. */
+static void __attribute__((noinline)) write_pause(const struct kw_device *dev)
+{
+#if !TX_RING
+    struct kw_serial_port *p = dev->data;
+    uint32_t left = CONFIG_TICKS, key;
+
+    while ((*(const volatile uint8_t *)&p->flags & KW_SERIAL_PF_CONFIG) != 0u && kw_drv_can_block()) {
+        if (left == 0u) {
+            key = kw_drv_spin_lock(&p->lock);
+            p->flags &= (uint8_t)~KW_SERIAL_PF_CONFIG;
+            kw_drv_spin_unlock(&p->lock, key);
+        } else if (kw_thread_sleep(1) != KW_OK) {
+            break;
+        } else {
+            left--;
+        }
+    }
+#else
+    (void)dev;
+#endif
+    kw_drv_udelay(POLL_STEP_US);
+}
+
 int kw_serial_write(const struct kw_device *dev, const void *buf, uint32_t len)
 {
     struct kw_serial_port *p = dev->data;
@@ -312,6 +362,8 @@ int kw_serial_write(const struct kw_device *dev, const void *buf, uint32_t len)
         if (!kw_dev_is_ready(dev)) {
             n = KW_ENODEV;
 #if TX_RING
+        } else if (ring != 0u && (p->flags & KW_SERIAL_PF_CONFIG) != 0u) {
+            n = 0;                      /* as if the ring were full: kw_serial_configure() holds tx_lock */
         } else if (ring != 0u) {
             n = (int)kw_ring_put(&p->tx_ring, b + done, want);
             kw_uart_tx_irq(dev, 1);
@@ -353,7 +405,7 @@ int kw_serial_write(const struct kw_device *dev, const void *buf, uint32_t len)
             n = KW_ETIMEOUT;
             break;
         }
-        kw_drv_udelay(POLL_STEP_US);
+        write_pause(dev);
         idle += POLL_STEP_US;
     }
 #if TX_RING
@@ -464,6 +516,21 @@ uint32_t kw_serial_write_polled(const struct kw_device *dev, const void *buf, ui
 }
 KW_EXPORT(serial, kw_serial_write_polled);
 
+/* 1 if nothing waits for the line any more, neither in the ring nor in the hardware. Lock held, port ready, KW_SERIAL_PF_IRQ. */
+static int tx_empty(const struct kw_device *dev)
+{
+#if TX_RING
+    const struct kw_serial_port *p = dev->data;
+
+    if (kw_ring_used(&p->tx_ring) != 0u) {
+        if (p->panic == 0u)
+            kw_uart_tx_irq(dev, 1);     /* it is off if a fault output has stopped the ring */
+        return 0;
+    }
+#endif
+    return kw_uart_tx_idle(dev);
+}
+
 int kw_serial_flush(const struct kw_device *dev, uint32_t timeout_ms)
 {
     struct kw_serial_port *p = dev->data;
@@ -483,17 +550,10 @@ int kw_serial_flush(const struct kw_device *dev, uint32_t timeout_ms)
 #endif
     for (waited = 0; ; waited += FLUSH_STEP_MS) {
         key = kw_drv_spin_lock(&p->lock);
-        if (!kw_dev_is_ready(dev)) {
+        if (!kw_dev_is_ready(dev))
             r = KW_ENODEV;
-#if TX_RING
-        } else if (kw_ring_used(&p->tx_ring) != 0u) {
-            if (p->panic == 0u)
-                kw_uart_tx_irq(dev, 1);         /* it is off if a fault output has stopped the ring */
-            r = KW_EAGAIN;
-#endif
-        } else {
-            r = kw_uart_tx_idle(dev) ? KW_OK : KW_EAGAIN;
-        }
+        else
+            r = tx_empty(dev) ? KW_OK : KW_EAGAIN;
         kw_drv_spin_unlock(&p->lock, key);
         if (r != KW_EAGAIN)
             break;
@@ -516,22 +576,37 @@ KW_EXPORT(serial, kw_serial_flush);
 int kw_serial_configure(const struct kw_device *dev, const struct kw_uart_config *cfg)
 {
     struct kw_serial_port *p = dev->data;
-    uint32_t key;
+    uint32_t waited, key;
     int r;
 
     if (!kw_dev_is_ready(dev))
-        return KW_ENODEV;
-    (void)kw_serial_flush(dev, 100);    /* a line that is held by flow control must not make a change impossible */
+        return KW_ENODEV;               /* a port that was never probed has neither flags nor a mutex */
 #if TX_RING
     r = kw_drv_mutex_lock(&p->tx_lock);
     if (r != KW_OK)
         return r;
 #endif
-    key = kw_drv_spin_lock(&p->lock);
-    r = kw_dev_is_ready(dev) ? kw_uart_configure(dev, cfg) : KW_ENODEV;
-    if (r == KW_OK)
-        p->cfg = *cfg;
-    kw_drv_spin_unlock(&p->lock, key);
+    /* configure() empties the FIFOs, so "nothing is left to send" is asked in the same hold of the lock. Meanwhile the writes
+     * of other threads are kept out: one that writes all the time would never let the transmitter run empty. */
+    for (waited = 0; ; waited += FLUSH_STEP_MS) {
+        key = kw_drv_spin_lock(&p->lock);
+        p->flags &= (uint8_t)~KW_SERIAL_PF_CONFIG;
+        if (!kw_dev_is_ready(dev)) {
+            r = KW_ENODEV;
+        } else if ((p->flags & KW_SERIAL_PF_IRQ) != 0u && waited < CONFIG_WAIT_MS && !tx_empty(dev)) {
+            p->flags |= KW_SERIAL_PF_CONFIG;
+            r = KW_EAGAIN;
+        } else {
+            r = kw_uart_configure(dev, cfg);
+            if (r == KW_OK)
+                p->cfg = *cfg;
+        }
+        kw_drv_spin_unlock(&p->lock, key);
+        if (r != KW_EAGAIN)
+            break;
+        if (kw_thread_sleep(KW_MS(FLUSH_STEP_MS)) != KW_OK)
+            kw_drv_udelay(1000u * FLUSH_STEP_MS);       /* boot */
+    }
 #if TX_RING
     kw_drv_mutex_unlock(&p->tx_lock);
 #endif
@@ -665,12 +740,7 @@ uint32_t kw_serial_purge(uintptr_t lo, uintptr_t hi)
         if (cb == 0u || !((cb >= lo && cb < hi) || (arg >= lo && arg < hi)))
             continue;
         n++;
-        if (kw_serial_set_rx_callback(dev, NULL, NULL) != KW_OK) {
-            key = kw_drv_spin_lock(&p->lock);           /* stopped or suspended: no handler runs, but it would after a resume */
-            p->rx_cb = NULL;
-            p->rx_arg = NULL;
-            kw_drv_spin_unlock(&p->lock, key);
-        }
+        (void)rx_cb_change(dev, NULL, NULL, 1);
     }
     return n;
 }
@@ -693,7 +763,7 @@ KW_EXPORT_HEADER(serial_drv, "kw/drivers/serial.h");
 KW_EXPORT_RULE(serial_drv, "const " KW_EXPORT_CODES
                " KW_UART_PARITY_NONE KW_UART_PARITY_ODD KW_UART_PARITY_EVEN KW_UART_FLOW_NONE KW_UART_FLOW_RTSCTS "
                "KW_UART_RX_FRAME KW_UART_RX_PARITY KW_UART_RX_BREAK KW_UART_RX_OVERRUN KW_SERIAL_BURST KW_SERIAL_PF_IRQ "
-               "KW_SERIAL_PF_IN_CB KW_SERIAL_PF_OLD_CB");
+               "KW_SERIAL_PF_IN_CB KW_SERIAL_PF_OLD_CB KW_SERIAL_PF_CONFIG");
 KW_EXPORT_ATTR(serial_drv, kw_serial_driver_register, kw_serial_driver_register, "uses=kw_driver,kw_serial_ops,kw_serial_port");
 KW_EXPORT(serial_drv, kw_serial_port_init);
 KW_EXPORT(serial_drv, kw_serial_port_resume);

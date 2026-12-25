@@ -31,7 +31,8 @@ const struct kw_partition *kw_part_find(uint32_t index);
 /* The calls below take a partition that is not NULL. Results of all of them:
  *   KW_OK
  *   KW_EINVAL    [unit, unit + count) leaves the partition; the device was not touched
- *   KW_ENODEV    the device is not ready
+ *   KW_ENODEV    the device is not ready. A call that has nothing to do does not ask it: kw_part_erase() on an eMMC and a RAM
+ *                disk, kw_part_sync() on a NOR flash
  *   other        an error of the class, unchanged
  * count 0 inside the partition is passed on: an eMMC and a RAM disk answer KW_OK, a NOR flash KW_EINVAL. */
 

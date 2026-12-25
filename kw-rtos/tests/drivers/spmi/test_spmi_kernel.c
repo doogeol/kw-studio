@@ -1,6 +1,9 @@
 /* Host test of class spmi on the REAL kernel, with one and with several simulated cores: the common cases, where threads
  * sleep and interrupts wake them, and what needs several threads. Time of the hardware moves with the ticks. */
+#include <unistd.h>
 #include "spmi_world.h"
+#include "kw_sim.h"
+#include "../i2c/late_entry.h"
 #include <kw/dtcfg/xspmi.h>
 
 /* Shared between threads. */
@@ -129,6 +132,50 @@ static void test_under_load(void)
     CHECK(get(&wrong) == 0 && get(&moved) > 0 && clockless == 0u);
 }
 
+/* ---- a handler that comes late ------------------------------------------------------------------------------------------ */
+static int late_armed, late_state;          /* 1: a handler stands in front of its lock; 2: it goes on, and the clock is off */
+void late_entry(void)
+{
+    uint32_t i;
+
+    if (!get(&late_armed) || !kw_is_in_isr())
+        return;
+    set(&late_armed, 0);
+    set(&late_state, 1);
+    for (i = 0; i < 20000u && __atomic_load_n(&simclk_on[1], __ATOMIC_SEQ_CST) > 0; i++)
+        usleep(100);
+    set(&late_state, i < 20000u ? 2 : 3);
+}
+
+/* The handler of the bus has been entered and stands in front of its lock when another core suspends the system: it gets the
+ * lock when the block has no clock any more. No tick comes meanwhile, so this thread looks by itself. */
+static void suspend_past_the_handler(void)
+{
+    uint32_t i;
+
+    for (i = 0; i < 20000u && get(&late_state) != 1; i++)
+        usleep(100);
+    CHECK(get(&late_state) == 1);
+    CHECK(kw_pm_suspend() == KW_OK && get(&late_state) == 2 && clockless == 0u);
+    CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(BUS));
+}
+
+static void test_late_handler(void)
+{
+    uint8_t v;
+
+    if (NCORES < 2)
+        return;
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_CORE(1)) == KW_OK);
+    CHECK(kw_spmi_read(BUS, 3, 0xB0, &v, 1) == KW_OK && v == 0x3D);
+    set(&late_state, 0);
+    set(&late_armed, 1);
+    kw_sim_irq_raise(KW_DT_SPMI0_IRQ);          /* a second entry for the same cause, as behind a slow write to the bus */
+    suspend_past_the_handler();
+    CHECK(kw_spmi_read(BUS, 3, 0xB0, &v, 1) == KW_OK && v == 0x3D && clockless == 0u);
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
+}
+
 static void test_nothing_left(void)
 {
     if (kw_sim_violations != 0u || kw_drv_irq_missed != 0u || kw_irq_spurious != 0u)
@@ -143,5 +190,6 @@ KW_TESTS_BEGIN
     KW_TEST(test_replaced_driver)
     KW_TEST(test_updates)
     KW_TEST(test_under_load)
+    KW_TEST(test_late_handler)
     KW_TEST(test_nothing_left)
 KW_TESTS_END

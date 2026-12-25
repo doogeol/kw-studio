@@ -177,6 +177,18 @@ static void test_settings(void)
     CHECK(kw_serial_configure(UART0, &c) == KW_EINVAL);
     c.baud = 650000;
     CHECK(kw_serial_configure(UART0, &c) == KW_EINVAL);     /* divider 2: 500000, far off */
+    {                                                       /* divider 10, 100000 bits per second: the limit of 3 % */
+        static const struct { uint32_t baud; int r; } rate[4] = {
+            { 97000, KW_EINVAL }, { 97100, KW_OK }, { 103000, KW_OK }, { 103200, KW_EINVAL }
+        };
+        uint32_t i;
+
+        for (i = 0; i < 4u; i++) {
+            c.baud = rate[i].baud;
+            CHECK(kw_serial_configure(UART0, &c) == rate[i].r);
+        }
+        CHECK(xuart_model_reg(&m0, XUART_BAUDDIV) == 10);
+    }
     c.baud = 0;
     CHECK(kw_serial_configure(UART0, &c) == KW_EINVAL);
     c.baud = 1;                                             /* divider 1000000 fits 20 bits */
@@ -325,6 +337,36 @@ static void test_ring_fills(void)
     CHECK(kw_serial_rx_avail(UART0) == 64u);
     CHECK(kw_serial_read(UART0, b, sizeof b, KW_NO_WAIT) == 64 && memcmp(b, in, 64) == 0);
     CHECK(kw_serial_get_stats(UART0, &st) == KW_OK && st.rx_dropped == 236 && st.rx_overruns == 0);
+}
+#endif
+
+#if RX >= 16
+/* One burst for two readers that take one byte each and do not come back: neither sleeps on while the ring holds a byte. */
+static int one_byte_r[2];
+
+static void one_byte(void *arg)
+{
+    uint8_t b;
+
+    *(int *)arg = kw_serial_read(UART1, &b, 1, 300);
+    (void)kw_sem_give(&done);
+}
+
+static void test_burst_for_two(void)
+{
+    uint32_t round;
+
+    while (kw_serial_read(UART1, buf, 16, 3) > 0) { }
+    for (round = 0; round < 4u; round++) {
+        kw_thread_t *a = spawn("reader", one_byte, &one_byte_r[0], 9, KW_AFFINITY_ANY);
+        kw_thread_t *b = spawn("reader", one_byte, &one_byte_r[1], round % 2u ? 10 : 9, KW_AFFINITY_ANY);
+
+        UNTIL(kw_thread_state(a) == KW_THREAD_BLOCKED && kw_thread_state(b) == KW_THREAD_BLOCKED);
+        CHECK(feed(&m1, "ABCDE", 5) == 5);
+        wait_done(2);
+        CHECK(one_byte_r[0] == 1 && one_byte_r[1] == 1);
+        CHECK(kw_serial_read(UART1, buf, 16, KW_NO_WAIT) == 3 && memcmp(buf, "CDE", 3) == 0);
+    }
 }
 #endif
 
@@ -490,7 +532,7 @@ static void test_overrun(void)
 }
 
 /* ---- the receive callback ------------------------------------------------------------------------------------------ */
-struct cb { uint32_t n, status_or, bad, dead; uint8_t last[64]; };
+struct cb { uint32_t n, status_or, bad, dead; uint8_t last[64], status[64]; };
 static struct cb cb_a, cb_b;
 
 static void cb_common(struct cb *own, struct cb *arg, uint8_t c, uint32_t status)
@@ -500,6 +542,7 @@ static void cb_common(struct cb *own, struct cb *arg, uint8_t c, uint32_t status
     if (own->n % 16u == 3u)
         usleep(50);                     /* the next byte of the burst finds that the function has been replaced meanwhile */
     own->last[own->n % 64u] = c;
+    own->status[own->n % 64u] = (uint8_t)status;
     own->status_or |= status;
     (void)add(&own->n, 1);
 }
@@ -529,6 +572,13 @@ static void blocked_reader(void *arg)
     (void)kw_sem_give(&done);
 }
 
+/* A damaged byte between good ones, all there before the handler looks. */
+static void mixed_burst(void *arg)
+{
+    *(uint32_t *)arg = xuart_model_feed(&m1, (const uint8_t *)"123", 3) + xuart_model_feed_err(&m1, 0x55, KW_UART_RX_PARITY) +
+                       xuart_model_feed(&m1, (const uint8_t *)"45", 2);
+}
+
 static void test_callback(void)
 {
     uint32_t i, fed = 0;
@@ -547,6 +597,13 @@ static void test_callback(void)
     CHECK(feed(&m1, "abc", 3) == 3 && feed_err(&m1, 0, KW_UART_RX_BREAK) == 1 && feed_err(&m1, 0x55, KW_UART_RX_FRAME) == 1);
     UNTIL(value(&cb_a.n) == 5u);
     CHECK(memcmp(cb_a.last, "abc\0\x55", 5) == 0 && cb_a.status_or == (KW_UART_RX_BREAK | KW_UART_RX_FRAME));
+    cb_a.n = 0;
+    kw_sim_bus_call(mixed_burst, &fed);
+    CHECK(fed == 6u);
+    UNTIL(value(&cb_a.n) == 6u);
+    CHECK(memcmp(cb_a.last, "123\x55" "45", 6) == 0);
+    CHECK(memcmp(cb_a.status, (const uint8_t[6]){ 0, 0, 0, KW_UART_RX_PARITY, 0, 0 }, 6) == 0);    /* of this byte only */
+    fed = 0;
 
     /* Replaced again and again while bytes arrive. */
     set(&cb_b.dead, 1);
@@ -604,6 +661,62 @@ static void test_callback_is_waited_for(void)
     set(&slow_swapped, 1);
     CHECK(r == KW_OK && was == 2u);
     CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
+}
+
+#if RX == 0
+/* The callback goes while the handler stands in front of the port lock: the bytes wait in the FIFO for a reader. */
+static void test_callback_removed_late(void)
+{
+    uint32_t i;
+
+    if (cores < 2u)
+        return;
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_CORE(1)) == KW_OK);
+    CHECK(kw_serial_set_rx_callback(UART1, nothing, NULL) == KW_OK);
+    set(&standing, 0);
+    set(&stand_end, 0);
+    set(&stand_armed, 1);
+    CHECK(feed(&m1, "hello", 5) == 5);
+    for (i = 0; i < 100000u && value(&standing) == 0u; i++)
+        usleep(50);
+    CHECK(value(&standing) == 1u && kw_serial_set_rx_callback(UART1, NULL, NULL) == KW_OK);
+    set(&stand_end, 1);
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
+    (void)kw_thread_sleep(5);
+    CHECK(kw_serial_read(UART1, buf, 16, 20) == 5 && memcmp(buf, "hello", 5) == 0);
+}
+#endif
+
+/* The module of a callback goes while the callback runs and the system is being suspended: the port is not ready any more, and
+ * the purge waits all the same. */
+static int suspend_result;
+static void suspender(void *arg) { (void)arg; suspend_result = kw_pm_suspend(); (void)kw_sem_give(&done); }
+
+static void test_purge_while_stopping(void)
+{
+    uintptr_t lo = (uintptr_t)on_slow, hi = (uintptr_t)on_slow + 1u;
+    uint32_t i, n, was;
+
+    if (cores < 3u)
+        return;
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_CORE(2)) == KW_OK);
+    set(&slow_inside, 0);
+    set(&slow_swapped, 0);
+    CHECK(kw_serial_set_rx_callback(UART1, on_slow, NULL) == KW_OK && feed(&m1, "s", 1) == 1);
+    for (i = 0; i < 100000u && value(&slow_inside) == 0u; i++)
+        usleep(50);
+    spawn("suspender", suspender, NULL, 5, KW_CORE(1));
+    for (i = 0; i < 100000u && kw_dev_state(UART1) != KW_DEV_STOPPING; i++)
+        usleep(50);
+    CHECK(value(&slow_inside) == 1u && kw_dev_state(UART1) == KW_DEV_STOPPING);
+    n = kw_dev_cb_purge(lo, hi);
+    was = value(&slow_inside);
+    set(&slow_swapped, 1);
+    CHECK(n == 1u && was == 2u && kw_dev_cb_purge(lo, hi) == 0u);
+    wait_done(1);
+    CHECK(suspend_result == KW_OK && kw_pm_resume() == 0);
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
+    CHECK(feed(&m1, "t", 1) == 1 && kw_serial_read(UART1, buf, 1, 1000) == 1 && buf[0] == 't');
 }
 
 static void test_purge(void)
@@ -745,6 +858,112 @@ static void test_two_writers(void)
     CHECK(run + n % 120u == 0u);
 }
 
+/* Both wait for the ring all the time, and each gets its tokens: the safety time-out would take a second. */
+static void test_two_waiting_writers(void)
+{
+    static const struct writer w[2] = { { 'a', 0, 120, 5 }, { 'b', 0, 120, 5 } };
+    uint32_t round;
+
+    for (round = 0; round < 8u; round++) {
+        kw_tick_t t0 = kw_tick_get();
+
+        writers(w, 2);
+        CHECK(kw_tick_get() - t0 < 900u);
+        CHECK(bytes_of('a') == 600u && bytes_of('b') == 600u);
+    }
+}
+
+/* ---- settings that change under load ------------------------------------------------------------------------ */
+static uint32_t steady_stop, steady_sent;
+
+/* The transmitter never runs empty by itself, and with a ring the writer never finds it full: nothing makes it wait. */
+static void steady_writer(void *arg)
+{
+    const uint32_t len = TX == 0 || TX >= 16 ? 7u : 1u;
+
+    (void)arg;
+    while (value(&steady_stop) == 0u) {
+        int r = 0;
+
+#if TX > 0
+        if (kw_ring_used(&PORT(UART1)->tx_ring) > TX / 2u) {
+            usleep(20);
+            kw_thread_yield();
+            continue;
+        }
+#endif
+        r = kw_serial_write(UART1, "0123456", len);
+        if (r > 0)
+            steady_sent += (uint32_t)r;
+        if (TX == 0)
+            (void)kw_thread_sleep(1);
+    }
+    (void)kw_sem_give(&done);
+}
+
+#if TX == 0
+static void configurer(void *arg) { (void)kw_serial_configure(UART1, arg); }
+static void forty_writer(void *arg)
+{
+    static const char text[] = "0123456789012345678901234567890123456789";
+    uint32_t n = 0;
+    int r;
+
+    (void)arg;
+    while (n < 40u) {                       /* it stops early while the line stands still */
+        r = kw_serial_write(UART1, &text[n], 40u - n);
+        n += r > 0 ? (uint32_t)r : 0u;
+    }
+}
+#endif
+
+static void test_configure_under_load(void)
+{
+    struct kw_uart_config c = { .baud = 50000, .data_bits = 8, .stop_bits = 1 }, before;
+    uint32_t i, r, got = 0, aborted = m1.aborted;
+
+    CHECK(kw_serial_flush(UART1, 1000) == KW_OK && kw_serial_get_config(UART1, &before) == KW_OK);
+    set(&steady_stop, 0);
+    steady_sent = 0;
+    spawn("steady", steady_writer, NULL, 12, LAST);        /* less urgent than this thread, which may share its core */
+    for (i = 0; i < 60u; i++) {
+        kw_tick_t t0 = kw_tick_get();
+
+        c.baud = i % 2u ? 50000 : 40000;
+        CHECK(kw_serial_configure(UART1, &c) == KW_OK);
+        CHECK(kw_tick_get() - t0 < 90u);        /* the transmitter ran empty, not the time out */
+        got += take(&m1, buf, sizeof buf);
+        (void)kw_thread_sleep(2);
+    }
+    set(&steady_stop, 1);
+    wait_done(1);
+    CHECK(kw_serial_flush(UART1, 1000) == KW_OK);
+    while ((r = take(&m1, buf, sizeof buf)) != 0u)
+        got += r;
+    CHECK(got == steady_sent && got > 500u && m1.aborted == aborted);
+#if TX == 0
+    /* The thread that changes the settings is killed while it waits: writers go on after a moment. */
+    {
+        kw_thread_t *t;
+
+        freeze(&m1, 1);
+        CHECK(kw_serial_write(UART1, "0123456", 7) == 7);
+        t = spawn("config", configurer, &c, 9, KW_AFFINITY_ANY);
+        UNTIL((PORT(UART1)->flags & KW_SERIAL_PF_CONFIG) != 0u);
+        CHECK(kw_thread_abort(t) == KW_OK && kw_thread_join(t, 1000) == KW_OK);
+        freeze(&m1, 0);
+        CHECK(kw_serial_write(UART1, "789", 3) == 3 && take_all(&m1, buf, 10) == 10u && memcmp(buf, "0123456789", 10) == 0);
+        /* A full FIFO is where a writer waits: once, and then the mark that nobody owns is gone. */
+        freeze(&m1, 1);
+        t = spawn("forty", forty_writer, NULL, 12, LAST);
+        UNTIL((PORT(UART1)->flags & KW_SERIAL_PF_CONFIG) == 0u);
+        freeze(&m1, 0);
+        CHECK(kw_thread_join(t, 1000) == KW_OK && take_all(&m1, buf, 40) == 40u);
+    }
+#endif
+    CHECK(kw_serial_configure(UART1, &before) == KW_OK && (PORT(UART1)->flags & KW_SERIAL_PF_CONFIG) == 0u);
+}
+
 #if TX >= 16
 /* A write that fits is one piece: while the transmitter stands, two threads put 8 bytes each into the ring. */
 static void test_small_write_is_whole(void)
@@ -852,6 +1071,7 @@ static void test_one_jump(void)
 
 static void test_flow_control(void)
 {
+    struct kw_uart_config c, slow;
     uint64_t t0;
     uint32_t n;
 
@@ -875,6 +1095,15 @@ static void test_flow_control(void)
     kw_console_putc('X');
     freeze(&m0, 0);
     CHECK(take_all(&m0, buf + 100, 18) == 17u);
+
+    /* The limit is the time without progress, not that of the call: 200 bytes at 9600 baud take 0.2 s. */
+    CHECK(kw_serial_get_config(UART0, &c) == KW_OK);
+    slow = c;
+    slow.baud = 9600;
+    CHECK(kw_serial_configure(UART0, &slow) == KW_OK);
+    memset(buf, 'p', 200);
+    CHECK(kw_serial_write_polled(UART0, buf, 200) == 200u && take_all(&m0, buf + 1000, 200) == 200u);
+    CHECK(kw_serial_configure(UART0, &c) == KW_OK);
 }
 
 /* ---- the output of a fault ----------------------------------------------------------------------------------------- */
@@ -895,8 +1124,9 @@ static void fault_end(void *arg) { (void)arg; kw_console_fault_end(); }
 
 static void test_fault(void)
 {
-    static char text[] = "FAULT!\r\n";
+    static char text[] = "FAULT!\r\n", two[] = "!!";
     kw_fault_info_t info;
+    uint64_t t0;
     uint32_t n;
 
     CHECK(kw_serial_flush(UART0, 1000) == KW_OK && take(&m0, buf, 1000) == 0u);
@@ -937,6 +1167,18 @@ static void test_fault(void)
     CHECK(take_all(&m0, buf, 8) == 8u && memcmp(buf, text, 8) == 0);
     kw_sim_isr(cores - 1u, fault_end, NULL);
 #endif
+
+    /* A line that stands still does not hold a fault handler: 20 ms for each character, which is then dropped. */
+    freeze(&m0, 1);
+    memset(buf, 'f', 17);
+    CHECK(kw_serial_write_polled(UART0, buf, 17) == 17u);
+    t0 = kw_sim_time_us();
+    kw_sim_isr(cores - 1u, fault_text, two);
+    t0 = kw_sim_time_us() - t0;
+    CHECK(t0 >= 40000u && t0 < 500000u);
+    kw_sim_isr(cores - 1u, fault_end, NULL);
+    freeze(&m0, 0);
+    CHECK(take_all(&m0, buf, 18) == 17u);
 
     /* The record of a fault through the real formatter. */
     memset(&info, 0, sizeof info);
@@ -980,6 +1222,7 @@ static void test_suspend(void)
     struct kw_uart_stats st;
     uint32_t round, sent, n;
     uint64_t before;
+    kw_tick_t t0;
 
     CHECK(kw_serial_configure(UART1, &c) == KW_OK);
     /* The FIFO is full and nobody waits: suspend gives the bytes the time to leave. */
@@ -999,7 +1242,9 @@ static void test_suspend(void)
         spawn("writer", long_writer, &users[3], 12, KW_AFFINITY_ANY);
         if (round % 2u)
             (void)kw_thread_sleep(round);
+        t0 = kw_tick_get();
         CHECK(kw_pm_suspend() == KW_OK);
+        CHECK(kw_tick_get() - t0 < 900u);                       /* the waiting writer was told, not timed out */
         CHECK(kw_dev_state(UART1) == KW_DEV_SUSPENDED && uclk_on == 0u && xuart_model_reg(&m1, XUART_CTRL) == 0u);
         wait_done(4);
         CHECK(users[0].r == KW_ENODEV && users[1].r == KW_ENODEV);
@@ -1079,14 +1324,23 @@ KW_TESTS_BEGIN
     KW_TEST(test_read_blocks)
     KW_TEST(test_ring_fills)
 #endif
+#if RX >= 16
+    KW_TEST(test_burst_for_two)
+#endif
     KW_TEST(test_rx_errors)
     KW_TEST(test_overrun)
     KW_TEST(test_callback)
     KW_TEST(test_callback_is_waited_for)
+#if RX == 0
+    KW_TEST(test_callback_removed_late)
+#endif
+    KW_TEST(test_purge_while_stopping)
     KW_TEST(test_purge)
     KW_TEST(test_write)
     KW_TEST(test_write_late_irq)
     KW_TEST(test_two_writers)
+    KW_TEST(test_two_waiting_writers)
+    KW_TEST(test_configure_under_load)
 #if TX >= 16
     KW_TEST(test_small_write_is_whole)
 #endif

@@ -116,7 +116,7 @@ class Conf(ToolTest):
                 (one, (), '', {'KLOCK_FAIR': '0', 'ATOMIC_SELFTEST': '0', 'FPU': '0', 'ARM_DCACHE': '0', 'DMA_CACHE_LINE': '4',
                                'VECTOR_MODE': 'KW_VECTOR_VTOR'}),
                 ('KW_CFG_NUM_CORES=2', (), '', {'KLOCK_FAIR': '1', 'ATOMIC_SELFTEST': '0'}),
-                ('KW_CFG_NUM_CORES=2,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE', (), '', {'KLOCK_FAIR': '0', 'ATOMIC_SELFTEST': '1'}),
+                ('KW_CFG_NUM_CORES=2,KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE', (), '', {'KLOCK_FAIR': '1', 'ATOMIC_SELFTEST': '1'}),
                 (one + ',KW_CFG_ARM_CACHE=1', m7, '', {'ARM_ICACHE': '1', 'ARM_DCACHE': '1', 'DMA_CACHE_LINE': '32'}),
                 ('KW_CFG_NUM_CORES=2,KW_CFG_ARM_CACHE=1', m7, '', {'ARM_ICACHE': '1', 'ARM_DCACHE': '0', 'DMA_CACHE_LINE': '4'}),
                 (one + ',KW_CFG_IDLE_STACK_SIZE=256', m4f, '', {'FPU': '1'}),

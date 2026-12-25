@@ -28,6 +28,9 @@ struct spi_nor_data {
      * begun == ended + 1. Whoever sees its end first counts it, which need not be the thread that began it. */
     uint8_t begun, ended;
     uint8_t failed;                         /* how the last eight ended, the newest in bit 0; 1: with an error */
+    /* A stored status write whose end was not read back: the chip may hold the new value, and st[] holds the old one. */
+    uint8_t unsure;                         /* bit n: register n + 1; until a stored write of it is read back. NOR_UNSURE_QE */
+    uint8_t asked[2];                       /* registers 1, 2: the one-time and lock bits that such a write was to change */
 };
 
 /* Start of a chip, for probe and resume: finds out what it is, resets it, enables four lines if the board has them, chooses

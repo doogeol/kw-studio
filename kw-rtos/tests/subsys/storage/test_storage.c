@@ -1,5 +1,5 @@
 /* Host test of the partition layer on the real kernel: windows, arguments, geometry, littlefs on partitions of a NOR chip and
- * of a RAM disk, two file systems on one chip, and a power cut at many places of a write. */
+ * of a RAM disk, two file systems on one chip, and a power cut at many places of a write and in every program and erase. */
 #include "kw_test_pool.h"
 #include <devicetree_generated.h>
 #include <kw/kw_fs.h>
@@ -33,6 +33,7 @@ static void chip(struct nor_chip *hw, const char *name, uint8_t *array, uint32_t
     nor_chip_init(hw, &env, &cfg);
     hw->t_w = hw->t_pp = 3;
     hw->t_4k = hw->t_64k = 20;
+    hw->t_rst = 0;                      /* the driver waits for it by the time of the kernel, which this clock does not follow */
     xspi_model_attach(&spi_hw[0], cs, &hw->pins);
 }
 
@@ -227,7 +228,7 @@ static void test_two_file_systems(void)
 #define CUT_LEN 900u
 static uint8_t old_text[CUT_LEN], new_text[CUT_LEN];
 
-/* Power is back: the chip starts anew (what it was writing is garbage), and so does its driver. */
+/* Power is back: the chip starts anew (what it was writing when the power went is garbage), and so does its driver. */
 static int start_again(void)
 {
     nor_chip_power_cycle(&hw1);
@@ -239,13 +240,39 @@ static int holds(const uint8_t *text)
     return kw_fs_read_file(&fs, "/cfg", back, sizeof back) == (int)CUT_LEN && memcmp(back, text, CUT_LEN) == 0;
 }
 
-/* The file is replaced, and the power fails at the n-th clock on the bus, for n over the whole operation: then the file has
- * the old or the new contents, and the new ones if the write had returned KW_OK. */
+/* The file is replaced, and the power fails: at the n-th clock on the bus (work = 0), or while the chip works on the n-th program
+ * or erase, which then leaves garbage of kind `seed`. The file has the old or the new contents afterwards, and the new ones if
+ * the write had returned KW_OK. Returns 0 if not. */
+static uint32_t runs, kept, replaced;
+static int cut_at(uint32_t n, int work, uint32_t seed)
+{
+    int r;
+
+    memcpy(array1, copy, sizeof copy);
+    if (kw_fs_mount(&fs, &pb.bd, 0) != KW_OK || !holds(old_text))
+        return 0;
+    if (work)
+        hw1.cut_work = n;
+    else
+        hw1.cut = n;
+    hw1.seed = seed;
+    r = kw_fs_write_file(&fs, "/cfg", new_text, CUT_LEN);
+    runs += hw1.dead;
+    if (!start_again() || kw_fs_mount(&fs, &pb.bd, 0) != KW_OK)     /* takes the place of the mount that broke off */
+        return 0;
+    if (holds(new_text))
+        replaced++;
+    else if (r != KW_OK && holds(old_text))
+        kept++;
+    else
+        return 0;
+    return kw_fs_write_file(&fs, "/cfg", old_text, CUT_LEN) == KW_OK && holds(old_text);        /* and it can be written again */
+}
+
 static void test_power_cut(void)
 {
     const uint32_t far = 0x40000000u;
-    uint32_t total, n, step, runs = 0, bad = 0, kept = 0, replaced = 0;
-    int r;
+    uint32_t total, works, n, k, step, bad = 0, torn;
 
     pattern(old_text, CUT_LEN, 70);
     pattern(new_text, CUT_LEN, 71);
@@ -255,36 +282,25 @@ static void test_power_cut(void)
     memcpy(copy, array1, sizeof copy);
 
     CHECK(kw_fs_mount(&fs, &pb.bd, 0) == KW_OK);
-    hw1.cut = far;
+    hw1.cut = hw1.cut_work = far;
     CHECK(kw_fs_write_file(&fs, "/cfg", new_text, CUT_LEN) == KW_OK);
     total = far - hw1.cut;
-    hw1.cut = 0;
+    works = far - hw1.cut_work;
+    hw1.cut = hw1.cut_work = 0;
     CHECK(holds(new_text) && total > 8u * CUT_LEN);
+    CHECK(works >= 5u);
 
     step = total / 250u + 1u;
-    for (n = 1; n <= total; n += step) {
-        memcpy(array1, copy, sizeof copy);
-        if (kw_fs_mount(&fs, &pb.bd, 0) != KW_OK || !holds(old_text)) {
-            bad++;
-            continue;
-        }
-        hw1.cut = n;
-        r = kw_fs_write_file(&fs, "/cfg", new_text, CUT_LEN);
-        runs += hw1.dead;
-        if (!start_again() || kw_fs_mount(&fs, &pb.bd, 0) != KW_OK) {       /* takes the place of the mount that broke off */
-            bad++;
-            continue;
-        }
-        if (holds(new_text))
-            replaced++;
-        else if (r != KW_OK && holds(old_text))
-            kept++;
-        else
-            bad++;
-        if (kw_fs_write_file(&fs, "/cfg", old_text, CUT_LEN) != KW_OK || !holds(old_text))
-            bad++;                                          /* and it can be written again */
-    }
+    for (n = 1; n <= total; n += step)
+        bad += !cut_at(n, 0, n);
     CHECK(bad == 0 && runs > 200 && kept > 0 && replaced > 0);
+
+    torn = hw1.torn_array;
+    runs = kept = replaced = 0;
+    for (n = 1; n <= works; n++)
+        for (k = 0; k < 40u; k++)
+            bad += !cut_at(n, 1, 1000u * n + k);
+    CHECK(bad == 0 && runs == 40u * works && hw1.torn_array - torn == runs && kept > 0);
     CHECK(count_of(array1 + 0x8000, 0x38000, 0xFF) == 0x38000);
     CHECK(kw_fs_unmount(&fs) == KW_OK);
 }

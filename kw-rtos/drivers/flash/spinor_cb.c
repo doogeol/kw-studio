@@ -54,6 +54,14 @@ static uint32_t nor_pause(nor_dev_t n, uint32_t us)
     return us;
 }
 
+#if KW_CFG_SPI_NOR_SOFT_RESET
+static void nor_delay(nor_dev_t n, uint32_t us)
+{
+    (void)n;
+    kw_busy_wait(us);
+}
+#endif
+
 static uint8_t *nor_state(nor_dev_t n) { return &n->state; }
 
 #include "spi_nor_cmd.h"

@@ -72,9 +72,13 @@ endforeach()
 kw_add_flash_dev_test(drivers_flash_read_only CONFIG KW_CFG_SPI_NOR_READ_ONLY=1)
 kw_add_flash_dev_test(drivers_flash_soft_reset CONFIG KW_CFG_SPI_NOR_SOFT_RESET=1 KW_CFG_SPI_NOR_SFDP=0)
 
-# The interface with callbacks, kw/spinor.h: no device at all.
-kw_add_host_test(drivers_spinor_cb VARIANTS c01 COMPONENTS arch soc DTS none
-  SOURCES test_spinor_cb.c ${KW_ROOT}/drivers/flash/spinor_cb.c ${models}/nor_chip_model.c ${KW_TEST_STUB_KERNEL})
+# The interface with callbacks, kw/spinor.h: no device at all. The test includes the source.
+set(callbacks VARIANTS c01 COMPONENTS arch soc DTS none SOURCES test_spinor_cb.c ${models}/nor_chip_model.c ${KW_TEST_STUB_KERNEL})
+kw_add_host_test(drivers_spinor_cb       ${callbacks})
+kw_add_host_test(drivers_spinor_cb_reset ${callbacks} CONFIG KW_CFG_SPI_NOR_SOFT_RESET=1)
+foreach(area drivers_spinor_cb drivers_spinor_cb_reset)
+  target_include_directories(t_${area}_c01 PRIVATE ${KW_ROOT}/drivers/flash)
+endforeach()
 
 # Threads: the real kernel.
 kw_add_host_test(drivers_flash_kernel VARIANTS c01 c04 c04-swlock

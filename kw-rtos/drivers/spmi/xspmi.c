@@ -8,14 +8,21 @@
 
 static uintptr_t xspmi_base(const struct kw_device *dev) { return ((const struct xspmi_cfg *)dev->cfg)->res.base; }
 
-/* Interrupt handler; kw_drv_wait() calls it for polling, too. */
+/* Interrupt handler; kw_drv_wait() calls it for polling, too. The lines go off only when suspend() has returned: an entry that
+ * began before may stand in front of the lock until the block has no clock any more. */
 static int xspmi_isr(const struct kw_device *dev)
 {
     struct xspmi_data *d = dev->data;
     uint32_t key = kw_drv_spin_lock(&d->irq_lock);
-    uint32_t st = kw_reg_read32(xspmi_base(dev) + XSPMI_STATUS);
-    int work = (st & XSPMI_ST_DONE) != 0u;
+    uint32_t st;
+    int work;
 
+    if (!d->on) {
+        kw_drv_spin_unlock(&d->irq_lock, key);
+        return 1;                                       /* not a line that nobody serves */
+    }
+    st = kw_reg_read32(xspmi_base(dev) + XSPMI_STATUS);
+    work = (st & XSPMI_ST_DONE) != 0u;
     if (work) {
         kw_reg_write32(xspmi_base(dev) + XSPMI_STATUS, XSPMI_ST_DONE);
         d->status = st;
@@ -127,8 +134,8 @@ static int xspmi_hw_init(const struct kw_device *dev)
         return KW_ENODEV;                               /* nothing answers at this address */
     }
     kw_reg_write32(base + XSPMI_STATUS, XSPMI_ST_DONE);
-    kw_reg_write32(base + XSPMI_CTRL, XSPMI_CTRL_EN | XSPMI_CTRL_IE);
     d->on = 1;
+    kw_reg_write32(base + XSPMI_CTRL, XSPMI_CTRL_EN | XSPMI_CTRL_IE);
     return KW_OK;
 }
 
@@ -143,14 +150,18 @@ static int xspmi_suspend(const struct kw_device *dev)
 {
     const struct xspmi_cfg *cfg = dev->cfg;
     struct xspmi_data *d = dev->data;
+    uint32_t key;
     int r = kw_spmi_bus_lock(dev);                      /* waits for a call that is running */
 
     if (r != KW_OK)
         return r;
     if (d->on) {                                        /* else off already, after a resume that failed */
+        key = kw_drv_spin_lock(&d->irq_lock);
         kw_reg_write32(cfg->res.base + XSPMI_CTRL, 0u);
+        kw_reg_write32(cfg->res.base + XSPMI_STATUS, XSPMI_ST_DONE);
+        d->on = 0;                                      /* before the clock goes, under the lock of the handler */
+        kw_drv_spin_unlock(&d->irq_lock, key);
         (void)kw_clk_disable(&cfg->res.clk);
-        d->on = 0;
     }
     kw_spmi_bus_unlock(dev);
     return KW_OK;

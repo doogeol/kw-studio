@@ -2,10 +2,24 @@
  * dead. What a file system does with it is tested in tests/subsys/fs. The kernel stand-in, one thread. */
 #include <stdio.h>
 #include <string.h>
+#include <kw/kw.h>
 #include <kw/spinor.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "nor_chip_model.h"
+
+/* The source is compiled here, so that somebody can wake the sleeping caller (kw_thread_wakeup()). */
+static uint32_t woken;                  /* 1: every sleep ends after a small part of a tick */
+static int early_sleep(uint32_t ticks)
+{
+    if (woken == 0u)
+        return kw_thread_sleep(ticks);
+    kw_sim_time_advance(50);
+    return KW_OK;
+}
+#define kw_thread_sleep early_sleep
+#include "../../../drivers/flash/spinor_cb.c"
+#undef kw_thread_sleep
 
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d %s   [%s]\n", __FILE__, __LINE__, #c, kw_sim_last_violation()); } } while (0)
@@ -76,15 +90,38 @@ static void test_init(void)
     CHECK(kw_spinor_init(&chip, 0) == KW_EINVAL);
     world(NULL, 1);
     hw.absent = 1;
+#if !KW_CFG_SPI_NOR_SOFT_RESET
     CHECK(kw_spinor_init(&chip, 0) == KW_EIO && kw_sim_time_us() == 0u);
+#else
+    CHECK(kw_spinor_init(&chip, 0) == KW_EIO && kw_sim_time_us() == NOR_RESET_US);
+#endif
     world(NULL, 1);
     hw.busy_until = 30000;                                  /* reset in the middle of an erase */
+#if !KW_CFG_SPI_NOR_SOFT_RESET
     CHECK(kw_spinor_init(&chip, 0) == KW_OK && kw_sim_time_us() >= 30000u);
+#else
+    CHECK(kw_spinor_init(&chip, 0) == KW_OK);               /* the reset ends it */
+#endif
     world(NULL, 1);
     hw.dead_busy = 1;
     t0 = kw_sim_time_us();
     CHECK(kw_spinor_init(&chip, 0) == KW_EIO && kw_sim_time_us() - t0 >= 30000000u);
     CHECK(kw_sim_violations == 0u);
+}
+
+/* A chip answers nothing for a while after its reset, whatever the pauses of the application are. */
+static void test_reset(void)
+{
+    static void (*const hooks[2])(void *) = { NULL, at_once };
+    uint32_t i;
+
+    for (i = 0; i < 4u; i++) {
+        world(hooks[i & 1u], i < 2u);
+        us_per_byte = 1;
+        hw.t_rst = 99;
+        CHECK(kw_spinor_init(&chip, 0) == KW_OK && chip.size == 262144u && hw.count[0x99] == KW_CFG_SPI_NOR_SOFT_RESET);
+        CHECK(kw_sim_violations == 0u);
+    }
 }
 
 static void test_wait(void)
@@ -118,6 +155,12 @@ static void test_wait(void)
     CHECK(chip.dev.prog(chip.dev.ctx, 1, 0, a, 4) == KW_ETIMEOUT && chip.dev.erase(chip.dev.ctx, 1) == KW_ETIMEOUT);
     kw_sim_time_advance(1000000);
     CHECK(chip.dev.read(chip.dev.ctx, 0, 0, b, 4) == 0 && memcmp(a, b, 4) == 0);
+    /* A caller that is woken all the time counts what has passed, not what it asked for: the chip gets its 100 ms. */
+    hw.t_pp = 95000u;
+    woken = 1;
+    CHECK(chip.dev.prog(chip.dev.ctx, 2, 0, a, 4) == 0);
+    woken = 0;
+    memset(hw.count, 0, sizeof hw.count);
     hw.no_wel = 1;
     CHECK(chip.dev.prog(chip.dev.ctx, 0, 8, a, 4) == KW_EIO && hw.count[0x02] == 0u && chip.dev.erase(chip.dev.ctx, 1) == KW_EIO);
     CHECK(kw_sim_violations == 0u);
@@ -128,6 +171,7 @@ int main(void)
     test_work(1);
     test_work(0);                                           /* before the scheduler starts */
     test_init();
+    test_reset();
     test_wait();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;

@@ -1,6 +1,9 @@
 /* Host test of class i2c on the REAL kernel, with one and with several simulated cores: the common cases, where threads
  * sleep and interrupts wake them, and what needs several threads. Time of the hardware moves with the ticks. */
+#include <unistd.h>
 #include "i2c_world.h"
+#include "kw_sim.h"
+#include "late_entry.h"
 
 #define ROUNDS 500
 
@@ -202,6 +205,65 @@ static void test_target_comes_and_goes(void)
     CHECK(get(&late) == 0 && get(&events) > 0 && BUS->state->refs == 0u);
 }
 
+/* ---- a handler that comes late ------------------------------------------------------------------------------------------ */
+static int late_armed, late_state;          /* 1: a handler stands in front of its lock; 2: it goes on, and the clock is off */
+void late_entry(void)
+{
+    uint32_t i;
+
+    if (!get(&late_armed) || !kw_is_in_isr())
+        return;
+    set(&late_armed, 0);
+    set(&late_state, 1);
+    for (i = 0; i < 20000u && __atomic_load_n(&simclk_on[BUS_CLOCK], __ATOMIC_SEQ_CST) > 0; i++)
+        usleep(100);
+    set(&late_state, i < 20000u ? 2 : 3);
+}
+
+/* The handler of the bus has been entered and stands in front of its lock when another core suspends the system: it gets the
+ * lock when the block has no clock any more. No tick comes meanwhile, so this thread looks by itself. */
+static void suspend_past_the_handler(void)
+{
+    uint32_t i;
+
+    for (i = 0; i < 20000u && get(&late_state) != 1; i++)
+        usleep(100);
+    CHECK(get(&late_state) == 1);
+    CHECK(kw_pm_suspend() == KW_OK);
+    CHECK(get(&late_state) == 2 && clockless == 0u);
+    CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(BUS));
+}
+
+static void test_late_handler(void)
+{
+    static struct recorder r;
+
+    if (NCORES < 2)
+        return;
+    world_fresh();
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_CORE(1)) == KW_OK);
+    /* A target that is unregistered in the middle of an exchange: the STOP still comes. */
+    recorder_init(&r, OWN);
+    CHECK(kw_i2c_target_register(BUS, &r.tgt) == KW_OK && other_start(OWN, 0) == 1);
+    CHECK(kw_i2c_target_unregister(BUS, &r.tgt) == KW_OK);
+    set(&late_state, 0);
+    set(&late_armed, 1);
+    other_begin(XI2C_EXT_STOP, 0);
+    suspend_past_the_handler();
+    CHECK(other_wait() == 0);
+    /* One that stays and may wake the system: the address waits for the resume. */
+    r.tgt.flags |= KW_I2C_TGT_WAKE;
+    CHECK(kw_i2c_target_register(BUS, &r.tgt) == KW_OK);
+    set(&late_state, 0);
+    set(&late_armed, 1);
+    other_begin(XI2C_EXT_START, OWN << 1);
+    suspend_past_the_handler();
+    CHECK(other_wait() == 1);
+    other_stop();
+    CHECK(kw_i2c_target_unregister(BUS, &r.tgt) == KW_OK && clockless == 0u);
+    CHECK(kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK);
+}
+
 static void test_nothing_left(void)
 {
     if (kw_sim_violations != 0u || kw_drv_irq_missed != 0u || kw_irq_spurious != 0u)
@@ -218,5 +280,6 @@ KW_TESTS_BEGIN
     KW_TEST(test_lock)
     KW_TEST(test_suspend_under_load)
     KW_TEST(test_target_comes_and_goes)
+    KW_TEST(test_late_handler)
     KW_TEST(test_nothing_left)
 KW_TESTS_END

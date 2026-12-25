@@ -13,35 +13,38 @@
 #define PUYA    .maker = 'P', .nsec = 3, .lb0 = 3, .sec0 = 1, .perm = 1, .vol = 1, .uid = 16, .mhz = 104, .mhz4 = 104
 #define MXIC    .maker = 'M', .w01two = 1
 
+/* Longest status write (ms), page program (us), 4 KiB and 64 KiB erase (ms). */
+#define SHEET(w, pp, e4, e64) .max_w = w, .max_pp_us = pp, .max_4k = e4, .max_64k = e64
+
 const struct nor_chip_part nor_chip_parts[] = {
     { "W25Q32JV",    { 0xEF, 0x40, 0x16 }, KW_NOR_W25Q32JV,    WINBOND },
     { "W25Q64JV-IM", { 0xEF, 0x70, 0x17 }, KW_NOR_W25Q64JV_M,  WINBOND },
-    { "W25Q128JV",   { 0xEF, 0x40, 0x18 }, KW_NOR_W25Q128JV,   WINBOND },
+    { "W25Q128JV",   { 0xEF, 0x40, 0x18 }, KW_NOR_W25Q128JV,   WINBOND, SHEET(15, 3000, 400, 2000) },
     { "GD25Q32E",    { 0xC8, 0x40, 0x16 }, KW_NOR_GD25Q32E,    GIGA(1) },
     { "GD25Q64E",    { 0xC8, 0x40, 0x17 }, KW_NOR_GD25Q64E,    .shared = 1, GIGA(1) },
-    { "GD25Q64H",    { 0xC8, 0x40, 0x17 }, KW_NOR_GD25Q64H,    .shared = 1, GIGA(0) },
-    { "GD25Q128E",   { 0xC8, 0x40, 0x18 }, KW_NOR_GD25Q128E,   GIGA(1) },
+    { "GD25Q64H",    { 0xC8, 0x40, 0x17 }, KW_NOR_GD25Q64H,    .shared = 1, GIGA(0), SHEET(30, 2000, 300, 1000) },
+    { "GD25Q128E",   { 0xC8, 0x40, 0x18 }, KW_NOR_GD25Q128E,   GIGA(1), SHEET(30, 2400, 300, 1600) },
     { "GD25LQ128E",  { 0xC8, 0x60, 0x18 }, KW_NOR_GD25LQ128E,  .maker = 'G', .w01two = 1, .w01clear = 0x42, .lb0 = 3, .nsec = 3,
-      .sec0 = 1, .secsz = 1024, .perm = 1, .vol = 1, .uid = 16, .mhz = 104, .mhz4 = 104 },
+      .sec0 = 1, .secsz = 1024, .perm = 1, .vol = 1, .uid = 16, .mhz = 104, .mhz4 = 104, SHEET(30, 2400, 400, 1200) },
     { "GD25Q16E",    { 0xC8, 0x40, 0x15 }, KW_NOR_GD25Q16E,    .maker = 'G', .w01two = 1, .w01clear = 0x42, .lb0 = 2, .nsec = 2,
       .sec0 = 0, .secsz = 1024, .perm = 1, .vol = 1, .uid = 16, .dc = 2, .mhz = 104, .mhz4 = 104 },
-    { "P25Q16H",     { 0x85, 0x60, 0x15 }, KW_NOR_P25Q16H,     PUYA, .cr31 = 1, .w01two = 1, .w01clear = 0x43, .secsz = 512, .page = 1 },
+    { "P25Q16H",     { 0x85, 0x60, 0x15 }, KW_NOR_P25Q16H,     PUYA, .cr31 = 1, .w01two = 1, .w01clear = 0x43, .secsz = 512, .page = 1, SHEET(12, 3000, 20, 20) },
     { "P25Q32H",     { 0x85, 0x60, 0x16 }, KW_NOR_P25Q32H,     .shared = 1, PUYA, .w31 = 1, .w11 = 1, .w01clear = 0x43, .secsz = 1024,
-      .wps = 1, .page = 1 },
+      .wps = 1, .page = 1, SHEET(12, 3000, 20, 20) },
     { "P25Q32SH",    { 0x85, 0x60, 0x16 }, KW_NOR_P25Q32SH,    .shared = 1, PUYA, .w31 = 1, .w11 = 1, .w01clear = 0x43, .secsz = 1024,
-      .wps = 1, .page = 1, .fail2 = 1 },
+      .wps = 1, .page = 1, .fail2 = 1, SHEET(12, 2500, 30, 30) },
     { "P25Q32H-D",   { 0x85, 0x60, 0x16 }, KW_NOR_P25Q32H_D,   .shared = 1, PUYA, .w01two = 1, .w01clear = 0x43, .secsz = 1024, .page = 1 },
     { "P25Q128H",    { 0x85, 0x60, 0x18 }, KW_NOR_P25Q128H,    PUYA, .w31 = 1, .w11 = 1, .w01clear = 0x43, .secsz = 1024, .wps = 1,
-      .page = 1 },
-    { "PY25Q32HB",   { 0x85, 0x20, 0x16 }, KW_NOR_PY25Q32HB,   PUYA, .w31 = 1, .w11 = 1, .w01two = 1, .secsz = 1024, .wps = 1, .fail2 = 1 },
+      .page = 1, SHEET(12, 3000, 30, 30) },
+    { "PY25Q32HB",   { 0x85, 0x20, 0x16 }, KW_NOR_PY25Q32HB,   PUYA, .w31 = 1, .w11 = 1, .w01two = 1, .secsz = 1024, .wps = 1, .fail2 = 1, SHEET(12, 2400, 300, 1200) },
     { "PY25Q64HA",   { 0x85, 0x20, 0x17 }, KW_NOR_PY25Q64HA,   PUYA, .w31 = 1, .w11 = 1, .w01two = 1, .secsz = 1024, .wps = 1, .fail2 = 1 },
-    { "PY25Q128HA",  { 0x85, 0x20, 0x18 }, KW_NOR_PY25Q128HA,  PUYA, .w31 = 1, .w11 = 1, .w01two = 1, .secsz = 1024, .wps = 1, .fail2 = 1 },
+    { "PY25Q128HA",  { 0x85, 0x20, 0x18 }, KW_NOR_PY25Q128HA,  PUYA, .w31 = 1, .w11 = 1, .w01two = 1, .secsz = 1024, .wps = 1, .fail2 = 1, SHEET(12, 2400, 240, 1200) },
     { "MX25L3233F",  { 0xC2, 0x20, 0x16 }, KW_NOR_MX25L3233F,  MXIC, .otp = 1, .mhz = 133, .mhz4 = 80 },
     { "MX25L6433F",  { 0xC2, 0x20, 0x17 }, KW_NOR_MX25L6433F,  MXIC, .otp = 2, .mhz = 133, .mhz4 = 80 },
     { "MX25L12835F", { 0xC2, 0x20, 0x18 }, KW_NOR_MX25L12835F, .shared = 1, MXIC, .otp = 1, .dpb = 1, .mhz = 104, .mhz4 = 84 },
-    { "MX25L12833F", { 0xC2, 0x20, 0x18 }, KW_NOR_MX25L12833F, .shared = 1, MXIC, .otp = 2, .dpb = 1, .mhz = 104, .mhz4 = 84 },
+    { "MX25L12833F", { 0xC2, 0x20, 0x18 }, KW_NOR_MX25L12833F, .shared = 1, MXIC, .otp = 2, .dpb = 1, .mhz = 104, .mhz4 = 84, SHEET(40, 1200, 120, 650) },
     { "MX25U6432F",  { 0xC2, 0x25, 0x37 }, KW_NOR_MX25U6432F,  MXIC, .otp = 2, .dpb = 1, .mhz = 104, .mhz4 = 84, .log2size = 23 },
-    { "MX25R6435F",  { 0xC2, 0x28, 0x17 }, KW_NOR_MX25R6435F,  MXIC, .otp = 2, .cr2 = 1, .mhz = 33, .mhz4 = 8 },
+    { "MX25R6435F",  { 0xC2, 0x28, 0x17 }, KW_NOR_MX25R6435F,  MXIC, .otp = 2, .cr2 = 1, .mhz = 33, .mhz4 = 8, SHEET(30, 10000, 240, 3500) },
     /* Chips that the driver does not know. */
     { "old-256K",    { 0xEF, 0x40, 0x12 }, 0, .mhz = 50 },
     { "odd-sfdp",    { 0x1F, 0x86, 0x01 }, 0, .mhz = 50, .sfdp = 1, .log2size = 22 },
@@ -163,6 +166,8 @@ static void work(struct nor_chip *c, uint32_t us, uint32_t addr, uint32_t len)
     c->busy_op = c->op;
     c->busy_addr = addr;
     c->busy_len = len;
+    if (c->cut_work != 0u && --c->cut_work == 0u)
+        c->dead = c->cut_busy = 1;
 }
 
 /* ---- reset and power -------------------------------------------------------------------------------- */
@@ -186,7 +191,10 @@ void nor_chip_power_cycle(struct nor_chip *c)
 {
     uint32_t i;
 
-    if (nor_chip_busy(c) && !c->dead_busy) {
+    /* Behind a cut the driver looks at a dead bus until its time is over: the clock says nothing about the chip then. */
+    if ((c->dead ? c->cut_busy != 0 : nor_chip_busy(c)) && !c->dead_busy) {
+        c->torn_sr += c->busy_op == 0x01 || c->busy_op == 0x31 || c->busy_op == 0x11;
+        c->torn_array += c->busy_len != 0u;
         if (c->busy_op == 0x01 || c->busy_op == 0x31 || c->busy_op == 0x11) {
             uint8_t now[3], once = c->p->maker == 'M' ? 0x08 : (uint8_t)(((1u << c->p->nsec) - 1u) << c->p->lb0 | 0x01u);
 
@@ -209,14 +217,14 @@ void nor_chip_power_cycle(struct nor_chip *c)
     to_stored(c);
     c->fail = 0;
     c->selected = 0;
-    c->dead = 0;
-    c->cut = 0;
+    c->dead = c->cut_busy = 0;
+    c->cut = c->cut_work = 0;
 }
 
 void nor_chip_reboot(struct nor_chip *c)
 {
-    c->dead = 0;
-    c->cut = 0;
+    c->dead = c->cut_busy = 0;
+    c->cut = c->cut_work = 0;
 }
 
 /* ---- status registers ------------------------------------------------------------------------------- */
@@ -334,6 +342,10 @@ static void decode(struct nor_chip *c)
 
     c->count[op]++;
     c->phase = PH_IGNORE;
+    if (c->env->now_us(c->env->host) < c->deaf_until) {
+        bad(c, "nor: command to a chip that has not come back from its reset", 0);
+        return;
+    }
     if (nor_chip_busy(c) && op != 0x05 && op != 0x35 && op != 0x15 && op != 0x2B && op != 0x66 && op != 0x99) {
         if (op != 0x9F && op != 0xFF && op != 0xAB && op != 0xC1)
             bad(c, "nor: command to a busy chip", 0);
@@ -538,6 +550,12 @@ static void once(struct nor_chip *c, uint8_t bit)
     work(c, c->t_w, 0, 0);
 }
 
+static void unit_set(struct nor_chip *c, int lock)
+{
+    if (c->stuck_unit == 0u || unit(c, c->addr) != unit(c, c->stuck_unit))
+        *unit(c, c->addr) = (uint8_t)(lock != 0);
+}
+
 static void execute(struct nor_chip *c)
 {
     uint32_t k;
@@ -546,7 +564,12 @@ static void execute(struct nor_chip *c)
     case 0x06: if (!c->no_wel) c->wel = 1; break;
     case 0x50: c->vol_en = 1; break;
     case 0x66: c->reset_en = 1; break;
-    case 0x99: if (c->reset_en) to_stored(c); break;
+    case 0x99:
+        if (c->reset_en) {
+            to_stored(c);
+            c->deaf_until = c->env->now_us(c->env->host) + c->t_rst;
+        }
+        break;
     case 0xB1: c->otp_mode = 1; break;
     case 0xC1: c->otp_mode = 0; break;
     case 0x01: case 0x31: case 0x11: sr_command(c); break;
@@ -570,7 +593,7 @@ static void execute(struct nor_chip *c)
             work(c, c->t_4k, 0, 0);
         }
         break;
-    case 0x36: case 0x39: if (enabled(c)) *unit(c, c->addr) = c->op == 0x36; break;
+    case 0x36: case 0x39: if (enabled(c)) unit_set(c, c->op == 0x36); break;
     case 0x7E: case 0x98:
         if (!units_on(c))
             bad(c, "nor: individual locks are not in force", 0);
@@ -581,7 +604,7 @@ static void execute(struct nor_chip *c)
         if (!units_on(c))
             bad(c, "nor: individual locks are not in force", c->addr);
         if (enabled(c))
-            *unit(c, c->addr) = c->in[0] == 0xFFu;
+            unit_set(c, c->in[0] == 0xFFu);
         break;
     case 0x68: once(c, 0x80u); break;
     case 0x2F: once(c, 0x02u); break;
@@ -707,6 +730,7 @@ static uint32_t clock_(struct spi_slave *s, uint32_t out, uint32_t driven)
             c->selected = 0;
             c->violations = was;
         }
+        c->cut_busy = (uint8_t)nor_chip_busy(c);
         c->dead = 1;
     }
     return lv;
@@ -735,6 +759,7 @@ void nor_chip_init(void *model, const struct kw_sim_env *env, const struct kw_si
     c->size = 1u << n;
     c->mem = cfg->link[0];
     c->seed = 1u;
+    c->t_rst = 30;
     c->t_w = 5000;
     c->t_pp = 400;
     c->t_4k = c->p->page ? 8000 : 45000;

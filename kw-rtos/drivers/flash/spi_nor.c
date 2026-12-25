@@ -57,6 +57,8 @@ static uint32_t nor_pause(nor_dev_t dev, uint32_t us)
     return us;
 }
 
+static void nor_delay(nor_dev_t dev, uint32_t us) { (void)nor_pause(dev, us); }
+
 static uint8_t *nor_state(nor_dev_t dev) { return &nor_data(dev)->state; }
 
 #include "spi_nor_cmd.h"
@@ -87,6 +89,8 @@ static uint8_t *nor_state(nor_dev_t dev) { return &nor_data(dev)->state; }
 
 static uint32_t nor_is_mx(const struct spi_nor_family *f) { return (f->sr & NOR_QE_MASK) == NOR_QE_S1B6; }
 static uint32_t nor_rule_b(const struct spi_nor_family *f) { return (f->prot & NOR_P_B) != 0u; }
+
+enum { RD_PLAIN, RD_FAST, RD_DUAL, RD_QUAD, RD_QUAD_ADDR };         /* spi_nor_data.rd */
 
 /* Longest times in milliseconds: of the data sheet, or of the node for a chip without an entry. */
 #define NOR_MS_CHIP     1000u               /* C7h, where it is used: NOR_M_FASTCE */
@@ -292,26 +296,57 @@ static int nor_sr_write(nor_dev_t dev, uint32_t wren, uint32_t op, const uint8_t
     return r == KW_OK ? nor_wait(dev, nor_data(dev)->fam->t_w) : r;
 }
 
+/* In spi_nor_data.unsure: a write of register 1 that clears bits of register 2 on some chips was not followed by the repair of
+ * register 2: the quad enable bit may be off. Data go over one line until a change of the registers succeeds. */
+#define NOR_UNSURE_QE   0x80u
+#define NOR_UNSURE_R2   (NOR_UNSURE_QE | 2u)
+
+/* After a stored write that nobody has read back the chip may hold the new value. The one-time and lock bits that this write
+ * was to change, and no others, are taken from now[], which two reads agree on. */
+static void nor_sr_learn(struct spi_nor_data *d, const uint8_t now[3])
+{
+    uint32_t i;
+
+    if (d->unsure == 0u)
+        return;
+    for (i = 0u; i < 2u; i++)
+        d->st[i] = (uint8_t)((d->st[i] & ~d->asked[i]) | (now[i] & d->asked[i]));
+    if ((d->asked[1] & now[1] & NOR_SR2_LOCK) != 0u) {  /* the last write of a seal: all the others had been read back */
+        d->unsure &= NOR_UNSURE_QE;
+        d->asked[0] = d->asked[1] = 0u;
+    }
+}
+
 /* Writes the registers whose value is not the one of want[], then reads all back. For nor_sr_set() only. now: what the chip
  * shows, before and after. wren: NOR_OP_WREN stores, NOR_OP_WREN_VOL does not. once: the one-time and lock bits that may
  * rise, register 1 | register 2 << 8. */
 static int nor_sr_put(nor_dev_t dev, uint8_t now[3], const uint8_t want[3], uint32_t wren, uint32_t once)
 {
-    const struct spi_nor_data *d = nor_data(dev);
+    struct spi_nor_data *d = nor_data(dev);
     const struct spi_nor_family *f = d->fam;
     uint32_t kind = f->sr & NOR_QE_MASK, r3 = f->sr & NOR_R3_MASK, i;
     uint8_t change[3];
     int r = KW_OK;
 
+    if ((d->unsure & NOR_UNSURE_R2) != 0u)
+        once |= (uint32_t)d->st[1] << 8;                /* bits that had been set, and that a write may have cleared */
     if ((want[0] & ~now[0] & f->guard[0] & ~once & 0xFFu) != 0u || (want[1] & ~now[1] & f->guard[1] & ~(once >> 8) & 0xFFu) != 0u)
         return KW_EPERM;
     if (kind != NOR_QE_S1B6 && (now[1] & NOR_SR2_LOCK) != 0u)
         return KW_EPROT;
     /* To store a value the write is needed also where the chip shows it already, if only as a volatile setting. */
     for (i = 0u; i < 3u; i++)
-        change[i] = want[i] != now[i] || (wren == NOR_OP_WREN && want[i] != d->st[i]);
+        change[i] = want[i] != now[i] || (wren == NOR_OP_WREN && (want[i] != d->st[i] || (d->unsure >> i & 1u) != 0u));
+    if (wren == NOR_OP_WREN) {                          /* from here until nor_sr_set() has the read-back */
+        d->unsure |= (uint8_t)(change[0] | change[1] << 1 | change[2] << 2);
+        if (kind != NOR_QE_S1B6)
+            d->unsure |= (uint8_t)(change[0] << 1);     /* 01h writes register 2 as well, or clears bits of it */
+        for (i = 0u; i < 2u; i++)
+            d->asked[i] |= (uint8_t)((want[i] ^ d->st[i]) & f->guard[i]);
+    }
     if (kind == NOR_QE_31H) {
         if (change[0] != 0u) {
+            d->unsure |= NOR_UNSURE_QE;
             r = nor_sr_write(dev, wren, NOR_OP_WRSR, &want[0], 1u);
             if (r == KW_OK)
                 r = nor_sr_read(dev, now);              /* some chips clear bits of register 2 with that write */
@@ -333,37 +368,65 @@ static int nor_sr_put(nor_dev_t dev, uint8_t now[3], const uint8_t want[3], uint
     return (now[0] & NOR_SR1_LOCK) != 0u ? KW_EPROT : KW_EIO;       /* the pin WP# may hold them */
 }
 
-/* THE ONLY WAY to a status register: changes the bits m[] to v[]. stored: 0 until the next reset, else for good. once: as
- * above.
+/* THE ONLY WAY to a status register, by nor_sr_set() below: changes the bits m[] to v[]. stored: 0 until the next reset, else
+ * for good. once: as above.
  *
  * What is stored is made from the stored values, never from what the chip shows: a volatile setting would become permanent.
  * Such a setting of other bits is put back afterwards. One-time and lock bits must read as remembered: a bit that is read
- * as 1 without being it would be written back, for ever. */
-static int nor_sr_set(nor_dev_t dev, const uint8_t m[3], const uint8_t v[3], uint32_t stored, uint32_t once)
+ * as 1 without being it would be written back, for ever.
+ *
+ * KW_OK for a stored change means that the write was read back, now or earlier: behind a write that failed the registers are
+ * written again, whatever they show, so that a repeated and an opposite call both do what they say. */
+static int nor_sr_change(nor_dev_t dev, const uint8_t m[3], const uint8_t v[3], uint32_t stored, uint32_t once)
 {
     struct spi_nor_data *d = nor_data(dev);
     const uint8_t *guard = d->fam->guard;
-    uint8_t now[3], view[3], keep[3];
+    uint8_t now[3], view[3], keep[3], other;
     uint32_t i;
     int r = nor_sr_read(dev, now);
 
     if (r != KW_OK)
         return r;
-    if ((((now[0] ^ d->st[0]) & guard[0]) | ((now[1] ^ d->st[1]) & guard[1])) != 0u)
+    nor_sr_learn(d, now);
+    other = (uint8_t)((now[1] ^ d->st[1]) & guard[1]);
+    if ((d->unsure & NOR_UNSURE_R2) != 0u)
+        other &= now[1];                                /* a bit that a write has cleared is set again below */
+    if ((((now[0] ^ d->st[0]) & guard[0]) | other) != 0u)
         return KW_EIO;
     for (i = 0u; i < 3u; i++) {
-        view[i] = (uint8_t)((now[i] & ~m[i]) | v[i]);
+        view[i] = (uint8_t)(((now[i] | (i == 1u ? d->st[1] & guard[1] : 0u)) & ~m[i]) | v[i]);
         keep[i] = (uint8_t)((d->st[i] & ~m[i]) | v[i]);
     }
-    if (stored != 0u && memcmp(keep, d->st, 3u) != 0) {
+    if (stored != 0u && (d->unsure != 0u || memcmp(keep, d->st, 3u) != 0)) {
         r = nor_sr_put(dev, now, keep, NOR_OP_WREN, once);
         if (r != KW_OK)
             return r;
         memcpy(d->st, keep, 3u);
+        d->unsure &= NOR_UNSURE_QE;
+        d->asked[0] = d->asked[1] = 0u;
     }
     if (memcmp(view, now, 3u) == 0)
         return KW_OK;
     return (d->fam->prot & NOR_P_VOL) != 0u ? nor_sr_put(dev, now, view, NOR_OP_WREN_VOL, 0u) : KW_EIO;
+}
+
+static void nor_choose(nor_dev_t dev);                  /* below: the commands, by what the registers say */
+
+static int nor_sr_set(nor_dev_t dev, const uint8_t m[3], const uint8_t v[3], uint32_t stored, uint32_t once)
+{
+    struct spi_nor_data *d = nor_data(dev);
+    uint32_t slow = d->unsure & NOR_UNSURE_QE;
+    int r = nor_sr_change(dev, m, v, stored, once);
+
+    if (r == KW_OK) {                                   /* the registers show what they should, quad enable included */
+        d->unsure &= (uint8_t)~NOR_UNSURE_QE;
+        if (slow != 0u)
+            nor_choose(dev);
+    } else if ((d->unsure & NOR_UNSURE_QE) != 0u) {
+        d->rd = RD_FAST;
+        d->wr = 0u;
+    }
+    return r;
 }
 #endif
 
@@ -512,7 +575,7 @@ static int nor_unit_set(nor_dev_t dev, uint32_t addr, uint32_t lock)
 static int nor_protect_units(nor_dev_t dev, struct kw_flash_range *q, uint32_t op)
 {
     uint32_t size = nor_data(dev)->size, lo = q->off, hi = q->off + q->len, addr, unit;
-    uint32_t lock = op != KW_FLASH_PROT_REMOVE, inside = 1u;
+    uint32_t lock = op != KW_FLASH_PROT_REMOVE, inside = 1u, got;
     int r = KW_OK;
 
     if (q->len != 0u) {
@@ -537,6 +600,15 @@ static int nor_protect_units(nor_dev_t dev, struct kw_flash_range *q, uint32_t o
     for (addr = 0u; addr < size && r == KW_OK; addr += nor_unit(size, addr))
         if ((addr >= lo && addr < hi) == (inside != 0u))
             r = nor_unit_set(dev, addr, lock);
+    /* Read back: all of them, or those that were changed. */
+    for (addr = 0u; addr < size && r == KW_OK; addr += nor_unit(size, addr)) {
+        unit = addr >= lo && addr < hi;
+        if (op != 0u && unit == 0u)
+            continue;
+        r = nor_unit_get(dev, addr, &got);
+        if (r == KW_OK && got != (op == KW_FLASH_PROT_REMOVE ? 0u : unit))
+            r = KW_EIO;
+    }
     return r;
 }
 
@@ -608,7 +680,7 @@ static int nor_protect(nor_dev_t dev, struct kw_flash_range *q, uint32_t how)
 /* ---- the array ------------------------------------------------------------------------------------ */
 #define QUAD_1144   (KW_SPI_MEM_ADDR_4 | KW_SPI_MEM_DATA_4)
 /* Read commands, the better ones behind (spi_nor_data.rd), and the data lines they need. */
-static const uint32_t nor_reads[] = {
+static const uint32_t nor_reads[] = {                   /* RD_* */
     NOR_CMD(NOR_OP_READ, 3u, 0u, 0u),
     NOR_CMD(0x0Bu, 3u, 8u, 0u),
     NOR_CMD(0x3Bu, 3u, 8u, KW_SPI_MEM_DATA_2),
@@ -616,7 +688,6 @@ static const uint32_t nor_reads[] = {
     NOR_CMD(0xEBu, 3u, 6u, QUAD_1144),                  /* two of the six clocks are the mode byte: FFh, no mode is entered */
 };
 static const uint8_t nor_read_lines[] = { 1u, 1u, 2u, 4u, 4u };
-enum { RD_PLAIN, RD_FAST, RD_DUAL, RD_QUAD, RD_QUAD_ADDR };
 
 #if !KW_CFG_SPI_NOR_READ_ONLY
 /* Program commands (spi_nor_data.wr). */
@@ -889,11 +960,29 @@ static int nor_slots(nor_dev_t dev, uint32_t any)
     return KW_OK;
 }
 
-/* Status registers read-only until power-off, or for ever. */
-static int nor_seal_sr(nor_dev_t dev, uint32_t for_ever, uint32_t slots_too)
+/* KW_EPERM if the range in force is not the one of kw,protect-at-start. Under a lock of the registers no start could set that
+ * one any more, and the device would be gone: until power-off, or for ever. Individual locks are not in these registers. */
+static int nor_start_range(nor_dev_t dev, const uint8_t s[3])
+{
+    const struct spi_nor_cfg *cfg = nor_cfg(dev);
+    const struct spi_nor_data *d = nor_data(dev);
+    uint32_t w[2], lo;
+
+    if (cfg->n_protect != 2u || (d->fam->units == NOR_U_WPS && (s[2] & NOR_SR3_WPS) != 0u))
+        return KW_OK;
+    lo = cfg->protect[1] != 0u ? cfg->protect[0] : 0u;
+    spi_nor_bp_range(d->size, nor_rule_b(d->fam), nor_code(d->fam, s), w);
+    return w[0] == lo && w[1] == lo + cfg->protect[1] ? KW_OK : KW_EPERM;
+}
+
+/* Status registers read-only until power-off, or for ever. What freezes is what is in force. A volatile setting would end at the
+ * next reset of the chip, behind the lock: so the registers are stored as they are first, and the lock is the last write.
+ * Not inlined: nor_op() is on the way of every read. */
+static int __attribute__((noinline)) nor_seal_sr(nor_dev_t dev, uint32_t for_ever, uint32_t slots_too)
 {
     const struct spi_nor_family *f = nor_data(dev)->fam;
-    uint8_t s[3], m[3] = { 0u, 0u, 0u }, v[3] = { 0u, 0u, 0u };
+    uint8_t s[3], m[3], v[3];
+    uint32_t i;
     int r;
 
     if ((f->seal & (for_ever != 0u ? NOR_L_PERM : NOR_L_SRL | NOR_L_SRP)) == 0u)
@@ -901,6 +990,7 @@ static int nor_seal_sr(nor_dev_t dev, uint32_t for_ever, uint32_t slots_too)
     r = nor_sr_read(dev, s);
     if (r != KW_OK)
         return r;
+    nor_sr_learn(nor_data(dev), s);
     if ((s[1] & NOR_SR2_LOCK) != 0u)                    /* locked already: for ever only with the other bit */
         return for_ever == 0u || (s[0] & NOR_SR1_LOCK) != 0u ? KW_OK : KW_EPROT;
     if (slots_too == 0u) {
@@ -908,6 +998,20 @@ static int nor_seal_sr(nor_dev_t dev, uint32_t for_ever, uint32_t slots_too)
         if (r != KW_OK)
             return r;
     }
+    r = nor_start_range(dev, s);
+    if (r != KW_OK)
+        return r;
+    for (i = 0u; i < 3u; i++) {
+        m[i] = (uint8_t)~f->guard[i];
+        if (i == 2u && f->units == NOR_U_WPS)
+            m[i] |= NOR_SR3_WPS;
+        v[i] = s[i] & m[i];
+    }
+    r = nor_sr_set(dev, m, v, 1u, 0u);
+    if (r != KW_OK)
+        return r;
+    memset(m, 0, sizeof m);
+    memset(v, 0, sizeof v);
     if ((f->seal & NOR_L_SRL) == 0u) {                  /* two bits: 1, 1 is for ever, so this one settles first */
         m[0] = NOR_SR1_LOCK;
         v[0] = for_ever != 0u ? NOR_SR1_LOCK : 0u;
@@ -1043,6 +1147,9 @@ static int nor_user_cmd(nor_dev_t dev, const struct kw_flash_cmd *user)
     r = nor_io(dev, cmd | (uint32_t)KW_SPI_MEM_CHECK << 24, c.addr, c.data, c.len);
     if (r != KW_OK || check != 0u)
         return r;
+    /* Whatever it is, it may have set the chip to work: also without the flag, behind a write enable that an earlier command
+     * has not used up. The next operation looks once. */
+    nor_data(dev)->state |= NOR_ST_BUSY;
     if (wren != 0u)
         r = nor_wren(dev);
     if (r == KW_OK)
@@ -1309,7 +1416,7 @@ static int nor_known(nor_dev_t dev)
         r = nor_cmd(dev, NOR_OP_RST);
     if (r != KW_OK)
         return r;
-    (void)nor_pause(dev, NOR_RESET_US);
+    nor_delay(dev, NOR_RESET_US);
     r = nor_wait(dev, f->t_w);
     if (r == KW_OK && (f->sec & NOR_SEC_OTP) != 0u)
         r = nor_cmd(dev, NOR_OP_EXSO);
@@ -1349,6 +1456,7 @@ static int nor_start(nor_dev_t dev)
         nor_erase_ended(dev, KW_EIO);
 #endif
     d->state = NOR_ST_READY;
+    d->unsure = d->asked[0] = d->asked[1] = 0u;
     d->fam = &unknown;
     d->part = 0u;
     d->ambiguous = 0u;

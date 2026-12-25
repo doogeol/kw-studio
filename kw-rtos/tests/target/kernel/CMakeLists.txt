@@ -122,9 +122,9 @@ foreach(cores 2 3 4)
     kern_test(kern_sat_${cores}_${schedule} run_sat.py kern_sat_${cores} --schedule ${schedule} --pauses 8)
   endforeach()
   if(NATIVE IN_LIST backends)
-    # With the ticket lock, which is not the default here: a test-and-set word starves the third core.
+    # The default is the ticket lock: a test-and-set word would starve the third core.
     kern_image(kern_sat_native_${cores} sat.c ${cores}
-               CONFIG KW_CFG_ARM_SYSTICK=0 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE KW_CFG_KLOCK_FAIR=1)
+               CONFIG KW_CFG_ARM_SYSTICK=0 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE)
     foreach(schedule lockstep cycles)
       kern_test(kern_sat_native_${cores}_${schedule} run_sat.py kern_sat_native_${cores} --schedule ${schedule} --pauses 8)
     endforeach()

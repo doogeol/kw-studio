@@ -93,7 +93,9 @@ struct kw_flash_prot {
 #define KW_FLASH_PROT_SCHEME_RANGE 0x20u    /* switch back to the block protection bits; the range is not used */
 
 /* `what` of kw_flash_seal(). */
-#define KW_FLASH_SEAL_SR_POWER     1u       /* status registers read-only until power-off: the protected range freezes */
+#define KW_FLASH_SEAL_SR_POWER     1u       /* status registers read-only until power-off: the protected range freezes. The
+                                             * registers are stored as they are in force, a volatile range included: it is
+                                             * there again after the power-off, and can be changed then */
 #define KW_FLASH_SEAL_SR_PERM      2u       /* the same FOR EVER */
 #define KW_FLASH_SEAL_UNITS        3u       /* KW_FLASH_CAP_UNITS_ONEWAY: individual locks FOR EVER */
 #define KW_FLASH_SEAL_BOTTOM       4u       /* KW_FLASH_CAP_BOTTOM_ONEWAY: ranges count from address 0 FOR EVER */
@@ -154,8 +156,9 @@ KW_THIN int kw_flash_write(const struct kw_device *dev, uint32_t off, const void
 /* Erases `len` bytes at `off`, both multiples of kw_flash_info.erase_min, with the largest command that fits at each address.
  * While the chip works the bus is free: other chips and devices on it go on. Another caller for the same chip waits for the
  * command that runs, and comes before the next one; he gives up with KW_ETIMEOUT after ten times the longest time of the chip.
- * A thread that is killed in here leaves nothing locked. Before the scheduler starts the bus is held. Results as
- * kw_flash_write(). */
+ * A thread that is killed while it sleeps between two looks at the chip leaves nothing locked. One that is killed at another
+ * moment takes the lock of the bus with it, as with every mutex (kw_thread_abort()): stop such a thread, do not kill it.
+ * Before the scheduler starts the bus is held. Results as kw_flash_write(). */
 KW_THIN int kw_flash_erase(const struct kw_device *dev, uint32_t off, uint32_t len);
 
 /* ---- write protection ----------------------------------------------------------------------------- */
@@ -166,6 +169,10 @@ KW_THIN int kw_flash_erase(const struct kw_device *dev, uint32_t off, uint32_t l
  *   KW_EINVAL    beyond the end of the chip, `how` malformed, or r NULL without a change of the scheme
  *   KW_ENOTSUP   no protection, no volatile form, STORED for individual locks, ADD or REMOVE without them, no such scheme
  *   KW_EPROT     the status registers are locked
+ *   KW_EIO       two reads of the registers differ, the read-back shows something else, the chip did not take the write
+ *                enable, or a bit that can be set once only reads other than the driver remembers. What is in force is not
+ *                known: call again, with the same range or another one. Until a call succeeds the data of some chips
+ *                go over one line only (kw_flash_info.lines_rd)
  *   KW_EPERM     possible only after kw_flash_seal() (individual locks, or a range from address 0, of Macronix); *r unchanged
  * With individual locks every range on the grid of the units is exact. The setting belongs to the chip, not to the caller:
  * there is one range for all users, and while it is open it is open for all. Allowed on a read-only device. A resume starts
@@ -189,10 +196,11 @@ KW_THIN int kw_flash_sreg(const struct kw_device *dev, uint32_t reg, uint32_t ma
  *   KW_EINVAL    wrong key or unknown `what`; nothing was sent
  *   KW_EPERM     the lock would freeze the protection of a boot slot (KW_FLASH_SEAL_KEY_SLOTS(what) says that this is meant),
  *                or it is a permanent one and the board does not allow it (kw,permanent-locks), the chip is not known exactly
- *                (KW_FLASH_CAP_AMBIGUOUS) or the device is read-only
+ *                (KW_FLASH_CAP_AMBIGUOUS) or the device is read-only, or the status registers would be locked with another
+ *                range in force than that of kw,protect-at-start, which the next start could not set any more
  *   KW_ENOTSUP   the chip has no such lock
  *   KW_EPROT     the status registers are locked by something else
- *   KW_EIO       the bit did not set
+ *   KW_EIO       the bit did not set, or could not be read back: calling again is harmless
  * KW_FLASH_SEAL_SR_PERM: GigaDevice and Puya sell it "on special order"; whether another part obeys the bits is not stated. */
 KW_THIN int kw_flash_seal(const struct kw_device *dev, uint32_t what, uint32_t key);
 

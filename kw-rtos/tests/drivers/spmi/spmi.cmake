@@ -12,8 +12,9 @@ kw_add_host_test(drivers_spmi ${stub} SOURCES test_spmi.c ${world} ${KW_TEST_STU
 kw_add_host_test(drivers_spmi_loadable ${stub} SOURCES test_spmi.c ${world} ${driver} ${KW_TEST_STUB_KERNEL} ${loadable}
                  DEFINES SPMI_LOADABLE=1)
 
-# On the real kernel: threads that block, handlers on another core.
-kw_add_host_test(drivers_spmi_kernel VARIANTS c01 c04 c04-swlock SOURCES test_spmi_kernel.c ${world} ${driver} ${KW_TEST_POOL}
+# On the real kernel: threads that block, handlers on another core. xspmi_late.c is the driver with a place where the test can
+# hold its handler.
+kw_add_host_test(drivers_spmi_kernel VARIANTS c01 c04 c04-swlock SOURCES test_spmi_kernel.c ${world} xspmi_late.c ${KW_TEST_POOL}
                  COMPONENTS kernel work arch arch_kernel arch_common soc ${loadable} DEFINES SPMI_ON_KERNEL=1)
 
 # Negative controls: the deterministic suite with one defect in the driver and with one in the class core. kw_plant_defect()

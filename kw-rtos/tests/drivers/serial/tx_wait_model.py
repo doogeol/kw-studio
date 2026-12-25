@@ -9,7 +9,8 @@ transmit  Writers (kw_serial_write()) put into the ring under the port lock; one
           gives the token when half of it is free. kw_serial_port_stop() gives the token once and passes through tx_lock. A
           writer that holds no mutex may be killed at any moment.
 receive   The handler (kw_serial_rx_service()) stores a burst, then gives rx_sem; readers (kw_serial_read()) look under the
-          lock and wait. After a stop a reader hands the token on.
+          lock and wait. A reader takes what fits its buffer; one that has used up the token hands it on after a stop, and
+          when it leaves bytes behind. Then it calls again, or not.
 
 No configuration may get stuck. Then the same with each of the mistakes in DEFECTS planted: the model must find it.
 """
@@ -17,7 +18,8 @@ import sys
 
 DEFECTS = ('', 'the service gives only when the ring is empty and forgets the flag',
            'stop gives no token', 'a stopped reader does not hand the token on',
-           'the handler gives only when the ring was empty before the burst, seen before it took the lock')
+           'the handler gives only when the ring was empty before the burst, seen before it took the lock',
+           'a reader that leaves bytes behind does not hand the token on')
 
 
 def explore(start, steps, stuck_if):
@@ -93,7 +95,10 @@ def transmit(length, size, burst, writers, stop, kill, defect):
 
 
 # States of a reader: 0 looks at the ring for the first time, 1 waits for the token, 2 looks with a token, 3 hands it on
-def receive(length, burst, readers, stop, defect):
+# after a stop, 4 hands it on behind a successful read
+def receive(length, burst, readers, room, once, stop, defect):
+    back = GONE if once else 0
+
     def steps(s):
         ring, sem, fed, handler, seen, pcs, stopped = s
         if handler == 0 and fed < length and not stopped:
@@ -111,13 +116,15 @@ def receive(length, burst, readers, stop, defect):
                     then = 3 if pc == 2 and defect != 3 else GONE
                     yield ring, sem, fed, handler, seen, to(then), stopped
                 elif ring:
-                    yield 0, sem, fed, handler, seen, to(0), stopped
+                    left = max(ring - room, 0)
+                    then = 4 if pc == 2 and left and defect != 5 else back
+                    yield left, sem, fed, handler, seen, to(then), stopped
                 else:
                     yield ring, sem, fed, handler, seen, to(1), stopped
             elif pc == 1 and sem:
                 yield ring, 0, fed, handler, seen, to(2), stopped
-            elif pc == 3:
-                yield ring, 1, fed, handler, seen, to(GONE), stopped
+            elif pc in (3, 4):
+                yield ring, 1, fed, handler, seen, to(GONE if pc == 3 else back), stopped
         if stop and stopped == 0 and handler == 0:
             yield ring, sem, fed, handler, seen, pcs, 1
         elif stopped == 1:
@@ -125,7 +132,7 @@ def receive(length, burst, readers, stop, defect):
 
     if stop:
         return explore((0, 0, 0, 0, 0, (0,) * readers, 0), steps, lambda s: any(pc != GONE for pc in s[5]))
-    return explore((0, 0, 0, 0, 0, (0,) * readers, 0), steps, lambda s: s[0] > 0)
+    return explore((0, 0, 0, 0, 0, (0,) * readers, 0), steps, lambda s: s[0] > 0 and 1 in s[5])
 
 
 def run(defect):
@@ -134,8 +141,9 @@ def run(defect):
     todo = [('transmit: %d bytes each, ring %d, burst %d, %d writers, stop %d, kill %d', transmit, size + (writers, stop, kill))
             for size in ((6, 4, 2), (6, 4, 4), (5, 2, 2), (9, 8, 4)) for writers in (1, 2, 3)
             for stop in (0, 1) for kill in (0, 1)]
-    todo += [('receive: %d bytes, burst %d, %d readers, stop %d', receive, size + (stop,))
-             for size in ((4, 1, 1), (6, 3, 1), (6, 2, 2), (8, 2, 2), (5, 1, 3), (6, 2, 3)) for stop in (0, 1)]
+    todo += [('receive: %d bytes, burst %d, %d readers that take %d, once %d, stop %d', receive, size + (room, once, stop))
+             for size in ((4, 1, 1), (6, 3, 1), (6, 2, 2), (8, 2, 2), (5, 1, 3), (6, 2, 3)) for room in (1, 2, 8)
+             for once in (0, 1) for stop in (0, 1)]
     for text, model, args in todo:
         a, b = model(*args, defect)
         n, states, stuck = n + 1, states + a, stuck + b

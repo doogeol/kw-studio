@@ -1,13 +1,14 @@
 /* SPI NOR flash: what the devicetree driver (spi_nor.c) and the interface with callbacks (spinor_cb.c) have in common:
  * waiting for the chip, the write enable, finding out whether a chip is there.
  *
- * Static functions over four that the including file defines before it includes this header:
+ * Static functions over five that the including file defines before it includes this header:
  *
  *   nor_dev_t                                        type of its handle
  *   int nor_cmd(nor_dev_t d, uint32_t op)            one chip-select cycle with the opcode alone
  *   int nor_get(nor_dev_t d, uint32_t op, uint8_t *v, uint32_t n)      one cycle: the opcode, then n bytes into v
  *   uint32_t nor_pause(nor_dev_t d, uint32_t us)     waits; returns the microseconds that are KNOWN to have passed: 0 if
  *                                                    nobody knows. Such a file defines NOR_MAX_POLLS
+ *   void nor_delay(nor_dev_t d, uint32_t us)         lets this time pass for certain; with KW_CFG_SPI_NOR_SOFT_RESET only
  *   uint8_t *nor_state(nor_dev_t d)                  one byte of the device: NOR_ST_*
  *
  * All results are KW_*. Thread or boot; the caller keeps everybody else away from the chip. */
@@ -29,13 +30,14 @@
 #define NOR_OP_RST      0x99u       /* reset */
 #define NOR_SR_WIP      0x01u       /* status register 1: a write is in progress */
 #define NOR_SR_WEL      0x02u       /* write enable latch */
-#define NOR_RESET_US    100u        /* after NOR_OP_RST */
+#define NOR_RESET_US    100u        /* after NOR_OP_RST: until then the chip answers nothing */
 #define NOR_PAGE        256u        /* a program command stays inside one page */
 #define NOR_SECTOR      4096u
 
 /* State byte of a device; 0: not initialised. */
 #define NOR_ST_READY    0x01u
-#define NOR_ST_BUSY     0x02u       /* set from a write enable until the chip has been seen ready: it may be at work */
+#define NOR_ST_BUSY     0x02u       /* set from a write enable, or a command of the user, until the chip has been seen ready: it
+                                     * may be at work */
 #define NOR_ST_OTP      0x04u       /* the chip may still be in the OTP mode (spi_nor.c) */
 #define NOR_ST_ERASE    0x08u       /* with NOR_ST_BUSY: an erase runs whose thread sleeps with the bus free (spi_nor.c) */
 #define NOR_ST_ASKED    0x10u       /* somebody else has wanted the chip during that erase (spi_nor.c) */
@@ -119,7 +121,7 @@ static int nor_detect(nor_dev_t d, uint8_t id[3], uint32_t ms)
         r = nor_cmd(d, NOR_OP_RST);
     if (r != KW_OK)
         return r;
-    (void)nor_pause(d, NOR_RESET_US);
+    nor_delay(d, NOR_RESET_US);     /* not nor_pause(): a chip that is not back yet looks like none at all */
 #endif
     for (attempt = 0u;; attempt++) {
         r = nor_get(d, NOR_OP_RDID, id, 3u);

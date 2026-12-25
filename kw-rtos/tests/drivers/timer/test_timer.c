@@ -287,6 +287,11 @@ static void test_suspend(void)
         CHECK(kw_pm_suspend() == KW_OK && COUNT_OF_CLOCK == 0u && !clk_reg_model_bit(&clk, GATE));
         CHECK(kw_hwtimer_get_freq(TM) == 0u && kw_hwtimer_set_alarm(TM, 0, note, &new) == KW_ENODEV);
         CHECK(kw_hwtimer_set_periodic(TM, 5, note, &new) == KW_ENODEV && kw_hwtimer_cancel_alarm(TM) == KW_ENODEV);
+        {   /* a handler that was entered before the suspend, and that gets its lock only now: no register, and no "nobody" */
+            uint64_t n = kw_sim_access_count();
+
+            CHECK(TM->drv->isr(TM) == 1 && kw_sim_access_count() == n);
+        }
         pass(500);
         CHECK(kw_pm_resume() == 0 && COUNT_OF_CLOCK == 1u && reg(XTIMER_CTRL) == XTIMER_CTRL_EN);
     }

@@ -14,8 +14,13 @@ static int xqspi_isr(const struct kw_device *dev)
     const uintptr_t base = ((const struct xqspi_cfg *)dev->cfg)->res.base;
     struct xqspi_data *d = dev->data;
     uint32_t key = kw_drv_spin_lock(&d->lock);
-    int hit = (kw_reg_read32(base + XQSPI_STATUS) & XQSPI_STATUS_ERR) != 0u;
+    int hit;
 
+    if (d->on == 0u) {          /* the lines go off behind suspend(): an entry that began before finds a block without a clock */
+        kw_drv_spin_unlock(&d->lock, key);
+        return 1;
+    }
+    hit = (kw_reg_read32(base + XQSPI_STATUS) & XQSPI_STATUS_ERR) != 0u;
     if (hit) {
         kw_reg_write32(base + XQSPI_CTRL, d->ctrl & ~XQSPI_CTRL_ERRIE);     /* the line falls */
         kw_drv_wake(&d->dma.wait);
@@ -178,11 +183,21 @@ static void xqspi_off(const struct kw_device *dev)
     const struct xqspi_cfg *x = dev->cfg;
     struct xqspi_data *d = dev->data;
 
+#if XQSPI_ANY_DMA
+    uint32_t key;
+#endif
+
     if (d->on == 0u)
         return;
+#if XQSPI_ANY_DMA
+    key = kw_drv_spin_lock(&d->lock);
+#endif
     kw_reg_write32(x->res.base + XQSPI_CTRL, 0u);
-    (void)kw_clk_disable(&x->res.clk);
     d->on = 0u;
+#if XQSPI_ANY_DMA
+    kw_drv_spin_unlock(&d->lock, key);
+#endif
+    (void)kw_clk_disable(&x->res.clk);
 }
 
 static int xqspi_resume(const struct kw_device *dev)

@@ -134,6 +134,10 @@ static int xtimer_isr(const struct kw_device *dev)
     kw_hwtimer_cb_t cb;
     void *arg;
 
+    if (d->on == 0u) {                  /* the line goes off behind suspend(): an entry that began before finds no clock */
+        kw_drv_spin_unlock(&d->lock, key);
+        return 1;
+    }
     if ((rd(base, XTIMER_STATUS) & XTIMER_STATUS_MATCH) == 0u) {
         kw_drv_spin_unlock(&d->lock, key);
         return 0;

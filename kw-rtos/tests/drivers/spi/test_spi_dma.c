@@ -564,6 +564,13 @@ static void test_power(void)
     world();
     both(READ, &fast, 4096u, 0u);
     CHECK(kw_pm_suspend() == KW_OK && is_on() == 0u && call(READ, &fast, 256u, 0u) == KW_ENODEV);
+#if SPI_WORLD_IS_Q(0) && DMA_ON                         /* without DMA the driver enables no cause */
+    {   /* A handler that was entered before the suspend, and that gets its lock only now: no register, and no "nobody". */
+        uint64_t n = kw_sim_access_count();
+
+        CHECK(kw_dev_spi0.drv->isr(&kw_dev_spi0) == 1 && kw_sim_access_count() == n);
+    }
+#endif
     CHECK(kw_pm_resume() == 0 && is_on() == 1u);
     both(READ, &fast, 4096u, 0u);
     both(WRITE, &fast, 4096u, 0u);

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <kw/drivers/flash.h>
 #include "kw_sim_bus.h"
+#include "kw_stub_kernel.h"
 #include "nor_world.h"
 #if SPI_WORLD_IS_Q(3)
 #define spi_hw spi_q                            /* the checks look at spi3, which is an xqspi: what both models have has one name */
@@ -357,6 +358,13 @@ static void test_units(uint32_t i)
     CHECK(protect(0u, 0u, KW_FLASH_PROT_VOLATILE) == KW_OK && wrong_units(0u, 0u, 0u, 0u) == 0u);
     CHECK(protect(0u, size, KW_FLASH_PROT_STORED) == KW_ENOTSUP);
     end(P->dpb);
+    nor_hw.stuck_unit = 0x50000u;                           /* a lock that does not take what it is told: read back, and said */
+    CHECK(protect(0x40000u, 0x20000u, KW_FLASH_PROT_VOLATILE) == KW_EIO);
+    CHECK(protect(0x40000u, 0x20000u, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_ADD) == KW_EIO);
+    CHECK(protect(0x40000u, 0x10000u, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_REMOVE) == KW_OK);
+    nor_hw.stuck_unit = 0u;
+    CHECK(protect(0u, 0u, KW_FLASH_PROT_VOLATILE) == KW_OK);
+    end(P->dpb);
 
     /* After power-up everything is locked, if the scheme is stored: kw,protect-at-start opens it. */
     if (P->wps) {
@@ -435,6 +443,70 @@ static void test_seals(uint32_t i)
     if (P->perm)
         CHECK(prot(0u, 0u).sr_lock == KW_FLASH_SR_PERM && seal(KW_FLASH_SEAL_SR_PERM) == KW_OK);
     end(P->perm);
+}
+
+/* A seal of the status registers freezes what is in force: also a volatile range, over the lock, a reset of the CPU and a
+ * power-off. This is the order of use: kw,protect-at-start is volatile, the seal comes later. */
+static void test_seal_volatile(uint32_t i)
+{
+    uint32_t what, half[2], n, slot;
+    static const uint32_t slots[4] = { 0u, 0x10000u, 0x20000u, 0x90000u };      /* the boot slots of the description */
+    struct kw_flash_prot q;
+    uint8_t now;
+
+    if (mx())
+        return;
+    for (what = KW_FLASH_SEAL_SR_POWER; what <= (P->perm ? KW_FLASH_SEAL_SR_PERM : KW_FLASH_SEAL_SR_POWER); what++) {
+        const uint8_t state = what == KW_FLASH_SEAL_SR_PERM ? KW_FLASH_SR_PERM : KW_FLASH_SR_POWER;
+
+        fresh(i);
+        half[0] = half[1] = nor_hw.size / 2u;
+        nor_conf.protect = half;
+        nor_conf.n_protect = 2u;
+        CHECK(nor_start_() == KW_OK);
+        if (P->w11)                                         /* a volatile setting that has nothing to do with it */
+            CHECK(kw_flash_sreg(&nor, 3u | KW_FLASH_SREG_VOLATILE, 0x2020u, &now) == KW_OK);
+
+        /* Another range than the one of every start: that start would find no way to set it. */
+        CHECK(protect(0u, 0u, KW_FLASH_PROT_VOLATILE) == KW_OK);
+        n = nor_hw.sr_writes;
+        CHECK(seal(what) == KW_EPERM && seal_slots(what) == KW_EPERM && nor_hw.sr_writes == n && prot(0u, 0u).sr_lock == KW_FLASH_SR_OPEN);
+        CHECK(protect(half[0], half[1], KW_FLASH_PROT_VOLATILE) == KW_OK);
+
+        CHECK(seal(what) == KW_OK);
+        q = prot(half[0], 1u);
+        CHECK(q.range.off == half[0] && q.range.len == half[1] && q.hit == 1u && q.sr_lock == state && nor_hw.perm_locked == (what == KW_FLASH_SEAL_SR_PERM));
+        CHECK(kw_flash_write(&nor, half[0], a, 4u) == KW_EPROT && kw_flash_write(&nor, half[0] - 4u, a, 4u) == KW_OK);
+        CHECK(protect(0u, 0u, KW_FLASH_PROT_VOLATILE) == KW_EPROT && protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_EPROT);
+        n = nor_hw.sr_writes;
+        CHECK(protect(half[0], half[1], KW_FLASH_PROT_VOLATILE) == KW_OK && protect(half[0], half[1], KW_FLASH_PROT_STORED) == KW_OK);
+        CHECK(seal(what) == KW_OK && nor_hw.sr_writes == n);
+
+        CHECK(nor_start_() == KW_OK);                       /* the CPU alone was reset, or the system slept */
+        q = prot(0u, 0u);
+        CHECK(q.range.off == half[0] && q.range.len == half[1] && nor_hw.sr_writes == n);
+        CHECK(q.sr_lock == (P->maker == 'G' && !P->perm ? KW_FLASH_SR_OPEN : state));       /* GD25Q64H: the reset pair ends it */
+        power_and_start();
+        q = prot(0u, 0u);
+        CHECK(q.range.off == half[0] && q.range.len == half[1]);
+        CHECK(q.sr_lock == (what == KW_FLASH_SEAL_SR_PERM ? KW_FLASH_SR_PERM : KW_FLASH_SR_OPEN));
+        CHECK(protect(0u, 0u, KW_FLASH_PROT_STORED) == (what == KW_FLASH_SEAL_SR_PERM ? KW_EPROT : KW_OK));
+        end(what == KW_FLASH_SEAL_SR_PERM);
+    }
+    if (!P->wps)
+        return;
+    /* The same for individual locks that are in force only until the next reset. One boot slot is enough for a refusal. */
+    started(i);
+    CHECK(kw_flash_protect(&nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_UNITS) == KW_OK);
+    for (slot = 0; slot < 4u; slot++) {
+        CHECK(protect(slots[slot], slot == 0u ? 0x1000u : 0x10000u, KW_FLASH_PROT_VOLATILE) == KW_OK);
+        CHECK(seal(KW_FLASH_SEAL_SR_POWER) == KW_EPERM && prot(0u, 0u).sr_lock == KW_FLASH_SR_OPEN);
+    }
+    CHECK(protect(nor_hw.size / 2u, 0x10000u, KW_FLASH_PROT_VOLATILE) == KW_OK && seal(KW_FLASH_SEAL_SR_POWER) == KW_OK);
+    q = prot(nor_hw.size / 2u, 1u);
+    CHECK(q.scheme == KW_FLASH_SCHEME_UNITS && q.sr_lock == KW_FLASH_SR_POWER && q.hit == 1u && prot(0u, 0x10000u).hit == 0u);
+    CHECK(nor_start_() == KW_OK && prot(0u, 0u).scheme == KW_FLASH_SCHEME_UNITS);
+    end(0);
 }
 
 /* ---- security registers, unique ID --------------------------------------------------------------------- */
@@ -536,7 +608,9 @@ static void test_sreg(uint32_t i)
 static void test_cmd(uint32_t i)
 {
     struct kw_flash_cmd c = { .opcode = 0x9F, .data = b, .len = 3u };
-    static const uint8_t never[4] = { 0x31, 0x77, 0x99, 0x01 };
+    static const uint8_t never[] = {                        /* a mode, a volatile protection, a lock, a status register */
+        0x01, 0x11, 0x2C, 0x2F, 0x31, 0x35, 0x38, 0x42, 0x50, 0x66, 0x68, 0x77, 0x99, 0xB1, 0xB7, 0xB9, 0xC0,
+    };
     uint32_t k, n;
 
     started(i);
@@ -568,6 +642,140 @@ static void test_cmd(uint32_t i)
         CHECK(kw_flash_cmd(&nor, &c) == KW_EPERM);
     }
     CHECK(nor_hw.cycles == n);
+    end(0);
+
+    /* A command that sets the chip to work without saying so: the write enable is left over from the one before. */
+    started(i);
+    nor_conf.user_ops = 0x209Fu;
+    nor_array[0] = 0x5A;
+    c = (struct kw_flash_cmd){ .opcode = 0x9F, .data = b, .len = 3u, .flags = KW_FLASH_CMD_WREN };
+    CHECK(kw_flash_cmd(&nor, &c) == KW_OK && nor_hw.wel == 1u);
+    c = (struct kw_flash_cmd){ .opcode = 0x20, .addr_len = 3u, .addr = 0x7000u };
+    CHECK(kw_flash_cmd(&nor, &c) == KW_OK && nor_chip_busy(&nor_hw));
+    b[0] = 0;
+    CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_ETIMEOUT && b[0] == 0u);      /* not FFh and KW_OK */
+    kw_sim_time_advance(1000000);
+    CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_OK && b[0] == 0x5A);
+    n = nor_hw.count[0x05];
+    CHECK(kw_flash_read(&nor, 0u, b, 1u) == KW_OK && nor_hw.count[0x05] == n);      /* looked at once */
+    end(0);
+}
+
+/* One status read is wrong while a register is stored: the call fails, and the chip may hold the new value. Whatever is asked
+ * for next, the same again or the opposite, is what the chip holds after a power-off when that call has said KW_OK. */
+#define READS 40u
+#if KW_DT_CLASS_DMA > 0 || SPI_WORLD_IS_Q(3)            /* another controller moves the same bytes: a sample is enough */
+#define STEP  4u
+#else
+#define STEP  1u
+#endif
+static void test_after_failure(uint32_t i)
+{
+    uint32_t n, opposite, what, failed[3] = { 0u, 0u, 0u }, h;
+    struct kw_flash_prot q;
+    int r;
+
+    for (n = 1; n <= READS; n += STEP) {
+        for (opposite = 0; opposite < 2u; opposite++) {
+            started(i);
+            h = nor_hw.size / 2u;
+            nor_hw.seed = n;
+            nor_hw.misread = n;
+            nor_array[7] = 0x3C;
+            r = protect(h, h, KW_FLASH_PROT_STORED);
+            failed[0] += r != KW_OK;
+            nor_hw.misread = 0u;
+            /* Some chips clear the quad enable bit on the way: that must not reach the data. */
+            CHECK(kw_flash_read(&nor, 7u, b, 1u) == KW_OK && b[0] == 0x3C && (r != KW_OK || info().lines_rd == lines(4, 0)));
+            r = opposite != 0u ? protect(0u, 0u, KW_FLASH_PROT_STORED) : protect(h, h, KW_FLASH_PROT_STORED);
+            CHECK(r == KW_OK && info().lines_rd == lines(4, 0) && info().lines_wr == lines(4, 1));
+            CHECK(kw_flash_read(&nor, 7u, b, 1u) == KW_OK && b[0] == 0x3C);
+            power_and_start();
+            q = prot(0u, 0u);
+            CHECK(q.range.len == (opposite != 0u ? 0u : h));
+            end(0);
+            if (!P->vol)
+                continue;
+            started(i);                                     /* the same with a volatile one: nothing is stored for good */
+            nor_hw.seed = n;
+            nor_hw.misread = n;
+            r = protect(h, h, KW_FLASH_PROT_VOLATILE);
+            nor_hw.misread = 0u;
+            CHECK(kw_flash_read(&nor, 7u, b, 1u) == KW_OK && b[0] == 0x3C);
+            r = protect(h, opposite != 0u ? 0u : h, KW_FLASH_PROT_VOLATILE);
+            CHECK(r == KW_OK && info().lines_rd == lines(4, 0) && prot(0u, 0u).range.len == (opposite != 0u ? 0u : h));
+            power_and_start();
+            CHECK(prot(0u, 0u).range.len == 0u && info().lines_rd == lines(4, 0));
+            end(0);
+        }
+        /* A lock: the retry finds it or sets it, and the registers can be changed afterwards. */
+        started(i);
+        nor_hw.seed = n;
+        nor_hw.misread = n;
+        failed[1] += seal(KW_FLASH_SEAL_SEC(0)) != KW_OK;
+        nor_hw.misread = 0u;
+        CHECK(nor_hw.one_time_sets <= 1u);
+        if (nor_hw.one_time_sets != 0u && (n & 1u) != 0u)
+            CHECK(protect(h, h, KW_FLASH_PROT_STORED) == KW_OK && protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK);
+        CHECK(seal(KW_FLASH_SEAL_SEC(0)) == KW_OK && prot(0u, 0u).sec_locked == 1u);
+        CHECK(protect(h, h, KW_FLASH_PROT_STORED) == KW_OK);
+        power_and_start();
+        CHECK(prot(0u, 0u).range.off == h && prot(0u, 0u).sec_locked == 1u);
+        end(1);
+        if (mx())
+            continue;
+        what = P->perm && (n & 1u) != 0u ? KW_FLASH_SEAL_SR_PERM : KW_FLASH_SEAL_SR_POWER;
+        started(i);
+        CHECK(protect(h, h, KW_FLASH_PROT_VOLATILE) == KW_OK);
+        nor_hw.seed = n;
+        nor_hw.misread = n;
+        failed[2] += seal(what) != KW_OK;
+        nor_hw.misread = 0u;
+        CHECK(prot(0u, 0u).range.off == h);
+        CHECK(seal(what) == KW_OK && prot(0u, 0u).range.off == h);
+        CHECK(protect(h, h, KW_FLASH_PROT_STORED) == KW_OK && protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_EPROT);
+        power_and_start();
+        CHECK(prot(0u, 0u).range.off == h);
+        CHECK(protect(0u, 0u, KW_FLASH_PROT_STORED) == (what == KW_FLASH_SEAL_SR_PERM ? KW_EPROT : KW_OK));
+        end(what == KW_FLASH_SEAL_SR_PERM);
+    }
+    CHECK(failed[0] >= 8u / STEP && (mx() || (failed[1] >= 4u / STEP && failed[2] >= 4u / STEP)));
+}
+
+/* ---- the numbers of the table --------------------------------------------------------------------------- */
+/* As slow as the data sheet allows, seen by a caller that cannot sleep and therefore waits exactly as long as it means to: no
+ * command is given up. And no clock is asked for that the chip does not take. */
+static void test_numbers(uint32_t i)
+{
+    const struct spi_nor_family *f;
+    uint32_t n;
+
+    fresh(i);
+    nor_conf.max_hz = 200000000u;                           /* the board and the controller take everything */
+    CHECK(nor_start_() == KW_OK);
+    f = nor_priv.fam;
+    n = lines(4, 0) != 1u ? P->mhz4 : P->mhz;
+    CHECK(f->mhz == P->mhz && f->mhz4 == P->mhz4 && nor_priv.spi.hz == n * 1000000u);
+    nor_conf.rx_width = nor_conf.tx_width = 1u;
+    CHECK(nor_start_() == KW_OK && nor_priv.spi.hz == P->mhz * 1000000u);
+
+    started(i);
+    if (P->max_w != 0u) {
+        CHECK(f->t_w >= P->max_w && f->t_pp * 1000u >= P->max_pp_us && f->t_4k * 10u >= P->max_4k && f->t_64k * 100u >= P->max_64k);
+        CHECK(info().ms_erase_4k >= P->max_4k && info().ms_erase_64k >= P->max_64k);
+    }
+    kw_stub_reset();                                        /* as before the scheduler: a pause is no longer than asked for */
+    for (n = 0; n < 2u; n++) {
+        nor_hw.t_w = n == 0u ? f->t_w * 1000u - 200u : P->max_w * 1000u;
+        nor_hw.t_pp = n == 0u ? f->t_pp * 1000u - 200u : P->max_pp_us;
+        nor_hw.t_4k = n == 0u ? f->t_4k * 10000u - 200u : P->max_4k * 1000u;
+        nor_hw.t_64k = n == 0u ? f->t_64k * 100000u - 200u : P->max_64k * 1000u;
+        if (n != 0u && P->max_w == 0u)
+            break;
+        CHECK(protect(nor_hw.size / 2u, nor_hw.size / 2u, KW_FLASH_PROT_STORED) == KW_OK && protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK);
+        CHECK(kw_flash_write(&nor, 0x100u, a, 4u) == KW_OK && kw_flash_erase(&nor, 0u, 0x1000u) == KW_OK && kw_flash_erase(&nor, 0x10000u, 0x10000u) == KW_OK);
+    }
+    kw_stub_start();
     end(0);
 }
 
@@ -701,7 +909,7 @@ static int rom_reads(uint32_t addr, const uint8_t *want, uint32_t n)
 
 static void test_cut(uint32_t i)
 {
-    uint32_t what, n, total, low, step, runs = 0, once, status_cut, w[2];
+    uint32_t what, n, k, total, works, low, step, runs = 0, once, status_cut, w[2], torn[CUTS] = { 0u };
     struct kw_flash_prot q;
 
     for (n = 0; n < 32u; n++)
@@ -713,6 +921,12 @@ static void test_cut(uint32_t i)
         nor_hw.cut = 0x40000000u;                           /* how many clocks has the operation? */
         cut_operation(what);
         total = 0x40000000u - nor_hw.cut;
+        fresh(i);
+        if (what != CUT_QUAD_ENABLE)
+            CHECK(nor_start_() == KW_OK);
+        nor_hw.cut_work = 1000u;                            /* and how many programs, erases and status writes? */
+        cut_operation(what);
+        works = 1000u - nor_hw.cut_work;
         step = total > 800u ? 3u : 1u;
         for (n = 1; n <= total; n += step) {
             for (low = 0; low < 2u; low++) {
@@ -731,7 +945,33 @@ static void test_cut(uint32_t i)
                 runs++;
             }
         }
-        /* Power goes with the clock: a status write at work is torn. */
+        /* Power goes while the chip works, in each of its writes, with every kind of damage. The image is somewhere else. */
+        for (n = 1; n <= works; n++) {
+            for (k = 0; k < 40u; k += STEP) {
+                fresh(i);
+                memcpy(nor_array + IMAGE, a, 32);
+                memset(nor_array + 0x1000u, 0xFF, 0x2000u);
+                if (what != CUT_QUAD_ENABLE)
+                    CHECK(nor_start_() == KW_OK);
+                nor_hw.cut_work = n;
+                cut_operation(what);
+                CHECK(nor_hw.dead != 0u);
+                nor_hw.tear = k / STEP & 3u;
+                nor_hw.seed = 1000u * n + k;
+                nor_chip_power_cycle(&nor_hw);
+                torn[what] += nor_hw.torn_array + nor_hw.torn_sr;
+                CHECK(nor_start_() == KW_OK && kw_flash_read(&nor, IMAGE, b, 32u) == KW_OK && memcmp(a, b, 32) == 0);
+                q = prot(0u, 0u);
+                nor_chip_range(&nor_hw, 1, w);
+                CHECK(q.range.off == w[0] && q.range.len == w[1] - w[0] && nor_hw.one_time_sets <= (what == CUT_SEAL));
+                CHECK(protect(0u, 0u, KW_FLASH_PROT_STORED) == KW_OK && prot(0u, nor_hw.size).hit == 0u && info().lines_rd == lines(4, 0));
+                CHECK(kw_sim_violations == 0u);
+                runs++;
+            }
+        }
+        CHECK(works != 0u || what == CUT_READ);
+        CHECK(torn[what] == (what == CUT_READ || what == CUT_SEC || (what == CUT_SEAL && mx()) ? 0u : 40u / STEP * works));
+        /* And at any clock. */
         for (n = 1; n <= total; n += what == CUT_QUAD_ENABLE || what == CUT_PROTECT ? step : 7u * step) {
             fresh(i);
             if (what != CUT_QUAD_ENABLE)
@@ -750,7 +990,8 @@ static void test_cut(uint32_t i)
             runs++;
         }
     }
-    printf("%-12s %u cuts\n", P->name, runs);
+    printf("%-12s %u cuts, %u of a program, an erase or a status write at work\n", P->name, runs,
+           torn[CUT_PROGRAM] + torn[CUT_ERASE] + torn[CUT_QUAD_ENABLE] + torn[CUT_PROTECT] + torn[CUT_SEAL]);
 }
 
 /* ---- what the driver does not know ---------------------------------------------------------------------- */
@@ -846,6 +1087,9 @@ int main(void)
         test_protect(i);
         test_units(i);
         test_seals(i);
+        test_seal_volatile(i);
+        test_after_failure(i);
+        test_numbers(i);
         test_security(i);
         test_sreg(i);
         test_cmd(i);

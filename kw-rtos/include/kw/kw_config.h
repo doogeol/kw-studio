@@ -185,7 +185,7 @@
 /* @kwopt KW_CFG_KLOCK_FAIR bool
  * 1: the kernel lock is a ticket lock (first come, first served). 0: a test-and-set word. */
 #ifndef KW_CFG_KLOCK_FAIR
-#if KW_CFG_NUM_CORES > 1 && KW_CFG_ATOMIC_BACKEND >= KW_ATOMIC_SWLOCK
+#if KW_CFG_NUM_CORES > 1
 #define KW_CFG_KLOCK_FAIR 1
 #else
 #define KW_CFG_KLOCK_FAIR 0

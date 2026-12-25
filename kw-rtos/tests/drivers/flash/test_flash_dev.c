@@ -310,6 +310,18 @@ static void test_locks(void)
     CHECK(kw_flash_erase(&kw_dev_nor0, 0u, 0x20000u) == KW_EISR && locks == 2u && unlocks == 1u && nor_buses_free());
     refuse = 1;
     CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 1u) == KW_EISR && unlocks == 1u);
+    /* The same between two pieces, where the bus is given to others: of a write, and of an erase by a caller that cannot
+     * sleep (else the second lock is the one inside a piece). */
+    kw_sim_time_advance(1000000);
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 1u) == KW_OK);
+    locks = unlocks = 0;
+    refuse = 2;
+    CHECK(kw_flash_write(&kw_dev_nor0, 0x20F00u, a, 0x200u) == KW_EISR && locks == 2u && unlocks == 1u && nor_buses_free());
+    kw_stub_reset();
+    locks = unlocks = 0;
+    refuse = 2;
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0u, 0x20000u) == KW_EISR && locks == 2u && unlocks == 1u && nor_buses_free());
+    kw_stub_start();
     locks = unlocks = 0;
     CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 1u) == KW_OK);
     CLEAN();
@@ -359,6 +371,15 @@ static void test_erase_time(void)
     }
 }
 
+/* The slowest erase command of the chip in microseconds, by its table. */
+static uint32_t slowest_us(void)
+{
+    const struct spi_nor_family *f = data0()->fam;
+    uint32_t block = f->t_64k * 100000u, whole = (f->misc & NOR_M_FASTCE) != 0u ? 1000000u : 0u;
+
+    return block > whole ? block : whole;
+}
+
 /* Whoever waits for an erase that nobody else waits for gives up in the end; so does the suspend. */
 static void enough(void)
 {
@@ -369,9 +390,20 @@ static void test_orphan(void)
 {
     uint32_t i, limit;
 
+    /* Ten times the longest erase of the chip: one that is slower than its data sheet, but ends, is waited for. */
+    ready(fitted());
+    limit = slowest_us();
+    nor_hw.t_64k = 5u * limit;
+    orphan();
+    begin_time();
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4u) == KW_OK && slept() > 4u * limit && in_step());
+    locks = unlocks;
+    CLEAN();
+
     for (i = 0; i < 2u; i++) {
         ready(fitted());
-        limit = nor_patience(&kw_dev_nor0) * 1000u;
+        limit = 10u * slowest_us();
+        CHECK(nor_patience(&kw_dev_nor0) * 1000u == limit);
         nor_hw.t_64k = 600000000u;
         orphan();
         meanwhile = enough;
@@ -449,6 +481,36 @@ static uint32_t breaths;
 static void count_breaths(void) { breaths += (data0()->state & NOR_ST_ERASE) == 0u; }
 static void leave(void) { kw_dev_nor0.state->state = KW_DEV_SUSPENDED; }
 
+/* The system sleeps while a thread waits for its erase, the chip does not come to an end, and the suspend gives up. Behind the
+ * resume the thread is told that nobody has seen the end of its erase. */
+static void sleep_and_wake(void)
+{
+    if ((data0()->state & NOR_ST_ERASE) == 0u || other_result != 1)
+        return;
+    other_result = kw_pm_suspend();
+    CHECK(nor_chip_busy(&nor_hw));                          /* it gave up */
+    nor_hw.busy_until = 0u;
+    CHECK(kw_pm_resume() == 0);
+}
+
+/* The last gate in front of a register: a bit that can be set once and that the caller has not named. */
+static void test_gate(void)
+{
+    uint8_t m[3] = { 0u, 0u, 0u };
+    uint32_t n;
+
+    ready(fitted());
+    CHECK(kw_spi_lock(&kw_dev_spi0) == KW_OK);
+    m[1] = (uint8_t)(1u << nor_hw.p->lb0);
+    n = nor_hw.sr_writes;
+    CHECK(nor_sr_set(&kw_dev_nor0, m, m, 1u, 0u) == KW_EPERM && nor_hw.sr_writes == n && nor_hw.one_time_sets == 0u);
+    m[0] = NOR_SR1_LOCK;
+    m[1] = 0u;
+    CHECK(nor_sr_set(&kw_dev_nor0, m, m, 1u, (uint32_t)NOR_SR2_LOCK << 8) == KW_EPERM && nor_hw.sr_writes == n);
+    kw_spi_unlock(&kw_dev_spi0);
+    CLEAN();
+}
+
 static void test_between(void)
 {
     const uint32_t first = 0x1F0000u;
@@ -461,6 +523,15 @@ static void test_between(void)
     CHECK(kw_flash_erase(&kw_dev_nor0, first, 0x30000u) == KW_EPROT && other_result == KW_OK);
     CHECK(nor_array[first] == 0xFFu && nor_array[first + 0xFFFFu] == 0xFFu && nor_array[first + 0x10000u] == 0x55u && in_step());
     meanwhile = NULL;
+    CLEAN();
+    ready(fitted());
+    other_result = 1;
+    nor_hw.t_64k = 600000000u;
+    meanwhile = sleep_and_wake;
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x10000u) == KW_EIO && other_result == KW_OK && in_step());
+    meanwhile = NULL;
+    nor_hw.t_64k = 5000u;
+    CHECK(kw_flash_erase(&kw_dev_nor0, 0x20000u, 0x10000u) == KW_OK);
     CLEAN();
     /* Security registers: the second one gets locked while the first is erased. */
     if ((data0()->fam->sec & NOR_SEC_OTP) == 0u) {
@@ -641,6 +712,7 @@ int main(void)
     test_orphan();
     test_many_erases();
     test_between();
+    test_gate();
     test_power();
     test_fault_sweep();
 #endif

@@ -32,6 +32,8 @@ struct nor_chip_part {
     uint8_t mhz, mhz4;      /* highest clock; of the commands with two or four lines */
     uint8_t sfdp;           /* answers 5Ah */
     uint8_t log2size;       /* 0: the capacity code of the ID */
+    /* Longest times of the data sheet in milliseconds, page program in microseconds; 0: that sheet has not been read. */
+    uint16_t max_w, max_pp_us, max_4k, max_64k;
 };
 extern const struct nor_chip_part nor_chip_parts[];
 extern const uint32_t nor_chip_nparts;
@@ -56,6 +58,7 @@ struct nor_chip {
     uint8_t lock[16 + 16 + 256];        /* individual locks */
     uint8_t wel, vol_en, otp_mode, reset_en, continuous, fail;
     uint64_t busy_until;
+    uint64_t deaf_until;                /* behind the reset pair: the chip answers nothing */
     uint8_t busy_op;                    /* opcode at work */
     uint8_t before[3];                  /* registers before the status write at work */
     uint32_t busy_addr, busy_len;       /* bytes of the array at work */
@@ -71,21 +74,26 @@ struct nor_chip {
 
     /* set by the test: times in microseconds, and what goes wrong */
     uint32_t t_w, t_pp, t_4k, t_64k, t_chip;
+    uint32_t t_rst;                     /* recovery behind the reset pair */
     uint8_t absent;                     /* 1: all ones; 2: all zeros */
     uint8_t dead_busy;                  /* status 03h for ever */
     uint8_t no_wel;                     /* ignores 06h */
     uint8_t wp_low;                     /* the pin WP# is low */
     uint8_t fail_next;                  /* the next program or erase fails and says so where the chip can */
+    uint32_t stuck_unit;                /* the individual lock of the unit at this address stays as it is; 0: none */
     uint32_t misread;                   /* the n-th read of a status register from now gives wrong bits; 0: none */
     uint8_t noise[3];                   /* bits of the three registers that read as 1 without being it */
     uint32_t cut;                       /* power of the CONTROLLER is cut at the n-th clock from now; 0: never */
+    uint32_t cut_work;                  /* ... or directly behind the start of the n-th program, erase or status write; 0: never */
     uint8_t cut_low;                    /* the chip select stays low then */
+    uint8_t cut_busy;                   /* the chip was at work at that moment, however long ago that is on the clock */
     uint8_t dead;                       /* the controller is cut off: nothing reaches the chip until nor_chip_reboot() */
     uint32_t tear;                      /* status write at work at a power cut: 0 new, 1 old, 2 one register old, 3 garbage */
     uint32_t seed;
 
     /* counters */
     uint32_t one_time_sets, sr_writes, violations, cycles;
+    uint32_t torn_array, torn_sr;       /* power cycles that met a program or an erase of the array, a status write at work */
     uint32_t count[256];                /* commands by opcode */
     uint32_t bad_mode_bytes;            /* EBh with a mode byte other than FFh */
 };
@@ -93,7 +101,7 @@ extern const struct kw_sim_model_desc nor_chip_model_desc;
 /* A new chip, erased, with power. cfg->param[0]: index into nor_chip_parts[]; param[1] = 1: the array keeps what it holds;
  * cfg->link[0]: its array, 1 << (capacity code) bytes. */
 void nor_chip_init(void *model, const struct kw_sim_env *env, const struct kw_sim_model_cfg *cfg);
-/* Power off and on: a write at work is torn. */
+/* Power off and on. What the chip was doing at this moment, or at the moment of the cut before it, is torn. */
 void nor_chip_power_cycle(struct nor_chip *c);
 /* The controller is alive again after a cut; the chip kept its power. If the chip select was held low the cycle goes on. */
 void nor_chip_reboot(struct nor_chip *c);

@@ -220,10 +220,44 @@ static void test_locked_sequence(void)
     CHECK(kw_timer_stop(&clock_timer) == KW_OK);
 }
 
+/* A thread that waits for the bus while the controller is being suspended: it gets the lock when suspend() has switched the
+ * controller off, and must not get the bus. */
+static int waiter_result;
+static void waiter(void *arg)
+{
+    int r = kw_spi_lock(&kw_dev_spi0);
+
+    (void)arg;
+    if (r == KW_OK)
+        kw_spi_unlock(&kw_dev_spi0);
+    set(&waiter_result, r);
+    kw_sem_give(&done);
+}
+static void test_lock_of_a_leaving_bus(void)
+{
+    kw_thread_t *t;
+    uint32_t left = 20000;
+
+    CHECK(kw_spi_lock(&kw_dev_spi0) == KW_OK);
+    set(&waiter_result, 1);
+    t = spawn("waiter", waiter, NULL, 5, KW_AFFINITY_ANY);
+    while (kw_thread_state(t) != KW_THREAD_BLOCKED && left-- != 0u)
+        (void)kw_thread_sleep(1);
+    CHECK(kw_thread_state(t) == KW_THREAD_BLOCKED);
+    kw_dev_spi0.state->state = KW_DEV_STOPPING;             /* as kw_pm_suspend() does before it calls suspend() */
+    kw_spi_unlock(&kw_dev_spi0);
+    wait_done(1);
+    CHECK(get(&waiter_result) == KW_ENODEV);
+    kw_dev_spi0.state->state = KW_DEV_READY;
+    CHECK(kw_spi_lock(&kw_dev_spi0) == KW_OK);              /* and it has given the lock back */
+    kw_spi_unlock(&kw_dev_spi0);
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_probe)
     KW_TEST(test_shared_bus)
     KW_TEST(test_protected_meanwhile)
     KW_TEST(test_suspend)
+    KW_TEST(test_lock_of_a_leaving_bus)
     KW_TEST(test_locked_sequence)
 KW_TESTS_END
