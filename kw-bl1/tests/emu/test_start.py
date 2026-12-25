@@ -246,6 +246,8 @@ class Machinecode(unittest.TestCase):
                 self.assertEqual((s.result, s.request()), ('reset', (REQ_MAGIC, 0x10, 0xFFFFFFEF)))
                 wrong.history()
                 self.assertEqual(self.rounds(wrong), BUILD.rounds)
+                s = go('S7', wrong, how=1, request=keep)        # the bits of the firmware stay (contract 5.3)
+                self.assertEqual((s.result, s.request()), ('reset', (REQ_MAGIC, 0x00050010, 0xFFFAFFEF)))
         facts['S7'] = 'on trial: reset request after one round in %d cases; confirmed: %s' % (
             ways, 'offers its stream again and again' if BUILD.stream else 'recovery asked for after %d rounds' % BUILD.rounds)
 
@@ -261,11 +263,17 @@ class Machinecode(unittest.TestCase):
             storage.put(3, firmware(BUILD, 5, 'confirmed'))
             storage.put(4, firmware(BUILD, 6, 'trial'))
             Start(BUILD, storage).run()
+            storage.history()
+            commands = storage.commands
             for n in range(storage.card.count):         # one command without answer, at every position of a trial start
                 storage.put(4, firmware(BUILD, 6, 'trial'))
                 storage.card.count, storage.card.silent = 0, {n}
                 s = go('S4', storage)
                 self.assertEqual(s.result, 'until', 'command %d without answer' % n)
+                events = storage.history()
+                if commands[n][0] == 23:              # no proof the device rejected reliable writes
+                    self.assertFalse(any(event[0] == 'write' for event in events))
+                    self.assertEqual((s.after()['fw_slot'], s.after()['fw_how']), (3, 1))
         self.assertLessEqual(max(depth.values()), STACK_LIMIT)
         facts['S4'] = 'at most %d bytes of stack (%s), limit %d' % (
             max(depth.values()), ', '.join('%s %d' % i for i in sorted(depth.items())), STACK_LIMIT)

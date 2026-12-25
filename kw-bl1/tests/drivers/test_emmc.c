@@ -13,11 +13,11 @@ static void start_again(uint32_t m, const char *what)           /* version 5 in 
 /* CMD25 after CMD23 where the device takes it, CMD24 where not or where BL1 is built for plain writes. */
 static void which_write(uint32_t m, uint32_t slot)
 {
-    static const char *const answer[3] = { "accepted", "refused", "answered with an error" };
+    static const char *const answer[4] = { "accepted", "refused", "answered with an error", "answered with another error" };
     uint32_t reliable, refused, rel;
 
     for (reliable = 0; reliable < 2; reliable++)
-        for (refused = 0; refused < 3; refused++) {
+        for (refused = 0; refused < 4; refused++) {
             t_case("write: layout %u, slot %u, %s addresses, reliable %u, CMD23 %s", m, slot, emmc_k.by_byte ? "byte" : "sector",
                    reliable, answer[refused]);
             t_opt.reliable = reliable;
@@ -61,6 +61,9 @@ static void lost_commands(uint32_t m)
             emmc_k.lost_done = how == 1;
             emmc_k.hle_at = how == 2 ? n : 0;
             start_again(m, kind[how]);
+            if (how == 2)
+                CHECK(emmc_seen.last == 0 && emmc_state() == ST_IDLE, "after host refusal: last CMD%u, state %d",
+                      emmc_seen.last, emmc_state());
         }
     emmc_k.lost_at = emmc_k.hle_at = 0;
 }
@@ -145,21 +148,25 @@ static void lost_in_trial(uint32_t m)
     rom_block(m, 1, 1, 0);
     run();
     total = emmc_seen.cmds;
-    for (how = 0; how < 2; how++)
+    for (how = 0; how < 4; how++)
         for (n = 1; n <= total; n++) {
             t_case("layout %u, trial: command %u of %u, kind %u", m, n, total, how);
             put_trial_pair(m, 4, 0);
-            emmc_k.lost_at = n;
-            emmc_k.lost_done = (int)how;
+            emmc_k.lost_at = how < 2 ? n : 0;
+            emmc_k.lost_done = how == 1;
+            emmc_k.bad_answer_at = how >= 2 ? n : 0;
+            emmc_k.bad_answer_kind = how == 3;
             rom_block(m, 1, 1, 0);
             run();
             CHECK(run_.out == OUT_JUMP && run_.rounds == 0, "nothing started in the first round");
+            CHECK(!emmc_seen.idx[24], "a command fault caused a plain write on a reliable device");
             if (share()->fw_slot == 4)
                 CHECK(share()->fw_how == 2 && tried_words(m, 4) == 1, "a trial start that is not counted");
             else
                 expect_start(3, 1);
         }
-    emmc_k.lost_at = 0;
+    emmc_k.lost_at = emmc_k.bad_answer_at = 0;
+    emmc_k.bad_answer_kind = emmc_k.lost_done = 0;
 }
 
 /* Block reads that fail: once anywhere = read again; twice = the reject code and the other slot. */

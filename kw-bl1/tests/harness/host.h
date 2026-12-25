@@ -89,7 +89,7 @@ struct emmc_knobs {
     uint32_t ready_after;               /* CMD1 answers "busy" so many times */
     uint32_t silent_first;              /* the first commands of all get no answer: the supply still rises */
     int by_byte;                        /* byte addressing instead of sectors */
-    int no_cmd23;                       /* CMD23 is refused: 1 no answer, 2 an answer with an error bit */
+    int no_cmd23;                       /* CMD23 is refused: 1 no answer, 2 an answer with OUT_OF_RANGE, 3 with ERROR */
     uint32_t bit30_lost_at;             /* the n-th "ready" answer to CMD1, which has no CRC, arrives without bit 30 */
     int dat0_stuck;                     /* DAT0 stays low for ever, CMD0 or not */
     uint32_t host_dead;                 /* from the n-th command of a start on the controller has no clock: registers read as 0 */

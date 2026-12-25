@@ -34,7 +34,9 @@ static int identify(const struct kw_device *dev)
         } else {
             if (n >= 50)
                 return give_up(dev);                    /* silent: no device */
-            kw_mmc_host_cmd(dev, KW_MMC_CMD0_INIT, 0, 0);       /* it may have missed CMD0 while its supply was rising */
+            /* It may have missed CMD0 while its supply was rising, or be ready with its answer lost: no CMD1 before a CMD0. */
+            if (kw_mmc_host_cmd(dev, KW_MMC_CMD0_INIT, 0, 0))
+                return give_up(dev);                    /* the host did not send it: again from the controller reset */
         }
         kw_delay_ms(1);
     }
@@ -92,5 +94,7 @@ int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_
 
 void kw_mmc_done(const struct kw_device *dev)
 {
-    kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0);
+    /* The device has to be idle at the jump (contract 7): once more when the host did not take the command. */
+    if (kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0))
+        kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0);
 }

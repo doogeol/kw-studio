@@ -57,6 +57,8 @@ int kw_mmc_init(const struct kw_device *dev)
     return sector ? 0 : identify(dev);
 }
 
+#define R1_ILLEGAL_COMMAND 0x00400000u  /* the command before this one: it had no answer */
+
 /* A status (R1) without an error bit, state tran. */
 static int good(uint32_t r)
 {
@@ -99,7 +101,9 @@ int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_
 
 void kw_mmc_done(const struct kw_device *dev)
 {
-    kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0);
+    /* The device has to be idle at the jump (contract 7): once more when the host did not take the command. */
+    if (kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0))
+        kw_mmc_host_cmd(dev, KW_MMC_CMD0, 0, 0);
 }
 
 int kw_mmc_write(const struct kw_device *dev, uint32_t area, uint32_t lba, const uint8_t *src)
@@ -107,12 +111,19 @@ int kw_mmc_write(const struct kw_device *dev, uint32_t area, uint32_t lba, const
     uint32_t r, cmd = KW_MMC_CMD24;
 
     if (!(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area))) {
-        if (KW_CFG_BL1_EMMC_RELIABLE && !kw_mmc_host_cmd(dev, KW_MMC_CMD23, 0x80000001u, &r) && good(r))
-            cmd = KW_MMC_CMD25;         /* reliable write of one sector: old or new after a power cut */
+        if (KW_CFG_BL1_EMMC_RELIABLE) {
+            if (!kw_mmc_host_cmd(dev, KW_MMC_CMD23, 0x80000001u, &r)) {
+                if (good(r))            /* an error bit: the device says no, and gets a plain write */
+                    cmd = KW_MMC_CMD25; /* reliable write of one sector: old or new after a power cut */
+            } else if (kw_mmc_host_cmd(dev, KW_MMC_CMD13, 1u << 16, &r) || !good(r ^ R1_ILLEGAL_COMMAND)) {
+                goto fail;              /* no answer, and not because the device does not know CMD23: no plain write then */
+            }
+        }
         if (!kw_mmc_host_cmd(dev, cmd, sector ? lba : lba << 9, &r) && !kw_mmc_host_write512(dev, src) &&
             !kw_mmc_host_cmd(dev, KW_MMC_CMD13, 1u << 16, &r) && good(r))
             return 0;
     }
+fail:
     kw_mmc_init(dev);                   /* a refused block can leave the device in the receive state: start it again; */
     return -1;                          /* the write is not repeated (no trial then) */
 }

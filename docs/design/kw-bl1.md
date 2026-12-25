@@ -179,6 +179,7 @@ kw-bl1/
 #define KW_JUMP_MAGIC    0x4342574Bu
 #define KW_REQ_MAGIC     0x3151524Bu
 #define KW_REQ_RECOVERY  0x10u
+#define KW_REQ_FW_BITS   0xFFFF0000u    /* owned by the firmware: no loader changes them (contract 5.3) */
 #define KW_REQ_ROUNDS    10u            /* rounds on the stream alone after a recovery request (contract 5.3) */
 #define KW_INFO_F_RECOVERY 0x02u
 #define KW_INFO_F_WDT    0x04u
@@ -625,9 +626,10 @@ void bl1_main(uint32_t share, uint32_t magic)
         if (rec) {
             rec--;
         } else if (!KW_BL1_STREAM && !--n) {        /* nothing to start, no stream here: the ROM's recovery (contract 4.1) */
+            s->req_cmd = (s->req_magic == KW_REQ_MAGIC && s->req_check == ~s->req_cmd ? s->req_cmd & KW_REQ_FW_BITS : 0u) |
+                         KW_REQ_RECOVERY;       /* R4, or R5 over the bits of the firmware (contract 5.3) */
             s->req_magic = KW_REQ_MAGIC;
-            s->req_cmd = KW_REQ_RECOVERY;
-            s->req_check = ~KW_REQ_RECOVERY;
+            s->req_check = ~s->req_cmd;
             bl1_fault();
         }
         board_fail_signal();
@@ -655,7 +657,7 @@ stream. After a round that started nothing:
 
 `bl1_fault()` is also the planned way back to the ROM; it resets through `chip_reset()`. Checked on the host model [S]: a BL1 on trial
 built for another board than both firmware images resets after one round and leaves the request alone; a confirmed BL1 with nothing
-to start resets after three rounds with the request `10 00 00 00` (contract example R4).
+to start resets after three rounds with the recovery request: R4, or R5 when the firmware's bits were set.
 
 ### 4.3 Image, trial, start: `src/bl1_image.c`
 
@@ -916,7 +918,10 @@ Bring-up: host reset without a look at DAT0, card clock <= 400 kHz, `KW_CHIP_EMM
 addressing); CMD2; CMD3 with RCA 1; CMD7; transfer clock. Boot area n: CMD6 0x02B30700, CMD6 0x01B30n00, each checked with CMD13:
 (R1 & 0x1F80) = 0x0900. Read: area, then CMD17; after any error once more from the bring-up. Write of one block: area, then CMD23
 0x80000001 (reliable write, count 1) and CMD25, or CMD24 when CMD23 is refused; after the data and the busy time CMD13 must show
-state tran and no error bit (mask 0xFDF81E00 = 0x0800). A write is never repeated. End: CMD0.
+state tran and no error bit (mask 0xFDF81E00 = 0x0800). A write is never repeated. "Refused" is an answer with an error bit, or no
+answer and ILLEGAL_COMMAND in the CMD13 that follows; a CMD23 whose answer is lost or damaged ends the write (no trial in this
+start), because a plain write to a device that takes reliable ones could be torn. End: CMD0, sent once more if the host fails.
+(Decided after the listing below was printed; `drivers/mmc/mmc_core.c` is right.)
 
 ```c
 #include "bl1.h"
@@ -1413,7 +1418,7 @@ every 4 KiB of a CRC.
    written at all.
 6. At the jump: contract 7. Vector base = the ROM's, storage idle (CMD0 sent), clock as reported in `clk_hz`.
 7. BL1 never reads or writes a gate. Of the request it clears the watchdog seconds at its start and writes "recovery" when it
-   can start nothing; it never sets a "try" bit.
+   can start nothing, and keeps bits 31:16; it never sets a "try" bit.
 8. A fruitless start ends in a reset request: at once for a BL1 on trial, after `KW_BL1_ROUNDS` rounds for a BL1 without stream.
 9. On a build machine (`KW_HOST_TEST`) the same sources run; `bl1_jump()` and `chip_reset()` are functions of the harness,
    `board_fail_signal()` counts rounds and ends the run, `memcpy` is the machine's own.
@@ -1512,7 +1517,7 @@ models and `ram_ptr` to arrays filled with 0xA5).
 | T10 NOR | whole run | opcodes 0xAB, 0x66, 0x99, 0x05, 0x03, 0x06, 0x02 only; 4 bytes per program, one program per 16-byte unit |
 | T11 RAM | after every scenario | only BL1's areas (4.10) and the loaded window changed; gates untouched; request changed only as 4.12 no. 7 says |
 | T12 stream | `KW_BL1_STREAM` 1: nothing on storage, image by stream; passed-on recovery flag with a silent sender; wrong type | `how` 4 and `K`; storage again after 10 rounds; `E` 0x14 |
-| T13 return | BL1 on trial with nothing to start (wrong board, no medium, `min_bl1`); confirmed BL1 with nothing to start | reset request after one round, request untouched; after `KW_BL1_ROUNDS` rounds with the request R4 |
+| T13 return | BL1 on trial with nothing to start (wrong board, no medium, `min_bl1`); confirmed BL1 with nothing to start | reset request after one round, request untouched; after `KW_BL1_ROUNDS` rounds with the request R4, or R5 over a valid request |
 | T14 watchdog | request with seconds and a class T slot; seconds and a confirmed start; no seconds and `KW_BL1_TRIAL_WDT_S`; a model watchdog of 50 ms in every scenario | armed with the seconds, flag 2, seconds cleared; not armed, seconds cleared; armed with the constant; never fires inside BL1 |
 
 Already run with the code of section 4 on the models of the check [S]: T2 (864 cases x 3, both hosts, 0 mismatches), T4, T5, the

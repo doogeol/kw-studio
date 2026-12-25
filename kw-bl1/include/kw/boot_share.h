@@ -16,6 +16,7 @@
 #define KW_JUMP_MAGIC    0x4342574Bu
 #define KW_REQ_MAGIC     0x3151524Bu
 #define KW_REQ_RECOVERY  0x10u
+#define KW_REQ_FW_BITS   0xFFFF0000u    /* owned by the firmware: no loader changes them (contract 5.3) */
 #define KW_REQ_ROUNDS    10u            /* rounds on the stream alone after a recovery request (contract 5.3) */
 #define KW_INFO_F_RECOVERY 0x02u
 #define KW_INFO_F_WDT    0x04u

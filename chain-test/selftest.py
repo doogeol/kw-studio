@@ -181,13 +181,15 @@ def information_blocks():
 
 @test
 def requests():
-    r1, r2, r3, r4, r1_after, r3_after = (bytes.fromhex(t) for t in (
+    r1, r2, r3, r4, r5, r1_after, r3_after = (bytes.fromhex(t) for t in (
         "4B 52 51 31 08 0A 00 00 F7 F5 FF FF", "4B 52 51 31 08 0A 00 00 F6 F5 FF FF", "4B 52 51 31 01 00 01 00 FE FF FE FF",
-        "4B 52 51 31 10 00 00 00 EF FF FF FF", "4B 52 51 31 00 0A 00 00 FF F5 FF FF", "4B 52 51 31 00 00 01 00 FF FF FE FF"))
+        "4B 52 51 31 10 00 00 00 EF FF FF FF", "4B 52 51 31 10 00 33 00 EF FF CC FF",
+        "4B 52 51 31 00 0A 00 00 FF F5 FF FF", "4B 52 51 31 00 00 01 00 FF FF FE FF"))
     equal(c.request(c.try_slot(4, 10)), r1, "R1")
     equal(c.request_cmd(r2), None, "R2")
     equal(c.request(c.try_slot(1, 0, 1)), r3, "R3")
     equal(c.request(c.RECOVERY), r4, "R4")
+    equal(c.request(c.RECOVERY | 0x00330000), r5, "R5")
     equal((c.request_after_rom(r1), c.request_after_rom(r3)), (r1_after, r3_after), "after the ROM")
     equal(c.request_after_rom(r2)[:4], bytes(4), "R2 after the ROM")
     equal(c.request_after_bl1(r1_after), c.request(0), "after the BL1")

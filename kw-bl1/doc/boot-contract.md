@@ -168,7 +168,7 @@ again, for ever. A firmware that must not run without a BL1 states `min_bl1` >= 
 
 BL1: the firmware pair in one pass (T, C, U); then its own stream, if built. A BL1 that went through its sources once and started
 nothing (a) asks for a system reset at once if it is on trial itself (`bl1_how` = 2): the request is consumed, so the confirmed BL1
-or the direct path starts next; (b) otherwise, if it has no stream of its own, writes the request "recovery" (5.3, example R4) after
+or the direct path starts next; (b) otherwise, if it has no stream of its own, writes the request "recovery" (5.3, examples R4 and R5) after
 a few rounds and asks for a system reset, so that the stream of the ROM is reached.
 
 **4.2 Who writes.** The ROM never writes to storage. BL1 writes tried words only. Everything else is written by the firmware's updater or by
@@ -269,9 +269,11 @@ touches a medium: these bits act in one start only.
   the bits at its start and clears them (check renewed). Seconds alone start nothing.
 - **Recovery.** By request the ROM offers the stream alone for 10 rounds (at least 20 s) and from then on tries storage again in
   every round: a request sent by mistake, or by a BL1 without firmware, cannot stop an unattended device. A strap holds storage off
-  as long as it is set. A ROM without stream sets flag 1 and goes on with storage.
-- **Bits 31:16** pass through the loaders. The firmware reads the request at its start, then clears bits 15:0 and every bit of its
-  own that has done its work.
+  as long as it is set. A ROM without stream sets flag 1 and goes on with storage. A BL1 that asks for recovery (4.1) writes cmd =
+  bit 4 alone if no valid request is there (R4); over a valid request it sets bit 4, keeps bits 31:16 and writes bits 15:0
+  otherwise as 0 (R5).
+- **Bits 31:16** pass through the loaders: no loader changes them in a valid request, also not a BL1 that writes the recovery
+  request. The firmware reads the request at its start, then clears bits 15:0 and every bit of its own that has done its work.
 
 A writer with a data cache cleans the block to RAM before the reset.
 
@@ -458,7 +460,8 @@ Requests (offset 0x24):
 R1  4B 52 51 31 08 0A 00 00 F7 F5 FF FF   valid: try firmware slot 4 once, watchdog 10 s
 R2  4B 52 51 31 08 0A 00 00 F6 F5 FF FF   invalid (check): ignored, magic cleared
 R3  4B 52 51 31 01 00 01 00 FE FF FE FF   valid: try BL1 slot 1; bit 16 belongs to the firmware
-R4  4B 52 51 31 10 00 00 00 EF FF FF FF   valid: recovery (a BL1 that found nothing to start writes exactly this)
+R4  4B 52 51 31 10 00 00 00 EF FF FF FF   valid: recovery (what a BL1 that found nothing to start writes when no valid request is there)
+R5  4B 52 51 31 10 00 33 00 EF FF CC FF   valid: recovery written by a BL1 over the valid request 00 00 33 00: bits 31:16 kept
 R1 after the ROM: 4B 52 51 31 00 0A 00 00 FF F5 FF FF   bits 7:0 cleared, the seconds stay for a BL1
 R3 after the ROM: 4B 52 51 31 00 00 01 00 FF FF FE FF
 ```
@@ -476,7 +479,7 @@ form it takes, these stories must come out as written; most of them failed in an
 | C3 | a new BL1 on trial accepts no firmware (built for another board) | it asks for a reset after one round; the confirmed BL1 starts the firmware; the updater reports that the trial came back |
 | C4 | firmware update behind a BL1, 10 s, the new firmware hangs | BL1 sets tried[0], arms the watchdog where the chip has one (flag 2) and starts it; after the reset the old firmware; never the new one again |
 | C5 | the same on the direct path | the ROM arms the watchdog where the chip has one; after the reset the old firmware, which sets tried[0] of the new slot |
-| C6 | confirmed BL1, both firmware slots destroyed | BL1 writes R4 and resets after a few rounds; the ROM asks with `?`; an image sent block by block starts with how 4 |
+| C6 | confirmed BL1, both firmware slots destroyed | BL1 writes the recovery request (R4 after power-on; R5 over a firmware's bits) and resets after a few rounds; the ROM asks with `?`; an image sent block by block starts with how 4 |
 | C7 | watchdog reset while the firmware is writing to the eMMC | the ROM starts the same images as before, in its first round |
 | C8 | BL1 received by the stream, firmware in slot 3 | the firmware finds `medium` = the storage medium, `bl1_how` 4, `fw_slot` 3 and can write the BL1 slots |
 | C9 | power cut between the two confirm words of C1 | BL1 confirmed; the firmware starts as last resort and confirms itself |

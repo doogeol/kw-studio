@@ -148,8 +148,8 @@ static int execute(uint32_t idx, uint32_t arg, uint32_t *resp)
     case 23:
         if (state != ST_TRAN || emmc_k.no_cmd23 == 1)
             return 0;
-        if (emmc_k.no_cmd23) {                          /* it knows the command and not this argument: OUT_OF_RANGE */
-            *resp |= 0x80000000u;
+        if (emmc_k.no_cmd23) {                          /* it knows the command and not this argument: OUT_OF_RANGE or ERROR */
+            *resp |= emmc_k.no_cmd23 == 2 ? 0x80000000u : 0x00080000u;
             return 1;
         }
         d.count = arg & 0xFFFFu;

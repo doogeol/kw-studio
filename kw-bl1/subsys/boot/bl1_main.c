@@ -75,9 +75,10 @@ void bl1_main(uint32_t share, uint32_t magic)
         if (rec) {
             rec--;
         } else if (!KW_DT_BOOT_STREAM && !--n) {        /* nothing to start, no stream here: the ROM's recovery (contract 4.1) */
+            s->req_cmd = (s->req_magic == KW_REQ_MAGIC && s->req_check == ~s->req_cmd ? s->req_cmd & KW_REQ_FW_BITS : 0u) |
+                         KW_REQ_RECOVERY;       /* R4, or R5 over the bits of the firmware (contract 5.3) */
             s->req_magic = KW_REQ_MAGIC;
-            s->req_cmd = KW_REQ_RECOVERY;
-            s->req_check = ~KW_REQ_RECOVERY;
+            s->req_check = ~s->req_cmd;
             bl1_fault();
         }
         board_fail_signal();

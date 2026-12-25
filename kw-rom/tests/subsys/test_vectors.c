@@ -215,6 +215,12 @@ static void requests(void)
     memcpy(start.req, R4, 12);
     boot();
     CHECK(run.outcome == GAVE_UP && !strcmp(run.touched, "U"), "only the stream may be tried, not %s", run.touched);
+
+    t_case("R5: recovery with bits of the firmware");
+    memcpy(start.req, R5, 12);
+    boot();
+    CHECK(run.outcome == GAVE_UP && !strcmp(run.touched, "U"), "only the stream may be tried, not %s", run.touched);
+    CHECK(!memcmp(data_ram + 36, R5_after, 12), "R5 after the ROM");
 }
 
 void test_vectors(void)

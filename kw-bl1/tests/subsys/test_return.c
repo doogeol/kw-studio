@@ -30,6 +30,10 @@ static void nothing_to_start(uint32_t m, int why)
     emmc_k.absent = nor_k.absent = why == NO_MEDIUM;
 }
 
+/* Contract 10, R4 and R5: the request a BL1 leaves when it asks for recovery. */
+static const uint8_t r4[12] = { 0x4B, 0x52, 0x51, 0x31, 0x10, 0x00, 0x00, 0x00, 0xEF, 0xFF, 0xFF, 0xFF };
+static const uint8_t r5[12] = { 0x4B, 0x52, 0x51, 0x31, 0x10, 0x00, 0x33, 0x00, 0xEF, 0xFF, 0xCC, 0xFF };
+
 void t13_return(void)
 {
     uint32_t m, how;
@@ -44,10 +48,28 @@ void t13_return(void)
                 if (how == 4)
                     data_ram[12] = (uint8_t)m;
                 seal_block();
-                request(0x00330000);                            /* check_block(): untouched, or recovery (R4) */
+                request(0x00330000);                            /* check_block(): untouched (on trial), or recovery with 0033 kept (R5) */
                 run();
                 expect_reset(how == 2 ? 1 : 3);
+                if (how != 2)
+                    CHECK(!memcmp(data_ram + 36, r5, 12), "the request is not R5");
             }
+    if (use_medium(1)) {
+        nothing_to_start(1, EMPTY);
+        t_case("recovery over a request with seconds and low bits");
+        rom_block(1, 1, 1, 0);
+        request(0xABCD0A07);
+        run();
+        expect_reset(3);
+        CHECK(le32(data_ram + 40) == 0xABCD0010u, "the request is %08X", le32(data_ram + 40));
+        t_case("recovery over a request with a wrong check");
+        rom_block(1, 1, 1, 0);
+        request(0x00330000);
+        put32(data_ram + 44, 0);
+        run();
+        expect_reset(3);
+        CHECK(!memcmp(data_ram + 36, r4, 12), "the request is not R4");
+    }
     emmc_k.absent = nor_k.absent = 0;
 #ifndef T_SHIPPED
     nothing_to_start(1, EMPTY);

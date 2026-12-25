@@ -210,8 +210,10 @@ static void check_block(const uint8_t *was)
                   "a new information block says more than BL1 can know");
     }
     if (run_.out == OUT_RESET && was[17] != 2) {
-        CHECK(le32(is + 36) == 0x3151524Bu && le32(is + 40) == 0x10 && le32(is + 44) == ~0x10u,
-              "the reset does not carry the request for recovery");
+        uint32_t want = (le32(was + 36) == 0x3151524Bu && le32(was + 44) == ~cmd ? cmd & 0xFFFF0000u : 0) | 0x10;
+
+        CHECK(le32(is + 36) == 0x3151524Bu && le32(is + 40) == want && le32(is + 44) == ~want,
+              "the reset does not carry the request for recovery with the firmware's bits: %08X after %08X", le32(is + 40), cmd);
     } else if (le32(was + 36) == 0x3151524Bu && le32(was + 44) == ~cmd) {
         cmd &= ~0xFF00u;
         CHECK(le32(is + 36) == 0x3151524Bu && le32(is + 40) == cmd && le32(is + 44) == ~cmd,

@@ -152,13 +152,27 @@ static void damaged_answers(void)
         CHECK(run.time < MS(5000), "after %u ms", (unsigned)(run.time / MS(1)));
     }
 #ifdef KW_DT_HAS_DW_MSHC
-    for (n = 1; n < count; n++) {
+    for (n = 1; n <= count; n++) {                     /* including the final CMD0: card_end() must see idle */
         three_images();
         t_case("hardware-locked error at command %u", n);
         host.hle_at = n;
         boot();
         expect_start(M, 4, 1, 0);
     }
+    three_images();
+    t_case("ready answer lost, then the host refuses the recovery CMD0");
+    card.cmd1_polls = 0;
+    card.fault_at = 2;
+    card.fault = FAULT_LOST;
+    host.hle_at = 3;
+    boot();
+    expect_start(M, 4, 1, 0);                          /* the model requires CMD0 before the next CMD1 */
+    three_images();
+    t_case("supply ready after 60 ms, and the host refuses one of the CMD0 sent meanwhile");
+    card.supply_ms = 60;
+    host.hle_at = 5;
+    boot();
+    expect_start(M, 4, 1, 0);
 #endif
 }
 
