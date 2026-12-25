@@ -16,7 +16,9 @@
  * - Lock order: the controller, then any lock of a consumer. The core takes no lock of a consumer and never sleeps. */
 #include <stddef.h>
 #include <kw/class.h>
+#include <kw/dma_map.h>
 #include <kw/drivers/dma.h>
+#include <kw/guard.h>
 #include <kw/kw_export.h>
 #include <kw/reg.h>
 #include "devicetree_generated.h"
@@ -143,12 +145,31 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
     return b;
 }
 
+/* The last look at the memory of a transfer before the controller gets the addresses, behind that of kw_dma_map(): a bus master
+ * with a wrong address destroys whatever lies there. 1: good. 0: *at and *len are what no bus master may touch. */
+static int dma_memory(const struct kw_dma_xfer *x, uint32_t *at, uint32_t *len)
+{
+    if (x->dir != KW_DMA_DEV_TO_MEM) {
+        *at = x->src;
+        *len = (x->flags & KW_DMA_F_SRC_FIXED) != 0u ? x->width : x->len;
+        if (!kw_dma_ram_ok(*at, *len, KW_DMA_TO_DEVICE))
+            return 0;
+    }
+    if (x->dir != KW_DMA_MEM_TO_DEV) {
+        *at = x->dst;
+        *len = (x->flags & KW_DMA_F_DST_FIXED) != 0u ? x->width : x->len;
+        if (!kw_dma_ram_ok(*at, *len, KW_DMA_FROM_DEVICE))
+            return 0;
+    }
+    return 1;
+}
+
 int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
 {
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
-    uint32_t key, wl = 0u;
-    int r;
+    uint32_t key, wl = 0u, at = 0u, len = 0u;
+    int r, good;
 
     while ((1u << wl) != x->width) {            /* 1, 2, 4, 8 -> 0..3 */
         if (++wl > 3u)
@@ -166,6 +187,7 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
     /* A peripheral and its controller must mean the same burst: never round. */
     if (x->dir != KW_DMA_MEM_TO_MEM && kw_dma_burst(dev, x->width, x->burst) != (x->burst != 0u ? x->burst : 1u))
         return KW_EINVAL;
+    good = dma_memory(x, &at, &len);            /* not under the lock: it masks interrupts */
 
     key = kw_drv_spin_lock(&c->lock);
     ch = dma_chan(dev, chan);
@@ -175,6 +197,8 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
         r = KW_ENODEV;                          /* suspended: suspend() of the driver looks under the same lock */
     } else if (ch->state != KW_DMA_CH_IDLE) {
         r = KW_EBUSY;
+    } else if (!KW_GUARD_CHECK(DMA_M3, good)) {
+        r = kw_guard_trip(KW_GUARD_SITE_DMA, at, len);
     } else {
         r = DMA_OP(dev, start)(dev, chan, x, wl);
         if (r == KW_OK) {

@@ -34,7 +34,7 @@ static int ram_op(const kw_ramdisk_t *rd, int op, uint32_t block, uint32_t off, 
 
     if (op != READ && !KW_GUARD_CHECK(LATCH, !kw_guard_latched()))
         return KW_EGUARD;
-    if (!kw_span_mem(buf, size) ||
+    if (!KW_GUARD_CHECK(MEM_M1, op == READ ? kw_guard_dest(buf, size) : kw_span_mem(buf, size)) ||
         !KW_GUARD_CHECK(RAMDISK_L2, block < rd->dev.block_count && kw_span_ok(off, size, rd->dev.block_size)))
         return KW_EINVAL;
     at = ram_at(rd, block, off, size, &r);

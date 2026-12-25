@@ -20,7 +20,7 @@ int kw_emmc_begin(const struct kw_device *dev, uint32_t area, uint32_t block, co
     if (op != EMMC_OP_READ && !KW_GUARD_CHECK(LATCH, !kw_guard_latched()))
         return KW_EGUARD;
     if (!KW_GUARD_CHECK(EMMC_BUF, (op == EMMC_OP_ERASE || kw_span_mul(count, KW_MMC_BLOCK, &bytes)) && kw_span_mem(buf, bytes)) ||
-        area > KW_EMMC_AREA_BOOT2)
+        (op == EMMC_OP_READ && !KW_GUARD_CHECK(MEM_M1, kw_guard_dest(buf, bytes))) || area > KW_EMMC_AREA_BOOT2)
         return KW_EINVAL;
     if (!kw_dev_is_ready(dev))                          /* before the lock: a host that was never probed has none */
         return KW_ENODEV;

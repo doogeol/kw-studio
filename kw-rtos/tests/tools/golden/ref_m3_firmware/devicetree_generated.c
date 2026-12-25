@@ -2,6 +2,7 @@
 #include "devicetree_generated.h"
 
 #if KW_CFG_DRIVER_MODEL
+#include <kw/dma_map.h>
 #include <kw/dtcfg/clk_reg.h>
 #include "clock/clk_reg.h"
 #include <kw/dtcfg/xuart.h>
@@ -233,6 +234,14 @@ const uint8_t kw_devname_class[KW_DT_NUM_DEVNAMES] = {
 
 const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND] = {
     { KW_DT_COMPAT_XSPMI, &kw_dev_spmi0, 3, sizeof(spmi0_data) },   /* "kw,placeholder-spmi", class spmi */
+};
+
+/* The RAMs that every bus master reaches, for kw_dma_map(). The data RAM comes first: there most buffers are. A row of size 0
+ * is the end. */
+const struct kw_dma_ram kw_dt_ram[] = {
+    { 0x20000000u, 0x00010000u },   /* /memory@20000000 */
+    { 0x10000000u, 0x00020000u },   /* /memory@10000000 */
+    { 0u, 0u }
 };
 
 const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE] = {

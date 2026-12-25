@@ -154,7 +154,8 @@ static void test_requests(void)
         CHECK(sweep(rows[i].size, rows[i].more) == 0u);
         CHECK(kw_guard_seen[KW_GUARD_SPINOR_L2] > 1000u && kw_guard_seen[KW_GUARD_SPINOR_L4] == 0u && trip().trips == 0u);
     }
-    CHECK(chip.dev.read(chip.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL && chip.dev.prog(chip.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL);
+    if (((KW_GUARD_MUT) & KW_GUARD_BIT(MEM_M1)) == 0u)              /* else nobody stops the read */
+        CHECK(chip.dev.read(chip.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL && chip.dev.prog(chip.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL);
     /* A piece of 0 bytes is no command: 03h with an address behind the last byte would be one for the start of the chip. */
     CHECK(chip.dev.read(chip.dev.ctx, 255, 4096, back, 0) == KW_OK && chip.dev.prog(chip.dev.ctx, 255, 4096, data, 0) == KW_OK);
     CHECK(kw_sweep_refused(&medium, "spinor, nothing", 0, 0, 0, 1));
@@ -253,11 +254,29 @@ static void test_broken_seal(void)
 }
 #endif
 
+/* A read whose destination is the running firmware: no command goes out. */
+static void test_dest(void)
+{
+    uint32_t before;
+
+    CHECK(fresh("W25Q32JV", 0) == KW_OK);
+    memset(back, 0x5A, 1024);
+    kw_guard_code[0] = (uintptr_t)back + 256u;
+    kw_guard_code[1] = (uintptr_t)back + 512u;
+    before = hw.cycles;
+    CHECK(chip.dev.read(chip.dev.ctx, 0, 0, back, 257) == KW_EINVAL && chip.dev.read(chip.dev.ctx, 0, 0, back + 511, 1) == KW_EINVAL);
+    CHECK(hw.cycles == before && back[0] == 0x5A && back[256] == 0x5A && back[511] == 0x5A);
+    CHECK(chip.dev.read(chip.dev.ctx, 0, 0, back, 256) == KW_OK && chip.dev.read(chip.dev.ctx, 0, 0, back + 512, 512) == KW_OK);
+    CHECK(memcmp(back, array, 256) == 0 && memcmp(back + 512, array, 512) == 0 && back[256] == 0x5A && back[511] == 0x5A);
+    kw_guard_code[0] = kw_guard_code[1] = 0u;
+}
+
 int main(void)
 {
     test_requests();
     test_capacity();
     test_issue();
+    test_dest();
 #if KW_CFG_STORAGE_GUARD > 1
     test_wild_write();
     test_broken_seal();

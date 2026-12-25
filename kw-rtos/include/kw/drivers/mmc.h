@@ -106,7 +106,9 @@ struct kw_mmc_ops {
      * issued even while the previous data transfer has not ended.
      * KW_OK; KW_ETIMEOUT: no response (err RSP_TIMEOUT), the data phase timed out (DATA_TIMEOUT) or
      * the software limit passed (HOST); KW_EIO: any other KW_MMC_ERR_*; KW_EINVAL: blocks 0 or above
-     * host->max_blocks with a data flag, both data flags; KW_ENODEV: the internal DMA did not confirm its
+     * host->max_blocks with a data flag, both data flags; KW_EGUARD: the descriptors for the internal DMA
+     * did not match the buffer, a trip (kw/guard.h): nothing was sent (err HOST), and it is not tried
+     * again; KW_ENODEV: the internal DMA did not confirm its
      * stop, in this request or an earlier one. The controller is switched off until the system is reset;
      * nothing more is sent (err HOST). The buffer is the caller's. Never KW_EISR: the lock has already refused a
      * caller that may not block. Thread; with the interrupt line off (probe, resume) it polls. */

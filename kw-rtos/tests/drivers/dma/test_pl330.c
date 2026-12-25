@@ -64,6 +64,7 @@ static void golden(uint32_t ns, uint32_t flags, uint32_t chan, uint32_t req, con
     custom(build);
     claim(chan, req);
     pl330_budget(M, 0u);                        /* nothing runs: the addresses are only numbers */
+    kw_sim_dma_any(1);
     {
         WITH_FLAGS(dev, flags);
         CHECK(kw_dma_start(&dev, chan, x) == KW_OK);
@@ -352,11 +353,13 @@ static void test_builds(void)
     x.burst = 0u;
     dma_bench_fault(DMA_FAULT_NONE, 0u);
     pl330_budget(M, 0u);
+    kw_sim_dma_any(1);
     CHECK(kw_dma_start(DMA, 0u, &x) == KW_EINVAL && dma_bench_accesses() == 0u && kw_dma_start(DMA, 1u, &x) == KW_OK);
     finish();
     build.nperiph = 0u;
     custom(build);
     claim(0u, 0u);
+    kw_sim_dma_any(1);
     CHECK(kw_dma_start(DMA, 0u, &x) == KW_EINVAL);
     finish();
 #if KW_DT_CLASS_CLOCK
@@ -379,6 +382,7 @@ static void test_quirks(void)
     custom(common);
     claim(RX_CHAN, dma_bench_caps.dev_req);
     pl330_budget(M, 0u);
+    kw_sim_dma_any(1);
     for (flags = 0u; flags < 4u; flags++) {
         const uint8_t *p = prog(RX_CHAN) + 24;
         WITH_FLAGS(dev, flags);

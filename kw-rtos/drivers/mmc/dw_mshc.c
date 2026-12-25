@@ -3,6 +3,7 @@
  * own: no auto-stop. */
 #include <string.h>
 #include <kw/drivers/clock.h>
+#include <kw/guard.h>
 #include <kw/dtcfg/dw_mshc.h>
 #include "mmc/dw_mshc.h"
 #include "mmc/dw_mshc_regs.h"
@@ -92,17 +93,19 @@ static enum kw_dma_dir dw_dma_dir(const struct kw_mmc_req *req)
 }
 
 /* Gives the buffer of a request with data to the DMA: from here to a reset that the controller confirms the buffer is the
- * controller's. 0: it cannot have it (alignment), the handler moves the words. Not a part of
- * its caller, whose frame lies below the handler of a polled request. */
+ * controller's. 0: it cannot have it (alignment, or no memory for a bus master), the handler moves the words. KW_EGUARD: the
+ * descriptors are not those of the buffer, and the DMA was not started. Not a part of its caller, whose frame lies below the
+ * handler of a polled request. */
 __attribute__((noinline))
-static uint8_t dw_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
+static int dw_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
 {
     const uintptr_t b = ((const struct dw_mshc_cfg *)dev->cfg)->res.base;
     struct dw_mshc_data *d = dev->data;
-    uint32_t left = req->blocks * KW_MMC_BLOCK, i, des[4];
+    const uint32_t size = req->blocks * KW_MMC_BLOCK;
+    uint32_t left = size, at = 0u, i, des[4];
 
-    if ((d->state & DW_ST_MAPPED) == 0u || kw_dma_map(req->buf, left, dw_dma_dir(req), &d->buf_bus) != KW_OK)
-        return 0u;
+    if ((d->state & DW_ST_MAPPED) == 0u || kw_dma_map(req->buf, size, dw_dma_dir(req), &d->buf_bus) != KW_OK)
+        return 0;
     kw_dma_sync_for_cpu(d->desc_bus, sizeof(d->desc), KW_DMA_BIDIRECTIONAL);
     for (i = 0; left != 0u; i++) {
         des[1] = left < 4096u ? left : 4096u;
@@ -110,14 +113,22 @@ static uint8_t dw_dma_start(const struct kw_device *dev, const struct kw_mmc_req
         des[0] = DW_DES0_OWN | (i == 0u ? DW_DES0_FS : 0u) | (left == 0u ? DW_DES0_LD : DW_DES0_CH | DW_DES0_DIC);
         des[2] = d->buf_bus + 4096u * i;
         des[3] = d->desc_bus + 16u * (i + 1u);
+        /* Each piece has a descriptor of its own and begins where the last one ended; the last one ends with the buffer, below. */
+        if (!KW_GUARD_CHECK(MMC_M3, i < DW_MSHC_DESCS && des[2] - d->buf_bus == at))
+            break;
+        at += des[1];
         memcpy(&d->desc[16u * i], des, sizeof(des));
     }
     kw_dma_sync_for_device(d->desc_bus, sizeof(d->desc), KW_DMA_BIDIRECTIONAL);
+    if (!KW_GUARD_CHECK(MMC_M3, at == size)) {
+        kw_dma_unmap(req->buf, size, dw_dma_dir(req), d->buf_bus);
+        return kw_guard_trip(KW_GUARD_SITE_MMC_HOST, at, size);
+    }
     kw_reg_write32(b + DW_IDSTS, DW_IDSTS_ALL);
     kw_reg_write32(b + DW_DBADDR, d->desc_bus);
     kw_reg_write32(b + DW_BMOD, DW_BMOD_DE | DW_BMOD_FB);
     kw_reg_write32(b + DW_CTRL, DW_CTRL_INT_EN | DW_CTRL_IDMAC);
-    return 1u;
+    return 1;
 }
 
 /* 1: the internal DMA was stopped by an error of the bus. No reset of the DMA brings it back, only that of the controller. */
@@ -147,10 +158,10 @@ static inline int dw_is_stuck(const struct kw_device *dev) { return ((const stru
 static inline int dw_is_stuck(const struct kw_device *dev) { (void)dev; return 0; }
 static inline int dw_dma_setup(const struct kw_device *dev) { (void)dev; return KW_OK; }
 static inline void dw_dma_teardown(struct dw_mshc_data *d) { (void)d; }
-static inline uint8_t dw_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
+static inline int dw_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
 {
     (void)dev; (void)req;
-    return 0u;
+    return 0;
 }
 static inline int dw_dma_halted(const struct kw_device *dev) { (void)dev; return 0; }
 static inline void dw_dma_end(const struct kw_device *dev, const struct kw_mmc_req *req) { (void)dev; (void)req; }
@@ -462,7 +473,12 @@ static int dw_mshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
         return r;
     }
     /* Not under the lock: the cache of 32 KiB may take a while, and without a request the handler does not look at it. */
-    dma = data != 0u ? dw_dma_start(dev, req) : 0u;
+    r = data != 0u ? dw_dma_start(dev, req) : 0;
+    if (r < 0) {
+        req->err = KW_MMC_ERR_HOST;
+        return r;
+    }
+    dma = (uint8_t)r;
     key = kw_drv_spin_lock(&d->host.irq_lock);
     d->req = req;
     d->phase = DW_PH_CMD;

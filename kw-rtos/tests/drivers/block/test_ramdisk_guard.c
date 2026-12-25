@@ -117,7 +117,8 @@ static void test_requests(void)
         CHECK(kw_guard_seen[KW_GUARD_RAMDISK_L2] > 1000u);      /* the entry has refused them all, */
         CHECK(trip().trips == 0u && kw_guard_seen[KW_GUARD_RAMDISK_L4] == 0u);          /* and nothing came behind it */
     }
-    CHECK(rd.dev.read(rd.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL && rd.dev.prog(rd.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL);
+    if (((KW_GUARD_MUT) & KW_GUARD_BIT(MEM_M1)) == 0u)              /* else nobody stops the read */
+        CHECK(rd.dev.read(rd.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL && rd.dev.prog(rd.dev.ctx, 0, 0, NULL, 4) == KW_EINVAL);
 }
 
 static void test_init(void)
@@ -215,11 +216,29 @@ static void test_broken_seal(void)
 }
 #endif
 
+/* A read whose destination is the running firmware; a write from there is fine. */
+static void test_dest(void)
+{
+    static uint8_t program[1024];
+
+    fresh();
+    CHECK(kw_ramdisk_init(&rd, arena + FIELD, 1536, 512, 3) == KW_OK);
+    kw_guard_code[0] = (uintptr_t)program + 256u;
+    kw_guard_code[1] = (uintptr_t)program + 512u;
+    CHECK(rd.dev.read(rd.dev.ctx, 0, 0, program, 257) == KW_EINVAL && rd.dev.read(rd.dev.ctx, 0, 0, program + 511, 1) == KW_EINVAL);
+    CHECK(program[0] == 0u && program[256] == 0u && program[511] == 0u);
+    CHECK(rd.dev.read(rd.dev.ctx, 0, 0, program, 256) == KW_OK && rd.dev.read(rd.dev.ctx, 0, 0, program + 512, 512) == KW_OK);
+    CHECK(rd.dev.prog(rd.dev.ctx, 0, 0, program + 256, 256) == KW_OK && arena[FIELD] == 0u && trip().trips == 0u);
+    kw_guard_code[0] = kw_guard_code[1] = 0u;
+    fresh();
+}
+
 int main(void)
 {
     test_requests();
     test_init();
     test_issue();
+    test_dest();
 #if KW_CFG_STORAGE_GUARD > 1
     test_wild_write();
     test_broken_seal();

@@ -26,11 +26,23 @@ enum kw_dma_dir {
  * stands for: a driver takes the same decision (DMA or bounce buffer) in both. */
 #define KW_DMA_ALIGN ((uint32_t)KW_CFG_DMA_CACHE_LINE)
 
-#if KW_CFG_SIM_BUS || KW_CFG_DMA_CACHE_LINE > 4
+/* A RAM that every bus master reaches. The table is generated from the memory nodes of the devicetree, without those with
+ * kw,no-dma, and ends with a row of size 0. */
+struct kw_dma_ram { uint32_t base, size; };
+extern const struct kw_dma_ram kw_dt_ram[];
+
+/* 1 if a device may read (KW_DMA_TO_DEVICE) or write (any other dir) the len bytes at bus address `bus`: they lie in one RAM of
+ * kw_dt_ram[], and what is written is not the load image of the running firmware: its code runs from RAM, and one wrong transfer
+ * would destroy it (KW_CFG_STORAGE_GUARD_BUF). len 0: 0. Asked twice, by code that shares nothing but this function: by
+ * kw_dma_map(), and by whoever starts the transfer. The code of loadable modules is not known here. On the host the bytes have to
+ * lie in one live mapping of that direction. Any context. */
+int  kw_dma_ram_ok(uint32_t bus, uint32_t len, enum kw_dma_dir dir);
+
 /* Gives `len` bytes at `buf` to the device; *bus = address for its registers and descriptors. KW_OK; KW_EINVAL (buf or
- * len not a multiple of KW_DMA_ALIGN, len 0): nothing is mapped, the driver uses its own aligned bounce buffer or no
- * DMA. Host only: KW_ENOMEM (16 live mappings). */
+ * len not a multiple of KW_DMA_ALIGN, len 0, or memory that kw_dma_ram_ok() refuses, a ROM for example): nothing is mapped, the
+ * driver uses its own aligned bounce buffer or no DMA. Host only: KW_ENOMEM (16 live mappings). */
 int  kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus);
+#if KW_CFG_SIM_BUS || KW_CFG_DMA_CACHE_LINE > 4
 /* Takes the buffer back, before the CPU reads what the device has written. The same buf, len and dir as in the call of
  * kw_dma_map(), and the bus address it returned. */
 void kw_dma_unmap(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t bus);
@@ -40,7 +52,7 @@ void kw_dma_sync_for_device(uint32_t bus, uint32_t len, enum kw_dma_dir dir);
 /* For a buffer that stays mapped: before the CPU reads or changes this part. Arguments as above. */
 void kw_dma_sync_for_cpu(uint32_t bus, uint32_t len, enum kw_dma_dir dir);
 #else
-/* Without a data cache: the same calls inline. A bus address is the address, and what is left are the barriers. */
+/* Without a data cache: these calls inline. A bus address is the address, and what is left are the barriers. */
 static inline void kw_dma_sync_for_device(uint32_t bus, uint32_t len, enum kw_dma_dir dir)
 {
     (void)bus; (void)len; (void)dir;
@@ -50,14 +62,6 @@ static inline void kw_dma_sync_for_device(uint32_t bus, uint32_t len, enum kw_dm
 static inline void kw_dma_sync_for_cpu(uint32_t bus, uint32_t len, enum kw_dma_dir dir)
 {
     kw_dma_sync_for_device(bus, len, dir);
-}
-static inline int kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus)
-{
-    if ((((uintptr_t)buf | len) & (KW_DMA_ALIGN - 1u)) != 0u || len == 0u)
-        return KW_EINVAL;
-    *bus = (uint32_t)(uintptr_t)buf;
-    kw_dma_sync_for_device(*bus, len, dir);
-    return KW_OK;
 }
 static inline void kw_dma_unmap(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t bus)
 {

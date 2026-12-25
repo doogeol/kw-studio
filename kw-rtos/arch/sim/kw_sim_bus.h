@@ -98,4 +98,17 @@ void kw_sim_trace_dump(void);
 /* Number of kw_dma_map() calls whose kw_dma_unmap() has not come yet. */
 uint32_t kw_sim_dma_live(void);
 
+/* ---- which host memory a device may touch, for tests of the guards ---- */
+/* The host's own kw_dt_ram[] is of no use for host addresses. A row: one RAM that a bus master reaches. */
+struct kw_sim_ram { uintptr_t base; uint32_t size; };
+/* From now on kw_dma_map() and kw_dma_ram_ok() know these n RAMs and no other memory. The rows stay the caller's and stay as
+ * they are. n = 0, as after a reset: all host memory. */
+void kw_sim_dma_ram(const struct kw_sim_ram *rows, uint32_t n);
+/* Where the load image of the running firmware lies, first byte and behind the last one: no device writes there. NULL, NULL, as
+ * after a reset: nowhere. */
+void kw_sim_dma_code(const void *start, const void *end);
+/* 1: kw_dma_ram_ok() says yes to any address, until the next reset: for a test that looks at the descriptors of invented addresses and
+ * lets no transfer run. */
+void kw_sim_dma_any(int on);
+
 #endif /* KW_SIM_BUS_H */

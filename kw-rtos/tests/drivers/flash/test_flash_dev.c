@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <kw/drivers/flash.h>
+#include <kw/guard.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "nor_world.h"
@@ -793,6 +794,27 @@ static void test_order(void)
     CLEAN();
 }
 
+/* A read whose destination is the running firmware (kw/guard.h): no command goes out, no byte arrives. */
+static void test_dest(void)
+{
+    uint32_t cycles;
+
+    ready(fitted());
+    memset(nor_array, 0x3C, 4096u);
+    memset(b, 0x5A, sizeof b);
+    kw_guard_code[0] = (uintptr_t)b + 1000u;
+    kw_guard_code[1] = (uintptr_t)b + 2000u;
+    cycles = nor_hw.cycles;
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 1001u) == KW_EINVAL && kw_flash_read(&kw_dev_nor0, 0u, b + 1999u, 1u) == KW_EINVAL);
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 4096u) == KW_EINVAL);
+    CHECK(kw_flash_sec_read(&kw_dev_nor0, 0u, b + 1990u, 20u) == KW_EINVAL && kw_flash_uid(&kw_dev_nor0, b + 1500u, 16u) == KW_EINVAL);
+    CHECK(nor_hw.cycles == cycles && b[0] == 0x5A && b[1000] == 0x5A && b[1999] == 0x5A);
+    CHECK(kw_flash_read(&kw_dev_nor0, 0u, b, 1000u) == KW_OK && kw_flash_read(&kw_dev_nor0, 0u, b + 2000u, 100u) == KW_OK);
+    CHECK(b[999] == 0x3C && b[1000] == 0x5A && b[1999] == 0x5A && b[2000] == 0x3C);
+    kw_guard_code[0] = kw_guard_code[1] = 0u;
+    CLEAN();
+}
+
 int main(void)
 {
     test_probe();
@@ -816,6 +838,7 @@ int main(void)
 #endif
     test_board_part();
     test_order();
+    test_dest();
     CHECK(data0()->size == 0x400000u);
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;

@@ -92,6 +92,25 @@ static void test_check(void)
     CHECK(kw_guard_seen[KW_GUARD_FS_L3] == 2 && kw_guard_seen[KW_GUARD_SEAL] == 0);
 }
 
+/* The buffer of a read, against the code and against the end of the address space. */
+static void test_dest(void)
+{
+    uint8_t *const code = (uint8_t *)0x20001000u, *const last = (uint8_t *)UINTPTR_MAX;
+    static const struct { int32_t at; uint32_t len; int ok; } t[] = {
+        { -4096, 4096, 1 }, { -4096, 4097, 0 }, { -1, 1, 1 }, { -1, 2, 0 }, { 0, 1, 0 }, { 1, 0, 1 }, { 1, 8, 0 }, { 511, 1, 0 }, { 512, 1, 1 },
+        { 512, 0x10000, 1 }, { -8, 1024, 0 }, { -0x1000, 0xFFFFFFFFu, 0 }, { 512, 0xFFFFFFFFu, UINTPTR_MAX > 0xFFFFFFFFu },
+    };
+    uint32_t i;
+
+    CHECK(kw_guard_dest(code, 512) && !kw_guard_dest(NULL, 1) && kw_guard_dest(last - 16, 16) && !kw_guard_dest(last - 16, 17));
+    kw_guard_code[0] = (uintptr_t)code;
+    kw_guard_code[1] = (uintptr_t)code + 512u;
+    for (i = 0; i < sizeof t / sizeof t[0]; i++)
+        CHECK(kw_guard_dest(code + t[i].at, t[i].len) == t[i].ok);
+    CHECK(!kw_guard_dest(NULL, 1) && kw_guard_dest(last - 16, 16) && !kw_guard_dest(last - 16, 17));
+    kw_guard_code[0] = kw_guard_code[1] = 0u;
+}
+
 KW_TESTS_BEGIN
     KW_TEST(test_before)
     KW_TEST(test_trip)
@@ -100,4 +119,5 @@ KW_TESTS_BEGIN
     KW_TEST(test_cores)
 #endif
     KW_TEST(test_check)
+    KW_TEST(test_dest)
 KW_TESTS_END

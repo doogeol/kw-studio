@@ -62,7 +62,7 @@
 | `KW_CFG_FS_NAME_MAX` | int | 1..255 | 63 | Longest file name (LFS_NAME_MAX). Stored in the superblock: an existing volume keeps its value. |
 | `KW_CFG_STORAGE_GUARD` | int | 1..2 | 2 | What the last check before a storage command does (kw/guard.h). No value takes a check away. 2: it compares with a limit that is stored twice, and keeps a record of the first request that it had to stop. 1: it compares with a second plain copy and keeps nothing, for a firmware the size of a ROM: about 200 B of code less. |
 | `KW_CFG_STORAGE_GUARD_LATCH` | bool | 0 or 1 | 1 or 0 (depends on other options) | After the last check has stopped a request, writes and erases of all storage return KW_EGUARD until the next reset; reads go on. Needs KW_CFG_STORAGE_GUARD=2. |
-| `KW_CFG_STORAGE_GUARD_BUF` | bool | 0 or 1 | 1 | A storage read or a DMA transfer into the code or the constants of the running program is refused. NO EFFECT YET: the check comes with the guards of kw_dma_map(). |
+| `KW_CFG_STORAGE_GUARD_BUF` | bool | 0 or 1 | 1 | A storage read or a DMA transfer into the code or the constants of the running program is refused: KW_EINVAL from the read; kw_dma_map() does not map such a buffer. |
 | `KW_CFG_MODULES` | bool | 0 or 1 | 0 | Loadable modules: loader and registry (component module), and what kernel, drivers and shell need for an unload. |
 | `KW_CFG_MOD_KILL_WAIT_MS` | int | 1..10000 | 100 | Longest time that an unload waits for threads and work handlers of the module to end, milliseconds. |
 | `KW_CFG_MOD_APP_PRIO` | int | 0..255 | 255 | Priority of a program whose file names none; below KW_CFG_PRIO_LEVELS. 255: the lowest priority - 2. |

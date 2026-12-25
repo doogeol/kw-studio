@@ -27,7 +27,7 @@ emu_m3_s	kw_flash_read 256 B, quad	3452	35	4161	2	2	4	the last check of the addr
 emu_m3_s	kw_part_read 16 B	1781	35	4592	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m3_s	kw_wdt_feed	44	22	60	1	1	1	first measurement
 emu_m3_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m3_s	kw_dma_start 64 B	676	255	1009	3	2	1	start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work; masked: two values 12 apart, by the moment at which the interrupt comes, of which the larger counts
+emu_m3_s	kw_dma_start 64 B	819	267	1207	3	2	1	the memory of both sides is looked at once more before the start (kw/guard.h), outside the lock: about 140 cycles; before that: start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work; masked: two values 12 apart, by the moment at which the interrupt comes, of which the larger counts
 emu_m3_s	kw_trig_post, last	311	194	740	0	1	0	first measurement
 emu_m3_s	kw_trig_post, last but one of 64	1844	1726	740	0	1	0	first measurement
 emu_m3_s	kw_trig_post, last but one of 255	6519	6402	740	0	1	0	first measurement
@@ -67,7 +67,7 @@ emu_m3	kw_flash_read 256 B, quad	3808	175	4490	2	2	4	the last check of the addre
 emu_m3	kw_part_read 16 B	2137	175	4920	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m3	kw_wdt_feed	194	149	328	1	1	1	first measurement
 emu_m3	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m3	kw_dma_start 64 B	965	386	1299	3	2	1	start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
+emu_m3	kw_dma_start 64 B	1108	397	1497	3	2	1	the memory of both sides is looked at once more before the start (kw/guard.h), outside the lock: about 140 cycles; before that: start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
 emu_m3	kw_trig_post, last	451	324	1005	0	1	0	first measurement
 emu_m3	kw_trig_post, last but one of 64	1984	1857	1005	0	1	0	first measurement
 emu_m3	kw_trig_post, last but one of 255	6660	6533	1005	0	1	0	first measurement
@@ -107,7 +107,7 @@ emu_m0_s	kw_flash_read 256 B, quad	4272	41	4406	2	2	4	the last check of the addr
 emu_m0_s	kw_part_read 16 B	2216	41	4806	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m0_s	kw_wdt_feed	46	22	60	1	1	1	first measurement
 emu_m0_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m0_s	kw_dma_start 64 B	901	378	1040	4	2	1	start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
+emu_m0_s	kw_dma_start 64 B	1066	378	1238	4	2	1	the memory of both sides is looked at once more before the start (kw/guard.h), outside the lock: about 140 cycles; before that: start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
 emu_m0_s	kw_trig_post, last	393	271	801	0	1	0	first measurement
 emu_m0_s	kw_trig_post, last but one of 64	2367	2245	801	0	1	0	first measurement
 emu_m0_s	kw_trig_post, last but one of 255	8406	8284	801	0	1	0	first measurement
@@ -147,7 +147,7 @@ emu_m0	kw_flash_read 256 B, quad	4759	232	4749	2	2	4	the last check of the addre
 emu_m0	kw_part_read 16 B	2703	232	5148	2	2	4	the last check of the address (kw/guard.h) and the permission of a security register: 200 to 280 cycles; before: first measurement
 emu_m0	kw_wdt_feed	246	197	328	1	1	1	first measurement
 emu_m0	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m0	kw_dma_start 64 B	1252	524	1307	4	2	1	start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
+emu_m0	kw_dma_start 64 B	1414	524	1505	4	2	1	the memory of both sides is looked at once more before the start (kw/guard.h), outside the lock: about 140 cycles; before that: start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
 emu_m0	kw_trig_post, last	580	446	1060	0	1	0	first measurement
 emu_m0	kw_trig_post, last but one of 64	2554	2420	1060	0	1	0	first measurement
 emu_m0	kw_trig_post, last but one of 255	8593	8459	1060	0	1	0	first measurement

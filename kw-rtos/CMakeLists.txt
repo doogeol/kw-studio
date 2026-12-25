@@ -26,11 +26,14 @@ else()
   if("mps2" IN_LIST KW_SOC_CHAIN)
     add_subdirectory(tests/target/qemu)
   endif()
-  file(GLOB kw_files CONFIGURE_DEPENDS ${KW_ROOT}/tests/port/CMakeLists.txt)
-  if(kw_files)
-    add_subdirectory(tests/port)     # the conformance images of a port, for every board
-  endif()
-  add_subdirectory(tests/doc)        # the examples of the documentation; the host tree has them by tests/
+  # The conformance images of a port, for every board, and the examples of the documentation, which the host tree has by
+  # tests/. A copy of the tree may lack them.
+  foreach(kw_dir port doc)
+    file(GLOB kw_files CONFIGURE_DEPENDS ${KW_ROOT}/tests/${kw_dir}/CMakeLists.txt)
+    if(kw_files)
+      add_subdirectory(tests/${kw_dir})
+    endif()
+  endforeach()
 endif()
 add_subdirectory(tests/build)        # compile-only sets of configurations that broke before
 

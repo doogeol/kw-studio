@@ -116,8 +116,8 @@ DWC_mshc는 `compatible = "snps,dwcmshc-sdhci"`이고 클록 이름이 `"bus"`(�
 `samples/emmc_fs`가 전체 예다. 파티션 `fs`를 마운트하고, 켜진 횟수를 파일에 세고, 1초마다 기록을 한 줄 더한다. 두 컨트롤러의 보드(`ref_m3`, `ref_m3_s`)에서 같은 소스가 그대로 빌드된다.
 
 ```sh
-cmake --preset ref_m3
-cmake --build --preset ref_m3 --target emmc_fs
+cmake --preset ref_m3-make
+cmake --build build/ref_m3-make --target emmc_fs
 ```
 
 ## 옵션
@@ -162,11 +162,12 @@ cmake --build --preset ref_m3 --target emmc_fs
 |---|---|---|
 | 연결 | 사용자 영역의 크기를 두 레지스터(EXT_CSD의 SEC_COUNT, CSD의 C_SIZE)로 견준다 | 장치는 쓴다. `info.size_doubt`가 1이고, 바이트 주소의 장치는 둘 가운데 작은 크기로 쓴다 |
 | 연결 | EXT_CSD를 두 번 읽어 크기와 부트 영역이 같은지 본다. 입구의 한도는 첫 번째, 출구의 한도는 두 번째 것으로 만든다 | 다시 연결해 보고, 끝내 다르면 `KW_EIO` |
-| 호출의 입구 | 블록과 수가 영역 안인지, 버퍼가 주소 공간의 끝을 넘지 않는지 | `KW_EINVAL` |
+| 호출의 입구 | 블록과 수가 영역 안인지, 버퍼가 주소 공간의 끝을 넘지 않는지, 읽을 버퍼가 실행 중인 펌웨어의 자리가 아닌지 | `KW_EINVAL` |
 | 명령 바로 앞 | 봉해 둔 한도 안인지, 지금 골라져 있는 영역이 부른 쪽의 영역인지, 한 번에 보낼 수 있는 수인지, 바이트 주소가 32비트에 들어가는지. 읽기, 쓰기, 지우기 모두 | `KW_EGUARD`, 아무것도 보내지 않는다 |
+| 내부 DMA를 시작하기 앞 | 호스트 드라이버가 만든 서술자가 매핑한 버퍼를 빈틈없이, 꼭 그 길이만큼 덮는지, 표에 들어가는지 | `KW_EGUARD`, 아무것도 보내지 않는다 (`KW_GUARD_SITE_MMC_HOST`) |
 | 장치 | 두 검사가 받아들인 주소를 장치가 거절했다: 알고 있던 크기가 틀렸다 | `KW_EINVAL`, 그리고 `KW_GUARD_SITE_EMMC_CARD`로 기록한다 |
 
-마지막 두 줄이 일어나면 리셋할 때까지 모든 저장 장치의 쓰기가 `KW_EGUARD`다(`KW_CFG_STORAGE_GUARD_LATCH`). 읽기와 `kw_emmc_sync()`는 계속된다.
+마지막 세 줄 가운데 하나가 일어나면 리셋할 때까지 모든 저장 장치의 쓰기가 `KW_EGUARD`다(`KW_CFG_STORAGE_GUARD_LATCH`). 읽기와 `kw_emmc_sync()`는 계속된다.
 
 크기가 서로 맞지 않는다고 장치를 거절하지는 않는다. 표준은 2 GiB가 넘는 장치만 섹터 주소를 쓰고 SEC_COUNT에 크기를 적는다고 하지만, 2 GiB보다 작으면서 그렇게 하는 장치도 있다. `size_doubt`는 새 장치를 보드에 올릴 때 한 번 확인할 값이다.
 

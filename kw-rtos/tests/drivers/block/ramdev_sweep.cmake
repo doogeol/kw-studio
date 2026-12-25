@@ -6,6 +6,8 @@ kw_add_host_test(drivers_ramdev_sweep ${sweep})
 kw_dma_control(drivers_ramdev_sweep_control ${KW_ROOT}/drivers/block/ramdev.c "block > BLOCKS || count > BLOCKS - block"
                "(block > BLOCKS && count == 0u)"
                ${sweep} DEFINES KW_SWEEP_MUTANT=2)
-foreach(area drivers_ramdev_sweep drivers_ramdev_sweep_control)
+include(${KW_ROOT}/tests/harness/guard_controls.inc)
+kw_guard_controls(drivers_ramdev_sweep LAYERS MEM_M1 TEST ${sweep})
+foreach(area drivers_ramdev_sweep drivers_ramdev_sweep_control drivers_ramdev_sweep_no_mem_m1_control)
   target_include_directories(t_${area}_c01 PRIVATE ${KW_ROOT}/drivers)
 endforeach()

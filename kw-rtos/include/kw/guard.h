@@ -8,7 +8,13 @@
  *   L4  issue    directly before the command, memcpy() or DMA start: what the device  KW_EGUARD
  *                will see, against the sealed limit and that of the command format
  *
- * L4 meets a bad request only when a layer above it is broken or memory is corrupt. That is no mistake of a caller: it is a
+ * The memory side of a transfer has three checks of its own:
+ *
+ *   M1  entry    the buffer of a read, kw_guard_dest()                                KW_EINVAL
+ *   M2  map      kw_dma_map(): RAM that the device reaches, not the running code      KW_EINVAL: bounce buffer or PIO
+ *   M3  issue    before the start of the bus master: the bytes that it was given      KW_EGUARD
+ *
+ * L4 or M3 meets a bad request only when a layer above it is broken or memory is corrupt. That is no mistake of a caller: it is a
  * trip. The first one is kept, all are counted, and from then on every write and erase of all storage is refused until the
  * next reset (KW_CFG_STORAGE_GUARD_LATCH); reads go on, so that the system can still report and be repaired.
  *
@@ -19,6 +25,7 @@
 #include <stdint.h>
 #include <kw/kw_config.h>
 #include <kw/kw_err.h>
+#include <kw/span.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,6 +54,18 @@ struct kw_guard_trip {              /* 16 bytes, one in the image */
 /* An issue check has failed: records the first trip, counts all, latches, calls kw_guard_hook(). Returns KW_EGUARD, for the
  * caller to return. With KW_CFG_STORAGE_GUARD=1 it does nothing but that. Any context in which a driver runs. */
 int kw_guard_trip(uint32_t site, uint32_t start, uint32_t count);
+
+/* 1 if a storage read may put len bytes at buf: they do not reach around the end of the address space, and none of them lies in
+ * the load image of the running firmware (KW_CFG_STORAGE_GUARD_BUF): it runs from RAM, and nobody reads a medium into it on
+ * purpose. The entry check of every storage read. Any context. */
+#if KW_CFG_STORAGE_GUARD_BUF
+int kw_guard_dest(const void *buf, uint32_t len);
+#if KW_CFG_SIM_BUS
+extern uintptr_t kw_guard_code[2];  /* host: a test says where the code lies, first and behind the last byte; 0, 0: nowhere */
+#endif
+#else
+static inline int kw_guard_dest(const void *buf, uint32_t len) { return kw_span_mem(buf, len); }
+#endif
 
 /* A copy of the record; all 0: no trip so far, or KW_CFG_STORAGE_GUARD=1. While a first trip is being recorded on another
  * core its site may still read as 0. Any context. */
@@ -86,6 +105,9 @@ enum kw_guard_layer {
     KW_GUARD_EMMC_L1, KW_GUARD_EMMC_READ2,                              /* subsys/emmc: SEC_COUNT against CSD, EXT_CSD read twice */
     KW_GUARD_EMMC_BUF, KW_GUARD_EMMC_L2, KW_GUARD_EMMC_L4,              /* buffer, entry, issue */
     KW_GUARD_EMMC_CARD,                                                 /* the device refuses an address that both have accepted */
+    KW_GUARD_MEM_M1,                                                    /* kw_guard_dest() at the entry of a storage read */
+    KW_GUARD_DMA_M2,                                                    /* kw_dma_map(), here that of arch/sim */
+    KW_GUARD_DMA_M3, KW_GUARD_SPI_DMA_M3, KW_GUARD_MMC_M3,              /* dma_core.c, spi_dma.c, the hosts of drivers/mmc */
     KW_GUARD_LAYERS
 };
 #define KW_GUARD_BIT(layer) (1ull << KW_GUARD_##layer)

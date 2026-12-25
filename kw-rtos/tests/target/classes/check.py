@@ -39,7 +39,7 @@ def main(root, images, modules):
             if path.startswith(('drivers/', 'subsys/emmc/', 'subsys/storage/')):
                 lines |= set(LINE.findall(read(root, path)))
     # Inline functions without a data cache: only the boards with a Cortex-M7 export them.
-    lines -= {('device_drv', n) for n in ('kw_dma_map', 'kw_dma_unmap', 'kw_dma_sync_for_cpu', 'kw_dma_sync_for_device')}
+    lines -= {('device_drv', n) for n in ('kw_dma_unmap', 'kw_dma_sync_for_cpu', 'kw_dma_sync_for_device')}
     bad += [f'group {g}: {n} is in no table' for g, n in sorted(lines - table)]
     if len(lines) < 100:
         bad.append(f'only {len(lines)} lines with KW_EXPORT in the sources of the images')

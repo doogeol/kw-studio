@@ -6,6 +6,7 @@
 #include <string.h>
 #include <kw/drivers/block.h>
 #include "block/ramdev.h"
+#include <kw/guard.h>
 #include <kw/dtcfg/ramdev.h>
 
 #define BLOCKS ((uint32_t)KW_CFG_RAMDISK_BYTES / RAMDEV_BLOCK)
@@ -22,6 +23,8 @@ static int ramdev_read(const struct kw_device *dev, uint32_t block, void *buf, u
     const struct ramdev_data *d = dev->data;
     int r = ramdev_check(dev, block, buf, count);
 
+    if (r == KW_OK && !KW_GUARD_CHECK(MEM_M1, kw_guard_dest(buf, count * RAMDEV_BLOCK)))
+        return KW_EINVAL;
     if (r == KW_OK)
         memcpy(buf, d->mem + block * RAMDEV_BLOCK, count * RAMDEV_BLOCK);
     return r;

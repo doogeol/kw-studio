@@ -708,6 +708,7 @@
   {
    "base": 268435456,
    "core": 0,
+   "dma": true,
    "flags": [],
    "keep_out": [],
    "path": "/memory@10000000",
@@ -717,6 +718,7 @@
   {
    "base": 536870912,
    "core": 0,
+   "dma": true,
    "flags": [],
    "keep_out": [],
    "path": "/memory@20000000",

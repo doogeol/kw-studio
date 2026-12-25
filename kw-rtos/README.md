@@ -66,6 +66,8 @@ arch/sim/               PC 시뮬레이션: 커널 포트(pthread), 드라이버
 subsys/boot/            시작: ROM이나 로더가 남긴 정보 블록 읽기, 다음 시작에 할 요청 (kw/boot.h). 현장 업데이트: 이미지를 슬롯에 쓰고, 시험 시작하고, 확정한다 (kw/update.h, `KW_CFG_UPDATE`), 쉘 명령 `boot`와 `update` (`KW_CFG_UPDATE_SHELL`)
 subsys/fw/              이벤트 프레임워크
 subsys/module/          동적 모듈 로더
+subsys/emmc/            eMMC 프로토콜, 재시도와 복구, 파티션 연결 (kw/emmc.h, doc/drivers/mmc.md)
+subsys/diag/            이미지의 이름표, 상태 보기, 파일 받기, 로그, 폴트 기록, 감독, 복구 (kw/diag.h)
 subsys/shell/           마이크로 쉘
 dts/                    디바이스트리: 코어 공통 파일(common/), 드라이버 바인딩(bindings/)
 drivers/core/           드라이버 코어: 장치 켜기, 인터럽트 배분, 절전, 모듈 드라이버, 기다리기, 레지스터 폴링, DMA 매핑

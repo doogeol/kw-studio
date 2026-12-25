@@ -13,6 +13,7 @@
 #include <kw/reg.h>
 #include "mmc/dw_mshc.h"
 #include <kw/emmc.h>
+#include <kw/guard.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "kw_test.h"
@@ -864,6 +865,58 @@ static void test_dma_errors(void)
     no_violations();
 }
 
+/* The memory side of a transfer (kw/guard.h). The limit of a request is overwritten: the descriptors do not reach as far as the
+ * request, and the controller never hears of it. A buffer that is no RAM of the bus master goes through the handler. A read into
+ * the running firmware is refused by the subsystem before any command. */
+static void test_dma_guard(void)
+{
+    static uint8_t wide[(DW_MSHC_DESCS + 1u) * 4096u] __attribute__((aligned(4096)));
+    static struct kw_sim_ram ram;
+    const uint16_t max = (uint16_t)(DW_MSHC_DESCS * 4096u / 512u);
+    struct kw_guard_trip t;
+    uint32_t events, words, n, i;
+
+    power_on();
+    start_attached();
+    CHECK(DATA->host.max_blocks == max);
+    dma_trip(5000, 16);
+    events = dw_card.nlog;
+    for (i = 0; i < 2u; i++) {
+        n = i == 0u ? max + 1u : max + 8u;
+        DATA->host.max_blocks = 0xFFFFu;
+        CHECK(walk_data(DEV, i == 0u ? 18 : 25, 0, i == 0u ? KW_MMC_DATA_READ : KW_MMC_DATA_WRITE, wide, n, 100) == KW_EGUARD);
+        CHECK(walk_req.err == KW_MMC_ERR_HOST && walk_req.resp[0] == 0u && dw_card.nlog == events && kw_sim_dma_live() == 1u);
+        kw_guard_get(&t);
+        CHECK(t.trips == i + 1u && t.site == KW_GUARD_SITE_MMC_HOST && t.start == max * 512u && t.count == (max + 1u) * 512u);
+        DATA->host.max_blocks = max;
+        dma_trip(5000, 16);                                 /* nothing is left of it */
+        events = dw_card.nlog;
+    }
+    fill(raw_out, 7000, 8);
+    CHECK(walk_rw(DEV, sector, 7000, raw_out, 8, KW_MMC_DATA_WRITE) == KW_OK);
+    ram = (struct kw_sim_ram){ (uintptr_t)wide, 2048u };    /* half of what follows */
+    kw_sim_dma_ram(&ram, 1u);
+    words = dw_hw.pio_words;
+    CHECK(kw_emmc_read(DEV, 0, 7000, wide, 8) == KW_OK && same(wide, 7000, 8) && dw_hw.pio_words == words + 8u * 128u);
+    CHECK(kw_emmc_read(DEV, 0, 7000, wide, 4) == KW_OK && same(wide, 7000, 4) && dw_hw.pio_words == words + 8u * 128u);
+    kw_sim_dma_code(wide, wide + 512);
+    CHECK(kw_emmc_read(DEV, 0, 7000, wide, 4) == KW_OK && dw_hw.pio_words == words + 12u * 128u);
+    kw_guard_code[0] = (uintptr_t)wide + 4096u;
+    kw_guard_code[1] = (uintptr_t)wide + 8192u;
+    memset(wide, 0x5A, sizeof wide);
+    events = dw_card.nlog;
+    for (i = 1024u; i < 8192u; i += 2048u)                  /* 4 KiB that end in the code, lie in it, begin in it */
+        CHECK(kw_emmc_read(DEV, 0, 7000, wide + i, 8) == KW_EINVAL);
+    CHECK(dw_card.nlog == events && wide[4096] == 0x5A && wide[8191] == 0x5A);
+    CHECK(kw_emmc_read(DEV, 0, 7000, wide, 8) == KW_OK && kw_emmc_read(DEV, 0, 7000, wide + 8192, 8) == KW_OK);
+    CHECK(wide[4096] == 0x5A && wide[8191] == 0x5A);
+    kw_guard_code[0] = (uintptr_t)DEV;                      /* the constants of the firmware: a call that moves nothing names one */
+    kw_guard_code[1] = (uintptr_t)(DEV + 1);
+    CHECK(kw_emmc_sync(DEV) == KW_OK);
+    kw_guard_code[0] = kw_guard_code[1] = 0u;
+    no_violations();
+}
+
 /* A controller whose DMA has 64-bit descriptors: the driver leaves it alone. */
 static void test_dma_64bit(void)
 {
@@ -902,6 +955,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_dma)
     KW_TEST(test_dma_errors)
     KW_TEST(test_dma_64bit)
+    KW_TEST(test_dma_guard)
 #endif
 #endif
 KW_TESTS_END

@@ -421,18 +421,20 @@ int tx(uintptr_t base)
                     wait = max(i for i, op in enumerate(rx) if re.match(r'b(eq|pl|ne|mi|cc)', op))
                     self.assertTrue([op for op in rx[wait:] if op.startswith('ldrh')], rx)
                     self.assertTrue([op for op in rx[wait:] if op.startswith('dmb')], rx)
-                    # two stores, or one in the loop of the two transfers, each with a barrier behind it
+                    # two stores, or one in the loop of the two transfers, each with a barrier behind it: that of kw_dma_map()
                     stores = [i for i, op in enumerate(tx) if op.startswith('strh')]
                     starts = [i for i, op in enumerate(tx) if re.match(r'str(\.w)? ', op)]
                     self.assertTrue(stores and len(stores) in (1, 2), tx)
                     self.assertEqual(len(stores), len(starts), tx)
                     for a, b in zip(stores, starts):
-                        self.assertTrue([op for op in tx[a:b] if op.startswith('dmb')], tx)
+                        self.assertTrue([op for op in tx[a:b] if re.match(r'dmb|bl .*<kw_dma_map>', op)], tx)
+                    ok = self.functions(self.accepted(kind, 'drivers/core/kw_dma_map.c', opt))['kw_dma_map']
+                    self.assertTrue([op for op in ok if op.startswith('dmb')], ok)
 
     def test_cache(self):
         cached = self.accepted('cortex-m7', 'drivers/core/kw_dma_map.c', *DCACHE)
-        self.assertLessEqual(sum(self.sizes(cached).values()), 86 * 1.05)
-        self.assertEqual(self.sizes(self.accepted('cortex-m7', 'drivers/core/kw_dma_map.c')), {})
+        self.assertLessEqual(sum(self.sizes(cached).values()), 190 * 1.05)
+        self.assertEqual(sorted(self.sizes(self.accepted('cortex-m7', 'drivers/core/kw_dma_map.c'))), ['kw_dma_map', 'kw_dma_ram_ok'])
         self.rejected('cortex-m7', 'drivers/core/kw_dma_map.c', 'data caches? coherent|keeps them coherent', *DCACHE, *cores(2))
         self.accepted('cortex-m7', '#include <kw/dma_map.h>\n'
                       'static KW_DMA_BUF(b, 33);\n_Static_assert(sizeof b == 64 && _Alignof(b) == 32, "");\n'
@@ -450,6 +452,8 @@ static void t_mb(void) { printf("mb "); }
 #undef kw_arch_mb
 #define kw_arch_mb t_mb
 #include "drivers/core/kw_dma_map.c"
+const struct kw_dma_ram kw_dt_ram[] = { { 0x1000u, 0x1000u }, { 0u, 0u } };
+const uint8_t __kw_image_start[1], __kw_image_end[1];           /* somewhere above 4 GiB, or the checks of kw_dma_map() see it */
 int main(void)
 {
     uint32_t bus = 0, bad = 7, dir;
@@ -467,16 +471,84 @@ int main(void)
            kw_dma_map((void *)0x1000, 0, KW_DMA_TO_DEVICE, &bad) != KW_EINVAL || bad != 7u;
 }
 '''
-        _, cpu, number = KINDS['host']
-        subprocess.run([os.environ.get('CC', 'cc'), *cpu, *WARN, f'-DKW_CPU_KIND={number}', *cores(1), '-DKW_CFG_SIM_BUS=0',
-                        '-DKW_CFG_DMA_CACHE_LINE=32', f'-I{ROOT}', f'-I{ROOT}/include', f'-I{ROOT}/arch/sim/include',
-                        f'-I{ROOT}/soc/sim',
-                        self.write('order.c', program), '-o', self.path('order')], check=True, timeout=60)
-        r = subprocess.run([self.path('order')], capture_output=True, text=True, timeout=10)
+        r = self.on_host(program, '-DKW_CFG_DMA_CACHE_LINE=32', '-DKW_CFG_STORAGE_GUARD_BUF=0')
         self.assertEqual((r.returncode, r.stdout.splitlines()), (0, [
             '1: clean 1000+64 mb - mb ',
             '2: inval 1000+64 mb - mb inval 1000+64 ',
             '3: clean 1000+64 inval 1000+64 mb - mb inval 1000+64 ']))
+
+    def on_host(self, program, *options):
+        _, cpu, number = KINDS['host']
+        subprocess.run([os.environ.get('CC', 'cc'), *cpu, *WARN, f'-DKW_CPU_KIND={number}', *cores(1), '-DKW_CFG_SIM_BUS=0', *options,
+                        f'-I{self.path("")}', f'-I{ROOT}', f'-I{ROOT}/include', f'-I{ROOT}/arch/sim/include', f'-I{ROOT}/soc/sim',
+                        self.write('program.c', program), '-o', self.path('program')], check=True, timeout=60)
+        return subprocess.run([self.path('program')], capture_output=True, text=True, timeout=60)
+
+    # Every address and length at which a check breaks, against a reference with 64-bit numbers. The last RAM ends the address space.
+    RULE = '''#include <stdio.h>
+#include <kw/linker.h>
+#define __kw_image_start ((const uint8_t *)0x10001000u)
+#define __kw_image_end   ((const uint8_t *)0x10003000u)
+#include "rule.c"
+#include "tests/harness/kw_sweep.h"
+const struct kw_dma_ram kw_dt_ram[] = {
+    { 0x10000000u, 0x20000u }, { 0x20000000u, 0x8000u }, { 0x20008000u, 0x8000u }, { 0xFFFFF000u, 0x1000u }, { 0u, 0u } };
+int main(void)
+{
+    static const uint32_t near[] = { 0u, 0x0FFFF000u, 0x10000000u, 0x10001000u, 0x10003000u, 0x10020000u,
+                                     0x20000000u, 0x20008000u, 0x20010000u, 0xFFFFF000u };
+    static struct kw_sweep_set at, len;
+    uint32_t i, j, k, dir, yes = 0, bad = 0, bus;
+
+    at.n = 0;
+    for (i = 0; i < sizeof near / sizeof near[0]; i++)
+        for (j = 0; j < 5u; j++)
+            kw_sweep_add(&at, near[i] + 4u * j - 8u);
+    kw_sweep_edges(&len, 0x8000u, 4u);
+    kw_sweep_add(&len, 0x20000u);
+    kw_sweep_add(&len, 8u);
+    for (i = 0; i < at.n && len.n < KW_SWEEP_MAX; i++)
+        kw_sweep_add(&len, 0u - at.v[i]);                   /* the sum is 2^32 */
+    for (i = 0; i < at.n; i++)
+        for (j = 0; j < len.n; j++)
+            for (dir = 1; dir <= 3u; dir++) {
+                const uint64_t a = at.v[i], n = len.v[j], e = a + n;
+                int want = 0;
+
+                for (k = 0; k < 4u; k++)
+                    want |= a >= kw_dt_ram[k].base && e <= (uint64_t)kw_dt_ram[k].base + kw_dt_ram[k].size;
+                if (n == 0u || (KW_CFG_STORAGE_GUARD_BUF && (dir & 2u) != 0u && a < 0x10003000u && e > 0x10001000u))
+                    want = 0;
+                yes += (uint32_t)want;
+                bad += kw_dma_ram_ok(at.v[i], len.v[j], (enum kw_dma_dir)dir) != want;
+                bus = 7u;
+                want = want && (a | n) % KW_DMA_ALIGN == 0u && a != 0u;
+                k = kw_dma_map((void *)(uintptr_t)at.v[i], len.v[j], (enum kw_dma_dir)dir, &bus) == KW_OK;
+                bad += k != (uint32_t)want || bus != (want ? at.v[i] : 7u);
+            }
+    printf("%u wrong\\n", (unsigned)bad);
+    return bad != 0u || yes < 100u;
+}
+'''
+
+    def test_ram_rule(self):
+        """What drivers/core/kw_dma_map.c says about an address; and each part of its rule is missed when it is gone."""
+        with open(os.path.join(ROOT, 'drivers/core/kw_dma_map.c'), encoding='utf-8') as f:
+            good = f.read()
+        for on in (1, 0):
+            self.write('rule.c', good)
+            r = self.on_host(self.RULE, f'-DKW_CFG_STORAGE_GUARD_BUF={on}')
+            self.assertEqual((r.returncode, r.stdout), (0, '0 wrong\n'))
+        for text, defect in (('kw_span_ok(bus - m->base, len, m->size)', '(bus - m->base < m->size)'),
+                             ('kw_span_ok(bus - m->base, len, m->size)', '(bus - m->base + len <= m->size)'),
+                             ('m->size == 0u || len == 0u', 'm->size == 0u'), ('m->size == 0u || len == 0u', 'len == 0u'),
+                             ('(dir & KW_DMA_FROM_DEVICE) != 0', 'dir == KW_DMA_FROM_DEVICE'), ('(dir & KW_DMA_FROM_DEVICE) != 0', '(dir & KW_DMA_BIDIRECTIONAL) != 0'),
+                             ('bus < (uint32_t)', 'bus <= (uint32_t)'), ('bus + (len - 1u) >=', 'bus + len >='), ('bus + (len - 1u) >=', 'bus >='),
+                             (' || !kw_dma_ram_ok((uint32_t)(uintptr_t)buf, len, dir)', '')):
+            with self.subTest(gone=text, instead=defect):
+                self.assertEqual(good.count(text), 1)
+                self.write('rule.c', good.replace(text, defect))
+                self.assertEqual(self.on_host(self.RULE).returncode, 1)
 
 
 class SpecialRegisters(Compile):

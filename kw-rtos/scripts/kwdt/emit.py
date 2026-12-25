@@ -220,7 +220,7 @@ def emit(gen, src_name, src_dir='.'):
     h += ['#endif /* KW_CFG_DRIVER_MODEL */', '', '#endif /* KW_DEVICETREE_GENERATED_H */']
 
     # ---- source ----
-    c = [banner, '#include "devicetree_generated.h"', '', '#if KW_CFG_DRIVER_MODEL']
+    c = [banner, '#include "devicetree_generated.h"', '', '#if KW_CFG_DRIVER_MODEL', '#include <kw/dma_map.h>']
     seen = []
     for d in devs:
         b = d.binding
@@ -304,6 +304,13 @@ def emit(gen, src_name, src_dir='.'):
                         'sizeof(%s_data)' % d.ident if d.binding['data-words'] else '0', d.binding['compatible'][0],
                         d.binding['class']))
         c += ['};', '']
+    c.append('/* The RAMs that every bus master reaches, for kw_dma_map(). The data RAM comes first: there most buffers are. A row of size 0')
+    c.append(' * is the end. */')
+    c.append('const struct kw_dma_ram kw_dt_ram[] = {')
+    for r in sorted(gen.chosen_info['ram'], key=lambda r: (r['use'] != 'data_ram', r['use'] == 'code_ram')):
+        if r['dma']:
+            c.append('    { 0x%08xu, 0x%08xu },   /* %s */' % (r['base'], r['size'], r['path']))
+    c += ['    { 0u, 0u }', '};', '']
     if gen.partitions:
         c.append('const struct kw_device *const kw_storage[KW_DT_NUM_STORAGE] = {')
         for d in storage:

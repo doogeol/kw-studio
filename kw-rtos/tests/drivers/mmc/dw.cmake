@@ -11,6 +11,8 @@ set(dma ${tree} ${dir}/dw_dma.overlay.dts ${on} KW_CFG_MMC_DMA=1)
 
 kw_add_host_test(drv_mmc_dw ${suite} ${tree} ${on})
 kw_add_host_test(drv_mmc_dw_dma ${suite} ${dma})
+include(${KW_ROOT}/tests/harness/guard_controls.inc)
+kw_guard_controls(drv_mmc_dw_dma LAYERS MMC_M3 MEM_M1 DMA_M2 TEST ${suite} ${dma})
 kw_add_host_test(drv_mmc_dw_dma32 ${suite} ${dma} KW_CFG_DMA_CACHE_LINE=32)
 kw_add_host_test(drv_mmc_dw_small ${suite} ${tree} ${dir}/derived/dw_small.overlay.dts ${on} KW_CFG_DRIVER_MODULES=1)
 

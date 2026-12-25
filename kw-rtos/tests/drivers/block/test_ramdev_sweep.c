@@ -4,6 +4,7 @@
 #include <kw/drivers/block.h>
 #include <kw/dtcfg/ramdev.h>
 #include "block/ramdev.h"
+#include <kw/guard.h>
 #include "kw_stub_kernel.h"
 #include "kw_sweep.h"
 
@@ -63,6 +64,14 @@ int main(void)
         bad += !request((int)(i & 1u), kw_sweep_rnd(&seed), kw_sweep_rnd(&seed));
     CHECK(bad == 0u);
     CHECK(kw_block_read(&disk, 0, NULL, 1) == KW_EINVAL && kw_block_write(&disk, 0, NULL, 1) == KW_EINVAL);
+    /* a read whose destination is the running firmware */
+    memset(back, 0x5A, sizeof back);
+    kw_guard_code[0] = (uintptr_t)back + RAMDEV_BLOCK;
+    kw_guard_code[1] = (uintptr_t)back + 2u * RAMDEV_BLOCK;
+    CHECK(kw_block_read(&disk, 0, back, 2) == KW_EINVAL && kw_block_read(&disk, 0, back + 2u * RAMDEV_BLOCK - 1u, 1) == KW_EINVAL);
+    CHECK(back[0] == 0x5A && back[RAMDEV_BLOCK] == 0x5A && back[2u * RAMDEV_BLOCK - 1u] == 0x5A);
+    CHECK(kw_block_read(&disk, 0, back, 1) == KW_OK && back[RAMDEV_BLOCK] == 0x5A);
+    kw_guard_code[0] = kw_guard_code[1] = 0u;
     kw_sweep_verdict();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;

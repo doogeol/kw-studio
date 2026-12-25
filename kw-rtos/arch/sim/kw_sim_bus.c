@@ -12,6 +12,7 @@
 #include <kw/kw_err.h>
 #include <kw/dma_map.h>
 #include <kw/drv_arch.h>
+#include <kw/guard.h>
 #include "kw_sim_bus.h"
 
 #define MAX_REGIONS 32
@@ -35,6 +36,10 @@ static char last[200];
 
 static struct map { uint8_t *buf, *shadow; uint32_t len; int dir; int live, cpu; } maps[MAX_MAPS];     /* cpu: a part is synced for it */
 static uint32_t next_map;
+static const struct kw_sim_ram *rams;           /* what a device reaches; nrams 0: everything */
+static uint32_t nrams;
+static uintptr_t code_start, code_end;          /* what no device writes */
+static int any_ram;                             /* kw_sim_dma_any() */
 
 static const struct kw_sim_region *ticking;     /* region whose tick() runs now: the only one that may master the bus */
 static int mastering;                           /* a bus master access is in progress */
@@ -93,6 +98,7 @@ void kw_sim_bus_reset(void)
     nregions = 0; now_us = 0; naccess = 0; kw_sim_violations = 0; next_map = 0; last[0] = 0;
     hook_at = 0; hook_fn = NULL; watch_fn = NULL; irq_poll = NULL;
     ticking = NULL; mastering = 0; running = -1;
+    rams = NULL; nrams = 0; code_start = code_end = 0; any_ram = 0;
     memset(level, 0, sizeof level);
     memset(latched, 0, sizeof latched);
     memset(storm_count, 0, sizeof storm_count);
@@ -381,6 +387,43 @@ uint32_t kw_sim_dma_live(void)
     return n;
 }
 
+void kw_sim_dma_ram(const struct kw_sim_ram *rows, uint32_t n)
+{
+    pthread_mutex_lock(&bus_mu);
+    rams = rows; nrams = n;
+    pthread_mutex_unlock(&bus_mu);
+}
+
+void kw_sim_dma_code(const void *start, const void *end)
+{
+    pthread_mutex_lock(&bus_mu);
+    code_start = (uintptr_t)start; code_end = (uintptr_t)end;
+    pthread_mutex_unlock(&bus_mu);
+}
+
+void kw_sim_dma_any(int on)
+{
+    pthread_mutex_lock(&bus_mu);
+    any_ram = on;
+    pthread_mutex_unlock(&bus_mu);
+}
+
+/* The rule of drivers/core/kw_dma_map.c for host memory. Mutex held. */
+static int ram_ok(const void *buf, uint32_t len, enum kw_dma_dir dir)
+{
+    uintptr_t at = (uintptr_t)buf;
+    uint32_t i;
+
+    if (!kw_span_mem(buf, len) || len == 0u)
+        return 0;
+    if (KW_CFG_STORAGE_GUARD_BUF && (dir & KW_DMA_FROM_DEVICE) && at < code_end && at + (len - 1u) >= code_start)
+        return 0;
+    for (i = 0; i < nrams; i++)
+        if (at >= rams[i].base && at - rams[i].base <= rams[i].size && len <= rams[i].size - (at - rams[i].base))
+            return 1;
+    return nrams == 0u;
+}
+
 int kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus)
 {
     uint8_t *p = (uint8_t *)(uintptr_t)buf;     /* written only if the device may write it */
@@ -393,6 +436,10 @@ int kw_dma_map(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t *bus
     if ((((uintptr_t)buf | len) & (KW_DMA_ALIGN - 1u)) != 0u || len == 0u)
         return KW_EINVAL;           /* an ordinary answer, not a violation: the driver uses its bounce buffer */
     pthread_mutex_lock(&bus_mu);
+    if (buf != NULL && !ram_ok(buf, len, dir) && ((KW_GUARD_MUT) >> KW_GUARD_DMA_M2 & 1u) == 0u) {      /* the same */
+        pthread_mutex_unlock(&bus_mu);
+        return KW_EINVAL;
+    }
     m = &maps[next_map % MAX_MAPS];
     if (buf == NULL || len > MAP_SPAN - 4096u || dir < KW_DMA_TO_DEVICE || dir > KW_DMA_BIDIRECTIONAL) {
         violation("kw_dma_map: bad argument", (uintptr_t)buf, len);
@@ -435,6 +482,19 @@ static struct map *find(uint32_t bus, uint32_t len, uint32_t *off)      /* mutex
         return NULL;
     *off = o;
     return m;
+}
+
+int kw_dma_ram_ok(uint32_t bus, uint32_t len, enum kw_dma_dir dir)
+{
+    struct map *m;
+    uint32_t off = 0;
+    int ok;
+
+    pthread_mutex_lock(&bus_mu);
+    m = find(bus, len, &off);
+    ok = any_ram || (m != NULL && (m->dir & (int)dir) == (int)dir && ram_ok(m->buf + off, len, dir));
+    pthread_mutex_unlock(&bus_mu);
+    return ok;
 }
 
 void kw_dma_unmap(const void *buf, uint32_t len, enum kw_dma_dir dir, uint32_t bus)

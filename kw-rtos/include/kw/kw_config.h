@@ -451,8 +451,8 @@
 #endif
 
 /* @kwopt KW_CFG_STORAGE_GUARD_BUF bool
- * A storage read or a DMA transfer into the code or the constants of the running program is refused. NO EFFECT YET: the check
- * comes with the guards of kw_dma_map(). */
+ * A storage read or a DMA transfer into the code or the constants of the running program is refused: KW_EINVAL from the
+ * read; kw_dma_map() does not map such a buffer. */
 #ifndef KW_CFG_STORAGE_GUARD_BUF
 #define KW_CFG_STORAGE_GUARD_BUF 1
 #endif

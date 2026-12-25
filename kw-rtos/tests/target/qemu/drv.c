@@ -1,8 +1,10 @@
 /* The driver core on the real kernel with real interrupt lines: probe at boot, an operation that is polled there
  * and one in a thread whose end comes as an interrupt while other threads run, time-out, two devices at once, suspend and resume, and a
- * line whose handler finds nothing to do. */
+ * line whose handler finds nothing to do. And what kw_dma_map() says about the memory of this image, whose code runs from RAM. */
 #include "../kernel/test_image.h"
 #include "devicetree_generated.h"
+#include <kw/dma_map.h>
+#include <kw/linker.h>
 #include "qtimer.h"
 
 #define ISER (*(volatile uint32_t *)0xE000E100u)
@@ -42,6 +44,40 @@ static void user(void *arg)
     }
 }
 
+/* 1: a device gets n bytes at the address, and it is this address. */
+static int mapped(uintptr_t at, uint32_t n, enum kw_dma_dir dir)
+{
+    uint32_t bus = 7u;
+    int r = kw_dma_map((void *)at, n, dir, &bus);
+
+    if (r == KW_OK)
+        kw_dma_unmap((void *)at, n, dir, bus);
+    MUST(r == KW_OK ? bus == at : r == KW_EINVAL && bus == 7u);
+    return r == KW_OK;
+}
+
+static void dma_memory(void)
+{
+    static KW_DMA_BUF(buf, 64);
+    const uint32_t a = KW_DMA_ALIGN;
+    const uintptr_t code = (uintptr_t)__kw_image_start, end = KW_DMA_SIZE((uintptr_t)__kw_image_end);
+    const uintptr_t data_end = KW_DT_DATA_RAM_BASE + KW_DT_DATA_RAM_SIZE, code_end = KW_DT_CODE_RAM_BASE + KW_DT_CODE_RAM_SIZE;
+
+    buf[0] = 0x5A;
+    MUST(mapped((uintptr_t)buf, sizeof buf, KW_DMA_FROM_DEVICE) && mapped((uintptr_t)buf, sizeof buf, KW_DMA_BIDIRECTIONAL));
+    MUST(!mapped((uintptr_t)buf + 1u, a, KW_DMA_TO_DEVICE) && !mapped((uintptr_t)buf, a + 1u, KW_DMA_TO_DEVICE));
+    /* The program may be read, never written; what is free behind it may. */
+    MUST(mapped(code + a, a, KW_DMA_TO_DEVICE) && mapped(end - a, a, KW_DMA_TO_DEVICE) && mapped(end, a, KW_DMA_FROM_DEVICE));
+    MUST(!mapped(code, a, KW_DMA_FROM_DEVICE) && !mapped(code + a, a, KW_DMA_FROM_DEVICE) && !mapped(code + a, a, KW_DMA_BIDIRECTIONAL));
+    MUST(!mapped(end - a, a, KW_DMA_FROM_DEVICE) && !mapped(end - a, 2u * a, KW_DMA_FROM_DEVICE));
+    /* The ends of the RAMs, and what is none. */
+    MUST(mapped(data_end - a, a, KW_DMA_TO_DEVICE) && !mapped(data_end - a, 2u * a, KW_DMA_TO_DEVICE) && !mapped(data_end, a, KW_DMA_TO_DEVICE));
+    MUST(mapped(code_end - a, a, KW_DMA_TO_DEVICE) && !mapped(code_end - a, 2u * a, KW_DMA_TO_DEVICE));
+    MUST(!mapped(KW_DT_TIMER0_REG_BASE, a, KW_DMA_TO_DEVICE) && !mapped((uintptr_t)buf, 0u - a, KW_DMA_TO_DEVICE));
+    MUST(!mapped(0u - (uintptr_t)a, a, KW_DMA_TO_DEVICE) && !mapped(0u - (uintptr_t)a, 2u * a, KW_DMA_FROM_DEVICE));
+    MUST(kw_dma_ram_ok((uint32_t)(uintptr_t)buf, 1u, KW_DMA_FROM_DEVICE) && !kw_dma_ram_ok((uint32_t)(uintptr_t)buf, 0u, KW_DMA_TO_DEVICE));
+}
+
 static uint32_t on(uint32_t line) { return (ISER >> line) & 1u; }
 
 static void main_thread(void *arg)
@@ -71,6 +107,7 @@ static void main_thread(void *arg)
     MUST(kw_test_run(&kw_dev_timer1, 100u * US, 5000) == KW_ETIMEOUT);
     MUST(kw_irq_spurious == 1u && kw_irq_spurious_line == 9u && !on(9) && on(8));
     MUST(kw_test_run(&kw_dev_timer0, 100u * US, 100000) == KW_OK);
+    dma_memory();
     finish(0);
 }
 

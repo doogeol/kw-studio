@@ -6,6 +6,7 @@
  * dwcmshc_clock_on() for the divider, dwcmshc_vendor_base() and dwcmshc_hw_reset() for the vendor area, dwcmshc_cmd_word() for
  * the encoding of a command. */
 #include <kw/drivers/clock.h>
+#include <kw/guard.h>
 #include <kw/dtcfg/dwcmshc.h>
 #include "mmc/dwcmshc.h"
 #include "mmc/dwcmshc_regs.h"
@@ -225,25 +226,34 @@ static enum kw_dma_dir sdh_dma_dir(const struct kw_mmc_req *req)
 }
 
 /* 1: the table describes the buffer of the request: from here to a reset that the controller confirms the buffer is the
- * controller's. 0: this buffer goes by PIO. */
-static uint32_t sdh_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
+ * controller's. 0: this buffer goes by PIO. KW_EGUARD: the table would not be that of the buffer; the controller does not get it. */
+static int sdh_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
 {
     struct dwcmshc_data *d = dev->data;
     uint32_t *line = (uint32_t *)(void *)d->adma;
-    uint32_t left = req->blocks, bus, n;
+    const uint32_t size = req->blocks * KW_MMC_BLOCK;
+    uint32_t left = req->blocks, at = 0u, i, bus, n;
 
-    if ((d->host.caps & KW_MMC_CAP_DMA) == 0u || kw_dma_map(req->buf, left * KW_MMC_BLOCK, sdh_dma_dir(req), &bus) != KW_OK)
-        return 0u;
+    if ((d->host.caps & KW_MMC_CAP_DMA) == 0u || kw_dma_map(req->buf, size, sdh_dma_dir(req), &bus) != KW_OK)
+        return 0;
     d->buf_bus = bus;
     kw_dma_sync_for_cpu(d->tbl_bus, sizeof d->adma, KW_DMA_TO_DEVICE);
-    for (; left != 0u; left -= n, bus += n * KW_MMC_BLOCK) {
+    for (i = 0u; left != 0u; i++, left -= n, bus += n * KW_MMC_BLOCK) {
         n = left < SDH_ADMA_BLOCKS ? left : SDH_ADMA_BLOCKS;
+        /* Each piece has a line of its own and begins where the last one ended; the last one ends with the buffer, below. */
+        if (!KW_GUARD_CHECK(MMC_M3, i < DWCMSHC_ADMA_LINES && bus - d->buf_bus == at))
+            break;
+        at += n * KW_MMC_BLOCK;
         *line++ = n * KW_MMC_BLOCK << 16 | SDH_ADMA_LINE | (n == left ? SDH_ADMA_END : 0u);
         *line++ = bus;
     }
     kw_dma_sync_for_device(d->tbl_bus, sizeof d->adma, KW_DMA_TO_DEVICE);
+    if (!KW_GUARD_CHECK(MMC_M3, at == size)) {
+        kw_dma_unmap(req->buf, size, sdh_dma_dir(req), d->buf_bus);
+        return kw_guard_trip(KW_GUARD_SITE_MMC_HOST, at, size);
+    }
     kw_reg_write32(dwcmshc_base(dev) + SDH_ADMA_ADDR, d->tbl_bus);
-    return 1u;
+    return 1;
 }
 
 /* The controller has finished, or has confirmed the reset of its lines: it does not touch the buffer any more. */
@@ -258,7 +268,7 @@ static void sdh_dma_end(const struct kw_device *dev, const struct kw_mmc_req *re
 #else
 static inline int sdh_dma_setup(const struct kw_device *dev) { (void)dev; return KW_OK; }
 static inline void sdh_dma_teardown(struct dwcmshc_data *d) { (void)d; }
-static inline uint32_t sdh_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req) { (void)dev; (void)req; return 0u; }
+static inline int sdh_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req) { (void)dev; (void)req; return 0; }
 static inline void sdh_dma_end(const struct kw_device *dev, const struct kw_mmc_req *req) { (void)dev; (void)req; }
 #endif
 
@@ -441,7 +451,12 @@ static int dwcmshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
     }
 
     /* Not under the lock: the cache of 128 KiB may take a while, and without a request the handler does not look at it. */
-    dma = data != 0u ? sdh_dma_start(dev, req) : 0u;
+    r = data != 0u ? sdh_dma_start(dev, req) : 0;
+    if (r < 0) {
+        req->err = KW_MMC_ERR_HOST;
+        return r;
+    }
+    dma = (uint32_t)r;
     key = kw_drv_spin_lock(&d->host.irq_lock);
     d->req = req;
     d->buf = req->buf;

@@ -69,7 +69,8 @@ def build(out, host_cc, cpu):
         'tests/models', 'arch/sim', 'tests/emu/crt'))]
     sources = [*(path(*f.split('/')) for f in (
         'tests/emu/drv/start_irq.S', 'tests/emu/drv/core_m0.c', 'tests/emu/crt/out.c', 'tests/drivers/core/regtest_drv.c',
-        'drivers/core/kw_device.c', 'drivers/core/kw_irq.c', 'drivers/core/kw_drv_wait.c')),
+        'drivers/core/kw_device.c', 'drivers/core/kw_irq.c', 'drivers/core/kw_drv_wait.c',
+        'drivers/core/kw_dma_map.c')),
                os.path.join(out, 'devicetree_generated.c')]
     objects = []
     for source in sources:
@@ -80,6 +81,7 @@ def build(out, host_cc, cpu):
                                               '-include', 'kw/kw_config.h', *('-I' + d for d in dirs)]
         dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, *c, '-c', source, '-o', objects[-1]])
     dt_run.must([ARM_CC, '-mcpu=' + cpu, *OPTIONS, '-Wl,-T,' + path('tests', 'emu', 'crt', 'link.ld'), '-Wl,--gc-sections',
+                 '-Wl,--defsym=__kw_image_start=0,--defsym=__kw_image_end=__data_load',         # kw/linker.h: what is firmware
                  *objects, '-lgcc', '-o', elf])
     return elf, library, facts
 

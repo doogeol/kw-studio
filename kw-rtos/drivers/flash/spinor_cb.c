@@ -128,7 +128,7 @@ static int nor_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t
 {
     nor_dev_t n = ctx;
     uint32_t addr;
-    int r = kw_span_mem(buf, size) ? nor_span(n, block, off, size, &addr) : KW_EINVAL;
+    int r = KW_GUARD_CHECK(MEM_M1, kw_guard_dest(buf, size)) ? nor_span(n, block, off, size, &addr) : KW_EINVAL;
 
     if (r != KW_OK || size == 0u)
         return r;

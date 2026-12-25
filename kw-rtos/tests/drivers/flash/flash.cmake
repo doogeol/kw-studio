@@ -52,6 +52,7 @@ function(kw_add_flash_dev_test area)
   target_include_directories(t_${area}_c01 PRIVATE ${spi} ${KW_ROOT}/drivers/flash)
 endfunction()
 kw_add_flash_dev_test(drivers_flash)
+kw_add_flash_dev_test(drivers_flash_no_mem_m1_control DEFINES "KW_GUARD_MUT=KW_GUARD_BIT(MEM_M1)" EXPECT FAIL)
 kw_add_flash_dev_test(drivers_flash_part OVERLAY flash_py.overlay.dts)          # derived descriptions, one source
 # A chip revision whose controller has one data line, 4 bytes in each FIFO and no CTRL.RXDIS: no line of the devicetree differs,
 # the node of the flash still says four, and the driver finds out what is there.

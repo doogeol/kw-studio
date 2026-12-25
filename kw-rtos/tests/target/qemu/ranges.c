@@ -6,6 +6,7 @@
 #include "../kernel/test_image.h"
 #include <kw/blockdev.h>
 #include <kw/guard.h>
+#include <kw/linker.h>
 #include <kw/spinor.h>
 #include "spi_nor_model.h"
 
@@ -40,6 +41,17 @@ static void check_spans(void)
     /* Here a pointer has as many bits as a length. */
     MUST(kw_span_mem((const void *)0xFFFFFFF0u, 15) && !kw_span_mem((const void *)0xFFFFFFF0u, 16));
     MUST(!kw_span_mem((const void *)0x20000000u, 0xFFFFFFFFu) && !kw_span_mem(NULL, 0));
+}
+
+/* The program runs from RAM: no read may put anything there. */
+static void check_dest(void)
+{
+    static uint8_t buf[16];
+    const uintptr_t start = (uintptr_t)__kw_image_start, end = (uintptr_t)__kw_image_end;
+
+    MUST(kw_guard_dest(buf, sizeof buf) && !kw_guard_dest(NULL, 1) && !kw_guard_dest(buf, 0xFFFFFFFFu));
+    MUST(!kw_guard_dest((void *)(start + 4u), 4) && !kw_guard_dest((void *)((uintptr_t)check_dest & ~(uintptr_t)3), 1));
+    MUST(!kw_guard_dest((void *)(end - 1u), 1) && !kw_guard_dest((void *)(end - 1u), 4096) && kw_guard_dest((void *)end, 4096));
 }
 
 /* All requests to a device of n blocks of bs bytes: right ones do what they say, the others nothing. */
@@ -144,6 +156,7 @@ int main(void)
     for (i = 0; i < sizeof data; i++)
         data[i] = (uint8_t)(i * 31u + 5u);
     check_spans();
+    check_dest();
     check_ramdisk();
     check_spinor();
     done = 1;

@@ -21,6 +21,8 @@ static struct {
 } ch[NCHAN];
 static char order[64];                                      /* q request, l release, s start, p stop, each with the channel */
 static uint32_t norder, burst_max;
+static struct kw_spi_dma_job *wild;                         /* the next start writes wild_n over the length of this job */
+static uint32_t wild_n;
 
 static void did(char what, uint32_t chan)
 {
@@ -71,6 +73,9 @@ static int fake_start(const struct kw_device *dev, uint32_t chan, const struct k
     CHECK(dev == &kw_dev_dma0 && ch[chan].done != NULL);
     did('s', chan);
     ch[chan].x = *x;
+    if (wild != NULL)
+        wild->n = wild_n;
+    wild = NULL;
     return ch[chan].start;
 }
 static int fake_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
@@ -345,6 +350,27 @@ static void test_late_end(void)
     CLEAN(0u);
 }
 
+/* Something writes over the length of the job while its receive side runs already: the transmit side would be mapped with the new
+ * length and run with the old one. Its last check refuses, and the receive side is taken back as it was mapped. */
+static void test_guard(void)
+{
+    struct kw_spi_dma_job j;
+    struct kw_guard_trip t;
+    uint32_t i;
+
+    for (i = 0; i < 2u; i++) {
+        world(8u);
+        wild = &j;
+        wild_n = i == 0u ? 1024u : 64u;
+        ch[RX].left = 256u;
+        j = job(a, b, 256u, BOTH);
+        CHECK(kw_spi_dma_begin(&s, &j) == 0u && strncmp(order, "s2p2", 4) == 0 && s.min == UINT32_MAX && j.len == 256u);
+        kw_guard_get(&t);
+        CHECK(kw_guard_seen[KW_GUARD_SPI_DMA_M3] == i + 1u && t.trips == i + 1u && t.site == KW_GUARD_SITE_DMA && t.count == 256u);
+        CLEAN(0u);
+    }
+}
+
 int main(void)
 {
     test_init();
@@ -353,6 +379,7 @@ int main(void)
     test_outcomes();
     test_refused();
     test_late_end();
+    test_guard();
     printf("%d cores, %d checks, %d failures\n", KW_CFG_NUM_CORES, checks, failures);
     return failures != 0;
 }

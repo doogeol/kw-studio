@@ -1,6 +1,7 @@
 /* One data phase of an SPI controller by DMA (kw/drivers/spi_dma.h). In the image only if a driver calls it. */
 #include "devicetree_generated.h"
 #include <kw/drivers/spi_dma.h>
+#include <kw/guard.h>
 
 #if KW_DT_CLASS_DMA > 0
 /* Callback of both channels. The lock of the DMA controller is held: it guards `pending` and the wake-up. */
@@ -121,8 +122,11 @@ uint32_t kw_spi_dma_begin(struct kw_spi_dma *s, struct kw_spi_dma_job *j)
             x.dir = KW_DMA_MEM_TO_DEV;
         }
         x.flags = p != s->scratch ? 0u : i == 0u ? KW_DMA_F_DST_FIXED : KW_DMA_F_SRC_FIXED;
-        if (kw_dma_start(s->dma, s->chan[i], &x) != KW_OK) {
+        /* A piece that runs along its buffer is as long as what was mapped, whatever has happened to j since. */
+        if ((KW_GUARD_CHECK(SPI_DMA_M3, x.flags != 0u || x.len == len) ? kw_dma_start(s->dma, s->chan[i], &x) :
+             kw_guard_trip(KW_GUARD_SITE_DMA, j->bus[i], x.len)) != KW_OK) {
             kw_dma_unmap(p, len, spi_dma_dir(i), j->bus[i]);
+            j->n = x.len;                               /* what the receive side was mapped with */
             failed = 1;
             break;
         }

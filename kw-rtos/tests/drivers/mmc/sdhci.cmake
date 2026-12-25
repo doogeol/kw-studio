@@ -36,6 +36,9 @@ kw_add_host_test(drv_mmc_sdhci_attached ${below} DEFINES MMC_TEST_ATTACHED=1 ${p
 set(line VARIANTS c01 SOURCES test_dwcmshc_line.c ${world} ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc ${tree})
 sdhci_test(drv_mmc_sdhci_line ${line} ${pio})
 sdhci_test(drv_mmc_sdhci_dma ${line} ${dma})
+include(${KW_ROOT}/tests/harness/guard_controls.inc)
+kw_guard_controls(drv_mmc_sdhci_dma LAYERS MMC_M3 TEST ${line} ${dma})
+sdhci_alone(drv_mmc_sdhci_dma_no_mmc_m3_control ${line})
 sdhci_test(drv_mmc_sdhci_dma32 ${line} ${dma} KW_CFG_DMA_CACHE_LINE=32)
 # The option on a board without the property: no DMA.
 sdhci_test(drv_mmc_sdhci_nodma ${line} ${pio} KW_CFG_MMC_DMA=1)

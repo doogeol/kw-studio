@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <kw/guard.h>
 #include "kw_stub_kernel.h"
 #include "kw_test.h"
 #include "sdhci_fixture.h"
@@ -340,6 +341,32 @@ static void test_dma(void)
     CHECK(locked_blocks(KW_MMC_DATA_READ, 0, in_mem, 8) == KW_OK && hw.dma_blocks == 0u && sdhci_violations() == 0u);
 }
 
+/* The limit of a request is overwritten: the table does not reach as far as the request, and the controller never hears of it. */
+static void test_dma_guard(void)
+{
+    static uint8_t longer[(DWCMSHC_ADMA_LINES * 127u + 8u) * 512u] __attribute__((aligned(64)));
+    const uint32_t table = DWCMSHC_ADMA_LINES * 127u;
+    struct kw_guard_trip t;
+    uint32_t sent, n;
+
+    ready();
+    if (!DMA)
+        return;
+    sent = card.nlog;
+    n = hw.nlog;
+    d->host.max_blocks = 0xFFFFu;
+    CHECK(kw_mmc_host_lock(HOST) == KW_OK);
+    CHECK(sdhci_data(HOST, 18, 0, R1 | KW_MMC_DATA_READ, longer, table + 1u) == KW_EGUARD && last.err == KW_MMC_ERR_HOST);
+    kw_mmc_host_unlock(HOST);
+    CHECK(card.nlog == sent && hw.nlog == n);
+    kw_guard_get(&t);
+    CHECK(t.trips == 1u && t.site == KW_GUARD_SITE_MMC_HOST && t.start == table * 512u && t.count == (table + 1u) * 512u);
+    d->host.max_blocks = 256u;
+    CLEAN();
+    CHECK(locked_blocks(KW_MMC_DATA_READ, 0, in_mem, 256) == KW_OK);
+    CLEAN();
+}
+
 /* ---- S14 ---- */
 static void test_power(void)
 {
@@ -386,6 +413,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_no_interrupt)
     KW_TEST(test_errors)
     KW_TEST(test_dma)
+    KW_TEST(test_dma_guard)
     KW_TEST(test_power)
 KW_TESTS_END
 

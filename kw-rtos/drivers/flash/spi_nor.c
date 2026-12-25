@@ -1256,6 +1256,8 @@ static int nor_user_cmd(nor_dev_t dev, const struct kw_flash_cmd *user)
         return KW_EGUARD;
     if (c.addr_len > 4u || (c.len != 0u && check == 0u && !kw_span_mem(c.data, c.len)))
         return KW_EINVAL;
+    if (c.len != 0u && check == 0u && (c.flags & KW_SPI_MEM_OUT) == 0u && !KW_GUARD_CHECK(MEM_M1, kw_guard_dest(c.data, c.len)))
+        return KW_EINVAL;
     /* A chip ignores the address bits that it does not need: behind its end lies its start. */
     if (!KW_GUARD_CHECK(NOR_L2, c.addr_len == 0u || (c.addr < size && kw_span_ok(c.addr, c.len, size))))
         return KW_EINVAL;
@@ -1296,7 +1298,8 @@ static int nor_ask(nor_dev_t dev, uint32_t kind, uint32_t a, const void *p, uint
             return KW_EINVAL;
     }
     if (kind == OP_READ || kind == OP_WRITE || kind == OP_UID || kind == OP_SEC_READ || kind == OP_SEC_WRITE)
-        return kw_span_mem(p, b) ? KW_OK : KW_EINVAL;
+        return kw_span_mem(p, b) &&
+               (kind == OP_WRITE || kind == OP_SEC_WRITE || KW_GUARD_CHECK(MEM_M1, kw_guard_dest(p, b))) ? KW_OK : KW_EINVAL;
     return p == NULL && (kind == OP_PROTECTION || kind == OP_SREG || kind == OP_CMD) ? KW_EINVAL : KW_OK;
 }
 

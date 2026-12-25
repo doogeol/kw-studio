@@ -175,20 +175,21 @@ EOF
 cat > ../my-hw/drivers/serial/acme_uart.h <<'EOF'
 #ifndef ACME_UART_H
 #define ACME_UART_H
-#include <stdint.h>
+#include <kw/drivers/serial.h>
 struct acme_uart_data {
-    uint32_t lost;
+    struct kw_serial_port port;         /* the part of the class, always first */
 };
 #endif
 EOF
 cat > ../my-hw/drivers/serial/acme_uart.c <<'EOF'
+#include "serial/acme_uart.h"
 #include <kw/dtcfg/acme_uart.h>
 
+/* No such hardware exists: probe says "absent", so the class never calls the operations below. */
 static int acme_uart_probe(const struct kw_device *dev)
 {
-    const struct acme_uart_cfg *cfg = dev->cfg;
-
-    return cfg->baud != 0u ? KW_ENODEV : KW_OK;     /* no such hardware */
+    (void)dev;
+    return KW_ENODEV;
 }
 
 static int acme_uart_isr(const struct kw_device *dev)
@@ -197,11 +198,28 @@ static int acme_uart_isr(const struct kw_device *dev)
     return 0;
 }
 
-/* TEMPORARY: the header of class "serial" is not written yet; it brings this structure. */
-struct kw_serial_ops {
-    int (*absent)(const struct kw_device *dev);
+static uint32_t acme_uart_fifo_fill(const struct kw_device *dev, const uint8_t *buf, uint32_t len)
+{
+    (void)dev; (void)buf; (void)len;
+    return 0;
+}
+
+static uint32_t acme_uart_fifo_read(const struct kw_device *dev, uint8_t *buf, uint32_t len, uint32_t *status)
+{
+    (void)dev; (void)buf; (void)len;
+    *status = 0;
+    return 0;
+}
+
+static int acme_uart_configure(const struct kw_device *dev, const struct kw_uart_config *cfg)
+{
+    (void)dev; (void)cfg;
+    return KW_ENOTSUP;
+}
+
+const struct kw_serial_ops acme_uart_api = {
+    .fifo_fill = acme_uart_fifo_fill, .fifo_read = acme_uart_fifo_read, .configure = acme_uart_configure,
 };
-const struct kw_serial_ops acme_uart_api = { .absent = acme_uart_probe };
 
 const struct kw_driver kw_drv_acme_uart = {
     .isr = acme_uart_isr, .probe = acme_uart_probe, .api = &acme_uart_api,
@@ -507,7 +525,7 @@ sram2: memory@20020000 {
 | `kw,heap = "off"` | 시스템 힙에 넣지 않는다 |
 | `kw,heap = "on"` | 아래의 제한이 있어도 넣는다 |
 | `kw,heap-keep-out = <시작 크기 ...>` | 이 부분들만 뺀다. 시작은 노드의 처음부터 센 바이트. 이미지가 그 부분까지 커지면 빌드가 멈춘다 |
-| `kw,no-dma` | DMA가 닿지 않는다 |
+| `kw,no-dma` | DMA가 닿지 않는다. `kw_dma_map()`도 이 메모리의 버퍼를 받지 않는다 |
 | `kw,one-core = <n>` | 코어 n만 닿는다 |
 | `kw,lost-in-sleep` | 절전 때 내용이 사라진다 |
 
@@ -706,7 +724,7 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 |------|------|
 | `devicetree_facts.h` | 접미사 없는 숫자. C, 어셈블리, 링커 스크립트가 읽는다. 아래 표 |
 | `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 쓰인 DMA 채널의 가장 큰 번호 + 1인 `KW_DT_DMA_SLOTS`, 파티션과 저장 장치의 수 `KW_DT_NUM_PARTITIONS`와 `KW_DT_NUM_STORAGE`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
-| `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 파티션의 표 |
+| `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 버스 마스터가 닿는 RAM(`kw_dt_ram[]`), 파티션의 표 |
 | `devicetree_generated.cmake` | 드라이버와 클래스의 소스 목록, 메모리 크기 |
 | `devicetree_generated.json` | 같은 내용. 도구와 테스트가 읽는다. `origin`에는 켜진 노드의 속성마다 그 값을 적은 파일과 줄이 있다 (`kw show board`) |
 | `kw/dtcfg/<드라이버>.h` | `children` 멤버가 있는 드라이버만: 공통 헤더의 내용과 `<드라이버>_<멤버>_MAX` |

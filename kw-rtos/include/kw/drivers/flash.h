@@ -150,7 +150,7 @@ struct kw_flash_ops {
 
 /* ---- the array ------------------------------------------------------------------------------------ */
 /* Reads `len` bytes at the physical address `off` into buf (any alignment) in one chip-select cycle. KW_OK; KW_EINVAL: beyond
- * the end of the chip, len 0, buf NULL. */
+ * the end of the chip, len 0, buf NULL or inside the running firmware (kw_guard_dest(), here and below for every read). */
 KW_THIN int kw_flash_read(const struct kw_device *dev, uint32_t off, void *buf, uint32_t len);
 /* Size and rules for the partition layer: unit 1, count = bytes, erase_units 4096, KW_STORAGE_F_AND_WRITE and, on a
  * read-only device, KW_STORAGE_F_READ_ONLY. KW_OK. */

@@ -3,6 +3,12 @@
  * attaches the C model at this address. The program polls: it does not enable the line.
  */
 / {
+	/* The buffers of main.c, whose addresses are those of the programs in tests/tools/test_kwpl330.py. */
+	buffers: memory@80000000 {
+		device_type = "memory";
+		reg = <0x80000000 0x20000>;
+	};
+
 	soc {
 		dma0: dma@40020000 {
 			compatible = "arm,pl330";

@@ -123,7 +123,7 @@ function(kw_add_objects set)
   # 3. sources
   # Storage code stops a request through lib/guard. The component comes by itself, so that no list of an image can forget it.
   if(NOT "guard" IN_LIST A_COMPONENTS AND ("fs" IN_LIST A_COMPONENTS OR "storage" IN_LIST A_COMPONENTS OR
-     (CFG_DRIVER_MODEL AND "${KW_DT_CLASS_SOURCES}" MATCHES "(^|;)(flash|block|mmc)/")))
+     (CFG_DRIVER_MODEL AND "${KW_DT_CLASS_SOURCES}" MATCHES "(^|;)(flash|block|mmc|dma)/")))
     list(APPEND A_COMPONENTS guard)
   endif()
   set(normal)

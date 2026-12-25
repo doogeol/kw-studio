@@ -39,7 +39,8 @@ typedef struct kw_ramdisk {
  * KW_OK; KW_EINVAL, and `rd` is not touched: mem is NULL, a size is 0, block_size * block_count does not fit in mem_bytes or
  * in 32 bits. Any context.
  *
- * The functions of rd->dev return 0; KW_EINVAL: a block or a piece outside the disk, buf NULL; KW_EGUARD: see kw/guard.h. */
+ * The functions of rd->dev return 0; KW_EINVAL: a block or a piece outside the disk, buf NULL, a read into the
+ * running firmware; KW_EGUARD: see kw/guard.h. */
 int kw_ramdisk_init(kw_ramdisk_t *rd, void *mem, uint32_t mem_bytes, uint32_t block_size, uint32_t block_count);
 
 #ifdef __cplusplus

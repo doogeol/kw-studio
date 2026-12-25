@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <kw/drivers/flash.h>
+#include <kw/guard.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "nor_world.h"
@@ -644,6 +645,14 @@ static void test_cmd(uint32_t i)
     CHECK(kw_flash_cmd(&nor, &c) == KW_EPERM && kw_flash_cmd(&nor, NULL) == KW_EINVAL && nor_hw.cycles == n);
     nor_conf.user_ops = 0x209F0500u;
     CHECK(kw_flash_cmd(&nor, &c) == KW_OK && memcmp(b, P->id, 3) == 0);
+    kw_guard_code[0] = (uintptr_t)b + 2u;                   /* the answer would reach into the running firmware */
+    kw_guard_code[1] = (uintptr_t)b + 9u;
+    n = nor_hw.count[0x9F];
+    CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL && nor_hw.count[0x9F] == n);
+    c.len = 2u;
+    CHECK(kw_flash_cmd(&nor, &c) == KW_OK);
+    c.len = 3u;
+    kw_guard_code[0] = kw_guard_code[1] = 0u;
     c.data = NULL;
     CHECK(kw_flash_cmd(&nor, &c) == KW_EINVAL);
     c.opcode = 0u;

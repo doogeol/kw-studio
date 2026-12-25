@@ -32,8 +32,8 @@ OPTIONS = '-mthumb -Os -ffreestanding -ffunction-sections -fdata-sections -nostd
 CONSOLE, TIME, PERIPHERAL, MEMORY = 0x40000000, 0x40002000, 0x40001000, 0x80000000     # as in main.c
 MAX_STEPS = 3_000_000
 # CPU: (its kind, arguments of the simulator, most cycles of kw_dma_start(), GCC 13.3: what was measured, + 2 %).
-CPUS = {'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {'copy': 652, 'receive': 1061}),
-        'cortex-m0': ('KW_CPU_KIND_CM0', {}, {'copy': 852, 'receive': 1341})}
+CPUS = {'cortex-m3': ('KW_CPU_KIND_CM3', {'cpu': 'cortex-m3', 'irqs': 32, 'prio_bits': 3}, {'copy': 864, 'receive': 1162}),
+        'cortex-m0': ('KW_CPU_KIND_CM0', {}, {'copy': 1077, 'receive': 1445})}
 SUMMARY = {'copy': '38 bytes, channel 0, secure, memory to memory: 0x80001000 -> 0x80002000, 1024 x 16 units of 4 bytes = 65536 bytes',
            'receive': '64 bytes, channel 1, non-secure, burst requests of interface 3: 0x40001000 -> 0x80003000, '
                       '1025 x 4 units of 1 bytes + 2 units = 4102 bytes'}
@@ -58,7 +58,8 @@ def build(cpu, out, host_cc):
         'include', 'arch/arm/include', 'lib/libc/include', 'soc/emu_m0', 'boards/emu_m0', 'drivers', 'tests/emu/crt'))]
     sources = [os.path.join(program, 'main.c'), os.path.join(out, 'devicetree_generated.c'), *(path(*f.split('/')) for f in (
         'tests/emu/crt/start.S', 'tests/emu/crt/out.c', 'drivers/core/kw_device.c', 'drivers/core/kw_irq.c',
-        'drivers/core/kw_drv_wait.c', 'drivers/dma/dma_core.c', 'drivers/dma/pl330.c'))]
+        'drivers/core/kw_drv_wait.c', 'drivers/core/kw_dma_map.c', 'lib/guard/kw_guard.c', 'drivers/dma/dma_core.c',
+        'drivers/dma/pl330.c'))]
     objects = []
     for source in sources:
         objects.append(os.path.join(out, os.path.basename(source) + '.o'))

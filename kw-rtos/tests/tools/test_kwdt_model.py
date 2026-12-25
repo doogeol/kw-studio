@@ -699,7 +699,7 @@ class Boards(unittest.TestCase):
         self.assertEqual(list(found), ['/memory@10000000', '/memory@20000000', '/memory@30000000'])
         self.assertEqual([r['use'] for r in found.values()], ['code_ram', 'data_ram', ''])
         self.assertEqual(found['/memory@30000000'], {'path': '/memory@30000000', 'base': 0x30000000, 'size': 0x1000, 'use': '',
-                                                     'flags': [], 'core': 0, 'keep_out': [[0x10, 0x20], [0x800, 0x100]]})
+                                                     'flags': [], 'core': 0, 'keep_out': [[0x10, 0x20], [0x800, 0x100]], 'dma': True})
         cpus = (' cpus { #address-cells = <1>; #size-cells = <0>; cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };'
                 ' cpu@1 { compatible = "arm,cortex-m3"; reg = <1>; }; };')
         for text, flags, core in (('kw,heap = "off";', ['OFF'], 0), ('kw,no-dma;', ['NO_DMA'], 0), ('kw,one-core = <1>;', ['ONE_CORE'], 1),
@@ -707,6 +707,19 @@ class Boards(unittest.TestCase):
                                   ('kw,lost-in-sleep; kw,heap = "on";', [], 0), ('kw,no-dma; kw,heap = "off";', ['OFF', 'NO_DMA'], 0)):
             r = ram(RAM % text + cpus)['/memory@30000000']
             self.assertEqual((r['flags'], r['core']), (flags, core), text)
+
+    def test_memories_for_dma(self):
+        """kw_dt_ram[], which kw_dma_map() asks: every enabled RAM that a bus master reaches, data RAM first, and a row of size 0."""
+        def rows(text):
+            c = generate((text, '', ''))[1]['devicetree_generated.c']
+            return re.findall(r'\{ (\w+), (\w+) \}', c[c.index('const struct kw_dma_ram kw_dt_ram[] = {'):].split('};')[0])
+        data, code = [('0x20000000u', '0x00008000u')], [('0x10000000u', '0x00020000u')]
+        off = ' off: memory@50000000 { device_type = "memory"; reg = <0x50000000 0x100>; status = "disabled"; };'
+        self.assertEqual(rows(DATA + off), data + code + [('0u', '0u')])
+        more = ('0x30000000u', '0x00001000u')
+        for text, found in (('', True), ('kw,heap = "off";', True), ('kw,one-core = <0>;', True), ('kw,no-dma;', False),
+                            ('kw,no-dma; kw,heap = "on";', False), ('kw,no-dma; kw,heap = "off";', False)):
+            self.assertEqual(rows(DATA + RAM % text), data + [more] * found + code + [('0u', '0u')], text)
 
     def test_boot_slots(self):
         """KW_DT_SLOT<n>_*: the partitions 1 to 4, whatever they are called, in units of their one device."""

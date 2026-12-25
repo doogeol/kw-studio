@@ -11,9 +11,9 @@ set(on ${off} KW_CFG_WDT_SERVICE=1 KW_CFG_SERIAL_RX_RING=64 KW_CFG_SERIAL_TX_RIN
     KW_CFG_EMMC_RELIABLE=1 KW_CFG_EMMC_POWER_OFF_NOTIFY=1)
 set(dts DT_OVERLAYS classes.overlay.dts)
 
-# With the target role of I2C, which has names for drivers and for programs.
+# With the target role of I2C, which has names for drivers and for programs, and the DMA of the eMMC hosts, which has one for drivers.
 kw_add_image(classes         COMPONENTS ${components} module SOURCES main.c ${dts}
-             CONFIG ${off} ${target} KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1 EXPORTS ALL)
+             CONFIG ${off} ${target} KW_CFG_MMC_DMA=1 KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1 EXPORTS ALL)
 # Programs only, no loadable drivers; what a derived board may change in the classes is changed.
 kw_add_image(classes_options COMPONENTS ${components} module SOURCES main.c ${dts}
              CONFIG ${on} KW_CFG_MODULES=1 EXPORTS ALL)

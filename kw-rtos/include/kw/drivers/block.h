@@ -24,7 +24,7 @@ struct kw_block_ops {
 };
 
 /* Reads `count` blocks from block number `block` on into buf (any alignment). KW_OK, also for count 0; KW_EINVAL: beyond the
- * end of the device, or buf NULL; else an error of the driver. */
+ * end of the device, buf NULL, or buf inside the running firmware (kw_guard_dest()); else an error of the driver. */
 KW_THIN int kw_block_read(const struct kw_device *dev, uint32_t block, void *buf, uint32_t count);
 /* Replaces `count` blocks from block number `block` on by the bytes at buf (any alignment). Results as kw_block_read();
  * KW_EPERM: a read-only device. The data are safe after kw_block_sync(). */

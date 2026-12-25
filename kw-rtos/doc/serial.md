@@ -88,5 +88,5 @@ int main(void)
 `tests/models/xuart_model.c`가 하드웨어를, `tests/drivers/serial/`이 시험을 담는다. `serial_bench.h`에 선 반대편의 함수(`feed()`, `take_all()`)가 있다. 새 UART 드라이버는 모델 하나와 디바이스트리 오버레이로 같은 시험을 돌릴 수 있다.
 
 ```sh
-ctest --test-dir build/host -R 'drv_serial|model_xuart|serial_'
+ctest --test-dir build/host-make -R 'drv_serial|model_xuart|serial_'
 ```

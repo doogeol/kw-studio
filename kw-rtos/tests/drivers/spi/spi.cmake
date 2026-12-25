@@ -44,6 +44,11 @@ foreach(row "drivers_spi_dma_helper 4" "drivers_spi_dma_helper_line 32")
                    CONFIG KW_CFG_DMA_CACHE_LINE=${line})
   kw_spi_replace(${area} spi_dma "")
 endforeach()
+include(${KW_ROOT}/tests/harness/guard_controls.inc)
+kw_guard_controls(drivers_spi_dma_helper LAYERS SPI_DMA_M3 TEST
+                  VARIANTS c01 SOURCES test_spi_dma_helper.c ${KW_TEST_STUB_KERNEL} COMPONENTS arch soc
+                  DTS full DT_OVERLAYS ${CMAKE_CURRENT_SOURCE_DIR}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/spi_dma.overlay.dts)
+kw_spi_replace(drivers_spi_dma_helper_no_spi_dma_m3_control spi_dma "")
 
 # Clocks: every one is switched off as often as on, and no controller is touched without its own and that of its DMA controller.
 # One controller of each kind, with each DMA controller.

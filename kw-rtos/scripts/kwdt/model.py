@@ -887,7 +887,7 @@ class Generator:
         return out
 
     def ram(self, key, base, size, node):
-        """One RAM of the chip, for the system heap."""
+        """One RAM of the chip, for the system heap and for kw_dt_ram[]."""
         for name, p in node.props.items():
             if name not in RAM_PROPS + ('device_type', 'reg', 'status') + (('compatible',) if key else ()):
                 raise DtError("property '%s' of the memory %s is not known%s" % (name, node.path(), near(name, RAM_PROPS)), p.loc)
@@ -918,7 +918,7 @@ class Generator:
                     raise DtError("'kw,heap-keep-out' of %s: the part at 0x%x with 0x%x bytes is empty, overlaps the next one or "
                                   "leaves the memory" % (node.path(), at, length), p.loc)
         return {'path': node.path(), 'base': base, 'size': size, 'use': key.lower(), 'flags': flags, 'core': core,
-                'keep_out': keep}
+                'keep_out': keep, 'dma': 'kw,no-dma' not in node.props}
 
     def collect_partitions(self):
         """All partitions of the enabled storage devices of the board. Their numbers

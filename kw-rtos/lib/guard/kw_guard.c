@@ -2,10 +2,29 @@
 #include <kw/guard.h>
 #include <kw/kw_atomic.h>
 #include <kw/kw_export.h>
+#include <kw/linker.h>
 
 #if KW_CFG_SIM_BUS
 uint32_t kw_guard_seen[KW_GUARD_LAYERS];
 void kw_guard_refusal(enum kw_guard_layer layer) { (void)kw_atomic_inc(&kw_guard_seen[layer]); }
+#endif
+
+#if KW_CFG_STORAGE_GUARD_BUF
+#if KW_CFG_SIM_BUS
+uintptr_t kw_guard_code[2];
+#define CODE_START  kw_guard_code[0]
+#define CODE_END    kw_guard_code[1]
+#else
+#define CODE_START  ((uintptr_t)__kw_image_start)
+#define CODE_END    ((uintptr_t)__kw_image_end)
+#endif
+
+int kw_guard_dest(const void *buf, uint32_t len)
+{
+    const uintptr_t at = (uintptr_t)buf;
+
+    return kw_span_mem(buf, len) && (at >= CODE_END || at + len <= CODE_START || len == 0u);
+}
 #endif
 
 __attribute__((weak)) void kw_guard_hook(const struct kw_guard_trip *t) { (void)t; }
@@ -47,7 +66,10 @@ __attribute__((noinline, cold)) int kw_guard_trip(uint32_t site, uint32_t start,
 void kw_guard_get(struct kw_guard_trip *out) { *out = (struct kw_guard_trip){ 0 }; }
 #endif
 
-#if KW_CFG_DRIVER_MODULES                   /* the last check of a loadable storage driver */
+#if KW_CFG_DRIVER_MODULES                   /* the checks of a loadable storage driver */
 KW_EXPORT_HEADER(device_drv, "kw/guard.h");
 KW_EXPORT(device_drv, kw_guard_trip);
+#if KW_CFG_STORAGE_GUARD_BUF
+KW_EXPORT(device_drv, kw_guard_dest);
+#endif
 #endif
