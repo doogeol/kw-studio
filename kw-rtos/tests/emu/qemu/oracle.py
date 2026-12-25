@@ -5,7 +5,7 @@ of on scripts/kwemu: a second, independent opinion on every case.
   oracle.py [--full] [--out DIR] [-k MODULE] [--known FILE] [--seed N]
 
 The modules of tests/emu/v7m see an object with the interface of kwemu.Machine, as far as they use it. Behind it is one
-QEMU (machine mps2-an385, Cortex-M3), driven through its debugger port: registers and memory are written, an instruction is
+QEMU (machine mps2-an511, Cortex-M3), driven through its debugger port: registers and memory are written, an instruction is
 stepped or the program runs until it writes to the port of the case. What a debugger port cannot do is not asked: cycle
 counts, schedules, events at a step.
 
@@ -32,12 +32,14 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-QEMU, MACHINE = 'qemu-system-arm', 'mps2-an385'
+# Not the machine of the board qemu_m3 (mps2-an385): this one has the same CPU, but 64 interrupt lines instead of 32, and its
+# RAM at 0x20000000 has the 128 KB of the cases, with nothing behind it. So the cases at the end of the RAM can be asked, too.
+QEMU, MACHINE = 'qemu-system-arm', 'mps2-an511'
 MODULES = ('test_cases', 'test_encodings', 'test_faults', 'test_returns', 'test_priority', 'test_mpu')
 NAMES = [f'r{i}' for i in range(13)] + ['sp', 'lr', 'pc', 'xpsr']
 SYSTEM = {'msp': 26, 'psp': 27, 'primask': 28, 'control': 29, 'basepri': 30, 'faultmask': 31}
 # Sets the registers that a debugger cannot write: in RAM that no case knows, for the MPU cases at the end of their code region.
-STUBS = {False: 0x203F0000, True: 0x0001FF00}
+STUBS = {False: 0x0043F000, True: 0x0001FF00}
 STUB_CODE = bytes.fromhex(                      # msr msp, r0; msr psp, r1; msr primask, r3; msr control, r2; isb; b .
     '80f30888' '81f30988' '83f31088' '82f31488' 'bff36f8f' 'fee7')
 RAISE = 0x20                                    # behind it: svc #0; b .; and its handler: movs r0, #0; msr control, r0; isb; bx lr

@@ -1,4 +1,4 @@
-# Where QEMU 11.2 (mps2-an385, Cortex-M3) ends differently from the expected values of tests/emu/v7m, with the reason. One
+# Where QEMU 11.2 (mps2-an511, Cortex-M3) ends differently from the expected values of tests/emu/v7m, with the reason. One
 # regular expression per line; a message that one of them finds is a known difference. In every case below the manual (Arm
 # DDI 0403) is on the side of the expected value, or the case cannot be put to this machine.
 
@@ -28,18 +28,22 @@
 # An unaligned access over the edge of a region has to be allowed on both sides of it. QEMU lets it through.
 ^overlap: TypeError
 
-# --- Not a statement about the CPU: these cases stand at the end of the RAM, and the RAM of this machine goes on there.
-^vector read error: exception, HFSR.VECTTBL
-^last_halfword: CaseError
-^bad_base: a load that faults leaves its base register alone
-^(ld|st)[a-z.]+ r4!?, \{.*\} with r4 = 0x2001fff[0-9a-f]: no exception
+# --- Not a statement about the CPU: the case wants a vector table of 0x80 bytes with nothing behind it, and this machine has no
+# such memory. (The end of its RAM is no place for one: a table for 64 lines is aligned to 512 bytes, B3.2.5. Tried there all
+# the same, QEMU takes the HardFault with VECTTBL as expected, but sets FORCED with it: HFSR 0x40000002. The manual gives
+# VECTTBL alone, B1.5.14: no fault with a priority of its own was escalated.)
+^vector: EmuError: no memory at 0x20040000$
 
-# --- The machine has 32 interrupt lines (AN385), and the bits of the others read as zero.
-^interrupt (3[2-9]|[4-9][0-9]|[12][0-9][0-9]) (enabled|pending|through ISPR)\b
+# --- Not a statement about the CPU: the machine has 64 interrupt lines (hw/arm/mps2.c), no Cortex-M3 of QEMU has the 240 of the
+# case. The bits of a line that is not there read as zero and ignore a write (B3.4), and that is what has to come here.
+^interrupt (6[4-9]|[7-9][0-9]|1[0-9][0-9]|2[0-3][0-9]) (enabled|pending): got \(\[0(, 0){7}\], \[0(, 0){7}\]\), expected
+^interrupt (6[4-9]|[7-9][0-9]|1[0-9][0-9]|2[0-3][0-9]) through ISPR: exception, IABR: got \(None, \[\]\), expected
 
-# --- QEMU keeps the address of a MemManage fault and that of a BusFault apart. The Cortex-M3 has one register for both, so the
-# second fault takes away the VALID bit of the first (Cortex-M3 TRM, notes on MMFAR and BFAR).
-^loads from (0x20008000 and 0x30000000|0x30000000 and 0x20008000): CFSR and address after the second
+# --- QEMU has an MMFAR and a BFAR, so that both VALID bits can stand: CFSR 0x8282 after a fault of each kind. On the Cortex-M3
+# they are one register and the VALID bits exclude each other (DDI 0337, notes on MMFAR and BFAR). The cause bits and the
+# address of the second fault are right in QEMU, and the pattern asks for them.
+^loads from 0x20008000 and 0x30000000: CFSR and address after the second: got \(33410, 805306368\)
+^loads from 0x30000000 and 0x20008000: CFSR and address after the second: got \(33410, 536903680\)
 
 # --- The debugger port steps over the instruction behind a YIELD, too.
 ^(it \w+; )?yield\S* : pc

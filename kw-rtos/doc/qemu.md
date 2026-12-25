@@ -95,11 +95,13 @@ QEMU 11.2에서 확인했다. 오른쪽은 ARMv7-M 설명서(DDI 0403)의 동작
 | 디버거 없는 `BKPT`가 `HFSR.FORCED` | `HFSR.DEBUGEVT`, `DFSR.BKPT` (B3.2.16) |
 | MPU 영역에서 꺼 둔 하위 영역(SRD)에 한 번 접근하고 나면, 바로 옆의 켜진 하위 영역에서도 폴트가 나지 않는다 | 하위 영역마다 따로 적용된다 (B3.5) |
 | 리셋 뒤 `CCR.STKALIGN`이 1이다 | 초기 Cortex-M3는 0이다. `bench.c`가 시작할 때 지워서 포트가 켜는지 본다 |
+| `MMFAR`과 `BFAR`이 따로 있어 `CFSR`의 두 VALID 비트가 함께 설 수 있다 | Cortex-M3는 레지스터가 하나라 뒤의 폴트가 앞의 VALID를 지운다 (Cortex-M3 TRM, `MMFAR`과 `BFAR`의 설명) |
+| 벡터를 읽다 실패하면 `HFSR.VECTTBL`과 `HFSR.FORCED`를 함께 세운다 | `VECTTBL`만 (B1.5.14, B3.2.16) |
 | 캐시가 없다. 유지 명령은 아무 일도 하지 않고 `CCR.IC`, `CCR.DC`는 0으로 읽힌다 | M7은 캐시가 있다 |
 | 버스 폴트가 모두 정확하다(`PRECISERR`) | 버퍼에 들어간 저장은 `IMPRECISERR`일 수 있다 |
 | 우선순위 비트 8개, 명령어마다 같은 시간 | 칩마다 3~8개, 사이클 수는 CPU와 메모리에 달렸다 |
 
-명령어와 예외의 차이는 `tests/emu/qemu/oracle.py`가 찾았다. `tests/emu/v7m`의 시험(기대값을 설명서에서 얻은 것)을 QEMU에도 그대로 묻는다. 모두 돌리면 약 30만 개의 검사이고, 다른 것은 `tests/emu/qemu/oracle.known`에 종류마다 누가 맞는지와 함께 적어 둔 것뿐이다. 시뮬레이터 `scripts/kwemu`는 이 시험에서 기대값과 다른 것이 없다. 새로운 차이가 나오면 실패한다.
+명령어와 예외의 차이는 `tests/emu/qemu/oracle.py`가 찾았다. `tests/emu/v7m`의 시험(기대값을 설명서에서 얻은 것)을 QEMU에도 그대로 묻는다. 기계는 보드 `qemu_m3`의 것이 아니라 `mps2-an511`이다. 같은 Cortex-M3이지만 인터럽트 선이 64개이고 RAM이 시험과 같은 128 KB에서 끝나므로, RAM 끝을 넘는 `LDM`/`STM`과 32번 이후의 인터럽트도 물을 수 있다. 64번 이후의 선은 없다. 모두 돌리면 약 30만 개의 검사이고, 다른 것은 `tests/emu/qemu/oracle.known`에 종류마다 누가 맞는지와 함께 적어 둔 것뿐이다. 시뮬레이터 `scripts/kwemu`는 이 시험에서 기대값과 다른 것이 없다. 새로운 차이가 나오면 실패한다.
 
 ```sh
 python3 tests/emu/qemu/oracle.py            # 고른 것, 십몇 초
