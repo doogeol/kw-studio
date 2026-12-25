@@ -70,9 +70,12 @@ int kw_work_purge_range(uintptr_t lo, uintptr_t hi)
             for (w = (kw_work_t *)wq->queue.head; w; w = (kw_work_t *)w->link)
                 if (KW_IN_RANGE(wq) || KW_IN_RANGE(w) || KW_IN_RANGE(w->fn))
                     break;
+            if (w) {                    /* all of it under this lock: behind it the item may be something else */
+                (void)kw_queue_remove_locked(&wq->queue, w);
+                kw_atomic_release(&w->pending);
+                n++;
+            }
             kw_raw_unlock(&wq->queue.lock);
-            if (w)
-                n += kw_work_cancel(wq, w);     /* 0: the worker was faster, see below */
         } while (w);
         /* The worker waits for work, runs a handler, or is between the two: then it may have an item of the
          * range in its hands. */

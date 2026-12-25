@@ -254,7 +254,7 @@ static void test_blocks_of_a_driver(void)
 
 static void test_bad_calls(void)
 {
-    uint32_t before = kw_sys_heap.free_bytes, n = make("drv", KW_MOD_DRIVER, 0, 1);
+    uint32_t before = kw_sys_heap.free_bytes, n = make("drv", KW_MOD_DRIVER, 0, 1), held;
     uint8_t *p, *q;
     const void *self;
 
@@ -276,6 +276,17 @@ static void test_bad_calls(void)
     kw_mod_free(q);
     kw_mod_free(q);
     CHECK(fatal == 2);
+    /* a block that was given back, and whose place belongs to the firmware now: it keeps its size */
+    p = (uint8_t *)kw_mod_malloc(400, self);
+    CHECK(p != NULL);
+    kw_mod_free(p);
+    q = (uint8_t *)kw_malloc(400 + 2u * sizeof(uintptr_t));
+    CHECK(q == p - 2u * sizeof(uintptr_t));
+    memset(q, 0, 400 + 2u * sizeof(uintptr_t));
+    held = kw_sys_heap.free_bytes;
+    CHECK(kw_mod_realloc(p, 40, self) == NULL && fatal == 3 && kw_sys_heap.free_bytes == held);
+    CHECK(kw_mod_realloc(p, 1000, self) == NULL && fatal == 4 && kw_sys_heap.free_bytes == held);
+    kw_free(q);
     CHECK(kw_mod_unload("drv") == KW_OK);
     CHECK(kw_sys_heap.free_bytes == before);
 

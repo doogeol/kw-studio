@@ -9,6 +9,8 @@
  *   test_scan_spared           a thread that the scan met with mutexes in its hands ends when it has released them
  *   test_scan_hot_mutex        no thread dies with a mutex that it takes and releases all the time on another core
  *   test_two_callbacks         the purge of timers waits for the longer one of two callbacks, and looks again after it
+ *   test_purge_reused_timer    the purge leaves a timer alone that its owner has stopped, and whose memory he uses again
+ *   test_purge_reused_work     the same for a work item that comes back with a handler of somebody else
  *   test_timer_status          who waits for a timer gets its count from the one that wakes it
  *   test_scan_woken            a waiter that was woken but has not run yet still counts
  *   test_scan_give_up          the memory goes in the first moment in which nobody counts: a waiter whose time is up is
@@ -494,6 +496,114 @@ static void test_two_callbacks(void)
     CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
 }
 
+/* Objects of the firmware that lead into the module only by a function. Their owner on another core may give up the memory
+ * as soon as he has stopped them, so the purge must be done with an object before it lets go of the lock under which it
+ * has found it. */
+static volatile uint32_t reuse_stop, reuse_rounds, reuse_bad;
+static void outside_cb(void *arg) { (void)arg; }
+
+static void timer_reuser(void *arg)
+{
+    kw_timer_t tm;
+    kw_node_t other;                    /* what a wrong removal from a list would write to */
+    uint32_t i;
+
+    (void)arg;
+    while (!GET(reuse_stop)) {
+        kw_timer_init(&tm, outside_cb, NULL);
+        (void)kw_timer_start(&tm, 1000000, 7);
+        for (i = 0; i < reuse_rounds % 64u; i++)
+            kw_arch_cpu_relax();
+        (void)kw_timer_stop(&tm);
+        tm.to.active = 1;               /* the memory is something else now */
+        tm.to.node.next = tm.to.node.prev = &other;
+        other.next = other.prev = &tm.to.node;
+        PUT(tm.period, 0x5A5A5A5Au);
+        for (i = 0; i < 200u; i++)
+            kw_arch_cpu_relax();
+        if (GET(tm.period) != 0x5A5A5A5Au || GET(other.next) != &tm.to.node)
+            COUNT(reuse_bad);
+        COUNT(reuse_rounds);
+    }
+}
+
+static void test_purge_reused_timer(void)
+{
+    const uintptr_t fn = (uintptr_t)outside_cb;
+
+    if (NCORES < 2)
+        return;
+    PUT(reuse_stop, 0);
+    PUT(reuse_rounds, 0);
+    PUT(reuse_bad, 0);
+    CHECK(kw_thread_set_affinity(NULL, KW_CORE(0)) == KW_OK);
+    start(0, timer_reuser, NULL, 10, KW_CORE(NCORES - 1u));
+    while (GET(reuse_rounds) < 20000u && !GET(reuse_bad))
+        (void)kw_timer_purge_range(fn, fn + 1u);
+    PUT(reuse_stop, 1);
+    join(0);
+    CHECK(reuse_bad == 0);
+    CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
+}
+
+/* The worker is busy with a handler that waits, so items stay in the queue until somebody takes them back. */
+static kw_sem_t busy_end;
+static void busy_work(kw_work_t *w) { (void)w; (void)kw_sem_take(&busy_end, KW_FOREVER); }
+static void outside_work(kw_work_t *w) { (void)w; }
+static void returned_work(kw_work_t *w) { (void)w; }
+
+static void work_reuser(void *arg)
+{
+    kw_workq_t *wq = (kw_workq_t *)arg;
+    kw_work_t w;
+    uint32_t i;
+
+    while (!GET(reuse_stop)) {
+        kw_work_init(&w, outside_work);
+        (void)kw_work_submit(wq, &w);
+        for (i = 0; i < reuse_rounds % 64u; i++)
+            kw_arch_cpu_relax();
+        (void)kw_work_cancel(wq, &w);                   /* 0: the purge has it already */
+        kw_work_init(&w, returned_work);
+        (void)kw_work_submit(wq, &w);
+        for (i = 0; i < 200u; i++)
+            kw_arch_cpu_relax();
+        if (!GET(w.pending) || kw_work_cancel(wq, &w) != 1)
+            COUNT(reuse_bad);                           /* taken for the one that was there before */
+        COUNT(reuse_rounds);
+    }
+}
+
+static void test_purge_reused_work(void)
+{
+    static kw_workq_t wq;
+    static uint32_t wq_stack[1024];
+    static kw_work_t busy;
+    const uintptr_t fn = (uintptr_t)outside_work;
+
+    if (NCORES < 2)
+        return;
+    PUT(reuse_stop, 0);
+    PUT(reuse_rounds, 0);
+    PUT(reuse_bad, 0);
+    kw_sem_init(&busy_end, 0, 1);
+    CHECK(kw_workq_start(&wq, "reuse", wq_stack, sizeof(wq_stack), 9, KW_AFFINITY_ANY) == KW_OK);
+    kw_work_init(&busy, busy_work);
+    CHECK(kw_work_submit(&wq, &busy) == 1);
+    AWAIT(GET(wq.running) == busy_work && GET(wq.thread.waitq) == &busy_end.waitq);
+    CHECK(kw_thread_set_affinity(NULL, KW_CORE(0)) == KW_OK);
+    start(0, work_reuser, &wq, 10, KW_CORE(NCORES - 1u));
+    while (GET(reuse_rounds) < 20000u && !GET(reuse_bad))
+        (void)kw_work_purge_range(fn, fn + 1u);
+    PUT(reuse_stop, 1);
+    join(0);
+    CHECK(reuse_bad == 0);
+    kw_sem_give(&busy_end);
+    CHECK(kw_workq_flush(&wq, AWAIT_TICKS) == KW_OK);
+    CHECK(kw_thread_abort(&wq.thread) == KW_OK && kw_thread_join(&wq.thread, AWAIT_TICKS) == KW_OK);
+    CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
+}
+
 static struct { kw_timer_t tm; } tblk;
 
 static void status_waiter(void *arg) { PUT(*(uint32_t *)arg, kw_timer_status_sync(&tblk.tm)); }
@@ -807,6 +917,8 @@ KW_TESTS_BEGIN
     KW_TEST(test_scan_spared)
     KW_TEST(test_scan_hot_mutex)
     KW_TEST(test_two_callbacks)
+    KW_TEST(test_purge_reused_timer)
+    KW_TEST(test_purge_reused_work)
     KW_TEST(test_timer_status)
     KW_TEST(test_scan_woken)
     KW_TEST(test_scan_give_up)

@@ -793,6 +793,33 @@ static void test_tickless(void)
     printf("(idle core took %u of 300 ticks) ", (unsigned)(after - before));
     CHECK(after - before < 150);            /* periodic mode would take ~300 */
 }
+
+/* The tick handler asks for the kernel lock only when a time is up. A deadline farther away than half the range of 32 bits
+ * does not count as one that has passed. */
+static void test_tickless_far_timer(void)
+{
+    static kw_timer_t tm;
+    uint32_t i, before, key, near, far;
+
+    kw_timer_init(&tm, NULL, NULL);
+    CHECK(kw_timer_start(&tm, 0x7FFFFF00u, 0) == KW_OK);
+    key = kw_irq_lock();
+    before = kw_lock_stat;
+    for (i = 0; i < 2000u; i++)
+        kw_tick_isr();
+    near = kw_lock_stat - before;
+    kw_irq_unlock(key);
+    CHECK(kw_timer_start(&tm, 0xC0000000u, 0) == KW_OK);
+    key = kw_irq_lock();
+    before = kw_lock_stat;
+    for (i = 0; i < 2000u; i++)
+        kw_tick_isr();
+    far = kw_lock_stat - before;
+    kw_irq_unlock(key);
+    CHECK(kw_timer_stop(&tm) == KW_OK);
+    printf("(2000 ticks: %u locks, %u with a far timer) ", (unsigned)near, (unsigned)far);
+    CHECK(far < near + 1000u);
+}
 #endif
 
 /* ---- priority, affinity and turn of a thread that does not run --------- */
@@ -1133,6 +1160,7 @@ KW_TESTS_BEGIN
     KW_TEST_NAMED("test_time_accounting", test_time_accounting)
 #if KW_CFG_TICKLESS
     KW_TEST_NAMED("test_tickless", test_tickless)
+    KW_TEST(test_tickless_far_timer)
 #endif
     KW_TEST(test_set_priority_boosted)
     KW_TEST(test_set_priority_waiting)

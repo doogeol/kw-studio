@@ -195,12 +195,14 @@ int kw_mod_load_write(kw_mod_loader_t *ld, const void *data, uint32_t len);
  *                the key, which `kwmod.py info` and the key files of the firmware list
  *   KW_ENOMEM    no block of that size is free
  *   KW_EEXIST    a module of this name is loaded
- *   KW_EINVAL    abandoned; the arguments do not fit the stack; the firmware has no such priority; init() returned a
- *                positive value
+ *   KW_EINVAL    abandoned; the arguments do not fit the stack, or leave less than the firmware needs for a thread
+ *                (KW_ARCH_STACK_MIN_WORDS: with FPU and stack guard more than KW_MOD_MIN_STACK); the firmware has no
+ *                such priority; init() returned a positive value
  *   other        the negative value of init(). If something that the failed init() started cannot be ended, the block stays
  *                listed as STUCK
- * Thread context, no lock is held while init() runs. A thread that is killed in this call leaves the module BUSY until the
- * next reset; the same holds for kw_mod_unload(). */
+ * A program is LIVE before main() starts, even if main() runs before this call returns; it cannot be unloaded until then.
+ * Thread context, no lock is held while init() runs. A module whose loading thread is killed in this call cannot be unloaded
+ * before the next reset; the same holds for kw_mod_unload(). */
 int kw_mod_load_end(kw_mod_loader_t *ld, uint32_t flags, int argc, char *const argv[]);
 
 /* kw_mod_reap(), then the three calls above for a complete file of `size` bytes in memory, with KW_MOD_COMMIT. The file is
@@ -231,6 +233,7 @@ int kw_mod_unload_base(const void *base);
  *   code      receives its exit code; may be NULL
  *   timeout   ticks, KW_NO_WAIT or KW_FOREVER
  * KW_OK; KW_EINVAL: no such program, or the caller is a thread of it; KW_ETIMEOUT; KW_EAGAIN: it still runs (KW_NO_WAIT).
+ * If the call that loads it has not returned yet, kw_mod_reap() releases it later.
  * Several threads may wait, and all get the code. While somebody waits the program is pinned: a waiting thread must not be
  * killed. Thread context. */
 int kw_mod_wait(const char *name, int *code, uint32_t timeout);
@@ -246,7 +249,7 @@ void kw_mod_reap(void);
 
 /* Pin (delta 1) or unpin (delta -1) the module whose memory contains `addr`. A pinned module is neither unloaded nor
  * released: for code of the firmware that uses an object or a function of a module without being registered with anybody.
- * KW_OK; KW_EINVAL: `addr` is not in the memory of a module, or there is no pin to remove; KW_EBUSY: the module is starting
+ * KW_OK; KW_EINVAL: `addr` is not in the memory of a module, there is no pin to remove, or another delta; KW_EBUSY: the module is starting
  * or going, or has 65535 pins. Any context. */
 int kw_mod_ref(const void *addr, int delta);
 

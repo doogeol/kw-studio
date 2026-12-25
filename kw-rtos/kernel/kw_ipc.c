@@ -123,9 +123,8 @@ void *kw_queue_peek(kw_queue_t *q)
 
 int kw_queue_is_empty(kw_queue_t *q) { return kw_queue_peek(q) == NULL; }
 
-int kw_queue_remove(kw_queue_t *q, void *item)
+int kw_queue_remove_locked(kw_queue_t *q, void *item)
 {
-    uint32_t skey = kw_spin_lock(&q->lock);
     void *prev = NULL, *it;
     int r = KW_EINVAL;
 
@@ -141,6 +140,14 @@ int kw_queue_remove(kw_queue_t *q, void *item)
         r = KW_OK;
         break;
     }
+    return r;
+}
+
+int kw_queue_remove(kw_queue_t *q, void *item)
+{
+    uint32_t skey = kw_spin_lock(&q->lock);
+    int r = kw_queue_remove_locked(q, item);
+
     kw_spin_unlock(&q->lock, skey);
     return r;
 }
@@ -637,8 +644,11 @@ int kw_ring_init(kw_ring_t *r, void *buf, uint32_t size)
 
 uint32_t kw_ring_used(const kw_ring_t *r)
 {
-    uint32_t head = kw_atomic_get_relaxed(&r->head);
-    return head - kw_atomic_get_relaxed(&r->tail);
+    uint32_t tail = kw_atomic_get_relaxed(&r->tail), used;
+
+    kw_smp_mb();                /* the tail first: no head that is read later lies behind it */
+    used = kw_atomic_get_relaxed(&r->head) - tail;
+    return used < r->size ? used : r->size;     /* more: both sides went on between the two reads */
 }
 
 uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len)

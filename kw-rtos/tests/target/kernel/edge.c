@@ -16,7 +16,7 @@ static kw_thread_t tedge, tother, tmain;
 #define SPACE 128u                              /* words below the stack that nobody may write */
 static uint32_t m[SPACE + 64u + WORDS] __attribute__((aligned(256)));
 static uint32_t *stack_of_edge;
-static uint32_t sother[96], smain[200];
+static uint32_t sother[KW_ARCH_STACK_MIN_WORDS + 64u], smain[KW_ARCH_STACK_MIN_WORDS + 168u];
 
 static void bad(uint32_t line)
 {

@@ -124,6 +124,9 @@ static inline void kw_nwait_dec(uint32_t *nwait) { KW_ASSERT_KLOCK(); kw_arch_st
 void kw_slow_enter(kw_spinlock_t *l, uint32_t *nwait);
 void kw_slow_leave(kw_spinlock_t *l, uint32_t *nwait);
 
+/* kw_queue_remove() for a caller that holds the lock of the queue. */
+int kw_queue_remove_locked(kw_queue_t *q, void *item);
+
 /* Slow path exit by blocking, after kw_wait_prepare(). Both release the object
  * lock (l may be NULL) and the kernel lock, wait, and return the wake-up result.
  * kw_wait_block() comes back with the kernel lock held again (*key) and the

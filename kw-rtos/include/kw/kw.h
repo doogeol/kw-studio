@@ -248,8 +248,8 @@ void kw_fatal_hook(int code, kw_thread_t *thread);
 /* Create a thread that runs entry(arg) and ends when that returns. It is ready
  * at once. name: kept as a pointer, may be NULL. stack: word-aligned buffer of
  * stack_size bytes, at least 4 * KW_ARCH_STACK_MIN_WORDS (kw/kw_arch.h): 128 on
- * a Cortex-M without FPU, 288 with FPU, 320 with FPU and stack guard, 256 on
- * RISC-V. That is room for the saved registers and hardly more. prio: 0 =
+ * a Cortex-M without FPU, 288 with FPU, with KW_CFG_MPU_STACK_GUARD 192 and 544,
+ * 256 on RISC-V. That is room for the saved registers and hardly more. prio: 0 =
  * highest. affinity: bit mask of allowed cores, or KW_AFFINITY_ANY. KW_OK or
  * KW_EINVAL. Any context; the time it takes grows with the stack, which is
  * filled with a pattern. */
@@ -678,7 +678,11 @@ int kw_ring_init(kw_ring_t *r, void *buf, uint32_t size);
  * producer calls kw_ring_put(), one consumer kw_ring_get(). Any context. */
 uint32_t kw_ring_put(kw_ring_t *r, const void *data, uint32_t len);
 uint32_t kw_ring_get(kw_ring_t *r, void *data, uint32_t len);
-/* Bytes in the buffer now. Any context. */
+/* Bytes in the buffer now, 0 to its size. While the other side works, the
+ * producer may get too many, never too few: the space it computes is there. The
+ * consumer may get too few, never too many. For somebody else the number is an
+ * estimate: it counts what has gone through meanwhile. 0 is exact for everybody.
+ * Any context. */
 uint32_t kw_ring_used(const kw_ring_t *r);
 /* The consumer's way without a copy: hand the bytes in place to a FIFO or a DMA
  * channel, then drop what it has taken.

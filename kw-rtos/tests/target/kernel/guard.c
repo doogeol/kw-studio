@@ -9,7 +9,7 @@ KW_USED volatile uint32_t faults, overflows, saved, highest, resumed;
 
 static volatile uint32_t base;
 static kw_thread_t tr, tc;
-static uint32_t sr[100], sc[128];
+static uint32_t sr[KW_ARCH_STACK_MIN_WORDS + 68u], sc[KW_ARCH_STACK_MIN_WORDS + 96u];
 
 FATAL_ENDS_THE_RUN
 

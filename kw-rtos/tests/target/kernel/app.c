@@ -17,10 +17,11 @@ static kw_atomic_t atom, reg_done, called;
 static kw_sem_t sem;
 static kw_mutex_t mtx;
 static kw_thread_t ta, tb, tc, spin[N], treg[2], tbad;
-static uint32_t sa[96] TEST_STACK, sb[96] TEST_STACK, sc[256] TEST_STACK, sspin[N][96] TEST_STACK, sreg[2][96] TEST_STACK;
-static uint32_t sbad[96] TEST_STACK;
+#define SMALL (KW_ARCH_STACK_MIN_WORDS + 24u > 96u ? KW_ARCH_STACK_MIN_WORDS + 24u : 96u)      /* words of a stack */
+static uint32_t sa[SMALL] TEST_STACK, sb[SMALL] TEST_STACK, sc[256] TEST_STACK, sspin[N][SMALL] TEST_STACK, sreg[2][SMALL] TEST_STACK;
+static uint32_t sbad[SMALL] TEST_STACK;
 static kw_workq_t wq;
-static uint32_t swq[128] TEST_STACK;
+static uint32_t swq[SMALL + 32u] TEST_STACK;
 
 FATAL_ENDS_THE_RUN
 

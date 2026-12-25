@@ -23,7 +23,7 @@ void kw_arch_irq_sync(uint32_t line);
  * does not exist or that is the inter-processor interrupt. Without effect on RISC-V, whose PLIC has no such request. Any
  * context, also with interrupts masked and a lock held. */
 void kw_arch_irq_pend(uint32_t line);
-/* Spins for AT LEAST `us` microseconds. Any context, also masked and before kw_kernel_init(). */
+/* Spins for AT LEAST `us` microseconds. `us` times the core clock in MHz must fit 32 bits. Any context, also masked and before kw_kernel_init(). */
 void kw_arch_busy_wait(uint32_t us);
 
 /* Hook of the SoC code, needed only when the devicetree gives a line to hardware without a driver

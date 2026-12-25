@@ -489,12 +489,13 @@ void kw_prio_update(kw_thread_t *t)
 static void alarm_update(void)
 {
 #if KW_CFG_TICKLESS
-    kw_tick_t d = KW_TICK_NEVER;
-    uint32_t hint = (uint32_t)cur_time() + 0x7FFFFFFFu;     /* "not soon" */
+    kw_tick_t d = KW_TICK_NEVER, soon = cur_time() + 0x7FFFFFFFu;
+    uint32_t hint = (uint32_t)soon;     /* nothing before: a later deadline would look like the past in 32 bits */
 
     if (!kw_list_empty(&timeouts)) {
         d = KW_CONTAINER(timeouts.next, struct kw_timeout, node)->deadline;
-        hint = (uint32_t)d;
+        if (d < soon)
+            hint = (uint32_t)d;
     }
     kw_arch_store(&expire_hint, hint);
     kw_arch_alarm_set(d);
@@ -877,7 +878,14 @@ uint64_t kw_uptime_ms(void)
     return kw_tick_get() * 1000u / KW_CFG_TICK_HZ;
 }
 
-void kw_busy_wait(uint32_t usec) { kw_arch_busy_wait(usec); }
+void kw_busy_wait(uint32_t usec)
+{
+    const uint32_t most = 500000u;      /* the port multiplies by the clock in MHz: that fits 32 bits up to 8 GHz */
+
+    for (; usec > most; usec -= most)
+        kw_arch_busy_wait(most);
+    kw_arch_busy_wait(usec);
+}
 
 /* ---- interrupts, spinlocks, scheduler lock ----------------------------- */
 #if !KW_LOCKS_IN_PLACE                   /* else in kw/kw.h */
@@ -1724,15 +1732,20 @@ int kw_timer_start(kw_timer_t *t, uint32_t delay, uint32_t period)
     return KW_OK;
 }
 
+static void timer_stop_locked(kw_timer_t *t)
+{
+    timeout_cancel(&t->to);
+    t->period = 0;
+    timer_wake(t);
+}
+
 int kw_timer_stop(kw_timer_t *t)
 {
     kw_key_t key;
     if (!t)
         return KW_EINVAL;
     key = kw_lock();
-    timeout_cancel(&t->to);
-    t->period = 0;
-    timer_wake(t);
+    timer_stop_locked(t);
     kw_unlock(key);
     return KW_OK;
 }
@@ -1753,6 +1766,10 @@ uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi)
             if (tm->to.kind == KW_TO_TIMER && (KW_IN_RANGE(tm) || KW_IN_RANGE(tm->cb)))
                 found = tm;
         }
+        if (found) {                    /* before the unlock: behind it the owner may stop it and use its memory again */
+            timer_stop_locked(found);
+            n++;
+        }
 #if KW_CFG_NUM_CORES > 1
         /* Callbacks are interrupt code and short, so whose they are is not recorded: wait until none runs on
          * another core. One of the range may have started its timer again, so look once more. On one core a
@@ -1760,10 +1777,6 @@ uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi)
         busy = running_cbs;
 #endif
         kw_unlock(key);
-        if (found) {
-            (void)kw_timer_stop(found);
-            n++;
-        }
     } while (found || busy);
     return n;
 }

@@ -68,6 +68,10 @@ kern_image(kern_hstack_1 hstack.c 1 ${hstack})
 set(deepest --limit line=184 --limit one-level=512)       # the numbers of that rule
 kern_test(kern_hstack_1 run_stack.py kern_hstack_1 ${deepest})
 
+# ---- the least stack at every alignment, the longest delay
+kern_image(kern_limits limits.c 1)
+kern_test(kern_limits run_checks.py kern_limits expect=failed_at:0,stacks_ok:65,killed:65,returned:0)
+
 if(KW_BOARD MATCHES "^emu_m(0p|3)$")
   # Cortex-M0+ and M3: VTOR, MPU. The board emu_m0p has the guard in every image.
   set(guard CONFIG KW_CFG_MPU_STACK_GUARD=1 KW_CFG_IDLE_STACK_SIZE=192)
@@ -78,6 +82,8 @@ if(KW_BOARD MATCHES "^emu_m(0p|3)$")
       kern_test(kern_guard_${cores}_${frame} run_guard.py kern_guard_${cores}_${frame})
     endforeach()
   endforeach()
+  kern_image(kern_limits_guard limits.c 1 ${guard})
+  kern_test(kern_limits_guard run_checks.py kern_limits_guard expect=failed_at:0,stacks_ok:65,killed:65,returned:0)
   # A thread with too little stack for a switch goes, not the system: every room between the stack pointer and the guard.
   kern_image(kern_edge edge.c 1 ${guard})
   kern_test(kern_edge run_checks.py kern_edge expect=failed_at:0,survived:392,removed:128)

@@ -410,10 +410,25 @@ static int a_files(int argc, char **argv)
     return 0;
 }
 
+/* main() runs, so the program is LIVE, wherever the thread is that loads it. */
+static int a_live(int argc, char **argv)
+{
+    kw_mod_status_t st;
+    int r;
+
+    (void)argc;
+    (void)argv;
+    if (kw_mod_list(&st, 1) != 1 || st.state != KW_MOD_STATE_LIVE)
+        return 7;
+    r = kw_mod_ref(st.base, 1);
+    return r == KW_OK && kw_mod_ref(st.base, -1) == KW_OK ? 6 : 8;
+}
+
 enum {
     D_OK, D_EXIT, D_ERROR, D_POSITIVE, D_SLOW, D_SELF, D_SELF_EXIT, D_TIMER, D_WORK, D_POLL, D_POLL_EXIT, D_QUEUE, D_FILL,
     D_COMMAND, D_COMMAND_FAILS, D_DRIVER, D_DRIVER_EXIT, D_DRIVER_FAILS,
     A_ARGS, A_THREAD_EXIT, A_EXIT9, A_SLEEP, A_SELF, A_SECOND, A_HOLDER, A_REAPER, A_FILES, A_REGISTER, A_CODE,
+    A_LIVE,
     FUNCTIONS
 };
 #define FN(f) (uintptr_t)(f)
@@ -429,6 +444,7 @@ uintptr_t kw_mod_host_fn(uint32_t index)
         [A_THREAD_EXIT] = FN(a_thread_exit), [A_EXIT9] = FN(a_exit9), [A_SLEEP] = FN(a_sleep), [A_SELF] = FN(a_self),
         [A_SECOND] = FN(a_second), [A_HOLDER] = FN(a_holder), [A_REAPER] = FN(a_reaper), [A_FILES] = FN(a_files),
         [A_REGISTER] = FN(a_register), [A_CODE] = FN(a_code),
+        [A_LIVE] = FN(a_live),
     };
 
     return code[index];
@@ -721,6 +737,35 @@ static void test_programs(void)
     ALL_FREE();
 }
 
+/* A program that is more urgent than its loader, or that runs on another core at once: it finds itself loaded, and it stays
+ * until the loader is done with it. */
+static void live_loader(void *result) { *(int *)result = load_file1(make(f1, "app", KW_MOD_APP, A_LIVE, -1, 0)); }
+
+static void test_live_at_main(void)
+{
+    int code, r, i, back;
+
+    for (i = 0; i < 200 && !kw_test_failures; i++) {
+        code = r = 99;
+        help(live_loader, &r, 14);
+        if (i & 1) {                    /* somebody else wants it gone in every moment of its start */
+            do {
+                if (NCORES == 1)
+                    (void)kw_thread_sleep(1);           /* the loader is less urgent than this thread */
+                back = GET(r) != 99;                    /* before the attempt: that one must succeed then */
+                code = kw_mod_unload("app");
+            } while (code != KW_OK && !back);
+            CHECK(code == KW_OK);
+            helped();
+        } else {
+            helped();
+            CHECK(kw_mod_wait("app", &code, 2000) == KW_OK && code == 6);
+        }
+        CHECK(r == KW_OK && !state("app", NULL));
+        ALL_FREE();
+    }
+}
+
 /* A load takes memory and releases nothing; kw_mod_reap() before it makes room. */
 static void test_reaping(void)
 {
@@ -792,6 +837,8 @@ static void test_pins(void)
     CHECK(load_file1(n) == KW_OK && state("drv", &s));
     CHECK(kw_mod_ref(s.base, 1) == KW_OK && kw_mod_unload("drv") == KW_EBUSY && exits == x0);
     CHECK(kw_mod_ref(s.base, -1) == KW_OK && kw_mod_ref(s.base, -1) == KW_EINVAL);
+    CHECK(kw_mod_ref(s.base, 1) == KW_OK && kw_mod_ref(s.base, 0) == KW_EINVAL && kw_mod_ref(s.base, 2) == KW_EINVAL &&
+          kw_mod_ref(s.base, -2) == KW_EINVAL && kw_mod_unload("drv") == KW_EBUSY && kw_mod_ref(s.base, -1) == KW_OK);
     CHECK(kw_mod_ref(&waited, 1) == KW_EINVAL && kw_mod_ref(&waited, -1) == KW_EINVAL && kw_mod_base(&waited) == NULL);
     /* the borders of the block */
     a.addr = kw_mod_base(s.base);
@@ -1486,6 +1533,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_header_fields)
     KW_TEST(test_drivers)
     KW_TEST(test_programs)
+    KW_TEST(test_live_at_main)
     KW_TEST(test_reaping)
     KW_TEST(test_waiting)
     KW_TEST(test_pins)

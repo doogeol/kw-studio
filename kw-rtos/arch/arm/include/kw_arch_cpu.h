@@ -61,12 +61,17 @@
 #endif /* !KW_MODULE_BUILD */
 
 #define KW_ARCH_STACK_ALIGN      8
+/* A switch away from a thread needs up to 72 bytes of its stack, with an FP context 212. The guard lies below that: the least
+ * stack is that of an image without guard and KW_ARCH_STACK_GUARD_END more, with an FPU also the word that the alignment of
+ * the top to 8 bytes may take. */
 #if KW_CFG_FPU && KW_CFG_MPU_STACK_GUARD        /* the guard: 128 bytes, aligned to that (kw_arm_mpu.c) */
 #define KW_ARCH_STACK_BASE_ALIGN 128
 #define KW_ARCH_STACK_GUARD_END  252
-#define KW_ARCH_STACK_MIN_WORDS  80
+#define KW_ARCH_STACK_MIN_WORDS  136
 #elif KW_CFG_FPU
 #define KW_ARCH_STACK_MIN_WORDS  72
+#elif KW_CFG_MPU_STACK_GUARD                    /* 32 bytes: the default of KW_ARCH_STACK_GUARD_END */
+#define KW_ARCH_STACK_MIN_WORDS  48
 #else
 #define KW_ARCH_STACK_MIN_WORDS  32
 #endif

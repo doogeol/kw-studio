@@ -78,6 +78,7 @@ enum { ST_LIVE = KW_MOD_STATE_LIVE, ST_STUCK = KW_MOD_STATE_STUCK, ST_BUSY = KW_
 #define F_DETACH 1u                 /* kw_mod_reap() releases it when its main thread has ended */
 #define F_RETRY  2u                 /* STUCK: the kw_mod_reap() that is running has still to try it */
 #define F_HELD   4u                 /* being released: kw_mod_malloc() refuses, its blocks are BLK_HELD */
+#define F_START  8u                 /* kw_mod_load_end() still uses the entry, LIVE or not: nobody else may release it */
 
 struct app_args {                   /* at the top of the stack of a program */
     int argc;
@@ -229,6 +230,14 @@ static struct blk **link_of(const struct blk *b)
     return (struct blk **)(b->link & ~(uintptr_t)BLK_MARKS);
 }
 
+/* `b` is in the list of a module, so it is neither free nor a block of somebody else. Lock held. */
+static int listed(const struct blk *b)
+{
+    struct blk **link = link_of(b);
+
+    return link && *link == b;
+}
+
 /* The block to which *pp leads, or NULL at the end of the list and where the module has written over it. */
 static struct blk *follow(struct blk **pp)
 {
@@ -358,7 +367,7 @@ void kw_mod_reap(void)
             stuck = m->state == ST_STUCK;
             if (!inside(m, self) &&
                 (stuck ? m->flags & F_RETRY
-                       : m->state == ST_LIVE && (m->flags & F_DETACH) && !m->refs && ended(m)))
+                       : m->state == ST_LIVE && (m->flags & (F_DETACH | F_START)) == F_DETACH && !m->refs && ended(m)))
                 break;
         }
         if (m) {
@@ -498,6 +507,12 @@ static void app_entry(void *arg)
     struct app_args *a = (struct app_args *)arg;
     struct kw_mod *m = (struct kw_mod *)(void *)(a->argv[0] - offsetof(struct kw_mod, name));
 
+    /* LIVE before main(): the thread that loads it may get its core back only when the program waits. Without F_START
+     * that thread has said so itself, and by now the program may be on its way out. */
+    lock();
+    if (m->flags & F_START)
+        m->state = ST_LIVE;
+    unlock();
     kw_mod_exit(((int (*)(int, char **))m->fn)(a->argc, a->argv));
 }
 
@@ -554,7 +569,7 @@ int kw_mod_load_end(kw_mod_loader_t *ld, uint32_t flags, int argc, char *const a
         memset(image(m) + 4u * h->image_words, 0, 4u * h->bss_words);
         m->version = h->version;
         m->exit_code = KW_MOD_KILLED;
-        m->flags = flags & KW_MOD_DETACH ? F_DETACH : 0u;
+        m->flags = flags & KW_MOD_DETACH ? F_DETACH | F_START : F_START;
         m->fn = h->type == KW_MOD_APP ? fn_addr(m, h->entry) :
                 h->exit != KW_MOD_NO_EXIT ? fn_addr(m, h->exit) : 0u;
         kw_arch_code_sync(image(m), 4u * h->image_words);
@@ -569,9 +584,12 @@ int kw_mod_load_end(kw_mod_loader_t *ld, uint32_t flags, int argc, char *const a
         unlock();
         if (r == KW_OK) {
             r = start(m, h, argc, argv);
+            lock();
+            m->flags &= (uint8_t)~F_START;
             if (r == KW_OK)
-                set_state(m, ST_LIVE);
-            else
+                m->state = ST_LIVE;
+            unlock();                   /* from here on another thread may release it */
+            if (r != KW_OK)
                 (void)release(m, KILL_TICKS);
         }
     }
@@ -600,7 +618,7 @@ static int unload(struct kw_mod *m)
 
     if (!m || inside(m, kw_thread_self())) {
         r = KW_EINVAL;
-    } else if (m->refs || m->state == ST_BUSY ||
+    } else if (m->refs || m->state == ST_BUSY || (m->flags & F_START) ||
                (m->state == ST_LIVE && m->type == KW_MOD_DRIVER && !m->fn)) {
         r = KW_EBUSY;
     } else {
@@ -691,9 +709,9 @@ int kw_mod_ref(const void *addr, int delta)
 
     lock();
     m = by_addr(addr);
-    if (m && delta > 0) {
+    if (m && delta == 1) {
         r = pin(m);
-    } else if (m && m->refs) {
+    } else if (m && delta == -1 && m->refs) {
         m->refs--;
         r = KW_OK;
     }
@@ -847,7 +865,7 @@ void kw_mod_free(void *ptr)
     key = kw_irq_lock();
     lock();
     link = link_of(b);
-    if (!link || *link != b || (b->link & BLK_HELD)) {
+    if (!listed(b) || (b->link & BLK_HELD)) {
         lead = b->link & BLK_HELD;
         unlock();
         kw_irq_unlock(key);
@@ -867,9 +885,10 @@ void kw_mod_free(void *ptr)
 
 void *kw_mod_realloc(void *ptr, uint32_t size, const void *self)
 {
-    uint32_t lead, old = 0;
+    struct blk *b = (struct blk *)ptr - 1;
+    uint32_t lead = 0, old = 0;
     void *p;
-    int r;
+    int r = KW_EPERM;
 
     if (!ptr)
         return mod_alloc(8, size, self);
@@ -877,13 +896,16 @@ void *kw_mod_realloc(void *ptr, uint32_t size, const void *self)
         kw_mod_free(ptr);
         return NULL;
     }
-    lead = lead_of((struct blk *)ptr - 1);
     if (size > 0x3FFFFFFFu)
         return NULL;
     lock();                         /* the size of a held block does not change */
-    r = ((struct blk *)ptr - 1)->link & BLK_HELD ? KW_EBUSY :
-        kw_heap_resize(&kw_sys_heap, (uint8_t *)ptr - lead, lead + size, &old);
+    if (listed(b)) {
+        lead = lead_of(b);
+        r = b->link & BLK_HELD ? KW_EBUSY : kw_heap_resize(&kw_sys_heap, (uint8_t *)ptr - lead, lead + size, &old);
+    }
     unlock();
+    if (r == KW_EPERM)                     /* freed before, or not a block of a module */
+        kw_fatal_hook(3, NULL);
     if (r != KW_ENOMEM)
         return r == KW_OK ? ptr : NULL;
     p = mod_alloc(8, size, self);

@@ -301,6 +301,38 @@ static void ring_span_reader(void *arg)
     }
 }
 
+/* Somebody who is neither of the two sides and asks how full the ring is. */
+static uint32_t ring_asked, ring_wrong;
+static void ring_observer(void *arg)
+{
+    uint32_t most = *(const uint32_t *)arg;
+
+    while (__atomic_load_n(&ring_got, __ATOMIC_RELAXED) < RING_WORDS) {
+        ring_wrong += kw_ring_used(&ring) > most;
+        ring_asked++;
+    }
+}
+
+static void test_ring_observer(void)
+{
+    static uint32_t buf[16], most = sizeof(buf);
+    uint32_t i;
+
+    if (NCORES < 3)
+        return;
+    ring_got = ring_bad = ring_asked = ring_wrong = 0;
+    CHECK(kw_ring_init(&ring, buf, sizeof(buf)) == KW_OK);
+    stay(KW_CORE(0));
+    start(0, ring_reader, KW_CORE(NCORES - 1));
+    CHECK(kw_thread_create(&th[1], "asks", ring_observer, &most, stacks[1], sizeof(stacks[1]), 10, KW_CORE(1)) == KW_OK);
+    for (i = 0; i < RING_WORDS; )
+        i += kw_ring_put(&ring, &i, sizeof(i)) == sizeof(i);
+    CHECK(kw_thread_join(&th[0], KW_FOREVER) == KW_OK && kw_thread_join(&th[1], KW_FOREVER) == KW_OK);
+    CHECK(ring_got == RING_WORDS && ring_bad == 0);
+    CHECK(ring_asked > 0 && ring_wrong == 0);
+    stay(KW_AFFINITY_ANY);
+}
+
 static void test_ring_order(void)
 {
     static uint32_t buf[1024];
@@ -615,6 +647,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_set_against_add)
     KW_TEST(test_work_resubmit)
     KW_TEST(test_ring_order)
+    KW_TEST(test_ring_observer)
     KW_TEST(test_smp_call_data)
     KW_TEST(test_smp_call_complete)
 #if KW_CFG_NUM_CORES > 2
