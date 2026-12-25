@@ -254,6 +254,26 @@ int kw_heap_info(kw_heap_t *h, uint32_t region, struct kw_heap_info *out)
     return out->base ? KW_OK : KW_EINVAL;
 }
 
+#if KW_CFG_MEM_STATS
+int kw_heap_marks(kw_heap_t *h, struct kw_heap_info *out)
+{
+    const struct kw_heap_region *r;
+    uint32_t key;
+
+    memset(out, 0, sizeof(*out));
+    key = kw_spin_lock(&h->lock);
+    for (r = h->regions; r; r = r->next)
+        out->size += r->size;
+    if (h->regions) {
+        out->base = (uintptr_t)h->regions;
+        out->free_bytes = h->free_bytes;
+        out->least_free = h->regions->least_free;
+    }
+    kw_spin_unlock(&h->lock, key);
+    return out->base ? KW_OK : KW_EINVAL;
+}
+#endif
+
 /* ---- exports for loadable modules ------------------------------------------------------------------ */
 #include <kw/kw_export.h>
 KW_EXPORT_RULE(ipc, "nofollow kw_heap_region");

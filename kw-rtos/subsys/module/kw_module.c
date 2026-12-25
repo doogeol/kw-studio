@@ -141,6 +141,17 @@ uint32_t kw_mod_free_bytes(void)
     return HEAP->free_bytes;
 }
 
+#if KW_CFG_MEM_STATS
+kw_heap_t *kw_mod_arena(void)
+{
+#if KW_CFG_SYS_HEAP
+    if (g.system)
+        return NULL;
+#endif
+    return g.heap.regions ? &g.heap : NULL;
+}
+#endif
+
 /* ---- registry -------------------------------------------------------------- */
 static struct kw_mod *find(const char *name)            /* lock held */
 {

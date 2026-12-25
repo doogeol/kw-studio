@@ -25,7 +25,7 @@ OURS = re.compile(r'(__)?kw_(log|crash|sup|recovery|mline|xfer|diag|image_info|b
 SECTIONS = ('.kw_info', '.note.gnu.build-id', '.kw_logstr', '.kw_crash')
 # Option -> what the rules at the end of kw/kw_config.h demand with it.
 INFO, SHELL = {'IMAGE_INFO': 1}, {'SHELL': 1}
-OPTIONS = {'IMAGE_INFO': {}, 'LOG_LEVEL': INFO, 'LOG_TEXT': {}, 'LOG_KEEP': INFO, 'LOG_SYNC': {}, 'COUNTERS': {},
+OPTIONS = {'IMAGE_INFO': {}, 'LOG_LEVEL': INFO, 'LOG_TEXT': {}, 'LOG_KEEP': INFO, 'LOG_SYNC': {}, 'COUNTERS': {}, 'MEM_STATS': {},
            'CRASH_RECORD': INFO, 'SUPERVISE': {}, 'RECOVERY': {**INFO, 'CRASH_RECORD': 1}, 'DIAG_SHELL': {**INFO, **SHELL},
            'XFER': SHELL}
 

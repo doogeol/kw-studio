@@ -320,6 +320,19 @@ python3 scripts/kw version build/emu_m0-make/images/diag_shell/diag_shell.elf bu
 
 커밋은 빌드할 때마다 `git`에서 읽는다. 커밋하지 않은 변경이 있으면 `with changes`가 붙는다. 저장소가 없는 소스는 환경 변수 `KW_SOURCE_ID`(16진수 8자리 이상)와 `KW_SOURCE_FLAGS`(1: 변경 있음)로 알려 준다. 신원이 없는 파일이면 종료 상태가 1이다.
 
+## 돌아가는 장치의 상태 보기
+
+`KW_CFG_DIAG_SHELL=1`이면 셸에 명령 `status`가 생긴다. 코어, 스레드, 장치, 감시 대상, 메모리, 카운터의 값을 날것으로 내보내고, 표와 이름과 부하는 PC에서 만든다. 빌드 ID가 맞는 ELF가 있으면 장치와 카운터가 이름으로 나온다. `--emu`는 돌리는 이미지의 ELF를 알아서 쓴다.
+
+```sh
+python3 scripts/kw status --emu emu_m0:diag_shell           # 시뮬레이터
+python3 scripts/kw status --emu emu_m0:diag_shell --json    # 프로그램용
+```
+
+실제 보드는 `--port 장치`로 연결하고 `--elf 파일`로 이름을 준다. `--watch 2`는 2초마다 다시 묻고, 두 표본의 차이로 코어와 스레드의 부하를 계산한다.
+
+드라이버나 응용이 사건을 셀 때는 `KW_CFG_COUNTERS=1`과 `KW_COUNTER(이름)`, `KW_COUNT(이름)`을 쓴다(`include/kw/counters.h`). 하나에 RAM 4바이트이고 등록할 필요가 없다. `KW_CFG_MEM_STATS=1`이면 시스템 힙과 모듈 메모리가 가장 적게 남았던 크기도 나온다. 다른 힙과 큐는 `kw_diag_watch_heap()`, `kw_diag_watch_queue()`로 알려 준다(`include/kw/diag.h`).
+
 ## 크기 보고서와 한도
 
 | 열 | 뜻 |

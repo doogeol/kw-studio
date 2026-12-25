@@ -255,6 +255,11 @@ void kw_mod_exit(int code);
 
 /* Bytes that are free for modules; one block may get less. Any context. */
 uint32_t kw_mod_free_bytes(void);
+#if KW_CFG_MEM_STATS
+/* The heap made of the memory that kw_mod_init() was given, for kw_heap_marks(). NULL before that call, and when modules live
+ * in the system heap. For the firmware only: nobody else may allocate there. Any context. */
+kw_heap_t *kw_mod_arena(void);
+#endif
 
 /* ---- modules in files (KW_CFG_FS) ------------------------------------------------------------------ */
 struct kw_fs;

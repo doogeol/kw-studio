@@ -55,7 +55,7 @@ Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool 
 | [`send`](#kw-send) | run a shell command of the device that takes a file (not built yet) |
 | [`update`](#kw-update) | install an image in a slot of the device and see that it runs (not built yet) |
 | [`log`](#kw-log) | the log of a device as text (not built yet) |
-| [`status`](#kw-status) | threads, cores, devices and counters of a device (not built yet) |
+| [`status`](#kw-status) | threads, cores, devices and counters of a device |
 | [`crash`](#kw-crash) | decode the crash record of a device (not built yet) |
 | [`doc`](#kw-doc) | write the generated documents anew |
 | [`help`](#kw-help) | this list, or everything about one command |
@@ -708,8 +708,6 @@ kw status (--port DEVICE | --cmd COMMAND | --emu BOARD) [--baud N] [--watch SECO
 ```
 
 Threads, cores, devices and counters of a device.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|

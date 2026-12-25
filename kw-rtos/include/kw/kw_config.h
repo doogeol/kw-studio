@@ -854,14 +854,15 @@
 #endif
 
 /* @kwopt KW_CFG_COUNTERS bool
- * Counters with a name for drivers and applications (KW_COUNTER() in kw/counters.h). 4 bytes of RAM each.
- * STAND-IN: they count, and no command prints them yet. */
+ * Counters with a name for drivers and applications (KW_COUNTER() in kw/counters.h), shown by the shell command status. 4 bytes
+ * of RAM each. */
 #ifndef KW_CFG_COUNTERS
 #define KW_CFG_COUNTERS 0
 #endif
 
 /* @kwopt KW_CFG_MEM_STATS bool
- * Low-water marks of heaps and of the module memory and high-water marks of queues, shown by the shell command status. */
+ * Low-water marks of heaps and of the module memory and high-water marks of queues (4 bytes of RAM each). The shell command
+ * status shows the system heap, the module memory and what kw_diag_watch_heap() and kw_diag_watch_queue() name. */
 #ifndef KW_CFG_MEM_STATS
 #define KW_CFG_MEM_STATS 0
 #endif
@@ -926,8 +927,7 @@
 #endif
 
 /* @kwopt KW_CFG_DIAG_SHELL bool
- * Shell commands version, status, log, crash and reset, which "kw status", "kw log" and "kw crash" use, too.
- * STAND-IN: the functions are there and do nothing yet. */
+ * Shell commands version, status, log, crash and reset, which "kw status", "kw log" and "kw crash" use, too. */
 #ifndef KW_CFG_DIAG_SHELL
 #define KW_CFG_DIAG_SHELL 0
 #endif

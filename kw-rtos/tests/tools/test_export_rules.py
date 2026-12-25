@@ -36,6 +36,7 @@ NOT_NAMED = {
     'kw/kw_module.h': {**{f'KW_MOD_{n}': LOADER for n in ('ABI', 'NAME_LEN', 'HDR_SIZE', 'MAX_WORDS', 'NO_EXIT', 'PRIO_DEFAULT', 'MIN_STACK',
                                                           'CRC_GOOD', 'DRIVER', 'APP')},
                        'KW_MOD_COMMIT': 'no module calls the loader', 'KW_MOD_DETACH': 'no module calls the loader'},
+    'kw/kw_shell.h': {'KW_SHELL_WRITE': SEEN},          # whether kw_shell_io_t has the member write
 }
 TICKS = re.compile(r'\buint32_t (?:timeout|ticks|delay)\b')
 # Header, the constant that is given another value, exports whose key must change, one of another class whose key must stay.

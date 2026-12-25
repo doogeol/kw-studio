@@ -2,6 +2,7 @@
 #include "../test_host.h"
 #include <kw/boot.h>
 #include <kw/console.h>
+#include <kw/counters.h>
 #include <kw/crc.h>
 #include <kw/diag.h>
 #include <kw/kw_shell.h>
@@ -13,6 +14,9 @@ static kw_shell_t shell;
 static uint32_t shell_stack[384];
 static KW_NOINIT uint32_t starts;           /* survives a warm reset */
 static uint32_t rx_crc, rx_len;
+
+KW_COUNTER(starts_asked);
+KW_COUNTER(bytes_taken);
 
 static uint32_t number_of(const char *s)
 {
@@ -37,6 +41,7 @@ static int cmd_starts(kw_shell_t *sh, int argc, char **argv)
 
     (void)argc;
     (void)argv;
+    KW_COUNT(starts_asked);
     kw_mline_begin(&m, 'Z');
     kw_mline_hex(&m, starts & 0xFFFFu);
     kw_mline_hex(&m, kw_boot_info() != NULL ? kw_boot_info()->reset : 0xFFu);
@@ -50,6 +55,7 @@ static int take_write(void *ctx, const void *data, uint32_t len)
     (void)ctx;
     rx_crc = kw_crc32(rx_crc, data, len);
     rx_len += len;
+    KW_COUNT(bytes_taken);          /* the shell hands on one at a time */
     return KW_OK;
 }
 

@@ -654,6 +654,9 @@ void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap)
     q->count = q->head = q->tail = 0;
     q->lock.locked = 0;
     q->nwait = 0;
+#if KW_CFG_MEM_STATS
+    q->most = 0;
+#endif
 }
 
 static void msgq_put(kw_msgq_t *q, const void *item)
@@ -661,6 +664,10 @@ static void msgq_put(kw_msgq_t *q, const void *item)
     memcpy(q->buf + q->tail * q->item, item, q->item);
     q->tail = (q->tail + 1 == q->cap) ? 0 : q->tail + 1;
     q->count++;
+#if KW_CFG_MEM_STATS
+    if (q->count > q->most)
+        q->most = q->count;
+#endif
 }
 
 static void msgq_get(kw_msgq_t *q, void *item)

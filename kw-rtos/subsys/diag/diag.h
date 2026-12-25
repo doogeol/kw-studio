@@ -38,6 +38,12 @@ void kw_diag_xfer_init(void);
 static inline void kw_diag_xfer_init(void) { }
 #endif
 
+#if KW_CFG_SUPERVISE
+/* kw_sup.c: entry `i` of the table of clients, 0..KW_CFG_SUP_CLIENTS - 1, for the command status: its name, or NULL if the entry
+ * is free. *period and *left, in runs of the timer of supervision: its time-out, and what is left of it. Thread. */
+const char *kw_diag_sup_client(uint32_t i, uint32_t *period, uint32_t *left);
+#endif
+
 /* ---- shell commands: a kw_shell_fn each, in the source of the part. Thread of the shell ------------ */
 #if KW_CFG_DIAG_SHELL
 #include <kw/kw_shell.h>

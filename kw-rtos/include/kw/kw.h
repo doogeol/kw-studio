@@ -475,6 +475,9 @@ typedef struct kw_msgq {
     uint32_t item, cap, count, head, tail;
     kw_spinlock_t lock;          /* protects this object's own state */
     uint32_t nwait;              /* threads waiting or polling here */
+#if KW_CFG_MEM_STATS
+    uint32_t most;               /* highest `count` so far */
+#endif
 } kw_msgq_t;
 /* buf: room for `cap` items of item_size bytes each. */
 void kw_msgq_init(kw_msgq_t *q, void *buf, uint32_t item_size, uint32_t cap);
@@ -779,6 +782,11 @@ struct kw_heap_info {
  * or KW_HEAP_ALL. KW_OK, or KW_EINVAL: no such region. It visits every block with
  * interrupts masked: for finding sizes, not for a path with a deadline. Thread. */
 int kw_heap_info(kw_heap_t *h, uint32_t region, struct kw_heap_info *out);
+#if KW_CFG_MEM_STATS
+/* Only base, size, free_bytes and least_free of the whole heap; the other fields are 0. It visits no block: a few
+ * instructions per region, for a system that is at work. KW_OK, or KW_EINVAL: the heap has no memory yet. Any context. */
+int kw_heap_marks(kw_heap_t *h, struct kw_heap_info *out);
+#endif
 
 #if KW_CFG_SYS_HEAP
 /* ---- system heap: all RAM that the image leaves free (doc/heap.md) ------ */

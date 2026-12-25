@@ -20,6 +20,31 @@ uint32_t kw_diag_init(void);
 static inline uint32_t kw_diag_init(void) { return 0u; }
 #endif
 
+/* ---- memory in the command status (KW_CFG_MEM_STATS) ---- */
+/* Kinds of a line $KS,mem: a heap, a message queue, the memory of loadable modules. */
+#define KW_DIAG_MEM_HEAP    1u
+#define KW_DIAG_MEM_QUEUE   2u
+#define KW_DIAG_MEM_MODULES 3u
+struct kw_heap;
+struct kw_msgq;
+/* Says that a heap or a queue is of interest. Static storage of the caller, one for each object; the fields are private. */
+struct kw_diag_mark {
+    struct kw_diag_mark *next;
+    uint32_t kind;
+    void *object;
+};
+#if KW_CFG_MEM_STATS && KW_CFG_DIAG_SHELL
+/* The command status shows the object from now on: its size, what is free (heap) or used (queue) now, and the least or the most
+ * so far. The system heap and the memory given to kw_mod_init() are shown without a call. For objects of the firmware that
+ * stay for ever: there is no way back, so a module must not call it. mark: not in use for another object; a second call with
+ * the same mark does nothing. The object may be initialised later if its storage is zero until then. Thread or boot. */
+void kw_diag_watch_heap(struct kw_diag_mark *mark, struct kw_heap *heap);
+void kw_diag_watch_queue(struct kw_diag_mark *mark, struct kw_msgq *queue);
+#else
+static inline void kw_diag_watch_heap(struct kw_diag_mark *mark, struct kw_heap *heap) { (void)mark; (void)heap; }
+static inline void kw_diag_watch_queue(struct kw_diag_mark *mark, struct kw_msgq *queue) { (void)mark; (void)queue; }
+#endif
+
 #ifdef __cplusplus
 }
 #endif

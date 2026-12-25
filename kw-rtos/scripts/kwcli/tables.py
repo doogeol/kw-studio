@@ -12,6 +12,7 @@ HEADERS = {
     'medium': ('kw/boot_share.h', r'KW_BOOT_MEDIUM_(\w+)'),
     'how': ('kw/boot_share.h', r'KW_BOOT_HOW_(\w+)'),
     'device': ('kw/device.h', r'KW_DEV_(UNBOUND|STARTING|READY|STOPPING|SUSPENDED|FAILED)'),
+    'thread': ('kw/kw.h', r'KW_THREAD_(INACTIVE|READY|RUNNING|BLOCKED|SUSPENDED|DEAD|SLEEPING)'),
     'crash': ('kw/crash.h', r'KW_CRASH_(FAULT|FAULT_MODULE|FAULT_FATAL|FATAL|SUPERVISION|PANIC)'),
     'recovery': ('kw/recovery.h', r'KW_RECOVER_(\w+)'),
 }

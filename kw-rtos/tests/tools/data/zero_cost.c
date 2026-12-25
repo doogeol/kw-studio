@@ -11,6 +11,7 @@
 #include <kw/recovery.h>
 #include <kw/supervise.h>
 #if KW_CFG_SHELL
+#include <kw/device.h>
 #include <kw/kw_shell.h>
 #endif
 
@@ -61,6 +62,7 @@ static void start_shell(void)
 {
     static const kw_shell_io_t io = { .putc = put };
 
+    (void)kw_dev_init(0);           /* a firmware with a console has started its devices: the list of them is in the image */
     kw_shell_init(&shell, &io);
     kw_shell_feed(&shell, '\n');
 }

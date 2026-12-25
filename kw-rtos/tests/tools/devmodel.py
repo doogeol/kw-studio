@@ -35,8 +35,9 @@ class DeviceModel(Link):
     def __init__(self, newline=b'\r\n', raw_lines=True, build_id=bytes(range(1, 21)), block=128):
         self.newline, self.raw_lines, self.build_id, self.block = newline, raw_lines, build_id, block
         self.clock, self.out, self.input = 0.0, bytearray(), collections.deque()
+        self.samples = 0
         self.requests, self.received, self.expected, self.closed = 0, bytearray(), None, False
-        self.commands = {'version': version, 'echo': echo, 'xfer': xfer, 'take': take}
+        self.commands = {'version': version, 'status': status, 'echo': echo, 'xfer': xfer, 'take': take}
         self.thread = self.shell()
         self.deadline = self.clock + next(self.thread)
 
@@ -113,6 +114,25 @@ def version(device, args):
     device.line('V', 0x000100, 1, *word, 0, 2, 0x4B01 << 16 | 2, 1, 1000)
     return 0
     yield
+
+
+def status(device, args):
+    """status: one core, two threads, a failed device. Between two calls 100 ticks pass; the core idles in 75 of them, one thread
+    runs in 25."""
+    yield from version(device, args)
+    n = device.samples = device.samples + 1
+    lines = [('S', 'up', 100 * n, 1, 0, 3, 1, 1, 1), ('S', 'boot', 0x4B010007, 0x03030100, 0x00000301, 0x00000111, 0, 2),
+             ('S', 'core', 0, 1, 12 * n, 0, 75 * n - 5),
+             ('S', 'thr', 0x20000100, 2 << 16 | 3 << 8, 1024, 600, 5, 25 * n, mline.Text('shell')),
+             ('S', 'thr', 0x20000200, 3 << 16 | 9 << 8 | 0xFF, 512, 8, 0, 0, mline.Text('')),
+             ('S', 'dev', 0, 0x10001000, 2, 0), ('S', 'dev', 1, 0x10001014, 5, -5), ('S', 'sup', 1, 10, 9, mline.Text('pump')),
+             ('S', 'mem', 1, 0x20000300, 4096, 4000, 100), ('N', 0, 0, 7), ('N', 16, 1)]
+    for at, line in enumerate(lines):
+        device.line(*line)
+        if at == 4:
+            device.line('L', n, 1, mline.Text('a line of the log'))
+    device.line('S', 'end', len(lines) - 1)
+    return 0
 
 
 def echo(device, args):
