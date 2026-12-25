@@ -61,6 +61,8 @@ struct emmc_card_fault {
     uint8_t  switch_error_index;    /* every CMD6 for this byte of EXT_CSD fails with SWITCH_ERROR; 0: off */
     uint8_t  ignore_rst_n;          /* 1: the pin is not wired */
     uint8_t  flush_fails;           /* 1: every flush of the cache ends with the general error, status bit 19 */
+    uint8_t  flush_loses;           /* 1: the next flush with something to store does so, and what was cached is lost */
+    uint8_t  not_ready;             /* so many of the next CMD13 in the transfer state are answered without READY_FOR_DATA */
     uint8_t  broken_line_mask;      /* bit n: DATn is stuck: every block on a width that uses it is corrupted */
 };
 
@@ -101,6 +103,9 @@ struct emmc_card {
     uint8_t  state;
     uint8_t  busy, stuck;           /* DAT0 is low; this phase has no end */
     uint8_t  clock_moved, slow_set; /* the clock changed while busy; it was set to 400 kHz or less since the last command */
+    uint8_t  fresh;                 /* neither CMD0 nor CMD1 since the power came */
+    uint64_t clock_since;           /* the clock has its rate since then */
+    uint64_t quiet_since;           /* end of the last transaction: a response, a block, a busy phase */
     uint16_t rca;
     uint32_t latched;               /* error bits for the next R1 */
     uint32_t cmd1_arg;
@@ -165,6 +170,8 @@ void emmc_card_log_clear(struct emmc_card *c);
  *   - a command other than CMD12 and CMD13, or a block, while DAT0 is low; a clock that was stopped or changed while DAT0
  *     was low. Allowed is one sequence, for a device that is stuck: the clock is set to 400 kHz or less, and CMD0 follows as
  *     the next command
+ *   - a clock that was stopped or changed within 8 clocks of a transaction
+ *   - the first CMD0 or CMD1 after power-on within 1 ms or 74 clocks of the start of the clock
  *   - a command between CMD23 and CMD18 or CMD25, unless the host saw the CMD23 fail
  *   - CMD1 that is repeated with another argument; CMD0 with an argument
  *   - CMD6 for a byte that is read-only or can be programmed once only; for byte 179 in the write-byte mode, or naming other

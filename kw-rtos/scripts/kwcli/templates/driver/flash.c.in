@@ -1,0 +1,136 @@
+A flash memory of 4 KiB, one cell per word, erased in one piece.
+== include
+#include <kw/drivers/flash.h>
+== members
+    struct kw_drv_wait wait;
+    kw_drv_mutex_t lock;            /* one call at a time */
+== proto
+
+#define @UP@_SIZE 4096u             /* bytes */
+== run
+yes
+== ops
+static int @NAME@_begin(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len)
+{
+    struct @NAME@_data *d = dev->data;
+    int r;
+
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    if (buf == NULL || off > @UP@_SIZE || len > @UP@_SIZE - off)          /* the sum could wrap around */
+        return KW_EINVAL;
+    r = kw_drv_mutex_lock(&d->lock);
+    if (r == KW_OK && !kw_dev_is_ready(dev)) {                          /* it may have changed meanwhile */
+        kw_drv_mutex_unlock(&d->lock);
+        r = KW_ENODEV;
+    }
+    return r;
+}
+
+static int @NAME@_read(const struct kw_device *dev, uint32_t off, void *buf, uint32_t len)
+{
+    struct @NAME@_data *d = dev->data;
+    uint8_t *to = buf;
+    uint32_t i, word = 0;
+    int r = @NAME@_begin(dev, off, buf, len);
+
+    if (r != KW_OK)
+        return r;
+    for (i = 0; r == KW_OK && i < len; i++) {
+        if (i == 0u || ((off + i) & 3u) == 0u)
+            r = @NAME@_run(dev, @UP@_CMD_READ, (off + i) / 4u, &word);
+        if (r == KW_OK)
+            to[i] = (uint8_t)(word >> (8u * ((off + i) & 3u)));
+    }
+    kw_drv_mutex_unlock(&d->lock);
+    return r;
+}
+
+static int @NAME@_write(const struct kw_device *dev, uint32_t off, const void *buf, uint32_t len)
+{
+    struct @NAME@_data *d = dev->data;
+    const uint8_t *from = buf;
+    uint32_t i, word, shift;
+    int r = @NAME@_begin(dev, off, buf, len);
+
+    if (r != KW_OK)
+        return r;
+    for (i = 0; r == KW_OK && i < len; i++) {                           /* programming clears bits, it sets none */
+        shift = 8u * ((off + i) & 3u);
+        r = @NAME@_run(dev, @UP@_CMD_READ, (off + i) / 4u, &word);
+        if (r == KW_OK) {
+            word &= (uint32_t)from[i] << shift | ~(0xFFu << shift);
+            r = @NAME@_run(dev, @UP@_CMD_WRITE, (off + i) / 4u, &word);
+        }
+    }
+    kw_drv_mutex_unlock(&d->lock);
+    return r;
+}
+
+static int @NAME@_erase(const struct kw_device *dev, uint32_t off, uint32_t len)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t i, word = 0xFFFFFFFFu;
+    int r;
+
+    if (off != 0u || len != @UP@_SIZE)
+        return KW_EINVAL;
+    r = @NAME@_begin(dev, off, &word, len);
+    if (r != KW_OK)
+        return r;
+    for (i = 0; r == KW_OK && i < @UP@_SIZE / 4u; i++)
+        r = @NAME@_run(dev, @UP@_CMD_WRITE, i, &word);
+    kw_drv_mutex_unlock(&d->lock);
+    return r;
+}
+
+static int @NAME@_geometry(const struct kw_device *dev, struct kw_storage_geometry *g)
+{
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    *g = (struct kw_storage_geometry){ .unit = 1u, .count = @UP@_SIZE, .erase_units = @UP@_SIZE };
+    return KW_OK;
+}
+
+static int @NAME@_info(const struct kw_device *dev, struct kw_flash_info *fi)
+{
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    *fi = (struct kw_flash_info){ .size = @UP@_SIZE, .lines_rd = 1, .lines_wr = 1, .erase_min = @UP@_SIZE };
+    return KW_OK;
+}
+== api
+struct kw_flash_ops
+    .read = @NAME@_read, .geometry = @NAME@_geometry, .info = @NAME@_info, .write = @NAME@_write, .erase = @NAME@_erase,
+== extra
+  "partition-unit": 1,
+== probe
+    struct @NAME@_data *d = dev->data;
+
+    kw_drv_mutex_init(&d->lock);
+    return @NAME@_hw_init(dev);
+== suspend
+    struct @NAME@_data *d = dev->data;
+    int r = kw_drv_mutex_lock(&d->lock);    /* waits for the call that runs */
+
+    if (r != KW_OK)
+        return r;
+    @NAME@_off(dev);
+    kw_drv_mutex_unlock(&d->lock);
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    static const uint8_t text[] = "written by the test";
+    struct kw_storage_geometry g;
+    struct kw_flash_info fi;
+    uint8_t in[sizeof text + 2u];
+
+    CHECK(kw_flash_geometry(DEV, &g) == KW_OK && g.unit == 1u && g.count == 4096u && g.erase_units == 4096u);
+    CHECK(kw_flash_info(DEV, &fi) == KW_OK && fi.size == 4096u);
+    CHECK(kw_flash_erase(DEV, 0, 4096) == KW_OK);
+    CHECK(kw_flash_write(DEV, 7, text, sizeof text) == KW_OK);
+    CHECK(kw_flash_read(DEV, 6, in, sizeof in) == KW_OK && memcmp(in + 1, text, sizeof text) == 0);
+    CHECK(in[0] == 0xFFu && in[sizeof in - 1u] == 0xFFu);
+    CHECK(kw_flash_read(DEV, 4090, in, 7) == KW_EINVAL);
+}

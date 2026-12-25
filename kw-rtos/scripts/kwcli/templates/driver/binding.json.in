@@ -1,0 +1,13 @@
+{
+  "doc": "Driver @NAME@ of class @CLASS@, written by kw new driver: the registers are invented until somebody replaces them",
+  "compatible": "@COMPATIBLE@",
+  "driver": "@NAME@",
+  "class": "@CLASS@",
+@EXTRA@  "sources": ["@CLASS@/@NAME@.c"],
+  "header": "@CLASS@/@NAME@.h",
+  "data": "struct @NAME@_data",
+  "isr": true,
+  "fields": [
+    {"name": "res", "type": "res", "optional": true}
+  ]
+}

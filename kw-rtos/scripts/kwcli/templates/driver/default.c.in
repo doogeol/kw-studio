@@ -1,0 +1,25 @@
+What a class file does not say. Each part begins with a line "== name"; new.py puts it at @NAME IN CAPITALS@ of the other files.
+== system
+== include
+== part
+== members
+== run
+no
+== polled
+== isr
+== done
+== probe
+    return @NAME@_hw_init(dev);
+== resume
+    return @NAME@_hw_init(dev);
+== suspend
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+
+    @NAME@_off(dev);
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return KW_OK;
+== testinclude
+== config
+== props
+== extra

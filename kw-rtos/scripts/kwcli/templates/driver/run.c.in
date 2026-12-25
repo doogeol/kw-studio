@@ -1,0 +1,24 @@
+/* One command of the block; the caller has the device for itself. KW_OK; KW_ETIMEOUT, KW_EISR: the command was stopped. */
+static int @NAME@_run(const struct kw_device *dev, uint32_t cmd, uint32_t cell, uint32_t *data)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key;
+    int r;
+
+    wr(dev, @UP@_ADDR, cell);
+    if (cmd == @UP@_CMD_WRITE)
+        wr(dev, @UP@_DATA, *data);
+    kw_drv_wait_prepare(&d->wait, dev);
+    wr(dev, @UP@_CMD, cmd);
+    r = kw_drv_wait(&d->wait, dev, @NAME@_isr, 10000u);
+    if (r != KW_OK) {
+        key = kw_drv_spin_lock(&d->irq_lock);       /* the command may end now: no later wait may see that */
+        wr(dev, @UP@_CMD, @UP@_CMD_ABORT);
+        wr(dev, @UP@_STATUS, @UP@_ST_DONE);
+        kw_drv_spin_unlock(&d->irq_lock, key);
+    } else if (cmd == @UP@_CMD_READ) {
+        *data = rd(dev, @UP@_DATA);
+    }
+    return r;
+}
+

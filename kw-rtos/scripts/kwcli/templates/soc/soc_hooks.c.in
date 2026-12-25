@@ -1,0 +1,4 @@
+/* Functions of chip @NAME@. Written by "kw new soc": stubs, as in kw_soc.h. A function that this chip does not need goes away
+ * with its mark: the tree has an empty one where kw/kw_arch.h says "weak". */
+@INCLUDES@#include <kw/port.h>
+@FUNCTIONS@

@@ -190,6 +190,19 @@ static void test_command_words(void)
     CLEAN();
 }
 
+/* Right behind a failed command the level of DAT0 is the true one, though the reset of the lines spoils it for a while. */
+static void test_level_after_error(void)
+{
+    attached();
+    card.fault.busy_us = 5000;
+    card.fault.rsp_crc_cmd = 0;
+    CHECK(sdhci_cmd(&dev, 6, 0x03AF0100u, KW_MMC_RSP_R1B) == KW_EIO && kw_mmc_card_busy(&dev) == 1);
+    sdhci_settle(&dev);
+    card.fault.silent_cmd = 0;
+    CHECK(sdhci_cmd(&dev, 13, RCA, R1) == KW_ETIMEOUT && kw_mmc_card_busy(&dev) == 0);
+    CLEAN();
+}
+
 /* ---- S3, the part below the protocol ---- */
 static void test_long_response(void)
 {
@@ -201,6 +214,7 @@ static void test_long_response(void)
         emmc_card_csd(&card)[i] ^= 0x00F00000u >> i;
     }
     CHECK(sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK);
+    kw_drv_udelay(1000u);
     CHECK(sdhci_cmd(&dev, 0, 0, KW_MMC_F_INIT) == KW_OK);
     CHECK(sdhci_cmd(&dev, 1, 0x40FF8080u, KW_MMC_RSP_R3) == KW_OK && last.resp[0] == 0xC0FF8080u);
     CHECK(sdhci_cmd(&dev, 2, 0, KW_MMC_RSP_R2) == KW_OK);
@@ -586,6 +600,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_bring_up)
     KW_TEST(test_no_controller)
     KW_TEST(test_command_words)
+    KW_TEST(test_level_after_error)
     KW_TEST(test_long_response)
     KW_TEST(test_divider)
     KW_TEST(test_clock_of_the_chip)

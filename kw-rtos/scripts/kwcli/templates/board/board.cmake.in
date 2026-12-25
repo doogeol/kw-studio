@@ -1,0 +1,10 @@
+# Board @NAME@. Written by "kw new board": doc/porting/CONTRACT.md lists what a board provides, "kw port check" says what is missing.
+set(KW_SOC          @SOC@)
+set(KW_CPU_DEFAULT  @CPU@)
+# One core, which needs no lock between cores, until the items of level 2 are good (doc/porting/CONTRACT.md). Then the number of
+# cores, and without the second option the lock that soc.cmake chooses.
+set(KW_BOARD_CONFIG ${KW_PROFILE_SMALL}
+    KW_CFG_BOOT_VERSION=1
+    KW_CFG_NUM_CORES=1 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP)
+# Number of the board in the boot contract, for the header of an image file.
+set(KW_BOARD_BOOT_BOARD_ID @BOARD_ID@)

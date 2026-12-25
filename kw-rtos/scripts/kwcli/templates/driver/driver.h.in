@@ -1,0 +1,42 @@
+/* Registers and data of driver @NAME@ ("@COMPATIBLE@"), class @CLASS@.
+ *
+ * THE REGISTERS ARE INVENTED: "kw new driver" wrote them, so that driver, model and test work together from the start. Replace
+ * them by those of the IP, here and in tests/models/@NAME@_model.c. */
+#ifndef DRV_@UP@_H
+#define DRV_@UP@_H
+
+#include <kw/drv_os.h>
+#include <kw/reg.h>
+@INCLUDE@
+/* Offsets of the 32-bit registers. */
+#define @UP@_ID         0x00u           /* read only: @UP@_ID_VALUE */
+#define @UP@_ID_VALUE   0x4B570001u
+#define @UP@_CTRL       0x04u
+#define @UP@_CTRL_EN    KW_BIT(0)       /* the block works */
+#define @UP@_CTRL_IE    KW_BIT(1)       /* interrupt while STATUS.DONE is set */
+#define @UP@_CTRL_RXIE  KW_BIT(2)       /* ... while a received byte waits */
+#define @UP@_CTRL_TXIE  KW_BIT(3)       /* ... while there is room for a byte to send */
+#define @UP@_STATUS     0x08u
+#define @UP@_ST_DONE    KW_BIT(0)       /* a command has ended, or COUNT has reached COMPARE; write 1 to clear */
+#define @UP@_ST_RXNE    KW_BIT(1)       /* read only: a received byte waits in FIFO */
+#define @UP@_ST_TXNF    KW_BIT(2)       /* read only: FIFO takes a byte */
+#define @UP@_ADDR       0x0Cu           /* number of a cell, for CMD */
+#define @UP@_DATA       0x10u           /* what CMD writes, or has read */
+#define @UP@_CMD        0x14u           /* write only: starts a command */
+#define @UP@_CMD_READ   1u              /* DATA = cell ADDR */
+#define @UP@_CMD_WRITE  2u              /* cell ADDR = DATA */
+#define @UP@_CMD_NOP    3u              /* nothing but STATUS.DONE */
+#define @UP@_CMD_ABORT  4u              /* ends the command that runs, disarms COMPARE */
+#define @UP@_VALUE0     0x18u           /* two words that the block keeps */
+#define @UP@_VALUE1     0x1Cu
+#define @UP@_COUNT      0x20u           /* read only: microseconds */
+#define @UP@_COMPARE    0x24u           /* a write arms it */
+#define @UP@_FIFO       0x28u           /* write: byte to send; read: received byte */
+
+/* Data of one device. All zero before the first probe(). */
+struct @NAME@_data {
+@PART@    kw_drv_spin_t irq_lock;         /* registers and members that the interrupt handler shares with threads */
+    uint8_t on;                     /* the block has its clock */
+@MEMBERS@};
+
+#endif /* DRV_@UP@_H */

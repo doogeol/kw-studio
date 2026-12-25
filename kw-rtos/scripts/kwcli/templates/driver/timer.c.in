@@ -1,0 +1,106 @@
+A counter of microseconds with one alarm.
+== include
+#include <kw/drivers/timer.h>
+== members
+    kw_hwtimer_cb_t cb;             /* the alarm that is set; NULL: none */
+    void *arg;
+    uint8_t calling;                /* 1 + number of the core whose handler runs a callback; 0: none does */
+    uint8_t cancels;                /* cancel_alarm() calls that wait for its end: nobody may set an alarm */
+== isr
+/* Returns 1 if the interrupt was one of this device. */
+static int @NAME@_isr(const struct kw_device *dev)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    int work = (rd(dev, @UP@_STATUS) & @UP@_ST_DONE) != 0u;
+    kw_hwtimer_cb_t cb = work ? d->cb : NULL;
+    void *arg = d->arg;
+
+    if (work)
+        wr(dev, @UP@_STATUS, @UP@_ST_DONE);
+    if (cb != NULL) {
+        d->cb = NULL;
+        d->calling = (uint8_t)(kw_core_id() + 1u);
+    }
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    if (cb != NULL) {
+        cb(arg);                                        /* no lock held: it may set the next alarm */
+        key = kw_drv_spin_lock(&d->irq_lock);
+        d->calling = 0;
+        kw_drv_spin_unlock(&d->irq_lock, key);
+    }
+    return work;
+}
+== ops
+static uint32_t @NAME@_read(const struct kw_device *dev) { return rd(dev, @UP@_COUNT); }
+
+static uint32_t @NAME@_get_freq(const struct kw_device *dev) { return kw_dev_is_ready(dev) ? 1000000u : 0u; }
+
+static int @NAME@_set_alarm(const struct kw_device *dev, uint32_t count, kw_hwtimer_cb_t cb, void *arg)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key;
+    int r;
+
+    if (cb == NULL)
+        return KW_EINVAL;
+    key = kw_drv_spin_lock(&d->irq_lock);
+    r = !kw_dev_is_ready(dev) ? KW_ENODEV : d->cancels != 0u ? KW_EBUSY : KW_OK;
+    if (r == KW_OK) {
+        wr(dev, @UP@_CMD, @UP@_CMD_ABORT);                  /* the alarm that this one replaces */
+        wr(dev, @UP@_STATUS, @UP@_ST_DONE);
+        d->cb = cb;
+        d->arg = arg;
+        wr(dev, @UP@_COMPARE, count);
+    }
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return r;
+}
+
+static int @NAME@_cancel_alarm(const struct kw_device *dev)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    int r = kw_dev_is_ready(dev) ? KW_OK : KW_ENODEV;
+
+    if (r == KW_OK) {
+        wr(dev, @UP@_CMD, @UP@_CMD_ABORT);
+        wr(dev, @UP@_STATUS, @UP@_ST_DONE);
+        d->cb = NULL;
+    }
+    d->cancels++;
+    while (d->calling != 0u && d->calling != kw_core_id() + 1u) {       /* the callback runs on another core; its own call goes on */
+        kw_drv_spin_unlock(&d->irq_lock, key);
+        kw_drv_udelay(1);
+        key = kw_drv_spin_lock(&d->irq_lock);
+    }
+    d->cancels--;
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return r;
+}
+== api
+struct kw_timer_ops
+    .read = @NAME@_read, .get_freq = @NAME@_get_freq, .set_alarm = @NAME@_set_alarm, .cancel_alarm = @NAME@_cancel_alarm,
+== test
+static volatile uint32_t calls;
+
+static void alarm(void *arg)
+{
+    CHECK(arg == &model);
+    calls++;
+}
+
+static void test_class(void)
+{
+    uint32_t start = kw_hwtimer_read(DEV), i;
+
+    calls = 0;
+    CHECK(kw_hwtimer_get_freq(DEV) == 1000000u);
+    CHECK(kw_hwtimer_set_alarm(DEV, start + 50u, alarm, &model) == KW_OK);
+    for (i = 0; i < 100u && calls == 0u; i++)
+        (void)kw_thread_sleep(1);
+    CHECK(calls == 1u && (int32_t)(kw_hwtimer_read(DEV) - start) >= 50);
+    CHECK(kw_hwtimer_set_alarm(DEV, kw_hwtimer_read(DEV) + 1000000000u, alarm, &model) == KW_OK);
+    CHECK(kw_hwtimer_cancel_alarm(DEV) == KW_OK && model.armed == 0u);
+    CHECK(kw_hwtimer_set_alarm(DEV, 0, NULL, NULL) == KW_EINVAL && calls == 1u);
+}

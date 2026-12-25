@@ -1,0 +1,75 @@
+Byte k of every message goes to, or comes from, cell address + k.
+== include
+#include <kw/drivers/i2c.h>
+== part
+    struct kw_i2c_bus bus;          /* first member: the class finds it at dev->data */
+== members
+    struct kw_drv_wait wait;
+== run
+yes
+== ops
+static int @NAME@_xfer(const struct kw_device *dev, uint16_t addr, const struct kw_i2c_msg *msgs, uint32_t num)
+{
+    uint32_t n, i, word;
+    int r = KW_OK;
+
+    for (n = 0; n < num; n++) {
+        for (i = 0; r == KW_OK && i < msgs[n].len; i++) {
+            word = msgs[n].buf[i];
+            if (msgs[n].flags & KW_I2C_M_READ) {
+                r = @NAME@_run(dev, @UP@_CMD_READ, addr + i, &word);
+                msgs[n].buf[i] = (uint8_t)word;
+            } else {
+                r = @NAME@_run(dev, @UP@_CMD_WRITE, addr + i, &word);
+            }
+        }
+    }
+    return r;
+}
+
+static int @NAME@_set_speed(const struct kw_device *dev, uint32_t hz)
+{
+    wr(dev, @UP@_VALUE0, hz);
+    return KW_OK;
+}
+== api
+struct kw_i2c_ops
+    .xfer = @NAME@_xfer, .set_speed = @NAME@_set_speed,
+== extra
+  "bus": "i2c",
+== props
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+== probe
+    int r = @NAME@_hw_init(dev);
+
+    if (r == KW_OK) {
+        r = kw_i2c_bus_init(dev, 100000u, 0u, 0u, 0u);
+        if (r != KW_OK)
+            @NAME@_off(dev);
+    }
+    return r;
+== resume
+    const struct @NAME@_data *d = dev->data;
+    int r = @NAME@_hw_init(dev);
+
+    return r == KW_OK ? @NAME@_set_speed(dev, d->bus.hz) : r;
+== suspend
+    int r = kw_i2c_bus_lock(dev);           /* waits for the transfer that runs */
+
+    if (r != KW_OK)
+        return r;
+    @NAME@_off(dev);
+    kw_i2c_bus_unlock(dev);
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    static const uint8_t out[3] = { 0xA1, 0x5C, 0x07 };
+    uint8_t in[3] = { 0 };
+
+    CHECK(kw_i2c_write(DEV, 0x50, out, sizeof out) == KW_OK);
+    CHECK(model.cell[0x50] == 0xA1u && model.cell[0x52] == 0x07u);
+    CHECK(kw_i2c_read(DEV, 0x50, in, sizeof in) == KW_OK && memcmp(in, out, sizeof in) == 0);
+}

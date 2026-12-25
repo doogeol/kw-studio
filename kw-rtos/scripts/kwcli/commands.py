@@ -123,6 +123,7 @@ DRY = Arg('--dry', 'print the names of the files, write nothing')
 FROM = Arg('--from', 'derive from this one: only the differences are written', 'BASE')
 CPU = Arg('--cpu', 'CPU kind of include/kw/cpu_kind.h', 'KIND')
 CHIP_ID = Arg('--chip-id', 'chip id of the boot contract; default: the next free test number', 'N', kind=number)
+SAME = Arg('--same-identity', 'a silicon revision: the chip, or the unchanged board that carries it, keeps the numbers of its base')
 TEMPLATE = 'nothing: it fills templates of scripts/kwcli/templates/'
 NEW_BAD = 'a file exists, the base is unknown, or the identity is taken'
 
@@ -196,9 +197,9 @@ COMMANDS = (
     Command('new board', 'a new board, or one derived from another',
             (Arg('name', 'name of the board'), FROM, Arg('--soc', 'its chip', 'SOC'), CPU, CHIP_ID,
              Arg('--board-id', 'board id of the boot contract; default: the lowest free one of the chip', 'N', kind=number),
-             Arg('--same-identity', 'a silicon revision on an unchanged board: it keeps the numbers of its base'), DRY),
+             SAME, DRY),
             runs=TEMPLATE, writes='boards/<name>/', bad=NEW_BAD, handler='new:board'),
-    Command('new soc', 'a new chip, or one derived from another', (Arg('name', 'name of the chip'), FROM, CPU, CHIP_ID, DRY),
+    Command('new soc', 'a new chip, or one derived from another', (Arg('name', 'name of the chip'), FROM, CPU, CHIP_ID, SAME, DRY),
             runs=TEMPLATE, writes='soc/<name>/', bad=NEW_BAD, handler='new:soc'),
     Command('new driver', 'a driver of a class with binding, model and test',
             (Arg('name', 'name of the driver'), Arg('--class', 'class of dts/bindings/classes.json', 'CLASS', required=True),
@@ -213,7 +214,7 @@ COMMANDS = (
              Arg('--kind', 'driver: called by the firmware; app: a program with main()', 'KIND', choices=('driver', 'app')), DRY),
             runs=TEMPLATE, writes='DIR', bad=NEW_BAD, handler='new:module'),
     Command('port check', 'compare a port with the porting contract, one line per rule',
-            (BOARD, Arg('--strict', 'a placeholder is a failure'), JSON), runs='kwbuild.py --target port_conf, kwcheck.py port',
+            (BOARD, Arg('--strict', 'a placeholder is a failure'), JSON), runs='cmake --build --target port_conf, kwcheck.py port',
             writes='build/<board>/port-check.json', bad='something is missing', handler='port:check'),
     Command('port report', 'how far every port got, from the logs of its conformance runs',
             (Arg('log', 'further logs', count='*'), Arg('-o --output', 'write to this file', 'FILE')), runs='nothing',

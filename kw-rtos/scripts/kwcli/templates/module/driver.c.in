@@ -1,0 +1,20 @@
+/* @NAME@: a module that the firmware calls. insmod runs @NAME@_init(), rmmod @NAME@_exit(). */
+#include <kw/kw.h>
+#include <kw/kw_module.h>
+
+static kw_tick_t loaded_at;
+
+/* KW_OK, or a negative code: the module is not loaded then. Thread. */
+static int @NAME@_init(void)
+{
+    loaded_at = kw_tick_get();
+    return KW_OK;
+}
+
+/* Takes back everything that init() has registered. Thread. */
+static void @NAME@_exit(void)
+{
+    loaded_at = 0;
+}
+
+KW_MODULE("@NAME@", 1, @NAME@_init, @NAME@_exit);

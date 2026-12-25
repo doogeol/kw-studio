@@ -91,7 +91,108 @@ static void test_switch_error(void)
     CHECK(kw_emmc_read(HOST, BOOT1, 0, mmc_back, 1) == KW_OK && mmc_sound());
 }
 
+/* The set-up of a card that was in use, with one disturbance at any of its commands: the device is healthy, and that is what the
+ * caller hears. The sequence starts again once. */
+static void test_restart_one_fault(void)
+{
+    uint32_t n, k, kind;
+
+    CHECK(mmc_start('A') == KW_DEV_READY && kw_emmc_restart(HOST) == KW_OK);
+    for (n = k = 0; k < 64u; k++)
+        n += mmc_card.commands[k];
+    CHECK(n > 10u);
+    for (k = 0; k < n; k++)
+        for (kind = FAULT_CRC; kind <= FAULT_SILENT; kind++) {
+            CHECK(mmc_start('A') == KW_DEV_READY);
+            *(kind == FAULT_CRC ? &mmc_card.fault.rsp_crc_cmd : &mmc_card.fault.silent_cmd) = (int32_t)k;
+            CHECK(kw_emmc_restart(HOST) == KW_OK && mmc_card.commands[0] <= 2u && mmc_sound());
+        }
+    CHECK(mmc_start('A') == KW_DEV_READY);                      /* a fault that stays */
+    mmc_fault_on(9, FAULT_CRC, 0, 1000);
+    CHECK(kw_emmc_restart(HOST) == KW_EIO && mmc_card.commands[0] == 2u && H->card.fails == 1u);
+    mmc_fault_on(9, 0, 0, 0);
+    CHECK(kw_emmc_restart(HOST) == KW_OK && mmc_sound());
+}
+
 /* ---- one fault in a transfer ---- */
+static int short_call(uint32_t job)
+{
+    uint32_t status = 0;
+    int r;
+
+    switch (job) {
+    case 0:  return kw_emmc_read(HOST, USER, 5, mmc_back, 3) == KW_OK && mmc_same(mmc_back, 3, 1);
+    case 1:  return kw_emmc_write(HOST, BOOT1, 5, mmc_buf, 2) == KW_OK && mmc_holds(BOOT1, 5, 2, 2);
+    case 2:  return kw_emmc_get_ext_csd(HOST, mmc_back) == KW_OK && mmc_back[192] == 8u;
+    default: r = kw_emmc_get_status(HOST, &status);
+             return r == KW_OK && (status & 0x1F00u) == 0x900u;
+    }
+}
+
+/* The power of the device goes for a moment, at any command of a call: it is set up again, once, and the call succeeds. */
+static void test_short_loss(void)
+{
+    uint32_t job, k;
+
+    for (job = 0; job < 4u; job++)
+        for (k = 0; k < 20u; k++) {
+            CHECK(mmc_start('A') == KW_DEV_READY);
+            mmc_put(USER, 5, 3, 1);
+            mmc_fill(mmc_buf, 2, 2);
+            mmc_power_cycle_at(k);
+            CHECK(short_call(job));
+            if (mmc_power_cycles_left())
+                break;
+            mmc_forgive();
+            CHECK(mmc_sound() || (k != 0u && H->card.state == KW_EMMC_ST_READY));
+        }
+    mmc_forgive();
+}
+
+/* What the status behind a transfer says: every bit that names an error counts, once. */
+static uint32_t told;
+static void tell(void *arg, struct emmc_card *c, uint8_t index, uint32_t cmd_arg)
+{
+    (void)arg; (void)cmd_arg;
+    if (index == 13u) {
+        c->latched |= told;
+        told = 0;
+    }
+}
+
+static void test_status_bits(void)
+{
+    static const uint32_t refuse = 0xC0000000u, protect = 0x04008000u, again = 0x39F90080u;
+    uint32_t bit, dir;
+
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_put(USER, 5, 1, 1);
+    mmc_fill(mmc_buf, 1, 1);
+    mmc_card.hook = tell;
+    for (bit = 0; bit < 32u; bit++)
+        for (dir = 0; dir < 2u; dir++) {
+            uint32_t mask = 1u << bit;
+            int r;
+
+            if (mask & 0x1F00u)
+                continue;                                       /* the state, and "ready" */
+            emmc_card_log_clear(&mmc_card);
+            told = mask;
+            r = dir ? kw_emmc_write(HOST, USER, 5, mmc_buf, 1) : kw_emmc_read(HOST, USER, 5, mmc_back, 1);
+            CHECK(r == (mask & refuse ? KW_EINVAL : mask & protect ? KW_EPERM : KW_OK));
+            CHECK(transfers() == (mask & again ? 2u : 1u) && mmc_card.commands[0] == 0u && mmc_sound());
+        }
+}
+
+/* A device in the transfer state that is not ready for data yet: no transfer is sent before it says so. */
+static void test_not_ready(void)
+{
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_card.fault.rd_crc_block = 0;
+    mmc_card.fault.not_ready = 3;
+    CHECK(kw_emmc_read(HOST, USER, 5, mmc_back, 1) == KW_OK);
+    CHECK(mmc_logged("17:5 13:10000 13:10000 13:10000 13:10000 17:5 13:10000") && mmc_sound());
+}
 static void test_data_crc(void)
 {
     static const uint8_t cases[][2] = { { 1, 0 }, { 2, 1 }, { 9, 0 }, { 9, 4 }, { 9, 8 } };     /* blocks, the bad one */
@@ -156,7 +257,8 @@ static uint32_t rnd(uint32_t n)
     return rnd_state % n;
 }
 
-/* Calls of every kind with one random fault each, against a copy of what the device must hold: no call may fail. */
+/* Calls of every kind with one random fault each, against a copy of what the device must hold: no call may fail, but for a sync
+ * whose status was the disturbed command. Whether that flush was good is not known: the caller has to ask again. */
 #if MMC_STAND_IN
 #define CALLS 6000u
 #else
@@ -166,7 +268,7 @@ static uint32_t rnd(uint32_t n)
 static void test_campaign(void)
 {
     static uint32_t seeds[3][SPAN];
-    uint32_t i, k, failed = 0, wrong = 0, unsound = 0, hit = 0;
+    uint32_t i, k, failed = 0, wrong = 0, unsound = 0, hit = 0, unknown = 0;
 
     mmc_power_on('A');
 #if KW_CFG_EMMC_CACHE
@@ -191,8 +293,14 @@ static void test_campaign(void)
             for (k = 0; k < n; k++)
                 wrong += !mmc_same(mmc_back + k * 512u, 1, seeds[area][block + k]);
         }
-        if (rnd(16) == 0u)
-            failed += kw_emmc_sync(HOST) != KW_OK;
+        if (rnd(16) == 0u) {
+            const int armed = f->rsp_crc_cmd >= 0 || f->silent_cmd >= 0;
+
+            if (kw_emmc_sync(HOST) != KW_OK) {
+                unknown++;
+                failed += !armed || f->rsp_crc_cmd >= 0 || f->silent_cmd >= 0 || kw_emmc_sync(HOST) != KW_OK;
+            }
+        }
         hit += f->rsp_crc_cmd < 0 && f->silent_cmd < 0 && f->rd_crc_block < 0 && f->wr_crc_block < 0;
         f->rsp_crc_cmd = f->silent_cmd = f->rd_crc_block = f->wr_crc_block = -1;
         unsound += H->card.state != KW_EMMC_ST_READY || mmc_card.busy || mmc_card.state != EMMC_TRAN || (mmc_card.ext_csd[179] & 7u);
@@ -201,6 +309,7 @@ static void test_campaign(void)
     for (i = 0; i < 3u; i++)
         for (k = 0; k < SPAN; k++)
             wrong += !mmc_holds(i, k, 1, seeds[i][k]);
+    CHECK(KW_CFG_EMMC_CACHE ? unknown < CALLS / 100u : unknown == 0u);
     CHECK(failed == 0u && wrong == 0u && unsound == 0u && hit > CALLS / 4u && mmc_sound());
 }
 
@@ -251,6 +360,13 @@ static void test_dead_device(void)
     mmc_card.fault.absent = 0;
     CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && mmc_sound());
 
+    emmc_card_log_clear(&mmc_card);
+    H->card.state = KW_EMMC_ST_STALE;                           /* one that counts its addresses in another unit */
+    mmc_card.cfg.byte_addressed = 1;
+    CHECK(kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_EIO && transfers() == 0u);
+    mmc_card.cfg.byte_addressed = 0;
+    CHECK(kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_OK && mmc_sound());
+
     H->card.state = KW_EMMC_ST_STALE;                           /* another device answers: its size is not known */
     mmc_card.cid[1] ^= 0x100u;
     CHECK(kw_emmc_read(HOST, USER, 1, mmc_back, 1) == KW_EIO && kw_dev_is_ready(HOST));
@@ -276,6 +392,35 @@ static void test_busy_switch(void)
 
 #if MMC_STAND_IN
 #define LATE    (4u * TICK_MS)
+
+/* A device that needs nearly as long as it states, which is more than the limits have as a minimum. */
+static void test_stated_times(void)
+{
+    uint64_t start;
+
+    mmc_power_on('A');
+    mmc_card.ext_csd[248] = 70;                                 /* GENERIC_CMD6_TIME: 700 ms */
+    mmc_card.fault.busy_us = 690000;
+    CHECK(mmc_probe() == 0 && mmc_card.commands[0] == 1u && mmc_sound());
+    CHECK(kw_emmc_restart(HOST) == KW_OK && mmc_card.commands[0] == 2u && mmc_sound());
+    CHECK(kw_emmc_read(HOST, BOOT1, 0, mmc_back, 1) != KW_OK);  /* it states less for the change of the area */
+
+    mmc_power_on('A');
+    mmc_card.ext_csd[199] = 90;                                 /* PARTITION_SWITCH_TIME: 900 ms */
+    CHECK(mmc_probe() == 0);
+    emmc_card_log_clear(&mmc_card);
+    mmc_card.fault.busy_us = 890000;
+    mmc_fill(mmc_buf, 1, 4);
+    CHECK(kw_emmc_write(HOST, BOOT2, 9, mmc_buf, 1) == KW_OK && mmc_holds(BOOT2, 9, 1, 4) && mmc_card.commands[0] == 0u && mmc_sound());
+
+    /* A large write, whose blocks need more than the fixed part of its limit between them. */
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_card.fault.busy_us = 5000000u / H->max_blocks;
+    mmc_fill(mmc_buf, H->max_blocks, 5);
+    start = mmc_now_ms();
+    CHECK(kw_emmc_write(HOST, USER, 0, mmc_buf, H->max_blocks) == KW_OK && mmc_now_ms() - start >= 4900u);
+    CHECK(transfers() == 1u && mmc_card.commands[0] == 0u && mmc_holds(USER, 0, H->max_blocks, 5) && mmc_sound());
+}
 
 static void test_stuck(void)
 {
@@ -396,6 +541,10 @@ MMC_SUITE_BEGIN(emmc_errors)
     KW_TEST(test_attach_one_fault)
     KW_TEST(test_attach_every_time)
     KW_TEST(test_switch_error)
+    KW_TEST(test_restart_one_fault)
+    KW_TEST(test_short_loss)
+    KW_TEST(test_status_bits)
+    KW_TEST(test_not_ready)
     KW_TEST(test_data_crc)
     KW_TEST(test_command_fault)
     KW_TEST(test_campaign)
@@ -403,6 +552,7 @@ MMC_SUITE_BEGIN(emmc_errors)
     KW_TEST(test_dead_device)
     KW_TEST(test_busy_switch)
 #if MMC_STAND_IN
+    KW_TEST(test_stated_times)
     KW_TEST(test_stuck)
     KW_TEST(test_limit)
 #endif

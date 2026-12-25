@@ -539,6 +539,8 @@ static uint32_t pstate(const struct dwcmshc_model *m)
         v |= KW_BIT(16) | KW_BIT(18);
     if ((m->reg[PWR] & 1u) == 0u || !emmc_card_dat0_low(m->card, now(m) > m->card_now ? now(m) : m->card_now))
         v |= KW_BIT(20);
+    if (now(m) < m->levels_at)
+        v ^= 0x00F00000u;
     return v;
 }
 
@@ -623,6 +625,8 @@ static void soft_reset(struct dwcmshc_model *m, uint32_t bits)
     }
     m->swrst = (uint8_t)bits;
     m->swrst_at = now(m) + 2u;
+    if ((bits & 6u) != 0u)
+        m->levels_at = m->swrst_at + 40u;
 }
 
 static void put8(struct dwcmshc_model *m, uint32_t off, uint8_t v)

@@ -1,0 +1,13 @@
+/* Returns 1 if the interrupt was one of this device.@POLLED@ */
+static int @NAME@_isr(const struct kw_device *dev)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    int work = (rd(dev, @UP@_STATUS) & @UP@_ST_DONE) != 0u;
+
+    if (work) {
+        wr(dev, @UP@_STATUS, @UP@_ST_DONE);
+@DONE@    }
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return work;
+}

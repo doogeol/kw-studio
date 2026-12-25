@@ -27,6 +27,8 @@ static void make_stale(void)
 /* ---- suspend and resume ---- */
 static void test_suspend(void)
 {
+    uint32_t status;
+
     CHECK(mmc_start('A') == KW_DEV_READY);
     mmc_fill(mmc_buf, 2, 1);
     CHECK(kw_emmc_write(HOST, USER, 77, mmc_buf, 2) == KW_OK);
@@ -40,6 +42,11 @@ static void test_suspend(void)
     make_stale();                                               /* no command for a device that is out of step */
     CHECK(kw_pm_suspend() == KW_OK && mmc_logged("B0") && mmc_card.hz == 0u);
     CHECK(kw_pm_resume() == 0 && mmc_sound());
+
+    H->f_max = 1000000;                                         /* 8 clocks are 8 us here: they pass before the clock stops */
+    CHECK(mmc_reattach() == KW_DEV_READY && kw_emmc_get_status(HOST, &status) == KW_OK && kw_pm_suspend() == KW_OK && mmc_clean());
+    CHECK(kw_pm_resume() == 0);
+    H->f_max = 52000000;
 
     CHECK(kw_pm_suspend() == KW_OK);                            /* it does not come back, and then it does */
     mmc_card.fault.absent = 1;
@@ -167,6 +174,75 @@ static void test_cache_flush_error(void)
     CHECK(kw_emmc_restart(HOST) == KW_OK && mmc_count(6, FLUSH) != 0u && mmc_card.ncached == 0u && kw_emmc_sync(HOST) == KW_OK);
 }
 
+/* The ways to ask whether everything is stored. */
+#define WAYS 4u
+static int ask(uint32_t way)
+{
+    return way == 0u ? kw_emmc_sync(HOST) : way == 1u ? kw_pm_suspend() : way == 2u ? kw_emmc_quiesce(HOST) : kw_storage_sync_all();
+}
+
+/* The device tells once that a flush has failed, and what it could not store is gone: another flush would have nothing to do and
+ * end well. Whoever has asked hears of it, also when the response to the CMD6 or to the CMD13 behind it does not arrive. */
+static void test_cache_flush_loss(void)
+{
+    uint32_t way, bad;
+
+    for (way = 0; way < WAYS; way++)
+        for (bad = 0; bad < 5u; bad++) {
+            start_cached();
+            mmc_put(USER, 30, 2, 9);
+            write_cached(1);
+            mmc_card.fault.flush_loses = 1;
+            if (bad != 0u)
+                mmc_fault_on(bad <= 2u ? 13 : 6, bad & 1u ? FAULT_CRC : FAULT_SILENT, 0, 1);
+            CHECK(ask(way) != KW_OK && mmc_card.fault.flush_loses == 0u && mmc_holds(USER, 30, 2, 9));
+            if (way < 2u)                                       /* the card stays usable */
+                CHECK(mmc_sound() && kw_emmc_sync(HOST) == KW_OK && kw_emmc_sync(HOST) == KW_OK && mmc_sound());
+        }
+    for (bad = 0; bad < 2u; bad++) {                            /* a healthy flush whose CMD6 is disturbed, and nothing is lost */
+        start_cached();
+        write_cached(2);
+        mmc_fault_on(6, bad ? FAULT_CRC : FAULT_SILENT, 0, 1);
+        CHECK(kw_emmc_sync(HOST) == KW_OK && mmc_count(6, FLUSH) == 2u && mmc_card.ncached == 0u && mmc_sound());
+        write_cached(3);
+        mmc_fault_on(6, bad ? FAULT_CRC : FAULT_SILENT, 0, 2);
+        CHECK(kw_emmc_sync(HOST) != KW_OK && mmc_count(6, FLUSH) == 2u && mmc_sound());
+        CHECK(kw_emmc_sync(HOST) == KW_OK && mmc_card.ncached == 0u && mmc_holds(USER, 30, 2, 3) && mmc_sound());
+    }
+}
+
+/* What was written behind a loss is stored before the loss is told: in most of these ways there is no later flush. */
+static void test_cache_behind_loss(void)
+{
+    uint32_t way;
+
+    for (way = 0; way < WAYS; way++) {
+        start_cached();
+        write_cached(1);
+        mmc_power_cycle();
+        mmc_fill(mmc_buf, 2, 2);
+        CHECK(kw_emmc_write(HOST, USER, 50, mmc_buf, 2) == KW_OK && H->card.lost == 1u && (H->card.flags & KW_EMMC_F_DIRTY));
+        mmc_forgive();
+        emmc_card_log_clear(&mmc_card);
+        CHECK(ask(way) == KW_EIO && mmc_count(6, FLUSH) == 1u && mmc_card.ncached == 0u && H->card.lost == 0u);
+        if (way < 2u)
+            CHECK(ask(way) == KW_OK);
+        mmc_power_cycle();
+        CHECK(mmc_holds(USER, 50, 2, 2));
+        if (way == 1u)
+            CHECK(kw_pm_resume() == 0);
+        else
+            CHECK(kw_emmc_restart(HOST) == KW_OK);
+        mmc_forgive();
+        CHECK(kw_emmc_sync(HOST) == KW_OK && mmc_sound());
+    }
+    start_cached();                                             /* the loss and the flush both: one error for both */
+    write_cached(1);
+    H->card.lost = 1;
+    mmc_card.fault.flush_loses = 1;
+    CHECK(kw_emmc_sync(HOST) == KW_EIO && kw_emmc_sync(HOST) == KW_OK && mmc_sound());
+}
+
 /* CMD0 empties the cache of the device. */
 static void test_cache_and_reset(void)
 {
@@ -227,6 +303,14 @@ static void test_sleep(void)
     mmc_card.fault.busy_us = 400000;                            /* longer than it had said: nothing is sent to a busy device */
     CHECK(kw_pm_suspend() == KW_OK && mmc_logged("6:3220400 B0"));
     mmc_card.fault.busy_us = 300;
+    CHECK(kw_pm_resume() == 0 && mmc_sound());
+    mmc_card.ext_csd[216] = 17;                                 /* it states 2^17 units of 10 us and needs nearly all of them */
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0);
+    emmc_card_log_clear(&mmc_card);
+    mmc_card.fault.busy_us = 1300000;
+    CHECK(kw_pm_suspend() == KW_OK && mmc_logged("6:3220400 7:0 5:18000 B0"));
+    mmc_card.fault.busy_us = 300;
+    kw_drv_sleep(1500000u);
     CHECK(kw_pm_resume() == 0 && mmc_sound());
 #endif
     CHECK(mmc_start('B') == KW_DEV_READY && kw_pm_suspend() == KW_OK && mmc_logged("7:0 5:18000 B0"));  /* it knows no more */
@@ -382,6 +466,8 @@ MMC_SUITE_BEGIN(emmc_pm)
 #if KW_CFG_EMMC_CACHE
     KW_TEST(test_cache)
     KW_TEST(test_cache_flush_error)
+    KW_TEST(test_cache_flush_loss)
+    KW_TEST(test_cache_behind_loss)
     KW_TEST(test_cache_and_reset)
 #if MMC_STAND_IN
     KW_TEST(test_cache_stuck)

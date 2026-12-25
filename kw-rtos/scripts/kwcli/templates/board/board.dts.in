@@ -1,0 +1,16 @@
+/* Board @NAME@: what stands around the chip. */
+/dts-v1/;
+@DEFINES@#include "soc.dtsi"
+
+/ {
+	model = "@NAME@";
+
+	/*
+	 * The console, when soc.dtsi has a serial device with the label uart0:
+	 *
+	 * aliases { uart0 = &uart0; };
+	 * chosen { stdout-path = &uart0; };
+	 */
+};
+
+/* A device that this board uses: &uart0 { status = "okay"; }; */

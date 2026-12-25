@@ -1,0 +1,17 @@
+# @NAME@, a loadable module of kw-rtos outside its tree. It needs the SDK of the firmware that will load it, a directory
+# build/<board>/images/<image>/sdk of an image with EXPORTS ("kw build <board> -t <image>.sdk"), and a compiler:
+#   cmake -S . -B build -DKW_SDK=<that directory>
+#   cmake --build build                                   build/@NAME@.kwm
+cmake_minimum_required(VERSION 3.21)
+set(KW_SDK sdk CACHE PATH "SDK of the firmware")
+if(NOT CMAKE_TOOLCHAIN_FILE)
+  set(CMAKE_SYSTEM_NAME Generic)
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+  if(NOT CMAKE_C_COMPILER)
+    set(CMAKE_C_COMPILER arm-none-eabi-gcc)
+  endif()
+endif()
+project(@NAME@ LANGUAGES C ASM)
+get_filename_component(KW_SDK ${KW_SDK} ABSOLUTE)
+include(${KW_SDK}/module.cmake)
+kw_add_module(@NAME@ SDK ${KW_SDK} SOURCES @NAME@.c)

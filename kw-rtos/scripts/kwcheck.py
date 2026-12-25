@@ -12,6 +12,12 @@
         mistakes in the files of a derived chip or board that would silently give it what its base has.  DIR: the
         directories of the chain, derivative first.  Prints "<name>=<file>" for every file that a source of the
         chains may include, <file> being the one that the include path finds
+  kwcheck.py port ROOT --board NAME --tree DIR [--extra DIR]... [--app DIR] [--log FILE] [-o port-check.json] [--json] [--strict]
+        compares a port with the porting contract, one line per item; DIR: the build tree with the image port_conf, whose
+        build may have failed: FILE is its output then, and says what is missing.  scripts/kwport.py has the table and the rules
+  kwcheck.py port-probe --config DIR --arch NAME -o DIR
+        the sources of port_conf that use every item of the contract: probe.c, probe_asm.S and probe.map; --config: the
+        directory of an object set
 
 Exit status: 0 ok, 1 findings, 2 bad input.
 """
@@ -23,6 +29,7 @@ import os
 import re
 import sys
 
+import kwport
 from kwelf import remove_report, write_report
 
 # Section names of arch/common/image.ld.in (kw/linker.h). .kw_noinit holds ordinary objects: ld may collect
@@ -509,12 +516,30 @@ def main():
     for name in ('soc', 'board'):
         s.add_argument('--' + name, action='append', default=[], metavar='DIR')
         s.add_argument(f'--{name}-variables', required=True)
+    s = sub.add_parser('port')
+    s.set_defaults(fn=kwport.check)
+    s.add_argument('root')
+    s.add_argument('--board', required=True)
+    s.add_argument('--tree', required=True)
+    s.add_argument('--extra', action='append', default=[], metavar='DIR')
+    s.add_argument('--app', metavar='DIR')
+    s.add_argument('--log')
+    s.add_argument('--contract', default=kwport.CONTRACT)
+    s.add_argument('--json', action='store_true')
+    s.add_argument('--strict', action='store_true')
+    s.add_argument('-o', dest='output')
+    s = sub.add_parser('port-probe')
+    s.set_defaults(fn=kwport.write_probe)
+    s.add_argument('--contract', default=kwport.CONTRACT)
+    s.add_argument('--config', required=True)
+    s.add_argument('--arch', required=True)
+    s.add_argument('-o', dest='output', required=True)
     a = p.parse_args()
     if a.cmd == 'inventory' and a.list == bool(a.baseline):
         p.error('inventory needs either --list or --baseline FILE.tsv')
     try:
         return a.fn(a)
-    except (CheckError, OSError) as e:
+    except (CheckError, kwport.PortError, OSError) as e:
         print(f'kwcheck: error: {e}', file=sys.stderr)
         return 2
 

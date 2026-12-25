@@ -47,6 +47,7 @@ static struct {
     uint32_t words, most_words;         /* FIFO accesses of this run, of the longest run */
     uint32_t clock_off;                 /* accesses while a clock of the node was off */
     uint32_t dma_resets, reset_live;    /* resets of the DMA; live mappings at the last one */
+    uint32_t bmod;                      /* the last value of BMOD that switches the internal DMA on */
     uint32_t cmd0;                      /* first command word with the start bit that is no clock command */
     uint32_t rint_cleared, mask_cleared;    /* order of the first writes to both, 0: none */
     uint32_t order;
@@ -70,6 +71,8 @@ static void watch(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int
     } else if (is_write && off == 0x00u && (value & 4u) != 0u) {
         seen.dma_resets++;
         seen.reset_live = kw_sim_dma_live();
+    } else if (is_write && off == 0x80u && (value & 0x80u) != 0u) {
+        seen.bmod = value;
     } else if (is_write && off == 0x2Cu && (value & 0x80200000u) == 0x80000000u && seen.cmd0 == 0u) {
         seen.cmd0 = value;
     } else if (is_write && off == 0x44u && seen.rint_cleared == 0u) {
@@ -224,6 +227,7 @@ static void test_long_response(void)
 
     power_on();
     CHECK(bring_up(DEV) == KW_OK && walk_ios(DEV, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK);
+    kw_drv_udelay(1000u);
     CHECK(walk_cmd(DEV, 0, 0, KW_MMC_F_INIT) == KW_OK && walk_cmd(DEV, 1, 0x40FF8080u, KW_MMC_RSP_R3) == KW_OK);
     CHECK(walk_cmd(DEV, 2, 0, KW_MMC_RSP_R2) == KW_OK);
     CHECK(walk_req.resp[3] == cid[3] && walk_req.resp[2] == cid[2] && walk_req.resp[1] == cid[1] &&
@@ -803,6 +807,9 @@ static void test_dma(void)
     start_attached();
     for (i = 0; i < sizeof counts / sizeof counts[0]; i++)
         dma_trip(5000u + 100u * i, counts[i]);
+    CHECK(seen.bmod == 0x82u);                              /* enabled, with bursts of a fixed length */
+    dw_hw.idsts = 0x014u;                                   /* left by whoever used the internal DMA before: no error of this one */
+    dma_trip(5000u, 9);
     /* A buffer that shares a line of the data cache with something else goes through the handler. */
     words = dw_hw.pio_words;
     blocks = dw_hw.dma_blocks;
@@ -816,26 +823,42 @@ static void test_dma(void)
 static void test_dma_errors(void)
 {
     static const uint32_t rint[] = { 0x0080, 0x0200, 0x8000, 0x0040, 0x0100 };
-    uint32_t i;
+    const uint32_t n = sizeof rint / sizeof rint[0];
+    uint32_t i, resets;
 
     power_on();
     start_attached();
-    for (i = 0; i <= sizeof rint / sizeof rint[0]; i++) {
+    for (i = 0; i < n + 2u; i++) {
         CHECK(walk_cmd(DEV, 23, 32, KW_MMC_RSP_R1) == KW_OK);
-        if (i < sizeof rint / sizeof rint[0])
+        if (i < n)
             dw_hw.fault.rint = rint[i];
-        else
+        else if (i == n)
             dw_hw.fault.fbe = 1;
+        else
+            dw_hw.fault.no_own = 1;
         dw_hw.fault.rint_block = 3;
         seen.dma_resets = seen.reset_live = 0;
         CHECK(walk_data(DEV, 18, 0, KW_MMC_DATA_READ, raw_in, 32, 2000) != KW_OK && walk_req.err != 0u);
-        if (i == sizeof rint / sizeof rint[0])
+        if (i >= n)
             CHECK(walk_req.err == KW_MMC_ERR_FIFO);         /* found when the stopped clock is reported */
         CHECK(seen.dma_resets != 0u && seen.reset_live == 2u && kw_sim_dma_live() == 1u && is_clean());
         kw_drv_udelay(1000u);                               /* a DMA that was not stopped would write now */
         while (walk_settle(DEV) != KW_OK && kw_sim_time_us() < 100000000u)
             ;
         dma_trip(5000, 16);
+    }
+    /* An error of the bus stops the internal DMA until the controller is reset. The controller may look idle all the same, and no
+     * cause may tell of it: the whole block of the device is in the FIFO. */
+    dw_hw.options |= DW_MODEL_FBE_IDLE;
+    dw_hw.fifo_depth = 128;
+    for (i = 0; i < 2u; i++) {
+        dw_hw.fault.fbe = 1;
+        resets = dw_hw.resets;
+        CHECK(walk_data(DEV, 17, 0, KW_MMC_DATA_READ, raw_in, 1, 100) == KW_ETIMEOUT && walk_req.err == KW_MMC_ERR_HOST);
+        CHECK(dw_hw.resets == resets + 1u && dw_mshc_model_hz(&dw_hw) == CFG->max_hz && is_clean());
+        dma_trip(5000, i == 0u ? 1 : 16);
+        dw_card.fault.rsp_crc_cmd = 0;                      /* any other error leaves the controller running */
+        CHECK(walk_cmd(DEV, 13, WALK_RCA, KW_MMC_RSP_R1) == KW_EIO && dw_hw.resets == resets + 1u);
     }
     no_violations();
 }

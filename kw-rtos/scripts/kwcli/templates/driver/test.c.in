@@ -1,0 +1,53 @@
+/* Host test of driver @NAME@ through class @CLASS@, on the real kernel, against tests/models/@NAME@_model.c. */
+@TESTINCLUDE@#include <kw/device.h>
+#include "@CLASS@/@NAME@.h"
+#include "@NAME@_model.h"
+#include "devicetree_generated.h"
+#include "kw_sim_bus.h"
+#include "kw_test.h"
+
+#define DEV (&kw_dev_@NAME@0)
+
+static struct @NAME@_model model;
+static const struct kw_sim_region region = {
+    .base = KW_DT_@UP@0_REG_BASE, .size = KW_DT_@UP@0_REG_SIZE, .ops = &@NAME@_model_ops, .model = &model, .name = "@NAME@",
+};
+
+void kw_test_boot(void)
+{
+    const struct kw_sim_model_cfg cfg = { .irq = { KW_DT_@UP@0_IRQ } };
+
+    kw_sim_bus_reset();
+    @NAME@_model_init(&model, &kw_sim_host_env, &cfg);
+    CHECK(kw_sim_bus_map(&region) == KW_OK);
+    CHECK(kw_dev_init(0) == 0);
+}
+
+void kw_test_area_init(void)
+{
+    CHECK(kw_dev_init(1) == 0);
+    CHECK(kw_dev_is_ready(DEV));
+}
+
+@TEST@
+/* After a resume() everything works as after the start. */
+static void test_suspend(void)
+{
+    CHECK(kw_pm_suspend() == KW_OK && !kw_dev_is_ready(DEV));
+    CHECK(kw_pm_resume() == KW_OK && kw_dev_is_ready(DEV));
+    test_class();
+}
+
+/* The driver has kept to the rules of the block. */
+static void test_rules(void)
+{
+    CHECK(kw_sim_violations == 0u);
+    if (kw_sim_violations != 0u)
+        printf("%s\n", kw_sim_last_violation());
+}
+
+KW_TESTS_BEGIN
+    KW_TEST(test_class)
+    KW_TEST(test_suspend)
+    KW_TEST(test_rules)
+KW_TESTS_END

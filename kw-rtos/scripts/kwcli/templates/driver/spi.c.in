@@ -1,0 +1,71 @@
+What goes out comes back: word k passes through cell k.
+== include
+#include <kw/drivers/spi.h>
+== part
+    struct kw_spi_bus bus;          /* first member: the class finds it at dev->data */
+== members
+    struct kw_drv_wait wait;
+== run
+yes
+== ops
+static int @NAME@_transfer(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t i, k, word;
+    int r = KW_OK;
+
+    if (cfg->bits != 8u)
+        return KW_ENOTSUP;
+    if (kw_spi_cfg_is_new(&d->bus, cfg))
+        wr(dev, @UP@_VALUE0, cfg->hz);
+    for (i = 0; i < n; i++) {
+        const uint8_t *tx = bufs[i].tx;
+        uint8_t *rx = bufs[i].rx;
+
+        for (k = 0; r == KW_OK && k < bufs[i].len; k++) {
+            word = tx != NULL ? tx[k] : 0xFFu;
+            r = @NAME@_run(dev, @UP@_CMD_WRITE, k, &word);
+            if (r == KW_OK)
+                r = @NAME@_run(dev, @UP@_CMD_READ, k, &word);
+            if (rx != NULL)
+                rx[k] = (uint8_t)word;
+        }
+    }
+    return r;
+}
+== api
+struct kw_spi_ops
+    .transfer = @NAME@_transfer,
+== extra
+  "bus": "spi",
+== props
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+== probe
+    kw_spi_bus_init(dev);
+    return @NAME@_hw_init(dev);
+== resume
+    struct @NAME@_data *d = dev->data;
+
+    kw_spi_cfg_forget(&d->bus);             /* the block has lost its settings */
+    return @NAME@_hw_init(dev);
+== suspend
+    int r = kw_spi_bus_lock(dev);           /* waits for the transfer that runs */
+
+    if (r != KW_OK)
+        return r;
+    @NAME@_off(dev);
+    kw_spi_bus_unlock(dev);
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    static const uint8_t out[4] = { 0x9F, 1, 2, 3 };
+    const struct kw_spi_config cfg = { .hz = 1000000u, .bits = 8 };
+    uint8_t in[4] = { 0 };
+    const struct kw_spi_buf buf = { .tx = out, .rx = in, .len = sizeof in };
+
+    CHECK(kw_spi_transfer(DEV, &cfg, &buf, 1) == KW_OK && memcmp(in, out, sizeof in) == 0);
+    CHECK(model.val[6] == 1000000u);        /* VALUE0: the driver has programmed the speed */
+}

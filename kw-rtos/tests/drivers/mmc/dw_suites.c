@@ -22,6 +22,7 @@ static void init(void *arg)
 
     (void)arg;
     dw_mshc_model_init(&hw, mmc_shell_env(), &c);
+    kw_regfile_set(&hw.regs, DW_TMOUT, 0x00000140u);    /* as an earlier stage left it: no data comes in one clock */
 }
 
 void mmc_hw_map(void)
@@ -50,8 +51,10 @@ int  mmc_hw_timing(void) { return 0; }
 uint32_t mmc_hw_dma_blocks(void) { return hw.dma_blocks; }
 void mmc_hw_stop_dma(void)
 {
-    if (hw.pending || hw.running || hw.data)
+    if (hw.pending || hw.running || hw.data) {
         mmc_shell_poke(DW_CTRL, 4, DW_CTRL_INT_EN | DW_CTRL_FIFO_RESET | DW_CTRL_DMA_RESET);
+        hw.torn = 0;                                    /* BMOD.SWR, which would have to wait for the end of the other resets */
+    }
 }
 
 void mmc_hw_dead(int on) { hw.fault.drops = on ? 0xFFFFFFFFu : 0u; }

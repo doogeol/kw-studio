@@ -1,0 +1,14 @@
+/* kw-rtos: @NAME@ half of kw/kw_arch.h, which includes it and describes every function and constant here. Written by
+ * "kw new arch": STUBS, each with a KW_PORT_TODO(). Functions that the kernel calls in its innermost paths belong here, inline. */
+#ifndef KW_ARCH_CPU_H
+#define KW_ARCH_CPU_H
+
+#ifndef KW_MODULE_BUILD                 /* a module sees the CPU, not the SoC */
+#include <kw_soc.h>
+#endif
+
+@NUMBERS@#ifndef __ASSEMBLER__
+#include <kw/port.h>
+
+@CALLS@#endif /* !__ASSEMBLER__ */
+#endif /* KW_ARCH_CPU_H */

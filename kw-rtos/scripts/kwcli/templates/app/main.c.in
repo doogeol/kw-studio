@@ -1,0 +1,29 @@
+/* @NAME@: one thread that wakes up every second. */
+#include <kw/device.h>
+#include <kw/kw.h>
+#include <kw/kw_arch.h>
+
+static kw_thread_t thread;
+static uint32_t stack[256];                 /* 1024 bytes */
+uint32_t seconds;                           /* for a debugger */
+
+static void run(void *arg)
+{
+    (void)arg;
+    (void)kw_dev_init(1);                   /* the devices that need a thread; one that fails: kw_dev_error() */
+    for (;;) {
+        (void)kw_thread_sleep(KW_MS(1000));
+        seconds++;
+    }
+}
+
+int main(void)
+{
+    kw_kernel_init();
+    (void)kw_dev_init(0);                   /* the devices that everything needs: clocks, console */
+    if (kw_thread_create(&thread, "@NAME@", run, NULL, stack, sizeof stack, KW_PRIO_LOWEST - 1, KW_AFFINITY_ANY) != KW_OK)
+        kw_fatal_hook(2, &thread);
+    (void)kw_arch_start_secondaries();
+    kw_kernel_start();
+    return 0;
+}

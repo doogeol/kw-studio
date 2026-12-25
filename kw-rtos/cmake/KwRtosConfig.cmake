@@ -30,3 +30,10 @@ include(${KW_ROOT}/cmake/kw_pre.cmake)
 project(kw_rtos LANGUAGES C ASM)
 include(${KW_ROOT}/cmake/kw_tree.cmake)
 cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL kw_finish)
+
+# "kw --app DIR port check" asks for the conformance image of a port. Once per question: a later configure run of this tree
+# has the images of the application only.
+if(KW_PORT_CHECK)
+  add_subdirectory(${KW_ROOT}/tests/port kw/tests/port)
+endif()
+unset(KW_PORT_CHECK CACHE)

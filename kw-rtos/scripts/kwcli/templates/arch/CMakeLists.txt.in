@@ -1,0 +1,5 @@
+# Architecture @NAME@. Written by "kw new arch": stubs. include/ is on the path of every set.
+# arch: what needs no kernel: reset code, vector table, handler stacks, delay.
+kw_component(arch SOURCES kw_@NAME@_boot.c)
+# arch_kernel: the kernel port.
+kw_component(arch_kernel SOURCES kw_@NAME@_port.c)

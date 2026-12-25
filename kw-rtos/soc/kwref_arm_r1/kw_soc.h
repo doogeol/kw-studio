@@ -5,6 +5,6 @@
 #include <kwref_arm/kw_soc.h>
 
 #undef  KW_SOC_ERRATUM_IPI_CLEAR
-#define KW_SOC_ERRATUM_IPI_CLEAR 1      /* invented: one write does not always clear an IPI */
+#define KW_SOC_ERRATUM_IPI_CLEAR 1      /* revisions: r1. Invented: one write does not always clear an IPI */
 
 #endif /* KW_SOC_KWREF_ARM_R1_H */

@@ -1,0 +1,51 @@
+A device without a class: other code calls the functions of its own header.
+== include
+#include <kw/device.h>
+== members
+    struct kw_drv_wait wait;
+    kw_drv_mutex_t lock;            /* one call at a time */
+== proto
+
+/* Writes a cell of the block and reads it back. KW_OK; KW_ENODEV: the device is not ready; KW_ETIMEOUT; KW_EISR: the caller
+ * may not block. Thread or boot. */
+int @NAME@_exchange(const struct kw_device *dev, uint32_t cell, uint32_t *value);
+== run
+yes
+== ops
+int @NAME@_exchange(const struct kw_device *dev, uint32_t cell, uint32_t *value)
+{
+    struct @NAME@_data *d = dev->data;
+    int r;
+
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    r = kw_drv_mutex_lock(&d->lock);
+    if (r != KW_OK)
+        return r;
+    r = kw_dev_is_ready(dev) ? @NAME@_run(dev, @UP@_CMD_WRITE, cell, value) : KW_ENODEV;    /* it may have changed meanwhile */
+    if (r == KW_OK)
+        r = @NAME@_run(dev, @UP@_CMD_READ, cell, value);
+    kw_drv_mutex_unlock(&d->lock);
+    return r;
+}
+== probe
+    struct @NAME@_data *d = dev->data;
+
+    kw_drv_mutex_init(&d->lock);
+    return @NAME@_hw_init(dev);
+== suspend
+    struct @NAME@_data *d = dev->data;
+    int r = kw_drv_mutex_lock(&d->lock);    /* waits for the call that runs */
+
+    if (r != KW_OK)
+        return r;
+    @NAME@_off(dev);
+    kw_drv_mutex_unlock(&d->lock);
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    uint32_t v = 0x1234u;
+
+    CHECK(@NAME@_exchange(DEV, 5, &v) == KW_OK && v == 0x1234u && model.cell[5] == 0x1234u);
+}

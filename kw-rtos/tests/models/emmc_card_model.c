@@ -18,6 +18,9 @@
 
 #define OPEN_ENDED       0xFFFFFFFFu
 #define IDENT_HZ         400000u
+#define FIRST_US         1000u          /* from the start of the clock to the first command, and at least FIRST_CLOCKS */
+#define FIRST_CLOCKS     74u
+#define LAST_CLOCKS      8u             /* the clock goes on so long behind a transaction */
 
 /* Bytes of EXT_CSD that a host can write, by the way each bit behaves: `p` is cleared by every reset, CMD0 included, `c` by
  * RST_n and power only, `nv` stays, `otp` can be programmed once. Every other byte is read-only. */
@@ -59,6 +62,12 @@ static void violation(struct emmc_card *c, const char *what, uint32_t a, uint32_
 static int hit(int32_t *n)
 {
     return *n >= 0 && (*n)-- == 0;
+}
+
+/* Has the clock run for less than n periods since then? */
+static int within(const struct emmc_card *c, uint64_t since, uint32_t n)
+{
+    return (c->now - since) * c->hz < n * 1000000ull;
 }
 
 static void note(struct emmc_card *c, uint8_t what, uint32_t arg)
@@ -170,6 +179,7 @@ static void advance(struct emmc_card *c, uint64_t now)
         c->now = now;
     if (c->busy && !c->stuck && c->hz != 0u && c->now >= c->busy_until) {
         c->busy = 0;
+        c->quiet_since = c->busy_until;
         if (c->state == EMMC_PRG)
             c->state = EMMC_TRAN;
         else if (c->state == EMMC_DIS)
@@ -307,6 +317,12 @@ static int ext_csd_write(struct emmc_card *c, uint32_t access, uint8_t index, ui
     }
     if (index == 32u || (index == 33u && !(now & 1u))) {        /* the cache is flushed, or switched off, which flushes it */
         if (c->fault.flush_fails && c->ncached != 0u) {
+            c->latched |= ST_ERROR;
+            return 0;
+        }
+        if (c->fault.flush_loses && c->ncached != 0u) {
+            c->fault.flush_loses = 0;
+            cache_lose(c);
             c->latched |= ST_ERROR;
             return 0;
         }
@@ -556,7 +572,14 @@ static int execute(struct emmc_card *c, uint8_t index, uint32_t arg, uint32_t re
     case 13:
         if (!own)
             return EMMC_RSP_NONE;
-        return c->state >= EMMC_STBY && c->state <= EMMC_BTST ? r1(c, resp, 0) : illegal(c);
+        if (c->state < EMMC_STBY || c->state > EMMC_BTST)
+            return illegal(c);
+        r1(c, resp, 0);
+        if (c->state == EMMC_TRAN && c->fault.not_ready != 0u) {
+            c->fault.not_ready--;
+            resp[0] &= ~ST_READY;
+        }
+        return EMMC_RSP_48;
     case 16:
         return c->state == EMMC_TRAN ? r1(c, resp, arg == 512u ? 0u : ST_BLOCK_LEN) : illegal(c);
     case 17:
@@ -596,6 +619,12 @@ int emmc_card_cmd(struct emmc_card *c, uint8_t index, uint32_t arg, uint32_t res
     if (c->hz == 0u) {
         violation(c, "eMMC: command without a card clock", index, arg);
         return EMMC_RSP_NONE;
+    }
+    c->quiet_since = c->now;
+    if (c->fresh && index <= 1u && c->powered && !c->fault.absent) {
+        c->fresh = 0;
+        if (c->now - c->clock_since < FIRST_US || within(c, c->clock_since, FIRST_CLOCKS))
+            violation(c, "eMMC: the first command came within 1 ms or 74 clocks of the start of the clock", index, c->hz);
     }
     if (dead(c))
         return EMMC_RSP_NONE;
@@ -651,6 +680,7 @@ int emmc_card_read_block(struct emmc_card *c, uint8_t out[512], uint64_t now_us)
         violation(c, "eMMC: data without a card clock", c->next, 0);
         return 0;
     }
+    c->quiet_since = c->now;
     if (c->xfer_csd) {
         memcpy(out, c->ext_csd, 512);
         for (i = 0; i < NCELLS; i++)
@@ -686,6 +716,7 @@ int emmc_card_write_block(struct emmc_card *c, const uint8_t in[512], uint64_t n
         violation(c, "eMMC: data without a card clock", c->next, 0);
         return 0;
     }
+    c->quiet_since = c->now;
     if (c->busy)
         violation(c, "eMMC: a block while the device is busy", c->next, c->left);
     if (hit(&c->fault.power_cut_block)) {
@@ -728,8 +759,12 @@ int emmc_card_dat0_low(struct emmc_card *c, uint64_t now_us)
 void emmc_card_bus(struct emmc_card *c, uint32_t hz, uint8_t width, uint8_t hs)
 {
     advance(c, c->env != NULL ? c->env->now_us(c->env->host) : c->now);
-    if (c->busy && hz != c->hz)
-        c->clock_moved = 1;             /* judged at the next command */
+    if (hz != c->hz) {
+        c->clock_moved |= c->busy;      /* judged at the next command */
+        if (!c->busy && c->powered && !c->fault.absent && within(c, c->quiet_since, LAST_CLOCKS) && c->hz != 0u)
+            violation(c, "eMMC: the card clock was stopped or changed within 8 clocks of a transaction", c->hz, hz);
+        c->clock_since = c->now;
+    }
     c->slow_set = hz != 0u && hz <= IDENT_HZ;
     c->hz = hz;
     c->width = width;
@@ -753,6 +788,7 @@ void emmc_card_power_cycle(struct emmc_card *c, uint64_t now_us)
     note(c, EMMC_EV_POWER, 0);
     reset(c, 0);
     c->clock_moved = 0;
+    c->fresh = 1;
     c->powered = 1;
     c->on_known = 1;
     c->on_since = c->now;
@@ -783,7 +819,7 @@ void emmc_card_init(struct emmc_card *c, const struct emmc_card_cfg *cfg)
     c->fault.busy_us = 300;
     c->fault.rsp_crc_cmd = c->fault.silent_cmd = c->fault.rd_crc_block = c->fault.wr_crc_block = -1;
     c->fault.power_cut_block = c->fault.range_err_cmd = -1;
-    c->powered = 1;
+    c->powered = c->fresh = 1;
     c->width = 1;
     c->rca = 1;
 

@@ -1,0 +1,110 @@
+One channel; the invented block says "done" and moves nothing.
+== include
+#include <kw/drivers/dma.h>
+== part
+    struct kw_dma_ctlr ctlr;        /* first member: the class finds it at dev->data */
+== members
+    uint32_t len;                   /* bytes of the transfer that runs */
+== isr
+/* Returns 1 if the interrupt was one of this device. */
+static int @NAME@_isr(const struct kw_device *dev)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
+    int work = (rd(dev, @UP@_STATUS) & @UP@_ST_DONE) != 0u;
+
+    if (work) {
+        wr(dev, @UP@_STATUS, @UP@_ST_DONE);
+        if (d->ctlr.ch[0].state == KW_DMA_CH_BUSY)
+            kw_dma_complete(&d->ctlr, 0, KW_OK);
+    }
+    kw_drv_spin_unlock(&d->ctlr.lock, key);
+    return work;
+}
+== ops
+/* The class calls all of them with the lock of the controller held. */
+static int @NAME@_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
+{
+    struct @NAME@_data *d = dev->data;
+
+    (void)chan;
+    (void)wl;
+    if (x->flags & KW_DMA_F_CYCLIC)
+        return KW_ENOTSUP;
+    d->len = x->len;
+    wr(dev, @UP@_VALUE0, x->src);
+    wr(dev, @UP@_VALUE1, x->dst);
+    wr(dev, @UP@_CMD, @UP@_CMD_NOP);
+    return KW_OK;
+}
+
+static int @NAME@_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
+{
+    const struct @NAME@_data *d = dev->data;
+
+    (void)chan;
+    wr(dev, @UP@_CMD, @UP@_CMD_ABORT);
+    *left = (rd(dev, @UP@_STATUS) & @UP@_ST_DONE) != 0u ? 0u : d->len;
+    wr(dev, @UP@_STATUS, @UP@_ST_DONE);
+    return KW_OK;
+}
+
+static uint32_t @NAME@_left(const struct kw_device *dev, uint32_t chan)
+{
+    (void)chan;
+    return ((const struct @NAME@_data *)dev->data)->len;
+}
+== api
+struct kw_dma_ops
+    .start = @NAME@_start, .stop = @NAME@_stop, .left = @NAME@_left,
+== extra
+  "cells": {"dma": 2},
+== props
+
+		#dma-cells = <2>;
+== probe
+    struct @NAME@_data *d = dev->data;
+
+    d->ctlr.nchan = 1;
+    d->ctlr.bursts = 1;                     /* single units only */
+    d->ctlr.burst_bytes = 0xFFFFu;
+    return @NAME@_hw_init(dev);
+== suspend
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
+    int r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
+
+    if (r == KW_OK)
+        @NAME@_off(dev);
+    kw_drv_spin_unlock(&d->ctlr.lock, key);
+    return r;
+== testinclude
+#include <kw/dma_map.h>
+== test
+static volatile int result;
+
+static void ended(void *arg, int status)
+{
+    (void)arg;
+    result = status;
+}
+
+static void test_class(void)
+{
+    static KW_DMA_BUF(from, 64);
+    static KW_DMA_BUF(to, 64);
+    struct kw_dma_xfer x = { .len = 64, .dir = KW_DMA_MEM_TO_MEM, .width = 4 };
+    uint32_t left = 0;
+
+    result = 1;
+    CHECK(kw_dma_map(from, sizeof from, KW_DMA_TO_DEVICE, &x.src) == KW_OK);
+    CHECK(kw_dma_map(to, sizeof to, KW_DMA_FROM_DEVICE, &x.dst) == KW_OK);
+    CHECK(kw_dma_request(DEV, 0, 0, ended, NULL) == KW_OK);
+    CHECK(kw_dma_start(DEV, 0, &x) == KW_OK);
+    CHECK(kw_dma_wait(DEV, 0, 100000) == KW_OK && result == KW_OK);
+    CHECK(kw_dma_start(DEV, 0, &x) == KW_OK);
+    CHECK(kw_dma_stop(DEV, 0, &left) == KW_OK && left <= 64u);
+    CHECK(kw_dma_release(DEV, 0) == KW_OK && kw_dma_request(DEV, 1, 0, NULL, NULL) == KW_EINVAL);
+    kw_dma_unmap(from, sizeof from, KW_DMA_TO_DEVICE, x.src);
+    kw_dma_unmap(to, sizeof to, KW_DMA_FROM_DEVICE, x.dst);
+}

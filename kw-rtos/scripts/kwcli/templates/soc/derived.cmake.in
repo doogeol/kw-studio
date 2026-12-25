@@ -1,0 +1,4 @@
+# Chip @NAME@, derived from @BASE@: this directory holds only what differs. A file that is missing here comes from the base; a
+# soc.dtsi begins with #include <@BASE@/soc.dtsi>, a kw_soc.h with #include <@BASE@/kw_soc.h>.
+set(KW_SOC_BASE @BASE@)
+@IDENTITY@

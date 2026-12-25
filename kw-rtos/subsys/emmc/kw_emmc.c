@@ -105,6 +105,13 @@ void kw_emmc_settle(const struct kw_device *dev)
         emmc_card(dev)->state = KW_EMMC_ST_STALE;
 }
 
+/* New bus conditions. The device needs 8 more clocks behind a command or a block, and a change may stop the clock. */
+static int emmc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios *ios)
+{
+    kw_drv_udelay(100u);
+    return kw_mmc_set_ios(dev, ios);
+}
+
 /* ---- CMD6 -------------------------------------------------------------------------------------------------------------- */
 
 /* One CMD6 with its busy phase. No status is asked: after a change of the bus that is only possible on the new settings, and
@@ -237,7 +244,7 @@ static int emmc_identify(const struct kw_device *dev, struct emmc_id *id)
         (void)kw_emmc_wait_busy(dev, c->cmd6_ms != 0u ? max_u32(c->cmd6_ms, c->part_ms) : EMMC_CMD6_MS);
     if (h->caps & KW_MMC_CAP_HW_RESET)
         (void)kw_mmc_hw_reset(dev);
-    r = kw_mmc_set_ios(dev, &ios);
+    r = emmc_set_ios(dev, &ios);
     if (r != KW_OK)
         return r;
     kw_drv_sleep(1000u);                                /* 1 ms and 74 clocks from a stable supply */
@@ -268,7 +275,7 @@ static int emmc_identify(const struct kw_device *dev, struct emmc_id *id)
     id->csd_blocks = bl < 9u ? 0u : (((reg[2] & 0x3FFu) << 2 | reg[1] >> 30) + 1u) << (((reg[1] >> 15) & 7u) + bl - 7u);
 
     ios.clock_hz = min_u32(h->f_max, id->legacy_hz);
-    r = kw_mmc_set_ios(dev, &ios);
+    r = emmc_set_ios(dev, &ios);
     if (r == KW_OK)
         r = kw_emmc_cmd(dev, EMMC_SELECT, EMMC_RCA_ARG, KW_MMC_RSP_R1, NULL);
     return r == KW_OK ? kw_emmc_check(dev) : r;
@@ -385,13 +392,13 @@ static int emmc_select_modes(const struct kw_device *dev)
     if (c->timing == KW_MMC_TIMING_HS) {                /* the timing, then its result, and only then the higher clock: a device */
         r = emmc_switch_start(dev, EXT_HS_TIMING, 1, c->cmd6_ms);       /* that has refused must not see it */
         if (r == KW_OK)
-            r = kw_mmc_set_ios(dev, &ios);
+            r = emmc_set_ios(dev, &ios);
         if (r == KW_OK)
             r = kw_emmc_check(dev);
     }
     if (r == KW_OK) {
         ios.clock_hz = c->hz;
-        r = kw_mmc_set_ios(dev, &ios);
+        r = emmc_set_ios(dev, &ios);
     }
     if (r == KW_OK && c->power_class != 0u)
         r = emmc_switch(dev, EXT_POWER_CLASS, c->power_class, c->cmd6_ms);
@@ -399,11 +406,18 @@ static int emmc_select_modes(const struct kw_device *dev)
         r = emmc_switch_start(dev, EXT_BUS_WIDTH, c->width == 8u ? 2u : 1u, c->cmd6_ms);
         ios.bus_width = c->width;
         if (r == KW_OK)
-            r = kw_mmc_set_ios(dev, &ios);
+            r = emmc_set_ios(dev, &ios);
         if (r == KW_OK)
             r = kw_emmc_check(dev);
     }
     return r == KW_OK ? emmc_features(dev) : r;
+}
+
+/* Is a sequence that ended so to be sent again? One disturbed command must not fail it; an answer of the device or of the host
+ * is no disturbance. */
+static int emmc_disturbed(int r)
+{
+    return r != KW_OK && r != KW_ENODEV && r != KW_ENOTSUP && r != KW_EINVAL;
 }
 
 int kw_emmc_attach(const struct kw_device *dev)
@@ -425,14 +439,13 @@ int kw_emmc_attach(const struct kw_device *dev)
             r = emmc_select_modes(dev);
         if (r == KW_OK && c->width > 1u)
             r = emmc_ext_csd(dev, &id, 1);              /* no way back to a narrower bus: a broken line has to be seen */
-        /* One disturbed command must not fail a probe; an answer of the device or of the host is no disturbance. */
-        if (r == KW_OK || r == KW_ENODEV || r == KW_ENOTSUP || r == KW_EINVAL || left == 0u)
+        if (!emmc_disturbed(r) || left == 0u)
             break;
     }
     if (r == KW_OK)
         c->state = KW_EMMC_ST_READY;
     else
-        (void)kw_mmc_set_ios(dev, &off);
+        (void)emmc_set_ios(dev, &off);
     kw_mmc_host_unlock(dev);
     return r;
 }
@@ -444,28 +457,42 @@ KW_EXPORT(mmc_drv, kw_emmc_attach);
 /* ---- write cache of the device ----------------------------------------------------------------------------------------- */
 
 #if KW_CFG_EMMC_CACHE
+/* The device tells once that a flush has failed, and what it could not store may be gone then: the next flush has nothing to do
+ * and ends well. So a flush is never repeated behind an error that the device names, nor behind a status that nobody has seen. One
+ * repeat is for a CMD6 that was disturbed: the status behind it names no error, or only that this command never arrived. */
+static int emmc_flush(const struct kw_device *dev)
+{
+    uint32_t st, i;
+    int r;
+
+    for (i = 0; ; i++) {
+        r = emmc_switch_start(dev, EXT_FLUSH_CACHE, 1, EMMC_FLUSH_MS);
+        if (r == KW_OK)
+            return kw_emmc_check(dev);
+        if (i != 0u || kw_emmc_wait_busy(dev, EMMC_FLUSH_MS) != KW_OK || emmc_status(dev, &st) != KW_OK || !is_idle(st) ||
+            kw_emmc_status_error(st & ~ST_COM_CRC) != KW_OK)
+            return r;
+    }
+}
+
 int kw_emmc_flush(const struct kw_device *dev)
 {
     struct kw_emmc_card *c = emmc_card(dev);
-    uint32_t i;
-    int r;
+    int r = KW_OK;
 
+    if (c->flags & KW_EMMC_F_DIRTY) {                   /* also behind a loss: what was written since then can be stored */
+        r = emmc_flush(dev);
+        if (r == KW_OK)
+            c->flags &= (uint8_t)~KW_EMMC_F_DIRTY;
+        else
+            kw_emmc_settle(dev);
+    }
     if (c->lost) {                                      /* told once */
         c->lost = 0;
-        return KW_EIO;
+        if (r == KW_OK)
+            r = KW_EIO;
     }
-    if (!(c->flags & KW_EMMC_F_DIRTY))
-        return KW_OK;
-    for (i = 0; ; i++) {
-        r = emmc_switch(dev, EXT_FLUSH_CACHE, 1, EMMC_FLUSH_MS);
-        if (r == KW_OK) {
-            c->flags &= (uint8_t)~KW_EMMC_F_DIRTY;
-            return KW_OK;
-        }
-        kw_emmc_settle(dev);
-        if (c->state != KW_EMMC_ST_READY || i != 0u)    /* one repeat, for a disturbed command */
-            return r;
-    }
+    return r;
 }
 
 /* CMD0 empties the cache: what is in it goes to the medium before, or its loss is noted. */
@@ -492,13 +519,18 @@ static int emmc_reinit(const struct kw_device *dev)
 {
     struct kw_emmc_card *c = emmc_card(dev);
     struct emmc_id id;                                  /* what it gets was used by attach */
+    uint32_t i;
     int r = KW_EIO;
 
     if (c->fails < 2u) {
         emmc_save_cache(dev);
-        r = emmc_identify(dev, &id);
-        if (r == KW_OK)
-            r = emmc_select_modes(dev);
+        for (i = 0; i < 2u; i++) {
+            r = emmc_identify(dev, &id);
+            if (r == KW_OK)
+                r = emmc_select_modes(dev);
+            if (!emmc_disturbed(r))
+                break;
+        }
         if (r == KW_OK) {
             c->state = KW_EMMC_ST_READY;
             c->fails = 0;
@@ -509,6 +541,19 @@ static int emmc_reinit(const struct kw_device *dev)
     if (c->fails >= 2u)
         c->state = KW_EMMC_ST_FAILED;
     return r == KW_ENODEV ? KW_EIO : r;                 /* the device was there: "not fitted" is no answer now */
+}
+
+int kw_emmc_again(const struct kw_device *dev, uint32_t *left)
+{
+    if (kw_emmc_recover(dev) == KW_OK && *left != 0u && *left != EMMC_RENEWED) {
+        (*left)--;
+        return 1;
+    }
+    emmc_card(dev)->state = KW_EMMC_ST_STALE;
+    if (*left == EMMC_RENEWED || emmc_reinit(dev) != KW_OK)
+        return 0;
+    *left = EMMC_RENEWED;
+    return 1;
 }
 
 int kw_emmc_enter(const struct kw_device *dev, uint32_t area, uint32_t block, uint32_t count)
@@ -569,28 +614,18 @@ static int emmc_attempt(const struct kw_device *dev, uint32_t block, void *buf, 
     return r == KW_OK ? kw_emmc_check(dev) : r;         /* only here the device tells of errors while it programmed */
 }
 
-/* n blocks, whatever it takes: KW_CFG_EMMC_RETRIES repeats, then the device from CMD0 and one more. A write is repeated as a
- * whole: what a failed attempt left on the medium is not defined. */
+/* n blocks, whatever it takes. A write is repeated as a whole: what a failed attempt left on the medium is not defined. */
 static int emmc_chunk(const struct kw_device *dev, uint32_t area, uint32_t block, void *buf, uint32_t n, uint32_t op)
 {
     uint32_t left = KW_CFG_EMMC_RETRIES;
-    int renewed = 0, r;
+    int r;
 
     for (;;) {
         r = emmc_attempt(dev, block, buf, n, op);
-        if (r == KW_OK || r == KW_EINVAL || r == KW_EPERM)
+        if (r == KW_OK || r == KW_EINVAL || r == KW_EPERM || !kw_emmc_again(dev, &left))
             return r;
-        if (kw_emmc_recover(dev) == KW_OK && left != 0u) {
-            left--;
-            continue;
-        }
-        emmc_card(dev)->state = KW_EMMC_ST_STALE;
-        if (renewed || emmc_reinit(dev) != KW_OK)
-            return r;
-        if (area != KW_EMMC_AREA_USER && kw_emmc_area_begin(dev, area) != KW_OK)
-            return r;
-        renewed = 1;
-        left = 0;
+        if (left == EMMC_RENEWED && area != KW_EMMC_AREA_USER && kw_emmc_area_begin(dev, area) != KW_OK)
+            return r;                                   /* CMD0 has selected the user area */
     }
 }
 
@@ -661,6 +696,7 @@ int kw_emmc_detach(const struct kw_device *dev, int park)
     struct kw_emmc_card *c = emmc_card(dev);
     int r = park ? emmc_park(dev, 1) : KW_OK;
 
+    kw_drv_udelay(100u);                                /* the caller stops the clock: see emmc_set_ios() */
     if (r == KW_OK)
         c->state = KW_EMMC_ST_NONE;
     return r;

@@ -1,0 +1,16 @@
+/* kw-rtos: start of architecture @NAME@. Written by "kw new arch": a STUB. The reset code sets the stack of the core, copies
+ * .data, clears .bss and .kw_shared, leaves .kw_noinit alone and enters main() with interrupts masked; most of it is assembly. */
+#include <kw/kw_arch.h>
+#include <kw/port.h>
+
+/* Core c uses the bytes from its top downwards. The linker script counts on this section and size. */
+uint8_t kw_arch_hstack[KW_CFG_NUM_CORES][KW_CFG_HANDLER_STACK_SIZE] __attribute__((section(".kw_hstack"), aligned(KW_ARCH_STACK_ALIGN)));
+
+@TODO@
+
+/* First instruction of the image. */
+void kw_reset(void);
+void kw_reset(void)
+{
+    for (;;) { }
+}

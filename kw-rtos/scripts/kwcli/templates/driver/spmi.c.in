@@ -1,0 +1,76 @@
+One slave whose registers are the cells.
+== include
+#include <kw/drivers/spmi.h>
+== part
+    struct kw_spmi_bus bus;         /* first member: the class finds it at dev->data */
+== members
+    struct kw_drv_wait wait;
+== run
+yes
+== ops
+/* The invented block has no opcodes: read and write commands reach the cell of the register address. */
+static int @NAME@_cmd(const struct kw_device *dev, uint8_t opcode, uint8_t sid)
+{
+    (void)opcode;
+    (void)sid;
+    return @NAME@_run(dev, @UP@_CMD_NOP, 0u, NULL);
+}
+
+static int @NAME@_read_cmd(const struct kw_device *dev, uint8_t opcode, uint8_t sid, uint16_t addr, uint8_t *buf, uint32_t len)
+{
+    uint32_t i, word = 0;
+    int r = KW_OK;
+
+    (void)opcode;
+    (void)sid;
+    for (i = 0; r == KW_OK && i < len; i++) {
+        r = @NAME@_run(dev, @UP@_CMD_READ, addr + i, &word);
+        buf[i] = (uint8_t)word;
+    }
+    return r;
+}
+
+static int @NAME@_write_cmd(const struct kw_device *dev, uint8_t opcode, uint8_t sid, uint16_t addr, const uint8_t *buf,
+                          uint32_t len)
+{
+    uint32_t i, word;
+    int r = KW_OK;
+
+    (void)opcode;
+    (void)sid;
+    for (i = 0; r == KW_OK && i < len; i++) {
+        word = buf[i];
+        r = @NAME@_run(dev, @UP@_CMD_WRITE, addr + i, &word);
+    }
+    return r;
+}
+== api
+struct kw_spmi_ops
+    .cmd = @NAME@_cmd, .read_cmd = @NAME@_read_cmd, .write_cmd = @NAME@_write_cmd,
+== extra
+  "bus": "spmi",
+== props
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+== probe
+    kw_spmi_bus_init(dev);
+    return @NAME@_hw_init(dev);
+== suspend
+    int r = kw_spmi_bus_lock(dev);          /* waits for the call that runs */
+
+    if (r != KW_OK)
+        return r;
+    @NAME@_off(dev);
+    kw_spmi_bus_unlock(dev);
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    static const uint8_t out[5] = { 1, 2, 3, 4, 5 };
+    uint8_t in[5] = { 0 };
+
+    CHECK(kw_spmi_write(DEV, 1, 0x30, out, sizeof out) == KW_OK);
+    CHECK(kw_spmi_read(DEV, 1, 0x30, in, sizeof in) == KW_OK && memcmp(in, out, sizeof in) == 0);
+    CHECK(kw_spmi_command(DEV, 1, KW_SPMI_CMD_WAKEUP) == KW_OK);
+}

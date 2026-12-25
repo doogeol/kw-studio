@@ -41,15 +41,15 @@ Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool 
 | [`flash`](#kw-flash) | write an image to the chip (KW_RUNNER_FLASH) |
 | [`debug`](#kw-debug) | start the debugger (KW_RUNNER_DEBUG) |
 | [`console`](#kw-console) | connect to the console (KW_RUNNER_CONSOLE) |
-| [`new board`](#kw-new-board) | a new board, or one derived from another (not built yet) |
-| [`new soc`](#kw-new-soc) | a new chip, or one derived from another (not built yet) |
-| [`new driver`](#kw-new-driver) | a driver of a class with binding, model and test (not built yet) |
-| [`new arch`](#kw-new-arch) | the stubs of a port to another architecture (not built yet) |
-| [`new app`](#kw-new-app) | an application outside the tree (not built yet) |
-| [`new module`](#kw-new-module) | a loadable module outside the tree (not built yet) |
-| [`port check`](#kw-port-check) | compare a port with the porting contract, one line per rule (not built yet) |
-| [`port report`](#kw-port-report) | how far every port got, from the logs of its conformance runs (not built yet) |
-| [`port doc`](#kw-port-doc) | the porting contract as a document (not built yet) |
+| [`new board`](#kw-new-board) | a new board, or one derived from another |
+| [`new soc`](#kw-new-soc) | a new chip, or one derived from another |
+| [`new driver`](#kw-new-driver) | a driver of a class with binding, model and test |
+| [`new arch`](#kw-new-arch) | the stubs of a port to another architecture |
+| [`new app`](#kw-new-app) | an application outside the tree |
+| [`new module`](#kw-new-module) | a loadable module outside the tree |
+| [`port check`](#kw-port-check) | compare a port with the porting contract, one line per rule |
+| [`port report`](#kw-port-report) | how far every port got, from the logs of its conformance runs |
+| [`port doc`](#kw-port-doc) | the porting contract as a document |
 | [`version`](#kw-version) | the version of kw-rtos, or the identity of images |
 | [`release`](#kw-release) | build, test and pack the images of a release, twice, and compare the results (not built yet) |
 | [`send`](#kw-send) | run a shell command of the device that takes a file (not built yet) |
@@ -403,8 +403,6 @@ kw new board NAME [--from BASE] [--soc SOC] [--cpu KIND] [--chip-id N] [--board-
 
 A new board, or one derived from another.
 
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
-
 | Argument | Meaning |
 |---|---|
 | `NAME` | name of the board |
@@ -413,7 +411,7 @@ A new board, or one derived from another.
 | `--cpu KIND` | CPU kind of include/kw/cpu_kind.h |
 | `--chip-id N` | chip id of the boot contract; default: the next free test number |
 | `--board-id N` | board id of the boot contract; default: the lowest free one of the chip |
-| `--same-identity` | a silicon revision on an unchanged board: it keeps the numbers of its base |
+| `--same-identity` | a silicon revision: the chip, or the unchanged board that carries it, keeps the numbers of its base |
 | `--dry` | print the names of the files, write nothing |
 
 - Runs: nothing: it fills templates of scripts/kwcli/templates/
@@ -423,12 +421,10 @@ A new board, or one derived from another.
 ## kw new soc
 
 ```
-kw new soc NAME [--from BASE] [--cpu KIND] [--chip-id N] [--dry]
+kw new soc NAME [--from BASE] [--cpu KIND] [--chip-id N] [--same-identity] [--dry]
 ```
 
 A new chip, or one derived from another.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -436,6 +432,7 @@ A new chip, or one derived from another.
 | `--from BASE` | derive from this one: only the differences are written |
 | `--cpu KIND` | CPU kind of include/kw/cpu_kind.h |
 | `--chip-id N` | chip id of the boot contract; default: the next free test number |
+| `--same-identity` | a silicon revision: the chip, or the unchanged board that carries it, keeps the numbers of its base |
 | `--dry` | print the names of the files, write nothing |
 
 - Runs: nothing: it fills templates of scripts/kwcli/templates/
@@ -449,8 +446,6 @@ kw new driver NAME --class CLASS [--compatible NAME] [--dry]
 ```
 
 A driver of a class with binding, model and test.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -471,8 +466,6 @@ kw new arch NAME [--dry]
 
 The stubs of a port to another architecture.
 
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
-
 | Argument | Meaning |
 |---|---|
 | `NAME` | name of the architecture |
@@ -489,8 +482,6 @@ kw new app NAME [--dir DIR] [--dry]
 ```
 
 An application outside the tree.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -509,8 +500,6 @@ kw new module NAME [--dir DIR] [--kind KIND] [--dry]
 ```
 
 A loadable module outside the tree.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -531,15 +520,13 @@ kw port check BOARD [--strict] [--json]
 
 Compare a port with the porting contract, one line per rule.
 
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
-
 | Argument | Meaning |
 |---|---|
 | `BOARD` | board |
 | `--strict` | a placeholder is a failure |
 | `--json` | for programs: JSON |
 
-- Runs: kwbuild.py --target port_conf, kwcheck.py port
+- Runs: cmake --build --target port_conf, kwcheck.py port
 - Writes: build/&lt;board>/port-check.json
 - Status 1: something is missing
 
@@ -550,8 +537,6 @@ kw port report [LOG...] [-o FILE]
 ```
 
 How far every port got, from the logs of its conformance runs.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|
@@ -569,8 +554,6 @@ kw port doc [--check]
 ```
 
 The porting contract as a document.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|

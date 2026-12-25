@@ -1,0 +1,4 @@
+# Board @NAME@, derived from @BASE@: this directory holds only what differs. A file that is missing here comes from the base; a
+# board.dts begins with #include <@BASE@/board.dts>.
+set(KW_BOARD_BASE @BASE@)
+@SOC_LINE@@IDENTITY@

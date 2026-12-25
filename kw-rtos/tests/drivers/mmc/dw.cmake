@@ -20,7 +20,8 @@ kw_add_host_test(drv_mmc_dw_kernel VARIANTS c01 c04 ${smp} ${tree} ${on})
 kw_add_host_test(drv_mmc_dw_dma_kernel VARIANTS c02 ${smp} ${dma})
 
 # Negative controls, each with one defect: the errors of a response count only together with Command Done; a cause that follows the level of the FIFO stays enabled behind the last word; the
-# causes are cleared before the command has ended; the buffer is given back before the internal DMA has stopped.
+# causes are cleared before the command has ended; the buffer is given back before the internal DMA has stopped; a request that ends without the
+# spinlock of the handler; an internal DMA that is started again behind an error of the bus without a reset of the controller.
 set(driver ${KW_ROOT}/drivers/mmc/dw_mshc.c)
 kw_dma_control(drv_mmc_dw_error_control ${driver} "err = dw_errors(st & DW_INT_CMD_ERR)"
                "err = (st & DW_INT_CD) == 0u ? 0u : dw_errors(st & DW_INT_CMD_ERR)" ${suite} ${tree} ${on})
@@ -30,3 +31,8 @@ kw_dma_control(drv_mmc_dw_late_control ${driver} "        dw_poll(b + DW_STATUS,
                ${suite} ${tree} ${on})
 kw_dma_control(drv_mmc_dw_unmap_control ${driver} "    if (req->err != 0u)\n        dw_cleanup(dev);\n    dw_dma_end(dev, req);"
                "    dw_dma_end(dev, req);\n    if (req->err != 0u)\n        dw_cleanup(dev);" ${suite} ${dma})
+set(end "    kw_reg_write32(b + DW_INTMASK, 0u);\n    kw_reg_write32(b + DW_RINTSTS, DW_INT_ALL);\n    if (r != KW_OK)\n        req->err |= KW_MMC_ERR_HOST;\n    d->req = NULL;\n    d->phase = DW_PH_IDLE;\n")
+kw_dma_control(drv_mmc_dw_lock_control ${driver}
+               "    key = kw_drv_spin_lock(&d->host.irq_lock);\n${end}    kw_drv_spin_unlock(&d->host.irq_lock, key);\n" "${end}"
+               VARIANTS c02 ${smp} ${tree} ${on})
+kw_dma_control(drv_mmc_dw_halt_control ${driver} "dev->data)->dma != 0u &&\n" "dev->data)->dma == 0xFFu &&\n" ${suite} ${dma})

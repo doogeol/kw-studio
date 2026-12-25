@@ -27,6 +27,7 @@ int kw_emmc_detach(const struct kw_device *dev, int park)
 {
     (void)dev; (void)park;
     (void)__atomic_add_fetch(&met, __atomic_load_n(&running, __ATOMIC_SEQ_CST) != 0u, __ATOMIC_SEQ_CST);
+    kw_drv_udelay(100u);                /* the driver stops the clock now: 8 clocks behind the last command */
     return KW_OK;
 }
 

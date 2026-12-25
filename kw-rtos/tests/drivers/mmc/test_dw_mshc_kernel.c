@@ -3,6 +3,7 @@
  *
  * A thread is the hardware: it lets the time of the bus go on in single microseconds, below the priority of the others. */
 #include <sched.h>
+#include <time.h>
 #include "devicetree_generated.h"
 #include "dw_fixture.h"
 #include <kw/dtcfg/dw_mshc.h>
@@ -129,6 +130,90 @@ static void test_threads(void)
     printf("  %u suspends, %u calls refused\n", (unsigned)suspends, (unsigned)refused);
 }
 
+#if NCORES > 1
+/* A request whose time runs out while the handler, on another core, works on it: the thread must not come back before the handler
+ * is through, since the request lies on its stack. The steps are forced, one after the other:
+ *   1. the wait of `late` is over and it looks at the hardware for the last time: nothing has happened. Only now the command
+ *      ends, and the thread `gate`, more urgent and on the same core, keeps `late` from its next step;
+ *   2. the handler takes the spinlock, reads the cause and the request, and stops at its next register access;
+ *   3. `gate` lets `late` go on: to the spinlock, or, in a driver without it, to the registers. */
+#define HOLD_MS 100u                /* the handler waits so long for the wrong step: that is what a good driver costs */
+static kw_thread_t *late_thread;
+static kw_sem_t last_look;
+static uint32_t held, passed, through;          /* step 2 is reached; the wrong step was made; the handler goes on */
+static int late_result;
+
+static void steps(void *arg, uintptr_t addr, uint32_t width, uint32_t val, int is_write)
+{
+    const uint32_t off = (uint32_t)(addr - KW_DT_EMMC_REG_BASE);
+    const struct timespec ms = { 0, 1000000 };
+    uint32_t i;
+
+    (void)arg; (void)width; (void)val;
+    if (kw_is_in_isr()) {
+        if (off != 0x44u || !is_write || value(&held) != 0u)
+            return;
+        __atomic_store_n(&held, 1u, __ATOMIC_SEQ_CST);
+        for (i = 0; i < HOLD_MS && value(&passed) == 0u; i++)
+            (void)nanosleep(&ms, NULL);
+        __atomic_store_n(&through, 1u, __ATOMIC_SEQ_CST);
+    } else if (kw_thread_self() == late_thread) {
+        if (off == 0x40u && !is_write && value(&held) == 0u) {
+            kw_sim_time_advance(dw_hw.cmd_us);
+            (void)kw_sem_give(&last_look);
+        } else if (value(&held) != 0u && value(&through) == 0u) {
+            __atomic_store_n(&passed, 1u, __ATOMIC_SEQ_CST);
+        }
+    }
+}
+
+static void gate(void *arg)
+{
+    const struct timespec ms = { 0, 1000000 };
+    uint32_t i;
+
+    (void)arg;
+    (void)kw_sem_take(&last_look, KW_FOREVER);
+    for (i = 0; i < 10000u && value(&held) == 0u; i++)
+        (void)nanosleep(&ms, NULL);
+    (void)kw_sem_give(&done);
+}
+
+static void late(void *arg)
+{
+    struct kw_mmc_req req = { .arg = 0x00010000u, .opcode = 13, .flags = KW_MMC_RSP_R1 };
+
+    (void)arg;
+    late_thread = kw_thread_self();
+    if (kw_mmc_host_lock(DEV) == KW_OK) {
+        kw_sim_watch(steps, NULL);
+        late_result = kw_mmc_request(DEV, &req);
+        kw_sim_watch(NULL, NULL);
+        kw_mmc_host_unlock(DEV);
+    }
+    (void)kw_sem_give(&done);
+}
+
+static void test_late_handler(void)
+{
+    const uint32_t before = dw_hw.cmd_us;
+    uint32_t status = 0;
+
+    kw_sem_init(&last_look, 0, 1);
+    dw_hw.cmd_us = 5000000u;                            /* the limit of a command is 10 ms */
+    spawn("gate", gate, NULL, 10, KW_CORE(1));
+    spawn("late", late, NULL, 12, KW_CORE(1));
+    wait_done(2);
+    dw_hw.cmd_us = before;
+    CHECK(held == 1u && through == 1u && passed == 0u && late_result == KW_ETIMEOUT);
+    CHECK(kw_emmc_get_status(DEV, &status) == KW_OK && (status & 0x1F00u) == 0x900u);
+    CHECK(kw_sim_violations == 0u && emmc_card_violations(&dw_card) == 0u);
+}
+#endif
+
 KW_TESTS_BEGIN
     KW_TEST(test_threads)
+#if NCORES > 1
+    KW_TEST(test_late_handler)
+#endif
 KW_TESTS_END

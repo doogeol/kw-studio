@@ -1,0 +1,12 @@
+# Driver @NAME@ of class @CLASS@ against its model.
+set(models ${KW_ROOT}/tests/models)
+set(dir ${CMAKE_CURRENT_LIST_DIR})
+get_filename_component(own ${dir}/../../models ABSOLUTE)        # beside this file, also outside of kw-rtos
+kw_add_host_test(drivers_@NAME@ VARIANTS c01 c02
+  SOURCES ${dir}/test_@NAME@.c ${own}/@NAME@_model.c ${models}/kw_regfile.c
+  COMPONENTS kernel work arch arch_kernel arch_common soc
+  WITHOUT KW_CFG_MODULES KW_CFG_SHELL
+  DTS full DT_OVERLAYS ${dir}/@NAME@.overlay.dts@CONFIG@)
+foreach(variant c01 c02)
+  target_include_directories(t_drivers_@NAME@_${variant} PRIVATE ${own})
+endforeach()

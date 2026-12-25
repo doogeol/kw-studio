@@ -31,9 +31,9 @@ extern "C" {
  * [block, block + count) outside the area, NULL buffer, or the device refuses the address; KW_ENODEV:
  * the host device is not ready, or the card was quiesced; KW_EISR: the caller may not block (nothing
  * was sent); KW_EIO / KW_ETIMEOUT: the device or the bus failed after all retries and one
- * re-initialisation (the card is then "stale" or "failed"), also when the device has died: never
- * KW_ENODEV for that; KW_EPERM: the device reports write protection. count 0 returns KW_OK after the
- * checks. All: thread; never a handler, never before the scheduler runs. Stack: 450 bytes, 640 when
+ * re-initialisation, in which a disturbed command is forgiven once (the card is then "stale" or
+ * "failed"), also when the device has died: never KW_ENODEV for that; KW_EPERM: the device reports
+ * write protection. count 0 returns KW_OK after the checks. All: thread; never a handler, never before the scheduler runs. Stack: 450 bytes, 640 when
  * the call ends in a re-initialisation. A call may take seconds (busy times) and sleeps in between.
  * Calls of several threads are serialised. */
 
@@ -56,7 +56,10 @@ int kw_emmc_write_reliable(const struct kw_device *dev, uint32_t area, uint32_t 
 /* Everything written is on the medium: flushes the cache when KW_CFG_EMMC_CACHE turned it on and
  * something was written since the last flush (limit 30 s), else nothing to do. KW_OK; with the cache
  * option also the error of the flush, and KW_EIO once when a re-initialisation of the device has
- * dropped data that an earlier kw_emmc_write() had acknowledged. */
+ * dropped data that an earlier kw_emmc_write() had acknowledged; what was written after that loss has
+ * been flushed nevertheless. The device names no block with an error of the flush and tells of it once:
+ * everything written since the last KW_OK may be lost then, and a later KW_OK speaks only for what is
+ * written behind the error. */
 int kw_emmc_sync(const struct kw_device *dev);
 /* Values of the argument mode of kw_emmc_erase(). */
 #define KW_EMMC_ERASE_TRIM    1u        /* the range then reads as ERASED_MEM_CONT (0x00 or 0xFF) */

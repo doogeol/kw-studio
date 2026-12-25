@@ -57,6 +57,7 @@ int kw_emmc_detach(const struct kw_device *dev, int park)
     parked += park != 0;
     if (park != 0 && detach_result != KW_OK)
         return detach_result;
+    kw_drv_udelay(100u);                                /* the driver stops the clock now: 8 clocks behind the last command */
     h->card.state = KW_EMMC_ST_NONE;
     return KW_OK;
 }

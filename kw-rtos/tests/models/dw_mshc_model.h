@@ -6,6 +6,7 @@
  *   - TXDR follows the level of the FIFO during the whole write, also behind the last word and while the device is busy
  *   - a clock command with wait_prvdata_complete is not taken while the device holds DAT0 low
  *   - Data Transfer Over does not come behind a data error (a switch)
+ *   - after a transfer that was broken off the internal DMA needs BMOD.SWR or the reset of the controller, not only DMA_RESET
  *
  * Not modelled: boot mode, auto-stop, SDIO, CE-ATA, UHS, the card threshold registers, 64-bit descriptors, card detection. */
 #ifndef DW_MSHC_MODEL_H
@@ -24,6 +25,8 @@
 #define DW_MODEL_HLE_STICKY     0x04u   /* the start bit goes on reading 1 when a command was dropped with HLE */
 #define DW_MODEL_IDMAC64        0x08u   /* HCON[27]: the internal DMA is the one with 64-bit addresses */
 #define DW_MODEL_RESP_LATE_OFF  0x10u   /* the error bit of a response and Command Done come together */
+#define DW_MODEL_FBE_IDLE       0x20u   /* a bus error at the last block of a read, in a FIFO that holds a whole block, leaves
+                                         * the data path idle, and nothing in RINTSTS tells of it [A] */
 
 struct dw_mshc_model {
     /* ---- what a test may change at any time ---- */
@@ -40,7 +43,9 @@ struct dw_mshc_model {
                                          * next transfer (bits 7, 9, 11, 13, 15), 0 being the first */
         uint32_t rint_block;
         uint32_t no_start;              /* 1: the data of the next read never starts, and nothing is said about it */
-        uint32_t fbe;                   /* 1: the next descriptor fetch ends with a bus error */
+        uint32_t fbe;                   /* 1: the next descriptor fetch ends with a bus error. The internal DMA then does nothing
+                                         * until the reset of the controller, CTRL bit 0 */
+        uint32_t no_own;                /* 1: the internal DMA finds the next descriptor without OWN */
     } fault;
     /* ---- what a test may look at ---- */
     uint32_t cmds[DW_MODEL_LOG], ncmds;         /* command words that reached the card interface, oldest first */
@@ -66,6 +71,7 @@ struct dw_mshc_model {
     uint32_t cmd, early, late;          /* command word; RINTSTS bits of both moments */
     uint8_t  data;                      /* the data path: 0 idle, 1 read, 2 write, 3 hangs behind an error, 4 the DMA has died */
     uint8_t  fetched, dma, stalled, stopped, crc_bad, sending;
+    uint8_t  halted, torn;              /* the internal DMA: behind a bus error; behind a transfer that was broken off */
     uint32_t bytes_left;                /* that the card side has still to move */
     uint32_t host_words;                /* that the host side has still to move */
     uint32_t block_no, fill;            /* number of the block; words of it that have passed */

@@ -4,6 +4,7 @@
 #include "dw_mshc_model.h"
 
 #define CTRL        0x00u
+#define PWREN       0x04u
 #define CLKDIV      0x08u
 #define CLKSRC      0x0Cu
 #define CLKENA      0x10u
@@ -61,7 +62,7 @@
 static const struct kw_regdef defs[DW_MODEL_REGS] = {
     /* Bits 6 to 11 of CTRL belong to functions that are not modelled. */
     { .off = CTRL, .width = 4, .rw = CTRL_INT | 0x20u | CTRL_IDMAC, .wo = 7u },
-    { .off = 0x04u, .width = 4, .rw = 1u },                                 /* PWREN */
+    { .off = PWREN, .width = 4, .rw = 1u },
     { .off = CLKDIV, .width = 4, .rw = 0xFFu },
     { .off = CLKSRC, .width = 4, .rw = 3u },
     { .off = CLKENA, .width = 4, .rw = 0x00010001u },
@@ -152,6 +153,7 @@ static void data_abort(struct dw_mshc_model *m, uint32_t bits)
 {
     m->rint |= bits;
     m->data = 3;
+    m->torn |= m->dma;
     if ((m->options & DW_MODEL_DTO_ON_ERROR) != 0u) {
         m->rint |= DTO;
         m->data = 0;
@@ -179,6 +181,11 @@ static void dma_dead(struct dw_mshc_model *m, uint32_t bit)
     m->idsts |= bit;
     m->data = 4;
     m->stalled = 0;
+    m->torn = 1;
+    m->halted |= bit == FBE;
+    if (bit == FBE && (m->options & DW_MODEL_FBE_IDLE) != 0u && (m->cmd & CMD_WRITE) == 0u && m->bytes_left == 512u &&
+        m->fifo_depth >= 128u)
+        m->data = 0;
 }
 
 /* Descriptor under m->desc. 0: the DMA has stopped. */
@@ -188,6 +195,10 @@ static int fetch(struct dw_mshc_model *m)
         m->fault.fbe = 0;
         dma_dead(m, FBE);
         return 0;
+    }
+    if (m->fault.no_own != 0u) {
+        m->fault.no_own = 0;
+        m->des[0] &= ~CMD_START;
     }
     if ((m->des[0] & CMD_START) == 0u) {        /* OWN is the same bit */
         dma_dead(m, DU);
@@ -282,8 +293,13 @@ static void run_read(struct dw_mshc_model *m)
     int r;
 
     if (!m->fetched) {
-        if (now(m) < m->block_at || m->bytes_left == 0u)
+        if (m->bytes_left == 0u)
             return;
+        if (now(m) < m->block_at) {
+            if (now(m) + m->block_us - m->block_at >= data_limit(m))
+                data_abort(m, DRTO);
+            return;
+        }
         if (m->fault.no_start != 0u) {
             m->fault.no_start = 0;
             m->data = 3;
@@ -376,9 +392,13 @@ static void start_data(struct dw_mshc_model *m)
     if (((th >> 16 & 0xFFFu) + 1u) % burst != 0u || (m->fifo_depth - (th & 0xFFFu)) % burst != 0u)
         m->rint |= FRUN;                /* the burst does not divide the watermarks */
     m->head = m->count = 0;             /* the first descriptor resets the FIFO */
+    if (m->torn)
+        bad(m, "dw_mshc: internal DMA started without BMOD.SWR behind a transfer that was broken off", m->cmd, 0);
     m->desc = reg(m, DBADDR);
     m->buf_left = 0;
     m->ndesc = 0;
+    if (m->halted)
+        m->data = 4;
 }
 
 /* ---- commands --------------------------------------------------------------------------------------------------------------- */
@@ -403,6 +423,10 @@ static void send(struct dw_mshc_model *m)
     }
     if (dw_mshc_model_hz(m) == 0u) {
         bad(m, "dw_mshc: a command while the card clock is off", cw, 0);
+        m->early = (cw & CMD_RESP) != 0u ? RTO : 0u;
+        return;
+    }
+    if ((reg(m, PWREN) & 1u) == 0u) {   /* the device has no supply */
         m->early = (cw & CMD_RESP) != 0u ? RTO : 0u;
         return;
     }
@@ -576,6 +600,7 @@ static void write_ctrl(struct dw_mshc_model *m, uint32_t val)
         m->running = 0;
         m->data = 0;
         m->sh_div = m->sh_ena = 0;
+        m->halted = m->torn = 0;
     }
     if ((val & 2u) != 0u) {
         m->fifo_resets++;
@@ -585,8 +610,10 @@ static void write_ctrl(struct dw_mshc_model *m, uint32_t val)
     }
     if ((val & 4u) != 0u) {
         m->dma_resets++;
-        if (m->dma && m->data != 0u)
+        if (m->dma && m->data != 0u) {
             m->data = 3;
+            m->torn = 1;
+        }
         m->dma = 0;
     }
 }
@@ -628,8 +655,11 @@ static void on_write(struct kw_regfile *f, uint32_t off, uint32_t old, uint32_t 
         }
         break;
     case BMOD:
-        if ((val & 1u) != 0u && m->dma && m->data != 0u)
-            m->data = 3;
+        if ((val & 1u) != 0u) {
+            if (m->dma && m->data != 0u)
+                m->data = 3;
+            m->torn = 0;
+        }
         break;
     case IDSTS:
         m->idsts &= ~val;

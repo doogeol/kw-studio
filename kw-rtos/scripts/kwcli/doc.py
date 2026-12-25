@@ -3,7 +3,7 @@ every board (target doc-sizes)."""
 import os
 import tempfile
 
-from . import commands
+from . import commands, port
 from .run import Stop
 
 
@@ -21,8 +21,17 @@ def options_md(ctx, path):
     ctx.must(ctx.python('kwconf.py', 'doc', '--header', header, '-o', ctx.path(path)))
 
 
+def contract_md(ctx, path):
+    write(path, port.contract_md())
+
+
+def ports_md(ctx, path):
+    write(path, port.status_md(ctx)[0])
+
+
 # name below doc/: function(ctx, path) that writes the document to path
-DOCUMENTS = {'COMMANDS.md': commands_md, 'OPTIONS.md': options_md}
+DOCUMENTS = {'COMMANDS.md': commands_md, 'OPTIONS.md': options_md, 'porting/CONTRACT.md': contract_md,
+             'porting/STATUS.md': ports_md}
 
 
 def read(path):
@@ -40,10 +49,11 @@ def doc(ctx, a):
             target = os.path.join(ctx.root, 'doc', name)
             if ctx.dry:
                 ctx.say(f'doc/{name}')
-                if make is not commands_md:
+                if make is options_md:                                      # the only one that runs a command
                     make(ctx, target)
                 continue
             new = os.path.join(scratch, name)
+            os.makedirs(os.path.dirname(new), exist_ok=True)
             make(ctx, new)
             text = read(new)
             if text == read(target):

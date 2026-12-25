@@ -21,6 +21,7 @@ int walk_ios(const struct kw_device *dev, uint32_t hz, uint32_t width, uint32_t 
 {
     const struct kw_mmc_ios ios = { .clock_hz = hz, .bus_width = (uint8_t)width, .timing = (uint8_t)timing, .power = KW_MMC_POWER_ON };
 
+    kw_drv_udelay(100u);                                /* 8 clocks behind the last transaction */
     return kw_mmc_set_ios(dev, &ios);
 }
 
@@ -49,6 +50,7 @@ int walk_up(const struct kw_device *dev, uint32_t hz, uint32_t width, int *secto
     uint32_t i;
     int r = walk_ios(dev, 400000, 1, KW_MMC_TIMING_LEGACY);
 
+    kw_drv_udelay(1000u);
     if (r == KW_OK)
         r = walk_cmd(dev, 0, 0, KW_MMC_RSP_NONE | KW_MMC_F_INIT);
     if (r != KW_OK)

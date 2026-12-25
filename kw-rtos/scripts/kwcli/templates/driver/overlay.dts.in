@@ -1,0 +1,10 @@
+/*
+ * One device of driver @NAME@: an overlay of boards/sim/board.dts.
+ */
+&bus {
+	@NAME@0: @NAME@@4000 {
+		compatible = "@COMPATIBLE@";
+		reg = <0x4000 0x40>;
+		interrupts = <7 1>;@PROPS@
+	};
+};

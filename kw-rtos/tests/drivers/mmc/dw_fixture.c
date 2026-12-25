@@ -18,6 +18,7 @@ void dw_fixture_map(char part, uint32_t fifo_depth)
     emmc_card_fixture(&dw_card, part, pool, DW_POOL_CHUNKS);
     dw_card.env = &kw_sim_host_env;
     dw_mshc_model_init(&dw_hw, &kw_sim_host_env, &cfg);
+    kw_regfile_set(&dw_hw.regs, 0x14u, 0x00000140u);    /* TMOUT as an earlier stage left it: no data comes in one clock */
     r = (struct kw_sim_region){ KW_DT_EMMC_REG_BASE, 0x1000u, &dw_mshc_model_ops, &dw_hw, "dw_mshc" };
     if (kw_sim_bus_map(&r) != KW_OK)
         kw_sim_violation("dw_fixture: cannot map the model", r.base, 0);

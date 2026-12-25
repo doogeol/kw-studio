@@ -49,7 +49,20 @@ static void forgive(void)
     }
 }
 
-/* The host as a call has to leave it, and it works again. */
+/* How often the identification of the device was begun since the log is empty. */
+static uint32_t starts(void)
+{
+    const uint32_t slow = mmc_hw_hz(400000);
+    uint32_t i, n = 0, hz = mmc_card.before.hz;
+
+    for (i = 0; i < mmc_card.nlog && i < EMMC_LOG_MAX; i++) {
+        n += mmc_card.log[i].hz == slow && hz != slow;
+        hz = mmc_card.log[i].hz;
+    }
+    return n;
+}
+
+/* The host as a call has to leave it, and it works again: at once, not only because the subsystem tries its restart twice. */
 static int alive(int job)
 {
     int r;
@@ -60,7 +73,10 @@ static int alive(int job)
         memset(HOST->state, 0, sizeof *HOST->state);    /* a new probe, of a controller that nobody has reset */
         r = mmc_probe();
     } else {
+        emmc_card_log_clear(&mmc_card);
         r = kw_emmc_restart(HOST);
+        if (starts() > 1u)
+            r = KW_EIO;
     }
     forgive();
     if (r != KW_OK || !mmc_sound())

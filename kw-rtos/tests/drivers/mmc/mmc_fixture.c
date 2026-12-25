@@ -11,10 +11,13 @@ uint64_t mmc_now_ms(void) { return kw_sim_time_us() / 1000u; }
 
 /* ---- faults ---- */
 static struct { uint8_t index; int kind; uint32_t skip, times; } fault;
+static uint32_t cycle_in;                               /* commands, the one with the loss of power included; 0: none */
 
 static void hook(void *arg, struct emmc_card *c, uint8_t index, uint32_t cmd_arg)
 {
     (void)arg; (void)cmd_arg;
+    if (cycle_in != 0u && --cycle_in == 0u)
+        emmc_card_power_cycle(c, c->now);
     if (fault.times == 0u || index != fault.index)
         return;
     if (fault.skip != 0u) {
@@ -48,6 +51,10 @@ static void cycle(void *arg)
 }
 
 void mmc_power_cycle(void) { kw_sim_bus_call(cycle, NULL); }
+void mmc_power_cycle_at(uint32_t n) { cycle_in = n + 1u; }
+int mmc_power_cycles_left(void) { return cycle_in != 0u; }
+
+void mmc_forgive(void) { kw_sim_violations = mmc_card.violations = 0; }
 
 uint32_t mmc_host_irq(void)
 {
@@ -83,6 +90,7 @@ void mmc_power_on(char part)
         CHECK(!mmc_hw_running() && kw_sim_dma_live() == 0u && H->lock.owner == NULL);
     }
     kw_sim_violations = 0;
+    cycle_in = 0;
     mmc_fault_on(0, 0, 0, 0);
     for (i = 0; i < 2u; i++)
         memset(hosts[i]->state, 0, sizeof *hosts[i]->state);

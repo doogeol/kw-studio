@@ -63,6 +63,7 @@
 #define ST_READY            0x00000100u     /* READY_FOR_DATA */
 #define ST_ADDRESS          0xC0000000u     /* out of range, misaligned */
 #define ST_WRITE_PROTECT    0x04008000u     /* bit 15: an erase has left out protected blocks */
+#define ST_COM_CRC          0x00800000u     /* the command before was damaged on its way and not executed */
 #define ST_ERRORS           0xFDF90080u     /* every error bit but 15, which is above, and 13: an erase sequence was given up */
 
 /* Time limits in milliseconds, constants because the device states the others in EXT_CSD. */
@@ -113,6 +114,10 @@ int kw_emmc_wait_busy(const struct kw_device *dev, uint32_t limit_ms);
 int kw_emmc_recover(const struct kw_device *dev);
 /* kw_emmc_recover() for a caller that ends here: a device that does not come back makes the card stale. */
 void kw_emmc_settle(const struct kw_device *dev);
+/* Behind an attempt that failed: 1: the caller tries once more. *left is KW_CFG_EMMC_RETRIES at first: so many repeats, then the
+ * device from CMD0 and one more, for which *left is EMMC_RENEWED. 0: that was the last one, and the card is stale or failed. */
+#define EMMC_RENEWED 0xFFFFFFFFu
+int kw_emmc_again(const struct kw_device *dev, uint32_t *left);
 /* Selects a boot area, or returns with the user area selected and the error. */
 int kw_emmc_area_begin(const struct kw_device *dev, uint32_t area);
 /* Selects the user area again. r: result of the work in between, returned unless it is KW_OK and this fails. */

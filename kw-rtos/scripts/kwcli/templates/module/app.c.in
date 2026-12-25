@@ -1,0 +1,14 @@
+/* @NAME@: a program that the firmware loads and starts in a thread of its own. The same source in SOURCES of kw_add_image() makes
+ * it a part of the firmware (kw/app.h). */
+#include <kw/app.h>
+#include <kw/kw.h>
+
+/* The result is the exit code. */
+static int @NAME@_main(int argc, char **argv)
+{
+    (void)argv;
+    (void)kw_thread_sleep(KW_MS(10));
+    return argc > 1 ? 1 : 0;
+}
+
+KW_APP("@NAME@", 1, @NAME@_main, 512, KW_PRIO_LOWEST / 2);

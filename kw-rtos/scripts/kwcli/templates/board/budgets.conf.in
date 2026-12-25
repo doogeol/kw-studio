@@ -1,0 +1,4 @@
+# Size budgets in bytes, checked by every build (scripts/kwsize.py). A line that names an image overrides the line for all.
+# These are the limits of the chip: put lines for your images below, about a quarter above what they take.
+image:*        load=@LOAD@ ram=@RAM@
+module:*       file=16384  ram=16384

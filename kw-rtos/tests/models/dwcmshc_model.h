@@ -8,6 +8,7 @@
  * Where the standard leaves something open the model takes the reading that is harder for a driver ("strict"):
  *   - an error of a command holds Command Inhibit (CMD) until the reset of the CMD line, an error of the data phase holds
  *     Command Inhibit (DAT) until the reset of the DAT line;
+ *   - the levels of DAT3 to DAT0 in the present state are wrong until 40 us after the reset of a line has ended;
  *   - the reset of everything clears the vendor area, too;
  *   - with the status enable of the data time-out off the controller goes on waiting.
  *
@@ -87,6 +88,7 @@ struct dwcmshc_model {
     uint8_t  level;                     /* of the interrupt line */
     uint8_t  swrst;                     /* reset bits that still read 1, until swrst_at */
     uint64_t swrst_at, stable_at;
+    uint64_t levels_at;                 /* the levels of the data lines are valid from here on */
     uint64_t rst_low_at, rst_high_at;
     uint8_t  rst_low;
     uint8_t  cstate, dstate;            /* of the CMD line and of the DAT lines, see dwcmshc_model.c */

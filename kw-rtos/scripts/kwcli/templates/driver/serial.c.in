@@ -1,0 +1,114 @@
+A port whose bytes leave at once.
+== include
+#include <kw/drivers/serial.h>
+== part
+    struct kw_serial_port port;     /* first member: the class finds it at dev->data */
+== isr
+/* Returns 1 if the interrupt was one of this device. The class takes the port lock. */
+static int @NAME@_isr(const struct kw_device *dev)
+{
+    uint32_t ctrl = rd(dev, @UP@_CTRL), st = rd(dev, @UP@_STATUS);
+    int work = 0;
+
+    if ((ctrl & @UP@_CTRL_RXIE) != 0u && (st & @UP@_ST_RXNE) != 0u) {
+        kw_serial_rx_service(dev);
+        work = 1;
+    }
+    if ((ctrl & @UP@_CTRL_TXIE) != 0u && (st & @UP@_ST_TXNF) != 0u) {
+        kw_serial_tx_service(dev);
+        work = 1;
+    }
+    return work;
+}
+== ops
+/* The class calls all of them with the port lock held. */
+static uint32_t @NAME@_fifo_fill(const struct kw_device *dev, const uint8_t *buf, uint32_t len)
+{
+    uint32_t n = 0;
+
+    while (n < len && (rd(dev, @UP@_STATUS) & @UP@_ST_TXNF) != 0u)
+        wr(dev, @UP@_FIFO, buf[n++]);
+    return n;
+}
+
+static uint32_t @NAME@_fifo_read(const struct kw_device *dev, uint8_t *buf, uint32_t len, uint32_t *status)
+{
+    uint32_t n = 0;
+
+    *status = 0;                            /* KW_UART_RX_*: the invented block knows no errors */
+    while (n < len && (rd(dev, @UP@_STATUS) & @UP@_ST_RXNE) != 0u)
+        buf[n++] = (uint8_t)rd(dev, @UP@_FIFO);
+    return n;
+}
+
+static int @NAME@_configure(const struct kw_device *dev, const struct kw_uart_config *cfg)
+{
+    if (cfg->baud == 0u)
+        return KW_EINVAL;
+    if (cfg->data_bits != 8u || cfg->parity != KW_UART_PARITY_NONE || cfg->stop_bits != 1u || cfg->flow != KW_UART_FLOW_NONE)
+        return KW_ENOTSUP;
+    wr(dev, @UP@_VALUE0, cfg->baud);
+    return KW_OK;
+}
+
+static void @NAME@_irq(const struct kw_device *dev, uint32_t bit, int on)
+{
+    uint32_t ctrl = rd(dev, @UP@_CTRL);
+
+    wr(dev, @UP@_CTRL, on ? ctrl | bit : ctrl & ~bit);
+}
+
+static void @NAME@_rx_irq(const struct kw_device *dev, int on) { @NAME@_irq(dev, @UP@_CTRL_RXIE, on); }
+static void @NAME@_tx_irq(const struct kw_device *dev, int on) { @NAME@_irq(dev, @UP@_CTRL_TXIE, on); }
+
+static int @NAME@_tx_idle(const struct kw_device *dev)
+{
+    (void)dev;
+    return 1;
+}
+== api
+struct kw_serial_ops
+    .fifo_fill = @NAME@_fifo_fill, .fifo_read = @NAME@_fifo_read, .configure = @NAME@_configure,
+    .rx_irq = @NAME@_rx_irq, .tx_irq = @NAME@_tx_irq, .tx_idle = @NAME@_tx_idle,
+== probe
+    static const struct kw_uart_config line = { .baud = 115200u, .data_bits = 8, .stop_bits = 1 };
+    int r = @NAME@_hw_init(dev);
+
+    if (r == KW_OK) {
+        r = kw_serial_port_init(dev, &line);
+        if (r != KW_OK)
+            @NAME@_off(dev);
+    }
+    return r;
+== resume
+    int r = @NAME@_hw_init(dev);
+
+    if (r == KW_OK) {
+        r = kw_serial_port_resume(dev);
+        if (r != KW_OK)
+            @NAME@_off(dev);
+    }
+    return r;
+== suspend
+    const struct @NAME@_data *d = dev->data;
+
+    if (d->on != 0u) {
+        kw_serial_port_stop(dev);           /* a real port waits for its last bytes behind this call */
+        @NAME@_off(dev);
+    }
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    uint8_t in[4] = { 0 };
+    uint32_t sent = model.tx_len, i;
+
+    CHECK(kw_serial_write(DEV, "abc", 3) == 3);
+    for (i = 0; i < 100u && model.tx_len < sent + 3u; i++)
+        (void)kw_thread_sleep(1);
+    CHECK(model.tx_len == sent + 3u && memcmp(model.tx + sent, "abc", 3) == 0);
+    CHECK(kw_serial_read(DEV, in, sizeof in, KW_NO_WAIT) == KW_EAGAIN);
+    model.rx[model.rx_len] = 'x';
+    model.rx_len++;
+    CHECK(kw_serial_read(DEV, in, sizeof in, 1000) == 1 && in[0] == 'x');
+}

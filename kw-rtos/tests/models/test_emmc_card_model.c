@@ -23,6 +23,15 @@ static int wr(void) { return emmc_card_write_block(&c, in, now); }
 static int low(void) { return emmc_card_dat0_low(&c, now); }
 static uint32_t state(void) { return rsp[0] >> 9 & 15u; }       /* of the last R1: before that command */
 
+/* New bus conditions, with the time that a host has to leave before them and behind them. */
+static void bus(uint32_t hz, uint8_t width, uint8_t hs)
+{
+    now += 1000;
+    (void)low();
+    emmc_card_bus(&c, hz, width, hs);
+    now += 1000;
+}
+
 /* Lets the busy phase end. */
 static void settle(void)
 {
@@ -43,12 +52,12 @@ static uint32_t sw(uint32_t arg)
 /* From any state to stand-by, one line, 400 kHz. */
 static void identify(void)
 {
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     cmd(0, 0);
     cmd(1, OCR_ARG);
     cmd(2, 0);
     cmd(3, RCA);
-    emmc_card_bus(&c, 20000000, 1, 0);
+    bus(20000000, 1, 0);
 }
 static void select_card(void) { identify(); cmd(7, RCA); }
 /* Violations since the last question. */
@@ -94,7 +103,7 @@ static void test_identification(void)
     fixture('A');
     CHECK(cmd(0, 0) == EMMC_RSP_NONE);
     BROKEN(1u);                                         /* no clock */
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     CHECK(cmd(0, 0) == EMMC_RSP_NONE);
     CHECK(cmd(1, 0) == EMMC_RSP_48 && rsp[0] == 0x40FF8080u);           /* a question changes nothing */
     c.fault.cmd1_busy_polls = 2;
@@ -122,13 +131,13 @@ static void test_identification(void)
 
     /* An argument without sector addresses switches a large device off until its power goes. */
     fixture('A');
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     CHECK(cmd(1, 0x00FF8080u) == EMMC_RSP_NONE && cmd(0, 0) == EMMC_RSP_NONE && cmd(1, OCR_ARG) == EMMC_RSP_NONE);
     emmc_card_power_cycle(&c, now);
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48 && rsp[0] >> 31);
     CLEAN();
     fixture('B');
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     CHECK(cmd(1, 0x00FF8080u) == EMMC_RSP_48 && rsp[0] == 0x80FF8080u);
     CLEAN();
 
@@ -139,15 +148,15 @@ static void test_identification(void)
     CHECK(cmd(13, RCA) == EMMC_RSP_NONE && !low());
     fixture('A');
     c.fault.silent_us = 30000;
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_NONE);
-    now += 29999;
+    now += 28999;                                       /* bus() has taken 1000 */
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_NONE);
     now += 1;
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48);
     fixture('A');
     c.fault.cmd1_busy_polls = 0xFFFFFFFFu;
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48 && cmd(1, OCR_ARG) == EMMC_RSP_48 && !(rsp[0] >> 31));
     CHECK(c.fault.cmd1_busy_polls == 0xFFFFFFFFu);
     CLEAN();
@@ -202,7 +211,7 @@ static void test_ext_csd(void)
 
     CHECK(sw(0x03B90100u) == 0x900u && sw(0x03B70200u) == 0x900u && sw(0x03BB0100u) == 0x900u && sw(0x03AF0100u) == 0x900u);
     CHECK(e[185] == 1u && e[183] == 2u && e[187] == 1u && e[175] == 1u);
-    emmc_card_bus(&c, 52000000, 8, 1);
+    bus(52000000, 8, 1);
     CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == 1 && out[183] == 0u && out[185] == 1u);       /* the width cannot be read */
     CHECK(sw(0x03B70300u) == 0x980u && sw(0x03B90500u) == 0x980u && sw(0x03BB1000u) == 0x980u && sw(0x03AF0200u) == 0x980u);
     CHECK(e[185] == 1u && e[183] == 2u && e[187] == 1u && e[175] == 1u);
@@ -224,7 +233,7 @@ static void test_ext_csd(void)
     CHECK(e[173] == 1u && e[162] == 1u);
     emmc_card_rst_n(&c, now);
     CHECK(e[173] == 0u && e[162] == 1u && e[179] == 0x08u);
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     CHECK(cmd(1, OCR_ARG) == EMMC_RSP_48);              /* it is idle again */
     CLEAN();
 
@@ -241,10 +250,10 @@ static void test_ext_csd(void)
     /* Boot areas and high speed that a part does not have; a byte of a later revision. */
     ready('B');
     CHECK(sw(0x01B30100u) == 0x980u && sw(0x03B90100u) == 0x900u && sw(0x03210100u) == 0x980u && sw(0x03220100u) == 0x980u);
-    emmc_card_bus(&c, 26000000, 1, 1);
+    bus(26000000, 1, 1);
     CHECK(status() == 0x900u);
     CLEAN();
-    emmc_card_bus(&c, 52000000, 1, 1);
+    bus(52000000, 1, 1);
     CHECK(status() == 0x900u);
     BROKEN(1u);
     ready('C');
@@ -358,7 +367,7 @@ static void test_data_faults(void)
     CHECK(wr() == 0 && !low() && cmd(13, RCA) == EMMC_RSP_NONE);
     emmc_card_peek(&c, 0, 1, junk);
     CHECK(junk[0] == 0xA5u && junk[511] == 0xA5u && holds(0, 0, 3) && !holds(0, 2, 3));
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     CHECK(cmd(0, 0) == EMMC_RSP_NONE && cmd(1, OCR_ARG) == EMMC_RSP_NONE);
     emmc_card_power_cycle(&c, now);
     select_card();
@@ -375,10 +384,10 @@ static void test_data_faults(void)
     ready('A');
     c.fault.broken_line_mask = 0x10;
     CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == 1 && sw(0x03B70200u) == 0x900u);
-    emmc_card_bus(&c, 20000000, 8, 0);
+    bus(20000000, 8, 0);
     CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == -1);
     CHECK(sw(0x03B70100u) == 0x900u);
-    emmc_card_bus(&c, 20000000, 4, 0);
+    bus(20000000, 4, 0);
     CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == 1);
     CLEAN();
 
@@ -429,6 +438,16 @@ static void test_options(void)
     CHECK(sw(0x03200100u) == 0x900u && c.ncached == 0u && e[32] == 0u);
     select_card();
     CHECK(holds(0, 7, 2));
+    /* One that fails and has lost the data: told once, and the next has nothing to do. */
+    sw(0x03210100u);
+    pattern(6);
+    CHECK(cmd(24, 7) == EMMC_RSP_48 && wr() == 2);
+    settle();
+    c.fault.flush_loses = 1;
+    CHECK(sw(0x03200100u) == (0x900u | 0x00080000u) && c.ncached == 0u && holds(0, 7, 2) && c.fault.flush_loses == 0u);
+    CHECK(sw(0x03200100u) == 0x900u && status() == 0x900u);
+    c.fault.not_ready = 1;
+    CHECK(status() == 0x800u && status() == 0x900u);
     /* A reliable write goes past the cache. */
     sw(0x03210100u);
     pattern(3);
@@ -480,38 +499,38 @@ static void test_rules(void)
     uint32_t i;
 
     fixture('A');
-    emmc_card_bus(&c, too_fast[0], 1, 0);
+    bus(too_fast[0], 1, 0);
     cmd(1, OCR_ARG);
     BROKEN(1u);
     ready('A');
-    emmc_card_bus(&c, 26000000, 1, 0);
+    bus(26000000, 1, 0);
     status();
     CLEAN();
-    emmc_card_bus(&c, too_fast[1], 1, 0);
+    bus(too_fast[1], 1, 0);
     status();
     BROKEN(1u);
-    emmc_card_bus(&c, 26000000, 1, 0);
+    bus(26000000, 1, 0);
     sw(0x03B90100u);
-    emmc_card_bus(&c, 52000000, 1, 1);
+    bus(52000000, 1, 1);
     status();
     CLEAN();
-    emmc_card_bus(&c, too_fast[2], 1, 1);
+    bus(too_fast[2], 1, 1);
     status();
     BROKEN(1u);
     ready('A');
     emmc_card_csd(&c)[3] = (emmc_card_csd(&c)[3] & ~0xFFu) | 0x2Au;     /* 20 MHz */
     status();
     CLEAN();
-    emmc_card_bus(&c, 26000000, 1, 0);
+    bus(26000000, 1, 0);
     status();
     BROKEN(1u);
 
     /* Data on another width or timing than the device has. */
     ready('A');
-    emmc_card_bus(&c, 20000000, 4, 0);
+    bus(20000000, 4, 0);
     CHECK(cmd(8, 0) == EMMC_RSP_48 && rd() == -1);
     BROKEN(1u);
-    emmc_card_bus(&c, 20000000, 1, 1);
+    bus(20000000, 1, 1);
     CHECK(cmd(24, 0) == EMMC_RSP_48 && wr() == 5);
     BROKEN(1u);
 
@@ -566,7 +585,7 @@ static void test_rules(void)
     CLEAN();
     fixture('A');
     c.fault.cmd1_busy_polls = 5;
-    emmc_card_bus(&c, 400000, 1, 0);
+    bus(400000, 1, 0);
     cmd(1, OCR_ARG);
     cmd(1, 0x40000080u);
     BROKEN(1u);
@@ -579,6 +598,37 @@ static void test_rules(void)
     cmd(23, 0x80000001u);
     cmd(25, 0);
     BROKEN(1u);
+
+    /* The clock goes on for 8 periods behind a response, a block and a busy phase: 20 us at 400 kHz. */
+    for (i = 0; i < 6u; i++) {
+        ready('A');
+        bus(400000, 1, 0);
+        if (i < 2u) {
+            status();
+        } else if (i < 4u) {
+            CHECK(cmd(17, 0) == EMMC_RSP_48);
+            now += 100;
+            CHECK(rd() == 1);
+        } else {
+            CHECK(cmd(6, 0x03AF0100u) == EMMC_RSP_48);
+            now += c.fault.busy_us;
+        }
+        now += i & 1u ? 20u : 19u;
+        CHECK(!low());
+        emmc_card_bus(&c, i < 4u ? 0 : 20000000, 1, 0);
+        BROKEN(!(i & 1u));
+    }
+    /* From the start of the clock to the first command: 1 ms, and 74 periods. */
+    for (i = 0; i < 4u; i++) {
+        fixture('A');
+        (void)low();
+        emmc_card_bus(&c, i < 2u ? 400000 : 50000, 1, 0);
+        now += (i < 2u ? 1000u : 1480u) - !(i & 1u);
+        cmd(i < 2u ? 0 : 1, i < 2u ? 0 : OCR_ARG);
+        BROKEN(!(i & 1u));
+        cmd(0, 0);                                      /* only the first one */
+        CLEAN();
+    }
 
     /* A pool that is too small. */
     emmc_card_fixture(&c, 'A', pool, 2);
@@ -619,7 +669,7 @@ static void test_tools(void)
     emmc_card_log_clear(&c);
     now = 5000;
     status();
-    emmc_card_bus(&c, 1000000, 4, 0);
+    bus(1000000, 4, 0);
     cmd(17, 9);
     rd();
     CHECK(c.nlog == 3u && c.commands[13] == 1u && c.commands[17] == 1u && c.log[0].us == 5000u && c.log[0].what == 13u);

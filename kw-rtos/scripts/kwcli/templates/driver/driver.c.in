@@ -1,0 +1,72 @@
+/* Driver @NAME@ ("@COMPATIBLE@"), class @CLASS@. Written by "kw new driver" for an invented block, see @NAME@.h: what belongs
+ * to the class is as it has to be, what touches a register has to be replaced. doc/drivers.md has the rules. */
+@SYSTEM@#include "@CLASS@/@NAME@.h"
+#include <kw/drivers/clock.h>
+#include <kw/dtcfg/@NAME@.h>
+#ifndef KW_MODULE_BUILD
+#include <kw/port.h>
+
+KW_PORT_TODO("driver @NAME@: the registers are invented");
+#endif
+
+static uintptr_t base_of(const struct kw_device *dev) { return ((const struct @NAME@_cfg *)dev->cfg)->res.base; }
+static uint32_t rd(const struct kw_device *dev, uint32_t off) { return kw_reg_read32(base_of(dev) + off); }
+static void wr(const struct kw_device *dev, uint32_t off, uint32_t val) { kw_reg_write32(base_of(dev) + off, val); }
+
+/* ---- interrupt handler ---- */
+
+@ISR@
+/* ---- operations ---- */
+
+@RUN@@OPS@
+/* ---- life cycle ---- */
+
+static void @NAME@_off(const struct kw_device *dev)
+{
+    const struct @NAME@_cfg *cfg = dev->cfg;
+    struct @NAME@_data *d = dev->data;
+
+    if (d->on == 0u)                        /* off already: remove() after a resume() that failed */
+        return;
+    wr(dev, @UP@_CTRL, 0u);
+    (void)kw_clk_disable(&cfg->res.clk);
+    d->on = 0;
+}
+
+/* Brings the block from any state to the one that the operations expect. For probe() and resume(). */
+static int @NAME@_hw_init(const struct kw_device *dev)
+{
+    const struct @NAME@_cfg *cfg = dev->cfg;
+    struct @NAME@_data *d = dev->data;
+    int r = kw_clk_enable(&cfg->res.clk);
+
+    if (r != KW_OK)
+        return r;
+    if (rd(dev, @UP@_ID) != @UP@_ID_VALUE) {  /* nothing answers at this address, or another block */
+        (void)kw_clk_disable(&cfg->res.clk);
+        return KW_ENODEV;
+    }
+    d->on = 1;
+    wr(dev, @UP@_CTRL, 0u);
+    wr(dev, @UP@_STATUS, @UP@_ST_DONE);
+    wr(dev, @UP@_CTRL, @UP@_CTRL_EN | @UP@_CTRL_IE);
+    return KW_OK;
+}
+
+static int @NAME@_probe(const struct kw_device *dev)
+{
+@PROBE@}
+
+static int @NAME@_resume(const struct kw_device *dev)
+{
+@RESUME@}
+
+static int @NAME@_suspend(const struct kw_device *dev)
+{
+@SUSPEND@}
+
+static void @NAME@_remove(const struct kw_device *dev) { (void)@NAME@_suspend(dev); }
+
+@TABLE@const struct kw_driver kw_drv_@NAME@ = {
+    .isr = @NAME@_isr, .probe = @NAME@_probe, .remove = @NAME@_remove, .suspend = @NAME@_suspend, .resume = @NAME@_resume,
+@API@};

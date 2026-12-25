@@ -118,6 +118,13 @@ static uint8_t dw_dma_start(const struct kw_device *dev, const struct kw_mmc_req
     return 1u;
 }
 
+/* 1: the internal DMA was stopped by an error of the bus. No reset of the DMA brings it back, only that of the controller. */
+static int dw_dma_halted(const struct kw_device *dev)
+{
+    return ((const struct dw_mshc_data *)dev->data)->dma != 0u &&
+           (kw_reg_read32(((const struct dw_mshc_cfg *)dev->cfg)->res.base + DW_IDSTS) & DW_IDSTS_FBE) != 0u;
+}
+
 /* The DMA has stopped: at the end of the data, or by the reset in dw_cleanup(). */
 static void dw_dma_end(const struct kw_device *dev, const struct kw_mmc_req *req)
 {
@@ -139,6 +146,7 @@ static inline uint8_t dw_dma_start(const struct kw_device *dev, const struct kw_
     (void)dev; (void)req;
     return 0u;
 }
+static inline int dw_dma_halted(const struct kw_device *dev) { (void)dev; return 0; }
 static inline void dw_dma_end(const struct kw_device *dev, const struct kw_mmc_req *req) { (void)dev; (void)req; }
 #endif
 
@@ -192,13 +200,14 @@ int dw_mshc_hw_init(const struct kw_device *dev)
 static void dw_cleanup(const struct kw_device *dev)
 {
     const uintptr_t b = ((const struct dw_mshc_cfg *)dev->cfg)->res.base;
+    const int halted = dw_dma_halted(dev);
 
     kw_reg_write32(b + DW_CTRL, DW_CTRL_INT_EN | DW_CTRL_FIFO_RESET | DW_CTRL_DMA_RESET);
     /* An error of the response may be visible before the command has ended. Its Command Done has to come before the causes
      * are cleared below: later it would end the next request. */
     if (dw_poll(b + DW_CTRL, DW_CTRL_FIFO_RESET | DW_CTRL_DMA_RESET, 0u) != KW_OK ||
         dw_poll(b + DW_STATUS, DW_STATUS_CMD_FSM, 0u) != KW_OK ||
-        (kw_reg_read32(b + DW_STATUS) & DW_STATUS_FSM_BUSY) != 0u || (kw_reg_read32(b + DW_CMD) & DW_CMD_START) != 0u) {
+        halted || (kw_reg_read32(b + DW_STATUS) & DW_STATUS_FSM_BUSY) != 0u || (kw_reg_read32(b + DW_CMD) & DW_CMD_START) != 0u) {
         /* Still at work, or a command that was never taken. The registers survive this reset, the clock does not. */
         kw_reg_write32(b + DW_CTRL, DW_CTRL_RESETS);
         (void)dw_poll(b + DW_CTRL, DW_CTRL_RESETS, 0u);
@@ -314,13 +323,9 @@ static int dw_mshc_isr(const struct kw_device *dev)
     }
     kw_reg_write32(b + DW_RINTSTS, st & (DW_INT_RXDR | DW_INT_TXDR));
 #if KW_CFG_MMC_DMA
-    if (d->dma != 0u) {
-        const uint32_t ids = kw_reg_read32(b + DW_IDSTS);
-
-        kw_reg_write32(b + DW_IDSTS, ids & DW_IDSTS_ALL);
-        if ((ids & (DW_IDSTS_FBE | DW_IDSTS_DU | DW_IDSTS_CES)) != 0u)
-            err |= KW_MMC_ERR_FIFO;
-    }
+    /* Not cleared here: dw_cleanup() looks at it, too, and dw_dma_start() clears it for the next transfer. */
+    if (d->dma != 0u && (kw_reg_read32(b + DW_IDSTS) & (DW_IDSTS_FBE | DW_IDSTS_DU | DW_IDSTS_CES)) != 0u)
+        err |= KW_MMC_ERR_FIFO;
 #endif
     if (err != 0u) {
         req->err |= (uint8_t)err;

@@ -27,7 +27,7 @@
 
 /* Errata: 0 here, 1 in the kw_soc.h of the silicon revision that has it, or an expression that reads a word set by
  * kw_soc_early_init() when one image serves several revisions. Tested with if (), never #if. */
-#define KW_SOC_ERRATUM_IPI_CLEAR  0             /* invented: one write does not always clear an IPI */
+#define KW_SOC_ERRATUM_IPI_CLEAR  0     /* revisions: r1. Invented: one write does not always clear an IPI */
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>

@@ -109,7 +109,8 @@ struct kw_mmc_ops {
     int (*request)(const struct kw_device *dev, struct kw_mmc_req *req);
     /* Apply the bus conditions; returns when the clock is stable. Stores the card clock really set in
      * host->actual_hz (highest rate not above clock_hz; 0 when stopped). Must not be called while a
-     * transfer runs. While the device is busy only the first call of an identification is allowed
+     * transfer runs, nor within 8 card clocks of the last one: the clock may stop at once, and the caller has
+     * left the device that time. While the device is busy only the first call of an identification is allowed
      * (400 kHz, 1 line, legacy timing; CMD0 follows): a device stuck in its programming state cannot
      * be reached otherwise. KW_OK; KW_EINVAL: width the board does not wire, clock below the lowest
      * rate; KW_ETIMEOUT: the controller did not take the clock change. Thread. */
@@ -229,7 +230,8 @@ int kw_emmc_attach(const struct kw_device *dev);
 /* Give the device up before the controller stops (suspend, remove). The caller HOLDS the lock.
  * park != 0 (suspend): flush the cache, send the power-off notification and the sleep command as
  * the options say; KW_OK, or the error of the flush: then the card stays usable and the driver
- * refuses the suspend. park == 0 (remove): never fails. Afterwards the card state is "none". Thread. */
+ * refuses the suspend. park == 0 (remove): never fails. Afterwards the card state is "none", and the
+ * driver may stop the card clock at once. Thread. */
 int kw_emmc_detach(const struct kw_device *dev, int park);
 
 #if KW_CFG_DRIVER_MODULES

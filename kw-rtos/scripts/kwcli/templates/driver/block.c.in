@@ -1,0 +1,91 @@
+A disk of 8 blocks of 512 bytes, one cell per word.
+== system
+#include <string.h>
+== include
+#include <kw/drivers/block.h>
+== members
+    struct kw_drv_wait wait;
+    kw_drv_mutex_t lock;            /* one call at a time */
+== proto
+
+#define @UP@_BLOCK  512u            /* bytes of a block */
+#define @UP@_BLOCKS 8u
+== run
+yes
+== ops
+/* Moves count blocks between the block and buf, which may have any alignment. */
+static int @NAME@_move(const struct kw_device *dev, uint32_t cmd, uint32_t block, uint8_t *buf, uint32_t count)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t i, word;
+    int r;
+
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    if (buf == NULL || block > @UP@_BLOCKS || count > @UP@_BLOCKS - block)      /* the sum could wrap around */
+        return KW_EINVAL;
+    r = kw_drv_mutex_lock(&d->lock);
+    if (r != KW_OK)
+        return r;
+    if (!kw_dev_is_ready(dev))                                          /* it may have changed meanwhile */
+        r = KW_ENODEV;
+    for (i = 0; r == KW_OK && i < count * @UP@_BLOCK / 4u; i++) {
+        memcpy(&word, buf + 4u * i, 4);
+        r = @NAME@_run(dev, cmd, block * (@UP@_BLOCK / 4u) + i, &word);
+        if (r == KW_OK && cmd == @UP@_CMD_READ)
+            memcpy(buf + 4u * i, &word, 4);
+    }
+    kw_drv_mutex_unlock(&d->lock);
+    return r;
+}
+
+static int @NAME@_read(const struct kw_device *dev, uint32_t block, void *buf, uint32_t count)
+{
+    return @NAME@_move(dev, @UP@_CMD_READ, block, buf, count);
+}
+
+static int @NAME@_write(const struct kw_device *dev, uint32_t block, const void *buf, uint32_t count)
+{
+    return @NAME@_move(dev, @UP@_CMD_WRITE, block, (uint8_t *)(uintptr_t)buf, count);     /* a write only reads it */
+}
+
+static int @NAME@_geometry(const struct kw_device *dev, struct kw_storage_geometry *g)
+{
+    if (!kw_dev_is_ready(dev))
+        return KW_ENODEV;
+    *g = (struct kw_storage_geometry){ .unit = @UP@_BLOCK, .count = @UP@_BLOCKS };
+    return KW_OK;
+}
+== api
+struct kw_block_ops
+    .read = @NAME@_read, .write = @NAME@_write, .geometry = @NAME@_geometry,
+== extra
+  "partition-unit": 512,
+== probe
+    struct @NAME@_data *d = dev->data;
+
+    kw_drv_mutex_init(&d->lock);
+    return @NAME@_hw_init(dev);
+== suspend
+    struct @NAME@_data *d = dev->data;
+    int r = kw_drv_mutex_lock(&d->lock);    /* waits for the call that runs */
+
+    if (r != KW_OK)
+        return r;
+    @NAME@_off(dev);
+    kw_drv_mutex_unlock(&d->lock);
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    static uint8_t out[1024], in[1024];
+    struct kw_storage_geometry g;
+    uint32_t i;
+
+    for (i = 0; i < sizeof out; i++)
+        out[i] = (uint8_t)(i * 7u + 1u);
+    CHECK(kw_block_geometry(DEV, &g) == KW_OK && g.unit == 512u && g.count == 8u);
+    CHECK(kw_block_write(DEV, 6, out, 2) == KW_OK);
+    CHECK(kw_block_read(DEV, 6, in, 2) == KW_OK && memcmp(in, out, sizeof in) == 0);
+    CHECK(kw_block_read(DEV, 7, in, 2) == KW_EINVAL && kw_block_read(DEV, 0xFFFFFFFFu, in, 2) == KW_EINVAL);
+}

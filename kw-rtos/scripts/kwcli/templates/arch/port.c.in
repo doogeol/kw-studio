@@ -1,0 +1,5 @@
+/* kw-rtos: kernel port of architecture @NAME@. Written by "kw new arch": STUBS, each with a KW_PORT_TODO(). kw/kw_arch.h has the
+ * contract of every function and the rules for every port. What several architectures share is in arch/common/: a function
+ * that is there needs no other here (kw_arch_start_secondaries(), kw_arch_atomic_selftest()). */
+@INCLUDES@#include <kw/port.h>
+@FUNCTIONS@

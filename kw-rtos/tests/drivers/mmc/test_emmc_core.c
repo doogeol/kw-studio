@@ -64,6 +64,10 @@ static void test_capacity(void)
     mmc_power_on('A');
     mmc_card.csd[3] = (mmc_card.csd[3] & ~(15u << 26)) | 3u << 26;
     CHECK(mmc_probe() == 1 && kw_dev_error(HOST) == KW_ENOTSUP && mmc_card.commands[8] == 0u);
+    mmc_power_on('A');                                          /* revision 2 has no boot areas, whatever stands there */
+    ext[192] = 2;
+    CHECK(mmc_probe() == 0 && ext[226] != 0u && kw_emmc_get_info(HOST, &i) == KW_OK && i.boot_blocks == 0u && i.ext_csd_rev == 2u);
+    CHECK(kw_emmc_read(HOST, BOOT1, 0, mmc_back, 1) == KW_EINVAL && mmc_sound());
     mmc_power_on('A');
     ext[61] = 1;
     CHECK(mmc_probe() == 1 && kw_dev_error(HOST) == KW_ENOTSUP && mmc_card.commands[0] == 1u && mmc_card.hz == 0u);

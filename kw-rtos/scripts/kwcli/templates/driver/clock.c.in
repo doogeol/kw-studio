@@ -1,0 +1,68 @@
+Four clocks of 1 MHz with a gate each: bit id of VALUE0.
+== include
+#include <kw/drivers/clock.h>
+== members
+    uint8_t users[4];               /* enables per clock */
+== proto
+
+#define @UP@_CLOCKS 4u
+#define @UP@_HZ     1000000u        /* rate of every clock */
+== ops
+static int @NAME@_gate(const struct kw_device *dev, uint32_t id, int on)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key;
+    int r = KW_OK;
+
+    if (id >= @UP@_CLOCKS)
+        return KW_EINVAL;
+    key = kw_drv_spin_lock(&d->irq_lock);
+    if (!kw_dev_is_ready(dev))
+        r = KW_ENODEV;
+    else if (!on && d->users[id] == 0u)
+        r = KW_EINVAL;
+    else if (on && d->users[id] == 255u)
+        r = KW_EBUSY;
+    if (r == KW_OK) {
+        d->users[id] = (uint8_t)(on ? d->users[id] + 1u : d->users[id] - 1u);
+        if (d->users[id] == (on ? 1u : 0u))             /* the first user, or the last */
+            wr(dev, @UP@_VALUE0, on ? rd(dev, @UP@_VALUE0) | KW_BIT(id) : rd(dev, @UP@_VALUE0) & ~KW_BIT(id));
+    }
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return r;
+}
+
+static int @NAME@_enable(const struct kw_device *dev, uint32_t id) { return @NAME@_gate(dev, id, 1); }
+static int @NAME@_disable(const struct kw_device *dev, uint32_t id) { return @NAME@_gate(dev, id, 0); }
+
+static uint32_t @NAME@_get_rate(const struct kw_device *dev, uint32_t id)
+{
+    return kw_dev_is_ready(dev) && id < @UP@_CLOCKS ? @UP@_HZ : 0u;
+}
+== api
+struct kw_clock_ops
+    .enable = @NAME@_enable, .disable = @NAME@_disable, .get_rate = @NAME@_get_rate,
+== extra
+  "cells": {"clock": 1},
+== props
+
+		#clock-cells = <1>;
+== resume
+    struct @NAME@_data *d = dev->data;
+    uint32_t id, gates = 0;
+    int r = @NAME@_hw_init(dev);
+
+    for (id = 0; id < @UP@_CLOCKS; id++)      /* what was on goes on again */
+        gates |= d->users[id] != 0u ? KW_BIT(id) : 0u;
+    if (r == KW_OK)
+        wr(dev, @UP@_VALUE0, gates);
+    return r;
+== test
+static void test_class(void)
+{
+    CHECK(kw_clkdev_get_rate(DEV, 2) == 1000000u && kw_clkdev_get_rate(DEV, 4) == 0u);
+    CHECK(kw_clkdev_enable(DEV, 2) == KW_OK && kw_clkdev_enable(DEV, 2) == KW_OK);
+    CHECK(kw_clkdev_disable(DEV, 2) == KW_OK && model.val[6] == 4u);
+    CHECK(kw_clkdev_disable(DEV, 2) == KW_OK && model.val[6] == 0u);
+    CHECK(kw_clkdev_disable(DEV, 2) == KW_EINVAL && kw_clkdev_enable(DEV, 4) == KW_EINVAL);
+}

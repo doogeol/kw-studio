@@ -119,10 +119,7 @@ int kw_emmc_get_ext_csd(const struct kw_device *dev, void *buf)
         r = kw_emmc_read_ext_csd(dev, buf);
         if (r == KW_OK)
             r = kw_emmc_check(dev);
-        if (r == KW_OK)
-            break;
-        kw_emmc_settle(dev);
-        if (emmc_card(dev)->state != KW_EMMC_ST_READY || left-- == 0u)
+        if (r == KW_OK || !kw_emmc_again(dev, &left))
             break;
     }
     kw_mmc_host_unlock(dev);
@@ -139,9 +136,7 @@ int kw_emmc_get_status(const struct kw_device *dev, uint32_t *status)
         return r;
     do {
         r = kw_emmc_cmd(dev, EMMC_SEND_STATUS, EMMC_RCA_ARG, KW_MMC_RSP_R1, status);
-    } while (r != KW_OK && left-- != 0u);               /* an answer that got lost leaves the device as it was */
-    if (r != KW_OK)
-        emmc_card(dev)->state = KW_EMMC_ST_STALE;
+    } while (r != KW_OK && kw_emmc_again(dev, &left));
     kw_mmc_host_unlock(dev);
     return r;
 }

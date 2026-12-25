@@ -75,8 +75,11 @@ uint64_t mmc_now_ms(void);              /* time of the bus and of the device */
 void mmc_power_on(char part);
 /* The same, and the host is probed. Returns the state of HOST, KW_DEV_*. The log starts behind the probe. */
 uint32_t mmc_start(char part);
-/* The power of the device alone goes and comes back. */
+/* The power of the device alone goes and comes back. mmc_power_cycle_at: at its n-th command from now, 0 being the next.
+ * mmc_power_cycles_left: 1 while that has not happened. */
 void mmc_power_cycle(void);
+void mmc_power_cycle_at(uint32_t n);
+int mmc_power_cycles_left(void);
 /* Probes; returns the number of devices that failed. */
 int mmc_probe(void);
 /* Suspend and resume of all devices: a new attach, with the board that h->caps and h->f_max describe. Returns the state of
@@ -87,6 +90,8 @@ uint32_t mmc_reattach(void);
 int mmc_sound(void);
 /* No rule was broken: by the drivers on the bus, by the host towards the device. Prints the last one otherwise. */
 int mmc_clean(void);
+/* Forgets the violations: after a loss of power that the host cannot know of, its next commands break rules. */
+void mmc_forgive(void);
 
 /* ---- the log of the device ---------------------------------------------------------------------------------------------- */
 /* The events since the last emmc_card_log_clear(), separated by a space: "<command>:<argument in hex>"; "R" for RST_n, left

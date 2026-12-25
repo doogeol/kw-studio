@@ -75,6 +75,7 @@ int sdhci_ios(const struct kw_device *dev, uint32_t hz, uint8_t width, uint8_t t
 {
     const struct kw_mmc_ios ios = { .clock_hz = hz, .bus_width = width, .timing = timing, .power = KW_MMC_POWER_ON };
 
+    kw_drv_udelay(100u);                /* 8 clocks behind the last transaction */
     return kw_mmc_set_ios(dev, &ios);
 }
 
@@ -108,6 +109,7 @@ int sdhci_walk(const struct kw_device *dev, uint32_t hz, uint8_t width, uint8_t 
     uint32_t n = 0;
     int r = sdhci_ios(dev, 400000, 1, KW_MMC_TIMING_LEGACY);
 
+    kw_drv_udelay(1000u);
     if (r == KW_OK)
         r = sdhci_cmd(dev, 0, 0, KW_MMC_RSP_NONE | KW_MMC_F_INIT);
     do {

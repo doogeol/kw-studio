@@ -1,0 +1,16 @@
+/* Hooks of chip @NAME@: included as <kw_soc.h>, from assembly too, so numbers have no suffix. kw/kw_arch.h and
+ * arch/@ARCH@/include/kw_arch_cpu.h describe every hook, doc/porting/CONTRACT.md says when each is needed.
+ *
+ * Written by "kw new soc". STUBS: every hook with a KW_PORT_TODO() below it does nothing useful yet. Remove the mark together with
+ * the stub; a hook that this chip does not need goes away with its mark. Not here, because a stub would claim something:
+ *   KW_SOC_HAS_GLOBAL_MONITOR, KW_SOC_HAS_MPU, KW_SOC_HAS_SHARED_COUNTER, KW_SOC_ERRATUM_<NAME>
+ * Every hook is a macro, so that the kw_soc.h of a derived chip can #undef it. */
+#ifndef KW_SOC_@UP@_H
+#define KW_SOC_@UP@_H
+
+@NUMBERS@#ifndef __ASSEMBLER__
+#include <stdint.h>
+#include <kw/port.h>
+
+@CALLS@#endif /* !__ASSEMBLER__ */
+#endif /* KW_SOC_@UP@_H */

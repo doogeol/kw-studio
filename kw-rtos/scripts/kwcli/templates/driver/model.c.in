@@ -1,0 +1,122 @@
+/* See @NAME@_model.h. The numbers of the registers are written down a second time here, on purpose: a mistake in the header of
+ * the driver is found. */
+#include <string.h>
+#include <kw/reg.h>
+#include "@NAME@_model.h"
+
+#define ID      0x00u
+#define CTRL    0x04u
+#define STATUS  0x08u
+#define ADDR    0x0Cu
+#define DATA    0x10u
+#define CMD     0x14u
+#define COUNT   0x20u
+#define COMPARE 0x24u
+#define FIFO    0x28u
+
+static const struct kw_regdef defs[10] = {
+    { .off = ID,      .width = 4, .reset = 0x4B570001u },
+    { .off = CTRL,    .width = 4, .rw = 0xFu },
+    { .off = STATUS,  .width = 4, .w1c = 1u },
+    { .off = ADDR,    .width = 4, .rw = 0xFFFFFFFFu },
+    { .off = DATA,    .width = 4, .rw = 0xFFFFFFFFu },
+    { .off = CMD,     .width = 4, .wo = 7u },
+    { .off = 0x18u,   .width = 4, .rw = 0xFFFFFFFFu },
+    { .off = 0x1Cu,   .width = 4, .rw = 0xFFFFFFFFu },
+    { .off = COUNT,   .width = 4 },
+    { .off = COMPARE, .width = 4, .rw = 0xFFFFFFFFu },
+};
+
+static uint32_t get(const struct @NAME@_model *m, uint32_t off) { return kw_regfile_get(&m->regs, off); }
+static uint32_t now(const struct @NAME@_model *m) { return (uint32_t)m->env->now_us(m->env->host); }
+static uint32_t flags(const struct @NAME@_model *m) { return (m->rx_at < m->rx_len ? 2u : 0u) | 4u; }
+
+static void update_irq(struct @NAME@_model *m)
+{
+    uint32_t ctrl = get(m, CTRL), st = get(m, STATUS) | flags(m);
+
+    m->env->irq_set(m->env->host, m->line, (ctrl & 1u) != 0u &&
+                    (((ctrl & 2u) != 0u && (st & 1u) != 0u) || ((ctrl & 4u) != 0u && (st & 2u) != 0u) || (ctrl & 8u) != 0u));
+}
+
+static void advance(struct @NAME@_model *m)
+{
+    uint32_t cell = get(m, ADDR) % @UP@_MODEL_CELLS;
+
+    if (m->cmd != 0u && m->env->now_us(m->env->host) >= m->end_us) {
+        if (m->cmd == 1u)
+            kw_regfile_set(&m->regs, DATA, m->cell[cell]);
+        else if (m->cmd == 2u)
+            m->cell[cell] = get(m, DATA);
+        m->cmd = 0;
+        m->commands++;
+        kw_regfile_set(&m->regs, STATUS, 1u);
+    }
+    if (m->armed && (int32_t)(now(m) - get(m, COMPARE)) >= 0) {
+        m->armed = 0;
+        kw_regfile_set(&m->regs, STATUS, 1u);
+    }
+    update_irq(m);
+}
+
+static void on_write(struct kw_regfile *f, uint32_t off, uint32_t old, uint32_t val)
+{
+    struct @NAME@_model *m = f->owner;
+
+    (void)old;
+    if (off == CMD && val == 4u) {
+        m->cmd = 0;
+        m->armed = 0;
+    } else if (off == CMD) {
+        if (m->cmd != 0u || (get(m, CTRL) & 1u) == 0u || val == 0u)
+            m->env->violation(m->env->host, "@NAME@: a command while one runs, while the block is off, or none", val, m->cmd);
+        m->cmd = val;
+        m->end_us = m->env->now_us(m->env->host) + 2u;
+    } else if (off == COMPARE) {
+        m->armed = 1;
+    }
+    advance(m);
+}
+
+static uint32_t model_read(void *model, uint32_t off, uint32_t width)
+{
+    struct @NAME@_model *m = model;
+
+    advance(m);
+    if (off == FIFO && width == 4u) {
+        uint32_t c = m->rx_at < m->rx_len ? m->rx[m->rx_at++] : 0u;
+
+        update_irq(m);
+        return c;
+    }
+    return off == COUNT ? now(m) : kw_regfile_read(&m->regs, off, width) | (off == STATUS ? flags(m) : 0u);
+}
+
+static void model_write(void *model, uint32_t off, uint32_t width, uint32_t value)
+{
+    struct @NAME@_model *m = model;
+
+    if (off == FIFO && width == 4u && m->tx_len < sizeof m->tx)
+        m->tx[m->tx_len++] = (uint8_t)value;
+    else
+        kw_regfile_write(&m->regs, off, width, value);
+}
+
+static void model_tick(void *model) { advance(model); }
+
+const struct kw_sim_model_ops @NAME@_model_ops = { .read = model_read, .write = model_write, .tick = model_tick };
+
+void @NAME@_model_init(void *model, const struct kw_sim_env *env, const struct kw_sim_model_cfg *cfg)
+{
+    struct @NAME@_model *m = model;
+
+    memset(m, 0, sizeof *m);
+    m->env = env;
+    m->line = cfg->irq[0];
+    kw_regfile_init(&m->regs, defs, sizeof defs / sizeof defs[0], m->val, env, m);
+    m->regs.on_write = on_write;
+}
+
+const struct kw_sim_model_desc @NAME@_model_desc = {
+    .name = "@NAME@", .size = sizeof(struct @NAME@_model), .ops = &@NAME@_model_ops, .init = @NAME@_model_init,
+};

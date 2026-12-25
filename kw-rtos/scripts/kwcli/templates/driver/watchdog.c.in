@@ -1,0 +1,89 @@
+VALUE0 is the time-out in milliseconds, VALUE1 counts the feeds; the invented block resets nothing.
+== include
+#include <kw/drivers/watchdog.h>
+== members
+    uint8_t running;
+    uint32_t timeout_ms;
+== proto
+
+#define @UP@_TIMEOUT_MS 10000u      /* until set_timeout() says something else */
+== ops
+static int @NAME@_start(const struct kw_device *dev)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    int r = kw_dev_is_ready(dev) ? KW_OK : KW_ENODEV;
+
+    if (r == KW_OK) {
+        d->running = 1;
+        wr(dev, @UP@_VALUE1, rd(dev, @UP@_VALUE1) + 1u);
+    }
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return r;
+}
+
+static int @NAME@_feed(const struct kw_device *dev)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+    int r = kw_dev_is_ready(dev) ? KW_OK : KW_ENODEV;
+
+    if (r == KW_OK)
+        wr(dev, @UP@_VALUE1, rd(dev, @UP@_VALUE1) + 1u);
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return r;
+}
+
+static int @NAME@_set_timeout(const struct kw_device *dev, uint32_t ms)
+{
+    struct @NAME@_data *d = dev->data;
+    uint32_t key;
+    int r;
+
+    if (ms == 0u)
+        return KW_EINVAL;
+    key = kw_drv_spin_lock(&d->irq_lock);
+    r = kw_dev_is_ready(dev) ? KW_OK : KW_ENODEV;
+    if (r == KW_OK) {
+        d->timeout_ms = ms;
+        wr(dev, @UP@_VALUE0, ms);
+    }
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return r;
+}
+
+static uint32_t @NAME@_get_timeout(const struct kw_device *dev)
+{
+    return kw_dev_is_ready(dev) ? ((const struct @NAME@_data *)dev->data)->timeout_ms : 0u;
+}
+== api
+struct kw_watchdog_ops
+    .start = @NAME@_start, .feed = @NAME@_feed, .set_timeout = @NAME@_set_timeout, .get_timeout = @NAME@_get_timeout,
+== probe
+    struct @NAME@_data *d = dev->data;
+    int r = @NAME@_hw_init(dev);
+
+    if (d->timeout_ms == 0u)                /* the first start; resume() keeps what was set */
+        d->timeout_ms = @UP@_TIMEOUT_MS;
+    if (r == KW_OK)
+        wr(dev, @UP@_VALUE0, d->timeout_ms);
+    return r;
+== resume
+    return @NAME@_probe(dev);
+== suspend
+    struct @NAME@_data *d = dev->data;
+    uint32_t key = kw_drv_spin_lock(&d->irq_lock);
+
+    d->running = 0;                         /* one that cannot be stopped returns KW_EBUSY: it would reset the sleeping chip */
+    @NAME@_off(dev);
+    kw_drv_spin_unlock(&d->irq_lock, key);
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    uint32_t feeds = model.val[7];
+
+    CHECK(kw_wdt_set_timeout(DEV, 1500) == KW_OK && kw_wdt_get_timeout(DEV) == 1500u && model.val[6] == 1500u);
+    CHECK(kw_wdt_start(DEV) == KW_OK && kw_wdt_feed(DEV) == KW_OK && model.val[7] == feeds + 2u);
+    CHECK(kw_wdt_set_timeout(DEV, 0) == KW_EINVAL);
+}

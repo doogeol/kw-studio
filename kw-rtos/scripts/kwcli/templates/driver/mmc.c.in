@@ -1,0 +1,82 @@
+A host that sends commands without data: the answer of command n is cell n. No card is attached, see probe().
+== system
+#include <string.h>
+== include
+#include <kw/drivers/mmc.h>
+== part
+    struct kw_mmc_host host;        /* first member: the class finds it at dev->data */
+== members
+    struct kw_drv_wait wait;
+== run
+yes
+== ops
+static int @NAME@_request(const struct kw_device *dev, struct kw_mmc_req *req)
+{
+    int r;
+
+    req->err = 0;
+    memset(req->resp, 0, sizeof req->resp);
+    if (req->flags & (KW_MMC_DATA_READ | KW_MMC_DATA_WRITE))
+        return KW_ENOTSUP;                  /* the invented block moves no data */
+    r = @NAME@_run(dev, @UP@_CMD_READ, req->opcode, &req->resp[0]);
+    if (r != KW_OK)
+        req->err = KW_MMC_ERR_HOST;
+    return r;
+}
+
+static int @NAME@_set_ios(const struct kw_device *dev, const struct kw_mmc_ios *ios)
+{
+    struct @NAME@_data *d = dev->data;
+
+    if (ios->bus_width != 1u && ios->bus_width != 4u && ios->bus_width != 8u)
+        return KW_EINVAL;
+    d->host.actual_hz = ios->power == KW_MMC_POWER_ON ? ios->clock_hz : 0u;
+    wr(dev, @UP@_VALUE0, d->host.actual_hz);
+    return KW_OK;
+}
+
+static int @NAME@_card_busy(const struct kw_device *dev)
+{
+    (void)dev;
+    return 0;
+}
+== api
+struct kw_mmc_ops
+    .request = @NAME@_request, .set_ios = @NAME@_set_ios, .card_busy = @NAME@_card_busy,
+== extra
+  "bus": "mmc",
+== props
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+== config
+
+  CONFIG KW_CFG_EMMC=1
+== probe
+    struct @NAME@_data *d = dev->data;
+
+    kw_mmc_host_init(dev);
+    d->host.f_max = 25000000u;
+    d->host.max_blocks = 1;
+    return @NAME@_hw_init(dev);             /* a real host ends with kw_emmc_attach(dev), here and in resume() */
+== suspend
+    int r = kw_mmc_host_lock(dev);          /* waits for the command that runs */
+
+    if (r != KW_OK)
+        return r;                           /* a real host calls kw_emmc_detach(dev, 1) before it switches off */
+    @NAME@_off(dev);
+    kw_mmc_host_unlock(dev);
+    return KW_OK;
+== test
+static void test_class(void)
+{
+    const struct kw_mmc_ios ios = { .clock_hz = 400000u, .bus_width = 1, .power = KW_MMC_POWER_ON };
+    struct kw_mmc_req req = { .opcode = 13 };
+
+    model.cell[13] = 0x900u;
+    CHECK(kw_mmc_host_lock(DEV) == KW_OK);
+    CHECK(kw_mmc_set_ios(DEV, &ios) == KW_OK && ((struct kw_mmc_host *)DEV->data)->actual_hz == 400000u);
+    CHECK(kw_mmc_request(DEV, &req) == KW_OK && req.resp[0] == 0x900u);
+    CHECK(!kw_mmc_card_busy(DEV));
+    kw_mmc_host_unlock(DEV);
+}
