@@ -11,6 +11,7 @@
 #define DW_PH_CMD   1u              /* waiting for Command Done */
 #define DW_PH_DATA  2u              /* waiting for the last word and Data Transfer Over */
 #define DW_PH_DONE  3u              /* over; the thread cleans up */
+#define DW_PH_OFF   4u              /* clocks may be gated before the core drains the interrupt line */
 
 #define DW_ST_CLOCKS 1u             /* bits of dw_mshc_data.state */
 #define DW_ST_MAPPED 2u
@@ -283,9 +284,14 @@ static int dw_mshc_isr(const struct kw_device *dev)
     const uintptr_t b = ((const struct dw_mshc_cfg *)dev->cfg)->res.base;
     struct dw_mshc_data *d = dev->data;
     const uint32_t key = kw_drv_spin_lock(&d->host.irq_lock);
-    const uint32_t st = kw_reg_read32(b + DW_MINTSTS);
     struct kw_mmc_req *req = d->req;
-    uint32_t i, n = 0u, err;
+    uint32_t st, i, n = 0u, err;
+
+    if (d->phase == DW_PH_OFF) {
+        kw_drv_spin_unlock(&d->host.irq_lock, key);
+        return 0;
+    }
+    st = kw_reg_read32(b + DW_MINTSTS);
 
     if (st == 0u || req == NULL) {
         if (st != 0u) {
@@ -523,6 +529,7 @@ static void dw_stop(const struct kw_device *dev)
 
     kw_reg_write32(b + DW_INTMASK, 0u);
     kw_reg_write32(b + DW_RINTSTS, DW_INT_ALL);
+    d->phase = DW_PH_OFF;
     kw_drv_spin_unlock(&d->host.irq_lock, key);
     d->host.actual_hz = 0u;
     kw_reg_write32(b + DW_CLKENA, 0u);

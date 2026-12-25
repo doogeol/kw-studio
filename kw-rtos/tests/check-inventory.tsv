@@ -2257,3 +2257,201 @@ test_trig_model.c	340	one_run	kw_trig_destroy(&trig) == KW_OK && kw_trig_destroy
 test_trig_model.c	350	seen	ops >= calls && runs > calls / 20u
 test_trig_model.c	352	seen	answers[i] > 50u
 test_trig_model.c	372	test_model_wrap	now < 0x10000u
+test_trig_soft.c	36		met_
+test_trig_soft.c	45	start	kw_thread_create(&th[i], "t", fn, arg, stacks[i], sizeof(stacks[i]), prio, cores) == KW_OK
+test_trig_soft.c	51	join	kw_thread_join(&th[n], AWAIT_TICKS) == KW_OK
+test_trig_soft.c	69	frame	kw_trig_wait(&trig, n, AWAIT_TICKS) == KW_OK
+test_trig_soft.c	70	frame	kw_trig_wait(&trig, kw_trig_frame(&trig), AWAIT_TICKS) == KW_OK
+test_trig_soft.c	71	frame	kw_trig_frame(&trig) == kw_trig_done(&trig)
+test_trig_soft.c	76	begin	kw_trig_init(&trig, cfg) == KW_OK
+test_trig_soft.c	77	begin	kw_arch_irq_enable(KW_DT_SOURCE_IRQ, KW_DT_SOURCE_IRQ_PRIO) == KW_OK
+test_trig_soft.c	82	finish	kw_trig_destroy(&trig) == KW_OK
+test_trig_soft.c	93	wait_main	kw_trig_wait(&trig, n, AWAIT_TICKS) == KW_OK
+test_trig_soft.c	116	test_wait	kw_trig_wait(&trig, 0, KW_FOREVER) == KW_OK && kw_trig_wait(&trig, 0xFFFFFFF0u, KW_NO_WAIT) == KW_OK
+test_trig_soft.c	117	test_wait	kw_trig_wait(&trig, 1, KW_NO_WAIT) == KW_EAGAIN && kw_trig_wait(&trig, 1, 3) == KW_ETIMEOUT
+test_trig_soft.c	119	test_wait	kw_trig_wait(&trig, 1, KW_FOREVER) == KW_EISR
+test_trig_soft.c	121	test_wait	trig.evt.nwait == 0u
+test_trig_soft.c	130	test_wait	GET(woken) == 0u
+test_trig_soft.c	133	test_wait	GET(woken) == WAITERS && GET(woken_bad) == 0u
+test_trig_soft.c	148	test_wait	GET(woken_bad) == 0u
+test_trig_soft.c	151	test_wait	kw_trig_post_in(&trig, &j, 1, NULL) == KW_OK
+test_trig_soft.c	153	test_wait	isr_wait == KW_EISR && isr_poll == KW_EAGAIN && isr_past == KW_OK
+test_trig_soft.c	158	test_wait	kw_thread_abort(&th[0]) == KW_OK
+test_trig_soft.c	179	long_fn	left != 0u
+test_trig_soft.c	202	test_job_wait	kw_trig_job_wait(&j, KW_FOREVER) == KW_OK
+test_trig_soft.c	203	test_job_wait	kw_trig_post_in(&trig, &j, 1, NULL) == KW_OK && kw_trig_job_wait(&j, KW_FOREVER) == KW_OK
+test_trig_soft.c	210	test_job_wait	kw_thread_set_affinity(kw_thread_self(), 1u << ((KW_CFG_IRQ_CORE + 1u) % NCORES)) == KW_OK
+test_trig_soft.c	220	test_job_wait	GET(wait_results) == 0u && kw_trig_job_wait(&j, KW_NO_WAIT) == KW_EAGAIN
+test_trig_soft.c	222	test_job_wait	kw_trig_cancel(&j, &from) == KW_TRIG_RUNNING && from == kw_trig_frame(&trig) + 1u
+test_trig_soft.c	227	test_job_wait	GET(wait_wrong) == 0u
+test_trig_soft.c	228	test_job_wait	kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK
+test_trig_soft.c	233	test_job_wait	kw_trig_cancel(&j, &from) == (period != 0u ? KW_TRIG_REMOVED : KW_TRIG_IDLE)
+test_trig_soft.c	235	test_job_wait	kw_trig_job_wait(&j, KW_FOREVER) == KW_OK
+test_trig_soft.c	236	test_job_wait	in_isr[0] == KW_EISR && in_isr[1] == KW_EAGAIN
+test_trig_soft.c	237	test_job_wait	kw_trig_wait(&trig, kw_trig_frame(&trig), AWAIT_TICKS) == KW_OK
+test_trig_soft.c	238	test_job_wait	trig.n_jobs == 0u && j.trig == NULL && j.state == 0u
+test_trig_soft.c	294	soft	kw_is_in_isr() && kw_arch_core_id() == KW_CFG_IRQ_CORE
+test_trig_soft.c	295	soft	(int32_t)(kw_trig_done(c->trig) - c->frame) < 0
+test_trig_soft.c	331	woken_main	kw_sem_take(&sem, AWAIT_TICKS) == KW_OK
+test_trig_soft.c	333	woken_main	kw_trig_done(&trig) == i
+test_trig_soft.c	349	test_order	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	355	test_order	kw_trig_attach(&trig, &j[i], NULL) == KW_OK
+test_trig_soft.c	361	test_order	said('f', 9, n, 0, &j[3]) && said('f', 10, n, 0, NULL) && said('f', 11, n, 0, NULL) && said('f', 13, n, 0, &j[2])
+test_trig_soft.c	362	test_order	said('f', 19, n, 0, &j[1]) && said('f', 20, n, 0, NULL) && said('f', 21, n, 0, NULL) && said('f', 23, n, 0, &j[0])
+test_trig_soft.c	363	test_order	said('t', 0, 0, 0, NULL) && silent()
+test_trig_soft.c	367	test_order	kw_trig_cancel(&j[i], NULL) == KW_TRIG_REMOVED
+test_trig_soft.c	385	test_drop	kw_trig_post(&trig, &a, n, NULL) == KW_OK && kw_trig_post(&trig, &b, n, NULL) == KW_OK
+test_trig_soft.c	386	test_drop	kw_trig_post(&trig, &c, n, NULL) == KW_OK
+test_trig_soft.c	388	test_drop	kw_trig_frame(&trig) == n + late
+test_trig_soft.c	389	test_drop	said('f', 1, n, 0, &a) && said('m', KW_TRIG_MISS_OVERRUN, n, 1, NULL)
+test_trig_soft.c	391	test_drop	said('m', KW_TRIG_MISS_OVERRUN, n + 1u, 1, NULL)
+test_trig_soft.c	392	test_drop	said('m', KW_TRIG_MISS_DROP, n, late, &b) && b.missed == 1u
+test_trig_soft.c	394	test_drop	said('m', KW_TRIG_MISS_LATE, n, 1, &c) && said('f', 3, n, 1, &c) && c.missed == 0u
+test_trig_soft.c	396	test_drop	said('m', KW_TRIG_MISS_DROP, n, 2, &c) && c.missed == 1u
+test_trig_soft.c	397	test_drop	silent() && a.missed == 0u && trig.n_jobs == 0u
+test_trig_soft.c	412	test_drop_list	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	416	test_drop_list	said('f', 10, n, 0, NULL) && said('f', 20, n, 0, NULL) && said('f', 10, n + 1u, 0, NULL)
+test_trig_soft.c	417	test_drop_list	said('m', KW_TRIG_MISS_OVERRUN, n, 1, NULL)
+test_trig_soft.c	418	test_drop_list	said('m', KW_TRIG_MISS_DROP, n, 1, NULL) && notes[read_at - 1u].ent == &ent[2]
+test_trig_soft.c	419	test_drop_list	said('m', KW_TRIG_MISS_DROP, n, 1, NULL) && notes[read_at - 1u].ent == &ent[3]
+test_trig_soft.c	420	test_drop_list	said('f', 20, n + 1u, 0, NULL) && said('f', 21, n + 1u, 0, NULL) && said('f', 22, n + 1u, 0, NULL) && silent()
+test_trig_soft.c	424	test_drop_list	kw_trig_post(&trig, &a, n, NULL) == KW_OK
+test_trig_soft.c	427	test_drop_list	said('f', 10, n, 0, NULL) && said('f', 1, n, 0, &a) && said('f', 10, n + 1u, 0, NULL)
+test_trig_soft.c	428	test_drop_list	said('m', KW_TRIG_MISS_OVERRUN, n, 1, NULL)
+test_trig_soft.c	429	test_drop_list	said('m', KW_TRIG_MISS_SET, n, 1, NULL) && notes[read_at - 1u].ent == NULL
+test_trig_soft.c	430	test_drop_list	said('f', 20, n + 1u, 0, NULL) && said('f', 21, n + 1u, 0, NULL) && said('f', 22, n + 1u, 0, NULL) && silent()
+test_trig_soft.c	433	test_drop_list	kw_trig_post(&trig, &a, n, NULL) == KW_OK
+test_trig_soft.c	437	test_drop_list	kw_trig_set_swap(&trig, &bare, NULL) == 1
+test_trig_soft.c	439	test_drop_list	kw_arch_irq_enable(KW_DT_TRIG_SOFT_IRQ, KW_DT_TRIG_SOFT_IRQ_PRIO) == KW_OK
+test_trig_soft.c	440	test_drop_list	kw_trig_wait(&trig, n + 1u, AWAIT_TICKS) == KW_OK
+test_trig_soft.c	441	test_drop_list	said('f', 10, n, 0, NULL) && said('f', 1, n, 0, &a) && said('f', 10, n + 1u, 0, NULL)
+test_trig_soft.c	442	test_drop_list	said('m', KW_TRIG_MISS_OVERRUN, n, 1, NULL)
+test_trig_soft.c	443	test_drop_list	said('m', KW_TRIG_MISS_SET, n, 1, NULL) && notes[read_at - 1u].ent == NULL && silent()
+test_trig_soft.c	457	test_repeat_late	kw_trig_post(&trig, &a, 1, NULL) == KW_OK && kw_trig_post(&trig, &each, 1, NULL) == KW_OK
+test_trig_soft.c	458	test_repeat_late	kw_trig_post(&trig, &third, 1, NULL) == KW_OK && kw_trig_post(&trig, &five, 1, NULL) == KW_OK
+test_trig_soft.c	461	test_repeat_late	said('f', 1, 1, 0, &a) && said('m', KW_TRIG_MISS_OVERRUN, 1, 1, NULL) && said('m', KW_TRIG_MISS_DROP, 1, 1, &each)
+test_trig_soft.c	462	test_repeat_late	said('m', KW_TRIG_MISS_LATE, 1, 1, &third) && said('f', 3, 1, 1, &third) && said('m', KW_TRIG_MISS_DROP, 1, 1, &five)
+test_trig_soft.c	463	test_repeat_late	silent()
+test_trig_soft.c	464	test_repeat_late	each.missed == 2u && each.due == 3u
+test_trig_soft.c	465	test_repeat_late	third.missed == 0u && third.due == 4u
+test_trig_soft.c	466	test_repeat_late	five.missed == 2u && five.due == 3u && five.count == 3u
+test_trig_soft.c	468	test_repeat_late	said('f', 2, 3, 0, &each) && said('f', 5, 3, 0, &five) && silent()
+test_trig_soft.c	470	test_repeat_late	said('f', 3, 4, 0, &third) && said('f', 2, 4, 0, &each) && said('f', 5, 4, 0, &five) && silent()
+test_trig_soft.c	472	test_repeat_late	said('f', 2, 5, 0, &each) && said('f', 5, 5, 0, &five) && silent() && five.trig == NULL
+test_trig_soft.c	475	test_repeat_late	kw_trig_cancel(&each, NULL) == KW_TRIG_REMOVED && kw_trig_cancel(&third, NULL) == KW_TRIG_REMOVED
+test_trig_soft.c	477	test_repeat_late	kw_trig_post(&trig, &a, n, NULL) == KW_OK
+test_trig_soft.c	480	test_repeat_late	said('f', 1, n, 0, &a) && a.missed == 2u && a.trig == NULL && trig.n_jobs == 0u && trig.n_rep_soft == 0u
+test_trig_soft.c	482	test_repeat_late	silent()
+test_trig_soft.c	514	test_post_now	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	520	test_post_now	kw_trig_post(&trig, &before, 1, NULL) == KW_OK
+test_trig_soft.c	521	test_post_now	kw_trig_post(&trig, &now_job[0], 0, NULL) == KW_ELATE && kw_trig_post_in(&trig, &now_job[0], 0, NULL) == KW_EINVAL
+test_trig_soft.c	524	test_post_now	now_result[i] == KW_OK && now_got[i] == 1u
+test_trig_soft.c	525	test_post_now	now_result[3] == KW_ENOSPC && soft_result == KW_ELATE
+test_trig_soft.c	526	test_post_now	said('f', 11, 1, 0, &now_job[1]) && said('f', 20, 1, 0, NULL) && said('f', 30, 1, 0, &before)
+test_trig_soft.c	527	test_post_now	said('f', 31, 1, 0, &now_job[0]) && said('f', 32, 1, 0, &now_job[2]) && silent()
+test_trig_soft.c	529	test_post_now	kw_trig_set_swap(&trig, NULL, &n) == 0 && n == 2u
+test_trig_soft.c	531	test_post_now	silent()
+test_trig_soft.c	533	test_post_now	said('f', 32, 3, 0, &now_job[2]) && silent() && trig.n_jobs == 0u
+test_trig_soft.c	537	test_post_now	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	540	test_post_now	now_result[i] == KW_ELATE
+test_trig_soft.c	541	test_post_now	said('f', 20, 4, 0, NULL) && silent()
+test_trig_soft.c	544	test_post_now	kw_trig_post(&trig, &before, 5, NULL) == KW_OK && kw_trig_post(&trig, &now_job[0], 5, NULL) == KW_ENOSPC
+test_trig_soft.c	547	test_post_now	kw_trig_post(&trig, &now_job[i], 5, NULL) == KW_OK
+test_trig_soft.c	550	test_post_now	kw_trig_post(&trig, &extra, 5, NULL) == KW_ENOSPC && kw_trig_post(&trig, &extra, 6, NULL) == KW_OK
+test_trig_soft.c	551	test_post_now	kw_trig_cancel(&before, NULL) == KW_TRIG_REMOVED && kw_trig_cancel(&extra, NULL) == KW_TRIG_REMOVED
+test_trig_soft.c	553	test_post_now	kw_trig_cancel(&now_job[i], NULL) == KW_TRIG_REMOVED
+test_trig_soft.c	578	test_post_refused	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	582	test_post_refused	kw_trig_attach(&trig, &r_self, NULL) == KW_OK
+test_trig_soft.c	585	test_post_refused	refused[0] == KW_OK && refused[1] == KW_OK && refused[2] == KW_ENOSPC
+test_trig_soft.c	586	test_post_refused	said('f', 1, 1, 0, &r_self) && said('m', KW_TRIG_MISS_OVERRUN, 1, 1, NULL) && said('f', 2, 2, 0, &r_once) && silent()
+test_trig_soft.c	587	test_post_refused	r_self.due == 3u && r_self.missed == 1u && trig.n_jobs == 2u && trig.n_rep_soft == 2u
+test_trig_soft.c	589	test_post_refused	said('f', 3, 3, 0, &r_more) && said('f', 1, 3, 0, &r_self) && silent()
+test_trig_soft.c	590	test_post_refused	kw_trig_cancel(&r_self, NULL) == KW_TRIG_REMOVED && kw_trig_cancel(&r_more, NULL) == KW_TRIG_REMOVED
+test_trig_soft.c	591	test_post_refused	trig.n_jobs == 0u && trig.n_rep_soft == 0u
+test_trig_soft.c	608	cancel_fn	kw_trig_post_in(c->trig, &victim[0], 1, NULL) == KW_EBUSY
+test_trig_soft.c	622	test_cancel	kw_trig_post(&trig, &victim[0], n, NULL) == KW_OK && kw_trig_post(&trig, &victim[1], n, NULL) == KW_OK
+test_trig_soft.c	623	test_cancel	kw_trig_post(&trig, &victim[2], n + 5u, NULL) == KW_OK
+test_trig_soft.c	626	test_cancel	said('f', 1, n, 0, &victim[0]) && said('m', KW_TRIG_MISS_OVERRUN, n, 1, NULL) && silent()
+test_trig_soft.c	627	test_cancel	cancel_result[0] == KW_TRIG_RUNNING && cancel_from[0] == n + 1u
+test_trig_soft.c	628	test_cancel	cancel_result[1] == KW_TRIG_REMOVED && cancel_from[1] == n
+test_trig_soft.c	629	test_cancel	cancel_result[2] == KW_TRIG_REMOVED && cancel_from[2] == n + 5u && cancel_result[3] == KW_TRIG_IDLE
+test_trig_soft.c	630	test_cancel	trig.n_jobs == 0u && trig.n_rep_soft == 0u
+test_trig_soft.c	636	test_cancel	kw_trig_set_swap(&trig, &set, NULL) == 0 && kw_trig_post(&trig, &a, n, NULL) == KW_OK
+test_trig_soft.c	637	test_cancel	kw_trig_post(&trig, &b, n, NULL) == KW_OK && kw_trig_post(&trig, &c, n, NULL) == KW_OK
+test_trig_soft.c	639	test_cancel	said('f', 2, n, 0, &b) && silent() && a.count == 2u && a.missed == 0u && a.due == n + 1u && c.trig == NULL
+test_trig_soft.c	641	test_cancel	said('f', 2, n + 1u, 0, &b) && silent() && b.trig == NULL
+test_trig_soft.c	642	test_cancel	kw_trig_cancel(&a, NULL) == KW_TRIG_REMOVED
+test_trig_soft.c	666	test_swap	kw_trig_set_swap(&trig, &set_a, NULL) == 0
+test_trig_soft.c	668	test_swap	swap_result == 1 && swap_from == n + 1u
+test_trig_soft.c	669	test_swap	said('f', 10, n, 0, NULL) && said('f', 11, n, 0, NULL) && said('f', 12, n, 0, NULL) && said('f', 13, n, 0, NULL)
+test_trig_soft.c	670	test_swap	silent()
+test_trig_soft.c	672	test_swap	said('f', 30, n + 1u, 0, NULL) && said('f', 31, n + 1u, 0, NULL) && silent()
+test_trig_soft.c	699	test_deadline	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	701	test_deadline	kw_trig_post(&trig, &slow, 1, NULL) == KW_OK
+test_trig_soft.c	703	test_deadline	said('f', 10, 1, 0, NULL) && said('f', 1, 1, 0, &slow) && said('f', 20, 1, 0, NULL) && silent()
+test_trig_soft.c	706	test_deadline	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	709	test_deadline	kw_trig_post(&trig, &slow, 1, NULL) == KW_OK && kw_trig_post(&trig, &normal, 1, NULL) == KW_OK
+test_trig_soft.c	710	test_deadline	kw_trig_post(&trig, &late, 1, NULL) == KW_OK
+test_trig_soft.c	712	test_deadline	said('f', 10, 1, 0, NULL) && said('f', 1, 1, 0, &slow) && said('m', KW_TRIG_MISS_BUDGET, 1, 0, NULL)
+test_trig_soft.c	713	test_deadline	said('m', KW_TRIG_MISS_DEADLINE, 1, 0, NULL) && notes[read_at - 1u].ent == &ent[1]
+test_trig_soft.c	714	test_deadline	said('m', KW_TRIG_MISS_DEADLINE, 1, 0, &normal) && said('m', KW_TRIG_MISS_DEADLINE, 1, 0, &late)
+test_trig_soft.c	715	test_deadline	said('f', 3, 1, 0, &late) && silent()
+test_trig_soft.c	716	test_deadline	normal.missed == 1u && normal.due == 2u && late.missed == 0u
+test_trig_soft.c	717	test_deadline	kw_trig_cancel(&normal, NULL) == KW_TRIG_REMOVED
+test_trig_soft.c	731	test_stats	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	735	test_stats	kw_trig_post(&trig, &a, 1, NULL) == KW_OK && kw_trig_post(&trig, &b, 1, NULL) == KW_OK
+test_trig_soft.c	736	test_stats	kw_trig_post(&trig, &c, 1, NULL) == KW_OK
+test_trig_soft.c	739	test_stats	trig.stats.overrun == 2u && trig.stats.refire == 0u && trig.stats.late_post == 0u
+test_trig_soft.c	740	test_stats	trig.stats.dropped == 5u
+test_trig_soft.c	741	test_stats	trig.stats.fn != NULL && trig.stats.fn_max >= 3000u
+test_trig_soft.c	742	test_stats	trig.stats.soft_end_max >= trig.stats.fn_max
+test_trig_soft.c	744	test_stats	silent()
+test_trig_soft.c	746	test_stats	kw_trig_attach(&trig, &a, NULL) == KW_OK
+test_trig_soft.c	748	test_stats	trig.stats.isr_max >= 3000u
+test_trig_soft.c	750	test_stats	silent()
+test_trig_soft.c	755	test_stats	kw_trig_attach(&trig, &a, NULL) == KW_OK && kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	759	test_stats	silent() && kw_trig_cancel(&a, NULL) == KW_TRIG_IDLE
+test_trig_soft.c	762	test_stats	named
+test_trig_soft.c	783	test_two_triggers	kw_trig_init(&second, &cfg_all) == KW_OK && kw_trig_set_swap(&second, &set, NULL) == 0
+test_trig_soft.c	786	test_two_triggers	kw_trig_post(&trig, &a, 1, NULL) == KW_OK && kw_trig_post(&trig, &b, 2, NULL) == KW_OK
+test_trig_soft.c	789	test_two_triggers	said('f', 1, 1, 0, &a) && said('m', KW_TRIG_MISS_OVERRUN, 1, 1, NULL) && said('f', 20, 1, 0, NULL)
+test_trig_soft.c	790	test_two_triggers	said('f', 2, 2, 0, &b) && silent()
+test_trig_soft.c	791	test_two_triggers	kw_trig_done(&second) == 1u && kw_trig_destroy(&second) == KW_OK
+test_trig_soft.c	817	kw_trig_seam	(int32_t)(kw_trig_done(&trig) - kw_trig_frame(&trig)) < 0
+test_trig_soft.c	869	tally_miss	reason == KW_TRIG_MISS_LATE && c->job != NULL && c->late == 1u
+test_trig_soft.c	884	test_frames_anywhere	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_soft.c	887	test_frames_anywhere	kw_trig_attach(&trig, &j[i], NULL) == KW_OK
+test_trig_soft.c	900	test_frames_anywhere	i == ROUNDS && frames == ROUNDS + seams && seams > ROUNDS && over == seams
+test_trig_soft.c	901	test_frames_anywhere	(trig.stats.overrun & 0xFFFFu) == (KW_CFG_TRIG_STATS ? over & 0xFFFFu : 0u)
+test_trig_soft.c	905	test_frames_anywhere	t->bad == 0u && t->runs > ROUNDS / 4u && t->drops > 0u
+test_trig_soft.c	906	test_frames_anywhere	(t->late > 0u) == ((i & 1u) != 0u)
+test_trig_soft.c	908	test_frames_anywhere	((t->runs + j[i].missed) & 0xFFFFu) == (frames & 0xFFFFu) && j[i].due == frames + 1u
+test_trig_soft.c	909	test_frames_anywhere	kw_trig_cancel(&j[i], NULL) == KW_TRIG_REMOVED
+test_trig_soft.c	911	test_frames_anywhere	tally[PER_JOB].bad == 0u && sets_lost > 0u
+test_trig_soft.c	912	test_frames_anywhere	tally[PER_JOB].runs + 3u * sets_lost == 3u * frames
+test_trig_soft.c	913	test_frames_anywhere	trig.soft[0] == NULL && trig.soft_set[1].set == NULL && trig.stage == 0u
+test_trig_soft.c	914	test_frames_anywhere	kw_arch_irq_enable(KW_DT_TRIG_SOFT_IRQ, KW_DT_TRIG_SOFT_IRQ_PRIO) == KW_OK
+test_trig_soft.c	936	test_no_soft	kw_trig_post(&trig, &j, 1, NULL) == KW_ENOTSUP && kw_trig_post_in(&trig, &j, 1, NULL) == KW_ENOTSUP
+test_trig_soft.c	937	test_no_soft	kw_trig_attach(&trig, &j, NULL) == KW_ENOTSUP && j.trig == NULL && trig.n_jobs == 0u
+test_trig_soft.c	939	test_no_soft	kw_trig_attach(&trig, &j, NULL) == KW_OK
+test_trig_soft.c	944	test_no_soft	hard_runs == 3u && j.trig == NULL
+test_trig_model.c	286	compare	trig.n_jobs == total && trig.n_rep_hard == rep && trig.n_rep_soft == rep_soft
+test_trig_model.c	298	compare	bad == 0u
+test_trig_model.c	457	start_frame	want_overrun == 0u && want_lost == 0u
+test_trig_model.c	483	soft_fn	e.what == JOB_RUNS && e.i < JOBS && arg == &job[e.i % JOBS] && c->job == arg && c->ent == &c->job->e
+test_trig_model.c	484	soft_fn	c->trig == &trig && c->frame == e.frame && c->late == e.late && m[e.i % JOBS].frame == e.frame
+test_trig_model.c	493	list_soft_fn	e.what == ENTRY_RUNS && arg == (void *)(uintptr_t)e.i && c->job == NULL && c->ent->arg == arg
+test_trig_model.c	494	list_soft_fn	c->trig == &trig && c->frame == e.frame && c->late == 0u
+test_trig_model.c	502	on_miss	c->trig == &trig
+test_trig_model.c	504	on_miss	want_overrun == 1u && c->frame == now - 1u && c->late == 1u && c->ent == NULL && c->job == NULL
+test_trig_model.c	510	on_miss	reason == KW_TRIG_MISS_SET && want_lost != 0u && c->frame == lost_frame && c->late == now - lost_frame
+test_trig_model.c	511	on_miss	c->ent == NULL && c->job == NULL
+test_trig_model.c	517	on_miss	c->frame == e.frame && c->late == e.late
+test_trig_model.c	520	on_miss	reason == KW_TRIG_MISS_LATE && c->job == &job[e.i] && c->ent == &c->job->e
+test_trig_model.c	525	on_miss	reason == KW_TRIG_MISS_DROP && c->job == &job[e.i] && c->ent == &c->job->e
+test_trig_model.c	528	on_miss	reason == KW_TRIG_MISS_DROP && c->job == NULL && c->ent->arg == (void *)(uintptr_t)e.i
+test_trig_model.c	531	on_miss	e.what == LIST_DROPPED && reason == KW_TRIG_MISS_SET && c->job == NULL && c->ent == NULL
+test_trig_model.c	549	one_frame	model_soft().what == NONE
+test_trig_model.c	588	one_run	trig.stats.dropped == (KW_CFG_TRIG_STATS ? dropped & 0xFFFFu : 0u)
+test_trig_model.c	589	one_run	trig.stats.overrun == (KW_CFG_TRIG_STATS ? overruns & 0xFFFFu : 0u) && trig.stats.refire == 0u
+test_trig_model.c	609	seen	reports[i] > 50u

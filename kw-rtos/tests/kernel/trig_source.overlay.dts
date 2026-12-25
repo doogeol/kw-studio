@@ -1,0 +1,8 @@
+/* A line whose handler the test brings, kw_soc_irq(): the source of the frames. */
+&bus {
+	source: timer@1000 {
+		compatible = "arm,cmsdk-timer";
+		reg = <0x1000 0x1000>;
+		interrupts = <3 1>;
+	};
+};

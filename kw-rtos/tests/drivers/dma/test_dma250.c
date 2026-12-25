@@ -454,6 +454,33 @@ static void test_context_error(void)
             CHECK(kw_dma_status(DMA, chan, NULL) == KW_EIO);
         three_end(&b);
     }
+    /* A context error invalidates the other channels even when their stops finish after the handler. */
+    b = three();
+    dma_bench_stuck(1);
+    dma250_model_ctxerr(MODEL, 0u);
+    kw_sim_time_advance(2u);
+    CHECK(cb.calls == 1u && cb.status == KW_EIO);
+    CHECK(kw_dma_stop(DMA, 1u, &left) == KW_ETIMEOUT);
+    dma_bench_stuck(0);
+    for (chan = 1; chan < 3u; chan++)
+        CHECK(kw_dma_stop(DMA, chan, &left) == KW_EIO && left == 0x5A5Au);
+    three_end(&b);
+    /* A stop that is not confirmed, before the handler: an error stays pending for the next one. DONE is dropped: the handler
+     * must not start the second command of channel 2. */
+    b = three();
+    dma_bench_hold(1);
+    dma_bench_stuck(1);
+    MODEL->ch[0].status |= 0x00020002u;
+    MODEL->ch[2].status |= 0x00010001u;
+    CHECK(kw_dma_stop(DMA, 0u, &left) == KW_ETIMEOUT && kw_dma_stop(DMA, 2u, &left) == KW_ETIMEOUT);
+    dma_bench_stuck(0);
+    CHECK(kw_dma_stop(DMA, 0u, &left) == KW_EIO && left == 0x5A5Au);
+    dma_bench_hold(0);
+    kw_sim_time_advance(2u);
+    CHECK(cb.calls == 0u && kw_dma_stop(DMA, 2u, &left) == KW_OK && left == 4u * 70000u);
+    CHECK(kw_dma_stop(DMA, 1u, NULL) == KW_OK);
+    left = 0x5A5Au;
+    three_end(&b);
     /* A stop comes before the handler, on the channel with the only interrupt: the others still learn of it. */
     b = three();
     dma_bench_hold(1);
@@ -600,6 +627,7 @@ void dma_bench_extra(void)
     test_poison();
     test_long();
     test_errors();
+    test_failed_resume_remove();
     test_context();
     test_clock();
     test_probe();

@@ -70,10 +70,18 @@ static uint8_t *nor_state(nor_dev_t n) { return &n->state; }
 #define PROGRAM_MS  100u
 #define ERASE_MS    3000u
 
+/* Check before multiplying the block number or truncating an address to three bytes. */
+static int nor_range(nor_dev_t n, uint32_t block, uint32_t off, uint32_t size)
+{
+    if (block >= n->dev.block_count || off > NOR_SECTOR || size > NOR_SECTOR - off)
+        return KW_EINVAL;
+    return nor_settle(n);
+}
+
 static int nor_read(void *ctx, uint32_t block, uint32_t off, void *buf, uint32_t size)
 {
     nor_dev_t n = ctx;
-    int r = nor_settle(n);
+    int r = nor_range(n, block, off, size);
 
     if (r == KW_OK)
         nor_addr_io(n, NOR_OP_READ, block * NOR_SECTOR + off, NULL, buf, size);
@@ -84,8 +92,12 @@ static int nor_prog(void *ctx, uint32_t block, uint32_t off, const void *buf, ui
 {
     nor_dev_t n = ctx;
     const uint8_t *p = buf;
-    uint32_t addr = block * NOR_SECTOR + off, len;
-    int r = nor_settle(n);
+    uint32_t addr, len;
+    int r = nor_range(n, block, off, size);
+
+    if (r != KW_OK)
+        return r;
+    addr = block * NOR_SECTOR + off;
 
     while (size != 0u && r == KW_OK) {
         len = NOR_PAGE - (addr & (NOR_PAGE - 1u));          /* the address wraps at the end of a page */
@@ -106,7 +118,7 @@ static int nor_prog(void *ctx, uint32_t block, uint32_t off, const void *buf, ui
 static int nor_erase(void *ctx, uint32_t block)
 {
     nor_dev_t n = ctx;
-    int r = nor_settle(n);
+    int r = nor_range(n, block, 0u, NOR_SECTOR);
 
     if (r == KW_OK)
         r = nor_wren(n);

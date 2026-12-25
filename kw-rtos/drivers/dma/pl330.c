@@ -254,6 +254,9 @@ static int pl330_kill(const struct kw_device *dev, uint32_t chan, uint32_t *ev)
     uint32_t e;
 
     if (st != PL330_ST_STOPPED) {
+        /* A stop (ev is not NULL) has looked at the state before; a fault since then is known only here: the kill clears it. */
+        if (ev != NULL && st >= PL330_ST_FAULTING)
+            ((struct pl330_data *)dev->data)->ctlr.ch[chan].result = KW_EIO;
         /* DMAKILL is also the only way out of Faulting. */
         if (st != PL330_ST_KILLING && st != PL330_ST_COMPLETING && pl330_exec(base, PL330_DBG_KILL(chan), 0u) != KW_OK)
             return KW_ETIMEOUT;
@@ -592,11 +595,13 @@ static void pl330_remove(const struct kw_device *dev)
     const struct pl330_cfg *cfg = dev->cfg;
     struct pl330_data *d = dev->data;
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    uint32_t c;
+    uint32_t c, on = d->ctlr.marks & KW_DMA_M_ON;
 
-    for (c = 0u; c < d->ctlr.nchan; c++)
-        (void)pl330_kill(dev, c, NULL);
-    kw_reg_write32(cfg->res.base + PL330_INTEN, 0u);
+    if (on != 0u) {
+        for (c = 0u; c < d->ctlr.nchan; c++)
+            (void)pl330_kill(dev, c, NULL);
+        kw_reg_write32(cfg->res.base + PL330_INTEN, 0u);
+    }
     d->ctlr.nchan = 0u;
     d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
@@ -604,7 +609,8 @@ static void pl330_remove(const struct kw_device *dev)
         kw_dma_unmap(d->prog, sizeof d->prog, KW_DMA_TO_DEVICE, d->prog_bus);
         d->prog_bus = 0u;
     }
-    kw_clk_disable(&cfg->res.clk);
+    if (on != 0u)
+        kw_clk_disable(&cfg->res.clk);
 }
 
 const struct kw_dma_ops pl330_api = { .start = pl330_start, .stop = pl330_stop, .left = pl330_left };

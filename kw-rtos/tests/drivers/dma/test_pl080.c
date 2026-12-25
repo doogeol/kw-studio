@@ -623,20 +623,20 @@ static void test_error_while_on(void)
     uint32_t stuck, left = 0x5A5Au;
     struct suite_bus b;
 
-    for (stuck = 0u; stuck < 2u; stuck++) {
+    for (stuck = 0u; stuck < 3u; stuck++) {                 /* 2: the stop comes before the handler */
         fresh(0u, 0u);
         claim(MEM, 0u);
         b = map_both(64u);
         dma_bench_step(0u);
         CHECK(launch(MEM, KW_DMA_MEM_TO_MEM, &b, 4u, 1u, 0u) == KW_OK);
-        dma_bench_stuck((int)stuck);
+        dma_bench_stuck(stuck != 0u);
         dma_bench_hold(1);
         pl080_hw.raw_err |= 1u << MEM;
-        CHECK(DMA->drv->isr(DMA) == !stuck && cb.calls == !stuck);
+        CHECK(stuck == 2u || (DMA->drv->isr(DMA) == !stuck && cb.calls == !stuck));
         if (stuck) {
             CHECK(kw_dma_stop(DMA, MEM, &left) == KW_ETIMEOUT && left == 0x5A5Au && pl080_hw.ch[MEM].on);
             dma_bench_stuck(0);
-            CHECK(kw_dma_stop(DMA, MEM, NULL) != KW_ETIMEOUT);
+            CHECK(kw_dma_stop(DMA, MEM, &left) == KW_EIO && left == 0x5A5Au);
         } else {
             CHECK(cb.status == KW_EIO && kw_dma_status(DMA, MEM, NULL) == KW_EIO);
         }
@@ -697,6 +697,7 @@ void dma_bench_extra(void)
     residue(BLOCK + 77u, KW_DMA_F_CYCLIC, 2u);
 #endif
 #endif
+    test_failed_resume_remove();
     test_slow_stop();
     test_identity();
     test_power();

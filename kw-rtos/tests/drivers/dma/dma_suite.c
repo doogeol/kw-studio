@@ -280,6 +280,10 @@ static void test_arguments(void)
 #define FROM_DEV x.dir = KW_DMA_DEV_TO_MEM, x.src = KW_DT_DMADEV0_REG_BASE
     CHECK(REFUSED(KW_EINVAL, x.len = 0u));
     CHECK(REFUSED(KW_EINVAL, x.len = 6u));
+    CHECK(REFUSED(KW_EINVAL, x.src = 0xFFFFFFE0u));
+    (void)kw_dma_stop(DMA, MEM_CHAN, NULL);
+    CHECK(REFUSED(KW_EINVAL, x.dst = 0xFFFFFFE0u));
+    (void)kw_dma_stop(DMA, MEM_CHAN, NULL);
     CHECK(REFUSED(KW_EINVAL, x.src += 1u, x.width = 2u) && REFUSED(KW_EINVAL, x.dst += 1u, x.width = 2u));
     CHECK(REFUSED(KW_EINVAL, x.src += 2u) && REFUSED(KW_EINVAL, x.dst += 2u));
     CHECK(REFUSED(KW_EINVAL, x.width = 0u) && REFUSED(KW_EINVAL, x.width = 3u, x.len = 63u) && REFUSED(KW_EINVAL, x.width = 16u));
@@ -727,6 +731,18 @@ static void test_suspend(void)
     unmap_both(&b);
     works(MEM_CHAN, KW_DMA_MEM_TO_MEM);                     /* the channel is still this consumer's */
     finish();
+}
+
+/* A failed resume leaves the clock off. Unbind still has to release permanent mappings. */
+void test_failed_resume_remove(void)
+{
+    fresh(0u, 0u);
+    CHECK(kw_pm_suspend() == KW_OK);
+    dma_bench_fault(DMA_FAULT_ZEROS, 1u);
+    CHECK(kw_pm_resume() != 0 && kw_dev_state(DMA) == KW_DEV_FAILED);
+    dma_bench_fault(DMA_FAULT_NONE, 0u);
+    finish();
+    CHECK(dma_bench_accesses() == 0u);
 }
 
 /* ---- C22: the interrupt of a completion that a stop or a poll has consumed ---------------------------------------- */

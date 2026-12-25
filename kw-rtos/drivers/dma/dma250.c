@@ -89,6 +89,8 @@
  * With a context error pending the result is an error, too, because what the channel shows is not to be trusted. Its flags
  * stay: that error has stopped the other channels without an interrupt of theirs, and the one of the channel it has hit
  * must still bring the handler, which ends them all.
+ * If the stop is not confirmed an error of the channel stays pending, for the next stop or the handler. DONE does not: the
+ * handler would start the next command of a transfer that somebody has asked to stop.
  * KW_OK; KW_EIO: stopped, and an error was pending; KW_ETIMEOUT. */
 static int dma250_halt(uintptr_t base, uint32_t chan)
 {
@@ -102,7 +104,7 @@ static int dma250_halt(uintptr_t base, uint32_t chan)
     if ((kw_reg_read32(base + DMA250_STATUS) & DMA250_STAT_CTXERR) != 0u)
         s = DMA250_STAT_ERR;
     else
-        kw_reg_write32(ch + DMA250_CH_STATUS, DMA250_STAT_ALL);
+        kw_reg_write32(ch + DMA250_CH_STATUS, r == KW_OK ? DMA250_STAT_ALL : DMA250_STAT_ALL & ~DMA250_STAT_ERR);
     return r == KW_OK && (s & DMA250_STAT_ERR) != 0u ? KW_EIO : r;
 }
 
@@ -299,7 +301,9 @@ static int dma250_isr(const struct kw_device *dev)
         kw_reg_write32(ch + DMA250_CH_STATUS, s);           /* exactly what was read */
         if (d->ctlr.ch[c].state != KW_DMA_CH_BUSY)
             continue;
-        if (ctx == 0u && (s & DMA250_STAT_ERR) == 0u) {     /* an error may come with or without the other flags */
+        if (ctx != 0u || (s & DMA250_STAT_ERR) != 0u)
+            d->ctlr.ch[c].result = KW_EIO;                  /* keep the fault if the stop times out */
+        if (d->ctlr.ch[c].result == KW_OK) {
             if ((s & DMA250_STAT_DONE) == 0u)
                 continue;
             /* DONE may be raised before the command has ended, and a channel that is enabled owns its buffers. Only a ring
@@ -350,16 +354,19 @@ static void dma250_remove(const struct kw_device *dev)
     const struct dma250_cfg *cfg = dev->cfg;
     struct dma250_data *d = dev->data;
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    uint32_t c;
+    uint32_t c, on = d->ctlr.marks & KW_DMA_M_ON;
 
-    kw_reg_write32(cfg->res.base + DMA250_STATUS, DMA250_STAT_CTXERR);      /* so that the flags of the channels go, too */
-    for (c = 0u; c < d->ctlr.nchan; c++)
-        (void)dma250_halt(cfg->res.base, c);
-    kw_reg_write32(cfg->res.base + DMA250_CTRL, 0u);
+    if (on != 0u) {
+        kw_reg_write32(cfg->res.base + DMA250_STATUS, DMA250_STAT_CTXERR);      /* so that the flags of the channels go, too */
+        for (c = 0u; c < d->ctlr.nchan; c++)
+            (void)dma250_halt(cfg->res.base, c);
+        kw_reg_write32(cfg->res.base + DMA250_CTRL, 0u);
+    }
     d->ctlr.nchan = 0u;
     d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
-    (void)kw_clk_disable(&cfg->res.clk);
+    if (on != 0u)
+        (void)kw_clk_disable(&cfg->res.clk);
 }
 
 const struct kw_dma_ops dma250_api = {

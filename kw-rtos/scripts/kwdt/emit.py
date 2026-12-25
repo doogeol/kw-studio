@@ -80,7 +80,9 @@ def emit(gen, src_name, src_dir='.'):
     if 'kw,irq-lines' in num:
         rows.append(('KW_DT_IRQ_LINES', '%d' % num['kw,irq-lines'], 'lines of the interrupt controller'))
     rows.append(('KW_DT_NUM_IRQS', '%d' % n_irqs, 'highest line used by this image + 1, without the IPI'))
-    rows.append(('KW_DT_NUM_HW_IRQS', '%d' % len(hw_lines), 'lines of hardware without a driver, the IPI apart'))
+    # The line of the triggers is not counted either: kw_irq_dispatch() serves it, and not kw_soc_irq().
+    soft_lines = sum(len(specs) for n, specs in gen.hw_irqs if 'trig_soft' in n.labels)
+    rows.append(('KW_DT_NUM_HW_IRQS', '%d' % (len(hw_lines) - soft_lines), 'lines of hardware without a driver, the IPI apart'))
     if has_board:
         if gen.irq_bits is not None:
             rows.append(('KW_DT_IRQ_PRIO_BITS', '%d' % gen.irq_bits, gen.ctrl.path()))

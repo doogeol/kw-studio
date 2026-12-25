@@ -229,6 +229,12 @@ kw_add_image(kern_drv COMPONENTS ${components} SOURCES drv.c CONFIG ${small} KW_
              DT_OVERLAYS drv.overlay.dts)
 qemu_test(kern_drv kern_drv shift=5,6 expect=failed_at:0,runs[0]:100,runs[1]:100,others:+)
 
+# ---- the soft stage of the triggers: its line has the priority of the context switch and of the tick
+kw_add_image(kern_trig_soft COMPONENTS ${components} trig SOURCES ../trig/soft.c PIN ${KW_PINS_ONE_CORE}
+             CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
+             DT_OVERLAYS ../trig/qemu.overlay.dts)
+qemu_test(kern_trig_soft kern_trig_soft expect=failed_at:0,order_frames:100,nested:90,drops:90,lates:30,sets:60,tick_frames:200,ticks_held:+)
+
 # ---- the console: driver of the UART, with rings and without
 # The receive ring holds the whole input: QEMU does not wait between two bytes as a line does.
 string(REPEAT "The quick brown fox jumps over the lazy dog. " 8 text)

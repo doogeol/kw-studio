@@ -28,7 +28,8 @@ extern "C" {
 
 /* ---- transfers -------------------------------------------------------------------------------------- */
 /* Common results of all calls below: KW_EINVAL: area above 2, a boot area the device lacks,
- * [block, block + count) outside the area, NULL buffer, or the device refuses the address; KW_ENODEV:
+ * [block, block + count) outside the area, NULL buffer, a buffer that would leave the address space, or the device
+ * refuses the address; KW_ENODEV:
  * the host device is not ready, or the card was quiesced; KW_EISR: the caller may not block (nothing
  * was sent); KW_EIO / KW_ETIMEOUT: the device or the bus failed after all retries and one
  * re-initialisation, in which a disturbed command is forgiven once (the card is then "stale" or

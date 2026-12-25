@@ -351,6 +351,7 @@ static void test_power(void)
     for (i = 0; i < 3u; i++) {
         CHECK(kw_pm_suspend() == KW_OK && !kw_dev_is_ready(HOST) && parked == i + 1u);
         OFF();
+        CHECK(HOST->drv->isr(HOST) == 0 && sdhci_violations() == 0u);  /* delayed until after clock gating */
         CHECK(kw_sim_dma_live() == DMA);
         CHECK(kw_pm_resume() == 0 && kw_dev_is_ready(HOST) && sdhci_clocks() == 3u && attaches == i + 2u);
         CHECK(locked_blocks(KW_MMC_DATA_READ, 9, in_mem, 4) == KW_OK && sdhci_same(in_mem, 4, 2));

@@ -33,3 +33,42 @@ foreach(n ${cores})
             expect=failed_at:0,frames:300,first_runs:300,each_runs:300,third_runs:100,once_runs:150,sem_runs:150,late:300,removed:300,reports:0)
   set_tests_properties(emu.trig_jobs_${n} PROPERTIES LABELS emu TIMEOUT 600)
 endforeach()
+
+# ---- the soft stage, through the driver core
+# soft_image(<name> <source> <number of cores> [<overlay>...])
+function(soft_image name source cores)
+  if(cores EQUAL 1)
+    set(pin ${KW_PINS_ONE_CORE})
+  else()
+    set(pin KW_CFG_NUM_CORES=${cores})
+  endif()
+  kw_add_image(${name} COMPONENTS kernel work trig arch arch_kernel arch_common soc boot libc crc SOURCES ${source}
+    CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
+    PIN ${pin} DT_OVERLAYS ${ARGN})
+endfunction()
+
+set(least)
+if(KW_BOARD STREQUAL "emu_m3_s")            # three bits of priority, and nobody uses the inter-processor interrupt
+  set(least least.overlay.dts)
+endif()
+set(expect failed_at:0,order_frames:100,sem_runs:100,nested:90,drops:90,lates:30,sets:60,overruns:90,wait_runs:100)
+if(KW_BOARD MATCHES "^emu_m3")              # with a cycle counter
+  string(APPEND expect ,tick_frames:200,ticks_held:+)
+endif()
+set(gaps 2500 4000 7000)                    # steps of all cores of the chip; at 1500 hardly a function starts in time
+if(KW_BOARD MATCHES "_s$")                  # a chip with one core
+  set(gaps 1200 1800 2500)
+endif()
+foreach(n ${cores})
+  soft_image(trig_soft_${n} soft.c ${n} trig.overlay.dts ${least})
+  add_test(NAME emu.trig_soft_${n}
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kernel/run_checks.py ${stub} $<TARGET_FILE:trig_soft_${n}.elf> expect=${expect})
+  soft_image(trig_soft_any_${n} soft_any.c ${n} trig.overlay.dts ${least})
+  foreach(gap ${gaps})
+    add_test(NAME emu.trig_soft_any_${n}_${gap}
+      COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kernel/run_checks.py ${stub} $<TARGET_FILE:trig_soft_any_${n}.elf>
+              schedule=random line=${gap} expect=failed_at:0,frames:1500,overruns:+,runs:+,late_runs:+,drops:+,sets:+,partly:+)
+    set_tests_properties(emu.trig_soft_any_${n}_${gap} PROPERTIES LABELS emu TIMEOUT 600)
+  endforeach()
+  set_tests_properties(emu.trig_soft_${n} PROPERTIES LABELS emu TIMEOUT 600)
+endforeach()

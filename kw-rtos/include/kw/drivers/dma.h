@@ -149,7 +149,8 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
  *   KW_EINVAL   channel not claimed; dir unknown; len 0; len, src or dst not a multiple of width; width
  *               not 1, 2, 4, 8 or wider than the controller's bus; req out of the controller's range;
  *               a peripheral transfer whose burst is not a value of kw_dma_burst(); a ring that the
- *               controller cannot run as one command (DMA-250 above 65,280 units);
+ *               controller cannot run as one command (DMA-250 above 65,280 units); a memory address that
+ *               advances beyond 0xFFFFFFFF;
  *   KW_ENOTSUP  a flag that is unknown or not built in; a peripheral transfer on a DMA-250 without
  *               trigger inputs;
  *   KW_EBUSY    a transfer is running on the channel, or its hardware has not stopped yet;
@@ -249,7 +250,8 @@ struct kw_dma_chan {            /* 12 bytes on a 32-bit CPU */
     uint8_t state;              /* KW_DMA_CH_* */
     uint8_t req;                /* cell 1 of the consumer's reference */
     uint8_t flags;              /* KW_DMA_F_* of the running transfer */
-    int8_t  result;             /* how the last transfer ended: KW_OK or KW_EIO */
+    int8_t  result;             /* how the last transfer ended: KW_OK or KW_EIO. While one runs: KW_EIO once the driver has
+                                 * seen a fault of it but no stop that is confirmed; the stop then returns KW_EIO */
 };
 
 /* Bits of kw_dma_ctlr.marks. */

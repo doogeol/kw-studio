@@ -2,6 +2,9 @@
 #include "devicetree_generated.h"
 #include <kw/drv_arch.h>
 #include "kw_core.h"
+#if KW_CFG_TRIG && KW_CFG_TRIG_SOFT
+#include <kw/kw_trig.h>
+#endif
 
 #if KW_CFG_DRIVER_MODEL
 
@@ -9,6 +12,7 @@
  * level preempts, so each further level needs its own 184 B and an exception frame of 32 B, 104 B with the FPU. With the
  * time of the kernel from a device ("kw,system-timer") a handler of that device nests, too. Not on RISC-V, where handlers do
  * not nest, and not on the host.
+ * The line of the soft stage of the triggers (kw/kw_trig.h) is a level like others: KW_DT_IRQ_DEV_LEVELS counts it.
  * Measured by tests/emu/kernel/run_stack.py, whose limits are these numbers: 424 B on a Cortex-M3 and 460 B on a Cortex-M0
  * for the kernel on two cores with one level, 128 and 176 B for a line that calls the kernel four times.
  * With the time from a device tests/emu/kernel/run_systimer.py finds 328 B in the handler of the timer on two cores of a
@@ -130,6 +134,12 @@ void kw_irq_dispatch(uint32_t line)
                 return;             /* once in a while is normal: the cause was served before */
             idle_count[line] = 0;
         }
+    }
+#endif
+#if KW_CFG_TRIG && KW_CFG_TRIG_SOFT
+    if (line == KW_DT_TRIG_SOFT_IRQ) {
+        kw_trig_soft_run();
+        return;
     }
 #endif
 #if KW_DT_NUM_HW_IRQS > 0

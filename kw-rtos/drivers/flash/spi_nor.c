@@ -205,7 +205,7 @@ static int nor_enter(nor_dev_t dev, uint32_t *held)
 #if !KW_CFG_SPI_NOR_READ_ONLY
     struct spi_nor_data *d = nor_data(dev);
     uint32_t waited = 0u, busy;
-    uint8_t which = 0u;
+    uint32_t which = 0u;
 #endif
     int r;
 
@@ -732,7 +732,7 @@ static int nor_erase_piece(nor_dev_t dev, uint32_t cmd, uint32_t addr, uint32_t 
     const struct kw_device *bus = nor_cfg(dev)->bus;
     struct spi_nor_data *d = nor_data(dev);
     uint32_t waited = 0u, step = 2000u, busy, later;
-    uint8_t mine;
+    uint32_t mine;
     int r;
 
     if (!kw_drv_can_block())
@@ -751,8 +751,8 @@ static int nor_erase_piece(nor_dev_t dev, uint32_t cmd, uint32_t addr, uint32_t 
         *held = r == KW_OK;
         if (r != KW_OK)
             return r;                                   /* the mark stays: the next user of the chip finishes the wait */
-        later = (uint8_t)(d->ended - mine);             /* erases that have ended behind this one; it runs: 255 */
-        if (later == 255u) {
+        later = d->ended - mine;                        /* erases that have ended behind this one; it runs: all ones */
+        if (later == UINT32_MAX) {
             if (!kw_dev_is_ready(dev))
                 return KW_ENODEV;
             r = nor_erase_look(dev, &busy);
@@ -1236,16 +1236,36 @@ static int spi_nor_sec_write(nor_dev_t dev, uint32_t off, const void *buf, uint3
 static int spi_nor_sec_erase(nor_dev_t dev, uint32_t off, uint32_t len) { return nor_op(dev, OP_SEC_ERASE, off, NULL, len); }
 #endif
 
-static int spi_nor_geometry(nor_dev_t dev, struct kw_storage_geometry *g)
+/* A resume makes the description of the chip anew under the lock of the bus: who only reads it takes the lock, too, but sends
+ * nothing and does not wait for an erase. */
+static int nor_snapshot_lock(nor_dev_t dev)
 {
+    const struct kw_device *bus = nor_cfg(dev)->bus;
+    int r;
+
     if (!kw_dev_is_ready(dev))
         return KW_ENODEV;
+    r = kw_spi_lock(bus);
+    if (r == KW_OK && !kw_dev_is_ready(dev)) {
+        kw_spi_unlock(bus);
+        return KW_ENODEV;
+    }
+    return r;
+}
+
+static int spi_nor_geometry(nor_dev_t dev, struct kw_storage_geometry *g)
+{
+    int r = nor_snapshot_lock(dev);
+
+    if (r != KW_OK)
+        return r;
     g->unit = 1u;
     g->count = nor_data(dev)->size;
     g->erase_units = NOR_SECTOR;
     g->flags = KW_STORAGE_F_AND_WRITE;
     if (KW_CFG_SPI_NOR_READ_ONLY || (nor_cfg(dev)->flags & SPI_NOR_F_RO) != 0u)
         g->flags |= KW_STORAGE_F_READ_ONLY;
+    kw_spi_unlock(nor_cfg(dev)->bus);
     return KW_OK;
 }
 
@@ -1280,10 +1300,12 @@ static uint32_t nor_caps(const struct spi_nor_data *d)
 static int spi_nor_info(nor_dev_t dev, struct kw_flash_info *fi)
 {
     const struct spi_nor_data *d = nor_data(dev);
-    const struct spi_nor_family *f = d->fam;
+    const struct spi_nor_family *f;
+    int r = nor_snapshot_lock(dev);
 
-    if (!kw_dev_is_ready(dev))
-        return KW_ENODEV;
+    if (r != KW_OK)
+        return r;
+    f = d->fam;
     memset(fi, 0, sizeof *fi);
     fi->size = d->size;
     fi->caps = nor_caps(d);
@@ -1297,6 +1319,7 @@ static int spi_nor_info(nor_dev_t dev, struct kw_flash_info *fi)
     fi->erase_min = d->erase_min;
     fi->ms_erase_4k = (uint16_t)nor_ms_4k(dev);
     fi->ms_erase_64k = f->t_64k != 0u ? (uint16_t)(f->t_64k * 100u) : fi->ms_erase_4k;
+    kw_spi_unlock(nor_cfg(dev)->bus);
     return KW_OK;
 }
 

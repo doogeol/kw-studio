@@ -3,12 +3,19 @@
  *
  * Both get the same random calls: posts for near, far, past and impossible frames, cancels, other lists, frames; from outside
  * and from the functions of the jobs. Compared are every result, every frame number that a call returns, which function runs
- * when, and after each call the line itself.
+ * when, every report, and after each call the lists themselves.
+ *
+ * With KW_CFG_TRIG_SOFT=1 there are SOFT jobs and entries, too. Their functions, and the reports about them, start further
+ * frames, as a more urgent interrupt does. The line of the soft stage is off: the test runs the stage where the CPU would.
  *
  *   test_model           from frame 0, with narrow and wide limits
  *   test_model_wrap      many short runs in which the frame numbers pass zero */
 #include "kw_test.h"
 #include <kw/kw_trig.h>
+#include <kw/kw_arch.h>
+#if KW_CFG_TRIG_SOFT
+#include "devicetree_facts.h"
+#endif
 
 #define JOBS 24u
 #define NOTHING 0xDEADBEEFu             /* a result that was not written */
@@ -23,13 +30,21 @@ static kw_sem_t sem;
 enum where { IDLE, LINE, WAITS, RUNS };
 static struct model {
     enum where at;
-    int again;                          /* RUNS: it has been posted again and is in the line, too */
+    enum where again;                   /* RUNS: it has been posted again and is in the line, or waits, too. Else IDLE */
     int off;                            /* RUNS: cancelled */
     int first, sem, repeated;
-    uint32_t group, due, came, period, count;
+    int soft, run_late, mute;           /* mute: its group is off in the frame for which it waits */
+    uint32_t group, due, came, period, count, missed;
+    uint32_t frame;                     /* RUNS: of this run */
 } m[JOBS];
+/* Lists with SOFT entries: the one whose turn has not come, the one in work. n: entries, 0: none. */
+static struct soft_list {
+    uint32_t frame, n, next;
+} waiting_list, work_list;
 static uint32_t now, came, sems, groups, next_groups, listed, next_listed, list_runs, frame_open;
-static uint32_t max_hard, max_jobs, late_posts, ops, runs, answers[8];
+static uint32_t max_hard, max_soft, max_jobs, late_posts, ops, runs, answers[8];
+static uint32_t isr_open, next_n_soft, last_done, dropped, overruns, want_overrun, lost_frame, want_lost, reports[4];
+static uint32_t will_run;               /* job of which a report has said that it runs late, or JOBS */
 
 static uint32_t state;
 static uint32_t rnd(uint32_t n)
@@ -41,22 +56,31 @@ static uint32_t rnd(uint32_t n)
 }
 
 /* ---- the model --------------------------------------------------------- */
-static int in_line(const struct model *j) { return j->at == LINE || (j->at == RUNS && j->again); }
+static int in_line(const struct model *j) { return j->at == LINE || (j->at == RUNS && j->again == LINE); }
+static int waits(const struct model *j) { return j->at == WAITS || (j->at == RUNS && j->again == WAITS); }
 /* A running job that will come back holds its place. */
 static int comes_back(const struct model *j)
 {
-    return j->at == RUNS && !j->again && !j->off && j->repeated;
+    return j->at == RUNS && j->again == IDLE && !j->off && j->repeated;
 }
-static int counted(const struct model *j) { return in_line(j) || j->at == WAITS || comes_back(j); }
+static int counted(const struct model *j) { return in_line(j) || waits(j) || comes_back(j); }
+/* j stands before k in the line, or in the list of the soft stage. */
+static int before(const struct model *j, const struct model *k)
+{
+    return (int32_t)(j->due - k->due) < 0 || (j->due == k->due && (j->first > k->first ||
+                                                                   (j->first == k->first && j->came < k->came)));
+}
 
 static int model_post(uint32_t i, uint32_t frame)
 {
     struct model *j = &m[i];
     uint32_t k, n, f, total = 0, rep = 0, most = 0, d = frame - now;
 
-    if (j->at == LINE || j->at == WAITS || (j->at == RUNS && (j->again || j->off)))
+    int same, for_now = d == 0u && j->soft && isr_open;
+
+    if (j->at == LINE || j->at == WAITS || (j->at == RUNS && (j->again != IDLE || j->off)))
         return KW_EBUSY;
-    if (d == 0u || d >= 0x80000000u) {
+    if ((d == 0u && !for_now) || d >= 0x80000000u) {
         late_posts++;
         return KW_ELATE;
     }
@@ -66,22 +90,24 @@ static int model_post(uint32_t i, uint32_t frame)
         if (k == i || !counted(&m[k]))
             continue;
         total++;
-        rep += m[k].period != 0u;
-        if (!in_line(&m[k]) || m[k].period != 0u)
+        same = m[k].soft == j->soft;                /* the other stage has a limit of its own */
+        rep += same && m[k].period != 0u;
+        if (!same || m[k].period != 0u || !(in_line(&m[k]) || (for_now && waits(&m[k]) && m[k].due == now)))
             continue;
         for (n = 0, f = 0; f < JOBS; f++)           /* how many share the frame of k */
-            n += f != i && in_line(&m[f]) && m[f].period == 0u && m[f].due == m[k].due;
+            n += f != i && (in_line(&m[f]) || waits(&m[f])) && m[f].soft == j->soft && m[f].period == 0u && m[f].due == m[k].due;
         if ((j->period != 0u || m[k].due == frame) && n > most)
             most = n;
     }
-    if (total + 1u > max_jobs || most + rep + 1u > max_hard)
+    if (total + 1u > max_jobs || most + rep + 1u > (j->soft ? max_soft : max_hard))
         return KW_ENOSPC;
     j->due = frame;
     j->came = came++;
+    j->mute = for_now && (groups >> j->group & 1u) == 0u;
     if (j->at == RUNS)
-        j->again = 1;
+        j->again = for_now ? WAITS : LINE;
     else
-        j->at = LINE;
+        j->at = for_now ? WAITS : LINE;
     return KW_OK;
 }
 
@@ -93,8 +119,8 @@ static int model_cancel(uint32_t i, uint32_t *from)
         return KW_TRIG_IDLE;
     if (j->at == RUNS) {
         j->off = 1;
-        j->again = 0;
-        *from = now + 1u;
+        j->again = IDLE;
+        *from = j->frame + 1u;
         return KW_TRIG_RUNNING;
     }
     j->at = IDLE;
@@ -102,51 +128,128 @@ static int model_cancel(uint32_t i, uint32_t *from)
     return KW_TRIG_REMOVED;
 }
 
-/* The function of the running job has returned. */
-static void model_end(void)
+/* A repeated job goes on. Frames that have started already are lost to it, and count as runs. 0: it had no run left. */
+static int model_move_on(struct model *j)
+{
+    for (j->due += j->period; (int32_t)(now - j->due) >= 0; j->due += j->period) {
+        j->missed++;
+        if (j->count == 1u)
+            return 0;
+        j->count -= j->count != 0u;
+    }
+    return 1;
+}
+
+/* The function of the running job of this stage has returned. */
+static void model_end(int soft)
 {
     uint32_t i;
 
     for (i = 0; i < JOBS; i++) {
         struct model *j = &m[i];
 
-        if (j->at != RUNS)
+        if (j->at != RUNS || j->soft != soft)
             continue;
-        if (comes_back(j)) {
-            j->due += j->period;
+        if (comes_back(j) && model_move_on(j)) {
             j->came = came++;
             j->at = LINE;
         } else {
-            j->at = j->again ? LINE : IDLE;
+            j->at = j->again;
         }
-        j->again = j->off = 0;
+        j->again = IDLE;
+        j->off = 0;
     }
+}
+
+/* The job of this stage whose turn is next, or JOBS. */
+static uint32_t model_first(int soft)
+{
+    uint32_t i, best = JOBS;
+
+    for (i = 0; i < JOBS; i++)
+        if (m[i].at == WAITS && m[i].soft == soft && (best == JOBS || before(&m[i], &m[best])))
+            best = i;
+    return best;
+}
+
+static void model_begin(struct model *j)
+{
+    j->at = RUNS;
+    j->frame = j->due;
+    j->repeated = j->period != 0u;
+    if (j->mute)
+        return;                                     /* moves on without a run */
+    if (j->period != 0u && j->count == 1u)
+        j->repeated = 0;
+    else if (j->count != 0u)
+        j->count--;
 }
 
 /* The next job of this frame that calls a function, or JOBS. What comes before it and calls none is done on the way. */
 static uint32_t model_next(int first)
 {
-    uint32_t i, best;
+    uint32_t best;
 
     for (;;) {
-        model_end();
-        for (best = JOBS, i = 0; i < JOBS; i++)
-            if (m[i].at == WAITS && (best == JOBS || m[i].first > m[best].first ||
-                                     (m[i].first == m[best].first && m[i].came < m[best].came)))
-                best = i;
+        model_end(0);
+        best = model_first(0);
         if (best == JOBS || (first && !m[best].first))
             return JOBS;
-        m[best].at = RUNS;
-        m[best].repeated = m[best].period != 0u;
-        if ((groups >> m[best].group & 1u) == 0u)
-            continue;                               /* moves on without a run */
-        if (m[best].period != 0u && m[best].count == 1u)
-            m[best].repeated = 0;
-        else if (m[best].count != 0u)
-            m[best].count--;
+        model_begin(&m[best]);
+        if (m[best].mute)
+            continue;
         if (!m[best].sem)
             return best;
         sems++;
+    }
+}
+
+/* What the soft stage does next, as far as the application sees it. `i`: the job, or the entry of the list. */
+struct event {
+    enum { NONE, JOB_RUNS, JOB_LATE, JOB_DROPPED, ENTRY_RUNS, ENTRY_DROPPED, LIST_DROPPED } what;
+    uint32_t i, frame, late;
+};
+
+static struct event model_soft(void)
+{
+    struct soft_list *w = &work_list;
+    struct event e = { NONE, 0, 0, 0 };
+    struct model *j;
+
+    for (;;) {
+        model_end(1);
+        e.frame = w->frame;
+        e.late = now - w->frame;
+        if (w->next < w->n) {
+            e.i = w->next++;
+            e.what = e.late == 0u ? ENTRY_RUNS : ENTRY_DROPPED;
+            if (e.late != 0u && e.i == 0u) {
+                e.what = LIST_DROPPED;
+                w->next = w->n;
+            }
+            dropped += e.what == LIST_DROPPED ? w->n : e.what == ENTRY_DROPPED;
+            return e;
+        }
+        w->n = w->next = 0;
+        e.i = model_first(1);
+        j = &m[e.i % JOBS];
+        if (waiting_list.n != 0u && (e.i == JOBS || (int32_t)(waiting_list.frame - j->due) < 0 ||
+                                     (waiting_list.frame == j->due && !j->first))) {
+            *w = waiting_list;
+            waiting_list.n = 0;
+            continue;
+        }
+        if (e.i == JOBS)
+            return e;                               /* NONE */
+        model_begin(j);
+        if (j->mute)
+            continue;
+        e.frame = j->frame;
+        e.late = now - e.frame;
+        e.what = e.late == 0u ? JOB_RUNS : e.late == 1u && j->run_late ? JOB_LATE : JOB_DROPPED;
+        j->missed += e.what == JOB_DROPPED;
+        dropped += e.what == JOB_DROPPED;
+        return e;
     }
 }
 
@@ -155,35 +258,62 @@ static uint32_t model_next(int first)
 static void compare(void)
 {
     const kw_trig_job_t *p, *prev = NULL;
-    uint32_t i, n = 0, total = 0, rep = 0, bad = 0;
+    uint32_t i, n = 0, total = 0, rep = 0, bad = 0, rep_soft = 0, soft = 0, done = kw_trig_done(&trig);
 
     for (i = 0; i < JOBS; i++) {
         total += counted(&m[i]);
-        rep += counted(&m[i]) && m[i].period != 0u;
+        rep += counted(&m[i]) && m[i].period != 0u && !m[i].soft;
+        rep_soft += counted(&m[i]) && m[i].period != 0u && m[i].soft;
+        soft += waits(&m[i]) && m[i].soft;
         n += in_line(&m[i]);
-        bad += (m[i].at == IDLE) != (job[i].trig == NULL) || (m[i].at == IDLE && job[i].state != 0u) || job[i].missed != 0u;
+        bad += (m[i].at == IDLE) != (job[i].trig == NULL) || (m[i].at == IDLE && job[i].state != 0u) ||
+               job[i].missed != (uint16_t)m[i].missed;
+        /* Of a frame that is done nothing is left. */
+        bad += (waits(&m[i]) && (int32_t)(done - m[i].due) >= 0) || (m[i].at == RUNS && (int32_t)(done - m[i].frame) >= 0);
     }
     for (p = trig.head; p != NULL && n != 0u; prev = p, p = p->next, n--) {
         const struct model *a = &m[p - job], *b = prev != NULL ? &m[prev - job] : NULL;
 
         bad += !in_line(a) || p->prev != prev || p->due != a->due;
         if (b != NULL)
-            bad += !((int32_t)(b->due - a->due) < 0 || (b->due == a->due && (b->first > a->first ||
-                                                                          (b->first == a->first && b->came < a->came))));
+            bad += !before(b, a);
     }
     bad += p != NULL || n != 0u || trig.tail != prev;
     for (i = 0; i < 2u; i++)
         if (trig.hint[i] != NULL)
             bad += !in_line(&m[trig.hint[i] - job]) || trig.hint[i]->due != trig.seq + 1u || m[trig.hint[i] - job].first != (int)i;
     CHECK(bad == 0u);
-    CHECK(trig.n_jobs == total && trig.n_rep_hard == rep && trig.n_rep_soft == 0u);
+    CHECK(trig.n_jobs == total && trig.n_rep_hard == rep && trig.n_rep_soft == rep_soft);
+    if (!KW_CFG_TRIG_SOFT)
+        CHECK(trig.n_jobs == total && trig.n_rep_hard == rep && trig.n_rep_soft == 0u);
+    for (prev = NULL, p = trig.soft[0]; p != NULL && soft != 0u; prev = p, p = p->next, soft--)
+        bad += !waits(&m[p - job]) || !m[p - job].soft || p->prev != prev || p->due != m[p - job].due ||
+               (prev != NULL && !before(&m[prev - job], &m[p - job]));
+    bad += p != NULL || soft != 0u || trig.soft[1] != prev;
+    bad += (trig.soft_set[1].set != NULL) != (waiting_list.n != 0u);
+    bad += waiting_list.n != 0u && (trig.soft_set[1].frame != waiting_list.frame || (int32_t)(done - waiting_list.frame) >= 0);
+    bad += work_list.n != 0u && (int32_t)(done - work_list.frame) >= 0;
+    bad += (int32_t)(done - last_done) < 0 || (done == now) != (frame_open == 0u);
+    last_done = done;
+    CHECK(bad == 0u);
     CHECK(sem.count == sems && kw_trig_frame(&trig) == now);
 }
 
 static void fn(const kw_trig_ctx_t *c, void *arg);
 static void list_fn(const kw_trig_ctx_t *c, void *arg);
-static const kw_trig_ent_t list_ent[] = { { .fn = list_fn, .mode = KW_TRIG_ISR } };
-static const kw_trig_set_t lists[] = { { list_ent, 1, 0, 0xFFFFu }, { list_ent, 1, 0, 0x0002u }, { NULL, 0, 0, 0x0004u } };
+static void soft_fn(const kw_trig_ctx_t *c, void *arg);
+static void list_soft_fn(const kw_trig_ctx_t *c, void *arg);
+static const kw_trig_ent_t list_ent[] = {
+    { .fn = list_fn, .mode = KW_TRIG_ISR }, { .fn = list_soft_fn, .arg = (void *)0, .mode = KW_TRIG_SOFT },
+    { .fn = list_soft_fn, .arg = (void *)1, .mode = KW_TRIG_SOFT }, { .fn = list_soft_fn, .arg = (void *)2, .mode = KW_TRIG_SOFT },
+};
+static const kw_trig_set_t lists[] = {
+    { list_ent, 1, 0, 0xFFFFu }, { list_ent, 1, 0, 0x0002u }, { NULL, 0, 0, 0x0004u },
+#if KW_CFG_TRIG_SOFT
+    { list_ent, 1, 3, 0xFFFFu }, { list_ent + 1, 0, 2, 0x0002u }, { list_ent, 1, 1, 0x0004u },
+#endif
+};
+#define LISTS (sizeof(lists) / sizeof(lists[0]))
 
 static void prepare(uint32_t i)
 {
@@ -199,8 +329,14 @@ static void prepare(uint32_t i)
     if (m[i].sem) {
         e.mode = KW_TRIG_SEM;
         e.arg = &sem;
+    } else if (KW_CFG_TRIG_SOFT && rnd(2) != 0u) {
+        m[i].soft = 1;
+        m[i].run_late = rnd(2) != 0u;
+        e.mode = KW_TRIG_SOFT;
+        e.fn = soft_fn;
     }
-    e.flags = (uint8_t)((m[i].first ? KW_TRIG_F_FIRST : 0u) | KW_TRIG_F_GROUP(m[i].group));
+    e.flags = (uint8_t)((m[i].first ? KW_TRIG_F_FIRST : 0u) | (m[i].run_late ? KW_TRIG_F_RUN_LATE : 0u) |
+                        KW_TRIG_F_GROUP(m[i].group));
     kw_trig_job_init(&job[i], &e, (uint16_t)m[i].period, (uint16_t)m[i].count);
 }
 
@@ -208,6 +344,7 @@ static uint32_t some_distance(void)
 {
     switch (rnd(12)) {
     case 0:  return 0u - rnd(4);                            /* this frame or one before it */
+    case 4:  return 0;
     case 1:  return KW_CFG_TRIG_HORIZON - 1u + rnd(4);      /* at the limit */
     case 2:  return 1u + rnd(KW_CFG_TRIG_HORIZON);
     case 3:  return rnd(8) != 0u ? 1u : 0x7FFFFFFEu + rnd(4);
@@ -245,12 +382,13 @@ static void one_call(void)
         CHECK(kw_trig_walked == before);
         answers[5 + b]++;
     } else if (r < 14u) {
-        i = rnd(4);
-        a = kw_trig_set_swap(&trig, i < 3u ? &lists[i] : NULL, &got);
+        i = rnd(LISTS + 1u);
+        a = kw_trig_set_swap(&trig, i < LISTS ? &lists[i] : NULL, &got);
         b = (int)frame_open;
         want = now + 1u;
-        next_groups = 1u | (i < 3u ? lists[i].groups : 0u);
-        next_listed = i < 2u;
+        next_groups = 1u | (i < LISTS ? lists[i].groups : 0u);
+        next_listed = i < LISTS && lists[i].n_hard != 0u;
+        next_n_soft = i < LISTS ? lists[i].n_soft : 0u;
     } else {
         a = kw_trig_post_in(&other, &job[i], 1, m[i].at != IDLE ? &got : NULL);
         b = m[i].at != IDLE ? KW_EBUSY : KW_OK;
@@ -286,22 +424,129 @@ static void list_fn(const kw_trig_ctx_t *c, void *arg)
         one_call();
 }
 
-static void one_frame(void)
+/* A frame up to the end of its ISR stage. */
+static void start_frame(int in_soft_stage)
 {
     uint32_t i, key;
 
     now++;
-    for (i = 0; i < JOBS; i++)
-        if (m[i].at == LINE && m[i].due == now)
-            m[i].at = WAITS;
     groups = next_groups;
     listed = next_listed;
+    for (i = 0; i < JOBS; i++) {
+        if (!in_line(&m[i]) || m[i].due != now)
+            continue;
+        *(m[i].at == RUNS ? &m[i].again : &m[i].at) = WAITS;
+        m[i].mute = (groups >> m[i].group & 1u) == 0u;
+    }
+    want_overrun = in_soft_stage != 0;
+    overruns += want_overrun;
+    want_lost = 0;
+    if (next_n_soft != 0u) {
+        want_lost = waiting_list.n;                 /* only one list can wait for its turn */
+        lost_frame = waiting_list.frame;
+        dropped += want_lost;
+        waiting_list = (struct soft_list){ .frame = now, .n = next_n_soft };
+    }
     list_runs = 0;
-    frame_open = 1;
+    frame_open = isr_open = 1;
     key = kw_irq_lock();
     kw_trig_fire(&trig);
     kw_irq_unlock(key);
+    isr_open = 0;
     CHECK(model_next(0) == JOBS);
+    CHECK(want_overrun == 0u && want_lost == 0u);
+}
+
+/* What any function or report of the soft stage may do. */
+static void in_soft(void)
+{
+    uint32_t n;
+
+    compare();
+    for (n = rnd(3); n != 0u && kw_test_failures == 0; n--) {
+        if (rnd(4) == 0u) {
+            start_frame(1);
+            compare();
+        } else {
+            one_call();
+        }
+    }
+}
+
+static void soft_fn(const kw_trig_ctx_t *c, void *arg)
+{
+    struct event e = { JOB_RUNS, will_run, c->frame, 1 };
+
+    if (will_run == JOBS)
+        e = model_soft();
+    will_run = JOBS;
+    CHECK(e.what == JOB_RUNS && e.i < JOBS && arg == &job[e.i % JOBS] && c->job == arg && c->ent == &c->job->e);
+    CHECK(c->trig == &trig && c->frame == e.frame && c->late == e.late && m[e.i % JOBS].frame == e.frame);
+    runs++;
+    in_soft();
+}
+
+static void list_soft_fn(const kw_trig_ctx_t *c, void *arg)
+{
+    struct event e = model_soft();
+
+    CHECK(e.what == ENTRY_RUNS && arg == (void *)(uintptr_t)e.i && c->job == NULL && c->ent->arg == arg);
+    CHECK(c->trig == &trig && c->frame == e.frame && c->late == 0u);
+    in_soft();
+}
+
+static void on_miss(const kw_trig_ctx_t *c, int reason)
+{
+    struct event e;
+
+    CHECK(c->trig == &trig);
+    if (isr_open != 0u && reason == KW_TRIG_MISS_OVERRUN) {
+        CHECK(want_overrun == 1u && c->frame == now - 1u && c->late == 1u && c->ent == NULL && c->job == NULL);
+        want_overrun = 0;
+        reports[0]++;
+        return;
+    }
+    if (isr_open != 0u) {
+        CHECK(reason == KW_TRIG_MISS_SET && want_lost != 0u && c->frame == lost_frame && c->late == now - lost_frame);
+        CHECK(c->ent == NULL && c->job == NULL);
+        want_lost = 0;
+        reports[1]++;
+        return;
+    }
+    e = model_soft();
+    CHECK(c->frame == e.frame && c->late == e.late);
+    switch (e.what) {
+    case JOB_LATE:
+        CHECK(reason == KW_TRIG_MISS_LATE && c->job == &job[e.i] && c->ent == &c->job->e);
+        will_run = e.i;
+        reports[2]++;
+        break;
+    case JOB_DROPPED:
+        CHECK(reason == KW_TRIG_MISS_DROP && c->job == &job[e.i] && c->ent == &c->job->e);
+        break;
+    case ENTRY_DROPPED:
+        CHECK(reason == KW_TRIG_MISS_DROP && c->job == NULL && c->ent->arg == (void *)(uintptr_t)e.i);
+        break;
+    default:
+        CHECK(e.what == LIST_DROPPED && reason == KW_TRIG_MISS_SET && c->job == NULL && c->ent == NULL);
+        reports[3]++;
+        break;
+    }
+    in_soft();
+}
+
+static void one_frame(void)
+{
+    start_frame(0);
+#if KW_CFG_TRIG_SOFT
+    {
+        uint32_t key = kw_irq_lock();
+
+        kw_trig_soft_run();
+        kw_irq_unlock(key);
+    }
+#endif
+    CHECK(model_soft().what == NONE);
     CHECK(list_runs == listed && kw_trig_done(&trig) == now);
     frame_open = 0;
     compare();
@@ -310,18 +555,26 @@ static void one_frame(void)
 static void one_run(uint32_t seed, uint32_t start, uint32_t calls)
 {
     static const uint8_t limits[][2] = { { 6, 16 }, { 2, 24 }, { 24, 24 }, { 8, 5 }, { 1, 1 }, { 255, 255 }, { 4, 12 }, { 0, 3 } };
+    static const uint8_t soft_limits[] = { 6, 3, 24, 1, 2, 255, 0 };
     static kw_trig_cfg_t cfg;
-    static const kw_trig_cfg_t cfg_other = { .max_hard = 1, .max_jobs = 1 };
+    static const kw_trig_cfg_t cfg_other = { .max_hard = 1, .max_soft = 1, .max_jobs = 1 };
     uint32_t i;
 
     state = seed * 2654435761u | 1u;
     max_hard = limits[seed % 8u][0];
     max_jobs = limits[seed % 8u][1];
-    cfg = (kw_trig_cfg_t){ .max_hard = (uint8_t)max_hard, .max_jobs = (uint8_t)max_jobs };
+    max_soft = soft_limits[seed % 7u];
+    cfg = (kw_trig_cfg_t){ .on_miss = on_miss, .max_hard = (uint8_t)max_hard, .max_soft = (uint8_t)max_soft,
+                           .max_jobs = (uint8_t)max_jobs };
     kw_sem_init(&sem, 0, 0x7FFFFFFF);
     CHECK(kw_trig_init(&trig, &cfg) == KW_OK && kw_trig_init(&other, &cfg_other) == KW_OK);
-    trig.seq = trig.done = now = start;
-    came = sems = next_listed = late_posts = 0;
+#if KW_CFG_TRIG_SOFT
+    kw_arch_irq_disable(KW_DT_TRIG_SOFT_IRQ);
+#endif
+    trig.seq = trig.done = now = last_done = start;
+    came = sems = next_listed = late_posts = next_n_soft = dropped = overruns = 0;
+    waiting_list.n = work_list.n = work_list.next = 0;
+    will_run = JOBS;
     next_groups = 1;
     for (i = 0; i < JOBS; i++)
         prepare(i);
@@ -332,6 +585,8 @@ static void one_run(uint32_t seed, uint32_t start, uint32_t calls)
             one_call();
     }
     CHECK((trig.stats.late_post & 0xFFFFu) == (KW_CFG_TRIG_STATS ? late_posts & 0xFFFFu : 0u));
+    CHECK(trig.stats.dropped == (KW_CFG_TRIG_STATS ? dropped & 0xFFFFu : 0u));
+    CHECK(trig.stats.overrun == (KW_CFG_TRIG_STATS ? overruns & 0xFFFFu : 0u) && trig.stats.refire == 0u);
     if (trig.n_jobs != 0u)
         CHECK(kw_trig_destroy(&trig) == KW_EBUSY);
     for (i = 0; i < JOBS; i++)
@@ -350,7 +605,10 @@ static void seen(uint32_t calls)
     CHECK(ops >= calls && runs > calls / 20u);
     for (i = 0; i < 8u; i++)
         CHECK(answers[i] > 50u);
+    for (i = 0; i < 4u && KW_CFG_TRIG_SOFT; i++)
+        CHECK(reports[i] > 50u);
     memset(answers, 0, sizeof(answers));
+    memset(reports, 0, sizeof(reports));
     ops = runs = 0;
 }
 

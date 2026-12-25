@@ -310,6 +310,8 @@ static int emmc_ext_csd(const struct kw_device *dev, const struct emmc_id *id, i
     if (verify)
         return e[EXT_REV] == c->rev && e[EXT_DEVICE_TYPE] == c->device_type && sec == c->sec_count &&
                (e[EXT_PARTITION] & 0xF8u) == c->part_cfg ? KW_OK : KW_EIO;
+    if (!(c->flags & KW_EMMC_F_SECTOR) && sec != 0u && sec - 1u > UINT32_MAX / KW_MMC_BLOCK)
+        return KW_ENOTSUP;                              /* CMD arguments cannot address the last block */
     if (sec == 0u || e[EXT_DATA_SECTOR] == 1u)          /* no size, or no blocks of 512 bytes */
         return KW_ENOTSUP;
 
@@ -634,6 +636,10 @@ int kw_emmc_transfer(const struct kw_device *dev, uint32_t area, uint32_t block,
     const struct kw_mmc_host *h = dev->data;
     uint8_t *p = buf;
     int r = KW_OK;
+
+    /* Validate the entire buffer before the first chunk, even on a wider simulation host. */
+    if (count > UINT32_MAX / KW_MMC_BLOCK || count * KW_MMC_BLOCK > UINTPTR_MAX - (uintptr_t)buf)
+        return KW_EINVAL;
 
     if (area != KW_EMMC_AREA_USER) {
         r = kw_emmc_area_begin(dev, area);

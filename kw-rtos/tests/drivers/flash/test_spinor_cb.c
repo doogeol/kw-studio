@@ -76,6 +76,12 @@ static void test_work(int thread)
     CHECK(chip.dev.read(chip.dev.ctx, 3, 200, b, 700) == 0 && memcmp(a, b, 700) == 0);
     CHECK(chip.dev.erase(chip.dev.ctx, 3) == 0 && array[3 * 4096 + 300] == 0xFF && hw.count[0x20] == 1u);
     CHECK(kw_sim_time_us() >= 4u * 400u + 45000u && kw_sim_violations == 0u);
+    /* Block 4096 loses its high bit in the three address bytes. */
+    array[0] = 0x55u;
+    CHECK(chip.dev.erase(chip.dev.ctx, 4096u) == KW_EINVAL && array[0] == 0x55u);
+    CHECK(chip.dev.prog(chip.dev.ctx, 1u << 20, 0, a, 4) == KW_EINVAL && array[0] == 0x55u);
+    CHECK(chip.dev.read(chip.dev.ctx, 63u, 4095u, b, 2) == KW_EINVAL);
+    CHECK(chip.dev.read(chip.dev.ctx, 1u, UINT32_MAX, b, 1) == KW_EINVAL);
 }
 
 static void test_init(void)

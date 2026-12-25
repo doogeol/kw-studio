@@ -1,0 +1,16 @@
+/* Two spare lines: the source of the frames, which software pends (its handler is in the test), and the soft stage. The second
+ * is as little urgent as the inter-processor interrupt allows. Nothing answers at the address. */
+/ {
+	soc {
+		source: timer@40010000 {
+			compatible = "arm,cmsdk-timer";
+			reg = <0x40010000 0x1000>;
+			interrupts = <3 1>;
+		};
+
+		trig_soft: trig-soft {
+			compatible = "kw,trig-soft";
+			interrupts = <11 3>;
+		};
+	};
+};

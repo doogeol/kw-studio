@@ -722,6 +722,7 @@ static void test_suspend(void)
     for (i = 0; i < 3u; i++) {
         CHECK(kw_pm_suspend() == KW_OK);
         CHECK(kw_dev_state(DEV) == KW_DEV_SUSPENDED && DATA->host.card.state == KW_EMMC_ST_NONE);
+        CHECK(DEV->drv->isr(DEV) == 0 && seen.clock_off == 0u);   /* delayed until after clock gating */
         CHECK(dw_mshc_model_hz(&dw_hw) == 0u && dw_hw.val[9] == 0u && mmcclk_on[0] == 0 && mmcclk_on[1] == 0);
         CHECK(kw_emmc_read(DEV, 0, 0, raw_in, 1) == KW_ENODEV && kw_sim_dma_live() == live);
         CHECK(kw_pm_resume() == KW_OK && kw_dev_is_ready(DEV) && mmcclk_on[0] == 1 && mmcclk_on[1] == 1);

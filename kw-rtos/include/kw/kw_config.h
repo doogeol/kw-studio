@@ -87,8 +87,8 @@
 #endif
 
 /* @kwopt KW_CFG_TRIG_SOFT int 0..1
- * Soft stage of the triggers. 0: none. 1: on a spare interrupt line, the devicetree node with the label trig_soft.
- * STAND-IN: the binding of that node is not there yet, so 1 does not build. */
+ * Soft stage of the triggers. 0: none. 1: on a spare interrupt line, the devicetree node with the label trig_soft
+ * (compatible kw,trig-soft). */
 #ifndef KW_CFG_TRIG_SOFT
 #define KW_CFG_TRIG_SOFT 0
 #endif
@@ -1201,6 +1201,9 @@
 #endif
 #if KW_CFG_TRIG && KW_CFG_TRIG_SOFT && !defined(KW_DT_TRIG_SOFT_IRQ)
 #error "KW_CFG_TRIG_SOFT=1 needs a spare interrupt line: a devicetree node with compatible kw,trig-soft and the label trig_soft"
+#endif
+#if KW_CFG_TRIG && KW_CFG_TRIG_SOFT && defined(__riscv)
+#error "KW_CFG_TRIG_SOFT=1: software cannot pend a line of a RISC-V PLIC (kw_arch_irq_pend() in kw/drv_arch.h)"
 #endif
 
 #endif /* KW_CONFIG_H */

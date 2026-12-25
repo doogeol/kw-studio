@@ -96,3 +96,18 @@ kw_add_host_test(trig_jobs_in_place SOURCES test_trig_jobs.c VARIANTS c01-up COM
   WITHOUT KW_CFG_LOCK_STATS DEFINES KW_TRIG_COUNT_WALK CONFIG KW_CFG_TRIG=1)
 kw_add_host_test(trig_model SOURCES test_trig_model.c VARIANTS c01 c04-swlock COMPONENTS ${port} trig
   DEFINES KW_TRIG_COUNT_WALK CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_STATS=1)
+# The soft stage, its reports, and the threads that wait, on lines of the simulated interrupt controller and through the driver
+# core: with the counters, then without them and on one core with the locks in place, and without a soft stage, where only the
+# waits are left. The model once more with SOFT work.
+set(here ${CMAKE_CURRENT_SOURCE_DIR})
+set(soft COMPONENTS ${port} trig DTS full DT_OVERLAYS ${here}/trig_soft.overlay.dts)
+set(lines ${soft} ${here}/trig_source.overlay.dts)
+kw_add_host_test(trig_soft SOURCES test_trig_soft.c VARIANTS c01 c02 c04 c04t c04-swlock c04-synclock ${lines}
+  DEFINES KW_TRIG_SEAM CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_TRIG_STATS=1)
+kw_add_host_test(trig_soft_in_place SOURCES test_trig_soft.c VARIANTS c01-up ${lines} WITHOUT KW_CFG_LOCK_STATS
+  DEFINES KW_TRIG_SEAM CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1)
+kw_add_host_test(trig_soft_debug SOURCES test_trig_soft.c VARIANTS c04-swlock ${lines}
+  DEFINES KW_TRIG_SEAM CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_LOCK_DEBUG=1)     # with the checks of the lock discipline
+kw_add_host_test(trig_no_soft SOURCES test_trig_soft.c VARIANTS c01 c04 ${lines} CONFIG KW_CFG_TRIG=1)
+kw_add_host_test(trig_soft_model SOURCES test_trig_model.c VARIANTS c01 c04-swlock ${soft}
+  DEFINES KW_TRIG_COUNT_WALK CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_TRIG_STATS=1)

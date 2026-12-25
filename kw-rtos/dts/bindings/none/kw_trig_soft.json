@@ -1,0 +1,5 @@
+{
+  "doc": "a spare line of the interrupt controller for the soft stage of the triggers (kw/kw_trig.h, KW_CFG_TRIG_SOFT=1): no hardware, software pends it. One node with the label trig_soft and no reg. Its priority: less urgent than every line whose handler calls kw_trig_fire(), best the least urgent of the chip; with several cores the inter-processor interrupt sets the limit",
+  "compatible": "kw,trig-soft",
+  "driver": null
+}

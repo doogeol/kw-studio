@@ -1,0 +1,7 @@
+/* A spare line for the soft stage of the triggers. The driver core serves it: kw_soc_irq() is not needed. */
+&bus {
+	trig_soft: trig-soft {
+		compatible = "kw,trig-soft";
+		interrupts = <9 3>;
+	};
+};

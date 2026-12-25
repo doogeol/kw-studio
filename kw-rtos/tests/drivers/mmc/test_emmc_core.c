@@ -58,6 +58,9 @@ static void test_capacity(void)
     CHECK(kw_emmc_read(HOST, USER, B_BLOCKS - 1u, mmc_back, 1) == KW_OK && mmc_same(mmc_back, 1, 3));
     CHECK(kw_emmc_read(HOST, USER, B_BLOCKS, mmc_back, 1) == KW_EINVAL && mmc_sound());
 
+    mmc_power_on('B');
+    ext[215] = 1u;                        /* byte addresses would wrap before the last block */
+    CHECK(mmc_probe() == 1 && kw_dev_error(HOST) == KW_ENOTSUP);
     mmc_power_on('A');
     memset(&ext[212], 0, 4);
     CHECK(mmc_probe() == 1 && kw_dev_error(HOST) == KW_ENOTSUP);
@@ -218,6 +221,11 @@ static void test_ranges(void)
             CHECK(mmc_card.commands[23] == mmc_card.commands[18] + mmc_card.commands[25] && mmc_card.commands[12] == 0u);
             CHECK(mmc_sound());
         }
+    /* A 4 GiB buffer cannot exist on the target. Fail the first command if the driver tries it anyway. */
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_card.fault.absent = 1;
+    CHECK(kw_emmc_read(HOST, USER, 0, mmc_back, 1u << 23) == KW_EINVAL && mmc_card.nlog == 0u);
+    mmc_card.fault.absent = 0;
     /* A host that takes less at once, and buffers that are not aligned. */
     CHECK(mmc_start('A') == KW_DEV_READY);
     H->max_blocks = 64;

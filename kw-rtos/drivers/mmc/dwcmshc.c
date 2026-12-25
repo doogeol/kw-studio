@@ -15,6 +15,7 @@
 #define SDH_PH_CMD  1u                  /* the response */
 #define SDH_PH_DATA 2u                  /* transfer complete */
 #define SDH_PH_DONE 3u
+#define SDH_PH_OFF  4u                  /* clocks may be gated before the core drains the interrupt line */
 
 /* Limits for the controller itself, in microseconds: software reset and inhibit bits; internal clock stable; the response of a
  * command, which the controller gives up after 64 clocks of the card. */
@@ -300,6 +301,10 @@ static int dwcmshc_isr(const struct kw_device *dev)
     struct kw_mmc_req *req;
     uint32_t key = kw_drv_spin_lock(&d->host.irq_lock), ns, es;
 
+    if (d->phase == SDH_PH_OFF) {
+        kw_drv_spin_unlock(&d->host.irq_lock, key);
+        return 0;
+    }
     ns = kw_reg_read16(b + SDH_NIS);
     es = (ns & SDH_NIS_ERR) != 0u ? kw_reg_read16(b + SDH_EIS) : 0u;
     /* Exactly what was read, and before any data moves: the next "ready" may come while this block is still being moved. */
@@ -463,6 +468,7 @@ static void sdh_stop(const struct kw_device *dev)
         return;
     key = kw_drv_spin_lock(&d->host.irq_lock);
     sdh_quiet(cfg->res.base);
+    d->phase = SDH_PH_OFF;
     kw_drv_spin_unlock(&d->host.irq_lock, key);
     kw_reg_write16(cfg->res.base + SDH_CLK, 0u);
     d->host.actual_hz = 0u;

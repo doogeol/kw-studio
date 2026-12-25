@@ -24,6 +24,7 @@ void fresh(uint32_t variant, uint32_t claims);
 /* Gives back what claim() and the consumer took, removes the driver, and checks that nobody broke a rule: no violation, no
  * mapping left. */
 void finish(void);
+void test_failed_resume_remove(void);
 
 /* The channel is this test's from now on, with done() below as its callback; its reports go to `cb`. */
 void claim(uint32_t chan, uint32_t req);

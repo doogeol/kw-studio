@@ -5,11 +5,19 @@
  *
  * The posted jobs of a trigger stand in one line, sorted by frame, then KW_TRIG_F_FIRST before the others, then by the order
  * in which they came. Every job in it is due after the frame that runs. A walk along the line has the lock, so it visits a
- * job at most once, and max_jobs bounds it. */
+ * job at most once, and max_jobs bounds it. kw_trig_fire() takes the jobs of its frame out: those of the ISR stage into the
+ * list `run`, which is empty again when it returns, those of the soft stage to the end of the list `soft`, in the same order.
+ *
+ * The soft stage runs on an interrupt line that software pends (KW_CFG_TRIG_SOFT), on the core of kw_trig_fire() and less
+ * urgent: a frame can start in the middle of it, and its next piece of work finds that out from the frame number. Triggers
+ * wait for it in the order of their fires. One turn of a trigger covers the frames that had started when the turn began. */
 #include <string.h>
 #include "kw_internal.h"
 #include <kw/kw_trig.h>
 #include <kw/kw_export.h>
+#if KW_CFG_TRIG_SOFT
+#include "devicetree_facts.h"           /* the line of the soft stage */
+#endif
 
 /* Modules are compiled against these, and no option may change them. The host has pointers of another size. */
 #define SIZE_IS(type, bytes) _Static_assert(sizeof(void *) != 4u || sizeof(type) == (bytes), "size of " #type)
@@ -22,15 +30,19 @@ SIZE_IS(kw_trig_cfg_t, 24u);
 SIZE_IS(kw_trig_stats_t, 24u);
 SIZE_IS(kw_trig_t, 148u);
 
-/* kw_trig_t.stage */
-#define STAGE_ISR 0x01u
+/* kw_trig_t.stage. While one of them is set kw_trig_t.done is behind seq, so kw_trig_destroy() refuses. */
+#define STAGE_ISR  0x01u        /* kw_trig_fire() is at work */
+#define STAGE_WAIT 0x02u        /* a turn of the soft stage is asked for */
+#define STAGE_SOFT 0x04u        /* a turn of the soft stage is at work */
 
 /* kw_trig_job_t.state. A job that is idle has none of these, and its field trig is NULL. */
 #define JOB_LINE 0x01u          /* in the line */
-#define JOB_RUN  0x02u          /* taken out of it for the frame that runs; its turn has not come */
-#define JOB_BUSY 0x04u          /* its turn: what it does is being done, without the lock */
+#define JOB_RUN  0x02u          /* taken out of it for a frame that has started; its turn has not come */
+#define JOB_BUSY 0x04u          /* its turn: what it does is being done, without the lock. With LINE or RUN: posted again */
 #define JOB_SEAT 0x08u          /* with BUSY: goes back into the line by itself, and is still counted for that */
 #define JOB_OFF  0x10u          /* with BUSY: cancelled */
+#define JOB_MUTE 0x20u          /* with RUN: its group is not in the list of the frame */
+#define JOB_WAIT 0x40u          /* with BUSY: a thread waits for its end, or did */
 
 #if KW_CFG_TRIG_STATS
 #define STAT(x) ((void)(x))
@@ -53,8 +65,12 @@ extern uint32_t kw_trig_walked;
 #endif
 #define IS_FIRST(j) (((j)->e.flags & KW_TRIG_F_FIRST) != 0u)
 
-static kw_spinlock_t reg_lock;
+static kw_spinlock_t reg_lock;          /* for the list of all triggers and for the one of the soft stage */
 static kw_trig_t *reg_first;
+#if KW_CFG_TRIG_SOFT
+static kw_trig_t *soft_first, *soft_last;       /* triggers with STAGE_WAIT; soft_last counts only while there is a first */
+static uint8_t soft_on;                 /* the line is on */
+#endif
 
 /* The link that points to t, or the empty one at the end. reg_lock held. */
 static kw_trig_t **reg_find(const kw_trig_t *t)
@@ -73,6 +89,13 @@ int kw_trig_init(kw_trig_t *t, const kw_trig_cfg_t *cfg)
 
     if (t == NULL || cfg == NULL || cfg->max_jobs == 0u)
         return KW_EINVAL;
+#if KW_CFG_TRIG_SOFT
+    if (soft_on == 0u) {                    /* two callers at a time switch it on twice, which does no harm */
+        if (kw_arch_irq_enable(KW_DT_TRIG_SOFT_IRQ, KW_DT_TRIG_SOFT_IRQ_PRIO) != KW_OK)
+            return KW_EINVAL;
+        soft_on = 1;
+    }
+#endif
     key = kw_spin_lock(&reg_lock);
     if (*reg_find(t) == NULL) {
         memset(t, 0, sizeof(*t));
@@ -143,8 +166,136 @@ static void miss(const kw_trig_t *t, const kw_trig_ctx_t *c, int reason)
         t->cfg->on_miss(c, reason);
 }
 
+/* ---- threads that wait -------------------------------------------------- */
+/* They are on the queue of t->evt and counted in its nwait, by the rules of kw_internal.h for an object with the lock t->lock.
+ * wait_opt says for what a thread waits, wait_bits which one: the end of a frame, or that of a run of a job. */
+#define FOR_FRAME 0u
+#define FOR_JOB   1u
+#define JOB_TAG(j) ((uint32_t)(uintptr_t)(j))
+
+/* Wake who waits for the run of j that has ended, or with NULL for a frame up to t->done. Kernel lock and t->lock held. */
+static void wake(kw_trig_t *t, const kw_trig_job_t *j)
+{
+    kw_node_t *n = t->evt.waitq.next;
+
+    while (n != &t->evt.waitq) {
+        kw_thread_t *th = KW_CONTAINER(n, kw_thread_t, node);
+
+        n = n->next;
+        if (j != NULL ? th->wait_opt == FOR_JOB && th->wait_bits == JOB_TAG(j)
+                      : th->wait_opt == FOR_FRAME && (int32_t)(t->done - th->wait_bits) >= 0)
+            kw_unblock(th, KW_OK);
+    }
+}
+
+/* Leaves the slow path: at once if `met`, else when woken. */
+static int wait_for(kw_trig_t *t, kw_key_t key, int met, uint8_t what, uint32_t which, uint32_t timeout)
+{
+    kw_thread_t *cur;
+    int r = met ? KW_OK : timeout == KW_NO_WAIT ? KW_EAGAIN : KW_EISR;
+
+    if (met || timeout == KW_NO_WAIT || kw_noblock(key)) {
+        kw_slow_leave(&t->lock, &t->evt.nwait);
+        kw_unlock(key);
+        return r;
+    }
+    cur = kw_current();
+    cur->wait_opt = what;
+    cur->wait_bits = which;
+    kw_wait_prepare(&t->evt.waitq, timeout);
+    return kw_wait_finish(key, &t->lock, &t->evt.nwait);
+}
+
+int kw_trig_wait(kw_trig_t *t, uint32_t frame, uint32_t timeout)
+{
+    kw_key_t key;
+
+    if ((int32_t)(kw_trig_done(t) - frame) >= 0)
+        return KW_OK;
+    key = kw_lock();
+    kw_slow_enter(&t->lock, &t->evt.nwait);
+    return wait_for(t, key, (int32_t)(t->done - frame) >= 0, FOR_FRAME, frame, timeout);
+}
+
+/* `stage` of t has ended, and so has every frame that has started, unless soft work is left. Then only the end of a turn of the
+ * soft stage says something: the frames up to `turn` have ended.
+ * The frame number is written in the same hold of the lock in which the flag goes: until then nobody destroys the trigger. If a
+ * thread waits, that hold is inside the kernel lock, so that a thread which finds the number there and destroys the trigger
+ * comes after the last access. */
+static void stage_end(kw_trig_t *t, uint32_t stage, uint32_t turn)
+{
+    uint32_t key = kw_spin_lock(&t->lock), n = t->done;
+    kw_key_t k = 0;
+    int waited = kw_nwait(&t->evt.nwait) != 0u, ask = 0;
+
+    if (waited) {
+        kw_spin_unlock(&t->lock, key);
+        k = kw_lock();
+        kw_raw_lock(&t->lock);
+        n = t->done;
+    }
+    t->stage &= (uint8_t)~stage;
+#if KW_CFG_TRIG_SOFT
+    if (stage == STAGE_ISR && (t->stage & STAGE_WAIT) == 0u && (t->soft[0] != NULL || t->soft_set[1].set != NULL)) {
+        t->stage |= STAGE_WAIT;
+        ask = 1;
+    }
+#endif
+    if ((t->stage & (STAGE_WAIT | STAGE_SOFT)) == 0u)
+        n = t->seq - ((t->stage & STAGE_ISR) != 0u);
+    else if (stage == STAGE_SOFT)
+        n = turn;
+    if (n != t->done) {
+        kw_smp_mb();                        /* kw_trig_done() takes no lock */
+        kw_arch_store(&t->done, n);
+        if (waited)
+            wake(t, NULL);
+    }
+    if (waited) {
+        kw_raw_unlock(&t->lock);
+        kw_unlock(k);
+    } else {
+        kw_spin_unlock(&t->lock, key);
+    }
+#if KW_CFG_TRIG_SOFT
+    if (ask) {
+        key = kw_spin_lock(&reg_lock);
+        t->soft_next = NULL;
+        *(soft_first != NULL ? &soft_last->soft_next : &soft_first) = t;
+        soft_last = t;
+        kw_spin_unlock(&reg_lock, key);
+        kw_arch_irq_pend(KW_DT_TRIG_SOFT_IRQ);
+    }
+#endif
+    (void)ask;
+}
+
+/* ---- entries ----------------------------------------------------------- */
+/* The function of c->ent. No lock held. */
+static void call(kw_trig_t *t, const kw_trig_ctx_t *c)
+{
+#if KW_CFG_TRIG_STATS
+    void (*fn)(const kw_trig_ctx_t *, void *) = c->ent->fn;
+    uint32_t key, n = kw_arch_cycles_local();
+
+    fn(c, c->ent->arg);
+    n = kw_arch_cycles_local() - n;
+    if (n > t->stats.fn_max) {
+        key = kw_spin_lock(&t->lock);       /* a frame may start here and have a longer one */
+        if (n > t->stats.fn_max) {
+            t->stats.fn_max = n;
+            t->stats.fn = (const void *)(uintptr_t)fn;
+        }
+        kw_spin_unlock(&t->lock, key);
+    }
+#else
+    (void)t;
+    c->ent->fn(c, c->ent->arg);
+#endif
+}
+
 /* One entry of the ISR stage, c->ent. No lock held. */
-static void run_hard(const kw_trig_t *t, const kw_trig_ctx_t *c)
+static void run_hard(kw_trig_t *t, const kw_trig_ctx_t *c)
 {
     const kw_trig_ent_t *e = c->ent;
 
@@ -165,7 +316,7 @@ static void run_hard(const kw_trig_t *t, const kw_trig_ctx_t *c)
             miss(t, c, KW_TRIG_MISS_WAKE);
         break;
     default:
-        e->fn(c, e->arg);
+        call(t, c);
         break;
     }
 }
@@ -248,16 +399,49 @@ static kw_trig_job_t *place(const kw_trig_t *t, const kw_trig_job_t *j, uint32_t
     return p;
 }
 
-static void put_behind(kw_trig_t *t, kw_trig_job_t *j, kw_trig_job_t *p)
+/* Put j behind p into the list with these ends; NULL: to the front. */
+static void put(kw_trig_job_t **first, kw_trig_job_t **last, kw_trig_job_t *j, kw_trig_job_t *p)
 {
-    kw_trig_job_t *q = p != NULL ? p->next : t->head;
+    kw_trig_job_t *q = p != NULL ? p->next : *first;
 
     j->prev = p;
     j->next = q;
-    *(p != NULL ? &p->next : &t->head) = j;
-    *(q != NULL ? &q->prev : &t->tail) = j;
+    *(p != NULL ? &p->next : first) = j;
+    *(q != NULL ? &q->prev : last) = j;
+}
+
+static void put_in_line(kw_trig_t *t, kw_trig_job_t *j, kw_trig_job_t *p)
+{
+    put(&t->head, &t->tail, j, p);
     if (j->due == t->seq + 1u)
         t->hint[IS_FIRST(j)] = j;
+}
+
+/* The place of j in the list `soft`, as place() says it. j is for the frame whose ISR stage runs, the last one in there. */
+static kw_trig_job_t *place_now(const kw_trig_t *t, const kw_trig_job_t *j, uint32_t *most)
+{
+    kw_trig_job_t *p = t->soft[1], *q;
+
+    *most = 0;
+    for (q = p; q != NULL && q->due == j->due; q = q->prev) {
+        WALK();
+        *most += q->period == 0u;
+        if (!in_front(q, j))
+            p = q->prev;
+    }
+    return p;
+}
+
+/* Bit n: jobs of group n run in the frame that has started last. */
+static uint32_t groups_on(const kw_trig_t *t)
+{
+    return 1u | (t->set != NULL ? t->set->groups : 0u);
+}
+
+/* The new state of a job that waits for its turn. What it does at this moment, and who waits for that, stays. */
+static uint8_t state_run(const kw_trig_job_t *j, uint32_t groups)
+{
+    return (uint8_t)((j->state & (JOB_BUSY | JOB_WAIT)) | JOB_RUN | ((groups >> (j->e.flags >> 4) & 1u) != 0u ? 0u : JOB_MUTE));
 }
 
 /* Take j out of the list with these ends. */
@@ -265,6 +449,14 @@ static void take(kw_trig_job_t **first, kw_trig_job_t **last, kw_trig_job_t *j)
 {
     *(j->prev != NULL ? &j->prev->next : first) = j->next;
     *(j->next != NULL ? &j->next->prev : last) = j->prev;
+}
+
+/* The same for one that waits for its turn. */
+static void take_out(kw_trig_t *t, kw_trig_job_t *j)
+{
+    kw_trig_job_t **q = IS_SOFT(j) ? t->soft : t->run;
+
+    take(&q[0], &q[1], j);
 }
 
 /* Everything that can be said about a job without the lock. */
@@ -283,32 +475,46 @@ static int check(const kw_trig_t *t, const kw_trig_job_t *j)
     return KW_OK;
 }
 
-/* Put a job into the line for its frame, j->due. Lock held. */
+/* Put a job into the line for its frame, j->due, or into the list of the soft stage if that is the frame whose ISR stage runs.
+ * Lock held. */
 static int admit(kw_trig_t *t, kw_trig_job_t *j)
 {
-    kw_trig_job_t *p;
-    uint32_t most;
+    int now = IS_SOFT(j) && j->due == t->seq, seat = (j->state & JOB_SEAT) != 0u;
+    kw_trig_job_t *p = NULL;
+    uint32_t most = 0, n;
 
-    /* A repeated job that posts itself gives its own place back and finds it free: only one without a place can fail. */
-    if ((j->state & JOB_SEAT) != 0u)
+    if (seat)                               /* a repeated job that is posted again gives its own place back first */
         book(t, j, -1);
-    if (t->n_jobs >= t->cfg->max_jobs)
-        return KW_ENOSPC;
-    p = place(t, j, &most);
-    if (most + (IS_SOFT(j) ? t->n_rep_soft : t->n_rep_hard) >= (IS_SOFT(j) ? t->cfg->max_soft : t->cfg->max_hard))
-        return KW_ENOSPC;
-    book(t, j, 1);
-    put_behind(t, j, p);
-    j->state = (uint8_t)((j->state & JOB_BUSY) | JOB_LINE);
-    j->trig = t;
-    return KW_OK;
+    if (t->n_jobs < t->cfg->max_jobs) {
+        if (!now || j->period != 0u)
+            p = place(t, j, &most);
+        if (now) {
+            p = place_now(t, j, &n);
+            most = n > most ? n : most;
+        }
+        if (most + (IS_SOFT(j) ? t->n_rep_soft : t->n_rep_hard) < (IS_SOFT(j) ? t->cfg->max_soft : t->cfg->max_hard)) {
+            book(t, j, 1);
+            if (now) {
+                put(&t->soft[0], &t->soft[1], j, p);
+                j->state = state_run(j, groups_on(t));
+            } else {
+                put_in_line(t, j, p);
+                j->state = (uint8_t)((j->state & (JOB_BUSY | JOB_WAIT)) | JOB_LINE);
+            }
+            j->trig = t;
+            return KW_OK;
+        }
+    }
+    if (seat)
+        book(t, j, 1);
+    return KW_ENOSPC;
 }
 
 /* `frame` is a number, or with `from_now` a distance from the last frame that has started. */
 static int post(kw_trig_t *t, kw_trig_job_t *j, uint32_t frame, int from_now, uint32_t *got)
 {
     const kw_trig_t *o;
-    uint32_t key, ahead;
+    uint32_t key, ahead, due;
     int r = check(t, j);
 
     if (r != KW_OK)
@@ -320,14 +526,17 @@ static int post(kw_trig_t *t, kw_trig_job_t *j, uint32_t frame, int from_now, ui
     o = owner(j);
     if ((o != NULL && o != t) || (j->state & (JOB_LINE | JOB_RUN | JOB_OFF)) != 0u) {
         r = KW_EBUSY;
-    } else if (ahead == 0u || ahead > 0x7FFFFFFFu) {
+    } else if (ahead > 0x7FFFFFFFu || (ahead == 0u && !(IS_SOFT(j) && (t->stage & STAGE_ISR) != 0u))) {
         STAT(t->stats.late_post++);
         r = KW_ELATE;
     } else if (ahead > KW_CFG_TRIG_HORIZON) {
         r = KW_EINVAL;
     } else {
+        due = j->due;
         j->due = frame;
         r = admit(t, j);
+        if (r != KW_OK)
+            j->due = due;                   /* it may run now, and go on from there */
     }
     kw_spin_unlock(&t->lock, key);
     if (r == KW_OK && got != NULL)
@@ -378,14 +587,14 @@ int kw_trig_cancel(kw_trig_job_t *j, uint32_t *from)
                 t->hint[i] = j->prev != NULL && j->prev->due == j->due && IS_FIRST(j->prev) == IS_FIRST(j) ? j->prev : NULL;
         take(&t->head, &t->tail, j);
     } else if ((j->state & JOB_RUN) != 0u) {
-        take(&t->run[0], &t->run[1], j);
+        take_out(t, j);
     }
     if ((j->state & (JOB_LINE | JOB_RUN | JOB_SEAT)) != 0u)
         book(t, j, -1);
     frame = j->due;
     if ((j->state & JOB_BUSY) != 0u) {      /* also if it has been posted again in the meantime */
-        frame = t->seq + 1u;                /* no frame starts while the ISR stage runs */
-        j->state = JOB_BUSY | JOB_OFF;
+        frame = (IS_SOFT(j) ? t->soft_set[0].frame : t->seq) + 1u;      /* no frame starts while the ISR stage runs */
+        j->state = (uint8_t)((j->state & JOB_WAIT) | JOB_BUSY | JOB_OFF);
         r = KW_TRIG_RUNNING;
     } else {
         idle(j);
@@ -396,12 +605,39 @@ int kw_trig_cancel(kw_trig_job_t *j, uint32_t *from)
     return r;
 }
 
-/* The turn of j has come. `on`: its group is in the list; else it only moves on. Lock held. */
-static void begin(kw_trig_t *t, kw_trig_job_t *j, uint32_t on)
+int kw_trig_job_wait(kw_trig_job_t *j, uint32_t timeout)
 {
-    take(&t->run[0], &t->run[1], j);
-    if (j->period != 0u && (on == 0u || j->count != 1u)) {
-        if (on != 0u && j->count != 0u)
+    kw_trig_t *t;
+    kw_key_t key;
+    int busy;
+
+    for (;;) {
+        t = owner(j);
+        if (t == NULL) {
+            kw_smp_mb();                    /* the caller may now reuse the job */
+            return KW_OK;
+        }
+        key = kw_lock();
+        kw_slow_enter(&t->lock, &t->evt.nwait);
+        if (owner(j) == t)
+            break;
+        kw_slow_leave(&t->lock, &t->evt.nwait);
+        kw_unlock(key);
+    }
+    busy = (j->state & JOB_BUSY) != 0u;
+    if (busy)
+        j->state |= JOB_WAIT;
+    return wait_for(t, key, !busy, FOR_JOB, JOB_TAG(j), timeout);
+}
+
+/* The turn of j has come. If its group is off it only moves on. Lock held. */
+static void begin(kw_trig_t *t, kw_trig_job_t *j)
+{
+    int on = (j->state & JOB_MUTE) == 0u;
+
+    take_out(t, j);
+    if (j->period != 0u && (!on || j->count != 1u)) {
+        if (on && j->count != 0u)
             j->count--;
         j->state = JOB_BUSY | JOB_SEAT;
     } else {                                /* the last run. The count stays 1: 0 would mean without an end */
@@ -410,75 +646,255 @@ static void begin(kw_trig_t *t, kw_trig_job_t *j, uint32_t on)
     }
 }
 
+/* The next frame of a repeated job. The frames that have started meanwhile are lost, and count as runs: a job never lags
+ * behind its period. 0: there is no run left. */
+static int move_on(const kw_trig_t *t, kw_trig_job_t *j)
+{
+    uint32_t n, late;
+
+    j->due += j->period;
+    late = t->seq - j->due;
+    if (!IS_SOFT(j) || late > 0x7FFFFFFFu)
+        return 1;                           /* always for the ISR stage: no frame starts while that runs */
+    n = late / j->period + 1u;
+    if (j->count != 0u && n >= j->count) {
+        j->missed = (uint16_t)(j->missed + j->count);
+        j->count = 1;
+        return 0;
+    }
+    if (j->count != 0u)
+        j->count = (uint16_t)(j->count - n);
+    j->missed = (uint16_t)(j->missed + n);
+    j->due += n * j->period;
+    return 1;
+}
+
 /* What j does is done. Lock held. */
 static void end(kw_trig_t *t, kw_trig_job_t *j)
 {
-    if ((j->state & JOB_SEAT) != 0u) {
-        j->due += j->period;
+    if ((j->state & JOB_SEAT) != 0u && move_on(t, j)) {
         j->state = JOB_LINE;
-        put_behind(t, j, place(t, j, NULL));
-    } else if ((j->state & JOB_LINE) != 0u) {       /* it was posted again */
-        j->state = JOB_LINE;
+        put_in_line(t, j, place(t, j, NULL));
+    } else if ((j->state & (JOB_LINE | JOB_RUN)) != 0u) {   /* it was posted again */
+        j->state &= (uint8_t)~(JOB_BUSY | JOB_WAIT);
     } else {
+        if ((j->state & JOB_SEAT) != 0u)
+            book(t, j, -1);
         idle(j);
     }
+}
+
+/* The same without the lock, which is held on return. */
+static uint32_t finish(kw_trig_t *t, kw_trig_job_t *j)
+{
+    uint32_t key = kw_spin_lock(&t->lock);
+    kw_key_t k;
+
+    if ((j->state & JOB_WAIT) == 0u) {
+        end(t, j);
+        return key;
+    }
+    kw_spin_unlock(&t->lock, key);          /* a thread waits: the order of the locks is the kernel's first */
+    k = kw_lock();
+    kw_raw_lock(&t->lock);
+    end(t, j);
+    wake(t, j);                             /* takes no look at *j, which may be idle */
+    kw_raw_unlock(&t->lock);
+    kw_unlock(k);
+    return kw_spin_lock(&t->lock);
 }
 
 /* Take the jobs of the frame that starts out of the line. Lock held. */
 static void collect(kw_trig_t *t, uint32_t frame)
 {
-    kw_trig_job_t *j, *last = NULL;
+    uint32_t groups = groups_on(t);
+    kw_trig_job_t *j;
 
-    for (j = t->head; j != NULL && j->due == frame; j = j->next) {
-        WALK();
-        j->state = JOB_RUN;
-        last = j;
-    }
-    t->run[0] = last != NULL ? t->head : NULL;
-    t->run[1] = last;
     t->hint[0] = t->hint[1] = NULL;         /* they were about this frame */
-    if (last == NULL)
+    j = t->head;
+    if (j == NULL || j->due != frame)
         return;
-    last->next = NULL;
+    do {
+        kw_trig_job_t *next = j->next, **q = IS_SOFT(j) ? t->soft : t->run;
+
+        WALK();
+        j->state = state_run(j, groups);
+        put(&q[0], &q[1], j, q[1]);
+        j = next;
+    } while (j != NULL && j->due == frame);
     t->head = j;
     *(j != NULL ? &j->prev : &t->tail) = NULL;
 }
 
-/* Run the jobs of the frame: with `first` those with KW_TRIG_F_FIRST, else all that are left. A job goes back into the line in
- * the same hold of the lock in which the next one is taken. `groups`: those of the list, and bit 0. */
-static void run_jobs(kw_trig_t *t, kw_trig_ctx_t *c, uint32_t groups, int first)
+/* Run the jobs of the ISR stage: with `first` those with KW_TRIG_F_FIRST, else all that are left. A job goes back into the line
+ * in the same hold of the lock in which the next one is taken. */
+static void run_jobs(kw_trig_t *t, kw_trig_ctx_t *c, int first)
 {
-    kw_trig_job_t *j = NULL;
-    uint32_t key, on;
+    uint32_t key = kw_spin_lock(&t->lock);
+    kw_trig_job_t *j;
 
-    for (;;) {
-        key = kw_spin_lock(&t->lock);
-        if (j != NULL)
-            end(t, j);
-        j = t->run[0];
-        if (j == NULL || (first && !IS_FIRST(j)))
-            break;
-        on = (groups >> (j->e.flags >> 4)) & 1u;
-        begin(t, j, on);
+    while ((j = t->run[0]) != NULL && (!first || IS_FIRST(j))) {
+        int on = (j->state & JOB_MUTE) == 0u;
+
+        begin(t, j);
         kw_spin_unlock(&t->lock, key);
-        if (on != 0u) {
+        if (on) {
             c->job = j;
             c->ent = &j->e;
             run_hard(t, c);
         }
+        key = finish(t, j);
     }
     kw_spin_unlock(&t->lock, key);
     c->job = NULL;
     c->ent = NULL;                          /* the last job may be somebody else's memory by now */
 }
 
+#if KW_CFG_TRIG_SOFT
+/* ---- the soft stage ---------------------------------------------------- */
+/* A test lets a frame start wherever the soft stage does not hold the lock. */
+#ifdef KW_TRIG_SEAM
+extern void kw_trig_seam(void);
+#else
+#define kw_trig_seam() ((void)0)
+#endif
+
+/* Whether the work of c->frame may start now: 0, or the reason why it is late. Fills in c->late and c->t0. */
+static int lateness(const kw_trig_t *t, kw_trig_ctx_t *c)
+{
+    c->late = kw_arch_load(&t->seq) - c->frame;
+    c->t0 = kw_arch_load(&t->t0);
+    if (c->late != 0u)
+        return KW_TRIG_MISS_DROP;
+    if (t->cfg->soft_deadline != 0u && kw_arch_cycles_local() - c->t0 > t->cfg->soft_deadline)
+        return KW_TRIG_MISS_DEADLINE;
+    return 0;
+}
+
+static void drop(kw_trig_t *t, const kw_trig_ctx_t *c, int reason, uint32_t n)
+{
+#if KW_CFG_TRIG_STATS
+    uint32_t key = kw_spin_lock(&t->lock);
+
+    t->stats.dropped = (uint16_t)(t->stats.dropped + n);
+    kw_spin_unlock(&t->lock, key);
+#endif
+    (void)n;
+    miss(t, c, reason);
+}
+
+/* The SOFT entries of the list of a frame, c->frame. */
+static void run_soft_set(kw_trig_t *t, kw_trig_ctx_t *c, const kw_trig_set_t *set)
+{
+    uint32_t i;
+
+    for (i = 0; i < set->n_soft; i++) {
+        int why = lateness(t, c);
+
+        if (why == KW_TRIG_MISS_DROP && i == 0u) {
+            drop(t, c, KW_TRIG_MISS_SET, set->n_soft);
+            return;
+        }
+        c->ent = &set->ent[set->n_hard + i];
+        if (why != 0)
+            drop(t, c, why, 1);
+        else
+            call(t, c);
+        c->ent = NULL;
+        kw_trig_seam();
+    }
+}
+
+/* One turn of a trigger. */
+static void soft_turn(kw_trig_t *t)
+{
+    kw_trig_ctx_t c = { .trig = t };
+    uint32_t key = kw_spin_lock(&t->lock), t0 = t->t0, turn;
+
+    t->stage = (uint8_t)((t->stage & ~STAGE_WAIT) | STAGE_SOFT);
+    turn = t->seq - ((t->stage & STAGE_ISR) != 0u);
+    for (;;) {
+        kw_trig_job_t *j = t->soft[0];
+        const kw_trig_set_t *set = t->soft_set[1].set;
+        int why, run, on;
+
+        if (j != NULL && (int32_t)(j->due - turn) > 0)
+            j = NULL;                       /* the rest came later: another trigger may be first */
+        c.frame = t->soft_set[1].frame;
+        if (set != NULL && (int32_t)(c.frame - turn) <= 0 &&
+            (j == NULL || (int32_t)(j->due - c.frame) > 0 || (j->due == c.frame && !IS_FIRST(j)))) {
+            t->soft_set[0] = t->soft_set[1];
+            t->soft_set[1].set = NULL;
+            kw_spin_unlock(&t->lock, key);
+            kw_trig_seam();
+            run_soft_set(t, &c, set);
+            key = kw_spin_lock(&t->lock);
+            continue;
+        }
+        if (j == NULL)
+            break;
+        c.frame = t->soft_set[0].frame = j->due;        /* the job may get another frame while it runs */
+        on = (j->state & JOB_MUTE) == 0u;
+        why = on ? lateness(t, &c) : 0;
+        run = on && (why == 0 || ((j->e.flags & KW_TRIG_F_RUN_LATE) != 0u && c.late <= 1u));
+        begin(t, j);
+        if (on && !run)
+            j->missed++;
+        kw_spin_unlock(&t->lock, key);
+        kw_trig_seam();
+        c.job = j;
+        c.ent = &j->e;
+        if (run) {
+            if (why != 0)
+                miss(t, &c, why == KW_TRIG_MISS_DROP ? KW_TRIG_MISS_LATE : why);
+            call(t, &c);
+        } else if (on) {
+            drop(t, &c, why, 1);
+        }
+        kw_trig_seam();
+        key = finish(t, j);
+        c.job = NULL;
+        c.ent = NULL;
+    }
+    kw_spin_unlock(&t->lock, key);
+    kw_trig_seam();
+#if KW_CFG_TRIG_STATS
+    t0 = kw_arch_cycles_local() - t0;
+    if (t0 > t->stats.soft_end_max)
+        t->stats.soft_end_max = t0;
+#endif
+    (void)t0;
+    stage_end(t, STAGE_SOFT, turn);
+}
+
+void kw_trig_soft_run(void)
+{
+    for (;;) {
+        uint32_t key = kw_spin_lock(&reg_lock);
+        kw_trig_t *t = soft_first;
+
+        if (t != NULL)
+            soft_first = t->soft_next;
+        kw_spin_unlock(&reg_lock, key);
+        if (t == NULL)
+            return;
+        soft_turn(t);
+    }
+}
+#endif /* KW_CFG_TRIG_SOFT */
+
 /* ---- the frame --------------------------------------------------------- */
 void kw_trig_fire(kw_trig_t *t)
 {
     kw_trig_ctx_t c = { .trig = t, .t0 = kw_arch_cycles_local() };
     const kw_trig_set_t *set;
-    uint32_t i, groups, key = kw_spin_lock(&t->lock);
+    uint32_t i, took, key = kw_spin_lock(&t->lock);
     int jobs;
+#if KW_CFG_TRIG_SOFT
+    const kw_trig_set_t *lost = NULL;
+    uint32_t lost_frame = 0;
+    int overrun;
+#endif
 
     c.frame = t->seq;
     if ((t->stage & STAGE_ISR) != 0u) {
@@ -494,29 +910,60 @@ void kw_trig_fire(kw_trig_t *t)
         t->has_next = 0;
     }
     set = t->set;                           /* the whole frame runs with this one, whatever kw_trig_set_swap() does */
+#if KW_CFG_TRIG_SOFT
+    overrun = t->stage != 0u;
+    if (overrun)
+        STAT(t->stats.overrun++);
+    if (set != NULL && set->n_soft != 0u) {
+        lost = t->soft_set[1].set;          /* of an earlier frame, whose turn has not come */
+        lost_frame = t->soft_set[1].frame;
+        if (lost != NULL)
+            STAT(t->stats.dropped = (uint16_t)(t->stats.dropped + lost->n_soft));
+        t->soft_set[1].set = set;
+        t->soft_set[1].frame = c.frame;
+    }
+#endif
     t->stage |= STAGE_ISR;
-    t->t0 = c.t0;
+    kw_arch_store(&t->t0, c.t0);
     kw_arch_store(&t->seq, c.frame);
     collect(t, c.frame);
     jobs = t->run[0] != NULL;
     kw_spin_unlock(&t->lock, key);
 
-    groups = 1u | (set != NULL ? set->groups : 0u);
     if (jobs)
-        run_jobs(t, &c, groups, 1);
+        run_jobs(t, &c, 1);
     if (set != NULL)
         for (i = 0; i < set->n_hard; i++) {
             c.ent = &set->ent[i];
             run_hard(t, &c);
         }
     if (jobs)
-        run_jobs(t, &c, groups, 0);
+        run_jobs(t, &c, 0);
+    c.ent = NULL;
 
-    key = kw_spin_lock(&t->lock);
-    t->stage &= (uint8_t)~STAGE_ISR;
-    kw_smp_mb();                            /* kw_trig_done() takes no lock */
-    kw_arch_store(&t->done, c.frame);
-    kw_spin_unlock(&t->lock, key);
+    if (KW_CFG_TRIG_STATS || t->cfg->isr_budget != 0u) {
+        took = kw_arch_cycles_local() - c.t0;
+#if KW_CFG_TRIG_STATS
+        if (took > t->stats.isr_max)
+            t->stats.isr_max = took;
+#endif
+        if (t->cfg->isr_budget != 0u && took > t->cfg->isr_budget)
+            miss(t, &c, KW_TRIG_MISS_BUDGET);
+    }
+#if KW_CFG_TRIG_SOFT
+    if (overrun) {                          /* these two are about earlier frames */
+        c.late = 1;
+        c.frame--;
+        miss(t, &c, KW_TRIG_MISS_OVERRUN);
+        c.frame++;
+    }
+    if (lost != NULL) {
+        c.late = c.frame - lost_frame;
+        c.frame = lost_frame;
+        miss(t, &c, KW_TRIG_MISS_SET);
+    }
+#endif
+    stage_end(t, STAGE_ISR, 0);
 }
 
 int kw_trig_set_swap(kw_trig_t *t, const kw_trig_set_t *set, uint32_t *from)
@@ -554,9 +1001,11 @@ KW_EXPORT(trig, kw_trig_find);
 KW_EXPORT(trig, kw_trig_fire);
 KW_EXPORT(trig, kw_trig_frame);
 KW_EXPORT(trig, kw_trig_done);
+KW_EXPORT(trig, kw_trig_wait);
 KW_EXPORT_ATTR(trig, kw_trig_set_swap, kw_trig_set_swap, "uses=kw_trig_ent,kw_trig_ctx");
 /* The layout of a job holds that of its entry; what a function of it is told is only behind a pointer. */
 KW_EXPORT_ATTR(trig, kw_trig_job_init, kw_trig_job_init, "uses=kw_trig_ctx");
 KW_EXPORT_ATTR(trig, kw_trig_post, kw_trig_post, "uses=kw_trig_ctx");
 KW_EXPORT_ATTR(trig, kw_trig_post_in, kw_trig_post_in, "uses=kw_trig_ctx");
 KW_EXPORT_ATTR(trig, kw_trig_cancel, kw_trig_cancel, "uses=kw_trig_ctx");
+KW_EXPORT_ATTR(trig, kw_trig_job_wait, kw_trig_job_wait, "uses=kw_trig_ctx");

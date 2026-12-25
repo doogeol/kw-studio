@@ -969,6 +969,18 @@ class Boards(unittest.TestCase):
         self.assertRegex(outs['devicetree_generated.c'], r'NULL, +/\* 12 \*/\n};')
         self.assertIn('/soc/gpio@4000c000', outs['devicetree_report.txt'])
 
+    def test_line_of_the_triggers(self):
+        """In the table and among the priorities like others, but the chip needs no kw_soc_irq() for it."""
+        node = 'trig_soft: trig-soft { compatible = "kw,trig-soft"; interrupts = <14 %d>; };'
+        for more, count in ('', '0'), (GPIO, '1'):
+            outs = generate(('', '', more + node % 7 + IPI % 'interrupts = <31 7>;'))[1]
+            facts = dict(re.findall(r'#define KW_DT_(\w+) +(\S+)', outs['devicetree_facts.h']))
+            self.assertEqual({k: facts[k] for k in ('NUM_IRQS', 'NUM_HW_IRQS', 'TRIG_SOFT_IRQ', 'TRIG_SOFT_IRQ_PRIO', 'IRQ_DEV_LEVELS')},
+                             {'NUM_IRQS': '15', 'NUM_HW_IRQS': count, 'TRIG_SOFT_IRQ': '14', 'TRIG_SOFT_IRQ_PRIO': '7', 'IRQ_DEV_LEVELS': '2'})
+            self.assertRegex(outs['devicetree_generated.c'], r'NULL, +/\* 14 \*/\n};')
+        with self.assertRaisesRegex(DtError, 'less urgent than the inter-processor'):
+            generate(('', '', node % 7 + IPI % 'interrupts = <31 6>;'))
+
     def test_devices_of_a_class(self):
         def counts(**kw):
             h = generate(('chosen { stdout-path = &uart0; };', '', I2C % '' + DMA % ''), **kw)[1]['devicetree_generated.h']

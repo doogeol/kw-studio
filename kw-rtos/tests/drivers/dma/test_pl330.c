@@ -537,6 +537,16 @@ static void test_manager_fault(void)
 /* ---- faults of a channel ------------------------------------------------------------------------------------------------ */
 static void no_abort_line(struct pl330_model *m) { m->irq_abort = 0u; }
 
+/* The bus faults between the state snapshot for residue and the kill. */
+static void fault_at_stop(void *arg, uintptr_t addr, uint32_t width, uint32_t value, int is_write)
+{
+    (void)arg; (void)width; (void)value;
+    if (!is_write && addr == KW_DT_DMA0_REG_BASE + 0x100u) {
+        kw_sim_watch(NULL, NULL);
+        pl330_preset_fault(M, COPY, PL330M_F_READ);
+    }
+}
+
 static void test_channel_fault(void)
 {
     struct suite_bus b;
@@ -574,6 +584,19 @@ static void test_channel_fault(void)
     CHECK(cb.calls == 0u && kw_dma_status(DMA, COPY, NULL) == KW_DMA_BUSY && M->ch[COPY].state == PL330M_FAULTING);
     CHECK(kw_dma_stop(DMA, COPY, &left) == KW_EIO && left == 0x5A5Au && M->ch[COPY].state == PL330M_STOPPED);
     dma_bench_fail(0u, 0u);
+    unmap_both(&b);
+    finish();
+    custom(common);
+    claim(COPY, 0u);
+    b = map_both(256u);
+    pl330_budget(M, 0u);
+    dma_bench_hold(1);
+    CHECK(launch(COPY, KW_DMA_MEM_TO_MEM, &b, 4u, 0u, 0u) == KW_OK);
+    kw_sim_watch(fault_at_stop, NULL);
+    CHECK(kw_dma_stop(DMA, COPY, &left) == KW_EIO && left == 0x5A5Au);
+    kw_sim_watch(NULL, NULL);
+    dma_bench_hold(0);
+    CHECK(cb.calls == 0u && M->ch[COPY].state == PL330M_STOPPED);
     unmap_both(&b);
     finish();
     /* the program cannot be fetched */
@@ -978,6 +1001,7 @@ static void test_rounds(void) { }
 
 void dma_bench_extra(void)
 {
+    test_failed_resume_remove();
     test_golden();
     test_sweep();
     test_limit();

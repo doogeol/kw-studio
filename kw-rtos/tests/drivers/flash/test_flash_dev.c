@@ -139,6 +139,13 @@ static void test_probe(void)
     (void)q;
 #endif
     CHECK(kw_dev_find("nor0") == &kw_dev_nor0 && sizeof(struct kw_flash_info) == 24u && sizeof(struct spi_nor_family) == 16u);
+    /* Suspend wins the bus while a reader waits for a consistent snapshot. */
+    leaves = &kw_dev_nor0;
+    CHECK(kw_flash_info(&kw_dev_nor0, &fi) == KW_ENODEV);
+    kw_dev_nor0.state->state = KW_DEV_READY;
+    CHECK(kw_flash_geometry(&kw_dev_nor0, &g) == KW_ENODEV);
+    kw_dev_nor0.state->state = KW_DEV_READY;
+    leaves = NULL;
     CLEAN();
 }
 
@@ -446,8 +453,25 @@ static void next_erase(void)
         CHECK(kw_flash_erase(&kw_dev_nor0, 0x40000u, 0x1000u) == KW_EISR);
     }
 }
+/* Another caller finishes the first erase and completes enough more to wrap an eight-bit counter. */
+static void overtake(void)
+{
+    uint32_t i;
+
+    for (i = 0u; i < more; i++)
+        CHECK(kw_flash_erase(&kw_dev_nor0, 0x40000u, 0x1000u) == KW_OK);
+}
+
 static void test_many_erases(void)
 {
+    ready(fitted());
+    nor_hw.t_4k = 100u;
+    for (more = 255u; more <= 256u; more++) {
+        meanwhile = overtake;
+        CHECK(kw_flash_erase(&kw_dev_nor0, 0x30000u, 0x1000u) == KW_EIO && in_step());
+        meanwhile = NULL;
+    }
+    CLEAN();
     ready(fitted());
     nor_hw.t_4k = nor_hw.t_64k = nor_ms_4k(&kw_dev_nor0) * 1000u;
     more = nor_patience(&kw_dev_nor0) + 100u;               /* a waiter counts one millisecond for each look */

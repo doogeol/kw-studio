@@ -460,6 +460,19 @@ uart0: serial@40001000 {
 
 **드라이버가 없는 하드웨어의 인터럽트 선**은 바인딩이 `"driver": null`인 노드로 적는다. 선과 주소가 `devicetree_facts.h`에 이름으로 나오고, 인터럽트 표에 자리가 생기며, `kw_soc_irq()`가 처리한다.
 
+**트리거의 soft 단계.** `KW_CFG_TRIG_SOFT=1`(`kw/kw_trig.h`)은 어떤 하드웨어도 쓰지 않는 남는 선 하나를 쓴다. 라벨 `trig_soft`, 바인딩 `kw,trig-soft`인 노드가 선과 우선순위를 준다. `reg`는 없다. `kw_irq_dispatch()`가 직접 처리하므로 `kw_soc_irq()`는 필요 없다. 우선순위는 `kw_trig_fire()`를 부르는 선보다 덜 급해야 하고, 칩에서 가장 덜 급한 단계가 좋다. 멀티코어에서는 코어 사이 인터럽트보다 덜 급할 수 없으므로 그것과 같게 한다.
+
+```dts
+/ {
+	soc {
+		trig_soft: trig-soft {
+			compatible = "kw,trig-soft";
+			interrupts = <11 7>;
+		};
+	};
+};
+```
+
 ## chosen, aliases, 루트 노드
 
 ### `/chosen`
@@ -706,7 +719,7 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 | `KW_DT_LOADER_RAM_SIZE`, `KW_DT_IRQ_LINES` | `/chosen`의 숫자 |
 | `KW_DT_NUM_CPUS` | `/cpus`의 켜진 코어 수 |
 | `KW_DT_NUM_IRQS` | 이미지가 쓰는 가장 높은 선 + 1. 코어 사이 인터럽트는 세지 않는다. 항상 있다 |
-| `KW_DT_NUM_HW_IRQS` | 드라이버가 없는 하드웨어의 선의 수 (코어 사이 인터럽트 제외). 항상 있다 |
+| `KW_DT_NUM_HW_IRQS` | 드라이버가 없는 하드웨어의 선의 수 (코어 사이 인터럽트와 `trig_soft` 제외). 항상 있다 |
 | `KW_DT_IRQ_PRIO_BITS`, `KW_DT_IRQ_PRIO_LEVELS` | 우선순위의 비트 수(Arm만)와 수 |
 | `KW_DT_IRQ_PRIO_MIN` | 이미지에서 가장 급한 선의 우선순위. 선이 없으면 255 |
 | `KW_DT_IRQ_DEV_LEVELS` | 장치와 드라이버 없는 하드웨어의 선이 쓰는 서로 다른 우선순위의 수. 코어 사이 인터럽트와 시스템 타이머의 선은 세지 않는다. 항상 있다 |

@@ -85,6 +85,8 @@ static int dma_end(const struct kw_device *dev, uint32_t chan, struct kw_dma_cha
         return ch->result;                      /* how the last transfer ended; nothing is left */
     r = DMA_OP(dev, stop)(dev, chan, left);
     if (r != KW_ETIMEOUT) {                     /* stopped: KW_OK, or KW_EIO for an error that was pending */
+        if (ch->result == KW_EIO)               /* a previous abort saw the fault but timed out */
+            r = KW_EIO;
         c->marks |= KW_DMA_M_LATE;              /* its interrupt may be on its way to a handler that finds nothing */
         ch->result = (int8_t)r;
         ch->state = KW_DMA_CH_IDLE;             /* a completion that was pending is gone: no callback */
@@ -143,6 +145,10 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
     }
     if (x->dir > KW_DMA_DEV_TO_MEM || x->len == 0u || ((x->src | x->dst | x->len) & (x->width - 1u)) != 0u)
         return KW_EINVAL;
+    /* Only advancing memory addresses have to cover the whole transfer on the 32-bit bus. */
+    if ((x->dir != KW_DMA_DEV_TO_MEM && !(x->flags & KW_DMA_F_SRC_FIXED) && x->len - 1u > UINT32_MAX - x->src) ||
+        (x->dir != KW_DMA_MEM_TO_DEV && !(x->flags & KW_DMA_F_DST_FIXED) && x->len - 1u > UINT32_MAX - x->dst))
+        return KW_EINVAL;
     if ((x->flags & ~DMA_FLAGS_OK) != 0u)
         return KW_ENOTSUP;
     /* A peripheral and its controller must mean the same burst: never round. */
@@ -160,6 +166,7 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
     } else {
         r = DMA_OP(dev, start)(dev, chan, x, wl);
         if (r == KW_OK) {
+            ch->result = KW_OK;                 /* faults stay latched for this transfer only */
             ch->flags = x->flags;
             ch->state = KW_DMA_CH_BUSY;         /* before the lock is released: the handler needs the lock */
         }

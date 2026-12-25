@@ -1,0 +1,11 @@
+/* The machines of QEMU: timer 0 counts for the test, and software pends its line as the source of the frames. */
+&timer0 { status = "okay"; };
+
+/ {
+	soc {
+		trig_soft: trig-soft {
+			compatible = "kw,trig-soft";
+			interrupts = <30 7>;
+		};
+	};
+};

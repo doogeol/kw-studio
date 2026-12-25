@@ -1,0 +1,9 @@
+/* On one core, where nobody uses the inter-processor interrupt: the soft stage has the least urgent priority of three bits, that
+ * of the context switch and of the tick. */
+&ipi {
+	interrupts = <31 7>;
+};
+
+&trig_soft {
+	interrupts = <11 7>;
+};

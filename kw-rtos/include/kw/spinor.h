@@ -33,7 +33,8 @@ typedef struct kw_spinor {
 /* Detects the chip and fills in nor->dev: 4 KiB blocks, read and program size 1. Set select, xfer, wait and ctx first.
  *   size_bytes   size of the chip, a multiple of 4 KiB from 16 KiB to 16 MiB; 0: take it from the JEDEC ID
  * KW_OK; KW_EIO: no flash answers or it stays busy; KW_EINVAL: select or xfer is NULL, the size is out of range or, with 0,
- * not told by the chip. The functions of nor->dev return 0 or a negative KW_* code; after a program or erase that timed out
+ * not told by the chip. The functions of nor->dev return 0 or a negative KW_* code: KW_EINVAL, with nothing sent, for a block
+ * beyond the chip or a range that leaves its block; after a program or erase that timed out
  * they return KW_ETIMEOUT as long as the chip is still at work. Thread, or before the scheduler starts. */
 int kw_spinor_init(kw_spinor_t *nor, uint32_t size_bytes);
 

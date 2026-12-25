@@ -85,7 +85,9 @@ static int pl080_halt(uintptr_t base, uint32_t chan)
 
     kw_reg_write32(base + PL080_CH(chan) + PL080_CH_CONFIG, 0u);
     r = kw_reg_poll32(base + PL080_ENBLD_CHNS, KW_BIT(chan), 0u, KW_CFG_DMA_TIMEOUT_US);
-    if (r == KW_OK && (kw_reg_read32(base + PL080_RAW_ERR_STATUS) & KW_BIT(chan)) != 0u)
+    if (r != KW_OK)
+        return r;                               /* leave a pending raw error for the next stop */
+    if ((kw_reg_read32(base + PL080_RAW_ERR_STATUS) & KW_BIT(chan)) != 0u)
         r = KW_EIO;
     kw_reg_write32(base + PL080_INT_TC_CLEAR, KW_BIT(chan));
     kw_reg_write32(base + PL080_INT_ERR_CLEAR, KW_BIT(chan));
@@ -351,7 +353,9 @@ static int pl080_isr(const struct kw_device *dev)
         for (c = 0u; c < d->ctlr.nchan; c++) {
             if (((tc | err) & KW_BIT(c)) == 0u || d->ctlr.ch[c].state != KW_DMA_CH_BUSY)
                 continue;
-            r = (err & KW_BIT(c)) != 0u ? KW_EIO : KW_OK;
+            if ((err & KW_BIT(c)) != 0u)
+                d->ctlr.ch[c].result = KW_EIO;  /* the cause was cleared, but halt may time out */
+            r = d->ctlr.ch[c].result;
 #if KW_CFG_DMA_CYCLIC
             if (r == KW_OK && (d->ctlr.ch[c].flags & KW_DMA_F_CYCLIC) != 0u) {
                 kw_dma_complete(&d->ctlr, c, KW_OK);        /* one round or more; the ring stays busy and keeps its items */
@@ -406,11 +410,13 @@ static void pl080_remove(const struct kw_device *dev)
     const struct pl080_cfg *cfg = dev->cfg;
     struct pl080_data *d = dev->data;
     uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    uint32_t i;
+    uint32_t i, on = d->ctlr.marks & KW_DMA_M_ON;
 
-    for (i = 0u; i < d->ctlr.nchan; i++)
-        (void)pl080_halt(cfg->res.base, i);
-    kw_reg_write32(cfg->res.base + PL080_CONFIG, 0u);
+    if (on != 0u) {
+        for (i = 0u; i < d->ctlr.nchan; i++)
+            (void)pl080_halt(cfg->res.base, i);
+        kw_reg_write32(cfg->res.base + PL080_CONFIG, 0u);
+    }
     d->ctlr.nchan = 0u;
     d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
@@ -420,7 +426,8 @@ static void pl080_remove(const struct kw_device *dev)
         d->lli_bus = 0u;
     }
 #endif
-    (void)kw_clk_disable(&cfg->res.clk);
+    if (on != 0u)
+        (void)kw_clk_disable(&cfg->res.clk);
 }
 
 const struct kw_dma_ops pl080_api = {
