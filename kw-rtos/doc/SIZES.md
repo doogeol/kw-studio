@@ -5,35 +5,35 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 
 | board | cpu | image | code | rodata | data | bss | stacks | noinit | shared | load | ram | tightest limit |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| emu_m0 (placeholder) | cortex-m0 | classes | 62304 | 4444 | 32 | 15608 | 2048 | 256 | 28 | 66780 / 114688 | 17972 / 65472 | load 58 % |
+| emu_m0 (placeholder) | cortex-m0 | classes | 62768 | 4492 | 32 | 15608 | 2048 | 256 | 28 | 67292 / 114688 | 17972 / 65472 | load 59 % |
 | emu_m0 (placeholder) | cortex-m0 | classes_none | 6768 | 12 | 0 | 1952 | 2048 | 256 | 28 | 6780 / 114688 | 4284 / 65472 | ram 7 % |
-| emu_m0 (placeholder) | cortex-m0 | classes_options | 57616 | 3872 | 32 | 15860 | 2048 | 256 | 28 | 61520 / 114688 | 18224 / 65472 | load 54 % |
-| emu_m0 (placeholder) | cortex-m0 | crash | 50668 | 3936 | 352 | 16576 | 1024 | 512 | 28 | 54956 / 114688 | 18492 / 65472 | load 48 % |
+| emu_m0 (placeholder) | cortex-m0 | classes_options | 58096 | 3920 | 32 | 15860 | 2048 | 256 | 28 | 62048 / 114688 | 18224 / 65472 | load 54 % |
+| emu_m0 (placeholder) | cortex-m0 | crash | 50688 | 3936 | 352 | 16576 | 1024 | 512 | 28 | 54976 / 114688 | 18492 / 65472 | load 48 % |
 | emu_m0 (placeholder) | cortex-m0 | diag_log | 19316 | 1852 | 96 | 5956 | 1024 | 1712 | 28 | 21264 / 114688 | 8816 / 65472 | load 19 % |
 | emu_m0 (placeholder) | cortex-m0 | diag_shell | 21676 | 2028 | 192 | 4216 | 1024 | 936 | 28 | 23896 / 114688 | 6396 / 65472 | load 21 % |
 | emu_m0 (placeholder) | cortex-m0 | dma | 15824 | 384 | 0 | 3096 | 1024 | 256 | 28 | 16208 / 114688 | 4404 / 65472 | load 14 % |
 | emu_m0 (placeholder) | cortex-m0 | dma250 | 10080 | 168 | 0 | 2268 | 1024 | 256 | 28 | 10248 / 114688 | 3576 / 65472 | load 9 % |
 | emu_m0 (placeholder) | cortex-m0 | dma250_all | 10256 | 168 | 0 | 2664 | 1024 | 256 | 28 | 10424 / 114688 | 3972 / 65472 | load 9 % |
 | emu_m0 (placeholder) | cortex-m0 | dma_options | 16788 | 384 | 0 | 4164 | 1024 | 256 | 28 | 17172 / 114688 | 5472 / 65472 | load 15 % |
-| emu_m0 (placeholder) | cortex-m0 | drv_1 | 30452 | 1644 | 32 | 4128 | 1024 | 128 | 0 | 32128 / 114688 | 5312 / 65472 | load 28 % |
-| emu_m0 (placeholder) | cortex-m0 | drv_2 | 33880 | 1644 | 32 | 4528 | 2048 | 256 | 28 | 35556 / 114688 | 6892 / 65472 | load 31 % |
+| emu_m0 (placeholder) | cortex-m0 | drv_1 | 30764 | 1688 | 32 | 4128 | 1024 | 128 | 0 | 32484 / 114688 | 5312 / 65472 | load 28 % |
+| emu_m0 (placeholder) | cortex-m0 | drv_2 | 34192 | 1688 | 32 | 4528 | 2048 | 256 | 28 | 35912 / 114688 | 6892 / 65472 | load 31 % |
 | emu_m0 (placeholder) | cortex-m0 | drvmod_1 | 22936 | 1472 | 48 | 2496 | 1024 | 128 | 0 | 24456 / 114688 | 3696 / 65472 | load 21 % |
 | emu_m0 (placeholder) | cortex-m0 | drvmod_2 | 26360 | 1472 | 48 | 2900 | 2048 | 256 | 28 | 27880 / 114688 | 5280 / 65472 | load 24 % |
-| emu_m0 (placeholder) | cortex-m0 | emmc_dw_1 | 15760 | 308 | 0 | 10392 | 1024 | 128 | 0 | 16068 / 114688 | 11544 / 65472 | ram 18 % |
-| emu_m0 (placeholder) | cortex-m0 | emmc_dw_2 | 19044 | 308 | 0 | 10792 | 2048 | 256 | 28 | 19352 / 114688 | 13124 / 65472 | ram 20 % |
-| emu_m0 (placeholder) | cortex-m0 | emmc_dw_dma_1 | 16648 | 332 | 0 | 10528 | 1024 | 128 | 0 | 16980 / 114688 | 11680 / 65472 | ram 18 % |
-| emu_m0 (placeholder) | cortex-m0 | emmc_dw_dma_2 | 19940 | 332 | 0 | 10928 | 2048 | 256 | 28 | 20272 / 114688 | 13260 / 65472 | ram 20 % |
-| emu_m0 (placeholder) | cortex-m0 | emmc_sdhci_1 | 15784 | 308 | 0 | 10392 | 1024 | 128 | 0 | 16092 / 114688 | 11544 / 65472 | ram 18 % |
-| emu_m0 (placeholder) | cortex-m0 | emmc_sdhci_2 | 19072 | 308 | 0 | 10792 | 2048 | 256 | 28 | 19380 / 114688 | 13124 / 65472 | ram 20 % |
-| emu_m0 (placeholder) | cortex-m0 | emmc_sdhci_dma_1 | 16532 | 332 | 0 | 10432 | 1024 | 128 | 0 | 16864 / 114688 | 11584 / 65472 | ram 18 % |
-| emu_m0 (placeholder) | cortex-m0 | emmc_sdhci_dma_2 | 19824 | 332 | 0 | 10832 | 2048 | 256 | 28 | 20156 / 114688 | 13164 / 65472 | ram 20 % |
+| emu_m0 (placeholder) | cortex-m0 | emmc_dw_1 | 15836 | 308 | 0 | 10392 | 1024 | 128 | 0 | 16144 / 114688 | 11544 / 65472 | ram 18 % |
+| emu_m0 (placeholder) | cortex-m0 | emmc_dw_2 | 19120 | 308 | 0 | 10792 | 2048 | 256 | 28 | 19428 / 114688 | 13124 / 65472 | ram 20 % |
+| emu_m0 (placeholder) | cortex-m0 | emmc_dw_dma_1 | 16724 | 332 | 0 | 10528 | 1024 | 128 | 0 | 17056 / 114688 | 11680 / 65472 | ram 18 % |
+| emu_m0 (placeholder) | cortex-m0 | emmc_dw_dma_2 | 20016 | 332 | 0 | 10928 | 2048 | 256 | 28 | 20348 / 114688 | 13260 / 65472 | ram 20 % |
+| emu_m0 (placeholder) | cortex-m0 | emmc_sdhci_1 | 15860 | 308 | 0 | 10392 | 1024 | 128 | 0 | 16168 / 114688 | 11544 / 65472 | ram 18 % |
+| emu_m0 (placeholder) | cortex-m0 | emmc_sdhci_2 | 19148 | 308 | 0 | 10792 | 2048 | 256 | 28 | 19456 / 114688 | 13124 / 65472 | ram 20 % |
+| emu_m0 (placeholder) | cortex-m0 | emmc_sdhci_dma_1 | 16608 | 332 | 0 | 10432 | 1024 | 128 | 0 | 16940 / 114688 | 11584 / 65472 | ram 18 % |
+| emu_m0 (placeholder) | cortex-m0 | emmc_sdhci_dma_2 | 19900 | 332 | 0 | 10832 | 2048 | 256 | 28 | 20232 / 114688 | 13164 / 65472 | ram 20 % |
 | emu_m0 (placeholder) | cortex-m0 | i2ct_1 | 21204 | 1128 | 4 | 15832 | 1024 | 128 | 0 | 22336 / 114688 | 16988 / 65472 | ram 26 % |
 | emu_m0 (placeholder) | cortex-m0 | i2ct_2 | 24696 | 1128 | 4 | 16236 | 2048 | 256 | 28 | 25828 / 114688 | 18572 / 65472 | ram 28 % |
 | emu_m0 (placeholder) | cortex-m0 | layout | 6432 | 12 | 4 | 816 | 1024 | 264 | 32 | 6448 / 114688 | 2140 / 65472 | load 6 % |
 | emu_m0 (placeholder) | cortex-m0 | layout_lto | 5592 | 12 | 4 | 688 | 1024 | 264 | 32 | 5608 / 114688 | 2012 / 65472 | load 5 % |
-| emu_m0 (placeholder) | cortex-m0 | modhost | 42856 | 4224 | 224 | 11236 | 512 | 128 | 0 | 47304 / 114688 | 12100 / 65472 | load 41 % |
+| emu_m0 (placeholder) | cortex-m0 | modhost | 42876 | 4224 | 224 | 11236 | 512 | 128 | 0 | 47324 / 114688 | 12100 / 65472 | load 41 % |
 | emu_m0 (placeholder) | cortex-m0 | native | 8048 | 468 | 0 | 3152 | 1024 | 256 | 28 | 8516 / 114688 | 4460 / 65472 | load 76 % |
-| emu_m0 (placeholder) | cortex-m0 | paths | 44784 | 3604 | 64 | 16116 | 1024 | 8456 | 28 | 48452 / 114688 | 25688 / 65472 | load 42 % |
+| emu_m0 (placeholder) | cortex-m0 | paths | 45092 | 3648 | 64 | 16116 | 1024 | 8456 | 28 | 48804 / 114688 | 25688 / 65472 | load 43 % |
 | emu_m0 (placeholder) | cortex-m0 | port_conf | 18596 | 1288 | 48 | 4948 | 2048 | 352 | 28 | 19932 / 114688 | 7424 / 65472 | load 17 % |
 | emu_m0 (placeholder) | cortex-m0 | port_drv | 11280 | 632 | 32 | 3044 | 1024 | 352 | 28 | 11944 / 114688 | 4480 / 65472 | load 10 % |
 | emu_m0 (placeholder) | cortex-m0 | smp_demo | 10156 | 36 | 0 | 17060 | 1024 | 256 | 28 | 10192 / 114688 | 18368 / 65472 | ram 78 % |
@@ -48,12 +48,12 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m0 (placeholder) | cortex-m0 | trig_soft_any_2 | 14396 | 92 | 0 | 2384 | 2048 | 256 | 28 | 14488 / 114688 | 4716 / 65472 | load 13 % |
 | emu_m0 (placeholder) | cortex-m0 | trigmod_1 | 24092 | 1228 | 0 | 2636 | 1024 | 128 | 0 | 25320 / 114688 | 3788 / 65472 | load 22 % |
 | emu_m0 (placeholder) | cortex-m0 | trigmod_2 | 27652 | 1228 | 0 | 3040 | 2048 | 256 | 28 | 28880 / 114688 | 5372 / 65472 | load 25 % |
-| emu_m0 (placeholder) | cortex-m0 | two_users_1 | 27288 | 1692 | 32 | 3516 | 1024 | 128 | 0 | 29012 / 114688 | 4700 / 65472 | load 25 % |
-| emu_m0 (placeholder) | cortex-m0 | two_users_2 | 30624 | 1692 | 32 | 3916 | 2048 | 256 | 28 | 32348 / 114688 | 6280 / 65472 | load 28 % |
-| emu_m0 (placeholder) | cortex-m0 | upd_app | 33492 | 3408 | 64 | 6848 | 2048 | 256 | 28 | 36964 / 114688 | 9244 / 65472 | load 32 % |
-| emu_m0 (placeholder) | cortex-m0 | upd_diag | 35452 | 3656 | 128 | 6848 | 2048 | 256 | 28 | 39236 / 114688 | 9308 / 65472 | load 34 % |
-| emu_m0 (placeholder) | cortex-m0 | upd_virtual_chip | 28812 | 2784 | 64 | 8080 | 2048 | 256 | 28 | 31660 / 114688 | 10476 / 65472 | load 28 % |
-| emu_m0_s (placeholder) | cortex-m0 | crash | 47136 | 3936 | 352 | 16220 | 512 | 384 | 0 | 51424 / 81920 | 17468 / 49104 | load 63 % |
+| emu_m0 (placeholder) | cortex-m0 | two_users_1 | 27596 | 1740 | 32 | 3516 | 1024 | 128 | 0 | 29368 / 114688 | 4700 / 65472 | load 26 % |
+| emu_m0 (placeholder) | cortex-m0 | two_users_2 | 30932 | 1740 | 32 | 3916 | 2048 | 256 | 28 | 32704 / 114688 | 6280 / 65472 | load 29 % |
+| emu_m0 (placeholder) | cortex-m0 | upd_app | 33820 | 3452 | 64 | 6848 | 2048 | 256 | 28 | 37336 / 114688 | 9244 / 65472 | load 33 % |
+| emu_m0 (placeholder) | cortex-m0 | upd_diag | 35780 | 3704 | 128 | 6848 | 2048 | 256 | 28 | 39612 / 114688 | 9308 / 65472 | load 35 % |
+| emu_m0 (placeholder) | cortex-m0 | upd_virtual_chip | 28888 | 2784 | 64 | 8080 | 2048 | 256 | 28 | 31736 / 114688 | 10476 / 65472 | load 28 % |
+| emu_m0_s (placeholder) | cortex-m0 | crash | 47156 | 3936 | 352 | 16220 | 512 | 384 | 0 | 51444 / 81920 | 17468 / 49104 | load 63 % |
 | emu_m0_s (placeholder) | cortex-m0 | diag_log | 15940 | 1852 | 96 | 4672 | 512 | 1376 | 0 | 17888 / 81920 | 6656 / 49104 | load 22 % |
 | emu_m0_s (placeholder) | cortex-m0 | diag_shell | 18440 | 2028 | 192 | 3796 | 512 | 600 | 0 | 20660 / 81920 | 5100 / 49104 | load 25 % |
 | emu_m0_s (placeholder) | cortex-m0 | dma250 | 7648 | 168 | 0 | 1932 | 512 | 128 | 0 | 7816 / 81920 | 2572 / 49104 | load 10 % |
@@ -62,9 +62,9 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m0_s (placeholder) | cortex-m0 | i2ct_1 | 21136 | 1128 | 4 | 15832 | 1024 | 128 | 0 | 22268 / 81920 | 16988 / 49104 | ram 35 % |
 | emu_m0_s (placeholder) | cortex-m0 | layout | 4056 | 12 | 4 | 480 | 512 | 136 | 4 | 4072 / 81920 | 1136 / 49104 | load 5 % |
 | emu_m0_s (placeholder) | cortex-m0 | layout_lto | 3308 | 12 | 4 | 392 | 512 | 136 | 4 | 3324 / 81920 | 1048 / 49104 | load 4 % |
-| emu_m0_s (placeholder) | cortex-m0 | modhost | 42788 | 4224 | 224 | 11236 | 512 | 128 | 0 | 47236 / 81920 | 12100 / 49104 | load 58 % |
+| emu_m0_s (placeholder) | cortex-m0 | modhost | 42808 | 4224 | 224 | 11236 | 512 | 128 | 0 | 47256 / 81920 | 12100 / 49104 | load 58 % |
 | emu_m0_s (placeholder) | cortex-m0 | native | 5384 | 468 | 0 | 2816 | 512 | 128 | 0 | 5852 / 81920 | 3456 / 49104 | load 71 % |
-| emu_m0_s (placeholder) | cortex-m0 | paths | 40908 | 3604 | 64 | 15700 | 512 | 8328 | 0 | 44576 / 81920 | 24604 / 49104 | load 54 % |
+| emu_m0_s (placeholder) | cortex-m0 | paths | 41216 | 3648 | 64 | 15700 | 512 | 8328 | 0 | 44928 / 81920 | 24604 / 49104 | load 55 % |
 | emu_m0_s (placeholder) | cortex-m0 | port_conf | 13940 | 1260 | 48 | 4508 | 1024 | 224 | 0 | 15248 / 81920 | 5804 / 49104 | load 19 % |
 | emu_m0_s (placeholder) | cortex-m0 | port_drv | 8408 | 636 | 32 | 2700 | 512 | 224 | 0 | 9076 / 81920 | 3468 / 49104 | load 11 % |
 | emu_m0_s (placeholder) | cortex-m0 | smp_demo | 7392 | 36 | 0 | 16720 | 512 | 128 | 0 | 7428 / 81920 | 17360 / 49104 | load 81 % |
@@ -76,7 +76,7 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m0_s (placeholder) | cortex-m0 | trig_soft_1 | 11880 | 236 | 0 | 4524 | 1024 | 128 | 0 | 12116 / 81920 | 5676 / 49104 | load 15 % |
 | emu_m0_s (placeholder) | cortex-m0 | trig_soft_any_1 | 10540 | 92 | 0 | 1984 | 1024 | 128 | 0 | 10632 / 81920 | 3136 / 49104 | load 13 % |
 | emu_m0_s (placeholder) | cortex-m0 | trigmod_1 | 24024 | 1228 | 0 | 2636 | 1024 | 128 | 0 | 25252 / 81920 | 3788 / 49104 | load 31 % |
-| emu_m0p (placeholder) | cortex-m0plus | crash | 50888 | 3936 | 352 | 16576 | 1024 | 640 | 28 | 55176 / 114688 | 18620 / 65472 | load 48 % |
+| emu_m0p (placeholder) | cortex-m0plus | crash | 50908 | 3936 | 352 | 16576 | 1024 | 640 | 28 | 55196 / 114688 | 18620 / 65472 | load 48 % |
 | emu_m0p (placeholder) | cortex-m0plus | diag_log | 19536 | 1852 | 96 | 5956 | 1024 | 1840 | 28 | 21484 / 114688 | 8944 / 65472 | load 19 % |
 | emu_m0p (placeholder) | cortex-m0plus | diag_shell | 21896 | 2028 | 192 | 4216 | 1024 | 1064 | 28 | 24116 / 114688 | 6524 / 65472 | load 21 % |
 | emu_m0p (placeholder) | cortex-m0plus | dma | 16028 | 384 | 0 | 3096 | 1024 | 384 | 28 | 16412 / 114688 | 4532 / 65472 | load 14 % |
@@ -87,7 +87,7 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m0p (placeholder) | cortex-m0plus | i2ct_1 | 21400 | 1128 | 4 | 15832 | 1024 | 192 | 0 | 22532 / 114688 | 17052 / 65472 | ram 26 % |
 | emu_m0p (placeholder) | cortex-m0plus | layout | 6612 | 12 | 4 | 816 | 1024 | 392 | 32 | 6628 / 114688 | 2268 / 65472 | load 6 % |
 | emu_m0p (placeholder) | cortex-m0plus | layout_lto | 5760 | 12 | 4 | 688 | 1024 | 392 | 32 | 5776 / 114688 | 2140 / 65472 | load 5 % |
-| emu_m0p (placeholder) | cortex-m0plus | modhost | 43048 | 4224 | 224 | 11236 | 512 | 192 | 0 | 47496 / 114688 | 12164 / 65472 | load 41 % |
+| emu_m0p (placeholder) | cortex-m0plus | modhost | 43068 | 4224 | 224 | 11236 | 512 | 192 | 0 | 47516 / 114688 | 12164 / 65472 | load 41 % |
 | emu_m0p (placeholder) | cortex-m0plus | native | 8268 | 468 | 0 | 3152 | 1024 | 384 | 28 | 8736 / 114688 | 4588 / 65472 | load 78 % |
 | emu_m0p (placeholder) | cortex-m0plus | port_conf | 18956 | 1288 | 48 | 4948 | 2048 | 480 | 28 | 20292 / 114688 | 7552 / 65472 | load 18 % |
 | emu_m0p (placeholder) | cortex-m0plus | port_drv | 11500 | 632 | 32 | 3044 | 1024 | 480 | 28 | 12164 / 114688 | 4608 / 65472 | load 11 % |
@@ -98,31 +98,31 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m0p (placeholder) | cortex-m0plus | trig_soft_1 | 12144 | 236 | 0 | 4524 | 1024 | 192 | 0 | 12380 / 114688 | 5740 / 65472 | load 11 % |
 | emu_m0p (placeholder) | cortex-m0plus | trig_soft_any_1 | 10804 | 92 | 0 | 1984 | 1024 | 192 | 0 | 10896 / 114688 | 3200 / 65472 | load 10 % |
 | emu_m0p (placeholder) | cortex-m0plus | trigmod_1 | 24284 | 1228 | 0 | 2636 | 1024 | 192 | 0 | 25512 / 114688 | 3852 / 65472 | load 22 % |
-| emu_m3 (placeholder) | cortex-m3 | classes | 59724 | 4364 | 32 | 15608 | 2048 | 256 | 28 | 64120 / 114688 | 17972 / 65472 | load 56 % |
+| emu_m3 (placeholder) | cortex-m3 | classes | 60164 | 4412 | 32 | 15608 | 2048 | 256 | 28 | 64608 / 114688 | 17972 / 65472 | load 56 % |
 | emu_m3 (placeholder) | cortex-m3 | classes_none | 6456 | 12 | 0 | 1952 | 2048 | 256 | 28 | 6468 / 114688 | 4284 / 65472 | ram 7 % |
-| emu_m3 (placeholder) | cortex-m3 | classes_options | 55204 | 3792 | 32 | 15860 | 2048 | 256 | 28 | 59028 / 114688 | 18224 / 65472 | load 51 % |
-| emu_m3 (placeholder) | cortex-m3 | crash | 48684 | 3856 | 352 | 16576 | 1024 | 512 | 28 | 52892 / 114688 | 18492 / 65472 | load 46 % |
+| emu_m3 (placeholder) | cortex-m3 | classes_options | 55680 | 3840 | 32 | 15860 | 2048 | 256 | 28 | 59552 / 114688 | 18224 / 65472 | load 52 % |
+| emu_m3 (placeholder) | cortex-m3 | crash | 48708 | 3856 | 352 | 16576 | 1024 | 512 | 28 | 52916 / 114688 | 18492 / 65472 | load 46 % |
 | emu_m3 (placeholder) | cortex-m3 | diag_log | 18508 | 1852 | 96 | 5956 | 1024 | 1712 | 28 | 20456 / 114688 | 8816 / 65472 | load 18 % |
 | emu_m3 (placeholder) | cortex-m3 | diag_shell | 20836 | 2028 | 192 | 4216 | 1024 | 936 | 28 | 23056 / 114688 | 6396 / 65472 | load 20 % |
 | emu_m3 (placeholder) | cortex-m3 | dma | 15228 | 384 | 0 | 3096 | 1024 | 256 | 28 | 15612 / 114688 | 4404 / 65472 | load 14 % |
 | emu_m3 (placeholder) | cortex-m3 | dma250 | 9620 | 168 | 0 | 2268 | 1024 | 256 | 28 | 9788 / 114688 | 3576 / 65472 | load 9 % |
 | emu_m3 (placeholder) | cortex-m3 | dma250_all | 9812 | 168 | 0 | 2664 | 1024 | 256 | 28 | 9980 / 114688 | 3972 / 65472 | load 9 % |
 | emu_m3 (placeholder) | cortex-m3 | dma_options | 16124 | 384 | 0 | 4164 | 1024 | 256 | 28 | 16508 / 114688 | 5472 / 65472 | load 14 % |
-| emu_m3 (placeholder) | cortex-m3 | drv_1 | 29220 | 1644 | 32 | 4128 | 1024 | 128 | 0 | 30896 / 114688 | 5312 / 65472 | load 27 % |
-| emu_m3 (placeholder) | cortex-m3 | drv_2 | 32656 | 1644 | 32 | 4528 | 2048 | 256 | 28 | 34332 / 114688 | 6892 / 65472 | load 30 % |
+| emu_m3 (placeholder) | cortex-m3 | drv_1 | 29560 | 1688 | 32 | 4128 | 1024 | 128 | 0 | 31280 / 114688 | 5312 / 65472 | load 27 % |
+| emu_m3 (placeholder) | cortex-m3 | drv_2 | 32988 | 1688 | 32 | 4528 | 2048 | 256 | 28 | 34708 / 114688 | 6892 / 65472 | load 30 % |
 | emu_m3 (placeholder) | cortex-m3 | drvmod_1 | 21560 | 1392 | 48 | 2496 | 1024 | 128 | 0 | 23000 / 114688 | 3696 / 65472 | load 20 % |
 | emu_m3 (placeholder) | cortex-m3 | drvmod_2 | 25024 | 1392 | 48 | 2900 | 2048 | 256 | 28 | 26464 / 114688 | 5280 / 65472 | load 23 % |
-| emu_m3 (placeholder) | cortex-m3 | emmc_dw_1 | 14880 | 308 | 0 | 10392 | 1024 | 128 | 0 | 15188 / 114688 | 11544 / 65472 | ram 18 % |
-| emu_m3 (placeholder) | cortex-m3 | emmc_dw_dma_2 | 18944 | 332 | 0 | 10928 | 2048 | 256 | 28 | 19276 / 114688 | 13260 / 65472 | ram 20 % |
-| emu_m3 (placeholder) | cortex-m3 | emmc_sdhci_1 | 14908 | 308 | 0 | 10392 | 1024 | 128 | 0 | 15216 / 114688 | 11544 / 65472 | ram 18 % |
-| emu_m3 (placeholder) | cortex-m3 | emmc_sdhci_dma_2 | 18828 | 332 | 0 | 10832 | 2048 | 256 | 28 | 19160 / 114688 | 13164 / 65472 | ram 20 % |
+| emu_m3 (placeholder) | cortex-m3 | emmc_dw_1 | 14972 | 308 | 0 | 10392 | 1024 | 128 | 0 | 15280 / 114688 | 11544 / 65472 | ram 18 % |
+| emu_m3 (placeholder) | cortex-m3 | emmc_dw_dma_2 | 19036 | 332 | 0 | 10928 | 2048 | 256 | 28 | 19368 / 114688 | 13260 / 65472 | ram 20 % |
+| emu_m3 (placeholder) | cortex-m3 | emmc_sdhci_1 | 15000 | 308 | 0 | 10392 | 1024 | 128 | 0 | 15308 / 114688 | 11544 / 65472 | ram 18 % |
+| emu_m3 (placeholder) | cortex-m3 | emmc_sdhci_dma_2 | 18916 | 332 | 0 | 10832 | 2048 | 256 | 28 | 19248 / 114688 | 13164 / 65472 | ram 20 % |
 | emu_m3 (placeholder) | cortex-m3 | i2ct_1 | 20316 | 1128 | 4 | 15832 | 1024 | 128 | 0 | 21448 / 114688 | 16988 / 65472 | ram 26 % |
 | emu_m3 (placeholder) | cortex-m3 | i2ct_2 | 23752 | 1128 | 4 | 16236 | 2048 | 256 | 28 | 24884 / 114688 | 18572 / 65472 | ram 28 % |
 | emu_m3 (placeholder) | cortex-m3 | layout | 6164 | 12 | 4 | 816 | 1024 | 264 | 32 | 6180 / 114688 | 2140 / 65472 | load 5 % |
 | emu_m3 (placeholder) | cortex-m3 | layout_lto | 5304 | 12 | 4 | 688 | 1024 | 264 | 32 | 5320 / 114688 | 2012 / 65472 | load 5 % |
-| emu_m3 (placeholder) | cortex-m3 | modhost | 40424 | 4144 | 224 | 11236 | 512 | 128 | 0 | 44792 / 114688 | 12100 / 65472 | load 39 % |
+| emu_m3 (placeholder) | cortex-m3 | modhost | 40448 | 4144 | 224 | 11236 | 512 | 128 | 0 | 44816 / 114688 | 12100 / 65472 | load 39 % |
 | emu_m3 (placeholder) | cortex-m3 | native | 7852 | 468 | 0 | 3152 | 1024 | 256 | 28 | 8320 / 114688 | 4460 / 65472 | load 74 % |
-| emu_m3 (placeholder) | cortex-m3 | paths | 43460 | 3604 | 64 | 16116 | 1024 | 8456 | 28 | 47128 / 114688 | 25688 / 65472 | load 41 % |
+| emu_m3 (placeholder) | cortex-m3 | paths | 43788 | 3648 | 64 | 16116 | 1024 | 8456 | 28 | 47500 / 114688 | 25688 / 65472 | load 41 % |
 | emu_m3 (placeholder) | cortex-m3 | port_conf | 18680 | 1288 | 48 | 4948 | 2048 | 352 | 28 | 20016 / 114688 | 7424 / 65472 | load 17 % |
 | emu_m3 (placeholder) | cortex-m3 | port_drv | 10764 | 632 | 32 | 3044 | 1024 | 352 | 28 | 11428 / 114688 | 4480 / 65472 | load 10 % |
 | emu_m3 (placeholder) | cortex-m3 | smp_demo | 9812 | 36 | 0 | 17060 | 1024 | 256 | 28 | 9848 / 114688 | 18368 / 65472 | load 80 % |
@@ -137,11 +137,11 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m3 (placeholder) | cortex-m3 | trig_soft_any_2 | 13636 | 92 | 0 | 2384 | 2048 | 256 | 28 | 13728 / 114688 | 4716 / 65472 | load 12 % |
 | emu_m3 (placeholder) | cortex-m3 | trigmod_1 | 22536 | 1148 | 0 | 2636 | 1024 | 128 | 0 | 23684 / 114688 | 3788 / 65472 | load 21 % |
 | emu_m3 (placeholder) | cortex-m3 | trigmod_2 | 26112 | 1148 | 0 | 3040 | 2048 | 256 | 28 | 27260 / 114688 | 5372 / 65472 | load 24 % |
-| emu_m3 (placeholder) | cortex-m3 | two_users_1 | 26032 | 1692 | 32 | 3516 | 1024 | 128 | 0 | 27756 / 114688 | 4700 / 65472 | load 24 % |
-| emu_m3 (placeholder) | cortex-m3 | two_users_2 | 29336 | 1692 | 32 | 3916 | 2048 | 256 | 28 | 31060 / 114688 | 6280 / 65472 | load 27 % |
-| emu_m3 (placeholder) | cortex-m3 | upd_app | 32484 | 3408 | 64 | 6848 | 2048 | 256 | 28 | 35956 / 114688 | 9244 / 65472 | load 31 % |
-| emu_m3 (placeholder) | cortex-m3 | upd_diag | 34412 | 3656 | 128 | 6848 | 2048 | 256 | 28 | 38196 / 114688 | 9308 / 65472 | load 33 % |
-| emu_m3_s (placeholder) | cortex-m3 | crash | 45008 | 3856 | 352 | 16220 | 512 | 384 | 0 | 49216 / 81920 | 17468 / 49104 | load 60 % |
+| emu_m3 (placeholder) | cortex-m3 | two_users_1 | 26368 | 1740 | 32 | 3516 | 1024 | 128 | 0 | 28140 / 114688 | 4700 / 65472 | load 25 % |
+| emu_m3 (placeholder) | cortex-m3 | two_users_2 | 29664 | 1740 | 32 | 3916 | 2048 | 256 | 28 | 31436 / 114688 | 6280 / 65472 | load 27 % |
+| emu_m3 (placeholder) | cortex-m3 | upd_app | 32804 | 3452 | 64 | 6848 | 2048 | 256 | 28 | 36320 / 114688 | 9244 / 65472 | load 32 % |
+| emu_m3 (placeholder) | cortex-m3 | upd_diag | 34732 | 3704 | 128 | 6848 | 2048 | 256 | 28 | 38564 / 114688 | 9308 / 65472 | load 34 % |
+| emu_m3_s (placeholder) | cortex-m3 | crash | 45028 | 3856 | 352 | 16220 | 512 | 384 | 0 | 49236 / 81920 | 17468 / 49104 | load 60 % |
 | emu_m3_s (placeholder) | cortex-m3 | diag_log | 15176 | 1852 | 96 | 4672 | 512 | 1376 | 0 | 17124 / 81920 | 6656 / 49104 | load 21 % |
 | emu_m3_s (placeholder) | cortex-m3 | diag_shell | 17620 | 2028 | 192 | 3796 | 512 | 600 | 0 | 19840 / 81920 | 5100 / 49104 | load 24 % |
 | emu_m3_s (placeholder) | cortex-m3 | dma250 | 7188 | 168 | 0 | 1932 | 512 | 128 | 0 | 7356 / 81920 | 2572 / 49104 | load 9 % |
@@ -150,9 +150,9 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m3_s (placeholder) | cortex-m3 | i2ct_1 | 20244 | 1128 | 4 | 15832 | 1024 | 128 | 0 | 21376 / 81920 | 16988 / 49104 | ram 35 % |
 | emu_m3_s (placeholder) | cortex-m3 | layout | 3864 | 12 | 4 | 480 | 512 | 136 | 4 | 3880 / 81920 | 1136 / 49104 | load 5 % |
 | emu_m3_s (placeholder) | cortex-m3 | layout_lto | 3116 | 12 | 4 | 392 | 512 | 136 | 4 | 3132 / 81920 | 1048 / 49104 | load 4 % |
-| emu_m3_s (placeholder) | cortex-m3 | modhost | 40352 | 4144 | 224 | 11236 | 512 | 128 | 0 | 44720 / 81920 | 12100 / 49104 | load 55 % |
+| emu_m3_s (placeholder) | cortex-m3 | modhost | 40376 | 4144 | 224 | 11236 | 512 | 128 | 0 | 44744 / 81920 | 12100 / 49104 | load 55 % |
 | emu_m3_s (placeholder) | cortex-m3 | native | 5188 | 468 | 0 | 2816 | 512 | 128 | 0 | 5656 / 81920 | 3456 / 49104 | load 79 % |
-| emu_m3_s (placeholder) | cortex-m3 | paths | 39444 | 3604 | 64 | 15700 | 512 | 8328 | 0 | 43112 / 81920 | 24604 / 49104 | load 53 % |
+| emu_m3_s (placeholder) | cortex-m3 | paths | 39780 | 3648 | 64 | 15700 | 512 | 8328 | 0 | 43492 / 81920 | 24604 / 49104 | load 53 % |
 | emu_m3_s (placeholder) | cortex-m3 | port_conf | 14036 | 1260 | 48 | 4508 | 1024 | 224 | 0 | 15344 / 81920 | 5804 / 49104 | load 19 % |
 | emu_m3_s (placeholder) | cortex-m3 | port_drv | 7928 | 636 | 32 | 2700 | 512 | 224 | 0 | 8596 / 81920 | 3468 / 49104 | load 10 % |
 | emu_m3_s (placeholder) | cortex-m3 | smp_demo | 7048 | 36 | 0 | 16720 | 512 | 128 | 0 | 7084 / 81920 | 17360 / 49104 | ram 77 % |
@@ -170,11 +170,11 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | qemu_m3 | cortex-m3 | dma_options | 14220 | 472 | 32 | 3872 | 512 | 128 | 0 | 14724 / 4177920 | 4544 / 4194256 | load 13 % |
 | qemu_m3 | cortex-m3 | layout | 6412 | 132 | 36 | 532 | 512 | 136 | 4 | 6580 / 4177920 | 1220 / 4194256 | load 6 % |
 | qemu_m3 | cortex-m3 | layout_lto | 5028 | 128 | 4 | 440 | 512 | 136 | 4 | 5160 / 4177920 | 1096 / 4194256 | load 4 % |
-| qemu_m3 | cortex-m3 | modhost | 43928 | 4412 | 256 | 11384 | 512 | 128 | 0 | 48596 / 4177920 | 12280 / 4194256 | load 42 % |
+| qemu_m3 | cortex-m3 | modhost | 43952 | 4412 | 256 | 11384 | 512 | 128 | 0 | 48620 / 4177920 | 12280 / 4194256 | load 42 % |
 | qemu_m3 | cortex-m3 | native | 10312 | 1296 | 32 | 2868 | 512 | 128 | 0 | 11640 / 4177920 | 3540 / 4194256 | load 76 % |
 | qemu_m3 | cortex-m3 | native_builtin | 11120 | 800 | 32 | 6556 | 1024 | 128 | 0 | 11952 / 4177920 | 7740 / 4194256 | ram 12 % |
 | qemu_m3 | cortex-m3 | native_cost | 10272 | 272 | 32 | 2972 | 1024 | 128 | 0 | 10576 / 4177920 | 4156 / 4194256 | load 9 % |
-| qemu_m3 | cortex-m3 | native_loader | 37412 | 1788 | 64 | 39340 | 512 | 128 | 0 | 39264 / 4177920 | 40044 / 4194256 | ram 61 % |
+| qemu_m3 | cortex-m3 | native_loader | 37436 | 1788 | 64 | 39340 | 512 | 128 | 0 | 39288 / 4177920 | 40044 / 4194256 | ram 61 % |
 | qemu_m3 | cortex-m3 | native_mod | 24796 | 3692 | 80 | 21188 | 512 | 128 | 0 | 28568 / 4177920 | 21908 / 4194256 | ram 33 % |
 | qemu_m3 | cortex-m3 | port_conf | 14092 | 1084 | 48 | 4432 | 512 | 224 | 0 | 15224 / 4177920 | 5216 / 4194256 | load 13 % |
 | qemu_m3 | cortex-m3 | port_drv | 9264 | 640 | 32 | 2716 | 512 | 224 | 0 | 9936 / 4177920 | 3484 / 4194256 | load 9 % |
@@ -183,122 +183,122 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | qemu_m3 | cortex-m3 | trig_vsync | 15848 | 852 | 32 | 4864 | 1024 | 128 | 0 | 16732 / 4177920 | 6048 / 4194256 | load 80 % |
 | qemu_m4f | cortex-m4f | dma | 13360 | 472 | 32 | 2804 | 512 | 256 | 0 | 13864 / 4177920 | 3604 / 4194256 | load 12 % |
 | qemu_m4f | cortex-m4f | dma250 | 9420 | 264 | 32 | 1976 | 512 | 256 | 0 | 9716 / 4177920 | 2776 / 4194256 | load 8 % |
-| qemu_m4f | cortex-m4f | dma250_all | 9684 | 264 | 32 | 2372 | 512 | 256 | 0 | 9980 / 4177920 | 3172 / 4194256 | load 9 % |
-| qemu_m4f | cortex-m4f | dma_options | 14328 | 472 | 32 | 3872 | 512 | 256 | 0 | 14832 / 4177920 | 4672 / 4194256 | load 13 % |
+| qemu_m4f | cortex-m4f | dma250_all | 9680 | 264 | 32 | 2372 | 512 | 256 | 0 | 9976 / 4177920 | 3172 / 4194256 | load 9 % |
+| qemu_m4f | cortex-m4f | dma_options | 14324 | 472 | 32 | 3872 | 512 | 256 | 0 | 14828 / 4177920 | 4672 / 4194256 | load 13 % |
 | qemu_m4f | cortex-m4f | layout | 6516 | 132 | 36 | 532 | 512 | 264 | 4 | 6684 / 4177920 | 1348 / 4194256 | load 6 % |
 | qemu_m4f | cortex-m4f | layout_lto | 5116 | 128 | 4 | 440 | 512 | 264 | 4 | 5248 / 4177920 | 1224 / 4194256 | load 5 % |
-| qemu_m4f | cortex-m4f | modhost | 44076 | 4412 | 256 | 11384 | 512 | 256 | 0 | 48744 / 4177920 | 12408 / 4194256 | load 43 % |
+| qemu_m4f | cortex-m4f | modhost | 44080 | 4412 | 256 | 11384 | 512 | 256 | 0 | 48748 / 4177920 | 12408 / 4194256 | load 43 % |
 | qemu_m4f | cortex-m4f | native | 10436 | 1296 | 32 | 2868 | 512 | 256 | 0 | 11764 / 4177920 | 3668 / 4194256 | load 77 % |
-| qemu_m4f | cortex-m4f | native_builtin | 11240 | 800 | 32 | 6556 | 1024 | 256 | 0 | 12072 / 4177920 | 7868 / 4194256 | ram 12 % |
+| qemu_m4f | cortex-m4f | native_builtin | 11244 | 800 | 32 | 6556 | 1024 | 256 | 0 | 12076 / 4177920 | 7868 / 4194256 | ram 12 % |
 | qemu_m4f | cortex-m4f | native_cost | 10384 | 272 | 32 | 2972 | 1024 | 256 | 0 | 10688 / 4177920 | 4284 / 4194256 | load 9 % |
-| qemu_m4f | cortex-m4f | native_loader | 37556 | 1788 | 64 | 39340 | 512 | 256 | 0 | 39408 / 4177920 | 40172 / 4194256 | ram 61 % |
-| qemu_m4f | cortex-m4f | native_mod | 24940 | 3692 | 80 | 21188 | 512 | 256 | 0 | 28712 / 4177920 | 22036 / 4194256 | ram 34 % |
-| qemu_m4f | cortex-m4f | port_conf | 14316 | 1084 | 48 | 4432 | 512 | 352 | 0 | 15448 / 4177920 | 5344 / 4194256 | load 13 % |
+| qemu_m4f | cortex-m4f | native_loader | 37564 | 1788 | 64 | 39340 | 512 | 256 | 0 | 39416 / 4177920 | 40172 / 4194256 | ram 61 % |
+| qemu_m4f | cortex-m4f | native_mod | 24920 | 3692 | 80 | 21188 | 512 | 256 | 0 | 28692 / 4177920 | 22036 / 4194256 | ram 34 % |
+| qemu_m4f | cortex-m4f | port_conf | 14308 | 1084 | 48 | 4432 | 512 | 352 | 0 | 15440 / 4177920 | 5344 / 4194256 | load 13 % |
 | qemu_m4f | cortex-m4f | port_drv | 9380 | 640 | 32 | 2716 | 512 | 352 | 0 | 10052 / 4177920 | 3612 / 4194256 | load 9 % |
 | qemu_m4f | cortex-m4f | smp_demo | 10344 | 876 | 32 | 16772 | 512 | 256 | 0 | 11252 / 4177920 | 17572 / 4194256 | load 78 % |
-| qemu_m4f | cortex-m4f | smp_demo_lto | 8940 | 872 | 32 | 16676 | 512 | 256 | 0 | 9844 / 4177920 | 17476 / 4194256 | ram 78 % |
-| qemu_m4f | cortex-m4f | trig_vsync | 15976 | 852 | 32 | 4864 | 1024 | 256 | 0 | 16860 / 4177920 | 6176 / 4194256 | ram 80 % |
-| qemu_m7f | cortex-m7f | dma | 13696 | 472 | 32 | 3036 | 512 | 256 | 0 | 14200 / 4177920 | 3836 / 4194256 | load 12 % |
+| qemu_m4f | cortex-m4f | smp_demo_lto | 8936 | 872 | 32 | 16676 | 512 | 256 | 0 | 9840 / 4177920 | 17476 / 4194256 | ram 78 % |
+| qemu_m4f | cortex-m4f | trig_vsync | 15968 | 852 | 32 | 4864 | 1024 | 256 | 0 | 16852 / 4177920 | 6176 / 4194256 | ram 80 % |
+| qemu_m7f | cortex-m7f | dma | 13700 | 472 | 32 | 3036 | 512 | 256 | 0 | 14204 / 4177920 | 3836 / 4194256 | load 12 % |
 | qemu_m7f | cortex-m7f | dma250 | 9700 | 264 | 32 | 1976 | 512 | 256 | 0 | 9996 / 4177920 | 2776 / 4194256 | load 9 % |
-| qemu_m7f | cortex-m7f | dma250_all | 9976 | 264 | 32 | 2372 | 512 | 256 | 0 | 10272 / 4177920 | 3172 / 4194256 | load 9 % |
-| qemu_m7f | cortex-m7f | dma_options | 14700 | 472 | 32 | 4124 | 512 | 256 | 0 | 15204 / 4177920 | 4924 / 4194256 | load 13 % |
+| qemu_m7f | cortex-m7f | dma250_all | 9972 | 264 | 32 | 2372 | 512 | 256 | 0 | 10268 / 4177920 | 3172 / 4194256 | load 9 % |
+| qemu_m7f | cortex-m7f | dma_options | 14696 | 472 | 32 | 4124 | 512 | 256 | 0 | 15200 / 4177920 | 4924 / 4194256 | load 13 % |
 | qemu_m7f | cortex-m7f | layout | 6664 | 132 | 36 | 532 | 512 | 264 | 4 | 6832 / 4177920 | 1348 / 4194256 | load 6 % |
 | qemu_m7f | cortex-m7f | layout_lto | 5232 | 128 | 4 | 440 | 512 | 264 | 4 | 5364 / 4177920 | 1224 / 4194256 | load 5 % |
-| qemu_m7f | cortex-m7f | modhost | 44388 | 4436 | 256 | 11384 | 512 | 256 | 0 | 49080 / 4177920 | 12408 / 4194256 | load 43 % |
+| qemu_m7f | cortex-m7f | modhost | 44392 | 4436 | 256 | 11384 | 512 | 256 | 0 | 49084 / 4177920 | 12408 / 4194256 | load 43 % |
 | qemu_m7f | cortex-m7f | native | 10584 | 1296 | 32 | 2868 | 512 | 256 | 0 | 11912 / 4177920 | 3668 / 4194256 | load 78 % |
-| qemu_m7f | cortex-m7f | native_builtin | 11392 | 800 | 32 | 6556 | 1024 | 256 | 0 | 12224 / 4177920 | 7868 / 4194256 | ram 12 % |
+| qemu_m7f | cortex-m7f | native_builtin | 11396 | 800 | 32 | 6556 | 1024 | 256 | 0 | 12228 / 4177920 | 7868 / 4194256 | ram 12 % |
 | qemu_m7f | cortex-m7f | native_cost | 10536 | 272 | 32 | 2972 | 1024 | 256 | 0 | 10840 / 4177920 | 4284 / 4194256 | load 9 % |
-| qemu_m7f | cortex-m7f | native_loader | 37764 | 1788 | 64 | 39340 | 512 | 256 | 0 | 39616 / 4177920 | 40172 / 4194256 | ram 61 % |
-| qemu_m7f | cortex-m7f | native_mod | 25168 | 3692 | 80 | 21188 | 512 | 256 | 0 | 28940 / 4177920 | 22036 / 4194256 | ram 34 % |
-| qemu_m7f | cortex-m7f | port_conf | 14596 | 1084 | 48 | 4624 | 512 | 352 | 0 | 15728 / 4177920 | 5536 / 4194256 | load 14 % |
+| qemu_m7f | cortex-m7f | native_loader | 37776 | 1788 | 64 | 39340 | 512 | 256 | 0 | 39628 / 4177920 | 40172 / 4194256 | ram 61 % |
+| qemu_m7f | cortex-m7f | native_mod | 25152 | 3692 | 80 | 21188 | 512 | 256 | 0 | 28924 / 4177920 | 22036 / 4194256 | ram 34 % |
+| qemu_m7f | cortex-m7f | port_conf | 14592 | 1084 | 48 | 4624 | 512 | 352 | 0 | 15724 / 4177920 | 5536 / 4194256 | load 14 % |
 | qemu_m7f | cortex-m7f | port_drv | 9612 | 640 | 32 | 2716 | 512 | 352 | 0 | 10284 / 4177920 | 3612 / 4194256 | load 9 % |
 | qemu_m7f | cortex-m7f | smp_demo | 10488 | 876 | 32 | 16772 | 512 | 256 | 0 | 11396 / 4177920 | 17572 / 4194256 | load 79 % |
 | qemu_m7f | cortex-m7f | smp_demo_lto | 9056 | 872 | 32 | 16676 | 512 | 256 | 0 | 9960 / 4177920 | 17476 / 4194256 | ram 78 % |
-| qemu_m7f | cortex-m7f | trig_vsync | 16120 | 852 | 32 | 4864 | 1024 | 256 | 0 | 17004 / 4177920 | 6176 / 4194256 | load 81 % |
-| ref_m0 (placeholder) | cortex-m0 | modhost | 61264 | 6092 | 256 | 11544 | 512 | 128 | 0 | 67612 / 114688 | 12440 / 65448 | load 59 % |
-| ref_m0 (placeholder) | cortex-m0 | native | 28540 | 2144 | 32 | 3380 | 1024 | 256 | 28 | 30716 / 114688 | 4720 / 65448 | load 86 % |
-| ref_m0 (placeholder) | cortex-m0 | native_mod | 43656 | 4576 | 80 | 21708 | 1024 | 256 | 28 | 48312 / 114688 | 23096 / 65448 | load 42 % |
-| ref_m0 (placeholder) | cortex-m0 | port_conf | 33628 | 2356 | 48 | 5048 | 1024 | 352 | 28 | 36032 / 114688 | 6500 / 65448 | load 31 % |
-| ref_m0 (placeholder) | cortex-m0 | port_drv | 28296 | 1892 | 32 | 3276 | 1024 | 352 | 28 | 30220 / 114688 | 4712 / 65448 | load 26 % |
+| qemu_m7f | cortex-m7f | trig_vsync | 16112 | 852 | 32 | 4864 | 1024 | 256 | 0 | 16996 / 4177920 | 6176 / 4194256 | load 81 % |
+| ref_m0 (placeholder) | cortex-m0 | modhost | 61592 | 6140 | 256 | 11544 | 512 | 128 | 0 | 67988 / 114688 | 12440 / 65448 | load 59 % |
+| ref_m0 (placeholder) | cortex-m0 | native | 28868 | 2192 | 32 | 3380 | 1024 | 256 | 28 | 31092 / 114688 | 4720 / 65448 | load 87 % |
+| ref_m0 (placeholder) | cortex-m0 | native_mod | 43984 | 4620 | 80 | 21708 | 1024 | 256 | 28 | 48684 / 114688 | 23096 / 65448 | load 42 % |
+| ref_m0 (placeholder) | cortex-m0 | port_conf | 33956 | 2400 | 48 | 5048 | 1024 | 352 | 28 | 36404 / 114688 | 6500 / 65448 | load 32 % |
+| ref_m0 (placeholder) | cortex-m0 | port_drv | 28624 | 1940 | 32 | 3276 | 1024 | 352 | 28 | 30596 / 114688 | 4712 / 65448 | load 27 % |
 | ref_m0 (placeholder) | cortex-m0 | smp_demo | 16168 | 884 | 32 | 17152 | 1024 | 256 | 28 | 17084 / 114688 | 18492 / 65448 | load 79 % |
 | ref_m0 (placeholder) | cortex-m0 | smp_demo_lto | 14636 | 884 | 32 | 17056 | 1024 | 256 | 28 | 15552 / 114688 | 18396 / 65448 | load 80 % |
-| ref_m3 (placeholder) | cortex-m3 | emmc_fs | 54616 | 2224 | 64 | 6368 | 2048 | 512 | 44 | 56904 / 114688 | 9036 / 65448 | load 50 % |
-| ref_m3 (placeholder) | cortex-m3 | i2c_target | 44900 | 2640 | 36 | 11148 | 2048 | 512 | 44 | 47576 / 114688 | 13788 / 65448 | load 41 % |
-| ref_m3 (placeholder) | cortex-m3 | modhost | 74056 | 7156 | 256 | 13432 | 512 | 128 | 0 | 81468 / 114688 | 14328 / 65448 | load 71 % |
-| ref_m3 (placeholder) | cortex-m3 | native | 39808 | 3100 | 32 | 4476 | 2048 | 512 | 44 | 42940 / 114688 | 7112 / 65448 | load 84 % |
-| ref_m3 (placeholder) | cortex-m3 | native_mod | 55140 | 5580 | 80 | 22804 | 2048 | 512 | 44 | 60800 / 114688 | 25488 / 65448 | load 53 % |
-| ref_m3 (placeholder) | cortex-m3 | port_conf | 45196 | 2912 | 48 | 8028 | 2048 | 608 | 44 | 48156 / 114688 | 10776 / 65448 | load 42 % |
-| ref_m3 (placeholder) | cortex-m3 | port_drv | 41240 | 2456 | 32 | 5260 | 2048 | 608 | 44 | 43728 / 114688 | 7992 / 65448 | load 38 % |
+| ref_m3 (placeholder) | cortex-m3 | emmc_fs | 55076 | 2272 | 64 | 6368 | 2048 | 512 | 44 | 57412 / 114688 | 9036 / 65448 | load 50 % |
+| ref_m3 (placeholder) | cortex-m3 | i2c_target | 45240 | 2684 | 36 | 11148 | 2048 | 512 | 44 | 47960 / 114688 | 13788 / 65448 | load 42 % |
+| ref_m3 (placeholder) | cortex-m3 | modhost | 74504 | 7200 | 256 | 13432 | 512 | 128 | 0 | 81960 / 114688 | 14328 / 65448 | load 71 % |
+| ref_m3 (placeholder) | cortex-m3 | native | 40148 | 3148 | 32 | 4476 | 2048 | 512 | 44 | 43328 / 114688 | 7112 / 65448 | load 85 % |
+| ref_m3 (placeholder) | cortex-m3 | native_mod | 55480 | 5628 | 80 | 22804 | 2048 | 512 | 44 | 61188 / 114688 | 25488 / 65448 | load 53 % |
+| ref_m3 (placeholder) | cortex-m3 | port_conf | 45536 | 2960 | 48 | 8028 | 2048 | 608 | 44 | 48544 / 114688 | 10776 / 65448 | load 42 % |
+| ref_m3 (placeholder) | cortex-m3 | port_drv | 41580 | 2504 | 32 | 5260 | 2048 | 608 | 44 | 44116 / 114688 | 7992 / 65448 | load 38 % |
 | ref_m3 (placeholder) | cortex-m3 | smp_demo | 15584 | 1284 | 32 | 17712 | 2048 | 512 | 44 | 16900 / 114688 | 20348 / 65448 | load 81 % |
 | ref_m3 (placeholder) | cortex-m3 | smp_demo_lto | 14172 | 1284 | 32 | 17616 | 2048 | 512 | 44 | 15488 / 114688 | 20252 / 65448 | load 80 % |
-| ref_m3 (placeholder) | cortex-m3 | two_users | 41668 | 2108 | 32 | 4528 | 2048 | 512 | 44 | 43808 / 114688 | 7164 / 65448 | load 38 % |
-| ref_m3_b (placeholder) | cortex-m3 | emmc_fs | 56220 | 2252 | 64 | 6964 | 2048 | 512 | 44 | 58536 / 114688 | 9632 / 65448 | load 51 % |
-| ref_m3_b (placeholder) | cortex-m3 | i2c_target | 46504 | 2668 | 36 | 11740 | 2048 | 512 | 44 | 49208 / 114688 | 14380 / 65448 | load 43 % |
-| ref_m3_b (placeholder) | cortex-m3 | modhost | 75708 | 7184 | 256 | 14024 | 512 | 128 | 0 | 83148 / 114688 | 14920 / 65448 | load 72 % |
-| ref_m3_b (placeholder) | cortex-m3 | native | 41416 | 3128 | 32 | 5072 | 2048 | 512 | 44 | 44576 / 114688 | 7708 / 65448 | load 87 % |
-| ref_m3_b (placeholder) | cortex-m3 | native_mod | 56744 | 5608 | 80 | 23400 | 2048 | 512 | 44 | 62432 / 114688 | 26084 / 65448 | load 54 % |
-| ref_m3_b (placeholder) | cortex-m3 | port_conf | 46800 | 2944 | 48 | 8624 | 2048 | 608 | 44 | 49792 / 114688 | 11372 / 65448 | load 43 % |
-| ref_m3_b (placeholder) | cortex-m3 | port_drv | 42848 | 2484 | 32 | 5856 | 2048 | 608 | 44 | 45364 / 114688 | 8588 / 65448 | load 40 % |
+| ref_m3 (placeholder) | cortex-m3 | two_users | 42088 | 2152 | 32 | 4528 | 2048 | 512 | 44 | 44272 / 114688 | 7164 / 65448 | load 39 % |
+| ref_m3_b (placeholder) | cortex-m3 | emmc_fs | 56680 | 2300 | 64 | 6964 | 2048 | 512 | 44 | 59044 / 114688 | 9632 / 65448 | load 51 % |
+| ref_m3_b (placeholder) | cortex-m3 | i2c_target | 46844 | 2712 | 36 | 11740 | 2048 | 512 | 44 | 49592 / 114688 | 14380 / 65448 | load 43 % |
+| ref_m3_b (placeholder) | cortex-m3 | modhost | 76156 | 7228 | 256 | 14024 | 512 | 128 | 0 | 83640 / 114688 | 14920 / 65448 | load 73 % |
+| ref_m3_b (placeholder) | cortex-m3 | native | 41756 | 3176 | 32 | 5072 | 2048 | 512 | 44 | 44964 / 114688 | 7708 / 65448 | load 88 % |
+| ref_m3_b (placeholder) | cortex-m3 | native_mod | 57084 | 5652 | 80 | 23400 | 2048 | 512 | 44 | 62816 / 114688 | 26084 / 65448 | load 55 % |
+| ref_m3_b (placeholder) | cortex-m3 | port_conf | 47140 | 2988 | 48 | 8624 | 2048 | 608 | 44 | 50176 / 114688 | 11372 / 65448 | load 44 % |
+| ref_m3_b (placeholder) | cortex-m3 | port_drv | 43188 | 2532 | 32 | 5856 | 2048 | 608 | 44 | 45752 / 114688 | 8588 / 65448 | load 40 % |
 | ref_m3_b (placeholder) | cortex-m3 | smp_demo | 15584 | 1284 | 32 | 17712 | 2048 | 512 | 44 | 16900 / 114688 | 20348 / 65448 | load 81 % |
 | ref_m3_b (placeholder) | cortex-m3 | smp_demo_lto | 14172 | 1284 | 32 | 17616 | 2048 | 512 | 44 | 15488 / 114688 | 20252 / 65448 | load 80 % |
-| ref_m3_b (placeholder) | cortex-m3 | two_users | 43276 | 2132 | 32 | 5124 | 2048 | 512 | 44 | 45440 / 114688 | 7760 / 65448 | load 40 % |
-| ref_m3_pio (placeholder) | cortex-m3 | emmc_fs | 52632 | 2200 | 64 | 6344 | 2048 | 512 | 44 | 54896 / 114688 | 9012 / 65448 | load 48 % |
-| ref_m3_pio (placeholder) | cortex-m3 | i2c_target | 43008 | 2616 | 36 | 11124 | 2048 | 512 | 44 | 45660 / 114688 | 13764 / 65448 | load 40 % |
-| ref_m3_pio (placeholder) | cortex-m3 | modhost | 73200 | 7156 | 256 | 13408 | 512 | 128 | 0 | 80612 / 114688 | 14304 / 65448 | load 70 % |
-| ref_m3_pio (placeholder) | cortex-m3 | native | 37920 | 3076 | 32 | 4452 | 2048 | 512 | 44 | 41028 / 114688 | 7088 / 65448 | load 80 % |
-| ref_m3_pio (placeholder) | cortex-m3 | native_mod | 53284 | 5556 | 80 | 22780 | 2048 | 512 | 44 | 58920 / 114688 | 25464 / 65448 | load 51 % |
-| ref_m3_pio (placeholder) | cortex-m3 | port_conf | 43212 | 2892 | 48 | 8004 | 2048 | 608 | 44 | 46152 / 114688 | 10752 / 65448 | load 40 % |
-| ref_m3_pio (placeholder) | cortex-m3 | port_drv | 40384 | 2460 | 32 | 5236 | 2048 | 608 | 44 | 42876 / 114688 | 7968 / 65448 | load 37 % |
+| ref_m3_b (placeholder) | cortex-m3 | two_users | 43692 | 2180 | 32 | 5124 | 2048 | 512 | 44 | 45904 / 114688 | 7760 / 65448 | load 40 % |
+| ref_m3_pio (placeholder) | cortex-m3 | emmc_fs | 53092 | 2248 | 64 | 6344 | 2048 | 512 | 44 | 55404 / 114688 | 9012 / 65448 | load 48 % |
+| ref_m3_pio (placeholder) | cortex-m3 | i2c_target | 43348 | 2660 | 36 | 11124 | 2048 | 512 | 44 | 46044 / 114688 | 13764 / 65448 | load 40 % |
+| ref_m3_pio (placeholder) | cortex-m3 | modhost | 73648 | 7200 | 256 | 13408 | 512 | 128 | 0 | 81104 / 114688 | 14304 / 65448 | load 71 % |
+| ref_m3_pio (placeholder) | cortex-m3 | native | 38260 | 3124 | 32 | 4452 | 2048 | 512 | 44 | 41416 / 114688 | 7088 / 65448 | load 81 % |
+| ref_m3_pio (placeholder) | cortex-m3 | native_mod | 53624 | 5600 | 80 | 22780 | 2048 | 512 | 44 | 59304 / 114688 | 25464 / 65448 | load 52 % |
+| ref_m3_pio (placeholder) | cortex-m3 | port_conf | 43552 | 2940 | 48 | 8004 | 2048 | 608 | 44 | 46540 / 114688 | 10752 / 65448 | load 41 % |
+| ref_m3_pio (placeholder) | cortex-m3 | port_drv | 40724 | 2504 | 32 | 5236 | 2048 | 608 | 44 | 43260 / 114688 | 7968 / 65448 | load 38 % |
 | ref_m3_pio (placeholder) | cortex-m3 | smp_demo | 15584 | 1284 | 32 | 17712 | 2048 | 512 | 44 | 16900 / 114688 | 20348 / 65448 | load 81 % |
 | ref_m3_pio (placeholder) | cortex-m3 | smp_demo_lto | 14172 | 1284 | 32 | 17616 | 2048 | 512 | 44 | 15488 / 114688 | 20252 / 65448 | load 80 % |
-| ref_m3_pio (placeholder) | cortex-m3 | two_users | 39688 | 2080 | 32 | 4504 | 2048 | 512 | 44 | 41800 / 114688 | 7140 / 65448 | load 36 % |
-| ref_m3_q (placeholder) | cortex-m3 | emmc_fs | 55672 | 2372 | 64 | 6512 | 2048 | 512 | 44 | 58108 / 114688 | 9180 / 65448 | load 51 % |
-| ref_m3_q (placeholder) | cortex-m3 | i2c_target | 45956 | 2784 | 36 | 11292 | 2048 | 512 | 44 | 48776 / 114688 | 13932 / 65448 | load 43 % |
-| ref_m3_q (placeholder) | cortex-m3 | modhost | 75076 | 7316 | 256 | 13576 | 512 | 128 | 0 | 82648 / 114688 | 14472 / 65448 | load 72 % |
-| ref_m3_q (placeholder) | cortex-m3 | native | 40864 | 3248 | 32 | 4620 | 2048 | 512 | 44 | 44144 / 114688 | 7256 / 65448 | load 86 % |
-| ref_m3_q (placeholder) | cortex-m3 | native_mod | 56196 | 5744 | 80 | 22952 | 2048 | 512 | 44 | 62020 / 114688 | 25636 / 65448 | load 54 % |
-| ref_m3_q (placeholder) | cortex-m3 | port_conf | 46252 | 3060 | 48 | 8172 | 2048 | 608 | 44 | 49360 / 114688 | 10920 / 65448 | load 43 % |
-| ref_m3_q (placeholder) | cortex-m3 | port_drv | 42296 | 2608 | 32 | 5404 | 2048 | 608 | 44 | 44936 / 114688 | 8136 / 65448 | load 39 % |
+| ref_m3_pio (placeholder) | cortex-m3 | two_users | 40104 | 2128 | 32 | 4504 | 2048 | 512 | 44 | 42264 / 114688 | 7140 / 65448 | load 37 % |
+| ref_m3_q (placeholder) | cortex-m3 | emmc_fs | 56132 | 2416 | 64 | 6512 | 2048 | 512 | 44 | 58612 / 114688 | 9180 / 65448 | load 51 % |
+| ref_m3_q (placeholder) | cortex-m3 | i2c_target | 46296 | 2832 | 36 | 11292 | 2048 | 512 | 44 | 49164 / 114688 | 13932 / 65448 | load 43 % |
+| ref_m3_q (placeholder) | cortex-m3 | modhost | 75528 | 7364 | 256 | 13576 | 512 | 128 | 0 | 83148 / 114688 | 14472 / 65448 | load 72 % |
+| ref_m3_q (placeholder) | cortex-m3 | native | 41204 | 3292 | 32 | 4620 | 2048 | 512 | 44 | 44528 / 114688 | 7256 / 65448 | load 87 % |
+| ref_m3_q (placeholder) | cortex-m3 | native_mod | 56536 | 5788 | 80 | 22952 | 2048 | 512 | 44 | 62404 / 114688 | 25636 / 65448 | load 54 % |
+| ref_m3_q (placeholder) | cortex-m3 | port_conf | 46592 | 3108 | 48 | 8172 | 2048 | 608 | 44 | 49748 / 114688 | 10920 / 65448 | load 43 % |
+| ref_m3_q (placeholder) | cortex-m3 | port_drv | 42636 | 2652 | 32 | 5404 | 2048 | 608 | 44 | 45320 / 114688 | 8136 / 65448 | load 40 % |
 | ref_m3_q (placeholder) | cortex-m3 | smp_demo | 15584 | 1284 | 32 | 17712 | 2048 | 512 | 44 | 16900 / 114688 | 20348 / 65448 | load 81 % |
 | ref_m3_q (placeholder) | cortex-m3 | smp_demo_lto | 14172 | 1284 | 32 | 17616 | 2048 | 512 | 44 | 15488 / 114688 | 20252 / 65448 | load 80 % |
-| ref_m3_q (placeholder) | cortex-m3 | two_users | 42724 | 2252 | 32 | 4672 | 2048 | 512 | 44 | 45008 / 114688 | 7308 / 65448 | load 39 % |
-| ref_m3_r2 (placeholder) | cortex-m3 | emmc_fs | 54632 | 2224 | 64 | 6368 | 2048 | 512 | 44 | 56920 / 114688 | 9036 / 65448 | load 50 % |
-| ref_m3_r2 (placeholder) | cortex-m3 | i2c_target | 44916 | 2640 | 36 | 11148 | 2048 | 512 | 44 | 47592 / 114688 | 13788 / 65448 | load 41 % |
-| ref_m3_r2 (placeholder) | cortex-m3 | modhost | 74056 | 7156 | 256 | 13432 | 512 | 128 | 0 | 81468 / 114688 | 14328 / 65448 | load 71 % |
-| ref_m3_r2 (placeholder) | cortex-m3 | native | 39824 | 3100 | 32 | 4476 | 2048 | 512 | 44 | 42956 / 114688 | 7112 / 65448 | load 84 % |
-| ref_m3_r2 (placeholder) | cortex-m3 | native_mod | 55156 | 5580 | 80 | 22804 | 2048 | 512 | 44 | 60816 / 114688 | 25488 / 65448 | load 53 % |
-| ref_m3_r2 (placeholder) | cortex-m3 | port_conf | 45228 | 2916 | 48 | 8028 | 2048 | 608 | 44 | 48192 / 114688 | 10776 / 65448 | load 42 % |
-| ref_m3_r2 (placeholder) | cortex-m3 | port_drv | 41256 | 2460 | 32 | 5260 | 2048 | 608 | 44 | 43748 / 114688 | 7992 / 65448 | load 38 % |
+| ref_m3_q (placeholder) | cortex-m3 | two_users | 43144 | 2300 | 32 | 4672 | 2048 | 512 | 44 | 45476 / 114688 | 7308 / 65448 | load 40 % |
+| ref_m3_r2 (placeholder) | cortex-m3 | emmc_fs | 55092 | 2272 | 64 | 6368 | 2048 | 512 | 44 | 57428 / 114688 | 9036 / 65448 | load 50 % |
+| ref_m3_r2 (placeholder) | cortex-m3 | i2c_target | 45256 | 2684 | 36 | 11148 | 2048 | 512 | 44 | 47976 / 114688 | 13788 / 65448 | load 42 % |
+| ref_m3_r2 (placeholder) | cortex-m3 | modhost | 74504 | 7200 | 256 | 13432 | 512 | 128 | 0 | 81960 / 114688 | 14328 / 65448 | load 71 % |
+| ref_m3_r2 (placeholder) | cortex-m3 | native | 40164 | 3148 | 32 | 4476 | 2048 | 512 | 44 | 43344 / 114688 | 7112 / 65448 | load 85 % |
+| ref_m3_r2 (placeholder) | cortex-m3 | native_mod | 55496 | 5628 | 80 | 22804 | 2048 | 512 | 44 | 61204 / 114688 | 25488 / 65448 | load 53 % |
+| ref_m3_r2 (placeholder) | cortex-m3 | port_conf | 45568 | 2964 | 48 | 8028 | 2048 | 608 | 44 | 48580 / 114688 | 10776 / 65448 | load 42 % |
+| ref_m3_r2 (placeholder) | cortex-m3 | port_drv | 41596 | 2504 | 32 | 5260 | 2048 | 608 | 44 | 44132 / 114688 | 7992 / 65448 | load 38 % |
 | ref_m3_r2 (placeholder) | cortex-m3 | smp_demo | 15600 | 1284 | 32 | 17712 | 2048 | 512 | 44 | 16916 / 114688 | 20348 / 65448 | load 81 % |
 | ref_m3_r2 (placeholder) | cortex-m3 | smp_demo_lto | 14184 | 1284 | 32 | 17616 | 2048 | 512 | 44 | 15500 / 114688 | 20252 / 65448 | load 80 % |
-| ref_m3_r2 (placeholder) | cortex-m3 | two_users | 41684 | 2108 | 32 | 4528 | 2048 | 512 | 44 | 43824 / 114688 | 7164 / 65448 | load 38 % |
-| ref_m3_s (placeholder) | cortex-m3 | emmc_fs | 50872 | 2020 | 64 | 5668 | 1024 | 256 | 28 | 52956 / 114688 | 7040 / 32704 | load 46 % |
-| ref_m3_s (placeholder) | cortex-m3 | i2c_target | 41248 | 2436 | 36 | 10448 | 1024 | 256 | 28 | 43720 / 114688 | 11792 / 32704 | load 38 % |
-| ref_m3_s (placeholder) | cortex-m3 | modhost | 70168 | 6792 | 256 | 13284 | 512 | 128 | 0 | 77216 / 114688 | 14180 / 32704 | load 67 % |
-| ref_m3_s (placeholder) | cortex-m3 | native | 36160 | 2896 | 32 | 3776 | 1024 | 256 | 28 | 39088 / 114688 | 5116 / 32704 | load 34 % |
-| ref_m3_s (placeholder) | cortex-m3 | native_mod | 51260 | 5360 | 80 | 22104 | 1024 | 256 | 28 | 56700 / 114688 | 23492 / 32704 | ram 72 % |
-| ref_m3_s (placeholder) | cortex-m3 | port_conf | 41476 | 2712 | 48 | 5448 | 1024 | 352 | 28 | 44236 / 114688 | 6900 / 32704 | load 39 % |
-| ref_m3_s (placeholder) | cortex-m3 | port_drv | 36788 | 2252 | 32 | 3664 | 1024 | 352 | 28 | 39072 / 114688 | 5100 / 32704 | load 34 % |
+| ref_m3_r2 (placeholder) | cortex-m3 | two_users | 42104 | 2152 | 32 | 4528 | 2048 | 512 | 44 | 44288 / 114688 | 7164 / 65448 | load 39 % |
+| ref_m3_s (placeholder) | cortex-m3 | emmc_fs | 51332 | 2068 | 64 | 5668 | 1024 | 256 | 28 | 53464 / 114688 | 7040 / 32704 | load 47 % |
+| ref_m3_s (placeholder) | cortex-m3 | i2c_target | 41588 | 2480 | 36 | 10448 | 1024 | 256 | 28 | 44104 / 114688 | 11792 / 32704 | load 38 % |
+| ref_m3_s (placeholder) | cortex-m3 | modhost | 70616 | 6836 | 256 | 13284 | 512 | 128 | 0 | 77708 / 114688 | 14180 / 32704 | load 68 % |
+| ref_m3_s (placeholder) | cortex-m3 | native | 36500 | 2944 | 32 | 3776 | 1024 | 256 | 28 | 39476 / 114688 | 5116 / 32704 | load 34 % |
+| ref_m3_s (placeholder) | cortex-m3 | native_mod | 51600 | 5404 | 80 | 22104 | 1024 | 256 | 28 | 57084 / 114688 | 23492 / 32704 | ram 72 % |
+| ref_m3_s (placeholder) | cortex-m3 | port_conf | 41816 | 2756 | 48 | 5448 | 1024 | 352 | 28 | 44620 / 114688 | 6900 / 32704 | load 39 % |
+| ref_m3_s (placeholder) | cortex-m3 | port_drv | 37128 | 2296 | 32 | 3664 | 1024 | 352 | 28 | 39456 / 114688 | 5100 / 32704 | load 34 % |
 | ref_m3_s (placeholder) | cortex-m3 | smp_demo | 14884 | 1192 | 32 | 17140 | 1024 | 256 | 28 | 16108 / 114688 | 18480 / 32704 | ram 57 % |
 | ref_m3_s (placeholder) | cortex-m3 | smp_demo_lto | 13420 | 1188 | 32 | 17044 | 1024 | 256 | 28 | 14640 / 114688 | 18384 / 32704 | ram 56 % |
-| ref_m3_s (placeholder) | cortex-m3 | two_users | 37928 | 1900 | 32 | 3828 | 1024 | 256 | 28 | 39860 / 114688 | 5168 / 32704 | load 35 % |
-| ref_m4f (placeholder) | cortex-m4f | emmc_fs | 38032 | 1064 | 64 | 5472 | 1024 | 512 | 28 | 39160 / 114688 | 7100 / 65448 | load 34 % |
-| ref_m4f (placeholder) | cortex-m4f | i2c_target | 28136 | 1424 | 36 | 10232 | 1024 | 512 | 28 | 29596 / 114688 | 11832 / 65448 | load 26 % |
-| ref_m4f (placeholder) | cortex-m4f | modhost | 55712 | 5432 | 256 | 13088 | 512 | 256 | 0 | 61400 / 114688 | 14112 / 65448 | load 54 % |
-| ref_m4f (placeholder) | cortex-m4f | native | 23040 | 1884 | 32 | 3560 | 1024 | 512 | 28 | 24956 / 114688 | 5156 / 65448 | load 79 % |
-| ref_m4f (placeholder) | cortex-m4f | native_mod | 37996 | 4316 | 80 | 21888 | 1024 | 512 | 28 | 42392 / 114688 | 23532 / 65448 | load 37 % |
-| ref_m4f (placeholder) | cortex-m4f | port_conf | 28464 | 1696 | 48 | 5232 | 1024 | 608 | 28 | 30208 / 114688 | 6940 / 65448 | load 26 % |
-| ref_m4f (placeholder) | cortex-m4f | port_drv | 22860 | 1236 | 32 | 3412 | 1024 | 608 | 28 | 24128 / 114688 | 5104 / 65448 | load 21 % |
-| ref_m4f (placeholder) | cortex-m4f | smp_demo | 15000 | 1192 | 32 | 17140 | 1024 | 512 | 28 | 16224 / 114688 | 18736 / 65448 | load 79 % |
-| ref_m4f (placeholder) | cortex-m4f | smp_demo_lto | 13552 | 1188 | 32 | 17044 | 1024 | 512 | 28 | 14772 / 114688 | 18640 / 65448 | load 80 % |
-| ref_m7f (placeholder) | cortex-m7f | emmc_fs | 50216 | 2028 | 64 | 5584 | 1024 | 512 | 28 | 52308 / 114688 | 7212 / 65448 | load 46 % |
-| ref_m7f (placeholder) | cortex-m7f | modhost | 68684 | 6624 | 256 | 13200 | 512 | 256 | 0 | 75564 / 114688 | 14224 / 65448 | load 66 % |
-| ref_m7f (placeholder) | cortex-m7f | native | 36168 | 2916 | 32 | 3692 | 1024 | 512 | 28 | 39116 / 114688 | 5288 / 65448 | load 87 % |
-| ref_m7f (placeholder) | cortex-m7f | native_mod | 51380 | 5364 | 80 | 22020 | 1024 | 512 | 28 | 56824 / 114688 | 23664 / 65448 | load 50 % |
-| ref_m7f (placeholder) | cortex-m7f | port_conf | 41672 | 2728 | 48 | 5364 | 1024 | 608 | 28 | 44448 / 114688 | 7072 / 65448 | load 39 % |
-| ref_m7f (placeholder) | cortex-m7f | port_drv | 36968 | 2268 | 32 | 4140 | 1024 | 608 | 28 | 39268 / 114688 | 5832 / 65448 | load 34 % |
-| ref_m7f (placeholder) | cortex-m7f | smp_demo | 15756 | 1284 | 32 | 17152 | 1024 | 512 | 28 | 17072 / 114688 | 18748 / 65448 | load 79 % |
-| ref_m7f (placeholder) | cortex-m7f | smp_demo_lto | 14284 | 1284 | 32 | 17056 | 1024 | 512 | 28 | 15600 / 114688 | 18652 / 65448 | load 80 % |
+| ref_m3_s (placeholder) | cortex-m3 | two_users | 38344 | 1948 | 32 | 3828 | 1024 | 256 | 28 | 40324 / 114688 | 5168 / 32704 | load 35 % |
+| ref_m4f (placeholder) | cortex-m4f | emmc_fs | 38168 | 1064 | 64 | 5472 | 1024 | 512 | 28 | 39296 / 114688 | 7100 / 65448 | load 34 % |
+| ref_m4f (placeholder) | cortex-m4f | i2c_target | 28152 | 1424 | 36 | 10232 | 1024 | 512 | 28 | 29612 / 114688 | 11832 / 65448 | load 26 % |
+| ref_m4f (placeholder) | cortex-m4f | modhost | 55804 | 5432 | 256 | 13088 | 512 | 256 | 0 | 61492 / 114688 | 14112 / 65448 | load 54 % |
+| ref_m4f (placeholder) | cortex-m4f | native | 23056 | 1884 | 32 | 3560 | 1024 | 512 | 28 | 24972 / 114688 | 5156 / 65448 | load 79 % |
+| ref_m4f (placeholder) | cortex-m4f | native_mod | 38012 | 4316 | 80 | 21888 | 1024 | 512 | 28 | 42408 / 114688 | 23532 / 65448 | load 37 % |
+| ref_m4f (placeholder) | cortex-m4f | port_conf | 28484 | 1696 | 48 | 5232 | 1024 | 608 | 28 | 30228 / 114688 | 6940 / 65448 | load 26 % |
+| ref_m4f (placeholder) | cortex-m4f | port_drv | 22876 | 1236 | 32 | 3412 | 1024 | 608 | 28 | 24144 / 114688 | 5104 / 65448 | load 21 % |
+| ref_m4f (placeholder) | cortex-m4f | smp_demo | 15008 | 1192 | 32 | 17140 | 1024 | 512 | 28 | 16232 / 114688 | 18736 / 65448 | load 79 % |
+| ref_m4f (placeholder) | cortex-m4f | smp_demo_lto | 13560 | 1188 | 32 | 17044 | 1024 | 512 | 28 | 14780 / 114688 | 18640 / 65448 | load 80 % |
+| ref_m7f (placeholder) | cortex-m7f | emmc_fs | 50664 | 2072 | 64 | 5584 | 1024 | 512 | 28 | 52800 / 114688 | 7212 / 65448 | load 46 % |
+| ref_m7f (placeholder) | cortex-m7f | modhost | 69076 | 6672 | 256 | 13200 | 512 | 256 | 0 | 76004 / 114688 | 14224 / 65448 | load 66 % |
+| ref_m7f (placeholder) | cortex-m7f | native | 36496 | 2960 | 32 | 3692 | 1024 | 512 | 28 | 39488 / 114688 | 5288 / 65448 | load 88 % |
+| ref_m7f (placeholder) | cortex-m7f | native_mod | 51712 | 5408 | 80 | 22020 | 1024 | 512 | 28 | 57200 / 114688 | 23664 / 65448 | load 50 % |
+| ref_m7f (placeholder) | cortex-m7f | port_conf | 42000 | 2776 | 48 | 5364 | 1024 | 608 | 28 | 44824 / 114688 | 7072 / 65448 | load 39 % |
+| ref_m7f (placeholder) | cortex-m7f | port_drv | 37296 | 2316 | 32 | 4140 | 1024 | 608 | 28 | 39644 / 114688 | 5832 / 65448 | load 35 % |
+| ref_m7f (placeholder) | cortex-m7f | smp_demo | 15760 | 1284 | 32 | 17152 | 1024 | 512 | 28 | 17076 / 114688 | 18748 / 65448 | load 79 % |
+| ref_m7f (placeholder) | cortex-m7f | smp_demo_lto | 14288 | 1284 | 32 | 17056 | 1024 | 512 | 28 | 15604 / 114688 | 18652 / 65448 | load 80 % |
 
 ## Loadable modules
 
@@ -452,5 +452,5 @@ Bytes. file: the .kwm file. ram: image, bss and stack; the loader adds its entry
 | ref_m7f (placeholder) | shellcmd_drv | 242 | 176 | 4 | 0 | 180 | file 1 % |
 | ref_m7f (placeholder) | twofile_drv | 154 | 92 | 0 | 0 | 92 | file 1 % |
 
-- 343 images kern_* are not listed: programs of the tests
+- 346 images kern_* are not listed: programs of the tests
 - 226 images doc_* are not listed: programs of the tests

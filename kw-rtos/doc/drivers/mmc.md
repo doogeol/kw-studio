@@ -221,9 +221,9 @@ DW MSHC는 DMA를 쓸 때 요청 하나가 64블록까지이고 다른 경우는
 | 옵션 | Cortex-M0 | Cortex-M3 |
 |---|---:|---:|
 | `KW_CFG_MMC_DMA`: DW MSHC / DWC_mshc | 724 / 582 | 696 / 562 |
-| `KW_CFG_EMMC_CACHE` | 414 | 388 |
-| `KW_CFG_EMMC_ERASE` | 402 | 374 |
-| `KW_CFG_EMMC_RELIABLE`, `kw_emmc_write_reliable()`까지 | 132 | 100 |
+| `KW_CFG_EMMC_CACHE` | 414 | 398 |
+| `KW_CFG_EMMC_ERASE` | 412 | 380 |
+| `KW_CFG_EMMC_RELIABLE`, `kw_emmc_write_reliable()`까지 | 132 | 134 |
 | `KW_CFG_EMMC_BOOT_WP` | 90 | 88 |
 | `KW_CFG_EMMC_SLEEP` | 52 | 54 |
 | `KW_CFG_EMMC_POWER_OFF_NOTIFY` | 118 | 108 |

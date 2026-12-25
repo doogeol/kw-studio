@@ -23,7 +23,7 @@ options are on. A source that is in no image of a column has a dash there.
 | dma | pl080.c | 1048 | 1620 | 1038 | 1592 |
 | dma | pl330.c | 2720 | 2934 | 2644 | 2794 |
 | flash | flash_core.c | 278 | 270 | 228 | 224 |
-| flash | spi_nor.c | 9956 | 9956 | 9736 | 9736 |
+| flash | spi_nor.c | 10310 | 10310 | 10110 | 10110 |
 | flash | spi_nor_parts.c | 842 | 842 | 832 | 832 |
 | i2c | i2c_core.c | 642 | 614 | 610 | 580 |
 | i2c | i2c_map.c | 4558 | - | 4466 | - |
@@ -41,10 +41,10 @@ options are on. A source that is in no image of a column has a dash there.
 | spi | xspi.c | 1200 | 1200 | 1162 | 1162 |
 | spmi | spmi_core.c | 898 | 892 | 900 | 898 |
 | spmi | xspmi.c | 774 | 774 | 732 | 732 |
-| subsys/emmc | kw_emmc.c | 3354 | 4024 | 3264 | 3892 |
-| subsys/emmc | kw_emmc_erase.c | - | 358 | - | 334 |
-| subsys/emmc | kw_emmc_storage.c | 588 | 700 | 598 | 706 |
-| subsys/storage | kw_storage.c | 1410 | 1410 | 1292 | 1292 |
+| subsys/emmc | kw_emmc.c | 3402 | 4076 | 3322 | 3980 |
+| subsys/emmc | kw_emmc_erase.c | - | 368 | - | 340 |
+| subsys/emmc | kw_emmc_storage.c | 618 | 730 | 632 | 740 |
+| subsys/storage | kw_storage.c | 1490 | 1490 | 1312 | 1312 |
 | timer | timer_core.c | 238 | 230 | 146 | 142 |
 | timer | timer_mod.c | 142 | 142 | 148 | 148 |
 | timer | xtimer.c | 758 | 758 | 738 | 738 |
