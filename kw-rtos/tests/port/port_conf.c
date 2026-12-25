@@ -24,6 +24,7 @@ const struct port_test port_tests[] = {
     PORT_TEST(2, "atomic.one", item_atomic_one),
     PORT_TEST(2, "fault.report", item_fault_report),
     PORT_TEST(2, "fault.stack", item_fault_stack),
+    PORT_TEST(2, "time.clock", item_time_clock),
     PORT_TEST(3, "smp.online", item_smp_online),
     PORT_TEST(3, "smp.run", item_smp_run),
     PORT_TEST(3, "smp.ipi", item_smp_ipi),

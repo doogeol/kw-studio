@@ -175,7 +175,7 @@ python3 scripts/kw --root ../acme port report -o ../acme/STATUS.md
 grep acme_dev ../acme/STATUS.md
 ```
 
-`acme_dev` 줄의 `Level`이 4다. 건너뛴 항목은 이 칩에 없는 하드웨어의 것이라 수준을 깎지 않는다. `-o`를 빼면 이 트리의 `doc/porting/STATUS.md`를 덮어쓰니, 트리 밖의 보드에는 꼭 준다.
+`acme_dev` 줄의 `Level`이 4다. `Skipped`의 항목은 이 칩에 없는 하드웨어의 것이라 수준을 깎지 않는다. 실제 보드에서는 `By hand`에 `time.clock`이 나온다. 로그가 증명하지 못해 사람이 [재야 하는](#실제-보드에서-시험하기) 항목이다. `-o`를 빼면 이 트리의 `doc/porting/STATUS.md`를 덮어쓰니, 트리 밖의 보드에는 꼭 준다.
 
 ### 6. 내 프로그램 돌리기
 
@@ -260,11 +260,11 @@ python3 scripts/kw --app ../blinky --root ../acme run acme_dev -- --steps 250000
 python3 scripts/kw --root ../acme new board acme_box --soc acme_m3 --cpu cortex-m3
 ```
 
-1. **콘솔.** `board.dts`에 `stdout-path`를 적고 그 장치를 켠다. 없으면 `kw port check`가 `MISSING board.console`이라고 한다.
+1. **콘솔.** `board.dts`에 `stdout-path`를 적고 그 장치를 켠다. 없으면 `kw port check`가 `MISSING board.console`이라고 한다. 칩에 `console.overlay.dts`가 있으면(위의 `acme_m3`가 그렇다) 적합성 이미지만 그 콘솔을 쓴다. 그때는 `SKIP board.console  only in the conformance images`이고, 보드의 다른 이미지에는 콘솔이 없다. 보드에 직접 적거나 이미지의 `DT_OVERLAYS`에 그 파일을 준다.
 2. **장치.** 이 보드에 붙은 것만 `status = "okay"`로 켜고, 버스에 달린 부품(플래시, 센서)을 자식 노드로 적는다. 속성은 [devicetree.md](../devicetree.md)에 있다.
 3. **부팅 매체.** 업데이트를 쓰면 슬롯의 파티션을 적는다. 자리는 부팅 계약이 정한다. [boot.md](../boot.md)와 [공장에서 준비할 것](../boot.md#공장에서-준비할-것)을 본다.
-4. **클럭.** 앞 단계가 남긴 클럭과 다르게 돌리려면 `KW_CFG_BOARD_CLOCK_INIT=1`과 `kw_board_clock_init()`(`kw/board_clock.h`)이다. 바꾸지 않으면 `KW_CFG_CPU_HZ`가 실제 클럭과 같아야 한다.
-5. **설정.** 새 보드는 코어 하나(`KW_CFG_NUM_CORES=1`, `KW_ATOMIC_UP`)로 시작한다. 수준 2가 끝난 뒤 `board.cmake`에서 두 값을 지우거나 고친다.
+4. **클럭.** 앞 단계가 남긴 클럭과 다르게 돌리려면 `KW_CFG_BOARD_CLOCK_INIT=1`과 `kw_board_clock_init()`(`kw/board_clock.h`)이다. 바꾸지 않으면 `KW_CFG_CPU_HZ`가 실제 클럭과 같아야 한다. 다르면 [`time.clock`](#실제-보드에서-시험하기)을 재 보아야만 드러난다.
+5. **설정.** 새 보드는 코어 하나(`KW_CFG_NUM_CORES=1`, `KW_ATOMIC_UP`)로 시작한다. 수준 2가 끝난 뒤 `board.cmake`에서 두 값을 고친다. 락의 줄을 지우면 `soc.cmake`의 값을 쓰는데, 새 칩은 그것도 `KW_ATOMIC_UP`으로 시작한다([새 칩](#새-칩)의 5).
 6. **크기 한도.** `budgets.conf`에는 칩의 한계가 들어 있다. 이미지마다 잰 값보다 4분의 1쯤 큰 줄을 더한다.
 7. **실행 명령.** `KW_RUNNER_FLASH`, `KW_RUNNER_DEBUG`, `KW_RUNNER_CONSOLE`을 `board.cmake`에 적으면 `kw flash`, `kw debug`, `kw console`이 된다 ([BUILD.md](../BUILD.md#kw-명령)).
 
@@ -292,6 +292,8 @@ python3 scripts/kw --root ../xy port check xy200_evb
    };
    ```
 
+   콘솔의 속도는 `current-speed`이고 적지 않으면 115200이다.
+
    ```dts
    / {
    	aliases { uart0 = &uart0; };
@@ -303,7 +305,7 @@ python3 scripts/kw --root ../xy port check xy200_evb
 
 3. **`soc.early_init`.** `main()` 전에 0번 코어가 할 일이다. 할 일이 없으면 빈 함수에서 `KW_PORT_TODO` 줄을 지운다. 지우는 것이 "확인했다"는 뜻이다.
 4. **수준 1과 2.** 아래의 [실제 보드에서 시험하기](#실제-보드에서-시험하기).
-5. **두 번째 코어.** 코어를 `soc.dtsi`의 `cpus`에 적고, 보드의 `KW_CFG_NUM_CORES`를 올린다. `kw port check`가 이제 필요한 것을 보여 준다: 코어 번호 읽기(C와 어셈블리), 코어 사이 인터럽트 올리기와 내리기, 필요하면 코어 풀기와 락 IP. 약속은 [CONTRACT.md의 Chip](CONTRACT.md#chip)에 있다. 락을 고르는 기준은 `KW_CFG_ATOMIC_BACKEND`의 설명([OPTIONS.md](../OPTIONS.md))에 있다.
+5. **두 번째 코어.** 락을 먼저 고른다. `soc.cmake`의 `KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP`은 코어 하나에서만 맞으므로 칩의 버스가 허락하는 방식으로 바꾸고, 보드의 `board.cmake`에서는 그 옵션을 지운다. 그다음 코어를 `soc.dtsi`의 `cpus`에 적고, 보드의 `KW_CFG_NUM_CORES`를 올린다. 락을 그대로 두면 구성이 멈추고 `kw port check`에는 `MISSING build ... KW_ATOMIC_UP is only correct on one core` 하나만 나온다. 바꾸었으면 이제 필요한 것이 나온다: 코어 번호 읽기(C와 어셈블리), 코어 사이 인터럽트 올리기와 내리기, 필요하면 코어 풀기와 락 IP. 약속은 [CONTRACT.md의 Chip](CONTRACT.md#chip)에 있다. 락을 고르는 기준은 `KW_CFG_ATOMIC_BACKEND`의 설명([OPTIONS.md](../OPTIONS.md))에 있다.
 6. **나머지 장치.** 있는 드라이버를 쓰는 장치는 `soc.dtsi`에 노드만 적는다. `dts/bindings/`에 드라이버마다 속성이 있다.
 
 하드웨어의 사실을 추측해서 적지 않는다. `KW_SOC_HAS_*`는 확인한 다음에 정의한다. 모르는 채로 두면 그 기능이 꺼질 뿐이지만, 틀리게 적으면 드물게 깨진다.
@@ -352,9 +354,10 @@ python3 scripts/kw new arch xarch --dry
 1. `kw build <보드> -t port_conf -t port_drv`로 빌드하고 `port_conf`를 올린다. `KW_RUNNER_FLASH`가 있으면 `kw flash <보드> port_conf`다.
 2. 콘솔을 파일로 받는다. 속도는 보드의 `current-speed`, 형식은 8N1이다. `$KT,end` 줄까지 받는다.
 3. 첫 줄이 나오지 않으면 [막혔을 때](#막혔을-때)를 본다.
-4. `port_drv`도 같게 한다. 칩이 한 번 리셋되므로 앞 항목들이 두 번 나오는 것이 정상이다.
+4. **`time.clock`을 잰다.** `port_conf`가 `$KT,clock,0`을 내고 10초 뒤에 `$KT,clock,a`를 낸다. 두 줄 사이를 초시계나 시각을 찍는 터미널로 잰다. 10초가 아니면 `KW_CFG_CPU_HZ`가 실제 클럭과 다르다. 5초면 실제 클럭이 적은 값의 두 배, 20초면 절반이다. 칩 안의 시간은 모두 같은 클럭을 세어서 함께 틀리므로, 다른 항목은 이것을 찾지 못한다. 항목은 코드 3으로 건너뛰고 표의 `By hand`에 남는다.
+5. `port_drv`도 같게 한다. 칩이 한 번 리셋되므로 앞 항목들이 두 번 나오는 것이 정상이다. 한 로그에 같은 항목이 여러 번 있으면 가장 나쁜 결과를 센다. 고친 뒤에는 로그를 새 파일로 받는다.
 
-항목 가운데 보드가 도와주어야 하는 것이 있다. 파일이 없으면 코드 4(`no fixture`)로 건너뛰고 그 수준에 이르지 못한다.
+항목 가운데 보드가 도와주어야 하는 것이 있다. 그 클래스의 장치가 보드에 있는데 파일이나 이름이 없으면 코드 4(`no fixture`)로 건너뛰고 그 수준에 이르지 못한다.
 
 | 파일 | 내용 |
 |---|---|
@@ -363,12 +366,14 @@ python3 scripts/kw new arch xarch --dry
 
 **`PORT_FIX_SCRATCH_INDEX`의 파티션은 지워진다.** 쓰는 데이터가 없는 곳이어야 한다.
 
+장치는 있지만 시험할 방법이 보드에 정말 없으면 `port_fixture.h`에 `#define PORT_FIX_ABSENT_SERIAL 1`처럼 클래스를 적고 까닭을 주석으로 남긴다. 그 클래스의 항목은 코드 2로 건너뛰고 수준을 막지 않는다. 그 드라이버는 시험되지 않은 것이다. 예: `boards/emu_m3/port_fixture.h`(하나뿐인 직렬 장치가 콘솔이다).
+
 | 건너뛴 코드 | 뜻 | 수준 |
 |---|---|---|
 | 1 | 옵션이 꺼져 있다 | 그 항목이 필요 없는 보드면 인정 |
 | 2 | 그런 하드웨어가 없다 | 인정 |
-| 3 | 사람이 있어야 한다 | 인정. 손으로 확인한다 |
-| 4 | 위의 파일이 없다 | 그 항목이 필요 없는 보드면 인정 |
+| 3 | 사람이 있어야 한다 | 인정. 손으로 확인한다. 표의 `By hand`에 나온다 |
+| 4 | 위의 파일이 무엇을 쓸지 말하지 않는다 | 그런 장치가 없는 보드면 인정 |
 
 ## 증거 남기기
 
@@ -379,7 +384,7 @@ python3 scripts/kw new arch xarch --dry
 | `port-check.json` | `kw port check`가 빌드 트리에 쓴 것 |
 | `port_conf.log`, `port_drv.log` | 콘솔에 나온 그대로 |
 
-이 트리의 보드면 `kw port report`가 [STATUS.md](STATUS.md)를 다시 쓴다. 로그의 줄마다 검사값이 있어서 상한 줄은 세지 않고, 이미지의 신원이 들어 있어서 다른 보드의 로그는 받지 않는다.
+이 트리의 보드면 `kw port report`가 [STATUS.md](STATUS.md)를 다시 쓴다. 로그의 줄마다 검사값이 있어서 상한 줄은 세지 않고, 이미지의 신원이 `$KV` 줄에 들어 있어서 다른 보드의 로그는 받지 않는다. 그 줄이 없는 로그와 여러 이미지의 줄이 섞인 로그도 받지 않는다. 약속에 없는 항목이 있으면 그 수준에서 멈춘다.
 
 `port-check.json`이 임시 값을 하나라도 말하면 표의 `Hardware`에 `placeholder hardware`라고 적힌다. 그 보드의 수준은 실제 칩에 대해 아무것도 증명하지 않는다.
 
@@ -394,8 +399,10 @@ python3 scripts/kw new arch xarch --dry
 | 콘솔에 아무것도 없다 | `kw show board <보드>`에서 콘솔 장치와 `KW_CFG_CPU_HZ`. 클럭이 틀리면 글자가 깨지거나 없다. 디버거로 `main()`에 오는지 본다. 오지 않으면 벡터 표, 스택, 시작 주소다 |
 | `boot.info`가 실패한다 | 로더가 공유 블록을 쓰지 않았거나 데이터 RAM의 시작이 다르다 |
 | `chain.info`가 실패한다 | 칩 번호. 시뮬레이터에서는 `--chip-id` |
-| `tick.rate`, `time.busy_wait`가 실패한다 | `KW_CFG_CPU_HZ`가 실제 클럭과 다르다 |
+| `$KT,clock` 두 줄의 사이가 10초가 아니다 | `KW_CFG_CPU_HZ`가 실제 클럭과 다르다 |
+| `tick.rate`, `time.busy_wait`가 실패한다 | 틱과 CPU가 다른 클럭을 센다(`kw_soc_clock_*`). 하나의 비율이 틀렸다: 그 타이머의 클럭이나 `KW_CFG_CPU_HZ` |
 | `irq.*`가 코드 4로 건너뛰어진다 | `port_fixture.dtsi`가 없다 |
+| `smp.online`은 통과하고 `smp.run`부터 모두 실패한다 | 두 번째 코어가 돌지만 스레드를 받지 못한다: `kw_soc_ipi_send()`, `kw_soc_ipi_ack()`, 그 인터럽트의 번호와 우선순위 |
 | `smp.online`이 실패한다 | 두 번째 코어를 풀지 못했다: `kw_soc_core_release()`, 코어 번호 읽기 |
 | `smp.atomic`, `smp.lockstep`이 실패한다 | 락의 방식이 칩에 맞지 않는다: `KW_CFG_ATOMIC_BACKEND` |
 | 로그가 거절된다(`its image is for chip ...`) | 다른 보드로 빌드한 이미지의 로그다 |

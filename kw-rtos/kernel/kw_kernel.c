@@ -17,7 +17,7 @@
 #include <kw/crash.h>
 #endif
 #if KW_CFG_LOG_LEVEL > 0
-#include <kw/log.h>                 /* kw_log_kick(); this file writes no messages */
+#include <kw/log.h>                 /* kw_log_kick(), kw_log_thread_gone(); this file writes no messages */
 #endif
 
 /* An image without a source of the tick would build and start, and every sleep and time-out would wait for ever. */
@@ -644,6 +644,9 @@ static void thread_reap(kw_thread_t *t)
         t->wait_counter = NULL;
     }
     kw_list_remove(&t->all_node);
+#if KW_CFG_LOG_LEVEL > 0
+    kw_log_thread_gone(t);              /* before a joiner uses the object for something else */
+#endif
     while (!kw_list_empty(&t->joinq))
         kw_unblock(kw_waitq_first(&t->joinq), KW_OK);
 }

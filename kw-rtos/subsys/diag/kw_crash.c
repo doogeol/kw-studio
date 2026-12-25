@@ -56,6 +56,10 @@ _Static_assert(ROOM >= NREGS && ROOM - NREGS <= 255u, "registers fit, and the nu
 enum { UNDECIDED, LOST, OWNER };
 static volatile uint8_t claims[KW_CFG_NUM_CORES];   /* 1: this core wants the area or has it */
 static volatile uint8_t verdict[KW_CFG_NUM_CORES];
+static volatile uint8_t writing[KW_CFG_NUM_CORES];  /* 1: from its claim until the action is noted: see wait_for_others() */
+#if KW_CFG_CRASH_SAVE
+static volatile uint8_t saving;                     /* 1: what is on its way to the partition is still what RAM holds */
+#endif
 static uint8_t sealed;                              /* this run has written a record */
 static uint8_t counted;                             /* this run stands in the ledger as an abnormal one */
 
@@ -137,7 +141,8 @@ const struct kw_crash_head *kw_crash_get(uint32_t *size)
     return (const struct kw_crash_head *)(const void *)start;
 }
 
-/* The magic is the last store, so a record that was cut off is none. */
+/* The magic is the last store, so a record that was cut off is none. The log goes to RAM with it: its last lines tell what led
+ * to the crash, and the reset may be one that the firmware does not make. */
 static void seal(void)
 {
     struct kw_crash_tail *t = TAIL;
@@ -146,10 +151,15 @@ static void seal(void)
     t->format = 1;
     t->arch = ARCH;
     t->crc = kw_crc32(0u, AREA, KW_CFG_CRASH_SIZE - 12u);
+#if KW_CFG_CRASH_SAVE
+    saving = 0;                     /* before the magic: see kw_crash_sync() */
+    kw_smp_mb();
+#endif
     kw_barrier();
     t->magic = KW_CRASH_NEW;
     kw_barrier();
     SYNC();
+    kw_diag_log_sync();
     sealed = 1;
 }
 
@@ -163,6 +173,7 @@ static int claim(uint32_t me)
     if (claims[me])                 /* a fault inside the capture, or the record that ends this run stands */
         return 0;
     verdict[me] = UNDECIDED;
+    writing[me] = 1;
     kw_smp_mb();                    /* whoever sees the claim does not see an old verdict */
     claims[me] = 1;
     kw_smp_mb();                    /* the claim is visible before the look at the others */
@@ -174,6 +185,7 @@ static int claim(uint32_t me)
         if (j < me || verdict[j] == OWNER) {
             verdict[me] = LOST;
             claims[me] = 0;
+            writing[me] = 0;
             return 0;
         }
     }
@@ -257,11 +269,25 @@ void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, 
     kw_arch_irq_restore(key);
 }
 
+/* Before this core resets the system: another one may be in the middle of its record, and until that is whole there is none at
+ * all; and noting the action makes its CRC wrong once more. For a limited time, which is long enough for the largest area: a
+ * core that faults inside its capture never finishes. */
+static void wait_for_others(void)
+{
+    uint32_t j, spin, me = kw_core_id();
+
+    for (j = 0; KW_CFG_NUM_CORES > 1 && j < KW_CFG_NUM_CORES; j++)
+        for (spin = 0; j != me && writing[j] && spin < 100000u; spin++)
+            kw_arch_cpu_relax();
+}
+
 void kw_crash_set_action(uint32_t action)
 {
     struct kw_crash_head *h = (struct kw_crash_head *)(void *)AREA;
     uint32_t me = kw_core_id(), survived = action == KW_RECOVER_KILL || action == KW_RECOVER_UNLOAD;
 
+    if (action == KW_RECOVER_RESET)
+        wait_for_others();
     if (verdict[me] == LOST) {              /* the action for a crash of this core that has no record */
         verdict[me] = UNDECIDED;
         return;
@@ -277,8 +303,9 @@ void kw_crash_set_action(uint32_t action)
         ledger_set(survived ? h->resets : kw_crash_resets() + 1u, counted, 0u);
     }
     seal();
+    kw_smp_mb();
+    writing[me] = 0;
     if (survived) {
-        kw_smp_mb();
         claims[me] = 0;                     /* last: from here on a later crash may replace the record */
     }
 }
@@ -311,6 +338,8 @@ static int store_area(const struct kw_partition *p, uint32_t count, uint32_t era
     return r == KW_OK ? kw_part_sync(p) : r;
 }
 
+/* The magic in RAM says SAVED only when the copy is there: a reset in the middle of the erase leaves a record that the next
+ * start stores again. The copy itself says NEW. */
 int kw_crash_sync(void)
 {
     const struct kw_partition *p;
@@ -321,20 +350,30 @@ int kw_crash_sync(void)
     if (r != KW_OK || (h != NULL && TAIL->magic == KW_CRASH_SAVED))
         return r;
     if (h != NULL) {
-        TAIL->magic = KW_CRASH_SAVED;       /* outside the CRC; the copy says it, too */
+        saving = 1;
+        kw_smp_mb();
         r = store_area(p, count, erase);
-        if (r != KW_OK && TAIL->magic == KW_CRASH_SAVED)
-            TAIL->magic = KW_CRASH_NEW;
+        if (r == KW_OK && saving) {
+            TAIL->magic = KW_CRASH_SAVED;   /* outside the CRC */
+            kw_smp_mb();
+            /* A crash on another core right now: it clears the flag, then writes its magic. Whichever of the two stores is the
+             * last one, its record counts as new. */
+            if (!saving && TAIL->magic == KW_CRASH_SAVED)
+                TAIL->magic = KW_CRASH_NEW;
+        }
+        saving = 0;
         SYNC();
         return r;
     }
     n = TAIL->ledger;                       /* the count belongs to this start, not to the copy */
     r = kw_part_read(p, 0u, AREA, count);
     TAIL->ledger = n;
-    if (r != KW_OK || kw_crash_get(NULL) == NULL)
+    if (r != KW_OK || kw_crash_get(NULL) == NULL) {
         TAIL->magic = 0;
-    else
+    } else {
+        TAIL->magic = KW_CRASH_SAVED;
         ledger_set(kw_crash_resets(), counted, 127u);       /* nobody knows how many starts ago */
+    }
     SYNC();
     return r;
 }
@@ -348,6 +387,10 @@ int kw_crash_clear(void)
     int r;
 #endif
 
+#if KW_CFG_CRASH_SAVE
+    saving = 0;
+    kw_smp_mb();
+#endif
     TAIL->magic = 0;
     ledger_set(kw_crash_resets(), counted, 0u);
 #if KW_CFG_CRASH_SAVE

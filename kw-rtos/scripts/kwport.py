@@ -612,8 +612,12 @@ def judge(p, item, found):
     if kind == 'dt':
         if p.folder is None:
             return SKIP, 'not judged: the configure step failed'
-        return (DONE, p.dt['origin'].get(name.rpartition('/')[0], {}).get(name.rpartition('/')[2], '')) if in_devicetree(p, name) else \
-               (MISSING, f'{name} is not in the devicetree')
+        if not in_devicetree(p, name):
+            return MISSING, f'{name} is not in the devicetree'
+        origin = p.dt['origin'].get(name.rpartition('/')[0], {}).get(name.rpartition('/')[2], '')
+        if re.search(r'\.overlay\.dts:\d+$', origin):                      # tests/port adds it to its images, no other image has it
+            return SKIP, f'only in the conformance images, from {origin}: the board itself has none'
+        return DONE, origin
     if not built:
         return SKIP, 'not judged: the image was not built'
     if item['id'] in p.absent:

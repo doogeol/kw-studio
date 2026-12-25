@@ -4,6 +4,7 @@
  *     02  length, 2 bytes  offset, 4 bytes  data  CRC-32 of length, offset and data, 4 bytes      (little-endian)
  *
  * The other side is scripts/kwcli/xfer.py. */
+#include <string.h>
 #include <kw/crc.h>
 #include <kw/kw.h>
 #include <kw/kw_shell.h>
@@ -11,6 +12,7 @@
 #include <kw/xfer.h>
 #include "diag.h"
 
+#define XFER_NAME  "xfer"
 #define XFER_WAIT  KW_MS(500)       /* for the first byte of a frame */
 #define XFER_GAP   KW_MS(100)       /* between two bytes */
 #define XFER_QUIET KW_MS(50)        /* silence after which nothing is on its way any more */
@@ -104,7 +106,7 @@ static int cmd_xfer(kw_shell_t *sh, int argc, char **argv)
     char *p;
     int r;
 
-    if (argc < 2) {
+    if (argc < 2 || strcmp(argv[1], XFER_NAME) == 0) {      /* inside itself it gains nothing, and each level costs stack */
         kw_shell_puts(sh, "usage: xfer <command>\n");
         return KW_EINVAL;
     }
@@ -134,7 +136,7 @@ static int cmd_xfer(kw_shell_t *sh, int argc, char **argv)
     return r;
 }
 
-static kw_shell_cmd_t command = { "xfer", "xfer <command>: checked data for it (kw send)", cmd_xfer, NULL };
+static kw_shell_cmd_t command = { XFER_NAME, "xfer <command>: checked data for it (kw send)", cmd_xfer, NULL };
 
 void kw_diag_xfer_init(void)
 {

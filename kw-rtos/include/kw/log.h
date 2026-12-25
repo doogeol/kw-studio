@@ -129,7 +129,8 @@ uint32_t kw_log_flush(void);
 void kw_log_kick(void);
 /* Gives every record that is in the ring at the time of the call, oldest first, as a `$KH` line to out(ctx, line, bytes): the
  * history, with KW_CFG_LOG_KEEP also that of the run before a warm reset. Consumes nothing; a record that is overwritten
- * meanwhile is left out. Returns the number of lines. Thread. */
+ * meanwhile is left out. Returns the number of lines. Of two threads that do it at once one waits while the other reads a
+ * record. Thread; may sleep. */
 uint32_t kw_log_dump(void (*out)(void *ctx, const char *line, uint32_t len), void *ctx);
 /* Weak: where lines go. Default: kw_serial_write_atomic() on the console, nothing without one. Called by kw_log_flush()
  * alone, in its context, one whole line of `len` bytes per call; it may block. */
@@ -138,11 +139,13 @@ void kw_log_output(const char *line, uint32_t len);
  * without one that brings its own kw_log_output() brings this function, too. Called by kw_log_flush() and kw_log_kick(): any
  * context; it must not block and must not take a lock. */
 int kw_log_can_output(void);
+/* For the kernel only: `thread`, a kw_thread_t, has ended and is off its core. If that was in the middle of kw_log_flush() or
+ * kw_log_dump(), others can output again. The kernel lock may be held. Any context. */
+void kw_log_thread_gone(const void *thread);
 #if KW_CFG_MODULES
 /* For the module loader, the last call before the memory [lo, hi) of a module is freed: formats that lie there become
- * KW_LOG_FMT_GONE. It returns when a flush that took a record before has put its line out: nobody reads the range from then
- * on. A thread of the module that was ended during its output (KW_CFG_LOG_SYNC) no longer keeps others from the output.
- * Thread; may sleep. */
+ * KW_LOG_FMT_GONE. It returns when a flush that took a record before has put its line out and a dump that did has read the
+ * text: nobody reads the range from then on. The threads of the module have ended. Thread; may sleep. */
 void kw_log_purge_range(uintptr_t lo, uintptr_t hi);
 #endif
 #else

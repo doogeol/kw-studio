@@ -180,6 +180,62 @@ class Send(tooltest.ToolTest):
             self.assertEqual(status, wanted, err)
             self.assertIn('outcome unknown' if wanted else '8192 bytes sent', err)
 
+    def test_long_transfer(self):
+        """The limits are for one wait: here the waits add up to more than both of them, and each one is short."""
+        def slow(device, args):
+            yield from take(device, args)
+            device.sink = pause
+            return 0
+
+        def pause(device):
+            end = device.clock + 10
+            while device.clock < end:
+                yield end - device.clock
+            return 0
+        device, data = DeviceModel(), random.Random(1).randbytes(128 * 20)
+        take, device.commands['take'] = device.commands['take'], slow
+        status, _, err = kw(device, 'send', self.write('f', data), '--', 'take', str(len(data)))
+        self.assertEqual((status, bytes(device.received)), (0, data), err)
+        self.assertGreater(device.now(), 1.2 * xfer.CHATTER * xfer.SILENCE)
+
+    def test_chatty_device(self):
+        """The last line of the transfer is lost, or the device was reset in the middle, and its application logs for ever."""
+        for asks in 0, 1:
+            device = Chatty(asks)
+            with self.assertRaisesRegex(run.Stop, 'asked for nothing for 122 s: outcome unknown') as e:
+                xfer.transfer(device, 'take 4', b'abcd', lambda text: None)
+            self.assertEqual((e.exception.status, device.blocks), (1, asks))
+            self.assertTrue(122 <= device.now() < 135, device.now())
+
+
+class Chatty:
+    """A link whose device answers Ctrl-C, asks for a block or not, and then prints a line of its application every second."""
+    name = 'chatty'
+
+    def __init__(self, asks):
+        self.clock, self.asks, self.blocks, self.pending = 0.0, asks, 0, b''
+
+    def now(self):
+        return self.clock
+
+    def write(self, data):
+        if data == b'\x03':
+            self.pending += b'^C\r\nkw> '
+        elif data[:1] == b'\x02':
+            self.blocks += 1
+
+    def read(self, seconds):
+        if self.clock > 1000:                           # hours for a tool that waits for ever
+            raise AssertionError('no limit')
+        data, self.pending = self.pending, b''
+        if data:
+            return data
+        self.clock += seconds
+        if self.asks and not self.blocks:
+            text = 'KX,0,4'
+            return f'${text}*{zlib.crc32(text.encode()) & 0xFFFF:04x}\n'.encode()
+        return b'the application is alive\n'
+
 
 # ---- kw update
 
@@ -201,7 +257,8 @@ def image(version, name, kind=2, board=2, cpu=1, min_bl1=0, min_rom=0, size=5000
 
 
 class Updater(DeviceModel):
-    """A device with an updater. after: what a trial does: 'runs', 'returns' (after the watchdog), 'silent', 'third'. boot: which
+    """A device with an updater. after: what a trial does: 'runs', 'returns' (after the watchdog), 'silent', 'third',
+    'dies' (it ends in its status command and the old image starts). boot: which
     $KS,boot line: 'full', 'no_board' or 'none'. built_for: the board in the running image; the device is board 2."""
 
     def __init__(self, after='runs', boot='full', built_for=2, erase=0.5, bl1=3, checked=True, has_status=True):
@@ -224,6 +281,12 @@ class Updater(DeviceModel):
         yield
 
     def status(self):
+        if self.fw_how == 2 and self.after == 'dies':
+            self.slots[self.fw][1] = 'tried'
+            self.fw, self.fw_how, self.build_id, self.record = 3, 1, self.slots[3][3], 1
+            yield from self.pause(0.5)
+            self.put('\nkw-rtos shell.\n')
+            return 0
         lines = [('S', 'up', 100, 1, 0, 0, self.record, 0, 0)]
         if self.boot != 'none':
             slots = self.bl1 << 24 | self.bl1_how << 16 | self.fw << 8 | self.fw_how
@@ -263,9 +326,10 @@ class Updater(DeviceModel):
         if what == 'trial':
             return (yield from self.trial(int(rest[0]), int(rest[1])))
         if what == 'confirm':
-            trial = self.bl1_how == 2 or self.fw_how == 2
-            self.bl1_how, self.fw_how = 1, 1
-            return self.ok(0 if trial else -5)
+            for n in self.bl1, self.fw:                 # what runs: a confirmed image is confirmed again, which is ok, too
+                if n:
+                    self.slots[n][1] = 'confirmed'
+            return self.ok()
         if what == 'mirror':
             yield from self.pause(20)
             return self.ok()
@@ -322,7 +386,7 @@ class Updater(DeviceModel):
             self.input.clear()
         elif self.slots[slot][0] == 'fw':
             self.fw, self.fw_how = slot, 2
-            self.build_id = self.slots[slot][3] if self.after == 'runs' else b'Z' * 20
+            self.build_id = b'Z' * 20 if self.after == 'third' else self.slots[slot][3]
         else:
             self.bl1, self.bl1_how = slot, 2
         self.put('\nkw-rtos shell.\n')
@@ -351,7 +415,9 @@ class Update(tooltest.ToolTest):
         self.assertEqual(device.said[-1], 'trial 4 60')
         device = Updater()
         self.run_it(device, image(11, 'B'), '--trial', '60', '--confirm', out='slot 4, confirmed')
-        self.assertEqual((device.said[-1], device.fw_how), ('confirm', 1))
+        self.assertEqual((device.said[-2:], device.slots[4][1]), (['confirm', 'status'], 'confirmed'))
+        device = Updater(boot='none')
+        self.run_it(device, image(11, 'B'), '--trial', '60', '--confirm', out='slot 4, confirmed')
         device = Updater(boot='none')                   # the build id is enough
         self.run_it(device, image(11, 'B'), '--trial', '60', out='on trial')
 
@@ -371,6 +437,42 @@ class Update(tooltest.ToolTest):
         self.assertGreater(device.now(), 200)
         self.run_it(Updater('third'), image(11, 'B'), '--trial', '5', '--confirm', status=1, text='neither the new image nor the old one')
 
+    def test_new_image_dies_on_status(self):
+        """Its build id was read; but "update confirm" would reach the old image, which says ok."""
+        device = Updater('dies')
+        self.run_it(device, image(11, 'B'), '--trial', '60', '--confirm', status=1, text='the trial came back: the old image runs')
+        self.assertEqual((device.slots[3][1], device.slots[4][1]), ('confirmed', 'tried'))
+        self.assertNotIn('confirm', device.said)
+
+    def test_new_image_dies_before_confirm(self):
+        """The old image is back when the confirmation arrives."""
+        device = Updater()
+
+        def confirm(d, args):
+            if args == ['confirm']:
+                d.slots[4][1], d.fw, d.fw_how, d.build_id = 'tried', 3, 1, b'A' * 20
+            return (yield from d.update_command(d, args))
+        device.commands['update'] = confirm
+        self.run_it(device, image(11, 'B'), '--trial', '60', '--confirm', status=1, text='the new image is not confirmed: slot 4 is tried')
+
+    def test_verdict(self):
+        old, new = b'A' * 8, b'B' * 8
+
+        def boot(bl1, bl1_how, fw, fw_how, version=5):
+            return {'slots': bl1 << 24 | bl1_how << 16 | fw << 8 | fw_how, 'bl1_version': version}
+
+        def who(build_id):
+            return mock.Mock(build_id=build_id)
+        before = who(old), boot(1, 1, 3, 1, 3)
+        for kind, build_id, now, whole, wanted in (
+                (1, old, boot(2, 2, 3, 1), True, 'new'), (1, old, boot(2, 1, 3, 1), True, 'other'), (1, old, boot(2, 3, 3, 1), True, 'other'),
+                (1, old, boot(2, 2, 3, 1, 4), True, 'other'), (1, old, boot(1, 1, 3, 1, 3), True, 'old'), (1, old, None, True, None),
+                (2, new, boot(1, 1, 4, 2), True, 'new'), (2, new, boot(1, 1, 4, 1), True, 'other'), (2, new, boot(1, 1, 3, 2), True, 'other'),
+                (2, new, None, False, None), (2, new, None, True, 'new'), (2, old, None, False, 'old'), (2, b'Z' * 8, None, False, 'other')):
+            h = mock.Mock(type=kind, version=5)
+            target = 2 if kind == 1 else 4
+            self.assertEqual(xfer.verdict(h, new, target, before, who(build_id), now, whole), wanted, (kind, build_id, now, whole))
+
     def test_silence_after_the_trial(self):
         for data in image(11, 'B'), image(5, 'l', kind=1):
             device = Updater('silent')
@@ -381,7 +483,7 @@ class Update(tooltest.ToolTest):
     def test_loader(self):
         device = Updater()
         self.run_it(device, image(5, 'l', kind=1), '--trial', '9', '--confirm', '--mirror', out='the other BL1 slot holds the same loader')
-        self.assertEqual((device.said[-2:], device.bl1, device.puts), (['confirm', 'mirror'], 2, [('bl1',)]))
+        self.assertEqual((device.said[-3:], device.bl1, device.puts), (['confirm', 'status', 'mirror'], 2, [('bl1',)]))
         device = Updater('returns')
         self.run_it(device, image(5, 'l', kind=1), '--trial', '9', '--confirm', '--mirror', status=1, text='the trial came back')
         self.assertEqual(device.said[-1], 'trial 2 9')

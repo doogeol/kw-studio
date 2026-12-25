@@ -1,6 +1,6 @@
-$KV,100,1,d8ab61db,2151f31b,0,4,4b020002,1,3e8*9358
+$KV,100,1,591523fa,81a446a2,0,4,4b020002,1,3e8*5f36
 $KT,board,1,"emu_m0_s"*0e51
-$KT,4,skip,4,"serial.loopback"*c3bc
+$KT,4,skip,2,"serial.loopback"*c8af
 $KT,4,skip,2,"i2c.probe"*1bc9
 $KT,4,skip,2,"i2c.read"*4384
 $KT,4,skip,2,"spi.nor_id"*7154
@@ -16,9 +16,9 @@ $KT,4,pass,0,"chain.info"*165a
 $KT,4,skip,1,"chain.slots"*2243
 $KT,4,skip,2,"wdt.feed"*1bf8
 $KT,4,skip,2,"wdt.reset"*9d77
-$KV,100,1,d8ab61db,2151f31b,0,4,4b020002,1,3e8*9358
+$KV,100,1,591523fa,81a446a2,0,4,4b020002,1,3e8*5f36
 $KT,board,1,"emu_m0_s"*0e51
-$KT,4,skip,4,"serial.loopback"*c3bc
+$KT,4,skip,2,"serial.loopback"*c8af
 $KT,4,skip,2,"i2c.probe"*1bc9
 $KT,4,skip,2,"i2c.read"*4384
 $KT,4,skip,2,"spi.nor_id"*7154

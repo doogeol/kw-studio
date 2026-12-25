@@ -142,7 +142,12 @@ class Rules(Port):
             self.assertEqual(status['rule.' + name], kwport.DONE, detail['rule.' + name])
         self.assertEqual((self.result['chain'], self.result['soc_chain'], self.result['identity']), (['base', 'mine'], ['old', 'new'], [0x4B70, 0x12]))
         self.assertIn('smp.run', self.result['tests'])
-        self.assertNotIn('irq.mask', self.result['tests'])                  # no port_fixture.dtsi
+        # Without port_fixture.dtsi and port_fixture.h: what the board lacks for an item is no reason why it would not apply.
+        self.assertLessEqual({'irq.mask', 'irq.nest', 'irq.enable'}, set(self.result['tests']))
+        self.assertNotIn('serial.loopback', self.result['tests'])
+        self.facts['CLASS_SERIAL'] = 1
+        self.check()
+        self.assertIn('serial.loopback', self.result['tests'])
 
     def test_every_rule_has_a_case_and_a_function(self):
         items, _ = kwport.load_contract()
@@ -179,11 +184,20 @@ class Rules(Port):
     def test_more_ways_to_break_a_rule(self):
         for id, text, spoil in (
                 ('rule.irq.range', 'belongs to clkc and to uart0', lambda: self.dt['devices'][0].update(irqs=[[3, 1]])),
+                ('rule.irq.range', 'priority 8: the chip has 32 lines and 8 priorities', lambda: _device(self, irqs=[[3, 8]])),
                 ('rule.irq.range', 'less urgent', lambda: _device(self, irqs=[[3, 4]])),
                 ('rule.vector.entry', 'no stack', lambda: setattr(self, 'vectors', [DATA + 0x404, CODE + 0x101])),
                 ('rule.vector.entry', 'no multiple of 256', lambda: setattr(self, 'code', CODE + 128)),
                 ('rule.mem.retain', 'overlaps', lambda: self.sections.update({'.bss': (TOP - 300, 100)})),
                 ('rule.mem.retain', 'free_end', lambda: self.symbols.update(__kw_data_free_end=TOP)),
+                ('rule.mem.retain', r'\.kw_noinit ends at', lambda: [
+                    self.options.update(CRASH_RECORD=0, LOG_KEEP=1), self.sections.pop('.kw_crash'), self.sections.update({'.kw_noinit': (TOP - 4, 8)})]),
+                ('rule.options.known', r'base.board\.cmake: no option KW_CFG_NUM_CORE\b', lambda: self.files.update(
+                    {'boards/base/board.cmake': self.files['boards/base/board.cmake'].replace('KW_CFG_NUM_CORES', 'KW_CFG_NUM_CORE')})),
+                ('rule.options.known', r'old.soc\.cmake: no option KW_CFG_NUM_CORE\b', lambda: self.files.update(
+                    {'soc/old/soc.cmake': self.files['soc/old/soc.cmake'] + 'set(KW_SOC_CONFIG KW_CFG_NUM_CORE=2)\n'})),
+                ('rule.derive.erratum', 'no base defines KW_SOC_ERRATUM_Y', lambda: self.files.update(
+                    {'soc/new/kw_soc.h': self.files['soc/new/kw_soc.h'] + ERRATUM.replace('_X', '_Y')})),
                 ('rule.derive.erratum', 'does not say', lambda: self.files.update({'soc/old/kw_soc.h': '#define KW_SOC_ERRATUM_X 0\n'})),
                 ('rule.derive.erratum', 'no binding knows kw,erratum-slow', lambda: self.files.update({'dts/bindings/uart.json': '{}'})),
                 ('rule.derive.budget', 'old_image ram=40000', lambda: self.files.update(
@@ -226,10 +240,17 @@ class Rules(Port):
         self.broken('rule.derive.identity', 'the numbers of base')
 
     def test_stub_is_a_placeholder(self):
-        self.todo += ['soc.early_init', 'soc.no_such_item']
+        self.todo += ['soc.early_init', 'soc.ipi_send', 'soc.no_such_item']  # a function, a macro that is called, nothing
         status, detail = self.check()
-        self.assertEqual((status['soc.early_init'], status['rule.todo.list']), (kwport.PLACEHOLDER,) * 2)
+        self.assertEqual([status[i] for i in ('soc.early_init', 'soc.ipi_send', 'rule.todo.list')], [kwport.PLACEHOLDER] * 3)
         self.assertEqual(detail['rule.todo.list'], 'soc.no_such_item')
+
+    def test_console_of_the_images_only(self):
+        """The overlay that tests/port adds is no console of the board."""
+        self.dt['origin']['/chosen']['stdout-path'] = 'soc/old/console.overlay.dts:9'
+        status, detail = self.check()
+        self.assertEqual(status['board.console'], kwport.SKIP)
+        self.assertRegex(detail['board.console'], 'only in the conformance images, .*console.overlay.dts:9')
 
 
 class FailedBuild(Port):
@@ -385,13 +406,17 @@ class Report(ToolTest):
         self.ctx = run.Context(ROOT)
         self.boards = kwport.ports(self.ctx)
 
-    def log(self, board, *, rows=None, end=True, spoil=None, name=None, identity=None, skip=()):
-        """A console log. rows: {item: (result, code)} in place of a pass of every item of the levels 1 to 3."""
+    def log(self, board, *, rows=None, end=True, spoil=None, name=None, identity=None, skip=(), before=(), known=True):
+        """A console log. rows: {item: (result, code)} in place of a pass of every item of the levels 1 to 3. before:
+        lines (item, result, code) of an earlier start. known: with the line that names the image."""
         rows = rows or {n: ('pass', 0) for n, t in self.tests.items() if t['level'] < 4}
         rows.update(skip)
         chip, number = identity or self.boards[board].identity()
-        data = mline.build('V', 0x100, 1, 0x1234, 0x5678, 0, 2, chip << 16 | number, 3, 1000) + b'hello\n'
+        data = mline.build('V', 0x100, 1, 0x1234, 0x5678, 0, 2, chip << 16 | number, 3, 1000) if known else b''
+        data += b'hello\n'
         data += mline.build('T', 'board', 2, Text(name or board))
+        for item, result, code in before:
+            data += mline.build('T', self.tests[item]['level'], result, code, Text(item))
         for item, (result, code) in rows.items():
             line = mline.build('T', self.tests.get(item, {'level': 1})['level'], result, code, Text(item))
             data += line.replace(b'pass', b'fail', 1) if item == spoil else line
@@ -413,6 +438,62 @@ class Report(ToolTest):
         for item, code, want in (('boot.info', 2, 3), ('console.out', 3, 3), ('ctx.fpu', 1, 3), ('irq.mask', 4, 1), ('tick.rate', 1, 1), ('tick.rate', 9, 1)):
             _, (level, _, skipped, _) = self.level('ref_m3', self.log('ref_m3', skip={item: ('skip', code)}))
             self.assertEqual((level, skipped), (want, [item]), item)
+
+    def test_a_missing_fixture_stops_the_level(self):
+        """A board with a device of every class says nothing of what the items may use: skip code 4."""
+        facts = {'KW_CFG_DRIVER_MODEL': '1', 'KW_CFG_NUM_CORES': '2', 'KW_CFG_BOOT': '1', 'arch': 'arm'}
+        facts.update((term.split('>')[0], '1') for t in self.tests.values() for term in t['when'] if term.startswith('KW_DT_CLASS_'))
+        check = {'counts': {'MISSING': 0}, 'results': [], 'tests': [n for n, t in self.tests.items() if kwport.holds(t['when'], facts)]}
+        items = ['irq.mask', 'irq.nest', 'irq.enable', 'serial.loopback', 'i2c.probe', 'i2c.read', 'spi.nor_id', 'flash.rw', 'block.rw', 'mmc.cid',
+                 'mmc.rw', 'spmi.read', 'wdt.reset']
+        good = {n: ('pass', 0) for n in self.tests}
+        self.assertEqual(self.level('ref_m3', self.log('ref_m3', rows=dict(good)), check)[1][0], 4)
+        for item in items:
+            level, *_, why = self.level('ref_m3', self.log('ref_m3', rows={**good, item: ('skip', 4)}), check)[1]
+            self.assertEqual((level, why), (self.tests[item]['level'] - 1, f'{item} skipped: no fixture, but it applies'))
+            self.assertEqual(self.level('ref_m3', self.log('ref_m3', rows={**good, item: ('skip', 2)}), check)[1][0], 4)
+
+    def test_the_worst_result_counts(self):
+        """Lines of an earlier start in the same log, better or worse than the last ones."""
+        for first, last, want in ((('fail', 9), ('pass', 0), ('fail', 9)), (('pass', 0), ('fail', 9), ('fail', 9)), (('skip', 4), ('pass', 0), ('skip', 4)),
+                                  (('skip', 4), ('skip', 2), ('skip', 4)), (('skip', 1), ('fail', 9), ('fail', 9)), (('pass', 0), ('pass', 0), ('pass', 0))):
+            parsed, (level, failed, *_) = self.level('ref_m3', self.log('ref_m3', before=[('tick.rate', *first)], skip={'tick.rate': last}))
+            self.assertEqual(parsed.rows['tick.rate'], want)
+            self.assertEqual((level, failed), (3 if want[0] == 'pass' else 1, ['tick.rate'] if want[0] == 'fail' else []))
+
+    def test_unknown_items_stop_the_level(self):
+        """Also one that has passed. Its line says the level; test_command sees one of level 1."""
+        self.tests['smp.fly'] = {'level': 3}                                # for log()
+        data = self.log('ref_m3', skip={'smp.fly': ('pass', 0)})
+        del self.tests['smp.fly']
+        level, *_, why = self.level('ref_m3', data)[1]
+        self.assertEqual((level, why), (2, 'the contract does not know smp.fly'))
+
+    def test_by_hand(self):
+        """What somebody has to measure stands in a column of its own."""
+        _, rows = self.report(self.log('ref_m3', skip={'time.clock': ('skip', 3), 'boot.info': ('skip', 2)}))
+        cells = [c.strip() for c in rows['ref_m3'].split('|')]
+        heads = [c.strip() for c in rows['Board'].split('|')]
+        self.assertEqual((cells[heads.index('By hand')], cells[heads.index('Skipped')]), ('time.clock', 'boot.info'))
+
+    def test_logs_that_do_not_count(self):
+        one, two = self.log('ref_m3', known=False), self.log('ref_m3')
+        self.assertIn('nothing says which image', port.Run(self.write('a.log', one)).problem)
+        self.assertEqual(port.Run(self.write('a.log', two + two)).problem, '')
+        other = two.replace(two.split(b'\n')[0] + b'\n', mline.build('V', 0x100, 1, 0x9999, 0x5678, 0, 2, 0x4B700001, 3, 1000))
+        self.assertIn('several images', port.Run(self.write('a.log', two + other)).problem)
+        r, rows = self.report(one)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('nothing says which image', r.stderr)
+
+    def test_log_in_the_folder_of_another_board(self):
+        root = self.path('root')
+        for board in ('ref_m0', 'ref_m3'):
+            self.write(f'root/doc/porting/evidence/{board}/port_conf.log', self.log('ref_m3', skip={'smp.tick': ('fail', 3)}))
+        r = kw('--root', root, 'port', 'report', '-o', self.path('STATUS.md'))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('it is a log of ref_m3, not of ref_m0', r.stderr)
+        self.assertEqual(r.stderr.count('it is a log of'), 1)
 
     def test_nothing_without_the_static_check(self):
         check = {'counts': {'MISSING': 1}, 'results': [{'id': 'arch.idle', 'status': 'MISSING'}], 'tests': []}

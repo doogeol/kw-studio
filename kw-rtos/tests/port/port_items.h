@@ -17,6 +17,7 @@ void item_console_out(void);
 /* port_core.c */
 void item_tick_rate(void);
 void item_tick_tickless(void);
+void item_time_clock(void);
 void item_ctx_callee(void);
 void item_ctx_fpu(void);
 void item_ctx_stack(void);

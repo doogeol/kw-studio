@@ -465,7 +465,7 @@ static void test_log_purge_waits(void)
     wait_done(1);
 }
 
-/* The thread that outputs is ended, and its object goes: the next one outputs. */
+/* The thread that outputs is ended: the next one outputs, before and after the memory of its object goes. */
 static void test_log_purge_drainer(void)
 {
     kw_thread_t *t;
@@ -480,9 +480,10 @@ static void test_log_purge_drainer(void)
     PUT(nested, 0);
     on_line = NULL;
     KW_LOG_ERR("after");
-    CHECK(drain() == 0);                                    /* the ended one still counts as busy */
-    kw_log_purge_range((uintptr_t)t, (uintptr_t)(t + 1));
     CHECK(drain() == 1 && is(0, 1, 0, "after"));
+    kw_log_purge_range((uintptr_t)t, (uintptr_t)(t + 1));
+    KW_LOG_ERR("later");
+    CHECK(drain() == 1 && is(1, 1, 0, "later"));
 }
 #endif
 

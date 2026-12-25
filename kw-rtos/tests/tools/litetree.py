@@ -45,7 +45,8 @@ def copy(target):
         with open(os.path.join(target, name, 'CMakeLists.txt'), 'w', encoding='utf-8'):
             pass
     os.makedirs(os.path.join(target, 'tests', 'drivers'))
-    shutil.copy(os.path.join(ROOT, 'tests', 'drivers', 'CMakeLists.txt'), os.path.join(target, 'tests', 'drivers'))
+    for name in ('CMakeLists.txt', 'planted.inc'):                          # tests/port includes the second one
+        shutil.copy(os.path.join(ROOT, 'tests', 'drivers', name), os.path.join(target, 'tests', 'drivers'))
     for path in glob.glob(os.path.join(glob.escape(target), 'boards', '*', 'budgets.conf')):     # no lines for images that are not there
         with open(path, encoding='utf-8') as f:
             lines = [line for line in f if re.match('image:|module:[*]', line)]

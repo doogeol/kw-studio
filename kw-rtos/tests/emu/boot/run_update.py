@@ -243,11 +243,21 @@ def update(w, good):
 
 
 class Chip(link.Link):
-    """The World at the other end of a link. A trial that says nothing until its seconds are over ends by the watchdog."""
+    """The World at the other end of a link. A trial that says nothing until its seconds are over ends by the watchdog.
+    dies: an image on trial ends in its first status command."""
     name = 'chip'
 
-    def __init__(self, w):
-        self.w, self.write, self.starts, self.silent_from = w, w.write, len(w.starts), None
+    def __init__(self, w, dies=False):
+        self.w, self.starts, self.silent_from, self.dies = w, len(w.starts), None, dies
+
+    def write(self, data):
+        w = self.w
+        if self.dies and data.startswith(b'\x03status') and w.starts[-1][2] == HOW_TRIAL:
+            self.dies = False
+            w.input.clear()
+            w.start(bootstub.WATCHDOG)
+        else:
+            w.write(data)
 
     def read(self, limit):
         w = self.w
@@ -277,7 +287,7 @@ def with_id(data, build_id):
 
 
 def kw_update(w, good):
-    def kw(data, *options):
+    def kw(data, *options, dies=False):
         """(exit status, output and error) of "kw update"."""
         path = os.path.join(good.out, f'{os.getpid()}-kw.img')
         with open(path, 'wb') as f:
@@ -285,7 +295,7 @@ def kw_update(w, good):
         out = io.StringIO()
         a = commands.parse(['update', '--port', 'chip', path, *options])
         try:
-            with mock.patch.object(xfer, 'open_link', lambda ctx, a: Chip(w)), contextlib.redirect_stdout(out), \
+            with mock.patch.object(xfer, 'open_link', lambda ctx, a: Chip(w, dies)), contextlib.redirect_stdout(out), \
                     contextlib.redirect_stderr(out):
                 return commands.handler_of(a.chosen)(run.Context(ROOT), a), out.getvalue()
         except run.Stop as e:
@@ -308,9 +318,13 @@ def kw_update(w, good):
     expect(kw(good.hang(2, more=about + b'H' * 20), '--trial', '3', '--confirm'), 1, 'the trial came back: the old image runs')
     w.expect('update status', '3 fw confirmed v1', '4 fw tried v2')
     w.say('an image that hangs came back')
+    expect(kw(with_id(good(3), b'N' * 20), '--trial', '5', '--confirm', dies=True), 1, 'the trial came back: the old image runs')
+    w.expect('update status', '3 fw confirmed v1', '4 fw tried v3')
+    w.say('an image that ends in its status command came back')
     expect(kw(with_id(good(3), b'N' * 20), '--trial', '5', '--confirm'), 0, 'version 3 runs from slot 4, confirmed')
     w.expect('update status', '3 fw confirmed v1', '4 fw confirmed v3')
-    if [s[1:] for s in w.starts] != [(3, HOW_CONFIRMED), (4, HOW_TRIAL), (3, HOW_CONFIRMED), (4, HOW_TRIAL)]:
+    if [s[1:] for s in w.starts] != [(3, HOW_CONFIRMED), (4, HOW_TRIAL), (3, HOW_CONFIRMED), (4, HOW_TRIAL), (3, HOW_CONFIRMED),
+                                     (4, HOW_TRIAL)]:
         raise Wrong(f'the starts were {w.starts}')
     w.say('a good one runs and is confirmed')
 

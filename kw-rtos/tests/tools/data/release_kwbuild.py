@@ -61,7 +61,8 @@ def main():
         for image in [t for t in a.target if t != 'plugin'] or ['app', 'second']:
             top = f'images/{image}'
             version = int(define['KW_CFG_BOOT_VERSION']) + ('info' in plant)
-            info = struct.pack('<IBBHIIIHHI', MAGIC, 28, 1, int(os.environ['KW_SOURCE_FLAGS']), 0x100, version,
+            flags = 0 if 'clean' in plant else int(os.environ['KW_SOURCE_FLAGS']) | 4 * ('no_source' in plant)
+            info = struct.pack('<IBBHIIIHHI', MAGIC, 28, 1, flags, 0x100, version,
                                int(os.environ['KW_SOURCE_ID'][:8], 16), number, 2, 1000)
             code = CODE + info + NOTE + bytes(range(20)) + image.encode().ljust(16, b'\0') + text.ljust(64, b'\0')[:64]
             elf = put(f'{top}/{image}.elf', firmware(code))

@@ -60,10 +60,11 @@ static struct log_ctl log_ctl KW_RETAINED;
 #else
 static struct log_ctl log_ctl;
 #endif
-static kw_spinlock_t log_lock;                      /* protects log_ctl and log_drainer. A leaf: nothing is called under it */
+static kw_spinlock_t log_lock;                      /* protects log_ctl and who outputs or dumps. A leaf: nothing is called under it */
 static struct kw_mline log_buf;                     /* of the one flush that runs */
 static const void *log_drainer;                     /* who outputs: its thread, &log_ctl at boot, NULL nobody */
-static uint8_t log_drained;                         /* counts the records whose text the flush does not read any more */
+static const void *log_dumper;                      /* the thread that reads the text of a record for kw_log_dump() */
+static uint8_t log_drained, log_dumped;             /* count the records whose text the flush, a dump does not read any more */
 static uint8_t log_pending;                         /* a record waits; only a flush that leaves the ring empty clears it */
 #if KW_CFG_WORKQ
 static uint8_t log_kicked;                          /* the flush is on its way through the work queue */
@@ -269,34 +270,56 @@ uint32_t kw_log_dump(void (*out)(void *ctx, const char *line, uint32_t len), voi
 {
     struct kw_mline m;
     uintptr_t rec[LOG_REC_MAX];
-    uint32_t key = kw_spin_lock(&log_lock), got, lines = 0;
+    uint32_t key = kw_spin_lock(&log_lock), got, busy, len, lines = 0;
     uint16_t pos = log_ctl.oldest, end = log_ctl.head;      /* not what comes during the output, which may never end */
 
     kw_spin_unlock(&log_lock, key);
     while ((int16_t)(uint16_t)(end - pos) > 0) {
         key = kw_spin_lock(&log_lock);
-        got = log_take(&log_ctl, &pos, rec);
+        busy = log_dumper != NULL;                  /* one at a time, for as long as a line takes: the purge waits for one */
+        got = busy ? 0u : log_take(&log_ctl, &pos, rec);
+        if (got != 0u)
+            log_dumper = kw_thread_self();
         kw_spin_unlock(&log_lock, key);
+        if (busy) {
+            (void)kw_thread_sleep(1);
+            continue;
+        }
         if (got == 0u)
             break;
-        out(ctx, m.buf, log_line(&m, 'H', rec));
+        len = log_line(&m, 'H', rec);
+        key = kw_spin_lock(&log_lock);
+        log_dumper = NULL;
+        log_dumped++;
+        kw_spin_unlock(&log_lock, key);
+        out(ctx, m.buf, len);
         lines++;
     }
     return lines;
+}
+
+void kw_log_thread_gone(const void *thread)
+{
+    uint32_t key = kw_spin_lock(&log_lock);
+
+    if (log_drainer == thread)
+        log_drainer = NULL;
+    if (log_dumper == thread)
+        log_dumper = NULL;
+    kw_spin_unlock(&log_lock, key);
 }
 
 #if KW_CFG_MODULES
 void kw_log_purge_range(uintptr_t lo, uintptr_t hi)
 {
     uint32_t key = kw_spin_lock(&log_lock);
-    uint8_t seen = log_drained;
+    uint8_t drained = log_drained, dumped = log_dumped;
 
     (void)log_walk(&log_ctl, lo, hi, 0);
-    if ((uintptr_t)log_drainer - lo < hi - lo)      /* a thread of the module that was ended while it output: nobody else */
-        log_drainer = NULL;                         /* would ever output again */
     kw_spin_unlock(&log_lock, key);
-    /* The record that a flush had taken before the walk may lie in the range; every later one is marked. */
-    while (log_drainer != NULL && log_drained == seen)
+    /* The record that a flush or a dump had taken before the walk may lie in the range; every later one is marked. Without a
+     * limit, for the text must not go while somebody reads it; a reader that is ended gives its place back. */
+    while ((log_drainer != NULL && log_drained == drained) || (log_dumper != NULL && log_dumped == dumped))
         (void)kw_thread_sleep(1);
 }
 #endif

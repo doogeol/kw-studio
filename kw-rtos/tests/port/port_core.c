@@ -2,7 +2,9 @@
 #include "port_items.h"
 #include <kw/kw_atomic.h>
 #include <kw/kw_fault.h>
+#include <kw/mline.h>
 #include "port_ctx.h"
+#include "drv/port_fix.h"
 
 /* ---- time ------------------------------------------------------------------------------------------ */
 #if !KW_CFG_SIM_BUS
@@ -47,6 +49,36 @@ void item_tick_tickless(void)
     took = kw_tick_get() - start;
     PORT_CHECK(took >= KW_MS(500));
     PORT_CHECK(took <= KW_MS(500) + PORT_LATE);
+#endif
+}
+
+#define HAVE_CLOCK (!KW_CFG_SIM_BUS && !PORT_FIX_ABSENT_CLOCK)
+#if HAVE_CLOCK
+#define CLOCK_SECONDS 10u               /* long enough for a stopwatch, and below the time limit of an item */
+
+static void print_clock(uint32_t seconds)
+{
+    struct kw_mline m;
+
+    kw_mline_begin(&m, 'T');
+    kw_mline_word(&m, "clock");
+    kw_mline_hex(&m, seconds);
+    PORT_CHECK(port_write(m.buf, kw_mline_end(&m)));
+}
+#endif
+
+/* Whether KW_CFG_CPU_HZ is the clock that the CPU has. Where ticks, microseconds and the loop of kw_arch_busy_wait() all count
+ * that clock, they are wrong by the same factor and agree with each other: only a clock outside the chip can tell. Somebody
+ * measures the time between the two lines. */
+void item_time_clock(void)
+{
+#if !HAVE_CLOCK
+    PORT_SKIP(PORT_SKIP_HARDWARE);
+#else
+    port_skip(PORT_SKIP_OPERATOR);
+    print_clock(0u);
+    PORT_CHECK(kw_thread_sleep(KW_MS(CLOCK_SECONDS * 1000u)) == KW_OK);
+    print_clock(CLOCK_SECONDS);
 #endif
 }
 

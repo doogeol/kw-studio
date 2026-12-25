@@ -2,7 +2,8 @@
 set(KW_SOC          @SOC@)
 set(KW_CPU_DEFAULT  @CPU@)
 # One core, which needs no lock between cores, until the items of level 2 are good (doc/porting/CONTRACT.md). Then the number of
-# cores, and without the second option the lock that soc.cmake chooses.
+# cores, and in place of KW_ATOMIC_UP the lock that the bus of the chip allows. Without the second option the board takes the one
+# of soc.cmake, which a new chip has to choose first: it begins with KW_ATOMIC_UP, too.
 set(KW_BOARD_CONFIG ${KW_PROFILE_SMALL}
     KW_CFG_BOOT_VERSION=1
     KW_CFG_NUM_CORES=1 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP)

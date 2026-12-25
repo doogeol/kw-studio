@@ -18,6 +18,7 @@ PROMPT = 'kw> '
 CALM = 3.5                                      # seconds without input after which no command waits for raw bytes any more
 SETTLE = 25                                     # a device gives up an earlier transfer after 32 attempts of 550 ms
 SILENCE, SILENCE_PER_4K = 30, 0.5               # a flash is erased without a word: 400 ms for a sector of 4 KB
+CHATTER = 4                                     # times that limit, while lines come but none of them is of the transfer
 AFTER_TRIAL = 30                                # seconds for a start, besides those of the watchdog
 SLOT = re.compile(r'([1-4]) (bl1|fw) (\w+) v(\d+) (\d+)( running)?')
 
@@ -49,15 +50,17 @@ def settle(device):
 
 def transfer(device, command, data, show=print):
     """Runs `xfer command` on the device and serves the blocks of `data` that it asks for. show(text) gets every other line that
-    it prints. Returns (bytes that the command took, its result). Stop with status 1 when the device falls silent."""
+    it prints. Returns (bytes that the command took, its result). Stop with status 1 when the device falls silent, or prints
+    other things only: it was reset in the middle and its application logs, or the last line of the transfer was lost."""
     settle(device)
     typed = f'xfer {command}'
     device.write(typed.encode() + b'\r')
-    reader, silent, limit = Reader(), 0.0, SILENCE + SILENCE_PER_4K * -(-len(data) // 4096)
-    while silent < limit:
+    reader, silent, idle, limit = Reader(), 0.0, 0.0, SILENCE + SILENCE_PER_4K * -(-len(data) // 4096)
+    while silent < limit and idle < CHATTER * limit:
         start = device.now()
         got = device.read(1.0)
-        silent += min(device.now() - start, 2.0)        # not the time in which this computer slept
+        passed = min(device.now() - start, 2.0)         # not the time in which this computer slept
+        silent, idle = silent + passed, idle + passed
         if got is None:
             raise Stop(f'{device.name}: the link has ended in the middle of the transfer', 1)
         for item in reader.feed(got):
@@ -66,13 +69,16 @@ def transfer(device, command, data, show=print):
                 end = _request(device, item, data)
                 if end:
                     return end
+                if item.type == 'X':
+                    idle = 0.0
                 continue
             text = plain(item)
             if text.startswith('xfer: command not found'):
                 raise Stop(f'{device.name}: its firmware has no command xfer: it needs KW_CFG_XFER=1', 1)
             if text and text != typed:
                 show(text)
-    raise Stop(f'{device.name}: silent for {limit:.0f} s: outcome unknown', 1)
+    raise Stop(f'{device.name}: ' + (f'silent for {limit:.0f} s' if silent >= limit else
+                                     f'asked for nothing for {CHATTER * limit:.0f} s') + ': outcome unknown', 1)
 
 
 def _request(device, line, data):
@@ -218,8 +224,10 @@ def install(ctx, a, device, data, kind):
     judge(ctx, device, len(data), *transfer(device, words, data, ctx.say))
 
 
-def verdict(h, new_id, target, before, who, boot):
-    """What runs now: 'new', 'old', 'other', or None while the answer is not complete. before: (Identity, boot) of the old image."""
+def verdict(h, new_id, target, before, who, boot, whole):
+    """What runs now: 'new', 'old', 'other', or None while the answer is not complete. before: (Identity, boot) of the old image.
+    whole: the answer to "status" came to its end, so without `boot` the firmware does not say it. The build id alone makes no
+    'new' before that: a new image that ends in its status command has not passed its trial."""
     slot, how = (boot['slots'] >> 8 & 0xFF, boot['slots'] & 0xFF) if boot else (None, None)
     trial = 2                                                                   # KW_BOOT_HOW_TRIAL
     if h.type != kwimg.FIRMWARE:
@@ -233,23 +241,27 @@ def verdict(h, new_id, target, before, who, boot):
         return None
     if new_id == before[0].build_id:                                            # the same image again: only its slot tells
         return None if not boot else 'new' if slot == target and how == trial else 'old'
-    return {new_id: 'new', before[0].build_id: 'old'}.get(who.build_id, 'other')
+    if who.build_id != new_id:
+        return 'old' if who.build_id == before[0].build_id else 'other'
+    if boot:
+        return 'new' if slot == target and how == trial else 'other'
+    return 'new' if whole else None
 
 
 def after_trial(device, seconds, judge_it):
-    """Asks once per second what runs until judge_it(Identity, boot) knows it."""
+    """Asks once per second what runs until judge_it(Identity, boot, whole) knows it: see verdict()."""
     end = device.now() + seconds
     while device.now() < end:
-        turn, who, boot = device.now() + 1, None, None
+        turn, who, boot, whole = device.now() + 1, None, None, False
         lines = ident.ask(device, 'version', lambda line: line.type == 'V', 1.0)
         if lines and lines[-1].type == 'V':
             who = ident.from_line(lines[-1])
             lines = ident.ask(device, 'status', lambda line: line.type == 'S' and line.fields[:1] == ['end'], 1.0)
             try:
-                boot = status.parse(lines)['boot']
+                boot, whole = status.parse(lines)['boot'], True
             except status.Incomplete:
                 pass
-        found = judge_it(who, boot)
+        found = judge_it(who, boot, whole)
         if found:
             return found
         while (left := turn - device.now()) > 0:
@@ -257,6 +269,18 @@ def after_trial(device, seconds, judge_it):
                 end = 0                                                         # nobody will answer any more
                 break
     raise Stop(f'{device.name}: no answer after the trial: outcome unknown. Nothing more was sent', 1)
+
+
+def check_confirmed(ctx, device, target, new_id):
+    """Stop with status 1 unless what is in the slot runs and is confirmed. "update confirm" says ok in every start, also in that
+    of the old image, which may have come back just before."""
+    who, boot = about(device)
+    if not who:
+        raise Stop(f'{device.name}: does not answer after "update confirm": outcome unknown', 1)
+    state, runs = next((state, runs) for slot, word, state, version, runs in slots(device) if slot == target)
+    if state != 'confirmed' or boot and not runs or new_id and who.build_id != new_id:
+        explain(ctx, device)
+        raise Stop(f'{device.name}: the new image is not confirmed: slot {target} is {state}{"" if runs else " and does not run"}', 1)
 
 
 def explain(ctx, device):
@@ -314,7 +338,7 @@ def _update(ctx, a, device, data, h, kind, new_id):
     lines = ask(device, f'update trial {target} {a.trial}', r'error: .*|usage: .*', 2)          # good: no answer, a reset
     if lines and re.match('error: |usage: ', lines[-1]):
         raise Stop(f'{device.name}: the trial is refused: {lines[-1]}', 1)
-    found = after_trial(device, a.trial + AFTER_TRIAL, lambda who, boot: verdict(h, new_id, target, before, who, boot))
+    found = after_trial(device, a.trial + AFTER_TRIAL, lambda *now: verdict(h, new_id, target, before, *now))
     if found != 'new':
         explain(ctx, device)
         raise Stop(f'{device.name}: ' + ('the trial came back: the old image runs' if found == 'old' else
@@ -323,6 +347,7 @@ def _update(ctx, a, device, data, h, kind, new_id):
         print(f'version {h.version} runs from slot {target} on trial, not confirmed')
         return 0
     order(device, 'update confirm')
+    check_confirmed(ctx, device, target, new_id)
     print(f'version {h.version} runs from slot {target}, confirmed')
     if a.mirror:
         order(device, 'update mirror', kwimg.ERASE)

@@ -1,6 +1,8 @@
 /* Recovery: what follows a crash, for every cause, policy, state of the thread and level, with the real crash record. A reset
  * and a core that stops come back to the test. The loader is a stand-in; tests/subsys/module/test_module.c has the real one. */
+#include <pthread.h>
 #include <setjmp.h>
+#include <unistd.h>
 #include <kw/kw_arch.h>
 enum { WENT_ON, RESET_HARD, RESET_SYNCED, STOPPED };
 static __attribute__((noreturn)) void leave(int how);
@@ -23,9 +25,18 @@ static jmp_buf back;
 static kw_thread_t *test_thread;
 static kw_sem_t worker_left;
 static volatile int worker_end;
+static int masked;                                  /* interrupts were masked at the end */
+static volatile int second_end;                     /* how core 1 ended, and what it left in RAM: test_second_core() */
+static volatile uint32_t second_record;
 
 static void leave(int how)
 {
+    if (env_core == 2u) {                           /* a host thread, which stands for core 1 */
+        second_record = kw_crash_get(NULL) != NULL ? kw_crash_get(NULL)->action : 0x100u;
+        second_end = how;
+        pthread_exit(NULL);
+    }
+    masked = kw_arch_irq_save() != 0u;
     kw_arch_irq_restore(0);
     if (kw_thread_self() == test_thread)
         longjmp(back, how);
@@ -203,12 +214,78 @@ static void test_other_causes(void)
                 }
                 CHECK(how == (want == H ? STOPPED : causes[i] == KW_CRASH_PANIC ? (KW_CFG_BOOT ? RESET_SYNCED : RESET_HARD) : RESET_HARD));
                 CHECK(noted() == want && kw_crash_get(NULL)->cause == causes[i]);
+                /* Neither another thread nor a handler runs from the decision on; before kw_boot_reset() both have to. */
+                CHECK(how == RESET_SYNCED || masked);
             }
         }
     }
     CHECK(kw_crash_get(NULL) != NULL && strcmp(kw_crash_get(NULL)->name, "reason") == 0 && kw_crash_get(NULL)->aux[0] == 77);
     CHECK(base_calls == 0 && kw_crash_get(NULL)->aux[1] != 0);
 }
+
+/* A panic where nobody may block: from a handler or with interrupts masked. No call that syncs storage. */
+static void test_panic_masked(void)
+{
+    int how;
+
+    (void)run_after(0);
+    set_policy(KW_CRASH_FAULT, H, R);
+    how = ENDS();
+    if (how == WENT_ON) {
+        (void)kw_arch_irq_save();
+        kw_recovery_panic("masked", 1);
+    }
+    CHECK(how == RESET_HARD && masked && noted() == R);
+}
+
+#if KW_CFG_NUM_CORES > 1
+/* Core 1 faults while core 0 writes its record, and has nothing to write: it may not reset before that record is whole. */
+static void *second_core(void *arg)
+{
+    kw_fault_info_t f = env_fault(&thread, IN_FIRMWARE + 0x100u, 0);
+
+    (void)arg;
+    env_core = 2;
+    kw_crash_capture_fault(&f);
+    (void)kw_fault_hook(&f);
+    second_end = WENT_ON;
+    return NULL;
+}
+
+static pthread_t second;
+static void start_second_core(void)
+{
+    uint32_t i;
+
+    CHECK(pthread_create(&second, NULL, second_core, NULL) == 0);
+    for (i = 0; i < 5000u && verdict[1] != LOST; i++)
+        (void)usleep(1000);
+    CHECK(verdict[1] == LOST);
+    (void)usleep(2000);                             /* it would have reset long ago */
+    CHECK(second_end == -1);
+}
+
+static void test_second_core(void)
+{
+    kw_fault_info_t f = env_fault(&thread, IN_FIRMWARE, KW_DT_DATA_RAM_BASE);
+    int how, result = -1;
+
+    (void)run_after(0);
+    set_policy(KW_CRASH_PANIC, H, R);
+    second_end = -1;
+    env_core = 1;
+    env_ram_fault = start_second_core;
+    how = fault(&f, &result);
+    env_core = 0;
+    CHECK(pthread_join(second, NULL) == 0);
+    CHECK(how == RESET_HARD && second_end == RESET_HARD && second_record == R);
+    CHECK(noted() == R && kw_crash_get(NULL)->core == 0 && kw_crash_get(NULL)->cause == KW_CRASH_FAULT);
+    /* A core that died in the middle of its record does not keep the others from the reset. */
+    (void)run_after(0);
+    writing[1] = 1;
+    CHECK(fault(&f, &result) == RESET_HARD && noted() == R);
+}
+#endif
 
 /* ---- fatal errors ------------------------------------------------------------------------------------------------ */
 static void test_fatal_with_lock(void)
@@ -349,6 +426,10 @@ void kw_test_area_init(void)
 KW_TESTS_BEGIN
     KW_TEST(test_faults)
     KW_TEST(test_other_causes)
+    KW_TEST(test_panic_masked)
+#if KW_CFG_NUM_CORES > 1
+    KW_TEST(test_second_core)
+#endif
     KW_TEST(test_fatal_with_lock)
     KW_TEST(test_halt_stays)
     KW_TEST(test_fault_after_panic)

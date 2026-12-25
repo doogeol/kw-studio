@@ -501,8 +501,8 @@
   },
   {
    "id": "board.console",
-   "status": "DONE",
-   "detail": "soc/emu_m0/console.overlay.dts:9"
+   "status": "SKIP",
+   "detail": "only in the conformance images, from soc/emu_m0/console.overlay.dts:9: the board itself has none"
   },
   {
    "id": "board.clock_init",
@@ -541,8 +541,8 @@
   },
   {
    "id": "board.fixture_h",
-   "status": "SKIP",
-   "detail": "no port_fixture.h in boards/emu_m0"
+   "status": "DONE",
+   "detail": "emu_m0/port_fixture.h"
   },
   {
    "id": "board.fixture_dtsi",
@@ -587,7 +587,7 @@
   {
    "id": "rule.mem.loader",
    "status": "DONE",
-   "detail": "94996 bytes free"
+   "detail": "94760 bytes free"
   },
   {
    "id": "rule.mem.share",
@@ -617,12 +617,12 @@
   {
    "id": "rule.budget.lines",
    "status": "DONE",
-   "detail": "2 images"
+   "detail": "94 images"
   },
   {
    "id": "rule.budget.ram",
    "status": "DONE",
-   "detail": "load 19692 of 114688, ram 7416 of 65472"
+   "detail": "load 19928 of 114688, ram 7424 of 65472"
   },
   {
    "id": "rule.isa.lint",
@@ -690,6 +690,7 @@
   "idle.wake",
   "atomic.one",
   "fault.report",
+  "time.clock",
   "smp.online",
   "smp.run",
   "smp.ipi",
@@ -699,6 +700,7 @@
   "smp.lockstep",
   "smp.migrate",
   "smp.tick",
+  "serial.loopback",
   "chain.info",
   "chain.request"
  ],

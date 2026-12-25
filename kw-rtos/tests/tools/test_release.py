@@ -39,7 +39,7 @@ with open(sig, 'wb') as f:
 CMAKE = '''#!/bin/sh
 case "$1" in
 --version) echo "cmake version 3.30.1" ;;
---build) echo "$RELEASE_TESTS" ;;
+--build) echo "$RELEASE_TESTS"; exit ${RELEASE_TESTS_STATUS:-0} ;;
 esac
 '''
 CC = '''#!/bin/sh
@@ -145,6 +145,8 @@ class Release(ToolTest):
                                               'port_check': {'base': 'DONE 41, PLACEHOLDER 7'}})
         self.assertEqual((manifest['toolchain']['cc'], manifest['toolchain']['cmake']), ('cc (test) 13.3.1', '3.30.1'))
         self.assertEqual(manifest['toolchain']['cc_sha256'], hashlib.sha256(CC.encode()).hexdigest())
+        self.assertEqual(set(manifest['toolchain']), {'cc', 'cc_sha256', 'ld', 'cmake', 'python'})     # what the format says
+        self.assertEqual(set(manifest), {'format', 'project', 'kw_version', 'command', 'source', 'toolchain', 'checks', 'boards', 'files'})
         board, = manifest['boards']
         image, = board.pop('images')
         self.assertEqual(board, {'board': 'base', 'chain': ['base'], 'soc_chain': ['one'], 'cpu': 'cortex-m0', 'placeholder': False, 'modules': []})
@@ -210,6 +212,8 @@ class Release(ToolTest):
         self.write('repo/kw-rtos/lib/new.c', '')
         self.refused(r'changes that are in no commit .* M kw-rtos/lib/text.c kw-rtos: \?\? kw-rtos/lib/new.c', *self.ONE)
         self.assertFalse(os.path.exists(self.log))
+        self.refused(r'version 7, source [0-9a-f]{8}, flags 0x0: not what is released', *self.ONE, '--allow-dirty', plant='clean')
+        os.unlink(self.log)
         r = self.release(*self.ONE, '--allow-dirty')                        # its name says it, too
         self.expect(r, 0, r'not part of the release, because git does not know them: kw-rtos/lib/new.c')
         name, = os.listdir(os.path.join(self.tree, 'build', 'release'))
@@ -245,7 +249,8 @@ class Release(ToolTest):
         for plant, args, text in (('length', (), r'not the same: base/app.bin differs from byte \d+ \(0x[0-9a-f]+\) on'),
                                   ('late', (), r'not the same: build/base[-\w]*/images/app/size.json differs from byte'),
                                   ('path', ('--once',), 'base/app.autoconf.h holds a path of this computer'),
-                                  ('info', (), 'the image says version 8'), ('fail', (), 'the build failed')):
+                                  ('info', (), 'the image says version 8'),
+                                  ('no_source', (), 'flags 0x4: not what is released'), ('fail', (), 'the build failed')):
             with self.subTest(plant):
                 self.refused(text, *self.ONE, *args, plant=plant)
 
@@ -266,6 +271,7 @@ class Release(ToolTest):
     def test_host_tests(self):
         for text in ('90% tests passed, 1 tests failed out of 10', 'nothing that ctest writes'):
             self.refused('the host tests failed', *self.ONE, tests=text)
+        self.refused('the host tests failed', *self.ONE, RELEASE_TESTS_STATUS='2')      # a test that was not built, for example
 
     def test_existing_directory(self):
         self.write('out/x', 'mine')
@@ -294,6 +300,16 @@ class Release(ToolTest):
         self.assertIn('app subject', files['NOTES.md'].decode())
         self.assertNotIn('--target', self.calls()[0]['args'])
         self.assertTrue(self.calls()[0]['source'].endswith('/a/app'))
+
+    def test_new_application(self):
+        """What "kw new app" writes, in a repository of its own: that it was built before is no change of its sources."""
+        app = self.path('fresh')
+        self.expect(kw('new', 'app', 'fresh', '--dir', app, cwd=self.tree, env=environment(
+            RELEASE_TOOLS=os.path.join(ROOT, 'tests', 'tools'), PYTHONDONTWRITEBYTECODE='1')), 0)
+        git(app, 'init', '-q')
+        self.commit(app, 'fresh')
+        self.write('fresh/build/ref_m3/CMakeCache.txt', '')
+        self.good('base', '--image-version', '7', '--skip-tests', before=('--app', app))
 
     def test_module(self):
         manifest, files = self.good(*self.ONE, '--image', 'plugin', '--skip-tests')

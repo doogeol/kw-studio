@@ -4,13 +4,15 @@ without a compiler is left out and named."""
 import json
 import os
 import shutil
+import subprocess
+import sys
 import unittest
 
 import litetree
 from tooltest import ROOT
 
 import kwport
-from kwcli import run
+from kwcli import port, run
 
 litetree.need('cmake', 'arm-none-eabi-gcc')
 
@@ -96,6 +98,29 @@ class Boards(litetree.LiteTest):
             f.write('#undef kw_soc_ipi_send\n')
         self.kw('-C', tree, 'port', 'check', 'ref_m3_r2', status=1, text='MISSING +soc.ipi_send .*kw_soc_ipi_send')
         self.kw('-C', tree, 'port', 'check', 'ref_m3', '--strict', status=1, text='PLACEHOLDER +rule.dt.placeholder')
+
+    def test_a_core_that_cannot_be_reached(self):
+        """The hook of the inter-processor interrupt does nothing. The run comes to its end, and only level 3 fails: the levels 1 and
+        2 are about one core. The board does not say that its time is simulated, as its base does: time.clock prints its lines."""
+        self.write('root/boards/deaf/port_fixture.h', '/* nothing */\n')
+        self.write('root/boards/deaf/board.cmake', 'set(KW_BOARD_BASE emu_m3)\nset(KW_SOC deafchip)\n')
+        self.write('root/soc/deafchip/soc.cmake', 'set(KW_SOC_BASE emu_m3)\nset(KW_BOARD_BOOT_CHIP_ID 0x5003)\n')
+        self.write('root/soc/deafchip/kw_soc.h', '#include <emu_m3/kw_soc.h>\n#ifndef __ASSEMBLER__\n#undef kw_soc_ipi_send\n'
+                                                 '#define kw_soc_ipi_send(core) ((void)(core))\n#endif\n')
+        app = self.app()
+        self.check('deaf', '--root', self.at('root'), app=app)
+        image = os.path.join(run.Context(ROOT, app=app).tree('deaf'), 'images', 'port_conf')
+        out = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'scripts', 'kwemu'), os.path.join(image, 'port_conf.elf'), '--dt',
+                              os.path.join(image, 'gen', 'devicetree_generated.json'), '--schedule', 'cycles', '--steps', '3000000000',
+                              '--chip-id', '0x5003'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True, timeout=1800).stdout
+        log = port.Run(self.write('deaf.log', out))
+        self.assertEqual((log.problem, log.board), ('', 'deaf'))
+        self.assertEqual(log.rows['time.clock'], ('skip', port.OPERATOR))
+        self.assertRegex(out, rb'\$KT,clock,0\*\w+\r?\n\$KT,clock,a\*\w+\r?\n\$KT,2,skip,3,"time.clock"')
+        _, tests = kwport.load_contract()
+        self.assertEqual({i for i, (result, _) in log.rows.items() if result == 'fail'},
+                         {i for i, t in tests.items() if t['level'] == 3 and i != 'smp.online'})
+        self.assertEqual({i for i in tests if tests[i]['level'] < 4}, set(log.rows))
 
 
 if __name__ == '__main__':

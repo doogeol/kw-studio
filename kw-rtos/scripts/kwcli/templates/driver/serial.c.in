@@ -70,8 +70,14 @@ static int @NAME@_tx_idle(const struct kw_device *dev)
 struct kw_serial_ops
     .fifo_fill = @NAME@_fifo_fill, .fifo_read = @NAME@_fifo_read, .configure = @NAME@_configure,
     .rx_irq = @NAME@_rx_irq, .tx_irq = @NAME@_tx_irq, .tx_idle = @NAME@_tx_idle,
+== fields
+,
+    {"name": "baud", "type": "u32", "prop": "current-speed", "default": 115200, "min": 1200, "max": 4000000}
+== props
+		current-speed = <9600>;
 == probe
-    static const struct kw_uart_config line = { .baud = 115200u, .data_bits = 8, .stop_bits = 1 };
+    const struct @NAME@_cfg *cfg = dev->cfg;
+    const struct kw_uart_config line = { .baud = cfg->baud, .data_bits = 8, .stop_bits = 1 };
     int r = @NAME@_hw_init(dev);
 
     if (r == KW_OK) {
@@ -103,6 +109,7 @@ static void test_class(void)
     uint8_t in[4] = { 0 };
     uint32_t sent = model.tx_len, i;
 
+    CHECK(kw_reg_read32(KW_DT_@UP@0_REG_BASE + @UP@_VALUE0) == 9600u);  /* current-speed of the overlay */
     CHECK(kw_serial_write(DEV, "abc", 3) == 3);
     for (i = 0; i < 100u && model.tx_len < sent + 3u; i++)
         (void)kw_thread_sleep(1);

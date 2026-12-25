@@ -11,7 +11,7 @@
 
 /* Why an item of a class does not run: no such device on the board, or nobody has said how to try it. */
 #define NO_DEVICE  { PORT_SKIP(PORT_SKIP_HARDWARE); }
-#define NO_FIXTURE { PORT_SKIP(PORT_SKIP_FIXTURE); }
+#define NO_FIXTURE(class) { PORT_SKIP(PORT_FIX_ABSENT_##class ? PORT_SKIP_HARDWARE : PORT_SKIP_FIXTURE); }
 
 #if KW_CFG_DRIVER_MODEL && KW_DT_NUM_DEVICES > 0
 /* Device number `n` of a class that is ready, NULL behind the last one. */
@@ -61,7 +61,7 @@ static void item_serial_loopback(void)
 #if !HAVE(SERIAL)
 NO_DEVICE
 #elif !defined(PORT_FIX_UART_LOOPBACK)
-NO_FIXTURE
+NO_FIXTURE(SERIAL)
 #else
 {
     const struct kw_device *dev = PORT_FIX_UART_LOOPBACK;
@@ -97,7 +97,7 @@ static void item_i2c_probe(void)
 #if !HAVE(I2C)
 NO_DEVICE
 #elif !defined(PORT_FIX_I2C_BUS)
-NO_FIXTURE
+NO_FIXTURE(I2C)
 #else
 {
     uint8_t value;
@@ -111,7 +111,7 @@ static void item_i2c_read(void)
 #if !HAVE(I2C)
 NO_DEVICE
 #elif !defined(PORT_FIX_I2C_BUS) || !defined(PORT_FIX_I2C_REG)
-NO_FIXTURE
+NO_FIXTURE(I2C)
 #else
 {
     uint8_t reg = PORT_FIX_I2C_REG, first = 0, second = 0;
@@ -181,7 +181,7 @@ static void item_spi_nor_id(void)
 #if !HAVE(FLASH)
 NO_DEVICE
 #elif !defined(PORT_FIX_NOR_JEDEC)
-NO_FIXTURE
+NO_FIXTURE(FLASH)
 #else
 {
     const struct kw_device *dev = device_of(KW_CLASS_FLASH, 0);
@@ -197,7 +197,7 @@ static void item_flash_rw(void)
 #if !HAVE(FLASH)
 NO_DEVICE
 #elif !HAVE_SCRATCH
-NO_FIXTURE
+NO_FIXTURE(FLASH)
 #else
 {
     scratch(PORT_FIX_FLASH_INDEX, KW_CLASS_FLASH);
@@ -208,7 +208,7 @@ static void item_block_rw(void)
 #if !HAVE(BLOCK)
 NO_DEVICE
 #elif !HAVE_SCRATCH
-NO_FIXTURE
+NO_FIXTURE(BLOCK)
 #else
 {
     scratch(PORT_FIX_BLOCK_INDEX, KW_CLASS_BLOCK);
@@ -223,7 +223,7 @@ static void item_mmc_cid(void)
 #if !HAVE(MMC)
 NO_DEVICE
 #elif !KW_CFG_EMMC || !defined(PORT_FIXTURE_H)
-NO_FIXTURE
+NO_FIXTURE(MMC)
 #else
 {
     const struct kw_device *dev = device_of(KW_CLASS_MMC, 0);
@@ -240,7 +240,7 @@ static void item_mmc_rw(void)
 #if !HAVE(MMC)
 NO_DEVICE
 #elif !HAVE_SCRATCH || !KW_CFG_EMMC
-NO_FIXTURE
+NO_FIXTURE(MMC)
 #else
 {
     scratch(PORT_FIX_MMC_INDEX, KW_CLASS_MMC);
@@ -256,7 +256,7 @@ static void item_spmi_read(void)
 #if !HAVE(SPMI)
 NO_DEVICE
 #elif !defined(PORT_FIX_SPMI_BUS)
-NO_FIXTURE
+NO_FIXTURE(SPMI)
 #else
 {
     uint8_t value = 0;
@@ -380,7 +380,7 @@ static void item_wdt_reset(void)
 #if !HAVE(WATCHDOG)
 NO_DEVICE
 #elif !defined(PORT_FIXTURE_H)
-NO_FIXTURE
+NO_FIXTURE(WATCHDOG)
 #elif !defined(PORT_FIX_WDT_MAY_RESET)
 {
     PORT_SKIP(PORT_SKIP_OPERATOR);

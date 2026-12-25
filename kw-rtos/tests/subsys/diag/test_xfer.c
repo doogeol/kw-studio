@@ -410,6 +410,7 @@ static void test_results(void)
     CHECK(ended == 1 && end_off == 0 && end_result == (uint32_t)KW_ENOENT && reads == 0);
     CHECK(kw_shell_exec(&shell, strcpy(command, "xfer nothing")) == KW_EINVAL && ended == 2 && end_result == (uint32_t)KW_EINVAL);
     CHECK(kw_shell_exec(&shell, strcpy(command, "xfer")) == KW_EINVAL && ended == 2);
+    CHECK(kw_shell_exec(&shell, strcpy(command, "xfer xfer xfer words")) == KW_EINVAL && ended == 2 && words == 1);     /* not in itself */
 
     requests = 0;
     CHECK(kw_xfer_get(&stream, 0, block, 0) == KW_EINVAL && kw_xfer_get(&stream, 0, block, 1025) == KW_EINVAL && requests == 0);
@@ -422,6 +423,27 @@ static void test_results(void)
     CHECK(transfer(600, 0) == KW_OK && complete() && wrong == 0 && whole_lines == 0 && ended == 1 && end_off == 600);
     stream.write = put_all;
     stream.putc = put;
+}
+
+/* A line that never goes quiet does not hold the shell: the attempts and what is dropped after each one are limited. */
+#define ENDLESS (8u * 5000u)
+static uint32_t babble;
+static int babbles(void *ctx, uint32_t timeout)
+{
+    (void)ctx;
+    (void)timeout;
+    return ++babble <= ENDLESS ? 'x' : KW_ETIMEOUT;             /* the limit is for a loop without one: the test ends */
+}
+
+static void test_endless_line(void)
+{
+    kw_shell_io_t io = stream;
+    uint8_t block[64];
+
+    calm();
+    io.getc = babbles;
+    babble = requests = 0;
+    CHECK(kw_xfer_get(&io, 0, block, sizeof(block)) == KW_ETIMEOUT && babble > 8u && babble < ENDLESS);
 }
 
 /* The end of a transfer that is given up from outside; what comes later is no data. */
@@ -536,5 +558,6 @@ KW_TESTS_BEGIN
     KW_TEST(test_mixtures)
     KW_TEST(test_no_answer)
     KW_TEST(test_results)
+    KW_TEST(test_endless_line)
     KW_TEST(test_abort)
 KW_TESTS_END

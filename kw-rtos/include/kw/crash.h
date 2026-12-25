@@ -102,7 +102,8 @@ void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, 
                       uint32_t aux0, uint32_t aux1);
 /* Notes the action (KW_RECOVER_*) in the record of this run and renews its CRC. KW_RECOVER_KILL and KW_RECOVER_UNLOAD mark the
  * crash as survived: a later one may then replace the record. Does nothing without a record of this run, or on a core that
- * did not write it while another core owns the area. Contexts as kw_crash_capture(). */
+ * did not write it while another core owns the area. With KW_RECOVER_RESET it first waits, for a limited time, until no other
+ * core is in the middle of a record: a reset would leave none. Contexts as kw_crash_capture(). */
 void kw_crash_set_action(uint32_t action);
 /* The start of a run: brings the ledger up to date. abnormal_reset: the reset reason is watchdog or lock-up. A crash that was
  * counted when it was captured is not counted twice; an abnormal reset without a record counts one; any other start sets the
@@ -115,7 +116,8 @@ uint32_t kw_crash_resets(void);
 void kw_crash_healthy(void);
 #if KW_CFG_CRASH_SAVE               /* needs a partition labelled "crash" and KW_CFG_STORAGE */
 /* Once the storage devices are ready: a record in RAM that is KW_CRASH_NEW is written to the partition and becomes
- * KW_CRASH_SAVED; if RAM holds none, because power was lost, the saved one is read back. KW_OK, also when there was nothing to
+ * KW_CRASH_SAVED when the copy is complete, so a reset during the write loses nothing. If RAM holds none, because power was
+ * lost, the saved one is read back. The magic inside the copy says nothing. KW_OK, also when there was nothing to
  * do; KW_EINVAL: KW_CFG_CRASH_SIZE is no multiple of the partition's unit; else the result of the partition call. Thread;
  * blocks for an erase and a write. */
 int kw_crash_sync(void);

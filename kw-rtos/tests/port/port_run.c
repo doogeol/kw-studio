@@ -108,9 +108,16 @@ void port_skip(uint32_t code)
         run.outcome = code;
 }
 
+/* Below level 4 a thread stays on the core of port_run() unless its item names another one. A second core that does not start or
+ * cannot be reached then fails the items that are about it, and no others. */
+static uint32_t home(uint32_t affinity)
+{
+    return port_tests[run.item].level < 4u && affinity == KW_AFFINITY_ANY ? KW_CORE(kw_core_id()) : affinity;
+}
+
 kw_thread_t *port_spawn(uint32_t n, void (*fn)(void *), void *arg, uint8_t prio, uint32_t affinity)
 {
-    if (kw_thread_create(&helper[n], "helper", fn, arg, helper_stack[n], sizeof helper_stack[n], prio, affinity) != KW_OK)
+    if (kw_thread_create(&helper[n], "helper", fn, arg, helper_stack[n], sizeof helper_stack[n], prio, home(affinity)) != KW_OK)
         port_fail(0u);
     else
         helper_used[n] = 1;
@@ -161,7 +168,7 @@ static uint32_t run_item(const struct port_test *t)
     run.outcome = 0;
     port_faults_wanted = 0;
     if (kw_thread_create(&item_thread, "item", item_entry, (void *)(uintptr_t)t, item_stack, sizeof item_stack, PORT_PRIO_ITEM,
-                         KW_AFFINITY_ANY) != KW_OK)
+                         home(KW_AFFINITY_ANY)) != KW_OK)
         return FAILED;
     if (kw_thread_join(&item_thread, ITEM_LIMIT) != KW_OK)
         port_fail(0u);                  /* code 0: no check, the item did not come to its end */

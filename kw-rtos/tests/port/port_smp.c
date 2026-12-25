@@ -19,12 +19,16 @@ ITEM(item_smp_tick)
 #define ALL     ((1u << CORES) - 1u)
 #define ADDS    10000u
 #define ROUNDS  8u
+#define LONG    KW_MS(15000)            /* for the loops, on the slowest simulator */
 
 /* No item may wait for a core that never started. */
 #define NEED_ALL_CORES() PORT_NEED(kw_cores_online() == ALL)
+/* Nor for one that runs no thread, which smp.run has found: every item after it would come to its end by its time limit only. */
+#define NEED_THREADS()   do { NEED_ALL_CORES(); PORT_NEED(smp.reached != 0u); } while (0)
 
 static struct {
     volatile uint32_t ran[CORES];       /* 1 + the core on which the helper has seen itself */
+    uint32_t reached;                   /* 1: smp.run has passed */
     kw_atomic_t sum;
     volatile uint32_t plain;            /* only under a lock */
     volatile kw_tick_t start;
@@ -33,14 +37,15 @@ static struct {
     kw_sem_t ask;
 } smp;
 
-/* One helper on each core with the number of its core as the argument; waits for all of them. */
-static void on_every_core(void (*fn)(void *), uint8_t prio)
+/* One helper on each core with the number of its core as the argument; waits `ticks` for all
+ * of them. */
+static void on_every_core(void (*fn)(void *), uint8_t prio, uint32_t ticks)
 {
     uint32_t c;
 
     for (c = 0; c < CORES; c++)
         port_spawn(c, fn, (void *)(uintptr_t)c, prio, KW_CORE(c));
-    PORT_CHECK(port_join(KW_MS(15000)));
+    PORT_CHECK(port_join(ticks));
 }
 
 void item_smp_online(void) { PORT_CHECK(kw_cores_online() == ALL); }
@@ -59,9 +64,13 @@ void item_smp_run(void)
     NEED_ALL_CORES();
     for (c = 0; c < CORES; c++)
         smp.ran[c] = 0;
-    on_every_core(note_core, PORT_PRIO_HIGH);
+    on_every_core(note_core, PORT_PRIO_HIGH, KW_MS(1000) + PORT_LATE);
+    smp.reached = 1;
     for (c = 0; c < CORES; c++)
-        PORT_CHECK(smp.ran[c] == 1u + c);
+        if (smp.ran[c] != 1u + c) {
+            smp.reached = 0;
+            PORT_CHECK(smp.ran[c] == 1u + c);
+        }
 }
 
 static void answer(void *arg)
@@ -117,9 +126,9 @@ static void add_atomic(void *arg)
 
 void item_smp_atomic(void)
 {
-    NEED_ALL_CORES();
+    NEED_THREADS();
     kw_atomic_set(&smp.sum, 0u);
-    on_every_core(add_atomic, PORT_PRIO_LOW);
+    on_every_core(add_atomic, PORT_PRIO_LOW, LONG);
     PORT_CHECK(kw_atomic_get(&smp.sum) == CORES * ADDS);
 }
 
@@ -137,9 +146,9 @@ static void add_spin(void *arg)
 
 void item_smp_spin(void)
 {
-    NEED_ALL_CORES();
+    NEED_THREADS();
     smp.plain = 0;
-    on_every_core(add_spin, PORT_PRIO_LOW);
+    on_every_core(add_spin, PORT_PRIO_LOW, LONG);
     PORT_CHECK(smp.plain == CORES * ADDS);
 }
 
@@ -158,10 +167,10 @@ static void add_mutex(void *arg)
 
 void item_smp_mutex(void)
 {
-    NEED_ALL_CORES();
+    NEED_THREADS();
     kw_mutex_init(&smp.mutex);
     smp.plain = 0;
-    on_every_core(add_mutex, PORT_PRIO_LOW);
+    on_every_core(add_mutex, PORT_PRIO_LOW, LONG);
     PORT_CHECK(smp.plain == CORES * ADDS);
 }
 
@@ -183,11 +192,11 @@ static void lock_in_step(void *arg)
 
 void item_smp_lockstep(void)
 {
-    NEED_ALL_CORES();
+    NEED_THREADS();
     smp.plain = 0;
     kw_atomic_set(&smp.sum, 0u);
     smp.start = kw_tick_get() + 5u;
-    on_every_core(lock_in_step, PORT_PRIO_LOW);
+    on_every_core(lock_in_step, PORT_PRIO_LOW, LONG);
     PORT_CHECK(smp.plain == CORES * 1000u && kw_atomic_get(&smp.sum) == CORES * 1000u);
 }
 
@@ -196,7 +205,7 @@ void item_smp_migrate(void)
     volatile uint32_t mine = 0x5AFE0000u;       /* on a stack that goes from core to core */
     uint32_t c, i;
 
-    NEED_ALL_CORES();
+    NEED_THREADS();
     for (i = 0; i < 2u * CORES; i++) {
         c = (i + 1u) % CORES;
         PORT_CHECK(kw_thread_migrate(NULL, c) == KW_OK);
@@ -221,12 +230,12 @@ void item_smp_tick(void)
     uint32_t before[CORES], c;
     kw_core_info_t info;
 
-    NEED_ALL_CORES();
+    NEED_THREADS();
     for (c = 0; c < CORES; c++) {
         PORT_CHECK(kw_core_get_info(c, &info) == KW_OK && info.online != 0u);
         before[c] = info.switches;
     }
-    on_every_core(sleep_often, PORT_PRIO_HIGH);
+    on_every_core(sleep_often, PORT_PRIO_HIGH, LONG);
     for (c = 0; c < CORES; c++) {
         PORT_CHECK(kw_core_get_info(c, &info) == KW_OK);
         PORT_CHECK(info.switches - before[c] >= 5u);

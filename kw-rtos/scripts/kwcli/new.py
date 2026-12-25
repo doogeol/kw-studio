@@ -394,7 +394,7 @@ def driver(ctx, a):
             values[part.upper()] = fill(text, values)
     values['OPS'] = values['OPS'].rstrip('\n') + '\n'
     values['ISR'] = values['ISR'].rstrip('\n') + '\n'
-    for part in ('CONFIG', 'PROPS'):
+    for part in ('CONFIG', 'PROPS', 'FIELDS'):
         values[part] = values[part].rstrip('\n')
     if values['PROPS']:
         values['PROPS'] = '\n' + values['PROPS'].lstrip('\n')
@@ -422,6 +422,8 @@ def driver(ctx, a):
 
 def outside(ctx, a, files, after):
     folder = os.path.abspath(a.dir or a.name)
+    if not os.path.exists(os.path.join(folder, '.gitignore')):      # git must not take what kw builds there for a change
+        files = {**files, '.gitignore': 'build/\n'}
     return write(ctx, a, {os.path.join(folder, name): text for name, text in files.items()}, [line.replace('DIR', ctx.path(folder)) for line in after])
 
 

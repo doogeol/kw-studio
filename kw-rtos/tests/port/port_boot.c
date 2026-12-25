@@ -108,8 +108,8 @@ void item_boot_regions(void)
 #endif
 }
 
-/* The clock that the build assumes and the loop of kw_arch_busy_wait() against the time of the kernel, which has the resolution
- * of a tick: ten waits from the beginning of a tick. */
+/* The loop of kw_arch_busy_wait() against the time of the kernel, which has the resolution of a tick: ten waits from the
+ * beginning of a tick. A wrong KW_CFG_CPU_HZ shows only where the two count different clocks: see time.clock. */
 void item_time_busy_wait(void)
 {
 #if KW_CFG_SIM_BUS

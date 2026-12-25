@@ -52,6 +52,15 @@ class Files(litetree.LiteTest):
                 self.new(*args, status=1, text='exists|belongs to .*gadget')
                 self.assertEqual(files(self.at('root')), after)
 
+    def test_ignored_by_git(self):
+        """The build directory of an application or a module is no source; a repository that has a .gitignore keeps it."""
+        for kind in 'app', 'module':
+            self.new(kind, 'one', '--dir', self.at(f'root/{kind}'))
+            self.assertEqual(files(self.at('root'))[f'{kind}/.gitignore'], b'build/\n')
+            self.write(f'root/own_{kind}/.gitignore', 'out/\n')
+            self.new(kind, 'one', '--dir', self.at(f'root/own_{kind}'))
+            self.assertEqual(files(self.at('root'))[f'own_{kind}/.gitignore'], b'out/\n')
+
     def test_one_file_in_the_way(self):
         """All files or none."""
         self.write('root/dts/bindings/spi/gadget.json', '{}')
@@ -199,6 +208,31 @@ class Builds(litetree.LiteTest):
             self.run_cmd('cmake', '-S', self.at(name), '-B', self.at(name, 'build'), '-G', 'Unix Makefiles', '-DKW_SDK=' + sdk)
             self.run_cmd('cmake', '--build', self.at(name, 'build'))
             self.assertTrue(os.path.getsize(self.at(name, 'build', name + '.kwm')))
+
+    def test_second_core(self):
+        """The step of doc/porting/GUIDE.md: with the lock of one core the configure step says so; with another one the check names what the
+        chip lacks."""
+        root, app = self.at('root'), self.app()
+        os.makedirs(root)
+        for args in (('soc', 'chip', '--cpu', 'cortex-m3'), ('board', 'mine', '--soc', 'chip', '--cpu', 'cortex-m3')):
+            self.kw('--root', root, 'new', *args, status=0)
+
+        def change(name, *pairs):
+            with open(self.at('root', name), encoding='utf-8') as f:
+                text = f.read()
+            for old, new_ in pairs:
+                self.assertIn(old, text)
+                text = text.replace(old, new_)
+            self.write('root/' + name, text)
+
+        with open(self.at('root/soc/chip/soc.dtsi'), encoding='utf-8') as f:
+            cpu = re.search(r'^\t+cpu0: cpu@0 .*\n', f.read(), re.M).group(0)
+        change('soc/chip/soc.dtsi', (cpu, cpu + cpu.replace('cpu0: cpu@0', 'cpu1: cpu@1').replace('reg = <0>', 'reg = <1>')))
+        change('boards/mine/board.cmake', ('KW_CFG_NUM_CORES=1 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP', 'KW_CFG_NUM_CORES=2'))
+        self.kw('--app', app, '--root', root, 'port', 'check', 'mine', status=1, text='MISSING +build .*KW_ATOMIC_UP is only correct on one core')
+        change('soc/chip/soc.cmake', ('=KW_ATOMIC_UP)', '=KW_ATOMIC_SWLOCK)'))
+        r = self.kw('--app', app, '--root', root, 'port', 'check', 'mine', status=1, text=r'MISSING +soc\.dt\.ipi ')
+        self.assertNotRegex(r.stdout, r'MISSING +build ')
 
     def test_architecture(self):
         """The stubs are C, with one core and with two; nothing of the contract is left out."""

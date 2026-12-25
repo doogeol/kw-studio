@@ -1,4 +1,5 @@
 /* The crash record: what it holds, who may write it, what survives a reset, the copy in a partition and the command. */
+#include <setjmp.h>
 #include <pthread.h>
 #include <sched.h>
 #include <unistd.h>
@@ -409,7 +410,9 @@ static void test_ledger(void)
     CHECK(kw_crash_resets() == 0 && age() == 1 && start(KW_BOOT_RESET_WATCHDOG) == 1);
     /* Healthy, and a crash afterwards: counted from the beginning. */
     kw_crash_capture_fault(&f);
+    CHECK(kw_diag_crash_starts() == 1);
     kw_crash_healthy();
+    CHECK(kw_diag_crash_starts() == 0);             /* a run that has a record does not count itself out twice */
     CHECK(start(KW_BOOT_RESET_SOFTWARE) == 0);
     /* Garbage, with a record that is good: its age is not known. */
     kw_crash_capture_fault(&f);
@@ -432,11 +435,13 @@ static void test_cache(void)
     env_power_on(0);
     env_cleans = 0;
     (void)kw_crash_boot(1);
+    env_log_syncs = 0;
     CHECK(env_cleans == 1);
     kw_crash_capture_fault(&f);
+    CHECK(env_log_syncs == 1);                      /* and the last lines of the log, once the record is there */
     CHECK(env_cleans == 3 && memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
     kw_crash_set_action(KW_RECOVER_KILL);
-    CHECK(memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
+    CHECK(memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0 && env_log_syncs == 2);
     kw_crash_healthy();
     CHECK(memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
     CHECK(kw_crash_clear() == KW_OK && memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
@@ -463,7 +468,19 @@ int kw_part_geometry(const struct kw_partition *p, struct kw_storage_geometry *g
     return KW_OK;
 }
 
-static int cut(void) { return ++store.calls == store.fail_at; }
+static jmp_buf store_reset;                         /* where a reset in the middle of a call leads to */
+static uint32_t store_reset_at;                     /* the call; 0: none */
+static void (*store_during)(void);                  /* what another core does during the next write */
+static int cut(void) { return ++store.calls == store.fail_at || store.calls == store_reset_at; }
+/* The end of a call: the reset hits it when it has done half of its work. */
+static int stored(int r)
+{
+    if (store.calls == store_reset_at) {
+        store_reset_at = 0;
+        longjmp(store_reset, 1);
+    }
+    return r;
+}
 
 int kw_part_read(const struct kw_partition *p, uint32_t unit, void *buf, uint32_t count)
 {
@@ -484,7 +501,9 @@ int kw_part_write(const struct kw_partition *p, uint32_t unit, const void *buf, 
     CHECK(p == &store.part && unit == 0 && (r != KW_OK || n % store.unit == 0u));
     for (i = 0; i < (r == KW_OK ? n : n / 2u); i++)
         store.mem[i] = store.erase != 0u ? store.mem[i] & ((const uint8_t *)buf)[i] : ((const uint8_t *)buf)[i];
-    return r;
+    if (store_during != NULL)
+        store_during();
+    return stored(r);
 }
 
 int kw_part_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
@@ -493,13 +512,60 @@ int kw_part_erase(const struct kw_partition *p, uint32_t unit, uint32_t count)
 
     CHECK(p == &store.part && unit == 0 && store.erase != 0u && count % store.erase == 0u && count * store.unit <= sizeof(store.mem));
     memset(store.mem, 0xFF, r == KW_OK ? count * store.unit : count * store.unit / 2u);
-    return r;
+    return stored(r);
 }
 
 int kw_part_sync(const struct kw_partition *p)
 {
     CHECK(p == &store.part);
-    return cut() ? KW_EIO : KW_OK;
+    return stored(cut() ? KW_EIO : KW_OK);
+}
+
+static kw_fault_info_t during_fault;
+static void crash_during_write(void)
+{
+    store_during = NULL;
+    kw_crash_capture_fault(&during_fault);
+    kw_crash_set_action(KW_RECOVER_KILL);
+}
+
+/* A reset, not a loss of power, in every step of a save: RAM keeps the record and must not say that the copy is there. */
+static void check_reset_in_save(uint32_t steps)
+{
+    kw_fault_info_t f = env_fault(&faulty, 0x20001000u, KW_DT_DATA_RAM_BASE);
+    volatile uint32_t at;
+
+    for (at = 1; at <= steps; at++) {
+        memset(store.mem, 0xFF, sizeof(store.mem));
+        env_power_on(0);
+        (void)start(KW_BOOT_RESET_POWER);
+        kw_crash_capture_fault(&f);
+        kw_crash_set_action(KW_RECOVER_RESET);
+        (void)start(KW_BOOT_RESET_SOFTWARE);
+        store.calls = 0;
+        store_reset_at = at;
+        if (setjmp(store_reset) == 0) {
+            (void)kw_crash_sync();
+            CHECK(0);                                       /* it does not come back */
+        }
+        memcpy(env_ram_area, kw_crash_host_area, sizeof(env_ram_area));     /* a CPU without a data cache */
+        (void)start(KW_BOOT_RESET_WATCHDOG);
+        CHECK(env_tail()->magic == KW_CRASH_NEW && kw_crash_get(NULL) != NULL);
+        CHECK(kw_crash_sync() == KW_OK && env_tail()->magic == KW_CRASH_SAVED);
+        env_power_on(0x5A);
+        (void)start(KW_BOOT_RESET_POWER);
+        CHECK(kw_crash_sync() == KW_OK && kw_crash_get(NULL) != NULL && env_tail()->magic == KW_CRASH_SAVED);
+    }
+    /* A crash that is survived while the older record is stored: the new one is not in the partition. */
+    env_power_on(0);
+    (void)start(KW_BOOT_RESET_POWER);
+    kw_crash_capture_fault(&f);
+    kw_crash_set_action(KW_RECOVER_KILL);
+    during_fault = env_fault(&faulty, 0x20002000u, KW_DT_DATA_RAM_BASE);
+    store_during = crash_during_write;
+    CHECK(kw_crash_sync() == KW_OK && env_tail()->magic == KW_CRASH_NEW && regs_of(kw_crash_get(NULL))[6] == 0x20002000u);
+    CHECK(kw_crash_sync() == KW_OK && env_tail()->magic == KW_CRASH_SAVED);
+    env_power_on(0);
 }
 
 static void check_save(void)
@@ -552,6 +618,9 @@ static void check_save(void)
         CHECK(start(KW_BOOT_RESET_POWER) == 0 && kw_crash_sync() == KW_OK);
         CHECK(cut_at == steps ? kw_crash_get(NULL) != NULL && memcmp(area, record, sizeof(record) - 8u) == 0 : kw_crash_get(NULL) == NULL);
     }
+
+    check_reset_in_save(steps);
+    CHECK(start(KW_BOOT_RESET_POWER) == 0 && kw_crash_sync() == KW_OK);
 
     /* Clear: both are gone. An error of the partition is told, the record in RAM is gone all the same. */
     CHECK(kw_crash_get(NULL) != NULL && kw_crash_clear() == KW_OK && kw_crash_get(NULL) == NULL);

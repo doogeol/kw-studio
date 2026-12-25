@@ -1,4 +1,4 @@
-$KV,100,1,7c188c86,2e498a8f,0,4,4b730003,2,3e8*fd21
+$KV,100,1,1fc0bc0d,96b0803d,0,4,4b730003,2,3e8*b2a7
 $KT,board,2,"emu_m0p"*5757
 $KT,1,pass,0,"boot.entry"*f0e8
 $KT,1,pass,0,"boot.data"*0a5d
@@ -22,6 +22,7 @@ $KT,2,pass,0,"idle.wake"*7e3f
 $KT,2,pass,0,"atomic.one"*6361
 $KT,2,pass,0,"fault.report"*e27f
 $KT,2,pass,0,"fault.stack"*b1f1
+$KT,2,skip,2,"time.clock"*b9dd
 $KT,3,pass,0,"smp.online"*0d68
 $KT,3,pass,0,"smp.run"*3b5c
 $KT,3,pass,0,"smp.ipi"*bfee
@@ -31,4 +32,4 @@ $KT,3,pass,0,"smp.mutex"*2afd
 $KT,3,pass,0,"smp.lockstep"*2593
 $KT,3,pass,0,"smp.migrate"*717e
 $KT,3,pass,0,"smp.tick"*5d15
-$KT,end,3,1d,0,2*d6bc
+$KT,end,3,1d,0,3*e62a

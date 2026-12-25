@@ -56,8 +56,9 @@ int main(void)
 #if KW_CFG_DRIVER_MODEL
     (void)kw_dev_init(0);
 #endif
-    /* More urgent than every item, so that one which never lets go of its core still ends at its time limit. */
-    if (kw_thread_create(&main_thread, "port", main_entry, NULL, main_stack, sizeof main_stack, 1, KW_AFFINITY_ANY) != KW_OK)
+    /* More urgent than every item, so that one which never lets go of its core still ends at its time limit. On
+     * core 0, which works before the others do. */
+    if (kw_thread_create(&main_thread, "port", main_entry, NULL, main_stack, sizeof main_stack, 1, KW_CORE(0)) != KW_OK)
         kw_fatal_hook(2, &main_thread);
     (void)kw_arch_start_secondaries();
     kw_kernel_start();

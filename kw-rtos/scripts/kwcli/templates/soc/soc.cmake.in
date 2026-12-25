@@ -1,5 +1,6 @@
 # Chip @NAME@. Written by "kw new soc": doc/porting/CONTRACT.md lists what a chip provides, "kw port check" says what is missing.
-# One core, no lock between cores. With more: the backend that the bus allows (KW_CFG_ATOMIC_BACKEND).
+# One core, no lock between cores: the build refuses KW_ATOMIC_UP with more. Before a board raises KW_CFG_NUM_CORES choose the
+# backend that the bus allows (KW_CFG_ATOMIC_BACKEND in doc/OPTIONS.md).
 set(KW_SOC_CONFIG KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP)
 # Number of the chip in the boot contract.@TEST_ID@
 set(KW_BOARD_BOOT_CHIP_ID @CHIP_ID@)

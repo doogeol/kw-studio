@@ -240,7 +240,7 @@ def in_words(root, r):
     if notes:
         rows.append(('notes', '; '.join(notes)))
     return rows + [('kw-rtos', ident.dotted(r.kw_version)), ('image version', str(r.image_version)), ('build id', r.build_id.hex() + '..'),
-                   ('copy', 'in the partition' if r.saved else 'only in RAM'), ('registers', r.arch_name)]
+                   ('copy', 'in the partition' if r.saved else 'none that the record knows of'), ('registers', r.arch_name)]
 
 
 def places(r, names):

@@ -16,6 +16,15 @@ void kw_log_kick(void)
     (void)__atomic_add_fetch(kw_arch_in_isr() ? &kicks[core] : &kicks_idle[core], 1, __ATOMIC_RELAXED);
 }
 
+static const void *gone;
+static uint32_t ngone;
+
+void kw_log_thread_gone(const void *thread)
+{
+    if (thread == gone)
+        ngone++;
+}
+
 void kw_crash_capture_fault(const kw_fault_info_t *info)
 {
     captured = info;
@@ -67,6 +76,28 @@ static void test_log_kick_busy(void)
         kw_arch_cpu_relax();
     CHECK(__atomic_load_n(&kicks[core], __ATOMIC_RELAXED) > before);
     CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
+}
+
+/* The log hears of every thread that has ended, once and before a joiner goes on, however it ended. */
+static void ends_itself(void *arg) { (void)arg; }
+static void waits(void *arg) { (void)arg; (void)kw_thread_sleep(KW_FOREVER); }
+
+static void test_thread_gone(void)
+{
+    static uint32_t stack[1024] __attribute__((aligned(16)));
+    static kw_thread_t t;
+    uint32_t i;
+
+    gone = &t;
+    for (i = 0; i < 4u; i++) {
+        ngone = 0;
+        CHECK(kw_thread_create(&t, "gone", i % 2u != 0u ? waits : ends_itself, NULL, stack, sizeof(stack), 5, KW_AFFINITY_ANY) == KW_OK);
+        if (i % 2u != 0u) {
+            (void)kw_thread_sleep(i);
+            CHECK(ngone == 0 && kw_thread_abort(&t) == KW_OK);
+        }
+        CHECK(kw_thread_join(&t, 5000) == KW_OK && ngone == 1);
+    }
 }
 
 static void test_fault_capture(void)
@@ -141,6 +172,7 @@ static void test_holds_mutex(void)
 KW_TESTS_BEGIN
     KW_TEST(test_log_kick)
     KW_TEST(test_log_kick_busy)
+    KW_TEST(test_thread_gone)
     KW_TEST(test_fault_capture)
     KW_TEST(test_fatal_capture)
     KW_TEST(test_info_nth)

@@ -33,6 +33,7 @@ kw_add_image(port_conf
 
 # The driver items of the board as it is, with its own devices and options. port_fixture.h of the board says what they may use.
 kw_chain_file(BOARD port_fixture.h fixture)
+set(use_fixture $<$<BOOL:${fixture}>:PORT_FIXTURE_H="${fixture}">)
 set(storage)
 if(fixture)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${fixture})
@@ -51,7 +52,7 @@ kw_add_image(port_drv
   ${console} PIN KW_CFG_IMAGE_INFO=1 KW_CFG_RECOVERY=0 KW_CFG_SUPERVISE=0 KW_CFG_LOG_LEVEL=0 ${storage})
 if(TARGET port_drv.normal)
   target_include_directories(port_drv.normal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_compile_definitions(port_drv.normal PRIVATE PORT_BOARD="${KW_BOARD}" $<$<BOOL:${fixture}>:PORT_FIXTURE_H="${fixture}">)
+  target_compile_definitions(port_drv.normal PRIVATE PORT_BOARD="${KW_BOARD}" ${use_fixture})
 endif()
 
 if(NOT TARGET port_conf.normal)      # KW_BOARD_SKIP_IMAGES names it
@@ -59,7 +60,7 @@ if(NOT TARGET port_conf.normal)      # KW_BOARD_SKIP_IMAGES names it
 endif()
 target_include_directories(port_conf.normal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(port_conf.normal PRIVATE PORT_BOARD="${KW_BOARD}" PORT_HAVE_LINES=$<BOOL:${lines}>
-                                                          PORT_PROBED=1)
+                                                          PORT_PROBED=1 ${use_fixture})
 
 # probe.c uses every item of the contract that this image needs. It is compiled before everything else: then the first
 # errors of a port that lacks something name the items, all of them at once.

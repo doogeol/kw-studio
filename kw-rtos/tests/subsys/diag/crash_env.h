@@ -64,12 +64,21 @@ static uint32_t env_core_id(void) { return env_core != 0u ? env_core - 1u : kw_c
 static uint64_t env_time_us;                            /* 0: the clock of the simulation */
 static uint64_t env_time(void) { return env_time_us != 0u ? env_time_us : kw_arch_time_us(); }
 
+/* ---- the log: its ring goes to RAM behind the record ---------------------------------------------------- */
+static uint32_t env_log_syncs;
+static void env_log_sync(void)
+{
+    CHECK(memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0 && kw_crash_get(NULL) != NULL);
+    (void)__atomic_add_fetch(&env_log_syncs, 1, __ATOMIC_RELAXED);
+}
+
 #undef KW_VERSION_NUMBER
 #define KW_VERSION_NUMBER 0x00010203u
 #define kw_reg_read32        env_ram_read
 #define kw_arch_dcache_clean env_clean
 #define kw_core_id           env_core_id
 #define kw_arch_time_us      env_time
+#define kw_diag_log_sync     env_log_sync
 #ifndef KW_TEST_CRASH_SOURCE            /* the negative control brings one with a defect */
 #define KW_TEST_CRASH_SOURCE "../../../subsys/diag/kw_crash.c"
 #endif
@@ -78,13 +87,18 @@ static uint64_t env_time(void) { return env_time_us != 0u ? env_time_us : kw_arc
 #undef kw_arch_dcache_clean
 #undef kw_core_id
 #undef kw_arch_time_us
+#undef kw_diag_log_sync
 
 /* A reset: nothing is left of the run but the area, and of that only what is in RAM. reason: KW_BOOT_RESET_*. */
 static void env_reset(uint32_t reason)
 {
     memset((void *)(uintptr_t)claims, 0, sizeof(claims));
     memset((void *)(uintptr_t)verdict, 0, sizeof(verdict));
+    memset((void *)(uintptr_t)writing, 0, sizeof(writing));
     sealed = counted = 0;
+#if KW_CFG_CRASH_SAVE
+    saving = 0;
+#endif
     CHECK(memcmp(env_ram_area, kw_crash_host_area, sizeof(env_ram_area)) == 0);
     memset(&env_block, 0, sizeof(env_block));
     env_block.version = 1;

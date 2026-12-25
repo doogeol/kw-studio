@@ -91,8 +91,13 @@ list(FILTER kw_files EXCLUDE REGEX "/kw_log[.]c$")
 set_property(TARGET host_log_keep_c01.normal PROPERTY SOURCES ${kw_files})
 # The log with the module loader, output by the work queue or by the threads that log, and on the model of a UART.
 foreach(kw_sync 0 1)
-  kw_add_host_test(log_module_${kw_sync} SOURCES test_log_module.c ${KW_TEST_POOL} VARIANTS c01 c02 c02-swlock
-    COMPONENTS ${KW_TEST_COMPONENTS} CONFIG KW_CFG_LOG_LEVEL=3 KW_CFG_LOG_SYNC=${kw_sync})
+  kw_add_host_test(log_module_${kw_sync} SOURCES test_log_module.c log_stop.c ${KW_TEST_POOL} VARIANTS c01 c02 c02-swlock
+    COMPONENTS ${KW_TEST_COMPONENTS} CONFIG KW_CFG_LOG_LEVEL=3 KW_CFG_LOG_SYNC=${kw_sync} KW_CFG_SYS_HEAP=1)
+  foreach(kw_variant c01 c02 c02_swlock)            # log_stop.c brings the source of the log
+    get_target_property(kw_files host_log_module_${kw_sync}_${kw_variant}.normal SOURCES)
+    list(FILTER kw_files EXCLUDE REGEX "/kw_log[.]c$")
+    set_property(TARGET host_log_module_${kw_sync}_${kw_variant}.normal PROPERTY SOURCES ${kw_files})
+  endforeach()
 endforeach()
 kw_add_host_test(log_serial VARIANTS c01 c04
   SOURCES test_log_serial.c ${KW_TEST_POOL} ${KW_ROOT}/tests/models/xuart_model.c ${KW_ROOT}/tests/models/kw_regfile.c

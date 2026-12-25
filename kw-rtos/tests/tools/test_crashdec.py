@@ -120,6 +120,12 @@ class Records(CrashTest):
                                    (bytes(64), bytes(4), None)):
             r = crash.from_dump(before + data + after)
             self.assertEqual((r.data, r.age, r.saved), (data, age, False))
+        other = record(golden()[1])                             # a dump may hold two whole records: the area is at the end of RAM
+        for one, two in (data, other), (other, data):
+            r = crash.from_dump(one + ledger(1, 5) + bytes(64) + two + ledger(4, 1))
+            self.assertEqual((r.data, r.age), (two, 1))
+        counted = data + struct.pack('<I', 0x4B8005 << 8 | 0x7A)        # written by the run that crashed: bit 23, no start since
+        self.assertEqual((crash.ledger_age(0x4B80057A), crash.from_dump(counted).age), (0, 0))
         saved = data[:-4] + struct.pack('<I', 0xADBCA8B4)       # the magic is not in the CRC
         self.assertTrue(crash.from_dump(saved).saved)
         self.assertIn('2 starts ago', self.command(1, area=self.write('dump', data + ledger(4, 2)))[0])

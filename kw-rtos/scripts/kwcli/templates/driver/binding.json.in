@@ -8,6 +8,6 @@
   "data": "struct @NAME@_data",
   "isr": true,
   "fields": [
-    {"name": "res", "type": "res", "optional": true}
+    {"name": "res", "type": "res", "optional": true}@FIELDS@
   ]
 }

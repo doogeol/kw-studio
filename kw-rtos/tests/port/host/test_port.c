@@ -2,7 +2,7 @@
 #include "port_host.h"
 #include "kw_test.h"
 
-#define NOT_HERE "boot.stack:2 boot.regions:2 time.busy_wait:2 tick.rate:2 ctx.stack:2 fault.report:2 "
+#define NOT_HERE "boot.stack:2 boot.regions:2 time.busy_wait:2 tick.rate:2 ctx.stack:2 fault.report:2 time.clock:2 "
 #define OPTIONS  "ctx.fpu:1 fault.stack:1 "
 #if KW_CFG_TICKLESS
 #define TICKLESS ""

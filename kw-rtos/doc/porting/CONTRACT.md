@@ -128,7 +128,7 @@ Files of `boards/<board>/`. A derived board provides only what differs from its 
 | `board.soc` | variable `KW_SOC` | 0 | always |  | Chip of the board: a directory of soc/. |
 | `board.cpu` | variable `KW_CPU_DEFAULT` | 0 | always |  | CPU kind of the board, a row of cmake/kw_cpu.cmake. |
 | `board.console` | devicetree `/chosen/stdout-path` | 1 | always | console.out | The serial device for messages. |
-| `board.clock_init` | `int kw_board_clock_init(void)` in `kw/board_clock.h` | 1 | `KW_CFG_BOARD_CLOCK_INIT` | time.busy_wait | Brings oscillators, PLLs and clock tree to the state that the devicetree describes, from the reset state and from any other. KW_OK or a negative code. Boot, core 0. |
+| `board.clock_init` | `int kw_board_clock_init(void)` in `kw/board_clock.h` | 1 | `KW_CFG_BOARD_CLOCK_INIT` | time.clock | Brings oscillators, PLLs and clock tree to the state that the devicetree describes, from the reset state and from any other. KW_OK or a negative code. Boot, core 0. |
 | `board.board_id` | variable `KW_BOARD_BOOT_BOARD_ID` | 4 | `KW_CFG_BOOT` | chain.info | Number of the board in the boot contract; 0 stands for every board of the chip. |
 | `board.boot_id` | `uint32_t kw_board_boot_id(void)` in `kw/update.h` | 4 | `KW_CFG_UPDATE` | chain.slots | Board id of the board that the image runs on. Weak: the number that the image was built with. Any context. |
 | `board.slot_bl1_a` | devicetree `KW_DT_SLOT1_START` | 4 | `KW_CFG_UPDATE` | chain.slots | Optional. Partition with kw,index 1 at its place of the boot contract, on a board that updates its BL1. |
@@ -170,7 +170,7 @@ Files of `boards/<board>/`. A derived board provides only what differs from its 
 ## Items of the conformance run
 
 A skip counts as a pass when the hardware is absent or the item needs the operator, and when its condition does not hold.
-A condition with a dot is a file of the board or of its base.
+Code 4, the board does not say what the item may use, stops the level (tests/port/drv/port_fix.h).
 
 | Item | Level | Condition | Passes when |
 |---|---|---|---|
@@ -181,13 +181,13 @@ A condition with a dot is a file of the board or of its base.
 | `boot.vectors` | 1 | always | A software exception reaches its handler. |
 | `boot.info` | 1 | `KW_CFG_BOOT` | The information block is valid and plausible. |
 | `boot.regions` | 1 | always | First and last word of both free areas can be written and read. |
-| `time.busy_wait` | 1 | always | kw_arch_busy_wait(1000) lasts 1 to 3 ms by kw_arch_time_us(). |
+| `time.busy_wait` | 1 | always | kw_arch_busy_wait(1000) lasts 1 to 3 ms by kw_arch_time_us(). Finds no wrong KW_CFG_CPU_HZ where both count the clock of the CPU. |
 | `console.out` | 1 | always | The console prints. |
-| `tick.rate` | 2 | always | 100 ticks agree with kw_arch_time_us() within 2 %. |
+| `tick.rate` | 2 | always | 100 ticks agree with kw_arch_time_us() within 2 %. Finds no wrong KW_CFG_CPU_HZ where both count the clock of the CPU. |
 | `tick.tickless` | 2 | `KW_CFG_TICKLESS` | A sleep of 500 ms ends within 2 ticks. |
-| `irq.mask` | 2 | `KW_CFG_DRIVER_MODEL`, `port_fixture.dtsi` | A pended line runs only after the unmask. |
-| `irq.nest` | 2 | `KW_CFG_DRIVER_MODEL`, `port_fixture.dtsi` | The more urgent of two lines interrupts the other. |
-| `irq.enable` | 2 | `KW_CFG_DRIVER_MODEL`, `port_fixture.dtsi` | Lines go on and off, and kw_arch_irq_sync() waits. |
+| `irq.mask` | 2 | `KW_CFG_DRIVER_MODEL` | A pended line runs only after the unmask. |
+| `irq.nest` | 2 | `KW_CFG_DRIVER_MODEL` | The more urgent of two lines interrupts the other. |
+| `irq.enable` | 2 | `KW_CFG_DRIVER_MODEL` | Lines go on and off, and kw_arch_irq_sync() waits. |
 | `ctx.callee` | 2 | always | Two threads swap 1000 times and keep their registers. |
 | `ctx.fpu` | 2 | `KW_CFG_FPU` | The same with the registers of the FPU. |
 | `ctx.stack` | 2 | always | The never-used part of a stack shrinks by what a call chain needs. |
@@ -196,6 +196,7 @@ A condition with a dot is a file of the board or of its base.
 | `atomic.one` | 2 | always | Every operation of kw_atomic.h. |
 | `fault.report` | 2 | always | An undefined instruction in a thread is reported and ends the thread only. |
 | `fault.stack` | 2 | `KW_CFG_MPU_STACK_GUARD` | The stack guard catches an overflow. |
+| `time.clock` | 2 | always | 10 s pass between its two lines $KT,clock by a clock outside the chip: the only proof of KW_CFG_CPU_HZ. Skipped with code 3: somebody measures. |
 | `smp.online` | 3 | `KW_CFG_NUM_CORES>1` | Every core of the build is online. |
 | `smp.run` | 3 | `KW_CFG_NUM_CORES>1` | A pinned thread runs on every core. |
 | `smp.ipi` | 3 | `KW_CFG_NUM_CORES>1` | A wake-up reaches a thread on each other core within 2 ticks. |
@@ -205,19 +206,19 @@ A condition with a dot is a file of the board or of its base.
 | `smp.lockstep` | 3 | `KW_CFG_NUM_CORES>1` | All cores start the same lock loop at one tick: it ends. |
 | `smp.migrate` | 3 | `KW_CFG_NUM_CORES>1` | A thread moves between cores. |
 | `smp.tick` | 3 | `KW_CFG_NUM_CORES>1` | The switch counter of every core moves. |
-| `serial.loopback` | 4 | `KW_DT_CLASS_SERIAL>0`, `port_fixture.h` | Bytes come back over a wire from TX to RX. |
-| `i2c.probe` | 4 | `KW_DT_CLASS_I2C>0`, `port_fixture.h` | A device answers at its address. |
-| `i2c.read` | 4 | `KW_DT_CLASS_I2C>0`, `port_fixture.h` | A register has its expected content. |
-| `spi.nor_id` | 4 | `KW_DT_CLASS_FLASH>0`, `port_fixture.h` | The flash reports its ID. |
-| `flash.rw` | 4 | `KW_DT_CLASS_FLASH>0`, `port_fixture.h` | Erase, write and read back in the scratch partition. |
-| `block.rw` | 4 | `KW_DT_CLASS_BLOCK>0`, `port_fixture.h` | Write and read back blocks. |
-| `mmc.cid` | 4 | `KW_DT_CLASS_MMC>0`, `port_fixture.h` | The card reports its CID. |
-| `mmc.rw` | 4 | `KW_DT_CLASS_MMC>0`, `port_fixture.h` | Write and read back in the scratch partition. |
-| `spmi.read` | 4 | `KW_DT_CLASS_SPMI>0`, `port_fixture.h` | A register of the PMIC can be read. |
+| `serial.loopback` | 4 | `KW_DT_CLASS_SERIAL>0` | Bytes come back over a wire from TX to RX. |
+| `i2c.probe` | 4 | `KW_DT_CLASS_I2C>0` | A device answers at its address. |
+| `i2c.read` | 4 | `KW_DT_CLASS_I2C>0` | A register has its expected content. |
+| `spi.nor_id` | 4 | `KW_DT_CLASS_FLASH>0` | The flash reports its ID. |
+| `flash.rw` | 4 | `KW_DT_CLASS_FLASH>0` | Erase, write and read back in the scratch partition. |
+| `block.rw` | 4 | `KW_DT_CLASS_BLOCK>0` | Write and read back blocks. |
+| `mmc.cid` | 4 | `KW_DT_CLASS_MMC>0` | The card reports its CID. |
+| `mmc.rw` | 4 | `KW_DT_CLASS_MMC>0` | Write and read back in the scratch partition. |
+| `spmi.read` | 4 | `KW_DT_CLASS_SPMI>0` | A register of the PMIC can be read. |
 | `clock.rates` | 4 | `KW_DT_CLASS_CLOCK>0` | Every clock reports a rate. |
 | `timer.alarm` | 4 | `KW_DT_CLASS_TIMER>0` | An alarm comes on time. |
 | `wdt.feed` | 4 | `KW_DT_CLASS_WATCHDOG>0` | A fed watchdog stays quiet. |
-| `wdt.reset` | 4 | `KW_DT_CLASS_WATCHDOG>0`, `port_fixture.h` | An unfed watchdog resets the chip. |
+| `wdt.reset` | 4 | `KW_DT_CLASS_WATCHDOG>0` | An unfed watchdog resets the chip. |
 | `dma.copy` | 4 | `KW_DT_CLASS_DMA>0` | A copy by DMA is complete and seen by the CPU. |
 | `chain.info` | 4 | `KW_CFG_BOOT` | The information block names this chip and its loader. |
 | `chain.slots` | 4 | `KW_CFG_UPDATE` | kw_update_init() accepts the slots. |
