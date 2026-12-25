@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""What component diag costs: nothing while its options are off, and what data/zero_cost.tsv allows for each that is on. An
-application (cmake/KwRtosConfig.cmake) with one image for every case, for a Cortex-M3 and a Cortex-M0. Needs cmake and
+"""What the components diag and trig cost: nothing while their options are off, and what
+data/zero_cost.tsv allows for each of diag that is on.
+An application (cmake/KwRtosConfig.cmake) with one image for every case, for a Cortex-M3 and a Cortex-M0. Needs cmake and
 arm-none-eabi-gcc; without them the exit status is 77 (skipped)."""
 import itertools
 import json
@@ -20,8 +21,8 @@ DATA = os.path.join(ROOT, 'tests', 'tools', 'data')
 PARTS = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc fmt err shell'
 BOARDS = {'ref_m3': 0, 'emu_m0': 1}                     # board -> column of its load limit
 SLACK = 1.03
-# Names that only the component defines, and the sections that go with it.
-OURS = re.compile(r'(__)?kw_(log|crash|sup|recovery|mline|xfer|diag|image_info|build_(id|word))(_|$)|kw_status_')
+# Names that only the components define, and the sections that go with it.
+OURS = re.compile(r'(__)?kw_(log|crash|sup|recovery|mline|xfer|diag|trig|image_info|build_(id|word))(_|$)|kw_status_')
 SECTIONS = ('.kw_info', '.note.gnu.build-id', '.kw_logstr', '.kw_crash')
 # Option -> what the rules at the end of kw/kw_config.h demand with it.
 INFO, SHELL = {'IMAGE_INFO': 1}, {'SHELL': 1}
@@ -45,7 +46,7 @@ class ZeroCost(BuildSystem):
         cls.configs = {'': '', '-': '', 'plain_shell': 'KW_CFG_SHELL=1', 'info_shell': 'KW_CFG_SHELL=1 KW_CFG_IMAGE_INFO=1'}
         text = ['cmake_minimum_required(VERSION 3.21)', 'find_package(KwRtos REQUIRED)', 'project(zero C ASM)']
 
-        def image(name, config, marks=1, parts=PARTS + ' mline diag'):
+        def image(name, config, marks=1, parts=PARTS + ' mline diag trig'):
             text.append(f'kw_add_image({name} COMPONENTS {parts} SOURCES zero_cost.c {"CONFIG " + config if config else ""})\n'
                         f'target_compile_definitions({name}.normal PRIVATE MARKS={marks})')
         image('unmarked', '', 0, PARTS)

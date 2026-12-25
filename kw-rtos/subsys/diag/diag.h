@@ -20,10 +20,17 @@ void kw_diag_recovery_init(void);
 static inline void kw_diag_recovery_init(void) { }
 #endif
 #if KW_CFG_LOG_LEVEL > 0
-/* kw_log.c: the ring, the start marker, the run-time level. */
+/* kw_log.c: the ring, the start marker with the reset reason, the run-time level. */
 void kw_diag_log_init(void);
 #else
 static inline void kw_diag_log_init(void) { }
+#endif
+#if KW_CFG_LOG_LEVEL > 0 && KW_CFG_LOG_KEEP
+/* kw_log.c: writes the ring from the data cache to RAM, for a reset that the firmware does not make itself: kw_arch_reset()
+ * does it for the whole cache. Without a lock: any context, fault handlers included. */
+void kw_diag_log_sync(void);
+#else
+static inline void kw_diag_log_sync(void) { }
 #endif
 #if KW_CFG_DIAG_SHELL
 /* kw_diag_shell.c: registers the commands below. */

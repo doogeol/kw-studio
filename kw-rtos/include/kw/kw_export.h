@@ -40,6 +40,7 @@ uint32_t kw_export_find(uint32_t key);
 enum kw_export_group {
     KW_XG_kernel = 1,       /* arch-locks */
     KW_XG_ipc,              /* arch-locks */
+    KW_XG_trig,             /* arch-locks */
     KW_XG_libc,             /* tree-build */
     KW_XG_libgcc,           /* tree-build */
     KW_XG_libgcc64,         /* tree-build (by name) */

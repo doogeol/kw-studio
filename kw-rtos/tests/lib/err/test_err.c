@@ -13,6 +13,7 @@ static void test_err_text(void)
         { KW_ENOSPC, "no space left" }, { KW_EIO, "I/O error" }, { KW_ENODEV, "no such device" },
         { KW_ENOTSUP, "not supported" }, { KW_ENOSYM, "module needs a symbol this firmware does not have" },
         { KW_EPROT, "write-protected" }, { KW_ERANGE, "not possible exactly as asked" },
+        { KW_ELATE, "too late" },
     };
     const int n = (int)(sizeof known / sizeof known[0]);
     int i;

@@ -12,7 +12,7 @@ endforeach()
 # The loader alone, with every option, and stand-ins for all that it calls: the file of the commands for files and shell and
 # the driver core are taken out of the set.
 kw_add_host_test(module_order SOURCES test_order.c VARIANTS c01 COMPONENTS module crc littlefs
-  CONFIG KW_CFG_DRIVER_MODULES=1)
+  CONFIG KW_CFG_DRIVER_MODULES=1 KW_CFG_LOG_LEVEL=1)
 get_target_property(kw_files host_module_order_c01.normal SOURCES)
 list(FILTER kw_files EXCLUDE REGEX "/kw_module_shell[.]c$|/drivers/")
 set_property(TARGET host_module_order_c01.normal PROPERTY SOURCES ${kw_files})

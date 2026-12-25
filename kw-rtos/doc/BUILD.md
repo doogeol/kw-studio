@@ -365,6 +365,26 @@ python3 scripts/kw status --emu emu_m0:diag_shell --json    # 프로그램용
 
 드라이버나 응용이 사건을 셀 때는 `KW_CFG_COUNTERS=1`과 `KW_COUNTER(이름)`, `KW_COUNT(이름)`을 쓴다(`include/kw/counters.h`). 하나에 RAM 4바이트이고 등록할 필요가 없다. `KW_CFG_MEM_STATS=1`이면 시스템 힙과 모듈 메모리가 가장 적게 남았던 크기도 나온다. 다른 힙과 큐는 `kw_diag_watch_heap()`, `kw_diag_watch_queue()`로 알려 준다(`include/kw/diag.h`).
 
+## 로그 읽기
+
+`KW_LOG_ERR()`, `KW_LOG_WRN()`, `KW_LOG_INF()`, `KW_LOG_DBG()`는 메시지를 RAM의 링에 넣기만 하고, 출력은 나중에 시스템 작업 큐가 한다(`include/kw/log.h`). 그래서 인터럽트 핸들러에서도 부를 수 있다. 펌웨어는 `KW_CFG_IMAGE_INFO=1`과 `KW_CFG_LOG_LEVEL=1`~`4`를 켜고, `kw_kernel_init()` 뒤에 `kw_diag_init()`을, 커널을 시작하기 전에 `kw_sys_workq_start()`를 부른다.
+
+칩에는 문자열이 들어가지 않는다. 칩은 번호와 인자만 보내고, 문자열은 같은 빌드 ID를 가진 ELF 파일에서 찾는다. `tests/target/diag`의 이미지 `diag_log`로 해 볼 수 있다. 출력은 `Ctrl-C`를 누를 때까지 이어진다.
+
+```sh
+python3 scripts/kw build emu_m3 -t diag_log
+python3 scripts/kw log --emu emu_m3:diag_log                # 시뮬레이터
+python3 scripts/kw log --emu emu_m3:diag_log --history      # 링에 남은 기록부터
+```
+
+실제 보드는 `--port 장치 --elf 파일`로, 저장해 둔 콘솔은 `--file 파일 --elf 파일`로 읽는다. `--release 디렉터리`를 주면 그 아래의 ELF 파일을 모두 찾아본다. `--- 3 records lost ---`은 링이 차서 출력하기 전에 덮어쓴 기록의 수이다. 링을 키우거나(`KW_CFG_LOG_RING`) 장치의 셸에서 `log 2`처럼 단계를 낮춘다.
+
+| 옵션 | 뜻 |
+|------|-----|
+| `KW_CFG_LOG_TEXT=1` | 문자열을 이미지에 넣는다. ELF 파일 없이 터미널에서 바로 읽을 수 있고, 호출마다 약 25바이트를 더 쓴다 |
+| `KW_CFG_LOG_KEEP=1` | 전원이 유지된 리셋 뒤에도 앞 실행의 기록을 셸 명령 `log`로 볼 수 있다. 같은 이미지일 때만 그렇다 |
+| `KW_CFG_LOG_SYNC=1` | 스레드의 로그를 그 자리에서 바로 출력한다. 포팅 초기에 쓴다 |
+
 ## 장치로 파일 보내기
 
 `insmod`나 `put`처럼 파일을 받는 쉘 명령에 파일을 보낸다. `--` 뒤가 장치에서 돌 명령이다. 펌웨어에 `KW_CFG_XFER=1`이 있어야 한다.

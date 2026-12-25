@@ -190,6 +190,8 @@ class Conf(ToolTest):
                 (recovery + ',' + modules + files + '2296', 'of at least 2304'), (recovery + ',' + modules + files + '2304', ''),
                 (recovery + files + '512', ''),                              # without modules nothing is unloaded there
                 ('KW_CFG_SUPERVISE=1,KW_CFG_WDT_SERVICE=1', 'would both feed the watchdog'),
+                ('KW_CFG_TRIG=1,KW_CFG_TRIG_STATS=1,KW_CFG_TRIG_HORIZON=65535', ''), ('KW_CFG_TRIG_HORIZON=0', r'must be 1\.\.65535'),
+                ('KW_CFG_TRIG=1,KW_CFG_TRIG_SOFT=1', 'needs a spare interrupt line'), ('KW_CFG_TRIG_SOFT=2', r'must be 0\.\.1'),
                 ('KW_CFG_XFER=1', 'they need KW_CFG_SHELL=1'), (info + ',KW_CFG_DIAG_SHELL=1', 'they need KW_CFG_SHELL=1'),
                 (shell + ',KW_CFG_XFER=1', ''), (shell + ',KW_CFG_DIAG_SHELL=1', 'the command version prints it'),
                 (shell + ',KW_CFG_DIAG_SHELL=1,' + info, '')):

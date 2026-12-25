@@ -80,6 +80,32 @@
 #define KW_CFG_SYS_WORKQ_PRIO 255
 #endif
 
+/* @kwopt KW_CFG_TRIG bool
+ * Triggers: work in step with frames, such as the vertical sync of a display (component trig, kw/kw_trig.h). */
+#ifndef KW_CFG_TRIG
+#define KW_CFG_TRIG 0
+#endif
+
+/* @kwopt KW_CFG_TRIG_SOFT int 0..1
+ * Soft stage of the triggers. 0: none. 1: on a spare interrupt line, the devicetree node with the label trig_soft.
+ * STAND-IN: the binding of that node is not there yet, so 1 does not build. */
+#ifndef KW_CFG_TRIG_SOFT
+#define KW_CFG_TRIG_SOFT 0
+#endif
+
+/* @kwopt KW_CFG_TRIG_STATS bool
+ * Count and time what the triggers do (stats of kw_trig_t). The size of a trigger does not change. */
+#ifndef KW_CFG_TRIG_STATS
+#define KW_CFG_TRIG_STATS 0
+#endif
+
+/* @kwopt KW_CFG_TRIG_HORIZON int 1..65535
+ * How many frames ahead a job may be posted, and its longest period. 2400: 10 seconds at 240 Hz. No RAM.
+ * STAND-IN: jobs cannot be posted yet. */
+#ifndef KW_CFG_TRIG_HORIZON
+#define KW_CFG_TRIG_HORIZON 2400
+#endif
+
 /* @kwopt KW_CFG_HEAP_TLSF bool
  * Engine of kw_heap_...(). 0: a list of the free blocks, small, its time grows with their number. 1: TLSF, a bounded time
  * whatever the heap looks like, about 0.9 KB more code and a table at the start of every heap (doc/heap.md). */
@@ -809,46 +835,40 @@
 
 /* @kwopt KW_CFG_LOG_LEVEL int 0..4
  * Highest level of the log (kw/log.h) that is compiled in: 1 errors, 2 warnings, 3 information, 4 debug. 0: no code at all.
- * About 1200 bytes of code, 15 for a call with one argument, 4 for every further one.
- * STAND-IN: the functions are there and do nothing yet. */
+ * About 1200 bytes of code, 15 for a call with one argument, 4 for every further one. */
 #ifndef KW_CFG_LOG_LEVEL
 #define KW_CFG_LOG_LEVEL 0
 #endif
 
 /* @kwopt KW_CFG_LOG_RING int 128..4096
- * Bytes of RAM for log records that are not output yet; a power of two. When it is full the oldest record goes.
- * NO EFFECT YET: the code for it is not in this tree. */
+ * Bytes of RAM for log records that are not output yet; a power of two. When it is full the oldest record goes. */
 #ifndef KW_CFG_LOG_RING
 #define KW_CFG_LOG_RING 512
 #endif
 
 /* @kwopt KW_CFG_LOG_TEXT bool
  * The texts of the log are in the image, about 25 bytes per call, and a terminal shows them. 0: the image holds numbers, and
- * the tool "kw log" finds the texts in the ELF file of the same build id.
- * STAND-IN: the functions are there and do nothing yet. */
+ * the tool "kw log" finds the texts in the ELF file of the same build id. */
 #ifndef KW_CFG_LOG_TEXT
 #define KW_CFG_LOG_TEXT 0
 #endif
 
 /* @kwopt KW_CFG_LOG_DICT_BASE int 0x00100000..0xFFF00000
  * Address that stands for the first text of the log while KW_CFG_LOG_TEXT is 0. One megabyte from there on is used for
- * numbers only and must hold no memory: a chip that has some there names another free one in soc.cmake. A multiple of 1 MiB.
- * STAND-IN: the functions are there and do nothing yet. */
+ * numbers only and must hold no memory: a chip that has some there names another free one in soc.cmake. A multiple of 1 MiB. */
 #ifndef KW_CFG_LOG_DICT_BASE
 #define KW_CFG_LOG_DICT_BASE 0xFFF00000
 #endif
 
 /* @kwopt KW_CFG_LOG_KEEP bool
- * The log of the run before a reset stays readable, for the same image and if the chip keeps its RAM.
- * STAND-IN: the functions are there and do nothing yet. */
+ * The log of the run before a reset stays readable with the command log, for the same image and if the chip keeps its RAM. */
 #ifndef KW_CFG_LOG_KEEP
 #define KW_CFG_LOG_KEEP 0
 #endif
 
 /* @kwopt KW_CFG_LOG_SYNC bool
  * A log call of a thread that may block writes its line at once, for the first steps of a port. 0: the system work queue
- * writes it later.
- * STAND-IN: the functions are there and do nothing yet. */
+ * writes it later. */
 #ifndef KW_CFG_LOG_SYNC
 #define KW_CFG_LOG_SYNC 0
 #endif
@@ -1185,6 +1205,9 @@
 #endif
 #if KW_CFG_DIAG_SHELL && !KW_CFG_IMAGE_INFO
 #error "KW_CFG_DIAG_SHELL=1 needs KW_CFG_IMAGE_INFO=1: the command version prints it"
+#endif
+#if KW_CFG_TRIG && KW_CFG_TRIG_SOFT && !defined(KW_DT_TRIG_SOFT_IRQ)
+#error "KW_CFG_TRIG_SOFT=1 needs a spare interrupt line: a devicetree node with compatible kw,trig-soft and the label trig_soft"
 #endif
 
 #endif /* KW_CONFIG_H */

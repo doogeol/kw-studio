@@ -83,3 +83,9 @@ set_source_files_properties(heap_engine_tlsf.c PROPERTIES COMPILE_OPTIONS -I${KW
 kw_add_host_test(heap_engines SOURCES test_heap_engines.c heap_engine_list.c heap_engine_tlsf.c VARIANTS c01 COMPONENTS ${port})
 # Every block of both engines against a second description of them: all short sequences, and random sets of regions.
 kw_add_host_test(heap_model SOURCES test_heap_model.c heap_engine_list.c heap_engine_tlsf.c VARIANTS c01 COMPONENTS ${port})
+
+# Triggers. The second build is the one that a product has: without the counters, and on one core with the locks in place.
+kw_add_host_test(trig SOURCES test_trig.c VARIANTS c01 c02 c04 c04t c04-swlock c04-synclock COMPONENTS ${port} trig
+  CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_STATS=1)
+kw_add_host_test(trig_in_place SOURCES test_trig.c VARIANTS c01-up COMPONENTS ${port} trig WITHOUT KW_CFG_LOCK_STATS
+  CONFIG KW_CFG_TRIG=1)

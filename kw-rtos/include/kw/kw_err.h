@@ -2,7 +2,7 @@
  * This header depends on nothing; kw/kw.h includes it.
  * A function that returns a result returns 0 or a count on success and one of these codes on failure, unless its
  * comment says otherwise.
- * New numbers are assigned here and only here, with a text in lib/utils/kw_err.c; the next free one is -19. */
+ * New numbers are assigned here and only here, with a text in lib/utils/kw_err.c; the next free one is -20. */
 #ifndef KW_ERR_H
 #define KW_ERR_H
 
@@ -25,6 +25,7 @@
 #define KW_ENOSYM   (-16)   /* module imports a symbol this firmware does not export */
 #define KW_EPROT    (-17)   /* write-protected in the device itself */
 #define KW_ERANGE   (-18)   /* not possible exactly as asked; the call hands back the nearest that is */
+#define KW_ELATE    (-19)   /* the frame asked for has already started; nothing was posted (kw/kw_trig.h) */
 
 #ifndef __ASSEMBLER__
 #ifdef __cplusplus

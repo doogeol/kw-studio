@@ -36,6 +36,8 @@ NOT_NAMED = {
     'kw/kw_module.h': {**{f'KW_MOD_{n}': LOADER for n in ('ABI', 'NAME_LEN', 'HDR_SIZE', 'MAX_WORDS', 'NO_EXIT', 'PRIO_DEFAULT', 'MIN_STACK',
                                                           'CRC_GOOD', 'DRIVER', 'APP')},
                        'KW_MOD_COMMIT': 'no module calls the loader', 'KW_MOD_DETACH': 'no module calls the loader'},
+    'kw/log.h': {'KW_LOG_LEVEL': 'the module sets it', 'KW_LOG_LIMIT': 'made from KW_LOG_LEVEL',
+                 **{f'KW_LOG_{n}': 'no module stores or reads a number for a text' for n in ('DICT_BASE', 'FMT_GONE', 'FMT_BOOT')}},
     'kw/kw_shell.h': {'KW_SHELL_WRITE': SEEN},          # whether kw_shell_io_t has the member write
 }
 TICKS = re.compile(r'\buint32_t (?:timeout|ticks|delay)\b')
@@ -54,6 +56,7 @@ RENUMBERED = (
     ('kw_err.h', 'KW_EIO', '(-40)', ('kw_spi_mem', 'kw_clkdev_get_rate', 'kw_hwtimer_read', 'kw_block_read', 'kw_part_read', 'kw_fs_read',
                                     'kw_dev_get_from', 'kw_reg_poll32', 'kw_err_text', 'kw_shell_register'), 'kw_mutex_lock'),
     ('kw_err.h', 'KW_ENODEV', '(-41)', ('kw_dma_start', 'kw_serial_read', 'kw_dev_find_class', 'kw_driver_register'), 'kw_mutex_lock'),
+    ('kw_err.h', 'KW_ELATE', '(-42)', ('kw_trig_destroy', 'kw_trig_set_swap', 'kw_err_text'), 'kw_dma_start'),
 )
 
 
@@ -141,7 +144,7 @@ class Keys(unittest.TestCase):
         gen, include = os.path.join(self.dir, 'gen'), os.path.join(self.dir, 'include')
         dt_run.headers(include)
         dt_run.generate(gen, [os.path.join(ROOT, 'boards/ref_m3/board.dts')], dt_run.search_path(['kwref_arm'], ['ref_m3']), '--image', 'x')
-        options = ('MODULES', 'DRIVER_MODULES', 'SHELL', 'FS', 'FW', 'WORKQ', 'BOOT', 'STORAGE', 'EMMC', 'UPDATE', 'I2C_TARGET', 'I2C_MAP', 'SYS_HEAP')
+        options = ('MODULES', 'DRIVER_MODULES', 'SHELL', 'FS', 'FW', 'WORKQ', 'BOOT', 'STORAGE', 'EMMC', 'UPDATE', 'I2C_TARGET', 'I2C_MAP', 'SYS_HEAP', 'TRIG')
         self.flags = ['-mcpu=cortex-m3', '-mthumb', '-Os', '-ffreestanding', '-std=c11', '-include', 'kw/kw_config.h',
                       '-DKW_CPU_KIND=KW_CPU_KIND_CM3', '-DKW_CFG_NUM_CORES=1', '-DKW_CFG_ATOMIC_BACKEND=KW_ATOMIC_UP', '-DKW_BOOT_CHIP_ID=1', '-DKW_BOOT_BOARD_ID=1',
                       *(f'-DKW_CFG_{n}=1' for n in options), f'-I{gen}', f'-I{include}',

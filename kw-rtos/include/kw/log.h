@@ -118,28 +118,33 @@ void kw_log_write(const char *fmt, uint32_t meta, ...);
 /* Run-time level, 0 to KW_CFG_LOG_LEVEL: records above it are dropped. 0 until kw_diag_init() has run. A plain byte that
  * anybody may write. Any context. */
 extern uint8_t kw_log_level;
-/* Outputs every record that was not output yet, in this context. Returns the number of records; 0 also when another context
+/* Outputs the records that were not output yet, in this context. Returns the number of records; 0 also when another context
  * is doing it or kw_log_can_output() is 0, and then the records stay for later. The system work queue calls it after
- * kw_log_kick(); without KW_CFG_WORKQ the application calls it. Blocks as kw_log_output() does. Thread, or boot once the
- * console is ready. */
+ * kw_log_kick(), and what is stored during the output is left to its next run; without KW_CFG_WORKQ the application calls
+ * it, and it goes on until nothing waits. Blocks as kw_log_output() does. Thread, or boot once the console is ready. */
 uint32_t kw_log_flush(void);
 /* For the kernel only, in the tick handler of every core and where a core is about to sleep: if records wait, output is
  * possible and no flush is on its way, it hands the flush to the system work queue. No lock of the caller held. Does nothing
  * without KW_CFG_WORKQ. Tick handler or idle thread. */
 void kw_log_kick(void);
-/* Gives every record that is still in the ring, oldest first, as a `$KH` line to out(ctx, line, bytes): the history, with
- * KW_CFG_LOG_KEEP also that of the run before a warm reset. Consumes nothing. Returns the number of lines. Thread. */
+/* Gives every record that is in the ring at the time of the call, oldest first, as a `$KH` line to out(ctx, line, bytes): the
+ * history, with KW_CFG_LOG_KEEP also that of the run before a warm reset. Consumes nothing; a record that is overwritten
+ * meanwhile is left out. Returns the number of lines. Thread. */
 uint32_t kw_log_dump(void (*out)(void *ctx, const char *line, uint32_t len), void *ctx);
 /* Weak: where lines go. Default: kw_serial_write_atomic() on the console, nothing without one. Called by kw_log_flush()
  * alone, in its context, one whole line of `len` bytes per call; it may block. */
 void kw_log_output(const char *line, uint32_t len);
-/* Weak: 1 when kw_log_output() can work now, else 0. Default: the console device is ready. Called by kw_log_flush() and
- * kw_log_kick(): any context; it must not block and must not take a lock. */
+/* Weak: 1 when kw_log_output() can work now, else 0. Default: the console device is ready, 0 without a console; so firmware
+ * without one that brings its own kw_log_output() brings this function, too. Called by kw_log_flush() and kw_log_kick(): any
+ * context; it must not block and must not take a lock. */
 int kw_log_can_output(void);
+#if KW_CFG_MODULES
 /* For the module loader, the last call before the memory [lo, hi) of a module is freed: formats that lie there become
  * KW_LOG_FMT_GONE. It returns when a flush that took a record before has put its line out: nobody reads the range from then
- * on. Thread; may sleep. */
+ * on. A thread of the module that was ended during its output (KW_CFG_LOG_SYNC) no longer keeps others from the output.
+ * Thread; may sleep. */
 void kw_log_purge_range(uintptr_t lo, uintptr_t hi);
+#endif
 #else
 static inline uint32_t kw_log_flush(void) { return 0u; }
 static inline void kw_log_kick(void) { }

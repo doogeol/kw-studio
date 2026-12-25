@@ -1952,3 +1952,106 @@ test_dwcmshc_line.c	368	test_power	sdhci_clocks() == 0u && kw_sim_dma_live() == 
 test_dwcmshc_line.c	370	test_power	kw_drv_dwcmshc.probe(HOST) == KW_OK && sdhci_clocks() == 3u
 test_dwcmshc_line.c	373	test_power	sdhci_clocks() == 0u && kw_sim_dma_live() == 0u && d->state == 0u && d->host.lock.owner == NULL
 test_dwcmshc_line.c	374	test_power	parked == 5u && sdhci_violations() == 0u
+test_trig.c	27		met_
+test_trig.c	50	on_miss	c->trig == &trig && c->job == NULL && c->late == 0u
+test_trig.c	66	start	kw_thread_create(&th[i], "t", fn, NULL, stacks[i], sizeof(stacks[i]), prio, KW_AFFINITY_ANY) == KW_OK
+test_trig.c	71	kw_test_area_init	kw_workq_start(&wq, "trigwq", wq_stack, sizeof(wq_stack), 5, KW_AFFINITY_ANY) == KW_OK
+test_trig.c	82	test_init	kw_trig_find("vsync") == NULL
+test_trig.c	83	test_init	kw_trig_init(NULL, &cfg) == KW_EINVAL && kw_trig_init(&a, NULL) == KW_EINVAL
+test_trig.c	84	test_init	kw_trig_init(&a, &none) == KW_EINVAL && kw_trig_find("none") == NULL
+test_trig.c	85	test_init	kw_trig_destroy(&a) == KW_EINVAL && kw_trig_destroy(NULL) == KW_EINVAL
+test_trig.c	86	test_init	kw_trig_init(&a, &cfg) == KW_OK && kw_trig_init(&b, &silent) == KW_OK && kw_trig_init(&c, &other) == KW_OK
+test_trig.c	87	test_init	kw_trig_frame(&a) == 0u && kw_trig_done(&a) == 0u
+test_trig.c	88	test_init	kw_trig_init(&a, &cfg) == KW_EINVAL && kw_trig_init(&b, &other) == KW_EINVAL
+test_trig.c	89	test_init	kw_trig_find("vsync") == &a && kw_trig_find("other") == &c
+test_trig.c	90	test_init	kw_trig_find("vsyn") == NULL && kw_trig_find("") == NULL && kw_trig_find(NULL) == NULL
+test_trig.c	91	test_init	kw_trig_destroy(&b) == KW_OK
+test_trig.c	92	test_init	kw_trig_destroy(&b) == KW_EINVAL
+test_trig.c	93	test_init	kw_trig_find("vsync") == &a && kw_trig_find("other") == &c
+test_trig.c	94	test_init	kw_trig_destroy(&a) == KW_OK && kw_trig_find("vsync") == NULL && kw_trig_find("other") == &c
+test_trig.c	95	test_init	kw_trig_init(&a, &cfg) == KW_OK && kw_trig_find("vsync") == &a
+test_trig.c	96	test_init	kw_trig_destroy(&a) == KW_OK && kw_trig_destroy(&c) == KW_OK && kw_trig_find("other") == NULL
+test_trig.c	129	sem_main	kw_sem_take(&sem, AWAIT_TICKS) == KW_OK
+test_trig.c	140	bits_main	kw_thread_notify_wait(0x6u, AWAIT_TICKS, &got) == KW_OK && got == 0x6u
+test_trig.c	147	work_fn	w == &work
+test_trig.c	169	test_list_every_frame	kw_trig_init(&trig, &cfg) == KW_OK
+test_trig.c	170	test_list_every_frame	kw_trig_set_swap(&trig, &set, &from) == 0 && from == 1u
+test_trig.c	174	test_list_every_frame	kw_timer_start(&timer, 1, 0) == KW_OK
+test_trig.c	176	test_list_every_frame	kw_trig_frame(&trig) == n && GET(step) == n * 3u
+test_trig.c	177	test_list_every_frame	GET(sem_runs) == n && GET(bits_runs) == n && GET(work_runs) == n
+test_trig.c	179	test_list_every_frame	kw_thread_join(&th[0], AWAIT_TICKS) == KW_OK && kw_thread_join(&th[1], AWAIT_TICKS) == KW_OK
+test_trig.c	180	test_list_every_frame	order_bad == 0u && seen_bad == 0u && not_isr == 0u && GET(misses) == 0u
+test_trig.c	181	test_list_every_frame	kw_trig_destroy(&trig) == KW_OK
+test_trig.c	193	probe	s1.count == (place >= 1u ? n : n - 1u)
+test_trig.c	194	probe	s2.count == (place >= 2u ? n : n - 1u)
+test_trig.c	195	probe	idle_work.pending == (place >= 3u ? 1u : 0u)
+test_trig.c	202	never	!"a work item that was taken back runs"
+test_trig.c	208	hold	kw_sem_take(&sem, AWAIT_TICKS) == KW_OK
+test_trig.c	227	test_list_order	kw_work_submit(&wq, &block) == 1
+test_trig.c	229	test_list_order	kw_trig_init(&trig, &cfg) == KW_OK && kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig.c	232	test_list_order	kw_work_cancel(&wq, &idle_work) == 1
+test_trig.c	234	test_list_order	probes == 80u && misses == 0u
+test_trig.c	235	test_list_order	kw_sem_give(&sem) == KW_OK && kw_workq_flush(&wq, AWAIT_TICKS) == KW_OK
+test_trig.c	236	test_list_order	kw_trig_destroy(&trig) == KW_OK
+test_trig.c	245	keep	arg == &calls
+test_trig.c	246	keep	kw_trig_frame(c->trig) == c->frame && kw_trig_done(c->trig) == c->frame - 1u
+test_trig.c	255	wrong	!"an entry runs that is not in the list"
+test_trig.c	263	test_context	kw_trig_init(&trig, &cfg) == KW_OK
+test_trig.c	265	test_context	kw_trig_frame(&trig) == 1u && kw_trig_done(&trig) == 1u && calls == 0u
+test_trig.c	266	test_context	kw_trig_set_swap(&trig, &one, NULL) == 0
+test_trig.c	267	test_context	trig.set == &one && trig.next_set == NULL
+test_trig.c	269	test_context	calls == 1u && last.trig == &trig && last.frame == 2u && last.late == 0u && last.job == NULL && last.ent == &ent[0]
+test_trig.c	270	test_context	last.t0 == trig.t0
+test_trig.c	271	test_context	kw_trig_set_swap(&trig, &empty, NULL) == 0
+test_trig.c	273	test_context	kw_trig_set_swap(&trig, NULL, NULL) == 0
+test_trig.c	275	test_context	calls == 1u && kw_trig_frame(&trig) == 4u && kw_trig_done(&trig) == 4u
+test_trig.c	276	test_context	kw_trig_destroy(&trig) == KW_OK
+test_trig.c	351	test_swap	kw_trig_init(&trig, &cfg) == KW_OK
+test_trig.c	353	test_swap	kw_trig_set_swap(&trig, &lists[0].set, NULL) == 0
+test_trig.c	361	test_swap	r == 0 || r == 1
+test_trig.c	368	test_swap	(int32_t)(from - before) >= 0
+test_trig.c	375	test_swap	GET(ran[from % 256u]) == i
+test_trig.c	378	test_swap	kw_thread_join(&th[0], AWAIT_TICKS) == KW_OK
+test_trig.c	379	test_swap	mixed == 0u && poisoned == 0u && part == 0u
+test_trig.c	380	test_swap	kw_trig_done(&trig) == kw_trig_frame(&trig)
+test_trig.c	382	test_swap	waited == 0u
+test_trig.c	383	test_swap	kw_trig_destroy(&trig) == KW_OK
+test_trig.c	413	test_swap_in_frame	kw_trig_init(&trig, &cfg) == KW_OK && kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig.c	415	test_swap_in_frame	swap_result[0] == 1 && swap_result[1] == 1 && swap_from[0] == 2u && swap_from[1] == 2u
+test_trig.c	416	test_swap_in_frame	swap_destroy == (uint32_t)KW_EBUSY
+test_trig.c	417	test_swap_in_frame	swap_runs[0] == 1u && swap_runs[1] == 0u && swap_runs[2] == 0u
+test_trig.c	419	test_swap_in_frame	swap_runs[0] == 1u && swap_runs[1] == 0u && swap_runs[2] == 1u
+test_trig.c	420	test_swap_in_frame	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig.c	422	test_swap_in_frame	kw_trig_set_swap(&trig, &set_1, &from) == 0 && from == 4u
+test_trig.c	425	test_swap_in_frame	swap_runs[0] == 2u && swap_runs[1] == 2u && swap_runs[2] == 1u
+test_trig.c	426	test_swap_in_frame	kw_trig_destroy(&trig) == KW_OK
+test_trig.c	438	again	kw_trig_frame(c->trig) == c->frame && kw_trig_done(c->trig) == c->frame - 1u
+test_trig.c	448	test_refire	kw_trig_init(&trig, &cfg) == KW_OK && kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig.c	451	test_refire	kw_trig_frame(&trig) == n && kw_trig_done(&trig) == n && refire_calls == n
+test_trig.c	452	test_refire	misses == n * 2u && miss_reason == KW_TRIG_MISS_REFIRE && miss_ent == NULL && miss_frame == n
+test_trig.c	453	test_refire	trig.stats.refire == (KW_CFG_TRIG_STATS ? n * 2u : 0u)
+test_trig.c	455	test_refire	kw_trig_destroy(&trig) == KW_OK
+test_trig.c	470	test_misses	kw_work_submit(&wq, &block) == 1
+test_trig.c	473	test_misses	kw_trig_init(&trig, &cfg) == KW_OK && kw_trig_set_swap(&trig, &sets[0], NULL) == 0
+test_trig.c	475	test_misses	misses == 0u
+test_trig.c	477	test_misses	misses == 1u && miss_reason == KW_TRIG_MISS_WORK && miss_ent == &bad_work[0] && miss_frame == 2u
+test_trig.c	478	test_misses	kw_trig_set_swap(&trig, &sets[1], NULL) == 0
+test_trig.c	480	test_misses	misses == 1u && s1.count == 2u
+test_trig.c	482	test_misses	misses == 2u && miss_reason == KW_TRIG_MISS_WAKE && miss_ent == &full[0] && miss_frame == 4u && s1.count == 2u
+test_trig.c	483	test_misses	kw_trig_set_swap(&trig, &sets[2], NULL) == 0
+test_trig.c	485	test_misses	misses == 3u && miss_reason == KW_TRIG_MISS_WAKE && miss_ent == &nobody[0] && miss_frame == 5u
+test_trig.c	486	test_misses	kw_trig_destroy(&trig) == KW_OK
+test_trig.c	488	test_misses	kw_trig_init(&trig, &silent) == KW_OK && kw_trig_set_swap(&trig, &sets[0], NULL) == 0
+test_trig.c	490	test_misses	misses == 3u && kw_trig_done(&trig) == 1u && kw_trig_destroy(&trig) == KW_OK
+test_trig.c	491	test_misses	kw_work_cancel(&wq, &idle_work) == 1
+test_trig.c	493	test_misses	kw_trig_init(&trig, &no_queue) == KW_OK && kw_trig_set_swap(&trig, &sets[0], NULL) == 0
+test_trig.c	495	test_misses	misses == 4u && miss_reason == KW_TRIG_MISS_WORK && idle_work.pending == 0u
+test_trig.c	496	test_misses	kw_trig_destroy(&trig) == KW_OK
+test_trig.c	497	test_misses	kw_sem_give(&sem) == KW_OK && kw_workq_flush(&wq, AWAIT_TICKS) == KW_OK
+test_trig.c	507	wrapping	kw_trig_set_swap(c->trig, (const kw_trig_set_t *)arg, NULL) == 1
+test_trig.c	518	test_numbers_wrap	kw_trig_init(&trig, &cfg) == KW_OK
+test_trig.c	522	test_numbers_wrap	kw_trig_set_swap(&trig, &set_a, &from) == 0 && from == i - 8u
+test_trig.c	524	test_numbers_wrap	kw_trig_frame(&trig) == i - 8u && kw_trig_done(&trig) == i - 8u && wrap_runs == i + 1u
+test_trig.c	525	test_numbers_wrap	trig.set == (i % 2u == 0u ? &set_a : &set_b)
+test_trig.c	527	test_numbers_wrap	wrap_sum == 0u - 8u
+test_trig.c	528	test_numbers_wrap	kw_trig_destroy(&trig) == KW_OK

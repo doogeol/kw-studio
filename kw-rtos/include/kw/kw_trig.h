@@ -1,0 +1,285 @@
+/* kw-rtos triggers: work that runs in step with a frame, such as the vertical sync of a display.
+ *
+ * A trigger counts frames. The interrupt handler of its source calls kw_trig_fire(); the frame number goes up by one, and
+ * what is due in that frame runs in a fixed order:
+ *
+ *   1. ISR stage, inside kw_trig_fire():  jobs with KW_TRIG_F_FIRST, the first n_hard entries of the standing list, the
+ *                                         other jobs. Modes ISR, NOTIFY, SEM and WORK
+ *   2. soft stage, after the ISR stage:   the same with mode SOFT and the last n_soft entries of the list
+ *   3. threads, by their priority
+ *
+ * The standing list (kw_trig_set_t) is constant data of the application and is replaced as a whole, between two frames. A
+ * job (kw_trig_job_t) belongs to its caller and is posted for a frame number, once or repeated.
+ *
+ * Frames are not time: when the source stops or changes its rate, so do they. Frame numbers have 32 bits and pass zero after
+ * about 207 days at 240 Hz: compare them by their difference, (int32_t)(a - b) < 0, never with a < b.
+ *
+ * No function may be called from an interrupt that is more urgent than KW_CFG_KERNEL_IRQ_PRIO (kw/kw_arch.h).
+ * The names of the contexts (thread, interrupt, boot, any) are those of kw/kw.h. Component trig, KW_CFG_TRIG=1.
+ *
+ * STAND-IN: kw_trig_wait(), kw_trig_job_*(), kw_trig_post*(), kw_trig_attach(), kw_trig_cancel() and kw_trig_txn_*() are
+ * declared and not in the component yet, nor are mode SOFT, isr_budget and soft_deadline: a program that calls one of
+ * the functions does not link. */
+#ifndef KW_TRIG_H
+#define KW_TRIG_H
+
+#include <kw/kw.h>
+#include <kw/kw_work.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct kw_trig kw_trig_t;
+typedef struct kw_trig_job kw_trig_job_t;
+struct kw_trig_ctx;
+
+/* What an entry does (kw_trig_ent_t.mode). */
+enum {
+    KW_TRIG_ISR,                /* calls fn in the ISR stage */
+    KW_TRIG_SOFT,               /* calls fn in the soft stage. KW_CFG_TRIG_SOFT=0: not there */
+    KW_TRIG_WORK,               /* kw_work_submit() to the queue of the trigger, in the ISR stage */
+    KW_TRIG_NOTIFY,             /* kw_thread_notify(), in the ISR stage */
+    KW_TRIG_SEM                 /* kw_sem_give(), in the ISR stage */
+};
+
+/* Flags of a job (kw_trig_ent_t.flags); an entry of a standing list has none. */
+#define KW_TRIG_F_FIRST    0x01u        /* before the standing list */
+#define KW_TRIG_F_RUN_LATE 0x02u        /* SOFT: runs also when it is one frame late, with c->late == 1. Else it is dropped
+                                         * and reported */
+#define KW_TRIG_F_GROUP(n) ((n) << 4)   /* group 1..15 of the job: it runs only while bit n of `groups` of the standing list
+                                         * is set. 0: always */
+
+/* One thing to do. In a standing list it may be const data in flash. The layout is part of the module ABI. */
+typedef struct kw_trig_ent {
+    void (*fn)(const struct kw_trig_ctx *c, void *arg);     /* ISR, SOFT: must not block. Other modes: not used */
+    void *arg;                  /* ISR, SOFT: for fn. WORK: kw_work_t *, NOTIFY: kw_thread_t *, SEM: kw_sem_t * */
+    uint32_t bits;              /* NOTIFY: the bits; bit 31 belongs to the drivers */
+    uint8_t mode, flags;        /* KW_TRIG_ISR...; KW_TRIG_F_... */
+    uint16_t rsv;               /* 0 */
+} kw_trig_ent_t;
+
+/* What a function of an entry is told. Lives on the stack of the stage: valid during the call. Part of the module ABI. */
+typedef struct kw_trig_ctx {
+    kw_trig_t *trig;
+    uint32_t frame;             /* the frame that this belongs to */
+    uint32_t late;              /* frames that have started since then: 0 is normal */
+    uint32_t t0;                /* kw_arch_cycles_local() at the entry of the last kw_trig_fire(); 0 if the port has none */
+    kw_trig_job_t *job;         /* NULL for an entry of the standing list */
+    const kw_trig_ent_t *ent;   /* the entry; NULL if a report is about none */
+} kw_trig_ctx_t;
+
+/* A standing list: what runs in every frame while this list is the current one, in the order of the array. The kernel does
+ * not check it: the first n_hard entries must have a mode of the ISR stage, the n_soft behind them the mode SOFT, and no
+ * NOTIFY bit 31. Put the wake-ups behind the functions that write what the woken threads read. With KW_CFG_TRIG_SOFT=0
+ * n_soft must be 0. Part of the module ABI. */
+typedef struct kw_trig_set {
+    const kw_trig_ent_t *ent;
+    uint8_t n_hard, n_soft;
+    uint16_t groups;            /* bit n: jobs of KW_TRIG_F_GROUP(n) run */
+} kw_trig_set_t;
+
+/* A job. The memory is the caller's, from kw_trig_post() until it is idle again. Only the kernel writes the fields after
+ * kw_trig_job_init(). The layout does not depend on options: it is part of the module ABI. */
+struct kw_trig_job {
+    kw_trig_job_t *next, *prev;
+    kw_trig_ent_t e;
+    kw_trig_t *trig;
+    uint32_t due;               /* frame in which it runs */
+    uint16_t period, count;     /* period 0: once, k: every k frames; count: runs that are left, 0: until it is cancelled */
+    uint8_t state, rsv;
+    uint16_t missed;            /* runs that were dropped or skipped */
+};
+
+/* Reasons of kw_trig_cfg_t.on_miss. */
+enum {
+    KW_TRIG_MISS_DROP = 1,      /* SOFT work was not started before the next frame and is dropped */
+    KW_TRIG_MISS_LATE,          /* the same, but it has KW_TRIG_F_RUN_LATE and runs now */
+    KW_TRIG_MISS_OVERRUN,       /* a frame started before the soft stage of the one before had ended */
+    KW_TRIG_MISS_SET,           /* the SOFT entries of the standing list are dropped for this frame, all of them */
+    KW_TRIG_MISS_DEADLINE,      /* SOFT work was not started within soft_deadline */
+    KW_TRIG_MISS_BUDGET,        /* the ISR stage took longer than isr_budget */
+    KW_TRIG_MISS_WORK,          /* the work item was still waiting in its queue from before, or the trigger has no queue */
+    KW_TRIG_MISS_WAKE,          /* the semaphore was at its maximum, or the thread did not take the bits */
+    KW_TRIG_MISS_REFIRE         /* kw_trig_fire() came before the ISR stage had ended, and did nothing */
+};
+
+/* Flags of kw_trig_cfg_t.flags: what loadable modules must not do with this trigger (KW_EPERM). */
+#define KW_TRIG_MOD_NO_ISR    0x01u     /* post jobs of mode ISR */
+#define KW_TRIG_MOD_NO_ATTACH 0x02u     /* repeat without an end: period != 0 and count == 0 */
+
+/* The constant part of a trigger. Must stay as long as the trigger: it keeps the pointer only. */
+typedef struct kw_trig_cfg {
+    const char *name;           /* for kw_trig_find(), different for each trigger. NULL: cannot be found */
+    kw_workq_t *wq;             /* queue for the mode WORK. NULL: no such work */
+    void (*on_miss)(const kw_trig_ctx_t *c, int reason);    /* reports KW_TRIG_MISS_..., in the stage in which it is noticed:
+                                                             * interrupt context, no lock held, must not block. May be NULL */
+    uint32_t isr_budget;        /* cycles that the ISR stage may take. 0: not checked */
+    uint32_t soft_deadline;     /* cycles after kw_trig_fire() at which SOFT work must have started. 0: not checked */
+    uint8_t max_hard, max_soft; /* jobs that may be due in one frame: for the ISR stage, for the soft stage */
+    uint8_t max_jobs;           /* jobs that may be posted at a time, 1..255: a post walks past that many with interrupts
+                                 * masked. 64 is a good value */
+    uint8_t flags;              /* KW_TRIG_MOD_... */
+} kw_trig_cfg_t;
+
+/* Counters of a trigger, written with KW_CFG_TRIG_STATS=1. The numbers of 16 bits wrap. Cycles: 0 on a port without a
+ * cycle counter. STAND-IN: only `refire` is counted yet. */
+typedef struct kw_trig_stats {
+    uint32_t isr_max;           /* longest ISR stage, cycles from the entry of kw_trig_fire() */
+    uint32_t soft_end_max;      /* latest end of a soft stage, cycles from the entry of kw_trig_fire() */
+    uint32_t fn_max;            /* longest function, cycles */
+    const void *fn;             /* that function */
+    uint16_t overrun;           /* KW_TRIG_MISS_OVERRUN */
+    uint16_t late_post;         /* calls that returned KW_ELATE */
+    uint16_t dropped;           /* SOFT work that was dropped */
+    uint16_t refire;            /* KW_TRIG_MISS_REFIRE */
+} kw_trig_stats_t;
+
+/* A trigger. The layout is here only because a static variable needs a size, which no option changes. Read `stats`; the
+ * other fields are the kernel's. */
+struct kw_trig {
+    kw_spinlock_t lock;
+    uint32_t seq;                       /* last frame that has started */
+    uint32_t done;                      /* last frame whose stages have ended */
+    uint32_t t0;                        /* cycle counter at the entry of the last fire */
+    const kw_trig_cfg_t *cfg;
+    kw_trig_t *reg_next;                /* list of all triggers */
+    kw_trig_t *soft_next;               /* triggers that wait for the soft stage */
+    kw_trig_job_t *head, *tail, *hint;  /* posted jobs by frame; the last one of the next frame */
+    kw_trig_job_t *run[2], *soft[2];    /* first and last job taken out for the ISR stage and for the soft stage */
+    const kw_trig_set_t *set;           /* the standing list; NULL: empty */
+    const kw_trig_set_t *next_set;      /* replaces it from frame next_from on, if has_next */
+    uint32_t next_from;
+    struct {
+        const kw_trig_set_t *set;
+        uint32_t frame;
+    } soft_set[2];                      /* lists with SOFT entries to do: of the frame in work, of the latest frame */
+    uint8_t n_jobs;                     /* posted jobs */
+    uint8_t n_rep_hard, n_rep_soft;     /* repeated ones among them */
+    uint8_t stage;                      /* what runs now */
+    uint8_t has_next;
+    uint8_t closed;                     /* reserved, 0 */
+    uint8_t rsv[2];
+    kw_evt_t evt;                       /* threads that wait for the end of a stage or of a job */
+    kw_trig_stats_t stats;
+};
+
+/* ---- the trigger ------------------------------------------------------- */
+/* Set up *t, whose content may be anything, and register it. The first frame will be number 1; until then
+ * kw_trig_frame() and kw_trig_done() are 0. The standing list is empty.
+ *   t     the trigger; its memory stays until kw_trig_destroy()
+ *   cfg   its constant part
+ * KW_OK; KW_EINVAL: a NULL, max_jobs is 0, or *t is registered already. Boot, thread. */
+int kw_trig_init(kw_trig_t *t, const kw_trig_cfg_t *cfg);
+
+/* Take *t out of the register. The caller has switched its source off first and waited for the handler
+ * (kw_arch_irq_disable(), kw_arch_irq_sync()), and nobody uses the trigger any more.
+ * KW_OK: the memory and the standing list are free; KW_EBUSY: a job is still posted or a stage has not ended, nothing has
+ * changed; KW_EINVAL: *t is not registered. Thread. */
+int kw_trig_destroy(kw_trig_t *t);
+
+/* The registered trigger with this name, or NULL. The pointer is good until its owner destroys the trigger: find it again
+ * after the module that owns it was unloaded. Thread. */
+kw_trig_t *kw_trig_find(const char *name);
+
+/* Start the next frame and run its ISR stage; returns when that has ended. This call is the deadline of the frame: what
+ * asks for the frame later is too late (KW_ELATE).
+ * To be called from one source only: a call before the ISR stage of the one before has ended starts no frame, it is
+ * reported as KW_TRIG_MISS_REFIRE. Interrupt, on core KW_CFG_IRQ_CORE; or a thread inside kw_irq_lock(), which runs the
+ * stage itself and must be bound to that core if the trigger has SOFT work. No lock may be held. */
+void kw_trig_fire(kw_trig_t *t);
+
+/* Number of the last frame that has started. One word is read, without a lock. Any context. */
+uint32_t kw_trig_frame(const kw_trig_t *t);
+
+/* Number of the last frame whose ISR stage and soft stage have both ended; so have those of all frames before it. What
+ * they wrote is visible to the caller. One word is read, without a lock. Any context. */
+uint32_t kw_trig_done(const kw_trig_t *t);
+
+/* Wait until kw_trig_done() has reached `frame`.
+ *   timeout   ticks, KW_NO_WAIT or KW_FOREVER
+ * KW_OK, KW_ETIMEOUT, KW_EAGAIN with KW_NO_WAIT, KW_EISR where blocking is not allowed, functions of a stage included.
+ * Thread. */
+int kw_trig_wait(kw_trig_t *t, uint32_t frame, uint32_t timeout);
+
+/* Replace the standing list from the next frame on. No frame runs parts of two lists.
+ *   set    the new list, which must stay with its entries until it is replaced and released. NULL: an empty list
+ *   from   gets the first frame that uses the new list. May be NULL
+ * 0: the old list is not in use any more, its memory is free now. 1: frame *from - 1 still runs with the old list, which is
+ * free when kw_trig_done() has reached that frame.
+ * Only one replacement can wait: a second call before the next frame takes the place of the first, whose list was then
+ * never used and is free at once; the return value is about the list that the running frame uses. Posted jobs stay as they
+ * are. Any context, functions of a stage included: they always get 1. */
+int kw_trig_set_swap(kw_trig_t *t, const kw_trig_set_t *set, uint32_t *from);
+
+/* ---- jobs -------------------------------------------------------------- */
+/* Prepare a job that is not posted.
+ *   e        what it does; copied
+ *   period   0: once; k: every k frames, at most KW_CFG_TRIG_HORIZON
+ *   count    with a period: number of runs, 0: until it is cancelled. Else not used
+ * Any context. */
+void kw_trig_job_init(kw_trig_job_t *j, const kw_trig_ent_t *e, uint16_t period, uint16_t count);
+
+/* Post a job for a frame. A job never runs in another frame than the one that the caller is told. A function of a job may
+ * post its own job again; that replaces the repetition.
+ *   frame   absolute number, at most KW_CFG_TRIG_HORIZON after kw_trig_frame()
+ *   got     gets the frame of the first run. May be NULL
+ * KW_OK. Else nothing is posted: KW_ELATE: the frame has started already (SOFT: its ISR stage has ended); KW_ENOSPC: more
+ * than max_hard, max_soft or max_jobs; KW_EINVAL: the frame or the period is beyond KW_CFG_TRIG_HORIZON, NOTIFY bit 31, an
+ * unknown mode; KW_EBUSY: the job is posted already; KW_EPERM: the trigger refuses this to modules; KW_ENOTSUP: SOFT with
+ * KW_CFG_TRIG_SOFT=0, WORK for a trigger without a queue. Any context. */
+int kw_trig_post(kw_trig_t *t, kw_trig_job_t *j, uint32_t frame, uint32_t *got);
+
+/* The same for a frame counted from now.
+ *   frames   1: the next frame, ... KW_CFG_TRIG_HORIZON
+ * Results as for kw_trig_post(), but never KW_ELATE; KW_EINVAL also for frames == 0. Any context. */
+int kw_trig_post_in(kw_trig_t *t, kw_trig_job_t *j, uint32_t frames, uint32_t *got);
+
+/* Post a job from the next frame on: with period 1 and count 0 it runs in every frame until kw_trig_cancel(). Results as
+ * for kw_trig_post_in(). Any context. */
+static inline int kw_trig_attach(kw_trig_t *t, kw_trig_job_t *j, uint32_t *got) { return kw_trig_post_in(t, j, 1u, got); }
+
+/* Results of kw_trig_cancel(). */
+enum {
+    KW_TRIG_REMOVED = 0,        /* taken out before it ran; *from is the frame in which it would have run */
+    KW_TRIG_RUNNING = 1,        /* it runs now, for the last time; *from is the frame after that. Its memory is free after
+                                 * kw_trig_job_wait() */
+    KW_TRIG_IDLE = 2            /* it was not posted; *from is not written */
+};
+
+/* Take back a job, repeated or not.
+ *   from   gets the first frame in which the job does not run any more. May be NULL
+ * KW_TRIG_REMOVED, KW_TRIG_RUNNING, KW_TRIG_IDLE. Any context. */
+int kw_trig_cancel(kw_trig_job_t *j, uint32_t *from);
+
+/* Wait until the function of the job has returned, if it runs now. It does not wait for a job that is only posted.
+ *   timeout   ticks, KW_NO_WAIT or KW_FOREVER
+ * KW_OK, KW_ETIMEOUT, KW_EAGAIN, KW_EISR. Thread. */
+int kw_trig_job_wait(kw_trig_job_t *j, uint32_t timeout);
+
+/* ---- several jobs in one frame ----------------------------------------- */
+/* Jobs, and a standing list, that start in the same frame or not at all. On the stack of the caller; the fields are the
+ * kernel's. Part of the module ABI. */
+typedef struct kw_trig_txn {
+    kw_trig_t *trig;
+    kw_trig_job_t *h[2], *tl[2];        /* first and last job: ISR stage, soft stage */
+    const kw_trig_set_t *set;
+    uint8_t n_hard, n_soft, n_rep_hard, n_rep_soft;
+    uint8_t has_set, rsv[3];
+} kw_trig_txn_t;
+
+/* Start an empty bundle for the trigger. Any context. */
+void kw_trig_txn_begin(kw_trig_txn_t *x, kw_trig_t *t);
+/* Add a job. No lock is taken. KW_OK; KW_EBUSY: the job is posted already; KW_EINVAL, KW_EPERM, KW_ENOTSUP as for
+ * kw_trig_post(). Any context. */
+int kw_trig_txn_add(kw_trig_txn_t *x, kw_trig_job_t *j);
+/* Let the bundle replace the standing list as well, in its frame. The list as for kw_trig_set_swap(). Any context. */
+void kw_trig_txn_set(kw_trig_txn_t *x, const kw_trig_set_t *set);
+/* Post the bundle for a frame: all of it or, with any result but KW_OK, nothing. Arguments and results as for
+ * kw_trig_post(). That one of the jobs is dropped later does not take the others back. Any context. */
+int kw_trig_txn_commit(kw_trig_txn_t *x, uint32_t frame, uint32_t *got);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* KW_TRIG_H */

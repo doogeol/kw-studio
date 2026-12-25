@@ -8,3 +8,8 @@ kw_component(kernel
 kw_component(work
   SOURCES kw_work.c
   ENABLE  KW_CFG_WORKQ)
+
+kw_component(trig
+  INCLUDES .                      # kw_internal.h
+  SOURCES kw_trig.c
+  ENABLE  KW_CFG_TRIG)

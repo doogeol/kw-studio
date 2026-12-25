@@ -7,6 +7,7 @@
 #include <kw/kw_export.h>
 #include <kw/kw_arch.h>             /* kw_arch_code_sync() */
 #include <kw/crc.h>
+#include <kw/log.h>                 /* kw_log_purge_range(); this file writes no messages */
 #if KW_CFG_SHELL
 #include <kw/kw_shell.h>            /* kw_shell_purge() */
 #endif
@@ -274,7 +275,7 @@ static uint32_t purge(struct kw_mod *m)
  * just before it ended must not stay behind. */
 static int release(struct kw_mod *m, uint32_t ticks)
 {
-#if KW_CFG_DRIVER_MODEL || KW_CFG_FS
+#if KW_CFG_DRIVER_MODEL || KW_CFG_FS || KW_CFG_LOG_LEVEL > 0
     uintptr_t lo = (uintptr_t)m, hi = lo + m->size;
 #endif
     uint32_t alive = 1, before;
@@ -306,6 +307,14 @@ static int release(struct kw_mod *m, uint32_t ticks)
 #if KW_CFG_SYS_HEAP
     for (b = first_block(m); b; b = next_block(b))
         (void)kw_fs_purge((uintptr_t)(b + 1), block_end(b));
+#endif
+#endif
+    /* Records whose text lies in the module. Not earlier: a dying thread still logs. */
+#if KW_CFG_LOG_LEVEL > 0
+    kw_log_purge_range(lo, hi);
+#if KW_CFG_SYS_HEAP
+    for (b = first_block(m); b; b = next_block(b))
+        kw_log_purge_range((uintptr_t)(b + 1), block_end(b));       /* the object of a thread may lie there */
 #endif
 #endif
     lock();

@@ -11,16 +11,17 @@ const char *kw_err_text(int code)
         "ok\0" "timeout\0" "would block\0" "invalid argument\0" "not allowed here\0" "not permitted\0" "out of memory\0"
         "busy\0" "already exists\0" "not a valid module\0" "built for another CPU or module ABI\0"
         "no such file or directory\0" "no space left\0" "I/O error\0" "no such device\0" "not supported\0"
-        "module needs a symbol this firmware does not have\0" "write-protected\0" "not possible exactly as asked";
+        "module needs a symbol this firmware does not have\0" "write-protected\0" "not possible exactly as asked\0"
+        "too late";
     const char *s = text;
     uint32_t n = 0u - (uint32_t)code;
 
-    if (n > 0u - (uint32_t)KW_ERANGE)
+    if (n > 0u - (uint32_t)KW_ELATE)
         return "failed";
     while (n-- != 0u)
         while (*s++ != '\0') { }
     return s;
 }
 KW_EXPORT_HEADER(text, "kw/kw_err.h");
-KW_EXPORT_RULE(text, "const " KW_EXPORT_CODES " KW_ENOEXEC KW_EVERSION KW_ENOSYM");
+KW_EXPORT_RULE(text, "const " KW_EXPORT_CODES " KW_ENOEXEC KW_EVERSION KW_ENOSYM KW_ELATE");
 KW_EXPORT(text, kw_err_text);

@@ -22,6 +22,29 @@ foreach(kw_variant c01 c02 c04 c02_swlock)
   list(FILTER kw_files EXCLUDE REGEX "/(kw_sup|kw_crash|kw_boot)[.]c$")
   set_property(TARGET host_status_${kw_variant}.normal PROPERTY SOURCES ${kw_files})
 endforeach()
+# The log. log_bare: without the work queue, so nothing is output unless somebody asks for it, and with the smallest ring.
+# log_keep: the source of the log is part of the test.
+kw_add_host_test(log SOURCES test_log.c ${KW_TEST_POOL} VARIANTS c01 c02 c04 c01t c04t c01-up c02-swlock c04-swlock
+  COMPONENTS ${KW_TEST_COMPONENTS} CONFIG KW_CFG_LOG_LEVEL=4)
+set(small COMPONENTS kernel arch arch_kernel arch_common soc crc mline diag
+  WITHOUT KW_CFG_WORKQ KW_CFG_SYS_WORKQ_STACK_SIZE KW_CFG_MODULES KW_CFG_FS KW_CFG_SHELL KW_CFG_FW)
+set(off KW_CFG_WORKQ=0 KW_CFG_MODULES=0 KW_CFG_FS=0 KW_CFG_SHELL=0 KW_CFG_FW=0)
+kw_add_host_test(log_bare SOURCES test_log.c ${KW_TEST_POOL} VARIANTS c01 c04 ${small}
+  CONFIG ${off} KW_CFG_LOG_LEVEL=4 KW_CFG_LOG_RING=128)
+kw_add_host_test(log_keep SOURCES test_log_keep.c VARIANTS c01 ${small}
+  CONFIG ${off} KW_CFG_LOG_LEVEL=4 KW_CFG_LOG_KEEP=1 KW_CFG_IMAGE_INFO=1 KW_CFG_LOG_RING=256)
+get_target_property(kw_files host_log_keep_c01.normal SOURCES)
+list(FILTER kw_files EXCLUDE REGEX "/kw_log[.]c$")
+set_property(TARGET host_log_keep_c01.normal PROPERTY SOURCES ${kw_files})
+# The log with the module loader, output by the work queue or by the threads that log, and on the model of a UART.
+foreach(kw_sync 0 1)
+  kw_add_host_test(log_module_${kw_sync} SOURCES test_log_module.c ${KW_TEST_POOL} VARIANTS c01 c02 c02-swlock
+    COMPONENTS ${KW_TEST_COMPONENTS} CONFIG KW_CFG_LOG_LEVEL=3 KW_CFG_LOG_SYNC=${kw_sync})
+endforeach()
+kw_add_host_test(log_serial VARIANTS c01 c04
+  SOURCES test_log_serial.c ${KW_TEST_POOL} ${KW_ROOT}/tests/models/xuart_model.c ${KW_ROOT}/tests/models/kw_regfile.c
+  COMPONENTS ${KW_TEST_COMPONENTS} DTS full DT_OVERLAYS ${KW_ROOT}/tests/drivers/serial/serial.overlay.dts
+  CONFIG KW_CFG_LOG_LEVEL=3 KW_CFG_LOG_RING=4096 KW_CFG_DIAG_SHELL=1 KW_CFG_IMAGE_INFO=1 KW_CFG_SERIAL_RX_RING=64 KW_CFG_SERIAL_TX_RING=16)
 # The checked transfer. The same program is the device of tests/tools/test_xfer_host.py: real code at the other end of a pipe.
 kw_add_host_test(xfer SOURCES test_xfer.c COMPONENTS kernel work arch arch_kernel arch_common soc crc fmt err mline shell diag
   WITHOUT KW_CFG_MODULES KW_CFG_FS CONFIG KW_CFG_SHELL=1 KW_CFG_XFER=1 KW_CFG_MODULES=0 KW_CFG_FS=0)
