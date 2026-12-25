@@ -641,8 +641,12 @@ class Rebuilt(BuildSystem):
         names = set(re.findall(r'/((?!chk_)[^/]+)[.]normal[.]dir/', self.read('t/compile_commands.json')))
         self.assertLessEqual({'layout', 'layout_lto', 'smp_demo', 'smp_demo_lto', 'kern_app_1', 'native'}, names)
         n = len(names)                              # images, each with the five assembly sources of arch/arm
+        # The probe of the porting contract (tests/port), one C and one assembly file, is compiled for its image and once
+        # more ahead of everything else. The first of the two is among the C files of `compiled`, the second is not.
+        self.assertIn('port_conf', names)
+        asm = 5 * n + 2
         gates, every = {'size': 2, 'lint': 2}, {'script': n, 'link': n, 'size': n, 'lint': n}
-        self.again('first build', C=everything, asm=5 * n, **every)
+        self.again('first build', C=everything + 1, asm=asm, **every)
         self.again('nothing changed')
         self.configure_again()
         self.again('configured again')
@@ -653,9 +657,9 @@ class Rebuilt(BuildSystem):
         self.again('an option that the linker script reads', C=one, asm=10, script=1, link=2, **gates)
         self.layout_runs()
         self.swap('include/kw/kw_config.h', '#define KW_CFG_HANDLER_STACK_SIZE 1024', '#define KW_CFG_HANDLER_STACK_SIZE 1032')
-        self.again('a default of the option table', C=everything, asm=5 * n, **every)
+        self.again('a default of the option table', C=everything + 1, asm=asm, **every)
         self.swap('soc/emu_m0_s/soc.dtsi', 'reg = <0x20000000 0xc000>;', 'reg = <0x20000000 0xD000>;')
-        self.again('a fact of the board', C=images, asm=5 * n, **every)
+        self.again('a fact of the board', C=images + 1, asm=asm, **every)
         self.layout_runs()
         self.swap('boards/emu_m0/budgets.conf', 'image:*', '# a comment\nimage:*')
         self.again('budgets.conf', size=n)
