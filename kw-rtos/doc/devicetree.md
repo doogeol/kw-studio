@@ -558,7 +558,7 @@ nor0: flash@0 {
 | `reg` | `<시작 크기>`, **바이트**. 장치의 단위(NOR 1바이트, eMMC와 RAM 디스크 512바이트)의 배수 |
 | `read-only;` | 쓰기와 지우기를 거부한다 |
 
-파티션을 쓰는 코드는 [storage.md](storage.md)에 있다. 파티션은 시작 주소 순서로 쓰고 겹치지 않아야 한다. SPI NOR 플래시 노드의 다른 속성은 [spi-flash.md](spi-flash.md)에 있다. 장치 노드에 `size`가 있으면 끝이 그 안에 있는지 검사한다. 여기서 `size`는 바이트다 (Zephyr의 같은 이름은 비트다).
+파티션을 쓰는 코드는 [storage.md](storage.md)에 있다. 파티션은 시작 주소 순서로 쓰고 겹치지 않아야 한다. SPI NOR 플래시 노드의 다른 속성은 [spi-flash.md](spi-flash.md)에 있다. 장치 노드에 `size`가 있으면 끝이 그 안에 있는지 검사한다. 여기서 `size`는 바이트다.
 
 eMMC는 `card@0`(`compatible = "mmc-card"`) 안에 쓴다. 노드 이름이 하드웨어 영역을 고른다: `partitions`는 사용자 영역, `partitions-boot1`과 `partitions-boot2`는 부트 영역이다. 4 GiB가 넘는 영역은 두 셀을 쓴다 (`boards/ref_m7f/board.dts`의 `fs`). 호스트가 다른 파생 보드가 같은 표를 쓰면 표를 파일 하나로 떼어 두 보드의 `card@0` 안에서 `#include`한다: `boards/ref_m3/emmc_partitions.dtsi`.
 
