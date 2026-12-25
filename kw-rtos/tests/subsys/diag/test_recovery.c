@@ -239,6 +239,8 @@ static void test_panic_masked(void)
 }
 
 #if KW_CFG_NUM_CORES > 1
+static volatile int second_gave_way;                /* it is not the one that writes */
+
 /* Core 1 faults while core 0 writes its record, and has nothing to write: it may not reset before that record is whole. */
 static void *second_core(void *arg)
 {
@@ -247,6 +249,7 @@ static void *second_core(void *arg)
     (void)arg;
     env_core = 2;
     kw_crash_capture_fault(&f);
+    second_gave_way = verdict[1] == LOST;
     (void)kw_fault_hook(&f);
     second_end = WENT_ON;
     return NULL;
@@ -258,9 +261,9 @@ static void start_second_core(void)
     uint32_t i;
 
     CHECK(pthread_create(&second, NULL, second_core, NULL) == 0);
-    for (i = 0; i < 5000u && verdict[1] != LOST; i++)
+    for (i = 0; i < 5000u && !second_gave_way; i++)
         (void)usleep(1000);
-    CHECK(verdict[1] == LOST);
+    CHECK(second_gave_way);
     (void)usleep(2000);                             /* it would have reset long ago */
     CHECK(second_end == -1);
 }
@@ -273,6 +276,7 @@ static void test_second_core(void)
     (void)run_after(0);
     set_policy(KW_CRASH_PANIC, H, R);
     second_end = -1;
+    second_gave_way = 0;
     env_core = 1;
     env_ram_fault = start_second_core;
     how = fault(&f, &result);

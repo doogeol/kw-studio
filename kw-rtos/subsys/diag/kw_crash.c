@@ -270,25 +270,11 @@ void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, 
     kw_arch_irq_restore(key);
 }
 
-/* Before this core resets the system: another one may be in the middle of its record, and until that is whole there is none at
- * all; and noting the action makes its CRC wrong once more. For a limited time, which is long enough for the largest area: a
- * core that faults inside its capture never finishes. */
-static void wait_for_others(void)
-{
-    uint32_t j, spin, me = kw_core_id();
-
-    for (j = 0; KW_CFG_NUM_CORES > 1 && j < KW_CFG_NUM_CORES; j++)
-        for (spin = 0; j != me && writing[j] && spin < 100000u; spin++)
-            kw_arch_cpu_relax();
-}
-
-void kw_crash_set_action(uint32_t action)
+static void note_action(uint32_t action)
 {
     struct kw_crash_head *h = (struct kw_crash_head *)(void *)AREA;
     uint32_t me = kw_core_id(), survived = action == KW_RECOVER_KILL || action == KW_RECOVER_UNLOAD;
 
-    if (action == KW_RECOVER_RESET)
-        wait_for_others();
     if (verdict[me] == LOST) {              /* the action for a crash of this core that has no record */
         verdict[me] = UNDECIDED;
         return;
@@ -309,11 +295,31 @@ void kw_crash_set_action(uint32_t action)
         ledger_set(survived ? h->resets : starts + 1u, counted, 0u);
     }
     seal();
-    kw_smp_mb();
-    writing[me] = 0;
     if (survived) {
+        kw_smp_mb();
         claims[me] = 0;                     /* last: from here on a later crash may replace the record */
     }
+}
+
+/* Before this core resets the system: another one may be in the middle of its record, and until that is whole there is none at
+ * all; and noting the action makes its CRC wrong once more. For a limited time, which is long enough for the largest area: that
+ * core may have died. */
+static void wait_for_others(void)
+{
+    uint32_t j, spin, me = kw_core_id();
+
+    for (j = 0; KW_CFG_NUM_CORES > 1 && j < KW_CFG_NUM_CORES; j++)
+        for (spin = 0; j != me && writing[j] && spin < 100000u; spin++)
+            kw_arch_cpu_relax();
+}
+
+void kw_crash_set_action(uint32_t action)
+{
+    note_action(action);
+    kw_smp_mb();
+    writing[kw_core_id()] = 0;              /* also after a fault inside the capture, whose record will never be whole */
+    if (action == KW_RECOVER_RESET)
+        wait_for_others();                  /* last: nobody waits for this core any more */
 }
 
 /* ---- the copy in the partition "crash" -------------------------------------------------------------- */

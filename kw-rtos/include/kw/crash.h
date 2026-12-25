@@ -102,7 +102,7 @@ void kw_crash_capture(uint32_t cause, uint32_t code, const kw_thread_t *thread, 
                       uint32_t aux0, uint32_t aux1);
 /* Notes the action (KW_RECOVER_*) in the record of this run and renews its CRC. KW_RECOVER_KILL and KW_RECOVER_UNLOAD mark the
  * crash as survived: a later one may then replace the record. Does nothing without a record of this run, or on a core that
- * did not write it while another core owns the area. With KW_RECOVER_RESET it first waits, for a limited time, until no other
+ * did not write it while another core owns the area. With KW_RECOVER_RESET it then waits, for a limited time, until no other
  * core is in the middle of a record: a reset would leave none. Contexts as kw_crash_capture(). */
 void kw_crash_set_action(uint32_t action);
 /* The start of a run: brings the ledger up to date. abnormal_reset: the reset reason is watchdog or lock-up. A crash that was
