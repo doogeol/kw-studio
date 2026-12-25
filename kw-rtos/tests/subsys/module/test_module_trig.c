@@ -8,10 +8,12 @@
  *
  *   test_jobs             jobs of the module in every mode, and jobs of the firmware that lead into the module
  *   test_lists            the standing list, and one that waits for the next frame
+ *   test_waiting          SOFT work whose turn has not come, of the module and in a trigger of the module
  *   test_running          a job and a list whose function runs on another core while the module goes
  *   test_stuck            the same for longer than the loader waits
  *   test_own_trigger      a trigger of the module with jobs of the firmware
  *   test_own_trigger_runs the same while its ISR stage is at work
+ *   test_owner_goes       a thread takes back its job, or waits for it, while the module with the trigger goes
  *   test_flags            KW_TRIG_MOD_NO_ISR and KW_TRIG_MOD_NO_ATTACH
  *   test_exit             the regular way: exit() takes back what the module has posted
  *   test_any_moment       a thread of the module posts, lists change and frames start while the module goes */
@@ -288,6 +290,7 @@ static void test_lists(void)
     static const kw_trig_ent_t fw_ent = { .fn = fw_fn, .mode = KW_TRIG_ISR };
     static const kw_trig_set_t fw_set = { &fw_ent, 1, 0, 0 };
     static kw_trig_set_t half;                          /* of the firmware, with the entries of the module */
+    static struct { kw_trig_set_t set; uint8_t rest[64]; } old __attribute__((aligned(64)));
     kw_trig_job_t j;
     uint32_t round, before;
     int now;
@@ -326,7 +329,77 @@ static void test_lists(void)
     CHECK(kw_trig_set_swap(&trig, &fw_set, NULL) == 0);
     load_mod(setup_list);
     CHECK(unload_mod() == KW_OK && trig.set == &fw_set);
+    /* A list that was replaced inside a frame is free after that frame: the unload does not look into it. */
+    old.set = fw_set;
+    CHECK(kw_trig_set_swap(&trig, &old.set, NULL) == 0);
+    job(&j, KW_TRIG_ISR, swap_fn, (void *)(uintptr_t)&fw_set, 0, 0);
+    CHECK(kw_trig_attach(&trig, &j, NULL) == KW_OK);
+    frame();
+    load_mod(setup_list);
+    old.set.ent = mem->ent;                             /* somebody else's data, which looks like a list of the module */
+    __asan_poison_memory_region(&old, sizeof(old));
+    CHECK(unload_mod() == KW_OK);
+    __asan_unpoison_memory_region(&old, sizeof(old));
+    CHECK(trig.set == &old.set && trig.has_next == 1u && trig.next_set == &fw_set);
     CHECK(kw_trig_set_swap(&trig, NULL, NULL) == 0);
+    finish();
+}
+
+/* ---- soft work that has not begun ----------------------------------------- */
+static void setup_soft_job(void)
+{
+    job(&mem->j[0], KW_TRIG_SOFT, mod_fn, NULL, 1, 0);
+    CHECK(kw_trig_attach(&trig, &mem->j[0], NULL) == KW_OK);
+}
+static void setup_soft_list(void)
+{
+    mem->ent[0] = (kw_trig_ent_t){ .fn = mod_fn, .mode = KW_TRIG_SOFT };
+    mem->set = (kw_trig_set_t){ mem->ent, 0, 1, 0 };
+    CHECK(kw_trig_set_swap(&trig, &mem->set, NULL) == 0);
+}
+static void setup_trigger(void);
+
+static void test_waiting(void)
+{
+    static void (*const what[])(void) = { setup_soft_job, setup_soft_list };
+    static kw_trig_job_t a;
+    uint32_t i, n, key;
+
+    begin();
+    for (i = 0; i < 2u; i++) {
+        load_mod(what[i]);
+        n = kw_trig_frame(&trig) + 1u;
+        kw_arch_irq_disable(KW_DT_TRIG_SOFT_IRQ);       /* holds the stage back */
+        kw_arch_irq_pend(KW_DT_SOURCE_IRQ);
+        AWAIT(kw_trig_frame(&trig) == n && GET(fw_runs) == n);
+        CHECK(kw_trig_done(&trig) == n - 1u);
+        CHECK(unload_mod() == KW_OK);
+        CHECK(trig.soft[0] == NULL && trig.soft_set[1].set == NULL && trig.set == NULL && trig.n_jobs == 1u);
+        CHECK(load("fill", 2, 3) == KW_OK);
+        __asan_poison_memory_region(mem, sizeof(*mem));
+        CHECK(kw_arch_irq_enable(KW_DT_TRIG_SOFT_IRQ, KW_DT_TRIG_SOFT_IRQ_PRIO) == KW_OK);
+        CHECK(kw_trig_wait(&trig, n, AWAIT_TICKS) == KW_OK);
+        __asan_unpoison_memory_region(mem, sizeof(*mem));
+        CHECK(GET(runs) == 0u && kw_mod_unload("fill") == KW_OK);
+        gone();
+    }
+    /* A trigger of the module stands in the queue of the stage: it cannot go. */
+    CHECK(kw_thread_set_affinity(NULL, 1u << KW_CFG_IRQ_CORE) == KW_OK);
+    load_mod(setup_trigger);
+    job(&a, KW_TRIG_SOFT, fw_fn, NULL, 0, 0);
+    CHECK(kw_trig_attach(&mem->trig, &a, NULL) == KW_OK);
+    kw_arch_irq_disable(KW_DT_TRIG_SOFT_IRQ);
+    key = kw_irq_lock();
+    kw_trig_fire(&mem->trig);
+    kw_irq_unlock(key);
+    n = GET(fw_runs);
+    CHECK(kw_trig_purge_range((uintptr_t)mem, (uintptr_t)mem + sizeof(*mem)) == -1);
+    CHECK(kw_trig_find("mod") == &mem->trig && mem->trig.n_jobs == 1u);
+    CHECK(kw_arch_irq_enable(KW_DT_TRIG_SOFT_IRQ, KW_DT_TRIG_SOFT_IRQ_PRIO) == KW_OK);
+    CHECK(kw_trig_wait(&mem->trig, 1, AWAIT_TICKS) == KW_OK && GET(fw_runs) == n + 1u);
+    CHECK(unload_mod() == KW_OK && kw_trig_find("mod") == NULL);
+    gone();
+    CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
     finish();
 }
 
@@ -498,6 +571,53 @@ static void test_own_trigger(void)
     finish();
 }
 
+/* The kernel calls this in kw_trig_cancel() and kw_trig_job_wait() when it has seen that the job is posted, and holds no lock. */
+void kw_trig_seam_owner(void);
+static uint32_t held, in_seam;
+void kw_trig_seam_owner(void)
+{
+    if (GET(held) == 0u)
+        return;
+    PUT(in_seam, 1u);
+    while (GET(held) != 0u)
+        (void)kw_thread_sleep(1);
+}
+
+static kw_trig_job_t j_taken;
+static int taken;
+static void take_back(void *arg) { taken = arg != NULL ? kw_trig_job_wait(&j_taken, 100) : kw_trig_cancel(&j_taken, NULL); }
+
+static void test_owner_goes(void)
+{
+    static kw_thread_t th;
+    static uint32_t stack[1024];
+    const uint8_t *p;
+    uint32_t round, i, wrong;
+
+    begin();
+    for (round = 0; round < 2u; round++) {
+        load_mod(setup_trigger);
+        job(&j_taken, KW_TRIG_ISR, fw_fn, NULL, 1, 0);
+        CHECK(kw_trig_attach(&mem->trig, &j_taken, NULL) == KW_OK);
+        PUT(in_seam, 0u);
+        PUT(held, 1u);
+        CHECK(kw_thread_create(&th, "take", take_back, round != 0u ? &j_taken : NULL, stack, sizeof(stack), 12, KW_AFFINITY_ANY) == KW_OK);
+        AWAIT(GET(in_seam) == 1u);
+        CHECK(unload_mod() == KW_OK && load("fill", 2, 3) == KW_OK);
+        __asan_poison_memory_region(mem, sizeof(*mem));
+        PUT(held, 0u);
+        CHECK(kw_thread_join(&th, AWAIT_TICKS) == KW_OK);
+        __asan_unpoison_memory_region(mem, sizeof(*mem));
+        CHECK(taken == (round != 0u ? KW_OK : KW_TRIG_IDLE) && j_taken.trig == NULL);
+        p = (const uint8_t *)mem;
+        for (i = 0, wrong = 0; i < sizeof(*mem); i++)
+            wrong += p[i] != 0x5Au;
+        CHECK(wrong == 0u && kw_mod_unload("fill") == KW_OK);
+        gone();
+    }
+    finish();
+}
+
 #if NCORES > 1
 static void test_own_trigger_runs(void)
 {
@@ -609,7 +729,7 @@ static void test_exit(void)
 }
 
 /* ---- at any moment ------------------------------------------------------------ */
-static uint32_t unloaded, late_runs, any_runs;
+static uint32_t unloaded, late_runs, any_runs, any_seed, any_used[6];
 
 static void any_fn(const kw_trig_ctx_t *c, void *arg)
 {
@@ -625,12 +745,15 @@ static void any_fn(const kw_trig_ctx_t *c, void *arg)
 static void any_main(void *arg)
 {
     struct module_mem *m = (struct module_mem *)arg;
-    uint32_t n = 0;
+    uint32_t state = GET(any_seed), n = 0;
 
     for (;;) {
-        kw_trig_job_t *j = &m->j[n % 6u];
+        kw_trig_job_t *j;
 
-        n = n * 5u + 1u;
+        state = state * 1103515245u + 12345u;           /* a module lives for a few ticks: it starts in another place each time */
+        n = state >> 16;
+        j = &m->j[n / 7u % 6u];
+        any_used[n / 7u % 6u]++;
         if (kw_trig_post_in(&trig, j, 1u + n % 4u, NULL) == KW_EBUSY && n % 3u == 0u)
             (void)kw_trig_cancel(j, NULL);
         if (n % 7u == 0u)
@@ -666,6 +789,7 @@ static void test_any_moment(void)
     for (round = 0; round < 200u; round++) {
         PUT(unloaded, 0u);
         setup = setup_any;
+        PUT(any_seed, round * 2654435761u);
         if (load("mod", 0, 1) != KW_OK) {
             failed++;
             break;
@@ -683,6 +807,8 @@ static void test_any_moment(void)
     }
     CHECK(round == 200u && failed == 0u && n == 0u && GET(any_runs) > 100u);
     CHECK(GET(late_runs) == 0u);
+    for (n = 0; n < 6u; n++)
+        CHECK(any_used[n] > 20u);                       /* the repeated ones as well */
     CHECK(kw_timer_stop(&timer) == KW_OK);
     AWAIT(kw_trig_done(&trig) == kw_trig_frame(&trig));
     (void)kw_thread_sleep(2);
@@ -700,12 +826,14 @@ void kw_test_area_init(void)
 KW_TESTS_BEGIN
     KW_TEST(test_jobs)
     KW_TEST(test_lists)
+    KW_TEST(test_waiting)
 #if NCORES > 1
     KW_TEST(test_running)
     KW_TEST(test_stuck)
     KW_TEST(test_own_trigger_runs)
 #endif
     KW_TEST(test_own_trigger)
+    KW_TEST(test_owner_goes)
     KW_TEST(test_flags)
     KW_TEST(test_exit)
     KW_TEST(test_any_moment)

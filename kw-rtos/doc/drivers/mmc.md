@@ -220,7 +220,7 @@ DW MSHC는 DMA를 쓸 때 요청 하나가 64블록까지이고 다른 경우는
 
 | 옵션 | Cortex-M0 | Cortex-M3 |
 |---|---:|---:|
-| `KW_CFG_MMC_DMA`: DW MSHC / DWC_mshc | 698 / 554 | 668 / 520 |
+| `KW_CFG_MMC_DMA`: DW MSHC / DWC_mshc | 724 / 582 | 696 / 562 |
 | `KW_CFG_EMMC_CACHE` | 414 | 388 |
 | `KW_CFG_EMMC_ERASE` | 402 | 374 |
 | `KW_CFG_EMMC_RELIABLE`, `kw_emmc_write_reliable()`까지 | 132 | 100 |
@@ -235,8 +235,8 @@ DW MSHC는 DMA를 쓸 때 요청 하나가 64블록까지이고 다른 경우는
 | 부르는 것 | 바이트 |
 |---|---:|
 | `kw_dev_init(1)`, `kw_pm_resume()`에서 장치를 시작시킬 때 | 892 (900) |
-| `kw_emmc_read()`, `kw_emmc_write()` | 444 (450) |
-| 같은 호출이 장치를 다시 시작시킬 때 | 532 (640) |
+| `kw_emmc_read()`, `kw_emmc_write()` | 436 (450) |
+| 같은 호출이 장치를 다시 시작시킬 때 | 548 (640) |
 | 인터럽트 처리기 (처리기 스택) | 168 (176) |
 
 시간 한도: 카드가 바쁜 상태를 기다리는 시간은 최대 60초(지우기는 장치가 말한 만큼)이고, 그 뒤에는 `KW_ETIMEOUT`으로 끝난다. 장치가 달려 있지 않은 것은 약 50 ms 만에 안다.

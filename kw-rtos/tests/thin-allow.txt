@@ -83,3 +83,4 @@ kw_flash_read           # real copy for modules, as kw_block_read; the next two 
 kw_flash_geometry
 kw_flash_info
 spi_nor_remove          # as in class i2c
+nor_cmd                 # a command without data, sent from eight places: two arguments less at each

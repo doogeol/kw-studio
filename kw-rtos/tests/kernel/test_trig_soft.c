@@ -5,6 +5,7 @@
  *   test_order            the order of a whole frame, and that a woken thread runs behind the soft stage
  *   test_drop             the soft stage takes one frame too long, then two: who is dropped, who runs late, who is told
  *   test_drop_list        the same for the entries of the standing list
+ *   test_not_begun        a frame starts before the soft stage of the one before has begun at all
  *   test_repeat_late      a repeated job does not lag behind its period, and what it loses counts as runs
  *   test_post_now         an ISR function posts SOFT work for its own frame; the limits of it
  *   test_post_refused     a repeated job that is refused another frame goes on as before
@@ -441,6 +442,32 @@ static void test_drop_list(void)
     CHECK(said('f', 10, n, 0, NULL) && said('f', 1, n, 0, &a) && said('f', 10, n + 1u, 0, NULL));
     CHECK(said('m', KW_TRIG_MISS_OVERRUN, n, 1, NULL));
     CHECK(said('m', KW_TRIG_MISS_SET, n, 1, NULL) && notes[read_at - 1u].ent == NULL && silent());
+    finish();
+}
+
+static void test_not_begun(void)
+{
+    static kw_trig_job_t a, b;
+    uint32_t n;
+
+    begin(&cfg_all);
+    n = kw_trig_frame(&trig) + 1u;
+    job(&a, soft, 1, KW_TRIG_SOFT, 0, 0, 0);
+    job(&b, soft, 2, KW_TRIG_SOFT, KW_TRIG_F_RUN_LATE, 0, 0);
+    CHECK(kw_trig_post(&trig, &a, n, NULL) == KW_OK && kw_trig_post(&trig, &b, n, NULL) == KW_OK);
+    kw_arch_irq_disable(KW_DT_TRIG_SOFT_IRQ);
+    kw_arch_irq_pend(KW_DT_SOURCE_IRQ);
+    AWAIT(kw_trig_frame(&trig) == n);
+    kw_arch_irq_pend(KW_DT_SOURCE_IRQ);
+    AWAIT(kw_trig_frame(&trig) == n + 1u);
+    CHECK(kw_trig_done(&trig) == n - 1u);
+    CHECK(kw_arch_irq_enable(KW_DT_TRIG_SOFT_IRQ, KW_DT_TRIG_SOFT_IRQ_PRIO) == KW_OK);
+    CHECK(kw_trig_wait(&trig, n + 1u, AWAIT_TICKS) == KW_OK);
+    CHECK(said('m', KW_TRIG_MISS_OVERRUN, n, 1, NULL) && said('m', KW_TRIG_MISS_DROP, n, 1, &a));
+    CHECK(said('m', KW_TRIG_MISS_LATE, n, 1, &b) && said('f', 2, n, 1, &b) && silent());
+#if KW_CFG_TRIG_STATS
+    CHECK(trig.stats.overrun == 1u && trig.stats.dropped == 1u);
+#endif
     finish();
 }
 
@@ -951,6 +978,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_order)
     KW_TEST(test_drop)
     KW_TEST(test_drop_list)
+    KW_TEST(test_not_begun)
     KW_TEST(test_repeat_late)
     KW_TEST(test_post_now)
     KW_TEST(test_post_refused)

@@ -62,7 +62,7 @@ static int nor_raw(nor_dev_t dev, uint32_t cmd, uint32_t addr, void *data, uint3
 /* A command without an address. */
 static int nor_io(nor_dev_t dev, uint32_t cmd, void *data, uint32_t len) { return nor_raw(dev, cmd, 0u, data, len); }
 
-static inline __attribute__((always_inline)) int nor_cmd(nor_dev_t dev, uint32_t op) { return nor_io(dev, op, NULL, 0u); }
+static int nor_cmd(nor_dev_t dev, uint32_t op) { return nor_io(dev, op, NULL, 0u); }
 static int nor_get(nor_dev_t dev, uint32_t op, uint8_t *v, uint32_t n) { return nor_io(dev, op, v, n); }
 
 static uint32_t nor_pause(nor_dev_t dev, uint32_t us)

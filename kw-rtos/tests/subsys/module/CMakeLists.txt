@@ -12,7 +12,7 @@ endforeach()
 # Modules and triggers, with the soft stage. The lines are those of the tests of the triggers.
 set(kw_trig COMPONENTS kernel work trig module crc arch arch_kernel arch_common soc WITHOUT KW_CFG_FS KW_CFG_SHELL DTS full
   DT_OVERLAYS ${KW_ROOT}/tests/kernel/trig_soft.overlay.dts ${KW_ROOT}/tests/kernel/trig_source.overlay.dts
-  CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1)
+  DEFINES KW_TRIG_SEAM_OWNER CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1)
 kw_add_host_test(module_trig SOURCES test_module_trig.c VARIANTS c01 c02 c04 c01-up c04-swlock ${kw_trig})
 
 # The loader alone, with every option, and stand-ins for all that it calls: the file of the commands for files and shell and

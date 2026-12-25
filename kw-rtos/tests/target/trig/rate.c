@@ -108,13 +108,15 @@ static const kw_trig_ent_t ent[] = {
 };
 static const kw_trig_set_t set = { ent, 5, 5, 0 };
 
+static volatile uint32_t enough;
+
 /* Posts single jobs for frames anywhere in the next ten seconds, most of them near, and takes some back. */
 static void back_main(void *arg)
 {
     uint32_t x = 1, i, n, from;
 
     (void)arg;
-    for (;;) {
+    while (enough == 0u) {
         for (i = 0; i < 3u; i++) {
             kw_trig_ent_t e = { fn_once, NULL, 0, KW_TRIG_ISR, 0, 0 };
 
@@ -156,6 +158,8 @@ static void run(void *arg)
     kw_arch_irq_disable(KW_DT_SOURCE_IRQ);
     kw_arch_irq_sync(KW_DT_SOURCE_IRQ);
     (void)kw_thread_sleep(3);                   /* the work item and the thread of the last frame */
+    enough = 1;                                 /* else the count below could fall between a call of that thread and its count */
+    MUST(kw_thread_join(&t_back, KW_CFG_TICK_HZ) == KW_OK);
     frames = kw_trig_frame(&trig);
     isr_max = trig.stats.isr_max;
     soft_end_max = trig.stats.soft_end_max;

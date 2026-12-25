@@ -10,6 +10,7 @@
  *   test_list_far      a list for the last frame of the horizon, and across the end of the frame numbers
  *   test_list_replaced only the last of several replacements takes place
  *   test_list_release  the memory of a list is written over as soon as it is said to be free
+ *   test_list_promised the list of the running frame ends with it once a caller has been told so
  *   test_soft          bundles of the soft stage, also for the frame whose ISR stage runs
  *   test_walk          how many jobs are visited with the lock held
  *   test_race          bundles on some cores, frames on another: all of a bundle runs in its frame, or nothing does */
@@ -650,6 +651,56 @@ static void test_list_release(void)
     finish();
 }
 
+/* Replaces the list for the next frame, and then tries to keep the old one until a later frame. */
+static kw_trig_txn_t *far_txn;
+static uint32_t swap_from;
+static int far_result, near_result;
+static void promiser(const kw_trig_ctx_t *c, void *arg)
+{
+    kw_trig_txn_t near;
+
+    (void)arg;
+    if (at == 0u)
+        swap_result = kw_trig_set_swap(c->trig, &lists[1].set, &swap_from);
+    else
+        commit_list(&lists[1].set, c->frame + 1u);
+    far_result = kw_trig_txn_commit(far_txn, c->frame + 5u, NULL);
+    kw_trig_txn_begin(&near, c->trig);                                  /* for the same frame it is the last one that counts */
+    kw_trig_txn_set(&near, &lists[2].set);
+    near_result = kw_trig_txn_commit(&near, c->frame + 1u, NULL);
+}
+
+static void test_list_promised(void)
+{
+    kw_trig_ent_t e = { .fn = promiser, .mode = KW_TRIG_ISR };
+    kw_trig_txn_t x;
+    uint32_t n;
+
+    begin(&cfg);
+    for (at = 0; at < 2u; at++) {                                       /* 0: kw_trig_set_swap(), 1: a bundle */
+        n = kw_trig_frame(&trig) + 1u;
+        commit_list(live(0, 'a'), n);
+        (void)live(1, 'b');
+        (void)live(2, 'c');
+        kw_trig_txn_begin(&x, &trig);
+        CHECK(kw_trig_txn_add(&x, make(1, 'x', 0, 0, 0)) == KW_OK);
+        kw_trig_txn_set(&x, live(3, 'd'));
+        far_txn = &x;
+        kw_trig_job_init(&job[0], &e, 0, 0);
+        CHECK(kw_trig_attach(&trig, &job[0], NULL) == KW_OK && frame_is("a"));
+        CHECK(far_result == KW_EBUSY && near_result == KW_OK && trig.n_jobs == 0u);
+        if (at == 0u)
+            CHECK(swap_result == 1 && swap_from == n + 1u);
+        CHECK(kw_trig_wait(&trig, n, KW_NO_WAIT) == KW_OK);
+        release(0);
+        release(1);
+        CHECK(kw_trig_txn_commit(&x, n + 3u, NULL) == KW_OK);           /* no frame runs: the same bundle is taken now */
+        CHECK(frame_is("c") && frame_is("c") && frame_is("dx"));
+        CHECK(kw_trig_set_swap(&trig, NULL, NULL) == 0);
+    }
+    finish();
+}
+
 /* ---- the soft stage ---------------------------------------------------- */
 #if KW_CFG_TRIG_SOFT
 static kw_trig_txn_t *now_txn;
@@ -873,6 +924,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_list_far)
     KW_TEST(test_list_replaced)
     KW_TEST(test_list_release)
+    KW_TEST(test_list_promised)
 #if KW_CFG_TRIG_SOFT
     KW_TEST(test_soft)
 #endif

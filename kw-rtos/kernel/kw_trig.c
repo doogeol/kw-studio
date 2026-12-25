@@ -62,6 +62,13 @@ extern uint32_t kw_trig_walked;
 #define WALK() ((void)0)
 #endif
 
+/* A test holds a thread between its first look at a job and the lock. */
+#ifdef KW_TRIG_SEAM_OWNER
+extern void kw_trig_seam_owner(void);
+#else
+#define kw_trig_seam_owner() ((void)0)
+#endif
+
 #if KW_CFG_TRIG_SOFT
 #define IS_SOFT(j) ((j)->e.mode == KW_TRIG_SOFT)
 #else
@@ -626,25 +633,43 @@ static int withdraw(kw_trig_t *t, kw_trig_job_t *j, uint32_t *from)
     return KW_TRIG_REMOVED;
 }
 
+/* The trigger of a job may lie in a module that is being unloaded. kw_trig_purge_range() makes the job idle inside the kernel
+ * lock before that memory goes: between reading the owner and the last access to it, its lock included, a call holds the kernel
+ * lock. On one core masked interrupts do the same. */
+#if KW_CFG_MODULES && KW_CFG_NUM_CORES > 1
+#define OWNER_HOLD()    kw_lock()
+#define OWNER_LET(key)  kw_unlock(key)
+#else
+#define OWNER_HOLD()    kw_irq_lock()
+#define OWNER_LET(key)  kw_irq_unlock(key)
+#endif
+
 int kw_trig_cancel(kw_trig_job_t *j, uint32_t *from)
 {
     kw_trig_t *t;
-    uint32_t key, frame;
+    kw_key_t key;
+    uint32_t frame;
     int r;
 
     for (;;) {
-        t = owner(j);
-        if (t == NULL) {
+        if (owner(j) == NULL) {
             kw_smp_mb();                    /* the caller may now reuse the job */
             return KW_TRIG_IDLE;
         }
-        key = kw_spin_lock(&t->lock);
-        if (owner(j) == t)
-            break;
-        kw_spin_unlock(&t->lock, key);      /* it has run and may be with another trigger by now */
+        kw_trig_seam_owner();
+        key = OWNER_HOLD();
+        t = owner(j);
+        if (t != NULL) {
+            kw_raw_lock(&t->lock);
+            if (owner(j) == t)
+                break;
+            kw_raw_unlock(&t->lock);        /* it has run and may be with another trigger by now */
+        }
+        OWNER_LET(key);
     }
     r = withdraw(t, j, &frame);
-    kw_spin_unlock(&t->lock, key);
+    kw_raw_unlock(&t->lock);
+    OWNER_LET(key);
     if (from != NULL)
         *from = frame;
     return r;
@@ -657,16 +682,19 @@ int kw_trig_job_wait(kw_trig_job_t *j, uint32_t timeout)
     int busy;
 
     for (;;) {
-        t = owner(j);
-        if (t == NULL) {
+        if (owner(j) == NULL) {
             kw_smp_mb();                    /* the caller may now reuse the job */
             return KW_OK;
         }
-        key = kw_lock();
-        kw_slow_enter(&t->lock, &t->evt.nwait);
-        if (owner(j) == t)
-            break;
-        kw_slow_leave(&t->lock, &t->evt.nwait);
+        kw_trig_seam_owner();
+        key = kw_lock();                    /* before the owner is read, as in kw_trig_cancel() */
+        t = owner(j);
+        if (t != NULL) {
+            kw_slow_enter(&t->lock, &t->evt.nwait);
+            if (owner(j) == t)
+                break;
+            kw_slow_leave(&t->lock, &t->evt.nwait);
+        }
         kw_unlock(key);
     }
     busy = (j->state & JOB_BUSY) != 0u;
@@ -931,6 +959,23 @@ void kw_trig_soft_run(void)
 }
 #endif /* KW_CFG_TRIG_SOFT */
 
+/* A replacement for the next frame counts at once if no frame runs: the old list is free, and nobody looks at what t->set
+ * points to. Lock held. */
+static int replaced(const kw_trig_t *t)
+{
+    return t->has_next != 0u && t->done == t->seq && t->next_from == t->seq + 1u;
+}
+
+/* Whatever comes later must not bring the old list back. Lock held. */
+static void settle(kw_trig_t *t)
+{
+    if (replaced(t)) {
+        t->set = t->next_set;
+        t->next_set = NULL;
+        t->has_next = 0;
+    }
+}
+
 #if KW_CFG_MODULES
 /* ---- unload of a module ------------------------------------------------- */
 static int set_in(const kw_trig_set_t *set, uintptr_t lo, uintptr_t hi)
@@ -971,7 +1016,7 @@ static int purge(kw_trig_t *t, uintptr_t lo, uintptr_t hi, int *gone)
         t->soft_set[1].set = NULL;          /* it has not begun */
     if (set_in(t->soft_set[0].set, lo, hi))
         at_work = 1;
-    if (set_in(t->set, lo, hi)) {
+    if (!replaced(t) && set_in(t->set, lo, hi)) {
         if ((t->stage & STAGE_ISR) != 0u)
             at_work = 1;                    /* it stays, else the next call could not see that it is in use */
         else
@@ -1096,15 +1141,11 @@ void kw_trig_fire(kw_trig_t *t)
     stage_end(t, STAGE_ISR, 0);
 }
 
-/* A replacement for the next frame takes place at once if no frame runs: the old list is free then, and whatever comes later
- * must not bring it back. Lock held. */
-static void settle(kw_trig_t *t)
+/* Whether the list of the frame that runs ends with this frame. Then a caller has been told that its memory is free after it, so
+ * a replacement for a later frame, which would keep it in use, is refused. Lock held. */
+static int ends_now(const kw_trig_t *t)
 {
-    if (t->has_next != 0u && t->done == t->seq && t->next_from == t->seq + 1u) {
-        t->set = t->next_set;
-        t->next_set = NULL;
-        t->has_next = 0;
-    }
+    return t->has_next != 0u && t->done != t->seq && t->next_from == t->seq + 1u;
 }
 
 /* Replace the standing list in `frame`, which has not started. Lock held. */
@@ -1292,6 +1333,8 @@ int kw_trig_txn_commit(kw_trig_txn_t *x, uint32_t frame, uint32_t *got)
         r = KW_ELATE;
     } else if (ahead > KW_CFG_TRIG_HORIZON) {
         r = KW_EINVAL;
+    } else if (x->has_set != 0u && ahead != 1u && ends_now(t)) {
+        r = KW_EBUSY;
     } else {
         r = admit_all(t, x, frame, now);
         if (r == KW_OK && x->has_set != 0u)

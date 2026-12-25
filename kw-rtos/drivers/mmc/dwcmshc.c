@@ -227,6 +227,7 @@ static enum kw_dma_dir sdh_dma_dir(const struct kw_mmc_req *req)
 
 /* 1: the table describes the buffer of the request: from here to a reset that the controller confirms the buffer is the
  * controller's. 0: this buffer goes by PIO. KW_EGUARD: the table would not be that of the buffer; the controller does not get it. */
+__attribute__((noinline))       /* its variables are off the stack before the request waits, which is the deepest point */
 static int sdh_dma_start(const struct kw_device *dev, const struct kw_mmc_req *req)
 {
     struct dwcmshc_data *d = dev->data;

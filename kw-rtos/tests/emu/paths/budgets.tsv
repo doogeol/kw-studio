@@ -71,7 +71,7 @@ emu_m3	kw_dma_start 64 B	1108	397	1497	3	2	1	the memory of both sides is looked 
 emu_m3	kw_trig_post, last	451	324	1005	0	1	0	first measurement
 emu_m3	kw_trig_post, last but one of 64	1984	1857	1005	0	1	0	first measurement
 emu_m3	kw_trig_post, last but one of 255	6660	6533	1005	0	1	0	first measurement
-emu_m3	kw_trig_cancel	307	246	595	0	1	0	first measurement
+emu_m3	kw_trig_cancel	460	398	744	0	1	0	the kernel lock as well: a module with the trigger may be unloaded on another core
 emu_m3	frame, nothing due	617	182	973	2	2	0	first measurement
 emu_m3	frame, 3 ISR and 10 jobs	5629	753	1699	15	14	0	first measurement
 emu_m3	kw_spin_lock+unlock, module	156	135	295	2	1	0	first measurement
@@ -151,7 +151,7 @@ emu_m0	kw_dma_start 64 B	1414	524	1505	4	2	1	the memory of both sides is looked 
 emu_m0	kw_trig_post, last	580	446	1060	0	1	0	first measurement
 emu_m0	kw_trig_post, last but one of 64	2554	2420	1060	0	1	0	first measurement
 emu_m0	kw_trig_post, last but one of 255	8593	8459	1060	0	1	0	first measurement
-emu_m0	kw_trig_cancel	402	334	616	0	1	0	first measurement
+emu_m0	kw_trig_cancel	609	542	754	0	1	0	the kernel lock as well: a module with the trigger may be unloaded on another core
 emu_m0	frame, nothing due	765	243	975	3	2	0	first measurement
 emu_m0	frame, 3 ISR and 10 jobs	7224	985	1740	16	14	0	first measurement
 emu_m0	kw_spin_lock+unlock, module	207	184	295	2	1	0	first measurement

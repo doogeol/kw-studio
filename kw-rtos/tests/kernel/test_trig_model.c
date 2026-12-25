@@ -45,6 +45,7 @@ static struct soft_list {
 static uint32_t now, came, sems, groups, next_groups, listed, next_listed, list_runs, frame_open;
 static uint32_t max_hard, max_soft, max_jobs, late_posts, ops, runs, answers[13];
 static uint32_t next_from;              /* the frame of the last replacement of the list */
+static uint32_t promised;               /* lists that were refused because of one for the next frame */
 static uint32_t isr_open, n_soft_on, next_n_soft, last_done, dropped, overruns, want_overrun, lost_frame, want_lost, reports[4];
 static uint32_t will_run;               /* job of which a report has said that it runs late, or JOBS */
 
@@ -145,6 +146,10 @@ static int model_commit(const uint32_t *id, uint32_t n, int list, uint32_t frame
     }
     if (d > KW_CFG_TRIG_HORIZON)
         return KW_EINVAL;
+    if (list >= 0 && d != 1u && frame_open && next_from == now + 1u) {      /* the list in use has been promised to end now */
+        promised++;
+        return KW_EBUSY;
+    }
     memcpy(was, m, sizeof(m));
     for (i = 0; i < n && r == KW_OK; i++)
         r = model_post(id[i], frame);
@@ -713,6 +718,8 @@ static void seen(uint32_t calls)
         CHECK(answers[i] > 50u);
     for (i = 0; i < 4u && KW_CFG_TRIG_SOFT; i++)
         CHECK(reports[i] > 50u);
+    CHECK(promised > 50u);
+    promised = 0;
     memset(answers, 0, sizeof(answers));
     memset(reports, 0, sizeof(reports));
     ops = runs = 0;
