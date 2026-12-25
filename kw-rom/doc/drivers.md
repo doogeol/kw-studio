@@ -54,6 +54,7 @@ listed in `include/kw/rom.h`. The hosts call two of them, `soc_emmc_clock_on()` 
 | Every wait has a bound, `TMO(ms)`; a loop that can last longer than 1 ms calls `kw_wdt_feed()` | tests S9, S10, `host` |
 | State is in static variables of the file: there is one device per driver | error E11 of the generator |
 | A command to a medium is one of contract 3.1 and 3.2, none of which writes | `scripts/check_insn.py` |
+| A driver that puts an address on the wires refuses one behind the last slot before its first access: `KW_ROM_NOR_CEIL`, `KW_ROM_LBA_CEIL` | tests T12, T13 |
 | Another device is used through its class, `kw_spi_xfer(c->bus, ...)`, never through its table; the functions behind `cmd` and `xfer`, which take any command, are not called inside their driver either | `scripts/check_insn.py` |
 | An erratum is a property under `defines` of the binding, tested with a plain `if (KW_DT_<DRIVER>_ERRATUM_...)`: 0 bytes where it is absent | - |
 | Every source has a binding or a class, and the reverse | `scripts/check_tree.py` |

@@ -10,7 +10,7 @@
 512   main             subsys/boot/rom_main.c
 1024  image            subsys/boot/rom_image.c
 256   library          lib/utils/kw_crc.c lib/utils/kw_delay.c lib/libc/string.c
-320   medium-layer     subsys/boot/rom_medium.c
+352   medium-layer     subsys/boot/rom_medium.c
 640   emmc-device      drivers/mmc/mmc_core.c
 896   emmc-host        drivers/mmc/dw_mshc.c drivers/mmc/dwcmshc.c
 320   spi-nor          drivers/flash/spi_nor.c

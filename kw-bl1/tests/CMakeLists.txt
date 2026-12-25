@@ -5,7 +5,7 @@
 #   host_dw, host_sdhci            the options of BL1 and the media of the board are variables (harness/env/), so one program
 #                                  sweeps them; one per eMMC host
 #   host_ref_m0, host_ref_m0_s_n   the configurations as they are shipped, constants and all
-# Each takes the names of tests (T1 .. T14) as arguments; without one it runs all it has.
+# Each takes the names of tests (T1 .. T16) as arguments; without one it runs all it has.
 option(KW_SANITIZE "host tests with address and undefined-behaviour sanitizer" ON)
 
 set(harness harness/main.c harness/bus.c harness/mkimg.c models/model_emmc.c models/model_dw.c models/model_sdhci.c
@@ -39,7 +39,7 @@ set(dts ${CMAKE_CURRENT_SOURCE_DIR}/harness/dts)
 kw_host_test(host_dw ref_m0 ${dts}/all.overlay ${dts}/emmc_dw.overlay)
 kw_host_test(host_sdhci ref_m0_s ${dts}/all.overlay ${dts}/emmc_sdhci.overlay)
 foreach(t host_dw host_sdhci)
-  target_sources(${t} PRIVATE drivers/test_emmc.c subsys/test_stream.c)
+  target_sources(${t} PRIVATE drivers/test_emmc.c subsys/test_stream.c subsys/test_guard.c)
 endforeach()
 kw_host_test(host_ref_m0 ref_m0)
 kw_host_test(host_ref_m0_s_n ref_m0_s_n)
@@ -51,3 +51,24 @@ endforeach()
 add_test(NAME tools.inventory COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_inventory.py ${CMAKE_CTEST_COMMAND}
   ${CMAKE_BINARY_DIR} host ${cases}/host_dw.tsv ${cases}/host_sdhci.tsv ${cases}/host_ref_m0.tsv ${cases}/host_ref_m0_s_n.tsv)
 set_tests_properties(tools.inventory PROPERTIES TIMEOUT 900 FIXTURES_REQUIRED host_cases)
+
+# The guards of the storage code, each one taken out in turn: tools/test_guard_mutants.py. The file tells it how host_dw is built.
+set(sysroot "")
+if(CMAKE_OSX_SYSROOT)
+  set(sysroot "compile=-isysroot\ncompile=${CMAKE_OSX_SYSROOT}\nlink=-isysroot\nlink=${CMAKE_OSX_SYSROOT}\n")
+endif()
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/guard_mutants.txt CONTENT "cc=${CMAKE_C_COMPILER}
+${sysroot}compile=$<JOIN:$<TARGET_PROPERTY:host_dw,COMPILE_OPTIONS>,
+compile=>
+compile=-D$<JOIN:$<TARGET_PROPERTY:host_dw,COMPILE_DEFINITIONS>,
+compile=-D>
+compile=-I$<JOIN:$<TARGET_PROPERTY:host_dw,INCLUDE_DIRECTORIES>,
+compile=-I>
+link=$<JOIN:$<TARGET_PROPERTY:host_dw,LINK_OPTIONS>,
+link=>
+object=$<JOIN:$<TARGET_OBJECTS:host_dw>,
+object=>
+")
+add_test(NAME tools.guard_mutants COMMAND ${KW_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_guard_mutants.py
+  ${CMAKE_CURRENT_BINARY_DIR}/guard_mutants.txt)
+set_tests_properties(tools.guard_mutants PROPERTIES TIMEOUT 3000)

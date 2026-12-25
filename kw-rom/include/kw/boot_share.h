@@ -15,6 +15,10 @@
 #define KW_IMG_TYPE_FW   2u
 #define KW_SLOT_BL1      0x10000u
 #define KW_SLOT_FW       0x70000u
+/* Where the slots end (contract 3): the first byte behind them on a SPI NOR, the first block behind them in the user area or in
+ * a boot area. The drivers send no address from there on, whatever the layers above them ask for. */
+#define KW_ROM_NOR_CEIL  0x100000u
+#define KW_ROM_LBA_CEIL  (KW_DT_BOOT_EMMC == 2 ? 4096u : 1024u)
 #define KW_K_CONFIRM     0x4B4F4B4Fu
 #define KW_REQ_MAGIC     0x3151524Bu
 #define KW_REQ_RECOVERY  0x10u

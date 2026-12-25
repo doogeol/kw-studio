@@ -16,6 +16,8 @@ alone. After a tape-out neither the clause nor the code can change for the chips
 | 2.3 codes 0x00, 0x01, 0x02 | not examined, started, passed but not loaded | `rom_boot_pair()`, `start()` |
 | 2.4 signature block | the call of a hook, if the chip names `rom_sig_check`; without one the block is loaded and ignored | `load()`, `start()` |
 | 2.5 state record | reads word 0 (confirm) only | `examine()` |
+| 2.3 check 0x18 | twice: in `hdr_check()`, and by itself in `load()` just before RAM is written | `subsys/boot/rom_image.c` |
+| 3 slot sizes | no read leaves its slot, and no address behind the last slot is sent: guards R2 and R3 of `README.md` | `medium_read()`; `kw_mmc_read()`, `kw_flash_read()` |
 | 3 places | `slot_blk[]`; boot areas: slots 1 and 3 in area 1, 2 and 4 in area 2 | `medium_read()` in `subsys/boot/rom_medium.c` |
 | 3.1 eMMC | identification (twice for a byte-addressed device, see below), area switch, single block read, one recovery for every error, CMD0 at the end, also of an identification that gave up | `drivers/mmc/mmc_core.c`; hosts `drivers/mmc/dw_mshc.c`, `drivers/mmc/dwcmshc.c` |
 | 3.2 SPI NOR | wake, reset, status, read | `drivers/flash/spi_nor.c` |

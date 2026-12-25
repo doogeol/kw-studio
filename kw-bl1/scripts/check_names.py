@@ -23,6 +23,9 @@ storage    the commands that write (CMD23, 24, 25; NOR 0x06, 0x02) are used in d
            drivers/flash/spi_nor.c only; no other eMMC command is defined than those BL1 needs, and no NOR opcode is sent that
            it does not need, so nothing can erase. So that this can be read from the text, every command is named where it is
            sent (KW_MMC_CMDn, or a number as the opcode), and the table of a host gives each name the word of the same command.
+writers    the way to a write is one line of calls: mark() in subsys/boot/bl1_image.c, medium_mark() in bl1_medium.c, then
+           kw_mmc_write() or kw_flash_program(). Nobody else names one of these functions, and the opcodes 0x06 and 0x02 are in
+           spi_nor_program() only, behind the list of places that it accepts.
 """
 import argparse
 import json
@@ -40,6 +43,9 @@ LEVEL_FILES = {'soc': ('soc.cmake', 'KW_SOC_BASE', ('soc.dtsi', 'kw_soc.h')),
                'boards': ('board.cmake', 'KW_BOARD_BASE', ('board.dts', 'kw_board.h'))}
 COMMON = ('arch', 'drivers', 'include', 'lib', 'subsys')
 MMC_CORE, MMC_HEADER, SPI_NOR = 'drivers/mmc/mmc_core.c', 'include/kw/drivers/mmc.h', 'drivers/flash/spi_nor.c'
+WRITERS = {'medium_mark': ('subsys/boot/bl1_image.c', 'mark'),                    # function -> the only one that calls it
+           'kw_mmc_write': ('subsys/boot/bl1_medium.c', 'medium_mark'),
+           'kw_flash_program': ('subsys/boot/bl1_medium.c', 'medium_mark')}
 MMC_INDICES = ['CMD0_INIT'] + ['CMD%d' % n for n in sorted(EMMC_COMMANDS)]         # KW_MMC_*, one command word each in a host
 NUMBER = r'(0[xX][0-9a-fA-F]+|\d+)[uUlL]*'
 
@@ -257,6 +263,20 @@ def check_nor(path, code, errors):
             errors.append('%s:%d: %s is not the bus of the device' % (path, line_of(code, m.start()), a[0]))
 
 
+def check_writers(path, code, errors):
+    for name, (where, caller) in WRITERS.items():
+        start, end = body_of(code, caller) if path == where else (0, 0)
+        for m in re.finditer(r'\b%s\b' % name, code):
+            if not start <= m.start() < end and not re.search(r'\bint\s+$', code[:m.start()]):     # declaration, definition
+                errors.append('%s:%d: %s() outside of %s() in %s' % (path, line_of(code, m.start()), name, caller, where))
+    if path == SPI_NOR:
+        start, end = body_of(code, 'spi_nor_program')
+        for m, a in calls(code, 'op|kw_spi_xfer'):
+            n = re.fullmatch(NUMBER, a[1]) if len(a) == 2 else None
+            if n and int(n.group(1), 0) in NOR_WRITE and not start <= m.start() < end:
+                errors.append('%s:%d: write opcode outside of spi_nor_program()' % (path, line_of(code, m.start())))
+
+
 def sources(root):
     """(path from the root, whether names are forbidden in it) of every file that is checked."""
     for top in COMMON + tuple(LEVEL_FILES) + ('cmake',):
@@ -296,6 +316,7 @@ def check(root):
             check_tables(path, code, classes, errors)
             check_emmc(path, code, errors)
             check_nor(path, code, errors)
+            check_writers(path, code, errors)
     check_bases(root, errors)
     if not files or not names:
         errors.append('no sources found under %s' % root)

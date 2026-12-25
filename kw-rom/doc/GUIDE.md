@@ -45,6 +45,7 @@ Rules that hold everywhere, and what enforces them:
 | Only the storage commands of contract 3.1 and 3.2, none of which writes | `scripts/check_insn.py`, for every call through a class; every model of the tests, for what reaches the registers |
 | Every wait ends, and serves the watchdog when it can last longer than 1 ms | `TMO()` in `include/kw/reg.h`; tests S9, S10 and `host` |
 | RAM and registers only through `ram_ptr()`, `rd32()`, `wr32()` ... | the host tests do not run otherwise |
+| A storage address or a place in RAM passes the guards R1 to R4 ([README.md](../README.md)) | tests T12, T13; `tools.guard_mutants` |
 | No division, no 64-bit arithmetic, no library | the link has no library, so a helper of the compiler is an error |
 | No initialised data | linker script, `scripts/check_insn.py` |
 | No decision by the name, the id or the version of a chip or board | `scripts/check_names.py` |

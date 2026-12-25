@@ -49,6 +49,7 @@ struct start {                          /* chip, board and what survived the res
     int      strap_rounds;              /* the strap is set in the first n rounds; 0 */
     int      stream_allowed;            /* 1 */
     int      max_rounds;                /* 1: give up when nothing started in the first round */
+    uint32_t only_slot;                 /* reads behind the state block are allowed in this slot only; 0 = in every slot */
 };
 enum { FAULT_GARBLED = 1, FAULT_LOST, FAULT_BIT31, FAULT_BIT30 };    /* answer damaged; no answer; that bit of the answer
                                          * to CMD1 wrong, which no CRC protects */
@@ -115,7 +116,7 @@ extern struct wdt wdt, wdt_default;     /* wdt_default: what world_new() puts in
 void world_new(void);
 
 /* --- Result of the last boot() --- */
-enum outcome { STARTED = 1, GAVE_UP, RESET_ASKED, STOPPED };    /* STOPPED: by the harness, after a failure */
+enum outcome { STARTED = 1, GAVE_UP, RESET_ASKED, STOPPED, RETURNED };      /* STOPPED: by the harness, after a failure */
 struct run {
     enum outcome outcome;
     uint32_t table;                     /* argument of rom_jump() */
@@ -139,6 +140,16 @@ extern uint8_t code_ram[KW_DT_CODE_RAM_SIZE], data_ram[KW_DT_DATA_RAM_SIZE];
 extern uint32_t ram_checked;            /* scenarios whose RAM was compared (T9) */
 enum outcome boot(void);
 enum outcome boot_fault(void);          /* the same with rom_fault(), without the checks of boot() */
+
+enum outcome boot_part(void (*part)(void));     /* the same with a function of the test, which calls functions of the ROM */
+uint32_t device_accesses(void);         /* register accesses since the start: "refused" means that this number stays */
+
+/* The judge of the media. The models ask it at every read of a block with the place that the device was told. A place outside of
+ * the four slots, or outside of start.only_slot, is a forbidden access: a failure that ends the start and is counted by
+ * itself, so that a test of the guards can tell it from a wrong reject code (tests/tools/test_guard_mutants.py). */
+void     judge_read(uint32_t medium, uint32_t area, uint32_t off);
+void     forbidden(const char *what, uint32_t a, uint32_t b) __attribute__((noreturn));
+extern uint32_t forbidden_accesses;
 
 /* --- Shorthands of the tests --- */
 void request(uint32_t cmd);             /* a valid request in RAM */

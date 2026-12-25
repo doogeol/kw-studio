@@ -5,8 +5,10 @@
 
 struct kw_flash_ops {
     int  (*init)(const struct kw_device *dev);                          /* with its bus: wake, reset, up to 500 ms for "not busy" */
+    /* -1 without any access: the range does not end before KW_BL1_NOR_CEIL. */
     int  (*read)(const struct kw_device *dev, uint32_t off, uint8_t *dst, uint32_t len);
-    /* Inside one 256-byte page; bits only clear. Waits up to 20 ms for the end; the caller reads back. */
+    /* A tried word in the state record of slot 3 or 4, else -1 without any access; bits only clear. Waits up to 20 ms for the
+     * end; the caller reads back. */
     int  (*program)(const struct kw_device *dev, uint32_t off, const uint8_t *src, uint32_t len);
 };
 

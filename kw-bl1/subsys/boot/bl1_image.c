@@ -20,7 +20,7 @@ static void set_rej(uint32_t slot, uint32_t code)
 }
 
 /* The checks 0x11..0x1B of contract 2.3 for a firmware image: 0, or the code of the first check that fails. */
-static uint32_t hdr_check(const struct kw_img_hdr *h)
+KW_HOST_STATIC uint32_t hdr_check(const struct kw_img_hdr *h)
 {
     uint32_t i, max = KW_SLOT_FW - 4096u, total;
 
@@ -105,12 +105,18 @@ static int mark(uint32_t slot, const struct cand *c)
 }
 
 /* Payload and signature block to load_addr, then the checks 0x20..0x22. */
-static uint32_t load(uint32_t slot, const struct cand *c)
+KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h)
 {
-    const struct kw_img_hdr *h = &c->h;
-    uint8_t *p = ram_ptr(h->load_addr);
+    uint32_t total = RND(h->payload_size) + RND(h->sig_size), room = KW_BL1_BASE - KW_DT_CODE_RAM_BASE;
+    uint8_t *p;
 
-    if (medium_read(slot, 8, (RND(h->payload_size) + RND(h->sig_size)) >> 9, p))
+    /* Once more, by itself, just before RAM is written: hdr_check() is not trusted here. The first line: the sum did not wrap;
+     * the last: a place below the RAM is a very large difference. */
+    if (total < h->payload_size ||
+        total > room || h->load_addr - KW_DT_CODE_RAM_BASE > room - total)
+        return KW_RJ_RANGE;
+    p = ram_ptr(h->load_addr);
+    if (medium_read(slot, 8, total >> 9, p))
         return KW_RJ_READ_PAYLOAD;
     if (kw_crc32(p, h->payload_size) != h->payload_crc)
         return KW_RJ_PAYLOAD_CRC;
@@ -164,7 +170,7 @@ again:
             c[i].rank = 1;              /* the start cannot be recorded: no trial, the slot counts as unconfirmed */
             goto again;
         }
-        r = load(slot0 + i, &c[i]);
+        r = load(slot0 + i, &c[i].h);
         if (!r)
             start(slot0 + i, &c[i]);
         set_rej(slot0 + i, r);

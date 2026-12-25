@@ -23,7 +23,7 @@ int  use_medium(uint32_t medium);       /* 1 eMMC boot areas, 2 eMMC user area, 
 int  use_trials(uint32_t n);            /* 0 = not in this build */
 
 /* ---- one start of BL1 (bus.c) ---- */
-enum { OUT_JUMP = 1, OUT_RESET, OUT_ROUNDS, OUT_CUT, OUT_HANG };
+enum { OUT_JUMP = 1, OUT_RESET, OUT_ROUNDS, OUT_CUT, OUT_HANG, OUT_BACK };
 struct run {
     int out;                            /* OUT_*: how bl1_main() was left */
     uint32_t entry;                     /* OUT_JUMP: argument of bl1_jump() */
@@ -36,6 +36,13 @@ extern struct run run_;
 extern uint8_t code_ram[], data_ram[];
 struct kw_share *share(void);
 void rom_block(uint32_t medium, uint32_t bl1_slot, uint32_t bl1_how, uint32_t flags);   /* information block of the ROM */
+void run_part(void (*part)(void));      /* like run(), with a function of the test that calls functions of BL1; OUT_BACK */
+uint32_t device_accesses(void);         /* register accesses of this start: "refused" means that this number stays */
+/* The judge: an access that no guard should have let through, to a place of a medium or to RAM. It is a failure, ends the start
+ * and is counted by itself, so that a test can tell it from a wrong reject code (tests/tools/test_guard_mutants.py). */
+void forbidden(const char *what, uint32_t a, uint32_t b, uint32_t c) __attribute__((noreturn));
+extern uint32_t forbidden_accesses;
+extern uint32_t only_slot;              /* payload may be read from this slot only; 0 = from both */
 void seal_block(void);                  /* renews its CRC after a test changed a field */
 void request(uint32_t cmd);             /* a valid request; without a call the words hold garbage */
 void run(void);
@@ -185,5 +192,5 @@ extern uint32_t sig_calls;
 void t1_vectors(void);      void t2_selection(void);    void t3_order(void);    void t4_power_cut(void);
 void t5_mark_fails(void);   void t6_limits(void);       void t7_info(void);     void t8_fixups(void);
 void t9_emmc(void);         void t10_nor(void);         void t11_ram(void);     void t12_stream(void);
-void t13_return(void);      void t14_watchdog(void);
+void t13_return(void);      void t14_watchdog(void);    void t15_guards(void);   void t16_nothing_through(void);
 #endif

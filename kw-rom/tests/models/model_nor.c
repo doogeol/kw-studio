@@ -58,8 +58,11 @@ static uint32_t chip_byte(uint32_t tx)          /* one byte in, one byte out whi
     if (op == 0x03 && !busy_left) {             /* a busy chip does not answer a read */
         if (n && n <= addr_bytes)
             addr = addr << 8 | tx;
-        else if (n)
+        else if (n) {
+            if (n == addr_bytes + 1 || addr % 512 == 0)
+                judge_read(3, 0, addr);
             return nor_mem[addr++ % NOR_SIZE];
+        }
     }
     return 0xFF;
 }

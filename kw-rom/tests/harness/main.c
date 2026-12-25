@@ -27,6 +27,8 @@ static const struct test { const char *name, *title; void (*run)(void); } tests[
     { "T9", "RAM", test_ram },
     { "T10", "watchdog", test_watchdog },
     { "T11", "hooks of the image checks", test_hooks },
+    { "T12", "guards, each one alone", test_guards },
+    { "T13", "guards, nothing gets through", test_nothing_through },
 };
 
 #if defined(__has_feature)
@@ -87,7 +89,7 @@ int main(int argc, char **argv)
             printf("no test \"%s\"\n", argv[a]);
             return 1;
         }
-        cases = failed = lines = ram_checked = 0;
+        cases = failed = lines = ram_checked = forbidden_accesses = 0;
         world_new();
         tests[t].run();
         if (!cases)
@@ -99,6 +101,8 @@ int main(int argc, char **argv)
             bad++;
         printf("%-3s %-28s %5u cases, %u failed; RAM compared after %u starts\n", tests[t].name, tests[t].title, cases,
                failed, ram_checked);
+        if (forbidden_accesses)
+            printf("%-3s %u forbidden accesses\n", tests[t].name, forbidden_accesses);
     }
     if (argc < 2)
         printf("usage: %s T1 [least number of cases] T2 ...\n", argv[0]);

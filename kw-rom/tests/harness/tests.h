@@ -12,5 +12,7 @@ void test_order(void);                  /* T8  test_flow.c */
 void test_ram(void);                    /* T9  test_image.c */
 void test_watchdog(void);               /* T10 test_wdt.c */
 void test_hooks(void);                  /* T11 test_hook.c */
+void test_guards(void);                 /* T12 test_guard.c */
+void test_nothing_through(void);        /* T13 test_guard.c */
 void stream_cases(void);                /* test_stream.c */
 #endif

@@ -72,21 +72,46 @@ emulator is 520 bytes of the 1,024 guaranteed.
 | vector table | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 64 | 64 | 64 |
 | reset, parking, relay, jump | 256 | 164 | 164 | 164 | 92 | 164 | 92 | 164 | 140 | 140 | 140 |
 | main flow, end record | 512 | 372 | 372 | 372 | 372 | 344 | 340 | 388 | 336 | 336 | 336 |
-| images: checks, order, load, start | 1,024 | 736 | 740 | 736 | 736 | 736 | 736 | 740 | 740 | 752 | 752 |
+| images: checks, order, load, start | 1,024 | 752 | 760 | 752 | 752 | 752 | 752 | 760 | 764 | 776 | 772 |
 | CRC-32, delay, memcpy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 174 | 172 | 172 | 172 |
-| medium layer | 320 | 286 | 286 | 286 | 286 | 194 | 194 | 286 | 298 | 298 | 298 |
-| eMMC device | 640 | 484 | 484 | 484 | 484 | 0 | 0 | 484 | 498 | 498 | 498 |
+| medium layer | 352 | 320 | 320 | 320 | 320 | 228 | 228 | 320 | 332 | 332 | 332 |
+| eMMC device | 640 | 520 | 520 | 520 | 520 | 0 | 0 | 520 | 532 | 532 | 532 |
 | eMMC host | 896 | 466 | 498 | 482 | 498 | 0 | 0 | 474 | 444 | 456 | 444 |
-| SPI NOR | 320 | 282 | 282 | 282 | 282 | 282 | 282 | 282 | 296 | 298 | 296 |
+| SPI NOR | 320 | 304 | 304 | 304 | 304 | 304 | 304 | 304 | 316 | 318 | 316 |
 | SPI controller (placeholder) | 512 | 90 | 90 | 90 | 90 | 90 | 90 | 90 | 78 | 78 | 78 |
 | UART (placeholder) | 512 | 154 | 154 | 154 | 154 | 154 | 154 | 154 | 126 | 126 | 126 |
 | stream | 192 | 128 | 128 | 128 | 128 | 128 | 128 | 128 | 132 | 132 | 132 |
 | device objects and their numbers | 128 | 60 | 60 | 60 | 60 | 40 | 40 | 60 | 60 | 60 | 60 |
 | hooks | 1,024 | 0 | 0 | 0 | 0 | 0 | 0 | 84 | 0 | 0 | 0 |
-| padding | - | 10 | 6 | 10 | 6 | 8 | 8 | 12 | 4 | 6 | 4 |
-| **used** | 6,784 | **3,596** | **3,628** | **3,612** | **3,552** | **2,504** | **2,428** | **3,712** | **3,388** | **3,416** | **3,400** |
+| padding | - | 6 | 2 | 6 | 2 | 4 | 4 | 8 | 0 | 2 | 0 |
+| **used** | 6,816 | **3,700** | **3,736** | **3,716** | **3,656** | **2,572** | **2,496** | **3,820** | **3,496** | **3,524** | **3,504** |
 
 The budgets are in `scripts/budget.txt`; `scripts/check_size.py` fails the build over any of them, or above 8,192 bytes in all.
+
+## The guards of a storage access
+
+No single mistake may let a number from a header reach a wrong place of a medium or of RAM. Between the header and the wires there
+are four checks, in four functions, each with a limit of its own; none of them trusts the one before.
+
+| Guard | Where | Checks | Refused as |
+|---|---|---|---|
+| R1 header | `hdr_check()` | sizes, load address and entry against the slot and the code RAM | 0x18 |
+| R2 window | `medium_read()` | the slot number, and the blocks of the request against the length of the slot | failed read: 0x10, 0x20 |
+| R3 end | `kw_mmc_read()`, `kw_flash_read()` | the area, and the address against the end of the last slot (`KW_ROM_LBA_CEIL`, `KW_ROM_NOR_CEIL`) | failed read: 0x10, 0x20 |
+| R4 RAM | `load()` | the destination against the code RAM once more, just before it is written | 0x18 |
+
+A refused request causes no access at all. `_Static_assert` in `rom_medium.c` ties R2 and R3 to the same slots.
+
+The ROM does not ask a medium for its capacity: contract 3.1 and 3.2 have no command for it. An eMMC that is too small answers the
+read with an error, and the slot is unusable. A SPI NOR that is too small gives no error, it repeats its contents: a board needs
+one of at least 1 MiB (contract 3), and only the CRC of the image stands between a wrong part and a start.
+
+The tests T12 and T13 (`tests/subsys/test_guard.c`) ask every guard directly and run whole starts with numbers from the edge of
+every field. `tools.guard_mutants` takes each guard out of the sources in turn: a test must notice it, and the others must
+still hold. There is no switch in the sources that does this. Two places have one guard: a slot number that does not exist, and a
+first block so large that its address wraps, are seen by R2 alone; the ROM asks for slots 0 to 4 and begins at blocks 0, 1 and 8.
+
+**Before any tape-out:** these guards cannot be added to a mask later. A ROM without them (built before 2026-12-25) must not be frozen.
 
 ## Where things are
 

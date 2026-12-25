@@ -12,7 +12,7 @@ uint8_t code_ram[KW_DT_CODE_RAM_SIZE] __attribute__((aligned(8)));
 uint8_t data_ram[KW_DT_DATA_RAM_SIZE] __attribute__((aligned(8)));
 struct run run_;
 struct ev ev[8192];
-uint32_t ev_n, fixes_ran, sig_calls;
+uint32_t ev_n, fixes_ran, sig_calls, forbidden_accesses, only_slot;
 
 static jmp_buf out;
 static int running;
@@ -24,6 +24,13 @@ static void leave(int how)
 {
     running = 0;
     longjmp(out, how);
+}
+
+void forbidden(const char *what, uint32_t a, uint32_t b, uint32_t c)
+{
+    forbidden_accesses++;
+    t_fail("FORBIDDEN: %s (%X, %X, %X)", what, a, b, c);
+    leave(OUT_HANG);
 }
 
 /* ---- events ---- */
@@ -81,6 +88,11 @@ static void access_done(void)
     }
 }
 
+uint32_t device_accesses(void)
+{
+    return (uint32_t)accesses;
+}
+
 uint32_t host_rd(uint32_t addr, uint32_t size)
 {
     access_done();
@@ -117,8 +129,7 @@ void *host_ram(uint32_t addr)
         return code_ram + (addr - KW_DT_CODE_RAM_BASE);
     if (addr - KW_DT_DATA_RAM_BASE < sizeof(data_ram))
         return data_ram + (addr - KW_DT_DATA_RAM_BASE);
-    t_fail("RAM access at %08X: no RAM there", addr);
-    leave(OUT_HANG);
+    forbidden("use of an address that is no RAM", addr, 0, 0);
 }
 
 /* ---- the ways out of bl1_main() ---- */
@@ -280,14 +291,14 @@ static void check_after(const uint8_t *was)
     run_.starts++;
 }
 
-void run(void)
+static void (*the_part)(void);          /* 0: bl1_main() */
+
+static int start(void)
 {
-    uint8_t was[48];
     int how;
 
     memset(code_ram, FILL, sizeof(code_ram));
     memset(data_ram + 48, FILL, sizeof(data_ram) - 48);
-    memcpy(was, data_ram, sizeof(was));
     memset(bl1_blk, FILL, sizeof(bl1_blk));
     memset(&emmc_seen, 0, sizeof(emmc_seen));
     run_.entry = run_.rounds = ev_n = fixes_ran = sig_calls = clk_ctrl = clk_polls = 0;
@@ -299,14 +310,35 @@ void run(void)
     how = setjmp(out);
     if (!how) {
         running = 1;
-        bl1_main(run_.r0, run_.r1);
+        if (!the_part)
+            bl1_main(run_.r0, run_.r1);
+        the_part();
+        running = 0;
+        how = OUT_BACK;
     }
-    run_.out = how;
+    return how;
+}
+
+void run(void)
+{
+    uint8_t was[48];
+
+    the_part = 0;
+    memcpy(was, data_ram, sizeof(was));
+    run_.out = start();
     check_after(was);
 }
 
+void run_part(void (*part)(void))
+{
+    the_part = part;
+    run_.out = start();
+    if (run_.out != OUT_BACK)
+        t_fail("the part of the test did not come back: %d", run_.out);
+}
+
 /* ---- expected results ---- */
-static const char *const out_name[] = { "?", "jump", "reset request", "no start", "power cut", "no end" };
+static const char *const out_name[] = { "?", "jump", "reset request", "no start", "power cut", "no end", "back" };
 
 void expect_start(uint32_t slot, uint32_t how)
 {

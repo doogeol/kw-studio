@@ -51,7 +51,7 @@ function(kw_host_tests name library)
     add_executable(host_${name} harness/main.c harness/bus.c harness/mkimg.c harness/reference.c
         models/model_emmc.c models/model_${host}.c models/model_nor.c models/model_uart.c models/model_wdt.c
         subsys/test_vectors.c subsys/test_select.c subsys/test_image.c subsys/test_flow.c subsys/test_stream.c
-        subsys/test_hook.c drivers/test_emmc.c drivers/test_nor.c drivers/test_wdt.c)
+        subsys/test_hook.c subsys/test_guard.c drivers/test_emmc.c drivers/test_nor.c drivers/test_wdt.c)
     target_include_directories(host_${name} PRIVATE harness)
     set_target_properties(host_${name} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_link_libraries(host_${name} PRIVATE ${library})
@@ -68,15 +68,15 @@ kw_host_rom(rom_dw ref_m0 ENV)                  # DW MSHC, slots in the boot are
 kw_host_rom(rom_dw_user ref_m0 ENV OVERLAYS user.overlay)       # the same with the slots in the user area
 kw_host_rom(rom_sdhci ref_m0_h ENV)             # DWC_mshc
 kw_host_rom(rom_sdhci_user ref_m0_h ENV OVERLAYS user.overlay)
-kw_host_tests(dw rom_dw T1 T2 T3 T4 T5 T6 T7 T8 T9 T10)
-kw_host_tests(dw_user rom_dw_user T4 T6 T8 T10)
-kw_host_tests(sdhci rom_sdhci T2 T4 T6 T10)
-kw_host_tests(sdhci_user rom_sdhci_user T4 T6)
+kw_host_tests(dw rom_dw T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T12 T13)
+kw_host_tests(dw_user rom_dw_user T4 T6 T8 T10 T12 T13)
+kw_host_tests(sdhci rom_sdhci T2 T4 T6 T10 T12)
+kw_host_tests(sdhci_user rom_sdhci_user T4 T6 T12)
 
 # Derivatives: a chip with other addresses and less RAM on a board without eMMC; a silicon revision with an erratum.
 kw_host_rom(rom_derived ref_m0_s_n ENV)
 kw_host_rom(rom_rev ref_m0_r2 ENV)
-kw_host_tests(derived rom_derived T2 T3 T4 T5 T7 T8 T9)
+kw_host_tests(derived rom_derived T2 T3 T4 T5 T7 T8 T9 T12 T13)
 kw_host_tests(rev rom_rev T6)
 
 kw_host_rom(rom_clock ref_m0 SOC kwref_arm_t ENV)       # the same as "dw" at another reset clock
@@ -93,5 +93,30 @@ kw_host_rom(rom_plain ref_m0)                   # no ENV: exactly what the SoC a
 kw_host_rom(rom_lean ref_m0 ENV OVERLAYS lean.overlay)  # eMMC only
 kw_host_rom(rom_hooks ref_m0 ENV OVERLAYS large_ram.overlay DEFINES KW_TEST_CHECK_HOOKS)        # signature check, floor
 kw_host_tests(plain rom_plain T1 T4 T6 T7)
-kw_host_tests(lean rom_lean T3 T4 T6)
+kw_host_tests(lean rom_lean T3 T4 T6 T12)
 kw_host_tests(hooks rom_hooks T3 T9 T11)
+
+# The guards of the storage code, each one taken out in turn: tools/test_guard_mutants.py. The file tells it how host_dw is built.
+set(compile "$<TARGET_PROPERTY:rom_dw,INTERFACE_COMPILE_OPTIONS>")
+set(sysroot "")
+if(CMAKE_OSX_SYSROOT)
+    set(sysroot "compile=-isysroot\ncompile=${CMAKE_OSX_SYSROOT}\nlink=-isysroot\nlink=${CMAKE_OSX_SYSROOT}\n")
+endif()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/guard_mutants.txt" CONTENT "cc=${CMAKE_C_COMPILER}
+${sysroot}compile=-std=c11
+compile=$<JOIN:${compile},
+compile=>
+compile=-D$<JOIN:$<TARGET_PROPERTY:rom_dw,INTERFACE_COMPILE_DEFINITIONS>,
+compile=-D>
+compile=-I$<JOIN:$<TARGET_PROPERTY:rom_dw,INTERFACE_INCLUDE_DIRECTORIES>,
+compile=-I>
+link=$<JOIN:$<TARGET_PROPERTY:rom_dw,INTERFACE_LINK_OPTIONS>,
+link=>
+object=$<JOIN:$<TARGET_OBJECTS:rom_dw>,
+object=>
+object=$<JOIN:$<TARGET_OBJECTS:host_dw>,
+object=>
+")
+add_test(NAME tools.guard_mutants COMMAND ${KW_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_guard_mutants.py"
+    "${CMAKE_CURRENT_BINARY_DIR}/guard_mutants.txt")
+set_tests_properties(tools.guard_mutants PROPERTIES TIMEOUT 3000)

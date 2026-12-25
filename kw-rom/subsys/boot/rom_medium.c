@@ -9,6 +9,12 @@
 
 static uint8_t medium_now;
 static const uint16_t slot_blk[5] = { 0, 0, 128, 256, 1152 };   /* first block of slot 1..4: NOR, and eMMC user area + 2048 */
+static const uint16_t slot_len[5] = {                           /* blocks of each; the stream: the file of the largest image */
+    KW_SLOT_FW >> 9, KW_SLOT_BL1 >> 9, KW_SLOT_BL1 >> 9, KW_SLOT_FW >> 9, KW_SLOT_FW >> 9
+};
+_Static_assert(2u * (KW_SLOT_BL1 + KW_SLOT_FW) == KW_ROM_NOR_CEIL, "the slots end where the driver of the NOR stops");
+_Static_assert((KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_USER ? 2048u + (KW_ROM_NOR_CEIL >> 9) : (KW_SLOT_BL1 + KW_SLOT_FW) >> 9) ==
+               KW_ROM_LBA_CEIL, "the slots end where the driver of the eMMC stops");
 
 int medium_open(uint32_t m)
 {
@@ -26,6 +32,8 @@ int medium_open(uint32_t m)
 
 int medium_read(uint32_t slot, uint32_t blk, uint32_t n, uint8_t *dst)
 {
+    if (slot > 4u || !span_ok(blk, n, slot_len[slot]))
+        return -1;                      /* whatever a header said: no read leaves its slot */
     for (; n; n--, blk++, dst += 512) {
         kw_wdt_feed();
         if (KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && medium_now == KW_MEDIUM_EMMC_BOOT) {

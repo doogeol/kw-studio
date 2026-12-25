@@ -6,9 +6,9 @@ main         448  subsys/boot/bl1_main.c
 image       1152  subsys/boot/bl1_image.c
 library      256  lib/utils/kw_crc.c lib/utils/kw_delay.c lib/libc/string.c
 medium       448  subsys/boot/bl1_medium.c
-emmc-device  768  drivers/mmc/mmc_core.c
+emmc-device  832  drivers/mmc/mmc_core.c
 emmc-host   1024  drivers/mmc/dw_mshc.c drivers/mmc/dwcmshc.c
-nor          448  drivers/flash/spi_nor.c
+nor          544  drivers/flash/spi_nor.c
 spi          512  drivers/spi/*.c
 uart         512  drivers/serial/*.c
 clock        256  drivers/clock/clkc.c

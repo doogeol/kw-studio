@@ -162,6 +162,7 @@ The rules, and who checks them:
 | The numbers of the device come from `dev->cfg`; no `KW_DT_<LABEL>_<MEMBER>` in a driver | `scripts/check_names.py` |
 | Each wait has a bound, `TMO(ms)` polls or `kw_delay_ms()`, and calls `kw_wdt_feed()` in its loop | `sim.waits`, once the wait has a line there: the time in every build, the calls in the builds with a watchdog that `tests/tools/test_variants.py` makes. The watchdog of the host tests notices a wait without the call only where a test lets it last 50 ms |
 | State lies in `static` variables of the file. So a driver serves one device; the generator refuses a second one (E11) | `scripts/kwdtgen.py` |
+| A driver of storage refuses an address behind the last slot, and a write to any place but a state record, before its first access | tests T15, T16; `tools.guard_mutants` |
 | No name of a chip or board, no comparison of an id: a driver asks for a number, an erratum or a hook | `scripts/check_names.py` |
 | Every source under `drivers/` is named by a binding, and every class has its header | `scripts/check_tree.py`, test `tools.tree` |
 | The code fits the budget of its part. `drivers/spi/` and `drivers/serial/` have a line for the whole folder; a driver of another class needs one in `scripts/budget.txt` | `scripts/check_size.py`, in every build |

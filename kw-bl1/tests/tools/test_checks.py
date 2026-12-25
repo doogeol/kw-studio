@@ -213,6 +213,11 @@ class Names(unittest.TestCase):
             ('not followed by the opcode', 'drivers/flash/spi_nor.c', '    r = kw_spi_xfer(c->bus, 0x02);', '    len += 0;\n    r = kw_spi_xfer(c->bus, 0x02);'),
             ('not followed by the opcode', 'drivers/flash/spi_nor.c', '    r = kw_spi_xfer(c->bus, 0x02);', '    r = kw_spi_xfer(other, 0x02);'),
             ('not followed by the opcode', 'drivers/flash/spi_nor.c', 'kw_spi_cs(c->bus, 1);\n    r = kw_spi_xfer(c->bus, 0x02);', 'kw_spi_cs(c->bus, len);\n    r = kw_spi_xfer(c->bus, 0x02);'),
+            ('kw_flash_program() outside of medium_mark()', 'subsys/boot/bl1_medium.c', '    medium_now = (uint8_t)m;', '    kw_flash_program(KW_DEV_BOOT_FLASH, 0x20220, bl1_blk, 4);'),
+            ('kw_mmc_write() outside of medium_mark()', 'subsys/boot/bl1_main.c', '    bl1_share = s;', '    bl1_share = s; kw_mmc_write(KW_DEV_BOOT_MMC, 1, 129, bl1_blk);'),
+            ('kw_mmc_write() outside of medium_mark()', 'subsys/boot/bl1_main.c', '    bl1_share = s;', '    bl1_share = s; other = kw_mmc_write;'),
+            ('medium_mark() outside of mark()', 'subsys/boot/bl1_image.c', '    c->rank = 0;', '    c->rank = 0; medium_mark(slot, 32);'),
+            ('write opcode outside of spi_nor_program()', 'drivers/flash/spi_nor.c', '    kw_spi_init(c->bus);', '    kw_spi_init(c->bus); op(c->bus, 0x06);'),
             ('is not the bus', 'drivers/flash/spi_nor.c', 'op(c->bus, 0x99)', 'op(other, 0x99)'),
         )
         for text, path, old, new in cases:

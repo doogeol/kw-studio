@@ -43,6 +43,8 @@ static int spi_nor_read(const struct kw_device *dev, uint32_t off, uint8_t *dst,
     const struct spi_nor_cfg *c = dev->cfg;
     uint32_t in, n;
 
+    if (!span_ok(off, len, KW_ROM_NOR_CEIL))
+        return -1;                                      /* behind the slots: nothing is sent */
     kw_spi_cs(c->bus, 1);
     in = kw_spi_xfer(c->bus, 0x03);                     /* three bytes of the address follow */
     for (n = 3; n && in != KW_SPI_TIMEOUT; n--, off <<= 8)

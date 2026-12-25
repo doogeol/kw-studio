@@ -93,7 +93,7 @@ def line_of(text, pos):
 def check_identity(path, text):
     """Looks at whole statements, so that a comparison cannot hide behind a line break."""
     code = strip_comments(text)
-    m = re.search(r'^static uint32_t hdr_check\(.*?^\}', code, flags=re.S | re.M)
+    m = re.search(r'^(?:static|KW_HOST_STATIC) uint32_t hdr_check\(.*?^\}', code, flags=re.S | re.M)
     if m:                                               # the one place that must compare identities
         code = code[:m.start()] + re.sub(r'[^\n]', ' ', m[0]) + code[m.end():]
     errors = []
@@ -177,7 +177,7 @@ def check(root):
             m = any_name.search(line)
             if m:
                 errors.append('%s:%d: contains the name "%s"' % (path, no, m[1]))
-    if not re.search(r'^static uint32_t hdr_check\(', read(os.path.join(root, 'subsys/boot/rom_image.c')), flags=re.M):
+    if not re.search(r'^(?:static|KW_HOST_STATIC) uint32_t hdr_check\(', read(os.path.join(root, 'subsys/boot/rom_image.c')), flags=re.M):
         errors.append('subsys/boot/rom_image.c: hdr_check() not found: the check of identities is blind')
     one_device, classes = device_facts(root), members_of_classes(root)
     for path in common:

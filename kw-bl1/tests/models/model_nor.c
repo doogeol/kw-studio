@@ -109,7 +109,7 @@ static uint32_t exchange(uint32_t tx)
         return 0xFF;
     }
     if (s.op == 0x03) {
-        const uint8_t *p = s.addr % 512 ? slot_ptr(3, 1) + (s.addr & 0xFFFFFu) : storage_read(3, 0, s.addr);
+        const uint8_t *p = s.addr % 512 && n != 4 ? slot_ptr(3, 1) + (s.addr & 0xFFFFFu) : storage_read(3, 0, s.addr);
 
         s.addr++;
         return s.ignored ? 0xFF : *p;

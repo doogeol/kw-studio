@@ -67,6 +67,18 @@
 /* Everything below runs on the core that the ROM started, in Thread mode with interrupts masked, on BL1's
  * own stack. Results: 0 = done, -1 = failed, unless stated. */
 
+/* 1 = the n units from start on lie inside [0, limit). Nothing is added, so nothing can wrap. */
+static inline int span_ok(uint32_t start, uint32_t n, uint32_t limit)
+{
+    return start <= limit && n <= limit - start;
+}
+/* A function of one file that the host tests call directly too: a check behind another check is reached in no other way. */
+#ifdef KW_HOST_TEST
+#define KW_HOST_STATIC
+#else
+#define KW_HOST_STATIC static
+#endif
+
 /* Library (lib/). */
 uint32_t kw_crc32(const void *p, uint32_t len);     /* CRC-32 (IEEE 802.3, as zlib) of len bytes at p; serves the watchdog every 4 KiB */
 void kw_delay_ms(uint32_t ms);                      /* at least ms milliseconds at the clock BL1 has set; serves the watchdog once per ms */
@@ -96,9 +108,11 @@ extern uint8_t bl1_blk[512];            /* the one block buffer: a header block,
 /* Medium layer (subsys/boot/bl1_medium.c). */
 extern uint8_t medium_now;              /* the medium opened last (KW_MEDIUM_*) */
 int  medium_open(uint32_t medium);      /* KW_MEDIUM_*: start it from reset, whatever the ROM left; -1 absent or not built in */
-int  medium_read(uint32_t slot, uint32_t blk, uint32_t n, uint8_t *dst);   /* n blocks from block blk of slot 3 / 4 (0 = stream) */
+/* n blocks from block blk of slot 3 / 4 (0 = stream); -1 without any access for another slot or a block outside of it. */
+int  medium_read(uint32_t slot, uint32_t blk, uint32_t n, uint8_t *dst);
 /* Stores the changed state block held in bl1_blk: eMMC writes the whole block 1 of the slot, NOR programs
- * the 4 bytes at offset off of it (bits only clear). The caller reads back. */
+ * the 4 bytes at offset off of it (bits only clear). The caller reads back. -1 without any access when off is not the place of
+ * a tried word or the slot is not 3 or 4: BL1 writes nothing else (contract 4.2). */
 int  medium_mark(uint32_t slot, uint32_t off);
 void medium_close(void);                /* before the jump: eMMC CMD0; stream: sends 'K' */
 

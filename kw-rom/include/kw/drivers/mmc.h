@@ -29,7 +29,7 @@ KW_INLINE int kw_mmc_host_cmd(const struct kw_device *dev, uint32_t i, uint32_t 
  * that says "byte addressing", because nothing protects that answer. */
 int  kw_mmc_init(const struct kw_device *dev);
 /* One block of area 0 (user area), 1 or 2 (boot area): selects the area when it changes (CMD6 + CMD13), then CMD17. After
- * any error once more from a new kw_mmc_init(). */
+ * any error once more from a new kw_mmc_init(). Another area, or a block from KW_ROM_LBA_CEIL on: -1, and nothing is sent. */
 int  kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_t *dst);
 void kw_mmc_done(const struct kw_device *dev);          /* CMD0: device idle, user area selected */
 #endif

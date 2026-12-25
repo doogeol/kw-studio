@@ -68,7 +68,8 @@ const uint8_t *storage_read(uint32_t medium, uint32_t area, uint32_t off)
     uint8_t *p = medium_ptr(medium, area, &size);
 
     storage_medium = medium;
-    CHECK(slot, "read outside the firmware slots: medium %u, area %u, offset %X", medium, area, off);
+    if (!slot || (only_slot && slot != only_slot && in >= 1024))
+        forbidden("read outside the firmware slots: medium, area, offset", medium, area, off);
     ev_add(EV_READ, slot, in / 512);
     return p + (off & (size - 1));
 }
@@ -81,18 +82,16 @@ uint8_t *storage_write(uint32_t medium, uint32_t area, uint32_t off, const uint8
 
     storage_medium = medium;
     ev_add(EV_WRITE, slot, in / 512);
-    if (!slot || in / 512 != 1 || (in + len - 1) / 512 != 1) {
-        t_fail("write outside a state record: medium %u, area %u, offset %X", medium, area, off);
-        return p;
-    }
+    if (!slot || in / 512 != 1 || (in + len - 1) / 512 != 1)
+        forbidden("write outside a state record: medium, area, offset", medium, area, off);
     base = slot_ptr(medium, slot);
     for (i = 0; i < len; i += 4) {
         if (!memcmp(p + i, data + i, 4))
             continue;
         at = in - 512 + i;
         changed++;
-        CHECK((at == 32 || at == 48 || at == 64 || at == 80) && le32(data + i) == (le32(base + 124) ^ 0x44495254u),
-              "slot %u: %08X written to offset %X of the state record", slot, le32(data + i), at);
+        if ((at != 32 && at != 48 && at != 64 && at != 80) || le32(data + i) != (le32(base + 124) ^ 0x44495254u))
+            forbidden("not a tried word of the state record: slot, value, offset", slot, le32(data + i), at);
     }
     CHECK(changed <= 1, "slot %u: %u words changed by one write", slot, changed);
     return p;

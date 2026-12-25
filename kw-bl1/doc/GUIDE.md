@@ -51,6 +51,8 @@ Rules the code keeps, and a change has to keep:
 - No field of a header is used before the header CRC fits; nothing is started before the payload CRC fits in RAM.
 - BL1 writes one thing to storage: "tried" words of slot 3 and 4. It cannot erase; `scripts/check_names.py` checks that no
   such command is in the sources.
+- An address on a medium and a place in RAM pass more than one guard, a write also W1 and W2: `README.md`, "The guards of a
+  storage access". Do not take one out because another one "has checked that already".
 - Outside its own two areas BL1 writes only the image it loads and its fields of the shared block.
 - Sources outside of `soc/` and `boards/` know no chip and no board by name. They ask for a fact, an option or a hook.
 

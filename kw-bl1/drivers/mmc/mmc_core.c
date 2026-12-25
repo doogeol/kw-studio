@@ -89,6 +89,8 @@ int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_
 {
     uint32_t r, t;
 
+    if (area > 2u || lba >= KW_BL1_LBA_CEIL)            /* behind the slots: nothing is sent. The area goes into a CMD6, where */
+        return -1;                                      /* a larger number would change the boot configuration of the device */
     for (t = 0; t < 2; t++) {
         if (!(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area)) &&
             !kw_mmc_host_cmd(dev, KW_MMC_CMD17, sector ? lba : lba << 9, &r) && !kw_mmc_host_read512(dev, dst))
@@ -110,6 +112,10 @@ int kw_mmc_write(const struct kw_device *dev, uint32_t area, uint32_t lba, const
 {
     uint32_t r, cmd = KW_MMC_CMD24;
 
+    /* Block 1, the state record, of slot 3 or 4 (contract 3): BL1 has nothing else to write. */
+    if (KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT ? area - 1u > 1u || lba != 128u + 1u :
+        area || (lba != 2048u + 256u + 1u && lba != 2048u + 1152u + 1u))
+        return -1;
     if (!(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area))) {
         if (KW_CFG_BL1_EMMC_RELIABLE) {
             if (!kw_mmc_host_cmd(dev, KW_MMC_CMD23, 0x80000001u, &r)) {

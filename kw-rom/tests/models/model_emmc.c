@@ -133,6 +133,8 @@ static void cmd17(uint32_t arg)
     uint32_t size = (area ? BOOT_AREA_SIZE : USER_AREA_SIZE) / 512;
 
     block = 0;
+    if (card.fault != FAULT_BIT30)                      /* that one makes the ROM send byte addresses to a sector device, once */
+        judge_read(KW_DT_BOOT_EMMC, area, lba < 0x800000u ? 512 * lba + (card.byte_addressed ? arg % 512 : 0) : 0xFFFFFFFFu);
     if ((card.byte_addressed && arg % 512) || lba >= size) {
         errors |= OUT_OF_RANGE;
         return;

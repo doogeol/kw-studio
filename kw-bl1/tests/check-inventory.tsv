@@ -6,6 +6,7 @@ ctest	host	tools.paths	1
 ctest	host	tools.static	1
 ctest	host	tools.variants	1
 ctest	host	tools.alone	1
+ctest	host	tools.guard_mutants	1
 ctest	host	host.host_dw	1
 ctest	host	host.host_sdhci	1
 ctest	host	host.host_kwb1	1
@@ -97,6 +98,9 @@ unittest	tests/tools/test_checks.py	Chain.test_violations	1
 unittest	tests/tools/test_variants.py	Variants.test_every_product_follows_a_changed_header	1
 unittest	tests/tools/test_variants.py	Variants.test_a_chip_with_an_spi_controller_of_its_own	1
 unittest	tests/tools/test_variants.py	Variants.test_options_outside_their_range	1
+unittest	tests/tools/test_guard_mutants.py	Mutants.test_all_there	1
+unittest	tests/tools/test_guard_mutants.py	Mutants.test_one_out	1
+unittest	tests/tools/test_guard_mutants.py	Mutants.test_two_out	1
 case	host_dw/T1	CRC-#	1
 case	host_dw/T1	R#: nothing to start, medium #	3
 case	host_dw/T1	E# in slot #, medium #	36
@@ -608,6 +612,19 @@ case	host_dw/T14	a trial start on a chip without watchdog	1
 case	host_dw/T14	the mark fails: no trial, no watchdog	1
 case	host_dw/T14	a CRC serves the watchdog every # KiB	1
 case	host_dw/T14	a delay serves it every millisecond	1
+case	host_dw/T15	R#, the header, medium #, sector addresses	1
+case	host_dw/T15	R#, the slot, medium #, sector addresses	4
+case	host_dw/T15	R#, the end of the slots, medium #, sector addresses	3
+case	host_dw/T15	R#, the RAM, medium #, sector addresses	3
+case	host_dw/T15	W#, the word, medium #, sector addresses	3
+case	host_dw/T15	R#, the slot, medium #, byte addresses	2
+case	host_dw/T15	R#, the end of the slots, medium #, byte addresses	2
+case	host_dw/T15	R#, the RAM, medium #, byte addresses	2
+case	host_dw/T15	W#, the word, medium #, byte addresses	2
+case	host_dw/T15	W#, the list of places, medium #, sector addresses	1
+case	host_dw/T15	R#, the end of the stream, medium #, sector addresses	1
+case	host_dw/T16	requests over the end of the slots, medium #, sector addresses	3
+case	host_dw/T16	marks beside the tried words, medium #, sector addresses	16
 case	host_sdhci/T1	CRC-#	1
 case	host_sdhci/T1	R#: nothing to start, medium #	3
 case	host_sdhci/T1	E# in slot #, medium #	36
@@ -1117,6 +1134,19 @@ case	host_sdhci/T14	a trial start on a chip without watchdog	1
 case	host_sdhci/T14	the mark fails: no trial, no watchdog	1
 case	host_sdhci/T14	a CRC serves the watchdog every # KiB	1
 case	host_sdhci/T14	a delay serves it every millisecond	1
+case	host_sdhci/T15	R#, the header, medium #, sector addresses	1
+case	host_sdhci/T15	R#, the slot, medium #, sector addresses	4
+case	host_sdhci/T15	R#, the end of the slots, medium #, sector addresses	3
+case	host_sdhci/T15	R#, the RAM, medium #, sector addresses	3
+case	host_sdhci/T15	W#, the word, medium #, sector addresses	3
+case	host_sdhci/T15	R#, the slot, medium #, byte addresses	2
+case	host_sdhci/T15	R#, the end of the slots, medium #, byte addresses	2
+case	host_sdhci/T15	R#, the RAM, medium #, byte addresses	2
+case	host_sdhci/T15	W#, the word, medium #, byte addresses	2
+case	host_sdhci/T15	W#, the list of places, medium #, sector addresses	1
+case	host_sdhci/T15	R#, the end of the stream, medium #, sector addresses	1
+case	host_sdhci/T16	requests over the end of the slots, medium #, sector addresses	3
+case	host_sdhci/T16	marks beside the tried words, medium #, sector addresses	16
 case	host_kwb1/T1	CRC-#	1
 case	host_kwb1/T1	R#: nothing to start, medium #	2
 case	host_kwb1/T1	E# in slot #, medium #	24

@@ -1,4 +1,4 @@
-/* kw-bl1 host tests: runs the tests named on the command line (T1 .. T14), or all that this build has, and prints
+/* kw-bl1 host tests: runs the tests named on the command line (T1 .. T16), or all that this build has, and prints
  * one line each with the number of cases. "--cases FILE" before the names also writes the name of every case into FILE. */
 #include <stdarg.h>
 #include <stdio.h>
@@ -34,6 +34,8 @@ static const struct { const char *name, *title; void (*fn)(void); } tests[] = {
     { "T12", "stream", SWEEP(t12_stream) },
     { "T13", "return to the ROM", t13_return },
     { "T14", "watchdog", SWEEP(t14_watchdog) },
+    { "T15", "guards, each one alone", SWEEP(t15_guards) },
+    { "T16", "guards, nothing through", SWEEP(t16_nothing_through) },
 };
 
 void t_case(const char *fmt, ...)
@@ -76,6 +78,7 @@ void opt_default(void)
     memset(&emmc_k, 0, sizeof(emmc_k));
     memset(&nor_k, 0, sizeof(nor_k));
     memset(&uart_k, 0, sizeof(uart_k));
+    only_slot = 0;
     emmc_power_on();
     run_.max_rounds = 100;
     run_.r0 = KW_DT_DATA_RAM_BASE;
@@ -121,7 +124,7 @@ int main(int argc, char **argv)
             wanted |= !strcmp(argv[a], tests[i].name);
         if (!wanted || !tests[i].fn)
             continue;
-        cases = failures = 0;
+        cases = failures = forbidden_accesses = 0;
         test = tests[i].name;
         label[0] = 0;
         opt_default();
@@ -129,6 +132,8 @@ int main(int argc, char **argv)
         printf("%-4s %-24s %5u cases, %s", tests[i].name, tests[i].title, cases, failures ? "FAILED" : "passed");
         if (failures)
             printf(": %u failures", failures);
+        if (forbidden_accesses)
+            printf(", %u forbidden accesses", forbidden_accesses);
         printf("\n");
         fflush(stdout);
         CHECK(cases, "no case ran");

@@ -80,6 +80,18 @@ void     host_fail_signal(void);        /* counts the rounds of rom_main(); leav
 /* Everything below runs on core 0 only, in Thread mode with interrupts masked, on the ROM's own stack.
  * No image may call it: the ROM offers no services. Results: 0 = done, -1 = failed, unless stated. */
 
+/* 1 = the n units from start on lie inside [0, limit). Nothing is added, so nothing can wrap. */
+static inline int span_ok(uint32_t start, uint32_t n, uint32_t limit)
+{
+    return start <= limit && n <= limit - start;
+}
+/* A function of one file that the host tests call directly too: a check behind another check is reached in no other way. */
+#ifdef KW_HOST_TEST
+#define KW_HOST_STATIC
+#else
+#define KW_HOST_STATIC static
+#endif
+
 /* CRC-32 (IEEE 802.3, as zlib) of len bytes at p; len may be 0. Serves the watchdog every 4 KiB. */
 uint32_t kw_crc32(const void *p, uint32_t len);
 /* Waits at least ms milliseconds at the reset clock and at most twice as long (KW_DT_LOOP_CYCLES);
@@ -107,7 +119,8 @@ extern uint8_t rom_blk[512];            /* the one block buffer: a header block,
 /* Medium layer (rom_medium.c). */
 int  medium_open(uint32_t medium);      /* KW_MEDIUM_*: start it from reset; -1 absent, dead or not built in */
 /* Reads n blocks of 512 bytes from block blk of a slot (1..4; 0 = the stream) to dst (word aligned).
- * blk counts from the first block of the slot. The stream reads forward only. */
+ * blk counts from the first block of the slot. The stream reads forward only. -1 without any access when a block lies outside
+ * of the slot. */
 int  medium_read(uint32_t slot, uint32_t blk, uint32_t n, uint8_t *dst);
 void medium_close(void);                /* before the jump: eMMC CMD0; stream: sends 'K' and lets it leave the line */
 

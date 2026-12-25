@@ -47,8 +47,10 @@ KW_INLINE int kw_mmc_host_write512(const struct kw_device *dev, const uint8_t *s
 /* The eMMC device. area = 0 user area, 1 or 2 boot area; selected when it changes (CMD6 + CMD13). */
 int  kw_mmc_init(const struct kw_device *dev);      /* host reset, CMD0, CMD1 (about 1 s at most), CMD2, CMD3, CMD7, transfer clock */
 int  kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_t *dst);   /* one block; retried once from reset */
+                                                    /* another area, or a block from KW_BL1_LBA_CEIL on: -1, and nothing is sent */
 /* One block: CMD23 (reliable) + CMD25, or CMD24; then CMD13. Never repeated; after an error the device is
- * started again from reset, because a refused block can leave it in the receive state. */
+ * started again from reset, because a refused block can leave it in the receive state. Another block than the state records of
+ * slot 3 and 4: -1, and nothing is sent. */
 int  kw_mmc_write(const struct kw_device *dev, uint32_t area, uint32_t lba, const uint8_t *src);
 void kw_mmc_done(const struct kw_device *dev);      /* CMD0: the device is idle */
 #endif

@@ -12,7 +12,7 @@
 struct start start;
 struct run run;
 uint64_t now;
-uint32_t ram_checked;
+uint32_t ram_checked, forbidden_accesses;
 uint8_t boot_area[2][BOOT_AREA_SIZE] __attribute__((aligned(8))), user_area[USER_AREA_SIZE], nor_mem[NOR_SIZE];
 uint8_t code_ram[KW_DT_CODE_RAM_SIZE] __attribute__((aligned(8)));
 uint8_t data_ram[KW_DT_DATA_RAM_SIZE] __attribute__((aligned(8)));
@@ -133,6 +133,11 @@ int t_strap_recovery(void)
 
 /* --- What include/kw/rom.h leaves to the harness --- */
 
+uint32_t device_accesses(void)
+{
+    return accesses;
+}
+
 static void touch(char device)
 {
     size_t n = strlen(run.touched);
@@ -207,8 +212,7 @@ void *host_ram(uint32_t addr)
         return code_ram + (addr - KW_DT_CODE_RAM_BASE);
     if (addr - KW_DT_DATA_RAM_BASE < KW_DT_DATA_RAM_SIZE)
         return data_ram + (addr - KW_DT_DATA_RAM_BASE);
-    t_fail("use of address %08x, which is no RAM", addr);
-    leave(STOPPED);
+    forbidden("use of an address that is no RAM", addr, 0);
 }
 
 void host_fail_signal(void)
@@ -238,6 +242,28 @@ static uint8_t *place(uint32_t medium, uint32_t slot)
     if (medium == 1)
         return boot_area[(slot - 1) % 2] + (slot > 2 ? 0x10000 : 0);
     return medium == 2 ? user_area + user[slot] : nor_mem + spi[slot];
+}
+
+void forbidden(const char *what, uint32_t a, uint32_t b)
+{
+    forbidden_accesses++;
+    t_fail("FORBIDDEN: %s (%x, %x)", what, a, b);
+    leave(STOPPED);
+}
+
+void judge_read(uint32_t medium, uint32_t area, uint32_t off)
+{
+    uint32_t s, from;
+
+    for (s = 1; s <= 4; s++) {
+        if (medium == 1 && area != 2 - s % 2)
+            continue;
+        from = (uint32_t)(place(medium, s) - (medium == 1 ? boot_area[area - 1] : medium == 2 ? user_area : nor_mem));
+        if (off >= from && off - from < (s <= 2 ? 0x10000u : 0x70000u) &&
+            (!start.only_slot || s == start.only_slot || off - from < 1024))
+            return;
+    }
+    forbidden(start.only_slot ? "read outside of the slot of the image" : "read outside of the slots: area, offset", area, off);
 }
 
 uint8_t *slot_at(uint32_t medium, uint32_t slot)
@@ -386,8 +412,10 @@ static enum outcome run_rom(void (*entry)(void))
     emmc_model_reset();
     nor_model_reset();
     uart_model_reset();
-    if (!setjmp(out))
+    if (!setjmp(out)) {
         entry();
+        run.outcome = RETURNED;
+    }
     run.time = now;
     memcpy(run.reject + 1, SHARED->reject, 4);
     return run.outcome;
@@ -412,6 +440,20 @@ enum outcome boot(void)
 enum outcome boot_fault(void)
 {
     return run_rom(rom_fault);
+}
+
+static void (*the_part)(void);
+
+static void enter_part(void)
+{
+    accesses = 1;                       /* what touch() checks at the first access is the work of rom_main(), which does not run */
+    the_part();
+}
+
+enum outcome boot_part(void (*part)(void))
+{
+    the_part = part;
+    return run_rom(enter_part);
 }
 
 void expect_start(uint32_t medium, uint32_t slot, uint32_t how, uint32_t rounds)

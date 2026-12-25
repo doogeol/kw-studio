@@ -98,6 +98,30 @@ python3 scripts/bl1img.py verify build/ref_m0-make/bl1.img --chip 0x4B01 --board
 | `tests/emu/`, `scripts/kwemu/` | the machine code of `bl1.elf` on this project's own Cortex-M0 emulator |
 | `tests/devicetree/`, `tests/tools/` | the facts of every board; the scripts, the build checks, the products of a build |
 
+## The guards of a storage access
+
+No single mistake may let a number from a header reach a wrong place of a medium or of RAM. The checks lie in different functions,
+each with a limit of its own; none of them trusts the one before. A refused request causes no access at all.
+
+| Guard | Where | Checks |
+|---|---|---|
+| R1 header | `hdr_check()` | sizes, load address and entry against the slot and the RAM below BL1: reject code 0x18 |
+| R2 window | `medium_read()` | slot 3, 4 or the stream, and the blocks of the request against the length of the slot |
+| R3 end | `kw_mmc_read()`, `kw_flash_read()` | the area, and the address against the end of the last slot (`KW_BL1_LBA_CEIL`, `KW_BL1_NOR_CEIL`) |
+| R4 RAM | `load()` | the destination against the RAM below BL1 once more, just before it is written: 0x18 |
+| W1 word | `medium_mark()` | slot 3 or 4, and one of the four tried words |
+| W2 list | `kw_mmc_write()`, `kw_flash_program()` | the only places BL1 writes: the state records of slot 3 and 4; on the NOR one tried word in them |
+
+`scripts/check_names.py` reads from the sources that the way to a write is `mark()`, `medium_mark()`, then one of the two
+functions with the list, and that nothing can erase. The tests T15 and T16 (`tests/subsys/test_guard.c`) ask every guard directly
+and run whole starts with numbers from the edge of every field; `tools.guard_mutants` takes each guard out of the sources in turn:
+a test must notice it, and the others must still hold. Three things have one guard: a slot number that does not exist and a first
+block so large that its address wraps (R2 alone: BL1 asks for slots 0, 3 and 4 and begins at blocks 0, 1 and 8), and on the eMMC a
+wrong word inside the right state record (W1 alone: the device gets the whole block).
+
+BL1 does not ask a medium for its capacity. An eMMC that is too small answers with an error; a SPI NOR that is too small repeats its
+contents, so a board needs one of at least 1 MiB (contract 3).
+
 ## Sizes
 
 Bytes, measured with `arm-none-eabi-gcc` 13.3.1 (`bl1.map`); the budget is in `scripts/budget.txt`, the gate for the whole image 8192,
@@ -106,21 +130,21 @@ the loader area 16384. The variables are followed by the stack in the same 4096 
 | Part | Budget | `ref_m0` | `ref_m0_s` | `ref_m0_s_n` | `ref_m0_r2` | `ref_m0_rec` | `ref_m0_v` | `ref_m3` | `ref_m4f` | `ref_m7f` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | vectors, entry, jump | 192 | 140 | 140 | 140 | 140 | 140 | 156 | 156 | 156 | 156 |
-| main flow | 448 | 336 | 336 | 312 | 336 | 408 | 364 | 302 | 302 | 302 |
-| checks, choice, start | 1,152 | 900 | 900 | 904 | 900 | 900 | 900 | 896 | 908 | 908 |
+| main flow | 448 | 360 | 360 | 336 | 360 | 408 | 388 | 326 | 326 | 326 |
+| checks, choice, start | 1,152 | 916 | 916 | 920 | 916 | 916 | 916 | 912 | 924 | 924 |
 | CRC-32, delay, copy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 |
-| medium layer | 448 | 330 | 330 | 200 | 330 | 382 | 326 | 338 | 338 | 338 |
-| eMMC device | 768 | 680 | 680 | 0 | 680 | 680 | 452 | 682 | 682 | 682 |
+| medium layer | 448 | 376 | 376 | 254 | 376 | 428 | 384 | 388 | 388 | 388 |
+| eMMC device | 832 | 772 | 772 | 0 | 772 | 772 | 508 | 760 | 760 | 760 |
 | eMMC host | 1,024 | 590 | 586 | 0 | 590 | 590 | 590 | 552 | 540 | 552 |
-| SPI NOR | 448 | 444 | 444 | 444 | 444 | 444 | 444 | 436 | 436 | 434 |
+| SPI NOR | 544 | 508 | 508 | 508 | 508 | 508 | 508 | 502 | 502 | 498 |
 | SPI controller | 512 | 86 | 86 | 86 | 86 | 86 | 86 | 78 | 78 | 78 |
 | UART | 512 | 0 | 0 | 0 | 0 | 156 | 0 | 0 | 0 | 0 |
 | clock controller | 256 | 0 | 0 | 0 | 0 | 0 | 48 | 0 | 0 | 0 |
 | device objects | 128 | 44 | 44 | 24 | 44 | 60 | 56 | 44 | 44 | 44 |
 | stream | 192 | 0 | 0 | 0 | 0 | 128 | 0 | 0 | 0 | 0 |
 | hooks of chip and board | 1,536 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| padding | | 4 | 4 | 4 | 4 | 4 | 4 | 6 | 6 | 4 |
-| **image** | 8,192 | **3,728** | **3,724** | **2,288** | **3,728** | **4,152** | **3,600** | **3,664** | **3,664** | **3,672** |
+| padding | | 6 | 6 | 6 | 6 | 6 | 6 | 4 | 4 | 4 |
+| **image** | 8,192 | **3,972** | **3,968** | **2,448** | **3,972** | **4,372** | **3,820** | **3,896** | **3,896** | **3,904** |
 | variables in RAM | | 580 | 580 | 580 | 580 | 588 | 584 | 584 | 584 | 584 |
 
 The deepest stack seen on the emulator is 504 bytes with the DW MSHC and 520 with the DWC_mshc, both in a BL1 with a stream; `sim.start` fails above 600.

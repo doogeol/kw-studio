@@ -82,6 +82,8 @@ int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_
 {
     uint32_t r, t;
 
+    if (area > 2u || lba >= KW_ROM_LBA_CEIL)            /* behind the slots: nothing is sent. The area goes into a CMD6, where */
+        return -1;                                      /* a larger number would change the boot configuration of the device */
     for (t = 0; t < 2; t++) {
         if (!(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area)) &&
             !kw_mmc_host_cmd(dev, KW_MMC_CMD17, sector ? lba : lba << 9, &r) && !kw_mmc_host_read512(dev, dst))

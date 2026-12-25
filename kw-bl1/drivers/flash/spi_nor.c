@@ -69,6 +69,8 @@ static int spi_nor_read(const struct kw_device *dev, uint32_t off, uint8_t *dst,
     const struct spi_nor_cfg *c = dev->cfg;
     uint32_t r;
 
+    if (!span_ok(off, len, KW_BL1_NOR_CEIL))
+        return -1;                                      /* behind the slots: nothing is sent */
     kw_spi_cs(c->bus, 1);
     r = kw_spi_xfer(c->bus, 0x03);
     r = address(c->bus, r, off);
@@ -85,6 +87,9 @@ static int spi_nor_program(const struct kw_device *dev, uint32_t off, const uint
     uint32_t r;
     int e;
 
+    /* A tried word in block 1, the state record, of slot 3 or 4 (contract 2.5, 3): BL1 has nothing else to write. */
+    if (len != 4u || (off & 15u) || (off & 511u) - 32u > 48u || (off >> 9 != 256u + 1u && off >> 9 != 1152u + 1u))
+        return -1;
     if (op(c->bus, 0x06))
         return -1;
     kw_spi_cs(c->bus, 1);
