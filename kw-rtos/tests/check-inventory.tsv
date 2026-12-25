@@ -2455,3 +2455,180 @@ test_trig_model.c	549	one_frame	model_soft().what == NONE
 test_trig_model.c	588	one_run	trig.stats.dropped == (KW_CFG_TRIG_STATS ? dropped & 0xFFFFu : 0u)
 test_trig_model.c	589	one_run	trig.stats.overrun == (KW_CFG_TRIG_STATS ? overruns & 0xFFFFu : 0u) && trig.stats.refire == 0u
 test_trig_model.c	609	seen	reports[i] > 50u
+test_trig_txn.c	37		met_
+test_trig_txn.c	57	letter	c->frame == kw_trig_frame(c->trig) && (c->job == NULL || c->job->due == c->frame)
+test_trig_txn.c	116	begin	kw_trig_init(&trig, c) == KW_OK
+test_trig_txn.c	125	nothing_left	trig.n_jobs == 0u && trig.n_rep_hard == 0u && trig.n_rep_soft == 0u && trig.head == NULL && trig.tail == NULL
+test_trig_txn.c	126	nothing_left	trig.hint[0] == NULL && trig.hint[1] == NULL && trig.run[0] == NULL && trig.soft[0] == NULL
+test_trig_txn.c	132	finish	kw_trig_destroy(&trig) == KW_OK
+test_trig_txn.c	142	bundle	kw_trig_txn_add(x, make(from + i, (char)(name + (char)i), 0, 0, 0)) == KW_OK
+test_trig_txn.c	147	kw_test_area_init	kw_workq_start(&wq, "trigwq", wq_stack, sizeof(wq_stack), 5, KW_AFFINITY_ANY) == KW_OK
+test_trig_txn.c	169	test_order	kw_trig_set_swap(&trig, &set, NULL) == 0
+test_trig_txn.c	171	test_order	kw_trig_post(&trig, make(0, 'p', 0, 0, 0), 2, NULL) == KW_OK
+test_trig_txn.c	172	test_order	kw_trig_post(&trig, make(1, 'q', FIRST, 0, 0), 3, NULL) == KW_OK
+test_trig_txn.c	173	test_order	kw_trig_post(&trig, make(2, 'r', 0, 0, 0), 3, NULL) == KW_OK
+test_trig_txn.c	174	test_order	kw_trig_post(&trig, make(3, 's', FIRST, 0, 0), 4, NULL) == KW_OK
+test_trig_txn.c	176	test_order	kw_trig_txn_add(&x, make(4, 'a', 0, 0, 0)) == KW_OK && kw_trig_txn_add(&x, make(5, 'b', FIRST, 0, 0)) == KW_OK
+test_trig_txn.c	177	test_order	kw_trig_txn_add(&x, make(6, 'c', 0, 2, 2)) == KW_OK && kw_trig_txn_add(&x, make(7, 'd', FIRST, 0, 0)) == KW_OK
+test_trig_txn.c	178	test_order	trig.n_jobs == 4u && job[4].trig == NULL
+test_trig_txn.c	179	test_order	kw_trig_txn_commit(&x, 3, &got) == KW_OK && got == 3u && trig.n_jobs == 8u && trig.n_rep_hard == 1u
+test_trig_txn.c	180	test_order	kw_trig_post(&trig, make(8, 'y', 0, 0, 0), 3, NULL) == KW_OK
+test_trig_txn.c	181	test_order	kw_trig_post(&trig, make(9, 'z', FIRST, 0, 0), 3, NULL) == KW_OK
+test_trig_txn.c	182	test_order	frame_is("1") && frame_is("1p") && frame_is("qbdz1racy") && frame_is("s1") && frame_is("1c") && frame_is("1")
+test_trig_txn.c	187	test_order	kw_trig_txn_commit(&x, 7, NULL) == KW_OK && trig.hint[0] == &job[1] && trig.hint[1] == NULL && trig.tail == &job[1]
+test_trig_txn.c	189	test_order	kw_trig_txn_add(&x, make(2, 'c', FIRST, 0, 0)) == KW_OK && kw_trig_txn_add(&x, make(3, 'd', FIRST, 0, 0)) == KW_OK
+test_trig_txn.c	190	test_order	kw_trig_txn_commit(&x, 7, NULL) == KW_OK && trig.hint[0] == &job[1] && trig.hint[1] == &job[3] && trig.head == &job[2]
+test_trig_txn.c	191	test_order	kw_trig_attach(&trig, make(4, 'e', 0, 0, 0), NULL) == KW_OK
+test_trig_txn.c	192	test_order	kw_trig_attach(&trig, make(5, 'f', FIRST, 0, 0), NULL) == KW_OK
+test_trig_txn.c	193	test_order	kw_trig_cancel(&job[0], &got) == KW_TRIG_REMOVED && got == 7u
+test_trig_txn.c	194	test_order	frame_is("cdf1be")
+test_trig_txn.c	205	test_order	kw_trig_txn_add(&x, &job[0]) == KW_OK && kw_trig_txn_add(&x, &job[1]) == KW_OK && kw_trig_txn_add(&x, &job[2]) == KW_OK
+test_trig_txn.c	206	test_order	kw_trig_txn_commit(&x, 8, &got) == KW_OK && got == 8u
+test_trig_txn.c	207	test_order	kw_sem_take(&sem, KW_NO_WAIT) == KW_EAGAIN && frame_is("1") && kw_sem_take(&sem, KW_NO_WAIT) == KW_OK
+test_trig_txn.c	208	test_order	kw_thread_notify_wait(4, KW_NO_WAIT, &bits) == KW_OK && bits == 4u
+test_trig_txn.c	213	test_order	kw_trig_txn_commit(&x, 9, &got) == KW_OK && got == 9u && kw_trig_txn_commit(&x, 8, &got) == KW_ELATE && got == 9u
+test_trig_txn.c	225	refused	kw_trig_txn_commit(x, frame, &got) == r && got == 77u
+test_trig_txn.c	228	refused	memcmp(&before, &trig, sizeof(trig)) == 0 && memcmp(&was, x, sizeof(was)) == 0
+test_trig_txn.c	233	refused	j->trig == NULL && j->state == 0u
+test_trig_txn.c	243	test_nothing	quiet_until(5)
+test_trig_txn.c	249	test_nothing	trig.stats.late_post == (KW_CFG_TRIG_STATS ? 3u : 0u)
+test_trig_txn.c	252	test_nothing	kw_trig_post(&trig, make(10u + i, (char)('0' + (char)i), 0, 0, 0), 7, NULL) == KW_OK
+test_trig_txn.c	254	test_nothing	frame_is("") && frame_is("012345")
+test_trig_txn.c	257	test_nothing	kw_trig_txn_commit(&x, 9, &got) == KW_OK && got == 9u
+test_trig_txn.c	258	test_nothing	frame_is("") && frame_is("abc") && frame_is("")
+test_trig_txn.c	262	test_nothing	kw_trig_attach(&trig, &job[1], NULL) == KW_OK && kw_trig_cancel(&job[0], NULL) == KW_TRIG_IDLE
+test_trig_txn.c	263	test_nothing	frame_is("b")
+test_trig_txn.c	267	test_nothing	kw_trig_attach(&trig, make(20, 'x', 0, 0, 0), NULL) == KW_OK && kw_trig_attach(&trig, &job[i], NULL) == KW_OK
+test_trig_txn.c	268	test_nothing	frame_is(i == 0u ? "xa" : "xc")
+test_trig_txn.c	272	test_nothing	kw_trig_attach(&trig, &job[0], NULL) == KW_OK && frame_is("a")
+test_trig_txn.c	275	test_nothing	kw_trig_txn_commit(&x, 15, NULL) == KW_OK && frame_is("abc")
+test_trig_txn.c	296	limits_of	kw_trig_txn_commit(&x, 10, NULL) == KW_OK && POST(0, 10) == KW_ENOSPC
+test_trig_txn.c	299	limits_of	kw_trig_txn_commit(&x, 9, NULL) == KW_OK
+test_trig_txn.c	303	limits_of	kw_trig_cancel(&job[0], NULL) == KW_TRIG_REMOVED
+test_trig_txn.c	304	limits_of	kw_trig_txn_commit(&x, 11, NULL) == KW_OK
+test_trig_txn.c	309	limits_of	kw_trig_txn_commit(&x, 12, NULL) == KW_OK && trig.n_jobs == 8u
+test_trig_txn.c	321	limits_of	kw_trig_txn_commit(&x, 30, NULL) == KW_OK && POST(0, 30) == KW_ENOSPC && POST(0, 31) == KW_OK && POST(0, 31) == KW_OK
+test_trig_txn.c	322	limits_of	POST(0, 31) == KW_ENOSPC
+test_trig_txn.c	336	limits_of	POST(0, 100u + i) == KW_OK
+test_trig_txn.c	341	limits_of	kw_trig_cancel(&job[next - 4u], NULL) == KW_TRIG_REMOVED && kw_trig_txn_commit(&x, 200, NULL) == KW_OK
+test_trig_txn.c	342	limits_of	trig.n_jobs == 12u
+test_trig_txn.c	355	limits_of	kw_trig_txn_add(&x, make_in(mode == KW_TRIG_SOFT ? KW_TRIG_ISR : KW_TRIG_SOFT, 100, '.', 0, 0, 0)) == KW_OK
+test_trig_txn.c	356	limits_of	kw_trig_txn_commit(&x, 5, NULL) == KW_OK && trig.n_jobs == 5u
+test_trig_txn.c	357	limits_of	kw_trig_txn_add(&x, make_in(mode == KW_TRIG_SOFT ? KW_TRIG_ISR : KW_TRIG_SOFT, 101, '.', 0, 0, 0)) == KW_OK
+test_trig_txn.c	359	limits_of	kw_trig_txn_commit(&x, 6, NULL) == KW_OK
+test_trig_txn.c	388	test_failed_add	kw_trig_init(&second, &no_queue) == KW_OK
+test_trig_txn.c	390	test_failed_add	kw_trig_txn_add(&x, &job[0]) == KW_EBUSY
+test_trig_txn.c	393	test_failed_add	kw_trig_txn_add(&x, &job[1]) == KW_EBUSY && x.n_hard == 2u
+test_trig_txn.c	396	test_failed_add	kw_trig_attach(&trig, make(1, 'z', 0, 0, 0), NULL) == KW_OK && kw_trig_txn_add(&x, &job[1]) == KW_EBUSY
+test_trig_txn.c	398	test_failed_add	kw_trig_attach(&second, make(2, 'z', 0, 0, 0), NULL) == KW_OK && kw_trig_txn_add(&x, &job[2]) == KW_EBUSY
+test_trig_txn.c	399	test_failed_add	kw_trig_cancel(&job[2], NULL) == KW_TRIG_REMOVED && kw_trig_destroy(&second) == KW_OK
+test_trig_txn.c	400	test_failed_add	kw_trig_cancel(&job[1], NULL) == KW_TRIG_REMOVED
+test_trig_txn.c	404	test_failed_add	kw_trig_txn_add(&x, &job[2]) == KW_ENOTSUP
+test_trig_txn.c	407	test_failed_add	kw_trig_txn_add(&x, &job[3]) == KW_EINVAL && kw_trig_txn_add(&x, make(4, 'b', 0, 0, 0)) == KW_OK
+test_trig_txn.c	410	test_failed_add	kw_trig_txn_add(&x, make(5, 'c', 0, (uint16_t)(HORIZON + 1u), 0)) == KW_EINVAL
+test_trig_txn.c	414	test_failed_add	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 5, 'c', 0, 0, 0)) == KW_ENOTSUP
+test_trig_txn.c	419	test_failed_add	kw_trig_txn_add(&x, make(i, '.', i % 2u != 0u ? FIRST : 0u, 1, 0)) == KW_OK
+test_trig_txn.c	420	test_failed_add	kw_trig_txn_add(&x, make(255, '.', 0, 0, 0)) == KW_ENOSPC && x.n_hard == 255u && x.n_rep_hard == 255u
+test_trig_txn.c	421	test_failed_add	kw_trig_txn_commit(&x, 1, NULL) == KW_ENOSPC && trig.n_jobs == 0u
+test_trig_txn.c	422	test_failed_add	frame_is("") && kw_trig_frame(&trig) == 1u
+test_trig_txn.c	456	test_running	kw_trig_attach(&trig, &job[0], NULL) == KW_OK && frame_is("a") && from_fn[1] == KW_OK && from_fn[3] == KW_OK
+test_trig_txn.c	457	test_running	fn_got == 3u && job[0].due == 3u && trig.n_jobs == 2u && trig.head == &job[1] && trig.tail == &job[0]
+test_trig_txn.c	458	test_running	frame_is("") && frame_is("ba") && frame_is("") && frame_is("ba")
+test_trig_txn.c	460	test_running	frame_is("") && frame_is("ba") && from_fn[1] == KW_OK && from_fn[2] == KW_TRIG_RUNNING && from_fn[3] == KW_EBUSY
+test_trig_txn.c	461	test_running	fn_got == 0u && kw_trig_cancel(&job[1], NULL) == KW_TRIG_IDLE
+test_trig_txn.c	464	test_running	kw_trig_attach(&trig, &job[0], NULL) == KW_OK && frame_is("a")
+test_trig_txn.c	465	test_running	from_fn[1] == KW_OK && from_fn[2] == KW_OK && from_fn[3] == KW_EBUSY && trig.n_jobs == 1u
+test_trig_txn.c	466	test_running	kw_trig_cancel(&job[0], NULL) == KW_TRIG_REMOVED
+test_trig_txn.c	470	test_running	kw_trig_attach(&trig, &job[0], NULL) == KW_OK && frame_is("a") && from_fn[1] == KW_EBUSY && from_fn[3] == KW_EBUSY
+test_trig_txn.c	471	test_running	trig.n_jobs == 1u && job[0].due == kw_trig_frame(&trig) + 5u
+test_trig_txn.c	472	test_running	quiet_until(job[0].due - 1u) && frame_is("a") && from_fn[1] == KW_OK && from_fn[3] == KW_OK && trig.n_rep_hard == 1u
+test_trig_txn.c	473	test_running	kw_trig_cancel(&job[0], NULL) == KW_TRIG_REMOVED && kw_trig_cancel(&job[1], NULL) == KW_TRIG_REMOVED
+test_trig_txn.c	476	test_running	kw_trig_attach(&trig, &job[3], NULL) == KW_OK
+test_trig_txn.c	477	test_running	kw_trig_txn_commit(&x, kw_trig_frame(&trig) + 1u, NULL) == KW_EBUSY && trig.n_jobs == 1u
+test_trig_txn.c	478	test_running	frame_is("d")
+test_trig_txn.c	497	commit_list	kw_trig_txn_commit(&x, frame, &got) == KW_OK && got == frame
+test_trig_txn.c	506	test_list	frame_is("A")
+test_trig_txn.c	508	test_list	kw_trig_txn_add(&x, make(0, 'x', KW_TRIG_F_GROUP(1), 1, 0)) == KW_OK
+test_trig_txn.c	509	test_list	kw_trig_txn_add(&x, make(1, 'y', KW_TRIG_F_GROUP(2) | FIRST, 1, 0)) == KW_OK
+test_trig_txn.c	510	test_list	kw_trig_txn_add(&x, make(2, 'z', 0, 0, 0)) == KW_OK
+test_trig_txn.c	514	test_list	kw_trig_txn_commit(&x, 4, NULL) == KW_OK
+test_trig_txn.c	515	test_list	frame_is("A") && frame_is("A") && frame_is("yBz") && frame_is("yB")
+test_trig_txn.c	517	test_list	kw_trig_cancel(&job[0], NULL) == KW_TRIG_REMOVED && kw_trig_cancel(&job[1], NULL) == KW_TRIG_REMOVED
+test_trig_txn.c	524	test_list	frame_is("B") && frame_is("B") && frame_is("A")
+test_trig_txn.c	527	test_list	kw_trig_txn_add(&x, make(0, 'x', KW_TRIG_F_GROUP(1), 0, 0)) == KW_OK
+test_trig_txn.c	528	test_list	kw_trig_txn_add(&x, make(1, 'y', 0, 0, 0)) == KW_OK
+test_trig_txn.c	530	test_list	kw_trig_txn_commit(&x, 9, NULL) == KW_OK && frame_is("y")
+test_trig_txn.c	543	test_list_far	kw_trig_set_swap(&trig, &set_a, NULL) == 0
+test_trig_txn.c	547	test_list_far	kw_trig_txn_commit(&x, start[i] + HORIZON, NULL) == KW_OK
+test_trig_txn.c	549	test_list_far	frame_is("A")
+test_trig_txn.c	550	test_list_far	frame_is("Babc") && frame_is("B") && kw_trig_frame(&trig) == start[i] + HORIZON + 1u
+test_trig_txn.c	563	test_list_replaced	frame_is("A") && frame_is("A") && frame_is("C") && frame_is("C") && frame_is("C") && frame_is("C")
+test_trig_txn.c	566	test_list_replaced	frame_is("C") && frame_is("C") && frame_is("C") && frame_is("B")
+test_trig_txn.c	568	test_list_replaced	kw_trig_set_swap(&trig, &set_c, &from) == 0 && from == 11u
+test_trig_txn.c	569	test_list_replaced	frame_is("C") && frame_is("C") && frame_is("C") && frame_is("C")
+test_trig_txn.c	583	dead	0
+test_trig_txn.c	615	test_list_release	frame_is("b")
+test_trig_txn.c	619	test_list_release	frame_is("a") && frame_is("a")
+test_trig_txn.c	622	test_list_release	frame_is("c") && frame_is("c")
+test_trig_txn.c	624	test_list_release	frame_is("d")
+test_trig_txn.c	628	test_list_release	frame_is("d")
+test_trig_txn.c	630	test_list_release	frame_is("b") && frame_is("b")
+test_trig_txn.c	634	test_list_release	kw_trig_attach(&trig, &job[0], NULL) == KW_OK
+test_trig_txn.c	639	test_list_release	frame_is("b")
+test_trig_txn.c	642	test_list_release	frame_is("c") && frame_is("c")
+test_trig_txn.c	646	test_list_release	frame_is("c") && swap_result == 1
+test_trig_txn.c	648	test_list_release	frame_is("c") && frame_is("c")
+test_trig_txn.c	649	test_list_release	kw_trig_cancel(&job[0], NULL) == KW_TRIG_REMOVED
+test_trig_txn.c	672	now_is	kw_trig_attach(&trig, &job[200], &now_frame) == KW_OK
+test_trig_txn.c	688	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 0, 'a', 0, 0, 0)) == KW_OK
+test_trig_txn.c	689	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_ISR, 1, 'b', 0, 0, 0)) == KW_OK
+test_trig_txn.c	690	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 2, 'c', FIRST, 0, 0)) == KW_OK
+test_trig_txn.c	691	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_ISR, 3, 'd', FIRST, 1, 2)) == KW_OK
+test_trig_txn.c	692	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 4, 'e', 0, 1, 2)) == KW_OK
+test_trig_txn.c	694	test_soft	kw_trig_txn_commit(&x, 2, NULL) == KW_OK && trig.n_rep_hard == 1u && trig.n_rep_soft == 1u
+test_trig_txn.c	695	test_soft	frame_is("") && frame_is("d1bc2ae") && frame_is("d12e") && frame_is("12")
+test_trig_txn.c	698	test_soft	kw_trig_attach(&trig, make_in(KW_TRIG_SOFT, 5, 'p', 0, 0, 0), NULL) == KW_OK
+test_trig_txn.c	699	test_soft	kw_trig_attach(&trig, make_in(KW_TRIG_SOFT, 6, 'q', FIRST, 0, 0), NULL) == KW_OK
+test_trig_txn.c	701	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 0, 'a', 0, 2, 2)) == KW_OK
+test_trig_txn.c	702	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 1, 'b', FIRST, 0, 0)) == KW_OK
+test_trig_txn.c	703	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 2, 'c', KW_TRIG_F_GROUP(4), 0, 0)) == KW_OK
+test_trig_txn.c	704	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 3, 'd', KW_TRIG_F_GROUP(3), 0, 0)) == KW_OK
+test_trig_txn.c	705	test_soft	now_is(&x, "1!qb2pad") && now_result == KW_OK && now_got == 5u
+test_trig_txn.c	706	test_soft	frame_is("12") && frame_is("12a")
+test_trig_txn.c	710	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, 0, 'a', 0, 0, 0)) == KW_OK
+test_trig_txn.c	713	test_soft	now_is(&x, "1!2") && now_result == KW_ELATE && now_got == 0u
+test_trig_txn.c	715	test_soft	kw_trig_txn_add(&x, &job[0]) == KW_OK && kw_trig_txn_add(&x, make(1, 'b', 0, 0, 0)) == KW_OK
+test_trig_txn.c	716	test_soft	now_is(&x, "1!2") && now_result == KW_ELATE
+test_trig_txn.c	718	test_soft	now_is(&x, "1!2") && now_result == KW_ELATE
+test_trig_txn.c	722	test_soft	kw_trig_attach(&trig, make_in(KW_TRIG_SOFT, 10u + i, 'x', 0, 0, 0), NULL) == KW_OK
+test_trig_txn.c	725	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, i, 'a', 0, 0, 0)) == KW_OK
+test_trig_txn.c	726	test_soft	now_is(&x, "1!2xxxxxx") && now_result == KW_ENOSPC
+test_trig_txn.c	728	test_soft	kw_trig_attach(&trig, make_in(KW_TRIG_SOFT, 10u + i, 'x', 0, 0, 0), NULL) == KW_OK
+test_trig_txn.c	729	test_soft	now_is(&x, "1!2xxxxxaaa") && now_result == KW_OK
+test_trig_txn.c	731	test_soft	kw_trig_post_in(&trig, make_in(KW_TRIG_SOFT, 10u + i, 'x', 0, 0, 0), 3, NULL) == KW_OK
+test_trig_txn.c	733	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, i, 'a', 0, i == 0u, 1)) == KW_OK
+test_trig_txn.c	734	test_soft	now_is(&x, "1!2aaa") && now_result == KW_OK
+test_trig_txn.c	736	test_soft	kw_trig_txn_add(&x, make_in(KW_TRIG_SOFT, i, 'a', 0, 1, 1)) == KW_OK
+test_trig_txn.c	737	test_soft	now_is(&x, "1!2") && now_result == KW_ENOSPC
+test_trig_txn.c	738	test_soft	frame_is("12xxxxxxx")
+test_trig_txn.c	752	test_walk	kw_trig_post(&trig, make(i, '.', 0, 0, 0), 100u + 2u * i, NULL) == KW_OK
+test_trig_txn.c	755	test_walk	kw_trig_txn_commit(&x, 499, NULL) == KW_OK && kw_trig_walked - w == 10u
+test_trig_txn.c	758	test_walk	kw_trig_txn_commit(&x, 101, NULL) == KW_OK && kw_trig_walked - w == 11u
+test_trig_txn.c	761	test_walk	kw_trig_txn_commit(&x, 498, NULL) == KW_OK && kw_trig_walked - w == 10u + 205u
+test_trig_txn.c	763	test_walk	kw_trig_txn_add(&x, make(220, '.', 0, 1, 0)) == KW_OK
+test_trig_txn.c	765	test_walk	kw_trig_txn_commit(&x, 1, NULL) == KW_OK && kw_trig_walked - w == 12u + 215u
+test_trig_txn.c	768	test_walk	kw_trig_txn_commit(&x, 101, NULL) == KW_ENOSPC && kw_trig_walked - w == 35u
+test_trig_txn.c	819	poster_main	kw_trig_txn_add(&x, &p->job[(k + i) % PARTS]) == KW_OK
+test_trig_txn.c	824	poster_main	a == KW_OK || a == KW_ELATE
+test_trig_txn.c	826	poster_main	(int32_t)(kw_trig_frame(&trig) - frame) >= 0 && got == ~frame
+test_trig_txn.c	829	poster_main	got == frame
+test_trig_txn.c	834	poster_main	kw_trig_cancel(&p->job[k], NULL) == KW_TRIG_IDLE && GET(p->runs[k]) == p->in
+test_trig_txn.c	836	poster_main	GET(p->frame[k]) == frame
+test_trig_txn.c	855	test_race	kw_thread_create(&th[i], "t", i < POSTERS ? poster_main : source_main, i < POSTERS ? &posters[i] : NULL, stacks[i], sizeof(stacks[i]), 10, KW_AFFINITY_ANY) == KW_OK
+test_trig_txn.c	858	test_race	kw_thread_join(&th[i], 10u * AWAIT_TICKS) == KW_OK
+test_trig_txn.c	859	test_race	posters[i].in + posters[i].late == ROUNDS && posters[i].in > 0u && posters[i].late > 0u
+test_trig_txn.c	862	test_race	kw_thread_join(&th[POSTERS], AWAIT_TICKS) == KW_OK
+test_trig_model.c	447	one_bundle	kw_trig_walked == before_
+test_trig_model.c	450	one_bundle	a == b && got == (b == KW_OK ? now + d : NOTHING)
+test_trig_model.c	451	one_bundle	kw_trig_walked - before_ <= jobs + 2u * n
+test_trig_model.c	503	one_call	a == b

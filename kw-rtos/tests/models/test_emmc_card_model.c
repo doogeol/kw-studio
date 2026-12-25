@@ -315,7 +315,7 @@ static void test_transfers(void)
     CHECK(cmd(17, 1024) == EMMC_RSP_48 && rsp[0] >> 31 && cmd(17, 1023) == EMMC_RSP_48 && rd() == 1);
     sw(0x02B30700u);
     CHECK(holds(1, 100, 20) && holds(0, 100, 1) && !holds(2, 100, 20));
-    CLEAN();
+    BROKEN(3u);                         /* answered as the standard says, and counted: a driver knows where the end is */
 
     /* Write protection: the data are dropped, and the status after the write says so. */
     c.cfg.boot_wp = 2;
@@ -332,7 +332,7 @@ static void test_transfers(void)
     settle();
     CHECK(holds(0, 5, 30) && cmd(17, 513) == EMMC_RSP_48 && rsp[0] == 0x40000900u && rd() == 0);
     CHECK(cmd(17, 2097151u * 512u) == EMMC_RSP_48 && rd() == 1 && cmd(17, 2097152u * 512u) == EMMC_RSP_48 && rsp[0] >> 31);
-    CLEAN();
+    BROKEN(1u);
     fixture('A');
     c.cfg.native_4k = 1;
     emmc_card_ext_csd(&c)[61] = 1;
@@ -489,7 +489,33 @@ static void test_options(void)
     CHECK(cmd(17, 8) == EMMC_RSP_48 && rd() == 1 && out[0] == 0xFFu);
     e[231] = 0;
     CHECK(cmd(35, 7) == EMMC_RSP_48 && cmd(36, 8) == EMMC_RSP_48 && cmd(38, 1) == EMMC_RSP_48 && rsp[0] == 0x08000900u);
+    BROKEN(3u);                         /* CMD38 without CMD36, an end before the start, CMD36 without CMD35 */
+}
+
+/* Requests that run over the end of an area, and a range that the test has closed. */
+static void test_judge(void)
+{
+    ready('A');
+    CHECK(cmd(23, 4) == EMMC_RSP_48 && cmd(18, 30535676u) == EMMC_RSP_48 && rd() == 1 && cmd(12, 0) == EMMC_RSP_48);
     CLEAN();
+    CHECK(cmd(23, 5) == EMMC_RSP_48 && cmd(18, 30535676u) == EMMC_RSP_48 && rd() == 1 && cmd(12, 0) == EMMC_RSP_48);
+    BROKEN(1u);
+    emmc_card_forbid(&c, 0, 100, 200);
+    CHECK(cmd(17, 150) == EMMC_RSP_48 && rd() == 1);
+    CHECK(cmd(24, 99) == EMMC_RSP_48 && wr() == 2);
+    settle();
+    CHECK(cmd(24, 200) == EMMC_RSP_48 && wr() == 2);
+    settle();
+    CLEAN();
+    CHECK(cmd(24, 100) == EMMC_RSP_48 && wr() == 2);
+    settle();
+    BROKEN(1u);
+    CHECK(cmd(35, 0) == EMMC_RSP_48 && cmd(36, 99) == EMMC_RSP_48);
+    CLEAN();
+    CHECK(cmd(35, 0) == EMMC_RSP_48 && cmd(36, 100) == EMMC_RSP_48);
+    BROKEN(1u);
+    CHECK(cmd(35, 30535680u) == EMMC_RSP_48);
+    BROKEN(1u);
 }
 
 /* Everything that the host must not do. */
@@ -714,6 +740,7 @@ int main(void)
     test_transfers();
     test_data_faults();
     test_options();
+    test_judge();
     test_rules();
     test_tools();
     printf("1 cores, %d checks, %d failures\n", checks, failures);

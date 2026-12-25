@@ -399,15 +399,20 @@ static kw_trig_job_t *place(const kw_trig_t *t, const kw_trig_job_t *j, uint32_t
     return p;
 }
 
-/* Put j behind p into the list with these ends; NULL: to the front. */
-static void put(kw_trig_job_t **first, kw_trig_job_t **last, kw_trig_job_t *j, kw_trig_job_t *p)
+/* Put a chain of jobs, from a to z, behind p into the list with these ends; NULL: to the front. */
+static void splice(kw_trig_job_t **first, kw_trig_job_t **last, kw_trig_job_t *a, kw_trig_job_t *z, kw_trig_job_t *p)
 {
     kw_trig_job_t *q = p != NULL ? p->next : *first;
 
-    j->prev = p;
-    j->next = q;
-    *(p != NULL ? &p->next : first) = j;
-    *(q != NULL ? &q->prev : last) = j;
+    a->prev = p;
+    z->next = q;
+    *(p != NULL ? &p->next : first) = a;
+    *(q != NULL ? &q->prev : last) = z;
+}
+
+static void put(kw_trig_job_t **first, kw_trig_job_t **last, kw_trig_job_t *j, kw_trig_job_t *p)
+{
+    splice(first, last, j, j, p);
 }
 
 static void put_in_line(kw_trig_t *t, kw_trig_job_t *j, kw_trig_job_t *p)
@@ -438,7 +443,13 @@ static uint32_t groups_on(const kw_trig_t *t)
     return 1u | (t->set != NULL ? t->set->groups : 0u);
 }
 
-/* The new state of a job that waits for its turn. What it does at this moment, and who waits for that, stays. */
+/* The new state of a job that is put into the line, or that waits for its turn. What it does at this moment, and who waits for
+ * that, stays. */
+static uint8_t state_line(const kw_trig_job_t *j)
+{
+    return (uint8_t)((j->state & (JOB_BUSY | JOB_WAIT)) | JOB_LINE);
+}
+
 static uint8_t state_run(const kw_trig_job_t *j, uint32_t groups)
 {
     return (uint8_t)((j->state & (JOB_BUSY | JOB_WAIT)) | JOB_RUN | ((groups >> (j->e.flags >> 4) & 1u) != 0u ? 0u : JOB_MUTE));
@@ -499,7 +510,7 @@ static int admit(kw_trig_t *t, kw_trig_job_t *j)
                 j->state = state_run(j, groups_on(t));
             } else {
                 put_in_line(t, j, p);
-                j->state = (uint8_t)((j->state & (JOB_BUSY | JOB_WAIT)) | JOB_LINE);
+                j->state = state_line(j);
             }
             j->trig = t;
             return KW_OK;
@@ -966,23 +977,214 @@ void kw_trig_fire(kw_trig_t *t)
     stage_end(t, STAGE_ISR, 0);
 }
 
+/* A replacement for the next frame takes place at once if no frame runs: the old list is free then, and whatever comes later
+ * must not bring it back. Lock held. */
+static void settle(kw_trig_t *t)
+{
+    if (t->has_next != 0u && t->done == t->seq && t->next_from == t->seq + 1u) {
+        t->set = t->next_set;
+        t->next_set = NULL;
+        t->has_next = 0;
+    }
+}
+
+/* Replace the standing list in `frame`, which has not started. Lock held. */
+static void replace(kw_trig_t *t, const kw_trig_set_t *set, uint32_t frame)
+{
+    settle(t);                              /* one that is in force already is not taken back */
+    t->next_set = set;
+    t->next_from = frame;
+    t->has_next = 1;
+    settle(t);
+}
+
 int kw_trig_set_swap(kw_trig_t *t, const kw_trig_set_t *set, uint32_t *from)
 {
     uint32_t key = kw_spin_lock(&t->lock), next = t->seq + 1u;
     int busy = t->done != t->seq;
 
-    if (busy) {
-        t->next_set = set;
-        t->next_from = next;
-        t->has_next = 1;
-    } else {                                /* no frame runs: nothing may point to the old list when this returns */
-        t->set = set;
-        t->has_next = 0;
-    }
+    replace(t, set, next);
     kw_spin_unlock(&t->lock, key);
     if (from != NULL)
         *from = next;
     return busy;
+}
+
+/* ---- bundles ----------------------------------------------------------- */
+/* The jobs of a bundle are chained by their own links, in the order of the line: it is put there in two pieces. A job that the
+ * kernel may put into the line by itself (JOB_SEAT) cannot be in a bundle, because that would use the same links. */
+
+/* Whether nobody but the caller uses the links of j. It can be asked without the lock: only a call that posts j makes it false. */
+static int links_free(const kw_trig_t *t, const kw_trig_job_t *j)
+{
+    const kw_trig_t *o = owner(j);
+
+    return o == NULL || (o == t && (*(const volatile uint8_t *)&j->state & ~(JOB_BUSY | JOB_WAIT)) == 0u);
+}
+
+/* Look for the place of a bundle in a list that is sorted like the line, in one walk.
+ *   whole   the bundle has repeated jobs, which count in every frame
+ *   at      gets the jobs behind which its jobs without and with KW_TRIG_F_FIRST go; NULL: to the front
+ *   once    for each stage how many jobs the bundle has that run once
+ *   most    is raised to the number of such jobs in `frame`, those of the bundle included, or with `whole` in the fullest frame */
+static void survey(kw_trig_job_t *q, kw_trig_job_t *last, uint32_t frame, int whole, kw_trig_job_t *at[2],
+                   const uint32_t once[2], uint32_t most[2])
+{
+    uint32_t n[2] = { 0, 0 }, s;
+
+    at[0] = at[1] = NULL;
+    if (!whole && last != NULL && (int32_t)(last->due - frame) < 0) {
+        at[0] = at[1] = last;
+        return;
+    }
+    for (; q != NULL; q = q->next) {
+        int32_t d = (int32_t)(q->due - frame);
+
+        if (d > 0 && !whole)
+            break;
+        WALK();
+        if (d <= 0) {
+            at[0] = q;
+            if (d < 0 || IS_FIRST(q))
+                at[1] = q;
+        }
+        if (q->prev == NULL || q->prev->due != q->due)
+            for (s = 0; s < 2u; s++)
+                n[s] = d == 0 ? once[s] : 0u;
+        s = IS_SOFT(q);
+        if (q->period == 0u && (d == 0 || whole) && ++n[s] > most[s])
+            most[s] = n[s];
+    }
+}
+
+/* The chains of a bundle are as kw_trig_txn_add() left them, and each job may be posted. If another call has posted one since then,
+ * its links are other ones or its state says so: the walk stops there and never leaves the bundle. Lock held. */
+static int intact(const kw_trig_t *t, const kw_trig_txn_t *x)
+{
+    uint32_t i;
+
+    for (i = 0; i < 2u; i++) {
+        const kw_trig_job_t *p = NULL, *j;
+
+        for (j = x->h[i]; j != NULL; p = j, j = j->next) {
+            WALK();
+            if (j->prev != p || !links_free(t, j))
+                return 0;
+        }
+        if (p != x->tl[i])
+            return 0;
+    }
+    return 1;
+}
+
+/* Post all jobs of a bundle, or none. With `now` it is for the soft stage of the frame whose ISR stage runs. Lock held. */
+static int admit_all(kw_trig_t *t, const kw_trig_txn_t *x, uint32_t frame, int now)
+{
+    kw_trig_job_t *at[2], *j, **first = now ? &t->soft[0] : &t->head, **last = now ? &t->soft[1] : &t->tail;
+    uint32_t once[2] = { (uint32_t)x->n_hard - x->n_rep_hard, (uint32_t)x->n_soft - x->n_rep_soft };
+    uint32_t most[2] = { once[0], once[1] }, n = (uint32_t)x->n_hard + x->n_soft, i;
+    int whole = x->n_rep_hard + x->n_rep_soft != 0;
+
+    if (n == 0u)
+        return KW_OK;
+    if (t->n_jobs + n > t->cfg->max_jobs)
+        return KW_ENOSPC;
+    if (!now || whole)
+        survey(t->head, t->tail, frame, whole, at, once, most);
+    if (now)
+        survey(t->soft[0], t->soft[1], frame, 0, at, once, most);
+    /* What is in the line keeps the limits in every frame, so a stage for which the bundle has nothing passes. */
+    if (most[0] + t->n_rep_hard + x->n_rep_hard > t->cfg->max_hard || most[1] + t->n_rep_soft + x->n_rep_soft > t->cfg->max_soft)
+        return KW_ENOSPC;
+    for (i = 0; i < 2u; i++) {              /* both may go behind the same job: the first ones come last */
+        if (x->h[i] == NULL)
+            continue;
+        for (j = x->h[i]; j != NULL; j = j->next) {
+            WALK();
+            j->due = frame;
+            j->state = now ? state_run(j, groups_on(t)) : state_line(j);
+            j->trig = t;
+        }
+        splice(first, last, x->h[i], x->tl[i], at[i]);
+        if (!now && frame == t->seq + 1u)
+            t->hint[i] = x->tl[i];
+    }
+    t->n_jobs = (uint8_t)(t->n_jobs + n);
+    t->n_rep_hard = (uint8_t)(t->n_rep_hard + x->n_rep_hard);
+    t->n_rep_soft = (uint8_t)(t->n_rep_soft + x->n_rep_soft);
+    return KW_OK;
+}
+
+void kw_trig_txn_begin(kw_trig_txn_t *x, kw_trig_t *t)
+{
+    memset(x, 0, sizeof(*x));
+    x->trig = t;
+}
+
+int kw_trig_txn_add(kw_trig_txn_t *x, kw_trig_job_t *j)
+{
+    uint32_t i = IS_FIRST(j);
+    const kw_trig_job_t *q = x->h[i];
+    int r = check(x->trig, j);
+
+    while (q != NULL && q != j)
+        q = q->next;
+    if (r == KW_OK && (q != NULL || !links_free(x->trig, j)))
+        r = KW_EBUSY;
+    if (r == KW_OK && (uint32_t)x->n_hard + x->n_soft == 255u)
+        r = KW_ENOSPC;
+    if (r != KW_OK) {
+        if (x->err == 0)
+            x->err = (int8_t)r;
+        return r;
+    }
+    put(&x->h[i], &x->tl[i], j, x->tl[i]);
+    if (IS_SOFT(j)) {
+        x->n_soft++;
+        x->n_rep_soft = (uint8_t)(x->n_rep_soft + (j->period != 0u));
+    } else {
+        x->n_hard++;
+        x->n_rep_hard = (uint8_t)(x->n_rep_hard + (j->period != 0u));
+    }
+    return KW_OK;
+}
+
+void kw_trig_txn_set(kw_trig_txn_t *x, const kw_trig_set_t *set)
+{
+    x->set = set;
+    x->has_set = 1;
+}
+
+int kw_trig_txn_commit(kw_trig_txn_t *x, uint32_t frame, uint32_t *got)
+{
+    kw_trig_t *t = x->trig;
+    uint32_t key, ahead;
+    int r = x->err, now;
+
+    if (r != KW_OK)
+        return r;
+    key = kw_spin_lock(&t->lock);
+    ahead = frame - t->seq;
+    now = ahead == 0u && (t->stage & STAGE_ISR) != 0u && x->n_soft != 0u && x->n_hard == 0u && x->has_set == 0u;
+    if (!intact(t, x)) {
+        r = KW_EBUSY;
+    } else if (ahead > 0x7FFFFFFFu || (ahead == 0u && !now)) {
+        STAT(t->stats.late_post++);
+        r = KW_ELATE;
+    } else if (ahead > KW_CFG_TRIG_HORIZON) {
+        r = KW_EINVAL;
+    } else {
+        r = admit_all(t, x, frame, now);
+        if (r == KW_OK && x->has_set != 0u)
+            replace(t, x->set, frame);
+    }
+    kw_spin_unlock(&t->lock, key);
+    if (r != KW_OK)
+        return r;
+    kw_trig_txn_begin(x, t);
+    if (got != NULL)
+        *got = frame;
+    return KW_OK;
 }
 
 KW_EXPORT_HEADER(trig, "kw/kw_trig.h");
@@ -994,7 +1196,7 @@ KW_EXPORT_RULE(trig, "const KW_TRIG_MISS_DROP KW_TRIG_MISS_LATE KW_TRIG_MISS_OVE
 /* A module that only finds a trigger hands the pointer on. One that sets up its own has memory for it: the key of
  * kw_trig_init() covers the layout. A list leads to its entries, whose functions get the context: kw_trig_set_swap(). */
 KW_EXPORT_RULE(trig, "opaque kw_trig");
-KW_EXPORT_RULE(trig, "nofollow kw_trig_ent kw_trig_job kw_workq");
+KW_EXPORT_RULE(trig, "nofollow kw_trig_ent kw_trig_job kw_trig_set kw_workq");
 KW_EXPORT_ATTR(trig, kw_trig_init, kw_trig_init, "uses=kw_trig,kw_trig_cfg");
 KW_EXPORT(trig, kw_trig_destroy);
 KW_EXPORT(trig, kw_trig_find);
@@ -1009,3 +1211,7 @@ KW_EXPORT_ATTR(trig, kw_trig_post, kw_trig_post, "uses=kw_trig_ctx");
 KW_EXPORT_ATTR(trig, kw_trig_post_in, kw_trig_post_in, "uses=kw_trig_ctx");
 KW_EXPORT_ATTR(trig, kw_trig_cancel, kw_trig_cancel, "uses=kw_trig_ctx");
 KW_EXPORT_ATTR(trig, kw_trig_job_wait, kw_trig_job_wait, "uses=kw_trig_ctx");
+KW_EXPORT(trig, kw_trig_txn_begin);
+KW_EXPORT_ATTR(trig, kw_trig_txn_add, kw_trig_txn_add, "uses=kw_trig_ctx");
+KW_EXPORT_ATTR(trig, kw_trig_txn_set, kw_trig_txn_set, "uses=kw_trig_ent,kw_trig_ctx");
+KW_EXPORT(trig, kw_trig_txn_commit);

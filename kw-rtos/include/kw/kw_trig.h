@@ -25,9 +25,7 @@
  *
  * What the application may rely on in every build with a soft stage: SOFT work runs on the core of kw_trig_fire() after the ISR
  * stage of its frame. If it has not started when the next frame does, it is dropped and reported, or with KW_TRIG_F_RUN_LATE it
- * runs one frame late. A frame may start in the middle of a function of the soft stage, which goes on afterwards.
- *
- * kw_trig_txn_*() are declared only: a program that calls one of them does not link. */
+ * runs one frame late. A frame may start in the middle of a function of the soft stage, which goes on afterwards. */
 #ifndef KW_TRIG_H
 #define KW_TRIG_H
 
@@ -231,9 +229,9 @@ int kw_trig_wait(kw_trig_t *t, uint32_t frame, uint32_t timeout);
  *   from   gets the first frame that uses the new list. May be NULL
  * 0: the old list is not in use any more, its memory is free now. 1: frame *from - 1 still runs with the old list, which is
  * free when kw_trig_done() has reached that frame.
- * Only one replacement can wait: a second call before the next frame takes the place of the first, whose list was then
- * never used and is free at once; the return value is about the list that the running frame uses. Posted jobs stay as they
- * are. Any context, functions of a stage included: they always get 1. */
+ * Only one replacement can wait, those of kw_trig_txn_commit() included: a second call before the first has taken place takes
+ * it back. The list of the first was then never used and is free at once; the return value is about the list that the running
+ * frame uses. Posted jobs stay as they are. Any context, functions of a stage included: they always get 1. */
 int kw_trig_set_swap(kw_trig_t *t, const kw_trig_set_t *set, uint32_t *from);
 
 /* ---- jobs -------------------------------------------------------------- */
@@ -295,25 +293,50 @@ int kw_trig_cancel(kw_trig_job_t *j, uint32_t *from);
 int kw_trig_job_wait(kw_trig_job_t *j, uint32_t timeout);
 
 /* ---- several jobs in one frame ----------------------------------------- */
-/* Jobs, and a standing list, that start in the same frame or not at all. On the stack of the caller; the fields are the
- * kernel's. Part of the module ABI. */
+/* A bundle: jobs, and a standing list, that start in the same frame or not at all. On the stack of the caller, who alone uses
+ * it; the fields are the kernel's. A bundle that is not wanted any more is just left: until kw_trig_txn_commit() the trigger
+ * knows nothing of it. Part of the module ABI. */
 typedef struct kw_trig_txn {
     kw_trig_t *trig;
-    kw_trig_job_t *h[2], *tl[2];        /* first and last job: ISR stage, soft stage */
-    const kw_trig_set_t *set;
-    uint8_t n_hard, n_soft, n_rep_hard, n_rep_soft;
-    uint8_t has_set, rsv[3];
+    kw_trig_job_t *h[2], *tl[2];        /* first and last job: without, with KW_TRIG_F_FIRST */
+    const kw_trig_set_t *set;           /* counts if has_set */
+    uint8_t n_hard, n_soft;             /* jobs of the ISR stage, of the soft stage */
+    uint8_t n_rep_hard, n_rep_soft;     /* repeated ones among them */
+    uint8_t has_set;
+    int8_t err;                         /* why the first kw_trig_txn_add() that failed did so */
+    uint8_t rsv[2];
 } kw_trig_txn_t;
 
-/* Start an empty bundle for the trigger. Any context. */
+/* Make *x, whose content may be anything, an empty bundle for the trigger. Any context. */
 void kw_trig_txn_begin(kw_trig_txn_t *x, kw_trig_t *t);
-/* Add a job. No lock is taken. KW_OK; KW_EBUSY: the job is posted already; KW_EINVAL, KW_EPERM, KW_ENOTSUP as for
- * kw_trig_post(). Any context. */
+
+/* Add a job. It must have been prepared with kw_trig_job_init(), and as long as the bundle is to be committed no other call may
+ * post or prepare it: the bundle uses its memory. In their frame the jobs of a bundle run in the order in which they were added,
+ * those with KW_TRIG_F_FIRST first. No lock is taken; the call looks at each job that was added before.
+ * KW_OK. Else the job is not in the bundle, and kw_trig_txn_commit() will refuse the bundle with the same result, so that only
+ * its result has to be looked at: KW_EBUSY: the job is posted, or in this bundle, already. While its function runs a job for
+ * one frame may be added, by the function or by others, but not a repeated one that has runs left (kw_trig_post() takes that);
+ * KW_ENOSPC: more than 255 jobs; KW_EINVAL, KW_EPERM, KW_ENOTSUP as for kw_trig_post(). Any context. */
 int kw_trig_txn_add(kw_trig_txn_t *x, kw_trig_job_t *j);
-/* Let the bundle replace the standing list as well, in its frame. The list as for kw_trig_set_swap(). Any context. */
+
+/* Let the bundle replace the standing list as well, from its frame on: the groups of its jobs are already those of the new list.
+ *   set   as for kw_trig_set_swap(). A second call takes the place of the first
+ * Any context. */
 void kw_trig_txn_set(kw_trig_txn_t *x, const kw_trig_set_t *set);
-/* Post the bundle for a frame: all of it or, with any result but KW_OK, nothing. Arguments and results as for
- * kw_trig_post(). That one of the jobs is dropped later does not take the others back. Any context. */
+
+/* Post the bundle for a frame: all of it or, with any result but KW_OK, nothing.
+ *   frame   absolute number, at most KW_CFG_TRIG_HORIZON after kw_trig_frame()
+ *   got     gets the frame. May be NULL
+ * KW_OK: every job is posted as if by kw_trig_post(), and the bundle is empty again. That one of the jobs is dropped later does
+ * not take the others back. Else the bundle stays as it was, and can be committed for another frame: the result of
+ * kw_trig_txn_add() that failed; KW_ELATE, KW_EINVAL, KW_ENOSPC as for kw_trig_post(), about all jobs together; KW_EBUSY: a job
+ * was cancelled while its function runs, which has not returned yet, or has been posted by another call since it was added: after
+ * that the bundle has to be made anew. The frame whose ISR stage runs is open for a bundle that has only SOFT jobs and no list.
+ * With a list: it replaces the standing list in that frame, also if that is far ahead. The old one is free when kw_trig_done() has
+ * reached the frame before it. Only one replacement can wait: this one takes back one that has not taken place yet, whose list is
+ * free at once. The list which that one was to replace then stays in use until the frame of this bundle.
+ * Interrupts are masked while the posted jobs, max_jobs at the most, are searched and those of the bundle are put in line. For a
+ * frame behind those of all posted jobs only the latter counts. Any context. */
 int kw_trig_txn_commit(kw_trig_txn_t *x, uint32_t frame, uint32_t *got);
 
 #ifdef __cplusplus
