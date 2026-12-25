@@ -58,35 +58,47 @@ static void *queue_pop(kw_queue_t *q)
     return item;
 }
 
-static void queue_insert(kw_queue_t *q, void *item, int at_head)
+enum { AT_TAIL, AT_HEAD, KEEP };         /* KEEP: at the tail, also if a getter waits (kw_queue_append_keep()) */
+
+/* Kernel lock held. */
+static void queue_insert_slow(kw_queue_t *q, void *item, int how)
 {
-    uint32_t skey = kw_spin_lock(&q->lock);
     kw_thread_t *w;
-    kw_key_t key;
 
-    if (!kw_nwait(&q->nwait)) {         /* no getter or poller to wake */
-        queue_link(q, item, at_head);
-        kw_spin_unlock(&q->lock, skey);
-        return;
-    }
-    kw_spin_unlock(&q->lock, skey);
-
-    key = kw_lock();
     kw_slow_enter(&q->lock, &q->nwait);
     w = kw_waitq_first(&q->waitq);
-    if (w) {                            /* hand over to a waiting getter */
+    if (w && how != KEEP) {             /* hand over to a waiting getter */
         w->wait_data = item;
-        kw_unblock(w, KW_OK);
     } else {
-        queue_link(q, item, at_head);
+        queue_link(q, item, how == AT_HEAD);
         kw_poll_notify(&q->pollq);
     }
+    if (w)
+        kw_unblock(w, KW_OK);
     kw_slow_leave(&q->lock, &q->nwait);
+}
+
+static void queue_insert(kw_queue_t *q, void *item, int how)
+{
+    uint32_t skey = kw_spin_lock(&q->lock);
+    int alone = !kw_nwait(&q->nwait);   /* no getter or poller to wake */
+    kw_key_t key;
+
+    if (alone)
+        queue_link(q, item, how == AT_HEAD);
+    kw_spin_unlock(&q->lock, skey);
+    if (alone)
+        return;
+
+    key = kw_lock();
+    queue_insert_slow(q, item, how);
     kw_unlock(key);
 }
 
-void kw_queue_append(kw_queue_t *q, void *item) { queue_insert(q, item, 0); }
-void kw_queue_prepend(kw_queue_t *q, void *item) { queue_insert(q, item, 1); }
+void kw_queue_append(kw_queue_t *q, void *item) { queue_insert(q, item, AT_TAIL); }
+void kw_queue_prepend(kw_queue_t *q, void *item) { queue_insert(q, item, AT_HEAD); }
+void kw_queue_append_keep(kw_queue_t *q, void *item) { queue_insert(q, item, KEEP); }
+void kw_queue_append_keep_locked(kw_queue_t *q, void *item) { queue_insert_slow(q, item, KEEP); }
 
 void *kw_queue_get(kw_queue_t *q, uint32_t timeout)
 {

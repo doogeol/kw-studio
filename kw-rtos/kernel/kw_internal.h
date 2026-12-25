@@ -12,7 +12,9 @@
 #define KW_ST_SUSPENDED KW_THREAD_SUSPENDED
 #define KW_ST_DEAD      KW_THREAD_DEAD
 
-enum { KW_TO_THREAD = 0, KW_TO_TIMER };
+/* KW_TO_TIMER_LOCKED: a timer of the kernel whose callback runs with the kernel lock held, so whoever stops it under that
+ * lock knows that no callback comes any more. */
+enum { KW_TO_THREAD = 0, KW_TO_TIMER, KW_TO_TIMER_LOCKED };
 
 #define KW_CPU_NONE    0xFFu
 #define KW_TICK_NEVER  (~(kw_tick_t)0)
@@ -126,6 +128,10 @@ void kw_slow_leave(kw_spinlock_t *l, uint32_t *nwait);
 
 /* kw_queue_remove() for a caller that holds the lock of the queue. */
 int kw_queue_remove_locked(kw_queue_t *q, void *item);
+/* kw_queue_append() that hands nothing over: the item stays in the queue, where kw_queue_remove() finds it, until a getter
+ * that runs takes it. A getter that waited comes back with NULL and has to ask again. The second one: kernel lock held. */
+void kw_queue_append_keep(kw_queue_t *q, void *item);
+void kw_queue_append_keep_locked(kw_queue_t *q, void *item);
 
 /* Slow path exit by blocking, after kw_wait_prepare(). Both release the object
  * lock (l may be NULL) and the kernel lock, wait, and return the wake-up result.
@@ -187,6 +193,8 @@ int kw_wait_commit(kw_key_t key);
 /* Same, with an absolute deadline (timed == 0: wait forever). */
 void kw_wait_prepare_abs(kw_list_t *q, int timed, kw_tick_t deadline);
 kw_tick_t kw_now_locked(void);
+/* kw_timer_stop(). Returns non-zero if the timer was running. */
+int kw_timer_stop_locked(kw_timer_t *t);
 /* Wake pollers of an object whose pollq this is. */
 void kw_poll_notify(kw_list_t *pollq);
 /* n items of `size` bytes at mem: 0 if mem is NULL or if they leave 32 bits or the address space. */

@@ -616,7 +616,13 @@ int kw_pipe_write(kw_pipe_t *p, const void *data, uint32_t len, uint32_t timeout
 int kw_pipe_read(kw_pipe_t *p, void *data, uint32_t len, uint32_t timeout);
 
 /* ---- mailbox (synchronous, variable-size, addressed) ------------------- */
-/* Where senders and receivers meet. It stores no message. */
+/* Where senders and receivers meet. It stores no message.
+ * The later of the two copies the message, all min(size, size) bytes at once,
+ * with interrupts masked and under the kernel lock: on this core no interrupt
+ * handler runs until it is done, and other cores wait where they need the
+ * kernel. The length has no limit, so it is the caller who bounds the interrupt
+ * latency. Send short messages; for much data send the address of a buffer (a
+ * block of a kw_pool_t) in one, and the receiver gives the block back. */
 typedef struct kw_mbox {
     kw_list_t txq, rxq;
 } kw_mbox_t;

@@ -18,7 +18,7 @@ emu_m3_s	kw_clkdev_enable+disable	523	118	530	2	2	2	the enables of a clock itsel
 emu_m3_s	kw_serial_write 1 B	120	58	176	1	1	1	first measurement
 emu_m3_s	kw_serial_write 16 B	363	299	176	1	1	1	first measurement
 emu_m3_s	kw_serial_write_atomic 16 B	589	299	579	1	4	1	first measurement
-emu_m3_s	byte to its reader and back	1877	298	2484	3	10	2	first measurement
+emu_m3_s	byte to its reader and back	1919	298	2543	3	10	2	kw_ring_used(), which the reader asks before it hands its token on, reads both ends of the ring in a safe order
 emu_m3_s	kw_spi_transfer 4 B	690	35	1093	1	2	2	first measurement
 emu_m3_s	kw_spi_transfer_held 4 B	545	0	824	1	0	0	first measurement
 emu_m3_s	kw_flash_read 16 B	1536	35	3863	2	2	4	first measurement
@@ -27,7 +27,7 @@ emu_m3_s	kw_flash_read 256 B, quad	3241	35	3498	2	2	4	first measurement
 emu_m3_s	kw_part_read 16 B	1570	35	3929	2	2	4	first measurement
 emu_m3_s	kw_wdt_feed	44	22	60	1	1	1	first measurement
 emu_m3_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m3_s	kw_dma_start 64 B	656	253	954	3	2	1	the handler looks under the lock whether the clock is on and whether a stop has done its work; masked: 236 or 248, by the moment at which the interrupt comes, of which the larger counts
+emu_m3_s	kw_dma_start 64 B	676	255	1009	3	2	1	start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work; masked: two values 12 apart, by the moment at which the interrupt comes, of which the larger counts
 emu_m3_s	kw_trig_post, last	311	194	740	0	1	0	first measurement
 emu_m3_s	kw_trig_post, last but one of 64	1844	1726	740	0	1	0	first measurement
 emu_m3_s	kw_trig_post, last but one of 255	6519	6402	740	0	1	0	first measurement
@@ -67,7 +67,7 @@ emu_m3	kw_flash_read 256 B, quad	3595	175	3790	2	2	4	first measurement
 emu_m3	kw_part_read 16 B	1924	175	4220	2	2	4	first measurement
 emu_m3	kw_wdt_feed	194	149	328	1	1	1	first measurement
 emu_m3	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m3	kw_dma_start 64 B	947	386	1256	3	2	1	the handler looks under the lock whether the clock is on and whether a stop has done its work
+emu_m3	kw_dma_start 64 B	965	386	1299	3	2	1	start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
 emu_m3	kw_trig_post, last	451	324	1005	0	1	0	first measurement
 emu_m3	kw_trig_post, last but one of 64	1984	1857	1005	0	1	0	first measurement
 emu_m3	kw_trig_post, last but one of 255	6660	6533	1005	0	1	0	first measurement
@@ -107,7 +107,7 @@ emu_m0_s	kw_flash_read 256 B, quad	3990	41	3661	2	2	4	first measurement
 emu_m0_s	kw_part_read 16 B	1933	41	4061	2	2	4	first measurement
 emu_m0_s	kw_wdt_feed	46	22	60	1	1	1	first measurement
 emu_m0_s	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m0_s	kw_dma_start 64 B	840	331	991	4	2	1	the handler looks under the lock whether the clock is on and whether a stop has done its work
+emu_m0_s	kw_dma_start 64 B	901	378	1040	4	2	1	start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
 emu_m0_s	kw_trig_post, last	393	271	801	0	1	0	first measurement
 emu_m0_s	kw_trig_post, last but one of 64	2367	2245	801	0	1	0	first measurement
 emu_m0_s	kw_trig_post, last but one of 255	8406	8284	801	0	1	0	first measurement
@@ -147,7 +147,7 @@ emu_m0	kw_flash_read 256 B, quad	4466	232	3963	2	2	4	first measurement
 emu_m0	kw_part_read 16 B	2410	232	4363	2	2	4	first measurement
 emu_m0	kw_wdt_feed	246	197	328	1	1	1	first measurement
 emu_m0	kw_hwtimer_read	25	0	28	1	0	0	first measurement
-emu_m0	kw_dma_start 64 B	1182	507	1258	4	2	1	the handler looks under the lock whether the clock is on and whether a stop has done its work
+emu_m0	kw_dma_start 64 B	1252	524	1307	4	2	1	start refuses a range of memory that leaves 32 bits and forgets an old fault, the handler keeps the fault of a transfer until it has stopped; before that: the handler looks under the lock whether the clock is on and whether a stop has done its work
 emu_m0	kw_trig_post, last	580	446	1060	0	1	0	first measurement
 emu_m0	kw_trig_post, last but one of 64	2554	2420	1060	0	1	0	first measurement
 emu_m0	kw_trig_post, last but one of 255	8593	8459	1060	0	1	0	first measurement

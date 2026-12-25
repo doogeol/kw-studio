@@ -145,9 +145,10 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
     }
     if (x->dir > KW_DMA_DEV_TO_MEM || x->len == 0u || ((x->src | x->dst | x->len) & (x->width - 1u)) != 0u)
         return KW_EINVAL;
-    /* Only advancing memory addresses have to cover the whole transfer on the 32-bit bus. */
-    if ((x->dir != KW_DMA_DEV_TO_MEM && !(x->flags & KW_DMA_F_SRC_FIXED) && x->len - 1u > UINT32_MAX - x->src) ||
-        (x->dir != KW_DMA_MEM_TO_DEV && !(x->flags & KW_DMA_F_DST_FIXED) && x->len - 1u > UINT32_MAX - x->dst))
+    /* Only advancing memory addresses have to cover the whole transfer on the 32-bit bus. The comparison, which is almost
+     * never true, comes first: this function has a limit of cycles (tests/emu/test_dma_pl330_m0.py). */
+    if ((x->len - 1u > UINT32_MAX - x->src && x->dir != KW_DMA_DEV_TO_MEM && !(x->flags & KW_DMA_F_SRC_FIXED)) ||
+        (x->len - 1u > UINT32_MAX - x->dst && x->dir != KW_DMA_MEM_TO_DEV && !(x->flags & KW_DMA_F_DST_FIXED)))
         return KW_EINVAL;
     if ((x->flags & ~DMA_FLAGS_OK) != 0u)
         return KW_ENOTSUP;

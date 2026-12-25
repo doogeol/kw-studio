@@ -225,6 +225,105 @@ static void test_workq(void)
     CHECK(dwork_runs == 1);                     /* cancelled in time */
 }
 
+/* ---- cancel ---------------------------------------------------------------- */
+/* The worker is less urgent than the runner and on its core: it waits for work, gets ready, and does not run before the
+ * runner waits. */
+static kw_workq_t late_wq;
+static uint32_t late_stack[STACK_WORDS];
+static struct { kw_dwork_t dw; } back;           /* memory that is used for something else after a cancel */
+static uint32_t back_runs;
+
+static void back_fn(kw_work_t *w) { (void)w; (void)__atomic_add_fetch(&back_runs, 1, __ATOMIC_RELAXED); }
+static uint32_t runs_now(void) { return __atomic_load_n(&back_runs, __ATOMIC_RELAXED); }
+
+static void test_work_cancel(void)
+{
+    cwork_t w = { .runs = 0 };
+
+    CHECK(kw_thread_set_affinity(NULL, KW_CORE(0)) == KW_OK);
+    CHECK(kw_workq_start(&late_wq, "late", late_stack, sizeof(late_stack), 20, KW_CORE(0)) == KW_OK);
+    kw_work_init(&w.work, cw_fn);
+    kw_thread_sleep(3);                         /* now the worker waits in its queue */
+    CHECK(kw_work_submit(&late_wq, &w.work) == 1);
+    CHECK(kw_work_submit(&late_wq, &w.work) == 0);
+    CHECK(kw_work_cancel(&late_wq, &w.work) == 1);      /* the worker is ready, but its handler has not begun */
+    CHECK(kw_work_cancel(&late_wq, &w.work) == 0);
+    kw_thread_sleep(3);
+    CHECK(w.runs == 0);
+    CHECK(kw_work_submit(&late_wq, &w.work) == 1);      /* the worker has survived the wake-up for nothing */
+    CHECK(kw_workq_flush(&late_wq, 2000) == KW_OK);
+    CHECK(w.runs == 1);
+    CHECK(kw_workq_flush(&late_wq, KW_NO_WAIT) == KW_EAGAIN);   /* takes its own item back, out of this frame */
+    CHECK(kw_work_submit(&late_wq, &w.work) == 1);
+    CHECK(kw_workq_flush(&late_wq, 2000) == KW_OK);
+    CHECK(w.runs == 2);
+
+    /* Delayed work: while the delay runs, and when it is over but the worker has not run. */
+    kw_dwork_init(&back.dw, back_fn);
+    CHECK(kw_dwork_cancel(&back.dw) == 0);              /* never scheduled */
+    CHECK(kw_dwork_schedule(&late_wq, &back.dw, 1000000) == KW_OK);
+    CHECK(kw_dwork_cancel(&back.dw) == 1);
+    CHECK(kw_dwork_cancel(&back.dw) == 0);
+    CHECK(kw_dwork_schedule(&late_wq, &back.dw, 1) == KW_OK);
+    while (!__atomic_load_n(&back.dw.work.pending, __ATOMIC_ACQUIRE))
+        kw_arch_cpu_relax();
+    CHECK(kw_dwork_cancel(&back.dw) == 1);
+    CHECK(kw_dwork_cancel(&back.dw) == 0);
+    kw_thread_sleep(3);
+    CHECK(runs_now() == 0);
+    CHECK(kw_dwork_schedule(&late_wq, &back.dw, 0) == 1);
+    CHECK(kw_workq_flush(&late_wq, 2000) == KW_OK);
+    CHECK(runs_now() == 1 && kw_dwork_cancel(&back.dw) == 0);
+    CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
+}
+
+/* The callback of the delay, begun long before it does anything: the moment that a cancel on another core must not see. */
+static void (*expired)(void *);
+static void slow_expired(void *arg)
+{
+    uint32_t i;
+
+    for (i = 0; i < 2000u; i++)
+        kw_arch_cpu_relax();
+    expired(arg);
+}
+
+/* A cancel around the tick that ends the delay, from another core than the one with the timers. 1: the handler does not run
+ * and nobody touches the memory again. 0: it runs once, and a flush waits for it: nothing is queued behind the cancel. */
+static void test_dwork_cancel_race(void)
+{
+    uint32_t round, i, before, wrong = 0, reused = 0, taken = 0;
+
+    CHECK(kw_thread_set_affinity(NULL, KW_CORE(NCORES - 1u)) == KW_OK);
+    for (round = 0; round < 1500u; round++) {
+        before = runs_now();
+        kw_dwork_init(&back.dw, back_fn);
+        expired = back.dw.timer.cb;
+        if (round % 2u)
+            back.dw.timer.cb = slow_expired;
+        (void)kw_dwork_schedule(&wq, &back.dw, 1);
+        while (__atomic_load_n(&back.dw.timer.to.active, __ATOMIC_RELAXED) && round % 8u)
+            kw_arch_cpu_relax();
+        for (i = 0; i < round % 64u; i++)
+            kw_arch_cpu_relax();
+        if (kw_dwork_cancel(&back.dw)) {
+            taken++;
+            memset(&back, 0x5A, sizeof(back));
+            for (i = 0; i < 500u; i++)
+                kw_arch_cpu_relax();
+            for (i = 0; i < sizeof(back); i++)
+                reused += ((volatile uint8_t *)&back)[i] != 0x5Au;
+            wrong += runs_now() != before;
+        } else {
+            wrong += kw_workq_flush(&wq, 2000) != KW_OK || runs_now() != before + 1u;
+        }
+    }
+    CHECK(wrong == 0);
+    CHECK(reused == 0);
+    CHECK(taken >= 1500u / 8u - 100u);
+    CHECK(kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK);
+}
+
 /* ---- the most actors ----------------------------------------------------- */
 static int st_idle(kw_actor_t *a, const kw_event_t *e) { (void)a; (void)e; return KW_IGNORED; }
 
@@ -247,5 +346,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_framework)
     KW_TEST(test_shared_events)
     KW_TEST(test_workq)
+    KW_TEST(test_work_cancel)
+    KW_TEST(test_dwork_cancel_race)
     KW_TEST(test_actor_limit)
 KW_TESTS_END

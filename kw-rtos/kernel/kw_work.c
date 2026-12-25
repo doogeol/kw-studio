@@ -17,7 +17,7 @@ static void workq_main(void *arg)
     for (;;) {
         kw_work_t *w = (kw_work_t *)kw_queue_get(&wq->queue, KW_FOREVER);
         kw_work_fn fn;
-        if (!w)
+        if (!w)                         /* woken by kw_queue_append_keep(): the item is in the queue */
             continue;
         fn = w->fn;
 #if KW_CFG_MODULES
@@ -107,7 +107,7 @@ int kw_work_submit(kw_workq_t *wq, kw_work_t *w)
 {
     if (kw_atomic_tas(&w->pending))
         return 0;
-    kw_queue_append(&wq->queue, w);
+    kw_queue_append_keep(&wq->queue, w);    /* kw_work_cancel() finds it until the worker runs and takes it */
     return 1;
 }
 
@@ -147,16 +147,20 @@ int kw_workq_flush(kw_workq_t *wq, uint32_t timeout)
     return r;
 }
 
+/* Kernel lock held from the end of the delay until the work is queued: kw_dwork_cancel() finds one of the two, never the
+ * moment between them, and nothing touches *dw after it. */
 static void dwork_expired(void *arg)
 {
     kw_dwork_t *dw = (kw_dwork_t *)arg;
-    (void)kw_work_submit(dw->wq, &dw->work);
+    if (!kw_atomic_tas(&dw->work.pending))
+        kw_queue_append_keep_locked(&dw->wq->queue, &dw->work);
 }
 
 void kw_dwork_init(kw_dwork_t *dw, kw_work_fn fn)
 {
     kw_work_init(&dw->work, fn);
     kw_timer_init(&dw->timer, dwork_expired, dw);
+    dw->timer.to.kind = KW_TO_TIMER_LOCKED;
     dw->wq = NULL;
 }
 
@@ -172,6 +176,11 @@ int kw_dwork_schedule(kw_workq_t *wq, kw_dwork_t *dw, uint32_t delay)
 
 int kw_dwork_cancel(kw_dwork_t *dw)
 {
-    (void)kw_timer_stop(&dw->timer);
-    return dw->wq ? kw_work_cancel(dw->wq, &dw->work) : 0;
+    kw_key_t key = kw_lock();
+    int stopped = kw_timer_stop_locked(&dw->timer);
+
+    kw_unlock(key);
+    if (dw->wq && kw_work_cancel(dw->wq, &dw->work))    /* both: scheduled again while it waited in the queue */
+        stopped = 1;
+    return stopped != 0;
 }

@@ -72,6 +72,26 @@ set(KW_RUNNER_DEBUG "x \\"y z\\" (\\\\) ; \\$1")
         self.assertEqual(found['child'], {'name': 'child', 'base': 'base', 'soc': 'two', 'cpu': 'cortex-m0', 'arch': 'arm'})
         self.assertEqual(self.kw('list', 'boards').stdout.split(), ['base', 'child', 'other', 'riscy', 'sim'])
 
+    def test_image_that_stands_for_the_board(self):
+        def image(name, dts, own):
+            folder = f'build/x/images/{name}/'
+            self.write(folder + 'kw_autoconf.cmake', '')
+            self.write(folder + 'objects.txt', '')
+            self.write(folder + 'kw_autoconf.h', '#define A 1 /* board b in f */\n' + '#define B 1 /* image i in f */\n' * own)
+            if dts:
+                self.write(folder + 'gen/board.dts.in', ''.join(f'#include "/x/{f}.dts"\n' for f in dts))
+        ctx = run.Context(self.tree)
+
+        def chosen(name=None):
+            return os.path.basename(boards.object_set(ctx, self.path('build/x'), name))
+        image('a_nodevices', (), 0)
+        image('b_overlay', ('board', 'more'), 0)
+        self.assertEqual(chosen(), 'a_nodevices')                   # nothing better
+        image('c_much', ('board',), 3)
+        image('d_little', ('board',), 1)
+        self.assertEqual(chosen(), 'd_little')                      # the devices of the board, then the fewest values
+        self.assertEqual(chosen('b_overlay'), 'b_overlay')
+
     def test_mistakes(self):
         for text, message in (('set(KW_BOARD_BASE bass)', 'KW_BOARD_BASE in .*/bad/board.cmake: no board "bass"'),
                               ('set(KW_BOARD_BASE bad)', 'bad is derived from itself'),

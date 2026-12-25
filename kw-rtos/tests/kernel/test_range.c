@@ -3,7 +3,7 @@
  *
  *   test_module_range          whole unloads: a thread, a work queue with items, a timer in its callback, users outside
  *   test_range_borders         the object decides, or its stack, handler or callback; the end of a range is outside
- *   test_work_handed           an item in the hands of a worker that has not run yet is not forgotten
+ *   test_work_handed           an item whose worker has been woken and has not run yet is taken back, and it never runs
  *   test_mutex_count           a thread counts the mutexes it owns on every path by which it gets or loses one
  *   test_scan_mutex_holder     the scan ends no thread that owns a mutex, contended or not
  *   test_scan_spared           a thread that the scan met with mutexes in its hands ends when it has released them
@@ -280,7 +280,7 @@ static void test_range_borders(void)
     CHECK(kw_workq_flush(&kw_sys_workq, KW_FOREVER) == KW_OK);
 }
 
-/* ---- an item between its queue and its handler ------------------------- */
+/* ---- an item whose worker has been woken --------------------------------- */
 static void test_work_handed(void)
 {
     static kw_work_t item;
@@ -291,12 +291,13 @@ static void test_work_handed(void)
     AWAIT(GET(kw_sys_workq.thread.waitq) == &kw_sys_workq.queue.waitq);
     CHECK(kw_work_purge_range(lo, hi) == 0);            /* the worker waits with empty hands */
     CHECK(kw_thread_suspend(&kw_sys_workq.thread) == KW_OK);
-    CHECK(kw_work_submit(&kw_sys_workq, &item) == 1);   /* handed over, and the worker is parked with it */
-    CHECK(kw_work_purge_range(lo, hi) == -1);
+    CHECK(kw_work_submit(&kw_sys_workq, &item) == 1);   /* the worker is woken, but parked */
+    CHECK(kw_work_purge_range(lo, hi) == -1);           /* takes the item back, but cannot know what the worker holds */
+    CHECK(!item.pending);
     (void)kw_thread_sleep(3);
     CHECK(kw_work_purge_range(lo, hi) == -1 && GET(fw_runs) == before);
     CHECK(kw_thread_resume(&kw_sys_workq.thread) == KW_OK);
-    CHECK(purge_work(lo, hi) == 0 && GET(fw_runs) == before + 1u);
+    CHECK(purge_work(lo, hi) == 0 && GET(fw_runs) == before);
 }
 
 /* ---- mutexes ----------------------------------------------------------- */

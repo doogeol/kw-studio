@@ -1,0 +1,32 @@
+/* doc/kernel/msgq.md: look at the oldest item without taking it; throw everything away. */
+#include "doc_snip.h"
+
+static kw_msgq_t jobs;
+static uint32_t jobs_buf[2];
+static kw_thread_t sender;
+static uint32_t sender_stack[192] __attribute__((aligned(8)));
+static int sender_result;
+
+static void sender_main(void *arg)
+{
+    (void)arg;
+    for (uint32_t job = 1; job <= 3; job++)
+        sender_result = kw_msgq_send(&jobs, &job, KW_FOREVER);     /* the third one waits: there is room for two */
+}
+
+void doc_main(void)
+{
+    uint32_t job;
+
+    kw_msgq_init(&jobs, jobs_buf, sizeof jobs_buf[0], 2);
+    (void)kw_thread_create(&sender, "sender", sender_main, NULL, sender_stack, sizeof sender_stack, 2, KW_AFFINITY_ANY);
+    while (kw_thread_state(&sender) != KW_THREAD_BLOCKED)
+        (void)kw_thread_sleep(1);
+    /* doc:begin peek */
+    if (kw_msgq_peek(&jobs, &job) == KW_OK)
+        doc_print("next is %u, still %u in the queue\n", job, kw_msgq_count(&jobs));
+    kw_msgq_purge(&jobs);                           /* drops the two; the sender that waited for room gets KW_EAGAIN */
+    (void)kw_thread_join(&sender, KW_FOREVER);
+    doc_print("%u in the queue, the sender got %d\n", kw_msgq_count(&jobs), sender_result);
+    /* doc:end peek */
+}

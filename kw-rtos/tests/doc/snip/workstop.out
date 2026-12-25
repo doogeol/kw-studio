@@ -1,0 +1,9 @@
+submit quick again: 0
+cancel quick: 1
+cancel slow: 0
+submit slow: 1
+flush without waiting: -2
+slow ran 2 times, quick 0 times
+cancel retry: 1
+reads: 0
+stopped

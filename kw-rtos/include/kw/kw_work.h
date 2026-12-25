@@ -48,8 +48,12 @@ void kw_work_init(kw_work_t *w, kw_work_fn fn);
 /* Queue the work. Returns 1 if queued, 0 if it was already pending (it then
  * runs once). A handler may resubmit its own work. Any context. */
 int kw_work_submit(kw_workq_t *wq, kw_work_t *w);
-/* Remove a pending work from its queue. Returns 1 if it was removed before
- * running, 0 if it is not queued: it may be running now. Any context. */
+/* Take work back. Returns 1 if it was waiting in the queue: this submission will
+ * not run. Returns 0 if it was not: the worker has already taken it, so its
+ * handler runs now or is about to, or has returned; or it was never submitted.
+ * Work that was submitted again by or during its handler can give 1 while that
+ * handler still runs. kw_workq_flush() waits for a handler. The search goes
+ * through the queue with interrupts masked. Any context. */
 int kw_work_cancel(kw_workq_t *wq, kw_work_t *w);
 /* Wait until everything queued before this call has run. KW_OK, KW_ETIMEOUT,
  * KW_EAGAIN with KW_NO_WAIT, KW_EISR where blocking is not allowed. After the
@@ -63,8 +67,12 @@ void kw_dwork_init(kw_dwork_t *dw, kw_work_fn fn);
  * scheduled). 0: at once, with the result of kw_work_submit(); else KW_OK. Any
  * context. */
 int kw_dwork_schedule(kw_workq_t *wq, kw_dwork_t *dw, uint32_t delay);
-/* Stop the delay and take the work out of its queue. Returns 1 if it was
- * waiting in the queue, else 0. Any context. */
+/* Stop the delay and take the work out of its queue. Returns 1 if it stopped
+ * anything, a delay that still ran or work that waited in the queue, else 0: as
+ * with kw_work_cancel() the worker has taken it, or it was not scheduled. After
+ * the return nothing queues the work until somebody schedules or submits it
+ * again, on any number of cores. The handler of an earlier start may still run:
+ * kw_workq_flush(). Any context. */
 int kw_dwork_cancel(kw_dwork_t *dw);
 
 /* System work queue: one shared worker thread. Start it once after

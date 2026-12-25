@@ -805,7 +805,9 @@ static kw_key_t advance_locked(kw_key_t key, uint32_t n)
             timer_wake(tm);
             if (tm->period)
                 timeout_add(to, to->deadline + tm->period);
-            if (cb) {
+            if (cb && to->kind == KW_TO_TIMER_LOCKED) {
+                cb(arg);
+            } else if (cb) {
 #if KW_CFG_MODULES && KW_CFG_NUM_CORES > 1
                 running_cbs++;
 #endif
@@ -1735,11 +1737,14 @@ int kw_timer_start(kw_timer_t *t, uint32_t delay, uint32_t period)
     return KW_OK;
 }
 
-static void timer_stop_locked(kw_timer_t *t)
+int kw_timer_stop_locked(kw_timer_t *t)
 {
+    int ran = t->to.active;
+
     timeout_cancel(&t->to);
     t->period = 0;
     timer_wake(t);
+    return ran;
 }
 
 int kw_timer_stop(kw_timer_t *t)
@@ -1748,7 +1753,7 @@ int kw_timer_stop(kw_timer_t *t)
     if (!t)
         return KW_EINVAL;
     key = kw_lock();
-    timer_stop_locked(t);
+    (void)kw_timer_stop_locked(t);
     kw_unlock(key);
     return KW_OK;
 }
@@ -1766,11 +1771,11 @@ uint32_t kw_timer_purge_range(uintptr_t lo, uintptr_t hi)
         found = NULL;
         for (node = timeouts.next; node != &timeouts && !found; node = node->next) {
             kw_timer_t *tm = KW_CONTAINER(KW_CONTAINER(node, struct kw_timeout, node), kw_timer_t, to);
-            if (tm->to.kind == KW_TO_TIMER && (KW_IN_RANGE(tm) || KW_IN_RANGE(tm->cb)))
+            if (tm->to.kind != KW_TO_THREAD && (KW_IN_RANGE(tm) || KW_IN_RANGE(tm->cb)))
                 found = tm;
         }
         if (found) {                    /* before the unlock: behind it the owner may stop it and use its memory again */
-            timer_stop_locked(found);
+            (void)kw_timer_stop_locked(found);
             n++;
         }
 #if KW_CFG_NUM_CORES > 1

@@ -184,8 +184,9 @@ def options_of(ctx, folder, table):
 
 
 def object_set(ctx, tree, image):
-    """Directory of the image that show and config describe. Without a name: the one with the fewest values of its own,
-    because the values of the board are asked for; an object set where the board builds no image."""
+    """Directory of the image that show and config describe. Without a name: one with the devicetree of the board alone, and
+    of these the one with the fewest values of its own, because the values and devices of the board are asked for; an object
+    set where the board builds no image."""
     folders = sorted(f for f in glob.glob(os.path.join(glob.escape(tree), 'images', '*'))
                      if os.path.exists(os.path.join(f, 'kw_autoconf.cmake')))
     images = [f for f in folders if os.path.exists(os.path.join(f, 'objects.txt'))] or folders
@@ -198,7 +199,11 @@ def object_set(ctx, tree, image):
     def own_values(folder):
         layers = re.findall(r'/\* (\S+) .* in .* \*/$', read(os.path.join(folder, 'kw_autoconf.h')), re.M)
         return len([x for x in layers if x not in NOT_BOARD])
-    return min(images, key=lambda f: (own_values(f), f))
+
+    def not_the_board(folder):
+        path = os.path.join(folder, 'gen', 'board.dts.in')          # #include lines: the board file, then the overlays
+        return not os.path.exists(path) or read(path).count('#include') > 1
+    return min(images, key=lambda f: (not_the_board(f), own_values(f), f))
 
 
 def facts_of(folder, origin):

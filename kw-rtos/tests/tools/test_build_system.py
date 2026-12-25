@@ -228,6 +228,16 @@ class ConfigureRefused(BuildSystem):
             with self.subTest(args):
                 self.expect(self.cmake(self.new_tree(), *args), 1, pattern)
 
+    def test_version_of_python(self):
+        for version, pattern in (('3.9.6', r'is Python 3\.9\.6, but Python 3\.12 or later is needed'), ('3.11.9', r'is Python 3\.11\.9, but'),
+                                 (None, r'does not run: 3')):
+            with self.subTest(version):
+                old = self.at(f'python-{version}')
+                self.put(old, f'#!/bin/sh\necho {version}\n' if version else '#!/bin/sh\nexit 3\n')
+                os.chmod(old, 0o755)
+                self.expect(self.cmake(self.new_tree(), f'-DKW_PYTHON={old}'), 1, pattern)
+        self.expect(self.cmake(self.new_tree(), '-DKW_PYTHON=no-such-python'), 1, r'KW_PYTHON=no-such-python does not run')
+
     def test_used_tree_keeps_board_and_cpu(self):
         tree = self.new_tree()
         self.expect(self.cmake(tree, '-DKW_BOARD=ref_m4f', '-DKW_CPU=cortex-m4'), 0, 'CPU cortex-m4 ')

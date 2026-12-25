@@ -12,3 +12,15 @@ if(KW_PYTHON MATCHES "/" AND
   message(FATAL_ERROR "KW_PYTHON is neither a program name nor the absolute "
                       "path of an existing file: ${KW_PYTHON}")
 endif()
+# The scripts use what older versions do not have, and most of them would run for a while before they fail.
+set(KW_PYTHON_NEEDS 3.12)                   # as doc/BUILD.md and scripts/kwcli/doctor.py say
+execute_process(COMMAND ${KW_PYTHON} -c "import sys; print('%d.%d.%d' % sys.version_info[:3])"
+                RESULT_VARIABLE python_status OUTPUT_VARIABLE python_version ERROR_VARIABLE python_error
+                OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT python_status STREQUAL "0")
+  message(FATAL_ERROR "KW_PYTHON=${KW_PYTHON} does not run: ${python_status}\n${python_error}\n"
+                      "Python ${KW_PYTHON_NEEDS} or later is needed: cmake -DKW_PYTHON=<name or absolute path>")
+elseif(python_version VERSION_LESS KW_PYTHON_NEEDS)
+  message(FATAL_ERROR "KW_PYTHON=${KW_PYTHON} is Python ${python_version}, "
+                      "but Python ${KW_PYTHON_NEEDS} or later is needed: cmake -DKW_PYTHON=<name or absolute path>")
+endif()
