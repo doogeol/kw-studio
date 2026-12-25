@@ -55,7 +55,7 @@ project's `-std=c11 -ffreestanding` without feature macros; independent of the C
 `struct timespec` 16 B, `struct stat` 88 B, `off_t` = `long`, handles of 4 B, `pthread_attr_t` 32 B) [V BR 2.1], defined ONCE in
 `include/kw/posix_abi.h` under `KW_` names; the standard headers define the standard names from them. On a target the structure tags ARE the standard
 ones (`struct kw_timespec` is the macro spelling of `struct timespec`), on the host they stay `kw_` so that tests can include the host's C library.
-*Reason:* Zephyr and picolibc use the same errno numbers; one place
+*Reason:* newlib and picolibc use the same errno numbers; one place
 to change. *Rejected:* own numbering (nothing gained); littlefs numbers (three differ from every C library). *Cost:* `O_CLOEXEC`,
 `O_DIRECTORY` and, since thin-layers, `O_NONBLOCK` are not defined. A tool test compares all values with the installed newlib. `include/kw/kw_fs.h` had the names `KW_O_*`, `KW_SEEK_*` and `struct kw_dirent` with littlefs' values and members; they are renamed there (CR-FS-1), so that this header is their only place and both headers can be included together.
 
@@ -193,7 +193,7 @@ generates stubs and tables and refuses a gate whose prototype does not fit four 
 list lies on the user stack); a run-time mode flag in the slot. *Cost:* 4 B per gate stub, 8 B per gate descriptor, 8 B per key of the second
 table.
 
-**D25. Service context: a privileged continuation of the calling thread on a kernel stack of its own** (Zephyr's style, BR 2.4). The SVC handler
+**D25. Service context: a privileged continuation of the calling thread on a kernel stack of its own** (BR 2.4). The SVC handler
 only swaps the thread onto its kernel stack, clears `CONTROL.nPRIV` and returns into `kw_user_dispatch()`; that runs as ordinary privileged
 thread code, so every call may block, be preempted and migrate; a second SVC returns to the program. *Rejected:* services inside the SVC handler
 (nothing may block there: `kw_arch_in_isr()`); a mix (two paths to test). *Cost:* two exception entries per call; per thread a kernel stack of

@@ -22,4 +22,3 @@ Hardware of the target chip (addresses, UART, I2C, SPI and SPMI controllers) is 
 | [spi-nor-extended.md](spi-nor-extended.md) | SPI NOR: quad, protection, security registers, per maker |
 | [spmi.md](spmi.md) | MIPI SPMI (System Power Management Interface) v2.0: protocol reference from public sources, and a minimal RTOS abstraction |
 | [thin-layers.md](thin-layers.md) | Thin layers: what a call through the layers costs, and how to make it short |
-| [zephyr-structure.md](zephyr-structure.md) | Zephyr source tree, architecture layering, LLEXT symbol tables and register helpers: reference for kw-rtos |

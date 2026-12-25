@@ -41,7 +41,7 @@ package `scripts/kwcli/` (standard library). For building, testing, sizes and op
 prints without running. Everything it does for a build can therefore be done without it, and the CMake targets (`check-all`,
 `boards`) never call it. The commands are ONE table (`kwcli/commands.py`): the argument parser, `kw help` and
 `doc/COMMANDS.md` are made from it, so text and behaviour cannot differ. Rejected: CMake targets only (nothing can run
-before a tree exists: `doctor`, `new`, `list`; arguments are awkward); a meta tool with a manifest as Zephyr's `west` (a
+before a tree exists: `doctor`, `new`, `list`; arguments are awkward); a meta tool with a manifest (a
 dependency that hides CMake); moving `kwbuild.py` into the front end (the targets of `cmake/nested.cmake` would depend on
 it). Cost: about 900 lines of Python, 0 on the target.
 
@@ -60,7 +60,7 @@ mapping (3.4 lists every change; built that way by the check [X check, SY-22]). 
 is `sim`, where `kw_add_image()` is an error, so the package stops with a sentence that says so. Every command of the
 front end takes `--app DIR` and `--root DIR` (3.5): an outside application is built, measured, flashed, checked and
 released like the tree. The
-form is Zephyr's, which the owner asked to follow; that CMake finds `<KW_ROOT>/cmake/KwRtosConfig.cmake` through `HINTS`
+form is the one the owner asked for; that CMake finds `<KW_ROOT>/cmake/KwRtosConfig.cmake` through `HINTS`
 and that `cmake_language(DEFER)` can run `kw_finish()` at the end was tried with CMake 3.30.1 [X e3]. Rejected:
 `add_subdirectory(${KW_ROOT})` from the application (the toolchain must be chosen before the first `project()`); a copied
 template tree (the brief forbids it); a second set of "application" functions. Cost: one integrator change, 0 on the target.
@@ -126,7 +126,7 @@ products, so they never re-implement the chain rules of CMake.
 `KW_RUNNER_FLASH`, `KW_RUNNER_DEBUG`, `KW_RUNNER_CONSOLE`, `KW_RUNNER_RUN`; `kw flash|debug|console|run` substitute
 `{elf} {bin} {img} {build} {port} {baud} ...`, print the command and run it. No probe configuration is invented: a board
 without the variable gets status 2 and a pointer to the guide. Derived boards inherit the value. Rejected: runner classes
-in Python as `west` has (nothing to put in them while the probe is unknown).
+in Python (nothing to put in them while the probe is unknown).
 
 **D13. Version in one committed header; identity = 28-byte block + the linker's build id.** `include/kw/kw_version.h`
 holds the three numbers of kw-rtos; tools read it with a regular expression, C includes it. Every image built with
@@ -136,7 +136,7 @@ computes the id over the finished image, so ELF, `.bin`, `.img`, the crash recor
 without a second link pass; `readelf -n` shows it (Linux convention); the host finds it in a raw image by the 16 fixed
 bytes of the note header [X e1]. The id covers the debug sections, therefore identical bytes need `-ffile-prefix-map`
 (present in the build core): with it two directories of different length gave the same `.bin`, without it not [X e1].
-Rejected: a `VERSION` file as Zephyr (needs a generated header: two places); the old two-pass kernel build id (goes with
+Rejected: a `VERSION` file (needs a generated header: two places); the old two-pass kernel build id (goes with
 F6); a hash computed after the link (would have to patch ELF and image); `hdr_crc` of the boot header as identity (a
 fault handler cannot read storage, a stream-loaded image has no slot). Cost: 64 B of read-only data, 0 B when off.
 

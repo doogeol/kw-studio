@@ -11,7 +11,7 @@ Reader: engineers/agents who will design and implement the kw-rtos devicetree to
 | **[V*]** | Read through the summarising fetch tool (lower fidelity). |
 | **[M]** | From memory, not confirmed in a source this session. Treat as unverified. |
 | **[P]** | Observed this session by running something on this machine: the prototype in `devicetree-min-probe/`, `arm-none-eabi-gcc` 13.3, Apple clang 21.0.0, cmake 3.30.1, python 3.12.4. |
-| **[D]** | Design proposal of these notes. Not a fact about devicetree, Zephyr or Linux, and not a user decision. |
+| **[D]** | Design proposal of these notes. Not a fact about devicetree or Linux, and not a user decision. |
 | **[N file]** | Taken from a sibling note in `` (not re-verified here). |
 | **[R]** | Read in the kw-rtos repository (branch `feature/kw-rtos-restructure`, baseline `b9f68d3`). |
 
@@ -20,7 +20,7 @@ Rules followed: no GPL source text is reproduced (dtc and Linux, including the L
 **Everything SoC-specific in the examples is a PLACEHOLDER**: register addresses, interrupt numbers, clock ids, memory sizes of the example board, and every compatible string that starts with `kw,placeholder-` (the UART / I2C / SPI / watchdog / SPMI / clock controller IPs of the real chip are not known, design frame section 0 [N design/FRAME.md]).
 
 **Result in five lines.**
-1. The Devicetree Specification defines less of the source syntax than people assume: `/bits/`, extending a node with `&label { ... };`, character literals and `#include` are dtc / Zephyr practice, not specification text (2.1). The subset below is therefore defined against the dtc grammar.
+1. The Devicetree Specification defines less of the source syntax than people assume: `/bits/`, extending a node with `&label { ... };`, character literals and `#include` are dtc practice, not specification text (2.1). The subset below is therefore defined against the dtc grammar.
 2. A working prototype exists: `research/devicetree-min-probe/kwdtgen.py` (1,731 lines, Python standard library only; 12 bindings in 175 lines of JSON). It parses the subset, matches nodes to bindings, orders devices by dependency and writes readable C. [P]
 3. For the example board (11 devices: clock controller, timer, UART, I2C + one slave, SPI + NOR with 4 partitions, PL080, one of two Synopsys eMMC hosts, watchdog, one device for a loadable driver) the generated tables are **582 bytes of rodata + 16 bytes of initialised data + 98 bytes of zero data**, identical for Cortex-M0 and Cortex-M3. A flattened devicetree blob of the same tree would be 4,096 to 4,408 bytes before any parser code. The boot loader variant (3 devices) is 132 bytes. [P]
 4. The same generator run on a "test board" also writes the address map of a simulated register bus; a host test built this way (generated tables + toy drivers + toy IP models) passes. [P]
@@ -35,50 +35,50 @@ All fetched on 2026-12-23.
 | S1 | **Devicetree Specification, Release v0.4**: the reStructuredText sources at git tag `v0.4` (commit `112f53cc`), chapters 2 "The Devicetree", 3 "Device Node Requirements", 5 (the flattened binary format), 6 "Devicetree Source (DTS) Format (version 1)". Licence line of the files: Apache-2.0. | `https://raw.githubusercontent.com/devicetree-org/devicetree-specification/v0.4/source/chapter{2-devicetree-basics,3-devicenodes,5-flattened-format,6-source-language}.rst` | Chapter 6 completely (258 lines); chapter 2 sections on node names, path names, property names/values, standard properties, interrupts, `#<specifier>-cells`; chapter 3 root, `/aliases`, `/memory`, `/chosen`; chapter 5 header, reservation block and token definitions. Chapter 6 on branch `main` is byte-identical to tag `v0.4` (compared with `diff`). |
 | S2 | devicetree.org release list | `https://www.devicetree.org/specifications/` | [V*] v0.4 released 2023-06-28 and marked latest. The tag list of the repository (`git ls-remote --tags`) has nothing newer than `v0.4` [V]. |
 | S3 | **dtc** (the reference compiler), branch head `81891f1e`, newest tag seen `v1.8.1`. Licence GPL-2.0-or-later. | `https://git.kernel.org/pub/scm/utils/dtc/dtc.git/plain/` + `Documentation/dts-format.txt`, `dtc-lexer.l`, `dtc-parser.y`, `livetree.c`, `checks.c` | The format document completely; the lexer and grammar completely; the comments of the node-merge function; the list of checks and their levels. |
-| S4 | **Zephyr v4.5.1** (newest `v4.*` release tag on 2026-12-23) | `https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/v4.5.1/` + `doc/build/dts/{intro-scope-purpose,intro-syntax-structure,intro-input-output,design,bindings-intro,bindings-syntax,api-usage,howtos}.rst`, `doc/build/dts/macros.bnf`, `doc/build/dts/api/api.rst`, `doc/kernel/drivers/index.rst`, `doc/services/storage/flash_map/flash_map.rst`, `include/zephyr/device.h`, `scripts/dts/python-devicetree/src/devicetree/{dtlib,edtlib}.py`, `scripts/dts/gen_driver_kconfig_dts.py`, `scripts/build/gen_device_deps.py`, `cmake/modules/{dts,extensions}.cmake` | The short pages completely; the long ones by section (headings and the passages summarised below); the scripts for their header comments, imports, token patterns and the dependency-graph code. |
+| S4 | A third-party open-source RTOS with a devicetree build, release of 2026 (Apache-2.0; its parser library BSD-3-Clause) | name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | Its devicetree documentation and the header comments, imports and token patterns of its scripts. |
 | S5 | **Linux**, master branch (top `Makefile`: VERSION 7, PATCHLEVEL 4, SUBLEVEL 0, no extra version) | `https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/` + `include/linux/device-id/of.h`, `include/linux/of.h`, `drivers/of/base.c`, `drivers/of/device.c`, and under `Documentation/devicetree/bindings/`: `mtd/partitions/{fixed-partitions,partition}.yaml`, `mmc/{synopsys-dw-mshc,synopsys-dw-mshc-common,snps,dwcmshc-sdhci,mmc-controller-common,mmc-card}.yaml`, `dma/{arm-pl08x,arm,pl330,arm,dma-350,dma-common,dma-controller}.yaml`, `mtd/jedec,spi-nor.yaml`, `clock/fixed-clock.yaml`, `spmi/spmi.yaml`, `watchdog/watchdog.yaml`, `timer/{arm,armv7m-systick,sifive,clint}.yaml`, `interrupt-controller/arm,nvic.yaml`, `spi/{spi-controller,spi-peripheral-props}.yaml`; `https://docs.kernel.org/devicetree/usage-model.html` | Match structure and the comment that explains match scoring; binding files for compatible strings, property names, allowed values and examples. |
 | S6 | **dt-schema**, branch `main` | `https://raw.githubusercontent.com/devicetree-org/dt-schema/main/dtschema/schemas/{clock/clock.yaml,bootph.yaml,i2c/i2c-controller.yaml}` | clock consumer/provider description; boot-phase tags; I2C `clock-frequency` range. |
 | S7 | **RFC 9923**, "The FNV Non-Cryptographic Hash Algorithm", February 2026 | `https://www.rfc-editor.org/rfc/rfc9923.txt` | FNV-1a pseudocode and the 32-bit constants. |
 
-Not fetched: the released PDF of the specification (its tagged sources were read instead, so PDF section numbers are not quoted, only chapter and section titles); the dtc manual; the rendered Zephyr HTML pages (the `.rst` sources of the same release were read). `dtc` is not installed on this machine, so nothing in these notes was checked by running dtc.
+Not fetched: the released PDF of the specification (its tagged sources were read instead, so PDF section numbers are not quoted, only chapter and section titles); the dtc manual. `dtc` is not installed on this machine, so nothing in these notes was checked by running dtc.
 
-Sibling notes used: `design/FRAME.md`, `research/linux-driver-model.md` (structure layout of its section 3.2.1), `research/zephyr-structure.md` (its section 3.4 on ids), `research/emmc-jedec.md` (partition numbering).
+Sibling notes used: `design/FRAME.md`, `research/linux-driver-model.md` (structure layout of its section 3.2.1), `research/emmc-jedec.md` (partition numbering).
 
 ## 2. Findings
 
 ### 2.1 The DTS source format: what the specification says and what only dtc says
 
-Chapter 6 of the specification is short (258 lines of source text) and states itself that it is not a formal syntax definition [V S1]. The complete language is what dtc accepts. Column "dtlib" is Zephyr's pure-Python parser, shown because it is a second independent implementation.
+Chapter 6 of the specification is short (258 lines of source text) and states itself that it is not a formal syntax definition [V S1]. The complete language is what dtc accepts.
 
-| Construct | Specification v0.4, chapter 6 [V S1] | dtc [V S3] | Zephyr dtlib [V S4] |
-|---|---|---|---|
-| `/dts-v1/;` | required | required; may be repeated, but only before the first node; all repeats must agree | required; several allowed at the start |
-| `/include/ "file"` | yes; included files should end in `.dtsi` and may include others | yes | yes |
-| C preprocessor (`#include`, `#define`) | not mentioned | not done by dtc; dtc understands the line markers a preprocessor leaves (`# 12 "file"` and `#line 12 "file"`) | same: the build runs the preprocessor first |
-| comments `/* */` and `//` | yes | yes | yes |
-| label on a node (`name:`) | yes: 1 to 31 characters from `0-9 a-z A-Z _`, not starting with a digit | C-identifier shape; several labels allowed | yes |
-| label on a property, or inside a value | yes | yes | yes |
-| node `name@unit-address { ... };` | yes | yes | yes |
-| properties before child nodes | "shall" | enforced: a property after a child node is a syntax error | - |
-| `/delete-node/ name;`, `/delete-node/ &label;`, `/delete-property/ name;` | yes | yes; inside a node `/delete-property/` counts as a property and `/delete-node/` as a child, so the order rule applies to them too | yes |
-| cells `<...>` of C-style integers | yes | decimal or `0x` hexadecimal, optional suffix `U`, `L`, `UL`, `LL`, `ULL`; converted with base auto-detection, so **a leading 0 means octal** | same (octal when the first digit is 0) |
-| expression in parentheses inside cells | yes: arithmetic, bitwise, logical, relational, ternary operators | same operators; see 2.2 | - |
-| 64-bit value as two cells | yes | yes | yes |
-| `/bits/ N <...>` with N = 8, 16, 32 or 64 | **not in the specification** | yes; references only in 32-bit arrays | yes |
-| character literal `'a'` as a number | **not in the specification** | yes | yes |
-| string `"..."` | yes (value includes the terminating zero byte); escapes not described | escape sequences are processed (the exact set was not read) | `\a \b \t \n \v \f \r`, octal, `\x` hexadecimal, any other character taken as is |
-| byte string `[00 11 22]`, spaces optional | yes | yes | yes |
-| components joined with commas, mixed kinds | yes | yes | yes |
-| `&label` or `&{/path}` inside cells = phandle of that node | yes | yes | yes |
-| `&label` outside cells = full path of that node as a string | yes | yes (also `&{/path}`) | yes |
-| `&label { ... };` at file level (extend or override an existing node) | **not in the specification** | yes; also `&{/path} { ... };`; a new label may be put in front | yes (file-level label and reference tokens are handled) |
-| several `/ { ... };` blocks | layout shows one | yes, merged | yes |
-| `/memreserve/ address length;` | yes | yes | yes |
-| `/plugin/;` (overlay object files) | no | yes | rejected with an error |
-| `/omit-if-no-ref/` | no | yes | yes |
-| `/incbin/("file"[, offset, length])` | no | yes | yes |
+| Construct | Specification v0.4, chapter 6 [V S1] | dtc [V S3] |
+|---|---|---|
+| `/dts-v1/;` | required | required; may be repeated, but only before the first node; all repeats must agree |
+| `/include/ "file"` | yes; included files should end in `.dtsi` and may include others | yes |
+| C preprocessor (`#include`, `#define`) | not mentioned | not done by dtc; dtc understands the line markers a preprocessor leaves (`# 12 "file"` and `#line 12 "file"`) |
+| comments `/* */` and `//` | yes | yes |
+| label on a node (`name:`) | yes: 1 to 31 characters from `0-9 a-z A-Z _`, not starting with a digit | C-identifier shape; several labels allowed |
+| label on a property, or inside a value | yes | yes |
+| node `name@unit-address { ... };` | yes | yes |
+| properties before child nodes | "shall" | enforced: a property after a child node is a syntax error |
+| `/delete-node/ name;`, `/delete-node/ &label;`, `/delete-property/ name;` | yes | yes; inside a node `/delete-property/` counts as a property and `/delete-node/` as a child, so the order rule applies to them too |
+| cells `<...>` of C-style integers | yes | decimal or `0x` hexadecimal, optional suffix `U`, `L`, `UL`, `LL`, `ULL`; converted with base auto-detection, so **a leading 0 means octal** |
+| expression in parentheses inside cells | yes: arithmetic, bitwise, logical, relational, ternary operators | same operators; see 2.2 |
+| 64-bit value as two cells | yes | yes |
+| `/bits/ N <...>` with N = 8, 16, 32 or 64 | **not in the specification** | yes; references only in 32-bit arrays |
+| character literal `'a'` as a number | **not in the specification** | yes |
+| string `"..."` | yes (value includes the terminating zero byte); escapes not described | escape sequences are processed (the exact set was not read) |
+| byte string `[00 11 22]`, spaces optional | yes | yes |
+| components joined with commas, mixed kinds | yes | yes |
+| `&label` or `&{/path}` inside cells = phandle of that node | yes | yes |
+| `&label` outside cells = full path of that node as a string | yes | yes (also `&{/path}`) |
+| `&label { ... };` at file level (extend or override an existing node) | **not in the specification** | yes; also `&{/path} { ... };`; a new label may be put in front |
+| several `/ { ... };` blocks | layout shows one | yes, merged |
+| `/memreserve/ address length;` | yes | yes |
+| `/plugin/;` (overlay object files) | no | yes |
+| `/omit-if-no-ref/` | no | yes |
+| `/incbin/("file"[, offset, length])` | no | yes |
 
-Consequences: (a) "we support the DTS of the specification" would leave out `&label { ... };`, which every board file needs; (b) a subset must be stated as a list of constructs, as in 3.2; (c) there are two reference implementations to compare a new parser against, and one of them (dtlib, 82 KB, BSD-3-Clause, imports only the Python standard library [V S4]) could be vendored if writing a parser is not wanted (3.1).
+Consequences: (a) "we support the DTS of the specification" would leave out `&label { ... };`, which every board file needs; (b) a subset must be stated as a list of constructs, as in 3.2; (c) dtc is the reference to compare a new parser against.
 
 ### 2.2 Grammar facts taken from dtc [V S3]
 
@@ -112,7 +112,7 @@ Consequences: (a) "we support the DTS of the specification" would leave out `&la
 | root node | `#address-cells`, `#size-cells`, `model`, `compatible` are listed as required | A specification-conformant tree also has `/cpus` and at least one `/memory` node (`device_type = "memory"`, `reg`). |
 | `clocks`, `clock-names`, `#clock-cells` | phandle + specifier pairs; names; one cell | From dt-schema, not from the specification: the specifier length is the provider's `#clock-cells` [V S6]; `clock-names` gives one name per entry (the schema's example shows it; the rule itself is [M]). |
 | `dmas`, `dma-names`, `#dma-cells` | same pattern | `#dma-cells` 1 to 255; providers may also carry `dma-channels`, `dma-requests` [V S5 `dma-common.yaml`]. |
-| `reg-names`, `interrupt-names` | list of strings | Same naming pattern for `reg` and `interrupts` [M: used throughout Linux and Zephyr bindings; the dt-schema files `reg.yaml` and `interrupts.yaml` exist but were not read]. |
+| `reg-names`, `interrupt-names` | list of strings | Same naming pattern for `reg` and `interrupts` [M: used throughout Linux bindings; the dt-schema files `reg.yaml` and `interrupts.yaml` exist but were not read]. |
 
 Flattened format, for the size comparison in 3.6 [V S1 chapter 5]: header of ten 32-bit fields (40 bytes, magic `0xd00dfeed`); memory reservation block of (64-bit address, 64-bit size) entries ended by an all-zero entry; structure block of 32-bit-aligned tokens `FDT_BEGIN_NODE` = 1 (followed by the zero-terminated name), `FDT_END_NODE` = 2, `FDT_PROP` = 3 (followed by length, name offset, value), `FDT_NOP` = 4, `FDT_END` = 9; strings block with the property names.
 
@@ -139,29 +139,17 @@ Flattened format, for the size comparison in 3.6 [V S1 chapter 5]: header of ten
 | RISC-V CLINT | `sifive,clint0`, `riscv,clint0` (after a SoC-specific string) | `reg`, `interrupts-extended` required |
 | boot-phase tags | - | flags `bootph-pre-sram`, `bootph-verify`, `bootph-pre-ram`, `bootph-some-ram`, `bootph-all` mark nodes needed by early boot stages; untagged nodes belong to the final stage only [V S6] |
 
-Use: keep these property names in kw-rtos bindings where the IP is the same, so that a description written for Linux or Zephyr can be reused and reviewed against the upstream binding.
+Use: keep these property names in kw-rtos bindings where the IP is the same, so that a description written for Linux can be reused and reviewed against the upstream binding.
 
-### 2.5 Zephyr: how it works, and what kw-rtos must not copy
+### 2.5 Mechanisms of macro-based devicetree builds, and what kw-rtos does with each
 
-How it works [V S4]:
+The mechanisms are those seen in S4.
 
-1. **Inputs**: board `.dts`, SoC `.dtsi` includes, `.overlay` files, and bindings as YAML files under `dts/bindings`. The C preprocessor runs over every devicetree file; includes are normally `#include` although `/include/` exists. Overlays are applied by **concatenating** the files, overlays last.
-2. **Preprocessing** happens at CMake configure time: the C compiler is called with `-x assembler-with-cpp -nostdinc`, a toolchain-specific flag variable (`NOSYSDEF_CFLAG`), `-D__DTS__`, `-E`, and optionally `-MD -MF <file>` for dependencies. Line markers are deliberately left in the output so that the Python parser can report the original file and line.
-3. **Parsing**: `dtlib.py` (low level, DTS to tree) and `edtlib.py` (bindings, typed properties, buses, interrupts). `edtlib.py` needs the PyYAML package. `dtc`, if installed, is run only to get its warnings; its output is discarded.
-4. **Bindings**: one YAML file per compatible. Keys: `title`, `description`, `compatible`, `include` (inheritance), `properties` (each with `type`, `required`, `default`, `enum`, `const`, `min`/`max`, `deprecated`, `specifier-space`, `dependency-mode`), `child-binding`, `bus`, `on-bus`, `class`, `<name>-cells` (names of specifier cells). Property types: `string`, `int`, `boolean`, `array`, `uint8-array`, `string-array`, `phandle`, `phandles`, `phandle-array`, `path`, `compound`. A node is matched by trying its compatible strings in order and taking the first that has a binding; the bus the node sits on takes part in the match.
-5. **Output**: one header, `devicetree_generated.h`, full of macros: for every node an identifier built from its path (a node `/foo@123/bar-BAZ` becomes `DT_N_S_foo_123_S_bar_baz`) and macros per property, per `reg` entry, per interrupt, per child, per label, plus `FOREACH` helper macros. The grammar of the macro names alone is a 22.9 KB file with 111 production rules. C code never reads the header directly; it uses the `DT_*` macro API (`DT_NODELABEL`, `DT_PROP`, `DT_INST`, `DT_CHOSEN`...). A node identifier is not a value: it cannot be stored in a variable.
-6. **Drivers** define `DT_DRV_COMPAT`, write one macro that declares the per-instance data, config and device, and hand that macro to `DT_INST_FOREACH_STATUS_OKAY(...)`, which expands it once per enabled node. Each device gets an initialisation level (`PRE_KERNEL_1`, `PRE_KERNEL_2`, `POST_KERNEL`) and a priority 0 to 999 chosen by the driver author.
-7. **Device object**: `name`, `config`, `api`, `state`, `data`, `ops` (init, optional deinit), `flags`, optionally dependency handles, power-management and devicetree metadata pointers.
-8. **Dependencies**: every node gets a "dependency ordinal" smaller than that of everything depending on it. Edges: child depends on parent; a node depends on every node referenced from its phandle-type properties and on its interrupt controller; a per-property `dependency-mode` (`normal`, `reverse`, `ignore`, `child-ignore`) exists to break cycles. The optional run-time dependency handles need a first link pass whose ELF is read by a script that writes replacement arrays for the final link.
-9. **Driver selection**: a script turns every binding into a Kconfig symbol `DT_HAS_<COMPAT>_ENABLED`, true when the devicetree has an enabled node with that compatible; driver options are meant to depend on it [M for the driver side].
-10. **Enabled** means `status` is `"okay"` or absent; every other value counts as disabled. A child of a disabled node is **not** implicitly disabled.
-11. **Chosen** nodes select singletons: `zephyr,console`, `zephyr,sram`, `zephyr,flash`, `zephyr,code-partition`, `zephyr,system-timer`. Partitions use `fixed-partitions` nodes and are addressed from C by node label.
-
-| Zephyr mechanism | For kw-rtos | Reason |
+| Mechanism | For kw-rtos | Reason |
 |---|---|---|
 | YAML bindings with inheritance, child bindings, 11 property types | **do not copy**. One small JSON file per driver that says how each member of the driver's config struct is filled (3.4). | PyYAML is not available and nothing may be installed [N design/FRAME.md]; the generator needs "which C member gets which value", not a schema language. |
-| Macro header + `DT_*` token-pasting API | **do not copy**. Generate the final C objects. | Decided by the owner; also unreadable for a beginner, and errors surface as failed macro expansions. |
-| `DT_INST_FOREACH_STATUS_OKAY` instantiation macros in every driver | **do not copy**. The generator writes one config object, one data object and one device object per node. | Same; and the per-device RAM becomes visible in one generated file. |
+| Macro header with a token-pasting API | **do not copy**. Generate the final C objects. | Decided by the owner; also unreadable for a beginner, and errors surface as failed macro expansions. |
+| Instantiation macros in every driver | **do not copy**. The generator writes one config object, one data object and one device object per node. | Same; and the per-device RAM becomes visible in one generated file. |
 | Init levels + numeric priorities chosen by hand | **replace** by: table order = dependency order, plus a two-value phase. | Hand-chosen priorities can contradict the hardware description; the order is computable. |
 | Two-pass link for dependency handles | **do not copy** | The generator already knows every reference before compiling. |
 | Kconfig symbols per compatible | **replace** by a generated CMake fragment listing the drivers the board needs. | No Kconfig in this project. |
@@ -220,11 +208,11 @@ Everything in this section is [D] unless tagged. The prototype that backs the [P
 
 | # | Decision | Alternatives and cost |
 |---|---|---|
-| 1 | **Write a small parser for a stated subset** (3.2) instead of full DTS. Prototype: 511 lines for the parser, 93 for include/line-marker handling, 102 for the tree. Rule: *every file the tool accepts must also be valid for dtc* (subset, never extension), so that anybody with dtc installed can get a second opinion. | Vendor Zephyr's `dtlib.py` (82 KB, BSD-3-Clause, standard library only [V S4]): complete syntax, but its tree keeps values in the blob's byte form with type markers, so the typed layer (cells, references, source positions per value) has to be rebuilt on top; Zephyr's own typed layer, `edtlib.py`, needs PyYAML. And it is third-party code to carry. Keep as fallback. |
+| 1 | **Write a small parser for a stated subset** (3.2) instead of full DTS. Prototype: 511 lines for the parser, 93 for include/line-marker handling, 102 for the tree. Rule: *every file the tool accepts must also be valid for dtc* (subset, never extension), so that anybody with dtc installed can get a second opinion. | Vendor a ready-made parser library in Python (82 KB, BSD-3-Clause, standard library only [V S4]): complete syntax, but its tree keeps values in the blob's byte form with type markers, so the typed layer (cells, references, source positions per value) has to be rebuilt on top; the typed layer that exists for it needs PyYAML. And it is third-party code to carry. Keep as fallback. |
 | 2 | **Preprocess with the C compiler** already used for the build, flags of 2.7.1, line markers kept. The tool additionally understands `/include/` itself, so that a `.dts` without `#` directives needs no preprocessor (used by host tests of the tool). | A preprocessor written in Python: more code and a second, slightly different macro language. |
 | 3 | **Bindings are JSON, one file per driver**, mapping members of a hand-written C config struct to devicetree properties (3.4). | A Python table: allows comments, but the frame names JSON; a `"doc"` key covers comments. Generating the struct declaration from the binding: removes trap 2.7.2 completely, see 3.4.3. |
 | 4 | **Outputs are final C objects** (3.5.3): per device a const config, a zero-initialised data object and a device object; tables for probe order, drivers, interrupts, `/dev` names, waiting devices, partitions; a header with counts, memory map and `/chosen` picks; a CMake fragment; a linker `MEMORY` fragment. No macro that takes arguments anywhere in the output. | - |
-| 5 | **A node is used** iff it has a `compatible` with a binding, its `status` and that of every ancestor is okay, and the binding's driver is part of the image (3.5.1). | Zephyr's rule (ancestors ignored) was rejected in 2.5. |
+| 5 | **A node is used** iff it has a `compatible` with a binding, its `status` and that of every ancestor is okay, and the binding's driver is part of the image (3.5.1). | Ignoring the ancestors was rejected in 2.5. |
 | 6 | **Table order = dependency order**, plus a phase (0 = before the scheduler, 1 = after) per binding (3.5.2). | Hand-written priorities. |
 | 7 | **Loadable drivers** find their device through a 32-bit id of the compatible string (3.7); the id function is the one used for exported symbols. | A registry of small integers: 16-bit ids, but a central file that every out-of-tree driver must be entered in. |
 | 8 | **Generation at CMake configure time** (3.8), because the result decides which driver sources are compiled. | Generate at build time and put all drivers in a static library so that the linker pulls only referenced ones: simpler CMake, but every driver is compiled for every board and CPU. |
@@ -450,7 +438,7 @@ Selection, per node with a `compatible`, in this order [P]:
 
 1. not enabled (own status or an ancestor's): left out, reason recorded;
 2. none of its compatible strings has a binding: left out ("no binding for ...");
-3. take the **first** string in the node's list whose binding's driver is in this image (most specific first, the Linux and Zephyr rule);
+3. take the **first** string in the node's list whose binding's driver is in this image (most specific first, the Linux rule);
 4. none: left out ("driver ... is not part of this image").
 
 "Part of this image" comes from two options: `--drivers a,b,c` (drivers linked into the image; default: every driver that has a binding) and `--modules x,y` (drivers that exist as loadable modules). This gives both directions the frame asks for: for the firmware the devicetree decides which drivers are compiled (no `--drivers`, the generated CMake fragment lists what is needed); for a boot loader the image decides which nodes exist (`--drivers` lists the two or three drivers it links).
@@ -566,7 +554,7 @@ Further reductions the generator makes possible, not applied in the prototype:
 3. The module's driver object carries the same number, taken from the generated `kw_compat_ids.h`. `kw_driver_register()` walks `kw_unbound[]`, compares integers, and for every waiting device with that id sets `drv` and calls `probe`.
 4. Nothing on the target ever hashes or compares a string.
 
-Id function: use **the same function as for exported symbols** (one implementation in the Python tools, one decision). The prototype uses CRC-32 as computed by Python's `zlib.crc32`, because it is in the standard library and the firmware already needs CRC-32 for images [N design/FRAME.md]; SHA-256 cut to 32 bits (Zephyr's symbol ids [N research/zephyr-structure.md 2.9.3]) and FNV-1a (offset basis `0x811C9DC5`, prime `0x01000193`, xor then multiply per byte [V S7]) are equally easy on the host. All three give distinct ids for the 12 compatibles of the prototype [P]; the generator fails the build when two known compatibles collide. Once modules exist in the field the function cannot change.
+Id function: use **the same function as for exported symbols** (one implementation in the Python tools, one decision). The prototype uses CRC-32 as computed by Python's `zlib.crc32`, because it is in the standard library and the firmware already needs CRC-32 for images [N design/FRAME.md]; SHA-256 cut to 32 bits and FNV-1a (offset basis `0x811C9DC5`, prime `0x01000193`, xor then multiply per byte [V S7]) are equally easy on the host. All three give distinct ids for the 12 compatibles of the prototype [P]; the generator fails the build when two known compatibles collide. Once modules exist in the field the function cannot change.
 
 Why a hash and not a small integer: a small integer needs a registry that is extended whenever anybody writes a driver, and firmware and module must agree on the registry version; the hash needs no shared state. Cost: 4 bytes instead of 1 or 2 per waiting device and per loadable driver.
 
@@ -625,7 +613,7 @@ target_compile_options(devicetree PRIVATE -std=c11 -Wall -Wextra -Werror)
 Notes:
 
 - One generator run per image (BL0, BL1, firmware), each into its own directory and with its own options.
-- The generator should write an output file only when its content changed (Zephyr's CMake makes its scripts write `.new` files [V S4], presumably to compare before replacing [M]); the prototype always rewrites, so touching an input recompiles the generated file.
+- The generator should write an output file only when its content changed; the prototype always rewrites, so touching an input recompiles the generated file.
 - `-MT` must be given, otherwise the dependency file names an object file as target.
 - The dependency file covers what the preprocessor read. Files read by the tool itself (`/include/` targets, overlays, bindings, the tool) must be added by hand as above.
 - Build-time alternative (decision 8): `add_custom_command(OUTPUT ... DEPFILE ...)`; support of `DEPFILE` for Makefile generators depends on the CMake version [M].
@@ -1441,7 +1429,7 @@ Known gaps of the prototype (not design decisions): unknown keys in a binding fi
 11. **The compatible-id function is binary interface** between firmware and modules (3.7), like the layout of the config structs: a module built against an older binding must be refused. The symbol-id scheme with an ABI tag [N design/FRAME.md] should cover the config struct layout of the driver's binding as well.
 12. **A boot-mode device object has `drv == NULL`**: code that goes through the driver model must not be linked into a boot loader.
 13. **`reg` of a device on I2C / SPI / SPMI is not a memory address.** A binding that asks for a translated address there gets an error; it must say `"local": true`.
-14. **Disabled parent, enabled child**: the child is left out (and reported), unlike in Zephyr. A board that enables a slave device but forgets its bus sees it only in the report; the design may prefer an error.
+14. **Disabled parent, enabled child**: the child is left out (and reported). A board that enables a slave device but forgets its bus sees it only in the report; the design may prefer an error.
 15. **Firmware that is linked without `--gc-sections`** (today's module host [R `Makefile`]) keeps every generated table, referenced or not.
 16. **Placeholders**: nothing in the example describes real hardware.
 
@@ -1449,7 +1437,7 @@ Known gaps of the prototype (not design decisions): unknown keys in a binding fi
 
 ### 4.1 Decisions for the design phase
 
-1. Own subset parser (prototype) or vendored `dtlib.py` (decision 1).
+1. Own subset parser (prototype) or a vendored parser library (decision 1).
 2. Config structs declared by hand or generated from the bindings (3.4.3). This also decides how trap 8 is closed.
 3. Generation at configure time or at build time (decision 8).
 4. The id function shared with the exported-symbol table (3.7); owned jointly with the module-format design.
@@ -1473,7 +1461,6 @@ Known gaps of the prototype (not design decisions): unknown keys in a binding fi
 | Children of an I2C controller use `#address-cells = <1>`, `#size-cells = <0>` | [M]; the dt-schema file was read only for `clock-frequency` |
 | `DEPFILE` of `add_custom_command` with Makefile generators | [M] |
 | Maximum interrupt line numbers (width of the `irq` member): 32 lines on ARMv6-M, up to 240 on ARMv7-M, larger on RISC-V controllers | [M]; `uint16_t` as in `struct kw_res` is safe either way |
-| The value of Zephyr's `NOSYSDEF_CFLAG` variable | not read; the need for `-undef` was measured instead (2.7.1) |
 | devicetree.org release list | [V*] summarising fetch; the tag list was checked directly |
 | All sizes | [P] on prototype structures whose data members are placeholders; real config structs will differ by a few bytes per device |
 | Real SoC: every address, interrupt number, clock id, memory size, the controller IPs behind the `kw,placeholder-*` strings | unknown; placeholders |

@@ -11,7 +11,7 @@ check them), not copies.
 | Tag | Meaning |
 |---|---|
 | **[V]** | Read by me, this session, in the text extracted locally (macOS PDFKit) from the official PDF that the fetch tool retrieved. Section / table given. |
-| **[V2]** | Retrieved this session, but only through the fetch tool's summarising model (GitHub raw files, Zephyr HTML page). Lower confidence; never the only basis for a register fact. |
+| **[V2]** | Retrieved this session, but only through the fetch tool's summarising model (GitHub raw files, one HTML page). Lower confidence; never the only basis for a register fact. |
 | **[T]** | Tested here, this session, with `arm-none-eabi-gcc` 13.3.Rel1 (Arm GNU Toolchain) in the scratchpad: assembled / compiled / measured. Nothing in the repository was touched. Not run on hardware or an emulator. |
 | **[A]** | My analysis or inference from [V] facts. Treat as a hypothesis to confirm. |
 | **[M]** | From memory only, not confirmed in a source this session. |
@@ -19,7 +19,7 @@ check them), not copies.
 
 Source keys (section 1): **V7M**, **V6M**, **AN298**, **AN321**, **AN179**, **M0GUG**, **M0PGUG**,
 **M3GUG**, **M4GUG**, **M7GUG**, **M7TRM**, **M3TRM**, **M3TRM-E**, **DHT8**, **STAN**, **CMSIS**,
-**FRTOS0**, **FRTOS7**, **ZEPH**. "V7M B1.5.6" = section B1.5.6 of that document; "T B3-4" = Table B3-4.
+**FRTOS0**, **FRTOS7**, **RTOSG**. "V7M B1.5.6" = section B1.5.6 of that document; "T B3-4" = Table B3-4.
 
 ## 1. Sources actually fetched
 
@@ -44,7 +44,7 @@ Source keys (section 1): **V7M**, **V6M**, **AN298**, **AN321**, **AN179**, **M0
 | CMSIS | CMSIS_5 `CMSIS/Core/Include/cachel1_armv7.h` V1.0.3 (Apache-2.0) | develop branch | https://raw.githubusercontent.com/ARM-software/CMSIS_5/develop/CMSIS/Core/Include/cachel1_armv7.h | [V2] cache enable/disable/by-address sequences, cross-check of M7GUG. |
 | FRTOS0 | FreeRTOS-Kernel V10.4.6 `portable/GCC/ARM_CM0/port.c` (MIT) | V10.4.6 | https://raw.githubusercontent.com/FreeRTOS/FreeRTOS-Kernel/V10.4.6/portable/GCC/ARM_CM0/port.c | [V2] cross-check of the ARMv6-M PendSV technique. |
 | FRTOS7 | FreeRTOS-Kernel V10.4.6 `portable/GCC/ARM_CM7/r0p1/portmacro.h` (MIT) | V10.4.6 | https://raw.githubusercontent.com/FreeRTOS/FreeRTOS-Kernel/V10.4.6/portable/GCC/ARM_CM7/r0p1/portmacro.h | [V2] BASEPRI raise wrapped in CPSID/CPSIE on M7 r0p1. |
-| ZEPH | Zephyr "Arm Cortex-M Developer Guide" | latest (Dec 2026) | https://docs.zephyrproject.org/latest/hardware/arch/arm_cortex_m.html | [V2] how an RTOS uses PendSV / MPU regions / SVC. |
+| RTOSG | Cortex-M guide of a third-party open-source RTOS | latest (Dec 2026) | name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | [V2] how an RTOS uses PendSV / MPU regions / SVC. |
 
 Local tests [T]: files under the session scratchpad `cm-arch/asm/` (candidate handlers,
 "which instructions does the assembler reject for cortex-m0", atomics code generation,
@@ -749,18 +749,11 @@ Rules that bite (V6M B3.5; V7M B3.5.1, B3.5.4) [V]:
 
 #### 2.7.2 How an RTOS confines an unprivileged thread
 
-Zephyr's Cortex-M scheme [V2 ZEPH, sections "Fixed/Static/Dynamic MPU regions", "User mode
-system calls"]:
+The usual scheme [V2 RTOSG] has fixed regions set at boot, static regions programmed once, and dynamic regions
+(the user thread's stack, a stack guard, the thread's memory partitions) rewritten **at every context switch**.
+User stacks need power-of-two size and alignment on v6-M/v7-M.
 
-- Fixed regions at boot: flash read-execute; SRAM privileged-RW.
-- Static regions programmed once (RAM functions, a non-cacheable region, null-pointer trap).
-- Dynamic regions rewritten **at every context switch**: unprivileged-RW region for the
-  incoming user thread's stack, a stack guard region, and unprivileged-RW regions for the
-  thread's memory partitions.
-- "MPU guards are re-programmed at every context-switch"; most platforms have 8 regions.
-- User stacks need power-of-two size and alignment on v6-M/v7-M.
-
-Derived, cheaper variant for kw-rtos [A]:
+Cheaper variant for kw-rtos [A]:
 
 - Use `MPU_CTRL = ENABLE | PRIVDEFENA`. Privileged code (kernel, drivers, handlers) then
   needs **no regions at all**: the default map is its background. Only user-visible memory
@@ -833,12 +826,12 @@ SVC_Handler:
     bx    r2
 ```
 
-Two ways to run the service [A, with ZEPH as the reference for the second]:
+Two ways to run the service [A, with RTOSG as the reference for the second]:
 
 | Style | How | Cost / limits |
 |---|---|---|
 | In the handler | The C dispatcher runs in Handler mode on MSP at SVCall priority and returns. | Smallest. The call cannot block (a context switch cannot happen under an active SVCall), cannot be preempted by lower-priority interrupts, uses the handler stack. Fine for short non-blocking services. |
-| Privileged thread continuation (Zephyr) | The SVC handler switches the thread's PSP to a per-thread privileged stack, clears CONTROL.nPRIV, rewrites the stacked PC to the dispatcher and returns; the service runs in privileged Thread mode, may block; on exit it restores PSP and sets nPRIV again [V2 ZEPH: arguments in r1-r5, call id in r6]. | One extra privileged stack per user thread; more code; the final "drop privilege then jump to user code" must execute from code the unprivileged level may fetch, or use a second exception. |
+| Privileged thread continuation | The SVC handler switches the thread's PSP to a per-thread privileged stack, clears CONTROL.nPRIV, rewrites the stacked PC to the dispatcher and returns; the service runs in privileged Thread mode, may block; on exit it restores PSP and sets nPRIV again [V2 RTOSG]. | One extra privileged stack per user thread; more code; the final "drop privilege then jump to user code" must execute from code the unprivileged level may fetch, or use a second exception. |
 
 Pointer arguments must be validated against the caller's regions in software. ARMv7-M also
 has LDRT/STRT-style unprivileged accesses usable from privileged code (V7M A3.6.1, B3.5.6)
@@ -1165,4 +1158,4 @@ All of this section is [A] (design advice), built on the [V]/[T] facts above.
     executed on hardware or in an emulator. The v6-M and FP sequences need a test (the
     planned ARMv6-M instruction simulator can cover the v6-M one).
 14. Interrupt-latency cycle counts per core were not looked up; none is quoted here.
-15. Zephyr and CMSIS/FreeRTOS facts are [V2] (seen only through the fetch tool's model).
+15. RTOSG and CMSIS/FreeRTOS facts are [V2] (seen only through the fetch tool's model).

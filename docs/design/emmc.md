@@ -19,7 +19,7 @@ integration review of 2026-12-24, which win over older text; "(OP-n)" those for 
 protocol and controller: `struct kw_mmc_req`, `struct kw_mmc_ios`, `struct kw_mmc_ops`, the class part `struct kw_mmc_host`
 that every host driver embeds; (b) one host driver per IP (`dw_mshc.c`, `dwcmshc.c`), selected by the devicetree, group
 `emmc-host`; (c) the eMMC subsystem (`subsys/emmc/`, `kw/emmc.h`): protocol (thin-layers: no storage table, no file face). Reason: the owner
-asked for Zephyr's layout (hosts and stack apart) and Linux's driver shape; the two IPs share nothing but the contract.
+asked for hosts and stack apart and for Linux's driver shape; the two IPs share nothing but the contract.
 Rejected: protocol inside each driver (twice the code, two things to verify); a generic SD/MMC stack (SD is excluded).
 Cost: one indirect call per command; class core about 150 / 140 [E].
 

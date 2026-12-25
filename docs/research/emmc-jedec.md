@@ -25,13 +25,13 @@ Printed page number in S1 = PDF page index - 20.
 | Key | Document | Revision / date | URL | Fetched? |
 |---|---|---|---|---|
 | S1 | JEDEC Standard "Embedded Multi-Media Card (e.MMC) Electrical Standard (5.1)", JESD84-B51 (revision of JESD84-B50.1) | February 2015, 352 PDF pages | https://archive.org/download/SD-specs/JESD84-B51.pdf (redirects to an archive.org data node). Official location https://www.jedec.org/sites/default/files/docs/JESD84-B51.pdf answered HTTP 403 (needs JEDEC login). | YES, complete PDF. Text of all pages extracted locally (pure-stdlib script, outside the repo) and read: §4-§6.4, §6.6.1-6.6.15, 6.6.21, 6.6.23-6.6.26, 6.6.31, 6.6.34, 6.6.36-6.6.38, §6.7-§6.15, §7 (all), §8, §10.1, 10.3, 10.6-10.8, §11, Annex A.3-A.11, Annex C. Bitmap figures (state diagrams F20/F21/F25/F27 partly, F7, F36-F44) are NOT readable; their content is taken from the surrounding text/tables only. **Verification pass (2026-12-23):** fetched again through the fetch tool from the same archive.org item (redirect to https://dn760000.eu.archive.org/0/items/SD-specs/JESD84-B51.pdf; 6 509 799 bytes; SHA-256 c0833130e98055a7e09fc9ba615912753b028234d09e813b0379a2a23467eadb; cover page reads "JESD84-B51 (Revision of JESD84-B50.1, July 2014) FEBRUARY 2015"; 352 pages). jedec.org again answered HTTP 403 for the PDF and for the catalogue pages. Text re-extracted with a different extractor (macOS PDFKit) and every table quoted in this note compared again. Bitmap figures ARE readable when the page is rendered to an image: F7, F8, F20, F21, F25, F27, F38-F41, F54-F58 and A.92 were read that way. |
-| S2 | Zephyr RTOS `subsys/sd/mmc.c` (Apache-2.0) | main branch, fetched 2026-12-23 | https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/subsys/sd/mmc.c | Yes, via fetch-tool summary; re-fetched in the verification pass with exact-line prompts |
-| S3 | Zephyr RTOS `include/zephyr/sd/sd_spec.h` (Apache-2.0) | main branch | https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/include/zephyr/sd/sd_spec.h | Yes, via fetch-tool summary; re-fetched in the verification pass with exact-line prompts |
+| S2 | Card initialisation of a third-party open-source SD/MMC stack (Apache-2.0) | fetched 2026-12-23 | name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | Yes, via fetch-tool summary; re-fetched in the verification pass with exact-line prompts |
+| S3 | Constants header of the same stack (Apache-2.0) | fetched 2026-12-23 | as S2 | Yes, via fetch-tool summary; re-fetched in the verification pass with exact-line prompts |
 | S4 | Linux `drivers/mmc/core/mmc_ops.c` (GPL-2.0; only constants/behaviour noted, no code copied) | master | https://raw.githubusercontent.com/torvalds/linux/master/drivers/mmc/core/mmc_ops.c | Yes, via fetch-tool summary; re-fetched in the verification pass with exact-line prompts |
 | S5 | Linux `drivers/mmc/core/mmc.c` (GPL-2.0; same remark) | master | https://raw.githubusercontent.com/torvalds/linux/master/drivers/mmc/core/mmc.c | Yes, via fetch-tool summary; re-fetched in the verification pass with exact-line prompts |
 | S6 | JESD84-B51A (January 2019) and JESD84-B51B (September 2025, "5.1B") | - | only catalogue/search listings seen | NO, neither document was read (jedec.org HTTP 403; the mailing-list archive holding a copy was unreachable). Indirect evidence found in the verification pass [V-sec S5]: Linux master has a branch for EXT_CSD revision 9 and higher whose comment names JESD84-B51B (September 2025), and U-Boot master maps revision 9 to a "5.1B" version [V-sec S10], so EXT_CSD_REV = 9 for 5.1B is confirmed by two secondary sources; what else 5.1B (or 5.1A) changes is UNVERIFIED. |
 | S7 | Linux `include/linux/mmc/mmc.h` (GPL-2.0; constants only) | master, fetched 2026-12-23 (verification pass) | https://raw.githubusercontent.com/torvalds/linux/master/include/linux/mmc/mmc.h | Yes, fetch tool with exact-line prompts: opcodes, R1 bit masks, EXT_CSD indexes, CMD38 arguments, `mmc_ready_for_data` |
-| S8 | Zephyr RTOS `subsys/sd/sd_ops.c` and `subsys/sd/sd_utils.h` (Apache-2.0) | main branch, fetched 2026-12-23 (verification pass) | https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/subsys/sd/sd_ops.c , https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/subsys/sd/sd_utils.h | Yes, fetch tool with exact-line prompts: `sdmmc_wait_ready`, `sd_delay` |
+| S8 | Operations and helpers of the same stack (Apache-2.0) | fetched 2026-12-23 (verification pass) | as S2 | Yes, fetch tool with exact-line prompts: the wait for the ready state, the delay helper |
 | S9 | Kingston "Embedded Multi-Media Card (e.MMC 5.1) EMMC16G-MW28-04B10" datasheet | v1.0, 06/2025, 26 pages | https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/8856/EMMC16G-MW28-04B10.pdf | Yes (verification pass), text extracted locally; OCR/CID/CSD/EXT_CSD value tables read. Used only as an example of a real part's register values |
 | S10 | U-Boot `drivers/mmc/mmc.c` (GPL-2.0+; behaviour and constants only, no code copied) | master, fetched 2026-12-23 (verification pass) | https://raw.githubusercontent.com/u-boot/u-boot/master/drivers/mmc/mmc.c | Yes, fetch tool with targeted questions (answers are the tool's description of the code, with short excerpts): EXT_CSD_REV table, CMD1 loop, CMD6 timeouts, busy polling, partition switch |
 
@@ -281,11 +281,11 @@ sends: busy 0x00FF8080 (<= 2 GB) or 0x40FF8080 (> 2 GB); ready 0x80FF8080 (<= 2 
 Host argument: set bits 30:29 = 10b to declare "I can do sector addressing"; a > 2 GB device goes
 to the inactive state if the host does not (exception: argument 0x00000000 is a harmless
 query). Recommended argument 0x40FF8080 [A]. Secondary confirmation, re-read in the
-verification pass [V-sec]: Zephyr S3 defines sector mode = bit 30, the 2.7-3.6 V window =
+verification pass [V-sec]: S3 defines sector mode = bit 30, the 2.7-3.6 V window =
 0x1FF << 15, 1.70-1.95 V = bit 7 and busy = bit 31, and S2 ORs the first three into the CMD1
 argument (the conditions under which each voltage flag is added were not examined); Linux S5 sends
 the negotiated voltage mask (without the busy bit) with bit 30 set, and decides
-sector addressing from bit 30 of the response. Zephyr's argument is built only from those
+sector addressing from bit 30 of the response. The argument of S2 is built only from those
 three flags, so it never contains bit 31; that Linux's voltage mask never contains bit 31 is
 [M] (it is derived from the host's voltage capability mask). Both therefore follow T49 and not
 the A.6.1 example. A real part reports exactly these fields: bit 7 = 1,
@@ -359,7 +359,7 @@ General rules [V §6.6.1, §7.4]:
 - Bytes 192-511 = Properties segment (read-only). Bytes 0-191 = Modes segment (written with CMD6).
 - Multi-byte fields are little-endian (lowest index = least significant byte).
 - Reserved and write-only fields read as 0 (so by the standard BUS_WIDTH, FLUSH_CACHE,
-  BKOPS_START read 0). Zephyr nevertheless copies EXT_CSD[183] into its `bus_width` field
+  BKOPS_START read 0). One host stack nevertheless uses EXT_CSD[183] as the bus width
   [V-sec S2], and the register value table printed in the vendor datasheet S9 lists BUS_WIDTH
   [183] = 0x02 next to HS_TIMING [185] = 0x01 [V-ds], which looks like a dump taken in 8-bit
   High Speed mode and suggests that this real part returns the selected width (my reading of
@@ -367,7 +367,7 @@ General rules [V §6.6.1, §7.4]:
 - Byte n of the register is the n-th byte received in the CMD8 data block (first byte received
   = index 0). Basis: F7 labels the first transmitted byte of a data block "LSByte" and §7.4
   describes bytes 511..192 as the most significant part of the register [V, my inference from these two
-  statements; S1 has no sentence that says it directly]. Linux and Zephyr index the 512-byte
+  statements; S1 has no sentence that says it directly]. Linux and S2 index the 512-byte
   receive buffer directly with the EXT_CSD index and assemble SEC_COUNT little-endian from
   offset 212 [V-sec S2, S4, S5].
 - Cell types:
@@ -467,8 +467,8 @@ Remaining fields (for completeness; ignore in a tiny driver) [V T93]:
 | 15 | CMDQ_MODE_EN | 14:0, 27-28, 135, 128-129, 170, 172, 176, 180, 182, 186, 188, 190, 193, 195, 204, 227, 233, 306, 309-485, 506-511 | reserved |
 
 Naming trap when reading Linux code [V-sec S7 against V T93]: Linux calls byte 236
-`EXT_CSD_PWR_CL_200_195` and byte 237 `EXT_CSD_PWR_CL_200_360`; in S1 (and in Zephyr S3) byte 236
-is PWR_CL_200_130 and byte 237 is PWR_CL_200_195. All other Linux and Zephyr index constants
+`EXT_CSD_PWR_CL_200_195` and byte 237 `EXT_CSD_PWR_CL_200_360`; in S1 (and in S3) byte 236
+is PWR_CL_200_130 and byte 237 is PWR_CL_200_195. All other index constants of Linux and S3
 that were compared (68 and 28 of them) carry the S1 index under an equivalent name.
 
 Which fields exist in older devices: boot fields, sleep, reliable write, high-capacity erase
@@ -548,8 +548,8 @@ the value 0 (corrected: the original note said "500 ms when GENERIC_CMD6_TIME is
 partition switch time is 10 ms x EXT_CSD[199], replaced by the generic time when 0 and raised
 to at least 300 ms; 30 s for cache flush; max(generic time, 1.6 s) for cache enable; 120 s
 BKOPS; 240 s sanitize; POWER_OFF_SHORT uses the generic time and POWER_OFF_LONG uses
-10 ms x EXT_CSD[247]; CMD0 is followed by a 1 ms delay. [V-sec S4, S5] Zephyr retries CMD1
-with `sd_delay(10)` between tries (`sd_delay` takes milliseconds [V-sec S8]) up to a
+10 ms x EXT_CSD[247]; CMD0 is followed by a 1 ms delay. [V-sec S4, S5] S2 retries CMD1
+with 10 ms between tries [V-sec S8] up to a
 build-time retry count, always with the same argument. [V-sec S2]
 Recommendation [A]: no TAAC/NSAC arithmetic in BL0/BL1; use fixed generous software timeouts
 (response: controller's 64-clock timeout; read block: 1 s; write busy: 5 s; CMD6: value from
@@ -832,17 +832,17 @@ devices, lba x 512 for byte-mode devices.
 | 8 | CMD13, arg RCA << 16 | optional: state must be 4 (tran), no error bits |
 
 Source: [V §6.4, §6.6, A.6.1, A.6.2, T60]. In a single-device system one CMD2/CMD3 round is
-enough. [V A.3] Zephyr and Linux follow the same order; Linux sends CMD0 first, Zephyr's
-`mmc.c` starts at CMD1. [V-sec S2, S5]
+enough. [V A.3] Linux and S2 follow the same order; Linux sends CMD0 first, S2
+starts at CMD1. [V-sec S2, S5]
 Details added in the verification pass: CMD3 itself is still sent and answered with open-drain
 timing (its response comes after N_CR, not N_ID); the device switches its CMD driver to
 push-pull on entering stby, and Linux switches the host to push-pull right after CMD3
 [V §6.15.1, §6.4.4; V-sec S5]. If CMD2 gets no response within N_ID + 1 clocks there is no
-device in the ready state [V §6.15.1]. RCA value: Linux assigns 1 (the register default), Zephyr
+device in the ready state [V §6.15.1]. RCA value: Linux assigns 1 (the register default), S2
 a build-time constant; S1's annex suggests a value greater than 1 [V-sec S5, S2; V A.6.1].
 Exact order re-read from the sources [V-sec]: Linux = CMD0, CMD1, CMD2, CMD3, CMD9, CMD7,
-CMD8; Zephyr = CMD1, CMD2, CMD3, CMD9, clock up from TRAN_SPEED, CMD7, CMD6 bus width, CMD8,
-timing, cache enable. Zephyr refuses a CSD_STRUCTURE below 2.
+CMD8; S2 = CMD1, CMD2, CMD3, CMD9, clock up from TRAN_SPEED, CMD7, CMD6 bus width, CMD8,
+timing, cache enable. S2 refuses a CSD_STRUCTURE below 2.
 
 After step 7 decide:
 - capacity = SEC_COUNT x 512 if sector mode, else from CSD;
@@ -872,7 +872,7 @@ before CMD7 [V T60]; after CMD7 the CSD can no longer be read without deselectin
    is what Linux uses (`mmc_ready_for_data`; its comment explains that the status bits are not
    reliable on every device, hence both checks; a CMD13 CRC error can optionally be counted as
    "still busy") and
-   what Zephyr uses (`sdmmc_wait_ready`: first the host's DAT0 busy check, then CMD13 with the
+   what S8 uses (first the host's DAT0 busy check, then CMD13 with the
    same two conditions, polled every 125 us) [V-sec S4, S7, S8]. S1 itself only says that busy
    is tied to the prg state and that READY_FOR_DATA mirrors the buffer-empty signalling
    [V §6.15.3, T68]. The original note said "state no longer prg and READY_FOR_DATA" from
@@ -913,7 +913,7 @@ Bus width [V §6.6.6, A.6.3, T145]:
    with the copy read in 1-bit mode (BUS_WIDTH is write-only and cannot be read back).
    [A; Linux does exactly this when the host has no bus-test capability, V-sec S5]
 
-Order used by Zephyr: bus width first (before reading EXT_CSD), then timing. Linux: timing
+Order used by S2: bus width first (before reading EXT_CSD), then timing. Linux: timing
 first, then bus width (8 -> 4 -> 1 fallback), then power class. [V-sec S2, S5] Either works for SDR.
 
 HS200 (not recommended here; for reference) [V §6.6.2.2]: VCCQ 1.8/1.2 V; device unlocked;
@@ -1116,9 +1116,9 @@ Content written before soldering can be damaged by soldering heat; the standard 
   barrier, so flush first when order matters.
 - Barrier (FLUSH_CACHE bit 1, needs BARRIER_SUPPORT and BARRIER_CTRL) and the FIFO policy bit
   are 5.1 optimisations; ignore.
-- Warning for anyone porting from an existing stack (verification pass) [V-sec]: Zephyr's
-  `mmc.c` turns the cache ON during card init whenever CACHE_SIZE != 0 (CMD6 index 33, value
-  1) [S2]; Linux also enables it during init (timeout max(generic CMD6 time, 1.6 s); the
+- Warning for anyone porting from an existing stack (verification pass) [V-sec]: S2
+  turns the cache ON during card init whenever CACHE_SIZE != 0 (CMD6 index 33, value
+  1); Linux also enables it during init (timeout max(generic CMD6 time, 1.6 s); the
   guarding condition was not re-read, from memory it is CACHE_SIZE > 0 [M]) and flushes with a
   30 s timeout [S5]. With either behaviour copied, the "cache stays off, busy end = durable"
   assumption of §5.14 is no longer true. The real part of S9 does have a cache (CACHE_SIZE =
@@ -1407,9 +1407,9 @@ truncated stream; RST_n ignored (RST_n_FUNCTION = 0); 4K-native device (DATA_SEC
 | 1 | Contents of JESD84-B51A (2019) and JESD84-B51B (2025); whether EXT_CSD_REV 9 exists and what it adds | Documents still NOT read (jedec.org HTTP 403; mailing-list archive unreachable). EXT_CSD_REV 9 = 5.1B is confirmed by two secondary sources [V-sec S5, S10]: U-Boot master maps revision 9 to a "5.1B" version constant, and Linux master tests for revision 9 or higher under a comment naming JESD84-B51B (September 2025) and then adds 16 years to the CID manufacturing year when the year computed so far is below 2023. Combined with its older rule (REV >= 5: add 16 when below 2010) this gives, for REV >= 9: y = 0..9 -> 2029..2038, y = 10..12 -> 2023..2025, y = 13..15 -> 2026..2028 (mapping derived by me from the two quoted adjustments, not read in a JEDEC text). Everything else in 5.1A / 5.1B: UNVERIFIED |
 | 2 | Bitmap figures of S1 (state diagrams F20, F21, F25, F27; SDR data packet format F7; timing diagrams F36-F44, F56) | RESOLVED for F7, F8, F20, F21, F22 (text), F25, F27, F38-F41, F54-F58 and A.92: read from rendered page images in the verification pass and worked into §2.1, §2.2, §3.2, §3.8, §5.2, §5.10. Not viewed as images: F36, F37, F42-F53, F59-F68 (their text labels were readable in the extraction; HS200/HS400 figures are out of scope) |
 | 3 | Bit order of data on the lines in SDR mode (8-bit: one byte per clock, DAT7 = MSB; 4-bit: high nibble first; 1-bit: MSB first) | RESOLVED [V F7, rendered page]: exactly as stated; bytes go out lowest index first |
-| 4 | EXT_CSD byte 0 is the first byte of the CMD8 data block | [V] by inference (F7: first transmitted byte = "LSByte"; §7.4: bytes 511..192 are the most significant part) plus [V-sec] (Linux and Zephyr index the receive buffer directly). S1 has no sentence that says it directly |
+| 4 | EXT_CSD byte 0 is the first byte of the CMD8 data block | [V] by inference (F7: first transmitted byte = "LSByte"; §7.4: bytes 511..192 are the most significant part) plus [V-sec] (Linux and S2 index the receive buffer directly). S1 has no sentence that says it directly |
 | 5 | CMD7 deselect (non-matching RCA or RCA 0) produces no response | S1 is silent: T49 note 1 defines R1 / R1b only for the two select cases. Host-side expectation "no response" confirmed in Linux [V-sec S4]. Device behaviour stays [M] |
-| 6 | Exact CMD13 "busy finished" predicate | RESOLVED as host practice [V-sec S4, S7, S8, S10]: READY_FOR_DATA = 1 AND CURRENT_STATE = tran (Linux, Zephyr, U-Boot's CMD6 path); U-Boot's general busy poll uses the weaker "READY_FOR_DATA and state not prg". Not a statement of S1 |
+| 6 | Exact CMD13 "busy finished" predicate | RESOLVED as host practice [V-sec S4, S7, S8, S10]: READY_FOR_DATA = 1 AND CURRENT_STATE = tran (Linux, S8, U-Boot's CMD6 path); U-Boot's general busy poll uses the weaker "READY_FOR_DATA and state not prg". Not a statement of S1 |
 | 7 | Whether a CMD13 between CMD23 and CMD18/CMD25 cancels the block count | UNKNOWN. All of S1 searched: only "immediately preceding" (§6.6.7.1, §6.6.8.1); do not do it |
 | 8 | Behaviour of CMD6 writes to read-only bytes inside the modes segment (indexes 160, 166, 168, 174, 181, 184, 189 ...) | UNKNOWN. Every SWITCH_ERROR statement of S1 is field specific (index > 191; invalid HS_TIMING / BUS_WIDTH / POWER_CLASS / POWER_OFF_NOTIFICATION value; non-existent partition; partition parameters; USE_NATIVE_SECTOR on a 512 B device; PRE_LOADING_DATA_SIZE too large; unsupported production-state mode; write-protect bytes in secure WP mode). No general rule; the model's SWITCH_ERROR stays an assumption [A] |
 | 9 | Power-fail atomicity of nonvolatile EXT_CSD updates (PARTITION_CONFIG, BOOT_BUS_CONDITIONS) | UNKNOWN. S1 uses "atomic" only for reliable-write sectors (§6.6.8.1, §6.6.34.2) and for one RPMB write access (§6.6.22.4.3) |
@@ -1417,12 +1417,12 @@ truncated stream; RST_n ignored (RST_n_FUNCTION = 0); 4K-native device (DATA_SEC
 | 11 | Meaning of timing symbol N_SC (8 clocks) in T71 | RESOLVED [V F56, rendered page]: at least 8 clocks at <= 400 kHz between the push-pull -> open-drain bus mode change after a boot operation and the start bit of CMD1 (wording = my reading of the figure; S1 has no text for it) |
 | 12 | Maximum N_AC in HS200/HS400 | UNKNOWN. T72 prints "-" in the Max column for N_AC; whether the T71 formula still applies is not said. Irrelevant if HS200 is not implemented |
 | 13 | Real devices' worst-case write busy and first-power-up CMD1 time | device datasheet; standard gives 10 x typical and 1 s. One data point [V-ds S9]: TAAC 40 ms, R2W_FACTOR 2 (x 4), GENERIC_CMD6_TIME 250 ms, PARTITION_SWITCH_TIME 30 ms, ERASE_TIMEOUT_MULT 5 (1.5 s per group), INI_TIMEOUT_AP 10 s; S9 gives no power-up time of its own |
-| 14 | Recommended CMD1 argument 0x40FF8080 | [A] + [V-sec] (Zephyr flag values; Linux sends its voltage mask with bit 30 set), both re-read. The contradiction inside S1 (T49 "OCR without busy" vs. annex A.6.1 0x80FF8080 / 0xC0FF8080) was confirmed |
+| 14 | Recommended CMD1 argument 0x40FF8080 | [A] + [V-sec] (flag values of S3; Linux sends its voltage mask with bit 30 set), both re-read. The contradiction inside S1 (T49 "OCR without busy" vs. annex A.6.1 0x80FF8080 / 0xC0FF8080) was confirmed |
 | 15 | Typical CSD values and typical BOOT_SIZE_MULT of 4 MB parts | One real part read [V-ds S9]: TAAC 0x4F, NSAC 1, TRAN_SPEED 0x32, CCC 0x8F5, BOOT_SIZE_MULT 0x20 (2 x 4 MB), RPMB 4 MB. The remembered TAAC 0x27 / CCC 0x0F5 stay [M] |
 | 16 | CMD0 sent at 400 kHz reliably resets a device left in HS200/HS400 by a previous stage | [A] built on [V] facts (T60: CMD0 legal in every state except ina; T211, T212, §10.10.1: command input needs only minimum set-up/hold, no minimum clock frequency). Not stated as a rule by S1 and not tried on hardware; use RST_n or a power cycle when available |
 | 17 | Which EXT_CSD fields exist per EXT_CSD_REV beyond the feature list of Annex C | Linux revision gates re-read as source lines [V-sec S5] (§3.7). S1 has no per-field history beyond Annex C |
 | 18 | Whether the target SoC's eMMC host IP supports boot mode (CMD held low, boot acknowledge, boot data without command) | belongs to the host-controller research note |
-| 19 | Secondary-source facts tagged [V-sec] | Improved, not eliminated: every [V-sec] constant was re-fetched with prompts asking for the exact source lines, but the fetch tool still passes the file through a model and nothing was compared with a local copy. Re-check a constant before copying it into code that must match Linux/Zephyr exactly |
+| 19 | Secondary-source facts tagged [V-sec] | Improved, not eliminated: every [V-sec] constant was re-fetched with prompts asking for the exact source lines, but the fetch tool still passes the file through a model and nothing was compared with a local copy. Re-check a constant before copying it into code that must match Linux exactly |
 | 20 | BOOT_WP: does the first write ever made freeze the one-time bits 4 (B_PERM_WP_DIS) and 2 (B_PERM_WP_EN) even when both are written 0? | UNKNOWN (§6.3.7 wording suggests it; T153 and F24 hint the other way, see §4.3); decide the policy in the first write |
 | 21 | Does EXT_CSD[183] BUS_WIDTH read back the selected width or 0? | standard: write-only, reads 0 [V]; the register value table of one real part shows 0x02 there [V-ds S9], which suggests a read-back of the selected width (my reading, not stated by the datasheet); never rely on it |
 | 22 | Amount of data streamed in boot mode when the user area is the boot source | [A]: same formula 128 KB x BOOT_SIZE_MULT; S1 gives only this one formula (§6.3.3, §6.3.4) |
@@ -1447,7 +1447,7 @@ some confidence tags (9.4).
 |---|---|---|
 | S1 JESD84-B51 | Searched for the official document; jedec.org answered HTTP 403 for the PDF and for both catalogue pages (B51, B51B). Fetched again with the fetch tool from archive.org (item "SD-specs", data node dn760000.eu.archive.org); 6 509 799 bytes; SHA-256 c0833130e98055a7e09fc9ba615912753b028234d09e813b0379a2a23467eadb; cover page: "JESD84-B51 (Revision of JESD84-B50.1, July 2014) FEBRUARY 2015"; 352 pages | Read. Text of all 352 pages extracted with macOS PDFKit (a different extractor than the author's script), table numbering identical (T1-T220). Pages 31, 32, 38, 49, 50, 56, 60, 154-156, 165, 172, 173 and 291 were also rendered to images and viewed, to read bitmap figures and merged table cells |
 | S2-S5 | fetch tool, prompts asking for the exact lines | Read (see 9.2) |
-| S7, S8 | new: Linux `mmc.h`; Zephyr `sd_ops.c`, `sd_utils.h` | Read |
+| S7, S8 | new: Linux `mmc.h`; the files of S8 | Read |
 | S10 | new: U-Boot `drivers/mmc/mmc.c`, fetch tool with targeted questions | Read (as a third opinion on host practice) |
 | S9 | new: one vendor datasheet (Kingston EMMC16G-MW28-04B10 v1.0) from a distributor's document server; text extracted locally | Read (register value tables) |
 | JESD84-B51A, JESD84-B51B, JESD84-B50, JESD84-B451 | - | NOT reached |
@@ -1475,7 +1475,7 @@ It is JEDEC-copyrighted text: read it there, do not copy it into the repository.
 | §3.5 CID | S1 T75-T77 | correct |
 | §3.6 CSD: every slice, TAAC and TRAN_SPEED code tables, capacity formula | S1 T78-T91, §7.3.12 | correct; "typical values" replaced (9.3 no. 7) |
 | §3.7 EXT_CSD: all 115 index/name pairs; cell types, bit fields, units and encodings of every row of the "needed" table; reserved ranges | S1 T93 and §7.4.1-§7.4.121 (T94-T192) read completely | correct |
-| §3.7 EXT_CSD indexes, second opinion | Linux S7 (68 index constants) and Zephyr S3 (28 index constants) | all agree with S1; only the Linux *names* of bytes 236 / 237 differ (see §3.7) |
+| §3.7 EXT_CSD indexes, second opinion | Linux S7 (68 index constants) and S3 (28 index constants) | all agree with S1; only the Linux *names* of bytes 236 / 237 differ (see §3.7) |
 | §3.8 timing symbols and time limits | S1 T71, T72, T73, §6.7, §6.8.2, §10.1, §10.1.2, T198 and the tables cited per row | correct; N_SC meaning added (9.3 no. 8) |
 | §4.1 device status: 32 bits, type, detection mode | S1 T68; Linux S7 R1 masks | correct |
 | §4.2 command arguments | S1 T49, T6, T52, T11, T12, T54; Linux S7 CMD38 arguments | correct |
@@ -1488,7 +1488,7 @@ It is JEDEC-copyrighted text: read it there, do not copy it into the repository.
 | §5.12-§5.14 sleep, power-off, cache, A/B facts | S1 §6.6.21, §6.6.36, §6.6.31, §6.6.37, §6.6.38, §6.6.8, T157 | correct |
 | §5.16 tuning block | S1 F31-F33: all 128 bytes of the 8-bit pattern compared; the 64-byte 4-bit pattern checked to be the same sequence of low nibbles; CRC values recomputed | correct |
 | §7 model rules | S1 T60, T68, §6.8.1, T49 notes | CMD12 / CMD6 / CMD7 rules added |
-| Linux and Zephyr constants and behaviour ([V-sec] items) | S2-S5, S7, S8 re-fetched | one statement wrong (9.3 no. 3), rest confirmed |
+| Constants and behaviour of Linux and S2, S3, S8 ([V-sec] items) | S2-S5, S7, S8 re-fetched | one statement wrong (9.3 no. 3), rest confirmed |
 
 Numbers recomputed independently: CRC7 of CMD0 argument 0 = 0x4A (frame 40 00 00 00 00 95);
 CRC7 of CMD21 argument 0 = 0x7B; per-line CRC16 of the tuning block = 0xE946, 0x8D06, 0xA2E5,
@@ -1509,7 +1509,7 @@ firmware update, HS200/HS400 electrical tables (T210-T218), lock/unlock data str
 | 1 | §2.2 table, CMD line column | Boot mode: "push-pull while streaming"; Inactive: "-" | pre-idle and pre-boot: open-drain, boot state: push-pull; inactive: open-drain | S1 T5 (rendered page), §6.3.3 |
 | 2 | §3.2 CMD0 0xF0F0F0F0; §5.1 step 4 | "software reset as deep as power-up" / "same as power-up" | same state path as power-up, but R/W/C_P bits (e.g. power-on write protection) are not cleared by any CMD0 | S1 §7.4 cell types, §6.3.1 |
 | 3 | §3.8 Linux CMD6 default | "uses 500 ms when GENERIC_CMD6_TIME is 0" | 500 ms only for EXT_CSD_REV < 6; for REV >= 6 it is 10 ms x EXT_CSD[248] with no special case for 0 | Linux S5 lines |
-| 4 | §5.3 step 4, CMD13 busy predicate | "state is no longer prg (7) and READY_FOR_DATA is set [M]" | READY_FOR_DATA = 1 AND CURRENT_STATE = tran [V-sec]; the old form turned out to be U-Boot's general busy poll [V-sec], so it was not wrong, only weaker and untagged as to origin | Linux S7, S4; Zephyr S8; U-Boot S10 |
+| 4 | §5.3 step 4, CMD13 busy predicate | "state is no longer prg (7) and READY_FOR_DATA is set [M]" | READY_FOR_DATA = 1 AND CURRENT_STATE = tran [V-sec]; the old form turned out to be U-Boot's general busy poll [V-sec], so it was not wrong, only weaker and untagged as to origin | Linux S7, S4; S8; U-Boot S10 |
 | 5 | §5.4 HS200 sequence | "wait busy; raise clock <= 200 MHz; CMD13 with HS200 timing" | wait busy; CMD13 with HS200 timing; then raise the clock | S1 §6.6.2.2 steps 4-5, F28 |
 | 6 | §5.10 steps 1 and 6 | "CMD push-pull" in pre-boot; "wait >= 56 clocks (N_CD)" | host uses push-pull for the boot operation (pre-boot is listed as open-drain in T5); after boot: open-drain, <= 400 kHz, N_CD = 56 clocks including N_SC = 8 slow clocks before CMD1 | S1 T5, §6.3.3, F20, F54-F56 |
 | 7 | §3.6 typical CSD | "TAAC 0x27, ... CCC 0x0F5 [M]" given as typical | values of a real part: TAAC 0x4F, CCC 0x8F5 [V-ds]; the old pair kept as [M] | S9 |
@@ -1517,7 +1517,7 @@ firmware update, HS200/HS400 electrical tables (T210-T218), lock/unlock data str
 | 9 | §3.2 CMD7 deselect | "returns no response [M]" | S1 silent; host expectation "no response" [V-sec]; device behaviour [M] | S1 T49 note 1, T60; Linux S4 |
 | 10 | §3.7 BUS_WIDTH read-back | "real devices are said to return it [M]" | the value table of one real part shows 0x02 at index 183 [V-ds]; that this is a read-back is an interpretation | S9 |
 | 11 | §3.7 EXT_CSD_REV | "4 = obsolete (4.4)", list ends at 8 | S1 only says "obsolete"; "(4.4)" now rests on U-Boot [V-sec]; value 9 = 5.1B added [V-sec] | S1 T139; Linux S5; U-Boot S10 |
-| 12 | §3.8 Zephyr | "sd_delay(10) (milliseconds [M])" | milliseconds [V-sec] | Zephyr S8 |
+| 12 | §3.8, delay between CMD1 tries of S2 | "10 (milliseconds [M])" | milliseconds [V-sec] | S8 |
 | 13 | §5.5 bus test, 1-bit pattern | "1-bit: 0x80" | kept, with the note that §6.6.4 asks for at least two bytes (send 0x80 0x00) | S1 §6.6.4, T8, A.6.3 |
 
 ### 9.4 Tag changes
@@ -1525,12 +1525,12 @@ firmware update, HS200/HS400 electrical tables (T210-T218), lock/unlock data str
 - [M] -> [V]: bit / nibble order on the DAT lines (F7).
 - UNKNOWN -> [V]: meaning of N_SC (F56).
 - [V-sec only] -> [V by inference] + [V-sec]: EXT_CSD index 0 is the first byte received.
-- [M] -> [V-sec]: CMD13 "busy finished" predicate (stricter Linux/Zephyr form adopted, the
-  old form traced to U-Boot); `sd_delay` unit; host-side "no response" for a CMD7 deselect.
+- [M] -> [V-sec]: CMD13 "busy finished" predicate (stricter form of Linux and S8 adopted, the
+  old form traced to U-Boot); unit of the delay in S2; host-side "no response" for a CMD7 deselect.
 - [M] -> [V-ds]: 4 MB boot partitions as a typical BOOT_SIZE_MULT (one part); BUS_WIDTH
   read-back ([V-ds] for the printed value, interpretation as read-back is mine).
 - [M] -> [A built on V facts]: CMD0 at <= 400 kHz reaches a device left in HS200/HS400.
-- [V-sec "summary"] -> [V-sec "exact lines requested"]: all Linux and Zephyr constants.
+- [V-sec "summary"] -> [V-sec "exact lines requested"]: all constants of Linux and S3.
 - Downgraded: only the remark "(4.4)" for EXT_CSD_REV 4 (from [V] to [V-sec]: T139 says just
   "obsolete", U-Boot supplies the 4.4). No other [V] statement had to be downgraded: every [V] citation of §2-§5 that names a table was looked up in that table, and
   the section citations were looked up in the PDFKit text of the cited section; all were found.
@@ -1543,7 +1543,7 @@ values of a real part and the full list of Linux revision gates; §4.2 note on C
 fields; §5.1 basis for the low-speed CMD0 and the boot lock-out caveat; §5.2 CMD3 / RCA / order
 details and the "at most 20 MHz without CSD" remark; §5.5 Linux bus-test behaviour; §5.9
 hand-over trap (PARTITION_ACCESS survives without a CMD0); §5.10 boot timing picture and clock
-evidence; §5.13 porting warning (Zephyr and Linux enable the cache); §4.4 Linux always sets
+evidence; §5.13 porting warning (S2 and Linux enable the cache); §4.4 Linux always sets
 ERASE_GROUP_DEF; §3.7 Linux naming trap for bytes 236 / 237; §2.3 addressing trap after
 partitioning; §3.8 timeout calibration against a real part; §7.3 model rules for CMD12, CMD6,
 CMD7; §8 items 23-27; additional editorial slips of S1 in §1.
@@ -1569,9 +1569,9 @@ CMD7; §8 items 23-27; additional editorial slips of S1 in §1.
 11. That a CMD0 at <= 400 kHz recovers a device from HS200/HS400: [A], not tried on hardware.
 12. Typical values other than the one real part read (TAAC 0x27, CCC 0x0F5): [M]. Worst-case
     busy and power-up times of the actual part: need its datasheet.
-13. All Linux / Zephyr / U-Boot facts are [V-sec] (fetch tool, exact lines requested for Linux
-    and Zephyr, a described summary with short excerpts for U-Boot; no local copy).
-    The conditions under which Zephyr adds each voltage flag to the CMD1 argument, Linux's
+13. All facts from Linux, S2, S3, S8 and U-Boot are [V-sec] (fetch tool, exact lines requested for Linux
+    and S2, S3, S8, a described summary with short excerpts for U-Boot; no local copy).
+    The conditions under which S2 adds each voltage flag to the CMD1 argument, Linux's
     write policy for BOOT_WP, the condition guarding Linux's cache enable, how Linux's CMD1
     polling helper spaces its polls, and whether Linux's CMD1 voltage mask can contain bit 31
     were not examined ([M] where the note states them).

@@ -43,14 +43,14 @@ check, section 1.3. "Kernel-less image" = BL0, BL1. "Boot context" = code of a c
 
 **D1. Own parser for a strict subset of DTS, Python standard library only.** Reason: no dtc on the build machines, no
 devicetree blob on the target [USER], messages aimed at our mistakes. Every accepted file is meant to be valid dtc input
-with the same meaning. Rejected: Zephyr's `dtlib` (accepts constructs we cannot generate code for; its typed layer needs
+with the same meaning. Rejected: a ready-made parser library (accepts constructs we cannot generate code for; its typed layer needs
 PyYAML); a blob walked at run time (about 4.1 KB for such a board [P] against 0.6 KB of tables, plus a parser). Cost:
 2,660 lines of Python, 40 ms per image at configure time [M], 0 B on the target.
 
 **D2. Nothing is skipped silently.** Misspelt compatible, an enabled node without `compatible` that is not a structural node, `okay`
 under a disabled parent, unknown property (also in the root node and in the interrupt controller), provider of the wrong class or disabled,
 overlapping registers, two users of one line, an interrupt parent that is not the CPU's controller, partition behind the end of the chip:
-errors with file and line. Reason: a device that vanishes from an image is found late. Rejected: ignoring what has no driver (Linux, Zephyr).
+errors with file and line. Reason: a device that vanishes from an image is found late. Rejected: ignoring what has no driver (Linux).
 Cost: hardware without a driver needs a five-line binding with `"driver": null`.
 
 **D3. One JSON file per driver, `dts/bindings/<class>/<driver>.json`, is the only source of the configuration struct.** The
@@ -380,7 +380,7 @@ Meaning:
 - **Partitions**: nodes `partitions`, `partitions-boot1`, `partitions-boot2` with `compatible = "fixed-partitions"` below a
   storage device (for eMMC inside the `mmc-card` child); children have `reg = <offset size>` in bytes, `label`,
   `kw,index = <n>` (required, 0 to 254, unique on the board: 4.1.7), `read-only`. Checked: unit of the binding, ascending, no overlap, unique labels, and for `partitions` the end against
-  the property `size` of the device node, **in bytes** (Zephyr's property of that name counts bits).
+  the property `size` of the device node, **in bytes**.
 - **`/chosen`** (any other property is an error):
 
 | Property | Value | Result |

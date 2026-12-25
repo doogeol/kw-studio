@@ -18,7 +18,7 @@ here (`tmp-boot-w2/rev/`): host models of both checks and the Cortex-M0 instruct
 
 **Repaired after the chain test (2026-12-24 14:12); the files of the project are right, the code printed below is older:** 4.5: when the identification breaks off, `emmc_init()` sends CMD0 before it gives up, so that the device is idle at the jump also when the image comes from another medium (contract 3.1, 7).
 
-**Structure:** decisions R1 and R18 and sections 2, 3.2, 3.3, 5.1, 5.3 are superseded by `boot-structure.md` (the order of 2026-12-24, 14:15: same Zephyr-like structure as kw-rtos). Behaviour is unchanged.
+**Structure:** decisions R1 and R18 and sections 2, 3.2, 3.3, 5.1, 5.3 are superseded by `boot-structure.md` (the order of 2026-12-24, 14:15: same structure as kw-rtos). Behaviour is unchanged.
 
 ## 1 Decisions
 

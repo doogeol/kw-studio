@@ -39,11 +39,11 @@ Places marked "(thin-layers)" carry `thin-layers.md` 4, 7, 8 and 10 (order of th
 **D1. Tree.** Choice: the tree of section 2.1. One flat directory per architecture with one sub-directory `include/`; SoC and
 board split; one directory per driver class; tests mirror the source tree. Core id, inter-processor interrupt and early clock
 are SoC code; a board is data plus an optional `board.c`. Reason: other areas and most notes already use these paths; six
-boards share two placeholder SoCs. Rejected: Zephyr's three directories per architecture and `<vendor>/<board>` levels (they
+boards share two placeholder SoCs. Rejected: three directories per architecture and `<vendor>/<board>` levels (they
 would hold about ten files); a separate `config/` directory. Cost: 0 bytes.
 
 **D2. Names.** Choice: every existing file keeps its name; rules for new names in 2.4. Reason: notes, reproduction cases and
-the other areas cite `kw_kernel.c:NNN`, `KW_ROOT`, `board.dts`. Rejected: renaming 20 files to Zephyr's names. Cost: 0 bytes.
+the other areas cite `kw_kernel.c:NNN`, `KW_ROOT`, `board.dts`. Rejected: renaming 20 files. Cost: 0 bytes.
 
 **D3. Two primitives: object set and image.** Choice: `kw_component()` only records sources. `kw_add_objects()` compiles the
 components of one *set* with the set's own configuration; `kw_add_image()` links, measures and checks one set. Reason: one

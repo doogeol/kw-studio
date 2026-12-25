@@ -1,4 +1,4 @@
-# kw-rom and kw-bl1 in the layout of kw-rtos (Zephyr style)
+# kw-rom and kw-bl1 in the layout of kw-rtos
 
 Design, 2026-12-24. Order of the owner (14:15): the ROM code and the BL1 get the same structure as kw-rtos. This note
 replaces, in STRUCTURE only, R1 and R18 of `kw-rom.md`, B1 of `kw-bl1.md` and the sections 2, 3.2, 3.3, 5.1, 5.3 of both.

@@ -29,7 +29,7 @@ positions are facts taken from the sources.
 | S2 | *SD Host Controller Simplified Specification* | Version 4.20 (footer "(c) 2002-2018 SD Association"; sdcard.org lists release 2018-07-25) | Official (gated): `https://www.sdcard.org/downloads/pls/`. Excerpts read: `https://naizhengtan.github.io/26spring/docs/lab6/host_ctrl_registers.pdf` (p.32), `.../SDMA_cmd_config.pdf` (pp.36-47), `.../SDMA_status.pdf` (pp.50, 57-59, 76, 79-81), `.../SDMA_flow.pdf` (pp.173-174) | PARTIAL: only those 23 pages. Register map 0x00-0x7F, registers 0x00-0x0E, parts of Present State / Normal Interrupt Status, SDMA sequence. |
 | S3 | Nuvoton MA35D1 NonOS BSP, `Library/Device/Nuvoton/MA35D1/Include/sdh_reg.h` (SPDX Apache-2.0) | branch `master` as of 2026-12-23 | `https://raw.githubusercontent.com/OpenNuvoton/MA35D1_NonOS_BSP/master/Library/Device/Nuvoton/MA35D1/Include/sdh_reg.h` | YES. Vendor register description of a DWC_mshc instance; the text names "Synopsys DesignWare Cores DWC_mshc/DWC_mshc_lite" and refers to the "DWC_mshc Databook". Main source for part (b) and for v4.x bit fields as implemented by DWC_mshc. |
 | S4 | HPMicro hpm_sdk (SPDX BSD-3-Clause): `soc/HPM6700/ip/hpm_sdxc_regs.h`, `drivers/inc/hpm_sdxc_drv.h`, `drivers/src/hpm_sdxc_drv.c` | branch `main` as of 2026-12-23 | `https://raw.githubusercontent.com/hpmicro/hpm_sdk/main/soc/HPM6700/ip/hpm_sdxc_regs.h` (and the two driver paths in the same repo) | YES. Second vendor instance ("SDXC"); same register/field names incl. `MSHC_VER_ID`; one comment says "MSHC Host Controller". The header never says "Synopsys": identification as DWC_mshc is `[A]` from identical names/texts with S3. Vendor driver used to confirm init/tuning sequences. |
-| S5 | Zephyr Project (SPDX Apache-2.0): `drivers/sdhc/sdhc_dwcmshc.h`, `sdhc_dwcmshc.c`, `sdhc_dwcmshc_rockchip.c`, `sdhc_standard_core.h` | branch `main` as of 2026-12-23 | `https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/drivers/sdhc/<file>` | YES, macro definitions and comments only in the first pass; the verification pass also read the driver logic (command flags, clock, PIO, error path, tuning, I/O settings). Third, independent confirmation of vendor-area offsets (Rockchip RK35xx glue) and of ADMA2 descriptor layouts. |
+| S5 | A third-party open-source SDHCI driver for DWC_mshc (SPDX Apache-2.0) | state of 2026-12-23 | name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | YES, macro definitions and comments only in the first pass; the verification pass also read the driver logic (command flags, clock, PIO, error path, tuning, I/O settings). Third, independent confirmation of vendor-area offsets (Rockchip RK35xx glue) and of ADMA2 descriptor layouts. |
 | S6 | Sophgo SG200X TRM, repo `sophgo/sophgo-doc` (BSD-2-Clause): `SG200X/TRM/contents/en/peripherals/sdmmc.rst`, `.../cn/peripherals/sdmmc_register_overview.table.rst` | branch `main` as of 2026-12-23 | `https://raw.githubusercontent.com/sophgo/sophgo-doc/main/SG200X/TRM/contents/en/peripherals/sdmmc.rst` | PARTIAL (overview, speed table, first application notes, register overview table). Independent vendor wording of the SDHCI sequences. Its vendor block is at 0x200 with a different layout: NOT a reference for DWC_mshc offsets. |
 | S7 | Synopsys product page "SD/eMMC Host Controller IP" | web page, 2026-12-23 | `https://www.synopsys.com/dw/ipdir.php?ds=dwc_sd_emmc_host_controller` | YES (feature list only). |
 | S8 | Infineon AURIX TC4xx Documentation v1.0.0, SDMMC "Feature list" and "Functional overview" | web pages, 2026-12-23 | `https://documentation.infineon.com/aurixtc4xx/docs/hdx1540271101891`, `.../caw1540271102247` | YES. Block-level only (no registers). Cites SD Host Controller Standard Specification v4.20 and eMMC 5.1. Lists "Programmed Input Output (PIO) - operation without DMA", SDMA, ADMA2, ADMA3 and a 1 KB SRAM for two 512-byte blocks. |
@@ -318,7 +318,6 @@ command with CMD0/CMD52* `[V:S3 CMD_R]`. No driver that was read does this for C
 |---|---|---|---|
 | Nuvoton MA35D1 BSP | type 00 (flags contain only response / CRC / index / data bits) | type 00 | `[V:S3d SDH_send_command]` |
 | HPMicro SDK | type 00 (command struct zeroed, `sdxc_cmd_type_normal_cmd = 0`) | type 11 when sent as an abort in error recovery | `[V:S4m sdmmc_go_idle_state, emmc_error_recovery; S4 sdxc_error_recovery]` |
-| Zephyr `sdhc_dwcmshc.c` (RK35xx) | type 00 (the driver never sets bits 7:6) | type 00 | `[V:S5 sdhc_dwcmshc_cmd_flags]` |
 | Infineon iLLD (AURIX TC39B) | type normal in the command table | type normal | `[V:S9 IfxSdmmc_CMD table]` |
 | Linux SDHCI core (all DWC_mshc SoCs) | type 00 (the abort-type constant is not used anywhere in the core) | type 00 | `[V:S11 sdhci.c]` |
 
@@ -413,7 +412,7 @@ Nuvoton writes 0x0F (power on + 111b) once after reset `[V:S3d SDH_set_power]`; 
 with the voltage field cleared to 000b at init and later writes the field as 0 (3.3 V) or 1 (1.8 V), i.e.
 NOT the SD encoding `[V:S4 sdxc_init, sdxc_select_voltage, sdxc_bus_voltage_option_t]`; Infineon writes the
 voltage field as 111b in host init (also for eMMC) and sets the power bit at the start of card init, before
-enabling the card clock `[V:S9 IfxSdmmc_setBusVoltage, IfxSdmmc_Emmc_initHostController, initCard]`; Zephyr
+enabling the card clock `[V:S9 IfxSdmmc_setBusVoltage, IfxSdmmc_Emmc_initHostController, initCard]`; S5
 writes the standard code together with the power bit `[V:S5]`. `[A]` For the target chip take the code from the SoC
 integration data; 0x0F (3.3 V) or 0x0D (eMMC 1.8 V code 110b) are the values that follow the S3 text.
 
@@ -438,7 +437,7 @@ Bit 0 = wake on card interrupt, bit 1 = wake on insertion, bit 2 = wake on remov
 | 0 | RW | Internal Clock Enable | 1 = internal clock runs (registers stay accessible when 0). DWC: output `intclk_en`; if the SoC does not use it, keep it 1 | `[V:S1 T2-20; S3]` |
 | 1 | ROC | Internal Clock Stable | 1 = clock stable after bit 0 was set. DWC: follows `intclk_stable` after bit 0 = 1 and `card_clk_stable` after PLL Enable = 1 (check twice) | `[V:S1 T2-20; S3]` |
 | 2 | RW | SD Clock Enable | 1 = SDCLK driven to the card. Frequency may be changed only while 0. Cleared by the controller when Card Inserted goes 0. DWC: output `clk2card_on` | `[V:S1 T2-20; S3]` |
-| 3 | RW | PLL Enable | Rsvd in v3 `[V:S1]`; defined by the v4 specification (the spec page was not read; Linux uses bit 3 under this name only for controllers reporting version >= 4.10 with v4 mode enabled `[V:S11 sdhci.h, sdhci.c]`). DWC: output `card_clk_en`; meaningful when Host Version 4 Enable = 1 (with Host Version 4 Enable = 0 the Internal Clock Enable bit may start the PLL); if unused by the SoC, set it to 1 | `[V:S3; S4; S9]`. Drivers: set by HPMicro and Infineon (both run in v4 mode) `[V:S4 sdxc_init; S9 IfxSdmmc_setUpInternalClock]`, never set by the Nuvoton and Zephyr drivers (v3-compatible mode) `[V:S3d SDH_set_clock; S5 sdhc_dwcmshc_enable_clk]` |
+| 3 | RW | PLL Enable | Rsvd in v3 `[V:S1]`; defined by the v4 specification (the spec page was not read; Linux uses bit 3 under this name only for controllers reporting version >= 4.10 with v4 mode enabled `[V:S11 sdhci.h, sdhci.c]`). DWC: output `card_clk_en`; meaningful when Host Version 4 Enable = 1 (with Host Version 4 Enable = 0 the Internal Clock Enable bit may start the PLL); if unused by the SoC, set it to 1 | `[V:S3; S4; S9]`. Drivers: set by HPMicro and Infineon (both run in v4 mode) `[V:S4 sdxc_init; S9 IfxSdmmc_setUpInternalClock]`, never set by the Nuvoton and S5 drivers (v3-compatible mode) `[V:S3d SDH_set_clock; S5]` |
 | 4 | Rsvd | - | | `[V:S3]` |
 | 5 | RW / RO | Clock Generator Select | 0 = divided clock, 1 = programmable clock (only if Capabilities Clock Multiplier != 0, else reads 0). DWC: output `card_clk_gen_sel` | `[V:S1 T2-20; S3]` |
 | 7:6 | RW | Upper bits (9:8) of SDCLK Frequency Select | v3 | `[V:S1 T2-20]` |
@@ -460,8 +459,6 @@ only exports `card_clk_freq_sel`):
 | Driver | Computation | Evidence |
 |---|---|---|
 | Nuvoton MA35D1 | `div = (ref / 2) / clock` with a fixed 180 MHz reference; only the low 8 bits are written (bits 15:8), the upper two bits are never programmed | `[V:S3d SDH_set_clock]` |
-| Zephyr (generic path) | standard v3 rule: smallest even divisor d with ref / d <= target, field = d / 2; programmable mode if Clock Multiplier != 0 | `[V:S5 sdhc_dwcmshc_calc_clk]` |
-| Zephyr Rockchip glue | does NOT use the divider: the source clock is set in the SoC clock controller and the field is written as 0 | `[V:S5 sdhc_dwcmshc_rockchip.c]` |
 | Infineon iLLD (TC39B) | field = `f_in / (2 * f) - 1` (one less than the standard value) and Clock Generator Select = 1 when Clock Multiplier != 0. Whether this is the mapping of that SoC's clock generator or a driver inaccuracy is UNKNOWN | `[V:S9 IfxSdmmc_configureClock]` |
 
 `[A]` Keep the frequency-to-field conversion behind one board/SoC hook; do not assume the standard formula
@@ -655,8 +652,8 @@ are SoC-specific; a tiny driver leaves Preset Value Enable = 0 `[A]`.
 | 4 | SW_CG_DIS | 1 = disable the core's internal clock gating. Change only with the core clocks (except the bus clock) stopped |
 
 Use of bit 0 in drivers (contradictory, so it is a per-SoC timing decision): the Nuvoton driver clears it for
-card clocks >= 100 MHz and sets it below `[V:S3d SDH_set_clock, sdh.h SDH_CHCEK_FREQ]`; the Zephyr Rockchip
-glue clears it in its below-100-MHz branch `[V:S5 sdhc_dwcmshc_rockchip.c]`; the OpenBSD RK35xx driver
+card clocks >= 100 MHz and sets it below `[V:S3d SDH_set_clock, sdh.h SDH_CHCEK_FREQ]`; the Rockchip glue
+of S5 clears it in its below-100-MHz branch `[V:S5]`; the OpenBSD RK35xx driver
 writes the whole byte to 0 `[V:S10]`. A false CMD-conflict shows up as Command Timeout Error + Command CRC
 Error together (4.18).
 
@@ -686,7 +683,6 @@ What CARD_IS_EMMC does inside the core is not documented in any source read. Obs
 |---|---|---|
 | Infineon iLLD | in host init for an eMMC, before the first command | `[V:S9 IfxSdmmc_Emmc_initHostController]` |
 | HPMicro | by the eMMC card layer during initialisation, before CMD0 | `[V:S4 sdxc_enable_emmc_support; S4m hpm_sdmmc_emmc.c]` |
-| Zephyr Rockchip glue | only when the timing is HS400 (together with UHS mode code 7) | `[V:S5 rockchip_dwcmshc_set_ios_post]` |
 | Linux glue | generic path: when HS400 timing is selected (stated purpose: enable the data strobe). TH1520 path: during PHY setup when the slot is declared eMMC-only. HPE GSC path: in a dedicated "set eMMC" routine | `[V:S11 sdhci-of-dwcmshc.c]` |
 | Nuvoton | never, although the driver brings up eMMC (CMD1) and has high-speed and HS200 paths | `[V:S3d]` |
 
@@ -765,7 +761,6 @@ Vendor init orders actually used on DWC_mshc instances (corrected and extended b
 | HPMicro | reset all -> (SoC: enable TMCLK) -> data timeout -> write Host Control 1 / Power byte group with SD Bus Power = 1, DMA Select = 0 and voltage field = 000b -> Internal Clock Enable -> wait Internal Clock Stable -> PLL Enable -> wait Internal Clock Stable again -> SD Clock Enable -> status enable = all, signal enable = 0, clear all status -> Host Control 2: clear UHS mode and Sampling Clock Select, set Host Version 4 Enable + ADMA2 Length Mode | `[V:S4 sdxc_init]` (the earlier draft had bus power before the data timeout: wrong order) |
 | Infineon (eMMC) | SoC module enable -> reset all -> voltage select -> data timeout -> CARD_IS_EMMC -> divider for 400 kHz -> Internal Clock Enable, wait stable, PLL Enable, wait stable -> Host Version 4 Enable -> ADMA2 26-bit length -> status enables (Command Complete, Transfer Complete, DMA, Buffer Write Ready, Buffer Read Ready, all errors) -> pins -> SD Bus Power on -> SD Clock Enable -> wait 74 clocks -> CMD0 -> CMD1 loop -> CMD2 -> CMD3 -> CMD9 -> CMD7 -> bus width -> speed | `[V:S9 IfxSdmmc_Emmc_initModule, initHostController, initCard]` |
 | Nuvoton | reset all -> Power Control = 0x0F -> MBIU burst setting -> status enables (normal 0x80FB, error 0x0271) -> 1-bit, normal speed -> clock: Clock Control = 0, write divider + Internal Clock Enable, wait stable, SD Clock Enable (no PLL Enable, v3-compatible mode) -> CMD0 | `[V:S3d SDH_Init, SDH_set_clock]` |
-| Zephyr | reset all -> status + signal enables for command / data / error bits, clear status -> per I/O setting: power, bus width, High Speed Enable, UHS mode with the card clock gated -> clock: Internal Clock Enable, wait stable, SD Clock Enable (no PLL Enable, v3-compatible mode) | `[V:S5 sdhc_dwcmshc.c]` |
 
 ### 5.2 Clock supply / stop / frequency change `[V:S1 3.2]`
 
@@ -796,9 +791,9 @@ from JESD84-B51; S6's own SoC limit for HS200 is 187.5 MHz `[V:S6 table]`).
 
 `[A]` DWC trap: the divider value is exported on `card_clk_freq_sel`; whether an SDHCI-style divider exists
 behind it depends on the SoC clock block. Some integrations do not rely on it and change the source clock
-in the SoC clock controller instead: the Zephyr DWC_mshc driver has a platform `set_clock` hook that
+in the SoC clock controller instead: the S5 driver has a platform hook that
 replaces SDHCI divider programming, and its Rockchip glue installs that hook and sets the core clock rate
-through the clock controller `[V:S5 sdhc_dwcmshc.h ops comment; sdhc_dwcmshc_rockchip.c]`.
+through the clock controller `[V:S5]`.
 
 ### 5.3 Bus power `[V:S1 3.3]`
 
@@ -872,7 +867,6 @@ PIO on DWC_mshc in practice (added by the verification pass; matters because the
 | Driver | PIO path | Evidence |
 |---|---|---|
 | Infineon iLLD (TC39B) | Yes, default path. Polls Buffer Read Ready / Buffer Write Ready per block, clears it, moves `(block size + 3) / 4` 32-bit words through 0x20, then polls Transfer Complete. Its single-block WRITE does not wait for Buffer Write Ready before writing the data port (it starts right after Command Complete) | `[V:S9 IfxSdmmc_Emmc_singleBlockTransfer, multiBlockTransfer]` |
-| Zephyr (RK35xx) | Yes, used whenever ADMA2 is unavailable or the buffer is unsuitable. Per block: if Present State Buffer Read/Write Enable is set move one block with 32-bit accesses (a short last word is padded), else wait for the Ready event | `[V:S5 sdhc_dwcmshc_transfer_pio and caller]` |
 | HPMicro | Compiled only when the SoC feature macro `SDXC_SOC_SUPPORT_PIO_MODE` is 1; the feature headers of HPM6750, HPM6360 and HPM6880 do not define it, so a non-DMA request is rejected by the driver on those SoCs | `[V:S4 hpm_sdxc_drv.c; S4m hpm_soc_feature.h]` |
 | Nuvoton | No PIO path at all (SDMA with a 512 KiB boundary) | `[V:S3d]` |
 
@@ -967,9 +961,9 @@ Error Interrupt recovery `[V:S1 3.10.1]`:
 If CMD12 gets no response, check the card state with CMD13: "tran" means the stop worked `[V:S1 3.10 note]`.
 
 What DWC_mshc drivers do after ANY failed command (added by the verification pass): clear all status bits,
-then Software Reset For CMD Line, then Software Reset For DAT Line (Zephyr: DAT reset only if the command
+then Software Reset For CMD Line, then Software Reset For DAT Line (S5: DAT reset only if the command
 had data, was a tuning command or had a busy response); a failed open-ended multi-block transfer is followed
-by CMD12 `[V:S3d SDH_send_command error path; S5 sdhc_dwcmshc_do_request, sdhc_dwcmshc_request]`. This
+by CMD12 `[V:S3d SDH_send_command error path; S5]`. This
 matters on a v4.10+ controller: the specification keeps Command Inhibit (CMD) at 1 while a response-error
 status, Command Not Issued by Error or Command Not Issued by Auto CMD12 Error is set, and names Software
 Reset For CMD Line as the way to clear them `[V:S2 p.58; S3 SW_RST_CMD]` (the section that lists exactly which
@@ -1010,10 +1004,10 @@ DWC specifics:
   and therefore writes the 32-bit word at 0x04 as "block size, 16-bit count 0" and puts the count 1 into
   register 0x00 (32-bit Block Count) `[V:S4 sdxc_perform_tuning_flow_sequence]`; a v3-mode driver just writes
   Block Size (single-block command, count unused) `[V:S3d; S5]`.
-- Simpler vendor flows also exist: Nuvoton and Zephyr set only Execute Tuning (clock left running, Sampling
-  Clock Select untouched), send tuning commands each waiting for Buffer Read Ready (loop limit 40 in Zephyr,
+- Simpler vendor flows also exist: Nuvoton and S5 set only Execute Tuning (clock left running, Sampling
+  Clock Select untouched), send tuning commands each waiting for Buffer Read Ready (loop limit 40 in S5,
   16 in the Nuvoton driver), stop when Execute Tuning reads 0, and on failure clear both Execute Tuning and
-  Sampling Clock Select `[V:S3d SDH tuning routine, MAX_TUNING_LOOP; S5 sdhc_dwcmshc tuning routine]`.
+  Sampling Clock Select `[V:S3d SDH tuning routine, MAX_TUNING_LOOP; S5]`.
   Nuvoton makes sure the Buffer Read Ready status enable (bit 5) is set before it starts `[V:S3d]`.
 - The tuning command must have CRC check and index check enabled; response error check must be off; no
   Command Complete during tuning even with Response Interrupt Disable = 0 `[V:S3 CMD_R, XFER_MODE_R notes]`.
@@ -1153,7 +1147,7 @@ make tests independent of them.
 | Write protection | Block Size, Block Count, Transfer Mode ignore writes while Command Inhibit (DAT) = 1 `[V:S1 1.5]` |
 | Command launch | On write of 0x0F: if Command Inhibit (CMD) is already 1 flag a model assertion (driver error). Set Command Inhibit (CMD). Decode response type, checks, data present, command type. Accept CMD0 with Command Type 00 (what every driver read does) and with 11 (what one sentence of S3 asks for); treat Command Type 11 on any command as "stop the data state machine" |
 | No response (00) | Clear Command Inhibit (CMD), raise Command Complete |
-| Response present | Ask the card. No answer -> Command Timeout Error and no Command Complete. S1 does not state whether Command Inhibit (CMD) drops by itself after a response timeout; its recovery sequence resets the CMD line whenever an error bit 3:0 is set. Make this a model option; default "strict": Command Inhibit (CMD) stays 1 until Software Reset For CMD Line, so a driver that skips the recovery step is caught. The strict default agrees with the v4.10+ rule that the inhibit bit is held while a response-error status is set `[V:S2 p.58]` and with what the Nuvoton and Zephyr drivers do after every failed command `[V:S3d; S5]`; the exact silicon behaviour of DWC_mshc in v3-compatible mode is still UNKNOWN. With an answer: store R[39:8] in 0x10 or R[127:8] in 0x10..0x1F, apply CRC/index checks only if enabled, clear inhibit, raise Command Complete |
+| Response present | Ask the card. No answer -> Command Timeout Error and no Command Complete. S1 does not state whether Command Inhibit (CMD) drops by itself after a response timeout; its recovery sequence resets the CMD line whenever an error bit 3:0 is set. Make this a model option; default "strict": Command Inhibit (CMD) stays 1 until Software Reset For CMD Line, so a driver that skips the recovery step is caught. The strict default agrees with the v4.10+ rule that the inhibit bit is held while a response-error status is set `[V:S2 p.58]` and with what the Nuvoton and S5 drivers do after every failed command `[V:S3d; S5]`; the exact silicon behaviour of DWC_mshc in v3-compatible mode is still UNKNOWN. With an answer: store R[39:8] in 0x10 or R[127:8] in 0x10..0x1F, apply CRC/index checks only if enabled, clear inhibit, raise Command Complete |
 | Busy (11) | Set DAT Line Active + Command Inhibit (DAT) after the command; after the busy time clear them and raise Transfer Complete; if busy exceeds the programmed timeout raise Data Timeout Error instead |
 | Read data | Set Read Transfer Active, DAT Line Active, Command Inhibit (DAT). Per block: fill the buffer from the card, set Buffer Read Enable, raise Buffer Read Ready. Each read of 0x20 returns the next 1/2/4 bytes; when Block Size bytes are consumed clear Buffer Read Enable, decrement the count; if more blocks, load the next one (new Buffer Read Ready); after the last block clear the active flags and raise Transfer Complete (only after the driver drained the buffer) |
 | Write data | Set Write Transfer Active, DAT Line Active, Command Inhibit (DAT); set Buffer Write Enable, raise Buffer Write Ready. Each write of 0x20 stores bytes; at Block Size bytes clear Buffer Write Enable, hand the block to the card; if more blocks raise Buffer Write Ready again; after the last block (and busy) clear flags and raise Transfer Complete. No Buffer Write Ready after the last block |
@@ -1218,7 +1212,7 @@ Hazards for the driver author:
    on SoC delay settings (UNKNOWN).
 9. **No re-tuning requests from DWC_mshc** `[V:S3]`: HS200 needs a software timer. Simplest: do not use HS200.
 10. **Command Type for CMD0 / CMD12** (corrected by the verification pass): the S3 register description asks
-    for type 11b also for a CMD0 "reset command" `[V:S3 CMD_R note]`, but the Nuvoton, HPMicro, Zephyr and
+    for type 11b also for a CMD0 "reset command" `[V:S3 CMD_R note]`, but the Nuvoton, HPMicro, S5 and
     Infineon drivers and the Linux core all send CMD0 as a normal command (0x0000) on DWC_mshc
     `[V:S3d; S4m; S5; S9; S11]`. Use 0x0000 for CMD0; use type 11b for CMD12 when it aborts a transfer
     (0x0CDB), as S1 requires. The earlier draft's advice "use 0x00C0 for CMD0" is withdrawn.
@@ -1240,7 +1234,7 @@ Hazards for the driver author:
     followed by a non-data command leaves direction / multi-block / auto-command bits set unless the driver
     clears them; write Transfer Mode + Command as one 32-bit word for every command `[V:S5]`, `[A]`.
 17. **PIO is not exercised by every vendor driver**: HPMicro compiles its PIO path out on the SoCs checked
-    and Nuvoton has none; Infineon and Zephyr use PIO `[V:S4; S4m; S3d; S9; S5]`. Verify PIO on the target
+    and Nuvoton has none; Infineon and S5 use PIO `[V:S4; S4m; S3d; S9; S5]`. Verify PIO on the target
     chip before building BL0 on it.
 18. **CARD_IS_EMMC is not needed for legacy / HS SDR on two instances, but its effect is undocumented**
     `[V:S3d; S5; S11]`. Set it at init for eMMC (HPMicro and Infineon practice) and again after each
@@ -1309,7 +1303,7 @@ what changed.
 | S3d (Nuvoton `sdh.c`, `sdh.h`) | New. Read: reset, power, command send, data wait, clock, tuning, init | Apache-2.0 header |
 | S4 (HPMicro `hpm_sdxc_regs.h`, driver) | Read again: struct, all MASK/SHIFT macros, the comment blocks of the vendor registers; driver functions for init, command, response, PIO, error recovery, tuning, bus width, speed, voltage, boot config | BSD-3-Clause header. `hpm_sdxc_regs.h` SHA-256 starts `4bd1b314a91f87e4` |
 | S4m (HPMicro middleware, SoC glue, SVD) | New | BSD-3-Clause |
-| S5 (Zephyr) | Read again: `sdhc_dwcmshc.h` whole; `sdhc_dwcmshc.c` reset, clock, command flags, PIO, data setup, inhibit wait, request/error path, I/O settings, tuning; `sdhc_dwcmshc_rockchip.c` macros, clock path, vendor register use; `sdhc_standard_core.h` descriptor and version definitions | Apache-2.0 |
+| S5 | Read again: reset, clock, command flags, PIO, data setup, inhibit wait, request/error path, I/O settings, tuning; the Rockchip glue (macros, clock path, vendor register use); descriptor and version definitions | Apache-2.0 |
 | S6 (Sophgo TRM) | Read again: speed tables, clock-off procedure, register overview table | - |
 | S7, S8 (Synopsys product page, Infineon TC4xx pages) | Fetched again; these three pages were read through the fetch tool's page summariser, not as raw text | Feature lists match the note |
 | S9 (Infineon AURIX TC39B headers + iLLD driver) | New. Found by searching for other SoCs whose headers use the DWC_mshc register names | Boost Software License 1.0 header; "TC3xx User Manual V1.5.0". `IfxSdmmc_regdef.h` SHA-256 starts `54d6e9eb213976c6` |

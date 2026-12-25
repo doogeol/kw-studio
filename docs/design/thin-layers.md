@@ -1,4 +1,4 @@
-# kw-rtos design: thin layers (call paths as in Zephyr)
+# kw-rtos design: thin layers
 
 Area `thin-layers`, 2026-12-24. Orders behind it: `decisions/shared.md` section 21, entry 11:20 (seven points, binding) and the three messages of the owner
 of about 11:00 (POSIX is heavy, calls into kernel, subsystems and drivers cost too much, function pointers; loadable modules; exported symbols).
@@ -22,7 +22,7 @@ listing. **[E]** computed from such numbers. Cycles are Cortex-M0, one core, `-O
    ten `KW_CFG_<CLASS>_FILE` options are gone; section 2.4 says for each of the 36 ioctl numbers which function replaces it.
 3. **No binding without the table.** Measured gain 3 cycles per call on M0 (28 against 25 [T]), 4 on M3 [C]; it needs global names for every driver
    operation, a generated header, two forms of every class function and a doubled test matrix. That fails the owner's condition (no extra machinery),
-   so one form exists, as in Zephyr (2.5).
+   so one form exists (2.5).
 4. **Modules call the firmware through a literal and `BLX`** (`-mlong-calls`): +1 cycle on M0 instead of +18, +2 instead of +5 on M3 [T], 37 % less
    import RAM on M0, loader engine and file format unchanged. D1 and D2 of `modules-symbols.md` are replaced (3.1).
    **One path gets longer on M0:** a one-jump class call from a MODULE costs 40 cycles against 28 today (26 built in) [T check/e3], because the
@@ -132,8 +132,7 @@ extern const void *const kw_api_none[KW_API_NONE_OPS];      /* 16 entries (INT-1
   `kw_driver_register() _unregister() _unregister_range()`, the states `KW_DEV_*`.
 - **One new name per driver:** the table is `const struct kw_<class>_ops <driver>_api = { ... };` with external linkage. The generator declares it in
   `kw/dtcfg/<driver>.h` and writes `{ &<driver>_api, cfg, data, &state, &kw_drv_<driver> }` for each device; for a driver of class `none` it declares nothing and writes NULL (that class has no table type and no class function; a
-  case of the generator tests). (Zephyr hands the table to its device macro
-  in the driver file; here the generator writes the device objects, so the table needs a name the generator can form.)
+  case of the generator tests). (The generator writes the device objects, so the table needs a name the generator can form.)
 - **A device that waits for a loadable driver** is an object in RAM, `{ kw_api_none, cfg, data, &state, NULL }`. A call on it returns -14 instead of
   jumping through address 0 into the ROM, which is what `dev->drv->class_ops` did. `kw_api_none` (72 B) exists only in images with
   `KW_DT_NUM_UNBOUND > 0`; every class core asserts that its table is not longer (INT-13). Calling its one function through pointers of other types is outside ISO C; on the Arm and RISC-V calling conventions it is
@@ -1043,7 +1042,7 @@ N1, N3, N4 and N5 are decided (`decisions/shared.md` 21, entry 13:25); the quest
   loader code and no limit of reach (3.1). TL3b goes ahead.
 - **N2 (hardware owner):** wait states of code RAM and data RAM, where modules are placed, whether the M7 has the BTAC and caches; the cost of
   an indirect branch on the M7 (DWT cycle counter on the first board).
-- **N3 (accepted, 13:25):** the alias table is the way a module finds a device, as `device_get_binding()` in Zephyr; no path and no POSIX call uses it.
+- **N3 (accepted, 13:25):** the alias table is the way a module finds a device; no path and no POSIX call uses it.
   **N4 (accepted, 13:25):** serial writes of two threads to one port may mix at borders of 16 bytes (bus-class D11 had made every write atomic under a
   mutex); a writer that needs more takes a mutex of its own, and the documentation of `kw_serial_write()` says so.
 - **N5 (decided, 13:25: the real copy; the owner is told):** a one-jump class call from a module on M0: 40 cycles as designed (real copy in C; one module file with and without

@@ -69,7 +69,7 @@ Vocabulary used everywhere below [V S1 section 2, S9 section 1, S12 section 1]:
 | H1 | RP2040 Datasheet, Raspberry Pi Ltd, release 14 (build date 17/12/2026) | https://pip-assets.raspberrypi.com/categories/814-rp2040/documents/RP-008371-DS-3-rp2040-datasheet.pdf (reached through redirects from datasheets.raspberrypi.com) | text (pages 1-80) | sec. 2.3.1.3 hardware spinlocks, SIO register list |
 | H2 | pico-sdk, `src/rp2_common/pico_atomic/atomic.c` (BSD-3-Clause) | https://raw.githubusercontent.com/raspberrypi/pico-sdk/master/src/rp2_common/pico_atomic/atomic.c | summarising fetch | prior art: `__atomic_*` library calls implemented under one hardware spin lock |
 | H3 | Linux kernel documentation, "Hardware Spinlock Framework" | https://docs.kernel.org/locking/hwspinlock.html | summarising fetch | concept and interface shape of hardware lock drivers (described in my own words) |
-| H4 | Zephyr, `include/zephyr/spinlock.h` (Apache-2.0) | https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/include/zephyr/spinlock.h | summarising fetch | how an SMP spinlock is built when atomics exist |
+| H4 | Spinlock header of a third-party open-source RTOS (Apache-2.0) | name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | summarising fetch | how an SMP spinlock is built when atomics exist |
 
 ### 1.3 Fetch attempts that failed; sources NOT read this session
 
@@ -82,7 +82,7 @@ Vocabulary used everywhere below [V S1 section 2, S9 section 1, S12 section 1]:
 | Raynal, *Concurrent Programming: Algorithms, Principles, and Foundations* (Springer 2013) | Springer redirected to a login page (not followed). Cited only through S11/S12 (they cite its sec. 2.2.2 and pp. 9-11). |
 | Taubenfeld, *Synchronization Algorithms and Concurrent Programming* (2006) | Not fetched; cited through S12 (exercise 2.34). |
 | ARMv6-M Architecture Reference Manual (DDI 0419), Cortex-M0+ TRM, Cortex-M3 TRM | Not fetched. ARMv6-M facts come from A1, A2 and the "ARMv6-M, ARMv7-M" encoding line of A3. |
-| STM32 HSEM description (wiki.st.com), EPFL record of S13, a Dijkstra copy at di.ens.fr, Zephyr `kernel/atomic_c.c` | timeout / HTTP 405 / 404 / 404. |
+| STM32 HSEM description (wiki.st.com), EPFL record of S13, a Dijkstra copy at di.ens.fr | timeout / HTTP 405 / 404. |
 | de Bruijn 1967, Peterson & Fischer 1977, Kessels 1982, Alagarsamy 2003 | Not searched for; mentioned as [M] only. |
 
 ### 1.4 Experiments run this session [P]
@@ -452,8 +452,8 @@ core's delay lasts exactly until the lower flag drops.
 
 **(e) Fair spinlocks above an unfair guard** [D]. If the low-level lock only guards emulated atomic
 operations (2.11), kernel spinlocks can be ticket locks: draw a ticket with an emulated fetch-add, poll the
-"now serving" word with plain loads, release with a plain store of ticket + 1 (single writer). This is what
-Zephyr offers when atomics exist (`CONFIG_TICKET_SPINLOCKS`) [V* H4]. FIFO order for the long-held kernel
+"now serving" word with plain loads, release with a plain store of ticket + 1 (single writer). Ticket
+spinlocks are also in use where atomics exist [V* H4]. FIFO order for the long-held kernel
 locks at 8 bytes per lock; the guard itself is held for a handful of instructions.
 
 **Rule that makes the unfair default tolerable** [D]: no loop may take the guard on every iteration while it

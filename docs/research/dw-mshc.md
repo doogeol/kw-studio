@@ -58,7 +58,7 @@ settle, and Intel states that its own boot ROM never used this mode.
 | S7 | Trusted Firmware-A `drivers/synopsys/emmc/dw_mmc.c` | TF-A `master`, BSD-3-Clause, (c) 2016-2017 Arm | https://raw.githubusercontent.com/ARM-software/arm-trusted-firmware/master/drivers/synopsys/emmc/dw_mmc.c | Raw text, complete (432 lines). Polling + IDMAC, read-oriented (it builds write commands for CMD24/25 too, but its `write` hook returns at once without waiting for completion): the closest public analogue of a boot-loader driver. It never writes FIFOTH, PLDMND or IDSTS. |
 | S8 | ESP-IDF `sdmmc_struct.h` (ESP32 SD/MMC host, 2 slots; its register layout is the DW MSHC layout field for field, [D]) | esp-idf `master`, Apache-2.0 OR MIT | https://raw.githubusercontent.com/espressif/esp-idf/master/components/soc/esp32/register/soc/sdmmc_struct.h | Raw text, complete. Bit-field structs for every register and the descriptor. |
 | S9 | Linux `include/linux/mmc/mmc.h` (eMMC opcodes, EXT_CSD indexes) | torvalds/linux `master`, GPL-2.0 | https://raw.githubusercontent.com/torvalds/linux/master/include/linux/mmc/mmc.h | Raw text, grep for constants. Facts only. |
-| S10 | Zephyr `drivers/sdhc/CMakeLists.txt`, `Kconfig.sdhc_dwcmshc`, `sdhc_dwcmshc.c`, `dts/bindings/sdhc/snps,dw-mshc.yaml`, `rockchip,rk3588-dwcmshc.yaml`, `alif,dwcmshc.yaml` | zephyr `main` on 2026-12-23, Apache-2.0 | https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/drivers/sdhc/CMakeLists.txt (and the same prefix for the other paths) | Raw text (verification phase). |
+| S10 | Host drivers and bindings of a third-party open-source RTOS (Apache-2.0), state of 2026-12-23 | - | name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | Raw text (verification phase). |
 | S11 | Altera HWLIB bare-metal driver `alt_sdmmc.c` / `alt_sdmmc.h` for Cyclone V and Arria 10 | repo `altera-opensource/intel-socfpga-hwlib`, branch `master`, BSD-3-Clause, (c) Altera | https://raw.githubusercontent.com/altera-opensource/intel-socfpga-hwlib/master/armv7a/hwlib/src/hwmgr/alt_sdmmc.c | Raw text (verification phase): reset, clock, command, FIFO, IDMAC, card-reset functions read. Polling driver, PIO and IDMAC. |
 | S12 | NXP MCUXpresso SDK: device header `LPC54628.h` (SDIF register layout and masks) and driver `fsl_sdif.c` / `fsl_sdif.h` | repo `nxp-mcuxpresso/mcux-sdk`, branch `main`, BSD-3-Clause | https://raw.githubusercontent.com/nxp-mcuxpresso/mcux-sdk/main/devices/LPC54628/LPC54628.h , `.../main/drivers/sdif/fsl_sdif.c` | Raw text (verification phase). The SDIF register layout is this IP register for register (CTRL .. BUFADDR, CARDTHRCTL 0x100, BACKENDPWR 0x104, FIFO 0x200): an independent fourth source for every offset and mask. |
 | S13 | ESP-IDF `sdmmc_reg.h` for ESP32-P4 (register offsets with field descriptions, bit positions and defaults; wording close to the Synopsys text) | repo `espressif/esp-idf`, branch `master`, Apache-2.0 | https://raw.githubusercontent.com/espressif/esp-idf/master/components/soc/esp32p4/register/hw_ver3/soc/sdmmc_reg.h | Raw text (verification phase): offsets, RST_N, CARDTHRCTL, EMMCDDR, ENSHIFT, BUFFIFO. |
@@ -116,16 +116,10 @@ comment block of that register in S1; "S5 `dw_mci_reset`" = that function in S5.
   self-clearing start bit) and DMA (IDMAC descriptors) are its own. The newer Synopsys
   SDHCI-compatible IP is a different controller ("DWC_mshc"); FRAME calls for both drivers.
 - Naming hazard: Linux binds this legacy IP to `snps,dw-mshc` (binding
-  `synopsys-dw-mshc-common.yaml`, properties `fifo-depth`, `data-addr`, `clock-frequency`). In
-  Zephyr the file `dts/bindings/sdhc/snps,dw-mshc.yaml` is something else: it has **no**
-  `compatible:` line, its description reads "DWC MSHC", and it is included by
-  `rockchip,rk3588-dwcmshc.yaml`, whose driver is `sdhc_dwcmshc*.c`, Kconfig "DWC MSHC SDHCI
-  core" = the **SDHCI-compatible** IP. No file in `drivers/sdhc/CMakeLists.txt` is a generic
-  driver for this legacy IP.
-  Zephyr has two SoC-specific drivers for it: `sdhc_esp32.c` (compatible `espressif,esp32-sdhc-slot`, uses the
-  ESP HAL; same register layout as this IP, S8/S13) and `mcux_sdif.c` (compatible
-  `nxp,lpc-sdif`, uses NXP's `fsl_sdif` HAL; the SDIF register layout is this IP register for
-  register, S12). [V] S10, S12, S13 (verification phase); the Linux binding text is [V] from
+  `synopsys-dw-mshc-common.yaml`, properties `fifo-depth`, `data-addr`, `clock-frequency`). The name
+  also occurs elsewhere for the **SDHCI-compatible** IP, so check which IP a binding of that name means.
+  Two vendor HALs drive this legacy IP under other names: the ESP HAL (same register layout, S8/S13) and
+  NXP's `fsl_sdif` HAL (the SDIF register layout is this IP register for register, S12). [V] S10, S12, S13 (verification phase); the Linux binding text is [V] from
   `Documentation/devicetree/bindings/mmc/synopsys-dw-mshc-common.yaml`, torvalds/linux master.
 
 ### 2.2 Structure [V] S3 §3.2-3.3, S4
@@ -1658,7 +1652,7 @@ in the verification session; the answer is in the section named.
 | 19 | Figures of S3/S4 (state machines, descriptor drawings, voltage-switch timing, boot flow charts) | not seen (S4 was read as HTML text; figures are images) |
 | 20 | enable_od_pullup (CTRL bit 24) | SETTLED in practice: no driver sets it ([V] five drivers); leave 0. S3's "set it for MMC" sentence vs its own table: ERRATA? |
 | 21 | S4 command tables give card_number = 1 for one card; S1, S3 and S4's own boot procedures say 0 | [V] raw; use 0 |
-| 22 | Which Zephyr driver consumes the `snps,dw-mshc` binding | SETTLED: none directly; it is a compatible-less include used by the SDHCI-type DWC MSHC driver (2.1) |
+| 22 | Whether `snps,dw-mshc` always means this IP | SETTLED: no; the name is also used for the SDHCI-type DWC MSHC (2.1) |
 | 23 | Inverted enumerations for STATUS fifo_full / fifo_rx_watermark | SETTLED: header errata in S1 (both) and S2 (rx_watermark); Altera's own driver works around it (4.13) |
 | 24 | S4's "reset RINTSTS to 0 with another write" after the combined reset | [V] raw wording; [D] it means writing ones |
 | 25 | HTO policy on reads in PIO (recoverable per the manuals, treated as an error by Linux/U-Boot, ignored by TF-A/Altera) | design decision |
@@ -1691,7 +1685,7 @@ file was edited.
 | S6 (U-Boot `dw_mmc.c`, `dwmmc.h`, `mmc.h`) | raw text, complete | matches |
 | S7 (TF-A `dw_mmc.c`) | raw text, complete (432 lines) | matches; description of the driver refined |
 | S8 (ESP-IDF `sdmmc_struct.h`) | raw text, complete; offsets recomputed from the struct layout | matches |
-| S10 (Zephyr) | raw text of the files named in section 1 | the open question about the binding is settled (2.1) |
+| S10 | raw text | the open question about the binding is settled (2.1) |
 | S11 (Altera HWLIB driver), S12 (NXP header + driver), S13 (ESP32-P4 register header), S14 (JESD84-B51) | new sources, raw text | used to settle open points and as independent cross-checks |
 
 No source was read through a summarising tool in this phase. Not reached: the Synopsys databook
@@ -1728,7 +1722,7 @@ No source was read through a summarising tool in this phase. Not reached: the Sy
 | 5 | 4.1 / 5.10.3 / 6.1 CTRL bit 5 | "all three drivers set it with bit 25 ... set both" | bit 5 is optional for the IDMAC: two vendor drivers never set it | S11, S12 |
 | 6 | Sources, S7 | TF-A driver "read-only" | read-oriented: it issues write commands but does not wait for their completion | S7 |
 | 7 | 5.6 | response types of CMD16/35/36/38 tagged [M] | [V] | S9 |
-| 8 | 2.1 | which Zephyr driver consumes `snps,dw-mshc`: not checked | none; base include of the SDHCI-type driver's binding | S10 |
+| 8 | 2.1 | whether `snps,dw-mshc` always means this IP: not checked | no; the name is also used for the SDHCI-type controller | S10 |
 | 9 | 2.1 | NXP SDIF "said to be the same IP, [M]" | same register layout, [V] | S12 |
 | 10 | 5.13, 5.14, 5.11 | JEDEC facts [M] | [V] with section numbers; RST_n_FUNCTION described precisely (2-bit write-once field, 0/1/2) | S14 |
 | 11 | whole file | [V2] (summarising tool) on all S4 facts | [V] (raw HTML) | S4, S4b |

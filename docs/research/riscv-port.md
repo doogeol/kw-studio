@@ -50,7 +50,7 @@ All fetched 2026-12-23. Local copies lived only in the session scratch directory
 | **OSBI** | OpenSBI (BSD-2-Clause), master | — | `https://raw.githubusercontent.com/riscv-software-src/opensbi/master/` + `Makefile`, `firmware/fw_base.S` | PIE build flags, relocation loop |
 | **UBOOT** | U-Boot master (GPL: behaviour only) | — | `https://raw.githubusercontent.com/u-boot/u-boot/master/arch/riscv/` + `config.mk`, `Makefile`, `cpu/start.S` | PIE flags, self-relocation |
 | **LNX** | Linux master `arch/riscv/Makefile` (GPL: behaviour only) | — | `https://raw.githubusercontent.com/torvalds/linux/master/arch/riscv/Makefile` | module and relocatable-kernel flags |
-| **ZEP** | Zephyr main (Apache-2.0) | — | `https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/` + `arch/riscv/core/{isr.S,switch.S,elf.c,pmp.c}`, `include/zephyr/arch/riscv/syscall.h`, `cmake/compiler/gcc/target_riscv.cmake`, `arch/riscv/Kconfig` | structure of trap entry / switch, LLEXT relocation list and flags, PMP stack guard technique, system-call registers |
+| **RTOSR** | RISC-V port of a third-party open-source RTOS (Apache-2.0) | — | name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | structure of trap entry / switch, relocation list and flags of its module loader, PMP stack guard technique, system-call registers |
 | **MAN** | Linux man-pages, syscall(2) | — | `https://man7.org/linux/man-pages/man2/syscall.2.html` | the two per-architecture tables |
 | **SBI** | RISC-V Supervisor Binary Interface Specification, chapter "Binary Encoding" | `riscv-non-isa/riscv-sbi-doc` master | `https://raw.githubusercontent.com/riscv-non-isa/riscv-sbi-doc/master/src/binary-encoding.adoc` | calling convention list |
 | **IBEX** | lowRISC Ibex documentation (master) | — | `https://raw.githubusercontent.com/lowRISC/ibex/master/doc/` + `01_overview/compliance.rst`, `03_reference/{exception_interrupts,pmp,cs_registers}.rst` | ISA list, modes, interrupts, mtvec, PMP |
@@ -60,7 +60,7 @@ All fetched 2026-12-23. Local copies lived only in the session scratch directory
 Not fetched / not found:
 
 - No SiFive "CLINT specification" as a stand-alone document; the three SiFive manuals above are the CLINT sources.
-- The GitHub REST API became rate-limited part-way; commit ids after that point were taken from the repositories' Atom feeds. `riscv-sbi-doc`, OpenSBI, U-Boot, Linux, Zephyr, Ibex, Hazard3, CV32E40P files were fetched from the default branch without recording a commit id.
+- The GitHub REST API became rate-limited part-way; commit ids after that point were taken from the repositories' Atom feeds. `riscv-sbi-doc`, OpenSBI, U-Boot, Linux, RTOSR, Ibex, Hazard3, CV32E40P files were fetched from the default branch without recording a commit id.
 - Arm documents were not consulted for this topic. Every statement about Cortex-M in section 2.17 is [M].
 
 ## 2. Findings
@@ -313,10 +313,10 @@ Mechanisms available on RISC-V:
 
 | Mechanism | How | Does it meet "switch happens at unmask"? | Cost / requirement |
 |---|---|---|---|
-| **Switch at trap exit** | The common trap exit checks a per-hart "reschedule" flag after the C handler returns (only when returning to thread level), calls the scheduler with the saved frame, restores the returned frame, `mret`. | Covers every request made from an ISR. Nothing extra to pend. | No extra trap. This is what Zephyr does (`check_reschedule` → `z_get_next_switch_handle` → `z_riscv_switch`). [V ZEP isr.S] |
-| **`ecall` from thread context** | In M-mode `ecall` traps synchronously with cause 11, **also when MIE = 0** (it is an exception, not an interrupt). Handler adds 4 to the saved `mepc` and goes to the trap-exit switch. | Yes, exactly at the instruction. Because it is synchronous it cannot be "pended" inside a critical section: it has to be executed at the unmask point. | One flag test where interrupts are unmasked, one trap. Base ISA only: works on every core. Zephyr has this as an option (`CONFIG_RISCV_ALWAYS_SWITCH_THROUGH_ECALL`, reason code `RV_ECALL_SCHEDULE` in t0), and adds 4 to `mepc` "because the ecall instruction is always 4 bytes". [V ZEP Kconfig, isr.S, syscall.h; V P rule `ecall_ebreak_epc_value`] |
+| **Switch at trap exit** | The common trap exit checks a per-hart "reschedule" flag after the C handler returns (only when returning to thread level), calls the scheduler with the saved frame, restores the returned frame, `mret`. | Covers every request made from an ISR. Nothing extra to pend. | No extra trap. There is precedent. [V RTOSR] |
+| **`ecall` from thread context** | In M-mode `ecall` traps synchronously with cause 11, **also when MIE = 0** (it is an exception, not an interrupt). Handler adds 4 to the saved `mepc` and goes to the trap-exit switch. | Yes, exactly at the instruction. Because it is synchronous it cannot be "pended" inside a critical section: it has to be executed at the unmask point. | One flag test where interrupts are unmasked, one trap. Base ISA only: works on every core. There is precedent; adding 4 to `mepc` is right because `ecall` is always 4 bytes long. [V RTOSR; V P rule `ecall_ebreak_epc_value`] |
 | **Self software interrupt through `msip`** | Store 1 to this hart's own `msip`; handler stores 0 and switches. Latches while MIE = 0, like PendSV. | **Not guaranteed.** A change of the memory-mapped `msip` is reflected in `mip.MSIP` "eventually, but not necessarily immediately" [V P rule `msip_update_max_time`], so MIE may be set again before the interrupt is visible and the thread runs on. It becomes exact only if the pend routine waits until `mip` bit 3 reads 1, because the trap condition must be re-evaluated immediately after the CSR write that sets MIE [V P rule `intr_mip_mie_xret_csrwr`]. | Needs an MSWI/CLINT and a hart whose MSIP is not hard-wired to zero (allowed for single-hart systems [V P rule `mip_msip_mie_msie_maybe_rdonly0`]). Shares the line with IPIs. |
-| **Direct call to a switch routine** | Thread code calls an assembly routine that saves callee-saved registers and `sp`, switches, returns in the new thread (Zephyr default: `z_riscv_switch(new, old)` saves ra, s0-s11 and sp in the thread structure, with a `fence rw,w` before publishing the hand-over word on SMP). | Yes, no trap at all. | Two context formats (trap frame and callee-saved block), or a synthetic full frame; the scheduler must be callable from thread level. [V ZEP switch.S] |
+| **Direct call to a switch routine** | Thread code calls an assembly routine that saves callee-saved registers and `sp`, switches, returns in the new thread (ra, s0-s11 and sp are saved in the thread structure, with a `fence rw,w` before publishing the hand-over word on SMP). | Yes, no trap at all. | Two context formats (trap frame and callee-saved block), or a synthetic full frame; the scheduler must be callable from thread level. [V RTOSR] |
 
 Design that fits `kw_sched_swap()` with one frame format and the least assembly [A, a proposal; not compiled]:
 
@@ -326,9 +326,8 @@ Design that fits `kw_sched_swap()` with one frame format and the least assembly 
   belongs to the hart, not the thread, so it is **not** part of the frame (threads migrate). `mscratch` stays
   free for the U-mode entry trick of 2.10. (The psABI's own suggestion for a platform register is `gp`, with
   gp-relaxation disabled [V ABI "Integer Register Convention"]; using `tp` instead keeps gp-relaxation for the
-  firmware. U-Boot reserves x3 this way with `-ffixed-x3` [V UBOOT config.mk]. Zephyr instead keeps the
-  per-CPU pointer in `mscratch` when SMP or userspace is enabled and reads it with `csrr`, 4 bytes per use
-  [V ZEP isr.S macro `get_current_cpu`].)
+  firmware. U-Boot reserves x3 this way with `-ffixed-x3` [V UBOOT config.mk]. The alternative is to keep the
+  per-CPU pointer in `mscratch` and to read it with `csrr`, 4 bytes per use [V RTOSR].)
 - **One trap entry** (direct mode target and the target of every vector slot):
   `addi sp, sp, -FRAME`; store x1, x5..x31 (x5..x15 on RV32E); read `mepc`, `mstatus` into temporaries and store
   them; `mv s0, sp` (frame address, survives C calls); if the hart's nesting counter was 0, load `sp` from the
@@ -586,26 +585,26 @@ Macros", "Deprecated Preprocessor Definitions"; V GCCSRC riscv-c.cc]
 - Stack switch at trap entry: keep the hart's kernel-stack pointer in `mscratch` while user code runs and 0
   while in M-mode; entry does `csrrw sp, mscratch, sp`, and if the new `sp` is 0 the trap came from M-mode and
   the swap is undone. This is the use the spec describes for `mscratch`. [V P "Machine Scratch"; the zero
-  convention is [M]] Zephyr's variant: `mscratch` always holds the per-CPU pointer; with userspace enabled
+  convention is [M]] Variant: `mscratch` always holds the per-CPU pointer; with user mode enabled
   the entry does `csrrw s0, mscratch, s0`, parks t0/t1 in that block, and reads `mstatus` to see whether the
-  trap came from user mode. [V ZEP isr.S]
+  trap came from user mode. [V RTOSR]
 - `gp`/`tp` must be reloaded on entry from U-mode, because user code can change them. [A]
 - `mstatus.TW` = 1 makes `wfi` in U-mode an illegal instruction (after a bounded time or always); with TW = 0
   U-mode may execute `wfi`. `mcounteren` (if U-mode exists) gates `cycle`/`time`/`instret` for user code.
   [V P rules `mstatus_tw_op`, `mcounteren_clr_ill_inst_exc`]
 - **System calls**: `ecall` in U-mode → cause 8, `mepc` at the `ecall`; the handler adds 4. Register
   conventions in use: Linux: number in **a7**, arguments **a0-a5**, results a0/a1 [V MAN]; SBI: a7 = extension
-  id, a6 = function id, a0-a5 arguments, a0 = error, a1 = value [V SBI]; Zephyr: number in **t0**, arguments
-  a0-a5, result a0 [V ZEP syscall.h]. a6/a7 do not exist on RV32E, so a7 cannot be used there. [V ABI ILP32E]
+  id, a6 = function id, a0-a5 arguments, a0 = error, a1 = value [V SBI]; a third form: number in **t0**, arguments
+  a0-a5, result a0 [V RTOSR]. a6/a7 do not exist on RV32E, so a7 cannot be used there. [V ABI ILP32E]
 - **Validating user pointers**: with MPRV = 1 and MPP = U, M-mode loads and stores are checked with U-mode's
   PMP permissions (fetches are not affected); MRET to a lower mode clears MPRV. [V P rules
   `mstatus_mprv_ldst_op`, `mstatus_mprv_inst_xlat_op`, `mstatus_mprv_clr_mret_sret_less_priv`]
 - **Stack guard for M-mode threads** (the equivalent of `KW_CFG_MPU_STACK_GUARD`): a non-locked entry does not
   bind M-mode and a locked one cannot be moved, so a movable per-thread guard is impossible with plain PMP
-  semantics. Zephyr's solution: run kernel-mode code with **MPRV = 1 and MPP = U**, so non-locked entries apply
+  semantics. Known solution: run kernel-mode code with **MPRV = 1 and MPP = U**, so non-locked entries apply
   to M-mode data accesses, with a lowest-priority "catch-all" RWX entry restoring normal access everywhere
-  else; execute permission cannot be restricted this way. [V ZEP pmp.c comments and `set_pmp_mprv_catchall`,
-  Kconfig `PMP_STACK_GUARD`] Trap entry overwrites MPP with 3 (M), so handlers run unrestricted until they
+  else; execute permission cannot be restricted this way. [V RTOSR]
+  Trap entry overwrites MPP with 3 (M), so handlers run unrestricted until they
   re-arm it. [A from V P trap rules]
 
 ### 2.11 WFI
@@ -772,13 +771,13 @@ RV64-only, 2.13). Position independence comes from PC-relative code instead.
 
 | # | Recipe | What the packer reads | Evidence | Verdict |
 |---|---|---|---|---|
-| **A** | Compile `-mcmodel=medany -fno-pic -mno-relax -msmall-data-limit=0 -fno-common` (+ `-fno-unwind-tables -fno-asynchronous-unwind-tables -ffreestanding`); every import is *defined inside the module* by a packer-generated veneer object (function imports) or reached through an explicit slot pointer (data imports); static link at address 0 with `-nostdlib -Wl,-q -Wl,--no-relax -T kwmod.ld` | the static relocation records (`SHT_RELA`) kept by `-q`, classified as in the table below | Compile side has precedent: Linux builds RISC-V kernel modules with `-mcmodel=medany` and `-mno-relax` [V LNX]; Zephyr builds loadable extensions with `-mno-relax` (its loader cannot do `R_RISCV_ALIGN`) and `-msmall-data-limit=0` (to avoid `.sdata`/`.sbss`) [V ZEP target_riscv.cmake]. Both of those load *relocatable objects* and patch instructions. The psABI calls medany code "technically position independent" [V ABI]. The exact pipeline "static link at 0 + `-q` + add-base loader" has **no precedent I could find**. | Same pipeline shape as ARM. **Needs testing.** Without `-mno-relax` it is broken by 2.13 item 1. |
+| **A** | Compile `-mcmodel=medany -fno-pic -mno-relax -msmall-data-limit=0 -fno-common` (+ `-fno-unwind-tables -fno-asynchronous-unwind-tables -ffreestanding`); every import is *defined inside the module* by a packer-generated veneer object (function imports) or reached through an explicit slot pointer (data imports); static link at address 0 with `-nostdlib -Wl,-q -Wl,--no-relax -T kwmod.ld` | the static relocation records (`SHT_RELA`) kept by `-q`, classified as in the table below | Compile side has precedent: Linux builds RISC-V kernel modules with `-mcmodel=medany` and `-mno-relax` [V LNX]; another loader of relocatable objects is fed with objects built with `-mno-relax` (its loader cannot do `R_RISCV_ALIGN`) and `-msmall-data-limit=0` (to avoid `.sdata`/`.sbss`) [V RTOSR]. Both of those load *relocatable objects* and patch instructions. The psABI calls medany code "technically position independent" [V ABI]. The exact pipeline "static link at 0 + `-q` + add-base loader" has **no precedent I could find**. | Same pipeline shape as ARM. **Needs testing.** Without `-mno-relax` it is broken by 2.13 item 1. |
 | **P** | Compile `-fPIE` (model: medany/PIC), imports defined by the veneer object as in A; link as a static PIE: `-nostdlib -Wl,-pie -Wl,--no-dynamic-linker -T script` | `.rela.dyn`: only `R_RISCV_RELATIVE` entries (offset, addend) | **Known to work on bare-metal GNU toolchains**: OpenSBI requires exactly `-fPIE` + `-Wl,-pie -Wl,--no-dynamic-linker`, tests the linker for it, and relocates itself by walking `.rela.dyn` and applying RELATIVE entries as `*(offset + delta) = addend + delta` [V OSBI Makefile, fw_base.S]; U-Boot compiles `-fpic -ffixed-x3` and links `-static -pie`, handling RELATIVE and symbol-based `R_RISCV_32` [V UBOOT config.mk, start.S]. Relaxation can stay on: the PC-relative→x0 rewriting is not used in PIC links (2.13 item 1) [V BFD] and OpenSBI leaves relaxation on with GNU ld [V OSBI: `-mno-relax` only for LLD]. | Strongest evidence for the link step. Extra sections appear (`.dynamic`, `.dynsym`, `.dynstr`, hash, `.got`, `.rela.dyn`) that the script must place and the packer must drop. The combination with our veneers and packer **needs testing**. |
 | **S** | Compile `-fPIC`; link `-shared -nostdlib -Wl,-Bsymbolic`; imports stay *undefined* | `.rela.dyn` / `.rela.plt`: RELATIVE, `R_RISCV_32` with a symbol (data word or GOT slot of an import), `R_RISCV_JUMP_SLOT` (PLT slot of an imported function) + `.dynsym` names | The linker creates the import slots (GOT) and the veneers (PLT) itself. GCC's bare-metal link spec passes `-shared` through [V GCCSRC elf.h] and the emulation has a shared-object script [V BFD]. No bare-metal user of `-shared` found. | **Untested.** Costs 32 bytes PLT header + 16 bytes per stub + 2 dead `.got.plt` words per module; **impossible for RV32E** (2.13 item 6). `-fno-plt` removes the PLT but makes every call site `auipc`+`lw`+`jalr`. |
-| **O** | Load relocatable objects (`-r` / plain `.o`) and patch instructions on the target, as Zephyr LLEXT does (handles 32, RELATIVE, JUMP_SLOT, BRANCH, JAL, CALL, CALL_PLT, PCREL_HI20/LO12_I/S with pair lookup, HI20, LO12_I/S, ADD/SUB/SET, 32_PCREL, PLT32, RVC_BRANCH, RVC_JUMP; refuses ALIGN) [V ZEP elf.c] | everything | works in Zephyr | Rejected for kw-rtos: a full relocation engine on the target against a 128-256 KiB code budget. [A] |
+| **O** | Load relocatable objects (`-r` / plain `.o`) and patch instructions on the target (a known loader handles 32, RELATIVE, JUMP_SLOT, BRANCH, JAL, CALL, CALL_PLT, PCREL_HI20/LO12_I/S with pair lookup, HI20, LO12_I/S, ADD/SUB/SET, 32_PCREL, PLT32, RVC_BRANCH, RVC_JUMP; refuses ALIGN) [V RTOSR] | everything | works there | Rejected for kw-rtos: a full relocation engine on the target against a 128-256 KiB code budget. [A] |
 
 Honest summary: **compile flags with precedent**: `-mcmodel=medany`, `-mno-relax`, `-msmall-data-limit=0`
-(Linux, Zephyr); **link mode with precedent on bare-metal toolchains**: `-fPIE` + `-pie` giving
+(Linux, RTOSR); **link mode with precedent on bare-metal toolchains**: `-fPIE` + `-pie` giving
 RELATIVE-only relocations (OpenSBI, U-Boot). Everything specific to kw-rtos (veneers, `-q` classification,
 address-0 link, `-shared`, RV32E, LLD) is unverified until a toolchain is available.
 

@@ -34,7 +34,7 @@ A fixed assignment costs no code, never runs out of channels while the system wo
 `KW_CFG_DMA_CHANNELS` or above what the hardware has. The build refuses the first two if CR-7 is granted; in every case
 `kw_dma_request()` refuses in the consumer's probe and that probe fails (4.5), so nothing falls back in silence.
 Because the cells mean the same for all three, a consumer's binding and source do not change when a derivative
-replaces a PL080 by a DMA-330 (FRAME 8a). Zephyr's STM32 and LPC bindings use the same "channel first" form.
+replaces a PL080 by a DMA-330 (FRAME 8a).
 Rejected: (a) one cell = request line and a first-free allocator (Linux): about 50 B per driver, a run-time `KW_EBUSY`
 path in every consumer, a priority policy to invent for the PL080, and impossible on the DMA-250; (b) upstream cell
 layouts per controller (PL080 `<request master>`, DMA-330 `<request>`): the consumer's binding would depend on the controller
@@ -46,7 +46,7 @@ Cost: 1 byte more in the configuration of each consumer; 0 B of code.
 **D2. One call starts a transfer from one self-contained description; no configure / prepare / submit steps.**
 Choice: `kw_dma_request()` (claim + callback), `kw_dma_start(dev, chan, &xfer)`, `kw_dma_stop()`, `kw_dma_status()`,
 `kw_dma_release()`, `kw_dma_burst()` (D3), plus `kw_dma_poll()` / `kw_dma_wait()` for polling. `struct kw_dma_xfer` is
-16 bytes and is not kept after the call. The call shape is Zephyr's (`device, channel`), the vocabulary is Linux's (direction names and values,
+16 bytes and is not kept after the call. The call shape is `device, channel`, the vocabulary is Linux's (direction names and values,
 "burst", "residue", cyclic).
 Why: all three controllers must be programmed completely for every transfer anyway (PL080 rule R4 and advancing
 address registers; DMA-330 addresses and counts are inside the program; DMA-250 rewrites 9 to 12 registers, B 2.3
@@ -54,7 +54,7 @@ address registers; DMA-330 addresses and counts are inside the program; DMA-250 
 three entries.
 Rejected: (a) `config()` + `start(src, dst, len)` (the notes' proposal, B 4): 16 B of RAM per channel slot for no saved
 register write; (b) Linux `prep_*` / `submit` / `issue_pending` with descriptors and cookies: needs an allocator and a
-queue; (c) Zephyr's block lists in the configuration: see D12.
+queue; (c) block lists in the configuration: see D12.
 Cost: a consumer fills 16 bytes per transfer (about 20 B of code at the call site).
 
 **D3. One unit width for both sides; the burst of a peripheral transfer is exact and comes from a query.**
@@ -121,7 +121,7 @@ next operation. The alternative (lock dropped around the callback, as Linux) can
 without a second mechanism (sequence numbers or a wait-for-callback in stop, which deadlocks when the caller holds a
 lock the callback needs).
 Rejected: (a) two callbacks (complete, error): +4 B RAM per slot; (b) callback from a work queue: needs `KW_CFG_WORKQ`,
-12 B per slot and a context switch; (c) allowing `kw_dma_start()` inside the callback (Zephyr allows it): needs a
+12 B per slot and a context switch; (c) allowing `kw_dma_start()` inside the callback: needs a
 recursion mark in the lock path (about 40 B, 1 B RAM); no consumer in this project needs it (the hosts and bus layers run
 one transfer per request); can be added later without changing a prototype.
 Cost: while a callback runs, other cores wait for that controller's lock; callbacks are "record and wake".

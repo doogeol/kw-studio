@@ -73,7 +73,7 @@ kw-rtos/
 Changes against stage 1: `arch/arm/cortex_m/*` moves up to `arch/arm/` (`KW_ARCH` = `arm`, `riscv`
 or `sim`); `tests/test_*.c` are split into `tests/kernel/` and `tests/subsys/<x>/` (tb-3.19);
 `soc/` and `dts/` are new; the SoC `.dtsi` lives in `soc/<soc>/soc.dtsi` (FRAME), bindings in
-`dts/bindings/<class>/` (FRAME, Zephyr), the driver core in `drivers/core/`.
+`dts/bindings/<class>/` (FRAME), the driver core in `drivers/core/`.
 
 (Thin form, 13:25.) There is no `*.exp` file: an export is a line beside its function in the C source (section 15). `*.gates` files stand beside the
 sources of their component and are read only with `KW_CFG_USERSPACE=1`. There is no `boot/` (`../SEPARATION.md`) and no `include/kw/ioctl*`.
@@ -455,7 +455,7 @@ renamed to the table above. Linker symbols: `kw/linker.h` in tb-3.11.
 - Whose reference (IP-1): a module names itself. `kw_dev_get()` / `kw_dev_put()` are inline in a module build over the exported `kw_dev_get_from(dev, __kwm_self)` / `kw_dev_put_from()`; `__kwm_self` is image word 0, defined by `kwmod.ld`.
   Nothing uses a return address: a call that ends a function is a jump on ARMv7-M.
   There is no `const` rule on `KW_CFG_DMA_CHANNELS`: the class part covers it.
-- A module finds a device with `kw_dev_find("<alias>")`, as with `device_get_binding()` in Zephyr; no path, and no POSIX call uses it.
+- A module finds a device with `kw_dev_find("<alias>")`; no path, and no POSIX call uses it.
 - No thread of a module is ever inside the loader: group `module` holds `kw_mod_ref`, `kw_mod_list`, `kw_mod_free_bytes` and, without POSIX, `exit` (IP-6).
 - Isolation: the gate tables hold the names that the export table holds (same groups, same `EXPORTS_FOR`; IP-5); `kw_add_image(... GATES <file>...)` adds the lines of the image's own exports. With `KW_CFG_USERSPACE=1` every exported name of the image stands in exactly one `*.gates` file, with a gate or as `deny NAME`; a name in none or in two is a
   build error of `kwgate.py` (posix-isolation 3.8).
@@ -753,25 +753,25 @@ D. POSIX and isolation
    description, never by a shared file.
 6. Defaults of `boot-firmware.md` section 10 are taken: explicit confirmation, no lower version without the flag, BL1 updated in the field, no information block = one core.
 
-2026-12-24 11:20, ORDER OF THE OWNER: "zephyr 처럼 볌견해줘" (change it to work like Zephyr), said after an explanation of how Zephyr's call paths work (kernel functions called
+2026-12-24 11:20, ORDER OF THE OWNER: change the call paths, said after an explanation of a scheme with thin layers (kernel functions called
 directly, driver calls through `dev->api->function` with one function pointer, POSIX an optional library on top, loadable extensions with exported symbols marked beside
 the function). It wins over the area documents. The conductor's reading [C]:
 1. The native interface is the normal one, for built-in code and for loadable modules: kernel functions and class functions are called directly by name. Samples use it.
 2. A class function is a thin function of the class header or core that ends in ONE jump through the operations table of the device, reached from the device itself
-   (`dev->api->op`), as in Zephyr. No second table, no generic layer in between. Direct binding of a class with a single driver is welcome on top of that only if it
+   (`dev->api->op`). No second table, no generic layer in between. Direct binding of a class with a single driver is welcome on top of that only if it
    needs no extra machinery in drivers, classes or build.
 3. POSIX is an optional library ON TOP of the native interface (default off, 0 bytes when off); nothing of the native path goes through it. User programs that want
    POSIX and C library names still get them (earlier order).
-4. [USER, 11:24, answer "2" to the question whether the common open, close, read, write and ioctl stay as an option (1) or go altogether as in Zephyr (2)]: THEY GO. It replaces
+4. [USER, 11:24, answer "2" to the question whether the common open, close, read, write and ioctl stay as an option (1) or go altogether (2)]: THEY GO. It replaces
    the earlier order that made them mandatory callbacks. No struct kw_ofile, no kw_dev_open / _close / _read / _write / _ioctl, no KW_IOC* numbers, no include/kw/ioctl*,
    no table of /dev names for programs, no file face of a class (KW_CFG_SERIAL_FILE, KW_CFG_MMC_FILE and their like). What was an ioctl becomes a function of the class if
    somebody needs it, else it goes. A driver has its device init function (probe), suspend, resume, remove for loadable drivers, its interrupt handler and its class operations.
    POSIX open, close, read, write, lseek, fsync work on files of the file system, and descriptors 0, 1, 2 on the console through the console's own functions; a device
    cannot be opened by a path. posix CR-BC-1 and CR-BC-2 are void.
-5. Isolation as in Zephyr: the same function name, a direct call when isolation is off, a system call only for an isolated program when it is on.
-6. Exported symbols as in Zephyr: a line beside the function in its source file names it and its group; tools collect the table. The check that refuses a module built
-   against another declaration or structure stays, because Zephyr's hash of the name alone does not see such a change.
-7. Calls of a module into the firmware: the loader connects the call instruction itself where the distance allows it, as Zephyr's extension loader does, and uses a
+5. Isolation: the same function name, a direct call when isolation is off, a system call only for an isolated program when it is on.
+6. Exported symbols: a line beside the function in its source file names it and its group; tools collect the table. The check that refuses a module built
+   against another declaration or structure stays, because a hash of the name alone does not see such a change.
+7. Calls of a module into the firmware: the loader connects the call instruction itself where the distance allows it, and uses a
    small bridge only where it does not. The file format stays the small one that the PC prepares; the chip does not read ELF files.
 
 2026-12-24 12:35, decisions of the conductor on the change requests of `systems.md` (build, porting and operating systems).
@@ -786,7 +786,7 @@ the function). It wins over the area documents. The conductor's reading [C]:
 2026-12-24 13:25, decisions of the conductor on `thin-layers.md` (its section 15 and the points its transfer into the area documents left open). `thin-layers.md` wins over every area document and over the
 older entries of this section; this entry wins over `thin-layers.md`.
 1. N1: accepted. A module calls the firmware through a literal and `BLX` on Arm (+1 cycle on M0), at any distance, with no patching of instructions in the loader. This settles point 7 of the 11:20 entry. TL3b goes ahead.
-2. N3: accepted. `kw_dev_find("name")` over the alias table is how a module finds a device (as `device_get_binding()` in Zephyr); no path, no POSIX call uses it.
+2. N3: accepted. `kw_dev_find("name")` over the alias table is how a module finds a device; no path, no POSIX call uses it.
 3. N4: accepted. Serial writes of two threads to one port may mix at borders of 16 bytes; a writer that needs more takes a mutex of its own. The documentation of `kw_serial_write()` says so.
 4. N5: the exported real function (40 cycles from a module on M0) stays: one module file runs with and without isolation and no program depends on a class table. The owner is told; the inline form (26) stays possible later.
 5. Class of a device at run time: the generator writes `const uint8_t kw_dev_class[]`, one byte per device in the order of `kw_devices[]` (the class purges walk both), and `const uint8_t kw_storage_class[]`, one byte per entry
@@ -884,7 +884,7 @@ depend on it (clock divider, model controller with one line, move of the chip mo
 
 **Entry 17:45 (form of an include; question of the owner 17:40: "include는 "" 사용하네? <>사용안하나?").**
 0. [USER, 17:47] "아냐 <>권장해": `<>` is confirmed.
-1. [C] As in Zephyr: a PUBLIC header (everything below `include/`, so every `kw/...`) and a header found by the include path of a chip or board (`kw_soc.h`, `kw_soc_asm.inc`) is included with `<>`: `#include <kw/kw.h>`, `#include <kw/drivers/serial.h>`. A header beside its source or private to its folder keeps quotes: `#include "kw_internal.h"`.
+1. [C] A PUBLIC header (everything below `include/`, so every `kw/...`) and a header found by the include path of a chip or board (`kw_soc.h`, `kw_soc_asm.inc`) is included with `<>`: `#include <kw/kw.h>`, `#include <kw/drivers/serial.h>`. A header beside its source or private to its folder keeps quotes: `#include "kw_internal.h"`.
    Standard headers: `<stdint.h>`. This replaces the quoted `"kw/..."` of all older examples in the designs.
 2. [C] New files are written this way from now on. The existing lines (350 in 278 files of kw-rtos) are changed by the conductor with one script in one step when the running packages are merged, together with the generators (`kwdt/emit.py`, `kwmod.py`, `kwgate.py`, `kwconf.py`), the SDK, samples and guides, and a check in `kwcheck.py`
    (`include-form`). Proof: every image is byte-identical before and after. kw-rom and kw-bl1 follow the same rule for their own headers.

@@ -104,10 +104,10 @@ Not found on 2026-12-23 (HTTP 404): `driver-api/driver-model/class.html`, `drive
 
 | Key | URL | Used for |
 |---|---|---|
-| Z1 | `https://docs.zephyrproject.org/latest/kernel/drivers/index.html` (Zephyr "latest") | contrast: read-only `config` / `api`, RAM `data` [V*] |
+| Z1 | Driver documentation of a third-party open-source RTOS; name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | contrast: read-only `config` / `api`, RAM `data` [V*] |
 | R1 | `https://www.rt-thread.io/document/site/programming-manual/device/device/` | contrast: `rt_device_ops` = init, open, close, read, write, control [V*] |
 
-Local files read (tag [R]): the kw-rtos sources and build outputs under `kw-rtos/` (headers in `include/kw/`, `port/armv7m/kw_board.h`, `examples/modules/`, sizes of `build/arm/smp_demo.elf` and `build/mod/modhost.elf`); the orchestrator's design frame `design/FRAME.md` (read late in the session; section 3 was then aligned with it); the sibling research notes `research/zephyr-structure.md` (only its sections 2.5, 3.1, 3.4 and 3.5, for consistency).
+Local files read (tag [R]): the kw-rtos sources and build outputs under `kw-rtos/` (headers in `include/kw/`, `port/armv7m/kw_board.h`, `examples/modules/`, sizes of `build/arm/smp_demo.elf` and `build/mod/modhost.elf`); the orchestrator's design frame `design/FRAME.md` (read late in the session; section 3 was then aligned with it).
 
 ## 2. Findings
 
@@ -1291,7 +1291,7 @@ Firmware-internal consumers (file system on flash, shell on a UART, PMIC driver 
 | FIFO | repeated read/write of one address | `readsl` / `writesl` [V D37] |
 | slow-bus map | {read, write, bus device, address} + read, write, update-bits, bulk | regmap without cache [V H14] |
 
-All of the first three rows are macros or inline functions and add no code by themselves. The frame names this library `kw/reg.h` (read / write / set / clear / update, field helpers, wait-for-bits with timeout) and routes the same inline functions to a simulated register bus on the host; the sibling notes `zephyr-structure.md` (its section 3.5) reach the same shape from the Zephyr side and add two points worth keeping: a read-modify-write of a register shared between cores or with an interrupt handler is not atomic and needs a lock, and field macros should require constant masks. The names used above are placeholders; the design phase should pick one set.
+All of the first three rows are macros or inline functions and add no code by themselves. The frame names this library `kw/reg.h` (read / write / set / clear / update, field helpers, wait-for-bits with timeout) and routes the same inline functions to a simulated register bus on the host. Two points worth keeping: a read-modify-write of a register shared between cores or with an interrupt handler is not atomic and needs a lock, and field macros should require constant masks. The names used above are placeholders; the design phase should pick one set.
 
 ### 3.6 ioctl numbering
 
@@ -1388,7 +1388,7 @@ Suggested default [D]: a class core takes its per-device mutex in thread context
 | Meaning of `REGCACHE_FLAT_S`; the parenthesised explanations in the `regmap_config` table | [M] |
 | Old names `hw_reset`, `round_rate` as former members | [M] that they existed under those names; their absence in 7.4.0 is [V] |
 | Smaller explanatory statements tagged [M] where they occur: link order inside an initcall level; effect of the deferred-probe timeout; "DDB" expansion; one-line meanings of three I2C message flags; glosses of three spi-mem controller operations; composition of the "composite" clock type and "most clock drivers are tables"; the typical clock consumer sequence; what fills the lines of the Linux DMA drivers; parts of the MMC layer behaviour summary and the flash/eMMC device-node row; the `/dev/ttyS*` name; meaning of `C3STOP`; the advice on explicit barriers; the SPI chip-select trap | [M] |
-| Zephyr device structure and RT-Thread device operations | [V*]: read through a summarising tool, not the raw pages |
+| Device structure of Z1 and RT-Thread device operations | [V*]: read through a summarising tool, not the raw pages |
 | Rendered documentation for SPMI, regmap and device classes | not found (HTTP 404); headers were used instead |
 | Prototype sizes | [P]: scratch code written for these notes; a real implementation with locking and argument checks will be somewhat larger |
 

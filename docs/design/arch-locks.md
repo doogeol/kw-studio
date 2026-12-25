@@ -37,7 +37,7 @@ tree holds the changes (`EXP/t.before-review` is the tree before them; scripts o
 
 **D1. Names (a-3.1).** Mechanical rename `kw_port_X` -> `kw_arch_X` (15 names); contract `include/kw/kw_arch.h`, inline half
 `arch/<arch>/include/kw_arch_cpu.h`, public atomics stay in `include/kw/kw_atomic.h`. Reason: step F1 is accepted by
-"machine code unchanged". Rejected: Zephyr verbs (`kw_arch_irq_lock()` beside the public `kw_irq_lock()`), a function table
+"machine code unchanged". Rejected: other verbs (`kw_arch_irq_lock()` beside the public `kw_irq_lock()`), a function table
 per architecture. Cost: 0.
 
 **D2. CPU variant from compiler macros** (`__ARM_ARCH_6M__` ..., `__ARM_FP`, `__riscv`); `KW_CPU_KIND` only tells a Cortex-M7

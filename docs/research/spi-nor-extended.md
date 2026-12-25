@@ -2,7 +2,7 @@
 
 Research note, 2026-12-24, for the design `nor-user.md` (orders: `decisions/shared.md` section 21, entry 15:05, points 1-6). Facts only; section 8 says what they mean for a chip table.
 
-**Tags.** [V] read in the maker's data sheet (list below; the page is the PDF page). [V2] read in a second-hand source, not in the standard: Zephyr sources, a Linux patch that paraphrases JESD216B, or
+**Tags.** [V] read in the maker's data sheet (list below; the page is the PDF page). [V2] read in a second-hand source, not in the standard: a third-party open-source driver, a Linux patch that paraphrases JESD216B, or
 a maker's own SFDP table. [M] from memory, check before use. [T] computed here from the data sheets. A fact without a part name holds for all parts read of that maker, and for no other part.
 JEDEC's own JESD216 text was **not** read (needs a login): everything about it is [V2].
 
@@ -119,7 +119,7 @@ same rate for blocks, and a chip left in QPI does not answer 9Fh on one line.
 
 ### 2.4 SFDP (5Ah, 3 address bytes, 8 dummy clocks)
 
-Signature "SFDP", parameter headers of 8 bytes; header 0 points to the basic table (BFP) and gives its length in double words (DW, counted from 1). All of this [V2] (Zephyr `drivers/flash/jesd216.c/.h`), consistent with the
+Signature "SFDP", parameter headers of 8 bytes; header 0 points to the basic table (BFP) and gives its length in double words (DW, counted from 1). All of this [V2] (a third-party open-source driver; name taken out on 2026-12-25 by order of the owner), consistent with the
 SFDP tables printed by Puya, Zbit, XMC, ISSI:
 
 | What | Where |
@@ -322,14 +322,7 @@ again after each power-up (reset: [M]) [V, tables 16, 17].
 **32 MiB and more, note** [V W256]: 3-byte commands reach the first 16 MiB; use the 4-byte forms 13h, 0Ch, 6Ch, ECh, 12h, 34h, 21h, DCh (no change of mode, so a reset CPU or boot ROM still reads address 0), or B7h/E9h (a state that a ROM does not expect). Macronix 4-byte
 quad program is 3Eh, not 34h [M]. Rule B with TB at bit 6 and CMP.
 
-## 7. How Zephyr and Linux present this
-
-**Zephyr** [V2: `include/zephyr/drivers/flash.h`, `drivers/otp.h`, bindings `jedec,spi-nor`, `jedec,qspi-nor`, `nordic,qspi-nor`]
-- `flash_read/write/erase(dev, offset, ...)` work with the physical offset in the chip; no partition needed. `flash_get_parameters()`, page layout calls, `flash_sfdp_read()`, `flash_read_jedec_id()`.
-- `flash_ex_op(dev, code, in, out)`: a numbered call for all else; generic codes reset and bad block; codes from 8000h belong to the driver. There is **no common call for protection**: vendor codes only.
-- Devicetree: `quad-enable-requirements` (NONE, S2B1v1, S1B6, S2B7, S2B1v4, S2B1v5, S2B1v6), `readoc` (fastread, read2o, read2io, read4o, read4io), `writeoc` (pp, pp2o, pp4o, pp4io), `has-lock` (status bits that the driver clears at start),
-  `requires-ulbpr` (send 98h at start), `mxicy,mx25r-power-mode`, `dpd-wakeup-sequence`, `use-flag-status-register`, `sfdp-bfp`.
-- `otp_read()`, `otp_program()` (since 4.4; programming is off by default as a sensitive function): a class for fuse-like memory. I found no link from it to SPI NOR security registers, and it has no lock and no erase.
+## 7. How Linux presents this
 
 **Linux** [V2: `mtd-abi.h`, `Documentation/driver-api/mtd/spi-nor`, summary of `swp.c`, `otp.c`; no code taken]
 - `/dev/mtdN`: read, write, `MEMERASE` by physical offset.
@@ -339,7 +332,7 @@ quad program is 3Eh, not 34h [M]. Rule B with TB at bit 6 and CMP.
   regions; a locked region answers "read-only". Tools: `flash_lock`, `flash_otp_info/dump/write/lock/erase` [M].
 - Quad: chosen inside the driver from SFDP and controller; the user sees it only in debugfs.
 
-Neither lets a user reach the status register directly. Both keep "lock for ever" apart from normal writing.
+Linux does not let a user reach the status register directly, and it keeps "lock for ever" apart from normal writing.
 
 ## 8. What a chip entry must hold (for derivatives)
 

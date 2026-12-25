@@ -53,7 +53,7 @@ machine code, exempt from lint, bus fault sweeps and interrupt position sweeps i
 **D3. Consumer handle = `const struct kw_device *` of the bus + address / chip select / id per call** (foundation 11).
 Reason: the generator already emits `cfg->bus` and the number; no second per-consumer object. Only SPI passes a
 `const struct kw_spi_config *` (8 B: rate, mode, word size, chip select) because four values would not fit the registers.
-Rejected: `dt_spec` structures per consumer (Zephyr): 4 to 8 B more rodata per consumer, a second naming scheme.
+Rejected: `dt_spec` structures per consumer: 4 to 8 B more rodata per consumer, a second naming scheme.
 
 **D4. Synchronous operations; the controller driver waits with `kw_drv_wait()`** (blocks when it can, polls otherwise).
 Reason: the same operation must work in a thread, before the scheduler and in the fault path; the foundation's
@@ -118,7 +118,7 @@ Rejected: an invented PLL driver; a hook that returns Hz (a second place for a r
 Both are "try" operations: they move bytes while the hardware takes or has them and never wait. The core calls every operation under the port spinlock. So a driver needs no lock of its own and no lock handling
 in its handler, and "is there room / is there a byte" and the access that follows are ONE piece for every user of a
 port: threads, handlers, several cores. (In the first version `poll_out` waited and wrote without a lock: two users
-could both see the last free FIFO slot, and one byte was lost.) Rejected: Zephyr's interrupt API (10 slots, FIFO fill /
+could both see the last free FIFO slot, and one byte was lost.) Rejected: an interrupt API for consumers (10 slots, FIFO fill /
 read in every consumer); per-byte up-calls from the driver's handler as in Linux (the driver's loop would have to take
 the port lock itself); DMA / block transfers (no IP known). Cost: one indirect call and one lock round trip per 16 bytes, not per byte.
 

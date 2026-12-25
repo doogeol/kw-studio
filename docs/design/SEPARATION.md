@@ -56,7 +56,7 @@ where parked cores wait and how the firmware releases them; the handler table in
 
 ## 5. Same structure in all three (order of 2026-12-24, 14:15)
 
-[USER] "그리고 rom bl1도 zephyr처럼 동일한 구조로 변경해줘": ROM code and BL1 get the same Zephyr-like structure as kw-rtos. [C] Same folders (`arch soc boards drivers dts include lib subsys scripts cmake
+[USER] ROM code and BL1 get the same structure as kw-rtos. [C] Same folders (`arch soc boards drivers dts include lib subsys scripts cmake
 tests doc`), drivers with a device object and one operations table, a minimal devicetree with a small generator of the project's own, the same way to derive chips and boards. The rule of section 1 stays:
 same structure, no shared file. This replaces the sentence "No devicetree generator ..." of section 4 and the folder names `src/`, `chips/`, `tools/`, `docs/` of the two projects. Design: `boot-structure.md`.
 

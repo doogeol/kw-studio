@@ -11,7 +11,7 @@ Precedence: `SEPARATION.md`, then the last entry of `decisions/shared.md` sectio
 | [FRAME.md](FRAME.md) | the first frame: goals and rules |
 | [SEPARATION.md](SEPARATION.md) | ROM code, BL1 and firmware as three separate projects |
 | [decisions/shared.md](decisions/shared.md) | decisions that bind all areas; section 21 lists the amendments, the newest wins |
-| [thin-layers.md](thin-layers.md) | call paths as in Zephyr: direct calls, one jump per driver call, exported symbols |
+| [thin-layers.md](thin-layers.md) | call paths: direct calls, one jump per driver call, exported symbols |
 | [tree-build.md](tree-build.md) | tree and build system |
 | [dt-driver-model.md](dt-driver-model.md) | devicetree and driver model |
 | [arch-locks.md](arch-locks.md) | architecture layer, atomics, locks, start |
@@ -24,7 +24,7 @@ Precedence: `SEPARATION.md`, then the last entry of `decisions/shared.md` sectio
 | [boot-firmware.md](boot-firmware.md) | firmware side of booting and updating |
 | [kw-rom.md](kw-rom.md) | ROM code |
 | [kw-bl1.md](kw-bl1.md) | BL1 |
-| [boot-structure.md](boot-structure.md) | Zephyr-like structure of kw-rom and kw-bl1 |
+| [boot-structure.md](boot-structure.md) | structure of kw-rom and kw-bl1, the same as that of kw-rtos |
 | [boot-chain-test.md](boot-chain-test.md) | chain test |
 | [decisions/arch-locks.md](decisions/arch-locks.md) | record of the first decisions, superseded where the area document differs |
 | [decisions/dt-driver-model.md](decisions/dt-driver-model.md) | record of the first decisions, superseded where the area document differs |

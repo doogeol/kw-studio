@@ -56,9 +56,6 @@ a CSDN article (521); kernel patchwork (bot wall); Justia patent pages (403). A 
 MIPI RFFE specification that someone posted on a vendor forum appeared in search results;
 it was deliberately NOT opened (members-only text, and a different protocol).
 
-Zephyr has no SPMI driver class (sibling note `zephyr-structure.md`, its source L7; my own
-search found none either [V2]). There is nothing to copy from Zephyr.
-
 How much to trust what: S1 and S5 are MIPI-hosted. S3, S4, S16 are vendors implementing or
 decoding the standard. The patents describe the standard only as background and contain at
 least one obvious slip (noted in 2.6). S5 shows v1.0 figures; arbitration in v2.0 is
@@ -318,7 +315,6 @@ All [V] from S5 unless noted; v1.0 figures.
 | Linux regmap over SPMI | - | "base": one short command per byte; the first byte of a write that starts at address 0 uses the register-0 command. "ext": address <= 0xFF uses the 8-bit extended command in chunks of up to 16, otherwise the long command in chunks of up to 8. The test looks only at the chunk's start address, so a chunk starting below 0x100 may run past it. | The chunking rule is worth copying; the boundary behaviour is worth fixing. | S12 [V2] |
 | U-Boot | 2 callbacks: `read(bus, usid, pid, reg)` returning the byte, `write(bus, usid, pid, reg, value)`. | `spmi_reg_read`, `spmi_reg_write`: one byte at {slave, peripheral (upper address byte), register (lower byte)}. | The smallest useful shape: one-byte access to a 16-bit address. | S15 [V2] |
 | Fuchsia | (driver-internal) | `RegisterRead(address16, size)`, `RegisterWrite(address16, data)`: the implementation chooses the command variant; a NACK surfaces as a distinct error that the client may retry; a watch call reports writes that the slave sends to the controller; "sub-targets" give a client a window of a slave's register space. | Slave ID 0..15. | S14 [V2] |
-| Zephyr | none | none | No SPMI class exists. | sibling note; [V2] |
 
 ## 3. Facts that drive a software design
 

@@ -1,6 +1,6 @@
 # kw-rtos restructuring: design frame (orchestrator's baseline)
 
-> **NEWEST ORDER OF THE OWNER, 2026-12-24 11:20 and 11:24:** call paths and driver structure as in Zephyr. Kernel and class functions are called directly; a driver call is ONE jump through `dev->api->op`;
+> **NEWEST ORDER OF THE OWNER, 2026-12-24 11:20 and 11:24:** thin call paths and driver structure. Kernel and class functions are called directly; a driver call is ONE jump through `dev->api->op`;
 > the common callbacks open, close, read, write and ioctl of drivers are REMOVED (no `/dev` paths, no ioctl numbers); POSIX is optional and covers files and the console only. Details: `decisions/shared.md` section 21,
 > entry 11:20. Every [USER] item below that says "Linux-like driver with mandatory open/close/read/write/ioctl" is replaced by this.
 
@@ -24,11 +24,11 @@ reason and a statement of what it costs (bytes, complexity, risk). Items marked
   Every build measures code/rodata/data/bss and fails when a budget is exceeded.
 - [USER] CPUs: Cortex-M0, M3, M4, M7 and a comparable RISC-V. Module files are built
   per CPU kind.
-- [USER] Layout and architecture like Zephyr; device drivers like Linux (light);
+- [USER] Layout by architecture, SoC, board and driver class; device drivers like Linux (light);
   user executable modules like POSIX / C standard functions (very light).
 - [USER] Build: CMake + Ninja. All Makefile targets move to CMake, then the Makefile goes.
   No Kconfig was asked for: CMake options and one generated config header.
-- [USER] Devicetree: minimal code/rodata/data; no Zephyr-style macro machinery. No dtc.
+- [USER] Devicetree: minimal code/rodata/data; no macro machinery. No dtc.
 - [USER] Driver callbacks: init, open, close, read, write, ioctl mandatory; suspend,
   resume included; probe etc. present (level left to us).
 - [USER] Buses/drivers: I2C master/slave, SPI NOR flash, UART, SPMI, clock,

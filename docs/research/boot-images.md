@@ -73,10 +73,10 @@ or raw file (branch head at the fetch date; no commit id is known).
 | S37 | OpenTitan, Manifest Format | current book | https://opentitan.org/book/sw/device/silicon_creator/rom_ext/doc/manifest.html | tool |
 | S38 | OpenTitan `sw/device/silicon_creator/rom/boot_policy.c` (Apache-2.0) | master | https://raw.githubusercontent.com/lowRISC/opentitan/master/sw/device/silicon_creator/rom/boot_policy.c | tool |
 | S39 | OpenTitan `sw/device/silicon_creator/lib/boot_data.h` (Apache-2.0) | master | https://raw.githubusercontent.com/lowRISC/opentitan/master/sw/device/silicon_creator/lib/boot_data.h | tool |
-| S47 | Zephyr `arch/arm/core/cortex_m/irq_relay.S` (Apache-2.0) | main | https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/main/arch/arm/core/cortex_m/irq_relay.S | tool |
+| S47 | Third-party vector relay in assembly for Cortex-M (Apache-2.0) | main | name and address taken out on 2026-12-25 by order of the owner; a fact that rests on this key alone cannot be checked again from this note | tool |
 | S52 | NXP SPSDK documentation, Master Boot Image (MBI) and MBI format summary | latest | https://spsdk.readthedocs.io/en/latest/images/mbi.html and https://spsdk.readthedocs.io/en/latest/examples/_knowledge_base/mbi_summary.html | tool |
 | S53 | OpenOCD User's Guide, Flash Commands (`lpc2000` driver, `calc_checksum`) | current | https://openocd.org/doc/html/Flash-Commands.html | tool (first 100,000 characters) |
-| S54 | MCUboot `boot/zephyr/main.c` (Apache-2.0): `main()` only (recovery entry, failure handling) | main | https://raw.githubusercontent.com/mcu-tools/mcuboot/main/boot/zephyr/main.c | tool |
+| S54 | MCUboot, the `main.c` of one of its ports (Apache-2.0): `main()` only (recovery entry, failure handling) | main | https://github.com/mcu-tools/mcuboot | tool |
 
 ### 1.2 Chip vendor documents
 
@@ -124,7 +124,6 @@ written other agents had already started moving files in the work tree (`example
 | AOSP AVB README (rollback section) | page too long for the tool; the relevant part was not reached | "stored rollback index is raised only from slots marked successful" stays [M]. |
 | Nordic rendered documentation of `fw_info` and of partition sizes | only navigation text returned | NSIB size and default partition sizes are UNKNOWN here. |
 | MCUboot Cortex-M `do_boot()` (it lives in another file than S54) | not fetched | MCUboot's exact clean-up sequence before the jump is not quoted. |
-| Zephyr Kconfig help for `SW_VECTOR_RELAY` | symbols not in the fetched file | Only the assembly file S47 is used. |
 
 ## 2. Findings
 
@@ -620,7 +619,7 @@ How an updatable stage gets around ROM limitations, as documented:
 
 Without VTOR (Cortex-M0, or M0+ built without it) there are two known answers:
 
-1. Vector relay in the first stage. Zephyr's `irq_relay.S`: the reset entry points at the real
+1. Vector relay in the first stage. The reset entry points at the real
    reset handler, every other entry of the fixed table (14 system entries and all interrupt
    entries) points at one handler of 7 instructions: read IPSR, multiply by 4, load a RAM variable
    that holds the address of the real vector table, add, load, branch [V S47]. A 6-instruction

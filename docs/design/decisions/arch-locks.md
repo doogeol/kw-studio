@@ -29,7 +29,7 @@ contract is `include/kw/kw_arch.h`, which includes `kw_arch_cpu.h` found through
 files); `kw_board.h` content moves to `soc/<soc>/kw_soc.h`; S's `include/kw/irq.h` is not created
 (3.13). Reason: FRAME calls the rename mechanical, and only then "machine code unchanged" is the
 acceptance test of step F1; `kw_arch_irq_lock()` beside the public `kw_irq_lock()` (F) is easy to
-misread. F's Zephyr verbs and `kw/sys/*.h` are not used.
+misread. F's verbs and `kw/sys/*.h` are not used.
 Traps fixed by this choice: S's "plain release store" is named `kw_atomic_release()` (kernel
 internal), never `kw_atomic_clear`; cache "flush" is not a name: the calls are
 `kw_arch_dcache_clean()` and `kw_arch_dcache_invalidate()`; backend numbers are S's (NATIVE 1, UP 2,

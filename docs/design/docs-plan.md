@@ -16,8 +16,8 @@ are relative to `kw-rtos/`.
    sides agree on is a written data format (`docs/DOC-FORMAT.md`: one header line and five markers), not a shared script.
 4. **Korean prose, English reference.** Hand-written pages are Korean; everything generated from code (API, options, commands, sizes,
    paths, exports, contract tables) and the boot contract stay English (section 6).
-5. **A page is done in four states**: `stub` -> `draft` -> `checked` (against the code) -> `reviewed` (Zephyr comparison, newcomer trial).
-   A release of the documentation needs every page `reviewed` and the ten checks of section 8 green.
+5. **A page is done in four states**: `stub` -> `draft` -> `checked` (against the code) -> `reviewed` (newcomer trial).
+   A release of the documentation needs every page `reviewed` and the checks of section 8 green.
 6. Size: about 105 hand-written pages in kw-rtos, 7 each in kw-rom and kw-bl1, 9 at the top, about 45 generated; ten work packages, six
    of them for writers side by side (section 10).
 
@@ -138,7 +138,7 @@ builds). kw-bl1's copy of the contract is not exported; `wiki/check.py` demands 
 | `intro/overview.md` | goals, design principles (size and call paths first, no allocation) | - | TL done |
 | `intro/scope.md` | CPUs, boards, memory classes; what does not exist (network, Bluetooth, SD/FAT) | boards, values | P0 |
 | `intro/status.md` | what ran where: host, emulator, compiled only, never on a chip | status | D0 |
-| `intro/compare.md` | differences to Zephyr and Linux, per topic, no copied text | - | all concept pages |
+| `intro/compare.md` | design choices with their reasons and differences to Linux, per topic, no copied text | - | all concept pages |
 | `start/install.md` | tools, `kw doctor` | cmd | P1 |
 | `start/first-build.md` | build `sim` and `ref_m3`, read the size table | cmd | P0, P1 |
 | `start/run-host.md` | run and test on the host | cmd | P1 |
@@ -264,7 +264,7 @@ without a source line; the words 실제 칩, 실기, 검증됨 outside the `veri
 | 6 | 6, 7 | hardware rules of section 7 | rule `hw` | 0 |
 | 7 | - | no generated table copied by hand; one Korean form per term; no stub | rules `dup`, `terms`, `--release` | 0 |
 | 8 | 8 | an agent that sees only the export writes the first application, driver and module, and ports the derived board | D9; log in `doc/review/newcomer/` | done without help; every stop is a change of a page |
-| 9 | 9 | comparison with the Zephyr page of the same topic, opened at review time | D9; `doc/review/zephyr.tsv`: page, topic, item, verdict | no row "뒤짐"; every concept page has rows or "no counterpart" |
+| 9 | 9 | withdrawn by order of the owner, 2026-12-25; the number stays free | - | - |
 | 10 | 10 | tables, diagrams, sidebar, phone width on GitHub | D9: a branch in the repository browser first, the wiki after the owner's word | list of pages seen, in `doc/review/render.md` |
 
 **Derivative (FRAME 8a).** A derived chip, revision or board adds no hand-written page and edits none: `kwdoc.py boards` writes its
@@ -296,7 +296,7 @@ of this documentation (confirmation 5).
 | D6 | porting, operation, test pages, troubleshooting (with P17 of systems, which keeps `GUIDE.md`, `OPERATING.md`, `RUNBOOK.md`) | D0; P3 to P13 | `porting/`, `ops/`, `test/`, `reference/` |
 | D7 | kw-rom and kw-bl1: pages of 4.2 and `check_doc.py`, one writer per project | S5 of boot-structure | their `doc/` |
 | D8 | top: `README.md`, `Home`, `Boot-*`, `PORTING.md`, intro pages, `compare.md`, glossary pass | D1 to D7 drafts | `docs/`, `intro/` |
-| D9 | review: code comparison page by page (`checked`), Zephyr comparison, newcomer trials, rendering; then the export and, on the owner's word, the push | D1 to D8 | `doc/review/` |
+| D9 | review: code comparison page by page (`checked`), newcomer trials, rendering; then the export and, on the owner's word, the push | D1 to D8 | `doc/review/` |
 
 D1 to D7 run side by side: a writer edits only the files of the package, adds terms in the package's own `glossary.d/<area>.tsv`, and
 never a generated file. A page leaves `stub` when the packages of its `needs` are merged and their tests pass; a snippet is written with

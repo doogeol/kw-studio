@@ -100,10 +100,6 @@ So "the pointer breaks the pipeline" is true for the M7 only, and there only for
 | Linux `static_call` | Named call with a direct branch; "Updates to a name will modify the trampoline's branch destination"; with inline support the call sites are patched; without it, plain function pointers. A module gets the right to call but not to change (`EXPORT_STATIC_CALL_TRAMP`) [V LSC] | On M0 the trampoline (+5 for up to 3 argument words, +13 for 4) is no better than the pointer (+5). Patching needs a table of sites and cache maintenance. Choose at build time |
 | Linux `INDIRECT_CALL_1` | Compare with the expected function, call it directly, else use the pointer; compiled only with retpolines [V LICW]. The DMA core calls the direct mapping without its table [V LDMA] | Pays only where an indirect branch costs tens of cycles. Measured as (h): no gain |
 | Linux `file->f_op` | The open file takes its operations from the inode; for a device node they are replaced by the driver's before `open` [V LVFS] | Form (f): one load less, and `open()` may choose a table (closed, suspended, read-only) |
-| Zephyr device API | `struct device` holds `api`; a class function loads it and calls. "They will always be included in the binary even if unused" [V ZDRV]. `DEVICE_DT_GET` is the address of a global object, no lookup [V ZDEV]. `DEVICE_DT_INST_ASSUME_ANY`: with one enabled node `config` and `data` become constants [V ZDRV] | Table in the device = (b). One device with constants = (c2) |
-| Zephyr system calls | Without user mode the wrapper calls the implementation; with it, a test at run time; `__ZEPHYR_SUPERVISOR__` removes the test for kernel code [V ZSYS] | No common entry with a mode test: isolated programs get other addresses from the loader (decision M23 of `decisions/modules-symbols.md`; section 5.4) |
-| Zephyr LTO | An option; excludes code relocation, needs local declaration of the interrupt tables [V ZKC] | LTO restricts other features; keep it an option |
-| Zephyr RTIO | Submission and completion queues, chains, one context for many transfers [V ZRTIO] | The gain is fewer calls and locks per byte. `kw_i2c_msg[]` and `kw_spi_buf[]` arrays already do the useful part |
 | FreeRTOS | API = C functions called directly; with an MPU a second set of wrappers [M] | the model for `kw_*` |
 | ThreadX | `tx_mutex_get` is a macro: `_txe_...` (checks) or, with `TX_DISABLE_ERROR_CHECKING`, `_tx_...` [V TXAPI]. Modules go through one dispatcher with request numbers [V TXMOD] | Checks as a layer that can be left out: yes. A dispatcher for modules: no, one switch more per call |
 | newlib | `_write_r(reent, fd, ..)` around `write`, copies `errno` into the structure [V NLIB] | Avoid. `write` in a program is an alias of `kw_posix_write` (posix-isolation D1): no layer |
@@ -382,7 +378,6 @@ Not proposed: switch over driver numbers, `if` + direct call, LTO as a requireme
 | LSC, LICW | Linux `include/linux/static_call.h` (header comment), `indirect_call_wrapper.h` |
 | LDMA | Hellwig, "avoid indirect calls for DMA direct mappings", lore.kernel.org 2018-12 (search extract) |
 | LVFS | docs.kernel.org/filesystems/vfs.html, opening a file |
-| ZDRV, ZSYS, ZRTIO, ZKC, ZDEV | docs.zephyrproject.org: drivers, syscalls, rtio; `Kconfig.zephyr` (LTO); doxygen of `device.h` (search extract) |
 | TXAPI, TXMOD | ThreadX `common/inc/tx_api.h`; ThreadX Modules chapter 1 |
 | NLIB | sourceware.org/newlib/libc.html, syscalls (first part of the page only) |
 | PICO1, PICO2 | keithp.com picolibc 2021 notes (search extract); picolibc `doc/os.md` |
