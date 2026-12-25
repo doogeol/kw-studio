@@ -26,13 +26,13 @@ struct kw_image_info {
     uint32_t kw_version;            /*  8  KW_VERSION_NUMBER */
     uint32_t image_version;         /* 12  KW_CFG_BOOT_VERSION: the version field of the image header */
     uint32_t source_id;             /* 16  first 8 hex digits of the commit id as a number; 0 unknown */
-    uint16_t chip_id;               /* 20  chip id of the build */
+    uint16_t chip_id;               /* 20  chip id of the build; 0: the board has no boot ids */
     uint16_t board_id;              /* 22  board id of the build */
     uint32_t tick_hz;               /* 24  KW_CFG_TICK_HZ: what a tick in a line of the log or of the command status means */
 };
 
 #if KW_CFG_IMAGE_INFO
-/* NOT IN THIS TREE YET: the object comes with the command version. */
+/* The block of this image, defined by component diag. Constant: any context, fault handlers included. */
 extern const struct kw_image_info kw_image_info;
 /* The 20 bytes of the build id, a symbol of the linker script. */
 extern const uint8_t __kw_build_id[20];

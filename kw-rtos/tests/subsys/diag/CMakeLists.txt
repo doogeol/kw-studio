@@ -8,3 +8,6 @@ kw_add_host_test(diag_on SOURCES test_diag_on.c ${KW_TEST_POOL} COMPONENTS ${KW_
 # Without the component: the test brings the functions that the kernel calls.
 kw_add_host_test(diag_calls SOURCES test_diag_calls.c COMPONENTS kernel work arch arch_kernel arch_common soc
   CONFIG KW_CFG_IMAGE_INFO=1 KW_CFG_LOG_LEVEL=1 KW_CFG_CRASH_RECORD=1)
+# The identity block and the command version.
+kw_add_host_test(ident SOURCES test_ident.c VARIANTS c01 COMPONENTS ${KW_TEST_COMPONENTS}
+  CONFIG KW_CFG_IMAGE_INFO=1 KW_CFG_DIAG_SHELL=1 KW_CFG_BOOT_VERSION=0xFEDCBA98)

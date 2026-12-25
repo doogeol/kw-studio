@@ -50,7 +50,7 @@ Exit status: 0 good; 1 the thing examined or built is wrong; 2 usage, or a tool 
 | [`port check`](#kw-port-check) | compare a port with the porting contract, one line per rule (not built yet) |
 | [`port report`](#kw-port-report) | how far every port got, from the logs of its conformance runs (not built yet) |
 | [`port doc`](#kw-port-doc) | the porting contract as a document (not built yet) |
-| [`version`](#kw-version) | the version of kw-rtos, or the identity of images (not built yet) |
+| [`version`](#kw-version) | the version of kw-rtos, or the identity of images |
 | [`release`](#kw-release) | build, test and pack the images of a release, twice, and compare the results (not built yet) |
 | [`send`](#kw-send) | run a shell command of the device that takes a file (not built yet) |
 | [`update`](#kw-update) | install an image in a slot of the device and see that it runs (not built yet) |
@@ -587,8 +587,6 @@ kw version [FILE...]
 ```
 
 The version of kw-rtos, or the identity of images.
-
-**Not built yet:** this tree has no code for it. What follows is what it is going to do.
 
 | Argument | Meaning |
 |---|---|

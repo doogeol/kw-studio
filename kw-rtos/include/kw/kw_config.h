@@ -800,8 +800,9 @@
 /* ==== systems ==== (kw/ident.h, log.h, counters.h, crash.h, supervise.h, recovery.h, diag.h, xfer.h: devices in use) */
 
 /* @kwopt KW_CFG_IMAGE_INFO bool
- * The image says who it is: the build id, 20 bytes that the linker computes over the finished image. The 28 bytes in front of
- * it, with versions, commit, chip and board, are not in this tree yet. 64 bytes of the load image with them. */
+ * The image says who it is: 28 bytes with versions, commit, chip and board, and behind them the build id, 20 bytes that the
+ * linker computes over the finished image (kw/ident.h; "kw version FILE" prints them). 64 bytes of the load image. Needs
+ * component diag. */
 #ifndef KW_CFG_IMAGE_INFO
 #define KW_CFG_IMAGE_INFO 0
 #endif

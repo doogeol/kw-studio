@@ -309,6 +309,17 @@ python3 scripts/kwimg.py pack $FW -o build/signed.img $ARGS --sig build/sig.bin
 python3 scripts/kwimg.py medium --layout 3 -o build/nor.bin --slot 3=build/ref_m3-make/images/smp_demo/smp_demo.img
 ```
 
+## 이미지가 무엇인지 알아내기
+
+`KW_CFG_IMAGE_INFO=1`이고 컴포넌트 `diag`가 있는 이미지는 스스로를 설명하는 64바이트를 갖는다. kw-rtos 버전, 이미지 버전, 커밋, 칩과 보드 번호, 틱 주파수, 그리고 링커가 완성된 이미지로 계산한 빌드 ID 20바이트다(`include/kw/ident.h`). ELF, `.bin`, `.img`에 같은 값이 들어 있으므로, 어떤 파일이 어느 빌드에서 나왔는지 나중에도 알 수 있다.
+
+```sh
+python3 scripts/kw version                                  # 이 트리의 kw-rtos 버전
+python3 scripts/kw version build/emu_m0-make/images/diag_shell/diag_shell.elf build/emu_m0-make/images/diag_shell/diag_shell.bin
+```
+
+커밋은 빌드할 때마다 `git`에서 읽는다. 커밋하지 않은 변경이 있으면 `with changes`가 붙는다. 저장소가 없는 소스는 환경 변수 `KW_SOURCE_ID`(16진수 8자리 이상)와 `KW_SOURCE_FLAGS`(1: 변경 있음)로 알려 준다. 신원이 없는 파일이면 종료 상태가 1이다.
+
 ## 크기 보고서와 한도
 
 | 열 | 뜻 |

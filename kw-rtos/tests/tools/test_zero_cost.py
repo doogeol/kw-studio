@@ -112,6 +112,7 @@ class ZeroCost(BuildSystem):
         with open(os.path.join(folder, 'CMakeLists.txt'), encoding='utf-8') as f:
             guards = {file: option for option, files in re.findall(r'SOURCES_IF KW_CFG_(\w+)\s+([^)\n]*)', f.read()) for file in files.split()}
         options = self.read('ref_m3', 'images', 'off', 'cflags.txt').split('\n')
+        options += ['-I', self.at('ref_m3', 'gen', 'source')]       # kw_build_info.h: only sets with the identity have the path
         auto = self.at('ref_m3', 'images', 'off', 'kw_autoconf.h')
         self.assertIn(auto, options)
         with open(auto, encoding='utf-8') as f:
