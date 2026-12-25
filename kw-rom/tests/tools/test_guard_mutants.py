@@ -25,8 +25,8 @@ SECONDS = 1800                          # wall clock, only for a program that ha
 GUARDS = {
     'R1 sizes': [(IMAGE, 'h->payload_size - 8u > max - 8u || h->sig_size > 4096u')],
     'R1 window': [(IMAGE, '''total > max || (h->load_addr & 3u) || h->load_addr - KW_DT_CODE_RAM_BASE > KW_DT_CODE_RAM_SIZE ||
-        total > KW_DT_CODE_RAM_SIZE - (h->load_addr - KW_DT_CODE_RAM_BASE) ||
-        (h->entry & 3u) || h->entry - h->load_addr > h->payload_size - 8u''')],
+        total > KW_DT_CODE_RAM_SIZE - (h->load_addr - KW_DT_CODE_RAM_BASE)''')],
+    'R1 entry': [(IMAGE, '(h->entry & 3u) || h->entry - h->load_addr > h->payload_size - 8u')],
     'R2 slot number': [(MEDIUM, 'slot > 4u')],
     'R2 blocks': [(MEDIUM, '!span_ok(blk, n, slot_len[slot])')],
     'R3 eMMC area': [(MMC, 'area > 2u')],
@@ -34,10 +34,12 @@ GUARDS = {
     'R3 NOR': [(NOR, '!span_ok(off, len, KW_ROM_NOR_CEIL)')],
     'R4 sum': [(IMAGE, 'total < h->payload_size')],
     'R4 window': [(IMAGE, 'total > KW_DT_CODE_RAM_SIZE || h->load_addr - KW_DT_CODE_RAM_BASE > KW_DT_CODE_RAM_SIZE - total')],
+    'R4 entry': [(IMAGE, '((h->load_addr | h->entry) & 3u) || h->payload_size < 8u || h->entry - h->load_addr > h->payload_size - 8u')],
+    'eMMC state': [(MMC, 'mmc_state[0] != ~mmc_state[1]')],
 }
-GUARDS['R1'] = GUARDS['R1 sizes'] + GUARDS['R1 window']
-GUARDS['R4'] = GUARDS['R4 sum'] + GUARDS['R4 window']
-PAIRS = (('R1', 'R2 blocks'), ('R1', 'R4'), ('R2 blocks', 'R3 eMMC block'), ('R2 blocks', 'R3 NOR'))
+GUARDS['R1'] = GUARDS['R1 sizes'] + GUARDS['R1 window'] + GUARDS['R1 entry']
+GUARDS['R4'] = GUARDS['R4 sum'] + GUARDS['R4 window'] + GUARDS['R4 entry']
+PAIRS = (('R1', 'R2 blocks'), ('R1', 'R4'), ('R1 entry', 'R4 entry'), ('R2 blocks', 'R3 eMMC block'), ('R2 blocks', 'R3 NOR'))
 
 
 def run(command):

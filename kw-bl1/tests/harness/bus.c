@@ -135,7 +135,12 @@ void *host_ram(uint32_t addr)
 /* ---- the ways out of bl1_main() ---- */
 void bl1_jump(uint32_t table)
 {
+    const uint8_t *f = bl1_share->fw_slot ? slot_ptr(bl1_share->medium, bl1_share->fw_slot) : uart_k.file;
+    uint64_t from = le32(f + 16), to = from + le32(f + 12);
+
     run_.entry = table;
+    if (table % 4 || table < from || (uint64_t)table + 8 > to)
+        forbidden("jump to a table that is not in the payload", table, bl1_share->fw_slot, 0);
     leave(OUT_JUMP);
 }
 

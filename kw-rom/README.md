@@ -64,18 +64,18 @@ supplies. The ROM itself contains no name and no `if` about a chip.
 ## Size
 
 Bytes, `arm-none-eabi-gcc` 13.3.1, SPI controller and UART still placeholders. `rom.bin` has always 16,384 bytes; "used" is
-what is not filler, with the 16 bytes of the end record. RAM: 528 bytes of `.bss`, no `.data`; the deepest stack seen in the
-emulator is 520 bytes of the 1,024 guaranteed.
+what is not filler, with the 16 bytes of the end record. RAM: 532 bytes of `.bss`, no `.data`; the deepest stack seen in the
+emulator is 528 bytes of the 1,024 guaranteed.
 
 | Part | Budget | `ref_m0` | `ref_m0_h` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_t` | `ref_m3` | `ref_m4f` | `ref_m7f` |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | vector table | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 64 | 64 | 64 |
 | reset, parking, relay, jump | 256 | 164 | 164 | 164 | 92 | 164 | 92 | 164 | 140 | 140 | 140 |
 | main flow, end record | 512 | 372 | 372 | 372 | 372 | 344 | 340 | 388 | 336 | 336 | 336 |
-| images: checks, order, load, start | 1,024 | 752 | 760 | 752 | 752 | 752 | 752 | 760 | 764 | 776 | 772 |
+| images: checks, order, load, start | 1,024 | 792 | 800 | 792 | 792 | 792 | 792 | 800 | 808 | 824 | 820 |
 | CRC-32, delay, memcpy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 174 | 172 | 172 | 172 |
 | medium layer | 352 | 320 | 320 | 320 | 320 | 228 | 228 | 320 | 332 | 332 | 332 |
-| eMMC device | 640 | 520 | 520 | 520 | 520 | 0 | 0 | 520 | 532 | 532 | 532 |
+| eMMC device | 640 | 560 | 560 | 560 | 560 | 0 | 0 | 560 | 552 | 552 | 552 |
 | eMMC host | 896 | 466 | 498 | 482 | 498 | 0 | 0 | 474 | 444 | 456 | 444 |
 | SPI NOR | 320 | 304 | 304 | 304 | 304 | 304 | 304 | 304 | 316 | 318 | 316 |
 | SPI controller (placeholder) | 512 | 90 | 90 | 90 | 90 | 90 | 90 | 90 | 78 | 78 | 78 |
@@ -84,7 +84,7 @@ emulator is 520 bytes of the 1,024 guaranteed.
 | device objects and their numbers | 128 | 60 | 60 | 60 | 60 | 40 | 40 | 60 | 60 | 60 | 60 |
 | hooks | 1,024 | 0 | 0 | 0 | 0 | 0 | 0 | 84 | 0 | 0 | 0 |
 | padding | - | 6 | 2 | 6 | 2 | 4 | 4 | 8 | 0 | 2 | 0 |
-| **used** | 6,816 | **3,700** | **3,736** | **3,716** | **3,656** | **2,572** | **2,496** | **3,820** | **3,496** | **3,524** | **3,504** |
+| **used** | 6,816 | **3,780** | **3,816** | **3,796** | **3,736** | **2,612** | **2,536** | **3,900** | **3,560** | **3,592** | **3,572** |
 
 The budgets are in `scripts/budget.txt`; `scripts/check_size.py` fails the build over any of them, or above 8,192 bytes in all.
 
@@ -98,13 +98,18 @@ are four checks, in four functions, each with a limit of its own; none of them t
 | R1 header | `hdr_check()` | sizes, load address and entry against the slot and the code RAM | 0x18 |
 | R2 window | `medium_read()` | the slot number, and the blocks of the request against the length of the slot | failed read: 0x10, 0x20 |
 | R3 end | `kw_mmc_read()`, `kw_flash_read()` | the area, and the address against the end of the last slot (`KW_ROM_LBA_CEIL`, `KW_ROM_NOR_CEIL`) | failed read: 0x10, 0x20 |
-| R4 RAM | `load()` | the destination against the code RAM once more, just before it is written | 0x18 |
+| R4 RAM | `load()` | the destination against the code RAM, and the entry against the payload, once more, just before RAM is written | 0x18 |
+
+What the driver of the eMMC knows about the device (sector or byte addresses, the area selected last) gives an address its meaning
+behind these guards. It lies in RAM twice, once inverted; when the two do not fit, the driver sends no address and identifies the
+device again. The limits themselves are constants in the ROM: there is no limit in RAM that a stray write could move.
 
 A refused request causes no access at all. `_Static_assert` in `rom_medium.c` ties R2 and R3 to the same slots.
 
 The ROM does not ask a medium for its capacity: contract 3.1 and 3.2 have no command for it. An eMMC that is too small answers the
 read with an error, and the slot is unusable. A SPI NOR that is too small gives no error, it repeats its contents: a board needs
-one of at least 1 MiB (contract 3), and only the CRC of the image stands between a wrong part and a start.
+one of at least 1 MiB (contract 3), and only the checks of the header and the CRC of the image stand between a wrong part and a start. The same holds for an eMMC that
+says "byte addresses" in both identifications although it counts sectors: the ROM reads wrong blocks, and nothing starts from them.
 
 The tests T12 and T13 (`tests/subsys/test_guard.c`) ask every guard directly and run whole starts with numbers from the edge of
 every field. `tools.guard_mutants` takes each guard out of the sources in turn: a test must notice it, and the others must

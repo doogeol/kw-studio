@@ -132,8 +132,10 @@ static void cmd17(uint32_t arg)
     uint32_t area = part & 7u, lba = card.byte_addressed ? arg / 512 : arg;
     uint32_t size = (area ? BOOT_AREA_SIZE : USER_AREA_SIZE) / 512;
 
+    if (card.blocks)
+        size = card.blocks;
     block = 0;
-    if (card.fault != FAULT_BIT30)                      /* that one makes the ROM send byte addresses to a sector device, once */
+    if (card.fault != FAULT_BIT30 && !card.says_other)                      /* that one makes the ROM send byte addresses to a sector device, once */
         judge_read(KW_DT_BOOT_EMMC, area, lba < 0x800000u ? 512 * lba + (card.byte_addressed ? arg % 512 : 0) : 0xFFFFFFFFu);
     if ((card.byte_addressed && arg % 512) || lba >= size) {
         errors |= OUT_OF_RANGE;
@@ -192,7 +194,7 @@ int card_command(uint32_t idx, uint32_t arg, uint32_t *resp)
     CHECK((idx != 3 && idx != 7 && idx != 13) || arg == 0x10000u, "CMD%u with argument %08x: the RCA is 1", idx, arg);
     switch (idx) {
     case 1:
-        *resp = 0x00FF8080u | (card.byte_addressed ? 0u : 1u << 30);
+        *resp = 0x00FF8080u | (!card.byte_addressed != !card.says_other ? 0u : 1u << 30);
         if (polls >= card.cmd1_polls && now >= busy_until) {
             *resp |= 1u << 31;
             state = READY;

@@ -5,7 +5,21 @@
 #include <kw/bl1.h>
 #include <kw/drivers/mmc.h>
 
-static uint8_t sector, area_now;        /* of the one eMMC device: it takes sector numbers; the area selected last */
+/* What gives an address its meaning, behind every guard: bit 8 = the device takes sector numbers, bits 7:0 = the area selected
+ * last. Kept twice, the second time inverted: when a stray write hit one of them, neither is believed and nothing is sent. */
+#define BY_SECTOR 0x100u
+KW_HOST_STATIC uint32_t mmc_state[2];
+
+static void keep(uint32_t state)
+{
+    mmc_state[0] = state;
+    mmc_state[1] = ~state;
+}
+
+static int damaged(void)
+{
+    return mmc_state[0] != ~mmc_state[1];
+}
 
 /* An identification that ends half way. The image that starts now comes from another medium or the stream, nobody calls
  * kw_mmc_done(), and the device has to be idle at the jump all the same (contract 7): so CMD0 goes out here. */
@@ -20,7 +34,7 @@ static int identify(const struct kw_device *dev)
     const struct kw_mmc_cfg *c = dev->cfg;      /* the members that every host of the class begins with */
     uint32_t r, n;
 
-    area_now = 0;
+    mmc_state[1] = mmc_state[0];        /* nothing is known until the device has answered */
     if (kw_mmc_host_init(dev))
         return -1;
     kw_delay_ms(c->power_ms);           /* >= 74 clocks at 400 kHz; the supply, if BL1 is the first to use it */
@@ -40,7 +54,7 @@ static int identify(const struct kw_device *dev)
         }
         kw_delay_ms(1);
     }
-    sector = (uint8_t)((r >> 30) & 1u);
+    keep((r >> 22) & BY_SECTOR);        /* bit 30; CMD0 selected area 0 */
     if (kw_mmc_host_cmd(dev, KW_MMC_CMD2, 0, 0) || kw_mmc_host_cmd(dev, KW_MMC_CMD3, 1u << 16, &r) ||
         kw_mmc_host_cmd(dev, KW_MMC_CMD7, 1u << 16, &r) || kw_mmc_host_clock(dev, c->div_xfer))
         return give_up(dev);
@@ -54,7 +68,7 @@ int kw_mmc_init(const struct kw_device *dev)
 {
     if (identify(dev))
         return -1;
-    return sector ? 0 : identify(dev);
+    return mmc_state[0] & BY_SECTOR ? 0 : identify(dev);
 }
 
 #define R1_ILLEGAL_COMMAND 0x00400000u  /* the command before this one: it had no answer */
@@ -76,12 +90,14 @@ static int sw(const struct kw_device *dev, uint32_t arg)
 
 static int select_area(const struct kw_device *dev, uint32_t area)
 {
-    if (area == area_now)
+    uint32_t mode = mmc_state[0] & BY_SECTOR;
+
+    if (area == (mmc_state[0] & 0xFFu))
         return 0;
-    area_now = 0xFF;
+    keep(mode | 0xFFu);
     if (sw(dev, 0x02B30700u) || (area && sw(dev, 0x01B30000u | area << 8)))
         return -1;
-    area_now = (uint8_t)area;
+    keep(mode | area);
     return 0;
 }
 
@@ -92,8 +108,8 @@ int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t lba, uint8_
     if (area > 2u || lba >= KW_BL1_LBA_CEIL)            /* behind the slots: nothing is sent. The area goes into a CMD6, where */
         return -1;                                      /* a larger number would change the boot configuration of the device */
     for (t = 0; t < 2; t++) {
-        if (!(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area)) &&
-            !kw_mmc_host_cmd(dev, KW_MMC_CMD17, sector ? lba : lba << 9, &r) && !kw_mmc_host_read512(dev, dst))
+        if (!damaged() && !(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area)) &&
+            !kw_mmc_host_cmd(dev, KW_MMC_CMD17, mmc_state[0] & BY_SECTOR ? lba : lba << 9, &r) && !kw_mmc_host_read512(dev, dst))
             return 0;
         if (kw_mmc_init(dev))           /* the one recovery, for every error: again from the controller reset */
             break;
@@ -116,6 +132,8 @@ int kw_mmc_write(const struct kw_device *dev, uint32_t area, uint32_t lba, const
     if (KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT ? area - 1u > 1u || lba != 128u + 1u :
         area || (lba != 2048u + 256u + 1u && lba != 2048u + 1152u + 1u))
         return -1;
+    if (damaged())
+        goto fail;
     if (!(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area))) {
         if (KW_CFG_BL1_EMMC_RELIABLE) {
             if (!kw_mmc_host_cmd(dev, KW_MMC_CMD23, 0x80000001u, &r)) {
@@ -125,7 +143,7 @@ int kw_mmc_write(const struct kw_device *dev, uint32_t area, uint32_t lba, const
                 goto fail;              /* no answer, and not because the device does not know CMD23: no plain write then */
             }
         }
-        if (!kw_mmc_host_cmd(dev, cmd, sector ? lba : lba << 9, &r) && !kw_mmc_host_write512(dev, src) &&
+        if (!kw_mmc_host_cmd(dev, cmd, mmc_state[0] & BY_SECTOR ? lba : lba << 9, &r) && !kw_mmc_host_write512(dev, src) &&
             !kw_mmc_host_cmd(dev, KW_MMC_CMD13, 1u << 16, &r) && good(r))
             return 0;
     }

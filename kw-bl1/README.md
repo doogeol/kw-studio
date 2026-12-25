@@ -108,9 +108,13 @@ each with a limit of its own; none of them trusts the one before. A refused requ
 | R1 header | `hdr_check()` | sizes, load address and entry against the slot and the RAM below BL1: reject code 0x18 |
 | R2 window | `medium_read()` | slot 3, 4 or the stream, and the blocks of the request against the length of the slot |
 | R3 end | `kw_mmc_read()`, `kw_flash_read()` | the area, and the address against the end of the last slot (`KW_BL1_LBA_CEIL`, `KW_BL1_NOR_CEIL`) |
-| R4 RAM | `load()` | the destination against the RAM below BL1 once more, just before it is written: 0x18 |
-| W1 word | `medium_mark()` | slot 3 or 4, and one of the four tried words |
+| R4 RAM | `load()` | the destination against the RAM below BL1, and the entry against the payload, once more, just before RAM is written: 0x18 |
+| W1 word | `mark()`, `medium_mark()` | the number of the word, before the block in RAM is changed; slot 3 or 4, and one of the four tried words |
 | W2 list | `kw_mmc_write()`, `kw_flash_program()` | the only places BL1 writes: the state records of slot 3 and 4; on the NOR one tried word in them |
+
+What the driver of the eMMC knows about the device (sector or byte addresses, the area selected last) gives an address its meaning
+behind these guards. It lies in RAM twice, once inverted; when the two do not fit, the driver sends no address, identifies the device
+again and refuses a write. The limits are constants of the image.
 
 `scripts/check_names.py` reads from the sources that the way to a write is `mark()`, `medium_mark()`, then one of the two
 functions with the list, and that nothing can erase. The tests T15 and T16 (`tests/subsys/test_guard.c`) ask every guard directly
@@ -131,10 +135,10 @@ the loader area 16384. The variables are followed by the stack in the same 4096 
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | vectors, entry, jump | 192 | 140 | 140 | 140 | 140 | 140 | 156 | 156 | 156 | 156 |
 | main flow | 448 | 360 | 360 | 336 | 360 | 408 | 388 | 326 | 326 | 326 |
-| checks, choice, start | 1,152 | 916 | 916 | 920 | 916 | 916 | 916 | 912 | 924 | 924 |
+| checks, choice, start | 1,152 | 948 | 948 | 952 | 948 | 948 | 948 | 952 | 964 | 964 |
 | CRC-32, delay, copy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 |
 | medium layer | 448 | 376 | 376 | 254 | 376 | 428 | 384 | 388 | 388 | 388 |
-| eMMC device | 832 | 772 | 772 | 0 | 772 | 772 | 508 | 760 | 760 | 760 |
+| eMMC device | 832 | 820 | 820 | 0 | 820 | 820 | 548 | 828 | 820 | 820 |
 | eMMC host | 1,024 | 590 | 586 | 0 | 590 | 590 | 590 | 552 | 540 | 552 |
 | SPI NOR | 544 | 508 | 508 | 508 | 508 | 508 | 508 | 502 | 502 | 498 |
 | SPI controller | 512 | 86 | 86 | 86 | 86 | 86 | 86 | 78 | 78 | 78 |
@@ -144,10 +148,10 @@ the loader area 16384. The variables are followed by the stack in the same 4096 
 | stream | 192 | 0 | 0 | 0 | 0 | 128 | 0 | 0 | 0 | 0 |
 | hooks of chip and board | 1,536 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
 | padding | | 6 | 6 | 6 | 6 | 6 | 6 | 4 | 4 | 4 |
-| **image** | 8,192 | **3,972** | **3,968** | **2,448** | **3,972** | **4,372** | **3,820** | **3,896** | **3,896** | **3,904** |
-| variables in RAM | | 580 | 580 | 580 | 580 | 588 | 584 | 584 | 584 | 584 |
+| **image** | 8,192 | **4,052** | **4,048** | **2,480** | **4,052** | **4,452** | **3,892** | **4,004** | **3,996** | **4,004** |
+| variables in RAM | | 588 | 588 | 580 | 588 | 592 | 592 | 592 | 592 | 592 |
 
-The deepest stack seen on the emulator is 504 bytes with the DW MSHC and 520 with the DWC_mshc, both in a BL1 with a stream; `sim.start` fails above 600.
+The deepest stack seen on the emulator is 512 bytes with the DW MSHC and 528 with the DWC_mshc, both in a BL1 with a stream; `sim.start` fails above 600.
 The fastest poll loop takes 9 cycles on a Cortex-M0: the wait for the end of a byte in the UART and for the
 end of busy of the DW MSHC. That is `kw,poll-cycles` in `soc/kwref_arm/soc.dtsi`; `sim.waits` shows how long each wait really lasts.
 

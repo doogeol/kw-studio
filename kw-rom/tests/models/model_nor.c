@@ -61,7 +61,7 @@ static uint32_t chip_byte(uint32_t tx)          /* one byte in, one byte out whi
         else if (n) {
             if (n == addr_bytes + 1 || addr % 512 == 0)
                 judge_read(3, 0, addr);
-            return nor_mem[addr++ % NOR_SIZE];
+            return nor_mem[addr++ % (nor.size ? nor.size : NOR_SIZE)];
         }
     }
     return 0xFF;

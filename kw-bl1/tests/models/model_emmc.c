@@ -100,7 +100,7 @@ static int execute(uint32_t idx, uint32_t arg, uint32_t *resp)
         if (state != ST_IDLE)
             return 0;
         CHECK(arg == 0x40FF8080u, "CMD1 with argument %08X", arg);
-        *resp = 0x00FF8080u | (emmc_k.by_byte ? 0 : 0x40000000u);
+        *resp = 0x00FF8080u | (!emmc_k.by_byte != !emmc_k.says_other ? 0 : 0x40000000u);
         if (d.polls++ >= emmc_k.ready_after) {
             *resp |= 0x80000000u;
             d.state = ST_READY;
@@ -138,7 +138,11 @@ static int execute(uint32_t idx, uint32_t arg, uint32_t *resp)
     case 25:
         if (state != ST_TRAN)
             return 0;
-        CHECK(!emmc_k.by_byte || arg % 512 == 0, "CMD%u: byte address %X", idx, arg);
+        CHECK(!emmc_k.by_byte || arg % 512 == 0 || emmc_k.says_other, "CMD%u: byte address %X", idx, arg);
+        if ((emmc_k.blocks && block >= emmc_k.blocks) || (emmc_k.by_byte && arg % 512)) {
+            *resp |= 0x80000000u;                       /* OUT_OF_RANGE: no data */
+            return 1;
+        }
         CHECK(idx != 25 || count == 1, "CMD25 without a CMD23 for one block: it would never end");
         d.addr = block * 512;
         d.reliable = idx == 25 && d.reliable;

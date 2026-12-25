@@ -92,10 +92,12 @@ static uint32_t examine(uint32_t slot, struct cand *c)
 }
 
 /* Records the start of a trial BEFORE the image is loaded: whatever happens next, this start is counted. */
-static int mark(uint32_t slot, const struct cand *c)
+KW_HOST_STATIC int mark(uint32_t slot, uint32_t hcrc, uint32_t word)
 {
-    uint32_t *w = (void *)bl1_blk, v = c->h.hdr_crc ^ KW_K_TRIED, off = 32u + 16u * c->mark;
+    uint32_t *w = (void *)bl1_blk, v = hcrc ^ KW_K_TRIED, off = 32u + 16u * word;
 
+    if (word > 3u)
+        return -1;                      /* bl1_blk is changed below, before medium_mark() looks at the place */
     if (medium_read(slot, 1, 1, bl1_blk))
         return -1;
     w[off / 4] = v;
@@ -111,9 +113,10 @@ KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h)
     uint8_t *p;
 
     /* Once more, by itself, just before RAM is written: hdr_check() is not trusted here. The first line: the sum did not wrap;
-     * the last: a place below the RAM is a very large difference. */
+     * the second: a place below the RAM is a very large difference; the last: the table that bl1_jump() reads is in the payload. */
     if (total < h->payload_size ||
-        total > room || h->load_addr - KW_DT_CODE_RAM_BASE > room - total)
+        total > room || h->load_addr - KW_DT_CODE_RAM_BASE > room - total ||
+        ((h->load_addr | h->entry) & 3u) || h->payload_size < 8u || h->entry - h->load_addr > h->payload_size - 8u)
         return KW_RJ_RANGE;
     p = ram_ptr(h->load_addr);
     if (medium_read(slot, 8, total >> 9, p))
@@ -166,7 +169,7 @@ again:
         i = first ^ k;
         if (!c[i].rank)
             continue;
-        if (c[i].rank == 3 && mark(slot0 + i, &c[i])) {
+        if (c[i].rank == 3 && mark(slot0 + i, c[i].h.hdr_crc, c[i].mark)) {
             c[i].rank = 1;              /* the start cannot be recorded: no trial, the slot counts as unconfirmed */
             goto again;
         }

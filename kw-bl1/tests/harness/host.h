@@ -96,6 +96,8 @@ struct emmc_knobs {
     uint32_t ready_after;               /* CMD1 answers "busy" so many times */
     uint32_t silent_first;              /* the first commands of all get no answer: the supply still rises */
     int by_byte;                        /* byte addressing instead of sectors */
+    int says_other;                     /* CMD1 always names the wrong kind of address: "byte" for sectors and the reverse */
+    uint32_t blocks;                    /* a smaller device: every area ends after so many; 0 = the size of its array */
     int no_cmd23;                       /* CMD23 is refused: 1 no answer, 2 an answer with OUT_OF_RANGE, 3 with ERROR */
     uint32_t bit30_lost_at;             /* the n-th "ready" answer to CMD1, which has no CRC, arrives without bit 30 */
     int dat0_stuck;                     /* DAT0 stays low for ever, CMD0 or not */
@@ -143,6 +145,7 @@ void host_model_wr(uint32_t off, uint32_t size, uint32_t v);
 
 /* ---- SPI NOR and its controller (model_nor.c) ---- */
 struct nor_knobs {
+    uint32_t size;                      /* a smaller part, which repeats its contents; 0 = 1 MiB */
     int absent;
     uint32_t protect;                   /* slot in which programs are ignored */
     int one_program;                    /* a unit whose program was cut takes no second one */

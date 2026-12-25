@@ -57,6 +57,8 @@ enum { LATE_PRG = 1, LATE_NOT_READY };  /* CMD13 after a switch: still state prg
 enum { BAD_CRC = 1, BAD_SILENT, BAD_SHORT };            /* block with a wrong CRC; no data; stops in the middle */
 enum { WARM_IDLE, WARM_WRITING, WARM_SENDING };
 struct card {                           /* eMMC device, model_emmc.c */
+    uint32_t blocks;                    /* a smaller device: every area ends after so many; 0 = the size of its array */
+    int      says_other;                /* CMD1 always names the wrong kind of address: "byte" for sectors and the reverse */
     int      absent;                    /* 0 */
     uint32_t supply_ms;                 /* silent for that long after the supply was switched on; 0 */
     uint32_t cmd1_polls;                /* "not ready" that many times; 2 */
@@ -86,6 +88,7 @@ struct host {                           /* eMMC host of the SoC, model_dw.c or m
     int      glue;                      /* DWC_mshc: soc_emmc_glue() forces "card present" */
 };
 struct nor {                            /* SPI NOR and its controller, model_nor.c */
+    uint32_t size;                      /* a smaller part, which repeats its contents; 0 = NOR_SIZE */
     int      absent;                    /* reads 0xFF */
     uint32_t busy_polls;                /* busy for that many status reads; 0 */
     int      addr4;                     /* 4-byte address mode until a reset */

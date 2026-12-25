@@ -226,9 +226,18 @@ void host_reset(void)
     leave(RESET_ASKED);
 }
 
+static uint8_t *place(uint32_t medium, uint32_t slot);
+
 void rom_jump(uint32_t table)
 {
+    const struct kw_share *s = SHARED;
+    uint32_t slot = s->bl1_how ? s->bl1_slot : s->fw_slot;
+    const uint8_t *f = s->medium == 4 ? uart.file : place(s->medium, slot);
+    uint64_t from = get32(f + 16), to = from + get32(f + 12);
+
     run.table = table;
+    if (table % 4 || table < from || (uint64_t)table + 8 > to)
+        forbidden("jump to a table that is not in the payload", table, slot);
     leave(STARTED);
 }
 

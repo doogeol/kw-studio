@@ -84,9 +84,10 @@ KW_HOST_STATIC uint32_t load(uint32_t slot, const struct kw_img_hdr *h)
     uint8_t *p;
 
     /* Once more, by itself, just before RAM is written: hdr_check() is not trusted here. The first line: the sum did not wrap;
-     * the last: a place below the RAM is a very large difference. */
+     * the second: a place below the RAM is a very large difference; the last: the table that rom_jump() reads is in the payload. */
     if (total < h->payload_size ||
-        total > KW_DT_CODE_RAM_SIZE || h->load_addr - KW_DT_CODE_RAM_BASE > KW_DT_CODE_RAM_SIZE - total)
+        total > KW_DT_CODE_RAM_SIZE || h->load_addr - KW_DT_CODE_RAM_BASE > KW_DT_CODE_RAM_SIZE - total ||
+        ((h->load_addr | h->entry) & 3u) || h->payload_size < 8u || h->entry - h->load_addr > h->payload_size - 8u)
         return KW_RJ_RANGE;
     p = ram_ptr(h->load_addr);
     if (medium_read(slot, 8, total >> 9, p))

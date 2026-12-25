@@ -182,7 +182,7 @@ class Names(unittest.TestCase):
             ('KW_DT_EMMC0_POWER_MS is a number of one device', 'drivers/mmc/mmc_core.c', 'c->power_ms', 'KW_DT_EMMC0_POWER_MS'),
             ('KW_DT_SYS_BASE is a number of one device', 'subsys/boot/bl1_main.c', inc, inc + 'const int x = KW_DT_SYS_BASE;\n'),
             ('past the functions of its class', 'subsys/boot/bl1_medium.c', '    medium_now = (uint8_t)m;', '    KW_API(d, struct kw_mmc_ops)->cmd(d, 38, 0, 0);'),
-            ('past the functions of its class', 'drivers/mmc/mmc_core.c', '    area_now = 0;', '    ((const struct kw_mmc_ops *)dev->api)->cmd(dev, 38, 0, 0);'),
+            ('past the functions of its class', 'drivers/mmc/mmc_core.c', '    mmc_state[1] = mmc_state[0];', '    ((const struct kw_mmc_ops *)dev->api)->cmd(dev, 38, 0, 0);'),
             ('its base is kwref_arm', 'soc/kwref_arm_s/soc.dtsi', '#include <kwref_arm/soc.dtsi>', '#include <kwref_arm_v/soc.dtsi>'),
             ('its base is kwref_arm', 'soc/kwref_rv32/kw_soc.h', '#include <kwref_arm/kw_soc.h>', ''),
             ('its base is ref_m0', 'boards/ref_m0_n/board.dts', '#include <ref_m0/board.dts>', '#include <ref_m0_rec/board.dts>'),

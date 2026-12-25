@@ -625,6 +625,15 @@ case	host_dw/T15	W#, the list of places, medium #, sector addresses	1
 case	host_dw/T15	R#, the end of the stream, medium #, sector addresses	1
 case	host_dw/T16	requests over the end of the slots, medium #, sector addresses	3
 case	host_dw/T16	marks beside the tried words, medium #, sector addresses	16
+case	host_dw/T15	W#, the index of the word, medium #, sector addresses	3
+case	host_dw/T15	what the driver knows, damaged, medium #, sector addresses	2
+case	host_dw/T15	W#, the index of the word, medium #, byte addresses	2
+case	host_dw/T15	what the driver knows, damaged, medium #, byte addresses	2
+case	host_dw/T16	medium #, slot #, load address beside the entry	6
+case	host_dw/T16	medium #: an eMMC that ends before slot #	2
+case	host_dw/T16	medium #: sectors, but it says byte addresses	2
+case	host_dw/T16	medium #: byte addresses, but it says sectors	2
+case	host_dw/T16	medium #: a NOR of # KiB repeats its contents	1
 case	host_sdhci/T1	CRC-#	1
 case	host_sdhci/T1	R#: nothing to start, medium #	3
 case	host_sdhci/T1	E# in slot #, medium #	36
@@ -1147,6 +1156,15 @@ case	host_sdhci/T15	W#, the list of places, medium #, sector addresses	1
 case	host_sdhci/T15	R#, the end of the stream, medium #, sector addresses	1
 case	host_sdhci/T16	requests over the end of the slots, medium #, sector addresses	3
 case	host_sdhci/T16	marks beside the tried words, medium #, sector addresses	16
+case	host_sdhci/T15	W#, the index of the word, medium #, sector addresses	3
+case	host_sdhci/T15	what the driver knows, damaged, medium #, sector addresses	2
+case	host_sdhci/T15	W#, the index of the word, medium #, byte addresses	2
+case	host_sdhci/T15	what the driver knows, damaged, medium #, byte addresses	2
+case	host_sdhci/T16	medium #, slot #, load address beside the entry	6
+case	host_sdhci/T16	medium #: an eMMC that ends before slot #	2
+case	host_sdhci/T16	medium #: sectors, but it says byte addresses	2
+case	host_sdhci/T16	medium #: byte addresses, but it says sectors	2
+case	host_sdhci/T16	medium #: a NOR of # KiB repeats its contents	1
 case	host_kwb1/T1	CRC-#	1
 case	host_kwb1/T1	R#: nothing to start, medium #	2
 case	host_kwb1/T1	E# in slot #, medium #	24

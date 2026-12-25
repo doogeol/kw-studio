@@ -3,7 +3,8 @@
  *   R1  hdr_check()                        sizes, load address and entry against the slot and the code RAM
  *   R2  medium_read()                      the blocks of a request against the slot
  *   R3  kw_mmc_read(), kw_flash_read()     the address against the end of the slots on the medium
- *   R4  load()                             the place in RAM once more, just before it is written
+ *   R4  load()                             the place in RAM and the entry once more, just before RAM is written
+ * and the driver of the eMMC keeps what it knows about the device twice: a stray write to it is noticed before a command goes out.
  * T12 asks each one directly, because behind a guard that works the next one never sees a bad number: "refused" is the answer
  * and no access to a device. T13 runs whole starts and requests that pass a boundary, and wants no forbidden access
  * (judge_read() of bus.c); tools.guard_mutants takes guards out of the sources and runs both again.
@@ -153,6 +154,7 @@ static void header_part(void)
             edge(&entry, BASE + 0x1000 - 4 + i);
         for (i = 0; i < entry.n; i++)
             ask_header(slot, 1500, 0, BASE + 0x1000, entry.v[i]);
+        ask_header(slot, 1500, 0, BASE + 0x1002, BASE + 0x1004);        /* the place alone is no multiple of 4 */
     }
 }
 
@@ -272,7 +274,7 @@ static void nor_part(void)
 /* R4: load() with headers that hdr_check() would never let through. */
 static void ram_part(void)
 {
-    struct edges size, place;
+    struct edges size, place, entry;
     struct kw_img_hdr h;
     uint32_t i, k, s, code;
     int right;
@@ -293,16 +295,61 @@ static void ram_part(void)
                 h.payload_size = size.v[i];
                 h.load_addr = place.v[k];
                 h.sig_size = sigs[s];
-                right = ram_right(h.payload_size, h.sig_size, h.load_addr);
-                if (h.load_addr % 4 || (right && h.load_addr == BASE + SIZE) || (right && blocks64(h.payload_size) + h.sig_size > 1024 &&
-                                        !(h.load_addr == BASE && h.payload_size == SIZE)))
-                    continue;                                   /* R4 does not look at the alignment; 0 bytes at the end; a few long reads are enough */
+                h.entry = h.load_addr;
+                right = h.payload_size >= 8 && h.load_addr % 4 == 0 && ram_right(h.payload_size, h.sig_size, h.load_addr);
+                if (right && blocks64(h.payload_size) + h.sig_size > 1024 && !(h.load_addr == BASE && h.payload_size == SIZE))
+                    continue;                                   /* a few long reads are enough */
                 seen = device_accesses();
                 code = load(3, &h);
                 if (wrong(code == 0x18, right, "load", h.payload_size, h.sig_size, h.load_addr))
                     return;
             }
+    h.payload_size = 1500;
+    h.sig_size = 0;
+    edges_of(&entry, BASE + 0x1000 + 1500, 8);
+    for (i = 0; i < 8; i++)
+        edge(&entry, BASE + 0x1000 - 4 + i);
+    for (i = 0; i < entry.n; i++)
+        for (k = 0; k < 4; k++) {                               /* an entry that is a multiple of 4 behind a place that is not, too */
+            h.load_addr = BASE + 0x1000 + k;
+            h.entry = entry.v[i];
+            seen = device_accesses();
+            code = load(3, &h);
+            if (wrong(code == 0x18, header_right(2, 1500, 0, h.load_addr, h.entry), "load, entry", h.load_addr, h.entry, 0))
+                return;
+        }
 }
+
+#if KW_DT_BOOT_EMMC
+extern uint32_t mmc_state[2];                                           /* mmc_core.c: KW_HOST_STATIC */
+
+/* A stray write to what the driver knows about the device. The next read begins again from the controller reset and brings the
+ * right block; no address goes out in the wrong unit or to the wrong area. */
+static void state_part(void)
+{
+    uint32_t i, slot;
+
+    if (medium_open(KW_DT_BOOT_EMMC)) {
+        t_fail("no eMMC");
+        return;
+    }
+    for (i = 0; i < 68; i++) {
+        slot = 1 + i % 4;
+        if (medium_read(slot, 1, 1, buf)) {
+            t_fail("slot %u cannot be read", slot);
+            return;
+        }
+        if (i < 64)
+            mmc_state[i / 32] ^= 1u << i % 32;
+        else
+            mmc_state[0] = mmc_state[1] = i == 64 ? 0 : i == 65 ? 0xFFFFFFFFu : i == 66 ? 0x100 : 1;
+        if (medium_read(slot, 9, 1, buf) || memcmp(buf, slot_at(medium, slot) + 512 * 9, 512) || mmc_state[0] != ~mmc_state[1]) {
+            t_fail("damage %u: not the bytes of slot %u", i, slot);
+            return;
+        }
+    }
+}
+#endif
 
 static void part(const char *what, uint32_t m, void (*fn)(void))
 {
@@ -348,6 +395,13 @@ void test_guards(void)
     fill_slots(KW_DT_BOOT_EMMC);
     card.byte_addressed = 1;
     if (boot_part(emmc_part) != RETURNED)
+        t_fail("it did not come back: %u", run.outcome);
+    filled_part("what the driver knows, damaged", KW_DT_BOOT_EMMC, state_part);
+    t_case("what the driver knows, damaged: a device with byte addresses");
+    world_new();
+    fill_slots(KW_DT_BOOT_EMMC);
+    card.byte_addressed = 1;
+    if (boot_part(state_part) != RETURNED)
         t_fail("it did not come back: %u", run.outcome);
 #endif
 #if KW_DT_BOOT_NOR
@@ -419,6 +473,91 @@ static void start_with(uint32_t m, uint32_t slot, uint32_t field, uint32_t v)
     expect_reject(slot, right ? 0x01 : 0x18);
 }
 
+static uint32_t img_place(uint32_t slot)
+{
+    struct img i;
+
+    img_init(&i, slot, 1);
+    return i.load;
+}
+
+/* Load address beside a multiple of 4, entry on one. */
+static void start_beside(uint32_t m, uint32_t slot)
+{
+    struct img i;
+
+    t_case("medium %u, slot %u, load address beside the entry", m, slot);
+    world_new();
+    img_init(&i, slot, 5);
+    i.entry = i.load + 4;
+    i.load += 2;
+    img_put(m, slot, &i);
+    start.only_slot = slot;
+#ifdef KW_TEST_ENV
+    start.media = m;
+    start.stream_allowed = 0;
+#endif
+    boot();
+    CHECK(run.outcome == GAVE_UP, "outcome %u", run.outcome);
+    expect_reject(slot, 0x18);
+}
+
+/* A medium that is not what the board or the device itself says. The ROM asks for no capacity, so nothing it is told can move a
+ * limit; what the medium then brings must not start. */
+static void refused_medium(uint32_t m, const char *what)
+{
+    t_case("medium %u: %s", m, what);
+    world_new();
+#ifdef KW_TEST_ENV
+    start.media = m;
+    start.stream_allowed = 0;
+#endif
+}
+
+static void wrong_medium(uint32_t m)
+{
+    struct img i;
+    uint32_t slot, k;
+
+    if (m == 3) {
+        refused_medium(m, "a NOR of 256 KiB repeats its contents");
+        nor.size = 0x40000;                             /* slot 4 shows slot 2; the payload of slot 3 ends in slot 1 */
+        img_init(&i, 2, 5);
+        i.bad_payload = 1;
+        img_put(m, 2, &i);
+        if (SIZE >= 0x20000) {
+            img_init(&i, 3, 5);
+            i.load = i.entry = BASE;
+            i.size = 0x20000;
+            img_put(m, 3, &i);
+        }
+        put(m, 4, 6, 1);
+        boot();
+        CHECK(run.outcome == GAVE_UP, "outcome %u", run.outcome);
+        expect_reject(2, 0x21);
+        expect_reject(3, SIZE >= 0x20000 ? 0x21 : 0x11);
+        expect_reject(4, 0x14);
+        return;
+    }
+    for (k = 0; k < 2; k++) {
+        refused_medium(m, k ? "an eMMC that ends in the payload of slot 4" : "an eMMC that ends before slot 4");
+        card.blocks = (m == 1 ? 128 : 2048 + 1152) + (k ? 9 : 0);
+        put(m, 4, 5, 1);
+        boot();
+        CHECK(run.outcome == GAVE_UP, "outcome %u", run.outcome);
+        expect_reject(4, k ? 0x20 : 0x10);
+    }
+    for (k = 0; k < 2; k++) {
+        refused_medium(m, k ? "byte addresses, but it says sectors" : "sectors, but it says byte addresses");
+        card.says_other = 1;
+        card.byte_addressed = (int)k;
+        for (slot = 1; slot <= 4; slot++)
+            put(m, slot, 5, 1);
+        boot();
+        CHECK(run.outcome == GAVE_UP, "outcome %u", run.outcome);
+    }
+}
+
 static void starts_on(uint32_t m)
 {
     struct edges e;
@@ -443,10 +582,14 @@ static void starts_on(uint32_t m)
                 edge(&e, BASE);
                 edge(&e, BASE - 4);
                 edge(&e, KW_DT_DATA_RAM_BASE);
+                edge(&e, img_place(slot) + 2);                  /* inside, and no multiple of 4 */
             }
             for (i = 0; i < e.n; i++)
                 start_with(m, slot, field, e.v[i]);
         }
+    for (slot = 1; slot <= 4; slot++)
+        start_beside(m, slot);
+    wrong_medium(m);
 }
 
 void test_nothing_through(void)

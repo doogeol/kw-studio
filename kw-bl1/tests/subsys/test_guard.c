@@ -3,9 +3,10 @@
  *   R1  hdr_check()                          sizes, load address and entry against the slot and the RAM below BL1
  *   R2  medium_read()                        the blocks of a request against the slot
  *   R3  kw_mmc_read(), kw_flash_read()       the address against the end of the slots on the medium
- *   R4  load()                               the place in RAM once more, just before it is written
+ *   R4  load()                               the place in RAM and the entry once more, just before RAM is written
  *   W1  medium_mark()                        slot 3 or 4, and one of the four tried words
  *   W2  kw_mmc_write(), kw_flash_program()   a list of the only places that BL1 writes
+ * The driver of the eMMC keeps what it knows about the device twice: a stray write to it is noticed before a command goes out.
  * T15 asks each one directly, because behind a guard that works the next one never sees a bad number: "refused" is the answer and
  * no access to a device. T16 runs whole starts and requests that pass a boundary, and wants no forbidden access (forbidden() in
  * bus.c, called by the storage of mkimg.c); tools.guard_mutants takes guards out of the sources and runs both again.
@@ -17,6 +18,8 @@
 
 uint32_t hdr_check(const struct kw_img_hdr *h);                         /* bl1_image.c: KW_HOST_STATIC */
 uint32_t load(uint32_t slot, const struct kw_img_hdr *h);
+int mark(uint32_t slot, uint32_t hcrc, uint32_t word);
+extern uint32_t mmc_state[2];                                           /* mmc_core.c: KW_HOST_STATIC */
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define BASE     ((uint32_t)KW_DT_CODE_RAM_BASE)
@@ -158,6 +161,7 @@ static void header_part(void)
         edge(&entry, BASE + 0x1000 - 4 + i);
     for (i = 0; i < entry.n; i++)
         ask_header(1500, 0, BASE + 0x1000, entry.v[i]);
+    ask_header(1500, 0, BASE + 0x1002, BASE + 0x1004);  /* the place alone is no multiple of 4 */
 }
 
 /* R2: every slot number and every pair of first block and number of blocks. What passes has the bytes of the slot. */
@@ -330,7 +334,7 @@ static void mark_part(void)
 /* R4: load() with headers that hdr_check() would never let through. */
 static void ram_part(void)
 {
-    struct edges size, place;
+    struct edges size, place, entry;
     struct kw_img_hdr h;
     uint32_t i, k, s, code;
     int right;
@@ -349,15 +353,81 @@ static void ram_part(void)
                 h.payload_size = size.v[i];
                 h.load_addr = place.v[k];
                 h.sig_size = sigs[s];
-                right = ram_right(h.payload_size, h.sig_size, h.load_addr);
-                if (h.load_addr % 4 || (right && blocks64(h.payload_size) + h.sig_size > 1024 &&
-                                        !(h.load_addr == BASE && h.payload_size == END - BASE)))
-                    continue;                           /* R4 does not look at the alignment; a few long reads are enough */
+                h.entry = h.load_addr;
+                right = h.payload_size >= 8 && h.load_addr % 4 == 0 && ram_right(h.payload_size, h.sig_size, h.load_addr);
+                if (right && blocks64(h.payload_size) + h.sig_size > 1024 && !(h.load_addr == BASE && h.payload_size == END - BASE))
+                    continue;                           /* a few long reads are enough */
                 seen = device_accesses();
                 code = load(3, &h);
                 if (wrong(code == 0x18, right, "load", h.payload_size, h.sig_size, h.load_addr))
                     return;
             }
+    h.payload_size = 1500;
+    h.sig_size = 0;
+    edges_of(&entry, BASE + 0x1000 + 1500, 8);
+    for (i = 0; i < 8; i++)
+        edge(&entry, BASE + 0x1000 - 4 + i);
+    for (i = 0; i < entry.n; i++)
+        for (k = 0; k < 4; k++) {                       /* an entry that is a multiple of 4 behind a place that is not, too */
+            h.load_addr = BASE + 0x1000 + k;
+            h.entry = entry.v[i];
+            seen = device_accesses();
+            code = load(3, &h);
+            if (wrong(code == 0x18, header_right(1500, 0, h.load_addr, h.entry), "load, entry", h.load_addr, h.entry, 0))
+                return;
+        }
+}
+
+/* The number of a tried word is an index into bl1_blk before medium_mark() sees it. */
+static void word_part(void)
+{
+    struct edges e;
+    uint32_t i;
+
+    open_it();
+    edges_of(&e, 4, 1);
+    for (i = 0; i < e.n; i++) {
+        if (e.v[i] < 4)
+            continue;                                   /* T4 and T5 mark the four words */
+        seen = device_accesses();
+        if (wrong(mark(3, 0, e.v[i]) != 0, 0, "mark", 3, e.v[i], 0))
+            return;
+    }
+}
+
+/* A stray write to what the driver knows about the device: the next read begins again from the controller reset and brings the
+ * right block, a write is refused; no address goes out in the wrong unit or to the wrong area. */
+static void damage(uint32_t i)
+{
+    if (i < 64)
+        mmc_state[i / 32] ^= 1u << i % 32;
+    else
+        mmc_state[0] = mmc_state[1] = i == 64 ? 0 : i == 65 ? 0xFFFFFFFFu : i == 66 ? 0x100 : 1;
+}
+
+static void state_part(void)
+{
+    uint32_t i, slot;
+
+    open_it();
+    for (i = 0; i < 68; i++) {
+        slot = 3 + i % 2;
+        if (medium_read(slot, 1, 1, bl1_blk)) {
+            t_fail("slot %u cannot be read", slot);
+            return;
+        }
+        damage(i);
+        if (medium_read(slot, 0, 1, buf) || memcmp(buf, slot_ptr(medium, slot), 512) || mmc_state[0] != ~mmc_state[1]) {
+            t_fail("damage %u: not the bytes of slot %u", i, slot);
+            return;
+        }
+        put32(bl1_blk + 32, le32(buf + 124) ^ 0x44495254u);
+        damage(i);
+        if (!medium_mark(slot, 32) || emmc_seen.writes) {
+            t_fail("damage %u: slot %u was written", i, slot);
+            return;
+        }
+    }
 }
 
 static void part(const char *what, void (*fn)(void))
@@ -380,6 +450,9 @@ void t15_guards(void)
             part("R3, the end of the slots", medium == 3 ? nor_read_part : emmc_part);
             part("R4, the RAM", ram_part);
             part("W1, the word", mark_part);
+            part("W1, the index of the word", word_part);
+            if (medium < 3)
+                part("what the driver knows, damaged", state_part);
         }
         emmc_k.by_byte = 0;
     }
@@ -459,6 +532,65 @@ static void start_with(uint32_t slot, uint32_t field, uint32_t v)
     CHECK(share()->reject[slot - 1] == (right ? 1 : 0x18), "code %02X", share()->reject[slot - 1]);
 }
 
+/* Load address beside a multiple of 4, entry on one. */
+static void start_beside(uint32_t slot)
+{
+    struct img im = good_image(9);
+
+    t_case("medium %u, slot %u, load address beside the entry", medium, slot);
+    im.entry = BASE + 0x1004;
+    im.load = BASE + 0x1002;
+    put_image(medium, slot, &im);
+    erase_slot(medium, 7 - slot);
+    rom_block(medium, 1, 1, 0);
+    run();
+    CHECK(run_.out == OUT_RESET && share()->reject[slot - 1] == 0x18, "out %d, code %02X", run_.out, share()->reject[slot - 1]);
+}
+
+/* A medium that is not what the board or the device itself says. BL1 asks for no capacity, so nothing it is told can move a
+ * limit; what the medium then brings must neither start nor be written. */
+static void refused_medium(const char *what, uint32_t code3, uint32_t code4)
+{
+    t_case("medium %u: %s", medium, what);
+    rom_block(medium, 1, 1, 0);
+    run();
+    CHECK(run_.out == OUT_RESET, "it was not refused: %d", run_.out);
+    CHECK(!ev_count(EV_WRITE, 0) && !nor_programs, "it was written");
+    if (code4)
+        CHECK(share()->reject[2] == code3 && share()->reject[3] == code4, "codes %02X %02X", share()->reject[2], share()->reject[3]);
+}
+
+static void wrong_medium(void)
+{
+    struct img im = good_image(9);
+
+    put_trial_pair(medium, 4, 0);                       /* on trial: BL1 would write if it believed the slot */
+    erase_slot(medium, 3);
+    if (medium == 3) {
+        im.load = im.entry = BASE;
+        im.size = END - BASE;
+        put_image(3, 3, &im);
+        put_image(3, 2, &im);                           /* what lies in slot 2 is an image of type BL1 */
+        slot_ptr(3, 2)[5] = 1;
+        reseal(slot_ptr(3, 2));
+        nor_k.size = 0x20000;                           /* slot 3 shows slot 1, which is empty, and slot 4 shows slot 2 */
+        memset(slot_ptr(3, 1), 0xFF, 0x1000);
+        refused_medium("a NOR of 128 KiB repeats its contents", 0x11, 0x14);
+        nor_k.size = 0;
+        put_image(3, 3, &im);
+        return;
+    }
+    emmc_k.blocks = medium == 1 ? 128 : 2048 + 1152;
+    refused_medium("an eMMC that ends before slot 4", medium == 1 ? 0x10 : 0x11, 0x10);
+    emmc_k.blocks = medium == 1 ? 1024 : 4096;          /* the slots fill it: 512 times a block number is behind its end */
+    emmc_k.says_other = 1;
+    refused_medium("sectors, but it says byte addresses", 0, 0);
+    emmc_k.by_byte = 1;
+    refused_medium("byte addresses, but it says sectors", 0, 0);
+    emmc_k.by_byte = emmc_k.says_other = 0;
+    emmc_k.blocks = 0;
+}
+
 void t16_nothing_through(void)
 {
     static const uint32_t beside[][2] = { { 1, 32 }, { 2, 32 }, { 1, 80 }, { 3, 0 }, { 4, 16 }, { 3, 36 }, { 4, 96 }, { 4, 512 } };
@@ -491,9 +623,13 @@ void t16_nothing_through(void)
                     edge(&e, BASE);
                     edge(&e, BASE - 4);
                     edge(&e, KW_DT_DATA_RAM_BASE);
+                    edge(&e, BASE + 0x1002);            /* inside, and no multiple of 4 */
                 }
                 for (i = 0; i < e.n; i++)
                     start_with(slot, field, e.v[i]);
             }
+        start_beside(3);
+        start_beside(4);
+        wrong_medium();
     }
 }

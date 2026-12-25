@@ -25,8 +25,8 @@ SECONDS = 1800                          # wall clock, only for a program that ha
 GUARDS = {
     'R1 sizes': [(IMAGE, 'h->payload_size - 8u > max - 8u || h->sig_size > 4096u')],
     'R1 window': [(IMAGE, '''total > max || (h->load_addr & 3u) || h->load_addr - KW_DT_CODE_RAM_BASE > KW_BL1_BASE - KW_DT_CODE_RAM_BASE ||
-        total > KW_BL1_BASE - h->load_addr ||
-        (h->entry & 3u) || h->entry - h->load_addr > h->payload_size - 8u''')],
+        total > KW_BL1_BASE - h->load_addr''')],
+    'R1 entry': [(IMAGE, '(h->entry & 3u) || h->entry - h->load_addr > h->payload_size - 8u')],
     'R2 slot number': [(MEDIUM, 'slot > 4u')],
     'R2 blocks': [(MEDIUM, '!span_ok(blk, n, slot_len[slot])')],
     'R3 eMMC area': [(MMC, 'area > 2u')],
@@ -34,6 +34,9 @@ GUARDS = {
     'R3 NOR': [(NOR, '!span_ok(off, len, KW_BL1_NOR_CEIL)')],
     'R4 sum': [(IMAGE, 'total < h->payload_size')],
     'R4 window': [(IMAGE, 'total > room || h->load_addr - KW_DT_CODE_RAM_BASE > room - total')],
+    'R4 entry': [(IMAGE, '((h->load_addr | h->entry) & 3u) || h->payload_size < 8u || h->entry - h->load_addr > h->payload_size - 8u')],
+    'eMMC state': [(MMC, 'mmc_state[0] != ~mmc_state[1]')],
+    'W1 index': [(IMAGE, 'word > 3u')],
     'W1 slot': [(MEDIUM, 'slot - 3u > 1u')],
     'W1 word': [(MEDIUM, 'off - 32u > 48u || (off & 15u)')],
     'W2 eMMC': [(MMC, '''KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT ? area - 1u > 1u || lba != 128u + 1u :
@@ -41,10 +44,10 @@ GUARDS = {
     'W2 NOR length': [(NOR, 'len != 4u')],
     'W2 NOR place': [(NOR, '(off & 15u) || (off & 511u) - 32u > 48u || (off >> 9 != 256u + 1u && off >> 9 != 1152u + 1u)')],
 }
-GUARDS['R1'] = GUARDS['R1 sizes'] + GUARDS['R1 window']
-GUARDS['R4'] = GUARDS['R4 sum'] + GUARDS['R4 window']
+GUARDS['R1'] = GUARDS['R1 sizes'] + GUARDS['R1 window'] + GUARDS['R1 entry']
+GUARDS['R4'] = GUARDS['R4 sum'] + GUARDS['R4 window'] + GUARDS['R4 entry']
 GUARDS['W1'] = GUARDS['W1 slot'] + GUARDS['W1 word']
-PAIRS = (('R1', 'R4'), ('R2 blocks', 'R3 eMMC block'), ('R2 blocks', 'R3 NOR'), ('W1', 'W2 eMMC'), ('W1', 'W2 NOR place'))
+PAIRS = (('R1', 'R4'), ('R1 entry', 'R4 entry'), ('R2 blocks', 'R3 eMMC block'), ('R2 blocks', 'R3 NOR'), ('W1', 'W2 eMMC'), ('W1', 'W2 NOR place'))
 
 
 def run(command):
