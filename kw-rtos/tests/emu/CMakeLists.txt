@@ -49,6 +49,10 @@ add_test(NAME tool.doc_paths COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}
          ${KW_ROOT}/doc/generated/paths.md --check)
 set_tests_properties(tool.doc_paths PROPERTIES LABELS tool TIMEOUT 60)
 
+# The follower that gives each exception its handler stack, on made-up traces.
+add_test(NAME emu.follower COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/kernel/test_follower.py)
+set_tests_properties(emu.follower PROPERTIES LABELS emu TIMEOUT 60)
+
 # The heap of the kernel with both engines as Cortex-M3 and Cortex-M0 code: clocks with interrupts masked, bytes.
 add_test(NAME emu.heap COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_heap_cycles.py --out ${CMAKE_BINARY_DIR}/emu-heap)
 set_tests_properties(emu.heap PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)

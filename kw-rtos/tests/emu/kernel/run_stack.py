@@ -27,7 +27,12 @@ NAMES = {2: 'NMI', 3: 'HardFault', 11: 'SVCall', 14: 'PendSV', 15: 'SysTick'}
 
 class Follower:
     """Trace hook: the exceptions that are active on core 0 and the deepest point of each. Also, on every core: the stack
-    pointer is a multiple of 8 where C code is entered from the exception entries (AAPCS)."""
+    pointer is a multiple of 8 where C code is entered from the exception entries (AAPCS).
+
+    An exception can end and come again without an instruction of another one between: it is pended once more while a less
+    urgent one, PendSV, is being entered behind it, and preempts that one before its first instruction. The number is the
+    same, the stack pointer is lower by the frame of the other. Its first instruction tells that it is a new activation; without
+    that the frame would count as stack of the handler. `lowest`, the depth of all together, has it in any case."""
 
     def __init__(self, machine, top):
         self.cores, self.entered, self.odd = machine.cores, set(), set()
@@ -47,7 +52,9 @@ class Follower:
         while active and active[-1][0] != number and sp >= active[-1][1]:       # that one has ended
             active.pop()
         if not active or active[-1][0] != number:
-            active.append((number, sp))
+            active.append((number, sp, pc))
+        elif pc == active[-1][2] and sp < active[-1][1]:                        # entered again, over the frame of another one
+            active[-1] = (number, sp, pc)
         used = active[-1][1] - sp
         if used > self.deepest.get(number, -1):
             self.deepest[number] = used
