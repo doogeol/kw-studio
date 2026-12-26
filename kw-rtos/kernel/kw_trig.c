@@ -62,11 +62,19 @@ extern uint32_t kw_trig_walked;
 #define WALK() ((void)0)
 #endif
 
-/* A test holds a thread between its first look at a job and the lock. */
+/* A test holds a thread between its first look at a job and the lock of the trigger. 0: no lock is held yet; 1: the owner was
+ * read and is held (OWNER_HOLD()), and is used next. */
 #ifdef KW_TRIG_SEAM_OWNER
-extern void kw_trig_seam_owner(void);
+extern void kw_trig_seam_owner(int place);
 #else
-#define kw_trig_seam_owner() ((void)0)
+#define kw_trig_seam_owner(place) ((void)0)
+#endif
+
+/* A test takes the links of a job at the first moment at which another core may. The lock of the trigger is held. */
+#ifdef KW_TRIG_SEAM_FREE
+extern void kw_trig_seam_free(kw_trig_job_t *j);
+#else
+#define kw_trig_seam_free(j) ((void)0)
 #endif
 
 #if KW_CFG_TRIG_SOFT
@@ -138,24 +146,26 @@ static void reg_remove(const kw_trig_t *t)
     kw_raw_unlock(&reg_lock);
 }
 
+/* All of it is one hold of the kernel lock: nobody else takes the trigger out of the list between the look and the end, and
+ * evt.nwait, which changes only inside that lock, counts a thread until its last access to *t. */
 int kw_trig_destroy(kw_trig_t *t)
 {
-    kw_key_t k;
-    uint32_t key = kw_spin_lock(&reg_lock);
-    int found = t != NULL && *reg_find(t) != NULL, busy;
+    kw_key_t k = kw_lock();
+    int r;
 
-    kw_spin_unlock(&reg_lock, key);
-    if (!found)
-        return KW_EINVAL;                   /* before anything looks into *t */
-    key = kw_spin_lock(&t->lock);
-    busy = t->n_jobs != 0u || t->done != t->seq;
-    kw_spin_unlock(&t->lock, key);
-    if (busy)
-        return KW_EBUSY;
-    k = kw_lock();
-    reg_remove(t);
+    kw_raw_lock(&reg_lock);
+    r = t != NULL && *reg_find(t) != NULL ? KW_OK : KW_EINVAL;
+    kw_raw_unlock(&reg_lock);
+    if (r == KW_OK) {                       /* before that nothing looks into *t */
+        kw_raw_lock(&t->lock);
+        if (t->n_jobs != 0u || t->done != t->seq || kw_nwait(&t->evt.nwait) != 0u)
+            r = KW_EBUSY;
+        kw_raw_unlock(&t->lock);
+    }
+    if (r == KW_OK)
+        reg_remove(t);
     kw_unlock(k);
-    return KW_OK;
+    return r;
 }
 
 kw_trig_t *kw_trig_find(const char *name)
@@ -198,6 +208,7 @@ static void miss(const kw_trig_t *t, const kw_trig_ctx_t *c, int reason)
  * wait_opt says for what a thread waits, wait_bits which one: the end of a frame, or that of a run of a job. */
 #define FOR_FRAME 0u
 #define FOR_JOB   1u
+_Static_assert(FOR_FRAME != KW_WAIT_WRITER && FOR_JOB != KW_WAIT_WRITER, "wait_opt of a trigger looks like that of a lock");
 #define JOB_TAG(j) ((uint32_t)(uintptr_t)(j))
 
 /* Wake who waits for the run of j that has ended, or with NULL for a frame up to t->done. Kernel lock and t->lock held. */
@@ -355,10 +366,20 @@ static kw_trig_t *owner(const kw_trig_job_t *j)
     return *(kw_trig_t *const volatile *)&j->trig;
 }
 
-/* The last access to a job: its memory is the caller's from then on. */
+/* The links of j are the caller's as soon as another core sees this state (links_free()): what the kernel reads and writes of
+ * them comes before. */
+static void set_free(kw_trig_job_t *j, uint8_t state)
+{
+    kw_smp_mb();
+    *(volatile uint8_t *)&j->state = state;
+    kw_trig_seam_free(j);
+}
+
+/* The last access to a job: its memory is the caller's from then on. Its links may be so already, when it was put into a bundle
+ * while its function ran, and are left alone. */
 static void idle(kw_trig_job_t *j)
 {
-    j->state = 0;
+    set_free(j, 0);
     kw_smp_mb();
     *(kw_trig_t *volatile *)&j->trig = NULL;
 }
@@ -470,6 +491,11 @@ static uint32_t groups_on(const kw_trig_t *t)
     return 1u | (t->set != NULL ? t->set->groups : 0u);
 }
 
+static int group_on(const kw_trig_job_t *j, uint32_t groups)
+{
+    return (groups >> (j->e.flags >> 4) & 1u) != 0u;
+}
+
 /* The new state of a job that is put into the line, or that waits for its turn. What it does at this moment, and who waits for
  * that, stays. */
 static uint8_t state_line(const kw_trig_job_t *j)
@@ -479,14 +505,15 @@ static uint8_t state_line(const kw_trig_job_t *j)
 
 static uint8_t state_run(const kw_trig_job_t *j, uint32_t groups)
 {
-    return (uint8_t)((j->state & (JOB_BUSY | JOB_WAIT)) | JOB_RUN | ((groups >> (j->e.flags >> 4) & 1u) != 0u ? 0u : JOB_MUTE));
+    return (uint8_t)((j->state & (JOB_BUSY | JOB_WAIT)) | JOB_RUN | (group_on(j, groups) ? 0u : JOB_MUTE));
 }
 
-/* Take j out of the list with these ends. */
+/* Take j out of the list with these ends. A job that is in no list leads to no other one, whose memory may be gone: intact(). */
 static void take(kw_trig_job_t **first, kw_trig_job_t **last, kw_trig_job_t *j)
 {
     *(j->prev != NULL ? &j->prev->next : first) = j->next;
     *(j->next != NULL ? &j->next->prev : last) = j->prev;
+    j->next = NULL;
 }
 
 /* The same for one that waits for its turn. */
@@ -611,12 +638,11 @@ int kw_trig_post_in(kw_trig_t *t, kw_trig_job_t *j, uint32_t frames, uint32_t *g
 /* Take back a job that is not idle, and store in *from the first frame without it. Lock held. */
 static int withdraw(kw_trig_t *t, kw_trig_job_t *j, uint32_t *from)
 {
-    uint32_t i;
-
     if ((j->state & JOB_LINE) != 0u) {
-        for (i = 0; i < 2u; i++)
-            if (t->hint[i] == j)
-                t->hint[i] = j->prev != NULL && j->prev->due == j->due && IS_FIRST(j->prev) == IS_FIRST(j) ? j->prev : NULL;
+        kw_trig_job_t **hint = &t->hint[IS_FIRST(j)];           /* the other one is about jobs of the other kind */
+
+        if (*hint == j)
+            *hint = j->prev != NULL && j->prev->due == j->due && IS_FIRST(j->prev) == IS_FIRST(j) ? j->prev : NULL;
         take(&t->head, &t->tail, j);
     } else if ((j->state & JOB_RUN) != 0u) {
         take_out(t, j);
@@ -633,10 +659,11 @@ static int withdraw(kw_trig_t *t, kw_trig_job_t *j, uint32_t *from)
     return KW_TRIG_REMOVED;
 }
 
-/* The trigger of a job may lie in a module that is being unloaded. kw_trig_purge_range() makes the job idle inside the kernel
- * lock before that memory goes: between reading the owner and the last access to it, its lock included, a call holds the kernel
- * lock. On one core masked interrupts do the same. */
-#if KW_CFG_MODULES && KW_CFG_NUM_CORES > 1
+/* The trigger of a job may go while a call that is given only the job looks at it: kw_trig_destroy() lets it go when the job has
+ * ended, and kw_trig_purge_range() makes the job idle before the memory of a module goes. Both do so inside the kernel lock.
+ * Between reading the owner and the last access to it, its lock included, a call therefore holds the kernel lock. On one core
+ * masked interrupts do the same. */
+#if KW_CFG_NUM_CORES > 1
 #define OWNER_HOLD()    kw_lock()
 #define OWNER_LET(key)  kw_unlock(key)
 #else
@@ -656,10 +683,11 @@ int kw_trig_cancel(kw_trig_job_t *j, uint32_t *from)
             kw_smp_mb();                    /* the caller may now reuse the job */
             return KW_TRIG_IDLE;
         }
-        kw_trig_seam_owner();
+        kw_trig_seam_owner(0);
         key = OWNER_HOLD();
         t = owner(j);
         if (t != NULL) {
+            kw_trig_seam_owner(1);
             kw_raw_lock(&t->lock);
             if (owner(j) == t)
                 break;
@@ -686,7 +714,7 @@ int kw_trig_job_wait(kw_trig_job_t *j, uint32_t timeout)
             kw_smp_mb();                    /* the caller may now reuse the job */
             return KW_OK;
         }
-        kw_trig_seam_owner();
+        kw_trig_seam_owner(0);
         key = kw_lock();                    /* before the owner is read, as in kw_trig_cancel() */
         t = owner(j);
         if (t != NULL) {
@@ -716,12 +744,13 @@ static void begin(kw_trig_t *t, kw_trig_job_t *j)
         j->state = JOB_BUSY | JOB_SEAT;
     } else {                                /* the last run. The count stays 1: 0 would mean without an end */
         book(t, j, -1);
-        j->state = JOB_BUSY;
+        set_free(j, JOB_BUSY);
     }
 }
 
 /* The next frame of a repeated job. The frames that have started meanwhile are lost, and count as runs: a job never lags
- * behind its period. 0: there is no run left. */
+ * behind its period. If its group is off they are no runs. Which list each of them had is not kept: the last one, which is
+ * t->set as long as a stage runs, stands for all. 0: there is no run left. */
 static int move_on(const kw_trig_t *t, kw_trig_job_t *j)
 {
     uint32_t n, late;
@@ -731,6 +760,10 @@ static int move_on(const kw_trig_t *t, kw_trig_job_t *j)
     if (!IS_SOFT(j) || late > 0x7FFFFFFFu)
         return 1;                           /* always for the ISR stage: no frame starts while that runs */
     n = late / j->period + 1u;
+    if (!group_on(j, groups_on(t))) {
+        j->due += n * j->period;
+        return 1;
+    }
     if (j->count != 0u && n >= j->count) {
         j->missed = (uint16_t)(j->missed + j->count);
         j->count = 1;
@@ -837,10 +870,14 @@ extern void kw_trig_seam(void);
 /* Whether the work of c->frame may start now: 0, or the reason why it is late. Fills in c->late and c->t0. */
 static int lateness(const kw_trig_t *t, kw_trig_ctx_t *c)
 {
+    c->t0 = kw_arch_load(&t->t0);           /* before the frame number: kw_trig_fire() comes in on this core and stores t0 first,
+                                             * so a frame that starts between the two loads shows in `late` and cannot lend its
+                                             * t0 to the deadline of the frame before */
     c->late = kw_arch_load(&t->seq) - c->frame;
-    c->t0 = kw_arch_load(&t->t0);
-    if (c->late != 0u)
+    if (c->late != 0u) {
+        c->t0 = kw_arch_load(&t->t0);       /* of the last fire, as kw_trig_ctx_t says */
         return KW_TRIG_MISS_DROP;
+    }
     if (t->cfg->soft_deadline != 0u && kw_arch_cycles_local() - c->t0 > t->cfg->soft_deadline)
         return KW_TRIG_MISS_DEADLINE;
     return 0;
@@ -1171,15 +1208,23 @@ int kw_trig_set_swap(kw_trig_t *t, const kw_trig_set_t *set, uint32_t *from)
 }
 
 /* ---- bundles ----------------------------------------------------------- */
-/* The jobs of a bundle are chained by their own links, in the order of the line: it is put there in two pieces. A job that the
- * kernel may put into the line by itself (JOB_SEAT) cannot be in a bundle, because that would use the same links. */
+/* The jobs of a bundle are chained by their own links, in the order of the line: it is put there in two pieces. The first job of
+ * a piece points back to itself, which no job does that is in a list of the trigger, was taken out of one or was prepared again.
+ * A job that the kernel may put into the line by itself (JOB_SEAT) cannot be in a bundle, because that would use the same links. */
 
-/* Whether nobody but the caller uses the links of j. It can be asked without the lock: only a call that posts j makes it false. */
+/* Whether nobody but the caller uses the links of j. It can be asked without the lock: only a call that posts j makes it false.
+ * The other half is set_free(): who writes the links after this has a barrier in between. */
 static int links_free(const kw_trig_t *t, const kw_trig_job_t *j)
 {
     const kw_trig_t *o = owner(j);
 
     return o == NULL || (o == t && (*(const volatile uint8_t *)&j->state & ~(JOB_BUSY | JOB_WAIT)) == 0u);
+}
+
+/* Whether j is in a list of a trigger. Asked without the lock, so it is about a moment ago. */
+static int listed(const kw_trig_job_t *j)
+{
+    return (*(const volatile uint8_t *)&j->state & (JOB_LINE | JOB_RUN)) != 0u;
 }
 
 /* Look for the place of a bundle in a list that is sorted like the line, in one walk.
@@ -1218,15 +1263,16 @@ static void survey(kw_trig_job_t *q, kw_trig_job_t *last, uint32_t frame, int wh
 }
 
 /* The chains of a bundle are as kw_trig_txn_add() left them, and each job may be posted. If another call has posted one since then,
- * its links are other ones or its state says so: the walk stops there and never leaves the bundle. Lock held. */
+ * the walk stops there and never leaves the bundle: while the job is in a list its state says so; when it was taken out it leads
+ * to no other job, see take(); and if it is the first or the only one, it has lost the mark of the first job. Lock held. */
 static int intact(const kw_trig_t *t, const kw_trig_txn_t *x)
 {
     uint32_t i;
 
     for (i = 0; i < 2u; i++) {
-        const kw_trig_job_t *p = NULL, *j;
+        const kw_trig_job_t *j = x->h[i], *p = j;
 
-        for (j = x->h[i]; j != NULL; p = j, j = j->next) {
+        for (; j != NULL; p = j, j = j->next) {
             WALK();
             if (j->prev != p || !links_free(t, j))
                 return 0;
@@ -1284,12 +1330,15 @@ void kw_trig_txn_begin(kw_trig_txn_t *x, kw_trig_t *t)
 int kw_trig_txn_add(kw_trig_txn_t *x, kw_trig_job_t *j)
 {
     uint32_t i = IS_FIRST(j);
-    const kw_trig_job_t *q = x->h[i];
+    const kw_trig_job_t *q = x->h[i], *p = NULL;
     int r = check(x->trig, j);
 
-    while (q != NULL && q != j)
+    /* If another call has posted a job of the bundle, its links lead into a list of the trigger: neither go there nor write. */
+    while (q != NULL && q != j && !listed(q)) {
+        p = q;
         q = q->next;
-    if (r == KW_OK && (q != NULL || !links_free(x->trig, j)))
+    }
+    if (r == KW_OK && (q != NULL || p != x->tl[i] || !links_free(x->trig, j)))
         r = KW_EBUSY;
     if (r == KW_OK && (uint32_t)x->n_hard + x->n_soft == 255u)
         r = KW_ENOSPC;
@@ -1298,7 +1347,10 @@ int kw_trig_txn_add(kw_trig_txn_t *x, kw_trig_job_t *j)
             x->err = (int8_t)r;
         return r;
     }
+    kw_smp_mb();                            /* the links are read and written after links_free() has given them */
     put(&x->h[i], &x->tl[i], j, x->tl[i]);
+    if (x->h[i] == j)
+        j->prev = j;                        /* the mark of the first job; splice() writes over it */
     if (IS_SOFT(j)) {
         x->n_soft++;
         x->n_rep_soft = (uint8_t)(x->n_rep_soft + (j->period != 0u));

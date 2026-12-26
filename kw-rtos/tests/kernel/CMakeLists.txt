@@ -115,5 +115,11 @@ kw_add_host_test(trig_soft_debug SOURCES test_trig_soft.c VARIANTS c04-swlock ${
 kw_add_host_test(trig_no_soft SOURCES test_trig_soft.c VARIANTS c01 c04 ${lines} CONFIG KW_CFG_TRIG=1)
 kw_add_host_test(trig_soft_txn SOURCES test_trig_txn.c VARIANTS c01 c04 c04-swlock ${soft}
   DEFINES KW_TRIG_COUNT_WALK CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_TRIG_STATS=1)
+# What is given back to the caller, and when. The second build has several cores without modules: the lock that an owner of a job
+# is held with has to be there for kw_trig_destroy() alone.
+kw_add_host_test(trig_life SOURCES test_trig_life.c VARIANTS c01 c04 ${lines}
+  DEFINES KW_TRIG_COUNT_WALK KW_TRIG_SEAM_OWNER KW_TRIG_SEAM_FREE CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_TRIG_STATS=1)
+kw_add_host_test(trig_life_nomod SOURCES test_trig_life.c VARIANTS c04 ${lines} WITHOUT KW_CFG_MODULES
+  DEFINES KW_TRIG_COUNT_WALK KW_TRIG_SEAM_OWNER KW_TRIG_SEAM_FREE CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_TRIG_STATS=1)
 kw_add_host_test(trig_soft_model SOURCES test_trig_model.c VARIANTS c01 c04-swlock ${soft}
   DEFINES KW_TRIG_COUNT_WALK CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_TRIG_STATS=1)

@@ -10,6 +10,8 @@
  *   test_list_far      a list for the last frame of the horizon, and across the end of the frame numbers
  *   test_list_replaced only the last of several replacements takes place
  *   test_list_release  the memory of a list is written over as soon as it is said to be free
+ *   test_list_in_force a list that has replaced the one before is not taken back by one for a later frame, and each of the
+ *                      two is free when the header says so
  *   test_list_promised the list of the running frame ends with it once a caller has been told so
  *   test_soft          bundles of the soft stage, also for the frame whose ISR stage runs
  *   test_walk          how many jobs are visited with the lock held
@@ -651,6 +653,46 @@ static void test_list_release(void)
     finish();
 }
 
+/* List 'b' is the one for the next frame, and no frame runs: 'c' for the frame after that comes behind it. */
+static void list_in_force(int how)
+{
+    kw_trig_ent_t e = { .fn = replacer, .mode = KW_TRIG_ISR };
+    uint32_t from = 0, n;
+
+    begin(&cfg);
+    commit_list(live(0, 'a'), 1);
+    (void)live(2, 'b');
+    if (how == 0) {                                                     /* replaced while no frame runs */
+        CHECK(frame_is("a"));
+        CHECK(kw_trig_set_swap(&trig, &lists[2].set, &from) == 0 && from == 2u);
+    } else if (how == 1) {                                              /* replaced in frame 1, which has ended since */
+        kw_trig_job_init(&job[0], &e, 0, 0);
+        CHECK(kw_trig_attach(&trig, &job[0], NULL) == KW_OK);
+        at = 1;
+        ahead = 0;
+        CHECK(frame_is("a") && swap_result == 1 && kw_trig_done(&trig) == 1u);
+    } else {                                                            /* for a frame far ahead, which is the next one now */
+        CHECK(frame_is("a"));
+        commit_list(&lists[2].set, 5);
+        CHECK(frame_is("a") && frame_is("a") && frame_is("a"));
+    }
+    n = kw_trig_frame(&trig);
+    release(0);
+    commit_list(live(1, 'c'), n + 3u);
+    CHECK(frame_is("b") && frame_is("b") && kw_trig_done(&trig) == n + 2u);
+    release(2);
+    CHECK(frame_is("c") && frame_is("c"));
+    finish();
+}
+
+static void test_list_in_force(void)
+{
+    int how;
+
+    for (how = 0; how < 3; how++)
+        list_in_force(how);
+}
+
 /* Replaces the list for the next frame, and then tries to keep the old one until a later frame. */
 static kw_trig_txn_t *far_txn;
 static uint32_t swap_from;
@@ -924,6 +966,7 @@ KW_TESTS_BEGIN
     KW_TEST(test_list_far)
     KW_TEST(test_list_replaced)
     KW_TEST(test_list_release)
+    KW_TEST(test_list_in_force)
     KW_TEST(test_list_promised)
 #if KW_CFG_TRIG_SOFT
     KW_TEST(test_soft)

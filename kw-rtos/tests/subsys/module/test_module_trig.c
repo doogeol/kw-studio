@@ -571,12 +571,13 @@ static void test_own_trigger(void)
     finish();
 }
 
-/* The kernel calls this in kw_trig_cancel() and kw_trig_job_wait() when it has seen that the job is posted, and holds no lock. */
-void kw_trig_seam_owner(void);
+/* The kernel calls this in kw_trig_cancel() and kw_trig_job_wait(). Place 0: it has seen that the job is posted, and holds no
+ * lock. */
+void kw_trig_seam_owner(int place);
 static uint32_t held, in_seam;
-void kw_trig_seam_owner(void)
+void kw_trig_seam_owner(int place)
 {
-    if (GET(held) == 0u)
+    if (place != 0 || GET(held) == 0u)
         return;
     PUT(in_seam, 1u);
     while (GET(held) != 0u)

@@ -2785,3 +2785,105 @@ test_module_trig.c	640	test_own_trigger_runs	unload_mod() == KW_OK && kw_trig_fi
 test_module_trig.c	643	test_own_trigger_runs	kw_thread_set_affinity(NULL, KW_AFFINITY_ANY) == KW_OK
 test_module_trig.c	701	test_flags	unload_mod() == KW_OK
 test_module_trig.c	811	test_any_moment	any_used[n] > 20u
+test_trig.c	509	behind_main	kw_thread_notify_wait(0x6u, KW_NO_WAIT, &got) == KW_OK && got == 0x6u
+test_trig.c	521	test_notify_not_taken	kw_trig_init(&trig, &cfg) == KW_OK && kw_trig_set_swap(&trig, &set_bits, NULL) == 0
+test_trig.c	525	test_notify_not_taken	misses == 0u
+test_trig.c	527	test_notify_not_taken	kw_thread_join(&th[0], AWAIT_TICKS) == KW_OK
+test_trig.c	528	test_notify_not_taken	kw_trig_set_swap(&trig, &set_full, NULL) == 0
+test_trig.c	531	test_notify_not_taken	misses == i && (i == 0u || (miss_reason == KW_TRIG_MISS_WAKE && miss_ent == &full[0] && miss_frame == 4u + i))
+test_trig.c	533	test_notify_not_taken	s1.count == 1u && kw_trig_destroy(&trig) == KW_OK
+test_trig_txn.c	666	list_in_force	frame_is("a")
+test_trig_txn.c	667	list_in_force	kw_trig_set_swap(&trig, &lists[2].set, &from) == 0 && from == 2u
+test_trig_txn.c	670	list_in_force	kw_trig_attach(&trig, &job[0], NULL) == KW_OK
+test_trig_txn.c	673	list_in_force	frame_is("a") && swap_result == 1 && kw_trig_done(&trig) == 1u
+test_trig_txn.c	675	list_in_force	frame_is("a")
+test_trig_txn.c	677	list_in_force	frame_is("a") && frame_is("a") && frame_is("a")
+test_trig_txn.c	682	list_in_force	frame_is("b") && frame_is("b") && kw_trig_done(&trig) == n + 2u
+test_trig_txn.c	684	list_in_force	frame_is("c") && frame_is("c")
+test_trig_life.c	33		met_
+test_trig_life.c	56	begin	kw_trig_init(&trig, &cfg) == KW_OK
+test_trig_life.c	57	begin	kw_arch_irq_enable(KW_DT_SOURCE_IRQ, KW_DT_SOURCE_IRQ_PRIO) == KW_OK
+test_trig_life.c	67	frame	kw_trig_wait(&trig, n, AWAIT_TICKS) == KW_OK
+test_trig_life.c	68	frame	kw_trig_wait(&trig, kw_trig_frame(&trig), AWAIT_TICKS) == KW_OK
+test_trig_life.c	119	start	kw_thread_create(&th, "t", fn, arg, stack, sizeof(stack), prio, cores) == KW_OK
+test_trig_life.c	127	refused_until_left	r == KW_EBUSY && GET(returned) == 0u
+test_trig_life.c	130	refused_until_left	kw_thread_join(&th, AWAIT_TICKS) == KW_OK && result == waiter_gets
+test_trig_life.c	132	refused_until_left	untouched()
+test_trig_life.c	134	refused_until_left	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	183	hold_begin	kw_thread_set_affinity(kw_thread_self(), CORE_OF(1)) == KW_OK
+test_trig_life.c	188	hold_begin	kw_trig_attach(&trig, &held, NULL) == KW_OK
+test_trig_life.c	212	test_destroy_job_waiter	kw_thread_set_priority(&th, 20) == KW_OK
+test_trig_life.c	214	test_destroy_job_waiter	kw_trig_cancel(&held, NULL) == KW_TRIG_IDLE
+test_trig_life.c	216	test_destroy_job_waiter	kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK
+test_trig_life.c	240	test_destroy_twice	kw_thread_set_affinity(kw_thread_self(), CORE_OF(1)) == KW_OK
+test_trig_life.c	247	test_destroy_twice	kw_trig_init(&trig, &named) == KW_OK
+test_trig_life.c	255	test_destroy_twice	(r == KW_OK || r == KW_EINVAL) && (twice_result == KW_OK || twice_result == KW_EINVAL)
+test_trig_life.c	258	test_destroy_twice	both == 0u && none == 0u && lost == 0u
+test_trig_life.c	259	test_destroy_twice	kw_thread_join(&th, AWAIT_TICKS) == KW_OK
+test_trig_life.c	260	test_destroy_twice	kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK
+test_trig_life.c	312	cancel_end	result == KW_TRIG_IDLE && untouched()
+test_trig_life.c	314	cancel_end	kw_thread_join(&th, AWAIT_TICKS) == KW_OK
+test_trig_life.c	315	cancel_end	kw_thread_set_affinity(kw_thread_self(), KW_AFFINITY_ANY) == KW_OK
+test_trig_life.c	321	test_destroy_cancel_before	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	340	test_destroy_cancel_held	r == KW_OK && left == 1u
+test_trig_life.c	348	test_destroy_cancel_held	met != 0u
+test_trig_life.c	363	group_frames	kw_trig_set_swap(&trig, first, NULL) == 0
+test_trig_life.c	367	group_frames	kw_trig_attach(&trig, &long_job, NULL) == KW_OK
+test_trig_life.c	368	group_frames	kw_trig_attach(&trig, &group_job, NULL) == KW_OK
+test_trig_life.c	371	group_frames	kw_trig_txn_commit(&x, 2, NULL) == KW_OK
+test_trig_life.c	389	group_end	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	408	test_group_overrun	kw_trig_frame(&trig) == 1u + c[i].lost && runs == 0u
+test_trig_life.c	411	test_group_overrun	!"the count of a job whose group is off"
+test_trig_life.c	421	test_group_last_run	group_left(1, 0) && runs == 0u
+test_trig_life.c	422	test_group_last_run	kw_trig_set_swap(&trig, &on, NULL) == 0
+test_trig_life.c	424	test_group_last_run	runs == 1u && group_job.trig == NULL && group_job.missed == 0u && trig.n_jobs == 0u
+test_trig_life.c	431	swap_to	c->frame == 2u && kw_trig_set_swap(c->trig, &off, NULL) == 1
+test_trig_life.c	440	test_group_changes_twice	kw_trig_post(&trig, &swapper, 2, NULL) == KW_OK
+test_trig_life.c	442	test_group_changes_twice	kw_trig_frame(&trig) == 3u && group_left(5, 0)
+test_trig_life.c	471	links_at_free	kw_trig_attach(&trig, &link_job[0], NULL) == KW_OK && kw_trig_attach(&trig, &link_job[1], NULL) == KW_OK
+test_trig_life.c	475	links_at_free	kw_trig_cancel(want, NULL) == KW_TRIG_REMOVED
+test_trig_life.c	477	links_at_free	runs == n && seam_want == NULL && seam_r[0] == KW_OK && seam_r[1] == KW_OK
+test_trig_life.c	478	links_at_free	trig.n_jobs == 0u && trig.head == NULL && trig.tail == NULL && trig.run[0] == NULL && trig.soft[0] == NULL
+test_trig_life.c	479	links_at_free	kw_trig_txn_commit(&taken, kw_trig_frame(&trig) + 1u, NULL) == KW_OK
+test_trig_life.c	481	links_at_free	runs == n + 2u && want->trig == NULL && link_job[2].trig == NULL
+test_trig_life.c	482	links_at_free	trig.n_jobs == 0u && trig.head == NULL && trig.tail == NULL && trig.run[0] == NULL && trig.soft[0] == NULL
+test_trig_life.c	483	links_at_free	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	499	add_self	kw_trig_txn_add(&taken, c->job) == KW_OK && kw_trig_txn_add(&taken, arg) == KW_OK
+test_trig_life.c	510	test_bundle_over_end	kw_trig_attach(&trig, &link_job[0], NULL) == KW_OK
+test_trig_life.c	512	test_bundle_over_end	runs == 1u && kw_trig_txn_commit(&taken, 2, NULL) == KW_OK
+test_trig_life.c	514	test_bundle_over_end	runs == 3u && trig.n_jobs == 0u
+test_trig_life.c	515	test_bundle_over_end	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	528	begin_bundle	kw_trig_txn_add(x, &j1) == KW_OK
+test_trig_life.c	538	stale	kw_trig_txn_add(&x, &j2) == KW_OK
+test_trig_life.c	539	stale	kw_trig_attach(&trig, &j1, NULL) == KW_OK && kw_trig_attach(&trig, &k, NULL) == KW_OK
+test_trig_life.c	543	stale	kw_trig_cancel(&j1, NULL) == KW_TRIG_REMOVED && kw_trig_cancel(&k, NULL) == KW_TRIG_REMOVED
+test_trig_life.c	544	stale	j1.trig == NULL && k.trig == NULL && j1.next == NULL
+test_trig_life.c	546	stale	kw_trig_txn_commit(&x, kw_trig_frame(&trig) + 1u, NULL) == KW_EBUSY
+test_trig_life.c	547	stale	kw_trig_walked - walked == 1u && trig.n_jobs == 0u
+test_trig_life.c	548	stale	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	558	test_stale_single	kw_trig_attach(&trig, &j1, NULL) == KW_OK
+test_trig_life.c	560	test_stale_single	runs == 1u && kw_trig_txn_commit(&x, 2, NULL) == KW_EBUSY && trig.n_jobs == 0u
+test_trig_life.c	561	test_stale_single	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	564	test_stale_single	kw_trig_attach(&trig, &j1, NULL) == KW_OK && kw_trig_cancel(&j1, NULL) == KW_TRIG_REMOVED
+test_trig_life.c	565	test_stale_single	kw_trig_txn_commit(&x, 1, NULL) == KW_EBUSY && trig.n_jobs == 0u
+test_trig_life.c	566	test_stale_single	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	570	test_stale_single	kw_trig_txn_commit(&x, 1, NULL) == KW_EBUSY && trig.n_jobs == 0u
+test_trig_life.c	571	test_stale_single	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	579	test_add_after_post	kw_trig_attach(&trig, &j1, NULL) == KW_OK && kw_trig_attach(&trig, &k, NULL) == KW_OK
+test_trig_life.c	580	test_add_after_post	kw_trig_txn_add(&x, &j2) == KW_EBUSY && kw_trig_txn_commit(&x, 1, NULL) == KW_EBUSY
+test_trig_life.c	581	test_add_after_post	trig.head == &j1 && j1.prev == NULL && j1.next == &k && k.prev == &j1 && k.next == NULL && trig.tail == &k
+test_trig_life.c	584	test_add_after_post	runs == 2u && trig.n_jobs == 0u
+test_trig_life.c	585	test_add_after_post	kw_trig_destroy(&trig) == KW_OK
+test_trig_life.c	594	test_bundle_again	kw_trig_txn_commit(&x, 1, NULL) == KW_ELATE
+test_trig_life.c	595	test_bundle_again	kw_trig_txn_commit(&x, 2, NULL) == KW_OK
+test_trig_life.c	597	test_bundle_again	runs == 1u
+test_trig_life.c	598	test_bundle_again	kw_trig_txn_add(&x, &j1) == KW_OK && kw_trig_txn_add(&x, &j2) == KW_OK
+test_trig_life.c	599	test_bundle_again	kw_trig_txn_commit(&x, 2, NULL) == KW_ELATE && kw_trig_txn_commit(&x, 3, NULL) == KW_OK
+test_trig_life.c	601	test_bundle_again	runs == 3u
+test_trig_life.c	603	test_bundle_again	kw_trig_txn_add(&x, &j1) == KW_OK && kw_trig_txn_add(&x, &j2) == KW_OK
+test_trig_life.c	604	test_bundle_again	kw_trig_attach(&trig, &j1, NULL) == KW_OK
+test_trig_life.c	606	test_bundle_again	runs == 4u
+test_trig_life.c	608	test_bundle_again	kw_trig_txn_add(&y, &j2) == KW_OK && kw_trig_txn_add(&y, &j1) == KW_OK && kw_trig_txn_commit(&y, 5, NULL) == KW_OK
+test_trig_life.c	609	test_bundle_again	trig.head == &j2 && trig.tail == &j1
+test_trig_life.c	611	test_bundle_again	runs == 6u && trig.n_jobs == 0u
+test_trig_life.c	612	test_bundle_again	kw_trig_destroy(&trig) == KW_OK

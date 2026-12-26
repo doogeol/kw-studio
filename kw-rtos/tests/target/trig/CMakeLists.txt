@@ -87,6 +87,13 @@ if(KW_BOARD MATCHES "^emu_.*_s$")
   set_tests_properties(emu.trig_cost emu.trig_rate emu.trig_rate_jitter PROPERTIES LABELS emu TIMEOUT 600)
 endif()
 
+# ---- a frame at any instruction between two soft entries: needs a cycle counter for the deadline
+if(KW_BOARD MATCHES "^emu_m3.*_s$")
+  soft_image(trig_torn torn.c 1 trig.overlay.dts ${least})
+  add_test(NAME emu.trig_torn COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/run_torn.py ${stub} $<TARGET_FILE:trig_torn.elf>)
+  set_tests_properties(emu.trig_torn PROPERTIES LABELS emu TIMEOUT 600)
+endif()
+
 # ---- modules
 # A component, because the export step has to find the header.
 kw_component(trigmod_app SOURCES trigmod.c INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})

@@ -163,6 +163,7 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m3_s (placeholder) | cortex-m3 | trig_rate | 10924 | 228 | 0 | 6480 | 1024 | 128 | 0 | 11152 / 81920 | 7632 / 49104 | ram 16 % |
 | emu_m3_s (placeholder) | cortex-m3 | trig_soft_1 | 11684 | 260 | 0 | 4548 | 1024 | 128 | 0 | 11944 / 81920 | 5700 / 49104 | load 15 % |
 | emu_m3_s (placeholder) | cortex-m3 | trig_soft_any_1 | 9840 | 92 | 0 | 1984 | 1024 | 128 | 0 | 9932 / 81920 | 3136 / 49104 | load 12 % |
+| emu_m3_s (placeholder) | cortex-m3 | trig_torn | 8260 | 76 | 0 | 1752 | 1024 | 128 | 0 | 8336 / 81920 | 2904 / 49104 | load 10 % |
 | emu_m3_s (placeholder) | cortex-m3 | trigmod_1 | 22464 | 1148 | 0 | 2636 | 1024 | 128 | 0 | 23612 / 81920 | 3788 / 49104 | load 29 % |
 | qemu_m3 | cortex-m3 | dma | 13248 | 472 | 32 | 2804 | 512 | 128 | 0 | 13752 / 4177920 | 3476 / 4194256 | load 12 % |
 | qemu_m3 | cortex-m3 | dma250 | 9308 | 264 | 32 | 1976 | 512 | 128 | 0 | 9604 / 4177920 | 2648 / 4194256 | load 8 % |

@@ -179,10 +179,13 @@ static int model_cancel(uint32_t i, uint32_t *from)
     return KW_TRIG_REMOVED;
 }
 
-/* A repeated job goes on. Frames that have started already are lost to it, and count as runs. 0: it had no run left. */
+/* A repeated job goes on. Frames that have started already are lost to it, and count as runs, but not while its group is off. 0:
+ * it had no run left. */
 static int model_move_on(struct model *j)
 {
     for (j->due += j->period; (int32_t)(now - j->due) >= 0; j->due += j->period) {
+        if ((groups >> j->group & 1u) == 0u)
+            continue;
         j->missed++;
         if (j->count == 1u)
             return 0;

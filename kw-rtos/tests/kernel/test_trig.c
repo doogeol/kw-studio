@@ -10,6 +10,7 @@
  *   test_swap_in_frame        a swap from inside a frame waits for the next one; the last of several counts
  *   test_refire               a fire inside a fire starts no frame
  *   test_misses               a work item that still waits, a full semaphore, no queue, a bad notification
+ *   test_notify_not_taken     bits that the thread has not taken yet are no failed wake-up; a semaphore that is full is one
  *   test_numbers_wrap         frame numbers pass zero */
 #include "kw_test.h"
 #include <kw/kw_trig.h>
@@ -497,6 +498,41 @@ static void test_misses(void)
     CHECK(kw_sem_give(&sem) == KW_OK && kw_workq_flush(&wq, AWAIT_TICKS) == KW_OK);
 }
 
+/* A thread that is far behind: it does not come round between two frames. */
+static uint32_t behind_go;
+static void behind_main(void *arg)
+{
+    uint32_t got = 0;
+
+    (void)arg;
+    AWAIT(GET(behind_go) == 1u);
+    CHECK(kw_thread_notify_wait(0x6u, KW_NO_WAIT, &got) == KW_OK && got == 0x6u);
+}
+
+static void test_notify_not_taken(void)
+{
+    static const kw_trig_ent_t bits[] = { NOTIFY(&th[0], 0x6u) }, full[] = { SEM(&s1) };
+    static const kw_trig_set_t set_bits = { bits, 1, 0, 0 }, set_full = { full, 1, 0, 0 };
+    uint32_t i;
+
+    misses = 0;
+    PUT(behind_go, 0u);
+    kw_sem_init(&s1, 0, 1);
+    CHECK(kw_trig_init(&trig, &cfg) == KW_OK && kw_trig_set_swap(&trig, &set_bits, NULL) == 0);
+    start(0, behind_main, 5);
+    for (i = 0; i < 3u; i++)
+        fire();
+    CHECK(misses == 0u);
+    PUT(behind_go, 1u);
+    CHECK(kw_thread_join(&th[0], AWAIT_TICKS) == KW_OK);            /* it finds the bits, once */
+    CHECK(kw_trig_set_swap(&trig, &set_full, NULL) == 0);
+    for (i = 0; i < 3u; i++) {
+        fire();
+        CHECK(misses == i && (i == 0u || (miss_reason == KW_TRIG_MISS_WAKE && miss_ent == &full[0] && miss_frame == 4u + i)));
+    }
+    CHECK(s1.count == 1u && kw_trig_destroy(&trig) == KW_OK);
+}
+
 static uint32_t wrap_runs, wrap_sum;
 
 static void wrapping(const kw_trig_ctx_t *c, void *arg)
@@ -537,5 +573,6 @@ KW_TESTS_BEGIN
     KW_TEST(test_swap_in_frame)
     KW_TEST(test_refire)
     KW_TEST(test_misses)
+    KW_TEST(test_notify_not_taken)
     KW_TEST(test_numbers_wrap)
 KW_TESTS_END
