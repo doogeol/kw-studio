@@ -592,9 +592,9 @@ class PlaceholderUart:
             self.next_at = self.world.now + self.byte_cycles
         while queue and self.world.now >= self.next_at:
             full = len(self.received) >= self.world.fifo(self.depth)
-            if self.sender.console and (full or not self.ctrl & self.EN):
-                self.next_at = self.world.now + self.byte_cycles      # a person who types waits; only the block transfer has a
-                return                                                # pace of its own
+            if self.sender.console and not self.sender.paced and (full or not self.ctrl & self.EN):
+                self.next_at = self.world.now + self.byte_cycles      # a person who types waits; a file has a pace of its own
+                return
             byte = queue.pop(0)
             if full:
                 self.world.violation("UART: a received byte was lost, the last one was not taken in time")

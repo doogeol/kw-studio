@@ -38,7 +38,7 @@ python3 wrong_copies.py --rom rom.bin --bl1 bl1.img --fw fw.img    # does it not
 `run.py` prints a line per image and per scenario. Exit status: 0 every chosen scenario passed, 1 one failed, 2 none failed but one
 could not run because its image was not given. `--scenario NAME ...` chooses, `--scenario nor` is the whole list on SPI NOR. `-v`
 shows every jump: registers, shared block, state words written by a loader. The whole list takes 25 to 45 s of CPU time on a chip with
-a Cortex-M0, two and a half minutes on `ref_m3` and four and a half on `ref_m3_n`: a firmware of 50 KB comes over the UART at 115200
+a Cortex-M0, three and a half minutes on `ref_m3` and six and a half on `ref_m3_n`: a firmware of 50 KB comes over the UART at 115200
 baud several times, and a ROM that waits for an eMMC that is not there does so in full.
 
 | Option | File |
@@ -50,7 +50,7 @@ baud several times, and a ROM that waits for an eMMC that is not there does so i
 | `--bl1b` | another BL1, may be given twice: for the same board with a higher version (`mixed-builds`), for another board of the same chip (`bl1-trial-no-fw`). The header tells which it is |
 | `--bl1-stream` | a BL1 that can receive a firmware on its own stream (last part of `no-firmware`) |
 | `--bl1-trials` | how often this BL1 starts a firmware on trial, a build option of 1 to 4 [4.1]; 1 without the option |
-| `--fw-confirm`, `--fw-trial`, `--fw-trial-bits` | how to talk to this firmware: the console lines that make it confirm and ask for a trial, and its own request bit "I asked for a trial" |
+| `--fw-confirm`, `--fw-trial`, `--fw-put`, `--fw-trial-bits` | how to talk to this firmware: the console lines that make it confirm, ask for a trial and take an image file, and its own request bit "I asked for a trial" |
 
 ### Which builds fit together
 
@@ -94,7 +94,7 @@ rest.
 | File | Content |
 |---|---|
 | `contract.py` | this folder's own reading of the contract: formats, damaged and re-numbered images, and `predict()`, which computes what one start has to do |
-| `media.py` | eMMC device, SPI NOR, the person at the other end of the UART |
+| `media.py` | eMMC device, SPI NOR, the person or the program at the other end of the UART |
 | `hosts.py` | registers of the DW MSHC, the DWC_mshc, and the PLACEHOLDER SPI controller, UART and clock controller |
 | `cmsim/` | the simulator of Cortex-M0 and Cortex-M3 |
 | `bench.py` | chip and board put together; the watch over every rule that holds in every scenario |
@@ -114,7 +114,10 @@ rest.
 - At the gate [5.4]: the second core enters at the address of its gate with its number in r0 and with interrupts masked. On a
   Cortex-M3 every core then has to use a vector table inside the firmware.
 - The firmware [4.2, 5.3]: it takes the request (bits 15:0 are clear afterwards), and it writes confirm words and tried[0] and nothing else.
-  It is judged by the media, RAM and the pins. What it prints is shown to nobody.
+  While it installs a file it writes to the slot of that file only. It is judged by the media, RAM and the pins. What it prints is
+  read in one place, `Bench.install()`: a program that sends a file has to wait until the firmware asks for it.
+- A file for the firmware comes at the pace of the line, 115200 baud without flow control: a byte that is not taken in time is lost, and
+  that is a fault.
 - RAM [5, 6]: no loader writes a gate, data RAM below its own area, or code RAM outside of the images it loads.
 - Every field of the information block and the request, against `contract.predict()`.
 - Media [2.5, 3.1, 3.2, 4.2]: the ROM writes nothing and uses only the frozen commands, at most 400 kHz until CMD7 and 20 MHz
@@ -151,18 +154,22 @@ With the builds of 2026-12-26:
 
 | Chip, board | Firmware | Compilers | Result |
 |---|---|---|---|
-| `kwref_arm_m3`, `ref_m3` | kw-rtos | 10.3, 11.3, 12.3, 13.3, 14.3, 15.3; ROM of 10.3 with the rest of 15.3, and the reverse | all 27 scenarios pass |
-| `kwref_arm_m3`, `ref_m3_n` | kw-rtos | 10.3, 13.3, 15.3 | all 27 |
-| the same | kw-rtos | 11.3, 12.3, 14.3 | `good`, `direct`, `fresh-device`, `fw-trial-hang`, no other was run |
-| `kwref_arm`, `kwref_arm_s`, eMMC and SPI NOR | stand-in | 10.3, 13.3, 15.3 | all 26 |
+| `kwref_arm_m3`, `ref_m3` and `ref_m3_n` | kw-rtos | 10.3, 13.3, 15.3 | all 29 scenarios pass |
+| the same | kw-rtos | 11.3, 12.3, 14.3 | `good`, `direct`, `fresh-device`, `fw-trial-hang`, `install`; no other was run |
+| `ref_m3`, ROM of 10.3 with the rest of 15.3, and the reverse | kw-rtos | | `good`, `direct`, `trial-by-firmware`, `install`, `install-cut`; no other was run |
+| `kwref_arm`, `kwref_arm_s`, eMMC and SPI NOR | stand-in | 10.3, 13.3, 15.3 | all 26; after the change of the sender for `install` only `kwref_arm` with 13.3 was run again |
 | `kwref_arm_h` | stand-in | 10.3, 13.3, 15.3 | the 5 of the direct path on the eMMC, 4 on SPI NOR |
+
+`install`: the firmware keeps up with the line; at most 59 bytes waited (GCC 13.3), and its receive ring has room for 256. A kw-rtos from
+before 2026-12-26, step `m3-chain-fix`, fails it and `install-cut`: it lost bytes at 115200 baud with a CPU clock of 8 MHz.
 
 A firmware built for the other board is refused by the BL1 of `ref_m3` and of `ref_m3_n` with 17; the ROM, which knows no board, starts it.
 
-Two rules are easy to break and have scenarios of their own:
+Three rules are easy to break and have scenarios of their own:
 
 - `stream-bl1` (story C8) with `--medium nor`: a BL1 that came by stream is told `medium` = 4 and has to find the firmware on every
   storage medium it was built for, not only on the first one of its board.
+- `install`: the firmware has to take its file at the pace of the line, at the CPU clock of a reset, while it writes the medium.
 - `emmc-half-way`: an eMMC that stops answering during its identification still gets a CMD0 before an image of another medium starts.
 
 ## A new scenario
@@ -183,7 +190,8 @@ A new chip is a new file in `chips/`; another controller is a class in `hosts.py
   Blocks of the eMMC arrive at once. No barriers, no caches, nothing electrical.
 - No watchdog model, because no loader has a driver for one: where an image hangs, the test resets the chip itself. So of the stories C2, C4
   and C5 only a part is shown: flag 2 is always clear, reset reason 3 never appears, and nobody measures the deadline of a trial.
-- The firmware installs no image here (`update put`): the test places the images, the firmware tries and confirms them.
+- The power cuts of `install-cut` leave a write done in full, by half or by a quarter. No block becomes unreadable, no cell reads
+  differently from one time to the next, and the blocks of a write reach the medium in their order.
 - DMA of the firmware is not in the models; `boot_shell` works without.
 - The supply ramp of the eMMC is not judged, only the 74 clocks before the first command.
 - After a start from the stream the contract does not say to which medium the four reject codes belong: they are not compared then.

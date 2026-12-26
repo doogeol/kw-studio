@@ -64,6 +64,8 @@ def main():
                         "all of them on the SPI NOR layout")
     parser.add_argument("--fw-confirm", default="update confirm", metavar="LINE", help="console line that makes the firmware confirm")
     parser.add_argument("--fw-trial", default="update trial {slot} {seconds}", metavar="LINE", help="console line that makes it try a slot")
+    parser.add_argument("--fw-put", default="update put {kind} {size}", metavar="LINE", help="console line that makes it take an image "
+                        "file; kind is bl1 or fw")
     parser.add_argument("--fw-trial-bits", type=lambda text: int(text, 0), default=0x2, metavar="BITS",
                         help="request bits 31:16 that tell this firmware that it had asked for a trial")
     parser.add_argument("-v", "--verbose", action="store_true", help="show every jump with registers and shared block")
@@ -101,7 +103,8 @@ def main():
     if failed:
         return 1
     test = Test(chip, MEDIA[args.medium], rom, bl1b=others, confirm_line=args.fw_confirm, trial_bits=args.fw_trial_bits,
-                trials=args.bl1_trials, verbose=args.verbose, board=args.board, trial_line=args.fw_trial, **optional)
+                trials=args.bl1_trials, verbose=args.verbose, board=args.board, trial_line=args.fw_trial, put_line=args.fw_put,
+                **optional)
     results = run_scenarios(test, names or names_for(chip))
     verdicts = [verdict for verdict, _ in results.values()]
     print(f"{verdicts.count('ok')} passed, {verdicts.count('FAILED')} failed, {verdicts.count('NOT RUN')} not run"

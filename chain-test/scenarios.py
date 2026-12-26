@@ -42,11 +42,12 @@ class Test:
     """The images of one call of run.py, and the comparisons all scenarios need."""
 
     def __init__(self, chip, medium, rom, bl1=None, fw=None, bl1b=(), fw2=None, bl1_stream=None, confirm_line="update confirm",
-                 trial_bits=0x2, trials=1, verbose=False, board=None, trial_line="update trial {slot} {seconds}"):
+                 trial_bits=0x2, trials=1, verbose=False, board=None, trial_line="update trial {slot} {seconds}",
+                 put_line="update put {kind} {size}"):
         self.board = chip.boards[board] if board else None
         self.chip, self.medium, self.rom, self.verbose = chip, medium, rom, verbose
         self._bl1, self._fw, self._fw2, self._bl1_stream, self._bl1b = bl1, fw, fw2, bl1_stream, bl1b
-        self.trial_line = trial_line
+        self.trial_line, self.put_line = trial_line, put_line
         self.confirm_line, self.trial_bits, self.trials, self.benches = confirm_line, trial_bits, trials, []
 
     # -- images
@@ -427,6 +428,59 @@ def trial_by_firmware(t):
         t.check(b.confirm(t.confirm_line, [4]) is True, "the new firmware did not confirm slot 4")
         t.expect(b, first + [(FW, 4, 1)], codes + (2, 1))
     return "trial word, request with 10 s, reset; slot 4 once with how 2; confirmed, how 1; on both paths"
+
+
+@scenario("install", own_drivers=True)
+def install(t):
+    """[4.2, 4.3] The firmware takes a newer firmware and a newer BL1 over the UART at the pace of the line, tries and confirms each."""
+    for kind, image, slot in (("fw", t.newer(t.fw), 4), ("bl1", t.newer(t.bl1), 2)):
+        b = t.bench()
+        for other, old in ((1, t.bl1), (2, t.bl1), (3, t.fw), (4, t.fw)):
+            b.place(other, old, confirm=True)
+        starts = {2: [(BL1, 2, 2), (FW, 3, 1)], 4: [(BL1, 1, 1), (FW, 4, 2)]}[slot]
+        t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], (1, 2, 1, 2), cold=True)
+        _install(t, b, kind, image, slot)
+        t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], cold=True)                 # installed is not started
+        t.check(b.ask_for_trial(t.trial_line.format(slot=slot, seconds=10), slot), "the firmware did not ask for a reset")
+        t.expect(b, starts)
+        t.check(b.confirm(t.confirm_line, [slot]) is True, f"the firmware did not confirm slot {slot}")
+        t.expect(b, [(stage, n, 1) for stage, n, _ in starts], cold=True)
+    return f"{len(t.fw.data)} and {len(t.bl1.data)} bytes without a pause; tried, confirmed, how 1"
+
+
+def _install(t, b, kind, image, slot):
+    wrong = b.install(t.put_line.format(kind=kind, size=len(image.data)), image, slot)
+    t.check(wrong is None, f"the firmware did not install the {kind} image: {wrong}" + "".join(f"; {fault}" for fault in b.faults))
+    data = b.content(slot)
+    t.check(data[:128] == image.data[:128] and data[c.PAYLOAD_AT:] == image.data[c.PAYLOAD_AT:], f"slot {slot} is not the file")
+    t.check(c.state(data) == (False, False, 0), f"slot {slot} has a state word right after the installation")
+
+
+@scenario("install-cut", own_drivers=True)
+def install_cut(t):
+    """[4.4] The power fails behind and inside of every write of an installation. The file is a short one that hangs if it starts."""
+    count = 0
+    for b, first, codes in _both_paths(t):
+        image = c.hanging(c.FIRMWARE, t.chip, t.fw.header.version + 1)
+        for slot in (3, 4):
+            b.place(slot, t.fw, confirm=True)
+        t.expect(b, first + [(FW, 3, 1)], codes + (1, 2), cold=True)
+        _install(t, b, "fw", image, 4)
+        loader = c.Loader("bl1", t.chip, t.bl1_board, t.chip.window(t.bl1), t.bl1.header.version)
+        for n, (inside, area, offset, old, new, stored) in enumerate(b.cuts):
+            for keep in (len(new), len(new) // 2, len(new) // 4):
+                after = t.bench()
+                after.restore(stored, (area, offset, new[:keep] + old[keep:]))
+                where = f"power cut at write {n + 1} (slot offset {inside:X}), {keep} of {len(new)} bytes done"
+                data = after.content(4)
+                if not loader.reject(data, c.FIRMWARE, c.SLOT_SIZE[4]):   # a loader takes this header, the old one or the new one
+                    t.check(not loader.load(data), f"{where}: there is a header without its payload")
+                    t.check(data[:128] != image.data[:128] or c.state(data) == (False, False, 0), f"{where}: header with a state word")
+                run = t.expect(after, first + [(FW, 3, 1)], cold=True, settle=False)
+                t.check(run.info.reject[2] == 1, where)
+                count += 1
+        _install(t, after, "fw", image, 4)               # behind the last cut: the same file once more
+    return f"{count} cuts on both paths: slot 3 starts every time, never a header without its payload; a second installation works"
 
 
 @scenario("trial-bl1")

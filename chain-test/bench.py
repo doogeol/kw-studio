@@ -151,6 +151,7 @@ class Bench:
         self.cycles_per_step, self.limit, self.patience = TIMES[chip.cpu]
         self.arrivals = {}                               # core -> did it enter the firmware as contract 5.4 says?
         self.trial_asked = None                          # the slot whose trial word the firmware was told to set
+        self.installing, self.cuts = None, []            # the slot that the firmware was told to write; the media at each write
         self.cpu_hz, self.stage, self.machine = chip.clock_hz, "tool", None
         self.faults, self.state_writes, self.cut_after, self.typed = [], [], None, 0
         self.now_base = 0
@@ -179,8 +180,9 @@ class Bench:
         return depth if self.stage == "fw" else 1
 
     def violation(self, text):
+        text = text if self.stage == "tool" else f"{self.stage}: {text}"
         if text not in self.faults:
-            self.faults.append(f"{text}" if self.stage == "tool" else f"{self.stage}: {text}")
+            self.faults.append(text)
 
     def _stop(self, reason):
         self.machine.stop(reason)
@@ -198,6 +200,9 @@ class Bench:
         end = max(i for i in range(len(old)) if old[i] != new[i]) + 1
         slot, inside = self._where(area, offset + at)
         value = int.from_bytes(new[at:at + 4], "little")
+        if self.stage == "fw" and slot and slot == self.installing:
+            self.cuts.append((inside, area, offset, old, new, self.stored()))
+            return
         self.state_writes.append((self.stage, slot, inside, value))
         text = f"writes {end - at} bytes at slot {slot} offset {inside if inside is None else hex(inside)} ({area})"
         if self.verbose:
@@ -218,6 +223,23 @@ class Bench:
                 self.cut_after -= 1
                 if self.cut_after == 0:
                     self._stop("power-cut")
+
+    def _stores(self):
+        return {**self.emmc.areas, "nor": self.nor.store}
+
+    def stored(self):
+        """The content of the media, for a bench where the power comes back: restore()."""
+        return {name: dict(store.blocks) for name, store in self._stores().items()}, set(self.nor.programmed)
+
+    def restore(self, stored, torn=None):
+        """The media as they were at a write of an installation. torn = (area, offset, bytes): what that write left there."""
+        stage, self.stage = self.stage, "tool"
+        for name, store in self._stores().items():
+            store.blocks = dict(stored[0][name])
+        self.nor.programmed = set(stored[1])
+        if torn:
+            self._stores()[torn[0]].write(*torn[1:])
+        self.stage = stage
 
     def _where(self, area, offset):
         for medium in (self.medium, *self.rom_media):
@@ -588,10 +610,10 @@ class Bench:
 
     # -- the running firmware, seen from outside
 
-    def _until(self, good):
+    def _until(self, good, steps=0):
         """Let the firmware run until good() is true. True, or False when its time is over; or the reason of an early end."""
         self.sender.console = True
-        for _ in range(self.patience // 2000):
+        for _ in range((self.patience + steps) // 2000):
             reason = self._go(2000)
             if reason:
                 return reason
@@ -633,6 +655,33 @@ class Bench:
         self.trial_asked = None
         self.uart.flush()
         return end == "sysresetreq" and not self.uart.sending() and not self.nor.selected
+
+    def install(self, line, image, slot):
+        """Type the console line that makes the firmware take this file, and send it as the program of kw-rtos does: 512 bytes when it
+        asks for them, the rest when it asks again, without a pause and without looking whether they are taken. `slot` is where the
+        firmware may write. Returns None, or what went wrong. This is the only place that reads what the firmware prints."""
+        data, out, seen = image.data, self.sender.output, 0
+
+        def heard(*ends):
+            self._line_of_uart()                         # the last byte leaves the transmitter without an access of the firmware
+            return out.endswith(ends) or b"error:" in out[seen:]
+        self.settle()
+        self.installing, self.cuts, seen = slot, [], len(out)
+        self.sender.type_line(line)
+        for part in data[:512], data[512:]:
+            self._line_of_uart()
+            asked = b">%d\r\n" % len(part)
+            end = self._until(lambda: heard(asked))
+            if end is not True or not out.endswith(asked):
+                break
+            seen = len(out)
+            self.sender.send_file(part)
+        else:
+            self._line_of_uart()
+            end = self._until(lambda: heard(b"kw> "), int(len(data) * self.uart.byte_cycles))
+        self.installing = None
+        good = end is True and out[seen:] == b"ok\r\nkw> "
+        return None if good else f"{end}: " + out[seen:].decode("ascii", "replace").strip()
 
     def _line_of_uart(self):
         """Somebody types: the UART has something new to do by itself."""

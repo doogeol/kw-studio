@@ -477,11 +477,12 @@ class Nor:
         self.store.write(base, b"\xFF" * self.SECTOR)
 
     def program(self, address, data):
-        """Bits only go from 1 to 0, inside one page, and every 16-byte unit once between two erases."""
+        """Bits only go from 1 to 0, inside one page, and every 16-byte unit once between two erases. The one exception is step (1) of
+        contract 4.2: a firmware destroys a header by programming it to 0."""
         page = address % self.SIZE // self.PAGE * self.PAGE
         now, at = bytearray(self.store.read(page, self.PAGE)), address % self.PAGE
         units = {(page + (at + i) % self.PAGE) // self.UNIT for i in range(len(data))}
-        if units & self.programmed:
+        if units & self.programmed and (any(data) or self.world.stage != "fw"):
             self.world.violation(f"NOR unit at {min(units & self.programmed) * self.UNIT:06X} programmed twice without an erase")
         self.programmed |= units
         for i, byte in enumerate(data):
@@ -497,13 +498,14 @@ class Sender:
     """Contract 3.3: waits for each `?`, then sends exactly the next 512 bytes of the file. Never sends unasked.
 
     Before the firmware runs, `heard()` gets every byte of the loaders. Once `console` is True the line belongs to the firmware: its
-    output is only kept, never read, and `type_line()` is a person who types.
+    output is only kept, and `type_line()` is a person who types. `send_file()` is a program that sends a file to the firmware: the
+    line has no flow control, so the bytes keep their pace whether they are taken or not.
     """
 
     def __init__(self, world):
         self.world = world
         self.files, self.asked, self.answers, self.queue, self.output = [], 0, [], bytearray(), bytearray()
-        self.console, self._error = False, False
+        self.console, self._error, self.paced = False, False, False
         self.on_ask = None                               # called for a `?` that nobody answers with a block
 
     def offer(self, data):
@@ -540,4 +542,9 @@ class Sender:
             self.world.violation(f"a loader sent the byte {byte:02X} on the UART")
 
     def type_line(self, text):
+        self.paced = False
         self.queue += text.encode() + b"\r"
+
+    def send_file(self, data):
+        self.paced = True
+        self.queue += data

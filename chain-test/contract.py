@@ -404,7 +404,7 @@ def predict(chip, media, cmd=None, bl1_board=0, trials=1):
     cmd: the cmd word of a valid request, or None. bl1_board: the board id the BL1 images were built for.
     """
     cmd = cmd or 0
-    asked = [slot for slot in (cmd & 3, (cmd >> 2 & 3) + 2 if cmd >> 2 & 3 else 0) if slot]
+    asked = [{1: 1, 2: 2}.get(cmd & 3), {1: 3, 2: 4}.get(cmd >> 2 & 3)]     # 3 is no slot in either field
     info = Info(rom=chip.id << 16 | chip.rom_version, cores=chip.cores, flags=1 if cmd & 0xFF else 0)
     if cmd & RECOVERY:
         return Prediction([], "stream", info)
