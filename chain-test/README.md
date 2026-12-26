@@ -151,22 +151,22 @@ chip files that do not say `"test_port": false`.
 
 ## Known result
 
-With the builds of 2026-12-26:
+With the builds of 2026-12-27 (firmware: kw-rtos of commit 8836b60; ROM code and BL1 of the same day):
 
 | Chip, board | Firmware | Compilers | Result |
 |---|---|---|---|
 | `kwref_arm_m3`, `ref_m3` and `ref_m3_n` | kw-rtos | 10.3, 13.3, 15.3 | all 29 scenarios pass |
-| the same | kw-rtos | 11.3, 12.3, 14.3 | `good`, `direct`, `fresh-device`, `fw-trial-hang`, `install`; no other was run |
-| `ref_m3`, ROM of 10.3 with the rest of 15.3, and the reverse | kw-rtos | | `good`, `direct`, `trial-by-firmware`, `install`, `install-cut`; no other was run |
-| `kwref_arm`, `kwref_arm_s`, eMMC and SPI NOR | stand-in | 10.3, 13.3, 15.3 | all 26; after the change of the sender for `install` only `kwref_arm` with 13.3 was run again |
-| `kwref_arm_h` | stand-in | 10.3, 13.3, 15.3 | the 5 of the direct path on the eMMC, 4 on SPI NOR |
+| the same, ROM of 10.3 with the rest of 15.3, and the reverse | kw-rtos | | all 29 |
+| `kwref_arm`, `kwref_arm_s`, eMMC and SPI NOR | stand-in | 13.3 | all 26 |
+| `kwref_arm_h` | stand-in | 13.3 | the 5 of the direct path on the eMMC, 4 on SPI NOR |
+
+Older runs, not repeated: 11.3, 12.3 and 14.3 on the Cortex-M3 boards, the scenarios `good`, `direct`, `fresh-device`, `fw-trial-hang`,
+`install`; 10.3 and 15.3 on the Cortex-M0 chips.
 
 `install`: the firmware keeps up with the line; at most 59 bytes waited (GCC 13.3), and its receive ring has room for 256. A kw-rtos from
 before 2026-12-26, step `m3-chain-fix`, fails it and `install-cut`: it lost bytes at 115200 baud with a CPU clock of 8 MHz. One from
 before step `owner-decisions` of the same day fails both, too: it wrote the trial word when the trial was asked for, not before the
 header as contract 4.2 says, so a power cut left a complete new header that nothing called a trial.
-With the firmware of that step all 29 scenarios were run again with 13.3 on both boards, and `install`, `install-cut`,
-`trial-by-firmware` and `fw-trial-hang` with a firmware of 10.3 and of 15.3 (ROM and BL1 of 13.3).
 
 A firmware built for the other board is refused by the BL1 of `ref_m3` and of `ref_m3_n` with 17; the ROM, which knows no board, starts it.
 
