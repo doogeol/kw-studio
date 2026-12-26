@@ -124,4 +124,5 @@ add_custom_target(check-all
   USES_TERMINAL VERBATIM)
 get_property(kw_tests GLOBAL PROPERTY KW_HOST_TESTS)
 get_property(kw_more GLOBAL PROPERTY KW_BACKEND_TESTS)
-add_dependencies(check-all ${kw_tests} ${kw_more})
+get_property(kw_docs GLOBAL PROPERTY KW_DOC_TARGETS)   # the examples of the documentation: tests with the label doc
+add_dependencies(check-all ${kw_tests} ${kw_more} ${kw_docs})
