@@ -75,7 +75,7 @@ static void test_guards(void)
     CHECK(kw_update_write(&u, file + at, 512) == KW_EPERM && look_at(3).state == KW_UPD_CONFIRMED && kw_update_finish(&u) == KW_EINVAL);
     astray = 0;
     nobody_else();
-    CHECK(install(2, 0, 512) == KW_OK && holds_file(4, 0));
+    CHECK(install(2, 0, 512) == KW_OK && holds_file(4, word_left(2)));
     CHECK(kw_update_begin(&u, 2, 0) == KW_OK && kw_update_write(&u, file, 512) == KW_OK);
     deny = 1;                                           /* the device fails in the middle */
     i = 512;
@@ -278,8 +278,8 @@ static void test_media(void)
         image(2, KW_CFG_BOOT_VERSION, 700);
         CHECK(install(2, 0, 512) == KW_EVERSION);
         image(2, KW_CFG_BOOT_VERSION + 1u, 700);
-        CHECK(install(2, 0, 512) == KW_OK && state(4) == KW_UPD_NEW);
-        CHECK(kw_update_confirm() == KW_OK && get_words(3) == CONFIRM && get_words(4) == 0);
+        CHECK(install(2, 0, 512) == KW_OK && state(4) == state_left(2));
+        CHECK(kw_update_confirm() == KW_OK && get_words(3) == CONFIRM && get_words(4) == word_left(2));
         CHECK(kw_update_mirror_bl1() == KW_EPERM);
     }
 }
@@ -288,7 +288,7 @@ static void test_media(void)
 static void test_update(void)
 {
     static const uint32_t chunks[] = { 1, 7, 512, 4096, 5000 }, sizes[] = { 8, 512, 513, 1000, 9000 };
-    uint32_t c, type, i, slot, last, heads;
+    uint32_t c, type, i, slot, last, before_it, synced, heads;
 
     for (type = 1; type <= 2u; type++) {
         for (c = 0; c < 5u; c++) {
@@ -300,31 +300,42 @@ static void test_update(void)
             memcpy(before, raw(type == 1u ? 1 : 3), room(slot));
             CHECK(kw_update_begin(&u, type, 0) == KW_OK && u.slot == slot && changes(0) == 0);
             CHECK(send(chunks[c]) == KW_OK);
-            CHECK(holds_file(slot, 0) && state(slot) == KW_UPD_NEW);
+            CHECK(holds_file(slot, word_left(type)) && state(slot) == state_left(type));
             CHECK(memcmp(before, raw(type == 1u ? 1 : 3), room(slot)) == 0 && changes(slot) == changes(0));
-            for (i = 0, last = 0, heads = 0; i < ncalls; i++) {
+            for (i = 0, last = 0, before_it = 0, heads = 0; i < ncalls; i++) {
                 if (calls[i].op == 'w') {
+                    before_it = last;
                     last = i;
                     heads += calls[i].off == 0;
                 }
             }
             CHECK(calls[0].op == 'w' && calls[0].off == 0 && calls[last].off == 0 && heads == 2);   /* the header: first, last */
-            /* Nothing starts it: neither a power cut nor a reset. */
-            CHECK(power_on(3) == KW_OK && kw_update_result() == KW_UPD_R_NONE && state(slot) == KW_UPD_NEW);
+            for (i = before_it, synced = 0; i < last; i++)
+                synced += calls[i].op == 's';
+            if (word_left(type))                                        /* contract 4.2: its word is on the medium by then */
+                CHECK(calls[before_it].off == (NOR ? 528u : 512u) && synced != 0u);
+            if (type == 2u) {                                           /* a BL1 tries it at any reset, without the seconds, once */
+                CHECK(power_on(4) == KW_OK && kw_update_result() == KW_UPD_R_TRIAL && !(handed.flags & KW_BOOT_F_WDT));
+                CHECK(power_on(3) == KW_OK && kw_update_result() == KW_UPD_R_NONE && state(slot) == KW_UPD_TRIED);
+            } else {                                                    /* the ROM starts it for a request only */
+                CHECK(power_on(3) == KW_OK && kw_update_result() == KW_UPD_R_NONE && state(slot) == state_left(1));
+            }
         }
     }
     /* The largest images: a BL1 fills the loader area, a firmware the code RAM below it. A signature block counts. */
     fresh_bl1();
     image(1, 100, 0x4000);
-    CHECK(install(1, 0, 4096) == KW_OK && holds_file(2, 0));
+    CHECK(install(1, 0, 4096) == KW_OK && holds_file(2, word_left(1)));
     image(1, 101, 0x4001);
-    CHECK(install(1, 0, 4096) == KW_ENOEXEC && u.reject == 0x18);
+    CHECK(install(1, 0, 4096) == KW_ENOEXEC && u.reject == 0x18);       /* before the slot changes */
+    if (word_left(1))                                                   /* one stage on trial at a time (contract 4.3) */
+        CHECK(kw_update_begin(&u, 2, 0) == KW_EBUSY && kw_update_revoke(2) == KW_OK);
     image(2, 100, 0x1C000 - 512);
     put16(file + AT_SIG, 300);
     memset(file + file_len, 0x77, 512);
     file_len += 512;
     seal_file();
-    CHECK(install(2, 0, 4096) == KW_OK && holds_file(4, 0));
+    CHECK(install(2, 0, 4096) == KW_OK && holds_file(4, word_left(2)));
     image(2, 101, 0x1C000);
     put16(file + AT_SIG, 1);
     seal_file();
@@ -484,7 +495,7 @@ static void test_bad_files(void)
     put16(file + AT_MIN_ROM, 1);
     put32(file + AT_MIN_BL1, 2);
     seal_file();
-    CHECK(install(2, 0, 100) == KW_OK && holds_file(4, 0));
+    CHECK(install(2, 0, 100) == KW_OK && holds_file(4, word_left(2)));
     fresh();                                                            /* without a BL1 all of code RAM */
     image(2, 100, 1000);
     put32(file + AT_LOAD, 0x10020000u - 1024u);
@@ -541,7 +552,7 @@ static void test_bad_transfers(void)
     kw_update_abort(NULL);
     CHECK(state(4) < KW_UPD_NEW && kw_update_revoke(4) != KW_EBUSY && kw_update_mirror_bl1() != KW_EBUSY);
     CHECK(kw_update_begin(&other_u, 2, 0) == KW_OK && kw_update_write(&other_u, file, file_len) == KW_OK);
-    CHECK(kw_update_finish(&other_u) == KW_OK && state(4) == KW_UPD_NEW && holds_file(4, 0));
+    CHECK(kw_update_finish(&other_u) == KW_OK && state(4) == state_left(2) && holds_file(4, word_left(2)));
 
     for (n = 512; n < file_len; n += 1001u) {                           /* too short */
         fresh();
@@ -561,11 +572,11 @@ static void test_bad_transfers(void)
         image(2, 11, 1000);
         lose = n;
         if (install(2, 0, 512) == KW_OK)                                /* a write that another one makes good */
-            CHECK(state(4) == KW_UPD_NEW && look_at(4).version == 11 && loads(4));
+            CHECK(state(4) == state_left(2) && look_at(4).version == 11 && loads(4));
         else
             CHECK(lose == 0u && (n == 1u ? state(4) == KW_UPD_CONFIRMED && look_at(4).version == 9 : state(4) < KW_UPD_NEW));
         lose = 0;
-        CHECK(install(2, 0, 512) == KW_OK && holds_file(4, 0));         /* and once more */
+        CHECK(install(2, 0, 512) == KW_OK && holds_file(4, word_left(2)));      /* and once more */
     }
     fresh();                                                            /* a payload block that cannot be read back */
     image(2, 11, 1000);
@@ -671,7 +682,7 @@ static void test_factory(void)
     bring_up(power_on(3));
     CHECK(get_words(3) == CONFIRM && kw_boot_trial_pending() == 0);
     image(2, 11, 1000);
-    CHECK(install(2, 0, 512) == KW_OK && power_on(3) == KW_OK && handed.fw_how == 1);   /* now NEW is not started by itself */
+    CHECK(install(2, 0, 512) == KW_OK && power_on(3) == KW_OK && handed.fw_how == 1);   /* now it is not started by itself */
     healthy = 0;                                                    /* there is nothing to come back to: no reset, no word */
     blank();
     place(3, 10, 0);
@@ -693,9 +704,16 @@ static void test_factory(void)
     place(3, 10, 0);
     CHECK(power_on(3) == KW_OK);
     image(2, 11, 1000);
-    CHECK(install(2, 0, 512) == KW_EPERM && install(2, KW_UPDATE_F_FORCE, 512) == KW_OK && state(4) == KW_UPD_NEW);
+    CHECK(install(2, 0, 512) == KW_EPERM && install(2, KW_UPDATE_F_FORCE, 512) == KW_OK && state(4) == state_left(2));
     CHECK(power_on(4) == KW_OK && kw_update_result() == KW_UPD_R_LAST_RESORT && !(handed.flags & KW_BOOT_F_WDT));
     CHECK(boot(KW_BOOT_RESET_WATCHDOG, 4) == KW_OK);
+    blank();                                                        /* a BL1 calls the first of these starts a trial */
+    place(1, 3, CONFIRM);
+    place(3, 10, 0);
+    CHECK(power_on(3) == KW_OK);
+    image(2, 11, 1000);
+    CHECK(install(2, KW_UPDATE_F_FORCE, 512) == KW_OK && power_on(4) == KW_OK && kw_update_result() == KW_UPD_R_TRIAL);
+    CHECK(power_on(4) == KW_OK && kw_update_result() == KW_UPD_R_LAST_RESORT && state(4) == KW_UPD_TRIED);
     resets = 0;
 }
 
@@ -715,11 +733,13 @@ static void test_pairs(void)
     image(2, 11, 1000);
     put32(file + AT_MIN_BL1, 3);
     seal_file();
-    CHECK(install(2, 0, 512) == KW_OK && holds_file(4, 0));
+    CHECK(install(2, 0, 512) == KW_OK && holds_file(4, TRIAL));
+    CHECK(kw_update_begin(&u, 1, 0) == KW_EBUSY);                       /* it waits for its trial */
+    set_words(4, TRIED);
     image(1, 2, 1000);                                                  /* now no BL1 below 3 */
     REFUSED(1, KW_UPDATE_F_DOWNGRADE, KW_EVERSION, 0);
     CHECK(kw_update_revoke(4) == KW_OK);
-    CHECK(install(1, KW_UPDATE_F_DOWNGRADE, 512) == KW_OK && holds_file(2, 0));
+    CHECK(install(1, KW_UPDATE_F_DOWNGRADE, 512) == KW_OK && holds_file(2, word_left(1)));
 
     fresh_bl1();                                                        /* the other way round: BL1 2 in slot 1 */
     place(1, 2, CONFIRM);
@@ -778,10 +798,17 @@ static void test_trials(uint32_t bl1)
         fresh();
     image(2, 11, 1000);
     CHECK(install(2, 0, 512) == KW_OK);
-    CHECK(boot(KW_BOOT_RESET_SOFTWARE, 3) == KW_OK && state(4) == KW_UPD_NEW);      /* a reset in between starts R */
+    if (bl1) {                                      /* a reset in between: the BL1 tries X, without seconds, and R comes back */
+        CHECK(boot(KW_BOOT_RESET_SOFTWARE, 4) == KW_OK && kw_update_result() == KW_UPD_R_TRIAL && !(handed.flags & KW_BOOT_F_WDT));
+        CHECK(boot(KW_BOOT_RESET_WATCHDOG, 3) == KW_OK && kw_update_result() == KW_UPD_R_NONE && state(4) == KW_UPD_TRIED);
+        CHECK(trial(4, 255) == KW_EPERM && install(2, 0, 512) == KW_OK);
+    } else {                                        /* the ROM starts R */
+        CHECK(boot(KW_BOOT_RESET_SOFTWARE, 3) == KW_OK && kw_update_result() == KW_UPD_R_NONE && state(4) == KW_UPD_PENDING);
+    }
 
     /* X confirms. */
-    CHECK(trial(4, 255) == 1 && boot(KW_BOOT_RESET_SOFTWARE, 4) == KW_OK);
+    ncalls = 0;
+    CHECK(trial(4, 255) == 1 && changes(0) == 0u && boot(KW_BOOT_RESET_SOFTWARE, 4) == KW_OK);      /* the word is there already */
     CHECK(kw_update_result() == KW_UPD_R_TRIAL && kw_boot_trial_pending() == 1 && look_at(4).running == 1);
     CHECK((handed.flags & KW_BOOT_F_WDT) && state(4) == (bl1 ? KW_UPD_TRIED : KW_UPD_PENDING));
     CHECK(kw_update_begin(&u, 2, 0) == KW_EPERM);
@@ -800,7 +827,7 @@ static void test_trials(uint32_t bl1)
     CHECK(boot(KW_BOOT_RESET_SOFTWARE, 4) == KW_OK && kw_update_result() == KW_UPD_R_NONE);
 
     /* X is refused by the loader. */
-    CHECK(install(2, 0, 512) == KW_OK && kw_update_finish(&u) == KW_EINVAL && state(3) == KW_UPD_NEW);
+    CHECK(install(2, 0, 512) == KW_OK && kw_update_finish(&u) == KW_EINVAL && state(3) == KW_UPD_PENDING);
     raw(3)[4096] ^= 1;
     CHECK(trial(3, 0) == 1 && boot(KW_BOOT_RESET_SOFTWARE, 4) == KW_OK && kw_update_result() == KW_UPD_R_RETURNED);
     CHECK(state(3) == KW_UPD_TRIED);
@@ -1042,6 +1069,10 @@ static void test_in_advance(void)
     fresh();
     place(4, 11, 0);
     CHECK(trial(4, 0) == KW_EPERM && get_words(4) == 0);
+    image(2, 11, 1000);                                                 /* nor does a word wait for ever, in the way of a BL1 */
+    CHECK(install(2, 0, 512) == KW_OK && holds_file(4, 0) && state(4) == KW_UPD_NEW && power_on(3) == KW_OK);
+    CHECK(kw_update_begin(&u, 1, 0) == KW_OK);
+    kw_update_abort(&u);
     fresh();                                                            /* the word does not get there: no image that is not */
     image(2, 11, 1000);
     CHECK(kw_update_begin(&u, 2, KW_UPDATE_F_CONFIRMED) == KW_OK && kw_update_write(&u, file, file_len) == KW_OK);
@@ -1124,7 +1155,7 @@ static void test_protection(void)
     CHECK(kw_flash_protect(nor, &r, way) == KW_OK && kw_update_confirm() == KW_OK && get_words(3) == CONFIRM);
     CHECK(kw_update_begin(&u, 2, 0) == KW_OK && u.slot == 4);
     image(2, 11, 1000);
-    CHECK(send(512) == KW_OK && holds_file(4, 0));
+    CHECK(send(512) == KW_OK && holds_file(4, word_left(2)));
 
     /* Only the last 64 KiB of the slot, which a small image would never reach. */
     if (kw_flash_protect(nor, NULL, KW_FLASH_PROT_VOLATILE | KW_FLASH_PROT_SCHEME_UNITS) == KW_OK) {

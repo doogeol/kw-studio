@@ -147,6 +147,13 @@ static int install(uint32_t type, uint32_t flags, uint32_t chunk)
 
     return r != KW_OK ? r : send(chunk);
 }
+/* The state word that an installation without KW_UPDATE_F_CONFIRMED leaves (contract 4.2), and the state of the slot. None if nothing
+ * can try the image: the ROM loads it, and the RAM does not keep the request. */
+static __attribute__((unused)) uint32_t word_left(uint32_t type)
+{
+    return KW_CFG_BOOT_NO_RETAINED_RAM && (type == 1u || handed.bl1_how == 0u) ? 0u : TRIAL;
+}
+static __attribute__((unused)) uint32_t state_left(uint32_t type) { return word_left(type) ? KW_UPD_PENDING : KW_UPD_NEW; }
 /* What finish must leave in the slot: the file, with nothing but 0xFF between header and payload, and these state words. */
 static int holds_file(uint32_t slot, uint32_t words)
 {

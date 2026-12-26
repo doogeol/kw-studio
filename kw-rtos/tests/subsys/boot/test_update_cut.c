@@ -241,11 +241,12 @@ static void next_update(uint32_t flags, uint32_t v)
         flags |= KW_UPDATE_F_CONFIRMED;
     CHECK(kw_update_begin(&u, type, flags) == KW_OK);
     slot = u.slot;
-    CHECK(send(512) == KW_OK && holds_file(slot, (flags & KW_UPDATE_F_CONFIRMED) ? CONFIRM : 0));
+    CHECK(send(512) == KW_OK && holds_file(slot, (flags & KW_UPDATE_F_CONFIRMED) ? CONFIRM : TRIAL));
     if (!(flags & KW_UPDATE_F_CONFIRMED)) {
-        if (KW_CFG_BOOT_NO_RETAINED_RAM)
-            return;
-        CHECK(trial(slot, 3) == 1 && loaders(KW_BOOT_RESET_SOFTWARE) != 0u && runs() == slot && run_how() == 2u);
+        if (KW_CFG_BOOT_NO_RETAINED_RAM)            /* a BL1 goes by the word */
+            CHECK(power_back() == slot && run_how() == 2u);
+        else
+            CHECK(trial(slot, 3) == 1 && loaders(KW_BOOT_RESET_SOFTWARE) != 0u && runs() == slot && run_how() == 2u);
         CHECK(start() == KW_OK && kw_update_confirm() == KW_OK);
     }
     starts(slot);
@@ -292,7 +293,7 @@ static void work_install(void)
 }
 static void check_install(int cut)
 {
-    uint32_t ready = (install_flags & KW_UPDATE_F_CONFIRMED) ? KW_UPD_CONFIRMED : KW_UPD_NEW, is, now, next;
+    uint32_t ready = (install_flags & KW_UPDATE_F_CONFIRMED) ? KW_UPD_CONFIRMED : KW_UPD_PENDING, is, now, next;
 
     row = !cut ? (steps ? INSTALLED : CHECKING) : hit.op == 'e' || (hit.off < 4096u && hit.first == 0u) ? DESTROY :
           hit.off >= 4096u ? PAYLOAD : hit.off >= 512u ? STATE : HEADER;
@@ -301,14 +302,19 @@ static void check_install(int cut)
     others_are_same(x);
     is = row >= HEADER && whole(x);
     CHECK(is || row != INSTALLED);
-    CHECK(!is || complete(x, ready == KW_UPD_CONFIRMED ? CONFIRM : 0));
+    CHECK(!is || complete(x, ready == KW_UPD_CONFIRMED ? CONFIRM : TRIAL));  /* no header without its word (contract 4.2) */
     CHECK(row != CHECKING || same(x));
     CHECK(row > DESTROY || !old_header(x) || was_state == KW_UPD_EMPTY || same(x));     /* no header beside less than its image */
     now = row <= DESTROY && old_header(x) && was_state != KW_UPD_EMPTY;
     next = (is && ready == KW_UPD_CONFIRMED) || (now && was_chosen) ? x : r;
+    if (is && ready == KW_UPD_PENDING && with_bl1 && type == 2u) {      /* the BL1 tries it: once, nobody has named seconds */
+        CHECK(power_back() == x && run_how() == 2u && !(handed.flags & KW_BOOT_F_WDT));
+        CHECK(start() == KW_OK && kw_update_result() == KW_UPD_R_TRIAL && kw_boot_trial_pending() == 1);
+        ready = KW_UPD_TRIED;
+    }
     starts(next);
     CHECK(is ? state(x) == ready : now ? state(x) == was_state : state(x) < KW_UPD_NEW);
-    if (!cut) {                                                     /* a reset that keeps the RAM starts nothing, either */
+    if (!cut) {                                                     /* nor does a reset that keeps the RAM start more */
         CHECK(loaders(KW_BOOT_RESET_SOFTWARE) != 0u && runs() == next && start() == KW_OK);
     }
     if (now_and_then())
@@ -466,12 +472,16 @@ static void test_trial(uint32_t t, uint32_t bl1)
     the_image(X_VERSION);
     put(x, 0);
     was_state = KW_UPD_NEW;
+    boot_stub_power_on(3);                                          /* no request of an earlier test in the RAM */
     CHECK(loaders(KW_BOOT_RESET_POWER) == 3u);
     CHECK(sweep("trial", work_trial, check_trial) == 1);
 
+    put(x, TRIAL);                                                  /* what kw_update_finish() leaves: no step is left to cut */
+    was_state = KW_UPD_PENDING;
+    CHECK(sweep("trial of what was installed", work_trial, check_trial) == 0);
+
     put(x, 0);
     CHECK(power_on(3) == KW_OK && trial(x, 10) == 1);
-    was_state = KW_UPD_PENDING;
     if (marked) {
         CHECK(sweep("mark of the BL1", work_bl1, check_bl1) == 1);
         put(x, 0);
@@ -662,7 +672,7 @@ static void work_opened(void)
 static void check_opened(int cut)
 {
     others_are_same(x);
-    CHECK(cut || holds_file(x, 0));
+    CHECK(cut || holds_file(x, KW_CFG_BOOT_NO_RETAINED_RAM ? 0 : TRIAL));
     starts(r);
     CHECK(nor_chip_protected(&hw, 0x20000, 1) && nor_chip_protected(&hw, 0x90000, 1) && kw_update_begin(&u, 2, 0) == KW_EPROT);
 }
@@ -714,8 +724,8 @@ int main(void)
 #endif
     for (i = 0; i < ROWS; i++) {
         printf("%6u  %s\n", rows[i], row_name[i]);
-        /* A NOR flash has no state record to write unless the word goes in before the header; without a request no trial. */
-        missing += rows[i] == 0u && !(i == STATE && NOR && !KW_CFG_BOOT_NO_RETAINED_RAM) &&
+        /* Without a request no trial. */
+        missing += rows[i] == 0u &&
                    !(i >= TRIAL_WORD && i <= TIDY && i != NEW_DEVICE && KW_CFG_BOOT_NO_RETAINED_RAM);
     }
     CHECK(missing == 0u && kw_sim_violations == 0u && failures == 0);

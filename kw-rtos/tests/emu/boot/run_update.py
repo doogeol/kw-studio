@@ -194,7 +194,7 @@ def update(w, good):
     w.send(good.hang(2, chip=0x4B7E), 'refused: identity (0x17); error: not a valid module (-9)')
     hang = good.hang(2)
     w.send(hang)
-    w.expect('update status', f'4 fw new v2 {len_of(hang)}\n')
+    w.expect('update status', f'4 fw pending v2 {len_of(hang)}\n')
     w.say('an image that hangs is in slot 4')
     w.write(b'update trial 4 5\r')
     n = len(w.starts)

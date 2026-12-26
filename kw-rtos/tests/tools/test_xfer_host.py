@@ -267,11 +267,13 @@ def image(version, name, kind=2, board=2, cpu=1, min_bl1=0, min_rom=0, size=5000
 class Updater(DeviceModel):
     """A device with an updater. after: what a trial does: 'runs', 'returns' (after the watchdog), 'silent', 'third',
     'dies' (it ends in its status command and the old image starts). boot: which
-    $KS,boot line: 'full', 'no_board' or 'none'. built_for: the board in the running image; the device is board 2."""
+    $KS,boot line: 'full', 'no_board' or 'none'. built_for: the board in the running image; the device is board 2.
+    old_updater: its installation leaves the state 'new', not 'pending'."""
 
-    def __init__(self, after='runs', boot='full', built_for=2, erase=0.5, bl1=3, checked=True, has_status=True):
+    def __init__(self, after='runs', boot='full', built_for=2, erase=0.5, bl1=3, checked=True, has_status=True, old_updater=False):
         super().__init__(build_id=b'A' * 20)
         self.after, self.boot, self.built_for, self.erase, self.checked = after, boot, built_for, erase, checked
+        self.old_updater = old_updater
         self.slots = {1: ['bl1', 'confirmed', bl1, b''], 2: ['bl1', 'confirmed', 1, b''], 3: ['fw', 'confirmed', 10, b'A' * 20],
                       4: ['fw', 'empty', 0, b'']}
         self.bl1, self.bl1_how, self.fw, self.fw_how = (1, 1, 3, 1) if bl1 else (0, 0, 3, 1)
@@ -376,12 +378,12 @@ class Updater(DeviceModel):
             data = bytes(self.received)
             n = next(n for n, x in self.slots.items() if x[0] == self.kind and n not in (self.bl1, self.fw))
             who = ident.in_bytes(data[4096:])
-            self.slots[n] = [self.kind, 'new', kwimg.Header(data).version, who.build_id if who else b'']
+            self.slots[n] = [self.kind, 'new' if self.old_updater else 'pending', kwimg.Header(data).version, who.build_id if who else b'']
             return self.ok()
         return 0
 
     def trial(self, slot, seconds):
-        if self.slots[slot][1] != 'new':
+        if self.slots[slot][1] not in ('new', 'pending'):
             return self.ok(-5)
         if self.after == 'silent':
             while True:
@@ -412,10 +414,17 @@ class Update(tooltest.ToolTest):
 
     def test_install_only(self):
         for device, options in (Updater(), ()), (Updater(checked=False), ('--raw',)), (Updater(checked=False, has_status=False), ('--raw',)):
-            self.run_it(device, image(11, 'B'), *options, out='4 fw new v11')
+            self.run_it(device, image(11, 'B'), *options, out='4 fw pending v11', text='the next reset of any cause tries it')
             self.assertTrue(self.sent)
             self.assertEqual(device.said[1:], ['update status'[7:]])
             self.assertEqual(device.fw, 3)
+        for device, data in (Updater(bl1=0), image(11, 'B')), (Updater(), image(4, 'L', kind=1)):       # the ROM waits for the request
+            self.run_it(device, data, text='nothing starts it by itself')
+
+    def test_older_updater(self):
+        device = Updater(old_updater=True)
+        self.run_it(device, image(11, 'B'), out='4 fw new v11')
+        self.run_it(Updater(old_updater=True), image(11, 'B'), '--trial', '60', '--confirm', out='slot 4, confirmed')
 
     def test_firmware_runs(self):
         device = Updater()

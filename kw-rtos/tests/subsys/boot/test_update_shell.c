@@ -223,15 +223,17 @@ static void test_upload(void)
         snprintf(head, sizeof head, "%s", put_line("fw", file_len, ""));
         snprintf(all, sizeof all, "%s\r\n>512\r\n>%u\r\nok\r\nkw> ", head, file_len - 512u);
         CHECK(strcmp(out, all) == 0);
-        CHECK(state(4) == KW_UPD_NEW && state(3) == KW_UPD_CONFIRMED && get_words(4) == 0u);
+        CHECK(state(4) == KW_UPD_PENDING && state(3) == KW_UPD_CONFIRMED && get_words(4) == TRIAL);
         CHECK(memcmp(raw(4), file, 128) == 0 && memcmp(raw(4) + 4096, file + 4096, file_len - 4096u) == 0);
         /* Nothing was destroyed before the header was here, and the slot was empty before the rest was asked for. */
         CHECK(changed_at_prompt[1] == 0u && changed_at_prompt[2] > 0u && changes(3) == 0u);
         CHECK(says("update status", "1 bl1 confirmed v3 1000 running\r\n2 bl1 confirmed v2 1000\r\n"
-                                    "3 fw confirmed v10 1000 running\r\n4 fw new v11 5000\r\n"));
+                                    "3 fw confirmed v10 1000 running\r\n4 fw pending v11 5000\r\n"));
     }
     image(1, 4, 700);
-    CHECK(run(put_line("bl1", file_len, "\r")) == 2 && ends("ok") && state(2) == KW_UPD_NEW);
+    CHECK(run(put_line("bl1", file_len, "\r")) == 2 && strstr(out, "(-7)") != NULL && prompts == 0u);       /* one trial at a time */
+    CHECK(says("update revoke 4", "ok\r\n"));
+    CHECK(run(put_line("bl1", file_len, "\r")) == 2 && ends("ok") && state(2) == KW_UPD_PENDING);
 }
 
 static void test_transfer_errors(void)
@@ -242,7 +244,7 @@ static void test_transfer_errors(void)
     CHECK(run(put_line("fw", file_len, "\r")) == 2 && silences == 1u && ends("error: transfer timed out"));
     CHECK(state(4) == KW_UPD_EMPTY && state(3) == KW_UPD_CONFIRMED);
     sender = GOOD;                                  /* that update is over: the next one works */
-    CHECK(run(put_line("fw", file_len, "\r")) == 2 && ends("ok") && state(4) == KW_UPD_NEW);
+    CHECK(run(put_line("fw", file_len, "\r")) == 2 && ends("ok") && state(4) == KW_UPD_PENDING);
 
     fresh();                                        /* a file that is sent without waiting is dropped before the prompt */
     image(2, 11, 5000);
@@ -330,7 +332,7 @@ static void test_two_shells(void)
     feed(&b, line, len);
     feed(&b, file, 512);
     feed(&b, file + 512, file_len - 512u);
-    CHECK(strstr(out, "ok\r\n") != NULL && state(4) == KW_UPD_NEW);
+    CHECK(strstr(out, "ok\r\n") != NULL && state(4) == KW_UPD_PENDING);
 }
 static void test_refusals(void)
 {
@@ -349,16 +351,16 @@ static void test_refusals(void)
     image(2, 9, 5000);
     refused("fw", "refused: version, BL1 version or rollback level\r\nerror: built for another CPU or module ABI (-10)");
     snprintf(line, sizeof line, "%s", put_line("fw", file_len, " down\r"));
-    CHECK(run(line) == 2 && ends("ok") && state(4) == KW_UPD_NEW);
+    CHECK(run(line) == 2 && ends("ok") && state(4) == KW_UPD_PENDING);
 
     blank();                                        /* the running image is not confirmed */
     place(3, 10, 0);
     start(KW_BOOT_RESET_PIN, 3);
     image(2, 11, 5000);
     CHECK(run(put_line("fw", file_len, "\r")) == 2 && prompts == 0u && strstr(out, "(-5)") != NULL);
-    CHECK(run(put_line("fw", file_len, " force\r")) == 2 && ends("ok") && state(4) == KW_UPD_NEW);
+    CHECK(run(put_line("fw", file_len, " force\r")) == 2 && ends("ok") && state(4) == KW_UPD_PENDING);
     image(2, 9, 5000);
-    CHECK(run(put_line("fw", file_len, " force down\r")) == 2 && ends("ok") && state(4) == KW_UPD_NEW);
+    CHECK(run(put_line("fw", file_len, " force down\r")) == 2 && ends("ok") && state(4) == KW_UPD_PENDING);
 }
 
 /* The block of a vector, on the one core and at the clock of this set. */
@@ -513,12 +515,12 @@ static void test_file(void)
     }
     CHECK(r && n > 200u);
     reads_left = ~0u;
-    CHECK(says("update file fw a.img", "ok\r\n") && state(4) == KW_UPD_NEW);
+    CHECK(says("update file fw a.img", "ok\r\n") && state(4) == KW_UPD_PENDING);
     CHECK(run("update file fw a.img up\r") == 2 && strstr(out, "       update file bl1|fw ") != NULL);
     image(2, 9, 5000);
     CHECK(kw_fs_write_file(&fs, "old.img", file, file_len) == KW_OK);
     CHECK(run("update file fw old.img\r") == 2 && strstr(out, "(-10)") != NULL);
-    CHECK(says("update file fw old.img down force", "ok\r\n") && state(4) == KW_UPD_NEW);
+    CHECK(says("update file fw old.img down force", "ok\r\n") && state(4) == KW_UPD_PENDING);
 }
 #endif
 

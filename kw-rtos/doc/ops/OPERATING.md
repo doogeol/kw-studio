@@ -98,6 +98,7 @@ python3 scripts/kw version build/emu_m3-make/images/diag_shell/diag_shell.elf bu
 공장에서 처음 쓰는 법은 [공장에서 준비할 것](../boot.md#공장에서-준비할-것), 현장의 장치는 [kw update](../boot.md#kw-update)다. 요점만 적으면 이렇다.
 
 - 먼저 시험하고(`--trial 60`) 나중에 확정한다(`--confirm`). 확정하기 전에는 리셋 한 번으로 옛 펌웨어가 돌아온다.
+- 설치만 해 두지 않는다. BL1이 있는 장치는 다음 리셋이 새 펌웨어를 워치독 없이 시험한다. `--trial`을 함께 주거나, 거두려면 `update revoke <슬롯>`이다.
 - 장치가 많으면 한 대, 몇 대, 나머지의 순서로 한다. 단계 사이에 `kw status`로 비정상 시작의 수가 0인지 본다.
 - 되돌리는 방법은 셋이다: 확정 전이면 리셋, 확정 뒤이면 옛 `.img`를 `--downgrade`로 설치, 장치가 답하지 않으면 전원을 껐다 켠다.
 

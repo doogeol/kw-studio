@@ -115,5 +115,9 @@ kw_add_update_control(update_cache_wipe_control "        r = kw_part_sync(p);\n 
   "        r = KW_OK;\n    if (r != KW_OK)\n        return r;\n    r = slot_read" ${cached})
 kw_add_update_control(update_cache_word_control "${sync}        r = slot_read(p, STATE_AT" "        r = slot_read(p, STATE_AT" ${cached})
 kw_add_update_control(update_cache_header_control "${sync}        r = slot_read(p, 0" "        r = slot_read(p, 0" ${cached})
-kw_add_update_control(update_cache_record_control "        r = kw_part_sync(p);            /*" "        r = KW_OK;            /*" ${cached}
-  CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=1)
+foreach(advance 0 1)                                                # the word "trial" and the word "confirm" are lost
+  kw_add_update_control(update_cache_record${advance}_control "        r = kw_part_sync(p);            /*" "        r = KW_OK;            /*" ${cached}
+    CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=${advance})
+endforeach()
+# It installs without a word (contract 4.2): a complete header that nothing calls a trial.
+kw_add_update_control(update_cut_word_control "can_try(u->slot) ? WORD_TRIAL : WORDS" "WORDS" ${cut} OVERLAYS update_boot.overlay.dts)

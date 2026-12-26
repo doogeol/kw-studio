@@ -22,8 +22,9 @@ medium  Files for the production line, for firmware slots only: 1 eMMC boot area
         area, 3 SPI NOR.  Each file begins at the first slot that is named; the address to write it to is printed.
 
 send    Installs the file through the shell of a running firmware, over a serial line: the command "update put", whose two
-        prompts it waits for.  Nothing starts the image: that is "update trial" (doc/boot.md).  PORT is a terminal device,
-        8N1 without flow control, and nobody else may read from it meanwhile.  Not on Windows.
+        prompts it waits for.  "update trial" starts the image, and should come at once: behind a BL1 the next reset of
+        any cause tries a firmware, too, without a watchdog (doc/boot.md).  PORT is a terminal device, 8N1 without flow
+        control, and nobody else may read from it meanwhile.  Not on Windows.
 
 The format is that of the boot contract 1.0 (boot-contract.md in the documents of the repository), sections 2 and 3.
 Numbers are decimal or 0x...  The same input gives the same bytes.  Exit status: 0 ok, 1 refused or not usable, 2 bad
@@ -496,6 +497,8 @@ def cmd_send(a):
     finally:
         port.close()
     print(f'{a.port}: {why or f"version {h.version} is installed; update status shows its slot, update trial starts it"}')
+    if not why and h.type == FIRMWARE:
+        print(f'{a.port}: behind a BL1 the next reset of any cause tries it, too, and without a watchdog')
     return 1 if why else 0
 
 

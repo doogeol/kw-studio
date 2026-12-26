@@ -1,6 +1,7 @@
 /* kw-rtos: writes images into the boot slots, starts trials and confirms them (kw/update.h). The formats of header and state
- * record and the order of all writes are those of the boot contract. An error or a loss of power at any point leaves the slot
- * under work without a header that a loader accepts, or with a state record that starts nothing by itself. */
+ * record and the order of all writes are those of the boot contract: the state record goes in before the header (4.2). An error or
+ * a loss of power at any point leaves the slot under work without a header that a loader accepts, or with the complete image and
+ * its word "trial", with which it starts on trial only. */
 #include <stddef.h>
 #include <string.h>
 #include <devicetree_generated.h>
@@ -56,7 +57,7 @@ SLOT_AT(4, 2, 128, 3200, 0x90000, 896);
 
 #define HDR_MAGIC    0x474D494Bu
 /* State words, each in a unit of 16 bytes: set if equal to hdr_crc ^ marks[]. The word "tried" is there WORDS_TRIED times. */
-enum { WORD_CONFIRM, WORD_TRIAL, WORD_TRIED, WORDS_TRIED = 4 };
+enum { WORD_CONFIRM, WORD_TRIAL, WORD_TRIED, WORDS_TRIED = 4, WORDS = WORD_TRIED + WORDS_TRIED };
 static const uint32_t marks[] = { 0x4B4F4B4Fu, 0x4C495254u, 0x44495254u };
 
 struct image_head {
@@ -264,10 +265,14 @@ static int check_payload(const struct kw_partition *p, const uint8_t *head)
     return r;
 }
 
-/* The payload is on the medium: checks it against the header, then writes state record and header, the header last. */
-static int seal(const struct kw_partition *p, const uint8_t *head, uint32_t confirmed)
+/* The payload is on the medium: checks it against the header, then writes the state record with this one word (WORDS: none) and
+ * the header, the header last. */
+static int seal(const struct kw_partition *p, const uint8_t *head, uint32_t word)
 {
     uint32_t id;
+#if !ON_NOR
+    uint32_t i;
+#endif
     int r = kw_part_sync(p);
 
     if (r == KW_OK)
@@ -276,21 +281,22 @@ static int seal(const struct kw_partition *p, const uint8_t *head, uint32_t conf
         return r;
     memcpy(&id, head + offsetof(struct image_head, hdr_crc), sizeof id);
 #if ON_NOR
-    if (confirmed)
-        r = set_word(p, WORD_CONFIRM, id);
+    if (word < WORDS)
+        r = set_word(p, word, id);
     if (r == KW_OK)
         r = slot_write(p, 0, head, sizeof(struct image_head));
 #else
     memset(upd.block.b, 0xFF, BLOCK);
-    if (confirmed)
-        upd.block.w[4u * WORD_CONFIRM] = id ^ marks[WORD_CONFIRM];
+    if (word < WORDS)
+        upd.block.w[4u * word] = id ^ marks[word];
     r = slot_write(p, STATE_AT, upd.block.b, BLOCK);
     if (r == KW_OK)
         r = kw_part_sync(p);            /* a device with a cache may write the later block first */
     if (r == KW_OK)
         r = slot_read(p, STATE_AT);
-    if (r == KW_OK && upd.block.w[4u * WORD_CONFIRM] != (confirmed ? id ^ marks[WORD_CONFIRM] : 0xFFFFFFFFu))
-        r = KW_EIO;
+    for (i = 0; i < WORDS && r == KW_OK; i++)
+        if (upd.block.w[4u * i] != (i == word ? id ^ marks[word] : 0xFFFFFFFFu))
+            r = KW_EIO;
     if (r == KW_OK) {
         memset(upd.block.b, 0xFF, BLOCK);
         memcpy(upd.block.b, head, sizeof(struct image_head));
@@ -338,6 +344,13 @@ static uint32_t how(uint32_t type)
 static int behind_bl1(void)
 {
     return kw_boot_info()->bl1_how != KW_BOOT_HOW_NONE;
+}
+
+/* 1: something can start the image in this slot on trial. The ROM does it for a request only, which the RAM has to keep over the
+ * reset; a BL1 goes by the word on the medium. */
+static int can_try(uint32_t slot)
+{
+    return !KW_CFG_BOOT_NO_RETAINED_RAM || (slot > 2u && behind_bl1());
 }
 
 /* The checks 0x11 to 0x1B of the contract, in its order, on the header in upd.block. Returns the first that fails, or 0. Fills
@@ -747,7 +760,7 @@ int kw_update_finish(struct kw_update *u)
     upd.writer = NULL;
     r = u->total == 0u || u->pos != u->total ? KW_EINVAL : guard_open(upd.target);
     if (r == KW_OK)
-        r = seal(u->part, u->head, u->flags & KW_UPDATE_F_CONFIRMED);
+        r = seal(u->part, u->head, (u->flags & KW_UPDATE_F_CONFIRMED) ? WORD_CONFIRM : can_try(u->slot) ? WORD_TRIAL : WORDS);
     return leave(r);
 }
 
@@ -773,7 +786,7 @@ static int prepare_trial(uint32_t slot)
         return KW_ENODEV;
     if (v[slot].s.state < KW_UPD_NEW)
         return KW_ENOENT;
-    if (v[slot].s.running || v[slot].s.state > KW_UPD_PENDING || (KW_CFG_BOOT_NO_RETAINED_RAM && (slot <= 2u || !behind_bl1())))
+    if (v[slot].s.running || v[slot].s.state > KW_UPD_PENDING || !can_try(slot))
         return KW_EPERM;
     if (pending(v) & ~(1u << slot))
         return KW_EBUSY;
@@ -932,7 +945,7 @@ static int mirror(void)
         if (r == KW_OK)
             r = slot_write(to, off, upd.block.b, BLOCK);
     }
-    return r == KW_OK ? seal(to, head, 1) : r;
+    return r == KW_OK ? seal(to, head, WORD_CONFIRM) : r;
 }
 
 int kw_update_mirror_bl1(void)

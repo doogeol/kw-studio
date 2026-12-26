@@ -97,7 +97,7 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `qemu_m3` | `mps2_an385` | `cortex-m3` | 1 | QEMU에서 실행: 예제와 커널 시험 ([qemu.md](qemu.md)). 임시 값이 없는 보드 |
 | `qemu_m4f` | `mps2_an386` | `cortex-m4f` (또는 `cortex-m4`) | 1 | 같음. FPU |
 | `qemu_m7f` | `mps2_an500` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 1 | 같음. FPU, 캐시 |
-| `ref_m0` | `kwref_arm` | `cortex-m0` | 2 | 예제 |
+| `ref_m0` | `kwref_arm_m0` | `cortex-m0` | 2 | 예제. 칩은 번호만 ROM과 BL1의 Cortex-M0 칩과 같다. 클록과 주소가 달라서 부팅 사슬로 시작하지는 못한다 |
 | `ref_m3` | `kwref_arm_m3` | `cortex-m3` | 2 | 모든 예제. ROM과 BL1이 같은 칩에 있어서 부팅 사슬 전체를 시험하는 보드 ([boot.md](boot.md#사슬-전체의-시험)) |
 | `ref_m3_n` | `kwref_arm_m3` | `cortex-m3` | 2 | 파생 예: eMMC가 없고 부팅 슬롯이 SPI 플래시에 있다. 이것도 사슬로 시험한다 |
 | `ref_m3_r2` | `kwref_arm_r1` | `cortex-m3` | 4 | 파생 예: 칩 개정판을 쓰는 보드 개정판 |

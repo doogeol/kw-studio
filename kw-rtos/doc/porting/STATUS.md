@@ -16,7 +16,7 @@ By hand: no log proves these items. The level counts only if somebody has checke
 | qemu_m3 |  | mps2_an385 <- mps2 | cortex-m3 | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m4f | qemu_m3 | mps2_an386 <- mps2 | cortex-m4f | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m7f | qemu_m3 | mps2_an500 <- mps2 | cortex-m7f | - | no port-check.json |  |  |  |  |  | emulated |
-| ref_m0 |  | kwref_arm | cortex-m0 | - | no port-check.json |  |  |  |  |  |  |
+| ref_m0 |  | kwref_arm_m0 <- kwref_arm | cortex-m0 | - | no port-check.json |  |  |  |  |  |  |
 | ref_m3 |  | kwref_arm_m3 <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
 | ref_m3_b | ref_m3 | kwref_arm_b <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
 | ref_m3_n | ref_m3 | kwref_arm_m3 <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |

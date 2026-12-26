@@ -6,12 +6,18 @@
  * update, every step a call of the application:
  *
  *     kw_update_init()                          at every start, once the storage device is ready
- *     kw_update_begin(), _write()..., _finish()     the image lies in the other slot; while the pair has a confirmed image,
- *                                               nothing starts it yet
- *     kw_update_trial(slot, seconds)            resets; the new image is started once
+ *     kw_update_begin(), _write()..., _finish()     the image lies in the other slot, marked for one trial
+ *     kw_update_trial(slot, seconds)            right behind it: resets; the new image is started on trial, under a watchdog
  *     kw_update_init(), kw_update_result()      in the new image: KW_UPD_R_TRIAL; now it tests itself
  *     kw_update_confirm()                       it is accepted. Without this every later reset starts the old image, whose
  *                                               kw_update_result() is KW_UPD_R_RETURNED
+ *
+ * Behind a BL1 an installed firmware is armed: the next reset of any cause starts it on trial, also without kw_update_trial(), and
+ * then without its seconds. So call kw_update_trial() at once, or take the installation back with kw_update_revoke(). A BL1, and a
+ * firmware that the ROM loads, starts through kw_update_trial() only, as long as the pair has a confirmed image.
+ *
+ * "Once" below is the number of trial starts of a common BL1. One that was built for N > 1 of them starts the image N times before
+ * the old one comes back, the later times without the seconds of kw_update_trial().
  *
  * A device whose firmware carries no confirm word from the factory starts it as KW_UPD_R_LAST_RESORT. That firmware confirms
  * itself in the same way: until it has, updates are refused, and there is nothing to come back to.
@@ -51,9 +57,11 @@ extern "C" {
 enum kw_update_state {
     KW_UPD_EMPTY,       /* the first block is all 0x00 or all 0xFF */
     KW_UPD_INVALID,     /* no loader of this device would start it: see reject */
-    KW_UPD_NEW,         /* usable: what kw_update_finish() leaves. Nothing starts it by itself while the pair has a confirmed
-                         * image. Without one the next reset starts the highest version, this one too, as last resort */
-    KW_UPD_PENDING,     /* a trial was asked for, and no loader has recorded one */
+    KW_UPD_NEW,         /* usable, without a mark: a tool has placed it, or nothing can try it (kw_update_finish()). Nothing starts
+                         * it by itself while the pair has a confirmed image. Without one the next reset starts the highest version,
+                         * this one too, as last resort */
+    KW_UPD_PENDING,     /* marked for a trial, and none is recorded yet: what kw_update_finish() leaves. A BL1 tries a firmware in
+                         * this state at the next reset */
     KW_UPD_TRIED,       /* a trial has started and has not ended with a confirmation. It gets no other one: install it again */
     KW_UPD_CONFIRMED    /* ran and was accepted */
 };
@@ -77,12 +85,14 @@ struct kw_update_slot {
 /* What this start was. */
 enum kw_update_result {
     KW_UPD_R_NONE,          /* a start like any other */
-    KW_UPD_R_TRIAL,         /* the first start of a new firmware or a new BL1: test, then kw_update_confirm() */
+    KW_UPD_R_TRIAL,         /* the first start of a new firmware or a new BL1: test, then kw_update_confirm(). Behind a BL1 also
+                             * without a call of kw_update_trial(): a reset came behind kw_update_finish() */
     KW_UPD_R_LAST_RESORT,   /* a running image is not confirmed and was started because there is no confirmed one: as above */
     KW_UPD_R_RETURNED       /* kw_update_trial() was called before the last reset, and the new image did not start or did not
                              * confirm itself. Its slot is KW_UPD_TRIED now (KW_UPD_INVALID with tried > 0, if this
                              * firmware would refuse an image that a loader has tried). Not reported without such a slot:
-                             * then the reset came just behind the confirm word */
+                             * then the reset came just behind the confirm word. A trial that a BL1 began by itself, or one
+                             * that ended with a loss of power, shows in the state of its slot only */
 };
 
 /* Flags of kw_update_begin(). */
@@ -90,9 +100,9 @@ enum kw_update_result {
                                          * destroys the header of the other one if that would win at the next reset */
 #define KW_UPDATE_F_FORCE     0x02u     /* write although the running slot is not confirmed; never into the last confirmed slot
                                          * of a pair. DANGER: without a confirmed image in the pair there is no way back. The next
-                                         * reset, whatever its cause, starts the higher version without a trial and without a
-                                         * watchdog, and so does every reset after a trial that failed. Where the running image
-                                         * works, call kw_update_confirm() instead */
+                                         * reset, whatever its cause, starts the new image without a watchdog (the ROM: if its
+                                         * version is the higher one), and every reset after a trial that failed starts the higher
+                                         * version again. Where the running image works, call kw_update_confirm() instead */
 #define KW_UPDATE_F_CONFIRMED 0x04u     /* the image is confirmed in advance, without a trial and without a way back: for a chip
                                          * with KW_CFG_BOOT_NO_RETAINED_RAM=1 and an image that the ROM loads (a BL1; a firmware
                                          * when no BL1 runs). Not together with KW_UPDATE_F_DOWNGRADE */
@@ -141,7 +151,7 @@ enum kw_update_result kw_update_result(void);
  *   KW_EPERM   the running slot is not confirmed (without KW_UPDATE_F_FORCE); the target is the last confirmed slot of its pair;
  *              the partition or its device is read-only; or KW_UPDATE_F_CONFIRMED is not allowed here
  *   KW_EBUSY   an update is open already (see kw_update_abort(NULL) if its holder is gone), or a slot of the other pair waits for
- *              its trial (KW_UPD_PENDING)
+ *              its trial (KW_UPD_PENDING), which begins with its kw_update_finish(): try or revoke that one first
  *   KW_EPROT   a byte of the slot is write-protected in the flash chip
  *   KW_EIO     the target cannot be read and may hold the last confirmed image of its pair */
 int kw_update_begin(struct kw_update *u, uint32_t type, uint32_t flags);
@@ -162,10 +172,12 @@ int kw_update_begin(struct kw_update *u, uint32_t type, uint32_t flags);
  *   KW_EPROT, KW_EIO */
 int kw_update_write(struct kw_update *u, const void *data, uint32_t len);
 
-/* The file is complete: reads the payload back, compares its CRC and writes the header, last of all. The slot is KW_UPD_NEW then,
- * with KW_UPDATE_F_CONFIRMED it is KW_UPD_CONFIRMED. If no image of the pair is confirmed (KW_UPDATE_F_FORCE), the next reset may
- * start it without kw_update_trial(). In any case the update is over; after an error the slot has no header, or the one it had if
- * fewer than 512 bytes were taken.
+/* The file is complete: reads the payload back, compares its CRC, writes the mark for a trial and, last of all, the header. So
+ * the power may fail at any point, and no image without its mark is left. The slot is KW_UPD_PENDING then, with
+ * KW_UPDATE_F_CONFIRMED it is KW_UPD_CONFIRMED. KW_UPD_NEW, without a mark, only if nothing can try the image: with
+ * KW_CFG_BOOT_NO_RETAINED_RAM=1 one that the ROM loads. Behind a BL1 the next reset starts a firmware on trial, see above. If no
+ * image of the pair is confirmed (KW_UPDATE_F_FORCE), the ROM may start it without kw_update_trial(), too. In any case the update is
+ * over; after an error the slot has no header, or the one it had if fewer than 512 bytes were taken.
  *   KW_OK
  *   KW_EINVAL  bytes are missing; or *u is not the open update
  *   KW_EIO     what the medium holds is not what the header says */
@@ -177,7 +189,8 @@ int kw_update_finish(struct kw_update *u);
  * KW_EINVAL from its next call. */
 void kw_update_abort(struct kw_update *u);
 
-/* Asks for one start of the image in `slot` and resets. wdt_s: seconds of the watchdog that the loader starts with it, where the
+/* Asks for one start of the image in `slot` and resets. An installed image has its mark already, and nothing is written to the
+ * medium; one in the state KW_UPD_NEW gets it here. wdt_s: seconds of the watchdog that the loader starts with it, where the
  * chip has one, 0 to 255; 0: none. They must cover the way to kw_update_confirm(). They are lost with the power: if it fails
  * between the state on the medium and the reset, a BL1 tries the image at the next start without that watchdog, and an image that
  * hangs then stands until the power is switched off and on. Returns only with an error:
@@ -187,7 +200,7 @@ void kw_update_abort(struct kw_update *u);
  *              the chip cannot keep the request over a reset (KW_CFG_BOOT_NO_RETAINED_RAM); or the partition is read-only
  *   KW_EBUSY   another slot waits for its trial (confirm, revoke or try that one first), or an update is open
  *   KW_EPROT   the first 4 KiB of the slot are write-protected
- *   KW_EIO     the state could not be written */
+ *   KW_EIO     the mark could not be written */
 int kw_update_trial(uint32_t slot, uint32_t wdt_s);
 
 /* Accepts what runs, the BL1 first, then the firmware, as far as they were started from the slots of this board. Ends the state

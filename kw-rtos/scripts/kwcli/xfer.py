@@ -329,10 +329,15 @@ def _update(ctx, a, device, data, h, kind, new_id):
     if not a.trial:
         for slot, word, state, version, runs in now:
             print(f'{slot} {word} {state} v{version}{" running" * runs}')
-        ctx.say('nothing starts it by itself: "update trial <slot> <seconds>", or --trial')
+        behind_bl1 = boot['slots'] >> 16 if boot else any(word == 'bl1' and runs for slot, word, state, version, runs in now)
+        if kind == 'fw' and behind_bl1:
+            ctx.say('WARNING: the next reset of any cause tries it, without a watchdog: "update trial <slot> <seconds>" tries it with '
+                    'one, "update revoke <slot>" takes it back')
+        else:
+            ctx.say('nothing starts it by itself: "update trial <slot> <seconds>", or --trial')
         return 0
     target = next((slot for slot, word, state, version, runs in now
-                   if word == kind and state == 'new' and version == h.version and not runs), None)
+                   if word == kind and state in ('pending', 'new') and version == h.version and not runs), None)
     if target is None:
         raise Stop(f'{device.name}: no slot holds the new image: {now}', 1)
     lines = ask(device, f'update trial {target} {a.trial}', r'error: .*|usage: .*', 2)          # good: no answer, a reset
