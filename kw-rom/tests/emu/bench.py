@@ -60,7 +60,7 @@ def arrived(rig, image, **block):
     if rig.emmc and rig.emmc.log and rig.emmc.log[-1][0]:       # also when the image came from another medium
         raise Broken('the last command to the eMMC is CMD%d, not CMD0' % rig.emmc.log[-1][0])
     if rig.nor:
-        expect('NOR chip select', rig.nor.control & 2, 0)
+        expect('NOR chip select', rig.nor.selected, False)
     if rig.uart and rig.uart.ready_at > rig.m.steps:
         raise Broken('a byte is still on the line, for %d clocks: an image that sets up the UART now cuts it off' % (
             rig.uart.ready_at - rig.m.steps))

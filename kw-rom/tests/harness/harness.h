@@ -98,7 +98,7 @@ struct nor {                            /* SPI NOR and its controller, model_nor
     uint32_t spi_stops_at;              /* it finishes none from byte number n of this start on; 0 = never */
     uint32_t spi_loses;                 /* it does not finish byte number n of this start, but those after it; 0 = none */
 };
-enum { SPI_READS_FF = 1, SPI_READS_0 }; /* what the data and status registers of a dead controller show: 0 = no clock */
+enum { SPI_READS_FF = 1, SPI_READS_0 }; /* what every register of a dead controller shows: 0 = no clock */
 struct uart {                           /* sender of the recovery stream and the UART, model_uart.c */
     const uint8_t *file;                /* what it sends, 512 bytes for each '?'; 0 = nobody there */
     uint32_t len;

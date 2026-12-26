@@ -106,13 +106,13 @@ def waits_of(c):
             ('end of data', 1000, 'dwcmshc_read512', ('kw_dev_emmc0', ram), {status: 0x20}, True)]
     if c.KW_DT_BOOT_NOR:
         waits += [('SPI byte', 10, 'xspi_xfer', ('kw_dev_spi0', 0), {}, True),
-                  ('NOR busy', 500, 'spi_nor_init', ('kw_dev_nor0',), {spi + 8: 1, spi + 4: 0xFF}, True)]
+                  ('NOR busy', 500, 'spi_nor_init', ('kw_dev_nor0',), {spi + 12: 2, spi + 8: 0xFF}, True)]
     if c.KW_DT_BOOT_STREAM:
         waits += [('UART transmitter', 10, 'xuart_putc', ('kw_dev_uart0', 0x3F), {}, False),
                   ('UART idle', 10, 'xuart_flush', ('kw_dev_uart0',), {}, False),
                   ('UART receiver never empty', 1, 'xuart_init', ('kw_dev_uart0',), {uart + 4: 1}, False),
-                  ('first byte of a block', 2000, 'stream_read', (0, ram), {uart + 4: 2}, True),
-                  ('next byte of a block', 1000, 'stream_read', (0, ram), {uart + 4: lambda n: 3 if n == 2 else 2}, True)]
+                  ('first byte of a block', 2000, 'stream_read', (0, ram), {uart + 4: 6}, True),
+                  ('next byte of a block', 1000, 'stream_read', (0, ram), {uart + 4: lambda n: 7 if n == 2 else 6}, True)]
     return waits
 
 

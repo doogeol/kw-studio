@@ -60,11 +60,13 @@ MISTAKES = (
     ('E06', 'reg = <0x40060000 0x1000>;', 'reg = <0x40060000 0x1000>; status = "okay";', None),
     ('E06', 'chosen {', 'chosen { more { };', 'chosen {'),
     ('E07', 'kw,divider = <69>;', '', None),
+    ('E07', 'kw,divider = <0>;', '', 'spi0:'),
     ('E07', 'kw,chip-id = <0x4B7E>;', '', ''),
     ('E07', 'ranges;', 'serial@0 { compatible = "kw,placeholder-uart"; reg = <0 4>; kw,divider = <1>; };', None),     # no label
     ('E07', 'kw,boot-media = <3 1>;', '', 'chosen {'),
     ('E08', 'kw,divider = <69>', 'kw,divider = <0>', None),                             # min
-    ('E08', 'kw,divider = <69>', 'kw,divider = <0x10000>', None),                       # u16
+    ('E08', 'kw,divider = <69>', 'kw,divider = <0x100000>', None),                      # max
+    ('E08', 'kw,divider = <0>', 'kw,divider = <0x10000>', None),                        # u16
     ('E08', 'kw,divider = <69>', 'kw,divider = <69 1>', None),
     ('E08', 'kw,divider = <69>', 'kw,divider = "69"', None),
     ('E08', 'kw,fifo-offset = <0x200>', 'kw,fifo-offset = <0x180>', None),              # enum
@@ -128,7 +130,7 @@ MISTAKES = (
 # file below dts/bindings/, text, what replaces it; all are E18
 WRONG_BINDINGS = (
     ('serial/xuart.json', '"driver":', '"drivers":'),
-    ('serial/xuart.json', '"type": "u16"', '"type": "u12"'),
+    ('spi/xspi.json', '"type": "u16"', '"type": "u12"'),
     ('serial/xuart.json', '"min": 1', '"least": 1'),
     ('serial/xuart.json', '"min": 1', '"min": 1, "default": 0'),
     ('serial/xuart.json', '"prop": "kw,divider", ', ''),

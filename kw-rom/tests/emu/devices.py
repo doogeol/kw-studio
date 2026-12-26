@@ -422,8 +422,11 @@ class SdhciHost(EmmcHost):
 # ---- SPI NOR on the placeholder controller of drivers/spi/xspi.c -------------------------------------------------------
 
 class SpiNor:
-    BYTE = 16                                       # clocks of one byte on the line
-    STATUS = (0x08,)
+    """Registers of the controller: 0x00 control, 0x04 divider, 0x08 data, 0x0C status. Its FIFOs hold one byte each here: nobody
+    told the ROM how deep they are. One byte takes 16 x (divider + 1) clocks."""
+    EN, SELECTED = 1, 1 << 16                       # of control; bits 10:8 = 0 are the number of the chip select
+    BUSY, RXVALID, TXNF = 1, 2, 4                   # of status
+    STATUS = (0x0C,)
 
     def __init__(self, chip, clock):
         self.chip, self.clock = chip, clock
@@ -432,17 +435,22 @@ class SpiNor:
         self.power_on_reset()
 
     def power_on_reset(self):
-        self.control, self.sent, self.ready_at, self.shifted, self.enable = 0, None, 0, 0xFF, False
+        self.control, self.divider, self.sent, self.ready_at, self.shifted = 0, None, None, 0, None
+
+    @property
+    def selected(self):
+        return bool(self.control & self.SELECTED)
 
     def read(self, addr, size, core):
         o = addr - self.chip.KW_DT_SPI0_BASE
-        done = self.clock() >= self.ready_at
+        busy = self.clock() < self.ready_at
+        if o == 0x0C:
+            return self.TXNF | (self.BUSY if busy else self.RXVALID if self.shifted is not None else 0)
         if o == 8:
-            return int(done)
-        if o == 4:
-            if not done:
-                raise Broken('SPI data read before the byte is finished')
-            return self.shifted
+            if busy or self.shifted is None:
+                raise Broken('SPI data read before the byte is finished, or twice')
+            byte, self.shifted = self.shifted, None
+            return byte
         raise Broken('read of SPI register 0x%X' % o)
 
     def write(self, addr, size, value, core):
@@ -450,17 +458,30 @@ class SpiNor:
         if self.clock() < self.ready_at:
             raise Broken('SPI register 0x%X written inside a byte' % o)
         if o == 0:
-            if not value & 1:
-                raise Broken('SPI controller switched off')
-            if value & 2 and not self.control & 2:
+            if value not in (0, self.EN, self.EN | self.SELECTED):
+                raise Broken('SPI control %08X: a mode that the flash does not know' % value)
+            if value and self.divider is None:
+                raise Broken('SPI controller switched on without a divider')
+            if value & self.SELECTED and not self.selected:
                 self.sent = []
+            if self.selected and self.shifted is not None:
+                raise Broken('the SPI chip select changes with a byte that nobody took')
             self.control = value
         elif o == 4:
-            if not self.control & 2:
+            if self.control:
+                raise Broken('the SPI divider changes while the controller is on')
+            if value != self.chip.KW_DT_SPI0_DIV:
+                raise Broken('SPI divider %d' % value)
+            self.divider = value
+        elif o == 8:
+            if not self.selected:
                 raise Broken('a byte without chip select')
+            if self.shifted is not None:
+                raise Broken('a byte before the last one was taken')
             self.shifted = self.exchange(value & 0xFF)
-            self.ready_at = self.clock() + self.BYTE
-            self.line_clocks += self.BYTE
+            clocks = 16 * (self.divider + 1)
+            self.ready_at = self.clock() + clocks
+            self.line_clocks += clocks
         else:
             raise Broken('write to SPI register 0x%X' % o)
 
@@ -493,8 +514,10 @@ class SpiNor:
 # ---- UART on the placeholder controller of drivers/serial/xuart.c ------------------------------------------------------
 
 class Uart:
-    """Real byte timing, a receiver that holds one byte. `sender` is the other end of the line: feed(byte) gets what the
+    """Registers: 0x00 data, 0x04 status, 0x08 control, 0x0C divider. Real byte timing, a receiver that holds one byte, a
+    transmitter that takes one beside the one it is sending: nobody told the ROM how deep the FIFOs are. `sender` is the other end of the line: feed(byte) gets what the
     ROM has sent and returns the bytes of the answer, which arrive back to back after `latency` seconds."""
+    ON_8N1 = 0x301                                  # control: on, 8 data bits, no parity, one stop bit, no interrupt
     STATUS = (0x04,)
 
     def __init__(self, chip, clock, sender=None, latency=0.0005):
@@ -518,7 +541,7 @@ class Uart:
         o, now = addr - self.chip.KW_DT_UART0_BASE, self.clock()
         self.pump(now)
         if o == 4:
-            return (self.held is not None) | (now >= self.ready_at) << 1
+            return (self.held is not None) | (now + self.char >= self.ready_at) << 1 | (now >= self.ready_at) << 2
         if o == 0:
             if self.held is None:
                 raise Broken('read of an empty receiver')
@@ -533,17 +556,17 @@ class Uart:
             self.first_use = now
         if o in (8, 12) and now < self.ready_at:
             raise Broken('the UART is set up again while a byte is being sent')
-        if o == 8:
+        if o == 12:
             self.divider = value
-        elif o == 12:
+        elif o == 8:
             self.control = value
         elif o == 0:
             baud = self.chip.KW_DT_RESET_HZ / self.divider if self.divider else 0
-            if self.control != 3 or abs(baud / BAUD - 1) > 0.02:
+            if self.control != self.ON_8N1 or abs(baud / BAUD - 1) > 0.02:
                 raise Broken('UART used with control %d at %d baud' % (self.control, baud))
-            if now < self.ready_at:
-                raise Broken('UART written while it sends')
-            self.ready_at = now + self.char
+            if now + self.char < self.ready_at:
+                raise Broken('UART written while the transmitter has no room')
+            self.ready_at = max(now, self.ready_at) + self.char
             self.output.append(value & 0xFF)
             if self.sender:
                 at = max([self.ready_at + self.latency * self.chip.KW_DT_RESET_HZ] + [t for t, _ in list(self.line)[-1:]])

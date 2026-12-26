@@ -1,4 +1,7 @@
 {
   "compatible": "kw,placeholder-spi", "driver": "xspi", "class": "spi", "source": "drivers/spi/xspi.c",
-  "cfg": [{"name": "base", "type": "u32", "reg": 0}]
+  "cfg": [
+    {"name": "base", "type": "u32", "reg": 0},
+    {"name": "div", "type": "u16", "prop": "kw,divider"}
+  ]
 }

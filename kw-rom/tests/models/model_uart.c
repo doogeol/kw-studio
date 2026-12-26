@@ -1,7 +1,8 @@
 /* Host tests: PLACEHOLDER UART of drivers/serial/xuart.c and the sender of the recovery stream at the other end of the line.
  *
- * UART: 0x00 data, 0x04 status (bit 0 byte received, bit 1 transmitter idle), 0x08 divider, 0x0C control. The receiver
- * holds one byte: a second one that arrives before the first was read overwrites it, like on a UART without FIFO.
+ * UART: 0x00 data, 0x04 status (bit 0 byte received, bit 1 room to send, bit 2 transmitter idle), 0x08 control, 0x0C divider.
+ * The unit has FIFOs, whose depth nobody told the ROM: here both are as small as they can be. The receiver holds one byte: a
+ * second one that arrives before the first was read overwrites it. The transmitter takes one byte beside the one it is sending.
  * Whoever writes divider or control while a byte is being sent spoils that byte: a failure.
  * Sender: gives the next 512 bytes of its file for each '?' and nothing unasked (contract 3.3). After 'E' and the
  * reject code it starts again from the beginning of the file. */
@@ -66,12 +67,17 @@ void uart_end(void)                             /* an image may set up the UART 
     CHECK(now >= tx_done, "the last byte is still on the line at the jump");
 }
 
+static int room(void)                           /* the byte being sent, and no other one behind it */
+{
+    return !uart.tx_dead && now + byte_time() >= tx_done;
+}
+
 uint32_t uart_rd(uint32_t off, uint32_t size)
 {
-    CHECK(size == 4 && div_reg == KW_DT_UART0_DIV && ctrl == 3, "UART register %02x read before the UART was set up", off);
+    CHECK(size == 4 && div_reg == KW_DT_UART0_DIV && ctrl == 0x301, "UART register %02x read before the UART was set up", off);
     receive();
     if (off == 0x04)
-        return (uint32_t)full | (!uart.tx_dead && now >= tx_done ? 2u : 0u);
+        return (uint32_t)full | (room() ? 2u : 0u) | (!uart.tx_dead && now >= tx_done ? 4u : 0u);
     CHECK(off == 0x00, "UART register %02x read", off);
     CHECK(full, "UART data read while there is none");
     full = 0;
@@ -81,18 +87,20 @@ uint32_t uart_rd(uint32_t off, uint32_t size)
 void uart_wr(uint32_t off, uint32_t size, uint32_t v)
 {
     CHECK(size == 4, "UART register %02x written with size %u", off, size);
-    if (off == 0x08) {
+    if (off == 0x0C) {
         CHECK(now >= tx_done, "the UART is set up again while a byte is being sent");
         div_reg = v;
-    } else if (off == 0x0C) {
+    } else if (off == 0x08) {
         CHECK(now >= tx_done, "the UART is set up again while a byte is being sent");
+        CHECK(div_reg, "the UART is switched on without a divider");
         ctrl = v;
     } else if (off == 0x00) {
         CHECK(!uart.tx_dead, "UART byte %02x written to a transmitter that is not ready", v);   /* serial.h: it is dropped */
-        CHECK(now >= tx_done, "UART byte %02x written while another one is being sent", v);
+        CHECK(ctrl & 1u, "UART byte %02x written to a UART that is off", v);
+        CHECK(uart.tx_dead || room(), "UART byte %02x written while the transmitter has no room", v);
         if (uart.tx_dead)
             return;
-        tx_done = now + byte_time();
+        tx_done = (now > tx_done ? now : tx_done) + byte_time();
         if (run.answer_len < sizeof(run.answer) - 1)
             run.answer[run.answer_len++] = (char)v;
         else                                    /* keep the end of a long dialogue */

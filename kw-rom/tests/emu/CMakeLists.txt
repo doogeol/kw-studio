@@ -20,7 +20,7 @@ add_custom_target(sim_image ALL DEPENDS image.bin)
 # --- numbers of one tree, by the C preprocessor, so that no script repeats a number of soc.dtsi or board.dts ---
 set(always CHIP_ID ROM_VERSION CPU_ACCEPT ROM_BASE ROM_SIZE CODE_RAM_BASE CODE_RAM_SIZE DATA_RAM_BASE DATA_RAM_SIZE NUM_CPUS
     VECTOR_RELAY COREID_REG RESET_HZ BOOT_EMMC BOOT_NOR BOOT_STREAM)
-set(sometimes EMMC0_BASE EMMC0_FIFO EMMC0_PWR EMMC0_POWER_MS SPI0_BASE UART0_BASE HAS_DW_MSHC HAS_DWCMSHC
+set(sometimes EMMC0_BASE EMMC0_FIFO EMMC0_PWR EMMC0_POWER_MS SPI0_BASE SPI0_DIV UART0_BASE HAS_DW_MSHC HAS_DWCMSHC
     DW_MSHC_ERRATUM_RESET_TWICE DWCMSHC_ERRATUM_RESET_TWICE)        # depend on the devices of the board: 0 where they are absent
 set(text "#include <devicetree_facts.h>\n#include <kw_board.h>\n")
 string(APPEND text "#ifndef board_media\n#define board_media() KW_DT_BOOT_MEDIA\n#endif\n\"board_media\" board_media()\n")

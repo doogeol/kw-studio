@@ -39,6 +39,7 @@
         spi0: spi@40020000 {
             compatible = "kw,placeholder-spi";
             reg = <0x40020000 0x1000>;
+            kw,divider = <0>;
             status = "disabled";
         };
         uart0: serial@40030000 {
