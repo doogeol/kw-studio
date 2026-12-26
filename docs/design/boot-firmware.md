@@ -91,7 +91,8 @@ always tried through the request.
 The price, accepted with the decision [C 4.4, row "(4) header"]: on the BL1 path any reset between the installation and
 `kw_update_trial()` starts the new firmware on trial with the default seconds of the BL1 build only, and one that hangs then stands
 until something resets the chip. So an application calls `kw_update_trial()` right behind `kw_update_finish()`, or `kw_update_revoke()`. A
-PENDING slot also keeps an update of the other pair waiting (`KW_EBUSY`) from the installation on. Only an image that nothing can try
+PENDING slot also keeps an update of the other pair waiting (`KW_EBUSY`) from the installation to the end of the trial, also while a BL1
+has marked it TRIED and it runs: a slot that waits beside it would be marked as the trial that came back. Only an image that nothing can try
 stays NEW: one that the ROM loads on a chip with `KW_CFG_BOOT_NO_RETAINED_RAM`, installed without the CONFIRMED flag.
 More than 255 seconds is `KW_EINVAL` (unchecked, 300 s would have become 44 s and set a
 firmware-owned bit [S: check]). Rejected: two calls the application must choose between.
@@ -350,7 +351,7 @@ enum kw_update_result kw_update_result(void);
  * from. Nothing on the medium changes yet. KW_OK; KW_EPERM the running slot is not confirmed (without FORCE),
  * the target is the last confirmed slot of its pair, the partition is read-only, or CONFIRMED is not
  * allowed; KW_EPROT a byte of the target slot is write-protected in the flash chip (4.2); KW_EINVAL the erase
- * block of a NOR does not divide 4096; KW_EBUSY the other pair has a trial pending, or a writer is open; KW_ENODEV. */
+ * block of a NOR does not divide 4096; KW_EBUSY the other pair has a trial pending or running, or a writer is open; KW_ENODEV. */
 int kw_update_begin(struct kw_update *u, uint32_t type, uint32_t flags);
 /* Takes the next len bytes of the image file, any chunk size. When the first 512 bytes are there the header
  * is checked; an error up to here leaves the slot as it was. Then the old header is destroyed and, on NOR,
@@ -368,7 +369,7 @@ void kw_update_abort(struct kw_update *u);
 /* Asks the loaders to start `slot` once (watchdog wdt_s seconds, 0 = none) and resets: sets the trial word if it is not
  * set and reads it back, writes the request, calls kw_boot_reset(). Returns only on error: KW_EINVAL wdt_s above 255 or
  * slot outside 1..4; KW_ENOENT the slot is EMPTY or INVALID; KW_EPERM it runs, or is CONFIRMED or TRIED (install the
- * image again); KW_EBUSY another slot is KW_UPD_PENDING; KW_EPROT its head is write-protected; KW_EIO; KW_ENODEV. */
+ * image again); KW_EBUSY another slot is KW_UPD_PENDING or runs on trial; KW_EPROT its head is write-protected; KW_EIO; KW_ENODEV. */
 int kw_update_trial(uint32_t slot, uint32_t wdt_s);
 /* Accepts what runs: sets the confirm word of the running BL1 slot, then of the running firmware slot, where
  * they are not set; clears KW_BOOT_REQ_TRIAL_SENT; ends the trial (F13); with KW_CFG_BOOT_ROLLBACK raises the floors;
@@ -597,7 +598,7 @@ kw_update_begin(u, type, flags)
              run == 0: the slot that is not CONFIRMED, else the lower version, else the B copy
     run != 0 and state(run) != CONFIRMED and no FORCE              -> KW_EPERM
     state(target) == CONFIRMED and its partner is not CONFIRMED    -> KW_EPERM      (F16; FORCE does not help)
-    a slot of the other pair is PENDING                            -> KW_EBUSY
+    a slot of the other pair is PENDING, or runs on trial (F6)     -> KW_EBUSY
     CONFIRMED flag without KW_CFG_BOOT_NO_RETAINED_RAM, for a firmware that a BL1 loads, or with DOWNGRADE   -> KW_EPERM
     NOR: the erase block does not divide 4096                      -> KW_EINVAL
     slot_open(target, 0, slot size)                                -> KW_EPROT      (4.2)
@@ -648,7 +649,7 @@ target; `kw_part_write()` on it is reachable only from the confirm path (asserte
 kw_update_trial(slot, wdt_s)
     wdt_s > 255, slot outside 1..4                                 -> KW_EINVAL
     state(slot): EMPTY, INVALID -> KW_ENOENT;   running, CONFIRMED, TRIED -> KW_EPERM;   NEW, PENDING: go on
-    another slot is PENDING                                        -> KW_EBUSY      (one image is on trial at a time)
+    another slot is PENDING, or runs on trial (F6)                 -> KW_EBUSY      (one image is on trial at a time)
     slot_open(slot, 0, 4096)                                       -> KW_EPROT
     NEW: set the trial word at 16 = hdr_crc ^ 0x4C495254 and read it back (4.2)
     kw_boot_request((slot <= 2 ? KW_BOOT_REQ_TRY_BL1(slot) : KW_BOOT_REQ_TRY_FW(slot)) | KW_BOOT_REQ_WDT(wdt_s) |
