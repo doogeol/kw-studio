@@ -74,6 +74,8 @@ kw_add_image(product COMPONENTS kernel work arch arch_kernel arch_common soc boa
 - 디바이스트리에 `kw,index`가 1부터 4까지인 파티션. 위의 표와 자리가 다르면 컴파일이 멈춘다. BL1을 현장에서 바꾸지 않는 보드에는 1과 2가 없어도 된다.
 - 칩 번호와 보드 번호 ([BUILD.md](BUILD.md#부팅용-이미지-파일)).
 - **설치될 이미지에도 `KW_CFG_UPDATE=1`이 있어야 한다.** 없으면 그 이미지를 확정할 코드가 없으므로 시험이 언제나 되돌아온다.
+- 콘솔로 이미지를 받으면 `KW_CFG_SERIAL_RX_RING=256` 정도. 블록을 저장하는 동안에도 바이트는 계속 온다. 링이 없으면 자리는 UART의 FIFO뿐이고, 16바이트는 115200에서 1.4 ms다. 256바이트는 22 ms다.
+- `kw_shell_serial_io()`를 쓰지 않는 쉘은 스트림의 `read`도 채운다. 없으면 바이트마다 업데이터를 한 번씩 거치므로 CPU 클록이 8 MHz일 때 115200을 따라가지 못한다.
 
 여러 보드가 이미지 하나를 함께 쓰면 `kw_board_boot_id()`를 정의해 지금 돌고 있는 보드의 번호를 돌려준다. 저항으로 정한 핀을 읽는 식이다.
 
@@ -267,7 +269,7 @@ python3 scripts/kwimg.py medium --layout 2 -o build/emmc-user.bin --slot 3=build
 | `error: busy (-7)` | 다른 슬롯이 시험을 기다린다. 그것을 먼저 시험하거나 `revoke`한다. 또는 다른 업데이트가 열려 있거나, 실패한 업데이트의 바이트가 다른 쉘로 아직 들어오고 있다 |
 | `error: I/O error (-13)` | 다시 읽은 내용의 CRC가 맞지 않는다. 다시 보낸다. 시작하기도 전에 나오면 쓸 슬롯을 읽을 수 없는데 그것이 마지막 확정 이미지일 수 있다: 지금 펌웨어를 먼저 확정한다. `mirror`에서는 도는 BL1의 슬롯이 상했다: 다른 슬롯은 그대로다 |
 | `error: write-protected (-17)` | 슬롯이 쓰기 보호돼 있다 |
-| `error: transfer timed out` | 바이트가 빠졌거나, 묻기 전에 보냈다 |
+| `error: transfer timed out` | 바이트가 빠졌거나([수신 링](#이미지에-넣기)), 묻기 전에 보냈다 |
 | `error: no such device (-14)` | 정보 블록이 없거나, 블록에 적힌 저장 장치의 번호를 이 펌웨어가 모르거나, 저장 장치가 준비되지 않았거나, `kw_update_init()`이 아직 성공하지 않았다 |
 
 헤더의 코드는 `python3 scripts/kwimg.py verify`로 보내기 전에 PC에서 알아볼 수 있다. 시작하지 못한 슬롯의 코드는 `boot`가 보여 준다.

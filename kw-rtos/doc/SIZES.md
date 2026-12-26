@@ -50,8 +50,8 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m0 (placeholder) | cortex-m0 | trigmod_2 | 27652 | 1228 | 0 | 3040 | 2048 | 256 | 28 | 28880 / 114688 | 5372 / 65472 | load 25 % |
 | emu_m0 (placeholder) | cortex-m0 | two_users_1 | 27596 | 1740 | 32 | 3516 | 1024 | 128 | 0 | 29368 / 114688 | 4700 / 65472 | load 26 % |
 | emu_m0 (placeholder) | cortex-m0 | two_users_2 | 30932 | 1740 | 32 | 3916 | 2048 | 256 | 28 | 32704 / 114688 | 6280 / 65472 | load 29 % |
-| emu_m0 (placeholder) | cortex-m0 | upd_app | 33820 | 3452 | 64 | 6848 | 2048 | 256 | 28 | 37336 / 114688 | 9244 / 65472 | load 33 % |
-| emu_m0 (placeholder) | cortex-m0 | upd_diag | 35780 | 3704 | 128 | 6848 | 2048 | 256 | 28 | 39612 / 114688 | 9308 / 65472 | load 35 % |
+| emu_m0 (placeholder) | cortex-m0 | upd_app | 34592 | 3468 | 64 | 6852 | 2048 | 256 | 28 | 38124 / 114688 | 9248 / 65472 | load 33 % |
+| emu_m0 (placeholder) | cortex-m0 | upd_diag | 36532 | 3720 | 128 | 6860 | 2048 | 256 | 28 | 40380 / 114688 | 9320 / 65472 | load 35 % |
 | emu_m0_s (placeholder) | cortex-m0 | crash | 47156 | 3936 | 352 | 16220 | 512 | 384 | 0 | 51444 / 81920 | 17468 / 49104 | load 63 % |
 | emu_m0_s (placeholder) | cortex-m0 | diag_log | 15940 | 1852 | 96 | 4672 | 512 | 1376 | 0 | 17888 / 81920 | 6656 / 49104 | load 22 % |
 | emu_m0_s (placeholder) | cortex-m0 | diag_shell | 18440 | 2028 | 192 | 3796 | 512 | 600 | 0 | 20660 / 81920 | 5100 / 49104 | load 25 % |
@@ -138,8 +138,8 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m3 (placeholder) | cortex-m3 | trigmod_2 | 26112 | 1148 | 0 | 3040 | 2048 | 256 | 28 | 27260 / 114688 | 5372 / 65472 | load 24 % |
 | emu_m3 (placeholder) | cortex-m3 | two_users_1 | 26368 | 1740 | 32 | 3516 | 1024 | 128 | 0 | 28140 / 114688 | 4700 / 65472 | load 25 % |
 | emu_m3 (placeholder) | cortex-m3 | two_users_2 | 29664 | 1740 | 32 | 3916 | 2048 | 256 | 28 | 31436 / 114688 | 6280 / 65472 | load 27 % |
-| emu_m3 (placeholder) | cortex-m3 | upd_app | 32804 | 3452 | 64 | 6848 | 2048 | 256 | 28 | 36320 / 114688 | 9244 / 65472 | load 32 % |
-| emu_m3 (placeholder) | cortex-m3 | upd_diag | 34732 | 3704 | 128 | 6848 | 2048 | 256 | 28 | 38564 / 114688 | 9308 / 65472 | load 34 % |
+| emu_m3 (placeholder) | cortex-m3 | upd_app | 33552 | 3468 | 64 | 6852 | 2048 | 256 | 28 | 37084 / 114688 | 9248 / 65472 | load 32 % |
+| emu_m3 (placeholder) | cortex-m3 | upd_diag | 35480 | 3720 | 128 | 6860 | 2048 | 256 | 28 | 39328 / 114688 | 9320 / 65472 | load 34 % |
 | emu_m3_s (placeholder) | cortex-m3 | crash | 45028 | 3856 | 352 | 16220 | 512 | 384 | 0 | 49236 / 81920 | 17468 / 49104 | load 60 % |
 | emu_m3_s (placeholder) | cortex-m3 | diag_log | 15176 | 1852 | 96 | 4672 | 512 | 1376 | 0 | 17124 / 81920 | 6656 / 49104 | load 21 % |
 | emu_m3_s (placeholder) | cortex-m3 | diag_shell | 17620 | 2028 | 192 | 3796 | 512 | 600 | 0 | 19840 / 81920 | 5100 / 49104 | load 24 % |
@@ -222,7 +222,7 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | ref_m0 (placeholder) | cortex-m0 | port_drv | 29236 | 1952 | 32 | 3280 | 1024 | 352 | 28 | 31220 / 114688 | 4716 / 65448 | load 27 % |
 | ref_m0 (placeholder) | cortex-m0 | smp_demo | 16168 | 884 | 32 | 17152 | 1024 | 256 | 28 | 17084 / 114688 | 18492 / 65448 | load 79 % |
 | ref_m0 (placeholder) | cortex-m0 | smp_demo_lto | 14636 | 884 | 32 | 17056 | 1024 | 256 | 28 | 15552 / 114688 | 18396 / 65448 | load 80 % |
-| ref_m3 (placeholder) | cortex-m3 | boot_shell | 45064 | 4108 | 96 | 7500 | 1024 | 256 | 28 | 49268 / 114688 | 8904 / 65472 | load 43 % |
+| ref_m3 (placeholder) | cortex-m3 | boot_shell | 46148 | 4108 | 96 | 7808 | 1024 | 256 | 28 | 50352 / 114688 | 9212 / 65472 | load 44 % |
 | ref_m3 (placeholder) | cortex-m3 | emmc_fs | 56924 | 2348 | 64 | 5836 | 1024 | 256 | 28 | 59336 / 114688 | 7208 / 65472 | load 52 % |
 | ref_m3 (placeholder) | cortex-m3 | i2c_target | 47092 | 2760 | 36 | 10616 | 1024 | 256 | 28 | 49888 / 114688 | 11960 / 65472 | load 43 % |
 | ref_m3 (placeholder) | cortex-m3 | modhost | 76388 | 7228 | 256 | 13452 | 512 | 128 | 0 | 83872 / 114688 | 14348 / 65472 | load 73 % |
@@ -243,7 +243,7 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | ref_m3_b (placeholder) | cortex-m3 | smp_demo | 15584 | 1284 | 32 | 17712 | 2048 | 512 | 44 | 16900 / 114688 | 20348 / 65448 | load 81 % |
 | ref_m3_b (placeholder) | cortex-m3 | smp_demo_lto | 14172 | 1284 | 32 | 17616 | 2048 | 512 | 44 | 15488 / 114688 | 20252 / 65448 | load 80 % |
 | ref_m3_b (placeholder) | cortex-m3 | two_users | 45524 | 2256 | 32 | 5144 | 2048 | 512 | 44 | 47812 / 114688 | 7780 / 65448 | load 42 % |
-| ref_m3_n (placeholder) | cortex-m3 | boot_shell | 37516 | 3904 | 96 | 7332 | 1024 | 256 | 28 | 41516 / 114688 | 8736 / 65472 | load 36 % |
+| ref_m3_n (placeholder) | cortex-m3 | boot_shell | 38600 | 3904 | 96 | 7640 | 1024 | 256 | 28 | 42600 / 114688 | 9044 / 65472 | load 37 % |
 | ref_m3_n (placeholder) | cortex-m3 | i2c_target | 41904 | 2600 | 36 | 10456 | 1024 | 256 | 28 | 44540 / 114688 | 11800 / 65472 | load 39 % |
 | ref_m3_n (placeholder) | cortex-m3 | modhost | 69392 | 7004 | 256 | 13292 | 512 | 128 | 0 | 76652 / 114688 | 14188 / 65472 | load 67 % |
 | ref_m3_n (placeholder) | cortex-m3 | native | 36816 | 3060 | 32 | 3784 | 1024 | 256 | 28 | 39908 / 114688 | 5124 / 65472 | load 78 % |
@@ -253,7 +253,7 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | ref_m3_n (placeholder) | cortex-m3 | smp_demo | 15604 | 1284 | 32 | 17152 | 1024 | 256 | 28 | 16920 / 114688 | 18492 / 65472 | load 81 % |
 | ref_m3_n (placeholder) | cortex-m3 | smp_demo_lto | 14124 | 1284 | 32 | 17056 | 1024 | 256 | 28 | 15440 / 114688 | 18396 / 65472 | load 79 % |
 | ref_m3_n (placeholder) | cortex-m3 | two_users | 36924 | 2048 | 32 | 3836 | 1024 | 256 | 28 | 39004 / 114688 | 5176 / 65472 | load 34 % |
-| ref_m3_pio (placeholder) | cortex-m3 | boot_shell | 45064 | 4108 | 96 | 7500 | 1024 | 256 | 28 | 49268 / 114688 | 8904 / 65472 | load 43 % |
+| ref_m3_pio (placeholder) | cortex-m3 | boot_shell | 46148 | 4108 | 96 | 7808 | 1024 | 256 | 28 | 50352 / 114688 | 9212 / 65472 | load 44 % |
 | ref_m3_pio (placeholder) | cortex-m3 | emmc_fs | 54920 | 2320 | 64 | 5812 | 1024 | 256 | 28 | 57304 / 114688 | 7184 / 65472 | load 50 % |
 | ref_m3_pio (placeholder) | cortex-m3 | i2c_target | 45176 | 2736 | 36 | 10592 | 1024 | 256 | 28 | 47948 / 114688 | 11936 / 65472 | load 42 % |
 | ref_m3_pio (placeholder) | cortex-m3 | modhost | 75532 | 7228 | 256 | 13428 | 512 | 128 | 0 | 83016 / 114688 | 14324 / 65472 | load 72 % |
@@ -264,7 +264,7 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | ref_m3_pio (placeholder) | cortex-m3 | smp_demo | 15604 | 1284 | 32 | 17152 | 1024 | 256 | 28 | 16920 / 114688 | 18492 / 65472 | load 81 % |
 | ref_m3_pio (placeholder) | cortex-m3 | smp_demo_lto | 14124 | 1284 | 32 | 17056 | 1024 | 256 | 28 | 15440 / 114688 | 18396 / 65472 | load 79 % |
 | ref_m3_pio (placeholder) | cortex-m3 | two_users | 41932 | 2204 | 32 | 3972 | 1024 | 256 | 28 | 44168 / 114688 | 5312 / 65472 | load 39 % |
-| ref_m3_q (placeholder) | cortex-m3 | boot_shell | 46108 | 4292 | 96 | 7624 | 1024 | 256 | 28 | 50496 / 114688 | 9028 / 65472 | load 44 % |
+| ref_m3_q (placeholder) | cortex-m3 | boot_shell | 47204 | 4292 | 96 | 7932 | 1024 | 256 | 28 | 51592 / 114688 | 9336 / 65472 | load 45 % |
 | ref_m3_q (placeholder) | cortex-m3 | emmc_fs | 58336 | 2504 | 64 | 5984 | 1024 | 256 | 28 | 60904 / 114688 | 7356 / 65472 | load 53 % |
 | ref_m3_q (placeholder) | cortex-m3 | i2c_target | 48500 | 2920 | 36 | 10764 | 1024 | 256 | 28 | 51456 / 114688 | 12108 / 65472 | load 45 % |
 | ref_m3_q (placeholder) | cortex-m3 | modhost | 77752 | 7404 | 256 | 13600 | 512 | 128 | 0 | 85412 / 114688 | 14496 / 65472 | load 74 % |

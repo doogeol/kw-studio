@@ -38,6 +38,12 @@ typedef struct kw_shell_io {
     /* Optional, else NULL: `len` bytes as they are, in one piece that no other output cuts. May block. */
     void (*write)(void *ctx, const char *text, uint32_t len);
 #endif
+#if KW_CFG_UPDATE_SHELL
+    /* Optional, else NULL: like getc, but up to `len` bytes, as many as wait. Returns how many, at least 1, or negative on
+     * timeout. kw_shell_start() takes a binary transfer with it: a stream without flow control loses bytes when every one of them
+     * passes the updater alone. */
+    int (*read)(void *ctx, void *buf, uint32_t len, uint32_t timeout);
+#endif
 } kw_shell_io_t;
 
 /* One shell, supplied by the caller. The fields are private. */

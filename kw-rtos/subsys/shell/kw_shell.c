@@ -611,11 +611,12 @@ void kw_shell_receive(kw_shell_t *sh, uint32_t size,
     kw_shell_printf(sh, "send %u bytes\n", size);
 }
 
-/* A binary payload is arriving: every byte belongs to it. */
-static void raw_byte(kw_shell_t *sh, char c)
+/* A binary payload is arriving: every byte belongs to it. n is at most raw_left. */
+static void raw_bytes(kw_shell_t *sh, const void *data, uint32_t n)
 {
-    raw_note(sh, sh->raw_write(sh->raw_ctx, &c, 1));
-    if (--sh->raw_left == 0) {
+    raw_note(sh, sh->raw_write(sh->raw_ctx, data, n));
+    sh->raw_left -= n;
+    if (sh->raw_left == 0) {
         int r = sh->raw_end(sh->raw_ctx, 1);
 
 #if KW_CFG_UPDATE_SHELL
@@ -648,7 +649,7 @@ void kw_shell_receive_abort(kw_shell_t *sh)
 void kw_shell_feed(kw_shell_t *sh, char c)
 {
     if (sh->raw_left) {
-        raw_byte(sh, c);
+        raw_bytes(sh, &c, 1);
         return;
     }
     if (sh->esc) {                          /* ESC [ A / ESC [ B */
@@ -711,7 +712,20 @@ static void shell_main(void *arg)
 {
     kw_shell_t *sh = (kw_shell_t *)arg;
     for (;;) {
-        int c = sh->io.getc(sh->io.ctx, sh->raw_left ? RAW_TIMEOUT : KW_FOREVER);
+        int c;
+#if KW_CFG_UPDATE_SHELL
+        if (sh->raw_left && sh->io.read) {
+            char part[32];
+
+            c = sh->io.read(sh->io.ctx, part, sh->raw_left < sizeof part ? sh->raw_left : sizeof part, RAW_TIMEOUT);
+            if (c > 0)
+                raw_bytes(sh, part, (uint32_t)c);
+            else
+                raw_abort(sh);
+            continue;
+        }
+#endif
+        c = sh->io.getc(sh->io.ctx, sh->raw_left ? RAW_TIMEOUT : KW_FOREVER);
         if (c >= 0)
             kw_shell_feed(sh, (char)c);
         else if (sh->raw_left)

@@ -106,6 +106,25 @@ static int line_getc(void *ctx, uint32_t timeout)
     CHECK(timeout == KW_MS(3000) || timeout == KW_MS(20));
     return -1;
 }
+/* The member `read` of a stream: from 1 to `len` bytes, each time another number. */
+static uint32_t longest, together;                  /* the most bytes asked for, and given, at once */
+static int line_read(void *ctx, void *buf, uint32_t len, uint32_t timeout)
+{
+    uint8_t *to = buf;
+    uint32_t n = 0, most = 1u + in_at % 41u;
+    int c;
+
+    CHECK(len != 0u && timeout == KW_MS(3000));
+    longest = len > longest ? len : longest;
+    while (n < len && n < most && (n == 0u || in_at < in_len)) {
+        c = line_getc(ctx, timeout);
+        if (c < 0)
+            return c;
+        to[n++] = (uint8_t)c;
+    }
+    together = n > together ? n : together;
+    return (int)n;
+}
 static void line_putc(void *ctx, char c)
 {
     (void)ctx;
@@ -113,7 +132,7 @@ static void line_putc(void *ctx, char c)
         out[out_len++] = c;
     out[out_len] = 0;
 }
-static const kw_shell_io_t io = { line_getc, line_putc, NULL };
+static const kw_shell_io_t io = { .getc = line_getc, .putc = line_putc };
 /* Types `text` as it is; returns when the shell waits for the next command: 2, or 1 if it has reset the chip. */
 static int run(const char *text)
 {
@@ -247,6 +266,17 @@ static void test_transfer_errors(void)
     CHECK(says("update put fw 5120", "error: busy (-7)\r\n"));
 }
 
+/* The same transfers from a stream that gives what has arrived in one piece. */
+static void test_read_together(void)
+{
+    longest = together = 0;
+    sh.io.read = line_read;
+    test_upload();
+    test_transfer_errors();
+    sh.io.read = NULL;
+    CHECK(longest == 32u && together == 32u);
+}
+
 /* Refused in step 1: the slot keeps every bit. */
 static void refused(const char *type_, const char *text)
 {
@@ -271,7 +301,7 @@ static void feed(kw_shell_t *to, const void *data, uint32_t len)
  * else's image. */
 static void test_two_shells(void)
 {
-    static const kw_shell_io_t fed = { NULL, line_putc, NULL };
+    static const kw_shell_io_t fed = { .putc = line_putc };
     static kw_shell_t a, b;
     const char *line;
     uint32_t len;
@@ -516,6 +546,7 @@ int main(void)
     CHECK(run("update confirm\r") == 2 && strstr(out, "(-14)") != NULL);
     test_upload();
     test_transfer_errors();
+    test_read_together();
     test_two_shells();
     test_refusals();
     test_boot();

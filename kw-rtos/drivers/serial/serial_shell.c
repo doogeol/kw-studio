@@ -9,16 +9,21 @@
 /* Pause after an answer that is no time-out: at least one tick. */
 #define RETRY_TICKS KW_MS(100)
 
+static int serial_read(void *ctx, void *buf, uint32_t len, uint32_t timeout)
+{
+    int r = kw_serial_read(ctx, buf, len, timeout);
+
+    if (r <= 0 && r != KW_ETIMEOUT && r != KW_EAGAIN)
+        (void)kw_thread_sleep(RETRY_TICKS);
+    return r;
+}
+
 static int serial_getc(void *ctx, uint32_t timeout)
 {
     uint8_t c;
-    int r = kw_serial_read(ctx, &c, 1u, timeout);
+    int r = serial_read(ctx, &c, 1u, timeout);
 
-    if (r > 0)
-        return c;
-    if (r != KW_ETIMEOUT && r != KW_EAGAIN)
-        (void)kw_thread_sleep(RETRY_TICKS);
-    return r;
+    return r > 0 ? c : r;
 }
 
 static void serial_putc(void *ctx, char c)
@@ -40,6 +45,9 @@ int kw_shell_serial_io(kw_shell_io_t *io, const struct kw_device *dev)
     io->ctx = (void *)(uintptr_t)dev;   /* the functions above take it as const again */
 #if KW_SHELL_WRITE
     io->write = serial_write;
+#endif
+#if KW_CFG_UPDATE_SHELL
+    io->read = serial_read;
 #endif
     return KW_OK;
 }

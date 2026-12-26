@@ -707,7 +707,7 @@
 
 /* @kwopt KW_CFG_UPDATE_SHELL bool
  * Shell commands boot (how the system was started) and update (slots, upload over the console, trial, confirmation):
- * kw_update_shell_init() in kw/update.h. Needs KW_CFG_UPDATE and KW_CFG_SHELL. Cost when on: about 2,350 B of code, 900 B of
+ * kw_update_shell_init() in kw/update.h. Needs KW_CFG_UPDATE and KW_CFG_SHELL. Cost when on: about 2,420 B of code, 900 B of
  * it texts, and 704 B of RAM. */
 #ifndef KW_CFG_UPDATE_SHELL
 #define KW_CFG_UPDATE_SHELL 0

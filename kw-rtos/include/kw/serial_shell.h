@@ -22,6 +22,7 @@ extern "C" {
  *          otherwise spin at its priority, for example against the thread that is suspending the system.
  *   putc   kw_serial_write_atomic(): the character does not fall into a line that another thread writes with that call.
  *   write  the same call for a whole line, where a stream has this member (KW_SHELL_WRITE).
+ *   read   as getc, but all bytes that wait, where a stream has this member (KW_CFG_UPDATE_SHELL).
  * KW_OK, also for a port that is not ready. Thread or boot. */
 int kw_shell_serial_io(kw_shell_io_t *io, const struct kw_device *dev);
 #endif
