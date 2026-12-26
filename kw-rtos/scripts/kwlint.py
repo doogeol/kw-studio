@@ -2,13 +2,15 @@
 """kwlint: may this ELF file run on its CPU?
 
   kwlint.py ELF --isa v6m|v7m|v7m-fp|none --cpu NAME [--attrs TAG=VALUE,!TAG,...] [--objects LIST --nm PROGRAM]
-            [--vectors SYMBOL [--facts devicetree_facts.h]] [--thin ALLOW] [--max N] [-o lint.txt]
+            [--vectors SYMBOL [--facts devicetree_facts.h]] [--devicetree devicetree_generated.json] [--thin ALLOW]
+            [--max N] [-o lint.txt]
 
 Findings: Thumb instructions that the CPU does not have; ARM-state code; addresses of system registers that
 ARMv6-M reserves (in literal pools); build attributes of another CPU or float ABI; undefined weak symbols of the
 objects; with --vectors, words of the vector table at SYMBOL that do not lead to the handler
 of their exception (VECTORS below) or, behind them, of their interrupt line: the facts name the line of the
-inter-processor interrupt; with --thin, functions of at most 12 bytes that contain a call.  Such a function only passes
+inter-processor interrupt; with --devicetree, objects that reach for the chip select of a flash past its driver (DOORS
+below); with --thin, functions of at most 12 bytes that contain a call.  Such a function only passes
 its arguments on: 13 cycles, 8 bytes of code and 8 of stack on ARMv6-M, where GCC makes no tail call.  ALLOW is a text
 file with the names of those that must exist, one per line, # comments.
 LIST is a text file with the object files of the image, one per line; only the line ends separate them.  PROGRAM is the
@@ -17,6 +19,7 @@ Exit status: 0 clean (the report is written), 1 findings, 2 bad input.
 """
 import argparse
 import bisect
+import json
 import re
 import struct
 import subprocess
@@ -330,6 +333,28 @@ def lint_weak(elf, symbols):
             for one, letter, name in symbols if letter in 'wv' and name not in defined]
 
 
+# Function: (class of the drivers that may call it, what everybody else does). Both are in no header for applications and in no export
+# table; an application of this image could still write the prototype by hand.
+DOORS = {'kw_spi_mem_owner': ('flash', 'a flash is reached with the functions of kw/drivers/flash.h'),
+         'kw_spi_pass': ('spi', 'the bus is used with the functions of kw/drivers/spi.h')}
+
+
+def lint_doors(symbols, path):
+    """Undefined references to a function of DOORS from an object that has no driver object (kw_drv_<name>) of the class."""
+    try:
+        devices = json.loads(read_text(path))['devices']
+        drivers = {c: {'kw_drv_' + d['driver'] for d in devices if d['class'] == c and not d['loadable']} for c, _ in DOORS.values()}
+    except (ValueError, KeyError, TypeError) as e:
+        raise ElfError(f'{path}: not the devicetree_generated.json of an image: {e}') from None
+    has = {}
+    for one, letter, name in symbols:
+        if letter.isupper() and letter != 'U':
+            has.setdefault(one, set()).add(name)
+    return [f'{one} calls {name}(), which only the source of a driver of class "{DOORS[name][0]}" with its kw_drv_ object may: {DOORS[name][1]}'
+            for one, letter, name in symbols if letter in 'Uw' and name in DOORS and name not in has.get(one, ()) and
+            not has.get(one, set()) & drivers[DOORS[name][0]]]
+
+
 def lint(a):
     """The findings and the line of the report."""
     elf, out, summary = intact(a.elf, Elf, a.elf), [], f'{a.elf}: no instruction check for {a.cpu}'
@@ -352,7 +377,10 @@ def lint(a):
             out += intact(a.elf, lint_thin, elf, a.thin)
         summary = f'{a.elf}: {count} instructions, all in {a.isa}' + (f'; attributes {a.attrs}' if want else '')
     if a.objects:
-        out += lint_weak(elf, object_symbols(a.objects, a.nm))
+        symbols = object_symbols(a.objects, a.nm)
+        out += lint_weak(elf, symbols)
+        if a.devicetree:
+            out += lint_doors(symbols, a.devicetree)
     return out, summary
 
 
@@ -366,6 +394,7 @@ def main():
     p.add_argument('--nm', metavar='PROGRAM')
     p.add_argument('--vectors', metavar='SYMBOL')
     p.add_argument('--facts', metavar='FILE', help='devicetree_facts.h: the line of the inter-processor interrupt')
+    p.add_argument('--devicetree', metavar='FILE', help='devicetree_generated.json: the drivers of the image')
     p.add_argument('--thin', metavar='ALLOW')
     p.add_argument('--max', type=int, default=10)
     p.add_argument('-o', dest='output')
@@ -375,6 +404,8 @@ def main():
             p.error(f'--attrs: "{item}" is neither TAG=VALUE nor !TAG')
     if bool(a.objects) != bool(a.nm):
         p.error('--objects and --nm belong together: the symbols of the objects are read with the gcc-nm of the compiler')
+    if a.devicetree and not a.objects:
+        p.error('--devicetree needs --objects: it is about the symbols of the objects')
     try:
         remove_report(a.output)
         findings, summary = lint(a)

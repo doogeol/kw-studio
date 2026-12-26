@@ -5,6 +5,7 @@
 #include <string.h>
 #include "clk_reg_model.h"
 #include "nor_chip_model.h"
+#include "spi_plain_model.h"
 #include "xwdt_model.h"
 
 /* cfg->param[0]: index into nor_chip_parts[]; param[1]: microseconds for the erase of 4 KiB, param[2] for a page, 0: those of
@@ -25,6 +26,14 @@ static void board_nor_init(void *model, const struct kw_sim_env *env, const stru
         c->t_pp = cfg->param[2];
 }
 const struct kw_sim_model_desc board_nor_model_desc = { "board_nor", sizeof(struct nor_chip), NULL, board_nor_init };
+
+/* The device without a driver at chip select 1: behind the first byte it says EFh, 40h, 16h, as a flash does that is asked for its ID. */
+static void board_plain_init(void *model, const struct kw_sim_env *env, const struct kw_sim_model_cfg *cfg)
+{
+    (void)env; (void)cfg;
+    spi_plain_init(model, (const uint8_t[8]){ 0xFF, 0xEF, 0x40, 0x16 });
+}
+const struct kw_sim_model_desc board_plain_model_desc = { "board_plain", sizeof(struct spi_plain), NULL, board_plain_init };
 
 /* Bytes of the array, whatever the chip is doing. */
 void drv_hw_nor_peek(const struct nor_chip *c, uint32_t off, uint8_t *to, uint32_t n) { memcpy(to, c->mem + off, n); }

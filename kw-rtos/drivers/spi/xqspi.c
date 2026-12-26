@@ -45,15 +45,15 @@ static int xqspi_service(const struct kw_device *dev)
 #endif
 
 /* ---- configuration -------------------------------------------------------------------------------- */
-/* Programs cfg if it is not in force. No command runs. */
-static int xqspi_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
+/* Programs cfg, which is not in force. No command runs. The chip select of a flash is refused before anything changes: whoever
+ * jumps in here without the lock would else change the registers under the command of another thread. */
+static __attribute__((noinline)) int xqspi_new_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
 {
     const struct xqspi_cfg *x = dev->cfg;
     struct xqspi_data *d = dev->data;
-    uint32_t rate, half, div, sck = 0u;
+    uint32_t rate, half, div, sck = 0u, ctrl;
+    int r;
 
-    if (!kw_spi_cfg_is_new(&d->bus, cfg))
-        return KW_OK;
     rate = kw_clk_get_rate(&x->res.clk);
     half = rate / 2u + (rate & 1u);
     div = cfg->hz >= half ? 1u : (half - 1u) / cfg->hz + 1u;    /* rate / (2 x div) <= hz, without overflow for any hz */
@@ -64,12 +64,25 @@ static int xqspi_setup(const struct kw_device *dev, const struct kw_spi_config *
         kw_spi_cfg_forget(&d->bus);
         return KW_EINVAL;
     }
-    d->ctrl = XQSPI_CTRL_EN | (XQSPI_ANY_DMA ? XQSPI_CTRL_ERRIE : 0u) | (cfg->mode != KW_SPI_MODE_0 ? XQSPI_CTRL_MODE3 : 0u) |
-              KW_FIELD_PREP(XQSPI_CTRL_CS, cfg->cs);
+    ctrl = XQSPI_CTRL_EN | (XQSPI_ANY_DMA ? XQSPI_CTRL_ERRIE : 0u) | (cfg->mode != KW_SPI_MODE_0 ? XQSPI_CTRL_MODE3 : 0u) |
+           KW_FIELD_PREP(XQSPI_CTRL_CS, cfg->cs);
+    r = KW_SPI_ISSUE(XQSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XQSPI_CTRL_CS, ctrl));
+    if (r != KW_OK)
+        return r;
+    d->ctrl = ctrl;
     d->byte_us = 100u + 16000000u / sck;                        /* 100 us and the time of two bytes */
     kw_reg_write32(x->res.base + XQSPI_CLKDIV, div - 1u);
     kw_reg_write32(x->res.base + XQSPI_CTRL, d->ctrl);
     return KW_OK;
+}
+
+static int xqspi_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
+{
+    struct xqspi_data *d = dev->data;
+
+    if (!kw_spi_cfg_is_new(&d->bus, cfg))
+        return KW_OK;
+    return xqspi_new_setup(dev, cfg);
 }
 
 /* ---- operations ----------------------------------------------------------------------------------- */
@@ -103,6 +116,8 @@ static int xqspi_mem(const struct kw_device *dev, const struct kw_spi_config *cf
     if ((op->flags & KW_SPI_MEM_CHECK) != 0u)
         return KW_OK;
     r = xqspi_setup(dev, cfg);
+    if (r == KW_OK)
+        r = KW_SPI_ISSUE(XQSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XQSPI_CTRL_CS, d->ctrl)); /* as the hardware has it */
     if (r != KW_OK)
         return r;
     limit = d->byte_us * (d->depth + 16u);                      /* of every poll: a full FIFO, and the up to 71 clocks before the

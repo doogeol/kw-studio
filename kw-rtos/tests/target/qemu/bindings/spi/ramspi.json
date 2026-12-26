@@ -1,0 +1,15 @@
+{
+  "doc": "TEST: an SPI controller without hardware: the devices on its two lines are functions of its driver (tests/target/qemu/ramspi.h)",
+  "compatible": "test,ram-spi",
+  "driver": "ramspi",
+  "class": "spi",
+  "bus": "spi",
+  "spi-mem-only": true,
+  "sources": ["../tests/target/qemu/ramspi.c"],
+  "header": "../tests/target/qemu/ramspi.h",
+  "data": "struct ramspi_data",
+  "fields": [
+    {"name": "num_cs",   "type": "u8", "prop": "num-cs", "default": 2, "min": 1, "max": 8},
+    {"name": "flash_cs", "type": "flash-cs"}
+  ]
+}

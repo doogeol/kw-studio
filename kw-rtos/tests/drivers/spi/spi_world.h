@@ -48,6 +48,8 @@ extern struct xqspi_model spi_q[4];
 void spi_world_map(const struct kw_sim_env *env);
 /* Puts a device at a chip select of controller i. NULL: none. */
 void spi_world_attach(uint32_t i, uint32_t cs, struct spi_slave *s);
+/* From now on every selection of a line of controller i that has its bit in `lines` is a violation of the bus. 0: none is. */
+void spi_world_close(uint32_t i, uint32_t lines);
 /* Power of spi0 is gone, or nothing changes in it any more. Hooks for kw_sim_at_access(); arg is not used. */
 void spi_world_kill0(void *arg);
 void spi_world_freeze0(void *arg);

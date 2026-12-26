@@ -19,7 +19,7 @@ static uint32_t extent(uint32_t opcode, uint32_t len)
     }
 }
 
-int spi_mem_tap_held(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
+int spi_mem_tap_owner(const struct kw_device *owner, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
 {
     uint32_t n = extent(op->opcode, op->len);
 
@@ -33,5 +33,5 @@ int spi_mem_tap_held(const struct kw_device *bus, const struct kw_spi_config *cf
         else if (n > op->len && (op->addr & (n - 1u)) != 0u)
             kw_sim_violation("spi_mem_tap: the address of an erase is not on its unit", op->addr, op->opcode);
     }
-    return kw_spi_mem_held(bus, cfg, op);
+    return kw_spi_mem_owner(owner, cfg, op);
 }

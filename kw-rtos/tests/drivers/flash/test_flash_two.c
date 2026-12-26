@@ -79,6 +79,7 @@ void kw_test_boot(void)
     }
     slow_dev = (struct spi_slave){ slow_select, slow_clock };
     spi_world_attach(0, 2, &slow_dev);
+    spi_world_attach(3, 1, &slow_dev);          /* on that controller it stands for a memory without a driver */
     CHECK(kw_dev_init(0) == 0);
 }
 
@@ -430,10 +431,10 @@ static void test_suspend_read(void)
 }
 
 /* A thread that uses a controller without a flash driver between them: nobody but the controller waits for its transfer when the
- * system goes to sleep. It reads the slow device, or a chip on another controller. */
+ * system goes to sleep. It reads the device without a driver, on two controllers of different kinds. */
 static void talker(void *arg)
 {
-    static const struct kw_spi_config slow = { 10000000u, KW_SPI_MODE_0, 8u, 2u, 0u }, fast = { 25000000u, KW_SPI_MODE_0, 8u, 0u, 0u };
+    static const struct kw_spi_config slow = { 10000000u, KW_SPI_MODE_0, 8u, 2u, 0u }, fast = { 25000000u, KW_SPI_MODE_0, 8u, 1u, 0u };
     struct work *w = arg;
     const struct kw_spi_buf buf = { NULL, w->buf, w->len };
     const struct kw_spi_mem_op op = { .opcode = 0x03u, .addr_len = 3u, .addr = 0x300000u, .data = w->buf, .len = w->len };
@@ -441,13 +442,8 @@ static void talker(void *arg)
 
     do {
         memset(w->buf, 0, w->len);
-        if (w->chip == GIGA) {
-            r = kw_spi_mem(&kw_dev_spi3, &fast, &op);
-            w->off += r == KW_OK && memcmp(w->buf, &array[GIGA][0x300000], w->len) == 0;
-        } else {
-            r = kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u);
-            w->off += r == KW_OK && (w->buf[0] == 0xAAu || w->buf[0] == 0x55u) && w->buf[w->len - 1u] == w->buf[0];
-        }
+        r = w->chip == GIGA ? kw_spi_mem(&kw_dev_spi3, &fast, &op) : kw_spi_transfer(&kw_dev_spi0, &slow, &buf, 1u);
+        w->off += r == KW_OK && (w->buf[0] == 0xAAu || w->buf[0] == 0x55u) && w->buf[w->len - 1u] == w->buf[0];
         set(&w->running, get(&w->running) + 1);
     } while (r == KW_OK);
     set(&w->result, r);

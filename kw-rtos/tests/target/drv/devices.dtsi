@@ -1,6 +1,6 @@
 /*
  * One device of each class that a simulated board can use, for tests/target/drv and tests/target/paths: two SPI controllers of
- * different kinds with a NOR flash each, a UART, a timer, a watchdog, a DMA controller, and the clock controller that they all
+ * different kinds with a NOR flash each, on one of them also a device without a driver (chip select 1), a UART, a timer, a watchdog, a DMA controller, and the clock controller that they all
  * hang on. tests/emu/kernel/drv_hw.py attaches their C models. The addresses are made up.
  *
  * SCK runs so fast that a byte on the wire takes no whole microsecond, the unit of the models: what a transfer costs here is
@@ -102,6 +102,7 @@
 			compatible = "kw,placeholder-spi";
 			reg = <0x50012000 0x20>;
 			clocks = <&clkc 2>;
+			num-cs = <2>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 

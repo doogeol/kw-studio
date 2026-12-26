@@ -49,8 +49,8 @@ static uint8_t bytes[256];
 static uint32_t copy_from[16], copy_to[16];
 static struct kw_dma_xfer copy = { .len = sizeof copy_to, .width = 4u };
 static volatile uint32_t received;
-static const struct kw_spi_config spi_cfg = { .hz = 52000000u, .bits = 8 };
-static const uint8_t spi_out[4] = { 0x9F };              /* the ID of the flash chip */
+static const struct kw_spi_config spi_cfg = { .hz = 52000000u, .bits = 8, .cs = 1 };       /* beside the flash, which is on line 0 */
+static const uint8_t spi_out[4] = { 0x9F };
 static uint8_t spi_in[4];
 static const struct kw_spi_buf spi_bufs[] = { { .tx = spi_out, .rx = spi_in, .len = 4 } };
 

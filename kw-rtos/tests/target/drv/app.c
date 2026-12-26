@@ -119,10 +119,39 @@ static void echo(void)
     }
 }
 
+/* The chip select of a flash is closed for everybody but its driver, as 32-bit code, too: the entry says so to a caller, and who
+ * jumps past it into the controller trips the guard. */
+static void closed(void)
+{
+    static const struct kw_spi_config cfg = { .hz = 20000000u, .bits = 8 };
+    static const uint8_t erase[4] = { 0x20 };
+    static const struct kw_spi_buf buf = { .tx = erase, .len = 4 };
+    static const struct kw_spi_mem_op op = { .opcode = 0x20, .addr_len = 3 };
+    const struct kw_device *const buses[] = { &kw_dev_spi0, &kw_dev_qspi0 };
+    struct kw_guard_trip t;
+    uint32_t i;
+
+    for (i = 0; i < 2u; i++) {
+        const struct kw_spi_ops *ops = KW_API(buses[i], struct kw_spi_ops);
+
+        MUST(kw_spi_transfer(buses[i], &cfg, &buf, 1) == KW_EPERM && kw_spi_mem(buses[i], &cfg, &op) == KW_EPERM);
+        MUST(kw_spi_lock(buses[i]) == KW_OK);
+        MUST(kw_spi_transfer_held(buses[i], &cfg, &buf, 1) == KW_EPERM && kw_spi_mem_held(buses[i], &cfg, &op) == KW_EPERM);
+        kw_guard_get(&t);
+        MUST(t.trips == 0u);
+        MUST(ops->mem(buses[i], &cfg, &op) == KW_EGUARD && (i != 0u || ops->transfer(buses[i], &cfg, &buf, 1) == KW_EGUARD));
+        kw_spi_unlock(buses[i]);
+        kw_guard_get(&t);
+        MUST(t.trips == 2u - i && t.site == KW_GUARD_SITE_SPI_CS && t.start == (uint32_t)(uintptr_t)buses[i] && t.count == 0u && t.latched == 1u);
+        MUST(kw_flash_write(nor[i], 0, erase, 1) == KW_EGUARD);
+        kw_guard_record = (struct kw_guard_trip){ 0 };              /* as after a reset: the rest of the test writes */
+    }
+}
+
 /* The free transfers of class spi, beside the driver of the flash chip that hangs on the same bus. */
 static void bus(void)
 {
-    static const struct kw_spi_config cfg = { .hz = 20000000u, .bits = 8 };
+    static const struct kw_spi_config cfg = { .hz = 20000000u, .bits = 8, .cs = 1 };
     static const uint8_t ask = 0x9Fu;
     uint8_t id[3] = { 0 };
     const struct kw_spi_buf bufs[] = { { .tx = &ask, .len = 1 }, { .rx = id, .len = sizeof id } };
@@ -138,6 +167,7 @@ static void bus(void)
     MUST(kw_spi_transfer_held(&kw_dev_spi0, &cfg, bufs, 2) == KW_EPERM);
     /* The other controller runs commands of memory chips only. */
     MUST(kw_spi_transfer(&kw_dev_qspi0, &cfg, bufs, 2) == KW_ENOTSUP);
+    closed();
 }
 
 /* Behind the end of a chip of `size` bytes, also where a sum leaves 32 bits or an address the 24 of the command: refused at the

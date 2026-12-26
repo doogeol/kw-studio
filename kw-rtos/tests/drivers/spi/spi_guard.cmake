@@ -1,0 +1,58 @@
+# The chip select of a flash is closed for the bus API: with an xspi and the two test kinds, with an xqspi on spi0 and spi3, and with
+# DMA. The controls leave out one check each: a layer of kw/guard.h, or a clause that no layer stands for.
+include(${KW_ROOT}/tests/harness/guard_controls.inc)
+include(${KW_ROOT}/tests/drivers/planted.inc)
+include(${CMAKE_CURRENT_LIST_DIR}/spi_matrix.inc)
+set(rest test_spi_guard.c ${KW_ROOT}/tests/models/nor_chip_model.c ${KW_ROOT}/tests/models/spi_plain_model.c ${KW_TEST_STUB_KERNEL})
+foreach(row "drivers_spi_guard NONE" "drivers_spi_guard_q NONE 0 3" "drivers_spi_guard_dma 80")
+  separate_arguments(row)
+  list(POP_FRONT row area)
+  kw_spi_world(w ${row})
+  set(${area} VARIANTS c01 SOURCES ${rest} ${w_src} COMPONENTS arch soc DTS full
+              DT_OVERLAYS ${w_dts} ${CMAKE_CURRENT_SOURCE_DIR}/spi_guard.overlay.dts)
+  set(${area}_def ${w_def})
+endforeach()
+
+
+# Behind kw_add_host_test(): which controllers are an xqspi, for the sources of the test alone.
+function(kw_spi_guard_area area like)
+  target_include_directories(t_${area}_c01 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_definitions(t_${area}_c01 PRIVATE ${${like}_def})
+endfunction()
+foreach(area drivers_spi_guard drivers_spi_guard_q drivers_spi_guard_dma)
+  kw_add_host_test(${area} ${${area}})
+  kw_spi_guard_area(${area} ${area})
+endforeach()
+
+# Without the entry check the controller still stops everything; without the check of the controller, or that of the line for which
+# the driver of a flash asks, something has to get through; without both ways to the controller, too.
+foreach(area drivers_spi_guard drivers_spi_guard_q)
+  kw_guard_controls(${area} LAYERS SPI_ENTRY ALONE SPI_ISSUE SPI_OWNER PATH SPI_ENTRY SPI_ISSUE TEST ${${area}})
+  foreach(control no_spi_entry no_spi_issue no_spi_owner blind)
+    kw_spi_guard_area(${area}_${control}_control ${area})
+  endforeach()
+endforeach()
+
+# kw_spi_guard_defect(<name> <like> <source> <good> <bad>): the area <like>, with <bad> in the place of <good>.
+function(kw_spi_guard_defect name like source good bad)
+  set(area drivers_spi_guard_${name}_control)
+  kw_add_host_test(${area} ${${like}} EXPECT FAIL)
+  kw_spi_guard_area(${area} ${like})
+  kw_planted_defect(host_${area}_c01 ${source} "${good}" "${bad}")
+endfunction()
+set(core drivers/spi/spi_core.c)
+kw_spi_guard_defect(row drivers_spi_guard ${core} "    if (row == NULL)\n        return KW_EPERM;" "    if (row == NULL)\n        row = kw_spi_flash_cs;")
+kw_spi_guard_defect(nobody drivers_spi_guard ${core} "if (owner != NULL && " "if (")
+kw_spi_guard_defect(held drivers_spi_guard ${core} "    if (!spi_is_mine(row->bus, me))\n" "    if (!spi_is_mine(row->bus, me) && cfg->hz == 0u)\n")
+kw_spi_guard_defect(open drivers_spi_guard ${core} "    spi_pass[at] = 0u;\n" "")
+kw_spi_guard_defect(thread drivers_spi_guard ${core} "(uint32_t)(uintptr_t)me ^ " "(me == (const kw_thread_t *)1) ^ ")
+kw_spi_guard_defect(handler drivers_spi_guard ${core} " && !kw_is_in_isr()" "")
+kw_spi_guard_defect(line drivers_spi_guard ${core} "&& SPI_ROW(i)->cs == cs)" "&& SPI_ROW(i)->cs <= cs)")
+kw_spi_guard_defect(high drivers_spi_guard ${core} "(cfg->cs & 7u)" "(cfg->cs & 31u)")
+# In each controller driver: the check of the word in force, in both operations, and that in front of the set-up.
+kw_spi_guard_defect(word_transfer drivers_spi_guard drivers/spi/xspi.c
+                    "KW_FIELD_GET(XSPI_CTRL_CS, d->ctrl));     /* what" "cfg->cs + 0u * d->ctrl);     /* what")
+kw_spi_guard_defect(word_mem drivers_spi_guard drivers/spi/xspi.c "KW_FIELD_GET(XSPI_CTRL_CS, d->ctrl));\n" "cfg->cs);\n")
+kw_spi_guard_defect(word_q drivers_spi_guard_q drivers/spi/xqspi.c "KW_FIELD_GET(XQSPI_CTRL_CS, d->ctrl))" "cfg->cs)")
+kw_spi_guard_defect(setup drivers_spi_guard drivers/spi/xspi.c "KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XSPI_CTRL_CS, ctrl))" "KW_OK")
+kw_spi_guard_defect(setup_q drivers_spi_guard_q drivers/spi/xqspi.c "KW_SPI_ISSUE(XQSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XQSPI_CTRL_CS, ctrl))" "KW_OK")

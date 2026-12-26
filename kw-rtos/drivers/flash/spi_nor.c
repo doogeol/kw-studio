@@ -23,6 +23,7 @@
 #include <kw/dtcfg/spi_nor.h>
 #include <kw/guard.h>
 #include <kw/kw_atomic.h>
+#include "spi/spi_owner.h"
 #ifndef KW_MODULE_BUILD
 #include "devicetree_generated.h"           /* KW_DT_SLOT<n>_*: where the boot slots are */
 #endif
@@ -57,7 +58,7 @@ static int nor_raw(nor_dev_t dev, uint32_t cmd, uint32_t addr, void *data, uint3
     op.addr = addr;
     op.data = data;
     op.len = len;
-    return kw_spi_mem_held(nor_cfg(dev)->bus, &nor_data(dev)->spi, &op);
+    return kw_spi_mem_owner(dev, &nor_data(dev)->spi, &op);     /* the bus API refuses the chip select of a flash */
 }
 
 /* A command without an address. */

@@ -16,16 +16,16 @@ static int xspi_can(const struct kw_device *dev, const struct kw_spi_config *cfg
     return KW_OK;
 }
 
-/* Programs cfg if it is not in force. Mode, polarity and the number of the chip select settle while the chip select is
- * released: a chip never sees a clock edge at the moment it is selected. */
-static int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
+/* Programs cfg, which is not in force. Mode, polarity and the number of the chip select settle while the chip select is
+ * released: a chip never sees a clock edge at the moment it is selected. The chip select of a flash is refused before anything
+ * changes: whoever jumps in here without the lock would else turn the running cycle of another thread over to the flash. */
+static __attribute__((noinline)) int xspi_new_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
 {
     const struct xspi_cfg *x = dev->cfg;
     struct xspi_data *d = dev->data;
     uint32_t rate, half, div, sck = 0u, ctrl;
+    int r;
 
-    if (!kw_spi_cfg_is_new(&d->bus, cfg))
-        return KW_OK;
     rate = kw_clk_get_rate(&x->res.clk);
     half = rate / 2u + (rate & 1u);
     div = cfg->hz >= half ? 1u : (half - 1u) / cfg->hz + 1u;    /* rate / (2 x div) <= hz, without overflow for any hz */
@@ -45,11 +45,23 @@ static int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *c
         ctrl |= XSPI_CTRL_LSBF;
     if ((cfg->mode & KW_SPI_CS_HIGH) != 0u)
         ctrl |= XSPI_CTRL_CSHIGH;
+    r = KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XSPI_CTRL_CS, ctrl));
+    if (r != KW_OK)
+        return r;
     d->ctrl = ctrl;
     d->byte_us = 100u + 16000000u / sck;                        /* 100 us and the time of two bytes */
     kw_reg_write32(x->res.base + XSPI_CLKDIV, div - 1u);
     kw_reg_write32(x->res.base + XSPI_CTRL, ctrl);
     return KW_OK;
+}
+
+static int xspi_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
+{
+    struct xspi_data *d = dev->data;
+
+    if (!kw_spi_cfg_is_new(&d->bus, cfg))
+        return KW_OK;
+    return xspi_new_setup(dev, cfg);
 }
 
 /* ---- one phase ------------------------------------------------------------------------------------ */
@@ -154,11 +166,15 @@ static int xspi_end(const struct kw_device *dev, int r)
 /* ---- operations ----------------------------------------------------------------------------------- */
 static int xspi_transfer(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n)
 {
+    const struct xspi_cfg *x = dev->cfg;
+    const struct xspi_data *d = dev->data;
     uint32_t i;
     int r = xspi_can(dev, cfg);
 
     if (r == KW_OK)
         r = xspi_setup(dev, cfg);
+    if (r == KW_OK)
+        r = KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XSPI_CTRL_CS, d->ctrl));     /* what the hardware gets */
     if (r != KW_OK)
         return r;
     for (i = 0u; i < n && r == KW_OK; i++)
@@ -170,6 +186,7 @@ static int xspi_transfer(const struct kw_device *dev, const struct kw_spi_config
 
 static int xspi_mem(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
 {
+    const struct xspi_cfg *x = dev->cfg;
     const struct xspi_data *d = dev->data;
     /* Lines of address and data as the field LINES; both flags of a phase set make 3, which no controller has. */
     uint32_t a = op->flags & 3u, l = ((uint32_t)op->flags >> 2) & 3u, most = d->caps & XSPI_CAPS_LINES;
@@ -183,6 +200,8 @@ static int xspi_mem(const struct kw_device *dev, const struct kw_spi_config *cfg
     if ((op->flags & KW_SPI_MEM_CHECK) != 0u)
         return KW_OK;
     r = xspi_setup(dev, cfg);
+    if (r == KW_OK)
+        r = KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XSPI_CTRL_CS, d->ctrl));
     if (r != KW_OK)
         return r;
     h[0] = op->opcode;

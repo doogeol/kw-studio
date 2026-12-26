@@ -1,0 +1,15 @@
+/* An SPI bus that is a program (ramspi.h), with a flash chip and a device without a driver. */
+/ {
+	spi0: spi {
+		compatible = "test,ram-spi";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		nor0: flash@0 {
+			compatible = "jedec,spi-nor";
+			reg = <0>;
+			spi-max-frequency = <25000000>;
+			size = <0x400000>;
+		};
+	};
+};

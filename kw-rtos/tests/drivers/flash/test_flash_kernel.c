@@ -7,6 +7,7 @@
 #include <kw/drivers/spi.h>
 #include "kw_sim_bus.h"
 #include "nor_chip_model.h"
+#include "spi_plain_model.h"
 #include "spi_world.h"
 
 #define TICK_US (1000000u / KW_CFG_TICK_HZ)
@@ -15,6 +16,7 @@ const void *kw_mod_base(const void *addr);
 const void *kw_mod_base(const void *addr) { (void)addr; return NULL; }      /* every caller is firmware */
 
 static struct nor_chip hw0, hw1, hw2, hw3;
+static struct spi_plain plain;                               /* a third device on the bus of the first two chips */
 static uint8_t array0[1 << 22], array1[1 << 18], array2[1 << 22], array3[1 << 23];
 static struct kw_sim_env env;
 /* The chips' clock. A model runs inside the simulated bus and cannot ask the kernel for the time. */
@@ -57,6 +59,8 @@ void kw_test_boot(void)
     chip(&hw1, "old-256K", array1, 0, 1);
     chip(&hw2, "MX25L3233F", array2, 1, 0);
     chip(&hw3, "GD25Q64H", array3, 3, 0);
+    spi_plain_init(&plain, (const uint8_t[8]){ 0xFF, 0xEF, 0x30, 0x12 });
+    spi_world_attach(0, 2, &plain.pins);
     CHECK(kw_dev_init(0) == 0);
 }
 
@@ -169,7 +173,7 @@ static void test_suspend(void)
 }
 
 /* ---- a locked sequence of class spi ----------------------------------------------------------------------------- */
-static const struct kw_spi_config conf = { 10000000u, KW_SPI_MODE_0, 8u, 1u, 0u };
+static const struct kw_spi_config conf = { 10000000u, KW_SPI_MODE_0, 8u, 2u, 0u };
 static int step, other_at, suspended_at, locked;
 
 static void other(void *arg)

@@ -12,6 +12,7 @@
     {"name": "dma",         "type": "dev", "phandles": "dmas", "entry": "rx", "class": "dma", "optional": true},
     {"name": "dma_min",     "type": "u16", "prop": "kw,dma-min", "default": 128, "min": 16},
     {"name": "num_cs",      "type": "u8",  "prop": "num-cs", "default": 1, "min": 1, "max": 8},
+    {"name": "flash_cs",    "type": "flash-cs"},
     {"name": "dma_rx_chan", "type": "u8",  "phandles": "dmas", "entry": "rx", "cell": 0, "default": 255},
     {"name": "dma_rx_req",  "type": "u8",  "phandles": "dmas", "entry": "rx", "cell": 1, "default": 0},
     {"name": "dma_tx_chan", "type": "u8",  "phandles": "dmas", "entry": "tx", "cell": 0, "default": 255},

@@ -8,13 +8,13 @@
 #include "kw_sweep.h"
 #include "nor_world.h"
 #include "spi_mem_tap.h"
-#define kw_spi_mem_held spi_mem_tap_held
+#define kw_spi_mem_owner spi_mem_tap_owner
 #ifdef FLASH_DEFECT                                 /* a negative control: the copy with a planted defect (nor_ranges.cmake) */
 #include "spi_nor_defect.c"
 #else
 #include "../../../drivers/flash/spi_nor.c"         /* nor_issue() cannot be reached through an entry that holds */
 #endif
-#undef kw_spi_mem_held
+#undef kw_spi_mem_owner
 
 KW_SWEEP_MAIN
 

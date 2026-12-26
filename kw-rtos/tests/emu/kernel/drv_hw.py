@@ -13,7 +13,7 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 CPU_MHZ, INPUT_HZ = 6, 104_000_000                          # KW_CFG_CPU_HZ of the images; the oscillator of devices.dtsi
 GATES, UART, WDT, TIMER = 0x10, 1, 4, 5                     # register of the gates and bits in it
 ERASE_US, PAGE_US = 3000, 200                               # shorter than those of the data sheet: the simulator is slow
-SOURCES = ('clk_reg_model.c', 'xuart_model.c', 'xspi_model.c', 'xqspi_model.c', 'nor_chip_model.c', 'xwdt_model.c',
+SOURCES = ('clk_reg_model.c', 'xuart_model.c', 'xspi_model.c', 'xqspi_model.c', 'nor_chip_model.c', 'spi_plain_model.c', 'xwdt_model.c',
            'xtimer_model.c', 'pl080_model.c', 'kw_regfile.c')
 
 
@@ -61,7 +61,7 @@ class DrvHw:
         self.clkc = attach('clk_reg', 'CLKC')
         self.uart = attach('xuart', 'UART0', [16, 0, lib.drv_hw_gate_bit(GATES, UART), INPUT_HZ], [self.clkc])
         self.nor = [self.sim.attach('board_nor', params=[0, ERASE_US, PAGE_US]) for _ in range(2)]
-        attach('xspi', 'SPI0', [INPUT_HZ, 1], [self.nor[0]])
+        attach('xspi', 'SPI0', [INPUT_HZ, 1], [self.nor[0], self.sim.attach('board_plain')])
         attach('xqspi', 'QSPI0', [INPUT_HZ, 4], [self.nor[1]])
         self.wdt = attach('xwdt', 'WDT0', [1, 0, GATES, WDT], [self.clkc])
         self.timer = attach('xtimer', 'TIM0', [0, INPUT_HZ, GATES, TIMER], [self.clkc])

@@ -20,9 +20,9 @@ static void bad(uint32_t line)
 
 static struct kw_spi_mem_op sent;
 static uint32_t commands;
-static int send(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
+static int send(const struct kw_device *owner, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)
 {
-    (void)bus; (void)cfg;
+    (void)owner; (void)cfg;
     sent = *op;
     commands++;
     if ((op->flags & (KW_SPI_MEM_OUT | KW_SPI_MEM_CHECK)) == 0u && op->len <= 4u)
@@ -32,7 +32,7 @@ static int send(const struct kw_device *bus, const struct kw_spi_config *cfg, co
 static int grant(const struct kw_device *bus) { (void)bus; return KW_OK; }
 static void give(const struct kw_device *bus) { (void)bus; }
 
-#define kw_spi_mem_held   send
+#define kw_spi_mem_owner  send
 #define kw_spi_lock       grant
 #define kw_spi_unlock     give
 #define kw_spi_bus_lock   grant

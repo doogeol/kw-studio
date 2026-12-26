@@ -31,5 +31,8 @@ partitions:
     2  bl1-b      on emmc_dw  area 2  start 0x00000000  count 0x00000080  closed for writing
     4  fw-b       on emmc_dw  area 2  start 0x00000080  count 0x00000380  closed for writing
 
+chip selects closed to the bus API:
+  spi0      line 0  nor0
+
 notes:
   /soc/spi@40004000: 'interrupts' is not used: driver "xspi" has no interrupt handler

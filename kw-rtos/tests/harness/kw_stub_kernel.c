@@ -10,7 +10,7 @@
 
 static uint32_t mask_depth;             /* nesting of kw_irq_lock() and kw_spin_lock() */
 static uint32_t in_isr, online, isr_count, notify_bits;
-static kw_thread_t the_thread;
+static kw_thread_t the_thread, *self = &the_thread;
 
 static kw_timer_t *timers[8];           /* those that run */
 
@@ -58,6 +58,12 @@ void kw_stub_start(void)
 
 uint32_t kw_stub_isr_count(void) { return isr_count; }
 
+void kw_stub_pretend(kw_thread_t *t, uint32_t isr)
+{
+    self = t != NULL ? t : &the_thread;
+    in_isr = isr;
+}
+
 uint32_t kw_irq_lock(void) { return mask_depth++; }
 
 void kw_irq_unlock(uint32_t key)
@@ -91,7 +97,7 @@ __attribute__((weak)) void kw_fatal_hook(int code, kw_thread_t *thread)
 int kw_is_in_isr(void) { return (int)in_isr; }
 uint32_t kw_cores_online(void) { return online; }
 uint32_t kw_core_id(void) { return 0u; }
-kw_thread_t *kw_thread_self(void) { return &the_thread; }
+kw_thread_t *kw_thread_self(void) { return self; }
 kw_tick_t kw_tick_get(void) { return kw_sim_time_us() / TICK_US; }
 
 void kw_timer_init(kw_timer_t *t, void (*cb)(void *), void *arg)
@@ -170,7 +176,7 @@ int kw_mutex_lock(kw_mutex_t *m, uint32_t timeout)
 
     if (r < 0 && in_isr)
         return r;                   /* masked but free, as here: the real kernel grants it */
-    m->owner = &the_thread;         /* one thread: never contended */
+    m->owner = self;                /* one thread: never contended */
     m->nest++;
     return KW_OK;
 }

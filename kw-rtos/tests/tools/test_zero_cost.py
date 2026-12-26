@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the components diag and trig cost: nothing while their options are off, and what
-data/zero_cost.tsv allows for each of diag that is on.
+data/zero_cost.tsv allows for each of diag that is on. And what the guard of the SPI chip selects costs.
 An application (cmake/KwRtosConfig.cmake) with one image for every case, for a Cortex-M3 and a Cortex-M0. Needs cmake and
 arm-none-eabi-gcc; without them the exit status is 77 (skipped)."""
 import itertools
@@ -15,7 +15,7 @@ import test_build_system as base
 from test_build_system import BuildSystem, run
 from tooltest import ROOT
 
-from kwelf import Elf
+from kwelf import Elf, STT_FUNC
 
 sys.path.append(os.path.join(ROOT, 'tests', 'emu'))
 import ratchet                                                                  # noqa: E402
@@ -136,8 +136,38 @@ class ZeroCost(BuildSystem):
         self.assertGreater(done, 200)
 
 
+class SpiGuard(BuildSystem):
+    """What keeps others from the chip select of a flash (kw/drivers/spi.h): nothing on a board whose SPI buses have no flash, and
+    no more than was measured on one that has."""
+    IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_spi.c'
+    NAMES = {'kw_spi_mem_owner', 'kw_spi_pass', 'kw_spi_flash_cs', 'spi_pass'}
+    # Bytes of the functions of spi_core.c and of xspi.c on ref_m3, without a flash and with one.
+    SIZES = {'without': (602, 1332), 'with_flash': (898, 1458)}
+
+    def test_size(self):
+        os.makedirs(self.at('app'))
+        for name in 'zero_cost_spi.c', 'zero_cost_spi.overlay.dts':
+            shutil.copy(os.path.join(DATA, name), self.at('app'))
+        with open(self.at('app', 'CMakeLists.txt'), 'w', encoding='utf-8') as f:
+            f.write('cmake_minimum_required(VERSION 3.21)\nfind_package(KwRtos REQUIRED)\nproject(zero C ASM)\n'
+                    f'kw_add_image(without COMPONENTS {self.IMAGE} DT_OVERLAYS zero_cost_spi.overlay.dts)\n'
+                    f'kw_add_image(with_flash COMPONENTS {self.IMAGE})\n')
+        self.expect(run(['cmake', '-S', self.at('app'), '-B', self.at('t'), '-G', self.generator, '-DKW_BOARD=ref_m3',
+                         f'-DKwRtos_DIR={self.src}/cmake']), 0)
+        self.expect(run(['cmake', '--build', self.at('t'), '-j', base.JOBS]), 0)
+        for image, limits in self.SIZES.items():
+            symbols = [s for s in Elf(self.at('t', 'images', image, image + '.elf')).symbols if s.shndx]
+            self.assertEqual({s.name for s in symbols} & self.NAMES, self.NAMES if image == 'with_flash' else set())
+            for pattern, limit in zip((r'kw_spi_(?!dma|flash)|spi_(check|entry|mem|is)', 'xspi_'), limits):
+                size = sum(s.size for s in symbols if s.type == STT_FUNC and re.match(pattern, s.name))
+                with self.subTest(image=image, functions=pattern, size=size):
+                    self.assertGreater(size, limit // 2)
+                    self.assertLessEqual(size, ratchet.limit(limit))
+
+
 for _generator in base.GENERATORS[:1]:                  # what an option costs does not depend on the generator
     globals()['ZeroCostMake'] = type('ZeroCostMake', (ZeroCost, unittest.TestCase), {'generator': _generator, '__module__': __name__})
+    globals()['SpiGuardMake'] = type('SpiGuardMake', (SpiGuard, unittest.TestCase), {'generator': _generator, '__module__': __name__})
 
 if __name__ == '__main__':
     if not (shutil.which('cmake') and shutil.which('arm-none-eabi-gcc')):

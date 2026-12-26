@@ -5,7 +5,10 @@
  * (kw/drivers/flash.h), which knows protection, four lines and the security registers.
  *
  * Every request is checked against the size of the chip, twice (kw/guard.h). What is NOT here: this driver knows no partitions,
- * so nothing keeps its user from writing over a boot slot or another part of the chip that holds something else. */
+ * so nothing keeps its user from writing over a boot slot or another part of the chip that holds something else.
+ *
+ * The two functions may use an SPI bus of class "spi" only for a chip that no devicetree node describes: the bus API refuses the
+ * chip select of a flash node (kw/drivers/spi.h). To protect such a chip, describe it and use the device. */
 #ifndef KW_SPINOR_H
 #define KW_SPINOR_H
 

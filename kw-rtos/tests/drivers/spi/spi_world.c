@@ -18,6 +18,10 @@ void spi_world_attach(uint32_t i, uint32_t cs, struct spi_slave *s)
     else
         xspi_model_attach(&spi_hw[i], cs, s);
 }
+void spi_world_close(uint32_t i, uint32_t lines)
+{
+    spi_hw[i].closed = spi_q[i].closed = lines;             /* one of the two is idle */
+}
 void spi_world_kill0(void *arg)
 {
     (void)arg;

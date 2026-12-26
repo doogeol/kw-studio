@@ -83,9 +83,9 @@ endforeach()
 
 # Threads: the real kernel.
 kw_add_host_test(drivers_flash_kernel VARIANTS c01 c04 c04-swlock
-  SOURCES test_flash_kernel.c ${models}/nor_chip_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/xqspi_model.c ${models}/kw_regfile.c ${KW_TEST_POOL}
+  SOURCES test_flash_kernel.c ${models}/nor_chip_model.c ${models}/spi_plain_model.c ${spi}/spi_world.c ${models}/xspi_model.c ${models}/xqspi_model.c ${models}/kw_regfile.c ${KW_TEST_POOL}
   COMPONENTS kernel work arch arch_kernel arch_common soc DTS full
-  DT_OVERLAYS ${spi}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/flash.overlay.dts)
+  DT_OVERLAYS ${spi}/spi.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/flash.overlay.dts ${CMAKE_CURRENT_SOURCE_DIR}/flash_two.overlay.dts)
 foreach(variant c01 c04 c04_swlock)
   target_include_directories(t_drivers_flash_kernel_${variant} PRIVATE ${spi})
 endforeach()

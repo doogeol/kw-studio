@@ -18,7 +18,7 @@ static uint8_t bytes[512];
 
 static int user(int argc, char **argv)
 {
-    static const struct kw_spi_config cfg = { .hz = 1000000u, .bits = 8 };
+    static const struct kw_spi_config cfg = { .hz = 1000000u, .bits = 8, .cs = 1 };
     const struct kw_spi_buf buf = { .rx = bytes, .len = 4 };
     const struct kw_device *dev = kw_dev_find(argv[0]);
     const struct kw_partition *part = kw_part_find(9);

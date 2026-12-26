@@ -1,0 +1,7 @@
+/* The board without its flash chip: the SPI bus is for other devices alone. */
+/ {
+	aliases {
+		/delete-property/ nor0;
+	};
+};
+/delete-node/ &nor0;

@@ -25,6 +25,9 @@ import argparse
 import collections
 import difflib
 import fnmatch
+import functools
+import glob
+import json
 import os
 import re
 import sys
@@ -328,7 +331,7 @@ SUM_COMPARED = re.compile(rf'{NAME}\s\+\s{NAME}\)?\s(?:<=?|>=?)\s')
 SIZE_COMPARED = re.compile(r'(?:<=|(?<![->])>(?![>=]))\s*\(?\s*(?:\w+(?:->|\.))+(?:size|sec_count|boot_blocks|block_count|count|total|v)\b')
 # ... and the functions through which every address leaves for a device: file: {function: (who may call it, what it calls itself)}.
 ISSUE = {
-    'drivers/flash/spi_nor.c': {'kw_spi_mem_held': ('nor_raw', ''), 'nor_raw': ('nor_io nor_addr_io nor_begin', 'kw_spi_mem_held'),
+    'drivers/flash/spi_nor.c': {'kw_spi_mem_owner': ('nor_raw', ''), 'nor_raw': ('nor_io nor_addr_io nor_begin', 'kw_spi_mem_owner'),
                                 'nor_addr_io': (None, 'nor_issue'), 'nor_begin': (None, 'nor_issue'), 'nor_issue': (None, 'nor_judge'),
                                 'nor_breathe': (None, 'nor_ask')},
     'drivers/flash/spinor_cb.c': {'nor_addr_io': (None, 'nor_issue'), 'nor_issue': ('nor_addr_io', 'kw_guard_trip')},
@@ -391,8 +394,69 @@ def storage_guard(path, text):
                 yield number(at), f'{caller}() calls {name}() past the check in front of the device; only {callers} may'
 
 
+# The chip select of a flash (drivers/spi/spi_owner.h): who may name the door of its driver and the pass, and who may look past the
+# class core of spi. Tests may do all of it.
+SPI_CORE, SPI_DOOR, SPI_HEADER = 'drivers/spi/spi_core.c', 'drivers/spi/spi_owner.h', 'include/kw/drivers/spi.h'
+SPI_TABLE = re.compile(r'\bstruct\s+kw_spi_ops\s+\w+\s*=\s*\{([^}]*)\}')
+
+
+def flash_sources(root):
+    """The sources of the drivers of flash chips on an SPI bus, by their bindings."""
+    out = set()
+    for path in sorted(glob.glob(os.path.join(root, 'dts', 'bindings', 'flash', '*.json'))):
+        try:
+            b = json.loads(read_text(path))
+        except ValueError as e:
+            raise CheckError(f'{path}: not valid JSON: {e}') from None
+        if isinstance(b, dict) and b.get('on-bus') == 'spi':
+            out |= {os.path.normpath(os.path.join('drivers', s)).replace(os.sep, '/') for s in b.get('sources', [])}
+    return out
+
+
+def spi_flash_cs(path, text, doors=frozenset()):
+    """The bus API refuses the chip select of a flash; what the compiler cannot see of that."""
+    if path.startswith('tests/') or 'spi' not in text:
+        return
+    text = ATTRIBUTE.sub(lambda m: ' ' * len(m.group()), strip_comments(text))
+
+    def number(at):
+        return text.count('\n', 0, at) + 1
+
+    if path not in {SPI_CORE, SPI_DOOR, *doors}:
+        for m in re.finditer(r'\bkw_spi_mem_owner\b|\bspi_owner\.h\b', text):
+            yield number(m.start()), f'{m[0]} is the door of the drivers of flash chips: everybody else calls kw/drivers/flash.h'
+    if path not in {SPI_CORE, SPI_HEADER}:
+        for m in re.finditer(r'\bkw_spi_(pass|issue)\b', text):
+            yield number(m.start()), f'{m[0]}() is a part of KW_SPI_ISSUE()'
+        for m in re.finditer(r'\bKW_API\s*\([^;]*?\bstruct\s+kw_spi_ops\s*\)', text):
+            yield number(m.start()), 'only the class core calls the operations of an SPI controller: it checks the chip select first'
+    if path in doors:
+        for m in re.finditer(r'\bkw_spi_(?!mem_owner\b)(mem|transfer|write_then_read)\w*\s*\(', text):
+            yield number(m.start()), f'{m[0].rstrip("( ")}() refuses the chip select of a flash: its driver calls kw_spi_mem_owner()'
+    if not path.startswith('drivers/'):
+        return
+    bodies = {}
+    for name, at, body in functions(text):
+        bodies.setdefault(name, (at, body))
+    writers, before = set(), None                   # functions that write a register, directly or not
+    while before != len(writers):
+        before = len(writers)
+        writers |= {name for name, (_, body) in bodies.items()
+                    if re.search(r'\bkw_reg_\w*(write|modify|set|clear)\w*\s*\(', body) or
+                    any(re.search(rf'\b{w}\s*\(', body) for w in writers)}
+    operations = {op for m in SPI_TABLE.finditer(text) for op in re.findall(r'\.\w+\s*=\s*(\w+)', m[1])}
+    setups = {name for name in writers if name.endswith('_setup')} if operations else set()
+    for name in sorted((operations | setups) & writers):
+        at, body = bodies[name]
+        writes = [m.start() for w in (r'kw_reg_\w*(?:write|modify|set|clear)\w*', *sorted(writers - setups)) for m in re.finditer(rf'\b{w}\s*\(', body)]
+        check = body.find('KW_SPI_ISSUE(')
+        if writes and not 0 <= check < min(writes) or not writes and check < 0 and name in operations:
+            yield number(at), (f'{name}() has to ask KW_SPI_ISSUE() before its first register write'
+                               + ('' if name in setups else ' behind the set-up') + ': the last check of the chip select of a flash')
+
+
 # Rules that need more than one line: {name: function(path, text) -> [(line, message)]}
-PLACES = {'export-place': export_place, 'storage-guard': storage_guard}
+PLACES = {'export-place': export_place, 'storage-guard': storage_guard, 'spi-flash-cs': spi_flash_cs}
 
 
 def tree_files(root, tops=TOPS):
@@ -451,9 +515,12 @@ def sources(a):
 
     for name in a.rule or (*RULES, *PLACES, REMOVED):
         if name in PLACES:
+            place = PLACES[name]
+            if place is spi_flash_cs:
+                place = functools.partial(place, doors=flash_sources(a.root))
             for path in tree_files(a.root):
                 if re.search(r'\.(c|h|S|inc)$', path):
-                    findings += [f'{path}:{n}: {name}: {message}' for n, message in PLACES[name](path, '\n'.join(lines_of(path)))]
+                    findings += [f'{path}:{n}: {name}: {message}' for n, message in place(path.replace(os.sep, '/'), '\n'.join(lines_of(path)))]
             continue
         if name == REMOVED:
             findings += removed_names(a.root, bool(a.rule))

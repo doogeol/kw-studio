@@ -26,6 +26,7 @@ struct xspi_model {
     uint32_t lines, depth, rxdis;       /* what this instance has: data lines, bytes in each FIFO, CTRL.RXDIS */
     uint32_t req[2];                    /* request line of the receive and the transmit FIFO + 1; 0: not wired */
     struct spi_slave *slave[XSPI_MODEL_CS];
+    uint32_t closed;                    /* bit n: nobody may select line n now; whoever does is a violation */
     struct xspi_fifo rx, tx;
     uint64_t done_at;                   /* end of the byte on the wire */
     uint8_t busy, shift, stuck, lost;   /* a byte is on the wire; what comes in with it */

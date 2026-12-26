@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from .binding import emit_dtcfg, may_use_dma
+from .binding import emit_dtcfg, is_spi_bus, may_use_dma
 from .model import c_ident, node_ident
 from .stdprops import cpu_address, reg_entries, why_disabled
 
@@ -225,6 +225,19 @@ def emit(gen, src_name, src_dir='.'):
         h += ['    KW_GUARD_ID_%s,' % g['ident'] for g in gen.guards]
         h += ['};', 'extern const struct kw_guard_area kw_guards[%d];' % len(gen.guards)]
     h += ['#define KW_DT_NUM_GUARDS %d' % len(gen.guards), '']
+    h.append('/* Chip selects that belong to a flash: the SPI bus API refuses them (kw/drivers/spi.h). */')
+    h.append('#define KW_DT_SPI_FLASH_CS %d' % len(gen.spi_flash))
+    if gen.spi_flash:
+        h.append('struct kw_spi_flash_cs {')
+        h += _cols([('    const struct kw_device *owner;', 'the flash; NULL: its node is disabled, nobody has the line'),
+                    ('    const struct kw_device *bus;', None), ('    uint32_t cs;', None)])
+        h += ['};', 'extern const struct kw_spi_flash_cs kw_spi_flash_cs[KW_DT_SPI_FLASH_CS];',
+              '/* The same as constants in the code: bit n = line n of `bus`. For drivers/spi/spi_core.c. */',
+              'static inline uint32_t kw_dt_spi_flash_cs(const struct kw_device *bus)', '{']
+        buses = [d for d in devs if gen.flash_cs(d)]
+        h.append('    return %s0u;' % ''.join('bus == &%s ? 0x%02xu : ' % (d.sym, gen.flash_cs(d)) for d in buses))
+        h.append('}')
+    h.append('')
     h += ['#endif /* KW_CFG_DRIVER_MODEL */', '', '#endif /* KW_DEVICETREE_GENERATED_H */']
 
     # ---- source ----
@@ -344,6 +357,11 @@ def emit(gen, src_name, src_dir='.'):
                      % (width + 14, '[KW_GUARD_ID_%s]' % g['ident'], g['start'], g['count'], index[g['dev']], g['hw'],
                         'KW_GUARD_F_RO' if g['ro'] else 'KW_GUARD_F_WHOLE' if g['whole'] else '0', g['slot'], g['dev'].ident))
         c += ['};', '']
+    if gen.spi_flash:
+        c.append('const struct kw_spi_flash_cs kw_spi_flash_cs[KW_DT_SPI_FLASH_CS] = {')
+        c += _cols([('    { %s, &%s, %du },' % ('&' + r['owner'].sym if r['owner'] else 'NULL', r['bus'].sym, r['cs']), r['node'].path())
+                    for r in gen.spi_flash])
+        c += ['};', '']
     c.append('#endif /* KW_CFG_DRIVER_MODEL */')
 
     # ---- CMake fragment: which drivers this image needs, facts for the build ----
@@ -374,6 +392,7 @@ def emit(gen, src_name, src_dir='.'):
           'set(KW_DT_DRIVER_DIRS%s)' % _words(outside),
           'set(KW_DT_NUM_CPUS %d)' % len(cpu_nodes),
           'set(KW_DT_NUM_IRQS %d)' % n_irqs,
+          'set(KW_DT_SPI_FLASH_CS %d)' % len(gen.spi_flash),
           'set(KW_DT_PLACEHOLDER %d)' % (1 if placeholder else 0)]
     if cpu_nodes:
         kinds = sorted(set(n.props['compatible'].strings()[0] for n in cpu_nodes if 'compatible' in n.props))
@@ -405,6 +424,8 @@ def emit(gen, src_name, src_dir='.'):
                        for p in gen.partitions],
         'guards': [{'enum': 'KW_GUARD_ID_' + g['ident'], 'storage': g['dev'].ident, 'hw_part': g['hw'], 'start': g['start'],
                     'count': g['count'], 'slot': g['slot'], 'can_open': not g['ro']} for g in gen.guards],
+        'spi_flash_cs': [{'bus': r['bus'].ident, 'cs': r['cs'], 'owner': r['owner'].ident if r['owner'] else None,
+                          'path': r['node'].path()} for r in gen.spi_flash],
         'left_out': [[n.path(), why] for n, why in gen.skipped],
         'origin': dict((n.path(), dict((name, _src(p, src_dir)) for name, p in n.props.items()))
                        for n in gen.root.walk() if n.props and not why_disabled(n)),
@@ -433,11 +454,15 @@ def emit(gen, src_name, src_dir='.'):
                 % (p['number'], p['label'], p['dev'].ident, p['hw'], p['start'], p['count'],
                    '  read-only' if p['ro'] else '  closed for writing' if p['guarded'] else '')
                 for p in gen.partitions]
+    if gen.spi_flash:
+        rep += ['', 'chip selects closed to the bus API:']
+        rep += ['  %-9s line %d  %s' % (r['bus'].ident, r['cs'], r['owner'].ident if r['owner'] else 'no driver (%s)' % r['node'].path())
+                for r in gen.spi_flash]
     rep += ['', 'notes:'] + (['  ' + n for n in gen.notes] or ['  (none)'])
     # A driver may size its data by the largest table of the image. One that is loadable here may not: see emit_dtcfg().
     own = {}
     for b in gen.bindings.values():
-        if b['driver'] and b['driver'] not in gen.modules and (may_use_dma(b) or
+        if b['driver'] and b['driver'] not in gen.modules and (may_use_dma(b) or is_spi_bus(b) or
                                                                    any(m['_kind'] == 'children' for m in b['_members'])):
             rows, any_dma = {}, False
             for d in devs:
@@ -446,7 +471,8 @@ def emit(gen, src_name, src_dir='.'):
                         rows[name] = max(rows.get(name, 0), n)
                     any_dma |= any(m['_kind'] == 'dev' and m.get('phandles') == 'dmas' and d.values[m['name']][0] != 'NULL'
                                    for m in b['_members'])
-            own['kw/dtcfg/%s.h' % b['driver']] = emit_dtcfg(b, rows, gen.image, any_dma)
+            any_flash_cs = any(d.binding is b and gen.flash_cs(d) for d in devs)
+            own['kw/dtcfg/%s.h' % b['driver']] = emit_dtcfg(b, rows, gen.image, any_dma, any_flash_cs)
     return {
         **own,
         'devicetree_facts.h': '\n'.join(f) + '\n',

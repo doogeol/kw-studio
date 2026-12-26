@@ -221,7 +221,16 @@ unknown property of a partition | t.dts:16: error: property 'kw,indx' is not sup
 partition label that is no name | t.dts:16: error: partition label "a*/": 1 to 31 characters from [A-Za-z0-9 ._+-], starting with a letter or digit
 partitions below something that is no storage device | t.dts:13: error: /soc/x/partitions holds partitions, but no node above it is a storage device with a driver
 partition node with another name | t.dts:16: error: a fixed-partitions node must be named 'partitions', 'partitions-boot1' or 'partitions-boot2', not 'parts'
-partitions on a device with a loadable driver | t.dts:16: error: /soc/spi@40004000/flash@0 holds partitions, but its driver "spi_nor" is a loadable module: only a built-in driver can serve them
+partitions on a device with a loadable driver | t.dts:13: error: /soc/mmc@40005000 holds partitions, but its driver "dw_mshc" is a loadable module: only a built-in driver can serve them
+flash with a chip select that its controller does not have | t.dts:13: error: /soc/spi@4000e000/flash@2 has the chip select 2, but /soc/spi@4000e000 has only 0..1 (num-cs)
+flash with a chip select above 0 without num-cs | t.dts:13: error: /soc/spi@4000e000/flash@1 has the chip select 1, but /soc/spi@4000e000 has only 0..0 (num-cs)
+disabled flash with a chip select above 7 | t.dts:13: error: /soc/spi@4000e000/flash@8 has the chip select 8, but /soc/spi@4000e000 has only 0..7 (num-cs)
+disabled flash without a chip select | t.dts:13: error: /soc/spi@4000e000/flash is a flash on an SPI bus and has no 'reg': its chip select cannot be kept from others
+disabled flash and another device on one chip select | t.dts:13: error: /soc/spi@4000e000/sensor@1 has the chip select 1 of /soc/spi@4000e000, which belongs to the disabled flash /soc/spi@4000e000/flash@1: delete the flash node (/delete-node/) if the chip is not fitted
+flash on an SPI bus with a loadable driver | t.dts:13: error: the driver "spi_nor" of /soc/spi@4000e000/flash@0 is a loadable module: only a built-in driver can send commands to a flash on an SPI bus
+flash behind an SPI controller with a loadable driver | t.dts:13: error: /soc/spi@4000e000/flash@0 is a flash on the bus of /soc/spi@4000e000, whose driver "xspi" is a loadable module: only a built-in controller driver can keep others from its chip select
+disabled flash behind an SPI controller with a loadable driver | t.dts:13: error: /soc/spi@4000e000/flash@0 is a flash on the bus of /soc/spi@4000e000, whose driver "xspi" is a loadable module: only a built-in controller driver can keep others from its chip select
+flash on a bus with chip selects on pins | t.dts:13: error: 'cs-gpios' of /soc/spi@4000e000: a chip select of the flash /soc/spi@4000e000/flash@0 would be a pin that anybody can drive: only chip selects of the controller itself are possible on this bus
 compatible in upper case | t.dts:13: error: compatible "ACME,wdt" in /soc/w@40008000: use lowercase letters, digits, '-' and one ',' after the vendor prefix
 'clocks' missing | t.dts:13: error: /soc/w@40008000 (compatible "kw,placeholder-wdt") needs 'clocks' entry 0 for field 'res' of /soc/w@40008000 (binding dts/bindings/watchdog/xwdt.json)
 clock number with two cells | t.dts:14: error: /soc/w@40008000: #clock-cells of /soc/i2c@40003000 must be 0 or 1
@@ -279,7 +288,7 @@ unknown class | error: serial/thing.json: unknown class 'serail' (did you mean '
 class differs from the directory | error: timer/thing.json: class 'serial' does not match the directory 'timer': move the file to serial/
 file is not called like the driver | error: serial/thingy.json: the binding of driver "thing" must be called thing.json
 hardware without a driver in a class directory | error: serial/thing.json: class 'none' does not match the directory 'serial': move the file to none/
-unknown field type | error: serial/thing.json: field 'n' has unknown type 'u64' (allowed: res, clk, dev, addr, flags, u32, i32, u16, i16, u8, i8, u8-array, u16-array, u32-array, count, children)
+unknown field type | error: serial/thing.json: field 'n' has unknown type 'u64' (allowed: res, clk, dev, addr, flags, u32, i32, u16, i16, u8, i8, u8-array, u16-array, u32-array, count, children, flash-cs)
 field without a source | error: serial/thing.json: field 'n' needs exactly one source: "prop", "phandles", "reg", "const" or "by-compatible"
 field listed twice | error: serial/thing.json: field 'n' is listed twice
 device reference without a class | error: serial/thing.json: field 'bus' needs "class": the class of the device it points to
@@ -329,7 +338,7 @@ cells that is a number | error: serial/thing.json: "cells" must be an object wit
 fields that is an object | error: serial/thing.json: "fields" must be a list
 field that is a string | error: serial/thing.json: every entry of "fields" needs "name" and "type"
 field name that is a number | error: serial/thing.json: field name '1' must be a lower-case C identifier
-field type that is a list | error: serial/thing.json: field 'n' has unknown type '["u8"]' (allowed: res, clk, dev, addr, flags, u32, i32, u16, i16, u8, i8, u8-array, u16-array, u32-array, count, children)
+field type that is a list | error: serial/thing.json: field 'n' has unknown type '["u8"]' (allowed: res, clk, dev, addr, flags, u32, i32, u16, i16, u8, i8, u8-array, u16-array, u32-array, count, children, flash-cs)
 const that is a string | error: serial/thing.json: field 'n': "const" must be a whole number
 enum that is a number | error: serial/thing.json: field 'n': "enum" must be a list of whole numbers
 bits that is no list of pairs | error: serial/thing.json: field 'flags': "bits" must be a list of [string, "CONSTANT"] pairs
@@ -337,6 +346,11 @@ map with a number | error: serial/thing.json: field 'n': "map" must be a list of
 default that is no string of the map | error: serial/thing.json: field 'n': "default" is a number, or with "map" one of its strings
 parent that is false | error: serial/thing.json: field 'bus': "parent" must be true
 cell that is negative | error: serial/thing.json: field 'n': "cell" must be a whole number, not negative
+SPI controller that does not know the chip selects of flash chips | error: spi/thing.json: a controller with "bus": "spi" needs exactly one field of type "flash-cs", this one has 0: its driver checks with it that nobody but the driver of a flash selects that flash (KW_SPI_ISSUE of kw/drivers/spi.h)
+SPI controller with two masks of chip selects | error: spi/thing.json: a controller with "bus": "spi" needs exactly one field of type "flash-cs", this one has 2: its driver checks with it that nobody but the driver of a flash selects that flash (KW_SPI_ISSUE of kw/drivers/spi.h)
+mask of chip selects of something else | error: serial/thing.json: a field of type "flash-cs" is for a controller with "bus": "spi"
+mask of chip selects with a property | error: spi/thing.json: unknown key 'prop' in field 'a'
+mask of chip selects in a table | error: serial/thing.json: field 'a': type 'flash-cs' is not possible in a row of a "children" table
 text that would end a comment | error: serial/thing.json: field 'n': "map" must be a list of [string, "CONSTANT"] pairs
 no classes.json | error: expected exactly one classes.json in <dir>, found 0
 classes that are no object | error: classes.json: the classes are a JSON object: {"<class>": {...}, ...}

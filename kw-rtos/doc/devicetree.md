@@ -581,9 +581,20 @@ nor0: flash@0 {
 
 eMMC는 `card@0`(`compatible = "mmc-card"`) 안에 쓴다. 노드 이름이 하드웨어 영역을 고른다: `partitions`는 사용자 영역, `partitions-boot1`과 `partitions-boot2`는 부트 영역이다. 4 GiB가 넘는 영역은 두 셀을 쓴다 (`boards/ref_m7f/board.dts`의 `fs`). 호스트가 다른 파생 보드가 같은 표를 쓰면 표를 파일 하나로 떼어 두 보드의 `card@0` 안에서 `#include`한다: `boards/ref_m3/emmc_partitions.dtsi`.
 
-파티션이 있는 저장 장치의 드라이버는 이미지에 들어 있어야 한다. 파티션을 읽는 코드와 마운트한 파일 시스템은 장치의 참조를 잡지 않으므로, 그 드라이버를 `DT_MODULES`로 돌리면 구성이 멈춘다.
+파티션이 있는 저장 장치와 SPI 버스 위의 플래시의 드라이버는 이미지에 들어 있어야 한다. 파티션을 읽는 코드와 마운트한 파일 시스템은 장치의 참조를 잡지 않으므로, 그 드라이버를 `DT_MODULES`로 돌리면 구성이 멈춘다.
 
 C에서는 `KW_DT_PART_CONFIG_START`, `_SIZE`(장치의 단위), `_AREA`, `_INDEX`, `_DEVICE`, `_CLASS`를 쓰거나, 같은 값이 든 표 `kw_partitions[]`를 쓴다. `kw,index`가 1~4인 파티션은 BL1(1, 2)과 펌웨어(3, 4)의 자리다. 이름과 상관없이 `KW_DT_SLOT<번호>_START`, `_COUNT`, `_HWPART`와 단위 `KW_DT_SLOT_UNIT`(NOR 1, eMMC 512)도 나온다. 쓰기가 닫혀 있는 자리의 표는 `kw_guards[]`, 그 번호는 `KW_GUARD_ID_<라벨>`이다.
+
+### 플래시의 칩 선택
+
+SPI 컨트롤러 아래에 있는 클래스 `flash`의 노드는 자기 칩 선택을 닫는다. 버스 함수는 그 선을 `KW_EPERM`으로 거절하고, 플래시는 그 드라이버로만 다룬다 ([설명](spi-flash.md#용량과-주소를-지키는-검사)).
+
+- **꺼 둔 노드(`status = "disabled"`)도 닫는다.** 칩은 보드에 있고 이 이미지에 드라이버가 없을 뿐이다. 칩을 달지 않은 보드는 `/delete-node/ &nor0;`로 노드를 지운다. 꺼 둔 플래시와 같은 칩 선택에 다른 장치를 켜면 구성이 멈춘다. 같은 자리의 플래시를 두 가지로 적고 하나만 켜는 것은 된다.
+- 플래시의 드라이버도, 플래시가 달린 컨트롤러의 드라이버도 `DT_MODULES`로 돌릴 수 없다. 칩 선택의 마지막 검사가 펌웨어 안에 있어야 한다.
+- 노드가 없으면 닫히지 않는다. 콜백으로 쓰는 칩(`kw/spinor.h`)이나 `flash`가 아닌 바인딩의 칩은 빌드가 알 수 없다. 지키려면 노드로 적는다.
+- 핀 기능을 바꾸면 다른 컨트롤러의 칩 선택도 같은 칩에 닿는 보드에서는, 그 컨트롤러의 그 선에도 꺼 둔 플래시 노드를 적는다. 주인 없이 닫힌다.
+
+`devicetree_report.txt`의 "chip selects closed to the bus API"에 닫힌 선과 주인이 나온다.
 
 ## 파생 칩과 보드
 
@@ -680,8 +691,9 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 | `u8 u16 u32 i8 i16 i32` | `uint8_t` ... | 아래 "숫자" |
 | `flags` | `uint8_t`, `uint16_t`, `uint32_t` | `bits`: `[["속성", "이름"], ...]`. 속성이 있으면 그 비트가 1이다. 상수 `<드라이버>_F_<이름>`이 생긴다 (필드 이름이 `flags`가 아니면 `<드라이버>_<필드>_<이름>`). `width`: `u8`, `u16`, `u32`(기본) |
 | `u8-array u16-array u32-array` | `const uint8_t *` ... | `prop`의 셀 전부가 `static const` 배열이 된다. 비었으면 `NULL`. `optional` |
-| `children` | `const struct <드라이버>_<이름>_row *` | 자식 노드마다 한 줄인 표. `fields`: 한 줄의 멤버 (`res`, 배열, `count`, `children`은 안 된다) |
+| `children` | `const struct <드라이버>_<이름>_row *` | 자식 노드마다 한 줄인 표. `fields`: 한 줄의 멤버 (`res`, 배열, `count`, `children`, `flash-cs`는 안 된다) |
 | `count` | `uint16_t` | `of`에 적은 배열이나 표의 원소 수 |
+| `flash-cs` | `uint8_t` | 이 컨트롤러의 칩 선택 가운데 [플래시의 것](#플래시의-칩-선택): 비트 n이 n번 선. 다른 키는 없다. `"bus": "spi"`인 바인딩에 꼭 하나 있어야 하고 다른 바인딩에는 쓸 수 없다. 드라이버는 `KW_SPI_ISSUE()`에 넘긴다. 이미지의 `kw/dtcfg/<driver>.h`에 `<DRIVER>_ANY_FLASH_CS`가 0이나 1로 적힌다 |
 
 **숫자**의 출처는 다음 중 하나다.
 
@@ -724,12 +736,12 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 | 파일 | 내용 |
 |------|------|
 | `devicetree_facts.h` | 접미사 없는 숫자. C, 어셈블리, 링커 스크립트가 읽는다. 아래 표 |
-| `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 쓰인 DMA 채널의 가장 큰 번호 + 1인 `KW_DT_DMA_SLOTS`, 파티션과 저장 장치의 수 `KW_DT_NUM_PARTITIONS`와 `KW_DT_NUM_STORAGE`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
-| `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 버스 마스터가 닿는 RAM(`kw_dt_ram[]`), 파티션의 표 |
+| `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 쓰인 DMA 채널의 가장 큰 번호 + 1인 `KW_DT_DMA_SLOTS`, 파티션과 저장 장치의 수 `KW_DT_NUM_PARTITIONS`와 `KW_DT_NUM_STORAGE`, 플래시의 것인 칩 선택의 수 `KW_DT_SPI_FLASH_CS`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
+| `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 버스 마스터가 닿는 RAM(`kw_dt_ram[]`), 파티션의 표, 플래시의 칩 선택(`kw_spi_flash_cs[]`) |
 | `devicetree_generated.cmake` | 드라이버와 클래스의 소스 목록, 메모리 크기 |
 | `devicetree_generated.json` | 같은 내용. 도구와 테스트가 읽는다. `origin`에는 켜진 노드의 속성마다 그 값을 적은 파일과 줄이 있다 (`kw show board`) |
-| `kw/dtcfg/<드라이버>.h` | `children` 멤버가 있는 드라이버만: 공통 헤더의 내용과 `<드라이버>_<멤버>_MAX` |
-| `devicetree_report.txt` | 사람이 읽을 요약: 켜는 순서, 빠진 노드와 이유, 파티션, 쓰이지 않은 속성 |
+| `kw/dtcfg/<드라이버>.h` | `children`, `optional`인 `dmas`, `flash-cs` 멤버가 있는 드라이버만: 공통 헤더의 내용과 `<드라이버>_<멤버>_MAX`, `<드라이버>_ANY_DMA`, `<드라이버>_ANY_FLASH_CS` |
+| `devicetree_report.txt` | 사람이 읽을 요약: 켜는 순서, 빠진 노드와 이유, 파티션, 버스 함수에 닫힌 칩 선택, 쓰이지 않은 속성 |
 
 | 사실 (`devicetree_facts.h`) | 뜻 |
 |------|------|
@@ -942,6 +954,12 @@ status 1
 | `…: … must be a device of class '…', but … is of class '…'` | 다른 종류의 장치를 가리켰다 |
 | `… must be a child of a… bus controller` | 부품을 맞는 버스 노드 아래로 옮긴다 |
 | `… cannot be on the bus of … runs commands of memory chips only…` | 그 SPI 컨트롤러에는 메모리 칩만 달 수 있다. 부품을 다른 SPI 컨트롤러로 옮긴다. 드라이버가 정말 `kw_spi_mem()`만 부른다면 그 바인딩에 `"spi-mem": true`를 넣는다 |
+| `… has the chip select …, but … has only 0..… (num-cs)` | 플래시의 `reg`나 컨트롤러의 `num-cs`를 고친다 |
+| `… is a flash on an SPI bus and has no 'reg': …` | 꺼 둔 플래시에도 칩 선택을 적는다 |
+| `… has the chip select … of …, which belongs to the disabled flash …: delete the flash node (/delete-node/) if the chip is not fitted` | [플래시의 칩 선택](#플래시의-칩-선택)은 꺼 둔 노드의 것도 닫혀 있다. 칩이 없는 보드라면 노드를 지운다 |
+| `… is a flash on the bus of …, whose driver "…" is a loadable module: …` | 플래시가 달린 컨트롤러의 드라이버를 `DT_MODULES`에서 뺀다 |
+| `the driver "…" of … is a loadable module: only a built-in driver can send commands to a flash on an SPI bus` | 플래시의 드라이버를 `DT_MODULES`에서 뺀다 |
+| `'…' of …: a chip select of the flash … would be a pin that anybody can drive: …` | 플래시는 컨트롤러 자신의 칩 선택에 단다 |
 | `board enables both '…' and '…' (exclusive group '…'): enable only one` | 둘 중 하나를 끈다 |
 | `devices depend on each other in a loop: …` | 서로 필요로 하는 장치다. 참조 하나를 끊는다 |
 | `… is built in but needs …, whose driver "…" is a loadable module` | 둘 다 모듈로 하거나 둘 다 내장한다 |
@@ -1078,6 +1096,8 @@ status 1
 | `field '…' of …: "by-compatible" has no entry for "…"` | 새 `compatible` 문자열에도 값을 준다 |
 | `field '…' of …: "by-compatible" has an entry for "…", …` | 문자열의 철자를 고친다 |
 | `a table cannot be called '…': …` | 다른 이름을 쓴다 |
+| `a controller with "bus": "spi" needs exactly one field of type "flash-cs", this one has …: …` | `{"name": "flash_cs", "type": "flash-cs"}`를 넣고, 드라이버의 모든 연산에서 `KW_SPI_ISSUE()`를 부른다 ([드라이버](drivers.md#버스-위의-장치)) |
+| `a field of type "flash-cs" is for a controller with "bus": "spi"` | 그 필드를 뺀다 |
 | `binding directory … does not exist` | `-b`의 디렉터리를 고친다 |
 | `expected exactly one classes.json in …, found …` | 밖의 루트에는 `classes.json`을 두지 않는다 |
 | `the classes are a JSON object: …` | 전체를 `{ }`로 싼다 |

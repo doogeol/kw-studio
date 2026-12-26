@@ -4,7 +4,7 @@ import json
 import re
 
 from . import DtError
-from .binding import ARRAY_TYPES, INT_TYPES, near
+from .binding import ARRAY_TYPES, FLASH_CS, INT_TYPES, near
 from .stdprops import (cpu_address, index_of, interrupt_list, interrupt_parent, names_for, reg_entries,
                        specifier_list, status, why_disabled)
 from .tree import Ref
@@ -49,6 +49,7 @@ CHOSEN_DEVICES = ('stdout-path', 'kw,system-timer')
 MAX_DEVICES = 254           # device numbers are bytes; 0xFF means "none"
 MAX_ROWS = 65535            # a "count" member is a uint16_t
 PARTITION_PROPS = ('reg', 'label', 'read-only', 'kw,index', 'kw,guarded')
+MAX_SPI_CS = 8              # chip selects of an SPI controller: a mask of them is a byte
 MAX_GUARDS = 16             # a bit and its complement in one word, lib/guard/kw_guard_area.c
 
 
@@ -99,6 +100,7 @@ class Generator:
         self.hardware = []      # enabled nodes whose binding has "driver": null
         self.partitions = []    # of all storage devices
         self.guards = []        # areas that are closed for writing: rows of kw_guards[]
+        self.spi_flash = []     # chip selects that belong to a flash: {'bus': Device, 'cs': n, 'owner': Device or None, 'node': node}
         self.more_ram = []      # enabled memory nodes that /chosen does not name
         self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
         self.levels = None
@@ -185,6 +187,62 @@ class Generator:
         binding = next((self.bindings[c] for c in compats if c in self.bindings), None)
         return ('fixed-partitions' in compats or binding is not None
                 and any(m['_kind'] == 'children' for m in binding.get('_members', ())))
+
+    # -- chip selects that belong to a flash ----------------------------------
+    def collect_spi_flash(self):
+        """The chip selects that the bus API refuses (kw/drivers/spi.h): those of every node of class "flash" on an enabled SPI
+        controller. A disabled node counts, too: the chip is on the board, only nobody drives it. One row for each line."""
+        rows = {}
+        for node in self.root.walk():
+            bus = self.by_node.get(node.parent)
+            if bus is None or bus.binding.get('bus') != 'spi' or 'compatible' not in node.props:
+                continue
+            b = next((self.bindings[c] for c in node.props['compatible'].strings() if c in self.bindings), None)
+            if b is None or b['class'] != 'flash' or b.get('on-bus') != 'spi':
+                continue
+            entries, owner = reg_entries(node), self.by_node.get(node)
+            if not entries:
+                raise DtError("%s is a flash on an SPI bus and has no 'reg': its chip select cannot be kept from others" % node.path(),
+                              node.loc)
+            cs, count = entries[0][0], self.chip_selects(bus)
+            if cs >= count:
+                raise DtError("%s has the chip select %d, but %s has only 0..%d (num-cs)"
+                              % (node.path(), cs, bus.node.path(), count - 1), node.props['reg'].loc)
+            gpios = next((p for name, p in bus.node.props.items() if re.fullmatch(r'cs-gpios?', name)), None)
+            if gpios is not None:
+                raise DtError("'%s' of %s: a chip select of the flash %s would be a pin that anybody can drive: only chip selects of the "
+                              "controller itself are possible on this bus" % (gpios.name, bus.node.path(), node.path()), gpios.loc)
+            if bus.is_module:
+                raise DtError("%s is a flash on the bus of %s, whose driver \"%s\" is a loadable module: only a built-in controller "
+                              "driver can keep others from its chip select"
+                              % (node.path(), bus.node.path(), bus.binding['driver']), node.loc)
+            if owner is not None and owner.is_module:
+                raise DtError("the driver \"%s\" of %s is a loadable module: only a built-in driver can send commands to a flash on an "
+                              "SPI bus" % (owner.binding['driver'], node.path()), node.loc)
+            row = rows.setdefault((bus, cs), {'bus': bus, 'cs': cs, 'owner': owner, 'node': node})
+            if row['owner'] is None and owner is not None:      # of two descriptions of one chip the enabled one has the driver
+                row['owner'], row['node'] = owner, node
+        for node in [d.node for d in self.devices] + self.hardware:
+            entries = reg_entries(node) if self.by_node.get(node.parent) else []
+            row = rows.get((self.by_node[node.parent], entries[0][0])) if entries else None
+            if row is not None and row['owner'] is None:
+                raise DtError("%s has the chip select %d of %s, which belongs to the disabled flash %s: delete the flash node "
+                              "(/delete-node/) if the chip is not fitted"
+                              % (node.path(), row['cs'], row['bus'].node.path(), row['node'].path()), node.loc)
+        self.spi_flash = sorted(rows.values(), key=lambda r: (r['bus'].src_index, r['cs']))
+
+    def chip_selects(self, bus):
+        """Chip selects of an SPI controller: its property num-cs, or what the binding says without it."""
+        most = MAX_SPI_CS
+        for m in bus.binding['_members']:
+            if m.get('prop') == 'num-cs':
+                p = bus.node.props.get('num-cs')
+                most = p.u32() if p is not None else m.get('default', most)
+        return min(most, MAX_SPI_CS)
+
+    def flash_cs(self, bus):
+        """Mask of the chip selects of a controller that belong to a flash."""
+        return sum(1 << r['cs'] for r in self.spi_flash if r['bus'] is bus)
 
     # -- the interrupt controller of the CPU ----------------------------------
     def find_controller(self):
@@ -388,6 +446,8 @@ class Generator:
                 if pname in node.props and node.props[pname].flag():
                     on.append(m['_prefix'] + cname)
             return (' | '.join(on) if on else '0u'), None
+        if k == FLASH_CS:
+            return '0x%02xu' % self.flash_cs(dev), None
         # numbers
         if 'const' in m:
             return self.number(at, m, m['const']), None
@@ -1054,6 +1114,7 @@ class Generator:
         self.validate()
         self.find_controller()
         self.select()
+        self.collect_spi_flash()
         self.evaluate()
         self.check_board()
         self.order()

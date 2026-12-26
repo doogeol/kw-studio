@@ -130,7 +130,7 @@ function(kw_add_objects set)
   # 3. sources
   # Storage code stops a request through lib/guard. The component comes by itself, so that no list of an image can forget it.
   if(NOT "guard" IN_LIST A_COMPONENTS AND ("fs" IN_LIST A_COMPONENTS OR "storage" IN_LIST A_COMPONENTS OR
-     (CFG_DRIVER_MODEL AND "${KW_DT_CLASS_SOURCES}" MATCHES "(^|;)(flash|block|mmc|dma)/")))
+     (CFG_DRIVER_MODEL AND ("${KW_DT_CLASS_SOURCES}" MATCHES "(^|;)(flash|block|mmc|dma)/" OR KW_DT_SPI_FLASH_CS GREATER 0))))
     list(APPEND A_COMPONENTS guard)
   endif()
   set(normal)
@@ -447,8 +447,8 @@ function(kw_add_image name)
   add_custom_command(OUTPUT ${DIR}/lint.txt
     COMMAND ${drop}
     COMMAND ${tool}/kwlint.py ${elf} --isa ${isa} --cpu ${lint_cpu} "--attrs=${attrs}" ${vectors}
-            --objects ${DIR}/objects.txt --nm ${KW_GCC_NM} -o ${DIR}/lint.txt
-    DEPENDS ${name}.elf ${DIR}/gen/devicetree_facts.h ${KW_ROOT}/scripts/kwlint.py ${KW_ROOT}/scripts/kwelf.py
+            --objects ${DIR}/objects.txt --nm ${KW_GCC_NM} --devicetree ${DIR}/gen/devicetree_generated.json -o ${DIR}/lint.txt
+    DEPENDS ${name}.elf ${DIR}/gen/devicetree_facts.h ${DIR}/gen/devicetree_generated.json ${KW_ROOT}/scripts/kwlint.py ${KW_ROOT}/scripts/kwelf.py
     COMMENT "Instructions of ${name}" VERBATIM)
   add_custom_command(OUTPUT ${DIR}/map.ok
     COMMAND ${drop}

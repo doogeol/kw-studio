@@ -200,6 +200,20 @@ enum kw_dt_guard {
 extern const struct kw_guard_area kw_guards[6];
 #define KW_DT_NUM_GUARDS 6
 
+/* Chip selects that belong to a flash: the SPI bus API refuses them (kw/drivers/spi.h). */
+#define KW_DT_SPI_FLASH_CS 1
+struct kw_spi_flash_cs {
+    const struct kw_device *owner;   /* the flash; NULL: its node is disabled, nobody has the line */
+    const struct kw_device *bus;
+    uint32_t cs;
+};
+extern const struct kw_spi_flash_cs kw_spi_flash_cs[KW_DT_SPI_FLASH_CS];
+/* The same as constants in the code: bit n = line n of `bus`. For drivers/spi/spi_core.c. */
+static inline uint32_t kw_dt_spi_flash_cs(const struct kw_device *bus)
+{
+    return bus == &kw_dev_spi0 ? 0x01u : 0u;
+}
+
 #endif /* KW_CFG_DRIVER_MODEL */
 
 #endif /* KW_DEVICETREE_GENERATED_H */

@@ -788,5 +788,13 @@
    "use": "data_ram"
   }
  ],
- "source": "boards/ref_m3/board.dts"
+ "source": "boards/ref_m3/board.dts",
+ "spi_flash_cs": [
+  {
+   "bus": "spi0",
+   "cs": 0,
+   "owner": "nor0",
+   "path": "/soc/spi@40004000/flash@0"
+  }
+ ]
 }

@@ -8,16 +8,38 @@ What goes out comes back: word k passes through cell k.
 == run
 yes
 == ops
+/* Programs cfg if it is not in force. VALUE1 has the number of the chip select. */
+static int @NAME@_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
+{
+    const struct @NAME@_cfg *c = dev->cfg;
+    struct @NAME@_data *d = dev->data;
+    int r;
+
+    if (!kw_spi_cfg_is_new(&d->bus, cfg))
+        return KW_OK;
+    r = KW_SPI_ISSUE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, cfg->cs);     /* before anything changes */
+    if (r != KW_OK)
+        return r;
+    wr(dev, @UP@_VALUE0, cfg->hz);
+    wr(dev, @UP@_VALUE1, cfg->cs);
+    return KW_OK;
+}
+
 static int @NAME@_transfer(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n)
 {
-    struct @NAME@_data *d = dev->data;
+    const struct @NAME@_cfg *c = dev->cfg;
     uint32_t i, k, word;
-    int r = KW_OK;
+    int r;
 
-    if (cfg->bits != 8u)
+    if (cfg->bits != 8u || cfg->cs > 7u)
         return KW_ENOTSUP;
-    if (kw_spi_cfg_is_new(&d->bus, cfg))
-        wr(dev, @UP@_VALUE0, cfg->hz);
+    r = @NAME@_setup(dev, cfg);
+    /* Every operation of an SPI controller asks, before it asserts a line: is it that of a flash (kw/drivers/spi.h)? cs_out is what
+     * the hardware will take, not what cfg says. */
+    if (r == KW_OK)
+        r = KW_SPI_ISSUE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, rd(dev, @UP@_VALUE1));
+    if (r != KW_OK)
+        return r;
     for (i = 0; i < n; i++) {
         const uint8_t *tx = bufs[i].tx;
         uint8_t *rx = bufs[i].rx;
@@ -38,6 +60,9 @@ struct kw_spi_ops
     .transfer = @NAME@_transfer,
 == extra
   "bus": "spi",
+== fields
+,
+    {"name": "flash_cs", "type": "flash-cs"}
 == props
 
 		#address-cells = <1>;

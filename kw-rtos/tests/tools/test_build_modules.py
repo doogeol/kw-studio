@@ -218,6 +218,22 @@ static int run(int argc, char **argv)
 KW_APP("user", 1, run, 512, KW_PRIO_LOWEST / 2);
 '''
 
+# A firmware with a flash behind SPI, and a module that writes the declaration of a function by hand which is in no header for it.
+THIEF_HOST = '''kw_add_image(fhost COMPONENTS kernel work arch arch_kernel arch_common soc board boot libc libgcc crc module
+  SOURCES main.c CONFIG KW_CFG_MODULES=1 KW_CFG_DRIVER_MODULES=1 EXPORTS ALL)
+kw_add_module(thief FIRMWARE fhost SOURCES thief.c)
+'''
+THIEF = '''#include <kw/app.h>
+#include <kw/drivers/spi.h>
+int %s;
+static int steal(int argc, char **argv)
+{
+    (void)argc;
+    return %s(kw_dev_find(argv[0]), 0, 0);
+}
+KW_APP("thief", 1, steal, 512, KW_PRIO_LOWEST / 2);
+'''
+
 # Two firmwares of one board that differ in the ring that is a part of the data of every serial driver, and for the first of them
 # a driver (what it does is of no interest here) and a program that uses the class.
 RINGS = '''foreach(ring 0 64)
@@ -288,6 +304,42 @@ class DriverModule(ModuleBuild):
         r = self.check('t/samples/rings/tty.kwm', other, r'kw_serial_driver_register: declared in another way here', built=own)
         self.assertEqual(r.count(': import 0x'), 1, r.text)
         self.check('t/samples/rings/hello.kwm', other, built=own)               # a program has no part of the class in it
+
+    def test_the_door_to_a_flash(self):
+        """What the driver of a flash uses to reach its chip select (spi/spi_owner.h) is no function for modules, not even by mistake."""
+        folder = os.path.join(self.src, 'samples/thief')
+        for name, text in (('CMakeLists.txt', THIEF_HOST), ('main.c', MAIN)):
+            self.put(os.path.join(folder, name), text)
+        door = 'kw_spi_mem_owner(const struct kw_device *owner, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op)'
+        for i, prototype in enumerate((door, 'kw_spi_pass(const struct kw_device *bus, uint32_t cs, uint32_t more)', door.replace('_owner', ''))):
+            name = prototype.partition('(')[0]
+            self.put(os.path.join(folder, 'thief.c'), THIEF % (prototype, name))
+            if i == 0:
+                self.expect(self.cmake(self.at('t'), '-DKW_BOARD=ref_m3'), 0)
+                self.expect(self.build(self.at('t'), 'fhost'), 0)
+                self.assertIn('#define KW_DT_SPI_FLASH_CS 1\n', self.read('t/images/fhost/gen/devicetree_generated.h'))
+                keys = self.keys('t', 'fhost')
+                self.assertIn('kw_spi_mem_held', keys)
+                self.assertEqual({n for n in keys if n in ('kw_spi_mem_owner', 'kw_spi_pass', 'kw_spi_flash_cs')}, set())
+            if name == 'kw_spi_mem':                            # a function of the bus, and the same module is one
+                self.expect(self.build(self.at('t'), 'thief'), 0)
+            else:
+                self.expect(self.build(self.at('t'), 'thief'), 1, f'undefined reference to `{name}')
+        shutil.copytree(self.at('t/images/fhost/sdk'), self.at('real/sdk'))
+        # An export line fails, because no header declares the function. One that says it needs none would make a module that no
+        # other firmware loads (KW_ENOSYM).
+        self.put(os.path.join(folder, 'thief.c'), THIEF % (door, 'kw_spi_mem_owner'))
+        for line, status, text in (('KW_EXPORT(spi, kw_spi_mem_owner);', 1, 'no included header declares kw_spi_mem_owner'),
+                                   ('KW_EXPORT_ATTR(spi, kw_spi_mem_owner, kw_spi_mem_owner, "nodecl");', 0, 'Module thief')):
+            with self.edit('drivers/spi/spi_core.c', swap=[('    spi_pass[at] = 0u;\n    return r;\n}\n', f'    spi_pass[at] = 0u;\n    return r;\n}}\n{line}\n')]):
+                self.expect(self.build(self.at('t'), 'thief'), status, text)
+        self.check('t/samples/thief/thief.kwm', 't/images/fhost/sdk', built='t/images/fhost/sdk')
+        self.check('t/samples/thief/thief.kwm', 'real/sdk', 'kw_spi_mem_owner', 'would not load', built='t/images/fhost/sdk')
+        # The application of the image itself does link, and the check of its objects says no.
+        with self.edit('samples/thief/main.c', swap=[('int main(void);\n', f'#include <kw/drivers/spi.h>\nint {door};\nint main(void);\n'),
+                                                     ('    kw_kernel_start();\n', '    kw_kernel_start();\n    return kw_spi_mem_owner(0, 0, 0);\n')]):
+            self.expect(self.build(self.at('t'), 'fhost'), 1, r'main\.c\.obj calls kw_spi_mem_owner\(\), which only the source of a driver of class "flash"')
+        self.expect(self.build(self.at('t'), 'fhost'), 0)
 
 
 class Guide(unittest.TestCase):

@@ -48,6 +48,8 @@ extern "C" {
 #define KW_GUARD_SITE_DMA       9u  /* a bus master and memory; address, bytes */
 #define KW_GUARD_SITE_PART      10u /* subsys/storage: a request that has left its partition, or its block of one, after it had been
                                      * accepted; units of the device */
+#define KW_GUARD_SITE_SPI_CS    11u /* drivers/spi: the chip select of a flash, asked for by somebody who is not its driver; start:
+                                     * address of the struct kw_device of the bus, count: the chip select */
 
 struct kw_guard_trip {              /* 16 bytes, one in the image */
     uint32_t trips;                 /* since the start; stops at 0xFFFFFFFF */
@@ -94,8 +96,8 @@ static inline int kw_guard_latched(void) { return 0; }
 /* ---- areas that are closed for writing --------------------------------------------------------------------------------------
  *
  * Closed from the start, on every medium and whichever call of its driver, of the partitions or above them wants to write, erase,
- * trim or discard. Not guarded is the bus below the driver: kw_spi_mem() and kw_spi_transfer() on the chip select of a flash send
- * what they are told (kw/drivers/spi.h).
+ * trim or discard. There is no way around the driver on the bus below it: kw_spi_mem() and kw_spi_transfer() refuse the chip select
+ * of a flash (kw/drivers/spi.h).
  *
  *   KW_GUARD_ID_<LABEL>         a boot slot (partition with kw,index 1 to 4), a partition with kw,guarded, and one with read-only,
  *                               which cannot be opened
@@ -165,6 +167,8 @@ enum kw_guard_layer {
     KW_GUARD_PART_L1, KW_GUARD_PART_L3, KW_GUARD_PART_L4,               /* kw_storage.c: at attach, window, the sum behind it */
     KW_GUARD_PB_L3, KW_GUARD_PB_L4,                                     /* its block devices: bytes of a block, units of a block */
     KW_GUARD_UPDATE_L3, KW_GUARD_UPDATE_PIECE,                          /* kw_update.c: bytes of a slot, piece of an image file */
+    KW_GUARD_SPI_ENTRY, KW_GUARD_SPI_ISSUE,                             /* chip select of a flash: spi_core.c, the controller drivers */
+    KW_GUARD_SPI_OWNER,                                                 /* spi_core.c: the line that the driver of the flash asks for */
     KW_GUARD_LAYERS
 };
 #define KW_GUARD_BIT(layer) (1ull << KW_GUARD_##layer)

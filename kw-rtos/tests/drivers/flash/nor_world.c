@@ -3,6 +3,7 @@
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "nor_world.h"
+#include "spi/spi_owner.h"
 
 struct nor_chip nor_hw;
 uint8_t nor_array[NOR_ARRAY];
@@ -38,6 +39,7 @@ static void world(const struct kw_device *bus, uint32_t part, uint32_t keep)
     memset(&nor_priv, 0, sizeof nor_priv);
     memset(&nor_state_, 0, sizeof nor_state_);
     nor_conf.bus = bus;
+    kw_spi_test_flash = (struct kw_spi_flash_cs){ &nor, bus, 0u };
     nor_conf.max_hz = 50000000u;
     nor_conf.prog_ms = 5u;
     nor_conf.erase_ms = 400u;

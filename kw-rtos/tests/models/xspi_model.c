@@ -172,6 +172,8 @@ static void write_ctrl(struct xspi_model *m, uint32_t old, uint32_t now)
         return;
     if ((now & CTRL_CSON) != 0u) {
         m->selects++;
+        if ((m->closed >> ((now & CTRL_CS) >> 8) & 1u) != 0u)
+            bad(m, "xspi: a chip select that is closed was asserted", (now & CTRL_CS) >> 8, m->closed);
         s = selected(m);
         m->lost = m->lose != 0u && --m->lose == 0u;
         note(m, (now & CTRL_SETTLED) | 0x80000000u);

@@ -19,6 +19,7 @@
 #define KW_STUB_KERNEL_H
 
 #include <stdint.h>
+#include <kw/kw.h>
 
 /* The module loader as the driver core sees it: kw_mod_base() returns `lo` for an address in [lo, hi) of module n (0 or 1),
  * and NULL for every other one, so for all code of a test that names no module. hi == NULL: the module is gone. `lo` is a
@@ -30,6 +31,9 @@ void kw_stub_module(uint32_t n, const void *lo, const void *hi);
 void kw_stub_reset(void);
 /* From now on the caller is a thread, core 0 is online and interrupts are taken, those that are pending at once. */
 void kw_stub_start(void);
+/* From now on kw_thread_self() is t (NULL: the one thread) and kw_is_in_isr() is isr: for a hook of the bus that plays another
+ * thread, or a handler, in the middle of a call. The hook takes it back with (NULL, 0) before it returns. */
+void kw_stub_pretend(kw_thread_t *t, uint32_t isr);
 /* Interrupt handlers run since kw_stub_reset(). */
 uint32_t kw_stub_isr_count(void);
 

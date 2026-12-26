@@ -5,6 +5,11 @@
  * (drivers/spi/spi_core.c) takes the lock of the bus and tests the state of the controller. A controller driver fills in
  * struct kw_spi_ops and has struct kw_spi_bus as the first member of its data.
  *
+ * THE CHIP SELECT OF A FLASH IS CLOSED. The devicetree says which lines belong to a node of class "flash", enabled or not. Every
+ * call below refuses such a line with KW_EPERM, and nothing is sent: a flash is reached through its driver only
+ * (kw/drivers/flash.h; kw_flash_cmd() for a command that the class does not have). Behind that the controller driver looks once
+ * more, at the word that goes to the hardware (KW_SPI_ISSUE): what gets there on another way is a trip (kw/guard.h).
+ *
  * Contexts: "thread" is a thread with interrupts enabled that holds no spinlock, "boot" the time before the scheduler
  * starts. */
 #ifndef KW_DRIVERS_SPI_H
@@ -96,16 +101,30 @@ static inline int kw_spi_cfg_is_new(struct kw_spi_bus *b, const struct kw_spi_co
  * again. The lock of the bus is held, or nobody uses the bus yet. */
 static inline void kw_spi_cfg_forget(struct kw_spi_bus *b) { b->cur.hz = 0u; }
 
-#ifndef KW_MODULE_BUILD
-/* For the class core: one jump to the operation of the controller. The lock of the bus is held, the arguments are checked. */
-static inline __attribute__((always_inline))
-int kw_spi_ctlr_transfer(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n)
+/* ---- what a controller driver calls --------------------------------------------------------------- */
+/* KW_SPI_ISSUE(any, dev, flash_cs, cs_out): the last check of a chip select, in EVERY operation of struct kw_spi_ops: behind the
+ * set-up and before the first register write that asserts a line or starts a command. Where the set-up writes the number to the
+ * hardware, also in front of that write.
+ *   any       <DRV>_ANY_FLASH_CS of kw/dtcfg/<drv>.h
+ *   flash_cs  the member of type "flash-cs" of the configuration, which every binding of an SPI controller has
+ *   cs_out    the number of the line as the hardware takes it, 0 to 7, read from the word that the driver writes, not from cfg
+ * KW_OK; KW_EGUARD: the line belongs to a flash, and the caller is not its driver inside a command: a trip (kw/guard.h). The driver
+ * returns it, with every line released. The configuration in force is forgotten then (kw_spi_cfg_forget()).
+ * Costs nothing with any == 0. A loadable driver has no check: the generator refuses a flash on its bus. */
+#ifdef KW_MODULE_BUILD
+#define KW_SPI_ISSUE(any, dev, flash_cs, cs_out)    ((void)(flash_cs), (void)(cs_out), KW_OK)
+#else
+#define KW_SPI_ISSUE(any, dev, flash_cs, cs_out)    KW_SPI_ISSUE_(any, dev, flash_cs, cs_out)
+#define KW_SPI_ISSUE_(any, dev, flash_cs, cs_out)   KW_SPI_ISSUE_##any(dev, flash_cs, cs_out)
+#define KW_SPI_ISSUE_0(dev, flash_cs, cs_out)       ((void)(flash_cs), (void)(cs_out), KW_OK)
+#define KW_SPI_ISSUE_1(dev, flash_cs, cs_out)       kw_spi_issue(dev, flash_cs, cs_out)
+/* Private: the cold half of KW_SPI_ISSUE() for a line that belongs to a flash. */
+int kw_spi_pass(const struct kw_device *bus, uint32_t cs);
+static inline int kw_spi_issue(const struct kw_device *dev, uint32_t flash_cs, uint32_t cs)
 {
-    return KW_API(dev, struct kw_spi_ops)->transfer(dev, cfg, bufs, n);
+    return (flash_cs >> (cs & 7u) & 1u) == 0u ? KW_OK : kw_spi_pass(dev, cs);
 }
 #endif
-
-/* ---- what a controller driver calls --------------------------------------------------------------- */
 /* Initialises the class part of the bus: the lock, and no configuration is in force. For probe(). Thread or boot. */
 void kw_spi_bus_init(const struct kw_device *dev);
 /* Waits for the running transfer or locked sequence and keeps others out until kw_spi_bus_unlock(). For suspend() and
@@ -120,8 +139,9 @@ int kw_spi_driver_register(const struct kw_driver *drv, uint32_t compat);
 
 /* ---- for the users of a bus ----------------------------------------------------------------------- */
 /* One chip-select cycle with `n` buffers. Takes the lock of the bus. KW_OK; KW_EINVAL: cfg or bufs NULL, cfg->hz 0, n 0, a
- * buffer of length 0; KW_ENODEV: the controller is not ready; KW_EISR: called where nothing may block; the results of the
- * controller (struct kw_spi_ops). Thread or boot. */
+ * buffer of length 0; KW_EPERM: the chip select belongs to a flash, use the functions of kw/drivers/flash.h; KW_ENODEV: the
+ * controller is not ready; KW_EISR: called where nothing may block; the results of the controller (struct kw_spi_ops). Thread or
+ * boot. */
 int kw_spi_transfer(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n);
 /* Keeps the bus for a sequence of transfers that nobody else may interleave; the chip select is released between them. The
  * lock is recursive. KW_OK; KW_ENODEV or KW_EISR: not locked. The result must be used. Thread or boot. */
@@ -130,17 +150,16 @@ __attribute__((warn_unused_result)) int kw_spi_lock(const struct kw_device *bus)
 void kw_spi_unlock(const struct kw_device *bus);
 /* kw_spi_transfer() for the holder of kw_spi_lock(bus), without a round trip of the lock. Results as there, but never
  * KW_ENODEV: the bus was ready when it was locked, and suspend and remove wait for the lock. KW_EPERM: the caller does not
- * hold the bus. Thread or boot. */
+ * hold the bus, or the chip select belongs to a flash. Thread or boot. */
 int kw_spi_transfer_held(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n);
 /* One command of a memory chip. Takes the lock of the bus. KW_OK; KW_ENOTSUP: number of lines, dummy clocks or address
  * bytes that the controller cannot make; KW_EINVAL: cfg or op NULL, cfg->hz 0, more than 4 address bytes, an address that does
- * not fit into 3 when there are 3, data NULL with len != 0 and without KW_SPI_MEM_CHECK; KW_ENODEV; KW_EISR; the results of
- * the controller. Thread or boot.
- * The bus does not know what is behind a chip select. This call and kw_spi_transfer() reach a flash chip past every check of its
- * driver, its closed areas included (kw/guard.h): use them for devices that have no driver, not on the chip select of a flash. */
+ * not fit into 3 when there are 3, data NULL with len != 0 and without KW_SPI_MEM_CHECK; KW_EPERM: the chip select belongs to
+ * a flash, also with KW_SPI_MEM_CHECK: kw_flash_cmd() sends a command to it; KW_ENODEV; KW_EISR; the results of the controller.
+ * For memory chips that are no flash (SRAM, FRAM, EEPROM) and have no driver. Thread or boot. */
 int kw_spi_mem(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op);
-/* kw_spi_mem() for the holder of kw_spi_lock(bus): as kw_spi_transfer_held(). KW_EPERM: the caller does not hold the bus.
- * Thread or boot. */
+/* kw_spi_mem() for the holder of kw_spi_lock(bus): as kw_spi_transfer_held(). KW_EPERM: the caller does not hold the bus, or the
+ * chip select belongs to a flash. Thread or boot. */
 int kw_spi_mem_held(const struct kw_device *bus, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op);
 
 /* Sends tx_len bytes (at least 1), then receives rx_len bytes (may be 0), in one chip-select cycle. Results and contexts

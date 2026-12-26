@@ -24,6 +24,7 @@ struct xqspi_model {
     uint32_t req[2];                    /* the levels + 1 that the ONE request line drives, 0: none. Two for a DMA controller with
                                          * an input for each direction */
     struct spi_slave *slave[XQSPI_MODEL_CS];
+    uint32_t closed;                    /* bit n: nobody may select line n now; whoever does is a violation */
     struct spi_slave *on;               /* the device of the running command */
     uint8_t fifo[XQSPI_MODEL_FIFO];
     uint32_t head, n;                   /* oldest byte in the FIFO, bytes in it */

@@ -9,6 +9,7 @@ set(KW_DT_CLASS_SOURCES core/kw_device.c core/kw_irq.c core/kw_drv_wait.c core/k
 set(KW_DT_DRIVER_DIRS)
 set(KW_DT_NUM_CPUS 4)
 set(KW_DT_NUM_IRQS 11)
+set(KW_DT_SPI_FLASH_CS 1)
 set(KW_DT_PLACEHOLDER 1)
 set(KW_DT_CPU_COMPATIBLE "arm,cortex-m3")
 set(KW_DT_ROM_BASE 0x00000000)

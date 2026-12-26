@@ -263,6 +263,11 @@ kw_add_image(kern_drv COMPONENTS ${components} SOURCES drv.c CONFIG ${small} KW_
              DT_OVERLAYS drv.overlay.dts)
 qemu_test(kern_drv kern_drv shift=5,6 expect=failed_at:0,runs[0]:100,runs[1]:100,others:+)
 
+# ---- the chip select of a flash, on a bus that is a program: this machine has no SPI controller of a kind that the tree knows
+kw_add_image(kern_spi_guard COMPONENTS ${components} SOURCES spi_guard.c CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024
+             PIN ${KW_PINS_ONE_CORE} DT_OVERLAYS spi_guard.overlay.dts)
+qemu_test(kern_spi_guard kern_spi_guard expect=failed_at:0,done:1,refused:5,tripped:2,guests:20)
+
 # ---- the soft stage of the triggers: its line has the priority of the context switch and of the tick
 kw_add_image(kern_trig_soft COMPONENTS ${components} trig SOURCES ../trig/soft.c PIN ${KW_PINS_ONE_CORE}
              CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024

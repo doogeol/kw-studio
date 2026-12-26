@@ -116,6 +116,7 @@ static const struct xspi_cfg spi0_cfg = {
     .dma = &kw_dev_dma0,
     .dma_min = 128u,
     .num_cs = 2u,
+    .flash_cs = 0x01u,
     .dma_rx_chan = 2u,
     .dma_rx_req = 4u,
     .dma_tx_chan = 3u,
@@ -269,6 +270,10 @@ const struct kw_guard_area kw_guards[KW_DT_NUM_GUARDS] = {
     [KW_GUARD_ID_FW_B]          = { .start = 0x00000080u, .count = 0x00000380u, .dev = 5, .area = 2, .flags = 0, .slot = 4 },   /* emmc_dw */
     [KW_GUARD_ID_EMMC_DW_BOOT1] = { .start = 0x00000000u, .count = 0xffffffffu, .dev = 5, .area = 1, .flags = KW_GUARD_F_WHOLE, .slot = 0 },   /* emmc_dw */
     [KW_GUARD_ID_EMMC_DW_BOOT2] = { .start = 0x00000000u, .count = 0xffffffffu, .dev = 5, .area = 2, .flags = KW_GUARD_F_WHOLE, .slot = 0 },   /* emmc_dw */
+};
+
+const struct kw_spi_flash_cs kw_spi_flash_cs[KW_DT_SPI_FLASH_CS] = {
+    { &kw_dev_nor0, &kw_dev_spi0, 0u },   /* /soc/spi@40004000/flash@0 */
 };
 
 #endif /* KW_CFG_DRIVER_MODEL */

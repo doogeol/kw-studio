@@ -4,6 +4,7 @@ Every mistake is pinned with its exact message in kwdt_messages.txt. Run with --
 dt_bindings/ has bindings that only these tests use."""
 import json
 import os
+import random
 import re
 import shutil
 import sys
@@ -101,6 +102,14 @@ NEEDS_DMA = {'test/acme_dma': {"compatible": "acme,dma-user", "driver": "acme_dm
 SPI_DMA = 's: spi@4000e000 { compatible = "kw,placeholder-spi"; reg = <0x4000e000 0x100>; clocks = <&clkc 4>; #address-cells = <1>; #size-cells = <0>; %s };'
 QSPI = ('q: spi@4000f000 { compatible = "kw,placeholder-qspi"; reg = <0x4000f000 0x100>; interrupts = <11 2>; clocks = <&clkc 4>;'
         ' #address-cells = <1>; #size-cells = <0>; %s };')
+# A flash and a device that is none on the bus of an SPI controller, and a controller whose binding knows chip selects on pins.
+FLASH = 'n%d: flash@%x { compatible = "jedec,spi-nor"; reg = <%d>; spi-max-frequency = <1000000>; %s };'
+OFF = 'status = "disabled";'
+SENSOR = {'none/sensor': {"compatible": "acme,sensor", "driver": "sensor", "on-bus": "spi", "spi-mem": True,
+                          "fields": [{"name": "cs", "type": "u8", "reg": 0, "local": True}]}}
+SENSE = 'x%d: sensor@%x { compatible = "acme,sensor"; reg = <%d>; };'
+PINS = {'spi/acme_spi': {"compatible": "acme,spi", "driver": "acme_spi", "class": "spi", "bus": "spi", "ignore": ["cs-gpios"],
+                         "fields": [{"name": "flash_cs", "type": "flash-cs"}]}}
 DMA2 = DMA.replace('dma0:', 'dma1:').replace('40007000', '4000d000').replace('interrupts = <7 1>', 'interrupts = <13 1>')
 # (what is wrong, (root text, uart text, soc text), options of the generator; swap: (old, new) in the whole text;
 #  more: further binding files)
@@ -270,7 +279,17 @@ BOARD_ERRORS = [
     ('partition label that is no name', ('', '', SPI % A.replace('"a"', '"a*/"')), {}),
     ('partitions below something that is no storage device', ('', '', 'x { compatible = "simple-bus"; partitions { compatible = "fixed-partitions"; }; };'), {}),
     ('partition node with another name', ('', '', (SPI % A).replace('partitions {', 'parts {')), {}),
-    ('partitions on a device with a loadable driver', ('', '', SPI % A), {'modules': ['spi_nor']}),
+    ('partitions on a device with a loadable driver', ('', '', CARD), {'modules': ['dw_mshc']}),
+    # ---- the chip select of a flash ----
+    ('flash with a chip select that its controller does not have', ('', '', SPI_DMA % ('num-cs = <2>;' + FLASH % (2, 2, 2, ''))), {}),
+    ('flash with a chip select above 0 without num-cs', ('', '', SPI_DMA % (FLASH % (1, 1, 1, ''))), {}),
+    ('disabled flash with a chip select above 7', ('', '', 'p: spi@4000e000 { compatible = "acme,spi"; reg = <0x4000e000 0x100>; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (8, 8, 8, OFF))), {'more': PINS}),
+    ('disabled flash without a chip select', ('', '', SPI_DMA % 'flash { compatible = "jedec,spi-nor"; status = "disabled"; };'), {}),
+    ('disabled flash and another device on one chip select', ('', '', SPI_DMA % ('num-cs = <2>;' + FLASH % (1, 1, 1, OFF) + SENSE % (1, 1, 1))), {'more': SENSOR}),
+    ('flash on an SPI bus with a loadable driver', ('', '', SPI_DMA % (FLASH % (0, 0, 0, ''))), {'modules': ['spi_nor']}),
+    ('flash behind an SPI controller with a loadable driver', ('', '', SPI_DMA % (FLASH % (0, 0, 0, ''))), {'modules': ['xspi', 'spi_nor']}),
+    ('disabled flash behind an SPI controller with a loadable driver', ('', '', SPI_DMA % (FLASH % (0, 0, 0, OFF))), {'modules': ['xspi']}),
+    ('flash on a bus with chip selects on pins', ('', '', 'p: spi@4000e000 { compatible = "acme,spi"; reg = <0x4000e000 0x100>; cs-gpios = <1>; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (0, 0, 0, OFF))), {'more': PINS}),
     # ---- entries, numbers and addresses that are missing or do not fit ----
     ('compatible in upper case', ('', '', WDT.replace('kw,placeholder-wdt', 'ACME,wdt') % ''), {}),
     ("'clocks' missing", ('', '', WDT % ''), {}),
@@ -408,6 +427,11 @@ BAD_BINDINGS = [
     ('default that is no string of the map', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "map": [["x", "X"]], "default": 0}])),
     ('parent that is false', 'serial/thing', _b(fields=[{"name": "bus", "type": "dev", "parent": False, "class": "spi"}])),
     ('cell that is negative', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "phandles": "dmas", "cell": -1}])),
+    ('SPI controller that does not know the chip selects of flash chips', 'spi/thing', _b(**{"class": "spi", "bus": "spi"})),
+    ('SPI controller with two masks of chip selects', 'spi/thing', _b(**{"class": "spi", "bus": "spi", "fields": [{"name": "a", "type": "flash-cs"}, {"name": "b", "type": "flash-cs"}]})),
+    ('mask of chip selects of something else', 'serial/thing', _b(fields=[{"name": "a", "type": "flash-cs"}])),
+    ('mask of chip selects with a property', 'spi/thing', _b(**{"class": "spi", "bus": "spi", "fields": [{"name": "a", "type": "flash-cs", "prop": "x"}]})),
+    ('mask of chip selects in a table', 'serial/thing', _b(fields=[{"name": "t", "type": "children", "fields": [{"name": "a", "type": "flash-cs"}]}])),
     ('text that would end a comment', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "prop": "acme,n", "map": [["*/", "X"]]}])),
 ]
 
@@ -909,6 +933,88 @@ class Boards(unittest.TestCase):
         outs = generate(('', '', DMA % '' + QSPI % ('dmas = <&dma0 4 6>; dma-names = "rx-tx"; ' + chip)))[1]
         self.assertRegex(outs['devicetree_generated.c'], r'\.dma = &kw_dev_dma0,[^}]*\.dma_chan = 4u,[^}]*\.dma_req = 6u,')
         self.assertIn('#define XQSPI_ANY_DMA 1\n', outs['kw/dtcfg/xqspi.h'])
+
+    def closed(self, outs):
+        """The chip selects of flash chips as every reader of the generated files finds them: [{bus: mask}] from the header, the
+        configurations, the table, the JSON and the report, and {(bus, cs): owner} of the last three."""
+        h, c = outs['devicetree_generated.h'], outs['devicetree_generated.c']
+        chain = re.search(r'kw_dt_spi_flash_cs\(const struct kw_device \*bus\)\n{\n    return (.*)0u;\n}', h)
+        found = re.findall(r'bus == &kw_dev_(\w+) \? (0x\w\w)u : ', chain[1]) if chain else []
+        self.assertEqual(chain is None, '#define KW_DT_SPI_FLASH_CS 0\n' in h)
+        masks = [{n: int(m, 16) for n, m in found}]
+        configs = re.findall(r'^static const struct \w+_cfg (\w+)_cfg = \{(.*?)^\};', c, re.M | re.S)
+        flash = [(n, re.search(r'\.flash_cs = (0x\w\w)u', text)) for n, text in configs]
+        masks.append({n: int(m[1], 16) for n, m in flash if m and int(m[1], 16)})
+        rows = [[(b, int(n), o if o != 'NULL' else None) for o, b, n in re.findall(r'\{ (?:&kw_dev_)?(\w+), &kw_dev_(\w+), (\d+)u \}', c)],
+                [(r['bus'], r['cs'], r['owner']) for r in json.loads(outs['devicetree_generated.json'])['spi_flash_cs']],
+                [(b, int(n), o if o != 'no' else None) for b, n, o in re.findall(r'^  (\w+) +line (\d+)  (\w+)', outs['devicetree_report.txt'], re.M)]]
+        for one in rows:
+            total = {}
+            for bus, cs, _ in one:
+                self.assertFalse(total.get(bus, 0) >> cs & 1, 'two rows for one line')
+                total[bus] = total.get(bus, 0) | 1 << cs
+            masks.append(total)
+            self.assertIn('#define KW_DT_SPI_FLASH_CS %d\n' % len(one), h)
+            self.assertIn('set(KW_DT_SPI_FLASH_CS %d)' % len(one), outs['devicetree_generated.cmake'])
+        return masks, [{(b, n): o for b, n, o in one} for one in rows]
+
+    def test_chip_selects_of_flash_chips(self):
+        """Random boards: every flash, enabled or not, closes its line; nothing else does; all copies of the list say the same."""
+        rnd, seen = random.Random(7), set()
+        for _ in range(150):
+            want, soc = {}, ''
+            for bus, form in (('s', SPI_DMA), ('q', QSPI), ('r', SPI_DMA.replace('s: spi@4000e000', 'r: spi@4000d000').replace('<0x4000e000', '<0x4000d000'))):
+                nodes, off = '', rnd.random() < 0.15                                    # a disabled controller closes nothing
+                for cs in range(8):
+                    kind = rnd.choice(('flash', 'off', 'both', 'sensor', None, None, None))
+                    n = 'sqr'.index(bus) * 32 + cs
+                    pair = [FLASH % (n, cs, cs, '')] if kind in ('flash', 'both') else []
+                    if kind in ('off', 'both'):
+                        pair.insert(rnd.randrange(len(pair) + 1), (FLASH % (n + 100, cs, cs, OFF)).replace('flash@', 'spare@'))
+                    nodes += ''.join(pair)
+                    if kind == 'sensor':
+                        nodes += SENSE % (n, cs, cs)
+                    if kind in ('flash', 'off', 'both') and not off:
+                        want[bus, cs] = 'n%d' % n if kind != 'off' else None
+                    seen.add(kind)
+                soc += form % ('num-cs = <8>;' + (OFF if off else '') + nodes)
+            outs = with_bindings(SENSOR, lambda roots: generate(('', '', soc), bindings=load_bindings(roots, CLASSES)))[1]
+            masks, rows = self.closed(outs)
+            total = {}
+            for bus, cs in want:
+                total[bus] = total.get(bus, 0) | 1 << cs
+            for one in masks:
+                self.assertEqual(one, total)
+            for one in rows:
+                self.assertEqual(one, want)
+            for driver, buses in ('xspi', 'sr'), ('xqspi', 'q'):
+                self.assertIn('#define %s_ANY_FLASH_CS %d\n' % (driver.upper(), any(b in total for b in buses)), outs['kw/dtcfg/%s.h' % driver])
+        self.assertEqual(len(seen), 5)
+
+    def test_no_flash_on_a_bus(self):
+        """Nothing but the byte in the configuration; a loadable controller driver has no answer to the question."""
+        outs = generate(('', '', SPI_DMA % ''))[1]
+        self.assertEqual(self.closed(outs)[0], [{}] * 5)
+        for name in 'kw_spi_flash_cs', 'kw_dt_spi_flash_cs':
+            self.assertNotIn(name, outs['devicetree_generated.h'] + outs['devicetree_generated.c'])
+        self.assertIn('.flash_cs = 0x00u', outs['devicetree_generated.c'])
+        self.assertNotIn('chip selects closed', outs['devicetree_report.txt'])
+        self.assertIn('#define XSPI_ANY_FLASH_CS 0\n', outs['kw/dtcfg/xspi.h'])
+        self.assertNotIn('kw/dtcfg/xspi.h', generate(('', '', SPI_DMA % ''), modules=['xspi'])[1])
+        self.assertNotIn('#define XSPI_ANY_FLASH_CS', emit_dtcfg(BINDINGS['kw,placeholder-spi']))
+
+    def test_flash_that_an_early_image_leaves_out(self):
+        """An image with the early devices only has the console on this board; with an early bus the line of the flash is closed there."""
+        early = {'spi/acme_spi': dict(PINS['spi/acme_spi'], early=True)}
+        soc = 'p: spi@4000e000 { compatible = "acme,spi"; reg = <0x4000e000 0x100>; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (0, 3, 3, ''))
+
+        def image(roots):
+            root = parse_text(HEAD + BOARD % ('', '', soc), 't.dts')
+            gen = Generator(root, load_bindings(roots, CLASSES), CLASSES).run()
+            owner = self.closed(emit(gen, 't.dts'))[1][0]
+            gen.drop_late()
+            return owner, self.closed(emit(Generator(root, load_bindings(roots, CLASSES), CLASSES).run(), 't.dts'))[1][0]
+        self.assertEqual(with_bindings(early, image), ({('p', 3): 'n0'}, {('p', 3): None}))
 
     def test_dma_channels(self):
         """KW_DT_DMA_SLOTS: what KW_CFG_DMA_CHANNELS has to reach."""

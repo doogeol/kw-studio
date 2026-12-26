@@ -52,7 +52,7 @@ struct kw_device  --api-->  struct kw_<class>_ops <driver>_api      클래스의
 | clock | `kw/drivers/clock.h` | `kw_clk_enable()`, `kw_clk_disable()`, `kw_clk_get_rate()`, `kw_clk_set_rate()`. 켜고 끄는 것은 드라이버의 일이다 | any | 호출 하나. 켠 수를 센다 |
 | serial | `kw/drivers/serial.h`, 콘솔은 `kw/console.h`, 형식 있는 글자는 `kw/fmt.h` | `kw_serial_read()`, `kw_serial_write()`, `kw_serial_write_atomic()`, `kw_printf()` | 읽기: thread. 쓰기: any | `kw_serial_write()`는 16바이트. 줄 전체는 `kw_serial_write_atomic()`과 `kw_printf()` |
 | i2c | `kw/drivers/i2c.h` | `kw_i2c_write_read()`, `kw_i2c_write()`, `kw_i2c_read()`, `kw_i2c_transfer()`, `kw_i2c_lock()` | thread, boot | 전송 하나(START부터 STOP). 여럿은 `kw_i2c_lock()` |
-| spi | `kw/drivers/spi.h` | `kw_spi_transfer()`, `kw_spi_lock()`, `kw_spi_transfer_held()` | thread, boot | 칩 선택 한 번. 여럿은 `kw_spi_lock()` |
+| spi | `kw/drivers/spi.h` | `kw_spi_transfer()`, `kw_spi_mem()`, `kw_spi_lock()`, `kw_spi_transfer_held()`. 플래시의 칩 선택은 `KW_EPERM`: 플래시는 아래의 flash로 쓴다 | thread, boot | 칩 선택 한 번. 여럿은 `kw_spi_lock()` |
 | spmi | `kw/drivers/spmi.h` | `kw_spmi_read()`, `kw_spmi_write()`, `kw_spmi_update()` | thread, boot | 호출 하나. `update`는 읽기와 쓰기를 함께 |
 | flash | `kw/drivers/flash.h` ([설명](spi-flash.md)) | `kw_flash_read()`, `kw_flash_write()`, `kw_flash_erase()` | thread, boot | 읽기는 호출 하나. 긴 쓰기와 지우기는 조각(4 KiB) 사이에 버스를 놓는다 |
 | block | `kw/drivers/block.h` ([설명](storage.md)) | `kw_block_read()`, `kw_block_write()` | thread, boot | 없다. 부르는 쪽이 잠근다 |
@@ -752,11 +752,12 @@ int check_image(const void *image, uint32_t len, uint32_t want)
 
 ## 버스 위의 장치
 
-I2C와 SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고, 버스와 그 위의 번호로 정해진다. 칩의 드라이버는 둘을 바인딩에서 받아 클래스 함수에 넘긴다. 칩에 자기 클래스가 없으면 클래스는 `none`이다.
+I2C, SPI, SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고, 버스와 그 위의 번호로 정해진다. 칩의 드라이버는 둘을 바인딩에서 받아 클래스 함수에 넘긴다. 칩에 자기 클래스가 없으면 클래스는 `none`이다.
 
 | 버스 | 바인딩의 필드 | 쓰는 함수 |
 |------|---------------|-----------|
 | I2C (`"on-bus": "i2c"`) | `{"name": "bus", "type": "dev", "parent": true, "class": "i2c"}`, `{"name": "addr", "type": "u8", "reg": 0, "local": true, "max": 127}` | `kw_i2c_write_read(cfg->bus, cfg->addr, &reg, 1, buf, len)`, `kw_i2c_write()`, `kw_i2c_read()`, `kw_i2c_transfer()` |
+| SPI (`"on-bus": "spi"`) | `{"name": "bus", "type": "dev", "parent": true, "class": "spi"}`, `{"name": "cs", "type": "u8", "reg": 0, "local": true, "max": 7}` | `kw_spi_transfer(cfg->bus, &conf, bufs, n)`, `kw_spi_write_then_read()`, 메모리 칩은 `kw_spi_mem()`. 플래시만은 클래스 `flash`의 드라이버가 자기 문으로 들어온다 (아래) |
 | SPMI (`"on-bus": "spmi"`, 노드는 `reg = <번호 0>`) | `{"name": "bus", "type": "dev", "parent": true, "class": "spmi"}`, `{"name": "sid", "type": "u8", "reg": 0, "local": true, "max": 15}` | `kw_spmi_read(cfg->bus, cfg->sid, addr, buf, len)`, `kw_spmi_write()`, `kw_spmi_update()` |
 
 - 클래스 함수가 버스를 잠그고 상태를 본다. 칩의 드라이버는 자기 잠금이 없어도 된다. 여러 전송이 한 덩어리여야 하면 `kw_i2c_lock()`과 `kw_i2c_unlock()` 사이에 둔다. 레지스터의 비트 몇 개만 고칠 때는 `kw_spmi_update()`가 읽기와 쓰기를 한 번에 잠근다.
@@ -773,6 +774,23 @@ I2C와 SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고, �
 2. `probe()`는 하드웨어를 켠 뒤 `kw_i2c_bus_init()`(속도, 할 수 있는 것, 한계) 또는 `kw_spmi_bus_init()`을 부른다. `resume()`은 그것을 다시 부르지 않는다.
 3. 표의 연산은 버스가 잠기고 인자가 검사된 뒤에 불린다. 상태 검사도 잠금도 넣지 않는다. `suspend()`와 `remove()`는 `kw_i2c_bus_lock()` / `kw_spmi_bus_lock()`으로 진행 중인 전송을 기다린다.
 4. 시간이 다 되면 규칙 7대로 멈춘다. 그 뒤의 전송이 성공하는지를 모델에 결함을 넣어 시험한다. `tests/drivers/i2c/`와 `tests/drivers/spmi/`의 경우들은 모델만 바꾸면 그대로 쓸 수 있다.
+
+**SPI 컨트롤러와 플래시.** 플래시의 칩 선택은 버스 함수에 닫혀 있다 ([이유와 층](spi-flash.md#용량과-주소를-지키는-검사)). 컨트롤러 드라이버가 그 마지막 검사를 맡는다. 본보기는 `drivers/spi/xspi.c`와 `drivers/spi/xqspi.c`다.
+
+- 바인딩에 `{"name": "flash_cs", "type": "flash-cs"}`를 넣는다. 없으면 생성기가 멈춘다.
+- `struct kw_spi_ops`의 **모든** 연산에서, 설정을 마친 뒤 칩 선택을 내리거나 명령을 시작하는 첫 레지스터 쓰기 앞에서 묻는다. 넷째 인자는 `cfg->cs`가 아니라 하드웨어로 나갈 값에서 꺼낸 번호다. 그래야 옛 설정이나 깨진 메모리도 걸린다.
+
+```c
+r = xspi_setup(dev, cfg);
+if (r == KW_OK)
+    r = KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XSPI_CTRL_CS, d->ctrl));
+if (r != KW_OK)
+    return r;                           /* KW_EGUARD: 아무 선도 내리지 않은 채로 */
+```
+
+- 설정이 칩 선택 번호를 레지스터에 쓰면(`xspi_new_setup()`) 그 앞에서도 묻는다. 잠금 없이 뛰어든 호출이 다른 스레드의 진행 중인 전송을 플래시로 돌리지 못하게 한다.
+- 플래시가 없는 이미지에서는 코드가 남지 않는다. 모듈로 올리는 컨트롤러 드라이버에는 이 검사가 없고, 그 버스에 플래시를 둘 수 없다.
+- 플래시 드라이버는 `spi/spi_owner.h`의 `kw_spi_mem_owner(dev, &conf, &op)`로 명령을 보낸다. 버스와 선은 생성된 표에서 나오고 `conf.cs`는 그것과 같아야 한다. 이 이름을 다른 소스에 쓰면 `scripts/kwcheck.py`가, 이미지에 든 다른 오브젝트가 부르면 `scripts/kwlint.py`가 빌드를 멈춘다. 모듈에는 내보내지 않는다.
 
 ## I2C 타깃
 

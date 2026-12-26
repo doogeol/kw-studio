@@ -1,3 +1,4 @@
+import json
 import os
 import random
 import shutil
@@ -210,6 +211,32 @@ class Lint(ToolTest):
         riscv = build([('.text', 1, A | X, 0, 0, b'\0\0')], [('malloc', 0, 0, 0x12, '.text')], machine=243)
         self.expect(self.lint(riscv, *self.objects('d.o'), isa='none', cpu='rv32imc'), 0)
         self.expect(self.lint(riscv, *self.objects('w.o'), isa='none', cpu='rv32imc'), 1, 'symbol absent')
+
+    def test_the_door_to_a_flash(self):
+        """The driver of a flash and the driver of an SPI controller may; an application that writes the prototype itself may not."""
+        elf = code([0xBF00])
+        facts = self.write('dt.json', json.dumps({'devices': [
+            {'driver': 'nor', 'class': 'flash', 'loadable': False}, {'driver': 'ctl', 'class': 'spi', 'loadable': False},
+            {'driver': 'late', 'class': 'spi', 'loadable': True}, {'driver': 'uart', 'class': 'serial', 'loadable': False}]}))
+        self.write('core.o', '00000001 T kw_spi_mem_owner\n00000021 T kw_spi_pass\n')
+        self.write('nor.o', '00000000 R kw_drv_nor\n         U kw_spi_mem_owner\n')
+        self.write('ctl.o', '00000000 R kw_drv_ctl\n         U kw_spi_pass\n')
+        good = 'core.o', 'nor.o', 'ctl.o'
+        self.expect(self.lint(elf, *self.objects(*good), '--devicetree', facts), 0)
+        for i, (text, said) in enumerate((
+                ('         U kw_spi_mem_owner\n', r'calls kw_spi_mem_owner\(\).*class "flash".*kw/drivers/flash.h'),
+                ('         U kw_spi_pass\n', r'calls kw_spi_pass\(\).*class "spi"'), ('         w kw_spi_pass\n', r'calls kw_spi_pass'),
+                ('00000000 r kw_drv_nor\n         U kw_spi_mem_owner\n', 'calls kw_spi_mem_owner'),             # static: no driver of the image
+                ('00000000 R kw_drv_mine\n         U kw_spi_mem_owner\n', 'calls kw_spi_mem_owner'),            # no device has it
+                ('00000000 R kw_drv_uart\n         U kw_spi_pass\n', 'calls kw_spi_pass'),                      # of another class
+                ('00000000 R kw_drv_late\n         U kw_spi_pass\n', 'calls kw_spi_pass'))):
+            with self.subTest(text):
+                self.write(f'main{i}.o', text)
+                r = self.lint(elf, *self.objects(*good, f'main{i}.o'), '--devicetree', facts)
+                self.expect(r, 1, rf'main{i}\.o {said}')
+                self.assertIn('1 findings', r.stderr)
+        self.expect(self.lint(elf, '--devicetree', facts), 2, '--devicetree needs --objects')
+        self.expect(self.lint(elf, *self.objects(*good), '--devicetree', self.write('x.json', '{}')), 2, 'x.json: not the devicetree_generated.json')
 
     def test_wrong_use_of_the_object_list(self):
         self.write('w.o', '         w absent\n')

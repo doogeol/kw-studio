@@ -199,7 +199,7 @@ class Check(ToolTest):
         disk = ('static int ramdev_issue(uint32_t b)\n{\n    return b;\n}\n\nstatic int ramdev_read(int b)\n{\n    if (b) {\n        b++;\n    }\n\n'
                 '    return ramdev_issue(b);\n}\nstatic int ramdev_write(int b) { return ramdev_issue(b) + kw_guard_write(b); }\n')
         nor = ('static int nor_judge(int a) { return a; }\nstatic int nor_issue(int a) { return nor_judge(a); }\n'
-               'static int nor_raw(int a) { return kw_spi_mem_held(a); }\nstatic int nor_io(int a) { return nor_raw(a); }\n'
+               'static int nor_raw(int a) { return kw_spi_mem_owner(a); }\nstatic int nor_io(int a) { return nor_raw(a); }\n'
                'static int nor_addr_io(int a)\n{\n    return nor_issue(a) ? 1 : nor_raw(a);\n}\nstatic int nor_begin(int a) { return nor_issue(a) ? 1 : nor_raw(a); }\n'
                'static int nor_ask(int a) { return a; }\nstatic int nor_breathe(int a) { return nor_ask(a); }\n')
         by_hand, sums = 'compared with a size by hand', 'a sum that is compared can wrap'
@@ -210,7 +210,8 @@ class Check(ToolTest):
                 ('drivers/block/ramdev.c', disk.replace('ramdev_read', 'ramdev_get'), r':1: .*ramdev_read\(\) has to call'),
                 ('drivers/flash/spi_nor.c', nor.replace('{ return nor_ask(a); }', '{ return a; }'), r'nor_breathe\(\) has to call nor_ask'),
                 ('drivers/flash/spi_nor.c', nor + 'int nor_new(int a) { return nor_raw(a); }\n', r'nor_new\(\) calls nor_raw\(\) past the check'),
-                ('drivers/flash/spi_nor.c', nor + 'int nor_new(int a)\n{\n    return kw_spi_mem_held(a);\n}\n', r'nor_new\(\) calls kw_spi_mem_held'),
+                ('drivers/flash/spi_nor.c', nor + 'int nor_new(int a)\n{\n    return kw_spi_mem_owner(a);\n}\n', r'nor_new\(\) calls kw_spi_mem_owner'),
+                ('drivers/flash/spi_nor.c', nor.replace('kw_spi_mem_owner', 'kw_spi_mem_held'), r'nor_raw\(\) has to call kw_spi_mem_owner'),
                 ('drivers/flash/x.c', 'if (block + count > limit)\n', sums), ('subsys/storage/x.c', 'if (off + len <= limit)\n', sums),
                 ('subsys/emmc/x.c', 'if (count <= c->sec_count - block)\n', by_hand), ('drivers/mmc/x.c', 'x = n > (d->size - 1);\n', by_hand),
                 ('drivers/flash/x.c', '/* block + count > size */ p->size; if (block < d->block_count && a->b + 1 > 2)\n', None),
@@ -230,6 +231,58 @@ class Check(ToolTest):
                     self.assertEqual(r.stderr.count('storage-guard'), 1)
         # every function that the rule names is there: a new name in a driver needs its line in the rule
         self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'storage-guard'), 0)
+
+    def test_chip_select_of_a_flash(self):
+        """Who comes through the door of the flash drivers, and the last check in every controller driver (spi/spi_owner.h)."""
+        table = '\nconst struct kw_spi_ops x_api = { .transfer = x_transfer, .mem = x_mem };\n'
+        issue = '    if (KW_SPI_ISSUE(X_ANY_FLASH_CS, dev, x->flash_cs, 0u) != KW_OK)\n        return KW_EGUARD;\n'
+        put = 'static void x_put(int v)\n{\n    kw_reg_write32(1, v);\n}\n'
+        setup = 'static int x_setup(void)\n{\n    x();\n' + issue + '    kw_reg_write32(0, 1);\n    return 0;\n}\n'
+        transfer = 'static int x_transfer(int n)\n{\n    x_setup();\n' + issue + '    x_put(n);\n    return 0;\n}\n'
+        memory = 'static int x_mem(int n)\n{\n    if (n)\n        return 1;\n    x_setup();\n' + issue + '    kw_reg_write32(4, n);\n    return 0;\n}\n'
+        good = put + setup + transfer + memory + table
+        last = r'x_%s\(\) has to ask KW_SPI_ISSUE\(\) before its first register write'
+        door, api = 'is the door of the drivers of flash chips', 'only the class core calls the operations'
+        call = 'int f(void)\n{\n    return %s;\n}\n'
+        for i, (path, text, want) in enumerate((
+                ('drivers/spi/x.c', good, None), ('drivers/spi/x.c', put + setup + memory + 'static int x_transfer(int n)\n{\n    return -15;\n}\n' + table, None),
+                ('drivers/spi/x.c', put + setup + transfer.replace(issue, '') + memory + table, last % 'transfer'),
+                ('drivers/spi/x.c', put + setup + transfer + memory.replace(issue, '') + table, last % 'mem'),
+                ('drivers/spi/x.c', put + setup.replace(issue, '') + transfer + memory + table, last % 'setup'),
+                ('drivers/spi/x.c', good.replace(issue + '    x_put(n);\n', '    x_put(n);\n' + issue), last % 'transfer'),
+                ('drivers/spi/x.c', good.replace('    x_put(n);', '    /* ' + 'KW_SPI_ISSUE( */ x_put(n);').replace(issue + '    /*', '    /*'), last % 'transfer'),
+                ('drivers/spi/x.c', good.replace('x_put(n)', 'x_put(kw_spi_pass(dev, 0))'), r'kw_spi_pass\(\) is a part of KW_SPI_ISSUE'),
+                ('samples/a/main.c', call % 'kw_spi_mem_owner(dev, &cfg, &op)', door), ('subsys/a/a.c', '#include "spi/spi_owner.h"\n', door),
+                ('drivers/spi/x.h', 'int kw_spi_mem_owner(int a);\n', door), ('drivers/flash/other.c', call % 'kw_spi_mem_owner(dev, &cfg, &op)', door),
+                ('samples/a/main.c', '/* not kw_spi_mem_owner() */\n' + call % 'kw_spi_mem(dev, &cfg, &op)', None),
+                ('subsys/a/a.c', call % 'KW_API(dev, struct kw_spi_ops)->mem(dev, &cfg, &op)', api),
+                ('drivers/spi/spi_core.c', call % 'KW_API(dev, struct kw_spi_ops)->mem(dev, &cfg, &op) + kw_spi_mem_owner() + kw_spi_pass()', None),
+                ('drivers/flash/f.c', '#include "spi/spi_owner.h"\n' + call % 'kw_spi_mem_owner(dev, &cfg, &op) + kw_spi_lock(bus)', None),
+                ('drivers/flash/f.c', call % 'kw_spi_mem_held(bus, &cfg, &op)', r'kw_spi_mem_held\(\) refuses the chip select'),
+                ('drivers/flash/f.c', call % 'kw_spi_transfer(bus, &cfg, b, 1)', r'kw_spi_transfer\(\) refuses the chip select'),
+                ('drivers/flash/cb.c', call % 'kw_spi_transfer(bus, &cfg, b, 1)', None),
+                ('tests/a.c', call % 'kw_spi_mem_owner() + kw_spi_pass() + KW_API(dev, struct kw_spi_ops)->mem()', None))):
+            with self.subTest(path=path, text=text):
+                self.write(f'{i}/dts/bindings/flash/f.json', '{"driver": "f", "on-bus": "spi", "sources": ["flash/f.c"]}')
+                self.write(f'{i}/dts/bindings/flash/cb.json', '{"driver": "cb", "sources": ["flash/cb.c"]}')
+                self.write(f'{i}/{path}', text)
+                r = self.run_tool('kwcheck.py', 'sources', self.path(str(i)), '--rule', 'spi-flash-cs')
+                if want is None:
+                    self.expect(r, 0)
+                else:
+                    self.expect(r, 1, want)
+                    self.assertEqual(r.stderr.count('spi-flash-cs'), 1)
+        self.write('b/drivers/x.c', '')
+        self.write('b/dts/bindings/flash/f.json', '{')
+        self.expect(self.run_tool('kwcheck.py', 'sources', self.path('b'), '--rule', 'spi-flash-cs'), 2, 'f.json: not valid JSON')
+        self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'spi-flash-cs'), 0)
+        # both drivers of the tree are seen: without their checks the rule speaks
+        for name, count in ('xspi', 3), ('xqspi', 2):
+            with open(os.path.join(ROOT, 'drivers', 'spi', name + '.c'), encoding='utf-8') as f:
+                text = f.read()
+            self.write(f't/drivers/spi/{name}.c', text.replace('KW_SPI_ISSUE(', 'KW_SPI_OTHER('))
+            r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'spi-flash-cs')
+            self.assertEqual(r.stderr.count(f'{name}.c:'), count, r.stderr)
 
     def test_places_of_export_lines(self):
         f, g = 'int f(int a)\n{\n    return a;\n}\n', '__attribute__((noinline)) static int g(void) { return 1; }\n'

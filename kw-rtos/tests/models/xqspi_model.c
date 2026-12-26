@@ -156,6 +156,8 @@ static void go(struct xqspi_model *m, uint32_t cmd)
         bad(m, "xqspi: address length or lines that there are not", cmd, m->lines);
     if (m->n != 0u || m->done || m->err)
         bad(m, "xqspi: GO with bytes in the FIFO, or with DONE or ERR of the last command", m->n, reg(m, STATUS));
+    if ((m->closed >> ((ctrl & CTRL_CS) >> 8) & 1u) != 0u)
+        bad(m, "xqspi: a chip select that is closed was asserted", (ctrl & CTRL_CS) >> 8, m->closed);
     m->n = 0u;
     m->running = 1;
     m->on = s;
