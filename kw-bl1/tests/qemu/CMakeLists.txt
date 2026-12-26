@@ -19,9 +19,12 @@ endif()
 
 # The program sweeps the options of BL1 like host_dw and host_sdhci of tests/CMakeLists.txt, with the eMMC host of this board.
 set(tests ${KW_BL1_DIR}/tests)
-set(emmc sdhci)
 if("${KW_BL1_DIR}/drivers/mmc/dw_mshc.c" IN_LIST KW_ALL_SOURCES)
   set(emmc dw)
+elseif("${KW_BL1_DIR}/drivers/mmc/dwcmshc.c" IN_LIST KW_ALL_SOURCES)
+  set(emmc sdhci)
+else()                                          # a board without eMMC: the program of its base has the same C files and more
+  return()
 endif()
 kw_chain(Q ${KW_BOARD})
 set(gen ${CMAKE_CURRENT_BINARY_DIR}/gen)

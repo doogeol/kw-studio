@@ -67,7 +67,7 @@ gets.
 |---|---|---|
 | `snps,dw-mshc` | `drivers/mmc/dw_mshc.c` | `kw,fifo-offset` (0x100 or 0x200), and those of every eMMC host |
 | `snps,dwcmshc-sdhci` | `drivers/mmc/dwcmshc.c` | `kw,power-byte`, and those of every eMMC host |
-| every eMMC host | | `kw,div-id`, `kw,div-xfer` (dividers in the encoding of the IP: at most 400 kHz, at most 20 MHz), `kw,power-ms` (default 1) |
+| every eMMC host | | `kw,div-id`, `kw,div-xfer` (dividers in the encoding of the IP: at most 400 kHz, at most 20 MHz), `kw,power-ms` (default 1), `kw,input-hz` (the clock they divide, where it is not `kw,clock-hz`: for the tests, the code does not use it) |
 | `kw,placeholder-spi` | `drivers/spi/xspi.c` | `kw,divider` (value n of its register: input clock / (2 x (n + 1))) |
 | `jedec,spi-nor` | `drivers/flash/spi_nor.c` | none; a child of the SPI controller with `reg = <0>` |
 | `kw,placeholder-uart` | `drivers/serial/xuart.c` | `kw,divider` (input clock / baud) |

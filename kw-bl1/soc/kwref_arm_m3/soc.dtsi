@@ -1,15 +1,55 @@
-/* PLACEHOLDER test chip "kwref_arm_m3": the memory map of kwref_arm with a Cortex-M3. It exists to build and check BL1
- * for this CPU and is never a real part (chip ids 0x4B70..0x4B7F, contract 9.2). */
-#include <kwref_arm/soc.dtsi>
+/* PLACEHOLDER reference chip "kwref_arm_m3" (Cortex-M3): every address, size and clock number here is invented until a real part
+ * exists, by the data sheet of the placeholder, "chip-kwref_arm_m3.md". The ROM and the firmware hold copies of their own.
+ * soc/kwref_arm/soc.dtsi explains the numbers one by one. */
+#include <armv7-m.dtsi>
 
 / {
-    kw,chip-id = <0x4B73>;
-    kw,cpu-accept = <0x00000008>;
+    kw,chip-id = <0x4B03>;
+    kw,cpu-accept = <0x00000008>;               /* kind 3 only. The ROM of this chip relays no exception, so firmware for a
+                                                 * Cortex-M0 cannot run here */
+    chosen {
+        kw,code-ram = &code_ram;
+        kw,data-ram = &data_ram;
+        kw,loader-ram-size = <0x4000>;
+    };
+    code_ram: memory@10000000 { reg = <0x10000000 0x20000>; };
+    data_ram: memory@20000000 { reg = <0x20000000 0x10000>; };
+
+    cpus: cpus {
+        kw,cpu-kind = <0x03>;
+        kw,clock-hz = <8000000>;                /* the clock controller of this chip stays as the reset leaves it */
+        kw,poll-cycles = <6>;                   /* estimate, low on purpose: a bound may only get longer */
+        kw,loop-cycles = <8>;
+        cpu0: cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };
+    };
+
+    soc: soc {
+        clkc: clock-controller@40000000 {       /* no driver here for this unit: BL1 leaves the clocks as they are */
+            compatible = "kw,reg-clocks";
+            reg = <0x40000000 0x1000>;
+            status = "disabled";
+        };
+        uart0: serial@40001000 {
+            compatible = "kw,placeholder-uart";
+            reg = <0x40001000 0x1000>;
+            kw,divider = <69>;                  /* 115200 baud from 8 MHz */
+            status = "disabled";
+        };
+        spi0: spi@40004000 {
+            compatible = "kw,placeholder-spi";
+            reg = <0x40004000 0x1000>;
+            kw,divider = <0>;                   /* 8 MHz / 2 = 4 MHz */
+            status = "disabled";
+        };
+        emmc0: mmc@40005000 {
+            compatible = "snps,dw-mshc";
+            reg = <0x40005000 0x1000>;
+            kw,fifo-offset = <0x200>;
+            kw,input-hz = <24000000>;           /* the card clock comes from the oscillator, not from the CPU clock */
+            kw,div-id = <30>;                   /* 24 MHz / (2 * 30) = 400 kHz */
+            kw,div-xfer = <1>;                  /* 24 MHz / 2 = 12 MHz */
+            kw,power-ms = <1>;                  /* the ROM has waited for the supply */
+            status = "disabled";
+        };
+    };
 };
-&cpus {
-    /delete-property/ kw,vector-relay;          /* the CPU has a vector base register */
-    kw,cpu-kind = <0x03>;
-    kw,poll-cycles = <6>;                       /* estimate, low on purpose: a bound may only get longer */
-    kw,loop-cycles = <8>;
-};
-&cpu0 { compatible = "arm,cortex-m3"; };

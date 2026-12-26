@@ -1,0 +1,11 @@
+/* PLACEHOLDER derived board "ref_m3_n": ref_m3 without eMMC, the slots are in SPI NOR. */
+#include <ref_m3/board.dts>
+
+/ {
+    kw,board-id = <0x001A>;
+    chosen {
+        kw,boot-media = <3>;
+        /delete-property/ kw,boot-mmc;
+    };
+};
+&emmc0 { status = "disabled"; };

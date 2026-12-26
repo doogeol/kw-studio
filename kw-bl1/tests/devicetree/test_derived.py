@@ -18,7 +18,8 @@ BOARDS = sorted(d for d in os.listdir(os.path.join(ROOT, 'boards')) if not d.sta
 
 SMALL_CHIP = {'CHIP_ID': (0x4B01, 0x4B02), 'CODE_RAM_SIZE': (0x20000, 0x18000), 'DATA_RAM_SIZE': (0x10000, 0xC000),
               'EMMC0_BASE': (0x40010000, 0x40018000), 'EMMC0_FIFO': (0x200, None), 'EMMC0_PWR': (None, 15)}
-OTHER_HOST = {'HAS_DW_MSHC': (1, None), 'HAS_DWCMSHC': (None, 1)}
+NO_DW_MSHC = {'HAS_DW_MSHC': (1, None), 'DW_MSHC_INPUT_HZ': (0, None)}
+OTHER_HOST = {**NO_DW_MSHC, 'HAS_DWCMSHC': (None, 1), 'DWCMSHC_INPUT_HZ': (None, 0)}
 
 
 def cpu(chip, accept, kind, poll, loop):
@@ -35,7 +36,7 @@ DERIVED = (
     ('ref_m0_r2', 'ref_m0', {}),
     ('ref_m0_r2.clkc', 'ref_m0.clkc', {'CLKC_ERRATUM_PLL_SLOW_LOCK': (0, 1)}),
     # derived board: no eMMC; the numbers of the node stay
-    ('ref_m0_n', 'ref_m0', {'BOARD_ID': (1, 2), 'BOOT_MEDIA': (0x301, 3), 'BOOT_EMMC': (1, 0), 'HAS_DW_MSHC': (1, None)}),
+    ('ref_m0_n', 'ref_m0', {'BOARD_ID': (1, 2), 'BOOT_MEDIA': (0x301, 3), 'BOOT_EMMC': (1, 0), **NO_DW_MSHC}),
     ('ref_m0_rec', 'ref_m0', {'BOOT_STREAM': (0, 1), 'HAS_XUART': (None, 1)}),
     ('ref_m0_user', 'ref_m0', {'BOOT_MEDIA': (0x301, 0x302), 'BOOT_EMMC': (1, 2)}),
     # derived chip on a derived board, which has no eMMC, so no driver changes
@@ -43,8 +44,14 @@ DERIVED = (
     # vector base register and PLL
     ('ref_m0_v', 'ref_m0_user', {'CHIP_ID': (0x4B01, 0x4B70), 'VECTOR_RELAY': (1, 0), 'HAS_CLOCK': (0, 1), 'HAS_CLKC': (None, 1),
                                  'CLKC_PLL_HZ': (None, 8000000), 'CLKC_ERRATUM_PLL_SLOW_LOCK': (None, 0)}),
+    # the chip with the Cortex-M3, not derived from the first one: other devices at other addresses, another card clock
+    ('ref_m3', 'ref_m0', dict(cpu(0x4B03, 8, 3, 6, 8), BOARD_ID=(1, 0x11), EMMC0_BASE=(0x40010000, 0x40005000), EMMC0_DIV_ID=(10, 30),
+                              EMMC0_DIV_XFER=(0, 1), DW_MSHC_INPUT_HZ=(0, 24000000), SPI0_BASE=(0x40020000, 0x40004000),
+                              UART0_BASE=(0x40030000, 0x40001000), CLKC_BASE=(0x40000000, None))),
+    ('ref_m3_n', 'ref_m3', {'BOARD_ID': (0x11, 0x1A), 'BOOT_MEDIA': (0x301, 3), 'BOOT_EMMC': (1, 0), 'HAS_DW_MSHC': (1, None),
+                            'DW_MSHC_INPUT_HZ': (24000000, None)}),
+    ('ref_m3_rec', 'ref_m3', {'BOOT_STREAM': (0, 1), 'HAS_XUART': (None, 1)}),
     # other CPUs; the M4 also has the other host IP at the same address
-    ('ref_m3', 'ref_m0', cpu(0x4B73, 8, 3, 6, 8)),
     ('ref_m4f', 'ref_m0', dict(cpu(0x4B74, 0x30, 4, 6, 8), EMMC0_FIFO=(0x200, None), EMMC0_PWR=(None, 15), **OTHER_HOST)),
     ('ref_m7f', 'ref_m0', cpu(0x4B77, 0x1C0, 6, 3, 4)),
     ('ref_rv32', 'ref_m0', dict(cpu(0x4B7A, 0x10000, 0x10, 3, 4), SYS_BASE=(None, 0x40050000))),
@@ -91,6 +98,15 @@ class Boards(unittest.TestCase):
             f = facts(board)
             wanted = runs[f['CPU_KIND']] | fpu.get(board, set())
             self.assertEqual({n for n in range(32) if f['CPU_ACCEPT'] >> n & 1}, wanted, board)
+
+    def test_card_clock(self):
+        """Contract 3.1: at most 400 kHz during the identification, then at most 20 MHz; and not much less."""
+        for board in BOARDS:
+            f = facts(board)
+            hz = f.get('DW_MSHC_INPUT_HZ') or f.get('DWCMSHC_INPUT_HZ') or f['CLOCK_HZ']
+            if f['BOOT_EMMC']:
+                slow, fast = (hz / (2 * f['EMMC0_DIV_' + n] or 1) for n in ('ID', 'XFER'))
+                self.assertTrue(200e3 <= slow <= 400e3 and 4e6 <= fast <= 20e6, (board, slow, fast))
 
     def test_every_board_has_its_presets(self):
         with open(os.path.join(ROOT, 'CMakePresets.json')) as f:

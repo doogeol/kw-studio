@@ -160,7 +160,7 @@
     },
     {
       "name": "ref_m3",
-      "displayName": "test chip: Cortex-M3, DW MSHC",
+      "displayName": "kwref_arm_m3: Cortex-M3, DW MSHC, SPI NOR",
       "inherits": "base",
       "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
@@ -169,8 +169,38 @@
     },
     {
       "name": "ref_m3-make",
-      "displayName": "test chip: Cortex-M3, DW MSHC, Unix Makefiles",
+      "displayName": "kwref_arm_m3: Cortex-M3, DW MSHC, SPI NOR, Unix Makefiles",
       "inherits": "ref_m3",
+      "generator": "Unix Makefiles"
+    },
+    {
+      "name": "ref_m3_n",
+      "displayName": "kwref_arm_m3: ref_m3 without eMMC, SPI NOR only",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "ref_m3_n"
+      }
+    },
+    {
+      "name": "ref_m3_n-make",
+      "displayName": "kwref_arm_m3: ref_m3 without eMMC, SPI NOR only, Unix Makefiles",
+      "inherits": "ref_m3_n",
+      "generator": "Unix Makefiles"
+    },
+    {
+      "name": "ref_m3_rec",
+      "displayName": "kwref_arm_m3: recovery BL1 of ref_m3",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
+      "cacheVariables": {
+        "KW_BOARD": "ref_m3_rec"
+      }
+    },
+    {
+      "name": "ref_m3_rec-make",
+      "displayName": "kwref_arm_m3: recovery BL1 of ref_m3, Unix Makefiles",
+      "inherits": "ref_m3_rec",
       "generator": "Unix Makefiles"
     },
     {
@@ -328,6 +358,26 @@
     {
       "name": "ref_m3-make",
       "configurePreset": "ref_m3-make",
+      "jobs": 2
+    },
+    {
+      "name": "ref_m3_n",
+      "configurePreset": "ref_m3_n",
+      "jobs": 2
+    },
+    {
+      "name": "ref_m3_n-make",
+      "configurePreset": "ref_m3_n-make",
+      "jobs": 2
+    },
+    {
+      "name": "ref_m3_rec",
+      "configurePreset": "ref_m3_rec",
+      "jobs": 2
+    },
+    {
+      "name": "ref_m3_rec-make",
+      "configurePreset": "ref_m3_rec-make",
       "jobs": 2
     },
     {
@@ -512,6 +562,34 @@
     {
       "name": "ref_m3-make",
       "configurePreset": "ref_m3-make",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_m3_n",
+      "configurePreset": "ref_m3_n",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_m3_n-make",
+      "configurePreset": "ref_m3_n-make",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_m3_rec",
+      "configurePreset": "ref_m3_rec",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ref_m3_rec-make",
+      "configurePreset": "ref_m3_rec-make",
       "output": {
         "outputOnFailure": true
       }

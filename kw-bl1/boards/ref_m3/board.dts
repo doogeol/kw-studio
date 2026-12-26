@@ -1,0 +1,4 @@
+/* PLACEHOLDER board "ref_m3": ref_m0 with the Cortex-M3 chip, and an identity of its own. */
+#include <ref_m0/board.dts>
+
+/ { kw,board-id = <0x0011>; };

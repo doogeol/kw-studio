@@ -36,7 +36,7 @@ int medium_open(uint32_t m)
     medium_is[0] = m;
     medium_is[1] = ~m;
     if (KW_DT_BOOT_EMMC && m == KW_DT_BOOT_EMMC)
-        return kw_mmc_init(KW_DEV_BOOT_MMC) && kw_mmc_init(KW_DEV_BOOT_MMC);    /* identification gets a second try as well */
+        return kw_mmc_init(KW_DEV_BOOT_MMC) ? kw_mmc_init(KW_DEV_BOOT_MMC) : 0;     /* identification gets a second try as well */
     if (KW_DT_BOOT_NOR && m == KW_MEDIUM_NOR)
         return kw_flash_init(KW_DEV_BOOT_FLASH);
     if (KW_DT_BOOT_STREAM && m == KW_MEDIUM_STREAM) {

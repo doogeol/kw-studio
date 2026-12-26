@@ -265,7 +265,8 @@ void t8_fixups(void)
             data_ram[32] ^= 1;
         run();
         expect_start(3, 1);
-        CHECK(fixes_ran == (rom == 0 || rom == 4 ? 1u << 0 : rom == 1 ? 1u << 1 : 0), "entries that ran: %X", fixes_ran);
+        CHECK(fixes_ran == (!T_FIX_TABLE ? 0 : rom == 0 || rom == 4 ? 1u << 0 : rom == 1 ? 1u << 1 : 0),
+              "entries that ran: %X", fixes_ran);
     }
 }
 

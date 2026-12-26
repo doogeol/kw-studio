@@ -1,0 +1,7 @@
+/* PLACEHOLDER derived board "ref_m3_rec": the recovery BL1 of ref_m3, with a stream of its own (boards/ref_m0_rec says what for). */
+#include <ref_m3/board.dts>
+
+/ {
+    chosen { kw,recovery-uart = &uart0; };
+};
+&uart0 { status = "okay"; };

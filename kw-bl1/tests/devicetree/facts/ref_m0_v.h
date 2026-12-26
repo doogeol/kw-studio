@@ -29,6 +29,7 @@
 #define KW_DT_UART0_BASE 0x40030000
 #define KW_DT_UART0_DIV 69
 #define KW_DT_HAS_DW_MSHC 1
+#define KW_DT_DW_MSHC_INPUT_HZ 0
 #define KW_DT_HAS_XSPI 1
 #define KW_DT_HAS_SPI_NOR 1
 #define KW_DT_HAS_CLKC 1

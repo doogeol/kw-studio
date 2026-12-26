@@ -5,7 +5,7 @@ jumps to it. BL1 chooses a firmware image, checks it, loads it below itself and 
 storage, so it can be replaced in the field; that is why it carries what a ROM must not: clock set-up, work-arounds for bugs
 of the ROM, and the bookkeeping of firmware trials (a new firmware that does not confirm itself is not started again).
 
-It is about 4.3 KB of code on a Cortex-M0 with eMMC and SPI NOR ([sizes](#sizes)). The checks are CRC-32 and a hook for a
+It is about 4.4 KB of code on a Cortex-M0 with eMMC and SPI NOR ([sizes](#sizes)). The checks are CRC-32 and a hook for a
 signature check. That is integrity, not secure boot.
 
 ## A project of its own
@@ -56,7 +56,9 @@ all of them:
 | `ref_m0_n`, `ref_m0_s_n` | derived board with SPI NOR only; the same with the derived chip |
 | `ref_m0_rec`, `ref_m0_s_rec` | derived board: a BL1 that can receive a firmware on its own UART; the same with the derived chip |
 | `ref_m0_user`, `ref_m0_v` | test board: slots in the user area of the eMMC; the same with a test chip: vector base register, PLL |
-| `ref_m3`, `ref_m4f`, `ref_m7f` | test chips with the other Cortex-M CPUs: built and checked; the C files run on QEMU, the finished image does not |
+| `ref_m3` | reference board with the Cortex-M3 chip `kwref_arm_m3`: eMMC host DW MSHC, SPI NOR. Built and checked; the C files run on QEMU, the finished image does not: the emulator is a Cortex-M0. The chain test of the repository runs it between ROM code and firmware |
+| `ref_m3_n`, `ref_m3_rec` | boards derived from it: SPI NOR only; a BL1 that can receive a firmware on its own UART |
+| `ref_m4f`, `ref_m7f` | test chips with the other Cortex-M CPUs, as `ref_m3` but for the chain test |
 | `ref_rv32` | test chip with RV32IMC: a draft that was never assembled; reports "not built" without a compiler |
 | `host` | the tests on the build machine |
 
@@ -91,14 +93,14 @@ builds and tests every board with each of these toolchains, directories with `bi
 
 Bytes with the release of each year; every board passed all its tests with every one of them (2026-12-26):
 
-| image with GCC | `ref_m0` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_rec` | `ref_m0_s_rec` | `ref_m0_user` | `ref_m0_v` | `ref_m3` | `ref_m4f` | `ref_m7f` |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10.3.1 | 4,436 | 4,416 | 2,596 | 2,596 | 4,844 | 4,824 | 4,148 | 4,252 | 4,364 | 4,356 | 4,368 |
-| 11.3.1 | 4,496 | 4,476 | 2,656 | 2,656 | 4,908 | 4,888 | 4,208 | 4,312 | 4,376 | 4,368 | 4,380 |
-| 12.3.1 | 4,532 | 4,516 | 2,696 | 2,696 | 4,960 | 4,944 | 4,260 | 4,364 | 4,464 | 4,464 | 4,476 |
-| 13.3.1 | 4,452 | 4,448 | 2,648 | 2,648 | 4,860 | 4,856 | 4,180 | 4,284 | 4,372 | 4,372 | 4,380 |
-| 14.3.1 | 4,444 | 4,444 | 2,628 | 2,628 | 4,852 | 4,852 | 4,172 | 4,276 | 4,368 | 4,372 | 4,376 |
-| 15.3.1 | 4,448 | 4,432 | 2,632 | 2,632 | 4,856 | 4,840 | 4,176 | 4,280 | 4,360 | 4,348 | 4,372 |
+| image with GCC | `ref_m0` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_rec` | `ref_m0_s_rec` | `ref_m0_user` | `ref_m0_v` | `ref_m3` | `ref_m3_n` | `ref_m3_rec` | `ref_m4f` | `ref_m7f` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10.3.1 | 4,452 | 4,432 | 2,616 | 2,616 | 4,884 | 4,864 | 4,164 | 4,268 | 4,376 | 2,588 | 4,768 | 4,376 | 4,388 |
+| 11.3.1 | 4,512 | 4,492 | 2,676 | 2,676 | 4,948 | 4,928 | 4,224 | 4,328 | 4,388 | 2,596 | 4,784 | 4,388 | 4,400 |
+| 12.3.1 | 4,560 | 4,544 | 2,728 | 2,728 | 5,012 | 4,996 | 4,288 | 4,392 | 4,476 | 2,660 | 4,888 | 4,484 | 4,496 |
+| 13.3.1 | 4,480 | 4,476 | 2,680 | 2,680 | 4,912 | 4,908 | 4,208 | 4,312 | 4,388 | 2,608 | 4,788 | 4,392 | 4,400 |
+| 14.3.1 | 4,472 | 4,472 | 2,660 | 2,660 | 4,904 | 4,904 | 4,200 | 4,304 | 4,376 | 2,600 | 4,768 | 4,392 | 4,396 |
+| 15.3.1 | 4,476 | 4,460 | 2,664 | 2,664 | 4,908 | 4,892 | 4,204 | 4,308 | 4,368 | 2,604 | 4,752 | 4,368 | 4,392 |
 
 - **The budgets and the gate of 8,192 bytes hold for every version.** No measured size is a limit of a build or a test; the table under
   "Sizes" shows what 13.3.1 makes.
@@ -176,25 +178,25 @@ counts as "not set", and `mark()` reads it back before a trial starts.
 Bytes, measured with `arm-none-eabi-gcc` 13.3.1 (`bl1.map`); the budget is in `scripts/budget.txt`, the gate for the whole image 8192,
 the loader area 16384. The variables are followed by the stack in the same 4096 bytes of data RAM.
 
-| Part | Budget | `ref_m0` | `ref_m0_s` | `ref_m0_s_n` | `ref_m0_r2` | `ref_m0_rec` | `ref_m0_v` | `ref_m3` | `ref_m4f` | `ref_m7f` |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| vectors, entry, jump | 192 | 140 | 140 | 140 | 140 | 140 | 156 | 156 | 156 | 156 |
-| main flow | 448 | 360 | 360 | 336 | 360 | 408 | 388 | 326 | 326 | 326 |
-| checks, choice, start | 1,152 | 984 | 984 | 992 | 984 | 984 | 984 | 988 | 1,000 | 1,000 |
-| CRC-32, delay, copy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 |
-| medium layer | 608 | 508 | 508 | 366 | 508 | 564 | 512 | 516 | 516 | 516 |
-| eMMC device | 1,088 | 1,034 | 1,034 | 0 | 1,034 | 1,034 | 758 | 1,022 | 1,022 | 1,022 |
-| eMMC host | 896 | 590 | 586 | 0 | 590 | 590 | 590 | 552 | 540 | 552 |
-| SPI NOR | 544 | 524 | 524 | 524 | 524 | 524 | 524 | 512 | 512 | 508 |
-| SPI controller | 512 | 86 | 86 | 86 | 86 | 86 | 86 | 78 | 78 | 78 |
-| UART | 512 | 0 | 0 | 0 | 0 | 156 | 0 | 0 | 0 | 0 |
-| clock controller | 256 | 0 | 0 | 0 | 0 | 0 | 48 | 0 | 0 | 0 |
-| device objects | 128 | 44 | 44 | 24 | 44 | 60 | 56 | 44 | 44 | 44 |
-| stream | 192 | 0 | 0 | 0 | 0 | 132 | 0 | 0 | 0 | 0 |
-| hooks of chip and board | 1,280 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| padding | | 8 | 8 | 6 | 8 | 8 | 8 | 4 | 4 | 4 |
-| **image** | 8,192 | **4,452** | **4,448** | **2,648** | **4,452** | **4,860** | **4,284** | **4,372** | **4,372** | **4,380** |
-| variables in RAM | | 592 | 592 | 584 | 592 | 596 | 596 | 596 | 596 | 596 |
+| Part | Budget | `ref_m0` | `ref_m0_s` | `ref_m0_s_n` | `ref_m0_r2` | `ref_m0_rec` | `ref_m0_v` | `ref_m3` | `ref_m3_rec` | `ref_m4f` | `ref_m7f` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| vectors, entry, jump | 192 | 140 | 140 | 140 | 140 | 140 | 156 | 156 | 156 | 156 | 156 |
+| main flow | 448 | 360 | 360 | 336 | 360 | 408 | 388 | 322 | 362 | 326 | 326 |
+| checks, choice, start | 1,152 | 984 | 984 | 992 | 984 | 984 | 984 | 988 | 988 | 1,000 | 1,000 |
+| CRC-32, delay, copy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 |
+| medium layer | 608 | 504 | 504 | 366 | 504 | 560 | 508 | 512 | 572 | 512 | 512 |
+| eMMC device | 1,088 | 1,034 | 1,034 | 0 | 1,034 | 1,034 | 758 | 1,022 | 1,022 | 1,022 | 1,022 |
+| eMMC host | 896 | 590 | 586 | 0 | 590 | 590 | 590 | 552 | 552 | 540 | 552 |
+| SPI NOR | 544 | 524 | 524 | 524 | 524 | 524 | 524 | 512 | 512 | 512 | 508 |
+| SPI controller | 512 | 114 | 114 | 114 | 114 | 114 | 114 | 98 | 98 | 98 | 98 |
+| UART | 512 | 0 | 0 | 0 | 0 | 180 | 0 | 0 | 146 | 0 | 0 |
+| clock controller | 256 | 0 | 0 | 0 | 0 | 0 | 48 | 0 | 0 | 0 | 0 |
+| device objects | 128 | 48 | 48 | 28 | 48 | 64 | 60 | 48 | 64 | 48 | 48 |
+| stream | 192 | 0 | 0 | 0 | 0 | 132 | 0 | 0 | 140 | 0 | 0 |
+| hooks of chip and board | 1,280 | 2 | 2 | 2 | 2 | 2 | 2 | 0 | 0 | 2 | 2 |
+| padding | | 8 | 8 | 6 | 8 | 8 | 8 | 6 | 4 | 4 | 4 |
+| **image** | 8,192 | **4,480** | **4,476** | **2,680** | **4,480** | **4,912** | **4,312** | **4,388** | **4,788** | **4,392** | **4,400** |
+| variables in RAM | | 592 | 592 | 584 | 592 | 596 | 596 | 596 | 600 | 596 | 596 |
 
 The deepest stack seen on the emulator is 560 bytes with the DW MSHC and 576 with the DWC_mshc, both in a BL1 with a stream; `sim.start` fails above 600.
 The fastest poll loop takes 9 cycles on a Cortex-M0: the wait for the end of a byte in the UART and for the
