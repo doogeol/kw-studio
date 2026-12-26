@@ -43,7 +43,7 @@ void emmc_model_reset(void)
 
 static uint64_t bits(uint32_t n)                /* time of n card clocks */
 {
-    return (uint64_t)n * (KW_DT_RESET_HZ / clk);
+    return (uint64_t)n * KW_DT_RESET_HZ / clk;
 }
 
 static void take(void)                          /* the start bit goes, the command is on its way */
@@ -59,7 +59,7 @@ static void take(void)                          /* the start bit goes, the comma
               reg[CLKDIV / 4]);
         divider = reg[CLKDIV / 4];
         clk = !(reg[CLKENA / 4] & 1u) || host.clock_stuck ? 0 :
-              reg[CLKDIV / 4] ? KW_DT_RESET_HZ / (2 * reg[CLKDIV / 4]) : KW_DT_RESET_HZ;
+              reg[CLKDIV / 4] ? CARD_INPUT_HZ / (2 * reg[CLKDIV / 4]) : CARD_INPUT_HZ;
         card_clock(clk);
         return;
     }

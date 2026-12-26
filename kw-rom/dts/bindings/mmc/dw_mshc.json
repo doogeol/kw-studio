@@ -4,5 +4,5 @@
     {"name": "base", "type": "u32", "reg": 0},
     {"name": "fifo", "type": "u16", "prop": "kw,fifo-offset", "enum": [256, 512]}
   ],
-  "defines": ["kw,erratum-reset-twice"]
+  "defines": ["kw,erratum-reset-twice", {"prop": "kw,input-hz", "default": 0}]
 }

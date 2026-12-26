@@ -78,6 +78,11 @@ class Numbers:
         return self.KW_DT_DW_MSHC_ERRATUM_RESET_TWICE | self.KW_DT_DWCMSHC_ERRATUM_RESET_TWICE
 
     @property
+    def input_hz(self):
+        """The clock that the dividers of the eMMC host divide: that of the CPU, unless soc.dtsi names another."""
+        return self.KW_DT_DW_MSHC_INPUT_HZ or self.KW_DT_DWCMSHC_INPUT_HZ or self.KW_DT_RESET_HZ
+
+    @property
     def media(self):
         """The storage media in the order in which the ROM tries them."""
         order = self.board_media
@@ -208,14 +213,16 @@ class EmmcHost:
         self.answer = 0
 
     def bit_time(self):
-        return 2 * self.divider or 1
+        """Clocks of the CPU for one clock of the card. The dividers divide the input clock of the host."""
+        periods, cpu, host = 2 * self.divider or 1, self.chip.KW_DT_RESET_HZ, self.chip.input_hz
+        return periods if host == cpu else periods * cpu / host
 
     def issue(self, index, arg, wants_answer, wants_data):
         """Sends a command. Returns (clock of its end, answer arrived, answer is damaged, block or None)."""
         if not self.clock_on:
             raise Broken('CMD%d without a card clock' % index)
         now = self.clock()
-        reply = self.device.command(now, index, arg, self.chip.KW_DT_RESET_HZ // self.bit_time())
+        reply = self.device.command(now, index, arg, self.chip.input_hz // (2 * self.divider or 1))
         end = now + 100 * self.bit_time()
         self.line_clocks += end - now
         if wants_answer != (index != 0) or wants_data != (index == 17):

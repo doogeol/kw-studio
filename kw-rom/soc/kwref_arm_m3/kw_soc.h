@@ -1,4 +1,4 @@
-/* SoC "kwref_arm_m3", PLACEHOLDER test chip: hook functions of the SoC, C only (assembly never includes it).
+/* SoC "kwref_arm_m3", PLACEHOLDER reference chip: hook functions of the SoC, C only (assembly never includes it).
  *
  * include/kw/rom.h lists the hooks and gives an empty default to every hook that is not named here. A hook this SoC implements
  * is declared here, named by a macro of the hook's name and defined in a C file of this directory, which soc.cmake lists in

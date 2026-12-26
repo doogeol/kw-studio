@@ -15,7 +15,7 @@ DIR = None
 
 # board -> (board it is compared with, number -> value here); None: the number does not exist here
 DWCMSHC = {'EMMC0_FIFO': None, 'EMMC0_PWR': '15', 'HAS_DW_MSHC': None, 'DW_MSHC_ERRATUM_RESET_TWICE': None,
-           'HAS_DWCMSHC': '1', 'DWCMSHC_ERRATUM_RESET_TWICE': '0'}
+           'DW_MSHC_INPUT_HZ': None, 'HAS_DWCMSHC': '1', 'DWCMSHC_ERRATUM_RESET_TWICE': '0', 'DWCMSHC_INPUT_HZ': '0'}
 NO_EMMC = {'BOOT_MEDIA': '0x00000003', 'BOOT_EMMC': '0'}
 DERIVED_CHIP = {'CHIP_ID': '0x00004B02', 'ROM_VERSION': '3', 'CODE_RAM_SIZE': '0x00018000', 'DATA_RAM_SIZE': '0x0000C000',
                 'NUM_CPUS': '1', 'EMMC0_BASE': '0x40018000'}
@@ -23,11 +23,13 @@ DIFFERENCES = {
     'ref_m0_r2': ('ref_m0', {'ROM_VERSION': '2', 'DW_MSHC_ERRATUM_RESET_TWICE': '1'}),                  # silicon revision
     'ref_m0_h': ('ref_m0', {'CHIP_ID': '0x00004B71', 'ROM_VERSION': '32625', **DWCMSHC}),               # other host IP
     'ref_m0_s': ('ref_m0', {**DERIVED_CHIP, **DWCMSHC}),                                                # derived chip
-    'ref_m0_n': ('ref_m0', {**NO_EMMC, 'HAS_DW_MSHC': None, 'DW_MSHC_ERRATUM_RESET_TWICE': None}),      # derived board
+    'ref_m0_n': ('ref_m0', {**NO_EMMC, 'HAS_DW_MSHC': None, 'DW_MSHC_ERRATUM_RESET_TWICE': None,
+                            'DW_MSHC_INPUT_HZ': None}),                                                     # derived board
     'ref_m0_s_n': ('ref_m0_n', {**DERIVED_CHIP, 'EMMC0_FIFO': None, 'EMMC0_PWR': '15'}),                # both
     'ref_m0_t': ('ref_m0', {'CHIP_ID': '0x00004B72', 'ROM_VERSION': '32626', 'RESET_HZ': '12000000', 'EMMC0_DIV_ID': '15',
                             'EMMC0_DIV_XFER': '1', 'UART0_DIV': '104', 'SYS_BASE': '0x40060000', 'STRAP_BASE': '0x40070000'}),
-    'ref_m4f': ('ref_m3', {'CHIP_ID': '0x00004B74', 'ROM_VERSION': '32628', 'CPU_ACCEPT': '0x00000030', **DWCMSHC}),
+    'ref_m4f': ('ref_m3', {'CHIP_ID': '0x00004B74', 'ROM_VERSION': '32628', 'CPU_ACCEPT': '0x00000030', **DWCMSHC,
+                           'DWCMSHC_INPUT_HZ': '24000000'}),
     'ref_m7f': ('ref_m3', {'CHIP_ID': '0x00004B77', 'ROM_VERSION': '32631', 'CPU_ACCEPT': '0x000001C0', 'POLL_CYCLES': '3',
                            'LOOP_CYCLES': '4'})}
 

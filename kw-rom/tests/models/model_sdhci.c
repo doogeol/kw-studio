@@ -56,14 +56,14 @@ static void set_clock(void)
     uint32_t div = clock_reg >> 8 & 0xFFu, was = hz;
 
     div |= (clock_reg >> 6 & 3u) << 8;
-    hz = (clock_reg & 7u) == 7u && (power & 1u) ? div ? KW_DT_RESET_HZ / (2 * div) : KW_DT_RESET_HZ : 0;
+    hz = (clock_reg & 7u) == 7u && (power & 1u) ? div ? CARD_INPUT_HZ / (2 * div) : CARD_INPUT_HZ : 0;
     if (hz != was)
         card_clock(hz);
 }
 
 static uint64_t bits(uint32_t n)                /* time of n card clocks */
 {
-    return (uint64_t)n * (KW_DT_RESET_HZ / hz);
+    return (uint64_t)n * KW_DT_RESET_HZ / hz;
 }
 
 static void command(uint32_t c)

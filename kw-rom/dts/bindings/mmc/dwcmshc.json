@@ -4,5 +4,5 @@
     {"name": "base", "type": "u32", "reg": 0},
     {"name": "pwr", "type": "u8", "prop": "kw,power-byte"}
   ],
-  "defines": ["kw,erratum-reset-twice"]
+  "defines": ["kw,erratum-reset-twice", {"prop": "kw,input-hz", "default": 0}]
 }

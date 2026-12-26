@@ -44,7 +44,8 @@ A preset has the name of its board, a directory of `boards/`; the board names it
 | `ref_m0_s_n` | the derived chip on the derived board | emulator, also against both bases |
 | `ref_m0_r2` | a silicon revision with an erratum | emulator, also against its base |
 | `ref_m0_t` | a test chip with hooks and another reset clock, on a board with straps | emulator, also against both bases |
-| `ref_m3`, `ref_m4f`, `ref_m7f` | Cortex-M3, M4, M7 | the C files on QEMU, not the finished ROM: `kwemu` is a Cortex-M0 |
+| `ref_m3` | `kwref_arm_m3`, the reference chip with two Cortex-M3 | the C files on QEMU, not the finished ROM: `kwemu` is a Cortex-M0 |
+| `ref_m4f`, `ref_m7f` | test chips derived from it, with a Cortex-M4F and a Cortex-M7 | the same |
 | `ref_rv32` | RISC-V draft | none: reports "not built" without a RISC-V compiler |
 | `host` | - | C tests, all devicetrees, tools |
 
@@ -62,12 +63,12 @@ Bytes with the release of each year; every board passed all its tests with every
 
 | "used" with GCC | `ref_m0` | `ref_m0_h` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_t` | `ref_m3` | `ref_m4f` | `ref_m7f` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10.3.1 | 4,156 | 4,176 | 4,172 | 4,092 | 2,780 | 2,704 | 4,280 | 3,904 | 3,924 | 3,908 |
-| 11.3.1 | 4,188 | 4,200 | 4,204 | 4,124 | 2,816 | 2,740 | 4,312 | 3,916 | 3,932 | 3,920 |
-| 12.3.1 | 4,284 | 4,304 | 4,300 | 4,228 | 2,900 | 2,828 | 4,400 | 4,000 | 4,024 | 4,012 |
-| 13.3.1 | 4,136 | 4,168 | 4,152 | 4,092 | 2,780 | 2,704 | 4,252 | 3,900 | 3,924 | 3,904 |
-| 14.3.1 | 4,148 | 4,188 | 4,164 | 4,104 | 2,788 | 2,716 | 4,268 | 3,888 | 3,904 | 3,892 |
-| 15.3.1 | 4,152 | 4,180 | 4,168 | 4,096 | 2,780 | 2,708 | 4,268 | 3,864 | 3,872 | 3,868 |
+| 10.3.1 | 4,188 | 4,208 | 4,204 | 4,124 | 2,812 | 2,736 | 4,312 | 3,932 | 3,952 | 3,936 |
+| 11.3.1 | 4,220 | 4,232 | 4,236 | 4,156 | 2,848 | 2,772 | 4,344 | 3,940 | 3,960 | 3,948 |
+| 12.3.1 | 4,328 | 4,348 | 4,344 | 4,272 | 2,944 | 2,872 | 4,444 | 4,028 | 4,052 | 4,040 |
+| 13.3.1 | 4,180 | 4,212 | 4,196 | 4,136 | 2,824 | 2,748 | 4,296 | 3,924 | 3,952 | 3,932 |
+| 14.3.1 | 4,192 | 4,232 | 4,208 | 4,148 | 2,832 | 2,760 | 4,312 | 3,916 | 3,932 | 3,920 |
+| 15.3.1 | 4,196 | 4,224 | 4,212 | 4,140 | 2,824 | 2,752 | 4,312 | 3,892 | 3,900 | 3,896 |
 
 - **The budgets, the 8,192 bytes and the size of the ROM hold for every version.** No measured number is a limit of a build or a test;
   the table of the next section shows what 13.3.1 makes.
@@ -102,20 +103,20 @@ emulator is 552 bytes of the 1,024 guaranteed.
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | vector table | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 64 | 64 | 64 |
 | reset, parking, relay, jump | 256 | 164 | 164 | 164 | 92 | 164 | 92 | 164 | 140 | 140 | 140 |
-| main flow, end record | 512 | 372 | 372 | 372 | 372 | 344 | 340 | 388 | 336 | 336 | 336 |
-| images: checks, order, load, start | 1,024 | 828 | 832 | 828 | 828 | 828 | 828 | 832 | 844 | 852 | 848 |
+| main flow, end record | 512 | 372 | 372 | 372 | 372 | 344 | 340 | 388 | 340 | 336 | 336 |
+| images: checks, order, load, start | 1,024 | 828 | 832 | 828 | 828 | 828 | 828 | 832 | 836 | 852 | 848 |
 | CRC-32, delay, memcpy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 174 | 172 | 172 | 172 |
 | medium layer | 512 | 452 | 452 | 452 | 452 | 344 | 344 | 452 | 456 | 456 | 456 |
 | eMMC device | 768 | 730 | 730 | 730 | 730 | 0 | 0 | 730 | 732 | 732 | 732 |
 | eMMC host | 896 | 466 | 498 | 482 | 498 | 0 | 0 | 474 | 444 | 456 | 444 |
 | SPI NOR | 320 | 314 | 314 | 314 | 314 | 314 | 314 | 314 | 308 | 310 | 308 |
-| SPI controller (placeholder) | 512 | 90 | 90 | 90 | 90 | 90 | 90 | 90 | 78 | 78 | 78 |
-| UART (placeholder) | 512 | 154 | 154 | 154 | 154 | 154 | 154 | 154 | 126 | 126 | 126 |
+| SPI controller (placeholder) | 512 | 118 | 118 | 118 | 118 | 118 | 118 | 118 | 98 | 98 | 98 |
+| UART (placeholder) | 512 | 168 | 168 | 168 | 168 | 168 | 168 | 168 | 130 | 130 | 130 |
 | stream | 192 | 132 | 132 | 132 | 132 | 132 | 132 | 132 | 140 | 140 | 140 |
-| device objects and their numbers | 128 | 60 | 60 | 60 | 60 | 40 | 40 | 60 | 60 | 60 | 60 |
+| device objects and their numbers | 128 | 64 | 64 | 64 | 64 | 44 | 44 | 64 | 64 | 64 | 64 |
 | hooks | 1,024 | 0 | 0 | 0 | 0 | 0 | 0 | 84 | 0 | 0 | 0 |
-| padding | - | 10 | 6 | 10 | 6 | 6 | 6 | 12 | 0 | 2 | 0 |
-| **used** | 7,104 | **4,136** | **4,168** | **4,152** | **4,092** | **2,780** | **2,704** | **4,252** | **3,900** | **3,924** | **3,904** |
+| padding | - | 8 | 4 | 8 | 4 | 4 | 4 | 10 | 0 | 2 | 0 |
+| **used** | 7,104 | **4,180** | **4,212** | **4,196** | **4,136** | **2,824** | **2,748** | **4,296** | **3,924** | **3,952** | **3,932** |
 
 The budgets are in `scripts/budget.txt`; `scripts/check_size.py` fails the build over any of them, or above 8,192 bytes in all.
 
@@ -185,6 +186,8 @@ the sources that does this.
 
 ## State
 
+- The finished ROM of the Cortex-M3 chip is not run by a test of this project. The chain test of the repository runs it, with a BL1 and a
+  firmware behind it, on a simulated chip.
 - No real chip exists yet. Every address, clock, divider and pin in `soc/` and `boards/`, the SPI controller
   (`drivers/spi/xspi.c`) and the UART (`drivers/serial/xuart.c`) are PLACEHOLDERS. Nothing has run on hardware, and nothing is frozen.
 - RISC-V (`arch/riscv/`, `soc/kwref_rv32/`, `cmake/toolchain/riscv.cmake`) is a draft that was never assembled or run.

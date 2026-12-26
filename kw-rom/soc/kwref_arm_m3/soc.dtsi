@@ -1,10 +1,11 @@
-/* SoC "kwref_arm_m3", PLACEHOLDER test chip, never a real part: two Cortex-M3 (with VTOR), eMMC host DW MSHC. Every address,
- * clock and divider is invented. The comments of the reference chip, soc/kwref_arm/soc.dtsi, explain the numbers. */
+/* SoC "kwref_arm_m3", PLACEHOLDER reference chip with two Cortex-M3 (with VTOR), eMMC host DW MSHC. No real part exists yet:
+ * every address, clock and divider is invented, by the data sheet of the placeholder, "chip-kwref_arm_m3.md" beside the boot
+ * contract. The comments of the first reference chip, soc/kwref_arm/soc.dtsi, explain the properties. */
 #include <armv7-m.dtsi>
 
 / {
-    kw,chip-id = <0x4B73>;              /* 0x4B70..0x4B7F are kept for test chips: contract 9.2 */
-    kw,rom-version = <0x7F73>;          /* outside the register of real masks: a test chip gets none */
+    kw,chip-id = <0x4B03>;
+    kw,rom-version = <4>;               /* counted in one register across all chips: contract 9.2 */
     kw,cpu-accept = <0x00000008>;       /* CPU kind 3 = Cortex-M3. Not the Cortex-M0 kinds: their images expect the relay
                                          * of a ROM without VTOR */
 
@@ -14,38 +15,41 @@
         kw,data-ram = &data_ram;
     };
     rom: rom@0 { reg = <0x00000000 0x4000>; };
-    code_ram: memory@10000000 { reg = <0x10000000 0x40000>; };
-    data_ram: memory@20000000 { reg = <0x20000000 0x20000>; };
+    code_ram: memory@10000000 { reg = <0x10000000 0x20000>; };
+    data_ram: memory@20000000 { reg = <0x20000000 0x10000>; };
 
     cpus: cpus {
         kw,reset-hz = <8000000>;
         kw,poll-cycles = <5>;           /* not measured on this CPU: low guesses, which can only make the waits longer */
         kw,loop-cycles = <7>;           /* than asked for */
-        kw,coreid-reg = <0x40000000>;
+        kw,coreid-reg = <0x4000B000>;   /* first register of the system block */
         cpu0: cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };
         cpu1: cpu@1 { compatible = "arm,cortex-m3"; reg = <1>; };
     };
 
+    /* The CPU, the SPI controller and the UART run with the 8 MHz of the reset; the card clock of the eMMC host comes from the
+     * oscillator of 24 MHz. The clock controller of the chip stays as the reset leaves it, so it is not described here. */
     soc: soc {
-        emmc0: mmc@40010000 {
-            compatible = "snps,dw-mshc";
-            reg = <0x40010000 0x1000>;
-            kw,fifo-offset = <0x200>;
-            kw,div-id = <10>;
-            kw,div-xfer = <0>;
-            kw,power-ms = <36>;
-            status = "disabled";
-        };
-        spi0: spi@40020000 {
-            compatible = "kw,placeholder-spi";
-            reg = <0x40020000 0x1000>;
-            kw,divider = <0>;
-            status = "disabled";
-        };
-        uart0: serial@40030000 {
+        uart0: serial@40001000 {
             compatible = "kw,placeholder-uart";
-            reg = <0x40030000 0x1000>;
-            kw,divider = <69>;
+            reg = <0x40001000 0x1000>;
+            kw,divider = <69>;          /* 115200 baud */
+            status = "disabled";
+        };
+        spi0: spi@40004000 {
+            compatible = "kw,placeholder-spi";
+            reg = <0x40004000 0x1000>;
+            kw,divider = <0>;           /* 4 MHz */
+            status = "disabled";
+        };
+        emmc0: mmc@40005000 {
+            compatible = "snps,dw-mshc";
+            reg = <0x40005000 0x1000>;
+            kw,fifo-offset = <0x200>;
+            kw,input-hz = <24000000>;   /* what the dividers divide, told to the tests; not needed where it is kw,reset-hz */
+            kw,div-id = <30>;           /* 24 MHz / 60 = 400 kHz */
+            kw,div-xfer = <1>;          /* 24 MHz / 2 = 12 MHz; at most 20 MHz */
+            kw,power-ms = <36>;
             status = "disabled";
         };
     };

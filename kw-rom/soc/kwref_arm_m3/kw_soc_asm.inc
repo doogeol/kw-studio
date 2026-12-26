@@ -1,7 +1,8 @@
-/* SoC "kwref_arm_m3", PLACEHOLDER test chip: the two assembly macros that arch/arm/kw_arm_start.S uses. No stack exists yet. */
+/* SoC "kwref_arm_m3", PLACEHOLDER reference chip: the two assembly macros that arch/arm/kw_arm_start.S uses.
+ * No stack exists yet. */
 
 /* soc_core_id_asm reg, tmp: number of the running core in \reg, 0 = the core that boots; \tmp is scratch.
- * How a core learns its number is unknown: this is one read of an invented register. */
+ * One read of the first register of the system block, which gives every core its own number. */
     .macro soc_core_id_asm reg, tmp
     ldr   \reg, =KW_DT_COREID_REG
     ldr   \reg, [\reg]

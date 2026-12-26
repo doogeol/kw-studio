@@ -156,7 +156,7 @@
     },
     {
       "name": "ref_m3",
-      "displayName": "Test chip: Cortex-M3, DW MSHC",
+      "displayName": "Reference chip kwref_arm_m3: Cortex-M3, DW MSHC",
       "inherits": "ninja",
       "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {
@@ -165,7 +165,7 @@
     },
     {
       "name": "ref_m3-make",
-      "displayName": "Test chip: Cortex-M3, DW MSHC (Unix Makefiles)",
+      "displayName": "Reference chip kwref_arm_m3: Cortex-M3, DW MSHC (Unix Makefiles)",
       "inherits": "make",
       "toolchainFile": "${sourceDir}/cmake/toolchain/arm-none-eabi.cmake",
       "cacheVariables": {

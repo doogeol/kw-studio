@@ -53,7 +53,7 @@ them in common code. Every driver in the build gives `KW_DT_HAS_<DRIVER>`.
 |---|---|
 | `compatible`, `class`, `driver`, `source` | the source is a path from the folder of the project |
 | `cfg` | members of `struct <driver>_cfg`: `name`, `type` (`u8`, `u16`, `u32`, `dev`) and where the value comes from: `"prop"`, `"reg": 0` (the address), or, for a `dev`, `"parent"`: the class of the bus the device must stand on. Optional: `default`, `min`, `max`, `enum` |
-| `defines` | errata (a property name, 0 or 1) and numbers (`prop`, `default`), written as `KW_DT_<DRIVER>_<PROPERTY>`; they take no room in the ROM |
+| `defines` | errata (a property name, 0 or 1) and numbers (`prop`, `default`), written as `KW_DT_<DRIVER>_<PROPERTY>`; they take no room in the ROM. `kw,input-hz` of the eMMC hosts is the clock that their dividers divide, where it is not `kw,reset-hz`: the tests compute the card clock with it |
 
 `dts/bindings/classes.json` holds what the drivers of a class share: the type of their function table, its header, common sources
 and common members. Class `none` is for registers that only a hook uses: the node gives its address, `KW_DT_<LABEL>_BASE`, has no

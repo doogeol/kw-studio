@@ -29,6 +29,14 @@ void t_fail(const char *fmt, ...) __attribute__((format(printf, 1, 2)));    /* r
 /* --- Time --- */
 #define US(n) ((uint64_t)(n) * (KW_DT_RESET_HZ / 1000000u))
 #define MS(n) ((uint64_t)(n) * (KW_DT_RESET_HZ / 1000u))
+#ifdef KW_DT_DW_MSHC_INPUT_HZ
+#define HOST_INPUT_HZ KW_DT_DW_MSHC_INPUT_HZ
+#elif defined KW_DT_DWCMSHC_INPUT_HZ
+#define HOST_INPUT_HZ KW_DT_DWCMSHC_INPUT_HZ
+#else
+#define HOST_INPUT_HZ 0
+#endif
+#define CARD_INPUT_HZ (HOST_INPUT_HZ ? HOST_INPUT_HZ : KW_DT_RESET_HZ)     /* what the dividers of the eMMC host divide */
 extern uint64_t now;                    /* cycles since the start of this boot() */
 void pass(uint64_t cycles);             /* lets time go by; a watchdog may fire */
 
