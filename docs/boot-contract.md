@@ -62,16 +62,16 @@ Written by the packing tool of the image's project, never changed afterwards. Re
 
 | Code | Check |
 |---|---|
-| 0x10 | header block or state block cannot be read |
+| 0x10 | header block or state block cannot be read; SPI NOR: the repeat check of 3.2 fails |
 | 0x11 | magic |
 | 0x12 | hdr_version is not 1 |
 | 0x13 | hdr_crc |
-| 0x14 | type is not the type looked for (stream: not 1 or 2) |
+| 0x14 | type is not the type looked for (stream of the ROM: not 1 or 2; stream of a BL1: not 2) |
 | 0x15 | flags_req has an unknown bit |
 | 0x16 | cpu is not a kind the chip accepts |
 | 0x17 | no entry i < min(n_ids, 8) with ids[i].chip = chip id and (ids[i].board = 0 or the loader's board id = 0 (unknown) or equal) |
 | 0x18 | range: payload_size outside 8 .. slot size - 4096; T = RND(payload_size) + RND(sig_size) > slot size - 4096; load_addr not a multiple of 4; [load_addr, load_addr + T) not inside the loader's window (6); entry misaligned or outside; sig_size > 4096 |
-| 0x19 | min_rom > version of the ROM |
+| 0x19 | min_rom > version of the ROM; skipped by a BL1 that does not know the ROM version (8, item 5: `rom` = 0) |
 | 0x1A | min_bl1: the ROM refuses a firmware with min_bl1 != 0; a BL1 refuses min_bl1 > its own version |
 | 0x1B | rollback < floor (loaders built with a floor only) |
 | 0x20 | payload or signature block cannot be read (T bytes from slot offset 0x1000 to load_addr) |
@@ -82,7 +82,8 @@ Other codes: 0x00 slot not examined, 0x01 slot started, 0x02 passed 0x10..0x1B a
 payload_size, decides what RAM is written. Arithmetic must not wrap: sizes are tested before they are added.
 
 The order of 0x10 has one exception: the state block is read only after the header has passed 0x11 to 0x1B, so a slot whose header is
-bad and whose state block cannot be read reports the header code.
+bad and whose state block cannot be read reports the header code. On SPI NOR the repeat check of 3.2 comes between the two: after
+0x1B, before the state block.
 
 ### 2.4 Signature block (no scheme is defined in 1.0)
 
@@ -117,18 +118,25 @@ write leaves "not set". A packing tool never emits a header for which one of the
 | 4 UART stream | one image file of either type, no slot (3.3) | | | |
 
 Slot size: BL1 0x10000 (64 KiB), firmware 0x70000 (448 KiB). Largest payload + signature: 61,440 and 454,656 bytes. A ROM is built for
-one eMMC layout (1 or 2), optionally SPI NOR, optionally the stream; its board configuration fixes the order.
+the media of its chip: one eMMC layout (1 or 2) or none, SPI NOR or not, the stream or not; its board configuration fixes the order.
 
 **3.1 eMMC as the ROM uses it (frozen).** After the controller reset and the supply ramp of the device (chip table; at least 74
 clocks): CMD0, sent whatever DAT0 shows; CMD1 with argument 0x40FF8080 until bit 31 of the answer (bit 30 = sector addressing, else
 byte addressing; a device that stays silent is asked again after a new CMD0, 50 times); CMD2; CMD3 (RCA 1); CMD7. One data line, at
 most 400 kHz until CMD7, then at most 20 MHz. Boot area n: CMD6 0x02B30700, then CMD6 0x01B30n00, each followed by CMD13 (no
-SWITCH_ERROR, state tran). Reads: CMD17, one block. After any error: once more from the controller reset. Last command before the
-jump: CMD0. Not used: boot operation mode, EXT_CSD, BOOT_PARTITION_ENABLE, the reset pin.
+SWITCH_ERROR, state tran). Reads: CMD17, one block. With sector addressing, a block whose number is a multiple of 512 is read only
+after a CMD17 of the block behind it, whose data are dropped: a device that takes byte addresses refuses that one. A device that
+answers byte addressing is tested before its first read: after CMD7 (layout 1: with boot area 1 selected) CMD17 with the argument
+N + 1, N = the first block of the lowest slot the loader reads (ROM: slot 1, argument 1 or 2049; BL1: slot 3, argument 129 or 2305).
+If data come, the device counts sectors and the medium is given up for this attempt (CMD0); else the identification is done once more
+from the controller reset. After any error: once more from the controller reset. Last command before the jump: CMD0. Not used: boot
+operation mode, EXT_CSD, BOOT_PARTITION_ENABLE, the reset pin.
 
 What the device and its provisioning must keep for the life of the product:
 
 - 512-byte sectors. A device with native 4 KiB sectors keeps its emulation on: USE_NATIVE_SECTOR, a one-time switch, removes CMD17 [V].
+- A device with byte addressing answers CMD17 at an address that is no multiple of 512 with an address error and without data [A];
+  the test above relies on it.
 - Layout 1: boot areas of at least 512 KiB (BOOT_SIZE_MULT >= 4) without permanent write protection.
 - Layout 2: WR_REL_SET bit 0 = 1 (EXT_CSD[167], written once, before the partitioning is completed) and the cache off, or flushed
   between the steps of 4.2. Without it a power cut during ANY later write to the user area may damage sectors written earlier, the
@@ -141,11 +149,17 @@ clear (at most 500 ms), 0x03 with three address bytes. The board resets the chip
 it in 4-byte address, continuous-read or QPI mode: the ROM cannot end those ([A] that 0xAB and the reset pair work on the chosen
 part). The part erases in units of 4 KiB (0x20) inside the slots: the head of a slot is erased alone (4.2).
 
+The part holds at least 1 MiB. A smaller one ignores the upper address bits and shows its content again, so for a header that passed
+0x11 to 0x1B ROM and BL1 read the block at the header's address XOR 0x80000 (slot 1: 0x080000, slot 2: 0x090000, slot 3: 0x0A0000,
+slot 4: 0x010000) and refuse the slot with 0x10 if that read fails or if bytes 0..3 and 124..127 there equal magic and hdr_crc of the
+header. Slots 2 and 4 are each other's place: the same header in both is refused in both.
+
 **3.3 Stream.** The ROM sends `?` (0x3F) whenever it is ready for the next 512 bytes of the image file: block 0 first, then every
 block in order to the end of the file. It waits 2 s for the first byte of a block and 1 s for each further one. The sender waits for
 each `?` and then sends exactly the next 512 bytes; it never sends unasked, so the ROM needs neither a receive FIFO nor a flow
 control line, whatever its clock. In place of a `?` the ROM may answer `E` (0x45) and the reject code; after the last block it
-answers `K` (0x4B) just before the image starts, or `E` and the code. Line format: chip table. A stream of BL1 works the same way.
+answers `K` (0x4B) just before the image starts, or `E` and the code. Line format: chip table. The stream of a BL1 (4.1) works the
+same way and takes a firmware image only: a BL1 image is refused with 0x14.
 
 **Fixed for ever by a ROM:** its media, the table above, 3.1 to 3.3, 2.1 to 2.3, word 0 of 2.5, the ROM's part of 4.1, sections 5
 to 7. **Free to change with a new BL1:** where it looks for the firmware pair (default: the table above, so one firmware file serves
@@ -193,9 +207,11 @@ resets. An image the ROM loads (BL1; firmware on the direct path) is started onc
 trial word; the loader that starts an image on trial arms the watchdog with the seconds of the request where the chip has one (5.3).
 The started firmware tests itself and sets the confirm words: first that of the BL1 slot when `bl1_how` is 2 or 3, then that of its
 own slot (a cut between the two leaves a confirmed BL1 with an unconfirmed firmware, which starts; the other order could drop the BL1
-without a trace). Without the confirmation every later reset starts the confirmed image again. Its updater learns that the trial came
-back (a request bit of its own, 5.3) and sets tried[0] of that image if no BL1 has, so that both paths leave the same record: "trial
-set, tried, not confirmed" is never tried again by mistake. To try the same image again the updater writes a new state record (NOR:
+without a trace). Without the confirmation the confirmed image starts again: at the next reset, or, behind a BL1 built with N > 1,
+after N trial starts. A pair without a confirmed image has nothing to return to: its highest usable image starts, the failed one
+included (4.4). The updater of the image that is back learns that the trial came back (a request bit of its own, 5.3) and sets
+tried[0] of the image that failed if no BL1 has, so that both paths leave the same record: "trial set, tried, not confirmed" is
+never tried again by mistake. To try the same image again the updater writes a new state record (NOR:
 erase the head, write state and header; the payload stays) or installs it again. One stage is on trial at a time. To keep a lower
 version, the updater destroys the header of the higher confirmed slot after the confirmation. A device fresh from the factory needs
 no record (class U starts in pass 2) and confirms itself; a tool may write confirm in advance.
@@ -210,13 +226,16 @@ cannot be tried: installing one means writing confirm in advance, without automa
 | (1) to (3) | header destroyed or absent | confirmed |
 | (4) header | torn: 0x13; complete: usable, unconfirmed | confirmed; BL1 path with trial set: BL1 starts the trial |
 | request written, before the reset | unchanged | confirmed (request lost); the updater asks again |
-| BL1 sets tried | NOR: not set, or set. eMMC with reliable write: old or new block; plain write: a block unreadable as a record | not set: trial again. Set: counted as tried, confirmed starts. Unreadable: class U, confirmed starts. Then install again |
-| trial running | BL1 path: tried set. Request path: unchanged until the returning firmware sets tried[0] | confirmed |
+| BL1 sets tried | NOR: not set, or set. eMMC with reliable write: old or new block; plain write: a block of any content, or one that cannot be read | not set: trial again. Set: counted as one trial start; when N are counted, confirmed starts. No word set in the content: class U, confirmed starts. Cannot be read: the slot is refused with 0x10 (2.3) and is no candidate; confirmed starts. Then install again |
+| trial running | BL1 path: tried set. Request path: unchanged until the returning firmware sets tried[0] | confirmed (a BL1 with N > 1: the trial again until N tried words are set) |
 | confirm | not set | as a failed trial; the image is intact |
 
 Layout 2 keeps these rows only on a device prepared as 3.1 says.
 
-**4.5 Wear.** A start writes nothing. An update writes each block of one slot once, state and header block two or three times.
+**4.5 Wear.** A start writes nothing, with one exception: a tried word, which a BL1 sets before it loads an image on trial, or the
+updater after a trial through the request came back (4.3). An update writes each payload block of one slot once, the header block twice
+and the state block up to four times (emptied, trial word, tried, confirm), once more per further trial start; on NOR the head is
+erased once and each word is programmed once.
 
 **4.6 Anti-rollback (optional).** One floor per image type. A loader built with floors refuses `rollback` < the floor of the image's
 type. The floors live where software cannot lower them (chip table: OTP or none); the floor of a type is raised only after an image
@@ -247,7 +266,7 @@ Base D = base of data RAM. Size 48 + 12 x (cores - 1), rounded up to 8. No image
 | 17 | 1 | bl1_how | 0 none, 1 confirmed, 2 trial, 3 last resort, 4 stream |
 | 18 | 1 | fw_slot (B) | 3 or 4; 0 = stream |
 | 19 | 1 | fw_how (B) | as bl1_how |
-| 20 | 4 | reject[4] (B: 2, 3) | reject code (2.3) of slot 1, 2, 3, 4 on the storage medium that was searched last; for a reader that wants to know which slot is good only `bl1_slot`, `fw_slot` and the two `how` fields count |
+| 20 | 4 | reject[4] (B: 2, 3) | reject code (2.3) of slot 1, 2, 3, 4. Entries 0 and 1 are the ROM's, from the storage medium it opened last. Entries 2 and 3 are from the loader that looked for the firmware last (a BL1 writes over the ROM's), from the storage medium that loader searched last. The halves name one medium unless a BL1 that came by stream searched storage itself. A slot nobody looked at on that medium reads 0x00; one examined twice has the later code. For a reader that wants to know which slot is good only `bl1_slot`, `fw_slot` and the two `how` fields count |
 | 24 | 4 | bl1_version | `version` of the started BL1, 0 if none |
 | 28 | 4 | clk_hz (B) | CPU clock at the jump in Hz; the ROM writes its reset clock or 0 = unknown |
 | 32 | 4 | crc | CRC-32 of bytes 4..31, by the last writer |
@@ -261,7 +280,7 @@ on a `medium` it does not know. A BL1 never changes a block whose `version` it d
 | Off | Size | Field |
 |---|---|---|
 | 36 | 4 | magic 0x3151524B ("KRQ1") |
-| 40 | 4 | cmd: bits 1:0 try BL1 slot (0 none, 1, 2); 3:2 try firmware slot (0 none, 1 = slot 3, 2 = slot 4); 4 recovery (stream) instead of storage; 7:5 reserved; 15:8 watchdog seconds for a trial start, 0 = none; 31:16 owned by the firmware |
+| 40 | 4 | cmd: bits 1:0 try BL1 slot (0 none, 1, 2); 3:2 try firmware slot (0 none, 1 = slot 3, 2 = slot 4); 4 recovery (stream) instead of storage; 7:5 reserved; 15:8 watchdog seconds for a trial start, 0 = none named; 31:16 owned by the firmware |
 | 44 | 4 | check = ~cmd |
 
 Valid = magic and check fit. The ROM reads it once at reset, then clears bits 7:0 and renews check (invalid: clears magic) before it
@@ -269,7 +288,9 @@ touches a medium: these bits act in one start only.
 
 - **Seconds.** Bits 15:8 stay in place for a BL1. The loader that starts an image on trial (`how` = 2) arms the watchdog with them
   where the chip has one: the ROM for an image the request names, a BL1 for a firmware it starts through the trial word. A BL1 takes
-  the bits at its start and clears them (check renewed). Seconds alone start nothing.
+  the bits at its start and clears them (check renewed). Seconds alone start nothing. A BL1 that finds no seconds (the field is 0, or
+  no valid request is there: a trial it starts after a power cut, or a second start of N) uses the default of its build, 0 = none
+  unless the product sets one.
 - **Recovery.** By request the ROM offers the stream alone for 10 rounds (at least 20 s) and from then on tries storage again in
   every round: a request sent by mistake, or by a BL1 without firmware, cannot stop an unattended device. A strap holds storage off
   as long as it is set. A ROM without stream sets flag 1 and goes on with storage. A BL1 that asks for recovery (4.1) writes cmd =
@@ -319,14 +340,16 @@ directly). Once started, the firmware owns everything but the shared block.
 |---|---|---|
 | Registers | r0 = D, r1 = 0x4342574B; MSP = word 0 of the table at `entry`; pc = word 1; rest undefined | a0 = D, a1 = 0x4342574B; pc = `entry`; sp, gp, tp undefined |
 | Mode | Thread, privileged, MSP, PRIMASK = 1, CONTROL = 0 | mstatus.MIE = 0, mie = 0 |
-| Vector base | the ROM's (a BL1 puts it back): VTOR = ROM table, relay word 0 on every CPU; the image installs its own. mtvec = the ROM's | |
+| Vector base | the ROM's (a BL1 puts it back): VTOR = ROM table where the CPU has VTOR; relay word 0 on every CPU; the image installs its own | the ROM's (a BL1 puts it back): mtvec; relay word 0; the image installs its own |
 | Interrupt controller, timer | nothing enabled or pending by a loader; SysTick stopped | |
 | Caches, MPU / PMP, FPU | off, as after reset | |
-| Loaded code | visible to the core (barriers done); other harts: `fence.i` in the gate | |
+| Loaded code | visible to the core (barriers done) | visible to the hart (`fence.i` done); other harts: `fence.i` in the gate (5.4) |
 | Clocks | reset state unless flag 5; then `clk_hz` holds the CPU clock | |
 | Watchdog | not running unless flag 2; then it runs (armed by a loader for a trial, or running from reset on this chip) and the image serves it or stops it | |
 | Storage | eMMC idle after CMD0, controller on; NOR deselected. The next stage starts both from reset | |
 | Other cores | parked in the ROM (5.4) | |
+
+A row with one entry holds for both CPU families (SysTick: Cortex-M; PMP: RISC-V).
 
 ## 8 Versions
 
@@ -340,7 +363,8 @@ directly). Once started, the firmware owns everything but the shared block.
    tolerated values. A ROM that breaks them writes a higher `version`; older firmware and BL1 then do not rely on the block.
 5. BL1 keeps every field it does not own and renews the CRC. It leaves a block whose `version` it does not implement untouched (the
    firmware then sees what the ROM wrote). Started without a valid block of this contract (r0, r1 or CRC wrong: debugger, test) it
-   builds a version 1 block with `rom` = 0 and `cores` = 1. A firmware states the BL1 it needs in `min_bl1`.
+   builds a version 1 block with `rom` = 0 and `cores` = 1. In both cases it does not know the ROM: it checks 0x17 against the chip id
+   of its own build and skips 0x19. A firmware states the BL1 it needs in `min_bl1`.
 6. This document: 1.x adds without breaking; 2.0 needs a new `hdr_version` or information `version`.
 
 ## 9 Numbers
@@ -356,7 +380,9 @@ it shows in the ROM version, or a stage reads it from the chip. ROM versions are
 contract: every new mask, of whichever chip or revision, takes the next number (placeholders: kwref_arm = 1, its revision = 2, kwref_arm_s = 3,
 kwref_arm_m3 = 4).
 So `min_rom` and a work-around chosen by ROM version mean the same on every chip an image lists. Chip ids 0x4B70..0x4B7F are for test
-chips inside the projects, never a real part.
+chips inside the projects, never a real part. The names are labels of this document. An image fits a loader by the numbers in `ids`
+alone (0x17); a project may use one of these names for a chip or board of its own that carries other numbers, and says in its tree
+which of its chips and boards carry the numbers above.
 
 **9.3 Placeholder chip of the examples:** ROM 0x00000000, 16 KiB; code RAM 0x10000000, 128 KiB; data RAM 0x20000000, 64 KiB (D =
 0x20000000); loader area 0x1001C000..0x1001FFFF; 2 cores; accepts CPU kind 0x01; ROM version 1; reset clock 8 MHz; stream 115200 baud, 8N1; eMMC supply ramp 35 ms; no watchdog from reset.
@@ -418,7 +444,8 @@ Verdict: on chip 0x4B01: reject 0x17 (identity).
 state 0x200: FF FF FF FF
 payload 0x1000: 00 00 01 20 09 00 00 10 FE E7 FE E7 FE E7 FE E7
 ```
-Verdict: reject 0x18 (range), before any payload byte is read.
+Verdict: reject 0x18 (range), before any payload byte is read. The example is no whole image file: only the first 16 of its 8192
+payload bytes are printed, and `payload_crc` (12345678) belongs to no payload; the verdict falls before either is read.
 
 **E8** firmware 2.0, needs BL1 version >= 2; identities (0x4B7F, any board), (0x4B01, board 0x0002).
 ```
@@ -487,10 +514,12 @@ form it takes, these stories must come out as written; most of them failed in an
 | C1 | fresh device: BL1 in slot 1, firmware in slot 3, no state record | BL1 (how 3) starts the firmware (how 3); after the confirmation both start with how 1 |
 | C2 | a device that runs on the direct path gets its first BL1: installed with the trial word, request "try BL1 slot 1, 10 s"; the BL1 hangs | once the BL1 (how 2; flag 2 where the chip has a watchdog); after the watchdog reset, at every later reset and after a power cycle the confirmed firmware, directly |
 | C3 | a new BL1 on trial accepts no firmware (built for another board) | it asks for a reset after one round; the confirmed BL1 starts the firmware; the updater reports that the trial came back |
-| C4 | firmware update behind a BL1, 10 s, the new firmware hangs | BL1 sets tried[0], arms the watchdog where the chip has one (flag 2) and starts it; after the reset the old firmware; never the new one again |
+| C4 | firmware update behind a BL1, 10 s, the new firmware hangs | BL1 sets tried[0], arms the watchdog where the chip has one (flag 2) and starts it; after the reset the old firmware; never the new one again. Exception: a BL1 built with N > 1 (4.1; the placeholder boards 0x0002 "ref_m0_n" and 0x001A "ref_m3_n": N = 2) starts the new firmware N times, a tried word before each start, the later starts with the default seconds of its build only (5.3); then the old firmware, and never the new one again |
 | C5 | the same on the direct path | the ROM arms the watchdog where the chip has one; after the reset the old firmware, which sets tried[0] of the new slot |
 | C6 | confirmed BL1, both firmware slots destroyed | BL1 writes the recovery request (R4 after power-on; R5 over a firmware's bits) and resets after a few rounds; the ROM asks with `?`; an image sent block by block starts with how 4 |
 | C7 | watchdog reset while the firmware is writing to the eMMC | the ROM starts the same images as before, in its first round |
 | C8 | BL1 received by the stream, firmware in slot 3 | the firmware finds `medium` = the storage medium, `bl1_how` 4, `fw_slot` 3 and can write the BL1 slots |
 | C9 | power cut between the two confirm words of C1 | BL1 confirmed; the firmware starts as last resort and confirms itself |
 | C10 | BL1 version 3 in both slots after the mirror step, firmware that needs 3; then one BL1 slot decays | the other BL1 copy starts the firmware |
+
+Text revised 2026-12-26 (no number, layout or behaviour changed): 2.3, 3, 3.1, 3.2, 3.3, 4.3, 4.4, 4.5, 5.2, 5.3, 7, 8, 9.2, E7, C4.

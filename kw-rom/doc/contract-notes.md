@@ -52,15 +52,9 @@ alone. After a tape-out neither the clause nor the code can change for the chips
 - **A NOR that is smaller than the slots** repeats its contents. After a valid header the block 0x80000 further on is read. The same
   magic and header CRC there: code 0x10.
 
-The text of the contract does not say these last two yet. They add reads and no other command, inside the slots as the ROM addresses
-them, and need these additions, which the owner of the contract has to decide before a ROM is frozen:
-
-| Clause | Addition |
-|---|---|
-| 2.3, 0x10 | "... or the NOR shows this header again 0x80000 bytes further on" |
-| 3.1, sequence | "After an identification that says byte addressing: CMD17 at block 1 of slot 1 (a BL1: of slot 3); data = the medium is not used; then the identification again. Before a block whose number is a multiple of 512, the block behind it is read." |
-| 3.1, what the device must keep | "A device with byte addressing refuses a read that crosses a block boundary (READ_BLK_MISALIGN = 0)." |
-| 3.2 | "After a valid header the block 0x80000 bytes further on is read. The chip has at least 1 MiB." |
+The contract describes these last two since the revision of its text of 2026-12-26: 2.3 (code 0x10), 3.1 (the reads, and what a device
+with byte addressing must do) and 3.2 (the repeat check, and the least size of the part). They add reads and no other command, inside
+the slots as the ROM addresses them.
 
 More choices:
 

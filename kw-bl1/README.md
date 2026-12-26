@@ -158,8 +158,8 @@ Three things give an address its meaning behind these guards, and each is checke
 - **The size of a SPI NOR.** One that is smaller than the slots repeats its contents. After a valid header the block 0x80000 further
   on is read; the same header there means 512 KiB or less, and the slot is refused with 0x10.
 
-The last two read a few blocks more than contract 3.1 and 3.2 list for the ROM. They use no other command, and section 3 of the
-contract leaves it to a BL1 to add checks.
+The last two read a few blocks more than the images need, as contract 3.1 and 3.2 describe it for ROM and BL1. They use no other
+command.
 
 `scripts/check_names.py` reads from the sources that the way to a write is `mark()`, `medium_mark()`, then one of the two
 functions with the list, and that nothing can erase. The tests T15 and T16 (`tests/subsys/test_guard.c`) ask every guard directly
