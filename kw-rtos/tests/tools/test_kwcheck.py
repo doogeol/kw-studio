@@ -293,7 +293,12 @@ class Check(ToolTest):
         ios = 'static int x_ios(int n)\n{\n' + ask + '    return kw_reg_read32(4);\n}\n'
         reset = 'static int x_reset(int n)\n{\n' + ask + '    kw_reg_set32(8, n);\n    return 0;\n}\n'
         busy = 'static int x_busy(int n)\n{\n    return kw_reg_read32(4);\n}\n'
-        good = put + request + ios + reset + busy + table
+        probe = 'static int x_probe(int n)\n{\n    if (kw_mmc_life(dev, 0x102u) != KW_OK)\n        return KW_EGUARD;\n    kw_mmc_host_init(dev);\n    return x_on(n);\n}\n'
+        resume = 'static int x_resume(int n)\n{\n    int r = kw_mmc_life(dev, 0x102u);\n\n    return r == KW_OK ? x_on(n) : r;\n}\n'
+        table += 'const struct kw_driver kw_drv_x = { .probe = x_probe, .resume = x_resume, .api = &x_api };\n'
+        on = 'static int x_on(int n)\n{\n    x_put(n);\n    return kw_emmc_attach(dev);\n}\n'
+        good = put + request + ios + reset + busy + on + probe + resume + table
+        start = r'x_%s\(\) has to ask kw_mmc_life\(\) before anything else'
         last = r'x_%s\(\) has to ask kw_mmc_pass\(\) before it touches a register'
         door, api = 'belongs to the eMMC subsystem and its host drivers', 'only the door in drivers/mmc/mmc_core.c'
         call = 'int f(void)\n{\n    return %s;\n}\n'
@@ -305,8 +310,13 @@ class Check(ToolTest):
                 ('drivers/mmc/x.c', good.replace(ask + '    x_put(n);\n', '    x_put(n);\n' + ask), last % 'request'),
                 ('drivers/mmc/x.c', good.replace(ask + '    x_put(n);\n', '    /* kw_mmc_pass(dev, 0u) */\n    x_put(n);\n'), last % 'request'),
                 ('drivers/mmc/x.c', good.replace(request, 'static int x_request(int n)\n{\n    return -15;\n}\n'), last % 'request'),
+                ('drivers/mmc/x.c', good.replace('kw_mmc_life(dev, 0x102u) != KW_OK', '0'), start % 'probe'),
+                ('drivers/mmc/x.c', good.replace('int r = kw_mmc_life(dev, 0x102u)', 'int r = KW_OK'), start % 'resume'),
+                ('drivers/mmc/x.c', good.replace('int r = kw_mmc_life(dev, 0x102u)', 'int r = x_on(n) + kw_mmc_life(dev, 0x102u)'), start % 'resume'),
+                ('drivers/mmc/x.c', good.replace('    if (kw_mmc_life', '    kw_mmc_host_init(dev);\n    if (kw_mmc_life'), start % 'probe'),
+                ('drivers/mmc/x.c', good.replace('    if (kw_mmc_life', '    (void)kw_clk_enable(&c);\n    if (kw_mmc_life'), start % 'probe'),
                 *((f'{where}/a.c', call % f'{name}(dev)', f'{name} {door}') for where in ('samples/a', 'subsys/shell', 'drivers/spi') for name in
-                  ('kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_owner_hw_reset', 'kw_mmc_pass', 'kw_mmc_host_lock', 'kw_mmc_host_unlock',
+                  ('kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_owner_hw_reset', 'kw_mmc_pass', 'kw_mmc_life', 'kw_mmc_host_lock', 'kw_mmc_host_unlock',
                    'kw_mmc_host_init', 'kw_mmc_host_stuck', 'kw_emmc_attach', 'kw_emmc_detach')),
                 ('samples/a/main.c', '#include "mmc/mmc_owner.h"\n', door), ('samples/a/main.c', '#include "kw_emmc_priv.h"\n', door),
                 ('include/kw/a.h', 'int kw_mmc_host_lock(int a);\n', door),
@@ -334,6 +344,10 @@ class Check(ToolTest):
             self.write(f't/drivers/mmc/{name}.c', text.replace('kw_mmc_pass(', 'kw_mmc_other('))
             r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'emmc-commands')
             self.assertEqual(r.stderr.count(f'{name}.c:'), 3, r.stderr)
+            self.write(f't/drivers/mmc/{name}.c', text.replace('kw_mmc_life(', 'kw_mmc_other('))
+            r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'emmc-commands')
+            self.assertEqual(r.stderr.count('has to ask kw_mmc_life()'), 2, r.stderr)
+            os.remove(self.path(f't/drivers/mmc/{name}.c'))
         for file, old, new, said in (
                 ('subsys/emmc/kw_emmc.c', 'static int emmc_status(', 'int around(void) { return kw_mmc_owner_request(0, 0); }\nstatic int emmc_status(',
                  r'around\(\) calls kw_mmc_owner_request\(\) past the check'),

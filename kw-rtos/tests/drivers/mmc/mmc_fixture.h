@@ -15,6 +15,7 @@
 #include <devicetree_generated.h>
 #include <kw/emmc.h>
 #include "mmc/mmc_owner.h"
+#include "mmc_life.h"
 #include "emmc_card_model.h"
 #include "kw_sim_bus.h"
 #include "kw_test.h"
@@ -84,6 +85,9 @@ void mmc_hw_new_clocks(void);
 /* fn is called before every command of HOST, until mmc_hw_power_on(): other threads get their turn. A host that blocks in its
  * requests need not do anything. */
 void mmc_hw_between(void (*fn)(void));
+/* fn is called when HOST begins a request, before it asks for its pass (drivers/mmc/mmc_owner.h), until mmc_hw_power_on(). 1; 0: the
+ * driver of HOST has no place for that, and nothing happens. */
+int  mmc_hw_entry(void (*fn)(void));
 
 /* ---- the device -------------------------------------------------------------------------------------------------------- */
 uint32_t mmc_host_irq(void);            /* the interrupt line of HOST, 0 if it has none */

@@ -305,7 +305,7 @@ static void test_arguments(void)
     key = kw_irq_lock();                                        /* a caller that may not block */
     CHECK(kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_EISR && kw_emmc_write(HOST, USER, 0, mmc_buf, 1) == KW_EISR);
     CHECK(kw_emmc_sync(HOST) == KW_EISR && kw_emmc_quiesce(HOST) == KW_EISR && kw_emmc_restart(HOST) == KW_EISR);
-    CHECK(kw_emmc_attach(HOST) == KW_EISR && kw_emmc_get_status(HOST, &status) == KW_EISR);
+    CHECK(life_start(HOST, kw_emmc_attach) == KW_EISR && kw_emmc_get_status(HOST, &status) == KW_EISR);
     kw_irq_unlock(key);
     CHECK(kw_emmc_read(NO_CARD, USER, 0, mmc_back, 1) == KW_ENODEV && kw_emmc_write(NO_CARD, USER, 0, mmc_buf, 1) == KW_ENODEV);
     CHECK(kw_emmc_sync(NO_CARD) == KW_ENODEV && kw_emmc_get_status(NO_CARD, &status) == KW_ENODEV);

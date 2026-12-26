@@ -393,12 +393,13 @@ static void test_power(void)
     CHECK(kw_pm_suspend() == KW_OK);
     attach_result = KW_ETIMEOUT;
     CHECK(kw_pm_resume() == 1 && !kw_dev_is_ready(HOST) && sdhci_clocks() == 0u && kw_sim_dma_live() == 0u);
-    kw_drv_dwcmshc.remove(HOST);
+    life_remove(HOST);
     CHECK(sdhci_clocks() == 0u && kw_sim_dma_live() == 0u && d->state == 0u && d->host.lock.owner == NULL);
     attach_result = KW_OK;
+    HOST->state->state = KW_DEV_STARTING;                       /* as the driver core has it: mmc_life.h */
     CHECK(kw_drv_dwcmshc.probe(HOST) == KW_OK && sdhci_clocks() == 3u);
     CLEAN();
-    kw_drv_dwcmshc.remove(HOST);
+    life_remove(HOST);
     CHECK(sdhci_clocks() == 0u && kw_sim_dma_live() == 0u && d->state == 0u && d->host.lock.owner == NULL);
     CHECK(parked == 5u && sdhci_violations() == 0u);
 }

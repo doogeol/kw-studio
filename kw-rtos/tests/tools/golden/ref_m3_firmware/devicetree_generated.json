@@ -405,7 +405,6 @@
  ],
  "mmc_sources": [
   "drivers/mmc/dw_mshc.c",
-  "drivers/mmc/dwcmshc.c",
   "drivers/mmc/mmc_core.c",
   "subsys/emmc/kw_emmc.c",
   "subsys/emmc/kw_emmc_erase.c",

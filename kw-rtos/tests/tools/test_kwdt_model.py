@@ -1016,10 +1016,10 @@ class Boards(unittest.TestCase):
             self.assertEqual([(int(a, 16), int(n, 16)) for a, n in chain], regs)
             self.assertEqual([(a, n) for a, n, _ in facts['mmc_regs']], regs)
             self.assertEqual([(r['host'], r['driver']) for r in facts['mmc_hosts']], host)
-            stack = {'drivers/mmc/mmc_core.c', 'drivers/mmc/dw_mshc.c', 'drivers/mmc/dwcmshc.c', 'subsys/emmc/kw_emmc.c',
+            # The driver of a host that is not there is no part of the image: an object with its path is somebody else's.
+            stack = {'drivers/mmc/mmc_core.c', *('drivers/mmc/%s.c' % d for _, d in host), 'subsys/emmc/kw_emmc.c',
                      'subsys/emmc/kw_emmc_storage.c', 'subsys/emmc/kw_emmc_erase.c'} if host else set()
-            self.assertLessEqual(stack, set(facts['mmc_sources']))
-            self.assertEqual(bool(host), bool(facts['mmc_sources']))
+            self.assertEqual(stack, set(facts['mmc_sources']))
             report = outs['devicetree_report.txt']
             self.assertEqual('eMMC hosts: raw commands refused' in report, bool(host))
             self.assertEqual(re.findall(r'^  registers 0x(\w+)\.\.0x(\w+) closed to DMA', report, re.M),

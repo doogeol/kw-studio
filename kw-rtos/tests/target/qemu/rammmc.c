@@ -43,10 +43,15 @@ static int rammmc_request(const struct kw_device *dev, struct kw_mmc_req *req)
 {
     struct rammmc_data *d = dev->data;
     const uint32_t both = KW_MMC_DATA_READ | KW_MMC_DATA_WRITE;
+    void (*entry)(void) = d->entry;
     int r;
 
     if ((req->flags & both) == both || ((req->flags & both) != 0u && (req->blocks == 0u || req->blocks > d->host.max_blocks)))
         return KW_EINVAL;
+    if (entry != NULL) {
+        d->entry = NULL;
+        entry();
+    }
     r = kw_mmc_pass(dev, req->opcode);
     if (r != KW_OK) {
         req->err = KW_MMC_ERR_HOST;
@@ -85,7 +90,10 @@ static int rammmc_card_busy(const struct kw_device *dev) { (void)dev; return 0; 
 static int rammmc_probe(const struct kw_device *dev)
 {
     struct rammmc_data *d = dev->data;
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     kw_mmc_host_init(dev);
     d->host.f_max = 26000000u;
     d->host.max_blocks = 8u;

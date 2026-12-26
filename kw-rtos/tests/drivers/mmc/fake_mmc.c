@@ -153,6 +153,8 @@ static int fake_mmc_request(const struct kw_device *dev, struct kw_mmc_req *req)
         if (req->timeout_ms == 0u)
             kw_sim_violation("mmc: a data phase without a limit", req->opcode, req->blocks);
     }
+    if (d->entry != NULL)
+        d->entry();
     r = kw_mmc_pass(dev, req->opcode);
     if (r != KW_OK) {
         req->resp[0] = 0;
@@ -243,8 +245,10 @@ static int fake_mmc_probe(const struct kw_device *dev)
     const struct fake_mmc_cfg *cfg = dev->cfg;
     struct fake_mmc_data *d = dev->data;
     struct kw_mmc_host *h = &d->host;
-    int r;
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     kw_mmc_host_init(dev);
     h->f_max = cfg->max_hz;
     h->max_blocks = d->max_blocks != 0u ? d->max_blocks : 256u;
@@ -272,8 +276,11 @@ static int fake_mmc_suspend(const struct kw_device *dev)
 
 static int fake_mmc_resume(const struct kw_device *dev)
 {
-    int r = kw_emmc_attach(dev);
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
+    r = kw_emmc_attach(dev);
     if (r != KW_OK)
         clock_off(dev);
     return r;
@@ -283,8 +290,8 @@ static void fake_mmc_remove(const struct kw_device *dev)
 {
     if (kw_mmc_host_lock(dev) != KW_OK)
         return;
-    (void)kw_emmc_detach(dev, 0);
-    clock_off(dev);
+    if (kw_emmc_detach(dev, 0) == KW_OK)
+        clock_off(dev);
     kw_mmc_host_unlock(dev);
 }
 

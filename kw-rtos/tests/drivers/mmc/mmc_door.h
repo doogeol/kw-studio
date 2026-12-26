@@ -7,6 +7,7 @@
 #include "devicetree_generated.h"
 #include <kw/drivers/mmc.h>
 #include "mmc/mmc_owner.h"
+#include "mmc_life.h"
 
 /* 1: the lock was taken here; 0: the caller has it; or the error. A device that the test has made at run time gets the spare row. */
 static inline int door_enter(const struct kw_device *dev)

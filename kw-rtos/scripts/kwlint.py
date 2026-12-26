@@ -357,7 +357,7 @@ def lint_doors(symbols, path):
 
 
 # The sources of the eMMC stack that stand in every image with an eMMC, and a function that only they can define: the linker allows
-# one definition. A source without its function, because of an option, uses nothing of the others either.
+# one definition that is neither weak nor common. A source without its function, because of an option, uses nothing of the others either.
 EMMC_HEADER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'include', 'kw', 'emmc.h')
 EMMC_ANCHORS = {'mmc_core.c': 'kw_mmc_owner_request', 'kw_emmc.c': 'kw_emmc_attach', 'kw_emmc_storage.c': 'kw_emmc_read',
                 'kw_emmc_erase.c': 'kw_emmc_erase'}
@@ -365,7 +365,8 @@ EMMC_ANCHORS = {'mmc_core.c': 'kw_mmc_owner_request', 'kw_emmc.c': 'kw_emmc_atta
 
 def lint_emmc(symbols, path, header):
     """The objects of the eMMC stack are a closed group (drivers/mmc/mmc_owner.h): the others may use what the public header declares,
-    and nothing else that the group defines. That also sees a prototype that somebody has written by hand."""
+    and nothing else that the group defines. That also sees a prototype that somebody has written by hand. A path alone does not make an
+    object one of the group: an application may have a drivers/mmc/mmc_core.c of its own."""
     try:
         facts = json.loads(read_text(path))
         sources, drivers = facts['mmc_sources'], {'kw_drv_' + h['driver'] for h in facts['mmc_hosts']}
@@ -374,24 +375,27 @@ def lint_emmc(symbols, path, header):
     if not sources:
         return []
     public = set(re.findall(r'\b(kw_emmc_\w+)\s*\(', re.sub(r'/\*.*?\*/', ' ', read_text(header), flags=re.S)))
-    has, group = {}, set()
+    has, sole, group = {}, {}, set()                        # what each object defines; what of it no other object can define, too
     for one, letter, name in symbols:
-        defined = has.setdefault(one, set())
+        defined, alone = has.setdefault(one, set()), sole.setdefault(one, set())
         if letter.isupper() and letter != 'U' or letter in 'ui':
             defined.add(name)
-    for one, defined in has.items():
-        place = re.sub(r'\.(o|obj)$', '', one.replace(os.sep, '/'))
-        for source in sources:
-            base = source.rpartition('/')[2]
-            # The build tool may have shortened the path of an object to a number: then what it defines tells which one it is.
-            if place.endswith('/' + source.lstrip('/')) or place.rpartition('/')[2] == base and \
-                    (EMMC_ANCHORS.get(base) in defined or defined & drivers):
-                group.add(one)
+            if letter not in 'WVCu':
+                alone.add(name)
+    places = {one: re.sub(r'\.(o|obj)$', '', one.replace(os.sep, '/')) for one in has}
+    for source in sources:
+        base = source.rpartition('/')[2]
+        # Not by the path: the build tool may have shortened that to a number.
+        sure = {one for one, place in places.items() if place.rpartition('/')[2] == base and
+                (EMMC_ANCHORS.get(base) in sole[one] or sole[one] & drivers)}
+        if not sure and base not in EMMC_ANCHORS:           # one more source of a driver has nothing but its path
+            sure = {one for one, place in places.items() if place.endswith('/' + source.lstrip('/'))}
+        group |= sure
     closed = {name: one for one in group for name in has[one] if name not in public}
     tables = {name for driver in drivers for name in (driver, driver[len('kw_drv_'):] + '_api')}       # what a device object points at
     return [f'{one} uses {name}, which belongs to the eMMC stack ({closed[name].rpartition("/")[2]}): an eMMC is reached with the functions '
             f'of kw/emmc.h' for one, letter, name in symbols if letter in 'Uw' and name in closed and one not in group and
-            not (name in tables and 'kw_devices' in has[one])]
+            not (name in tables and 'kw_devices' in sole[one])]
 
 
 def lint(a):

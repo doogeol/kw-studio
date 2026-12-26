@@ -196,7 +196,9 @@ static void test_pass_ends(void)
         }
 }
 
-/* Somebody else in the middle of a command: another thread, or a handler that has interrupted the one that has the pass. */
+/* Somebody else in the middle of a command, before the host asks for the pass and behind that: another thread, a handler that has
+ * interrupted the one that has the pass, or code that the operation itself calls in that thread, such as a clock driver or a hook: the
+ * pass is used up when the host has asked for it. */
 static struct { uint32_t isr, way, calls; kw_thread_t *who; int result; } guest;
 static struct kw_mmc_req guest_req;
 static void guest_comes(void)
@@ -217,21 +219,98 @@ static void test_pass_is_personal(void)
     uint32_t way, k;
 
     for (way = 0; way < WAYS; way++)
-        for (k = 0; k < 2u; k++) {
+        for (k = 0; k < 5u; k++) {
+            const int early = k > 2u;               /* and that thread itself is the one that the pass is for */
+
             start('A');
             mmc_put(USER, 9, 1, 3);
             memset(&guest, 0, sizeof guest);
             guest.way = way;
-            guest.who = k == 0u ? &other : NULL;
-            guest.isr = k;
-            mmc_hw_between(guest_comes);            /* a host without registers; and the others: at an access behind the check */
-            kw_sim_at_access(3u, guest_at_access, NULL);
+            guest.who = k % 3u == 0u ? &other : NULL;
+            guest.isr = k % 3u == 1u;
+            if (early) {
+                if (!mmc_hw_entry(guest_comes))
+                    break;
+            } else {
+                mmc_hw_between(guest_comes);        /* a host without registers; and the others: at an access behind the check */
+                kw_sim_at_access(3u, guest_at_access, NULL);
+            }
             CHECK(door(17, 9, R1 | RD, 1) == KW_OK && mmc_same(mmc_back, 1, 3));
-            CHECK(guest.calls == 1u && guest.result == KW_EGUARD && (KW_CFG_STORAGE_GUARD < 2 || trip().site == KW_GUARD_SITE_MMC_PASS));
+            CHECK(guest.calls == 1u + (early && way == REQUEST) && guest.result == KW_EGUARD && (KW_CFG_STORAGE_GUARD < 2 || trip().site == KW_GUARD_SITE_MMC_PASS));
             CHECK(mmc_card.commands[24] == 0u && mmc_count(EMMC_EV_RST_N, 0) == 0u && mmc_card.hz != 0u);
             kw_sim_at_access(1u << 30, guest_at_access, NULL);
             stop();
         }
+}
+
+/* ---- the life cycle, past the driver core ------------------------------------------------------------------------------ */
+/* The device has a block in its cache that was acknowledged, and obeys RST_n: a start that is not one would lose the block. */
+static void start_with_cache(void)
+{
+    mmc_hw_quiet(0);
+    if (H->lock.nest != 0u)
+        kw_mmc_host_unlock(HOST);
+    mmc_forgive();
+    mmc_power_on('A');
+    mmc_card.cfg.has_cache = mmc_card.cfg.rst_n_function = mmc_card.ext_csd[162] = mmc_card.ext_csd[249] = 1;
+    CHECK(mmc_probe() == 0 && kw_dev_is_ready(HOST) && clean());
+    mmc_fill(mmc_buf, 2, 77);
+    CHECK(kw_emmc_write(HOST, USER, 5, mmc_buf, 2) == KW_OK);
+}
+enum { PROBE, RESUME, SUSPEND, REMOVE, ATTACH, DETACH, PARK, COPY, LIVES };
+static int life(uint32_t way)
+{
+    struct kw_devstate starting = { .state = KW_DEV_STARTING };
+    struct kw_device copy = *HOST;
+
+    copy.state = &starting;
+    switch (way) {
+    case PROBE:   return HOST->drv->probe(HOST);
+    case RESUME:  return HOST->drv->resume(HOST);
+    case SUSPEND: return HOST->drv->suspend(HOST);
+    case REMOVE:  HOST->drv->remove(HOST); return KW_EGUARD;
+    case ATTACH:  return kw_emmc_attach(HOST);
+    case DETACH:  return kw_emmc_detach(HOST, 0);
+    case PARK:    return kw_emmc_detach(HOST, 1);
+    default:      return copy.drv->probe(&copy);    /* its registers are those of HOST, and its state is what somebody has written */
+    }
+}
+static void test_life(void)
+{
+    static const uint32_t what[LIVES] = { 0x102, 0x102, 0x103, 0x103, 0x102, 0x103, 0x103, 0x102 };
+    static const uint8_t states[] = { KW_DEV_READY, KW_DEV_UNBOUND, KW_DEV_SUSPENDED, KW_DEV_FAILED, KW_DEV_STOPPING };
+    uint32_t way, k;
+
+    for (way = 0; way < LIVES; way++)
+        for (k = 0; k < sizeof states; k++) {
+            const int stops = way == SUSPEND || way == REMOVE || way == DETACH || way == PARK;
+            uint32_t before;
+            int r;
+
+            if (states[k] == KW_DEV_STOPPING && stops)
+                continue;                           /* that is what the driver core does */
+            start_with_cache();
+            before = mmc_card.nlog;
+            HOST->state->state = states[k];
+            q.err = KW_MMC_ERR_HOST;
+            q.resp[0] = 0;
+            mmc_hw_quiet(1);
+            r = life(way);
+            CHECK(refused_with(r, KW_EGUARD, KW_GUARD_SITE_MMC_PASS, trip().start, what[way], before));
+            CHECK(KW_CFG_STORAGE_GUARD < 2 || (trip().start == (uint32_t)(uintptr_t)HOST) == (way != COPY));
+            HOST->state->state = KW_DEV_READY;
+            /* It works as before, nobody has the lock, and what was acknowledged is still to be had. */
+            CHECK(H->lock.nest == 0u && kw_emmc_read(HOST, USER, 5, mmc_back, 2) == KW_OK && mmc_same(mmc_back, 2, 77));
+            CHECK(kw_emmc_sync(HOST) == KW_OK);
+            emmc_card_power_cycle(&mmc_card, mmc_card.now);
+            CHECK(mmc_holds(USER, 5, 2, 77));
+            mmc_forgive();
+            HOST->state->state = KW_DEV_FAILED;     /* the device has lost its power: a driver core would take the host out of use */
+        }
+    /* The driver core does all of it. */
+    start_with_cache();
+    CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 0 && trip().trips == 0u);
+    CHECK(kw_emmc_read(HOST, USER, 5, mmc_back, 2) == KW_OK && mmc_same(mmc_back, 2, 77) && clean());
 }
 
 /* ---- who may send ------------------------------------------------------------------------------------------------------- */
@@ -712,6 +791,7 @@ MMC_SUITE_BEGIN(mmc_door)
     KW_TEST(test_jump)
     KW_TEST(test_pass_ends)
     KW_TEST(test_pass_is_personal)
+    KW_TEST(test_life)
     KW_TEST(test_owner)
     KW_TEST(test_opcodes)
     KW_TEST(test_blocks)

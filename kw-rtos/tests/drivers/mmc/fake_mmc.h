@@ -16,6 +16,7 @@ struct fake_mmc_data {
     uint16_t max_blocks;                /* most blocks per request; 0: 256 */
     uint8_t  quiet;                     /* 1: whatever reaches the bus is a violation: a test that is refused */
     void (*between)(void);              /* NULL, or called before every command: other threads get their turn */
+    void (*entry)(void);                /* NULL, or called at the start of every request, before it asks for its pass */
     /* What the host has done. */
     uint32_t requests, resets;
     uint8_t  in_request;

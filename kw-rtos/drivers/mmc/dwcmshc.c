@@ -565,8 +565,10 @@ static int sdh_clocks_on(const struct kw_device *dev)
 
 static int dwcmshc_start(const struct kw_device *dev)
 {
-    int r;
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     if (sdh_is_stuck(dev))
         return KW_EIO;                                  /* broken, not absent. Only a reset of the system ends that */
     r = sdh_clocks_on(dev);
@@ -589,6 +591,8 @@ static int dwcmshc_probe(const struct kw_device *dev)
     const struct dwcmshc_cfg *cfg = dev->cfg;
     struct kw_mmc_host *h = &((struct dwcmshc_data *)dev->data)->host;
 
+    if (kw_mmc_life(dev, KW_MMC_LIFE_START) != KW_OK)
+        return KW_EGUARD;
     kw_mmc_host_init(dev);
     h->f_max = cfg->max_hz;
     h->max_blocks = SDH_MAX_BLOCKS;
@@ -621,9 +625,10 @@ static void dwcmshc_remove(const struct kw_device *dev)
 {
     if (kw_mmc_host_lock(dev) != KW_OK)
         return;
-    (void)kw_emmc_detach(dev, 0);
-    (void)sdh_stop(dev);
-    sdh_dma_teardown(dev->data);
+    if (kw_emmc_detach(dev, 0) == KW_OK) {
+        (void)sdh_stop(dev);
+        sdh_dma_teardown(dev->data);
+    }
     kw_mmc_host_unlock(dev);
 }
 

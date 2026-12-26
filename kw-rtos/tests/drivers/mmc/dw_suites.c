@@ -50,6 +50,7 @@ void mmc_hw_power_on(void)
 }
 
 void mmc_hw_between(void (*fn)(void)) { (void)fn; }
+int  mmc_hw_entry(void (*fn)(void)) { (void)fn; return 0; }
 int  mmc_hw_idle(void) { return ((const struct dw_mshc_data *)HOST->data)->req == NULL; }
 int  mmc_hw_running(void) { return mmcclk_on[0] != 0 || mmcclk_on[1] != 0; }
 uint32_t mmc_hw_mapped(void) { return (((const struct dw_mshc_data *)HOST->data)->state & 2u) >> 1; }  /* DW_ST_MAPPED */

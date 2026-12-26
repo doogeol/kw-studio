@@ -146,9 +146,9 @@ static void check_dead(uint32_t live)
     CHECK(run(READ) == KW_EIO && run(WRITE) == KW_EIO);
     CHECK(kw_pm_suspend() == KW_OK && kw_pm_resume() == 1 && kw_dev_state(HOST) == KW_DEV_FAILED && kw_dev_error(HOST) == KW_EIO);
     CHECK(run(READ) == KW_ENODEV);
-    HOST->drv->remove(HOST);
+    life_remove(HOST);
     CHECK(kw_sim_dma_live() == live && (!gated || !mmc_hw_running()) && H->lock.owner == NULL);
-    CHECK(HOST->drv->probe(HOST) == KW_EIO);                            /* broken, not absent */
+    CHECK(life_start(HOST, HOST->drv->probe) == KW_EIO);                            /* broken, not absent */
     CHECK(kw_sim_dma_live() == live && (!gated || !mmc_hw_running()));
     CHECK(H->stuck == (gated ? KW_MMC_STUCK_FENCED : KW_MMC_STUCK_LOOSE) && mmc_shell_accesses() == touched);
     CHECK(kw_sim_violations == 0u);
@@ -205,7 +205,7 @@ static void test_late_handler(void)
         kw_sim_bus_call(line_level, &low);
         kw_irq_spurious = 0;
         CHECK(run(READ) == KW_EIO && mmc_shell_accesses() == touched);
-        HOST->drv->remove(HOST);
+        life_remove(HOST);
         CHECK(kw_sim_dma_live() == 0u);
     }
 }
@@ -247,7 +247,7 @@ static int left_well(int job, int r)
     if (H->stuck == 0u || !ok)
         return ok;
     if (job != ATTACH) {
-        HOST->drv->remove(HOST);
+        life_remove(HOST);
     } else {
         ok = r == KW_EIO && live == (mmc_hw_gated() ? 0u : 2u);         /* not "not fitted" */
         memset(HOST->state, 0, sizeof *HOST->state);

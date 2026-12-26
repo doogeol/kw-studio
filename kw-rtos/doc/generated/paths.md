@@ -43,9 +43,9 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 256 B | 6899 | 7298 | 8466 | 9004 |
 | kw_flash_read 256 B, quad | 3522 | 3920 | 4389 | 4927 |
 | kw_part_read 16 B | 1969 | 2369 | 2449 | 2991 |
-| kw_emmc_read 1 block | 1496 | 2225 | 1768 | 2700 |
-| kw_emmc_write 1 block | 1795 | 2530 | 2240 | 3196 |
-| kw_emmc_read 64 blocks | 1922 | 2753 | 2272 | 3317 |
+| kw_emmc_read 1 block | 1508 | 2237 | 1772 | 2706 |
+| kw_emmc_write 1 block | 1807 | 2542 | 2244 | 3202 |
+| kw_emmc_read 64 blocks | 1940 | 2771 | 2278 | 3326 |
 | kw_wdt_feed | 40 | 190 | 42 | 242 |
 | kw_hwtimer_read | 21 | 21 | 21 | 21 |
 | kw_dma_start 64 B | 803 | 1087 | 1046 | 1387 |
@@ -91,9 +91,9 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 256 B | 6899 | 31 | 4678 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 3522 | 31 | 4366 | 2 | 2 | 4 |
 | kw_part_read 16 B | 1969 | 31 | 4862 | 2 | 2 | 4 |
-| kw_emmc_read 1 block | 1496 | 39 | 2644 | 2 | 3 | 2 |
-| kw_emmc_write 1 block | 1795 | 39 | 2876 | 3 | 3 | 2 |
-| kw_emmc_read 64 blocks | 1922 | 39 | 2644 | 3 | 3 | 2 |
+| kw_emmc_read 1 block | 1508 | 39 | 2652 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 1807 | 39 | 2884 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 1940 | 39 | 2652 | 3 | 3 | 2 |
 | kw_wdt_feed | 40 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 803 | 262 | 1184 | 3 | 2 | 1 |
@@ -139,9 +139,9 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 256 B | 7298 | 171 | 5028 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 3920 | 171 | 4716 | 2 | 2 | 4 |
 | kw_part_read 16 B | 2369 | 171 | 5216 | 2 | 2 | 4 |
-| kw_emmc_read 1 block | 2225 | 251 | 3150 | 2 | 3 | 2 |
-| kw_emmc_write 1 block | 2530 | 251 | 3394 | 3 | 3 | 2 |
-| kw_emmc_read 64 blocks | 2753 | 251 | 3150 | 3 | 3 | 2 |
+| kw_emmc_read 1 block | 2237 | 251 | 3150 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 2542 | 251 | 3394 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 2771 | 251 | 3150 | 3 | 3 | 2 |
 | kw_wdt_feed | 190 | 145 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1087 | 390 | 1468 | 3 | 2 | 1 |
@@ -187,9 +187,9 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 256 B | 8466 | 37 | 4882 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 4389 | 37 | 4556 | 2 | 2 | 4 |
 | kw_part_read 16 B | 2449 | 37 | 5074 | 2 | 2 | 4 |
-| kw_emmc_read 1 block | 1768 | 54 | 2624 | 2 | 3 | 2 |
-| kw_emmc_write 1 block | 2240 | 54 | 3156 | 3 | 3 | 2 |
-| kw_emmc_read 64 blocks | 2272 | 54 | 2624 | 3 | 3 | 2 |
+| kw_emmc_read 1 block | 1772 | 54 | 2624 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 2244 | 54 | 3156 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 2278 | 54 | 2624 | 3 | 3 | 2 |
 | kw_wdt_feed | 42 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1046 | 371 | 1214 | 4 | 2 | 1 |
@@ -235,9 +235,9 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 256 B | 9004 | 228 | 5236 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 4927 | 228 | 4910 | 2 | 2 | 4 |
 | kw_part_read 16 B | 2991 | 228 | 5432 | 2 | 2 | 4 |
-| kw_emmc_read 1 block | 2700 | 333 | 3132 | 2 | 3 | 2 |
-| kw_emmc_write 1 block | 3196 | 333 | 3676 | 3 | 3 | 2 |
-| kw_emmc_read 64 blocks | 3317 | 333 | 3132 | 3 | 3 | 2 |
+| kw_emmc_read 1 block | 2706 | 333 | 3136 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 3202 | 333 | 3680 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 3326 | 333 | 3136 | 3 | 3 | 2 |
 | kw_wdt_feed | 242 | 193 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1387 | 514 | 1476 | 4 | 2 | 1 |

@@ -64,6 +64,7 @@ void mmc_hw_power_on(void)
 }
 
 void mmc_hw_between(void (*fn)(void)) { (void)fn; }
+int  mmc_hw_entry(void (*fn)(void)) { (void)fn; return 0; }
 int  mmc_hw_idle(void) { return ((const struct dwcmshc_data *)HOST->data)->req == NULL; }
 int  mmc_hw_running(void) { return (clk_reg_model_get(&clk, 0x10) & 3u) != 0u; }
 uint32_t mmc_hw_mapped(void) { return (((const struct dwcmshc_data *)HOST->data)->state & DWCMSHC_ST_TABLE) != 0u; }

@@ -46,7 +46,10 @@ static int pathmmc_card_busy(const struct kw_device *dev) { (void)dev; return 0;
 static int pathmmc_probe(const struct kw_device *dev)
 {
     struct pathmmc_data *d = dev->data;
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     kw_mmc_host_init(dev);
     d->host.f_max = 26000000u;
     d->host.max_blocks = 256u;

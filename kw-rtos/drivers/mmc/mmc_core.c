@@ -59,13 +59,26 @@ static inline uint32_t mmc_pass_open(uint32_t row, const kw_thread_t *me)
 }
 
 /* The issue check. It does not rely on anything that the door has looked at. An interrupt handler has no pass, also when it has
- * interrupted the thread that has one. */
+ * interrupted the thread that has one. The pass is used up here: code that the operation calls runs in the same thread. */
 int kw_mmc_pass(const struct kw_device *host, uint32_t what)
 {
     const uint32_t row = mmc_row(host);
 
     kw_barrier();
-    if (KW_GUARD_CHECK(MMC_PASS, row < MMC_ROWS && mmc_doors[row].pass == mmc_pass_open(row, kw_thread_self()) && !kw_is_in_isr()))
+    if (KW_GUARD_CHECK(MMC_PASS, row < MMC_ROWS && mmc_doors[row].pass == mmc_pass_open(row, kw_thread_self()) && !kw_is_in_isr())) {
+        if (row < MMC_ROWS)
+            mmc_doors[row].pass = 0u;
+        return KW_OK;
+    }
+    return kw_guard_trip(KW_GUARD_SITE_MMC_PASS, (uint32_t)(uintptr_t)host, what);
+}
+
+/* The state has one writer, the driver core, and `row` says that the state is that of the device and not of a copy. The core also calls
+ * remove() behind a probe() whose interrupt line was refused, in the state of a start. */
+int kw_mmc_life(const struct kw_device *host, uint32_t what)
+{
+    if (KW_GUARD_CHECK(MMC_LIFE, mmc_row(host) < MMC_ROWS && (kw_dev_state(host) == KW_DEV_STARTING ||
+                                                             (what == KW_MMC_LIFE_STOP && kw_dev_state(host) == KW_DEV_STOPPING))))
         return KW_OK;
     return kw_guard_trip(KW_GUARD_SITE_MMC_PASS, (uint32_t)(uintptr_t)host, what);
 }

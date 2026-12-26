@@ -54,7 +54,8 @@ extern "C" {
 #define KW_GUARD_SITE_MMC_CMD   12u /* drivers/mmc: a command that no eMMC of this system is sent, or whose range leaves the area that is
                                      * selected; start: the opcode, count: the argument */
 #define KW_GUARD_SITE_MMC_PASS  13u /* drivers/mmc: an operation of a host controller, called past the eMMC subsystem; start: address of the
-                                     * struct kw_device of the host, count: the opcode, 0x100: bus conditions, 0x101: RST_n */
+                                     * struct kw_device of the host, count: the opcode, 0x100: bus conditions, 0x101: RST_n, 0x102: probe()
+                                     * or resume(), 0x103: suspend() or remove() by somebody else than the driver core */
 
 struct kw_guard_trip {              /* 16 bytes, one in the image */
     uint32_t trips;                 /* since the start; stops at 0xFFFFFFFF */
@@ -176,6 +177,7 @@ enum kw_guard_layer {
     KW_GUARD_SPI_OWNER,                                                 /* spi_core.c: the line that the driver of the flash asks for */
     KW_GUARD_MMC_OWNER, KW_GUARD_MMC_CMD, KW_GUARD_MMC_WIRE,            /* mmc_core.c: who sends a command, which, and where to */
     KW_GUARD_MMC_PASS,                                                  /* the hosts of drivers/mmc: it has come through mmc_core.c */
+    KW_GUARD_MMC_LIFE,                                                  /* and it is the driver core that starts or stops them */
     KW_GUARD_LAYERS
 };
 #define KW_GUARD_BIT(layer) (1ull << KW_GUARD_##layer)

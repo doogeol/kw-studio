@@ -4,6 +4,10 @@
 
 static int mmctest_probe(const struct kw_device *dev)
 {
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
+
+    if (r != KW_OK)
+        return r;
     kw_mmc_host_init(dev);
     return KW_OK;
 }

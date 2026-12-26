@@ -169,9 +169,9 @@ class EmmcGuard(BuildSystem):
     """What keeps others from sending commands to an eMMC (drivers/mmc/mmc_owner.h): nothing on a board without one, also when a
     controller is described and switched off, and no more than was measured with each controller."""
     IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_emmc.c'
-    NAMES = {'kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_pass', 'kw_mmc_hosts', 'mmc_doors', 'mmc_rules', 'mmc_switches'}
+    NAMES = {'kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_pass', 'kw_mmc_life', 'kw_mmc_hosts', 'mmc_doors', 'mmc_rules', 'mmc_switches'}
     # Bytes on ref_m3: functions and constants of mmc_core.c; the operations of the host; kw_dma_start().
-    SIZES = {'none': (0, 0, 368), 'dw': (1179, 744, 392), 'sdhci': (1179, 932, 392)}
+    SIZES = {'none': (0, 0, 368), 'dw': (1227, 744, 392), 'sdhci': (1227, 932, 392)}
     PARTS = (r'kw_mmc_|mmc_(rules|switches|judge|row|enter|open|close)', r'(dw_mshc|dwcmshc)_(request|set_ios|hw_reset)$', 'kw_dma_start$')
 
     def test_size(self):

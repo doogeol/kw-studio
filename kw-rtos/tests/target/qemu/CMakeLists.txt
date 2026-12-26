@@ -275,7 +275,7 @@ qemu_test(kern_spi_guard kern_spi_guard expect=failed_at:0,done:1,refused:5,trip
 # ---- the commands of an eMMC, with a host that is a program
 kw_add_image(kern_mmc_guard COMPONENTS ${components} SOURCES mmc_guard.c CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_EMMC=1
              PIN ${KW_PINS_ONE_CORE} DT_OVERLAYS mmc_guard.overlay.dts)
-qemu_test(kern_mmc_guard kern_mmc_guard expect=failed_at:0,done:1,jumped:2,refused:61,guests:20)
+qemu_test(kern_mmc_guard kern_mmc_guard expect=failed_at:0,done:1,jumped:4,refused:61,guests:20)
 
 # ---- the soft stage of the triggers: its line has the priority of the context switch and of the tick
 kw_add_image(kern_trig_soft COMPONENTS ${components} trig SOURCES ../trig/soft.c PIN ${KW_PINS_ONE_CORE}

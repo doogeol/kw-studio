@@ -29,9 +29,9 @@ options are on. A source that is in no image of a column has a dash there.
 | i2c | i2c_map.c | 4558 | - | 4466 | - |
 | i2c | i2c_target.c | 1920 | - | 1874 | - |
 | i2c | xi2c.c | 1852 | 1026 | 1768 | 992 |
-| mmc | dw_mshc.c | 2880 | 2880 | 2790 | 2790 |
-| mmc | dwcmshc.c | 2074 | - | 1998 | - |
-| mmc | mmc_core.c | 1249 | 1253 | 1215 | 1231 |
+| mmc | dw_mshc.c | 2914 | 2914 | 2824 | 2824 |
+| mmc | dwcmshc.c | 2110 | - | 2030 | - |
+| mmc | mmc_core.c | 1309 | 1313 | 1263 | 1279 |
 | none | xpmic.c | 58 | 58 | 62 | 62 |
 | serial | console.c | 28 | 28 | 24 | 24 |
 | serial | serial_core.c | 1867 | 2525 | 1873 | 2525 |
@@ -41,7 +41,7 @@ options are on. A source that is in no image of a column has a dash there.
 | spi | xspi.c | 1332 | 1332 | 1308 | 1308 |
 | spmi | spmi_core.c | 898 | 892 | 900 | 898 |
 | spmi | xspmi.c | 774 | 774 | 732 | 732 |
-| subsys/emmc | kw_emmc.c | 3380 | 4054 | 3310 | 3968 |
+| subsys/emmc | kw_emmc.c | 3404 | 4086 | 3338 | 4000 |
 | subsys/emmc | kw_emmc_erase.c | - | 368 | - | 340 |
 | subsys/emmc | kw_emmc_storage.c | 618 | 730 | 632 | 740 |
 | subsys/storage | kw_storage.c | 1490 | 1490 | 1312 | 1312 |

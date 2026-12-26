@@ -71,16 +71,23 @@ struct kw_mmc_ops
   CONFIG KW_CFG_EMMC=1
 == probe
     struct @NAME@_data *d = dev->data;
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);     /* first in probe() and resume(): only the driver core starts a host */
 
+    if (r != KW_OK)
+        return r;
     kw_mmc_host_init(dev);
     d->host.f_max = 25000000u;
     d->host.max_blocks = 1;
     return @NAME@_hw_init(dev);             /* a real host ends with kw_emmc_attach(dev), here and in resume() */
+== resume
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
+
+    return r == KW_OK ? @NAME@_hw_init(dev) : r;
 == suspend
     int r = kw_mmc_host_lock(dev);          /* waits for the command that runs */
 
     if (r != KW_OK)
-        return r;                           /* a real host calls kw_emmc_detach(dev, 1) before it switches off */
+        return r;                           /* a real host calls kw_emmc_detach(dev, 1) here, before it switches off */
     @NAME@_off(dev);
     kw_mmc_host_unlock(dev);
     return KW_OK;

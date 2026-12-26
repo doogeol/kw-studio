@@ -114,7 +114,7 @@ void mmc_power_on(char part)
     if (mmc_host_irq() != 0u)
         kw_arch_irq_disable(mmc_host_irq());
     if (H->f_max != 0u) {                               /* it was probed. A device that is still busy may not like its end */
-        HOST->drv->remove(HOST);
+        life_remove(HOST);
         CHECK(!mmc_hw_running() && kw_sim_dma_live() == 0u && H->lock.owner == NULL);
     }
     kw_sim_violations = 0;

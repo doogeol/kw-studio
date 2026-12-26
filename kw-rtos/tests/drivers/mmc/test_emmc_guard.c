@@ -142,7 +142,7 @@ static void test_host_without_blocks(void)
 {
     CHECK(mmc_start('A') == KW_DEV_READY);
     H->max_blocks = 0;
-    CHECK(kw_emmc_attach(HOST) == KW_EINVAL && mmc_card.nlog == 0u && H->lock.owner == NULL);
+    CHECK(life_start(HOST, kw_emmc_attach) == KW_EINVAL && mmc_card.nlog == 0u && H->lock.owner == NULL);
     H->max_blocks = 256;
 }
 

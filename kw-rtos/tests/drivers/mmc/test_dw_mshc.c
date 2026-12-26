@@ -735,12 +735,12 @@ static void test_suspend(void)
     dw_hw.fault.drops = 0xFFFFFFFFu;
     CHECK(kw_pm_resume() != KW_OK && !kw_dev_is_ready(DEV));
     CHECK(mmcclk_on[0] == 0 && mmcclk_on[1] == 0 && kw_sim_dma_live() == 0u);
-    DEV->drv->remove(DEV);
+    life_remove(DEV);
     CHECK(mmcclk_on[0] == 0 && mmcclk_on[1] == 0 && kw_sim_dma_live() == 0u);
     no_violations();
     power_on();
     start_attached();
-    DEV->drv->remove(DEV);
+    life_remove(DEV);
     CHECK(mmcclk_on[0] == 0 && mmcclk_on[1] == 0 && kw_sim_dma_live() == 0u && dw_mshc_model_hz(&dw_hw) == 0u);
     CHECK(DATA->host.card.state == KW_EMMC_ST_NONE && is_clean());
     no_violations();

@@ -13,6 +13,7 @@ struct rammmc_data {
     struct kw_mmc_host host;                /* first: the class part */
     volatile uint32_t seen;                 /* commands and changes of the bus that have reached the device */
     volatile uint32_t last;                 /* the last opcode */
+    void (*volatile entry)(void);           /* called at the start of the next request, before it asks for its pass, once */
     void (*volatile inside)(void);          /* called in the middle of the next CMD17, once */
     /* The door of the subsystem, for the test: its object is none of the eMMC stack, and the build lets no other name it. */
     int (*door)(const struct kw_device *host, struct kw_mmc_req *req);

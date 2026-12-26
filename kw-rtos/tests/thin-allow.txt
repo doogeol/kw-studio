@@ -85,5 +85,8 @@ kw_flash_info
 spi_nor_remove          # as in class i2c
 nor_cmd                 # a command without data, sent from eight places: two arguments less at each
 
+# Class mmc.
+kw_mmc_host_unlock      # the pair of kw_mmc_host_lock(), called from a dozen places of drivers/mmc and subsys/emmc
+
 # Partitions.
 kw_storage_attach       # a loop over the partitions: an image with one of them has one call left of it

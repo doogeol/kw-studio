@@ -4,11 +4,12 @@
  * Who uses what: a user of the storage calls kw_part_*() or kw_emmc_*() (kw/emmc.h) and nothing of this header, which declares no
  * function. NOBODY BUT THE SUBSYSTEM SENDS A COMMAND: one that is made by hand would pass by every check of kw/guard.h. The status,
  * the registers and the facts of a device are calls of kw/emmc.h. An operation of struct kw_mmc_ops that is called through dev->api
- * answers KW_EGUARD, sends nothing, and counts as a trip: no storage is written until the next reset.
+ * answers KW_EGUARD, sends nothing, and counts as a trip: no storage is written until the next reset. So does a function of its life
+ * cycle that somebody else than the driver core calls through dev->drv.
  *
  * A host driver embeds struct kw_mmc_host as the first member of its data and fills in struct kw_mmc_ops. What it calls is in
- * drivers/mmc/mmc_owner.h: kw_mmc_host_init() first and kw_emmc_attach() last in probe(), kw_emmc_attach() in resume(),
- * kw_emmc_detach() in suspend() and remove(), and kw_mmc_pass() at the start of request(), set_ios() and hw_reset(). It is a part
+ * drivers/mmc/mmc_owner.h: kw_mmc_life() first in probe() and resume(), then kw_mmc_host_init() in probe(), kw_emmc_attach() last in
+ * both, kw_emmc_detach() in suspend() and remove(), and kw_mmc_pass() at the start of request(), set_ios() and hw_reset(). It is a part
  * of the firmware: a loadable module cannot be a host driver (the devicetree generator refuses it), and every node of this class,
  * whatever its state, is taken to have an eMMC behind it.
  *

@@ -496,8 +496,10 @@ int kw_emmc_attach(const struct kw_device *dev)
     struct kw_emmc_card *c = emmc_card(dev);
     struct emmc_id id;
     uint32_t left;
-    int r = kw_mmc_host_lock(dev);
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);        /* on a device in use CMD0 would lose what its cache holds */
 
+    if (r == KW_OK)
+        r = kw_mmc_host_lock(dev);
     if (r != KW_OK)
         return r;
     if (((const struct kw_mmc_host *)dev->data)->max_blocks == 0u) {
@@ -810,8 +812,12 @@ static int emmc_park(const struct kw_device *dev, int suspend)
 int kw_emmc_detach(const struct kw_device *dev, int park)
 {
     struct kw_emmc_card *c = emmc_card(dev);
-    int r = park ? emmc_park(dev, 1) : KW_OK;
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_STOP);
 
+    if (r != KW_OK)
+        return r;
+    if (park)
+        r = emmc_park(dev, 1);
     kw_drv_udelay(100u);                                /* the caller stops the clock: see emmc_set_ios() */
     if (r == KW_OK)
         c->state = KW_EMMC_ST_NONE;

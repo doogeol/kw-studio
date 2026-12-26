@@ -59,14 +59,18 @@ static void test_suspend(void)
 static void test_give_up(void)
 {
     CHECK(mmc_start('A') == KW_DEV_READY);
+    HOST->state->state = KW_DEV_STOPPING;                       /* as the driver core has it around remove() */
     CHECK(kw_mmc_host_lock(HOST) == KW_OK && kw_emmc_detach(HOST, 0) == KW_OK && kw_emmc_detach(HOST, 0) == KW_OK);
+    HOST->state->state = KW_DEV_READY;
     kw_mmc_host_unlock(HOST);
     CHECK(mmc_card.nlog == 0u && H->card.state == KW_EMMC_ST_NONE);
     CHECK(kw_emmc_read(HOST, USER, 0, mmc_back, 1) == KW_ENODEV && kw_emmc_restart(HOST) == KW_ENODEV && mmc_card.nlog == 0u);
     mmc_card.fault.absent = 1;                                  /* an attach that fails leaves the clock stopped by itself */
+    HOST->state->state = KW_DEV_STARTING;                       /* and around resume() */
     CHECK(kw_emmc_attach(HOST) == KW_ENODEV && mmc_card.hz == 0u && H->actual_hz == 0u && H->card.state == KW_EMMC_ST_NONE);
     mmc_card.fault.absent = 0;
     CHECK(kw_emmc_attach(HOST) == KW_OK && mmc_sound());
+    HOST->state->state = KW_DEV_READY;
 }
 
 /* ---- before a reset ---- */

@@ -11,6 +11,7 @@ void mmc_hw_power_on(void)
 }
 
 void mmc_hw_between(void (*fn)(void)) { ((struct fake_mmc_data *)HOST->data)->between = fn; }
+int  mmc_hw_entry(void (*fn)(void)) { ((struct fake_mmc_data *)HOST->data)->entry = fn; return 1; }
 uint32_t mmc_hw_hz(uint32_t most) { return most; }
 int  mmc_hw_running(void) { return 0; }
 int  mmc_hw_idle(void) { return !((const struct fake_mmc_data *)HOST->data)->in_request; }

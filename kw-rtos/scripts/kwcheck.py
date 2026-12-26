@@ -339,13 +339,15 @@ ISSUE = {
     'drivers/block/ramdev.c': {'ramdev_read': (None, 'ramdev_issue'), 'ramdev_write': (None, 'ramdev_issue kw_guard_write')},
     'subsys/emmc/kw_emmc.c': {'emmc_attempt': (None, 'kw_emmc_issue'), 'kw_emmc_issue': (None, 'kw_emmc_guard'),
                                 'kw_emmc_transfer': (None, 'kw_emmc_may'),
+                                'kw_emmc_attach': (None, 'kw_mmc_life'), 'kw_emmc_detach': (None, 'kw_mmc_life'),
                                 'kw_mmc_owner_request': ('kw_emmc_cmd emmc_wake emmc_long_cmd kw_emmc_read_ext_csd emmc_attempt', '')},
     'drivers/mmc/mmc_core.c': {'kw_mmc_owner_request': (None, 'mmc_enter mmc_judge mmc_open mmc_close'),
                                  'kw_mmc_owner_set_ios': (None, 'mmc_enter mmc_open mmc_close'),
                                  'kw_mmc_owner_hw_reset': (None, 'mmc_enter mmc_open mmc_close'), 'mmc_open': (
                                      'kw_mmc_owner_request kw_mmc_owner_set_ios kw_mmc_owner_hw_reset', ''),
                                  'mmc_judge': ('kw_mmc_owner_request', 'mmc_arg_ok kw_seal_ok kw_span_ok kw_guard_latched kw_guard_write'),
-                                 'kw_mmc_pass': (None, 'mmc_pass_open kw_guard_trip')},
+                                 'kw_mmc_pass': (None, 'mmc_pass_open kw_guard_trip'),
+                                 'kw_mmc_life': (None, 'mmc_row kw_dev_state kw_guard_trip')},
     'subsys/emmc/kw_emmc_erase.c': {'emmc_erase_piece': (None, 'kw_emmc_issue'), 'kw_emmc_erase': (None, 'kw_emmc_may')},
     'subsys/emmc/kw_emmc_storage.c': {'kw_emmc_begin': (None, 'kw_emmc_may kw_guard_latched'),
                                         'kw_emmc_may': (None, 'kw_guard_write kw_guard_latched')},
@@ -467,13 +469,14 @@ def spi_flash_cs(path, text, doors=frozenset()):
                                + ('' if name in setups else ' behind the set-up') + ': the last check of the chip select of a flash')
 
 
-# The commands of an eMMC (drivers/mmc/mmc_owner.h): who may name the door of the subsystem and what belongs to it, and which operations
-# of a host have to ask for the pass. Tests may do all of it.
+# The commands of an eMMC (drivers/mmc/mmc_owner.h): who may name the door of the subsystem and what belongs to it, which operations of a
+# host have to ask for the pass, and which functions of its life cycle whether the driver core calls. Tests may do all of it.
 MMC_CORE, MMC_DOOR = 'drivers/mmc/mmc_core.c', 'drivers/mmc/mmc_owner.h'
 MMC_STACK = re.compile(r'^(drivers/mmc|subsys/emmc)/')
-MMC_NAMES = re.compile(r'\bkw_mmc_(?:owner_\w+|pass|host_(?:init|lock|unlock|stuck)|door_\w+|test_host)\b|\bkw_emmc_(?:attach|detach)\b|'
+MMC_NAMES = re.compile(r'\bkw_mmc_(?:owner_\w+|pass|life|host_(?:init|lock|unlock|stuck)|door_\w+|test_host)\b|\bkw_emmc_(?:attach|detach)\b|'
                        r'\bmmc_owner\.h\b|\bkw_emmc_priv\.h\b')
 MMC_TABLE = re.compile(r'\bstruct\s+kw_mmc_ops\s+\w+\s*=\s*\{([^}]*)\}')
+MMC_DRIVER = re.compile(r'\bstruct\s+kw_driver\s+\w+\s*=\s*\{([^}]*)\}')
 
 
 def emmc_commands(path, text, hosts=frozenset()):
@@ -507,6 +510,14 @@ def emmc_commands(path, text, hosts=frozenset()):
         check = re.search(r'\bkw_mmc_pass\s*\(', body)
         if check is None or first and min(first) < check.start():
             yield number(at), f'{name}() has to ask kw_mmc_pass() before it touches a register: the last check of who sends a command to the eMMC'
+    started = {f for m in MMC_DRIVER.finditer(text) for f in re.findall(r'\.(?:probe|resume)\s*=\s*(\w+)', m[1])} if asked else set()
+    for name in sorted(started & set(bodies)):
+        at, body = bodies[name]
+        work = '|'.join((register, r'\bkw_mmc_host_init\s*\(', r'\bkw_emmc_attach\s*\(', r'\bkw_clk_\w+\s*\(',
+                         *(rf'\b{u}\s*\(' for u in sorted(users - {name}))))
+        first, check = re.search(work, body), re.search(r'\bkw_mmc_life\s*\(', body)
+        if check is None or first and first.start() < check.start():
+            yield number(at), f'{name}() has to ask kw_mmc_life() before anything else: a call by dev->drv would start a device that is in use anew'
 
 
 # Rules that need more than one line: {name: function(path, text) -> [(line, message)]}

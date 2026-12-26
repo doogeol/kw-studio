@@ -1,5 +1,5 @@
 /* The commands of an eMMC as 32-bit code on the real kernel: a jump into the host driver trips the guard, also of a second thread in the
- * middle of a command; the door refuses what no eMMC is sent, and what leaves the device; the subsystem itself works. The host has the
+ * middle of a command, and what a command itself calls; so does a start of the host by somebody else than the driver core; the door refuses what no eMMC is sent, and what leaves the device; the subsystem itself works. The host has the
  * whole test (tests/drivers/mmc/test_mmc_door.c). */
 #include <string.h>
 #include "../kernel/test_image.h"
@@ -80,6 +80,7 @@ static void guest(void *arg)
         (void)kw_sem_give(&gone);
     }
 }
+static void jump_again(void) { guest_result = jump(); }
 static void let_the_guest_in(void)
 {
     (void)kw_sem_give(&come);
@@ -125,6 +126,21 @@ static void main_thread(void *arg)
         after_reset();
     }
 
+    /* The function that starts the host, while the host is in use. */
+    seen = DATA->seen;
+    MUST(HOST->drv->probe(HOST) == KW_EGUARD && DATA->seen == seen && kw_dev_is_ready(HOST));
+    MUST(trip().trips == 1u && trip().site == KW_GUARD_SITE_MMC_PASS && trip().count == 0x102u && trip().start == (uint32_t)(uintptr_t)HOST);
+    jumped++;
+    after_reset();
+    works(4);
+
+    /* What a command calls runs in its thread, and the pass was for the command. */
+    DATA->inside = jump_again;
+    MUST(kw_emmc_read(HOST, KW_EMMC_AREA_USER, 10, back, 1) == KW_OK && memcmp(buf, back, 512) == 0);
+    MUST(guest_result == 1 && trip().trips == 1u && trip().site == KW_GUARD_SITE_MMC_PASS);
+    jumped++;
+    after_reset();
+
     /* Through the door. */
     seen = DATA->seen;
     MUST(door(24, 5, WR, 1) == KW_EPERM && DATA->seen == seen && trip().trips == 0u);       /* it does not hold the lock */
@@ -155,9 +171,12 @@ static void main_thread(void *arg)
     DATA->unlock(HOST);
     works(2);
 
-    /* Another thread, while a command is on its way. */
+    /* Another thread, while a command is on its way: before the host has asked for the pass, and behind that. */
     for (i = 1u; i <= 20u; i++) {
-        DATA->inside = let_the_guest_in;
+        if (i % 2u != 0u)
+            DATA->entry = let_the_guest_in;
+        else
+            DATA->inside = let_the_guest_in;
         MUST(kw_emmc_read(HOST, KW_EMMC_AREA_USER, 10, back, 1) == KW_OK && memcmp(buf, back, 512) == 0);
         MUST(guests == i && guest_result == 1 && trip().trips == i && trip().site == KW_GUARD_SITE_MMC_PASS);
     }

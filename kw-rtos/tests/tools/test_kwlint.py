@@ -267,6 +267,18 @@ class Lint(ToolTest):
                     r = self.lint(elf, *self.objects(*stack, file), '--devicetree', facts)
                     self.expect(r, 1, rf'{re.escape(file)} uses {name}, which belongs to the eMMC stack')
                     self.assertIn('1 findings', r.stderr)
+        # An object that looks like one of the stack: by its path, or by a definition that the linker lets stand beside the real one.
+        for i, (file, text, name) in enumerate((
+                (tree + 'app/drivers/mmc/mmc_core.c.obj', '', 'kw_mmc_owner_request'), (tree + 'app/drivers/mmc/dw_mshc.c.obj', '', 'kw_mmc_pass'),
+                (tree + 'app/subsys/emmc/kw_emmc_erase.c.obj', '', 'kw_emmc_cmd'),
+                ('mine/kw_emmc.c.obj', '01 W kw_emmc_attach\n', 'kw_mmc_owner_request'), ('mine/kw_emmc.c.obj', '04 C kw_emmc_attach\n', 'kw_mmc_pass'),
+                ('mine/dw_mshc.c.obj', '01 V kw_drv_dw_mshc\n', 'kw_mmc_pass'), ('gen/other.c.obj', '01 V kw_devices\n', 'dw_mshc_api'))):
+            with self.subTest(file=file, text=text):
+                file = f'p{i}/' + file
+                self.write(file, f'{text}         U {name}\n')
+                r = self.lint(elf, *self.objects(*stack, file), '--devicetree', facts)
+                self.expect(r, 1, rf'{re.escape(file)} uses {name}, which belongs to the eMMC stack')
+                self.assertIn('1 findings', r.stderr)
         # The generated file is one that has the devices, and it may name the two tables of a driver only.
         self.write('gen/devicetree_generated.c.obj', stack['gen/devicetree_generated.c.obj'] + '         U dw_mshc_hw_init\n')
         self.expect(self.lint(elf, *self.objects(*stack), '--devicetree', facts), 1, 'devicetree_generated.c.obj uses dw_mshc_hw_init')

@@ -442,7 +442,7 @@ def emit(gen, src_name, src_dir='.'):
         'mmc_regs': [[a, s, n.path()] for a, s, n in gen.mmc_regs],
         # What may send a command to an eMMC, from the root of the tree on: scripts/kwlint.py.
         'mmc_sources': sorted({os.path.normpath(os.path.join('drivers', x)).replace(os.sep, '/')
-                               for x in gen.classes['mmc']['sources'] + [s for b in gen.bindings.values() if b['class'] == 'mmc'
+                               for x in gen.classes['mmc']['sources'] + [s for b in {id(d.binding): d.binding for d in hosts}.values()
                                                                          for s in b['_sources']]}) if hosts else [],
         'left_out': [[n.path(), why] for n, why in gen.skipped],
         'origin': dict((n.path(), dict((name, _src(p, src_dir)) for name, p in n.props.items()))

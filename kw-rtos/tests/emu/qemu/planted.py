@@ -48,6 +48,8 @@ DEFECTS = [
     ('the door does not know the end of an eMMC', 'kern_mmc_guard', MMC, 'kw_seal_ok(top) && kw_span_ok(block, n, top->v)', 'kw_seal_ok(top)', EDGE),
     ('the pass of one thread is good for all', 'kern_mmc_guard', MMC, '(uint32_t)(uintptr_t)me ^', '(uint32_t)(me == NULL) ^', EDGE),
     ('the pass of an eMMC host is always open', 'kern_mmc_guard', MMC, 'mmc_doors[row].pass == mmc_pass_open(row, kw_thread_self())', 'mmc_doors[row].pass != 1u', EDGE),
+    ('the pass of an eMMC host is good for more than one operation', 'kern_mmc_guard', MMC, '            mmc_doors[row].pass = 0u;', '            kw_barrier();', EDGE),
+    ('anybody starts an eMMC host that is in use', 'kern_mmc_guard', MMC, '(kw_dev_state(host) == KW_DEV_STARTING ||', '(1 ||', EDGE),
     ('STKALIGN stays as the reset left it', 'kern_faults_0', 'arch/arm/kw_arm_port.c', 'SCB_CCR |= 1u << 9;', '', EDGE),
 ]
 DEFECTS_FPU = [

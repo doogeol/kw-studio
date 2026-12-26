@@ -633,8 +633,10 @@ static int dw_clocks_on(const struct kw_device *dev)
 /* The common part of probe() and resume(), and the whole of resume(). */
 static int dw_mshc_resume(const struct kw_device *dev)
 {
-    int r;
+    int r = kw_mmc_life(dev, KW_MMC_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     if (dw_is_stuck(dev))
         return KW_EIO;                                  /* broken, not absent. Only a reset of the system ends that */
     r = dw_clocks_on(dev);
@@ -657,10 +659,14 @@ static int dw_mshc_resume(const struct kw_device *dev)
 
 static int dw_mshc_probe(const struct kw_device *dev)
 {
-    const struct dw_mshc_cfg *cfg = dev->cfg;
-    struct kw_mmc_host *h = dev->data;
+    const struct dw_mshc_cfg *cfg;                      /* set behind the calls: this frame lies below the whole attach */
+    struct kw_mmc_host *h;
 
+    if (kw_mmc_life(dev, KW_MMC_LIFE_START) != KW_OK)
+        return KW_EGUARD;
     kw_mmc_host_init(dev);
+    cfg = dev->cfg;
+    h = dev->data;
     h->f_max = cfg->max_hz;
     h->max_blocks = 256u;
     h->caps = (uint8_t)((cfg->bus_width >= 4u ? KW_MMC_CAP_4BIT : 0u) | (cfg->bus_width == 8u ? KW_MMC_CAP_8BIT : 0u) |
@@ -690,12 +696,13 @@ static void dw_mshc_remove(const struct kw_device *dev)
 
     if (kw_mmc_host_lock(dev) != KW_OK)
         return;
-    (void)kw_emmc_detach(dev, 0);
-    if ((d->state & DW_ST_CLOCKS) != 0u) {              /* off behind a resume() that failed, or while suspended */
-        dw_stop(dev);
-        (void)dw_clocks_off(dev);
+    if (kw_emmc_detach(dev, 0) == KW_OK) {
+        if ((d->state & DW_ST_CLOCKS) != 0u) {          /* off behind a resume() that failed, or while suspended */
+            dw_stop(dev);
+            (void)dw_clocks_off(dev);
+        }
+        dw_dma_teardown(d);
     }
-    dw_dma_teardown(d);
     kw_mmc_host_unlock(dev);
 }
 

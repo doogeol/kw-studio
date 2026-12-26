@@ -70,8 +70,8 @@ sdhci_alone(drv_mmc_sdhci_busy_control ${line})
 kw_dma_control(drv_mmc_sdhci_late_control ${driver} "            d->blocks--;\n"
                "            d->blocks--;\n            kw_reg_write16(b + SDH_NIS, (uint16_t)(ns & SDH_NIS_ALL));\n" ${line} ${pio})
 sdhci_alone(drv_mmc_sdhci_late_control ${line})
-kw_dma_control(drv_mmc_sdhci_clocks_control ${driver} "        (void)sdh_stop(dev);\n        sdh_dma_teardown(dev->data);\n    }"
-               "        sdh_dma_teardown(dev->data);\n    }" ${line} ${pio})
+kw_dma_control(drv_mmc_sdhci_clocks_control ${driver} "    if (r != KW_OK) {\n        (void)sdh_stop(dev);\n        sdh_dma_teardown"
+               "    if (r != KW_OK) {\n        sdh_dma_teardown" ${line} ${pio})
 sdhci_alone(drv_mmc_sdhci_clocks_control ${line})
 kw_dma_control(drv_mmc_sdhci_count_control ${driver} "(dma != 0u ? SDH_TM_DMA : req->blocks > 1u ? SDH_TM_BCE : 0u)"
                "(dma != 0u ? SDH_TM_DMA : 0u) | (req->blocks > 1u ? SDH_TM_BCE : 0u)" ${line} ${dma})

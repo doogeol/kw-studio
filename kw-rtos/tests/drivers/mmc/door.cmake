@@ -32,7 +32,7 @@ kw_add_host_test(drv_mmc_door_no_latch ${fake} KW_CFG_EMMC_ERASE=1 KW_CFG_STORAG
 mmc_door_area(drv_mmc_door_small)
 mmc_door_area(drv_mmc_door_no_latch)
 
-set(layers MMC_OWNER MMC_CMD MMC_WIRE MMC_PASS)
+set(layers MMC_OWNER MMC_CMD MMC_WIRE MMC_PASS MMC_LIFE)
 kw_guard_controls(drv_mmc_door_fake ALONE ${layers} TEST ${fake} KW_CFG_EMMC_ERASE=1)
 foreach(layer ${layers})
   string(TOLOWER ${layer} layer)
@@ -40,8 +40,9 @@ foreach(layer ${layers})
 endforeach()
 # The two controllers: each has the check in front of its registers.
 foreach(host dw sdhci)
-  kw_guard_controls(drv_mmc_door_${host} ALONE MMC_PASS TEST ${${host}})
+  kw_guard_controls(drv_mmc_door_${host} ALONE MMC_PASS MMC_LIFE TEST ${${host}})
   mmc_door_area(drv_mmc_door_${host}_no_mmc_pass_control)
+  mmc_door_area(drv_mmc_door_${host}_no_mmc_life_control)
 endforeach()
 
 # mmc_door_defect(<name> <host> <source> <good> <bad>): the area of <host> with a planted defect.
@@ -52,8 +53,9 @@ function(mmc_door_defect name host source good bad)
   kw_planted_defect(host_${area}_c01 ${source} "${good}" "${bad}")
 endfunction()
 set(core drivers/mmc/mmc_core.c)
-# The pass stays open; it is anybody's; a handler has that of the thread that it has interrupted.
+# The pass stays open; it is good for more than one operation; it is anybody's; a handler has that of the thread that it has interrupted.
 mmc_door_defect(open fake ${core} "    d->pass = 0u;\n" "    (void)d;\n")
+mmc_door_defect(twice fake ${core} "            mmc_doors[row].pass = 0u;\n" "            kw_barrier();\n")
 mmc_door_defect(thread fake ${core} "return (uint32_t)(uintptr_t)me ^ " "return (uint32_t)(me == NULL) ^ ")
 mmc_door_defect(handler fake ${core} " && !kw_is_in_isr()" "")
 mmc_door_defect(handler_door fake ${core} "!kw_is_in_isr() && h->lock.nest" "h->lock.nest")
@@ -79,3 +81,14 @@ foreach(op "request" "ios" "reset")
   mmc_door_defect(dw_${op} dw drivers/mmc/dw_mshc.c "kw_mmc_pass(dev, ${what_${op}})" "KW_OK")
   mmc_door_defect(sdhci_${op} sdhci drivers/mmc/dwcmshc.c "kw_mmc_pass(dev, ${what_${op}})" "KW_OK")
 endforeach()
+# The start of each controller, and the end of any: whoever calls it.
+mmc_door_defect(dw_probe dw drivers/mmc/dw_mshc.c "kw_mmc_life(dev, KW_MMC_LIFE_START) != KW_OK" "dev == NULL")
+mmc_door_defect(dw_resume dw drivers/mmc/dw_mshc.c "int r = kw_mmc_life(dev, KW_MMC_LIFE_START);" "int r = KW_OK;")
+mmc_door_defect(sdhci_probe sdhci drivers/mmc/dwcmshc.c "kw_mmc_life(dev, KW_MMC_LIFE_START) != KW_OK" "dev == NULL")
+mmc_door_defect(sdhci_resume sdhci drivers/mmc/dwcmshc.c "int r = kw_mmc_life(dev, KW_MMC_LIFE_START);" "int r = KW_OK;")
+mmc_door_defect(attach fake drivers/../subsys/emmc/kw_emmc.c "int r = kw_mmc_life(dev, KW_MMC_LIFE_START);" "int r = KW_OK;")
+mmc_door_defect(detach dw drivers/../subsys/emmc/kw_emmc.c "int r = kw_mmc_life(dev, KW_MMC_LIFE_STOP);" "int r = KW_OK;")
+foreach(end attach detach)                              # the copy of the source stands beside another directory than its header
+  target_include_directories(host_drv_mmc_door_${end}_control_c01.normal PRIVATE ${KW_ROOT}/subsys/emmc)
+endforeach()
+mmc_door_defect(copy dw ${core} "mmc_row(host) < MMC_ROWS && (kw_dev_state(host)" "(kw_dev_state(host)")
