@@ -48,8 +48,8 @@ class SilentCard(EmmcCard):
 # what is waited for, function, arguments, milliseconds, registers that do not read as 0 (address -> value)
 COMMON = [('delay', 'kw_delay_ms', (10,), 10, {})]
 SPI = [('SPI byte', 'xspi_xfer', (SPI0, 0), 10, {}),
-       ('NOR reset', 'spi_nor_init', (NOR0,), 500, {S + 8: 1, S + 4: 1}),
-       ('NOR program', 'spi_nor_program', (NOR0, 0x20220, BUILD.data_base, 4), 20, {S + 8: 1, S + 4: 1})]
+       ('NOR reset', 'spi_nor_init', (NOR0,), 500, {S + 12: 2, S + 8: 1}),
+       ('NOR program', 'spi_nor_program', (NOR0, 0x20220, BUILD.data_base, 4), 20, {S + 12: 2, S + 8: 1})]
 UART = [('UART byte', 'xuart_getc', (UART0, 10), 10, {}),
         ('room in the UART', 'xuart_putc', (UART0, 0), 10, {}),
         ('last byte of the UART', 'xuart_flush', (UART0,), 10, {})]

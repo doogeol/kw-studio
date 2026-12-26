@@ -4,6 +4,7 @@
   "class": "spi",
   "source": "drivers/spi/xspi.c",
   "cfg": [
-    {"name": "base", "type": "u32", "reg": 0}
+    {"name": "base", "type": "u32", "reg": 0},
+    {"name": "div", "type": "u16", "prop": "kw,divider"}
   ]
 }

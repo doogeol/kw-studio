@@ -180,7 +180,7 @@ class Notation(Generator):
         both = '&uart0 { status = "okay"; };\n/ { chosen { kw,recovery-uart = &uart0; }; };\n'
         mmc, spi, nor, uart = 'drivers/mmc/dw_mshc.c', 'drivers/spi/xspi.c', 'drivers/flash/spi_nor.c', 'drivers/serial/xuart.c'
         for more, drivers in (('', (mmc, spi, nor, uart)),
-                              ('&spi0 { compatible = "x,fast_spi"; };', (mmc, 'drivers/spi/fast_spi.c', nor, uart)),
+                              ('&spi0 { compatible = "x,fast_spi"; /delete-property/ kw,divider; };', (mmc, 'drivers/spi/fast_spi.c', nor, uart)),
                               ('&uart0 { compatible = "x,own_uart"; /delete-property/ kw,divider; };',
                                (mmc, spi, nor, 'drivers/serial/own_uart.c')),
                               ('&emmc0 { compatible = "snps,dwcmshc-sdhci"; /delete-property/ kw,fifo-offset; kw,power-byte = <1>; };',
@@ -261,7 +261,7 @@ class Errors(Generator):
 
     def test_e07_missing(self):
         for name in ('kw,div-id = <10>;', 'kw,chip-id = <0x4B7F>;', 'kw,loader-ram-size = <0x400>;', 'kw,poll-cycles = <9>;',
-                     'reg = <0x40010000 0x1000>;'):
+                     'reg = <0x40010000 0x1000>;', 'kw,divider = <0>;'):
             self.refused('E07', 0, edits=[(name, '')])
         self.refused('E07', 0, edits=[('nor0: flash', 'flash'), ('kw,boot-flash = &nor0;', '')])
         self.refused('E07', 0, '/ { chosen { /delete-property/ kw,boot-media; }; };')
@@ -269,7 +269,8 @@ class Errors(Generator):
     def test_e08_wrong_kind_or_range(self):
         for line, more in ((1, '&emmc0 { kw,div-id = <256>; };'), (1, '&emmc0 { kw,div-id = "10"; };'),
                            (1, '&emmc0 { kw,div-id = <1 2>; };'), (1, '&emmc0 { kw,fifo-offset = <0x180>; };'),
-                           (1, '&uart0 { kw,divider = <0>; };'), (1, '&cpus { kw,vector-relay = <1>; };'),
+                           (1, '&uart0 { kw,divider = <0>; };'), (1, '&uart0 { kw,divider = <0x100000>; };'),
+                           (1, '&spi0 { kw,divider = <0x10000>; };'), (1, '&cpus { kw,vector-relay = <1>; };'),
                            (1, '&emmc0 { status = "ok"; };'), (1, '&emmc0 { reg = <0x40010000>; };'), (1, '&nor0 { reg = <1>; };'),
                            (1, '/ { chosen { kw,boot-mmc = <&emmc0>; }; };'),
                            (1, '&soc { n: flash@9 { compatible = "jedec,spi-nor"; reg = <0>; }; };'),

@@ -197,7 +197,12 @@ set(KW_CPU cortex-m0)                   # -mcpu of the compiler
             kw,div-xfer = <0>;                  /* 16 MHz */
             status = "disabled";
         };
-        spi0: spi@50010000 { compatible = "kw,placeholder-spi"; reg = <0x50010000 0x1000>; status = "disabled"; };
+        spi0: spi@50010000 {
+            compatible = "kw,placeholder-spi";
+            reg = <0x50010000 0x1000>;
+            kw,divider = <1>;                   /* 16 MHz / (2 * 2) = 4 MHz */
+            status = "disabled";
+        };
     };
 };
 ```

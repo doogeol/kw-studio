@@ -138,7 +138,7 @@ set(KW_SOC_BASE kwref_arm)
 #include <kwref_arm/soc.dtsi>
 
 / { kw,chip-id = <0x4B7C>; };
-&spi0 { compatible = "vendor,myspi"; };
+&spi0 { compatible = "vendor,myspi"; /delete-property/ kw,divider; };
 ```
 
 `boards/spiboard/board.cmake`

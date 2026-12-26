@@ -68,9 +68,9 @@ gets.
 | `snps,dw-mshc` | `drivers/mmc/dw_mshc.c` | `kw,fifo-offset` (0x100 or 0x200), and those of every eMMC host |
 | `snps,dwcmshc-sdhci` | `drivers/mmc/dwcmshc.c` | `kw,power-byte`, and those of every eMMC host |
 | every eMMC host | | `kw,div-id`, `kw,div-xfer` (dividers in the encoding of the IP: at most 400 kHz, at most 20 MHz), `kw,power-ms` (default 1) |
-| `kw,placeholder-spi` | `drivers/spi/xspi.c` | |
+| `kw,placeholder-spi` | `drivers/spi/xspi.c` | `kw,divider` (value n of its register: input clock / (2 x (n + 1))) |
 | `jedec,spi-nor` | `drivers/flash/spi_nor.c` | none; a child of the SPI controller with `reg = <0>` |
-| `kw,placeholder-uart` | `drivers/serial/xuart.c` | `kw,divider` |
+| `kw,placeholder-uart` | `drivers/serial/xuart.c` | `kw,divider` (input clock / baud) |
 | `kw,placeholder-clkc` | `drivers/clock/clkc.c` | `kw,pll-hz` (target; 0 = not known yet, then no board can use the controller), `kw,erratum-pll-slow-lock` |
 | `kw,placeholder-sys` | none | registers that only a hook of the chip or board uses; no `status` |
 
@@ -91,7 +91,7 @@ A labelled device gives `KW_DT_<LABEL>_<MEMBER>` for each of its numbers, whethe
   "source": "drivers/serial/xuart.c",
   "cfg": [
     {"name": "base", "type": "u32", "reg": 0},
-    {"name": "div", "type": "u16", "prop": "kw,divider", "min": 1}
+    {"name": "div", "type": "u32", "prop": "kw,divider", "min": 1, "max": 1048575}
   ]
 }
 ```

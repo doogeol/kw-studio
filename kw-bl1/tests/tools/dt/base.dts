@@ -17,7 +17,7 @@
             kw,fifo-offset = <0x200>; kw,div-id = <10>; kw,div-xfer = <0>;
         };
         spi0: spi@40020000 {
-            compatible = "kw,placeholder-spi"; reg = <0x40020000 0x1000>; status = "okay";
+            compatible = "kw,placeholder-spi"; reg = <0x40020000 0x1000>; kw,divider = <0>; status = "okay";
             nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; };
         };
         uart0: serial@40030000 {

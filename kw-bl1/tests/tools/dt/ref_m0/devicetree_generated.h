@@ -5,7 +5,7 @@
 #include <kw/device.h>
 struct kw_mmc_cfg { uint8_t div_id; uint8_t div_xfer; uint8_t power_ms; };
 struct dw_mshc_cfg { struct kw_mmc_cfg mmc; uint32_t base; uint16_t fifo; };
-struct xspi_cfg { uint32_t base; };
+struct xspi_cfg { uint32_t base; uint16_t div; };
 struct spi_nor_cfg { const struct kw_device *bus; };
 extern const struct kw_device kw_dev_emmc0;
 extern const struct kw_device kw_dev_spi0;

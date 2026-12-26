@@ -157,8 +157,8 @@ struct nor_knobs {
     int absent;
     uint32_t protect;                   /* slot in which programs are ignored */
     int one_program;                    /* a unit whose program was cut takes no second one */
-    int spi_dead;                       /* the controller never finishes a byte; its data register reads 1: 0xFF, 2: 0 */
-    uint32_t stall_at;                  /* it never finishes the n-th byte of a start; the next chip select frees it */
+    int spi_dead;                       /* the controller never finishes a byte; its registers read 1: all ones, 2: 0 */
+    uint32_t stall_at;                  /* it never finishes the n-th byte of a start, until it is switched off */
     int deep;                           /* starts in deep power-down */
     uint32_t busy_ms;                   /* starts with an erase running; FOR_EVER is possible */
     int prog_busy;                      /* a program never ends */

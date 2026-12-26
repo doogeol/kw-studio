@@ -16,7 +16,7 @@ from kwemu import SimError
 ANSWER_BITS = 100                       # command and short answer on the wire, about
 FIFO_WORDS = 64                         # DW MSHC: smaller than a block, so BL1 has to keep up with a level
 EMMC_PROGRAM, EMMC_SWITCH = 8000, 800   # busy phases in CPU cycles
-NOR_PROGRAM, NOR_RESET, SPI_BYTE = 5600, 240, 16
+NOR_PROGRAM, NOR_RESET = 5600, 240
 SLOT_BLOCK = {1: 0, 2: 128, 3: 256, 4: 1152}            # contract section 3: first block of a slot in SPI NOR
 
 
@@ -386,7 +386,7 @@ class NorFlash:
     slot, or a second program of a 16-byte unit ends the run.  At every start it is in deep power-down.
 
     log holds ('read', address), ('program', address, bytes) and ('reset',)."""
-    STATUS = {0x08}
+    STATUS = {0x0C}
 
     def __init__(self, present=True):
         self.present, self.mem, self.log, self.units = present, bytearray(b'\xff' * 0x100000), [], set()
@@ -397,32 +397,44 @@ class NorFlash:
 
     def attach(self, machine, base):
         self.m, self.asleep, self.enabled, self.busy_until, self.unlocked = machine, True, False, 0, False
-        self.control, self.sent, self.received, self.ready_at = 0, None, 0xFF, None
+        self.control, self.divider, self.sent, self.received, self.ready_at = 0, None, None, None, 0
         machine.map_mmio(base, 0x100, lambda a, s: self.read(a - base, s), lambda a, s, v: self.write(a - base, s, v))
 
-    # The PLACEHOLDER controller: control at 0 (1 = on, 3 = on and selected), data at 4, status at 8.
+    # The PLACEHOLDER controller: control at 0 (bit 0 on, bit 16 selected), divider at 4, data at 8, status at 12 (bit 0 busy, bit 1
+    # a byte came in, bit 2 room).  One byte takes 16 * (divider + 1) cycles; BL1 has to take each before it sends the next.
+    ON, SELECTED = 1, 0x10001
+
     def read(self, off, size):
-        if size != 4 or off not in (4, 8):
+        if size != 4 or off not in (8, 12):
             raise SimError(self.m.report(f'SPI: {size}-byte read at offset {off:#x}'))
-        done = self.ready_at is not None and self.m.cycles >= self.ready_at
-        if off == 8:
-            return int(done)
-        if not done:
-            raise SimError(self.m.report('SPI: data read before the byte was exchanged'))
-        return self.received
+        busy = self.m.cycles < self.ready_at
+        if off == 12:
+            return 4 | busy | (not busy and self.received is not None) << 1
+        if busy or self.received is None:
+            raise SimError(self.m.report('SPI: data read before the byte was exchanged, or twice'))
+        byte, self.received = self.received, None
+        return byte
 
     def write(self, off, size, value):
-        if size != 4 or off not in (0, 4) or off == 0 and value not in (1, 3):
+        if size != 4 or off not in (0, 4, 8) or off == 0 and value not in (0, self.ON, self.SELECTED) or off == 4 and value > 0xFFFF:
             raise SimError(self.m.report(f'SPI: {size}-byte write of {value:#x} at offset {off:#x}'))
+        if self.m.cycles < self.ready_at or self.received is not None:
+            raise SimError(self.m.report(f'SPI: write at offset {off:#x} before the last byte was exchanged and taken'))
         if off == 0:
-            if value == 1 and self.control == 3:
+            if value and self.divider is None:
+                raise SimError(self.m.report('SPI: controller on without a divider'))
+            if value != self.SELECTED and self.control == self.SELECTED:
                 self.deselect()
             self.control, self.sent = value, bytearray()
-            return
-        if self.control != 3 or self.ready_at is not None and self.m.cycles < self.ready_at:
-            raise SimError(self.m.report('SPI: byte sent without chip select, or before the last one was exchanged'))
-        self.ready_at = self.m.cycles + SPI_BYTE
-        self.received = self.exchange(value) if self.present else 0xFF
+        elif off == 4:
+            if self.control:
+                raise SimError(self.m.report('SPI: divider written while the controller is on'))
+            self.divider = value
+        else:
+            if self.control != self.SELECTED:
+                raise SimError(self.m.report('SPI: byte sent without chip select'))
+            self.ready_at = self.m.cycles + 16 * (self.divider + 1)
+            self.received = self.exchange(value) if self.present else 0xFF
 
     def exchange(self, value):
         if self.asleep and self.sent[:1] != b'\xab' and value != 0xAB:
@@ -470,9 +482,9 @@ class NorFlash:
 
 
 class Uart:
-    """The PLACEHOLDER UART (data at 0, status at 4, divider at 8, control at 12) with the sender of the recovery stream
+    """The PLACEHOLDER UART (data at 0, status at 4, control at 8, divider at 12) with the sender of the recovery stream
     behind it (contract 3.3): it waits for each '?' and then sends the next 512 bytes of the image file without a pause.
-    The receiver holds one byte; a byte that comes before the last one was read ends the run.  An 'E' makes the sender
+    The transmitter takes one byte beside the one it is sending.  The receiver holds one byte; a byte that comes before the last one was read ends the run.  An 'E' makes the sender
     begin again, with the next of its files if there is one.  No files: nobody sends.
 
     sent holds the bytes BL1 sent, times the cycle at which each was written."""
@@ -481,10 +493,13 @@ class Uart:
     def __init__(self, machine, base, divider, files=()):
         self.m, self.divider, self.files = machine, divider, list(files)
         self.byte = 10 * divider                                # cycles of a byte: start bit, 8 data bits, stop bit
-        self.set_up, self.free_at, self.place = {}, 0, 0
+        self.set_up, self.right, self.free_at, self.place = {}, {8: 0x301, 12: divider}, 0, 0
         self.block, self.first_at, self.taken = b'', 0, 0       # what is on its way, when its first byte is there
         self.sent, self.times = bytearray(), []
         machine.map_mmio(base, 0x100, lambda a, s: self.read(a - base, s), lambda a, s, v: self.write(a - base, s, v))
+
+    def room(self):
+        return self.m.cycles + self.byte >= self.free_at
 
     def quiet(self):
         """Nothing will change here until BL1 sends something."""
@@ -498,22 +513,22 @@ class Uart:
         return arrived - self.taken
 
     def read(self, off, size):
-        if size != 4 or off not in (0, 4) or self.set_up != {8: self.divider, 12: 3}:
+        if size != 4 or off not in (0, 4) or self.set_up != self.right:
             raise SimError(self.m.report(f'UART: {size}-byte read at offset {off:#x}, or before the set-up'))
         if off == 4:
-            return self.waiting() | (self.m.cycles >= self.free_at) << 1
+            return self.waiting() | self.room() << 1 | (self.m.cycles >= self.free_at) << 2
         if not self.waiting():
             raise SimError(self.m.report('UART: data read without a byte'))
         self.taken += 1
         return self.block[self.taken - 1]
 
     def write(self, off, size, value):
-        if size == 4 and off in (8, 12):
+        if size == 4 and off in (8, 12) and self.m.cycles >= self.free_at and (off == 12 or 12 in self.set_up):
             self.set_up[off] = value
             return
-        if size != 4 or off != 0 or self.set_up != {8: self.divider, 12: 3} or self.m.cycles < self.free_at:
-            raise SimError(self.m.report(f'UART: {size}-byte write at offset {off:#x} without set-up or room'))
-        self.free_at = self.m.cycles + self.byte
+        if size != 4 or off != 0 or self.set_up != self.right or not self.room():
+            raise SimError(self.m.report(f'UART: {size}-byte write at offset {off:#x} without set-up or room, or while it sends'))
+        self.free_at = max(self.m.cycles, self.free_at) + self.byte
         reject_code = self.sent[-1:] == b'E'
         self.sent.append(value)
         self.times.append(self.m.cycles)

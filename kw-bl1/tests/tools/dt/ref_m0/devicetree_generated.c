@@ -8,7 +8,7 @@ extern const struct kw_spi_ops xspi_api;
 extern const struct kw_flash_ops spi_nor_api;
 static const struct dw_mshc_cfg emmc0_cfg = { { 10, 0, 1 }, 0x40010000, 512 };
 const struct kw_device kw_dev_emmc0 = { &dw_mshc_api, &emmc0_cfg };
-static const struct xspi_cfg spi0_cfg = { 0x40020000 };
+static const struct xspi_cfg spi0_cfg = { 0x40020000, 0 };
 const struct kw_device kw_dev_spi0 = { &xspi_api, &spi0_cfg };
 static const struct spi_nor_cfg nor0_cfg = { &kw_dev_spi0 };
 const struct kw_device kw_dev_nor0 = { &spi_nor_api, &nor0_cfg };

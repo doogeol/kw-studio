@@ -7,11 +7,16 @@
 #include "host.h"
 
 #define PAGE 256u
+#define EN       1u                                     /* control of the controller: on, chip select active */
+#define SELECTED 0x10000u
+#define BUSY     1u                                     /* its status */
+#define RXVALID  2u
+#define TXNF     4u
 
 struct nor_knobs nor_k;
 uint32_t nor_programs, spi_bytes, spi_programs_at;
 static struct {
-    uint32_t ctrl, rx, done_in;                         /* the controller */
+    uint32_t ctrl, clkdiv, rx, came, done_in;           /* the controller; came: a byte that BL1 has not taken */
     int stalled;                                        /* it hangs in a byte, which the flash did not get */
     uint32_t n, op, addr;                               /* bytes since chip select, opcode, address */
     int wel, deep, reset_armed, ignored;
@@ -36,6 +41,7 @@ void nor_tool_wrote(uint32_t off, uint32_t len)
 void nor_start(void)
 {
     memset(&s, 0, sizeof(s));
+    s.clkdiv = 0xFFFF;                                  /* what the ROM has left there: BL1 has to set it */
     s.deep = nor_k.deep;
     s.busy_until = nor_k.busy_ms == FOR_EVER ? 1e12 : nor_k.busy_ms;
     nor_programs = spi_bytes = spi_programs_at = 0;
@@ -136,40 +142,55 @@ static void deselect(void)                              /* commands act when chi
         program();
 }
 
+/* Registers: control 0, clock divider 4, data 8, status 12. */
 uint32_t spi_model_rd(uint32_t off)
 {
     if (nor_k.spi_dead)
-        return off == 8 || nor_k.spi_dead == 2 ? 0 : 0xFF;
-    if (off == 8) {
+        return nor_k.spi_dead == 2 ? 0 : 0xFFFFFFFFu;
+    if (off == 12) {
         if (s.stalled)
-            return 0;
+            return BUSY;
         if (s.done_in)
             s.done_in--;
-        return !s.done_in;
+        return TXNF | (s.done_in ? BUSY : s.came ? RXVALID : 0);
     }
-    CHECK(off == 4 && !s.done_in, "SPI: register %X read before the byte was exchanged", off);
+    CHECK(off == 8 && !s.done_in && s.came, "SPI: register %X read before the byte was exchanged, or twice", off);
+    s.came = 0;
     return s.rx;
 }
 
 void spi_model_wr(uint32_t off, uint32_t v)
 {
+    int given_up = s.stalled || nor_k.spi_dead;
+
     if (off == 0) {
-        CHECK(v & 1u, "SPI: controller switched off");
-        if (!(v & 2u) && (s.ctrl & 2u))
+        CHECK(!v || v == EN || v == (EN | SELECTED), "SPI: control %08X, a mode the flash does not know", v);
+        CHECK(!v || !(s.done_in || given_up) || !(s.ctrl & SELECTED), "SPI: control %08X written during a byte", v);
+        CHECK(!v || !(s.ctrl & SELECTED) || !s.came, "SPI: control %08X written before the last byte was taken", v);
+        CHECK(!(v & EN) || s.clkdiv == KW_DT_SPI0_DIV, "SPI: controller switched on with divider %u", s.clkdiv);
+        CHECK(!(v & SELECTED) || (s.ctrl & EN), "SPI: chip select of a controller that was off");
+        if (!(v & SELECTED) && (s.ctrl & SELECTED))
             deselect();
-        if ((v & 2u) && !(s.ctrl & 2u))
+        if ((v & SELECTED) && !(s.ctrl & SELECTED))
             s.n = s.op = 0;
-        if (s.stalled)
-            s.stalled = 0, s.done_in = 0;
+        if (!v)
+            s.stalled = 0, s.done_in = s.came = 0;
         s.ctrl = v;
         return;
     }
-    CHECK(off == 4 && s.ctrl == 3 && !s.done_in, "SPI: register %X written without chip select or during a byte", off);
+    if (off == 4) {
+        CHECK(!(s.ctrl & EN), "SPI: divider written while the controller is on");
+        s.clkdiv = v;
+        return;
+    }
+    CHECK(off == 8 && s.ctrl == (EN | SELECTED) && !s.done_in && !s.came,
+          "SPI: register %X written without chip select, during a byte or before the last one was taken", off);
     if (++spi_bytes == nor_k.stall_at) {
         s.stalled = 1;
         s.done_in = 1;
         return;
     }
     s.rx = exchange(v & 0xFFu);
+    s.came = !nor_k.spi_dead;
     s.done_in = nor_k.spi_dead ? 0 : 2;
 }

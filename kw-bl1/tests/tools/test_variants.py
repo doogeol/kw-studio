@@ -135,7 +135,7 @@ class Variants(unittest.TestCase):
         self.write('drivers/spi/ownspi.c', OWN_SPI)
         self.write('dts/bindings/spi/ownspi.json', OWN_BINDING % ('spi', 'spi', 'spi', 'spi', 'spi'))
         self.write('soc/chip_x/soc.cmake', 'set(KW_SOC_BASE kwref_arm)\n')
-        self.write('soc/chip_x/soc.dtsi', '#include <kwref_arm/soc.dtsi>\n&spi0 { compatible = "own,spi"; };\n')
+        self.write('soc/chip_x/soc.dtsi', '#include <kwref_arm/soc.dtsi>\n&spi0 { compatible = "own,spi"; /delete-property/ kw,divider; };\n')
         self.write('boards/board_x/board.cmake', 'set(KW_BOARD_BASE ref_m0)\nset(KW_SOC chip_x)\n')
         self.configure('board_x')
         status, output = self.make()

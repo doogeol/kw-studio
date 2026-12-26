@@ -15,6 +15,7 @@
     spi0: spi@48020000 {
         compatible = "kw,placeholder-spi";
         reg = <0x48020000 0x1000>;
+        kw,divider = <5>;                       /* 48 MHz / (2 * 6) = 4 MHz */
         nor0: flash@0 { compatible = "jedec,spi-nor"; reg = <0>; };
     };
     uart0: serial@48030000 {
