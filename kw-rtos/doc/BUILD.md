@@ -50,7 +50,7 @@ python3 scripts/kw matrix ~/tools/gcc-15.3 --board ref_m3 --host -o /tmp/matrix 
 
 - 트리와 기록은 `build/matrix/<버전>/<보드>/`에 생긴다(`matrix.log`). `-o`로 다른 곳을 준다. 보드 하나에 40~300 MB가 든다.
 - `--test`는 빌드 뒤에 그 보드의 `check-emu`, `test-modules`, `check-qemu`를 돌린다.
-- 컴파일러나 링커가 경고를 하나라도 내면 실패다. 예외는 예제 모듈 `twofile_drv`가 일부러 보이는 `demo_new_feature` 하나다.
+- 컴파일러, 어셈블러, 링커, CMake 가운데 어느 것이든 경고를 하나라도 내면 실패다. 예외는 둘이다. 예제 모듈 `twofile_drv`가 일부러 보이는 `demo_new_feature`와, 하드웨어가 임시 값인 보드라는 CMake의 알림이다.
 - 하나라도 실패하면 종료 상태가 1이다. `--json`은 프로그램이 읽을 결과를 낸다.
 
 **한도는 두 가지다.** 보드의 메모리와 `budgets.conf`의 이미지 한도는 어느 버전에서나 그대로 지킨다. GCC 13.3에서 재고 조금만 더한 함수별 바이트, 사이클, 스택 한도는 13.3에서만 그 값으로 검사한다. 다른 버전은 코드가 조금 다르게 나오므로, 시험에 따라 값만 출력하거나 건너뛰거나 15% 넓힌 한도로 검사한다(`tests/emu/ratchet.py`). 크기와 사이클을 바꾸는 작업은 13.3으로 확인한다.

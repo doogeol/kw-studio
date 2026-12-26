@@ -7,6 +7,7 @@
 #
 # The environment variables KW_SOURCE_ID (hex digits, at least 8) and KW_SOURCE_FLAGS (a number) win: an exported tree has
 # no repository. The file is written only when its text changes.
+cmake_minimum_required(VERSION 3.21)             # a script starts without policies, and file(CONFIGURE) warns about that
 set(id "$ENV{KW_SOURCE_ID}")
 set(flags "$ENV{KW_SOURCE_FLAGS}")
 if(id STREQUAL "")

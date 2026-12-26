@@ -11,8 +11,10 @@ from .run import Stop, capture, end_group, start
 
 GCC = 'arm-none-eabi-gcc'
 OUTPUT = 'build/matrix'
-WARNING = re.compile(r'\bwarning: ')
+WARNING = re.compile(r'\b[Ww]arning: |^CMake (?:\w+ )?Warning\b')        # the assembler writes a capital letter, CMake no colon
 KNOWN = re.compile(r"kwmod: warning: .*demo_new_feature")               # what samples/modules/twofile_drv.c shows on purpose
+# What every board with invented hardware says while CMake configures; CMake breaks the lines where it likes.
+PLACEHOLDER = re.compile(r'^CMake Warning at \S+ \(message\):\n\s+Board\s+\S+\s+describes\s+TEMPORARY\s+placeholder\b', re.M)
 BAD = re.compile(r' error: |: undefined reference|^CMake Error|\((?:Failed|Timeout|Not Run)\)|: over budget')
 TARGETS = ('check-emu', 'test-modules', 'check-qemu')                    # of the tree of a board, where it has them
 
@@ -38,7 +40,7 @@ def compilers(folders):
 def flaws(text):
     """(number of warnings, the first line that says what is wrong)"""
     warnings, first = 0, ''
-    for line in text.split('\n'):
+    for line in PLACEHOLDER.sub('', text).split('\n'):
         warned = WARNING.search(line) and not KNOWN.search(line)
         warnings += bool(warned)
         if not first and (warned or BAD.search(line)):

@@ -2,7 +2,7 @@
 """The drivers of clock, UART, SPI, flash, timer, watchdog and DMA as machine code: firmware tests/target/drv, or the sample
 samples/two_users, on scripts/kwemu with the C models of the devices (drv_hw.py) as the hardware.
 
-  run_drv.py STUB FIRMWARE [--out DIR] [--schedule S] [--handler N] [--stack N] [--records N] [--fault deaf|removed]
+  run_drv.py STUB FIRMWARE [--out DIR] [--schedule S] [--cc COMPILER] [--handler N] [--stack N] [--records N] [--fault deaf|removed]
 
 The firmware tests what it gets; this program is the other end of the line and looks at what the chips, the gates of the clocks
 and the watchdog hold. --fault: a negative control, the run must fail: `deaf`: nobody answers on the line; `removed`: the chip is
@@ -15,6 +15,9 @@ import sys
 from drv_hw import DrvHw, Image, library
 from kwrun import Board, EmuError, verdict
 from run_stack import Follower
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import ratchet                                                                  # noqa: E402
 
 START, CLOCK, LINES, ECHO, BUS, FLASH, TIME, COPY, ASLEEP, AWAKE = range(10)            # enum of tests/target/drv/app.c
 LINES_EACH, ECHO_BYTES, PLACE, LENGTH, OTHERS = 12, 240, 0x30F5, 300, 0x8000
@@ -146,11 +149,13 @@ def main():
     p.add_argument('firmware')
     p.add_argument('--out', default='.')
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
-    p.add_argument('--handler', type=int, default=184)      # what a priority level has
+    p.add_argument('--cc', default='arm-none-eabi-gcc', help='the compiler of the firmware: the limits measured with GCC 13.3 hold for that one')
+    p.add_argument('--handler', type=int)                   # default: 176 with GCC 13.3, else the 184 bytes that a priority level has
     p.add_argument('--stack', type=int, default=560)        # the figure of doc/drivers.md
     p.add_argument('--records', type=int, default=12)
     p.add_argument('--fault', choices=('deaf', 'removed'))
     a = p.parse_args()
+    a.handler = a.handler or ratchet.pick(176, 184, a.cc)
     image, lib = Image(a.firmware), library(a.out)
     if lib is None:
         print('no C compiler of the host')

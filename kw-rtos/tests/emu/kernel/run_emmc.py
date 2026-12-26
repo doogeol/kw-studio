@@ -2,7 +2,7 @@
 """The eMMC subsystem with a host driver as machine code: firmware tests/target/emmc on scripts/kwemu, with the C models of the
 controller and of the device (tests/models, kwsim.py) as the hardware.
 
-  run_emmc.py STUB FIRMWARE [--out DIR] [--schedule S] [--disturbed N] [--handler N] [--attach N] [--transfer N] [--recovery N]
+  run_emmc.py STUB FIRMWARE [--out DIR] [--schedule S] [--cc COMPILER] [--disturbed N] [--handler N] [--attach N] [--transfer N] [--recovery N]
 
 The firmware probes, writes three blocks from an odd address and reads them back, and moves eight aligned blocks of a boot area.
 Then three reads in a row are disturbed, so that the device is initialised again inside a call. Here the medium is compared
@@ -19,6 +19,9 @@ import sys
 from kwrun import EmuError, Board, Image, verdict
 from run_i2c import Levels
 from run_stack import Follower
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import ratchet                                                                  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 CPU_MHZ = 6                                                 # KW_CFG_CPU_HZ of the image
@@ -125,10 +128,13 @@ def main():
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
     p.add_argument('--disturbed', type=int, help='reads that go wrong in a row; default: one more than the repeats of a chunk')
     p.add_argument('--handler', type=int, default=176)      # of the 184 bytes that a priority level has
-    p.add_argument('--attach', type=int, default=930)       # the figures of include/kw/emmc.h and of doc/drivers/mmc.md
-    p.add_argument('--transfer', type=int, default=480)
+    # Defaults: 900 and 450 with GCC 13.3, else the figures of include/kw/emmc.h and of doc/drivers/mmc.md, 930 and 480.
+    p.add_argument('--attach', type=int)
+    p.add_argument('--transfer', type=int)
+    p.add_argument('--cc', default='arm-none-eabi-gcc', help='the compiler of the firmware: the limits measured with GCC 13.3 hold for that one')
     p.add_argument('--recovery', type=int, default=640)
     a = p.parse_args()
+    a.attach, a.transfer = a.attach or ratchet.pick(900, 930, a.cc), a.transfer or ratchet.pick(450, 480, a.cc)
     image, library = Image(a.firmware), models(a.out)
     if library is None:
         print('no C compiler of the host')

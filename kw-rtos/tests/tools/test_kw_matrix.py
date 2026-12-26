@@ -23,10 +23,16 @@ elif target:
 elif '--build' in a:
     if version == 'warns' and board == 'child':
         print('b.c:1:1: warning: a new one')
+    if version == 'as-warns':
+        print('b.S:3: Warning: value 0x1ffffffff truncated to 0xffffffff')
     if version == 'breaks':
         print('b.c:1:1: error: a bad one\\nmake: *** all')
         sys.exit(2)
     print("kwmod: warning: weak reference to 'demo_new_feature', which x does not have: always absent")
+else:
+    print('CMake Warning at cmake/kw_image.cmake:315 (message):\\n  Board x describes TEMPORARY\\n  placeholder hardware: no image')
+    if version == 'cmake-warns':
+        print('CMake Warning (dev) at x.cmake:4 (file):\\n  Policy CMP0053 is not set')
 '''
 CTEST = '''import sys
 print('100% tests passed, 0 tests failed out of 7')
@@ -75,6 +81,14 @@ class Matrix(SmallTree):
         row = rows['15.3.1', 'base']                                        # the second target runs after the first has failed
         self.assertEqual((row['tests'], row['failed']), (10, 4))
         self.assertIn('(Failed)', row['detail'])
+
+    def test_warnings_of_every_tool(self):
+        """The assembler and CMake write theirs in other ways than the compiler; that of a board with invented hardware is known."""
+        rows = self.rows(self.compiler('good', '13.3.1'), self.compiler('as-warns', '14.3.1'), self.compiler('cmake-warns', '15.3.1'),
+                         '--board', 'base', status=1)
+        self.assertEqual({v: (row['state'], row['warnings'], row['detail']) for (v, _), row in rows.items()},
+                         {'13.3.1': ('PASS', 0, ''), '14.3.1': ('FAIL', 1, 'b.S:3: Warning: value 0x1ffffffff truncated to 0xffffffff'),
+                          '15.3.1': ('FAIL', 1, 'CMake Warning (dev) at x.cmake:4 (file):')})
 
     def test_wrong_calls(self):
         a = self.compiler('a', '15.3.1')

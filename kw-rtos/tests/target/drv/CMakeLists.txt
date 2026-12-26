@@ -19,14 +19,14 @@ foreach(cores 1 2)
   foreach(image drv two_users)
     add_test(NAME emu.${image}_${cores}
       COMMAND ${KW_PYTHON} -B ${runner} ${CMAKE_BINARY_DIR}/tests/target/kernel/stub.elf $<TARGET_FILE:${image}_${cores}.elf>
-              --out ${CMAKE_CURRENT_BINARY_DIR}/models)
+              --out ${CMAKE_CURRENT_BINARY_DIR}/models --cc ${CMAKE_C_COMPILER})
     set_tests_properties(emu.${image}_${cores} PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
   endforeach()
 endforeach()
 # Negative control: the flash chips are gone when the first thread comes to them, and the program says so.
 add_test(NAME emu.drv_removed
   COMMAND ${KW_PYTHON} -B ${runner} ${CMAKE_BINARY_DIR}/tests/target/kernel/stub.elf $<TARGET_FILE:drv_1.elf>
-          --out ${CMAKE_CURRENT_BINARY_DIR}/models --fault removed)
+          --out ${CMAKE_CURRENT_BINARY_DIR}/models --cc ${CMAKE_C_COMPILER} --fault removed)
 set_tests_properties(emu.drv_removed PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77
                      PASS_REGULAR_EXPRESSION "FAILED drv_1.elf: kwemu: exit code 0x1")
 add_test(NAME emu.drv_planted

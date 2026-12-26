@@ -27,6 +27,6 @@ foreach(kind ${kinds})
                PIN KW_CFG_EMMC=1 KW_CFG_MMC_DMA=${dma} ${pin})
   add_test(NAME emu.${name}
     COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kernel/run_emmc.py ${CMAKE_BINARY_DIR}/tests/target/kernel/stub.elf
-            $<TARGET_FILE:${name}.elf> --out ${CMAKE_CURRENT_BINARY_DIR}/models)
+            $<TARGET_FILE:${name}.elf> --out ${CMAKE_CURRENT_BINARY_DIR}/models --cc ${CMAKE_C_COMPILER})
   set_tests_properties(emu.${name} PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
 endforeach()

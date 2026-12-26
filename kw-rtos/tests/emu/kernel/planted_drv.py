@@ -50,7 +50,7 @@ def main(args):
             continue
         with tempfile.TemporaryDirectory(prefix='kwplant-') as out:
             elf = planted.plant(tree, compiler, row, False, out)
-            r = subprocess.run([sys.executable, '-B', os.path.join(HERE, 'run_drv.py'), stub, elf, '--out', out], capture_output=True,
+            r = subprocess.run([sys.executable, '-B', os.path.join(HERE, 'run_drv.py'), stub, elf, '--out', out, '--cc', compiler], capture_output=True,
                                text=True)
         if r.returncode == 77:
             print(r.stdout.strip())

@@ -17,6 +17,6 @@ foreach(cores ${core_counts})
                PIN KW_CFG_I2C_TARGET=1 KW_CFG_I2C_TARGET_SLOTS=4 KW_CFG_I2C_MAP=1 KW_CFG_I2C_REC_MAX=64 ${pin})
   add_test(NAME emu.i2ct_${cores}
     COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kernel/run_i2c.py ${CMAKE_BINARY_DIR}/tests/target/kernel/stub.elf
-            $<TARGET_FILE:i2ct_${cores}.elf> --out ${CMAKE_CURRENT_BINARY_DIR}/models)
+            $<TARGET_FILE:i2ct_${cores}.elf> --out ${CMAKE_CURRENT_BINARY_DIR}/models --cc ${CMAKE_C_COMPILER})
   set_tests_properties(emu.i2ct_${cores} PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
 endforeach()

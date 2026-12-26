@@ -53,8 +53,8 @@ def model(out):
     return library
 
 
-def known_compiler():
-    r = subprocess.run(['arm-none-eabi-gcc', '-dumpfullversion'], capture_output=True, text=True, timeout=60)
+def known_compiler(cc):
+    r = subprocess.run([cc, '-dumpfullversion'], capture_output=True, text=True, timeout=60)
     return r.stdout.startswith('13.3')
 
 
@@ -422,6 +422,7 @@ def main():
     p.add_argument('--exchanges', type=int, default=150)
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
     p.add_argument('--table', action='store_true', help='print the cycles of every path')
+    p.add_argument('--cc', default='arm-none-eabi-gcc', help='the compiler of the firmware: the limits measured with GCC 13.3 hold for that one')
     a = p.parse_args()
     image, library = Image(a.firmware), model(a.out)
     if library is None:
@@ -446,7 +447,7 @@ def main():
         return verdict(False, f'{text}: {str(e)[:1500]}')
     finally:
         os.remove(library)
-    limits = LIMITS.get((bus.cpu, image.cores), {}) if a.schedule == 'cycles' and known_compiler() else {}
+    limits = LIMITS.get((bus.cpu, image.cores), {}) if a.schedule == 'cycles' and known_compiler(a.cc) else {}
     slow = [f'{name}: {n} cycles, at most {limits[name]}' for name, n in table.items() if n > limits.get(name, n)]
     if a.table:
         for name, n in table.items():

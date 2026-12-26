@@ -14,5 +14,10 @@ def same_compiler(cc='arm-none-eabi-gcc'):
     return r.stdout.startswith(MEASURED_WITH)
 
 
+def pick(measured, stated, cc='arm-none-eabi-gcc'):
+    """For a figure that the documents state for every compiler: with GCC 13.3 the smaller one that was measured."""
+    return measured if same_compiler(cc) else stated
+
+
 def limit(measured, cc='arm-none-eabi-gcc'):
     return measured if same_compiler(cc) else measured + max(4, int(measured * MORE))
