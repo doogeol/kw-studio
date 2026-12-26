@@ -173,7 +173,7 @@ class EmmcGuard(BuildSystem):
     NAMES = {'kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_pass', 'kw_mmc_life', 'kw_mmc_hosts', 'mmc_doors', 'mmc_rules', 'mmc_switches'}
     # Bytes on ref_m3: functions and constants of mmc_core.c; the operations of the host; kw_dma_start(), on a
     # board with a flash: what class DmaGuard is about is in it.
-    SIZES = {'none': (0, 0, 474), 'dw': (1227, 744, 474), 'sdhci': (1227, 932, 474)}
+    SIZES = {'none': (0, 0, 480), 'dw': (1227, 744, 480), 'sdhci': (1227, 932, 480)}
     PARTS = (r'kw_mmc_|mmc_(rules|switches|judge|row|enter|open|close)', r'(dw_mshc|dwcmshc)_(request|set_ios|hw_reset)$', '(kw_dma_start|dma_run)$')
 
     def test_size(self):
@@ -202,12 +202,12 @@ class DmaGuard(BuildSystem):
     """What keeps a DMA transfer from the registers of an eMMC host and of an SPI controller with a flash (kw/drivers/dma.h): nothing on a
     board that has neither, and no more than was measured with each of them."""
     IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_emmc.c'
-    NAMES = {'kw_dma_issue_cold', 'kw_dma_life', 'kw_dma_closed'}
+    NAMES = {'kw_dma_issue_cold', 'kw_dma_no_slot', 'kw_dma_life', 'kw_dma_closed'}
     DOOR = {'kw_dma_start_owner', 'kw_dma_grants', 'kw_spi_is_mine'}
     # Overlay; bytes on ref_m3: functions and constants of dma_core.c, functions of pl080.c; names. The row `without` is what both had
     # before there was a guard.
-    CASES = {'without': ('zero_cost_dma_none', (996, 986), set()), 'emmc': ('zero_cost_spi', (1436, 1154), NAMES),
-             'flash': ('zero_cost_dma_flash', (1744, 1144), NAMES | DOOR)}
+    CASES = {'without': ('zero_cost_dma_none', (996, 986), set()), 'emmc': ('zero_cost_spi', (1438, 1196), NAMES),
+             'flash': ('zero_cost_dma_flash', (1880, 1186), NAMES | DOOR)}
 
     def test_size(self):
         os.makedirs(self.at('app'))

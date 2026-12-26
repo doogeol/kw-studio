@@ -273,6 +273,9 @@ static int dma250_start(const struct kw_device *dev, uint32_t chan, const struct
 /* Bytes left = units the command has not written + what follows the command. */
 static uint32_t dma250_left(const struct kw_device *dev, uint32_t chan)
 {
+    if (KW_DMA_SLOT(DMA250_ANY_CLOSED, dev, chan, KW_CFG_DMA_CHANNELS) != KW_OK)
+        return 0u;
+
     const struct dma250_cfg *cfg = dev->cfg;
     const struct dma250_data *d = dev->data;
     uintptr_t ch = cfg->res.base + DMA250_CH(chan);
@@ -282,6 +285,9 @@ static uint32_t dma250_left(const struct kw_device *dev, uint32_t chan)
 
 static int dma250_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
+    if (KW_DMA_SLOT(DMA250_ANY_CLOSED, dev, chan, KW_CFG_DMA_CHANNELS) != KW_OK)
+        return KW_EGUARD;
+
     const struct dma250_cfg *cfg = dev->cfg;
     int r = dma250_halt(cfg->res.base, chan);
 

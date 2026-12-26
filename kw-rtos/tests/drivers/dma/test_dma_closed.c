@@ -282,6 +282,54 @@ static void test_direct(void)
     finish();
 }
 
+/* stop() and left() have an address, too: that of the registers of the channel. For a number that no channel has they are those of the
+ * device behind the controller. */
+static void test_slot(void)
+{
+    uint32_t c, op;
+
+    fresh();
+    for (op = 0; op < 2u; op++)
+        for (c = 0; c < 6u; c++) {
+            const uint32_t chan = (const uint32_t[]){ 8u, 9u, 16u, 240u, 2040u, 0xFFFFFFFFu }[c];
+            const uint64_t before = kw_sim_access_count();
+            uint32_t left = 77u;
+            const int r = op == 0u ? DIRECT->stop(DMA, chan, &left) : DIRECT->left(DMA, chan) == 0u ? KW_EGUARD : KW_OK;
+            const int good = kw_sim_access_count() == before && left == 77u;
+
+            CHECK(good && refused(r, KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)DMA, chan));
+            if (!good) {                                        /* it has indexed its tables with it: the rest is not worth a crash */
+                kw_sim_violations = 0u;
+                return;
+            }
+        }
+    CHECK(kw_dma_stop(DMA, 8u, NULL) == KW_EINVAL && kw_dma_status(DMA, 2040u, NULL) == KW_EINVAL && trip().trips == 0u);
+    finish();
+}
+
+/* The words of the caller change while kw_dma_start() is at work, by a handler or by another core: right behind each register access of
+ * it in turn. The transfer is the one that was judged. */
+static struct kw_dma_xfer changing;
+static void change_dst(void *arg) { (void)arg; changing.dst = 0x5010u; }
+static void change_src(void *arg) { (void)arg; changing.src = 0x8020u; }
+static void nothing(void *arg) { (void)arg; }
+static void test_changing(void)
+{
+    uint32_t n, k;
+
+    for (k = 0; k < 3u; k++)
+        for (n = 1u; n < 24u; n++) {
+            fresh();
+            changing = k == 0u ? periph(KW_DT_DMADEV0_REG_BASE, 1u, 1u) : copy(from_bus, to_bus, 64u);
+            kw_sim_at_access(n, k == 2u ? change_src : change_dst, NULL);
+            CHECK(kw_dma_start(DMA, k == 0u ? PERIPH : COPY, &changing) == KW_OK);
+            kw_sim_at_access(1u << 30, nothing, NULL);
+            dma_bench_run();
+            CHECK(quiet() && ended.calls == 1u && ended.status == KW_OK && trip().trips == 0u && (k == 0u || arrived(64u)));
+            finish();
+        }
+}
+
 /* A copy of the device object with data of its own, all of it zero: no class core has opened it. */
 static void test_twin(void)
 {
@@ -548,6 +596,9 @@ int main(void)
     if (KW_SWEEP_MUTANT != 2 || (KW_GUARD_MUT & KW_GUARD_BIT(DMA_LIFE)) == 0u) {
         test_entry();
         test_direct();
+        test_slot();
+        if (KW_SWEEP_MUTANT == 0)
+            test_changing();
         test_twin();
         test_pass();
         if (KW_SWEEP_MUTANT == 0)

@@ -42,9 +42,12 @@ static int @NAME@_start(const struct kw_device *dev, uint32_t chan, const struct
 
 static int @NAME@_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
+    /* First: a channel that is not there? The class never asks for one. */
+    if (KW_DMA_SLOT(@UP@_ANY_CLOSED, dev, chan, 1u) != KW_OK)
+        return KW_EGUARD;
+
     const struct @NAME@_data *d = dev->data;
 
-    (void)chan;
     wr(dev, @UP@_CMD, @UP@_CMD_ABORT);
     *left = (rd(dev, @UP@_STATUS) & @UP@_ST_DONE) != 0u ? 0u : d->len;
     wr(dev, @UP@_STATUS, @UP@_ST_DONE);
@@ -53,7 +56,8 @@ static int @NAME@_stop(const struct kw_device *dev, uint32_t chan, uint32_t *lef
 
 static uint32_t @NAME@_left(const struct kw_device *dev, uint32_t chan)
 {
-    (void)chan;
+    if (KW_DMA_SLOT(@UP@_ANY_CLOSED, dev, chan, 1u) != KW_OK)
+        return 0u;
     return ((const struct @NAME@_data *)dev->data)->len;
 }
 == api

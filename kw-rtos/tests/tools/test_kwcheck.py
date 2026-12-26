@@ -323,13 +323,19 @@ class Check(ToolTest):
                 'static int x_suspend(int n)\n{\n' + off + '\n    return r ? r : kw_dma_busy(n);\n}\nstatic void x_remove(int n) { (void)x_suspend(n); }\n')
         table = ('const struct kw_dma_ops x_api = { .start = x_start, .stop = x_stop, .left = x_left };\nconst struct kw_driver kw_drv_x = {\n'
                  '    .probe = x_hw_init, .remove = x_remove, .suspend = x_suspend, .resume = x_hw_init, .api = &x_api,\n};\n')
-        good, call = start + life + table, 'int f(void)\n{\n    return %s;\n}\n'
+        slot = '    if (KW_DMA_SLOT(X_ANY_CLOSED, dev, chan, 8u) != KW_OK)\n        return 1;\n'
+        ends = ''.join(f'static int x_{f}(int n)\n{{\n{slot}    kw_reg_write32(0, n);\n    return 0;\n}}\n' for f in ('stop', 'left'))
+        good, call = start + ends + life + table, 'int f(void)\n{\n    return %s;\n}\n'
         first, early = r'x_start\(\) has to ask KW_DMA_ISSUE\(\) in its first statement', r'%s\(\) has to ask KW_DMA_LIFE\(\) before anything else'
+        there = r'x_%s\(\) has to ask KW_DMA_SLOT\(\) in its first statement'
         door, api, own, core = 'is the door of the SPI controllers', 'only the class core calls the operations', r'belongs to KW_DMA_ISSUE\(\)', 'only the driver core calls'
         for i, (path, text, want) in enumerate((
                 ('drivers/dma/x.c', good, None), ('drivers/dma/x.c', good.replace(ask, ''), first),
                 ('drivers/dma/x.c', good.replace(ask, '    int k = n;\n' + ask), first), ('drivers/dma/x.c', good.replace(ask, '    d->len = n;\n' + ask), first),
                 ('drivers/dma/x.c', good.replace('.start = x_start, .stop', 'x_start, .stop'), 'name the operations in the table'),
+                ('drivers/dma/x.c', good.replace(slot, '', 1), there % 'stop'), ('drivers/dma/x.c', (slot + '    kw_reg').join(good.rsplit('    kw_reg', 1)).replace(slot * 2, ''), there % 'left'),
+                ('drivers/dma/x.c', good.replace(slot, '    n = kw_reg_read32(4);\n' + slot, 1), there % 'stop'),
+                ('drivers/dma/x.c', good + call % 'kw_dma_no_slot(dev, 9)', own),
                 ('drivers/dma/x.c', good.replace(on, '    int r = 0;\n'), early % 'x_hw_init'), ('drivers/dma/x.c', good.replace(off, '    int r = 0;\n'), early % 'x_suspend'),
                 ('drivers/dma/x.c', good.replace('(void)x_suspend(n);', 'kw_dma_busy(n);'), early % 'x_remove'),
                 ('drivers/dma/x.c', good.replace(on, '    d->on = 1u;\n' + on), early % 'x_hw_init'),
@@ -358,7 +364,7 @@ class Check(ToolTest):
         for name in 'pl080', 'pl330', 'dma250':
             with open(os.path.join(ROOT, 'drivers', 'dma', name + '.c'), encoding='utf-8') as f:
                 text = f.read()
-            for macro, count in ('ISSUE', 1), ('LIFE', 3):
+            for macro, count in ('ISSUE', 1), ('SLOT', 2), ('LIFE', 3):
                 self.write(f't/drivers/dma/{name}.c', text.replace(f'KW_DMA_{macro}(', 'KW_DMA_OTHER('))
                 r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'dma-direct')
                 self.assertEqual(r.stderr.count(f'{name}.c:'), count, r.stderr)

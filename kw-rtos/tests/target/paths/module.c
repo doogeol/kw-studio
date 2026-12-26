@@ -48,6 +48,8 @@ static int jump(uint32_t closed)
     x.dst = closed;
     if (KW_API(dma, struct kw_dma_ops)->start(dma, 7, &x, 2) != KW_EGUARD)
         return 3;
+    if (KW_API(dma, struct kw_dma_ops)->stop(dma, 2040u, &x.src) != KW_EGUARD)
+        return 6;
     if (dma->drv->probe(dma) != KW_EGUARD || flash->drv->probe(flash) != KW_EGUARD || flash->drv->suspend(flash) != KW_EGUARD)
         return 4;
     return kw_flash_read(flash, 0x100000u, bytes, 16) == KW_OK ? 0 : 5;

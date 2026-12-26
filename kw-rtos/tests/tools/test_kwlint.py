@@ -225,8 +225,8 @@ class Lint(ToolTest):
         self.write('nor.o', '00000000 R kw_drv_nor\n         U kw_spi_mem_owner\n         U kw_spi_flash_life\n')
         self.write('ctl.o', '00000000 R kw_drv_ctl\n         U kw_spi_pass\n         U kw_spi_dma_begin\n         U kw_spi_dma_init\n')
         self.write('spi_dma.o', '00000001 T kw_spi_dma_begin\n00000001 T kw_spi_dma_init\n         U kw_dma_start_owner\n')
-        self.write('dma_core.o', '00000001 T kw_dma_start_owner\n00000001 T kw_dma_issue_cold\n00000001 T kw_dma_life\n00000001 T kw_dma_start\n')
-        self.write('mover.o', '00000000 R kw_drv_mover\n         U kw_dma_issue_cold\n         U kw_dma_life\n')
+        self.write('dma_core.o', '00000001 T kw_dma_start_owner\n00000001 T kw_dma_issue_cold\n00000001 T kw_dma_no_slot\n00000001 T kw_dma_life\n00000001 T kw_dma_start\n')
+        self.write('mover.o', '00000000 R kw_drv_mover\n         U kw_dma_issue_cold\n         U kw_dma_no_slot\n         U kw_dma_life\n')
         good = 'core.o', 'nor.o', 'ctl.o', 'spi_dma.o', 'dma_core.o', 'mover.o'
         self.expect(self.lint(elf, *self.objects(*good), '--devicetree', facts), 0)
         for i, (text, said) in enumerate((
@@ -242,7 +242,8 @@ class Lint(ToolTest):
                 ('         U kw_dma_start_owner\n', r'calls kw_dma_start_owner\(\), which only the object of kw_spi_dma_begin\(\) may: .*kw_dma_start\(\)'),
                 ('00000000 R kw_drv_ctl2\n         U kw_dma_start_owner\n', 'calls kw_dma_start_owner'),
                 ('00000000 W kw_spi_dma_begin\n         U kw_dma_start_owner\n', 'calls kw_dma_start_owner'),
-                ('         U kw_dma_issue_cold\n', r'calls kw_dma_issue_cold\(\).*class "dma"'), ('         w kw_dma_life\n', 'calls kw_dma_life'))):
+                ('         U kw_dma_issue_cold\n', r'calls kw_dma_issue_cold\(\).*class "dma"'), ('         w kw_dma_life\n', 'calls kw_dma_life'),
+                ('         U kw_dma_no_slot\n', r'calls kw_dma_no_slot\(\).*class "dma"'))):
             with self.subTest(text):
                 self.write(f'main{i}.o', text)
                 r = self.lint(elf, *self.objects(*good, f'main{i}.o'), '--devicetree', facts)

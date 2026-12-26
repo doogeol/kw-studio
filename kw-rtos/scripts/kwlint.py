@@ -343,6 +343,7 @@ DOORS = {'kw_spi_mem_owner': ('flash', 'a flash is reached with the functions of
          **{f'kw_spi_dma_{f}': ('spi', 'the bus is used with the functions of kw/drivers/spi.h') for f in ('init', 'exit', 'begin', 'end')},
          'kw_dma_start_owner': ('kw_spi_dma_begin', 'a transfer is started with kw_dma_start()'),
          'kw_dma_issue_cold': ('dma', 'a transfer is started with kw_dma_start()'),
+         'kw_dma_no_slot': ('dma', 'a transfer is ended with kw_dma_stop()'),
          'kw_dma_life': ('dma', 'the driver core starts and stops a DMA controller (kw_pm_suspend(), kw_pm_resume())')}
 
 

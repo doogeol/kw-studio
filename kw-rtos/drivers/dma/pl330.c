@@ -381,6 +381,9 @@ static uint32_t pl330_state(uintptr_t base, uint32_t chan) { return kw_reg_read3
  * started, and its counter is that of the transfer before, too. */
 static uint32_t pl330_left(const struct kw_device *dev, uint32_t chan)
 {
+    if (KW_DMA_SLOT(PL330_ANY_CLOSED, dev, chan, PL330_SLOTS) != KW_OK)
+        return 0u;
+
     const struct pl330_cfg *cfg = dev->cfg;
     uintptr_t base = cfg->res.base;
     uint32_t addr;
@@ -498,6 +501,9 @@ static int pl330_start(const struct kw_device *dev, uint32_t chan, const struct 
 
 static int pl330_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
+    if (KW_DMA_SLOT(PL330_ANY_CLOSED, dev, chan, PL330_SLOTS) != KW_OK)
+        return KW_EGUARD;
+
     const struct pl330_cfg *cfg = dev->cfg;
     struct pl330_data *d = dev->data;
     uintptr_t base = cfg->res.base, areg = pl330_areg(dev, chan);

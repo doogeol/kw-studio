@@ -187,6 +187,12 @@ static void closed_to_dma(void)
         MUST(t.trips == 1u && t.site == KW_GUARD_SITE_DMA && t.start == regs[i] && t.count == sizeof to && kw_dma_status(dma, 6u, NULL) == KW_OK);
         kw_guard_record = (struct kw_guard_trip){ 0 };
     }
+    /* A stop writes 0 to a register of the channel: with this number it would be the one of the SPI controller at 0x10. */
+    i = (KW_DT_SPI0_REG_BASE - KW_DT_DMA0_REG_BASE - 0x100u) / 0x20u;
+    MUST(ops->stop(dma, i, &y.src) == KW_EGUARD && ops->left(dma, i) == 0u && ops->stop(dma, 8u, &y.src) == KW_EGUARD);
+    kw_guard_get(&t);
+    MUST(t.trips == 3u && t.site == KW_GUARD_SITE_DMA_PASS && t.start == (uint32_t)(uintptr_t)dma && t.count == i);
+    kw_guard_record = (struct kw_guard_trip){ 0 };
     MUST(kw_dma_start(dma, 6u, &x) == KW_OK && kw_dma_wait(dma, 6u, 5000u) == KW_OK);     /* the good one is as good as before */
     MUST(ops->start(dma, 6u, &x, 2u) == KW_EGUARD);
     kw_dma_unmap(to, sizeof to, KW_DMA_FROM_DEVICE, x.dst);

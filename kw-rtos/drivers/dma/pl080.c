@@ -284,6 +284,9 @@ static int pl080_start(const struct kw_device *dev, uint32_t chan, const struct 
  * counts at the destination. */
 static uint32_t pl080_left(const struct kw_device *dev, uint32_t chan)
 {
+    if (KW_DMA_SLOT(PL080_ANY_CLOSED, dev, chan, PL080_SLOTS) != KW_OK)
+        return 0u;
+
     const struct pl080_cfg *cfg = dev->cfg;
     uintptr_t ch = cfg->res.base + PL080_CH(chan);
     uint32_t lli, ctl, units;
@@ -321,6 +324,9 @@ static uint32_t pl080_left(const struct kw_device *dev, uint32_t chan)
 
 static int pl080_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
+    if (KW_DMA_SLOT(PL080_ANY_CLOSED, dev, chan, PL080_SLOTS) != KW_OK)
+        return KW_EGUARD;
+
     const struct pl080_cfg *cfg = dev->cfg;
     int r = pl080_halt(cfg->res.base, chan);
 

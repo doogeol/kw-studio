@@ -532,23 +532,26 @@ def dma_direct(path, text):
         for m in re.finditer(r'\bkw_dma_start_owner\b|\bdma_owner\.h\b', text):
             yield number(m.start()), f'{m[0]} is the door of the SPI controllers with a flash, for {DMA_USER} alone: everybody else calls kw_dma_start()'
     if path not in {DMA_CORE, DMA_HEADER}:
-        for m in re.finditer(r'\bkw_dma_(?:issue|reissue|issue_cold|life|pass_open|near)\b|\bKW_DMA_(?:F|PASS)_OWNER\b', text):
-            yield number(m.start()), f'{m[0]} belongs to KW_DMA_ISSUE(), KW_DMA_REISSUE() and KW_DMA_LIFE() of kw/drivers/dma.h'
+        for m in re.finditer(r'\bkw_dma_(?:issue|reissue|issue_cold|no_slot|life|pass_open|near)\b|\bKW_DMA_(?:F|PASS)_OWNER\b', text):
+            yield number(m.start()), f'{m[0]} belongs to KW_DMA_ISSUE(), KW_DMA_REISSUE(), KW_DMA_SLOT() and KW_DMA_LIFE() of kw/drivers/dma.h'
         # A driver defines a table; whoever takes one, or a pointer to one, wants to call it.
         use = (r'\bKW_API\s*\([^;]*?\bstruct\s+kw_dma_ops\s*\)|\bstruct\s+kw_dma_ops\s*(?:const\s*)?\*' if path.startswith('drivers/')
                else r'\bstruct\s+kw_dma_ops\b')
         for m in re.finditer(use, text):
             yield number(m.start()), 'only the class core calls the operations of a DMA controller: it judges the addresses first (kw_dma_start())'
-    starts, tables = set(), list(DMA_TABLE.finditer(text)) if path.startswith('drivers/') else []
+    starts, ends, tables = set(), set(), list(DMA_TABLE.finditer(text)) if path.startswith('drivers/') else []
     for m in tables:
         names = re.findall(r'\.start\s*=\s*&?\s*(\w+)', m[1])
         starts |= set(names)
+        ends |= set(re.findall(r'\.(?:stop|left)\s*=\s*&?\s*(\w+)', m[1]))
         if not names:
             yield number(m.start()), 'name the operations in the table (.start = ...): this check has to find them'
     for name, at, body in functions(text):
         first = CALL.search(body)
         if name in starts and (first is None or first[1] != 'KW_DMA_ISSUE' or ';' in body[:first.start()]):
             yield number(at), f'{name}() has to ask KW_DMA_ISSUE() in its first statement: the last check of who starts a transfer, and where to'
+        if name in ends and (first is None or first[1] != 'KW_DMA_SLOT' or ';' in body[:first.start()]):
+            yield number(at), f'{name}() has to ask KW_DMA_SLOT() in its first statement: the registers of a channel that is not there are those of another device'
     for name, at in life_without(text, 'KW_DMA_LIFE') if tables else ():
         yield number(at), f'{name}() has to ask KW_DMA_LIFE() before anything else: a call by dev->drv would stop the channels that a flash uses'
 

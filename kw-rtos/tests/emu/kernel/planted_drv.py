@@ -49,6 +49,8 @@ DEFECTS = [
      '#define DMA_CLOSED  1u ', '#define DMA_CLOSED  0u ', None),
     ('anybody may start a flash anew', 'drv_1', 'drivers/spi/spi_core.c', 'SPI_LIFE, mine && (', 'SPI_LIFE, mine || (', None),
     ('anybody may start the DMA controller anew', 'drv_1', 'drivers/dma/dma_core.c', 'DMA_LIFE, i < KW_DT_NUM_DEVICES && (', 'DMA_LIFE, i < KW_DT_NUM_DEVICES || (', None),
+    ('a stop takes any number for a channel', 'drv_1', 'drivers/dma/pl080.c', 
+     '    if (KW_DMA_SLOT(PL080_ANY_CLOSED, dev, chan, PL080_SLOTS) != KW_OK)\n        return KW_EGUARD;\n', '', None),
     ('the door of the SPI controllers opens another register', 'drv_dma', 'drivers/dma/dma_core.c', 'g->reg == reg && ', 'g->reg != reg && ', None),
 ]
 

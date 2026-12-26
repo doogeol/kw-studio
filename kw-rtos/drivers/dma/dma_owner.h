@@ -21,6 +21,7 @@
  *   KW_EPERM   the transfer is a row, and the caller does not hold that bus (a handler never does): no trip, nothing touched
  *   KW_EGUARD  no row: another register, channel, controller or direction: a trip (kw/guard.h), nothing touched
  *   else       as kw_dma_start()
+ * *x belongs to the caller alone, on its stack: kw_dma_start() takes a copy, this does not.
  * Thread or boot. */
 int kw_dma_start_owner(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x);
 #else

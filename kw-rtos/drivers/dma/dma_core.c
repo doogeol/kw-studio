@@ -51,6 +51,25 @@ static struct kw_dma_chan *dma_chan(const struct kw_device *dev, uint32_t chan)
     return &c->ch[chan];
 }
 
+#if KW_DT_DMA_GRANTS > 0
+/* 1 if the data of a flash go through the channel now and the caller does not hold the bus. Such a transfer has to end by itself or
+ * by the driver that waits for it: behind a stop of somebody else the channel is idle with nothing left, as behind a good end, and
+ * the driver would report a page as written that the chip has got a part of. Lock held. */
+static int dma_is_foreign(const struct kw_device *dev, uint32_t chan, const struct kw_dma_chan *ch)
+{
+    const struct kw_dma_grant *g;
+
+    if (ch->state != KW_DMA_CH_BUSY || (ch->flags & KW_DMA_F_OWNER) == 0u)
+        return 0;
+    for (g = kw_dma_grants; g != kw_dma_grants + KW_DT_DMA_GRANTS; g++)
+        if (g->dma == dev && g->chan == chan && kw_spi_is_mine(g->owner))
+            return 0;
+    return 1;
+}
+#else
+#define dma_is_foreign(dev, chan, ch)   0
+#endif
+
 /* Ends the transfer of a claimed or lost channel, which is idle then; *left: bytes that were not written. Lock held. The
  * results of kw_dma_stop(). */
 static int dma_end(const struct kw_device *dev, uint32_t chan, struct kw_dma_chan *ch, uint32_t *left)
@@ -127,7 +146,7 @@ int kw_dma_release(const struct kw_device *dev, uint32_t chan)
 
     key = kw_drv_spin_lock(&c->lock);
     ch = dma_chan(dev, chan);
-    r = ch != NULL ? dma_free(dev, chan, ch) : KW_EINVAL;
+    r = ch == NULL ? KW_EINVAL : dma_is_foreign(dev, chan, ch) ? KW_EPERM : dma_free(dev, chan, ch);
     if (r == KW_ETIMEOUT)
         ch->state = KW_DMA_CH_LOST;             /* the handlers serve busy slots only: no callback from here on */
     kw_drv_spin_unlock(&c->lock, key);
@@ -236,9 +255,12 @@ int kw_dma_issue_cold(const struct kw_device *dev, uint32_t chan, const struct k
         int good;
 
 #if KW_DT_DMA_GRANTS > 0
-        if (owner != 0u && device)                  /* the data register, of 32 bits, and nothing else */
-            good = len <= 4u && dma_grant(dev, chan, x->dir, at) != NULL;
-        else
+        if (owner != 0u && device) {                /* the data register, of 32 bits, and nothing else */
+            const struct kw_dma_grant *g = len <= 4u ? dma_grant(dev, chan, x->dir, at) : NULL;
+
+            /* The pass is a word in RAM: who starts holds the bus as well. A handler that goes on with a transfer holds nothing. */
+            good = g != NULL && ((how & KW_DMA_AGAIN) != 0u || kw_spi_is_mine(g->owner));
+        } else
 #endif
             good = dma_is_open(at, len);
         if (!KW_GUARD_CHECK(DMA_ISSUE, good))
@@ -248,6 +270,12 @@ int kw_dma_issue_cold(const struct kw_device *dev, uint32_t chan, const struct k
     if ((how & KW_DMA_AGAIN) == 0u)
         c->pass = 0u;
     return KW_OK;
+}
+
+/* KW_DMA_SLOT() of a driver whose stop() or left() has been called past this file: dma_chan() knows no such channel. */
+int kw_dma_no_slot(const struct kw_device *dev, uint32_t chan)
+{
+    return kw_guard_trip(KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)dev, chan);
 }
 
 /* The state has one writer, the driver core; that of a copy of the device may say anything, so it has to be one of the image. The core
@@ -334,6 +362,13 @@ static DMA_RUN_INLINE int dma_run(const struct kw_device *dev, uint32_t chan, co
 
 int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
 {
+#if KW_DT_DMA_CLOSED > 0
+    /* The driver reads the addresses again behind every check, also behind its own. They are ours from here on: a handler or another
+     * core that changes *x meanwhile changes nothing. */
+    const struct kw_dma_xfer own = *x;
+
+    x = &own;
+#endif
     return dma_run(dev, chan, x, dma_is_closed(x) ? DMA_CLOSED : 0u);
 }
 
@@ -363,7 +398,7 @@ int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 
     key = kw_drv_spin_lock(&c->lock);
     ch = dma_chan(dev, chan);
-    r = ch != NULL ? dma_end(dev, chan, ch, &n) : KW_EINVAL;
+    r = ch == NULL ? KW_EINVAL : dma_is_foreign(dev, chan, ch) ? KW_EPERM : dma_end(dev, chan, ch, &n);
     kw_drv_spin_unlock(&c->lock, key);
     if (r == KW_OK && left != NULL)
         *left = n;

@@ -279,6 +279,8 @@ kw_fs_mount(&fs, &chip.dev, 1);
 };
 ```
 
+플래시의 데이터가 지나가는 동안 그 채널은 버스를 잡은 드라이버의 것이다. 다른 스레드나 처리기가 `kw_dma_stop()`이나 `kw_dma_release()`를 부르면 `KW_EPERM`이고 읽기와 쓰기는 그대로 끝난다 ([설명](drivers.md#dma에-닫힌-레지스터)).
+
 DMA를 쓰지 않는 파생 보드는 두 속성을 `/delete-property/`로 지우거나 `dma0`을 끈다. 그러면 DMA 코드가 이미지에서 빠진다.
 
 ## xqspi: 명령을 통째로 실행하는 컨트롤러

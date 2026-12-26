@@ -58,9 +58,10 @@ extern "C" {
                                      * struct kw_device of the host, count: the opcode, 0x100: bus conditions, 0x101: RST_n, 0x102: probe()
                                      * or resume(), 0x103: suspend() or remove() by somebody else than the driver core */
 
-#define KW_GUARD_SITE_DMA_PASS  14u /* drivers/dma: start() of a DMA controller, called past kw_dma_start(); start: address of the struct
-                                     * kw_device of the controller, count: the channel, 0x102: probe() or resume(), 0x103: suspend() or
-                                     * remove() by somebody else than the driver core */
+#define KW_GUARD_SITE_DMA_PASS  14u /* drivers/dma: start() of a DMA controller, called past kw_dma_start(), or its stop() or left() for a
+                                     * channel that it does not have; start: address of the struct kw_device of the controller, count:
+                                     * the channel, 0x102: probe() or resume(), 0x103: suspend() or remove() by somebody else than the
+                                     * driver core */
 
 struct kw_guard_trip {              /* 16 bytes, one in the image */
     uint32_t trips;                 /* since the start; stops at 0xFFFFFFFF */

@@ -79,6 +79,9 @@ static int simdma_start(const struct kw_device *dev, uint32_t chan, const struct
 
 static uint32_t simdma_left(const struct kw_device *dev, uint32_t chan)
 {
+    if (KW_DMA_SLOT(SIMDMA_ANY_CLOSED, dev, chan, KW_CFG_DMA_CHANNELS) != KW_OK)
+        return 0u;
+
     uintptr_t ch = base_of(dev) + SIMDMA_CH(chan);
 
     return kw_reg_read32(ch + SIMDMA_CH_LEFT) << KW_FIELD_GET(SIMDMA_CTRL_WIDTH, kw_reg_read32(ch + SIMDMA_CH_CTRL));
@@ -86,6 +89,9 @@ static uint32_t simdma_left(const struct kw_device *dev, uint32_t chan)
 
 static int simdma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {
+    if (KW_DMA_SLOT(SIMDMA_ANY_CLOSED, dev, chan, KW_CFG_DMA_CHANNELS) != KW_OK)
+        return KW_EGUARD;
+
     uintptr_t base = base_of(dev);
     int r;
 

@@ -256,6 +256,15 @@ static void test_door(void)
             CHECK(kw_dma_issue_cold(DMA, chan, &bad, 0u) == KW_EGUARD && trip().site == KW_GUARD_SITE_DMA && trip().count == 1u);
             CTLR->pass = 0u;
             after_reset();
+            kw_spi_unlock(bus_of[bus]);                                                         /* the pass of the door, forged, without the bus, */
+            CTLR->pass = (uint16_t)(kw_dma_pass_open(&x, chan) | KW_DMA_PASS_OWNER);
+            CHECK(kw_dma_issue_cold(DMA, chan, &x, 0u) == KW_EGUARD && trip().site == KW_GUARD_SITE_DMA && trip().start == data_of(bus));
+            CHECK(kw_spi_lock(bus_of[bus]) == KW_OK);
+            kw_stub_pretend(NULL, 1u);                                                          /* or in a handler above its holder */
+            CHECK(kw_dma_issue_cold(DMA, chan, &x, 0u) == KW_EGUARD);
+            kw_stub_pretend(NULL, 0u);
+            CTLR->pass = 0u;
+            after_reset();
             /* What is not closed goes through as with kw_dma_start(), and no mark stays. */
             bad = phase(0x9000u, tx);
             CHECK(kw_dma_start_owner(DMA, chan, &bad) == KW_OK && (CTLR->ch[chan].flags & KW_DMA_F_OWNER) == 0u);
@@ -268,6 +277,57 @@ static void test_door(void)
     kw_dma_unmap(out, sizeof out, KW_DMA_TO_DEVICE, out_bus);
     kw_dma_unmap(in, sizeof in, KW_DMA_FROM_DEVICE, in_bus);
     CHECK(clean());
+}
+
+/* A stranger ends the transfer of a flash. He interrupts the driver behind each of its register accesses in turn, and the answer of
+ * the driver has to be true: the data are good, or there is an error. */
+static struct { uint32_t how, side, busy; int r; } stranger;
+static void cut(void *arg)
+{
+    const uint32_t chan = spi_world_dma(0)->chan[stranger.side];
+
+    (void)arg;
+    stranger.busy = CTLR->ch[chan].state == KW_DMA_CH_BUSY && CTLR->lock.locked == 0u;     /* else he would have to wait */
+    if (!stranger.busy)
+        return;
+    kw_stub_pretend(NULL, 1u);                              /* he does not hold the bus */
+    stranger.r = stranger.how == 0u ? kw_dma_stop(DMA, chan, NULL) : stranger.how == 1u ? kw_dma_release(DMA, chan) : kw_dma_wait(DMA, chan, 0u);
+    kw_stub_pretend(NULL, 0u);
+}
+static void nothing(void *arg) { (void)arg; }
+static void test_stranger(void)
+{
+    uint32_t n, k, tries = 0u;
+
+    for (k = 0; k < sizeof out; k++)
+        out[k] = (uint8_t)(k * 13u + (k >> 8));
+    for (k = 0; k < 12u; k++) {                             /* write or read, one of the two channels, one of three calls */
+        const uint32_t write = k & 1u;
+
+        stranger.side = k >> 1 & 1u;
+        stranger.how = k >> 2;
+        world();
+        for (n = 1u; n < 180u; n++) {
+            int r;
+
+            memset(array[0] + 0x10000u, 0xFF, 0x1000u);
+            if (!write)
+                memcpy(array[0] + 0x10000u, out, 256u);
+            memset(in, 0, sizeof in);
+            stranger.busy = 0u;
+            kw_sim_at_access(n, cut, NULL);
+            r = write ? kw_flash_write(&kw_dev_nor0, 0x10000u, out, 256u) : kw_flash_read(&kw_dev_nor0, 0x10000u, in, 256u);
+            kw_sim_at_access(1u << 30, nothing, NULL);
+            CHECK(r == KW_OK && memcmp(write ? array[0] + 0x10000u : in, out, 256u) == 0);
+            if (stranger.busy) {
+                /* kw_dma_wait() does the work of the handler first, and the transfer may end by that */
+                CHECK(stranger.r == KW_EPERM || (stranger.how == 2u && stranger.r == KW_OK));
+                tries += stranger.r == KW_EPERM;
+            }
+            CHECK(clean() && trip().trips == 0u && spi_world_dma(0)->dma == DMA);
+        }
+    }
+    CHECK(tries >= 6u);                                     /* stop and release, for the channels of a read and of a write */
 }
 
 /* The helper of the controller drivers: a stranger costs the bus nothing, a wrong register costs it its DMA. */
@@ -400,6 +460,8 @@ int main(void)
     test_data_by_dma();
     test_door();
     test_helper();
+    if (KW_SWEEP_MUTANT == 0)
+        test_stranger();
 #endif
     if (KW_SWEEP_MUTANT == 0 || (KW_GUARD_MUT & KW_GUARD_BIT(SPI_LIFE)) != 0u) {
         test_life();

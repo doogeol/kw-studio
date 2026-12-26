@@ -123,7 +123,8 @@ int kw_dma_request(const struct kw_device *dev, uint32_t chan, uint32_t req,
  * thread can start one in between.
  * The channel has left the caller when the call returns, whatever the result: no callback of it runs or
  * will be called, and the caller makes no further call for it.
- * Returns KW_OK; KW_EINVAL (not claimed); KW_ETIMEOUT: the hardware did not confirm the stop. The class
+ * Returns KW_OK; KW_EINVAL (not claimed); KW_EPERM: as for kw_dma_stop(), the one result that changes nothing;
+ * KW_ETIMEOUT: the hardware did not confirm the stop. The class
  * keeps the channel as lost: nobody can start it, its controller can be neither suspended nor removed until
  * a kw_dma_request() for it finds it stopped, and the buffers of the transfer follow the rule at kw_dma_stop().
  * Context: thread or boot.
@@ -220,7 +221,10 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
  *               keeps off, is the consumer's again: the controller has had the time of this call to write
  *               what it had loaded and gets nothing more. Every other buffer may still be read and
  *               written: keep it mapped. Call again, or release the channel;
- *   KW_EINVAL   not claimed.
+ *   KW_EINVAL   not claimed;
+ *   KW_EPERM    the data of a flash go through this channel now, and the caller does not hold the bus of its SPI
+ *               controller: nothing has changed. Else the driver of the flash would take a page that was cut for
+ *               a complete one.
  * Context: as kw_dma_start().
  */
 int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left);
@@ -252,7 +256,8 @@ int kw_dma_poll(const struct kw_device *dev);
  *   timeout_us  microseconds after which the transfer is stopped as by kw_dma_stop().
  * Returns KW_OK (complete; when the completion is only found by the final stop, done() is not called);
  * KW_EIO (ended with an error); KW_ETIMEOUT (not finished in time: stopped. If kw_dma_status() still
- * says KW_DMA_BUSY, the hardware did not confirm the stop: see kw_dma_stop()); KW_EINVAL (not claimed).
+ * says KW_DMA_BUSY, the hardware did not confirm the stop: see kw_dma_stop()); KW_EINVAL (not claimed);
+ * KW_EPERM (not finished in time, and not stopped: see kw_dma_stop()).
  * Busy-waits. Context: boot, or a thread.
  */
 int kw_dma_wait(const struct kw_device *dev, uint32_t chan, uint32_t timeout_us);
@@ -308,7 +313,8 @@ struct kw_dma_ops {
      * the channel is idle, stays idle, and nothing of the driver's memory is taken. Its first statement asks
      * KW_DMA_ISSUE(): nobody but the class core may call it. */
     int (*start)(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl);
-    /* Abort the channel, wait (bounded) until the hardware confirms, clear its interrupt causes, free
+    /* stop and left: their first statement asks KW_DMA_SLOT().
+     * Abort the channel, wait (bounded) until the hardware confirms, clear its interrupt causes, free
      * its descriptors. KW_OK: stopped, *left = bytes not written to the destination (0 when the
      * transfer had finished). KW_EIO: stopped, and an error of the transfer was pending in the
      * hardware. KW_ETIMEOUT: not confirmed, nothing is freed. */
@@ -364,6 +370,11 @@ uint32_t kw_dma_id4(uintptr_t addr);
  * runs. y: src and dst as the hardware or the program holds them NOW, len: the bytes of the piece, dir and flags of the transfer.
  * KW_EGUARD: as above; the driver stops the channel and reports KW_EIO with kw_dma_complete(). Lock held.
  *
+ * KW_DMA_SLOT(any, dev, chan, slots): the FIRST statement of stop() and left(), which have an address as well: that of the registers
+ * of the channel. For a number that the class core never gives they are those of another device, and a stop writes.
+ *   slots  a constant: the channels for which the driver has data. Not nchan, which is RAM.
+ * KW_OK; KW_EGUARD: no such channel, so somebody has called past the class: a trip. The driver has touched nothing. Lock held.
+ *
  * KW_DMA_LIFE(any, dev, what): the first question of probe() and resume(), with KW_DMA_LIFE_START, and of suspend() and remove(),
  * with KW_DMA_LIFE_STOP. Is it the driver core that calls? Somebody who has found the function in dev->drv would stop the channels
  * in the middle of the data of a flash. KW_OK; KW_EGUARD: this device is not being started, or stopped, now: a trip. The driver
@@ -374,6 +385,7 @@ uint32_t kw_dma_id4(uintptr_t addr);
 #ifdef KW_MODULE_BUILD
 #define KW_DMA_ISSUE(any, dev, chan, x, wl, lo, hi)     ((void)(chan), (void)(wl), KW_OK)
 #define KW_DMA_REISSUE(any, dev, chan, y, wl, lo, hi)   ((void)(y), KW_OK)
+#define KW_DMA_SLOT(any, dev, chan, slots)              ((void)(chan), KW_OK)
 #define KW_DMA_LIFE(any, dev, what)                     KW_OK
 #else
 #define KW_DMA_ISSUE(any, dev, chan, x, wl, lo, hi)     KW_DMA_ISSUE_(any, dev, chan, x, wl, lo, hi)
@@ -384,13 +396,18 @@ uint32_t kw_dma_id4(uintptr_t addr);
 #define KW_DMA_REISSUE_(any, dev, chan, y, wl, lo, hi)  KW_DMA_REISSUE_##any(dev, chan, y, wl, lo, hi)
 #define KW_DMA_REISSUE_0(dev, chan, y, wl, lo, hi)      ((void)(y), KW_OK)
 #define KW_DMA_REISSUE_1(dev, chan, y, wl, lo, hi)      kw_dma_reissue(dev, chan, y, wl, lo, hi)
+#define KW_DMA_SLOT(any, dev, chan, slots)              KW_DMA_SLOT_(any, dev, chan, slots)
+#define KW_DMA_SLOT_(any, dev, chan, slots)             KW_DMA_SLOT_##any(dev, chan, slots)
+#define KW_DMA_SLOT_0(dev, chan, slots)                 ((void)(chan), KW_OK)
+#define KW_DMA_SLOT_1(dev, chan, slots)                 ((chan) < (slots) ? KW_OK : kw_dma_no_slot(dev, chan))
 #define KW_DMA_LIFE(any, dev, what)                     KW_DMA_LIFE_(any, dev, what)
 #define KW_DMA_LIFE_(any, dev, what)                    KW_DMA_LIFE_##any(dev, what)
 #define KW_DMA_LIFE_0(dev, what)                        KW_OK
 #define KW_DMA_LIFE_1(dev, what)                        kw_dma_life(dev, what)
-/* Private: the cold half of the first two, and the third. how: wl, and KW_DMA_AGAIN for a transfer that runs. */
+/* Private: the cold half of the first two, and the others. how: wl, and KW_DMA_AGAIN for a transfer that runs. */
 #define KW_DMA_AGAIN        0x100u
 int kw_dma_issue_cold(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t how);
+int kw_dma_no_slot(const struct kw_device *dev, uint32_t chan);
 int kw_dma_life(const struct kw_device *dev, uint32_t what);
 /* A start of the data phase of a flash. In kw_dma_chan.flags only, never in kw_dma_xfer.flags; it opens nothing by itself. */
 #define KW_DMA_F_OWNER      0x80u
