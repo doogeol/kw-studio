@@ -1738,7 +1738,7 @@ clean-up swallows at most 4096 bytes.
    without its last field, what is missing is not checked: the device decides.
 2. `xfer update put fw|bl1 <size> [down] [force]` (`--downgrade`, `--force`: the flags of `kw_update_begin()`, OP-13); serve the blocks; the result
    line of `update put` and `$KX,n,0,r`. `--raw`: the two-prompt upload of the boot area (`kwimg.py send`) for a firmware without `KW_CFG_XFER`.
-3. Without `--trial`: done; the image is installed and nothing starts it (boot-firmware F6); print `update status`. With `--trial SEC`
+3. Without `--trial`: done; the image is installed; behind a BL1 the next reset tries a firmware without a watchdog, which the tool says, else nothing starts it (boot-firmware F6, changed 2026-12-26); print `update status`. With `--trial SEC`
    (1..255): read `update status`, take the slot of the type that does not run and holds the version of the file, send `update trial
    <slot> SEC` (OP-14); the device resets. Send `version` and `status` once per second for at most SEC + 30 s (a trial image that hangs
    comes back only after its SEC seconds).

@@ -13,7 +13,8 @@ in the `docs` folder of the repository.
 drivers for UART, eMMC and SPI NOR. The chip has no test port, so nothing else can pass there: a state word gets onto the medium
 through a driver or not at all.
 
-> **The runs for the chips with a Cortex-M0 have no kw-rtos in them.** kw-rtos has no board with one of these chips, so `--fw` takes a small
+> **The runs for the chips with a Cortex-M0 have no kw-rtos in them.** kw-rtos has a board with the number of one of them (`ref_m0`, chip
+> 0x4B01), but its clock and its addresses are others, and it cannot run on this chip. So `--fw` takes a small
 > stand-in made by `standin/make_fw.py`. A pass with it says something about the ROM code and the BL1 and nothing about kw-rtos.
 > `run.py` says for every firmware image whether it is the stand-in.
 
@@ -161,14 +162,20 @@ With the builds of 2026-12-26:
 | `kwref_arm_h` | stand-in | 10.3, 13.3, 15.3 | the 5 of the direct path on the eMMC, 4 on SPI NOR |
 
 `install`: the firmware keeps up with the line; at most 59 bytes waited (GCC 13.3), and its receive ring has room for 256. A kw-rtos from
-before 2026-12-26, step `m3-chain-fix`, fails it and `install-cut`: it lost bytes at 115200 baud with a CPU clock of 8 MHz.
+before 2026-12-26, step `m3-chain-fix`, fails it and `install-cut`: it lost bytes at 115200 baud with a CPU clock of 8 MHz. One from
+before step `owner-decisions` of the same day fails both, too: it wrote the trial word when the trial was asked for, not before the
+header as contract 4.2 says, so a power cut left a complete new header that nothing called a trial.
+With the firmware of that step all 29 scenarios were run again with 13.3 on both boards, and `install`, `install-cut`,
+`trial-by-firmware` and `fw-trial-hang` with a firmware of 10.3 and of 15.3 (ROM and BL1 of 13.3).
 
 A firmware built for the other board is refused by the BL1 of `ref_m3` and of `ref_m3_n` with 17; the ROM, which knows no board, starts it.
 
-Three rules are easy to break and have scenarios of their own:
+Four rules are easy to break and have scenarios of their own:
 
 - `stream-bl1` (story C8) with `--medium nor`: a BL1 that came by stream is told `medium` = 4 and has to find the firmware on every
   storage medium it was built for, not only on the first one of its board.
+- `install-cut`: the trial word has to be on the medium before the header [4.2]. A complete header without it is an image that no
+  loader tries and that nobody has confirmed.
 - `install`: the firmware has to take its file at the pace of the line, at the CPU clock of a reset, while it writes the medium.
 - `emmc-half-way`: an eMMC that stops answering during its identification still gets a CMD0 before an image of another medium starts.
 
@@ -191,10 +198,12 @@ A new chip is a new file in `chips/`; another controller is a class in `hosts.py
 - No watchdog model, because no loader has a driver for one: where an image hangs, the test resets the chip itself. So of the stories C2, C4
   and C5 only a part is shown: flag 2 is always clear, reset reason 3 never appears, and nobody measures the deadline of a trial.
 - The power cuts of `install-cut` leave a write done in full, by half or by a quarter. No block becomes unreadable, no cell reads
-  differently from one time to the next, and the blocks of a write reach the medium in their order.
+  differently from one time to the next, and the blocks of a write reach the medium in their order. Where the header is complete, a
+  BL1 starts the new image, which hangs; the test ends that trial with a power cycle, no watchdog does.
 - DMA of the firmware is not in the models; `boot_shell` works without.
 - The supply ramp of the eMMC is not judged, only the 74 clocks before the first command.
-- After a start from the stream the contract does not say to which medium the four reject codes belong: they are not compared then.
+- After a start from the stream the four reject codes are not compared. The contract says to which medium they belong (5.2);
+  `contract.predict()` does not follow a ROM over the media that it could not open.
 - The BL1 takes the chip id from the ROM's information block. A wrong number in its own table is visible here only in the header
   of its image.
 - `--medium emmc-user` needs a ROM built for that layout, and no board of the ROM project has it. Take a copy of that project with

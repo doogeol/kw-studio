@@ -23,6 +23,9 @@ NOR slot is refused before anything is sent (4.2, 8); an image is for the boards
 (`include/kw/boot.h`, `subsys/boot/kw_boot.c`, `tests/subsys/boot`, `tests/target/kernel`): 3.2 and 4.1 show it with the changes it
 still gets; section 9 lists them.
 
+Amended 2026-12-26, decision of the owner: `kw_update_finish()` writes the trial word before the header, as contract 4.2 orders, so an
+installed firmware is tried at the next reset behind a BL1 (F5, F6, 3.3, 4.2, 4.5). This reverses the sentence on F6 above.
+
 ## 1 Decisions
 
 **F1. Component `boot` in `subsys/boot/`** with three parts: `kw_boot.c` (information block and request; the component is switched by
@@ -73,18 +76,24 @@ slot numbers do [C]. Rejected: the table in the image with a comparison at start
 
 **F5. One streaming writer** takes the image file as the packing tool wrote it, holds back the header (128 bytes of RAM; the other 384
 bytes of its block are ignored by contract 2.1) and checks it BEFORE it changes anything on the medium; then it writes in the order of
-contract 4.2 (destroy header, erase, payload, read back and compare the CRC, state record without a word, header last) and never touches the slot the system runs from. A wrong
+contract 4.2 (destroy header, erase, payload, read back and compare the CRC, state record with the trial word (F6), header last) and never touches the slot the system runs from. A wrong
 file (other board, old version, an upload shifted by one byte) therefore leaves the fall-back copy as it was; in the first form
 `kw_update_begin()` destroyed it before a byte of the new image had been seen. Rejected: header first with a "valid" flag; image in a
 file, then copied.
 
-**F6. Installing starts nothing; one trial call for both paths.** (OP-14) `kw_update_finish()` leaves the slot NEW: no loader starts it as
-long as a confirmed image exists, on either path, whatever resets the device in between. `kw_update_trial(slot, wdt_s)` sets the trial word
-of that slot, writes the request (slot, watchdog seconds 0..255) and resets. On the direct path the ROM consumes the request and arms
-the watchdog. On the BL1 path BL1 acts on the trial word in storage and arms the watchdog with the seconds, which the ROM leaves in the
-request for it [C 5.3]. BL1 images are always tried through the request. In the earlier form `kw_update_finish()` set the trial word: on the
-BL1 path any later reset, a crash of the running image or a power cycle days later, then started the new image without watchdog
-seconds, and one that hung stopped the device. More than 255 seconds is `KW_EINVAL` (unchecked, 300 s would have become 44 s and set a
+**F6. Installing writes the trial word; one trial call for both paths.** (OP-14, reversed by the owner on 2026-12-26) `kw_update_finish()`
+writes the trial word before the header, in the order of contract 4.2, and leaves the slot PENDING. So no power cut leaves a complete new
+header that nothing calls a trial; until that day the slot was NEW and `kw_update_trial()` set the word later.
+`kw_update_trial(slot, wdt_s)` writes the request (slot, watchdog seconds 0..255) and resets; it sets the trial word only in a slot
+that is NEW, one that a tool filled. On the direct path the ROM consumes the request and arms the watchdog. On the BL1 path BL1 acts on
+the trial word in storage and arms the watchdog with the seconds, which the ROM leaves in the request for it [C 5.3]. BL1 images are
+always tried through the request.
+The price, accepted with the decision [C 4.4, row "(4) header"]: on the BL1 path any reset between the installation and
+`kw_update_trial()` starts the new firmware on trial with the default seconds of the BL1 build only, and one that hangs then stands
+until something resets the chip. So an application calls `kw_update_trial()` right behind `kw_update_finish()`, or `kw_update_revoke()`. A
+PENDING slot also keeps an update of the other pair waiting (`KW_EBUSY`) from the installation on. Only an image that nothing can try
+stays NEW: one that the ROM loads on a chip with `KW_CFG_BOOT_NO_RETAINED_RAM`, installed without the CONFIRMED flag.
+More than 255 seconds is `KW_EINVAL` (unchecked, 300 s would have become 44 s and set a
 firmware-owned bit [S: check]). Rejected: two calls the application must choose between.
 
 **F7. Confirmation is explicit.** `kw_update_confirm()` is called by the application after its own checks; it sets the confirm word of
@@ -298,8 +307,8 @@ static inline int kw_boot_trial_pending(void) { return 0; }
 enum kw_update_state {
     KW_UPD_EMPTY,       /* header block all 0x00 or all 0xFF */
     KW_UPD_INVALID,     /* header refused: see reject */
-    KW_UPD_NEW,         /* usable, no state word set: what kw_update_finish() leaves; nothing starts it by itself */
-    KW_UPD_PENDING,     /* usable, trial word set, not tried yet */
+    KW_UPD_NEW,         /* usable, no state word set: placed by a tool, or nothing can try it (F6) */
+    KW_UPD_PENDING,     /* usable, trial word set, not tried yet: what kw_update_finish() leaves */
     KW_UPD_TRIED,       /* usable, trial set and at least one tried word, not confirmed: a trial did not end well */
     KW_UPD_CONFIRMED
 };
@@ -350,9 +359,9 @@ int kw_update_begin(struct kw_update *u, uint32_t type, uint32_t flags);
  * anti-rollback level or the rule of F15; KW_ENOSPC larger than the slot; KW_EINVAL more bytes than the
  * header announced; KW_EIO. */
 int kw_update_write(struct kw_update *u, const void *data, uint32_t len);
-/* Ends the file: reads the payload back and compares the CRC, writes the state record without a word (F17: with the
- * confirm word), then the header block; reads the header back. Afterwards the slot is KW_UPD_NEW (or CONFIRMED) and
- * starts only through kw_update_trial(). KW_OK; KW_EINVAL file too short; KW_EIO (slot without header). */
+/* Ends the file: reads the payload back and compares the CRC, writes the state record with the trial word (F17: with the
+ * confirm word), then the header block; reads both back. Afterwards the slot is KW_UPD_PENDING (or CONFIRMED); behind a
+ * BL1 the next reset tries it, else kw_update_trial() (F6). KW_OK; KW_EINVAL file too short; KW_EIO (slot without header). */
 int kw_update_finish(struct kw_update *u);
 /* Gives up an open update; if the header was already destroyed the slot stays without header. */
 void kw_update_abort(struct kw_update *u);
@@ -614,8 +623,9 @@ kw_update_write(u, data, len)        per byte of the image file, by position:
 kw_update_finish(u)
     pos != total -> KW_EINVAL;  kw_part_sync(p)
     read the payload back in blocks, c = kw_crc32(c, block, n) over payload_size bytes; c != payload_crc -> KW_EIO
-    state record: no word: the slot is NEW (F6);  CONFIRMED flag: confirm word hdr_crc ^ 0x4B4F4B4F at 0
-                  NOR  nothing, or 4 bytes at 0x200 (the head is erased)   eMMC  block 1 = 0xFF..., with the word if any
+    state record: trial word hdr_crc ^ 0x4C495254 at 16 (F6);  CONFIRMED flag: confirm word hdr_crc ^ 0x4B4F4B4F at 0
+                  NOR  4 bytes at 0x210 or 0x200 (the head is erased)      eMMC  block 1 = 0xFF... with the word
+                  kw_part_sync(p); read the record back and compare -> KW_EIO
     header:       NOR  the 128 header bytes at offset 0                    eMMC  block 0 = head[] and 0xFF, in the static block buffer
     kw_part_sync(p); read the header back and compare -> KW_EIO
 
@@ -682,9 +692,9 @@ PENDING slot cannot repeat a bad image for ever.
 | destroy header, erase | header programmed to 0 in part, or erased: magic or CRC fails | old image whole, or block 0 zero | R (or, before the first changed bit, whatever was chosen before) |
 | payload | no header | no header | R |
 | state record | no header | no header | R |
-| header | part of the bytes programmed: CRC fails; or complete | garbage block: CRC fails; or complete | R; if complete X is NEW on both paths: nothing starts it before `kw_update_trial()` |
-| any reset or power loss between finish and trial | NEW | NEW | R |
-| trial word | not set, or set | old or new; with a plain write the state block may be garbage or unreadable (X shows NEW, or reject 0x10) | R, or as the next row |
+| header | part of the bytes programmed: CRC fails; or complete | garbage block: CRC fails; or complete | R; if complete X is PENDING, as in the next row |
+| any reset or power loss between finish and the reset of `kw_update_trial()` | PENDING | PENDING | BL1 path: X is tried once, with the default seconds of the BL1 only; direct path, or X a BL1: R, `kw_update_trial()` again |
+| trial word of a NEW slot | not set, or set | old or new; with a plain write the state block may be garbage or unreadable (X shows NEW, or reject 0x10) | R, or as the next row |
 | trial word written, power lost before the reset | PENDING | PENDING | BL1 path: X is tried once, without watchdog seconds; direct path: R, `kw_update_trial()` again |
 | trial running (hang, fault, reset) | BL1 path: TRIED; direct path: PENDING until R marks it TRIED | the same | R; result RETURNED |
 | trial running, power lost | BL1 path: TRIED; direct path: PENDING | the same | R; result NONE; direct path: `kw_update_trial()` again |
@@ -785,14 +795,14 @@ written holds garbage).
 | U1 start | contract I1..I4; `cores` below, equal to and above the gates; (OP-01) a block with 4 cores, `KW_BOOT_NUM_CPUS` 4, build for 2; requests R1..R4; a start with `fw_how` 2 and one with `bl1_how` 2; clock: flag 5 with the right rate, with a wrong rate, `clk_hz` 0 with and without flag 5; the same on a board with the clock hook; `KW_CFG_BOOT=0` | fields equal / NULL and `KW_ENOENT`; `kw_boot_cores()` = the smaller of block and build / fatal 6 above the gates; 2, no fatal, cores 2 and 3 stay parked (also in `tests/emu/kernel`); firmware bits returned and the request word cleared, bit 17 kept and `kw_boot_trial_pending()` 1 only in the trial starts, 0 after `kw_boot_trial_end()`; right rate: `kw_boot_clock_ready()` 1; wrong rate: fatal 6 without the hook, runs with it, and the hook runs once in every case (INT-10); 0 without flag 5 runs; the inlines compile, `kw_boot_cores()` = `KW_CFG_NUM_CORES` |
 | U2 states | contract E1..E9 in a slot, each state word combination at the 16-byte offsets | state and reject code |
 | U3 places | (OP-11) build tests: three overlays with a partition one unit off, in the wrong area, of the wrong size; slots on two devices; no slot 4. Run time: every medium; a start from another medium and by stream; `medium` 0, 4 and an unknown code; `kw_update_init()` before the storage device is ready, then again | the build stops with `slot <n> is not where boot contract 3 puts it`, the message of the generator, the `#error`; no slot counts as running; `KW_ENODEV`, then `KW_OK` |
-| U4 update | all media x both types x chunk sizes 1, 7, 512, 4096; bytes 128..511 of the file other than 0xFF | NEW, no state word set; medium equals the file except the state block and bytes 128..511, which are 0xFF; header block written last; no write to the running slot |
+| U4 update | all media x both types x chunk sizes 1, 7, 512, 4096; bytes 128..511 of the file other than 0xFF | PENDING, the trial word set and no other; medium equals the file except the state block and bytes 128..511, which are 0xFF; header block written last; no write to the running slot |
 | U5 refusals | each check of F10 with the code of contract 2.3 (`flags_req`, `min_rom`, both windows, `payload_size` 0xFFFFFFFF among them); a file for another board; a file whose second entry is this board (accepted); a file shifted by one byte; version not above; level below the floor of its type; F15 in both directions; too long; too short; running slot unconfirmed; last confirmed slot as target, with and without FORCE; CONFIRMED with DOWNGRADE; read-only partition; (OP-15, NOR) one 4 KiB unit of the slot write-protected, before `begin`, `trial`, `confirm`, `revoke`; other pair pending; missing BL1 partition | the error code of 3.3; for every refusal before byte 512 the target slot is bit for bit as before; `KW_EPROT` with no program or erase command on the bus, and the call passes after the range was opened; `KW_ENODEV` |
 | U5a write protection (nor-user) | the chip model of nor-user 10 as medium, W25Q128JV and MX25L12833F: target slot protected from its head, only its tail, not at all; the running slot protected at `confirm`; range opened with `VOLATILE`, power cut during the update; a stored range over slot 4 and a `tried` write as BL1 does it | `KW_EPROT` from `begin` x2 with nothing sent but status reads; `KW_OK`; `KW_EPROT` from `confirm`; the stored range is back after the cut; the word stays unset |
 | U6 power cut | cut at every storage call n of begin .. finish .. trial .. confirm .. revoke and of the BL1 mirror, both media, both NOR cut modes; then a reference loader written in the test from contract 4.1 (ROM form with two passes, and BL1 form); on the eMMC with reliable and with plain single-block writes | it always starts an image whose payload CRC is right: the old confirmed one or the complete new one; a cut between finish and trial starts the old one; a failed trial never starts again; plain write: "slot rejected or unconfirmed, the confirmed partner starts" is allowed for the slot being written |
 | U7 trial | request bytes for slot 4, 10 s; 255, 256 and 300 s; slot 0 and 5, the running slot, a CONFIRMED, a TRIED, an EMPTY one, one while another is PENDING; the old image R and the new image X run after each other through the real `kw_boot_init()` and a model of the ROM's request handling and of a BL1: X confirms / X hangs / X is refused / power cycle; a reset between finish and trial on the BL1 path; (OP-10) flag 2 set and X starts supervision first, then hangs | contract R1 plus bit 17; `KW_EINVAL` for more than 255; `KW_EINVAL` x 2, `KW_EPERM` x 3, `KW_ENOENT`, `KW_EBUSY`; results TRIAL then NONE / RETURNED and slot TRIED / RETURNED / NONE; R starts; `KW_EPERM`, no feed in the model's log, and the model's watchdog brings R back |
 | U8 confirmation | firmware; BL1 on trial (BL1 word written first: write log); repeated; read-only BL1 partition; (OP-13) a lower and an equal version installed with `down`, tried, confirmed by the plain call, for a firmware and for a BL1, then the reference loader; the call in a start of a confirmed image beside a higher confirmed partner; after `kw_update_mirror_bl1()`; floors per type | state words equal the contract's values (E1); no second write; `KW_EPERM` with the firmware confirmed, `kw_boot_trial_pending()` 0; the other header is gone and the next start takes the new image; no write; the mirror stays; each floor raised after its own confirmation, never before |
 | U9 revocation | running slot; other slot on NOR; last confirmed slot of a pair | `KW_EPERM`; zeros programmed, no erase; `KW_EPERM` |
-| U10 shell | `update put` with the two prompts; command line ended by CR, LF, CR LF; a lost byte in step 2; a wrong file in step 1; `boot` for I1, I3 | NEW for all three line ends; abort after 3 s of silence, slot without header; refusal with the other slot unchanged; the printed lines |
+| U10 shell | `update put` with the two prompts; command line ended by CR, LF, CR LF; a lost byte in step 2; a wrong file in step 1; `boot` for I1, I3 | PENDING for all three line ends; abort after 3 s of silence, slot without header; refusal with the other slot unchanged; the printed lines |
 | U11 BL1 mirror | BL1 confirmed in slot 2, older one in slot 1; then a firmware with `min_bl1` of the new one | refused before the mirror (`KW_EVERSION`), accepted after it; slot 1 equals slot 2 with the confirm word |
 
 `tests/tools/test_kwimg.py`: `pack --raw` of E1's payload gives E1 byte for byte; `pack` of a linked firmware ELF (stack and `.bss`

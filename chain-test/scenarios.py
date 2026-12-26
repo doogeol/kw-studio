@@ -196,7 +196,7 @@ class Test:
         got, want, wrong = entry.info, start.info, []
         names = ["rom", "medium", "cores", "flags", "bl1_slot", "bl1_how", "fw_slot", "fw_how", "bl1_version"]
         streamed = start.how == c.HOW_STREAM or want.bl1_how == c.HOW_STREAM
-        if not streamed:                                 # after a stream the contract does not say of which medium the codes are
+        if not streamed:                                 # after a stream predict() does not know which medium was opened last [5.2]
             names.append("reject")
         for name in names:
             if getattr(got, name) != getattr(want, name):
@@ -440,8 +440,12 @@ def install(t):
         starts = {2: [(BL1, 2, 2), (FW, 3, 1)], 4: [(BL1, 1, 1), (FW, 4, 2)]}[slot]
         t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], (1, 2, 1, 2), cold=True)
         _install(t, b, kind, image, slot)
-        t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], cold=True)                 # installed is not started
+        if slot == 2:                                    # the ROM goes by the request alone: installed is not started
+            t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], cold=True)
+            t.check(c.state(b.content(2)) == (False, True, 0), "the state words of slot 2 are not what the installation left")
+        written = len(b.state_writes)
         t.check(b.ask_for_trial(t.trial_line.format(slot=slot, seconds=10), slot), "the firmware did not ask for a reset")
+        t.check(len(b.state_writes) == written, f"the trial word was there, and yet: {b.state_writes[written:]}")
         t.expect(b, starts)
         t.check(b.confirm(t.confirm_line, [slot]) is True, f"the firmware did not confirm slot {slot}")
         t.expect(b, [(stage, n, 1) for stage, n, _ in starts], cold=True)
@@ -453,13 +457,14 @@ def _install(t, b, kind, image, slot):
     t.check(wrong is None, f"the firmware did not install the {kind} image: {wrong}" + "".join(f"; {fault}" for fault in b.faults))
     data = b.content(slot)
     t.check(data[:128] == image.data[:128] and data[c.PAYLOAD_AT:] == image.data[c.PAYLOAD_AT:], f"slot {slot} is not the file")
-    t.check(c.state(data) == (False, False, 0), f"slot {slot} has a state word right after the installation")
+    t.check(c.state(data) == (False, True, 0), f"slot {slot} does not have the trial word alone right after the installation")
 
 
 @scenario("install-cut", own_drivers=True)
 def install_cut(t):
-    """[4.4] The power fails behind and inside of every write of an installation. The file is a short one that hangs if it starts."""
-    count = 0
+    """[4.2, 4.4] The power fails behind and inside of every write of an installation. The file is a short one that hangs if it
+    starts. A complete new header has its trial word, always: behind a BL1 the next start is the trial, on the direct path none is."""
+    count = tried = 0
     for b, first, codes in _both_paths(t):
         image = c.hanging(c.FIRMWARE, t.chip, t.fw.header.version + 1)
         for slot in (3, 4):
@@ -475,12 +480,22 @@ def install_cut(t):
                 data = after.content(4)
                 if not loader.reject(data, c.FIRMWARE, c.SLOT_SIZE[4]):   # a loader takes this header, the old one or the new one
                     t.check(not loader.load(data), f"{where}: there is a header without its payload")
-                    t.check(data[:128] != image.data[:128] or c.state(data) == (False, False, 0), f"{where}: header with a state word")
+                complete = data[:128] == image.data[:128]
+                if n + 1 == len(b.cuts) and keep == len(new):
+                    t.check(complete, f"{where}: the last write of an installation is not that of the header")
+                t.check(not complete or c.state(data) == (False, True, 0), f"{where}: a complete header without its trial word")
+                if complete and first:
+                    for start in range(t.trials):
+                        t.expect(after, first + [(FW, 4, 2)], codes + (2, 1), cold=True, end="hang")
+                        t.check([w[:3] for w in after.state_writes] == [(BL1, 4, at) for at in c.TRIED_AT[:start + 1]],
+                                f"{where}: state words written up to trial start {start + 1}: {after.state_writes}")
+                    tried += 1
                 run = t.expect(after, first + [(FW, 3, 1)], cold=True, settle=False)
-                t.check(run.info.reject[2] == 1, where)
+                t.check(run.info.reject[2] == 1 and (not complete or run.info.reject[3] == 2), where)
                 count += 1
         _install(t, after, "fw", image, 4)               # behind the last cut: the same file once more
-    return f"{count} cuts on both paths: slot 3 starts every time, never a header without its payload; a second installation works"
+    return f"{count} cuts on both paths: never a header without its payload or its trial word; after {tried} of them the BL1 tries the " \
+        f"new image {_times(t.trials)}; then, and after all others at once, slot 3; a second installation works"
 
 
 @scenario("trial-bl1")
