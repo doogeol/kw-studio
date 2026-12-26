@@ -81,6 +81,9 @@ Written by the packing tool of the image's project, never changed afterwards. Re
 Other codes: 0x00 slot not examined, 0x01 slot started, 0x02 passed 0x10..0x1B and was not loaded. Whole blocks are read, so T, not
 payload_size, decides what RAM is written. Arithmetic must not wrap: sizes are tested before they are added.
 
+The order of 0x10 has one exception: the state block is read only after the header has passed 0x11 to 0x1B, so a slot whose header is
+bad and whose state block cannot be read reports the header code.
+
 ### 2.4 Signature block (no scheme is defined in 1.0)
 
 Bytes 0..1 scheme (0 invalid, 1..0x7FFF for later revisions, 0x8000..0xFFFF private), bytes 2..3 length of the scheme data, then the
@@ -347,14 +350,21 @@ float), 0x06 Cortex-M7 (no FPU use), 0x07 Cortex-M7 FPv5-SP, 0x08 Cortex-M7 FPv5
 A chip accepts every kind its CPU executes (a chip with a Cortex-M4F: 0x04 and 0x05; with a Cortex-M0+: 0x01 and 0x02).
 
 **9.2 Identities (placeholders until real parts exist):** chips 0x4B01 "kwref_arm" (reference), 0x4B02 "kwref_arm_s" (derived: less RAM, fewer
-cores); boards 0x0001 "ref_m0", 0x0002 "ref_m0_n" (derived). Chip ids 0 and 0xFFFF are never used. A silicon revision is no identity:
+cores), 0x4B03 "kwref_arm_m3" (reference, Cortex-M3); boards 0x0001 "ref_m0", 0x0002 "ref_m0_n" (derived), 0x0011 "ref_m3", 0x001A "ref_m3_n"
+(derived). Chip ids 0 and 0xFFFF are never used. A silicon revision is no identity:
 it shows in the ROM version, or a stage reads it from the chip. ROM versions are counted in one register across all chips of this
-contract: every new mask, of whichever chip or revision, takes the next number (placeholders: kwref_arm = 1, its revision = 2, kwref_arm_s = 3).
+contract: every new mask, of whichever chip or revision, takes the next number (placeholders: kwref_arm = 1, its revision = 2, kwref_arm_s = 3,
+kwref_arm_m3 = 4).
 So `min_rom` and a work-around chosen by ROM version mean the same on every chip an image lists. Chip ids 0x4B70..0x4B7F are for test
 chips inside the projects, never a real part.
 
 **9.3 Placeholder chip of the examples:** ROM 0x00000000, 16 KiB; code RAM 0x10000000, 128 KiB; data RAM 0x20000000, 64 KiB (D =
 0x20000000); loader area 0x1001C000..0x1001FFFF; 2 cores; accepts CPU kind 0x01; ROM version 1; reset clock 8 MHz; stream 115200 baud, 8N1; eMMC supply ramp 35 ms; no watchdog from reset.
+
+**Placeholder chip kwref_arm_m3 (0x4B03):** the same memories, loader area, reset clock, stream and supply ramp as the chip above, 2 cores, no watchdog from reset;
+accepts CPU kind 0x03; ROM version 4; media 1, 3, stream; RAM survives a warm reset. Its boards: 0x0011 with the slots in the boot areas of the
+eMMC, 0x001A without eMMC, with the slots in SPI NOR; the ROM is built with board id 0. The addresses of its devices are no part of this
+contract; the data sheet of the placeholder, `chip-kwref_arm_m3.md`, has them.
 
 ## 10 Examples
 
