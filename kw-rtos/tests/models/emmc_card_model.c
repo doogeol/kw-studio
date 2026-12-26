@@ -392,6 +392,8 @@ static void judge(struct emmc_card *c, uint8_t index, uint32_t block, uint32_t c
         violation(c, "eMMC: a write to a forbidden range", index, block);
 }
 
+void emmc_card_no_transfer(struct emmc_card *c) { c->count_told = 0; }
+
 void emmc_card_forbid(struct emmc_card *c, uint32_t area, uint32_t lo, uint32_t hi)
 {
     c->forbid_area = (uint8_t)area;
@@ -681,6 +683,9 @@ int emmc_card_cmd(struct emmc_card *c, uint8_t index, uint32_t arg, uint32_t res
                                         : "eMMC: command while the device is busy", index, arg);
     }
     c->clock_moved = c->slow_set = 0;
+    if (index == 4u || index == 15u || (index >= 26u && index <= 29u) || index == 42u || index == 56u || index >= 60u ||
+        (index == 38u && arg != 0u && arg != 1u && arg != 3u))
+        violation(c, "eMMC: a command that nobody may send", index, arg);
     paired = index == 18u || index == 25u;
     if (c->count_valid && c->count_told && !paired)
         violation(c, "eMMC: a command between CMD23 and its transfer", index, arg);

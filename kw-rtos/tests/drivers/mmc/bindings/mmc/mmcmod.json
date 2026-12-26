@@ -1,5 +1,5 @@
 {
-  "doc": "test host of class mmc whose driver arrives at run time",
+  "doc": "test host of class mmc whose driver would arrive at run time: the generator refuses it (tests/tools/test_kwdt_model.py)",
   "compatible": "kw,sim-mmcmod",
   "driver": "mmcmod",
   "class": "mmc",

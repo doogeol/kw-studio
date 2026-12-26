@@ -238,6 +238,16 @@ def emit(gen, src_name, src_dir='.'):
         h.append('    return %s0u;' % ''.join('bus == &%s ? 0x%02xu : ' % (d.sym, gen.flash_cs(d)) for d in buses))
         h.append('}')
     h.append('')
+    hosts = gen.mmc_hosts()
+    if hosts:
+        h.append('/* eMMC hosts: only subsys/emmc sends them commands, through the door in drivers/mmc/mmc_core.c. */')
+        h += ['#define KW_DT_MMC_HOSTS %d' % len(hosts), 'extern const struct kw_device *const kw_mmc_hosts[KW_DT_MMC_HOSTS];',
+              '/* 1 if `addr` is a register of an eMMC host, whether its node is enabled or not. */',
+              'static inline int kw_dt_mmc_reg(uint32_t addr)', '{']
+        h.append('    return ' + ' ||\n           '.join('addr - 0x%08xu < 0x%08xu' % (a, s)
+                                                        for a, s in sorted({(a, s) for a, s, _ in gen.mmc_regs})) + ';'
+                 if gen.mmc_regs else '    (void)addr;\n    return 0;')
+        h += ['}', '']
     h += ['#endif /* KW_CFG_DRIVER_MODEL */', '', '#endif /* KW_DEVICETREE_GENERATED_H */']
 
     # ---- source ----
@@ -362,6 +372,8 @@ def emit(gen, src_name, src_dir='.'):
         c += _cols([('    { %s, &%s, %du },' % ('&' + r['owner'].sym if r['owner'] else 'NULL', r['bus'].sym, r['cs']), r['node'].path())
                     for r in gen.spi_flash])
         c += ['};', '']
+    if hosts:
+        c += ['const struct kw_device *const kw_mmc_hosts[KW_DT_MMC_HOSTS] = {'] + ['    &%s,' % d.sym for d in hosts] + ['};', '']
     c.append('#endif /* KW_CFG_DRIVER_MODEL */')
 
     # ---- CMake fragment: which drivers this image needs, facts for the build ----
@@ -426,6 +438,12 @@ def emit(gen, src_name, src_dir='.'):
                     'count': g['count'], 'slot': g['slot'], 'can_open': not g['ro']} for g in gen.guards],
         'spi_flash_cs': [{'bus': r['bus'].ident, 'cs': r['cs'], 'owner': r['owner'].ident if r['owner'] else None,
                           'path': r['node'].path()} for r in gen.spi_flash],
+        'mmc_hosts': [{'host': d.ident, 'driver': d.binding['driver']} for d in hosts],
+        'mmc_regs': [[a, s, n.path()] for a, s, n in gen.mmc_regs],
+        # What may send a command to an eMMC, from the root of the tree on: scripts/kwlint.py.
+        'mmc_sources': sorted({os.path.normpath(os.path.join('drivers', x)).replace(os.sep, '/')
+                               for x in gen.classes['mmc']['sources'] + [s for b in gen.bindings.values() if b['class'] == 'mmc'
+                                                                         for s in b['_sources']]}) if hosts else [],
         'left_out': [[n.path(), why] for n, why in gen.skipped],
         'origin': dict((n.path(), dict((name, _src(p, src_dir)) for name, p in n.props.items()))
                        for n in gen.root.walk() if n.props and not why_disabled(n)),
@@ -458,6 +476,11 @@ def emit(gen, src_name, src_dir='.'):
         rep += ['', 'chip selects closed to the bus API:']
         rep += ['  %-9s line %d  %s' % (r['bus'].ident, r['cs'], r['owner'].ident if r['owner'] else 'no driver (%s)' % r['node'].path())
                 for r in gen.spi_flash]
+    if hosts:
+        rep += ['', 'eMMC hosts: raw commands refused']
+        rep += ['  %-9s driver %s' % (d.ident, d.binding['driver']) for d in hosts]
+        rep += ['  registers 0x%08x..0x%08x closed to DMA: %s%s' % (a, a + s - 1, n.path(), ' (disabled)' if why_disabled(n) else '')
+                for a, s, n in gen.mmc_regs]
     rep += ['', 'notes:'] + (['  ' + n for n in gen.notes] or ['  (none)'])
     # A driver may size its data by the largest table of the image. One that is loadable here may not: see emit_dtcfg().
     own = {}

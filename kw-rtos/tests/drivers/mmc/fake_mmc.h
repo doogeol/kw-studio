@@ -5,6 +5,7 @@
 #define FAKE_MMC_H
 
 #include <kw/drivers/mmc.h>
+#include "mmc/mmc_owner.h"
 #include "emmc_card_model.h"
 
 struct fake_mmc_data {
@@ -13,6 +14,7 @@ struct fake_mmc_data {
     struct emmc_card *card;             /* NULL: every command stays without an answer */
     uint8_t  dead;                      /* 1: the controller finishes no command */
     uint16_t max_blocks;                /* most blocks per request; 0: 256 */
+    uint8_t  quiet;                     /* 1: whatever reaches the bus is a violation: a test that is refused */
     void (*between)(void);              /* NULL, or called before every command: other threads get their turn */
     /* What the host has done. */
     uint32_t requests, resets;

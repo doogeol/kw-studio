@@ -7,3 +7,7 @@ KW_O_EXCL	KW_FS_O_EXCL
 KW_O_APPEND	KW_FS_O_APPEND
 KW_SEEK_SET	KW_FS_SEEK_SET
 KW_SEEK_END	KW_FS_SEEK_END
+kw_mmc_request	door_request
+kw_mmc_set_ios	door_set_ios
+kw_mmc_card_busy	door_busy
+kw_mmc_hw_reset	door_hw_reset

@@ -1,0 +1,12 @@
+/* The board with its other eMMC controller. */
+/ {
+	aliases {
+		mmc0 = &emmc_sdhci;
+	};
+};
+&emmc_dw {
+	status = "disabled";
+};
+&emmc_sdhci {
+	status = "okay";
+};

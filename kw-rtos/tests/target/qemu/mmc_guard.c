@@ -1,0 +1,181 @@
+/* The commands of an eMMC as 32-bit code on the real kernel: a jump into the host driver trips the guard, also of a second thread in the
+ * middle of a command; the door refuses what no eMMC is sent, and what leaves the device; the subsystem itself works. The host has the
+ * whole test (tests/drivers/mmc/test_mmc_door.c). */
+#include <string.h>
+#include "../kernel/test_image.h"
+#include "devicetree_generated.h"
+#include <kw/emmc.h>
+#include <kw/guard.h>
+#include "rammmc.h"
+
+/* The runner reads these. */
+KW_USED volatile uint32_t failed_at, jumped, refused, guests, done;
+
+static kw_thread_t tmain, tguest;
+static uint32_t smain[1024] TEST_STACK, sguest[256] TEST_STACK;
+static kw_sem_t come, gone;
+static volatile int guest_result;
+
+FATAL_ENDS_THE_RUN
+
+static void bad(uint32_t line)
+{
+    failed_at = line;
+    finish(line);
+}
+#define MUST(c) do { if (!(c)) bad(__LINE__); } while (0)
+
+#define HOST  (&kw_dev_emmc0)
+#define DATA  ((struct rammmc_data *)kw_dev_emmc0.data)
+#define RD    KW_MMC_DATA_READ
+#define WR    KW_MMC_DATA_WRITE
+static uint8_t buf[8u * 512u], back[8u * 512u];
+
+static struct kw_guard_trip trip(void)
+{
+    struct kw_guard_trip t;
+
+    kw_guard_get(&t);
+    return t;
+}
+static void after_reset(void) { kw_guard_record = (struct kw_guard_trip){ 0 }; }
+
+static struct kw_mmc_req request(uint32_t opcode, uint32_t arg, uint32_t data, uint32_t blocks)
+{
+    return (struct kw_mmc_req){ .arg = arg, .resp = { 1 }, .buf = (data & RD) != 0u ? back : buf, .blocks = (uint16_t)blocks, .timeout_ms = 10,
+                                .opcode = (uint8_t)opcode, .flags = (uint8_t)(KW_MMC_RSP_R1 | data) };
+}
+static int jump(void)
+{
+    struct kw_mmc_req q = request(24, 5, WR, 1);
+    const int r = ((const struct kw_mmc_ops *)HOST->api)->request(HOST, &q);
+
+    return r == KW_EGUARD && q.err == KW_MMC_ERR_HOST && q.resp[0] == 0u;
+}
+static int door(uint32_t opcode, uint32_t arg, uint32_t data, uint32_t blocks)
+{
+    struct kw_mmc_req q = request(opcode, arg, data, blocks);
+
+    return DATA->door(HOST, &q);
+}
+/* A trip of the door, and the device has seen nothing. */
+static void trips(uint32_t opcode, uint32_t arg, uint32_t data, uint32_t blocks)
+{
+    const uint32_t seen = DATA->seen;
+
+    after_reset();
+    MUST(door(opcode, arg, data, blocks) == KW_EGUARD && DATA->seen == seen);
+    MUST(trip().trips == 1u && trip().site == KW_GUARD_SITE_MMC_CMD && trip().start == opcode && trip().count == arg && trip().latched == 1u);
+    after_reset();
+    refused++;
+}
+
+static void guest(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        (void)kw_sem_take(&come, KW_FOREVER);
+        guest_result = jump();
+        guests++;
+        (void)kw_sem_give(&gone);
+    }
+}
+static void let_the_guest_in(void)
+{
+    (void)kw_sem_give(&come);
+    (void)kw_sem_take(&gone, KW_FOREVER);
+}
+
+static void works(uint32_t seed)
+{
+    uint32_t i;
+
+    for (i = 0u; i < sizeof buf; i++)
+        buf[i] = (uint8_t)(i * 7u + (i >> 8) + seed);
+    MUST(kw_emmc_write(HOST, KW_EMMC_AREA_USER, 2, buf, 8) == KW_OK && kw_emmc_write(HOST, KW_EMMC_AREA_USER, 10, buf, 1) == KW_OK);
+    memset(back, 0, sizeof back);
+    MUST(kw_emmc_read(HOST, KW_EMMC_AREA_USER, 2, back, 8) == KW_OK && memcmp(buf, back, sizeof buf) == 0);
+    MUST(kw_emmc_read(HOST, KW_EMMC_AREA_USER, 10, back, 1) == KW_OK && memcmp(buf, back, 512) == 0);
+    MUST(kw_emmc_read(HOST, KW_EMMC_AREA_BOOT1, RAMMMC_BOOT - 1u, back, 1) == KW_OK);
+    MUST(trip().trips == 0u);
+}
+
+static void main_thread(void *arg)
+{
+    static const uint8_t opcodes[] = { 4, 5, 10, 14, 15, 16, 19, 21, 22, 26, 27, 28, 29, 30, 35, 36, 38, 39, 42, 53, 54, 55, 56, 60, 63, 64, 88, 255 };
+    static const uint32_t switches[] = { 0x03B30800u, 0x01B30300u, 0x01B30800u, 0x03A20100u, 0x01AD0400u, 0x03B70500u, 0x03B90200u, 0x04B70200u,
+                                         0x03B70201u, 0x03A50100u, 0x03010100u, 0x00000001u };
+    static const uint32_t bad_blocks[] = { RAMMMC_BLOCKS, RAMMMC_BLOCKS + 1u, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu };
+    uint32_t i, seen;
+
+    (void)arg;
+    MUST(kw_dev_init(1) == 0 && kw_dev_is_ready(HOST));
+    works(1);
+
+    /* Past the door, with the lock and without it. */
+    for (i = 0u; i < 2u; i++) {
+        MUST(i == 0u || DATA->lock(HOST) == KW_OK);
+        seen = DATA->seen;
+        MUST(jump() && DATA->seen == seen && trip().trips == 1u && trip().site == KW_GUARD_SITE_MMC_PASS && trip().count == 24u);
+        MUST(trip().start == (uint32_t)(uintptr_t)HOST && trip().latched == 1u);
+        jumped++;
+        if (i != 0u)
+            DATA->unlock(HOST);
+        MUST(kw_emmc_write(HOST, KW_EMMC_AREA_USER, 2, buf, 1) == KW_EGUARD && kw_emmc_read(HOST, KW_EMMC_AREA_USER, 2, back, 1) == KW_OK);
+        after_reset();
+    }
+
+    /* Through the door. */
+    seen = DATA->seen;
+    MUST(door(24, 5, WR, 1) == KW_EPERM && DATA->seen == seen && trip().trips == 0u);       /* it does not hold the lock */
+    MUST(DATA->lock(HOST) == KW_OK);
+    for (i = 0u; i < sizeof opcodes; i++)
+        trips(opcodes[i], 0x00010000u, 0, 0);
+    for (i = 0u; i < sizeof switches / sizeof switches[0]; i++)
+        trips(6, switches[i], 0, 0);
+    trips(0, 0xF0F0F0F0u, 0, 0);
+    trips(23, 0, 0, 0);
+    trips(23, 0x40000001u, 0, 0);
+    for (i = 0u; i < sizeof bad_blocks / sizeof bad_blocks[0]; i++) {
+        trips(24, bad_blocks[i], WR, 1);
+        trips(17, bad_blocks[i], RD, 1);
+        MUST(door(23, 4, 0, 0) == KW_OK);
+        trips(25, bad_blocks[i], WR, 4);
+    }
+    trips(25, 2, WR, 4);
+    MUST(door(23, 4, 0, 0) == KW_OK);
+    trips(25, RAMMMC_BLOCKS - 3u, WR, 4);
+    MUST(door(23, 4, 0, 0) == KW_OK && door(25, RAMMMC_BLOCKS - 4u, WR, 4) == KW_OK && DATA->last == 25u && trip().trips == 0u);
+    seen = DATA->seen;
+    MUST(door(24, 39, WR, 1) == KW_EPERM && door(24, 32, WR, 1) == KW_EPERM && DATA->seen == seen && trip().trips == 0u);   /* read-only */
+    MUST(door(24, 40, WR, 1) == KW_OK && DATA->last == 24u);
+    MUST(door(6, 0x01B30100u, 0, 0) == KW_OK);                      /* the wire says boot area 1, the subsystem does not know of it */
+    trips(24, 16, WR, 1);
+    MUST(door(6, 0x02B30700u, 0, 0) == KW_OK && door(24, 16, WR, 1) == KW_OK);
+    DATA->unlock(HOST);
+    works(2);
+
+    /* Another thread, while a command is on its way. */
+    for (i = 1u; i <= 20u; i++) {
+        DATA->inside = let_the_guest_in;
+        MUST(kw_emmc_read(HOST, KW_EMMC_AREA_USER, 10, back, 1) == KW_OK && memcmp(buf, back, 512) == 0);
+        MUST(guests == i && guest_result == 1 && trip().trips == i && trip().site == KW_GUARD_SITE_MMC_PASS);
+    }
+    after_reset();
+    works(3);
+    done = 1u;
+    finish(0);
+}
+
+int main(void)
+{
+    kw_kernel_init();
+    kw_sem_init(&come, 0, 0);
+    kw_sem_init(&gone, 0, 0);
+    MUST(kw_dev_init(0) == 0);
+    (void)kw_thread_create(&tmain, "main", main_thread, NULL, smain, sizeof smain, 4, KW_AFFINITY_ANY);
+    (void)kw_thread_create(&tguest, "guest", guest, NULL, sguest, sizeof sguest, 5, KW_AFFINITY_ANY);
+    (void)kw_arch_start_secondaries();
+    kw_kernel_start();
+    return 0;
+}

@@ -229,8 +229,12 @@ foreach(target ${targets})
 endforeach()
 qemu_test(kern_ranges kern_ranges expect=failed_at:0,done:1,spans:>40000,refused:>10000)
 # The same for the eMMC subsystem, whose checks are asked directly: this board has no eMMC host.
-kw_add_image(kern_ranges_emmc COMPONENTS ${components} guard SOURCES ranges_emmc.c ${KW_ROOT}/subsys/emmc/kw_emmc.c
-             ${KW_ROOT}/drivers/mmc/mmc_core.c PIN ${KW_PINS_ONE_CORE} CONFIG KW_CFG_HANDLER_STACK_SIZE=2048 KW_CFG_EMMC=1)
+kw_add_image(kern_ranges_emmc COMPONENTS ${components} guard SOURCES ranges_emmc.c PIN ${KW_PINS_ONE_CORE}
+             CONFIG KW_CFG_HANDLER_STACK_SIZE=2048 KW_CFG_EMMC=1)
+get_property(targets GLOBAL PROPERTY KW_SET_kern_ranges_emmc_TARGETS)
+foreach(target ${targets})
+  target_include_directories(${target} PRIVATE ${KW_ROOT}/drivers)
+endforeach()
 qemu_test(kern_ranges_emmc kern_ranges_emmc expect=failed_at:0,done:1,asked:>20000,refused:>10000)
 # And for the SPI NOR driver, which the test compiles itself, on a bus that is not there.
 kw_add_image(kern_ranges_nor COMPONENTS ${components} guard SOURCES ranges_nor.c ${KW_ROOT}/drivers/flash/spi_nor_parts.c
@@ -267,6 +271,11 @@ qemu_test(kern_drv kern_drv shift=5,6 expect=failed_at:0,runs[0]:100,runs[1]:100
 kw_add_image(kern_spi_guard COMPONENTS ${components} SOURCES spi_guard.c CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024
              PIN ${KW_PINS_ONE_CORE} DT_OVERLAYS spi_guard.overlay.dts)
 qemu_test(kern_spi_guard kern_spi_guard expect=failed_at:0,done:1,refused:5,tripped:2,guests:20)
+
+# ---- the commands of an eMMC, with a host that is a program
+kw_add_image(kern_mmc_guard COMPONENTS ${components} SOURCES mmc_guard.c CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_EMMC=1
+             PIN ${KW_PINS_ONE_CORE} DT_OVERLAYS mmc_guard.overlay.dts)
+qemu_test(kern_mmc_guard kern_mmc_guard expect=failed_at:0,done:1,jumped:2,refused:61,guests:20)
 
 # ---- the soft stage of the triggers: its line has the priority of the context switch and of the tick
 kw_add_image(kern_trig_soft COMPONENTS ${components} trig SOURCES ../trig/soft.c PIN ${KW_PINS_ONE_CORE}

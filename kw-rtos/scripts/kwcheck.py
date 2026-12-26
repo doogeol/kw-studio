@@ -338,7 +338,14 @@ ISSUE = {
     'drivers/block/ramdisk.c': {'ram_op': (None, 'ram_at'), 'ram_at': ('ram_op', 'kw_guard_trip')},
     'drivers/block/ramdev.c': {'ramdev_read': (None, 'ramdev_issue'), 'ramdev_write': (None, 'ramdev_issue kw_guard_write')},
     'subsys/emmc/kw_emmc.c': {'emmc_attempt': (None, 'kw_emmc_issue'), 'kw_emmc_issue': (None, 'kw_emmc_guard'),
-                                'kw_emmc_transfer': (None, 'kw_emmc_may')},
+                                'kw_emmc_transfer': (None, 'kw_emmc_may'),
+                                'kw_mmc_owner_request': ('kw_emmc_cmd emmc_wake emmc_long_cmd kw_emmc_read_ext_csd emmc_attempt', '')},
+    'drivers/mmc/mmc_core.c': {'kw_mmc_owner_request': (None, 'mmc_enter mmc_judge mmc_open mmc_close'),
+                                 'kw_mmc_owner_set_ios': (None, 'mmc_enter mmc_open mmc_close'),
+                                 'kw_mmc_owner_hw_reset': (None, 'mmc_enter mmc_open mmc_close'), 'mmc_open': (
+                                     'kw_mmc_owner_request kw_mmc_owner_set_ios kw_mmc_owner_hw_reset', ''),
+                                 'mmc_judge': ('kw_mmc_owner_request', 'mmc_arg_ok kw_seal_ok kw_span_ok kw_guard_latched kw_guard_write'),
+                                 'kw_mmc_pass': (None, 'mmc_pass_open kw_guard_trip')},
     'subsys/emmc/kw_emmc_erase.c': {'emmc_erase_piece': (None, 'kw_emmc_issue'), 'kw_emmc_erase': (None, 'kw_emmc_may')},
     'subsys/emmc/kw_emmc_storage.c': {'kw_emmc_begin': (None, 'kw_emmc_may kw_guard_latched'),
                                         'kw_emmc_may': (None, 'kw_guard_write kw_guard_latched')},
@@ -400,17 +407,22 @@ SPI_CORE, SPI_DOOR, SPI_HEADER = 'drivers/spi/spi_core.c', 'drivers/spi/spi_owne
 SPI_TABLE = re.compile(r'\bstruct\s+kw_spi_ops\s+\w+\s*=\s*\{([^}]*)\}')
 
 
-def flash_sources(root):
-    """The sources of the drivers of flash chips on an SPI bus, by their bindings."""
+def class_sources(root, kind, wanted=lambda binding: True):
+    """The sources of the drivers of a class, by their bindings: those that are wanted."""
     out = set()
-    for path in sorted(glob.glob(os.path.join(root, 'dts', 'bindings', 'flash', '*.json'))):
+    for path in sorted(glob.glob(os.path.join(root, 'dts', 'bindings', kind, '*.json'))):
         try:
             b = json.loads(read_text(path))
         except ValueError as e:
             raise CheckError(f'{path}: not valid JSON: {e}') from None
-        if isinstance(b, dict) and b.get('on-bus') == 'spi':
+        if isinstance(b, dict) and wanted(b):
             out |= {os.path.normpath(os.path.join('drivers', s)).replace(os.sep, '/') for s in b.get('sources', [])}
     return out
+
+
+def flash_sources(root):
+    """The sources of the drivers of flash chips on an SPI bus."""
+    return class_sources(root, 'flash', lambda b: b.get('on-bus') == 'spi')
 
 
 def spi_flash_cs(path, text, doors=frozenset()):
@@ -455,8 +467,50 @@ def spi_flash_cs(path, text, doors=frozenset()):
                                + ('' if name in setups else ' behind the set-up') + ': the last check of the chip select of a flash')
 
 
+# The commands of an eMMC (drivers/mmc/mmc_owner.h): who may name the door of the subsystem and what belongs to it, and which operations
+# of a host have to ask for the pass. Tests may do all of it.
+MMC_CORE, MMC_DOOR = 'drivers/mmc/mmc_core.c', 'drivers/mmc/mmc_owner.h'
+MMC_STACK = re.compile(r'^(drivers/mmc|subsys/emmc)/')
+MMC_NAMES = re.compile(r'\bkw_mmc_(?:owner_\w+|pass|host_(?:init|lock|unlock|stuck)|door_\w+|test_host)\b|\bkw_emmc_(?:attach|detach)\b|'
+                       r'\bmmc_owner\.h\b|\bkw_emmc_priv\.h\b')
+MMC_TABLE = re.compile(r'\bstruct\s+kw_mmc_ops\s+\w+\s*=\s*\{([^}]*)\}')
+
+
+def emmc_commands(path, text, hosts=frozenset()):
+    """Nobody but subsys/emmc sends a command to an eMMC; what the compiler cannot see of that."""
+    if path.startswith('tests/') or 'mmc' not in text:
+        return
+    text = ATTRIBUTE.sub(lambda m: ' ' * len(m.group()), strip_comments(text))
+
+    def number(at):
+        return text.count('\n', 0, at) + 1
+
+    if not MMC_STACK.match(path) and path not in hosts:
+        for m in MMC_NAMES.finditer(text):
+            yield number(m.start()), f'{m[0]} belongs to the eMMC subsystem and its host drivers: everybody else calls kw/emmc.h'
+    if path not in {MMC_CORE, MMC_DOOR}:
+        for m in re.finditer(r'\bKW_API\s*\([^;]*?\bstruct\s+kw_mmc_ops\s*\)', text):
+            yield number(m.start()), 'only the door in drivers/mmc/mmc_core.c calls the operations of an eMMC host: it judges the command first'
+    bodies = {}
+    for name, at, body in functions(text):
+        bodies.setdefault(name, (at, body))
+    register = r'\b(?:kw_reg_\w+|KW_REG_\w+)\s*\('
+    users, before = set(), None                     # functions that touch a register, directly or not
+    while before != len(users):
+        before = len(users)
+        users |= {name for name, (_, body) in bodies.items()
+                  if re.search(register, body) or any(re.search(rf'\b{u}\s*\(', body) for u in users)}
+    asked = {f for m in MMC_TABLE.finditer(text) for f in re.findall(r'\.(?:request|set_ios|hw_reset)\s*=\s*(\w+)', m[1])}
+    for name in sorted(asked & set(bodies)):
+        at, body = bodies[name]
+        first = [m.start() for w in (register, *(rf'\b{u}\s*\(' for u in sorted(users - {name}))) for m in re.finditer(w, body)]
+        check = re.search(r'\bkw_mmc_pass\s*\(', body)
+        if check is None or first and min(first) < check.start():
+            yield number(at), f'{name}() has to ask kw_mmc_pass() before it touches a register: the last check of who sends a command to the eMMC'
+
+
 # Rules that need more than one line: {name: function(path, text) -> [(line, message)]}
-PLACES = {'export-place': export_place, 'storage-guard': storage_guard, 'spi-flash-cs': spi_flash_cs}
+PLACES = {'export-place': export_place, 'storage-guard': storage_guard, 'spi-flash-cs': spi_flash_cs, 'emmc-commands': emmc_commands}
 
 
 def tree_files(root, tops=TOPS):
@@ -518,6 +572,8 @@ def sources(a):
             place = PLACES[name]
             if place is spi_flash_cs:
                 place = functools.partial(place, doors=flash_sources(a.root))
+            elif place is emmc_commands:
+                place = functools.partial(place, hosts=class_sources(a.root, 'mmc'))
             for path in tree_files(a.root):
                 if re.search(r'\.(c|h|S|inc)$', path):
                     findings += [f'{path}:{n}: {name}: {message}' for n, message in place(path.replace(os.sep, '/'), '\n'.join(lines_of(path)))]

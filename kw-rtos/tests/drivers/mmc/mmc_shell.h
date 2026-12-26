@@ -29,6 +29,8 @@ void mmc_shell_slow_reset(uint32_t n);
 void mmc_shell_clocked(int (*on)(void));
 /* Accesses of the processor to the controller so far, in every state. */
 uint32_t mmc_shell_accesses(void);
+/* 1: from now on every write of the processor to the controller is a violation: nothing may reach the device. 0: as before. */
+void mmc_shell_quiet(int on);
 /* A write to the model that the driver has not made. */
 void mmc_shell_poke(uint32_t off, uint32_t width, uint32_t value);
 /* The interrupt line rises n accesses to the controller later than the model says, or with the next step of time. 0: at once. */

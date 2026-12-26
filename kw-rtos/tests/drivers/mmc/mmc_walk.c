@@ -7,14 +7,14 @@ struct kw_mmc_req walk_req;
 int walk_cmd(const struct kw_device *dev, uint32_t opcode, uint32_t arg, uint32_t flags)
 {
     walk_req = (struct kw_mmc_req){ .arg = arg, .opcode = (uint8_t)opcode, .flags = (uint8_t)flags };
-    return kw_mmc_request(dev, &walk_req);
+    return door_request(dev, &walk_req);
 }
 
 int walk_data(const struct kw_device *dev, uint32_t opcode, uint32_t arg, uint32_t dir, void *buf, uint32_t n, uint32_t ms)
 {
     walk_req = (struct kw_mmc_req){ .arg = arg, .buf = buf, .blocks = (uint16_t)n, .timeout_ms = (uint16_t)ms,
                                     .opcode = (uint8_t)opcode, .flags = (uint8_t)(KW_MMC_RSP_R1 | dir) };
-    return kw_mmc_request(dev, &walk_req);
+    return door_request(dev, &walk_req);
 }
 
 int walk_ios(const struct kw_device *dev, uint32_t hz, uint32_t width, uint32_t timing)
@@ -22,7 +22,7 @@ int walk_ios(const struct kw_device *dev, uint32_t hz, uint32_t width, uint32_t 
     const struct kw_mmc_ios ios = { .clock_hz = hz, .bus_width = (uint8_t)width, .timing = (uint8_t)timing, .power = KW_MMC_POWER_ON };
 
     kw_drv_udelay(100u);                                /* 8 clocks behind the last transaction */
-    return kw_mmc_set_ios(dev, &ios);
+    return door_set_ios(dev, &ios);
 }
 
 int walk_busy(const struct kw_device *dev)
@@ -30,7 +30,7 @@ int walk_busy(const struct kw_device *dev)
     uint32_t i;
 
     for (i = 0; i < 10000u; i++) {
-        if (!kw_mmc_card_busy(dev))
+        if (!door_busy(dev))
             return KW_OK;
         kw_drv_udelay(100u);
     }

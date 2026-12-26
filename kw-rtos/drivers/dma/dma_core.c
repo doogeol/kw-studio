@@ -145,10 +145,30 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
     return b;
 }
 
-/* The last look at the memory of a transfer before the controller gets the addresses, behind that of kw_dma_map(): a bus master
+/* 1 if the device side of a transfer is a register of an eMMC host: a channel that writes there sends commands past the storage
+ * guards (kw/drivers/mmc.h). No such host uses a channel of this class; the DMA that it has inside is a part of it. */
+static inline int dma_is_mmc(const struct kw_dma_xfer *x, uint32_t *at, uint32_t *len)
+{
+#if KW_DT_CLASS_MMC > 0
+    const uint32_t reg = x->dir == KW_DMA_MEM_TO_DEV ? x->dst : x->src;         /* it does not advance */
+
+    if (x->dir != KW_DMA_MEM_TO_MEM && kw_dt_mmc_reg(reg)) {
+        *at = reg;
+        *len = x->len;
+        return 1;
+    }
+#else
+    (void)x; (void)at; (void)len;
+#endif
+    return 0;
+}
+
+/* The last look at the addresses of a transfer before the controller gets them, behind that of kw_dma_map(): a bus master
  * with a wrong address destroys whatever lies there. 1: good. 0: *at and *len are what no bus master may touch. */
 static int dma_memory(const struct kw_dma_xfer *x, uint32_t *at, uint32_t *len)
 {
+    if (dma_is_mmc(x, at, len))
+        return 0;
     if (x->dir != KW_DMA_DEV_TO_MEM) {
         *at = x->src;
         *len = (x->flags & KW_DMA_F_SRC_FIXED) != 0u ? x->width : x->len;

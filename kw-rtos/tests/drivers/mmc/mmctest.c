@@ -11,7 +11,10 @@ static int mmctest_probe(const struct kw_device *dev)
 static int mmctest_request(const struct kw_device *dev, struct kw_mmc_req *req)
 {
     struct mmctest_data *d = dev->data;
+    int r = kw_mmc_pass(dev, req->opcode);
 
+    if (r != KW_OK)
+        return r;
     d->requests++;
     d->req = req;
     return d->result;
@@ -20,7 +23,10 @@ static int mmctest_request(const struct kw_device *dev, struct kw_mmc_req *req)
 static int mmctest_set_ios(const struct kw_device *dev, const struct kw_mmc_ios *ios)
 {
     struct mmctest_data *d = dev->data;
+    int r = kw_mmc_pass(dev, KW_MMC_PASS_IOS);
 
+    if (r != KW_OK)
+        return r;
     d->ios_calls++;
     d->ios = ios;
     return d->result;
@@ -37,7 +43,10 @@ static int mmctest_card_busy(const struct kw_device *dev)
 static int mmctest_hw_reset(const struct kw_device *dev)
 {
     struct mmctest_data *d = dev->data;
+    int r = kw_mmc_pass(dev, KW_MMC_PASS_RESET);
 
+    if (r != KW_OK)
+        return r;
     d->resets++;
     return d->result;
 }

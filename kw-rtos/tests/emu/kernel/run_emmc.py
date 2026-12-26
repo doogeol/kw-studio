@@ -128,13 +128,13 @@ def main():
     p.add_argument('--schedule', choices=('lockstep', 'cycles', 'random'), default='cycles')
     p.add_argument('--disturbed', type=int, help='reads that go wrong in a row; default: one more than the repeats of a chunk')
     p.add_argument('--handler', type=int, default=176)      # of the 184 bytes that a priority level has
-    # Defaults: 900 and 450 with GCC 13.3, else the figures of include/kw/emmc.h and of doc/drivers/mmc.md, 930 and 480.
+    # Defaults: 930 and 475 with GCC 13.3, else the figures of include/kw/emmc.h and of doc/drivers/mmc.md, 950 and 510.
     p.add_argument('--attach', type=int)
     p.add_argument('--transfer', type=int)
     p.add_argument('--cc', default='arm-none-eabi-gcc', help='the compiler of the firmware: the limits measured with GCC 13.3 hold for that one')
     p.add_argument('--recovery', type=int, default=640)
     a = p.parse_args()
-    a.attach, a.transfer = a.attach or ratchet.pick(900, 930, a.cc), a.transfer or ratchet.pick(450, 480, a.cc)
+    a.attach, a.transfer = a.attach or ratchet.pick(930, 950, a.cc), a.transfer or ratchet.pick(475, 510, a.cc)
     image, library = Image(a.firmware), models(a.out)
     if library is None:
         print('no C compiler of the host')

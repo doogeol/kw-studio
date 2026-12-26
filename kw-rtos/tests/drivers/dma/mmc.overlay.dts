@@ -1,0 +1,15 @@
+/*
+ * Two controllers of an eMMC on one board, of which one is in use, as on a chip that has both. An overlay of simdma.overlay.dts.
+ */
+&bus {
+	emmc0: mmc@5000 {
+		compatible = "kw,sim-mmctest";
+		reg = <0x5000 0x1000>;
+	};
+
+	emmc1: mmc@8000 {
+		compatible = "snps,dwcmshc-sdhci";
+		status = "disabled";
+		reg = <0x8000 0x800>;
+	};
+};

@@ -102,6 +102,11 @@ NEEDS_DMA = {'test/acme_dma': {"compatible": "acme,dma-user", "driver": "acme_dm
 SPI_DMA = 's: spi@4000e000 { compatible = "kw,placeholder-spi"; reg = <0x4000e000 0x100>; clocks = <&clkc 4>; #address-cells = <1>; #size-cells = <0>; %s };'
 QSPI = ('q: spi@4000f000 { compatible = "kw,placeholder-qspi"; reg = <0x4000f000 0x100>; interrupts = <11 2>; clocks = <&clkc 4>;'
         ' #address-cells = <1>; #size-cells = <0>; %s };')
+# A device that is no eMMC on the bus of an eMMC host, and one at the address of a second host.
+with open(os.path.join(ROOT, 'tests', 'drivers', 'mmc', 'bindings', 'mmc', 'mmcmod.json'), encoding='utf-8') as _f:
+    LATE = {'mmc/mmcmod': json.load(_f)}
+WIFI = {'none/wifi': {"compatible": "acme,wifi", "driver": "wifi", "on-bus": "mmc"}}
+UART3 = 'tick@40006800 { compatible = "kw,placeholder-timer"; reg = <0x40006800 0x100>; interrupts = <9 2>; clocks = <&clkc 9>; };'
 # A flash and a device that is none on the bus of an SPI controller, and a controller whose binding knows chip selects on pins.
 FLASH = 'n%d: flash@%x { compatible = "jedec,spi-nor"; reg = <%d>; spi-max-frequency = <1000000>; %s };'
 OFF = 'status = "disabled";'
@@ -289,6 +294,10 @@ BOARD_ERRORS = [
     ('flash on an SPI bus with a loadable driver', ('', '', SPI_DMA % (FLASH % (0, 0, 0, ''))), {'modules': ['spi_nor']}),
     ('flash behind an SPI controller with a loadable driver', ('', '', SPI_DMA % (FLASH % (0, 0, 0, ''))), {'modules': ['xspi', 'spi_nor']}),
     ('disabled flash behind an SPI controller with a loadable driver', ('', '', SPI_DMA % (FLASH % (0, 0, 0, OFF))), {'modules': ['xspi']}),
+    ('eMMC host with a loadable driver', ('', '', MMC % ''), {'modules': ['dw_mshc']}),
+    ('eMMC host whose driver comes with a module only', ('', '', 'late { compatible = "kw,sim-mmcmod"; };'), {'more': LATE, 'modules': ['mmcmod']}),
+    ('something else than an eMMC behind an eMMC host', ('', '', MMC % 'wifi { compatible = "acme,wifi"; };'), {'more': WIFI}),
+    ('device in the registers of a disabled eMMC host', ('', '', MMC % '' + SDHCI % OFF + UART3), {}),
     ('flash on a bus with chip selects on pins', ('', '', 'p: spi@4000e000 { compatible = "acme,spi"; reg = <0x4000e000 0x100>; cs-gpios = <1>; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (0, 0, 0, OFF))), {'more': PINS}),
     # ---- entries, numbers and addresses that are missing or do not fit ----
     ('compatible in upper case', ('', '', WDT.replace('kw,placeholder-wdt', 'ACME,wdt') % ''), {}),
@@ -990,6 +999,33 @@ class Boards(unittest.TestCase):
             for driver, buses in ('xspi', 'sr'), ('xqspi', 'q'):
                 self.assertIn('#define %s_ANY_FLASH_CS %d\n' % (driver.upper(), any(b in total for b in buses)), outs['kw/dtcfg/%s.h' % driver])
         self.assertEqual(len(seen), 5)
+
+    def test_emmc_hosts(self):
+        """The hosts whose commands go through the door of the subsystem, and the registers that no DMA channel may reach: those of a
+        disabled controller, too. All copies say the same; a board without an enabled host has nothing of it."""
+        for dw, sdhci in ('', OFF), (OFF, ''), (OFF, OFF):
+            outs = generate(('', '', MMC % dw + SDHCI % sdhci))[1]
+            h, c, facts = outs['devicetree_generated.h'], outs['devicetree_generated.c'], json.loads(outs['devicetree_generated.json'])
+            host = [(n, d) for n, d, off in (('mmc_40005000', 'dw_mshc', dw), ('mmc_40006000', 'dwcmshc', sdhci)) if not off]
+            regs = [(0x40005000, 0x1000), (0x40006000, 0x1000)] if host else []
+            table = re.search(r'^const struct kw_device \*const kw_mmc_hosts\[KW_DT_MMC_HOSTS\] = \{(.*?)^\};', c, re.M | re.S)
+            self.assertEqual(re.findall(r'&kw_dev_(\w+),', table[1]) if table else [], [n for n, _ in host])
+            self.assertEqual(re.findall(r'#define KW_DT_MMC_HOSTS (\d+)', h), [str(len(host))] if host else [])
+            body = re.search(r'kw_dt_mmc_reg\(uint32_t addr\)\n\{\n    return (.*?);\n\}', h, re.S)
+            chain = re.findall(r'addr - (0x\w+)u < (0x\w+)u', body[1]) if body else []
+            self.assertEqual([(int(a, 16), int(n, 16)) for a, n in chain], regs)
+            self.assertEqual([(a, n) for a, n, _ in facts['mmc_regs']], regs)
+            self.assertEqual([(r['host'], r['driver']) for r in facts['mmc_hosts']], host)
+            stack = {'drivers/mmc/mmc_core.c', 'drivers/mmc/dw_mshc.c', 'drivers/mmc/dwcmshc.c', 'subsys/emmc/kw_emmc.c',
+                     'subsys/emmc/kw_emmc_storage.c', 'subsys/emmc/kw_emmc_erase.c'} if host else set()
+            self.assertLessEqual(stack, set(facts['mmc_sources']))
+            self.assertEqual(bool(host), bool(facts['mmc_sources']))
+            report = outs['devicetree_report.txt']
+            self.assertEqual('eMMC hosts: raw commands refused' in report, bool(host))
+            self.assertEqual(re.findall(r'^  registers 0x(\w+)\.\.0x(\w+) closed to DMA', report, re.M),
+                             [('%08x' % a, '%08x' % (a + n - 1)) for a, n in regs])
+            if not host:
+                self.assertNotIn('mmc_reg', h + c)
 
     def test_no_flash_on_a_bus(self):
         """Nothing but the byte in the configuration; a loadable controller driver has no answer to the question."""

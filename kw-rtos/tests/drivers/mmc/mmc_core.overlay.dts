@@ -1,7 +1,4 @@
-/*
- * The class core alone: a host without a controller, and one whose driver arrives at run time. An overlay of
- * boards/sim/board.dts.
- */
+/* The class core alone: a host without a controller. An overlay of boards/sim/board.dts. */
 / {
 	aliases {
 		mmc0 = &host0;
@@ -11,9 +8,5 @@
 &bus {
 	host0: host0 {
 		compatible = "kw,sim-mmctest";
-	};
-
-	host1: host1 {
-		compatible = "kw,sim-mmcmod";
 	};
 };

@@ -97,14 +97,6 @@ static int request(const struct kw_device *dev, struct kw_mmc_req *req)
     uint8_t err;
 
     d->requests++;
-    if (req->opcode > 63u || req->reserved != 0u)
-        kw_sim_violation("mmc: a request with a member that has no meaning", req->opcode, req->reserved);
-    if (req->flags & both) {
-        if ((req->flags & both) == both || req->blocks == 0u || req->blocks > d->host.max_blocks)
-            return KW_EINVAL;
-        if (req->timeout_ms == 0u)
-            kw_sim_violation("mmc: a data phase without a limit", req->opcode, req->blocks);
-    }
     memset(req->resp, 0xA5, sizeof req->resp);      /* what the contract calls undefined is not 0 */
     req->resp[0] = 0;
     req->err = 0;
@@ -150,9 +142,26 @@ static int request(const struct kw_device *dev, struct kw_mmc_req *req)
 static int fake_mmc_request(const struct kw_device *dev, struct kw_mmc_req *req)
 {
     struct fake_mmc_data *d = dev->data;
+    uint32_t both = KW_MMC_DATA_READ | KW_MMC_DATA_WRITE;
     int r;
 
+    if (req->opcode > 63u || req->reserved != 0u)
+        kw_sim_violation("mmc: a request with a member that has no meaning", req->opcode, req->reserved);
+    if (req->flags & both) {
+        if ((req->flags & both) == both || req->blocks == 0u || req->blocks > d->host.max_blocks)
+            return KW_EINVAL;
+        if (req->timeout_ms == 0u)
+            kw_sim_violation("mmc: a data phase without a limit", req->opcode, req->blocks);
+    }
+    r = kw_mmc_pass(dev, req->opcode);
+    if (r != KW_OK) {
+        req->resp[0] = 0;
+        req->err = KW_MMC_ERR_HOST;
+        return r;
+    }
     check_lock(dev);
+    if (d->quiet)
+        kw_sim_violation("mmc: a command that nobody may send", req->opcode, req->arg);
     if (__atomic_exchange_n(&d->in_request, 1, __ATOMIC_SEQ_CST))
         kw_sim_violation("mmc: a request while another one runs", req->opcode, 0);
     if (d->between != NULL)
@@ -166,12 +175,18 @@ static int fake_mmc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios
 {
     struct fake_mmc_data *d = dev->data;
     struct step s = { .card = d->card, .what = BUS, .ios = *ios };
+    int r;
 
-    check_lock(dev);
     if ((ios->bus_width == 8u && !(d->host.caps & KW_MMC_CAP_8BIT)) || (ios->bus_width == 4u && !(d->host.caps & KW_MMC_CAP_4BIT)) ||
         (ios->bus_width != 1u && ios->bus_width != 4u && ios->bus_width != 8u) || ios->timing > KW_MMC_TIMING_HS ||
         (ios->clock_hz != 0u && ios->clock_hz < LOWEST_HZ))
         return KW_EINVAL;
+    r = kw_mmc_pass(dev, KW_MMC_PASS_IOS);
+    if (r != KW_OK)
+        return r;
+    check_lock(dev);
+    if (d->quiet)
+        kw_sim_violation("mmc: bus conditions that nobody may set", ios->clock_hz, ios->power);
     if (ios->clock_hz > d->host.f_max || (ios->timing == KW_MMC_TIMING_HS && !(d->host.caps & KW_MMC_CAP_HS)))
         kw_sim_violation("mmc: bus conditions that the board does not allow", ios->clock_hz, ios->timing);
     if (ios->power == KW_MMC_POWER_OFF)
@@ -196,10 +211,16 @@ static int fake_mmc_hw_reset(const struct kw_device *dev)
 {
     struct fake_mmc_data *d = dev->data;
     struct step s = { .card = d->card, .what = RST_N };
+    int r;
 
-    check_lock(dev);
     if (!(d->host.caps & KW_MMC_CAP_HW_RESET))
         return KW_ENOTSUP;
+    r = kw_mmc_pass(dev, KW_MMC_PASS_RESET);
+    if (r != KW_OK)
+        return r;
+    check_lock(dev);
+    if (d->quiet)
+        kw_sim_violation("mmc: a reset that nobody may ask for", 0, 0);
     d->resets++;
     if (d->card != NULL)
         (void)step(&s);

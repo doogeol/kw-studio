@@ -10,6 +10,7 @@ A path is everything from the set-up of the arguments in the caller to the instr
 
 The rows of the device classes contain the work of the drivers (`xuart`, `xspi`, `xqspi`, `spi_nor`, `xwdt`, `xtimer`, `pl080`), but no
 time of the hardware: the FIFO of the UART has room, and a byte on the wires of SPI takes less than one look at the status.
+The rows of `kw_emmc_*` are the work of the subsystem and its guards (`subsys/emmc`, `drivers/mmc/mmc_core.c`) on a host that does nothing.
 A row `frame` is one frame of a trigger (`kw/kw_trig.h`), from software that raises the line of its source to the return of the
 handler; the functions of its list and of its jobs are empty.
 
@@ -41,7 +42,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 16 B | 1859 | 2258 | 2330 | 2868 |
 | kw_flash_read 256 B | 6899 | 7298 | 8466 | 9004 |
 | kw_flash_read 256 B, quad | 3522 | 3920 | 4389 | 4927 |
-| kw_part_read 16 B | 1969 | 2369 | 2451 | 2993 |
+| kw_part_read 16 B | 1969 | 2369 | 2449 | 2991 |
+| kw_emmc_read 1 block | 1496 | 2225 | 1768 | 2700 |
+| kw_emmc_write 1 block | 1795 | 2530 | 2240 | 3196 |
+| kw_emmc_read 64 blocks | 1922 | 2753 | 2272 | 3317 |
 | kw_wdt_feed | 40 | 190 | 42 | 242 |
 | kw_hwtimer_read | 21 | 21 | 21 | 21 |
 | kw_dma_start 64 B | 803 | 1087 | 1046 | 1387 |
@@ -86,7 +90,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 16 B | 1859 | 31 | 4674 | 2 | 2 | 4 |
 | kw_flash_read 256 B | 6899 | 31 | 4678 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 3522 | 31 | 4366 | 2 | 2 | 4 |
-| kw_part_read 16 B | 1969 | 31 | 4842 | 2 | 2 | 4 |
+| kw_part_read 16 B | 1969 | 31 | 4862 | 2 | 2 | 4 |
+| kw_emmc_read 1 block | 1496 | 39 | 2644 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 1795 | 39 | 2876 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 1922 | 39 | 2644 | 3 | 3 | 2 |
 | kw_wdt_feed | 40 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 803 | 262 | 1184 | 3 | 2 | 1 |
@@ -131,7 +138,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 16 B | 2258 | 171 | 5024 | 2 | 2 | 4 |
 | kw_flash_read 256 B | 7298 | 171 | 5028 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 3920 | 171 | 4716 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2369 | 171 | 5196 | 2 | 2 | 4 |
+| kw_part_read 16 B | 2369 | 171 | 5216 | 2 | 2 | 4 |
+| kw_emmc_read 1 block | 2225 | 251 | 3150 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 2530 | 251 | 3394 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 2753 | 251 | 3150 | 3 | 3 | 2 |
 | kw_wdt_feed | 190 | 145 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1087 | 390 | 1468 | 3 | 2 | 1 |
@@ -176,7 +186,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 16 B | 2330 | 37 | 4878 | 2 | 2 | 4 |
 | kw_flash_read 256 B | 8466 | 37 | 4882 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 4389 | 37 | 4556 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2451 | 37 | 5050 | 2 | 2 | 4 |
+| kw_part_read 16 B | 2449 | 37 | 5074 | 2 | 2 | 4 |
+| kw_emmc_read 1 block | 1768 | 54 | 2624 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 2240 | 54 | 3156 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 2272 | 54 | 2624 | 3 | 3 | 2 |
 | kw_wdt_feed | 42 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1046 | 371 | 1214 | 4 | 2 | 1 |
@@ -221,7 +234,10 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_flash_read 16 B | 2868 | 228 | 5232 | 2 | 2 | 4 |
 | kw_flash_read 256 B | 9004 | 228 | 5236 | 2 | 2 | 4 |
 | kw_flash_read 256 B, quad | 4927 | 228 | 4910 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2993 | 228 | 5408 | 2 | 2 | 4 |
+| kw_part_read 16 B | 2991 | 228 | 5432 | 2 | 2 | 4 |
+| kw_emmc_read 1 block | 2700 | 333 | 3132 | 2 | 3 | 2 |
+| kw_emmc_write 1 block | 3196 | 333 | 3676 | 3 | 3 | 2 |
+| kw_emmc_read 64 blocks | 3317 | 333 | 3132 | 3 | 3 | 2 |
 | kw_wdt_feed | 242 | 193 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
 | kw_dma_start 64 B | 1387 | 514 | 1476 | 4 | 2 | 1 |

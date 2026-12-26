@@ -194,7 +194,7 @@ static void test_command_words(void)
         q = (struct kw_mmc_req){ .arg = 0x1234u + i, .buf = raw_in, .blocks = 1, .timeout_ms = 1, .opcode = table[i].opcode,
                                  .flags = table[i].flags };
         dw_hw.ncmds = 0;
-        CHECK(kw_mmc_request(DEV, &q) == ((table[i].flags & KW_MMC_RSP_PRESENT) != 0u ? KW_ETIMEOUT : KW_OK));
+        CHECK(door_request(DEV, &q) == ((table[i].flags & KW_MMC_RSP_PRESENT) != 0u ? KW_ETIMEOUT : KW_OK));
         CHECK(dw_hw.ncmds == 1u && dw_hw.cmds[0] == table[i].word);
         CHECK(kw_reg_read32(BASE + 0x28u) == 0x1234u + i);
     }
@@ -211,12 +211,12 @@ static void test_bad_requests(void)
     start_below(DEV);
     issued = dw_hw.issued;
     q.blocks = 0;
-    CHECK(kw_mmc_request(DEV, &q) == KW_EINVAL);
+    CHECK(door_request(DEV, &q) == KW_EINVAL);
     q.blocks = NBLK + 1u;
-    CHECK(kw_mmc_request(DEV, &q) == KW_EINVAL);
+    CHECK(door_request(DEV, &q) == KW_EINVAL);
     q.blocks = 1;
     q.flags |= KW_MMC_DATA_WRITE;
-    CHECK(kw_mmc_request(DEV, &q) == KW_EINVAL);
+    CHECK(door_request(DEV, &q) == KW_EINVAL);
     CHECK(dw_hw.issued == issued && is_clean());
     no_violations();
 }
@@ -268,7 +268,7 @@ static void test_ios(void)
         CHECK(walk_ios(DEV, 400000, i, KW_MMC_TIMING_LEGACY) == KW_OK);
         CHECK(dw_card.width == i && dw_card.hz == 400000u);
     }
-    CHECK(kw_mmc_set_ios(DEV, &off) == KW_OK && DATA->host.actual_hz == 0u && dw_card.hz == 0u);
+    CHECK(door_set_ios(DEV, &off) == KW_OK && DATA->host.actual_hz == 0u && dw_card.hz == 0u);
     CHECK(walk_ios(DEV, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && dw_card.hz == 400000u);     /* the same rate again */
     CHECK(walk_ios(DEV, 0, 1, KW_MMC_TIMING_LEGACY) == KW_OK && dw_card.hz == 0u && DATA->host.actual_hz == 0u);
     CHECK(is_clean());
@@ -282,7 +282,7 @@ static void test_hw_reset(void)
 
     power_on();
     start_below(DEV);
-    r = kw_mmc_hw_reset(DEV);
+    r = door_hw_reset(DEV);
     for (pulses = 0, i = 0; i < dw_card.nlog; i++)
         pulses += dw_card.log[i].what == EMMC_EV_RST_N;
     if ((CFG->flags & DW_MSHC_F_HW_RESET) != 0u)
@@ -303,8 +303,8 @@ static void test_stuck_device(void)
     dw_card.fault.stuck_prg = 1;
     CHECK(walk_data(DEV, 24, sector ? 40 : 40 * 512, KW_MMC_DATA_WRITE, raw_out, 1, 100) == KW_OK);
     kw_drv_udelay(1000000u);
-    CHECK(kw_mmc_card_busy(DEV) == 1);
-    CHECK(walk_up(DEV, CFG->max_hz, WIDTH, &sector) == KW_OK && kw_mmc_card_busy(DEV) == 0);
+    CHECK(door_busy(DEV) == 1);
+    CHECK(walk_up(DEV, CFG->max_hz, WIDTH, &sector) == KW_OK && door_busy(DEV) == 0);
     CHECK(walk_rw(DEV, sector, 5, raw_out, 1, KW_MMC_DATA_WRITE) == KW_OK);
     no_violations();
 }
@@ -440,7 +440,7 @@ static void test_transfers(void)
     dw_card.fault.busy_us = 50000;
     round_trip(DEV, 3000, 16);
     dw_card.fault.busy_us = 300;
-    CHECK(kw_mmc_card_busy(DEV) == 0);
+    CHECK(door_busy(DEV) == 0);
 }
 
 /* The data arrives while something else keeps the processor: the FIFO fills up and the controller stops the clock. After the

@@ -36,6 +36,10 @@ file:*.rej	put its lines in by hand and delete it: a patch run could not
 file:*.gates	nothing: KW_EXPORT() alone makes a function callable from a module
 file:kwgate.py	nothing
 
+# ---- nobody but the eMMC subsystem sends a command to an eMMC
+kw_mmc_(request|set_ios|card_busy|hw_reset)	kw/emmc.h; in subsys/emmc the door of drivers/mmc/mmc_owner.h: kw_mmc_owner_request() and its companions
+kw_mmc_driver_register|KW_XG_mmc_drv|mmc_drv	nothing: the driver of an eMMC host is a part of the firmware
+
 # ---- build
 EXPORTS_IF	EXPORTS with the names of groups
 kw_i2c_target_(event|cb_t)|kw_i2c_bus_has_target|KW_I2C_(CAP_TARGET|TARGET_(READ|WRITE|STOP)\w*)|XI2C_OWNADDR	the four events of kw_i2c_target_fn, kw_i2c_target_init(), kw_i2c_target_suspend(), XI2C_OWN(n)

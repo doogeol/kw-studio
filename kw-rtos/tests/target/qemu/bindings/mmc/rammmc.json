@@ -1,0 +1,11 @@
+{
+  "doc": "TEST: an eMMC host without hardware: the device behind it is a function of its driver (tests/target/qemu/rammmc.h)",
+  "compatible": "test,ram-mmc",
+  "driver": "rammmc",
+  "class": "mmc",
+  "bus": "mmc",
+  "sources": ["../tests/target/qemu/rammmc.c"],
+  "header": "../tests/target/qemu/rammmc.h",
+  "data": "struct rammmc_data",
+  "partition-unit": 512
+}

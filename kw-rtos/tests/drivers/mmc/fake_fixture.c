@@ -18,4 +18,5 @@ uint32_t mmc_hw_mapped(void) { return 0; }
 int  mmc_hw_timing(void) { return 1; }
 uint32_t mmc_hw_dma_blocks(void) { return 0; }
 void mmc_hw_stop_dma(void) { }
+void mmc_hw_quiet(int on) { ((struct fake_mmc_data *)HOST->data)->quiet = (uint8_t)on; }
 void mmc_hw_dead(int on) { ((struct fake_mmc_data *)HOST->data)->dead = (uint8_t)on; }

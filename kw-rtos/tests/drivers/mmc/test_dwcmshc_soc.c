@@ -40,7 +40,7 @@ static void test_other_chip(void)
     CHECK(kw_dev_init(1) == 0 && kw_dev_is_ready(HOST));
     CHECK(d->host.caps == KW_MMC_CAP_4BIT && d->host.f_max == 26000000u && d->vendor == 0x180u);
     CHECK(kw_reg_read8(BASE + SDH_PWR) == 0x0Du && kw_reg_read8(BASE + SDH_HC1) == 0xC2u);
-    CHECK((dwcmshc_model_get(&hw, 0x1AC, 2) & 1u) != 0u && kw_mmc_hw_reset(HOST) == KW_ENOTSUP);
+    CHECK((dwcmshc_model_get(&hw, 0x1AC, 2) & 1u) != 0u && door_hw_reset(HOST) == KW_ENOTSUP);
     /* The clock controller divides 200 MHz by 8; the divider of the IP stays at 0, PLL Enable is on. */
     CHECK(d->host.actual_hz == 25000000u && dwcmshc_model_sd_hz(&hw) == 25000000u && clk_reg_model_get(&clk, 0x04) == 7u);
     CHECK((kw_reg_read16(BASE + SDH_CLK) & 0xFFCFu) == 0x000Fu);

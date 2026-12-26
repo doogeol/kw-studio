@@ -276,4 +276,8 @@ const struct kw_spi_flash_cs kw_spi_flash_cs[KW_DT_SPI_FLASH_CS] = {
     { &kw_dev_nor0, &kw_dev_spi0, 0u },   /* /soc/spi@40004000/flash@0 */
 };
 
+const struct kw_device *const kw_mmc_hosts[KW_DT_MMC_HOSTS] = {
+    &kw_dev_emmc_dw,
+};
+
 #endif /* KW_CFG_DRIVER_MODEL */

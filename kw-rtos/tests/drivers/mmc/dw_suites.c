@@ -66,6 +66,7 @@ void mmc_hw_stop_dma(void)
 
 int mmc_hw_in_data(void) { return hw.data != 0u && hw.dma; }
 
+void mmc_hw_quiet(int on) { mmc_shell_quiet(on); }
 void mmc_hw_dead(int on) { hw.fault.drops = on ? 0xFFFFFFFFu : 0u; }
 
 uint32_t mmc_hw_hz(uint32_t most)

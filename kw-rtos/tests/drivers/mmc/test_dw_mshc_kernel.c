@@ -10,6 +10,7 @@
 #include <kw/emmc.h>
 #include "kw_sim_bus.h"
 #include "kw_test_pool.h"
+#include "mmc_door.h"
 #include "mmcclk.h"
 
 #define DEV    (&kw_dev_emmc)
@@ -187,7 +188,7 @@ static void late(void *arg)
     late_thread = kw_thread_self();
     if (kw_mmc_host_lock(DEV) == KW_OK) {
         kw_sim_watch(steps, NULL);
-        late_result = kw_mmc_request(DEV, &req);
+        late_result = door_request(DEV, &req);
         kw_sim_watch(NULL, NULL);
         kw_mmc_host_unlock(DEV);
     }

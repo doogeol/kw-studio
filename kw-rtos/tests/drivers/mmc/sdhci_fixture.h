@@ -7,7 +7,7 @@
 #include "devicetree_generated.h"
 #include "dwcmshc_model.h"
 #include "emmc_card_model.h"
-#include <kw/drivers/mmc.h>
+#include "mmc_door.h"
 #include <kw/dtcfg/dwcmshc.h>
 #include "kw_sim_bus.h"
 #include "mmc/dwcmshc.h"

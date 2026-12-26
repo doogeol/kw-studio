@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -217,7 +218,8 @@ class Lint(ToolTest):
         elf = code([0xBF00])
         facts = self.write('dt.json', json.dumps({'devices': [
             {'driver': 'nor', 'class': 'flash', 'loadable': False}, {'driver': 'ctl', 'class': 'spi', 'loadable': False},
-            {'driver': 'late', 'class': 'spi', 'loadable': True}, {'driver': 'uart', 'class': 'serial', 'loadable': False}]}))
+            {'driver': 'late', 'class': 'spi', 'loadable': True}, {'driver': 'uart', 'class': 'serial', 'loadable': False}],
+            'mmc_hosts': [], 'mmc_sources': []}))
         self.write('core.o', '00000001 T kw_spi_mem_owner\n00000021 T kw_spi_pass\n')
         self.write('nor.o', '00000000 R kw_drv_nor\n         U kw_spi_mem_owner\n')
         self.write('ctl.o', '00000000 R kw_drv_ctl\n         U kw_spi_pass\n')
@@ -237,6 +239,40 @@ class Lint(ToolTest):
                 self.assertIn('1 findings', r.stderr)
         self.expect(self.lint(elf, '--devicetree', facts), 2, '--devicetree needs --objects')
         self.expect(self.lint(elf, *self.objects(*good), '--devicetree', self.write('x.json', '{}')), 2, 'x.json: not the devicetree_generated.json')
+
+    def test_the_closed_group_of_the_emmc(self):
+        """Nobody but the sources of the eMMC stack uses what they define and kw/emmc.h does not declare."""
+        elf, tree = code([0xBF00]), 'i.dir/__/__/__/'
+        facts = self.write('dt.json', json.dumps({'devices': [], 'mmc_hosts': [{'host': 'emmc0', 'driver': 'dw_mshc'}], 'mmc_sources': [
+            'drivers/mmc/dw_mshc.c', 'drivers/mmc/mmc_core.c', 'subsys/emmc/kw_emmc.c', 'subsys/emmc/kw_emmc_erase.c',
+            'subsys/emmc/kw_emmc_storage.c', '/other/root/drivers/mmc/more.c']}))
+        stack = {
+            tree + 'drivers/mmc/mmc_core.c.obj': '01 T kw_mmc_owner_request\n02 T kw_mmc_host_lock\n03 T kw_mmc_pass\n         U kw_mmc_hosts\n',
+            tree + 'drivers/mmc/dw_mshc.c.obj': '01 R dw_mshc_api\n02 R kw_drv_dw_mshc\n03 T dw_mshc_hw_init\n         U kw_mmc_pass\n         U kw_emmc_attach\n',
+            tree + 'subsys/emmc/kw_emmc.c.obj': '01 T kw_emmc_attach\n02 T kw_emmc_cmd\n03 T kw_emmc_transfer\n04 T kw_emmc_quiesce\n         U kw_mmc_owner_request\n',
+            'i.dir/0123abcd/kw_emmc_storage.c.obj': '01 T kw_emmc_read\n         U kw_emmc_transfer\n',        # a path that was too long
+            'i.dir/other/root/drivers/mmc/more.c.obj': '01 T more_tune\n         U kw_mmc_pass\n',
+            'gen/devicetree_generated.c.obj': '01 R kw_devices\n02 R kw_mmc_hosts\n         U dw_mshc_api\n         U kw_drv_dw_mshc\n',
+            'i.dir/main.c.obj': '         U kw_emmc_read\n         U kw_emmc_quiesce\n         U kw_part_read\n'}
+        for name, text in stack.items():
+            self.write(name, text)
+        self.expect(self.lint(elf, *self.objects(*stack), '--devicetree', facts), 0)
+        plants = [('app.c.obj', name) for name in ('kw_mmc_owner_request', 'kw_mmc_host_lock', 'kw_mmc_pass', 'kw_emmc_attach', 'kw_emmc_cmd',
+                                                   'kw_emmc_transfer', 'dw_mshc_api', 'kw_drv_dw_mshc', 'dw_mshc_hw_init', 'more_tune')]
+        plants += [('gen/other_generated.c.obj', 'dw_mshc_api'), ('mine/kw_emmc.c.obj', 'kw_emmc_cmd'), ('mine/mmc_core.c.obj', 'kw_mmc_pass')]
+        for letter in 'Uw':
+            for file, name in plants:
+                with self.subTest(file=file, name=name):
+                    self.write(file, f'01 T mine\n         {letter} {name}\n')
+                    r = self.lint(elf, *self.objects(*stack, file), '--devicetree', facts)
+                    self.expect(r, 1, rf'{re.escape(file)} uses {name}, which belongs to the eMMC stack')
+                    self.assertIn('1 findings', r.stderr)
+        # The generated file is one that has the devices, and it may name the two tables of a driver only.
+        self.write('gen/devicetree_generated.c.obj', stack['gen/devicetree_generated.c.obj'] + '         U dw_mshc_hw_init\n')
+        self.expect(self.lint(elf, *self.objects(*stack), '--devicetree', facts), 1, 'devicetree_generated.c.obj uses dw_mshc_hw_init')
+        without = self.write('none.json', json.dumps({'devices': [], 'mmc_hosts': [], 'mmc_sources': []}))      # an image without an eMMC
+        self.write('app.c.obj', '         U kw_emmc_cmd\n')
+        self.expect(self.lint(elf, *self.objects(*stack, 'app.c.obj'), '--devicetree', without), 0)
 
     def test_wrong_use_of_the_object_list(self):
         self.write('w.o', '         w absent\n')

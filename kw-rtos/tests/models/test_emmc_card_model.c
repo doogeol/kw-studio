@@ -492,6 +492,30 @@ static void test_options(void)
     BROKEN(3u);                         /* CMD38 without CMD36, an end before the start, CMD36 without CMD35 */
 }
 
+/* What no host here has a use for, and a transfer that its host has kept back. */
+static void test_harm(void)
+{
+    static const uint8_t harm[] = { 4, 15, 26, 27, 28, 29, 42, 56, 60, 61, 62, 63 };
+    uint32_t i;
+
+    ready('A');
+    for (i = 0; i < sizeof harm; i++)
+        (void)cmd(harm[i], RCA);
+    BROKEN(12u);
+    ready('A');
+    CHECK(cmd(35, 7) == EMMC_RSP_48 && cmd(36, 7) == EMMC_RSP_48);
+    (void)cmd(38, 0x80000000u);                                         /* secure */
+    BROKEN(1u);
+    ready('A');
+    CHECK(cmd(23, 4) == EMMC_RSP_48 && status() == 0x900u);
+    BROKEN(1u);                         /* a command between CMD23 and its transfer */
+    ready('A');
+    CHECK(cmd(23, 4) == EMMC_RSP_48);
+    emmc_card_no_transfer(&c);
+    CHECK(status() == 0x900u && cmd(18, 0) == EMMC_RSP_48 && rd() == 1 && cmd(12, 0) == EMMC_RSP_48);
+    CLEAN();
+}
+
 /* Requests that run over the end of an area, and a range that the test has closed. */
 static void test_judge(void)
 {
@@ -740,6 +764,7 @@ int main(void)
     test_transfers();
     test_data_faults();
     test_options();
+    test_harm();
     test_judge();
     test_rules();
     test_tools();

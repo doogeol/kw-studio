@@ -51,6 +51,11 @@ extern "C" {
 #define KW_GUARD_SITE_SPI_CS    11u /* drivers/spi: the chip select of a flash, asked for by somebody who is not its driver; start:
                                      * address of the struct kw_device of the bus, count: the chip select */
 
+#define KW_GUARD_SITE_MMC_CMD   12u /* drivers/mmc: a command that no eMMC of this system is sent, or whose range leaves the area that is
+                                     * selected; start: the opcode, count: the argument */
+#define KW_GUARD_SITE_MMC_PASS  13u /* drivers/mmc: an operation of a host controller, called past the eMMC subsystem; start: address of the
+                                     * struct kw_device of the host, count: the opcode, 0x100: bus conditions, 0x101: RST_n */
+
 struct kw_guard_trip {              /* 16 bytes, one in the image */
     uint32_t trips;                 /* since the start; stops at 0xFFFFFFFF */
     uint32_t start, count;          /* of the first trip, in the units of the site */
@@ -97,7 +102,7 @@ static inline int kw_guard_latched(void) { return 0; }
  *
  * Closed from the start, on every medium and whichever call of its driver, of the partitions or above them wants to write, erase,
  * trim or discard. There is no way around the driver on the bus below it: kw_spi_mem() and kw_spi_transfer() refuse the chip select
- * of a flash (kw/drivers/spi.h).
+ * of a flash (kw/drivers/spi.h), and an eMMC takes no command from anybody but its subsystem (kw/drivers/mmc.h).
  *
  *   KW_GUARD_ID_<LABEL>         a boot slot (partition with kw,index 1 to 4), a partition with kw,guarded, and one with read-only,
  *                               which cannot be opened
@@ -169,6 +174,8 @@ enum kw_guard_layer {
     KW_GUARD_UPDATE_L3, KW_GUARD_UPDATE_PIECE,                          /* kw_update.c: bytes of a slot, piece of an image file */
     KW_GUARD_SPI_ENTRY, KW_GUARD_SPI_ISSUE,                             /* chip select of a flash: spi_core.c, the controller drivers */
     KW_GUARD_SPI_OWNER,                                                 /* spi_core.c: the line that the driver of the flash asks for */
+    KW_GUARD_MMC_OWNER, KW_GUARD_MMC_CMD, KW_GUARD_MMC_WIRE,            /* mmc_core.c: who sends a command, which, and where to */
+    KW_GUARD_MMC_PASS,                                                  /* the hosts of drivers/mmc: it has come through mmc_core.c */
     KW_GUARD_LAYERS
 };
 #define KW_GUARD_BIT(layer) (1ull << KW_GUARD_##layer)

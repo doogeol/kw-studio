@@ -581,9 +581,19 @@ nor0: flash@0 {
 
 eMMC는 `card@0`(`compatible = "mmc-card"`) 안에 쓴다. 노드 이름이 하드웨어 영역을 고른다: `partitions`는 사용자 영역, `partitions-boot1`과 `partitions-boot2`는 부트 영역이다. 4 GiB가 넘는 영역은 두 셀을 쓴다 (`boards/ref_m7f/board.dts`의 `fs`). 호스트가 다른 파생 보드가 같은 표를 쓰면 표를 파일 하나로 떼어 두 보드의 `card@0` 안에서 `#include`한다: `boards/ref_m3/emmc_partitions.dtsi`.
 
-파티션이 있는 저장 장치와 SPI 버스 위의 플래시의 드라이버는 이미지에 들어 있어야 한다. 파티션을 읽는 코드와 마운트한 파일 시스템은 장치의 참조를 잡지 않으므로, 그 드라이버를 `DT_MODULES`로 돌리면 구성이 멈춘다.
+파티션이 있는 저장 장치, SPI 버스 위의 플래시, eMMC 호스트의 드라이버는 이미지에 들어 있어야 한다. 파티션을 읽는 코드와 마운트한 파일 시스템은 장치의 참조를 잡지 않으므로, 그 드라이버를 `DT_MODULES`로 돌리면 구성이 멈춘다.
 
 C에서는 `KW_DT_PART_CONFIG_START`, `_SIZE`(장치의 단위), `_AREA`, `_INDEX`, `_DEVICE`, `_CLASS`를 쓰거나, 같은 값이 든 표 `kw_partitions[]`를 쓴다. `kw,index`가 1~4인 파티션은 BL1(1, 2)과 펌웨어(3, 4)의 자리다. 이름과 상관없이 `KW_DT_SLOT<번호>_START`, `_COUNT`, `_HWPART`와 단위 `KW_DT_SLOT_UNIT`(NOR 1, eMMC 512)도 나온다. 쓰기가 닫혀 있는 자리의 표는 `kw_guards[]`, 그 번호는 `KW_GUARD_ID_<라벨>`이다.
+
+### eMMC 호스트
+
+클래스가 `mmc`인 노드 뒤에는 eMMC가 있다고 본다. 명령은 `subsys/emmc`만 보낸다 ([설명](drivers/mmc.md#명령을-보내는-길은-하나다)).
+
+- 호스트의 드라이버는 `DT_MODULES`로 돌릴 수 없다. 명령의 마지막 검사가 펌웨어 안에 있어야 한다.
+- 켜진 자식 노드의 `compatible`은 `mmc-card`나 `fixed-partitions`뿐이다.
+- 켜진 호스트가 있으면 클래스가 `mmc`인 **모든** 노드의 레지스터가 DMA 채널에 닫힌다. 꺼 둔 컨트롤러도 같은 칩에 이어져 있을 수 있기 때문이다. 그 자리에 다른 장치를 켜면 구성이 멈추므로, 칩에 없는 컨트롤러의 노드는 `/delete-node/`로 지운다.
+
+`devicetree_report.txt`의 "eMMC hosts: raw commands refused"에 호스트와 닫힌 레지스터가 나온다.
 
 ### 플래시의 칩 선택
 
@@ -736,12 +746,12 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 | 파일 | 내용 |
 |------|------|
 | `devicetree_facts.h` | 접미사 없는 숫자. C, 어셈블리, 링커 스크립트가 읽는다. 아래 표 |
-| `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 쓰인 DMA 채널의 가장 큰 번호 + 1인 `KW_DT_DMA_SLOTS`, 파티션과 저장 장치의 수 `KW_DT_NUM_PARTITIONS`와 `KW_DT_NUM_STORAGE`, 플래시의 것인 칩 선택의 수 `KW_DT_SPI_FLASH_CS`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
-| `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 버스 마스터가 닿는 RAM(`kw_dt_ram[]`), 파티션의 표, 플래시의 칩 선택(`kw_spi_flash_cs[]`) |
+| `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 쓰인 DMA 채널의 가장 큰 번호 + 1인 `KW_DT_DMA_SLOTS`, 파티션과 저장 장치의 수 `KW_DT_NUM_PARTITIONS`와 `KW_DT_NUM_STORAGE`, 플래시의 것인 칩 선택의 수 `KW_DT_SPI_FLASH_CS`, eMMC 호스트가 있으면 그 수 `KW_DT_MMC_HOSTS`와 그 레지스터인지 묻는 `kw_dt_mmc_reg()`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
+| `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 버스 마스터가 닿는 RAM(`kw_dt_ram[]`), 파티션의 표, 플래시의 칩 선택(`kw_spi_flash_cs[]`), eMMC 호스트(`kw_mmc_hosts[]`) |
 | `devicetree_generated.cmake` | 드라이버와 클래스의 소스 목록, 메모리 크기 |
 | `devicetree_generated.json` | 같은 내용. 도구와 테스트가 읽는다. `origin`에는 켜진 노드의 속성마다 그 값을 적은 파일과 줄이 있다 (`kw show board`) |
 | `kw/dtcfg/<드라이버>.h` | `children`, `optional`인 `dmas`, `flash-cs` 멤버가 있는 드라이버만: 공통 헤더의 내용과 `<드라이버>_<멤버>_MAX`, `<드라이버>_ANY_DMA`, `<드라이버>_ANY_FLASH_CS` |
-| `devicetree_report.txt` | 사람이 읽을 요약: 켜는 순서, 빠진 노드와 이유, 파티션, 버스 함수에 닫힌 칩 선택, 쓰이지 않은 속성 |
+| `devicetree_report.txt` | 사람이 읽을 요약: 켜는 순서, 빠진 노드와 이유, 파티션, 버스 함수에 닫힌 칩 선택, eMMC 호스트와 DMA에 닫힌 그 레지스터, 쓰이지 않은 속성 |
 
 | 사실 (`devicetree_facts.h`) | 뜻 |
 |------|------|
@@ -1030,6 +1040,9 @@ status 1
 | `property '…' is not supported in a partition…` | 파티션의 속성은 다섯뿐이다 |
 | `partition label "…": 1 to 31 characters …` | 쓸 수 있는 글자로 바꾼다 |
 | `partition label "…" is reserved (KW_PART_… is a flag)` | 다른 이름을 쓴다 |
+| `the driver "…" of the eMMC host … is a loadable module: …` | 그 드라이버를 `DT_MODULES`에서 뺀다 ([eMMC 호스트](#emmc-호스트)) |
+| `… is a child of the eMMC host …: only an eMMC, compatible = "mmc-card", can be behind it` | eMMC 호스트에는 다른 장치를 달 수 없다 |
+| `the registers of … lie in those of the disabled eMMC host …, which are closed to DMA: delete that node (/delete-node/)` | 꺼 둔 호스트가 이 칩에 없다면 노드를 지운다. 있다면 두 노드 가운데 하나의 `reg`가 틀렸다 |
 | `the partition "…" has the name of a whole boot area: …` | eMMC의 부트 영역과 이름이 겹친다. 다른 라벨을 쓴다 |
 | `… areas are closed for writing, at most 16 can be: …` | `kw,guarded`나 `read-only`를 줄이거나 이웃한 파티션을 합친다 |
 | `partition "…" needs 'kw,index = <n>' (0 to 254): …` | 보드에서 쓰지 않은 번호를 준다 |

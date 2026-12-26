@@ -6,7 +6,7 @@
  * DEFINES MMC_WITH_FS=1 adds the suite of the file system, 2 runs it alone. MMC_BOARD_ONLY=1 runs only the short one that fits a
  * board whose HOST has less, MMC_SWEEP=1 only the one that lets the controller fail, 2 only the one in which its internal DMA does
  * not confirm a stop, MMC_RANGES=1 only those of the requests that leave the device and of the guards, MMC_BOOT_WP=1 only that of
- * the protected boot areas.
+ * the protected boot areas, MMC_DOOR=1 only that of the door through which every command leaves (drivers/mmc/mmc_owner.h).
  * An area runs on the real kernel, or, with DEFINES MMC_STAND_IN=1, on the one-thread stand-in, where time is virtual: only
  * there a limit of 60 seconds can be waited for. */
 #ifndef MMC_FIXTURE_H
@@ -14,6 +14,7 @@
 
 #include <devicetree_generated.h>
 #include <kw/emmc.h>
+#include "mmc/mmc_owner.h"
 #include "emmc_card_model.h"
 #include "kw_sim_bus.h"
 #include "kw_test.h"
@@ -32,6 +33,9 @@
 #endif
 #ifndef MMC_BOOT_WP
 #define MMC_BOOT_WP 0
+#endif
+#ifndef MMC_DOOR
+#define MMC_DOOR 0
 #endif
 #ifndef MMC_WITH_FS
 #define MMC_WITH_FS 0
@@ -65,6 +69,8 @@ uint32_t mmc_hw_hz(uint32_t most);
 int mmc_hw_timing(void);
 /* 1: from now on the controller of HOST finishes no command; 0: it works again. */
 void mmc_hw_dead(int on);
+/* 1: whatever reaches the controller of HOST from now on, a command, a clock or RST_n, is a violation; 0: it may work again. */
+void mmc_hw_quiet(int on);
 /* Blocks that the DMA of the controller has moved since mmc_hw_power_on(). */
 uint32_t mmc_hw_dma_blocks(void);
 /* Ends a transfer that the DMA of the controller has under way, without its driver. */
@@ -105,7 +111,8 @@ uint32_t mmc_reattach(void);
 /* The device is in transfer state, not busy, in the user area, on the width and timing that the card state names, and the clock is
  * the one of the last mmc_probe() or mmc_reattach(); nobody has the lock; no rule was broken. */
 int mmc_sound(void);
-/* No rule was broken: by the drivers on the bus, by the host towards the device. Prints the last one otherwise. */
+/* No rule was broken: by the drivers on the bus, by the host towards the device; and but for the suites that go for it the door and
+ * the host driver had nothing to refuse. Prints the last one otherwise. */
 int mmc_clean(void);
 /* The record of the storage guard as after a reset (kw/guard.h): writes are allowed again. mmc_power_on() does the same. */
 void mmc_guard_forget(void);
@@ -152,5 +159,6 @@ void mmc_stuck(void);
 void emmc_ranges(void);
 void emmc_guard(void);
 void emmc_boot_wp(void);
+void mmc_door(void);
 
 #endif /* MMC_FIXTURE_H */

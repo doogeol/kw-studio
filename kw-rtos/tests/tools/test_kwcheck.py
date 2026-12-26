@@ -284,6 +284,69 @@ class Check(ToolTest):
             r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'spi-flash-cs')
             self.assertEqual(r.stderr.count(f'{name}.c:'), count, r.stderr)
 
+    def test_commands_of_an_emmc(self):
+        """Who may name the door of the eMMC subsystem, and the last check in every host driver (mmc/mmc_owner.h)."""
+        table = '\nconst struct kw_mmc_ops x_api = { .request = x_request, .set_ios = x_ios, .card_busy = x_busy, .hw_reset = x_reset };\n'
+        ask = '    if (kw_mmc_pass(dev, 0u) != KW_OK)\n        return KW_EGUARD;\n'
+        put = 'static void x_put(int v)\n{\n    kw_reg_write32(1, v);\n}\n'
+        request = 'static int x_request(int n)\n{\n    if (n)\n        return 1;\n' + ask + '    x_put(n);\n    return 0;\n}\n'
+        ios = 'static int x_ios(int n)\n{\n' + ask + '    return kw_reg_read32(4);\n}\n'
+        reset = 'static int x_reset(int n)\n{\n' + ask + '    kw_reg_set32(8, n);\n    return 0;\n}\n'
+        busy = 'static int x_busy(int n)\n{\n    return kw_reg_read32(4);\n}\n'
+        good = put + request + ios + reset + busy + table
+        last = r'x_%s\(\) has to ask kw_mmc_pass\(\) before it touches a register'
+        door, api = 'belongs to the eMMC subsystem and its host drivers', 'only the door in drivers/mmc/mmc_core.c'
+        call = 'int f(void)\n{\n    return %s;\n}\n'
+        for i, (path, text, want) in enumerate((
+                ('drivers/mmc/x.c', good, None), ('drivers/emmc/y.c', good, None),              # by the binding, wherever it stands
+                ('drivers/mmc/x.c', good.replace(request, request.replace(ask, '')), last % 'request'),
+                ('drivers/mmc/x.c', good.replace(ios, ios.replace(ask, '')), last % 'ios'),
+                ('drivers/mmc/x.c', good.replace(reset, reset.replace(ask, '')), last % 'reset'),
+                ('drivers/mmc/x.c', good.replace(ask + '    x_put(n);\n', '    x_put(n);\n' + ask), last % 'request'),
+                ('drivers/mmc/x.c', good.replace(ask + '    x_put(n);\n', '    /* kw_mmc_pass(dev, 0u) */\n    x_put(n);\n'), last % 'request'),
+                ('drivers/mmc/x.c', good.replace(request, 'static int x_request(int n)\n{\n    return -15;\n}\n'), last % 'request'),
+                *((f'{where}/a.c', call % f'{name}(dev)', f'{name} {door}') for where in ('samples/a', 'subsys/shell', 'drivers/spi') for name in
+                  ('kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_owner_hw_reset', 'kw_mmc_pass', 'kw_mmc_host_lock', 'kw_mmc_host_unlock',
+                   'kw_mmc_host_init', 'kw_mmc_host_stuck', 'kw_emmc_attach', 'kw_emmc_detach')),
+                ('samples/a/main.c', '#include "mmc/mmc_owner.h"\n', door), ('samples/a/main.c', '#include "kw_emmc_priv.h"\n', door),
+                ('include/kw/a.h', 'int kw_mmc_host_lock(int a);\n', door),
+                ('samples/a/main.c', '/* not kw_mmc_owner_request() */\n' + call % 'kw_emmc_read(dev, 0, 0, b, 1)', None),
+                ('samples/a/main.c', call % '((struct kw_mmc_host *)dev->data)->caps', None),
+                ('subsys/a/a.c', call % 'KW_API(dev, struct kw_mmc_ops)->request(dev, &r)', api),
+                ('subsys/emmc/kw_emmc.c', call % 'KW_API(dev, struct kw_mmc_ops)->request(dev, &r)', api),
+                ('subsys/emmc/kw_emmc.c', call % 'kw_mmc_owner_request(dev, &r) + kw_mmc_host_lock(dev)', None),
+                ('drivers/mmc/mmc_core.c', call % 'KW_API(dev, struct kw_mmc_ops)->request(dev, &r)', None),
+                ('tests/a.c', call % 'kw_mmc_owner_request() + kw_mmc_pass() + KW_API(dev, struct kw_mmc_ops)->request()', None))):
+            with self.subTest(path=path, text=text):
+                self.write(f'{i}/dts/bindings/mmc/y.json', '{"driver": "y", "sources": ["emmc/y.c"]}')
+                self.write(f'{i}/{path}', text)
+                r = self.run_tool('kwcheck.py', 'sources', self.path(str(i)), '--rule', 'emmc-commands')
+                if want is None:
+                    self.expect(r, 0)
+                else:
+                    self.expect(r, 1, want)
+                    self.assertEqual(r.stderr.count('emmc-commands'), 1)
+        self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'emmc-commands'), 0)
+        # Every operation of both drivers of the tree is seen, and the calls of the subsystem and of the door that storage-guard names.
+        for name in 'dw_mshc', 'dwcmshc':
+            with open(os.path.join(ROOT, 'drivers', 'mmc', name + '.c'), encoding='utf-8') as f:
+                text = f.read()
+            self.write(f't/drivers/mmc/{name}.c', text.replace('kw_mmc_pass(', 'kw_mmc_other('))
+            r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'emmc-commands')
+            self.assertEqual(r.stderr.count(f'{name}.c:'), 3, r.stderr)
+        for file, old, new, said in (
+                ('subsys/emmc/kw_emmc.c', 'static int emmc_status(', 'int around(void) { return kw_mmc_owner_request(0, 0); }\nstatic int emmc_status(',
+                 r'around\(\) calls kw_mmc_owner_request\(\) past the check'),
+                ('drivers/mmc/mmc_core.c', 'kw_guard_write(host, d->area, block, n)', 'KW_OK', r'mmc_judge\(\) has to call kw_guard_write'),
+                ('drivers/mmc/mmc_core.c', 'r = mmc_judge(host, d, req, rule);', 'r = KW_OK;', r'kw_mmc_owner_request\(\) has to call mmc_judge'),
+                ('drivers/mmc/mmc_core.c', '    mmc_close(d);\n', '', r'has to call mmc_close')):
+            with open(os.path.join(ROOT, file), encoding='utf-8') as f:
+                text = f.read()
+            self.assertIn(old, text)
+            self.write('u/' + file, text.replace(old, new))
+            self.expect(self.run_tool('kwcheck.py', 'sources', self.path('u'), '--rule', 'storage-guard'), 1, said)
+            os.remove(self.path('u/' + file))
+
     def test_places_of_export_lines(self):
         f, g = 'int f(int a)\n{\n    return a;\n}\n', '__attribute__((noinline)) static int g(void) { return 1; }\n'
         line = 'KW_EXPORT(kernel, f);\n'

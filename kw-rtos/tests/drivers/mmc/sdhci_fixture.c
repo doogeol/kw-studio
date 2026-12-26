@@ -55,7 +55,7 @@ int sdhci_data(const struct kw_device *dev, uint8_t opcode, uint32_t arg, uint32
     last.opcode = opcode;
     last.flags = (uint8_t)flags;
     last.reserved = 0;
-    return kw_mmc_request(dev, &last);
+    return door_request(dev, &last);
 }
 
 int sdhci_cmd(const struct kw_device *dev, uint8_t opcode, uint32_t arg, uint32_t flags)
@@ -67,7 +67,7 @@ void sdhci_settle(const struct kw_device *dev)
 {
     uint32_t n;
 
-    for (n = 0; n < 100000u && kw_mmc_card_busy(dev); n++)
+    for (n = 0; n < 100000u && door_busy(dev); n++)
         kw_drv_udelay(100u);
 }
 
@@ -76,7 +76,7 @@ int sdhci_ios(const struct kw_device *dev, uint32_t hz, uint8_t width, uint8_t t
     const struct kw_mmc_ios ios = { .clock_hz = hz, .bus_width = width, .timing = timing, .power = KW_MMC_POWER_ON };
 
     kw_drv_udelay(100u);                /* 8 clocks behind the last transaction */
-    return kw_mmc_set_ios(dev, &ios);
+    return door_set_ios(dev, &ios);
 }
 
 int sdhci_blocks(const struct kw_device *dev, uint32_t dir, uint32_t block, void *buf, uint32_t blocks)

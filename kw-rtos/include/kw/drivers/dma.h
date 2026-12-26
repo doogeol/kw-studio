@@ -162,7 +162,8 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
  *               advances beyond 0xFFFFFFFF;
  *   KW_EGUARD   a memory side is no memory that a bus master may touch in this direction, or on the host not
  *               mapped: kw_dma_ram_ok(). kw_dma_map() refuses such a buffer, so somebody went around it or
- *               memory is corrupt: a trip (kw/guard.h), after which nobody writes to storage until a reset;
+ *               memory is corrupt. Or the device side is a register of an eMMC host, which takes commands from its
+ *               subsystem only (kw/drivers/mmc.h). A trip (kw/guard.h), after which nobody writes to storage until a reset;
  *   KW_ENOTSUP  a flag that is unknown or not built in; a peripheral transfer on a DMA-250 without
  *               trigger inputs;
  *   KW_EBUSY    a transfer is running on the channel, or its hardware has not stopped yet;

@@ -222,7 +222,7 @@ static void test_slow_device(void)
             card.fault.busy_us = 3000000;
             t = kw_sim_time_us();
             CHECK(locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem + i, 1) == KW_OK && last.err == 0u);
-            CHECK(kw_sim_time_us() - t >= 3000000u && kw_sim_time_us() - t < 3010000u && kw_mmc_card_busy(HOST) == 0);
+            CHECK(kw_sim_time_us() - t >= 3000000u && kw_sim_time_us() - t < 3010000u && door_busy(HOST) == 0);
             CHECK(hw.log[hw.nlog - 1u].eie == 0x026Fu);
             card.fault.busy_us = 300;
             /* A read that gets no data ends by the hardware, long before the software limit. */
@@ -249,8 +249,8 @@ static void test_stuck_device(void)
     sdhci_limit_ms = 50;
     t = kw_sim_time_us();
     CHECK(locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem, 1) == KW_ETIMEOUT && last.err == KW_MMC_ERR_HOST && idle());
-    CHECK(kw_sim_time_us() - t >= 60000u && kw_sim_time_us() - t < 65000u && kw_mmc_card_busy(HOST) == 1);
-    CHECK(kw_emmc_attach(HOST) == KW_OK && kw_mmc_card_busy(HOST) == 0);
+    CHECK(kw_sim_time_us() - t >= 60000u && kw_sim_time_us() - t < 65000u && door_busy(HOST) == 1);
+    CHECK(kw_emmc_attach(HOST) == KW_OK && door_busy(HOST) == 0);
     CHECK(locked_blocks(KW_MMC_DATA_WRITE, 3, out_mem, 1) == KW_OK);
     CLEAN();
 }

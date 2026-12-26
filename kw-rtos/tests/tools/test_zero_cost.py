@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the components diag and trig cost: nothing while their options are off, and what
-data/zero_cost.tsv allows for each of diag that is on. And what the guard of the SPI chip selects costs.
+data/zero_cost.tsv allows for each of diag that is on. And what the guards of the SPI chip selects and of the eMMC commands cost.
 An application (cmake/KwRtosConfig.cmake) with one image for every case, for a Cortex-M3 and a Cortex-M0. Needs cmake and
 arm-none-eabi-gcc; without them the exit status is 77 (skipped)."""
 import itertools
@@ -165,8 +165,40 @@ class SpiGuard(BuildSystem):
                     self.assertLessEqual(size, ratchet.limit(limit))
 
 
+class EmmcGuard(BuildSystem):
+    """What keeps others from sending commands to an eMMC (drivers/mmc/mmc_owner.h): nothing on a board without one, also when a
+    controller is described and switched off, and no more than was measured with each controller."""
+    IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_emmc.c'
+    NAMES = {'kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_pass', 'kw_mmc_hosts', 'mmc_doors', 'mmc_rules', 'mmc_switches'}
+    # Bytes on ref_m3: functions and constants of mmc_core.c; the operations of the host; kw_dma_start().
+    SIZES = {'none': (0, 0, 368), 'dw': (1179, 744, 392), 'sdhci': (1179, 932, 392)}
+    PARTS = (r'kw_mmc_|mmc_(rules|switches|judge|row|enter|open|close)', r'(dw_mshc|dwcmshc)_(request|set_ios|hw_reset)$', 'kw_dma_start$')
+
+    def test_size(self):
+        os.makedirs(self.at('app'))
+        for name in 'zero_cost_emmc.c', 'zero_cost_emmc_none.overlay.dts', 'zero_cost_emmc_sdhci.overlay.dts':
+            shutil.copy(os.path.join(DATA, name), self.at('app'))
+        with open(self.at('app', 'CMakeLists.txt'), 'w', encoding='utf-8') as f:
+            f.write('cmake_minimum_required(VERSION 3.21)\nfind_package(KwRtos REQUIRED)\nproject(zero C ASM)\n'
+                    f'kw_add_image(none COMPONENTS {self.IMAGE} DT_OVERLAYS zero_cost_emmc_none.overlay.dts)\n'
+                    f'kw_add_image(dw COMPONENTS {self.IMAGE})\n'
+                    f'kw_add_image(sdhci COMPONENTS {self.IMAGE} DT_OVERLAYS zero_cost_emmc_sdhci.overlay.dts)\n')
+        self.expect(run(['cmake', '-S', self.at('app'), '-B', self.at('t'), '-G', self.generator, '-DKW_BOARD=ref_m3',
+                         f'-DKwRtos_DIR={self.src}/cmake']), 0)
+        self.expect(run(['cmake', '--build', self.at('t'), '-j', base.JOBS]), 0)
+        for image, limits in self.SIZES.items():
+            symbols = [s for s in Elf(self.at('t', 'images', image, image + '.elf')).symbols if s.shndx]
+            self.assertEqual({s.name for s in symbols} & self.NAMES, set() if image == 'none' else self.NAMES)
+            for pattern, limit in zip(self.PARTS, limits):
+                size = sum(s.size for s in symbols if re.match(pattern, s.name))
+                with self.subTest(image=image, part=pattern, size=size):
+                    self.assertGreaterEqual(size, limit // 2)
+                    self.assertLessEqual(size, ratchet.limit(limit))
+
+
 for _generator in base.GENERATORS[:1]:                  # what an option costs does not depend on the generator
     globals()['ZeroCostMake'] = type('ZeroCostMake', (ZeroCost, unittest.TestCase), {'generator': _generator, '__module__': __name__})
+    globals()['EmmcGuardMake'] = type('EmmcGuardMake', (EmmcGuard, unittest.TestCase), {'generator': _generator, '__module__': __name__})
     globals()['SpiGuardMake'] = type('SpiGuardMake', (SpiGuard, unittest.TestCase), {'generator': _generator, '__module__': __name__})
 
 if __name__ == '__main__':

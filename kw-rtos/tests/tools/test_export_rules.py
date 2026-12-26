@@ -48,11 +48,10 @@ RENUMBERED = (
     ('drivers/i2c.h', 'KW_I2C_M_READ', '0x04u', ('kw_i2c_transfer', 'kw_i2c_driver_register'), 'kw_spi_mem'),
     ('drivers/i2c_map.h', 'KW_I2C_C_PEC', '0x800u', ('kw_i2c_port_attach',), 'kw_i2c_transfer'),
     ('drivers/serial.h', 'KW_UART_RX_BREAK', '0x10u', ('kw_serial_get_stats', 'kw_serial_driver_register'), 'kw_spi_mem'),
-    ('drivers/mmc.h', 'KW_MMC_DATA_READ', '0x100u', ('kw_mmc_driver_register',), 'kw_emmc_read'),
     ('drivers/spmi.h', 'KW_SPMI_CMD_WAKEUP', '0x14u', ('kw_spmi_command', 'kw_spmi_driver_register'), 'kw_spi_mem'),
     ('drivers/watchdog.h', 'KW_WDT_ST_RUNNING', '0x04u', ('kw_wdt_status', 'kw_watchdog_driver_register'), 'kw_spi_mem'),
     ('drivers/flash.h', 'KW_FLASH_PROT_ADD', '0x40u', ('kw_flash_protect', 'kw_flash_driver_register'), 'kw_flash_read'),
-    ('emmc.h', 'KW_EMMC_AREA_BOOT2', '3u', ('kw_emmc_read',), 'kw_mmc_driver_register'),
+    ('emmc.h', 'KW_EMMC_AREA_BOOT2', '3u', ('kw_emmc_read',), 'kw_spi_mem'),
     ('kw_err.h', 'KW_EIO', '(-40)', ('kw_spi_mem', 'kw_clkdev_get_rate', 'kw_hwtimer_read', 'kw_block_read', 'kw_part_read', 'kw_fs_read',
                                     'kw_dev_get_from', 'kw_reg_poll32', 'kw_err_text', 'kw_shell_register'), 'kw_mutex_lock'),
     ('kw_err.h', 'KW_ENODEV', '(-41)', ('kw_dma_start', 'kw_serial_read', 'kw_dev_find_class', 'kw_driver_register'), 'kw_mutex_lock'),
@@ -112,8 +111,6 @@ class Rules(unittest.TestCase):
         self.assertLess({'kw/drivers/spi.h', 'kw/drivers/i2c_map.h', 'kw/kw.h', 'kw/kw_fs.h', 'kw/emmc.h'}, headers)
         for header in sorted(headers):
             groups = [g for g, hs in self.tree.headers.items() if header in hs]
-            if header == 'kw/drivers/mmc.h':                        # its other half is for the users of kw/emmc.h
-                groups.append('mmc')
             named = set().union(*(self.tree.consts.get(g, set()) for g in groups))
             with self.subTest(header):
                 self.assertEqual(sorted(set(constants(header)) - named), sorted(NOT_NAMED.get(header, ())))

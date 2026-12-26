@@ -7,6 +7,7 @@
 #include <kw/dtcfg/dw_mshc.h>
 #include "mmc/dw_mshc.h"
 #include "mmc/dw_mshc_regs.h"
+#include "mmc/mmc_owner.h"
 
 #define DW_PH_IDLE  0u              /* no request */
 #define DW_PH_CMD   1u              /* waiting for Command Done */
@@ -449,6 +450,12 @@ static int dw_mshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
         req->resp[0] = 0u;
         return KW_ENODEV;
     }
+    r = kw_mmc_pass(dev, req->opcode);
+    if (r != KW_OK) {
+        req->err = KW_MMC_ERR_HOST;
+        req->resp[0] = 0u;
+        return r;
+    }
     if ((req->flags & KW_MMC_RSP_PRESENT) != 0u)
         cw |= DW_CMD_RESP;
     if ((req->flags & KW_MMC_RSP_136) != 0u)
@@ -537,6 +544,9 @@ static int dw_mshc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios 
         return KW_ENODEV;
     if (ios->bus_width > cfg->bus_width)
         return KW_EINVAL;
+    r = kw_mmc_pass(dev, KW_MMC_PASS_IOS);
+    if (r != KW_OK)
+        return r;
     if ((kw_reg_read32(b + DW_STATUS) & DW_STATUS_FSM_BUSY) != 0u)
         (void)dw_cleanup(dev);                          /* a transfer that hangs: a clock command would wait for its end */
     r = dw_ready(dev);
@@ -586,11 +596,15 @@ static int dw_mshc_card_busy(const struct kw_device *dev)
 static int dw_mshc_hw_reset(const struct kw_device *dev)
 {
     const struct dw_mshc_cfg *cfg = dev->cfg;
+    int r;
 
     if (dw_is_stuck(dev))
         return KW_ENODEV;
     if ((cfg->flags & DW_MSHC_F_HW_RESET) == 0u)
         return KW_ENOTSUP;
+    r = kw_mmc_pass(dev, KW_MMC_PASS_RESET);
+    if (r != KW_OK)
+        return r;
     kw_reg_write32(cfg->res.base + DW_RST_N, 0u);
     kw_drv_udelay(10u);                                 /* at least 1 us */
     kw_reg_write32(cfg->res.base + DW_RST_N, 1u);

@@ -385,6 +385,32 @@
    16384
   ]
  },
+ "mmc_hosts": [
+  {
+   "driver": "dw_mshc",
+   "host": "emmc_dw"
+  }
+ ],
+ "mmc_regs": [
+  [
+   1073762304,
+   4096,
+   "/soc/mmc@40005000"
+  ],
+  [
+   1073766400,
+   4096,
+   "/soc/mmc@40006000"
+  ]
+ ],
+ "mmc_sources": [
+  "drivers/mmc/dw_mshc.c",
+  "drivers/mmc/dwcmshc.c",
+  "drivers/mmc/mmc_core.c",
+  "subsys/emmc/kw_emmc.c",
+  "subsys/emmc/kw_emmc_erase.c",
+  "subsys/emmc/kw_emmc_storage.c"
+ ],
  "origin": {
   "/": {
    "#address-cells": "soc/kwref_arm/soc.dtsi:34",

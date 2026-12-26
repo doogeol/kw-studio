@@ -1,4 +1,5 @@
-/* The device of pathdev.c, whose line the runner raises in the interrupt controller, and a device of the classes. */
+/* The device of pathdev.c, whose line the runner raises in the interrupt controller, the eMMC host of pathmmc.c, and a device of the
+ * other classes. */
 #include "../drv/devices.dtsi"
 / {
 	aliases {
@@ -12,5 +13,9 @@
 			interrupts = <5 1>;
 			status = "okay";
 		};
+	};
+
+	emmc0: path-mmc {
+		compatible = "test,path-mmc";
 	};
 };

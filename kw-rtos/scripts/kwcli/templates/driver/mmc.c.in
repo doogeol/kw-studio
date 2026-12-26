@@ -3,6 +3,7 @@ A host that sends commands without data: the answer of command n is cell n. No c
 #include <string.h>
 == include
 #include <kw/drivers/mmc.h>
+#include "mmc/mmc_owner.h"
 == part
     struct kw_mmc_host host;        /* first member: the class finds it at dev->data */
 == members
@@ -18,6 +19,11 @@ static int @NAME@_request(const struct kw_device *dev, struct kw_mmc_req *req)
     memset(req->resp, 0, sizeof req->resp);
     if (req->flags & (KW_MMC_DATA_READ | KW_MMC_DATA_WRITE))
         return KW_ENOTSUP;                  /* the invented block moves no data */
+    r = kw_mmc_pass(dev, req->opcode);      /* before the first register, in request, set_ios and hw_reset: only the subsystem comes in */
+    if (r != KW_OK) {
+        req->err = KW_MMC_ERR_HOST;
+        return r;
+    }
     r = @NAME@_run(dev, @UP@_CMD_READ, req->opcode, &req->resp[0]);
     if (r != KW_OK)
         req->err = KW_MMC_ERR_HOST;
@@ -34,9 +40,13 @@ static int @NAME@_request(const struct kw_device *dev, struct kw_mmc_req *req)
 static int @NAME@_set_ios(const struct kw_device *dev, const struct kw_mmc_ios *ios)
 {
     struct @NAME@_data *d = dev->data;
+    int r;
 
     if (ios->bus_width != 1u && ios->bus_width != 4u && ios->bus_width != 8u)
         return KW_EINVAL;
+    r = kw_mmc_pass(dev, KW_MMC_PASS_IOS);
+    if (r != KW_OK)
+        return r;
     d->host.actual_hz = ios->power == KW_MMC_POWER_ON ? ios->clock_hz : 0u;
     wr(dev, @UP@_VALUE0, d->host.actual_hz);
     return KW_OK;
@@ -82,8 +92,10 @@ static void test_class(void)
 
     model.cell[13] = 0x900u;
     CHECK(kw_mmc_host_lock(DEV) == KW_OK);
-    CHECK(kw_mmc_set_ios(DEV, &ios) == KW_OK && ((struct kw_mmc_host *)DEV->data)->actual_hz == 400000u);
-    CHECK(kw_mmc_request(DEV, &req) == KW_OK && req.resp[0] == 0x900u);
-    CHECK(!kw_mmc_card_busy(DEV));
+    CHECK(kw_mmc_owner_set_ios(DEV, &ios) == KW_OK && ((struct kw_mmc_host *)DEV->data)->actual_hz == 400000u);
+    CHECK(kw_mmc_owner_request(DEV, &req) == KW_OK && req.resp[0] == 0x900u);
+    CHECK(!kw_mmc_owner_busy(DEV));
+    CHECK(((const struct kw_mmc_ops *)DEV->api)->set_ios(DEV, &ios) == KW_EGUARD);      /* nobody comes in but through the door */
+    CHECK(((const struct kw_mmc_ops *)DEV->api)->request(DEV, &req) == KW_EGUARD && req.err == KW_MMC_ERR_HOST);
     kw_mmc_host_unlock(DEV);
 }

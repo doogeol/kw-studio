@@ -1,6 +1,7 @@
 /* eMMC subsystem on the board as its devicetree describes it: the best modes that board and device have in common, all sizes of
  * requests, one fault, suspend and hand-over. Short, and right for every board: a derived one says with DEFINES what it is. */
 #include <kw/storage.h>
+#include "mmc_door.h"
 #include "mmc_fixture.h"
 
 #ifndef BOARD_PART
@@ -22,9 +23,10 @@ static void test_board(void)
     CHECK(kw_emmc_get_info(HOST, &n) == KW_OK && n.bus_width == BOARD_WIDTH && n.timing == BOARD_HS && n.clock_hz == mmc_hw_hz(BOARD_HZ));
     CHECK(mmc_card.hz == n.clock_hz && mmc_card.width == BOARD_WIDTH && mmc_card.hs == BOARD_HS);
     CHECK(kw_mmc_host_lock(HOST) == KW_OK);
-    CHECK(kw_mmc_hw_reset(HOST) == (BOARD_RST ? KW_OK : KW_ENOTSUP));   /* RST_n_FUNCTION is 0: the device ignores the pulse */
+    CHECK(door_hw_reset(HOST) == (BOARD_RST ? KW_OK : KW_ENOTSUP));   /* RST_n_FUNCTION is 0: the device ignores the pulse */
     kw_mmc_host_unlock(HOST);
     CHECK(mmc_count(EMMC_EV_RST_N, 0) == BOARD_RST);
+    CHECK(kw_emmc_restart(HOST) == KW_OK && mmc_sound());               /* a pulse behind the back of the subsystem: from CMD0 again */
     for (i = 0; i < 2u * sizeof sizes / sizeof sizes[0]; i++) {         /* aligned, and at an odd address */
         uint32_t blocks = sizes[i / 2u], odd = i & 1u;
 

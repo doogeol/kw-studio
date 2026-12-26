@@ -16,11 +16,14 @@
 #include <kw/drivers/spi.h>
 #include <kw/drivers/timer.h>
 #include <kw/drivers/watchdog.h>
+#include <kw/emmc.h>
 #include <kw/storage.h>
 #include "pathdev.h"
+#include "pathmmc.h"
 #include "paths.h"
 
 #define DATA ((volatile struct pathdev_data *)kw_dev_path0.data)
+#define EMMC ((volatile struct pathmmc_data *)kw_dev_emmc0.data)
 
 /* The runner writes the module file and its length before the first instruction. */
 KW_USED KW_NOINIT uint8_t path_file[4096];
@@ -103,6 +106,9 @@ PATH(run_flash16, (void)kw_flash_read(&kw_dev_nor0, 0x100000u, bytes, 16))
 PATH(run_flash256, (void)kw_flash_read(&kw_dev_nor0, 0x100000u, bytes, 256))
 PATH(run_quad256, (void)kw_flash_read(&kw_dev_nor1, 0x100000u, bytes, 256))
 PATH(run_part16, (void)kw_part_read(&kw_partitions[KW_PART_NOR_DATA], 0, bytes, 16))
+PATH(run_emmc_read, (void)kw_emmc_read(&kw_dev_emmc0, KW_EMMC_AREA_USER, 100, bytes, 1))
+PATH(run_emmc_write, (void)kw_emmc_write(&kw_dev_emmc0, KW_EMMC_AREA_USER, 100, bytes, 1))
+PATH(run_emmc_64, (void)kw_emmc_read(&kw_dev_emmc0, KW_EMMC_AREA_USER, 100, bytes, 64))
 PATH(run_feed, (void)kw_wdt_feed(&kw_dev_wdt0))
 PATH(run_count, (void)kw_hwtimer_read(&kw_dev_tim0))
 PATH(run_dma, (void)kw_dma_start(&kw_dev_dma0, 7, &copy))
@@ -147,6 +153,9 @@ static void before_flash(void)
 }
 static int after_16(void) { return bytes[15] == 0xFFu && bytes[255] == 0u; }
 static int after_256(void) { return bytes[15] == 0xFFu && bytes[255] == 0xFFu; }
+static void before_emmc(void) { EMMC->commands = EMMC->moved = 0; }
+static int after_emmc(void) { return EMMC->commands == 2u && EMMC->moved == 1u; }
+static int after_emmc_64(void) { return EMMC->commands == 3u && EMMC->moved == 64u; }
 static void before_dma(void) { copy_from[15] = 5; copy_to[15] = 0; }
 static int after_dma(void)
 {
@@ -219,6 +228,9 @@ static const struct path rows[] = {
     { "kw_flash_read 256 B",         before_flash,  run_flash256, after_256 },
     { "kw_flash_read 256 B, quad",   before_flash,  run_quad256,  after_256 },
     { "kw_part_read 16 B",           before_flash,  run_part16,   after_16 },
+    { "kw_emmc_read 1 block",        before_emmc,   run_emmc_read,  after_emmc },
+    { "kw_emmc_write 1 block",       before_emmc,   run_emmc_write, after_emmc },
+    { "kw_emmc_read 64 blocks",      before_emmc,   run_emmc_64,    after_emmc_64 },
     { "kw_wdt_feed",                 NULL,          run_feed,     NULL },
     { "kw_hwtimer_read",             NULL,          run_count,    NULL },
     { "kw_dma_start 64 B",           before_dma,    run_dma,      after_dma },

@@ -1,10 +1,10 @@
 /* The eMMC protocol, as little of it as a test of a host controller needs: single commands, the way from CMD0 to the
  * transfer state, transfers of blocks of the user area. It uses the operations of the host only and stops at the first
- * error, without a repeat. The caller owns the lock of the host, or is alone. */
+ * error, without a repeat. The caller owns the lock of the host, or each command takes it for itself (mmc_door.h). */
 #ifndef MMC_WALK_H
 #define MMC_WALK_H
 
-#include <kw/drivers/mmc.h>
+#include "mmc_door.h"
 
 #define WALK_RCA 0x00010000u
 /* The request of the last command, with what the host has put into it. */

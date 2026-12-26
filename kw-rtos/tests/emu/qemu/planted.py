@@ -21,6 +21,7 @@ import run_qemu                                                                 
 # what is wrong, image, file, text, text in its place, arguments of run_qemu.py; the last ones need an FPU
 APP, EDGE = {'expect': 'started:1,stage:3'}, {'expect': 'failed_at:0'}
 V7M, FAULT, MPU = 'arch/arm/kw_arm_v7m.S', 'arch/arm/kw_arm_fault.c', 'arch/arm/kw_arm_mpu.c'
+MMC = 'drivers/mmc/mmc_core.c'
 DEFECTS = [
     ('a switch forgets r11', 'kern_app', 'V7M-INTEGER', None, None, APP),
     ('handlers keep the call chain of the boot code on their stack', 'kern_app', 'arch/arm/kw_arm_start.S', 'msr   msp, r0 ', 'nop ', APP),
@@ -43,6 +44,10 @@ DEFECTS = [
     ('regions of an earlier stage stay on', 'kern_guard_1', MPU, 'MPU_RNR = i;\n        MPU_RASR = 0;', '', {'expect': 'faults:5,overflows:5'}),
     ('a byte that came before the receive interrupt starts no handler', 'kern_uart_early', 'drivers/serial/cmsdk_uart.c',
      'kw_serial_rx_start(dev); ', '(void)0; ', {'input': 'abcdef', **EDGE}),
+    ('a command that no eMMC is sent goes through the door', 'kern_mmc_guard', MMC, 'rule != 0u && (req->flags', '(req->flags', EDGE),
+    ('the door does not know the end of an eMMC', 'kern_mmc_guard', MMC, 'kw_seal_ok(top) && kw_span_ok(block, n, top->v)', 'kw_seal_ok(top)', EDGE),
+    ('the pass of one thread is good for all', 'kern_mmc_guard', MMC, '(uint32_t)(uintptr_t)me ^', '(uint32_t)(me == NULL) ^', EDGE),
+    ('the pass of an eMMC host is always open', 'kern_mmc_guard', MMC, 'mmc_doors[row].pass == mmc_pass_open(row, kw_thread_self())', 'mmc_doors[row].pass != 1u', EDGE),
     ('STKALIGN stays as the reset left it', 'kern_faults_0', 'arch/arm/kw_arm_port.c', 'SCB_CCR |= 1u << 9;', '', EDGE),
 ]
 DEFECTS_FPU = [

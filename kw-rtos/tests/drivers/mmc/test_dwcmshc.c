@@ -196,10 +196,10 @@ static void test_level_after_error(void)
     attached();
     card.fault.busy_us = 5000;
     card.fault.rsp_crc_cmd = 0;
-    CHECK(sdhci_cmd(&dev, 6, 0x03AF0100u, KW_MMC_RSP_R1B) == KW_EIO && kw_mmc_card_busy(&dev) == 1);
+    CHECK(sdhci_cmd(&dev, 6, 0x03AF0100u, KW_MMC_RSP_R1B) == KW_EIO && door_busy(&dev) == 1);
     sdhci_settle(&dev);
     card.fault.silent_cmd = 0;
-    CHECK(sdhci_cmd(&dev, 13, RCA, R1) == KW_ETIMEOUT && kw_mmc_card_busy(&dev) == 0);
+    CHECK(sdhci_cmd(&dev, 13, RCA, R1) == KW_ETIMEOUT && door_busy(&dev) == 0);
     CLEAN();
 }
 
@@ -257,7 +257,7 @@ static void test_divider(void)
     CHECK(d->host.actual_hz == 0u && dwcmshc_model_sd_hz(&hw) == 0u);
     CHECK(sdhci_ios(&dev, 98000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && d->host.actual_hz <= 98000u);
     CHECK(sdhci_ios(&dev, 0, 1, KW_MMC_TIMING_LEGACY) == KW_OK && d->host.actual_hz == 0u && dwcmshc_model_sd_hz(&hw) == 0u);
-    CHECK(kw_mmc_set_ios(&dev, &off) == KW_OK && kw_reg_read8(BASE + SDH_PWR) == 0u && kw_reg_read16(BASE + SDH_CLK) == 0u);
+    CHECK(door_set_ios(&dev, &off) == KW_OK && kw_reg_read8(BASE + SDH_PWR) == 0u && kw_reg_read16(BASE + SDH_CLK) == 0u);
     CHECK(sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && kw_reg_read8(BASE + SDH_PWR) == cfg.power_ctl);
     CHECK(dwcmshc_model_sd_hz(&hw) == 400000u);
     /* An internal clock that never gets stable. */
@@ -311,12 +311,12 @@ static void test_vendor_area(void)
     CHECK(dwcmshc_model_get(&hw, 0x52C, 2) == 0x0001u && hw.vendor_writes == 2u);
     /* The pulse: high, driven, low, high; the bit for the kind of card stays. */
     watch_writes(0x52C);
-    CHECK(sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && kw_mmc_hw_reset(&dev) == KW_OK);
+    CHECK(sdhci_ios(&dev, 400000, 1, KW_MMC_TIMING_LEGACY) == KW_OK && door_hw_reset(&dev) == KW_OK);
     kw_sim_watch(NULL, NULL);
     CHECK(nwrote == 3u && wrote[0] == 0x000Du && wrote[1] == 0x0009u && wrote[2] == 0x000Du && hw.rst_pulses == 1u);
     CHECK(sdhci_cmd(&dev, 0, 0, KW_MMC_F_INIT) == KW_OK && card.log[card.nlog - 2u].what == EMMC_EV_RST_N);
     cfg.flags &= (uint8_t)~DWCMSHC_F_HW_RESET;
-    CHECK(kw_mmc_hw_reset(&dev) == KW_ENOTSUP && hw.rst_pulses == 1u);
+    CHECK(door_hw_reset(&dev) == KW_ENOTSUP && hw.rst_pulses == 1u);
     CLEAN();
 
     boot('A', area_at_180);
@@ -325,7 +325,7 @@ static void test_vendor_area(void)
     CLEAN();
 
     boot('A', no_area);                         /* a write to 0x500 would be a violation */
-    CHECK(dwcmshc_hw_init(&dev) == KW_OK && d->vendor == 0u && hw.vendor_writes == 0u && kw_mmc_hw_reset(&dev) == KW_ENOTSUP);
+    CHECK(dwcmshc_hw_init(&dev) == KW_OK && d->vendor == 0u && hw.vendor_writes == 0u && door_hw_reset(&dev) == KW_ENOTSUP);
     CHECK(sdhci_walk(&dev, 52000000, 8, KW_MMC_TIMING_HS) == KW_OK);
     CLEAN();
 
@@ -374,12 +374,12 @@ static void test_inhibit(void)
     kw_reg_write32(BASE + SDH_ARG, 0x03B70200u);
     kw_reg_write32(BASE + SDH_XFER_CMD, 0x061B0000u);
     kw_drv_udelay(50);
-    CHECK((kw_reg_read32(BASE + SDH_PSTATE) & 3u) == SDH_PS_INHIBIT_DAT && kw_mmc_card_busy(&dev) == 1);
+    CHECK((kw_reg_read32(BASE + SDH_PSTATE) & 3u) == SDH_PS_INHIBIT_DAT && door_busy(&dev) == 1);
     kw_reg_write16(BASE + SDH_NIS, 0x7FFFu);
     t = kw_sim_time_us();
     CHECK(sdhci_cmd(&dev, 13, RCA, R1) == KW_OK && kw_sim_time_us() - t < 100u);
     CHECK(sdhci_blocks(&dev, KW_MMC_DATA_READ, 0, in, 1) == KW_OK && kw_sim_time_us() - t > 4000u);
-    CHECK(kw_mmc_card_busy(&dev) == 0);
+    CHECK(door_busy(&dev) == 0);
     CLEAN();
 }
 
@@ -460,7 +460,7 @@ static void test_arguments(void)
         CHECK(sdhci_data(&dev, 17, 0, t[i].flags, in, t[i].blocks) == KW_EINVAL);
     CHECK(hw.nlog == n);
     cfg.bus_width = 4;
-    CHECK(kw_mmc_set_ios(&dev, &wide) == KW_EINVAL && dwcmshc_model_sd_hz(&hw) == 50000000u);
+    CHECK(door_set_ios(&dev, &wide) == KW_EINVAL && dwcmshc_model_sd_hz(&hw) == 50000000u);
     CLEAN();
 }
 

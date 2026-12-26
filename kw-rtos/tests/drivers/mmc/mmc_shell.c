@@ -13,6 +13,7 @@ static struct {
     uint32_t slow, accesses;
     uint64_t moved;                     /* the last step of time that reached the model */
     int (*on)(void);
+    int quiet;
 } s;
 
 static int clocked(void) { return s.on == NULL || s.on(); }
@@ -84,6 +85,8 @@ static void shell_write(void *model, uint32_t off, uint32_t width, uint32_t valu
     uint32_t i;
 
     (void)model;
+    if (s.quiet)
+        kw_sim_host_env.violation(kw_sim_host_env.host, "mmc_shell: a write to a controller that nobody may use now", off, value);
     if (refused(off) || s.state != SHELL_OPEN)
         return;
     for (i = 0; i < 2u; i++)
@@ -160,6 +163,7 @@ void mmc_shell_poke(uint32_t off, uint32_t width, uint32_t value)
 }
 
 void mmc_shell_set(int state) { kw_sim_bus_call(set, &state); }
+void mmc_shell_quiet(int on) { s.quiet = on; }
 void mmc_shell_irq_delay(uint32_t n) { s.delay = n; }
 void mmc_shell_slow_reset(uint32_t n) { s.slow = n; }
 void mmc_shell_clocked(int (*on)(void)) { s.on = on; }

@@ -1,13 +1,14 @@
-/* The core of class mmc on the stand-in of the kernel: the class part of a host, its lock in every context, the calls that
- * jump into the table, and a host driver that arrives at run time. The protocol of the eMMC is not tested here. */
+/* The core of class mmc on the stand-in of the kernel: the class part of a host, its lock in every context, and the calls that go
+ * through the door into the table. Which commands the door lets through is tested in test_mmc_door.c. */
 #include <stdio.h>
 #include <string.h>
 #include "devicetree_generated.h"
-#include <kw/dtcfg/mmcmod.h>
 #include <kw/emmc.h>
+#include <kw/guard.h>
 #include "kw_sim_bus.h"
 #include "kw_stub_kernel.h"
 #include "kw_test.h"
+#include "mmc_door.h"
 #include "mmctest.h"
 
 int kw_test_checks, kw_test_failures;
@@ -19,8 +20,9 @@ void kw_test_fail(const char *file, int line, const char *condition)
 }
 
 #define HOST (&kw_dev_host0)
-#define LATE (&kw_dev_host1)
 static struct mmctest_data *d;             /* of host0 */
+static struct kw_device late;              /* made at run time */
+static struct kw_mmc_ops without;
 
 static void start(void)
 {
@@ -130,55 +132,41 @@ static void test_table(void)
 
     start();
     d->result = KW_EIO;
-    CHECK(kw_mmc_request(HOST, &req) == KW_EIO && d->requests == 1u && d->req == &req);
-    CHECK(kw_mmc_set_ios(HOST, &ios) == KW_EIO && d->ios_calls == 1u && d->ios == &ios);
-    CHECK(kw_mmc_hw_reset(HOST) == KW_EIO && d->resets == 1u);
+    CHECK(door_request(HOST, &req) == KW_EIO && d->requests == 1u && d->req == &req);
+    CHECK(door_set_ios(HOST, &ios) == KW_EIO && d->ios_calls == 1u && d->ios == &ios);
+    CHECK(door_hw_reset(HOST) == KW_EIO && d->resets == 1u);
     d->result = 1;
-    CHECK(kw_mmc_card_busy(HOST) == 1 && d->busy_asked == 1u);
+    CHECK(door_busy(HOST) == 1 && d->busy_asked == 1u);
     CHECK(d->requests == 1u && d->ios_calls == 1u && d->resets == 1u);
     CHECK(kw_dev_find("mmc0") == HOST && kw_dev_find_class("mmc0", KW_CLASS_MMC) == HOST);
+    /* A driver without the optional operation. */
+    late = *HOST;
+    without = *(const struct kw_mmc_ops *)HOST->api;
+    without.hw_reset = NULL;
+    late.api = &without;
+    CHECK(door_hw_reset(&late) == KW_ENOTSUP && d->resets == 1u && door_request(&late, &req) == 1 && d->requests == 2u);
+    kw_mmc_test_host = NULL;
 }
 
-/* ---- a driver that arrives at run time ----------------------------------------------------------------------- */
-static struct kw_mmc_req *late_req;
-static int late_request(const struct kw_device *dev, struct kw_mmc_req *req) { (void)dev; late_req = req; return KW_OK; }
-static int late_set_ios(const struct kw_device *dev, const struct kw_mmc_ios *ios) { (void)dev; (void)ios; return KW_OK; }
-static int late_busy(const struct kw_device *dev) { (void)dev; return 0; }
-static int late_probe(const struct kw_device *dev) { kw_mmc_host_init(dev); return KW_OK; }
-static void late_remove(const struct kw_device *dev) { (void)dev; }
-static const struct kw_mmc_ops late_api = { .request = late_request, .set_ios = late_set_ios, .card_busy = late_busy };
-static const struct kw_mmc_ops half_api = { .request = late_request, .set_ios = late_set_ios };
-static const struct kw_driver late = { .probe = late_probe, .remove = late_remove, .api = &late_api };
-static const struct kw_driver half = { .probe = late_probe, .remove = late_remove, .api = &half_api };
-
-static void test_loadable_host(void)
+/* Who is not the owner of the lock, and what is no eMMC host. */
+static void test_owner(void)
 {
-    struct kw_mmc_req req = { .opcode = 0 };
-    struct kw_mmc_host *h = LATE->data;
+    struct kw_mmc_req req = { .opcode = 13, .flags = KW_MMC_RSP_R1, .resp = { 7 } };
+    const struct kw_mmc_ios ios = { .clock_hz = 400000, .bus_width = 1, .power = KW_MMC_POWER_ON };
+    struct kw_guard_trip t;
 
     start();
-    CHECK(sizeof(struct kw_mmc_host) <= KW_DT_DATA_WORDS_MMCMOD * sizeof(uintptr_t));
-    CHECK(kw_mmc_request(LATE, &req) == KW_ENODEV && kw_mmc_set_ios(LATE, NULL) == KW_ENODEV);
-    CHECK(kw_mmc_driver_register(&half, KW_DT_COMPAT_MMCMOD) == KW_EINVAL);         /* card_busy is mandatory */
-    CHECK(kw_mmc_driver_register(&late, KW_DT_COMPAT_MMCMOD) == KW_OK);
-    CHECK(kw_mmc_request(LATE, &req) == KW_OK && late_req == &req && kw_mmc_hw_reset(LATE) == KW_ENOTSUP);
-    /* The probe of the next driver while a thread still has the lock of the class: it keeps it. */
-    CHECK(kw_mmc_host_lock(LATE) == KW_OK && h->lock.owner != NULL);
-    dirty(h);
-    kw_mmc_host_init(LATE);
-    CHECK(fresh(h) && h->lock.owner != NULL);
-    kw_mmc_host_unlock(LATE);
-    CHECK(h->lock.owner == NULL);
-    CHECK(kw_driver_unregister(&late) == KW_OK && kw_mmc_request(LATE, &req) == KW_ENODEV);
-#if KW_CFG_MMC_DMA
-    /* The mark of a controller that may still master the bus is there for the next driver, too. */
-    CHECK(kw_mmc_driver_register(&late, KW_DT_COMPAT_MMCMOD) == KW_OK && h->stuck == 0u);
-    kw_mmc_host_stuck(LATE, 1, KW_MMC_DATA_READ);
-    CHECK(kw_driver_unregister(&late) == KW_OK && kw_mmc_driver_register(&late, KW_DT_COMPAT_MMCMOD) == KW_OK);
-    CHECK(h->stuck == KW_MMC_STUCK_FENCED && h->f_max == 0u && kw_driver_unregister(&late) == KW_OK);
-    h->stuck = 0;
-#endif
-    CHECK(kw_sim_violations == 0u && kw_sim_dma_live() == 0u);
+    CHECK(kw_mmc_owner_request(HOST, &req) == KW_EPERM && req.err == KW_MMC_ERR_HOST && req.resp[0] == 0u);
+    CHECK(kw_mmc_owner_set_ios(HOST, &ios) == KW_EPERM && kw_mmc_owner_hw_reset(HOST) == KW_EPERM);
+    CHECK(kw_mmc_host_lock(HOST) == KW_OK);
+    late = *HOST;                               /* it has the lock, and no row of the generated table */
+    CHECK(kw_mmc_owner_request(&late, &req) == KW_EPERM && kw_mmc_owner_set_ios(&late, &ios) == KW_EPERM);
+    CHECK(kw_mmc_owner_hw_reset(&late) == KW_EPERM && kw_mmc_owner_request(NULL, &req) == KW_EPERM);
+    kw_guard_get(&t);
+    CHECK(d->requests == 0u && d->ios_calls == 0u && d->resets == 0u && t.trips == 0u);
+    CHECK(kw_mmc_owner_request(HOST, &req) == KW_OK && d->requests == 1u);
+    kw_mmc_host_unlock(HOST);
+    CHECK(kw_sim_violations == 0u);
 }
 
 KW_TESTS_BEGIN
@@ -188,7 +176,7 @@ KW_TESTS_BEGIN
 #endif
     KW_TEST(test_lock_contexts)
     KW_TEST(test_table)
-    KW_TEST(test_loadable_host)
+    KW_TEST(test_owner)
 KW_TESTS_END
 
 int main(void)

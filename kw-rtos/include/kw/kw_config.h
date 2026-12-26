@@ -732,7 +732,7 @@
 /* @kwopt KW_CFG_EMMC bool
  * The eMMC subsystem (subsys/emmc): protocol, kw_emmc_*(). Must be 1 in every image
  * whose devicetree has a device of class mmc; the devicetree compiles the sources. Cost when on: about
- * 3,900 B of code (Cortex-M0 and M3), 0 B of RAM beyond the host's data. No such device: 0 B,
+ * 5,100 B of code (Cortex-M0 and M3), 16 B of RAM beyond the host's data. No such device: 0 B,
  * whatever the value. */
 #ifndef KW_CFG_EMMC
 #define KW_CFG_EMMC 0

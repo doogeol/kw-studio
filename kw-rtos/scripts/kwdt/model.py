@@ -101,6 +101,7 @@ class Generator:
         self.partitions = []    # of all storage devices
         self.guards = []        # areas that are closed for writing: rows of kw_guards[]
         self.spi_flash = []     # chip selects that belong to a flash: {'bus': Device, 'cs': n, 'owner': Device or None, 'node': node}
+        self.mmc_regs = []      # [(address, size, node)] of every eMMC host, disabled ones included, if one is enabled
         self.more_ram = []      # enabled memory nodes that /chosen does not name
         self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
         self.levels = None
@@ -243,6 +244,39 @@ class Generator:
     def flash_cs(self, bus):
         """Mask of the chip selects of a controller that belong to a flash."""
         return sum(1 << r['cs'] for r in self.spi_flash if r['bus'] is bus)
+    # -- eMMC hosts -----------------------------------------------------------
+    def mmc_hosts(self):
+        """The enabled devices of class "mmc". There is an eMMC behind each of them, and nobody but its subsystem sends it a command."""
+        return [d for d in self.devices if d.binding['class'] == 'mmc']
+
+    def collect_mmc(self):
+        """What the guard of the eMMC commands (drivers/mmc/mmc_owner.h) needs to know at build time."""
+        for d in self.mmc_hosts():
+            if d.is_module:
+                raise DtError("the driver \"%s\" of the eMMC host %s is a loadable module: the check before a command reaches the "
+                              "device has to be a part of the firmware" % (d.binding['driver'], d.node.path()), d.node.loc)
+            for child in d.node.children.values():
+                cp = child.props.get('compatible')
+                if cp is not None and not why_disabled(child) and set(cp.strings()) - {'mmc-card', 'fixed-partitions'}:
+                    raise DtError("%s (\"%s\") is a child of the eMMC host %s: only an eMMC, compatible = \"mmc-card\", can be behind it"
+                                  % (child.path(), cp.strings()[0], d.node.path()), cp.loc)
+        if not self.mmc_hosts():
+            return
+        for node in self.root.walk():
+            compats = node.props['compatible'].strings() if 'compatible' in node.props else []
+            b = next((self.bindings[c] for c in compats if c in self.bindings), None)
+            if b is None or b['class'] != 'mmc':
+                continue
+            # The controller of a disabled node may reach the same device: its registers are closed to a DMA channel, too.
+            for addr, size in reg_entries(node):
+                cpu = cpu_address(node, addr)
+                if cpu is not None and size:
+                    self.mmc_regs.append((cpu, min(size, (1 << 32) - cpu), node))
+        for a0, s0, n0 in self.mmc_regs:
+            for n1, a1, s1 in self.regs:
+                if n1 is not n0 and n1 not in [d.node for d in self.mmc_hosts()] and a0 < a1 + s1 and a1 < a0 + s0:
+                    raise DtError("the registers of %s lie in those of the disabled eMMC host %s, which are closed to DMA: delete that "
+                                  "node (/delete-node/)" % (n1.path(), n0.path()), n1.loc)
 
     # -- the interrupt controller of the CPU ----------------------------------
     def find_controller(self):
@@ -1117,6 +1151,7 @@ class Generator:
         self.collect_spi_flash()
         self.evaluate()
         self.check_board()
+        self.collect_mmc()
         self.order()
         self.alias_list = self.aliases()
         self.chosen_info = self.chosen()

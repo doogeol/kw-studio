@@ -214,6 +214,16 @@ static inline uint32_t kw_dt_spi_flash_cs(const struct kw_device *bus)
     return bus == &kw_dev_spi0 ? 0x01u : 0u;
 }
 
+/* eMMC hosts: only subsys/emmc sends them commands, through the door in drivers/mmc/mmc_core.c. */
+#define KW_DT_MMC_HOSTS 1
+extern const struct kw_device *const kw_mmc_hosts[KW_DT_MMC_HOSTS];
+/* 1 if `addr` is a register of an eMMC host, whether its node is enabled or not. */
+static inline int kw_dt_mmc_reg(uint32_t addr)
+{
+    return addr - 0x40005000u < 0x00001000u ||
+           addr - 0x40006000u < 0x00001000u;
+}
+
 #endif /* KW_CFG_DRIVER_MODEL */
 
 #endif /* KW_DEVICETREE_GENERATED_H */

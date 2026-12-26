@@ -51,6 +51,13 @@ static void cycle(void *arg)
     emmc_card_power_cycle(&mmc_card, kw_sim_host_env.now_us(kw_sim_host_env.host));
 }
 
+static void no_transfer(void *arg) { (void)arg; emmc_card_no_transfer(&mmc_card); }
+static void refused(const struct kw_device *host, const struct kw_mmc_req *req)
+{
+    if (host == HOST && (req->opcode == 18u || req->opcode == 25u))
+        kw_sim_bus_call(no_transfer, NULL);
+}
+
 void mmc_power_cycle(void) { kw_sim_bus_call(cycle, NULL); }
 void mmc_power_cycle_at(uint32_t n) { cycle_in = n + 1u; }
 int mmc_power_cycles_left(void) { return cycle_in != 0u; }
@@ -79,12 +86,21 @@ uint32_t mmc_host_irq(void)
     return 0;
 }
 
+/* Every command of the subsystem has to be one that the door lets through: a refusal here is a rule or a row that is missing there,
+ * whatever became of the call. */
+static uint32_t door_refusals(void)
+{
+    return MMC_RANGES || MMC_DOOR ? 0u : kw_guard_seen[KW_GUARD_MMC_OWNER] + kw_guard_seen[KW_GUARD_MMC_CMD] +
+                                         kw_guard_seen[KW_GUARD_MMC_WIRE] + kw_guard_seen[KW_GUARD_MMC_PASS];
+}
+
 int mmc_clean(void)
 {
-    int clean = kw_sim_violations == 0u && kw_sim_dma_live() == mmc_hw_mapped() && emmc_card_violations(&mmc_card) == 0u;
+    int clean = door_refusals() == 0u && kw_sim_violations == 0u && kw_sim_dma_live() == mmc_hw_mapped() && emmc_card_violations(&mmc_card) == 0u;
 
     if (!clean)
-        printf("  violation: %s | %s\n", kw_sim_last_violation(), mmc_card.what != NULL ? mmc_card.what : "none of the device");
+        printf("  violation: %s | %s; %u refusals of the door\n", kw_sim_last_violation(),
+               mmc_card.what != NULL ? mmc_card.what : "none of the device", door_refusals());
     return clean;
 }
 
@@ -103,6 +119,8 @@ void mmc_power_on(char part)
     }
     kw_sim_violations = 0;
     mmc_guard_forget();                                 /* data RAM of the chip */
+    kw_mmc_door_plain = 0;
+    kw_mmc_door_refused = refused;
     cycle_in = 0;
     mmc_fault_on(0, 0, 0, 0);
     for (i = 0; i < 2u; i++)
@@ -350,6 +368,8 @@ KW_TESTS_BEGIN
     KW_TEST(emmc_guard)
 #elif MMC_BOOT_WP
     KW_TEST(emmc_boot_wp)
+#elif MMC_DOOR
+    KW_TEST(mmc_door)
 #elif MMC_WITH_FS != 2
 #if !MMC_BOARD_ONLY
     KW_TEST(emmc_core)
@@ -358,7 +378,7 @@ KW_TESTS_BEGIN
 #endif
     KW_TEST(emmc_board)
 #endif
-#if MMC_WITH_FS && !MMC_SWEEP && !MMC_RANGES
+#if MMC_WITH_FS && !MMC_SWEEP && !MMC_RANGES && !MMC_DOOR
     KW_TEST(emmc_fs)
 #endif
 KW_TESTS_END

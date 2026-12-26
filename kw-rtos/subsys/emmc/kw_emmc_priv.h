@@ -4,6 +4,7 @@
 
 #include <kw/emmc.h>
 #include <kw/guard.h>
+#include "mmc/mmc_owner.h"
 
 /* Commands. */
 #define EMMC_GO_IDLE        0u
@@ -32,7 +33,8 @@
 
 /* Bytes of EXT_CSD. Written with CMD6 are only those marked W, all of them volatile: CMD0 or a loss of power takes them
  * back. There is no function that writes a byte given by a caller, so a byte that can be programmed only once is out of
- * reach. */
+ * reach; and the door in drivers/mmc/mmc_core.c has a list of its own of the commands, bytes and values that it lets through: what
+ * is new here needs a row there. */
 #define EXT_FLUSH_CACHE     32u     /* W */
 #define EXT_CACHE_CTRL      33u     /* W */
 #define EXT_POWER_OFF       34u     /* W */

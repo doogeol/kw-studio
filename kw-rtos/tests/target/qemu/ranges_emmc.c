@@ -4,7 +4,7 @@
 #include <string.h>
 #include "../../harness/kw_sweep.h"
 #include "../kernel/test_image.h"
-#include "../../../subsys/emmc/kw_emmc_priv.h"
+#include "../../../subsys/emmc/kw_emmc.c"       /* compiled here: this board has no eMMC host, and nobody else may use its functions */
 
 /* The runner reads these. */
 KW_USED volatile uint32_t failed_at, asked, refused, done;
@@ -18,13 +18,14 @@ static void bad(uint32_t line)
 }
 #define MUST(c) do { if (!(c)) bad(__LINE__); } while (0)
 
-static int request(const struct kw_device *dev, struct kw_mmc_req *req)
-{
-    (void)dev; (void)req;
-    bad(__LINE__);
-    return KW_EIO;
-}
-static const struct kw_mmc_ops ops = { .request = request };
+/* In place of drivers/mmc/mmc_core.c: whoever comes here has lost. */
+int kw_mmc_owner_request(const struct kw_device *h, struct kw_mmc_req *req) { (void)h; (void)req; bad(__LINE__); return KW_EIO; }
+int kw_mmc_owner_set_ios(const struct kw_device *h, const struct kw_mmc_ios *ios) { (void)h; (void)ios; bad(__LINE__); return KW_EIO; }
+int kw_mmc_owner_hw_reset(const struct kw_device *h) { (void)h; bad(__LINE__); return KW_EIO; }
+int kw_mmc_host_lock(const struct kw_device *h) { (void)h; bad(__LINE__); return KW_EIO; }
+void kw_mmc_host_unlock(const struct kw_device *h) { (void)h; bad(__LINE__); }
+static int busy(const struct kw_device *h) { (void)h; bad(__LINE__); return 0; }
+static const struct kw_mmc_ops ops = { .card_busy = busy };
 static struct kw_mmc_host host;
 static struct kw_devstate state;
 static const struct kw_driver driver;

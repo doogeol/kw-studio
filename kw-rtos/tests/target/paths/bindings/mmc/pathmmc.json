@@ -1,0 +1,10 @@
+{
+  "doc": "TEST: an eMMC host whose operations do nothing, so that the instructions of a call are those of the subsystem (tests/target/paths)",
+  "compatible": "test,path-mmc",
+  "driver": "pathmmc",
+  "class": "mmc",
+  "bus": "mmc",
+  "sources": ["../tests/target/paths/pathmmc.c"],
+  "header": "../tests/target/paths/pathmmc.h",
+  "data": "struct pathmmc_data"
+}

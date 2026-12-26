@@ -25,7 +25,7 @@ static uint32_t max_u32(uint32_t a, uint32_t b) { return a > b ? a : b; }
 int kw_emmc_cmd(const struct kw_device *dev, uint32_t opcode, uint32_t arg, uint32_t flags, uint32_t *resp)
 {
     struct kw_mmc_req req = { .arg = arg, .opcode = (uint8_t)opcode, .flags = (uint8_t)flags };
-    int r = kw_mmc_request(dev, &req);
+    int r = kw_mmc_owner_request(dev, &req);
 
     if (resp != NULL)
         *resp = req.resp[0];
@@ -72,7 +72,7 @@ int kw_emmc_wait_busy(const struct kw_device *dev, uint32_t limit_ms)
     for (looks = 0; ; looks++) {
         int over = emmc_over(start, limit_ms);
 
-        if (!kw_mmc_card_busy(dev))
+        if (!kw_mmc_owner_busy(dev))
             return KW_OK;
         if (over)                       /* asked before the look, so a thread that did not run is no slow device */
             return KW_ETIMEOUT;
@@ -110,7 +110,7 @@ void kw_emmc_settle(const struct kw_device *dev)
 static int emmc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios *ios)
 {
     kw_drv_udelay(100u);
-    return kw_mmc_set_ios(dev, ios);
+    return kw_mmc_owner_set_ios(dev, ios);
 }
 
 /* ---- CMD6 -------------------------------------------------------------------------------------------------------------- */
@@ -205,7 +205,7 @@ static int emmc_wake(const struct kw_device *dev, uint32_t *ocr)
                 return r;
             kw_drv_udelay(100u);                        /* at least 8 clocks */
         }
-        r = kw_mmc_request(dev, &q);
+        r = kw_mmc_owner_request(dev, &q);
         if (r == KW_OK) {
             *ocr = q.resp[0];
             if (q.resp[0] & 0x80000000u)
@@ -223,10 +223,11 @@ static int emmc_wake(const struct kw_device *dev, uint32_t *ocr)
 }
 
 /* CMD2 and CMD9. */
+__attribute__((noinline))                               /* its request would lie below every other command of the caller */
 static int emmc_long_cmd(const struct kw_device *dev, uint32_t opcode, uint32_t arg, uint32_t reg[4])
 {
     struct kw_mmc_req q = { .arg = arg, .opcode = (uint8_t)opcode, .flags = KW_MMC_RSP_R2 };
-    int r = kw_mmc_request(dev, &q);
+    int r = kw_mmc_owner_request(dev, &q);
 
     memcpy(reg, q.resp, sizeof q.resp);
     return r;
@@ -248,7 +249,7 @@ static int emmc_identify(const struct kw_device *dev, struct emmc_id *id)
     if (h->actual_hz != 0u)
         (void)kw_emmc_wait_busy(dev, c->cmd6_ms != 0u ? max_u32(c->cmd6_ms, c->part_ms) : EMMC_CMD6_MS);
     if (h->caps & KW_MMC_CAP_HW_RESET)
-        (void)kw_mmc_hw_reset(dev);
+        (void)kw_mmc_owner_hw_reset(dev);
     r = emmc_set_ios(dev, &ios);
     if (r != KW_OK)
         return r;
@@ -293,7 +294,7 @@ int kw_emmc_read_ext_csd(const struct kw_device *dev, void *buf)
 {
     struct kw_mmc_req q = { .buf = buf, .blocks = 1, .timeout_ms = 1000, .opcode = EMMC_SEND_EXT_CSD,
                             .flags = KW_MMC_RSP_R1 | KW_MMC_DATA_READ };
-    int r = kw_mmc_request(dev, &q);
+    int r = kw_mmc_owner_request(dev, &q);
 
     return r == KW_OK ? kw_emmc_status_error(q.resp[0]) : r;
 }
@@ -522,10 +523,6 @@ int kw_emmc_attach(const struct kw_device *dev)
     kw_mmc_host_unlock(dev);
     return r;
 }
-#if KW_CFG_DRIVER_MODULES
-KW_EXPORT_HEADER(mmc_drv, "kw/drivers/mmc.h");
-KW_EXPORT(mmc_drv, kw_emmc_attach);
-#endif
 
 /* ---- write cache of the device ----------------------------------------------------------------------------------------- */
 
@@ -718,7 +715,7 @@ static int emmc_attempt(const struct kw_device *dev, uint32_t area, uint32_t blo
         if (r != KW_OK)
             return r == KW_ETIMEOUT ? r : KW_EIO;       /* the address has not been sent: no such error can be meant */
     }
-    r = kw_mmc_request(dev, &q);
+    r = kw_mmc_owner_request(dev, &q);
     said = kw_emmc_status_error(q.resp[0]);
     if (said == KW_EINVAL || said == KW_EPERM) {        /* the device moved no data, for the host that is a time-out */
         (void)kw_emmc_judged(said, block, n);
@@ -820,9 +817,6 @@ int kw_emmc_detach(const struct kw_device *dev, int park)
         c->state = KW_EMMC_ST_NONE;
     return r;
 }
-#if KW_CFG_DRIVER_MODULES
-KW_EXPORT(mmc_drv, kw_emmc_detach);
-#endif
 
 /* The next two are not exported: a reset of the board is the business of the firmware. */
 int kw_emmc_quiesce(const struct kw_device *dev)

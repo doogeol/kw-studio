@@ -10,7 +10,7 @@ ARMv6-M reserves (in literal pools); build attributes of another CPU or float AB
 objects; with --vectors, words of the vector table at SYMBOL that do not lead to the handler
 of their exception (VECTORS below) or, behind them, of their interrupt line: the facts name the line of the
 inter-processor interrupt; with --devicetree, objects that reach for the chip select of a flash past its driver (DOORS
-below); with --thin, functions of at most 12 bytes that contain a call.  Such a function only passes
+below) or for an eMMC past the functions of kw/emmc.h (lint_emmc); with --thin, functions of at most 12 bytes that contain a call.  Such a function only passes
 its arguments on: 13 cycles, 8 bytes of code and 8 of stack on ARMv6-M, where GCC makes no tail call.  ALLOW is a text
 file with the names of those that must exist, one per line, # comments.
 LIST is a text file with the object files of the image, one per line; only the line ends separate them.  PROGRAM is the
@@ -20,6 +20,7 @@ Exit status: 0 clean (the report is written), 1 findings, 2 bad input.
 import argparse
 import bisect
 import json
+import os
 import re
 import struct
 import subprocess
@@ -355,6 +356,44 @@ def lint_doors(symbols, path):
             not has.get(one, set()) & drivers[DOORS[name][0]]]
 
 
+# The sources of the eMMC stack that stand in every image with an eMMC, and a function that only they can define: the linker allows
+# one definition. A source without its function, because of an option, uses nothing of the others either.
+EMMC_HEADER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'include', 'kw', 'emmc.h')
+EMMC_ANCHORS = {'mmc_core.c': 'kw_mmc_owner_request', 'kw_emmc.c': 'kw_emmc_attach', 'kw_emmc_storage.c': 'kw_emmc_read',
+                'kw_emmc_erase.c': 'kw_emmc_erase'}
+
+
+def lint_emmc(symbols, path, header):
+    """The objects of the eMMC stack are a closed group (drivers/mmc/mmc_owner.h): the others may use what the public header declares,
+    and nothing else that the group defines. That also sees a prototype that somebody has written by hand."""
+    try:
+        facts = json.loads(read_text(path))
+        sources, drivers = facts['mmc_sources'], {'kw_drv_' + h['driver'] for h in facts['mmc_hosts']}
+    except (ValueError, KeyError, TypeError) as e:
+        raise ElfError(f'{path}: not the devicetree_generated.json of an image: {e}') from None
+    if not sources:
+        return []
+    public = set(re.findall(r'\b(kw_emmc_\w+)\s*\(', re.sub(r'/\*.*?\*/', ' ', read_text(header), flags=re.S)))
+    has, group = {}, set()
+    for one, letter, name in symbols:
+        defined = has.setdefault(one, set())
+        if letter.isupper() and letter != 'U' or letter in 'ui':
+            defined.add(name)
+    for one, defined in has.items():
+        place = re.sub(r'\.(o|obj)$', '', one.replace(os.sep, '/'))
+        for source in sources:
+            base = source.rpartition('/')[2]
+            # The build tool may have shortened the path of an object to a number: then what it defines tells which one it is.
+            if place.endswith('/' + source.lstrip('/')) or place.rpartition('/')[2] == base and \
+                    (EMMC_ANCHORS.get(base) in defined or defined & drivers):
+                group.add(one)
+    closed = {name: one for one in group for name in has[one] if name not in public}
+    tables = {name for driver in drivers for name in (driver, driver[len('kw_drv_'):] + '_api')}       # what a device object points at
+    return [f'{one} uses {name}, which belongs to the eMMC stack ({closed[name].rpartition("/")[2]}): an eMMC is reached with the functions '
+            f'of kw/emmc.h' for one, letter, name in symbols if letter in 'Uw' and name in closed and one not in group and
+            not (name in tables and 'kw_devices' in has[one])]
+
+
 def lint(a):
     """The findings and the line of the report."""
     elf, out, summary = intact(a.elf, Elf, a.elf), [], f'{a.elf}: no instruction check for {a.cpu}'
@@ -381,6 +420,7 @@ def lint(a):
         out += lint_weak(elf, symbols)
         if a.devicetree:
             out += lint_doors(symbols, a.devicetree)
+            out += lint_emmc(symbols, a.devicetree, EMMC_HEADER)
     return out, summary
 
 

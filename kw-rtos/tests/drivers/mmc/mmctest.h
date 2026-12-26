@@ -4,6 +4,7 @@
 #define MMCTEST_H
 
 #include <kw/drivers/mmc.h>
+#include "mmc/mmc_owner.h"
 
 struct mmctest_data {
     struct kw_mmc_host host;            /* first: the class finds it at dev->data */

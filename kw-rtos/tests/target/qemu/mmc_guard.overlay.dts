@@ -1,0 +1,21 @@
+/* An eMMC host that is a program (rammmc.h), with one partition that nobody may write. */
+/ {
+	emmc0: mmc {
+		compatible = "test,ram-mmc";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		card@0 {
+			compatible = "mmc-card";
+			reg = <0>;
+
+			partitions {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@4000 { label = "facts"; kw,index = <8>; reg = <0x4000 0x1000>; read-only; };
+			};
+		};
+	};
+};

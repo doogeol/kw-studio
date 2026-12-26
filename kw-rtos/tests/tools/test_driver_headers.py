@@ -161,11 +161,27 @@ class Headers(Compile):
                     self.accepted(kind, text, generated, *on, *flags)
                     self.accepted(kind, text, generated, *on, *flags, '-DKW_MODULE_BUILD')
                 self.accepted(kind, text, generated, *on, *options, *cores(4), '-DKW_CFG_MODULES=1', '-DKW_CFG_DRIVER_MODULES=1')
-        # No module sees a jump through the table of a host, and the result of the lock must be used.
+        # Nobody but the subsystem sends a command: no public header has a function that does, for a module or for built-in code.
         head = '#include <kw/emmc.h>\nint t(const struct kw_device *d);\nint t(const struct kw_device *d) '
-        self.accepted('cortex-m3', head + '{ return kw_mmc_card_busy(d); }\n', generated, *on)
-        self.rejected('cortex-m3', head + '{ return kw_mmc_card_busy(d); }\n', 'kw_mmc_card_busy', generated, *on, '-DKW_MODULE_BUILD')
-        self.rejected('cortex-m3', head + '{ kw_mmc_host_lock(d); return 0; }\n', 'unused', generated, *on)
+        gone = [f'kw_mmc_{op}(d{more})' for op, more in (('request', ', 0'), ('set_ios', ', 0'), ('hw_reset', ''), ('card_busy', ''))]
+        for call in (*gone, 'kw_mmc_owner_request(d, 0)', 'kw_mmc_owner_set_ios(d, 0)', 'kw_mmc_owner_hw_reset(d)', 'kw_mmc_pass(d, 0)',
+                     'kw_mmc_host_lock(d)', 'kw_emmc_attach(d)', 'kw_emmc_detach(d, 0)', 'kw_emmc_cmd(d, 0, 0, 0, 0)'):
+            for flags in ((), ('-DKW_MODULE_BUILD',)):
+                with self.subTest(call=call, flags=flags):
+                    self.rejected('cortex-m3', head + '{ return %s; }\n' % call, call.split('(')[0], generated, *on, *flags)
+        door = '#include "mmc/mmc_owner.h"\n'
+        drivers = f'-I{os.path.join(ROOT, "drivers")}'
+        self.rejected('cortex-m3', door, 'mmc_owner.h', generated, *on)                                 # not in include/
+        self.rejected('cortex-m3', door, 'a loadable module has no way', generated, *on, drivers, '-DKW_MODULE_BUILD')
+        self.accepted('cortex-m3', door, generated, *on, drivers)
+        self.rejected('cortex-m3', door + 'int t(const struct kw_device *d);\nint t(const struct kw_device *d) { kw_mmc_host_lock(d); return 0; }\n',
+                      'unused', generated, *on, drivers)                                                # the result of the lock must be used
+        for call in ('kw_emmc_read(d, 0, 0, b, 1)', 'kw_emmc_write(d, 0, 0, b, 1)', 'kw_emmc_write_reliable(d, 0, 0, b, 1)', 'kw_emmc_sync(d)',
+                     'kw_emmc_erase(d, 0, 0, 1, KW_EMMC_ERASE_TRIM)', 'kw_emmc_get_info(d, &n)', 'kw_emmc_get_ext_csd(d, b)',
+                     'kw_emmc_get_status(d, &st)', 'kw_emmc_quiesce(d)', 'kw_emmc_restart(d)'):
+            for flags in ((), ('-DKW_MODULE_BUILD',)):
+                self.accepted('cortex-m3', head + '{ static unsigned char b[512]; struct kw_emmc_info n; uint32_t st; '
+                              '(void)b; (void)&n; (void)&st; return %s; }\n' % call, generated, *on, *options, *flags)
 
     def test_storage_geometry(self):
         for kind in KINDS:

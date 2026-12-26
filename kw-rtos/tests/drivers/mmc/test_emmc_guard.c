@@ -211,10 +211,12 @@ static void test_issue(void)
                         if (KW_GUARD_MUT != 0u && (!good || n > 256u))
                             continue;           /* without a layer this is not only a question */
                         mmc_card.nchunks = 0;   /* an empty medium: the pool would not hold all of them */
+                        mmc_guard_forget();     /* the door behind this check lets no write pass after a trip */
                         r = emmc_attempt(HOST, area, b, mmc_buf, n, EMMC_OP_WRITE);
                         refused += !good || n > 256u;
                         bad += good && n <= 256u ? r != KW_OK : r != KW_EGUARD || mmc_card.nlog != seen;
 #if KW_CFG_EMMC_ERASE
+                        mmc_guard_forget();
                         if (good && n <= 1024u) {
                             bad += p == 0u && emmc_erase_piece(HOST, area, b, b + n - 1u, KW_EMMC_ERASE_TRIM) != KW_OK;
                         } else {

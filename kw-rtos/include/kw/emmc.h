@@ -7,8 +7,13 @@
  * functions below directly: area = hw_part of the partition, unit 512, nothing needs erasing. Writes into a read-only partition
  * are refused there; kw_emmc_write() reaches the whole device.
  *
- * A range that leaves its area never reaches the device. Two checks see to that which share nothing (kw/guard.h): at the entry of
- * every call, and directly before the command, in the area that is selected then and with a limit that was read a second time. */
+ * A range that leaves its area never reaches the device. Three checks see to that which share nothing (kw/guard.h): at the entry of
+ * every call; directly before the command, in the area that is selected then and with a limit that was read a second time; and once
+ * more as the command leaves, about what stands on the wire (drivers/mmc/mmc_owner.h).
+ *
+ * These functions are the only way to the device: a program, a module or another part of the firmware cannot send it a command of its
+ * own, for whatever purpose (kw/drivers/mmc.h). What is asked most often without a transfer: kw_emmc_get_status(),
+ * kw_emmc_get_ext_csd(), kw_emmc_get_info(). */
 #ifndef KW_EMMC_H
 #define KW_EMMC_H
 
@@ -38,10 +43,10 @@ extern "C" {
  * re-initialisation, in which a disturbed command is forgiven once (the card is then "stale" or
  * "failed"), also when the device has died: never KW_ENODEV for that; KW_EPERM: the device reports
  * write protection, or a write or erase meets a boot slot, a boot area or another area that is closed for writing
- * (kw_guard_open(), kw/guard.h; nothing was sent); KW_EGUARD: the last check before a command had to stop this request, or one before it: then no storage
+ * (kw_guard_open(), kw/guard.h; nothing was written); KW_EGUARD: a check before a command had to stop this request, or one before it: then no storage
  * is written until the next reset, and reads go on (kw/guard.h). A device that refuses an address inside the size it has stated is
  * recorded there, too (KW_GUARD_SITE_EMMC_CARD), with the same consequence. count 0 returns KW_OK after the checks.
- * All: thread; never a handler, never before the scheduler runs. Stack: 480 bytes, 640 when
+ * All: thread; never a handler, never before the scheduler runs. Stack: 510 bytes, 640 when
  * the call ends in a re-initialisation. A call may take seconds (busy times) and sleeps in between.
  * Calls of several threads are serialised. */
 

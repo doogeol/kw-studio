@@ -341,6 +341,43 @@ class DriverModule(ModuleBuild):
             self.expect(self.build(self.at('t'), 'fhost'), 1, r'main\.c\.obj calls kw_spi_mem_owner\(\), which only the source of a driver of class "flash"')
         self.expect(self.build(self.at('t'), 'fhost'), 0)
 
+    def test_the_door_to_an_emmc(self):
+        """What the eMMC subsystem and its host drivers share (mmc/mmc_owner.h) is nothing for modules, and nothing for the application."""
+        folder = os.path.join(self.src, 'samples/thief')
+        for name, text in (('CMakeLists.txt', THIEF_HOST.replace('CONFIG ', 'CONFIG KW_CFG_EMMC=1 ')), ('main.c', MAIN)):
+            self.put(os.path.join(folder, name), text)
+        self.expect(self.cmake(self.at('t'), '-DKW_BOARD=ref_m3'), 0)
+        door = 'kw_mmc_owner_request(const struct kw_device *host, void *req)'
+        names = ('kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_owner_hw_reset', 'kw_mmc_pass', 'kw_mmc_host_lock', 'kw_mmc_host_unlock',
+                 'kw_mmc_host_init', 'kw_mmc_hosts', 'kw_emmc_attach', 'kw_emmc_detach', 'kw_emmc_cmd', 'kw_emmc_transfer', 'dw_mshc_api')
+        for i, name in enumerate(names):
+            self.put(os.path.join(folder, 'thief.c'), THIEF % (f'{name}(const struct kw_device *d, int a, int b)', name))
+            if i == 0:
+                self.expect(self.build(self.at('t'), 'fhost'), 0)
+                keys = self.keys('t', 'fhost')
+                self.assertLess({'kw_emmc_read', 'kw_emmc_write', 'kw_emmc_get_status', 'kw_emmc_get_ext_csd'}, set(keys))
+                self.assertEqual({n for n in keys if n in names or n.startswith('kw_mmc_')}, set())
+            self.expect(self.build(self.at('t'), 'thief'), 1, f'undefined reference to `{name}')
+        shutil.copytree(self.at('t/images/fhost/sdk'), self.at('clean/sdk'))
+        # As for the flash above: with an export line of its own the module is one that no firmware of ours loads (KW_ENOSYM).
+        self.put(os.path.join(folder, 'thief.c'), THIEF % (door.replace('void *req', 'int a, int b'), 'kw_mmc_owner_request'))
+        end = 'int kw_mmc_owner_set_ios(const struct kw_device *host, const struct kw_mmc_ios *ios)\n'
+        for line, status, text in (('KW_EXPORT(mmc, kw_mmc_owner_request);', 1, 'no included header declares kw_mmc_owner_request'),
+                                   ('KW_EXPORT_ATTR(mmc, kw_mmc_owner_request, kw_mmc_owner_request, "nodecl");', 0, 'Module thief')):
+            with self.edit('drivers/mmc/mmc_core.c', swap=[(end, f'#include <kw/kw_export.h>\n{line}\n{end}')]):
+                self.expect(self.build(self.at('t'), 'thief'), status, text)
+        self.check('t/samples/thief/thief.kwm', 't/images/fhost/sdk', built='t/images/fhost/sdk')
+        self.check('t/samples/thief/thief.kwm', 'clean/sdk', 'kw_mmc_owner_request', 'would not load', built='t/images/fhost/sdk')
+        # The application of the image itself does link, and the check of its objects says no: the door, a function behind it, a table.
+        for prototype, call in ((f'int {door};', 'kw_mmc_owner_request(0, 0)'),
+                                ('int kw_emmc_cmd(const struct kw_device *d, uint32_t o, uint32_t a, uint32_t f, uint32_t *r);', 'kw_emmc_cmd(0, 24, 0, 0, 0)'),
+                                ('extern const int dw_mshc_api;', '*(const volatile int *)&dw_mshc_api')):
+            name = re.search(r'\b(kw_e?mmc_\w+|dw_\w+)', call)[1]
+            with self.edit('samples/thief/main.c', swap=[('int main(void);\n', f'#include <kw/device.h>\n{prototype}\nint main(void);\n'),
+                                                         ('    kw_kernel_start();\n', f'    kw_kernel_start();\n    return {call};\n')]):
+                self.expect(self.build(self.at('t'), 'fhost'), 1, rf'main\.c\.obj uses {name}, which belongs to the eMMC stack')
+        self.expect(self.build(self.at('t'), 'fhost'), 0)
+
 
 class Guide(unittest.TestCase):
     """doc/modules.md is true. In a copy of the tree, in the order of the text: a block marked sh is run with "sh -e"; of a block

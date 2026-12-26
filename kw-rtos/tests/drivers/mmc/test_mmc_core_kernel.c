@@ -3,6 +3,7 @@
 #include <kw/emmc.h>
 #include "kw_sim_bus.h"
 #include "kw_test_pool.h"
+#include "mmc_door.h"
 #include "mmctest.h"
 
 #define HOST (&kw_dev_host0)
@@ -34,7 +35,7 @@ static void user(void *arg)
             continue;
         }
         wrong += __atomic_fetch_add(&inside, 1u, __ATOMIC_SEQ_CST) != 0u;
-        (void)kw_mmc_request(HOST, &req);
+        (void)door_request(HOST, &req);
         sum++;                                  /* protected by the lock only */
         if ((i & 63u) == 63u)
             kw_thread_yield();                  /* with the lock held: the others have to wait */

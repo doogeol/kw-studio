@@ -77,6 +77,7 @@ void mmc_hw_stop_dma(void)
 
 int mmc_hw_in_data(void) { return hw.dstate != 0u && (hw.mode & SDH_TM_DMA) != 0u; }
 
+void mmc_hw_quiet(int on) { mmc_shell_quiet(on); }
 void mmc_hw_dead(int on) { hw.fault.inhibit_stuck = (uint8_t)on; }
 
 uint32_t mmc_hw_hz(uint32_t most)

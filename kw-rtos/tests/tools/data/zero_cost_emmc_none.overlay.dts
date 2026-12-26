@@ -1,0 +1,9 @@
+/* The board without its eMMC. */
+/ {
+	aliases {
+		/delete-property/ mmc0;
+	};
+};
+&emmc_dw {
+	status = "disabled";
+};

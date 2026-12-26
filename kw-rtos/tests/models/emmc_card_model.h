@@ -168,6 +168,9 @@ void emmc_card_log_clear(struct emmc_card *c);
 /* No write, erase, trim or discard may touch the blocks [lo, hi) of this area from now on, whatever the driver believes; lo == hi:
  * all may. One range at a time. */
 void emmc_card_forbid(struct emmc_card *c, uint32_t area, uint32_t lo, uint32_t hi);
+/* The host has kept back the transfer that its last CMD23 has announced, and says so here: the next command may be another one. The
+ * device drops the count then (JESD84-B51: it holds for the very next command), and without this it is a violation. */
+void emmc_card_no_transfer(struct emmc_card *c);
 /* Rules that the host has broken so far; c->what names the last one:
  *   - CMD17, 18, 24, 25, 35 or 36 with an address behind the end of the selected area, or a CMD23 count that runs over it. The
  *     device answers as the standard says, ADDRESS_OUT_OF_RANGE, but a driver has to know better
@@ -186,6 +189,8 @@ void emmc_card_forbid(struct emmc_card *c, uint32_t area, uint32_t lo, uint32_t 
  *   - CMD6 for a byte that is read-only or can be programmed once only; for byte 179 in the write-byte mode, or naming other
  *     bits than 2:0 (the boot source); selecting the RPMB
  *   - a reliable write on a device without EN_REL_WR
+ *   - a command that changes a device for good and that no host here has a use for: CMD4, 15, 26 to 29, 42, 56, those of the
+ *     manufacturers (60 to 63), and CMD38 with an argument other than 0, 1 and 3
  *   - a write that found the pool full */
 uint32_t emmc_card_violations(const struct emmc_card *c);
 

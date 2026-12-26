@@ -448,7 +448,8 @@ function(kw_add_image name)
     COMMAND ${drop}
     COMMAND ${tool}/kwlint.py ${elf} --isa ${isa} --cpu ${lint_cpu} "--attrs=${attrs}" ${vectors}
             --objects ${DIR}/objects.txt --nm ${KW_GCC_NM} --devicetree ${DIR}/gen/devicetree_generated.json -o ${DIR}/lint.txt
-    DEPENDS ${name}.elf ${DIR}/gen/devicetree_facts.h ${DIR}/gen/devicetree_generated.json ${KW_ROOT}/scripts/kwlint.py ${KW_ROOT}/scripts/kwelf.py
+    DEPENDS ${name}.elf ${DIR}/gen/devicetree_facts.h ${DIR}/gen/devicetree_generated.json ${KW_ROOT}/include/kw/emmc.h ${KW_ROOT}/scripts/kwlint.py
+            ${KW_ROOT}/scripts/kwelf.py
     COMMENT "Instructions of ${name}" VERBATIM)
   add_custom_command(OUTPUT ${DIR}/map.ok
     COMMAND ${drop}

@@ -10,6 +10,7 @@
 #include <kw/dtcfg/dwcmshc.h>
 #include "mmc/dwcmshc.h"
 #include "mmc/dwcmshc_regs.h"
+#include "mmc/mmc_owner.h"
 
 /* dwcmshc_data.phase */
 #define SDH_PH_IDLE 0u
@@ -164,11 +165,15 @@ static int dwcmshc_set_ios(const struct kw_device *dev, const struct kw_mmc_ios 
     struct dwcmshc_data *d = dev->data;
     uintptr_t b = cfg->res.base;
     uint32_t hc;
+    int r;
 
     if (sdh_is_stuck(dev))
         return KW_ENODEV;
     if (ios->bus_width > cfg->bus_width)
         return KW_EINVAL;
+    r = kw_mmc_pass(dev, KW_MMC_PASS_IOS);
+    if (r != KW_OK)
+        return r;
     if ((kw_reg_read32(b + SDH_PSTATE) & (SDH_PS_INHIBIT_CMD | SDH_PS_INHIBIT_DAT)) != 0u)
         (void)sdh_recover(b);                           /* a transfer that hangs would keep the next commands from starting */
     kw_reg_clear16(b + SDH_CLK, SDH_CLK_SD_EN);         /* no edge while width or timing change */
@@ -443,6 +448,11 @@ static int dwcmshc_request(const struct kw_device *dev, struct kw_mmc_req *req)
         req->err = KW_MMC_ERR_HOST;
         return KW_ENODEV;
     }
+    r = kw_mmc_pass(dev, req->opcode);
+    if (r != KW_OK) {
+        req->err = KW_MMC_ERR_HOST;
+        return r;
+    }
     if (req->opcode != 0u && req->opcode != 12u && req->opcode != 13u)
         inhibit |= SDH_PS_INHIBIT_DAT;                  /* those three are for a device that is still in a transfer */
     if ((kw_reg_read32(b + SDH_PSTATE) & inhibit) != 0u && kw_reg_poll32(b + SDH_PSTATE, inhibit, 0u, SDH_POLL_US) != KW_OK) {
@@ -519,11 +529,15 @@ static int dwcmshc_hw_reset(const struct kw_device *dev)
     const struct dwcmshc_cfg *cfg = dev->cfg;
     const struct dwcmshc_data *d = dev->data;
     uintptr_t e = cfg->res.base + d->vendor + SDH_V_EMMC_CTRL;
+    int r;
 
     if (sdh_is_stuck(dev))
         return KW_ENODEV;
     if ((cfg->flags & DWCMSHC_F_HW_RESET) == 0u || d->vendor == 0u)
         return KW_ENOTSUP;
+    r = kw_mmc_pass(dev, KW_MMC_PASS_RESET);
+    if (r != KW_OK)
+        return r;
     kw_reg_set16(e, SDH_V_EMMC_RST_N | SDH_V_EMMC_RST_N_OE);    /* high before low: its level after a reset is unknown */
     kw_reg_clear16(e, SDH_V_EMMC_RST_N);
     kw_drv_udelay(10u);

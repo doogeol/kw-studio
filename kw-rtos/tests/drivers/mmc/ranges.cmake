@@ -1,6 +1,6 @@
 # Requests that leave the device, and the guards of the subsystem one by one (kw/guard.h), on the host without registers. The
-# controls take one layer out: the test has to notice, and nothing may get through; without entry and issue check the device model
-# has to see it. The test compiles the subsystem itself, to reach the last check.
+# controls take one layer out: the test has to notice, and nothing may get through; without entry and issue check and without the
+# door of drivers/mmc the device model has to see it. The test compiles the subsystem itself, to reach the last check.
 include(${KW_ROOT}/tests/harness/guard_controls.inc)
 set(dir ${CMAKE_CURRENT_SOURCE_DIR})
 set(on KW_CFG_EMMC=1 KW_CFG_STORAGE=1)
@@ -11,8 +11,12 @@ kw_add_host_test(drv_mmc_ranges ${test} CONFIG ${on})
 kw_add_host_test(drv_mmc_ranges_erase ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1 KW_CFG_EMMC_RELIABLE=1)
 kw_add_host_test(drv_mmc_ranges_small ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1 KW_CFG_STORAGE_GUARD=1)
 kw_add_host_test(drv_mmc_ranges_no_latch ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1 KW_CFG_STORAGE_GUARD_LATCH=0)
-kw_guard_controls(drv_mmc_ranges LAYERS ${layers} ALONE POLICY PATH EMMC_L2 EMMC_L4 TEST ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1)
-set(areas drv_mmc_ranges drv_mmc_ranges_erase drv_mmc_ranges_small drv_mmc_ranges_no_latch drv_mmc_ranges_blind_control)
+kw_guard_controls(drv_mmc_ranges LAYERS ${layers} ALONE POLICY PATH EMMC_L2 EMMC_L4 MMC_WIRE TEST ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1)
+# Without both checks of the subsystem the door stops everything that leaves the device: it is a layer of its own.
+kw_add_host_test(drv_mmc_ranges_subsystem_control ${test} CONFIG ${on} KW_CFG_EMMC_ERASE=1
+  DEFINES KW_SWEEP_MUTANT=1 "KW_GUARD_MUT=KW_GUARD_BIT(EMMC_L2)+KW_GUARD_BIT(EMMC_L4)" EXPECT FAIL)
+set(areas drv_mmc_ranges drv_mmc_ranges_erase drv_mmc_ranges_small drv_mmc_ranges_no_latch drv_mmc_ranges_blind_control
+    drv_mmc_ranges_subsystem_control)
 foreach(layer ${layers} POLICY)
   string(TOLOWER ${layer} layer)
   list(APPEND areas drv_mmc_ranges_no_${layer}_control)

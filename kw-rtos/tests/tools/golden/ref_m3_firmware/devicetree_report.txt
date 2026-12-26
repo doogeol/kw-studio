@@ -34,5 +34,10 @@ partitions:
 chip selects closed to the bus API:
   spi0      line 0  nor0
 
+eMMC hosts: raw commands refused
+  emmc_dw   driver dw_mshc
+  registers 0x40005000..0x40005fff closed to DMA: /soc/mmc@40005000
+  registers 0x40006000..0x40006fff closed to DMA: /soc/mmc@40006000 (disabled)
+
 notes:
   /soc/spi@40004000: 'interrupts' is not used: driver "xspi" has no interrupt handler
