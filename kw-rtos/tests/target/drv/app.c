@@ -127,6 +127,7 @@ static void closed(void)
     static const uint8_t erase[4] = { 0x20 };
     static const struct kw_spi_buf buf = { .tx = erase, .len = 4 };
     static const struct kw_spi_mem_op op = { .opcode = 0x20, .addr_len = 3 };
+    static const struct kw_spi_config spare = { .hz = 20000000u, .bits = 8, .cs = 1 };
     const struct kw_device *const buses[] = { &kw_dev_spi0, &kw_dev_qspi0 };
     struct kw_guard_trip t;
     uint32_t i;
@@ -139,10 +140,16 @@ static void closed(void)
         MUST(kw_spi_transfer_held(buses[i], &cfg, &buf, 1) == KW_EPERM && kw_spi_mem_held(buses[i], &cfg, &op) == KW_EPERM);
         kw_guard_get(&t);
         MUST(t.trips == 0u);
+        kw_spi_unlock(buses[i]);                            /* without the lock no line at all, the free one of spi0 either */
+        if (i == 0u)
+            MUST(ops->mem(buses[i], &spare, &op) == KW_EPERM && ops->transfer(buses[i], &spare, &buf, 1) == KW_EPERM);
+        kw_guard_get(&t);
+        MUST(t.trips == 0u && kw_spi_lock(buses[i]) == KW_OK);
         MUST(ops->mem(buses[i], &cfg, &op) == KW_EGUARD && (i != 0u || ops->transfer(buses[i], &cfg, &buf, 1) == KW_EGUARD));
+        MUST(buses[i]->drv->resume(buses[i]) == KW_EGUARD && buses[i]->drv->probe(buses[i]) == KW_EGUARD);   /* not the driver core */
         kw_spi_unlock(buses[i]);
         kw_guard_get(&t);
-        MUST(t.trips == 2u - i && t.site == KW_GUARD_SITE_SPI_CS && t.start == (uint32_t)(uintptr_t)buses[i] && t.count == 0u && t.latched == 1u);
+        MUST(t.trips == 4u - i && t.site == KW_GUARD_SITE_SPI_CS && t.start == (uint32_t)(uintptr_t)buses[i] && t.count == 0u && t.latched == 1u);
         MUST(kw_flash_write(nor[i], 0, erase, 1) == KW_EGUARD);
         kw_guard_record = (struct kw_guard_trip){ 0 };              /* as after a reset: the rest of the test writes */
     }

@@ -84,7 +84,7 @@ kw_spi_dma_control(drivers_qspi_threshold_control xqspi "XQSPI_FIFOCFG_THR, d->d
 
 # Negative control: a controller driver that keeps the chip selected after an error.
 set(driver ${KW_ROOT}/drivers/spi/xspi.c)
-set(good "        r = xspi_move(dev, bufs[i].rx == NULL ? XSPI_CTRL_RXDIS : 0u, bufs[i].tx, bufs[i].rx, bufs[i].len);\n")
+set(good "        r = xspi_move(dev, bufs[i].rx == NULL ? ctrl | XSPI_CTRL_RXDIS : ctrl, bufs[i].tx, bufs[i].rx, bufs[i].len);\n")
 file(READ ${driver} text)
 string(REPLACE "${good}" "${good}    if (r != KW_OK)\n        return r;\n" defect "${text}")
 if(defect STREQUAL text)

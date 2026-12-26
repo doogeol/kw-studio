@@ -966,6 +966,7 @@ status 1
 | `… cannot be on the bus of … runs commands of memory chips only…` | 그 SPI 컨트롤러에는 메모리 칩만 달 수 있다. 부품을 다른 SPI 컨트롤러로 옮긴다. 드라이버가 정말 `kw_spi_mem()`만 부른다면 그 바인딩에 `"spi-mem": true`를 넣는다 |
 | `… has the chip select …, but … has only 0..… (num-cs)` | 플래시의 `reg`나 컨트롤러의 `num-cs`를 고친다 |
 | `… is a flash on an SPI bus and has no 'reg': …` | 꺼 둔 플래시에도 칩 선택을 적는다 |
+| `… has … chip selects in 'reg': …` | 플래시 드라이버는 칩 선택 하나만 쓴다. 칩마다 노드를 하나씩 둔다. 드라이버가 없는 것은 꺼 둔다 |
 | `… has the chip select … of …, which belongs to the disabled flash …: delete the flash node (/delete-node/) if the chip is not fitted` | [플래시의 칩 선택](#플래시의-칩-선택)은 꺼 둔 노드의 것도 닫혀 있다. 칩이 없는 보드라면 노드를 지운다 |
 | `… is a flash on the bus of …, whose driver "…" is a loadable module: …` | 플래시가 달린 컨트롤러의 드라이버를 `DT_MODULES`에서 뺀다 |
 | `the driver "…" of … is a loadable module: only a built-in driver can send commands to a flash on an SPI bus` | 플래시의 드라이버를 `DT_MODULES`에서 뺀다 |

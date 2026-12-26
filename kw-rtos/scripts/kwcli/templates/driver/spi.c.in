@@ -33,9 +33,11 @@ static int @NAME@_transfer(const struct kw_device *dev, const struct kw_spi_conf
 
     if (cfg->bits != 8u || cfg->cs > 7u)
         return KW_ENOTSUP;
-    r = @NAME@_setup(dev, cfg);
-    /* Every operation of an SPI controller asks, before it asserts a line: is it that of a flash (kw/drivers/spi.h)? cs_out is what
-     * the hardware will take, not what cfg says. */
+    /* Every operation of an SPI controller asks two questions (kw/drivers/spi.h). Before the set-up: does the caller hold the bus?
+     * Before it asserts a line: is it that of a flash? cs_out is what the hardware will take, not what cfg says. */
+    r = KW_SPI_HELD(@UP@_ANY_FLASH_CS, dev, c->flash_cs, cfg->cs);
+    if (r == KW_OK)
+        r = @NAME@_setup(dev, cfg);
     if (r == KW_OK)
         r = KW_SPI_ISSUE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, rd(dev, @UP@_VALUE1));
     if (r != KW_OK)
@@ -68,16 +70,28 @@ struct kw_spi_ops
 		#address-cells = <1>;
 		#size-cells = <0>;
 == probe
+    const struct @NAME@_cfg *c = dev->cfg;
+    int r = KW_SPI_LIFE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, KW_SPI_LIFE_START);   /* is it the driver core that calls? */
+
+    if (r != KW_OK)
+        return r;
     kw_spi_bus_init(dev);
     return @NAME@_hw_init(dev);
 == resume
+    const struct @NAME@_cfg *c = dev->cfg;
     struct @NAME@_data *d = dev->data;
+    int r = KW_SPI_LIFE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, KW_SPI_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     kw_spi_cfg_forget(&d->bus);             /* the block has lost its settings */
     return @NAME@_hw_init(dev);
 == suspend
-    int r = kw_spi_bus_lock(dev);           /* waits for the transfer that runs */
+    const struct @NAME@_cfg *c = dev->cfg;
+    int r = KW_SPI_LIFE(@UP@_ANY_FLASH_CS, dev, c->flash_cs, KW_SPI_LIFE_STOP);
 
+    if (r == KW_OK)
+        r = kw_spi_bus_lock(dev);           /* waits for the transfer that runs */
     if (r != KW_OK)
         return r;
     @NAME@_off(dev);

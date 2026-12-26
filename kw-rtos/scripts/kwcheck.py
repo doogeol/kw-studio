@@ -406,7 +406,8 @@ def storage_guard(path, text):
 # The chip select of a flash (drivers/spi/spi_owner.h): who may name the door of its driver and the pass, and who may look past the
 # class core of spi. Tests may do all of it.
 SPI_CORE, SPI_DOOR, SPI_HEADER = 'drivers/spi/spi_core.c', 'drivers/spi/spi_owner.h', 'include/kw/drivers/spi.h'
-SPI_TABLE = re.compile(r'\bstruct\s+kw_spi_ops\s+\w+\s*=\s*\{([^}]*)\}')
+SPI_DRIVER = re.compile(r'\bstruct\s+kw_driver\s+\w+\s*=\s*\{([^}]*)\}')
+SPI_TABLE = re.compile(r'\bstruct\s+kw_spi_ops\s+\w+\s*(?:\[[^\]]*\]\s*)?=\s*\{(.*?)\}\s*;', re.S)
 
 
 def class_sources(root, kind, wanted=lambda binding: True):
@@ -440,10 +441,12 @@ def spi_flash_cs(path, text, doors=frozenset()):
         for m in re.finditer(r'\bkw_spi_mem_owner\b|\bspi_owner\.h\b', text):
             yield number(m.start()), f'{m[0]} is the door of the drivers of flash chips: everybody else calls kw/drivers/flash.h'
     if path not in {SPI_CORE, SPI_HEADER}:
-        for m in re.finditer(r'\bkw_spi_(pass|issue)\b', text):
-            yield number(m.start()), f'{m[0]}() is a part of KW_SPI_ISSUE()'
-        for m in re.finditer(r'\bKW_API\s*\([^;]*?\bstruct\s+kw_spi_ops\s*\)', text):
-            yield number(m.start()), 'only the class core calls the operations of an SPI controller: it checks the chip select first'
+        for m in re.finditer(r'\bkw_spi_(pass|issue|held|not_held|life)\b', text):
+            yield number(m.start()), f'{m[0]}() is a part of KW_SPI_{ {"pass": "ISSUE", "not_held": "HELD"}.get(m[1], m[1].upper()) }()'
+        # A driver of a controller defines a table; whoever takes one, or a pointer to one, wants to call it.
+        use = r'\bKW_API\s*\([^;]*?\bstruct\s+kw_spi_ops\s*\)|\bstruct\s+kw_spi_ops\s*(?:const\s*)?\*' if path.startswith('drivers/') else r'\bstruct\s+kw_spi_ops\b'
+        for m in re.finditer(use, text):
+            yield number(m.start()), 'only the class core calls the operations of an SPI controller: it checks the chip select first and holds the lock'
     if path in doors:
         for m in re.finditer(r'\bkw_spi_(?!mem_owner\b)(mem|transfer|write_then_read)\w*\s*\(', text):
             yield number(m.start()), f'{m[0].rstrip("( ")}() refuses the chip select of a flash: its driver calls kw_spi_mem_owner()'
@@ -458,11 +461,27 @@ def spi_flash_cs(path, text, doors=frozenset()):
         writers |= {name for name, (_, body) in bodies.items()
                     if re.search(r'\bkw_reg_\w*(write|modify|set|clear)\w*\s*\(', body) or
                     any(re.search(rf'\b{w}\s*\(', body) for w in writers)}
-    operations = {op for m in SPI_TABLE.finditer(text) for op in re.findall(r'\.\w+\s*=\s*(\w+)', m[1])}
+    operations = set()
+    for m in SPI_TABLE.finditer(text):
+        names = re.findall(r'\.\w+\s*=\s*(\w+)', m[1])
+        operations |= set(names)
+        if not names:
+            yield number(m.start()), 'name the operations in the table (.transfer = ...): this check has to find them'
+    life = {f for m in SPI_DRIVER.finditer(text) for f in re.findall(r'\.(?:probe|resume|suspend)\s*=\s*(\w+)', m[1])} if operations else set()
+    for name in sorted(life & set(bodies)):
+        at, body = bodies[name]
+        first = re.search('|'.join((r'\bkw_(?:reg|clk|spi_bus|spi_dma)_\w+\s*\(', *(rf'\b{f}\s*\(' for f in sorted((writers | life) - {name})))), body)
+        check = re.search(r'\bKW_SPI_LIFE\s*\(', body)
+        if check is None or first and first.start() < check.start():
+            yield number(at), f'{name}() has to ask KW_SPI_LIFE() before anything else: a call by dev->drv would reset the bus under a command of the flash'
     setups = {name for name in writers if name.endswith('_setup')} if operations else set()
     for name in sorted((operations | setups) & writers):
         at, body = bodies[name]
-        writes = [m.start() for w in (r'kw_reg_\w*(?:write|modify|set|clear)\w*', *sorted(writers - setups)) for m in re.finditer(rf'\b{w}\s*\(', body)]
+        def calls(names):
+            return [m.start() for w in (r'kw_reg_\w*(?:write|modify|set|clear)\w*', *sorted(names)) for m in re.finditer(rf'\b{w}\s*\(', body)]
+        held, writes = body.find('KW_SPI_HELD('), calls(writers - setups)
+        if name in operations and not 0 <= held < min(calls(writers)):
+            yield number(at), f'{name}() has to ask KW_SPI_HELD() before the set-up and its first register write: only the lock keeps a command for a flash whole'
         check = body.find('KW_SPI_ISSUE(')
         if writes and not 0 <= check < min(writes) or not writes and check < 0 and name in operations:
             yield number(at), (f'{name}() has to ask KW_SPI_ISSUE() before its first register write'

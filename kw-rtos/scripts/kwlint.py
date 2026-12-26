@@ -2,15 +2,16 @@
 """kwlint: may this ELF file run on its CPU?
 
   kwlint.py ELF --isa v6m|v7m|v7m-fp|none --cpu NAME [--attrs TAG=VALUE,!TAG,...] [--objects LIST --nm PROGRAM]
-            [--vectors SYMBOL [--facts devicetree_facts.h]] [--devicetree devicetree_generated.json] [--thin ALLOW]
-            [--max N] [-o lint.txt]
+            [--vectors SYMBOL [--facts devicetree_facts.h]] [--devicetree devicetree_generated.json [--map MAP]]
+            [--thin ALLOW] [--max N] [-o lint.txt]
 
 Findings: Thumb instructions that the CPU does not have; ARM-state code; addresses of system registers that
 ARMv6-M reserves (in literal pools); build attributes of another CPU or float ABI; undefined weak symbols of the
 objects; with --vectors, words of the vector table at SYMBOL that do not lead to the handler
 of their exception (VECTORS below) or, behind them, of their interrupt line: the facts name the line of the
 inter-processor interrupt; with --devicetree, objects that reach for the chip select of a flash past its driver (DOORS
-below) or for an eMMC past the functions of kw/emmc.h (lint_emmc); with --thin, functions of at most 12 bytes that contain a call.  Such a function only passes
+below) or for an eMMC past the functions of kw/emmc.h (lint_emmc), with --map, the link map of the image, also whether what else was
+linked, a library for example, names a function of DOORS; with --thin, functions of at most 12 bytes that contain a call.  Such a function only passes
 its arguments on: 13 cycles, 8 bytes of code and 8 of stack on ARMv6-M, where GCC makes no tail call.  ALLOW is a text
 file with the names of those that must exist, one per line, # comments.
 LIST is a text file with the object files of the image, one per line; only the line ends separate them.  PROGRAM is the
@@ -340,8 +341,9 @@ DOORS = {'kw_spi_mem_owner': ('flash', 'a flash is reached with the functions of
          'kw_spi_pass': ('spi', 'the bus is used with the functions of kw/drivers/spi.h')}
 
 
-def lint_doors(symbols, path):
-    """Undefined references to a function of DOORS from an object that has no driver object (kw_drv_<name>) of the class."""
+def lint_doors(elf, symbols, path):
+    """Undefined references to a function of DOORS from an object that has no driver object (kw_drv_<name>) of the class, and
+    second names that the link has given to such a function (--defsym)."""
     try:
         devices = json.loads(read_text(path))['devices']
         drivers = {c: {'kw_drv_' + d['driver'] for d in devices if d['class'] == c and not d['loadable']} for c, _ in DOORS.values()}
@@ -351,9 +353,30 @@ def lint_doors(symbols, path):
     for one, letter, name in symbols:
         if letter.isupper() and letter != 'U':
             has.setdefault(one, set()).add(name)
+    places = {y.value & ~1: y.name for y in elf.symbols if y.shndx and y.type == STT_FUNC and y.name in DOORS}
     return [f'{one} calls {name}(), which only the source of a driver of class "{DOORS[name][0]}" with its kw_drv_ object may: {DOORS[name][1]}'
             for one, letter, name in symbols if letter in 'Uw' and name in DOORS and name not in has.get(one, ()) and
-            not has.get(one, set()) & drivers[DOORS[name][0]]]
+            not has.get(one, set()) & drivers[DOORS[name][0]]] + \
+           [f'{y.name} is another name of {places[y.value & ~1]}(): {DOORS[places[y.value & ~1]][1]}'
+            for y in elf.symbols if y.shndx and y.type == STT_FUNC and y.value & ~1 in places and y.name not in DOORS]
+
+
+def lint_strangers(path, objects):
+    """Files that the link has loaded and that are not in the list of objects: none of them may name a function of DOORS. Paths of
+    the map are relative to the directory of the link, which is that of this program."""
+    # A memory region may have the name LOAD: more than one space behind it.
+    known = {os.path.realpath(line) for line in read_text(objects).split('\n') if line.strip()}
+    files = [m[1] for m in re.finditer(r'^LOAD (\S.*)$', read_text(path), re.M) if m[1] != 'linker stubs']
+    if not known & {os.path.realpath(f) for f in files}:
+        raise ElfError(f'{path}: the link has loaded no object of {objects}: give the map of this image (-Wl,-Map) and run in the directory of the link')
+    out = []
+    for name in dict.fromkeys(f for f in files if os.path.realpath(f) not in known):
+        if re.search(r'\.(ltrans[0-9]*\.ltrans|debug\.temp|lto)\.o$', name):
+            continue                                    # what LTO has made of the objects themselves, most often gone behind the link
+        with open(name, 'rb') as f:
+            data = f.read()
+        out += [f'{name} names {door}(), and it is not an object of this image: {text}' for door, (_, text) in DOORS.items() if door.encode() in data]
+    return out
 
 
 # The sources of the eMMC stack that stand in every image with an eMMC, and a function that only they can define: the linker allows
@@ -423,8 +446,10 @@ def lint(a):
         symbols = object_symbols(a.objects, a.nm)
         out += lint_weak(elf, symbols)
         if a.devicetree:
-            out += lint_doors(symbols, a.devicetree)
+            out += lint_doors(elf, symbols, a.devicetree)
             out += lint_emmc(symbols, a.devicetree, EMMC_HEADER)
+            if a.map:
+                out += lint_strangers(a.map, a.objects)
     return out, summary
 
 
@@ -439,6 +464,7 @@ def main():
     p.add_argument('--vectors', metavar='SYMBOL')
     p.add_argument('--facts', metavar='FILE', help='devicetree_facts.h: the line of the inter-processor interrupt')
     p.add_argument('--devicetree', metavar='FILE', help='devicetree_generated.json: the drivers of the image')
+    p.add_argument('--map', metavar='FILE', help='the link map: files that were linked beside the objects of LIST')
     p.add_argument('--thin', metavar='ALLOW')
     p.add_argument('--max', type=int, default=10)
     p.add_argument('-o', dest='output')
@@ -450,6 +476,8 @@ def main():
         p.error('--objects and --nm belong together: the symbols of the objects are read with the gcc-nm of the compiler')
     if a.devicetree and not a.objects:
         p.error('--devicetree needs --objects: it is about the symbols of the objects')
+    if a.map and not a.devicetree:
+        p.error('--map needs --devicetree: it is about the same functions')
     try:
         remove_report(a.output)
         findings, summary = lint(a)

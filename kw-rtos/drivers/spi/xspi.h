@@ -24,7 +24,7 @@
 #define XSPI_CTRL_CPHA          KW_BIT(1)
 #define XSPI_CTRL_CPOL          KW_BIT(2)
 #define XSPI_CTRL_LSBF          KW_BIT(3)   /* lowest bit first; one line only */
-#define XSPI_CTRL_CSHIGH        KW_BIT(4)   /* chip select active high */
+#define XSPI_CTRL_CSHIGH        KW_BIT(4)   /* the line that CS names is active high; the others stay as they are */
 #define XSPI_CTRL_CS            KW_MASK(10, 8)      /* number of the chip select line */
 #define XSPI_CTRL_LINES         KW_MASK(13, 12)     /* data lines: 0 one (out and in at the same time), 1 two, 2 four (one way) */
 #define XSPI_CTRL_DIROUT        KW_BIT(14)  /* with two or four lines. 1: they carry what is sent, nothing is received. 0: they are

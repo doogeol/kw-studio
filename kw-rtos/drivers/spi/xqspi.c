@@ -45,8 +45,7 @@ static int xqspi_service(const struct kw_device *dev)
 #endif
 
 /* ---- configuration -------------------------------------------------------------------------------- */
-/* Programs cfg, which is not in force. No command runs. The chip select of a flash is refused before anything changes: whoever
- * jumps in here without the lock would else change the registers under the command of another thread. */
+/* Programs cfg, which is not in force. No command runs. The chip select of a flash is refused before anything changes. */
 static __attribute__((noinline)) int xqspi_new_setup(const struct kw_device *dev, const struct kw_spi_config *cfg)
 {
     const struct xqspi_cfg *x = dev->cfg;
@@ -115,7 +114,9 @@ static int xqspi_mem(const struct kw_device *dev, const struct kw_spi_config *cf
         return KW_ENOTSUP;
     if ((op->flags & KW_SPI_MEM_CHECK) != 0u)
         return KW_OK;
-    r = xqspi_setup(dev, cfg);
+    r = KW_SPI_HELD(XQSPI_ANY_FLASH_CS, dev, x->flash_cs, cfg->cs);
+    if (r == KW_OK)
+        r = xqspi_setup(dev, cfg);
     if (r == KW_OK)
         r = KW_SPI_ISSUE(XQSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XQSPI_CTRL_CS, d->ctrl)); /* as the hardware has it */
     if (r != KW_OK)
@@ -220,8 +221,11 @@ static int xqspi_resume(const struct kw_device *dev)
     const struct xqspi_cfg *x = dev->cfg;
     struct xqspi_data *d = dev->data;
     uint32_t caps;
-    int r = kw_clk_enable(&x->res.clk);
+    int r = KW_SPI_LIFE(XQSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_SPI_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
+    r = kw_clk_enable(&x->res.clk);
     d->on = r == KW_OK;
     if (r != KW_OK)
         return r;
@@ -241,8 +245,10 @@ static int xqspi_resume(const struct kw_device *dev)
 
 static int xqspi_probe(const struct kw_device *dev)
 {
-    int r;
+    int r = KW_SPI_LIFE(XQSPI_ANY_FLASH_CS, dev, ((const struct xqspi_cfg *)dev->cfg)->flash_cs, KW_SPI_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     kw_spi_bus_init(dev);
     r = xqspi_resume(dev);
 #if XQSPI_ANY_DMA
@@ -261,8 +267,10 @@ static int xqspi_probe(const struct kw_device *dev)
 
 static int xqspi_suspend(const struct kw_device *dev)
 {
-    int r = kw_spi_bus_lock(dev);                               /* waits for the running command */
+    int r = KW_SPI_LIFE(XQSPI_ANY_FLASH_CS, dev, ((const struct xqspi_cfg *)dev->cfg)->flash_cs, KW_SPI_LIFE_STOP);
 
+    if (r == KW_OK)
+        r = kw_spi_bus_lock(dev);                               /* waits for the running command */
     if (r != KW_OK)
         return r;
     xqspi_off(dev);                                             /* it is off already after a resume that failed */

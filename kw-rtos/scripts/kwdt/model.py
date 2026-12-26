@@ -205,6 +205,9 @@ class Generator:
             if not entries:
                 raise DtError("%s is a flash on an SPI bus and has no 'reg': its chip select cannot be kept from others" % node.path(),
                               node.loc)
+            if len(entries) != 1:
+                raise DtError("%s has %d chip selects in 'reg': the driver of a flash uses one, and the others would stay open to everybody. "
+                              "Give each chip a node of its own, disabled if nobody drives it" % (node.path(), len(entries)), node.props['reg'].loc)
             cs, count = entries[0][0], self.chip_selects(bus)
             if cs >= count:
                 raise DtError("%s has the chip select %d, but %s has only 0..%d (num-cs)"

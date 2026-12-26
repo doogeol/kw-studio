@@ -237,6 +237,22 @@ class Lint(ToolTest):
                 r = self.lint(elf, *self.objects(*good, f'main{i}.o'), '--devicetree', facts)
                 self.expect(r, 1, rf'main{i}\.o {said}')
                 self.assertIn('1 findings', r.stderr)
+        # what the link has loaded beside the objects, and a second name from the command line of the linker
+        given = *self.objects(*good), '--devicetree', facts, '--map'
+        self.write('lib/vendor one.a', '!<arch>\n..kw_spi_mem_owner..')
+        self.write('lib/plain.a', '!<arch>\n..kw_spi_mem..kw_flash_cmd..')
+        load = f'Memory\nLOAD             0x1000\nLOAD {self.path("core.o")}\nLOAD {self.path("nor.o")}\n'
+        for text, status, said in (
+                (load + f'LOAD {self.path("lib/plain.a")}\nLOAD linker stubs\n', 0, ''),
+                (load + 'LOAD /gone/cc1.ltrans0.ltrans.o\nLOAD /gone/cc1.debug.temp.o\nLOAD /gone/cc2.lto.o\n', 0, ''),
+                (load + f'LOAD {self.path("lib/vendor one.a")}\nLOAD {self.path("lib/plain.a")}\n', 1, r'vendor one\.a names kw_spi_mem_owner\(\), and it is not an object'),
+                (f'LOAD {self.path("lib/plain.a")}\n', 2, 'has loaded no object of'), (load + 'LOAD gone.a\n', 2, 'gone.a')):
+            with self.subTest(text):
+                self.expect(self.lint(elf, *given, self.write('x.map', text)), status, *[said] if said else [])
+        for name, kind, status in ('second', 0x12, 1), ('kw_spi_pass', 0x12, 0), ('$t', 0, 0), ('__start', 0x10, 0):
+            twice = code([0xBF00, 0xBF00], symbols=[('kw_spi_mem_owner', 0x1003, 2, 0x12, '.text'), (name, 0x1003, 2, kind, '.text')])
+            self.expect(self.lint(twice, *given[:-1]), status, *['second is another name of kw_spi_mem_owner'] if status else [])
+        self.expect(self.lint(elf, *self.objects(*good), '--map', 'x.map'), 2, '--map needs --devicetree')
         self.expect(self.lint(elf, '--devicetree', facts), 2, '--devicetree needs --objects')
         self.expect(self.lint(elf, *self.objects(*good), '--devicetree', self.write('x.json', '{}')), 2, 'x.json: not the devicetree_generated.json')
 

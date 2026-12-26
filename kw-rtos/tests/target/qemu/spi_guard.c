@@ -91,10 +91,13 @@ static void main_thread(void *arg)
     MUST(kw_spi_mem(BUS, &to_device, &read) == KW_OK && b[0] == 0x5Au && b[3] == 0x5Au);
 
     MUST(jump(&to_flash, &erase) == KW_EGUARD && trips() == 1u);
+    MUST(jump(&to_device, &read) == KW_EPERM && trips() == 1u);     /* the bus is not mine; with the lock the line is free */
+    MUST(kw_spi_lock(BUS) == KW_OK && jump(&to_device, &read) == KW_OK && jump(&to_flash, &erase) == KW_EGUARD && trips() == 2u);
+    kw_spi_unlock(BUS);
     /* The word that goes to the hardware, not what the caller says. */
     MUST(kw_spi_mem(BUS, &to_device, &read) == KW_OK);
     DATA->ctrl = 0u;
-    MUST(kw_spi_mem(BUS, &to_device, &read) == KW_EGUARD && trips() == 2u);
+    MUST(kw_spi_mem(BUS, &to_device, &read) == KW_EGUARD && trips() == 3u);
     MUST(kw_spi_mem(BUS, &to_device, &read) == KW_OK && DATA->selects[0] == before && DATA->changes == 0u);
     MUST(kw_flash_write(&kw_dev_nor0, 0u, cmd, 1u) == KW_EGUARD && DATA->changes == 0u);
     flash_reads();

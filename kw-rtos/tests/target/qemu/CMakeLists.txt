@@ -270,7 +270,7 @@ qemu_test(kern_drv kern_drv shift=5,6 expect=failed_at:0,runs[0]:100,runs[1]:100
 # ---- the chip select of a flash, on a bus that is a program: this machine has no SPI controller of a kind that the tree knows
 kw_add_image(kern_spi_guard COMPONENTS ${components} SOURCES spi_guard.c CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024
              PIN ${KW_PINS_ONE_CORE} DT_OVERLAYS spi_guard.overlay.dts)
-qemu_test(kern_spi_guard kern_spi_guard expect=failed_at:0,done:1,refused:5,tripped:2,guests:20)
+qemu_test(kern_spi_guard kern_spi_guard expect=failed_at:0,done:1,refused:5,tripped:3,guests:20)
 
 # ---- the commands of an eMMC, with a host that is a program
 kw_add_image(kern_mmc_guard COMPONENTS ${components} SOURCES mmc_guard.c CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024 KW_CFG_EMMC=1

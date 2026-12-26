@@ -238,9 +238,16 @@ class Check(ToolTest):
         issue = '    if (KW_SPI_ISSUE(X_ANY_FLASH_CS, dev, x->flash_cs, 0u) != KW_OK)\n        return KW_EGUARD;\n'
         put = 'static void x_put(int v)\n{\n    kw_reg_write32(1, v);\n}\n'
         setup = 'static int x_setup(void)\n{\n    x();\n' + issue + '    kw_reg_write32(0, 1);\n    return 0;\n}\n'
-        transfer = 'static int x_transfer(int n)\n{\n    x_setup();\n' + issue + '    x_put(n);\n    return 0;\n}\n'
-        memory = 'static int x_mem(int n)\n{\n    if (n)\n        return 1;\n    x_setup();\n' + issue + '    kw_reg_write32(4, n);\n    return 0;\n}\n'
-        good = put + setup + transfer + memory + table
+        held = '    if (KW_SPI_HELD(X_ANY_FLASH_CS, dev, x->flash_cs, 0u) != KW_OK)\n        return KW_EPERM;\n'
+        transfer = 'static int x_transfer(int n)\n{\n' + held + '    x_setup();\n' + issue + '    x_put(n);\n    return 0;\n}\n'
+        memory = 'static int x_mem(int n)\n{\n    if (n)\n        return 1;\n' + held + '    x_setup();\n' + issue + '    kw_reg_write32(4, n);\n    return 0;\n}\n'
+        asks = '    if (KW_SPI_LIFE(X_ANY_FLASH_CS, dev, x->flash_cs, %s) != KW_OK)\n        return KW_EGUARD;\n'
+        life = ''.join('static int x_%s(int n)\n{\n%s    %s;\n    return n;\n}\n' % (name, asks % what, work) for name, what, work in (
+            ('resume', 'KW_SPI_LIFE_START', 'kw_clk_enable(&c)'), ('probe', 'KW_SPI_LIFE_START', 'kw_spi_bus_init(dev);\n    x_resume(n)'),
+            ('suspend', 'KW_SPI_LIFE_STOP', 'kw_spi_bus_lock(dev)'))) + 'static const struct kw_driver x_drv = { .probe = x_probe, .resume = x_resume, .suspend = x_suspend, .api = &x_api };\n'
+        early = r'x_%s\(\) has to ask KW_SPI_LIFE\(\) before anything else'
+        good = put + setup + transfer + memory + table + life
+        first = r'x_%s\(\) has to ask KW_SPI_HELD\(\) before the set-up'
         last = r'x_%s\(\) has to ask KW_SPI_ISSUE\(\) before its first register write'
         door, api = 'is the door of the drivers of flash chips', 'only the class core calls the operations'
         call = 'int f(void)\n{\n    return %s;\n}\n'
@@ -252,6 +259,18 @@ class Check(ToolTest):
                 ('drivers/spi/x.c', good.replace(issue + '    x_put(n);\n', '    x_put(n);\n' + issue), last % 'transfer'),
                 ('drivers/spi/x.c', good.replace('    x_put(n);', '    /* ' + 'KW_SPI_ISSUE( */ x_put(n);').replace(issue + '    /*', '    /*'), last % 'transfer'),
                 ('drivers/spi/x.c', good.replace('x_put(n)', 'x_put(kw_spi_pass(dev, 0))'), r'kw_spi_pass\(\) is a part of KW_SPI_ISSUE'),
+                ('drivers/spi/x.c', put + setup + transfer.replace(held, '') + memory + table, first % 'transfer'),
+                ('drivers/spi/x.c', put + setup + transfer + memory.replace(held, '') + table, first % 'mem'),
+                ('drivers/spi/x.c', good.replace(held + '    x_setup();\n' + issue + '    x_put', '    x_setup();\n' + held + issue + '    x_put'), first % 'transfer'),
+                *(('drivers/spi/x.c', good.replace(f'static int x_{name}(int n)\n{{\n{asks % what}', f'static int x_{name}(int n)\n{{\n'), early % name)
+                  for name, what in (('probe', 'KW_SPI_LIFE_START'), ('resume', 'KW_SPI_LIFE_START'), ('suspend', 'KW_SPI_LIFE_STOP'))),
+                ('drivers/spi/x.c', good.replace(asks % 'KW_SPI_LIFE_START' + '    kw_clk_enable(&c);\n', '    kw_clk_enable(&c);\n' + asks % 'KW_SPI_LIFE_START'), early % 'resume'),
+                ('drivers/spi/x.c', good.replace('x_put(n)', 'x_put(kw_spi_life(dev, 0))'), r'kw_spi_life\(\) is a part of KW_SPI_LIFE'),
+                ('drivers/spi/x.c', good.replace('x_put(n)', 'x_put(kw_spi_held(dev, 0, 0))'), r'kw_spi_held\(\) is a part of KW_SPI_HELD'),
+                ('drivers/spi/x.c', good.replace('.transfer = x_transfer, .mem = x_mem', 'x_transfer, x_mem'), 'name the operations in the table'),
+                ('drivers/spi/x.c', put + setup + transfer + memory.replace(issue, '') + table.replace('x_api =', 'x_api[1] =').replace('{ .', '{ { .').replace(' };', ' } };'), last % 'mem'),
+                ('subsys/a/a.c', 'extern const struct kw_spi_ops x_api;\n', api), ('samples/a/main.c', '    const struct kw_spi_ops *ops = dev->api;\n', api),
+                ('drivers/none/a.c', '    const struct kw_spi_ops *ops = dev->api;\n', api),
                 ('samples/a/main.c', call % 'kw_spi_mem_owner(dev, &cfg, &op)', door), ('subsys/a/a.c', '#include "spi/spi_owner.h"\n', door),
                 ('drivers/spi/x.h', 'int kw_spi_mem_owner(int a);\n', door), ('drivers/flash/other.c', call % 'kw_spi_mem_owner(dev, &cfg, &op)', door),
                 ('samples/a/main.c', '/* not kw_spi_mem_owner() */\n' + call % 'kw_spi_mem(dev, &cfg, &op)', None),
@@ -277,10 +296,10 @@ class Check(ToolTest):
         self.expect(self.run_tool('kwcheck.py', 'sources', self.path('b'), '--rule', 'spi-flash-cs'), 2, 'f.json: not valid JSON')
         self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'spi-flash-cs'), 0)
         # both drivers of the tree are seen: without their checks the rule speaks
-        for name, count in ('xspi', 3), ('xqspi', 2):
+        for name, check, count in ('xspi', 'ISSUE', 3), ('xqspi', 'ISSUE', 2), ('xspi', 'HELD', 2), ('xqspi', 'HELD', 1), ('xspi', 'LIFE', 3), ('xqspi', 'LIFE', 3):
             with open(os.path.join(ROOT, 'drivers', 'spi', name + '.c'), encoding='utf-8') as f:
                 text = f.read()
-            self.write(f't/drivers/spi/{name}.c', text.replace('KW_SPI_ISSUE(', 'KW_SPI_OTHER('))
+            self.write(f't/drivers/spi/{name}.c', text.replace(f'KW_SPI_{check}(', 'KW_SPI_OTHER('))
             r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'spi-flash-cs')
             self.assertEqual(r.stderr.count(f'{name}.c:'), count, r.stderr)
 

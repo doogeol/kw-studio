@@ -49,7 +49,8 @@ extern "C" {
 #define KW_GUARD_SITE_PART      10u /* subsys/storage: a request that has left its partition, or its block of one, after it had been
                                      * accepted; units of the device */
 #define KW_GUARD_SITE_SPI_CS    11u /* drivers/spi: the chip select of a flash, asked for by somebody who is not its driver; start:
-                                     * address of the struct kw_device of the bus, count: the chip select */
+                                     * address of the struct kw_device of the bus, count: the chip select, or 0x102: probe() or
+                                     * resume(), 0x103: suspend() or remove() by somebody else than the driver core */
 
 #define KW_GUARD_SITE_MMC_CMD   12u /* drivers/mmc: a command that no eMMC of this system is sent, or whose range leaves the area that is
                                      * selected; start: the opcode, count: the argument */
@@ -174,6 +175,8 @@ enum kw_guard_layer {
     KW_GUARD_PB_L3, KW_GUARD_PB_L4,                                     /* its block devices: bytes of a block, units of a block */
     KW_GUARD_UPDATE_L3, KW_GUARD_UPDATE_PIECE,                          /* kw_update.c: bytes of a slot, piece of an image file */
     KW_GUARD_SPI_ENTRY, KW_GUARD_SPI_ISSUE,                             /* chip select of a flash: spi_core.c, the controller drivers */
+    KW_GUARD_SPI_HELD,                                                  /* controller drivers: the caller holds the bus of a flash */
+    KW_GUARD_SPI_LIFE,                                                  /* and it is the driver core that starts or stops them */
     KW_GUARD_SPI_OWNER,                                                 /* spi_core.c: the line that the driver of the flash asks for */
     KW_GUARD_MMC_OWNER, KW_GUARD_MMC_CMD, KW_GUARD_MMC_WIRE,            /* mmc_core.c: who sends a command, which, and where to */
     KW_GUARD_MMC_PASS,                                                  /* the hosts of drivers/mmc: it has come through mmc_core.c */

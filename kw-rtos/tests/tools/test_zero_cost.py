@@ -140,9 +140,9 @@ class SpiGuard(BuildSystem):
     """What keeps others from the chip select of a flash (kw/drivers/spi.h): nothing on a board whose SPI buses have no flash, and
     no more than was measured on one that has."""
     IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_spi.c'
-    NAMES = {'kw_spi_mem_owner', 'kw_spi_pass', 'kw_spi_flash_cs', 'spi_pass'}
+    NAMES = {'kw_spi_mem_owner', 'kw_spi_life', 'kw_spi_not_held', 'kw_spi_pass', 'kw_spi_flash_cs', 'spi_pass'}
     # Bytes of the functions of spi_core.c and of xspi.c on ref_m3, without a flash and with one.
-    SIZES = {'without': (602, 1332), 'with_flash': (898, 1458)}
+    SIZES = {'without': (602, 1350), 'with_flash': (992, 1654)}
 
     def test_size(self):
         os.makedirs(self.at('app'))

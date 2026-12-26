@@ -772,23 +772,31 @@ I2C, SPI, SPMI는 버스다. 버스 위의 칩은 레지스터 주소가 없고,
 
 1. 바인딩을 복사해 `compatible`과 필드를 바꾸고 `"bus"`를 남긴다. 데이터 구조체의 **첫 멤버**는 클래스의 몫(`struct kw_i2c_bus`, `struct kw_spmi_bus`)이다.
 2. `probe()`는 하드웨어를 켠 뒤 `kw_i2c_bus_init()`(속도, 할 수 있는 것, 한계) 또는 `kw_spmi_bus_init()`을 부른다. `resume()`은 그것을 다시 부르지 않는다.
-3. 표의 연산은 버스가 잠기고 인자가 검사된 뒤에 불린다. 상태 검사도 잠금도 넣지 않는다. `suspend()`와 `remove()`는 `kw_i2c_bus_lock()` / `kw_spmi_bus_lock()`으로 진행 중인 전송을 기다린다.
+3. 표의 연산은 버스가 잠기고 인자가 검사된 뒤에 불린다. 상태 검사도 잠금도 넣지 않는다 (SPI만 `KW_SPI_HELD()`로 잠금을 확인한다. 아래에 있다). `suspend()`와 `remove()`는 `kw_i2c_bus_lock()` / `kw_spmi_bus_lock()`으로 진행 중인 전송을 기다린다.
 4. 시간이 다 되면 규칙 7대로 멈춘다. 그 뒤의 전송이 성공하는지를 모델에 결함을 넣어 시험한다. `tests/drivers/i2c/`와 `tests/drivers/spmi/`의 경우들은 모델만 바꾸면 그대로 쓸 수 있다.
 
 **SPI 컨트롤러와 플래시.** 플래시의 칩 선택은 버스 함수에 닫혀 있다 ([이유와 층](spi-flash.md#용량과-주소를-지키는-검사)). 컨트롤러 드라이버가 그 마지막 검사를 맡는다. 본보기는 `drivers/spi/xspi.c`와 `drivers/spi/xqspi.c`다.
 
 - 바인딩에 `{"name": "flash_cs", "type": "flash-cs"}`를 넣는다. 없으면 생성기가 멈춘다.
-- `struct kw_spi_ops`의 **모든** 연산에서, 설정을 마친 뒤 칩 선택을 내리거나 명령을 시작하는 첫 레지스터 쓰기 앞에서 묻는다. 넷째 인자는 `cfg->cs`가 아니라 하드웨어로 나갈 값에서 꺼낸 번호다. 그래야 옛 설정이나 깨진 메모리도 걸린다.
+- `struct kw_spi_ops`의 **모든** 연산에서 두 번 묻는다. 설정보다 먼저 `KW_SPI_HELD()`로 부른 스레드가 버스를 잡고 있는지 묻는다. 잠금 없이 연산 표로 뛰어든 호출은, 비어 있는 칩 선택을 부르더라도 검사와 레지스터 쓰기 사이에 플래시 드라이버에게 추월당하면 자기 바이트를 플래시로 보내거나 진행 중인 플래시 명령을 끊는다. 설정을 마친 뒤 칩 선택을 내리거나 명령을 시작하는 첫 레지스터 쓰기 앞에서는 `KW_SPI_ISSUE()`로 묻는다. 그 넷째 인자는 `cfg->cs`가 아니라 하드웨어로 나갈 값에서 꺼낸 번호다. 그래야 옛 설정이나 깨진 메모리도 걸린다.
+- `probe()`, `resume()`, `suspend()`의 첫 줄에서 `KW_SPI_LIFE()`로 드라이버 코어가 부른 것인지 묻는다. `dev->drv`는 누구나 읽을 수 있다. 진행 중인 플래시 쓰기 아래에서 컨트롤러를 다시 켜면 칩 선택이 올라갔다 내려가고, 칩은 남은 데이터를 새 명령으로 받는다.
+- 검사한 값과 쓰는 값이 같아야 한다. 연산 안에서 칩 선택 번호를 레지스터에 다시 쓰는 드라이버는 그 값을 지역 변수에 한 번만 읽어 검사하고 끝까지 그것을 쓴다.
 
 ```c
-r = xspi_setup(dev, cfg);
+r = KW_SPI_HELD(XSPI_ANY_FLASH_CS, dev, x->flash_cs, cfg->cs);
 if (r == KW_OK)
-    r = KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XSPI_CTRL_CS, d->ctrl));
+    r = xspi_setup(dev, cfg);
 if (r != KW_OK)
-    return r;                           /* KW_EGUARD: 아무 선도 내리지 않은 채로 */
+    return r;                           /* KW_EPERM, KW_EGUARD: 아무 선도 내리지 않은 채로 */
+ctrl = d->ctrl;                         /* 한 번만 읽는다. 아래의 모든 쓰기가 이 값을 쓴다 */
+kw_barrier();
+r = KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XSPI_CTRL_CS, ctrl));
+if (r != KW_OK)
+    return r;                           /* KW_EGUARD */
 ```
 
-- 설정이 칩 선택 번호를 레지스터에 쓰면(`xspi_new_setup()`) 그 앞에서도 묻는다. 잠금 없이 뛰어든 호출이 다른 스레드의 진행 중인 전송을 플래시로 돌리지 못하게 한다.
+- 설정이 칩 선택 번호를 레지스터에 쓰면(`xspi_new_setup()`) 그 앞에서도 `KW_SPI_ISSUE()`로 묻는다.
+- 활성 높음(`KW_SPI_CS_HIGH`)은 고른 칩 선택 하나에만 걸려야 한다. 극성 비트 하나가 모든 선에 걸리는 컨트롤러에서는 놓여 있어야 할 플래시의 선이 내려간다. 그런 드라이버는 `flash_cs`가 0이 아닐 때 `KW_SPI_CS_HIGH`에 `KW_ENOTSUP`을 돌려준다.
 - 플래시가 없는 이미지에서는 코드가 남지 않는다. 모듈로 올리는 컨트롤러 드라이버에는 이 검사가 없고, 그 버스에 플래시를 둘 수 없다.
 - 플래시 드라이버는 `spi/spi_owner.h`의 `kw_spi_mem_owner(dev, &conf, &op)`로 명령을 보낸다. 버스와 선은 생성된 표에서 나오고 `conf.cs`는 그것과 같아야 한다. 이 이름을 다른 소스에 쓰면 `scripts/kwcheck.py`가, 이미지에 든 다른 오브젝트가 부르면 `scripts/kwlint.py`가 빌드를 멈춘다. 모듈에는 내보내지 않는다.
 

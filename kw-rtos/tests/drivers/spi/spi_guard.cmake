@@ -25,10 +25,11 @@ foreach(area drivers_spi_guard drivers_spi_guard_q drivers_spi_guard_dma)
 endforeach()
 
 # Without the entry check the controller still stops everything; without the check of the controller, or that of the line for which
-# the driver of a flash asks, something has to get through; without both ways to the controller, too.
+# the driver of a flash asks, something has to get through; without both ways to the controller, and without the lock at the
+# controller, too.
 foreach(area drivers_spi_guard drivers_spi_guard_q)
-  kw_guard_controls(${area} LAYERS SPI_ENTRY ALONE SPI_ISSUE SPI_OWNER PATH SPI_ENTRY SPI_ISSUE TEST ${${area}})
-  foreach(control no_spi_entry no_spi_issue no_spi_owner blind)
+  kw_guard_controls(${area} LAYERS SPI_ENTRY ALONE SPI_HELD SPI_LIFE SPI_ISSUE SPI_OWNER PATH SPI_ENTRY SPI_ISSUE TEST ${${area}})
+  foreach(control no_spi_entry no_spi_held no_spi_life no_spi_issue no_spi_owner blind)
     kw_spi_guard_area(${area}_${control}_control ${area})
   endforeach()
 endforeach()
@@ -47,12 +48,26 @@ kw_spi_guard_defect(held drivers_spi_guard ${core} "    if (!spi_is_mine(row->bu
 kw_spi_guard_defect(open drivers_spi_guard ${core} "    spi_pass[at] = 0u;\n" "")
 kw_spi_guard_defect(thread drivers_spi_guard ${core} "(uint32_t)(uintptr_t)me ^ " "(me == (const kw_thread_t *)1) ^ ")
 kw_spi_guard_defect(handler drivers_spi_guard ${core} " && !kw_is_in_isr()" "")
+kw_spi_guard_defect(twin drivers_spi_guard ${core} "SPI_LIFE, kw_dt_spi_flash_cs(bus) != 0u && " "SPI_LIFE, ")
+kw_spi_guard_defect(init drivers_spi_guard ${core} " && kw_spi_life(dev, KW_SPI_LIFE_START) != KW_OK)" " && dev == NULL)")
 kw_spi_guard_defect(line drivers_spi_guard ${core} "&& SPI_ROW(i)->cs == cs)" "&& SPI_ROW(i)->cs <= cs)")
 kw_spi_guard_defect(high drivers_spi_guard ${core} "(cfg->cs & 7u)" "(cfg->cs & 31u)")
 # In each controller driver: the check of the word in force, in both operations, and that in front of the set-up.
-kw_spi_guard_defect(word_transfer drivers_spi_guard drivers/spi/xspi.c
-                    "KW_FIELD_GET(XSPI_CTRL_CS, d->ctrl));     /* what" "cfg->cs + 0u * d->ctrl);     /* what")
-kw_spi_guard_defect(word_mem drivers_spi_guard drivers/spi/xspi.c "KW_FIELD_GET(XSPI_CTRL_CS, d->ctrl));\n" "cfg->cs);\n")
+set(issue "r = KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, ")
+set(word "KW_FIELD_GET(XSPI_CTRL_CS, ctrl));")
+kw_spi_guard_defect(word_transfer drivers_spi_guard drivers/spi/xspi.c "never again */\n    kw_barrier();\n    ${issue}${word}" "*/\n    ${issue}cfg->cs);")
+kw_spi_guard_defect(word_mem drivers_spi_guard drivers/spi/xspi.c "d->ctrl;\n    kw_barrier();\n    ${issue}${word}" "d->ctrl;\n    ${issue}cfg->cs);")
+kw_spi_guard_defect(word_again drivers_spi_guard drivers/spi/xspi.c "    kw_reg_write32(base + XSPI_CTRL, ctrl | XSPI_CTRL_CSON);\n"
+                    "    kw_reg_write32(base + XSPI_CTRL, (ctrl & ~XSPI_CTRL_CS) | (d->ctrl & XSPI_CTRL_CS) | XSPI_CTRL_CSON);\n")
+foreach(kind "" q)
+  string(TOUPPER "x${kind}spi" up)
+  set(like drivers_spi_guard)
+  if(kind)
+    set(like drivers_spi_guard_q)
+  endif()
+  set(held "KW_SPI_HELD(${up}_ANY_FLASH_CS, dev, x->flash_cs, cfg->cs)")
+  kw_spi_guard_defect(isr${kind} ${like} drivers/spi/x${kind}spi.c "${held}" "(kw_is_in_isr() ? KW_OK : ${held})")
+endforeach()
 kw_spi_guard_defect(word_q drivers_spi_guard_q drivers/spi/xqspi.c "KW_FIELD_GET(XQSPI_CTRL_CS, d->ctrl))" "cfg->cs)")
 kw_spi_guard_defect(setup drivers_spi_guard drivers/spi/xspi.c "KW_SPI_ISSUE(XSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XSPI_CTRL_CS, ctrl))" "KW_OK")
 kw_spi_guard_defect(setup_q drivers_spi_guard_q drivers/spi/xqspi.c "KW_SPI_ISSUE(XQSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_FIELD_GET(XQSPI_CTRL_CS, ctrl))" "KW_OK")

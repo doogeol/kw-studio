@@ -41,6 +41,9 @@ static int ramspi_mem(const struct kw_device *dev, const struct kw_spi_config *c
         return KW_ENOTSUP;
     if ((op->flags & KW_SPI_MEM_CHECK) != 0u)
         return KW_OK;
+    r = KW_SPI_HELD(RAMSPI_ANY_FLASH_CS, dev, x->flash_cs, cfg->cs);
+    if (r != KW_OK)
+        return r;
     if (kw_spi_cfg_is_new(&d->bus, cfg))
         d->ctrl = KW_FIELD_PREP(RAMSPI_CS, cfg->cs);
     cs = KW_FIELD_GET(RAMSPI_CS, d->ctrl);
@@ -57,13 +60,26 @@ static int ramspi_mem(const struct kw_device *dev, const struct kw_spi_config *c
 
 static int ramspi_probe(const struct kw_device *dev)
 {
-    kw_spi_bus_init(dev);
-    return KW_OK;
+    const struct ramspi_cfg *x = dev->cfg;
+    int r = KW_SPI_LIFE(RAMSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_SPI_LIFE_START);
+
+    if (r == KW_OK)
+        kw_spi_bus_init(dev);
+    return r;
 }
-static int ramspi_resume(const struct kw_device *dev) { (void)dev; return KW_OK; }
+static int ramspi_resume(const struct kw_device *dev)
+{
+    const struct ramspi_cfg *x = dev->cfg;
+
+    return KW_SPI_LIFE(RAMSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_SPI_LIFE_START);
+}
 static int ramspi_suspend(const struct kw_device *dev)
 {
-    int r = kw_spi_bus_lock(dev);
+    const struct ramspi_cfg *x = dev->cfg;
+    int r = KW_SPI_LIFE(RAMSPI_ANY_FLASH_CS, dev, x->flash_cs, KW_SPI_LIFE_STOP);
+
+    if (r == KW_OK)
+        r = kw_spi_bus_lock(dev);
 
     if (r == KW_OK)
         kw_spi_bus_unlock(dev);

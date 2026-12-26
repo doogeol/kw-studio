@@ -17,10 +17,26 @@ KW_EXPORT_RULE(spi, "const " KW_EXPORT_CODES
                "KW_SPI_MEM_ADDR_4 KW_SPI_MEM_DATA_2 KW_SPI_MEM_DATA_4 KW_SPI_MEM_LINES KW_SPI_MEM_OUT KW_SPI_MEM_CHECK");
 
 /* ---- the lock ------------------------------------------------------------------------------------- */
+#if KW_DT_SPI_FLASH_CS > 0
+/* The state has one writer, the driver core, and only a device of the image has a mask here: that of a copy may say anything. The
+ * core also calls remove() behind a probe() whose interrupt line was refused, in the state of a start. */
+int kw_spi_life(const struct kw_device *bus, uint32_t what)
+{
+    if (KW_GUARD_CHECK(SPI_LIFE, kw_dt_spi_flash_cs(bus) != 0u && (kw_dev_state(bus) == KW_DEV_STARTING ||
+                                                                   (what == KW_SPI_LIFE_STOP && kw_dev_state(bus) == KW_DEV_STOPPING))))
+        return KW_OK;
+    return kw_guard_trip(KW_GUARD_SITE_SPI_CS, (uint32_t)(uintptr_t)bus, what);
+}
+#endif
+
 void kw_spi_bus_init(const struct kw_device *dev)
 {
     struct kw_spi_bus *b = dev->data;
 
+#if KW_DT_SPI_FLASH_CS > 0
+    if (kw_dt_spi_flash_cs(dev) != 0u && kw_spi_life(dev, KW_SPI_LIFE_START) != KW_OK)
+        return;
+#endif
     (void)kw_drv_class_part(dev, sizeof *b, &b->lock);      /* the lock is the only kernel object in it */
     kw_spi_cfg_forget(b);
 }
@@ -97,6 +113,18 @@ static uint32_t spi_pass[SPI_ROWS];
 static inline uint32_t spi_pass_open(uint32_t row, const kw_thread_t *me)
 {
     return (uint32_t)(uintptr_t)me ^ (0x4B570001u ^ row << 8);
+}
+
+/* A caller of the controller without the lock of a bus that has a flash. Nothing may be touched here, not even what the controller
+ * remembers: the bus belongs to another thread. A free line is a mistake of the caller; the line of a flash is a trip, as in
+ * kw_spi_pass(). */
+int kw_spi_not_held(const struct kw_device *bus, uint32_t flash_cs, uint32_t cs)
+{
+    if (KW_GUARD_CHECK(SPI_HELD, 0))
+        return KW_OK;
+    if ((flash_cs >> (cs & 7u) & 1u) == 0u)
+        return KW_EPERM;
+    return kw_guard_trip(KW_GUARD_SITE_SPI_CS, (uint32_t)(uintptr_t)bus, cs);
 }
 
 /* The issue check, for a line that is closed. It does not rely on anything that the entry has looked at. An interrupt handler has

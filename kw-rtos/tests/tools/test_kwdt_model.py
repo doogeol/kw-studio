@@ -290,6 +290,8 @@ BOARD_ERRORS = [
     ('flash with a chip select above 0 without num-cs', ('', '', SPI_DMA % (FLASH % (1, 1, 1, ''))), {}),
     ('disabled flash with a chip select above 7', ('', '', 'p: spi@4000e000 { compatible = "acme,spi"; reg = <0x4000e000 0x100>; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (8, 8, 8, OFF))), {'more': PINS}),
     ('disabled flash without a chip select', ('', '', SPI_DMA % 'flash { compatible = "jedec,spi-nor"; status = "disabled"; };'), {}),
+    ('flash with two chip selects', ('', '', SPI_DMA % ('num-cs = <2>;' + (FLASH % (0, 0, 0, '')).replace('reg = <0>', 'reg = <0>, <1>'))), {}),
+    ('disabled flash with two chip selects', ('', '', SPI_DMA % ('num-cs = <2>;' + (FLASH % (0, 0, 0, OFF)).replace('reg = <0>', 'reg = <0>, <1>'))), {}),
     ('disabled flash and another device on one chip select', ('', '', SPI_DMA % ('num-cs = <2>;' + FLASH % (1, 1, 1, OFF) + SENSE % (1, 1, 1))), {'more': SENSOR}),
     ('flash on an SPI bus with a loadable driver', ('', '', SPI_DMA % (FLASH % (0, 0, 0, ''))), {'modules': ['spi_nor']}),
     ('flash behind an SPI controller with a loadable driver', ('', '', SPI_DMA % (FLASH % (0, 0, 0, ''))), {'modules': ['xspi', 'spi_nor']}),

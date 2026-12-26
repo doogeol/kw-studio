@@ -37,12 +37,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_serial_write 16 B | 356 | 506 | 377 | 570 |
 | kw_serial_write_atomic 16 B | 578 | 1251 | 657 | 1552 |
 | byte to its reader and back | 1882 | 4327 | 2520 | 5906 |
-| kw_spi_transfer 4 B | 709 | 1016 | 891 | 1312 |
-| kw_spi_transfer_held 4 B | 564 | 598 | 710 | 750 |
-| kw_flash_read 16 B | 1859 | 2258 | 2330 | 2868 |
-| kw_flash_read 256 B | 6899 | 7298 | 8466 | 9004 |
-| kw_flash_read 256 B, quad | 3522 | 3920 | 4389 | 4927 |
-| kw_part_read 16 B | 1969 | 2369 | 2449 | 2991 |
+| kw_spi_transfer 4 B | 728 | 1085 | 919 | 1398 |
+| kw_spi_transfer_held 4 B | 583 | 667 | 738 | 836 |
+| kw_flash_read 16 B | 1878 | 2331 | 2356 | 2957 |
+| kw_flash_read 256 B | 6918 | 7371 | 8492 | 9093 |
+| kw_flash_read 256 B, quad | 3580 | 4039 | 4423 | 5020 |
+| kw_part_read 16 B | 1988 | 2442 | 2475 | 3080 |
 | kw_emmc_read 1 block | 1508 | 2237 | 1772 | 2706 |
 | kw_emmc_write 1 block | 1807 | 2542 | 2244 | 3202 |
 | kw_emmc_read 64 blocks | 1940 | 2771 | 2278 | 3326 |
@@ -61,7 +61,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 25 | 25 | 37 | 37 |
 | kw_serial_write 1 B, module | 117 | 267 | 143 | 336 |
 | kw_serial_write 16 B, module | 357 | 507 | 383 | 576 |
-| kw_flash_read 16 B, module | 1870 | 2269 | 2346 | 2884 |
+| kw_flash_read 16 B, module | 1889 | 2342 | 2372 | 2973 |
 | kw_wdt_feed, module | 44 | 194 | 58 | 258 |
 | import of a module, extra | 2 | 2 | 1 | 1 |
 
@@ -85,12 +85,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_serial_write 16 B | 356 | 294 | 172 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 578 | 294 | 568 | 1 | 4 | 1 |
 | byte to its reader and back | 1882 | 293 | 2494 | 3 | 10 | 2 |
-| kw_spi_transfer 4 B | 709 | 31 | 1032 | 1 | 2 | 2 |
-| kw_spi_transfer_held 4 B | 564 | 0 | 762 | 1 | 0 | 0 |
-| kw_flash_read 16 B | 1859 | 31 | 4674 | 2 | 2 | 4 |
-| kw_flash_read 256 B | 6899 | 31 | 4678 | 2 | 2 | 4 |
-| kw_flash_read 256 B, quad | 3522 | 31 | 4366 | 2 | 2 | 4 |
-| kw_part_read 16 B | 1969 | 31 | 4862 | 2 | 2 | 4 |
+| kw_spi_transfer 4 B | 728 | 31 | 1068 | 1 | 2 | 2 |
+| kw_spi_transfer_held 4 B | 583 | 0 | 798 | 1 | 0 | 0 |
+| kw_flash_read 16 B | 1878 | 31 | 4736 | 2 | 2 | 4 |
+| kw_flash_read 256 B | 6918 | 31 | 4740 | 2 | 2 | 4 |
+| kw_flash_read 256 B, quad | 3580 | 31 | 4398 | 2 | 2 | 4 |
+| kw_part_read 16 B | 1988 | 31 | 4924 | 2 | 2 | 4 |
 | kw_emmc_read 1 block | 1508 | 39 | 2652 | 2 | 3 | 2 |
 | kw_emmc_write 1 block | 1807 | 39 | 2884 | 3 | 3 | 2 |
 | kw_emmc_read 64 blocks | 1940 | 39 | 2652 | 3 | 3 | 2 |
@@ -109,7 +109,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 25 | 0 | 38 | 2 | 0 | 0 |
 | kw_serial_write 1 B, module | 117 | 54 | 176 | 2 | 1 | 1 |
 | kw_serial_write 16 B, module | 357 | 294 | 176 | 2 | 1 | 1 |
-| kw_flash_read 16 B, module | 1870 | 31 | 4686 | 3 | 2 | 4 |
+| kw_flash_read 16 B, module | 1889 | 31 | 4748 | 3 | 2 | 4 |
 | kw_wdt_feed, module | 44 | 18 | 66 | 2 | 1 | 1 |
 | import of a module, extra | 2 | 0 | 4 | 1 | 0 | 0 |
 
@@ -133,12 +133,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_serial_write 16 B | 506 | 425 | 446 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 1251 | 425 | 1056 | 1 | 4 | 1 |
 | byte to its reader and back | 4327 | 857 | 3858 | 3 | 7 | 2 |
-| kw_spi_transfer 4 B | 1016 | 171 | 1296 | 1 | 2 | 2 |
-| kw_spi_transfer_held 4 B | 598 | 18 | 784 | 1 | 0 | 0 |
-| kw_flash_read 16 B | 2258 | 171 | 5024 | 2 | 2 | 4 |
-| kw_flash_read 256 B | 7298 | 171 | 5028 | 2 | 2 | 4 |
-| kw_flash_read 256 B, quad | 3920 | 171 | 4716 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2369 | 171 | 5216 | 2 | 2 | 4 |
+| kw_spi_transfer 4 B | 1085 | 171 | 1380 | 1 | 2 | 2 |
+| kw_spi_transfer_held 4 B | 667 | 18 | 846 | 1 | 0 | 0 |
+| kw_flash_read 16 B | 2331 | 171 | 5094 | 2 | 2 | 4 |
+| kw_flash_read 256 B | 7371 | 171 | 5098 | 2 | 2 | 4 |
+| kw_flash_read 256 B, quad | 4039 | 171 | 4772 | 2 | 2 | 4 |
+| kw_part_read 16 B | 2442 | 171 | 5286 | 2 | 2 | 4 |
 | kw_emmc_read 1 block | 2237 | 251 | 3150 | 2 | 3 | 2 |
 | kw_emmc_write 1 block | 2542 | 251 | 3394 | 3 | 3 | 2 |
 | kw_emmc_read 64 blocks | 2771 | 251 | 3150 | 3 | 3 | 2 |
@@ -157,7 +157,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 25 | 0 | 38 | 2 | 0 | 0 |
 | kw_serial_write 1 B, module | 267 | 185 | 450 | 2 | 1 | 1 |
 | kw_serial_write 16 B, module | 507 | 425 | 450 | 2 | 1 | 1 |
-| kw_flash_read 16 B, module | 2269 | 171 | 5036 | 3 | 2 | 4 |
+| kw_flash_read 16 B, module | 2342 | 171 | 5106 | 3 | 2 | 4 |
 | kw_wdt_feed, module | 194 | 145 | 332 | 2 | 1 | 1 |
 | import of a module, extra | 2 | 0 | 4 | 1 | 0 | 0 |
 
@@ -181,12 +181,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_serial_write 16 B | 377 | 307 | 178 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 657 | 307 | 580 | 1 | 4 | 1 |
 | byte to its reader and back | 2520 | 433 | 2648 | 6 | 10 | 2 |
-| kw_spi_transfer 4 B | 891 | 37 | 1036 | 1 | 2 | 2 |
-| kw_spi_transfer_held 4 B | 710 | 0 | 764 | 1 | 0 | 0 |
-| kw_flash_read 16 B | 2330 | 37 | 4878 | 2 | 2 | 4 |
-| kw_flash_read 256 B | 8466 | 37 | 4882 | 2 | 2 | 4 |
-| kw_flash_read 256 B, quad | 4389 | 37 | 4556 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2449 | 37 | 5074 | 2 | 2 | 4 |
+| kw_spi_transfer 4 B | 919 | 37 | 1090 | 1 | 2 | 2 |
+| kw_spi_transfer_held 4 B | 738 | 0 | 818 | 1 | 0 | 0 |
+| kw_flash_read 16 B | 2356 | 37 | 4928 | 2 | 2 | 4 |
+| kw_flash_read 256 B | 8492 | 37 | 4932 | 2 | 2 | 4 |
+| kw_flash_read 256 B, quad | 4423 | 37 | 4614 | 2 | 2 | 4 |
+| kw_part_read 16 B | 2475 | 37 | 5124 | 2 | 2 | 4 |
 | kw_emmc_read 1 block | 1772 | 54 | 2624 | 2 | 3 | 2 |
 | kw_emmc_write 1 block | 2244 | 54 | 3156 | 3 | 3 | 2 |
 | kw_emmc_read 64 blocks | 2278 | 54 | 2624 | 3 | 3 | 2 |
@@ -205,7 +205,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 37 | 0 | 42 | 2 | 0 | 0 |
 | kw_serial_write 1 B, module | 143 | 67 | 182 | 2 | 1 | 1 |
 | kw_serial_write 16 B, module | 383 | 307 | 182 | 2 | 1 | 1 |
-| kw_flash_read 16 B, module | 2346 | 37 | 4892 | 3 | 2 | 4 |
+| kw_flash_read 16 B, module | 2372 | 37 | 4942 | 3 | 2 | 4 |
 | kw_wdt_feed, module | 58 | 18 | 70 | 2 | 1 | 1 |
 | import of a module, extra | 1 | 0 | 4 | 1 | 0 | 0 |
 
@@ -229,12 +229,12 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_serial_write 16 B | 570 | 487 | 452 | 1 | 1 | 1 |
 | kw_serial_write_atomic 16 B | 1552 | 487 | 1082 | 1 | 4 | 1 |
 | byte to its reader and back | 5906 | 1238 | 4078 | 6 | 7 | 2 |
-| kw_spi_transfer 4 B | 1312 | 228 | 1314 | 1 | 2 | 2 |
-| kw_spi_transfer_held 4 B | 750 | 22 | 780 | 1 | 0 | 0 |
-| kw_flash_read 16 B | 2868 | 228 | 5232 | 2 | 2 | 4 |
-| kw_flash_read 256 B | 9004 | 228 | 5236 | 2 | 2 | 4 |
-| kw_flash_read 256 B, quad | 4927 | 228 | 4910 | 2 | 2 | 4 |
-| kw_part_read 16 B | 2991 | 228 | 5432 | 2 | 2 | 4 |
+| kw_spi_transfer 4 B | 1398 | 228 | 1410 | 1 | 2 | 2 |
+| kw_spi_transfer_held 4 B | 836 | 22 | 854 | 1 | 0 | 0 |
+| kw_flash_read 16 B | 2957 | 228 | 5300 | 2 | 2 | 4 |
+| kw_flash_read 256 B | 9093 | 228 | 5304 | 2 | 2 | 4 |
+| kw_flash_read 256 B, quad | 5020 | 228 | 4974 | 2 | 2 | 4 |
+| kw_part_read 16 B | 3080 | 228 | 5500 | 2 | 2 | 4 |
 | kw_emmc_read 1 block | 2706 | 333 | 3136 | 2 | 3 | 2 |
 | kw_emmc_write 1 block | 3202 | 333 | 3680 | 3 | 3 | 2 |
 | kw_emmc_read 64 blocks | 3326 | 333 | 3136 | 3 | 3 | 2 |
@@ -253,6 +253,6 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | one-jump class call, module | 37 | 0 | 42 | 2 | 0 | 0 |
 | kw_serial_write 1 B, module | 336 | 247 | 456 | 2 | 1 | 1 |
 | kw_serial_write 16 B, module | 576 | 487 | 456 | 2 | 1 | 1 |
-| kw_flash_read 16 B, module | 2884 | 228 | 5246 | 3 | 2 | 4 |
+| kw_flash_read 16 B, module | 2973 | 228 | 5314 | 3 | 2 | 4 |
 | kw_wdt_feed, module | 258 | 193 | 336 | 2 | 1 | 1 |
 | import of a module, extra | 1 | 0 | 4 | 1 | 0 | 0 |

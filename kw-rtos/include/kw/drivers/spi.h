@@ -69,12 +69,14 @@ struct kw_spi_mem_op {
 
 /* Operations of a controller driver. The mandatory one comes first: "mandatory-ops": 1 in classes.json. New operations are
  * appended; none is ever removed, moved or made to depend on an option. The core calls both with the lock of the bus held,
- * thread or boot. */
+ * thread or boot. Nobody else calls them: on a bus with a flash they refuse a caller without the lock (KW_SPI_HELD). */
 struct kw_spi_ops {
     /* Mandatory. Programs the controller for cfg if it differs from what is programmed (with the chip select released),
      * asserts the chip select of cfg, exchanges bufs[0 .. n - 1] back to back and releases the chip select, also after an
-     * error. KW_OK; KW_ENOTSUP: word size, mode or chip select that the controller lacks; KW_EINVAL: hz is 0 or below what
-     * it can make; KW_ETIMEOUT: the controller did not finish a word. */
+     * error. No other line may move: a controller with one bit of polarity for all of them would select a flash beside the
+     * device and answers KW_SPI_CS_HIGH with KW_ENOTSUP if its flash_cs is not 0.
+     * KW_OK; KW_ENOTSUP: word size, mode or chip select that the controller lacks; KW_EINVAL: hz is 0 or below what
+     * it can make; KW_ETIMEOUT: the controller did not finish a word; KW_EPERM, KW_EGUARD: KW_SPI_HELD(), KW_SPI_ISSUE(). */
     int (*transfer)(const struct kw_device *dev, const struct kw_spi_config *cfg, const struct kw_spi_buf *bufs, uint32_t n);
     /* Optional (NULL). One chip-select cycle for op; configuration, time-outs and results as transfer. A driver that has it
      * runs every command on one line with 0, 3 or 4 address bytes and 0 or 8 dummy clocks. A controller that runs nothing
@@ -102,9 +104,24 @@ static inline int kw_spi_cfg_is_new(struct kw_spi_bus *b, const struct kw_spi_co
 static inline void kw_spi_cfg_forget(struct kw_spi_bus *b) { b->cur.hz = 0u; }
 
 /* ---- what a controller driver calls --------------------------------------------------------------- */
+/* KW_SPI_LIFE(any, dev, flash_cs, what): the first question of probe() and resume(), with KW_SPI_LIFE_START, and of suspend() and
+ * remove(), with KW_SPI_LIFE_STOP; any and flash_cs as for KW_SPI_ISSUE(). Is it the driver core that calls? Somebody who has found
+ * the function in dev->drv would set the controller back under a command of the flash: the chip select falls, and the chip takes the
+ * data that follow for a new command. KW_OK, also on a bus without a flash; KW_EGUARD: this device is not being started, or stopped,
+ * now: a trip (kw/guard.h) with `what` in the place of the chip select. The driver returns it and has touched nothing, no clock
+ * either. Any context. */
+#define KW_SPI_LIFE_START   0x102u
+#define KW_SPI_LIFE_STOP    0x103u
+/* KW_SPI_HELD(any, dev, flash_cs, cs): the first check of a caller, in EVERY operation of struct kw_spi_ops, before the set-up and
+ * the first register write. Arguments as KW_SPI_ISSUE(), cs: cfg->cs. On a bus with a flash the lock is what keeps the chip select
+ * of one command apart from the bytes of another: whoever comes in without it, also for a line that is free, can be overtaken by the
+ * driver of the flash and then sends his bytes to the flash, or ends a command of that driver in the middle.
+ * KW_OK: the calling thread holds the bus, or the bus has no flash; KW_EPERM: it does not, or this is an interrupt handler;
+ * KW_EGUARD: the same, and cs belongs to a flash: a trip (kw/guard.h). Nothing has been touched. Costs nothing with any == 0. */
 /* KW_SPI_ISSUE(any, dev, flash_cs, cs_out): the last check of a chip select, in EVERY operation of struct kw_spi_ops: behind the
  * set-up and before the first register write that asserts a line or starts a command. Where the set-up writes the number to the
- * hardware, also in front of that write.
+ * hardware, also in front of that write. The word that was checked is the word that is written: a driver that writes the number
+ * again later in the operation keeps the checked word in a local variable and does not read its data once more.
  *   any       <DRV>_ANY_FLASH_CS of kw/dtcfg/<drv>.h
  *   flash_cs  the member of type "flash-cs" of the configuration, which every binding of an SPI controller has
  *   cs_out    the number of the line as the hardware takes it, 0 to 7, read from the word that the driver writes, not from cfg
@@ -112,20 +129,42 @@ static inline void kw_spi_cfg_forget(struct kw_spi_bus *b) { b->cur.hz = 0u; }
  * returns it, with every line released. The configuration in force is forgotten then (kw_spi_cfg_forget()).
  * Costs nothing with any == 0. A loadable driver has no check: the generator refuses a flash on its bus. */
 #ifdef KW_MODULE_BUILD
+#define KW_SPI_LIFE(any, dev, flash_cs, what)       ((void)(flash_cs), KW_OK)
+#define KW_SPI_HELD(any, dev, flash_cs, cs)         ((void)(flash_cs), (void)(cs), KW_OK)
 #define KW_SPI_ISSUE(any, dev, flash_cs, cs_out)    ((void)(flash_cs), (void)(cs_out), KW_OK)
 #else
+#define KW_SPI_LIFE(any, dev, flash_cs, what)       KW_SPI_LIFE_(any, dev, flash_cs, what)
+#define KW_SPI_LIFE_(any, dev, flash_cs, what)      KW_SPI_LIFE_##any(dev, flash_cs, what)
+#define KW_SPI_LIFE_0(dev, flash_cs, what)          ((void)(flash_cs), KW_OK)
+#define KW_SPI_LIFE_1(dev, flash_cs, what)          ((flash_cs) == 0u ? KW_OK : kw_spi_life(dev, what))
+#define KW_SPI_HELD(any, dev, flash_cs, cs)         KW_SPI_HELD_(any, dev, flash_cs, cs)
+#define KW_SPI_HELD_(any, dev, flash_cs, cs)        KW_SPI_HELD_##any(dev, flash_cs, cs)
+#define KW_SPI_HELD_0(dev, flash_cs, cs)            ((void)(flash_cs), (void)(cs), KW_OK)
+#define KW_SPI_HELD_1(dev, flash_cs, cs)            kw_spi_held(dev, flash_cs, cs)
 #define KW_SPI_ISSUE(any, dev, flash_cs, cs_out)    KW_SPI_ISSUE_(any, dev, flash_cs, cs_out)
 #define KW_SPI_ISSUE_(any, dev, flash_cs, cs_out)   KW_SPI_ISSUE_##any(dev, flash_cs, cs_out)
 #define KW_SPI_ISSUE_0(dev, flash_cs, cs_out)       ((void)(flash_cs), (void)(cs_out), KW_OK)
 #define KW_SPI_ISSUE_1(dev, flash_cs, cs_out)       kw_spi_issue(dev, flash_cs, cs_out)
-/* Private: the cold half of KW_SPI_ISSUE() for a line that belongs to a flash. */
+/* Private: KW_SPI_LIFE() for a bus with a flash, and the cold halves of KW_SPI_HELD(), for a caller without the lock, and of
+ * KW_SPI_ISSUE(), for the line of a flash. */
+int kw_spi_life(const struct kw_device *bus, uint32_t what);
+int kw_spi_not_held(const struct kw_device *bus, uint32_t flash_cs, uint32_t cs);
 int kw_spi_pass(const struct kw_device *bus, uint32_t cs);
+/* Only the answer "it is mine" matters, and that one only the caller itself can change. Before the scheduler starts there is no
+ * thread, the owner of every mutex is NULL, too, and nobody can come in between. */
+static inline __attribute__((always_inline)) int kw_spi_held(const struct kw_device *dev, uint32_t flash_cs, uint32_t cs)
+{
+    const struct kw_spi_bus *b = dev->data;
+
+    return flash_cs == 0u || (b->lock.owner == kw_thread_self() && !kw_is_in_isr()) ? KW_OK : kw_spi_not_held(dev, flash_cs, cs);
+}
 static inline int kw_spi_issue(const struct kw_device *dev, uint32_t flash_cs, uint32_t cs)
 {
     return (flash_cs >> (cs & 7u) & 1u) == 0u ? KW_OK : kw_spi_pass(dev, cs);
 }
 #endif
-/* Initialises the class part of the bus: the lock, and no configuration is in force. For probe(). Thread or boot. */
+/* Initialises the class part of the bus: the lock, and no configuration is in force. For probe(), behind KW_SPI_LIFE(). On a bus
+ * with a flash that is not being started it does nothing but trip: whoever holds the lock would lose it. Thread or boot. */
 void kw_spi_bus_init(const struct kw_device *dev);
 /* Waits for the running transfer or locked sequence and keeps others out until kw_spi_bus_unlock(). For suspend() and
  * remove(): it does not ask for the state of the device. KW_OK; KW_EISR: not locked. The result must be used. Thread. */
