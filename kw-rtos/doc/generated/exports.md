@@ -9,7 +9,7 @@
 | libgcc64 | tree-build | 1 | 8 | 0 | 0 |
 | libgcc64s | tree-build | 1 | 8 | 0 | 0 |
 | device | dt-driver-model | 6 | 48 | 288 | 288 |
-| device_drv | dt-driver-model | 20 | 160 | 882 | 132 |
+| device_drv | dt-driver-model | 20 | 160 | 880 | 132 |
 | clock | bus-class | 1 | 8 | 6 | 6 |
 | clock_drv | bus-class | 4 | 32 | 30 | 30 |
 | timer | bus-class | 6 | 48 | 212 | 206 |
@@ -19,10 +19,10 @@
 | i2c | bus-class | 14 | 112 | 1128 | 842 |
 | i2c_drv | bus-class | 10 | 80 | 544 | 4 |
 | spi | bus-class | 6 | 48 | 340 | 290 |
-| spi_drv | bus-class | 4 | 32 | 38 | 4 |
+| spi_drv | bus-class | 4 | 32 | 68 | 4 |
 | spmi | bus-class | 11 | 88 | 462 | 462 |
 | spmi_drv | bus-class | 4 | 32 | 28 | 4 |
-| dma | dma | 8 | 64 | 900 | 142 |
+| dma | dma | 8 | 64 | 602 | 142 |
 | dma_drv | dma | 4 | 32 | 92 | 4 |
 | mmc | emmc | 6 | 48 | 428 | 428 |
 | flash | bus-class | 6 | 48 | 74 | 74 |
@@ -38,7 +38,7 @@
 | module | modules-symbols | 4 | 32 | 238 | 0 |
 | boot | boot-firmware | 1 | 8 | 16 | 0 |
 | app | the application of the firmware | 3 | 24 | 56 | 56 |
-| all |  | 267 | 2136 | 15000 | 8084 |
+| all |  | 267 | 2136 | 14730 | 8084 |
 
 What only these functions call: 3758 bytes more.
 The load image is 14164 bytes larger than with an empty table.
@@ -49,7 +49,7 @@ The load image is 14164 bytes larger than with an empty table.
 - **libgcc64**: `__aeabi_uldivmod` 0
 - **libgcc64s**: `__aeabi_ldivmod` 0
 - **device**: `kw_dev_error` 8, `kw_dev_find_class` 72, `kw_dev_get_from` 116, `kw_dev_is_ready` 12, `kw_dev_put_from` 74, `kw_dev_state` 6
-- **device_drv**: `kw_arch_busy_wait` 28, `kw_dma_map` 46, `kw_dma_ram_ok` 80, `kw_driver_register` 6, `kw_driver_unregister` 6, `kw_drv_can_block` 52, `kw_drv_sleep` 84, `kw_drv_wait` 164, `kw_drv_wait_prepare` 64, `kw_drv_wake` 18, `kw_guard_dest` 44, `kw_guard_record` 16, `kw_guard_trip` 64, `kw_reg_poll16` 48, `kw_reg_poll32` 40, `kw_reg_poll8` 40, `kw_reg_read_rep32` 36, `kw_reg_read_rep8` 16, `kw_reg_write_rep32` 14, `kw_reg_write_rep8` 16
+- **device_drv**: `kw_arch_busy_wait` 26, `kw_dma_map` 46, `kw_dma_ram_ok` 80, `kw_driver_register` 6, `kw_driver_unregister` 6, `kw_drv_can_block` 52, `kw_drv_sleep` 84, `kw_drv_wait` 164, `kw_drv_wait_prepare` 64, `kw_drv_wake` 18, `kw_guard_dest` 44, `kw_guard_record` 16, `kw_guard_trip` 64, `kw_reg_poll16` 48, `kw_reg_poll32` 40, `kw_reg_poll8` 40, `kw_reg_read_rep32` 36, `kw_reg_read_rep8` 16, `kw_reg_write_rep32` 14, `kw_reg_write_rep8` 16
 - **clock**: `kw_clkdev_get_rate` 6
 - **clock_drv**: `kw_clkdev_disable` 6, `kw_clkdev_enable` 6, `kw_clkdev_set_rate` 14, `kw_clock_driver_register` 4
 - **timer**: `kw_hwtimer_cancel_alarm` 6, `kw_hwtimer_get_freq` 6, `kw_hwtimer_read` 6, `kw_hwtimer_set_alarm` 30 (= kw_timer_mod_set_alarm), `kw_hwtimer_set_periodic` 40 (= kw_timer_mod_set_periodic), `kw_hwtimer_us_to_counts` 124
@@ -59,10 +59,10 @@ The load image is 14164 bytes larger than with an empty table.
 - **i2c**: `kw_i2c_lock` 46, `kw_i2c_read` 38, `kw_i2c_recover` 40, `kw_i2c_set_speed` 34, `kw_i2c_set_timeout` 44, `kw_i2c_target_cut` 72, `kw_i2c_target_get_stats` 40, `kw_i2c_target_register` 314, `kw_i2c_target_reply` 188, `kw_i2c_target_unregister` 28, `kw_i2c_transfer` 178, `kw_i2c_unlock` 4, `kw_i2c_write` 40, `kw_i2c_write_read` 62
 - **i2c_drv**: `kw_i2c_bus_init` 60, `kw_i2c_bus_lock` 10, `kw_i2c_bus_unlock` 6, `kw_i2c_driver_register` 4, `kw_i2c_target_end` 104, `kw_i2c_target_init` 56, `kw_i2c_target_rx_block` 62, `kw_i2c_target_start` 112, `kw_i2c_target_suspend` 60, `kw_i2c_target_tx_block` 70
 - **spi**: `kw_spi_lock` 46, `kw_spi_mem` 84, `kw_spi_mem_held` 84, `kw_spi_transfer` 58, `kw_spi_transfer_held` 64, `kw_spi_unlock` 4
-- **spi_drv**: `kw_spi_bus_init` 18, `kw_spi_bus_lock` 10, `kw_spi_bus_unlock` 6, `kw_spi_driver_register` 4
+- **spi_drv**: `kw_spi_bus_init` 48, `kw_spi_bus_lock` 10, `kw_spi_bus_unlock` 6, `kw_spi_driver_register` 4
 - **spmi**: `kw_spmi_command` 60, `kw_spmi_ext_read` 32, `kw_spmi_ext_write` 32, `kw_spmi_extl_read` 32, `kw_spmi_extl_write` 32, `kw_spmi_read` 18, `kw_spmi_reg0_write` 46, `kw_spmi_reg_read` 30, `kw_spmi_reg_write` 40, `kw_spmi_update` 122, `kw_spmi_write` 18
 - **spmi_drv**: `kw_spmi_bus_init` 8, `kw_spmi_bus_lock` 10, `kw_spmi_bus_unlock` 6, `kw_spmi_driver_register` 4
-- **dma**: `kw_dma_burst` 42, `kw_dma_poll` 74, `kw_dma_release` 64, `kw_dma_request` 134, `kw_dma_start` 384, `kw_dma_status` 68, `kw_dma_stop` 60, `kw_dma_wait` 74
+- **dma**: `kw_dma_burst` 42, `kw_dma_poll` 74, `kw_dma_release` 84, `kw_dma_request` 134, `kw_dma_start` 40, `kw_dma_status` 68, `kw_dma_stop` 86, `kw_dma_wait` 74
 - **dma_drv**: `kw_dma_busy` 38, `kw_dma_complete` 24, `kw_dma_driver_register` 4, `kw_dma_id4` 26
 - **mmc**: `kw_emmc_get_ext_csd` 76, `kw_emmc_get_info` 106, `kw_emmc_get_status` 74, `kw_emmc_read` 68, `kw_emmc_sync` 34, `kw_emmc_write` 70
 - **flash**: `kw_flash_erase` 14, `kw_flash_geometry` 6, `kw_flash_info` 6, `kw_flash_read` 12, `kw_flash_uid` 14, `kw_flash_write` 22

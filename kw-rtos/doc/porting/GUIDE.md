@@ -338,7 +338,7 @@ python3 scripts/kw --root ../xy test -R '^drivers_acme_uart[.]'
 |---|---|---|
 | SPI 컨트롤러 (`"bus": "spi"`) | `{"name": "flash_cs", "type": "flash-cs"}` 하나. 플래시가 달리고 `dmas`가 있으면 `"dma-data"` | 모든 연산에 `KW_SPI_HELD()`와 `KW_SPI_ISSUE()`, `probe()`, `resume()`, `suspend()`에 `KW_SPI_LIFE()` ([설명](../drivers.md#버스-위의-장치)) |
 | eMMC 호스트 (클래스 `mmc`) | - | `request`, `set_ios`, `hw_reset`에 `kw_mmc_pass()`, `probe()`와 `resume()`에 `kw_mmc_life()` ([설명](../drivers/mmc.md#다른-호스트-컨트롤러-붙이기)) |
-| DMA 컨트롤러 (클래스 `dma`) | - | `start()`의 첫 문장에 `KW_DMA_ISSUE()`, `probe()`, `resume()`, `suspend()`, `remove()`에 `KW_DMA_LIFE()` ([설명](../drivers.md#dma에-닫힌-레지스터)) |
+| DMA 컨트롤러 (클래스 `dma`) | - | `start()`의 첫 문장에 `KW_DMA_ISSUE()`, `stop()`과 `left()`의 첫 문장에 `KW_DMA_SLOT()`, `probe()`, `resume()`, `suspend()`, `remove()`에 `KW_DMA_LIFE()` ([설명](../drivers.md#dma에-닫힌-레지스터)) |
 | 블록 장치 (클래스 `block`) | - | 쓰기 앞에 `kw_guard_latched()`와 `kw_guard_write()` ([설명](../storage.md#블록-장치-드라이버-만들기)) |
 | 전송을 소프트웨어가 이어 가는 DMA 드라이버 | - | 이어 가는 자리마다 `KW_DMA_REISSUE()`. **도구가 찾지 못한다** |
 
