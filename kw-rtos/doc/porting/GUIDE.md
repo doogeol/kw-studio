@@ -326,9 +326,24 @@ python3 scripts/kw --root ../xy test -R '^drivers_acme_uart[.]'
 ```
 
 - 클래스마다 함수 표가 하나이고, 상위 코드는 그 표를 한 번 거쳐 부른다. 드라이버가 채울 함수의 약속은 `include/kw/drivers/`에 있는 그 클래스의 헤더에 있다.
-- 장치의 결함이나 버전 차이는 `compatible`이나 속성으로 구별한다. 칩의 이름으로 나누면 `kwcheck.py sources`가 막는다.
+- 장치의 결함이나 버전 차이는 `compatible`이나 속성으로 구별한다. 칩의 이름으로 나누면 `kwcheck.py sources`가 찾는다.
 - 규칙, 완전한 예제, DMA와 기다리기, 모듈로 싣는 법은 [드라이버 안내서](../drivers.md)에 있다.
 - 드라이버의 머리 주석에 있는 "invented" 문장은 레지스터를 모두 확인한 뒤에 지운다. 남아 있으면 `rule.todo.list`가 `PLACEHOLDER`다.
+
+### 트리 밖에 이미 있는 드라이버를 이 트리에 맞추기
+
+저장 장치를 지키는 검사가 들어오면서 바인딩과 드라이버에 꼭 있어야 하는 것이 늘었다. 바인딩에서 빠진 것은 구성이 멈추고 말해 준다. **소스에서 빠진 것은 빌드가 모른다.** `python3 scripts/kwcheck.py sources <그 디렉터리>`가 SPI, eMMC, DMA의 것을 찾는다 ([소스 검사](../drivers.md#소스-검사)). 블록 장치와 표의 마지막 줄은 이것도 찾지 못하므로 시험으로 지킨다.
+
+| 드라이버 | 바인딩에 | 소스에 |
+|---|---|---|
+| SPI 컨트롤러 (`"bus": "spi"`) | `{"name": "flash_cs", "type": "flash-cs"}` 하나. 플래시가 달리고 `dmas`가 있으면 `"dma-data"` | 모든 연산에 `KW_SPI_HELD()`와 `KW_SPI_ISSUE()`, `probe()`, `resume()`, `suspend()`에 `KW_SPI_LIFE()` ([설명](../drivers.md#버스-위의-장치)) |
+| eMMC 호스트 (클래스 `mmc`) | - | `request`, `set_ios`, `hw_reset`에 `kw_mmc_pass()`, `probe()`와 `resume()`에 `kw_mmc_life()` ([설명](../drivers/mmc.md#다른-호스트-컨트롤러-붙이기)) |
+| DMA 컨트롤러 (클래스 `dma`) | - | `start()`의 첫 문장에 `KW_DMA_ISSUE()`, `probe()`, `resume()`, `suspend()`, `remove()`에 `KW_DMA_LIFE()` ([설명](../drivers.md#dma에-닫힌-레지스터)) |
+| 블록 장치 (클래스 `block`) | - | 쓰기 앞에 `kw_guard_latched()`와 `kw_guard_write()` ([설명](../storage.md#블록-장치-드라이버-만들기)) |
+| 전송을 소프트웨어가 이어 가는 DMA 드라이버 | - | 이어 가는 자리마다 `KW_DMA_REISSUE()`. **도구가 찾지 못한다** |
+
+- 플래시, 플래시가 달린 SPI 컨트롤러, eMMC 호스트, 그리고 그 둘 가운데 하나가 있는 보드의 DMA 컨트롤러는 펌웨어에 넣는다. 모듈로 실을 수 없다.
+- 바인딩의 배치가 바뀌면 `compatible`의 번호도 바뀐다. 모듈로 만든 드라이버는 모두 다시 빌드한다.
 
 ## 새 아키텍처
 

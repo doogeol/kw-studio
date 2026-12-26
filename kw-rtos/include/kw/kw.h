@@ -299,7 +299,9 @@ int kw_thread_suspend(kw_thread_t *t);
  * or KW_EINVAL. Any context. */
 int kw_thread_resume(kw_thread_t *t);
 /* Terminate another thread (or the caller), whatever it does: a wait it is in,
- * or about to begin, ends with it. Mutexes it holds are NOT released. A thread
+ * or about to begin, ends with it. Mutexes it holds are NOT released, and every
+ * driver call that waits holds one: do not abort a thread inside a call of an
+ * eMMC, a flash or a bus, the device stays locked for ever. A thread
  * on another core, one that has interrupts masked and one inside kw_smp_call()
  * still run for a moment: follow with kw_thread_join() before reusing the stack.
  * The caller itself does not come back, unless it has interrupts masked: then

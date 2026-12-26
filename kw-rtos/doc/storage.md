@@ -105,7 +105,7 @@ int mount(void)
 | 닫힌 자리 | 쓰기와 지우기: 부트 슬롯이나 닫아 둔 파티션에 닿는지 | `KW_EPERM` |
 | 출구 | 명령이나 `memcpy` 바로 앞: 장치가 볼 주소를 따로 봉해 둔 크기와 견준다 | `KW_EGUARD` |
 
-- 출구에서 걸렸다는 것은 부른 쪽의 실수가 아니라 위층이 고장 났거나 메모리가 깨졌다는 뜻이다. 처음 걸린 요청을 `kw_guard_get()`이 알려 주고, 그때부터 리셋할 때까지 모든 저장 장치의 쓰기와 지우기가 `KW_EGUARD`다 (`KW_CFG_STORAGE_GUARD_LATCH`). 읽기는 계속된다. 기록하거나 멈추고 싶으면 `kw_guard_hook()`을 정의한다.
+- 출구에서 걸렸다는 것은 부른 쪽의 실수가 아니라 위층이 고장 났거나 메모리가 깨졌다는 뜻이다. 처음 걸린 요청을 `kw_guard_get()`이 알려 주고, 그때부터 리셋할 때까지 모든 저장 장치의 쓰기와 지우기가 `KW_EGUARD`다 (`KW_CFG_STORAGE_GUARD_LATCH`). 읽기는 계속된다. 한 장치에서 걸려도 모든 장치가 멈춘다: 검사를 지나친 코드가 있거나 메모리가 깨졌으면 다른 장치의 요청도 믿을 수 없다. 푸는 방법은 리셋뿐이다. [걸린 요청을 보는 법](#걸린-요청을-보는-법)이 아래에 있다.
 - 전송의 반대쪽인 메모리도 같은 식으로 지킨다. 실행 중인 펌웨어(코드가 RAM에서 돈다)로 읽어 들이는 요청은 입구에서 `KW_EINVAL`이고(파일 읽기도 같다. 작은 조각은 드라이버까지 가지 않고 캐시에서 나오므로 `kw_fs_read()`가 스스로 본다), `kw_dma_map()`은 버스 마스터가 닿는 RAM이 아니거나 그 펌웨어인 버퍼를 매핑하지 않으며, 전송을 시작하는 쪽이 하드웨어에 넘길 주소와 길이를 마지막으로 다시 본다 ([드라이버](drivers.md)의 "DMA 버퍼"). 앞의 두 가지는 `KW_CFG_STORAGE_GUARD_BUF=0`이면 펌웨어 자리를 가리지 않는다. 로드한 모듈의 코드는 여기에 들지 않는다.
 - DMA 채널은 eMMC 호스트, 플래시가 달린 SPI 컨트롤러, DMA 컨트롤러의 레지스터에 닿지 못한다. 드라이버의 함수표로 부른 전송도 같다 ([설명](drivers.md#dma에-닫힌-레지스터)). `KW_GUARD_SITE_DMA`와 `KW_GUARD_SITE_DMA_PASS`로 기록된다.
 - 검사를 없애는 옵션은 없다. `KW_CFG_STORAGE_GUARD=1`은 기록과 봉인을 뺀 작은 형태다.
@@ -116,6 +116,27 @@ int mount(void)
 - 드라이버 아래의 버스로 돌아갈 수도 없다. `kw_spi_mem()`과 `kw_spi_transfer()`는 플래시의 칩 선택을 `KW_EPERM`으로 거절하고, 그 검사를 지나친 것은 컨트롤러 드라이버가 `KW_EGUARD`로 막는다 ([SPI NOR](spi-flash.md#용량과-주소를-지키는-검사)).
 
 - eMMC에는 서브시스템만 명령을 보낸다. 프로그램이나 모듈이 직접 만든 명령은 쓰기든 부트 설정이든 거절되고, 서브시스템의 명령도 나가면서 한 번 더 확인된다 ([명령을 보내는 길](drivers/mmc.md#명령을-보내는-길은-하나다)).
+
+### 걸린 요청을 보는 법
+
+```c
+#include <kw/fmt.h>
+#include <kw/guard.h>
+
+void report_guard(void)                 /* 스레드에서, 예를 들어 상태를 알릴 때마다 */
+{
+    struct kw_guard_trip t;
+
+    kw_guard_get(&t);
+    if (t.trips != 0u)
+        kw_printf("guard: site %u start %x count %u, %u trips\n", (unsigned)t.site, (unsigned)t.start, (unsigned)t.count,
+                  (unsigned)t.trips);
+}
+```
+
+`site`는 걸린 검사(`KW_GUARD_SITE_*`), `start`와 `count`는 처음 걸린 요청이고 단위는 `kw/guard.h`의 그 줄에 있다. 기록은 RAM에 하나뿐이고 리셋하면 사라진다. 크래시 기록과 쉘에는 나오지 않으므로 남기려면 애플리케이션이 남긴다.
+
+걸린 순간에 알고 싶으면 `kw_guard_hook()`을 정의한다. 드라이버의 잠금 안에서 불리므로 저장 장치의 함수를 부르지 않는다. 깃발만 세우고 스레드가 처리하게 하거나, `kw_fatal_hook()`으로 멈춘다.
 
 층마다 그 층을 뺀 시험이 있다. 시험은 빠진 것을 알아채야 하고, 그래도 금지된 접근이 장치 모델에 닿으면 안 된다. `python3 tests/tools/guard_mutants.py build/host --run`이 모두 돌리고 층마다 결과를 적는다.
 
@@ -150,6 +171,7 @@ int set_serial_number(const void *data, uint32_t len)       /* label = "factory"
 ```
 
 - 연 자리는 모든 스레드에 열려 있다. 쓰고 나서 바로 닫는다. 열쇠는 비밀이 아니다. 여는 곳을 소스에서 찾기 쉽게 할 뿐이다.
+- 쉘에는 자리를 여는 명령이 없다. 여는 것은 코드의 `kw_guard_open()`뿐이다.
 - 부트 영역 안의 파티션에 쓰려면 그 파티션을 연다. 부트 영역만 열면 파티션 밖만 열린다.
 - **지금 실행 중인 펌웨어와 BL1의 슬롯은 열어도 쓸 수 없다.** 확정 표시가 들어가는 상태 블록(슬롯의 두 번째 512바이트)만 예외다. 정보 블록(`kw/boot.h`)이 어느 슬롯인지 알려 준다.
 - NOR의 보안 레지스터는 따로 연다: `kw_flash_sec_unlock()` ([설명](spi-flash.md)).

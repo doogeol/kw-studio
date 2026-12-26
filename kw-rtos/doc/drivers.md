@@ -199,7 +199,7 @@ int guard(const struct kw_device *wdt, int (*round)(void));
 | 클록, UART, SPI의 함수 | 172 | 252 | 156 | 172 |
 | 플래시 지우기, 쓰기, 읽기 | 540 | 516 | 396 | 380 |
 
-SPI 컨트롤러에 DMA 채널을 주면 2코어에서 가장 깊은 호출이 580(Cortex-M0)과 536(Cortex-M3)바이트이고, DMA 컨트롤러의 처리기가 192와 136바이트를 쓴다(`emu.drv_dma`).
+SPI 컨트롤러에 DMA 채널을 주면 2코어에서 가장 깊은 호출이 580(Cortex-M0)과 536(Cortex-M3)바이트이고, DMA 컨트롤러의 처리기가 192와 136바이트를 쓴다. 이 구성만 한도가 따로 있다: 스레드 592, 처리기 200바이트(`emu.drv_dma`). 그 밖의 호출은 모두 위의 560이다.
 
 eMMC는 더 쓴다([mmc.md](drivers/mmc.md)). `kw_printf()`는 320바이트다. 처리기는 스레드의 스택이 아니라 코어마다 하나인 처리기 스택을 쓴다.
 
@@ -800,7 +800,7 @@ if (r != KW_OK)
 - 설정이 칩 선택 번호를 레지스터에 쓰면(`xspi_new_setup()`) 그 앞에서도 `KW_SPI_ISSUE()`로 묻는다.
 - 활성 높음(`KW_SPI_CS_HIGH`)은 고른 칩 선택 하나에만 걸려야 한다. 극성 비트 하나가 모든 선에 걸리는 컨트롤러에서는 놓여 있어야 할 플래시의 선이 내려간다. 그런 드라이버는 `flash_cs`가 0이 아닐 때 `KW_SPI_CS_HIGH`에 `KW_ENOTSUP`을 돌려준다.
 - 플래시가 없는 이미지에서는 코드가 남지 않는다. 모듈로 올리는 컨트롤러 드라이버에는 이 검사가 없고, 그 버스에 플래시를 둘 수 없다.
-- 플래시 드라이버는 `spi/spi_owner.h`의 `kw_spi_mem_owner(dev, &conf, &op)`로 명령을 보낸다. 버스와 선은 생성된 표에서 나오고 `conf.cs`는 그것과 같아야 한다. 이 이름을 다른 소스에 쓰면 `scripts/kwcheck.py`가, 이미지에 든 다른 오브젝트가 부르면 `scripts/kwlint.py`가 빌드를 멈춘다. 모듈에는 내보내지 않는다.
+- 플래시 드라이버는 `spi/spi_owner.h`의 `kw_spi_mem_owner(dev, &conf, &op)`로 명령을 보낸다. 버스와 선은 생성된 표에서 나오고 `conf.cs`는 그것과 같아야 한다. 이미지에 든 다른 오브젝트가 이 이름을 부르면 `scripts/kwlint.py`가 빌드를 멈춘다. 소스에 쓰인 것은 [소스 검사](#소스-검사)가 찾는다. 모듈에는 내보내지 않는다.
 
 ## I2C 타깃
 
@@ -1045,15 +1045,23 @@ DMA 채널은 다른 모든 검사를 지나쳐 레지스터에 쓸 수 있다. 
 
 어느 자리인지는 `devicetree_report.txt`의 "register blocks closed to DMA"에 나온다. DMA 컨트롤러가 없거나 앞의 두 가지가 없는 보드에서는 닫히는 것도, 드는 코드도 없다. 예외는 하나다. 플래시가 달린 SPI 컨트롤러의 **데이터 레지스터**는 그 노드의 `dmas`에 적힌 채널에만, 그 버스를 잡고 있는 스레드에만 열린다. `drivers/spi/spi_dma.c`가 `drivers/dma/dma_owner.h`의 문으로 들어온다.
 
+그 문을 지나는 데이터 전송은 채널마다 약 420클록이 더 든다(Cortex-M3 한 코어, 시뮬레이터). `kw,dma-min` 바이트가 넘는 전송에 한 번씩이다.
+
 | 언제 | 무엇을 보나 | 틀리면 |
 |---|---|---|
-| 빌드 | 디바이스트리, 소스(`scripts/kwcheck.py`), 이미지에 든 오브젝트의 심볼(`scripts/kwlint.py`), 모듈에 내보내는 이름 | 빌드가 멈춘다 |
+| 빌드 | 디바이스트리, 이미지에 든 오브젝트의 심볼(`scripts/kwlint.py`), 모듈에 내보내는 이름 | 빌드가 멈춘다 |
+| 시험 | 소스([소스 검사](#소스-검사)) | `tool.sources`가 실패한다 |
 | `kw_dma_start()` | 부른 쪽이 말한 장치 쪽 주소 | `KW_EGUARD`. 기록하고(`KW_GUARD_SITE_DMA`) 채널을 건드리지 않는다 |
 | 컨트롤러 드라이버의 `start()` | 클래스 코어가 부른 것인지, 그리고 하드웨어에 쓸 두 주소와 길이 | `KW_EGUARD`. 앞의 것은 `KW_GUARD_SITE_DMA_PASS`, 뒤의 것은 `KW_GUARD_SITE_DMA`로 기록하고 아무것도 건드리지 않는다 |
 | 처리기가 전송을 이어 가기 앞 | 하드웨어나 프로그램이 지금 갖고 있는 주소 | 채널을 멈추고 `done(KW_EIO)`, 기록한다 |
 | 컨트롤러를 켜고 끄는 함수 | 드라이버 코어가 지금 이 장치를 켜거나 끄는 중인지 | `KW_EGUARD`, `KW_GUARD_SITE_DMA_PASS`로 기록한다 |
 
 `dev->api`에서 `start`를 꺼내 부르면 주소가 옳아도 셋째 줄에서 막힌다. 기록이 남으면 리셋할 때까지 모든 저장 장치의 쓰기가 멈춘다([저장 장치](storage.md)).
+
+소비자가 지킬 것이 둘 있다. `kw_dma_start()`가 대신 봐 주지 않는다.
+
+- **장치 쪽 주소는 디바이스트리에서 온 상수여야 한다.** `kw_dma_start()`는 그 주소가 닫힌 자리인지만 본다. 닫히지 않은 다른 주소, 예를 들어 RAM을 레지스터라고 적으면 그대로 시작한다. 주변장치 쪽 주소는 나아가지 않으므로 틀려도 그 한 자리의 `width`바이트만 바뀐다.
+- **`struct kw_dma_xfer`는 호출이 돌아올 때까지 바꾸지 않는다.** 검사한 뒤에 다시 읽는다. 여러 코어가 함께 쓰는 변수에 두지 않고 부르는 함수의 스택에 둔다.
 
 DMA 컨트롤러의 드라이버를 쓸 때는 다음을 지킨다. 매크로의 계약은 `kw/drivers/dma.h`에 있고, 닫힌 자리가 없는 이미지에서는 모두 0바이트다.
 
@@ -1066,7 +1074,7 @@ static int x_start(const struct kw_device *dev, uint32_t chan, const struct kw_d
         return issue;                   /* 레지스터도, 목록이나 프로그램의 바이트도 쓰기 전에 */
 ```
 
-- `start()`의 **첫 문장**이 `KW_DMA_ISSUE()`다. `probe()`와 `resume()`은 `KW_DMA_LIFE(X_ANY_CLOSED, dev, KW_DMA_LIFE_START)`, `suspend()`와 `remove()`는 `KW_DMA_LIFE_STOP`으로 먼저 묻는다. 빠뜨리면 `kwcheck.py`가 빌드를 멈춘다.
+- `start()`의 **첫 문장**이 `KW_DMA_ISSUE()`다. `probe()`와 `resume()`은 `KW_DMA_LIFE(X_ANY_CLOSED, dev, KW_DMA_LIFE_START)`, `suspend()`와 `remove()`는 `KW_DMA_LIFE_STOP`으로 먼저 묻는다. 빠뜨린 것은 [소스 검사](#소스-검사)가 찾는다. 빌드는 모른다.
 - 하드웨어가 한 번에 끝내지 못하는 전송을 **소프트웨어가 이어 가는 곳**마다, 레지스터나 프로그램에서 주소를 다시 읽어 `KW_DMA_REISSUE()`로 묻는다. `drivers/dma/dma250.c`의 `dma250_again()`(긴 전송의 다음 명령)과 `drivers/dma/pl330.c`의 `pl330_again()`(고리의 다음 바퀴)이 예다. 이 자리는 도구가 찾지 못한다. 시험으로 지킨다: `tests/drivers/dma/test_dma_closed.c`.
 - 닫힌 자리가 있는 보드에서는 드라이버를 모듈로 실을 수 없다. 마지막 검사가 펌웨어 안에 있어야 한다.
 
@@ -1087,6 +1095,16 @@ python3 scripts/kwpl330.py check --chan 1 prog.bin             # 드라이버가
 - `kw_dma_stop()`이 말하는 남은 바이트는 실제보다 작지 않다. 요청을 기다리다 멈춘 전송(더 오지 않는 수신)에서는 정확하고, 달리던 전송에서는 아직 버스에 나가지 않았을 수 있는 쓰기를 남은 것으로 센다: 주변장치 전송은 버스트 하나, 메모리 복사는 컨트롤러의 쓰기 대기열만큼.
 - **리비전 r1p0, r1p1의 오류 784573**: 버스트 요청을 기다리는 전송을 `kw_dma_stop()`으로 멈추면, 그 주변장치가 다음 버스트 요청을 낼 때까지 컨트롤러가 단일 요청을 듣지 않는다. 버스트 하나보다 짧은 다음 전송은 끝나지 않는다. 시간 초과로 멈추는 수신은 이 리비전에서 `burst`를 1로 쓰거나, 길이를 버스트 하나 이상으로 한다.
 - 컨트롤러는 프로그램을 특권 명령 읽기로 가져간다. 데이터 RAM을 그렇게 읽을 수 없는 칩이면 모든 전송이 `KW_EIO`로 끝난다.
+
+### 소스 검사
+
+드라이버가 마지막 검사를 묻는지는 `scripts/kwcheck.py`가 소스를 읽어 확인한다. **빌드는 이것을 하지 않는다.** 이 트리의 소스는 시험 `tool.sources`가 본다(`kw check`, 타깃 `check-tools`와 `check-all`에 들어 있고, `check`에는 없다). 트리 밖의 드라이버(`--root`, `--app`)는 아무도 대신 보지 않으므로, 고칠 때마다 직접 돌린다.
+
+```sh
+python3 scripts/kwcheck.py sources ../xy          # drivers/와 dts/bindings/가 있는 디렉터리
+```
+
+찾은 것이 없으면 아무것도 나오지 않고 종료 상태가 0이다. eMMC 호스트의 규칙은 그 디렉터리의 바인딩에서 클래스가 `mmc`인 드라이버를 찾아 적용하므로, 바인딩도 같은 디렉터리에 있어야 한다.
 
 ## 모듈로 싣는 드라이버
 

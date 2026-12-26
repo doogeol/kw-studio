@@ -175,6 +175,7 @@ int kw_soc_irq(uint32_t line)
 ```
 
 시작할 때 한 번 준비한다. 신호의 선은 맨 끝에 켠다.
+트리거가 여럿이면 `kw_trig_init()`은 모두 한 스레드에서 차례로 부른다. 첫 호출이 soft 단계의 선을 켜는데, 두 코어에서 첫 호출이 겹치는 경우는 시험하지 않았다.
 
 <!-- from tests/doc/snip/trig.c: start -->
 ```c
