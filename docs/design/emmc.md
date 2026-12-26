@@ -1442,7 +1442,10 @@ last, 0x8000000C single [V values, B 2.2], `kw_dma_sync_for_device()` on the tab
 `DBADDR = desc_bus`, `BMOD = DE | FB`, `CTRL = INT_EN | IDMAC`. Completion = Command Done without error, then DTO
 (`IDINTEN` stays 0: no dependence on the unknown gating of the IDMAC interrupt). `dw_dma_end()`: `CTRL = INT_EN`,
 `BMOD = 0`, `kw_dma_unmap()` of the buffer. After an error `dw_cleanup()` has run BEFORE it, with the DMA reset and
-`BMOD = SWR`: a buffer is unmapped only when the hardware has stopped.
+`BMOD = SWR`: a buffer is unmapped only when the hardware has stopped. (own: `dma-ownership.md` D7 to D9, which wins here and in
+4.12) Stopped is what the controller says that still answers: `dw_cleanup()` and `sdh_recover()` return the result of the reset
+and read the version register LAST. Not confirmed with the internal DMA in use: handler masked, clocks off for good, `host.stuck`,
+the request returns `KW_ENODEV`; without a gate for the bus clock a read ends in `kw_fatal_hook(7)` and its buffer stays mapped.
 
 ### 4.12 DWC_mshc (`dwcmshc.c`); `b`, `d` as above, `rd8 / rd16 / rd32` by the natural width of each register
 

@@ -217,12 +217,12 @@ void kw_spi_dma_exit(struct kw_spi_dma *s);
  * most KW_SPI_DMA_MAX), or 0 = move the data yourself: no DMA, j->len < min, tx or rx not aligned to KW_DMA_ALIGN, the
  * thread cannot block, both sides with tx == rx, kw_dma_map() refused, a start refused (gives DMA up). After 0 nothing
  * runs and nothing is mapped, but for a receive channel that did not confirm its stop: DMA is given up then, its buffer
- * stays mapped and, with the request lines off, untouched. After another value the driver switches its request lines on
+ * is unmapped, too: its request lines are off for good (own, `dma-ownership.md` D6). After another value the driver switches its request lines on
  * and calls kw_drv_wait(&s->wait, ...). Thread, bus lock held, request lines off, no spinlock held. */
 uint32_t kw_spi_dma_begin(struct kw_spi_dma *s, struct kw_spi_dma_job *j);
 /* After the wait, request lines OFF: stop transmit, stop receive, unmap, decide. r: result of the wait. KW_OK: all
  * bytes of the piece moved, j advanced. KW_EIO: a channel reported an error, the wait was ended by the handler of the
- * driver with bytes left, or a channel did not stop (its buffer stays mapped). KW_ETIMEOUT: bytes were left. After any
+ * driver with bytes left, or a channel did not stop (own: its buffer is unmapped all the same). KW_ETIMEOUT: bytes were left. After any
  * error DMA is given up. Thread, no spinlock held. */
 int kw_spi_dma_end(struct kw_spi_dma *s, struct kw_spi_dma_job *j, int r);
 ```
@@ -249,8 +249,8 @@ its table).
 | Who wakes | the interrupt lines of the DMA controller: `kw_drv_wait_prepare()` gets the DMA controller, not the SPI controller, because it blocks only if the device it is given has its lines on; `xspi` has none and would spin for the whole transfer [T] |
 | End of a transmit | DMA done = the last byte is in the FIFO, not on the wire. `xspi_end()` and the head of the next `xspi_move()` poll `BUSY` 0 (limit `depth` x `byte_us`), `xqspi` polls `DONE`. Select and lines never change earlier |
 | Time-out | of a piece: `1000 + n x (1 + 16,000,000 / sck)` us = at least twice the wire time + 1 ms (4 KiB above 16 MHz: 5.1 ms), from the rate in force; `kw_drv_wait()` adds up to two ticks |
-| Errors | DMA: `done(KW_EIO)` or an error found by the stop → `KW_EIO`; stop not confirmed → `KW_EIO`, buffer stays mapped (request lines off: the controller gets no request any more). SPI: `RXOVR` above; `xqspi` `ERR` → woken, `KW_EIO` (2.3); polled phases `KW_ETIMEOUT` as before |
-| After a failure | the transfer returns its error, select released, FIFOs empty. The driver does NOT repeat it (a page program needs a new write enable; the NOR driver passes the error on). `min = UINT32_MAX`: from the next transfer on the controller moves its data itself, same results, until the next start of the system. No log line (a driver has no log call): the error of that one transfer is the sign. A wrong request number on a derived board costs one failed read, not the device |
+| Errors | DMA: `done(KW_EIO)` or an error found by the stop → `KW_EIO`; stop not confirmed → `KW_EIO`, buffer unmapped (own, `dma-ownership.md` D6: the request lines are off for good; they MUST be low while their enables are off). SPI: `RXOVR` above; `xqspi` `ERR` → woken, `KW_EIO` (2.3); polled phases `KW_ETIMEOUT` as before |
+| After a failure | the transfer returns its error, select released, FIFOs empty. The driver does NOT repeat it (a page program needs a new write enable; the NOR driver passes the error on). The channels go back to the DMA controller (`kw_spi_dma_exit()`, own), `min = UINT32_MAX`: from the next transfer on the controller moves its data itself, same results, until the next start of the system. No log line (a driver has no log call): the error of that one transfer is the sign. A wrong request number on a derived board costs one failed read, not the device |
 | Probe | a channel that is claimed, missing or named without its partner: `kw_dma_request()` refuses, the probe fails (dma.md 4.5) and gives back only what it has claimed itself |
 | Suspend | `suspend()` of the SPI controller takes the bus lock (bus-class 4.1): it waits for the running transfer, no channel is busy. Channels stay claimed. The SPI controller has the DMA controller as a `dev` member: suspended before it, resumed after it; `resume` = `hw_init` |
 | Contexts, locks | Thread with the bus mutex: `begin`, wait, `end`; no spinlock held when `kw_dma_*()` is called (dma.md rule 2). The callback of both channels runs with the lock of the DMA controller held: that lock guards `pending` and the wake-up, no second one is taken (a round trip costs up to 200 cycles with the software lock); it calls no `kw_dma_*()` (rule 1). The thread writes `pending` only while no channel of it runs. `xqspi_isr()` takes `d->lock`, never a DMA call under it. `kw_dma_stop()` in the thread ends the callbacks (rule 3), and `fail` ends the handler of the SPI controller (2.3): no event of a finished piece reaches the next one, also with thread and handlers on different cores [T]. Lock round trips of a 4 KiB read [T]: `xqspi` 3, `xspi` 6, all in `kw_dma_start()`, handler and `kw_dma_stop()` |
@@ -358,7 +358,7 @@ request line stuck low or high; a word that never ends; a CPU that pauses for up
 | F | Injection | Expected |
 |---|---|---|
 | 1 | bus error of the DMA at EVERY unit k of the receive, then of the transmit channel | `KW_EIO`, select released, both channels idle, unmapped; the next read succeeds with 0 starts |
-| 2 | a channel does not confirm its stop, after an error and in the start path (second start refused) | `KW_EIO`; that buffer stays mapped; the bus works by the loop |
+| 2 | a channel does not confirm its stop, after an error and in the start path (second start refused) | (own: `dma-ownership.md`) `KW_EIO`; the buffer is unmapped, the channel is lost, `dma == NULL`; the bus works by the loop |
 | 3 | request number wrong (line never rises); line that stops at every unit k | `KW_ETIMEOUT` after the limit of 3.2, then as F1 |
 | 4 | `xspi`: receive channel served late by `depth` words | `RXOVR`, `KW_ETIMEOUT`, loop from then on; with the channels swapped back: no overrun |
 | 5 | `xqspi`: `ERR` at every byte k; the handler on another core at every register access and lock | woken at once (virtual time far below the limit), `KW_EIO` (last burst: `KW_ETIMEOUT`), never `KW_OK`; `CMD.ABORT` written, `ERRIE` on again; no late wake-up of the next piece |

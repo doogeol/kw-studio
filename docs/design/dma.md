@@ -8,6 +8,12 @@ Order of the owner of 2026-12-24, 11:20 and 11:24 (thin-layers): a driver call i
 12 is carried in here and every changed place is marked "(thin-layers)"; "(13:25)" marks the decisions of `decisions/shared.md` 21, entry 13:25, "(INT-n)" the corrections of the integration review of 2026-12-24. The changed parts of the C code of sections 3 and 4 were compiled again (header, core, tables and driver objects); the sizes
 of section 7 were measured before.
 
+Changed by `dma-ownership.md` (implemented 2026-12-25, step `dma-ownership`), which wins over this document: a channel whose
+release is not confirmed is `KW_DMA_CH_LOST` (it belongs to nobody, no callback, counts as busy, keeps its reference, the next
+`kw_dma_request()` retries the stop); behind `kw_dma_stop()` = `KW_ETIMEOUT` the buffer of a PERIPHERAL transfer goes back if its
+request is off for good; a DMAGO that is written and not taken in time counts as a started transfer. Changed places are marked
+"(own)".
+
 Inputs: `FRAME.md`, `briefs/foundation.md` (the foundation digest, cited as **FD n**), `briefs/dma.md` (the checked facts, cited as
 **B n**; its tags [V] [D] [A] [S] [M] and the note references P:, D3:, D2: are kept). Paths are relative to `kw-rtos/`.
 There was no competing proposal. The C code of sections 3 and 4 is real: it lives in
@@ -2368,8 +2374,9 @@ Rules the code keeps, with their source:
   channel's security state: the memory must be readable that way (section 10).
 - A `DMAGO` that was written but not taken within its poll (`pl330_exec()` = `KW_EBUSY`) may be taken at any later
   time. `pl330_go()` then overwrites byte 0 of the program with `DMAEND` and synchronises it, so that a late start
-  ends at once; if DBGSTATUS shows that the instruction was taken while that happened, the thread is killed. The start
-  returns `KW_ETIMEOUT` and the slot stays idle. `pl330_build()` writes byte 0 again for the next transfer.
+  ends at once. (own) The start returns `KW_OK` and the bit of the channel in `late` is set: the slot is busy, so channel,
+  program, buffers and the reference of the controller stay until a stop finds the debug interface free (`KW_EIO`).
+  `pl330_build()` writes byte 0 again for the next transfer, and `pl330_go()` clears the bit.
 - The program buffers are mapped as the LAST step of `pl330_hw_init()` that can fail, so a failed probe leaves no
   mapping (driver rules 4 and 9); a resume finds the mapping of the probe and keeps it.
 - Debug registers: DBGSTATUS is polled to 0 before DBGINST0, DBGINST1, DBGCMD are written (a write while busy is ignored:
@@ -2837,11 +2844,11 @@ if (r == KW_OK) {
     kw_drv_spin_unlock(&d->irq_lock, key);
     left = len;                                 /* stays if the stop does not return KW_OK */
     s = kw_dma_stop(cfg->dma, cfg->dma_chan, &left);    /* NOT under irq_lock; no callback after this */
-    if (s == KW_ETIMEOUT) {
-        d->dma_dead = 1u;                       /* the controller may still write to buf: the mapping stays, */
-        return KW_EIO;                          /* this device uses no DMA any more, the caller gets an error */
-    }
-    if (s != KW_OK)
+    if (s == KW_ETIMEOUT) {                     /* (own) the request is off and stays off: buf goes back below, */
+        d->dma_dead = 1u;                       /* this device uses no DMA any more, the caller gets an error */
+        (void)kw_dma_release(cfg->dma, cfg->dma_chan);      /* no callback of the channel comes any more; not again in remove() */
+        r = KW_EIO;
+    } else if (s != KW_OK)
         r = s;                                  /* KW_EIO: the callback was told so, or the error was still pending */
     else if (left == 0u)
         r = KW_OK;                              /* complete, whatever the wait said: by callback, or found by the stop */
@@ -2880,12 +2887,11 @@ The outcomes, as the tests C18, C19 and S2 of 6.6 check them:
 | the callback was told `KW_EIO`, or an error is pending in the hardware | `KW_EIO` | `KW_EIO` | unmapped |
 | time-out; the transfer had finished in the hardware | `KW_OK`, left 0, no callback | `KW_OK` | unmapped |
 | time-out; the transfer was running | `KW_OK`, left > 0 | `KW_ETIMEOUT`, `len - left` bytes valid | unmapped |
-| time-out; the hardware does not stop | `KW_ETIMEOUT` | `KW_EIO`, no DMA for this device any more | stays mapped |
+| time-out; the hardware does not stop | `KW_ETIMEOUT` | `KW_EIO`, no DMA for this device any more | unmapped: fence (own) |
 
-The last row leaves the buffer with a controller that did not stop. With the request of the peripheral switched off, a
-peripheral transfer makes no further access whatever the controller does, so for the consumers of this pattern the
-risk is confined to the units in flight; a consumer that copies memory to memory into buffers it does not own takes
-them from a pool of its own.
+(own) The last row: with the request of the peripheral switched off for good the controller gets nothing more, and it has had
+the time of the stop to write what it had loaded. A memory-to-memory transfer has no such fence: its buffers stay mapped, and a
+consumer that copies into buffers it does not own takes them from a pool of its own.
 
 Probe of the consumer: `kw_dma_request(cfg->dma, cfg->dma_chan, cfg->dma_req, xxx_dma_done, (void *)dev)`, then
 `kw_dma_burst()` as above. A refusal of the request (`KW_EINVAL`: the channel does not exist on this chip or is at or
@@ -3181,11 +3187,11 @@ from `kw_dma_burst()` and gives `dmadev_model` the same threshold; after every c
 | C12 | fault sweep: from register access n on (n = 1 .. all accesses of probe, start, stop) the device reads 0, reads all ones, or ignores writes | every call returns; results only `KW_OK`, `KW_ENODEV`, `KW_EIO`, `KW_EBUSY`, `KW_ETIMEOUT`, `KW_EINVAL`; no `kw_dma_start()` or `kw_dma_stop()` takes longer than `KW_CFG_DMA_TIMEOUT_US` of virtual time (+ 8 us on the DMA-330); a failed probe leaves `kw_sim_dma_live() == 0`; a line that cannot be served is masked after 100 empty runs (no interrupt storm); the driver causes no access outside a live mapping |
 | C13 | suspend while busy; suspend idle; start; resume; start | `KW_EBUSY`; `KW_OK`; `KW_ENODEV`; `KW_OK`; `KW_OK` with the slot still claimed |
 | C14 | ring of 64 units, 200 units fed (areas with the option); then 5 rounds with the handler held back | 3 callbacks `KW_OK`; left follows the model; held back: 1 callback for the 5 rounds on PL080 and DMA-250 (the DMA-330 runs one round per interrupt), left still right; stop ends it; no callback afterwards |
-| C15 | `dma_bench_stuck(1)`: stop, release; then `dma_bench_stuck(0)`: stop | `KW_ETIMEOUT` twice, slot still busy and claimed, a preset `left` untouched; `KW_OK` |
+| C15 | `dma_bench_stuck(1)`: stop; then `dma_bench_stuck(0)`: stop. (own) With a release while stuck: OWN-C1 to C3 of `dma-ownership.md` | `KW_ETIMEOUT`, slot still busy and claimed, a preset `left` untouched; `KW_OK` |
 | C16 | probe against a model with a wrong identification; against an empty region | `KW_ENODEV`; device failed; `kw_dma_request()` = `KW_ENODEV` |
 | C17 | derivative: the hardware has fewer channels than the consumer's `dmas` names (`dma_bench_reset(1)`) | probe `KW_OK`; `kw_dma_request()` = `KW_EINVAL`; channels below the count work |
 | C18 | the pattern of 4.5 (`suite_read()`, the code of that section): completion; bus error on the last unit with the controller's line on, with the line off (polling), and with a service function that does not poll the controller; bus error in the middle; data that stops halfway; completion with the handler held back past the time-out | `KW_OK`; `KW_EIO` x 4; `KW_ETIMEOUT` with exactly `len - left` units in the buffer; `KW_OK`; the buffer is unmapped every time |
-| C19 | the pattern with `dma_bench_stuck(1)` and no data; then the peripheral delivers | `KW_EIO`; the mapping still live and the channel busy; the next call of the consumer uses no DMA; no violation when the data arrives (the test unmaps before it ends) |
+| C19 | the pattern with `dma_bench_stuck(1)` and no data; then the peripheral delivers | (own) `KW_EIO`; the buffer unmapped, the channel lost; the next call of the consumer uses no DMA; nothing is written and no violation when the data arrives |
 | C20 | `kw_dma_burst()` for every width and want 0 .. 255, on the normal and on the derived hardware build (`dma_bench_reset(1)`: a smaller MFIFO share, no `kw,trigger-blocks`) | what `dma_bench_caps.bursts` and `.burst_bytes` of that build give; a receive of 64 units with the threshold = the result completes on both builds with the same consumer code (FRAME 8a) |
 | C21 | `kw_dma_purge()` (thin-layers): one busy and one idle channel whose callback or argument lies in the range, one channel outside | both stopped and released, their references given back, result 2; no callback afterwards; the third channel still claimed and working |
 
@@ -3216,7 +3222,7 @@ DMA-330 (`test_pl330.c`):
 | D1 | the four programs of 6.7 | byte-identical |
 | D2 | sweep: 3 directions x width 1, 2, 4 (8 on the 64-bit build) x burst 0..17, 255 x 40 lengths x 2 quirk flags x MFIFO 2, 16, 128 lines | a peripheral burst that `kw_dma_burst()` does not return: `KW_EINVAL`; every other program <= 63 bytes, accepted by the interpreter without a fault or violation (no unpaced access with the handshake of 6.3), data equal |
 | D3 | DMAGO words | `0x00A20000`, `0x02A20000` with a non-secure manager; `0x02A00000` with a secure one |
-| D4 | `DBG_BUSY_READS` 5; stuck; `GO_LATE` (the DMAGO is taken after the driver gave up) | start `KW_OK`; start `KW_ETIMEOUT`, slot idle, no DBGINST write while busy; start `KW_ETIMEOUT`, byte 0 of the program is `DMAEND`, the thread ends at once or is killed, and the consumer's buffers, unmapped by then, are never accessed |
+| D4 | `DBG_BUSY_READS` 5; stuck; `GO_LATE` (the DMAGO is taken after the driver gave up) | start `KW_OK`; start `KW_ETIMEOUT`, slot idle, no DBGINST write while busy; (own) start `KW_OK`, slot busy, byte 0 of the program is `DMAEND`; stop `KW_ETIMEOUT` until the instruction is taken, then `KW_EIO` |
 | D5 | bus error in a transfer, irq_abort wired; not wired | callback `KW_EIO`, thread Stopped, irq_abort low, FTRn / CPCn in `fault[]` (debug area); without the line: the consumer's `kw_dma_stop()` returns `KW_EIO` from the Faulting state and leaves the thread Stopped |
 | D6 | stop while the thread waits for a request | Stopped; INTCLR written after Stopped with INTEN set |
 | D7 | `END_DELAY` 3: start directly after the callback's wake-up | the program is not rewritten before the thread is Stopped (no violation); transfer correct |

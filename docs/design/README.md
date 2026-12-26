@@ -26,6 +26,18 @@ Precedence: `SEPARATION.md`, then the last entry of `decisions/shared.md` sectio
 | [kw-bl1.md](kw-bl1.md) | BL1 |
 | [boot-structure.md](boot-structure.md) | structure of kw-rom and kw-bl1, the same as that of kw-rtos |
 | [boot-chain-test.md](boot-chain-test.md) | chain test |
+| [storage-guards.md](storage-guards.md) | storage guards: every layer that checks address, size and closed areas |
+| [spi-guard.md](spi-guard.md) | the chip select of a flash is closed to the bus API |
+| [emmc-cmd-guard.md](emmc-cmd-guard.md) | no command reaches an eMMC past the storage guards |
+| [dma-direct-guard.md](dma-direct-guard.md) | no DMA transfer reaches a storage controller past the class core |
+| [dma-ownership.md](dma-ownership.md) | who owns a buffer when a DMA controller does not confirm its stop; wins over `dma.md`, `emmc.md` and `spi-dma.md` |
+| [boot-second-layer.md](boot-second-layer.md) | second layer of the storage checks in kw-rom and kw-bl1 |
+| [m3-chain.md](m3-chain.md) | the Cortex-M3 chain: ROM, BL1 and firmware of one placeholder chip |
+| [trigger.md](trigger.md) | frame trigger |
+| [trigger-fixes.md](trigger-fixes.md) | corrections of the frame trigger after a review; wins over `trigger.md` |
+| [i2c-frames.md](i2c-frames.md) | frames of the I2C target |
+| [crash-record-open.md](crash-record-open.md) | open points of the crash record |
+| [recovery-request-bits.md](recovery-request-bits.md) | bits of the recovery request that belong to the firmware |
 | [decisions/arch-locks.md](decisions/arch-locks.md) | record of the first decisions, superseded where the area document differs |
 | [decisions/dt-driver-model.md](decisions/dt-driver-model.md) | record of the first decisions, superseded where the area document differs |
 | [decisions/modules-symbols.md](decisions/modules-symbols.md) | record of the first decisions, superseded where the area document differs |
