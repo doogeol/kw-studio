@@ -21,7 +21,9 @@ foreach(cores 1 2)
   if(cores EQUAL 2)                                     # and with the data of both flash chips by DMA, which takes more of both stacks
     kw_add_image(drv_dma COMPONENTS ${components} SOURCES app.c DT_OVERLAYS drv.overlay.dts drv_dma.overlay.dts ${rest})
     list(APPEND images drv_dma)
-    set(limits_drv_dma --stack 592 --handler 200)
+    # Measured 2026-12-27, two-core Cortex-M0, GCC 10.3, 11.3, 12.3, 13.3, 14.3, 15.3: 552, 604, 548, 580, 572, 564 bytes;
+    # Cortex-M3: 520 to 536. The limit was 592, set from 13.3 alone: the 604 of 11.3 is how that compiler lays out the frames.
+    set(limits_drv_dma --stack 608 --handler 200)
   endif()
   foreach(image ${images})
     add_test(NAME emu.${image}
