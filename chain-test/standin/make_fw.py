@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the stand-in firmware image (standin.c). It is NOT kw-rtos: it only takes its place until kw-rtos starts from the contract.
+"""Makes the stand-in firmware image (standin.c). It is NOT kw-rtos: it takes its place on the chips with a Cortex-M0.
 
     python3 standin/make_fw.py --chip kwref_arm --version 0x10000 -o firmware.img
 
@@ -22,6 +22,8 @@ LINK = """SECTIONS {{ . = {base:#x}; .text : {{ KEEP(*(.table)) *(.text*) *(.rod
 
 
 def make(chip, version, size, confirm_line, trial_bits, board=0, min_bl1=0):
+    if not chip.test_port or chip.cpu != "cortex-m0":
+        sys.exit(f"{chip.name} has no test port: only a firmware with drivers of its own can run there, no stand-in")
     base, uart = chip.code_ram[0], chip.devices["uart"]
     with tempfile.TemporaryDirectory() as tmp:
         script, elf, raw = (os.path.join(tmp, name) for name in ("fw.ld", "fw.elf", "fw.bin"))

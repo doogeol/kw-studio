@@ -9,6 +9,18 @@ class Fault(Exception):
     """
 
 
+class Cause(str):
+    """The text of a Fault on ARMv7-M with what its fault status registers need: the exception number, the bit of CFSR,
+    and the address of a data access that has failed. ici: the register of an LDM or STM whose access failed, which goes
+    into the stacked xPSR if the machine has the option of that name."""
+    ici = 0
+
+    def __new__(cls, text, number, status=0, addr=None):
+        self = super().__new__(cls, text)
+        self.number, self.status, self.addr = number, status, addr
+        return self
+
+
 class EmuError(Exception):
     """The simulation cannot continue: lockup, UNPREDICTABLE behaviour, or misuse of the API.
 
@@ -19,5 +31,5 @@ class EmuError(Exception):
     def __init__(self, reason, cpu=None):
         self.reason = reason
         self.core = cpu.index if cpu is not None else None
-        self.report = cpu.report(reason) if cpu is not None else f"m0sim: {reason}"
+        self.report = cpu.report(reason) if cpu is not None else f"cmsim: {reason}"
         super().__init__(self.report)

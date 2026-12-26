@@ -24,21 +24,29 @@ class NotRun(Exception):
     pass
 
 
-def scenario(name, story="", emmc_only=False):
+def scenario(name, story="", own_drivers=False):
+    """own_drivers: the scenario needs a firmware that writes more than the stand-in does."""
     def add(function):
         SCENARIOS[name] = function
-        function.story, function.emmc_only = story, emmc_only
+        function.story, function.own_drivers = story, own_drivers
         return function
     return add
+
+
+def names_for(chip):
+    """The whole list for a chip: where a stand-in may run, without the scenarios that it cannot do."""
+    return [name for name, function in SCENARIOS.items() if not (function.own_drivers and chip.test_port)]
 
 
 class Test:
     """The images of one call of run.py, and the comparisons all scenarios need."""
 
     def __init__(self, chip, medium, rom, bl1=None, fw=None, bl1b=(), fw2=None, bl1_stream=None, confirm_line="update confirm",
-                 trial_bits=0x2, trials=1, verbose=False):
+                 trial_bits=0x2, trials=1, verbose=False, board=None, trial_line="update trial {slot} {seconds}"):
+        self.board = chip.boards[board] if board else None
         self.chip, self.medium, self.rom, self.verbose = chip, medium, rom, verbose
         self._bl1, self._fw, self._fw2, self._bl1_stream, self._bl1b = bl1, fw, fw2, bl1_stream, bl1b
+        self.trial_line = trial_line
         self.confirm_line, self.trial_bits, self.trials, self.benches = confirm_line, trial_bits, trials, []
 
     # -- images
@@ -94,7 +102,7 @@ class Test:
     # -- comparisons
 
     def bench(self, **options):
-        bench = Bench(self.chip, self.rom, self.medium, self.verbose, **options)
+        bench = Bench(self.chip, self.rom, self.medium, self.verbose, board=self.board, **options)
         self.benches.append(bench)
         return bench
 
@@ -137,7 +145,10 @@ class Test:
                 wanted = c.request_after_bl1(wanted)
             self._compare_request("at the start of the firmware", run.entries[-1].request, wanted)
         if settle and end == FW and run.entries[-1].stage == FW and not run.entries[-1].image.hangs:
-            self.check(bench.settle(), "core 1 did not enter the firmware through the gate")
+            self.check(bench.settle(), "core 1 did not enter the firmware through the gate"
+                       + "".join(f"; {fault}" for fault in bench.faults))
+            left = c.request_cmd(bench.block()[c.REQUEST_AT:c.REQUEST_AT + 12])
+            self.check(not (left or 0) & 0xFFFF, f"the firmware left bits 15:0 of the request of the last start: {left or 0:08X}")
         return run
 
     def _compare_request(self, when, got, wanted):
@@ -401,6 +412,23 @@ def trial_request(t):
     return "slot 4 once with how 2, flag 0; seconds kept; then slot 3"
 
 
+@scenario("trial-by-firmware", own_drivers=True)
+def trial_by_firmware(t):
+    """The firmware itself sets the trial word, writes the request and resets the chip, on both paths."""
+    for b, first, codes in _both_paths(t):
+        b.place(3, t.fw, confirm=True)
+        t.expect(b, first + [(FW, 3, 1)], codes + (1, 0x11), cold=True)
+        b.place(4, t.newer(t.fw))
+        t.check(b.ask_for_trial(t.trial_line.format(slot=4, seconds=10), 4), "the firmware did not ask for a reset, or cut a byte off")
+        t.check(b.word_set(4, c.TRIAL_AT, c.TRIAL_XOR), "the firmware did not set the trial word of slot 4")
+        asked = c.request_cmd(b.block()[c.REQUEST_AT:c.REQUEST_AT + 12])
+        t.check(asked == c.try_slot(4, 10, t.trial_bits), f"request at the reset: {asked if asked is None else hex(asked)}")
+        t.expect(b, first + [(FW, 4, 2)], codes + (2, 1))
+        t.check(b.confirm(t.confirm_line, [4]) is True, "the new firmware did not confirm slot 4")
+        t.expect(b, first + [(FW, 4, 1)], codes + (2, 1))
+    return "trial word, request with 10 s, reset; slot 4 once with how 2; confirmed, how 1; on both paths"
+
+
 @scenario("trial-bl1")
 def trial_bl1(t):
     """A newer BL1 in slot 2, started through the request."""
@@ -477,8 +505,10 @@ def no_firmware(t):
     if t._bl1_stream:
         b = t.bench()
         b.place(1, t.bl1, confirm=True)
-        needs = c.reheader(t.fw, min_bl1=1)
-        run = _through_bl1_stream(t, b, needs)
+        ids, board = t.fw.header.ids, t._bl1_stream.header.ids[0]
+        if board not in ids and (board[0], 0) not in ids:   # the BL1 that is sent may be one for another board of the chip: a firmware
+            ids += board,                                   # that lists both boards
+        run = _through_bl1_stream(t, b, c.reheader(t.fw, min_bl1=1, ids=ids))
         parts.append("and through the stream of a BL1 sent first")
     else:
         parts.append("(--bl1-stream not given: the way through a BL1 with its own stream was not run)")
@@ -552,8 +582,7 @@ def bl1_trial_no_fw(t):
     t.check(len(run.resets) == 1, f"{len(run.resets)} resets")
     left = c.request_cmd(run.resets[0])
     t.check(left is not None and not left & 0xFF, f"request at the reset: {run.resets[0].hex(' ')}")
-    b.firmware_runs()
-    t.check(b.word_set(2, c.TRIED_AT[0], c.TRIED_XOR), "the firmware did not note that the trial came back (tried[0] of slot 2)")
+    t.check(b.firmware_sets(2, c.TRIED_AT[0], c.TRIED_XOR), "the firmware did not note that the trial came back (tried[0] of slot 2)")
     return "slot 2 once, its reset request seen; then BL1 slot 1 and the firmware, which sets tried[0]"
 
 
@@ -571,8 +600,7 @@ def fw_trial_hang(t):
             t.expect(b, first + [(FW, 4, 2)], codes + (2, 1), end="hang")
             t.check(b.word_set(4, c.TRIED_AT[n], c.TRIED_XOR), f"{path} path: tried[{n}] of slot 4 after start {n + 1}")
         t.expect(b, first + [(FW, 3, 1)], codes + (1, 2))
-        b.firmware_runs()
-        t.check(b.word_set(4, c.TRIED_AT[0], c.TRIED_XOR), f"{path} path: the returning firmware did not set tried[0]")
+        t.check(b.firmware_sets(4, c.TRIED_AT[0], c.TRIED_XOR), f"{path} path: the returning firmware did not set tried[0]")
         t.check(not any(b.word_set(4, at, c.TRIED_XOR) for at in c.TRIED_AT[starts:]), "more tried words than starts")
         for cold in (False, True):
             t.expect(b, first + [(FW, 3, 1)], codes + (1, 2), cold=cold)
@@ -609,7 +637,8 @@ def warm_busy(t):
 def emmc_half_way(t):
     """[3.1, 7] An eMMC that never gets through its identification: the images come from elsewhere, and the bench checks at every jump
     that the last command to the device was CMD0. On SPI NOR also with a BL1 that comes by stream and has to go past the eMMC."""
-    for mute in (1, 7):                                  # silent from the start; silent when it is almost done
+    fitted = t.bench().fitted
+    for mute in (1, 7) if fitted else (1,):              # silent from the start; silent when it is almost done
         b = t.bench()
         b.emmc.mute = mute
         if t.medium == c.NOR:
@@ -623,7 +652,7 @@ def emmc_half_way(t):
         else:
             t.expect(b, [(FW, 0, 4)], cold=True, by_stream=[t.fw])
     return ("both images, the firmware alone and a BL1 by stream" if t.medium == c.NOR else "a firmware by stream") \
-        + " start with an idle eMMC; no answer to CMD1, to CMD7"
+        + " start with an idle eMMC; no answer to CMD1" + (", to CMD7" if fitted else ": this board has no eMMC")
 
 
 @scenario("confirm-cut", "C9")

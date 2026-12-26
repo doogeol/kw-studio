@@ -285,6 +285,16 @@ class Chip:
     cpu_kinds: tuple
     clock_hz: int
     devices: dict = field(default_factory=dict, hash=False, compare=False)
+    cpu: str = "cortex-m0"                               # what the simulator runs: cortex-m0 or cortex-m3
+    irq_lines: int = 32
+    priority_bits: int = 2
+    test_port: bool = True                               # the way of the stand-in firmware to the state words
+    boards: dict = field(default_factory=dict, hash=False, compare=False)
+
+    @property
+    def vtor(self):
+        """The CPU has a vector base register, so the exceptions of an image do not go through the relay word [5.5]."""
+        return self.cpu != "cortex-m0"
 
     def window(self, bl1=None):
         """[6] Where a loader may put an image: the ROM (bl1 None) all of code RAM, a BL1 what is below itself."""

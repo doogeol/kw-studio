@@ -1,0 +1,32 @@
+{
+  "about": "The placeholder reference chip kwref_arm_m3 with two Cortex-M3 (contract 9.2, 9.3), written from its data sheet, docs/chip-kwref_arm_m3.md. Device numbers are PLACEHOLDERS: no real chip exists. It has no test port: only a firmware with drivers of its own can write a state word.",
+  "name": "kwref_arm_m3",
+  "id": "0x4B03",
+  "rom_version": 4,
+  "rom_board": 0,
+  "rom": ["0x00000000", "0x4000"],
+  "code_ram": ["0x10000000", "0x20000"],
+  "data_ram": ["0x20000000", "0x10000"],
+  "loader_area": 16384,
+  "loader_data": 4096,
+  "cores": 2,
+  "cpu": "cortex-m3",
+  "irq_lines": 32,
+  "priority_bits": 3,
+  "cpu_kinds": [3],
+  "clock_hz": 8000000,
+  "test_port": false,
+  "devices": {
+    "system": {"base": "0x4000B000", "irq": 31},
+    "clocks": {"base": "0x40000000", "reset": {"0x04": "0x2", "0x08": "0x0", "0x10": "0xFFE"}},
+    "emmc": {"host": "dw", "base": "0x40005000", "clock_hz": 24000000, "fifo_depth": 128, "irq": 5, "gates": [5, 6]},
+    "spi": {"base": "0x40004000", "clock_hz": 8000000, "fifo_depth": 16, "lines": 4, "gates": [4]},
+    "uart": {"base": "0x40001000", "clock_hz": 8000000, "baud": 115200, "fifo_depth": 16, "irq": 1, "gates": [1]}
+  },
+  "boards": {
+    "ref_m3": {"id": "0x0011", "medium": "emmc-boot", "emmc_bytes": "0x8000000",
+               "nor_bytes": "0x1000000", "nor_id": ["0xEF", "0x40", "0x18"]},
+    "ref_m3_n": {"id": "0x001A", "medium": "nor", "emmc_bytes": 0,
+                 "nor_bytes": "0x1000000", "nor_id": ["0xEF", "0x40", "0x18"]}
+  }
+}

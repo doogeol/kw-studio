@@ -336,16 +336,28 @@ class Emmc:
 # ---- SPI NOR ----------------------------------------------------------------------------------------------------------------------
 
 class Nor:
-    """A 25-series SPI NOR of 1 MiB: 256-byte pages, 4 KiB sectors (0x20), ECC over units of 16 bytes [2.5].
+    """A 25-series SPI NOR: 256-byte pages, 4 KiB sectors (0x20), ECC over units of 16 bytes [2.5], status registers 1 to 3.
 
-    `select()` and `transfer()` are the four wires. Time is that of `world.now`.
+    `select()` and `transfer()` are the wires. Time is that of `world.now`. With the quad enable bit (register 2, bit 1), which this
+    part has set when it is new, it also knows the reads 6B and EB and the program 32. It looks at the number of data lines of every
+    phase.
     """
 
-    SIZE, PAGE, SECTOR, UNIT = 0x100000, 256, 4096, 16
+    PAGE, SECTOR, UNIT = 256, 4096, 16
     RESET_US, PROGRAM_US, ERASE_US = 30, 50, 400          # shorter than real parts: long enough to notice who does not wait
+    QE = 2
+    PROGRAMS = {0x02: (3, 0, 1, 1), 0x32: (3, 0, 1, 4)}
+    #        bytes of address, bytes between address and data; lines of these two phases, lines of the data
+    READS = {0x03: (3, 0, 1, 1), 0x0B: (3, 1, 1, 1), 0x5A: (3, 1, 1, 1), 0x6B: (3, 1, 1, 4), 0xEB: (3, 3, 4, 4)}
+    REGISTERS = {0x05: 0, 0x35: 1, 0x15: 2}
+    KNOWN = {0xAB, 0xB9, 0x66, 0x99, 0x06, 0x04, 0x9F, 0x20, 0xFF, *PROGRAMS, *READS, *REGISTERS}     # FF ends a continuous read
 
-    def __init__(self, world):
-        self.world, self.store = world, Store(world, "nor", self.SIZE, 0xFF)
+    def __init__(self, world, size=0x100000, ident=(0xEF, 0x40, 0x14)):
+        self.world, self.SIZE, self.ident, self.store = world, size, tuple(ident), Store(world, "nor", size, 0xFF)
+        self.status = [0, self.QE, 0]
+        words = [0xFFF120E5, size * 8 - 1] + [0xFFFFFFFF] * 7           # 5A: header, pointer to the basic table, the basic table
+        self.parameters = b"SFDP\x06\x01\x00\xFF" + b"\x00\x06\x01\x09\x10\x00\x00\xFF"
+        self.parameters += b"".join(word.to_bytes(4, "little") for word in words)
         self.present, self.frames, self.reads = True, [], []    # frames: (stage, first byte, address); reads: (stage, "nor", offset)
         self.programmed = set()                          # 16-byte units that were programmed since their last erase
         self.power_cycle()
@@ -369,8 +381,8 @@ class Nor:
             self._end()
         self.selected = on
 
-    def transfer(self, out):
-        """One byte out, one byte in."""
+    def transfer(self, out, lines=1, one_way=False):
+        """One byte out, one byte in. lines: how many carry it; one_way: the controller drives them all and listens to none."""
         if not self.selected or not self.present:
             return 0xFF
         n = len(self.frame) if self.op is None else self.count
@@ -383,31 +395,44 @@ class Nor:
                 self.world.violation(f"NOR command {out:02X} while the device is busy")
             elif self.sleeping and out != 0xAB:
                 self.world.violation(f"NOR command {out:02X} in deep power-down")
-            elif out not in (0xAB, 0xB9, 0x66, 0x99, 0x05, 0x06, 0x04, 0x03, 0x0B, 0x9F, 0x02, 0x20):
+            elif out not in self.KNOWN:
                 self.world.violation(f"NOR command {out:02X} is not in this model")
+            if lines != 1:
+                self.world.violation(f"NOR command {out:02X} on {lines} lines")
             return 0xFF
         self.count += 1
         if self.ignored:
             return 0xFF
         op = self.op
-        if op == 0x05:
-            return int(self.busy) | self.write_enabled << 1
+        between, before, after = (self.READS.get(op) or self.PROGRAMS.get(op) or (3, 0, 1, 1))[1:]
+        head = n <= 3 + between
+        if lines != (before if head else after) or lines > 1 and one_way != (head or op in self.PROGRAMS):
+            self.world.violation(f"NOR command {op:02X}: byte {n} on {lines} lines")
+        if after == 4 and not self.status[1] & self.QE:
+            self.world.violation(f"NOR command {op:02X} without the quad enable bit")
+        if op in self.REGISTERS:
+            return self.status[self.REGISTERS[op]] | (int(self.busy) | self.write_enabled << 1 if op == 0x05 else 0)
         if op == 0x9F:
-            return (0xEF, 0x40, 0x14)[(n - 1) % 3]
-        if op in (0x03, 0x0B, 0x02, 0x20):
+            return self.ident[(n - 1) % 3]
+        if op in self.READS or op in self.PROGRAMS or op == 0x20:
             if n <= 3:
                 self.address = (self.address << 8 | out) & 0xFFFFFF
                 if n == 3:
                     self.frames[-1][2] = self.address
-                    if op in (0x03, 0x0B):
+                    if op in self.READS and op != 0x5A:
                         self.reads.append((self.world.stage, "nor", self.address))
                         self._ahead = b""
                 return 0xFF
-            if op == 0x02:
+            if op in self.PROGRAMS:
                 self.data.append(out)
                 return 0xFF
-            if op == 0x20 or op == 0x0B and n == 4:
+            if op == 0xEB and n == 4 and out & 0x30 == 0x20:
+                self.world.violation(f"NOR command EB with mode byte {out:02X}: continuous read, which the ROM cannot end [3.2]")
+            if op == 0x20 or head:
                 return 0xFF
+            if op == 0x5A:
+                self.address += 1
+                return (self.parameters[self.address - 1:self.address] or b"\xFF")[0]
             if not self._ahead:                          # the array is read one block at a time, for speed
                 size = BLOCK - self.address % BLOCK
                 self._ahead = self.store.read(self.address % self.SIZE, size)
@@ -434,7 +459,7 @@ class Nor:
                 self.world.violation("NOR command 99 without 66 right before it")
         elif op in (0x06, 0x04):
             self.write_enabled = op == 0x06
-        elif op in (0x02, 0x20):
+        elif op in self.PROGRAMS or op == 0x20:
             if not self.write_enabled:
                 self.world.violation(f"NOR command {op:02X} without write enable")
                 return

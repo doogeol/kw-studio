@@ -4,23 +4,30 @@ A `Bench` puts images into slots, resets the machine, lets it run from one image
 breaks contract 2.5, 3.1, 3.2, 4.2, 5 or 7, whatever the scenario is about. A scenario only has to say what is special about it.
 
 The three binaries are never changed. The test sees the places where images begin (the entry in their headers), the memory, and the
-pins of the models. Time: one simulator step counts as two CPU cycles, see m0sim/README.md.
+pins of the models. Time: on a Cortex-M0 one simulator step counts as two CPU cycles, on a Cortex-M3 it is one clock and every
+instruction takes its cycles, see cmsim/README.md.
 """
 import json
+import math
 import os
+import re
 import struct
 import sys
 
 import contract as c
-from hosts import DwMshc, PlaceholderSpi, PlaceholderUart, Sdhci
-from m0sim import EmuError, Machine
+from hosts import Clocks, DwMshc, PlaceholderSpi, PlaceholderUart, Sdhci
+from cmsim import EmuError, Machine
 from media import Emmc, Nor, Sender
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CYCLES_PER_STEP = 2
 TEST_PORT = 0x4FFF0000                                   # not part of any chip: how the stand-in firmware reaches a state word
-LIMIT = 6_000_000                                        # steps one stage may take: more than twice the longest way through a ROM
+#        CPU         cycles of a step, steps one stage may take: more than twice the longest way through a ROM (on the Cortex-M3
+#                    that is an image of 50 KiB at 115200 baud, about 37 million clocks), steps a firmware gets to do what is asked
+TIMES = {"cortex-m0": (2, 6_000_000, 1_000_000),
+         "cortex-m3": (1, 90_000_000, 24_000_000)}
 HANG_LIMIT = 20_000                                      # steps the runner waits before it plays the watchdog for a hanging stub
+VTOR, MPU_CTRL = 0xE000ED08, 0xE000ED94                  # [7] registers of the system control space
+NVIC_ENABLED, SYSTICK = 0xE000E100, 0xE000E010
 
 
 def load_chip(name):
@@ -31,9 +38,24 @@ def load_chip(name):
 
     def number(value):
         if isinstance(value, dict):
-            return {k: v if k == "host" else number(v) for k, v in value.items()}
-        return tuple(map(number, value)) if isinstance(value, list) else int(value, 0) if isinstance(value, str) else value
-    return c.Chip(**{key: value if key == "name" else number(value) for key, value in raw.items() if key != "about"})
+            return {number(k): number(v) for k, v in value.items()}
+        if isinstance(value, str):
+            return int(value, 0) if re.fullmatch(r"0x[0-9A-Fa-f]+|\d+", value) else value
+        return tuple(map(number, value)) if isinstance(value, list) else value
+    return c.Chip(**{key: number(value) for key, value in raw.items() if key != "about"})
+
+
+def boards():
+    """{board: chip} of every file in chips/ that describes boards."""
+    found = {}
+    for name in sorted(os.listdir(os.path.join(HERE, "chips"))):
+        chip = load_chip(os.path.join(HERE, "chips", name))
+        found.update(dict.fromkeys(chip.boards, chip))
+    return found
+
+
+def chip_of_board(name):
+    return boards().get(name)
 
 
 class TestPort:
@@ -60,6 +82,32 @@ class TestPort:
             self.bench.nor.program(base + offset, value.to_bytes(4, "little"))
         else:
             self.bench.emmc.areas[area].write(base + offset, value.to_bytes(4, "little"))
+
+
+class System:
+    """The system block of a chip that has one.
+
+        +0 number of the reading core, +4 raise the interrupt between cores (1 << core), +8 take it back, +C release cores from
+        reset: nothing on these chips, whose cores all leave the reset together
+    """
+
+    SIZE = 0x10
+
+    def __init__(self, bench, irq):
+        self.bench, self.irq = bench, irq
+
+    def read(self, offset, core):
+        if offset:
+            self.bench.violation(f"system block: read at {offset:X}")
+        return core
+
+    def write(self, offset, value):
+        if self.bench.stage != "fw" or offset not in (4, 8, 12):
+            self.bench.violation(f"system block: write of {value:08X} at {offset:X}")
+        elif offset != 12:
+            for cpu in self.bench.machine.cores:
+                if value >> cpu.index & 1:
+                    cpu.set_line(self.irq, offset == 4)
 
 
 class Entry:
@@ -97,14 +145,24 @@ class Run:
 
 
 class Bench:
-    def __init__(self, chip, rom, medium=c.EMMC_BOOT, verbose=False, sector=True):
-        self.chip, self.rom, self.medium, self.verbose = chip, rom, medium, verbose
+    def __init__(self, chip, rom, medium=c.EMMC_BOOT, verbose=False, sector=True, board=None):
+        """board: an entry of chip.boards, None for a chip file without boards: an eMMC of 4 MiB and a SPI NOR of 1 MiB."""
+        self.chip, self.rom, self.medium, self.verbose, self.board = chip, rom, medium, verbose, board
+        self.cycles_per_step, self.limit, self.patience = TIMES[chip.cpu]
+        self.arrivals = {}                               # core -> did it enter the firmware as contract 5.4 says?
+        self.trial_asked = None                          # the slot whose trial word the firmware was told to set
         self.cpu_hz, self.stage, self.machine = chip.clock_hz, "tool", None
         self.faults, self.state_writes, self.cut_after, self.typed = [], [], None, 0
         self.now_base = 0
         layout = c.EMMC_USER if medium == c.EMMC_USER else c.EMMC_BOOT
         self.rom_media = (layout, c.NOR)                 # the order of the reference board: eMMC, SPI NOR, then the stream
-        self.emmc, self.nor, self.sender = Emmc(self, sector=sector), Nor(self), Sender(self)
+        if board:
+            self.emmc = Emmc(self, sector=sector, user_size=board["emmc_bytes"])
+            self.emmc.present = self.fitted = bool(board["emmc_bytes"])
+            self.nor = Nor(self, board["nor_bytes"], board["nor_id"])
+        else:
+            self.emmc, self.nor, self.fitted = Emmc(self, sector=sector), Nor(self), True
+        self.sender = Sender(self)
         self.sender.on_ask = lambda: self._stop("ask")
         self.streamed = []
         self.run = Run()
@@ -114,7 +172,11 @@ class Bench:
 
     @property
     def now(self):
-        return self.machine.steps * CYCLES_PER_STEP if self.machine else 0
+        return self.machine.steps * self.cycles_per_step if self.machine else 0
+
+    def fifo(self, depth):
+        """A loader may not rely on the FIFOs of the chip: contract 3.3 promises that a ROM needs none. It gets one byte."""
+        return depth if self.stage == "fw" else 1
 
     def violation(self, text):
         if text not in self.faults:
@@ -145,10 +207,17 @@ class Bench:
         elif self.stage == "bl1" and not (end - at <= 4 and slot in (3, 4) and inside in c.TRIED_AT
                                           and value == c.Header.parse(self.peek(slot, 0, 128)).hdr_crc ^ c.TRIED_XOR):
             self.violation(text + ": not a tried word")
-        elif self.stage == "fw" and self.cut_after is not None:
-            self.cut_after -= 1
-            if self.cut_after == 0:
-                self._stop("power-cut")
+        elif self.stage == "fw":
+            crc = c.Header.parse(self.peek(slot, 0, 128)).hdr_crc if slot else 0
+            allowed = [(c.CONFIRM_AT, c.CONFIRM_XOR), (c.TRIED_AT[0], c.TRIED_XOR)]
+            if slot and slot == self.trial_asked:
+                allowed.append((c.TRIAL_AT, c.TRIAL_XOR))
+            if end - at > 4 or (inside, value ^ crc) not in allowed:
+                self.violation(text + ": neither a confirm word nor tried[0], and no update was asked for")
+            if self.cut_after is not None:
+                self.cut_after -= 1
+                if self.cut_after == 0:
+                    self._stop("power-cut")
 
     def _where(self, area, offset):
         for medium in (self.medium, *self.rom_media):
@@ -161,7 +230,8 @@ class Bench:
 
     def _build(self):
         chip, dev = self.chip, self.chip.devices
-        self.machine = m = Machine(ncores=max(2, chip.cores))
+        options = {"cpu": chip.cpu, "irqs": chip.irq_lines, "prio_bits": chip.priority_bits, "schedule": "cycles"} if chip.vtor else {}
+        self.machine = m = Machine(ncores=max(2, chip.cores), **options)
         if chip.cores < 2:
             m.cores[1].halted = True
         if len(self.rom) != chip.rom[1]:
@@ -169,20 +239,71 @@ class Bench:
         m.map_rom(chip.rom[0], self.rom[:chip.rom[1]].ljust(chip.rom[1], b"\xFF"))
         m.map_ram(*chip.code_ram)
         m.map_ram(*chip.data_ram)
-        m.map_mmio(dev["core_number"], 4, lambda addr, size, core: core)
-        host = {"dw": DwMshc, "sdhci": Sdhci}[dev["emmc"]["host"]]
-        self.host = host(self, self.emmc, dev["emmc"]["clock_hz"])
-        self.spi = PlaceholderSpi(self, self.nor)
-        self.uart = PlaceholderUart(self, self.sender, dev["uart"]["clock_hz"], dev["uart"]["baud"])
+        self.clocks = None
+        if "system" in dev:
+            system, base = System(self, dev["system"]["irq"]), dev["system"]["base"]
+            m.map_mmio(base, system.SIZE, lambda addr, size, core: system.read(addr - base, core),
+                       lambda addr, size, value, core: system.write(addr - base, value))
+        else:
+            m.map_mmio(dev["core_number"], 4, lambda addr, size, core: core)
+        if "clocks" in dev:
+            self.clocks = Clocks(self, dev["clocks"]["reset"])
+            self._map("clocks", self.clocks)
+        emmc, spi, uart = dev["emmc"], dev["spi"], dev["uart"]
+        host = {"dw": DwMshc, "sdhci": Sdhci}[emmc["host"]]
+        self.host = host(self, self.emmc, emmc["clock_hz"], emmc.get("fifo_depth", 32))
+        self.spi = PlaceholderSpi(self, self.nor, spi["clock_hz"], spi.get("fifo_depth", 16), spi.get("lines", 1))
+        self.uart = PlaceholderUart(self, self.sender, uart["clock_hz"], uart["baud"], uart.get("fifo_depth", 16))
         for name, device in (("emmc", self.host), ("spi", self.spi), ("uart", self.uart)):
-            self._map(dev[name]["base"], device)
-        port = TestPort(self)
-        m.map_mmio(TEST_PORT, 16, port.read, port.write)
+            self._map(name, device)
+        if chip.test_port:
+            port = TestPort(self)
+            m.map_mmio(TEST_PORT, 16, port.read, port.write)
         m.on_fault = self._on_fault
 
-    def _map(self, base, device):
-        self.machine.map_mmio(base, device.SIZE, lambda addr, size, core: device.read(addr - base, size),
-                              lambda addr, size, value, core: device.write(addr - base, size, value))
+    def _map(self, name, device):
+        base, gates = self.chip.devices[name]["base"], self.chip.devices[name].get("gates", ())
+        device.irq = self.chip.devices[name].get("irq") if device.LINE else None      # None: the line goes nowhere
+        device.level, device.wake = False, None
+
+        def clocked(addr):
+            if gates and not self.clocks.open(gates):
+                self.violation(f"{name}: access at {addr - base:03X} while its clock is off")
+                return False
+            return True
+
+        def read(addr, size, core):
+            value = device.read(addr - base, size) if clocked(addr) else 0
+            if device.irq is not None:
+                self._line(device)
+            return value
+
+        def write(addr, size, value, core):
+            if clocked(addr):
+                device.write(addr - base, size, value)
+            if device.irq is not None:
+                self._line(device)
+        self.machine.map_mmio(base, device.SIZE, read, write)
+
+    def _line(self, device):
+        """The interrupt line of a device goes to every core. Looked at after each access, and when the device says that it may change."""
+        level = device.raised()
+        if level != device.level:
+            device.level = level
+            for cpu in self.machine.cores:
+                cpu.set_line(device.irq, level)
+        time = device.next_event()
+        if time is not None:
+            step = max(self.machine.steps + 1, math.ceil(time / self.cycles_per_step))
+            if device.wake is None or step < device.wake:
+                device.wake = step
+                self.machine.at(step, lambda: self._wake(device, step))
+
+    def _wake(self, device, step):
+        if device.wake == step:                          # else it is an event of before a reset, or one that came too late
+            device.wake = None
+            device._sync()
+            self._line(device)
 
     def _on_fault(self, cpu, reason):
         self.violation(f"core {cpu.index} pc {cpu.pc:08X}: {reason}")
@@ -278,8 +399,13 @@ class Bench:
     def _one_reset(self, run):
         m = self.machine
         self.stage = "rom"
-        for device in (self.host, self.spi, self.uart):
-            device.reset()
+        for device in (self.host, self.spi, self.uart, self.clocks):
+            if device:
+                device.reset()
+                device.level, device.wake = False, None
+        for cpu in m.cores:
+            cpu.lines = 0
+        self.arrivals = {}
         self.sender.console, self.sender.asked, self.sender.answers = False, 0, []
         self.sender.queue.clear()
         self.marks = [len(self.emmc.log), len(self.nor.frames), len(self.emmc.reads), len(self.nor.reads)]
@@ -291,7 +417,7 @@ class Bench:
         m.reset(self.chip.rom[0])
         if self.chip.cores < 2:
             m.cores[1].halted = True
-        budget = LIMIT
+        budget = self.limit
         while True:
             nexts = {"rom": (c.BL1, c.FIRMWARE), "bl1": (c.FIRMWARE,), "fw": ()}[self.stage]
             stops = {image.start for image in self._images() if image.header.type in nexts}
@@ -305,7 +431,7 @@ class Bench:
                 if entry is None or entry.stage == "fw" and not entry.image.hangs:
                     run.end = "fw" if entry else "fault"
                     return False
-                budget = HANG_LIMIT if entry.image.hangs else LIMIT
+                budget = HANG_LIMIT if entry.image.hangs else self.limit
             elif reason == "sysresetreq":
                 self._check_protocol()
                 if self.uart.sending():
@@ -373,8 +499,13 @@ class Bench:
         must(core.msp == image.stack and core.sp == core.msp, f"MSP = {core.msp:08X}, the image says {image.stack:08X}")
         must(core.primask == 1 and core.control == 0 and core.xpsr & 0x3F == 0, "PRIMASK, CONTROL or mode")
         must(entry.block[:4] == bytes(4), f"relay word = {entry.block[:4].hex()}")
-        must(not core._scs_read(0xE000E010, 4) & 1, "SysTick runs")
-        must(not core._scs_read(0xE000E100, 4) and not core.pending, "an interrupt is enabled or pending")
+        must(not core._scs_read(SYSTICK, 4) & 1, "SysTick runs")
+        must(not core._scs_read(NVIC_ENABLED, 4) and not core.pending, "an interrupt is enabled or pending")
+        if self.chip.vtor:
+            vtor, mpu = core._scs_read(VTOR, 4), core._scs_read(MPU_CTRL, 4)
+            must(vtor == self.chip.rom[0], f"VTOR = {vtor:08X}, not the table of the ROM")
+            must(not core.basepri and not core.faultmask and not mpu, "BASEPRI, FAULTMASK or MPU")
+            must(not core.cfsr and not core.hfsr, "a fault status bit is left over")
         must(entry.block[c.GATES_AT:] == self.gates, "a loader wrote a gate")
         must(info.valid, "information block: version or CRC")
         must(m.read_bytes(self.private[0], len(self.kept)) == self.kept, "a loader wrote data RAM below its own area")
@@ -390,7 +521,22 @@ class Bench:
         self.marks[0], self.marks[1] = len(self.emmc.log), len(self.nor.frames)
         self.code_before = m.read_bytes(*self.chip.code_ram)
         self.stage = entry.stage
+        if entry.stage == "fw":
+            low = image.header.load_addr
+            for other in m.cores[1:self.chip.cores]:
+                other.watch_arrival(low, low + len(image.payload), self._enters)
         return entry
+
+    def _enters(self, cpu):
+        """[5.4] A parked core is about to execute the first instruction of the firmware."""
+        gate = self.block()[c.GATES_AT + 12 * (cpu.index - 1):]
+        entry = struct.unpack_from("<I", gate, 8)[0]
+        wrong = [name for name, good in (
+            (f"pc {cpu.pc:08X}, the gate says {entry:08X}", cpu.pc == entry & ~1), (f"r0 = {cpu.regs[0]:X}", cpu.regs[0] == cpu.index),
+            ("interrupts are not masked", cpu.primask == 1), ("CONTROL or mode", cpu.control == 0 and cpu.ipsr == 0)) if not good]
+        if wrong:
+            self.violation(f"core {cpu.index} leaves its gate with " + ", ".join(wrong))
+        self.arrivals[cpu.index] = not wrong
 
     def _last_read(self):
         """(area, offset) of the last block with payload that the running stage read from a medium."""
@@ -442,41 +588,61 @@ class Bench:
 
     # -- the running firmware, seen from outside
 
-    def settle(self, limit=400_000):
-        """Let the firmware run until it has released core 1 [5.4]. True if core 1 executes the firmware."""
+    def _until(self, good):
+        """Let the firmware run until good() is true. True, or False when its time is over; or the reason of an early end."""
+        self.sender.console = True
+        for _ in range(self.patience // 2000):
+            reason = self._go(2000)
+            if reason:
+                return reason
+            if good():
+                return True
+        return False
+
+    def settle(self):
+        """Let the firmware run until every other core has gone through its gate [5.4], and until each core of a CPU with VTOR uses
+        the table of the firmware. True if that happened as it should."""
         self.sender.console = True
         if self.chip.cores < 2:
             self.machine.run(20_000)
             return True
-        image, core = self.run.entries[-1].image, self.machine.cores[1]
-        low = image.header.load_addr
-        for _ in range(limit // 2000):
-            reason = self._go(2000)
-            if low <= core.pc < low + len(image.payload):
-                return core.primask == 1
-            if reason:
-                break
-        return False
+        return self._until(self._all_run) is True and all(self.arrivals.values())
 
-    def confirm(self, line, slots, limit=1_000_000, cut_after=None):
+    def _all_run(self):
+        image, cores = self.run.entries[-1].image, self.machine.cores[:self.chip.cores]
+        low = image.header.load_addr
+        return len(self.arrivals) == len(cores) - 1 and (not self.chip.vtor or all(
+            low <= cpu._scs_read(VTOR, 4) < low + len(image.payload) for cpu in cores))
+
+    def confirm(self, line, slots, cut_after=None):
         """Type a console line and run until the images in `slots` are confirmed. True, False, or "cut" for the planned power cut."""
         self.settle()
         self.cut_after = cut_after
         self.sender.type_line(line)
-        for _ in range(limit // 2000):
-            reason = self._go(2000)
-            if reason == "power-cut":
-                return "cut"
-            if reason:
-                return False
-            if all(self.word_set(slot, c.CONFIRM_AT, c.CONFIRM_XOR) for slot in slots):
-                return True
-        return False
+        self._line_of_uart()
+        end = self._until(lambda: all(self.word_set(slot, c.CONFIRM_AT, c.CONFIRM_XOR) for slot in slots))
+        return "cut" if end == "power-cut" else end is True
 
-    def firmware_runs(self, steps=60_000):
-        """Give the firmware some time."""
-        self.sender.console = True
-        self._go(steps)
+    def ask_for_trial(self, line, slot):
+        """Type the console line that makes the firmware ask for a trial of this slot. True when it has asked for the reset; the next
+        reset() is that one."""
+        self.trial_asked = slot
+        self.sender.type_line(line)
+        self._line_of_uart()
+        end = self._until(lambda: False)
+        self.trial_asked = None
+        self.uart.flush()
+        return end == "sysresetreq" and not self.uart.sending() and not self.nor.selected
+
+    def _line_of_uart(self):
+        """Somebody types: the UART has something new to do by itself."""
+        if self.uart.irq is not None:
+            self.uart._sync()
+            self._line(self.uart)
+
+    def firmware_sets(self, slot, offset, xor):
+        """Give the firmware the time to set a state word. True if it does."""
+        return self._until(lambda: self.word_set(slot, offset, xor)) is True
 
     def _go(self, steps):
         try:

@@ -1,7 +1,8 @@
 /* The stand-in firmware of the chain test. THIS IS NOT kw-rtos and not a part of it.
  *
- * kw-rtos does not start from the boot contract yet. Until it does, this small program takes its place as the third binary. It does
- * what contract 4.3 and 5.4 ask of a firmware as far as it can be seen from outside, and nothing else:
+ * On the chips with a Cortex-M0 this small program takes the place of kw-rtos as the third binary, because kw-rtos has no board with
+ * one of them yet. The Cortex-M3 chip runs kw-rtos itself and has no test port, so this program cannot run there. It does what
+ * contract 4.3 and 5.4 ask of a firmware as far as it can be seen from outside, and nothing else:
  *
  *   1. it believes the shared block only if r0, r1, version and CRC fit;
  *   2. it reads the request, and clears bits 15:0 and what is done of its own bits;
@@ -38,7 +39,7 @@ struct shared {                         /* contract 5: the first bytes of data R
 };
 
 struct port { volatile uint32_t medium, slot, offset, word; };
-struct uart { volatile uint32_t data, status, divider, ctrl; };
+struct uart { volatile uint32_t data, status, ctrl, divider; };         /* class PlaceholderUart in hosts.py */
 
 #define PORT ((struct port *)0x4FFF0000u)
 #define UART ((struct uart *)UART_BASE)
@@ -88,7 +89,7 @@ static int is_set(uint32_t slot, uint32_t offset, uint32_t xor)
 static void put(const char *text)
 {
     for (; *text; text++) {
-        while (!(UART->status & 2u))
+        while (!(UART->status & 2u))    /* no room in the transmit FIFO */
             ;
         UART->data = (uint8_t)*text;
     }
@@ -150,7 +151,7 @@ __attribute__((used, noreturn)) void standin_main(struct shared *s, uint32_t wor
     int on_trial;
 
     UART->divider = UART_DIVIDER;
-    UART->ctrl = 3;
+    UART->ctrl = 0x301;                 /* on, 8N1, no interrupt */
     put("chain-test stand-in, not kw-rtos\r\n");
     if (word != BOOT_WORD || s->version != 1 || crc32((const uint8_t *)&s->version, 28) != s->crc) {
         put("no valid block\r\n");

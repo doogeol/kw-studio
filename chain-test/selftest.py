@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
 """Tests of the chain test itself: contract.py against every byte vector of the contract, the simulator and the models against small
-stubs. Needs none of the three projects.
+stubs, the Cortex-M3 of the simulator against QEMU. Needs none of the three projects.
 
-    python3 selftest.py [NAME ...]      one line per test, exit status 0 = all passed
+    python3 selftest.py [NAME ...]      one line per test. Exit status 0: all passed; 1: one failed; 2: none failed, but one could not
+                                        run (cortex_m3_like_qemu needs arm-none-eabi-gcc and qemu-system-arm)
 """
+import os
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 import contract as c                                     # noqa: E402  (no __pycache__ in this folder)
 from bench import Bench, load_chip                       # noqa: E402
-from hosts import DwMshc, PlaceholderSpi, PlaceholderUart, Sdhci   # noqa: E402
-from m0sim import Machine                                # noqa: E402
+from hosts import Clocks, DwMshc, PlaceholderSpi, PlaceholderUart, Sdhci     # noqa: E402
+from cmsim import Machine                                # noqa: E402
 from media import Emmc, Nor, Sender                      # noqa: E402
 
 TESTS = []
+
+
+class NotRun(Exception):
+    pass
 
 
 def test(function):
@@ -238,6 +247,69 @@ def simulator_stub():
     equal(m.cores[1].pc, 0x0E, "core 1")
 
 
+@test
+def interrupt_lines():
+    """An interrupt line with a level, on both kinds of core: its handler runs again and again until the line is low."""
+    for options in ({}, {"cpu": "cortex-m3", "irqs": 32, "prio_bits": 3}):
+        m = Machine(**options)
+        rom = struct.pack("<II", 0x20001000, 0x51).ljust(0x40, b"\0") + struct.pack("<I", 0x61)
+        rom = rom.ljust(0x50, b"\0") + struct.pack("<H", 0xE7FE)                                    # 50  b .
+        m.map_rom(0, rom.ljust(0x60, b"\0") + struct.pack("<2H", 0x3401, 0x4770))                   # 60  adds r4, #1; bx lr
+        m.map_ram(0x20000000, 0x1000)
+        m.reset()
+        core, seen = m.cores[0], []
+        core.watch_arrival(0x60, 0x64, lambda cpu: seen.append(cpu.pc))
+        core.set_line(0, True)
+        m.run(20)
+        equal((core.regs[4], core.pending >> 16), (0, 1), "a line that is not enabled")
+        core.enabled |= 1 << 16
+        core.attn = True
+        m.run(40)
+        equal((core.regs[4] > 3, seen), (True, [0x60]), "the line stays high")
+        core.set_line(0, False)
+        m.run(20)
+        count = core.regs[4]
+        m.run(20)
+        equal((core.regs[4], core.pending), (count, 0), "the line is low")
+        core.enabled &= ~(1 << 16)
+        core.set_line(0, True)
+        core._scs_write(0xE000E280, 4, 1)
+        equal(core.pending >> 16, 1, "the pending bit is taken back while the line is high")
+
+
+@test
+def cortex_m3_like_qemu():
+    """selftest_m3.S in the simulator and on QEMU: arithmetic and flags, IT, exceptions with BASEPRI, stacking, faults."""
+    gcc, qemu = shutil.which("arm-none-eabi-gcc"), shutil.which("qemu-system-arm")
+    if not gcc or not qemu:
+        raise NotRun("needs arm-none-eabi-gcc and qemu-system-arm")
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as folder:
+        elf, raw, sent = (os.path.join(folder, name) for name in ("m3.elf", "m3.bin", "sent.bin"))
+        subprocess.run([gcc, "-mcpu=cortex-m3", "-mthumb", "-nostdlib", "-Wl,--build-id=none", "-Wl,--section-start=.vectors=0",
+                        "-Wl,-Ttext=0x200", "-Wl,-e,start", os.path.join(here, "selftest_m3.S"), "-o", elf], check=True)
+        subprocess.run([gcc.replace("-gcc", "-objcopy"), "-O", "binary", elf, raw], check=True)
+        subprocess.run([qemu, "-M", "mps2-an385", "-display", "none", "-monitor", "none", "-serial", "file:" + sent,
+                        "-semihosting-config", "enable=on,target=native", "-kernel", elf], check=True, timeout=60)
+        with open(raw, "rb") as file:
+            code = file.read()
+        with open(sent, "rb") as file:
+            wanted = file.read()
+    for schedule in ("lockstep", "cycles"):
+        m, out = Machine(cpu="cortex-m3", irqs=32, prio_bits=3, undefined="fault", schedule=schedule), bytearray()
+        m.map_rom(0, code.ljust(0x4000, b"\xFF"))
+        m.map_ram(0x20000000, 0x20000)
+        m.map_mmio(0x40004000, 0x20, None, lambda addr, size, value, core: addr == 0x40004000 and out.append(value & 0xFF))
+        m.on_bkpt = lambda cpu, number: m.stop("end") or True
+        m.reset()
+        equal(m.run(100_000), "end", "the program in the simulator")
+        words = [struct.unpack(f"<{len(x) // 4}I", bytes(x)) for x in (out, wanted)]
+        equal(len(words[1]) > 80, True, "words from QEMU")
+        for number, (got, want) in enumerate(zip(*words)):
+            equal(hex(got), hex(want), f"word {number}, {schedule}")
+        equal(len(words[0]), len(words[1]), "number of words")
+
+
 # ---- the models -------------------------------------------------------------------------------------------------------------------------
 
 class World:
@@ -251,6 +323,9 @@ class World:
 
     def touched(self):
         pass
+
+    def fifo(self, depth):
+        return depth if self.stage == "fw" else 1
 
     def on_write(self, area, offset, old, new):
         self.writes.append((area, offset, len(new)))
@@ -432,6 +507,12 @@ def sdhci_model():
     _through_host(SdhciStub)
 
 
+def _noted_after(world, action, part):
+    world.notes.clear()
+    action()
+    _noted(world, part)
+
+
 def _noted(world, part):
     if not any(part in note for note in world.notes):
         raise AssertionError(f"no violation with {part!r}: {world.notes}")
@@ -504,15 +585,17 @@ def spi_nor_model():
     spi = PlaceholderSpi(world, flash)
 
     def frame(*out, take=0):
-        spi.write(0, 4, 3)
+        spi.write(0, 4, 0x10001)
         answer = b""
         for byte in out + (0,) * take:
-            spi.write(4, 4, byte)
-            while not spi.read(8, 4) & 1:
+            spi.write(8, 4, byte)
+            while spi.read(0xC, 4) & 3 != 2:
                 world.now += 2
-            answer += bytes([spi.read(4, 4)])
+            answer += bytes([spi.read(8, 4)])
         spi.write(0, 4, 1)
         return answer[len(out):]
+    spi.write(4, 4, 0)
+    spi.write(0, 4, 1)
 
     def ready():
         while frame(5, take=1)[0] & 1:
@@ -543,6 +626,73 @@ def spi_nor_model():
     _noted(world, "99 without 66")
     frame(0x02, 0, 0, 0, 0)
     _noted(world, "without write enable")
+    world.notes.clear()
+    spi.write(0, 4, 0x10001)
+    spi.write(8, 4, 0x05)
+    equal(spi.read(0xC, 4) & 7, 5, "busy, room for one byte")
+    spi.write(8, 4, 0xFF)
+    equal(spi.read(0xC, 4) & 7, 1, "no room for a loader")
+    spi.write(8, 4, 0xFF)
+    _noted(world, "full FIFO")
+    spi.write(0, 4, 1)
+    _noted(world, "while a byte is on the wire")
+    world.now += 100
+    _noted_after(world, lambda: spi.read(8, 4), "was lost")
+    spi.write(0, 4, 0)
+    _noted_after(world, lambda: spi.read(8, 4), "before a byte was through")
+
+
+@test
+def spi_nor_on_four_lines():
+    """The fast read EB and the program 32 as a firmware with the FIFOs uses them."""
+    world = World()
+    world.stage = "fw"
+    flash = Nor(world, 0x1000000, (0xEF, 0x40, 0x18))
+    spi = PlaceholderSpi(world, flash, 8_000_000)
+    on, quad_out, quad_in, no_rx = 0x10001, 0x6000, 0x2000, 0x8000
+
+    def phase(control, *out):
+        while spi.read(0xC, 4) & 1:
+            world.now += 1
+        spi.write(0, 4, on | control)
+        for byte in out:
+            spi.write(8, 4, byte)
+        while spi.read(0xC, 4) & 1:
+            world.now += 1
+
+    def end():
+        spi.write(0, 4, 1)
+    equal(spi.read(0x14, 4), 0x610, "CAPS: 16 bytes, four lines, RXDIS")
+    spi.write(4, 4, 0)
+    spi.write(0, 4, 1)
+    phase(no_rx, 0x06)
+    end()
+    phase(no_rx, 0x32, 0xAB, 0xCD, 0x00)
+    phase(quad_out, 0x11, 0x22, 0x33)
+    end()
+    world.now += 1000
+    equal(flash.store.read(0xABCD00, 4), b"\x11\x22\x33\xFF", "programmed on four lines, above the first MiB")
+    begun = world.now
+    phase(no_rx, 0xEB)
+    phase(quad_out, 0xAB, 0xCD, 0x00, 0xFF, 0xFF, 0xFF)
+    phase(quad_in, *[0xFF] * 4)
+    equal(world.now - begun, 16 + 10 * 4, "clocks of one byte on one line and ten on four")
+    equal(bytes(spi.read(8, 4) for _ in range(4)), b"\x11\x22\x33\xFF", "read on four lines")
+    end()
+    phase(0, 0x9F, 0, 0, 0)
+    equal([spi.read(8, 4) for _ in range(4)][1:], [0xEF, 0x40, 0x18], "ID")
+    end()
+    equal(world.notes, [], "violations")
+    phase(no_rx, 0xEB, 0xAB)
+    _noted(world, "byte 1 on 1 lines")
+    end()
+    phase(no_rx, 0xEB)
+    phase(quad_out, 0, 0, 0, 0xA0)
+    _noted(world, "continuous read")
+    end()
+    flash.status[1] = 0
+    phase(no_rx, 0x6B, 0, 0, 0, 0xFF)
+    _noted(world, "quad enable")
 
 
 @test
@@ -550,11 +700,11 @@ def uart_and_sender():
     world = World()
     sender = Sender(world)
     uart = PlaceholderUart(world, sender, 8_000_000, 115200)
-    uart.write(8, 4, 69)
-    uart.write(12, 4, 3)
+    uart.write(12, 4, 69)
+    uart.write(8, 4, 0x301)
 
     def put(byte):
-        while not uart.read(4, 4) & 2:
+        while not uart.read(4, 4) & 4:
             world.now += 8
         uart.write(0, 4, byte)
 
@@ -588,19 +738,89 @@ def uart_and_sender():
     _noted(world, "was lost")
     put(0x45)
     put(0x1A)
-    while not uart.read(4, 4) & 2:
+    while not uart.read(4, 4) & 4:
         world.now += 8
     equal(sender.answers, ["K", "E1A"], "E and its code")
     before = len(world.notes)
-    uart.write(8, 4, 69)
+    uart.write(12, 4, 69)
     equal((uart.sending(), len(world.notes)), (False, before), "set up again after the last byte is allowed")
     put(0x3F)
     equal(uart.sending(), True, "a byte is on the line")
-    uart.write(12, 4, 3)
+    uart.write(12, 4, 69)
     _noted(world, "cut off")
-    uart.write(8, 4, 60)
     put(0x3F)
+    uart.write(0, 4, 0x3F)
+    equal(uart.read(4, 4) & 6, 0, "one byte on the line, one behind it")
+    uart.write(0, 4, 0x3F)
+    _noted(world, "has no room")
+    uart.write(8, 4, 0)
+    uart.write(12, 4, 60)
+    uart.write(8, 4, 0x301)
+    uart.write(0, 4, 0x3F)
     _noted(world, "divider")
+
+
+@test
+def uart_with_interrupts():
+    """The line of the UART under a firmware: 16 bytes in each direction, and a person who types waits for the receiver."""
+    world = World()
+    world.stage = "fw"
+    sender = Sender(world)
+    sender.console = True
+    uart = PlaceholderUart(world, sender, 8_000_000, 115200, 16)
+    sender.type_line("x" * 30)
+    world.now += 100_000
+    uart._sync()
+    equal((uart.received, len(sender.queue)), ([], 31), "the UART is off")
+    uart.write(12, 4, 69)
+    uart.write(8, 4, 0x303)
+    equal((uart.raised(), uart.next_event() > world.now), (False, True), "nothing yet, but soon")
+    world.now = uart.next_event()
+    uart._sync()
+    equal(uart.raised(), True, "a byte is there")
+    world.now += 100_000
+    uart._sync()
+    equal((len(uart.received), len(sender.queue)), (16, 15), "the FIFO is full")
+    for _ in range(16):
+        uart.read(0, 4)
+    equal(uart.raised(), False, "the FIFO is empty")
+    uart.write(8, 4, 0x305)
+    for byte in b"0123456789abcdefg":
+        uart.write(0, 4, byte)
+    equal((uart.read(4, 4) & 6, uart.raised()), (0, False), "16 bytes and the one on the line")
+    world.now = uart.next_event()
+    uart._sync()
+    equal((uart.read(4, 4) & 6, uart.raised()), (2, True), "room again")
+    world.now += 100_000
+    uart._sync()
+    equal((bytes(sender.output), world.notes), (b"0123456789abcdefg", []), "everything went out")
+
+
+@test
+def clocks_and_system_block():
+    world = World()
+    clocks = Clocks(world, {4: 2, 8: 0, 0x10: 0xFFE})
+    equal((clocks.read(4, 4), clocks.open([1, 11]), clocks.open([0])), (2, True, False), "after a reset")
+    clocks.write(0x10, 4, 0xFFC)
+    _noted(world, "a loader writes")
+    equal(clocks.open([1]), False, "a gate that was closed")
+    world.stage = "fw"
+    clocks.write(4, 4, 0)
+    _noted(world, "another rate")
+    chip = load_chip("kwref_arm_m3")
+    bench = Bench(chip, bytes(16384), board=chip.boards["ref_m3"])
+    write, system = bench.machine.cores[0]._raw[5], chip.devices["system"]["base"]
+    equal([core._raw[2](system) for core in bench.machine.cores], [0, 1], "number of the core")
+    write(system + 4, 2)
+    equal("system block: write" in bench.faults[-1], True, "a loader has nothing to do there")
+    bench.stage = "fw"
+    write(system + 4, 2)
+    equal([core.lines >> 16 for core in bench.machine.cores], [0, 1 << 31], "the line of core 1")
+    write(system + 8, 2)
+    equal([core.lines for core in bench.machine.cores], [0, 0], "taken back")
+    write(chip.devices["clocks"]["base"] + 0x10, 0xFFC)
+    bench.machine.cores[0]._raw[2](chip.devices["uart"]["base"] + 4)
+    equal("while its clock is off" in bench.faults[-1], True, "a UART without a clock")
 
 
 @test
@@ -632,21 +852,29 @@ def chip_files():
     equal((CHIP.id, CHIP.rom_version, CHIP.cores, CHIP.code_ram, CHIP.data_ram, CHIP.clock_hz),
           (0x4B01, 1, 2, (0x10000000, 0x20000), (0x20000000, 0x10000), 8_000_000), "contract 9.3")
     equal((load_chip("kwref_arm_s").id, load_chip("kwref_arm_s").rom_version), (0x4B02, 3), "contract 9.2")
+    m3 = load_chip("kwref_arm_m3")
+    equal((m3.id, m3.rom_version, m3.cpu_kinds, m3.cores, m3.code_ram, m3.data_ram, m3.clock_hz, m3.vtor, m3.test_port),
+          (0x4B03, 4, (3,), 2, (0x10000000, 0x20000), (0x20000000, 0x10000), 8_000_000, True, False), "contract 9.2, 9.3")
+    equal({name: (board["id"], board["medium"], bool(board["emmc_bytes"])) for name, board in m3.boards.items()},
+          {"ref_m3": (0x11, "emmc-boot", True), "ref_m3_n": (0x1A, "nor", False)}, "boards of contract 9.2")
 
 
 def main():
-    chosen, failed = sys.argv[1:], 0
+    chosen, failed, missing = sys.argv[1:], 0, 0
     for function in TESTS:
         if chosen and function.__name__ not in chosen:
             continue
         try:
             function()
             print(f"ok      {function.__name__}")
+        except NotRun as reason:
+            missing += 1
+            print(f"NOT RUN {function.__name__}: {reason}")
         except Exception as error:                       # one broken test must not hide the others
             failed += 1
             print(f"FAILED  {function.__name__}: {type(error).__name__}: {error}")
-    print(f"{failed} failed" if failed else "all passed")
-    return 1 if failed else 0
+    print(f"{failed} failed" if failed else f"{missing} not run" if missing else "all passed")
+    return 1 if failed else 2 if missing else 0
 
 
 if __name__ == "__main__":

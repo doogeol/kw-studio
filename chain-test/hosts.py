@@ -1,4 +1,5 @@
-"""Register models of the controllers on the chip: the two Synopsys eMMC hosts, and the PLACEHOLDER SPI controller and UART.
+"""Register models of the controllers on the chip: the two Synopsys eMMC hosts, and the PLACEHOLDER SPI controller, UART and clock
+controller.
 
 The eMMC hosts are written from the register descriptions of the DesignWare MSHC databook family and of the SDHCI standard. What the
 documents leave open is modelled the unfriendly way (an error keeps the command line blocked until it is reset; a command waits for
@@ -6,7 +7,9 @@ a busy card if it was told to wait for the previous data). DMA is not modelled: 
 SPI controller and UART are invented hardware. Their registers are described at the classes and nowhere else in this folder.
 
 Every device has `read(offset, size)`, `write(offset, size, value)` and `reset()` (the reset of the chip). `world` is the object that
-media.py describes; `world.now` counts CPU cycles.
+media.py describes; `world.now` counts CPU cycles, `world.fifo(depth)` gives the bytes of a FIFO that the running stage may rely on.
+A device with an interrupt line has its name in `LINE` and says `raised()`, the level of the line, and `next_event()`, the time at
+which that may change without an access (None: not by itself).
 """
 from media import BLOCK
 
@@ -14,18 +17,18 @@ BUSY_SOON = 40                                           # cycles until a regist
 
 
 class DwMshc:
-    """DW MSHC ("dw_mmc"), PIO: command engine with a shadow copy of the clock registers, FIFO of 32 words, RINTSTS."""
+    """DW MSHC ("dw_mmc"), PIO: command engine with a shadow copy of the clock registers, FIFO, RINTSTS."""
 
     CTRL, PWREN, CLKDIV, CLKSRC, CLKENA, TMOUT, CTYPE, BLKSIZ, BYTCNT = 0x00, 0x04, 0x08, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20
     INTMASK, CMDARG, CMD, RESP0, MINTSTS, RINTSTS, STATUS, FIFOTH = 0x24, 0x28, 0x2C, 0x30, 0x40, 0x44, 0x48, 0x4C
     TCBCNT, TBBCNT, VERID, HCON, BMOD, DATA = 0x5C, 0x60, 0x6C, 0x70, 0x80, 0x200
     LOCKED = (CLKDIV, CLKSRC, CLKENA, TMOUT, CTYPE, BLKSIZ, BYTCNT, CMDARG, CMD)
     RE, DONE, DTO, TXDR, RXDR, RCRC, RTO, FRUN, HLE = 1 << 1, 1 << 2, 1 << 3, 1 << 4, 1 << 5, 1 << 6, 1 << 8, 1 << 11, 1 << 12
-    DEPTH = 32
     SIZE = 0x1000
+    LINE = "emmc"
 
-    def __init__(self, world, card, input_hz):
-        self.world, self.card, self.input_hz = world, card, input_hz
+    def __init__(self, world, card, input_hz, depth=32):
+        self.world, self.card, self.input_hz, self.DEPTH = world, card, input_hz, depth
         self.reset()
 
     def reset(self):
@@ -138,6 +141,17 @@ class DwMshc:
             self.raw |= self.DTO
             self.data = None
 
+    # -- the interrupt line
+
+    def raised(self):
+        return bool(self.regs.get(self.CTRL, 0) & 1 << 4 and self.raw & self.regs.get(self.INTMASK, 0))
+
+    def next_event(self):
+        """A command that waits to be taken: its time, then a look now and then for the end of a busy device."""
+        if not self.pending or not self.regs.get(self.INTMASK, 0):
+            return None
+        return self.pending[1] if self.world.now < self.pending[1] else self.world.now + 200
+
     # -- the bus side
 
     def read(self, offset, size):
@@ -215,8 +229,9 @@ class Sdhci:
     COMPLETE, TRANSFER, WRITE_READY, READ_READY = 1 << 0, 1 << 1, 1 << 4, 1 << 5
     VENDOR = 0x500
     SIZE = 0x1000
+    LINE = None                                          # its line is not in this model
 
-    def __init__(self, world, card, input_hz):
+    def __init__(self, world, card, input_hz, depth=None):
         self.world, self.card, self.input_hz = world, card, input_hz
         self.reset()
 
@@ -426,72 +441,149 @@ class Sdhci:
 
 
 class PlaceholderSpi:
-    """PLACEHOLDER SPI controller of the reference chips (invented; the numbers are in the chip file).
+    """PLACEHOLDER SPI controller of the reference chips (invented; its description is in the data sheet chip-kwref_arm_m3.md).
 
-        +0 CTRL    bit 0 enable, bit 1 chip select active
-        +4 DATA    write: send a byte; read: the byte that came in meanwhile
-        +8 STATUS  bit 0: the byte is through
-    """
+        +0  CTRL    0 EN, 1 CPHA, 2 CPOL, 3 LSBF, 4 CSHIGH, 10:8 chip select number, 13:12 data lines (0 one, 1 two, 2 four),
+                    14 DIROUT, 15 RXDIS, 16 CSON
+        +4  CLKDIV  SCK = input / (2 x (CLKDIV + 1))
+        +8  DATA    write: a byte into the transmit FIFO; read: one out of the receive FIFO
+        +C  STATUS  0 BUSY, 1 RXVALID, 2 TXNF, 3 RXOVR (write 1 to clear), 13:8 and 21:16 bytes in the FIFOs
+        +10 FIFOCFG thresholds and enables of the DMA request lines
+        +14 CAPS    7:0 depth of the FIFOs, 9:8 the most data lines, 10 RXDIS is there
 
-    SIZE, BYTE_CYCLES = 0x1000, 16
-
-    def __init__(self, world, flash):
-        self.world, self.flash = world, flash
-        self.reset()
-
-    def reset(self):
-        self.ctrl, self.incoming, self.done_at = 0, 0xFF, None
-        self.flash.select(False)
-
-    def read(self, offset, size):
-        if offset == 0:
-            return self.ctrl
-        if offset == 4:
-            if not self._done():
-                self.world.violation("SPI: received byte read before it was through")
-            return self.incoming
-        return int(self._done()) if offset == 8 else 0
-
-    def _done(self):
-        return self.done_at is not None and self.world.now >= self.done_at
-
-    def write(self, offset, size, value):
-        if self.done_at is not None and not self._done():
-            self.world.violation("SPI: register written while a byte is on the wire")
-        if offset == 0:
-            self.ctrl = value
-            self.flash.select(value & 3 == 3)
-        elif offset == 4:
-            if self.ctrl & 3 != 3:
-                self.world.violation("SPI: byte sent while the controller or the chip select is off")
-            self.incoming = self.flash.transfer(value & 0xFF)
-            self.done_at = self.world.now + self.BYTE_CYCLES
-
-
-class PlaceholderUart:
-    """PLACEHOLDER UART of the reference chips (invented; the numbers are in the chip file). Receive FIFO of ONE byte (contract 3.3).
-
-        +0 DATA    write: send a byte; read: take the received byte
-        +4 STATUS  bit 0 a byte was received, bit 1 the transmitter is empty
-        +8 DIVIDER input clock / baud rate
-        +C CTRL    bit 0 transmitter on, bit 1 receiver on
+    `world.fifo(depth)` says how much of the depth the running stage may rely on.
     """
 
     SIZE = 0x1000
+    EN, CPHA, LSBF, CSHIGH, DIROUT, RXDIS, CSON = 1 << 0, 1 << 1, 1 << 3, 1 << 4, 1 << 14, 1 << 15, 1 << 16
+    CS, LINES, SETTLED = 7 << 8, 3 << 12, 0x71F
+    LINE = None                                          # no interrupt line
 
-    def __init__(self, world, sender, input_hz, baud):
-        self.world, self.sender, self.divider = world, sender, input_hz / baud
+    def __init__(self, world, flash, input_hz=8_000_000, depth=16, lines=4):
+        self.world, self.flash, self.input_hz, self.depth, self.lines = world, flash, input_hz, depth, lines
+        self.reset()
+
+    def reset(self):
+        self.ctrl = self.divider = self.fifocfg = self.overrun = 0
+        self.waiting, self.received, self.wire = [], [], None    # wire: [byte that comes in, end of the byte]
+        self.flash.select(False)
+
+    def _start(self, at):
+        """The next byte goes on the wire."""
+        byte, lines = self.waiting.pop(0), 1 << (self.ctrl & self.LINES) // (1 << 12)
+        came = self.flash.transfer(byte, lines, bool(self.ctrl & self.DIROUT))
+        self.wire = [came, at + 8 // lines * 2 * (self.divider + 1) * self.world.cpu_hz / self.input_hz]
+
+    def _sync(self):
+        while self.wire and self.world.now >= self.wire[1]:
+            came, end = self.wire
+            self.wire = None
+            if not self.ctrl & (self.RXDIS | self.DIROUT):
+                if len(self.received) < self.world.fifo(self.depth):
+                    self.received.append(came)
+                else:
+                    self.overrun = 1
+                    self.world.violation("SPI: a received byte was lost, the FIFO was full")
+            if self.waiting:
+                self._start(end)
+
+    def read(self, offset, size):
+        self._sync()
+        if offset == 0:
+            return self.ctrl
+        if offset == 4:
+            return self.divider
+        if offset == 8:
+            if not self.received:
+                self.world.violation("SPI: DATA read before a byte was through")
+                return 0xEE
+            return self.received.pop(0)
+        if offset == 0xC:
+            n, waits = len(self.received), len(self.waiting)
+            return (bool(self.wire or waits) | bool(n) << 1 | (waits < self.world.fifo(self.depth)) << 2 | self.overrun << 3
+                    | n << 8 | waits << 16)
+        if offset == 0x14:
+            return self.depth | self.lines // 2 << 8 | 1 << 10
+        return self.fifocfg if offset == 0x10 else 0
+
+    def write(self, offset, size, value):
+        self._sync()
+        busy = bool(self.wire or self.waiting)
+        if offset == 0:
+            self._control(value, busy)
+        elif offset == 4:
+            if self.ctrl & self.CSON or busy:
+                self.world.violation("SPI: divider written while the chip is selected")
+            self.divider = value & 0xFFFF
+        elif offset == 8:
+            if self.ctrl & (self.EN | self.CSON) != self.EN | self.CSON:
+                self.world.violation("SPI: byte sent while the controller or the chip select is off")
+                return
+            if len(self.waiting) >= self.world.fifo(self.depth):
+                self.world.violation("SPI: byte written into a full FIFO")
+                return
+            self.waiting.append(value & 0xFF)
+            if not self.wire:
+                self._start(self.world.now)
+        elif offset == 0xC:
+            self.overrun &= ~(value >> 3)
+        elif offset == 0x10:
+            self.fifocfg = value
+            if value >> 16 & 3:
+                self.world.violation("SPI: DMA is not in this model")
+
+    def _control(self, value, busy):
+        change, was = self.ctrl ^ value, bool(self.ctrl & self.CSON)
+        if value & (self.CPHA | self.LSBF | self.CSHIGH | self.CS) and value & self.CSON:
+            self.world.violation(f"SPI: control {value:08X}: not the mode or the chip select of the flash")
+        if value & self.LINES and 1 << (value & self.LINES) // (1 << 12) > self.lines or \
+                value & self.DIROUT and not value & self.LINES:
+            self.world.violation(f"SPI: control {value:08X}: data lines that are not there")
+        if value & self.EN:
+            if busy and change & (self.CSON | self.LINES | self.DIROUT | self.RXDIS):
+                self.world.violation("SPI: register written while a byte is on the wire")
+            if change & self.SETTLED and (self.ctrl | value) & self.CSON:
+                self.world.violation("SPI: mode changed, or the controller switched on, together with the chip select")
+            if was and not value & self.CSON and self.received:
+                self.world.violation("SPI: chip select released with bytes in the receive FIFO")
+        else:                                            # everything stops at once
+            if value & self.CSON:
+                self.world.violation("SPI: chip select without the controller")
+            self.waiting, self.received, self.wire = [], [], None
+        self.ctrl = value
+        self.flash.select(value & (self.EN | self.CSON) == self.EN | self.CSON)
+
+
+class PlaceholderUart:
+    """PLACEHOLDER UART of the reference chips (invented; its description is in the data sheet chip-kwref_arm_m3.md).
+
+        +0 DATA     write: a byte into the transmit FIFO; read: the oldest received byte, only while RXNE is set
+        +4 STATUS   0 RXNE, 1 TXNF the transmit FIFO has room, 2 TXIDLE FIFO and shift register are empty
+        +8 CTRL     0 EN, 1 RXIE, 2 TXIE, 3 PAREN, 4 PARODD, 5 STOP2, 6 FLOW, 9:8 data bits - 5
+        +C BAUDDIV  input clock / baud rate
+
+    `world.fifo(depth)` says how much of the depth of the FIFOs the running stage may rely on: contract 3.3 promises that a ROM needs
+    no receive FIFO, so a loader gets one byte in each direction.
+    """
+
+    SIZE = 0x1000
+    EN, RXIE, TXIE = 1, 2, 4
+    FORMAT = 0x378                                       # what must be 8N1 without flow control
+    LINE = "uart"
+
+    def __init__(self, world, sender, input_hz, baud, depth=16):
+        self.world, self.sender, self.divider, self.depth = world, sender, input_hz / baud, depth
         self.byte_cycles = 10 * self.divider * world.cpu_hz / input_hz
         self.reset()
 
     def reset(self):
         self.ctrl = self.set_divider = 0
-        self.received, self.next_at, self.sent_at, self.out = None, None, 0, None
+        self.received, self.next_at, self.sent_at, self.out = [], None, 0, []      # out[0] is in the shift register
 
     def _sync(self):
-        if self.out is not None and self.world.now >= self.sent_at:
-            byte, self.out = self.out, None
-            self.sender.heard(byte)
+        while self.out and self.world.now >= self.sent_at:
+            self.sent_at += self.byte_cycles
+            self.sender.heard(self.out.pop(0))
         queue = self.sender.queue
         if not queue:
             self.next_at = None
@@ -499,45 +591,114 @@ class PlaceholderUart:
         if self.next_at is None:                         # the first bit of a block that was just asked for
             self.next_at = self.world.now + self.byte_cycles
         while queue and self.world.now >= self.next_at:
-            if self.sender.console and self.received is not None:
-                return                                   # a person who types waits; only the block transfer has a pace of its own
+            full = len(self.received) >= self.world.fifo(self.depth)
+            if self.sender.console and (full or not self.ctrl & self.EN):
+                self.next_at = self.world.now + self.byte_cycles      # a person who types waits; only the block transfer has a
+                return                                                # pace of its own
             byte = queue.pop(0)
-            if self.received is not None:
+            if full:
                 self.world.violation("UART: a received byte was lost, the last one was not taken in time")
-            if self.ctrl & 2:
-                self.received = byte
+                self.received.clear()
+            if self.ctrl & self.EN:
+                self.received.append(byte)
             self.next_at += self.byte_cycles
 
     def flush(self):
-        """The line goes on when the program has moved on without looking at it: the byte in the transmitter gets out."""
+        """The line goes on when the program has moved on without looking at it: the bytes in the transmitter get out."""
         self._sync()
 
     def sending(self):
         self._sync()
-        return self.out is not None
+        return bool(self.out)
+
+    # -- the interrupt line
+
+    def raised(self):
+        return bool(self.ctrl & self.EN and (self.ctrl & self.RXIE and self.received
+                                             or self.ctrl & self.TXIE and len(self.out) <= self.world.fifo(self.depth)))
+
+    def next_event(self):
+        """When the line may change without an access, or None."""
+        times = [self.sent_at] if self.out and self.ctrl & self.TXIE else []
+        if self.sender.queue and self.ctrl & self.RXIE and self.next_at is not None:
+            times.append(self.next_at)
+        return min(times, default=None)
+
+    # -- the bus side
 
     def read(self, offset, size):
         self._sync()
         if offset == 0:
-            byte, self.received = self.received, None
-            return byte or 0
+            if not self.received:
+                self.world.violation("UART: DATA read while there is no byte")
+                return 0
+            return self.received.pop(0)
         if offset == 4:
-            return (self.received is not None) | (self.out is None) << 1
-        return {8: self.set_divider, 12: self.ctrl}.get(offset, 0)
+            return bool(self.received) | (len(self.out) <= self.world.fifo(self.depth)) << 1 | (not self.out) << 2
+        return {8: self.ctrl, 12: self.set_divider}.get(offset, 0)
 
     def write(self, offset, size, value):
         self._sync()
         if offset == 0:
-            if self.out is not None:
-                self.world.violation("UART: byte written while the last one is still being sent")
-            if not self.ctrl & 1:
-                self.world.violation("UART: byte written while the transmitter is off")
+            if len(self.out) > self.world.fifo(self.depth):
+                self.world.violation("UART: byte written while the transmitter has no room")
+                return
+            if not self.ctrl & self.EN:
+                self.world.violation("UART: byte written while the UART is off")
+                return
+            if self.ctrl & self.FORMAT != 0x300:
+                self.world.violation(f"UART: control {self.ctrl:X}, the line is 8N1")
             if abs(self.set_divider - self.divider) > self.divider * 0.03:
                 self.world.violation(f"UART: divider {self.set_divider}, the line needs {self.divider:.1f}")
-            self.out, self.sent_at = value & 0xFF, self.world.now + self.byte_cycles
-        elif self.out is not None and offset in (8, 12):
-            self.world.violation("UART: set up again while a byte is being sent, the byte is cut off")
-        if offset == 8:
-            self.set_divider = value
-        elif offset == 12:
+            if not self.out:
+                self.sent_at = self.world.now + self.byte_cycles
+            self.out.append(value & 0xFF)
+        elif offset == 8:
+            if self.out and (self.ctrl ^ value) & (self.EN | self.FORMAT):
+                self.world.violation("UART: set up again while a byte is being sent, the byte is cut off")
+            if value & self.EN and not self.set_divider:
+                self.world.violation("UART: switched on without a divider")
             self.ctrl = value
+            if not value & self.EN:
+                self.received, self.out = [], []
+        elif offset == 12:
+            if self.out:
+                self.world.violation("UART: set up again while a byte is being sent, the byte is cut off")
+            self.set_divider = value & 0xFFFFF
+
+
+class Clocks:
+    """The clock controller of a chip that has one: a register file. What a stage does to it is judged, not simulated: the CPU keeps
+    its speed, so a change of a rate is a violation, "not in this model".
+
+        +04 divider of the bus clock, +08 divider and source of the SPI clock, +10 gates (1 = open)
+    """
+
+    SIZE, GATES = 0x100, 0x10
+    LINE = None
+
+    def __init__(self, world, values):
+        self.world, self.values = world, values
+        self.reset()
+
+    def reset(self):
+        self.regs = dict(self.values)
+
+    def open(self, bits):
+        return all(self.regs[self.GATES] >> bit & 1 for bit in bits)
+
+    def read(self, offset, size):
+        if offset not in self.regs or size != 4:
+            self.world.violation(f"clock controller: read of {size} bytes at {offset:02X}")
+            return 0
+        return self.regs[offset]
+
+    def write(self, offset, size, value):
+        if offset not in self.regs or size != 4:
+            self.world.violation(f"clock controller: write of {size} bytes at {offset:02X}")
+            return
+        if self.world.stage != "fw":
+            self.world.violation(f"clock controller: a loader writes {value:08X} to {offset:02X}")
+        if offset != self.GATES and value != self.regs[offset]:
+            self.world.violation(f"clock controller: {value:08X} to {offset:02X}: another rate is not in this model")
+        self.regs[offset] = value
