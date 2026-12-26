@@ -19,10 +19,16 @@ arm-none-eabi-gcc 13.3, `-Os`, Cortex-M3; cycles counted by hand from the disass
 boards without storage keep it and its test. Point 2: the latch for all storage stays. Point 5: `kw_dma_start()` does not judge the
 device side outside the closed blocks, and this is documented as a rule for the consumer (a constant of the devicetree): the
 register of a peripheral never advances, so a wrong one changes at most `width` bytes at one address, and the storage blocks are
-closed. An allow list is work for later. Added by the implementation: `kw_dma_start()` reads the caller's `struct kw_dma_xfer`
-again behind its checks; the structure must not change until the call returns, and a copy in the class core is work for later.
-Measured, against section 7: a flash data phase through the door costs 420 cycles a channel, not 210. The independent verification
-of this step was still running when this paragraph was written; what it changes is in its own record.
+closed. An allow list is work for later. Measured, against section 7: a flash data phase through the door costs about 450 cycles a channel, not 210.
+
+**After verification (2026-12-26, step `dma-direct-guard-fix`).** Four ways through were found and closed. (1) `stop()` and `left()`
+with a number that no channel has reach the registers of the block beside the controller; the design called them "never an
+address". `KW_DMA_SLOT()` is their first statement now, against a constant. (2) The caller's `struct kw_dma_xfer` changed while
+`kw_dma_start()` ran: the class core works on a copy in an image with a closed block; without one it still reads the structure
+again, so it must not change until the call returns. (3) `kw_dma_stop()`, `kw_dma_release()` and a timed-out `kw_dma_wait()` of a
+stranger cut a running data phase of a flash, and the flash driver took it for done: `KW_EPERM` now, unless the caller holds the
+bus. (4) A forged pass of the door: `KW_DMA_ISSUE()` asks for the bus as well. Not closed, a limit of section 9: `lli_bus` and
+`prog_bus` in the RAM of the drivers. The code and `doc/drivers.md` are right where this note differs.
 
 ---
 
