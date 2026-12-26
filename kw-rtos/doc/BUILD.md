@@ -98,11 +98,12 @@ python3 scripts/kwbuild.py --boards ref_m3,ref_m3_r2
 | `qemu_m4f` | `mps2_an386` | `cortex-m4f` (또는 `cortex-m4`) | 1 | 같음. FPU |
 | `qemu_m7f` | `mps2_an500` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 1 | 같음. FPU, 캐시 |
 | `ref_m0` | `kwref_arm` | `cortex-m0` | 2 | 예제 |
-| `ref_m3` | `kwref_arm` | `cortex-m3` | 4 | 모든 예제 |
+| `ref_m3` | `kwref_arm_m3` | `cortex-m3` | 2 | 모든 예제. ROM과 BL1이 같은 칩에 있어서 부팅 사슬 전체를 시험하는 보드 ([boot.md](boot.md#사슬-전체의-시험)) |
+| `ref_m3_n` | `kwref_arm_m3` | `cortex-m3` | 2 | 파생 예: eMMC가 없고 부팅 슬롯이 SPI 플래시에 있다. 이것도 사슬로 시험한다 |
 | `ref_m3_r2` | `kwref_arm_r1` | `cortex-m3` | 4 | 파생 예: 칩 개정판을 쓰는 보드 개정판 |
 | `ref_m3_b` | `kwref_arm_b` | `cortex-m3` | 4 | 파생 예: PL080 자리에 DMA-330이 있는 칩 |
-| `ref_m3_pio` | `kwref_arm` | `cortex-m3` | 4 | 파생 예: SPI 플래시에 DMA를 쓰지 않는다 |
-| `ref_m3_q` | `kwref_arm` | `cortex-m3` | 4 | 파생 예: SPI 컨트롤러 두 종류에 플래시가 하나씩 |
+| `ref_m3_pio` | `kwref_arm_m3` | `cortex-m3` | 2 | 파생 예: SPI 플래시에 DMA를 쓰지 않는다 |
+| `ref_m3_q` | `kwref_arm_m3` | `cortex-m3` | 2 | 파생 예: SPI 컨트롤러 두 종류에 플래시가 하나씩 |
 | `ref_m4f` | `kwref_arm` | `cortex-m4f` (또는 `cortex-m4`) | 2 | 예제 |
 | `ref_m7f` | `kwref_arm` | `cortex-m7f` (또는 `cortex-m7fd`, `cortex-m7`) | 2 | 예제 |
 | `ref_rv32` | `kwref_rv32` | `rv32imc` | 2 | 예제의 문법 검사만. 포트를 어셈블하거나 실행해 본 적이 없다. 이름을 적을 때만 빌드한다 |
@@ -314,7 +315,7 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 
 ```sh
 python3 scripts/kwimg.py info build/ref_m3-make/images/smp_demo/smp_demo.img
-python3 scripts/kwimg.py verify build/ref_m3-make/images/smp_demo/smp_demo.img --chip 0x4B70 --board 0x0011 --rom 1
+python3 scripts/kwimg.py verify build/ref_m3-make/images/smp_demo/smp_demo.img --chip 0x4B03 --board 0x0011 --rom 4
 ```
 
 `info`는 헤더를 보여 준다. `verify`는 그 칩과 보드의 로더가 이 파일을 시작할지 알려 준다. 시작하지 않으면 거부 코드와 이유가 나오고 종료 상태가 1이다. 옵션을 주지 않아 확인하지 못한 항목은 `not checked`로 나온다.
@@ -333,7 +334,7 @@ python3 scripts/kwimg.py verify build/ref_m3-make/images/smp_demo/smp_demo.img -
 
 ```sh
 FW=build/ref_m3-make/images/smp_demo/smp_demo.elf
-ARGS="--version 2 --cpu cortex-m3 --id 0x4B70:0x0011 --code-ram 0x10000000:0x20000 --loader-size 0x4000"
+ARGS="--version 2 --cpu cortex-m3 --id 0x4B03:0x0011 --code-ram 0x10000000:0x20000 --loader-size 0x4000"
 python3 scripts/kwimg.py pack $FW -o build/signed.img $ARGS --sig-size 68 --to-sign build/to-sign.bin
 python3 -c "import sys; sys.stdout.buffer.write(b'\x01\x80\x40\x00' + bytes(64))" > build/sig.bin
 python3 scripts/kwimg.py pack $FW -o build/signed.img $ARGS --sig build/sig.bin

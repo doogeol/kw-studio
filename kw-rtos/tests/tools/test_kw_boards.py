@@ -235,14 +235,15 @@ class Show(ToolTest):
     def test_diff(self):
         self.assertEqual(self.go('diff', 'board', 'ref_m3_s', 'ref_m3_s'), '')
         rows = {r['name']: r for r in json.loads(self.go('diff', 'board', 'ref_m3_s', 'ref_m3', '--json', status=1))}
-        self.assertEqual((rows['KW_CFG_NUM_CORES']['ref_m3_s'], rows['KW_CFG_NUM_CORES']['ref_m3']), ('2', '4'))
+        self.assertEqual((rows['KW_CFG_CPU_HZ']['ref_m3_s'], rows['KW_CFG_CPU_HZ']['ref_m3']), ('100000000', '8000000'))
+        self.assertNotIn('KW_CFG_NUM_CORES', rows)                      # said by both, and the same
         self.assertTrue(rows['device i2c0 reg']['ref_m3_s file'].startswith('soc/kwref_arm_s/'))
         self.assertEqual(rows['device dma0']['ref_m3_s'], '-')
         self.assertNotIn('device dma0 reg', rows)                       # one line for a device that one board does not have
         self.assertNotIn('KW_CFG_TICK_HZ', rows)
         text = self.go('diff', 'board', 'ref_m3_s', 'ref_m3', status=1)
         self.assertEqual(len(text.rstrip('\n').split('\n')), len(rows))
-        self.assertIn('KW_CFG_NUM_CORES: 2 (boards/ref_m3_s/board.cmake) | 4 (boards/ref_m3/board.cmake)', text)
+        self.assertRegex(text, r'KW_CFG_CPU_HZ: 100000000 \(include/kw/kw_config\.h:\d+\) \| 8000000 \(soc/kwref_arm_m3/soc\.cmake\)')
 
 
 if __name__ == '__main__':

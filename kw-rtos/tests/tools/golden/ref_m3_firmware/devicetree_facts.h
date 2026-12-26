@@ -11,7 +11,7 @@
 #define KW_DT_DATA_RAM_BASE   0x20000000   /* /memory@20000000 */
 #define KW_DT_DATA_RAM_SIZE   0x00010000
 #define KW_DT_LOADER_RAM_SIZE 0x00004000   /* end of the code RAM: left to the loader (kw,loader-ram-size) */
-#define KW_DT_NUM_CPUS        4            /* /cpus */
+#define KW_DT_NUM_CPUS        2            /* /cpus */
 #define KW_DT_IRQ_LINES       32           /* lines of the interrupt controller */
 #define KW_DT_NUM_IRQS        11           /* highest line used by this image + 1, without the IPI */
 #define KW_DT_NUM_HW_IRQS     0            /* lines of hardware without a driver, the IPI apart */

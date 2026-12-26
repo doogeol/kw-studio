@@ -12,6 +12,7 @@
 - [전원이 끊기면](#전원이-끊기면)
 - [공장에서 준비할 것](#공장에서-준비할-것)
 - [거절될 때](#거절될-때)
+- [사슬 전체의 시험](#사슬-전체의-시험)
 
 ## 무엇이 펌웨어를 시작하나
 
@@ -79,6 +80,8 @@ kw_add_image(product COMPONENTS kernel work arch arch_kernel arch_common soc boa
 ## 애플리케이션이 할 일
 
 시작할 때의 순서가 중요하다.
+
+이 순서로 시작하는 예제가 `samples/boot_shell`이다. 확정만은 스스로 하지 않고 `update confirm`에 맡긴다.
 
 ```c
 #include <kw/boot.h>
@@ -268,3 +271,18 @@ python3 scripts/kwimg.py medium --layout 2 -o build/emmc-user.bin --slot 3=build
 | `error: no such device (-14)` | 정보 블록이 없거나, 블록에 적힌 저장 장치의 번호를 이 펌웨어가 모르거나, 저장 장치가 준비되지 않았거나, `kw_update_init()`이 아직 성공하지 않았다 |
 
 헤더의 코드는 `python3 scripts/kwimg.py verify`로 보내기 전에 PC에서 알아볼 수 있다. 시작하지 못한 슬롯의 코드는 `boot`가 보여 준다.
+
+## 사슬 전체의 시험
+
+보드 `ref_m3`(슬롯이 eMMC의 부트 영역)와 `ref_m3_n`(슬롯이 SPI NOR)의 칩 `kwref_arm_m3`은 ROM 프로젝트와 BL1 프로젝트에도 같은 번호와 같은 메모리 맵으로 있다. 그래서 세 프로젝트가 저마다 만든 파일이 차례로 이어서 돈다. 실제 칩은 없고, 주소와 번호는 모두 임시 값이다.
+
+```sh
+python3 scripts/kw build ref_m3 ref_m3_n -t boot_shell      # build/<보드>/images/boot_shell/boot_shell.img
+```
+
+이 파일을 완성된 `rom.bin`, `bl1.img`와 함께 돌리는 시험은 이 트리 밖에 있다. 시험은 파일만 받고, 이 트리에는 그 시험을 위한 코드가 없다.
+
+- `min_bl1`이 0이므로 파일 하나가 두 길 모두에 쓰인다. ROM이 바로 시작하는 길과 BL1을 거치는 길이다.
+- 로더는 클록을 건드리지 않는다. CPU는 리셋한 때의 8 MHz로 돌고, `KW_CFG_CPU_HZ`는 `soc/kwref_arm_m3/soc.cmake`에 있다. 정보 블록이 다른 클록이나 더 많은 코어를 말하면 `kw_boot_init()`이 `kw_fatal_hook(6)`으로 멈춘다.
+- 펌웨어로 넘어온 때 `VTOR`은 ROM의 표를 가리킨다. 리셋 코드가 자기 표로 바꾼다.
+- 이 칩의 로더에는 아직 워치독 드라이버가 없다. 그래서 `boot_shell`도 워치독을 끄고, 시험 중에 멈춘 이미지는 누가 리셋해야 돌아온다.

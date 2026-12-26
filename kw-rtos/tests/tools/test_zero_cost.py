@@ -22,7 +22,7 @@ import ratchet                                                                  
 
 DATA = os.path.join(ROOT, 'tests', 'tools', 'data')
 PARTS = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc fmt err shell'
-BOARDS = {'ref_m3': 0, 'emu_m0': 1}                     # board -> column of its load limit
+BOARDS = {'ref_m3_r2': 0, 'emu_m0': 1}                  # board -> column of its load limit; r2: the Cortex-M3 with four cores
 SLACK = 1.03                                            # with GCC 13.3; ratchet.py has more for the bytes of other versions
 # Names that only the components define, and the sections that go with it.
 OURS = re.compile(r'(__)?kw_(log|crash|sup|recovery|mline|xfer|diag|trig|image_info|build_(id|word))(_|$)|kw_status_')
@@ -115,9 +115,9 @@ class ZeroCost(BuildSystem):
         sources += [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.endswith('.c')]
         with open(os.path.join(folder, 'CMakeLists.txt'), encoding='utf-8') as f:
             guards = {file: option for option, files in re.findall(r'SOURCES_IF KW_CFG_(\w+)\s+([^)\n]*)', f.read()) for file in files.split()}
-        options = self.read('ref_m3', 'images', 'off', 'cflags.txt').split('\n')
-        options += ['-I', self.at('ref_m3', 'gen', 'source')]       # kw_build_info.h: only sets with the identity have the path
-        auto = self.at('ref_m3', 'images', 'off', 'kw_autoconf.h')
+        options = self.read('ref_m3_r2', 'images', 'off', 'cflags.txt').split('\n')
+        options += ['-I', self.at('ref_m3_r2', 'gen', 'source')]       # kw_build_info.h: only sets with the identity have the path
+        auto = self.at('ref_m3_r2', 'images', 'off', 'kw_autoconf.h')
         self.assertIn(auto, options)
         with open(auto, encoding='utf-8') as f:
             text = f.read()

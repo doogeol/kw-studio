@@ -26,7 +26,8 @@ class Refused(BuildSystem):
                  r"to the binding of \"kw,placeholder-uart\" \(did you mean 'current-speed'\?\)"),
                 ('current-speed = <115200>;', 'current-speed = <SPEED>;', r"board\.dts:\d+: error: unexpected 'SPEED' in a cell list"),
                 ('#include "soc.dtsi"', '#include "sok.dtsi"', r"board\.dts:\d+:\d+: fatal error: '?sok\.dtsi"),
-                ('#define KWREF_CPU_M3', '#define KWREF_CPU_M7F',
+                ('#define KWREF_CPU_M3', '#define KWREF_CPU_M7F', r'soc\.dtsi:\d+:\d*:? *error: #error .*this chip has a Cortex-M3'),
+                ('#include "soc.dtsi"', '#include "soc.dtsi"\n&cpu0 { compatible = "arm,cortex-m7"; };\n&cpu1 { compatible = "arm,cortex-m7"; };',
                  r'/cpus describes "arm,cortex-m7", the board builds for "arm,cortex-m3" \(KW_CPU=cortex-m3\)')):
             with self.subTest(new), self.edit(BOARD, swap=[(old, new)]):
                 self.refuse(pattern, 'ref_m3')
@@ -64,7 +65,7 @@ class Refused(BuildSystem):
         with self.edit(BUILD, append='kw_chain_file(BOARD board.dts dts)\nkw_dts_generate(dt_one BOARD_DTS ${dts} MODULES xspmi)\n'
                        + show % 'one' + 'kw_dts_generate(dt_two)\n' + show % 'two'):
             r = self.configure('ref_m3')
-            self.expect(r, 0, r'one: \[4\] \[arm,cortex-m3\] \[0x00020000\] \[clk_reg;xuart;.*\] \[clock/clk_reg\.c;.*\] \[1\]')
+            self.expect(r, 0, r'one: \[2\] \[arm,cortex-m3\] \[0x00020000\] \[clk_reg;xuart;.*\] \[clock/clk_reg\.c;.*\] \[1\]')
             self.assertIn('two: [0] [] [] [] [] [0]', r.text)
         with self.edit(BUILD, append='kw_dts_generate(dt_bad ROOTS uart0)\n'):
             self.refuse(r'kw_dts_generate\(dt_bad\): unknown argument: ROOTS;uart0', 'ref_m3')

@@ -294,7 +294,7 @@ class ConfigureRefused(BuildSystem):
                 self.refuse(pattern, 'ref_m3')
 
     def test_tick_that_the_timer_cannot_count(self):
-        for board, *args in (('ref_m3', '-DKW_CFG_TICK_HZ=5'), ('emu_m0', '-DKW_CFG_TICK_HZ=5'),
+        for board, *args in (('ref_m3', '-DKW_CFG_CPU_HZ=100000000', '-DKW_CFG_TICK_HZ=5'), ('emu_m0', '-DKW_CFG_TICK_HZ=5'),
                              ('ref_m3', '-DKW_CFG_CPU_HZ=400000000', '-DKW_CFG_TICK_HZ=23'),
                              ('ref_m3', '-DKW_CFG_CPU_HZ=134217736', '-DKW_CFG_TICK_HZ=8'),
                              ('ref_m3', '-DKW_CFG_CPU_HZ=100000', '-DKW_CFG_TICK_HZ=100000')):
@@ -754,7 +754,7 @@ class Derived(BuildSystem):
         self.assertIn('#260', self.function(os.path.join(tree, 'images/smp_demo/smp_demo.elf'), 'kw_arch_irq_disable'))
 
         # a change in the base reaches the derivative
-        with self.edit('boards/ref_m3/board.cmake', swap=[('KW_CFG_NUM_CORES=4', 'KW_CFG_NUM_CORES=4 KW_CFG_SHELL_LINE=72')]):
+        with self.edit('boards/ref_m3/board.cmake', swap=[('KW_CFG_NUM_CORES=2', 'KW_CFG_NUM_CORES=2 KW_CFG_SHELL_LINE=72')]):
             self.expect(self.build(tree, 'smp_demo'), 0, 'Building C')
             self.assertRegex(self.read('mine/images/smp_demo/kw_autoconf.h'), r'SHELL_LINE +72 +/\* board ref_m3 in')
             with self.edit_budget('boards/ref_m3/budgets.conf', 'smp_demo load=100\n'):

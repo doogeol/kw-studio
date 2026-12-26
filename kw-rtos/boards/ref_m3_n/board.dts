@@ -1,0 +1,52 @@
+/*
+ * TEMPORARY example of a derived board (placeholder): ref_m3 without eMMC. The four boot slots lie in the SPI NOR, at the places
+ * of the boot contract, in front of the partition of the application. Only the differences.
+ */
+#include <ref_m3/board.dts>
+
+&emmc_dw {
+	status = "disabled";
+	/delete-node/ card@0;
+};
+
+&nor0 {
+	partitions {
+		/delete-node/ partition@100000;		/* written again behind the slots: partitions stand in their order */
+
+		partition@0 {
+			label = "bl1-a";
+			kw,index = <1>;
+			reg = <0x00000000 KB(64)>;
+		};
+
+		partition@10000 {
+			label = "bl1-b";
+			kw,index = <2>;
+			reg = <0x00010000 KB(64)>;
+		};
+
+		partition@20000 {
+			label = "fw-a";
+			kw,index = <3>;
+			reg = <0x00020000 KB(448)>;
+		};
+
+		partition@90000 {
+			label = "fw-b";
+			kw,index = <4>;
+			reg = <0x00090000 KB(448)>;
+		};
+
+		partition@100000 {
+			label = "nor-data";
+			kw,index = <9>;
+			reg = <0x00100000 KB(1024)>;
+		};
+	};
+};
+
+/ {
+	aliases {
+		/delete-property/ mmc0;
+	};
+};

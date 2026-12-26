@@ -19,12 +19,11 @@ hardware without a driver:
 nodes that were left out:
   /soc/serial@40002000                         status = "disabled"
   /soc/spi@4000c000                            status = "disabled"
-  /soc/mmc@40006000                            status = "disabled"
 
 interrupt lines: 11 table rows of 5 bytes for 6 used lines
 
 partitions:
-    9  nor-data   on nor0     area 0  start 0x00000000  count 0x00100000
+    9  nor-data   on nor0     area 0  start 0x00100000  count 0x00100000
     8  fs         on emmc_dw  area 0  start 0x00000800  count 0x00020000
     1  bl1-a      on emmc_dw  area 1  start 0x00000000  count 0x00000080  closed for writing
     3  fw-a       on emmc_dw  area 1  start 0x00000080  count 0x00000380  closed for writing
@@ -37,7 +36,6 @@ chip selects closed to the bus API:
 eMMC hosts: raw commands refused
   emmc_dw   driver dw_mshc
   registers 0x40005000..0x40005fff closed to DMA: /soc/mmc@40005000
-  registers 0x40006000..0x40006fff closed to DMA: /soc/mmc@40006000 (disabled)
 
 notes:
   /soc/spi@40004000: 'interrupts' is not used: driver "xspi" has no interrupt handler

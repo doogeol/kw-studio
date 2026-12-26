@@ -187,6 +187,8 @@ def board(ctx, a):
     if a.same_identity:
         raise Stop('--same-identity needs --from BASE')
     like = next((b for b in every.values() if b.soc == a.soc and (not a.cpu or b.cpu == a.cpu)), None)
+    if a.cpu and not like:                  # only a chip derived from this one has a board with this CPU: it tells soc.dtsi the same
+        like = next((b for b in every.values() if b.cpu == a.cpu and a.soc in known.get(b.soc, (0, ()))[1]), None)
     cpu = a.cpu or (like and like.cpu)
     if not cpu:
         raise Stop(f'--cpu: no other board has the chip {a.soc}: say which CPU kind it is')

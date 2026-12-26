@@ -71,7 +71,7 @@ class Files(litetree.LiteTest):
     def test_derived(self):
         """Only the base and the numbers."""
         self.new('soc', 'chip2', '--from', 'kwref_arm')
-        self.new('soc', 'chip_r2', '--from', 'kwref_arm', '--same-identity')
+        self.new('soc', 'chip_r2', '--from', 'kwref_arm_m3', '--same-identity')
         self.new('board', 'mine', '--from', 'ref_m3', '--soc', 'chip2')
         self.new('board', 'mine_r2', '--from', 'ref_m3', '--soc', 'chip_r2', '--same-identity')
         self.assertEqual(set(files(self.at('root'))), {'soc/chip2/soc.cmake', 'soc/chip_r2/soc.cmake', 'boards/mine/board.cmake',
@@ -112,7 +112,8 @@ class Files(litetree.LiteTest):
                 (2, 'needs --soc', 'board', 'x'), (2, 'needs --cpu', 'soc', 'x'), (2, 'did you mean cortex-m3', 'soc', 'x', '--cpu', 'cortexm3'),
                 (1, 'no board "sim" to derive', 'board', 'x', '--from', 'sim'), (2, 'another CPU kind', 'board', 'x', '--from', 'ref_m3', '--cpu', 'cortex-m0'),
                 (2, 'needs --from', 'board', 'x', '--soc', 'kwref_arm', '--same-identity'),
-                (1, 'no silicon revision', 'board', 'x', '--from', 'ref_m3', '--soc', 'kwref_arm_s', '--same-identity'),
+                (1, 'no silicon revision', 'board', 'x', '--from', 'ref_m0', '--soc', 'kwref_arm_s', '--same-identity'),
+                (1, 'neither is derived', 'board', 'x', '--from', 'ref_m3', '--soc', 'kwref_arm_s', '--same-identity'),
                 (1, 'no revision of', 'board', 'x', '--from', 'ref_m3', '--soc', 'emu_m3', '--same-identity'),
                 (2, 'did you mean watchdog', 'driver', 'x', '--class', 'watchdogs'), (2, 'no class "test"', 'driver', 'x', '--class', 'test'),
                 (2, 'the class hwlock is not written', 'driver', 'x', '--class', 'hwlock'),

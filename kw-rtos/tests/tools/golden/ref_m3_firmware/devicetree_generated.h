@@ -109,7 +109,7 @@ extern const struct kw_unbound kw_unbound[KW_DT_NUM_UNBOUND];
 /* Fixed partitions as numbers: START and SIZE in units of the storage device, AREA = eMMC hardware
  * area, INDEX = kw,index of the board file: the same in every image, release and derived board.
  * DEVICE and CLASS (kw/class.h) say where the partition is. */
-#define KW_DT_PART_NOR_DATA_START  0x00000000u   /* "nor-data" on nor0 */
+#define KW_DT_PART_NOR_DATA_START  0x00100000u   /* "nor-data" on nor0 */
 #define KW_DT_PART_NOR_DATA_SIZE   0x00100000u
 #define KW_DT_PART_NOR_DATA_AREA   0u
 #define KW_DT_PART_NOR_DATA_INDEX  9u
@@ -220,8 +220,7 @@ extern const struct kw_device *const kw_mmc_hosts[KW_DT_MMC_HOSTS];
 /* 1 if `addr` is a register of an eMMC host, whether its node is enabled or not. */
 static inline int kw_dt_mmc_reg(uint32_t addr)
 {
-    return addr - 0x40005000u < 0x00001000u ||
-           addr - 0x40006000u < 0x00001000u;
+    return addr - 0x40005000u < 0x00001000u;
 }
 
 #endif /* KW_CFG_DRIVER_MODEL */

@@ -1,0 +1,15 @@
+/*
+ * PLACEHOLDER reference chip with a Cortex-M3 (soc.cmake): the template kwref_arm with two cores and with the DesignWare Mobile
+ * Storage Host as its only eMMC host. Only the differences.
+ */
+#if defined(KWREF_CPU_M0) || defined(KWREF_CPU_M4F) || defined(KWREF_CPU_M7F)
+#error "soc/kwref_arm_m3/soc.dtsi: this chip has a Cortex-M3"
+#endif
+#ifndef KWREF_CPU_M3
+#define KWREF_CPU_M3
+#endif
+#include <kwref_arm/soc.dtsi>
+
+/delete-node/ &cpu3;
+/delete-node/ &cpu2;
+/delete-node/ &emmc_sdhci;

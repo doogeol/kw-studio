@@ -6,7 +6,7 @@
 # bytes are kw_log.c; the rest is mline, the work queue and the write path of the console, which the image had no use for). xfer (640 of its
 # bytes are kw_xfer.c; the rest is mline, the CRC and what the shell offers for it, which the other parts share).
 # The RAM of log: 876 bytes, and 208 for the idle stack of each core (KW_IDLE_STACK_LOG in kw/kw_config.h). The number is that of the
-# four cores of ref_m3; emu_m0 has two and takes 416 less.
+# four cores of ref_m3_r2; emu_m0 has two and takes 416 less.
 # part      base          on                                        load_m3 load_m0 ram
 info        -             KW_CFG_IMAGE_INFO=1                            64      64    0
 counters    -             KW_CFG_COUNTERS=1                              24      24    8

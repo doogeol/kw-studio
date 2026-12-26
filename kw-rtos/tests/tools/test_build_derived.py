@@ -20,7 +20,7 @@ FLASH = '''#include <ref_m3/board.dts>
 	spi-tx-bus-width = <1>;
 
 	partitions {
-		/delete-node/ partition@0;
+		/delete-node/ partition@100000;
 
 		partition@80000 {
 			label = "nor-data";

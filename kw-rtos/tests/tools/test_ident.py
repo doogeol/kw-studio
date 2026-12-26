@@ -141,7 +141,7 @@ int main(void)
 '''
 PARTS = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc mline diag'
 # board -> chip id, board id, CPU, flag KW_IMAGE_F_PLACEHOLDER
-BOARDS = {'ref_m3': (0x4B70, 0x11, 'cortex-m3', 2), 'emu_m0': (0x4B01, 1, 'cortex-m0', 0)}
+BOARDS = {'ref_m3': (0x4B03, 0x11, 'cortex-m3', 2), 'emu_m0': (0x4B01, 1, 'cortex-m0', 0)}
 
 
 class Images(BuildSystem):

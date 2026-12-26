@@ -365,10 +365,6 @@
   [
    "/soc/spi@4000c000",
    "status = \"disabled\""
-  ],
-  [
-   "/soc/mmc@40006000",
-   "status = \"disabled\""
   ]
  ],
  "memory": {
@@ -396,11 +392,6 @@
    1073762304,
    4096,
    "/soc/mmc@40005000"
-  ],
-  [
-   1073766400,
-   4096,
-   "/soc/mmc@40006000"
   ]
  ],
  "mmc_sources": [
@@ -449,14 +440,6 @@
   "/cpus/cpu@1": {
    "compatible": "soc/kwref_arm/soc.dtsi:65",
    "reg": "soc/kwref_arm/soc.dtsi:65"
-  },
-  "/cpus/cpu@2": {
-   "compatible": "soc/kwref_arm/soc.dtsi:66",
-   "reg": "soc/kwref_arm/soc.dtsi:66"
-  },
-  "/cpus/cpu@3": {
-   "compatible": "soc/kwref_arm/soc.dtsi:67",
-   "reg": "soc/kwref_arm/soc.dtsi:67"
   },
   "/memory@10000000": {
    "device_type": "soc/kwref_arm/soc.dtsi:51",
@@ -692,10 +675,10 @@
    "#size-cells": "boards/ref_m3/board.dts:79",
    "compatible": "boards/ref_m3/board.dts:77"
   },
-  "/soc/spi@40004000/flash@0/partitions/partition@0": {
-   "kw,index": "boards/ref_m3/board.dts:83",
-   "label": "boards/ref_m3/board.dts:82",
-   "reg": "boards/ref_m3/board.dts:84"
+  "/soc/spi@40004000/flash@0/partitions/partition@100000": {
+   "kw,index": "boards/ref_m3/board.dts:85",
+   "label": "boards/ref_m3/board.dts:84",
+   "reg": "boards/ref_m3/board.dts:86"
   },
   "/soc/spmi@40009000": {
    "#address-cells": "soc/kwref_arm/soc.dtsi:283",
@@ -704,22 +687,22 @@
    "compatible": "soc/kwref_arm/soc.dtsi:279",
    "interrupts": "soc/kwref_arm/soc.dtsi:281",
    "reg": "soc/kwref_arm/soc.dtsi:280",
-   "status": "boards/ref_m3/board.dts:102"
+   "status": "boards/ref_m3/board.dts:104"
   },
   "/soc/timer@4000a000": {
    "clocks": "soc/kwref_arm/soc.dtsi:292",
    "compatible": "soc/kwref_arm/soc.dtsi:289",
    "interrupts": "soc/kwref_arm/soc.dtsi:291",
    "reg": "soc/kwref_arm/soc.dtsi:290",
-   "status": "boards/ref_m3/board.dts:91"
+   "status": "boards/ref_m3/board.dts:93"
   },
   "/soc/watchdog@40008000": {
    "clocks": "soc/kwref_arm/soc.dtsi:274",
    "compatible": "soc/kwref_arm/soc.dtsi:272",
-   "kw,always-on": "boards/ref_m3/board.dts:97",
+   "kw,always-on": "boards/ref_m3/board.dts:99",
    "reg": "soc/kwref_arm/soc.dtsi:273",
-   "status": "boards/ref_m3/board.dts:95",
-   "timeout-sec": "boards/ref_m3/board.dts:96"
+   "status": "boards/ref_m3/board.dts:97",
+   "timeout-sec": "boards/ref_m3/board.dts:98"
   }
  },
  "partitions": [
@@ -731,7 +714,7 @@
    "index": 9,
    "label": "nor-data",
    "read_only": false,
-   "start": 0,
+   "start": 1048576,
    "storage": "nor0"
   },
   {

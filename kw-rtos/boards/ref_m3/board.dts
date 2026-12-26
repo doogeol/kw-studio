@@ -1,6 +1,6 @@
-/* Reference board, Cortex-M3. The SoC is made up: see soc/kwref_arm/soc.dtsi. */
+/* Reference board, Cortex-M3. The SoC is made up: see soc/kwref_arm_m3/soc.dtsi and the template it is derived from. */
 /dts-v1/;
-#define KWREF_CPU_M3		/* TEMPORARY: the placeholder SoC stands for four chips, see its soc.dtsi */
+#define KWREF_CPU_M3		/* TEMPORARY: for a derived board with another chip of the template, see its soc.dtsi */
 #include "soc.dtsi"
 #include <kw/dt-bindings/spi_nor.h>
 
@@ -78,10 +78,12 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 
-			partition@0 {		/* the boot slots are on the eMMC: this chip is free for the application */
+			/* The boot slots are on the eMMC. The first MiB stays free all the same: the ROM of the chip knows no
+			 * board and looks for slots there, too. */
+			partition@100000 {
 				label = "nor-data";
 				kw,index = <9>;
-				reg = <0x00000000 KB(1024)>;
+				reg = <0x00100000 KB(1024)>;
 			};
 		};
 	};

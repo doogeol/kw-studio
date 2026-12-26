@@ -17,10 +17,11 @@ By hand: no log proves these items. The level counts only if somebody has checke
 | qemu_m4f | qemu_m3 | mps2_an386 <- mps2 | cortex-m4f | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m7f | qemu_m3 | mps2_an500 <- mps2 | cortex-m7f | - | no port-check.json |  |  |  |  |  | emulated |
 | ref_m0 |  | kwref_arm | cortex-m0 | - | no port-check.json |  |  |  |  |  |  |
-| ref_m3 |  | kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
+| ref_m3 |  | kwref_arm_m3 <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
 | ref_m3_b | ref_m3 | kwref_arm_b <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
-| ref_m3_pio | ref_m3 | kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
-| ref_m3_q | ref_m3 | kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
+| ref_m3_n | ref_m3 | kwref_arm_m3 <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
+| ref_m3_pio | ref_m3 | kwref_arm_m3 <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
+| ref_m3_q | ref_m3 | kwref_arm_m3 <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
 | ref_m3_r2 | ref_m3 | kwref_arm_r1 <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
 | ref_m3_s | ref_m3 | kwref_arm_s <- kwref_arm | cortex-m3 | - | no port-check.json |  |  |  |  |  |  |
 | ref_m4f |  | kwref_arm | cortex-m4f | - | no port-check.json |  |  |  |  |  |  |

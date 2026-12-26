@@ -22,7 +22,7 @@ FROM_BINDINGS = ('kw/class.h', 'kw/dtcfg/dw_mshc.h', 'kw/dtcfg/xspmi.h')      # 
 def made():
     """{file name: text}"""
     with tempfile.TemporaryDirectory(prefix='kwdt-') as d:
-        dt_run.generate(d, [os.path.join(dt_run.ROOT, 'boards', 'ref_m3', 'board.dts')], dt_run.search_path(['kwref_arm'], ['ref_m3']),
+        dt_run.generate(d, [os.path.join(dt_run.ROOT, 'boards', 'ref_m3', 'board.dts')], dt_run.search_path(['kwref_arm_m3', 'kwref_arm'], ['ref_m3']),
                         '--modules', 'xspmi')
         common = dt_run.headers(os.path.join(d, 'common'))
         names = [n for n in os.listdir(d) if n.startswith('devicetree_')] + [OF_IMAGE]

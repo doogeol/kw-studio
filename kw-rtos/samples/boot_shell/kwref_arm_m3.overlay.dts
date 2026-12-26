@@ -1,0 +1,31 @@
+/*
+ * What the sample boot_shell needs of the chip: clocks, UART, SPI controller, eMMC host. The flash works without DMA. No driver of a
+ * device that is off comes into the image. The watchdog is off as well: no loader of this chip knows one yet.
+ */
+&i2c0 {
+	status = "disabled";
+};
+
+&dma0 {
+	status = "disabled";
+};
+
+&timer0 {
+	status = "disabled";
+};
+
+&spmi0 {
+	status = "disabled";
+};
+
+&wdt0 {
+	status = "disabled";
+};
+
+/ {
+	aliases {
+		/delete-property/ i2c0;
+		/delete-property/ spmi0;
+		/delete-property/ wdt0;
+	};
+};

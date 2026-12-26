@@ -23,10 +23,10 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 
-			partition@0 {
+			partition@100000 {
 				label = "nor-data";
 				kw,index = <9>;			/* the number that it has on ref_m3 */
-				reg = <0x00000000 KB(1024)>;
+				reg = <0x00100000 KB(1024)>;
 			};
 		};
 	};

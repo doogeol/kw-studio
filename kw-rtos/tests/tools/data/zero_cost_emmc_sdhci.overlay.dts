@@ -1,4 +1,4 @@
-/* The board with its other eMMC controller. */
+/* The board with the other eMMC controller, at the address that the template kwref_arm gives it. */
 / {
 	aliases {
 		mmc0 = &emmc_sdhci;
@@ -7,6 +7,14 @@
 &emmc_dw {
 	status = "disabled";
 };
-&emmc_sdhci {
-	status = "okay";
+&{/soc} {
+	emmc_sdhci: mmc@40006000 {
+		compatible = "snps,dwcmshc-sdhci";
+		reg = <0x40006000 0x1000>;
+		interrupts = <6 2>;
+		clocks = <&clkc KWREF_CLK_MMC_CIU>;
+		clock-names = "core";
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
 };

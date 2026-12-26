@@ -89,6 +89,7 @@ lib/utils/              커널 없이 쓰는 작은 함수: CRC-32 (kw/crc.h), �
 samples/native/         첫 애플리케이션: 같은 소스를 펌웨어에 넣기도, 프로그램 파일로 만들기도 한다
 samples/smp_demo/       스레드와 액터가 여러 코어에서 도는 예제
 samples/i2c_target/     I2C 타깃(슬레이브) 예제: 레지스터, 함수가 길이와 답을 정하는 커맨드, 스레드가 잇는 프레임
+samples/boot_shell/     ROM이나 BL1이 시작하고 현장에서 업데이트하는 펌웨어의 시작 순서와, 명령 boot와 update가 있는 쉘
 samples/emmc_fs/        eMMC의 파티션에 파일 시스템을 올리는 예제: 켜진 횟수와 기록
 samples/two_users/      두 스레드가 플래시 칩 하나와 콘솔 하나를 함께 쓰는 예제: 드라이버가 지키는 것과 쓰는 쪽이 지킬 것
 samples/trig_vsync/     화면의 프레임에 맞춰 일하는 예제: 장면마다 목록, 붙여 둔 작업, 한 프레임에만 도는 작업
