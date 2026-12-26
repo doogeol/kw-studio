@@ -115,6 +115,8 @@ SENSOR = {'none/sensor': {"compatible": "acme,sensor", "driver": "sensor", "on-b
 SENSE = 'x%d: sensor@%x { compatible = "acme,sensor"; reg = <%d>; };'
 PINS = {'spi/acme_spi': {"compatible": "acme,spi", "driver": "acme_spi", "class": "spi", "bus": "spi", "ignore": ["cs-gpios"],
                          "fields": [{"name": "flash_cs", "type": "flash-cs"}]}}
+PINS_DMA = {'spi/acme_spi': dict(PINS['spi/acme_spi'], fields=PINS['spi/acme_spi']['fields'] + [
+    {"name": "dma", "type": "dev", "phandles": "dmas", "entry": "rx-tx", "class": "dma", "optional": True}])}
 DMA2 = DMA.replace('dma0:', 'dma1:').replace('40007000', '4000d000').replace('interrupts = <7 1>', 'interrupts = <13 1>')
 # (what is wrong, (root text, uart text, soc text), options of the generator; swap: (old, new) in the whole text;
 #  more: further binding files)
@@ -300,6 +302,13 @@ BOARD_ERRORS = [
     ('eMMC host whose driver comes with a module only', ('', '', 'late { compatible = "kw,sim-mmcmod"; };'), {'more': LATE, 'modules': ['mmcmod']}),
     ('something else than an eMMC behind an eMMC host', ('', '', MMC % 'wifi { compatible = "acme,wifi"; };'), {'more': WIFI}),
     ('device in the registers of a disabled eMMC host', ('', '', MMC % '' + SDHCI % OFF + UART3), {}),
+    ('device in the registers of a disabled SPI controller with a flash', ('', '', DMA % '' + SPI_DMA % (OFF + FLASH % (0, 0, 0, '')) + UART3.replace('40006800', '4000e080')), {}),
+    ('device in the registers of a disabled DMA controller', ('', '', DMA % '' + DMA2 % OFF + MMC % '' + UART3.replace('40006800', '4000d800')), {}),
+    ('DMA controller with a loadable driver beside an eMMC host', ('', '', DMA % '' + MMC % ''), {'modules': ['pl080']}),
+    ('DMA controller with a loadable driver beside a disabled flash', ('', '', DMA % '' + SPI_DMA % (FLASH % (0, 0, 0, OFF))), {'modules': ['pl080']}),
+    ('disabled eMMC host in the data RAM', (DATA, '', DMA % '' + SPI_DMA % (FLASH % (0, 0, 0, '')) + (SDHCI % OFF).replace('40006000', '20007000')), {}),
+    ('flash by DMA through a data register that the binding does not name', ('', '', DMA % '' + 'p: spi@4000d000 { compatible = "acme,spi"; reg = <0x4000d000 0x100>; dmas = <&dma0 1 1>; dma-names = "rx-tx"; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (0, 0, 0, ''))), {'more': PINS_DMA}),
+    ('flash by DMA through a data register behind the register block', ('', '', DMA % '' + (SPI_DMA % ('dmas = <&dma0 2 4>, <&dma0 3 5>; dma-names = "rx", "tx"; ' + FLASH % (0, 0, 0, ''))).replace('0x4000e000 0x100', '0x4000e000 0x8')), {}),
     ('flash on a bus with chip selects on pins', ('', '', 'p: spi@4000e000 { compatible = "acme,spi"; reg = <0x4000e000 0x100>; cs-gpios = <1>; #address-cells = <1>; #size-cells = <0>; %s };' % (FLASH % (0, 0, 0, OFF))), {'more': PINS}),
     # ---- entries, numbers and addresses that are missing or do not fit ----
     ('compatible in upper case', ('', '', WDT.replace('kw,placeholder-wdt', 'ACME,wdt') % ''), {}),
@@ -440,6 +449,12 @@ BAD_BINDINGS = [
     ('cell that is negative', 'serial/thing', _b(fields=[{"name": "n", "type": "u8", "phandles": "dmas", "cell": -1}])),
     ('SPI controller that does not know the chip selects of flash chips', 'spi/thing', _b(**{"class": "spi", "bus": "spi"})),
     ('SPI controller with two masks of chip selects', 'spi/thing', _b(**{"class": "spi", "bus": "spi", "fields": [{"name": "a", "type": "flash-cs"}, {"name": "b", "type": "flash-cs"}]})),
+    ('data register of a DMA entry that no field takes', 'spi/thing', _b(**{"class": "spi", "bus": "spi", "dma-data": {"tx": 8}, "fields": [{"name": "a", "type": "flash-cs"}]})),
+    ('data register of a DMA entry whose name says no direction', 'spi/thing', _b(**{"class": "spi", "bus": "spi", "dma-data": {"both": 8}, "fields": [
+        {"name": "a", "type": "flash-cs"}, {"name": "d", "type": "dev", "phandles": "dmas", "entry": "both", "class": "dma"}]})),
+    ('data register at an odd offset', 'spi/thing', _b(**{"class": "spi", "bus": "spi", "dma-data": {"tx": 9}, "fields": [
+        {"name": "a", "type": "flash-cs"}, {"name": "d", "type": "dev", "phandles": "dmas", "entry": "tx", "class": "dma"}]})),
+    ('data register of something else', 'serial/thing', _b(**{"dma-data": {"tx": 8}, "fields": [{"name": "d", "type": "dev", "phandles": "dmas", "entry": "tx", "class": "dma"}]})),
     ('mask of chip selects of something else', 'serial/thing', _b(fields=[{"name": "a", "type": "flash-cs"}])),
     ('mask of chip selects with a property', 'spi/thing', _b(**{"class": "spi", "bus": "spi", "fields": [{"name": "a", "type": "flash-cs", "prop": "x"}]})),
     ('mask of chip selects in a table', 'serial/thing', _b(fields=[{"name": "t", "type": "children", "fields": [{"name": "a", "type": "flash-cs"}]}])),
@@ -1003,20 +1018,14 @@ class Boards(unittest.TestCase):
         self.assertEqual(len(seen), 5)
 
     def test_emmc_hosts(self):
-        """The hosts whose commands go through the door of the subsystem, and the registers that no DMA channel may reach: those of a
-        disabled controller, too. All copies say the same; a board without an enabled host has nothing of it."""
+        """The hosts whose commands go through the door of the subsystem. A board without an enabled host has nothing of it."""
         for dw, sdhci in ('', OFF), (OFF, ''), (OFF, OFF):
             outs = generate(('', '', MMC % dw + SDHCI % sdhci))[1]
             h, c, facts = outs['devicetree_generated.h'], outs['devicetree_generated.c'], json.loads(outs['devicetree_generated.json'])
             host = [(n, d) for n, d, off in (('mmc_40005000', 'dw_mshc', dw), ('mmc_40006000', 'dwcmshc', sdhci)) if not off]
-            regs = [(0x40005000, 0x1000), (0x40006000, 0x1000)] if host else []
             table = re.search(r'^const struct kw_device \*const kw_mmc_hosts\[KW_DT_MMC_HOSTS\] = \{(.*?)^\};', c, re.M | re.S)
             self.assertEqual(re.findall(r'&kw_dev_(\w+),', table[1]) if table else [], [n for n, _ in host])
             self.assertEqual(re.findall(r'#define KW_DT_MMC_HOSTS (\d+)', h), [str(len(host))] if host else [])
-            body = re.search(r'kw_dt_mmc_reg\(uint32_t addr\)\n\{\n    return (.*?);\n\}', h, re.S)
-            chain = re.findall(r'addr - (0x\w+)u < (0x\w+)u', body[1]) if body else []
-            self.assertEqual([(int(a, 16), int(n, 16)) for a, n in chain], regs)
-            self.assertEqual([(a, n) for a, n, _ in facts['mmc_regs']], regs)
             self.assertEqual([(r['host'], r['driver']) for r in facts['mmc_hosts']], host)
             # The driver of a host that is not there is no part of the image: an object with its path is somebody else's.
             stack = {'drivers/mmc/mmc_core.c', *('drivers/mmc/%s.c' % d for _, d in host), 'subsys/emmc/kw_emmc.c',
@@ -1024,10 +1033,97 @@ class Boards(unittest.TestCase):
             self.assertEqual(stack, set(facts['mmc_sources']))
             report = outs['devicetree_report.txt']
             self.assertEqual('eMMC hosts: raw commands refused' in report, bool(host))
-            self.assertEqual(re.findall(r'^  registers 0x(\w+)\.\.0x(\w+) closed to DMA', report, re.M),
-                             [('%08x' % a, '%08x' % (a + n - 1)) for a, n in regs])
-            if not host:
-                self.assertNotIn('mmc_reg', h + c)
+            self.assertEqual(facts['dma_closed'], [])           # no DMA controller
+
+    def closed_to_dma(self, outs):
+        """The closed register blocks as every reader of the generated files finds them, and the grants of the last three."""
+        h, c, facts = outs['devicetree_generated.h'], outs['devicetree_generated.c'], json.loads(outs['devicetree_generated.json'])
+        report, number = outs['devicetree_report.txt'], lambda *x: tuple(int(n, 0) for n in x)
+        body = re.search(r'kw_dt_dma_closed\(uint32_t first, uint32_t last\)\n\{\n    return (.*?);\n\}', h, re.S)
+        chain = [number(m[2] or '0', m[1]) for m in re.finditer(r'\(first <= (0x\w+)u(?: && last >= (0x\w+)u)?\)', body[1])] if body else []
+        table = re.search(r'^const struct kw_dma_closed kw_dma_closed\[KW_DT_DMA_CLOSED\] = \{(.*?)^\};', c, re.M | re.S)
+        rows = [number(*m) for m in re.findall(r'\{ (0x\w+)u, (0x\w+)u \}', table[1])] if table else []
+        section = re.search(r'^register blocks closed to DMA:\n(.*?)\n\n', report, re.M | re.S)
+        lists = [chain, [(a, a + n - 1) for a, n in rows], [(a, a + n - 1) for a, n, _ in facts['dma_closed']],
+                 [number(*m) for m in re.findall(r'^  (0x\w+)\.\.(0x\w+)  ', section[1] if section else '', re.M)]]
+        for driver in {b['driver'] for b in BINDINGS.values() if b['driver'] and b['class'] == 'dma'}:
+            own, up = outs['kw/dtcfg/%s.h' % driver], driver.upper()
+            window = [int(re.search(r'#define %s_%s +(\w+?)u?\n' % (up, n), own)[1], 0) for n in ('ANY_CLOSED', 'CLOSED_LO', 'CLOSED_HI')]
+            self.assertEqual(window, [1, rows[0][0], rows[-1][0] + rows[-1][1] - 1] if rows else [0, 0, 0])
+        table = re.search(r'^const struct kw_dma_grant kw_dma_grants\[KW_DT_DMA_GRANTS\] = \{(.*?)^\};', c, re.M | re.S)
+        grants = [[(o, d, *number(r, n, m)) for o, d, r, n, m in
+                   re.findall(r'\{ &kw_dev_(\w+), &kw_dev_(\w+), (0x\w+)u, (\d+)u, (0x\w+)u \}', table[1] if table else '')],
+                  [(g['owner'], g['dma'], g['reg'], g['chan'], g['dirs']) for g in facts['dma_grants']],
+                  [(o, d, int(r, 0), int(n), {'rx': 4, 'tx': 2, 'rx-tx': 6}[e]) for r, o, n, d, e in
+                   re.findall(r'^  open: (0x\w+) of (\w+) for channel (\d+) of (\w+) \((\S+)\)$', section[1] if section else '', re.M)]]
+        for name, n in ('CLOSED', len(rows)), ('GRANTS', len(grants[0])):
+            self.assertRegex(h, r'#define KW_DT_DMA_%s +%d\n' % (name, n))
+        for one in lists[1:]:
+            self.assertEqual(one, lists[0])
+        for one in grants[1:]:
+            self.assertEqual(one, grants[0])
+        return lists[0], sorted(grants[0])
+
+    def test_blocks_closed_to_dma(self):
+        """Random boards: every eMMC host, every SPI controller with a flash and every DMA controller is closed, enabled or not; nothing
+        else is; the data register of an SPI controller is open for the channels of its node. All copies say the same."""
+        rnd, seen = random.Random(11), set()
+        for _ in range(250):
+            soc, blocks, grants, storage = '', [], [], False
+            on = {n: rnd.random() < 0.7 for n in ('dma0', 'dma1')}
+            for name, form, base in ('dma0', DMA, 0x40007000), ('dma1', DMA2, 0x4000d000):
+                if rnd.random() < 0.85:
+                    soc += form % ('' if on[name] else OFF)
+                    blocks.append((base, 0x1000))
+                else:
+                    on[name] = None                             # there is no such node
+            used = False
+            for form, base in (MMC, 0x40005000), (SDHCI, 0x40006000):
+                kind = rnd.choice((OFF if used else '', OFF, None, None))       # one of the two can be enabled
+                if kind is not None:
+                    used |= kind == ''
+                    soc += form % kind
+                    blocks.append((base, 0x1000))
+                    storage = True
+            chan = 0
+            for bus, form, base, names in ('s', SPI_DMA, 0x4000e000, ('rx', 'tx')), ('q', QSPI, 0x4000f000, ('rx-tx',)):
+                flash, off, text = rnd.choice(('', OFF, None)), rnd.random() < 0.2, ''
+                dma = rnd.choice([n for n in on if on[n] is not None] + [None])
+                if dma:
+                    text = 'dmas = %s; dma-names = %s; ' % (', '.join('<&%s %d 1>' % (dma, chan + i) for i in range(len(names))),
+                                                             ', '.join('"%s"' % n for n in names))
+                soc += form % (text + (OFF if off else '') + (FLASH % (chan, 0, 0, flash) if flash is not None else SENSE % (chan, 0, 0)))
+                if flash is not None:
+                    blocks.append((base, 0x100))
+                    storage = True
+                    if dma and on[dma] and not off:
+                        grants += [(bus, dma, base + (8 if bus == 's' else 20), chan + i, {'rx': 4, 'tx': 2, 'rx-tx': 6}[n]) for i, n in enumerate(names)]
+                chan += 2
+            outs = with_bindings(SENSOR, lambda roots: generate(('', '', soc), bindings=load_bindings(roots, CLASSES)))
+            self.assertNotIsInstance(outs, str, outs)
+            want = []                                           # merged where they touch
+            for a, n in sorted(blocks):
+                if want and want[-1][1] + 1 == a:
+                    want[-1] = want[-1][0], a + n - 1
+                else:
+                    want.append((a, a + n - 1))
+            any_closed = storage and any(on.values())
+            got = self.closed_to_dma(outs[1])
+            self.assertEqual(got, (want, sorted(grants)) if any_closed else ([], []))
+            seen.add((any_closed, bool(got[1]), len(want)))
+            if not any_closed:
+                self.assertNotIn('kw_dma_closed', outs[1]['devicetree_generated.h'] + outs[1]['devicetree_generated.c'])
+        self.assertGreater(len(seen), 6)
+
+    def test_closed_blocks_at_the_ends_of_the_address_space(self):
+        """No comparison that is always true: the compiler refuses it."""
+        soc = DMA % '' + (MMC % '').replace('40005000', '0').replace('0x0 0x1000', '0 0x1000') + (SDHCI % OFF).replace('40006000', 'fffff000')
+        outs = generate(('', '', soc))[1]
+        self.assertEqual(self.closed_to_dma(outs)[0], [(0, 0xfff), (0x40007000, 0x40007fff), (0xfffff000, 0xffffffff)])
+        self.assertNotIn('last >= 0x00000000u', outs['devicetree_generated.h'])
+
+    def test_no_closed_block_in_the_common_header(self):
+        self.assertRegex(emit_dtcfg(BINDINGS['arm,pl080']), r'#ifdef KW_MODULE_BUILD\n#define PL080_ANY_CLOSED 0\n#endif\n')
 
     def test_no_flash_on_a_bus(self):
         """Nothing but the byte in the configuration; a loadable controller driver has no answer to the question."""

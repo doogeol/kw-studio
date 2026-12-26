@@ -639,10 +639,12 @@ static void test_power(void)
     /* Suspend and remove wait for the piece that runs, by taking the lock of the bus. */
     ready(fitted());
     ((struct kw_spi_bus *)kw_dev_spi0.data)->lock.owner = (kw_thread_t *)&nor_hw;
+    kw_dev_nor0.state->state = KW_DEV_STOPPING;             /* what the driver core does */
     CHECK(kw_drv_spi_nor.suspend(&kw_dev_nor0) == KW_OK && ((struct kw_spi_bus *)kw_dev_spi0.data)->lock.owner == NULL);
     ((struct kw_spi_bus *)kw_dev_spi0.data)->lock.owner = (kw_thread_t *)&nor_hw;
     kw_drv_spi_nor.remove(&kw_dev_nor0);
     CHECK(((struct kw_spi_bus *)kw_dev_spi0.data)->lock.owner == NULL);
+    kw_dev_nor0.state->state = KW_DEV_READY;
     CLEAN();
 }
 
@@ -767,7 +769,11 @@ static int operation(uint32_t which)
     case 4:
         r_ = open0(0u);
         return r_ == KW_OK ? kw_flash_sec_write(&kw_dev_nor0, 0xFCu, a, 4u) : r_;
-    default: return spi_nor_hw_init(&kw_dev_nor0);
+    default:                                                /* a start, as by the driver core */
+        kw_dev_nor0.state->state = KW_DEV_STARTING;
+        r_ = kw_drv_spi_nor.probe(&kw_dev_nor0);
+        kw_dev_nor0.state->state = KW_DEV_READY;
+        return r_;
     }
 }
 static void test_fault_sweep(void)
@@ -792,7 +798,9 @@ static void test_fault_sweep(void)
                 runs++;
                 /* A result in bounded time (a dead bus reads as "busy", and a pause of 1 ms lasts two ticks), everybody else gets the bus, the chip can be suspended. */
                 CHECK(kw_sim_time_us() - t0 < 20000u * cfg0()->erase_ms + 1000000u && locks == unlocks && nor_buses_free() && nor_hw.one_time_sets == 0u);
+                kw_dev_nor0.state->state = KW_DEV_STOPPING;
                 CHECK(r <= 0 && kw_drv_spi_nor.suspend(&kw_dev_nor0) == KW_OK);
+                kw_dev_nor0.state->state = KW_DEV_READY;
             }
         }
     }

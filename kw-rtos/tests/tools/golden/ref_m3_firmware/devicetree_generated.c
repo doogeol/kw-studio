@@ -280,4 +280,16 @@ const struct kw_device *const kw_mmc_hosts[KW_DT_MMC_HOSTS] = {
     &kw_dev_emmc_dw,
 };
 
+const struct kw_dma_closed kw_dma_closed[KW_DT_DMA_CLOSED] = {
+    { 0x40004000u, 0x00002000u },   /* /soc/spi@40004000, /soc/mmc@40005000 */
+    { 0x40007000u, 0x00001000u },   /* /soc/dma-controller@40007000 */
+};
+_Static_assert(PL080_ANY_CLOSED && PL080_CLOSED_LO == 0x40004000u && PL080_CLOSED_HI == 0x40007fffu,
+               "kw/dtcfg/pl080.h is not that of this image");
+
+const struct kw_dma_grant kw_dma_grants[KW_DT_DMA_GRANTS] = {
+    { &kw_dev_spi0, &kw_dev_dma0, 0x40004008u, 2u, 0x04u },   /* rx */
+    { &kw_dev_spi0, &kw_dev_dma0, 0x40004008u, 3u, 0x02u },   /* tx */
+};
+
 #endif /* KW_CFG_DRIVER_MODEL */

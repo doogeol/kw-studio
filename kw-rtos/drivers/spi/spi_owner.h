@@ -20,6 +20,20 @@
  * Thread or boot. */
 int kw_spi_mem_owner(const struct kw_device *owner, const struct kw_spi_config *cfg, const struct kw_spi_mem_op *op);
 
+/* The FIRST statement of probe() and resume() of a flash driver on SPI, with KW_SPI_LIFE_START, before it takes the bus, and of
+ * suspend() and remove(), with KW_SPI_LIFE_STOP. Is it the driver core that calls? Somebody who has found the function in dev->drv
+ * would reset a chip that is erasing or programming, and the driver would forget that it does.
+ * KW_OK; KW_EGUARD: this device is not being started, or stopped, now, or it has no row in kw_spi_flash_cs[]: a trip (kw/guard.h)
+ * with `what` in the place of the chip select. The driver returns it, has sent nothing and changed nothing of its data. Any
+ * context. */
+int kw_spi_flash_life(const struct kw_device *flash, uint32_t what);
+
+#if KW_DT_DMA_GRANTS > 0
+/* 1 if the caller is the thread that holds `bus`, a ready or starting controller. For drivers/dma/dma_core.c. Any context: a handler
+ * never holds it. */
+int kw_spi_is_mine(const struct kw_device *bus);
+#endif
+
 #if KW_CFG_SIM_BUS
 /* Host: one more row of kw_spi_flash_cs[], for a test that makes its flash device at run time. All 0: none. */
 extern struct kw_spi_flash_cs kw_spi_test_flash;

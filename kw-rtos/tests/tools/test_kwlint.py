@@ -218,12 +218,16 @@ class Lint(ToolTest):
         elf = code([0xBF00])
         facts = self.write('dt.json', json.dumps({'devices': [
             {'driver': 'nor', 'class': 'flash', 'loadable': False}, {'driver': 'ctl', 'class': 'spi', 'loadable': False},
-            {'driver': 'late', 'class': 'spi', 'loadable': True}, {'driver': 'uart', 'class': 'serial', 'loadable': False}],
-            'mmc_hosts': [], 'mmc_sources': []}))
-        self.write('core.o', '00000001 T kw_spi_mem_owner\n00000021 T kw_spi_pass\n')
-        self.write('nor.o', '00000000 R kw_drv_nor\n         U kw_spi_mem_owner\n')
-        self.write('ctl.o', '00000000 R kw_drv_ctl\n         U kw_spi_pass\n')
-        good = 'core.o', 'nor.o', 'ctl.o'
+            {'driver': 'late', 'class': 'spi', 'loadable': True}, {'driver': 'uart', 'class': 'serial', 'loadable': False},
+            {'driver': 'mover', 'class': 'dma', 'loadable': False}],
+            'mmc_hosts': [], 'mmc_sources': [], 'spi_flash_cs': [{}], 'dma_closed': [[0, 1, []]]}))
+        self.write('core.o', '00000001 T kw_spi_mem_owner\n00000021 T kw_spi_pass\n00000031 T kw_spi_flash_life\n')
+        self.write('nor.o', '00000000 R kw_drv_nor\n         U kw_spi_mem_owner\n         U kw_spi_flash_life\n')
+        self.write('ctl.o', '00000000 R kw_drv_ctl\n         U kw_spi_pass\n         U kw_spi_dma_begin\n         U kw_spi_dma_init\n')
+        self.write('spi_dma.o', '00000001 T kw_spi_dma_begin\n00000001 T kw_spi_dma_init\n         U kw_dma_start_owner\n')
+        self.write('dma_core.o', '00000001 T kw_dma_start_owner\n00000001 T kw_dma_issue_cold\n00000001 T kw_dma_life\n00000001 T kw_dma_start\n')
+        self.write('mover.o', '00000000 R kw_drv_mover\n         U kw_dma_issue_cold\n         U kw_dma_life\n')
+        good = 'core.o', 'nor.o', 'ctl.o', 'spi_dma.o', 'dma_core.o', 'mover.o'
         self.expect(self.lint(elf, *self.objects(*good), '--devicetree', facts), 0)
         for i, (text, said) in enumerate((
                 ('         U kw_spi_mem_owner\n', r'calls kw_spi_mem_owner\(\).*class "flash".*kw/drivers/flash.h'),
@@ -231,7 +235,14 @@ class Lint(ToolTest):
                 ('00000000 r kw_drv_nor\n         U kw_spi_mem_owner\n', 'calls kw_spi_mem_owner'),             # static: no driver of the image
                 ('00000000 R kw_drv_mine\n         U kw_spi_mem_owner\n', 'calls kw_spi_mem_owner'),            # no device has it
                 ('00000000 R kw_drv_uart\n         U kw_spi_pass\n', 'calls kw_spi_pass'),                      # of another class
-                ('00000000 R kw_drv_late\n         U kw_spi_pass\n', 'calls kw_spi_pass'))):
+                ('00000000 R kw_drv_late\n         U kw_spi_pass\n', 'calls kw_spi_pass'),
+                ('00000000 V kw_drv_nor\n         U kw_spi_mem_owner\n', 'calls kw_spi_mem_owner'),             # weak: beside the real one
+                ('         U kw_spi_flash_life\n', r'calls kw_spi_flash_life\(\).*class "flash"'),
+                *((f'         U kw_spi_dma_{f}\n', rf'calls kw_spi_dma_{f}\(\).*class "spi"') for f in ('init', 'exit', 'begin', 'end')),
+                ('         U kw_dma_start_owner\n', r'calls kw_dma_start_owner\(\), which only the object of kw_spi_dma_begin\(\) may: .*kw_dma_start\(\)'),
+                ('00000000 R kw_drv_ctl2\n         U kw_dma_start_owner\n', 'calls kw_dma_start_owner'),
+                ('00000000 W kw_spi_dma_begin\n         U kw_dma_start_owner\n', 'calls kw_dma_start_owner'),
+                ('         U kw_dma_issue_cold\n', r'calls kw_dma_issue_cold\(\).*class "dma"'), ('         w kw_dma_life\n', 'calls kw_dma_life'))):
             with self.subTest(text):
                 self.write(f'main{i}.o', text)
                 r = self.lint(elf, *self.objects(*good, f'main{i}.o'), '--devicetree', facts)
@@ -256,10 +267,40 @@ class Lint(ToolTest):
         self.expect(self.lint(elf, '--devicetree', facts), 2, '--devicetree needs --objects')
         self.expect(self.lint(elf, *self.objects(*good), '--devicetree', self.write('x.json', '{}')), 2, 'x.json: not the devicetree_generated.json')
 
+    def test_the_tables_of_a_driver(self):
+        """Nobody names the operations of a driver between an application and a flash, or of a DMA controller, but the device objects."""
+        elf = code([0xBF00])
+
+        def facts(name, flash, closed):
+            return self.write(name, json.dumps({'devices': [
+                {'driver': 'nor', 'class': 'flash', 'loadable': False}, {'driver': 'ctl', 'class': 'spi', 'loadable': False},
+                {'driver': 'mover', 'class': 'dma', 'loadable': False}, {'driver': 'late', 'class': 'dma', 'loadable': True},
+                {'driver': 'uart', 'class': 'serial', 'loadable': False}],
+                'mmc_hosts': [], 'mmc_sources': [], 'spi_flash_cs': [{}] * flash, 'dma_closed': [[0, 1, []]] * closed}))
+        both, dma, spi, none = facts('both', 1, 1), facts('dma', 0, 1), facts('spi', 1, 0), facts('none', 0, 0)
+        self.write('gen.o', '01 R kw_devices\n' + ''.join(f'         U {d}_api\n         U kw_drv_{d}\n' for d in ('nor', 'ctl', 'mover', 'uart')))
+        for driver in 'nor', 'ctl', 'mover':
+            self.write(driver + '.o', f'01 R {driver}_api\n02 R kw_drv_{driver}\n03 T {driver}_hw_init\n')
+        good = 'gen.o', 'nor.o', 'ctl.o', 'mover.o'
+        self.expect(self.lint(elf, *self.objects(*good), '--devicetree', both), 0)
+        for i, (text, where) in enumerate((
+                ('         U mover_api\n', (both, dma)), ('         U kw_drv_mover\n', (both, dma)), ('         w mover_hw_init\n', (both, dma)),
+                ('         U ctl_api\n', (both, spi)), ('         U kw_drv_ctl\n', (both, spi)), ('         U nor_hw_init\n', (both, spi)),
+                ('         U nor_api\n', (both, spi)), ('01 V kw_devices\n         U nor_api\n', (both, spi)),
+                ('01 V kw_drv_mover\n         U mover_api\n', (both, dma)), ('01 R kw_devices\n         U mover_hw_init\n', (both, dma)),
+                ('01 R kw_drv_uart\n         U mover_api\n', (both, dma)), ('         U uart_api\n         U late_api\n         U my_api\n', ()),
+                ('01 t mover_api\n', ()))):
+            self.write(f'app{i}.o', text)
+            for one in both, dma, spi, none:
+                with self.subTest(text=text, facts=one):
+                    r = self.lint(elf, *self.objects(*good, f'app{i}.o'), '--devicetree', one)
+                    self.expect(r, *(1, rf'app{i}\.o uses \w+ of a driver of class "(dma|spi|flash)"') if one in where else (0,))
+                    self.assertEqual('1 findings' in r.stderr, one in where)
+
     def test_the_closed_group_of_the_emmc(self):
         """Nobody but the sources of the eMMC stack uses what they define and kw/emmc.h does not declare."""
         elf, tree = code([0xBF00]), 'i.dir/__/__/__/'
-        facts = self.write('dt.json', json.dumps({'devices': [], 'mmc_hosts': [{'host': 'emmc0', 'driver': 'dw_mshc'}], 'mmc_sources': [
+        facts = self.write('dt.json', json.dumps({'devices': [], 'spi_flash_cs': [], 'dma_closed': [], 'mmc_hosts': [{'host': 'emmc0', 'driver': 'dw_mshc'}], 'mmc_sources': [
             'drivers/mmc/dw_mshc.c', 'drivers/mmc/mmc_core.c', 'subsys/emmc/kw_emmc.c', 'subsys/emmc/kw_emmc_erase.c',
             'subsys/emmc/kw_emmc_storage.c', '/other/root/drivers/mmc/more.c']}))
         stack = {
@@ -298,7 +339,7 @@ class Lint(ToolTest):
         # The generated file is one that has the devices, and it may name the two tables of a driver only.
         self.write('gen/devicetree_generated.c.obj', stack['gen/devicetree_generated.c.obj'] + '         U dw_mshc_hw_init\n')
         self.expect(self.lint(elf, *self.objects(*stack), '--devicetree', facts), 1, 'devicetree_generated.c.obj uses dw_mshc_hw_init')
-        without = self.write('none.json', json.dumps({'devices': [], 'mmc_hosts': [], 'mmc_sources': []}))      # an image without an eMMC
+        without = self.write('none.json', json.dumps({'devices': [], 'spi_flash_cs': [], 'dma_closed': [], 'mmc_hosts': [], 'mmc_sources': []}))      # an image without an eMMC
         self.write('app.c.obj', '         U kw_emmc_cmd\n')
         self.expect(self.lint(elf, *self.objects(*stack, 'app.c.obj'), '--devicetree', without), 0)
 

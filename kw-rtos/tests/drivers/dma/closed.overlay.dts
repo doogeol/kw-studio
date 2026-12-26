@@ -1,0 +1,29 @@
+/*
+ * What is closed to DMA, beside the controller itself: an eMMC host that is in use, the second one of the chip, whose node is
+ * disabled, and an SPI controller with a flash, disabled, too. An overlay of the overlay of a DMA controller.
+ */
+&bus {
+	emmc0: mmc@5000 {
+		compatible = "kw,sim-mmctest";
+		reg = <0x5000 0x1000>;
+	};
+
+	emmc1: mmc@8000 {
+		compatible = "snps,dwcmshc-sdhci";
+		status = "disabled";
+		reg = <0x8000 0x800>;
+	};
+
+	spi@a000 {
+		compatible = "kw,placeholder-spi";
+		status = "disabled";
+		reg = <0xa000 0x100>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		flash@0 {
+			compatible = "jedec,spi-nor";
+			reg = <0>;
+		};
+	};
+};

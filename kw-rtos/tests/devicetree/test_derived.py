@@ -271,7 +271,8 @@ class Derived(unittest.TestCase):
                                cwd=self.dir if i else ROOT, env={**os.environ, 'PYTHONHASHSEED': str(i)}, capture_output=True, text=True, timeout=60)
             self.assertEqual((r.returncode, r.stderr), (0, ''))
             outs.append({os.path.relpath(os.path.join(d, name), made): read(d, name) for d, _, names in os.walk(made) for name in names})
-        self.assertEqual(len(outs[0]), 9)       # three are of kw/dtcfg: clk_reg.h with the longest table, xspi.h and xqspi.h with <DRIVER>_ANY_DMA
+        # Six are of kw/dtcfg: clk_reg.h with the longest table, xspi.h and xqspi.h with <DRIVER>_ANY_DMA, the DMA controllers with _ANY_CLOSED.
+        self.assertEqual(len(outs[0]), 12)
         self.assertEqual(outs[0], outs[1])
         self.assertEqual(outs[0], outs[2])
 

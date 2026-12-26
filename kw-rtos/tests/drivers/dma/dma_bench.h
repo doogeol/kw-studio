@@ -87,6 +87,11 @@ void dma_bench_fail(uint32_t bus, uint32_t len);
 /* Bytes that the controller has written to memory or to the peripheral since dma_bench_mark(). */
 uint32_t dma_bench_written(void);
 void dma_bench_mark(void);
+/* No access of the controller may meet [base, base + size), whoever has started the transfer: a judge that knows nothing of the
+ * checks of class and driver. Each access is a violation and moves nothing. For one reset; at most 8 blocks. */
+void dma_bench_closed(uint32_t base, uint32_t size);
+/* Such accesses since the reset. */
+uint32_t dma_bench_trespasses(void);
 /* Accesses of the controller that the bus has refused since the reset: outside every live mapping. Each is a violation, too. */
 uint32_t dma_bench_refused(void);
 

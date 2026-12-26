@@ -35,7 +35,12 @@ chip selects closed to the bus API:
 
 eMMC hosts: raw commands refused
   emmc_dw   driver dw_mshc
-  registers 0x40005000..0x40005fff closed to DMA: /soc/mmc@40005000
+
+register blocks closed to DMA:
+  0x40004000..0x40005fff  /soc/spi@40004000, /soc/mmc@40005000
+  0x40007000..0x40007fff  /soc/dma-controller@40007000
+  open: 0x40004008 of spi0 for channel 2 of dma0 (rx)
+  open: 0x40004008 of spi0 for channel 3 of dma0 (tx)
 
 notes:
   /soc/spi@40004000: 'interrupts' is not used: driver "xspi" has no interrupt handler

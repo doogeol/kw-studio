@@ -4,7 +4,7 @@ import json
 import re
 
 from . import DtError
-from .binding import ARRAY_TYPES, FLASH_CS, INT_TYPES, near
+from .binding import ARRAY_TYPES, DMA_DATA_DIRS, FLASH_CS, INT_TYPES, near
 from .stdprops import (cpu_address, index_of, interrupt_list, interrupt_parent, names_for, reg_entries,
                        specifier_list, status, why_disabled)
 from .tree import Ref
@@ -101,7 +101,8 @@ class Generator:
         self.partitions = []    # of all storage devices
         self.guards = []        # areas that are closed for writing: rows of kw_guards[]
         self.spi_flash = []     # chip selects that belong to a flash: {'bus': Device, 'cs': n, 'owner': Device or None, 'node': node}
-        self.mmc_regs = []      # [(address, size, node)] of every eMMC host, disabled ones included, if one is enabled
+        self.dma_closed = []    # register blocks that no DMA transfer may touch: [(address, size, [nodes])], sorted and merged
+        self.dma_grants = []    # the exceptions: {'owner': Device, 'dma': Device, 'chan': n, 'dir': mask, 'reg': address, 'entry': name}
         self.more_ram = []      # enabled memory nodes that /chosen does not name
         self.ctrl = None        # the interrupt controller of the CPU, and its number of priority levels
         self.levels = None
@@ -263,23 +264,84 @@ class Generator:
                 if cp is not None and not why_disabled(child) and set(cp.strings()) - {'mmc-card', 'fixed-partitions'}:
                     raise DtError("%s (\"%s\") is a child of the eMMC host %s: only an eMMC, compatible = \"mmc-card\", can be behind it"
                                   % (child.path(), cp.strings()[0], d.node.path()), cp.loc)
-        if not self.mmc_hosts():
-            return
-        for node in self.root.walk():
-            compats = node.props['compatible'].strings() if 'compatible' in node.props else []
-            b = next((self.bindings[c] for c in compats if c in self.bindings), None)
-            if b is None or b['class'] != 'mmc':
+
+    # -- register blocks that are closed to DMA ---------------------------------
+    def binding_of(self, node):
+        compats = node.props['compatible'].strings() if 'compatible' in node.props else []
+        return next((self.bindings[c] for c in compats if c in self.bindings), None)
+
+    def carries_flash(self, node):
+        """An SPI controller with a flash on its bus, whether they are enabled or not."""
+        b = self.binding_of(node)
+        return b is not None and b.get('bus') == 'spi' and any(
+            (self.binding_of(c) or {}).get('class') == 'flash' for c in node.children.values())
+
+    def collect_dma_closed(self):
+        """What no DMA transfer may read or write, whoever starts it (kw/drivers/dma.h): the registers of every eMMC host, of every SPI
+        controller with a flash, and of every DMA controller, because a transfer into a channel programs a second transfer. The
+        controller of a disabled node may reach the same device, so it counts, too. Nothing is closed in an image without a DMA
+        controller, or on a board without one of the first two; two descriptions of the registers of an eMMC host are a mistake there,
+        too, if one is in use."""
+        engines, blocks, storage = [d for d in self.devices if d.binding['class'] == 'dma'], [], False
+        for node in self.root.walk() if engines or self.mmc_hosts() else ():
+            kind = (self.binding_of(node) or {}).get('class')
+            guarded = kind == 'mmc' or self.carries_flash(node)
+            if not guarded and kind != 'dma':
                 continue
-            # The controller of a disabled node may reach the same device: its registers are closed to a DMA channel, too.
             for addr, size in reg_entries(node):
                 cpu = cpu_address(node, addr)
-                if cpu is not None and size:
-                    self.mmc_regs.append((cpu, min(size, (1 << 32) - cpu), node))
-        for a0, s0, n0 in self.mmc_regs:
+                if cpu is not None and size and cpu < 1 << 32:
+                    blocks.append((cpu, min(size, (1 << 32) - cpu), node))
+                    storage |= guarded
+        if not storage:
+            return
+        closed = set(n for _, _, n in blocks)
+        for a0, s0, n0 in blocks:
             for n1, a1, s1 in self.regs:
-                if n1 is not n0 and n1 not in [d.node for d in self.mmc_hosts()] and a0 < a1 + s1 and a1 < a0 + s0:
-                    raise DtError("the registers of %s lie in those of the disabled eMMC host %s, which are closed to DMA: delete that "
+                if n1 not in closed and a0 < a1 + s1 and a1 < a0 + s0:
+                    raise DtError("the registers of %s lie in those of the disabled node %s, which are closed to DMA: delete that "
                                   "node (/delete-node/)" % (n1.path(), n0.path()), n1.loc)
+            for ram in self.chosen_info['ram']:
+                if a0 < ram['base'] + ram['size'] and ram['base'] < a0 + s0:
+                    raise DtError("the registers 0x%08x..0x%08x of %s, which are closed to DMA, lie in the memory %s"
+                                  % (a0, a0 + s0 - 1, n0.path(), ram['path']), n0.loc)
+        if not engines:
+            return
+        for d in engines:
+            if d.is_module:
+                raise DtError("the driver \"%s\" of the DMA controller %s is a loadable module: this board has an eMMC host or a flash on "
+                              "an SPI bus, and the check that keeps a transfer from their registers has to be a part of the firmware"
+                              % (d.binding['driver'], d.node.path()), d.node.loc)
+        for addr, size, node in sorted(blocks, key=lambda b: b[:2]):
+            if self.dma_closed and addr <= self.dma_closed[-1][0] + self.dma_closed[-1][1]:
+                a, s, nodes = self.dma_closed[-1]
+                self.dma_closed[-1] = a, max(s, addr + size - a), nodes + [node] * (node not in nodes)
+            else:
+                self.dma_closed.append((addr, size, [node]))
+        for d in self.devices:
+            if self.carries_flash(d.node) and 'dmas' in d.node.props:
+                self.grant_dma(d)
+
+    def grant_dma(self, d):
+        """The one way into a closed block: an SPI controller with a flash moves its data by the channels that its node names, through
+        its data register and in the direction that the name of the entry says."""
+        node, data, regs = d.node, d.binding.get('dma-data', {}), self.registers(d.node)
+        names = node.props['dma-names'].strings() if 'dma-names' in node.props else []
+        for i, (provider, cells) in enumerate(specifier_list(node, 'dmas')):
+            dma = self.by_node.get(provider)
+            if dma is None or dma.binding['class'] != 'dma':
+                continue                                    # it runs without DMA
+            name = names[i] if i < len(names) else None
+            if name not in data or not cells:
+                raise DtError("%s has a flash and moves its data by DMA (entry %s of 'dmas'), but the binding of driver \"%s\" does not say "
+                              "through which register: it needs \"dma-data\": {\"%s\": <offset of the data register>} (binding: %s)"
+                              % (node.path(), json.dumps(i if name is None else name), d.binding['driver'], name or 'rx', d.binding['_file']),
+                              node.props['dmas'].loc)
+            if not regs or data[name] + 4 > regs[0][1]:
+                raise DtError("the data register at offset 0x%x (\"dma-data\" of %s) lies outside of the first register block of %s"
+                              % (data[name], d.binding['_file'], node.path()), node.props['reg'].loc if 'reg' in node.props else node.loc)
+            self.dma_grants.append({'owner': d, 'dma': dma, 'chan': cells[0], 'dir': DMA_DATA_DIRS[name], 'reg': regs[0][0] + data[name],
+                                    'entry': name})
 
     # -- the interrupt controller of the CPU ----------------------------------
     def find_controller(self):
@@ -1158,6 +1220,7 @@ class Generator:
         self.order()
         self.alias_list = self.aliases()
         self.chosen_info = self.chosen()
+        self.collect_dma_closed()
         return self
 
     def drop_late(self):

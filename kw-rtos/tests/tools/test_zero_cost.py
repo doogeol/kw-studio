@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """What the components diag and trig cost: nothing while their options are off, and what
-data/zero_cost.tsv allows for each of diag that is on. And what the guards of the SPI chip selects and of the eMMC commands cost.
+data/zero_cost.tsv allows for each of diag that is on. And what the guards of the SPI chip selects, of the eMMC commands and of
+the DMA channels cost.
 An application (cmake/KwRtosConfig.cmake) with one image for every case, for a Cortex-M3 and a Cortex-M0. Needs cmake and
 arm-none-eabi-gcc; without them the exit status is 77 (skipped)."""
 import itertools
@@ -140,9 +141,9 @@ class SpiGuard(BuildSystem):
     """What keeps others from the chip select of a flash (kw/drivers/spi.h): nothing on a board whose SPI buses have no flash, and
     no more than was measured on one that has."""
     IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_spi.c'
-    NAMES = {'kw_spi_mem_owner', 'kw_spi_life', 'kw_spi_not_held', 'kw_spi_pass', 'kw_spi_flash_cs', 'spi_pass'}
+    NAMES = {'kw_spi_mem_owner', 'kw_spi_life', 'kw_spi_flash_life', 'kw_spi_not_held', 'kw_spi_pass', 'kw_spi_flash_cs', 'spi_pass'}
     # Bytes of the functions of spi_core.c and of xspi.c on ref_m3, without a flash and with one.
-    SIZES = {'without': (602, 1350), 'with_flash': (992, 1654)}
+    SIZES = {'without': (602, 1350), 'with_flash': (1030, 1654)}
 
     def test_size(self):
         os.makedirs(self.at('app'))
@@ -170,9 +171,10 @@ class EmmcGuard(BuildSystem):
     controller is described and switched off, and no more than was measured with each controller."""
     IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_emmc.c'
     NAMES = {'kw_mmc_owner_request', 'kw_mmc_owner_set_ios', 'kw_mmc_pass', 'kw_mmc_life', 'kw_mmc_hosts', 'mmc_doors', 'mmc_rules', 'mmc_switches'}
-    # Bytes on ref_m3: functions and constants of mmc_core.c; the operations of the host; kw_dma_start().
-    SIZES = {'none': (0, 0, 368), 'dw': (1227, 744, 392), 'sdhci': (1227, 932, 392)}
-    PARTS = (r'kw_mmc_|mmc_(rules|switches|judge|row|enter|open|close)', r'(dw_mshc|dwcmshc)_(request|set_ios|hw_reset)$', 'kw_dma_start$')
+    # Bytes on ref_m3: functions and constants of mmc_core.c; the operations of the host; kw_dma_start(), on a
+    # board with a flash: what class DmaGuard is about is in it.
+    SIZES = {'none': (0, 0, 474), 'dw': (1227, 744, 474), 'sdhci': (1227, 932, 474)}
+    PARTS = (r'kw_mmc_|mmc_(rules|switches|judge|row|enter|open|close)', r'(dw_mshc|dwcmshc)_(request|set_ios|hw_reset)$', '(kw_dma_start|dma_run)$')
 
     def test_size(self):
         os.makedirs(self.at('app'))
@@ -196,9 +198,42 @@ class EmmcGuard(BuildSystem):
                     self.assertLessEqual(size, ratchet.limit(limit))
 
 
+class DmaGuard(BuildSystem):
+    """What keeps a DMA transfer from the registers of an eMMC host and of an SPI controller with a flash (kw/drivers/dma.h): nothing on a
+    board that has neither, and no more than was measured with each of them."""
+    IMAGE = 'kernel work arch arch_kernel arch_common soc boot libc libgcc crc SOURCES zero_cost_emmc.c'
+    NAMES = {'kw_dma_issue_cold', 'kw_dma_life', 'kw_dma_closed'}
+    DOOR = {'kw_dma_start_owner', 'kw_dma_grants', 'kw_spi_is_mine'}
+    # Overlay; bytes on ref_m3: functions and constants of dma_core.c, functions of pl080.c; names. The row `without` is what both had
+    # before there was a guard.
+    CASES = {'without': ('zero_cost_dma_none', (996, 986), set()), 'emmc': ('zero_cost_spi', (1436, 1154), NAMES),
+             'flash': ('zero_cost_dma_flash', (1744, 1144), NAMES | DOOR)}
+
+    def test_size(self):
+        os.makedirs(self.at('app'))
+        for name in 'zero_cost_emmc.c', *(overlay + '.overlay.dts' for overlay, _, _ in self.CASES.values()):
+            shutil.copy(os.path.join(DATA, name), self.at('app'))
+        with open(self.at('app', 'CMakeLists.txt'), 'w', encoding='utf-8') as f:
+            f.write('cmake_minimum_required(VERSION 3.21)\nfind_package(KwRtos REQUIRED)\nproject(zero C ASM)\n' +
+                    ''.join(f'kw_add_image({image} COMPONENTS {self.IMAGE} DT_OVERLAYS {overlay}.overlay.dts)\n'
+                            for image, (overlay, _, _) in self.CASES.items()))
+        self.expect(run(['cmake', '-S', self.at('app'), '-B', self.at('t'), '-G', self.generator, '-DKW_BOARD=ref_m3',
+                         f'-DKwRtos_DIR={self.src}/cmake']), 0)
+        self.expect(run(['cmake', '--build', self.at('t'), '-j', base.JOBS]), 0)
+        for image, (_, limits, names) in self.CASES.items():
+            symbols = [s for s in Elf(self.at('t', 'images', image, image + '.elf')).symbols if s.shndx]
+            self.assertEqual({s.name for s in symbols} & (self.NAMES | self.DOOR), names)
+            for pattern, limit in zip((r'(kw_)?dma_(?!ram|map|unmap|sync)', r'pl080_(?!api|cfg)'), limits):
+                size = sum(s.size for s in symbols if re.match(pattern, s.name))
+                with self.subTest(image=image, functions=pattern, size=size):
+                    self.assertGreaterEqual(size, limit // 2)
+                    self.assertLessEqual(size, ratchet.limit(limit))
+
+
 for _generator in base.GENERATORS[:1]:                  # what an option costs does not depend on the generator
     globals()['ZeroCostMake'] = type('ZeroCostMake', (ZeroCost, unittest.TestCase), {'generator': _generator, '__module__': __name__})
     globals()['EmmcGuardMake'] = type('EmmcGuardMake', (EmmcGuard, unittest.TestCase), {'generator': _generator, '__module__': __name__})
+    globals()['DmaGuardMake'] = type('DmaGuardMake', (DmaGuard, unittest.TestCase), {'generator': _generator, '__module__': __name__})
     globals()['SpiGuardMake'] = type('SpiGuardMake', (SpiGuard, unittest.TestCase), {'generator': _generator, '__module__': __name__})
 
 if __name__ == '__main__':

@@ -288,6 +288,39 @@
    "symbol": "kw_dev_spmi0"
   }
  ],
+ "dma_closed": [
+  [
+   1073758208,
+   8192,
+   [
+    "/soc/spi@40004000",
+    "/soc/mmc@40005000"
+   ]
+  ],
+  [
+   1073770496,
+   4096,
+   [
+    "/soc/dma-controller@40007000"
+   ]
+  ]
+ ],
+ "dma_grants": [
+  {
+   "chan": 2,
+   "dirs": 4,
+   "dma": "dma0",
+   "owner": "spi0",
+   "reg": 1073758216
+  },
+  {
+   "chan": 3,
+   "dirs": 2,
+   "dma": "dma0",
+   "owner": "spi0",
+   "reg": 1073758216
+  }
+ ],
  "guards": [
   {
    "can_open": true,
@@ -386,13 +419,6 @@
    "driver": "dw_mshc",
    "host": "emmc_dw"
   }
- ],
- "mmc_regs": [
-  [
-   1073762304,
-   4096,
-   "/soc/mmc@40005000"
-  ]
  ],
  "mmc_sources": [
   "drivers/mmc/dw_mshc.c",

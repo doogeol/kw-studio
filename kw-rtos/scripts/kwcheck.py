@@ -438,7 +438,7 @@ def spi_flash_cs(path, text, doors=frozenset()):
         return text.count('\n', 0, at) + 1
 
     if path not in {SPI_CORE, SPI_DOOR, *doors}:
-        for m in re.finditer(r'\bkw_spi_mem_owner\b|\bspi_owner\.h\b', text):
+        for m in re.finditer(r'\bkw_spi_(?:mem_owner|flash_life)\b' + ('' if path in {DMA_CORE, DMA_DOOR} else r'|\bkw_spi_is_mine\b|\bspi_owner\.h\b'), text):
             yield number(m.start()), f'{m[0]} is the door of the drivers of flash chips: everybody else calls kw/drivers/flash.h'
     if path not in {SPI_CORE, SPI_HEADER}:
         for m in re.finditer(r'\bkw_spi_(pass|issue|held|not_held|life)\b', text):
@@ -450,6 +450,9 @@ def spi_flash_cs(path, text, doors=frozenset()):
     if path in doors:
         for m in re.finditer(r'\bkw_spi_(?!mem_owner\b)(mem|transfer|write_then_read)\w*\s*\(', text):
             yield number(m.start()), f'{m[0].rstrip("( ")}() refuses the chip select of a flash: its driver calls kw_spi_mem_owner()'
+        for name, at in life_without(text, 'kw_spi_flash_life'):
+            yield number(at), (f'{name}() has to ask kw_spi_flash_life() before anything else: a call by dev->drv would reset a chip that is '
+                               'erasing')
     if not path.startswith('drivers/'):
         return
     bodies = {}
@@ -486,6 +489,68 @@ def spi_flash_cs(path, text, doors=frozenset()):
         if writes and not 0 <= check < min(writes) or not writes and check < 0 and name in operations:
             yield number(at), (f'{name}() has to ask KW_SPI_ISSUE() before its first register write'
                                + ('' if name in setups else ' behind the set-up') + ': the last check of the chip select of a flash')
+
+
+# A DMA channel reaches registers past every other check (kw/drivers/dma.h): who may look past the class core of dma, who may use the
+# door of the SPI controllers (drivers/dma/dma_owner.h), and what a driver of a DMA controller asks first. Tests may do all of it.
+DMA_CORE, DMA_DOOR, DMA_HEADER, DMA_USER = 'drivers/dma/dma_core.c', 'drivers/dma/dma_owner.h', 'include/kw/drivers/dma.h', 'drivers/spi/spi_dma.c'
+DMA_TABLE = re.compile(r'\bstruct\s+kw_dma_ops\s+\w+\s*(?:\[[^\]]*\]\s*)?=\s*\{(.*?)\}\s*;', re.S)
+CALL = re.compile(r'\b(?!(?:if|for|while|switch|return|sizeof)\b)([A-Za-z_]\w*)\s*\(')
+LIFE = r'\.(?:probe|resume|suspend|remove)\s*=\s*&?\s*(\w+)'
+
+
+def life_without(text, question):
+    """[(function, offset)] of the life cycle functions of the drivers in a source that do something, or call something, before they ask
+    `question`. One that only passes on to another of them is right."""
+    life = {f for m in SPI_DRIVER.finditer(text) for f in re.findall(LIFE, m[1])}
+    out = []
+    for name, at, body in functions(text):
+        first = CALL.search(body)
+        if name in life and (first is None or first[1] not in {question, *life} - {name} or writes_memory(body[:first.start()])):
+            out.append((name, at))
+    return out
+
+
+def writes_memory(text):
+    """1 if the text of some statements stores through a pointer or into an array."""
+    return re.search(r'(?:->\s*\w+|\]|^\s*\*\s*\w+)\s*(?:[-+*/%&|^]|<<|>>)?=(?!=)', text, re.M) is not None
+
+
+def dma_direct(path, text):
+    """No transfer reaches a register block that is closed to DMA; what the compiler cannot see of that."""
+    if path.startswith('tests/') or 'dma' not in text and 'drv' not in text:
+        return
+    text = ATTRIBUTE.sub(lambda m: ' ' * len(m.group()), strip_comments(text))
+
+    def number(at):
+        return text.count('\n', 0, at) + 1
+
+    if not path.startswith('drivers/core/'):
+        for m in re.finditer(r'(?:->|\.)\s*drv\s*->\s*(probe|resume|suspend|remove)\b|\bkw_drv_\w+\s*\.\s*(probe|resume|suspend|remove)\b', text):
+            yield number(m.start()), f'only the driver core calls {m[1] or m[2]}() of a driver: the device may be in use (kw_pm_suspend(), kw_pm_resume())'
+    if path not in {DMA_CORE, DMA_DOOR, DMA_USER}:
+        for m in re.finditer(r'\bkw_dma_start_owner\b|\bdma_owner\.h\b', text):
+            yield number(m.start()), f'{m[0]} is the door of the SPI controllers with a flash, for {DMA_USER} alone: everybody else calls kw_dma_start()'
+    if path not in {DMA_CORE, DMA_HEADER}:
+        for m in re.finditer(r'\bkw_dma_(?:issue|reissue|issue_cold|life|pass_open|near)\b|\bKW_DMA_(?:F|PASS)_OWNER\b', text):
+            yield number(m.start()), f'{m[0]} belongs to KW_DMA_ISSUE(), KW_DMA_REISSUE() and KW_DMA_LIFE() of kw/drivers/dma.h'
+        # A driver defines a table; whoever takes one, or a pointer to one, wants to call it.
+        use = (r'\bKW_API\s*\([^;]*?\bstruct\s+kw_dma_ops\s*\)|\bstruct\s+kw_dma_ops\s*(?:const\s*)?\*' if path.startswith('drivers/')
+               else r'\bstruct\s+kw_dma_ops\b')
+        for m in re.finditer(use, text):
+            yield number(m.start()), 'only the class core calls the operations of a DMA controller: it judges the addresses first (kw_dma_start())'
+    starts, tables = set(), list(DMA_TABLE.finditer(text)) if path.startswith('drivers/') else []
+    for m in tables:
+        names = re.findall(r'\.start\s*=\s*&?\s*(\w+)', m[1])
+        starts |= set(names)
+        if not names:
+            yield number(m.start()), 'name the operations in the table (.start = ...): this check has to find them'
+    for name, at, body in functions(text):
+        first = CALL.search(body)
+        if name in starts and (first is None or first[1] != 'KW_DMA_ISSUE' or ';' in body[:first.start()]):
+            yield number(at), f'{name}() has to ask KW_DMA_ISSUE() in its first statement: the last check of who starts a transfer, and where to'
+    for name, at in life_without(text, 'KW_DMA_LIFE') if tables else ():
+        yield number(at), f'{name}() has to ask KW_DMA_LIFE() before anything else: a call by dev->drv would stop the channels that a flash uses'
 
 
 # The commands of an eMMC (drivers/mmc/mmc_owner.h): who may name the door of the subsystem and what belongs to it, which operations of a
@@ -540,7 +605,8 @@ def emmc_commands(path, text, hosts=frozenset()):
 
 
 # Rules that need more than one line: {name: function(path, text) -> [(line, message)]}
-PLACES = {'export-place': export_place, 'storage-guard': storage_guard, 'spi-flash-cs': spi_flash_cs, 'emmc-commands': emmc_commands}
+PLACES = {'export-place': export_place, 'storage-guard': storage_guard, 'spi-flash-cs': spi_flash_cs, 'emmc-commands': emmc_commands,
+          'dma-direct': dma_direct}
 
 
 def tree_files(root, tops=TOPS):

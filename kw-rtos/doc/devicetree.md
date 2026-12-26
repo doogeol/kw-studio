@@ -591,9 +591,19 @@ C에서는 `KW_DT_PART_CONFIG_START`, `_SIZE`(장치의 단위), `_AREA`, `_INDE
 
 - 호스트의 드라이버는 `DT_MODULES`로 돌릴 수 없다. 명령의 마지막 검사가 펌웨어 안에 있어야 한다.
 - 켜진 자식 노드의 `compatible`은 `mmc-card`나 `fixed-partitions`뿐이다.
-- 켜진 호스트가 있으면 클래스가 `mmc`인 **모든** 노드의 레지스터가 DMA 채널에 닫힌다. 꺼 둔 컨트롤러도 같은 칩에 이어져 있을 수 있기 때문이다. 그 자리에 다른 장치를 켜면 구성이 멈추므로, 칩에 없는 컨트롤러의 노드는 `/delete-node/`로 지운다.
+- 클래스가 `mmc`인 **모든** 노드의 레지스터가 [DMA에 닫힌다](#dma에-닫힌-레지스터).
 
-`devicetree_report.txt`의 "eMMC hosts: raw commands refused"에 호스트와 닫힌 레지스터가 나온다.
+`devicetree_report.txt`의 "eMMC hosts: raw commands refused"에 호스트가 나온다.
+
+### DMA에 닫힌 레지스터
+
+켜진 DMA 컨트롤러가 있는 보드에서는 다음 노드의 `reg`에 어떤 DMA 전송도 닿지 못한다 ([설명](drivers.md#dma에-닫힌-레지스터)): 클래스 `mmc`의 노드, 클래스 `flash`의 자식이 있는 SPI 컨트롤러, 클래스 `dma`의 노드. eMMC도 SPI 플래시도 없는 보드에서는 아무것도 닫히지 않는다.
+
+- **꺼 둔 노드도 닫는다.** 꺼 둔 컨트롤러도 같은 칩에 이어져 있을 수 있기 때문이다. 그 자리에 다른 장치를 켜면 구성이 멈추므로, 칩에 없는 컨트롤러의 노드는 `/delete-node/`로 지운다.
+- DMA 컨트롤러의 드라이버는 이런 보드에서 `DT_MODULES`로 돌릴 수 없다.
+- 플래시가 달린 SPI 컨트롤러에 `dmas`가 있으면 데이터 레지스터만 그 채널에 열린다. 자리는 바인딩의 `"dma-data"`가 말한다.
+
+`devicetree_report.txt`의 "register blocks closed to DMA"에 닫힌 자리와 열린 레지스터가 나온다.
 
 ### 플래시의 칩 선택
 
@@ -682,6 +692,7 @@ $ grep -E 'DATA_RAM|COM0_REG_BASE' build/demo_s/images/smp_demo/gen/devicetree_f
 | `spi-mem-only` / `spi-mem` | SPI 컨트롤러가 메모리 칩의 명령만 실행한다 / SPI 장치의 드라이버가 메모리 명령만 쓴다. 앞의 것의 버스에는 뒤의 것이 있는 장치만 달 수 있다 |
 | `partition-unit` | 저장 장치: 파티션 단위의 바이트 수 (NOR 1, eMMC 512). 없으면 파티션을 둘 수 없다 |
 | `cells` | 제공자: `{"dma": 2}`이면 노드의 `#dma-cells`는 2여야 한다 |
+| `dma-data` | SPI 컨트롤러: `dmas`의 항목마다 데이터 레지스터가 첫 `reg`의 어디에 있는지. `{"rx": 8, "tx": 8}`이나 `{"rx-tx": 20}`. 이름이 방향이다. 플래시가 달리고 `dmas`가 있으면 꼭 있어야 한다 ([이유](#dma에-닫힌-레지스터)) |
 | `fields` | 설정 구조체의 멤버. 아래 |
 | `ignore` | 노드에 있어도 되지만 드라이버가 쓰지 않는 속성. `clock-names`를 넣으면 쓰지 않는 클록 이름도 허용한다 |
 | `doc` | 설명 |
@@ -746,11 +757,11 @@ UART의 클래스는 `serial`이다. 클래스 `test`는 호스트 테스트의 
 | 파일 | 내용 |
 |------|------|
 | `devicetree_facts.h` | 접미사 없는 숫자. C, 어셈블리, 링커 스크립트가 읽는다. 아래 표 |
-| `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 쓰인 DMA 채널의 가장 큰 번호 + 1인 `KW_DT_DMA_SLOTS`, 파티션과 저장 장치의 수 `KW_DT_NUM_PARTITIONS`와 `KW_DT_NUM_STORAGE`, 플래시의 것인 칩 선택의 수 `KW_DT_SPI_FLASH_CS`, eMMC 호스트가 있으면 그 수 `KW_DT_MMC_HOSTS`와 그 레지스터인지 묻는 `kw_dt_mmc_reg()`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
+| `devicetree_generated.h` | 장치 선언, `KW_DT_NUM_DEVICES`, 클래스마다 장치 수 `KW_DT_CLASS_<클래스>`, 쓰인 DMA 채널의 가장 큰 번호 + 1인 `KW_DT_DMA_SLOTS`, 파티션과 저장 장치의 수 `KW_DT_NUM_PARTITIONS`와 `KW_DT_NUM_STORAGE`, 플래시의 것인 칩 선택의 수 `KW_DT_SPI_FLASH_CS`, eMMC 호스트가 있으면 그 수 `KW_DT_MMC_HOSTS`, DMA에 닫힌 레지스터 블록과 열린 데이터 레지스터의 수 `KW_DT_DMA_CLOSED`, `KW_DT_DMA_GRANTS`와 닫힌 자리인지 묻는 `kw_dt_dma_closed()`, 레지스터 주소와 인터럽트 번호, `/chosen`과 별명, 파티션 |
 | `devicetree_generated.c` | 장치마다 설정, 데이터, 상태, 장치 객체. 그 뒤에 켜는 순서, 의존 관계, 인터럽트 선마다 장치, 별명, 장치와 저장 장치의 클래스, 모듈을 기다리는 장치, 버스 마스터가 닿는 RAM(`kw_dt_ram[]`), 파티션의 표, 플래시의 칩 선택(`kw_spi_flash_cs[]`), eMMC 호스트(`kw_mmc_hosts[]`) |
 | `devicetree_generated.cmake` | 드라이버와 클래스의 소스 목록, 메모리 크기 |
 | `devicetree_generated.json` | 같은 내용. 도구와 테스트가 읽는다. `origin`에는 켜진 노드의 속성마다 그 값을 적은 파일과 줄이 있다 (`kw show board`) |
-| `kw/dtcfg/<드라이버>.h` | `children`, `optional`인 `dmas`, `flash-cs` 멤버가 있는 드라이버만: 공통 헤더의 내용과 `<드라이버>_<멤버>_MAX`, `<드라이버>_ANY_DMA`, `<드라이버>_ANY_FLASH_CS` |
+| `kw/dtcfg/<드라이버>.h` | `children`, `optional`인 `dmas`, `flash-cs` 멤버가 있는 드라이버와 클래스 `dma`의 드라이버만: 공통 헤더의 내용과 `<드라이버>_<멤버>_MAX`, `<드라이버>_ANY_DMA`, `<드라이버>_ANY_FLASH_CS`, `<드라이버>_ANY_CLOSED`와 `_CLOSED_LO`, `_CLOSED_HI` |
 | `devicetree_report.txt` | 사람이 읽을 요약: 켜는 순서, 빠진 노드와 이유, 파티션, 버스 함수에 닫힌 칩 선택, eMMC 호스트와 DMA에 닫힌 그 레지스터, 쓰이지 않은 속성 |
 
 | 사실 (`devicetree_facts.h`) | 뜻 |
@@ -1043,7 +1054,11 @@ status 1
 | `partition label "…" is reserved (KW_PART_… is a flag)` | 다른 이름을 쓴다 |
 | `the driver "…" of the eMMC host … is a loadable module: …` | 그 드라이버를 `DT_MODULES`에서 뺀다 ([eMMC 호스트](#emmc-호스트)) |
 | `… is a child of the eMMC host …: only an eMMC, compatible = "mmc-card", can be behind it` | eMMC 호스트에는 다른 장치를 달 수 없다 |
-| `the registers of … lie in those of the disabled eMMC host …, which are closed to DMA: delete that node (/delete-node/)` | 꺼 둔 호스트가 이 칩에 없다면 노드를 지운다. 있다면 두 노드 가운데 하나의 `reg`가 틀렸다 |
+| `the registers of … lie in those of the disabled node …, which are closed to DMA: delete that node (/delete-node/)` | 꺼 둔 컨트롤러가 이 칩에 없다면 노드를 지운다. 있다면 두 노드 가운데 하나의 `reg`가 틀렸다 |
+| `the registers … of …, which are closed to DMA, lie in the memory …` | 컨트롤러나 메모리의 `reg`를 고친다 |
+| `the driver "…" of the DMA controller … is a loadable module: …` | 그 드라이버를 `DT_MODULES`에서 뺀다 ([DMA에 닫힌 레지스터](#dma에-닫힌-레지스터)) |
+| `… has a flash and moves its data by DMA (entry … of 'dmas'), but the binding of driver "…" does not say through which register: …` | 바인딩에 `"dma-data"`를 넣는다 |
+| `the data register at offset … ("dma-data" of …) lies outside of the first register block of …` | 바인딩의 자리나 노드의 `reg` 크기를 고친다 |
 | `the partition "…" has the name of a whole boot area: …` | eMMC의 부트 영역과 이름이 겹친다. 다른 라벨을 쓴다 |
 | `… areas are closed for writing, at most 16 can be: …` | `kw,guarded`나 `read-only`를 줄이거나 이웃한 파티션을 합친다 |
 | `partition "…" needs 'kw,index = <n>' (0 to 254): …` | 보드에서 쓰지 않은 번호를 준다 |
@@ -1112,6 +1127,8 @@ status 1
 | `a table cannot be called '…': …` | 다른 이름을 쓴다 |
 | `a controller with "bus": "spi" needs exactly one field of type "flash-cs", this one has …: …` | `{"name": "flash_cs", "type": "flash-cs"}`를 넣고, 드라이버의 모든 연산에서 `KW_SPI_ISSUE()`를 부른다 ([드라이버](drivers.md#버스-위의-장치)) |
 | `a field of type "flash-cs" is for a controller with "bus": "spi"` | 그 필드를 뺀다 |
+| `"dma-data": "…": the key is for a controller with "bus": "spi" and names entries of 'dmas' that a field takes, one of …` | 필드가 `"entry"`로 받는 이름을 쓴다 |
+| `"dma-data": "…": … is no offset of a register of 32 bits` | 4의 배수로 쓴다 |
 | `binding directory … does not exist` | `-b`의 디렉터리를 고친다 |
 | `expected exactly one classes.json in …, found …` | 밖의 루트에는 `classes.json`을 두지 않는다 |
 | `the classes are a JSON object: …` | 전체를 `{ }`로 싼다 |

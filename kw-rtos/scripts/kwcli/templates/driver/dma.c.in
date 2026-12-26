@@ -25,10 +25,12 @@ static int @NAME@_isr(const struct kw_device *dev)
 /* The class calls all of them with the lock of the controller held. */
 static int @NAME@_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
 {
+    /* First: is it the class that calls, and may a bus master go to these addresses? kw/drivers/dma.h */
+    int r = KW_DMA_ISSUE(@UP@_ANY_CLOSED, dev, chan, x, wl, @UP@_CLOSED_LO, @UP@_CLOSED_HI);
     struct @NAME@_data *d = dev->data;
 
-    (void)chan;
-    (void)wl;
+    if (r != KW_OK)
+        return r;
     if (x->flags & KW_DMA_F_CYCLIC)
         return KW_ENOTSUP;
     d->len = x->len;
@@ -64,16 +66,27 @@ struct kw_dma_ops
 		#dma-cells = <2>;
 == probe
     struct @NAME@_data *d = dev->data;
+    int r = KW_DMA_LIFE(@UP@_ANY_CLOSED, dev, KW_DMA_LIFE_START);       /* is it the driver core that calls? */
 
+    if (r != KW_OK)
+        return r;
     d->ctlr.nchan = 1;
     d->ctlr.bursts = 1;                     /* single units only */
     d->ctlr.burst_bytes = 0xFFFFu;
     return @NAME@_hw_init(dev);
+== resume
+    int r = KW_DMA_LIFE(@UP@_ANY_CLOSED, dev, KW_DMA_LIFE_START);
+
+    return r == KW_OK ? @NAME@_hw_init(dev) : r;
 == suspend
     struct @NAME@_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    int r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
+    uint32_t key;
+    int r = KW_DMA_LIFE(@UP@_ANY_CLOSED, dev, KW_DMA_LIFE_STOP);
 
+    if (r != KW_OK)
+        return r;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
+    r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
     if (r == KW_OK)
         @NAME@_off(dev);
     kw_drv_spin_unlock(&d->ctlr.lock, key);

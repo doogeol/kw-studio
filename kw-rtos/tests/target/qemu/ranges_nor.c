@@ -29,10 +29,12 @@ static int send(const struct kw_device *owner, const struct kw_spi_config *cfg, 
         memset(op->data, 0, op->len);           /* a register of the chip: the driver looks at what it has read */
     return KW_OK;
 }
+static int core_calls(const struct kw_device *flash, uint32_t what) { (void)flash; (void)what; return KW_OK; }
 static int grant(const struct kw_device *bus) { (void)bus; return KW_OK; }
 static void give(const struct kw_device *bus) { (void)bus; }
 
 #define kw_spi_mem_owner  send
+#define kw_spi_flash_life core_calls
 #define kw_spi_lock       grant
 #define kw_spi_unlock     give
 #define kw_spi_bus_lock   grant

@@ -118,17 +118,18 @@ class CommandLine(ToolTest):
 
 
 def files_of(folder):
-    """The files in it without kw/dtcfg/: one for each driver that has a table or may have a DMA controller."""
+    """The files in it without kw/dtcfg/: one for each driver that has a table, may have a DMA controller or is that of one."""
     names = sorted(open_all(folder))
     own = [n for n in names if n.startswith('kw/dtcfg/')]
     want = set()
     for path in glob.glob(os.path.join(BINDINGS, '*', '*.json')):
         with open(path, encoding='utf-8') as f:
-            if any(m['type'] == 'children' or m['type'] == 'dev' and m.get('phandles') == 'dmas' and m.get('optional')
-                   for m in json.load(f).get('fields', [])):
+            b = json.load(f)
+            if b.get('class') == 'dma' or any(m['type'] == 'children' or m['type'] == 'dev' and m.get('phandles') == 'dmas' and m.get('optional')
+                                              for m in b.get('fields', [])):
                 want.add('kw/dtcfg/%s.h' % os.path.basename(path)[:-5])
     if set(own) != want:
-        raise AssertionError('files of the image %s, bindings with a table or an optional DMA controller %s' % (own, sorted(want)))
+        raise AssertionError('files of the image %s, bindings with a table or an optional DMA controller, or of class dma %s' % (own, sorted(want)))
     return [n for n in names if n not in own]
 
 

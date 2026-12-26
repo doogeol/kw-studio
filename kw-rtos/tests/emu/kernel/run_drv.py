@@ -103,7 +103,10 @@ class Run:
             pass
         self.expect(hw.text().endswith(b'end\n'), 'no output after kw_pm_resume()')
         self.expect(hw.gates() == OPEN | OWN, f'gates {hw.gates():#x} at the end')
-        return f'{m.var("passes")} passes of the other thread'
+        # Two copies of 16 words, and what the flash drivers have moved: all of it if the firmware has channels for them.
+        by_dma, units = 'drv_dma' in os.path.basename(self.image.path), hw.dma_units()
+        self.expect(units >= 32 + 2 * 3 * 256 if by_dma else units == 32, f'{units} units by DMA, expected {"at least 1568" if by_dma else 32}')
+        return f'{m.var("passes")} passes of the other thread, {units} units by DMA'
 
     # ---- samples/two_users/main.c -------------------------------------------------------------------------------------------
     def sample(self):

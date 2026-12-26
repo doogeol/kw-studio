@@ -1,0 +1,7 @@
+/* The board with its flash chip and without an eMMC controller. */
+/ {
+	aliases {
+		/delete-property/ mmc0;
+	};
+};
+/delete-node/ &emmc_dw;

@@ -48,7 +48,7 @@ class DrvHw:
                 ('drv_hw_nor_peek', None, 'p', 'u', 'b', 'u'), ('drv_hw_nor_count', 'u', 'p', 'u'),
                 ('drv_hw_nor_remove', None, 'p'), ('drv_hw_wdt_expired', 'u', 'p'), ('drv_hw_wdt_feeds', 'u', 'p'),
                 ('drv_hw_gate_bit', 'u', 'u', 'u'), ('xuart_model_feed', 'u', 'p', 'b', 'u'),
-                ('xuart_model_room', 'u', 'p'), ('xuart_model_take', 'u', 'p', 'b', 'u'), ('clk_reg_model_get', 'u', 'p', 'u')):
+                ('pl080_model_get', 'u', 'p', 'u'), ('xuart_model_room', 'u', 'p'), ('xuart_model_take', 'u', 'p', 'b', 'u'), ('clk_reg_model_get', 'u', 'p', 'u')):
             kind = {'p': ctypes.c_void_p, 'u': ctypes.c_uint32, 'b': ctypes.c_char_p, None: None}
             getattr(lib, name).argtypes, getattr(lib, name).restype = [kind[a] for a in args], kind[result]
 
@@ -61,12 +61,17 @@ class DrvHw:
         self.clkc = attach('clk_reg', 'CLKC')
         self.uart = attach('xuart', 'UART0', [16, 0, lib.drv_hw_gate_bit(GATES, UART), INPUT_HZ], [self.clkc])
         self.nor = [self.sim.attach('board_nor', params=[0, ERASE_US, PAGE_US]) for _ in range(2)]
-        attach('xspi', 'SPI0', [INPUT_HZ, 1], [self.nor[0], self.sim.attach('board_plain')])
-        attach('xqspi', 'QSPI0', [INPUT_HZ, 4], [self.nor[1]])
+        # The request lines 4 and 5 (receive, transmit) and 6 of the DMA controller; a firmware without `dmas` leaves them low.
+        attach('xspi', 'SPI0', [INPUT_HZ, 1, 0, 0, 2 * 4 + 1, 2 * 5 + 1], [self.nor[0], self.sim.attach('board_plain')])
+        attach('xqspi', 'QSPI0', [INPUT_HZ, 4, 0, 0, 2 * 6 + 1, 2 * 6 + 1], [self.nor[1]])
         self.wdt = attach('xwdt', 'WDT0', [1, 0, GATES, WDT], [self.clkc])
         self.timer = attach('xtimer', 'TIM0', [0, INPUT_HZ, GATES, TIMER], [self.clkc])
         self.dma = attach('pl080', 'DMA0', [0x80, 0])
         self.output = b''
+
+    def dma_units(self):
+        """Units that the DMA controller has written since the start."""
+        return self.lib.pl080_model_get(self.dma, 3)            # PL080_COUNT_UNITS
 
     def feed(self, data):
         """Bytes that arrive at the UART. Returns how many it had room for."""

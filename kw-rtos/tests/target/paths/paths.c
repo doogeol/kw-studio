@@ -249,6 +249,9 @@ void path_add(const struct path *more, uint32_t count)
     path_counts[1] = count;
 }
 
+static int (*path_end)(uint32_t closed);
+void path_at_end(int (*end)(uint32_t closed)) { path_end = end; }
+
 /* No tick, so nothing that sleeps. */
 void path_wait_serial(void) { kw_drv_udelay(200); }
 
@@ -336,6 +339,8 @@ static void main_thread(void *arg)
                 finish(4);
         }
     failed_row = 0;
+    if (path_file_size != 0u && (path_end == NULL || path_end(KW_DT_SPI0_REG_BASE) != 0))         /* behind it nothing is written any more */
+        finish(8);
     finish(0);
 }
 
@@ -357,5 +362,6 @@ int main(void)
 KW_EXPORT_HEADER(app, "paths.h");
 KW_EXPORT_HEADER(app, "pathdev.h");
 KW_EXPORT(app, path_add);
+KW_EXPORT(app, path_at_end);
 KW_EXPORT(app, path_wait_serial);
 KW_EXPORT_THIN(app, kw_path_set);

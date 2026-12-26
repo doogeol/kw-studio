@@ -40,19 +40,4 @@ struct spi_nor_data {
     uint8_t asked[2];                       /* registers 1, 2: the one-time and lock bits that such a write was to change */
 };
 
-/* Start of a chip, for probe and resume: finds out what it is, resets it, enables four lines if the board has them, chooses
- * the commands and applies kw,protect-at-start. A chip whose ID and table (SFDP) tell different sizes starts with the smaller
- * one and is not written: NOR_ST_SIZE. Can be repeated.
- *   KW_OK
- *   KW_ENODEV    no chip answers (the driver core takes that for "not fitted"), or the node names a part with another ID
- *   KW_ETIMEOUT  a chip answers but stays busy for 10 x kw,erase-timeout-ms
- *   KW_ENOTSUP   the chip is larger than 16 MiB, or kw,protect-at-start on a chip without protection
- *   KW_EINVAL    nothing tells the size, or something that no such chip has, the chip is smaller than the node says, or a
- *                malformed kw,protect-at-start
- *   KW_EIO       two reads of the status registers differ, or the protection did not set
- *   KW_ERANGE, KW_EPERM, KW_EPROT   kw,protect-at-start cannot be set: kw_flash_protect()
- *   other        an error of the bus controller, unchanged
- * Thread or boot. */
-int spi_nor_hw_init(const struct kw_device *dev);
-
 #endif /* DRV_SPI_NOR_H */

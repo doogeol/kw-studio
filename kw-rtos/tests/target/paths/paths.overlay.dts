@@ -4,6 +4,7 @@
 / {
 	aliases {
 		path0 = &path0;
+		dma0 = &dma0;
 	};
 
 	soc {

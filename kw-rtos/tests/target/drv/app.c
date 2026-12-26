@@ -155,6 +155,55 @@ static void closed(void)
     }
 }
 
+/* The same for DMA: the registers of a controller with a flash, and those of the DMA controller itself, are the end of no transfer, and
+ * nobody but the class core starts one, whatever its addresses are. Nor does anybody but the driver core start a device anew. */
+static void closed_to_dma(void)
+{
+    static const uint32_t regs[] = { KW_DT_SPI0_REG_BASE, KW_DT_SPI0_REG_BASE + 8u, KW_DT_QSPI0_REG_BASE + 0x10u, KW_DT_DMA0_REG_BASE + 0x100u };
+    const struct kw_device *const dma = &kw_dev_dma0;
+    const struct kw_dma_ops *ops = KW_API(dma, struct kw_dma_ops);
+    struct kw_dma_xfer x = { .len = sizeof to, .width = 4u }, y;
+    struct kw_guard_trip t;
+    uint32_t i;
+
+    MUST(kw_dma_request(dma, 6u, 0u, NULL, NULL) == KW_OK);
+    MUST(kw_dma_map(from, sizeof from, KW_DMA_TO_DEVICE, &x.src) == KW_OK && kw_dma_map(to, sizeof to, KW_DMA_FROM_DEVICE, &x.dst) == KW_OK);
+    to[0] = 0x5A5A5A5Au;
+    MUST(ops->start(dma, 6u, &x, 2u) == KW_EGUARD);
+    kw_guard_get(&t);
+    MUST(t.trips == 1u && t.site == KW_GUARD_SITE_DMA_PASS && t.start == (uint32_t)(uintptr_t)dma && t.count == 6u);
+    kw_guard_record = (struct kw_guard_trip){ 0 };          /* as after a reset */
+    for (i = 0; i < sizeof regs / sizeof regs[0]; i++) {
+        y = x;
+        y.dst = regs[i];                                    /* a copy onto it, past the class */
+        MUST(ops->start(dma, 6u, &y, 2u) == KW_EGUARD);
+        y.dir = KW_DMA_MEM_TO_DEV;                          /* and through it */
+        MUST(kw_dma_start(dma, 6u, &y) == KW_EGUARD);
+        kw_guard_get(&t);
+        MUST(t.trips == 2u && t.site == KW_GUARD_SITE_DMA_PASS);
+        kw_guard_record = (struct kw_guard_trip){ 0 };
+        MUST(kw_dma_start(dma, 6u, &y) == KW_EGUARD);
+        kw_guard_get(&t);
+        MUST(t.trips == 1u && t.site == KW_GUARD_SITE_DMA && t.start == regs[i] && t.count == sizeof to && kw_dma_status(dma, 6u, NULL) == KW_OK);
+        kw_guard_record = (struct kw_guard_trip){ 0 };
+    }
+    MUST(kw_dma_start(dma, 6u, &x) == KW_OK && kw_dma_wait(dma, 6u, 5000u) == KW_OK);     /* the good one is as good as before */
+    MUST(ops->start(dma, 6u, &x, 2u) == KW_EGUARD);
+    kw_dma_unmap(to, sizeof to, KW_DMA_FROM_DEVICE, x.dst);
+    kw_dma_unmap(from, sizeof from, KW_DMA_TO_DEVICE, x.src);
+    MUST(to[0] == from[0] && kw_dma_release(dma, 6u) == KW_OK);
+    kw_guard_record = (struct kw_guard_trip){ 0 };
+    for (i = 0; i < 3u; i++) {
+        const struct kw_device *dev = i < 2u ? nor[i] : dma;
+
+        MUST(dev->drv->probe(dev) == KW_EGUARD && dev->drv->resume(dev) == KW_EGUARD && dev->drv->suspend(dev) == KW_EGUARD);
+        kw_guard_get(&t);
+        MUST(t.trips == 3u && t.start == (uint32_t)(uintptr_t)dev && t.count == 0x102u && kw_dev_is_ready(dev));
+        MUST(t.site == (i < 2u ? KW_GUARD_SITE_SPI_CS : KW_GUARD_SITE_DMA_PASS));
+        kw_guard_record = (struct kw_guard_trip){ 0 };
+    }
+}
+
 /* The free transfers of class spi, beside the driver of the flash chip that hangs on the same bus. */
 static void bus(void)
 {
@@ -175,6 +224,7 @@ static void bus(void)
     /* The other controller runs commands of memory chips only. */
     MUST(kw_spi_transfer(&kw_dev_qspi0, &cfg, bufs, 2) == KW_ENOTSUP);
     closed();
+    closed_to_dma();
 }
 
 /* Behind the end of a chip of `size` bytes, also where a sum leaves 32 bits or an address the 24 of the command: refused at the
@@ -264,6 +314,25 @@ static void copy(void)
     MUST(kw_dma_release(&kw_dev_dma0, 7u) == KW_OK);
 }
 
+/* Whole cache lines at a time, so by DMA in the image whose controllers have channels: out through the data register, and back. The
+ * sector is erased; the first 256 bytes are those of flash(). */
+static void by_dma(void)
+{
+    static KW_DMA_BUF(page, 256);
+    struct kw_guard_trip t;
+    uint32_t i;
+
+    for (i = 0; i < 2u; i++) {
+        MUST(kw_flash_read(nor[i], PLACE, page, 256) == KW_OK && same(page, 256, 1u + i));
+        fill(page, 256, 9u + i);
+        MUST(kw_flash_write(nor[i], PLACE / SECTOR * SECTOR + 0x400u, page, 256) == KW_OK);
+        page[0] = page[255] = 0u;
+        MUST(kw_flash_read(nor[i], PLACE / SECTOR * SECTOR + 0x400u, page, 256) == KW_OK && same(page, 256, 9u + i));
+    }
+    kw_guard_get(&t);
+    MUST(t.trips == 0u);
+}
+
 /* ---- two threads ----------------------------------------------------------------------------------- */
 /* On the last core: starts the devices, writes lines, then reads its own part of both chips again and again while the first thread erases,
  * programs and reads elsewhere on them. */
@@ -323,6 +392,7 @@ static void main_thread(void *arg)
     times();
     stage = COPY;
     copy();
+    by_dma();
     MUST(kw_pm_suspend() == KW_OK);
     MUST(kw_flash_read(nor[0], PLACE, in, 1) == KW_ENODEV && kw_serial_write(&kw_dev_uart0, "x", 1) == KW_ENODEV);
     stage = ASLEEP;

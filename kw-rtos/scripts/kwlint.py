@@ -9,8 +9,8 @@ Findings: Thumb instructions that the CPU does not have; ARM-state code; address
 ARMv6-M reserves (in literal pools); build attributes of another CPU or float ABI; undefined weak symbols of the
 objects; with --vectors, words of the vector table at SYMBOL that do not lead to the handler
 of their exception (VECTORS below) or, behind them, of their interrupt line: the facts name the line of the
-inter-processor interrupt; with --devicetree, objects that reach for the chip select of a flash past its driver (DOORS
-below) or for an eMMC past the functions of kw/emmc.h (lint_emmc), with --map, the link map of the image, also whether what else was
+inter-processor interrupt; with --devicetree, objects that reach for the chip select of a flash or a DMA channel past
+the functions that check (DOORS and lint_tables below) or for an eMMC past the functions of kw/emmc.h (lint_emmc), with --map, the link map of the image, also whether what else was
 linked, a library for example, names a function of DOORS; with --thin, functions of at most 12 bytes that contain a call.  Such a function only passes
 its arguments on: 13 cycles, 8 bytes of code and 8 of stack on ARMv6-M, where GCC makes no tail call.  ALLOW is a text
 file with the names of those that must exist, one per line, # comments.
@@ -335,10 +335,25 @@ def lint_weak(elf, symbols):
             for one, letter, name in symbols if letter in 'wv' and name not in defined]
 
 
-# Function: (class of the drivers that may call it, what everybody else does). Both are in no header for applications and in no export
-# table; an application of this image could still write the prototype by hand.
+# Function: (class of the drivers that may call it, or the function whose object may; what everybody else does). They are in no header for
+# applications, or for the drivers alone, and in no export table; an application of this image could still write the prototype by hand.
 DOORS = {'kw_spi_mem_owner': ('flash', 'a flash is reached with the functions of kw/drivers/flash.h'),
-         'kw_spi_pass': ('spi', 'the bus is used with the functions of kw/drivers/spi.h')}
+         'kw_spi_flash_life': ('flash', 'the driver core starts and stops a flash (kw_pm_suspend(), kw_pm_resume())'),
+         'kw_spi_pass': ('spi', 'the bus is used with the functions of kw/drivers/spi.h'),
+         **{f'kw_spi_dma_{f}': ('spi', 'the bus is used with the functions of kw/drivers/spi.h') for f in ('init', 'exit', 'begin', 'end')},
+         'kw_dma_start_owner': ('kw_spi_dma_begin', 'a transfer is started with kw_dma_start()'),
+         'kw_dma_issue_cold': ('dma', 'a transfer is started with kw_dma_start()'),
+         'kw_dma_life': ('dma', 'the driver core starts and stops a DMA controller (kw_pm_suspend(), kw_pm_resume())')}
+
+
+def defined_alone(symbols):
+    """{object: names that it defines and no other object can define, too}: the linker lets a weak or common definition stand beside
+    another one, so that proves nothing."""
+    has = {}
+    for one, letter, name in symbols:
+        if letter.isupper() and letter not in 'UWVC':
+            has.setdefault(one, set()).add(name)
+    return has
 
 
 def lint_doors(elf, symbols, path):
@@ -346,19 +361,38 @@ def lint_doors(elf, symbols, path):
     second names that the link has given to such a function (--defsym)."""
     try:
         devices = json.loads(read_text(path))['devices']
-        drivers = {c: {'kw_drv_' + d['driver'] for d in devices if d['class'] == c and not d['loadable']} for c, _ in DOORS.values()}
+        may = {who: {'kw_drv_' + d['driver'] for d in devices if d['class'] == who and not d['loadable']} or {who} for who, _ in DOORS.values()}
     except (ValueError, KeyError, TypeError) as e:
         raise ElfError(f'{path}: not the devicetree_generated.json of an image: {e}') from None
-    has = {}
-    for one, letter, name in symbols:
-        if letter.isupper() and letter != 'U':
-            has.setdefault(one, set()).add(name)
+    has = defined_alone(symbols)
     places = {y.value & ~1: y.name for y in elf.symbols if y.shndx and y.type == STT_FUNC and y.name in DOORS}
-    return [f'{one} calls {name}(), which only the source of a driver of class "{DOORS[name][0]}" with its kw_drv_ object may: {DOORS[name][1]}'
+
+    def only(who):
+        return f'the object of {who}()' if who.startswith('kw_') else f'the source of a driver of class "{who}" with its kw_drv_ object'
+    return [f'{one} calls {name}(), which only {only(DOORS[name][0])} may: {DOORS[name][1]}'
             for one, letter, name in symbols if letter in 'Uw' and name in DOORS and name not in has.get(one, ()) and
-            not has.get(one, set()) & drivers[DOORS[name][0]]] + \
+            not has.get(one, set()) & may[DOORS[name][0]]] + \
            [f'{y.name} is another name of {places[y.value & ~1]}(): {DOORS[places[y.value & ~1]][1]}'
             for y in elf.symbols if y.shndx and y.type == STT_FUNC and y.value & ~1 in places and y.name not in DOORS]
+
+
+def lint_tables(symbols, path):
+    """Undefined references to the operations of a driver by name (<driver>_api, kw_drv_<driver>, <driver>_hw_init), from which
+    somebody could call them past the checks of the class core: for the drivers that stand between an application and a flash, and for
+    those of the DMA controllers if something is closed to DMA. The generated device objects name the two tables."""
+    try:
+        facts = json.loads(read_text(path))
+        classes = (('spi', 'flash') if facts['spi_flash_cs'] else ()) + (('dma',) if facts['dma_closed'] else ())
+        drivers = {d['driver']: d['class'] for d in facts['devices'] if d['class'] in classes and not d['loadable']}
+    except (ValueError, KeyError, TypeError) as e:
+        raise ElfError(f'{path}: not the devicetree_generated.json of an image: {e}') from None
+    has = defined_alone(symbols)
+    names = {name: (driver, table) for driver in drivers for name, table in
+             ((f'{driver}_api', 1), (f'kw_drv_{driver}', 1), (f'{driver}_hw_init', 0))}
+    return [f'{one} uses {name} of a driver of class "{drivers[names[name][0]]}": its functions are for the class core and the driver core, '
+            f'which check first: kw/drivers/{drivers[names[name][0]]}.h'
+            for one, letter, name in symbols if letter in 'Uw' and name in names and f'kw_drv_{names[name][0]}' not in has.get(one, ()) and
+            not (names[name][1] and 'kw_devices' in has.get(one, ()))]
 
 
 def lint_strangers(path, objects):
@@ -447,6 +481,7 @@ def lint(a):
         out += lint_weak(elf, symbols)
         if a.devicetree:
             out += lint_doors(elf, symbols, a.devicetree)
+            out += lint_tables(symbols, a.devicetree)
             out += lint_emmc(symbols, a.devicetree, EMMC_HEADER)
             if a.map:
                 out += lint_strangers(a.map, a.objects)

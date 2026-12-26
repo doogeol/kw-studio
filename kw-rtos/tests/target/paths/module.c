@@ -1,6 +1,7 @@
 /* Some calls of paths.c from a loadable program. */
 #include <kw/kw.h>
 #include <kw/device.h>
+#include <kw/drivers/dma.h>
 #include <kw/drivers/flash.h>
 #include <kw/drivers/serial.h>
 #include <kw/drivers/watchdog.h>
@@ -33,6 +34,25 @@ static const struct path rows[] = {
     { "kw_wdt_feed, module",          NULL, run_feed,    NULL },
 };
 
+/* Behind the measurements: what a program can find by dev->api and dev->drv does nothing for it (kw/drivers/dma.h, kw/drivers/spi.h),
+ * neither with good addresses nor with a register of the SPI controller nor on the flash itself. 0, or what was not refused. */
+static int jump(uint32_t closed)
+{
+    const struct kw_device *dma = kw_dev_find("dma0");
+    struct kw_dma_xfer x = { .src = (uint32_t)(uintptr_t)bytes, .dst = (uint32_t)(uintptr_t)bytes + 8u, .len = 8, .width = 4 };
+
+    if (dma == NULL)
+        return 1;
+    if (KW_API(dma, struct kw_dma_ops)->start(dma, 7, &x, 2) != KW_EGUARD)
+        return 2;
+    x.dst = closed;
+    if (KW_API(dma, struct kw_dma_ops)->start(dma, 7, &x, 2) != KW_EGUARD)
+        return 3;
+    if (dma->drv->probe(dma) != KW_EGUARD || flash->drv->probe(flash) != KW_EGUARD || flash->drv->suspend(flash) != KW_EGUARD)
+        return 4;
+    return kw_flash_read(flash, 0x100000u, bytes, 16) == KW_OK ? 0 : 5;
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -46,6 +66,7 @@ int main(int argc, char **argv)
     wdt = kw_dev_find("wdt0");
     if (dev == NULL || uart == NULL || flash == NULL || wdt == NULL)
         return 1;
+    path_at_end(jump);
     path_add(rows, sizeof(rows) / sizeof(rows[0]));
     (void)kw_sem_take(&never, KW_FOREVER);      /* the rows are in this module: it stays */
     return 0;

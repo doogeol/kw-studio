@@ -324,12 +324,16 @@ static int pl330_settle(const struct kw_device *dev, uint32_t chan)
 
 /* ---- how much is left ------------------------------------------------------------------------------- */
 
+/* An operand of a program, at any address. */
+static inline uint32_t pl330_imm(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
 /* Length of the running transfer: its end - the address operand of its program. */
 static uint32_t pl330_len(const struct pl330_data *d, uint32_t chan)
 {
-    const uint8_t *imm = &d->prog[chan][((d->by_sar >> chan) & 1u) != 0u ? PL330_PROG_SAR_IMM : PL330_PROG_DAR_IMM];
-
-    return d->end[chan] - ((uint32_t)imm[0] | ((uint32_t)imm[1] << 8) | ((uint32_t)imm[2] << 16) | ((uint32_t)imm[3] << 24));
+    return d->end[chan] - pl330_imm(&d->prog[chan][((d->by_sar >> chan) & 1u) != 0u ? PL330_PROG_SAR_IMM : PL330_PROG_DAR_IMM]);
 }
 
 /* The register that follows the memory side: SARn for memory to peripheral, else DARn. */
@@ -398,8 +402,10 @@ int pl330_hw_init(const struct kw_device *dev)
     struct pl330_data *d = dev->data;
     uintptr_t base = cfg->res.base;
     uint32_t id, cr0, crd, nch, nev, lines, share, n, c;
-    int r;
+    int r = KW_DMA_LIFE(PL330_ANY_CLOSED, dev, KW_DMA_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     r = kw_clk_enable(&cfg->res.clk);
     if (r != KW_OK)
         return r;
@@ -457,11 +463,13 @@ fail:
 
 static int pl330_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
 {
+    int r = KW_DMA_ISSUE(PL330_ANY_CLOSED, dev, chan, x, wl, PL330_CLOSED_LO, PL330_CLOSED_HI);
     const struct pl330_cfg *cfg = dev->cfg;
     struct pl330_data *d = dev->data;
     uint32_t pbus = d->prog_bus + chan * PL330_PROG_BYTES, bit = 1u << chan;
-    int r;
 
+    if (r != KW_OK)
+        return r;
     if ((x->dir != KW_DMA_MEM_TO_MEM && d->ctlr.ch[chan].req >= d->nperiph) ||
         wl > (kw_reg_read32(cfg->res.base + PL330_CRD) & 7u))           /* log2 of the bus bytes */
         return KW_EINVAL;
@@ -530,6 +538,27 @@ static int pl330_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left
     return KW_OK;
 }
 
+#if KW_CFG_DMA_CYCLIC
+/* The last look before the program of a ring runs once more: its operands lie in RAM, and somebody may have changed them. KW_OK or
+ * KW_EGUARD. */
+static int pl330_again(const struct kw_device *dev, uint32_t chan)
+{
+#if PL330_ANY_CLOSED
+    const struct pl330_data *d = dev->data;
+    const uint8_t *p = d->prog[chan];
+    const uint32_t ccr = pl330_imm(p + PL330_PROG_CCR_IMM);
+    struct kw_dma_xfer y = { .src = pl330_imm(p + PL330_PROG_SAR_IMM), .dst = pl330_imm(p + PL330_PROG_DAR_IMM), .len = pl330_len(d, chan) };
+
+    y.dir = ((d->copy >> chan) & 1u) != 0u ? KW_DMA_MEM_TO_MEM : ((d->by_sar >> chan) & 1u) != 0u ? KW_DMA_MEM_TO_DEV : KW_DMA_DEV_TO_MEM;
+    y.flags = (uint8_t)(((ccr & 1u) == 0u ? KW_DMA_F_SRC_FIXED : 0u) | ((ccr & (1u << 14)) == 0u ? KW_DMA_F_DST_FIXED : 0u));
+    return KW_DMA_REISSUE(PL330_ANY_CLOSED, dev, chan, &y, (ccr >> 1) & 7u, PL330_CLOSED_LO, PL330_CLOSED_HI);
+#else
+    (void)dev; (void)chan;
+    return KW_OK;
+#endif
+}
+#endif
+
 /* Interrupt handler for every line: the event lines and irq_abort. Returns 1 only if it ended a transfer, reported a round of
  * a ring, or removed a fault. */
 static int pl330_isr(const struct kw_device *dev)
@@ -577,7 +606,7 @@ static int pl330_isr(const struct kw_device *dev)
         /* A ring: the same program again (a callback calls no kw_dma_*(), so the slot is still busy). A DMAGO that is late
          * leaves it busy and silent: the stop of the consumer answers KW_EIO. */
         if ((d->ctlr.ch[c].flags & KW_DMA_F_CYCLIC) != 0u &&
-            (pl330_settle(dev, c) != KW_OK || pl330_go(dev, c) != KW_OK)) {
+            (pl330_settle(dev, c) != KW_OK || pl330_again(dev, c) != KW_OK || pl330_go(dev, c) != KW_OK)) {
             d->ctlr.ch[c].flags = 0u;
             kw_dma_complete(&d->ctlr, c, KW_EIO);
         }
@@ -592,9 +621,13 @@ static int pl330_suspend(const struct kw_device *dev)
 {
     const struct pl330_cfg *cfg = dev->cfg;
     struct pl330_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    int r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
+    uint32_t key;
+    int r = KW_DMA_LIFE(PL330_ANY_CLOSED, dev, KW_DMA_LIFE_STOP);
 
+    if (r != KW_OK)
+        return r;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
+    r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
     if (r == KW_OK)
         d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);
@@ -607,10 +640,13 @@ static void pl330_remove(const struct kw_device *dev)
 {
     const struct pl330_cfg *cfg = dev->cfg;
     struct pl330_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    uint32_t c, on = d->ctlr.marks & KW_DMA_M_ON;
+    uint32_t key, on, c;
     int drained = 1;                            /* also with the clock off: no slot was busy then, so no DMAGO is pending */
 
+    if (KW_DMA_LIFE(PL330_ANY_CLOSED, dev, KW_DMA_LIFE_STOP) != KW_OK)
+        return;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
+    on = d->ctlr.marks & KW_DMA_M_ON;
     if (on != 0u) {
         drained = pl330_debug_idle(cfg->res.base) == KW_OK;
         for (c = 0u; c < d->ctlr.nchan; c++)

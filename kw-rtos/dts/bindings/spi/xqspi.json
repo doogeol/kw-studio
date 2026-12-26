@@ -8,6 +8,7 @@
   "sources": ["spi/xqspi.c"],
   "header": "spi/xqspi.h",
   "data": "struct xqspi_data",
+  "dma-data": {"rx-tx": 20},
   "isr": true,
   "fields": [
     {"name": "res",      "type": "res"},

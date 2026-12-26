@@ -199,6 +199,8 @@ int guard(const struct kw_device *wdt, int (*round)(void));
 | 클록, UART, SPI의 함수 | 172 | 252 | 156 | 172 |
 | 플래시 지우기, 쓰기, 읽기 | 540 | 516 | 396 | 380 |
 
+SPI 컨트롤러에 DMA 채널을 주면 2코어에서 가장 깊은 호출이 580(Cortex-M0)과 536(Cortex-M3)바이트이고, DMA 컨트롤러의 처리기가 192와 136바이트를 쓴다(`emu.drv_dma`).
+
 eMMC는 더 쓴다([mmc.md](drivers/mmc.md)). `kw_printf()`는 320바이트다. 처리기는 스레드의 스택이 아니라 코어마다 하나인 처리기 스택을 쓴다.
 
 ### 비용
@@ -998,7 +1000,7 @@ r = kw_i2c_target_register(bus, &target);
 - `kw_dma_map()`과 `kw_dma_unmap()` 사이에 버퍼는 장치의 것이다. CPU는 읽지도 쓰지도 않는다.
 - 시작 주소와 길이는 `KW_DMA_ALIGN`(데이터 캐시가 있는 Cortex-M7에서 32, 그 밖에는 4)의 배수여야 한다. 아니면 `KW_EINVAL`이고 아무것도 매핑되지 않는다. 이때 드라이버 자신의 `KW_DMA_BUF()`를 거치거나 DMA 없이 처리한다.
 - 장치가 닿지 않는 메모리도 `KW_EINVAL`이다. 버퍼는 디바이스트리의 메모리 노드 하나(`kw_dt_ram[]`, `kw,no-dma`인 것은 뺀다) 안에 있어야 하고, 장치가 **쓰는** 버퍼는 실행 중인 펌웨어의 이미지와 겹치면 안 된다. ROM이나 레지스터, 디바이스트리에 없는 외부 RAM은 매핑되지 않는다. DMA로 쓸 외부 RAM은 메모리 노드로 적는다.
-- 하드웨어에 시작을 쓰기 바로 앞에서 `kw_dma_ram_ok(버스 주소, 길이, 방향)`로 한 번 더 본다. 스스로 버스 마스터가 되는 드라이버가 서술자를 만들면, 그 합과 주소가 매핑한 것과 같은지도 본다(`drivers/mmc/dw_mshc.c`의 `dw_dma_start()`). 틀리면 `kw_guard_trip()`의 결과인 `KW_EGUARD`를 돌려주고 시작하지 않는다. `kw_dma_start()`는 이미 그렇게 한다. 장치 쪽 주소가 eMMC 호스트의 레지스터여도 거절한다 ([이유](drivers/mmc.md#명령을-보내는-길은-하나다)).
+- 하드웨어에 시작을 쓰기 바로 앞에서 `kw_dma_ram_ok(버스 주소, 길이, 방향)`로 한 번 더 본다. 스스로 버스 마스터가 되는 드라이버가 서술자를 만들면, 그 합과 주소가 매핑한 것과 같은지도 본다(`drivers/mmc/dw_mshc.c`의 `dw_dma_start()`). 틀리면 `kw_guard_trip()`의 결과인 `KW_EGUARD`를 돌려주고 시작하지 않는다. `kw_dma_start()`는 이미 그렇게 한다. 장치 쪽 주소가 [DMA에 닫힌 레지스터](#dma에-닫힌-레지스터)여도 거절한다.
 - 네 함수는 모든 빌드에서 완전한 메모리 배리어다. 드라이버에 배리어를 따로 넣지 않는다.
 - `unmap`은 하드웨어가 멈춘 **뒤에**, 성공, 오류, 시간 초과의 모든 경로에서 부른다. `remove()` 뒤까지 남는 매핑은 없다. 예외는 하나, 멈추지 못했고 버스에서 떼어 놓을 방법도 없는 하드웨어의 것이다.
 
@@ -1032,6 +1034,43 @@ PL080, DMA-330, DMA-250 같은 DMA 컨트롤러는 클래스 `dma`의 장치이�
 - `kw_drv_wait()`에 주는 함수는 자기 처리기보다 `kw_dma_poll(cfg->dma)`을 먼저 부른다. 그래야 부팅 중에도, 인터럽트를 놓쳤을 때도 끝난다.
 
 이대로 쓴 드라이버가 `tests/drivers/dma/dmatest.c`이고, 클래스가 컨트롤러 드라이버에 바라는 것을 모두 갖춘 가장 작은 드라이버가 `tests/drivers/dma/simdma.c`다. 새 컨트롤러는 `tests/drivers/dma/dma_bench.h`의 벤치를 채워 공통 시험을 그대로 통과해야 한다.
+
+### DMA에 닫힌 레지스터
+
+DMA 채널은 다른 모든 검사를 지나쳐 레지스터에 쓸 수 있다. 그래서 다음 레지스터는 어떤 전송도 읽거나 쓰지 못한다. 꺼 둔 노드의 것도 같다.
+
+- eMMC 호스트: 명령 하나가 저장 장치를 지운다.
+- 플래시가 달린 SPI 컨트롤러.
+- DMA 컨트롤러 자신: 채널 레지스터로 가는 전송은 다음 전송을 만든다.
+
+어느 자리인지는 `devicetree_report.txt`의 "register blocks closed to DMA"에 나온다. DMA 컨트롤러가 없거나 앞의 두 가지가 없는 보드에서는 닫히는 것도, 드는 코드도 없다. 예외는 하나다. 플래시가 달린 SPI 컨트롤러의 **데이터 레지스터**는 그 노드의 `dmas`에 적힌 채널에만, 그 버스를 잡고 있는 스레드에만 열린다. `drivers/spi/spi_dma.c`가 `drivers/dma/dma_owner.h`의 문으로 들어온다.
+
+| 언제 | 무엇을 보나 | 틀리면 |
+|---|---|---|
+| 빌드 | 디바이스트리, 소스(`scripts/kwcheck.py`), 이미지에 든 오브젝트의 심볼(`scripts/kwlint.py`), 모듈에 내보내는 이름 | 빌드가 멈춘다 |
+| `kw_dma_start()` | 부른 쪽이 말한 장치 쪽 주소 | `KW_EGUARD`. 기록하고(`KW_GUARD_SITE_DMA`) 채널을 건드리지 않는다 |
+| 컨트롤러 드라이버의 `start()` | 클래스 코어가 부른 것인지, 그리고 하드웨어에 쓸 두 주소와 길이 | `KW_EGUARD`. 앞의 것은 `KW_GUARD_SITE_DMA_PASS`, 뒤의 것은 `KW_GUARD_SITE_DMA`로 기록하고 아무것도 건드리지 않는다 |
+| 처리기가 전송을 이어 가기 앞 | 하드웨어나 프로그램이 지금 갖고 있는 주소 | 채널을 멈추고 `done(KW_EIO)`, 기록한다 |
+| 컨트롤러를 켜고 끄는 함수 | 드라이버 코어가 지금 이 장치를 켜거나 끄는 중인지 | `KW_EGUARD`, `KW_GUARD_SITE_DMA_PASS`로 기록한다 |
+
+`dev->api`에서 `start`를 꺼내 부르면 주소가 옳아도 셋째 줄에서 막힌다. 기록이 남으면 리셋할 때까지 모든 저장 장치의 쓰기가 멈춘다([저장 장치](storage.md)).
+
+DMA 컨트롤러의 드라이버를 쓸 때는 다음을 지킨다. 매크로의 계약은 `kw/drivers/dma.h`에 있고, 닫힌 자리가 없는 이미지에서는 모두 0바이트다.
+
+```c
+static int x_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
+{
+    const int issue = KW_DMA_ISSUE(X_ANY_CLOSED, dev, chan, x, wl, X_CLOSED_LO, X_CLOSED_HI);
+    ...
+    if (issue != KW_OK)
+        return issue;                   /* 레지스터도, 목록이나 프로그램의 바이트도 쓰기 전에 */
+```
+
+- `start()`의 **첫 문장**이 `KW_DMA_ISSUE()`다. `probe()`와 `resume()`은 `KW_DMA_LIFE(X_ANY_CLOSED, dev, KW_DMA_LIFE_START)`, `suspend()`와 `remove()`는 `KW_DMA_LIFE_STOP`으로 먼저 묻는다. 빠뜨리면 `kwcheck.py`가 빌드를 멈춘다.
+- 하드웨어가 한 번에 끝내지 못하는 전송을 **소프트웨어가 이어 가는 곳**마다, 레지스터나 프로그램에서 주소를 다시 읽어 `KW_DMA_REISSUE()`로 묻는다. `drivers/dma/dma250.c`의 `dma250_again()`(긴 전송의 다음 명령)과 `drivers/dma/pl330.c`의 `pl330_again()`(고리의 다음 바퀴)이 예다. 이 자리는 도구가 찾지 못한다. 시험으로 지킨다: `tests/drivers/dma/test_dma_closed.c`.
+- 닫힌 자리가 있는 보드에서는 드라이버를 모듈로 실을 수 없다. 마지막 검사가 펌웨어 안에 있어야 한다.
+
+**소프트웨어가 막지 못하는 것**: DMA 컨트롤러의 레지스터에 CPU로 직접 쓰는 것. 마지막 검사 뒤에 하드웨어가 스스로 읽는 RAM을 고치는 것(PL080의 목록, DMA-330의 프로그램, DMA-250의 문맥 메모리). 이 검사의 변수나 장치 상태를 일부러 고치는 것. 권한이 있는 코드에는 MPU도 소용없고, CPU의 MPU는 버스 마스터를 가두지 않는다.
 
 ### DMA-330의 프로그램 읽기
 

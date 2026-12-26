@@ -251,6 +251,11 @@ class Check(ToolTest):
         last = r'x_%s\(\) has to ask KW_SPI_ISSUE\(\) before its first register write'
         door, api = 'is the door of the drivers of flash chips', 'only the class core calls the operations'
         call = 'int f(void)\n{\n    return %s;\n}\n'
+        start, stop = '    int r = kw_spi_flash_life(dev, 0x102u);\n', '    int r = kw_spi_flash_life(dev, 0x103u);\n'
+        chip = ('static int f_start(int dev)\n{\n' + start + '\n    return r ? r : kw_spi_lock(bus);\n}\nstatic int f_suspend(int dev)\n{\n' + stop +
+                '\n    return r ? r : kw_spi_bus_lock(bus);\n}\nstatic void f_remove(int dev) { (void)f_suspend(dev); }\n'
+                'const struct kw_driver kw_drv_f = { .probe = f_start, .remove = f_remove, .suspend = f_suspend, .resume = f_start, .api = &f_api };\n')
+        woken = r'f_%s\(\) has to ask kw_spi_flash_life\(\) before anything else'
         for i, (path, text, want) in enumerate((
                 ('drivers/spi/x.c', good, None), ('drivers/spi/x.c', put + setup + memory + 'static int x_transfer(int n)\n{\n    return -15;\n}\n' + table, None),
                 ('drivers/spi/x.c', put + setup + transfer.replace(issue, '') + memory + table, last % 'transfer'),
@@ -280,6 +285,12 @@ class Check(ToolTest):
                 ('drivers/flash/f.c', call % 'kw_spi_mem_held(bus, &cfg, &op)', r'kw_spi_mem_held\(\) refuses the chip select'),
                 ('drivers/flash/f.c', call % 'kw_spi_transfer(bus, &cfg, b, 1)', r'kw_spi_transfer\(\) refuses the chip select'),
                 ('drivers/flash/cb.c', call % 'kw_spi_transfer(bus, &cfg, b, 1)', None),
+                *(('drivers/flash/f.c', chip.replace(was, new), want) for was, new, want in (
+                    ('', '', None), (start, '    int r = 0;\n', woken % 'start'), (start, '    int r = kw_spi_lock(bus);\n\n' + start, woken % 'start'),
+                    (stop, '    int r = 0;\n', woken % 'suspend'), ('(void)f_suspend(dev);', 'kw_spi_unlock(bus);', woken % 'remove'),
+                    (start, '    dev->data->size = 0u;\n' + start, woken % 'start'), ('kw_spi_flash_life(dev, 0x103u)', '1 /* kw_spi_flash_life( */', woken % 'suspend'))),
+                ('samples/a/main.c', call % 'kw_spi_flash_life(dev, 0x102u)', door), ('subsys/a/a.c', call % 'kw_spi_is_mine(bus)', door),
+                ('drivers/dma/dma_owner.h', '#include "spi/spi_owner.h"\n', None), ('drivers/dma/dma_core.c', call % 'kw_spi_mem_owner(dev, &cfg, &op)', door),
                 ('tests/a.c', call % 'kw_spi_mem_owner() + kw_spi_pass() + KW_API(dev, struct kw_spi_ops)->mem()', None))):
             with self.subTest(path=path, text=text):
                 self.write(f'{i}/dts/bindings/flash/f.json', '{"driver": "f", "on-bus": "spi", "sources": ["flash/f.c"]}')
@@ -302,6 +313,55 @@ class Check(ToolTest):
             self.write(f't/drivers/spi/{name}.c', text.replace(f'KW_SPI_{check}(', 'KW_SPI_OTHER('))
             r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'spi-flash-cs')
             self.assertEqual(r.stderr.count(f'{name}.c:'), count, r.stderr)
+
+    def test_transfers_past_the_class(self):
+        """Who may start a DMA transfer, and the first question of every driver of a DMA controller (kw/drivers/dma.h)."""
+        ask = '    const int issue = KW_DMA_ISSUE(X_ANY_CLOSED, dev, chan, x, wl, X_CLOSED_LO, X_CLOSED_HI);\n'
+        start = 'static int x_start(int n)\n{\n' + ask + '    int m = n;\n\n    if (issue != KW_OK)\n        return issue;\n    kw_reg_write32(0, m);\n    return 0;\n}\n'
+        on, off = ('    int r = KW_DMA_LIFE(X_ANY_CLOSED, dev, KW_DMA_LIFE_%s);\n' % w for w in ('START', 'STOP'))
+        life = ('int x_hw_init(int n)\n{\n    const int *c = dev->cfg;\n' + on + '\n    return r ? r : kw_clk_enable(c);\n}\n'
+                'static int x_suspend(int n)\n{\n' + off + '\n    return r ? r : kw_dma_busy(n);\n}\nstatic void x_remove(int n) { (void)x_suspend(n); }\n')
+        table = ('const struct kw_dma_ops x_api = { .start = x_start, .stop = x_stop, .left = x_left };\nconst struct kw_driver kw_drv_x = {\n'
+                 '    .probe = x_hw_init, .remove = x_remove, .suspend = x_suspend, .resume = x_hw_init, .api = &x_api,\n};\n')
+        good, call = start + life + table, 'int f(void)\n{\n    return %s;\n}\n'
+        first, early = r'x_start\(\) has to ask KW_DMA_ISSUE\(\) in its first statement', r'%s\(\) has to ask KW_DMA_LIFE\(\) before anything else'
+        door, api, own, core = 'is the door of the SPI controllers', 'only the class core calls the operations', r'belongs to KW_DMA_ISSUE\(\)', 'only the driver core calls'
+        for i, (path, text, want) in enumerate((
+                ('drivers/dma/x.c', good, None), ('drivers/dma/x.c', good.replace(ask, ''), first),
+                ('drivers/dma/x.c', good.replace(ask, '    int k = n;\n' + ask), first), ('drivers/dma/x.c', good.replace(ask, '    d->len = n;\n' + ask), first),
+                ('drivers/dma/x.c', good.replace('.start = x_start, .stop', 'x_start, .stop'), 'name the operations in the table'),
+                ('drivers/dma/x.c', good.replace(on, '    int r = 0;\n'), early % 'x_hw_init'), ('drivers/dma/x.c', good.replace(off, '    int r = 0;\n'), early % 'x_suspend'),
+                ('drivers/dma/x.c', good.replace('(void)x_suspend(n);', 'kw_dma_busy(n);'), early % 'x_remove'),
+                ('drivers/dma/x.c', good.replace(on, '    d->on = 1u;\n' + on), early % 'x_hw_init'),
+                ('drivers/dma/x.c', good.replace('kw_clk_enable(c)', 'kw_dma_pass_open(x, 1)'), own), ('drivers/dma/x.c', good + 'int a = KW_DMA_F_OWNER;\n', own),
+                ('drivers/dma/x.c', good + call % 'kw_dma_issue_cold(dev, 1, x, 0)', own), ('subsys/a/a.c', call % 'kw_dma_life(dev, 1)', own),
+                ('samples/a/main.c', call % 'KW_API(dev, struct kw_dma_ops)->start(dev, 1, &x, 0)', api), ('subsys/a/a.c', 'const struct kw_dma_ops *o = dev->api;\n', api),
+                ('drivers/spi/a.c', call % 'KW_API(dev, struct kw_dma_ops)->start(dev, 1, &x, 0)', api), ('drivers/spi/a.c', 'const struct kw_dma_ops *o;\n', api),
+                ('drivers/dma/dma_core.c', call % 'KW_API(dev, struct kw_dma_ops)->start(dev, 1, &x, 0) + kw_dma_start_owner() + kw_dma_issue_cold()', None),
+                ('drivers/spi/spi_dma.c', '#include "dma/dma_owner.h"\n' + call % 'kw_dma_start_owner(dma, 1, &x)', None),
+                ('drivers/spi/xspi.c', call % 'kw_dma_start_owner(dma, 1, &x)', door), ('drivers/dma/pl080.c', '#include "dma_owner.h"\n', door),
+                ('samples/a/main.c', call % 'kw_dma_start_owner(dma, 1, &x)', door), ('samples/a/main.c', call % 'kw_dma_start(dma, 1, &x)', None),
+                ('samples/a/main.c', call % 'dev->drv->probe(dev)', core), ('subsys/a/a.c', call % 'kw_devices[1]->drv->suspend(dev)', core),
+                ('drivers/i2c/a.c', call % 'x.drv->resume(dev)', core), ('lib/a.c', call % 'kw_drv_xspi.remove(dev)', core),
+                ('drivers/core/kw_device.c', call % 'dev->drv->probe(dev)', None), ('drivers/a/a.c', call % 'dev->drv->isr(dev)', None),
+                ('tests/a.c', call % 'dev->drv->probe(dev) + KW_API(dev, struct kw_dma_ops)->start(dev) + kw_dma_start_owner()', None))):
+            with self.subTest(path=path, text=text):
+                self.write(f'{i}/{path}', text)
+                r = self.run_tool('kwcheck.py', 'sources', self.path(str(i)), '--rule', 'dma-direct')
+                if want is None:
+                    self.expect(r, 0)
+                else:
+                    self.expect(r, 1, want)
+                    self.assertEqual(r.stderr.count('dma-direct'), 1, r.stderr)
+        self.expect(self.run_tool('kwcheck.py', 'sources', ROOT, '--rule', 'dma-direct'), 0)
+        # every driver of the tree is seen: without its questions the rule speaks
+        for name in 'pl080', 'pl330', 'dma250':
+            with open(os.path.join(ROOT, 'drivers', 'dma', name + '.c'), encoding='utf-8') as f:
+                text = f.read()
+            for macro, count in ('ISSUE', 1), ('LIFE', 3):
+                self.write(f't/drivers/dma/{name}.c', text.replace(f'KW_DMA_{macro}(', 'KW_DMA_OTHER('))
+                r = self.run_tool('kwcheck.py', 'sources', self.path('t'), '--rule', 'dma-direct')
+                self.assertEqual(r.stderr.count(f'{name}.c:'), count, r.stderr)
 
     def test_commands_of_an_emmc(self):
         """Who may name the door of the eMMC subsystem, and the last check in every host driver (mmc/mmc_owner.h)."""

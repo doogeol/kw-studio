@@ -9,7 +9,7 @@ kw_add_host_test(dma_class_l32 ${simdma} CONFIG KW_CFG_DMA_CACHE_LINE=32 KW_CFG_
 # A driver in a module.
 kw_add_host_test(dma_class_mod VARIANTS c01 SOURCES test_dma_module.c simdma.c ${KW_TEST_STUB_KERNEL} ${dma_models}/simdma_model.c
                  COMPONENTS arch soc DTS full DT_OVERLAYS ${CMAKE_CURRENT_LIST_DIR}/module.overlay.dts DT_MODULES simdma nodata
-                 CONFIG KW_CFG_DRIVER_MODULES=1)
+                 CONFIG KW_CFG_DRIVER_MODULES=1 DEFINES SIMDMA_ANY_CLOSED=0)      # KW_MODULE_BUILD says so in a real module
 
 # Negative controls, each with one defect. The burst of a peripheral is not compared with those of the controller; the lock
 # is released while the driver starts the hardware, so that the handler can come before the slot is busy; a driver starts a

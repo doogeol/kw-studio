@@ -22,6 +22,7 @@
 #include <kw/kw_export.h>
 #include <kw/reg.h>
 #include "devicetree_generated.h"
+#include "dma/dma_owner.h"
 
 /* A call on a device that waits for its driver indexes kw_api_none[]. */
 _Static_assert(sizeof(struct kw_dma_ops) <= KW_API_NONE_OPS * sizeof(void *),
@@ -145,30 +146,10 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
     return b;
 }
 
-/* 1 if the device side of a transfer is a register of an eMMC host: a channel that writes there sends commands past the storage
- * guards (kw/drivers/mmc.h). No such host uses a channel of this class; the DMA that it has inside is a part of it. */
-static inline int dma_is_mmc(const struct kw_dma_xfer *x, uint32_t *at, uint32_t *len)
-{
-#if KW_DT_CLASS_MMC > 0
-    const uint32_t reg = x->dir == KW_DMA_MEM_TO_DEV ? x->dst : x->src;         /* it does not advance */
-
-    if (x->dir != KW_DMA_MEM_TO_MEM && kw_dt_mmc_reg(reg)) {
-        *at = reg;
-        *len = x->len;
-        return 1;
-    }
-#else
-    (void)x; (void)at; (void)len;
-#endif
-    return 0;
-}
-
 /* The last look at the addresses of a transfer before the controller gets them, behind that of kw_dma_map(): a bus master
  * with a wrong address destroys whatever lies there. 1: good. 0: *at and *len are what no bus master may touch. */
 static int dma_memory(const struct kw_dma_xfer *x, uint32_t *at, uint32_t *len)
 {
-    if (dma_is_mmc(x, at, len))
-        return 0;
     if (x->dir != KW_DMA_DEV_TO_MEM) {
         *at = x->src;
         *len = (x->flags & KW_DMA_F_SRC_FIXED) != 0u ? x->width : x->len;
@@ -184,7 +165,117 @@ static int dma_memory(const struct kw_dma_xfer *x, uint32_t *at, uint32_t *len)
     return 1;
 }
 
-int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
+/* ---- register blocks that are closed to DMA --------------------------------------------------------- */
+#if KW_DT_DMA_CLOSED > 0
+_Static_assert(KW_DMA_PASS_OWNER >> 8 == KW_DMA_F_OWNER && (DMA_FLAGS_OK & KW_DMA_F_OWNER) == 0u, "dma_run() makes one of the other");
+#define DMA_CLOSED  1u                          /* `how` of dma_run() */
+
+/* The register of a peripheral transfer: it does not advance. */
+static inline uint32_t dma_reg(const struct kw_dma_xfer *x) { return x->dir == KW_DMA_MEM_TO_DEV ? x->dst : x->src; }
+
+/* The entry check, with the constants in the code: does the device side that the caller names lie in a closed block? */
+static inline int dma_is_closed(const struct kw_dma_xfer *x)
+{
+    const uint32_t reg = dma_reg(x);
+
+    return x->dir != KW_DMA_MEM_TO_MEM && kw_dt_dma_closed(reg, reg + x->width - 1u);
+}
+
+#if KW_DT_DMA_GRANTS > 0
+/* The row of the generated table that lets this transfer use a data register inside a closed block, or NULL. */
+static const struct kw_dma_grant *dma_grant(const struct kw_device *dev, uint32_t chan, uint32_t dir, uint32_t reg)
+{
+    const struct kw_dma_grant *g;
+
+    for (g = kw_dma_grants; g != kw_dma_grants + KW_DT_DMA_GRANTS; g++)
+        if (g->reg == reg && g->chan == chan && g->dma == dev && dir <= KW_DMA_DEV_TO_MEM && (g->dirs >> dir & 1u) != 0u)
+            return g;
+    return NULL;
+}
+#endif
+
+/* 1 if [at, at + len) is a range and no byte of it is closed: the table, not the constants of the entry check. The rows are sorted and
+ * apart from each other, so the first one behind `at` decides. */
+static int dma_is_open(uint32_t at, uint32_t len)
+{
+    const struct kw_dma_closed *b;
+
+    if (len == 0u || len - 1u > UINT32_MAX - at)
+        return 0;
+    for (b = kw_dma_closed; b != kw_dma_closed + KW_DT_DMA_CLOSED; b++) {
+        if (at < b->base)
+            return len <= b->base - at;
+        if (at - b->base < b->size)
+            return 0;
+    }
+    return 1;
+}
+
+/* The cold half of KW_DMA_ISSUE() and KW_DMA_REISSUE(): a side is near a closed block, or the pass is not the one of a plain start.
+ * It judges what the driver is about to write into the hardware and relies on nothing that kw_dma_start() has found out. */
+int kw_dma_issue_cold(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t how)
+{
+    struct kw_dma_ctlr *c = dev->data;
+    const uint32_t wl = how & 0xFFu, open = kw_dma_pass_open(x, chan);
+    uint32_t side, owner;
+
+    if ((how & KW_DMA_AGAIN) == 0u) {
+        const uint32_t pass = c->pass;
+
+        owner = pass == (open | KW_DMA_PASS_OWNER);
+        if (!KW_GUARD_CHECK(DMA_PASS, owner != 0u || pass == open))
+            return kw_guard_trip(KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)dev, chan);
+    } else {
+        owner = c->ch[chan].flags & KW_DMA_F_OWNER;
+    }
+    for (side = 0u; side < 2u; side++) {
+        const uint32_t at = side == 0u ? x->src : x->dst;
+        const int device = x->dir == (side == 0u ? KW_DMA_DEV_TO_MEM : KW_DMA_MEM_TO_DEV);
+        const int stays = device || (x->flags & (side == 0u ? KW_DMA_F_SRC_FIXED : KW_DMA_F_DST_FIXED)) != 0u;
+        const uint32_t len = !stays ? x->len : wl <= 3u ? 1u << wl : 0u;
+        int good;
+
+#if KW_DT_DMA_GRANTS > 0
+        if (owner != 0u && device)                  /* the data register, of 32 bits, and nothing else */
+            good = len <= 4u && dma_grant(dev, chan, x->dir, at) != NULL;
+        else
+#endif
+            good = dma_is_open(at, len);
+        if (!KW_GUARD_CHECK(DMA_ISSUE, good))
+            return kw_guard_trip(KW_GUARD_SITE_DMA, at, len);
+    }
+    (void)owner;
+    if ((how & KW_DMA_AGAIN) == 0u)
+        c->pass = 0u;
+    return KW_OK;
+}
+
+/* The state has one writer, the driver core; that of a copy of the device may say anything, so it has to be one of the image. The core
+ * also calls remove() behind a probe() whose interrupt line was refused, in the state of a start. */
+int kw_dma_life(const struct kw_device *dev, uint32_t what)
+{
+    const uint32_t state = kw_dev_state(dev);
+    uint32_t i;
+
+    for (i = 0u; i < KW_DT_NUM_DEVICES && kw_devices[i] != dev; i++)
+        ;
+    if (KW_GUARD_CHECK(DMA_LIFE, i < KW_DT_NUM_DEVICES && (state == KW_DEV_STARTING || (what == KW_DMA_LIFE_STOP && state == KW_DEV_STOPPING))))
+        return KW_OK;
+    return kw_guard_trip(KW_GUARD_SITE_DMA_PASS, (uint32_t)(uintptr_t)dev, what);
+}
+#else
+#define DMA_CLOSED          0u                  /* nothing is */
+#define dma_is_closed(x)    0
+#endif
+
+/* ---- start ------------------------------------------------------------------------------------------- */
+#if KW_DT_DMA_GRANTS > 0
+#define DMA_RUN_INLINE __attribute__((noinline))        /* two callers */
+#else
+#define DMA_RUN_INLINE inline __attribute__((always_inline))
+#endif
+/* how: 0, DMA_CLOSED: the device side is closed to DMA, or KW_DMA_PASS_OWNER: it is, and the caller has come through the door. */
+static DMA_RUN_INLINE int dma_run(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t how)
 {
     struct kw_dma_ctlr *c = dev->data;
     struct kw_dma_chan *ch;
@@ -219,17 +310,49 @@ int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma
         r = KW_EBUSY;
     } else if (!KW_GUARD_CHECK(DMA_M3, good)) {
         r = kw_guard_trip(KW_GUARD_SITE_DMA, at, len);
+#if KW_DT_DMA_CLOSED > 0
+    } else if (!KW_GUARD_CHECK(DMA_ENTRY, how != DMA_CLOSED)) {
+        r = kw_guard_trip(KW_GUARD_SITE_DMA, dma_reg(x), x->len);
+#endif
     } else {
+#if KW_DT_DMA_CLOSED > 0
+        c->pass = (uint16_t)(kw_dma_pass_open(x, chan) | (how & KW_DMA_PASS_OWNER));
+#endif
         r = DMA_OP(dev, start)(dev, chan, x, wl);
+#if KW_DT_DMA_CLOSED > 0
+        c->pass = 0u;                           /* also behind a driver that has not used it */
+#endif
         if (r == KW_OK) {
             ch->result = KW_OK;                 /* faults stay latched for this transfer only */
-            ch->flags = x->flags;
+            ch->flags = (uint8_t)(x->flags | (how & KW_DMA_PASS_OWNER) >> 8);      /* KW_DMA_F_OWNER */
             ch->state = KW_DMA_CH_BUSY;         /* before the lock is released: the handler needs the lock */
         }
     }
     kw_drv_spin_unlock(&c->lock, key);
     return r;
 }
+
+int kw_dma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
+{
+    return dma_run(dev, chan, x, dma_is_closed(x) ? DMA_CLOSED : 0u);
+}
+
+#if KW_DT_DMA_GRANTS > 0
+/* For drivers/spi/spi_dma.c: no export line, see dma_owner.h. */
+int kw_dma_start_owner(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x)
+{
+    const struct kw_dma_grant *g;
+
+    if (!dma_is_closed(x))
+        return kw_dma_start(dev, chan, x);
+    g = x->width <= 4u ? dma_grant(dev, chan, x->dir, dma_reg(x)) : NULL;
+    if (g != NULL && !kw_spi_is_mine(g->owner))
+        return KW_EPERM;
+    if (!KW_GUARD_CHECK(DMA_OWNER, g != NULL))
+        return kw_guard_trip(KW_GUARD_SITE_DMA, dma_reg(x), x->len);
+    return dma_run(dev, chan, x, KW_DMA_PASS_OWNER);
+}
+#endif
 
 int kw_dma_stop(const struct kw_device *dev, uint32_t chan, uint32_t *left)
 {

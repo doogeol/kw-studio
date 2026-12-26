@@ -1,0 +1,10 @@
+/* The data of both flash chips by DMA, from 128 bytes on: the image drv_dma. Behind drv.overlay.dts. */
+&spi0 {
+	dmas = <&dma0 0 4>, <&dma0 1 5>;
+	dma-names = "rx", "tx";
+};
+
+&qspi0 {
+	dmas = <&dma0 2 6>;
+	dma-names = "rx-tx";
+};

@@ -23,6 +23,7 @@ static void world(const struct kw_device *bus, uint32_t part, uint32_t keep)
     spi_world_map(&kw_sim_host_env);
     nor_chip_init(&nor_hw, &kw_sim_host_env, &cfg);
 #if KW_DT_CLASS_DMA > 0
+    kw_dev_dma0.state->state = KW_DEV_STARTING;             /* what the driver core does */
     if (kw_dev_dma0.drv->probe(&kw_dev_dma0) != KW_OK)
         kw_sim_violation("nor_world: the DMA controller does not start", 0, 0);
     kw_dev_dma0.state->state = KW_DEV_READY;
@@ -56,7 +57,7 @@ int nor_start_(void)
     int r;
 
     nor_state_.state = KW_DEV_STARTING;
-    r = spi_nor_hw_init(&nor);
+    r = nor.drv->probe(&nor);
     nor_state_.state = r == KW_OK ? KW_DEV_READY : KW_DEV_FAILED;
     return r;
 }

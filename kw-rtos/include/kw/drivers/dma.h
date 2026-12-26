@@ -162,8 +162,10 @@ uint32_t kw_dma_burst(const struct kw_device *dev, uint32_t width, uint32_t want
  *               advances beyond 0xFFFFFFFF;
  *   KW_EGUARD   a memory side is no memory that a bus master may touch in this direction, or on the host not
  *               mapped: kw_dma_ram_ok(). kw_dma_map() refuses such a buffer, so somebody went around it or
- *               memory is corrupt. Or the device side is a register of an eMMC host, which takes commands from its
- *               subsystem only (kw/drivers/mmc.h). A trip (kw/guard.h), after which nobody writes to storage until a reset;
+ *               memory is corrupt. Or the device side lies in a register block that is closed to DMA: that of an eMMC
+ *               host, of an SPI controller with a flash, or of a DMA controller (devicetree_report.txt lists them); the
+ *               data of a flash go through kw/drivers/flash.h. A trip (kw/guard.h), after which nobody writes to storage
+ *               until a reset;
  *   KW_ENOTSUP  a flag that is unknown or not built in; a peripheral transfer on a DMA-250 without
  *               trigger inputs;
  *   KW_EBUSY    a transfer is running on the channel, or its hardware has not stopped yet;
@@ -289,6 +291,8 @@ struct kw_dma_ctlr {            /* 12 + 12 x KW_CFG_DMA_CHANNELS bytes */
     uint8_t bursts;             /* bit of value b (1, 2, 4 .. 128) set: a peripheral burst of b units exists */
     uint16_t burst_bytes;       /* the most bytes one burst may hold, 0xFFFF = no limit; both set by hw_init */
     uint8_t marks;              /* KW_DMA_M_* */
+    uint16_t pass;              /* not 0: kw_dma_start() is in start() of the driver now (KW_DMA_ISSUE); else 0, always in an
+                                 * image without a register block that is closed to DMA */
     struct kw_dma_chan ch[KW_CFG_DMA_CHANNELS];
 };
 
@@ -301,7 +305,8 @@ struct kw_dma_ops {
     /* Program the channel and start it. x has passed the checks of the class (dir, flags, len and
      * alignment; the burst of a peripheral transfer is one of `bursts` within `burst_bytes`);
      * wl = log2(x->width), 0..3. KW_OK or an error of kw_dma_start(); after an error the hardware of
-     * the channel is idle, stays idle, and nothing of the driver's memory is taken. */
+     * the channel is idle, stays idle, and nothing of the driver's memory is taken. Its first statement asks
+     * KW_DMA_ISSUE(): nobody but the class core may call it. */
     int (*start)(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl);
     /* Abort the channel, wait (bounded) until the hardware confirms, clear its interrupt causes, free
      * its descriptors. KW_OK: stopped, *left = bytes not written to the destination (0 when the
@@ -340,6 +345,83 @@ int kw_dma_busy(const struct kw_dma_ctlr *c);
 /* The four ID bytes of an Arm PrimeCell at addr, addr + 4, + 8, + 12 (PeriphID0..3 at 0xFE0),
  * byte 0 in bits 7:0. Boot or thread. */
 uint32_t kw_dma_id4(uintptr_t addr);
+
+/*
+ * The register blocks that are closed to DMA. A transfer into a register of an eMMC host or of an SPI controller with a flash
+ * sends commands to that memory past every check of kw/guard.h, and one into a register of a DMA controller programs such a
+ * transfer. kw_dma_start() refuses them, but struct kw_dma_ops is public: whoever has dev->api can jump past it. So each driver
+ * asks once more, against copies of the list that kw_dma_start() does not use. With any == 0 (no such block in the image)
+ * all of it costs nothing. A loadable driver has no check: the generator refuses it in an image with a closed block.
+ *
+ * KW_DMA_ISSUE(any, dev, chan, x, wl, lo, hi): the FIRST statement of start(), before a register, a list item or a byte of a
+ * program is written; dev, chan, x and wl are its arguments.
+ *   any     <DRV>_ANY_CLOSED of kw/dtcfg/<drv>.h
+ *   lo, hi  <DRV>_CLOSED_LO, <DRV>_CLOSED_HI
+ * KW_OK; KW_EGUARD: the call did not come through kw_dma_start(), or a byte that the transfer would read or write is closed: a
+ * trip (kw/guard.h). The driver returns it and has touched nothing. Lock held.
+ *
+ * KW_DMA_REISSUE(any, dev, chan, y, wl, lo, hi): before a handler starts the next command, or the next round, of a transfer that
+ * runs. y: src and dst as the hardware or the program holds them NOW, len: the bytes of the piece, dir and flags of the transfer.
+ * KW_EGUARD: as above; the driver stops the channel and reports KW_EIO with kw_dma_complete(). Lock held.
+ *
+ * KW_DMA_LIFE(any, dev, what): the first question of probe() and resume(), with KW_DMA_LIFE_START, and of suspend() and remove(),
+ * with KW_DMA_LIFE_STOP. Is it the driver core that calls? Somebody who has found the function in dev->drv would stop the channels
+ * in the middle of the data of a flash. KW_OK; KW_EGUARD: this device is not being started, or stopped, now: a trip. The driver
+ * has touched nothing, no clock either. Any context.
+ */
+#define KW_DMA_LIFE_START   0x102u
+#define KW_DMA_LIFE_STOP    0x103u
+#ifdef KW_MODULE_BUILD
+#define KW_DMA_ISSUE(any, dev, chan, x, wl, lo, hi)     ((void)(chan), (void)(wl), KW_OK)
+#define KW_DMA_REISSUE(any, dev, chan, y, wl, lo, hi)   ((void)(y), KW_OK)
+#define KW_DMA_LIFE(any, dev, what)                     KW_OK
+#else
+#define KW_DMA_ISSUE(any, dev, chan, x, wl, lo, hi)     KW_DMA_ISSUE_(any, dev, chan, x, wl, lo, hi)
+#define KW_DMA_ISSUE_(any, dev, chan, x, wl, lo, hi)    KW_DMA_ISSUE_##any(dev, chan, x, wl, lo, hi)
+#define KW_DMA_ISSUE_0(dev, chan, x, wl, lo, hi)        ((void)(chan), (void)(wl), KW_OK)
+#define KW_DMA_ISSUE_1(dev, chan, x, wl, lo, hi)        kw_dma_issue(dev, chan, x, wl, lo, hi)
+#define KW_DMA_REISSUE(any, dev, chan, y, wl, lo, hi)   KW_DMA_REISSUE_(any, dev, chan, y, wl, lo, hi)
+#define KW_DMA_REISSUE_(any, dev, chan, y, wl, lo, hi)  KW_DMA_REISSUE_##any(dev, chan, y, wl, lo, hi)
+#define KW_DMA_REISSUE_0(dev, chan, y, wl, lo, hi)      ((void)(y), KW_OK)
+#define KW_DMA_REISSUE_1(dev, chan, y, wl, lo, hi)      kw_dma_reissue(dev, chan, y, wl, lo, hi)
+#define KW_DMA_LIFE(any, dev, what)                     KW_DMA_LIFE_(any, dev, what)
+#define KW_DMA_LIFE_(any, dev, what)                    KW_DMA_LIFE_##any(dev, what)
+#define KW_DMA_LIFE_0(dev, what)                        KW_OK
+#define KW_DMA_LIFE_1(dev, what)                        kw_dma_life(dev, what)
+/* Private: the cold half of the first two, and the third. how: wl, and KW_DMA_AGAIN for a transfer that runs. */
+#define KW_DMA_AGAIN        0x100u
+int kw_dma_issue_cold(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t how);
+int kw_dma_life(const struct kw_device *dev, uint32_t what);
+/* A start of the data phase of a flash. In kw_dma_chan.flags only, never in kw_dma_xfer.flags; it opens nothing by itself. */
+#define KW_DMA_F_OWNER      0x80u
+#define KW_DMA_PASS_OWNER   0x8000u         /* the same in kw_dma_ctlr.pass */
+/* The open pass names the transfer and the channel. Bit 0 is set: it is never 0. */
+static inline uint32_t kw_dma_pass_open(const struct kw_dma_xfer *x, uint32_t chan)
+{
+    return (((uint32_t)(uintptr_t)x >> 2 ^ chan << 10) & 0x7FFEu) | 1u;
+}
+/* 0: no byte of [at, at + len) lies from lo to hi, also when the range goes around the end of the address space. An address that does
+ * not advance is asked with len, too: 1 only means that the cold half has to look. */
+static inline int kw_dma_near(uint32_t at, uint32_t len, uint32_t lo, uint32_t hi)
+{
+    return at - lo <= hi - lo || lo - at < len;
+}
+static inline __attribute__((always_inline))
+int kw_dma_issue(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl, uint32_t lo, uint32_t hi)
+{
+    struct kw_dma_ctlr *c = dev->data;
+
+    if (c->pass != kw_dma_pass_open(x, chan) || kw_dma_near(x->src, x->len, lo, hi) || kw_dma_near(x->dst, x->len, lo, hi))
+        return kw_dma_issue_cold(dev, chan, x, wl);
+    c->pass = 0u;                           /* for one start */
+    return KW_OK;
+}
+static inline __attribute__((always_inline))
+int kw_dma_reissue(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *y, uint32_t wl, uint32_t lo, uint32_t hi)
+{
+    return kw_dma_near(y->src, y->len, lo, hi) || kw_dma_near(y->dst, y->len, lo, hi) ? kw_dma_issue_cold(dev, chan, y, wl | KW_DMA_AGAIN) : KW_OK;
+}
+#endif
 
 #if KW_CFG_DRIVER_MODULES
 /*

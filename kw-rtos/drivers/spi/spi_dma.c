@@ -1,5 +1,6 @@
 /* One data phase of an SPI controller by DMA (kw/drivers/spi_dma.h). In the image only if a driver calls it. */
 #include "devicetree_generated.h"
+#include "dma/dma_owner.h"
 #include <kw/drivers/spi_dma.h>
 #include <kw/guard.h>
 
@@ -90,7 +91,7 @@ uint32_t kw_spi_dma_begin(struct kw_spi_dma *s, struct kw_spi_dma_job *j)
     struct kw_dma_xfer x;
     const void *p;
     uint32_t i, len;
-    int failed = 0;
+    int failed = 0, r;
 
     if (j->len < s->min || (((uintptr_t)j->tx | (uintptr_t)j->rx) & (KW_DMA_ALIGN - 1u)) != 0u ||
         (j->sides == (KW_SPI_DMA_RX | KW_SPI_DMA_TX) && j->tx == j->rx) || !kw_drv_can_block())
@@ -123,11 +124,12 @@ uint32_t kw_spi_dma_begin(struct kw_spi_dma *s, struct kw_spi_dma_job *j)
         }
         x.flags = p != s->scratch ? 0u : i == 0u ? KW_DMA_F_DST_FIXED : KW_DMA_F_SRC_FIXED;
         /* A piece that runs along its buffer is as long as what was mapped, whatever has happened to j since. */
-        if ((KW_GUARD_CHECK(SPI_DMA_M3, x.flags != 0u || x.len == len) ? kw_dma_start(s->dma, s->chan[i], &x) :
-             kw_guard_trip(KW_GUARD_SITE_DMA, j->bus[i], x.len)) != KW_OK) {
+        r = KW_GUARD_CHECK(SPI_DMA_M3, x.flags != 0u || x.len == len) ? kw_dma_start_owner(s->dma, s->chan[i], &x) :
+            kw_guard_trip(KW_GUARD_SITE_DMA, j->bus[i], x.len);
+        if (r != KW_OK) {
             kw_dma_unmap(p, len, spi_dma_dir(i), j->bus[i]);
             j->n = x.len;                               /* what the receive side was mapped with */
-            failed = 1;
+            failed = r != KW_EPERM;                     /* somebody without the lock of the bus: no reason to give DMA up */
             break;
         }
     }

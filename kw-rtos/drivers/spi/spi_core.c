@@ -80,6 +80,11 @@ static inline __attribute__((always_inline)) int spi_is_mine(const struct kw_dev
     return b->lock.nest != 0u && b->lock.owner == me;
 }
 
+#if KW_DT_DMA_GRANTS > 0
+/* For the door of class dma (dma/dma_owner.h). */
+int kw_spi_is_mine(const struct kw_device *bus) { return spi_is_mine(bus, kw_thread_self()) && !kw_is_in_isr(); }
+#endif
+
 /* ---- the chip select of a flash ------------------------------------------------------------------- */
 /* The entry check: KW_EPERM for a line that belongs to a flash. A number above 7, which no controller has, counts as its low bits:
  * if they name a closed line, the call is refused here and not by the controller. */
@@ -103,6 +108,19 @@ struct kw_spi_flash_cs kw_spi_test_flash;       /* spi_owner.h */
 #define SPI_ROWS    KW_DT_SPI_FLASH_CS
 #define SPI_ROW(i)  (&kw_spi_flash_cs[i])
 #endif
+
+/* For the drivers of flash chips: no export line, see spi_owner.h. As kw_spi_life(), for a device that has a row. */
+int kw_spi_flash_life(const struct kw_device *flash, uint32_t what)
+{
+    uint32_t i, state = kw_dev_state(flash);
+    int mine = 0;
+
+    for (i = 0u; i < SPI_ROWS; i++)
+        mine |= SPI_ROW(i)->owner == flash;
+    if (KW_GUARD_CHECK(SPI_LIFE, mine && (state == KW_DEV_STARTING || (what == KW_SPI_LIFE_STOP && state == KW_DEV_STOPPING))))
+        return KW_OK;
+    return kw_guard_trip(KW_GUARD_SITE_SPI_CS, (uint32_t)(uintptr_t)flash, what);
+}
 
 /* One pass for each row of kw_spi_flash_cs[], open for the time of one command. Open is one single value, which names the thread
  * and the row; every other one is closed, 0 and whatever a wild write leaves included. Written under the lock of the bus, by the

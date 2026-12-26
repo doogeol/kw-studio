@@ -114,8 +114,10 @@ int dma250_hw_init(const struct kw_device *dev)
     struct dma250_data *d = dev->data;
     uintptr_t base = cfg->res.base;
     uint32_t tz, b0, nch, en, n;
-    int r;
+    int r = KW_DMA_LIFE(DMA250_ANY_CLOSED, dev, KW_DMA_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     r = kw_clk_enable(&cfg->res.clk);
     if (r != KW_OK)
         return r;
@@ -184,8 +186,29 @@ static void dma250_command(const struct kw_device *dev, uint32_t chan, uint32_t 
     kw_reg_write32(ch + DMA250_CH_CMD, DMA250_CMD_ENABLE);
 }
 
+/* The last look before the next command of a transfer goes on from the addresses that the controller holds, for a length that lies in
+ * RAM. units: as for dma250_command(). KW_OK or KW_EGUARD. */
+static int dma250_again(const struct kw_device *dev, uint32_t chan, uint32_t units, uint32_t wl)
+{
+#if DMA250_ANY_CLOSED
+    const struct dma250_cfg *cfg = dev->cfg;
+    const uintptr_t ch = cfg->res.base + DMA250_CH(chan);
+    const uint32_t inc = kw_reg_read32(ch + DMA250_CH_XADDRINC), ctrl = kw_reg_read32(ch + DMA250_CH_CTRL);
+    struct kw_dma_xfer y = { .src = kw_reg_read32(ch + DMA250_CH_SRCADDR), .dst = kw_reg_read32(ch + DMA250_CH_DESADDR),
+                             .len = (units < DMA250_CHUNK ? units : DMA250_CHUNK) << wl };
+
+    y.dir = (ctrl & DMA250_CTRL_SRCTRIG) != 0u ? KW_DMA_DEV_TO_MEM : (ctrl & DMA250_CTRL_DESTRIG) != 0u ? KW_DMA_MEM_TO_DEV : KW_DMA_MEM_TO_MEM;
+    y.flags = (uint8_t)(((inc & 0xFFFFu) == 0u ? KW_DMA_F_SRC_FIXED : 0u) | (inc >> 16 == 0u ? KW_DMA_F_DST_FIXED : 0u));
+    return KW_DMA_REISSUE(DMA250_ANY_CLOSED, dev, chan, &y, wl, DMA250_CLOSED_LO, DMA250_CLOSED_HI);
+#else
+    (void)dev; (void)chan; (void)units; (void)wl;
+    return KW_OK;
+#endif
+}
+
 static int dma250_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
 {
+    const int issue = KW_DMA_ISSUE(DMA250_ANY_CLOSED, dev, chan, x, wl, DMA250_CLOSED_LO, DMA250_CLOSED_HI);
     const struct dma250_cfg *cfg = dev->cfg;
     const struct dma250_data *d = dev->data;
     uintptr_t base = cfg->res.base;
@@ -197,6 +220,8 @@ static int dma250_start(const struct kw_device *dev, uint32_t chan, const struct
     uint32_t trig = DMA250_TRIG_HW_DMAC;
     uint32_t autocfg = 0u, b;
 
+    if (issue != KW_OK)
+        return issue;
     if (wl > d->bus_log2 || prio > 15u)
         return KW_EINVAL;
     if (x->dir != KW_DMA_MEM_TO_MEM && d->has_trig == 0u)
@@ -312,12 +337,15 @@ static int dma250_isr(const struct kw_device *dev)
                 kw_reg_poll32(ch + DMA250_CH_CMD, DMA250_CMD_ENABLE, 0u, DMA250_POLL_US) == KW_OK) {
                 if (d->left[c] == 0u) {
                     kw_dma_complete(&d->ctlr, c, KW_OK);
-                } else {                                    /* the address registers point behind the last command */
-                    wl = kw_reg_read32(ch + DMA250_CH_CTRL) & 7u;
-                    dma250_command(dev, c, d->left[c] >> wl, wl);
+                    n = 1;
+                    continue;
                 }
-                n = 1;
-                continue;
+                wl = kw_reg_read32(ch + DMA250_CH_CTRL) & 7u;
+                if (dma250_again(dev, c, d->left[c] >> wl, wl) == KW_OK) {     /* the address registers point behind the last command */
+                    dma250_command(dev, c, d->left[c] >> wl, wl);
+                    n = 1;
+                    continue;
+                }
             }
         }
         /* A transfer that has failed, or a command that does not end. If the channel does not confirm the stop it goes on
@@ -336,9 +364,13 @@ static int dma250_suspend(const struct kw_device *dev)
 {
     const struct dma250_cfg *cfg = dev->cfg;
     struct dma250_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    int r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
+    uint32_t key;
+    int r = KW_DMA_LIFE(DMA250_ANY_CLOSED, dev, KW_DMA_LIFE_STOP);
 
+    if (r != KW_OK)
+        return r;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
+    r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
     if (r == KW_OK) {
         kw_reg_write32(cfg->res.base + DMA250_CTRL, 0u);    /* no interrupt; the unit may power down */
         d->ctlr.marks = 0u;
@@ -353,9 +385,12 @@ static void dma250_remove(const struct kw_device *dev)
 {
     const struct dma250_cfg *cfg = dev->cfg;
     struct dma250_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    uint32_t c, on = d->ctlr.marks & KW_DMA_M_ON;
+    uint32_t key, on, c;
 
+    if (KW_DMA_LIFE(DMA250_ANY_CLOSED, dev, KW_DMA_LIFE_STOP) != KW_OK)
+        return;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
+    on = d->ctlr.marks & KW_DMA_M_ON;
     if (on != 0u) {
         kw_reg_write32(cfg->res.base + DMA250_STATUS, DMA250_STAT_CTXERR);      /* so that the flags of the channels go, too */
         for (c = 0u; c < d->ctlr.nchan; c++)

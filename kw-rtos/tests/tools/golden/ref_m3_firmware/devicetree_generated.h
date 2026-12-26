@@ -217,11 +217,26 @@ static inline uint32_t kw_dt_spi_flash_cs(const struct kw_device *bus)
 /* eMMC hosts: only subsys/emmc sends them commands, through the door in drivers/mmc/mmc_core.c. */
 #define KW_DT_MMC_HOSTS 1
 extern const struct kw_device *const kw_mmc_hosts[KW_DT_MMC_HOSTS];
-/* 1 if `addr` is a register of an eMMC host, whether its node is enabled or not. */
-static inline int kw_dt_mmc_reg(uint32_t addr)
+
+/* Register blocks that no DMA transfer may touch (kw/drivers/dma.h), and the data registers that are the exception. */
+#define KW_DT_DMA_CLOSED 2
+#define KW_DT_DMA_GRANTS 2
+struct kw_dma_closed { uint32_t base, size; };
+extern const struct kw_dma_closed kw_dma_closed[KW_DT_DMA_CLOSED];
+/* The same as constants in the code: 1 if a byte from `first` to `last` is closed. For drivers/dma/dma_core.c. */
+static inline int kw_dt_dma_closed(uint32_t first, uint32_t last)
 {
-    return addr - 0x40005000u < 0x00001000u;
+    return (first <= 0x40005fffu && last >= 0x40004000u) ||
+           (first <= 0x40007fffu && last >= 0x40007000u);
 }
+struct kw_dma_grant {
+    const struct kw_device *owner;   /* the SPI controller whose bus the caller holds */
+    const struct kw_device *dma;
+    uint32_t reg;                    /* its data register */
+    uint8_t chan;
+    uint8_t dirs;                    /* bit KW_DMA_MEM_TO_DEV, bit KW_DMA_DEV_TO_MEM */
+};
+extern const struct kw_dma_grant kw_dma_grants[KW_DT_DMA_GRANTS];
 
 #endif /* KW_CFG_DRIVER_MODEL */
 

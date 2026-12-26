@@ -45,7 +45,7 @@ extern "C" {
 #define KW_GUARD_SITE_MMC_HOST  6u  /* drivers/mmc: the descriptors are not those of the request; bytes */
 #define KW_GUARD_SITE_RAMDEV    7u  /* drivers/block/ramdev.c; bytes */
 #define KW_GUARD_SITE_RAMDISK   8u  /* drivers/block/ramdisk.c; bytes */
-#define KW_GUARD_SITE_DMA       9u  /* a bus master and memory; address, bytes */
+#define KW_GUARD_SITE_DMA       9u  /* a bus master and memory, or a register block that is closed to DMA; address, bytes */
 #define KW_GUARD_SITE_PART      10u /* subsys/storage: a request that has left its partition, or its block of one, after it had been
                                      * accepted; units of the device */
 #define KW_GUARD_SITE_SPI_CS    11u /* drivers/spi: the chip select of a flash, asked for by somebody who is not its driver; start:
@@ -57,6 +57,10 @@ extern "C" {
 #define KW_GUARD_SITE_MMC_PASS  13u /* drivers/mmc: an operation of a host controller, called past the eMMC subsystem; start: address of the
                                      * struct kw_device of the host, count: the opcode, 0x100: bus conditions, 0x101: RST_n, 0x102: probe()
                                      * or resume(), 0x103: suspend() or remove() by somebody else than the driver core */
+
+#define KW_GUARD_SITE_DMA_PASS  14u /* drivers/dma: start() of a DMA controller, called past kw_dma_start(); start: address of the struct
+                                     * kw_device of the controller, count: the channel, 0x102: probe() or resume(), 0x103: suspend() or
+                                     * remove() by somebody else than the driver core */
 
 struct kw_guard_trip {              /* 16 bytes, one in the image */
     uint32_t trips;                 /* since the start; stops at 0xFFFFFFFF */
@@ -176,11 +180,14 @@ enum kw_guard_layer {
     KW_GUARD_UPDATE_L3, KW_GUARD_UPDATE_PIECE,                          /* kw_update.c: bytes of a slot, piece of an image file */
     KW_GUARD_SPI_ENTRY, KW_GUARD_SPI_ISSUE,                             /* chip select of a flash: spi_core.c, the controller drivers */
     KW_GUARD_SPI_HELD,                                                  /* controller drivers: the caller holds the bus of a flash */
-    KW_GUARD_SPI_LIFE,                                                  /* and it is the driver core that starts or stops them */
+    KW_GUARD_SPI_LIFE,                                                  /* and it is the driver core that starts or stops them, or the flash */
     KW_GUARD_SPI_OWNER,                                                 /* spi_core.c: the line that the driver of the flash asks for */
     KW_GUARD_MMC_OWNER, KW_GUARD_MMC_CMD, KW_GUARD_MMC_WIRE,            /* mmc_core.c: who sends a command, which, and where to */
     KW_GUARD_MMC_PASS,                                                  /* the hosts of drivers/mmc: it has come through mmc_core.c */
     KW_GUARD_MMC_LIFE,                                                  /* and it is the driver core that starts or stops them */
+    KW_GUARD_DMA_ENTRY, KW_GUARD_DMA_OWNER,                             /* dma_core.c: a closed register block, and its one exception */
+    KW_GUARD_DMA_PASS, KW_GUARD_DMA_ISSUE,                              /* the drivers of drivers/dma: who starts, and which addresses */
+    KW_GUARD_DMA_LIFE,                                                  /* and it is the driver core that starts or stops them */
     KW_GUARD_LAYERS
 };
 #define KW_GUARD_BIT(layer) (1ull << KW_GUARD_##layer)

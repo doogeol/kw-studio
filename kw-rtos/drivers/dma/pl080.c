@@ -126,8 +126,10 @@ int pl080_hw_init(const struct kw_device *dev)
     struct pl080_data *d = dev->data;
     uintptr_t base = cfg->res.base;
     uint32_t id, n, i;
-    int r;
+    int r = KW_DMA_LIFE(PL080_ANY_CLOSED, dev, KW_DMA_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     r = kw_clk_enable(&cfg->res.clk);
     if (r != KW_OK)
         return r;
@@ -168,6 +170,7 @@ fail:
 
 static int pl080_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
 {
+    const int issue = KW_DMA_ISSUE(PL080_ANY_CLOSED, dev, chan, x, wl, PL080_CLOSED_LO, PL080_CLOSED_HI);
     const struct pl080_cfg *cfg = dev->cfg;
     struct pl080_data *d = dev->data;
     uintptr_t base = cfg->res.base;
@@ -185,6 +188,8 @@ static int pl080_start(const struct kw_device *dev, uint32_t chan, const struct 
     uint32_t used = 0u, i;
 #endif
 
+    if (issue != KW_OK)
+        return issue;
     if (wl > 2u || (x->dir != KW_DMA_MEM_TO_MEM && req > 15u))
         return KW_EINVAL;
     if ((pl080_glb(base, PL080_ENBLD_CHNS) & KW_BIT(chan)) != 0u)
@@ -392,9 +397,13 @@ static int pl080_suspend(const struct kw_device *dev)
 {
     const struct pl080_cfg *cfg = dev->cfg;
     struct pl080_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    int r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
+    uint32_t key;
+    int r = KW_DMA_LIFE(PL080_ANY_CLOSED, dev, KW_DMA_LIFE_STOP);
 
+    if (r != KW_OK)
+        return r;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
+    r = kw_dma_busy(&d->ctlr) ? KW_EBUSY : KW_OK;
     if (r == KW_OK) {
         kw_reg_write32(cfg->res.base + PL080_CONFIG, 0u);   /* controller off: no channel is enabled */
         d->ctlr.marks = 0u;
@@ -409,9 +418,12 @@ static void pl080_remove(const struct kw_device *dev)
 {
     const struct pl080_cfg *cfg = dev->cfg;
     struct pl080_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    uint32_t i, on = d->ctlr.marks & KW_DMA_M_ON;
+    uint32_t key, on, i;
 
+    if (KW_DMA_LIFE(PL080_ANY_CLOSED, dev, KW_DMA_LIFE_STOP) != KW_OK)
+        return;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
+    on = d->ctlr.marks & KW_DMA_M_ON;
     if (on != 0u) {
         for (i = 0u; i < d->ctlr.nchan; i++)
             (void)pl080_halt(cfg->res.base, i);

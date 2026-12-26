@@ -39,6 +39,8 @@ NOT_NAMED = {
     'kw/log.h': {'KW_LOG_LEVEL': 'the module sets it', 'KW_LOG_LIMIT': 'made from KW_LOG_LEVEL',
                  **{f'KW_LOG_{n}': 'no module stores or reads a number for a text' for n in ('DICT_BASE', 'FMT_GONE', 'FMT_BOOT')}},
     'kw/drivers/spi.h': {f'KW_SPI_LIFE_{n}': 'a loadable controller driver has no check: KW_SPI_LIFE() drops it' for n in ('START', 'STOP')},
+    'kw/drivers/dma.h': {**{f'KW_DMA_LIFE_{n}': 'a loadable controller driver has no check: KW_DMA_LIFE() drops it' for n in ('START', 'STOP')},
+                         **{f'KW_DMA_{n}': 'firmware only' for n in ('AGAIN', 'F_OWNER', 'PASS_OWNER')}},
     'kw/kw_shell.h': {'KW_SHELL_WRITE': SEEN},          # whether kw_shell_io_t has the member write
 }
 TICKS = re.compile(r'\buint32_t (?:timeout|ticks|delay)\b')

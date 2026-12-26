@@ -42,8 +42,14 @@ DEFECTS = [
      '    wr(base, XTIMER_STATUS, XTIMER_STATUS_MATCH);\n    cb = d->cb;', '    cb = d->cb;', None),
     ('the watchdog is fed with a wrong value', 'drv_1', 'drivers/watchdog/xwdt.c', '    if (r == KW_OK)\n        wr(base_of(dev), XWDT_FEED, XWDT_FEED_VALUE);\n    kw',
      '    if (r == KW_OK)\n        wr(base_of(dev), XWDT_FEED, XWDT_FEED_VALUE + 1u);\n    kw', None),
-    ('a copy by DMA leaves out its last word', 'drv_1', 'drivers/dma/dma_core.c', '(dev, chan, x, wl);',
-     '(dev, chan, &(struct kw_dma_xfer){ x->src, x->dst, x->len - x->width, x->dir, x->width, x->burst, x->flags }, wl);', None),
+    ('a copy by DMA leaves out its last word', 'drv_1', 'drivers/dma/pl080.c', '    uint32_t units = x->len >> wl;', '    uint32_t units = (x->len >> wl) - 1u;', None),
+    ('the driver of the DMA controller starts a transfer for anybody', 'drv_1', 'drivers/dma/dma_core.c', 'DMA_PASS, owner != 0u || pass == open)',
+     'DMA_PASS, owner <= 1u || pass == open)', None),
+    ('a transfer may end at a register of a controller with a flash', 'drv_1', 'drivers/dma/dma_core.c',
+     '#define DMA_CLOSED  1u ', '#define DMA_CLOSED  0u ', None),
+    ('anybody may start a flash anew', 'drv_1', 'drivers/spi/spi_core.c', 'SPI_LIFE, mine && (', 'SPI_LIFE, mine || (', None),
+    ('anybody may start the DMA controller anew', 'drv_1', 'drivers/dma/dma_core.c', 'DMA_LIFE, i < KW_DT_NUM_DEVICES && (', 'DMA_LIFE, i < KW_DT_NUM_DEVICES || (', None),
+    ('the door of the SPI controllers opens another register', 'drv_dma', 'drivers/dma/dma_core.c', 'g->reg == reg && ', 'g->reg != reg && ', None),
 ]
 
 

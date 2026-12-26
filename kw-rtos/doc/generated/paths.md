@@ -48,7 +48,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_emmc_read 64 blocks | 1940 | 2771 | 2278 | 3326 |
 | kw_wdt_feed | 40 | 190 | 42 | 242 |
 | kw_hwtimer_read | 21 | 21 | 21 | 21 |
-| kw_dma_start 64 B | 803 | 1087 | 1046 | 1387 |
+| kw_dma_start 64 B | 872 | 1153 | 1157 | 1493 |
 | kw_trig_post, last | 305 | 443 | 386 | 569 |
 | kw_trig_post, last but one of 64 | 1808 | 1946 | 2321 | 2504 |
 | kw_trig_post, last but one of 255 | 6392 | 6530 | 8242 | 8425 |
@@ -96,7 +96,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_emmc_read 64 blocks | 1940 | 39 | 2652 | 3 | 3 | 2 |
 | kw_wdt_feed | 40 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
-| kw_dma_start 64 B | 803 | 262 | 1184 | 3 | 2 | 1 |
+| kw_dma_start 64 B | 872 | 314 | 1476 | 3 | 2 | 1 |
 | kw_trig_post, last | 305 | 190 | 726 | 0 | 1 | 0 |
 | kw_trig_post, last but one of 64 | 1808 | 1693 | 726 | 0 | 1 | 0 |
 | kw_trig_post, last but one of 255 | 6392 | 6277 | 726 | 0 | 1 | 0 |
@@ -144,7 +144,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_emmc_read 64 blocks | 2771 | 251 | 3150 | 3 | 3 | 2 |
 | kw_wdt_feed | 190 | 145 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
-| kw_dma_start 64 B | 1087 | 390 | 1468 | 3 | 2 | 1 |
+| kw_dma_start 64 B | 1153 | 444 | 1758 | 3 | 2 | 1 |
 | kw_trig_post, last | 443 | 318 | 986 | 0 | 1 | 0 |
 | kw_trig_post, last but one of 64 | 1946 | 1821 | 986 | 0 | 1 | 0 |
 | kw_trig_post, last but one of 255 | 6530 | 6405 | 986 | 0 | 1 | 0 |
@@ -192,7 +192,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_emmc_read 64 blocks | 2278 | 54 | 2624 | 3 | 3 | 2 |
 | kw_wdt_feed | 42 | 18 | 56 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
-| kw_dma_start 64 B | 1046 | 371 | 1214 | 4 | 2 | 1 |
+| kw_dma_start 64 B | 1157 | 427 | 1488 | 4 | 2 | 1 |
 | kw_trig_post, last | 386 | 266 | 786 | 0 | 1 | 0 |
 | kw_trig_post, last but one of 64 | 2321 | 2201 | 786 | 0 | 1 | 0 |
 | kw_trig_post, last but one of 255 | 8242 | 8122 | 786 | 0 | 1 | 0 |
@@ -240,7 +240,7 @@ the refill after a taken branch is an estimate: a chip may be a little faster.
 | kw_emmc_read 64 blocks | 3326 | 333 | 3136 | 3 | 3 | 2 |
 | kw_wdt_feed | 242 | 193 | 322 | 1 | 1 | 1 |
 | kw_hwtimer_read | 21 | 0 | 24 | 1 | 0 | 0 |
-| kw_dma_start 64 B | 1387 | 514 | 1476 | 4 | 2 | 1 |
+| kw_dma_start 64 B | 1493 | 604 | 1746 | 4 | 2 | 1 |
 | kw_trig_post, last | 569 | 438 | 1040 | 0 | 1 | 0 |
 | kw_trig_post, last but one of 64 | 2504 | 2373 | 1040 | 0 | 1 | 0 |
 | kw_trig_post, last but one of 255 | 8425 | 8294 | 1040 | 0 | 1 | 0 |

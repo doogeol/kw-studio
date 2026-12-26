@@ -1,0 +1,9 @@
+/* The board with its DMA controller and without anything that is closed to DMA: no flash chip, and no eMMC controller. */
+/ {
+	aliases {
+		/delete-property/ nor0;
+		/delete-property/ mmc0;
+	};
+};
+/delete-node/ &nor0;
+/delete-node/ &emmc_dw;

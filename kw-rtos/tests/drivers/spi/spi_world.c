@@ -198,8 +198,12 @@ static void dma_write(void *model, uint32_t off, uint32_t width, uint32_t v)
 
 void spi_world_unclaim(void)
 {
+    const uint32_t was = kw_dev_dma0.state->state;
+
+    kw_dev_dma0.state->state = KW_DEV_STOPPING;         /* what the driver core does */
     if (((const struct kw_dma_ctlr *)kw_dev_dma0.data)->nchan != 0u)
         kw_dev_dma0.drv->remove(&kw_dev_dma0);          /* gives its own mapping back, if it has one */
+    kw_dev_dma0.state->state = (uint8_t)was;
     memset(kw_dev_dma0.data, 0, sizeof(dma_data));
 }
 

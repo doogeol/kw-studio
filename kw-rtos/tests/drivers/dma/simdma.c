@@ -23,7 +23,10 @@ int simdma_hw_init(const struct kw_device *dev)
     struct simdma_data *d = dev->data;
     uintptr_t base = base_of(dev);
     uint32_t caps, n, i;
+    int r = KW_DMA_LIFE(SIMDMA_ANY_CLOSED, dev, KW_DMA_LIFE_START);
 
+    if (r != KW_OK)
+        return r;
     if (kw_dma_id4(base + SIMDMA_ID) != SIMDMA_ID_VALUE)
         return KW_ENODEV;
     caps = kw_reg_read32(base + SIMDMA_CAPS);
@@ -43,10 +46,13 @@ int simdma_hw_init(const struct kw_device *dev)
 
 static int simdma_start(const struct kw_device *dev, uint32_t chan, const struct kw_dma_xfer *x, uint32_t wl)
 {
+    const int issue = KW_DMA_ISSUE(SIMDMA_ANY_CLOSED, dev, chan, x, wl, SIMDMA_CLOSED_LO, SIMDMA_CLOSED_HI);
     struct simdma_data *d = dev->data;
     uintptr_t base = base_of(dev), ch = base + SIMDMA_CH(chan);
     uint32_t ctrl = x->dir | wl << 2, burst = x->burst != 0u ? x->burst : 1u;
 
+    if (issue != KW_OK)
+        return issue;
     if ((x->width == 8u && (kw_reg_read32(base + SIMDMA_CAPS) & SIMDMA_CAPS_BUS64) == 0u) ||
         (x->dir != KW_DMA_MEM_TO_MEM && d->ctlr.ch[chan].req > KW_FIELD_MAX(SIMDMA_CTRL_REQ)))
         return KW_EINVAL;
@@ -128,9 +134,13 @@ static int simdma_isr(const struct kw_device *dev)
 static int simdma_suspend(const struct kw_device *dev)
 {
     struct simdma_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
-    int busy = kw_dma_busy(&d->ctlr);
+    uint32_t key;
+    int busy, r = KW_DMA_LIFE(SIMDMA_ANY_CLOSED, dev, KW_DMA_LIFE_STOP);
 
+    if (r != KW_OK)
+        return r;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
+    busy = kw_dma_busy(&d->ctlr);
     if (!busy) {
         kw_reg_write32(base_of(dev) + SIMDMA_CONF, 0u);
         d->ctlr.marks = 0u;
@@ -142,8 +152,11 @@ static int simdma_suspend(const struct kw_device *dev)
 static void simdma_remove(const struct kw_device *dev)
 {
     struct simdma_data *d = dev->data;
-    uint32_t key = kw_drv_spin_lock(&d->ctlr.lock);
+    uint32_t key;
 
+    if (KW_DMA_LIFE(SIMDMA_ANY_CLOSED, dev, KW_DMA_LIFE_STOP) != KW_OK)
+        return;
+    key = kw_drv_spin_lock(&d->ctlr.lock);
     kw_reg_write32(base_of(dev) + SIMDMA_CONF, 0u);
     d->ctlr.marks = 0u;
     kw_drv_spin_unlock(&d->ctlr.lock, key);

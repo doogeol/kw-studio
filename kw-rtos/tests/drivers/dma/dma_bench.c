@@ -10,10 +10,20 @@ struct dma_bench_caps dma_bench_caps;
 struct dmadev_model dma_bench_dev;
 
 static uint32_t fail_bus, fail_len, written, refused;
+static struct { uint32_t base, size; } closed[8];
+static uint32_t nclosed, trespasses;
 
 /* ---- accesses of the controller to the bus ---- */
-static int fails(uint32_t addr, uint32_t len)
+static int fails(void *host, uint32_t addr, uint32_t len)
 {
+    uint32_t i;
+
+    for (i = 0; i < nclosed; i++)
+        if (addr - closed[i].base < closed[i].size || closed[i].base - addr < len) {
+            trespasses++;
+            kw_sim_host_env.violation(host, "dma_bench: the controller reaches a closed register block", addr, len);
+            return 1;
+        }
     return fail_len != 0u && addr < fail_bus + fail_len && fail_bus < addr + len;
 }
 
@@ -34,18 +44,18 @@ static int env_req_get(void *host, uint32_t req) { return kw_sim_host_env.req_ge
 
 static int env_mem_read(void *host, uint32_t addr, void *buf, uint32_t len)
 {
-    return fails(addr, len) ? -1 : count(kw_sim_host_env.mem_read(host, addr, buf, len), 0u);
+    return fails(host, addr, len) ? -1 : count(kw_sim_host_env.mem_read(host, addr, buf, len), 0u);
 }
 
 static int env_mem_write(void *host, uint32_t addr, const void *buf, uint32_t len)
 {
-    return fails(addr, len) ? -1 : count(kw_sim_host_env.mem_write(host, addr, buf, len), len);
+    return fails(host, addr, len) ? -1 : count(kw_sim_host_env.mem_write(host, addr, buf, len), len);
 }
 
 static int env_master_read(void *host, uint32_t addr, uint32_t width, uint32_t *value)
 {
     *value = 0u;
-    return fails(addr, width) ? -1 : count(kw_sim_host_env.master_read(host, addr, width, value), 0u);
+    return fails(host, addr, width) ? -1 : count(kw_sim_host_env.master_read(host, addr, width, value), 0u);
 }
 
 /* Registers other than those of the peripheral, such as the memory for channel contexts, are no destination of a transfer. */
@@ -53,7 +63,7 @@ static int env_master_write(void *host, uint32_t addr, uint32_t width, uint32_t 
 {
     int data = addr >= 0x80000000u || (addr >= KW_DT_DMADEV0_REG_BASE && addr < KW_DT_DMADEV0_REG_BASE + DMADEV_SIZE);
 
-    return fails(addr, width) ? -1 : count(kw_sim_host_env.master_write(host, addr, width, value), data ? width : 0u);
+    return fails(host, addr, width) ? -1 : count(kw_sim_host_env.master_write(host, addr, width, value), data ? width : 0u);
 }
 
 const struct kw_sim_env dma_bench_env = {
@@ -64,6 +74,16 @@ void dma_bench_fail(uint32_t bus, uint32_t len) { fail_bus = bus; fail_len = len
 uint32_t dma_bench_written(void) { return written; }
 void dma_bench_mark(void) { written = 0u; }
 uint32_t dma_bench_refused(void) { return refused; }
+uint32_t dma_bench_trespasses(void) { return trespasses; }
+void dma_bench_closed(uint32_t base, uint32_t size)
+{
+    if (nclosed == sizeof closed / sizeof closed[0]) {
+        kw_sim_violation("dma_bench: too many closed blocks", base, size);
+        return;
+    }
+    closed[nclosed].base = base;
+    closed[nclosed++].size = size;
+}
 
 /* ---- accesses of the CPU to the controller ---- */
 static const struct kw_sim_model_ops *real_ops;
@@ -132,7 +152,7 @@ void dma_bench_begin(uint32_t data_size, uint32_t rx, uint32_t tx)
     memset(kw_dev_dma0.data, 0, data_size);
     memset(kw_dev_dmatest0.data, 0, sizeof(struct dmatest_data));
     fail_len = 0u;
-    written = refused = 0u;
+    written = refused = nclosed = trespasses = 0u;
     dmadev_model_init(&dma_bench_dev, &kw_sim_host_env, &cfg);
     region = (struct kw_sim_region){ KW_DT_DMADEV0_REG_BASE, KW_DT_DMADEV0_REG_SIZE, &dmadev_model_ops, &dma_bench_dev, "dmadev0" };
     place(&region);

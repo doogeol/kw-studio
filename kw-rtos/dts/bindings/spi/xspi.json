@@ -7,6 +7,7 @@
   "sources": ["spi/xspi.c"],
   "header": "spi/xspi.h",
   "data": "struct xspi_data",
+  "dma-data": {"rx": 8, "tx": 8},
   "fields": [
     {"name": "res",    "type": "res"},
     {"name": "dma",         "type": "dev", "phandles": "dmas", "entry": "rx", "class": "dma", "optional": true},
