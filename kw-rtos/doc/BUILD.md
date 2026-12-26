@@ -288,7 +288,7 @@ cmake build/try -UKW_CFG_LOCK_STATS -Dsmp_demo_KW_CFG_NUM_CORES=
 | `<이미지>.img` | 저장 장치에 쓸 파일: `.bin`의 내용 앞에 헤더가 있다. 아래 [부팅용 이미지 파일](#부팅용-이미지-파일) |
 | `size.json` | 크기 검사 결과 (`kwsize.py`) |
 | `lint.txt` | 명령어 검사 결과 (`kwlint.py`) |
-| `map.ok` | 링커가 버린 섹션 검사 결과 (`kwcheck.py`) |
+| `map.ok` | 링커가 버린 섹션과, 드라이버가 저장 장치 앞의 마지막 검사를 묻는지의 검사 결과 (`kwcheck.py`, [소스 검사](drivers.md#소스-검사)) |
 | `heap.json`, `kw_heap_pieces.c` | `KW_CFG_SYS_HEAP=1`일 때: 모든 RAM의 바이트마다 쓰는 곳(`kwheap.py`, 링크할 때마다 출력도 한다), 힙이 되는 조각의 표. [heap.md](heap.md) |
 | `kw_autoconf.h` | 이미지의 설정. 값마다 정한 파일이 적혀 있다 |
 | `exports.json`, `kw_exports.c`, `sdk/` | `EXPORTS`가 있을 때: 내보낼 수 있는 모든 이름, 링크되는 표, 모듈 SDK |

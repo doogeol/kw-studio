@@ -457,11 +457,13 @@ function(kw_add_image name)
             ${KW_ROOT}/scripts/kwelf.py
     WORKING_DIRECTORY ${link_dir}
     COMMENT "Instructions of ${name}" VERBATIM)
+  set(roots ${KW_ROOT} ${KW_EXTRA_ROOTS})              # and the last storage check of every driver, also of one outside this tree
+  list(TRANSFORM roots PREPEND "--root;")
   add_custom_command(OUTPUT ${DIR}/map.ok
     COMMAND ${drop}
-    COMMAND ${tool}/kwcheck.py discarded ${map} --sources ${DIR}/sources.txt -o ${DIR}/map.ok
+    COMMAND ${tool}/kwcheck.py discarded ${map} --sources ${DIR}/sources.txt ${roots} -o ${DIR}/map.ok
     DEPENDS ${name}.elf ${KW_ROOT}/scripts/kwcheck.py
-    COMMENT "Discarded sections of ${name}" VERBATIM)
+    COMMENT "Discarded sections and driver checks of ${name}" VERBATIM)
   set(heap)
   kw_get_config(${name} KW_CFG_SYS_HEAP sys_heap)
   if(sys_heap)

@@ -51,6 +51,46 @@ class Check(ToolTest):
         self.write('list', self.path('none.c') + '\n')
         self.expect(self.run_tool('kwcheck.py', 'discarded', self.path('x.map'), '--sources', self.path('list')), 2, 'none.c')
 
+    def test_drivers_of_an_image(self):
+        """discarded --root: the gate map.ok of every image also asks its drivers, of this tree or of one outside, for their last check."""
+        host = ('static int x_request(int n)\n{\n%s    kw_reg_write32(1, n);\n    return 0;\n}\n'
+                'const struct kw_mmc_ops x_api = { .request = x_request };\n')
+        dma = 'static int x_start(int n)\n{\n%s    kw_reg_write32(1, n);\n    return 0;\n}\nconst struct kw_dma_ops x_api = { .start = x_start };\n'
+        spi = ('static int x_transfer(int n)\n{\n%s    kw_reg_write32(1, n);\n    return 0;\n}\n'
+               'const struct kw_spi_ops x_api = { .transfer = x_transfer };\n')
+        flash = 'static int x_probe(int n)\n{\n%s    return kw_spi_mem_owner(n);\n}\nconst struct kw_driver kw_drv_x = { .probe = x_probe };\n'
+        ask = '    if (%s != KW_OK)\n        return KW_EGUARD;\n'
+        self.write('x.map', MAP % '')
+        os.makedirs(self.path('tree'))
+        self.write('far/dts/bindings/mmc/x.json', '{"driver": "x", "sources": ["any/x.c"]}')
+        self.write('far/dts/bindings/flash/x.json', '{"driver": "x", "on-bus": "spi", "sources": ["any/f.c"]}')
+
+        def gate(path, text, *roots):
+            self.write(path, text)
+            self.write('list', self.path(path) + '\n')
+            self.write('map.ok', 'of the build before')
+            more = [w for r in roots for w in ('--root', self.path(r))]
+            r = self.run_tool('kwcheck.py', 'discarded', self.path('x.map'), '--sources', self.path('list'), *more, '-o', self.path('map.ok'))
+            self.assertEqual(os.path.exists(self.path('map.ok')), r.returncode == 0)
+            return r
+
+        for path, text, good, want in (
+                ('drivers/any/x.c', host, ask % 'kw_mmc_pass(dev, 0u)', r'x\.c:1: emmc-commands: x_request\(\) has to ask kw_mmc_pass'),
+                ('drivers/dma/x.c', dma, ask % 'KW_DMA_ISSUE(X, dev, 0, 0)', r'x\.c:1: dma-direct: x_start\(\) has to ask KW_DMA_ISSUE'),
+                ('drivers/spi/x.c', spi, ask % 'KW_SPI_HELD(X, dev)' + ask % 'KW_SPI_ISSUE(X, dev, 0, 0)', r'x\.c:1: spi-flash-cs: x_transfer\(\) has to ask KW_SPI_HELD'),
+                ('drivers/any/f.c', flash, ask % 'kw_spi_flash_life(dev, 0x102u)', r'f\.c:1: spi-flash-cs: x_probe\(\) has to ask kw_spi_flash_life')):
+            with self.subTest(path=path):
+                for root in 'far', 'tree':              # the binding may be in another tree than the driver
+                    self.expect(gate(f'{root}/{path}', text % '', 'tree', 'far'), 1, want)
+                    self.expect(gate(f'{root}/{path}', text % good, 'tree', 'far'), 0)
+        bad = host % ''
+        self.expect(gate('tree/far/drivers/mmc/x.c', bad, 'tree', 'tree/far'), 1, 'emmc-commands')       # a tree inside the tree
+        os.symlink(self.path('far'), self.path('link'))
+        self.expect(gate('far/drivers/mmc/x.c', bad, 'link'), 1, 'emmc-commands')
+        self.expect(gate('far/tests/x.c', bad, 'tree', 'far'), 0)                                    # a stand-in of a test
+        self.expect(gate('far/drivers/mmc/x.c', bad), 0)                                             # nobody asked
+        self.expect(self.run_tool('kwcheck.py', 'discarded', self.path('x.map'), '--root', self.path('far')), 2, '--root needs --sources')
+
     def inventory(self, new, renames='', removed=''):
         old = 'static void test_a(void)\n{\n    CHECK(kw_port_x() == 1);\n    CHECK(strcmp(s, ")") == 0 &&\n          n == 5);\n    CHECK(n > 0);\n    CHECK(n > 0);\n}\n'
         base = self.run_tool('kwcheck.py', 'inventory', '--list', self.write('old.c', old))

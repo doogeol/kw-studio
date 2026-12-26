@@ -184,7 +184,7 @@ eMMC에 명령을 보내는 것은 `subsys/emmc`뿐이다. 프로그램, 이미�
 
 | 층 | 보는 것 | 거절하면 |
 |---|---|---|
-| 빌드 | 명령을 보내는 함수는 `kw/drivers/mmc.h`에 없고 `drivers/mmc/mmc_owner.h`에 있다. 모듈에 내보내지 않고, `scripts/kwlint.py`가 이미지의 모든 오브젝트를 본다. 손으로 적은 선언도 여기서 걸린다. 소스는 시험이 본다 ([소스 검사](../drivers.md#소스-검사)) | 빌드가 멈춘다. 모듈은 올라가지 않는다(`KW_ENOSYM`) |
+| 빌드 | 명령을 보내는 함수는 `kw/drivers/mmc.h`에 없고 `drivers/mmc/mmc_owner.h`에 있다. 모듈에 내보내지 않고, `scripts/kwlint.py`가 이미지의 모든 오브젝트를 본다. 손으로 적은 선언도 여기서 걸린다. 호스트 드라이버가 아래의 마지막 검사를 묻는지는 [소스 검사](../drivers.md#소스-검사)가 본다 | 빌드가 멈춘다. 모듈은 올라가지 않는다(`KW_ENOSYM`) |
 | 문: `kw_mmc_owner_request()` | 호스트의 잠금을 가진 스레드인지. 이 시스템이 쓰는 명령과 인자의 표에 있는지. 지금까지 나간 명령으로 스스로 기억한 영역과 블록 수에 맞는지, 봉해 둔 크기 안인지. 쓰기와 지우기는 그 자리가 열려 있는지 | 잠금이 없거나 자리가 닫혔으면 `KW_EPERM`, 나머지는 `KW_EGUARD`와 기록(`KW_GUARD_SITE_MMC_CMD`) |
 | 호스트 드라이버: `kw_mmc_pass()`, `kw_mmc_life()` | 이 호출이 그 문을 지나온 바로 그 스레드의 것인지. 통과는 한 번만 쓸 수 있다. 시작과 멈춤은 드라이버 코어가 부른 것인지. 레지스터를 건드리기 앞에서 본다 | `KW_EGUARD`와 기록(`KW_GUARD_SITE_MMC_PASS`) |
 
@@ -283,7 +283,7 @@ DW MSHC는 DMA를 쓸 때 요청 하나가 64블록까지이고 다른 경우는
 | `card_busy` | DAT0이 낮은가 |
 | `hw_reset` | RST_n 펄스. 핀이 없으면 `KW_ENOTSUP` |
 
-`request`, `set_ios`, `hw_reset`은 인자를 확인한 바로 뒤에, 레지스터를 처음 건드리거나 내부 DMA에 버퍼를 주기 **앞에서** `kw_mmc_pass()`를 부르고, `KW_OK`가 아니면 아무것도 하지 않고 그 결과를 돌려준다. 서브시스템을 거치지 않은 호출이 여기서 멈춘다. 빠뜨린 드라이버도 빌드되고 돈다. 찾는 것은 [소스 검사](../drivers.md#소스-검사)이고, 트리 밖의 드라이버에는 직접 돌려야 한다.
+`request`, `set_ios`, `hw_reset`은 인자를 확인한 바로 뒤에, 레지스터를 처음 건드리거나 내부 DMA에 버퍼를 주기 **앞에서** `kw_mmc_pass()`를 부르고, `KW_OK`가 아니면 아무것도 하지 않고 그 결과를 돌려준다. 서브시스템을 거치지 않은 호출이 여기서 멈춘다. 빠뜨리면 [소스 검사](../drivers.md#소스-검사)가 빌드를 멈춘다. 트리 밖의 드라이버도 같다.
 
 ```c
 r = kw_mmc_pass(dev, req->opcode);          /* set_ios: KW_MMC_PASS_IOS, hw_reset: KW_MMC_PASS_RESET */

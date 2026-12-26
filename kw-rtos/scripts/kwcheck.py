@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """kwcheck: small checks of linker maps and sources.
 
-  kwcheck.py discarded MAP [--sources LIST] [-o map.ok]
-        fails when the linker threw away a section .kw_* or a symbol that a source of LIST marks KW_USED
+  kwcheck.py discarded MAP [--sources LIST [--root DIR]...] [-o map.ok]
+        fails when the linker threw away a section .kw_* or a symbol that a source of LIST marks KW_USED.  --root: this tree
+        and those outside it; fails, too, when a driver of LIST below DIR/drivers leaves out its last storage check (DOORS)
   kwcheck.py inventory --baseline FILE.tsv [--renames FILE] [--removed FILE] FILE.c...
         fails when a CHECK() condition of the baseline is missing in the test sources
   kwcheck.py inventory --list FILE.c...           prints the inventory (file, line, function, condition)
@@ -73,11 +74,13 @@ def discarded(a):
     start, end = text.find('Discarded input sections'), text.find('Memory Configuration')
     if end < 0:
         raise CheckError(f'{a.map}: not a GNU ld map file: link the image with -Wl,-Map')
-    used = set()
-    if a.sources:
-        for path in filter(None, read_text(a.sources).split('\n')):
-            marked = USED.findall(ATTRIBUTE.sub('', read_text(path)))
-            used |= {words[-1] for words in (re.findall(r'\w+', m) for m in marked) if words}
+    used, listed = set(), list(filter(None, read_text(a.sources).split('\n'))) if a.sources else []
+    for path in listed:
+        marked = USED.findall(ATTRIBUTE.sub('', read_text(path)))
+        used |= {words[-1] for words in (re.findall(r'\w+', m) for m in marked) if words}
+    missing = drivers_without_check(listed, a.root)
+    for line in missing:
+        print(f'kwcheck: error: {line}', file=sys.stderr)
     findings, count = [], 0
     # " <section> <address> <size> <object>"; a long name stands alone and the rest follows on the next line
     entries = re.findall(r'^ (\S+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S.*)$', text[start:end], re.M) if start >= 0 else []
@@ -94,7 +97,7 @@ def discarded(a):
                             'or drop the mark')
     for line in findings:
         print(f'kwcheck: error: {a.map}: {line}', file=sys.stderr)
-    if findings:
+    if findings or missing:
         return 1
     if a.output:
         write_report(a.output, f'{a.map}: {count} sections discarded, none that must stay; '
@@ -612,6 +615,31 @@ PLACES = {'export-place': export_place, 'storage-guard': storage_guard, 'spi-fla
           'dma-direct': dma_direct}
 
 
+# The rules about the last check in front of a storage device. They hold for the drivers of an image wherever they come from.
+DOORS = ('spi-flash-cs', 'emmc-commands', 'dma-direct')
+
+
+def drivers_without_check(listed, roots):
+    """Findings of DOORS in those sources of an image that lie in the directory drivers/ of one of the trees."""
+    roots = sorted({os.path.realpath(r) for r in roots}, key=len, reverse=True)       # a tree inside another one comes first
+    doors, hosts = set(), set()
+    for root in roots:                          # the binding and the driver may be in different trees
+        doors |= flash_sources(root)
+        hosts |= class_sources(root, 'mmc')
+    known = {'spi-flash-cs': {'doors': doors}, 'emmc-commands': {'hosts': hosts}}
+    findings = []
+    for source in listed:
+        full = os.path.realpath(source)
+        root = next((r for r in roots if full.startswith(os.path.join(r, ''))), None)
+        path = os.path.relpath(full, root).replace(os.sep, '/') if root else ''
+        if not path.startswith('drivers/'):
+            continue
+        with open(full, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+        findings += [f'{source}:{n}: {name}: {message}' for name in DOORS for n, message in PLACES[name](path, text, **known.get(name, {}))]
+    return findings
+
+
 def tree_files(root, tops=TOPS):
     """Path below root of every file that the source rules look at, sorted."""
     for top in tops:
@@ -791,6 +819,7 @@ def main():
     s.set_defaults(fn=discarded)
     s.add_argument('map')
     s.add_argument('--sources')
+    s.add_argument('--root', action='append', default=[], metavar='DIR')
     s.add_argument('-o', dest='output')
     s = sub.add_parser('inventory')
     s.set_defaults(fn=inventory)
@@ -827,6 +856,8 @@ def main():
     s.add_argument('--arch', required=True)
     s.add_argument('-o', dest='output', required=True)
     a = p.parse_args()
+    if a.cmd == 'discarded' and a.root and not a.sources:
+        p.error('discarded: --root needs --sources LIST')
     if a.cmd == 'inventory' and a.list == bool(a.baseline):
         p.error('inventory needs either --list or --baseline FILE.tsv')
     try:

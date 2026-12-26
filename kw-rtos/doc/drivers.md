@@ -800,7 +800,7 @@ if (r != KW_OK)
 - 설정이 칩 선택 번호를 레지스터에 쓰면(`xspi_new_setup()`) 그 앞에서도 `KW_SPI_ISSUE()`로 묻는다.
 - 활성 높음(`KW_SPI_CS_HIGH`)은 고른 칩 선택 하나에만 걸려야 한다. 극성 비트 하나가 모든 선에 걸리는 컨트롤러에서는 놓여 있어야 할 플래시의 선이 내려간다. 그런 드라이버는 `flash_cs`가 0이 아닐 때 `KW_SPI_CS_HIGH`에 `KW_ENOTSUP`을 돌려준다.
 - 플래시가 없는 이미지에서는 코드가 남지 않는다. 모듈로 올리는 컨트롤러 드라이버에는 이 검사가 없고, 그 버스에 플래시를 둘 수 없다.
-- 플래시 드라이버는 `spi/spi_owner.h`의 `kw_spi_mem_owner(dev, &conf, &op)`로 명령을 보낸다. 버스와 선은 생성된 표에서 나오고 `conf.cs`는 그것과 같아야 한다. 이미지에 든 다른 오브젝트가 이 이름을 부르면 `scripts/kwlint.py`가 빌드를 멈춘다. 소스에 쓰인 것은 [소스 검사](#소스-검사)가 찾는다. 모듈에는 내보내지 않는다.
+- 플래시 드라이버는 `spi/spi_owner.h`의 `kw_spi_mem_owner(dev, &conf, &op)`로 명령을 보낸다. 버스와 선은 생성된 표에서 나오고 `conf.cs`는 그것과 같아야 한다. 이미지에 든 다른 오브젝트가 이 이름을 부르면 `scripts/kwlint.py`가 빌드를 멈춘다. 다른 드라이버의 소스에 쓰인 이름은 [소스 검사](#소스-검사)도 찾는다. 모듈에는 내보내지 않는다.
 
 ## I2C 타깃
 
@@ -1049,8 +1049,7 @@ DMA 채널은 다른 모든 검사를 지나쳐 레지스터에 쓸 수 있다. 
 
 | 언제 | 무엇을 보나 | 틀리면 |
 |---|---|---|
-| 빌드 | 디바이스트리, 이미지에 든 오브젝트의 심볼(`scripts/kwlint.py`), 모듈에 내보내는 이름 | 빌드가 멈춘다 |
-| 시험 | 소스([소스 검사](#소스-검사)) | `tool.sources`가 실패한다 |
+| 빌드 | 디바이스트리, 이미지에 든 드라이버의 소스([소스 검사](#소스-검사)), 오브젝트의 심볼(`scripts/kwlint.py`), 모듈에 내보내는 이름 | 빌드가 멈춘다 |
 | `kw_dma_start()` | 부른 쪽이 말한 장치 쪽 주소 | `KW_EGUARD`. 기록하고(`KW_GUARD_SITE_DMA`) 채널을 건드리지 않는다 |
 | 컨트롤러 드라이버의 `start()` | 클래스 코어가 부른 것인지, 그리고 하드웨어에 쓸 두 주소와 길이 | `KW_EGUARD`. 앞의 것은 `KW_GUARD_SITE_DMA_PASS`, 뒤의 것은 `KW_GUARD_SITE_DMA`로 기록하고 아무것도 건드리지 않는다 |
 | 컨트롤러 드라이버의 `stop()`, `left()` | 있는 채널인지. 채널 번호도 주소다: 없는 번호의 레지스터는 옆 장치의 것이고, 멈추는 함수는 거기에 쓴다 | `KW_EGUARD`(`left()`는 0), `KW_GUARD_SITE_DMA_PASS`로 기록하고 아무것도 건드리지 않는다 |
@@ -1077,7 +1076,7 @@ static int x_start(const struct kw_device *dev, uint32_t chan, const struct kw_d
         return issue;                   /* 레지스터도, 목록이나 프로그램의 바이트도 쓰기 전에 */
 ```
 
-- `start()`의 **첫 문장**이 `KW_DMA_ISSUE()`다. `probe()`와 `resume()`은 `KW_DMA_LIFE(X_ANY_CLOSED, dev, KW_DMA_LIFE_START)`, `suspend()`와 `remove()`는 `KW_DMA_LIFE_STOP`으로 먼저 묻는다. `stop()`과 `left()`의 첫 문장은 `KW_DMA_SLOT(X_ANY_CLOSED, dev, chan, X_SLOTS)`다. `X_SLOTS`는 상수다: `nchan`은 RAM에 있다. 빠뜨린 것은 [소스 검사](#소스-검사)가 찾는다. 빌드는 모른다.
+- `start()`의 **첫 문장**이 `KW_DMA_ISSUE()`다. `probe()`와 `resume()`은 `KW_DMA_LIFE(X_ANY_CLOSED, dev, KW_DMA_LIFE_START)`, `suspend()`와 `remove()`는 `KW_DMA_LIFE_STOP`으로 먼저 묻는다. `stop()`과 `left()`의 첫 문장은 `KW_DMA_SLOT(X_ANY_CLOSED, dev, chan, X_SLOTS)`다. `X_SLOTS`는 상수다: `nchan`은 RAM에 있다. 빠뜨리면 [소스 검사](#소스-검사)가 빌드를 멈춘다.
 - 하드웨어가 한 번에 끝내지 못하는 전송을 **소프트웨어가 이어 가는 곳**마다, 레지스터나 프로그램에서 주소를 다시 읽어 `KW_DMA_REISSUE()`로 묻는다. `drivers/dma/dma250.c`의 `dma250_again()`(긴 전송의 다음 명령)과 `drivers/dma/pl330.c`의 `pl330_again()`(고리의 다음 바퀴)이 예다. 이 자리는 도구가 찾지 못한다. 시험으로 지킨다: `tests/drivers/dma/test_dma_closed.c`.
 - 닫힌 자리가 있는 보드에서는 드라이버를 모듈로 실을 수 없다. 마지막 검사가 펌웨어 안에 있어야 한다.
 
@@ -1101,13 +1100,17 @@ python3 scripts/kwpl330.py check --chan 1 prog.bin             # 드라이버가
 
 ### 소스 검사
 
-드라이버가 마지막 검사를 묻는지는 `scripts/kwcheck.py`가 소스를 읽어 확인한다. **빌드는 이것을 하지 않는다.** 이 트리의 소스는 시험 `tool.sources`가 본다(`kw check`, 타깃 `check-tools`와 `check-all`에 들어 있고, `check`에는 없다). 트리 밖의 드라이버(`--root`, `--app`)는 아무도 대신 보지 않으므로, 고칠 때마다 직접 돌린다.
+드라이버가 마지막 검사를 묻는지는 `scripts/kwcheck.py`가 소스를 읽어 확인한다. **이미지를 만들 때마다** 그 이미지에 든 드라이버를 본다. 이 트리의 `drivers/`에 있든 트리 밖(`--root`, `--app`)의 `drivers/`에 있든 같다. 빠진 것이 있으면 파일과 줄을 말하고 빌드가 멈추며 `.bin`이 생기지 않는다.
+
+이미지에 들지 않은 소스까지 보려면 직접 돌린다. 이 트리의 소스는 시험 `tool.sources`가 이렇게 본다(`kw check`, 타깃 `check-tools`와 `check-all`).
 
 ```sh
 python3 scripts/kwcheck.py sources ../xy          # drivers/와 dts/bindings/가 있는 디렉터리
 ```
 
-찾은 것이 없으면 아무것도 나오지 않고 종료 상태가 0이다. eMMC 호스트의 규칙은 그 디렉터리의 바인딩에서 클래스가 `mmc`인 드라이버를 찾아 적용하므로, 바인딩도 같은 디렉터리에 있어야 한다.
+찾은 것이 없으면 아무것도 나오지 않고 종료 상태가 0이다. 이 명령은 저장 장치와 관계없는 규칙도 본다. eMMC 호스트와 플래시의 드라이버는 바인딩의 클래스로 알아보므로, 직접 돌릴 때는 바인딩도 그 디렉터리에 있어야 한다.
+
+검사가 보지 못하는 것: `drivers/`가 아닌 곳에 둔 소스, 모듈과 호스트 시험에 넣은 소스, 드라이버가 포함하는 헤더 안의 코드. 드라이버는 `drivers/` 아래의 `.c`에 쓴다.
 
 ## 모듈로 싣는 드라이버
 

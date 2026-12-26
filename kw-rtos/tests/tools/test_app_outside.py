@@ -144,6 +144,32 @@ class Outside(BuildSystem):
         flags = self.read(tree, 'images/host/sdk/cflags.txt')
         self.assertNotIn(self.top, flags)
 
+    def test_driver_without_its_last_check(self):
+        """The build stops at a driver outside the tree that leaves out its last check in front of a storage device, and leaves no load
+        image: a copy of the eMMC host driver under a name and a binding of its own, which the application puts under its eMMC."""
+        def renamed(text):
+            return text.replace('dw_mshc', 'acme_mshc').replace('DW_MSHC', 'ACME_MSHC').replace('snps,dw-mshc', 'acme,mshc')
+
+        folder = self.app('unasked', acme_dot_dts='&emmc_dw {\n\tcompatible = "acme,mshc";\n};\n')
+        for end in '.c', '.h', '_regs.h':
+            self.put(os.path.join(folder, f'drivers/mmc/acme_mshc{end}'), renamed(self.read(self.src, f'drivers/mmc/dw_mshc{end}')))
+        self.put(os.path.join(folder, 'dts/bindings/mmc/acme_mshc.json'), renamed(self.read(self.src, 'dts/bindings/mmc/dw_mshc.json')))
+        self.put(os.path.join(folder, 'CMakeLists.txt'), self.read(folder, 'CMakeLists.txt').replace(
+            'SOURCES main.c', 'SOURCES main.c DT_OVERLAYS acme.dts'))
+        tree, _ = self.made(folder, board='ref_m3')
+        self.assertIn('/unasked/drivers/mmc/acme_mshc.c', self.read(tree, 'images/hello/sources.txt'))
+        driver = os.path.join(folder, 'drivers/mmc/acme_mshc.c')
+        good = self.read(driver)
+        for call, what in (('kw_mmc_pass', r'acme_mshc_request\(\) has to ask kw_mmc_pass'), ('kw_mmc_life', r'acme_mshc_probe\(\) has to ask kw_mmc_life')):
+            self.put(driver, re.sub(call + r'\([^()]*\)', 'KW_OK', good))
+            for _ in range(2):                              # the second build must not take the first one for done
+                self.expect(self.build(tree), 1, r'unasked/drivers/mmc/acme_mshc\.c:\d+: emmc-commands: ' + what)
+                for name in ('hello.bin', 'hello.img', 'map.ok'):
+                    self.assertFalse(os.path.exists(os.path.join(tree, 'images/hello', name)), name)
+        self.put(driver, good)
+        self.expect(self.build(tree), 0)
+        self.assertTrue(self.bytes(tree, 'hello.bin'))
+
     def test_front_end(self):
         """scripts/kw with --app: build, size, show and list work on the application."""
         folder = self.app('front', 'own')
