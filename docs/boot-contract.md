@@ -203,7 +203,9 @@ block last. Rules of a writer:
   BL1 may be copied into the other BL1 slot with its confirm word set in advance (the same bytes are already proven).
 
 **4.3 Trial.** The updater writes the new image into the other slot with the trial word set, writes the request (slot, watchdog seconds),
-resets. An image the ROM loads (BL1; firmware on the direct path) is started once through the request, an image BL1 loads through the
+resets. Behind a BL1 the trial word alone is enough: any reset after the installation starts the trial, and without a request the
+watchdog seconds are the default of the BL1 build (5.3); where that is 0 or the chip has no watchdog, a new image that hangs stands
+until something resets the chip. An image the ROM loads (BL1; firmware on the direct path) is started once through the request, an image BL1 loads through the
 trial word; the loader that starts an image on trial arms the watchdog with the seconds of the request where the chip has one (5.3).
 The started firmware tests itself and sets the confirm words: first that of the BL1 slot when `bl1_how` is 2 or 3, then that of its
 own slot (a cut between the two leaves a confirmed BL1 with an unconfirmed firmware, which starts; the other order could drop the BL1
@@ -213,7 +215,8 @@ included (4.4). The updater of the image that is back learns that the trial came
 tried[0] of the image that failed if no BL1 has, so that both paths leave the same record: "trial set, tried, not confirmed" is
 never tried again by mistake. To try the same image again the updater writes a new state record (NOR:
 erase the head, write state and header; the payload stays) or installs it again. One stage is on trial at a time. To keep a lower
-version, the updater destroys the header of the higher confirmed slot after the confirmation. A device fresh from the factory needs
+version, the updater destroys, in the start that confirms and after the confirm word, the header of the other confirmed slot if that
+one would win at the next reset: a higher version, or the same version in the lower slot with another `hdr_crc`. A device fresh from the factory needs
 no record (class U starts in pass 2) and confirms itself; a tool may write confirm in advance.
 
 The request needs RAM that survives a warm reset (or another carrier named in the chip table). Without one, images loaded by the ROM
@@ -225,10 +228,10 @@ cannot be tried: installing one means writing confirm in advance, without automa
 |---|---|---|
 | (1) to (3) | header destroyed or absent | confirmed |
 | (4) header | torn: 0x13; complete: usable, unconfirmed | confirmed; BL1 path with trial set: BL1 starts the trial |
-| request written, before the reset | unchanged | confirmed (request lost); the updater asks again |
+| request written, before the reset | unchanged: usable, trial set, no tried word | image the ROM loads (BL1; firmware on the direct path): confirmed (a power cut loses the request); the updater asks again. Firmware behind a BL1: the BL1 starts the trial through the trial word, with the seconds of the request if it survived, else the default of its build (5.3) |
 | BL1 sets tried | NOR: not set, or set. eMMC with reliable write: old or new block; plain write: a block of any content, or one that cannot be read | not set: trial again. Set: counted as one trial start; when N are counted, confirmed starts. No word set in the content: class U, confirmed starts. Cannot be read: the slot is refused with 0x10 (2.3) and is no candidate; confirmed starts. Then install again |
 | trial running | BL1 path: tried set. Request path: unchanged until the returning firmware sets tried[0] | confirmed (a BL1 with N > 1: the trial again until N tried words are set) |
-| confirm | not set | as a failed trial; the image is intact |
+| confirm | NOR: not set, or set. eMMC with reliable write: old or new block; plain write: a block of any content, or one that cannot be read | not set: as a failed trial; the image is intact. Set: confirmed. No word set in the content: class U. Cannot be read: the slot is refused with 0x10 (2.3) and is no candidate, although its image is intact; the other image of the pair starts, and if there is none, no stored image of that type starts until one is installed again (stream) |
 
 Layout 2 keeps these rows only on a device prepared as 3.1 says.
 
