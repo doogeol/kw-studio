@@ -481,13 +481,16 @@ static int scan(struct view v[5])
     return r;
 }
 
-/* The slots that wait for a trial, slot n as bit n. */
+/* The slots that wait for a trial or for the end of one, slot n as bit n. A running trial is KW_UPD_PENDING if the ROM has started
+ * it and KW_UPD_TRIED if a BL1 has. Something installed beside the latter would be taken for the trial that came back, see
+ * look_at_start(). */
 static uint32_t pending(const struct view v[5])
 {
     uint32_t slot, found = 0;
 
     for (slot = 1; slot <= 4u; slot++)
-        found |= (uint32_t)(v[slot].s.state == KW_UPD_PENDING) << slot;
+        found |= (uint32_t)(v[slot].s.state == KW_UPD_PENDING || (v[slot].s.state == KW_UPD_TRIED && v[slot].s.running &&
+                                                                  how(type_of(slot)) == KW_BOOT_HOW_TRIAL)) << slot;
     return found;
 }
 

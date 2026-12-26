@@ -269,7 +269,7 @@ python3 scripts/kwimg.py medium --layout 2 -o build/emmc-user.bin --slot 3=build
 | `refused: type (0x14)` | `bl1`과 `fw`를 바꿔 적었다 |
 | `refused: version, BL1 version or rollback level` | 버전이 높지 않다 (`down`), BL1 슬롯에 옛 BL1이 있다 (`update mirror`), 또는 되돌리기 방지 단계가 낮다 |
 | `error: not permitted (-5)` | 지금 펌웨어가 확정되지 않았다 (`update confirm`. 그럴 수 없을 때만 [`force`](#force를-쓰기-전에)). `trial`에서는 이미 시험했거나 확정된 슬롯이다 |
-| `error: busy (-7)` | 다른 슬롯이 시험을 기다린다. 다른 쌍에 설치만 해 둔 것도 그렇다. 그것을 먼저 시험하거나 `revoke`한다. 또는 다른 업데이트가 열려 있거나, 실패한 업데이트의 바이트가 다른 쉘로 아직 들어오고 있다 |
+| `error: busy (-7)` | 다른 슬롯이 시험을 기다린다. 다른 쌍에 설치만 해 둔 것도, 지금 시험으로 돌고 있는 것도 그렇다. 그것을 먼저 시험하거나 확정하거나 `revoke`한다. 또는 다른 업데이트가 열려 있거나, 실패한 업데이트의 바이트가 다른 쉘로 아직 들어오고 있다 |
 | `error: I/O error (-13)` | 다시 읽은 내용의 CRC가 맞지 않는다. 다시 보낸다. 시작하기도 전에 나오면 쓸 슬롯을 읽을 수 없는데 그것이 마지막 확정 이미지일 수 있다: 지금 펌웨어를 먼저 확정한다. `mirror`에서는 도는 BL1의 슬롯이 상했다: 다른 슬롯은 그대로다 |
 | `error: write-protected (-17)` | 슬롯이 쓰기 보호돼 있다 |
 | `error: transfer timed out` | 바이트가 빠졌거나([수신 링](#이미지에-넣기)), 묻기 전에 보냈다 |

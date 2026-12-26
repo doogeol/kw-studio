@@ -812,7 +812,17 @@ static void test_trials(uint32_t bl1)
     CHECK(kw_update_result() == KW_UPD_R_TRIAL && kw_boot_trial_pending() == 1 && look_at(4).running == 1);
     CHECK((handed.flags & KW_BOOT_F_WDT) && state(4) == (bl1 ? KW_UPD_TRIED : KW_UPD_PENDING));
     CHECK(kw_update_begin(&u, 2, 0) == KW_EPERM);
+    /* One stage on trial at a time (contract 4.3), whoever has started it: a BL1 beside X would be marked if X came back. */
+    ncalls = 0;
+    CHECK(kw_update_begin(&u, 1, 0) == KW_EBUSY && changes(0) == 0u);
+    if (bl1) {
+        place(2, 11, 0);
+        CHECK(trial(2, 0) == KW_EBUSY && changes(0) == 0u && state(2) == KW_UPD_NEW);
+        place(2, 2, CONFIRM);
+    }
     CHECK(kw_update_confirm() == KW_OK && kw_boot_trial_pending() == 0 && state(4) == KW_UPD_CONFIRMED && state(3) == KW_UPD_CONFIRMED);
+    CHECK(kw_update_begin(&u, 1, 0) == KW_OK);
+    kw_update_abort(&u);
     CHECK(boot(KW_BOOT_RESET_WATCHDOG, 4) == KW_OK && kw_update_result() == KW_UPD_R_NONE);
     CHECK(kw_update_begin(&u, 2, 0) == KW_OK && u.slot == 3);
     kw_update_abort(&u);

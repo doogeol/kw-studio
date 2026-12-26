@@ -151,7 +151,8 @@ enum kw_update_result kw_update_result(void);
  *   KW_EPERM   the running slot is not confirmed (without KW_UPDATE_F_FORCE); the target is the last confirmed slot of its pair;
  *              the partition or its device is read-only; or KW_UPDATE_F_CONFIRMED is not allowed here
  *   KW_EBUSY   an update is open already (see kw_update_abort(NULL) if its holder is gone), or a slot of the other pair waits for
- *              its trial (KW_UPD_PENDING), which begins with its kw_update_finish(): try or revoke that one first
+ *              its trial (KW_UPD_PENDING), which begins with its kw_update_finish(), or runs on trial: try, confirm or revoke
+ *              that one first
  *   KW_EPROT   a byte of the slot is write-protected in the flash chip
  *   KW_EIO     the target cannot be read and may hold the last confirmed image of its pair */
 int kw_update_begin(struct kw_update *u, uint32_t type, uint32_t flags);
@@ -198,7 +199,7 @@ void kw_update_abort(struct kw_update *u);
  *   KW_ENOENT  no usable image in the slot
  *   KW_EPERM   the system runs from the slot; its image is confirmed or has had its trial (install it again); or the ROM loads it and
  *              the chip cannot keep the request over a reset (KW_CFG_BOOT_NO_RETAINED_RAM); or the partition is read-only
- *   KW_EBUSY   another slot waits for its trial (confirm, revoke or try that one first), or an update is open
+ *   KW_EBUSY   another slot waits for its trial or runs on trial (confirm, revoke or try that one first), or an update is open
  *   KW_EPROT   the first 4 KiB of the slot are write-protected
  *   KW_EIO     the mark could not be written */
 int kw_update_trial(uint32_t slot, uint32_t wdt_s);
