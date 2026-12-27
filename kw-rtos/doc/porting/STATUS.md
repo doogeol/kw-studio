@@ -13,6 +13,7 @@ By hand: no log proves these items. The level counts only if somebody has checke
 | emu_m0p | emu_m0 | emu_m0p <- emu_m0 | cortex-m0plus | 4 |  |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback spi.nor_id spmi.read tick.tickless time.clock timer.alarm wdt.feed wdt.reset | 0 | 1fc0bc0d96b0803d feeb3d51e758d335 | emulated |
 | emu_m3 |  | emu_m3 <- emu_m0 | cortex-m3 | 4 |  |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy fault.stack flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback spi.nor_id spmi.read tick.tickless time.clock timer.alarm wdt.feed wdt.reset | 0 | a0cd2f10ac874b0e 1caa3f52f72577d4 | emulated |
 | emu_m3_s | emu_m3 | emu_m3_s <- emu_m3 <- emu_m0 | cortex-m3 | 4 |  |  |  | block.rw chain.slots clock.rates crash.retain ctx.fpu dma.copy fault.stack flash.rw i2c.probe i2c.read mmc.cid mmc.rw serial.loopback smp.atomic smp.ipi smp.lockstep smp.migrate smp.mutex smp.online smp.run smp.spin smp.tick spi.nor_id spmi.read tick.tickless time.clock timer.alarm wdt.feed wdt.reset | 0 | 5d3dadbee282dbd7 a7da3b05207aa4bb | emulated |
+| netduino2 |  | stm32f205 | cortex-m3 | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m3 |  | mps2_an385 <- mps2 | cortex-m3 | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m4f | qemu_m3 | mps2_an386 <- mps2 | cortex-m4f | - | no port-check.json |  |  |  |  |  | emulated |
 | qemu_m7f | qemu_m3 | mps2_an500 <- mps2 | cortex-m7f | - | no port-check.json |  |  |  |  |  | emulated |

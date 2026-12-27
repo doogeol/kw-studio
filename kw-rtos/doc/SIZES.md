@@ -166,6 +166,14 @@ Bytes. load: stored image against its region. ram: data RAM against the part beh
 | emu_m3_s (placeholder) | cortex-m3 | trig_soft_any_1 | 9848 | 92 | 0 | 1984 | 1024 | 128 | 0 | 9940 / 81920 | 3136 / 49104 | load 12 % |
 | emu_m3_s (placeholder) | cortex-m3 | trig_torn | 8260 | 76 | 0 | 1752 | 1024 | 128 | 0 | 8336 / 81920 | 2904 / 49104 | load 10 % |
 | emu_m3_s (placeholder) | cortex-m3 | trigmod_1 | 22496 | 1148 | 0 | 2636 | 1024 | 128 | 0 | 23644 / 81920 | 3788 / 49104 | load 29 % |
+| netduino2 | cortex-m3 | layout | 6808 | 312 | 36 | 564 | 512 | 136 | 4 | 7156 / 1032192 | 1252 / 131024 | load 6 % |
+| netduino2 | cortex-m3 | layout_lto | 5456 | 272 | 4 | 472 | 512 | 136 | 4 | 5732 / 1032192 | 1128 / 131024 | load 5 % |
+| netduino2 | cortex-m3 | native | 10708 | 1476 | 32 | 2900 | 512 | 128 | 0 | 12216 / 1032192 | 3572 / 131024 | load 80 % |
+| netduino2 | cortex-m3 | native_builtin | 11512 | 980 | 32 | 6588 | 1024 | 128 | 0 | 12524 / 1032192 | 7772 / 131024 | ram 12 % |
+| netduino2 | cortex-m3 | port_conf | 14532 | 1268 | 48 | 4464 | 512 | 224 | 0 | 15848 / 1032192 | 5248 / 131024 | load 14 % |
+| netduino2 | cortex-m3 | port_drv | 9664 | 820 | 32 | 2748 | 512 | 224 | 0 | 10516 / 1032192 | 3516 / 131024 | load 9 % |
+| netduino2 | cortex-m3 | smp_demo | 10624 | 1056 | 32 | 16804 | 512 | 128 | 0 | 11712 / 1032192 | 17476 / 131024 | ram 80 % |
+| netduino2 | cortex-m3 | smp_demo_lto | 9264 | 1052 | 32 | 16708 | 512 | 128 | 0 | 10348 / 1032192 | 17380 / 131024 | ram 80 % |
 | qemu_m3 | cortex-m3 | dma | 13252 | 472 | 32 | 2804 | 512 | 128 | 0 | 13756 / 4177920 | 3476 / 4194256 | load 12 % |
 | qemu_m3 | cortex-m3 | dma250 | 9308 | 264 | 32 | 1976 | 512 | 128 | 0 | 9604 / 4177920 | 2648 / 4194256 | load 8 % |
 | qemu_m3 | cortex-m3 | dma250_all | 9576 | 264 | 32 | 2372 | 512 | 128 | 0 | 9872 / 4177920 | 3044 / 4194256 | load 9 % |

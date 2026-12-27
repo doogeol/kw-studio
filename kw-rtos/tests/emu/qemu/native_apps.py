@@ -290,7 +290,7 @@ def main():
     p.add_argument('--images', required=True)
     p.add_argument('--cc', required=True)
     p.add_argument('--cpu', required=True)
-    p.add_argument('--modules', required=True, nargs='+')
+    p.add_argument('--modules', default=[], nargs='+', help='all kinds but builtin')
     p.add_argument('--flags', required=True, help='compile options of hello.kwm, one per line')
     p.add_argument('--machine')
     a = p.parse_args()

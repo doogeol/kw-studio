@@ -53,6 +53,14 @@ DEFECTS = [
     ('anybody starts an eMMC host that is in use', 'kern_mmc_guard', MMC, '(kw_dev_state(host) == KW_DEV_STARTING ||', '(1 ||', EDGE),
     ('STKALIGN stays as the reset left it', 'kern_faults_0', 'arch/arm/kw_arm_port.c', 'SCB_CCR |= 1u << 9;', '', EDGE),
 ]
+# Machine netduino2, whose serial driver is another one, and whose accesses never end in a bus error.
+# netduino2 머신은 다른 시리얼 드라이버를 쓰며 어떤 접근에서도 버스 오류가 나지 않는다.
+STM32 = 'drivers/serial/stm32_usart.c'
+DEFECTS_STM32 = [
+    ('the receive interrupt never goes on', 'kern_uart_early', STM32, 'on ? STM32_USART_CR1_RXNEIE : 0u', '0u', {'input': 'abcdef', **EDGE}),
+    ('the transmit interrupt never goes on', 'kern_uart_512', STM32, 'on ? STM32_USART_CR1_TXEIE : 0u', '0u', {'input': 'x\\n', **EDGE}),
+    ('the handler forgets the receiver', 'kern_uart_512', STM32, '(st & RX_ANY) != 0u) {', '(st & RX_ANY) > 0xFFu) {', {'input': 'x\\n', **EDGE}),
+]
 DEFECTS_FPU = [
     ('a switch forgets s16 to s31', 'kern_fpu', V7M, 'vstmdbeq r0!, {s16-s31} ', 'subeq    r0, #64 ', EDGE),
     ('every thread is resumed as one without FP context', 'kern_fpu', V7M, 'msr      psp, r0\n', 'msr      psp, r0\n    orr      lr, #0x10\n', EDGE),
@@ -126,7 +134,11 @@ def main(args):
         return 77
     fpu = os.path.isdir(os.path.join(tree, 'images', 'kern_fpu'))
     missed = 0
-    for n, row in enumerate(DEFECTS + (DEFECTS_FPU if fpu else []), 1):
+    rows = DEFECTS + (DEFECTS_FPU if fpu else [])
+    if machine == 'netduino2':                          # what needs no bus error and no other image of the MPS2
+                                                        # 버스 오류도 MPS2의 다른 이미지도 필요 없는 테스트
+        rows = [r for r in DEFECTS if r[1] in ('kern_app', 'kern_guard_1', 'kern_edge', 'kern_mmc_guard')] + DEFECTS_STM32
+    for n, row in enumerate(rows, 1):
         if only and n not in only:
             continue
         with tempfile.TemporaryDirectory(prefix='kwplant-') as out:

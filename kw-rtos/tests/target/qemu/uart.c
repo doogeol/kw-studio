@@ -1,14 +1,15 @@
-/* The console and the driver of the CMSDK UART on the chip that they are made for: polled output at boot, output and input
+/* The console and the driver of the UART on the chip that they are made for: polled output at boot, output and input
  * through interrupts and rings, both directions at once, flush, suspend and resume, and the record of a fault printed by
  * its handler. The runner feeds INPUT into the UART and compares what comes out of it.
- * CMSDK UART의 대상 칩에서 콘솔과 드라이버를 시험한다. 부트 시 폴링 출력, 인터럽트와 링을 이용한 입출력, 동시 송수신, flush,
- * 일시 중지와 재개, 핸들러가 출력하는 폴트 기록을 검사한다. 실행기가 INPUT을 UART에 넣고 출력을 비교한다. */
+ * 대상 칩에서 콘솔과 UART 드라이버를 시험한다. 부팅 시 폴링 출력, 인터럽트와 링 버퍼를 통한 입출력, 동시 송수신, flush,
+ * suspend와 resume, 폴트 핸들러가 출력하는 폴트 기록을 확인한다. 실행기는 UART에 INPUT을 넣고 출력을 비교한다. */
 #include "../kernel/test_image.h"
 #include "devicetree_generated.h"
 #include <kw/console.h>
 #include <kw/device.h>
 #include <kw/drivers/serial.h>
 #include <kw/kw_fault.h>
+#include "uart_input.h"
 
 /* The runner reads these.
  * 실행기가 이 값들을 읽는다. */
@@ -36,7 +37,7 @@ int kw_fault_hook(const kw_fault_info_t *f)
 static void bad_thread(void *arg)
 {
     (void)arg;
-    (void)*(volatile uint32_t *)0x70000000u;
+    TEST_CRASH();
 }
 
 static void other(void *arg)
@@ -66,7 +67,7 @@ static void main_thread(void *arg)
     for (i = 0; i < 40u; i++)
         write_line(i);
     MUST(kw_serial_flush(KW_DT_CONSOLE, 1000) == KW_OK);
-    MUST(others != before);                     /* the flush has blocked / flush가 블로킹됐다 */
+    MUST(others != before || UART_SENDS_AT_ONCE);       /* the flush has blocked / flush가 블로킹됐다 */
     do {                                        /* what comes in goes out again / 들어온 내용을 그대로 다시 보낸다 */
         n = kw_serial_read(KW_DT_CONSOLE, b, sizeof(b), 2000);
         MUST(n > 0 && kw_serial_write(KW_DT_CONSOLE, b, (uint32_t)n) == n);
@@ -86,6 +87,7 @@ int main(void)
 {
     kw_kernel_init();
     MUST(kw_dev_init(0) == 0 && kw_dev_is_ready(KW_DT_CONSOLE));
+    uart_input_wait();
     kw_console_puts("boot\n");
     (void)kw_thread_create(&tmain, "main", main_thread, NULL, smain, sizeof(smain), 4, KW_AFFINITY_ANY);
     (void)kw_thread_create(&tother, "other", other, NULL, sother, sizeof(sother), 6, KW_AFFINITY_ANY);

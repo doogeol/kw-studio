@@ -81,6 +81,8 @@ int main(void)
 
 하드웨어가 "자리가 있다"가 아니라 "자리가 났다"는 순간만 알리는 UART도 있다. 그런 드라이버의 `tx_irq(dev, 1)`은 인터럽트를 켠 뒤 `kw_serial_tx_start()`를 불러 링의 첫 바이트를 직접 내보낸다. 받는 쪽도 같다. "받은 것이 있다"가 아니라 "바이트가 왔다"는 순간만 알리는 UART의 `rx_irq(dev, 1)`은 이미 와 있는 바이트가 있으면 `kw_serial_rx_start()`로 처리기를 한 번 부르게 하고, 처리기는 요청만이 아니라 수신 버퍼의 상태도 본다. `drivers/serial/cmsdk_uart.c`가 그 예이고, 이 UART는 지어낸 것이 아니라 Arm의 Cortex-M System Design Kit에 있는 것이다. `qemu_*` 보드의 콘솔이다([qemu.md](qemu.md)).
 
+`drivers/serial/stm32_usart.c`는 STM32F2의 USART 드라이버다(8비트, 패리티, 정지 비트 1개나 2개, 흐름 제어 없음). 요청이 상태 그대로라 `rx_irq`와 `tx_irq`는 비트 하나만 바꾼다. 다른 점은 넘침이다. 이 하드웨어는 잃은 바이트 **앞의** 바이트에 넘침을 표시하고, 때로는 받은 바이트 없이 넘침만 남긴다. 그때 드라이버는 `DR`을 읽어 요청을 끝내고 다음 바이트에 `KW_UART_RX_OVERRUN`을 붙인다. USART의 클록과 핀은 보드의 클록 함수가 켠다. 보드 `netduino2`의 콘솔이다.
+
 칩의 특정 판에만 있는 결함은 바인딩의 플래그로 적고 드라이버는 `cfg->flags`를 본다. `kw,erratum-tx-stall`이 그 예다.
 
 ## 시험

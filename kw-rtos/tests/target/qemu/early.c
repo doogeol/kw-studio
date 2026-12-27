@@ -9,6 +9,7 @@
 #include <kw/console.h>
 #include <kw/device.h>
 #include <kw/drivers/serial.h>
+#include "uart_input.h"
 
 /* The runner reads these.
  * 실행기가 이 값들을 읽는다. */
@@ -28,11 +29,18 @@ static void bad(uint32_t line)
 }
 #define MUST(c) do { if (!(c)) bad(__LINE__); } while (0)
 
-#define UART_STATE (*(volatile uint32_t *)(KW_DT_UART0_REG_BASE + 0x4u))    /* bit 1: a byte waits
-     * 비트 1이면 대기 중인 바이트가 있다 */
-#define UART_CTRL  (*(volatile uint32_t *)(KW_DT_UART0_REG_BASE + 0x8u))    /* bit 3: interrupt when one arrives
-     * 비트 3은 바이트 도착 시 인터럽트다 */
-#define UART_INT   (*(volatile uint32_t *)(KW_DT_UART0_REG_BASE + 0xCu))    /* bit 1: its request / 비트 1은 해당 요청이다 */
+#ifdef KW_DT_USART1_REG_BASE            /* STM32F2: a request is a level / STM32F2의 요청은 레벨 신호다. */
+#define UART_WAITS ((*(volatile uint32_t *)KW_DT_USART1_REG_BASE & 0x20u) != 0u)
+static void uart_rx_off(void) { *(volatile uint32_t *)(KW_DT_USART1_REG_BASE + 0xCu) &= ~0x20u; }
+#else                                   /* CMSDK: it is an event / CMSDK의 요청은 이벤트다. */
+#define UART_WAITS ((*(volatile uint32_t *)(KW_DT_UART0_REG_BASE + 0x4u) & 2u) != 0u)
+static void uart_rx_off(void)
+{
+    *(volatile uint32_t *)(KW_DT_UART0_REG_BASE + 0x8u) &= ~8u;     /* interrupt when a byte arrives
+         * 바이트가 도착할 때 발생하는 인터럽트 */
+    *(volatile uint32_t *)(KW_DT_UART0_REG_BASE + 0xCu) = 2u;       /* its request / 해당 인터럽트 요청 */
+}
+#endif
 
 static void on_byte(void *arg, uint8_t c, uint32_t status)
 {
@@ -41,11 +49,9 @@ static void on_byte(void *arg, uint8_t c, uint32_t status)
         text[got] = c;
     got++;
     flags |= status;
-    if (got == 3u) {                    /* the fourth byte finds the interrupt off, as rx_irq(dev, 0) leaves it
+    if (got == 3u)                      /* the fourth byte finds the interrupt off, as rx_irq(dev, 0) leaves it
                                          * 네 번째 바이트가 도착할 때는 rx_irq(dev, 0)이 인터럽트를 꺼 둔 상태다 */
-        UART_CTRL &= ~8u;
-        UART_INT = 2u;
-    }
+        uart_rx_off();
 }
 
 static void main_thread(void *arg)
@@ -54,10 +60,10 @@ static void main_thread(void *arg)
 
     (void)arg;
     (void)kw_thread_sleep(5);
-    MUST((UART_STATE & 2u) != 0u && got == 0u);
+    MUST(UART_WAITS && got == 0u);
     MUST(kw_serial_set_rx_callback(KW_DT_CONSOLE, on_byte, NULL) == KW_OK);
     (void)kw_thread_sleep(5);
-    MUST(got == 3u && (UART_STATE & 2u) != 0u);
+    MUST(got == 3u && UART_WAITS);
     MUST(kw_serial_set_rx_callback(KW_DT_CONSOLE, on_byte, NULL) == KW_OK);
     (void)kw_thread_sleep(5);
     MUST(got == 6u && flags == 0u && kw_irq_spurious == 0u);
@@ -70,6 +76,7 @@ int main(void)
 {
     kw_kernel_init();
     MUST(kw_dev_init(0) == 0 && kw_dev_is_ready(KW_DT_CONSOLE));
+    uart_input_wait();
     (void)kw_thread_create(&tmain, "main", main_thread, NULL, smain, sizeof(smain), 4, KW_AFFINITY_ANY);
     (void)kw_arch_start_secondaries();
     kw_kernel_start();

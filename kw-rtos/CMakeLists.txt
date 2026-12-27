@@ -33,7 +33,7 @@ else()
     add_subdirectory(tests/target)   # test firmware that runs on scripts/kwemu
                                      # scripts/kwemu에서 실행하는 테스트 펌웨어
   endif()
-  if("mps2" IN_LIST KW_SOC_CHAIN)
+  if(KW_RUNNER_RUN MATCHES "^qemu-system-arm ")
     add_subdirectory(tests/target/qemu)
   endif()
   # The conformance images of a port, for every board, and the examples of the documentation, which the host tree has by

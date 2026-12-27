@@ -119,7 +119,7 @@ int kw_fault_hook(const kw_fault_info_t *f)
 static void bad_thread(void *arg)
 {
     (void)arg;
-    *(volatile uint32_t *)0x70000000u = 1u;             /* nothing is there / 그곳에는 아무것도 없다 */
+    TEST_CRASH();
     finish(0xE010);
 }
 
@@ -279,10 +279,12 @@ static void check_lines(void)
         finish(0xE00E);
 }
 
-/* A write to an address where nothing answers.
- * 아무것도 응답하지 않는 주소에 쓴다. */
+/* What TEST_CRASH() ends in.
+ * TEST_CRASH()가 일으키는 폴트 종류 */
 #ifdef __ARM_ARCH_6M__
 #define VECTOR KW_FAULT_HARD
+#elif defined(TEST_NO_BUS_ERRORS)
+#define VECTOR KW_FAULT_USAGE
 #else
 #define VECTOR KW_FAULT_BUS
 #endif

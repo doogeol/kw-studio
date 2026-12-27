@@ -1,0 +1,25 @@
+/*
+ * The machine netduino2 of QEMU, whose first serial port is USART1.
+ *
+ * The real board differs, and nobody has tried this on one: its header has USART6 (PC6, PC7), and its flash is smaller, 768 KB.
+ * QEMU의 netduino2 머신은 첫 번째 직렬 포트가 USART1이다. 실제 보드에서는 시험해 본 적이 없다. 실제 보드는 헤더에 USART6(PC6,
+ * PC7)이 연결돼 있고 플래시도 768 KB로 더 작다. */
+/dts-v1/;
+#include "soc.dtsi"
+
+/ {
+	model = "Netduino 2, as QEMU has it";
+
+	aliases {
+		uart0 = &usart1;
+	};
+
+	chosen {
+		stdout-path = &usart1;
+	};
+};
+
+&usart1 {
+	status = "okay";
+	current-speed = <115200>;
+};

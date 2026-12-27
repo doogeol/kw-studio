@@ -4,6 +4,7 @@
 
 - [1분 안에 돌려 보기](#1분-안에-돌려-보기)
 - [보드](#보드)
+- [실제 칩의 보드: STM32F205](#실제-칩의-보드-stm32f205)
 - [테스트](#테스트)
 - [무엇을 보여 주나](#무엇을-보여-주나)
 - [시간과 재현](#시간과-재현)
@@ -36,10 +37,44 @@ python3 scripts/kw run qemu_m3 smp_demo
 | `qemu_m3` | `mps2-an385` | Cortex-M3 | AN385 (DAI 0385D) |
 | `qemu_m4f` | `mps2-an386` | Cortex-M4 + FPU | AN386 (DAI 0386C) |
 | `qemu_m7f` | `mps2-an500` | Cortex-M7 + FPU, 캐시 | AN500 (DAI 0500B) |
+| `netduino2` | `netduino2` | Cortex-M3 (STM32F205) | ST RM0033, PM0056 |
 
-세 기계는 Arm의 FPGA 보드 V2M-MPS2를 본뜬 것이다. 그래서 `soc/mps2/`의 주소, 메모리 크기, 인터럽트 번호, 클록은 이 트리의 다른 보드와 달리 **임시 값이 아니라** 공개 문서의 값이다. 코어는 하나다. `soc/mps2/soc.dtsi`에 공통 부분이, `soc/mps2_an385/` 등에 다른 점이 있다. 실제 MPS2 보드에서 돌려 본 적은 없다.
+`qemu_*`의 세 기계는 Arm의 FPGA 보드 V2M-MPS2를 본뜬 것이다. 그래서 `soc/mps2/`의 주소, 메모리 크기, 인터럽트 번호, 클록은 이 트리의 다른 보드와 달리 **임시 값이 아니라** 공개 문서의 값이다. 코어는 하나다. `soc/mps2/soc.dtsi`에 공통 부분이, `soc/mps2_an385/` 등에 다른 점이 있다. 실제 MPS2 보드에서 돌려 본 적은 없다.
 
 메모리는 4 MB씩이지만 `budgets.conf`는 `ref_m3`와 같은 한도(코드 112 KB, 데이터 64 KB)를 건다. 이 한도를 넘는 것은 `kern_suite_*`와 `kern_heap_*`뿐이다.
+
+## 실제 칩의 보드: STM32F205
+
+`netduino2`는 파는 칩(ST STM32F205, Cortex-M3 120 MHz, 플래시 1 MB, RAM 128 KB)으로 옮긴 예다. 코드는 플래시에서 바로 돈다. 콘솔은 USART1이고 드라이버는 `drivers/serial/stm32_usart.c`다.
+
+```sh
+python3 scripts/kw build netduino2 -t native -t smp_demo
+python3 scripts/kw run netduino2 native
+python3 scripts/kw run netduino2 smp_demo             # 끝내기: Ctrl-C
+```
+
+칩의 값은 `soc/stm32f205/`에, 크리스털과 핀은 `boards/netduino2/`에 있다. 클록은 보드의 `kw_board_clock_init()`(`board_clock.c`)이 맞춘다. 이 함수는 `RCC_CR`을 먼저 읽는다. 도는 칩에서는 0일 수 없으므로, 0이면 RCC가 없는 기계로 보고 아무것도 하지 않는다.
+
+QEMU 11.2의 이 기계는 다음이 칩과 다르다.
+
+| QEMU | 칩 |
+|------|-----|
+| RCC, GPIO, 플래시 인터페이스, PWR, EXTI, 워치독, DMA, I2C가 없다. 읽으면 0, 쓰면 사라진다 | 있다 |
+| 없는 주소를 읽고 써도 폴트가 나지 않는다 | BusFault |
+| USART는 `BRR`을 보지 않고 바이트를 곧바로 내보낸다. 넘침, 패리티, 프레이밍 오류가 없다 | 보드레이트대로 걸리고, 오류를 알린다 |
+| USART가 꺼져 있는 동안 온 바이트를 버린다. `kw run`에 파이프로 준 입력은 앞부분이 사라질 수 있다 | 같다. 다만 입력이 켜기도 전에 몰려오지 않는다 |
+| 타이머 TIM2~5는 클록 트리와 상관없이 1 GHz로 센다 | 60 MHz |
+| 인터럽트 선 96개 | 81개 |
+
+그래서 이 보드의 `check-qemu`는 버스 폴트로 시작하는 `kern_faults_*`를 하지 않고, 스레드를 죽이는 시험에는 정의되지 않은 명령을 쓴다. CMSDK 타이머를 직접 쓰는 시험(`kern_mask_*`, `kern_atomic_*`, `kern_cpu`, `kern_drv`, `kern_trig_soft`, `native_cost`)도 없다. RAM이 128 KB라 `kern_suite_*`, `kern_heap_list`, `kern_heap_tlsf`, `kern_ranges`는 들어가지 않는다. 로더는 모듈을 코드 RAM의 빈 곳에 놓는데 여기서는 그곳이 플래시이므로, 모듈을 불러오는 펌웨어(`modhost`, `native_mod`, `kern_malloc_*`)도 만들지 않는다. 같은 까닭으로 `port_conf`의 `boot.regions`(빈 코드 RAM에 쓰고 읽기)는 이 보드에서 실패로 나온다. `time.busy_wait`는 QEMU에 사이클 수가 없어서 `qemu_m3`에서도 실패로 나온다.
+
+**실제 보드에서는 한 번도 돌려 보지 않았다.** 다음은 문서만 보고 쓴 것이다.
+
+- `board_clock.c` 전체: 크리스털 25 MHz에서 120 MHz, 플래시 대기 3번, 버스 분주, USART1의 클록과 핀(PA9, PA10)
+- 보드레이트의 정확도, USART의 넘침과 오류, `TC`가 서는 때. 호스트의 모델(`tests/models/stm32_usart_model.c`)로만 시험했다
+- 인터럽트 지연과 사이클 수
+- 실제 Netduino 2의 배선. 핀 헤더에는 USART6(PC6, PC7)이 나와 있고, 쓸 수 있는 플래시는 768 KB다
+- 플래시에 쓰는 방법과 디버거. `KW_RUNNER_FLASH`와 `KW_RUNNER_DEBUG`가 없다
 
 ## 테스트
 
@@ -48,10 +83,10 @@ cmake --preset qemu_m3-make
 cmake --build build/qemu_m3-make --target check-qemu          # 전부
 cmake --build build/qemu_m3-make --target check-qemu-quick    # 종류마다 하나씩
 ctest --test-dir build/qemu_m3-make -R '^qemu\.kern_edge$' -V # 하나만
-cmake --build build/host-make --target check-qemu             # 세 보드 모두
+cmake --build build/host-make --target check-qemu             # 네 보드 모두
 ```
 
-테스트 레이블은 `qemu`, 빠른 묶음은 `qemu-quick`이다. `check-all`은 QEMU가 있을 때만 세 보드를 포함한다. QEMU는 한 번에 하나만, 화면과 네트워크 없이 돌고, CPU 시간 한도(20초)를 넘기면 프로세스 그룹 전체가 끝난다.
+테스트 레이블은 `qemu`, 빠른 묶음은 `qemu-quick`이다. `check-all`은 QEMU가 있을 때만 네 보드를 포함한다. QEMU는 한 번에 하나만, 화면과 네트워크 없이 돌고, CPU 시간 한도(20초)를 넘기면 프로세스 그룹 전체가 끝난다.
 
 ## 무엇을 보여 주나
 
@@ -66,14 +101,14 @@ cmake --build build/host-make --target check-qemu             # 세 보드 모�
 | `kern_fpu*` | 스레드 셋과 겹친 처리기 둘이 FP 레지스터 전부를 동시에 쓴다. 늦은 저장(lazy stacking)이 남은 채로 스레드가 제거될 때도 본다 |
 | `kern_guard_*`, `kern_edge` | 스택 넘침. `kern_edge`는 스택 포인터와 가드 사이의 거리를 0에서 256바이트까지 모두 돌린다 |
 | `kern_drv` | 실제 타이머와 인터럽트 선으로 도는 드라이버 코어 |
-| `kern_uart_*` | 콘솔과 CMSDK UART 드라이버: 폴링과 인터럽트, 링, 절전, 폴트 기록 출력. `kern_uart_early`는 콜백을 달기 전에 온 바이트도 받는지 본다 |
+| `kern_uart_*` | 콘솔과 UART 드라이버(CMSDK, STM32): 폴링과 인터럽트, 링, 절전, 폴트 기록 출력. `kern_uart_early`는 콜백을 달기 전에 온 바이트도 받는지 본다 |
 | `kern_pend` | 소프트웨어가 인터럽트 선에 거는 요청 `kw_arch_irq_pend()` |
 | `kern_atomic_*`, `kern_lib` | `LDREX`/`STREX`와 마스크 방식의 원자 연산, 문자열 함수, 숫자 변환, 서식 |
 | `layout*`, `kern_info*`, `kern_hook`, `kern_warm` | 링커 스크립트, 시작 코드, 정보 블록, 펌웨어가 요청한 리셋 |
 | `kern_cpu` | 틱의 주기, 예외 우선순위, RAM에 쓴 코드의 실행 |
 | `kern_demo` | 예제 `smp_demo` |
 | `kern_trig_soft`, `doc.sample_trig_vsync` | 트리거의 soft 단계: 순서, 늦은 일, 밀린 틱. 예제 `trig_vsync`의 콘솔 출력 전체 ([trigger.md](trigger.md)) |
-| `planted` | 아키텍처 코드와 드라이버에 결함을 하나씩 심고(보드에 따라 19개 또는 27개) 위 프로그램이 찾아내는지 본다 |
+| `planted` | 아키텍처 코드와 드라이버에 결함을 하나씩 심고(보드에 따라 다르다) 위 프로그램이 찾아내는지 본다 |
 
 ## 시간과 재현
 
@@ -120,4 +155,4 @@ qemu_image(kern_mine mine.c CONFIG KW_CFG_DRIVER_MODEL=0)
 qemu_test(kern_mine kern_mine shift=5,6 expect=failed_at:0,rounds:100)
 ```
 
-프로그램은 `finish(<코드>)`로 끝낸다. 실행 스크립트 `tests/emu/qemu/run_qemu.py`는 끝난 뒤의 RAM에서 `expect`의 변수를 읽어 견주고, 핸들러와 유휴 스택이 75 % 넘게 쓰였는지, `VTOR`과 `MSP`가 맞는지 본다. `bench.c`는 칩의 타이머 0으로 `TEST_LINE` 인터럽트를 계속 걸고, 타이머 1로 20초(기계의 시간)가 지나면 프로그램을 끝낸다. 아키텍처 코드를 고쳤으면 `tests/emu/qemu/planted.py`에 그 결함을 한 줄로 적어, 새 시험이 실제로 그것을 찾는지 남겨 둔다.
+프로그램은 `finish(<코드>)`로 끝낸다. 실행 스크립트 `tests/emu/qemu/run_qemu.py`는 끝난 뒤의 RAM에서 `expect`의 변수를 읽어 견주고, 핸들러와 유휴 스택이 75 % 넘게 쓰였는지, `VTOR`과 `MSP`가 맞는지 본다. `bench.c`는 칩의 타이머 하나로 `TEST_LINE` 인터럽트를 계속 걸고, 또 하나로 20초(기계의 시간)가 지나면 프로그램을 끝낸다(`bench_timer.h`). 아키텍처 코드를 고쳤으면 `tests/emu/qemu/planted.py`에 그 결함을 한 줄로 적어, 새 시험이 실제로 그것을 찾는지 남겨 둔다.

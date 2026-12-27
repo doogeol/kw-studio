@@ -7,6 +7,10 @@
 set(engines list tlsf)
 foreach(tlsf 0 1)
   list(GET engines ${tlsf} engine)
+  if(kern_malloc_${engine} IN_LIST KW_BOARD_SKIP_IMAGES)         # code RAM that takes no module
+      # 모듈을 로드할 수 없는 code RAM
+    continue()
+  endif()
   kw_add_image(kern_malloc_${engine} COMPONENTS ${components} libgcc module SOURCES ../heap/malloc.c ../heap/heap_app.c
     CONFIG KW_CFG_SYS_HEAP=1 KW_CFG_HEAP_TLSF=${tlsf} KW_CFG_MODULES=1 KW_CFG_DRIVER_MODEL=0
     PIN ${KW_PINS_ONE_CORE} EXPORTS ALL)
