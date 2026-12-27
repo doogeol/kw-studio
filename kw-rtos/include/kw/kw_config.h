@@ -699,7 +699,7 @@
  * Firmware update in the field (component boot, kw/update.h): writes images into the boot slots, starts trials, confirms.
  * An image that an updater is to install needs it, too: without it nobody confirms that image, and every trial of it comes
  * back. Needs KW_CFG_BOOT, KW_CFG_STORAGE, the partitions with kw,index 3 and 4 and the identity numbers of chip and board.
- * Cost when on: 4,480 to 4,510 B of code (Cortex-M0 and M3) and 556 B of RAM, and 660 B that the
+ * Cost when on: 4,460 to 4,490 B of code (Cortex-M0 and M3) and 556 B of RAM, and 660 B that the
  * caller of the writer supplies. */
 #ifndef KW_CFG_UPDATE
 #define KW_CFG_UPDATE 0

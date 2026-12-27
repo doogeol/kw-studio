@@ -467,13 +467,12 @@ static int look(uint32_t slot, struct view *v)
         }
     }
     v->s.state = v->s.reject != 0u || v->record == 0u ? KW_UPD_INVALID : v->record;
+    v->keep = v->s.state == KW_UPD_CONFIRMED;
     if (r == KW_EIO) {
         v->s.reject = BAD_READ;
         v->keep = 1;
         r = KW_OK;
     }
-    if (v->s.state == KW_UPD_CONFIRMED)
-        v->keep = 1;
     return r;
 }
 
@@ -881,7 +880,8 @@ static int confirm(void)
     if (ended)
         kw_boot_trial_end();
     for (type = KW_UPDATE_BL1; type <= KW_UPDATE_FIRMWARE; type++) {
-        const struct kw_update_slot *s = &v[running(type)].s, *partner = &v[other(s->slot)].s;
+        uint32_t slot = running(type);
+        const struct kw_update_slot *s = &v[slot].s, *partner = &v[other(slot)].s;
 
         if (s->state != KW_UPD_CONFIRMED)
             continue;
