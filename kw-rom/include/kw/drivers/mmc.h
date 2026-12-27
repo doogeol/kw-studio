@@ -29,7 +29,7 @@ KW_INLINE int kw_mmc_host_cmd(const struct kw_device *dev, uint32_t i, uint32_t 
  * addressing": such a device has to refuse a CMD17 at KW_ROM_LBA_ODD, and all of it is done a second time. Overwrites rom_blk. */
 int  kw_mmc_init(const struct kw_device *dev);
 /* Block blk of the slot that begins at block first of area 0 (user area), 1 or 2 (boot area): selects the area when it changes
- * (CMD6 + CMD13), then CMD17; before a block whose number is a multiple of 512, one more CMD17 for the block behind it. After any
+ * (CMD6 + CMD13), then CMD17; before a block whose number is a multiple of 512, one more CMD17 for the second block behind it. After any
  * error once more from a new kw_mmc_init(). Another area, first outside of the slots (KW_ROM_LBA_FLOOR, KW_ROM_LBA_CEIL), or a
  * block behind their end: -1, and nothing is sent. */
 int  kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t first, uint32_t blk, uint8_t *dst);

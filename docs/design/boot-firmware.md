@@ -587,7 +587,8 @@ class programs without erase: old AND new, bus area D18; one program per 16-byte
 buffer, change the word, write block 1 (the eMMC area makes it a reliable write where the device has one). Then `kw_part_sync()` and a
 read-back compare. Reliable writes: `KW_CFG_EMMC_RELIABLE` has the value of `KW_CFG_UPDATE` by default in an image with the eMMC
 subsystem (OP-19, emmc.md 5). With a plain write (the option set to 0) a power cut leaves a block that may not be readable at all:
-the loader rejects the whole slot (0x10) and the confirmed partner starts.
+for a loader no word is set then: a confirmed partner starts, and without one this image does and writes the block anew with its
+confirmation (contract 2.5, 4.4).
 
 ### 4.3 Writer
 
@@ -695,7 +696,7 @@ PENDING slot cannot repeat a bad image for ever.
 | state record | no header | no header | R |
 | header | part of the bytes programmed: CRC fails; or complete | garbage block: CRC fails; or complete | R; if complete X is PENDING, as in the next row |
 | any reset or power loss between finish and the reset of `kw_update_trial()` | PENDING | PENDING | BL1 path: X is tried once, with the default seconds of the BL1 only; direct path, or X a BL1: R, `kw_update_trial()` again |
-| trial word of a NEW slot | not set, or set | old or new; with a plain write the state block may be garbage or unreadable (X shows NEW, or reject 0x10) | R, or as the next row |
+| trial word of a NEW slot | not set, or set | old or new; with a plain write the state block may be garbage or unreadable (X shows NEW, unreadable with reject 0x10; then install again) | R, or as the next row |
 | trial word written, power lost before the reset | PENDING | PENDING | BL1 path: X is tried once, without watchdog seconds; direct path: R, `kw_update_trial()` again |
 | trial running (hang, fault, reset) | BL1 path: TRIED; direct path: PENDING until R marks it TRIED | the same | R; result RETURNED |
 | trial running, power lost | BL1 path: TRIED; direct path: PENDING | the same | R; result NONE; direct path: `kw_update_trial()` again |

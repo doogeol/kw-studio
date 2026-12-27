@@ -127,6 +127,49 @@ static void refused_and_lost(uint32_t medium, uint32_t slot)
 }
 #endif
 
+/* The state block of a slot cannot be read, although all its words arrive: what a power cut in the write of a state word may
+ * leave on an eMMC (contract 4.4). No word is set then: no trial, nothing is written, and the image is the last of its pair. */
+static void lost_state(uint32_t medium, uint32_t slot)
+{
+    static const char *const other[4] = { "alone", "beside a confirmed image", "beside a higher unconfirmed one",
+                                          "beside a higher one that is damaged" };
+    static const char *const word[3] = { "no word", "the confirm word", "the trial word" };
+    uint32_t partner = 7 - slot, w, o;
+
+    for (w = 0; w < 3; w++)
+        for (o = 0; o < 4; o++) {
+            struct img im = good_image(5), p = good_image(o == 1 ? 4 : 6);
+
+            t_case("medium %u, slot %u: the state block cannot be read and held %s, %s", medium, slot, word[w], other[o]);
+            im.confirmed = w == 1;
+            im.trial = w == 2;
+            p.confirmed = o == 1;
+            put_image(medium, slot, &im);
+            put_image(medium, partner, &p);
+            if (!o)
+                erase_slot(medium, partner);
+            if (o == 3)
+                slot_ptr(medium, partner)[0x1000] ^= 1;
+            if (medium == 3) {
+                nor_k.bad_block = storage_offset(3, slot) / 512 + 1;
+            } else {                                    /* header, state; an empty slot 3 has no state read */
+                emmc_k.bad_read_at = slot == 3 ? 2 : o ? 4 : 3;
+                emmc_k.bad_reads = 2;
+                emmc_k.bad_read_whole = 1;
+            }
+            emmc_power_on();
+            rom_block(medium, 1, 1, 0);
+            request(0x0A00);
+            run();
+            expect_start(o == 1 || o == 2 ? partner : slot, o == 1 ? 1 : 3);
+            CHECK(run_.rounds == 0 && ev_count(EV_WRITE, 0) == 0, "%u rounds, %u writes", run_.rounds, ev_count(EV_WRITE, 0));
+            CHECK(!wdt_seen.armed_s, "the watchdog runs with %u s", wdt_seen.armed_s);
+            CHECK(share()->reject[slot - 1] == (o == 1 || o == 2 ? 0x02 : 0x01), "code %02X", share()->reject[slot - 1]);
+            memset(&emmc_k, 0, sizeof(emmc_k));
+            nor_k.bad_block = 0;
+        }
+}
+
 void t5_mark_fails(void)
 {
     uint32_t slot, medium;
@@ -145,8 +188,10 @@ void t5_mark_fails(void)
         t_opt.reliable = 1;
 #endif
         for (medium = 1; medium < 4; medium++)
-            if (use_medium(medium))
+            if (use_medium(medium)) {
                 both_on_trial(medium, slot);
+                lost_state(medium, slot);
+            }
         if (use_medium(3)) {
             nor_k.protect = slot;
             no_mark(3, slot, "write protected");

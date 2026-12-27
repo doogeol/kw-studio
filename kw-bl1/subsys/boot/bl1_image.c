@@ -66,6 +66,7 @@ static uint32_t examine(uint32_t slot, struct cand *c)
 {
     const uint32_t *w = (const void *)bl1_blk;
     uint32_t r, i, n = 0, hcrc;
+    int lost;
 
     c->rank = 0;
     if (slot && slot - 3u > 1u)
@@ -77,11 +78,16 @@ static uint32_t examine(uint32_t slot, struct cand *c)
     if (r)
         return r;
     hcrc = c->h.hdr_crc;
-    if (medium_repeats(slot, &c->h) || medium_read(slot, 1, 1, bl1_blk))
+    if (medium_repeats(slot, &c->h))
         return KW_RJ_READ_HDR;
-    c->conf = w[0] == (hcrc ^ KW_K_CONFIRM);
+    /* A power cut in the write of a state word can leave a block that nobody can read, beside an intact image: no word is set
+     * then, and what the failed read left in the buffer is not looked at. A stream is broken after a lost block. */
+    lost = medium_read(slot, 1, 1, bl1_blk);
+    if (lost && !slot)
+        return KW_RJ_READ_HDR;
+    c->conf = !lost && w[0] == (hcrc ^ KW_K_CONFIRM);
     c->rank = (uint8_t)(c->conf ? 2 : 1);
-    if (slot && !c->conf && w[4] == (hcrc ^ KW_K_TRIAL)) {         /* the state words lie 16 bytes apart (contract 2.5) */
+    if (slot && !lost && !c->conf && w[4] == (hcrc ^ KW_K_TRIAL)) {    /* the state words lie 16 bytes apart (contract 2.5) */
         for (i = 4; i--; )                                  /* all four count: one of them may have decayed */
             if (w[8 + 4 * i] == (hcrc ^ KW_K_TRIED))
                 n++;

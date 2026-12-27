@@ -341,6 +341,9 @@ A byte device that is addressed in sectors refuses every block whose number is n
 number *is* a multiple of 512 are the hole (F2). For those, and only those, the block behind it is read first: its number
 is no multiple of 512, so a byte device refuses, and a sector device delivers a block of the same slot that is thrown away.
 
+Since 2026-12-27 the ROM reads `lba + 2` instead of `lba + 1`: behind the header of slot 1 or 2 the next block is the state block, and
+a slot whose state block a power cut has left unreadable has to start. BL1 reads no header at such a number and keeps `lba + 1`.
+
 **`kw_mmc_read()`**, the loop (both):
 
 ```c

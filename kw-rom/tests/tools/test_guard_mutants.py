@@ -52,7 +52,7 @@ GUARDS = {
 }
 ALONE = {               # name -> (guard, layouts in which T13 has a start that shows it)
     'eMMC byte test': ([(MMC, '!block(dev, KW_ROM_LBA_ODD, rom_blk)')], ('boot areas', 'user area')),
-    'eMMC sector test': ([(MMC, '(mmc_state[0] & BY_SECTOR) && !(lba & 511u) && block(dev, lba + 1u, dst)')], ('user area',)),
+    'eMMC sector test': ([(MMC, '(mmc_state[0] & BY_SECTOR) && !(lba & 511u) && block(dev, lba + 2u, dst)')], ('user area',)),
 }
 GUARDS['R1'] = GUARDS['R1 sizes'] + GUARDS['R1 window'] + GUARDS['R1 entry']
 GUARDS['R4'] = GUARDS['R4 sum'] + GUARDS['R4 window'] + GUARDS['R4 entry']

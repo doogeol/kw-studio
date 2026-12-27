@@ -222,7 +222,8 @@ int emmc_block_out(uint8_t *dst)
         memcpy(dst, storage_read(KW_DT_BOOT_EMMC, d.area, d.addr), 512);
     d.state = ST_TRAN;
     if (n - emmc_k.bad_read_at < emmc_k.bad_reads) {
-        dst[17] ^= 0x10;
+        if (!emmc_k.bad_read_whole)
+            dst[17] ^= 0x10;
         return 1 + emmc_k.bad_read_kind;
     }
     return 0;

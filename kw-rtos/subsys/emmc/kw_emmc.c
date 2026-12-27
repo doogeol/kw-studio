@@ -725,6 +725,9 @@ static int emmc_attempt(const struct kw_device *dev, uint32_t area, uint32_t blo
     }
     if (r == KW_OK)
         r = said;
+    /* The host saw no data, because the device cannot read the block and says so: no trouble of the device, or of the bus. */
+    if (r == KW_ETIMEOUT && op == EMMC_OP_READ && emmc_status(dev, &q.resp[0]) == KW_OK && (q.resp[0] & ST_UNREADABLE) != 0u)
+        r = KW_EIO;
     if (r == KW_OK && op != EMMC_OP_READ)
         r = kw_emmc_wait_busy(dev, min_u32(2000u + 500u * n, EMMC_BUSY_MAX_MS));
     /* Only here the device tells of errors while it programmed. */

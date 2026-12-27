@@ -56,6 +56,8 @@ struct emmc_card_fault {
     int32_t  power_cut_block;       /* the power goes while the device programs the n-th block that the host sends; it is back
                                      * with emmc_card_power_cycle() */
     int32_t  range_err_cmd;         /* the n-th CMD17, 18, 24 or 25 is answered with ADDRESS_OUT_OF_RANGE, without data */
+    uint32_t lost_block;            /* 1 + the number of a block, in whatever area, that a power cut has left unreadable: the device
+                                     * takes the read and sends nothing, until the block is written; 0: none */
     uint8_t  absent;                /* 1: nothing is fitted */
     uint8_t  stuck_prg;             /* so many of the next programming phases never end; 0xFF: all. A reset ends one */
     uint8_t  switch_error_index;    /* every CMD6 for this byte of EXT_CSD fails with SWITCH_ERROR; 0: off */

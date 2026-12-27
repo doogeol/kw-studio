@@ -185,7 +185,7 @@ void spi_model_wr(uint32_t off, uint32_t v)
     }
     CHECK(off == 8 && s.ctrl == (EN | SELECTED) && !s.done_in && !s.came,
           "SPI: register %X written without chip select, during a byte or before the last one was taken", off);
-    if (++spi_bytes == nor_k.stall_at) {
+    if (++spi_bytes == nor_k.stall_at || (nor_k.bad_block && s.op == 0x03 && s.n > 3 && s.addr == 512 * nor_k.bad_block + 511)) {
         s.stalled = 1;
         s.done_in = 1;
         return;

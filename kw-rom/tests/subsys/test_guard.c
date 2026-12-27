@@ -281,9 +281,9 @@ static void emmc_part(void)
                 if (!right)
                     continue;
                 lba = first + blk;
-                n = card.byte_addressed || lba % 512 ? 1 : 2;   /* two: the block behind it is read first */
+                n = card.byte_addressed || lba % 512 ? 1 : 2;   /* two: the second one behind it is read first */
                 if (memcmp(buf, (area ? boot_area[area - 1] : user_area) + 512 * lba, 512) || run.asked != n ||
-                    run.ask[n - 1].arg != lba * unit || run.ask[n - 1].area != area || (n == 2 && run.ask[0].arg != lba + 1)) {
+                    run.ask[n - 1].arg != lba * unit || run.ask[n - 1].area != area || (n == 2 && run.ask[0].arg != lba + 2)) {
                     t_fail("area %u, block %u: not the bytes of the block, or another one was read, too", area, lba);
                     return;
                 }
@@ -342,7 +342,7 @@ static void sector_part(void)                           /* a true one, or a devi
             for (i = 0; card.byte_addressed && i < run.asked; i++)
                 CHECK(!run.ask[i].data, "area %u, block %u: a foreign block came for CMD17 %x", area, lba, run.ask[i].arg);
             if (!card.byte_addressed)
-                CHECK(run.asked == 2 && run.ask[0].arg == lba + 1 && run.ask[1].arg == lba &&
+                CHECK(run.asked == 2 && run.ask[0].arg == lba + 2 && run.ask[1].arg == lba &&
                       !memcmp(buf, (area ? boot_area[area - 1] : user_area) + 512 * lba, 512),
                       "area %u, block %u: %u blocks asked for, or the wrong bytes", area, lba, run.asked);
         }

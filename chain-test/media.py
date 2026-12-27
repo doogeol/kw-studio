@@ -21,6 +21,7 @@ class Store:
 
     def __init__(self, world, area, size, fill):
         self.world, self.area, self.size, self.fill, self.blocks = world, area, size, fill, {}
+        self.lost = set()                                # blocks that cannot be read until somebody writes them [4.4]
 
     def read(self, offset, size):
         out = bytearray()
@@ -41,11 +42,13 @@ class Store:
             self.blocks[block] = bytes(now)
             offset, data = offset + len(part), data[len(part):]
         self.world.on_write(self.area, where, old, self.read(where, len(old)))
+        self.lost -= set(range(where // BLOCK, (where + len(old) - 1) // BLOCK + 1))
 
 
 # ---- eMMC -------------------------------------------------------------------------------------------------------------------------
 
 OUT_OF_RANGE, MISALIGN, BLOCK_LEN_ERROR = 1 << 31, 1 << 30, 1 << 29
+ECC_FAILED = 1 << 21
 WP_VIOLATION, ILLEGAL, SWITCH_ERROR = 1 << 26, 1 << 22, 1 << 7
 STATES = {"idle": 0, "ready": 1, "ident": 2, "stby": 3, "tran": 4, "data": 5, "rcv": 6, "prg": 7}
 
@@ -280,6 +283,9 @@ class Emmc:
         area, offset, left, fixed = self.transfer
         if fixed is None and offset + BLOCK > area.size:
             self.errors |= OUT_OF_RANGE
+            return None
+        if fixed is None and offset // BLOCK in area.lost:
+            self.errors |= ECC_FAILED                    # it stays in the state data, as behind the end of an area
             return None
         if fixed is None:
             self.reads.append((self.world.stage, area.area, offset))

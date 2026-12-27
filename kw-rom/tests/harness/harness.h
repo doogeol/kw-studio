@@ -57,7 +57,8 @@ struct start {                          /* chip, board and what survived the res
     int      strap_rounds;              /* the strap is set in the first n rounds; 0 */
     int      stream_allowed;            /* 1 */
     int      max_rounds;                /* 1: give up when nothing started in the first round */
-    uint32_t only_slot;                 /* reads behind the state block are allowed in this slot only; 0 = in every slot */
+    uint32_t only_slot;                 /* reads behind the state block are allowed in this slot only; 0 = in every slot.
+                                         * But block 2 where the header has a block number that is a multiple of 512 (contract 3.1) */
 };
 enum { FAULT_GARBLED = 1, FAULT_LOST, FAULT_BIT31, FAULT_BIT30 };    /* answer damaged; no answer; that bit of the answer
                                          * to CMD1 wrong, which no CRC protects */
@@ -105,6 +106,7 @@ struct nor {                            /* SPI NOR and its controller, model_nor
     int      spi_dead;                  /* SPI_*: the controller never finishes a byte; 0 */
     uint32_t spi_stops_at;              /* it finishes none from byte number n of this start on; 0 = never */
     uint32_t spi_loses;                 /* it does not finish byte number n of this start, but those after it; 0 = none */
+    uint32_t bad_block;                 /* every read of this block of 512 bytes ends before its last byte; 0 = none */
 };
 enum { SPI_READS_FF = 1, SPI_READS_0 }; /* what every register of a dead controller shows: 0 = no clock */
 struct uart {                           /* sender of the recovery stream and the UART, model_uart.c */

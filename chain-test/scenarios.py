@@ -1,4 +1,4 @@
-"""The scenarios: section 4 of the design of this test and the stories C1 to C10 of contract section 11.
+"""The scenarios: section 4 of the design of this test and the stories C1 to C11 of contract section 11.
 
 A scenario is a function with one argument, a `Test`. It builds a bench, puts images into slots, resets, and says what has to happen.
 It returns a short text for the report, or raises `Failed` (something is wrong) or `NotRun` (an image file it needs was not given).
@@ -24,18 +24,19 @@ class NotRun(Exception):
     pass
 
 
-def scenario(name, story="", own_drivers=False):
-    """own_drivers: the scenario needs a firmware that writes more than the stand-in does."""
+def scenario(name, story="", own_drivers=False, emmc_only=False):
+    """own_drivers: the scenario needs a firmware that writes more than the stand-in does. emmc_only: SPI NOR cannot get into it."""
     def add(function):
         SCENARIOS[name] = function
-        function.story, function.own_drivers = story, own_drivers
+        function.story, function.own_drivers, function.emmc_only = story, own_drivers, emmc_only
         return function
     return add
 
 
-def names_for(chip):
-    """The whole list for a chip: where a stand-in may run, without the scenarios that it cannot do."""
-    return [name for name, function in SCENARIOS.items() if not (function.own_drivers and chip.test_port)]
+def names_for(chip, medium):
+    """The whole list for a chip and a medium: where a stand-in may run, without the scenarios that it cannot do."""
+    return [name for name, function in SCENARIOS.items()
+            if not (function.own_drivers and chip.test_port or function.emmc_only and medium == c.NOR)]
 
 
 class Test:
@@ -738,6 +739,35 @@ def confirm_cut(t):
     t.check(b.confirm(t.confirm_line, [3]) is True, "the firmware did not confirm itself")
     t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], (1, 0x11, 1, 0x11))
     return "BL1 confirmed first; how 1 / 3, then 1 / 1"
+
+
+@scenario("state-lost", "C11", emmc_only=True)
+def state_lost(t):
+    """The power cut inside the confirm write leaves the state block unreadable, and there is no other image."""
+    if t.medium == c.NOR:
+        raise NotRun("needs an eMMC: a program of a SPI NOR that is cut leaves bits, not a block that cannot be read")
+    for b, first, codes in _both_paths(t):
+        b.place(3, t.fw)
+        t.expect(b, first + [(FW, 3, 3)], codes + (1, 0x11), cold=True)
+        t.check(b.confirm(t.confirm_line, [3], cut_after=1) == "cut", "the firmware wrote no state word")
+        b.lose_state(3)
+        for _ in range(2):                               # as often as somebody resets before it is confirmed
+            t.expect(b, first + [(FW, 3, 3)], codes + (1, 0x11), cold=True)
+        t.check(b.confirm(t.confirm_line, [3]) is True, "the firmware did not write the state block anew")
+        t.expect(b, first + [(FW, 3, 1)], codes + (1, 0x11), cold=True)
+        b.place(4, t.newer(t.fw), confirm=True)          # beside a confirmed image it is the last one, whatever its version
+        b.lose_state(4)
+        t.expect(b, first + [(FW, 3, 1)], codes + (1, 2), cold=True)
+    b = t.bench()                                        # the same for the BL1, whose word is the first one
+    b.place(1, t.bl1)
+    b.place(3, c.reheader(t.fw, min_bl1=t.bl1.header.version))
+    t.expect(b, [(BL1, 1, 3), (FW, 3, 3)], (1, 0x11, 1, 0x11), cold=True)
+    t.check(b.confirm(t.confirm_line, [1, 3], cut_after=1) == "cut", "the firmware wrote no state word")
+    b.lose_state(1)
+    t.expect(b, [(BL1, 1, 3), (FW, 3, 3)], (1, 0x11, 1, 0x11), cold=True)
+    t.check(b.confirm(t.confirm_line, [1, 3]) is True, "the firmware did not confirm both slots")
+    t.expect(b, [(BL1, 1, 1), (FW, 3, 1)], (1, 0x11, 1, 0x11), cold=True)
+    return "firmware on both paths, then the BL1: how 3 without the block, confirmed again, how 1"
 
 
 @scenario("bl1-mirror", "C10")

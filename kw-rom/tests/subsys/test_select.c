@@ -166,6 +166,73 @@ static void first_bl1(uint32_t medium)
     expect_start(medium, 3, 1, 0);
 }
 
+/* The state block of a slot cannot be read, although everything before its end arrives: what a power cut in the write of a state
+ * word may leave on an eMMC (contract 4.4). Without the error the image would be confirmed: its word is among what was read. */
+static void lose_state(uint32_t medium, uint32_t slot, int kind)
+{
+    const uint8_t *p = slot_at(medium, slot);
+
+    if (medium == 3) {
+        nor.bad_block = (uint32_t)(p - nor_mem) / 512 + 1;
+        return;
+    }
+    card.bad = kind;
+    card.bad_area = medium == 1 ? 2 - slot % 2 : 0;
+    card.bad_lba = (uint32_t)(p - (medium == 1 ? boot_area[1 - slot % 2] : user_area)) / 512 + 1;
+    card.bad_times = 1000;
+}
+
+static void lost_state(uint32_t medium)
+{
+    uint32_t slot, partner;
+    int kind, kinds = medium == 3 ? 1 : BAD_SHORT;
+
+    for (slot = 1; slot <= 4; slot++)
+        for (kind = 1; kind <= kinds; kind++) {
+            partner = slot <= 2 ? 3 - slot : 7 - slot;
+            only(medium);
+            t_case("medium %u, slot %u alone, its state block cannot be read, kind %d", medium, slot, kind);
+            put(medium, slot, 5, 1);
+            lose_state(medium, slot, kind);
+            boot();
+            expect_start(medium, slot, 3, 0);
+            expect_reject(slot, 0x01);
+            expect_reject(partner, 0x11);
+
+            t_case("the same, and the request names it");
+            request(slot <= 2 ? slot : (slot - 2) << 2);
+            boot();
+            expect_start(medium, slot, 2, 0);
+
+            t_case("the same beside a confirmed image of a lower version");
+            start.req[0] = 0;
+            put(medium, partner, 4, 1);
+            boot();
+            expect_start(medium, partner, 1, 0);
+            expect_reject(slot, 0x02);
+
+            t_case("the same beside an unconfirmed image of a higher version");
+            put(medium, partner, 6, 0);
+            boot();
+            expect_start(medium, partner, 3, 0);
+            expect_reject(slot, 0x02);
+
+            t_case("the same, and that image is damaged");
+            slot_at(medium, partner)[0x1000] ^= 1;
+            boot();
+            expect_start(medium, slot, 3, 0);
+            expect_reject(partner, 0x21);
+
+            if (slot > 2)
+                continue;
+            t_case("the same, and the other pair has a confirmed firmware");
+            put(medium, 3, 1, 1);
+            boot();
+            expect_start(medium, 3, 1, 0);
+            expect_reject(slot, 0x02);
+        }
+}
+
 void test_select(void)
 {
     static const uint32_t media[] = { KW_DT_BOOT_EMMC, KW_DT_BOOT_NOR ? 3 : 0 };
@@ -176,6 +243,7 @@ void test_select(void)
             single_pair(media[m]);
             version_order(media[m]);
             first_bl1(media[m]);
+            lost_state(media[m]);
         }
     both_pairs(KW_DT_BOOT_EMMC ? KW_DT_BOOT_EMMC : 3);
 }

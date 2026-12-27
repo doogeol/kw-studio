@@ -312,8 +312,9 @@ class Loader:
     version: int = 0                                     # of the BL1 itself
 
     def reject(self, data, kind, slot_size):
-        """[2.3] The checks 0x10..0x1A in their order. `data` None = the medium cannot be read."""
-        if data is None:
+        """[2.3] The checks 0x10..0x1A in their order. `data` None = the medium cannot be read.
+        A LOST state block is no reject."""
+        if data is None or data[:BLOCK] == LOST:
             return 0x10
         h, chip = Header.parse(data), self.chip
         if h.magic != MAGIC:
@@ -349,8 +350,13 @@ class Loader:
         return 0 if crc32(data[PAYLOAD_AT:PAYLOAD_AT + h.payload_size]) == h.payload_crc else 0x21
 
 
+LOST = b"\xE1\x0C" * (BLOCK // 2)                        # stands in the content of a slot for a block that the device cannot read
+
+
 def state(data):
-    """[2.5] (confirmed, trial, number of tried words) of a slot."""
+    """[2.5] (confirmed, trial, number of tried words) of a slot. A state block that cannot be read has no word set [2.3]."""
+    if data[STATE_AT:STATE_AT + BLOCK] == LOST:
+        return False, False, 0
     crc = struct.unpack_from("<I", data, 124)[0]
 
     def is_set(at, xor):

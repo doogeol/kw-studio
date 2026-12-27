@@ -79,7 +79,7 @@
 | `0x00` | slot not examined |
 | `0x01` | slot started |
 | `0x02` | header usable, image not loaded |
-| `0x10` | header or state block cannot be read |
+| `0x10` | header block cannot be read |
 | `0x11` | no image: wrong magic |
 | `0x12` | unknown version of the header |
 | `0x13` | CRC of the header |

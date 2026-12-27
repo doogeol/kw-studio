@@ -81,7 +81,11 @@ class TestPort:
         if medium == c.NOR:
             self.bench.nor.program(base + offset, value.to_bytes(4, "little"))
         else:
-            self.bench.emmc.areas[area].write(base + offset, value.to_bytes(4, "little"))
+            store, at = self.bench.emmc.areas[area], base + offset
+            if at // c.BLOCK in store.lost:                # nothing to read and change: the block is written anew [2.5]
+                store.write(at // c.BLOCK * c.BLOCK, (b"\xFF" * (at % c.BLOCK) + value.to_bytes(4, "little")).ljust(c.BLOCK, b"\xFF"))
+            else:
+                store.write(at, value.to_bytes(4, "little"))
 
 
 class System:
@@ -198,6 +202,9 @@ class Bench:
             return
         at = min(i for i in range(len(old)) if old[i] != new[i]) // 4 * 4
         end = max(i for i in range(len(old)) if old[i] != new[i]) + 1
+        anew = offset // c.BLOCK in self._stores()[area].lost
+        if anew:                                         # nobody can read what was there: all of the block is new, its words first
+            at, end = 0, len(new)
         slot, inside = self._where(area, offset + at)
         value = int.from_bytes(new[at:at + 4], "little")
         if self.stage == "fw" and slot and slot == self.installing:
@@ -217,7 +224,11 @@ class Bench:
             allowed = [(c.CONFIRM_AT, c.CONFIRM_XOR), (c.TRIED_AT[0], c.TRIED_XOR)]
             if slot and slot == self.trial_asked:
                 allowed.append((c.TRIAL_AT, c.TRIAL_XOR))
-            if end - at > 4 or (inside, value ^ crc) not in allowed:
+            if anew:                                     # [2.5] the confirm word and 0xFF, whole, and only there
+                good = slot and inside == c.STATE_AT and new == (crc ^ c.CONFIRM_XOR).to_bytes(4, "little").ljust(c.BLOCK, b"\xFF")
+            else:
+                good = end - at <= 4 and (inside, value ^ crc) in allowed
+            if not good:
                 self.violation(text + ": neither a confirm word nor tried[0], and no update was asked for")
             if self.cut_after is not None:
                 self.cut_after -= 1
@@ -355,6 +366,14 @@ class Bench:
     def destroy(self, slot):
         """[4.2] Step (1) of a writer: the header is gone."""
         self.place(slot, b"\0" * 1024)
+
+    def lose_state(self, slot):
+        """[4.4] What a power cut inside a plain write of an eMMC may leave: the state block of the slot cannot be read any more."""
+        area, base = c.PLACES[self.medium][slot]
+        stage, self.stage = self.stage, "tool"
+        self.emmc.areas[area].write(base + c.STATE_AT, c.LOST)
+        self.emmc.areas[area].lost.add((base + c.STATE_AT) // c.BLOCK)
+        self.stage = stage
 
     def peek(self, slot, offset, size, medium=None):
         area, base = c.PLACES[medium or self.medium][slot]

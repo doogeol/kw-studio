@@ -38,7 +38,7 @@ CPU_KINDS = {0x01: 'Cortex-M0', 0x02: 'Cortex-M0+', 0x03: 'Cortex-M3', 0x04: 'Co
              0x06: 'Cortex-M7', 0x07: 'Cortex-M7 FPv5-SP', 0x08: 'Cortex-M7 FPv5-DP', 0x10: 'RV32IMC'}
 RISCV_KINDS = (0x10,)
 EM_ARM, EM_RISCV = 40, 243
-REJECT = {0x10: 'header or state block cannot be read', 0x11: 'magic', 0x12: 'header version', 0x13: 'header CRC',
+REJECT = {0x10: 'header block cannot be read', 0x11: 'magic', 0x12: 'header version', 0x13: 'header CRC',
           0x14: 'type', 0x15: 'unknown required flag', 0x16: 'CPU kind', 0x17: 'identity', 0x18: 'range',
           0x19: 'needs a newer ROM', 0x1A: 'needs a BL1', 0x20: 'payload cannot be read', 0x21: 'payload CRC'}
 

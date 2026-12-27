@@ -338,6 +338,22 @@ static void test_ladder(void)
     }
 }
 
+/* A block that a power cut has left unreadable: the device takes the read, says CARD_ECC_FAILED and sends nothing. That is KW_EIO for
+ * this block and no time-out of the device: the updater repairs such a slot, but does nothing on a device that is in trouble. */
+static void test_lost_block(void)
+{
+    CHECK(mmc_start('A') == KW_DEV_READY);
+    mmc_put(USER, 1, 4, 4);
+    mmc_card.fault.lost_block = 4;
+    emmc_card_log_clear(&mmc_card);
+    CHECK(kw_emmc_read(HOST, USER, 3, mmc_back, 1) == KW_EIO && mmc_card.commands[17] == TRIES + 1u && mmc_card.commands[0] == 1u);
+    CHECK(kw_emmc_read(HOST, USER, 1, mmc_back, 4) == KW_EIO);
+    CHECK(kw_emmc_read(HOST, USER, 1, mmc_back, 2) == KW_OK && kw_emmc_read(HOST, USER, 4, mmc_back, 1) == KW_OK);
+    mmc_fill(mmc_buf, 1, 9);
+    CHECK(kw_emmc_write(HOST, USER, 3, mmc_buf, 1) == KW_OK && mmc_holds(USER, 3, 1, 9));
+    CHECK(kw_emmc_read(HOST, USER, 3, mmc_back, 1) == KW_OK && mmc_sound());
+}
+
 /* The device is gone. Never "no device": it was there. Two failed set-ups in a row, and no command is wasted on it any more. */
 static void test_dead_device(void)
 {
@@ -550,6 +566,7 @@ MMC_SUITE_BEGIN(emmc_errors)
     KW_TEST(test_command_fault)
     KW_TEST(test_campaign)
     KW_TEST(test_ladder)
+    KW_TEST(test_lost_block)
     KW_TEST(test_dead_device)
     KW_TEST(test_busy_switch)
 #if MMC_STAND_IN

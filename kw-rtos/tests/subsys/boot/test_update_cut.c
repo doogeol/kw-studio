@@ -360,7 +360,7 @@ static void still(uint32_t expected)
     uint32_t is = state(x);
 
     if (is != expected)
-        CHECK(!NOR && !KW_CFG_EMMC_RELIABLE && (readable(x, 512, 512) ? is == KW_UPD_NEW : look_at(x).reject == 0x10u));
+        CHECK(!NOR && !KW_CFG_EMMC_RELIABLE && is == KW_UPD_NEW && look_at(x).reject == (readable(x, 512, 512) ? 0 : 0x10u));
 }
 /* A trial is on its way: x starts once with this reset, and never again without another kw_update_trial(). */
 static void starts_once(uint32_t reason)
@@ -370,7 +370,7 @@ static void starts_once(uint32_t reason)
     starts(r);
     CHECK(state(x) == (with_bl1 && type == 2u ? KW_UPD_TRIED : KW_UPD_PENDING));
 }
-/* The slot x after a word that was cut: no image, or one that can be tried (again), or one that has had its trial. */
+/* The slot x after a word that was cut: no image, or one that can be tried (again), or one that has had its trial, or nobody knows. */
 static void try_again(void)
 {
     uint32_t is = state(x);
@@ -378,6 +378,8 @@ static void try_again(void)
     CHECK(kw_boot_trial_pending() == 0);
     if (is < KW_UPD_NEW) {
         CHECK(trial(x, 0) == KW_ENOENT);
+    } else if (!readable(x, 512, 512)) {
+        CHECK(is == KW_UPD_NEW && trial(x, 0) == KW_EIO && !readable(x, 512, 512));
     } else if (is == KW_UPD_TRIED) {
         CHECK(trial(x, 0) == KW_EPERM);
     } else {
@@ -546,7 +548,7 @@ static void check_both(int cut)
     rows[row]++;
     CHECK(cut ? hit.off / 512u == 1u && (hit.slot == 2u || bl1) : bl1 && fw);
     CHECK((!fw || bl1) && same(1) && same(4));
-    CHECK(power_back() == (bl1 ? 2u : 1u) && handed.bl1_how == 1 && handed.fw_slot == (readable(3, 512, 512) ? 3u : 4u));
+    CHECK(power_back() == (bl1 ? 2u : 1u) && handed.bl1_how == 1 && handed.fw_slot == 3u);
     CHECK(handed.fw_how == (fw ? 1 : 3) && start() == KW_OK);
     CHECK(kw_update_result() == (fw ? KW_UPD_R_NONE : KW_UPD_R_LAST_RESORT) && kw_update_confirm() == KW_OK);
     starts(bl1 ? 2 : 1);
@@ -637,13 +639,12 @@ static void check_new_device(int cut)
     row = NEW_DEVICE;
     rows[row]++;
     CHECK((cut || fw) && same(2) && same(4));
-    if (!readable(3, 512, 512)) {                                   /* what a plain write may cost: there is no other image */
-        CHECK(!NOR && !KW_CFG_EMMC_RELIABLE && loaders(KW_BOOT_RESET_POWER) == 0u);
-        return;
-    }
-    CHECK(loaders(KW_BOOT_RESET_POWER) == 3u && loads(3) && handed.bl1_slot == (readable(1, 512, 512) ? 1 : 0));
-    CHECK(start() == KW_OK && kw_update_confirm() == KW_OK);
-    CHECK(loaders(KW_BOOT_RESET_POWER) == 3u && handed.fw_how == 1 && handed.bl1_how == (readable(1, 512, 512) ? 1 : 0));
+    /* Whatever a plain write has left of a state block, there is no other image: both start, and the words are written anew. */
+    CHECK((readable(1, 512, 512) && readable(3, 512, 512)) || (!NOR && !KW_CFG_EMMC_RELIABLE));
+    CHECK(loaders(KW_BOOT_RESET_POWER) == 3u && loads(3) && handed.bl1_slot == 1);
+    CHECK(handed.bl1_how == ((words(1) & CONFIRM) ? 1 : 3) && handed.fw_how == (fw ? 1 : 3));
+    CHECK(start() == KW_OK && kw_update_confirm() == KW_OK && readable(1, 512, 512) && readable(3, 512, 512));
+    CHECK(loaders(KW_BOOT_RESET_POWER) == 3u && handed.fw_how == 1 && handed.bl1_how == 1);
 }
 static void test_new_device(void)
 {

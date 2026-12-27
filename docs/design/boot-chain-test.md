@@ -88,6 +88,7 @@ word appears on the medium (confirmation). Scenarios that need the firmware to a
 | warm-busy (C7) | `good`, then a reset while the eMMC model is busy with a write and while it sends a block | the same images start in the first round of the ROM |
 | stream-bl1 (C8) | BL1 by stream, firmware in slot 3 | information block at the firmware: `medium` = the storage medium, `bl1_how` 4, `fw_slot` 3 |
 | confirm-cut (C9) | `last-resort` with `--fw-confirm`, power cut after the first state word write | the BL1 slot is the confirmed one; the next start confirms the firmware |
+| state-lost (C11) | eMMC: the cut inside the confirm write leaves the state block unreadable; the firmware alone on both paths, beside a confirmed one, and the BL1 alone | it starts with `how` 3, confirms itself again, then `how` 1; a confirmed one beside it starts first |
 | bl1-mirror (C10) | BL1 version 3 in both slots, firmware with `min_bl1` 3; one BL1 header destroyed | the other copy starts the firmware |
 
 Damaged, torn and mixed-version media are made by `contract.py`, and so are the stub images that only hang (a payload of two

@@ -151,16 +151,18 @@ chip files that do not say `"test_port": false`.
 
 ## Known result
 
-With the builds of 2026-12-27 (firmware: kw-rtos of commit 8836b60; ROM code and BL1 of the same day):
+With the builds of 2026-12-27 (all three projects as of the commit that added story C11):
 
 | Chip, board | Firmware | Compilers | Result |
 |---|---|---|---|
-| `kwref_arm_m3`, `ref_m3` and `ref_m3_n` | kw-rtos | 10.3, 13.3, 15.3 | all 29 scenarios pass |
-| the same, ROM of 10.3 with the rest of 15.3, and the reverse | kw-rtos | | all 29 |
-| `kwref_arm`, `kwref_arm_s`, eMMC and SPI NOR | stand-in | 13.3 | all 26 |
-| `kwref_arm_h` | stand-in | 13.3 | the 5 of the direct path on the eMMC, 4 on SPI NOR |
+| `kwref_arm_m3`, `ref_m3` (eMMC) and `ref_m3_n` (SPI NOR) | kw-rtos | 10.3, 13.3, 15.3 | all 30 and all 29 scenarios pass |
+| `kwref_arm`, `kwref_arm_s`, eMMC and SPI NOR | stand-in | 13.3 | all 27 and all 26 |
 
-Older runs, not repeated: 11.3, 12.3 and 14.3 on the Cortex-M3 boards, the scenarios `good`, `direct`, `fresh-device`, `fw-trial-hang`,
+One scenario less on SPI NOR: `state-lost` needs an eMMC. A ROM code or a BL1 from before that day fails it, and so does a firmware whose
+eMMC driver calls a block without data a time-out of the device.
+
+Older runs, not repeated, without `state-lost`: the ROM of 10.3 with the rest of 15.3 and the reverse, all other scenarios; `kwref_arm_h`
+with 13.3, the 5 of the direct path on the eMMC and 4 on SPI NOR; 11.3, 12.3 and 14.3 on the Cortex-M3 boards, the scenarios `good`, `direct`, `fresh-device`, `fw-trial-hang`,
 `install`; 10.3 and 15.3 on the Cortex-M0 chips.
 
 `install`: the firmware keeps up with the line; at most 59 bytes waited (GCC 13.3), and its receive ring has room for 256. A kw-rtos from
@@ -170,12 +172,14 @@ header as contract 4.2 says, so a power cut left a complete new header that noth
 
 A firmware built for the other board is refused by the BL1 of `ref_m3` and of `ref_m3_n` with 17; the ROM, which knows no board, starts it.
 
-Four rules are easy to break and have scenarios of their own:
+Five rules are easy to break and have scenarios of their own:
 
 - `stream-bl1` (story C8) with `--medium nor`: a BL1 that came by stream is told `medium` = 4 and has to find the firmware on every
   storage medium it was built for, not only on the first one of its board.
 - `install-cut`: the trial word has to be on the medium before the header [4.2]. A complete header without it is an image that no
   loader tries and that nobody has confirmed.
+- `state-lost`: a state block that cannot be read is no reason to refuse the slot [2.3], and no loader may come across it on the way to
+  another block: the ROM reads the second block behind the header of slot 1 first, not the next one [3.1].
 - `install`: the firmware has to take its file at the pace of the line, at the CPU clock of a reset, while it writes the medium.
 - `emmc-half-way`: an eMMC that stops answering during its identification still gets a CMD0 before an image of another medium starts.
 
@@ -187,7 +191,7 @@ the firmware leaves. Say what must happen in plain numbers; `expect()` compares 
 TEST IS WRONG" if the two do not agree. `contract.py` makes changed images: `reheader()`, `flip()`, `torn_payload()`, `hanging()`.
 
 A scenario that needs more of the firmware than the stand-in can do says `own_drivers=True` and is on the list of the chips without a
-test port only.
+test port only. One that SPI NOR cannot get into says `emmc_only=True`.
 
 A new chip is a new file in `chips/`; another controller is a class in `hosts.py` and its name in `Bench._build()`.
 
@@ -198,7 +202,9 @@ A new chip is a new file in `chips/`; another controller is a class in `hosts.py
 - No watchdog model, because no loader has a driver for one: where an image hangs, the test resets the chip itself. So of the stories C2, C4
   and C5 only a part is shown: flag 2 is always clear, reset reason 3 never appears, and nobody measures the deadline of a trial.
 - The power cuts of `install-cut` leave a write done in full, by half or by a quarter. No block becomes unreadable, no cell reads
-  differently from one time to the next, and the blocks of a write reach the medium in their order. Where the header is complete, a
+  differently from one time to the next, and the blocks of a write reach the medium in their order. In `state-lost` the test itself
+  makes the state block unreadable behind the cut, whether the firmware asked for a reliable write or not; the model answers a read of
+  it with CARD_ECC_FAILED and no data, and reads it again after the next write. What a real device does is not known. Where the header is complete, a
   BL1 starts the new image, which hangs; the test ends that trial with a power cycle, no watchdog does.
 - DMA of the firmware is not in the models; `boot_shell` works without.
 - The supply ramp of the eMMC is not judged, only the 74 clocks before the first command.

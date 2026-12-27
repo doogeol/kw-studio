@@ -11,7 +11,7 @@ alone. After a tape-out neither the clause nor the code can change for the chips
 | 1 chip table | this project's copy of the numbers | `soc/*/soc.dtsi`, `boards/*/board.dts` |
 | 2.1 slot | header block = block 0, state block = block 1, payload from block 8 | `examine()`, `load()` in `subsys/boot/rom_image.c` |
 | 2.2 header | `struct kw_img_hdr` | `include/kw/boot_share.h` |
-| 2.3 checks 0x10 to 0x1B | in the order of the table, the state block after 0x1B (see below); no field is used before the header CRC matched. 0x10 also for a NOR that shows the header twice (see below) | `examine()`, `hdr_check()`, `medium_repeats()` |
+| 2.3 checks 0x10 to 0x1B | in the order of the table, the state block after 0x1B, no reject if it cannot be read (see below); no field is used before the header CRC matched. 0x10 also for a NOR that shows the header twice (see below) | `examine()`, `hdr_check()`, `medium_repeats()` |
 | 2.3 checks 0x20 to 0x22 | after loading | `load()` |
 | 2.3 codes 0x00, 0x01, 0x02 | not examined, started, passed but not loaded | `rom_boot_pair()`, `start()` |
 | 2.4 signature block | the call of a hook, if the chip names `rom_sig_check`; without one the block is loaded and ignored | `load()`, `start()` |
@@ -41,14 +41,16 @@ alone. After a tape-out neither the clause nor the code can change for the chips
 - **Reject codes** describe one storage medium only: `scan()` sets all four to 0x00 (not examined) when it has opened a medium.
   After a start from storage that is the medium named in the block, and a slot the ROM did not need to look at stays 0x00. After a
   start from the stream it is the last storage medium that could be opened. A slot examined in both passes has the later code.
-- **The state block is read last.** Code 0x10 stands for two blocks. The header block is read first; the state block only when the
-  header has passed 0x11 to 0x1B. A slot with a bad header *and* an unreadable state block therefore has the code of the header, not
-  0x10. Else the stream would ask for a second block of a file that is refused already, and each empty slot would cost a read more.
+- **The state block is read last**, when the header has passed 0x11 to 0x1B. Else the stream would ask for a second block of a file
+  that is refused already, and each empty slot would cost a read more. In a storage slot one that cannot be read is no reject: the
+  image is there, and without a confirmed one in its pair it is the only one the device has. It counts as unconfirmed, and no byte of
+  the buffer is looked at, which may hold a part of the block or the header. In the stream it is 0x10: the sender is out of step.
 - **What a device says about its addresses is tested.** Bit 30 of the answer to CMD1 decides what every address means, and that
   answer has no CRC. "Byte addressing" taken for the truth on a sector-addressed device reads wrong blocks without any error. So
   such a device gets a CMD17 at block 1 of slot 1, whose number is no multiple of 512: data means that it counts sectors, and it is
   not used. Else everything is done once more from the controller reset, and the device has to say it again. The opposite mistake
-  shows itself at any other address; before a block whose number is a multiple of 512 the block behind it is therefore read, too.
+  shows itself at any other address; before a block whose number is a multiple of 512 the second
+  block behind it is therefore read, too. Not the next one: behind the header of slot 1 or 2 that is the state block.
 - **A NOR that is smaller than the slots** repeats its contents. After a valid header the block 0x80000 further on is read. The same
   magic and header CRC there: code 0x10.
 

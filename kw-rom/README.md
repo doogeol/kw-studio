@@ -59,16 +59,17 @@ the `arm-none-eabi-gcc` that comes first in `PATH` when a build directory is con
 builds and tests every board with each of these toolchains, directories with `bin/arm-none-eabi-gcc`, and prints a line for each.
 `--host` adds the tests that build and freeze ROMs of their own; `--help` tells the rest.
 
-Bytes with the release of each year; every board passed all its tests with every one of them (2026-12-26):
+Bytes with the release of each year (2026-12-27). Every board passed all its tests with 10.3.1, 13.3.1 and 15.3.1; with the other three
+it was built, and tested the day before, without the change of that day (a state block that cannot be read, contract 2.3):
 
 | "used" with GCC | `ref_m0` | `ref_m0_h` | `ref_m0_r2` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_t` | `ref_m3` | `ref_m4f` | `ref_m7f` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10.3.1 | 4,188 | 4,208 | 4,204 | 4,124 | 2,812 | 2,736 | 4,312 | 3,932 | 3,952 | 3,936 |
-| 11.3.1 | 4,220 | 4,232 | 4,236 | 4,156 | 2,848 | 2,772 | 4,344 | 3,940 | 3,960 | 3,948 |
-| 12.3.1 | 4,328 | 4,348 | 4,344 | 4,272 | 2,944 | 2,872 | 4,444 | 4,028 | 4,052 | 4,040 |
-| 13.3.1 | 4,180 | 4,212 | 4,196 | 4,136 | 2,824 | 2,748 | 4,296 | 3,924 | 3,952 | 3,932 |
-| 14.3.1 | 4,192 | 4,232 | 4,208 | 4,148 | 2,832 | 2,760 | 4,312 | 3,916 | 3,932 | 3,920 |
-| 15.3.1 | 4,196 | 4,224 | 4,212 | 4,140 | 2,824 | 2,752 | 4,312 | 3,892 | 3,900 | 3,896 |
+| 10.3.1 | 4,204 | 4,216 | 4,220 | 4,140 | 2,828 | 2,752 | 4,320 | 3,948 | 3,964 | 3,952 |
+| 11.3.1 | 4,220 | 4,236 | 4,236 | 4,156 | 2,848 | 2,772 | 4,348 | 3,936 | 3,956 | 3,948 |
+| 12.3.1 | 4,360 | 4,384 | 4,376 | 4,304 | 2,976 | 2,904 | 4,480 | 4,056 | 4,080 | 4,072 |
+| 13.3.1 | 4,180 | 4,216 | 4,196 | 4,136 | 2,824 | 2,748 | 4,300 | 3,924 | 3,952 | 3,932 |
+| 14.3.1 | 4,216 | 4,252 | 4,232 | 4,172 | 2,856 | 2,784 | 4,332 | 3,928 | 3,940 | 3,928 |
+| 15.3.1 | 4,212 | 4,240 | 4,228 | 4,156 | 2,840 | 2,768 | 4,328 | 3,900 | 3,904 | 3,900 |
 
 - **The budgets, the 8,192 bytes and the size of the ROM hold for every version.** No measured number is a limit of a build or a test;
   the table of the next section shows what 13.3.1 makes.
@@ -104,7 +105,7 @@ emulator is 552 bytes of the 1,024 guaranteed.
 | vector table | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 192 | 64 | 64 | 64 |
 | reset, parking, relay, jump | 256 | 164 | 164 | 164 | 92 | 164 | 92 | 164 | 140 | 140 | 140 |
 | main flow, end record | 512 | 372 | 372 | 372 | 372 | 344 | 340 | 388 | 340 | 336 | 336 |
-| images: checks, order, load, start | 1,024 | 828 | 832 | 828 | 828 | 828 | 828 | 832 | 836 | 852 | 848 |
+| images: checks, order, load, start | 1,024 | 828 | 836 | 828 | 828 | 828 | 828 | 836 | 836 | 852 | 848 |
 | CRC-32, delay, memcpy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 174 | 172 | 172 | 172 |
 | medium layer | 512 | 452 | 452 | 452 | 452 | 344 | 344 | 452 | 456 | 456 | 456 |
 | eMMC device | 768 | 730 | 730 | 730 | 730 | 0 | 0 | 730 | 732 | 732 | 732 |
@@ -116,7 +117,7 @@ emulator is 552 bytes of the 1,024 guaranteed.
 | device objects and their numbers | 128 | 64 | 64 | 64 | 64 | 44 | 44 | 64 | 64 | 64 | 64 |
 | hooks | 1,024 | 0 | 0 | 0 | 0 | 0 | 0 | 84 | 0 | 0 | 0 |
 | padding | - | 8 | 4 | 8 | 4 | 4 | 4 | 10 | 0 | 2 | 0 |
-| **used** | 7,104 | **4,180** | **4,212** | **4,196** | **4,136** | **2,824** | **2,748** | **4,296** | **3,924** | **3,952** | **3,932** |
+| **used** | 7,104 | **4,180** | **4,216** | **4,196** | **4,136** | **2,824** | **2,748** | **4,300** | **3,924** | **3,952** | **3,932** |
 
 The budgets are in `scripts/budget.txt`; `scripts/check_size.py` fails the build over any of them, or above 8,192 bytes in all.
 
@@ -140,7 +141,8 @@ Three things give an address its meaning behind these guards, and each is checke
   address and identifies the device again. The limits themselves are constants in the ROM: no stray write can move one.
 - **What an eMMC says about its addresses**, in an answer without a CRC. "Byte" is believed when the device refuses a block at an
   address that is no multiple of 512, and says it a second time; a device that delivers the block counts sectors and is not used.
-  "Sector" is tested before every block whose number is a multiple of 512, a legal byte address: the block behind it is read first.
+  "Sector" is tested before every block whose number is a multiple of 512, a legal byte address: the second block behind
+  it is read first (the next one may be a state block, which need not be readable).
 - **The size of a SPI NOR.** One that is smaller than the slots repeats its contents. After a valid header the block 0x80000 further
   on is read; the same header there means 512 KiB or less, and the slot is refused with 0x10.
 

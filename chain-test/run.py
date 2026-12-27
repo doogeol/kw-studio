@@ -105,7 +105,7 @@ def main():
     test = Test(chip, MEDIA[args.medium], rom, bl1b=others, confirm_line=args.fw_confirm, trial_bits=args.fw_trial_bits,
                 trials=args.bl1_trials, verbose=args.verbose, board=args.board, trial_line=args.fw_trial, put_line=args.fw_put,
                 **optional)
-    results = run_scenarios(test, names or names_for(chip))
+    results = run_scenarios(test, names or names_for(chip, MEDIA[args.medium]))
     verdicts = [verdict for verdict, _ in results.values()]
     print(f"{verdicts.count('ok')} passed, {verdicts.count('FAILED')} failed, {verdicts.count('NOT RUN')} not run"
           + (" (with a stand-in instead of kw-rtos)" if STANDIN in optional["fw"].payload else ""))

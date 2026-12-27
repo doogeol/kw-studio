@@ -119,5 +119,9 @@ foreach(advance 0 1)                                                # the word "
   kw_add_update_control(update_cache_record${advance}_control "        r = kw_part_sync(p);            /*" "        r = KW_OK;            /*" ${cached}
     CONFIG KW_CFG_BOOT_NO_RETAINED_RAM=${advance})
 endforeach()
+# It cannot confirm an image whose state record a power cut has left unreadable; and it takes a lost record for "was not confirmed".
+kw_add_update_control(update_lost_record_control "if (r != KW_EIO || word != WORD_CONFIRM)" "if (r != KW_EIO || word != WORDS)"
+  OVERLAYS update_boot.overlay.dts)
+kw_add_update_control(update_tidy_control "if (s->reject == 0u && how(type)" "if (how(type)" OVERLAYS update_boot.overlay.dts)
 # It installs without a word (contract 4.2): a complete header that nothing calls a trial.
 kw_add_update_control(update_cut_word_control "can_try(u->slot) ? WORD_TRIAL : WORDS" "WORDS" ${cut} OVERLAYS update_boot.overlay.dts)

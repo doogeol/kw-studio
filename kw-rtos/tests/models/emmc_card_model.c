@@ -11,6 +11,7 @@
 #define ST_WP_VIOLATION  0x04000000u
 #define ST_COM_CRC       0x00800000u
 #define ST_ILLEGAL       0x00400000u
+#define ST_ECC_FAILED    0x00200000u
 #define ST_ERROR         0x00080000u
 #define ST_ERASE_RESET   0x00002000u
 #define ST_READY         0x00000100u
@@ -740,6 +741,11 @@ int emmc_card_read_block(struct emmc_card *c, uint8_t out[512], uint64_t now_us)
             c->left = 0;
             return 0;
         }
+        if (c->fault.lost_block == c->next + 1u) {
+            c->latched |= ST_ECC_FAILED;
+            c->left = 0;
+            return 0;
+        }
         emmc_card_peek(c, c->area, c->next++, out);
     }
     if (c->left != OPEN_ENDED && --c->left == 0u)
@@ -788,8 +794,11 @@ int emmc_card_write_block(struct emmc_card *c, const uint8_t in[512], uint64_t n
         c->latched |= ST_WP_VIOLATION;
     else if (c->next >= area_blocks(c, c->area))
         c->latched |= ST_OUT_OF_RANGE;
-    else
+    else {
         store(c, in);
+        if (c->fault.lost_block == c->next + 1u)
+            c->fault.lost_block = 0;
+    }
     c->next++;
     if (c->left != OPEN_ENDED && --c->left == 0u)
         c->state = EMMC_PRG;

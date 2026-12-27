@@ -146,6 +146,18 @@ def e9_after_one_trial():
 
 
 @test
+def lost_blocks():
+    """[2.3, 4.1] A state block that cannot be read is no reject: class U. A header block is one."""
+    good = c.slot_bytes(c.Image(E1), confirm=True)
+    lost = good[:0x200] + c.LOST + good[0x400:]
+    equal(c.state(lost), (False, False, 0), "no word")
+    equal([(s.slot, s.how) for s in start({3: lost}).starts], [(3, 3)], "alone")
+    equal([(s.slot, s.how) for s in start({3: lost, 4: good}).starts], [(4, 1)], "beside a confirmed one")
+    equal([(s.slot, s.how) for s in start({3: lost}, cmd=c.try_slot(3)).starts], [(3, 2)], "requested")
+    equal(start({3: c.LOST + good[0x200:], 4: good}).info.reject, (0x11, 0x11, 0x10, 1), "header block")
+
+
+@test
 def every_reject_code():
     """The checks one by one and in their order [2.3]."""
     image = c.Image(E1)
@@ -575,6 +587,15 @@ def emmc_multi_block():
     equal([card.read_block()[0] for _ in range(3)], [1, 2, 0], "CMD18")
     equal(card.command(12, 0)[2] >> 9 & 15, 5, "CMD12 in state data")
     equal(card.command(13, 0x10000)[2] >> 9 & 15, 4, "state tran")
+    card.areas["user"].lost.add(8)
+    card.command(17, 8)
+    equal(card.read_block(), None, "a lost block")
+    equal(card.command(12, 0)[2] >> 21 & 1, 1, "CARD_ECC_FAILED")
+    card.command(24, 8)
+    card.write_block(b"\3" * 512)
+    world.now += 100_000
+    card.command(17, 8)
+    equal(card.read_block()[0], 3, "written anew")
     equal(world.notes, [], "violations")
 
 

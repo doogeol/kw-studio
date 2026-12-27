@@ -177,7 +177,7 @@ static void damaged_answers(void)
 }
 
 /* Block k of the best image cannot be read once: one more identification. Twice in a row: the code of that block, and
- * the other copy starts. */
+ * the other copy starts. The state block, 1, has no code: without it the image counts as unconfirmed (contract 2.3). */
 static void bad_blocks(void)
 {
     static const uint32_t block[] = { 0, 1, 8, 9, 10 };
@@ -202,7 +202,7 @@ static void bad_blocks(void)
                 if (times == 1)
                     CHECK(run.inits == 2, "%u identifications, one again was due", run.inits);
                 else
-                    expect_reject(4, block[b] < 8 ? 0x10 : 0x20);
+                    expect_reject(4, block[b] == 0 ? 0x10 : block[b] == 1 ? 0x02 : 0x20);
                 if (times == 1 && kind == BAD_CRC)      /* the host reports it: nobody waits for a bound */
                     CHECK(run.time < good + MS(200), "%u ms longer than an undisturbed start",
                           (unsigned)((run.time - good) / MS(1)));

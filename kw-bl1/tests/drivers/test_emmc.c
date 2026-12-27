@@ -188,7 +188,8 @@ static void lost_in_trial(uint32_t m)
     emmc_k.bad_answer_kind = emmc_k.lost_done = 0;
 }
 
-/* Block reads that fail: once anywhere = read again; twice = the reject code and the other slot. */
+/* Block reads that fail: once anywhere = read again; twice = the reject code and the other slot. The state block, read 2 and 4, has
+ * no code: without it the image counts as unconfirmed (contract 2.3). */
 static void bad_blocks(uint32_t m)
 {
     static const char *const what[4] = { "has a wrong CRC", "gives no data", "has no start bit", "has a wrong end bit" };
@@ -211,7 +212,7 @@ static void bad_blocks(uint32_t m)
             rom_block(m, 1, 1, 0);
             run();
             expect_start(n < 3 || n > 4 ? 4 : 3, 1);
-            expect_rejects(n < 3 ? 0x10 : n > 4 ? 0x20 : 0x01, n < 3 || n > 4 ? 0x01 : 0x10);
+            expect_rejects(n == 1 ? 0x10 : n == 2 ? 0x02 : n > 4 ? 0x20 : 0x01, n < 3 || n > 4 ? 0x01 : n == 3 ? 0x10 : 0x02);
         }
     }
     emmc_k.bad_reads = 0;

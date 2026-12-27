@@ -279,12 +279,14 @@ static void blank(void)
 /* ---- the stages before the firmware ---- */
 static struct kw_boot_info handed;      /* what they hand over */
 
+/* What a loader takes from the state block: one that cannot be read has no word set (contract 2.3). */
+static uint32_t words_read(uint32_t slot) { return readable(slot, 512, 512) ? get_words(slot) : 0; }
 static int usable(uint32_t slot, uint32_t by_bl1, uint32_t bl1_version)
 {
     const uint8_t *h = raw(slot);
     uint32_t t = blocks(get32(h + AT_SIZE)), end = by_bl1 ? 0x1001C000u : 0x10020000u;
 
-    return readable(slot, 0, 1024) && get32(h) == 0x474D494Bu && h[4] == 1 && get32(h + 124) == kw_crc32(0, h, 124) &&
+    return readable(slot, 0, 512) && get32(h) == 0x474D494Bu && h[4] == 1 && get32(h + 124) == kw_crc32(0, h, 124) &&
            h[AT_TYPE] == (slot <= 2u ? 1 : 2) &&
            get32(h + AT_IDS) << 16 == 0x4B010000u && get32(h + AT_LOAD) >= 0x10000000u && t <= end - get32(h + AT_LOAD) &&
            (slot <= 2u || (by_bl1 ? get32(h + AT_MIN_BL1) <= bl1_version : get32(h + AT_MIN_BL1) == 0u));
@@ -333,7 +335,7 @@ static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t
             for (slot = a; slot <= a + 1u; slot++) {
                 if (!((left >> (slot - a)) & 1u))
                     continue;
-                words = usable(slot, by_bl1, bl1_version) ? get_words(slot) : 0;
+                words = usable(slot, by_bl1, bl1_version) ? words_read(slot) : 0;
                 c = !usable(slot, by_bl1, bl1_version) ? 0u :
                     (by_bl1 ? (words & 0x3Fu) == TRIAL && !((unmarked >> slot) & 1u) : slot == asked) ? 3u :
                     (words & CONFIRM) ? 2u : 1u;
@@ -348,7 +350,7 @@ static uint32_t choose_from(uint32_t a, uint32_t least, uint32_t asked, uint32_t
                 continue;
             }
             if (loads(best)) {
-                *how_ = (get_words(best) & CONFIRM) ? 1 : cls == 3u ? 2 : 3;
+                *how_ = (words_read(best) & CONFIRM) ? 1 : cls == 3u ? 2 : 3;
                 return best;
             }
         }

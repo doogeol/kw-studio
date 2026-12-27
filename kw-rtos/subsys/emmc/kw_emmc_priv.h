@@ -68,6 +68,7 @@
 #define ST_ADDRESS          0xC0000000u     /* out of range, misaligned */
 #define ST_WRITE_PROTECT    0x04008000u     /* bit 15: an erase has left out protected blocks */
 #define ST_COM_CRC          0x00800000u     /* the command before was damaged on its way and not executed */
+#define ST_UNREADABLE       0x00380000u     /* CARD_ECC_FAILED, CC_ERROR, ERROR: a read that ended without data was the fault of the block */
 #define ST_ERRORS           0xFDF90080u     /* every error bit but 15, which is above, and 13: an erase sequence was given up */
 
 #define ST_SWITCH_ERROR     0x00000080u     /* one of them: the CMD6 before was refused */

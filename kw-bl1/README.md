@@ -91,16 +91,17 @@ python3 scripts/toolchains.py --work <dir> <toolchain> <toolchain> ...
 builds and tests every board with each of these toolchains, directories with `bin/arm-none-eabi-gcc`, and prints a line for each.
 `--host` adds the test that builds changed copies of the project; `--help` tells the rest.
 
-Bytes with the release of each year; every board passed all its tests with every one of them (2026-12-26):
+Bytes with the release of each year (2026-12-27). Every board passed all its tests with 10.3.1, 13.3.1 and 15.3.1; with the other three
+it was built, and tested the day before, without the change of that day (a state block that cannot be read, contract 2.3):
 
 | image with GCC | `ref_m0` | `ref_m0_s` | `ref_m0_n` | `ref_m0_s_n` | `ref_m0_rec` | `ref_m0_s_rec` | `ref_m0_user` | `ref_m0_v` | `ref_m3` | `ref_m3_n` | `ref_m3_rec` | `ref_m4f` | `ref_m7f` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10.3.1 | 4,452 | 4,432 | 2,616 | 2,616 | 4,884 | 4,864 | 4,164 | 4,268 | 4,376 | 2,588 | 4,768 | 4,376 | 4,388 |
-| 11.3.1 | 4,512 | 4,492 | 2,676 | 2,676 | 4,948 | 4,928 | 4,224 | 4,328 | 4,388 | 2,596 | 4,784 | 4,388 | 4,400 |
-| 12.3.1 | 4,560 | 4,544 | 2,728 | 2,728 | 5,012 | 4,996 | 4,288 | 4,392 | 4,476 | 2,660 | 4,888 | 4,484 | 4,496 |
-| 13.3.1 | 4,480 | 4,476 | 2,680 | 2,680 | 4,912 | 4,908 | 4,208 | 4,312 | 4,388 | 2,608 | 4,788 | 4,392 | 4,400 |
-| 14.3.1 | 4,472 | 4,472 | 2,660 | 2,660 | 4,904 | 4,904 | 4,200 | 4,304 | 4,376 | 2,600 | 4,768 | 4,392 | 4,396 |
-| 15.3.1 | 4,476 | 4,460 | 2,664 | 2,664 | 4,908 | 4,892 | 4,204 | 4,308 | 4,368 | 2,604 | 4,752 | 4,368 | 4,392 |
+| 10.3.1 | 4,468 | 4,448 | 2,636 | 2,636 | 4,900 | 4,880 | 4,180 | 4,284 | 4,396 | 2,608 | 4,788 | 4,392 | 4,404 |
+| 11.3.1 | 4,508 | 4,488 | 2,676 | 2,676 | 4,944 | 4,924 | 4,220 | 4,324 | 4,396 | 2,604 | 4,792 | 4,392 | 4,404 |
+| 12.3.1 | 4,568 | 4,552 | 2,732 | 2,732 | 5,020 | 5,004 | 4,296 | 4,400 | 4,492 | 2,676 | 4,904 | 4,492 | 4,504 |
+| 13.3.1 | 4,492 | 4,488 | 2,688 | 2,688 | 4,924 | 4,920 | 4,220 | 4,324 | 4,404 | 2,624 | 4,804 | 4,412 | 4,420 |
+| 14.3.1 | 4,480 | 4,480 | 2,668 | 2,668 | 4,912 | 4,912 | 4,208 | 4,312 | 4,392 | 2,616 | 4,784 | 4,380 | 4,388 |
+| 15.3.1 | 4,484 | 4,468 | 2,672 | 2,672 | 4,916 | 4,900 | 4,212 | 4,316 | 4,384 | 2,620 | 4,768 | 4,356 | 4,380 |
 
 - **The budgets and the gate of 8,192 bytes hold for every version.** No measured size is a limit of a build or a test; the table under
   "Sizes" shows what 13.3.1 makes.
@@ -182,7 +183,7 @@ the loader area 16384. The variables are followed by the stack in the same 4096 
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | vectors, entry, jump | 192 | 140 | 140 | 140 | 140 | 140 | 156 | 156 | 156 | 156 | 156 |
 | main flow | 448 | 360 | 360 | 336 | 360 | 408 | 388 | 322 | 362 | 326 | 326 |
-| checks, choice, start | 1,152 | 984 | 984 | 992 | 984 | 984 | 984 | 988 | 988 | 1,000 | 1,000 |
+| checks, choice, start | 1,152 | 996 | 996 | 1,000 | 996 | 996 | 996 | 1,004 | 1,004 | 1,020 | 1,020 |
 | CRC-32, delay, copy | 256 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 | 172 |
 | medium layer | 608 | 504 | 504 | 366 | 504 | 560 | 508 | 512 | 572 | 512 | 512 |
 | eMMC device | 1,088 | 1,034 | 1,034 | 0 | 1,034 | 1,034 | 758 | 1,022 | 1,022 | 1,022 | 1,022 |
@@ -195,7 +196,7 @@ the loader area 16384. The variables are followed by the stack in the same 4096 
 | stream | 192 | 0 | 0 | 0 | 0 | 132 | 0 | 0 | 140 | 0 | 0 |
 | hooks of chip and board | 1,280 | 2 | 2 | 2 | 2 | 2 | 2 | 0 | 0 | 2 | 2 |
 | padding | | 8 | 8 | 6 | 8 | 8 | 8 | 6 | 4 | 4 | 4 |
-| **image** | 8,192 | **4,480** | **4,476** | **2,680** | **4,480** | **4,912** | **4,312** | **4,388** | **4,788** | **4,392** | **4,400** |
+| **image** | 8,192 | **4,492** | **4,488** | **2,688** | **4,492** | **4,924** | **4,324** | **4,404** | **4,804** | **4,412** | **4,420** |
 | variables in RAM | | 592 | 592 | 584 | 592 | 596 | 596 | 596 | 600 | 596 | 596 |
 
 The deepest stack seen on the emulator is 560 bytes with the DW MSHC and 576 with the DWC_mshc, both in a BL1 with a stream; `sim.start` fails above 600.

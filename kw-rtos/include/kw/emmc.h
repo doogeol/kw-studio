@@ -40,7 +40,7 @@ extern "C" {
  * the running firmware (kw_guard_dest()), or the device refuses the address; KW_ENODEV:
  * the host device is not ready, or the card was quiesced; KW_EISR: the caller may not block (nothing
  * was sent); KW_EIO / KW_ETIMEOUT: the device or the bus failed after all retries and one
- * re-initialisation, in which a disturbed command is forgiven once (the card is then "stale" or
+ * re-initialisation (KW_EIO also for a block that the device cannot read, which it shows by sending nothing), in which a disturbed command is forgiven once (the card is then "stale" or
  * "failed"), also when the device has died: never KW_ENODEV for that; KW_EPERM: the device reports
  * write protection, or a write or erase meets a boot slot, a boot area or another area that is closed for writing
  * (kw_guard_open(), kw/guard.h; nothing was written); KW_EGUARD: a check before a command had to stop this request, or one before it: then no storage

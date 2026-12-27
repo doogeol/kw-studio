@@ -217,8 +217,10 @@ static void test_states(void)
     place(4, 9, CONFIRM);
     bad_slot = 4;
     bad_result = KW_EIO;
-    for (bad_off = 0; bad_off <= 512u; bad_off += 512u)
-        CHECK(reject(4) == 0x10 && state(4) == KW_UPD_INVALID);
+    bad_off = 0;
+    CHECK(reject(4) == 0x10 && state(4) == KW_UPD_INVALID);
+    bad_off = 512;                                                      /* a loader takes it (contract 2.3), as an unconfirmed one */
+    CHECK(reject(4) == 0x10 && state(4) == KW_UPD_NEW && look_at(4).version == 9 && look_at(4).tried == 0);
     bad_off = 0;
     bad_result = KW_ETIMEOUT;                                           /* the device, not the slot */
     CHECK(kw_update_slot(4, &s) == KW_ETIMEOUT);
@@ -659,6 +661,72 @@ static void test_read_errors(void)
         kw_update_abort(&u);
         bad_slot = 0;
     }
+    ncalls = 0;
+}
+
+/* The header is good, and the state record cannot be read: what a power cut in the write of a state word leaves on an eMMC without
+ * reliable writes (contract 4.4). */
+static void test_lost_record(void)
+{
+#if !NOR
+    uint32_t bl1, i;
+
+    for (bl1 = 0; bl1 < 2u; bl1++) {                                    /* story C11: there is no other image */
+        blank();
+        if (bl1)
+            place(1, 3, CONFIRM);
+        place(3, 10, 0);
+        memset(raw(3) + 512, 0x5A, 512);
+        *bad_block(3, 512) = 1;
+        CHECK(power_on(3) == KW_OK && handed.fw_how == 3 && kw_update_result() == KW_UPD_R_LAST_RESORT);
+        CHECK(state(3) == KW_UPD_NEW && look_at(3).reject == 0x10 && look_at(3).running && look_at(3).version == 10);
+        CHECK(kw_update_begin(&u, 2, 0) == KW_EPERM && changes(0) == 0);
+        lose = 1;
+        CHECK(kw_update_confirm() == KW_EIO);
+        ncalls = 0;
+        CHECK(kw_update_confirm() == KW_OK && changes(3) == 1 && changes(0) == 1 && get_words(3) == CONFIRM);
+        for (i = 516; i < 1024u; i++)
+            CHECK(raw(3)[i] == 0xFF);
+        CHECK(state(3) == KW_UPD_CONFIRMED && look_at(3).reject == 0);
+        CHECK(power_on(3) == KW_OK && handed.fw_how == 1 && kw_update_result() == KW_UPD_R_NONE);
+        ncalls = 0;
+    }
+    /* An image whose record is lost may have been confirmed: the higher one, which did not load this time, stays. */
+    fresh();
+    *bad_block(4, 512) = 1;
+    CHECK(start_as(MEDIUM, 0, 0, 4, 3) == KW_OK && kw_update_confirm() == KW_OK && get_words(4) == CONFIRM);
+    CHECK(state(3) == KW_UPD_CONFIRMED && changes(3) == 0 && kw_update_confirm() == KW_OK && changes(0) == 1);
+#endif
+    /* The loader alone could not read the record: the image is confirmed, and its better partner stays. The same for the BL1. */
+    fresh();
+    CHECK(start_as(MEDIUM, 0, 0, 4, 3) == KW_OK && kw_update_result() == KW_UPD_R_LAST_RESORT);
+    CHECK(kw_update_confirm() == KW_OK && changes(0) == 0 && state(3) == KW_UPD_CONFIRMED);
+    fresh_bl1();
+    CHECK(start_as(MEDIUM, 2, 3, 3, 1) == KW_OK && kw_update_confirm() == KW_OK && changes(0) == 0 && state(1) == KW_UPD_CONFIRMED);
+    place(3, 10, 0);                                                    /* and one type does not speak for the other */
+    CHECK(start_as(MEDIUM, 2, 3, 3, 3) == KW_OK && kw_update_confirm() == KW_OK && changes(0) == 1 && state(1) == KW_UPD_CONFIRMED);
+
+    /* No trial: it may have had one, and that must not be forgotten. */
+    fresh();
+    place(4, 11, TRIAL | TRIED);
+    bad_slot = 4;
+    bad_off = 512;
+    bad_result = KW_EIO;
+    CHECK(trial(4, 0) == (KW_CFG_BOOT_NO_RETAINED_RAM ? KW_EPERM : KW_EIO) && changes(0) == 0 && get_words(4) == (TRIAL | TRIED));
+    bad_off = 0;
+    CHECK(trial(4, 0) == KW_ENOENT);
+
+    /* A loader starts it, so it counts as one of its pair (contract 4.2). */
+    fresh_bl1();
+    place(2, 1, CONFIRM);
+    image(2, 11, 1000);
+    put32(file + AT_MIN_BL1, 2);
+    seal_file();
+    bad_slot = 2;
+    bad_off = 512;
+    CHECK(install(2, 0, 512) == KW_EVERSION && changes(0) == 0);
+    bad_slot = 0;
+    CHECK(install(2, 0, 512) == KW_EVERSION);
     ncalls = 0;
 }
 
@@ -1263,6 +1331,7 @@ int main(void)
         test_bad_transfers();
         test_who_may_write();
         test_read_errors();
+        test_lost_record();
         test_factory();
         test_pairs();
         test_trial_refusals();

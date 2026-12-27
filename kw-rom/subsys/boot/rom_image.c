@@ -63,6 +63,7 @@ KW_HOST_STATIC uint32_t hdr_check(const struct kw_img_hdr *h, uint32_t type)
 static uint32_t examine(uint32_t type, uint32_t slot, uint32_t want, struct cand *c)
 {
     uint32_t r;
+    int lost;
 
     c->rank = 0;
     if (slot > 4u)
@@ -73,9 +74,14 @@ static uint32_t examine(uint32_t type, uint32_t slot, uint32_t want, struct cand
     r = hdr_check(&c->h, type);
     if (r)
         return r;
-    if (medium_repeats(slot, &c->h) || medium_read(slot, 1, 1, rom_blk))
+    if (medium_repeats(slot, &c->h))
         return KW_RJ_READ_HDR;
-    c->conf = *(const uint32_t *)(const void *)rom_blk == (c->h.hdr_crc ^ KW_K_CONFIRM);
+    /* A power cut in the write of a state word can leave a block that nobody can read, beside an intact image: no word is set
+     * then, and what the failed read left in the buffer is not looked at. A stream is broken after a lost block. */
+    lost = medium_read(slot, 1, 1, rom_blk);
+    if (lost && !slot)
+        return KW_RJ_READ_HDR;
+    c->conf = !lost && *(const uint32_t *)(const void *)rom_blk == (c->h.hdr_crc ^ KW_K_CONFIRM);
     c->rank = (uint8_t)(slot && slot == want ? 3 : c->conf ? 2 : 1);
     return KW_RJ_USABLE;
 }

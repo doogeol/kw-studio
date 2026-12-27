@@ -109,10 +109,12 @@ int kw_mmc_init(const struct kw_device *dev)
 }
 
 _Static_assert(!(KW_ROM_LBA_CEIL & 511u) && (KW_ROM_LBA_ODD & 511u) && KW_ROM_LBA_ODD == KW_ROM_LBA_FLOOR + 1u,
-               "the block behind a multiple of 512 lies below the ceiling; the odd address is misaligned in bytes");
+               "the two blocks behind a multiple of 512 lie below the ceiling; the odd address is misaligned in bytes");
 
 /* A device with byte addresses that is asked by sector numbers refuses them, but for the multiples of 512: a foreign block. So the
- * block behind such a one is read before it, and thrown away. first and blk come apart: a sum could have wrapped. */
+ * second block behind such a one is read before it, and thrown away. Not the next one: behind the header of slot 1 or 2 that is the
+ * state block, and an image whose state block a power cut has left unreadable has to start (contract 2.3). Block 2 of a slot is
+ * padding, which nobody rewrites. first and blk come apart: a sum could have wrapped. */
 int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t first, uint32_t blk, uint8_t *dst)
 {
     uint32_t t, lba = first + blk;      /* used behind the checks only, where it did not wrap */
@@ -122,7 +124,7 @@ int kw_mmc_read(const struct kw_device *dev, uint32_t area, uint32_t first, uint
         return -1;
     for (t = 0; t < 2; t++) {
         if (!damaged() && !(KW_DT_BOOT_EMMC == KW_MEDIUM_EMMC_BOOT && select_area(dev, area)) &&
-            !((mmc_state[0] & BY_SECTOR) && !(lba & 511u) && block(dev, lba + 1u, dst)) &&
+            !((mmc_state[0] & BY_SECTOR) && !(lba & 511u) && block(dev, lba + 2u, dst)) &&
             !block(dev, mmc_state[0] & BY_SECTOR ? lba : lba << 9, dst))
             return 0;
         if (kw_mmc_init(dev))                           /* the one recovery: again from the controller reset */

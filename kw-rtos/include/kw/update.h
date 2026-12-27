@@ -71,8 +71,9 @@ struct kw_update_slot {
     uint8_t  slot;          /* 1 to 4 */
     uint8_t  type;          /* KW_UPDATE_*, from the header; 0: no intact header */
     uint8_t  state;         /* enum kw_update_state */
-    uint8_t  reject;        /* KW_UPD_INVALID: which check failed, a code of the boot contract, 2.3 (0x10: a block cannot be read;
-                             * 0x11 to 0x1B: the header). Else 0 */
+    uint8_t  reject;        /* KW_UPD_INVALID: which check failed, a code of the boot contract, 2.3 (0x10: the header cannot be read;
+                             * 0x11 to 0x1B: what it says). KW_UPD_NEW with 0x10: the state record cannot be read, so nobody knows
+                             * whether the image was confirmed or has had its trial. Else 0 */
     uint8_t  running;       /* 1: this start came from the slot */
     uint8_t  tried;         /* trial starts that were recorded, 0 to 4 */
     uint8_t  pad[2];
@@ -134,8 +135,8 @@ struct kw_update {
  *   KW_EIO */
 int kw_update_init(void);
 
-/* Reads the state of slot 1 to 4 from the medium into *out. A slot that cannot be read (KW_EIO of the device) is no error: it is
- * KW_UPD_INVALID with reject 0x10.
+/* Reads the state of slot 1 to 4 from the medium into *out. A slot that cannot be read (KW_EIO of the device) is no error: it has
+ * reject 0x10, and is KW_UPD_INVALID if that is the header, KW_UPD_NEW if it is the state record behind a good header.
  *   KW_OK
  *   KW_EINVAL  no such number, or out NULL */
 int kw_update_slot(uint32_t slot, struct kw_update_slot *out);
@@ -201,12 +202,14 @@ void kw_update_abort(struct kw_update *u);
  *              the chip cannot keep the request over a reset (KW_CFG_BOOT_NO_RETAINED_RAM); or the partition is read-only
  *   KW_EBUSY   another slot waits for its trial or runs on trial (confirm, revoke or try that one first), or an update is open
  *   KW_EPROT   the first 4 KiB of the slot are write-protected
- *   KW_EIO     the mark could not be written */
+ *   KW_EIO     the mark could not be written; or the state record of the slot cannot be read: the image may have had its trial, install
+ *              it again */
 int kw_update_trial(uint32_t slot, uint32_t wdt_s);
 
 /* Accepts what runs, the BL1 first, then the firmware, as far as they were started from the slots of this board. Ends the state
  * kw_boot_trial_pending(), raises the anti-rollback floors (KW_CFG_BOOT_ROLLBACK), and destroys the header of the other slot of a
- * pair if its image is confirmed and would win over the one just accepted. It may be repeated; what is done is not written again.
+ * pair if its image is confirmed and would win over the one just accepted; not in a start that found the running image confirmed.
+ * A state record that a power cut has left unreadable is written anew. It may be repeated; what is done is not written again.
  *   KW_OK      also if nothing was left to do
  *   KW_EPERM   the BL1 is not confirmed and its partition is read-only. The firmware is confirmed all the same
  *   KW_EPROT   the first 4 KiB of a running slot that is to be confirmed are write-protected: nothing was changed. Or those of the

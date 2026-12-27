@@ -22,7 +22,9 @@ USER = 512, [(2048, 128, 0), (2176, 128, 0), (2304, 896, 0), (3200, 896, 0)]
 MEDIA = {'nor': NOR, 'boot areas': BOOT, 'user area': USER}
 CHIP = ('-DKW_DT_CODE_RAM_BASE=0x10000000u', '-DKW_DT_CODE_RAM_SIZE=0x20000u', '-DKW_DT_LOADER_RAM_SIZE=0x4000u')
 IDENTITY = ('-DKW_BOOT_CHIP_ID=0x4B01', '-DKW_BOOT_BOARD_ID=0x0001', '-DKW_BOOT_CPU_ACCEPT=0xAu')
-MOST = {'cortex-m0': 4500, 'cortex-m3': 4500}           # bytes of code with GCC 13.3, on any medium
+# Bytes of code with GCC 13.3, on any medium. 4,500 for the Cortex-M3, too, until 2026-12-27: +10 for a state record that cannot be
+# read (contract 2.5).
+MOST = {'cortex-m0': 4500, 'cortex-m3': 4510}
 
 
 class Updater(Compile):

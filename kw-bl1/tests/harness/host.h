@@ -112,6 +112,7 @@ struct emmc_knobs {
     uint32_t hle_at;                    /* DW only: the host does not take the n-th command (HLE) */
     uint32_t bad_read_at, bad_reads;    /* the block reads from the n-th on fail, so many of them */
     int bad_read_kind;                  /* 0: wrong data CRC, 1: no data come, 2: start bit missing, 3: end bit wrong */
+    int bad_read_whole;                 /* and yet every bit of the data is right: only the error says not to use them */
     uint32_t bad_answer_at;             /* the device executes the n-th command and the host reports its answer as damaged, */
     int bad_answer_kind;                /* 0: CRC (only a command whose answer has one), 1: end bit */
     uint32_t switch_error_at;           /* the n-th CMD6 changes nothing and sets SWITCH_ERROR; FOR_EVER = every one */
@@ -159,6 +160,7 @@ struct nor_knobs {
     int one_program;                    /* a unit whose program was cut takes no second one */
     int spi_dead;                       /* the controller never finishes a byte; its registers read 1: all ones, 2: 0 */
     uint32_t stall_at;                  /* it never finishes the n-th byte of a start, until it is switched off */
+    uint32_t bad_block;                 /* the same with the last byte of this block of 512, at every read; 0 = none */
     int deep;                           /* starts in deep power-down */
     uint32_t busy_ms;                   /* starts with an erase running; FOR_EVER is possible */
     int prog_busy;                      /* a program never ends */

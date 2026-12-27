@@ -96,6 +96,11 @@ static int dead(void)
     return nor.spi_dead || (nor.spi_stops_at && sent >= nor.spi_stops_at);
 }
 
+static int in_bad_block(void)           /* is the byte that is about to be sent the last one of nor.bad_block? */
+{
+    return nor.bad_block && op == 0x03 && count > (addr4 ? 4u : 3u) && addr == 512 * nor.bad_block + 511;
+}
+
 static int busy(void)
 {
     return lost || now < finished;
@@ -136,7 +141,7 @@ void spi_wr(uint32_t off, uint32_t size, uint32_t v)
         CHECK(!lost, "SPI byte %02x sent after one that was never finished", v);
         CHECK(dead() || (!busy() && !came), "SPI byte %02x sent before the last one came back", v);
         sent++;
-        lost = dead() || sent == nor.spi_loses;             /* the chip does not see it */
+        lost = dead() || sent == nor.spi_loses || in_bad_block();            /* the chip does not see it */
         rx = lost ? 0xFF : chip_byte(v & 0xFFu);
         came = !lost;
         finished = now + BYTE_TIME;

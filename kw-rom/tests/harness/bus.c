@@ -273,7 +273,8 @@ void judge_read(uint32_t medium, uint32_t area, uint32_t off)
             continue;
         from = (uint32_t)(place(medium, s) - (medium == 1 ? boot_area[area - 1] : medium == 2 ? user_area : nor_mem));
         if (off >= from && off - from < (s <= 2 ? 0x10000u : 0x70000u) &&
-            (!start.only_slot || s == start.only_slot || off - from < 1024)) {
+            (!start.only_slot || s == start.only_slot || off - from < 1024 ||
+             (medium != 3 && off - from == 1024 && from % 0x40000u == 0))) {
             run.payload_blocks += off - from >= 4096;
             header_of = medium == 3 && off == from ? s : 0;
             return;
