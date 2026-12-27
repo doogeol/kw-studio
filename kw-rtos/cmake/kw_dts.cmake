@@ -31,9 +31,15 @@ function(_kw_dts_run set)
   endif()
 endfunction()
 
-# Everything that decides the output makes CMake configure again when it changes.
+# Everything that decides the output makes CMake configure again when it changes. One spelling of each path: CMake gives Ninja
+# an empty rule for every such file, and Ninja takes a/../b.dtsi beside b.dtsi for two rules of one file, which is an error.
 function(_kw_dts_depend)
-  set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ARGN})
+  set(files)
+  foreach(file IN LISTS ARGN)
+    cmake_path(NORMAL_PATH file)
+    list(APPEND files ${file})
+  endforeach()
+  set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${files})
 endfunction()
 
 # What follows from the bindings alone, once per configure run.

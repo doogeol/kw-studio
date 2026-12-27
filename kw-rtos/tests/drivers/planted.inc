@@ -2,7 +2,8 @@
 # to the root of the tree, gives way to a copy in which each <bad> stands for every <good>. For negative controls.
 function(kw_planted_defect set source)
   set(source ${KW_ROOT}/${source})
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${source})
+  cmake_path(NORMAL_PATH source OUTPUT_VARIABLE input)   # Ninja: one spelling of each file; the list of sources has its own
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${input})
   file(READ ${source} text)
   set(i 2)
   while(i LESS ARGC)

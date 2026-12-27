@@ -2,7 +2,7 @@
 # invented hardware.
 set(doc ${KW_ROOT}/doc/drivers.md)
 set(dir ${CMAKE_CURRENT_BINARY_DIR}/doc)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${doc} ${CMAKE_CURRENT_SOURCE_DIR}/../docblocks.py)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${doc} ${KW_ROOT}/tests/drivers/docblocks.py)
 execute_process(COMMAND ${KW_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/../docblocks.py ${doc} ${dir} RESULT_VARIABLE rc)
 if(rc)
   message(FATAL_ERROR "The files printed in ${doc} cannot be read")
