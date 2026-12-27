@@ -260,7 +260,7 @@ python3 scripts/kw --app ../blinky --root ../acme run acme_dev -- --steps 250000
 python3 scripts/kw --root ../acme new board acme_box --soc acme_m3 --cpu cortex-m3
 ```
 
-1. **콘솔.** `board.dts`에 `stdout-path`를 적고 그 장치를 켠다. 없으면 `kw port check`가 `MISSING board.console`이라고 한다. 칩에 `console.overlay.dts`가 있으면(위의 `acme_m3`가 그렇다) 적합성 이미지만 그 콘솔을 쓴다. 그때는 `SKIP board.console  only in the conformance images`이고, 보드의 다른 이미지에는 콘솔이 없다. 보드에 직접 적거나 이미지의 `DT_OVERLAYS`에 그 파일을 준다.
+1. **콘솔.** `board.dts`에 `stdout-path`를 적고 그 장치를 켠다. 없으면 `kw port check`가 `MISSING board.console`이라고 한다. 칩에 `console.overlay.dts`가 있으면(위의 `acme_m3`가 그렇다) 적합성 이미지와 `kw new app`이 만든 응용만 그 콘솔을 쓴다. 그때는 `SKIP board.console  only in the conformance images`이고, 보드의 다른 이미지에는 콘솔이 없다. 보드에 직접 적거나 이미지의 `DT_OVERLAYS`에 그 파일을 준다.
 2. **장치.** 이 보드에 붙은 것만 `status = "okay"`로 켜고, 버스에 달린 부품(플래시, 센서)을 자식 노드로 적는다. 속성은 [devicetree.md](../devicetree.md)에 있다.
 3. **부팅 매체.** 업데이트를 쓰면 슬롯의 파티션을 적는다. 자리는 부팅 계약이 정한다. [boot.md](../boot.md)와 [공장에서 준비할 것](../boot.md#공장에서-준비할-것)을 본다.
 4. **클럭.** 앞 단계가 남긴 클럭과 다르게 돌리려면 `KW_CFG_BOARD_CLOCK_INIT=1`과 `kw_board_clock_init()`(`kw/board_clock.h`)이다. 바꾸지 않으면 `KW_CFG_CPU_HZ`가 실제 클럭과 같아야 한다. 다르면 [`time.clock`](#실제-보드에서-시험하기)을 재 보아야만 드러난다.

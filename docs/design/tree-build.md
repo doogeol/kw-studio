@@ -3123,7 +3123,7 @@ A runner takes addresses from `gen/devicetree_facts.h` (names and values are sep
 
 - Hardware: reset, VTOR write, relay on a Cortex-M0, real stack depth against 512 and 2,048 bytes, memory map, contents of the boot share block over a warm reset, whether code RAM can be written.
 - RISC-V: assembler, linker, small-data sections of the template, multilib, sizes.
-- Ninja: not installed. The generated Ninja files of `ref_m3`, `emu_m0`, `emu_m0_s` and `sim` were checked statically: no output twice, no input without a producer [M]. First real run: acceptance item of F2.
+- Ninja: not installed when this was written; builds and `check-all` have since run with Ninja 1.13 on macOS. At that time the generated Ninja files of `ref_m3`, `emu_m0`, `emu_m0_s` and `sim` were checked statically: no output twice, no input without a producer [M]. First real run: acceptance item of F2.
 - Linux and GCC as host compiler. `emu_modules.py` (needs unicorn).
 - The CMake texts as changed by the review, as a whole (1.3): only the mechanisms were tried, on small models [C]. Why the 4-core suite stalls under a foreign load (OPEN POINT 19).
 

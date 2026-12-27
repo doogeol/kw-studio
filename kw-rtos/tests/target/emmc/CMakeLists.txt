@@ -32,3 +32,22 @@ foreach(kind ${kinds})
             $<TARGET_FILE:${name}.elf> --out ${CMAKE_CURRENT_BINARY_DIR}/models --cc ${CMAKE_C_COMPILER})
   set_tests_properties(emu.${name} PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
 endforeach()
+
+# samples/emmc_fs: as it is built by default it writes nothing on a medium that it cannot mount; with the option it formats it.
+# samples/emmc_fs는 기본 빌드에서 마운트할 수 없는 매체에 아무것도 쓰지 않고, 옵션을 켜면 포맷한다.
+if(KW_BOARD STREQUAL "emu_m3")
+  foreach(image emmc_fs_keep emmc_fs_format)
+    set(source ${KW_ROOT}/samples/emmc_fs/main.c)
+    if(image STREQUAL "emmc_fs_format")
+      set(source fs_format.c)
+    endif()
+    kw_add_image(${image} COMPONENTS kernel work arch arch_kernel arch_common soc board boot libc crc storage fs littlefs
+                 SOURCES ${source} DT_OVERLAYS dw.overlay.dts fs.overlay.dts ${KW_ROOT}/soc/emu_m0/console.overlay.dts
+                 CONFIG KW_CFG_CPU_HZ=6000000 KW_CFG_FS=1 KW_CFG_STORAGE=1 KW_CFG_FS_CACHE=512
+                 PIN KW_CFG_EMMC=1 KW_CFG_MMC_DMA=0 ${KW_PINS_ONE_CORE})
+  endforeach()
+  add_test(NAME emu.emmc_fs
+    COMMAND ${KW_PYTHON} -B ${KW_ROOT}/tests/emu/kernel/run_emmc_fs.py ${CMAKE_BINARY_DIR}/tests/target/kernel/stub.elf
+            $<TARGET_FILE:emmc_fs_keep.elf> $<TARGET_FILE:emmc_fs_format.elf> --out ${CMAKE_CURRENT_BINARY_DIR}/models_fs)
+  set_tests_properties(emu.emmc_fs PROPERTIES LABELS emu TIMEOUT 600 SKIP_RETURN_CODE 77)
+endif()

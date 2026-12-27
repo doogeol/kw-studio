@@ -1,0 +1,23 @@
+/* What samples/emmc_fs needs besides a host: a small partition "fs".
+ * samples/emmc_fs에 호스트 외에 필요한 작은 "fs" 파티션 */
+&emmc0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	card@0 {
+		compatible = "mmc-card";
+		reg = <0>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@100000 {
+				label = "fs";
+				kw,index = <8>;
+				reg = <0x00100000 0x00040000>;
+			};
+		};
+	};
+};

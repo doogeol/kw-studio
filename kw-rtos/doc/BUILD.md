@@ -740,7 +740,7 @@ cmake --build build/myboard --target smp_demo
 
 ## 확인한 환경
 
-macOS, CMake 3.30, Unix Makefiles, Apple clang, Python 3.12에서 돌려 보았다. Ninja, Linux, RISC-V GCC에서는 아직 돌려 보지 않았다.
+macOS, CMake 3.30, Unix Makefiles와 Ninja 1.13, Apple clang, Python 3.12에서 돌려 보았다. Linux, RISC-V GCC에서는 아직 돌려 보지 않았다.
 
 `arm-none-eabi-gcc`는 다음 여섯 버전이다 (2026-12-26). 10.3.1과 11.3.1은 xPack, 나머지는 Arm의 배포판이다.
 

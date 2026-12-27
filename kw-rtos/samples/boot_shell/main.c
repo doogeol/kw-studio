@@ -28,7 +28,10 @@ static uint32_t shell_stack[2048 / 4] __attribute__((aligned(KW_ARCH_STACK_BASE_
 
 /* For a debugger.
  * 디버거용이다. */
-KW_USED int boot_shell_devices;         /* the first error of a device, or 0 / 장치의 첫 오류 또는 0 */
+KW_USED int boot_shell_devices;         /* of kw_dev_init(1): how many devices failed, or KW_EBUSY; absent ones are
+                                         * not counted, kw_dev_error() has the error of each
+                                         * kw_dev_init(1)의 반환값으로 실패한 장치 수 또는 KW_EBUSY다. 없는 장치는
+                                         * 세지 않으며 장치별 오류는 kw_dev_error()로 확인한다. */
 KW_USED int boot_shell_update;          /* KW_OK, or why there is no update / KW_OK 또는 업데이트가 없는 이유 */
 
 static void start(void *arg)

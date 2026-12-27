@@ -1,4 +1,6 @@
-/* @NAME@: one thread that wakes up every second. */
+/* @NAME@: says that it runs, then one thread wakes up every second.
+ * 실행됐음을 알린 뒤 스레드 하나가 1초마다 깨어난다. */
+#include <kw/console.h>
 #include <kw/device.h>
 #include <kw/kw.h>
 #include <kw/kw_arch.h>
@@ -12,6 +14,8 @@ static void run(void *arg)
     (void)arg;
     (void)kw_dev_init(1);                   /* the devices that need a thread; one that fails: kw_dev_error()
                                              * 스레드가 필요한 장치다. 실패한 장치는 kw_dev_error()로 확인한다. */
+    kw_console_puts("@NAME@: running\n");    /* on the console of the board; without one it does nothing
+                                             * 보드 콘솔에 출력한다. 콘솔이 없으면 아무 일도 하지 않는다. */
     for (;;) {
         (void)kw_thread_sleep(KW_MS(1000));
         seconds++;

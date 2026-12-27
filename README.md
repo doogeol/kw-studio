@@ -67,13 +67,13 @@ python3 chain-test/run.py --board ref_m3 --rom kw-rom/build/ref_m3-make/rom.bin 
 | kw-rom, kw-bl1 | 위와 같고 프리셋만 `ref_m0-make`, `ref_m3-make` 등 | 완성된 기계어를 시뮬레이터에서, Cortex-M3 이상은 C 코드를 QEMU에서 |
 | chain-test | `python3 selftest.py` | 시험 도구 자신의 시험. 빌드한 파일이 필요 없다 |
 
-이름에서 `-make`를 뺀 프리셋은 Ninja를 쓴다. 이 저장소의 시험은 지금까지 Make로만 돌렸다.
+이름에서 `-make`를 뺀 프리셋은 Ninja를 쓴다. 이 저장소의 시험은 macOS에서 Make와 Ninja 1.13으로 돌렸다.
 
 ## 지금 상태
 
 - 돌아가는 것: 커널, 드라이버, 저장 장치의 검사, eMMC와 SPI NOR, 파일 시스템, 업데이트와 되돌리기, 모듈. 지원하는 보드와 확인한 범위는 [kw-rtos의 검증 상태](kw-rtos/README.md#검증-상태-중요)에 있다.
 - 임시 값: 기준 칩의 주소, 인터럽트 번호, 클록과 이름이 `x`로 시작하는 드라이버의 레지스터. 진짜 칩에 맞추는 순서는 [포팅 안내서](kw-rtos/doc/porting/GUIDE.md)에 있다.
-- 아직 해 보지 못한 것: 실제 칩, RISC-V, Ninja, Linux, 실제 직렬 포트, 워치독. [자세한 목록](docs/unverified.md)
+- 아직 해 보지 못한 것: 실제 칩, RISC-V, Linux, 실제 직렬 포트, 워치독. [자세한 목록](docs/unverified.md)
 - 부트 이미지의 검사는 CRC-32다. 깨진 이미지를 찾을 뿐 누가 만들었는지는 확인하지 않는다. 보안 부팅이 아니다.
 
 ## 다음에 읽을 것

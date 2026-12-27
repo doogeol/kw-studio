@@ -6,4 +6,10 @@
 cmake_minimum_required(VERSION 3.21)
 find_package(KwRtos REQUIRED HINTS $ENV{KW_ROOT})
 project(@NAME@ LANGUAGES C ASM)
-kw_add_image(@NAME@ COMPONENTS ${KW_FIRMWARE_COMPONENTS} SOURCES main.c)
+# A chip whose console is off by default, such as that of the simulator, has a file that switches it on.
+# 시뮬레이터 칩처럼 콘솔이 기본으로 꺼진 칩에는 콘솔을 켜는 파일이 있다.
+kw_chain_file(SOC console.overlay.dts console)
+if(console)
+  set(console DT_OVERLAYS ${console})
+endif()
+kw_add_image(@NAME@ COMPONENTS ${KW_FIRMWARE_COMPONENTS} SOURCES main.c ${console})
