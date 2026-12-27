@@ -1,0 +1,13 @@
+#include <qemu_m3/board.dts>
+
+/ {
+    model = "learn_m3";
+    aliases { auxclk = &labclk; };
+
+    labclk: lab-clock {
+        compatible = "learn,clock";
+        #clock-cells = <1>;
+        clock-frequency = <2000000>;
+        status = "okay";
+    };
+};

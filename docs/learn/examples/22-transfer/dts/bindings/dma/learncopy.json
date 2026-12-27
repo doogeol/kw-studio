@@ -1,0 +1,10 @@
+{
+  "doc": "실습용 RAM 복사기",
+  "compatible": "learn,copy",
+  "driver": "learncopy",
+  "class": "dma",
+  "cells": {"dma": 2},
+  "sources": ["dma/learncopy.c"],
+  "header": "dma/learncopy.h",
+  "data": "struct kw_dma_ctlr"
+}

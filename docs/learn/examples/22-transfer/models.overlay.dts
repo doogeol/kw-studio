@@ -1,0 +1,12 @@
+/* 물리 레지스터가 없는 실습용 장치 두 개 */
+ / {
+    i2c0: i2c {
+        compatible = "learn,register";
+        #address-cells = <1>;
+        #size-cells = <0>;
+    };
+    dma0: dma {
+        compatible = "learn,copy";
+        #dma-cells = <2>;
+    };
+};

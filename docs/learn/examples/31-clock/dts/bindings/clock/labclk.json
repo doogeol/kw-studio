@@ -1,0 +1,13 @@
+{
+  "doc": "0번 출력 하나와 사용 횟수를 갖는 가상 클록",
+  "compatible": "learn,clock",
+  "driver": "labclk",
+  "class": "clock",
+  "sources": ["clock/labclk.c"],
+  "header": "clock/labclk.h",
+  "data": "struct labclk_data",
+  "cells": {"clock": 1},
+  "fields": [
+    {"name": "hz", "type": "u32", "prop": "clock-frequency", "min": 1}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "doc": "실습용 센서가 붙은 I2C 버스",
+  "compatible": "learn,register",
+  "driver": "learnreg",
+  "class": "i2c",
+  "bus": "i2c",
+  "sources": ["i2c/learnreg.c"],
+  "header": "i2c/learnreg.h",
+  "data": "struct kw_i2c_bus"
+}

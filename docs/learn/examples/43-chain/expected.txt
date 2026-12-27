@@ -1,0 +1,9 @@
+chip kwref_arm_m3 4B03, 2 x cortex-m3, board ref_m3, medium emmc-boot, 16384 bytes of ROM
+ok      image bl1.img: BL1 version 0x1 for 4B03:0011
+ok      image lesson.img: firmware version 0x1 for 4B03:0011; no stand-in
+ok      good                      ROM, BL1 slot 1, firmware slot 3; core 1 released  [3.0 s]
+ok      direct                    ROM, firmware slot 3, bl1_slot 0  [0.6 s]
+ok      trial-by-firmware         trial word, request with 10 s, reset; slot 4 once with how 2; confirmed, how 1; on both paths  [5.2 s]
+ok      fw-trial-hang (C4 C5)     once with how 2 behind the BL1, once on the direct path; then always the old firmware  [5.6 s]
+ok      install-cut               30 cuts on both paths: never a header without its payload or its trial word; after 3 of them the BL1 tries the new image once; then, and after all others at once, slot 3; a second installation works  [27.7 s]
+5 passed, 0 failed, 0 not run

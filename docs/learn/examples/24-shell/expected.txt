@@ -1,0 +1,5 @@
+
+kw-rtos shell. Type 'help'.
+kw> copy sample
+복사한 단어 = sample (7바이트 할당 요청)
+사용 중인 힙 블록 = 0, copy 로그 = 1건

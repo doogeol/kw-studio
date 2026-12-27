@@ -1,0 +1,23 @@
+/* rammmc 모델은 앞 12개 섹터만 기억한다. 전부 실습용이다.
+ * 실제 장치의 부팅 영역에 이 배치를 옮기면 안 된다. */
+ / {
+    emmc0: mmc {
+        compatible = "test,ram-mmc";
+        #address-cells = <1>;
+        #size-cells = <0>;
+        card@0 {
+            compatible = "mmc-card";
+            reg = <0>;
+            partitions {
+                compatible = "fixed-partitions";
+                #address-cells = <1>;
+                #size-cells = <1>;
+                partition@0 {
+                    label = "scratch";
+                    kw,index = <8>;
+                    reg = <0 0x1800>;
+                };
+            };
+        };
+    };
+};

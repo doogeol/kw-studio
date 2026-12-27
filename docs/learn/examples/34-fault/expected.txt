@@ -1,0 +1,2 @@
+스레드=victim 예외 번호=6 원인=undefined instruction
+CFSR=0x00010000 PC 일치=1 스레드 종료 가능=1
