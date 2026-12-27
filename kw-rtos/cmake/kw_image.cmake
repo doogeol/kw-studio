@@ -539,7 +539,10 @@ function(kw_boot_image image out)
   get_property(dir GLOBAL PROPERTY KW_SET_${image}_DIR)
   include(${dir}/gen/devicetree_generated.cmake)       # the memory map
   set(img ${dir}/${image}.img)
+  # Removed first: kwimg.py may refuse its arguments before it touches the file, and Ninja leaves the result of a command
+  # that fails. An image file of an earlier build could be flashed by mistake.
   add_custom_command(OUTPUT ${img}
+    COMMAND ${CMAKE_COMMAND} -E rm -f ${img}
     COMMAND ${KW_PYTHON} -B ${KW_ROOT}/scripts/kwimg.py pack $<TARGET_FILE:${image}.elf> -o ${img} --cpu ${KW_CPU} ${ids}
             --version ${VERSION} --min-bl1 ${MIN_BL1} --min-rom ${MIN_ROM} --rollback ${ROLLBACK_LEVEL}
             --code-ram ${KW_DT_CODE_RAM_BASE}:${KW_DT_CODE_RAM_SIZE} --loader-size ${KW_DT_LOADER_RAM_SIZE}

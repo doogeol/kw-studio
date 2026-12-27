@@ -167,16 +167,16 @@ class Derived(BuildSystem):
         self.expect(self.cmake(tree, '-DKW_BOARD=inc', f'-DKW_EXTRA_ROOTS={far}'), 0)
         self.assertIn('.baud = 9600u,', self.read(generated))
         self.assertNotIn('.clk = { &kw_dev_clkc, 42u }', self.read(generated))
-        self.expect(self.build(tree, 'cmake_check_build_system'), 0)
+        self.expect(self.check_configured(tree), 0)
         self.tick()
         self.put(os.path.join(far, 'boards/inc/more/speed.txt'), speed % 19200)
-        r = self.build(tree, 'cmake_check_build_system')
+        r = self.check_configured(tree)
         self.expect(r, 0)
         self.assertIn('.baud = 19200u,', self.read(generated), r.text[-1000:])
         self.put(os.path.join(far, 'soc/clk42/soc.dtsi'), '#include <kwref_arm/soc.dtsi>\n/delete-node/ &{/soc/clock-controller@40000000/clock@1};\n'
                  '&clkc {\n\tclock@2a {\n\t\treg = <KWREF_CLK_UART0>;\n\t\tkw,parent = <KWREF_CLK_BUS>;\n\t};\n};\n')
         self.put(os.path.join(far, 'soc/clk42/kwref_clocks.h'), re.sub(r'(#define KWREF_CLK_UART0 +)\d+', r'\g<1>42', clocks))
-        self.expect(self.build(tree, 'cmake_check_build_system'), 0)
+        self.expect(self.check_configured(tree), 0)
         self.assertIn('.clk = { &kw_dev_clkc, 42u }', self.read(generated))
 
     def test_firmware_without_the_driver_model(self):

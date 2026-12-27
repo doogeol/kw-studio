@@ -294,6 +294,7 @@ class Lines(SmallTree):
 
     def test_size(self):
         self.expect(self.kw('size', '--all'), 2, 'no image has been built')
+        self.write('build/base-make/CMakeCache.txt', '')
         self.write('build/base-make/images/app/size.json', '{}')
         r = self.kw('-n', 'size', '--md', '-o', 'x.md')
         self.assertRegex(self.lines(r)[0], r'kwsize.py report --md -o x.md build/base-make/images/app/size.json$')

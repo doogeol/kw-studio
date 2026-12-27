@@ -54,7 +54,9 @@ class SmallTree(ToolTest):
         self.write(f'boards/{name}/board.cmake', text)
 
     def image(self, board, name='app', files=('elf', 'bin')):
-        """What a build leaves of an image. Returns its directory."""
+        """What a build with Make leaves of an image. Returns its directory. The cache tells kw, where Ninja is there, that
+        this tree is the one in use."""
+        self.write(f'build/{board}-make/CMakeCache.txt', '')
         folder = f'build/{board}-make/images/{name}'
         for ending in files:
             self.write(f'{folder}/{name}.{ending}', '')

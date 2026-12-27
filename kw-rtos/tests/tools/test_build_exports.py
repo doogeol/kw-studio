@@ -218,13 +218,15 @@ class Built(Exports):
         # An SDK that is renewed in place: its flags are read while CMake configures, so the build configures again.
         with open(os.path.join(sdk, 'cflags.txt'), encoding='utf-8') as f:
             flags = f.read()
-        self.write_file(os.path.join(sdk, 'cflags.txt'), flags.replace('-Os\n', '-O1\n'))
-        later = os.stat(os.path.join(out, 'CMakeCache.txt')).st_mtime + 5
-        os.utime(os.path.join(sdk, 'cflags.txt'), (later, later))
-        self.expect(self.build(out), 0)
-        with open(os.path.join(out, 'compile_commands.json') if os.path.exists(os.path.join(out, 'compile_commands.json')) else
-                  os.path.join(out, 'CMakeFiles/xtwo.obj.dir/flags.make'), encoding='utf-8') as f:
+        # The time stamp is that of now: with one in the future Ninja configures again and again, and gives up.
+        self.put(os.path.join(sdk, 'cflags.txt'), flags.replace('-Os\n', '-O1\n'))
+        self.expect(self.build(out), 0, 'Configuring done')
+        with open(os.path.join(out, 'build.ninja' if self.generator == base.NINJA else 'CMakeFiles/xtwo.obj.dir/flags.make'),
+                  encoding='utf-8') as f:
             self.assertIn(' -O1', f.read())
+        r = self.build(out)
+        self.expect(r, 0)
+        self.assertNotIn('Configuring done', r.text)            # once is enough
         # A priority that the firmware does not have is refused by the build, not by the board.
         self.write_file(self.at('elsewhere/plain.c'), 'int main(void) { return 0; }\n')
         with open(self.at('elsewhere/CMakeLists.txt'), 'a', encoding='utf-8') as f:

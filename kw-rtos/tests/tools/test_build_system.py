@@ -123,6 +123,10 @@ class BuildSystem:
             cmd += ['--target', target]
         return run(cmd)
 
+    def check_configured(self, tree):
+        """The first step of every build, alone: CMake configures again if one of its inputs is newer. Nothing is compiled."""
+        return self.build(tree, 'build.ninja' if self.generator == NINJA else 'cmake_check_build_system')
+
     @contextlib.contextmanager
     def edit(self, name, append='', swap=()):
         """A file of the copy with another text, inside the with block only."""
