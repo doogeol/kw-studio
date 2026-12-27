@@ -1,4 +1,4 @@
-/* The console and the driver of the CMSDK UART on the chip that they are made for: polled output at boot, output and input
+/* The console and the driver of the UART on the chip that they are made for: polled output at boot, output and input
  * through interrupts and rings, both directions at once, flush, suspend and resume, and the record of a fault printed by
  * its handler. The runner feeds INPUT into the UART and compares what comes out of it. */
 #include "../kernel/test_image.h"
@@ -7,6 +7,7 @@
 #include <kw/device.h>
 #include <kw/drivers/serial.h>
 #include <kw/kw_fault.h>
+#include "uart_input.h"
 
 /* The runner reads these. */
 KW_USED volatile uint32_t failed_at, others, echoed;
@@ -33,7 +34,7 @@ int kw_fault_hook(const kw_fault_info_t *f)
 static void bad_thread(void *arg)
 {
     (void)arg;
-    (void)*(volatile uint32_t *)0x70000000u;
+    TEST_CRASH();
 }
 
 static void other(void *arg)
@@ -63,7 +64,7 @@ static void main_thread(void *arg)
     for (i = 0; i < 40u; i++)
         write_line(i);
     MUST(kw_serial_flush(KW_DT_CONSOLE, 1000) == KW_OK);
-    MUST(others != before);                     /* the flush has blocked */
+    MUST(others != before || UART_SENDS_AT_ONCE);       /* the flush has blocked */
     do {                                        /* what comes in goes out again */
         n = kw_serial_read(KW_DT_CONSOLE, b, sizeof(b), 2000);
         MUST(n > 0 && kw_serial_write(KW_DT_CONSOLE, b, (uint32_t)n) == n);
@@ -83,6 +84,7 @@ int main(void)
 {
     kw_kernel_init();
     MUST(kw_dev_init(0) == 0 && kw_dev_is_ready(KW_DT_CONSOLE));
+    uart_input_wait();
     kw_console_puts("boot\n");
     (void)kw_thread_create(&tmain, "main", main_thread, NULL, smain, sizeof(smain), 4, KW_AFFINITY_ANY);
     (void)kw_thread_create(&tother, "other", other, NULL, sother, sizeof(sother), 6, KW_AFFINITY_ANY);

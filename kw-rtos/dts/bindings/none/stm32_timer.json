@@ -1,0 +1,5 @@
+{
+  "doc": "General purpose timer of the STM32F2 (ST RM0033, TIM2 to TIM5): one up-counter of 16 or 32 bits with one line. No driver yet: whoever enables a node serves its line in kw_soc_irq()",
+  "compatible": "st,stm32-timer",
+  "driver": null
+}

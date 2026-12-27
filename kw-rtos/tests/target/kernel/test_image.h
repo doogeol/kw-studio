@@ -23,4 +23,12 @@ static inline void __attribute__((noreturn)) finish(uint32_t code) { test_exit(c
 #define TEST_LINE 3u
 #endif
 
+/* A fault of the calling thread: a store where nothing is, or, on a machine that lets such an access pass, an undefined
+ * instruction. */
+#ifdef TEST_NO_BUS_ERRORS
+#define TEST_CRASH() __asm volatile("udf #0")
+#else
+#define TEST_CRASH() (*(volatile uint32_t *)0x70000000u = 1u)
+#endif
+
 #endif /* TEST_IMAGE_H */

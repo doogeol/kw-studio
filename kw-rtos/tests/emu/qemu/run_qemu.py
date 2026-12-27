@@ -2,9 +2,9 @@
 """Runs test firmware (tests/target/) on QEMU and compares what it leaves behind.
 
   run_qemu.py MACHINE FIRMWARE.elf [name=value ...]
-    MACHINE         of qemu-system-arm: mps2-an385, mps2-an386, mps2-an500
+    MACHINE         of qemu-system-arm: mps2-an385, mps2-an386, mps2-an500, netduino2
     shift=<n>[,<n>...]  one run each; an instruction takes 2^n ns, so the ticks fall on other instructions. Default 5: 32 ns,
-                    nearly the 40 ns of the 25 MHz of these machines
+                    nearly the 40 ns of the 25 MHz of the MPS2
     ram=no          the data RAM in use is not filled with 0xA5 before the start (QEMU would fill it again at every reset)
     block=<field>:<value>[,...]     information block of the stage before (kw/boot_share.h) with these fields; the CRC fits,
                     unless crc is among them. block=no: none. Default: a valid block of a chip with one core
@@ -34,6 +34,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +45,9 @@ QEMU = 'qemu-system-arm'
 NAMES = ('shift', 'ram', 'block', 'entry', 'exit', 'expect', 'text', 'input', 'stack', 'files', 'output', 'limit')
 PSRAM = {'mps2-an500': 0x60000000}                                              # 16 MB: Arm DAI 0500, memory map
 PSRAM_ELSE = 0x21000000                                                         # Arm DAI 0385D, table 3-1
+# The USART of these machines throws away what arrives while it is off: the input would be gone before the firmware has started.
+# So the firmware says when it is on, and stands still until the first byte is there (tests/target/qemu/uart_input.h).
+INPUT_WAITS = {'netduino2': b'ready\n'}
 FILL = 0xA5                                                                     # of RAM before the start
 STACKS = ('kw_arch_hstack', 'kw_arm_istack')
 INFO = 4                                                                        # information block: kw/boot_share.h
@@ -87,10 +91,11 @@ def qemu(machine, shift, folder, more, cpu_limit, given=''):
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit + 1))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
+    sign = INPUT_WAITS.get(machine) if given else None
     with open(os.path.join(folder, 'input'), 'wb') as file:
         file.write(given.encode())
     with open(os.path.join(folder, 'output'), 'w+b') as out, open(os.path.join(folder, 'input'), 'rb') as file:
-        child = subprocess.Popen(command, cwd=folder, stdin=file, stdout=out, stderr=subprocess.STDOUT,
+        child = subprocess.Popen(command, cwd=folder, stdin=subprocess.PIPE if sign else file, stdout=out, stderr=subprocess.STDOUT,
                                  start_new_session=True, preexec_fn=limits)
 
         def end(*_):
@@ -101,6 +106,8 @@ def qemu(machine, shift, folder, more, cpu_limit, given=''):
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, lambda *_: (end(), sys.exit(1)))
         try:
+            if sign:
+                give_later(child, sign, given.encode(), os.path.join(folder, 'output'))
             status = child.wait(WALL)
         except subprocess.TimeoutExpired:
             status = f'no end within {WALL} s'
@@ -112,6 +119,21 @@ def qemu(machine, shift, folder, more, cpu_limit, given=''):
     if status in (-signal.SIGXCPU, -signal.SIGKILL):
         status = f'no end within {cpu_limit} s of CPU time'
     return status, text
+
+
+def give_later(child, sign, given, output):
+    """Writes the input when the firmware has written `sign`."""
+    end = time.monotonic() + WALL
+    while child.poll() is None and time.monotonic() < end:
+        with open(output, 'rb') as f:
+            if sign in f.read():
+                try:
+                    child.stdin.write(given)
+                    child.stdin.close()
+                except BrokenPipeError:                                         # it has ended meanwhile
+                    pass
+                return
+        time.sleep(0.002)
 
 
 def compare(have, want):

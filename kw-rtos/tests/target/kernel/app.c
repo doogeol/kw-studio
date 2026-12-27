@@ -110,7 +110,7 @@ int kw_fault_hook(const kw_fault_info_t *f)
 static void bad_thread(void *arg)
 {
     (void)arg;
-    *(volatile uint32_t *)0x70000000u = 1u;             /* nothing is there */
+    TEST_CRASH();
     finish(0xE010);
 }
 
@@ -264,9 +264,11 @@ static void check_lines(void)
         finish(0xE00E);
 }
 
-/* A write to an address where nothing answers. */
+/* What TEST_CRASH() ends in. */
 #ifdef __ARM_ARCH_6M__
 #define VECTOR KW_FAULT_HARD
+#elif defined(TEST_NO_BUS_ERRORS)
+#define VECTOR KW_FAULT_USAGE
 #else
 #define VECTOR KW_FAULT_BUS
 #endif

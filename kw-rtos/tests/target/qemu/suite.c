@@ -6,6 +6,7 @@
 #include <kw/drv_arch.h>
 #include "kw_internal.h"
 #include "../test_host.h"
+#include "bench_timer.h"
 
 int kw_test_checks, kw_test_failures;
 kw_thread_t runner_thread;
@@ -93,7 +94,7 @@ void kw_sim_isr(uint32_t core, void (*fn)(void *), void *arg)
     CHECK(core == 0u && isr_fn == NULL);
     isr_arg = arg;
     isr_fn = fn;
-    *(volatile uint32_t *)0xE000E200u = 1u << KW_DT_TIMER1_IRQ;         /* NVIC_ISPR0 */
+    ((volatile uint32_t *)0xE000E200u)[BENCH_LIMIT_IRQ / 32u] = 1u << BENCH_LIMIT_IRQ % 32u;      /* NVIC_ISPR */
     __asm volatile("dsb\n isb" : : : "memory");
     CHECK(isr_fn == NULL);
 }
@@ -102,7 +103,7 @@ void kw_irq_dispatch(uint32_t line)
 {
     void (*fn)(void *) = isr_fn;
 
-    if (line != KW_DT_TIMER1_IRQ || !fn)
+    if (line != BENCH_LIMIT_IRQ || !fn)
         test_exit(0xE0FFu);
     isr_fn = NULL;
     fn(isr_arg);
@@ -133,7 +134,7 @@ int main(void);
 int main(void)
 {
     kw_kernel_init();
-    if (kw_arch_irq_enable(KW_DT_TIMER1_IRQ, KW_DT_TIMER1_IRQ_PRIO) != KW_OK ||
+    if (kw_arch_irq_enable(BENCH_LIMIT_IRQ, BENCH_LIMIT_PRIO) != KW_OK ||
         kw_thread_create(&runner_thread, "runner", runner, NULL, runner_stack, sizeof(runner_stack), 10,
                          KW_AFFINITY_ANY) != KW_OK)
         test_exit(0xE0FEu);

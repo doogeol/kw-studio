@@ -24,6 +24,8 @@ list(JOIN kw_boards "," kw_boards)
 set(emu ${kwbuild} --boards ${kw_boards} --keep-going)
 # The boards that run on QEMU. QEMU is optional: without it check-all leaves them out.
 kw_boards_of_soc(mps2 kw_boards)
+kw_boards_of_soc(stm32f205 kw_i)
+list(APPEND kw_boards ${kw_i})
 list(JOIN kw_boards "," kw_boards)
 set(qemu ${kwbuild} --boards ${kw_boards} --keep-going --target check-qemu)
 set(qemu_of_all)

@@ -1,0 +1,26 @@
+/* The USART of the STM32F2 on the simulated board: an overlay of boards/sim/board.dts. */
+/ {
+	aliases {
+		uart0 = &usart1;
+	};
+
+	chosen {
+		stdout-path = &usart1;
+	};
+
+	pclk2: clock-60000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <60000000>;
+	};
+};
+
+&bus {
+	usart1: serial@4000 {
+		compatible = "st,stm32-usart";
+		reg = <0x4000 0x400>;
+		interrupts = <4 1>;
+		clocks = <&pclk2>;
+		current-speed = <115200>;
+	};
+};

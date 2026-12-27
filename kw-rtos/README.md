@@ -22,6 +22,7 @@
 | Cortex-M3 포트 (주 사용 CPU) | 커널 전체를 기계어로 시뮬레이터(`scripts/kwemu`)에서 돌려 통과 (`check-emu` 타깃, 보드 `emu_m3`, `emu_m3_s`): 1~4코어, 소프트웨어 락과 락 셀, 전역 배타 모니터가 있는 버스의 `LDREX`/`STREX`, 실행 순서 세 가지, 코어 시작의 여러 상황(이전 부팅의 찌꺼기, 늦게 오는 코어, 없는 코어), 락 포화, 인터럽트 선, `PRIMASK`와 `BASEPRI`, 폴트 기록과 스레드 제거, MPU 스택 가드, 스레드 CPU 시간. 실제 칩과는 아직 견주지 않았다 |
 | Cortex-M0, M0+ 포트 | 같은 시험을 보드 `emu_m0`, `emu_m0_s`, `emu_m0p`에서 통과 (`LDREX`/`STREX`, `BASEPRI`처럼 ARMv6-M에 없는 것은 빼고). `smp_demo`도 리셋부터 돈다 |
 | Cortex-M3, M4F, M7F를 QEMU에서 | 한 코어로 QEMU(`mps2-an385`, `an386`, `an500`)에서 돌려 통과 (`check-qemu` 타깃): 호스트의 커널 스위트와 커널 전체, 폴트 기록, `BASEPRI`, FPU 문맥, MPU 스택 가드, `LDREX`/`STREX`, 드라이버 코어. 결함을 심어 시험이 찾아내는지도 본다. **QEMU로 알 수 없는 것**: 캐시, 장벽, 사이클 수, 여러 코어 ([doc/qemu.md](doc/qemu.md)) |
+| STM32F205 (보드 `netduino2`) | 실제 칩으로 옮긴 예. QEMU(`netduino2`)에서 예제와 커널 시험을 돌려 통과 (`check-qemu` 타깃): 스레드와 인터럽트, MPU 스택 가드, 콘솔의 송수신. **실제 보드에서는 돌려 보지 않았다.** 클록, 핀, 보드레이트는 QEMU로 알 수 없다 ([doc/qemu.md](doc/qemu.md#실제-칩의-보드-stm32f205)) |
 | 링커 스크립트와 시작 코드 | 시뮬레이터에서 통과 (`check-emu` 타깃). 시작 코드는 모든 Cortex-M이 같은 소스를 쓴다. 벡터 표는 이미지마다 빌드할 때 검사한다 |
 | RISC-V 포트 (`arch/riscv/`, `soc/kwref_rv32/`, `boards/ref_rv32/`) | **코드만 있다. 한 번도 어셈블하지 못했고 CPU에서 돌려 보지도 못했다.** RISC-V 컴파일러가 없어서 C 파일은 clang으로 문법과 타입만 검사하고, 시작 코드와 트랩 코드는 해석기로 돌려 본다 (`tests/emu/test_riscv.py`). 타이머, 인터럽트 컨트롤러, 폴트 처리의 C 코드는 실행해 본 적이 없다. 이 보드는 `boards` 타깃과 `kwbuild.py --boards all`에 들어가지 않는다 |
 | 실제 하드웨어 동작 | **미검증.** 보드가 없어 실기에서 돌려 보지 못했다 |

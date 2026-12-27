@@ -1,0 +1,14 @@
+{
+  "doc": "USART of the STM32F2 and of its relatives with the registers SR, DR and BRR (ST RM0033, chapter USART), as an asynchronous port. One line. Needs at least 16 clocks per bit, 65535 at most",
+  "compatible": "st,stm32-usart",
+  "driver": "stm32_usart",
+  "class": "serial",
+  "sources": ["serial/stm32_usart.c"],
+  "header": "serial/stm32_usart.h",
+  "data": "struct stm32_usart_data",
+  "isr": true,
+  "fields": [
+    {"name": "res",  "type": "res"},
+    {"name": "baud", "type": "u32", "prop": "current-speed", "default": 115200, "min": 1200, "max": 4000000}
+  ]
+}

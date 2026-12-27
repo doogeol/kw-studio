@@ -1,0 +1,162 @@
+/*
+ * ST STM32F205: a Cortex-M3 with 128 KB of RAM. Code runs in the flash, where it lies.
+ *
+ * These numbers are not placeholders. Sources:
+ *   RM0033  reference manual of the STM32F205 to F217   memory map, vector table, clock tree
+ *   PM0056  programming manual of the Cortex-M3         priority bits, MPU
+ *   DS6329  data sheet of the STM32F205                 sizes of the memories
+ * Addresses, sizes and priority bits are those of QEMU's machine netduino2 as well. Its interrupt controller has 96 lines, the
+ * chip 81.
+ *
+ * A device is off until a board enables it. The board also gives it its clock (RCC) and its pins: no driver does that yet.
+ */
+#include "armv7-m.dtsi"
+
+&nvic {
+	arm,num-irq-priority-bits = <4>;
+};
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		kw,code-ram = &flash;
+		kw,data-ram = &sram;
+		kw,loader-ram-size = <0x4000>;	/* as on the other boards; nothing loads into this flash through a loader in RAM */
+		kw,irq-lines = <81>;
+	};
+
+	/* Program memory, seen a second time at address 0, where the core starts. The CPU cannot store into it: the free part of
+	 * "code RAM" is no place for loadable modules. */
+	flash: memory@8000000 {
+		device_type = "memory";
+		reg = <0x08000000 0x100000>;		/* 1 MB, the largest type; a smaller one changes it in its board.dts */
+	};
+
+	sram: memory@20000000 {
+		device_type = "memory";
+		reg = <0x20000000 0x20000>;		/* SRAM1 112 KB and SRAM2 16 KB, without a gap */
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 { compatible = "arm,cortex-m3"; reg = <0>; };
+	};
+
+	/* The clocks as kw_board_clock_init() of the board leaves them, the fastest that the chip allows. */
+	sysclk: clock-120000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <120000000>;
+	};
+
+	pclk1: clock-30000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <30000000>;
+	};
+
+	pclk2: clock-60000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <60000000>;
+	};
+
+	timclk1: clock-apb1-timers {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <60000000>;		/* twice pclk1, because its divider is not 1 */
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* Priorities (second cell) are the choice of this file, not a fact of the chip: 0 most urgent .. 15. One for all
+		 * lines: every further level needs more handler stack (drivers/core/kw_irq.c). */
+		tim2: timer@40000000 {
+			compatible = "st,stm32-timer";
+			reg = <0x40000000 0x400>;
+			interrupts = <28 3>;
+			clocks = <&timclk1>;
+			status = "disabled";
+		};
+
+		tim3: timer@40000400 {
+			compatible = "st,stm32-timer";
+			reg = <0x40000400 0x400>;
+			interrupts = <29 3>;
+			clocks = <&timclk1>;
+			status = "disabled";
+		};
+
+		tim4: timer@40000800 {
+			compatible = "st,stm32-timer";
+			reg = <0x40000800 0x400>;
+			interrupts = <30 3>;
+			clocks = <&timclk1>;
+			status = "disabled";
+		};
+
+		tim5: timer@40000c00 {
+			compatible = "st,stm32-timer";
+			reg = <0x40000c00 0x400>;
+			interrupts = <50 3>;
+			clocks = <&timclk1>;
+			status = "disabled";
+		};
+
+		usart1: serial@40011000 {
+			compatible = "st,stm32-usart";
+			reg = <0x40011000 0x400>;
+			interrupts = <37 3>;
+			clocks = <&pclk2>;
+			status = "disabled";
+		};
+
+		usart2: serial@40004400 {
+			compatible = "st,stm32-usart";
+			reg = <0x40004400 0x400>;
+			interrupts = <38 3>;
+			clocks = <&pclk1>;
+			status = "disabled";
+		};
+
+		usart3: serial@40004800 {
+			compatible = "st,stm32-usart";
+			reg = <0x40004800 0x400>;
+			interrupts = <39 3>;
+			clocks = <&pclk1>;
+			status = "disabled";
+		};
+
+		uart4: serial@40004c00 {
+			compatible = "st,stm32-usart";
+			reg = <0x40004c00 0x400>;
+			interrupts = <52 3>;
+			clocks = <&pclk1>;
+			status = "disabled";
+		};
+
+		uart5: serial@40005000 {
+			compatible = "st,stm32-usart";
+			reg = <0x40005000 0x400>;
+			interrupts = <53 3>;
+			clocks = <&pclk1>;
+			status = "disabled";
+		};
+
+		usart6: serial@40011400 {
+			compatible = "st,stm32-usart";
+			reg = <0x40011400 0x400>;
+			interrupts = <71 3>;
+			clocks = <&pclk2>;
+			status = "disabled";
+		};
+	};
+};

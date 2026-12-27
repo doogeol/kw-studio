@@ -8,24 +8,44 @@ if(NOT KW_QEMU_ARM)
   message(STATUS "kw-rtos: no qemu-system-arm: the test firmware is built, but the tests qemu.* are left out")
 endif()
 # The machine stands in the runner of the board, once: kw run and the tests start the same one.
-if(NOT KW_RUNNER_RUN MATCHES "-M (mps2-[a-z0-9]+)")
-  message(FATAL_ERROR "Board ${KW_BOARD}: KW_RUNNER_RUN names no machine (-M mps2-...)")
+if(NOT KW_RUNNER_RUN MATCHES "-M ([a-z0-9-]+)")
+  message(FATAL_ERROR "Board ${KW_BOARD}: KW_RUNNER_RUN names no machine (-M ...)")
 endif()
 set(machine ${CMAKE_MATCH_1})
 
+# What differs with the chip. MPS2: programs that drive a timer of the CMSDK themselves, that load modules into code RAM or that
+# move the image within it. The STM32F205 has other timers, and its "code RAM" is flash.
 set(components kernel work arch arch_kernel arch_common soc boot libc crc)
-# A tick every 6000 cycles of the 25 MHz, 7500 instructions with shift=5 of the runner; threads of one priority change at
-# every tick.
-set(small KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=512 KW_CFG_TIME_SLICE_TICKS=1)
+set(start ${components})                            # of the programs that have the hooks of soc and board themselves
+if("mps2" IN_LIST KW_SOC_CHAIN)
+  set(MPS2 ON)
+  set(bench bench.overlay.dts)
+  set(line KW_DT_TIMER0_IRQ)
+  set(clock_hz 25000000)
+  set(fast_hz 6000000)
+  set(level_1 0x20)                                 # 3 bits of priority
+else()
+  set(MPS2 OFF)
+  set(bench bench_stm32.overlay.dts)
+  set(line KW_DT_TIM2_IRQ)
+  set(clock_hz 120000000)
+  set(fast_hz 28800000)
+  set(level_1 0x10)                                 # 4 bits
+  add_compile_definitions(TEST_NO_BUS_ERRORS)       # QEMU lets every access of this machine pass: ../kernel/test_image.h
+  list(APPEND components board)                     # the clock hook
+endif()
+# A tick every 6000 cycles of the 25 MHz of the MPS2, or as long on another chip: 7500 instructions with shift=5 of the runner;
+# threads of one priority change at every tick.
+set(small KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=${fast_hz} KW_CFG_HANDLER_STACK_SIZE=512 KW_CFG_TIME_SLICE_TICKS=1)
 
 # qemu_image(<name> <source>... [DEFINES <macro>[=<value>]...] [<arguments of kw_add_image>])
-#   The program with bench.c: TEST_LINE is the line of timer 0.
+#   The program with bench.c: TEST_LINE is the line of the first timer.
 function(qemu_image name)
   cmake_parse_arguments(A "" "" "DEFINES;CONFIG;DT_OVERLAYS" ${ARGN})
   kw_add_image(${name} COMPONENTS ${components}
     SOURCES ${A_UNPARSED_ARGUMENTS} bench.c CONFIG ${small} ${A_CONFIG} PIN ${KW_PINS_ONE_CORE}
-    DT_OVERLAYS bench.overlay.dts ${A_DT_OVERLAYS})
-  qemu_defines(${name} TEST_LINE=KW_DT_TIMER0_IRQ ${A_DEFINES})
+    DT_OVERLAYS ${bench} ${A_DT_OVERLAYS})
+  qemu_defines(${name} TEST_LINE=${line} ${A_DEFINES})
 endfunction()
 
 # qemu_defines(<image> <macro>[=<value>]...): for every source of the image
@@ -41,6 +61,9 @@ set(quick kern_app kern_faults_0 kern_mask_basepri kern_fpu kern_edge kern_app_g
 
 # qemu_test(<name> <image> [<argument of run_qemu.py>...])
 function(qemu_test name image)
+  if(image IN_LIST KW_BOARD_SKIP_IMAGES)              # board.cmake says why
+    return()
+  endif()
   set_property(GLOBAL APPEND PROPERTY KW_QEMU_IMAGES ${image})
   set(labels qemu)
   if(name IN_LIST quick)
@@ -60,7 +83,7 @@ list(FILTER suite EXCLUDE REGEX "KW_CFG_(FW|SHELL|FS|MODULES)")
 # n tests ran, or more: the number at the time of writing, so that none gets lost. suite.c compares with the list of the suite
 function(suite_image name)
   kw_add_image(${name} COMPONENTS ${components} fmt SOURCES suite.c ${ARGN} PIN ${KW_PINS_ONE_CORE}
-    DT_OVERLAYS bench.overlay.dts)
+    DT_OVERLAYS ${bench})
   get_property(targets GLOBAL PROPERTY KW_SET_${name}_TARGETS)
   foreach(target ${targets})
     target_include_directories(${target} BEFORE PRIVATE suite ${KW_ROOT}/tests/harness)
@@ -83,7 +106,13 @@ qemu_image(kern_app ../kernel/app.c)
 qemu_test(kern_app kern_app shift=5,6,7 expect=started:1,stage:3,lines_seen:3)
 
 # ---- faults: every kind with its record, and its ends (faults.c)
-foreach(last 0 1 2 3 4 6 7)
+set(ends 0 1 2 3 4 6 7)
+set(basepri_ends 1 2 3 6)
+if(NOT MPS2)                                        # all others begin with bus errors
+  set(ends 7)
+  set(basepri_ends)
+endif()
+foreach(last ${ends})
   set(config)
   set(least 10)
   if(last EQUAL 2)
@@ -100,11 +129,11 @@ if(KW_CPU_ISA STREQUAL "v7m-fp")
   qemu_test(kern_faults_nofpu kern_faults_nofpu entry=bench_entry expect=kinds:12,failed_at:0)
 endif()
 
-# ---- the kernel masks with BASEPRI instead of PRIMASK: 0x20, the levels 1 to 7 of the devicetree
-set(basepri KW_CFG_KERNEL_IRQ_PRIO=0x20)
+# ---- the kernel masks with BASEPRI instead of PRIMASK: all levels of the devicetree but 0
+set(basepri KW_CFG_KERNEL_IRQ_PRIO=${level_1})
 qemu_image(kern_app_basepri ../kernel/app.c CONFIG ${basepri})
 qemu_test(kern_app_basepri kern_app_basepri shift=5,6,7 expect=started:1,stage:3,lines_seen:3)
-foreach(last 1 2 3 6)
+foreach(last ${basepri_ends})
   set(config CONFIG ${basepri})
   if(last EQUAL 2)
     list(APPEND config KW_CFG_DRIVER_MODEL=0)
@@ -112,13 +141,15 @@ foreach(last 1 2 3 6)
   qemu_image(kern_faults_basepri_${last} faults.c DEFINES LAST=${last} ${config})
   qemu_test(kern_faults_basepri_${last} kern_faults_basepri_${last} expect=kinds:>11,failed_at:0)
 endforeach()
-# What is masked, with either register, and with the form for the erratum of early Cortex-M7.
-qemu_image(kern_mask_primask mask.c CONFIG KW_CFG_DRIVER_MODEL=0)
-qemu_image(kern_mask_basepri mask.c CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_KERNEL_IRQ_PRIO=0x60)
-qemu_image(kern_mask_erratum mask.c CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_KERNEL_IRQ_PRIO=0x60 KW_CFG_ARM_M7_BASEPRI_ERRATUM=1)
-foreach(kind primask basepri erratum)
-  qemu_test(kern_mask_${kind} kern_mask_${kind} shift=4,5,6 expect=failed_at:0,rounds:2000)
-endforeach()
+if(MPS2)
+  # What is masked, with either register, and with the form for the erratum of early Cortex-M7.
+  qemu_image(kern_mask_primask mask.c CONFIG KW_CFG_DRIVER_MODEL=0)
+  qemu_image(kern_mask_basepri mask.c CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_KERNEL_IRQ_PRIO=0x60)
+  qemu_image(kern_mask_erratum mask.c CONFIG KW_CFG_DRIVER_MODEL=0 KW_CFG_KERNEL_IRQ_PRIO=0x60 KW_CFG_ARM_M7_BASEPRI_ERRATUM=1)
+  foreach(kind primask basepri erratum)
+    qemu_test(kern_mask_${kind} kern_mask_${kind} shift=4,5,6 expect=failed_at:0,rounds:2000)
+  endforeach()
+endif()
 
 # ---- FP registers of threads and handlers
 if(KW_CPU_ISA STREQUAL "v7m-fp")
@@ -179,26 +210,29 @@ endforeach()
 set(plain COMPONENTS ${components} PIN ${KW_PINS_ONE_CORE})
 kw_add_image(layout       ${plain} SOURCES ../layout/main.c)
 kw_add_image(layout_lto   ${plain} SOURCES ../layout/main.c LTO ON)
-kw_add_image(kern_layout_moved ${plain} SOURCES ../layout/main.c DT_OVERLAYS moved.overlay.dts)
 foreach(image layout layout_lto)
   qemu_test(${image} ${image} block=no "text=layout ok\\n")
 endforeach()
-qemu_test(kern_layout_moved kern_layout_moved block=no entry=reset "text=layout ok\\n")
-qemu_image(kern_app_moved ../kernel/app.c DT_OVERLAYS moved.overlay.dts)
-qemu_test(kern_app_moved kern_app_moved entry=reset expect=started:1,stage:3)
-qemu_image(kern_cpu cpu.c CONFIG KW_CFG_CPU_HZ=25000000)
-qemu_test(kern_cpu kern_cpu shift=5,6 expect=failed_at:0,cycles_per_tick:25000)
+if(MPS2)
+  kw_add_image(kern_layout_moved ${plain} SOURCES ../layout/main.c DT_OVERLAYS moved.overlay.dts)
+  qemu_test(kern_layout_moved kern_layout_moved block=no entry=reset "text=layout ok\\n")
+  qemu_image(kern_app_moved ../kernel/app.c DT_OVERLAYS moved.overlay.dts)
+  qemu_test(kern_app_moved kern_app_moved entry=reset expect=started:1,stage:3)
+  qemu_image(kern_cpu cpu.c CONFIG KW_CFG_CPU_HZ=25000000)
+  qemu_test(kern_cpu kern_cpu shift=5,6 expect=failed_at:0,cycles_per_tick:25000)
+endif()
 
 # What the start code makes of the information block of the stage before (../kernel/start.c), and resets by the firmware.
-kw_add_image(kern_info ${plain} SOURCES ../kernel/start.c CONFIG KW_CFG_BOOT=1)
+set(plain COMPONENTS ${start} PIN ${KW_PINS_ONE_CORE})
+kw_add_image(kern_info ${plain} SOURCES ../kernel/start.c CONFIG KW_CFG_BOOT=1 KW_CFG_BOARD_CLOCK_INIT=0)
 qemu_test(kern_info kern_info expect=steps:13,has_info:1,cores:1,ready:0,bits:0,mask:1,online:1)
 qemu_test(kern_info_none kern_info block=no expect=steps:13,has_info:0,cores:1,mask:1)
 qemu_test(kern_info_crc kern_info block=crc:0 expect=steps:13,has_info:0,cores:1,mask:1)
-qemu_test(kern_info_clock kern_info block=flags:0x20,clk_hz:25000000 expect=steps:13,ready:1)
+qemu_test(kern_info_clock kern_info block=flags:0x20,clk_hz:${clock_hz} expect=steps:13,ready:1)
 qemu_test(kern_info_clock_wrong kern_info block=flags:0x20,clk_hz:8000000 exit=0xF006 expect=steps:0)
 kw_add_image(kern_hook ${plain} SOURCES ../kernel/start.c CONFIG KW_CFG_BOOT=1 KW_CFG_BOARD_CLOCK_INIT=1)
 qemu_test(kern_hook kern_hook block=flags:0x20,clk_hz:8000000 expect=steps:123,ready:0)
-kw_add_image(kern_warm ${plain} SOURCES ../kernel/warm.c CONFIG KW_CFG_BOOT=1)
+kw_add_image(kern_warm ${plain} SOURCES ../kernel/warm.c CONFIG KW_CFG_BOOT=1 KW_CFG_BOARD_CLOCK_INIT=0)
 qemu_defines(kern_warm NO_INFO_BLOCK)               # nobody writes one again behind a reset
 qemu_test(kern_warm kern_warm ram=no expect=count:3,bits:65536,wrong:0)
 
@@ -212,7 +246,7 @@ qemu_test(kern_range kern_range shift=5,7 expect=rounds:24,stopped:24,left_locke
 
 # ---- a complete firmware: the workers work and the samples of the sensor reach the logger
 kw_add_image(kern_demo COMPONENTS ${components} fw CONFIG KW_CFG_FW=1 SOURCES ${KW_ROOT}/samples/smp_demo/main.c demo_end.c PIN ${KW_PINS_ONE_CORE}
-             DT_OVERLAYS bench.overlay.dts)
+             DT_OVERLAYS ${bench})
 qemu_test(kern_demo kern_demo expect=work_done[0]:+,samples_received:>25,last_sample:>25,kw_fault_count:0)
 
 # ---- library and atomic operations
@@ -253,19 +287,21 @@ foreach(target ${targets})
   target_include_directories(${target} PRIVATE ${KW_ROOT}/drivers)
 endforeach()
 qemu_test(kern_ranges_part kern_ranges_part expect=failed_at:0,done:1,asked:>5000,refused:>4000)
-set(atomic KW_CFG_DRIVER_MODEL=0 KW_CFG_MODULES=1)     # with the functions that modules call
-qemu_image(kern_atomic_up atomic.c CONFIG ${atomic})
-kw_add_image(kern_atomic_native COMPONENTS ${components} SOURCES atomic.c bench.c CONFIG ${small} ${atomic}
-             PIN KW_CFG_NUM_CORES=1 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE DT_OVERLAYS bench.overlay.dts)
-qemu_defines(kern_atomic_native TEST_LINE=KW_DT_TIMER0_IRQ)
-foreach(backend up native)
-  qemu_test(kern_atomic_${backend} kern_atomic_${backend} shift=4,5 expect=failed_at:0,lost:0,handled:+)
-endforeach()
+if(MPS2)
+  set(atomic KW_CFG_DRIVER_MODEL=0 KW_CFG_MODULES=1)     # with the functions that modules call
+  qemu_image(kern_atomic_up atomic.c CONFIG ${atomic})
+  kw_add_image(kern_atomic_native COMPONENTS ${components} SOURCES atomic.c bench.c CONFIG ${small} ${atomic}
+               PIN KW_CFG_NUM_CORES=1 KW_CFG_ATOMIC_BACKEND=KW_ATOMIC_NATIVE DT_OVERLAYS bench.overlay.dts)
+  qemu_defines(kern_atomic_native TEST_LINE=KW_DT_TIMER0_IRQ)
+  foreach(backend up native)
+    qemu_test(kern_atomic_${backend} kern_atomic_${backend} shift=4,5 expect=failed_at:0,lost:0,handled:+)
+  endforeach()
 
-# ---- the driver core with real lines
-kw_add_image(kern_drv COMPONENTS ${components} SOURCES drv.c CONFIG ${small} KW_CFG_CPU_HZ=25000000 PIN ${KW_PINS_ONE_CORE}
-             DT_OVERLAYS drv.overlay.dts)
-qemu_test(kern_drv kern_drv shift=5,6 expect=failed_at:0,runs[0]:100,runs[1]:100,others:+)
+  # ---- the driver core with real lines
+  kw_add_image(kern_drv COMPONENTS ${components} SOURCES drv.c CONFIG ${small} KW_CFG_CPU_HZ=25000000 PIN ${KW_PINS_ONE_CORE}
+               DT_OVERLAYS drv.overlay.dts)
+  qemu_test(kern_drv kern_drv shift=5,6 expect=failed_at:0,runs[0]:100,runs[1]:100,others:+)
+endif()
 
 # ---- the chip select of a flash, on a bus that is a program: this machine has no SPI controller of a kind that the tree knows
 kw_add_image(kern_spi_guard COMPONENTS ${components} SOURCES spi_guard.c CONFIG ${small} KW_CFG_HANDLER_STACK_SIZE=1024
@@ -277,11 +313,13 @@ kw_add_image(kern_mmc_guard COMPONENTS ${components} SOURCES mmc_guard.c CONFIG 
              PIN ${KW_PINS_ONE_CORE} DT_OVERLAYS mmc_guard.overlay.dts)
 qemu_test(kern_mmc_guard kern_mmc_guard expect=failed_at:0,done:1,jumped:4,refused:61,guests:20)
 
-# ---- the soft stage of the triggers: its line has the priority of the context switch and of the tick
-kw_add_image(kern_trig_soft COMPONENTS ${components} trig SOURCES ../trig/soft.c PIN ${KW_PINS_ONE_CORE}
-             CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
-             DT_OVERLAYS ../trig/qemu.overlay.dts)
-qemu_test(kern_trig_soft kern_trig_soft expect=failed_at:0,order_frames:100,nested:90,drops:90,lates:30,sets:60,tick_frames:200,ticks_held:+)
+if(MPS2)
+  # ---- the soft stage of the triggers: its line has the priority of the context switch and of the tick
+  kw_add_image(kern_trig_soft COMPONENTS ${components} trig SOURCES ../trig/soft.c PIN ${KW_PINS_ONE_CORE}
+               CONFIG KW_CFG_TRIG=1 KW_CFG_TRIG_SOFT=1 KW_CFG_PRIO_LEVELS=16 KW_CFG_CPU_HZ=6000000 KW_CFG_HANDLER_STACK_SIZE=1024
+               DT_OVERLAYS ../trig/qemu.overlay.dts)
+  qemu_test(kern_trig_soft kern_trig_soft expect=failed_at:0,order_frames:100,nested:90,drops:90,lates:30,sets:60,tick_frames:200,ticks_held:+)
+endif()
 
 # ---- the console: driver of the UART, with rings and without
 # The receive ring holds the whole input: QEMU does not wait between two bytes as a line does.
@@ -299,13 +337,19 @@ kw_add_image(kern_uart_early COMPONENTS ${components} SOURCES early.c PIN ${KW_P
 qemu_test(kern_uart_early kern_uart_early input=abcdef expect=failed_at:0,got:6)
 
 # ---- applications
-if(EXISTS ${KW_ROOT}/drivers/serial/cmsdk_uart.c)       # their console is the UART of the machine
+set(driver cmsdk_uart)                              # their console is the UART of the machine
+if(NOT MPS2)
+  set(driver stm32_usart)
+endif()
+if(EXISTS ${KW_ROOT}/drivers/serial/${driver}.c)
   include(${CMAKE_CURRENT_SOURCE_DIR}/native.cmake)
 endif()
 
 # ---- drivers of controllers that these machines do not have: built for this CPU, linted and measured, run by nobody
-add_subdirectory(../dma250 dma250)
-add_subdirectory(../dma dma)
+if(MPS2)
+  add_subdirectory(../dma250 dma250)
+  add_subdirectory(../dma dma)
+endif()
 
 # ---- planted defects: the programs above must find them
 if(KW_QEMU_ARM)
