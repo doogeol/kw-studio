@@ -1,4 +1,5 @@
-/* Every macro and every function of the headers of component diag that exists whatever the options are, as firmware uses them. */
+/* Every macro and every function of the headers of component diag that exists whatever the options are, as firmware uses them.
+ * diag 헤더에서 옵션과 관계없이 항상 제공하는 모든 매크로와 함수를 펌웨어와 같은 방식으로 쓴다. */
 #include <kw/counters.h>
 #include <kw/crash.h>
 #include <kw/diag.h>

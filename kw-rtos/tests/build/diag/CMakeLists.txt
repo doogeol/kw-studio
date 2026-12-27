@@ -1,11 +1,15 @@
 # Compile-only sets of the components mline and diag, for the CPU of this board: every option alone, with exactly what the
 # rules of kw/kw_config.h demand, all of them together, and none. calls.c uses every macro of the headers. Every pair of
 # options: tests/tools/test_zero_cost.py. A derived board compiles what its base compiles.
+# 보드 CPU에 맞춰 mline과 diag 구성 요소를 컴파일만 한다. kw/kw_config.h 규칙에 꼭 필요한 설정만 더해 각 옵션을 하나씩 켜고, 모두
+# 켜거나 모두 끈 경우도 확인한다. calls.c는 헤더의 모든 매크로를 쓴다. 옵션 두 개의 모든 조합은 tests/tools/test_zero_cost.py가
+# 검사한다. 파생 보드는 원본 보드와 같은 대상을 컴파일한다.
 list(LENGTH KW_BOARD_CHAIN length)
 if(KW_ARCH STREQUAL "sim" OR length GREATER 1)
   return()
 endif()
 # Only the last set has the devicetree of the board, and with it the drivers and the console.
+# 마지막 구성에만 보드 devicetree와 그에 따른 드라이버와 콘솔이 있다.
 function(set_of name)
   set(dts DTS none)
   if(name STREQUAL "all")
